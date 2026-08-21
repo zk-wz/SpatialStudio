@@ -1,0 +1,30 @@
+# SpatialStudio Android 工程模块约定
+
+## 定位
+
+本目录是 SpatialDesktop 唯一的 Android/PICO Gradle 根工程。IDE 用 Android Studio 2025.1.x 及其自带 JBR；命令行构建用 `SD_JAVA_HOME`（缺省 `D:\WorkTools\Development\AndroidStudio2025\jbr`）。
+
+## 模块清单与依赖方向（编译期强制，`checkModuleBoundaries` 任务把关）
+
+```
+:app → :spatial-window-host, :diagnostics, :runtime-supervisor-api, :rootfs-manager, :runtime-supervisor, :compositor-host, :app-catalog, :package-manager
+:spatial-window-host → :diagnostics, :runtime-supervisor-api, PICO core/platform/ui.foundation
+:compositor-host → :spatial-window-host, :diagnostics, :runtime-supervisor-api
+:app-catalog → :runtime-supervisor-api
+:package-manager → :runtime-supervisor-api, :diagnostics
+:diagnostics → :runtime-supervisor-api
+:runtime-supervisor-api → （无依赖，纯 Kotlin JVM）
+（`:editor-asset` 模板模块已于 Phase 1 移除：planar 应用不需要 3D 预览资产，且移除了构建对 spatial.tools.dir 的依赖）
+```
+
+## 铁律
+
+- 只有 `:app` 与 `:spatial-window-host` 允许依赖 `com.pico.spatial.*`；`:diagnostics` 与 `:runtime-supervisor-api` 禁止任何 PICO/Android 依赖（后者连 android.* 都禁止）。
+- 禁止任何模块反向依赖 `:app`（`gradlew checkModuleBoundaries` 强制）。
+- 新增依赖必须经 `gradle/libs.versions.toml`；版本冻结指针 = repo 根 `versions/manifest.json`。
+- `keystore/`、`keystore.properties`、`local.properties` 是本机 gitignored 资产，不得提交、不得写死路径。
+- 构建命令：`gradlew.bat -p SpatialStudio <task>`；常用 `assembleDebug assembleRelease test checkModuleBoundaries`。
+
+## 模块级文档
+
+每个子模块目录必须有自己的 `AGENTS.md`（责任/不得承担/依赖/约定），与本文件不冲突。

@@ -1,0 +1,170 @@
+# SpatialDesktop 项目协作约定
+
+## 1. 项目定位
+
+本项目是在 PICO Swan（Android 16/API 36、PICO OS 6.1.0、arm64-only）上运行的 XR 空间 Linux 应用平台。它不是普通 Linux 桌面项目：Android/PICO 是宿主和最终显示/生命周期系统，Arch Linux ARM 运行在独立 PRoot 中，Smithay/Wayland 把每个 Linux 顶层窗口映射为 PICO Shared Space 的独立 Planar WindowContainer。
+
+默认技术基线：
+
+- PICO Spatial SDK Planar Window；`SpatialStudio/` 是唯一 Android/PICO Gradle 根工程；
+- 单 APK、独立 Termux PRoot 分支构建，不依赖 Termux App；
+- 用户指定的官方 Arch Linux ARM AArch64 rootfs；
+- Smithay/Wayland 为显示主线；X11 仅由后续可选 rootless XWayland 兼容；
+- Guest Vulkan 为 Turnip/KGSL，OpenGL 为 Zink→Turnip；Host 使用 Android vendor GPU 输出 PICO Surface；
+- 默认 Linux buffer 1920×1080，主窗口毛玻璃开启，Linux 内容窗口关闭；
+- PICO Spatial Editor/Emulator 是可选工具，不得成为命令行构建、CI 或真机 Gate 的硬依赖。
+
+## 1.1 思考语言与协作界面
+
+- 内部思考用英文；与用户交流、提交说明、项目文档用简体中文。
+- 不要套用其它 coding agent 的起手口令、session 路径或“每轮必须通读全库”仪式。本仓库由当前 Cursor agent 维护，约定以本文件为准。
+
+## 1.2 Shell 环境约定
+
+- 脚本与命令行首选 **pwsh（PowerShell 7）**；需要 bash 时用 **Git Bash**
+  （`D:\WorkTools\Development\Git\bin\bash.exe`，Windows 互操作 + adb 在 PATH）。
+- **不要用 WSL bash**：WSL 里执行 Windows exe 受 interop 限制（adb/梯度工具
+  报 `Exec format error` 或找不到），且环境与 pwsh 不一致，已多次踩坑。
+- 后台任务环境与前台 shell 不同（PATH 可能缺失）：脚本内用绝对/自探测路径，
+  不要依赖交互 shell 的 PATH。
+
+## 1.3 本地 Git 提交
+
+仓库暂无远程，只在本地 commit；未接到明确要求不要 push。
+
+- **模块完成即提交**：一个模块（或一条可独立回顾的改动）在开发 + 测试通过后立刻 commit。主机单测必须绿；触及设备的改动还要相关 smoke 绿（或在提交说明里写明未跑及原因）。不要把整个 phase 攒成一次巨型提交。
+- **按主题拆分**：产品代码按 phase/模块；文档、handoff、research 尽量单独提交；根 `AGENTS.md` 约定变更单独提交。一次提交只做一类事。
+- 提交说明写 why，前缀沿用 `feat`/`fix`/`docs`/`test`/`build`/`chore`。
+- 不要提交凭据、keystore、gitignored 缓存、其它 agent 的 session / skills-lock 产物。
+
+## 1.4 真机测试分工（Debug agent / Release 用户）
+
+- **Agent 跑 Debug**：日常/Gate 变更的设备 smoke、bench、探针矩阵都走 Debug APK
+  （`RuntimeProbeReceiver` / `DevProbeReceiver` 只在 debug 源集）。Debug 全绿才算
+  本轮设备验证做完。
+- **Release 交给用户测**：agent **不要**自己装 Release、不要自己跑
+  `smoke-*.ps1 -Configuration Release`（除非用户当轮明确要求）。Debug 测完后必须
+  在回复里给出：构建/安装/smoke 命令、签名冲突处理、Release 分支实际断言什么
+  （通常只有 dumpsys 静态项：无 probe receiver、非 DEBUGGABLE）、以及脚本
+  **不会**覆盖的头显目视项。
+- Release 强制正式 keystore（`install.ps1` 拒绝 debug 签名冒充）；debug↔release
+  换装会 `INSTALL_FAILED_*`，需卸载重装（会清 app 数据，rootfs 要再装）。
+- **用户已长期授权换装数据重置（2026-08-20）**：为执行上述 Debug 真机验证，
+  遇到 debug↔release 签名冲突时，agent 可直接卸载 `com.zkwz.spatialstudio`
+  并重装 Debug，无需逐次询问；该操作获准清除 app 数据、rootfs 与 Linux home。
+  换装后必须重跑 rootfs/overlay 安装验证，并在回复中明确报告已清除的数据与
+  恢复结果。此授权不改变“Release 交给用户测”的分工。
+- 未跑 Release 必须写进对应 `device-validation-phaseN.md` 的未证明项，并附上
+  给用户的命令，禁止只写「未跑」而不写怎么跑。
+
+## 2. 必读文档与权威顺序
+
+按任务读，不要为开场仪式通读全库：
+
+- 实现或修 bug：先读 `docs/progress/progress.md` 和当前 `phase-x.md`。
+- 改架构、Gate、跨阶段范围：再读 `roadmap.md` 和会被动到的 research。
+- 真机事实以 `docs/research/device-validation.md` 为索引，只打开当前阶段分册。
+- `docs/research/` 是证据库。某分册在本会话第一次真正用到时再通读；禁止只凭标题改写事实，也禁止每轮把历史调研全文重读一遍。
+
+文档目录：
+
+- `docs/research/device-validation.md`：真机验证索引；分册 `device-validation-early.md`、`-phase1.md` … `-phaseN.md`。事实不因计划愿望改写。
+- `docs/progress/roadmap.md`：产品需求、架构、跨阶段决策、Gate。
+- `docs/progress/progress.md`：当前阶段、下一步、近期决策（保持精简）。
+- `docs/progress/phases/phase-x.md`：Phase 1～9 任务、验证、退出条件。
+- `docs/research/technical-route-analysis.md`：综合技术论证。
+- `docs/research/x11-wayland-compatibility.md`：Wayland/X11/XWayland。
+- `docs/research/development-environment.md`：Android/PICO/JDK/缓存。
+- `docs/research/application-management-and-terminal.md`：应用中心与终端决策。
+- `docs/research/early-ai-research.md`：早期 AI 输入，仅追溯，不能覆盖真机和官方资料。
+
+权威优先级：目标设备 release 真机证据 > PICO/Android/相关上游官方资料 > 可复现社区实现 > 早期 AI 推断。文档冲突时按此判断并同步修正。
+
+## 3. 开始编码前必须调研
+
+任何新模块、依赖、GPU/窗口协议、Android/PICO 生命周期行为、rootfs/镜像/PRoot 机制或性能优化，在写产品代码前必须：
+
+1. 定义要回答的具体问题、成功证据和停止线；
+2. 查阅当前版本的官方/上游资料，记录版本和链接；技术问题优先一手资料；
+3. 对照目标设备 Android 16/PICO XR 约束，不能套用普通 Linux DRM/KMS/systemd/桌面思路；
+4. 检查现有 `docs/research` 是否已有真机结论，避免重复 probe；
+5. 结论影响 roadmap/phase 时先更新计划或在同一变更中更新。
+
+“深入调研”不是无限分析。只验证会改变路线或阻塞下一阶段的关键路径，达到证据阈值就停止，不把调研做成完整产品。
+
+## 4. 规划与实验冲突时的处理
+
+如果资料、代码行为和规划不一致：
+
+1. 不为维护旧规划而绕过/隐藏问题；
+2. 优先做只回答一个问题的最小实验，尽量使用 release、非 debug、targetSdk 36、arm64 真机环境；
+3. GPU、PICO WindowContainer/Surface、Android SELinux/执行边界、PRoot、生命周期、性能/热等设备相关结论必须上真机，模拟器不能代替；
+4. 记录设备 build、应用/依赖版本、步骤、命令类别、日志关键证据、结果、未证明内容和清理方法到 `docs/research/device-validation.md`；
+5. 按实验结果修改 `roadmap.md`、对应 `phase-x.md` 和 `progress.md`。规划允许修改，事实不允许包装；
+6. 临时 probe 达到停止线后删除源码、APK、下载、构建物、测试应用和凭据，不把探针演化成未评审产品代码。
+
+不得将“成功编译”“能枚举 GPU”“创建了窗口”“社区有人跑过”写成真实出图/产品 Gate 已通过。G3-A/G3-B 已在 L1 通过；G4=L2 在此固件闭死。详见 `docs/research/device-validation-phase4.md`。
+
+## 5. 阶段执行规则
+
+- 默认按 `phase-1.md` 到 `phase-9.md` 顺序推进。可以依据实验拆分、合并或重排，但先同步 roadmap 和 progress。
+- 开始某 phase 时，把 `progress.md` 当前阶段/下一步更新；完成前逐项检查该 phase 退出条件。
+- 一个 phase 只有在必需任务、验证和文档同步都完成后才能标为完成。预算不足、接近完成或 demo 可运行不等于完成。
+- 发现会推翻后续路线的高风险问题，暂停扩张功能，先跑最小真机 Gate。
+- XWayland 是 Phase 7 可选兼容层，不得在 Wayland 主线未稳定前以纯 X11/Xvfb 快速方案污染架构。
+
+## 6. 架构与代码质量
+
+- 保持 `app-shell`、`spatial-window-host`、`runtime-supervisor/rootfs-manager`、`app-catalog/package-manager`、`wayland-core/window-model`、`buffer-bridge/host-renderer`、`input-bridge`、`xwayland-bridge`、`diagnostics` 的责任分离。
+- 模块间使用明确、版本化接口和稳定 ID；禁止用全局单例、裸对象地址、PICO 临时数字 container ID 或解析日志代替正式状态/IPC。
+- 单 PRoot session + 单 Smithay + 多 guest process/toplevel；不为每个空间窗口重复完整 Linux 会话。
+- `xdg_toplevel` 映射空间窗口；popup/subsurface 默认留在父容器合成；parent/dialog 使用统一 `ToplevelModel`。
+- 所有跨 Android Activity、PICO container、Surface generation、Wayland object 和 GPU buffer 的操作必须处理异步、乱序、重复回调和幂等关闭。
+- 先保证正确性、清晰度、输入和稳定体验，再优化性能；不得通过破坏 UX 隐藏性能问题。
+- 不默认引入完整 desktop/systemd/Xorg；每个依赖都要说明真实用户价值、体积、常驻开销、许可证和回退。
+
+## 7. GPU 与性能硬约定
+
+- GPU 是必需主路径。Vulkan 使用 Turnip KGSL，OpenGL 使用 Zink→Turnip；DRM/MSM render node 已被真机 SELinux 拒绝，不设计为主路线。
+- BufferBridge 必须报告实际 L2 dma-buf、L1 GPU copy 或 L0 `wl_shm`，记录 format/modifier/fence/fallback reason；禁止把 GPU readback/CPU 上传标为零拷贝。
+- 软件 renderer 只作诊断/安全模式，不得静默通过 GPU Gate。
+- 性能测试必须包括其它 PICO 窗口/高质量虚拟环境共存，不只测空系统单窗口。
+- 默认 1920×1080 的清晰体验优先；动态降分辨率/帧率必须可观测、平滑且有真机体验依据。
+- 静止/遮挡/后台窗口基于 damage、frame callback 和 PICO 生命周期节流。
+
+## 8. 日志、安全与隐私
+
+- 日志从第一阶段实现并贯穿 Kotlin、Rust、PRoot supervisor、guest launcher、Mesa/GPU。使用 roadmap 定义的统一 schema、session/window/launch/process ID 和错误码。
+- release 提供 Logcat 摘要、私有 rolling JSONL 和脱敏诊断导出；设置容量/速率上限。
+- 日志详细级别跟随构建类型：debug 构建放行 DEBUG 级、release 只放行 INFO 及以上（`StructuredLog` minLevel 门控）；业务代码不散落 `BuildConfig.DEBUG` 日志守卫。
+- 真机 PICO OS 把 logcat 过滤为 INFO 及以上（`persist.log.tag=I`）：DEBUG 级事件只在 JSONL 可见；smoke 与排查的 logcat 断言只用 INFO+ 内容。
+- 禁止记录密码、私钥/token、按键正文、IME 正文、剪贴板正文、文件正文和不必要的完整私有路径。
+- 不在仓库、脚本、文档保存 SSH 密码。调研需要 SSH 时优先临时 key；结束后停止 sshd、移除 ADB forward 和本地 known-host/askpass 临时文件。
+- `.desktop Exec` 结构化解析为 argv，不把未知字符串直接交给 `sh -c`。
+- release 不默认暴露 SSH/VNC/X11 TCP/调试 Activity；IPC 校验 peer UID、长度、FD 和协议版本。
+
+## 9. 文件、依赖与环境卫生
+
+- 临时验证放在项目内 `tmp/`，结论固化后按清理方法删除。不要把大下载和缓存散落到用户未授权目录。早期 `SwanTest/` 模板与 `device-probes/` 可行性探针已失效并移除，产品工程只走 `SpatialStudio/`。
+- Android Studio、SDK Manager、Gradle wrapper/Maven、rustup/cargo 是标准渠道；Spatial Editor/Emulator 不因已安装就强制使用。
+- rootfs 使用指定官方 Arch Linux ARM URL并固定 hash/date。pacman 镜像必须是 Arch Linux ARM 源，不能照搬 x86 Arch 国内镜像；正式冻结前做大陆无 VPN 真机网络验证且不关闭签名。
+- PRoot/Mesa/Smithay/rootfs 与第三方依赖锁版本/commit/hash、记录许可证并可复现构建。
+- PRoot guest 环境必须清洁 PATH/pkg-config/LD 配置，防止 Termux Bionic 头库污染 Arch glibc；产品运行不依赖 Termux App。
+- **一切操作都在项目内进行，不得往项目外去下载或生成文件（除非用户明确要求）**：临时脚本/文件 → 项目内 `tmp/`；大文件下载缓存 → `downloads/`（含 AGENTS.md/gitignore，不提交内容）；宿主工具链 → `tools/`（如 zig，同上约定）；开源上游源码 → `upstream/`（smithay/proot/libandroid-shmem 为 submodule；补丁提交在 `upstream/patches/`；tarball 缓存 gitignored）；`docs/` 全量提交，不做排除；脚本引用一律相对仓库路径。
+## 10. 改动同步与提交
+
+只更新本轮真正动到的文档，不要为清单而改无关文件。代码与文档对齐后按 §1.3 提交。
+
+- 新真机/实验事实 → 对应 `docs/research/device-validation-phaseN.md`，并更新索引 `device-validation.md`。
+  分册必须写全：**失败现象、排查路径、修复、已验证、未证明/未解决**。禁止只留成功结论。
+  `progress.md` 保持精简，细节放分册。
+- 架构、范围、主路径、Gate、跨阶段决策 → `docs/progress/roadmap.md`；
+- 任务、实现顺序、验证或退出条件 → 对应 `docs/progress/phases/phase-x.md`；
+- 当前阶段、下一步、近期决策 → `docs/progress/progress.md`，保持精简；
+- 环境/JDK/Android Studio/缓存规则 → `docs/research/development-environment.md`；
+- 命令行管线/smoke 断言约定 → `scripts/AGENTS.md`；
+- X11/Wayland 结论变化 → `docs/research/x11-wayland-compatibility.md`；
+- 每个模块目录必须有 `AGENTS.md`（责任、不得承担、依赖方向、不可回退的真机约定）。保持短，不要复制根文件；模块责任/依赖/测试约定变了就改它。行数不设硬上限。
+- 新的长期协作规则 → 本 `AGENTS.md`。
+
+结束前检查文档之间的版本、状态、路径、G0～G6 和阶段编号一致；用相对链接/路径，不引用已删除 probe 为现存源码。向用户汇报时区分“已验证”“推断”“计划”“未证明”。Debug 测完后按 §1.4 交代 Release 怎么测。

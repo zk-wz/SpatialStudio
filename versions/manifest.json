@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "frozenAt": "2026-08-15",
+  "android": {
+    "gradle": "8.13",
+    "agp": "8.13.2",
+    "kotlin": "2.0.0",
+    "compileSdk": 36,
+    "targetSdk": 36,
+    "minSdk": 35,
+    "jdk": "JBR 21.0.8 (AndroidStudio2025)",
+    "ndk": "29.0.13599879",
+    "abi": [
+      "arm64-v8a"
+    ]
+  },
+  "pico": {
+    "spatialSdkBom": "6.0.0"
+  },
+  "rust": {
+    "toolchain": "1.88.0",
+    "cargoNdk": "4.1.2",
+    "target": "aarch64-linux-android",
+    "guestInit": {
+      "crate": "native/crates/guest-init",
+      "version": "0.1.0",
+      "target": "aarch64-unknown-linux-musl",
+      "binary": "libspatial_guestinit.so"
+    }
+  },
+  "upstream": {
+    "proot": {
+      "status": "device-validated",
+      "source": "https://github.com/termux/proot",
+      "version": "5.1.107.90-sd1",
+      "tag": "v5.1.107.90",
+      "commit": "894e5789cd982e53d644bb3a13332f1d35e907ac",
+      "license": "GPL-2.0",
+      "target": "aarch64-linux-android35",
+      "optimization": "O3+ThinLTO",
+      "patches": [
+        {
+          "file": "upstream/patches/proot/0001-bionic-process-vm.patch",
+          "sha256": "d4261675d7680101d4b601a88fe35ef5ab105dc95085b28366d074dbeb3424f7"
+        },
+        {
+          "file": "upstream/patches/proot/0002-makefile-respect-cflags.patch",
+          "sha256": "a4dfaa09c06a257e844d1d39c9eadf6e4373344fa8fd3a34aa0168825b590f05"
+        },
+        {
+          "file": "upstream/patches/proot/0003-android-ashmem-string-header.patch",
+          "sha256": "e20ef743e77c36ef6a1178e6fe2bfdda553864ea0ff7bd7fe9b16ce226e03489"
+        },
+        {
+          "file": "upstream/patches/proot/0004-libandroid-shmem-declarations.patch",
+          "sha256": "5f5f527bb88a9fbedf43db747ca7b1b691645c1269051f6613bb6eed12f5d60d"
+        }
+      ],
+      "artifacts": {
+        "libspatial_proot.so": "2d36867c5f02d7ba35e3b4e39bc7a3c4da10256126b36eb09484995f81cbdb3f",
+        "libspatial_proot_loader.so": "899f6d91e2819bd6412b427c21a316fd500ebc8d7437c90e612f57a93b7748b0"
+      },
+      "mainBuildId": "95d999dcc46689c2d85d02c7ad7a1df29355e609"
+    },
+    "libandroidShmem": {
+      "source": "https://github.com/termux/libandroid-shmem",
+      "version": "0.7",
+      "tag": "v0.7",
+      "commit": "7f0bd7e25dbdd146265aff7c6a890029e374622d",
+      "license": "BSD-3-Clause",
+      "linkage": "static"
+    },
+    "talloc": {
+      "source": "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz",
+      "version": "2.4.3",
+      "sha256": "dc46c40b9f46bb34dd97fe41f548b0e8b247b77a918576733c528e83abd854dd",
+      "license": "GPL-3.0 (see source LICENSE)",
+      "linkage": "static",
+      "buildHostPatch": {
+        "file": "upstream/patches/talloc/0001-windows-cross-answer-shell.patch",
+        "sha256": "36322799486ebeb24a07fcb8422a610dd404bdf9f0cc3637a7dc982a1b5338f0"
+      }
+    },
+    "mesa": {
+      "status": "built-cross-wsl",
+      "source": "https://archive.mesa3d.org/mesa-26.1.6.tar.xz",
+      "version": "26.1.6",
+      "sha256": "5296b88a0f1e012e2cb9ada150a2bbadf728ca81e5a4fb2ab43c83a4d2158606",
+      "license": "MIT",
+      "mesonOptions": [
+        "platforms=wayland",
+        "vulkan-drivers=freedreno",
+        "freedreno-kmds=kgsl",
+        "gallium-drivers=zink",
+        "egl=enabled",
+        "gles2=enabled",
+        "glvnd=enabled",
+        "glx=disabled",
+        "gbm=disabled",
+        "llvm=disabled",
+        "libunwind=disabled",
+        "spirv-tools=disabled",
+        "gallium-va=disabled",
+        "video-codecs=",
+        "tools=",
+        "build-tests=false"
+      ],
+      "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
+      "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
+      "artifactSha256": "e0e1b088c0b1c9ca2c13d34f887309fe938f181270da40c1187ea3bce2de56db",
+      "patches": [
+        {
+          "file": "upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch",
+          "sha256": "9c40a89f6d13ccff96b6099deebe81a37f409c7e63b42e968eb0747642541b6b",
+          "note": "fd-less Zink Kopper entry: Options.Zink enters the swrast/Kopper init; EGLDevice takes the software path when kopper runs without a DRM fd. Two hunks in src/egl/drivers/dri2/platform_wayland.c. (0001 reserved for the system_has_kms_drm sed formalization.)"
+        }
+      ],
+      "guestPrefix": "/opt/spatial-gpu",
+      "note": "glvnd build ships libEGL_mesa only (no libGLESv2_mesa in Mesa 26); guest GLESv2 routes through the glvnd libGLESv2.so.2 dispatcher to the EGL vendor; libEGL_mesa carries an $ORIGIN RUNPATH (patchelf post-install) so glvnd's dlopen resolves the co-located libgallium without LD_LIBRARY_PATH; 50_spatial.json sets BOTH the top-level and the nested ICD.library_path to the prefix-relative path (glvnd reads the nested key only)"
+    },
+    "smithay": {
+      "status": "vendored",
+      "source": "https://github.com/Smithay/smithay",
+      "version": "0.7.0",
+      "tag": "v0.7.0",
+      "commit": "a166cf4c94b5aedc332a65aa1dd753e8148829c3",
+      "license": "MIT",
+      "features": [
+        "wayland_frontend",
+        "renderer_gl"
+      ],
+      "patches": [
+        {
+          "file": "upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch",
+          "sha256": "9a5ec909d53f95d3581d8eb73cf16efa4300bf0f7868c59a8d337bb05593bfb0"
+        },
+        {
+          "file": "upstream/patches/smithay/0002-compositor-as-text-input-ime.patch",
+          "sha256": "84e2d082e6729a8574281386ff9a3626d09acebe6ed4b4342bf6f9a0dbc6530a",
+          "note": "compositor-as-IME: set_compositor_input_method so text-input-v3 requests are not dropped without input-method-v2"
+        },
+        {
+          "file": "upstream/patches/smithay/0003-selection-source-send.patch",
+          "sha256": "d7cdb4e60645263e2eaa60234f87e93d396ec49793a7d8da6bba5bb402da9a42",
+          "note": "expose SelectionSource::send so the compositor can read a guest wl_data_source clipboard"
+        }
+      ]
+    },
+    "xkbcommon": {
+      "status": "frozen",
+      "source": "https://xkbcommon.org/download/libxkbcommon-1.7.0.tar.xz",
+      "version": "1.7.0",
+      "md5": "b05b1a0d473189efb2dd995dd944f152",
+      "license": "MIT",
+      "target": "aarch64-linux-android35",
+      "linkage": "dynamic",
+      "artifact": "tools/xkbcommon-android/lib/libxkbcommon.so"
+    },
+    "rootfs": {
+      "status": "device-installed",
+      "url": "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+      "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+      "asset": "rootfs-20260815.tar.zst",
+      "assetSha256": "4bfe94c2c99229393edf831a6aa0e639c83aa6430ef76e880fd4910a659f319c",
+      "fetchedAt": "2026-08-15",
+      "rootfsVersion": "20260815",
+      "entryCount": 49104,
+      "totalBytes": 2112939831
+    },
+    "xkeyboardConfig": {
+      "status": "staged-host",
+      "version": "2.44",
+      "url": "https://xorg.freedesktop.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.44.tar.xz",
+      "md5": "623a88fe63c6aefe3621bdfd5ba72764",
+      "asset": "xkb.tar.zst",
+      "assetSha256": "93e8abcc6e4f87c38170470a9baf0bcd89d3f1361745b56353376fdf6b7c13ac",
+      "fetchedAt": "2026-08-15"
+    },
+    "guestBase": {
+      "status": "built-cross-wsl",
+      "script": "scripts/fetch-guest-base.ps1",
+      "artifact": "SpatialStudio/app/guest-base-asset/guest-base.tar.zst",
+      "artifactSha256": "02d45dc49217eb7a8f2fd6e0d11c0c0af95b767960121388a542aff84defdd07",
+      "artifactBytes": 184868514,
+      "entryCount": 23949,
+      "uncompressedApproxMiB": 765,
+      "yay": {
+        "version": "13.0.1",
+        "url": "https://github.com/Jguer/yay/releases/download/v13.0.1/yay_13.0.1_aarch64.tar.gz",
+        "license": "GPL-3.0",
+        "installPath": "/usr/local/bin/yay"
+      },
+      "packages": [
+        "foot",
+        "foot-terminfo",
+        "ttf-dejavu",
+        "wqy-microhei",
+        "git",
+        "base-devel",
+        "pulseaudio"
+      ],
+      "note": "WSL host-side pacman hooks fail (aarch64 ELF on x86); --noscriptlet. Never Syu on-device."
+    }
+  },
+  "tools": {
+    "zig": "0.16.0",
+    "zigSha256": "68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e",
+    "cargoZigbuild": "0.23.0",
+    "zigUrl": "https://ziglang.org/download/0.16.0/zig-x86_64-windows-0.16.0.zip",
+    "winflexbison": {
+      "version": "2.5.25",
+      "url": "https://github.com/lexxmark/winflexbison/releases/download/v2.5.25/win_flex_bison-2.5.25.zip",
+      "sha256": "8d324b62be33604b2c45ad1dd34ab93d722534448f55a16ca7292de32b6ac135"
+    }
+  }
+}

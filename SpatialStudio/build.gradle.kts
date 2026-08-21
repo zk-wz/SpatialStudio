@@ -1,0 +1,60 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+import org.gradle.api.artifacts.ProjectDependency
+
+plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+    alias(libs.plugins.kotlin.android) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.compose) apply false
+}
+
+// Module boundary enforcement: compile-time dependency DAG allow-list.
+// A project dependency that is not listed here fails the build. Direction:
+//   :app -> :spatial-window-host, :diagnostics, :runtime-supervisor-api,
+//           :rootfs-manager, :runtime-supervisor
+//   :spatial-window-host -> :diagnostics, :runtime-supervisor-api
+//   :runtime-supervisor -> :runtime-supervisor-api, :diagnostics, :rootfs-manager
+//   :rootfs-manager -> :runtime-supervisor-api, :diagnostics
+//   :diagnostics -> :runtime-supervisor-api
+//   :runtime-supervisor-api -> (none)
+val allowedModuleDeps = mapOf(
+    "app" to setOf("spatial-window-host", "diagnostics", "runtime-supervisor-api", "rootfs-manager", "runtime-supervisor", "compositor-host", "app-catalog", "package-manager"),
+    "spatial-window-host" to setOf("diagnostics", "runtime-supervisor-api"),
+    "runtime-supervisor" to setOf("runtime-supervisor-api", "diagnostics", "rootfs-manager"),
+    "rootfs-manager" to setOf("runtime-supervisor-api", "diagnostics"),
+    "diagnostics" to setOf("runtime-supervisor-api"),
+    "runtime-supervisor-api" to emptySet(),
+    "compositor-host" to setOf("spatial-window-host", "runtime-supervisor-api", "diagnostics"),
+    "app-catalog" to setOf("runtime-supervisor-api"),
+    "package-manager" to setOf("runtime-supervisor-api", "diagnostics"),
+)
+
+tasks.register("checkModuleBoundaries") {
+    group = "verification"
+    description = "Fails if any module dependency is outside the allow-list DAG"
+    doLast {
+        val violations = mutableListOf<String>()
+        subprojects.forEach { sub ->
+            val allowed = allowedModuleDeps[sub.name]
+                ?: throw GradleException("module ${sub.name} missing from the allow-list DAG")
+            sub.configurations.forEach { config ->
+                config.dependencies.forEach { dep ->
+                    if (dep is ProjectDependency && dep.dependencyProject != sub && dep.dependencyProject.name !in allowed) {
+                        violations += "${sub.path} -> ${dep.path}"
+                    }
+                }
+            }
+        }
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                "Module boundary violations:\n  " + violations.joinToString("\n  ")
+            )
+        }
+    }
+}
+
+tasks.register("check") {
+    group = "verification"
+    dependsOn("checkModuleBoundaries")
+}

@@ -1,0 +1,18 @@
+package com.zkwz.spatialstudio
+
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.foundation.dsl.DefaultWindowContainer
+import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
+import com.zkwz.spatialstudio.content.AppCenter
+import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.windowhost.registerSpatialContainers
+
+fun mainApp(scope: SpatialAppScope, graph: AppGraph) = with(scope) {
+    // Register non-default containers (linux-window) via the PICO DSL.
+    registerSpatialContainers(graph.windowHost)
+
+    // density is only valid here: SpatialApp.initialize() has run (launch is synchronous).
+    graph.windowHost.validateSpecs(density.density)
+
+    DefaultWindowContainer { PicoTheme { AppCenter(graph) } }
+}

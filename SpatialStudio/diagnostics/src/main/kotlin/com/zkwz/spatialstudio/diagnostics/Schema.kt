@@ -1,0 +1,64 @@
+package com.zkwz.spatialstudio.diagnostics
+
+/**
+ * Unified structured-log schema, component names, and event names.
+ *
+ * JSON event keys (camelCase), as defined by docs/progress/phases/phase-1.md §4:
+ * timestampMono, timestampWall, sessionId, component, level, event,
+ * windowId, launchId, pid, durationMs, result, errorCode, fields.
+ * Readers MUST ignore unknown keys (forward compatibility).
+ */
+enum class LogLevel { DEBUG, INFO, WARN, ERROR }
+
+/** Logging component names. */
+enum class Component(val id: String) {
+    APP_SHELL("app_shell"),
+    WINDOW_HOST("window_host"),
+    DIAGNOSTICS("diagnostics"),
+    NATIVE_BRIDGE("native_bridge"),
+    ROOTFS_MANAGER("rootfs_manager"),
+    RUNTIME_SUPERVISOR("runtime_supervisor"),
+    GUEST_INIT("guest_init"),
+    BUFFER_BRIDGE("buffer_bridge"),
+}
+
+/**
+ * Canonical event names. New names MUST be added here and reviewed against
+ * the schema before use; never emit ad-hoc strings.
+ */
+object Events {
+    const val APP_COLD_START = "app_cold_start"
+    const val SPATIAL_APP_READY = "spatial_app_ready"
+    const val CONTAINER_OPEN_REQUEST = "container_open_request"
+    const val CONTAINER_OPENED = "container_opened"
+    const val CONTAINER_CLOSE_REQUEST = "container_close_request"
+    const val CONTAINER_CLOSED = "container_closed"
+    const val SURFACE_CREATED = "surface_created"
+    const val SURFACE_CHANGED = "surface_changed"
+    const val SURFACE_DESTROYED = "surface_destroyed"
+    const val ACTIVITY_LIFECYCLE = "activity_lifecycle"
+    const val NATIVE_LIBRARY_LOADED = "native_library_loaded"
+    const val WINDOW_SPEC_VALIDATED = "window_spec_validated"
+    const val DIAG_EXPORT = "diag_export"
+    const val LOG_ROTATION = "log_rotation"
+    const val LOG_OVERFLOW = "log_overflow"
+    const val ROOTFS_STATE = "rootfs_state"
+    const val ROOTFS_INSTALL = "rootfs_install"
+    const val ROOTFS_VERIFY_FAILED = "rootfs_verify_failed"
+    const val SESSION_STATE = "session_state"
+    const val SESSION_START = "session_start"
+    const val GUEST_CMD_LAUNCH = "guest_cmd_launch"
+    const val GUEST_CMD_EXIT = "guest_cmd_exit"
+    const val PROOT_ACCELERATOR = "proot_accelerator"
+    const val SUPERVISOR_RECOVERY = "supervisor_recovery"
+    const val GUEST_INIT_READY = "guest_init_ready"
+    const val COMPOSITOR_START = "compositor_start"
+    const val COMPOSITOR_STOP = "compositor_stop"
+    const val COMPOSITOR_FATAL = "compositor_fatal"
+    const val CLOSE_ESCALATED = "close_escalated"
+    const val WINDOW_PARENT = "window_parent"
+    const val WINDOW_TITLE = "window_title"
+    const val WINDOW_REJECTED = "window_rejected"
+    const val WINDOW_VISIBILITY = "window_visibility"
+    const val HOST_VK_PROBE = "host_vk_probe"
+}

@@ -1,0 +1,33 @@
+package com.zkwz.spatialstudio.platform
+
+import com.zkwz.spatialstudio.catalog.CatalogStore
+import com.zkwz.spatialstudio.pkgman.PackageClient
+import com.zkwz.spatialstudio.compositor.CompositorHost
+import com.zkwz.spatialstudio.compositor.XkbManager
+import com.zkwz.spatialstudio.rootfs.RootfsManager
+import com.zkwz.spatialstudio.supervisor.GuestAppLauncher
+import com.zkwz.spatialstudio.supervisor.GuestProvisioner
+import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
+import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
+
+/**
+ * Composition root: the single graph of process-owned services. Constructed in
+ * `SpatialApplication.onCreate`; every consumer receives it by parameter (or
+ * resolves it through the application for Activities/receivers).
+ */
+class AppGraph(
+    val windowHost: SpatialWindowHost,
+    val rootfsManager: RootfsManager,
+    val supervisor: RuntimeSupervisor,
+    val compositorHost: CompositorHost,
+    val xkbManager: XkbManager,
+    val provisioner: GuestProvisioner,
+    val launcher: GuestAppLauncher,
+    val catalog: CatalogStore,
+    val packageClient: PackageClient,
+    /** App-lifetime scope for UI-triggered long tasks (provision/launch):
+     *  survives navigation and composition disposal (Compose
+     *  rememberCoroutineScope 会在页面离开组合时取消——release 验收实测
+     *  "rememberCoroutineScope left the composition" 打断 GPU provision)。 */
+    val appScope: kotlinx.coroutines.CoroutineScope,
+)

@@ -1,0 +1,42 @@
+# --- 本机 IDE / 构建产物，不上传 ---
+.gradle/
+**/build/
+.idea/
+*.iml
+native/target/
+tmp/
+.omp/
+.agents/
+skills-lock.json
+*.log
+Thumbs.db
+.DS_Store
+
+# --- 凭据，永不上传 ---
+local.properties
+**/keystore/
+**/keystore.properties
+
+# --- docs/ 全量上传，不要在此排除 ---
+
+# --- 上游：git 仓库走 submodule；tarball / 构建缓存仍忽略 ---
+# smithay / proot / libandroid-shmem 由 .gitmodules 固定 commit；补丁在 patches/
+upstream/talloc-2.4.3/
+# foot 源码不是产品构建输入（guest-base 走 pacman overlay）
+upstream/foot-1.27.0/
+upstream/build/
+
+# --- APK 大资产，由 fetch/build 脚本落到本机，不上传 ---
+SpatialStudio/app/rootfs-asset/
+SpatialStudio/app/xkb-asset/
+SpatialStudio/app/guest-bin-asset/
+SpatialStudio/app/mesa-asset/
+SpatialStudio/app/guest-base-asset/
+
+# --- 下载缓存 / 宿主工具链：内容不上传，AGENTS.md 与 .gitignore 上传 ---
+downloads/*
+!downloads/AGENTS.md
+!downloads/.gitignore
+tools/*
+!tools/AGENTS.md
+!tools/.gitignore

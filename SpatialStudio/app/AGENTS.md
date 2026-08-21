@@ -1,0 +1,26 @@
+# :app（app-shell）模块约定
+
+## 责任
+主窗口 Compose UI（应用中心四视图：已安装/发现/运行中/更新与管理 + 诊断 + 导出 +
+**Linux 运行时页**：rootfs/会话/可反复开终端——每次新 launchId；首次点击懒启动
+compositorHost.start() → ensureProvisioned()（离线 foot）→ launchTerminal()，
+随后幂等重试 ensureGpuProvisioned()；catalog GUI 应用必须先
+ensureGpuProvisioned() 成功再 launch，禁止与 `/opt/spatial-gpu` 供给竞态）、
+`DefaultWindowContainer` 入口（`mainApp`）、组合根 `AppGraph`（`SpatialApplication.onCreate` 构建，
+实现 `SpatialWindowHostProvider`；注入 compositorHost 的 `launchLookup` = supervisor.guests 按 pid 查询、
+`appScope` = app 生命周期 scope 供 UI 长任务；`catalog` / `packageClient`）。
+
+## 不得承担
+- 不得直接调 `SpatialContainerManager`/容器 DSL（只经 `SpatialWindowHost`）；不得解析 .desktop、执行 shell（目录解析在 `:app-catalog`）；主线程零磁盘/网络 I/O。
+- **禁止静态单例**（`RootfsManager.current` 等已移除）：一切经 AppGraph 注入，Activity/receiver 经 `SpatialApplication` 取图。
+
+## 约定
+- 全工程唯一 `System.loadLibrary("spatial_native")` 位点（`NativeBridge`）；`RuntimeProbeReceiver` 位于 **debug 源集**。
+- UI 状态源：`rootfsManager.snapshot` 单快照 + registry/supervisor StateFlow。
+- **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
+  离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
+  left the composition"）；DiagnosticsPage 的快速导出除外。
+- manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation §13）。
+
+## 测试
+`:app:testDebugUnitTest` + `scripts/` 真机链路（smoke/recovery/bench）。

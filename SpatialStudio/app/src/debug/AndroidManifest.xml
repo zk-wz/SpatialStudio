@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <receiver
+            android:name="com.zkwz.spatialstudio.supervisor.RuntimeProbeReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.zkwz.spatialstudio.action.PROOT_VERSION" />
+                <action android:name="com.zkwz.spatialstudio.action.INSTALL_ROOTFS" />
+                <action android:name="com.zkwz.spatialstudio.action.REINSTALL_ROOTFS" />
+                <action android:name="com.zkwz.spatialstudio.action.START_SESSION" />
+                <action android:name="com.zkwz.spatialstudio.action.RUN_CMD" />
+                <action android:name="com.zkwz.spatialstudio.action.STOP_SESSION" />
+                <action android:name="com.zkwz.spatialstudio.action.COMPOSITOR_START" />
+                <action android:name="com.zkwz.spatialstudio.action.COMPOSITOR_STOP" />
+                <action android:name="com.zkwz.spatialstudio.action.INPUT_PROBE" />
+                <action android:name="com.zkwz.spatialstudio.action.CLOSE_WINDOW" />
+                <action android:name="com.zkwz.spatialstudio.action.READBACK" />
+                <action android:name="com.zkwz.spatialstudio.action.PROVISION" />
+                <action android:name="com.zkwz.spatialstudio.action.STAGE_CLIENT" />
+                <action android:name="com.zkwz.spatialstudio.action.GPU_PROVISION" />
+                <action android:name="com.zkwz.spatialstudio.action.GPU_PROBE" />
+                <action android:name="com.zkwz.spatialstudio.action.REAL_APP" />
+                <action android:name="com.zkwz.spatialstudio.action.HOST_VK_PROBE" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>
