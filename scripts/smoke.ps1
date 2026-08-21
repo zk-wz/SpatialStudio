@@ -61,7 +61,7 @@ function CheckOrdered([string]$name, [string]$haystack, [string]$first, [string]
 
 # 1. Install + launch
 $apk = Join-Path $root "SpatialStudio\app\build\outputs\apk\$($Configuration.ToLower())\app-$($Configuration.ToLower()).apk"
-if (-not (Test-Path $apk)) { throw "APK not found: $apk (run scripts/build.ps1)" }
+if (-not (Test-Path $apk)) { throw "APK not found: $apk (run the WSL/Linux build documented in scripts/AGENTS.md)" }
 # debug/release keystores differ; always start from a clean install
 & $adb -s $serial uninstall com.zkwz.spatialstudio 2>&1 | Out-Null
 & $adb -s $serial install -r $apk | Out-Null
@@ -332,4 +332,3 @@ Write-Host ""
 Write-Host "Report: $reportPath"
 if (-not $allPass) { exit 1 }
 exit 0
-

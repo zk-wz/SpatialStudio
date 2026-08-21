@@ -190,7 +190,13 @@ mod tests {
     #[test]
     fn path_resolution_keeps_argv_tail() {
         let out = resolve_in_path(&["bash".into(), "-c".into(), "true".into()]);
-        assert_eq!(out[0], "bash");
+        assert_eq!(
+            std::path::Path::new(&out[0])
+                .file_name()
+                .and_then(|name| name.to_str()),
+            Some("bash")
+        );
+        assert_eq!(&out[1..], ["-c", "true"]);
         assert_eq!(out.len(), 3);
     }
 

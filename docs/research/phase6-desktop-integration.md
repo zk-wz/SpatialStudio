@@ -8,7 +8,7 @@
 
 | 项 | 状态 | 说明 |
 |---|---|---|
-| 离线 guest-base overlay | **已实现（构建机）** | `scripts/fetch-guest-base.ps1`；设备侧禁止为开终端跑 `pacman -Syu` |
+| 离线 guest-base overlay | **已实现（构建机）** | `scripts/fetch-guest-base-linux.sh`；设备侧禁止为开终端跑 `pacman -Syu` |
 | `/usr/bin/foot` extract 后即存在 | **主机单测有**；真机见 phase6 分册 | overlay 缺失则 install fail-fast |
 | `/usr/local/bin/yay` | **已实现（构建脚本）** | 官方 aarch64 发布包 v13.0.1 → `/usr/local/bin/yay`；NEEDED `libalpm.so.*` 与 overlay 校验 |
 | 商店 AUR | **禁止** | 发现视图文案明确；yay 只出现在终端 |

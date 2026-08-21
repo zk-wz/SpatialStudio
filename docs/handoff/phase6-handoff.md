@@ -1,5 +1,9 @@
 # Phase 6 交接文档（由 Cursor 聊天记录压缩，2026-08-18～2026-08-20）
 
+> 历史快照：本文压缩的是 WSL/Linux 完整构建落地前的会话。Windows 路径、
+> PowerShell 命令和“不要用 WSL”的说法均已废止；当前入口以根 `AGENTS.md`、
+> `docs/research/development-environment.md` 和 `scripts/build-linux.sh` 为准。
+
 > 来源：`docs/handoff/cursor_chat_phase_6_development.json`（约 50 MiB Cursor 导出，已删除）。
 > 性质：会话真相压缩。与代码/日志冲突时以代码与真机分册为准；规划以已批准 plan 为准。
 > 真机事实权威：`docs/research/device-validation-phase6.md`。
@@ -11,16 +15,15 @@
 - **用户（物质）开场**：前五个 phase 已完成；读 Phase 6 文档 → 深入调研论证 → 计划 → 开发。
   架构要模块抽象与解耦，选高性能方案。真机已接 adb。
 - **工程位置**：`SpatialStudio/` 是唯一 PICO SDK 根工程。
-  Android Studio：`D:\WorkTools\Development\AndroidStudio2025`。
-  SDK：优先读 `SpatialStudio/local.properties`（实测 `sdk.dir=D:\SDK\Android`，
-  `spatial.tools.dir=D:\SDK\PICO\sdk`）；否则 `D:\SDK`。
+  当前工具由 `scripts/bootstrap-linux.sh` 准备在项目 `tools/`，不得沿用当时的
+  Windows Android Studio/SDK 绝对路径。
 - **必须重视**：`docs/` 外部链接与 PICO LLM 文档
   `https://developer-cn.picoxr.com/llmstxt/...`。
 - **已批准计划**（会话内多次强调 **禁止改 plan 文件**）：
   `c:\Users\zk-wz\.cursor\plans\phase_6_应用中心_e72142ce.plan.md`。
   新会话若读不到该路径，以本文件 + `docs/progress/phases/phase-6.md` 为准。
-- **协作约定**：思考英文、对用户简体中文；agent 默认只跑 Debug；
-  未明确要求不要 commit；pwsh，不要用 WSL bash 跑 Windows exe。
+- **当时协作约定（已废止的环境部分）**：思考英文、对用户简体中文；agent
+  默认只跑 Debug；未明确要求不要 commit。当时的 pwsh/禁用 WSL 规则不得继续沿用。
   用户后来说「请为我安装 Release」，该轮允许装 Release。
   2026-08-20 用户长期授权 debug↔release 换装可清数据（根 `AGENTS.md` §1.4）。
 
@@ -75,8 +78,9 @@
 
 ### 6A 离线 guest-base overlay
 
-- `scripts/guest-base/build-in-wsl.sh` + `scripts/fetch-guest-base.ps1`。
-- 构建在 **WSL2 `archlinux`**，禁止把设备 Syu 后的 rootfs 当产品镜像。
+- 当前入口为 `scripts/fetch-guest-base-linux.sh`；内部继续复用
+  `scripts/guest-base/build-in-wsl.sh`。
+- 构建在项目本地 Arch PRoot 域，禁止把设备 Syu 后的 rootfs 当产品镜像。
 - 包：foot、foot-terminfo、ttf-dejavu、wqy-microhei、git、base-devel、pulseaudio；
   yay v13.0.1 → `/usr/local/bin/yay`。
 - 产物：`downloads/guest-base/guest-base.tar.zst` →
@@ -265,7 +269,8 @@ Kotlin `external fun` 对应 27 个动态符号。装机后 composing 仍标未�
 ## 9. 构建 / 测试纪律（本会话新加）
 
 - 所有 Cargo 强制 `CARGO_TARGET_DIR=<repo>/native/target`。
-- `build.ps1` 含 rust fmt/test、JNI 符号门、llvm-readelf AArch64/16K。
+- 当前 `build-linux.sh` 含 rust fmt/test、JNI 符号门、llvm-readelf AArch64/16K
+  与 APK 资产门。
 - Agent 跑 Debug；Release 由用户测，除非当轮明确要求安装。
 - 2026-08-20 多轮 Debug 全量 438 tasks、JVM/Rust 单测、27/27 JNI、arm64/16K 绿，
   覆盖安装保留 app data；**按用户要求未跑 smoke、未自动起 Linux session/MPV**。
@@ -288,7 +293,7 @@ JNI 符号门；MPV 单进程 `MESA_VK_WSI_DEBUG=sw` 候选。
 
 ## 11. 交接代码锚点
 
-- `scripts/fetch-guest-base.ps1`、`scripts/guest-base/build-in-wsl.sh`
+- `scripts/fetch-guest-base-linux.sh`、`scripts/guest-base/build-in-wsl.sh`
 - `SpatialStudio/rootfs-manager` overlay / recovery
 - `SpatialStudio/runtime-supervisor/GuestProvisioner.kt`、`GuestAppLauncher.kt`
 - `SpatialStudio/app-catalog/`、`SpatialStudio/package-manager/`
@@ -299,12 +304,13 @@ JNI 符号门；MPV 单进程 `MESA_VK_WSI_DEBUG=sw` 候选。
 - `native/crates/wayland-core` viewporter / output current mode / text-input / selection
 - `native/crates/host-renderer/src/{linear.rs,dmabuf_sync.rs,tree.rs}`
 - `native/crates/guest-init` setgroups / KEEPCAPS
-- `scripts/verify-jni-exports.ps1`、`scripts/build.ps1` `CARGO_TARGET_DIR`
+- `scripts/verify-jni-exports.sh`、`scripts/build-linux.sh`、`CARGO_TARGET_DIR`
 
 ## 12. 风险
 
-- guest-base / mesa / rootfs / xkb 资产 gitignored，换机必须跑对应 fetch/build 脚本
-  （zig/meson/winflexbison/mesa tarball 由 `fetch-tools.ps1` / `fetch-mesa.ps1` 拉取；smithay/proot/shmem 为 submodule）。
+- guest-base / mesa / rootfs / xkb 资产 gitignored，换机运行
+  `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`；smithay/proot/shmem
+  仍为 submodule。
 - 换 Debug/Release 会清 rootfs。
 - 不要把 Phase 4 固色 G3 当成复杂视频内容已通过。
 - 不要全局改 `MESA_VK_WSI_DEBUG=sw`（会伤 Chromium）。

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "frozenAt": "2026-08-15",
+  "frozenAt": "2026-08-21",
   "android": {
     "gradle": "8.13",
     "agp": "8.13.2",
@@ -178,7 +178,7 @@
     },
     "guestBase": {
       "status": "built-cross-wsl",
-      "script": "scripts/fetch-guest-base.ps1",
+      "script": "scripts/fetch-guest-base-linux.sh",
       "artifact": "SpatialStudio/app/guest-base-asset/guest-base.tar.zst",
       "artifactSha256": "02d45dc49217eb7a8f2fd6e0d11c0c0af95b767960121388a542aff84defdd07",
       "artifactBytes": 184868514,
@@ -211,6 +211,30 @@
       "version": "2.5.25",
       "url": "https://github.com/lexxmark/winflexbison/releases/download/v2.5.25/win_flex_bison-2.5.25.zip",
       "sha256": "8d324b62be33604b2c45ad1dd34ab93d722534448f55a16ca7292de32b6ac135"
+    },
+    "linux": {
+      "androidCommandLineTools": {
+        "revision": "16111833",
+        "url": "https://dl.google.com/android/repository/commandlinetools-linux-16111833_latest.zip",
+        "sha256": "0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
+      },
+      "androidBuildTools": [
+        "35.0.0",
+        "36.0.0"
+      ],
+      "zig": {
+        "version": "0.16.0",
+        "url": "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz",
+        "sha256": "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
+      },
+      "meson": "1.8.3",
+      "ninja": "1.13.0",
+      "archBootstrap": {
+        "version": "2026.08.01",
+        "url": "https://archive.archlinux.org/iso/2026.08.01/archlinux-bootstrap-2026.08.01-x86_64.tar.zst",
+        "sha256": "9600cef264af08899eff8f8b9bb2dd141c748a0038b651256d335e489a8dd2f6",
+        "repositorySnapshot": "2026/08/20"
+      }
     }
   }
 }

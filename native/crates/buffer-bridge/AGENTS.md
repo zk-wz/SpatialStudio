@@ -5,7 +5,8 @@
   `FallbackReason`、`GpuCapabilityReport`（启动期能力报告）、`choose_path` 纯函数。
 - 不得承担：任何 EGL/GL 上下文与机械导入（在 host-renderer）、协议全局与格式反馈
   （在 wayland-core）。
-- 依赖方向：仅 serde；**禁止依赖 smithay/drm-fourcc**，保证 Windows host 可编译可测。
+- 依赖方向：仅 serde；**禁止依赖 smithay/drm-fourcc**，保证普通 host 单测无需
+  Wayland/GPU 系统库。
 - L1（linear dmabuf CPU 上传）Phase 4 只定义不实现；出现真机需求再落地，不得提前塞。
 - 字段/枚举变化必须同步：control-schema v1.md 的 gpu 事件组、host-renderer
   `FrameStats`、`gpu-capability.json` 导出与 diagnostics 打包。

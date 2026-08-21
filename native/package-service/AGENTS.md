@@ -11,7 +11,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v1.
 
 ## 依赖方向
 构建同 gpu-probes：WSL aarch64-linux-gnu-gcc + Arch ARM sysroot。
-产物经 `scripts/build-package-service.ps1` 进 `guest-bin-asset/guest-bin/`。
+产物经 `scripts/build-package-service-linux.sh` 进 `guest-bin-asset/guest-bin/`。
 
 ## 约定
 - 监听 `/run/spatialdesktop/package.sock`；peer UID == getuid()

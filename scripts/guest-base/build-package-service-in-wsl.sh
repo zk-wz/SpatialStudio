@@ -3,7 +3,7 @@
 # aarch64 container. Never runs on the headset.
 set -euo pipefail
 
-REPO="${REPO_DIR:-/mnt/d/Projects/Development/XR/SpatialDesktop}"
+REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 SRC="$REPO/native/package-service/package-service.c"
 OUT_DIR="$REPO/tools/package-service"
 BUILD_DIR="/opt/sd-build/package-service"
@@ -23,7 +23,7 @@ done
 if [[ $NATIVE == 0 ]]; then
   pacman -S --needed --noconfirm aarch64-linux-gnu-gcc || true
   [[ -d "$SYSROOT/usr/include" ]] || {
-    echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa.ps1 first)" >&2
+    echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa-linux.sh first)" >&2
     exit 2
   }
   if [[ ! -f "$ARM_CONF" ]]; then

@@ -1,6 +1,6 @@
 #!/bin/bash
-# Phase 3 e2e: checker open/close loop with leak sampling (git bash).
-# Run via: "D:\WorkTools\Development\Git\bin\bash.exe" tmp/loop100.sh
+# Phase 3 e2e: checker open/close loop with leak sampling (WSL/Linux Bash).
+# Run from the repository root: ./scripts/loop100.sh [N]
 PKG=com.zkwz.spatialstudio
 RCV=.supervisor.RuntimeProbeReceiver
 APP_PID=$(adb shell pidof $PKG | tr -d '\r')

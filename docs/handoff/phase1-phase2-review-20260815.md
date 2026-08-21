@@ -1,5 +1,9 @@
 # Phase 1 / Phase 2 项目现状审查与交接
 
+> 历史快照：本文的 Windows 路径、PowerShell 命令和当时构建缺口只描述
+> 2026-08-15 审查现场；当前构建要求以根 `AGENTS.md`、
+> `docs/research/development-environment.md` 和 Linux 脚本为准。
+
 审查日期：2026-08-15  
 审查范围：Phase 1、Phase 2 的规划、源码、模块约定、构建脚本、自动化测试和已有真机记录。  
 审查性质：只读审查；本轮未修改产品代码、构建脚本、roadmap、phase 或 progress。

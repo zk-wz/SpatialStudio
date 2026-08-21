@@ -95,9 +95,9 @@
 
 ### 执行记录（首次交付）
 
-**任务 1 PRoot 来源/编译/打包**：完成。termux/proot v5.1.107.90（894e5789）+ talloc 2.4.3 + libandroid-shmem 0.7，4 个项目补丁 + talloc 构建机适配；NDK 29 clang，O3+ThinLTO 默认档（O2/O3LTO 变体可经 `-Optimization` 出，真机 A/B 裁决移性能 Gate）；静态链接两库，loader 经 `PROOT_LOADER` 运行时定位。产物入 `app/build/nativeBinaries/arm64-v8a/` 并由 Gradle `preBuild` 链打包。Windows 构建坑与解法全记录见 `docs/handoff/PRoot编译交接.md`。
+**任务 1 PRoot 来源/编译/打包**：完成。termux/proot v5.1.107.90（894e5789）+ talloc 2.4.3 + libandroid-shmem 0.7，4 个项目补丁 + talloc 构建机适配；NDK 29 clang，O3+ThinLTO 默认档；静态链接两库，loader 经 `PROOT_LOADER` 运行时定位。产物入 `app/build/nativeBinaries/arm64-v8a/` 并由 Gradle `preBuild` 链打包。当前默认配方为 `scripts/build-proot-linux.sh`；早期 Windows 构建坑只作为历史记录保存在 `docs/handoff/PRoot编译交接.md`。
 
-**任务 2 rootfs 获取与预处理**：完成基线。官方 tarball 项目内 `downloads/archlinuxarm/` 缓存（含 AGENTS.md/gitignore，不提交）；`rootfs-transcode`（Rust）gzip→zstd-19 流式转码 + manifest（entryCount/totalBytes/顶层符号链接 bin→usr/bin, lib→usr/lib, sbin→usr/bin）；资产 Stored 入 APK。镜像源/locale/hosts/resolv.conf/版本文件/guest-init 由设备侧 post-extract 供给（构建机为 Windows，无 chroot 环境；包预装属 Phase 3）。
+**任务 2 rootfs 获取与预处理**：完成基线。官方 tarball 项目内 `downloads/archlinuxarm/` 缓存（含 AGENTS.md/gitignore，不提交）；`rootfs-transcode`（Rust）gzip→zstd-19 流式转码 + manifest（entryCount/totalBytes/顶层符号链接 bin→usr/bin, lib→usr/lib, sbin→usr/bin）；资产 Stored 入 APK。当前由 `scripts/fetch-rootfs-linux.sh` 在 Linux 主机构建；镜像源/locale/hosts/resolv.conf/版本文件/guest-init 仍由设备侧 post-extract 供给。
 
 **任务 3 原子安装与数据布局**：完成。`:rootfs-manager` 纯 JVM 模块（12 单测）：空间检查→staging 全量解压（JNI→rootfs-extract 流式，进度/取消）→字节/条目/ELF(AArch64)/符号链接校验→供给→原子切换；中断恢复（force-stop 实测：staging 清理→ABSENT→重装成功）；`deleteTreeForced` 处理 tar 0555/000 目录残留（设备实测坑）；`install(manifest, force)` 支持强制重装。
 
@@ -115,7 +115,9 @@
 - **安装硬化**：install 单飞（4012）；extractor 路径防护（symlink 祖先禁写、hardlink 目标校验、绝对 symlink 目标作为数据）；problems 一律 fatal、hardlink 降级为良性 `degradedCopies` 计数（Android link(2) 受限真机事实）；staging→target backup-swap 可回滚；恢复路径 prev-version 与 backup 双覆盖（recovery smoke 14/14）。
 - **P1-7/P2-3 修复**：span durationMs 纳秒→毫秒；JSONL 字节计数（UTF-8 + 重开以磁盘 size 初始化）；bench 口径修正后启动 P50 207ms / 会话内 true P50 14ms。
 - **P2-5/P2-6**：三处静态单例移除，AppGraph 组合根 + `SpatialWindowHostProvider`；debug probe receiver 物理移入 debug 源集（release dumpsys 断言不存在）。
-- **P1-6 构建**：`-ProotfsMode` 门（release 缺资产即失败）、原生任务 inputs/outputs、build.ps1 rust 质量门（fmt/test/ndk 版本）、NDK/adb 从 local.properties 推导。
+- **P1-6 构建**：`-ProotfsMode` 门（release 缺资产即失败）、原生任务 inputs/outputs；
+  早期 `build.ps1` 的 Rust 质量门（fmt/test/NDK 版本）现由
+  `scripts/build-linux.sh` 继承，NDK/adb 从 `local.properties` 推导。
 - **网络权限真 bug**：manifest 缺 INTERNET → guest socket EPERM（§13.5）；已修复，pacman -Sy 大陆无 VPN exit 0。
 
 **验证（稳定化后）**：Debug smoke **66/66 ALL PASS**；Recovery smoke **14/14 ALL PASS**；

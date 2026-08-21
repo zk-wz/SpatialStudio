@@ -17,7 +17,8 @@ socket（`/run/spatialdesktop/control.sock`），代理 launch/started/exit/shut
 
 ## 约定
 不 setsid/daemonize（强停与 --kill-on-exit 语义依赖进程组）；shutdown：SIGTERM→2s→SIGKILL，不发协议 exit；
-构建 `scripts/build-guestinit.ps1`（cargo-zigbuild 0.23.0 + tools/zig）。
+构建由 `scripts/build-guest-rust.sh guest-init` 完成（cargo-zigbuild 0.23.0 +
+项目内 Linux Zig）。
 
 ## 测试
 host 单测：protocol v6/golden、launch 身份序列化、exec_helpers（PATH/env 默认/argv0 铁律）；真机走 scripts/smoke.ps1 与 scripts/smoke-phase2-env.ps1。

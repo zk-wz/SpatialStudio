@@ -34,7 +34,7 @@
 ### 1. 可复现 Mesa 产物（✅ 完成）
 
 - Mesa 26.1.6 锁定；WSL2 archlinux x86_64 交叉构建（aarch64-linux-gnu-gcc +
-  Arch Linux ARM sysroot），`scripts/build-mesa.ps1` 幂等可复现，ELF 门全绿，
+  Arch Linux ARM sysroot），当前由 `scripts/build-mesa-linux.sh` 幂等复现，ELF 门全绿，
   artifact sha256 `ea2141abe…539076b`（4.1 轮 KGSL+libdrm 修复后；manifest 已更新）。
 - 输出独立前缀 `/opt/spatial-gpu`（APK asset 交付），不覆盖系统 Mesa；ICD JSON
   + EGL vendor JSON 双分派（无 LD_LIBRARY_PATH）；Mesa 26 glvnd 构建无
@@ -179,4 +179,3 @@ release。真机修复两个真实缺陷：`launchCommand` 超时删 pending 致
 - 若 Turnip KGSL WSI 本身失败：最小化到官方/Termux 可工作配置差异，锁 commit；需要私有 PICO 接口时明确升级合作风险。
 - 若 linux-dmabuf 跨驱动失败：实现 L1 并测真机；L0 多窗口超预算则不进入发布，不在文档中宣称 GPU 已“打通”。
 - 若 Zink 不稳定但 Vulkan 稳定：仍不满足办公 OpenGL 兼容目标；限定应用不是默认解决方案，需记录独立阻断。
-

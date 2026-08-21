@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# WSL/Linux Debug build gate and default full Debug-build entry.
+
+set -euo pipefail
+source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
+
+skip_bootstrap=0
+if [[ "${1:-}" == "--skip-bootstrap" ]]; then
+    skip_bootstrap=1
+    shift
+fi
+(( $# == 0 )) || die "usage: $0 [--skip-bootstrap]"
+if (( skip_bootstrap == 0 )); then
+    bash "$REPO_ROOT/scripts/bootstrap-linux.sh"
+fi
+
+configure_java_proxy
+write_local_properties
+bash "$REPO_ROOT/scripts/sync-submodules.sh"
+
+require_file "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
+require_file "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2"
+require_file "$ANDROID_NDK_HOME/source.properties"
+require_command cargo-ndk
+require_command cargo-zigbuild
+cargo +1.88.0 ndk --version | grep -q '^cargo-ndk 4\.1\.2$' || \
+    die "cargo-ndk must be 4.1.2"
+"$CARGO_HOME/bin/cargo-zigbuild" --version | grep -q '^cargo-zigbuild 0\.23\.0$' || \
+    die "cargo-zigbuild must be 0.23.0"
+
+(
+    cd "$REPO_ROOT/native"
+    cargo +1.88.0 fmt --all -- --check
+    cargo +1.88.0 test --workspace \
+        --exclude wayland-core \
+        --exclude host-renderer \
+        --exclude native-bridge \
+        --exclude guest-shm-client \
+        --exclude guest-window-probe
+)
+
+gradle_home="$TOOLS_DIR/gradle-home"
+mkdir -p "$gradle_home"
+(
+    cd "$REPO_ROOT/SpatialStudio"
+    GRADLE_USER_HOME="$gradle_home" bash ./gradlew \
+        clean assembleDebug test testDebugUnitTest checkModuleBoundaries \
+        --console=plain
+)
+
+so="$CARGO_TARGET_DIR/aarch64-linux-android/release/libspatial_native.so"
+readelf_bin="$(ndk_bin llvm-readelf)"
+require_file "$so"
+"$readelf_bin" -h "$so" | grep -q 'Machine:.*AArch64' || die "JNI library is not AArch64"
+while IFS= read -r load; do
+    [[ "$load" =~ 0x4000[[:space:]]*$ ]] || die "LOAD segment alignment != 0x4000: $load"
+done < <("$readelf_bin" -l "$so" | grep -E '^[[:space:]]*LOAD')
+bash "$REPO_ROOT/scripts/verify-jni-exports.sh" "$so"
+
+apk="$REPO_ROOT/SpatialStudio/app/build/outputs/apk/debug/app-debug.apk"
+require_file "$apk"
+require_command unzip
+mapfile -t apk_entries < <(unzip -Z1 "$apk")
+declare -A apk_entry_set=()
+unexpected_abis=()
+for entry in "${apk_entries[@]}"; do
+    apk_entry_set["$entry"]=1
+    if [[ "$entry" == lib/* && "$entry" != lib/arm64-v8a/* ]]; then
+        unexpected_abis+=("$entry")
+    fi
+done
+(( ${#unexpected_abis[@]} == 0 )) || \
+    die "APK contains non-arm64-v8a native libraries: ${unexpected_abis[*]}"
+for entry in \
+    assets/rootfs/rootfs-manifest.json \
+    assets/xkb.tar.zst \
+    assets/gpu-mesa.tar.zst \
+    assets/guest-base.tar.zst \
+    assets/guest-bin/package-service; do
+    [[ -n "${apk_entry_set[$entry]:-}" ]] || die "APK asset missing: $entry"
+done
+log "BUILD OK: $apk"

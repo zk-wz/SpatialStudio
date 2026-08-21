@@ -4,6 +4,8 @@
 
 use std::io::Write;
 #[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+#[cfg(unix)]
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 

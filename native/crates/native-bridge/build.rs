@@ -35,7 +35,7 @@ fn main() {
 /// Returns the NDK sysroot `usr/include` directory (which contains the
 /// `vulkan/` headers). Sources tried in order:
 /// 1. `CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER` (cargo-ndk sets the clang
-///    path; sysroot sits two levels above its bin dir).
+///    path; sysroot is next to its bin dir).
 /// 2. `ANDROID_NDK_HOME` / `ANDROID_NDK_ROOT` (conventional env vars).
 /// 3. `SpatialStudio/local.properties` `sdk.dir` + `ndk/<version>` scan.
 fn ndk_sysroot_include() -> std::path::PathBuf {
@@ -43,15 +43,12 @@ fn ndk_sysroot_include() -> std::path::PathBuf {
         let mut v = Vec::new();
         if let Ok(linker) = std::env::var("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER") {
             if let Some(bin) = std::path::Path::new(&linker).parent() {
-                v.push(bin.join("../../sysroot/usr/include"));
+                v.push(bin.join("../sysroot/usr/include"));
             }
         }
         for key in ["ANDROID_NDK_HOME", "ANDROID_NDK_ROOT"] {
             if let Ok(root) = std::env::var(key) {
-                v.push(
-                    std::path::Path::new(&root)
-                        .join("toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include"),
-                );
+                push_ndk_prebuilt_includes(std::path::Path::new(&root), &mut v);
             }
         }
         // local.properties scan (repo root = ../../../.. from native-bridge)
@@ -64,9 +61,7 @@ fn ndk_sysroot_include() -> std::path::PathBuf {
                     let ndk_root = std::path::Path::new(&dir).join("ndk");
                     if let Ok(entries) = std::fs::read_dir(&ndk_root) {
                         for entry in entries.flatten() {
-                            v.push(entry.path().join(
-                                "toolchains/llvm/prebuilt/windows-x86_64/sysroot/usr/include",
-                            ));
+                            push_ndk_prebuilt_includes(&entry.path(), &mut v);
                         }
                     }
                 }
@@ -82,6 +77,15 @@ fn ndk_sysroot_include() -> std::path::PathBuf {
     }
     panic!(
         "NDK sysroot include dir with vulkan/vulkan.h not found; \
-         run via build.ps1 (cargo-ndk) or set ANDROID_NDK_HOME"
+         run scripts/build-linux.sh or set ANDROID_NDK_HOME"
     );
+}
+
+fn push_ndk_prebuilt_includes(root: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    let prebuilts = root.join("toolchains/llvm/prebuilt");
+    if let Ok(entries) = std::fs::read_dir(prebuilts) {
+        for entry in entries.flatten() {
+            out.push(entry.path().join("sysroot/usr/include"));
+        }
+    }
 }

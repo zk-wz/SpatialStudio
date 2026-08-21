@@ -2,7 +2,8 @@
 # pulseaudio, yay) and stage it as an APK asset. Never runs on the headset.
 # Usage: pwsh -File scripts/fetch-guest-base.ps1 [-Force]
 #
-# Primary path: WSL2 distro `archlinux` (same as scripts/build-mesa.ps1).
+# Legacy Windows compatibility entry. The default WSL/Linux entry is
+# scripts/fetch-guest-base-linux.sh.
 # The overlay is a pacman -S delta on top of the official rootfs local db,
 # packed as SpatialStudio/app/guest-base-asset/guest-base.tar.zst (gitignored).
 

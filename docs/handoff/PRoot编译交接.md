@@ -1,5 +1,9 @@
 # SpatialDesktop PRoot 编译交接
 
+> 历史快照：本文记录 2026-08-15 的 Windows 交叉编译过程与当时产物，保留作
+> 故障追溯，不再定义当前构建环境。当前入口是 `scripts/build-proot-linux.sh`，
+> 完整 Gate 由 `scripts/build-linux.sh` 执行。
+
 > 完成时间：2026-08-15  
 > 范围：仅完成独立 PRoot 主程序与 guest loader 的 Android arm64 交叉编译、主机侧验证和构建记录；未实现 Gradle 打包、rootfs、RuntimeSupervisor 或其他产品功能。
 

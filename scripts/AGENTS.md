@@ -1,14 +1,37 @@
 # scripts/ 命令行管线约定
 
-## 脚本（Android 管线支持 PowerShell 5.1+；PRoot 构建要求 pwsh 7）
+## 默认入口（WSL/Linux Bash）
 
-- `build.ps1 -Configuration Debug|Release|Both`：clean + assemble + `test` + `testDebugUnitTest` + `checkModuleBoundaries` + `llvm-readelf` 校验（AArch64、LOAD 对齐 0x4000）+ `verify-jni-exports.ps1`（Kotlin `external fun` 必须全部存在于 `.so`）+ **rust 质量门**（`cargo fmt --all -- --check`、`cargo test --workspace`、cargo-ndk 必须 4.1.2）。**Android 模块的单测任务名是 `testDebugUnitTest`，纯 JVM 模块是 `test`，两个都要列**。所有 Cargo 构建强制 `CARGO_TARGET_DIR=<repo>/native/target`，防 Cursor/CI 重定向后 APK 误打旧产物。NDK/readelf、adb 均从 `SpatialStudio/local.properties` 的 `sdk.dir` 推导（注意值里 `\:` 是转义冒号，要先反转义），禁止硬编码机器路径。
+- `bootstrap-linux.sh`：WSL/Linux 项目内工具链初始化。固定 Linux Android
+  command-line tools、SDK 36、Build Tools 35/36、NDK 29、Rust 1.88、
+  cargo-ndk/cargo-zigbuild、Zig、Meson/Ninja、host PRoot 与 Arch 构建域；
+  所有下载/生成项必须留在 `downloads/`、`tools/`，只允许额外生成 gitignored
+  的 `SpatialStudio/local.properties`。Windows Android licenses 只能可选复制，
+  Windows SDK/NDK/JDK 不是 Linux 构建输入。
+- `build-linux.sh [--skip-bootstrap]`：WSL/Linux Debug 总 Gate；submodule patch、
+  Rust fmt/test、`clean assembleDebug test testDebugUnitTest`、
+  `checkModuleBoundaries`、AArch64/16K LOAD/JNI exports、APK arm64-only 与关键
+  Linux 资产存在性必须全绿。
+  日常可传 `--skip-bootstrap`；全新环境直接不带参数运行。
+- Linux Gradle task 必须通过同名 `.sh` 生产资产。不得从 Linux Gradle 隐式调用
+  `pwsh.exe` 或 Windows NDK。项目本地 Arch 共用
+  pacman 数据库，Mesa、guest-base、PackageService 构建不得并发运行。
+
+所有 Cargo 构建强制 `CARGO_TARGET_DIR=<repo>/native/target`，防 Cursor/CI 重定向
+后 APK 误打旧产物。Android 模块的单测任务是 `testDebugUnitTest`，纯 JVM 模块
+是 `test`，两个都必须进入总 Gate。
+
+## 过渡真机脚本（从 WSL 显式调用 Windows PowerShell）
+
+以下 `.ps1` 尚无 Bash 等价物，只用于 install/smoke/bench 过渡和复现历史证据；
+它们不是编译入口。Windows 互操作不可用时应报告真机脚本未迁移，不得退回
+Windows 编译 APK。
+
 - `install.ps1 -Configuration Debug|Release`：安装 + `am start`；仅明确
   `UPDATE_INCOMPATIBLE`/证书冲突且调用方显式传 `-AllowDataReset` 才允许卸载重装；
   默认和其它失败都必须保留 app 数据并报错。Release 强制校验 `keystore.properties`。
 - `smoke.ps1 -Configuration Debug|Release`：安装→启动→（Debug）broadcast 驱动→采集 logcat/dumpsys→断言→`tmp/smoke-<ts>/report.txt`；全部 PASS 才 exit 0。
 - `gen-keystore.ps1`：幂等；keystore/keystore.properties 为 gitignored 本机资产。
-- `build-proot.ps1 -Optimization O2|O3|O3LTO -Force`：NDK arm64 交叉编译独立 PRoot/loader；默认 `O3LTO`，先串行生成 `build.h` 再并行构建，校验 ELF 后输出到 `app/build/nativeBinaries/arm64-v8a/`。
 
 ## smoke 断言约定（后续 phase 扩 smoke 必须遵守）
 
@@ -28,14 +51,18 @@
 - cargo-ndk 4.x 平台参数是大写 `-P`（旧文档 `-p` 已废弃）。
 - Cursor/sandbox 会把 `CARGO_TARGET_DIR` 指向临时目录；脚本/Gradle 若随后从
   `native/target` 拷贝，会静默打包旧 `.so`。生产者与消费者必须显式钉到仓库内同一路径。
-- 本机 shell 环境下 `gradlew` 相对路径解析异常：一律 `gradlew.bat -p <SpatialStudio 绝对路径>`。
+- Linux 单独运行 Gradle 时先 bootstrap，再执行
+  `cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew <task>`。
+- `set -o pipefail` 下不要用 `llvm-readelf ... | grep -q` 做架构/动态依赖 Gate：
+  `grep -q` 提前退出可能让生产者收到 SIGPIPE，把正确 ELF 误报为失败；先捕获输出再 grep。
 - AGP 8.13：`jniLibs.useLegacyPackaging` 在 `android.packaging.jniLibs {}` 内，不在顶层。
 
 ## Phase 2 新增脚本
 
-- `build-proot.ps1 [-Optimization O2|O3|O3LTO] [-Force]`：termux/proot + loader 交叉构建（幂等；Windows 专项适配见 `docs/handoff/PRoot编译交接.md`）。
-- `build-guestinit.ps1 [-Force]`：guest-init 静态 musl 构建（项目内 `tools/zig` + cargo-zigbuild）。
-- `fetch-rootfs.ps1 [-Force] [-Redownload]`：**下载仅在本地 tarball 缺失时发生**；转码 zstd + manifest + versions 落锁。缓存 = 项目内 `downloads/archlinuxarm/`。
+- `build-proot-linux.sh`：termux/proot + loader 的 Linux NDK arm64 交叉构建。
+- `build-guest-rust.sh guest-init`：guest-init 静态 musl 构建。
+- `fetch-rootfs-linux.sh`：固定 hash 的官方 rootfs 下载、zstd 转码与 manifest；
+  缓存位于项目内 `downloads/archlinuxarm/`。
 - `smoke-phase2-recovery.ps1`：force-stop 收敛 + 安装中断恢复（prev-version 保留）+ backup-swap 恢复（debug）。
 - `smoke-phase2-env.ps1`：环境粘合轮（bind 补全 + 双身份 + su/root 密码 + **guest hardlink**）——14 组断言（身份/`/dev/fd` 进程替换/`/dev/null`/`/dev/shm`/`/proc`/`/sys/fs/selinux`/`/usr/bin` hardlink/`makepkg` 拒绝与放行/su 符号链接与 shadow `$6$`/su 默认密码提权/错误密码拒绝/提权隔离语义）；`--es user spatialdesktop` 钩子走 uid/gid 1000；su 密码经 stdin（非 tty 不提示）；真机事实：host `/dev/fd` 是符号链接、无 `/dev/shm`、app uid 读 `/sys` EACCES、ALARM 出厂 root 密码为随机 yescrypt、**SELinux 拒绝 `file:{link}`（shell 与 untrusted_app 均不可 hard link，PRoot 必须 `--link2symlink` + `PROOT_L2S_DIR=<rootfs>/.l2s` + `-b <rootfs>:<rootfs>`，否则 `ln` 成功但 `open` ENOENT）**。
 - `bench-phase2.ps1 [-Starts N] [-Cmds N]`：会话启动/命令延迟 P50/P95。**每次等状态前必须先 `logcat -c`**（否则匹配到历史残留事件）；启动循环要求 span end 且 `state=RUNNING` 同时出现；durationMs 已是毫秒（勿再除 1e6）。
@@ -43,25 +70,28 @@
 
 ## Phase 3 新增脚本
 
-- `sync-submodules.ps1`：`git submodule update --init` + 对 smithay 应用 patches/smithay 0001–0003（幂等）。
-- `fetch-tools.ps1 [-Force]`：zig、cargo-zigbuild、meson/ninja venv、winflexbison 下载到 `tools/`。
-- `fetch-mesa.ps1 [-Force]`：Mesa 26.1.6 源码 tarball 到 `downloads/mesa/`（`build-mesa.ps1` 缺文件时会调用）。
-- `build-xkbcommon.ps1`：libxkbcommon 1.7.0 NDK meson 交叉编译（幂等，产物 tools/xkbcommon-android/）。
-- `build-guestclient.ps1`：guest-shm-client 静态 musl 构建（cargo-zigbuild，产物入 guest-bin 资产）。
-- `fetch-xkbdata.ps1`：xkeyboard-config 固定版本 → xkb.tar.zst 资产（fetch-only-if-missing + MD5 门）。
+- `sync-submodules.sh`：初始化 submodule 并幂等应用 Smithay 补丁。
+- `bootstrap-linux.sh`：统一准备 Zig、cargo 工具和 Meson/Ninja，不再单独维护
+  Windows fetch-tools 作为默认入口。
+- `build-mesa-linux.sh`：获取并校验 Mesa 26.1.6，进入项目内 Arch 构建域。
+- `build-xkbcommon-linux.sh`：libxkbcommon 1.7.0 Linux NDK 交叉编译。
+- `build-guest-rust.sh guest-clients`：静态 musl guest clients。
+- `fetch-xkbdata-linux.sh`：xkeyboard-config 固定版本到 xkb.tar.zst 资产。
 - `smoke-phase3.ps1 [-Configuration Debug|Release] [-LoopCount N]`：Phase 3 e2e smoke
   （Debug 14 项：socket/egl_init/session/输入 receipt/checker 方向探针/关闭收敛/固体 hash/foot；
   Release 静态项：无 probe receiver、非 DEBUGGABLE）。**LoopCount 默认 0（跳过循环）**，
-  100x 循环独立用 git bash 跑 `scripts/loop100.sh [N]`。
+  100x 循环独立从 WSL 跑 `scripts/loop100.sh [N]`。
 - `bench-phase3.ps1 [-Seconds N] [-Mode anim|damage]`：L0 CPU 帧基线（frame_presented
   duration_ms P50/P95 + frame_upload 字节），仅作 Phase 4 GPU 对照。
 - 约定继承：JSONL 跨重启累积，断言必须按**段内增量**（NativeDelta/KotlinDelta 模式）；
   安装签名冲突（debug↔release keystore）时 uninstall 重装；安装命令 stderr 捕获需临时
   `$ErrorActionPreference="Continue"`（否则 2>&1 触发 NativeCommandError 中断）。
-- **广播驱动命令的引号铁律**：`adb shell "am broadcast ... --es cmd '...'"`——设备 sh 单引号包裹值，本地 PowerShell 用反引号转义 `$`（`` `$VAR ``），否则分号/`-x` 会被设备 shell 拆分（真实踩坑）。
+- **旧 PowerShell 真机脚本的引号铁律**：`adb shell "am broadcast ... --es cmd '...'"`——
+  设备 sh 单引号包裹值，本地 PowerShell 用反引号转义 `$`（`` `$VAR ``）；该规则
+  只描述尚未迁移的 `.ps1`。
 
 - `bench-phase4.ps1 [-Seconds N]`：L1/L0 帧基线对照；`scripts/loop-gpu.sh [N]`：vk 探针
-  开闭循环（git bash）。**PowerShell 坑**：函数名勿撞内建别名（`Measure`→Measure-Object），
+  开闭循环（WSL Bash）。**旧 PowerShell 脚本坑**：函数名勿撞内建别名（`Measure`→Measure-Object），
   native JSONL 字段是 snake_case（duration_ms/path/acquire_mode）。
 - **真机事实（4.1 轮，勿回退）**：
   - frame_presented 必须逐帧（不参与 JSONL 1Hz 限流），否则 bench 采到的是
@@ -72,7 +102,7 @@
     `GuestProvisioner.GPU_PROVISION_REV`，否则设备滞留旧驱动。
   - host Vulkan 探针：`HOST_VK_PROBE` 广播 → `files/linux/runtime/host-vk-probe.json`
     （L2 判定证据面；结论见 device-validation-phase4 §H）。
-- Mesa 构建（`build-mesa.ps1`）：纯 KGSL Turnip 构建必须保留 libdrm
+- Mesa 构建（`build-mesa-linux.sh`）：纯 KGSL Turnip 构建必须保留 libdrm
   （`system_has_kms_drm=true` 补丁 + meson-log 门），否则每个 dmabuf swapchain
   创建在 guest 侧 SIGBUS（§I.2）；ELF 白名单已含 libdrm/libudev。
 - **smoke-phase4 真机教训（4.1 收尾轮，勿回退）**：
@@ -101,7 +131,7 @@
 
 ## Phase 4.2 收尾轮新增（G3-B fd-less Kopper + 关闭状态机）
 
-- `build-mesa.ps1` 新增内容门：fd-less Kopper 补丁
+- `build-mesa-linux.sh` 继承的内容门：fd-less Kopper 补丁
   `upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch`（幂等 `patch -N`，
   两条 grep 门：`disp->Options.Zink || disp->Options.ForceSoftware` 与
   `const bool fdless_kopper`）；vendor JSON 顶层+嵌套双键改写（glvnd 只读嵌套
@@ -163,10 +193,10 @@
 
 ## Phase 6
 
-- `fetch-guest-base.ps1 [-Force]`：WSL `archlinux` 构建离线 overlay（foot/字体/git/base-devel/pulse/yay），
+- `fetch-guest-base-linux.sh`：项目内 Arch 构建域生成离线 overlay（foot/字体/git/base-devel/pulse/yay），
   产物 `downloads/guest-base/guest-base.tar.zst` → `SpatialStudio/app/guest-base-asset/`（gitignored）。
   禁止在设备上 Syu 再当产品镜像。
-- `build-package-service.ps1`：guest glibc `package-service`（libalpm），进 guest-bin 资产。
+- `build-package-service-linux.sh`：guest glibc `package-service`（libalpm），进 guest-bin 资产。
 - `smoke-phase6.ps1 [-Configuration Debug|Release]`：APK 含 overlay；Debug 在 rootfs READY 后断言
   `/usr/bin/foot` 与 `/usr/local/bin/yay`，且 provision 事件为 `offline-guest-base`（无 Syu）。
   Release 静态项（无 probe receiver、非 DEBUGGABLE）。头显 IME/剪贴板/音频目视交给用户。

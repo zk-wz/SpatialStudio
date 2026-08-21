@@ -1,6 +1,6 @@
 #!/bin/bash
-# Phase 4 GPU e2e: vk-probe open/close loop with leak sampling (git bash).
-# Run via: "D:\WorkTools\Development\Git\bin\bash.exe" scripts/loop-gpu.sh [N]
+# Phase 4 GPU e2e: vk-probe open/close loop with leak sampling (WSL/Linux Bash).
+# Run from WSL/Linux at the repository root: ./scripts/loop-gpu.sh [N]
 PKG=com.zkwz.spatialstudio
 RCV=/.supervisor.RuntimeProbeReceiver
 APP_PID=$(adb shell pidof $PKG | tr -d '\r')

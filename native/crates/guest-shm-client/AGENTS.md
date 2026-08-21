@@ -8,7 +8,8 @@
 
 ## 不得承担
 - 不做桌面依赖（无 libwayland 动态链接、无 EGL/字体）。
-- 不是产品组件：只经 `scripts/build-guestclient.ps1` 构建进 guest-bin 资产。
+- 不是产品组件：只经 `scripts/build-guest-rust.sh guest-clients` 构建进 guest-bin
+  资产。
 
 ## 约定
 - xdg Close → `running=false` → 干净退出（打印 `clean exit`，exit 0）；连接/协议错误 exit 1/2。

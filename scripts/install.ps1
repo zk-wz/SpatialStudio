@@ -37,12 +37,12 @@ $serial = if ($Serial) { $Serial } else {
 if ($Configuration -eq "Release") {
     $props = Join-Path $root "SpatialStudio\keystore\keystore.properties"
     if (-not (Test-Path $props)) {
-        throw "keystore.properties missing (release install refuses debug-signed fallback). Run scripts/gen-keystore.ps1 then scripts/build.ps1."
+        throw "keystore.properties missing (release install refuses debug-signed fallback). Create the keystore, then run the WSL/Linux release build documented in scripts/AGENTS.md."
     }
 }
 
 $apk = Join-Path $root "SpatialStudio\app\build\outputs\apk\$($Configuration.ToLower())\app-$($Configuration.ToLower()).apk"
-if (-not (Test-Path $apk)) { throw "APK not found: $apk (run scripts/build.ps1 -Configuration $Configuration)" }
+if (-not (Test-Path $apk)) { throw "APK not found: $apk (run the WSL/Linux build documented in scripts/AGENTS.md)" }
 
 $previousPreference = $ErrorActionPreference
 $ErrorActionPreference = "Continue"

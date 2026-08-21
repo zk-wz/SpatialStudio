@@ -9,11 +9,12 @@
 
 ## 不得承担
 - 不是产品渲染代码；只用最朴素正确写法，失败必须指向 GPU/WSI 栈而非探针技巧。
-- 不依赖 Termux/Android 二进制；动态链接 glibc（NEEDED 白名单见 build-gpuclients.ps1）。
+- 不依赖 Termux/Android 二进制；动态链接 glibc（NEEDED/架构门由 Linux 构建脚本执行）。
 
 ## 依赖方向
 - 仅 wayland-client + xdg-shell 协议头 + Vulkan loader / glvnd EGL（guest 运行时提供）。
-- 构建：WSL `scripts/mesa/build-gpuclients-in-wsl.sh` + `scripts/build-gpuclients.ps1`（ELF 门）。
+- 构建：`scripts/build-gpuclients-linux.sh` 调用项目内 Arch 构建域与
+  `scripts/mesa/build-gpuclients-in-wsl.sh`，随后执行 ELF 门。
 - 产物：`tools/gpu-probes/`（gitignored）、`app/build/nativeBinaries/arm64-v8a/`、
   `app/guest-bin-asset/guest-bin/`。
 

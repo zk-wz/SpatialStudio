@@ -7,7 +7,7 @@ manifest（rootfsVersion/entryCount/totalBytes/requiredElfs/requiredSymlinks/sha
 ## 约定
 - 只消费官方 `os.archlinuxarm.org` 源 tar.gz；不下载内容，输入路径由脚本传入。
 - 转码与 manifest 度量必须与 `rootfs-extract` 的 wrote_bytes 口径一致（hardlink 0 字节）。
-- 产物（tar.zst + manifest）由 `scripts/fetch-rootfs.ps1` 落到
+- 产物（tar.zst + manifest）由 `scripts/fetch-rootfs-linux.sh` 落到
   `SpatialStudio/app/rootfs-asset/rootfs/`（gitignored 生成物）。
 
 ## 测试

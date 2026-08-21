@@ -3,7 +3,7 @@
 ## 责任
 
 存放构建期的大体积下载物（Arch Linux ARM rootfs、Mesa 源码 tarball、guest-base overlay 中间产物、xkb/xkbcommon tarball、工具 zip 缓存），
-供 `scripts/fetch-*.ps1` 断点续传与幂等复用。
+供 Linux fetch/build 脚本断点续传与幂等复用。
 
 ## 约定
 
@@ -19,13 +19,13 @@
 
 | 子目录 | 脚本 |
 |---|---|
-| `archlinuxarm/` | `scripts/fetch-rootfs.ps1` |
-| `guest-base/` | `scripts/fetch-guest-base.ps1` |
-| `mesa/` | `scripts/fetch-mesa.ps1`（`build-mesa.ps1` 会先调用） |
-| `mesa-artifacts/` | `scripts/build-mesa.ps1` 产物 |
-| `xkeyboard-config/` | `scripts/fetch-xkbdata.ps1` |
-| `xkbcommon/` | `scripts/build-xkbcommon.ps1` |
-| `tools/` | `scripts/fetch-tools.ps1` zip 缓存 |
+| `archlinuxarm/` | `scripts/fetch-rootfs-linux.sh` |
+| `guest-base/` | `scripts/fetch-guest-base-linux.sh` |
+| `mesa/` | `scripts/build-mesa-linux.sh`（缺失时自动获取源码） |
+| `mesa-artifacts/` | `scripts/build-mesa-linux.sh` 产物 |
+| `xkeyboard-config/` | `scripts/fetch-xkbdata-linux.sh` |
+| `xkbcommon/` | `scripts/build-xkbcommon-linux.sh` |
+| `tools/` | `scripts/bootstrap-linux.sh` 使用的项目内下载缓存 |
 
 ## 不得承担
 

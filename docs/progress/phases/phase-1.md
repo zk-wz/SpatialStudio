@@ -49,7 +49,8 @@
 
 - 提供文档化命令完成 clean/release assemble、单元测试、ADB 安装、启动、过滤日志、采集 dumpsys 和卸载。
 - 命令行不得依赖 Spatial Editor/Emulator 进程或 Android Studio UI；Android Studio 仅是可选 IDE/插件宿主。
-- 将主机下载限定在 Android Studio/SDK Manager、Gradle wrapper/Maven、rustup/cargo 等标准位置；额外大文件必须进入项目缓存或用户明确目录。
+- Android SDK command-line tools、Gradle wrapper/Maven、rustup/cargo 等标准渠道的
+  下载全部落入项目内 `tools/` 或 `downloads/`；Android Studio 仅作可选 IDE。
 - 建立真机 smoke 脚本时不硬编码 serial、密码或个人路径；脚本只保留正式可维护部分，临时 probe 依旧用完删除。
 
 ## 验证
@@ -90,6 +91,10 @@
 
 任务 4 日志与诊断最小闭环 —— 完成。13 键 JSON schema（timestampMono/timestampWall/sessionId/component/level/event/windowId/launchId/pid/durationMs/result/errorCode/fields）；`Events` 事件表 + Component 枚举；Logcat 人读摘要 + JSONL 轮转 4 MiB × 5（`events-N.jsonl`）；写前脱敏（FR-064 键 + 256 截断 + filesDir→`~/`）；span begin/end 共享 spanId；`event()` 只 trySend 4096 通道、单后台协程消费、WARN/ERROR 立即 flush、500ms 定时 flush、满通道丢弃计数补发 log_overflow；minLevel 门控按构建类型（debug=DEBUG、release=INFO）。诊断导出 =「导出诊断包至下载目录」单按钮 + debug 广播，MediaStore.Downloads 直写（无选择器/无权限），zip = manifest.json（设备/版本/ABI/窗口列表）+ logs/；SAF 路径经真机实测后按简洁原则移除。
 
-任务 5 命令行开发管线 —— 完成。`scripts/build.ps1`（clean+assemble+test+checkModuleBoundaries+readelf 校验）、`install.ps1`（release 强制校验 keystore）、`smoke.ps1`（install→start→broadcast 驱动容器→logcat/dumpsys 断言→PASS/FAIL 报告）、`gen-keystore.ps1`。serial 不硬编码（自动取唯一 device）；JDK 走 `SD_JAVA_HOME` 或 AS 自带 JBR；不依赖 Spatial Editor/Emulator 进程。
+任务 5 命令行开发管线 —— 完成。2026-08-21 起主机构建由
+`scripts/bootstrap-linux.sh` + `scripts/build-linux.sh` 取代早期 Windows
+`build.ps1` 作为默认入口；clean/assemble/test/module/readelf/JNI/APK 资产门已在
+WSL2/Linux 全绿。真机 install/smoke 暂保留 `.ps1`，但从 WSL 调用；serial 不
+硬编码，不依赖 Android Studio、Spatial Editor/Emulator 进程。
 
 真机验证与文档回填见 `docs/research/device-validation.md` 的「Phase 1 真机 smoke」小节。

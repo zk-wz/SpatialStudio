@@ -65,7 +65,8 @@ Linux 应用(proot 容器内)绘制
   - 关闭:`closeWindowContainer()` / `(id)` / `(id, tag)`。
   - 生命周期:容器独立于 Activity,`ON_CREATE → ON_START → ON_RESUME`(可见/交互),`ON_PAUSE → ON_STOP`(最小化/遮挡),`ON_DESTROY`(关闭)。窗口状态 `isFocused / isOnstage / isSighted` 可监听。
   - 打开位置可通过 `placement` 相对锚点窗口定位(上/下/左/右 + 偏移)。
-- **开发栈**:Kotlin + Jetpack Compose(Spatial UI 组件库,PICO Design 风格)+ Gradle。要求 Android Studio 2025.1.x、SDK Platform 35、compileSdk/minSdk 35、Kotlin ≥ 2.0、AGP ≥ 8.8.0、NDK `abiFilters arm64-v8a`(Windows 必查)。
+- **开发栈（早期设想，已被当前冻结矩阵取代）**:Kotlin + Jetpack Compose
+  (Spatial UI 组件库,PICO Design 风格)+ Gradle；NDK 仅打包 arm64-v8a。
 - **关键坑**(官方迁移指南 + 已知问题):SpatialUI 必须启用 Compose 编译器并 `exclude` 原生 androidx.compose 依赖;PICO OS 6 无 GMS;无物理返回键需 UI 显式回退;Shared Space 光照偏黄;多个 2.5D modifier 叠加可能异常。
 - **工具链**:PICO Spatial Plugin(离线 zip 安装)、PICO Emulator(无真机时的开发/调试路径)、Spatial Editor(3D 场景编辑,生成 .bundle 资源)。
 - **文档缺陷**:llms.txt 中"第一步:准备开发环境"页面 404,内容需由《安装 PICO Spatial Plugin》+《第二步:创建并运行 Spatial 项目》补齐。

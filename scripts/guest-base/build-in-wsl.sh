@@ -8,11 +8,12 @@
 # Result: downloads/guest-base/guest-base.tar.zst
 set -euo pipefail
 
-REPO="${REPO_DIR:-/mnt/d/Projects/Development/XR/SpatialDesktop}"
+REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 CACHE="$REPO/downloads/guest-base"
 WORK="/opt/sd-build/guest-base"
 ROOT="$WORK/root"
 CONF="$WORK/pacman.conf"
+EMPTY_HOOKS="$WORK/empty-hooks"
 ASSET_SRC="$REPO/SpatialStudio/app/rootfs-asset/rootfs"
 YAY_VER="13.0.1"
 YAY_TGZ="yay_${YAY_VER}_aarch64.tar.gz"
@@ -28,7 +29,7 @@ PACKAGES=(
   pulseaudio
 )
 
-mkdir -p "$CACHE/pkg" "$WORK"
+mkdir -p "$CACHE/pkg" "$WORK" "$EMPTY_HOOKS"
 rm -rf "$ROOT"
 mkdir -p "$ROOT"
 
@@ -38,7 +39,7 @@ for f in "$ASSET_SRC"/rootfs-*.tar.zst; do
   zst="$f"
 done
 if [[ -z "$zst" ]]; then
-  echo "FATAL: rootfs asset missing under $ASSET_SRC (run scripts/fetch-rootfs.ps1)" >&2
+  echo "FATAL: rootfs asset missing under $ASSET_SRC (run scripts/fetch-rootfs-linux.sh)" >&2
   exit 2
 fi
 
@@ -50,10 +51,14 @@ tar --zstd --warning=no-unknown-keyword -xf "$zst" -C "$ROOT" ./var/lib/pacman
 cat > "$CONF" <<EOF
 [options]
 Architecture = aarch64
-SigLevel = Optional TrustAll
-LocalFileSigLevel = Optional TrustAll
+SigLevel = Required DatabaseOptional
+LocalFileSigLevel = Optional
 CheckSpace
 HoldPkg = pacman glibc
+DownloadUser = root
+DisableSandbox
+DisableDownloadTimeout
+HookDir = $EMPTY_HOOKS
 [core]
 Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
 Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
@@ -85,7 +90,7 @@ done
 pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" -Sy
 
 pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" \
-  --noconfirm --noscriptlet --needed --hookdir /dev/null -S "${PACKAGES[@]}"
+  --noconfirm --noscriptlet --needed -S "${PACKAGES[@]}"
 
 # foot default theme: Latin + CJK fallback, no DPI scaling (XR 1920x1080).
 mkdir -p "$ROOT/etc/xdg/foot"

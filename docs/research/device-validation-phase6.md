@@ -178,13 +178,14 @@
   **未跑 smoke、未自动启动 Linux session/MPV**；竖线是否消失及额外拷贝后的
   帧率仍待用户目视。
 
-- Debug 真机：rootfs extract 后 `/usr/bin/foot`、`/usr/local/bin/yay` 存在（需先 `pwsh -File scripts/fetch-guest-base.ps1` 打 overlay，再装 Debug、安装/重装 rootfs）。命令：
+- Debug 真机：rootfs extract 后 `/usr/bin/foot`、`/usr/local/bin/yay` 存在。当前
+  APK 从 WSL/Linux 构建；真机 smoke 仍是过渡 `.ps1`，需在 Windows adb 已进入
+  `pwsh.exe` PATH 时从 WSL 调用：
 
-  ```
-  pwsh -File scripts/fetch-guest-base.ps1
-  pwsh -File scripts/build.ps1 -Configuration Debug
-  pwsh -File scripts/install.ps1 -Configuration Debug
-  pwsh -File scripts/smoke-phase6.ps1 -Configuration Debug
+  ```bash
+  ./scripts/build-linux.sh --skip-bootstrap
+  pwsh.exe -NoProfile -File "$(wslpath -w scripts/install.ps1)" -Configuration Debug
+  pwsh.exe -NoProfile -File "$(wslpath -w scripts/smoke-phase6.ps1)" -Configuration Debug
   ```
 
 - Shared Space 已把系统 IME composing text 送入 `LinuxInputConnection`
@@ -194,15 +195,32 @@
 - Pulse → AudioTrack 与其它 PICO 窗口/系统音共存、延迟。
 - 精选 catalog 真实 GTK/Qt 安装闭环（需设备网络 + PackageService commit）。
 - 连续多个 foot 独立空间窗口（头显目视）。
-- **Release**：未跑。换装会 `INSTALL_FAILED_*`，需卸载重装（清 app 数据，rootfs 要再装）。
+- **Release**：未跑。Linux Release 总 Gate 尚未闭合；正式 keystore、换装和头显
+  目视仍由用户执行。换装会 `INSTALL_FAILED_*`，需卸载重装（清 app 数据，
+  rootfs 要再装）。Release Linux 入口完成前不得把 Debug 构建当 Release 证据。
 
-  ```
-  pwsh -File scripts/build.ps1 -Configuration Release
-  pwsh -File scripts/install.ps1 -Configuration Release
-  pwsh -File scripts/smoke-phase6.ps1 -Configuration Release
+  用户从 WSL 构建、换装并执行静态断言：
+
+  ```bash
+  test -f SpatialStudio/keystore/keystore.properties
+  ./scripts/bootstrap-linux.sh
+  source scripts/lib/linux-common.sh
+  write_local_properties
+  (cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home \
+    ./gradlew clean assembleRelease test testDebugUnitTest checkModuleBoundaries)
+  tools/android-sdk/platform-tools/adb uninstall com.zkwz.spatialstudio
+  tools/android-sdk/platform-tools/adb install \
+    SpatialStudio/app/build/outputs/apk/release/app-release.apk
+  tools/android-sdk/platform-tools/adb shell am start -n \
+    com.zkwz.spatialstudio/.platform.LaunchActivity
+  tools/android-sdk/platform-tools/adb shell dumpsys package \
+    com.zkwz.spatialstudio > tmp/release-package-dumpsys.txt
+  ! rg 'RuntimeProbeReceiver|DevProbeReceiver|DEBUGGABLE' \
+    tmp/release-package-dumpsys.txt
   ```
 
-  脚本 Release 分支只断言 dumpsys：无 probe receiver、非 DEBUGGABLE。头显目视：主窗四视图、终端可反复开、IME/剪贴板/音频。
+  现有 smoke 的 Release 分支只断言 dumpsys：无 probe receiver、非
+  DEBUGGABLE。头显目视：主窗四视图、终端可反复开、IME/剪贴板/音频。
 
 ## 清理
 

@@ -48,7 +48,7 @@ function KotlinLog {
 # ---------------------------------------------------------------- install
 SectionStart "install"
 $apkPath = Join-Path $studio "app/build/outputs/apk/$($Configuration.ToLower())/app-$($Configuration.ToLower()).apk"
-if (-not (Test-Path $apkPath)) { Write-Error "APK missing: $apkPath (run scripts/build.ps1 -Configuration $Configuration)" }
+if (-not (Test-Path $apkPath)) { Write-Error "APK missing: $apkPath (run the WSL/Linux build documented in scripts/AGENTS.md)" }
 
 SectionEnd
 SectionStart "apk-asset"

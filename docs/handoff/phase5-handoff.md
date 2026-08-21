@@ -1,10 +1,8 @@
 # Phase 5 交接文档（2026-08-16 会话中断点）
 
-> 接手本阶段前必须重读本文件 + `docs/research/` 全部文档（尤其
-> `device-validation.md`、`device-validation-phase4.md`、`technical-route-analysis.md`、
-> `x11-wayland-compatibility.md`）+ `docs/progress/{progress,roadmap,phases/phase-5}.md`。
-> 证据优先级：真机 release 实测 > 上游官方资料 > 社区实现 > 早期 AI 推断。
-> 思考用英文且以 "We need..." 起手；向用户汇报用简体中文。
+> 历史快照：本文是 2026-08-16 的会话中断点，不再是接手仪式或当前操作手册。
+> 其中 session 路径、起手要求和 Windows/PowerShell 命令均已失效；当前按根
+> `AGENTS.md`、progress/phase 和 WSL/Linux 构建管线执行。
 
 ## 1. Plan 文档
 

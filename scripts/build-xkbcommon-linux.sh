@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
+
+version="1.7.0"
+tarball="$DOWNLOADS_DIR/xkbcommon/libxkbcommon-$version.tar.xz"
+src_dir="$DOWNLOADS_DIR/xkbcommon/libxkbcommon-$version"
+build_dir="$src_dir/build-android-linux"
+out_dir="$TOOLS_DIR/xkbcommon-android"
+out_lib="$out_dir/lib/libxkbcommon.so"
+cross_file="$DOWNLOADS_DIR/xkbcommon/cross-android-linux.ini"
+
+download_file "https://xkbcommon.org/download/libxkbcommon-$version.tar.xz" "$tarball"
+printf 'b05b1a0d473189efb2dd995dd944f152  %s\n' "$tarball" | md5sum -c - >/dev/null || \
+    die "libxkbcommon MD5 mismatch"
+if [[ ! -f "$src_dir/meson.build" ]]; then
+    tar -xf "$tarball" -C "$(dirname "$src_dir")"
+fi
+
+meson_bin="$MESON_VENV/bin/meson"
+ninja_bin="$MESON_VENV/bin/ninja"
+[[ -x "$meson_bin" && -x "$ninja_bin" ]] || die "Meson venv missing; run scripts/bootstrap-linux.sh"
+require_command bison
+
+llvm="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+clang="$llvm/clang"
+readelf_bin="$llvm/llvm-readelf"
+[[ -x "$clang" && -x "$readelf_bin" ]] || die "Linux NDK toolchain missing"
+cat > "$cross_file" <<EOF
+[binaries]
+c = '$clang'
+ar = '$llvm/llvm-ar'
+strip = '$llvm/llvm-strip'
+bison = '$(command -v bison)'
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'aarch64'
+endian = 'little'
+
+[built-in options]
+c_args = ['--target=aarch64-linux-android35']
+c_link_args = ['--target=aarch64-linux-android35', '-shared']
+c_std = 'c11'
+buildtype = 'release'
+default_library = 'shared'
+EOF
+
+if [[ ! -f "$build_dir/build.ninja" ]]; then
+    "$meson_bin" setup "$build_dir" "$src_dir" --cross-file "$cross_file" \
+        -Denable-x11=false -Denable-wayland=false -Denable-docs=false \
+        -Denable-tools=false -Denable-xkbregistry=false \
+        -Denable-bash-completion=false -Dxkb-config-root=/nonexistent
+fi
+"$ninja_bin" -C "$build_dir" libxkbcommon.so
+built_lib="$build_dir/libxkbcommon.so"
+"$readelf_bin" -h "$built_lib" | grep -q 'Machine:.*AArch64' || die "libxkbcommon is not AArch64"
+"$readelf_bin" -d "$built_lib" | grep -q 'SONAME.*libxkbcommon.so' || die "libxkbcommon SONAME missing"
+mkdir -p "$out_dir/lib"
+cp "$built_lib" "$out_lib"
+rm -rf "$out_dir/include"
+cp -a "$src_dir/include" "$out_dir/include"
+log "build-xkbcommon OK: $out_lib"

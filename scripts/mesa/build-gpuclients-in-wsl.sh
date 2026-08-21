@@ -6,7 +6,7 @@
 # sysroot package this step needs that the Mesa build did not install.
 set -euo pipefail
 
-REPO="${REPO_DIR:-/mnt/d/Projects/Development/XR/SpatialDesktop}"
+REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 SRC_DIR="$REPO/native/gpu-probes"
 OUT_DIR="$REPO/tools/gpu-probes"
 BUILD_DIR="/opt/sd-build/gpu-probes"
@@ -35,7 +35,7 @@ if [[ $NATIVE == 0 ]]; then
 
   # Sysroot must exist (Mesa build ran first). Fail fast if not.
   [[ -d "$SYSROOT/usr/include" ]] || {
-    echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa.ps1 first)" >&2
+    echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa-linux.sh first)" >&2
     exit 2
   }
   # Recreate the ARM pacman.conf if the Mesa run predates it (idempotent).

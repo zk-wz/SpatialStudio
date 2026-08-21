@@ -21,10 +21,15 @@
 
 ## 1.2 Shell 环境约定
 
-- 脚本与命令行首选 **pwsh（PowerShell 7）**；需要 bash 时用 **Git Bash**
-  （`D:\WorkTools\Development\Git\bin\bash.exe`，Windows 互操作 + adb 在 PATH）。
-- **不要用 WSL bash**：WSL 里执行 Windows exe 受 interop 限制（adb/梯度工具
-  报 `Exec format error` 或找不到），且环境与 pwsh 不一致，已多次踩坑。
+- 脚本与命令行默认从 **WSL2/Linux Bash** 发起。主机构建入口是
+  `scripts/bootstrap-linux.sh` 与 `scripts/build-linux.sh`；Android SDK/NDK、JDK、
+  Gradle、Rust、Zig、Mesa/Arch 构建域均使用 Linux 版本，不得再要求 Windows
+  Android Studio、Windows SDK/NDK/JBR 或 Git Bash 才能编译。
+- Android Studio 只作可选 IDE/PICO 插件宿主；Windows 已接受的 Android licenses
+  可由 bootstrap 复制，但不是构建前提。
+- 尚未迁移的真机 smoke/install/bench `.ps1` 可从 WSL 显式调用 `pwsh.exe`，作为
+  Windows 互操作的过渡路径；用户入口仍在 WSL。不得让 Linux Gradle 隐式调用
+  Windows 编译器，也不得把 Windows 产物混入 Linux APK。
 - 后台任务环境与前台 shell 不同（PATH 可能缺失）：脚本内用绝对/自探测路径，
   不要依赖交互 shell 的 PATH。
 
@@ -146,7 +151,8 @@
 ## 9. 文件、依赖与环境卫生
 
 - 临时验证放在项目内 `tmp/`，结论固化后按清理方法删除。不要把大下载和缓存散落到用户未授权目录。早期 `SwanTest/` 模板与 `device-probes/` 可行性探针已失效并移除，产品工程只走 `SpatialStudio/`。
-- Android Studio、SDK Manager、Gradle wrapper/Maven、rustup/cargo 是标准渠道；Spatial Editor/Emulator 不因已安装就强制使用。
+- Linux Android command-line tools/SDK Manager、Gradle wrapper/Maven、rustup/cargo
+  是默认构建渠道；Android Studio、Spatial Editor/Emulator 不因已安装就强制使用。
 - rootfs 使用指定官方 Arch Linux ARM URL并固定 hash/date。pacman 镜像必须是 Arch Linux ARM 源，不能照搬 x86 Arch 国内镜像；正式冻结前做大陆无 VPN 真机网络验证且不关闭签名。
 - PRoot/Mesa/Smithay/rootfs 与第三方依赖锁版本/commit/hash、记录许可证并可复现构建。
 - PRoot guest 环境必须清洁 PATH/pkg-config/LD 配置，防止 Termux Bionic 头库污染 Arch glibc；产品运行不依赖 Termux App。

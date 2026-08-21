@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-08-20
+> 更新时间：2026-08-21
 
 - 当前阶段：**Phase 6 MPV 定向收敛**。raw dmabuf 行/列哈希和完整
   1920×1080 surface 几何已排除单行拉伸、viewport 和 output enter；后者候选
@@ -25,6 +25,11 @@
 
 ## 近期决策
 
+- **WSL/Linux 主机构建（2026-08-21）**：`bootstrap-linux.sh` 在项目内准备
+  Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；`build-linux.sh` 已在
+  Ubuntu 20.04 WSL2 完成 440-task Debug 全量 Gate。Linux Gradle 不再依赖
+  PowerShell/Windows NDK；`.ps1` 仅保留给尚未迁移的真机自动化和历史复现。
+  该结论只证明主机构建，不新增真机运行证据。
 - **离线 guest-base（Phase 6）**：foot/字体/git/base-devel/pulse/yay 打进 APK，
   `RootfsManager` 宿主侧 overlay。`ensureProvisioned()` 只认 `/usr/bin/foot`。
   开终端/商店/GPU pacman 前 root 跑 `pacman-key --init --populate`（不阻塞 Syu）。

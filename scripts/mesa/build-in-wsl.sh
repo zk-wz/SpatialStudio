@@ -4,10 +4,11 @@
 #   - x86_64 host (WSL2 archlinux): cross-compile with aarch64-linux-gnu-gcc
 #     against an Arch Linux ARM aarch64 package sysroot.
 #   - aarch64 host (docker archlinux:latest fallback): native build.
-# All repo writes go through REPO_DIR (Windows mount).
+# All repo writes go through REPO_DIR; the Linux wrapper binds the repository
+# at /work and sets it explicitly.
 set -euo pipefail
 
-REPO="${REPO_DIR:-/mnt/d/Projects/Development/XR/SpatialDesktop}"
+REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 MESA_VERSION="26.1.6"
 MESA_SHA256="5296b88a0f1e012e2cb9ada150a2bbadf728ca81e5a4fb2ab43c83a4d2158606"
 
@@ -23,7 +24,7 @@ ARM_DB="/opt/sd-arm-db"
 
 if [[ ! -f "$TARBALL" ]]; then
   echo "FATAL: source tarball missing: $TARBALL" >&2
-  echo "Run: pwsh -File scripts/fetch-mesa.ps1" >&2
+  echo "Run: scripts/build-mesa-linux.sh" >&2
   exit 2
 fi
 echo "$MESA_SHA256  $TARBALL" | sha256sum -c - || exit 2
@@ -93,8 +94,14 @@ EOF
   # sign it; SigLevel stays Required for every package from here on.
   curl -fsSL https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/master/core/archlinuxarm-keyring/archlinuxarm.gpg \
     -o /tmp/archlinuxarm.gpg
-  pacman-key --add /tmp/archlinuxarm.gpg
-  pacman-key --lsign-key "Arch Linux ARM Build System"
+  # The project-local PRoot bootstrap imports and locally signs this key with
+  # the WSL host GnuPG. AF_UNIX agent sockets cannot be created reliably from
+  # inside an unprivileged host PRoot, so only use pacman-key as a fallback on
+  # native Arch/WSL installations where the key is not already available.
+  if ! pacman-key --list-keys "Arch Linux ARM Build System" >/dev/null 2>&1; then
+    pacman-key --add /tmp/archlinuxarm.gpg
+    pacman-key --lsign-key "Arch Linux ARM Build System"
+  fi
   # Scriptlets of ARM packages exec aarch64 binaries (Exec format error on an
   # x86_64 host); file extraction has already happened by then, so tolerate
   # the nonzero exit and verify the files below instead.
@@ -220,7 +227,7 @@ ninja -C "$MESA_BUILD"
 # Phase 4.1 gate: the KGSL+wayland WSI path REQUIRES libdrm (see the sed
 # patch above). A build that silently dropped it produces a driver that
 # crashes every dmabuf swapchain creation on device.
-grep -qE "(Run-time )?Dependency libdrm.*found: YES" "$MESA_BUILD/meson-logs/meson-log.txt" || {
+grep -qE "(Run-time )?[Dd]ependency libdrm.*found: YES" "$MESA_BUILD/meson-logs/meson-log.txt" || {
   echo "FATAL: libdrm not found - KGSL Turnip WSI would be broken" >&2
   exit 4
 }

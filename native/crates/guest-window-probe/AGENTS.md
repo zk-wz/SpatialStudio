@@ -6,7 +6,7 @@
   `files/linux/runtime/session-output/session-output.log`（`probe:<mode>:<fact>`）。
 
 ## 不得承担
-- 不是产品组件；只经 `scripts/build-guestclient.ps1` 进 guest-bin 资产。
+- 不是产品组件；只经 `scripts/build-guest-rust.sh guest-clients` 进 guest-bin 资产。
 
 ## 约定（勿回退）
 - popup：ack 与 paint 顺序不保证。`painted && acked` 齐了才 attach+commit；
