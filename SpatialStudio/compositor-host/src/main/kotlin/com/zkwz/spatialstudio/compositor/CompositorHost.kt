@@ -1,0 +1,395 @@
+package com.zkwz.spatialstudio.compositor
+
+import android.os.Handler
+import android.os.Looper
+import android.view.Surface
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.windowhost.LinuxImeTarget
+import com.zkwz.spatialstudio.windowhost.LinuxSurfaceSink
+import com.zkwz.spatialstudio.windowhost.PARENT_ID_MAIN
+import com.zkwz.spatialstudio.windowhost.PointerAxisSource
+import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+sealed interface CompositorState {
+    data object Stopped : CompositorState
+    data object Starting : CompositorState
+    data object Running : CompositorState
+    data class Failed(val errorCode: Int, val detail: String) : CompositorState
+}
+
+/**
+ * Host-side compositor lifecycle + the LinuxSurfaceSink implementation.
+ *
+ * - `start()` is single-flight; nativeStart blocks up to 5s, so it runs on IO.
+ * - Upcalls arrive on the compositor thread and are marshaled to the main
+ *   thread (PICO container calls happen on main).
+ * - Surface handles are allocated by the native side and tracked per window.
+ */
+class CompositorHost(
+    private val windowHost: SpatialWindowHost,
+    private val config: CompositorStartConfig,
+    private val xkbManager: XkbManager,
+    /** Supervisor launch lookup by guest pid (null pid = unknown). */
+    private val launchLookup: (Int) -> String? = { null },
+    /** Escalation terminus: stop a launch by id (idempotent in the supervisor). */
+    private val stopLaunch: (String) -> Unit = {},
+    /** Wayland → Android clipboard (text only). Caller must set origin extras. */
+    private val applyClipboard: (String) -> Unit = {},
+) : LinuxSurfaceSink {
+
+    private val _state = MutableStateFlow<CompositorState>(CompositorState.Stopped)
+    val state: StateFlow<CompositorState> = _state.asStateFlow()
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val started = AtomicBoolean(false)
+    private val surfaceHandles = ConcurrentHashMap<String, Long>()
+    private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
+    private val focusedWindows = ConcurrentHashMap.newKeySet<String>()
+    private var audioSink: AudioSink? = null
+    private val listener = object : CompositorNative.CompositorListener {
+        override fun onWindowRequest(windowId: String, appId: String, pid: Int, parentId: String?) {
+            mainHandler.post {
+                try {
+                    val parent = parentId ?: PARENT_ID_MAIN
+                    windowHost.openLinuxWindow(WindowId(windowId), parent)
+                    launchLookup(pid)?.let { launchId ->
+                        CompositorNative.nativeSetLaunchId(windowId, launchId)
+                    }
+                    StructuredLog.event(
+                        LogLevel.INFO, Component.NATIVE_BRIDGE, Events.CONTAINER_OPEN_REQUEST,
+                        windowId = windowId, result = "ok",
+                        fields = mapOf(
+                            "appId" to appId,
+                            "pid" to pid.toString(),
+                            "parentId" to parent,
+                        ),
+                    )
+                } catch (e: Exception) {
+                    StructuredLog.event(
+                        LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.CONTAINER_OPEN_REQUEST,
+                        windowId = windowId, result = "error",
+                        errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
+                        fields = mapOf("detail" to (e.message ?: "")),
+                    )
+                }
+            }
+        }
+
+        override fun onWindowClose(windowId: String) {
+            mainHandler.post {
+                try {
+                    windowHost.closeWindow(WindowId(windowId))
+                } catch (e: Exception) {
+                    StructuredLog.event(
+                        LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.CONTAINER_CLOSE_REQUEST,
+                        windowId = windowId, result = "error",
+                        errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,
+                        fields = mapOf("detail" to (e.message ?: "")),
+                    )
+                }
+            }
+        }
+
+        override fun onCloseEscalated(windowId: String, launchId: String?, stage: String) {
+            mainHandler.post {
+                StructuredLog.event(
+                    LogLevel.INFO, Component.NATIVE_BRIDGE, Events.CLOSE_ESCALATED,
+                    windowId = windowId, result = "ok",
+                    fields = mapOf(
+                        "stage" to stage,
+                        "launchId" to (launchId ?: ""),
+                    ),
+                )
+                // only the TERM stage reaches the supervisor; liveness is
+                // checked inside stopLaunch (idempotent, no pid guessing)
+                if (stage == "term_sent" && launchId != null) {
+                    stopLaunch(launchId)
+                }
+            }
+        }
+
+        override fun onWindowParentChanged(windowId: String, parentId: String?) {
+            mainHandler.post {
+                windowHost.registry.updateParent(WindowId(windowId), parentId)
+                StructuredLog.event(
+                    LogLevel.INFO, Component.NATIVE_BRIDGE, Events.WINDOW_PARENT,
+                    windowId = windowId, result = "ok",
+                    fields = mapOf("parentId" to (parentId ?: "")),
+                )
+            }
+        }
+
+        override fun onWindowTitleChanged(windowId: String, title: String) {
+            mainHandler.post {
+                windowHost.registry.updateTitle(WindowId(windowId), title)
+                StructuredLog.event(
+                    LogLevel.DEBUG, Component.NATIVE_BRIDGE, Events.WINDOW_TITLE,
+                    windowId = windowId,
+                    fields = mapOf("title" to title),
+                )
+            }
+        }
+
+        override fun onWindowRejected(windowId: String, reason: String) {
+            mainHandler.post {
+                StructuredLog.event(
+                    LogLevel.WARN, Component.NATIVE_BRIDGE, Events.WINDOW_REJECTED,
+                    windowId = windowId, result = "error",
+                    fields = mapOf("reason" to reason),
+                )
+            }
+        }
+
+
+        override fun onFatal(errorCode: Int, detail: String) {
+            mainHandler.post {
+                _state.value = CompositorState.Failed(errorCode, detail)
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.COMPOSITOR_FATAL,
+                    result = "error", errorCode = ErrorCode(errorCode),
+                    fields = mapOf("detail" to detail),
+                )
+            }
+        }
+
+        override fun onImeEnable(windowId: String, purpose: Int, hint: Int) {
+            mainHandler.post { imeTargets[windowId]?.onImeEnable(purpose, hint) }
+        }
+
+        override fun onImeDisable(windowId: String) {
+            mainHandler.post { imeTargets[windowId]?.onImeDisable() }
+        }
+
+        override fun onClipboardText(text: String) {
+            mainHandler.post {
+                if (focusedWindows.isEmpty()) return@post
+                applyClipboard(text)
+                StructuredLog.event(
+                    LogLevel.INFO, Component.NATIVE_BRIDGE, Events.ACTIVITY_LIFECYCLE,
+                    fields = mapOf(
+                        "clipboard" to "from-wayland",
+                        "mime" to "text/plain",
+                        "bytes" to text.length.toString(),
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Single-flight start; idempotent when already started/starting. */
+    fun start(scope: CoroutineScope = CoroutineScope(Dispatchers.IO)) {
+        if (!started.compareAndSet(false, true)) return
+        _state.value = CompositorState.Starting
+        scope.launch {
+            try {
+                if (!xkbManager.ensureExtracted()) {
+                    _state.value = CompositorState.Failed(
+                        ErrorCode.COMPOSITOR_START_FAILED.code,
+                        "xkb data unavailable",
+                    )
+                    started.set(false)
+                    return@launch
+                }
+                val result = CompositorNative.nativeStart(config.toJson(), listener)
+                val ok = result?.contains("\"ok\":true") == true
+                if (ok) {
+                    _state.value = CompositorState.Running
+                    val fifo = java.io.File(config.socketDir, "audio.pcm")
+                    audioSink = AudioSink(fifo).also { it.start() }
+                    StructuredLog.event(
+                        LogLevel.INFO, Component.NATIVE_BRIDGE, Events.COMPOSITOR_START,
+                        result = "ok", fields = mapOf("call" to "compositorStart"),
+                    )
+                } else {
+                    _state.value = CompositorState.Failed(
+                        ErrorCode.COMPOSITOR_START_FAILED.code,
+                        result ?: "null result",
+                    )
+                    StructuredLog.event(
+                        LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.COMPOSITOR_START,
+                        result = "error", errorCode = ErrorCode.COMPOSITOR_START_FAILED,
+                        fields = mapOf("detail" to (result ?: "null result")),
+                    )
+                    started.set(false)
+                }
+            } catch (e: UnsatisfiedLinkError) {
+                _state.value = CompositorState.Failed(
+                    ErrorCode.NATIVE_LOAD_FAILED.code,
+                    e.message ?: "",
+                )
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.COMPOSITOR_START,
+                    result = "error", errorCode = ErrorCode.NATIVE_LOAD_FAILED,
+                    fields = mapOf("detail" to (e.message ?: "")),
+                )
+                started.set(false)
+            }
+        }
+    }
+
+    fun stop() {
+        // nativeStop joins the compositor thread: never block the main
+        // thread on it (ANR risk); marshal the blocking call to IO and only
+        // touch UI state back on main.
+        CoroutineScope(Dispatchers.IO).launch {
+            CompositorNative.nativeStop()
+            audioSink?.stop()
+            audioSink = null
+            mainHandler.post {
+                surfaceHandles.clear()
+                _state.value = CompositorState.Stopped
+                started.set(false)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // LinuxSurfaceSink implementation (main thread)
+    // ------------------------------------------------------------------
+
+    override fun onSurfaceReady(windowId: WindowId, surface: Surface) {
+        val handle = CompositorNative.nativeSurfaceReady(windowId.raw, surface)
+        if (handle > 0) {
+            surfaceHandles[windowId.raw] = handle
+        }
+    }
+
+    override fun onSurfaceGone(windowId: WindowId) {
+        val handle = surfaceHandles.remove(windowId.raw) ?: return
+        CompositorNative.nativeSurfaceGone(windowId.raw, handle)
+    }
+
+    override fun onWindowContainerClosed(windowId: WindowId) {
+        CompositorNative.nativeCloseWindow(windowId.raw)
+    }
+
+    override fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long) {
+        CompositorNative.nativePointerMotion(windowId.raw, x.toDouble(), y.toDouble(), timeMs.toInt())
+    }
+
+    override fun onPointerButton(windowId: WindowId, button: Int, pressed: Boolean, timeMs: Long) {
+        CompositorNative.nativePointerButton(windowId.raw, button, pressed, timeMs.toInt())
+    }
+
+    override fun onPointerAxis(
+        windowId: WindowId,
+        vertical: Float,
+        horizontal: Float,
+        source: PointerAxisSource,
+        timeMs: Long,
+    ) {
+        CompositorNative.nativePointerAxis(
+            windowId.raw,
+            vertical.toDouble(),
+            horizontal.toDouble(),
+            source.wireValue,
+            timeMs.toInt(),
+        )
+    }
+
+    override fun onPointerFrame(windowId: WindowId, timeMs: Long) {
+        CompositorNative.nativePointerFrame(windowId.raw, timeMs.toInt())
+    }
+
+    override fun onKey(windowId: WindowId, scanCode: Int, pressed: Boolean, timeMs: Long) {
+        CompositorNative.nativeKey(windowId.raw, scanCode, pressed, timeMs.toInt())
+    }
+
+    override fun onFocus(windowId: WindowId, focused: Boolean) {
+        if (focused) focusedWindows.add(windowId.raw) else focusedWindows.remove(windowId.raw)
+        CompositorNative.nativeFocus(windowId.raw, focused)
+    }
+    override fun onVisibility(windowId: WindowId, level: Int) {
+        windowHost.registry.updateVisibility(windowId, level)
+        CompositorNative.nativeSetWindowVisibility(windowId.raw, level)
+    }
+
+    override fun attachIme(windowId: WindowId, target: LinuxImeTarget) {
+        imeTargets[windowId.raw] = target
+    }
+
+    override fun detachIme(windowId: WindowId) {
+        imeTargets.remove(windowId.raw)
+    }
+
+    override fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int) {
+        CompositorNative.nativeImePreedit(text, cursorBegin, cursorEnd)
+    }
+
+    override fun imeCommit(text: String) {
+        CompositorNative.nativeImeCommit(text)
+    }
+
+    override fun imeDelete(before: Int, after: Int) {
+        CompositorNative.nativeImeDelete(before, after)
+    }
+
+    override fun clipboardSet(text: String) {
+        CompositorNative.nativeClipboardSet(text)
+    }
+
+    /** Debug/diagnostics: dump the compositor's window topology. */
+    fun dumpTopology() {
+        CompositorNative.nativeDumpTopology()
+    }
+
+    /** Debug-only framebuffer readback into the native JSONL. */
+    fun readback(windowId: WindowId) {
+        CompositorNative.nativeReadback(windowId.raw)
+    }
+}
+
+data class CompositorStartConfig(
+    val socketDir: String,
+    val xkbConfigRoot: String?,
+    val readbackEnabled: Boolean,
+    val windowWidth: Int = 1920,
+    val windowHeight: Int = 1080,
+    /** Close-ticket graces (ms); serde defaults on the Rust side match. */
+    val closeClientGraceMs: Long = 4000,
+    val closeProcessGraceMs: Long = 1500,
+    val rendererDrainTimeoutMs: Long = 5000,
+    /** Owning spatial session id (`s-…`), recorded on every window model. */
+    val sessionId: String? = null,
+    /** Concurrent toplevel cap; above it new windows get xdg close. */
+    val maxWindows: Int = 8,
+    /** Frame-callback pacing for Visible windows in ms (Focused = 16). */
+    val visiblePaceMs: Long = 32,
+) {
+    fun toJson(): String {
+        val sb = StringBuilder()
+        sb.append("{\"socketDir\":").append(jsonString(socketDir))
+        sb.append(",\"xkbConfigRoot\":").append(
+            if (xkbConfigRoot == null) "null" else jsonString(xkbConfigRoot!!),
+        )
+        sb.append(",\"sessionId\":").append(if (sessionId == null) "null" else jsonString(sessionId!!))
+        sb.append(",\"maxWindows\":").append(maxWindows)
+        sb.append(",\"visiblePaceMs\":").append(visiblePaceMs)
+        sb.append(",\"readbackEnabled\":").append(readbackEnabled)
+        sb.append(",\"windowWidth\":").append(windowWidth)
+        sb.append(",\"windowHeight\":").append(windowHeight)
+        sb.append(",\"closeClientGraceMs\":").append(closeClientGraceMs)
+        sb.append(",\"closeProcessGraceMs\":").append(closeProcessGraceMs)
+        sb.append(",\"rendererDrainTimeoutMs\":").append(rendererDrainTimeoutMs)
+        sb.append("}")
+        return sb.toString()
+    }
+
+    private fun jsonString(s: String): String {
+        val escaped = s.replace("\\", "\\\\").replace("\"", "\\\"")
+        return "\"$escaped\""
+    }
+}

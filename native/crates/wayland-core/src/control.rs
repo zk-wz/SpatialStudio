@@ -1,0 +1,88 @@
+//! Control channel messages (host → compositor thread).
+
+use jni::objects::GlobalRef;
+use runtime_ipc::WindowId;
+
+use crate::input::InputEvent;
+use host_renderer::SurfaceHandle;
+
+#[derive(Debug)]
+pub enum ControlMsg {
+    /// Android Surface attached for a window (GlobalRef keeps it alive).
+    SurfaceReady {
+        window_id: WindowId,
+        surface: GlobalRef,
+        handle: SurfaceHandle,
+    },
+    /// Android Surface destroyed (stale handles are ignored).
+    SurfaceGone {
+        window_id: WindowId,
+        handle: SurfaceHandle,
+    },
+    /// Host closed the container (PICO close button / close API): enter the
+    /// close state machine; the subsequent SurfaceGone completes it.
+    CloseWindow {
+        window_id: WindowId,
+    },
+    /// Input event from the Android pipeline.
+    Input(InputEvent),
+    /// Launch registry association resolved by the host (peer pid lookup).
+    SetLaunchId {
+        window_id: WindowId,
+        launch_id: String,
+    },
+    /// Keyboard focus change (container resumed/paused).
+    Focus {
+        window_id: WindowId,
+        focused: bool,
+    },
+    /// PICO container visibility tier: 0 = Hidden (no frame callbacks, no
+    /// render), 1 = Visible (30 Hz pacing), 2 = Focused (60 Hz pacing).
+    Visibility {
+        window_id: WindowId,
+        level: u8,
+    },
+    /// Debug/diagnostics: emit one `topology_dump` INFO event per window.
+    TopologyDump,
+    /// Debug override: raise/lower the concurrent toplevel cap.
+    SetMaxWindows {
+        max: usize,
+    },
+    /// Debug readback: logs `frame_readback_hash` into the native JSONL.
+    Readback {
+        window_id: WindowId,
+    },
+    /// Debug: pin a window's visibility tier (activity updates ignored).
+    PinVisibility {
+        window_id: WindowId,
+        level: u8,
+    },
+    /// Debug: release a visibility pin (restore the last reported tier).
+    UnpinVisibility {
+        window_id: WindowId,
+    },
+    /// Android IME preedit (composition). Body is not logged.
+    ImePreedit {
+        text: String,
+        cursor_begin: i32,
+        cursor_end: i32,
+    },
+    ImeCommit {
+        text: String,
+    },
+    ImeDelete {
+        before: u32,
+        after: u32,
+    },
+    /// Android clipboard → Wayland (text only).
+    ClipboardSet {
+        text: String,
+    },
+    /// Shut the compositor down.
+    Stop,
+}
+
+pub struct StartResult {
+    pub control: calloop::channel::Sender<ControlMsg>,
+    pub signal: calloop::LoopSignal,
+}

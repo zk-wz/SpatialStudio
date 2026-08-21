@@ -1,0 +1,32 @@
+# compositor-host 模块约定
+
+## 责任
+- `CompositorNative`：JNI facade（类名 `com.zkwz.spatialstudio.compositor.CompositorNative`），
+  nativeStart/nativeStop/nativeSurfaceReady/Gone/nativePointer*/nativeKey/nativeFocus/
+  nativeReadback/nativeCloseWindow/nativeSetLaunchId/nativeExtractXkb/
+  nativeImePreedit/Commit/Delete/nativeClipboardSet。
+- `CompositorHost`：CompositorState 状态机（Stopped/Starting/Running/Failed）、
+  LinuxSurfaceSink 实现、upcall 全部 marshaling 回主线程（PICO 容器调用必须在主线程）。
+  IME enable/disable 转给 `LinuxImeTarget`；剪贴板 upcall 仅在有焦点窗口时回写 Android。
+- `AudioSink`：读 `runtime/audio.pcm` FIFO（Pulse pipe-sink s16le/48kHz/stereo）→ AudioTrack
+  PERFORMANCE_MODE_LOW_LATENCY。不记 PCM。麦克风不做。
+- `XkbManager`：xkeyboard-config 资产解压 + marker 文件（`xkb-extracted-v1`）。
+
+## 不得承担
+- 不得依赖 `:app`；不得直接 import `com.pico.spatial.*`（只经 spatial-window-host facade）。
+- 不处理 PICO 容器生命周期（那是 spatial-window-host 的职责）。
+
+## 依赖方向
+spatial-window-host、runtime-supervisor-api、diagnostics。
+
+## 约定
+- `nativeStop` 会 join 合成器线程：必须在 IO 线程调用（main 线程会 ANR）。
+- launchId 关联：upcall `onWindowRequest(windowId, appId, pid)` → launchLookup(pid) →
+  `nativeSetLaunchId`（peer pid 查询 supervisor 的 guests 注册表）。
+- **close escalation upcall（4.2 轮）**：`onCloseEscalated(windowId, launchId?,
+  stage)` 在 compositor 线程到达，marshaling 回主线程后只做两件事：
+  记 `CLOSE_ESCALATED` 事件 + `stage=="term_sent" && launchId != null` 时
+  调构造注入的 `stopLaunch(launchId)`（supervisor 侧幂等/liveness 检查，
+  不猜 pid）。构造参数 `stopLaunch` 由 AppGraph 注入
+  （`appScope.launch { supervisor.stopLaunch(...) }`）。
+- 每帧指标留在 native JSONL，Kotlin 侧无 onFramePresented upcall。

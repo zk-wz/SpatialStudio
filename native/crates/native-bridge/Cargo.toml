@@ -1,0 +1,24 @@
+[package]
+name = "native-bridge"
+version = "0.2.0"
+edition = "2021"
+build = "build.rs"
+
+[lib]
+name = "spatial_native"
+crate-type = ["cdylib"]
+
+[build-dependencies]
+cc = "1"
+
+[dependencies]
+jni = { workspace = true }
+runtime-ipc = { path = "../runtime-ipc" }
+rootfs-extract = { path = "../rootfs-extract" }
+libc = "0.2"
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["registry"] }
+tracing-android = "0.2"
+wayland-core = { path = "../wayland-core" }
+host-renderer = { path = "../host-renderer" }

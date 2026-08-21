@@ -1,0 +1,158 @@
+package com.zkwz.spatialstudio.windowhost
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import com.zkwz.spatialstudio.runtime.api.WindowId
+
+class WindowHostPureTest {
+
+    @Test
+    fun expectedPxUsesSpatialDensity() {
+        // Device spatial density 2.0 -> 960x540dp == 1920x1080px (G1 fact)
+        val px = expectedPx(960, 540, 2.0f)
+        assertEquals(1920, px.width)
+        assertEquals(1080, px.height)
+        // Global wm density 2.5 would give 2400x1350 — proves we must NOT use it
+        val pxGlobal = expectedPx(960, 540, 2.5f)
+        assertEquals(2400, pxGlobal.width)
+        assertEquals(1350, pxGlobal.height)
+    }
+
+    @Test
+    fun launcherSpecDefaults() {
+        val s = WindowContainerSpecs.LAUNCHER
+        assertEquals("launcher", s.containerName)
+        assertEquals(880, s.widthDp)
+        assertEquals(600, s.heightDp)
+        assertTrue(s.materialBackground)
+    }
+
+    @Test
+    fun linuxWindowSpecHasMaterialBackgroundOff() {
+        val s = WindowContainerSpecs.LINUX_WINDOW
+        assertEquals("linux-window", s.containerName)
+        assertEquals(false, s.materialBackground)
+    }
+
+    @Test
+    fun tagFormatMatchesProtocol() {
+        assertEquals("wl-s-abc-win-def", containerTag("s-abc", "win-def"))
+    }
+
+    @Test
+    fun bundleKeysAreStable() {
+        assertEquals("window_id", BUNDLE_KEY_WINDOW_ID)
+        assertEquals("parent_id", BUNDLE_KEY_PARENT_ID)
+        assertEquals("pico_os_extra_data_bundle", EXTRA_DATA_BUNDLE_KEY)
+    }
+
+    @Test
+    fun registryLifecycleTransitionsAndRemoval() {
+        val registry = WindowContainerRegistry()
+        val id = WindowId("win-t")
+
+        registry.onOpenRequested(id, "linux-window", "wl-s-x-win-t", "main", expectedPx(960, 540, 2.0f))
+        assertEquals(WindowState.OPENING, registry.windows.value[id]?.state)
+        assertEquals("wl-s-x-win-t", registry.windows.value[id]?.tag)
+
+        registry.onContainerOpened(id)
+        assertEquals(WindowState.OPEN, registry.windows.value[id]?.state)
+
+        // idempotent
+        registry.onContainerOpened(id)
+        assertEquals(WindowState.OPEN, registry.windows.value[id]?.state)
+
+        registry.onCloseRequested(id)
+        assertEquals(WindowState.CLOSING, registry.windows.value[id]?.state)
+
+        registry.onContainerClosed(id)
+        assertNull(registry.windows.value[id])
+    }
+
+    @Test
+    fun androidKeyCodeAIsNotLinuxCtrl() {
+        // KEYCODE_A=29 equals Linux KEY_LEFTCTRL — must map through the table.
+        assertEquals(LinuxEvdev.KEY_A, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_A))
+        assertEquals(LinuxEvdev.KEY_LEFTCTRL, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_CTRL_LEFT))
+        assertEquals(30, LinuxKeycodes.resolve(30, LinuxKeycodes.KEYCODE_A))
+        assertEquals(LinuxEvdev.KEY_A, LinuxKeycodes.resolve(0, LinuxKeycodes.KEYCODE_A))
+        assertTrue(LinuxKeycodes.isSystemKey(LinuxKeycodes.KEYCODE_BACK))
+        assertTrue(LinuxKeycodes.isModifier(LinuxEvdev.KEY_LEFTCTRL))
+    }
+
+    @Test
+    fun androidScrollConvertsToWaylandPixels() {
+        // Android +up → Wayland +down, at least one line.
+        val down = androidScrollToWayland(-1f)
+        assertTrue(down >= 16f)
+        val up = androidScrollToWayland(1f)
+        assertTrue(up <= -16f)
+        assertEquals(0f, androidScrollToWayland(0f))
+    }
+
+    @Test
+    fun touchpadGestureConvertsFingerTravelToContentDirection() {
+        val delta = decodePointerAxis(
+            wheelVertical = 1f,
+            wheelHorizontal = 0f,
+            gestureVertical = 7.5f,
+            gestureHorizontal = -2f,
+        )!!
+        assertEquals(-7.5f, delta.vertical)
+        assertEquals(2f, delta.horizontal)
+        assertEquals(PointerAxisSource.FINGER, delta.source)
+
+        val picoOffset = decodePointerAxis(
+            wheelVertical = 0f,
+            wheelHorizontal = 0f,
+            gestureVertical = 0f,
+            gestureHorizontal = 0f,
+            gestureOffsetVertical = -0.1f,
+            gestureOffsetHorizontal = 0.25f,
+        )!!
+        assertEquals(108f, picoOffset.vertical, 0.01f)
+        assertEquals(-480f, picoOffset.horizontal, 0.01f)
+        assertEquals(PointerAxisSource.FINGER, picoOffset.source)
+
+        val wheel = decodePointerAxis(-1f, 0f, 0f, 0f)!!
+        assertEquals(48f, wheel.vertical)
+        assertEquals(PointerAxisSource.WHEEL, wheel.source)
+        assertNull(decodePointerAxis(0f, 0f, 0f, 0f))
+    }
+
+    @Test
+    fun selectionNavigationKeysMapToNativeEvdevCodes() {
+        assertEquals(LinuxEvdev.KEY_LEFTSHIFT, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_SHIFT_LEFT))
+        assertEquals(LinuxEvdev.KEY_LEFTCTRL, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_CTRL_LEFT))
+        assertEquals(LinuxEvdev.KEY_LEFT, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_DPAD_LEFT))
+        assertEquals(LinuxEvdev.KEY_RIGHT, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_DPAD_RIGHT))
+        assertEquals(LinuxEvdev.KEY_UP, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_DPAD_UP))
+        assertEquals(LinuxEvdev.KEY_DOWN, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_DPAD_DOWN))
+    }
+
+    @Test
+    fun bufferCoordsScaleViewTo1080p() {
+        val (x, y) = toBufferCoords(480f, 270f, 960, 540)
+        assertEquals(960f, x, 0.1f)
+        assertEquals(540f, y, 0.1f)
+    }
+
+    @Test
+    fun imeCursorUsesUtf8ByteOffsets() {
+        assertEquals(3, utf8ByteLength("中"))
+        assertEquals(5, utf8ByteLength("a中b"))
+        assertEquals(4, utf8ByteLength("😀"))
+    }
+
+    @Test
+    fun registryIgnoresUnknownIds() {
+        val registry = WindowContainerRegistry()
+        val id = WindowId("win-nope")
+        registry.onContainerOpened(id)
+        registry.onCloseRequested(id)
+        registry.onContainerClosed(id)
+        assertTrue(registry.windows.value.isEmpty())
+    }
+}

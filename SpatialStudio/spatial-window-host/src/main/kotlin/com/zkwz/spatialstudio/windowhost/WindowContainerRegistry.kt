@@ -1,0 +1,107 @@
+package com.zkwz.spatialstudio.windowhost
+
+import androidx.compose.ui.unit.IntSize
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }
+
+data class WindowRecord(
+    val windowId: WindowId,
+    val containerName: String,
+    val tag: String,
+    val parentId: String,
+    val state: WindowState,
+    val expectedPx: IntSize?,
+    val appId: String? = null,
+    val title: String? = null,
+    val visibility: Int = 1,
+)
+
+/**
+ * Window container lifecycle registry. Compose-free; exposed as StateFlow for
+ * collectAsState on the UI side. CLOSED is transient: records are removed from
+ * the map right after being marked CLOSED (history lives in JSONL logs).
+ */
+class WindowContainerRegistry {
+
+    private val _windows = MutableStateFlow<Map<WindowId, WindowRecord>>(emptyMap())
+
+    /** Current windows, keyed by business WindowId (never by PICO containerId). */
+    val windows: StateFlow<Map<WindowId, WindowRecord>> = _windows
+
+    fun onOpenRequested(
+        windowId: WindowId,
+        containerName: String,
+        tag: String,
+        parentId: String,
+        expectedPx: IntSize? = null,
+    ) {
+        _windows.update { m ->
+            m + (windowId to WindowRecord(windowId, containerName, tag, parentId, WindowState.OPENING, expectedPx))
+        }
+    }
+
+    /** Idempotent: OPEN is stable even if called twice (host + activity). */
+    fun onContainerOpened(windowId: WindowId) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.state == WindowState.OPENING) m + (windowId to r.copy(state = WindowState.OPEN)) else m
+        }
+    }
+
+    fun onCloseRequested(windowId: WindowId) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            m + (windowId to r.copy(state = WindowState.CLOSING))
+        }
+    }
+
+    fun onContainerClosed(windowId: WindowId) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            m + (windowId to r.copy(state = WindowState.CLOSED))
+        }
+        _windows.update { m -> m - windowId }
+        onClosed?.invoke(windowId)
+    }
+
+    /** Late app_id refresh (clients often set it after creation). */
+    fun updateAppId(windowId: WindowId, appId: String) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.appId == appId) m else m + (windowId to r.copy(appId = appId))
+        }
+    }
+
+    /** Client title change (native side truncates to 128 chars). */
+    fun updateTitle(windowId: WindowId, title: String) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.title == title) m else m + (windowId to r.copy(title = title))
+        }
+    }
+
+    /** xdg parent change; `parentId` is the parent's business WindowId. */
+    fun updateParent(windowId: WindowId, parentId: String?) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            val target = parentId ?: PARENT_ID_MAIN
+            if (r.parentId == target) m else m + (windowId to r.copy(parentId = target))
+        }
+    }
+
+    /** Visibility tier from the PICO container state (0 hidden, 1 visible, 2 focused). */
+    fun updateVisibility(windowId: WindowId, level: Int) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.visibility == level) m else m + (windowId to r.copy(visibility = level))
+        }
+    }
+
+
+    /** Invoked for every container close (user button, host API, failure). */
+    var onClosed: ((WindowId) -> Unit)? = null
+}

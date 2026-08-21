@@ -1,0 +1,1329 @@
+//! CoreState: the single-threaded compositor state + smithay handler impls +
+//! the calloop run function.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use jni::objects::GlobalRef;
+use runtime_ipc::WindowId;
+use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
+use smithay::input::keyboard::KeyboardHandle;
+use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle};
+use smithay::input::SeatState;
+use smithay::output::Output;
+use smithay::reexports::wayland_server::backend::{
+    ClientData, ClientId, DisconnectReason, ObjectId,
+};
+use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::DisplayHandle;
+use smithay::reexports::wayland_server::Resource;
+use smithay::utils::{Logical, Point, Serial};
+use smithay::wayland::compositor::{CompositorClientState, CompositorState};
+use smithay::wayland::selection::data_device::DataDeviceState;
+use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState};
+use smithay::wayland::shm::ShmState;
+
+use tracing::{debug, info, warn};
+use window_model::{
+    CloseInitiator, CommitRateLimiter, ParentError, ToplevelModel, VisibilityLevel, WindowEvent,
+};
+
+use crate::callbacks::CompositorCallbacks;
+use crate::close::{release_window_buffers, CloseTicket, EscalationStage, TicketAction};
+use crate::config::CompositorConfig;
+use crate::input::InputEvent;
+use host_renderer::{DrainState, EglBackend, RenderBackend as _, RenderError};
+
+pub(crate) const FRAME_PACING_MS: u64 = 16;
+const REPEAT_DELAY_MS: u64 = 200;
+const REPEAT_INTERVAL_MS: u64 = 40;
+
+/// Per-client state (one wayland client = one guest process).
+pub struct ClientState {
+    pub(crate) compositor_state: CompositorClientState,
+    pub(crate) pid: Option<u32>,
+    pub(crate) limiter: parking_lot::Mutex<CommitRateLimiter>,
+}
+
+impl ClientState {
+    pub(crate) fn with_pid(pid: Option<u32>) -> Self {
+        ClientState {
+            compositor_state: CompositorClientState::default(),
+            pid,
+            limiter: parking_lot::Mutex::new(CommitRateLimiter::new()),
+        }
+    }
+}
+
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {
+        info!(name: "client_connected", pid = self.pid);
+    }
+
+    fn disconnected(&self, _client_id: ClientId, reason: DisconnectReason) {
+        warn!(
+            name: "client_disconnected",
+            pid = self.pid,
+            reason = format!("{reason:?}"),
+        );
+    }
+}
+
+/// Pending frame callbacks for one window; the pacing timer drains entries
+/// after the minimum spacing.
+pub(crate) struct PendingCallbacks {
+    pub(crate) at: Instant,
+    pub(crate) callbacks:
+        Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>,
+}
+
+/// Active key repeat state.
+pub(crate) struct RepeatState {
+    keycode: u32,
+    next_at: Instant,
+}
+
+pub struct CoreState {
+    pub dh: DisplayHandle,
+    pub compositor_state: CompositorState,
+    pub shm_state: ShmState,
+    /// minimal wl_data_device_manager (foot requires the global at startup;
+    /// clipboard backend itself is Phase 6)
+    pub data_device_state: DataDeviceState,
+    pub xdg_state: XdgShellState,
+    /// Held so the wp_viewporter global is not destroyed.
+    #[allow(dead_code)]
+    pub(crate) viewporter_state: smithay::wayland::viewporter::ViewporterState,
+    /// Held so the zxdg_output_manager_v1 global is not destroyed.
+    #[allow(dead_code)]
+    pub(crate) output_manager_state: smithay::wayland::output::OutputManagerState,
+    #[allow(dead_code)]
+    pub(crate) output: Output,
+    pub seat_state: SeatState<CoreState>,
+    pub pointer: PointerHandle<CoreState>,
+    pub keyboard: KeyboardHandle<CoreState>,
+    pub backend: Option<EglBackend>,
+    /// linux-dmabuf global state (Phase 4; global created iff the host EGL
+    /// can import dmabuf - capability evidence lives in the startup
+    /// gpu_capability event and files/linux/runtime/gpu-capability.json)
+    pub dmabuf_state: smithay::wayland::dmabuf::DmabufState,
+    pub vm: std::sync::Arc<jni::JavaVM>,
+    pub models: HashMap<WindowId, ToplevelModel>,
+    /// Globally unique Wayland object id → window. `protocol_id()` alone is
+    /// client-local and collides as soon as two applications both create
+    /// wl_surface#3.
+    pub surface_to_window: HashMap<ObjectId, WindowId>,
+    /// window → xdg toplevel handle (send_close / pending state)
+    pub toplevels: HashMap<WindowId, ToplevelSurface>,
+    pub callbacks: Arc<dyn CompositorCallbacks>,
+    pub config: CompositorConfig,
+    pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
+    pub(crate) repeat: Option<RepeatState>,
+    /// input serial counter
+    pub serial: u32,
+    /// keyboard/pointer focused window
+    pub focused: Option<WindowId>,
+    /// focus requested before the window mapped; applied on first present
+    pub(crate) pending_focus: Option<WindowId>,
+    /// the single wl_seat (popup grabs need the seat handle)
+    pub seat: smithay::input::Seat<CoreState>,
+    pub(crate) last_buffer_path_event: HashMap<WindowId, Instant>,
+    /// per-window last `on_window_title_changed` upcall (250 ms throttle)
+    pub(crate) title_upcall_last: HashMap<WindowId, Instant>,
+    /// xdg popup tracking/grab state (Phase 5)
+    pub popup_manager: smithay::desktop::PopupManager,
+    /// active popup grab (dismissed on outside press / window close)
+    pub(crate) popup_grab: Option<smithay::desktop::PopupGrab<CoreState>>,
+    /// per-surface last-rendered commit counter (new-buffer damage triggers)
+    pub(crate) rendered_commits:
+        HashMap<ObjectId, smithay::backend::renderer::utils::CommitCounter>,
+    /// debug visibility pins + the last activity-reported tier per window
+    pub(crate) pinned_visibility: HashMap<WindowId, VisibilityLevel>,
+    pub(crate) last_reported_visibility: HashMap<WindowId, VisibilityLevel>,
+    /// monotonic epoch for frame callback timestamps
+    pub(crate) started: Instant,
+    pub(crate) last_pointer: (f64, f64),
+    /// Open close tickets (survive model removal until fully converged).
+    pub(crate) close_tickets: HashMap<WindowId, CloseTicket>,
+    /// window -> wayland client id (session-local association; filled at
+    /// toplevel creation, never persisted)
+    pub(crate) window_to_client: HashMap<WindowId, ClientId>,
+    pub(crate) last_ime_enabled: bool,
+    pub(crate) last_ime_window: Option<WindowId>,
+    pub(crate) android_clipboard: Option<String>,
+    pub(crate) pending_clipboard: Option<PendingClipboard>,
+    pub fatal: Option<(i32, String)>,
+}
+
+/// In-flight guest → host clipboard read (pipe is O_NONBLOCK).
+pub(crate) struct PendingClipboard {
+    pub(crate) fd: std::os::fd::OwnedFd,
+    pub(crate) buf: Vec<u8>,
+    /// Keep the Wayland source alive until EOF (client writes asynchronously).
+    pub(crate) _source: smithay::wayland::selection::SelectionSource,
+}
+
+fn key_is_modifier(scan_code: i32) -> bool {
+    matches!(scan_code, 29 | 42 | 54 | 56 | 58 | 97 | 100 | 125 | 126)
+}
+
+fn event_window_id(event: &InputEvent) -> &WindowId {
+    match event {
+        InputEvent::PointerMotion { window_id, .. }
+        | InputEvent::PointerButton { window_id, .. }
+        | InputEvent::PointerAxis { window_id, .. }
+        | InputEvent::PointerFrame { window_id, .. }
+        | InputEvent::Key { window_id, .. } => window_id,
+    }
+}
+
+impl CoreState {
+    fn next_serial(&mut self) -> Serial {
+        self.serial = self.serial.wrapping_add(1);
+        Serial::from(self.serial)
+    }
+
+    /// Monotonic timestamp for Wayland events: ms since compositor start.
+    pub(crate) fn now_ms(&self) -> u32 {
+        self.started.elapsed().as_millis() as u32
+    }
+
+    /// The surface that input targeting `window_id` should reach, if the
+    /// window is (or is about to be) presentable.
+    fn focus_target(&self, window_id: &WindowId) -> Option<WlSurface> {
+        let model = self.models.get(window_id)?;
+        if !(model.presented() || model.is_mappable()) {
+            return None;
+        }
+        self.toplevels
+            .get(window_id)
+            .map(|t| t.wl_surface().clone())
+    }
+
+    fn focused_surface(&self) -> Option<WlSurface> {
+        let window = self.focused.as_ref()?;
+        self.focus_target(window)
+    }
+
+    fn ensure_pointer_focus(&mut self, window_id: &WindowId) {
+        let target = self.focus_target(window_id);
+        let current = self.pointer.current_focus();
+        if let Some(surf) = &current {
+            if target.as_ref().map(|t| t == surf).unwrap_or(false) {
+                return;
+            }
+        }
+        if let Some(s) = target {
+            let (x, y) = self.last_pointer;
+            let event = MotionEvent {
+                location: Point::from((x, y)),
+                serial: self.next_serial(),
+                time: self.now_ms(),
+            };
+            let pointer = self.pointer.clone();
+            pointer.motion(
+                &mut *self,
+                Some((s, Point::<f64, Logical>::from((0.0, 0.0)))),
+                &event,
+            );
+        }
+    }
+
+    fn ensure_keyboard_focus(&mut self, window_id: &WindowId) {
+        let Some(surface) = self.focus_target(window_id) else {
+            return;
+        };
+        let current = self.keyboard.current_focus();
+        if current.as_ref().map(|s| s == &surface).unwrap_or(false) {
+            return;
+        }
+        self.focused = Some(window_id.clone());
+        let serial = self.next_serial();
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(&mut *self, Some(surface), serial);
+        info!(name: "seat_focus", window_id = window_id.0, focused = true);
+    }
+    pub(crate) fn handle_input(&mut self, event: InputEvent) {
+        // 1Hz-aggregated receipt (native JSONL layer rate-limits by event
+        // name); type + count only, never key codes or content
+        let kind = match &event {
+            InputEvent::PointerMotion { .. }
+            | InputEvent::PointerButton { .. }
+            | InputEvent::PointerAxis { .. }
+            | InputEvent::PointerFrame { .. } => "pointer",
+            InputEvent::Key { .. } => "key",
+        };
+        debug!(
+            name: "input_event",
+            window_id = event_window_id(&event).0,
+            kind = kind,
+            count = 1,
+        );
+        // clone the handles first: the input methods take &mut *self while the
+        // handle itself borrows self (smithay's canonical pattern)
+        let pointer = self.pointer.clone();
+        let keyboard = self.keyboard.clone();
+        match event {
+            InputEvent::PointerMotion {
+                window_id,
+                x,
+                y,
+                time_ms,
+            } => {
+                self.last_pointer = (x, y);
+                let focus = self
+                    .focus_target(&window_id)
+                    .map(|s| (s, Point::<f64, Logical>::from((0.0, 0.0))));
+                let event = MotionEvent {
+                    location: Point::from((x, y)),
+                    serial: self.next_serial(),
+                    time: time_ms,
+                };
+                pointer.motion(&mut *self, focus, &event);
+            }
+            InputEvent::PointerButton {
+                window_id,
+                button,
+                pressed,
+                time_ms,
+            } => {
+                self.ensure_pointer_focus(&window_id);
+                if pressed {
+                    // popup grab dismissal: press outside the topmost popup
+                    self.dismiss_popup_on_outside_press(
+                        &window_id,
+                        self.last_pointer.0,
+                        self.last_pointer.1,
+                    );
+                }
+                let event = ButtonEvent {
+                    serial: self.next_serial(),
+                    time: time_ms,
+                    button,
+                    state: if pressed {
+                        ButtonState::Pressed
+                    } else {
+                        ButtonState::Released
+                    },
+                };
+                pointer.button(&mut *self, &event);
+            }
+            InputEvent::PointerAxis {
+                window_id,
+                vertical,
+                horizontal,
+                source,
+                time_ms,
+            } => {
+                self.ensure_pointer_focus(&window_id);
+                let axis_source = match source {
+                    crate::input::PointerAxisSource::Wheel => AxisSource::Wheel,
+                    crate::input::PointerAxisSource::Finger => AxisSource::Finger,
+                };
+                let mut frame = AxisFrame::new(time_ms).source(axis_source);
+                if vertical != 0.0 {
+                    frame = frame.value(Axis::Vertical, vertical);
+                    if source == crate::input::PointerAxisSource::Wheel {
+                        frame =
+                            frame.v120(Axis::Vertical, (vertical / 48.0 * 120.0).round() as i32);
+                    }
+                }
+                if horizontal != 0.0 {
+                    frame = frame.value(Axis::Horizontal, horizontal);
+                    if source == crate::input::PointerAxisSource::Wheel {
+                        frame = frame
+                            .v120(Axis::Horizontal, (horizontal / 48.0 * 120.0).round() as i32);
+                    }
+                }
+                pointer.axis(&mut *self, frame);
+            }
+            InputEvent::PointerFrame { .. } => {
+                pointer.frame(&mut *self);
+            }
+            InputEvent::Key {
+                window_id,
+                scan_code,
+                pressed,
+                time_ms,
+            } => {
+                if scan_code <= 0 || scan_code > 255 {
+                    return; // KEYCODE_UNKNOWN / out of range: drop
+                }
+                self.ensure_keyboard_focus(&window_id);
+                let keycode = smithay::input::keyboard::Keycode::new((scan_code as u32) + 8);
+                let state = if pressed {
+                    KeyState::Pressed
+                } else {
+                    KeyState::Released
+                };
+                let serial = self.next_serial();
+                keyboard.input(&mut *self, keycode, state, serial, time_ms, |_, _, _| {
+                    smithay::input::keyboard::FilterResult::<()>::Forward
+                });
+                if pressed && !key_is_modifier(scan_code) {
+                    self.repeat = Some(RepeatState {
+                        keycode: (scan_code as u32) + 8,
+                        next_at: Instant::now() + Duration::from_millis(REPEAT_DELAY_MS),
+                    });
+                } else if !pressed {
+                    if let Some(r) = &self.repeat {
+                        if r.keycode == (scan_code as u32) + 8 {
+                            self.repeat = None;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn handle_focus(&mut self, window_id: WindowId, focused: bool) {
+        let keyboard = self.keyboard.clone();
+        if focused {
+            self.focused = Some(window_id.clone());
+            let surface = self.focused_surface();
+            if let Some(s) = surface {
+                self.pending_focus = None;
+                let serial = self.next_serial();
+                keyboard.set_focus(&mut *self, Some(s), serial);
+            } else {
+                // window not ready yet: apply when it maps
+                self.pending_focus = Some(window_id.clone());
+            }
+        } else if self.focused.as_ref() == Some(&window_id) {
+            self.focused = None;
+            self.pending_focus = None;
+            self.repeat = None;
+            let serial = self.next_serial();
+            keyboard.set_focus(&mut *self, None, serial);
+        }
+    }
+
+    /// Applies a focus that was requested before the window mapped.
+    pub(crate) fn maybe_apply_pending_focus(&mut self, window_id: &WindowId) {
+        if self.pending_focus.as_ref() != Some(window_id) {
+            return;
+        }
+        let Some(surface) = self.focus_target(window_id) else {
+            return;
+        };
+        self.pending_focus = None;
+        let serial = self.next_serial();
+        let keyboard = self.keyboard.clone();
+        keyboard.set_focus(&mut *self, Some(surface), serial);
+    }
+
+    /// Renders the window's surface tree (first map or re-present after a
+    /// temporary surface detach; smithay's surface state retains the last
+    /// buffer + texture, so re-presents hit the texture cache.
+    pub(crate) fn render_current(&mut self, window_id: &WindowId) {
+        let Some(surface) = self.toplevels.get(window_id).cloned() else {
+            return;
+        };
+        let render_result = self.render_tree(window_id, surface.wl_surface());
+        match render_result {
+            Ok(stats) => self.emit_buffer_path(window_id, &stats),
+            Err(e) => {
+                warn!(
+                    name: "render_failed",
+                    window_id = window_id.0,
+                    detail = format!("{e}"),
+                );
+                return;
+            }
+        }
+        if let Some(model) = self.models.get_mut(window_id) {
+            model.mark_presented();
+        }
+        self.maybe_apply_pending_focus(window_id);
+    }
+
+    /// Shared render entry: tree-render the window via the host backend.
+    pub(crate) fn render_tree(
+        &mut self,
+        window_id: &WindowId,
+        surface: &WlSurface,
+    ) -> Result<host_renderer::FrameStats, RenderError> {
+        let backend = self
+            .backend
+            .as_mut()
+            .ok_or(RenderError::NoSurface("no backend".into()))?;
+        let request = host_renderer::TreeRenderRequest {
+            window_id,
+            surface,
+            width: self.config.window_width,
+            height: self.config.window_height,
+        };
+        backend.render_tree(&request)
+    }
+
+    /// 1Hz-aggregated buffer_path evidence event (L0/L1/L2 + acquire mode).
+    pub(crate) fn emit_buffer_path(
+        &mut self,
+        window_id: &WindowId,
+        stats: &host_renderer::FrameStats,
+    ) {
+        let now = Instant::now();
+        let emit = self
+            .last_buffer_path_event
+            .get(window_id)
+            .map(|t| now.duration_since(*t) >= Duration::from_secs(1))
+            .unwrap_or(true);
+        if !emit {
+            return;
+        }
+        self.last_buffer_path_event.insert(window_id.clone(), now);
+        tracing::debug!(
+            name: "buffer_path",
+            window_id = window_id.0,
+            level = format!("{:?}", stats.path),
+            acquire_mode = stats.acquire_mode.unwrap_or("none"),
+        );
+    }
+
+    /// Refreshes the app_id from the live surface data (clients usually call
+    /// set_app_id after toplevel creation).
+    pub(crate) fn refresh_app_id(&mut self, window_id: &WindowId) {
+        let Some(surface) = self.toplevels.get(window_id) else {
+            return;
+        };
+        let app_id = smithay::wayland::compositor::with_states(surface.wl_surface(), |states| {
+            states
+                .data_map
+                .get::<smithay::wayland::shell::xdg::XdgToplevelSurfaceData>()
+                .and_then(|d| d.lock().ok())
+                .and_then(|attrs| attrs.app_id.clone())
+                .unwrap_or_default()
+        });
+        if let Some(model) = self.models.get_mut(window_id) {
+            if !app_id.is_empty() && model.app_id != app_id {
+                model.set_app_id(app_id);
+            }
+        }
+    }
+
+    /// Validate a parent candidate for a toplevel that is not inserted yet
+    /// (creation-time resolution): the candidate must exist, not be terminal,
+    /// and its ancestor chain must be acyclic. A fresh window id can never
+    /// appear in an existing chain, so cycle/sel-parent checks reduce to
+    /// pre-existing corruption detection.
+    pub(crate) fn validate_parent_for_new(&self, candidate: &WindowId) -> Result<(), ParentError> {
+        let mut seen: Vec<&WindowId> = vec![candidate];
+        let mut current = Some(candidate);
+        while let Some(id) = current {
+            let model = self.models.get(id).ok_or(ParentError::UnknownParent)?;
+            if matches!(
+                model.lifecycle(),
+                window_model::Lifecycle::Closed | window_model::Lifecycle::Failed(_)
+            ) {
+                return Err(ParentError::ParentClosed);
+            }
+            current = model.parent_id.as_ref();
+            if let Some(c) = current {
+                if seen.contains(&c) {
+                    return Err(ParentError::Cycle);
+                }
+                seen.push(c);
+            }
+        }
+        Ok(())
+    }
+
+    /// Resolve the owning window of a non-toplevel surface (popup or
+    /// subsurface): walk the popup-parent chain first, then the wl_surface
+    /// parent chain, until a known toplevel is reached.
+    pub(crate) fn owning_window(&self, surface: &WlSurface) -> Option<WindowId> {
+        let mut current = surface.clone();
+        loop {
+            if let Some(w) = self.surface_to_window.get(&current.id()) {
+                return Some(w.clone());
+            }
+            if let Some(kind) = self.popup_manager.find_popup(&current) {
+                current = smithay::desktop::find_popup_root_surface(&kind).ok()?;
+                continue;
+            }
+            // PopupManager miss: still walk the xdg role parent (not a
+            // wl_subsurface parent). Without this, a tracked-but-unlisted
+            // popup commit returns None and skips the owning-window redraw.
+            let xdg_parent = smithay::wayland::compositor::with_states(&current, |states| {
+                states
+                    .data_map
+                    .get::<smithay::wayland::shell::xdg::XdgPopupSurfaceData>()
+                    .and_then(|d| d.lock().ok())
+                    .and_then(|attrs| attrs.parent.clone())
+            });
+            if let Some(p) = xdg_parent {
+                current = p;
+                continue;
+            }
+            let Some(p) = smithay::wayland::compositor::get_parent(&current) else {
+                return None;
+            };
+            current = p;
+        }
+    }
+
+    /// Constrain a popup geometry into the parent window (1920x1080):
+    /// slide first, flip when sliding out of bounds, resize never (Phase 5
+    /// scope: menu/tooltip constraints; the xdg `resize` adjustment is
+    /// documented as not implemented).
+    pub(crate) fn constrain_popup(
+        &self,
+        geo: smithay::utils::Rectangle<i32, Logical>,
+    ) -> smithay::utils::Rectangle<i32, Logical> {
+        let pw = self.config.window_width;
+        let ph = self.config.window_height;
+        let mut g = geo;
+        if g.size.w > pw {
+            g.size.w = pw;
+        }
+        if g.size.h > ph {
+            g.size.h = ph;
+        }
+        if g.loc.x + g.size.w > pw {
+            // slide; flip to the other side when sliding is insufficient
+            g.loc.x = pw - g.size.w;
+            if g.loc.x < 0 {
+                g.loc.x = 0;
+            }
+        }
+        if g.loc.y + g.size.h > ph {
+            g.loc.y = ph - g.size.h;
+            if g.loc.y < 0 {
+                g.loc.y = 0;
+            }
+        }
+        if g.loc.x < 0 {
+            g.loc.x = 0;
+        }
+        if g.loc.y < 0 {
+            g.loc.y = 0;
+        }
+        g
+    }
+
+    /// Outside-press dismissal: if a popup grab is active and the press
+    /// landed outside the topmost popup's surface tree, dismiss all popups
+    /// of the grab.
+    pub(crate) fn dismiss_popup_on_outside_press(&mut self, window_id: &WindowId, x: f64, y: f64) {
+        let Some(grab) = self.popup_grab.as_mut() else {
+            return;
+        };
+        let Some(topmost) = grab.current_grab() else {
+            self.popup_grab = None;
+            return;
+        };
+        let point: Point<f64, Logical> = Point::from((x, y));
+        let inside = smithay::desktop::utils::under_from_surface_tree(
+            &topmost,
+            point,
+            Point::<i32, Logical>::from((0, 0)),
+            smithay::desktop::WindowSurfaceType::ALL,
+        )
+        .is_some();
+        if !inside {
+            grab.ungrab(smithay::desktop::PopupUngrabStrategy::All);
+            self.popup_grab = None;
+            info!(
+                name: "popup_dismissed",
+                window_id = window_id.0,
+                reason = "outside_press",
+            );
+        }
+    }
+
+    /// Dismiss popups whose grab root is `toplevel` (parent close path).
+    pub(crate) fn dismiss_window_popups(&mut self, toplevel: &WlSurface, window_id: &WindowId) {
+        let Some(grab) = self.popup_grab.as_mut() else {
+            return;
+        };
+        let Some(topmost) = grab.current_grab() else {
+            self.popup_grab = None;
+            return;
+        };
+        let belongs = if topmost == *toplevel {
+            false // grab ended: nothing to dismiss
+        } else {
+            smithay::desktop::PopupManager::popups_for_surface(toplevel)
+                .any(|(popup, _)| popup.wl_surface() == &topmost)
+        };
+        if belongs {
+            grab.ungrab(smithay::desktop::PopupUngrabStrategy::All);
+            self.popup_grab = None;
+            info!(
+                name: "popup_dismissed",
+                window_id = window_id.0,
+                reason = "parent_close",
+            );
+        }
+    }
+
+    pub(crate) fn handle_surface_ready(
+        &mut self,
+        window_id: WindowId,
+        surface: GlobalRef,
+        handle: host_renderer::SurfaceHandle,
+    ) {
+        let map_event = self
+            .models
+            .get_mut(&window_id)
+            .and_then(|m| m.on_surface_ready());
+        let Some(backend) = self.backend.as_mut() else {
+            return;
+        };
+        // SAFETY: the compositor thread attaches to the JVM for its lifetime
+        let mut env = match self.vm.attach_current_thread_as_daemon() {
+            Ok(env) => env,
+            Err(e) => {
+                warn!(name: "jni_attach_failed", detail = format!("{e}"));
+                return;
+            }
+        };
+        if let Err(e) = backend.attach(&mut env, &window_id, surface.as_obj(), handle) {
+            warn!(
+                name: "surface_attach_failed",
+                window_id = window_id.0,
+                detail = format!("{e}"),
+            );
+        }
+        match map_event {
+            Some(WindowEvent::Mapped) => {
+                self.refresh_app_id(&window_id);
+                info!(
+                    name: "toplevel_mapped",
+                    window_id = window_id.0,
+                    width = self.config.window_width,
+                    height = self.config.window_height,
+                );
+                self.render_current(&window_id);
+            }
+            Some(WindowEvent::Remapped) => {
+                info!(name: "toplevel_remapped", window_id = window_id.0);
+                self.render_current(&window_id);
+            }
+            _ => {}
+        }
+    }
+
+    /// Shared terminal cleanup for a closed window (single entry point from
+    /// surface-gone, host close completion and window destruction paths).
+    /// Buffer ownership moves to the close ticket/drain: the last frame's
+    /// fence and the current buffer are released together, exactly once.
+    fn finish_closed(&mut self, window_id: &WindowId, by: CloseInitiator) {
+        info!(
+            name: "toplevel_closed",
+            window_id = window_id.0,
+            by = format!("{by:?}"),
+        );
+        // dismiss popups owned by the closing window before teardown
+        if let Some(toplevel) = self.toplevels.get(window_id).cloned() {
+            self.dismiss_window_popups(toplevel.wl_surface(), window_id);
+        }
+        self.models.remove(window_id);
+        self.toplevels.remove(window_id);
+        self.pending_callbacks.remove(window_id);
+        if let Some(ticket) = self.close_tickets.get_mut(window_id) {
+            ticket.surface_gone = true;
+        }
+        let drained_buffers = match self.backend.as_mut() {
+            Some(backend) => {
+                backend.begin_window_close(window_id);
+                match backend.poll_window_drain(window_id) {
+                    DrainState::Drained { buffers } => Some(buffers),
+                    DrainState::Pending => None,
+                }
+            }
+            None => None,
+        };
+        if let Some(buffers) = drained_buffers {
+            release_window_buffers(buffers);
+            if let Some(ticket) = self.close_tickets.get_mut(window_id) {
+                ticket.renderer_drained = true;
+            }
+        } else if !self.close_tickets.contains_key(window_id) {
+            // no ticket will ever poll the closing entry
+            if let Some(backend) = self.backend.as_mut() {
+                backend.forget_window(window_id);
+            }
+        }
+        if self.focused.as_ref() == Some(window_id) {
+            self.focused = None;
+        }
+        if self.pending_focus.as_ref() == Some(window_id) {
+            self.pending_focus = None;
+        }
+    }
+
+    pub(crate) fn handle_surface_gone(
+        &mut self,
+        window_id: WindowId,
+        handle: host_renderer::SurfaceHandle,
+    ) {
+        if let Some(backend) = self.backend.as_mut() {
+            backend.detach(&window_id, handle);
+        }
+        let Some(model) = self.models.get_mut(&window_id) else {
+            // model already removed (complete-now close): record the surface
+            // fact on the ticket, or drop the backend's closing entry when
+            // no ticket exists (nothing will poll it)
+            if let Some(ticket) = self.close_tickets.get_mut(&window_id) {
+                ticket.surface_gone = true;
+            } else if let Some(backend) = self.backend.as_mut() {
+                backend.forget_window(&window_id);
+            }
+            return;
+        };
+        if let Some(WindowEvent::Closed { by }) = model.on_surface_gone() {
+            self.finish_closed(&window_id, by);
+        }
+    }
+
+    /// Launch registry association resolved by the host.
+    pub(crate) fn handle_set_launch_id(&mut self, window_id: WindowId, launch_id: String) {
+        if let Some(model) = self.models.get_mut(&window_id) {
+            model.set_launch_id(launch_id.clone());
+            info!(
+                name: "launch_associated",
+                window_id = window_id.0,
+                launch_id = launch_id,
+            );
+        }
+    }
+
+    /// Host closed the container. The model enters Closing{by:Host} and a
+    /// CloseTicket is opened: xdg close + client grace, then disconnect the
+    /// wayland client, then the supervisor TERM/KILLs the launch. The ticket
+    /// survives model removal, so a container that died first cannot orphan
+    /// the client. Idempotent: repeated close requests reuse the ticket.
+    pub(crate) fn handle_close_window(&mut self, window_id: WindowId) {
+        if self.close_tickets.contains_key(&window_id) {
+            return;
+        }
+        let client_id = self.window_to_client.get(&window_id).cloned();
+        let launch_id = self
+            .models
+            .get(&window_id)
+            .and_then(|m| m.launch_id.clone());
+        let now = Instant::now();
+        let grace_ms = self.config.close_client_grace_ms;
+        let mut complete_now = false;
+        if let Some(model) = self.models.get_mut(&window_id) {
+            let _ = model.close(CloseInitiator::Host);
+            complete_now = !model.surface_ready();
+        }
+        let Some(client_id) = client_id else {
+            // client already gone: nothing to escalate; the container
+            // teardown path completes the model as before
+            if complete_now {
+                if let Some(model) = self.models.get_mut(&window_id) {
+                    if let Some(WindowEvent::Closed { by }) = model.on_container_close_completed() {
+                        self.finish_closed(&window_id, by);
+                    }
+                }
+            }
+            return;
+        };
+        let mut ticket = CloseTicket::new(
+            CloseInitiator::Host,
+            client_id,
+            launch_id.clone(),
+            now,
+            Some(grace_ms),
+        );
+        // grace 0 = forced close: no xdg close request, disconnect on the
+        // first tick
+        if grace_ms > 0 {
+            if let Some(toplevel) = self.toplevels.get(&window_id) {
+                toplevel.send_close();
+                // flush immediately: the client must see the close without
+                // waiting for the next pacing tick
+                let _ = self.dh.flush_clients();
+                info!(name: "xdg_close_sent", window_id = window_id.0);
+            }
+        }
+        info!(
+            name: "close_requested",
+            window_id = window_id.0,
+            initiator = "host",
+            grace_ms = grace_ms,
+            launch_id = launch_id,
+        );
+        if complete_now {
+            // surface never attached (or already gone): the renderer holds
+            // nothing for this window
+            ticket.surface_gone = true;
+            ticket.renderer_drained = true;
+            if let Some(model) = self.models.get_mut(&window_id) {
+                if let Some(WindowEvent::Closed { by }) = model.on_container_close_completed() {
+                    self.finish_closed(&window_id, by);
+                }
+            }
+        }
+        let cascade_id = window_id.clone();
+        self.close_tickets.insert(window_id, ticket);
+        // dialog/parent semantics: children close with their parent
+        self.cascade_close_children(&cascade_id);
+    }
+
+    /// Close-ticket sweep: polls renderer drains (non-blocking), advances
+    /// the escalation ladder, applies disconnect/TERM actions and forgets
+    /// completed tickets. Runs on the pacing timer.
+    fn sweep_close_tickets(&mut self) {
+        let now = Instant::now();
+        let process_grace = Duration::from_millis(self.config.close_process_grace_ms);
+        let drain_timeout = Duration::from_millis(self.config.renderer_drain_timeout_ms);
+
+        let ids: Vec<WindowId> = self.close_tickets.keys().cloned().collect();
+        let mut drains: Vec<bool> = Vec::with_capacity(ids.len());
+        for id in &ids {
+            drains.push(match self.backend.as_mut() {
+                Some(b) => matches!(b.poll_window_drain(id), DrainState::Drained { .. }),
+                None => true,
+            });
+        }
+
+        let mut actions: Vec<(WindowId, TicketAction)> = Vec::new();
+        let mut complete: Vec<WindowId> = Vec::new();
+        for (idx, id) in ids.iter().enumerate() {
+            let Some(ticket) = self.close_tickets.get_mut(id) else {
+                continue;
+            };
+            if !ticket.client_converged {
+                // Err(InvalidId) = the client is gone (wayland-backend
+                // invalidates the id on disconnect)
+                let alive = self
+                    .dh
+                    .backend_handle()
+                    .get_client_data(ticket.client_id.clone())
+                    .is_ok();
+                if !alive {
+                    ticket.client_converged = true;
+                }
+            }
+            if drains[idx] {
+                ticket.renderer_drained = true;
+            } else if !ticket.renderer_drained
+                && now.duration_since(ticket.requested_at) >= drain_timeout
+            {
+                warn!(
+                    name: "renderer_drain_timeout",
+                    window_id = id.0,
+                    launch_id = ticket.launch_id,
+                );
+                // never claim the fence reached: force the same ladder
+                // transition the deadline path would have reached; the
+                // backend's closing entry is dropped when the ticket dies
+                ticket.renderer_drained = true;
+                match ticket.escalation_stage() {
+                    EscalationStage::None => {
+                        ticket.timer.stage = EscalationStage::ClientDisconnected;
+                        ticket.timer.process_deadline = Some(now + process_grace);
+                        actions.push((id.clone(), TicketAction::KillClient));
+                    }
+                    EscalationStage::ClientDisconnected => {
+                        ticket.timer.stage = EscalationStage::TermSent;
+                        ticket.timer.process_deadline = Some(now + process_grace);
+                        actions.push((id.clone(), TicketAction::TermLaunch));
+                    }
+                    EscalationStage::TermSent => {
+                        ticket.timer.stage = EscalationStage::KillSent;
+                        complete.push(id.clone());
+                    }
+                    EscalationStage::KillSent => {}
+                }
+            }
+            if !ticket.client_converged {
+                match ticket.tick(now, self.config.close_process_grace_ms) {
+                    TicketAction::KillClient => {
+                        actions.push((id.clone(), TicketAction::KillClient));
+                    }
+                    TicketAction::TermLaunch => {
+                        actions.push((id.clone(), TicketAction::TermLaunch));
+                    }
+                    TicketAction::None => {}
+                }
+            }
+            if ticket.escalation_stage() == EscalationStage::KillSent || ticket.is_complete() {
+                complete.push(id.clone());
+            }
+        }
+
+        for (id, action) in actions {
+            let Some(ticket) = self.close_tickets.get(&id) else {
+                continue;
+            };
+            match action {
+                TicketAction::KillClient => {
+                    info!(
+                        name: "close_escalated",
+                        window_id = id.0,
+                        launch_id = ticket.launch_id,
+                        stage = "client_disconnect",
+                    );
+                    self.dh
+                        .backend_handle()
+                        .kill_client(ticket.client_id.clone(), DisconnectReason::ConnectionClosed);
+                }
+                TicketAction::TermLaunch => {
+                    info!(
+                        name: "close_escalated",
+                        window_id = id.0,
+                        launch_id = ticket.launch_id,
+                        stage = "term_sent",
+                    );
+                    self.callbacks.on_close_escalated(
+                        id.0.clone(),
+                        ticket.launch_id.clone(),
+                        "term_sent".to_string(),
+                    );
+                }
+                TicketAction::None => {}
+            }
+        }
+
+        for id in complete {
+            let Some(ticket) = self.close_tickets.remove(&id) else {
+                continue;
+            };
+            if !ticket.renderer_drained {
+                if let Some(backend) = self.backend.as_mut() {
+                    backend.forget_window(&id);
+                }
+            }
+            info!(
+                name: "close_ticket_closed",
+                window_id = id.0,
+                initiator = format!("{:?}", ticket.initiator),
+                elapsed_ms = now.duration_since(ticket.requested_at).as_millis(),
+            );
+        }
+    }
+
+    pub(crate) fn handle_readback(&mut self, window_id: WindowId) {
+        // arm the one-shot pre-swap readback and re-present the current
+        // buffer: the NEXT render performs the hash inside the draw (the
+        // only point where the framebuffer is guaranteed fresh)
+        if let Some(backend) = self.backend.as_mut() {
+            backend.request_readback(&window_id);
+        }
+        self.render_current(&window_id);
+    }
+
+    /// Host-reported visibility tier (PICO container state): drives the
+    /// frame-callback pacing and render suppression.
+    pub(crate) fn handle_visibility(&mut self, window_id: WindowId, level: u8) {
+        let lvl = match level {
+            2 => VisibilityLevel::Focused,
+            1 => VisibilityLevel::Visible,
+            _ => VisibilityLevel::Hidden,
+        };
+        let Some(model) = self.models.get_mut(&window_id) else {
+            return;
+        };
+        // pinned windows ignore activity-reported updates
+        if self.pinned_visibility.contains_key(&window_id) {
+            self.last_reported_visibility.insert(window_id.clone(), lvl);
+            return;
+        }
+        self.last_reported_visibility.insert(window_id.clone(), lvl);
+        let was_hidden = model.visibility == VisibilityLevel::Hidden;
+        if !model.set_visibility(lvl) {
+            return;
+        }
+        info!(
+            name: "window_visibility",
+            window_id = window_id.0,
+            visibility_level = level,
+        );
+        if was_hidden && lvl != VisibilityLevel::Hidden {
+            // reveal: re-present the current buffer; held callbacks resume
+            // through the pacing timer on the next tick
+            self.render_current(&window_id);
+        } else if lvl == VisibilityLevel::Hidden && self.focused.as_ref() == Some(&window_id) {
+            self.repeat = None;
+        }
+    }
+
+    /// Debug visibility pin: force a tier; subsequent activity-reported
+    /// updates are ignored until unpinned.
+    pub(crate) fn handle_pin_visibility(&mut self, window_id: WindowId, level: u8) {
+        let lvl = match level {
+            2 => VisibilityLevel::Focused,
+            1 => VisibilityLevel::Visible,
+            _ => VisibilityLevel::Hidden,
+        };
+        let Some(model) = self.models.get_mut(&window_id) else {
+            return;
+        };
+        let was_hidden = model.visibility == VisibilityLevel::Hidden;
+        if !model.set_visibility(lvl) && self.pinned_visibility.contains_key(&window_id) {
+            return;
+        }
+        self.pinned_visibility.insert(window_id.clone(), lvl);
+        info!(
+            name: "window_visibility_pin",
+            window_id = window_id.0,
+            visibility_level = level,
+        );
+        if was_hidden && lvl != VisibilityLevel::Hidden {
+            self.render_current(&window_id);
+        } else if lvl == VisibilityLevel::Hidden && self.focused.as_ref() == Some(&window_id) {
+            self.repeat = None;
+        }
+    }
+
+    /// Release a visibility pin; the activity's last reported tier is
+    /// re-applied.
+    pub(crate) fn handle_unpin_visibility(&mut self, window_id: WindowId) {
+        let Some(restore) = self.pinned_visibility.remove(&window_id) else {
+            return;
+        };
+        let last = self.last_reported_visibility.get(&window_id).copied();
+        let Some(model) = self.models.get_mut(&window_id) else {
+            return;
+        };
+        let target = last.unwrap_or(VisibilityLevel::Visible);
+        let was_hidden = model.visibility == VisibilityLevel::Hidden;
+        let _ = model.set_visibility(target);
+        let _ = restore;
+        info!(
+            name: "window_visibility_pin",
+            window_id = window_id.0,
+            visibility_level = 99,
+            unpinned = true,
+        );
+        if was_hidden && target != VisibilityLevel::Hidden {
+            self.render_current(&window_id);
+        }
+    }
+    /// Diagnostics: one INFO event per window with the full model state.
+    pub(crate) fn dump_topology(&mut self) {
+        let mut list: Vec<&ToplevelModel> = self.models.values().collect();
+        list.sort_by(|a, b| a.window_id.0.cmp(&b.window_id.0));
+        for m in list {
+            info!(
+                name: "topology_dump",
+                window_id = m.window_id.0,
+                app_id = %m.app_id,
+                title = %m.title,
+                parent_id = m.parent_id.clone().map(|p| p.0).unwrap_or_default(),
+                launch_id = m.launch_id.clone().unwrap_or_default(),
+                role = format!("{:?}", m.role),
+                visibility = format!("{:?}", m.visibility),
+                presented = m.presented(),
+                session_id = m.session_id.clone().unwrap_or_default(),
+            );
+        }
+    }
+
+    /// Close every live child of a closing window (xdg close + ticket each;
+    /// tickets converge independently).
+    pub(crate) fn cascade_close_children(&mut self, window_id: &WindowId) {
+        let children: Vec<WindowId> = self
+            .models
+            .get(window_id)
+            .map(|m| m.children(&self.models))
+            .unwrap_or_default();
+        for child in children {
+            self.handle_close_window(child);
+        }
+    }
+
+    /// Pacing interval for a window's pending frame callbacks:
+    /// None = hold (hidden window).
+    pub(crate) fn callback_pace(&self, window_id: &WindowId) -> Option<Duration> {
+        match self.models.get(window_id).map(|m| m.visibility) {
+            Some(VisibilityLevel::Focused) => Some(Duration::from_millis(FRAME_PACING_MS)),
+            Some(VisibilityLevel::Visible) => {
+                Some(Duration::from_millis(self.config.visible_pace_ms))
+            }
+            _ => None,
+        }
+    }
+    /// Pacing timer: close-ticket sweep + frame callbacks (60 Hz min
+    /// spacing) + key repeat.
+    pub(crate) fn drive_timer(&mut self) {
+        // close tickets first: escalation deadlines are wall-clock facts and
+        // must advance even when no client data is inbound
+        self.sweep_close_tickets();
+        self.poll_ime();
+        self.poll_clipboard();
+        // flush server-initiated events even when no client data is inbound
+        let _ = self.dh.flush_clients();
+        let now = Instant::now();
+        // stable monotonic timestamp (ms since compositor start)
+        let now_ms = self.started.elapsed().as_millis() as u32;
+        let mut drained: Vec<WindowId> = Vec::new();
+        // paces are computed before the mutable iteration (borrow split)
+        let paces: HashMap<WindowId, Option<Duration>> = self
+            .pending_callbacks
+            .keys()
+            .map(|w| (w.clone(), self.callback_pace(w)))
+            .collect();
+        for (window, pending) in &mut self.pending_callbacks {
+            // hidden windows hold their callbacks (visibility tier 0)
+            let Some(pace) = paces.get(window).cloned().flatten() else {
+                continue;
+            };
+            if now.duration_since(pending.at) >= pace {
+                for cb in pending.callbacks.drain(..) {
+                    cb.done(now_ms);
+                }
+                drained.push(window.clone());
+            }
+        }
+        for window in drained {
+            self.pending_callbacks.remove(&window);
+        }
+
+        let keyboard = self.keyboard.clone();
+        if let Some(repeat) = &mut self.repeat {
+            if now >= repeat.next_at {
+                repeat.next_at = now + Duration::from_millis(REPEAT_INTERVAL_MS);
+                let keycode = smithay::input::keyboard::Keycode::new(repeat.keycode);
+                let serial = self.next_serial();
+                keyboard.input(
+                    &mut *self,
+                    keycode,
+                    KeyState::Pressed,
+                    serial,
+                    now_ms,
+                    |_, _, _| smithay::input::keyboard::FilterResult::<()>::Forward,
+                );
+            }
+        }
+    }
+
+    fn poll_ime(&mut self) {
+        use smithay::wayland::text_input::TextInputSeat;
+        let handle = self.seat.text_input().clone();
+        let (enabled, purpose, hint) = handle.ime_state();
+        let focused = self.focused.clone();
+        if enabled == self.last_ime_enabled && (!enabled || focused == self.last_ime_window) {
+            return;
+        }
+
+        if self.last_ime_enabled {
+            if let Some(previous) = self.last_ime_window.as_ref() {
+                info!(name: "ime_disable", window_id = previous.0.as_str());
+                self.callbacks.on_ime_disable(previous.0.clone());
+            }
+        }
+        self.last_ime_enabled = enabled;
+        self.last_ime_window = focused.clone();
+        if enabled {
+            let Some(window_id) = focused else {
+                info!(name: "ime_fallback", fallback = "no_focused_window");
+                return;
+            };
+            info!(
+                name: "ime_enable",
+                window_id = window_id.0.as_str(),
+                purpose,
+                hint,
+            );
+            self.callbacks.on_ime_enable(window_id.0, purpose, hint);
+        }
+    }
+
+    pub(crate) fn handle_ime_preedit(&mut self, text: String, cursor_begin: i32, cursor_end: i32) {
+        use smithay::wayland::text_input::TextInputSeat;
+        let (enabled, _, _) = self.seat.text_input().ime_state();
+        if !enabled {
+            info!(name: "ime_fallback", fallback = "preedit_without_enable");
+            return;
+        }
+        self.seat
+            .text_input()
+            .send_preedit(text, cursor_begin, cursor_end);
+        let _ = self.dh.flush_clients();
+    }
+
+    pub(crate) fn handle_ime_commit(&mut self, text: String) {
+        use smithay::wayland::text_input::TextInputSeat;
+        let (enabled, _, _) = self.seat.text_input().ime_state();
+        if !enabled {
+            info!(name: "ime_fallback", fallback = "key");
+            return;
+        }
+        let len = text.len();
+        info!(name: "ime_commit", bytes = len as u32);
+        self.seat.text_input().send_commit(text);
+        let _ = self.dh.flush_clients();
+    }
+
+    pub(crate) fn handle_ime_delete(&mut self, before: u32, after: u32) {
+        use smithay::wayland::text_input::TextInputSeat;
+        let (enabled, _, _) = self.seat.text_input().ime_state();
+        if !enabled {
+            info!(name: "ime_fallback", fallback = "delete_without_enable");
+            return;
+        }
+        self.seat.text_input().send_delete(before, after);
+        let _ = self.dh.flush_clients();
+    }
+
+    pub(crate) fn handle_clipboard_set(&mut self, text: String) {
+        use smithay::wayland::selection::data_device::set_data_device_selection;
+        info!(name: "clipboard_set", mime = "text/plain", bytes = text.len() as u32);
+        self.android_clipboard = Some(text);
+        set_data_device_selection::<CoreState>(
+            &self.dh,
+            &self.seat,
+            vec![
+                "text/plain;charset=utf-8".into(),
+                "text/plain".into(),
+                "UTF8_STRING".into(),
+            ],
+            (),
+        );
+    }
+
+    fn poll_clipboard(&mut self) {
+        use std::os::fd::AsRawFd;
+        let Some(pending) = self.pending_clipboard.as_mut() else {
+            return;
+        };
+        let mut tmp = [0u8; 4096];
+        loop {
+            let n = unsafe {
+                libc::read(
+                    pending.fd.as_raw_fd(),
+                    tmp.as_mut_ptr() as *mut libc::c_void,
+                    tmp.len(),
+                )
+            };
+            if n > 0 {
+                let n = n as usize;
+                if pending.buf.len() + n > 256 * 1024 {
+                    info!(name: "clipboard_offer", result = "too_large");
+                    self.pending_clipboard = None;
+                    return;
+                }
+                pending.buf.extend_from_slice(&tmp[..n]);
+                continue;
+            }
+            if n == 0 {
+                let pending = self.pending_clipboard.take().expect("eof after take");
+                let text = String::from_utf8_lossy(&pending.buf).into_owned();
+                info!(
+                    name: "clipboard_offer",
+                    mime = "text/plain",
+                    bytes = text.len() as u32
+                );
+                self.callbacks.on_clipboard_text(text);
+                return;
+            }
+            let err = std::io::Error::last_os_error();
+            match err.kind() {
+                std::io::ErrorKind::WouldBlock => return,
+                std::io::ErrorKind::Interrupted => continue,
+                _ => {
+                    info!(name: "clipboard_offer", result = "read_error");
+                    self.pending_clipboard = None;
+                    return;
+                }
+            }
+        }
+    }
+}

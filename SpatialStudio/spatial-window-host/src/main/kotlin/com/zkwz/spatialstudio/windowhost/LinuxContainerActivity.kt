@@ -1,0 +1,520 @@
+package com.zkwz.spatialstudio.windowhost
+
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.WindowId
+
+
+private fun windowHost(activity: ComponentActivity): SpatialWindowHost =
+    (activity.applicationContext as? SpatialWindowHostProvider)?.windowHost
+        ?: throw IllegalStateException("SpatialWindowHostProvider not implemented by application")
+
+private fun surfaceSink(activity: ComponentActivity): LinuxSurfaceSink? =
+    (activity.applicationContext as? SpatialWindowHostProvider)?.surfaceSink
+
+// Linux evdev button codes (linux/input-event-codes.h)
+private const val BTN_LEFT = 0x110
+private const val BTN_RIGHT = 0x111
+private const val BTN_MIDDLE = 0x112
+
+/**
+ * Linux content window activity: a fixed 1920x1080 SurfaceView (G1-verified
+ * pattern: plain ComponentActivity + SurfaceView, NOT SpatialStubActivity).
+ *
+ * Phase 3: surface lifecycle + input events are forwarded to the
+ * [LinuxSurfaceSink] (compositor); the activity itself stays PICO-free logic.
+ */
+class LinuxContainerActivity : ComponentActivity() {
+
+    private var windowId: WindowId? = null
+    private var containerStateObserver: Any? = null
+    private var observable: com.pico.spatial.core.container.SpatialContainerStateObservable? = null
+    private var imeView: LinuxImeView? = null
+    private lateinit var surfaceView: SurfaceView
+    private val pressedKeys = linkedSetOf<Int>()
+    private val pressedPointerButtons = linkedSetOf<Int>()
+    private var touchLeftPressed = false
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val bundle = intent.getBundleExtra(EXTRA_DATA_BUNDLE_KEY)
+        val windowIdRaw = bundle?.getString(BUNDLE_KEY_WINDOW_ID)
+        if (windowIdRaw == null) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
+                result = "error", errorCode = ErrorCode.SURFACE_INVALID,
+                fields = mapOf("detail" to "missing window_id in container bundle"),
+            )
+            finish()
+            return
+        }
+        val id = WindowId(windowIdRaw)
+        windowId = id
+        windowHost(this).registry.onContainerOpened(id)
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                StructuredLog.event(
+                    LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
+                    windowId = id.raw, fields = mapOf("state" to event.name),
+                )
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> {
+                        surfaceSink(this)?.onFocus(id, true)
+                        recomputeVisibility(id)
+                        offerAndroidClipboard()
+                    }
+                    Lifecycle.Event.ON_PAUSE -> {
+                        releasePressedInput(id)
+                        surfaceSink(this)?.onFocus(id, false)
+                        surfaceSink(this)?.onVisibility(id, 0)
+                        imeView?.hideIme()
+                    }
+                    else -> Unit
+                }
+            },
+        )
+
+        // PICO container state (Phase 5 frame budget): focus/stage/sighted
+        // drive the 60/30/0 Hz tiers. Fallback = activity lifecycle only.
+        // (R8-processed AAR: no Kotlin metadata, so the extension is called
+        // as a Java static on the ContextExtKt facade.)
+        try {
+            // ContextExtKt's Kotlin metadata is stripped by R8 (unresolvable
+            // from source); the static factory is invoked reflectively.
+            val obsClass = Class.forName("com.pico.spatial.core.container.ContextExtKt")
+            val factory = obsClass.getMethod(
+                "getSpatialContainerStateObservable",
+                android.app.Activity::class.java,
+            )
+            val obs = factory.invoke(null, this)
+                as com.pico.spatial.core.container.SpatialContainerStateObservable
+            val observer = object : com.pico.spatial.core.container.SpatialContainerStateObserver {
+                override fun onStateChanged(
+                    owner: com.pico.spatial.core.container.SpatialContainerStateOwner,
+                    event: com.pico.spatial.core.container.SpatialContainerStateEvent,
+                ) {
+                    recomputeVisibility(id)
+                }
+            }
+            obs.addObserver(observer)
+            observable = obs
+            containerStateObserver = observer
+            recomputeVisibility(id)
+        } catch (e: Throwable) {
+            StructuredLog.event(
+                LogLevel.WARN, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
+                windowId = id.raw,
+                fields = mapOf("detail" to "container state observation unavailable: ${e.message}"),
+            )
+        }
+
+        surfaceView = SurfaceView(this).apply {
+            isFocusable = false
+            isFocusableInTouchMode = false
+            holder.setFixedSize(1920, 1080)
+            holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(holder: SurfaceHolder) {
+                    StructuredLog.event(
+                        LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CREATED,
+                        windowId = id.raw,
+                    )
+                    holder.surface?.let { surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(id, it) }
+                }
+
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    StructuredLog.event(
+                        LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CHANGED,
+                        windowId = id.raw,
+                        fields = mapOf("width" to width.toString(), "height" to height.toString()),
+                    )
+                }
+
+                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    StructuredLog.event(
+                        LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_DESTROYED,
+                        windowId = id.raw,
+                    )
+                    surfaceSink(this@LinuxContainerActivity)?.onSurfaceGone(id)
+                }
+            })
+        }
+        val ime = LinuxImeView(this, object : LinuxImeSink {
+            override fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int) {
+                surfaceSink(this@LinuxContainerActivity)?.imePreedit(text, cursorBegin, cursorEnd)
+            }
+            override fun imeCommit(text: String) {
+                surfaceSink(this@LinuxContainerActivity)?.imeCommit(text)
+            }
+            override fun imeDelete(before: Int, after: Int) {
+                surfaceSink(this@LinuxContainerActivity)?.imeDelete(before, after)
+            }
+        })
+        imeView = ime
+        surfaceSink(this)?.attachIme(id, ime)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        val root = android.widget.FrameLayout(this)
+        val match = android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+        )
+        root.addView(surfaceView, match)
+        root.addView(ime, android.widget.FrameLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+        ))
+        setContentView(root)
+    }
+
+    /**
+     * Frame-budget tier from the PICO container state:
+     * 2 = focused + staged (60 Hz), 1 = sighted (30 Hz), 0 = hidden.
+     */
+    private fun recomputeVisibility(id: WindowId) {
+        val level = try {
+            val s = observable?.currentState
+            when {
+                s == null -> 1
+                s.isFocused && s.isOnstage -> 2
+                s.isSighted -> 1
+                else -> 0
+            }
+        } catch (e: Throwable) {
+            1
+        }
+        surfaceSink(this)?.onVisibility(id, level)
+    }
+
+    /** Android 16: only read the clipboard while focused. Origin token skips loops. */
+    private fun offerAndroidClipboard() {
+        if (!hasWindowFocus()) return
+        runCatching {
+            val clip = getSystemService(android.content.ClipboardManager::class.java) ?: return
+            if (!clip.hasPrimaryClip()) return
+            val desc = clip.primaryClipDescription ?: return
+            if (desc.extras?.getBoolean(ClipboardBridge.ORIGIN_EXTRA, false) == true) return
+            val text = clip.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: return
+            if (text.isEmpty()) return
+            surfaceSink(this)?.clipboardSet(text)
+            StructuredLog.event(
+                LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
+                fields = mapOf(
+                    "clipboard" to "set",
+                    "mime" to "text/plain",
+                    "bytes" to text.length.toString(),
+                ),
+            )
+        }.onFailure {
+            StructuredLog.event(
+                LogLevel.WARN,
+                Component.WINDOW_HOST,
+                Events.ACTIVITY_LIFECYCLE,
+                result = "error",
+                errorCode = ErrorCode.CLIPBOARD_DENIED,
+                fields = mapOf("clipboard" to "read_denied", "type" to it.javaClass.simpleName),
+            )
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) offerAndroidClipboard()
+    }
+
+    private fun sink(): LinuxSurfaceSink? = surfaceSink(this)
+
+    private fun bufferXY(ev: MotionEvent): Pair<Float, Float> {
+        val loc = IntArray(2)
+        if (::surfaceView.isInitialized) {
+            surfaceView.getLocationInWindow(loc)
+            val w = surfaceView.width
+            val h = surfaceView.height
+            return toBufferCoords(ev.x - loc[0], ev.y - loc[1], w, h)
+        }
+        return toBufferCoords(ev.x, ev.y, 1920, 1080)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        val id = windowId ?: return super.dispatchTouchEvent(ev)
+        val sink = sink() ?: return super.dispatchTouchEvent(ev)
+        // Android may mirror touchpad finger contact through the touch path
+        // while delivering its real motion/buttons/scroll through generic
+        // motion. Treating that contact as BTN_LEFT turns every two-finger
+        // scroll into a drag-selection. Physical touchpad clicks still arrive
+        // as ACTION_BUTTON_* below.
+        if (ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD)) return true
+        val t = ev.eventTime
+        val (x, y) = bufferXY(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                sink.onPointerMotion(id, x, y, t)
+                touchLeftPressed = forwardPointerButton(sink, id, BTN_LEFT, true, t)
+                sink.onPointerFrame(id, t)
+                imeView?.offerImeIfActive()
+            }
+            MotionEvent.ACTION_UP -> {
+                sink.onPointerMotion(id, x, y, t)
+                if (touchLeftPressed) forwardPointerButton(sink, id, BTN_LEFT, false, t)
+                touchLeftPressed = false
+                sink.onPointerFrame(id, t)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                sink.onPointerMotion(id, x, y, t)
+                sink.onPointerFrame(id, t)
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (touchLeftPressed) {
+                    forwardPointerButton(sink, id, BTN_LEFT, false, t)
+                    touchLeftPressed = false
+                    sink.onPointerFrame(id, t)
+                }
+            }
+            // Multi-touch is not exposed as fake extra mouse clicks. Android
+            // touchpad scrolling arrives through generic-motion gesture axes.
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> Unit
+        }
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        val id = windowId ?: return super.dispatchGenericMotionEvent(ev)
+        val sink = sink() ?: return super.dispatchGenericMotionEvent(ev)
+        val t = ev.eventTime
+        val (x, y) = bufferXY(ev)
+        val handled = when (ev.actionMasked) {
+            MotionEvent.ACTION_HOVER_MOVE -> {
+                sink.onPointerMotion(id, x, y, t)
+                sink.onPointerFrame(id, t)
+                true
+            }
+            MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_MOVE -> forwardAxis(sink, id, ev)
+            MotionEvent.ACTION_BUTTON_PRESS -> {
+                if (forwardPointerButton(sink, id, mouseButton(ev.actionButton), true, t)) {
+                    sink.onPointerFrame(id, t)
+                }
+                true
+            }
+            MotionEvent.ACTION_BUTTON_RELEASE -> {
+                if (forwardPointerButton(sink, id, mouseButton(ev.actionButton), false, t)) {
+                    sink.onPointerFrame(id, t)
+                }
+                true
+            }
+            else -> false
+        }
+        return if (handled) true else super.dispatchGenericMotionEvent(ev)
+    }
+
+    private fun forwardAxis(sink: LinuxSurfaceSink, id: WindowId, ev: MotionEvent): Boolean {
+        var forwarded = false
+        for (historyIndex in 0 until ev.historySize) {
+            forwarded = forwardAxisSample(sink, id, ev, historyIndex) || forwarded
+        }
+        return forwardAxisSample(sink, id, ev, -1) || forwarded
+    }
+
+    private fun forwardAxisSample(
+        sink: LinuxSurfaceSink,
+        id: WindowId,
+        ev: MotionEvent,
+        historyIndex: Int,
+    ): Boolean {
+        fun axis(axis: Int): Float = if (historyIndex >= 0) {
+            ev.getHistoricalAxisValue(axis, historyIndex)
+        } else {
+            ev.getAxisValue(axis)
+        }
+        val delta = decodePointerAxis(
+            wheelVertical = axis(MotionEvent.AXIS_VSCROLL),
+            wheelHorizontal = axis(MotionEvent.AXIS_HSCROLL),
+            gestureVertical = axis(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE),
+            gestureHorizontal = axis(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE),
+            // Swan's station_touchpad advertises only the proportional
+            // offset axes (48/49), not the pixel-distance axes (50/51).
+            gestureOffsetVertical = axis(MotionEvent.AXIS_GESTURE_Y_OFFSET),
+            gestureOffsetHorizontal = axis(MotionEvent.AXIS_GESTURE_X_OFFSET),
+        ) ?: return false
+        val t = if (historyIndex >= 0) ev.getHistoricalEventTime(historyIndex) else ev.eventTime
+        // Some Android touchpad stacks omit SOURCE_TOUCHPAD on the mirrored
+        // contact event. A gesture axis is conclusive evidence of scrolling,
+        // so release only our synthetic touch BTN_LEFT before forwarding it.
+        if (touchLeftPressed) {
+            forwardPointerButton(sink, id, BTN_LEFT, false, t)
+            touchLeftPressed = false
+        }
+        sink.onPointerAxis(id, delta.vertical, delta.horizontal, delta.source, t)
+        sink.onPointerFrame(id, t)
+        return true
+    }
+
+    private fun forwardPointerButton(
+        sink: LinuxSurfaceSink,
+        id: WindowId,
+        button: Int,
+        pressed: Boolean,
+        t: Long,
+    ): Boolean {
+        val changed = if (pressed) {
+            pressedPointerButtons.add(button)
+        } else {
+            pressedPointerButtons.remove(button)
+        }
+        if (changed) sink.onPointerButton(id, button, pressed, t)
+        return changed
+    }
+
+    private fun mouseButton(actionButton: Int): Int = when (actionButton) {
+        MotionEvent.BUTTON_SECONDARY -> BTN_RIGHT
+        MotionEvent.BUTTON_TERTIARY -> BTN_MIDDLE
+        else -> BTN_LEFT
+    }
+
+    override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        if (LinuxKeycodes.isSystemKey(ev.keyCode)) {
+            return super.dispatchKeyEvent(ev)
+        }
+        val id = windowId ?: return super.dispatchKeyEvent(ev)
+        val sink = sink() ?: return super.dispatchKeyEvent(ev)
+        if (ev.action != KeyEvent.ACTION_DOWN && ev.action != KeyEvent.ACTION_UP) {
+            return true
+        }
+        val pressed = ev.action == KeyEvent.ACTION_DOWN
+        val t = ev.eventTime
+        if (pressed && ev.isCtrlPressed && ev.keyCode == LinuxKeycodes.KEYCODE_V) {
+            // Make the current Android clipboard the Wayland selection before
+            // foot handles its Ctrl+V binding.
+            offerAndroidClipboard()
+        }
+        when (ev.keyCode) {
+            LinuxKeycodes.KEYCODE_COPY -> {
+                if (pressed) injectChord(sink, id, t, LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_C)
+                return true
+            }
+            LinuxKeycodes.KEYCODE_PASTE -> {
+                if (pressed) {
+                    offerAndroidClipboard()
+                    injectChord(sink, id, t, LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_V)
+                }
+                return true
+            }
+            LinuxKeycodes.KEYCODE_CUT -> {
+                if (pressed) injectChord(sink, id, t, LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_X)
+                return true
+            }
+        }
+        val scan = LinuxKeycodes.resolve(ev.scanCode, ev.keyCode)
+        if (!LinuxKeycodes.isModifier(scan)) {
+            syncModifiers(sink, id, ev, t)
+        }
+        if (scan in 1..255) {
+            forwardKey(sink, id, scan, pressed, t)
+        }
+        // Consume so the IME view does not also insert the same hardware key.
+        return true
+    }
+
+    private fun syncModifiers(sink: LinuxSurfaceSink, id: WindowId, ev: KeyEvent, t: Long) {
+        syncModifierGroup(
+            sink, id, t, ev.isCtrlPressed,
+            intArrayOf(LinuxEvdev.KEY_LEFTCTRL, LinuxEvdev.KEY_RIGHTCTRL),
+        )
+        syncModifierGroup(
+            sink, id, t, ev.isAltPressed,
+            intArrayOf(LinuxEvdev.KEY_LEFTALT, LinuxEvdev.KEY_RIGHTALT),
+        )
+        syncModifierGroup(
+            sink, id, t, ev.isShiftPressed,
+            intArrayOf(LinuxEvdev.KEY_LEFTSHIFT, LinuxEvdev.KEY_RIGHTSHIFT),
+        )
+        syncModifierGroup(
+            sink, id, t, ev.isMetaPressed,
+            intArrayOf(LinuxEvdev.KEY_LEFTMETA, LinuxEvdev.KEY_RIGHTMETA),
+        )
+    }
+
+    private fun syncModifierGroup(
+        sink: LinuxSurfaceSink,
+        id: WindowId,
+        t: Long,
+        want: Boolean,
+        scans: IntArray,
+    ) {
+        val active = scans.filter { it in pressedKeys }
+        if (want && active.isEmpty()) {
+            forwardKey(sink, id, scans.first(), true, t)
+        } else if (!want) {
+            active.forEach { forwardKey(sink, id, it, false, t) }
+        }
+    }
+
+    private fun forwardKey(
+        sink: LinuxSurfaceSink,
+        id: WindowId,
+        scan: Int,
+        pressed: Boolean,
+        t: Long,
+    ) {
+        val changed = if (pressed) pressedKeys.add(scan) else pressedKeys.remove(scan)
+        if (changed) sink.onKey(id, scan, pressed, t)
+    }
+
+    private fun injectChord(
+        sink: LinuxSurfaceSink,
+        id: WindowId,
+        t: Long,
+        modifier: Int,
+        key: Int,
+    ) {
+        val modifierWasPressed = modifier in pressedKeys
+        if (!modifierWasPressed) forwardKey(sink, id, modifier, true, t)
+        forwardKey(sink, id, key, true, t)
+        forwardKey(sink, id, key, false, t)
+        if (!modifierWasPressed) forwardKey(sink, id, modifier, false, t)
+    }
+
+    private fun releasePressedInput(id: WindowId) {
+        val sink = sink() ?: return
+        val t = android.os.SystemClock.uptimeMillis()
+        pressedKeys.toList().asReversed().forEach { sink.onKey(id, it, false, t) }
+        pressedKeys.clear()
+        if (pressedPointerButtons.isNotEmpty()) {
+            pressedPointerButtons.toList().asReversed().forEach {
+                sink.onPointerButton(id, it, false, t)
+            }
+            sink.onPointerFrame(id, t)
+            pressedPointerButtons.clear()
+        }
+        touchLeftPressed = false
+    }
+
+    override fun onDestroy() {
+        // notify the close BEFORE super: SurfaceView.surfaceDestroyed fires
+        // inside super.onDestroy(), and the compositor needs the CloseWindow
+        // message before the SurfaceGone one to converge its state machine
+        windowId?.let { surfaceSink(this)?.detachIme(it) }
+        windowId?.let { windowHost(this).registry.onContainerClosed(it) }
+        val obs = observable
+        val observer =
+            containerStateObserver as? com.pico.spatial.core.container.SpatialContainerStateObserver
+        if (obs != null && observer != null) {
+            try {
+                obs.removeObserver(observer)
+            } catch (_: Throwable) {
+            }
+        }
+        observable = null
+        containerStateObserver = null
+        windowId = null
+        super.onDestroy()
+    }
+}

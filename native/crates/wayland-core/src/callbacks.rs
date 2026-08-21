@@ -1,0 +1,51 @@
+//! Upcall interface implemented by `native-bridge` (JNI) — the only
+//! compositor→Kotlin direction. Every call happens on the compositor thread;
+//! the implementer marshals to the main thread as needed.
+
+/// Compositor → host (Kotlin) notifications.
+pub trait CompositorCallbacks: Send + Sync + 'static {
+    /// A new xdg_toplevel needs a PICO container: open it with this windowId.
+    /// `pid` is the guest process pid (0 = unknown), for launch registry
+    /// association on the host side. `parent_id` is the business WindowId of
+    /// the xdg parent toplevel (None = top-level window).
+    fn on_window_request(
+        &self,
+        window_id: String,
+        app_id: String,
+        pid: u32,
+        parent_id: Option<String>,
+    );
+
+    /// The client destroyed the toplevel: close the PICO container.
+    fn on_window_close(&self, window_id: String);
+
+    /// Close escalation: the grace deadline passed and the compositor took a
+    /// forcing action. `stage` = "term_sent" means the supervisor should
+    /// TERM/KILL the associated launch (`launch_id` None = no association:
+    /// the implementer must NOT guess a pid). Runs on the compositor thread.
+    fn on_close_escalated(&self, window_id: String, launch_id: Option<String>, stage: String);
+
+    /// The compositor failed fatally and the thread is exiting.
+    fn on_fatal(&self, error_code: i32, detail: String);
+
+    /// The client re-parented an existing toplevel (`xdg_toplevel.set_parent`).
+    /// `parent_id` None = detached. Only sent on validated changes.
+    fn on_window_parent_changed(&self, window_id: String, parent_id: Option<String>);
+
+    /// The client changed the toplevel title (rate-limited to 250 ms/window,
+    /// truncated to 128 chars server-side).
+    fn on_window_title_changed(&self, window_id: String, title: String);
+
+    /// A new toplevel was refused (window cap reached, invalid parent at
+    /// creation). The client already received an xdg close.
+    fn on_window_rejected(&self, window_id: String, reason: String);
+
+    /// text-input-v3 enable/disable. `purpose`/`hint` are protocol integers;
+    /// never includes surrounding text.
+    fn on_ime_enable(&self, window_id: String, purpose: u32, hint: u32);
+    fn on_ime_disable(&self, window_id: String);
+
+    /// Guest clipboard offer (text only, never log the body on the Kotlin side
+    /// beyond MIME/byte counts). Empty string is a valid clear.
+    fn on_clipboard_text(&self, text: String);
+}

@@ -1,0 +1,140 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
+package com.zkwz.spatialstudio.windowhost
+
+import android.content.Context
+import android.os.Bundle
+import com.pico.spatial.core.container.SpatialContainerManager
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.Ids
+import com.zkwz.spatialstudio.runtime.api.SessionId
+import com.zkwz.spatialstudio.runtime.api.WindowId
+
+/**
+ * The ONLY adapter between the app and PICO window containers. All container
+ * operations (open/close/validate) go through this class; nothing else may call
+ * SpatialContainerManager or the container DSL (module boundary, AGENTS.md).
+ */
+class SpatialWindowHost(
+    private val context: Context,
+    val registry: WindowContainerRegistry,
+    private val sessionId: SessionId,
+) {
+
+    init {
+        // host-side container closes (user button / close API / open failure)
+        // reach the compositor so the model can enter Closing and converge
+        registry.onClosed = { windowId ->
+            (context.applicationContext as? SpatialWindowHostProvider)
+                ?.surfaceSink
+                ?.onWindowContainerClosed(windowId)
+        }
+    }
+    /**
+     * Opens the placeholder Linux content window. Never starts a guest process
+     * (Phase 1 boundary). Throws IllegalStateException on failure after logging.
+     */
+    fun openLinuxWindow(
+        windowId: WindowId = Ids.newWindowId(),
+        parentId: String = PARENT_ID_MAIN,
+    ): WindowId {
+        val spec = WindowContainerSpecs.LINUX_WINDOW
+        val tag = containerTag(sessionId.raw, windowId.raw)
+        registry.onOpenRequested(windowId, spec.containerName, tag, parentId)
+        return StructuredLog.span(
+            Component.WINDOW_HOST,
+            Events.CONTAINER_OPEN_REQUEST,
+            windowId = windowId.raw,
+            errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
+        ) {
+            try {
+                val bundle = Bundle().apply {
+                    putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
+                    putString(BUNDLE_KEY_PARENT_ID, parentId)
+                }
+                SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
+                registry.onContainerOpened(windowId)
+                StructuredLog.event(
+                    LogLevel.INFO, Component.WINDOW_HOST, Events.CONTAINER_OPENED,
+                    windowId = windowId.raw, result = "ok",
+                    fields = mapOf("container" to spec.containerName, "tag" to tag, "parentId" to parentId),
+                )
+            } catch (e: IllegalStateException) {
+                registry.onContainerClosed(windowId)
+                val code = if (e.message?.contains("not registered", ignoreCase = true) == true) {
+                    ErrorCode.CONTAINER_NOT_REGISTERED
+                } else {
+                    ErrorCode.CONTAINER_OPEN_FAILED
+                }
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_OPEN_REQUEST,
+                    windowId = windowId.raw, result = "error", errorCode = code,
+                    fields = mapOf("container" to spec.containerName, "detail" to (e.message ?: "")),
+                )
+                throw e
+            }
+            windowId
+        }
+    }
+
+    /** Closes the window for [windowId]. Actual registry removal is activity-driven (onDestroy). */
+    fun closeWindow(windowId: WindowId) {
+        val record = registry.windows.value[windowId]
+        if (record == null) {
+            StructuredLog.event(
+                LogLevel.WARN, Component.WINDOW_HOST, Events.CONTAINER_CLOSE_REQUEST,
+                windowId = windowId.raw, result = "error", errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,
+                fields = mapOf("detail" to "unknown window"),
+            )
+            return
+        }
+        registry.onCloseRequested(windowId)
+        StructuredLog.span(
+            Component.WINDOW_HOST,
+            Events.CONTAINER_CLOSE_REQUEST,
+            windowId = windowId.raw,
+            errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,
+        ) {
+            try {
+                SpatialContainerManager.closeWindowContainer(record.containerName, record.tag)
+                StructuredLog.event(
+                    LogLevel.INFO, Component.WINDOW_HOST, Events.CONTAINER_CLOSED,
+                    windowId = windowId.raw, result = "ok",
+                    fields = mapOf("container" to record.containerName),
+                )
+            } catch (e: Throwable) {
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_CLOSE_REQUEST,
+                    windowId = windowId.raw, result = "error", errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,
+                    fields = mapOf("detail" to (e.message ?: "")),
+                )
+                throw e
+            }
+        }
+    }
+
+    /**
+     * Validates both specs against the runtime Spatial density and logs the
+     * computed pixel sizes. Density != 2.0 is recorded, not fatal (assertion
+     * happens in the device smoke step).
+     */
+    fun validateSpecs(density: Float) {
+        for (spec in listOf(WindowContainerSpecs.LAUNCHER, WindowContainerSpecs.LINUX_WINDOW)) {
+            val px = expectedPx(spec.widthDp, spec.heightDp, density)
+            StructuredLog.event(
+                LogLevel.INFO, Component.WINDOW_HOST, Events.WINDOW_SPEC_VALIDATED,
+                fields = mapOf(
+                    "container" to spec.containerName,
+                    "dp" to "${spec.widthDp}x${spec.heightDp}",
+                    "density" to density.toString(),
+                    "expectedPx" to "${px.width}x${px.height}",
+                    "materialBackground" to spec.materialBackground.toString(),
+                ),
+            )
+        }
+    }
+}

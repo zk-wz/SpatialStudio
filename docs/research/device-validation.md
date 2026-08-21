@@ -1,0 +1,33 @@
+# PICO 空间 Linux 应用真机验证记录（索引）
+
+> 设备：PICO Swan / B3110。本文只做索引；各阶段的事实与复现方法在独立文档中。
+> 推导和最终选型见 `docs/research/technical-route-analysis.md`。
+
+## 文档结构
+
+|文档|内容|
+|---|---|
+|`device-validation-early.md`|前期调研（2026-08-12~13）：设备基线 B0-B4、Release 边界探针、G0-G4 可行性 Gate、调研期结论 |
+|`device-validation-phase1.md`|Phase 1（2026-08-14）：产品骨架 release/debug smoke、density=2.0、占位容器生命周期 |
+| `device-validation-phase2.md`|Phase 2（2026-08-15 初轮 + 08-16 环境粘合轮 + **08-18 guest hardlink**）：独立 PRoot/loader、rootfs 安装、会话/命令性能、恢复 smoke、持久 HOME、网络/pacman 探测；环境粘合轮（bind 补全、launch 级双身份、su/root 密码、makepkg 实测）；`--link2symlink` 补齐（SELinux 禁 hard link，GCC 安装根因） |
+|`device-validation-phase3.md`|Phase 3（2026-08-15）：wl_shm→PICO Surface 出图、readback hash、foot 终端、输入/关闭/100x、渲染踩坑、内地镜像与 pacman 陷阱 |
+|`device-validation-phase4.md`|Phase 4（2026-08-15 初轮 + 08-16 解阻/收尾轮）：GPU 能力矩阵（G4=分支 C：宿主无 dma-buf 导入）、Turnip/Zink guest 栈验证、L1 打通与 G3-A 通过、smoke 稳定化（§H-L）、4.2 收尾轮 G3-B fd-less Kopper 通过与关闭状态机矩阵（§M-N）|
+|`device-validation-phase5.md`|Phase 5（2026-08-16 实现 + 08-17 G5 smoke 闭合）：多 toplevel/父子/popup/subsurface/可见性/上限；popup 须 top-first 合成|
+|`device-validation-phase6.md`|Phase 6（2026-08-18 代码落地）：离线 guest-base、应用中心、PackageService、IME/剪贴板/音频；真机 IME/音频未证|
+## 验证状态总表
+
+|编号|项目|状态|结论落点|
+|---|---|---|---|
+|B0-B7|设备/系统/执行边界基线|通过|early §2-4|
+|G0|独立 PRoot + guest glibc ELF|通过|early §7|
+|G1|多 Spatial WindowContainer + 独立 Surface|通过|early §6|
+|G2|Smithay + wl_shm 协议核心|通过；Phase 3 完成产品集成|early §8、phase3|
+|G3|Turnip Wayland WSI + Zink|**通过（L1）**：G3-A Turnip 直通；G3-B Zink Kopper→Turnip WSI→L1（fd-less 补丁 0002）|phase4 §H-M|
+|G4|dma-buf→Android/PICO|受阻（contingency C：宿主 EGL 无 image_dma_buf_import）|phase4 §B|
+|G5|空间多窗口/父子/popup/生命周期|**通过（Debug）**：smoke-phase5 九段全绿；popup 须 top-first 合成|phase5|
+|Phase 1|产品骨架|完成|phase1|
+|Phase 2|PRoot/rootfs/会话监管|完成|phase2|
+|Phase 3|Wayland CPU 基线 + PICO Surface|完成|phase3|
+|Phase 4|GPU WSI / L1 / 关闭状态机|完成|phase4|
+|Phase 5|空间多窗口 G5|完成（Debug smoke 九段）；Release/干净 4 窗 bench 未跑|phase5|
+|Phase 6|应用中心 / 离线终端 / IME|代码落地；Debug overlay 真机与 IME 目视未证|phase6|

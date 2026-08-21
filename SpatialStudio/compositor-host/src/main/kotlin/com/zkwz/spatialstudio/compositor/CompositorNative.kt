@@ -1,0 +1,101 @@
+package com.zkwz.spatialstudio.compositor
+
+import android.view.Surface
+
+/**
+ * The ONLY JNI entry class for the native compositor
+ * (`com.zkwz.spatialstudio.compositor.CompositorNative`). Symbols must match
+ * `native/crates/native-bridge/src/compositor_jni.rs` exactly.
+ *
+ * `System.loadLibrary` is idempotent; `app`'s NativeBridge loads the same
+ * `libspatial_native.so` first (single library, single class-loader).
+ */
+object CompositorNative {
+    init {
+        System.loadLibrary("spatial_native")
+    }
+
+    /**
+     * Starts the compositor thread. Blocks until the Wayland socket is bound
+     * and EGL is initialized (or 5s timeout). Returns a JSON result string:
+     *   {"ok":true}
+     *   {"ok":false,"errorCode":5001|5002,"detail":"..."}
+     * [configJson] keys: socketDir, xkbConfigRoot, readbackEnabled,
+     * windowWidth, windowHeight.
+     */
+    external fun nativeStart(configJson: String, listener: CompositorListener): String?
+
+    /** Stops and joins the compositor thread (idempotent). */
+    external fun nativeStop()
+
+    /** Attaches an Android Surface; returns a monotonically increasing handle. */
+    external fun nativeSurfaceReady(windowId: String, surface: Surface): Long
+
+    /** Detaches a Surface (stale handles are ignored). */
+    external fun nativeSurfaceGone(windowId: String, handle: Long)
+
+    /** Host-side container close observed (PICO button or close API). */
+    external fun nativeCloseWindow(windowId: String)
+
+    /** Launch registry association (host resolved the peer pid). */
+    external fun nativeSetLaunchId(windowId: String, launchId: String)
+
+    external fun nativePointerMotion(windowId: String, x: Double, y: Double, timeMs: Int)
+    external fun nativePointerButton(windowId: String, button: Int, pressed: Boolean, timeMs: Int)
+    external fun nativePointerAxis(
+        windowId: String,
+        vertical: Double,
+        horizontal: Double,
+        source: Int,
+        timeMs: Int,
+    )
+    external fun nativePointerFrame(windowId: String, timeMs: Int)
+    external fun nativeKey(windowId: String, scanCode: Int, pressed: Boolean, timeMs: Int)
+    external fun nativeFocus(windowId: String, focused: Boolean)
+
+    /** PICO container visibility tier (0 hidden / 1 visible / 2 focused). */
+    external fun nativeSetWindowVisibility(windowId: String, level: Int)
+
+    /** Diagnostics: dumps all window models into the native JSONL. */
+    external fun nativeDumpTopology()
+
+    /** Debug-only: reads the framebuffer hash into the native JSONL. */
+    external fun nativeReadback(windowId: String)
+
+    /** Debug override of the concurrent toplevel cap. */
+    external fun nativeSetMaxWindows(max: Int)
+
+    /** Debug: pin the visibility tier (activity updates ignored). */
+    external fun nativePinVisibility(windowId: String, level: Int)
+
+    /** Debug: release a visibility pin. */
+    external fun nativeUnpinVisibility(windowId: String)
+
+    /**
+     * Extracts a tar.zst archive from a borrowed asset fd into [destPath].
+     * Returns `{"ok":true,"wroteBytes":N,"entryCount":N}` or an error JSON.
+     */
+    external fun nativeExtractXkb(fd: Int, destPath: String): String?
+
+    /**
+     * Upcall interface: every method runs on the compositor thread; the
+     * implementation (CompositorHost) marshals to the main thread itself.
+     */
+    interface CompositorListener {
+        fun onWindowRequest(windowId: String, appId: String, pid: Int, parentId: String?)
+        fun onWindowClose(windowId: String)
+        fun onCloseEscalated(windowId: String, launchId: String?, stage: String)
+        fun onFatal(errorCode: Int, detail: String)
+        fun onWindowParentChanged(windowId: String, parentId: String?)
+        fun onWindowTitleChanged(windowId: String, title: String)
+        fun onWindowRejected(windowId: String, reason: String)
+        fun onImeEnable(windowId: String, purpose: Int, hint: Int)
+        fun onImeDisable(windowId: String)
+        fun onClipboardText(text: String)
+    }
+
+    external fun nativeImePreedit(text: String, cursorBegin: Int, cursorEnd: Int)
+    external fun nativeImeCommit(text: String)
+    external fun nativeImeDelete(before: Int, after: Int)
+    external fun nativeClipboardSet(text: String)
+}

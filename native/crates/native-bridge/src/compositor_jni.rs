@@ -1,0 +1,901 @@
+//! JNI surface for the compositor (class
+//! `com.zkwz.spatialstudio.compositor.CompositorNative`).
+//!
+//! Downcalls (Kotlin → Rust) are non-blocking control-channel sends; upcalls
+//! (Rust → Kotlin) run on the compositor thread through a cached GlobalRef of
+//! the listener (Kotlin marshals to the main thread itself).
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use jni::objects::{GlobalRef, JObject, JString, JValue};
+use jni::signature::{Primitive, ReturnType};
+use jni::sys::{jboolean, jdouble, jint, jlong, jstring};
+use jni::JNIEnv;
+use runtime_ipc::WindowId;
+use serde_json::json;
+use wayland_core::{CompositorCallbacks, CompositorConfig, ControlMsg, InputEvent};
+
+use host_renderer::SurfaceHandle;
+
+static COMPOSITOR: OnceLock<Mutex<Option<wayland_core::CompositorHandle>>> = OnceLock::new();
+static SURFACE_HANDLE_COUNTER: AtomicU64 = AtomicU64::new(1);
+static JAVA_VM: OnceLock<Arc<jni::JavaVM>> = OnceLock::new();
+
+fn compositor_lock() -> &'static Mutex<Option<wayland_core::CompositorHandle>> {
+    COMPOSITOR.get_or_init(|| Mutex::new(None))
+}
+
+/// Run a JNI closure on the calling thread, attaching to the JVM as a daemon
+/// when the thread is not attached yet (compositor upcall path).
+fn with_env<F, T>(f: F) -> Option<T>
+where
+    F: FnOnce(&mut JNIEnv) -> jni::errors::Result<T>,
+{
+    let vm = JAVA_VM.get()?;
+    match vm.get_env() {
+        Ok(mut env) => f(&mut env).ok(),
+        Err(_) => {
+            // SAFETY: plain std thread (compositor), attaches as daemon
+            let mut env = vm.attach_current_thread_as_daemon().ok()?;
+            f(&mut env).ok()
+        }
+    }
+}
+
+/// Upcall implementation: cached method IDs + GlobalRef listener.
+struct JniCompositorCallbacks {
+    listener: GlobalRef,
+    on_window_request: jni::objects::JMethodID,
+    on_window_close: jni::objects::JMethodID,
+    on_close_escalated: jni::objects::JMethodID,
+    on_fatal: jni::objects::JMethodID,
+    on_window_parent_changed: jni::objects::JMethodID,
+    on_window_title_changed: jni::objects::JMethodID,
+    on_window_rejected: jni::objects::JMethodID,
+    on_ime_enable: jni::objects::JMethodID,
+    on_ime_disable: jni::objects::JMethodID,
+    on_clipboard_text: jni::objects::JMethodID,
+}
+
+impl JniCompositorCallbacks {}
+
+impl CompositorCallbacks for JniCompositorCallbacks {
+    fn on_window_request(
+        &self,
+        window_id: String,
+        app_id: String,
+        pid: u32,
+        parent_id: Option<String>,
+    ) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let aid = env.new_string(app_id)?;
+            let wid_obj: JObject = wid.into();
+            let aid_obj: JObject = aid.into();
+            let parent_obj: JObject = match parent_id {
+                Some(id) => {
+                    let s = env.new_string(id)?;
+                    s.into()
+                }
+                None => JObject::null(),
+            };
+            let args = [
+                JValue::Object(&wid_obj).as_jni(),
+                JValue::Object(&aid_obj).as_jni(),
+                JValue::Int(pid as i32).as_jni(),
+                JValue::Object(&parent_obj).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_request,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_window_close(&self, window_id: String) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let wid_obj: JObject = wid.into();
+            let args = [JValue::Object(&wid_obj).as_jni()];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_close,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_close_escalated(&self, window_id: String, launch_id: Option<String>, stage: String) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let wid_obj: JObject = wid.into();
+            let launch_obj: JObject = match launch_id {
+                Some(id) => {
+                    let s = env.new_string(id)?;
+                    s.into()
+                }
+                None => JObject::null(),
+            };
+            let stage_s = env.new_string(stage)?;
+            let stage_obj: JObject = stage_s.into();
+            let args = [
+                JValue::Object(&wid_obj).as_jni(),
+                JValue::Object(&launch_obj).as_jni(),
+                JValue::Object(&stage_obj).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_close_escalated,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_fatal(&self, error_code: i32, detail: String) {
+        let _ = with_env(|env| {
+            let d = env.new_string(detail)?;
+            let d_obj: JObject = d.into();
+            let args = [
+                JValue::Int(error_code).as_jni(),
+                JValue::Object(&d_obj).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_fatal,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_window_parent_changed(&self, window_id: String, parent_id: Option<String>) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let wid_obj: JObject = wid.into();
+            let parent_obj: JObject = match parent_id {
+                Some(id) => {
+                    let s = env.new_string(id)?;
+                    s.into()
+                }
+                None => JObject::null(),
+            };
+            let args = [
+                JValue::Object(&wid_obj).as_jni(),
+                JValue::Object(&parent_obj).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_parent_changed,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+    fn on_window_title_changed(&self, window_id: String, title: String) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let t = env.new_string(title)?;
+            let wid_obj: JObject = wid.into();
+            let t_obj: JObject = t.into();
+            let args = [
+                JValue::Object(&wid_obj).as_jni(),
+                JValue::Object(&t_obj).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_title_changed,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_window_rejected(&self, window_id: String, reason: String) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let r = env.new_string(reason)?;
+            let wid_obj: JObject = wid.into();
+            let r_obj: JObject = r.into();
+            let args = [
+                JValue::Object(&wid_obj).as_jni(),
+                JValue::Object(&r_obj).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_rejected,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_ime_enable(&self, window_id: String, purpose: u32, hint: u32) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let wid_obj: JObject = wid.into();
+            let args = [
+                JValue::Object(&wid_obj).as_jni(),
+                JValue::Int(purpose as i32).as_jni(),
+                JValue::Int(hint as i32).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_ime_enable,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_ime_disable(&self, window_id: String) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let wid_obj: JObject = wid.into();
+            let args = [JValue::Object(&wid_obj).as_jni()];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_ime_disable,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_clipboard_text(&self, text: String) {
+        let _ = with_env(|env| {
+            let t = env.new_string(text)?;
+            let t_obj: JObject = t.into();
+            let args = [JValue::Object(&t_obj).as_jni()];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_clipboard_text,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+}
+// ---------------------------------------------------------------------------
+
+fn err_json(code: i32, detail: &str) -> String {
+    json!({ "ok": false, "errorCode": code, "detail": detail }).to_string()
+}
+
+fn to_jstring(env: &mut JNIEnv, s: &str) -> jstring {
+    match env.new_string(s) {
+        Ok(v) => v.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+fn parse_window_id(env: &mut JNIEnv, s: &JString) -> Option<WindowId> {
+    env.get_string(s).ok().map(|j| WindowId(j.into()))
+}
+fn load_methods(
+    env: &mut JNIEnv,
+    class: &jni::objects::JClass,
+) -> Option<(
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+    jni::objects::JMethodID,
+)> {
+    Some((
+        env.get_method_id(
+            class,
+            "onWindowRequest",
+            "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)V",
+        )
+        .ok()?,
+        env.get_method_id(class, "onWindowClose", "(Ljava/lang/String;)V")
+            .ok()?,
+        env.get_method_id(
+            class,
+            "onCloseEscalated",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
+        )
+        .ok()?,
+        env.get_method_id(class, "onFatal", "(ILjava/lang/String;)V")
+            .ok()?,
+        env.get_method_id(
+            class,
+            "onWindowParentChanged",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+        )
+        .ok()?,
+        env.get_method_id(
+            class,
+            "onWindowTitleChanged",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+        )
+        .ok()?,
+        env.get_method_id(
+            class,
+            "onWindowRejected",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+        )
+        .ok()?,
+        env.get_method_id(class, "onImeEnable", "(Ljava/lang/String;II)V")
+            .ok()?,
+        env.get_method_id(class, "onImeDisable", "(Ljava/lang/String;)V")
+            .ok()?,
+        env.get_method_id(class, "onClipboardText", "(Ljava/lang/String;)V")
+            .ok()?,
+    ))
+}
+/// nativeStart(configJson: String, listener: CompositorListener): String
+/// Returns `{"ok":true}` or `{"ok":false,"errorCode":5001,"detail":"..."}`.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeStart(
+    mut env: JNIEnv,
+    _this: JObject,
+    config_json: JString,
+    listener: JObject,
+) -> jstring {
+    tracing::info!(name: "native_start_progress", step = "config");
+    let config_str: String = match env.get_string(&config_json) {
+        Ok(s) => s.into(),
+        Err(e) => return to_jstring(&mut env, &err_json(5001, &format!("{e}"))),
+    };
+    let config: CompositorConfig = match serde_json::from_str(&config_str) {
+        Ok(c) => c,
+        Err(e) => return to_jstring(&mut env, &err_json(5001, &format!("config parse: {e}"))),
+    };
+
+    tracing::info!(name: "native_start_progress", step = "vm");
+    let vm = match env.get_java_vm() {
+        Ok(vm) => vm,
+        Err(e) => return to_jstring(&mut env, &err_json(5001, &format!("{e}"))),
+    };
+    // share ownership with the upcall path (compositor thread attaches later)
+    let vm = Arc::new(vm);
+    let _ = JAVA_VM.set(vm.clone());
+
+    tracing::info!(name: "native_start_progress", step = "global_ref");
+    let global_listener = match env.new_global_ref(listener) {
+        Ok(g) => g,
+        Err(e) => return to_jstring(&mut env, &err_json(5001, &format!("{e}"))),
+    };
+
+    let class = match env
+        .find_class("com/zkwz/spatialstudio/compositor/CompositorNative$CompositorListener")
+    {
+        Ok(c) => c,
+        Err(e) => return to_jstring(&mut env, &err_json(5001, &format!("{e}"))),
+    };
+    let Some((
+        on_window_request,
+        on_window_close,
+        on_close_escalated,
+        on_fatal,
+        on_window_parent_changed,
+        on_window_title_changed,
+        on_window_rejected,
+        on_ime_enable,
+        on_ime_disable,
+        on_clipboard_text,
+    )) = load_methods(&mut env, &class)
+    else {
+        return to_jstring(&mut env, &err_json(5001, "listener methods missing"));
+    };
+
+    let callbacks = Arc::new(JniCompositorCallbacks {
+        listener: global_listener,
+        on_window_request,
+        on_window_close,
+        on_close_escalated,
+        on_fatal,
+        on_window_parent_changed,
+        on_window_title_changed,
+        on_window_rejected,
+        on_ime_enable,
+        on_ime_disable,
+        on_clipboard_text,
+    });
+
+    tracing::info!(name: "native_start_progress", step = "lock");
+    let mut lock = compositor_lock().lock().unwrap();
+    if lock.is_some() {
+        return to_jstring(&mut env, &err_json(5001, "compositor already running"));
+    }
+    tracing::info!(name: "native_start_progress", step = "spawn");
+    match wayland_core::start(config, vm.clone(), callbacks) {
+        Ok(handle) => {
+            *lock = Some(handle);
+            to_jstring(&mut env, "{\"ok\":true}")
+        }
+        Err(e) => to_jstring(&mut env, &err_json(5001, &format!("{e}"))),
+    }
+}
+
+/// nativeStop(): stops and joins the compositor thread.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeStop(
+    _env: JNIEnv,
+    _this: JObject,
+) {
+    tracing::info!(name: "native_start_progress", step = "lock");
+    let mut lock = compositor_lock().lock().unwrap();
+    if let Some(handle) = lock.take() {
+        handle.stop();
+    }
+}
+
+/// nativeSurfaceReady(windowId: String, surface: Surface): Long
+/// Returns the SurfaceHandle (or 0 on failure).
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSurfaceReady(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    surface: JObject,
+) -> jlong {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return 0;
+    };
+    let Ok(global) = env.new_global_ref(surface) else {
+        return 0;
+    };
+    let handle = SurfaceHandle(SURFACE_HANDLE_COUNTER.fetch_add(1, Ordering::Relaxed));
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::SurfaceReady {
+            window_id,
+            surface: global,
+            handle,
+        });
+        handle.0 as jlong
+    } else {
+        0
+    }
+}
+
+/// nativeSurfaceGone(windowId: String, handle: Long)
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSurfaceGone(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    handle: jlong,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::SurfaceGone {
+            window_id,
+            handle: SurfaceHandle(handle as u64),
+        });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativePointerMotion(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    x: jdouble,
+    y: jdouble,
+    time_ms: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    send_input(InputEvent::PointerMotion {
+        window_id,
+        x,
+        y,
+        time_ms: time_ms as u32,
+    });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativePointerButton(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    button: jint,
+    pressed: jboolean,
+    time_ms: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    send_input(InputEvent::PointerButton {
+        window_id,
+        button: button as u32,
+        pressed: pressed != 0,
+        time_ms: time_ms as u32,
+    });
+}
+
+/// nativeCloseWindow(windowId: String)
+/// Host-side container close observed (PICO button or close API).
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeCloseWindow(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::CloseWindow { window_id });
+    }
+}
+
+/// nativeSetLaunchId(windowId: String, launchId: String)
+/// Host-side launch registry association (peer pid lookup result).
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSetLaunchId(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    launch_id: JString,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let Ok(launch_id) = env.get_string(&launch_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::SetLaunchId {
+            window_id,
+            launch_id: launch_id.into(),
+        });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativePointerAxis(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    vertical: jdouble,
+    horizontal: jdouble,
+    source: jint,
+    time_ms: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    send_input(InputEvent::PointerAxis {
+        window_id,
+        vertical,
+        horizontal,
+        source: if source == 1 {
+            wayland_core::PointerAxisSource::Finger
+        } else {
+            wayland_core::PointerAxisSource::Wheel
+        },
+        time_ms: time_ms as u32,
+    });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativePointerFrame(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    time_ms: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    send_input(InputEvent::PointerFrame {
+        window_id,
+        time_ms: time_ms as u32,
+    });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeKey(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    scan_code: jint,
+    pressed: jboolean,
+    time_ms: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    send_input(InputEvent::Key {
+        window_id,
+        scan_code,
+        pressed: pressed != 0,
+        time_ms: time_ms as u32,
+    });
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeFocus(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    focused: jboolean,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::Focus {
+            window_id,
+            focused: focused != 0,
+        });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeReadback(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::Readback { window_id });
+    }
+}
+
+/// nativeSetWindowVisibility(windowId: String, level: Int)
+/// PICO container visibility tier: 0 hidden / 1 visible / 2 focused.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSetWindowVisibility(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    level: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::Visibility {
+            window_id,
+            level: (level as u32).min(2) as u8,
+        });
+    }
+}
+
+/// nativeDumpTopology(): diagnostics dump of all window models.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeDumpTopology(
+    _env: JNIEnv,
+    _this: JObject,
+) {
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::TopologyDump);
+    }
+}
+
+/// nativeSetMaxWindows(max: Int)
+/// Debug override of the concurrent toplevel cap.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSetMaxWindows(
+    _env: JNIEnv,
+    _this: JObject,
+    max: jint,
+) {
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::SetMaxWindows {
+            max: max.max(0) as usize,
+        });
+    }
+}
+
+/// nativePinVisibility(windowId: String, level: Int)
+/// Debug: pin the visibility tier (activity updates ignored until unpin).
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativePinVisibility(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    level: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::PinVisibility {
+            window_id,
+            level: (level as u32).min(2) as u8,
+        });
+    }
+}
+
+/// nativeUnpinVisibility(windowId: String)
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeUnpinVisibility(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::UnpinVisibility { window_id });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeImePreedit(
+    mut env: JNIEnv,
+    _this: JObject,
+    text: JString,
+    cursor_begin: jint,
+    cursor_end: jint,
+) {
+    let Ok(j) = env.get_string(&text) else {
+        return;
+    };
+    let text: String = j.into();
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::ImePreedit {
+            text,
+            cursor_begin,
+            cursor_end,
+        });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeImeCommit(
+    mut env: JNIEnv,
+    _this: JObject,
+    text: JString,
+) {
+    let Ok(j) = env.get_string(&text) else {
+        return;
+    };
+    let text: String = j.into();
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::ImeCommit { text });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeImeDelete(
+    _env: JNIEnv,
+    _this: JObject,
+    before: jint,
+    after: jint,
+) {
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::ImeDelete {
+            before: before.max(0) as u32,
+            after: after.max(0) as u32,
+        });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeClipboardSet(
+    mut env: JNIEnv,
+    _this: JObject,
+    text: JString,
+) {
+    let Ok(j) = env.get_string(&text) else {
+        return;
+    };
+    let text: String = j.into();
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::ClipboardSet { text });
+    }
+}
+
+fn send_input(event: InputEvent) {
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::Input(event));
+    }
+}
+
+/// nativeExtractXkb(fd: Int, destPath: String): String
+/// Extracts the xkeyboard-config asset (tar.zst) into destPath. The fd is
+/// borrowed: the caller closes it.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeExtractXkb(
+    mut env: JNIEnv,
+    _this: JObject,
+    fd: jint,
+    dest_path: JString,
+) -> jstring {
+    #[cfg(unix)]
+    {
+        let dest: String = match env.get_string(&dest_path) {
+            Ok(s) => s.into(),
+            Err(e) => return to_jstring(&mut env, &err_json(4003, &format!("{e}"))),
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let mut progress = |_written: u64, _total: u64, _entry: &str| {};
+        // SAFETY: fd is a valid open asset fd owned by the caller for the
+        // duration of this call (borrowed, never closed here)
+        let stats = unsafe {
+            rootfs_extract::extract_fd(
+                fd,
+                std::path::Path::new(&dest),
+                None,
+                &mut progress,
+                &cancel,
+            )
+        };
+        match stats {
+            Ok(s) => to_jstring(
+                &mut env,
+                &json!({
+                    "ok": true,
+                    "wroteBytes": s.wrote_bytes,
+                    "entryCount": s.entry_count,
+                    "problems": s.problems,
+                })
+                .to_string(),
+            ),
+            Err(e) => to_jstring(&mut env, &err_json(4003, &format!("{e}"))),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        to_jstring(&mut env, &err_json(4003, "unix only"))
+    }
+}

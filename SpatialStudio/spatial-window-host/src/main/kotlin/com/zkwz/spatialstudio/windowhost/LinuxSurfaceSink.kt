@@ -1,0 +1,67 @@
+package com.zkwz.spatialstudio.windowhost
+
+import android.view.Surface
+import com.zkwz.spatialstudio.runtime.api.WindowId
+
+/**
+ * Surface + input events of the Linux content window, forwarded by
+ * [LinuxContainerActivity] to the compositor (Phase 3+). `spatial-window-host`
+ * stays PICO-only: the sink interface is implemented by `compositor-host`.
+ *
+ * Threading: surface callbacks arrive on the main thread; input events arrive
+ * on the main thread via the activity's dispatch methods.
+ */
+interface LinuxSurfaceSink {
+    /** The Android Surface for [windowId] was created (fixed 1920x1080). */
+    fun onSurfaceReady(windowId: WindowId, surface: Surface)
+
+    /** The Android Surface for [windowId] was destroyed. */
+    fun onSurfaceGone(windowId: WindowId)
+
+    /** PICO container close observed (user button or host API). */
+    fun onWindowContainerClosed(windowId: WindowId)
+
+    /** Absolute pointer motion in buffer coordinates (1920x1080). */
+    fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long)
+
+    /** BTN_LEFT=0x110, BTN_RIGHT=0x111, BTN_MIDDLE=0x112. */
+    fun onPointerButton(windowId: WindowId, button: Int, pressed: Boolean, timeMs: Long)
+
+    /** Wayland scroll deltas in surface pixels, preserving wheel/finger source. */
+    fun onPointerAxis(
+        windowId: WindowId,
+        vertical: Float,
+        horizontal: Float,
+        source: PointerAxisSource,
+        timeMs: Long,
+    )
+
+    /** End of a pointer event batch. */
+    fun onPointerFrame(windowId: WindowId, timeMs: Long)
+
+    /** Keyboard event; [scanCode] is the Linux evdev code (0 = unknown). */
+    fun onKey(windowId: WindowId, scanCode: Int, pressed: Boolean, timeMs: Long)
+
+    /** Keyboard focus gained/lost (activity resume/pause). */
+    fun onFocus(windowId: WindowId, focused: Boolean)
+
+    /**
+     * PICO container visibility tier (Phase 5 frame budget):
+     * 0 = Hidden (no frame callbacks/render), 1 = Visible (30 Hz pacing),
+     * 2 = Focused (60 Hz pacing). Computed from SpatialContainerState.
+     */
+    fun onVisibility(windowId: WindowId, level: Int)
+
+    fun attachIme(windowId: WindowId, target: LinuxImeTarget)
+    fun detachIme(windowId: WindowId)
+    fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int)
+    fun imeCommit(text: String)
+    fun imeDelete(before: Int, after: Int)
+    fun clipboardSet(text: String)
+}
+
+/** Wayland text-input enable/disable, without surrounding text. */
+interface LinuxImeTarget {
+    fun onImeEnable(purpose: Int, hint: Int)
+    fun onImeDisable()
+}

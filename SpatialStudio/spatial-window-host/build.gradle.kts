@@ -1,0 +1,37 @@
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "com.zkwz.spatialstudio.windowhost"
+    compileSdk = 36
+
+    defaultConfig {
+        minSdk = 35
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_11
+        targetCompatibility = JavaVersion.VERSION_11
+    }
+    kotlinOptions {
+        jvmTarget = "11"
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+}
+
+dependencies {
+    implementation(platform(libs.spatial.bom))
+    implementation(libs.core)
+    implementation(libs.platform)
+    implementation(libs.foundation)
+    implementation(project(":diagnostics"))
+    implementation(project(":runtime-supervisor-api"))
+    implementation(libs.androidx.appcompat)
+    implementation(libs.kotlinx.coroutines.core)
+    testImplementation(libs.junit)
+}

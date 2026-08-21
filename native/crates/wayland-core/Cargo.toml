@@ -1,0 +1,20 @@
+[package]
+name = "wayland-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+smithay = { workspace = true }
+window-model = { path = "../window-model" }
+host-renderer = { path = "../host-renderer" }
+runtime-ipc = { path = "../runtime-ipc" }
+buffer-bridge = { path = "../buffer-bridge" }
+jni = { workspace = true }
+calloop = "0.14"
+tracing = "0.1"
+thiserror = "2"
+uuid = { version = "1", features = ["v4"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+parking_lot = "0.12"

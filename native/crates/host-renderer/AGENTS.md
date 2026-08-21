@@ -1,0 +1,55 @@
+# host-renderer crate 约定
+
+- 责任：Android EGL 生命周期（`AndroidEgl` bootstrap：`ffi::make_sure_egl_is_loaded()`
+  必须先于任何 raw egl 调用；1×1 pbuffer 无条件创建 = BAD_MATCH 兜底 + dmabuf
+  导入锚点）与 `EglBackend`（L0 wl_shm + L1 CPU mapper + L2 EGLImage 三路径，
+  `RenderBackend` trait 是 Phase 5+ 的缝）。
+- 渲染规则（真机踩坑结论，勿回退）：
+  - **每帧全窗绘制**：damage 只限制纹理上传，绘制区永远是全窗（BufferQueue
+    不保留未损伤区域）。
+  - **shm 与 dmabuf 统一 `Transform::Flipped180`**（本机栈上下翻转修正）。
+  - **`assemble_elements` 必须 popup 在前、toplevel 树在后**（`draw_render_elements`
+    top-first；全屏不透明 toplevel 后画会盖住 popup，hash 会停在裸 orient）。
+    单树内部 subsurface 已在 parent 前，禁止 reverse。
+- 每窗口 sync（`last_sync`）；dmabuf buffer **延后一帧释放**
+  （`deferred_release`，帧首等完 fence 后 release）。
+- **关闭窗口 drain（4.2 轮，勿回退）**：`detach` 不再直接丢 `last_sync` /
+  立即 release deferred；改为把两者移入 `closing` 表
+  （`begin_window_close`，幂等合并）；`poll_window_drain` 用
+  `SyncPoint::is_reached()` 非阻塞返回 `Drained{buffers}`（compositor 侧
+  去重 release），`Pending` 留给 pacing 轮询；`forget_window` 只在超时
+  路径丢弃（先记 `renderer_drain_timeout`）。**禁止在合成器线程 wait()**。
+
+  - L2 acquire fence：`DMA_BUF_IOCTL_EXPORT_SYNC_FILE` +
+    `EGL_ANDROID_native_fence_sync` eglWaitSyncKHR；任何失败降级只记 DEBUG。
+    UAPI 结构固定为 8 字节（`u32 flags + i32 fd`），ioctl 编码必须是
+    `0xC0086202`，L1/L2 共用 `src/dmabuf_sync.rs`，禁止各自手抄常量或传 flags=0。
+- **L1 路径（Phase 4.1，发布主路径）**：`src/linear.rs` 校验（单 plane、
+  ARGB/XRGB/ABGR/XBGR + LINEAR、tight stride、页对齐、溢出界）→ fence poll
+  （EXPORT_SYNC_FILE flags=**DMA_BUF_SYNC_RW(3)**，0 会被内核拒绝）→
+  `DMA_BUF_IOCTL_SYNC` START/END|READ（smithay `sync_plane`）→
+  首次 `ImportMem::import_memory`、复用 buffer 每帧 `update_memory`（**其 fourcc 转换处理 Mesa 的
+  BGRA-in-XRGB 约定，不要手工 swizzle**）。format 证据：
+  `dmabuf_l1_upload` 事件的 pixel_first/pixel_center 必须在 mapping drop
+  **之前**格式化（drop 后读 = 悬垂，曾致 SIGSEGV）。
+  `wl_buffer` 是可变 swapchain allocation，不是不可变 frame；texture cache
+  只复用 GLES allocation，每次 present 仍必须等 fence + 刷新像素。cache key
+  用 Wayland `ObjectId`（含 client），不得用 client-local `protocol_id()`。
+  mmap 可行性只在 buffer 创建 gate 验一次；每帧热路径用 `validate_layout`
+  后直接做实际上传 mapping，禁止先 probe mmap 再重复 mmap。
+  fence poll 上限 5ms；超时时已有 cache 就丢本帧复用旧 host texture，禁止在
+  compositor/input 共用线程阻塞 100ms 或读取 guest 尚未完成的 buffer。
+- **READBACK 唯一正确时机**：`request_readback` 一次性标志 + render() 内
+  finish 之后、swap 之前读回（Android 排队缓冲在两次 commit 间可能是从未
+  绘制的零帧——控制路径的"重绘后读"仍会踩空）。读回读的是当前绘制帧。
+- 真机事实（device-validation-phase4 §B/§H）：宿主 EGL 无 dma-buf 导入扩展；
+  宿主 Vulkan 无 modifier 契约（不透明导入被 re-tile）→ L2 闭死；L1 是
+  通用客户的发布路径。但 Phase 4 固色 G3 不能证明复杂 2D 内容正确：
+  MPV 1920×1080 真实帧在 tight-stride LINEAR dma-buf 中的行/列哈希均不同，
+  surface element 也是全帧，但 host 目视仍为动态竖线；因此 MPV 暂时在客户
+  侧以 Mesa software WSI 提交 `wl_shm`，不得把 L1 固色通过扩大成复杂内容已通过。
+  旧 P95 6ms@1080p 因 cache 未刷新复用 buffer 而失真，修复后必须重跑 bench
+  才能恢复性能结论。代码保留 L2 分支，能力矩阵驱动。
+- 禁止 PICO/Android Kotlin 依赖；JNI 只经 native-bridge。
+- 测试：host 不可编译（wayland-sys unix-only）；纯逻辑单测放本 crate
+  `#[cfg(test)]`（host 运行），真机经 smoke-phase4。
