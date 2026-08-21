@@ -1,0 +1,19 @@
+diff --git a/src/wayland/selection/source.rs b/src/wayland/selection/source.rs
+index 345e1ff..5b04c66 100644
+--- a/src/wayland/selection/source.rs
++++ b/src/wayland/selection/source.rs
+@@ -26,6 +26,14 @@ impl SelectionSource {
+     pub fn mime_types(&self) -> Vec<String> {
+         self.provider.mime_types()
+     }
++
++    /// SpatialDesktop: request the source to write `mime_type` into `fd`.
++    ///
++    /// `provider` is crate-private in Smithay 0.7; compositors that read a
++    /// guest clipboard need this wrapper.
++    pub fn send(&self, mime_type: String, fd: OwnedFd) {
++        self.provider.send(mime_type, fd)
++    }
+ }
+ 
+ /// Provider of the selection data.

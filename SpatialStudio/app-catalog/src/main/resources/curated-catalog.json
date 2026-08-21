@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "apps": [
+    {
+      "appId": "org.gnome.TextEditor",
+      "desktopId": "org.gnome.TextEditor.desktop",
+      "packageName": "gnome-text-editor",
+      "name": "文本编辑器",
+      "comment": "GTK 4 Wayland 文本编辑器",
+      "icon": "org.gnome.TextEditor",
+      "categories": ["Office", "TextEditor"],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": ["/usr/bin/gnome-text-editor"]
+    },
+    {
+      "appId": "mpv",
+      "desktopId": "mpv.desktop",
+      "packageName": "mpv",
+      "name": "mpv",
+      "comment": "Wayland 视频播放器",
+      "icon": "mpv",
+      "categories": ["AudioVideo", "Player"],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": ["/usr/bin/mpv", "--player-operation-mode=pseudo-gui"]
+    },
+    {
+      "appId": "imv",
+      "desktopId": "imv.desktop",
+      "packageName": "imv",
+      "name": "imv",
+      "comment": "Wayland 图片查看器",
+      "icon": "imv",
+      "categories": ["Graphics", "Viewer"],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": ["/usr/bin/imv"]
+    }
+  ]
+}

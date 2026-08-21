@@ -1,0 +1,156 @@
+diff --git a/src/wayland/text_input/mod.rs b/src/wayland/text_input/mod.rs
+index fe707df..5daca32 100644
+--- a/src/wayland/text_input/mod.rs
++++ b/src/wayland/text_input/mod.rs
+@@ -160,7 +160,7 @@ where
+                     },
+                 );
+                 handle.add_instance(&instance);
+-                if input_method_handle.has_instance() {
++                if input_method_handle.has_instance() || handle.compositor_ime() {
+                     handle.enter();
+                 }
+             }
+diff --git a/src/wayland/seat/keyboard.rs b/src/wayland/seat/keyboard.rs
+--- a/src/wayland/seat/keyboard.rs
++++ b/src/wayland/seat/keyboard.rs
+@@ -185,8 +185,10 @@ impl<D: SeatHandler + 'static> KeyboardTarget<D> for WlSurface {
+         // text-input global bound due to clients doing lazy global binding.
+         text_input.set_focus(Some(self.clone()));
+ 
+-        // Only notify on `enter` once we have an actual IME.
+-        if input_method.has_instance() {
++        // Notify when either an input-method client or the compositor itself
++        // is acting as the IME. The latter is SpatialDesktop's Android
++        // InputConnection bridge.
++        if input_method.has_instance() || text_input.compositor_ime() {
+             text_input.enter();
+         }
+     }
+@@ -198,8 +200,10 @@ impl<D: SeatHandler + 'static> KeyboardTarget<D> for WlSurface {
+ 
+         if input_method.has_instance() {
+             input_method.deactivate_input_method(state);
++        }
++        if input_method.has_instance() || text_input.compositor_ime() {
+             text_input.leave();
+         }
+ 
+         text_input.set_focus(None);
+     }
+diff --git a/src/wayland/text_input/text_input_handle.rs b/src/wayland/text_input/text_input_handle.rs
+index 4b4ccd7..0ec82b4 100644
+--- a/src/wayland/text_input/text_input_handle.rs
++++ b/src/wayland/text_input/text_input_handle.rs
+@@ -19,6 +19,10 @@ pub(crate) struct TextInput {
+     instances: Vec<Instance>,
+     focus: Option<WlSurface>,
+     active_text_input_id: Option<ObjectId>,
++    compositor_ime: bool,
++    ime_enabled: bool,
++    ime_purpose: u32,
++    ime_hint: u32,
+ }
+ 
+ impl TextInput {
+@@ -109,6 +113,9 @@ impl TextInputHandle {
+         let mut inner = self.inner.lock().unwrap();
+         // Leaving clears the active text input.
+         inner.active_text_input_id = None;
++        if inner.compositor_ime {
++            inner.ime_enabled = false;
++        }
+         // NOTE: we implement it in a symmetrical way with `enter`.
+         inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
+             text_input.leave(focus);
+@@ -142,6 +146,45 @@ impl TextInputHandle {
+         });
+     }
+ 
++    /// SpatialDesktop: compositor acts as the IME (no input-method-v2 client).
++    pub fn set_compositor_input_method(&self, enabled: bool) {
++        self.inner.lock().unwrap().compositor_ime = enabled;
++    }
++
++    pub fn compositor_ime(&self) -> bool {
++        self.inner.lock().unwrap().compositor_ime
++    }
++
++    /// `(enabled, purpose, hint)` — purpose/hint are wp_text_input_v3 integers.
++    pub fn ime_state(&self) -> (bool, u32, u32) {
++        let inner = self.inner.lock().unwrap();
++        (inner.ime_enabled, inner.ime_purpose, inner.ime_hint)
++    }
++
++    pub fn send_preedit(&self, text: String, cursor_begin: i32, cursor_end: i32) {
++        let mut inner = self.inner.lock().unwrap();
++        inner.with_active_text_input(|text_input, _, serial| {
++            text_input.preedit_string(Some(text.clone()), cursor_begin, cursor_end);
++            text_input.done(serial);
++        });
++    }
++
++    pub fn send_commit(&self, text: String) {
++        let mut inner = self.inner.lock().unwrap();
++        inner.with_active_text_input(|text_input, _, serial| {
++            text_input.commit_string(Some(text.clone()));
++            text_input.done(serial);
++        });
++    }
++
++    pub fn send_delete(&self, before: u32, after: u32) {
++        let mut inner = self.inner.lock().unwrap();
++        inner.with_active_text_input(|text_input, _, serial| {
++            text_input.delete_surrounding_text(before, after);
++            text_input.done(serial);
++        });
++    }
++
+     /// Access the text-input instance for the currently focused surface.
+     pub fn with_focused_text_input<F>(&self, mut f: F)
+     where
+@@ -209,8 +252,9 @@ where
+             data.handle.increment_serial(resource);
+         }
+ 
+-        // Discard requsets without any active input method instance.
+-        if !data.input_method_handle.has_instance() {
++        // Discard requests without any active input method instance, unless
++        // the compositor itself is acting as the IME.
++        if !data.input_method_handle.has_instance() && !data.handle.inner.lock().unwrap().compositor_ime {
+             debug!("discarding text-input request without IME running");
+             return;
+         }
+@@ -271,12 +315,18 @@ where
+                 match new_state.enable {
+                     Some(true) => {
+                         *active_text_input_id = Some(resource.id());
++                        if guard.compositor_ime {
++                            guard.ime_enabled = true;
++                        }
+                         // Drop the guard before calling to other subsystem.
+                         drop(guard);
+                         data.input_method_handle.activate_input_method(state, &focus);
+                     }
+                     Some(false) => {
+                         *active_text_input_id = None;
++                        if guard.compositor_ime {
++                            guard.ime_enabled = false;
++                        }
+                         // Drop the guard before calling to other subsystem.
+                         drop(guard);
+                         data.input_method_handle.deactivate_input_method(state);
+@@ -306,6 +356,13 @@ where
+                 }
+ 
+                 if let Some((hint, purpose)) = new_state.content_type.take() {
++                    {
++                        let mut g = data.handle.inner.lock().unwrap();
++                        if g.compositor_ime {
++                            g.ime_hint = u32::from(hint);
++                            g.ime_purpose = purpose as u32;
++                        }
++                    }
+                     data.input_method_handle.with_instance(move |input_method| {
+                         input_method.object.content_type(hint, purpose);
+                     });

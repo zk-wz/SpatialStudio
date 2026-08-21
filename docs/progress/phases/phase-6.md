@@ -1,0 +1,177 @@
+# Phase 6：应用中心、包管理与桌面集成
+
+> **状态（2026-08-18）**：代码已落地（6A–6F）。离线 guest-base overlay、四视图应用中心、
+> PackageService、Android IME、文本剪贴板、Pulse→AudioTrack。真机 overlay/IME/音频见
+> `docs/research/device-validation-phase6.md`（未证明项）。详细实现见
+> `docs/research/phase6-desktop-integration.md`。
+
+## 目标
+
+在稳定 Linux/空间窗口底座上完成面向普通用户的 MVP：主窗口作为应用中心，能够发现、安装/卸载、启动和关闭应用，管理运行实例；同时完成默认 Wayland 终端、专业用户手动添加、中文输入、剪贴板和基础音频。
+
+## 前置条件
+
+- Phase 5 的 app/launch/process/window 模型和正常关闭接口稳定，业务层不直接操纵 Wayland object。
+- Phase 4 的 GPU capability/fallback 可供目录显示兼容状态。
+- Phase 2 已固定 pacman/libalpm ABI、包数据库/锁路径、镜像与 rootfs 恢复边界。
+- 精选目录只承诺已经进入真实应用矩阵的 GUI 应用；扫描到 `.desktop` 不等于兼容验证通过。
+- 详细决策见 `docs/research/application-management-and-terminal.md`。
+
+## 任务
+
+### 1. 应用中心信息架构
+
+- 主窗口提供“已安装、发现、运行中、更新与管理”视图；设置、诊断、恢复运行时和高级包管理作为明确入口。
+- 已安装视图显示内置终端、解析有效的 XDG Desktop Entry、用户手动添加项；可按已验证/未验证/需 XWayland/不支持过滤。
+- 发现视图默认只展示随 APK 版本化的精选 GUI 目录，按办公、开发、图像、媒体等分类；包版本、下载量和依赖计划由当前 ALPM 数据给出。
+- 运行中按 `launchId` 分组，显示应用实例、窗口数、前台/后台、退出状态；提供聚焦、新开、正常关闭、超时后强制停止。
+- 更新与管理显示 sync generation、待升级包、事务历史、存储空间、镜像/签名状态和恢复入口；完整仓库搜索放入高级模式，并区分 GUI 应用、CLI、库、字体、驱动等。
+- 所有网络、包数据库、图标解码和 rootfs 扫描在后台有界执行；Compose 只消费快照/增量，不在重组中做 guest I/O。
+
+### 2. 目录与兼容数据模型
+
+- `AppEntry` 至少包含稳定 desktop/app ID、来源（built-in/curated/discovered/user）、名称、图标引用、Exec argv template、working dir、环境 allowlist、backend policy、multi-instance/background policy、package/desktop 来源、validation status、schema version。
+- `PackageRecord` 与 `AppEntry` 分离：一个包可提供零个、一个或多个 GUI 应用；删除卡片、卸载包和删除 home 配置是独立动作。
+- backend policy：`native-wayland`、`xwayland-required`、`auto`、`unsupported`；validation：`verified`、`unverified`、`incompatible`。XWayland 未完成时相关条目明确不可启动/提示，不静默重试 X11。
+- `LaunchInstance` 记录 `launchId/appId/processGroupId/windowIds/state/startedAt/exit/backgroundAllowed`；不能用 pid 或 Wayland object ID 充当稳定业务 ID。
+- 精选 catalog manifest 随 APK 签名/版本化，包含 Arch ARM package、desktop IDs、启动覆盖、验证版本、GPU/BufferBridge 要求和已知问题；首版不依赖云账户或远程目录。
+- 用户配置存入 app 私有版本化数据库/JSON，原子写入、迁移、备份；不把整个 `.desktop` 原文当执行配置。
+
+### 3. 已安装应用发现
+
+- 按 XDG data directories 扫描系统级和用户级 `applications/*.desktop`，合并 desktop file ID 覆盖关系。
+- 实现 Desktop Entry 1.5 必要子集：localized `Name/Comment`、`Icon`、`Exec` field codes、`TryExec`、`Terminal`、`Path`、`Hidden`、`NoDisplay`、`OnlyShowIn/NotShowIn`、`Categories`、`Actions` 的可解释处理。
+- `Exec` 转成 argv，不使用 `sh -c`；环境赋值、重定向、管道不能被意外解释。`Terminal=true` 按 foot 的命令参数接口以受控 argv 包装。
+- 通过 ALPM 文件清单关联 desktop entry 与包；用户级/未知来源单独标识。图标解析限制 MIME、尺寸、文件大小和允许路径，失败使用默认图标。
+- `DBusActivatable=true` 在没有完整 activation 支持时使用规范提供的兼容 `Exec` 或标记不支持，不能假装启动成功。
+- 包事务或文件 generation 变化后增量重建目录；应用启动前再做只读验证：可执行文件、架构/loader、backend 和项目 runtime compatibility。
+
+### 4. guest libalpm PackageService
+
+- PackageService 在 PRoot/Arch glibc 域运行，锁定与 rootfs 相同的 pacman/libalpm ABI；Android 不直接链接 glibc libalpm。
+- 支持结构化 `Search/ListInstalled/GetDetails/PlanInstall/PlanRemove/PlanSysupgrade/Commit/Cancel/GetRecoveryState`，通过版本化 Unix socket/FD IPC 输出，不解析 pacman stdout。
+- 使用 ALPM event/progress/download/question callbacks 映射统一事件；每个事务具有 ID、数据库 generation、plan hash、状态、时间和诊断错误码。
+- 事务状态为 `Idle → Resolving → AwaitingConfirmation → Downloading → Verifying → Committing → PostProcessing → Completed/Failed/RecoveryRequired`；同一 rootfs 只允许一个写事务。
+- plan 展示新增/升级/降级/删除、依赖原因、替换/冲突、下载量、安装空间、签名和项目 runtime 影响；确认时校验 generation/plan hash 未变。
+- 与专业用户终端中的 pacman 共享 ALPM lock：外部 lock 存在则等候/提示，不破坏锁；外部事务结束后重新加载数据库和目录。
+- IPC 校验 peer UID、版本、消息/FD 上限；PackageService 只接受枚举操作和结构化包名，不暴露任意 shell 命令。
+
+### 5. 安装、卸载、更新与恢复 UX
+
+- 普通安装流程：选择应用→解析完整事务→展示更新/依赖/空间→用户确认→下载/验签/提交→重建目录→可启动；失败提供诊断 ID 和下一步。
+- 遵守 Arch 不支持 partial upgrade：刷新 sync database 后必须完成完整 sysupgrade 链；不能执行 `-Sy package` 等价流程。
+- 如果刷新后升级/安装失败，进入显眼 `RecoveryRequired`，阻止新的写事务；引导重试完成升级或恢复经过验证的 base，不继续叠加不一致状态。
+- 不后台静默 `Syu`。更新前显示 release notes/项目已知兼容风险入口、下载/峰值空间和需要重启 Linux session 的影响。
+- 卸载先解析 reverse dependencies 和受影响 AppEntry；运行中的相关实例默认阻止卸载并引导正常关闭。默认保留 home 配置，清配置为单独危险操作。
+- 项目私有 Mesa/PRoot/Smithay runtime 使用版本化前缀/manifest 与通用 ALPM 层隔离；不得靠长期 IgnorePkg 掩盖 partial upgrade 风险。
+- AUR、任意 PKGBUILD 和第三方仓库不进普通用户首发范围；高级终端操作导致数据库变化时应用中心只负责检测、刷新和提示未验证状态。
+
+### 6. 默认终端
+
+- **提前落地标记（2026-08-16 环境粘合轮）**：终端非 root 身份（spatialdesktop 1000:1000）与 root 密码/su 机制已在 Phase 2 环境粘合轮落地（协议 v6 launch 级双身份 + `/usr/local/bin/su`→guest-init + 默认 root 密码 `root` + pam sha512 策略，详见 phase-2 执行记录与 device-validation-phase2）。Phase 6 剩余 = 应用中心 UI 上的 root 密码说明入口与 PackageService 对 root launch 的消费。
+
+- 每次点击终端默认新 `launchId` 和独立 foot 进程/空间窗口；不在 MVP 默认 foot server，避免一个 server 崩溃关闭所有终端。
+- shell exit、终端内部关闭、主窗口正常关闭和 PICO 关闭进入同一生命周期；错误/退出码可在运行记录查看。
+- Phase 9 对独立进程与 foot server/client 做内存、启动、重负载和故障域 A/B，再决定后续版本默认值。
+
+### 7. 启动与关闭体验
+
+- 点击应用立即创建可取消的 launch 状态；首个 toplevel 超时给出“仍在后台/启动失败/查看日志”，不能只显示转圈。
+- PICO 窗口关闭按钮只关闭对应窗口并走正常 xdg close；应用有机会弹未保存确认。容器已先关闭的异步情况仍要通知 client 并最终回收。
+- “停止实例”先关闭该 `launchId` 的全部窗口，grace timeout 后 TERM 受监管 process group，最后才 KILL；所有阶段可诊断且幂等。
+- 关闭一个窗口不影响同 launch 的其它窗口。最后窗口消失后，默认 GUI policy 在短 grace 后停止无窗口进程；只有 catalog 明确 `backgroundAllowed` 的应用可以继续，并持续显示在运行中。
+- “关闭所有实例”需要显示实例数/未保存风险；“卸载”需要另外的包事务确认，两者不得共用模糊按钮。
+
+### 8. 专业用户手动添加
+
+- 候选来源限定为用户明确选择的 `.desktop`、发现列表或结构化高级命令；确认名称、图标、argv、working dir、backend 和多实例策略。
+- 验证失败允许保存为禁用/未验证条目，但不能谎报可用。高级 shell 模式若以后开放，需独立风险提示、明确 shell 路径，不混入标准 Exec 解析。
+- 用户可编辑显示信息/启动覆盖、从主界面隐藏或删除自定义条目；这些操作默认不卸载包和不删除 home 数据。
+
+### 9. Android IME ↔ Wayland text-input
+
+- 选定 Wayland text-input 版本和输入法上下文策略；将 surrounding text、cursor/selection、content type、commit/preedit/delete 映射到 Android InputConnection。
+- Compose/PICO 应用中心与 Linux Surface 的 IME target 切换明确，焦点丢失时结束 composition。
+- 物理键盘仍走 Wayland keyboard/xkb；IME 只处理文本编辑，不把快捷键转换为字符串。
+- 验证中文拼音候选、英文、数字、符号、退格、方向、选择、复制粘贴和密码字段（不记录内容）。
+- 对未实现 text-input 的客户端提供有限 fallback 并清晰记录兼容性。
+
+### 10. 剪贴板
+
+- 实现 Wayland data-device 与 Android ClipboardManager 的文本双向桥；用 origin token 防止循环回写。
+- 按需流式读取，设置 MIME allowlist、最大字节、超时和取消；日志只记录 MIME/大小/结果。
+- PICO/Android 生命周期与隐私提示遵循 Android 16 行为；后台不主动窥探剪贴板。
+- 图片、文件 URI/拖放作为后续扩展，首发只承诺文本。
+
+### 11. 音频
+
+- 调研并选择最小音频桥：优先单一 Android AudioTrack/AAudio sink，由 guest PulseAudio/PipeWire 客户端通过受控 socket 输出；避免完整桌面服务堆叠。
+- 将音频 session 与 launch/window 生命周期关联，支持音量、暂停、应用退出回收和 Android audio focus。
+- 测试延迟、XR 系统音频共存、睡眠恢复和多个应用混音；日志不捕获音频内容。
+
+### 12. 日志与性能
+
+- 为目录扫描、ALPM lock/resolve/download/verify/commit、应用启动、首窗口、close/TERM/KILL 输出统一 session/transaction/app/launch/window/process ID。
+- 日志只记录包名/版本、计划摘要、字节和错误码；不记录用户 shell 输入、IME/剪贴板正文或 home 文件内容。
+- 目录/仓库结果按 generation 缓存，图标异步缩略并设内存/磁盘上限；写事务期间 UI 保持可操作，但禁止第二写事务。
+
+### 13. 视频硬解与浏览器 GPU 稳定化
+
+- 先修正 L1 复用 `wl_buffer` 不刷新、跨 client 裸 `protocol_id` 碰撞，并重跑
+  1080p 持续上传 benchmark；旧 P95 6ms 不能继续作为依据。
+- mpv 显式 `gpu-next` + Turnip Vulkan；真实复杂视频证明 native Wayland
+  dma-buf/L1 内容不可信，因此以仅对 MPV 生效的托管包装器设
+  `MESA_VK_WSI_DEBUG=sw`，让 Mesa 以 `wl_shm` 提交最终帧。禁止回退 DRM/SDL，
+  也禁止把该变量全局注入 Chromium。记录 decode ms、upload ms、drop frame；
+  该正确性路径若不达 1080p60，由 host MediaCodec 解决性能，不再把固色
+  G3 probe 当作 L1 复杂内容正确的证明。
+- Chromium 走已真机通过的 fd-less Zink/Kopper→Turnip→L1，保留
+  `MESA_LOADER_DRIVER_OVERRIDE=zink`；不默认 `--in-process-gpu`，不用
+  `--disable-dev-shm-usage` 绕过已绑定的共享内存。
+- QTI MediaCodec host Gate：AVC/HEVC 1080p 测试流直接输出到 PICO Surface，
+  记录 decoder 名、首帧、掉帧、Surface 重建和与 Linux 窗口共存。通过后才落
+  `media-bridge`（host Android libmpv/MediaCodec + 结构化 guest 控制）；禁止把
+  `/dev/video*`、VAAPI 假适配或未压缩 RGBA IPC 当产品硬解。
+
+## 验证
+
+- 全新状态主窗口呈现四类视图，终端可直接打开；不要求用户先用命令行。
+- 安装一个精选 GTK 和一个精选 Qt Wayland 应用：完整 plan、下载/验签/commit、desktop 发现、启动、重启持久化均正确。
+- 安装一个无 `.desktop` 的 CLI 包：只出现在高级包管理，不伪装成应用卡片。
+- 一个包提供多个 desktop entries、用户级覆盖、Hidden/NoDisplay/TryExec/Terminal/DBusActivatable 边界均符合规则。
+- 模拟外部 pacman lock、plan generation 变化、签名失败、镜像失败、空间不足、刷新后升级失败；不会并发写库或产生无提示 partial upgrade，恢复状态可操作。
+- 连续启动多个 foot 产生独立空间窗口；杀死一个 foot 不影响其它终端。`Terminal=true` 条目通过 argv 包装启动且无 shell injection。
+- 应用中心关闭单窗口、停止一个 launch、关闭全部实例、PICO 按钮关闭和应用自行退出均符合模型，无孤儿窗口/process group。
+- 构造恶意 Exec/超长字段/坏图标/路径穿越/伪包名，解析器和 IPC 不执行注入、不越界、不崩溃。
+- 中文/英文 IME、物理快捷键、文本剪贴板、基础音频与其它 PICO 窗口共存，日志无正文。
+- 外接触摸板两指滚动保留连续像素/Finger 语义，contact 不得伪造左键拖选；
+  Shift/Ctrl+方向键由有文本选区模型的 GUI 客户端执行字符/单词级扩选，窗口
+  失焦不会留下粘连修饰键。foot 普通模式不承诺键盘选区（仅 search 模式有）。
+- 包下载、目录扫描、rootfs 恢复和日志导出期间主窗口保持响应。
+- mpv 1080p 连续帧不冻结/色条；若软解不达标，MediaCodec Gate 在同一 PICO
+  Surface 上证明硬解，而不是只枚举 codec 名称。Chromium `chrome://gpu`
+  renderer 为项目 Zink/Turnip，持续滚动/点击不在首轮 swapchain 后冻结。
+
+## 退出条件
+
+- 普通用户能在不打开终端的情况下完成发现→安装→打开→运行管理→正常关闭→卸载闭环。
+- PackageService/libalpm 事务、Arch 完整升级约束、恢复状态和安全 IPC 通过故障注入。
+- foot 默认终端、手动添加、IME、剪贴板、音频有明确支持范围与诊断。
+- Wayland-only 精选应用矩阵达到 roadmap MVP；未验证/XWayland 应用不会被误报为兼容。
+
+## 暂不做
+
+- 不承诺自动发现的所有应用都可运行，不根据“有 `.desktop`”自动加入精选目录。
+- **商店不做 AUR helper / 任意 PKGBUILD / 第三方仓库**；终端预装 yay + `git`/`base-devel` 供高级用户。应用中心只检测 lock/generation 变化并刷新未验证状态。
+- 不实现文件拖放、系统托盘、全局快捷键或完整 portal。
+- 不因单个 X11-only 应用提前把 XWayland 隐式塞入本阶段。
+- 不默认启用 foot server/client，先保留独立进程故障隔离。
+- **禁止设备侧为开终端跑 `pacman -Syu`**（离线 overlay）。
+
+## 风险
+
+- Arch rolling transaction 可能把“安装小应用”扩展为较大系统升级：UI 必须先展示真实 plan，项目 runtime 隔离并可恢复，不能隐藏代价。
+- libalpm ABI/语义随 rootfs rolling 更新：PackageService 与 pacman 版本成套锁定、启动时核验，升级纳入 Phase 8 回归。
+- `.desktop` 标准和应用启动环境复杂：实现明确子集、提供未验证状态，不把 shell 兼容当便利。
+- 关闭窗口与结束进程不等价：统一 launch/process/window 模型和 grace/TERM/KILL 策略，避免数据丢失与后台孤儿。
+- IME 和音频是体验高风险：用真实中文应用/终端与 XR 音频逐项验证，不能只过自有测试框。

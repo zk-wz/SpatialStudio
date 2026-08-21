@@ -1,0 +1,26 @@
+# :app-catalog 模块约定
+
+## 责任
+纯 JVM 应用目录：Desktop Entry 1.5 子集解析、`AppEntry`/`PackageRecord`/`LaunchInstance`
+模型、随 APK 的精选 manifest、已安装 `.desktop` 扫描与合并。Compose 只消费快照。
+
+## 不得承担
+- 不执行包事务（那是 `:package-manager` + guest PackageService）
+- 不 launch guest 进程（那是 `:runtime-supervisor`）
+- 任何 Android/PICO 依赖
+
+## 依赖方向
+`:runtime-supervisor-api`（错误码 7101/7102）。diagnostics 是 Android 库，纯 JVM catalog 不能依赖它。
+
+## 约定
+- `Exec` 结构化为 argv，禁止 `sh -c`、管道、重定向、未加引号的 shell 元字符
+- `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
+- Chromium/Electron：GUI 启动经 `ChromiumLaunch` 注入 `--ozone-platform=wayland`、
+  `--no-sandbox`、`--use-gl=angle`、`--use-angle=opengles`、`--disable-features=Vulkan`；
+  Chromium 151 Wayland 不允许 native `--use-gl=egl`。禁止默认
+  `--in-process-gpu` / `--disable-dev-shm-usage`（前者扩大崩溃域，后者绕过现有 shm）。
+  按 argv0 白名单或同目录 `chrome-sandbox` / `chrome_crashpad_handler` 识别；若
+  distro launcher 已有 SpatialStudio-managed `/etc/*-flags.conf`，该文件是唯一
+  参数来源，catalog 不再向 argv 重复注入，Electron/direct binary 仍由 catalog 注入。
+- 商店/发现视图不收录 AUR；yay 只作为终端预装工具出现
+- 恶意 Exec / 路径穿越 / 超长字段必须硬拒绝（错误码 7101/7102）
