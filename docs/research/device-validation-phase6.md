@@ -147,7 +147,69 @@
 - 设备侧为开终端跑 `pacman -Syu` 可达数分钟到十几分钟（Phase 3 在线 provision）→ **已删**，改为 APK overlay。
 - foot 单飞 `AtomicBoolean` 导致第二次启动静默失败 → Phase 6 改为每次新 `launchId`。
 
+- **性能基线首次真机安装的三段失败链**（2026-08-22，Debug，
+  `PB331XPGL6150039G`）。第一段，按钮部署的 Android 临时文件继承 0600，脚本仅增加
+  执行位后成为 0711，uid 1000 无法读取；部署器现显式生成脚本 0755、普通资产 0644，
+  重复部署仍保留 `results/work/.cache`。第二段，官方 rootfs 带
+  `libelf-0.195-1`，guest-base 构建时升级到 `0.196-1`，tar overlay 无法表达删除，
+  导致 pacman 报 duplicated database entry 和文件冲突。生成器现记录 pacman 构建前后
+  被替代的精确本地数据库目录；`RootfsManager` 只接受安全 basename 并在 overlay 后
+  删除，恶意路径会使安装失败。真机启动恢复已验证旧条目移除且只保留 `0.196-1`。
+  第三段，Arch 包完整提交后 GitHub 临时不可达，Zstd/STREAM 下载失败；两份固定 hash
+  源码现随套件部署，安装器优先离线校验/复制。
+
+  后续 STREAM 编译又证明 guest-base 内 GCC/ld/g++ 的 tar hardlink 在 Swan SELinux
+  拒绝 `link(2)` 后，被旧提取器复制成 0600。`pacman -Qkk gcc binutils` 精确列出 9 个
+  permissions mismatch；本轮只把这 9 个已证明的可执行副本恢复到 0755，安装随即成功。
+  产品提取器现以保留 tar mode 的 `copy` 降级并检查 copy 错误，Rust 回归测试通过。
+  为保留已经完成升级和安装的 rootfs，本轮没有再做一次强制 rootfs 重装，所以“新版
+  提取器从全新镜像生成所有 hardlink 副本权限正确”仍是未证明项。
+
+- **性能基线图形真机收敛**（2026-08-22）。Arch `vkmark` 默认同时加载 display 与
+  Wayland winsys，KGSL Turnip 因不支持 `VK_KHR_display` 在枚举阶段失败；即使传
+  `--winsys wayland`，未隔离插件时仍失败。套件现把 `wayland.so` 复制到私有目录并
+  只从该目录加载。glmark2/vkmark 的默认 mailbox 又可超过 compositor 的每客户端
+  600 commits/s 保护，产生 `commit rate exceeded`；两者现固定 1920×1080、FIFO、
+  三场景及 profile 时长。真机 smoke 三场景均完成，renderer 为
+  `zink Vulkan 1.4 (Adreno 840 / MESA_TURNIP)`，glmark2=20、vkmark=20。
+  `vulkaninfo --summary` 仍会单独触发 `VK_KHR_display` 失败，原始日志保留；Wayland
+  `eglinfo` 已给出 Zink/Turnip renderer，因此 `gpu-info` 汇总为 OK，不把该工具限制
+  写成 GPU 不可用。
+
+## 2026-08-22 性能基线真机结果
+
+- Debug APK 覆盖安装成功，无签名冲突，未卸载应用、未清 app data/rootfs/home。
+  Linux 与 Windows adb 都识别 B3110；Debug 包含 probe receiver 且为 DEBUGGABLE。
+- 应用内按钮最终部署套件 1.0.3（31 个受管资产）；脚本 0755、普通文件 0644，重复
+  部署后 `results/deploy-marker.txt` 的 `preserve-me` 仍存在。普通用户执行
+  `./run.sh list` 返回 13 个目标、rc=0。
+- root 安装器使用临时 `DownloadUser=root + DisableSandbox` 配置且不改变签名策略；
+  完整 `pacman -Syu --needed` 最终 rc=0。已安装 fio 3.42-1、sysbench 1.0.20-2、
+  stress-ng 0.21.04-2、glmark2 2023.01-2、vkmark 2025.01-2、time 1.10-1，
+  STREAM 真机编译成功。
+- uid 1000 的非图形 `smoke all` rc=0，结果目录：
+  `/home/spatialdesktop/spatial-benchmarks/results/20260821T194526Z-aarch64-smoke-31477/`。
+  单样本摘要：sysbench prime 单核 2113.94 events/s、多核 9013.46 events/s；Zstd 冷编译
+  `-j1` 78.33s、`-j8` 53.45s；STREAM Triad 45704.1 MB/s；fio direct 顺序读
+  516.2 MB/s、写 532.6 MB/s，4K 随机读 11472 IOPS、写 4905 IOPS，fsync 写
+  4816 IOPS/P95 0.247ms；stress-ng 8 worker 355.49 bogo-ops/s。
+- 图形 smoke 结果目录：
+  `/home/spatialdesktop/spatial-benchmarks/results/20260821T195434Z-aarch64-smoke-5374/`。
+  glmark2 与 vkmark 都为 20 分，三场景约 20–22 FPS；1.0.3 的独立 `gpu-info` 结果目录
+  `/home/spatialdesktop/spatial-benchmarks/results/20260821T195612Z-aarch64-smoke-7104/`，
+  summary 状态 OK。
+- Linux 全量 Debug Gate 445 tasks 通过；全部 Rust/JVM 单测、27/27 JNI、AArch64/16K、
+  模块边界均绿。完整 Arch 升级后再次运行 `smoke-phase6.ps1`，6 项全部 PASS，18 秒；
+  报告在 `tmp/smoke-phase6-20260822-035324/report.txt`。
+
+这些是 smoke 单样本，只证明链路和大致数量级，不作为跨机器正式比较成绩。正式比较仍
+需普通用户在相同环境下跑 `standard` 至少三个样本，并记录其它 PICO 窗口共存状态。
+
 ## 未证明 / 未解决
+
+- 性能基线 `standard` 三样本、`soak` 热稳态、与其它 PICO 高质量窗口共存及跨机器对比
+  尚未运行；图形窗口的头显目视正确性仍交给用户。新版 hardlink copy mode 修复的全新
+  rootfs 强制重装未跑，见上文失败链。
 
 - 2026-08-20 Debug 已完成全量构建并覆盖安装（保留 app data）；438 个 Gradle
   tasks、全部 JVM/Rust 单测、27/27 JNI、AArch64/16K 门通过。按用户当轮要求

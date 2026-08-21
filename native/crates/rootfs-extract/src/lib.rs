@@ -316,19 +316,15 @@ pub fn extract_reader<R: Read>(
                     // Device link(2) restrictions (SELinux/fs) are expected on
                     // Android: degrade to a content copy. Benign - the copy is
                     // byte-identical - so it is counted, never fatal.
-                    match (
-                        std::fs::File::open(&link_target),
-                        std::fs::File::create(&target),
-                    ) {
-                        (Ok(mut src), Ok(mut dst)) => {
-                            let copied = std::io::copy(&mut src, &mut dst).unwrap_or(0);
+                    match copy_hardlink_target(&link_target, &target, mode) {
+                        Ok(copied) => {
                             // hardlink entries carry size=0 in the manifest metric;
                             // the degraded copy must not inflate wrote_bytes
                             let _ = copied;
                             stats.degraded_copies += 1;
                         }
-                        _ => stats.problems.push(format!(
-                            "hardlink failed: {} -> {}",
+                        Err(e) => stats.problems.push(format!(
+                            "hardlink copy failed: {} -> {}: {e}",
                             entry_path.display(),
                             link.display()
                         )),
@@ -355,6 +351,13 @@ pub fn extract_reader<R: Read>(
         set_mode(&path, mode);
     }
     Ok(stats)
+}
+
+/** Copy fallback for Android's denied link(2), including the tar mode. */
+fn copy_hardlink_target(source: &Path, target: &Path, mode: u32) -> std::io::Result<u64> {
+    let copied = std::fs::copy(source, target)?;
+    set_mode(target, mode);
+    Ok(copied)
 }
 
 /// True when the archive-relative path has no absolute or ".." components.
@@ -459,3 +462,26 @@ fn set_mode(path: &Path, mode: u32) {
 
 #[cfg(not(unix))]
 fn set_mode(_path: &Path, _mode: u32) {}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn hardlink_copy_fallback_preserves_executable_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("compiler");
+        let target = dir.path().join("cc");
+        std::fs::write(&source, b"compiler").unwrap();
+        std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        copy_hardlink_target(&source, &target, 0o4755).unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"compiler");
+        assert_eq!(
+            std::fs::metadata(&target).unwrap().permissions().mode() & 0o7777,
+            0o755,
+        );
+    }
+}

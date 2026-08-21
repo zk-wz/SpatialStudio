@@ -14,6 +14,7 @@ WORK="/opt/sd-build/guest-base"
 ROOT="$WORK/root"
 CONF="$WORK/pacman.conf"
 EMPTY_HOOKS="$WORK/empty-hooks"
+LOCAL_DB_BEFORE="$WORK/local-db-before.txt"
 ASSET_SRC="$REPO/SpatialStudio/app/rootfs-asset/rootfs"
 YAY_VER="13.0.1"
 YAY_TGZ="yay_${YAY_VER}_aarch64.tar.gz"
@@ -47,6 +48,8 @@ echo "seeding pacman local db from $(basename "$zst")"
 # Only the ALPM local database: lets -S skip packages already in the tarball.
 # Official rootfs tar entries are prefixed with ./
 tar --zstd --warning=no-unknown-keyword -xf "$zst" -C "$ROOT" ./var/lib/pacman
+find "$ROOT/var/lib/pacman/local" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
+  | LC_ALL=C sort > "$LOCAL_DB_BEFORE"
 
 cat > "$CONF" <<EOF
 [options]
@@ -126,6 +129,16 @@ mkdir -p "$ROOT/usr/local/share/spatialdesktop"
   echo "yay=$YAY_VER"
   printf '%s\n' "${PACKAGES[@]}"
 } > "$ROOT/usr/local/share/spatialdesktop/guest-base-v1"
+
+# A tar overlay can replace files and add the new ALPM entry, but it cannot
+# express deletion of the old per-version local database directory. Record the
+# exact directories removed by pacman while building this delta. RootfsManager
+# deletes only these validated basenames after extraction, keeping the local
+# database at one entry per installed package.
+find "$ROOT/var/lib/pacman/local" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' \
+  | LC_ALL=C sort > "$WORK/local-db-after.txt"
+comm -23 "$LOCAL_DB_BEFORE" "$WORK/local-db-after.txt" \
+  > "$ROOT/usr/local/share/spatialdesktop/guest-base-superseded-local-db-v1"
 
 if [[ ! -x "$ROOT/usr/bin/foot" ]]; then
   echo "FATAL: overlay missing /usr/bin/foot" >&2

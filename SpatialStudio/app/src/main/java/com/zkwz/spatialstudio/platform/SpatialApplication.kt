@@ -7,6 +7,9 @@ import android.os.StatFs
 import android.os.SystemClock
 import com.pico.spatial.ui.foundation.dsl.launch
 import com.zkwz.spatialstudio.BuildConfig
+import com.zkwz.spatialstudio.benchmark.BenchmarkAssetLister
+import com.zkwz.spatialstudio.benchmark.BenchmarkAssetOpener
+import com.zkwz.spatialstudio.benchmark.BenchmarkKitDeployer
 import com.zkwz.spatialstudio.JniRootfsExtractor
 import com.zkwz.spatialstudio.NativeBridge
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -176,6 +179,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
                     File(filesDir, "linux/runtime/package.sock")
                 },
+                benchmarkKitDeployer = BenchmarkKitDeployer(
+                    homeDirectory = File(filesDir, "linux/home"),
+                    listAssets = BenchmarkAssetLister { path ->
+                        assets.list(path)?.toList().orEmpty()
+                    },
+                    openAsset = BenchmarkAssetOpener { path -> assets.open(path) },
+                ),
                 appScope = appScope,
             )
 

@@ -1,7 +1,8 @@
 # Phase 6：应用中心、包管理与桌面集成
 
-> **状态（2026-08-18）**：代码已落地（6A–6F）。离线 guest-base overlay、四视图应用中心、
-> PackageService、Android IME、文本剪贴板、Pulse→AudioTrack。真机 overlay/IME/音频见
+> **状态（2026-08-22）**：代码已落地（6A–6F）。离线 guest-base overlay、四视图应用中心、
+> PackageService、Android IME、文本剪贴板、Pulse→AudioTrack。Debug overlay 与性能基线
+> 部署/安装/计算/I/O/图形 smoke 已通过；IME/音频等未证明项见
 > `docs/research/device-validation-phase6.md`（未证明项）。详细实现见
 > `docs/research/phase6-desktop-integration.md`。
 
@@ -133,6 +134,18 @@
   `media-bridge`（host Android libmpv/MediaCodec + 结构化 guest 控制）；禁止把
   `/dev/video*`、VAAPI 假适配或未压缩 RGBA IPC 当产品硬解。
 
+### 14. 可移植性能基线
+
+- Linux 运行时页提供“部署性能基线”，把 APK 内版本化资产原子更新到 guest home；
+  不覆盖用户 `results/work/.cache`，不从 UI 执行 pacman。
+- 套件按计算、内存、I/O、图形、系统两层目录组织，支持单目标、整类、全套以及
+  smoke/quick/standard/soak profile，生成原始日志、TSV、CSV 和 Markdown。
+- 依赖使用 `su -c './install.sh'` 显式安装，内部只能执行完整
+  `pacman -Syu --needed`；固定 Zstd/STREAM 源码 URL 与 SHA-256。
+- 同 APK rootfs+guest-base 的本地 AArch64 QEMU/PRoot 只做脚本 smoke；GPU 与所有
+  可比较分数必须在真机采集。设计与证据见
+  `docs/research/performance-baseline-suite.md`。
+
 ## 验证
 
 - 全新状态主窗口呈现四类视图，终端可直接打开；不要求用户先用命令行。
@@ -148,6 +161,8 @@
   Shift/Ctrl+方向键由有文本选区模型的 GUI 客户端执行字符/单词级扩选，窗口
   失焦不会留下粘连修饰键。foot 普通模式不承诺键盘选区（仅 search 模式有）。
 - 包下载、目录扫描、rootfs 恢复和日志导出期间主窗口保持响应。
+- 性能基线按钮幂等部署，安装/运行命令可见；模拟器 smoke 生成汇总且明确跳过无
+  Wayland/GPU 目标，真机图形结果记录 renderer/backend/1920×1080。
 - mpv 1080p 连续帧不冻结/色条；若软解不达标，MediaCodec Gate 在同一 PICO
   Surface 上证明硬解，而不是只枚举 codec 名称。Chromium `chrome://gpu`
   renderer 为项目 Zink/Turnip，持续滚动/点击不在首轮 swapchain 后冻结。

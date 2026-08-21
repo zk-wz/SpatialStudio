@@ -195,7 +195,8 @@ Windows 编译 APK。
 
 - `fetch-guest-base-linux.sh`：项目内 Arch 构建域生成离线 overlay（foot/字体/git/base-devel/pulse/yay），
   产物 `downloads/guest-base/guest-base.tar.zst` → `SpatialStudio/app/guest-base-asset/`（gitignored）。
-  禁止在设备上 Syu 再当产品镜像。
+  构建时必须记录 pacman 升级所移除的旧 ALPM 本地数据库目录，由宿主应用 overlay 后
+  精确删除；tar 不能表达删除，禁止留下同名包的双版本数据库。禁止在设备上 Syu 再当产品镜像。
 - `build-package-service-linux.sh`：guest glibc `package-service`（libalpm），进 guest-bin 资产。
 - `smoke-phase6.ps1 [-Configuration Debug|Release]`：APK 含 overlay；Debug 在 rootfs READY 后断言
   `/usr/bin/foot` 与 `/usr/local/bin/yay`，且 provision 事件为 `offline-guest-base`（无 Syu）。

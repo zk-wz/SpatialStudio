@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "frozenAt": "2026-08-21",
+  "frozenAt": "2026-08-22",
   "android": {
     "gradle": "8.13",
     "agp": "8.13.2",
@@ -180,9 +180,9 @@
       "status": "built-cross-wsl",
       "script": "scripts/fetch-guest-base-linux.sh",
       "artifact": "SpatialStudio/app/guest-base-asset/guest-base.tar.zst",
-      "artifactSha256": "02d45dc49217eb7a8f2fd6e0d11c0c0af95b767960121388a542aff84defdd07",
-      "artifactBytes": 184868514,
-      "entryCount": 23949,
+      "artifactSha256": "fbc4c758056fbc2d076be3ef478323d103d8e2b88708dac800336822d2b8494a",
+      "artifactBytes": 185644783,
+      "entryCount": 24104,
       "uncompressedApproxMiB": 765,
       "yay": {
         "version": "13.0.1",
@@ -199,7 +199,22 @@
         "base-devel",
         "pulseaudio"
       ],
-      "note": "WSL host-side pacman hooks fail (aarch64 ELF on x86); --noscriptlet. Never Syu on-device."
+      "note": "WSL host-side pacman hooks fail (aarch64 ELF on x86); --noscriptlet. Overlay records exact superseded ALPM local database directories because tar cannot delete them. Never Syu on-device for product provisioning."
+    }
+  },
+  "benchmarks": {
+    "suiteVersion": "1.0.3",
+    "zstd": {
+      "version": "1.5.7",
+      "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+      "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3",
+      "license": "BSD-3-Clause OR GPL-2.0"
+    },
+    "stream": {
+      "commit": "6703f7504a38a8da96b353cadafa64d3c2d7a2d3",
+      "url": "https://raw.githubusercontent.com/jeffhammond/STREAM/6703f7504a38a8da96b353cadafa64d3c2d7a2d3/stream.c",
+      "sha256": "c388924eb140fda95f534cdb808ae7f1f8ebb18da41d8aec1b512a3c8d303c9b",
+      "license": "STREAM source license"
     }
   },
   "tools": {

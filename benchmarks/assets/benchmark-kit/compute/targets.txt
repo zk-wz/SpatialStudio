@@ -1,0 +1,4 @@
+cpu-prime-single
+cpu-prime-multi
+compile-zstd-single
+compile-zstd-multi

@@ -466,4 +466,77 @@ class RootfsManagerTest {
         assertEquals(99, overlayFdSeen)
         assertTrue(File(paths.rootfsDir("20260815"), "usr/bin/foot").isFile)
     }
+
+    @Test
+    fun `overlay removes only explicitly superseded local database entries`() = runBlocking {
+        var extractCalls = 0
+        extractor.behavior = { dest, _ ->
+            extractCalls++
+            provisionDirs(dest)
+            val localDb = File(dest, "var/lib/pacman/local").apply { mkdirs() }
+            if (extractCalls == 1) {
+                File(localDb, "libelf-0.195-1").mkdirs()
+                File(localDb, "bash-5.3-1").mkdirs()
+            } else {
+                File(dest, "usr/bin").mkdirs()
+                File(dest, "usr/bin/foot").writeText("fake")
+                File(localDb, "libelf-0.196-1").mkdirs()
+                File(dest, "usr/local/share/spatialdesktop").mkdirs()
+                File(dest, "usr/local/share/spatialdesktop/guest-base-superseded-local-db-v1")
+                    .writeText("libelf-0.195-1\n")
+            }
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val overlayed = RootfsManager(
+            paths,
+            extractor,
+            guestInitSource = File(tmp, "guest-init.bin").also { it.writeBytes(byteArrayOf(1, 2, 3)) },
+            openAsset = { 42 },
+            assetStartOffset = { 0L },
+            closeAssetFd = {},
+            availableBytes = { Long.MAX_VALUE },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            openOverlayAsset = { 99 },
+        )
+
+        val outcome = overlayed.install(manifest())
+
+        assertTrue(outcome.ok)
+        val root = paths.rootfsDir("20260815")
+        assertFalse(File(root, "var/lib/pacman/local/libelf-0.195-1").exists())
+        assertTrue(File(root, "var/lib/pacman/local/libelf-0.196-1").isDirectory)
+        assertTrue(File(root, "var/lib/pacman/local/bash-5.3-1").isDirectory)
+    }
+
+    @Test
+    fun `overlay rejects unsafe superseded local database entry`() = runBlocking {
+        var extractCalls = 0
+        extractor.behavior = { dest, _ ->
+            extractCalls++
+            provisionDirs(dest)
+            if (extractCalls == 2) {
+                File(dest, "usr/local/share/spatialdesktop").mkdirs()
+                File(dest, "usr/local/share/spatialdesktop/guest-base-superseded-local-db-v1")
+                    .writeText("../../etc\n")
+            }
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val overlayed = RootfsManager(
+            paths,
+            extractor,
+            guestInitSource = File(tmp, "guest-init.bin").also { it.writeBytes(byteArrayOf(1, 2, 3)) },
+            openAsset = { 42 },
+            assetStartOffset = { 0L },
+            closeAssetFd = {},
+            availableBytes = { Long.MAX_VALUE },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            openOverlayAsset = { 99 },
+        )
+
+        val outcome = overlayed.install(manifest())
+
+        assertFalse(outcome.ok)
+        assertTrue(outcome.detail.orEmpty().contains("unsafe local database entry"))
+        assertFalse(paths.staging.exists())
+    }
 }

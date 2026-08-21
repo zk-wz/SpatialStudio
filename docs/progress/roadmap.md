@@ -261,6 +261,8 @@ flowchart LR
 - **FR-062** release 默认输出 Logcat 摘要和私有目录 rolling JSONL；文件数与总大小有硬上限。
 - **FR-063** 用户可导出脱敏诊断包，至少包含应用/SDK/rootfs/Mesa/PRoot 版本、capability report、窗口拓扑、最近错误和性能摘要。
 - **FR-064** 禁止记录密码、SSH 凭据、按键正文、剪贴板正文、文件正文、完整私有路径和访问令牌。
+- **FR-065** Linux 运行时页可把版本化性能基线部署到 guest home；依赖安装仍由
+  用户在终端显式确认，Android UI 不执行 pacman 或任意 shell。
 
 ## 7. 非功能需求
 
@@ -275,6 +277,8 @@ flowchart LR
 - 2～4 个代表性 1080p Linux 窗口与其它 PICO 窗口共存时，Shared Space 不出现明显系统级卡顿。
 - 输入事件、Wayland commit、buffer bridge、Android Surface 提交分别打点，报告 P50/P95/P99，不只给平均值。
 - PRoot 启动、应用冷启动、RSS/PSS、GPU/CPU frame time、copy bytes、温度和功耗均有可重复基线。
+- 提供可移植 Arch 基线：固定单/多核计算与编译、STREAM、fio、glmark2/vkmark
+  和持续负载，保留原始结果并汇总 CSV/Markdown；QEMU 只验证脚本，不参与性能比较。
 
 ### 7.2 编译与运行优化
 
@@ -329,7 +333,7 @@ WSL2/Linux Bash 是唯一默认命令入口。推荐管线：
   Windows shell，也不得让 Linux Gradle 使用 Windows SDK/NDK/JBR。
 - PICO Spatial Editor/Emulator 是可选工具，不进入必需依赖图；本项目有真机，空间窗口、Surface、性能和 GPU Gate 以真机为准。
 - CI 可在无 PICO Editor/Emulator 环境完成编译、单元测试、协议测试、许可证和文档检查；真机 Gate 由连接设备的本地/专用 runner 执行。
-- 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`）；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v1.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。
+- 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`、`:benchmark-kit`）；`benchmarks/` 为可移植 Arch 基线资产；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v1.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。
 - 冻结版本（Phase 1 实测可构建，详见 `versions/manifest.json`）：Gradle 8.13、AGP 8.13.2、Kotlin 2.0.0、JBR 21.0.8、compileSdk/targetSdk 36、minSdk 35、NDK 29.0.13599879、PICO BOM 6.0.0、rustc 1.88.0、cargo-ndk 4.1.2（平台参数为大写 `-P`）。
 
 详细环境与缓存约定见 `docs/research/development-environment.md`。

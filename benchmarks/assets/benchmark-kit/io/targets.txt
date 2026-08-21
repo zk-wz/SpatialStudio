@@ -1,0 +1,3 @@
+fio-sequential
+fio-random
+fio-fsync-latency

@@ -9,6 +9,8 @@ ensureGpuProvisioned() 成功再 launch，禁止与 `/opt/spatial-gpu` 供给竞
 `DefaultWindowContainer` 入口（`mainApp`）、组合根 `AppGraph`（`SpatialApplication.onCreate` 构建，
 实现 `SpatialWindowHostProvider`；注入 compositorHost 的 `launchLookup` = supervisor.guests 按 pid 查询、
 `appScope` = app 生命周期 scope 供 UI 长任务；`catalog` / `packageClient`）。
+Linux 运行时页还提供性能基线部署按钮；仅调用 `:benchmark-kit` 复制资产并显示
+guest 命令，不从 UI 执行 pacman 或测试。
 
 ## 不得承担
 - 不得直接调 `SpatialContainerManager`/容器 DSL（只经 `SpatialWindowHost`）；不得解析 .desktop、执行 shell（目录解析在 `:app-catalog`）；主线程零磁盘/网络 I/O。

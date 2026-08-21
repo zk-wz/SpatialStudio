@@ -35,6 +35,7 @@ import com.zkwz.spatialstudio.catalog.ValidationStatus
 import com.zkwz.spatialstudio.pkgman.PkgPlan
 import com.zkwz.spatialstudio.pkgman.PkgResult
 import com.zkwz.spatialstudio.BuildConfig
+import com.zkwz.spatialstudio.benchmark.BenchmarkKitDeployer
 import com.zkwz.spatialstudio.diag.DiagnosticExport
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
@@ -50,6 +51,7 @@ import com.zkwz.spatialstudio.windowhost.WindowContainerSpecs
 import com.zkwz.spatialstudio.windowhost.WindowState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import android.os.Build as AndroidBuild
@@ -348,6 +350,7 @@ private fun LinuxRuntimePage(graph: AppGraph) {
     val progress = snapshot.progress
     val sessionState by supervisor.state.collectAsState()
     val guests by supervisor.guests.collectAsState()
+    var benchmarkStatus by remember { mutableStateOf("") }
 
     Column {
         Text("Linux 运行时", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -450,6 +453,38 @@ private fun LinuxRuntimePage(graph: AppGraph) {
         ) { Text("启动终端") }
         if (windowCount > 0) {
             Text("Linux 窗口数：$windowCount", fontSize = 12.sp, color = CaptionColor)
+        }
+
+        // Portable benchmark assets are deployed to guest home; package installation
+        // remains an explicit command in the terminal so pacman never runs from UI.
+        Spacer(Modifier.height(20.dp))
+        Text("性能基线", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "部署计算、内存、I/O、图形和持续负载测试。已有 results 与缓存不会被覆盖；默认 root 密码为 root。",
+            fontSize = 12.sp,
+            color = CaptionColor,
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            benchmarkStatus = "正在部署…"
+            graph.appScope.launch {
+                val message = runCatching { graph.benchmarkKitDeployer.deploy() }
+                    .fold(
+                        onSuccess = { "已部署 ${it.filesWritten} 个文件。请在终端运行：\n${it.installCommand}" },
+                        onFailure = { "部署失败：${it.message ?: it.javaClass.simpleName}" },
+                    )
+                withContext(Dispatchers.Main) { benchmarkStatus = message }
+            }
+        }) { Text("部署性能基线") }
+        if (benchmarkStatus.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(benchmarkStatus, fontSize = 12.sp, color = CaptionColor)
+        } else {
+            Text(
+                "部署后命令：${BenchmarkKitDeployer.INSTALL_COMMAND}",
+                fontSize = 12.sp,
+                color = CaptionColor,
+            )
         }
     }
 }

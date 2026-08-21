@@ -13,7 +13,7 @@
 |`device-validation-phase3.md`|Phase 3（2026-08-15）：wl_shm→PICO Surface 出图、readback hash、foot 终端、输入/关闭/100x、渲染踩坑、内地镜像与 pacman 陷阱 |
 |`device-validation-phase4.md`|Phase 4（2026-08-15 初轮 + 08-16 解阻/收尾轮）：GPU 能力矩阵（G4=分支 C：宿主无 dma-buf 导入）、Turnip/Zink guest 栈验证、L1 打通与 G3-A 通过、smoke 稳定化（§H-L）、4.2 收尾轮 G3-B fd-less Kopper 通过与关闭状态机矩阵（§M-N）|
 |`device-validation-phase5.md`|Phase 5（2026-08-16 实现 + 08-17 G5 smoke 闭合）：多 toplevel/父子/popup/subsurface/可见性/上限；popup 须 top-first 合成|
-|`device-validation-phase6.md`|Phase 6（2026-08-18 代码落地）：离线 guest-base、应用中心、PackageService、IME/剪贴板/音频；真机 IME/音频未证|
+|`device-validation-phase6.md`|Phase 6（2026-08-18 代码落地，08-22 性能基线真机）：离线 guest-base、应用中心、PackageService、IME/剪贴板/音频；基线部署/安装/计算/I/O/图形 smoke 已证|
 ## 验证状态总表
 
 |编号|项目|状态|结论落点|
@@ -30,4 +30,4 @@
 |Phase 3|Wayland CPU 基线 + PICO Surface|完成|phase3|
 |Phase 4|GPU WSI / L1 / 关闭状态机|完成|phase4|
 |Phase 5|空间多窗口 G5|完成（Debug smoke 九段）；Release/干净 4 窗 bench 未跑|phase5|
-|Phase 6|应用中心 / 离线终端 / IME|代码落地；Debug overlay 真机与 IME 目视未证|phase6|
+|Phase 6|应用中心 / 离线终端 / IME|代码落地；Debug overlay 与性能基线真机 smoke 通过，IME/音频目视未证|phase6|

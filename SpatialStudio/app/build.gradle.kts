@@ -422,6 +422,7 @@ android {
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
     sourceSets["main"].assets.srcDir(file("mesa-asset"))
     sourceSets["main"].assets.srcDir(file("guest-base-asset"))
+    sourceSets["main"].assets.srcDir(rootProject.file("../benchmarks/assets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
@@ -455,6 +456,7 @@ dependencies {
     implementation(project(":compositor-host"))
     implementation(project(":app-catalog"))
     implementation(project(":package-manager"))
+    implementation(project(":benchmark-kit"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

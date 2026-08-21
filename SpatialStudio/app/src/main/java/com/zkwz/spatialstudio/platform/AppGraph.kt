@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.platform
 
 import com.zkwz.spatialstudio.catalog.CatalogStore
+import com.zkwz.spatialstudio.benchmark.BenchmarkKitDeployer
 import com.zkwz.spatialstudio.pkgman.PackageClient
 import com.zkwz.spatialstudio.compositor.CompositorHost
 import com.zkwz.spatialstudio.compositor.XkbManager
@@ -25,6 +26,7 @@ class AppGraph(
     val launcher: GuestAppLauncher,
     val catalog: CatalogStore,
     val packageClient: PackageClient,
+    val benchmarkKitDeployer: BenchmarkKitDeployer,
     /** App-lifetime scope for UI-triggered long tasks (provision/launch):
      *  survives navigation and composition disposal (Compose
      *  rememberCoroutineScope 会在页面离开组合时取消——release 验收实测

@@ -46,6 +46,9 @@ class RootfsManager internal constructor(
         const val OVERLAY_MARGIN_BYTES = 512L * 1024L * 1024L
         private const val ELF_MAGIC_LE = 0x464C457F  // "\x7fELF"
         private const val EM_AARCH64 = 0xB7
+        private const val OVERLAY_SUPERSEDED_LOCAL_DB =
+            "usr/local/share/spatialdesktop/guest-base-superseded-local-db-v1"
+        private val SAFE_LOCAL_DB_ENTRY = Regex("[A-Za-z0-9@._+:-]+")
 
         /** sha512crypt("root") - ALARM default root password (device-research F17). */
         const val DEFAULT_ROOT_PASSWD_HASH =
@@ -225,8 +228,13 @@ class RootfsManager internal constructor(
         if (currentState() == RootfsState.READY) {
             val version = installedVersion()
             val root = paths.rootfsDir(version)
-            if (version.isNotEmpty() && root.isDirectory && !File(root, "usr/bin/foot").isFile) {
-                extractOverlayInto(root)
+            if (version.isNotEmpty() && root.isDirectory) {
+                if (!File(root, "usr/bin/foot").isFile) {
+                    extractOverlayInto(root)
+                } else {
+                    runCatching { pruneSupersededOverlayLocalDatabase(root) }
+                        .onFailure { logIdentityWarn("overlay_local_db", it) }
+                }
             }
         }
     }
@@ -434,6 +442,17 @@ class RootfsManager internal constructor(
                     detail = "guest-base overlay extract failed: ${result.errorCode} ${result.problems.take(3)}",
                 )
             } else {
+                val pruned = try {
+                    pruneSupersededOverlayLocalDatabase(dest)
+                } catch (e: Exception) {
+                    if (wipeDestOnFail) deleteTreeForced(dest)
+                    return InstallOutcome(
+                        ok = false,
+                        errorCode = ErrorCode.ROOTFS_INSTALL_FAILED,
+                        canceled = false,
+                        detail = "guest-base local database reconciliation failed: ${e.message}",
+                    )
+                }
                 StructuredLog.event(
                     LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
                     result = "ok",
@@ -441,6 +460,7 @@ class RootfsManager internal constructor(
                         "target" to "guest-base-overlay",
                         "entries" to result.entryCount.toString(),
                         "wroteBytes" to result.wroteBytes.toString(),
+                        "prunedLocalDbEntries" to pruned.toString(),
                     ),
                 )
                 null
@@ -448,6 +468,32 @@ class RootfsManager internal constructor(
         } finally {
             closeAssetFd(fd)
         }
+    }
+
+    /**
+     * Removes only the exact old ALPM directories which pacman removed while
+     * the guest-base delta was built. The marker is part of that signed APK
+     * asset; basename validation prevents it from addressing anything outside
+     * the local package database.
+     */
+    private fun pruneSupersededOverlayLocalDatabase(root: File): Int {
+        val marker = File(root, OVERLAY_SUPERSEDED_LOCAL_DB)
+        if (!marker.isFile) return 0
+        val entries = marker.readLines().map(String::trim).filter(String::isNotEmpty).distinct()
+        val localDb = File(root, "var/lib/pacman/local")
+        var pruned = 0
+        for (entry in entries) {
+            require(SAFE_LOCAL_DB_ENTRY.matches(entry) && entry != "." && entry != "..") {
+                "unsafe local database entry: $entry"
+            }
+            val stale = File(localDb, entry)
+            if (!stale.exists()) continue
+            require(stale.isDirectory) { "local database entry is not a directory: $entry" }
+            deleteTreeForced(stale)
+            check(!stale.exists()) { "cannot remove local database entry: $entry" }
+            pruned++
+        }
+        return pruned
     }
 
     /** Post-extract file provisioning (no guest execution; overlay already applied). */

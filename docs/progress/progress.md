@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-08-21
+> 更新时间：2026-08-22
 
 - 当前阶段：**Phase 6 MPV 定向收敛**。raw dmabuf 行/列哈希和完整
   1920×1080 surface 几何已排除单行拉伸、viewport 和 output enter；后者候选
@@ -22,8 +22,19 @@
    才落 host `media-bridge`，不尝试 guest `/dev/video*` dirty work。
 3. **Release 由用户测**（agent 不代跑）：见
    `docs/research/device-validation-phase6.md`。Debug↔Release 换装需卸载重装。
+4. **性能基线真机采集**：在 Linux 运行时页部署套件，终端完成一次显式安装后，
+   `smoke` 已通过；下一步由用户在目视确认图形窗口后跑 `standard` 三样本。QEMU 只
+   证明脚本，正式可比成绩以真机/原生 Arch 为准。
 
 ## 近期决策
+
+- **可移植 Arch 性能基线（2026-08-22）**：APK 部署版本化脚本与固定 hash 源码，用户以
+  `su` 显式执行完整 `pacman -Syu --needed`；计算/编译、内存、I/O、图形、
+  持续负载可单项/分类/全套运行并生成 CSV/Markdown。同 rootfs 的 AArch64
+  QEMU/PRoot 环境只用于功能 smoke，不采信性能数字。B3110 Debug 真机已完成按钮幂等
+  部署、完整 Syu/依赖安装、uid 1000 非图形 smoke 及 Zink/Turnip 图形 smoke；
+  glmark2/vkmark 固定 1920×1080 FIFO 三场景均为 20 分。正式 `standard`/`soak` 与
+  头显目视仍未证明。Linux 全量 Debug 445 tasks 和升级后 Phase 6 smoke 均通过。
 
 - **WSL/Linux 主机构建（2026-08-21）**：`bootstrap-linux.sh` 在项目内准备
   Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；`build-linux.sh` 已在
