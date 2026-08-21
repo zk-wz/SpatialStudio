@@ -1,0 +1,373 @@
+package com.zkwz.spatialstudio.supervisor
+
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+sealed interface ProvisionState {
+    data object Idle : ProvisionState
+    data object Running : ProvisionState
+    data object Ready : ProvisionState
+    data class Failed(val detail: String, val retryable: Boolean) : ProvisionState
+}
+
+/**
+ * Offline guest-base check + host-side staging (foot.ini if missing, guest
+ * test clients, GPU probes). Device-side `pacman -Syu` is forbidden: foot/yay
+ * arrive via the APK guest-base overlay at rootfs extract time.
+ *
+ * GPU provision stays independent (Mesa APK asset + online loader packages).
+ */
+class GuestProvisioner(
+    private val supervisor: RuntimeSupervisor,
+    private val rootfsDir: () -> File,
+    private val readTestClient: (name: String) -> ByteArray?,
+    private val readGpuProbe: (name: String) -> ByteArray?,
+    private val readMesaAsset: () -> ByteArray?,
+) {
+
+    private val inFlight = AtomicBoolean(false)
+    private val gpuMutex = Mutex()
+
+    @Volatile
+    var state: ProvisionState = ProvisionState.Idle
+        private set
+
+    private val rootfsBase: File
+        get() = rootfsDir()
+
+    private val marker: File
+        get() = File(rootfsBase, "usr/local/share/spatialdesktop/provision-v1")
+
+    suspend fun isReady(): Boolean {
+        if (File(rootfsBase, "usr/bin/foot").isFile) return true
+        return marker.isFile
+    }
+
+    /**
+     * Offline: `/usr/bin/foot` from the guest-base overlay is enough to open
+     * a terminal. No network, no session, no pacman -Syu.
+     */
+    suspend fun ensureProvisioned(): Boolean {
+        if (!inFlight.compareAndSet(false, true)) {
+            return File(rootfsBase, "usr/bin/foot").isFile || marker.isFile
+        }
+        state = ProvisionState.Running
+        return try {
+            val foot = File(rootfsBase, "usr/bin/foot")
+            if (!foot.isFile) {
+                failProvision(
+                    "offline guest-base missing /usr/bin/foot; reinstall rootfs",
+                    LaunchOutcome.NotRunning,
+                )
+                return false
+            }
+            ensureMirrorlist()
+            stageHostFiles()
+            marker.parentFile?.mkdirs()
+            marker.writeText("guest-base-v1\nfoot\nyay\n")
+            state = ProvisionState.Ready
+            StructuredLog.event(
+                LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "ok", fields = mapOf("target" to "provision", "mode" to "offline-guest-base"),
+            )
+            true
+        } catch (e: Exception) {
+            state = ProvisionState.Failed(e.message ?: "provision exception", retryable = true)
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                fields = mapOf("target" to "provision", "detail" to (e.message ?: "")),
+            )
+            false
+        } finally {
+            inFlight.set(false)
+        }
+    }
+
+    /**
+     * Offline path on the Phase 3 critical line: stages the test client +
+     * foot config without any network or session dependency. The guest client
+     * is static-musl and needs no installed packages. Returns true when the
+     * client binary is staged and executable.
+     */
+    suspend fun ensureTestClientStaged(): Boolean {
+        try {
+            stageHostFiles()
+            return File(rootfsBase, "usr/local/bin/guest-shm-client").isFile
+        } catch (e: Exception) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                fields = mapOf("target" to "stage-client", "detail" to (e.message ?: "")),
+            )
+            return false
+        }
+    }
+
+    /**
+     * Offline staging of the GPU probe clients (guest-vk-probe,
+     * guest-egl-probe): host-side writes only, no session or network needed.
+     */
+    suspend fun ensureGpuProbesStaged(): Boolean {
+        return try {
+            for (name in listOf("guest-vk-probe", "guest-egl-probe")) {
+                val bytes = readGpuProbe(name)
+                if (bytes == null) {
+                    StructuredLog.event(
+                        LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                        result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                        fields = mapOf("target" to "stage-gpu-probe", "detail" to "asset missing: $name"),
+                    )
+                    return false
+                }
+                val dst = File(rootfsBase, "usr/local/bin/$name")
+                dst.parentFile?.mkdirs()
+                dst.writeBytes(bytes)
+                dst.setExecutable(true, false)
+            }
+            true
+        } catch (e: Exception) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                fields = mapOf("target" to "stage-gpu-probe", "detail" to (e.message ?: "")),
+            )
+            false
+        }
+    }
+
+    private val gpuMarker: File
+        get() = File(rootfsBase, "usr/local/share/spatialdesktop/gpu-provision-v1")
+
+    /**
+     * Phase 4 GPU provision: vulkan loader/glvnd runtime packages + the
+     * private Mesa 26.1.6 prefix at /opt/spatial-gpu (glvnd vendor JSON +
+     * Vulkan ICD JSON dispatch; no LD_LIBRARY_PATH, no system mesa replace).
+     * Idempotent via the gpu-provision-v1 marker (content includes the Mesa
+     * artifact revision: a new driver build re-provisions automatically).
+     * Requires a running session
+     * (pacman + tar run in-guest); the Mesa asset itself is staged host-side.
+     */
+    suspend fun ensureGpuProvisioned(): Boolean = gpuMutex.withLock {
+        ensureGpuProvisionedLocked()
+    }
+
+    private suspend fun ensureGpuProvisionedLocked(): Boolean {
+        if (gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)) return true
+        try {
+            val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
+            if (!sessionUp) {
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                    result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
+                    fields = mapOf("target" to "gpu-provision", "detail" to "session start failed"),
+                )
+                return false
+            }
+            if (!ensureKeyring()) {
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                    result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
+                    fields = mapOf("target" to "gpu-provision", "detail" to "pacman-key init failed"),
+                )
+                return false
+            }
+            // 1. runtime packages (loader + glvnd dispatcher + libdrm +
+            //    mesa's runtime lib deps). vulkan-tools ships vkcube/vulkaninfo
+            //    for real-app evidence; never a Gate dependency.
+            val install = supervisor.launchCommand(
+                argv = listOf(
+                    "/usr/bin/pacman", "-S", "--noconfirm", "--noprogressbar",
+                    "--disable-download-timeout",
+                    "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
+                    "libxml2", "zstd", "systemd-libs",
+                ),
+                timeoutMs = 900_000,
+            )
+            if (!exitedOk(install)) {
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                    result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
+                    fields = mapOf("target" to "gpu-provision", "detail" to "pacman gpu packages failed"),
+                )
+                return false
+            }
+            // 2. stage the Mesa asset host-side, extract in-guest.
+            val tar = readMesaAsset()
+            if (tar == null) {
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                    result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
+                    fields = mapOf("target" to "gpu-provision", "detail" to "mesa asset missing"),
+                )
+                return false
+            }
+            val staging = File(rootfsBase, "opt/.gpu-mesa.tar.zst")
+            staging.parentFile?.mkdirs()
+            staging.writeBytes(tar)
+            val mkdir = supervisor.launchCommand(
+                argv = listOf("/usr/bin/mkdir", "-p", "/opt/spatial-gpu"),
+                timeoutMs = 30_000,
+            )
+            val extract = supervisor.launchCommand(
+                argv = listOf(
+                    "/usr/bin/tar", "--zstd", "-xf", "/opt/.gpu-mesa.tar.zst",
+                    "-C", "/opt/spatial-gpu",
+                ),
+                timeoutMs = 600_000,
+            )
+            val cleanup = supervisor.launchCommand(
+                argv = listOf("/usr/bin/rm", "-f", "/opt/.gpu-mesa.tar.zst"),
+                timeoutMs = 30_000,
+            )
+            if (!exitedOk(mkdir) || !exitedOk(extract) || !exitedOk(cleanup)) {
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                    result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
+                    fields = mapOf("target" to "gpu-provision", "detail" to "mesa extract failed"),
+                )
+                return false
+            }
+            gpuMarker.writeText("v1\nmesa-26.1.6\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n$GPU_PROVISION_REV\n")
+            StructuredLog.event(
+                LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "ok", fields = mapOf("target" to "gpu-provision"),
+            )
+            return true
+        } catch (e: Exception) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
+                fields = mapOf("target" to "gpu-provision", "detail" to (e.message ?: "")),
+            )
+            return false
+        }
+    }
+
+    /** Host-side write: device-validated mainland mirror list (idempotent). */
+    private fun ensureMirrorlist() {
+        val mirrorlist = File(rootfsBase, "etc/pacman.d/mirrorlist")
+        val current = runCatching { mirrorlist.readText() }.getOrDefault("")
+        if (current.contains("mirrors.nju.edu.cn")) return
+        mirrorlist.parentFile?.mkdirs()
+        runCatching { java.nio.file.Files.deleteIfExists(mirrorlist.toPath()) }
+        mirrorlist.writeText(
+            "# SpatialDesktop-maintained Arch Linux ARM mirrors (device-validated, §14.6)\n" +
+                "Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo\n" +
+                "Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo\n" +
+                "Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo\n" +
+                "Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo\n" +
+                "Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo\n",
+        )
+    }
+
+    /**
+     * Official Arch Linux ARM tarball ships `archlinuxarm-keyring` files but
+     * no `/etc/pacman.d/gnupg`. A mere gnupg directory is not enough — uid 1000
+     * `pacman` can leave an empty dir that would skip init.
+     */
+    private fun keyringPopulated(): Boolean {
+        val dir = File(rootfsBase, "etc/pacman.d/gnupg")
+        return File(dir, "pubring.kbx").isFile || File(dir, "pubring.gpg").isFile
+    }
+
+    /**
+     * Initializes the pacman keyring when the tarball ships without one
+     * (database signature verification requires it). Local, no -Syu.
+     * Does not flip [state]: foot can stay Ready if keyring init fails.
+     */
+    private suspend fun ensureKeyring(): Boolean {
+        if (keyringPopulated()) return true
+        val init = supervisor.launchCommand(
+            argv = listOf("/usr/bin/pacman-key", "--init"),
+            timeoutMs = 180_000,
+        )
+        if (!exitedOk(init)) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                fields = mapOf("target" to "pacman-key", "detail" to "init failed: $init"),
+            )
+            return false
+        }
+        val populate = supervisor.launchCommand(
+            argv = listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm"),
+            timeoutMs = 180_000,
+        )
+        if (!exitedOk(populate)) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                fields = mapOf("target" to "pacman-key", "detail" to "populate failed: $populate"),
+            )
+            return false
+        }
+        StructuredLog.event(
+            LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+            result = "ok",
+            fields = mapOf("target" to "pacman-key"),
+        )
+        return true
+    }
+
+    /**
+     * Initializes the pacman keyring (local, seconds). Used by PackageService
+     * before the first signed transaction; never triggers -Syu and never
+     * blocks opening a terminal.
+     */
+    suspend fun ensureKeyringReady(): Boolean {
+        val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
+        if (!sessionUp) return false
+        return ensureKeyring()
+    }
+
+    /** Host-side writes only. App configs are owned by RootfsManager. */
+    private fun stageHostFiles() {
+        val binDir = File(rootfsBase, "usr/local/bin")
+        binDir.mkdirs()
+        for (name in listOf("guest-shm-client", "guest-window-probe", "package-service")) {
+            readTestClient(name)?.let { bytes ->
+                val bin = File(binDir, name)
+                bin.writeBytes(bytes)
+                bin.setExecutable(true, false)
+            }
+        }
+    }
+
+    private fun exitedOk(outcome: LaunchOutcome): Boolean {
+        val completed = outcome as? LaunchOutcome.Completed ?: return false
+        return completed.exit.exitCode == 0
+    }
+
+    private fun failProvision(detail: String, outcome: LaunchOutcome) {
+        state = ProvisionState.Failed(detail, retryable = true)
+        // the pacman console output lives in the session log, not the JSONL:
+        // include its tail so failures are diagnosable from the export alone
+        val sessionTail = rootfsBase.parentFile?.parentFile
+            ?.resolve("runtime/session-output/session-output.log")
+            ?.takeIf { it.isFile }
+            ?.runCatching { readText().takeLast(1500) }
+            ?.getOrDefault("")
+        StructuredLog.event(
+            LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+            result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+            fields = mapOf(
+                "target" to "provision",
+                "detail" to "$detail: $outcome",
+                "sessionTail" to (sessionTail ?: ""),
+            ),
+        )
+    }
+
+    companion object {
+        /** Bump when the Mesa artifact changes: forces guest re-provision. */
+        private const val GPU_PROVISION_REV = "gpu-rev-3-fdless-kopper"
+    }
+}

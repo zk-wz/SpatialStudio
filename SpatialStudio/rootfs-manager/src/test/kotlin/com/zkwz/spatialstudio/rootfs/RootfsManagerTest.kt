@@ -1,0 +1,469 @@
+package com.zkwz.spatialstudio.rootfs
+
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/** Fake extractor: writes real files so verification/provisioning run against a realistic staging tree. */
+private class FakeExtractor(
+    var behavior: (destDir: File, listener: (RootfsInstallProgress) -> Unit) -> ExtractResult,
+) : RootfsExtractor {
+    var lastFd = -1
+    override fun extract(
+        assetFd: Int,
+        assetStartOffset: Long,
+        destDir: String,
+        totalBytes: Long,
+        listener: (RootfsInstallProgress) -> Unit,
+        cancel: () -> Boolean,
+    ): ExtractResult {
+        lastFd = assetFd
+        return behavior(File(destDir), listener)
+    }
+}
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class RootfsManagerTest {
+
+    private lateinit var tmp: File
+    private lateinit var paths: RootfsPaths
+    private lateinit var extractor: FakeExtractor
+    private lateinit var manager: RootfsManager
+    private var available: Long = Long.MAX_VALUE
+    private var openCount = 0
+    private var closeCount = 0
+
+    @Before
+    fun setUp() {
+        tmp = Files.createTempDirectory("rootfs-test").toFile()
+        paths = RootfsPaths(File(tmp, "linux"))
+        paths.ensureDirs()
+        extractor = FakeExtractor { _, _ ->
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        manager = RootfsManager(
+            paths,
+            extractor,
+            guestInitSource = File(tmp, "guest-init.bin").also { it.writeBytes(byteArrayOf(1, 2, 3)) },
+            openAsset = { openCount++; 42 },
+            assetStartOffset = { 0L },
+            closeAssetFd = { closeCount++ },
+            availableBytes = { available },
+            ioDispatcher = UnconfinedTestDispatcher(),
+        )
+    }
+
+    @After
+    fun tearDown() {
+        tmp.deleteRecursively()
+    }
+
+    private fun manifest(totalBytes: Long = 10, entryCount: Long = 3, version: String = "20260815"): RootfsManifest =
+        RootfsManifest(
+            schemaVersion = 1,
+            sourceUrl = "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+            sourceSha256 = "s",
+            assetSha256 = "a",
+            fetchedAt = "2026-08-15",
+            rootfsVersion = version,
+            entryCount = entryCount,
+            totalBytes = totalBytes,
+            requiredElfs = emptyList(),
+            requiredSymlinks = emptyList(),
+        )
+
+    private fun provisionDirs(dest: File) {
+        File(dest, "etc/pacman.d").mkdirs()
+        File(dest, "sbin").mkdirs()
+    }
+
+    @Test
+    fun `manifest parse accepts valid json`() {
+        val json = """
+            {"schemaVersion":1,"sourceUrl":"u","sourceSha256":"s","assetSha256":"a","fetchedAt":"d",
+             "rootfsVersion":"v","entryCount":3,"totalBytes":10,
+             "requiredElfs":["usr/bin/bash"],"requiredSymlinks":[{"name":"bin","target":"usr/bin"}]}
+        """.trimIndent()
+        val m = RootfsManifest.parse(json)
+        assertEquals("v", m.rootfsVersion)
+        assertEquals(3L, m.entryCount)
+        assertEquals(listOf("usr/bin/bash"), m.requiredElfs)
+        assertEquals(RootfsSymlink("bin", "usr/bin"), m.requiredSymlinks[0])
+    }
+
+    @Test(expected = ManifestException::class)
+    fun `manifest parse rejects missing field`() {
+        RootfsManifest.parse("""{"sourceUrl":"u"}""")
+    }
+
+    @Test(expected = ManifestException::class)
+    fun `manifest parse rejects malformed json`() {
+        RootfsManifest.parse("{not json")
+    }
+
+    @Test
+    fun `initial state is absent`() {
+        assertEquals(RootfsState.ABSENT, manager.currentState())
+    }
+
+    @Test
+    fun `install success reaches ready and is idempotent`() = runBlocking {
+        extractor.behavior = { dest, listener ->
+            provisionDirs(dest)
+            listener(RootfsInstallProgress(5, 10, 0.5f, "etc/hosts"))
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val outcome = manager.install(manifest())
+        assertTrue(outcome.ok)
+        assertEquals(RootfsState.READY, manager.currentState())
+        assertEquals("20260815", manager.installedVersion())
+        assertEquals(1, openCount)
+        assertEquals(1, closeCount)
+        assertTrue(File(paths.rootfsDir("20260815"), "etc/pacman.d/mirrorlist").isFile)
+        assertTrue(File(paths.rootfsDir("20260815"), "sbin/guest-init").isFile)
+        assertFalse(paths.staging.exists())
+        val snap = manager.snapshot.value
+        assertEquals(RootfsState.READY, snap.state)
+        assertEquals("20260815", snap.version)
+        assertNull(snap.progress)
+
+        val again = manager.install(manifest())
+        assertTrue(again.ok)
+        assertEquals(1, openCount) // idempotent: no second extraction
+    }
+
+    @Test
+    fun `install verifies size and entry count`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 9, entryCount = 3, problems = emptyList())
+        }
+        val outcome = manager.install(manifest())
+        assertFalse(outcome.ok)
+        assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
+        assertEquals(RootfsState.FAILED, manager.currentState())
+    }
+
+    @Test
+    fun `install fails on insufficient space before extraction`() = runBlocking {
+        available = 10 + RootfsManager.SPACE_MARGIN_BYTES - 1
+        val outcome = manager.install(manifest())
+        assertFalse(outcome.ok)
+        assertEquals(ErrorCode.ROOTFS_SPACE_INSUFFICIENT, outcome.errorCode)
+        assertEquals(0, openCount)
+    }
+
+    @Test
+    fun `canceled extraction cleans staging and returns absent`() = runBlocking {
+        extractor.behavior = { dest, listener ->
+            provisionDirs(dest)
+            listener(RootfsInstallProgress(1, 10, 0.1f, "x"))
+            ExtractResult(ok = false, errorCode = null, canceled = true, wroteBytes = 1, entryCount = 1, problems = emptyList())
+        }
+        val outcome = manager.install(manifest())
+        assertFalse(outcome.ok)
+        assertTrue(outcome.canceled)
+        assertEquals(RootfsState.ABSENT, manager.currentState())
+        assertFalse(paths.staging.exists())
+    }
+
+    @Test
+    fun `startup recovery cleans interrupted install`() {
+        File(paths.base, "rootfs-state.json")
+            .writeText("""{"schemaVersion":1,"state":"INSTALLING","rootfsVersion":"v","installedAt":1}""")
+        paths.staging.mkdirs()
+        File(paths.staging, "half.txt").writeText("partial")
+        assertEquals(RootfsState.INSTALLING, manager.currentState())
+        manager.onStartupRecovery()
+        assertEquals(RootfsState.ABSENT, manager.currentState())
+        assertFalse(paths.staging.exists())
+    }
+    @Test
+    fun `interrupted reinstall restores previous version`() {
+        val oldTarget = paths.rootfsDir("20260815")
+        oldTarget.parentFile?.mkdirs()
+        oldTarget.mkdirs()
+        File(oldTarget, "old.txt").writeText("old")
+        File(paths.base, "rootfs-state.json").writeText(
+            """{"schemaVersion":1,"state":"INSTALLING","rootfsVersion":"20260816","prevRootfsVersion":"20260815","installedAt":1}"""
+        )
+        paths.staging.mkdirs()
+        File(paths.staging, "half.txt").writeText("partial")
+        manager.onStartupRecovery()
+        assertEquals(RootfsState.READY, manager.currentState())
+        assertEquals("20260815", manager.installedVersion())
+        assertTrue(File(oldTarget, "old.txt").isFile)
+        assertFalse(paths.staging.exists())
+    }
+
+    @Test
+    fun `ready state with missing dir reports absent`() {
+        File(paths.base, "rootfs-state.json")
+            .writeText("""{"schemaVersion":1,"state":"READY","rootfsVersion":"v","installedAt":1}""")
+        assertEquals(RootfsState.ABSENT, manager.currentState())
+    }
+
+    @Test
+    fun `verify rejects non-elf required binary`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            File(dest, "usr/bin").mkdirs()
+            provisionDirs(dest)
+            File(dest, "usr/bin/bash").writeText("not an elf at all")
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val m = manifest().copy(requiredElfs = listOf("usr/bin/bash"))
+        val outcome = manager.install(m)
+        assertFalse(outcome.ok)
+        assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
+    }
+
+    @Test
+    fun `verify rejects wrong symlink target`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            Files.createSymbolicLink(File(dest, "bin").toPath(), File(dest, "etc").toPath())
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val m = manifest().copy(requiredSymlinks = listOf(RootfsSymlink("bin", "usr/bin")))
+        val outcome = manager.install(m)
+        assertFalse(outcome.ok)
+        assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
+    }
+
+    @Test
+    fun `extractor problems fail verification`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            ExtractResult(
+                ok = true, errorCode = null, canceled = false,
+                wroteBytes = 10, entryCount = 3, problems = listOf("symlink failed"),
+            )
+        }
+        val outcome = manager.install(manifest())
+        assertFalse(outcome.ok)
+        assertEquals(ErrorCode.ROOTFS_VERIFY_FAILED, outcome.errorCode)
+        assertEquals(RootfsState.FAILED, manager.currentState())
+        assertFalse(paths.staging.exists())
+    }
+
+    @Test
+    fun `stale installing state blocks reinstall`() = runBlocking {
+        File(paths.base, "rootfs-state.json")
+            .writeText("""{"schemaVersion":1,"state":"INSTALLING","rootfsVersion":"v","installedAt":1}""")
+        val outcome = manager.install(manifest())
+        assertFalse(outcome.ok)
+        assertEquals(ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, outcome.errorCode)
+        assertEquals(0, openCount)
+    }
+
+    @Test
+    fun `failed switch rolls back to previous version`() = runBlocking {
+        val oldTarget = paths.rootfsDir("20260815")
+        oldTarget.parentFile?.mkdirs()
+        oldTarget.mkdirs()
+        File(oldTarget, "old-marker.txt").writeText("old")
+        File(paths.base, "rootfs-state.json")
+            .writeText("""{"schemaVersion":1,"state":"READY","rootfsVersion":"20260815","installedAt":1}""")
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val failing = RootfsManager(
+            paths,
+            extractor,
+            guestInitSource = File(tmp, "guest-init.bin"),
+            openAsset = { openCount++; 42 },
+            assetStartOffset = { 0L },
+            closeAssetFd = { closeCount++ },
+            availableBytes = { Long.MAX_VALUE },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            moveDir = { from, to ->
+                if (from == paths.staging) throw IOException("injected move failure")
+                Files.move(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            },
+        )
+        val outcome = failing.install(manifest(), force = true)
+        assertFalse(outcome.ok)
+        assertEquals(RootfsState.FAILED, failing.currentState())
+        assertTrue(File(oldTarget, "old-marker.txt").isFile)
+        assertFalse(paths.backupDir("20260815").exists())
+    }
+
+    @Test
+    fun `startup recovery restores interrupted switch from backup`() {
+        File(paths.base, "rootfs-state.json")
+            .writeText("""{"schemaVersion":1,"state":"INSTALLING","rootfsVersion":"20260815","installedAt":1}""")
+        val backup = paths.backupDir("20260815")
+        backup.mkdirs()
+        File(backup, "marker.txt").writeText("old")
+        paths.staging.mkdirs()
+        File(paths.staging, "half.txt").writeText("partial")
+        manager.onStartupRecovery()
+        assertEquals(RootfsState.READY, manager.currentState())
+        assertEquals("20260815", manager.installedVersion())
+        assertTrue(File(paths.rootfsDir("20260815"), "marker.txt").isFile)
+        assertFalse(paths.staging.exists())
+        assertFalse(backup.exists())
+    }
+
+    @Test
+    fun `startup recovery cleans backup when target already present`() {
+        File(paths.base, "rootfs-state.json")
+            .writeText("""{"schemaVersion":1,"state":"READY","rootfsVersion":"20260815","installedAt":1}""")
+        val target = paths.rootfsDir("20260815")
+        target.parentFile?.mkdirs()
+        target.mkdirs()
+        val backup = paths.backupDir("20260815")
+        backup.mkdirs()
+        File(backup, "junk.txt").writeText("junk")
+        manager.onStartupRecovery()
+        assertEquals(RootfsState.READY, manager.currentState())
+        assertFalse(backup.exists())
+        assertTrue(target.isDirectory)
+    }
+
+    @Test
+    fun `snapshot tracks state and errors`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 9, entryCount = 3, problems = emptyList())
+        }
+        val outcome = manager.install(manifest())
+        assertFalse(outcome.ok)
+        val snap = manager.snapshot.value
+        assertEquals(RootfsState.FAILED, snap.state)
+        assertNotNull(snap.lastError)
+        assertNull(snap.progress)
+    }
+
+    @Test
+    fun `provision adds persistent home user entries`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            File(dest, "etc/passwd").writeText("root:x:0:0::/root:/bin/bash\n")
+            File(dest, "etc/group").writeText("root:x:0:\nvideo:x:985:\nrender:x:989:\n")
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val outcome = manager.install(manifest())
+        assertTrue(outcome.ok)
+        val passwd = File(paths.rootfsDir("20260815"), "etc/passwd").readText()
+        val group = File(paths.rootfsDir("20260815"), "etc/group").readText()
+        assertTrue(passwd.contains("spatialdesktop:x:1000:1000::/home/spatialdesktop:/bin/bash"))
+        assertTrue(group.contains("spatialdesktop:x:1000:"))
+        assertTrue(group.contains("video:x:985:spatialdesktop"))
+        val flags = File(paths.rootfsDir("20260815"), "etc/chromium-flags.conf").readText()
+        assertTrue(flags.contains("--no-sandbox"))
+        assertTrue(flags.contains("--use-gl=angle"))
+        assertTrue(flags.contains("--use-angle=opengles"))
+        assertFalse(flags.contains("--in-process-gpu"))
+        assertTrue(flags.contains("SpatialStudio-managed"))
+        assertFalse(File(paths.home, ".config/chromium-flags.conf").exists())
+        val footIni = File(paths.rootfsDir("20260815"), "etc/xdg/foot/foot.ini").readText()
+        assertTrue(footIni.contains("scrollback"))
+        val mpvConf = File(paths.home, ".config/mpv/mpv.conf").readText()
+        assertTrue(mpvConf.contains("gpu-next"))
+        assertTrue(mpvConf.contains("gpu-api=vulkan"))
+        assertTrue(mpvConf.contains("gpu-context=waylandvk"))
+        val mpvWrapper = File(paths.rootfsDir("20260815"), "usr/local/bin/mpv")
+        assertTrue(mpvWrapper.canExecute())
+        assertTrue(mpvWrapper.readText().contains("MESA_VK_WSI_DEBUG=sw"))
+        assertTrue(mpvWrapper.readText().contains("/usr/bin/mpv \"\$@\""))
+    }
+
+    @Test
+    fun `identity defaults preserve user application configs`() {
+        val root = File(tmp, "custom-root").apply { mkdirs() }
+        val foot = File(root, "etc/xdg/foot/foot.ini").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("[main]\nfont=User Font:size=12\n")
+        }
+        val mpv = File(paths.home, ".config/mpv/mpv.conf").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("profile=high-quality\n")
+        }
+        val chromium = File(paths.home, ".config/chromium-flags.conf").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("--user-data-dir=/tmp/custom\n")
+        }
+        val mpvWrapper = File(root, "usr/local/bin/mpv").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("#!/bin/sh\nexec /opt/custom-mpv \"\$@\"\n")
+            setExecutable(true, false)
+        }
+
+        manager.ensureIdentityDefaults(root)
+
+        assertEquals("[main]\nfont=User Font:size=12\n", foot.readText())
+        assertEquals("profile=high-quality\n", mpv.readText())
+        assertEquals("--user-data-dir=/tmp/custom\n", chromium.readText())
+        assertEquals("#!/bin/sh\nexec /opt/custom-mpv \"\$@\"\n", mpvWrapper.readText())
+    }
+
+    @Test
+    fun `identity defaults migrate duplicate managed chromium home flags`() {
+        val root = File(tmp, "managed-flags-root").apply { mkdirs() }
+        val chromium = File(paths.home, ".config/chromium-flags.conf").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("# SpatialStudio-managed Chromium flags.\n--use-gl=angle\n")
+        }
+
+        manager.ensureIdentityDefaults(root)
+
+        assertFalse(chromium.exists())
+        assertTrue(File(root, "etc/chromium-flags.conf").isFile)
+    }
+
+    @Test
+    fun `overlay extract is skipped when overlay fd is absent`() = runBlocking {
+        var extractCalls = 0
+        extractor.behavior = { dest, _ ->
+            extractCalls++
+            provisionDirs(dest)
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val outcome = manager.install(manifest())
+        assertTrue(outcome.ok)
+        assertEquals(1, extractCalls)
+    }
+
+    @Test
+    fun `overlay extract runs after rootfs verify`() = runBlocking {
+        var extractCalls = 0
+        var overlayFdSeen = -1
+        extractor.behavior = { dest, _ ->
+            extractCalls++
+            overlayFdSeen = extractor.lastFd
+            provisionDirs(dest)
+            File(dest, "usr/bin").mkdirs()
+            File(dest, "usr/bin/foot").writeText("fake")
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val overlayed = RootfsManager(
+            paths,
+            extractor,
+            guestInitSource = File(tmp, "guest-init.bin").also { it.writeBytes(byteArrayOf(1, 2, 3)) },
+            openAsset = { openCount++; 42 },
+            assetStartOffset = { 0L },
+            closeAssetFd = { closeCount++ },
+            availableBytes = { Long.MAX_VALUE },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            openOverlayAsset = { 99 },
+        )
+        val outcome = overlayed.install(manifest())
+        assertTrue(outcome.ok)
+        assertEquals(2, extractCalls)
+        assertEquals(99, overlayFdSeen)
+        assertTrue(File(paths.rootfsDir("20260815"), "usr/bin/foot").isFile)
+    }
+}

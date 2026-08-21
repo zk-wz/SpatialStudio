@@ -1,0 +1,9 @@
+[submodule "upstream/smithay"]
+	path = upstream/smithay
+	url = https://github.com/Smithay/smithay.git
+[submodule "upstream/proot"]
+	path = upstream/proot
+	url = https://github.com/termux/proot.git
+[submodule "upstream/libandroid-shmem"]
+	path = upstream/libandroid-shmem
+	url = https://github.com/termux/libandroid-shmem.git

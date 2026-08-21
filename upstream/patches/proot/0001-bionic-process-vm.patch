@@ -1,0 +1,70 @@
+diff --git a/src/.check_process_vm.c b/src/.check_process_vm.c
+index e7f6de2..a16bad6 100644
+--- a/src/.check_process_vm.c
++++ b/src/.check_process_vm.c
+@@ -1,4 +1,4 @@
+-#include <sys/uio.h>
++#include "compat/process_vm.h"
+ #include <stdlib.h>
+ 
+ int main(void)
+diff --git a/src/compat/process_vm.h b/src/compat/process_vm.h
+new file mode 100644
+index 0000000..2a96862
+--- /dev/null
++++ b/src/compat/process_vm.h
+@@ -0,0 +1,42 @@
++/*
++ * Bionic (Android) lacks the libc wrappers for process_vm_readv(2) and
++ * process_vm_writev(2).  This header provides compatible wrappers built on
++ * the raw syscall so that PRoot's HAVE_PROCESS_VM feature probe and the
++ * ptrace memory fast path can be enabled on Android builds.
++ *
++ * On non-Android systems this header is a no-op: the standard libc
++ * wrappers from <sys/uio.h> keep working unchanged.
++ */
++#ifndef COMPAT_PROCESS_VM_H
++#define COMPAT_PROCESS_VM_H
++
++#include <sys/types.h>  /* pid_t, ssize_t, */
++#include <sys/uio.h>    /* struct iovec, */
++
++#if defined(__ANDROID__)
++#include <sys/syscall.h>  /* SYS_process_vm_*, */
++#include <unistd.h>       /* syscall(2), */
++
++static inline ssize_t compat_process_vm_readv(pid_t pid,
++		const struct iovec *local_iov, unsigned long liovcnt,
++		const struct iovec *remote_iov, unsigned long riovcnt,
++		unsigned long flags)
++{
++	return syscall(SYS_process_vm_readv, pid, local_iov, liovcnt,
++			remote_iov, riovcnt, flags);
++}
++
++static inline ssize_t compat_process_vm_writev(pid_t pid,
++		const struct iovec *local_iov, unsigned long liovcnt,
++		const struct iovec *remote_iov, unsigned long riovcnt,
++		unsigned long flags)
++{
++	return syscall(SYS_process_vm_writev, pid, local_iov, liovcnt,
++			remote_iov, riovcnt, flags);
++}
++
++#define process_vm_readv  compat_process_vm_readv
++#define process_vm_writev compat_process_vm_writev
++#endif /* __ANDROID__ */
++
++#endif /* COMPAT_PROCESS_VM_H */
+diff --git a/src/tracee/mem.c b/src/tracee/mem.c
+index 925f4bd..87e83f0 100644
+--- a/src/tracee/mem.c
++++ b/src/tracee/mem.c
+@@ -38,6 +38,7 @@
+ #include "tracee/abi.h"
+ #include "syscall/heap.h"
+ #include "arch.h"            /* word_t, NO_MISALIGNED_ACCESS */
++#include "compat/process_vm.h" /* process_vm_* wrappers (bionic syscall shim), */
+ #include "build.h"           /* HAVE_PROCESS_VM,  */
+ #include "cli/note.h"
+ 

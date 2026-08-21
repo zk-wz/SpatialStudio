@@ -1,0 +1,795 @@
+package com.zkwz.spatialstudio.supervisor
+
+import android.content.Context
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.rootfs.RootfsManager
+import com.zkwz.spatialstudio.rootfs.RootfsPaths
+import com.zkwz.spatialstudio.rootfs.RootfsState
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.runtime.api.Ids
+import com.zkwz.spatialstudio.runtime.api.LaunchId
+import com.zkwz.spatialstudio.runtime.api.SessionCtlCodec
+import com.zkwz.spatialstudio.runtime.api.SessionCtlMessage
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.concurrent.ConcurrentHashMap
+
+/** Outcome of one guest command launch attempt. */
+sealed interface LaunchOutcome {
+    data class Completed(val exit: SessionCtlMessage.Exit) : LaunchOutcome
+    data object NotRunning : LaunchOutcome
+    data class Failed(val errorCode: ErrorCode, val detail: String) : LaunchOutcome
+    data class TimedOut(val launchId: LaunchId) : LaunchOutcome
+    data class SessionClosed(val launchId: LaunchId) : LaunchOutcome
+}
+
+/**
+ * Owns the single PRoot session: spawn, control socket, guest registry,
+ * bounded stop, persistence and recovery.
+ *
+ * Concurrency model: one actor thread (`dispatcher` = IO.limitedParallelism(1))
+ * owns every mutable field; a `Mutex` gate serializes public suspend calls.
+ * The blocking socket reader runs on a plain IO coroutine and posts decoded
+ * messages into a bounded channel consumed by the actor, so protocol handling
+ * and session-state transitions never race.
+ */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class RuntimeSupervisor internal constructor(
+    private val context: Context,
+    private val rootfs: RootfsManager,
+    private val paths: RootfsPaths,
+    private val prootPath: File,
+    private val loaderPath: File,
+    private val guestInitPath: File,
+) {
+
+    companion object {
+        const val STATE_FILE_SCHEMA = 1
+        const val SOCKET_NAME = "control.sock"
+        const val STOP_TIMEOUT_MS = 10_000L
+        const val HELLO_TIMEOUT_MS = 5_000L
+        const val CONNECT_TIMEOUT_MS = 20_000L
+        const val SESSION_OUTPUT_MAX_BYTES = 1L * 1024 * 1024
+
+        /** Composition root builds instances; no static singleton is kept. */
+        fun create(context: Context, rootfs: RootfsManager): RuntimeSupervisor {
+            val nativeDir = File(context.applicationInfo.nativeLibraryDir)
+            return RuntimeSupervisor(
+                context = context.applicationContext,
+                rootfs = rootfs,
+                paths = RootfsPaths(File(context.filesDir, "linux")),
+                prootPath = File(nativeDir, "libspatial_proot.so"),
+                loaderPath = File(nativeDir, "libspatial_proot_loader.so"),
+                guestInitPath = File(nativeDir, "libspatial_guestinit.so"),
+            )
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val dispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val gate = Mutex()
+
+    private val machine = SessionStateMachine(loadPersistedState())
+    private val stateFlow = MutableStateFlow(machine.state)
+    private val guestsFlow = MutableStateFlow<List<GuestProcess>>(emptyList())
+
+    val state: StateFlow<SessionState> = stateFlow.asStateFlow()
+    val guests: StateFlow<List<GuestProcess>> = guestsFlow.asStateFlow()
+
+    // ---- actor-confined mutable state (touched only on `dispatcher`) ------
+    private var prootProc: Process? = null
+    private var guestSocket: LocalSocket? = null
+    private var guestOut: OutputStream? = null
+    private var controlJob: Job? = null
+    private var sessionId: String = ""
+    private var helloDeferred: CompletableDeferred<Unit>? = null
+
+    /** Flag written from UI before start; read only at spawn time. */
+    @Volatile
+    private var noSeccomp: Boolean = false
+
+    private val pending = ConcurrentHashMap<LaunchId, CompletableDeferred<LaunchOutcome>>()
+    private val pendingCmdlines = ConcurrentHashMap<LaunchId, List<String>>()
+
+    // ---- reader -> actor events -------------------------------------------
+    private sealed interface ControlEvent {
+        data class Connected(val sock: LocalSocket) : ControlEvent
+        data class Msg(val msg: SessionCtlMessage) : ControlEvent
+        data class ProtocolError(val detail: String) : ControlEvent
+        data object Disconnected : ControlEvent
+    }
+
+    // ---- recovery ---------------------------------------------------------
+
+    private fun loadPersistedState(): SessionState {
+        val f = File(paths.runtime, "supervisor-state.json")
+        if (!f.isFile) return SessionState.STOPPED
+        return try {
+            when (JSONObject(f.readText()).optString("state")) {
+                SessionState.RUNNING.name -> SessionState.RUNNING
+                SessionState.STOPPING.name -> SessionState.STOPPING
+                SessionState.FAILED.name -> SessionState.FAILED
+                SessionState.STARTING.name -> SessionState.STARTING
+                else -> SessionState.STOPPED
+            }
+        } catch (e: Exception) {
+            SessionState.STOPPED
+        }
+    }
+
+    private fun persistState() {
+        paths.runtime.mkdirs()
+        val json = JSONObject()
+            .put("schemaVersion", STATE_FILE_SCHEMA)
+            .put("state", machine.state.name)
+            .put("prootPid", prootProc?.let { if (it.isAlive) processPid(it) else 0 } ?: 0)
+            .put("sessionId", sessionId)
+        val tmp = File(paths.runtime, "supervisor-state.json.tmp")
+        tmp.writeText(json.toString())
+        try {
+            Files.move(
+                tmp.toPath(),
+                File(paths.runtime, "supervisor-state.json").toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * FR-005/强停收敛: any pre-restart session is stale (pids do not survive
+     * process death). Clean socket artifacts and converge to STOPPED.
+     */
+    suspend fun onAppStartRecovery() = withContext(dispatcher) {
+        val persisted = loadPersistedState()
+        if (persisted == SessionState.RUNNING || persisted == SessionState.STARTING || persisted == SessionState.STOPPING) {
+            machine.onStopped()
+            cleanupSocketFile()
+            StructuredLog.event(
+                LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.SUPERVISOR_RECOVERY,
+                result = "ok", errorCode = ErrorCode.SUPERVISOR_STALE_STATE_RECOVERED,
+                fields = mapOf("prevState" to persisted.name),
+            )
+        }
+        stateFlow.value = machine.state
+        persistState()
+    }
+
+    // ---- session lifecycle -------------------------------------------------
+
+    fun setNoSeccomp(enabled: Boolean) {
+        noSeccomp = enabled
+    }
+
+    suspend fun startSession(): Boolean =
+        StructuredLog.span(Component.RUNTIME_SUPERVISOR, Events.SESSION_START) {
+            gate.withLock {
+                val prepared = withContext(dispatcher) { prepareStartLocked() } ?: return@withLock false
+                val helloOk = withTimeoutOrNull(HELLO_TIMEOUT_MS) { prepared.hello.await() } != null
+                withContext(dispatcher) { finishStartLocked(helloOk) }
+            }
+        }
+
+    private class StartHandshake {
+        val hello = CompletableDeferred<Unit>()
+    }
+
+    /** State checks + PRoot spawn; runs on the actor thread. */
+    private fun prepareStartLocked(): StartHandshake? {
+        if (!machine.onStartRequest()) {
+            stateFlow.value = machine.state
+            return null
+        }
+        stateFlow.value = machine.state
+
+        val rootfsState = rootfs.currentState()
+        if (rootfsState != RootfsState.READY) {
+            failSessionLocked(ErrorCode.ROOTFS_ABSENT, "rootfs not ready: $rootfsState")
+            return null
+        }
+        val rootfsDir = paths.rootfsDir(rootfs.installedVersion())
+        if (!rootfsDir.isDirectory || !prootPath.isFile || !loaderPath.isFile) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "missing proot/loader/rootfs")
+            return null
+        }
+        // guest-init re-stage: the rootfs install stages it once, but an app
+        // update ships a newer lib; re-copy before every session start so the
+        // in-guest binary always matches this APK's protocol version.
+        val guestInit = File(rootfsDir, "sbin/guest-init")
+        runCatching {
+            guestInit.parentFile?.mkdirs()
+            java.nio.file.Files.copy(
+                guestInitPath.toPath(), guestInit.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+            )
+            guestInit.setExecutable(true, false)
+        }.onFailure {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "guest-init stage failed: ${it.message}")
+            return null
+        }
+        sessionId = Ids.newSessionId().raw
+        paths.runtime.mkdirs()
+        File(paths.runtime, "tmp").mkdirs()
+        File(paths.runtime, "devshm").mkdirs()
+        File(paths.runtime, "sysfs-selinux").mkdirs()
+        File(paths.runtime, "package.sock").delete()
+        val audioFifo = File(paths.runtime, "audio.pcm")
+        if (!audioFifo.exists()) {
+            runCatching { android.system.Os.mkfifo(audioFifo.absolutePath, 438) }
+        }
+        paths.home.mkdirs()
+        // PRoot --link2symlink backing store (host path). Must exist: if
+        // PROOT_L2S_DIR is set but missing, guest link(2) fails instead of
+        // falling back. Android SELinux denies file:{link} for both
+        // untrusted_app and shell (device-validation-phase2 §15).
+        val l2sDir = File(rootfsDir, ".l2s")
+        if (!l2sDir.isDirectory && !l2sDir.mkdirs()) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "mkdir rootfs/.l2s failed")
+            return null
+        }
+        // Identity defaults are refreshed every session start: idempotent,
+        // and already-installed rootfs images pick them up without a reinstall.
+        rootfs.ensureIdentityDefaults(rootfsDir)
+        cleanupSocketFile()
+
+        val handshake = StartHandshake()
+        helloDeferred = handshake.hello
+        if (!spawnSession(rootfsDir)) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "proot spawn failed")
+            return null
+        }
+        return handshake
+    }
+
+    /** Runs on the actor thread after the hello wait resolved. */
+    private fun finishStartLocked(helloOk: Boolean): Boolean {
+        if (!helloOk) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "hello timeout after ${HELLO_TIMEOUT_MS}ms")
+            return false
+        }
+        if (machine.state != SessionState.STARTING) return false // failSession already ran
+        machine.onSessionStarted()
+        stateFlow.value = machine.state
+        persistState()
+        StructuredLog.event(
+            LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+            result = "ok", fields = mapOf("state" to machine.state.name, "sessionId" to sessionId),
+        )
+        return true
+    }
+
+    private fun spawnSession(rootfsDir: File): Boolean {
+        val runtimeDir = paths.runtime.absolutePath
+        val homeDir = paths.home.absolutePath
+
+        // guest-init OWNS the FILESYSTEM control socket inside the guest
+        // (PRoot binds the runtime dir, so the path is the same file we see
+        // host-side). Android's LocalServerSocket cannot create filesystem
+        // sockets, so the supervisor connects as a client instead.
+        val sockPath = File(paths.runtime, SOCKET_NAME)
+        sockPath.delete()
+
+        val argv = listOf(
+            prootPath.absolutePath,
+            "-0",
+            "-r", rootfsDir.absolutePath,
+            "-b", "$runtimeDir:/run/spatialdesktop",
+            "-b", "$homeDir:/home/spatialdesktop",
+            // Baseline binds (proot-distro parity, Phase 2 task 4 "最小 bind"):
+            // host /dev supplies pts/ptmx/kgsl-3d0/dma_heap/system plus
+            // null/zero/urandom/random and /dev/fd -> /proc/self/fd
+            // (device-validated symlink). /dev/dri is visible but
+            // SELinux-denied on open - same as physical reality.
+            "-b", "/dev",
+            "-b", "/proc",
+            // /sys is bound but unreadable for the app uid (SELinux); the
+            // selinuxfs subtree is replaced by an empty app dir so guest
+            // probes get ENOENT instead of EACCES (proot-distro parity).
+            "-b", "/sys",
+            // Host /dev/shm does not exist on this device; bind an app
+            // runtime dir instead.
+            "-b", "$runtimeDir/devshm:/dev/shm",
+            "-b", "$runtimeDir/sysfs-selinux:/sys/fs/selinux",
+            // link2symlink writes HOST-absolute targets
+            // (/data/user/0/<pkg>/files/linux/<ver>/rootfs/.l2s/...).
+            // Termux proot-distro can follow those because it binds /data;
+            // we must not. Binding only this rootfs onto the same host path
+            // lets guest open() resolve the targets without exposing home,
+            // runtime, or other apps. Glue parents are virtual, not a
+            // nested copy of the tree.
+            "-b", "${rootfsDir.absolutePath}:${rootfsDir.absolutePath}",
+            "-w", "/home/spatialdesktop",
+            // Android SELinux neverallows hard links for the app uid.
+            // termux/proot --link2symlink intercepts link(2) and rewrites it
+            // to symlink + rootfs/.l2s backing files (proot-distro default).
+            // Without this, pacman packages that ship hardlinked names
+            // (gcc/binutils /usr/bin/gcc ↔ g++ ↔ c++ …) fail with
+            // "cannot create ... Permission denied".
+            "--link2symlink",
+            "--kill-on-exit",
+            "--sysvipc",
+            "/sbin/guest-init",
+            "/run/spatialdesktop/control.sock",
+        )
+        val env = mapOf(
+            "PATH" to "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "HOME" to "/home/spatialdesktop",
+            "USER" to "spatialdesktop",
+            "LANG" to "C.UTF-8",
+            "TERM" to "xterm-256color",
+            "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
+            "PROOT_LOADER" to loaderPath.absolutePath,
+            "PROOT_TMP_DIR" to File(paths.runtime, "tmp").absolutePath,
+            // Host path: the tracer creates .l2s.* files here via host syscalls.
+            "PROOT_L2S_DIR" to File(rootfsDir, ".l2s").absolutePath,
+        ) + if (noSeccomp) mapOf("PROOT_NO_SECCOMP" to "1") else emptyMap()
+
+        val pb = ProcessBuilder(argv).apply {
+            directory(context.filesDir)
+            environment().clear()
+            environment().putAll(env)
+            redirectErrorStream(true)
+        }
+        return try {
+            val proc = pb.start()
+            prootProc = proc
+            StructuredLog.event(
+                LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                result = "ok",
+                fields = mapOf(
+                    "state" to "starting", "prootPid" to processPid(proc).toString(),
+                    "noSeccomp" to noSeccomp.toString(),
+                    "link2symlink" to "true",
+                ),
+            )
+            drainSessionOutput(proc.inputStream)
+            startControlLoop(proc)
+            true
+        } catch (e: Exception) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                result = "error", errorCode = ErrorCode.SESSION_START_FAILED,
+                fields = mapOf("reason" to (e.message ?: e.javaClass.simpleName)),
+            )
+            false
+        }
+    }
+
+    private fun drainSessionOutput(input: InputStream) {
+        val logDir = File(paths.runtime, "session-output")
+        logDir.mkdirs()
+        scope.launch(Dispatchers.IO) {
+            val buf = ByteArray(4096)
+            var current = File(logDir, "session-output.log")
+            var written = current.length()
+            try {
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    if (written + n > SESSION_OUTPUT_MAX_BYTES) {
+                        // rotate: shift .1 <- .0 <- current
+                        File(logDir, "session-output.log.1").delete()
+                        File(logDir, "session-output.log.0").renameTo(File(logDir, "session-output.log.1"))
+                        current.renameTo(File(logDir, "session-output.log.0"))
+                        current = File(logDir, "session-output.log")
+                        written = 0
+                    }
+                    current.appendBytes(buf.copyOf(n))
+                    written += n
+                }
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun startControlLoop(proc: Process) {
+        val channel = Channel<ControlEvent>(64)
+        controlJob = scope.launch(dispatcher) {
+            for (event in channel) {
+                val live = machine.state == SessionState.STARTING || machine.state == SessionState.RUNNING
+                if (!live) {
+                    if (event is ControlEvent.Connected) runCatching { event.sock.close() }
+                    continue
+                }
+                when (event) {
+                    is ControlEvent.Connected -> {
+                        guestSocket = event.sock
+                        guestOut = event.sock.outputStream
+                    }
+                    is ControlEvent.Msg -> handleMessageLocked(event.msg)
+                    is ControlEvent.ProtocolError ->
+                        sendErrLocked(ErrorCode.GUEST_INIT_PROTOCOL_ERROR.code, event.detail)
+                    ControlEvent.Disconnected -> onGuestDisconnectedLocked()
+                }
+            }
+        }
+        // Blocking connect + read on a plain IO coroutine (never the actor).
+        scope.launch(Dispatchers.IO) {
+            val address = LocalSocketAddress(
+                File(paths.runtime, SOCKET_NAME).absolutePath,
+                LocalSocketAddress.Namespace.FILESYSTEM,
+            )
+            // guest-init binds after PRoot bootstrap; connect with retries
+            var sock: LocalSocket? = null
+            val deadline = System.currentTimeMillis() + CONNECT_TIMEOUT_MS
+            while (sock == null && System.currentTimeMillis() < deadline) {
+                val s = LocalSocket()
+                try {
+                    s.connect(address)
+                    sock = s
+                } catch (_: Exception) {
+                    s.close()
+                    Thread.sleep(200)
+                }
+            }
+            if (sock == null) {
+                runCatching { channel.send(ControlEvent.Disconnected) }
+                channel.close()
+                return@launch
+            }
+            val s = sock
+            try {
+                channel.send(ControlEvent.Connected(s))
+                val reader = s.inputStream
+                val buffer = ByteArrayOutputStream()
+                val chunk = ByteArray(4096)
+                while (true) {
+                    val n = reader.read(chunk)
+                    if (n < 0) break
+                    for (i in 0 until n) {
+                        val b = chunk[i]
+                        if (b == '\n'.code.toByte()) {
+                            val line = buffer.toString("UTF-8")
+                            buffer.reset()
+                            val msg = try {
+                                SessionCtlCodec.decode(line)
+                            } catch (e: Exception) {
+                                channel.send(ControlEvent.ProtocolError(e.message ?: "decode failed"))
+                                null
+                            }
+                            if (msg != null) channel.send(ControlEvent.Msg(msg))
+                        } else {
+                            buffer.write(b.toInt())
+                        }
+                    }
+                    if (buffer.size() > SessionCtlCodec.MAX_LINE_BYTES) {
+                        channel.send(ControlEvent.ProtocolError("line exceeds 64 KiB"))
+                        buffer.reset()
+                    }
+                }
+                channel.send(ControlEvent.Disconnected)
+            } catch (_: Exception) {
+                runCatching { channel.send(ControlEvent.Disconnected) }
+            } finally {
+                channel.close()
+            }
+        }
+    }
+
+    /** Actor thread: protocol handling with the strict handshake. */
+    private fun handleMessageLocked(msg: SessionCtlMessage) {
+        if (msg is SessionCtlMessage.Hello) {
+            if (msg.v != SessionCtlCodec.PROTOCOL_VERSION) {
+                StructuredLog.event(
+                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                    result = "error", errorCode = ErrorCode.GUEST_INIT_VERSION_MISMATCH,
+                    fields = mapOf("guestV" to msg.v.toString(), "hostV" to SessionCtlCodec.PROTOCOL_VERSION.toString()),
+                )
+                sendErrLocked(ErrorCode.GUEST_INIT_VERSION_MISMATCH.code, "protocol v${msg.v} != ${SessionCtlCodec.PROTOCOL_VERSION}")
+                failSessionLocked(ErrorCode.GUEST_INIT_VERSION_MISMATCH, "guest-init version mismatch v=${msg.v}")
+                return
+            }
+            val deferred = helloDeferred
+            if (deferred != null && !deferred.isCompleted) {
+                writeLineLocked(
+                    guestOut!!,
+                    SessionCtlCodec.encode(SessionCtlMessage.Ack(v = SessionCtlCodec.PROTOCOL_VERSION)),
+                )
+                StructuredLog.event(
+                    LogLevel.INFO, Component.GUEST_INIT, Events.GUEST_INIT_READY,
+                    result = "ok", fields = mapOf("guestInitVersion" to msg.version, "guestPid" to msg.pid.toString()),
+                )
+                deferred.complete(Unit)
+            } else {
+                sendErrLocked(ErrorCode.GUEST_INIT_PROTOCOL_ERROR.code, "duplicate hello")
+            }
+            return
+        }
+
+        val deferred = helloDeferred
+        if (deferred == null || !deferred.isCompleted) {
+            // strict handshake: nothing but hello is accepted before ack
+            sendErrLocked(ErrorCode.GUEST_INIT_PROTOCOL_ERROR.code, "unexpected message before hello")
+            return
+        }
+
+        when (msg) {
+            is SessionCtlMessage.Started -> {
+                val launchId = LaunchId(msg.id)
+                val argv = pendingCmdlines[launchId] ?: emptyList()
+                guestsFlow.value = guestsFlow.value + GuestProcess(launchId, msg.pid, argv)
+            }
+            is SessionCtlMessage.Exit -> {
+                val launchId = LaunchId(msg.id)
+                guestsFlow.value = guestsFlow.value.filterNot { it.launchId == launchId }
+                pendingCmdlines.remove(launchId)
+                pending.remove(launchId)?.complete(LaunchOutcome.Completed(msg))
+                StructuredLog.event(
+                    LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_EXIT,
+                    result = "ok", fields = mapOf(
+                        "launchId" to msg.id, "guestPid" to msg.pid.toString(),
+                        "exitCode" to (msg.exitCode?.toString() ?: ""), "signal" to (msg.signal?.toString() ?: ""),
+                    ),
+                )
+            }
+            is SessionCtlMessage.Event -> {
+                val level = when (msg.level.lowercase()) {
+                    "error" -> LogLevel.ERROR
+                    "warn" -> LogLevel.WARN
+                    "info" -> LogLevel.INFO
+                    else -> LogLevel.DEBUG
+                }
+                StructuredLog.event(level, Component.GUEST_INIT, msg.event, fields = msg.fields)
+            }
+            is SessionCtlMessage.Err -> {
+                StructuredLog.event(
+                    LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                    result = "error", errorCode = ErrorCode.GUEST_INIT_PROTOCOL_ERROR,
+                    fields = mapOf("code" to msg.code.toString(), "detail" to msg.detail),
+                )
+            }
+            else -> {
+                // Ack/Launch/Shutdown from the guest are never expected
+            }
+        }
+    }
+
+    private fun onGuestDisconnectedLocked() {
+        if (machine.state == SessionState.STARTING || machine.state == SessionState.RUNNING) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "guest control socket closed")
+        }
+    }
+
+    /** Actor thread: central failure path for every start/session failure. */
+    private fun failSessionLocked(errorCode: ErrorCode, reason: String) {
+        if (machine.state != SessionState.STARTING && machine.state != SessionState.RUNNING && machine.state != SessionState.STOPPING) {
+            return
+        }
+        runCatching { prootProc?.destroyForcibly() }
+        controlJob?.cancel()
+        controlJob = null
+        closeSocketLocked()
+        machine.onFailure()
+        stateFlow.value = machine.state
+        StructuredLog.event(
+            LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+            result = "error", errorCode = errorCode,
+            fields = mapOf("state" to machine.state.name, "reason" to reason),
+        )
+        cleanupSocketFile()
+        completeAllPendingAsSessionClosedLocked()
+        persistState()
+    }
+
+    private fun completeAllPendingAsSessionClosedLocked() {
+        pending.entries.forEach { (id, deferred) -> deferred.complete(LaunchOutcome.SessionClosed(id)) }
+        pending.clear()
+        pendingCmdlines.clear()
+        guestsFlow.value = emptyList()
+    }
+
+    private fun closeSocketLocked() {
+        try {
+            guestSocket?.close()
+        } catch (_: Exception) {
+        }
+        guestSocket = null
+        guestOut = null
+    }
+
+    private fun sendErrLocked(code: Int, detail: String) {
+        val out = guestOut ?: return
+        try {
+            writeLineLocked(
+                out,
+                SessionCtlCodec.encode(SessionCtlMessage.Err(v = SessionCtlCodec.PROTOCOL_VERSION, code = code, detail = detail)),
+            )
+        } catch (_: IOException) {
+        }
+    }
+
+    private fun writeLineLocked(out: OutputStream, line: String) {
+        out.write((line + "\n").toByteArray(Charsets.UTF_8))
+        out.flush()
+    }
+
+    // ---- commands ----------------------------------------------------------
+
+    private sealed interface RegisterResult {
+        data class Registered(val launchId: LaunchId, val deferred: CompletableDeferred<LaunchOutcome>) : RegisterResult
+        data object NotRunning : RegisterResult
+        data class Failed(val failure: LaunchOutcome.Failed) : RegisterResult
+    }
+
+    suspend fun launchCommand(
+        argv: List<String>,
+        env: Map<String, String> = emptyMap(),
+        timeoutMs: Long = 60_000,
+        uid: Int? = null,
+        gid: Int? = null,
+    ): LaunchOutcome {
+        val registered = gate.withLock {
+            withContext(dispatcher) { registerLaunchLocked(argv, env, uid, gid) }
+        }
+        return when (registered) {
+            is RegisterResult.Registered -> {
+                StructuredLog.span(
+                    Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                    launchId = registered.launchId.raw,
+                    fields = mapOf("argv0" to argv.firstOrNull().orEmpty()),
+                ) {
+                    val awaited = withTimeoutOrNull(timeoutMs) { registered.deferred.await() }
+                    if (awaited == null) {
+                        // The launch is still alive: the timeout only means
+                        // "stop waiting for the outcome", NOT "the launch is
+                        // gone". The pending entry must survive so that
+                        // stopLaunch can TERM/KILL the launch later (close
+                        // escalation); the Exit message removes it.
+                        LaunchOutcome.TimedOut(registered.launchId)
+                    } else {
+                        awaited
+                    }
+                }
+            }
+            is RegisterResult.NotRunning -> LaunchOutcome.NotRunning
+            is RegisterResult.Failed -> registered.failure
+        }
+    }
+
+    /** Actor thread: validate state, register pending, write Launch (throwing). */
+    private fun registerLaunchLocked(
+        argv: List<String>,
+        env: Map<String, String>,
+        uid: Int?,
+        gid: Int?,
+    ): RegisterResult {
+        if (machine.state != SessionState.RUNNING) return RegisterResult.NotRunning
+        require((uid == null) == (gid == null)) { "uid/gid must be paired" }
+        val out = guestOut
+            ?: return RegisterResult.Failed(
+                LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "guest socket not connected"),
+            )
+        val launchId = Ids.newLaunchId()
+        pendingCmdlines[launchId] = argv
+        val deferred = CompletableDeferred<LaunchOutcome>()
+        pending[launchId] = deferred
+        val msg = SessionCtlMessage.Launch(
+            v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw, argv = argv, env = env,
+            uid = uid, gid = gid,
+        )
+        try {
+            writeLineLocked(out, SessionCtlCodec.encode(msg))
+        } catch (e: IOException) {
+            pending.remove(launchId)
+            pendingCmdlines.remove(launchId)
+            return RegisterResult.Failed(
+                LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "socket write failed: ${e.message}")
+            )
+        }
+        StructuredLog.event(
+            LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+            launchId = launchId.raw, result = "ok",
+            fields = mapOf("argv0" to argv.firstOrNull().orEmpty()),
+        )
+        return RegisterResult.Registered(launchId, deferred)
+    }
+
+    /**
+     * Per-launch escalation: sends `kill` (guest-side SIGTERM→2s→SIGKILL of
+     * that launch's process group). Returns true only when the launch was
+     * still RUNNING and the kill was written; the terminal `exit` completes
+     * the pending deferred through the normal path.
+     */
+    suspend fun stopLaunch(launchId: LaunchId): Boolean = gate.withLock {
+        withContext(dispatcher) {
+            if (machine.state != SessionState.RUNNING) return@withContext false
+            if (pending[launchId] == null) return@withContext false
+            val out = guestOut ?: return@withContext false
+            try {
+                writeLineLocked(
+                    out,
+                    SessionCtlCodec.encode(SessionCtlMessage.Kill(v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw)),
+                )
+            } catch (e: IOException) {
+                return@withContext false
+            }
+            true
+        }
+    }
+
+    suspend fun stopSession(): Boolean = gate.withLock {
+        withContext(dispatcher) { stopSessionLocked() }
+    }
+
+    /** Actor thread: graceful shutdown, bounded by STOP_TIMEOUT_MS. */
+    private suspend fun stopSessionLocked(): Boolean {
+        if (machine.state == SessionState.STOPPED) return true
+        if (!machine.onStopRequest()) {
+            stateFlow.value = machine.state
+            return true
+        }
+        stateFlow.value = machine.state
+        val out = guestOut
+        if (out != null) {
+            try {
+                writeLineLocked(out, SessionCtlCodec.encode(SessionCtlMessage.Shutdown(v = SessionCtlCodec.PROTOCOL_VERSION)))
+            } catch (_: IOException) {
+            }
+        }
+        val proc = prootProc
+        val exited = proc == null || withTimeoutOrNull(STOP_TIMEOUT_MS) { proc.waitFor() } != null
+        if (proc != null && !exited) {
+            StructuredLog.event(
+                LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                result = "error", errorCode = ErrorCode.SESSION_STOP_TIMEOUT,
+                fields = mapOf("reason" to "destroyForcibly after ${STOP_TIMEOUT_MS}ms"),
+            )
+            proc.destroyForcibly()
+            proc.waitFor()
+        }
+        controlJob?.cancel()
+        controlJob = null
+        closeSocketLocked()
+        prootProc = null
+        helloDeferred = null
+        machine.onStopped()
+        stateFlow.value = machine.state
+        cleanupSocketFile()
+        completeAllPendingAsSessionClosedLocked()
+        persistState()
+        StructuredLog.event(
+            LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+            result = "ok", fields = mapOf("state" to machine.state.name),
+        )
+        return true
+    }
+
+    private fun cleanupSocketFile() {
+        File(paths.runtime, SOCKET_NAME).delete()
+    }
+}
+
+/** java.lang.Process.pid() via reflection: not all Android API levels expose it. */
+private fun processPid(p: java.lang.Process): Int {
+    return try {
+        val m = java.lang.Process::class.java.getMethod("pid")
+        m.invoke(p) as Int
+    } catch (_: Exception) {
+        -1
+    }
+}

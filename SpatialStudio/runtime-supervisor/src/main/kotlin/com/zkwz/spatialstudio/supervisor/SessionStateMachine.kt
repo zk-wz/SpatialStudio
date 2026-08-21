@@ -1,0 +1,56 @@
+package com.zkwz.spatialstudio.supervisor
+
+import com.zkwz.spatialstudio.runtime.api.LaunchId
+
+/** Session lifecycle states (persisted in supervisor-state.json). */
+enum class SessionState { STOPPED, STARTING, RUNNING, STOPPING, FAILED }
+
+/** One guest process launched through the session control socket. */
+data class GuestProcess(
+    val launchId: LaunchId,
+    val guestPid: Int,
+    val argv: List<String>,
+)
+
+/**
+ * Pure transition table (no android.* dependencies; unit-testable).
+ * Thread-confined to the supervisor's single-threaded state owner.
+ */
+class SessionStateMachine(initial: SessionState = SessionState.STOPPED) {
+    var state: SessionState = initial
+        private set
+
+    /** STOPPED/FAILED -> STARTING (returns true); anything else rejected. */
+    fun onStartRequest(): Boolean = when (state) {
+        SessionState.STOPPED, SessionState.FAILED -> {
+            state = SessionState.STARTING
+            true
+        }
+        else -> false
+    }
+
+    /** STARTING -> RUNNING. */
+    fun onSessionStarted() {
+        check(state == SessionState.STARTING) { "started in unexpected state $state" }
+        state = SessionState.RUNNING
+    }
+
+    /** RUNNING/STARTING -> STOPPING (returns true); STOPPING/STOPPED rejected. */
+    fun onStopRequest(): Boolean = when (state) {
+        SessionState.RUNNING, SessionState.STARTING -> {
+            state = SessionState.STOPPING
+            true
+        }
+        else -> false
+    }
+
+    /** STOPPING/FAILED -> STOPPED (convergence after cleanup). */
+    fun onStopped() {
+        state = SessionState.STOPPED
+    }
+
+    /** any -> FAILED. */
+    fun onFailure() {
+        state = SessionState.FAILED
+    }
+}

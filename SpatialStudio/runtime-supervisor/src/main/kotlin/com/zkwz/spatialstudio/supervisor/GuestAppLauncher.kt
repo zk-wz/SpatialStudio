@@ -1,0 +1,227 @@
+package com.zkwz.spatialstudio.supervisor
+
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.runtime.api.LaunchId
+
+
+/**
+ * Guest application launcher: starts Wayland clients inside the PRoot session.
+ * Each [launchTerminal] / [launchApp] call allocates a new launchId (Phase 6:
+ * multiple foot windows).
+ */
+
+/** Launch-level guest identity constants (single PRoot session, dual identity). */
+object GuestIdentity {
+    const val USER_UID = 1000
+    const val USER_GID = 1000
+    const val GPU_VK_ICD = "/opt/spatial-gpu/share/vulkan/icd.d/spatial_freedreno.json"
+    const val GPU_EGL_VENDOR = "/opt/spatial-gpu/share/glvnd/egl_vendor.d/50_spatial.json"
+}
+
+class GuestAppLauncher(
+    private val supervisor: RuntimeSupervisor,
+) {
+
+    /**
+     * Whether any foot process is currently in the guest registry.
+     * Launch is NOT single-flight: every click allocates a new launchId.
+     */
+    val isTerminalRunning: Boolean
+        get() = supervisor.guests.value.any { it.argv.firstOrNull() == "/usr/bin/foot" }
+
+    private val waylandEnv = mapOf(
+        "WAYLAND_DISPLAY" to "wayland-0",
+        "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
+        "XDG_SESSION_TYPE" to "wayland",
+        "PULSE_SERVER" to "unix:/run/spatialdesktop/pulse.sock",
+        "GDK_BACKEND" to "wayland",
+        "QT_QPA_PLATFORM" to "wayland",
+        "SDL_VIDEODRIVER" to "wayland",
+        "ELECTRON_OZONE_PLATFORM_HINT" to "wayland",
+        "MOZ_ENABLE_WAYLAND" to "1",
+        // Terminal children (mpv, GTK, …) inherit this. Without the ICD
+        // path, Mesa Zink fails VkCreateInstance (INCOMPATIBLE_DRIVER) and
+        // players fall through to SDL software GL.
+        "VK_DRIVER_FILES" to GuestIdentity.GPU_VK_ICD,
+        "__EGL_VENDOR_LIBRARY_FILENAMES" to GuestIdentity.GPU_EGL_VENDOR,
+        // Phase 4.2 proved this exact dispatch through the fd-less Kopper
+        // patch. Without it, Chromium/GTK may select Arch's system Mesa and
+        // fail in dri2_setup_device before reaching Turnip.
+        "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
+    )
+
+    /** Launches a new foot window. Always a fresh launchId. */
+    suspend fun launchTerminal(): LaunchId? {
+        return launchArgv(
+            argv = listOf("/usr/bin/foot", "--app-id=com.zkwz.spatialstudio.terminal"),
+            env = waylandEnv,
+            uid = GuestIdentity.USER_UID,
+            gid = GuestIdentity.USER_GID,
+        )
+    }
+
+    /** Launch a catalog entry as uid 1000. XWayland-required entries are refused. */
+    suspend fun launchApp(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchId? {
+        if (argv.isEmpty()) return null
+        return launchArgv(
+            argv = argv,
+            env = waylandEnv + extraEnv,
+            uid = GuestIdentity.USER_UID,
+            gid = GuestIdentity.USER_GID,
+        )
+    }
+
+    /** Root sidecars: PackageService + PulseAudio pipe-sink. Idempotent by argv0. */
+    suspend fun ensureSidecars() {
+        val guests = supervisor.guests.value
+        if (guests.none { it.argv.firstOrNull() == "/usr/local/bin/package-service" }) {
+            launchArgv(
+                argv = listOf("/usr/local/bin/package-service", "/run/spatialdesktop/package.sock"),
+                env = emptyMap(),
+                uid = null,
+                gid = null,
+            )
+        }
+        if (guests.none { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }) {
+            launchArgv(
+                argv = listOf(
+                    "/usr/bin/pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1",
+                    "-F", "/etc/spatialdesktop/pulse.pa",
+                ),
+                env = mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
+                uid = GuestIdentity.USER_UID,
+                gid = GuestIdentity.USER_GID,
+            )
+        }
+    }
+
+    private suspend fun launchArgv(
+        argv: List<String>,
+        env: Map<String, String>,
+        uid: Int?,
+        gid: Int?,
+    ): LaunchId? {
+        return try {
+            val outcome = supervisor.launchCommand(
+                argv = argv,
+                env = env,
+                uid = uid,
+                gid = gid,
+                timeoutMs = 3_000,
+            )
+            when (outcome) {
+                is LaunchOutcome.TimedOut -> {
+                    StructuredLog.event(
+                        LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                        result = "ok", fields = mapOf("argv0" to (argv.firstOrNull() ?: "")),
+                    )
+                    outcome.launchId
+                }
+                else -> {
+                    StructuredLog.event(
+                        LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                        result = "error",
+                        errorCode = com.zkwz.spatialstudio.runtime.api.ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                        fields = mapOf("outcome" to outcome.javaClass.simpleName, "argv0" to (argv.firstOrNull() ?: "")),
+                    )
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /** Escalated kill for the running terminal launch. */
+    suspend fun stopTerminal(launchId: LaunchId): Boolean {
+        return supervisor.stopLaunch(launchId)
+    }
+
+    @Volatile
+    private var activeProbeLaunchId: LaunchId? = null
+
+    /**
+     * GPU probe launcher (Phase 4 gates): guest-vk-probe (G3-A) or
+     * guest-egl-probe (G3-B). GPU env dispatch via ICD/vendor JSON files only;
+     * no LD_LIBRARY_PATH (zero guest pollution). Single-flight by launch
+     * liveness: a previous probe that already exited does not block a new one.
+     */
+    suspend fun launchGpuProbe(probe: String, mode: String, color: String?): LaunchId? {
+        if (probe != "vk" && probe != "egl") return null
+        activeProbeLaunchId?.let { prev ->
+            val stillRunning = supervisor.guests.value.any { it.launchId == prev }
+            if (stillRunning) return null
+        }
+        val binary = if (probe == "vk") "/usr/local/bin/guest-vk-probe" else "/usr/local/bin/guest-egl-probe"
+        val argv = buildList {
+            add(binary)
+            add(mode)
+            color?.split(",")?.take(3)?.forEach { add(it) }
+        }
+        val env = mapOf(
+            "WAYLAND_DISPLAY" to "wayland-0",
+            "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
+            "VK_DRIVER_FILES" to GuestIdentity.GPU_VK_ICD,
+            "__EGL_VENDOR_LIBRARY_FILENAMES" to GuestIdentity.GPU_EGL_VENDOR,
+        ) + if (probe == "egl") mapOf("MESA_LOADER_DRIVER_OVERRIDE" to "zink") else emptyMap()
+        return try {
+            val outcome = supervisor.launchCommand(argv = argv, env = env, timeoutMs = 3_000)
+            when (outcome) {
+                is LaunchOutcome.TimedOut -> {
+                    activeProbeLaunchId = outcome.launchId
+                    StructuredLog.event(
+                        LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                        result = "ok", fields = mapOf("argv0" to binary, "probe" to probe, "mode" to mode),
+                    )
+                    outcome.launchId
+                }
+                else -> {
+                    StructuredLog.event(
+                        LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                        result = "error",
+                        errorCode = com.zkwz.spatialstudio.runtime.api.ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                        fields = mapOf("outcome" to outcome.javaClass.simpleName, "probe" to probe),
+                    )
+                    null
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Real-app evidence launcher (non-blocking Gate support): vkcube or
+     * gtk4-demo with the same GPU dispatch env.
+     */
+    suspend fun launchRealApp(app: String): LaunchId? {
+        val binary = when (app) {
+            "vkcube" -> "/usr/bin/vkcube"
+            "gtk4-demo" -> "/usr/bin/gtk4-demo"
+            else -> return null
+        }
+        val env = mapOf(
+            "WAYLAND_DISPLAY" to "wayland-0",
+            "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
+            "VK_DRIVER_FILES" to GuestIdentity.GPU_VK_ICD,
+            "__EGL_VENDOR_LIBRARY_FILENAMES" to GuestIdentity.GPU_EGL_VENDOR,
+            "MESA_LOADER_DRIVER_OVERRIDE" to "zink",
+            "GSK_DEBUG" to "renderer",
+        )
+        val outcome = supervisor.launchCommand(argv = listOf(binary), env = env, timeoutMs = 3_000)
+        return when (outcome) {
+            is LaunchOutcome.TimedOut -> {
+                StructuredLog.event(
+                    LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                    result = "ok", fields = mapOf("argv0" to binary),
+                )
+                outcome.launchId
+            }
+            else -> null
+        }
+    }
+
+}
