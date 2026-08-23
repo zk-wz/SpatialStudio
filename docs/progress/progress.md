@@ -2,24 +2,27 @@
 
 > 更新时间：2026-08-24
 
-- 当前阶段：**Phase 6 MPV 定向收敛**。raw dmabuf 行/列哈希和完整
-  1920×1080 surface 几何已排除单行拉伸、viewport 和 output enter；后者候选
-  经用户复测无效后已撤回。按需还原 handoff 时序后，回归点确认为
-  MPV 从正常但很卡的 SDL/OpenGL 回退切到 Turnip Wayland WSI/dma-buf L1。
-  当前候选仅对 MPV 启用 Mesa software WSI：保留 Turnip/Vulkan 渲染，以
-  `wl_shm` 提交最终帧，不影响 Chromium。全量 Debug 438 tasks、全部
-  JVM/Rust 单测、JNI/arm64/16K Gate 已通过并覆盖安装 Debug；按用户
-  要求未跑 smoke，未自动启动 Linux session/MPV。
+- 当前阶段：**Phase 6 host 视频播放器产品化与剩余体验 Gate**。正式
+  `:media-bridge` 已接入应用中心和独立 PICO WindowContainer：从 app-private
+  Linux home 以只读 FD 交给 Android `MediaPlayer`，使用 QTI HEVC 硬解、Android
+  音频与版本 1 控制接口。固定 1920×1080@60 HEVC 的最终 Debug Gate 已自动证明
+  实际 Surface 帧与同时间点 reference 一致、动态画面、强制 destroy/create 后继续
+  出图/续播，以及 Linux checker 窗口共存；修复后两次 60 秒稳态为 3810～4279 帧、零丢帧，
+  Surface P05 59.67 fps/中位 60.00 fps、音频 underrun 0。guest mpv L0 仍只作
+  兼容/诊断路径，不能承担 1080p60 性能承诺。
 - Phase 5 完成（G5 Debug smoke 闭合）。证据见
   `docs/research/device-validation-phase5.md`。
 - Phase 4 已完成：G3-A/G3-B 在 L1 通过，G4=L2 闭死。
 
 ## 下一步
 
-1. **用户复测同一 MPV 视频**：首先确认竖线是否消失，其次记录卡顿/
-   掉帧体感。滚动、Shift+方向和 Chromium 噪音暂不处理。
-2. **MediaCodec 最小真机 Gate**：QTI AVC/HEVC decoder→PICO Surface；通过后
-   才落 host `media-bridge`，不尝试 guest `/dev/video*` dirty work。
+1. **补齐播放器剩余体验 Gate**：佩戴头显（或遮挡接近传感器）运行长时间热稳态，
+   再补字幕/不支持格式的可解释回退，以及头显目视清晰度与声画同步。60 秒自动 Gate
+   已覆盖视频 Surface 像素/reference、重建、Linux checker 共存、帧率与音频；5 分钟
+   无人佩戴样本被 PICO `no_eye_and_psensor_far` 有序休眠中断，因此长稳仍未证明。
+2. **冻结 guest→host 媒体请求边界**：当前版本 1 控制接口覆盖
+   play/pause/seek/volume/close，应用中心从 Linux home 扫描后启动；后续若允许 guest
+   主动请求，必须使用受控 FD/版本化 IPC，不传未压缩 RGBA，也不暴露任意 shell。
 3. **Release 由用户测**（agent 不代跑）：见
    `docs/research/device-validation-phase6.md`。Debug↔Release 换装需卸载重装。
 4. **性能基线真机采集**：在 Linux 运行时页部署套件，终端完成一次显式安装后，
@@ -32,6 +35,31 @@
    popup、焦点或 LibreOffice 环境变量。
 
 ## 近期决策
+
+- **正式 HEVC 播放器 Gate 收敛（2026-08-24）**：在 Debug AVC 最小 Gate 后新增
+  独立 `:media-bridge`、产品 `MediaPlayerActivity` 和应用中心 Linux home 视频入口。
+  固定 hash 的 HEVC 1920×1080@60/AAC 流经 `c2.qti.hevc.decoder` 与
+  `c2.android.aac.decoder` 直接输出 PICO Surface/Android audio。控制会话与无 seek
+  的 60 秒性能会话隔离，避免把 seek flush 误算稳态 drop；最终连续两轮分别为
+  3552/3551 帧、均零丢帧，P05 59.67 fps、中位 60.00 fps、underrun 0。过程中保留了
+  样本实际 600.05 秒导致超时、暂停日志误匹配、硬链接被 SELinux 拒绝和 `stop()`
+  使 vendor 终态指标偶发缺字段等失败证据；最终释放前读取 live metrics、以
+  `dumpsys media.metrics` 的新会话终态作 2% Gate。后续又以 PixelCopy+reference
+  自动证明非黑帧/非条纹且动态变化，强制 Surface generation 1→2、destroy 0→1 后
+  继续出图/续播，并保持 Linux checker readback hash 不变。修复后两次稳态终态
+  3810～4279 帧、零丢帧，
+  P05 59.67 fps、underrun 0。一次 5 分钟无人佩戴样本在约 75 秒后命中 PICO
+  `fallback_sleep source=no_eye_and_psensor_far`，不是播放器或热失稳；不能用 shell
+  修改受保护的 factory-test 属性，故佩戴条件下长稳、字幕、Release 与头显最终画面
+  仍未证明。
+
+- **视频 1080p60 路线收敛（2026-08-24）**：固定 hash 的 30 秒 AVC 测试流在
+  guest mpv L0 路径最终为 19.30% VO drop、45.59 host fps，而 decode-only 达
+  509 fps；两种 host pacing 候选均无收益并已撤回，停止继续微调软件提交链。
+  同一输入直接由 `c2.qti.avc.decoder` 输出到 PICO Surface，连续四次均渲染
+  1800/1800 帧、60.000 fps、零丢帧，首帧 239～290 ms。该轮只证明最小硬解
+  Surface；正式 `media-bridge`、音频/控制、HEVC 1080p、Surface 重建和 Linux checker
+  共存已由上一项后续补证，字幕、佩戴长稳、Release 和头显目视仍未证明。
 
 - **Calc 填充柄最终根因闭环（2026-08-24）**：最后一次失败现场再次证明实体 release、
   grab、focus 全部闭合，但 release 后 Calc 不再 commit；严格静止坐标对照也纠正了此前

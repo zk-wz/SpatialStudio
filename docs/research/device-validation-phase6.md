@@ -128,6 +128,174 @@
   [mpv manual](https://mpv.io/manual/stable/)（`hwdec=mediacodec` 只在 Android
   `gpu-context=android`/`mediacodec_embed` 可用，后者无字幕/OSC）。
 
+- **固定视频自动化矩阵与 MediaCodec Gate**（2026-08-24）。本轮先定义问题和停止线：
+  同一条 1920×1080@60 AVC 流必须区分解码、guest→host 传输和 PICO Surface 呈现；
+  只有真实渲染帧达到 60 fps 且零丢帧才算性能 Gate，通过硬解最小 Gate 后停止继续
+  微调 guest 全帧软件提交链。测试输入固定为 Git commit URL、大小和 SHA-256：
+  `big-buck-bunny-1080p60-h264.mp4` 为 14,423,025 bytes、
+  `badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6`；另以
+  1280×720@30 HEVC、SHA-256
+  `f110da4f156dde1c5fcf38895109568660b6464aa9c33d3c042d2470e2a9c364`
+  作 guest 控制组。自动化会校验 hash/元数据、唤醒头显、运行 playback 与
+  decode-only、采集 mpv/host/PRoot 指标并生成 Markdown；ADB 自动探测 PICO
+  Connect 使用的 5038 端口。
+
+  **失败现象与排查路径**：首个下载样本文件名写 1080p、实际只有 720p，已弃用并
+  删除；一次头显睡眠导致无 PICO Surface，该轮数据作废。固定输入的最终 mpv 证据
+  位于 `tmp/video-playback-20260824-050742/report.md`：`gpu-next` + Turnip、
+  `hwdec=no`、Mesa software WSI→L0 路径创建 1456 个 host frame，但 VO drop
+  346/1793（19.30%），host present 45.59 fps、frame interval P95 31 ms；host
+  render P50/P95 仅 2/4 ms，mpv 最大 CPU 73.3%，估算全帧 RGBA 上传
+  360.7 MiB/s。相同 AVC 的 decode-only 为 509 fps（目标的 8.48 倍）、decoder
+  drop=0，排除 CPU 解码为主瓶颈。720p30 HEVC 控制组零 drop 但 host 仅
+  25.08 fps，同样指向 frame callback/present pacing。两种 host frame deadline
+  候选使 AVC drop 反而落在 23.7%～29.0%，均已完整撤回；未留下产品代码改动。
+
+  **修复与已验证**：新增 Debug-only `MediaCodecProbeActivity`，用
+  `MediaExtractor`/`MediaCodec` 把同一 app-private AVC 文件直接输出到独立 PICO
+  WindowContainer 的 Surface，并以 `OnFrameRenderedListener` 记录真实 render
+  callback；不是只枚举 codec。`tmp/mediacodec-gate-20260824-045520/report.md` 与
+  `tmp/mediacodec-gate-20260824-045624/report.md` 两轮均使用
+  `c2.qti.avc.decoder`，input/output/rendered 均为 1800/1800/1800、drop=0、
+  60.000 fps、interval P95 16.667 ms，首帧分别为 290 ms 和 239 ms；每轮关闭后
+  都收到 `container_closed`，没有遗留 Activity。最终 APK 又以严格的
+  “全部 input=output=rendered、零 drop、≥59.5 fps、interval P95≤18 ms”判据运行，
+  `tmp/mediacodec-gate-20260824-051228/report.md` 为 1800/1800/1800、
+  60.000 fps、P95 16.667 ms、首帧 241 ms；加入私有路径校验和失败清理后，
+  `tmp/mediacodec-gate-20260824-051510/report.md` 第四轮仍为 1800/1800/1800、
+  60.000 fps、P95 16.667 ms、首帧 250 ms。由此证明绕开未压缩
+  Wayland/RGBA 传输后，同设备、同输入可达到 1080p60。
+
+  Debug 全量 Linux 构建通过 451 个 tasks、全部 JVM/Rust 单测、27/27 JNI、
+  Android arm64/16K/APK/模块边界 Gate；补充的 spatial-window-host/diagnostics
+  定向单测也通过。Phase 3 smoke 的旧脚本依赖隐式 readback，首次因此误报；现改为
+  每次 hash/orientation 前显式 `READBACK`，并在启动和 guest 命令前唤醒设备，最终
+  `tmp/smoke-phase3-20260824-050438` 全绿。Debug 为同签名覆盖安装，未清 app data、
+  rootfs 或 Linux home；测试媒体已从 app-private 和 `/data/local/tmp` 清除。
+
+  **当时未证明 / 后续处理**：这个 AVC 最小 Gate 本身没有音频、播放控制、字幕、正式
+  媒体入口，也没有验证 HEVC 1080p，不能单独写成产品 `media-bridge` 已完成；HEVC、
+  音频、控制、正式产品容器、Surface 重建和 Linux checker 共存已由下一项补证；
+  Release、佩戴长稳与头显目视仍未证明。PICO Shared Space 下 ADB screencap 返回
+  `Capturing failed`，自动数值
+  证据无法证明头显中无竖线、清晰度或主观声画同步。上游依据：
+  [MediaCodec Surface 输出](https://developer.android.com/reference/android/media/MediaCodec)、
+  [MediaExtractor](https://developer.android.com/reference/android/media/MediaExtractor)、
+  [Android codec 性能点](https://developer.android.com/media/optimize/performance/codec)、
+  [mpv stable manual](https://mpv.io/manual/stable/)。
+
+- **正式 `media-bridge` 与 HEVC/AAC 产品 Gate**（2026-08-24）。用户提供的历史终端
+  记录先固定了回归事实与停止线：旧 `wizdomiot.mp4` 是 HEVC 1920×1080@60 + AAC，
+  播放到 47 秒已有 812 dropped、A-V 0.073 秒和 audio underrun；当时链路为
+  HEVC CPU decode→Turnip→Mesa GPU→`wl_shm`→host GLES upload→PICO Surface。
+  软件路线只要 drop 超过 2% 就停止微调，产品目标改为压缩媒体直接进入 Android
+  QTI decoder/Surface，并补 play/pause/seek/volume/close。该历史文件已不在设备，
+  所以本轮使用公开固定输入
+  [Blender Big Buck Bunny HEVC 1080p60](https://lafibre.info/videos/test/201411_blender_big_buck_bunny_60fps_1080p_hevc.mp4)：
+  146,712,947 bytes、SHA-256
+  `5085020de4cb74f9955cc6ba38f1eaea98511f4bd650c8f7f97abd92c47a5b58`，实际元数据为
+  HEVC 1920×1080@60、AAC 48 kHz stereo。来源页面把它描述为 60 秒，但容器实际
+  duration 是 600.05 秒；首轮 85 秒 deadline 因而失败，证据在
+  `tmp/mediacodec-gate-20260824-052032/report.md`。自动 Gate 随后增加显式
+  `max_duration_us`，不再根据网页描述猜时长；
+  `tmp/mediacodec-gate-20260824-052330/report.md` 的 QTI HEVC 直通结果为
+  input/output/rendered 3600/3600/3600、drop 0、60.000 fps、P95 16.667 ms、首帧
+  255 ms，decoder 为 `c2.qti.hevc.decoder`。
+
+  产品修复不是继续修改 guest compositor。新增独立 Gradle `:media-bridge`：
+  `MediaLibrary` 只扫描调用者给出的 Linux home、拒绝越界和 symlink，稳定 media ID
+  由相对路径生成；`FrameworkMediaController` 在单 Looper 上用 Android framework
+  `MediaPlayer` 从 app-private 只读 FD 解复用/解码，直接绑定 PICO 容器的
+  `Surface`，并管理 audio focus、Surface attach/detach 与幂等 release。版本 1 控制
+  接口覆盖 play/pause/seek/volume/close。产品 `MediaPlayerActivity`、`media-player`
+  WindowContainer 与应用中心“视频播放器/硬解播放”入口均在 main/release 源集；只有
+  自动打开和控制广播在 debug 源集。日志只记录 media ID、文件名、codec/mime、位置和
+  指标，不记录完整私有路径或媒体内容。选用 framework API 的依据为 Android 官方
+  [MediaPlayer](https://developer.android.com/reference/android/media/MediaPlayer)、
+  [metrics constants](https://developer.android.com/reference/android/media/MediaPlayer.MetricsConstants.html)
+  与[状态/资源管理](https://developer.android.com/media/platform/mediaplayer/state-resources)。
+
+  **失败现象、排查与修复**：第一轮产品报告
+  `tmp/media-player-20260824-053200/report.md` 把 prepare 阶段的旧 `PAUSED@0` 当成
+  pause 响应，实际结构化日志已有稳定 `PAUSED@10771`；脚本改为只接受位置 ≥1 秒的
+  新事件。活动中的 `MediaPlayer.getMetrics()` 在该 vendor 只给 codec/mime/playingMs，
+  frames/drop 为 -1，因此 2% 判据改用播放器释放后 `dumpsys media.metrics` 的同 UID
+  最新 NuPlayer 终态，音频用 `AUDIO_CONTENT_TYPE_MOVIE` AudioTrack 终态。首次修正
+  `tmp/media-player-20260824-053835/report.md` 又因包信息实际字段是 `appId` 而非
+  `userId` 漏匹配；已兼容两者。控制会话 seek 会固定 flush 约 140～148 个排队帧，若把
+  它与 60 秒稳态混算可出现 3.38% 假失败，故控制会话和全新无 seek 性能会话严格隔离，
+  不抬高 2% 阈值。Android app sandbox/SELinux 还拒绝测试文件 hardlink，脚本改为两份
+  临时 copy 并在 finally 全删。重复 Gate
+  `tmp/media-player-20260824-054419/report.md` 发现 release 前主动 `stop()` 会让 vendor
+  NuPlayer 终态偶发只剩 duration/playingMs、缺 codec/frame/drop；产品改为先取 live
+  codec metrics 后直接 release，系统终态解析也始终选择最新会话而非回退旧记录。
+
+  扩展画面/生命周期 Gate 又留下四条失败链。第一轮集成在约 60 秒后由普通
+  `screen_off_timeout` 关闭显示，脚本因此把 timeout 临时设为 30 分钟、充电 stay-on
+  设为 7，并在 `finally` 原样恢复；不把改动留给用户。第二轮发现 Activity ticker
+  可能早于首个 Surface/controller 启动，旧实现遇到 null 就永久退出；现改为 release
+  前始终重调度。第三轮发现 API 36/PICO vendor 的 `PersistableBundle` 把 frames/drop
+  作为 `Long`，旧 `getInt` 产生 type warning 和 -1；现统一按 `Number` 读取。第四轮
+  `tmp/media-player-20260824-062705/report.md` 尝试 300 秒无人佩戴播放：终点
+  PixelCopy 仍是正确画面、Linux checker hash 未变，但只取得 75 个 Surface FPS 样本、
+  一次 destroy 和 5140 audio underrun，Gate 正确失败。logcat 在 06:33:13 明确记录
+  `fallback_sleep action=fire_sleep source=no_eye_and_psensor_far` 与
+  `sleep reason=psensor`；当时 `sys.pxr.hmd.wear_status=far`，并非 thermal 或播放器
+  自行停止。`pvr.factorytest.never.sleep` 是受保护属性，shell `setprop` 被拒绝，通用
+  `cmd power` 也不能覆盖 PICO wear policy。因此无人佩戴 5 分钟样本不构成长稳证据，
+  后续必须由用户佩戴头显或物理遮挡接近传感器复跑，禁止放松断言。
+
+  **最终已验证**：`tmp/media-player-20260824-054657/report.md` 与
+  `tmp/media-player-20260824-054905/report.md` 是修复后的两次独立最终重复。两轮 pause
+  位置稳定、seek 到 30 秒、0.35 音量、resume、close 均通过；视频均为
+  `c2.qti.hevc.decoder` / `video/hevc`，音频均为 `c2.android.aac.decoder` /
+  `audio/mp4a-latm`。无 seek 的 60 秒稳态分别得到 3552/3551 frames、drop 0
+  （0.000%）、playingMs 66049/65790；PICO Surface FPS 样本 62/61，P05 均 59.67、
+  median 均 60.00；AudioTrack underrunFrames 均 0，结构化状态没有 ERROR。每轮关闭后
+  两份 app-private 测试媒体和 `/data/local/tmp` staging 均清除。没有发生签名冲突或
+  数据重置，原 rootfs/Linux home 保留。定向 Gradle 209 tasks 通过；完整 Linux Debug
+  Gate 508 tasks 通过；最终 `tmp/smoke-phase3-20260824-055122/report.txt` 的 rootfs、
+  compositor、Adreno EGL、输入、toplevel、关闭与 readback 全绿。
+
+  画面与生命周期扩展 Gate 以 Android 官方
+  [PixelCopy](https://developer.android.com/reference/android/view/PixelCopy) 读取暂停态
+  `SurfaceView` 的实际 1920×1080 帧，再用
+  `MediaMetadataRetriever` 解出同位置 reference；只记录 96×54 采样的 hash、色数、
+  行列变化、luma correlation 与 RGB MAE，PNG 仅暂存在 app cache 和本轮项目内
+  `tmp/`，不进入 JSONL。强制重建遵循官方
+  [SurfaceHolder.Callback](https://developer.android.com/reference/android/view/SurfaceHolder.Callback)
+  生命周期，要求 generation、destroy 计数和播放位置同时前进。三个通过报告分别为：
+  `tmp/media-player-20260824-061350/report.md`（画面/reference、动态 hash、重建和
+  60 秒稳态）、`tmp/media-player-20260824-062326/report.md`（首次加入 Linux checker
+  共存）以及修完 ticker/指标类型后的两次最终重复
+  `tmp/media-player-20260824-063632/report.md`、
+  `tmp/media-player-20260824-064333/report.md`。前一轮首帧/第二帧 correlation 为
+  0.998465/0.990801，hash 不同；Surface generation 1→2、destroy 0→1，位置
+  36260→40250 ms；重建后 correlation 0.973845，继续播放。全新稳态末帧位置
+  65071 ms、correlation 0.956703、RGB MAE 15.946；`c2.qti.hevc.decoder` 终态
+  4279 frames/drop 0/playing 72519 ms，61 个 Surface 样本 P05 59.67、median 60.00，
+  AudioTrack underrun 0，稳态意外 destroy 0。Linux checker 初末 readback hash 均为
+  `4044490721491733215`，期间有 3 次 frame_presented，证明同一 Smithay session 的
+  Linux 空间窗口未被 host 视频播放破坏。测试前后 `screen_off_timeout` 为
+  60000→1800000→60000，stay-on 为 0→7→0；无签名冲突、无 app 数据/rootfs/home
+  重置，设备 cache/staging 已清理，持久演示视频保留。后一轮再次得到画面/reference、
+  dynamic hash、generation 1→2/destroy 0→1、Linux checker 同 hash、61 个 FPS 样本
+  P05 59.67/median 60.00、3810 frames/drop 0/playing 70649 ms 和 underrun 0，证明修复
+  结果可重复。代码定稿后完整 `./scripts/build-linux.sh --skip-bootstrap` 再次通过 508 个
+  Gradle tasks、全部 JVM/Rust 单测、27/27 JNI、arm64/16K/APK 与模块边界 Gate；新 APK
+  同签名覆盖安装，没有数据重置。最终
+  `tmp/smoke-phase3-20260824-064849/report.txt` 的 rootfs、compositor、Adreno EGL、
+  输入、checker 映射/方向、host close 与固色 readback 全绿。
+
+  **未证明 / 未解决**：当前产品第一版没有字幕、滤镜、自动 unsupported-format fallback
+  或 guest 主动发起的受控 FD IPC。Surface destroy/recreate 和一个 Linux checker
+  共存窗口已经真机证明，但其它高质量 PICO 窗口、多 Linux 动态窗口以及佩戴条件下
+  5 分钟以上热稳态尚未运行；复跑命令为
+  `./scripts/test-media-player-linux.sh --skip-build -- -AdbServerPort 5038 -SteadyPlaybackSeconds 300`，
+  运行期间必须佩戴头显或遮挡接近传感器。PixelCopy 证明 decoder 交给该 Android
+  Surface 的源像素正确，不能越过 PICO compositor 证明头显最终 transform 后的色彩、
+  清晰度、无竖线及主观声画同步；这些项目以及 Release 均留给用户目视，不能写成已验证。
+
 - **Chromium/Electron 默认走 X11 且必须 `--no-sandbox`**（2026-08-19）。
   缺 `XDG_SESSION_TYPE=wayland` 时 Ozone 不当成 Wayland session；PRoot 假
   uid + 无可用 user namespace/setuid，sandbox 无法在内核里落地（不能靠改
@@ -718,7 +886,10 @@
   ```
 
   现有 smoke 的 Release 分支只断言 dumpsys：无 probe receiver、非
-  DEBUGGABLE。头显目视：主窗四视图、终端可反复开、IME/剪贴板/音频。
+  DEBUGGABLE。头显目视：主窗四视图、终端可反复开、IME/剪贴板/通用 Linux 音频；
+  在 Linux home 放入受支持的 HEVC/AVC MP4，应用中心“视频播放器”刷新后点“硬解播放”，
+  核对无竖线/花屏、清晰度、声音、声画同步、暂停、30 秒跳转、音量、恢复与关闭。
+  现有 Release 静态 smoke 不会自动播放视频，也不会覆盖这些目视断言。
 
 ## 清理
 

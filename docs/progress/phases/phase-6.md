@@ -1,8 +1,10 @@
 # Phase 6：应用中心、包管理与桌面集成
 
 > **状态（2026-08-22）**：代码已落地（6A–6F）。离线 guest-base overlay、四视图应用中心、
-> PackageService、Android IME、文本剪贴板、Pulse→AudioTrack。Debug overlay 与性能基线
-> 部署/安装/计算/I/O/图形 smoke 已通过；IME/音频等未证明项见
+> PackageService、Android IME、文本剪贴板、Pulse→AudioTrack、host `media-bridge`。
+> Debug overlay 与性能基线部署/安装/计算/I/O/图形 smoke 已通过；HEVC/AAC 1080p60
+> 产品播放器的画面/reference、Surface 重建、Linux checker 共存与 60 秒性能 Gate
+> 已通过，IME/通用音频/佩戴长稳等未证明项见
 > `docs/research/device-validation-phase6.md`（未证明项）。详细实现见
 > `docs/research/phase6-desktop-integration.md`。
 
@@ -133,6 +135,17 @@
   记录 decoder 名、首帧、掉帧、Surface 重建和与 Linux 窗口共存。通过后才落
   `media-bridge`（host Android libmpv/MediaCodec + 结构化 guest 控制）；禁止把
   `/dev/video*`、VAAPI 假适配或未压缩 RGBA IPC 当产品硬解。
+  2026-08-24 AVC 1920×1080@60 Debug Gate 已连续四轮达到 1800/1800 帧、
+  60.000 fps、零丢帧。随后正式 `:media-bridge` 以 Android framework
+  `MediaPlayer` 落地第一版产品链：app-private Linux home 只读 FD、版本 1
+  play/pause/seek/volume/close、Android audio focus、独立 PICO 视频容器及应用中心
+  扫描入口。固定 HEVC 1920×1080@60/AAC 的两次初始 60 秒 Debug Gate 均由
+  `c2.qti.hevc.decoder` 输出，3551～3552 帧、零丢帧、Surface P05 59.67 fps、
+  中位 60.00 fps、AudioTrack underrun 0；扩展 Gate 又证明实际 Surface 动态画面与
+  reference 一致、generation 1→2/destroy 0→1 后继续出图/续播、Linux checker
+  readback 共存，修复后两次终态 3810～4279 帧、零丢帧。字幕、不支持格式回退、
+  佩戴条件下长稳、
+  Release 和头显目视仍待补齐。
 
 ### 14. 可移植性能基线
 
@@ -166,6 +179,11 @@
 - mpv 1080p 连续帧不冻结/色条；若软解不达标，MediaCodec Gate 在同一 PICO
   Surface 上证明硬解，而不是只枚举 codec 名称。Chromium `chrome://gpu`
   renderer 为项目 Zink/Turnip，持续滚动/点击不在首轮 swapchain 后冻结。
+  当前固定 AVC 流已证明 mpv L0 正确性回退只有 45.59 host fps、19.30% VO drop，
+  decode-only 仍有 8.48× 实时余量；AVC 最小 MediaCodec Gate 与正式 HEVC 产品
+  播放器 Gate 均已通过。产品 Gate 已覆盖音频、基本控制、真实帧/reference、Surface
+  重建和 Linux checker 共存，但没有字幕、佩戴条件下长稳、Release 或头显最终画面，
+  不能扩大为所有媒体格式/完整播放器验收。
 
 ## 退出条件
 

@@ -424,6 +424,7 @@ dependencies {
     implementation(project(":app-catalog"))
     implementation(project(":package-manager"))
     implementation(project(":benchmark-kit"))
+    implementation(project(":media-bridge"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)

@@ -20,6 +20,7 @@ enum class Component(val id: String) {
     RUNTIME_SUPERVISOR("runtime_supervisor"),
     GUEST_INIT("guest_init"),
     BUFFER_BRIDGE("buffer_bridge"),
+    MEDIA_BRIDGE("media_bridge"),
 }
 
 /**
@@ -64,4 +65,11 @@ object Events {
     const val POINTER_DISPATCH = "pointer_dispatch"
     const val POINTER_BUTTON_ROUTE = "pointer_button_route"
     const val HOST_VK_PROBE = "host_vk_probe"
+    const val MEDIA_CODEC_PROBE_START = "media_codec_probe_start"
+    const val MEDIA_CODEC_PROBE_RESULT = "media_codec_probe_result"
+    const val MEDIA_PLAYBACK_STATE = "media_playback_state"
+    const val MEDIA_PLAYBACK_CONTROL = "media_playback_control"
+    const val MEDIA_PLAYBACK_METRICS = "media_playback_metrics"
+    const val MEDIA_FRAME_PROBE = "media_frame_probe"
+    const val MEDIA_SURFACE_LIFECYCLE = "media_surface_lifecycle"
 }

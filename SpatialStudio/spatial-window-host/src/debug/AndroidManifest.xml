@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <activity
+            android:name="com.zkwz.spatialstudio.windowhost.MediaCodecProbeActivity"
+            android:exported="false"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
         <receiver
             android:name="com.zkwz.spatialstudio.windowhost.DevProbeReceiver"
             android:exported="true">
@@ -9,6 +13,11 @@
                 <action android:name="com.zkwz.spatialstudio.action.OPEN_TEST_WINDOW" />
                 <action android:name="com.zkwz.spatialstudio.action.CLOSE_TEST_WINDOW" />
                 <action android:name="com.zkwz.spatialstudio.action.RESTORE_WINDOW" />
+                <action android:name="com.zkwz.spatialstudio.action.OPEN_MEDIA_CODEC_PROBE" />
+                <action android:name="com.zkwz.spatialstudio.action.CLOSE_MEDIA_CODEC_PROBE" />
+                <action android:name="com.zkwz.spatialstudio.action.OPEN_MEDIA_PLAYER" />
+                <action android:name="com.zkwz.spatialstudio.action.CONTROL_MEDIA_PLAYER" />
+                <action android:name="com.zkwz.spatialstudio.action.CLOSE_MEDIA_PLAYER" />
             </intent-filter>
         </receiver>
     </application>

@@ -4,6 +4,8 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.content.Context
 import android.os.Bundle
+import com.zkwz.spatialstudio.media.MediaCommand
+import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
 import com.pico.spatial.core.container.SpatialContainerManager
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
@@ -24,6 +26,7 @@ class SpatialWindowHost(
     val registry: WindowContainerRegistry,
     private val sessionId: SessionId,
 ) {
+    private val mediaControls = java.util.concurrent.ConcurrentHashMap<WindowId, MediaWindowEndpoint>()
 
     init {
         // host-side container closes (user button / close API / open failure)
@@ -80,6 +83,102 @@ class SpatialWindowHost(
             windowId
         }
     }
+
+    /** Opens the Debug-only direct MediaCodec-to-PICO-Surface Gate window. */
+    fun openMediaCodecProbe(mediaPath: String, runId: String, maxDurationUs: Long = 0L): WindowId {
+        val windowId = Ids.newWindowId()
+        val spec = WindowContainerSpecs.MEDIA_CODEC_PROBE
+        val tag = containerTag(sessionId.raw, windowId.raw)
+        registry.onOpenRequested(windowId, spec.containerName, tag, PARENT_ID_MAIN)
+        val bundle = Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
+            putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
+            putString(BUNDLE_KEY_MEDIA_PATH, mediaPath)
+            putString(BUNDLE_KEY_RUN_ID, runId)
+            putLong(BUNDLE_KEY_MEDIA_MAX_DURATION_US, maxDurationUs)
+        }
+        return try {
+            SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
+            registry.onContainerOpened(windowId)
+            StructuredLog.event(
+                LogLevel.INFO,
+                Component.WINDOW_HOST,
+                Events.CONTAINER_OPENED,
+                windowId = windowId.raw,
+                result = "ok",
+                fields = mapOf("container" to spec.containerName, "tag" to tag),
+            )
+            windowId
+        } catch (e: Throwable) {
+            registry.onContainerClosed(windowId)
+            StructuredLog.event(
+                LogLevel.ERROR,
+                Component.WINDOW_HOST,
+                Events.CONTAINER_OPEN_REQUEST,
+                windowId = windowId.raw,
+                result = "error",
+                errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
+                fields = mapOf("container" to spec.containerName, "detail" to (e.message ?: "")),
+            )
+            throw e
+        }
+    }
+
+    /** Opens a product host-decoded media window over a private app-files-relative source. */
+    fun openMediaPlayer(mediaPath: String, title: String): WindowId {
+        val windowId = Ids.newWindowId()
+        val spec = WindowContainerSpecs.MEDIA_PLAYER
+        val tag = containerTag(sessionId.raw, windowId.raw)
+        registry.onOpenRequested(windowId, spec.containerName, tag, PARENT_ID_MAIN)
+        val bundle = Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
+            putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
+            putString(BUNDLE_KEY_MEDIA_PATH, mediaPath)
+            putString(BUNDLE_KEY_MEDIA_TITLE, title.take(160))
+        }
+        return try {
+            SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
+            registry.onContainerOpened(windowId)
+            StructuredLog.event(
+                LogLevel.INFO,
+                Component.WINDOW_HOST,
+                Events.CONTAINER_OPENED,
+                windowId = windowId.raw,
+                result = "ok",
+                fields = mapOf("container" to spec.containerName, "tag" to tag),
+            )
+            windowId
+        } catch (e: Throwable) {
+            registry.onContainerClosed(windowId)
+            StructuredLog.event(
+                LogLevel.ERROR,
+                Component.WINDOW_HOST,
+                Events.CONTAINER_OPEN_REQUEST,
+                windowId = windowId.raw,
+                result = "error",
+                errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
+                fields = mapOf("container" to spec.containerName, "detail" to (e.message ?: "")),
+            )
+            throw e
+        }
+    }
+
+    internal fun registerMediaControl(windowId: WindowId, endpoint: MediaWindowEndpoint) {
+        mediaControls[windowId] = endpoint
+    }
+
+    internal fun unregisterMediaControl(windowId: WindowId, endpoint: MediaWindowEndpoint) {
+        mediaControls.remove(windowId, endpoint)
+    }
+
+    fun controlMediaPlayer(windowId: WindowId, command: MediaCommand): MediaPlaybackSnapshot? =
+        mediaControls[windowId]?.execute(command)
+
+    fun captureMediaFrame(windowId: WindowId, requestId: String): Boolean =
+        mediaControls[windowId]?.captureFrame(requestId) ?: false
+
+    fun recreateMediaSurface(windowId: WindowId, requestId: String): Boolean =
+        mediaControls[windowId]?.recreateSurface(requestId) ?: false
 
     /** Requests PICO to restore an existing tagged container without reopening its guest window. */
     fun restoreWindow(windowId: WindowId): Boolean {

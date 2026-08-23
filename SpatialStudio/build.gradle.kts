@@ -12,15 +12,16 @@ plugins {
 // Module boundary enforcement: compile-time dependency DAG allow-list.
 // A project dependency that is not listed here fails the build. Direction:
 //   :app -> :spatial-window-host, :diagnostics, :runtime-supervisor-api,
-//           :rootfs-manager, :runtime-supervisor, :benchmark-kit
-//   :spatial-window-host -> :diagnostics, :runtime-supervisor-api
+//           :rootfs-manager, :runtime-supervisor, :benchmark-kit, :media-bridge
+//   :spatial-window-host -> :diagnostics, :runtime-supervisor-api, :media-bridge
+//   :media-bridge -> (Android framework only)
 //   :runtime-supervisor -> :runtime-supervisor-api, :diagnostics, :rootfs-manager
 //   :rootfs-manager -> :runtime-supervisor-api, :diagnostics
 //   :diagnostics -> :runtime-supervisor-api
 //   :runtime-supervisor-api -> (none)
 val allowedModuleDeps = mapOf(
-    "app" to setOf("spatial-window-host", "diagnostics", "runtime-supervisor-api", "rootfs-manager", "runtime-supervisor", "compositor-host", "app-catalog", "package-manager", "benchmark-kit"),
-    "spatial-window-host" to setOf("diagnostics", "runtime-supervisor-api"),
+    "app" to setOf("spatial-window-host", "diagnostics", "runtime-supervisor-api", "rootfs-manager", "runtime-supervisor", "compositor-host", "app-catalog", "package-manager", "benchmark-kit", "media-bridge"),
+    "spatial-window-host" to setOf("diagnostics", "runtime-supervisor-api", "media-bridge"),
     "runtime-supervisor" to setOf("runtime-supervisor-api", "diagnostics", "rootfs-manager"),
     "rootfs-manager" to setOf("runtime-supervisor-api", "diagnostics"),
     "diagnostics" to setOf("runtime-supervisor-api"),
@@ -29,6 +30,7 @@ val allowedModuleDeps = mapOf(
     "app-catalog" to setOf("runtime-supervisor-api"),
     "package-manager" to setOf("runtime-supervisor-api", "diagnostics"),
     "benchmark-kit" to emptySet(),
+    "media-bridge" to emptySet(),
 )
 
 tasks.register("checkModuleBoundaries") {

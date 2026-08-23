@@ -137,16 +137,25 @@ BufferBridge 必须能力探测并分级：
 视频解码单独跨域处理：目标机已枚举到 QTI Codec2
 `c2.qti.avc/hevc/vp9/av1.decoder`，所以硬件能力存在；但 Arch/glibc mpv
 不能直接链接 Android/Bionic MediaCodec，Linux `/dev/video*` 也不是产品权限面。
-若修正 L1 连续上传后 1080p 软解仍未达标，新增 `media-bridge`：
+固定流真机矩阵已确认 1080p60 guest mpv L0 软解/上传未达标（19.30% VO drop、
+45.59 host fps；decode-only 8.48× 实时），因此新增 `media-bridge`：
 
-- Android host 内嵌 libmpv（Android 构建）或最小 MediaExtractor/MediaCodec，
-  直接把解码输出交给该 PICO WindowContainer 的 `Surface`；
+- Android host 的第一版产品实现使用 framework `MediaPlayer`（内部
+  MediaExtractor/Codec2），直接把解码输出交给该 PICO WindowContainer 的
+  `Surface`；需要字幕/滤镜时再评估 Android libmpv，不把它作为当前硬依赖；
 - guest 侧只发送结构化播放请求/控制/可访问媒体 FD，不传 1080p RGBA 帧，
   不再承担“软解→L1 上传”；
 - 字幕/OSC/滤镜需求优先走 libmpv `gpu-context=android` +
   `hwdec=mediacodec`；`mediacodec_embed` 只作为无 OSD 的性能对照；
-- 先做 QTI decoder→测试 Surface 的最小真机 Gate，再冻结 libmpv 版本、许可证、
-  IPC 与窗口生命周期；Gate 失败则保留 guest mpv 软件路径，不伪造硬解。
+- QTI AVC decoder→测试 Surface 的最小 Debug 真机 Gate 已于 2026-08-24 连续四轮
+  达到 1920×1080@60、1800/1800 帧、零丢帧。正式 `:media-bridge` 第一版随后完成：
+  app-private Linux home 只读 FD、版本 1 控制接口、Android 音频与独立 PICO 容器；
+  固定 HEVC 1920×1080@60/AAC 的初始两次产品 Gate 均为 3551～3552 帧、零丢帧、
+  Surface P05 59.67 fps/中位 60.00 fps、AudioTrack underrun 0。后续 Debug Gate
+  通过 PixelCopy 与同时间点 reference 比较证明实际动态画面，强制 Surface
+  destroy/create 后继续出图/续播，并在 Linux checker 空间窗口共存时重复取得终态
+  3810～4279 帧、零丢帧、P05 59.67 fps、underrun 0。字幕、佩戴条件下长稳、Release 和
+  头显最终变换/目视仍未证明；guest mpv 软件路径只保留为兼容/诊断，不伪造硬解。
 
 ## 5. 目标架构
 
@@ -166,6 +175,8 @@ flowchart LR
     W --> BM["BufferBridge: dmabuf / GPU copy / wl_shm"]
     BM --> WC
     WC --> S["每个 Planar WindowContainer 的 Android Surface"]
+    H --> M["Media Bridge: 压缩媒体 FD / 控制 / Android Codec2"]
+    M --> S
     H --> L["统一日志与诊断"]
     RS --> L
     W --> L
@@ -187,7 +198,7 @@ flowchart LR
 |`buffer-bridge`|缓冲导入、缓存、fence、damage、L0/L1/L2 回退|窗口业务策略|
 |`host-renderer`|EGL/Vulkan 生命周期、ANativeWindow、提交|guest 应用管理|
 |`input-bridge`|PICO/Android 输入坐标、seat、xkb、IME 协议|应用目录和 rootfs 更新|
-|`media-bridge`（Gate 后）|Android MediaCodec/libmpv、媒体 FD/控制协议、视频 Surface 生命周期|通用 Wayland 合成、任意 guest shell、把未压缩帧经 IPC 搬运|
+|`media-bridge`|Android framework MediaPlayer/Codec2、私有媒体 FD、版本化控制与指标；后续可扩展 libmpv|通用 Wayland 合成、任意 guest shell、把未压缩帧经 IPC 搬运|
 |`xwayland-bridge`|可选 XWayland 进程、XWM、surface 关联|替代 Wayland 主线|
 |`diagnostics`|统一 schema、Logcat、JSONL、Perfetto、导出|记录用户敏感正文|
 
@@ -331,7 +342,7 @@ flowchart LR
 - 真机 `.ps1` 由 WSL 调用 `pwsh.exe`；Gradle 资产任务固定调用 Bash/Linux 脚本。
 - PICO Spatial Editor/Emulator 是可选工具，不进入必需依赖图；本项目有真机，空间窗口、Surface、性能和 GPU Gate 以真机为准。
 - CI 可在无 PICO Editor/Emulator 环境完成编译、单元测试、协议测试、许可证和文档检查；真机 Gate 由连接设备的本地/专用 runner 执行。
-- 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`、`:benchmark-kit`）；`benchmarks/` 为可移植 Arch 基线资产；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v1.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。
+- 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:media-bridge`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`、`:benchmark-kit`）；`benchmarks/` 为可移植 Arch 基线资产；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v1.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。
 - 冻结版本（Phase 1 实测可构建，详见 `versions/manifest.json`）：Gradle 8.13、AGP 8.13.2、Kotlin 2.0.0、JBR 21.0.8、compileSdk/targetSdk 36、minSdk 35、NDK 29.0.13599879、PICO BOM 6.0.0、rustc 1.88.0、cargo-ndk 4.1.2（平台参数为大写 `-P`）。
 
 详细环境与缓存约定见 `docs/research/development-environment.md`。

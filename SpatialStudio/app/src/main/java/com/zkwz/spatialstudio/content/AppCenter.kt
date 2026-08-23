@@ -49,6 +49,7 @@ import com.zkwz.spatialstudio.supervisor.ProvisionState
 import com.zkwz.spatialstudio.supervisor.SessionState
 import com.zkwz.spatialstudio.windowhost.WindowContainerSpecs
 import com.zkwz.spatialstudio.windowhost.WindowState
+import com.zkwz.spatialstudio.media.MediaItem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -351,6 +352,8 @@ private fun LinuxRuntimePage(graph: AppGraph) {
     val sessionState by supervisor.state.collectAsState()
     val guests by supervisor.guests.collectAsState()
     var benchmarkStatus by remember { mutableStateOf("") }
+    var mediaItems by remember { mutableStateOf<List<MediaItem>>(emptyList()) }
+    var mediaStatus by remember { mutableStateOf("") }
 
     Column {
         Text("Linux 运行时", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
@@ -453,6 +456,50 @@ private fun LinuxRuntimePage(graph: AppGraph) {
         ) { Text("启动终端") }
         if (windowCount > 0) {
             Text("Linux 窗口数：$windowCount", fontSize = 12.sp, color = CaptionColor)
+        }
+
+        // Host media bridge: scan only Linux home off the UI thread, then pass a
+        // private app-files-relative path to the dedicated PICO media container.
+        Spacer(Modifier.height(20.dp))
+        Text("视频播放器", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            "扫描 Linux home 中的 MP4/MKV/WebM/MOV；视频由 Android 硬件解码直接输出到独立 PICO Surface。",
+            fontSize = 12.sp,
+            color = CaptionColor,
+        )
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = {
+            mediaStatus = "正在扫描…"
+            graph.appScope.launch {
+                val found = runCatching { graph.mediaLibrary.scan() }
+                withContext(Dispatchers.Main) {
+                    found.fold(
+                        onSuccess = {
+                            mediaItems = it
+                            mediaStatus = if (it.isEmpty()) "未找到视频" else "找到 ${it.size} 个视频"
+                        },
+                        onFailure = { mediaStatus = "扫描失败：${it.javaClass.simpleName}" },
+                    )
+                }
+            }
+        }) { Text("扫描视频") }
+        if (mediaStatus.isNotEmpty()) {
+            Text(mediaStatus, fontSize = 12.sp, color = CaptionColor)
+        }
+        for (item in mediaItems.take(30)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Column(Modifier.weight(1f)) {
+                    Text(item.displayName, fontSize = 14.sp)
+                    Text("${item.sizeBytes / (1024 * 1024)} MiB", fontSize = 11.sp, color = CaptionColor)
+                }
+                Button(onClick = {
+                    runCatching {
+                        graph.windowHost.openMediaPlayer(item.appFilesRelativePath, item.displayName)
+                    }.onFailure {
+                        mediaStatus = "打开失败：${it.javaClass.simpleName}"
+                    }
+                }) { Text("硬解播放") }
+            }
         }
 
         // Portable benchmark assets are deployed to guest home; package installation

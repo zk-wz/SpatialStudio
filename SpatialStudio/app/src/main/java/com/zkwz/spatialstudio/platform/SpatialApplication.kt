@@ -27,6 +27,7 @@ import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider
 import com.zkwz.spatialstudio.windowhost.WindowContainerRegistry
+import com.zkwz.spatialstudio.media.MediaLibrary
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -185,6 +186,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                         assets.list(path)?.toList().orEmpty()
                     },
                     openAsset = BenchmarkAssetOpener { path -> assets.open(path) },
+                ),
+                mediaLibrary = MediaLibrary(
+                    appFilesRoot = filesDir,
+                    mediaRoot = File(filesDir, "linux/home"),
                 ),
                 appScope = appScope,
             )

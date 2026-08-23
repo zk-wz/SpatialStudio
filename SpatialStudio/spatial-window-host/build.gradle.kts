@@ -31,6 +31,7 @@ dependencies {
     implementation(libs.foundation)
     implementation(project(":diagnostics"))
     implementation(project(":runtime-supervisor-api"))
+    implementation(project(":media-bridge"))
     implementation(libs.androidx.appcompat)
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)

@@ -10,6 +10,7 @@ import com.zkwz.spatialstudio.supervisor.GuestAppLauncher
 import com.zkwz.spatialstudio.supervisor.GuestProvisioner
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
+import com.zkwz.spatialstudio.media.MediaLibrary
 
 /**
  * Composition root: the single graph of process-owned services. Constructed in
@@ -27,6 +28,7 @@ class AppGraph(
     val catalog: CatalogStore,
     val packageClient: PackageClient,
     val benchmarkKitDeployer: BenchmarkKitDeployer,
+    val mediaLibrary: MediaLibrary,
     /** App-lifetime scope for UI-triggered long tasks (provision/launch):
      *  survives navigation and composition disposal (Compose
      *  rememberCoroutineScope 会在页面离开组合时取消——release 验收实测

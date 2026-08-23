@@ -69,7 +69,13 @@ function Broadcast($action, $extras) {
     Start-Sleep -Seconds 2
 }
 
+function WakeDevice {
+    & adb -s $serial shell input keyevent 224 | Out-Null
+    & adb -s $serial shell wm dismiss-keyguard | Out-Null
+}
+
 function RunCmd($cmd) {
+    WakeDevice
     # quote rule: single quotes around the value inside the adb shell string
     & adb -s $serial shell "am broadcast -n $PKG$RCV -a com.zkwz.spatialstudio.action.RUN_CMD --es cmd '$cmd'" | Out-Null
 }
@@ -100,6 +106,7 @@ if ($installOut -match "INSTALL_FAILED") {
     & adb -s $serial install $apkPath | Out-Null
 }
 & adb -s $serial shell am force-stop $PKG | Out-Null
+WakeDevice
 & adb -s $serial shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 | Out-Null
 Start-Sleep -Seconds 8
 $script:NativeMark = ((NativeLog) -join "`n").Length
@@ -173,22 +180,28 @@ CloseWindowById (LastWindowId)
 # ---------------------------------------------------- checker first frame
 RunCmd "WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/spatialdesktop /usr/local/bin/guest-shm-client checker"
 Start-Sleep -Seconds 18
+$checkerWid = LastWindowId
+Broadcast "com.zkwz.spatialstudio.action.READBACK" "--es window_id $checkerWid"
+Start-Sleep -Seconds 3
 $nlog = NativeDelta
 CheckContains "checker toplevel_created" "toplevel_created" $nlog | Out-Null
 CheckContains "checker toplevel_mapped" "toplevel_mapped" $nlog | Out-Null
 # orientation: full-window draw + vertical flip => (0,0) probe = B color
 CheckContains "checker orientation probe" "240, 224, 208, 255" $nlog | Out-Null
-CloseWindowById (LastWindowId)
+CloseWindowById $checkerWid
 $nlog = NativeDelta
 CheckContains "host close converges" "toplevel_closed" $nlog | Out-Null
 
 # ---------------------------------------------------------- solid hash
 RunCmd "WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/spatialdesktop /usr/local/bin/guest-shm-client solid"
 Start-Sleep -Seconds 18
+$solidWid = LastWindowId
+Broadcast "com.zkwz.spatialstudio.action.READBACK" "--es window_id $solidWid"
+Start-Sleep -Seconds 3
 $nlog = NativeDelta
 # full-frame solid byte-exact hash (host-side precomputed reference)
 CheckContains "solid readback hash exact" "17802141219270220581" $nlog | Out-Null
-CloseWindowById (LastWindowId)
+CloseWindowById $solidWid
 
 # -------------------------------------------------------------- foot
 # foot needs the pacman provision (minutes); the smoke drives it only when

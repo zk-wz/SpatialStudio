@@ -7,6 +7,11 @@
             android:exported="false"
             android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
 
+        <activity
+            android:name="com.zkwz.spatialstudio.windowhost.MediaPlayerActivity"
+            android:exported="false"
+            android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+
 
     </application>
 

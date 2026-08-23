@@ -77,7 +77,10 @@ install/smoke/bench 从 WSL 发起，当前设备脚本通过 `pwsh.exe` 执行�
 - `smoke-phase3.ps1 [-Configuration Debug|Release] [-LoopCount N]`：Phase 3 e2e smoke
   （Debug 14 项：socket/egl_init/session/输入 receipt/checker 方向探针/关闭收敛/固体 hash/foot；
   Release 静态项：无 probe receiver、非 DEBUGGABLE）。**LoopCount 默认 0（跳过循环）**，
-  100x 循环独立从 WSL 跑 `scripts/loop100.sh [N]`。
+  100x 循环独立从 WSL 跑 `scripts/loop100.sh [N]`。Debug 像素断言必须先广播
+  `READBACK` 再匹配 `frame_readback_hash`；当前 renderer 只按需读回，首帧不会自动产 hash。
+  启动 Activity/guest 窗口前必须唤醒设备，否则 PICO 不创建 Surface，不能把
+  `toplevel_created` 后的 `no surface attached` 写成 renderer 回归。
 - `bench-phase3.ps1 [-Seconds N] [-Mode anim|damage]`：L0 CPU 帧基线（frame_presented
   duration_ms P50/P95 + frame_upload 字节），仅作 Phase 4 GPU 对照。
 - 约定继承：JSONL 跨重启累积，断言必须按**段内增量**（NativeDelta/KotlinDelta 模式）；
@@ -198,6 +201,30 @@ install/smoke/bench 从 WSL 发起，当前设备脚本通过 `pwsh.exe` 执行�
 - `smoke-phase6.ps1 [-Configuration Debug|Release]`：APK 含 overlay；Debug 在 rootfs READY 后断言
   `/usr/bin/foot` 与 `/usr/local/bin/yay`，且 provision 事件为 `offline-guest-base`（无 Syu）。
   Release 静态项（无 probe receiver、非 DEBUGGABLE）。头显 IME/剪贴板/音频目视交给用户。
+- `test-video-playback-linux.sh [--skip-build] [-- <PowerShell 参数>]`：Debug MPV
+  1080p 自动矩阵。默认固定 hash 下载 H.264/AAC 1080p60 与 HEVC/AAC 720p30 到
+  `downloads/video/`，恢复 rootfs/session/GPU、按需安装 mpv、启动 PulseAudio，采集
+  MPV Lua 指标、L0 宿主帧时间、CPU、电池和 ADB 截图；设备已有
+  `/home/spatialdesktop/wizdomiot.mp4` 时追加历史 HEVC 1080p60 对照。输入和脚本预检用
+  `--validate-only`，不访问 ADB。性能停止线固定为 VO 丢帧率 ≤2%、max|A-V| ≤50ms、
+  audio underrun=0；还要用 `vo=null --untimed` 解码对照区分 CPU 解码与帧搬运，禁止只凭
+  总丢帧调 MPV 参数。报告写入 `tmp/video-playback-<ts>/report.md`。动态竖线、音质与头显
+  清晰度若无法从 screencap 看见，仍列为目视未证明项。
+- `test-mediacodec-linux.sh [--skip-build] [-- <PowerShell 参数>]`：Debug-only QTI
+  MediaCodec→独立 PICO Surface 1080p60 Gate。默认 AVC；历史 HEVC 复现用
+  `-- -Scenario hevc-1080p60`。两种固定 hash 输入经 ADB 放入应用私有
+  `files/media-gate/`，断言硬件 decoder、输入/输出/实际呈现帧、P95 与首帧；它不代替
+  后续正式 `media-bridge` 的音频、控制、字幕和 Surface 重建产品 Gate。
+- `test-media-player-linux.sh [--skip-build] [-- <PowerShell 参数>]`：正式
+  `media-player` 容器的 Debug 产品 Gate。固定 hash 的 HEVC 1080p60/AAC 文件放入
+  Linux home，自动验证 pause 位置冻结、seek、resume、音量、QTI video codec、
+  audio track、`MediaPlayer.getMetrics()` 帧数/丢帧/错误、PixelCopy 实际帧与同时间点
+  reference 一致、动态帧 hash、播放中 Surface destroy/create 后继续出图/续播、
+  Linux checker 窗口共存读回、关窗和测试文件清理。默认稳态播放 60 秒，可用
+  `-- -SteadyPlaybackSeconds N` 调整，`-- -SkipLinuxCoexistence` 只用于隔离诊断；
+  丢帧停止线为 2%。脚本临时延长 `screen_off_timeout`/stay-on 并在 finally 恢复，但
+  PICO 的 `no_eye_and_psensor_far` 未佩戴休眠不受这两个设置控制；长时间无人值守 Gate
+  必须佩戴头显或物理遮挡接近传感器，命中该休眠事件必须失败，不能缩短样本伪装通过。
 
 - 新 smoke 立项时先在脚本头注释里写：分段清单 + 每段预算 + 总预算 +
   可跳过项，review 时对照本约定。
