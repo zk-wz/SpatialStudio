@@ -17,8 +17,11 @@ use smithay::delegate_seat;
 use smithay::delegate_shm;
 use smithay::delegate_text_input_manager;
 use smithay::delegate_xdg_shell;
+use smithay::desktop::{PopupKeyboardGrab, PopupPointerGrab, PopupUngrabStrategy};
+use smithay::input::pointer::Focus;
 use smithay::input::{Seat, SeatHandler, SeatState};
 use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel;
+use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::Resource;
@@ -44,7 +47,7 @@ use window_model::{CloseInitiator, RateVerdict, ToplevelModel, WindowEvent};
 
 use host_renderer::RenderBackend as _;
 
-use super::state::{ClientState, CoreState, PendingCallbacks};
+use super::state::{ClientState, CoreState};
 use crate::close::CloseTicket;
 
 // ---------------------------------------------------------------------------
@@ -134,15 +137,7 @@ impl CompositorHandler for CoreState {
                 let attrs = guard.current();
                 std::mem::take(&mut attrs.frame_callbacks)
             });
-            if !frame_callbacks.is_empty() {
-                self.pending_callbacks.insert(
-                    window_id.clone(),
-                    PendingCallbacks {
-                        at: Instant::now(),
-                        callbacks: frame_callbacks,
-                    },
-                );
-            }
+            self.queue_frame_callbacks(window_id, frame_callbacks);
             return;
         }
         // model fact update: buffer presence + possible first-map event
@@ -252,27 +247,23 @@ impl CompositorHandler for CoreState {
             });
         }
         // frame callbacks always converge through the pacing timer
-        if !frame_callbacks.is_empty() {
-            self.pending_callbacks.insert(
-                window_id.clone(),
-                PendingCallbacks {
-                    at: Instant::now(),
-                    callbacks: frame_callbacks,
-                },
-            );
-        }
+        self.queue_frame_callbacks(window_id, frame_callbacks);
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
         let Some(window_id) = self.surface_to_window.remove(&surface.id()) else {
-            // popup surface destroyed: the popup manager cleans its tracking;
-            // a grab that lost its popups ends on its own
+            // Client-side popup destruction only marks the Smithay resource
+            // dead. cleanup() must run before PopupGrab::has_ended() observes
+            // the empty active-grab stack; otherwise the seat can retain a
+            // stale popup grab indefinitely.
             tracing::debug!(
                 name: "popup_surface_destroyed",
                 surface_id = surface.id().protocol_id(),
             );
+            self.popup_manager.cleanup();
             if self.popup_grab.as_ref().is_some_and(|g| g.has_ended()) {
                 self.popup_grab = None;
+                info!(name: "popup_grab_ended", reason = "client_destroy");
             }
             return;
         };
@@ -436,7 +427,28 @@ impl SelectionHandler for CoreState {
     }
 }
 
-impl ClientDndGrabHandler for CoreState {}
+impl ClientDndGrabHandler for CoreState {
+    fn started(
+        &mut self,
+        source: Option<WlDataSource>,
+        icon: Option<WlSurface>,
+        _seat: Seat<Self>,
+    ) {
+        info!(
+            name: "dnd_started",
+            has_source = source.is_some(),
+            has_icon = icon.is_some()
+        );
+    }
+
+    fn dropped(&mut self, target: Option<WlSurface>, validated: bool, _seat: Seat<Self>) {
+        info!(
+            name: "dnd_dropped",
+            has_target = target.is_some(),
+            validated
+        );
+    }
+}
 impl ServerDndGrabHandler for CoreState {}
 
 delegate_data_device!(CoreState);
@@ -723,7 +735,32 @@ impl XdgShellHandler for CoreState {
             .popup_manager
             .grab_popup::<CoreState>(root, kind, &seat, serial)
         {
-            Ok(grab) => {
+            Ok(mut grab) => {
+                if let Some(keyboard) = seat.get_keyboard() {
+                    if keyboard.is_grabbed()
+                        && !(keyboard.has_grab(serial)
+                            || keyboard.has_grab(grab.previous_serial().unwrap_or(serial)))
+                    {
+                        grab.ungrab(PopupUngrabStrategy::All);
+                        warn!(name: "popup_grab_failed", detail = "keyboard already grabbed");
+                        return;
+                    }
+                    keyboard.set_focus(self, grab.current_grab(), serial);
+                    keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+                }
+                if let Some(pointer) = seat.get_pointer() {
+                    if pointer.is_grabbed()
+                        && !(pointer.has_grab(serial)
+                            || pointer
+                                .has_grab(grab.previous_serial().unwrap_or_else(|| grab.serial())))
+                    {
+                        grab.ungrab(PopupUngrabStrategy::All);
+                        warn!(name: "popup_grab_failed", detail = "pointer already grabbed");
+                        return;
+                    }
+                    pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+                }
+                info!(name: "popup_grab_started", serial = u32::from(serial));
                 self.popup_grab = Some(grab);
             }
             Err(e) => {

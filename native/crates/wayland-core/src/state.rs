@@ -39,6 +39,16 @@ pub(crate) const FRAME_PACING_MS: u64 = 16;
 const REPEAT_DELAY_MS: u64 = 200;
 const REPEAT_INTERVAL_MS: u64 = 40;
 
+/// A click activates its toplevel before the client receives the button.
+/// Existing pointer/keyboard grabs own focus until their protocol completes.
+fn should_focus_on_pointer_press(
+    pressed: bool,
+    pointer_grabbed: bool,
+    keyboard_grabbed: bool,
+) -> bool {
+    pressed && !pointer_grabbed && !keyboard_grabbed
+}
+
 /// Per-client state (one wayland client = one guest process).
 pub struct ClientState {
     pub(crate) compositor_state: CompositorClientState,
@@ -144,6 +154,9 @@ pub struct CoreState {
     /// monotonic epoch for frame callback timestamps
     pub(crate) started: Instant,
     pub(crate) last_pointer: (f64, f64),
+    /// Exact Debug trace closes the Android -> seat batching evidence gap.
+    /// Set by a drag-relevant motion/button and consumed by PointerFrame.
+    pub(crate) pointer_trace_pending: bool,
     /// Open close tickets (survive model removal until fully converged).
     pub(crate) close_tickets: HashMap<WindowId, CloseTicket>,
     /// window -> wayland client id (session-local association; filled at
@@ -179,6 +192,33 @@ fn event_window_id(event: &InputEvent) -> &WindowId {
 }
 
 impl CoreState {
+    /// Queue every frame callback owned by a window until the pacing timer
+    /// sends `done`. Multiple surfaces can commit within one timer interval;
+    /// replacing the existing entry would permanently orphan the older
+    /// callbacks and can stall a frame-driven client such as GTK.
+    pub(crate) fn queue_frame_callbacks(
+        &mut self,
+        window_id: WindowId,
+        callbacks: Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>,
+    ) {
+        use std::collections::hash_map::Entry;
+
+        if callbacks.is_empty() {
+            return;
+        }
+        match self.pending_callbacks.entry(window_id) {
+            Entry::Occupied(mut entry) => {
+                entry.get_mut().callbacks.extend(callbacks);
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(PendingCallbacks {
+                    at: Instant::now(),
+                    callbacks,
+                });
+            }
+        }
+    }
+
     fn next_serial(&mut self) -> Serial {
         self.serial = self.serial.wrapping_add(1);
         Serial::from(self.serial)
@@ -271,6 +311,18 @@ impl CoreState {
                 y,
                 time_ms,
             } => {
+                let grabbed_before = pointer.is_grabbed();
+                if grabbed_before {
+                    debug!(
+                        name: "pointer_motion_detail",
+                        window_id = window_id.0,
+                        x = x,
+                        y = y,
+                        time_ms = time_ms,
+                        grabbed_before = grabbed_before,
+                    );
+                    self.pointer_trace_pending = true;
+                }
                 self.last_pointer = (x, y);
                 let focus = self
                     .focus_target(&window_id)
@@ -288,6 +340,16 @@ impl CoreState {
                 pressed,
                 time_ms,
             } => {
+                let grabbed_before = pointer.is_grabbed();
+                // Match Smithay's anvil/smallvil click-to-focus ordering:
+                // keyboard.enter must precede the activating pointer.button.
+                // PICO can report container focus a few milliseconds after
+                // dispatching the first re-entry click, so relying only on
+                // that asynchronous callback makes GTK consume the click as
+                // activation without delivering the intended operation.
+                if should_focus_on_pointer_press(pressed, grabbed_before, keyboard.is_grabbed()) {
+                    self.ensure_keyboard_focus(&window_id);
+                }
                 self.ensure_pointer_focus(&window_id);
                 if pressed {
                     // popup grab dismissal: press outside the topmost popup
@@ -308,6 +370,20 @@ impl CoreState {
                     },
                 };
                 pointer.button(&mut *self, &event);
+                let grabbed_after = pointer.is_grabbed();
+                debug!(
+                    name: "pointer_button_detail",
+                    window_id = window_id.0,
+                    button = button,
+                    pressed = pressed,
+                    time_ms = time_ms,
+                    serial = self.serial,
+                    x = self.last_pointer.0,
+                    y = self.last_pointer.1,
+                    grabbed_before = grabbed_before,
+                    grabbed_after = grabbed_after,
+                );
+                self.pointer_trace_pending = true;
             }
             InputEvent::PointerAxis {
                 window_id,
@@ -338,8 +414,17 @@ impl CoreState {
                 }
                 pointer.axis(&mut *self, frame);
             }
-            InputEvent::PointerFrame { .. } => {
+            InputEvent::PointerFrame { window_id, time_ms } => {
+                if self.pointer_trace_pending {
+                    debug!(
+                        name: "pointer_frame_detail",
+                        window_id = window_id.0,
+                        time_ms = time_ms,
+                        grabbed_before = pointer.is_grabbed(),
+                    );
+                }
                 pointer.frame(&mut *self);
+                self.pointer_trace_pending = false;
             }
             InputEvent::Key {
                 window_id,
@@ -1146,6 +1231,18 @@ impl CoreState {
         // close tickets first: escalation deadlines are wall-clock facts and
         // must advance even when no client data is inbound
         self.sweep_close_tickets();
+        // Smithay requires periodic popup cleanup. It moves client-destroyed
+        // popup resources out of the active grab stack so the installed
+        // keyboard/pointer grabs can converge on the next input event.
+        self.popup_manager.cleanup();
+        if self
+            .popup_grab
+            .as_ref()
+            .is_some_and(|grab| grab.has_ended())
+        {
+            self.popup_grab = None;
+            info!(name: "popup_grab_ended", reason = "timer_cleanup");
+        }
         self.poll_ime();
         self.poll_clipboard();
         // flush server-initiated events even when no client data is inbound
@@ -1325,5 +1422,22 @@ impl CoreState {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_focus_on_pointer_press;
+
+    #[test]
+    fn ungrabbed_press_focuses_before_button_delivery() {
+        assert!(should_focus_on_pointer_press(true, false, false));
+    }
+
+    #[test]
+    fn release_and_protocol_grabs_do_not_steal_focus() {
+        assert!(!should_focus_on_pointer_press(false, false, false));
+        assert!(!should_focus_on_pointer_press(true, true, false));
+        assert!(!should_focus_on_pointer_press(true, false, true));
     }
 }

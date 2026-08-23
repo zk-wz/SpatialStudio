@@ -56,8 +56,10 @@ if [[ ! -f "$build_dir/build.ninja" ]]; then
 fi
 "$ninja_bin" -C "$build_dir" libxkbcommon.so
 built_lib="$build_dir/libxkbcommon.so"
-"$readelf_bin" -h "$built_lib" | grep -q 'Machine:.*AArch64' || die "libxkbcommon is not AArch64"
-"$readelf_bin" -d "$built_lib" | grep -q 'SONAME.*libxkbcommon.so' || die "libxkbcommon SONAME missing"
+elf_header="$($readelf_bin -h "$built_lib")"
+elf_dynamic="$($readelf_bin -d "$built_lib")"
+grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "libxkbcommon is not AArch64"
+grep -q 'SONAME.*libxkbcommon.so' <<<"$elf_dynamic" || die "libxkbcommon SONAME missing"
 mkdir -p "$out_dir/lib"
 cp "$built_lib" "$out_lib"
 rm -rf "$out_dir/include"

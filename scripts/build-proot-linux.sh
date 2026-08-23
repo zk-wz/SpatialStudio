@@ -149,9 +149,11 @@ if [[ ! -f "$proot_bin" || "$proot_src/src/GNUmakefile" -nt "$proot_bin" ]]; the
     )
 fi
 
-"$readelf_bin" -h "$proot_bin" | grep -q 'Machine:.*AArch64' || die "PRoot is not AArch64"
-"$readelf_bin" -h "$proot_bin" | grep -q 'Type:.*DYN' || die "PRoot is not PIE"
-"$readelf_bin" -h "$loader_bin" | grep -q 'Machine:.*AArch64' || die "loader is not AArch64"
+proot_header="$($readelf_bin -h "$proot_bin")"
+loader_header="$($readelf_bin -h "$loader_bin")"
+grep -q 'Machine:.*AArch64' <<<"$proot_header" || die "PRoot is not AArch64"
+grep -q 'Type:.*DYN' <<<"$proot_header" || die "PRoot is not PIE"
+grep -q 'Machine:.*AArch64' <<<"$loader_header" || die "loader is not AArch64"
 cp "$proot_bin" "$jni_out/libspatial_proot.so"
 cp "$loader_bin" "$jni_out/libspatial_proot_loader.so"
 log "build-proot OK: $optimization"

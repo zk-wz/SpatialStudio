@@ -310,6 +310,7 @@ pub fn run(
         last_reported_visibility: HashMap::new(),
         started: Instant::now(),
         last_pointer: (0.0, 0.0),
+        pointer_trace_pending: false,
         close_tickets: HashMap::new(),
         window_to_client: HashMap::new(),
         last_ime_enabled: false,

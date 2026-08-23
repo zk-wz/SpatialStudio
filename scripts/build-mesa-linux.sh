@@ -32,8 +32,9 @@ for needed in \
     needed_allowlist["$needed"]=1
 done
 for lib in "${libs[@]}"; do
-    "$readelf_bin" -h "$lib" | grep -q 'Machine:.*AArch64' || die "not AArch64: $lib"
-    "$readelf_bin" -h "$lib" | grep -q 'Type:.*DYN' || die "not DYN: $lib"
+    elf_header="$($readelf_bin -h "$lib")"
+    grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "not AArch64: $lib"
+    grep -q 'Type:.*DYN' <<<"$elf_header" || die "not DYN: $lib"
     dynamic="$($readelf_bin -d "$lib")"
     while IFS= read -r needed; do
         [[ -n "$needed" ]] || continue

@@ -1,5 +1,13 @@
 //! Pure helpers shared by guest-init (platform-neutral; host-testable).
 
+/// An exec-status pipe is terminal not only when it carries the one-byte
+/// failure marker, but also when the CLOEXEC writer disappears after a
+/// successful execve. poll(2) reports that success path as POLLHUP, often
+/// without POLLIN; leaving the fd registered would make the main loop spin.
+pub fn exec_pipe_ready(revents: libc::c_short) -> bool {
+    revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0
+}
+
 /// PATH search (execvp semantics): absolute or slash-containing argv[0] is
 /// used as-is; otherwise each PATH directory is tried.
 pub fn resolve_in_path(argv: &[String]) -> Vec<String> {
@@ -268,5 +276,15 @@ spatialdesktop:x:1000:
 ";
         let gids = supplementary_gids(file, "spatialdesktop", 1000);
         assert_eq!(gids, vec![1000, 985, 989]);
+    }
+
+    #[test]
+    fn exec_pipe_hangup_is_terminal_without_pollin() {
+        assert!(exec_pipe_ready(libc::POLLHUP));
+        assert!(exec_pipe_ready(libc::POLLIN | libc::POLLHUP));
+        assert!(exec_pipe_ready(libc::POLLERR));
+        assert!(exec_pipe_ready(libc::POLLNVAL));
+        assert!(!exec_pipe_ready(0));
+        assert!(!exec_pipe_ready(libc::POLLOUT));
     }
 }

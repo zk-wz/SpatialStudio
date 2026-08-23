@@ -40,6 +40,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private var windowId: WindowId? = null
     private var containerStateObserver: Any? = null
     private var observable: com.pico.spatial.core.container.SpatialContainerStateObservable? = null
+    private var spatialFocused: Boolean? = null
     private var imeView: LinuxImeView? = null
     private lateinit var surfaceView: SurfaceView
     private val pressedKeys = linkedSetOf<Int>()
@@ -181,18 +182,26 @@ class LinuxContainerActivity : ComponentActivity() {
      * 2 = focused + staged (60 Hz), 1 = sighted (30 Hz), 0 = hidden.
      */
     private fun recomputeVisibility(id: WindowId) {
-        val level = try {
+        val state = try {
             val s = observable?.currentState
-            when {
-                s == null -> 1
-                s.isFocused && s.isOnstage -> 2
-                s.isSighted -> 1
-                else -> 0
-            }
+            if (s == null) null else SpatialFocusState(
+                focused = s.isFocused,
+                visibility = when {
+                    s.isFocused && s.isOnstage -> 2
+                    s.isSighted -> 1
+                    else -> 0
+                },
+            )
         } catch (e: Throwable) {
-            1
+            null
         }
-        surfaceSink(this)?.onVisibility(id, level)
+        val focused = state?.focused
+        if (focused != null && focused != spatialFocused) {
+            spatialFocused = focused
+            if (!focused) releasePressedInput(id)
+            surfaceSink(this)?.onFocus(id, focused)
+        }
+        surfaceSink(this)?.onVisibility(id, state?.visibility ?: 1)
     }
 
     /** Android 16: only read the clipboard while focused. Origin token skips loops. */
@@ -228,7 +237,14 @@ class LinuxContainerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) offerAndroidClipboard()
+        val id = windowId ?: return
+        if (hasFocus) {
+            surfaceSink(this)?.onFocus(id, true)
+            offerAndroidClipboard()
+        } else {
+            releasePressedInput(id)
+            surfaceSink(this)?.onFocus(id, false)
+        }
     }
 
     private fun sink(): LinuxSurfaceSink? = surfaceSink(this)
@@ -244,6 +260,57 @@ class LinuxContainerActivity : ComponentActivity() {
         return toBufferCoords(ev.x, ev.y, 1920, 1080)
     }
 
+    /**
+     * Debug-only pointer trace for physical drag diagnosis. StructuredLog's
+     * build-type level gate drops this in release; hover-only motion is skipped
+     * so an idle mouse cannot flood the rolling JSONL.
+     */
+    private fun tracePointerDispatch(
+        id: WindowId,
+        ev: MotionEvent,
+        bufferX: Float,
+        bufferY: Float,
+        path: String,
+    ) {
+        if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE && ev.buttonState == 0) return
+        val loc = IntArray(2)
+        val viewWidth: Int
+        val viewHeight: Int
+        if (::surfaceView.isInitialized) {
+            surfaceView.getLocationInWindow(loc)
+            viewWidth = surfaceView.width
+            viewHeight = surfaceView.height
+        } else {
+            viewWidth = 0
+            viewHeight = 0
+        }
+        StructuredLog.event(
+            LogLevel.DEBUG,
+            Component.WINDOW_HOST,
+            Events.POINTER_DISPATCH,
+            windowId = id.raw,
+            fields = mapOf(
+                "path" to path,
+                "action" to MotionEvent.actionToString(ev.actionMasked),
+                "actionButton" to ev.actionButton.toString(),
+                "buttonState" to ev.buttonState.toString(),
+                "eventTime" to ev.eventTime.toString(),
+                "downTime" to ev.downTime.toString(),
+                "eventX" to ev.x.toString(),
+                "eventY" to ev.y.toString(),
+                "surfaceX" to (ev.x - loc[0]).toString(),
+                "surfaceY" to (ev.y - loc[1]).toString(),
+                "bufferX" to bufferX.toString(),
+                "bufferY" to bufferY.toString(),
+                "viewWidth" to viewWidth.toString(),
+                "viewHeight" to viewHeight.toString(),
+                "historySize" to ev.historySize.toString(),
+                "deviceId" to ev.deviceId.toString(),
+                "source" to "0x${ev.source.toString(16)}",
+            ),
+        )
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         val id = windowId ?: return super.dispatchTouchEvent(ev)
         val sink = sink() ?: return super.dispatchTouchEvent(ev)
@@ -255,6 +322,7 @@ class LinuxContainerActivity : ComponentActivity() {
         if (ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD)) return true
         val t = ev.eventTime
         val (x, y) = bufferXY(ev)
+        tracePointerDispatch(id, ev, x, y, "touch")
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 sink.onPointerMotion(id, x, y, t)
@@ -264,7 +332,9 @@ class LinuxContainerActivity : ComponentActivity() {
             }
             MotionEvent.ACTION_UP -> {
                 sink.onPointerMotion(id, x, y, t)
-                if (touchLeftPressed) forwardPointerButton(sink, id, BTN_LEFT, false, t)
+                // The press can belong to another spatial-window Activity.
+                // compositor-host routes this release to the seat owner.
+                forwardPointerButton(sink, id, BTN_LEFT, false, t)
                 touchLeftPressed = false
                 sink.onPointerFrame(id, t)
             }
@@ -273,11 +343,9 @@ class LinuxContainerActivity : ComponentActivity() {
                 sink.onPointerFrame(id, t)
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (touchLeftPressed) {
-                    forwardPointerButton(sink, id, BTN_LEFT, false, t)
-                    touchLeftPressed = false
-                    sink.onPointerFrame(id, t)
-                }
+                forwardPointerButton(sink, id, BTN_LEFT, false, t)
+                touchLeftPressed = false
+                sink.onPointerFrame(id, t)
             }
             // Multi-touch is not exposed as fake extra mouse clicks. Android
             // touchpad scrolling arrives through generic-motion gesture axes.
@@ -291,6 +359,7 @@ class LinuxContainerActivity : ComponentActivity() {
         val sink = sink() ?: return super.dispatchGenericMotionEvent(ev)
         val t = ev.eventTime
         val (x, y) = bufferXY(ev)
+        tracePointerDispatch(id, ev, x, y, "generic")
         val handled = when (ev.actionMasked) {
             MotionEvent.ACTION_HOVER_MOVE -> {
                 sink.onPointerMotion(id, x, y, t)
@@ -299,15 +368,28 @@ class LinuxContainerActivity : ComponentActivity() {
             }
             MotionEvent.ACTION_SCROLL, MotionEvent.ACTION_MOVE -> forwardAxis(sink, id, ev)
             MotionEvent.ACTION_BUTTON_PRESS -> {
-                if (forwardPointerButton(sink, id, mouseButton(ev.actionButton), true, t)) {
-                    sink.onPointerFrame(id, t)
-                }
+                dispatchPointerButtonAt(
+                    motion = { sink.onPointerMotion(id, x, y, t) },
+                    button = {
+                        forwardPointerButton(sink, id, mouseButton(ev.actionButton), true, t)
+                    },
+                    frame = { sink.onPointerFrame(id, t) },
+                )
                 true
             }
             MotionEvent.ACTION_BUTTON_RELEASE -> {
-                if (forwardPointerButton(sink, id, mouseButton(ev.actionButton), false, t)) {
-                    sink.onPointerFrame(id, t)
-                }
+                // Android dispatches ACTION_BUTTON_RELEASE before ACTION_UP.
+                // PICO may coalesce nearly every MOVE during a spatial drag,
+                // so the release event can be the first event carrying the
+                // final coordinate. Wayland buttons have no coordinates:
+                // update pointer focus/location before ending the grab.
+                dispatchPointerButtonAt(
+                    motion = { sink.onPointerMotion(id, x, y, t) },
+                    button = {
+                        forwardPointerButton(sink, id, mouseButton(ev.actionButton), false, t)
+                    },
+                    frame = { sink.onPointerFrame(id, t) },
+                )
                 true
             }
             else -> false
@@ -364,13 +446,15 @@ class LinuxContainerActivity : ComponentActivity() {
         pressed: Boolean,
         t: Long,
     ): Boolean {
-        val changed = if (pressed) {
+        if (pressed) {
             pressedPointerButtons.add(button)
         } else {
             pressedPointerButtons.remove(button)
         }
-        if (changed) sink.onPointerButton(id, button, pressed, t)
-        return changed
+        // All PICO WindowContainers feed one Wayland seat. Do not discard a
+        // release merely because this Activity did not receive its press.
+        sink.onPointerButton(id, button, pressed, t)
+        return true
     }
 
     private fun mouseButton(actionButton: Int): Int = when (actionButton) {
@@ -517,4 +601,19 @@ class LinuxContainerActivity : ComponentActivity() {
         windowId = null
         super.onDestroy()
     }
+}
+
+private data class SpatialFocusState(val focused: Boolean, val visibility: Int)
+
+/**
+ * Wayland button events do not carry coordinates. Keep this ordering explicit
+ * because Android mouse release precedes the matching touch-path ACTION_UP.
+ */
+internal fun dispatchPointerButtonAt(
+    motion: () -> Unit,
+    button: () -> Boolean,
+    frame: () -> Unit,
+) {
+    motion()
+    if (button()) frame()
 }

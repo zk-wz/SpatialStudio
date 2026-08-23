@@ -1,7 +1,8 @@
 # Phase 6 真机验证分册
 
-> 设备：PICO Swan / B3110。本轮（2026-08-18）以 **代码落地 + 主机单测** 为主。
-> Agent 只跑 Debug（根 `AGENTS.md` §1.4）。Release 与头显目视交给用户。
+> 设备：PICO Swan / B3110。本分册起于 2026-08-18 的 **代码落地 + 主机单测**，
+> 后续追加性能基线与真实应用预检。Agent 只跑 Debug（根 `AGENTS.md` §1.4）。
+> Release 与头显目视交给用户。
 
 ## 已验证（主机）
 
@@ -204,6 +205,442 @@
 
 这些是 smoke 单样本，只证明链路和大致数量级，不作为跨机器正式比较成绩。正式比较仍
 需普通用户在相同环境下跑 `standard` 至少三个样本，并记录其它 PICO 窗口共存状态。
+
+## 2026-08-23 LibreOffice 真机可用性预检
+
+### 环境与演示文件
+
+- Debug APK、B3110 `PB331XPGL6150039G`、官方 Arch Linux ARM AArch64 rootfs
+  `20260815`。本轮没有换装 APK、没有清 app data/rootfs/home，也没有运行 Release。
+- 保持 pacman 包与数据库签名校验；临时配置只设 `DownloadUser=root` 和
+  `DisableSandbox` 以适配 PRoot。完整事务升级/安装 102 个包（下载 216.16 MiB、
+  rootfs 净增约 862.41 MiB），核心版本为 `libreoffice-fresh 26.2.5-2`、
+  `libreoffice-fresh-zh-cn 26.2.5-1`、`gtk3 1:3.24.52-1`、`glycin 2.1.5-2`，并安装
+  Carlito/Caladea/Liberation；现有 `wqy-microhei` 提供中文字体。生成并实际采用
+  `zh_CN.UTF-8`，最终 GUI 进程环境确认 `LANG=zh_CN.UTF-8`、
+  `SAL_USE_VCLPLUGIN=gtk3`、`GDK_BACKEND=wayland`。
+- 演示文件取自 LibreOffice 官方 QA 仓库固定 commit
+  `818a469f17f1faec819a18b6d3be759b533e0de1`，设备目录为
+  `/home/spatialdesktop/LibreOffice-Demos/`：
+  - Writer `090716_Studentische_Arbeit_VWS.docx`，设备名
+    `writer-student-paper.docx`，SHA-256
+    `085e8dbbb0674ac78906710dcd1a431d162fe3432d86adaa18f578a514a83125`；
+  - Impress `multiplelayoutfooter.pptx`，设备名
+    `impress-multiple-layouts.pptx`，SHA-256
+    `68ef133fa15fd995f4b649209c78a3173cc29e8567c18ad210f7a6f181045661`；
+  - Calc `functions-excel-2010.xlsx`，设备名
+    `calc-excel-functions.xlsx`，SHA-256
+    `16a2f714110e538e505d566ff4fdf8267c49ac80b11f87b2b671bac894537b25`。
+  三个 ZIP/OOXML 容器下载后 `unzip -t` 通过，host/device hash 一致。来源：
+  [LibreOffice core](https://github.com/LibreOffice/core/tree/818a469f17f1faec819a18b6d3be759b533e0de1)。
+
+### 失败现象、排查与当前测试修复
+
+1. Arch 的 `/usr/bin/libreoffice`（`oosplash`）读取 `/proc/version`；PICO Android
+   SELinux 对 app uid 返回 `Permission denied`，导致包已成功安装但启动器返回 1。
+   直接运行 `soffice.bin --version` 成功，版本为 `LibreOffice 26.2.5.2
+   620(Build:2)`。设备临时 `/usr/local/bin/libreoffice` 绕过 `oosplash`，并正确
+   处理 `soffice.bin` 首次建立 profile 后返回 81、要求重启自身的语义；
+   `lowriter`/`loimpress`/`localc` 指向该包装器。
+2. GTK3 首次加载 Adwaita SVG 图标时，Glycin 2.1.5 通过 Bubblewrap 建嵌套
+   namespace；Android/PRoot 中 loader 以状态 1 提前退出，随后 GTK
+   `ensure_surface_for_gicon` 断言并使 LibreOffice 以 134 退出。Glycin 上游说明
+   Linux 默认用 bwrap 隔离 loader；2.2 alpha 才新增显式
+   `GLYCIN_DISABLE_SANDBOX=i-know-the-risks`。本轮只在 LibreOffice 私有 PATH 中放置
+   测试 shim，且只允许执行 `/usr/lib/glycin-loaders/*` 和 `/usr/bin/true`，由此
+   绕过不兼容的 namespace。它降低恶意图片的隔离强度，**只属于真机预检方案，
+   不是可直接产品化的安全修复**。上游依据：
+   [Glycin README](https://github.com/GNOME/glycin/blob/main/README.md)、
+   [Glycin NEWS](https://github.com/GNOME/glycin/blob/main/NEWS)。
+3. 为反复重建中文三窗而直接 `SIGTERM` LibreOffice 时，休眠期创建且未拿到 PICO
+   Surface 的旧 toplevel 会残留在 native topology，并最终触发
+   `window_cap_reached`。停止/重启 compositor 后拓扑清空，三窗恢复。该路径是测试
+   强杀造成的异常退出，不代表正常“文件→退出”必现，但暴露了 client 断连后未完整
+   回收无 Surface toplevel 的生命周期风险，后续应增加定向回归。
+4. **Calc 拖拽填充后全实例似乎卡死，重开时报 GDK 断管**（2026-08-23，用户目视）。
+   用户输入相邻两格 `1`、`2`，选中后拖拽填充柄生成后续序列时 Calc 不再响应；关闭
+   卡死窗口后执行 `libreoffice --calc`，终端显示
+   `Error reading events from display: 断开的管道`。Android crash/ANR buffer、native
+   protocol error、compositor restart 与本轮 `commit rate exceeded` 均为空；原 Calc
+   client PID 11193 是在宿主窗口关闭流程发送 `xdg_close`、销毁 popup 后才以
+   `ConnectionClosed` 断开，因此 GDK 断管是关闭已卡窗口的结果，不是最初故障。
+
+   第一轮拖拽时序与代码检查先定位到单 seat 输入所有权缺陷：每个 PICO
+   `LinuxContainerActivity` 各自维护 `pressedPointerButtons`，若 press 在窗口 A、
+   release 在窗口 B 到达，B 因本地未见 press 会丢弃 release；Activity 保持 resumed
+   时，PICO spatial focus 变化也没有释放。Smithay 的 `ClickGrab` 只有在 seat 的
+   `pressed_buttons` 清空后才解除，因此旧 Calc 可继续吞掉后续窗口输入。修复将 pointer
+   button owner/去重收敛到 `CompositorHost` 的单一 Wayland seat：跨 Activity release
+   路由回原 owner；新窗口 press 若撞到旧 owner，先发送旧 release+frame；Android
+   window focus 与 PICO spatial focus 任一路径失焦都主动释放。Activity 不再因为本地
+   没见 press 而抑制 release。
+
+   JVM 新增 4 个回归：跨窗口 release、用新 press 修复旧 grab、按窗口失焦释放、重复
+   press 去重。Debug 真机用两个独立 foot toplevel 注入 A motion/press→B release→B
+   motion，native 记录 release 仍以 A 的 `window_id` 入队，随后 B pointer 正常入队；
+   两 client 无 protocol error/异常断连。该最小 Gate 证明跨窗口 seat 状态收敛，但
+   用户在该 Debug 上用鼠标重做原始填充柄步骤后再次复现，因此 pointer owner 只是
+   必要的输入健壮性修复，**不是本次 Calc 故障的充分根因**。
+
+   第二次现场保留了 PID 30058：进程仍为 `S (sleeping)`，约 259 MiB RSS，主线程停在
+   正常事件循环 `do_sys_poll`，其余 8 个线程均在 poll/futex/epoll 等待；CPU tick 在
+   1 秒采样间不变，Android 无 crash/ANR，native 无 protocol error/disconnect。物理
+   输入设备确认为 `Logitech Pebble Mouse`，系统 button state 为 0。这排除了 Calc
+   计算忙循环、Android ANR 和鼠标仍物理按下。
+
+   PICO/Android 原始事件给出了更直接的时序：16:43:16.425 在 `(151,262)` 收到
+   `ACTION_DOWN` + `ACTION_BUTTON_PRESS`；6 秒拖拽中只在 `(151,264)` 收到一次
+   `ACTION_MOVE`；16:43:22.549 松开已到 `(151,307)`，且 Android 先派发
+   `ACTION_BUTTON_RELEASE`，再派发同时间戳的 `ACTION_UP`。旧 generic-motion 路径
+   在 `ACTION_BUTTON_RELEASE` 只发 Wayland button，不先发该事件坐标；Wayland button
+   本身不携带坐标，于是 Smithay 在旧坐标 `(151,264)` 结束 grab，真正的终点
+   `(151,307)` 直到随后的 touch-path `ACTION_UP` 才到达，已经晚于 grab 结束。随后
+   16:43:23.938 的普通点击仍完整到达 SpatialStudio，说明不是 release 被其它窗口
+   吞掉。
+
+   第二轮修复让 generic `ACTION_BUTTON_PRESS/RELEASE` 都严格按
+   `motion(final coordinate) → button → frame` 转发；即使重复按钮被 seat owner 去重，
+   仍保留坐标同步。新增两条 JVM 回归分别锁定正常 release 顺序和重复按钮只更新坐标。
+   全量 Linux Debug Gate 再次 451 tasks 通过并覆盖安装；同签名安装保留 rootfs、Linux
+   home、LibreOffice 配置与演示文件。新 Calc PID 4500、窗口
+   `win-7471d8b9-896a-4c57-83a3-7258d27957bd` 已映射为 1920×1080，等待用户重做同一
+   鼠标填充柄手势。该目视复测通过前仍不把候选写成最终关闭。
+
+   **第二轮候选也被真机复测否定。** 用户在该版本的新空白 Calc 中再次用鼠标拖拽
+   填充柄后失去响应。保留现场时 `soffice.bin` PID 9189 仍为 `S (sleeping)`、约
+   250 MiB RSS、9 个线程；主线程停在正常 `ppoll`，Wayland client 没有断开，Android
+   仍无 crash/ANR。冻结后的持久 native 日志在 17:19:15--17:19:18 继续收到该窗口的
+   `input_event`，并出现 IME commit/connection 事件，但没有与交互相对应的新内容帧；
+   后续 `frame_presented` 只伴随 PICO visibility 变化，属于重新显示已有缓存内容的证据，
+   不能证明 Calc 恢复绘制。由此，`motion(final coordinate) → button → frame` 是必要的
+   协议顺序修正，但不是填充柄故障的充分根因。
+
+5. **client 断连后的幽灵窗口与恢复流程**（2026-08-23）。第二轮候选安装后首次启动的
+   Calc PID 4500 在窗口映射约 3 秒后出现 `client_disconnected(ConnectionClosed)`；此后
+   对应 PICO 窗口仍保留最后一帧，继续收到多次 pointer `input_event`，但没有新的 guest
+   内容帧，用户目视为“窗口能看见但完全不能点击”。关闭该窗口后进程退出；再次启动进入
+   LibreOffice `Document Recovery`，按钮点击可用，恢复流程创建/替换多个 toplevel 后
+   正常退出。使用 `--norestore` 再启动才得到上述 PID 9189 空白 Calc。该事实暴露了
+   Wayland client 断连后已呈现 toplevel 未及时从 PICO topology 回收的问题；它与后来
+   PID 9189 连接仍在却停止内容更新的填充柄故障是两个不同问题。
+
+6. **冻结后整机重启的边界**（2026-08-23）。用户报告 Calc 已无法点击，随后系统卡住并
+   重启，所有窗口关闭。重启后读取到：`ro.boot.bootreason` / `sys.boot.reason` 均为
+   `shutdown,quicksettings`，DropBox 有 17:20:54 的正常 `SYSTEM_RESTART`，没有新增
+   `system_server_crash`、watchdog 或 native tombstone；因此现有证据只支持通过快捷设置
+   触发的有序重启，**不支持 LibreOffice/SpatialStudio 导致内核 panic 或系统 watchdog
+   自动重启**。重启后 app data、rootfs `20260815`、Linux home 和两份 JSONL 日志仍在，
+   运行中的 SpatialStudio/PRoot/LibreOffice session 按预期消失。重启后一次热状态采样
+   显示 skin 约 49.4°C、status 3，RAM 仍有约 5.5 GiB free；该采样发生在重启后，不能
+   倒推冻结前由过热或 OOM 导致，也不能据此排除热降频对整体卡顿的贡献。
+
+7. **精确 pointer 诊断与最小 Gate**（2026-08-23）。为避免继续凭合并后的 PICO 原始
+   事件猜测，在 Debug 日志中补齐三层证据：`LinuxContainerActivity` 记录 touch/generic
+   路径、action/button state、event/down time、view/surface/buffer 坐标与 history；
+   `CompositorHost` 记录单 seat 的 button owner 转移；Smithay 注入点记录 motion、button
+   前后 `is_grabbed`、serial/time/坐标及每批 `frame`。日志不记录按键、IME、剪贴板正文，
+   hover-only motion 不落盘，Release 的 INFO 门控也不会写入这些 DEBUG 事件。
+   重启后覆盖安装 Debug 未清 app data，rootfs/home/历史日志均保留；显式恢复 app、PRoot
+   和 compositor 后，使用 `guest-window-probe popup` 创建窗口
+   `win-494392a2-bb64-4993-847b-b2875003126c`，定向注入 `(100,100)` motion/press、
+   `(100,300)` motion/release。日志精确显示：press 时 grab `false→true`，拖动时仍为
+   `true`，release 时 `true→false`，release 坐标为 `(100,300)`，三批均有
+   `pointer_frame_detail`；seat owner 同时记录 272 press/release 对称转移，无 protocol
+   error 或 client disconnect。Gate 后已关闭探针并停止 compositor/PRoot，supervisor
+   回到 `STOPPED`。该 Gate 证明新诊断和合成注入链闭合；ADB 注入绕过 Activity，因此
+   **尚未证明物理鼠标在真实 Calc 故障中每层都收到相同序列**，这正是下一次复现要回答
+   的问题。
+
+8. **真实物理鼠标复现已排除 Wayland 卡键与 LibreOffice 卡死**（2026-08-24）。用户在
+   精确诊断版的新 Calc 中再次拖拽填充柄：Logitech 鼠标从 `(151,262)` 按下，约
+   1.27 秒内连续产生完整 `ACTION_MOVE`，在 `(144,368)` 释放；Activity→单 seat→
+   Smithay 三层时序均闭合，button owner 只释放一次，Smithay grab 明确
+   `false→true→false`，release 后也发出了 `pointer frame`。这同时否定“PICO 合并掉
+   中间 motion”“release 仍卡住”和“最终坐标晚于 release”三个候选。
+
+   现场 `soffice.bin` PID 28227 为睡眠态、9 线程、主线程在正常 `ppoll`，约
+   276 MiB RSS、0% CPU，仍无 crash/ANR/protocol disconnect。通过 Debug 接口向同一
+   Wayland 窗口直接注入一次点击后，readback hash 从 `16191604470143707000` 变为
+   `5104364431161606000`，并立即产生新帧；因此 LibreOffice/GTK 与 compositor 输入、
+   绘制链仍然存活。物理拖拽后最后一个应用事件是 0.5 秒后的 `HOVER_EXIT`，此后用户
+   的实体点击没有进入任一 SpatialStudio Activity。同期 Android/PICO 状态把系统焦点
+   保持在 PICO Connect 的 `RemoteDisplayActivity`，Calc 与终端只为 `Visible`，不是
+   `Focused`。当前最窄结论是 **PICO Shared Space 的焦点/命中投递在窗口外层中断**，
+   不是 Calc 进程卡死，也不是项目 Wayland seat 没有释放。PICO Connect 同时承担外部
+   显示/控制，本轮未擅自关闭该系统应用；官方资料也未给出可由普通应用强制夺取其它
+   应用空间焦点的受支持接口，因此不加入每次拖拽后抢焦点的猜测性行为。
+
+9. **guest-init 长驻子进程导致单核忙循环**（2026-08-24）。同一现场还发现
+   `guest-init` PID 28116 长期约 90% CPU。根因是子进程成功 `execve` 后，带
+   `CLOEXEC` 的 exec-status pipe 写端关闭；Linux `poll(2)` 可只返回 `POLLHUP`，旧循环
+   却只处理 `POLLIN`，于是永远保留 level-ready fd 并占满一个核心。修复把
+   `POLLHUP/POLLERR/POLLNVAL` 均视为终态，读取 EOF/失败字节后关闭并移除 fd；新增纯
+   Rust 回归锁定 HUP-only 路径。该问题会放大发热、换页和多应用压力，但没有证据把它
+   写成 PICO 焦点丢失的充分根因。
+
+10. **普通点击失效与 PICO 容器恢复边界**（2026-08-24）。用户在不再拖拽填充柄、只做
+    普通点击时再次复现无响应；现场 Calc 仍为睡眠态且 guest-init 0.0% CPU，但 Android
+    `mCurrentFocus/mFocusedApp` 均为 PICO Connect `RemoteDisplayActivity`。重启
+    SpatialStudio/session/Calc 后，新窗口
+    `win-1273486f-0c09-433c-bff2-e896303ea582` 立即成为 PICO `Focused` 与 Android
+    `mCurrentFocus`。此时调用 SDK 6.0.0 公开的 tagged-container
+    `restoreWindowContainer(name, tag)` 返回 `false`，说明已经可见/聚焦的窗口不属于
+    restore 目标；不得把该 API 循环调用成抢焦点策略。随后使用 Android 全局输入分发
+    `input tap 500 500`，Activity 收到 deviceId -1/source 0x1002 的完整
+    `ACTION_DOWN→ACTION_UP`，seat 与 Smithay grab 对称释放，readback hash 从
+    `13213130436009646980` 变为 `16099259610457892649`。这证明窗口处于系统焦点时，
+    Android dispatch→Wayland→Calc 重绘全链可用；用户随后也确认实体鼠标普通点击生效。
+
+    用户再次真实拖动后故障复现。Logitech 鼠标的连续 `ACTION_MOVE`、最终
+    `ACTION_BUTTON_RELEASE→ACTION_UP`、seat owner release、Smithay grab
+    `true→false` 和 frame 边界仍全部闭合；Calc/PRoot/guest-init 继续存活且无忙循环。
+    PICO visibility 在拖动后短暂隐藏再恢复，但容器只回到 `Visible`，Android 系统焦点
+    转至 PICO Connect。只在这个 visible-but-unfocused 现场调用一次
+    `restoreWindowContainer(name, tag)`，仍返回 `false`；随后用 Android 调试命令将 Calc
+    task 319 前置到既有 root task 318，也没有改变 `mCurrentFocus/mFocusedApp`。因此 SDK
+    restore 只覆盖已最小化容器，普通任务前置也不能恢复 Shared Space 命中；两种动作均
+    已达到停止线，不再重复。下一项最小 A/B 是临时停止承担当前系统焦点的 PICO Connect，
+    但这会中断用户的远程显示/控制，执行前必须获得明确授权。
+
+11. **关闭 PICO Connect 后的拖动 A/B**（2026-08-24）。用户明确关闭 PICO Connect 并
+    授权继续操作；其两个 `RemoteDisplayActivity` task 随即从 Android task 列表消失，
+    系统焦点先落到 PICO Dock。对旧 Calc task 319 注入点击后，Android 焦点可以重新回到
+    `LinuxContainerActivity`，Activity→seat→Smithay 的按下/松开仍闭合，但两个不同位置
+    的点击与一次方向键均没有改变旧窗口 readback hash。由此修正上一项的边界：外层焦点
+    丢失会阻断后续输入，但把焦点还给已经经历故障的 Calc **不足以恢复该 client 的内部
+    交互状态**。
+
+    随后停止并重启 PRoot/compositor，旧未保存测试表格按授权丢弃；rootfs/home 未重装。
+    使用全新 LibreOffice profile `lo-no-picoconnect-20260824`、普通 uid 1000、既有私有
+    Glycin 兼容 PATH 和完整 Wayland/GPU 环境启动 Calc。关闭首次启动的欢迎对话框后，新
+    Calc `win-2ebd20fb-8c70-49ca-9eb4-2adcbef691f7` 成为 Android/PICO `Focused`。两次不同
+    单元格点击使 readback 依次从 `13607031228157416288` 变为
+    `14824206968967370940`、`17877573143029707917`。Android `input mouse swipe` 长拖动
+    后仍保持焦点，拖后 hash 为 `8595484310108029206`，再点击变为
+    `11383300640780307692`。
+
+    最后自动复现原步骤：输入 `1`、`2`，选中两格，并从此前真实鼠标起点 `(152,261)`
+    向下拖至 `(152,350)`；release 后 grab `true→false`，hash 为
+    `14670730441381617471`，再点击其它单元格变为 `7004347416768605257`，Calc PID 21609
+    与 guest-init PID 21341 均继续存活。该 A/B 证明 **关闭 PICO Connect + 全新
+    session/profile 时，Android 模拟 mouse 源的同路径不会冻结**；ADB mouse 的 device
+    与真实 Logitech 不同，仍需用户在当前保留窗口上做一次实体鼠标复测，不能提前写成
+    物理鼠标问题已解决，也不能仅凭组合 A/B 区分 PICO Connect、旧 session 或旧 profile
+    哪一项是必要条件。
+
+12. **真实手柄复现与 DnD/越界释放分流**（2026-08-24）。用户在 PICO Connect 已关闭
+    的状态下，改用 PICO 手柄仍复现相同“窗口不再响应”，因此 Connect 已被排除为必要
+    条件。该手柄在 Android 中为 `pvr-virtual-input-0`、deviceId 9、source `0x1002`；
+    代表性长拖动包含 1 个 `ACTION_DOWN`、219 个 `ACTION_MOVE` 和 1 个
+    `ACTION_UP`，每个 MOVE 的 `historySize=1`，项目触摸路径没有重放 history。native
+    侧对应 220 个 motion、一次 press/release，Smithay grab 最终 `true→false`；
+    Calc PID 的 user/system tick 在 3 秒内不变，进程为 sleeping。故再次排除丢 release、
+    Android history 双重回放和 CPU 忙循环。随后对同一旧 Calc 直接注入 Wayland 点击，
+    readback hash 仍为 `15155175405968685479`，说明这次旧 client 的内部交互状态确实已
+    停止响应；外层重新获焦不足以恢复。用户之后才重新开启 PICO Connect，不能用后续
+    task/focus 快照倒推它造成了这次故障。
+
+    为判断填充柄是否误入 Wayland data-device drag，给
+    `ClientDndGrabHandler::started/dropped` 增加无内容的 INFO 诊断。Linux 全量 Debug
+    构建 451 tasks、全部 Rust/JVM 单测、27/27 JNI、AArch64/16K/APK Gate 通过；Debug
+    APK 覆盖安装成功，rootfs `20260815` 与 Linux home 保留。重启 PRoot/Smithay 后以
+    新 profile 启动 Calc PID 28722、窗口
+    `win-df135aed-cb8e-4478-a855-65c048d01ba7`。用户在已重新开启 PICO Connect 的状态下
+    再次报告卡住：末次实体轨迹由 `(417,690)` 越过窗口左边界到原始 `(-92,784)`，guest
+    坐标按既有边界规则钳制为 `(0,784)`；`ACTION_BUTTON_RELEASE→ACTION_UP` 与 native
+    grab `true→false` 仍闭合。整个现场没有 `dnd_started` 或 `dnd_dropped`，因此填充柄
+    并未调用 Wayland data-device DnD，空 DnD handler 不是本次原因。
+
+    本次 Calc 仍为 sleeping，3 秒 CPU tick 固定为 user 154/system 57。释放后容器先从
+    `Focused` 降为 `Visible`，约 5 秒后为 `Hidden`，Android 全局焦点在 PICO Connect
+    `RemoteDisplayActivity`。不经过 Android/PICO 命中层，向同一 Wayland 窗口直接注入
+    普通点击，readback hash 从 `5840040442186939704` 变为
+    `5217610053010053678` 并立即出帧，证明 **这一次** Calc 内部仍存活，故障位于 PICO
+    容器 visibility/实体命中层。对已 Hidden 的 tagged container 单次调用公开 restore
+    API 仍返回 `false`，应用无法借此恢复焦点。综上，“卡死”至少包含两种不同状态：
+    Connect-off 旧 client 内部不响应，以及 Connect-on 越界释放后外层 Hidden/命中丢失；
+    目前证据禁止把二者合并为 PICO Connect、LibreOffice DnD 或 Wayland release 单一根因。
+
+    现场固化后按既有测试授权结束旧 Calc PID 28722（exit 137，丢弃本轮未保存测试表格），
+    rootfs/home 保留；同 profile 以 `--norestore` 启动新 Calc PID 30744。主窗口
+    `win-35c4f353-24bf-4967-9470-af4f49c77015` 与“每日贴士”dialog 均已映射，但 PICO
+    Connect 持有全局焦点时两者仍被报告为 Hidden。对 dialog 的两个猜测性关闭坐标无效后
+    停止继续盲点；该状态交给用户在 Shared Space 目视选择窗口并关闭贴士，不写成恢复成功。
+
+13. **Smithay popup-grab 协议缺口与候选修复**（2026-08-24）。问题限定为：为什么在
+    PICO Connect 关闭、release/grab 已闭合后，旧 Calc 仍会进入不处理直接点击的内部
+    状态；成功证据是相同填充柄步骤结束后 popup grab 收敛且普通点击继续改变 readback，
+    停止线是 popup 诊断证明 Calc 从未请求 grab，或修复版真实复测仍失败。PICO SDK 6.0.0
+    本地 API 的公开 WindowContainer 操作只有 open/close/minimize/restore/resize，没有
+    request-focus；官方 [WindowContainer API](https://developer.picoxr.com/spatial-api/0.11.7/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-window-container.html)
+    也没有焦点控制。Android 官方 pointer capture 只保证 focused view 的 mouse 事件，改为
+    relative 坐标，且失焦即被系统收回；其它 source 不受影响，不能覆盖 PICO 手柄曾报告的
+    touchscreen source `0x1002`。见
+    [Android pointer capture](https://developer.android.com/develop/ui/views/touch-and-input/gestures/movement)。
+
+    对照锁定的 Smithay 0.7 `upstream/smithay/anvil/src/shell/xdg.rs` 后发现确定实现缺口：
+    项目的 `XdgShellHandler::grab` 调用 `PopupManager::grab_popup` 后只把返回的
+    `PopupGrab` 保存到字段，没有像上游一样向 seat 安装 `PopupKeyboardGrab` 和
+    `PopupPointerGrab`；项目也从未调用 Smithay 明确要求周期执行的
+    `PopupManager::cleanup()`。因此 client 自行销毁 popup 时，dead popup 仍可留在 active
+    grab stack，seat grab 无法在下一次输入正确收敛。LibreOffice 填充柄失败现场恰好在
+    release 后立即出现两个 `popup_surface_destroyed`，该缺口与现象直接相关，但历史日志
+    没有 grab-start 事件，仍不能倒推为已证明唯一根因。
+
+    修复按上游实现安装 keyboard/pointer popup grab，拒绝不匹配的既有 grab；16ms timer
+    与 popup destroy 都调用 cleanup，并记录 `popup_grab_started/ended`。Linux 全量 Debug
+    构建 451 tasks、全部 Rust/JVM 单测、27/27 JNI、AArch64/16K/APK Gate 通过；覆盖安装
+    到 `PB331XPGL6150039G`，rootfs `20260815` 与 Linux home 保留。真机
+    `guest-window-probe popup` 得到 `popup_grab_started(serial=14)`，外点产生
+    `popup_dismissed(reason=outside_press)`，最终 button grab 回到 false，无协议错误。
+    随后启动 Calc PID 2395、窗口
+    `win-9c13c886-3cc8-43eb-b233-9657b551ed22`；真实填充柄→普通点击复测仍待用户执行，
+    在该结果前只称候选修复。外层 Hidden/跨应用焦点因 SDK 无公开恢复能力，仍是独立未解项。
+
+14. **真实填充复测否定 popup/GTK grab，并定位 click-to-focus 顺序缺口**
+    （2026-08-24）。用户在上述 popup 修复版中再次复现。该次真实填充柄从 press 到 release
+    的 Smithay button grab 仍为 `false→true→false`，release 后两个 helper surface 在
+    16 ms 内销毁，但整个生命周期没有 `popup_grab_started/ended`；因此这些 surface 不是
+    `XdgShellHandler::grab` 管理的 popup。随后用独立 profile 和
+    `SAL_NO_MOUSEGRABS=1` 启动 Calc PID 21293、窗口
+    `win-2192e2d8-a078-414c-94f8-b1186a4277e7`，用户仍报告相同失去响应，故禁用 GTK
+    mouse grab 也不是充分修复。popup-grab 补全仍是协议正确性所需，但不得再称本故障的
+    候选根因。
+
+    在该 `SAL_NO_MOUSEGRABS` 现场，填充 release serial 384 完整到达；用户之后的实体普通
+    press serial 408 已进入 native，但 `seat_focus(focused=true)` 由 PICO container focus
+    回调在约 10 ms 后才到。旧实现先调用 `pointer.button`，再异步等待 Android/PICO 回调
+    恢复 keyboard focus，GTK 可将首击只消费为窗口激活。对同一实例直接注入第二次
+    Wayland 点击后，readback hash 从 `11260728454988825000` 变为
+    `17579877828001196000` 并立即出帧，证明这一次 Calc client 没有内部锁死；其恢复边界
+    与第 12 项中 Connect-off、直接点击也不响应的旧 client 不同，两者继续分开记录。
+
+    对照 Smithay 0.7 `anvil/src/input_handler.rs` 与 `smallvil/src/input.rs`，上游都在无
+    pointer/keyboard 协议 grab 的 press 上先设置 keyboard focus，再投递 pointer button。
+    项目据此增加同步 click-to-focus：仅无 grab 的 press 调用 `ensure_keyboard_focus`，
+    release 以及 popup 等协议 grab 均不抢焦点。Linux 全量 Debug 构建 451 tasks、全部
+    构建管线 JVM/Rust 测试、27/27 JNI、AArch64/16K/APK Gate 通过；单独的 host
+    `cargo test -p wayland-core` 因现有 `ndk-sys` 只支持 Android target 而不能在 x86_64
+    host 执行，未冒充该定向单测已运行。Debug APK 覆盖安装到
+    `PB331XPGL6150039G`，未卸载应用，rootfs `20260815`、Linux home、LibreOffice 与
+    演示文件保留。
+
+    新 Calc PID 24150、窗口 `win-cf810563-6fa0-4a0e-ad9b-966d8b002979` 已以
+    1920×1080 映射。定向 Gate 先把它设为 Visible/unfocused，再在 `(500,500)` 注入普通
+    press：同一 native tick 中先记录 `seat_focus=true`，之后才记录
+    `pointer_button_detail(pressed=true, serial=15)`，随后 Calc 连续提交新帧；测试 pin 已
+    解除。该 Gate 已证明修复后的协议顺序，**尚未证明真实填充柄后的用户体验已恢复**；
+    新窗口保留给用户目视复测，结果返回前不关闭本项。
+
+15. **frame callback 覆盖是 Calc 填充柄卡死的最终根因**（2026-08-24）。用户在第 14 项
+    click-to-focus 修复版上仍复现，证明该修复也不是充分条件。最新现场窗口
+    `win-456c28d2-ab81-47e6-a9ee-dc477cbff2a6` 的填充 drag 为 press serial 386、release
+    serial 423，grab `false→true→false`；两个 helper surface 在 release 后 10 ms 销毁。
+    随后窗口重新获得 Focused，实体普通 click serial 529/532 仍完整到达，但 client 没有
+    新 commit/frame。进一步保持坐标不变的多次 readback 发现空操作 hash 也会变化，因此
+    纠正此前把单次 hash 变化直接解释为 client 恢复的推断；是否有新 surface commit/frame
+    才是本项的主判据。
+
+    代码审计发现 `pending_callbacks` 以 `WindowId` 为键，每个窗口只有一个 pacing batch，
+    但 hidden 与普通 commit 两条路径都直接调用 `HashMap::insert`。主 surface、popup、
+    subsurface/helper surface 在同一 16/32 ms pacing 周期内各自提交 frame callback 时，
+    后一批会 drop 前一批而不发送 `wl_callback.done`。GTK/VCL 的 frame-driven 更新随后永久
+    等待，恰好解释“普通单元格拖动正常、填充柄的多 surface 生命周期稳定复现”。修复保留
+    第一批的到期时间，并把后续 callback 追加到同一 batch，由既有 timer 全部发送 done；
+    不改 input、grab、popup、visibility、渲染或 LibreOffice 配置。
+
+    诊断版完成 Linux 全量 Debug 451-task Gate 并覆盖安装，rootfs `20260815`、Linux home
+    和 LibreOffice 保留；popup 最小探针无回归。全新 Calc PID 2991、窗口
+    `win-26f04a02-41df-4094-8489-946c596204fc` 的真实填充柄操作实际记录多次
+    `frame_callbacks_merged(added=1,total=2)`，release 后继续连续 `frame_presented`，后续
+    普通点击也持续响应。用户目视确认“这次终于完美解决”。该结果同时满足触发条件、内部
+    机制和最终体验三层证据，Calc 填充柄故障在 Debug 上关闭。
+
+    为保持产品代码最简，固化证据后删除了仅用于本轮定位的 merge 计数日志、通用测试
+    helper 和计数字段；最终产品差异只有一个集中 callback 入队方法、两个原写入点改为调用
+    该方法，以及模块不变量说明。瘦身后的同一行为再次通过完整 Linux 构建；长期办公 soak
+    和 Release 目视仍按原分工未证明，不把一次操作成功扩大为 LibreOffice 全功能长期稳定。
+
+### 已验证
+
+- 使用 LibreOffice 官方 UNO/Python 接口做真实“载入→编辑→另存→重新载入”往返：
+  Writer 在官方 DOCX 末尾追加中文段落，保存 ODT/DOCX 后标记仍在、页数 7；Calc
+  写入中文标题、数值和 `SUM(B2:B3)`，保存 ODS/XLSX 后公式结果为 42、工作表 2；
+  Impress 新增含中文标题/项目符号的第 2 页，保存 ODP/PPTX 后页数和文本均保留。
+  生成文件与 `roundtrip-result.json` 留在
+  `/home/spatialdesktop/LibreOffice-Demos/generated/`，可供用户继续修改。
+- Writer、Impress、Calc 在同一 LibreOffice 进程中各映射为独立 1920×1080
+  `xdg_toplevel` / PICO Planar Window。三窗均有 `toplevel_mapped`、持续
+  `frame_presented` 和不同的最终 readback hash：Writer
+  `1452595128209316726`、Impress `10121976921168856411`、Calc
+  `3783231262068969399`；最新 500 行 native 日志无 ERROR/FATAL。
+- GTK 界面以 `wl_shm` 进入 compositor 的 L0 路径；宿主仍由 Android vendor GPU
+  合成到 PICO Surface。首帧约 32--41 ms，稳定帧多数 0--3 ms。三窗连续驻留 2 分钟
+  时 LibreOffice RSS 约 524 MiB（中文重启后约 529 MiB），Glycin 两个 loader 合计
+  约 22 MiB，进程/窗口/错误数没有变化；静态画面按 damage 停止无意义提交。
+- 向 Calc 窗口定向注入滚动后收到 `input_event`，readback hash 从
+  `8442075290022503137` 变为 `15687200706929387239`，证明 Wayland 输入到界面更新
+  的链路生效。测试用 stay-awake 从原值 0 临时开启，结束后已恢复为 0。
+- pointer owner 修复版 Debug 已覆盖安装且保留 app data/rootfs/home；全量 Linux
+  Debug Gate 451 tasks、全部 Rust/JVM 单测、27/27 JNI、AArch64/16K 与 APK 资产门
+  通过。测试用 Calc 重新映射为 1920×1080，readback hash
+  `17925021976497318165`；当前留给用户复测。由于后台 WSL 无 `pwsh.exe`，旧
+  `smoke-phase5.ps1 -Quick -LoopCount 3` 未执行，已用上段定向 Debug Gate 替代，
+  不能写成完整 Phase 5 smoke 通过。
+- 用户复现后采集到的 Android/PICO 事件证明鼠标 release 已到本应用，但 PICO 将长拖拽
+  中间 motion 合并到几乎只剩一次；release 所带终点必须在 Wayland button 前显式同步。
+  第二轮坐标顺序修复版 Debug 已按上文重新完成 451-task Gate、覆盖安装并启动 Calc，
+  随后的用户复测仍失败，因此本项只证明修复部署和协议顺序，不证明 Calc 可用。
+- 精确 pointer 诊断版完成定向 JVM 单测和全量 Linux Debug 构建：451 tasks、全部
+  Rust/JVM 单测、27/27 JNI、AArch64/16K/APK Gate 均通过；Debug APK 覆盖安装保留
+  rootfs/home。popup 最小 Gate 的 owner、grab、终点坐标和 frame 边界全部闭合，测试
+  session 已停止。本轮没有重新启动 LibreOffice。
+- 2026-08-24 的真实鼠标复现补齐 Activity、seat 和 Smithay 三层证据；向同一 Calc
+  直接注入点击能立刻改变 readback 并出新帧，证明所谓“窗口卡死”发生在 PICO/Android
+  物理命中投递层，而不是 LibreOffice、Wayland grab 或 renderer。
+- 真实 PICO 手柄在 PICO Connect 关闭时也能复现，且 219 个 MOVE 后的 release/grab
+  完整闭合，证明 Connect 不是必要条件。DnD 诊断版在 Connect-on 新现场确认填充柄没有
+  发起 Wayland data-device drag；该次直接 Wayland 点击仍能改变 readback，定位为 PICO
+  visibility/命中丢失。两次现场恢复边界不同，已分别记录，不冒充单一根因。
+- guest-init HUP 修复完成 `cargo +1.88.0 fmt --all -- --check`、14/14 定向 Rust 单测及
+  Linux 全量 Debug 构建（451 tasks、全部 JVM/Rust/JNI/arm64/16K/APK Gate）。Debug
+  APK 已覆盖安装到 `PB331XPGL6150039G` 并启动，保留 rootfs `20260815`、Linux home、
+  LibreOffice 配置和演示文件。真机启动 `sleep 30` 长驻 guest 后，guest-init 两次相隔
+  3 秒的 `/proc/<pid>/stat` 用户/内核 CPU tick 均为 0，两个 `top` 快照均为 0.0%；
+  测试后 session 已停止并回到 `STOPPED`。
+- 随后重新启动 session/compositor，并通过既有 LibreOffice 专用 Glycin 兼容 PATH 启动
+  新 Calc PID 3473；`win-5440ad7e-997b-4f8b-9106-eadcc9d40722` 以 1920×1080 映射，
+  标题为 `Untitled 1 — LibreOffice Calc`。定向点击使 readback hash 从
+  `10773309180610759409` 变为 `6557544557659971477`，证明交给用户前窗口仍能处理输入
+  并重绘。LibreOffice 驻留时 guest-init 再次相隔 3 秒采样，CPU tick 不变且两次
+  `ps` 均为 0.0%；当前 session 和该 Calc 窗口按用户测试需要保留运行。
+- 点击-only 再现后的 Debug 诊断版完成 `:diagnostics:test`、
+  `:spatial-window-host:testDebugUnitTest` 与 `:app:assembleDebug`（204 tasks），覆盖安装
+  保留 rootfs/home；Android 全局 tap 的真实 Activity dispatch 与 readback 变化 Gate
+  通过。当前 Calc 保留运行并处于系统焦点，实体鼠标结果仍由用户确认。
+
+### 未证明 / 产品判断
+
+- 以上证明 LibreOffice 26.2.5 的核心 Writer/Impress/Calc 格式引擎、中文文本、
+  基础公式、三空间窗口渲染和滚动可用，足以进入用户体验测试；**尚不足以宣称长期
+  稳定或 Office OOXML 像素级兼容**。2 分钟驻留不是 soak，官方 QA 小文件也不覆盖
+  大型 PPT 动画、嵌入音视频、复杂字体/宏、打印、协作或崩溃恢复。
+- 头显目视清晰度、控制器精确点选、Android IME 中文候选/退格、硬件键盘快捷键、
+  菜单/对话框、文件选择器、Writer 样式/表格、Impress 放映与对象拖拽仍交给用户
+  本轮手测。自动 UNO 编辑不能替代这些交互证据。
+- Calc 填充柄已经补齐真实鼠标与真实 PICO 手柄的 Activity→seat→Smithay 完整序列；
+  release、DnD、popup、GTK mouse grab、PICO Connect 必要性和 click-to-focus 均已逐项
+  分流。最终由 frame callback batch 覆盖解释 client 等待，并在真实触发中观察到合并、
+  release 后继续出帧和用户目视通过，故该特定故障已关闭。PICO Connect 持有系统焦点时
+  造成的独立 Hidden/外层命中问题仍受 SDK 无 request-focus API 限制，不与本项混写。
+- client 断连后已呈现的 PICO 幽灵窗口仍未修；正常 client disconnect 必须定向验证所有
+  toplevel、Surface 与容器最终回收。
+- 17:20 的重启已证明是 `shutdown,quicksettings` 有序路径，但“用户为何需要重启”的整机
+  无响应体感仍未解释；没有证据把它升级为 kernel/system_server crash。
+- 设备上的 LibreOffice 包、启动包装器、Glycin shim 与演示文件尚未进入 APK
+  guest-base/应用中心；重装 rootfs 会丢失。正式集成前必须决定受支持的 Glycin
+  方案（升级到带显式 opt-out 的版本、构建可信内置 loader，或其它受审隔离方式），
+  不能把通用无沙箱 bwrap 替代物打进产品。
 
 ## 未证明 / 未解决
 

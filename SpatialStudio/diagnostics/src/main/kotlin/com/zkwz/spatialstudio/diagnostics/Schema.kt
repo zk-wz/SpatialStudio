@@ -31,6 +31,7 @@ object Events {
     const val SPATIAL_APP_READY = "spatial_app_ready"
     const val CONTAINER_OPEN_REQUEST = "container_open_request"
     const val CONTAINER_OPENED = "container_opened"
+    const val CONTAINER_RESTORE_REQUEST = "container_restore_request"
     const val CONTAINER_CLOSE_REQUEST = "container_close_request"
     const val CONTAINER_CLOSED = "container_closed"
     const val SURFACE_CREATED = "surface_created"
@@ -60,5 +61,7 @@ object Events {
     const val WINDOW_TITLE = "window_title"
     const val WINDOW_REJECTED = "window_rejected"
     const val WINDOW_VISIBILITY = "window_visibility"
+    const val POINTER_DISPATCH = "pointer_dispatch"
+    const val POINTER_BUTTON_ROUTE = "pointer_button_route"
     const val HOST_VK_PROBE = "host_vk_probe"
 }

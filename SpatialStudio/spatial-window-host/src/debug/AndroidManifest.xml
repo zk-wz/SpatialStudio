@@ -8,6 +8,7 @@
             <intent-filter>
                 <action android:name="com.zkwz.spatialstudio.action.OPEN_TEST_WINDOW" />
                 <action android:name="com.zkwz.spatialstudio.action.CLOSE_TEST_WINDOW" />
+                <action android:name="com.zkwz.spatialstudio.action.RESTORE_WINDOW" />
             </intent-filter>
         </receiver>
     </application>

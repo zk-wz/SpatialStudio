@@ -14,8 +14,10 @@ mkdir -p "$asset_dir" "$out_dir"
 for name in guest-vk-probe guest-egl-probe; do
     binary="$tool_dir/$name"
     require_file "$binary"
-    "$readelf_bin" -h "$binary" | grep -q 'Machine:.*AArch64' || die "$name is not AArch64"
-    "$readelf_bin" -d "$binary" | grep -q NEEDED || die "$name must be dynamically linked"
+    elf_header="$($readelf_bin -h "$binary")"
+    elf_dynamic="$($readelf_bin -d "$binary")"
+    grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "$name is not AArch64"
+    grep -q NEEDED <<<"$elf_dynamic" || die "$name must be dynamically linked"
     cp "$binary" "$asset_dir/$name"
     cp "$binary" "$out_dir/$name"
 done

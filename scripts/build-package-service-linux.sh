@@ -10,7 +10,8 @@ if [[ ! -x "$binary" ]]; then
 fi
 require_file "$binary"
 readelf_bin="$(ndk_bin llvm-readelf)"
-"$readelf_bin" -h "$binary" | grep -q 'Machine:.*AArch64' || die "package-service is not AArch64"
+elf_header="$($readelf_bin -h "$binary")"
+grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "package-service is not AArch64"
 mkdir -p "$asset_dir"
 cp "$binary" "$asset_dir/package-service"
 log "package-service ready"

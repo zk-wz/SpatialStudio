@@ -58,6 +58,7 @@ class CompositorHost(
     private val surfaceHandles = ConcurrentHashMap<String, Long>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
     private val focusedWindows = ConcurrentHashMap.newKeySet<String>()
+    private val pointerButtons = PointerButtonOwnership()
     private var audioSink: AudioSink? = null
     private val listener = object : CompositorNative.CompositorListener {
         override fun onWindowRequest(windowId: String, appId: String, pid: Int, parentId: String?) {
@@ -250,6 +251,7 @@ class CompositorHost(
             audioSink = null
             mainHandler.post {
                 surfaceHandles.clear()
+                pointerButtons.clear()
                 _state.value = CompositorState.Stopped
                 started.set(false)
             }
@@ -273,6 +275,7 @@ class CompositorHost(
     }
 
     override fun onWindowContainerClosed(windowId: WindowId) {
+        releasePointerButtons(windowId.raw, android.os.SystemClock.uptimeMillis())
         CompositorNative.nativeCloseWindow(windowId.raw)
     }
 
@@ -281,7 +284,34 @@ class CompositorHost(
     }
 
     override fun onPointerButton(windowId: WindowId, button: Int, pressed: Boolean, timeMs: Long) {
-        CompositorNative.nativePointerButton(windowId.raw, button, pressed, timeMs.toInt())
+        val transitions = pointerButtons.route(windowId.raw, button, pressed)
+        StructuredLog.event(
+            LogLevel.DEBUG,
+            Component.NATIVE_BRIDGE,
+            Events.POINTER_BUTTON_ROUTE,
+            windowId = windowId.raw,
+            fields = mapOf(
+                "button" to button.toString(),
+                "pressed" to pressed.toString(),
+                "timeMs" to timeMs.toString(),
+                "transitions" to transitions.joinToString(separator = ",") {
+                    "${it.windowId}:${it.button}:${it.pressed}"
+                },
+            ),
+        )
+        transitions.forEachIndexed { index, transition ->
+            CompositorNative.nativePointerButton(
+                transition.windowId,
+                transition.button,
+                transition.pressed,
+                timeMs.toInt(),
+            )
+            // A press in another Activity repairs a missing release first.
+            // Finish that old client's batch before starting the new grab.
+            if (index < transitions.lastIndex) {
+                CompositorNative.nativePointerFrame(transition.windowId, timeMs.toInt())
+            }
+        }
     }
 
     override fun onPointerAxis(
@@ -309,9 +339,25 @@ class CompositorHost(
     }
 
     override fun onFocus(windowId: WindowId, focused: Boolean) {
-        if (focused) focusedWindows.add(windowId.raw) else focusedWindows.remove(windowId.raw)
+        if (focused) {
+            focusedWindows.add(windowId.raw)
+        } else {
+            focusedWindows.remove(windowId.raw)
+            releasePointerButtons(windowId.raw, android.os.SystemClock.uptimeMillis())
+        }
         CompositorNative.nativeFocus(windowId.raw, focused)
     }
+
+    private fun releasePointerButtons(windowId: String, timeMs: Long) {
+        val releases = pointerButtons.releaseWindow(windowId)
+        releases.forEach {
+            CompositorNative.nativePointerButton(it.windowId, it.button, false, timeMs.toInt())
+        }
+        if (releases.isNotEmpty()) {
+            CompositorNative.nativePointerFrame(windowId, timeMs.toInt())
+        }
+    }
+
     override fun onVisibility(windowId: WindowId, level: Int) {
         windowHost.registry.updateVisibility(windowId, level)
         CompositorNative.nativeSetWindowVisibility(windowId.raw, level)

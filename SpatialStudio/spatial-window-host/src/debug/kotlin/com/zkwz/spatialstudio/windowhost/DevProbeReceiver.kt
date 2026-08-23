@@ -15,6 +15,7 @@ class DevProbeReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_OPEN_TEST_WINDOW = "com.zkwz.spatialstudio.action.OPEN_TEST_WINDOW"
         const val ACTION_CLOSE_TEST_WINDOW = "com.zkwz.spatialstudio.action.CLOSE_TEST_WINDOW"
+        const val ACTION_RESTORE_WINDOW = "com.zkwz.spatialstudio.action.RESTORE_WINDOW"
         const val ACTION_SET_VISIBILITY = "com.zkwz.spatialstudio.action.SET_VISIBILITY"
         const val ACTION_INPUT_INJECT = "com.zkwz.spatialstudio.action.INPUT_INJECT"
 
@@ -36,6 +37,10 @@ class DevProbeReceiver : BroadcastReceiver() {
             ACTION_CLOSE_TEST_WINDOW -> {
                 lastOpenedWindowId?.let { host.closeWindow(it) }
                 lastOpenedWindowId = null
+            }
+            ACTION_RESTORE_WINDOW -> {
+                val wid = intent.getStringExtra("window_id") ?: return
+                host.restoreWindow(WindowId(wid))
             }
             ACTION_INPUT_INJECT -> {
                 // deterministic pointer injection for popup-grab tests:

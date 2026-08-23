@@ -1,6 +1,6 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前基线：2026-08-21。WSL2/Linux Bash 是默认且已验证的命令入口；
+> 当前基线：2026-08-23。WSL2/Linux Bash 是默认且已验证的命令入口；
 > Windows 不再是 APK、驱动或 guest 资产的必需编译环境。
 
 ## 1. 当前结论
@@ -166,3 +166,17 @@ pacman 或 Arch PRoot 构建仍在运行；不要使用面向仓库根目录的�
 主机、PowerShell 命令或 Android Studio 路径。这些内容是历史证据，不再是当前
 环境要求。发生冲突时，以根 `AGENTS.md`、本文件、`scripts/AGENTS.md` 和当前
 Linux 脚本为准。
+
+## 11. 2026-08-23 `pipefail` ELF Gate 修复
+
+全量 Linux Gate 曾把实际为 AArch64 的 Mesa `libvulkan_freedreno.so` 误报为
+`not AArch64`。`llvm-readelf -h` 明确显示 `Machine: AArch64`；原因是脚本启用
+`set -o pipefail` 后仍使用 `llvm-readelf ... | grep -q`，`grep -q` 匹配后提前退出，
+生产者收到 SIGPIPE，整个 pipeline 状态非零。Mesa、PRoot、GPU clients、
+PackageService、xkbcommon 和最终 JNI ELF 门现统一先捕获完整 readelf 输出，再对
+字符串执行 grep，不降低架构、PIE/SONAME/NEEDED 校验。
+
+修复后 `./scripts/build-linux.sh --skip-bootstrap` 在同一 WSL/Linux 环境完成 451 个
+Gradle tasks，Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、APK arm64-only 与
+关键资产全部通过。该记录证明 Linux 主机构建门恢复，不等同于 Release 或真机功能
+验证。

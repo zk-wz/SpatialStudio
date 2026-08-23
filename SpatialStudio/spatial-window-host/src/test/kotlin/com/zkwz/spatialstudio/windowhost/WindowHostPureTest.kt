@@ -140,6 +140,35 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun mouseButtonSynchronizesFinalCoordinateBeforeWaylandGrabEnds() {
+        val events = mutableListOf<String>()
+
+        dispatchPointerButtonAt(
+            motion = { events += "motion@151,307" },
+            button = {
+                events += "release"
+                true
+            },
+            frame = { events += "frame" },
+        )
+
+        assertEquals(listOf("motion@151,307", "release", "frame"), events)
+    }
+
+    @Test
+    fun filteredDuplicateButtonStillUpdatesPointerCoordinate() {
+        val events = mutableListOf<String>()
+
+        dispatchPointerButtonAt(
+            motion = { events += "motion@151,307" },
+            button = { false },
+            frame = { events += "frame" },
+        )
+
+        assertEquals(listOf("motion@151,307"), events)
+    }
+
+    @Test
     fun imeCursorUsesUtf8ByteOffsets() {
         assertEquals(3, utf8ByteLength("中"))
         assertEquals(5, utf8ByteLength("a中b"))

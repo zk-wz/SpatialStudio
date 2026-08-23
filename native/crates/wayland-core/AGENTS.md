@@ -42,11 +42,21 @@
 - popup/subsurface 带 buffer 的 commit 必须重绘 owning toplevel（新 buffer 的
   attrs.damage 已被 `on_commit_buffer_handler` 消费，不能只看父窗口 commit 计数）。
 - `owning_window` 在 PopupManager miss 时仍走 `XdgPopupSurfaceData.parent`。
+- `xdg_popup.grab` 成功后必须按 Smithay 上游安装 `PopupKeyboardGrab` 与
+  `PopupPointerGrab`，并处理已有不匹配 grab；只保存 `PopupGrab` handle 不构成协议实现。
+  `PopupManager::cleanup()` 必须周期运行，popup destroy 后也立即运行，使 client 自销毁的
+  popup 从 active stack 移出；下一次输入才能解除 seat grab 并继续转发。
 - pointer motion/button/axis 由调用方批量后显式 `InputEvent::PointerFrame`；state
   不得为每个子事件重复发 frame。Activity 与 debug INPUT_INJECT 都必须收尾 frame。
   `PointerAxis` 保留 Wheel/Finger source；只有 Wheel 发送 v120，Finger 只发连续像素值。
+- 无现存 pointer/keyboard grab 的 button press 必须先向目标 toplevel 发送 keyboard
+  focus，再发送 `wl_pointer.button`。PICO container focus 回调是异步状态信号，不能
+  代替 compositor 的同步 click-to-focus。
 - 服务端发起事件必须 flush：pacing timer 16ms 兜底 + send_close 后立即 flush；
   display source 保持 READ-only（epoll BOTH 会忙循环）。
+- 同一窗口的不同 surface/commit 在一个 pacing 周期内产生的 frame callback 必须追加，
+  不得用后一次 `HashMap::insert` 覆盖前一次；每个 `wl_callback` 最终都要 done 或随
+  client 销毁，避免 GTK 等 frame-driven client 永久等待。
 - 每帧全窗绘制由 host-renderer 负责（damage 只限制上传）。
 - 控制消息经有界 calloop Channel；Stop 幂等；启动超时清理 socket 退出。
 - **text-input-v3（Phase 6）**：`TextInputManagerState` + `set_compositor_input_method(true)`
@@ -56,6 +66,9 @@
 - **剪贴板（Phase 6）**：`SelectionHandler` 文本双向。Android→Wayland 走
   `ClipboardSet` + `set_data_device_selection`；Wayland→Android 对
   `text/plain` 开非阻塞 pipe 读，EOF 后 `on_clipboard_text`（上限 256 KiB）。
+- **客户端 DnD 诊断**：`ClientDndGrabHandler::started/dropped` 只记录是否有
+  source/icon/target 及 drop validation，不记录内容。回调是 Smithay 状态机的通知面，
+  不得在这里自行结束 grab、伪造 drop 或据此修改 pointer release 顺序。
 - **viewporter / xdg-output（Phase 6 真机）**：`ViewporterState` +
   `OutputManagerState::new_with_xdg_output`。`Output::change_current_state`
   必须带 1920×1080 current mode（scale 1），否则 xdg-output 逻辑尺寸为 0×0。

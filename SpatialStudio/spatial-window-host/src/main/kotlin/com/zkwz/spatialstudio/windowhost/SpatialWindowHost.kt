@@ -81,6 +81,42 @@ class SpatialWindowHost(
         }
     }
 
+    /** Requests PICO to restore an existing tagged container without reopening its guest window. */
+    fun restoreWindow(windowId: WindowId): Boolean {
+        val record = registry.windows.value[windowId]
+        if (record == null) {
+            StructuredLog.event(
+                LogLevel.WARN, Component.WINDOW_HOST, Events.CONTAINER_RESTORE_REQUEST,
+                windowId = windowId.raw, result = "error",
+                fields = mapOf("detail" to "unknown window"),
+            )
+            return false
+        }
+        return try {
+            val restored = SpatialContainerManager.restoreWindowContainer(record.containerName, record.tag)
+            StructuredLog.event(
+                if (restored) LogLevel.INFO else LogLevel.WARN,
+                Component.WINDOW_HOST,
+                Events.CONTAINER_RESTORE_REQUEST,
+                windowId = windowId.raw,
+                result = if (restored) "ok" else "error",
+                fields = mapOf(
+                    "container" to record.containerName,
+                    "tag" to record.tag,
+                    "restored" to restored.toString(),
+                ),
+            )
+            restored
+        } catch (e: Throwable) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_RESTORE_REQUEST,
+                windowId = windowId.raw, result = "error",
+                fields = mapOf("detail" to (e.message ?: e.javaClass.simpleName)),
+            )
+            false
+        }
+    }
+
     /** Closes the window for [windowId]. Actual registry removal is activity-driven (onDestroy). */
     fun closeWindow(windowId: WindowId) {
         val record = registry.windows.value[windowId]

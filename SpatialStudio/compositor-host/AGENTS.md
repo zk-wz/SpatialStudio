@@ -30,3 +30,6 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
   不猜 pid）。构造参数 `stopLaunch` 由 AppGraph 注入
   （`appScope.launch { supervisor.stopLaunch(...) }`）。
 - 每帧指标留在 native JSONL，Kotlin 侧无 onFramePresented upcall。
+- Android/PICO 每个空间窗口各有 Activity，但 Wayland 只有一个 seat；pointer button
+  所有权必须在本模块全局去重。跨 Activity 的 release 路由回原 press 窗口；新窗口
+  press 若发现旧 owner，先给旧 owner release+frame，禁止遗留 Smithay click grab。

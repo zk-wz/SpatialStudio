@@ -51,7 +51,8 @@ mkdir -p "$gradle_home"
 so="$CARGO_TARGET_DIR/aarch64-linux-android/release/libspatial_native.so"
 readelf_bin="$(ndk_bin llvm-readelf)"
 require_file "$so"
-"$readelf_bin" -h "$so" | grep -q 'Machine:.*AArch64' || die "JNI library is not AArch64"
+elf_header="$($readelf_bin -h "$so")"
+grep -q 'Machine:.*AArch64' <<<"$elf_header" || die "JNI library is not AArch64"
 while IFS= read -r load; do
     [[ "$load" =~ 0x4000[[:space:]]*$ ]] || die "LOAD segment alignment != 0x4000: $load"
 done < <("$readelf_bin" -l "$so" | grep -E '^[[:space:]]*LOAD')

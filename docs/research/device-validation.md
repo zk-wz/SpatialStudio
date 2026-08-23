@@ -9,11 +9,11 @@
 |---|---|
 |`device-validation-early.md`|前期调研（2026-08-12~13）：设备基线 B0-B4、Release 边界探针、G0-G4 可行性 Gate、调研期结论 |
 |`device-validation-phase1.md`|Phase 1（2026-08-14）：产品骨架 release/debug smoke、density=2.0、占位容器生命周期 |
-| `device-validation-phase2.md`|Phase 2（2026-08-15 初轮 + 08-16 环境粘合轮 + **08-18 guest hardlink**）：独立 PRoot/loader、rootfs 安装、会话/命令性能、恢复 smoke、持久 HOME、网络/pacman 探测；环境粘合轮（bind 补全、launch 级双身份、su/root 密码、makepkg 实测）；`--link2symlink` 补齐（SELinux 禁 hard link，GCC 安装根因） |
+| `device-validation-phase2.md`|Phase 2（2026-08-15 初轮 + 08-16 环境粘合轮 + **08-18 guest hardlink**；08-24 补充在 Phase 6 分册）：独立 PRoot/loader、rootfs 安装、会话/命令性能、恢复 smoke、持久 HOME、网络/pacman 探测；环境粘合轮（bind 补全、launch 级双身份、su/root 密码、makepkg 实测）；`--link2symlink` 补齐；guest-init exec pipe HUP 单核忙循环修复 |
 |`device-validation-phase3.md`|Phase 3（2026-08-15）：wl_shm→PICO Surface 出图、readback hash、foot 终端、输入/关闭/100x、渲染踩坑、内地镜像与 pacman 陷阱 |
 |`device-validation-phase4.md`|Phase 4（2026-08-15 初轮 + 08-16 解阻/收尾轮）：GPU 能力矩阵（G4=分支 C：宿主无 dma-buf 导入）、Turnip/Zink guest 栈验证、L1 打通与 G3-A 通过、smoke 稳定化（§H-L）、4.2 收尾轮 G3-B fd-less Kopper 通过与关闭状态机矩阵（§M-N）|
 |`device-validation-phase5.md`|Phase 5（2026-08-16 实现 + 08-17 G5 smoke 闭合）：多 toplevel/父子/popup/subsurface/可见性/上限；popup 须 top-first 合成|
-|`device-validation-phase6.md`|Phase 6（2026-08-18 代码落地，08-22 性能基线真机）：离线 guest-base、应用中心、PackageService、IME/剪贴板/音频；基线部署/安装/计算/I/O/图形 smoke 已证|
+|`device-validation-phase6.md`|Phase 6（2026-08-18 代码落地，08-22 性能基线、08-23~24 LibreOffice 真机预检）：离线 guest-base、应用中心、PackageService、IME/剪贴板/音频；基线 smoke 与 LibreOffice 三窗/格式往返已证；Calc 填充柄最终定位为同窗口多 surface frame callback batch 覆盖，追加队列修复已命中真实合并并由用户目视通过；独立 PICO Hidden/焦点限制仍保留；guest-init 单核忙循环已修复并真机闭环|
 ## 验证状态总表
 
 |编号|项目|状态|结论落点|
@@ -30,4 +30,4 @@
 |Phase 3|Wayland CPU 基线 + PICO Surface|完成|phase3|
 |Phase 4|GPU WSI / L1 / 关闭状态机|完成|phase4|
 |Phase 5|空间多窗口 G5|完成（Debug smoke 九段）；Release/干净 4 窗 bench 未跑|phase5|
-|Phase 6|应用中心 / 离线终端 / IME|代码落地；Debug overlay 与性能基线真机 smoke 通过，IME/音频目视未证|phase6|
+|Phase 6|应用中心 / 离线终端 / IME|代码落地；Debug overlay、性能基线 smoke、LibreOffice 三窗与格式往返通过，IME/音频及 LibreOffice 头显交互目视未证|phase6|

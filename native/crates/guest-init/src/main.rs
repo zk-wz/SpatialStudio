@@ -20,7 +20,7 @@ mod unix_main {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::sync::atomic::{AtomicI32, Ordering};
 
-    use crate::exec_helpers::{resolve_in_path, to_c};
+    use crate::exec_helpers::{exec_pipe_ready, resolve_in_path, to_c};
     use crate::protocol::{decode, Message, PROTOCOL_VERSION};
 
     // musl's crypt(3): verifies $6$/$5$/$1$ hashes from /etc/shadow.
@@ -138,10 +138,12 @@ mod unix_main {
                 reap_children(&mut sock, &mut children, &mut exec_pipes);
             }
 
-            // exec-fail pipes: 'E' byte = execve failed; EOF = exec succeeded
+            // exec-fail pipes: 'E' byte = execve failed; EOF/POLLHUP = exec
+            // succeeded. Ignoring a HUP-only result leaves the fd level-ready
+            // forever and spins guest-init at 100% of one CPU.
             let mut exec_fired: Vec<RawFd> = Vec::new();
             for p in &pollfds[2..] {
-                if p.revents & libc::POLLIN != 0 {
+                if exec_pipe_ready(p.revents) {
                     exec_fired.push(p.fd);
                 }
             }

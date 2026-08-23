@@ -1,7 +1,7 @@
 # :spatial-window-host 模块约定
 
 ## 责任
-PICO SDK 窗口层唯一适配器：容器模板注册、open/close（`SpatialWindowHost`）、
+PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`SpatialWindowHost`）、
 `WindowContainerRegistry`、density 解析、`LinuxContainerActivity`（SurfaceView + 近透明 `LinuxImeView`：标准 `InputConnection` /
 系统 IME；`LinuxSurfaceSink` 转发 surface/pointer/key/focus/IME/clipboard）。
 
@@ -9,6 +9,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/close（`SpatialWi
 - **无静态单例**：`SpatialWindowHost.instance` 已移除；Activity/receiver 经
   `SpatialWindowHostProvider`（由 :app 的 SpatialApplication 实现）取实例。
 - `DevProbeReceiver` 位于 **debug 源集**（release 物理不存在）。
+  `RESTORE_WINDOW` 只调用 PICO SDK 的 tagged-container restore，用于区分系统容器
+  最小化/失焦与 guest/Wayland 无响应；不得循环调用或作为强抢其它应用焦点的策略。
   `INPUT_INJECT`：kind 0 motion / 1 press / 2 release；press 不带坐标，dismiss
   用 last_pointer，smoke 必须 motion 先行；每次注入后 receiver 显式发
   `onPointerFrame`，native state 不再重复补 frame。
@@ -27,7 +29,10 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/close（`SpatialWi
   `AXIS_V/HSCROLL` 才换算为 wheel + v120。触摸板 contact 不得伪造 BTN_LEFT，
   touch/generic 两条路径共用按键去重状态，避免滚动变拖选和重复 press。
   已转发的 touch/generic event 必须消费，额外触点不得伪造鼠标点击。
-  物理键组合原样交给客户端；失焦释放所有已转发按键，避免 Shift/Ctrl 粘连。
+  物理键组合原样交给客户端；Android/PICO 任一失焦都释放所有已转发按键，避免
+  Shift/Ctrl 与 pointer grab 粘连。pointer button 的最终所有权/去重属于
+  compositor-host 的单一 Wayland seat；本模块不得因当前 Activity 未见 press 而
+  丢弃 release（press/release 可能跨 PICO WindowContainer 到达）。
 
 ## 测试
 JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键）；容器/Activity 行为靠

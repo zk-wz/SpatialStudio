@@ -147,3 +147,18 @@ Phase 5 完成后、Phase 6 前：用户报告 `pacman -S gcc` 在 `/usr/bin` �
 - **验证**：`smoke-phase2-env.ps1` 新增组 8（`/usr/bin` `ln` + 内容可读）；2026-08-18
   Debug **ALL PASS**；同轮 `tar` hardlink 提取第二名字可读。完整 `pacman -S gcc` 未跑。
   详见 device-validation-phase2 §15。
+
+### 执行记录（2026-08-24 guest-init exec-status pipe）
+
+LibreOffice 现场性能采样发现 guest-init 在任一长驻 guest child 成功 exec 后持续占满一个
+CPU 核心。exec-status pipe 的 child 写端带 `CLOEXEC`；成功 `execve` 会关闭写端，Linux
+`poll(2)` 可只返回 `POLLHUP`。旧循环只处理 `POLLIN`，导致 HUP fd 永久留在 poll set 中
+反复 level-trigger。
+
+- **修复**：`POLLIN/POLLHUP/POLLERR/POLLNVAL` 任一出现都结束 exec-status 观察，读取
+  失败标记或 EOF 后关闭 fd；HUP-only 语义加入 host Rust 单测。
+- **主机验证**：guest-init 14/14 单测、Rust fmt 及 Linux 全量 Debug 451-task Gate 通过。
+- **真机验证**：Debug 覆盖安装保留 rootfs/home；启动 `sleep 30` 后，guest-init 相隔
+  3 秒的两次 `/proc/<pid>/stat` CPU tick 均为 0，两个 `top` 快照均为 0.0%；停止后
+  supervisor 回到 `STOPPED`。该修复关闭 RuntimeSupervisor 性能缺陷，不代表同期 PICO
+  WindowContainer 焦点故障已经解决。
