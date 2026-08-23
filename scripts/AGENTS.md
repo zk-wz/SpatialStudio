@@ -6,32 +6,30 @@
   command-line tools、SDK 36、Build Tools 35/36、NDK 29、Rust 1.88、
   cargo-ndk/cargo-zigbuild、Zig、Meson/Ninja、host PRoot 与 Arch 构建域；
   所有下载/生成项必须留在 `downloads/`、`tools/`，只允许额外生成 gitignored
-  的 `SpatialStudio/local.properties`。Windows Android licenses 只能可选复制，
-  Windows SDK/NDK/JDK 不是 Linux 构建输入。
+  的 `SpatialStudio/local.properties`。Android licenses 由项目内 `sdkmanager` 管理。
 - `build-linux.sh [--skip-bootstrap]`：WSL/Linux Debug 总 Gate；submodule patch、
   Rust fmt/test、`clean assembleDebug test testDebugUnitTest`、
   `checkModuleBoundaries`、AArch64/16K LOAD/JNI exports、APK arm64-only 与关键
   Linux 资产存在性必须全绿。
   日常可传 `--skip-bootstrap`；全新环境直接不带参数运行。
-- Linux Gradle task 必须通过同名 `.sh` 生产资产。不得从 Linux Gradle 隐式调用
-  `pwsh.exe` 或 Windows NDK。项目本地 Arch 共用
-  pacman 数据库，Mesa、guest-base、PackageService 构建不得并发运行。
+- Gradle 资产任务通过对应 Bash/Linux 脚本生产内容。项目本地 Arch 共用 pacman
+  数据库，Mesa、guest-base、PackageService 构建不得并发运行。
 
 所有 Cargo 构建强制 `CARGO_TARGET_DIR=<repo>/native/target`，防 Cursor/CI 重定向
 后 APK 误打旧产物。Android 模块的单测任务是 `testDebugUnitTest`，纯 JVM 模块
 是 `test`，两个都必须进入总 Gate。
 
-## 过渡真机脚本（从 WSL 显式调用 Windows PowerShell）
+## 真机自动化
 
-以下 `.ps1` 尚无 Bash 等价物，只用于 install/smoke/bench 过渡和复现历史证据；
-它们不是编译入口。Windows 互操作不可用时应报告真机脚本未迁移，不得退回
-Windows 编译 APK。
+install/smoke/bench 从 WSL 发起，当前设备脚本通过 `pwsh.exe` 执行。编译和资产
+生产由上一节的 Bash/Linux 入口完成。
 
 - `install.ps1 -Configuration Debug|Release`：安装 + `am start`；仅明确
   `UPDATE_INCOMPATIBLE`/证书冲突且调用方显式传 `-AllowDataReset` 才允许卸载重装；
   默认和其它失败都必须保留 app 数据并报错。Release 强制校验 `keystore.properties`。
 - `smoke.ps1 -Configuration Debug|Release`：安装→启动→（Debug）broadcast 驱动→采集 logcat/dumpsys→断言→`tmp/smoke-<ts>/report.txt`；全部 PASS 才 exit 0。
-- `gen-keystore.ps1`：幂等；keystore/keystore.properties 为 gitignored 本机资产。
+- `gen-keystore.sh`：幂等生成 release keystore；`keystore/keystore.properties`
+  为 gitignored 本机资产。
 
 ## smoke 断言约定（后续 phase 扩 smoke 必须遵守）
 
@@ -71,8 +69,7 @@ Windows 编译 APK。
 ## Phase 3 新增脚本
 
 - `sync-submodules.sh`：初始化 submodule 并幂等应用 Smithay 补丁。
-- `bootstrap-linux.sh`：统一准备 Zig、cargo 工具和 Meson/Ninja，不再单独维护
-  Windows fetch-tools 作为默认入口。
+- `bootstrap-linux.sh`：统一准备 Android SDK/NDK、Zig、cargo 工具和 Meson/Ninja。
 - `build-mesa-linux.sh`：获取并校验 Mesa 26.1.6，进入项目内 Arch 构建域。
 - `build-xkbcommon-linux.sh`：libxkbcommon 1.7.0 Linux NDK 交叉编译。
 - `build-guest-rust.sh guest-clients`：静态 musl guest clients。
@@ -86,12 +83,12 @@ Windows 编译 APK。
 - 约定继承：JSONL 跨重启累积，断言必须按**段内增量**（NativeDelta/KotlinDelta 模式）；
   安装签名冲突（debug↔release keystore）时 uninstall 重装；安装命令 stderr 捕获需临时
   `$ErrorActionPreference="Continue"`（否则 2>&1 触发 NativeCommandError 中断）。
-- **旧 PowerShell 真机脚本的引号铁律**：`adb shell "am broadcast ... --es cmd '...'"`——
+- **PowerShell 真机脚本的引号规则**：`adb shell "am broadcast ... --es cmd '...'"`——
   设备 sh 单引号包裹值，本地 PowerShell 用反引号转义 `$`（`` `$VAR ``）；该规则
-  只描述尚未迁移的 `.ps1`。
+  适用于当前 `.ps1` 设备脚本。
 
 - `bench-phase4.ps1 [-Seconds N]`：L1/L0 帧基线对照；`scripts/loop-gpu.sh [N]`：vk 探针
-  开闭循环（WSL Bash）。**旧 PowerShell 脚本坑**：函数名勿撞内建别名（`Measure`→Measure-Object），
+  开闭循环（WSL Bash）。PowerShell 函数名勿撞内建别名（`Measure`→Measure-Object），
   native JSONL 字段是 snake_case（duration_ms/path/acquire_mode）。
 - **真机事实（4.1 轮，勿回退）**：
   - frame_presented 必须逐帧（不参与 JSONL 1Hz 限流），否则 bench 采到的是

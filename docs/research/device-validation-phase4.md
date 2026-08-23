@@ -86,9 +86,9 @@ compositor 启动期 `gpu_capability` 事件 + `files/linux/runtime/gpu-capabili
    `libspatial_guestinit.so`；App 更新后旧 rootfs 里仍是 v4 guest-init，
    与新 APK（v5）握手失败（errorCode 4011）。修复：session 启动前
    host 侧幂等重 stage（RuntimeSupervisor.prepareStartLocked）。
-2. **build-guestinit.ps1 / build-guestclient.ps1 / build-gpuclients.ps1 缓存陈旧**：
-   仅按产物存在性判断是否重建，源码变更后仍复制旧二进制。修复：按源码/清单
-   mtime 判断（build-gpuclients.ps1 的 mtime 检查在 4.1 轮补上）。
+2. **原生资产生产任务缓存陈旧**：仅按产物存在性判断是否重建，源码变更后仍复制
+   旧二进制。修复：Linux 构建任务将源码、清单和构建脚本全部登记为输入，并在复制
+   APK 资产前执行 ELF/符号校验。
 3. **gpu-provision marker 无版本**：新 Mesa artifact 上线时 marker 命中跳过
    重供给，guest 滞留旧驱动。修复：marker 写入 `GPU_PROVISION_REV` 修订号，
    不匹配自动重供给。
@@ -104,9 +104,9 @@ compositor 启动期 `gpu_capability` 事件 + `files/linux/runtime/gpu-capabili
 
 ## §F 复现方法
 
-1. `pwsh scripts/build-mesa.ps1`（WSL 交叉构建 + ELF 门 + asset 落盘）。
-2. `pwsh scripts/build-gpuclients.ps1`（探针交叉构建 + ELF 门）。
-3. `pwsh scripts/build.ps1 -Configuration Debug` → 安装 APK。
+1. `./scripts/build-mesa-linux.sh`（Linux 交叉构建 + ELF 门 + asset 落盘）。
+2. `./scripts/build-gpuclients-linux.sh`（探针交叉构建 + ELF 门）。
+3. `./scripts/build-linux.sh --skip-bootstrap`，再用 `scripts/install.ps1` 安装 Debug APK。
 4. 广播 `COMPOSITOR_START` → 读 `files/linux/runtime/gpu-capability.json`。
 5. 广播 `START_SESSION` → `GPU_PROVISION`（pacman 包 + `/opt/spatial-gpu` 解包）。
 6. 广播 `GPU_PROBE probe=vk mode=solid`（G3-A）→ 广播 `READBACK window_id=<wid>`
@@ -439,4 +439,3 @@ egl-probe exit frames=1660  (CLOSE 后一帧内退出，exitCode=0)
 smoke-phase5-close 六段覆盖 handoff §2.7 的 7 场景（close 先后、dmabuf
 current=deferred 同对象、100x 无孤儿无 pending 票、fd 平稳）。释放面 =
 `release_window_buffers` 按对象 identity 去重各 release 一次。
-

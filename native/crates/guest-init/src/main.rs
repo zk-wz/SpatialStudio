@@ -1,4 +1,4 @@
-#![cfg_attr(not(unix), allow(dead_code))] // Windows host: unix_main is cfg'd out; helpers exist for host tests
+#![cfg_attr(not(unix), allow(dead_code))] // unix_main is unavailable on non-Unix hosts
 //! guest-init: PRoot session root process.
 //!
 //! Runs INSIDE the guest rootfs (static musl, launched by PRoot as the first
@@ -717,7 +717,7 @@ fn main() {
         }
     }
 
-    // Windows host builds never run this binary; keep the stub compiling so
+    // Non-Unix host builds never run this binary; keep the stub compiling so
     // protocol/helpers unit tests remain host-runnable.
     #[cfg(not(unix))]
     {

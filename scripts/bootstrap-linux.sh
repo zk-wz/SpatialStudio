@@ -46,17 +46,6 @@ if [[ ! -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]]; then
     cp -a "$stage/cmdline-tools/." "$ANDROID_SDK_ROOT/cmdline-tools/latest/"
 fi
 
-# Reuse licenses already accepted by Android Studio on Windows when WSL
-# interop is available. Otherwise sdkmanager prints the exact license action.
-if [[ ! -d "$ANDROID_SDK_ROOT/licenses" ]]; then
-    for windows_licenses in /mnt/c/Users/*/AppData/Local/Android/Sdk/licenses; do
-        if [[ -d "$windows_licenses" ]]; then
-            cp -a "$windows_licenses" "$ANDROID_SDK_ROOT/licenses"
-            break
-        fi
-    done
-fi
-
 sdkmanager="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 "$sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
     "platform-tools" \

@@ -1,8 +1,8 @@
 # Phase 6 交接文档（由 Cursor 聊天记录压缩，2026-08-18～2026-08-20）
 
-> 历史快照：本文压缩的是 WSL/Linux 完整构建落地前的会话。Windows 路径、
-> PowerShell 命令和“不要用 WSL”的说法均已废止；当前入口以根 `AGENTS.md`、
-> `docs/research/development-environment.md` 和 `scripts/build-linux.sh` 为准。
+> 归档记录：本文压缩 2026-08-18～2026-08-20 的会话。当前入口以根
+> `AGENTS.md`、`docs/research/development-environment.md` 和
+> `scripts/build-linux.sh` 为准。
 
 > 来源：`docs/handoff/cursor_chat_phase_6_development.json`（约 50 MiB Cursor 导出，已删除）。
 > 性质：会话真相压缩。与代码/日志冲突时以代码与真机分册为准；规划以已批准 plan 为准。
@@ -15,15 +15,11 @@
 - **用户（物质）开场**：前五个 phase 已完成；读 Phase 6 文档 → 深入调研论证 → 计划 → 开发。
   架构要模块抽象与解耦，选高性能方案。真机已接 adb。
 - **工程位置**：`SpatialStudio/` 是唯一 PICO SDK 根工程。
-  当前工具由 `scripts/bootstrap-linux.sh` 准备在项目 `tools/`，不得沿用当时的
-  Windows Android Studio/SDK 绝对路径。
+  工具由 `scripts/bootstrap-linux.sh` 准备在项目 `tools/`。
 - **必须重视**：`docs/` 外部链接与 PICO LLM 文档
   `https://developer-cn.picoxr.com/llmstxt/...`。
-- **已批准计划**（会话内多次强调 **禁止改 plan 文件**）：
-  `c:\Users\zk-wz\.cursor\plans\phase_6_应用中心_e72142ce.plan.md`。
-  新会话若读不到该路径，以本文件 + `docs/progress/phases/phase-6.md` 为准。
-- **当时协作约定（已废止的环境部分）**：思考英文、对用户简体中文；agent
-  默认只跑 Debug；未明确要求不要 commit。当时的 pwsh/禁用 WSL 规则不得继续沿用。
+- **阶段计划**：以本文件和 `docs/progress/phases/phase-6.md` 为准。
+- **协作约定**：思考英文、对用户简体中文；agent 默认只跑 Debug；本地改动按模块提交。
   用户后来说「请为我安装 Release」，该轮允许装 Release。
   2026-08-20 用户长期授权 debug↔release 换装可清数据（根 `AGENTS.md` §1.4）。
 
@@ -263,7 +259,7 @@ Swan 有 QTI Codec2 AVC/HEVC/VP9/AV1。guest mpv **不能**跨 glibc/Bionic 用 
 
 Release 真机两次：`UnsatisfiedLinkError: nativeImePreedit`。
 Rust 已有导出，但 Cursor 把 `CARGO_TARGET_DIR` 指到项目外，Gradle 打包旧 `.so`。
-修复：Gradle/脚本钉 `<repo>/native/target`；`verify-jni-exports.ps1` 打包前校验
+修复：Gradle/脚本钉 `<repo>/native/target`；`verify-jni-exports.sh` 打包前校验
 Kotlin `external fun` 对应 27 个动态符号。装机后 composing 仍标未证明。
 
 ## 9. 构建 / 测试纪律（本会话新加）

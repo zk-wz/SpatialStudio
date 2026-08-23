@@ -1,8 +1,7 @@
 # Phase 3 交接文档（2026-08-15）
 
-> 历史快照：本文的 Windows/PowerShell/Git Bash 环境说明、会话路径和未完成
-> Todo 已被后续阶段与 WSL/Linux 管线取代，不得作为当前操作指令；保留用于
-> 追溯当时事实。
+> 归档记录：本文描述 2026-08-15 的阶段状态。当前操作以根 `AGENTS.md`、
+> progress/phase 和 WSL/Linux 管线为准。
 
 > 状态：Phase 3 执行中（Step 1–6 完成，Step 7 进行中被 pacman 镜像 404/500 阻塞）。
 > 本文件是压缩会话的交接真相源；与本地文件冲突时以代码与日志为准，规划以 plan 文件为准。
@@ -54,9 +53,9 @@ Step9 Docs —— 0/1 未开始
 
 ### 2.1 Step 1 依赖冻结
 - `upstream/smithay`（gitignored）= tag `v0.7.0`，commit `a166cf4c94b5aedc332a65aa1dd753e8148829c3`；唯一补丁 `upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch`（libEGL.so 优先于 libEGL.so.1，sha256 `9a5ec909…`）。workspace 用 `[patch.crates-io]`，features = `wayland_frontend, renderer_gl`，default-features=false。
-- libxkbcommon 1.7.0：NDK clang.exe（显式 `--target=aarch64-linux-android35`）+ meson/ninja（`tools/meson-venv`，uv 安装）+ `tools/winflexbison/win_bison.exe`（需要其 data/ 目录）。产物 `tools/xkbcommon-android/lib/libxkbcommon.so`（gitignored）。脚本 `scripts/build-xkbcommon.ps1`（幂等，已验证）。
-- xkeyboard-config 2.44：tarball 只含 rules/*.part，必须 meson 构建组装（`fetch-xkbdata.ps1` 已处理：meson setup+ninja+install → staged → `rootfs-transcode --pack-xkb` 打包）。资产 `SpatialStudio/app/xkb-asset/xkb.tar.zst`（gitignored，build 时 preDebug/preRelease gate 强制存在）。
-- guest-shm-client：`native/crates/guest-shm-client`，静态 musl（cargo-zigbuild），wayland-client `dlopen` feature + wayland-protocols（宏内联生成绑定，无需 build.rs）。7 个模式（checker/solid/damage/anim/stride/multibuf/resize）。构建 `scripts/build-guestclient.ps1`。
+- libxkbcommon 1.7.0：Linux NDK clang + Meson/Ninja 交叉构建。产物位于 `tools/xkbcommon-android/lib/libxkbcommon.so`，入口为 `scripts/build-xkbcommon-linux.sh`。
+- xkeyboard-config 2.44：由 `scripts/fetch-xkbdata-linux.sh` 完成 Meson 组装、stage 和 `rootfs-transcode --pack-xkb` 打包。资产为 `SpatialStudio/app/xkb-asset/xkb.tar.zst`。
+- guest-shm-client：`native/crates/guest-shm-client`，静态 musl（cargo-zigbuild），wayland-client `dlopen` feature + wayland-protocols。构建入口为 `scripts/build-guest-rust.sh guest-clients`。
 - `versions/manifest.json`：smithay(vendored)/xkbcommon(frozen)/xkeyboardConfig(staged-host) 已登记。
 
 ### 2.2 Step 2 协议 v4
@@ -79,7 +78,7 @@ Step9 Docs —— 0/1 未开始
   - commit 处理：`with_states` 里 `data.cached_state.get::<SurfaceAttributes>()` 取 `guard.current()` 后 **take** buffer/damage/frame_callbacks（smithay 聚合语义）。
   - 输入：scanCode+8 → xkb keycode；修饰符交给 xkb 状态；repeat 用 8ms timer 驱动（200ms 延迟、40ms 间隔，排除修饰键）；键盘 set_focus 签名是 `set_focus(&self, data: &mut D, focus, serial)`。
   - socket：`files/linux/runtime/wayland-0`，启动前 unlink 残留。
-- **host 侧 cargo test 排除**（wayland-sys 不能在 Windows 编译）：`build.ps1` 已改为 `--exclude wayland-core --exclude host-renderer --exclude buffer-bridge --exclude native-bridge --exclude guest-shm-client`。
+- **host 侧 cargo test 范围**：`scripts/build-linux.sh` 排除需要 Android/Wayland 目标环境的 crate，其余 workspace 单测进入总 Gate。
 - **tracing 事件名**：必须用 `tracing::info!(name: "xxx", ...)`（0.1.41+ 的 `name:` kwarg）；`event = "..."` 或首参字符串都不行（首参字符串会被当 fmt 串）。
 
 ### 2.4 Step 6（JNI + Kotlin）
@@ -119,20 +118,20 @@ Step9 Docs —— 0/1 未开始
 
 ## 4. 环境与工具备忘（避免重复踩坑）
 
-- **Shell**：本机 bash 是 WSL 风格（/mnt/c、/mnt/d；`sed 0.1.1` 不支持 `\b`；`sort` 无临时目录权限需 `TMPDIR`）。Windows 程序用全路径或 `powershell.exe -Command`（powershell.exe 是 PS 5.1；pwsh7 在 `C:\Program Files\PowerShell\7\pwsh.exe`）。
-- **Gradle**：必须 `$env:JAVA_HOME='D:\WorkTools\Development\AndroidStudio2025\jbr'` 且 PATH 前置 `C:\Program Files\PowerShell\7`（Exec 任务要 pwsh）；否则 JBR 找不到或 buildGuestClient 失败。
+- **Shell**：命令从 WSL/Linux Bash 发起，脚本自行解析项目内工具链路径。
+- **Gradle**：使用 Linux JDK 与项目内 Android SDK/NDK，资产任务调用 Bash/Linux 生产者。
 - **cargoBuildNative 的 gradle inputs 已加宽**（crates/ 整树 + upstream/smithay + patches）——改 wayland-core 等 crate 会正确触发重编。改 host-renderer/wayland-core 源码后不要只跑 assembleDebug 忽略任务 UP-TO-DATE 判断。
-- **cargo ndk 检查/构建**：`ANDROID_NDK_HOME=D:/SDK/Android/ndk/29.0.13599879 cargo ndk -t arm64-v8a -P 35 build --release --manifest-path crates/native-bridge/Cargo.toml`（zstd-sys 需要 cargo-ndk 的 CC 环境）。
+- **cargo ndk 检查/构建**：`ANDROID_NDK_HOME=tools/android-sdk/ndk/29.0.13599879 cargo ndk -t arm64-v8a -P 35 build --release --manifest-path crates/native-bridge/Cargo.toml`（zstd-sys 需要 cargo-ndk 的 CC 环境）。
 - **panic=abort 已冻结**：compositor 崩溃=整进程死亡（已观测 3 种：egl function not loaded / xkb 数据缺失 SIGSEGV / SuperNotCalled）。排查崩溃用 `/data/tombstones/`（`Abort message:` 行）+ 无符号 .so 时 `CARGO_PROFILE_RELEASE_STRIP=false` 重建后用 llvm-addr2line 符号化。
 - **编辑工具坑**：本会话多次因 edit 行锚点漂移吃掉代码行（super.onCreate、字段声明、import、`} else {` 等），每次编译失败先 diff 关键文件结构。Kotlin 大文件重写比反复修更稳。
 - **设备日志**：Kotlin 事件 `files/logs/events-0.jsonl`（run-as 读取）；native `files/logs/events-native-0.jsonl`；pacman 输出 `files/linux/runtime/session-output/session-output.log`（1MiB×2 轮转）；logcat 标签 `SpatialDesktop`/`SpatialNative`（PICO 只放行 INFO+）。
-- **guest-init 变更**：新增 kill（setpgid + 进程组 SIGTERM→SIGKILL）；协议 v4。`scripts/build-guestinit.ps1` 可重编。
+- **guest-init 变更**：新增 kill（setpgid + 进程组 SIGTERM→SIGKILL）；协议 v4。使用 `scripts/build-guest-rust.sh guest-init` 构建。
 - 所有临时探针在 `tmp/`（extract-probe 等），计划完成后删除；`downloads/`、`tools/`、`upstream/`、`SpatialStudio/app/{xkb-asset,guest-bin-asset,rootfs-asset}`、`native/target` 均为 gitignored。
 
 ## 5. 本会话结束时未提交但已落盘的关键文件（全部在仓库内）
 
 - Rust：`native/crates/{window-model,host-renderer,wayland-core,guest-shm-client}`（新实现）、`native/crates/{native-bridge,runtime-ipc,guest-init,rootfs-transcode}`（修改）、`native/Cargo.toml`、`upstream/patches/smithay/*`。
-- 脚本：`scripts/{build-xkbcommon,build-guestclient,fetch-xkbdata}.ps1`（新）、`scripts/build.ps1`（改）。
+- 脚本：Linux 构建入口统一位于 `scripts/`，总 Gate 为 `scripts/build-linux.sh`。
 - 协议：`protocol/control-schema/v1.md`（v4）、`protocol/golden/*`（v4+kill）。
 - Kotlin：`SpatialStudio/compositor-host/*`（新模块）、`spatial-window-host/{LinuxSurfaceSink.kt, LinuxContainerActivity.kt, SpatialWindowHostProvider.kt}`、`app/{SpatialApplication.kt, AppGraph.kt, debug/AndroidManifest.xml, debug/…/RuntimeProbeReceiver.kt}`、`runtime-supervisor/{GuestProvisioner.kt, GuestAppLauncher.kt, RuntimeSupervisor.kt}`、`runtime-supervisor-api/{SessionCtl.kt, ErrorCodes.kt, Ipc.kt}`、`diagnostics/Schema.kt`、`settings.gradle.kts`、根 `build.gradle.kts`（边界）、`app/build.gradle.kts`、`scripts/smoke.ps1`（ipc_version=4）。
 - 版本：`versions/manifest.json`；`.gitignore`。

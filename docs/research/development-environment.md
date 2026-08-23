@@ -1,7 +1,7 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前基线：2026-08-23。WSL2/Linux Bash 是默认且已验证的命令入口；
-> Windows 不再是 APK、驱动或 guest 资产的必需编译环境。
+> 当前基线：2026-08-24。WSL2/Linux Bash 是已验证的命令入口，APK、驱动和
+> guest 资产统一由项目内 Linux 工具链生成。
 
 ## 1. 当前结论
 
@@ -15,9 +15,8 @@ Linux 工具链：
   guest-base 和 PackageService；
 - Arch Linux ARM rootfs 与 XKB 数据资产。
 
-不需要 Docker Desktop、另一套 Arch WSL 发行版、Termux App、Android Studio、
-PICO Spatial Editor 或 Emulator 才能完成命令行构建。Android Studio 仍可作为
-可选 IDE/PICO 插件宿主，不进入构建依赖图。
+命令行构建只依赖本节列出的 Linux 宿主工具和项目内缓存。Android Studio、PICO
+Spatial Editor 与 Emulator 是可选的交互式开发工具。
 
 ## 2. WSL 宿主前提
 
@@ -68,9 +67,8 @@ cd SpatialStudio
 GRADLE_USER_HOME=../tools/gradle-home ./gradlew <task>
 ```
 
-不要在 WSL 构建中调用 `gradlew.bat`、Windows NDK、Windows JBR 或 Windows
-Cargo/Zig。Gradle 根据宿主自动选择 `.sh` 或旧 `.ps1` 生产者；Linux 分支不得
-隐式调用 Windows 编译器。
+Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK、Cargo 和 Zig
+均从本节列出的 Linux 路径解析。
 
 ## 4. 项目内目录
 
@@ -87,8 +85,8 @@ Cargo/Zig。Gradle 根据宿主自动选择 `.sh` 或旧 `.ps1` 生产者；Linu
 |`SpatialStudio/local.properties`|Linux `sdk.dir`|否|
 |`versions/manifest.json`|版本、URL、hash 与许可证锁|是|
 
-不得把工具链散落到用户 home、`/usr/local`、Windows Android SDK 或其它 WSL
-发行版。项目内 Arch 只作构建域，不是另一套需要用户注册和维护的 WSL distro。
+工具链统一放在项目内 `tools/` 与 `downloads/`。项目内 Arch 只作构建域，
+无需注册或维护额外的 WSL 发行版。
 
 ## 5. 冻结版本
 
@@ -109,18 +107,14 @@ NDK 使用 side-by-side 目录，Gradle 中显式固定 `ndkVersion`。官方参
 [安装 NDK](https://developer.android.com/studio/projects/install-ndk)、
 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)。
 
-## 6. Windows 的保留边界
+## 6. IDE 与真机工具
 
-Windows 只保留以下可选用途：
+当前工具分工：
 
 1. Android Studio 2025.1.x + PICO Spatial Plugin 的代码提示和可视化调试；
-2. bootstrap 在 Linux licenses 不存在时，可复制 Windows Android Studio 已接受的
-   Android licenses；没有 Windows licenses 时由 Linux SDK 工具提示接受；
-3. 尚未迁移的真机 install/smoke/bench `.ps1` 可由 WSL 显式调用 `pwsh.exe`，
-   但它们是过渡兼容路径，不是 Linux 编译的一部分。
-
-Windows Android SDK、NDK、JBR、Git Bash、`adb.exe` 和 `gradlew.bat` 均不是
-当前 Debug 构建前提。不得再要求开发者进入 Windows shell 才能编译。
+2. Android licenses 由 `bootstrap-linux.sh` 调用项目内 `sdkmanager` 管理；
+3. 真机 install/smoke/bench 从 WSL 发起，现有 `.ps1` 设备脚本通过 `pwsh.exe`
+   执行。编译任务全部由 Bash/Linux 脚本完成。
 
 ## 7. Release 与真机边界
 
@@ -129,8 +123,8 @@ keystore；不得用 debug 签名冒充。Release 构建、安装和真机目视
 `AGENTS.md` 的用户分工执行，本轮 Linux 构建闭环不自动升级为 Release 或真机
 证据。
 
-真机脚本迁移完成前，文档中的历史 `.ps1` 命令只用于复现当时设备证据。新增
-构建说明必须使用 Linux 入口；新增真机入口也应优先补 Bash 版本。
+构建说明统一使用 Linux 入口。真机自动化按 `scripts/AGENTS.md` 中登记的设备
+脚本执行。
 
 ## 8. 缓存与清理
 
@@ -151,7 +145,7 @@ pacman 或 Arch PRoot 构建仍在运行；不要使用面向仓库根目录的�
 
 - bootstrap 连续重复运行成功，缓存命中时不重复安装 cargo-ndk 或重建 host PRoot；
 - `scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`；
-- Gradle 440 tasks 成功；Rust workspace、JVM 测试、模块边界全部通过；
+- Gradle 451 tasks 成功；Rust workspace、JVM 测试、模块边界全部通过；
 - 27 个 Kotlin JNI 方法均有动态导出；JNI ELF 为 AArch64，LOAD 对齐 0x4000；
 - APK 只含 `arm64-v8a`，并包含 rootfs、Mesa、XKB、guest-base、GPU clients 和
   PackageService；
@@ -160,14 +154,7 @@ pacman 或 Arch PRoot 构建仍在运行；不要使用面向仓库根目录的�
 
 该记录只证明 Linux 主机构建闭环，不新增 PICO 真机运行结论。
 
-## 10. 历史资料解释
-
-2026-08-21 之前的 device-validation 与 handoff 可能记录当时实际使用的 Windows
-主机、PowerShell 命令或 Android Studio 路径。这些内容是历史证据，不再是当前
-环境要求。发生冲突时，以根 `AGENTS.md`、本文件、`scripts/AGENTS.md` 和当前
-Linux 脚本为准。
-
-## 11. 2026-08-23 `pipefail` ELF Gate 修复
+## 10. 2026-08-23 `pipefail` ELF Gate 修复
 
 全量 Linux Gate 曾把实际为 AArch64 的 Mesa `libvulkan_freedreno.so` 误报为
 `not AArch64`。`llvm-readelf -h` 明确显示 `Machine: AArch64`；原因是脚本启用

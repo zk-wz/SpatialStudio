@@ -6,7 +6,7 @@
 //! SELinux-denied (EACCES) - KGSL is the only GPU device path.
 //!
 //! Non-Android targets return a neutral "not available" result so the crate
-//! stays unit-testable on Windows.
+//! stays unit-testable on host platforms.
 
 /// KGSL_IOCTL_DEVICE_GETPROPERTY = _IOWR(KGSL_IOC_TYPE, 0x2, struct
 /// kgsl_device_getproperty); KGSL_IOC_TYPE = 0x09.

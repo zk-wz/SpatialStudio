@@ -75,5 +75,5 @@
 - Debug `smoke-phase3.ps1`：**14/14 ALL PASS**（socket/egl_init/session/输入 receipt/
   checker 方向探针/关闭收敛/固体 hash/foot 进程）。
 - Release `smoke-phase3.ps1`：静态项全过（无 RuntimeProbeReceiver、非 DEBUGGABLE）。
-- 100x 循环独立脚本（`tmp/loop100.sh`，git bash 运行）全绿；smoke 默认跳过循环
+- 100x 循环独立脚本（`tmp/loop100.sh`，Linux Bash 运行）全绿；smoke 默认跳过循环
   （`-LoopCount N` 显式启用）。

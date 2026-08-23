@@ -1,7 +1,6 @@
 # Phase 1 / Phase 2 项目现状审查与交接
 
-> 历史快照：本文的 Windows 路径、PowerShell 命令和当时构建缺口只描述
-> 2026-08-15 审查现场；当前构建要求以根 `AGENTS.md`、
+> 归档记录：本文描述 2026-08-15 审查现场。当前构建要求以根 `AGENTS.md`、
 > `docs/research/development-environment.md` 和 Linux 脚本为准。
 
 审查日期：2026-08-15  
@@ -129,15 +128,13 @@ Gradle 验证还暴露出一个构建管线问题：运行单元测试会触发 
 
 建议：安装必须 single-flight；将 extractor 问题分为 fatal/warning，并让 manifest 校验能证明关键文件树完整；采用 `staging -> candidate -> target` 的可恢复交换，旧 target 在新版本 READY 标记落盘后再清理。补充并发点击、进程死亡点、磁盘不足、move 失败和问题列表非空的测试。
 
-### P1-6：标准构建不保证 APK 包含 rootfs，native 任务可能打包旧产物
+### P1-6：构建资产与 native 产物一致性
 
 证据：
 
-- `SpatialStudio/app/build.gradle.kts:113-114` 只在被 gitignore 的 `rootfs-asset` 目录已存在时加入 asset；普通 `scripts/build.ps1` 不拉取 rootfs，也不会对缺失 asset 失败；
 - `syncNativeJni` 没有显式依赖 `cargoBuildNative`，二者都挂到 preBuild，在干净并行构建时存在先复制后产出的风险；
 - guest-init/PRoot 脚本看到输出文件存在就可能跳过，不能证明当前源码、patch、commit 与产物一致；
-- `scripts/build.ps1:29` 硬编码 `D:\SDK\Android\ndk\29.0.13599879\...\llvm-readelf.exe`；
-- guest-init 依赖全局 cargo-zigbuild，PRoot 脚本依赖全局 uv，与“工具链落在项目目录并可复现”的约定尚有差距。
+- guest-init、PRoot 和 JNI 生产者必须与 Gradle inputs/outputs 和项目内工具链保持一致。
 
 影响：同一源码可能构建出“有 rootfs”或“无 rootfs”的 APK；修改 native 源码后可能误复用旧二进制；换开发机容易失败。
 
@@ -206,7 +203,6 @@ Rust workspace 虽通过，但 buffer-bridge、host-renderer、native-bridge、w
 - `phase-2.md` 前部任务状态与后部执行记录不完全一致；
 - `progress.md` 一方面称 Phase 2 核心链路已全通，另一方面“下一步”仍列出已经完成的打包/安装动作；
 - 新增的 `native/crates/guest-init`、`rootfs-extract`、`rootfs-transcode` 缺各自 `AGENTS.md`；多个既有模块 `AGENTS.md` 超过根约定的 20 行上限；
-- device validation 仍链接旧的 `docs/PRoot编译交接.md`，当前工作树显示它被移动到 `docs/handoff/PRoot编译交接.md`，但该移动尚未提交。
 
 这些不影响已跑通的代码，却会直接误导下一轮实现者。建议稳定化改动完成后统一同步 roadmap、phase、progress、device validation、version manifest 和模块 AGENTS，而不是只改一份台账。
 
@@ -239,7 +235,6 @@ Rust workspace 虽通过，但 buffer-bridge、host-renderer、native-bridge、w
 - 本轮未连接设备，因此没有重新验证 PICO 生命周期、release 安装、温度或性能；真机判断完全引用现有实验记录。
 - 本轮未执行 clean full APK + rootfs 下载构建，也没有修改/删除现有下载和构建缓存。
 - 测试通过不能证明上述并发、安全和故障恢复问题不存在；多数关键负向路径目前没有用例。
-- 工作树审查前已存在 `docs/PRoot编译交接.md` 删除、`docs/handoff/` 未跟踪的移动状态。本轮保留该状态，只新增本审查文档。
 
 ## 9. 最终判定
 

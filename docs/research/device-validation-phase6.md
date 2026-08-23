@@ -113,7 +113,7 @@
   `LinuxInputConnection.setComposingText → CompositorHost.imePreedit`。Rust
   源码已有导出，但 Cursor 注入的临时 `CARGO_TARGET_DIR` 让 cargo-ndk 重建到
   项目外，Gradle 随后从 `native/target` 打包旧 `.so`。修复：Gradle/脚本统一
-  钉 `<repo>/native/target`；新增 `verify-jni-exports.ps1` 从两个 Kotlin
+  钉 `<repo>/native/target`；新增 `verify-jni-exports.sh` 从两个 Kotlin
   `external fun` 类派生清单，打包前校验 27 个动态符号。**已验证（主机）**：
   新 `.so` 27/27；**未证明**：装机后 composing/commit/delete。
 
@@ -180,7 +180,7 @@
 ## 2026-08-22 性能基线真机结果
 
 - Debug APK 覆盖安装成功，无签名冲突，未卸载应用、未清 app data/rootfs/home。
-  Linux 与 Windows adb 都识别 B3110；Debug 包含 probe receiver 且为 DEBUGGABLE。
+  ADB 识别 B3110；Debug 包含 probe receiver 且为 DEBUGGABLE。
 - 应用内按钮最终部署套件 1.0.3（31 个受管资产）；脚本 0755、普通文件 0644，重复
   部署后 `results/deploy-marker.txt` 的 `preserve-me` 仍存在。普通用户执行
   `./run.sh list` 返回 13 个目标、rc=0。
@@ -584,8 +584,8 @@
 - pointer owner 修复版 Debug 已覆盖安装且保留 app data/rootfs/home；全量 Linux
   Debug Gate 451 tasks、全部 Rust/JVM 单测、27/27 JNI、AArch64/16K 与 APK 资产门
   通过。测试用 Calc 重新映射为 1920×1080，readback hash
-  `17925021976497318165`；当前留给用户复测。由于后台 WSL 无 `pwsh.exe`，旧
-  `smoke-phase5.ps1 -Quick -LoopCount 3` 未执行，已用上段定向 Debug Gate 替代，
+  `17925021976497318165`；当前留给用户复测。该轮未执行完整 Phase 5 smoke，
+  已用上段定向 Debug Gate 替代，
   不能写成完整 Phase 5 smoke 通过。
 - 用户复现后采集到的 Android/PICO 事件证明鼠标 release 已到本应用，但 PICO 将长拖拽
   中间 motion 合并到几乎只剩一次；release 所带终点必须在 Wayland button 前显式同步。
@@ -677,9 +677,8 @@
   **未跑 smoke、未自动启动 Linux session/MPV**；竖线是否消失及额外拷贝后的
   帧率仍待用户目视。
 
-- Debug 真机：rootfs extract 后 `/usr/bin/foot`、`/usr/local/bin/yay` 存在。当前
-  APK 从 WSL/Linux 构建；真机 smoke 仍是过渡 `.ps1`，需在 Windows adb 已进入
-  `pwsh.exe` PATH 时从 WSL 调用：
+- Debug 真机：rootfs extract 后 `/usr/bin/foot`、`/usr/local/bin/yay` 存在。
+  APK 使用 Linux 构建；真机自动化从 WSL 调用设备脚本：
 
   ```bash
   ./scripts/build-linux.sh --skip-bootstrap

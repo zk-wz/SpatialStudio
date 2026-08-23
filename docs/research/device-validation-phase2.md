@@ -5,13 +5,14 @@
 ## 12. Phase 2 真机事实（2026-08-15，debug/release 包）
 
 应用：`com.zkwz.spatialstudio`（Phase 2：独立 PRoot + Arch rootfs + RuntimeSupervisor）。
-命令：`scripts/build.ps1` / `scripts/smoke.ps1` / `scripts/smoke-phase2-recovery.ps1` / `scripts/bench-phase2.ps1`。
+构建命令：`scripts/build-linux.sh`。真机验证命令：`scripts/smoke.ps1` /
+`scripts/smoke-phase2-recovery.ps1` / `scripts/bench-phase2.ps1`。
 
 ### 12.1 构建与二进制
 
 - termux/proot v5.1.107.90（commit 894e5789）+ 4 个项目补丁（含 **bionic process_vm syscall shim**），
-  NDK 29 clang `-O3 -flto=thin`、talloc 2.4.3 + libandroid-shmem 0.7 静态链接；构建配方与 Windows
-  专项适配（uv/waf、MSYS、PATH 转换）见 `docs/handoff/PRoot编译交接.md`。
+  NDK 29 clang `-O3 -flto=thin`、talloc 2.4.3 + libandroid-shmem 0.7 静态链接；
+  构建配方为 `scripts/build-proot-linux.sh`。
 - 产物：`libspatial_proot.so`（377,888B，DYN/PIE，动态依赖仅 Android 系统库）+
   `libspatial_proot_loader.so`（18,392B，静态 EXEC）。
 - **真机 banner（nativeLibraryDir 域执行）**：`built-in accelerators: process_vm = yes,
@@ -83,8 +84,8 @@
 
 ## 13. Phase 2 稳定化（2026-08-15 下午，debug/release 包）
 
-命令：`scripts/build.ps1`（新增 cargo fmt --check / cargo test --workspace / cargo-ndk 4.1.2 版本门、
-NDK/adb 从 local.properties 推导）/ `scripts/smoke.ps1` / `scripts/smoke-phase2-recovery.ps1` /
+命令：`scripts/build-linux.sh`（包含 cargo fmt --check / cargo test --workspace /
+cargo-ndk 4.1.2 版本门）/ `scripts/smoke.ps1` / `scripts/smoke-phase2-recovery.ps1` /
 `scripts/bench-phase2.ps1`。设备 `PB331XPGL6150029G`，LAN WiFi 10.40.92.0/24（网关 DNS 10.40.92.1）。
 
 ### 13.1 持久 HOME（P1-1）
@@ -259,5 +260,4 @@ Phase 6 开启前用户报告：`pacman -S gcc` 失败，报 `/usr/bin` 下一�
   以此安装 GCC；产品不把 `.l2s` 当安全边界。guest 会多一个与 `/` 等价的
   `/data/user/0/<pkg>/files/linux/<ver>/rootfs` 别名（仅该 rootfs，无 home/runtime）。
 - host 侧 rootfs 提取器仍降级为内容拷贝（不经 PRoot），与 guest 内模拟是两条机制。
-
 

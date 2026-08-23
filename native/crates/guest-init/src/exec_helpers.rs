@@ -19,7 +19,7 @@ pub fn resolve_in_path(argv: &[String]) -> Vec<String> {
     for dir in path.split(':') {
         let candidate = format!("{dir}/{cmd}");
         let c = std::ffi::CString::new(candidate.clone()).unwrap_or_default();
-        let mode = if cfg!(unix) { 1 } else { 0 }; // X_OK on unix; _access existence check on windows
+        let mode = if cfg!(unix) { 1 } else { 0 }; // X_OK on Unix; existence check elsewhere
         if unsafe { libc::access(c.as_ptr(), mode) } == 0 {
             let mut out = argv.to_vec();
             out[0] = candidate;

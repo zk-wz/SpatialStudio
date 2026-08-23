@@ -4,7 +4,7 @@
 //! Pure types and policy only. This crate MUST NOT depend on smithay or hold
 //! any EGL/GL context: mechanical import and rendering live in host-renderer;
 //! protocol globals and feedback live in wayland-core. Keeping this crate
-//! dependency-free keeps the policy unit-testable on Windows.
+//! dependency-free keeps the policy unit-testable on host platforms.
 //!
 //! Path levels:
 //! - L0: wl_shm, CPU upload to GL texture (existing path).

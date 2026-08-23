@@ -323,14 +323,12 @@ flowchart LR
 
 ## 9. 构建与开发管线
 
-WSL2/Linux Bash 是唯一默认命令入口。推荐管线：
+命令行管线从 WSL2/Linux Bash 发起：
 
 - `scripts/bootstrap-linux.sh` 在项目内准备 Linux Android SDK/NDK、Rust/Zig、
   host PRoot 与 Arch 构建域；`scripts/build-linux.sh` 完成确定性 Debug 构建与 Gate。
-- Android Studio 2025.1.x + PICO Spatial Plugin 仅用于可选模板提示和可视化调试，
-  不进入命令行构建依赖图。
-- 暂未迁移的真机 `.ps1` 由 WSL 显式调用 `pwsh.exe`；不得反向要求开发者进入
-  Windows shell，也不得让 Linux Gradle 使用 Windows SDK/NDK/JBR。
+- Android Studio 2025.1.x + PICO Spatial Plugin 用于可选模板提示和可视化调试。
+- 真机 `.ps1` 由 WSL 调用 `pwsh.exe`；Gradle 资产任务固定调用 Bash/Linux 脚本。
 - PICO Spatial Editor/Emulator 是可选工具，不进入必需依赖图；本项目有真机，空间窗口、Surface、性能和 GPU Gate 以真机为准。
 - CI 可在无 PICO Editor/Emulator 环境完成编译、单元测试、协议测试、许可证和文档检查；真机 Gate 由连接设备的本地/专用 runner 执行。
 - 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`、`:benchmark-kit`）；`benchmarks/` 为可移植 Arch 基线资产；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v1.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。

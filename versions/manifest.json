@@ -8,7 +8,7 @@
     "compileSdk": 36,
     "targetSdk": 36,
     "minSdk": 35,
-    "jdk": "JBR 21.0.8 (AndroidStudio2025)",
+    "jdk": "Linux JDK 21",
     "ndk": "29.0.13599879",
     "abi": [
       "arm64-v8a"
@@ -75,11 +75,7 @@
       "version": "2.4.3",
       "sha256": "dc46c40b9f46bb34dd97fe41f548b0e8b247b77a918576733c528e83abd854dd",
       "license": "GPL-3.0 (see source LICENSE)",
-      "linkage": "static",
-      "buildHostPatch": {
-        "file": "upstream/patches/talloc/0001-windows-cross-answer-shell.patch",
-        "sha256": "36322799486ebeb24a07fcb8422a610dd404bdf9f0cc3637a7dc982a1b5338f0"
-      }
+      "linkage": "static"
     },
     "mesa": {
       "status": "built-cross-wsl",
@@ -218,15 +214,7 @@
     }
   },
   "tools": {
-    "zig": "0.16.0",
-    "zigSha256": "68659eb5f1e4eb1437a722f1dd889c5a322c9954607f5edcf337bc3684a75a7e",
     "cargoZigbuild": "0.23.0",
-    "zigUrl": "https://ziglang.org/download/0.16.0/zig-x86_64-windows-0.16.0.zip",
-    "winflexbison": {
-      "version": "2.5.25",
-      "url": "https://github.com/lexxmark/winflexbison/releases/download/v2.5.25/win_flex_bison-2.5.25.zip",
-      "sha256": "8d324b62be33604b2c45ad1dd34ab93d722534448f55a16ca7292de32b6ac135"
-    },
     "linux": {
       "androidCommandLineTools": {
         "revision": "16111833",

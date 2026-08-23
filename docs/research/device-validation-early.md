@@ -58,9 +58,9 @@ PICO ROM/PUI observed in system telemetry: 6.1.0
 
 ### 3.1 主机与设备连接
 
-本轮主机为 Windows，设备通过 USB 有线连接。打开 PICO 开发者选项和 USB 调试后，先确认只操作目标 serial：
+设备通过 USB 有线连接。打开 PICO 开发者选项和 USB 调试后，先确认只操作目标 serial：
 
-```powershell
+```bash
 adb devices -l
 adb -s PB331XPGL6150029G shell getprop ro.build.version.release
 adb -s PB331XPGL6150029G shell getprop ro.build.version.sdk
@@ -73,9 +73,9 @@ adb -s PB331XPGL6150029G shell getenforce
 
 每个关键 Android Gate 都使用 release、非 debug、targetSdk 36、arm64-v8a APK。通用步骤是：
 
-```powershell
+```bash
 # 在对应临时工程中用 Gradle Wrapper 构建 release
-.\gradlew.bat assembleRelease
+./gradlew assembleRelease
 
 # 安装并清空旧日志
 adb -s PB331XPGL6150029G install -r <release-apk>
@@ -94,7 +94,7 @@ adb -s PB331XPGL6150029G shell dumpsys SurfaceFlinger
 
 Termux 只用于调研期检查用户已有的 Arch/Turnip 环境，**不属于产品依赖，也未用于证明 G0 的独立 PRoot**。设备上启动 `sshd` 后，主机把本地 8022 转发到设备 8022：
 
-```powershell
+```bash
 adb -s PB331XPGL6150029G forward tcp:8022 tcp:8022
 ssh -p 8022 <android-app-user>@127.0.0.1
 ```
@@ -388,4 +388,3 @@ vkcube: Segmentation fault before first observable buffer commit
 3. 正式开发按 `docs/progress/phases/phase-1.md` 开始；G3/G4 是 Phase 4 首要阻断 Gate，不能在进度中写成完成。
 4. dma-buf/同步/host importer、长稳/热、多窗口完整语义、XWayland 和应用发现均不在本轮继续实现。
 5. PICO Spatial Editor/Emulator 未用于本轮验证，也不作为命令行构建依赖。
-

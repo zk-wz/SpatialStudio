@@ -203,7 +203,7 @@ function LaunchProbe($mode) {
 function Ensure-ProbeStaged {
     $probeHost = Join-Path $repo "SpatialStudio/app/build/nativeBinaries/arm64-v8a/guest-window-probe"
     if (-not (Test-Path $probeHost)) {
-        & pwsh -NoProfile -File (Join-Path $repo "scripts/build-guestclient.ps1") | Out-Null
+        throw "guest-window-probe missing; run ./scripts/build-linux.sh before the device smoke"
     }
     $versions = (& adb -s $serial shell "run-as $PKG ls files/linux") -split "`r`n" |
         ForEach-Object { $_.Trim() } | Where-Object { $_ -match "^[0-9]{8}" }

@@ -1,4 +1,4 @@
-//! Host tests for the streaming extractor. Windows-host runs exercise the
+//! Host tests for the streaming extractor. Non-Unix host runs exercise the
 //! same code paths as Android (symlink/hardlink creation is host-skipped on
 //! non-unix; problems list records it).
 

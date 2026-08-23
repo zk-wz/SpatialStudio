@@ -1,4 +1,4 @@
-#![cfg_attr(not(unix), allow(unused_imports, dead_code))] // Windows host: extract_impl is unix-only
+#![cfg_attr(not(unix), allow(unused_imports, dead_code))] // extract_impl is Unix-only
 //! JNI export surface of the SpatialDesktop native bridge.
 //!
 //! Symbol names MUST match the Kotlin full-qualified names exactly

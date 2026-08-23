@@ -27,7 +27,6 @@
 - 上游改动先在 submodule 工作区验证，再生成可独立应用的 `.patch`；禁止只改克隆而不更新 `patches/`。
 - 升级上游：在 submodule 里 checkout 新 commit，父仓库记录 gitlink，重跑构建与真机回归。
 - PRoot 补丁顺序：0001 process_vm、0002 外部优化参数、0003 Android string 声明、0004 shmem API 声明。
-- talloc 补丁 0001 是早期 Windows 构建兼容补丁；当前 Linux 主线不以它作为宿主环境要求。
 
 ## 当前上游
 - `proot/`：termux/proot v5.1.107.90，commit `894e5789`，GPL-2.0。

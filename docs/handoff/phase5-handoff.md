@@ -1,8 +1,7 @@
 # Phase 5 交接文档（2026-08-16 会话中断点）
 
-> 历史快照：本文是 2026-08-16 的会话中断点，不再是接手仪式或当前操作手册。
-> 其中 session 路径、起手要求和 Windows/PowerShell 命令均已失效；当前按根
-> `AGENTS.md`、progress/phase 和 WSL/Linux 构建管线执行。
+> 归档记录：本文是 2026-08-16 的会话中断点。当前按根 `AGENTS.md`、
+> progress/phase 和 WSL/Linux 构建管线执行。
 
 ## 1. Plan 文档
 
@@ -41,7 +40,7 @@
 - `guest-window-probe` 新 crate（静态 musl；wayland-scanner 从最小化
   `wl_subcompositor.xml` 生成 wl_subcompositor/wl_subsurface 绑定——wayland-client
   0.31 核心协议集里没有这两个接口，探针里 `core_extra` 模块解决）。
-- `build-guestclient.ps1` 双 crate；`build.ps1` 主机 cargo test 排除新 crate。
+- `build-guest-rust.sh guest-clients` 构建两个 guest probe crate；总 Gate 覆盖其资产检查。
 - **真机关键事实（实测，勿回退）**：
   - **该设备呈现 GL framebuffer 不翻转**；正确显示要求 framebuffer 内容 =
     buffer 的垂直镜像。即 blit 必须 **Flipped180**（readback 首行 = buffer
@@ -107,7 +106,7 @@
   native/Kotlin 事件断言。
 - sub2 动画黑条限制在顶部 100 行（重叠区 (150-250,150-250) 保持确定性
   cyan/yellow，供 z-order 像素断言）。
-- build-guestclient.ps1 双 crate；GuestProvisioner stageHostFiles 双二进制；
+- `build-guest-rust.sh guest-clients` 构建双 crate；GuestProvisioner stageHostFiles 双二进制；
   app build.gradle.kts 任务输入含新 crate。
 
 ## 3. 当前 todo 状态
@@ -159,7 +158,7 @@
 
 ### 4.3 Release 门
 
-`pwsh scripts/build.ps1 -Configuration Release` → install Release →
+Linux Gradle `assembleRelease` → install Release →
 `smoke-phase5.ps1 -Configuration Release`（静态项）+ `smoke-phase4.ps1 -Configuration Release`。
 
 ### 4.4 Step 10 文档同步（根 AGENTS.md §10 清单）

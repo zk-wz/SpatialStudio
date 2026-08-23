@@ -4,7 +4,9 @@
 
 ## 11. Phase 1 真机 smoke（2026-08-14）
 
-应用：`com.zkwz.spatialstudio`（Phase 1 产品骨架，标签 Spatial Studio）。命令：`scripts/build.ps1` / `scripts/install.ps1` / `scripts/smoke.ps1`（serial 自动取唯一设备 `PB331XPGL6150029G`）。
+应用：`com.zkwz.spatialstudio`（Phase 1 产品骨架，标签 Spatial Studio）。构建入口为
+`scripts/build-linux.sh`；安装与 smoke 使用 `scripts/install.ps1`、`scripts/smoke.ps1`
+（serial 自动取唯一设备 `PB331XPGL6150029G`）。
 
 ### 11.1 事实（release 包，dumpsys + logcat 断言全过）
 
@@ -33,5 +35,4 @@ density=2.0、960×540dp→1920×1080px、SurfaceView 固定 buffer 模式、材
 - **release 上 debug receiver 为 no-op（直接广播实测）**：release 下发 OPEN/EXPORT 两个广播后，无 `container_open_request`、无 `diag_export`、无新 task。
 - **CI 无 keystore 落回路径（实测）**：移除 `keystore.properties` 后 `assembleRelease` 成功并打印警告，产物证书为 Android Debug；恢复后重签回正式证书。
 - **文件管理器事实**：PICO OS 6 自带 `com.picoxr.files` 只注册 `GET_CONTENT`（选文件），不处理 `CREATE_DOCUMENT`（保存），无第三方可调保存入口；因此诊断导出直写 Downloads 而不是调用 PICO 文件管理器。
-
 

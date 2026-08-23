@@ -100,9 +100,8 @@
 
 - **WSL/Linux 主机构建（2026-08-21）**：`bootstrap-linux.sh` 在项目内准备
   Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；`build-linux.sh` 已在
-  Ubuntu 20.04 WSL2 完成 440-task Debug 全量 Gate。Linux Gradle 不再依赖
-  PowerShell/Windows NDK；`.ps1` 仅保留给尚未迁移的真机自动化和历史复现。
-  该结论只证明主机构建，不新增真机运行证据。
+  Ubuntu 20.04 WSL2 完成 451-task Debug 全量 Gate。Gradle 资产生产任务固定调用
+  Bash/Linux 脚本；`.ps1` 用于真机自动化。该结论只证明主机构建，不新增真机运行证据。
 - **离线 guest-base（Phase 6）**：foot/字体/git/base-devel/pulse/yay 打进 APK，
   `RootfsManager` 宿主侧 overlay。`ensureProvisioned()` 只认 `/usr/bin/foot`。
   开终端/商店/GPU pacman 前 root 跑 `pacman-key --init --populate`（不阻塞 Syu）。

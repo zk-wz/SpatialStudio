@@ -14,22 +14,16 @@ val nativeTargetDir = rootProject.file("../native/target")
 val spatialNativeSo =
     nativeTargetDir.resolve("aarch64-linux-android/release/libspatial_native.so")
 val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
-val isWindowsHost = System.getProperty("os.name").lowercase().contains("windows")
 
-fun Exec.hostScript(
-    windowsScript: String,
-    linuxScript: String,
-    vararg linuxArgs: String,
+fun Exec.linuxScript(
+    script: String,
+    vararg args: String,
 ) {
-    if (isWindowsHost) {
-        commandLine("pwsh", "-NoProfile", "-File", rootProject.file(windowsScript).absolutePath)
-    } else {
-        commandLine(
-            "bash",
-            rootProject.file(linuxScript).absolutePath,
-            *linuxArgs,
-        )
-    }
+    commandLine(
+        "bash",
+        rootProject.file(script).absolutePath,
+        *args,
+    )
 }
 
 val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
@@ -64,13 +58,12 @@ val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
 
 val buildProotNative = tasks.register<Exec>("buildProotNative") {
     group = "build"
-    description = "Builds standalone PRoot + guest loader for the current host"
+    description = "Builds standalone PRoot + guest loader with the Linux toolchain"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/build-proot.ps1", "../scripts/build-proot-linux.sh")
+    linuxScript("../scripts/build-proot-linux.sh")
     // PRoot upstream sources are frozen by versions/manifest.json; changes flow
     // through the build script or the patch set, so those are the inputs.
     inputs.files(
-        rootProject.file("../scripts/build-proot.ps1"),
         rootProject.file("../scripts/build-proot-linux.sh"),
         rootProject.file("../upstream/patches"),
         rootProject.file("../versions/manifest.json"),
@@ -83,15 +76,13 @@ val buildProotNative = tasks.register<Exec>("buildProotNative") {
 
 val buildGuestInit = tasks.register<Exec>("buildGuestInit") {
     group = "build"
-    description = "Builds guest-init (static musl) for the current host"
+    description = "Builds guest-init (static musl) with the Linux toolchain"
     workingDir = rootProject.file("..")
-    hostScript(
-        "../scripts/build-guestinit.ps1",
+    linuxScript(
         "../scripts/build-guest-rust.sh",
         "guest-init",
     )
     inputs.files(
-        rootProject.file("../scripts/build-guestinit.ps1"),
         rootProject.file("../scripts/build-guest-rust.sh"),
         rootProject.file("../native/crates/guest-init/Cargo.toml"),
         rootProject.file("../native/crates/guest-init/src"),
@@ -102,11 +93,10 @@ val buildGuestInit = tasks.register<Exec>("buildGuestInit") {
 }
 val buildXkbCommon = tasks.register<Exec>("buildXkbCommon") {
     group = "build"
-    description = "Cross-compiles libxkbcommon 1.7.0 for the current host"
+    description = "Cross-compiles libxkbcommon 1.7.0 with the Linux toolchain"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/build-xkbcommon.ps1", "../scripts/build-xkbcommon-linux.sh")
+    linuxScript("../scripts/build-xkbcommon-linux.sh")
     inputs.files(
-        rootProject.file("../scripts/build-xkbcommon.ps1"),
         rootProject.file("../scripts/build-xkbcommon-linux.sh"),
         rootProject.file("../versions/manifest.json"),
     )
@@ -126,15 +116,13 @@ tasks.register<Copy>("syncXkbCommonJni") {
 
 val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
     group = "build"
-    description = "Builds guest test clients (static musl) for the current host"
+    description = "Builds guest test clients (static musl) with the Linux toolchain"
     workingDir = rootProject.file("..")
-    hostScript(
-        "../scripts/build-guestclient.ps1",
+    linuxScript(
         "../scripts/build-guest-rust.sh",
         "guest-clients",
     )
     inputs.files(
-        rootProject.file("../scripts/build-guestclient.ps1"),
         rootProject.file("../scripts/build-guest-rust.sh"),
         rootProject.file("../native/crates/guest-shm-client/Cargo.toml"),
         rootProject.file("../native/crates/guest-shm-client/src"),
@@ -154,11 +142,10 @@ val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
 
 val buildMesa = tasks.register<Exec>("buildMesa") {
     group = "build"
-    description = "Cross-builds Mesa 26.1.6 (Turnip KGSL + Zink) for the current host"
+    description = "Cross-builds Mesa 26.1.6 (Turnip KGSL + Zink) with the Linux toolchain"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/build-mesa.ps1", "../scripts/build-mesa-linux.sh")
+    linuxScript("../scripts/build-mesa-linux.sh")
     inputs.files(
-        rootProject.file("../scripts/build-mesa.ps1"),
         rootProject.file("../scripts/build-mesa-linux.sh"),
         rootProject.file("../scripts/mesa/build-in-wsl.sh"),
         rootProject.file("../versions/manifest.json"),
@@ -168,11 +155,10 @@ val buildMesa = tasks.register<Exec>("buildMesa") {
 
 val fetchRootfs = tasks.register<Exec>("fetchRootfs") {
     group = "build"
-    description = "Fetches and transcodes the Arch Linux ARM rootfs for the current host"
+    description = "Fetches and transcodes the Arch Linux ARM rootfs with Linux tools"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/fetch-rootfs.ps1", "../scripts/fetch-rootfs-linux.sh")
+    linuxScript("../scripts/fetch-rootfs-linux.sh")
     inputs.files(
-        rootProject.file("../scripts/fetch-rootfs.ps1"),
         rootProject.file("../scripts/fetch-rootfs-linux.sh"),
         rootProject.file("../native/crates/rootfs-transcode"),
         rootProject.file("../versions/manifest.json"),
@@ -182,11 +168,10 @@ val fetchRootfs = tasks.register<Exec>("fetchRootfs") {
 
 val fetchXkbData = tasks.register<Exec>("fetchXkbData") {
     group = "build"
-    description = "Builds the xkeyboard-config data asset for the current host"
+    description = "Builds the xkeyboard-config data asset with Linux tools"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/fetch-xkbdata.ps1", "../scripts/fetch-xkbdata-linux.sh")
+    linuxScript("../scripts/fetch-xkbdata-linux.sh")
     inputs.files(
-        rootProject.file("../scripts/fetch-xkbdata.ps1"),
         rootProject.file("../scripts/fetch-xkbdata-linux.sh"),
         rootProject.file("../native/crates/rootfs-transcode"),
         rootProject.file("../versions/manifest.json"),
@@ -196,11 +181,10 @@ val fetchXkbData = tasks.register<Exec>("fetchXkbData") {
 
 val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     group = "build"
-    description = "Cross-builds the GPU probe clients for the current host"
+    description = "Cross-builds the GPU probe clients with the Linux toolchain"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/build-gpuclients.ps1", "../scripts/build-gpuclients-linux.sh")
+    linuxScript("../scripts/build-gpuclients-linux.sh")
     inputs.files(
-        rootProject.file("../scripts/build-gpuclients.ps1"),
         rootProject.file("../scripts/build-gpuclients-linux.sh"),
         rootProject.file("../scripts/mesa/build-gpuclients-in-wsl.sh"),
         rootProject.file("../native/gpu-probes"),
@@ -213,11 +197,10 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
 buildGpuClients.configure { dependsOn(buildMesa) }
 val fetchGuestBase = tasks.register<Exec>("fetchGuestBase") {
     group = "build"
-    description = "Builds the offline guest-base overlay for the current host"
+    description = "Builds the offline guest-base overlay with Linux tools"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/fetch-guest-base.ps1", "../scripts/fetch-guest-base-linux.sh")
+    linuxScript("../scripts/fetch-guest-base-linux.sh")
     inputs.files(
-        rootProject.file("../scripts/fetch-guest-base.ps1"),
         rootProject.file("../scripts/fetch-guest-base-linux.sh"),
         rootProject.file("../scripts/guest-base/build-in-wsl.sh"),
     )
@@ -227,11 +210,10 @@ fetchGuestBase.configure { dependsOn(fetchRootfs) }
 
 val buildPackageService = tasks.register<Exec>("buildPackageService") {
     group = "build"
-    description = "Cross-builds guest PackageService (libalpm) for the current host"
+    description = "Cross-builds guest PackageService (libalpm) with the Linux toolchain"
     workingDir = rootProject.file("..")
-    hostScript("../scripts/build-package-service.ps1", "../scripts/build-package-service-linux.sh")
+    linuxScript("../scripts/build-package-service-linux.sh")
     inputs.files(
-        rootProject.file("../scripts/build-package-service.ps1"),
         rootProject.file("../scripts/build-package-service-linux.sh"),
         rootProject.file("../scripts/guest-base/build-package-service-in-wsl.sh"),
         rootProject.file("../native/package-service"),
@@ -247,23 +229,8 @@ val verifyNativeJniExports = tasks.register<Exec>("verifyNativeJniExports") {
     group = "verification"
     description = "Verifies every Kotlin external method is exported by libspatial_native.so"
     dependsOn(cargoBuildNative)
-    val verifier = if (isWindowsHost) {
-        rootProject.file("../scripts/verify-jni-exports.ps1")
-    } else {
-        rootProject.file("../scripts/verify-jni-exports.sh")
-    }
-    if (isWindowsHost) {
-        commandLine(
-            "pwsh",
-            "-NoProfile",
-            "-File",
-            verifier.absolutePath,
-            "-Library",
-            spatialNativeSo.absolutePath,
-        )
-    } else {
-        commandLine("bash", verifier.absolutePath, spatialNativeSo.absolutePath)
-    }
+    val verifier = rootProject.file("../scripts/verify-jni-exports.sh")
+    commandLine("bash", verifier.absolutePath, spatialNativeSo.absolutePath)
     inputs.files(
         spatialNativeSo,
         verifier,
@@ -414,7 +381,7 @@ android {
         noCompress += listOf(".bundle", ".zst")
     }
     // The generated directory may be empty during configuration; fetchRootfs
-    // populates it before resource merging on both Windows and Linux hosts.
+    // populates it before resource merging.
     sourceSets["main"].assets.srcDir(file("rootfs-asset"))
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).

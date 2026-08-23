@@ -83,7 +83,11 @@
 
 ## 执行记录（2026-08-14）
 
-任务 1 基线审计与版本冻结 —— 完成。模板实际版本高于早期 probe 基线，按"模板成功构建优先"采用：Gradle 8.13 / AGP 8.13.2 / Kotlin 2.0.0 / JBR 21.0.8 / compileSdk&targetSdk 36 / minSdk 35 / NDK 29.0.13599879 / PICO BOM 6.0.0。wrapper 增加 distributionSha256Sum；`versions/manifest.json` 冻结全部版本（未使用项占 schema 不下载）。release 签名用本机 gitignored keystore（`scripts/gen-keystore.ps1`）。
+任务 1 基线审计与版本冻结 —— 完成。当前版本为：Gradle 8.13 / AGP 8.13.2 /
+Kotlin 2.0.0 / Linux JDK 21 / compileSdk&targetSdk 36 / minSdk 35 /
+NDK 29.0.13599879 / PICO BOM 6.0.0。wrapper 带 `distributionSha256Sum`；
+`versions/manifest.json` 冻结版本、URL 和 hash。release 签名使用本机 gitignored
+keystore（`scripts/gen-keystore.sh`）。
 
 任务 2 工程布局 —— 完成。`SpatialStudio/` 为唯一根 Gradle 工程；物理模块 :app(app-shell)/:spatial-window-host/:diagnostics/:runtime-supervisor-api（`:editor-asset` 模板资产已移除——planar 应用不需要 3D 预览，且消除构建对 `spatial.tools.dir` 的依赖）；根任务 `checkModuleBoundaries` 编译期禁止底层模块反向依赖 :app。Rust workspace `native/`（native-bridge/runtime-ipc 有实现，wayland-core/window-model/buffer-bridge/host-renderer 为占位空壳）。稳定 ID/错误码/IpcVersion 契约单一来源 = `protocol/control-schema/v1.md`。每个模块目录有模块级 AGENTS.md。
 
@@ -91,10 +95,10 @@
 
 任务 4 日志与诊断最小闭环 —— 完成。13 键 JSON schema（timestampMono/timestampWall/sessionId/component/level/event/windowId/launchId/pid/durationMs/result/errorCode/fields）；`Events` 事件表 + Component 枚举；Logcat 人读摘要 + JSONL 轮转 4 MiB × 5（`events-N.jsonl`）；写前脱敏（FR-064 键 + 256 截断 + filesDir→`~/`）；span begin/end 共享 spanId；`event()` 只 trySend 4096 通道、单后台协程消费、WARN/ERROR 立即 flush、500ms 定时 flush、满通道丢弃计数补发 log_overflow；minLevel 门控按构建类型（debug=DEBUG、release=INFO）。诊断导出 =「导出诊断包至下载目录」单按钮 + debug 广播，MediaStore.Downloads 直写（无选择器/无权限），zip = manifest.json（设备/版本/ABI/窗口列表）+ logs/；SAF 路径经真机实测后按简洁原则移除。
 
-任务 5 命令行开发管线 —— 完成。2026-08-21 起主机构建由
-`scripts/bootstrap-linux.sh` + `scripts/build-linux.sh` 取代早期 Windows
-`build.ps1` 作为默认入口；clean/assemble/test/module/readelf/JNI/APK 资产门已在
-WSL2/Linux 全绿。真机 install/smoke 暂保留 `.ps1`，但从 WSL 调用；serial 不
-硬编码，不依赖 Android Studio、Spatial Editor/Emulator 进程。
+任务 5 命令行开发管线 —— 完成。主机构建入口为
+`scripts/bootstrap-linux.sh` + `scripts/build-linux.sh`；
+clean/assemble/test/module/readelf/JNI/APK 资产门已在 WSL2/Linux 全绿。真机
+install/smoke 从 WSL 调用设备脚本；serial 不硬编码。Android Studio、Spatial
+Editor/Emulator 用于可选交互式开发。
 
 真机验证与文档回填见 `docs/research/device-validation.md` 的「Phase 1 真机 smoke」小节。

@@ -75,7 +75,7 @@ impl NativeJsonlLayer {
     }
 
     fn rotate(state: &mut JsonlState, dir: &std::path::Path) {
-        // drop the handle first (Windows requires it for renames)
+        // Drop the handle first so host filesystems can rename the log.
         state.file = None;
         for i in (1..NATIVE_LOG_MAX_FILES).rev() {
             let from = dir.join(format!("{NATIVE_LOG_BASE}-{i}.jsonl"));

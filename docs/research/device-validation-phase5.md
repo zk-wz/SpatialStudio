@@ -56,9 +56,14 @@ orient 探针（非对称四象限：TL 红 / TR 绿 / BL 蓝 / BR 白）：
 
 排查路径（2026-08-17，按时间）：
 
-1. 第一次 smoke 31/33：popup 两项失败。当时怀疑 NativeLog 把昨天 4MiB×N 拼进 PowerShell 被截断、FrameCount 冻住、readback 匹配陈旧 hash。修复：只 `cat events-native-1.jsonl events-native-0.jsonl`；哨兵丢失回落**最新一段**，禁止回落全历史。
+1. 第一次 smoke 31/33：popup 两项失败。当时怀疑 NativeLog 拉取昨天 4MiB×N 日志时
+   被截断、FrameCount 冻住、readback 匹配陈旧 hash。修复：只读取
+   `events-native-1.jsonl` 和 `events-native-0.jsonl`；哨兵丢失回落**最新一段**，
+   禁止回落全历史。
 2. `Ensure-ProbeStaged` 曾放在 `START_SESSION` 之前。session start 的 `GuestProvisioner.stageHostFiles()` 用 **APK assets** 覆盖刚 push 的 host 探针。改为 session 之后再 push。
-3. Cursor sandbox 的 `CARGO_TARGET_DIR` 指向临时目录，`build-guestclient.ps1` 拷到 APK 的是旧二进制（mtime 08-16、602032 字节）。脚本现强制 `CARGO_TARGET_DIR=<repo>/native/target`。
+3. 构建进程的 `CARGO_TARGET_DIR` 指向临时目录，资产任务从项目 target 目录拷到 APK
+   的是旧二进制（mtime 08-16、602032 字节）。Linux 构建入口现统一固定
+   `CARGO_TARGET_DIR=<repo>/native/target`。
 4. guest `session-output.log` 有 `probe:popup:mapped` → **client 已 ack+attach+commit**，不是 configure 没到。
 5. compositor 已 `popup_configured` + 外点 dismiss 成功 → grab/树跟踪在；hash 仍是 orient → 像素没进 FBO。
 6. 根因落在 `assemble_elements` 顺序（上表 1）+ smoke 哨兵（上表 3）。headset 未入视时 two-proc/visibility 会 flaky（观察器报 Hidden），用 pin 2 固定，与 popup 无关。
@@ -81,7 +86,7 @@ orient 探针（非对称四象限：TL 红 / TR 绿 / BL 蓝 / BR 白）：
 
 ### 失败 / 污染经过
 
-1. **第一次**（`cat events-native-{6..0}.jsonl`）：设备上当时约 6 段 × 4MiB。PowerShell 拉全量 JSONL **挂死无输出**（~5 min 后中止，exit 非 0）。
+1. **第一次**（`cat events-native-{6..0}.jsonl`）：设备上当时约 6 段 × 4MiB。宿主侧拉取全量 JSONL **挂死无输出**（~5 min 后中止，exit 非 0）。
 2. **第二次**（只 cat 最新两段，~6.5MB）：循环每 2s 再拉一次，同样挂死；已中止。
 3. **第三次**（设备侧 `run-as $PKG grep`，无 `sh -c`）：`run-as` 直接 exec `grep` 不在 app PATH，再次挂起；已改为 `run-as $PKG sh -c 'grep -F …'`。
 4. **第四次**（设备侧 grep `frame_presented`，exit 0，~256 s）：哨兵是 `tail -n 1` 的**整行**（通常不是 `frame_presented`）。grep 输出里找不到该行 → `LastIndexOf` 失败 → **不过滤**，把 `events-native-0.jsonl` 里当天所有历史窗都算进去。
@@ -120,9 +125,12 @@ Release smoke **没有**九段矩阵：debug receiver 物理不存在，脚本�
 
 构建（正式 keystore，拒绝 debug 签名冒充）：
 
-```powershell
-pwsh -NoProfile -File scripts/build.ps1 -Configuration Release
-pwsh -NoProfile -File scripts/install.ps1 -Configuration Release
+```bash
+./scripts/bootstrap-linux.sh
+source scripts/lib/linux-common.sh
+write_local_properties
+(cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew clean assembleRelease test testDebugUnitTest checkModuleBoundaries)
+pwsh.exe -NoProfile -File "$(wslpath -w scripts/install.ps1)" -Configuration Release
 ```
 
 若 `INSTALL_FAILED`（debug↔release 证书）：脚本会 uninstall 再装；rootfs 需在头显里再走安装/就绪。
