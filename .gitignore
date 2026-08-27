@@ -47,3 +47,7 @@ tools/*
 # Python host-script bytecode
 __pycache__/
 *.py[cod]
+
+# --- 本地测试用例：生成的数据集与小文件编辑源不上传 ---
+test-cases/
+test-cases-source/

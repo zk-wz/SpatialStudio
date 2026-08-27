@@ -936,6 +936,48 @@
 - 新 Python 产品播放器 Gate 只完成语法/参数入口检查，未重复下载大 HEVC 测试流、未
   重跑已经闭合的 60 秒产品 Gate。
 
+## NOTE 测试用例初始化与真机传输（2026-08-28）
+
+### 失败现象、排查与修复
+
+- 旧 `NOTE.md` 直接引用 `linux/home/wizdomiot.mp4`，既没有说明该路径来自历史设备，
+  也没有下载、复制或存在性检查；文件缺失时 Debug receiver 仍能收到广播，但播放器
+  Activity 会因源文件无效而结束，用户侧表现为“没有反应”。
+- 新管线把本地数据集固定为 gitignored 的 `test-cases/`，小文件由 Git 内确定性压缩包
+  解出，大视频由清单固定 URL、大小和 SHA-256 后联网下载。`push-test-case-linux.sh`
+  只接受该目录下的文件或子目录，通过临时 tar 保持相对层级写入 app-private Linux home，
+  并同时给出 guest 绝对路径和播放器 `media_path`；NOTE 在广播前再用 `run-as test -f`
+  拒绝不存在的文件。
+
+### 已验证
+
+- 设备仍为 Swan/B3110、PICO OS 6.1.0，fingerprint
+  `Pico/swan/swan:16/BQ2A.260122.002-BP2A.250705.008/13:user/release-keys`；目标 Debug APK
+  为 versionCode 1、targetSdk 36，`DevProbeReceiver` 和 `DEBUGGABLE` 均存在。
+- 项目 Linux adb 与 Windows USB bridge 均通过 5037 识别
+  `PB331XPGL6150039G device product:swan model:B3110`。固定 Git commit 下载的
+  `big-buck-bunny-1080p60-30s.mp4` 为 14,423,025 bytes、SHA-256
+  `badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6`；单文件传输后设备
+  `files/linux/home/SpatialStudioTestCases/videos/open-movie/` 中字节数一致。
+- NOTE 的硬解广播实际创建 1920×1080 `MediaPlayerActivity` 并进入 `PLAYING`；30.022 秒
+  播放完成。结构化指标依次为 538/1138/1739 帧、drop 0，最终 1801 帧、drop 0、
+  playing 30219 ms；视频为 `video/avc` / `c2.qti.avc.decoder`，音频为
+  `audio/mp4a-latm` / `c2.android.aac.decoder`。SurfaceFlinger 运行期采样约 59.68～
+  60.35 fps。该结果证明初始化→路径推导→真机复制→播放器打开链路可执行，不替代既有
+  HEVC 长稳/画面 reference Gate。
+
+### 未证明
+
+- 本轮没有新增 PixelCopy/reference 比对，也没有由用户确认头显中的主观清晰度、花屏、
+  声音和声画同步；这些仍由既有产品播放器 Gate 与 Release 目视边界管理。
+- `run-as` 传输入口只服务 Debug APK；Release 非 DEBUGGABLE，不能把 NOTE 的 Debug
+  staging 命令当作 Release 文件导入方案。
+
+### 清理与保留
+
+- 设备 `/data/local/tmp` 临时 tar 已由传输脚本清理；14.4 MB 演示视频保留在 Linux home，
+  便于继续按 NOTE 复测。播放器窗口在测试后保留，未卸载应用、未清 app data/rootfs/home。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

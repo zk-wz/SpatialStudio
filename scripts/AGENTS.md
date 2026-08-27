@@ -36,6 +36,12 @@
   基线，覆盖单路、多路、seek 和 1080p/2K/4K 场景；该 Gate 不证明 PICO 窗口出图。
 - `benchmark-emulator-linux.sh`：同 rootfs AArch64 QEMU/PRoot 功能 smoke；其性能数字
   不得与真机比较。
+- `init-test-cases.sh`：从 Git 内小文件压缩包和固定 URL/SHA-256 视频清单初始化
+  `test-cases/`；大视频不进 Git。
+- `pack-test-cases.sh`：把不受 Git 追踪的 `test-cases-source/` 确定性压缩为
+  `scripts/assets/test-cases-small.tar.gz` 并更新校验文件。
+- `push-test-case-linux.sh`：只接受 `test-cases/` 内文件或子目录，保持相对路径传入
+  app-private Linux home 的 `/home/spatialdesktop/SpatialStudioTestCases/`。
 
 这些入口的 Python 实现共享 `lib/device_common.py`，禁止再复制设备发现、ADB server
 端口选择、签名冲突、rootfs 恢复、日志轮转和下载校验代码。
@@ -51,8 +57,11 @@
   指定，报告写入项目内 `tmp/`。
 - 签名冲突卸载会删除 app data、rootfs 和 Linux home；恢复后必须再次验证 rootfs READY
   以及 foot/yay overlay。
-- 媒体输入固定 URL 和 SHA-256，下载只进入 `downloads/video/`；设备临时媒体和 probe
-  cache 必须在 `finally` 中清理。
+- 自动媒体 Gate 的输入固定 URL 和 SHA-256，下载只进入 `downloads/video/`；设备临时
+  媒体和 probe cache 必须在 `finally` 中清理。
+- 手工应用测试数据使用仓库根目录下 gitignored 的 `test-cases/`；初始化视频允许直接
+  落入该目录，但必须由 `scripts/assets/test-cases-video.tsv` 固定 URL、大小和 SHA-256。
+  小文件编辑源 `test-cases-source/` 也不提交，只提交确定性压缩包和校验文件。
 
 ## 不可回退的真机事实
 

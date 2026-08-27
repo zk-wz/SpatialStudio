@@ -13,7 +13,7 @@
 |`device-validation-phase3.md`|Phase 3（2026-08-15）：wl_shm→PICO Surface 出图、readback hash、foot 终端、输入/关闭/100x、渲染踩坑、内地镜像与 pacman 陷阱 |
 |`device-validation-phase4.md`|Phase 4（2026-08-15 初轮 + 08-16 解阻/收尾轮）：GPU 能力矩阵（G4=分支 C：宿主无 dma-buf 导入）、Turnip/Zink guest 栈验证、L1 打通与 G3-A 通过、smoke 稳定化（§H-L）、4.2 收尾轮 G3-B fd-less Kopper 通过与关闭状态机矩阵（§M-N）|
 |`device-validation-phase5.md`|Phase 5（2026-08-16 实现 + 08-17 G5 smoke 闭合）：多 toplevel/父子/popup/subsurface/可见性/上限；popup 须 top-first 合成|
-|`device-validation-phase6.md`|Phase 6（2026-08-18 代码落地，08-22 性能基线、08-23~24 LibreOffice/视频真机预检，08-28 WSL 设备脚本迁移）：离线 guest-base、应用中心、PackageService、IME/剪贴板/音频；基线 smoke 与 LibreOffice 三窗/格式往返已证；Calc frame callback 覆盖和 guest-init 忙循环已修复；固定流证明 mpv L0 仅 45.59 fps/19.30% drop，QTI AVC 最小 Gate 连续四轮 1080p60/零丢帧；正式 media-bridge 的 HEVC/AAC 产品 Gate 已覆盖真实帧/reference、Surface 重建、Linux checker 共存与 3810～4279 帧/零丢帧稳态；设备命令面已迁为 WSL Bash/Python，佩戴长稳、Release 与头显目视仍未证|
+|`device-validation-phase6.md`|Phase 6（2026-08-18 代码落地，08-22 性能基线、08-23~24 LibreOffice/视频真机预检，08-28 WSL 设备脚本与 NOTE 测试集迁移）：离线 guest-base、应用中心、PackageService、IME/剪贴板/音频；基线 smoke 与 LibreOffice 三窗/格式往返已证；Calc frame callback 覆盖和 guest-init 忙循环已修复；固定流证明 mpv L0 仅 45.59 fps/19.30% drop，QTI AVC 最小 Gate 连续四轮 1080p60/零丢帧；正式 media-bridge 的 HEVC/AAC 产品 Gate 已覆盖真实帧/reference、Surface 重建、Linux checker 共存与 3810～4279 帧/零丢帧稳态；gitignored 测试集的固定 AVC 下载→路径推导→Debug 真机复制→硬解播放链路已证；佩戴长稳、Release 与头显目视仍未证|
 ## 验证状态总表
 
 |编号|项目|状态|结论落点|

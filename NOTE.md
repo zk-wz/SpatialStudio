@@ -16,7 +16,14 @@ export GUI_ENV='HOME=/home/spatialdesktop LANG=zh_CN.UTF-8 WAYLAND_DISPLAY=wayla
 
 每个操作对应一个完整代码块。修改代码块开头的路径、URL 等参数后，可以直接复制整个代码块执行。
 
-## 主窗口
+从 GitHub 新 clone 项目后，先初始化一次本地测试用例。小文件从 Git 内压缩包解出，
+Big Buck Bunny 真实视频从固定 Git commit 下载，并校验文件大小和 SHA-256：
+
+```bash
+./scripts/init-test-cases.sh
+```
+
+## SpatialStudio
 
 启动项目主窗口：
 
@@ -32,7 +39,7 @@ export ACTION="$PKG.action.START_SESSION"
 "$ADB" -s "$SERIAL" shell am broadcast -n "$RUNTIME_RCV" -a "$ACTION"
 ```
 
-## 终端窗口
+## foot
 
 打开一个新的终端窗口：
 
@@ -43,20 +50,43 @@ export ACTION="$PKG.action.LAUNCH_TERMINAL"
 
 ## SpatialStudio 媒体播放器
 
-使用 Android 硬件解码，在独立空间窗口播放 Linux 文件。`FILE_PATH` 是相对于应用数据目录的路径：
+把单个本地视频复制到设备的 Linux home。目标路径由 `test-cases/` 下的相对路径自动推算，
+脚本结束时会同时打印 guest 绝对路径和播放器 `media_path`：
 
 ```bash
-export FILE_PATH='linux/home/wizdomiot.mp4'
+./scripts/init-test-cases.sh
+export LOCAL_PATH='test-cases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+```
+
+也可以一次复制整个视频子目录；目录层级会原样保留：
+
+```bash
+./scripts/init-test-cases.sh
+export LOCAL_PATH='test-cases/videos/open-movie'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+```
+
+使用 Android 硬件解码播放已经复制的视频。先提供 guest 内绝对路径，再据此推算播放器要求的
+app-private 相对路径；只有设备文件确实存在时才发送打开广播：
+
+```bash
+export GUEST_FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
+export FILE_PATH="linux/home/${GUEST_FILE_PATH#/home/spatialdesktop/}"
 export ACTION="$PKG.action.OPEN_MEDIA_PLAYER"
-"$ADB" -s "$SERIAL" shell am broadcast -n "$WINDOW_RCV" -a "$ACTION" --es media_path "$FILE_PATH" --es title '本地视频'
+"$ADB" -s "$SERIAL" shell "run-as $PKG test -f files/$FILE_PATH" &&
+  "$ADB" -s "$SERIAL" shell am broadcast -n "$WINDOW_RCV" -a "$ACTION" --es media_path "$FILE_PATH" --es title 'BigBuckBunny-1080p60'
 ```
 
 ## mpv
 
-使用 guest mpv 打开指定文件。`FILE_PATH` 是 PRoot 内的绝对路径：
+初始化、复制并使用 guest mpv 打开同一个真实视频。`FILE_PATH` 是 PRoot 内的绝对路径：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/Videos/test.mp4'
+./scripts/init-test-cases.sh
+export LOCAL_PATH='test-cases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 export APP_CMD="$GUI_ENV /usr/local/bin/mpv --player-operation-mode=pseudo-gui -- \"$FILE_PATH\""
 "$ADB" -s "$SERIAL" shell "am broadcast -n $RUNTIME_RCV -a $PKG.action.RUN_CMD --es user spatialdesktop --es cmd '$APP_CMD'"
 ```
@@ -66,7 +96,10 @@ export APP_CMD="$GUI_ENV /usr/local/bin/mpv --player-operation-mode=pseudo-gui -
 使用 Calc 打开指定表格：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/Documents/example.ods'
+./scripts/init-test-cases.sh --skip-videos
+export LOCAL_PATH='test-cases/spreadsheets/calc-sample.ods'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 export APP_CMD="$GUI_ENV SAL_USE_VCLPLUGIN=gtk3 /usr/local/bin/localc \"$FILE_PATH\""
 "$ADB" -s "$SERIAL" shell "am broadcast -n $RUNTIME_RCV -a $PKG.action.RUN_CMD --es user spatialdesktop --es cmd '$APP_CMD'"
 ```
@@ -74,7 +107,10 @@ export APP_CMD="$GUI_ENV SAL_USE_VCLPLUGIN=gtk3 /usr/local/bin/localc \"$FILE_PA
 使用 Impress 打开指定演示文稿：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/Documents/example.odp'
+./scripts/init-test-cases.sh --skip-videos
+export LOCAL_PATH='test-cases/presentations/impress-sample.odp'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 export APP_CMD="$GUI_ENV SAL_USE_VCLPLUGIN=gtk3 /usr/local/bin/loimpress \"$FILE_PATH\""
 "$ADB" -s "$SERIAL" shell "am broadcast -n $RUNTIME_RCV -a $PKG.action.RUN_CMD --es user spatialdesktop --es cmd '$APP_CMD'"
 ```
@@ -82,7 +118,10 @@ export APP_CMD="$GUI_ENV SAL_USE_VCLPLUGIN=gtk3 /usr/local/bin/loimpress \"$FILE
 使用 Writer 打开指定文本文档：
 
 ```bash
-export FILE_PATH='/home/spatialdesktop/Documents/example.odt'
+./scripts/init-test-cases.sh --skip-videos
+export LOCAL_PATH='test-cases/documents/writer-sample.odt'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 export APP_CMD="$GUI_ENV SAL_USE_VCLPLUGIN=gtk3 /usr/local/bin/lowriter \"$FILE_PATH\""
 "$ADB" -s "$SERIAL" shell "am broadcast -n $RUNTIME_RCV -a $PKG.action.RUN_CMD --es user spatialdesktop --es cmd '$APP_CMD'"
 ```
