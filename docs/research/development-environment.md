@@ -78,7 +78,6 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 |---|---|---|
 |`tools/android-sdk/`|Linux Android SDK/NDK/platform-tools|否|
 |`tools/host-prereqs/`|无 sudo 环境中按需解包的宿主 JDK/Bison/m4 等工具|否|
-|`tools/powershell-linux/`|WSL 设备脚本使用的项目内 PowerShell 7|否|
 |`tools/cargo-home/`、`tools/rustup-home/`|项目 Rust 工具与 toolchain|否|
 |`tools/zig-linux/`、`tools/meson-venv-linux/`|Linux Zig/Meson/Ninja|否|
 |`tools/host-proot/`、`tools/arch-host/`|host PRoot 与固定 Arch 构建域|否|
@@ -115,8 +114,9 @@ NDK 使用 side-by-side 目录，Gradle 中显式固定 `ndkVersion`。官方参
 
 1. Android Studio 2025.1.x + PICO Spatial Plugin 的代码提示和可视化调试；
 2. Android licenses 由 `bootstrap-linux.sh` 调用项目内 `sdkmanager` 管理；
-3. 真机 install/smoke/bench 从 WSL 发起，现有 `.ps1` 设备脚本通过 `pwsh.exe`
-   执行。编译任务全部由 Bash/Linux 脚本完成。
+3. 真机 install/smoke/bench 从 WSL 发起，使用仓库内 Bash/Python 入口和 Linux
+   adb 客户端。若 USB 仍由 Windows 持有，Windows adb server 只作为无界面传输桥，
+   不调用 PowerShell，也不要求打开 Windows 终端。
 
 ## 7. Release 与真机边界
 
@@ -179,8 +179,8 @@ JDK 21、Bison 3.8.2 与 m4 1.4.21 补齐无 sudo 环境：
 - pacman 的下载 sandbox 选项位于 `[options]`，可读取 PRoot 绑定的 WSL CA；
 - xkbcommon 显式使用项目内 `m4`，干净 Gradle 图先构建 xkbcommon 再链接 JNI；
 - rootfs 转码先写 `.partial`，固定 SHA-256 校验通过后再原子替换缓存；
-- 官方 PowerShell 7.6.5 Linux x64 便携包可从 WSL 运行现有设备 `.ps1`，并以
-  `ADB_SERVER_SOCKET` 连接 Windows ADB 服务；
+- Linux adb 客户端可从 WSL 连接 Windows ADB USB 传输桥；设备自动化现已统一为
+  Bash/Python，不再依赖 PowerShell；
 - `./scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`，完成 508 个
   Gradle tasks，并通过 Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、
   APK arm64-only 与关键资产 Gate。

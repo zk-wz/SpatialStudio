@@ -8,9 +8,6 @@ build = "build.rs"
 name = "spatial_native"
 crate-type = ["cdylib"]
 
-[build-dependencies]
-cc = "1"
-
 [dependencies]
 jni = { workspace = true }
 runtime-ipc = { path = "../runtime-ipc" }

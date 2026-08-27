@@ -108,13 +108,13 @@ orient 探针（非对称四象限：TL 红 / TR 绿 / BL 蓝 / BR 白）：
   也未在「其它 PICO 窗口/高质量虚拟环境共存」下测（根 AGENTS.md §7）。
 - 干净基线还没做：标记本轮 `guest_cmd_launch` 之后的 `window_id`，只统计这些 id；vk 单飞下应 1× dual（2 窗）或 vk+egl 混开。
 
-## §G Debug 复现
+## §G 当前 Debug 回归
 
-```powershell
-pwsh -NoProfile -File scripts/smoke-phase5.ps1 -Configuration Debug -Quick -LoopCount 3
-pwsh -NoProfile -File scripts/smoke-phase5.ps1 -Configuration Debug -Quick -LoopCount 10
-pwsh -NoProfile -File scripts/smoke-phase4.ps1 -Configuration Debug -Quick
-pwsh -NoProfile -File scripts/smoke-phase5-close.ps1 -Configuration Debug -LoopCount 3
+原 Phase 4/5 脚本是本页历史证据的采集工具，已经按
+`device-script-linux-migration.md` 整合到当前 Linux smoke：
+
+```bash
+./scripts/smoke-device-linux.sh --full --quick --loop-count 3 --allow-data-reset
 ```
 
 popup 像素断言：hash ≠ `12731708847954479909` 且 dismiss 后相等。guest 旁证：`files/linux/runtime/session-output/session-output.log` 中 `probe:popup:mapped`。
@@ -130,17 +130,15 @@ Release smoke **没有**九段矩阵：debug receiver 物理不存在，脚本�
 source scripts/lib/linux-common.sh
 write_local_properties
 (cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew clean assembleRelease test testDebugUnitTest checkModuleBoundaries)
-pwsh.exe -NoProfile -File "$(wslpath -w scripts/install.ps1)" -Configuration Release
+./scripts/install-linux.sh --configuration Release --allow-data-reset
 ```
 
 若 `INSTALL_FAILED`（debug↔release 证书）：脚本会 uninstall 再装；rootfs 需在头显里再走安装/就绪。
 
 静态 smoke（期望 ALL PASS：无 `RuntimeProbeReceiver`/`DevProbeReceiver`、无 `DEBUGGABLE`）：
 
-```powershell
-pwsh -NoProfile -File scripts/smoke-phase5.ps1 -Configuration Release
-pwsh -NoProfile -File scripts/smoke-phase4.ps1 -Configuration Release
-pwsh -NoProfile -File scripts/smoke-phase5-close.ps1 -Configuration Release
+```bash
+./scripts/smoke-device-linux.sh --configuration Release --allow-data-reset
 ```
 
 脚本**不会**覆盖：戴上头显看主窗毛玻璃、Linux 内容窗无毛玻璃、终端/多窗目视、Release 日志只有 INFO+（JSONL 无 DEBUG）。这些只能人测。结果请回写本分册（通过/失败 + 报告路径）。

@@ -27,7 +27,9 @@
 - Android Studio 只作可选 IDE/PICO 插件宿主。Android licenses 由项目内 Linux
   command-line tools 管理。
 - Gradle 的资产生产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
-  真机 smoke/install/bench 从 WSL 发起；现有 `.ps1` 设备脚本通过 `pwsh.exe` 执行。
+  真机 smoke/install/bench 全部使用 WSL 内的 Bash/Python 与 Linux adb 客户端；禁止
+  正式入口调用 Windows PowerShell。设备 USB 尚归 Windows 时，只允许从 WSL 启动
+  `C:/Tools/platform-tools/adb.exe` 作为无界面 USB 传输 daemon。
 - 后台任务环境与前台 shell 不同（PATH 可能缺失）：脚本内用绝对/自探测路径，
   不要依赖交互 shell 的 PATH。
 
@@ -48,11 +50,11 @@
   （`RuntimeProbeReceiver` / `DevProbeReceiver` 只在 debug 源集）。Debug 全绿才算
   本轮设备验证做完。
 - **Release 交给用户测**：agent **不要**自己装 Release、不要自己跑
-  `smoke-*.ps1 -Configuration Release`（除非用户当轮明确要求）。Debug 测完后必须
+  `smoke-device-linux.sh --configuration Release`（除非用户当轮明确要求）。Debug 测完后必须
   在回复里给出：构建/安装/smoke 命令、签名冲突处理、Release 分支实际断言什么
   （通常只有 dumpsys 静态项：无 probe receiver、非 DEBUGGABLE）、以及脚本
   **不会**覆盖的头显目视项。
-- Release 强制正式 keystore（`install.ps1` 拒绝 debug 签名冒充）；debug↔release
+- Release 强制正式 keystore（`install-linux.sh` 拒绝 debug 签名冒充）；debug↔release
   换装会 `INSTALL_FAILED_*`，需卸载重装（会清 app 数据，rootfs 要再装）。
 - **用户已长期授权换装数据重置（2026-08-20）**：为执行上述 Debug 真机验证，
   遇到 debug↔release 签名冲突时，agent 可直接卸载 `com.zkwz.spatialstudio`

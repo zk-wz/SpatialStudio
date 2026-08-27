@@ -44,3 +44,6 @@ downloads/*
 tools/*
 !tools/AGENTS.md
 !tools/.gitignore
+# Python host-script bytecode
+__pycache__/
+*.py[cod]

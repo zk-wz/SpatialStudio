@@ -19,7 +19,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Debug-only probe receiver: smoke.ps1 drives Phase 2 flows over broadcast.
+ * Debug-only probe receiver: the explicit Linux full-smoke flow drives
+ * runtime and compositor checks over broadcast.
  * Lives in the debug source set, so release builds never contain this class
  * or its manifest entry (physical isolation, not a runtime guard).
  */
@@ -43,7 +44,6 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
         const val ACTION_GPU_PROVISION = "com.zkwz.spatialstudio.action.GPU_PROVISION"
         const val ACTION_GPU_PROBE = "com.zkwz.spatialstudio.action.GPU_PROBE"
         const val ACTION_REAL_APP = "com.zkwz.spatialstudio.action.REAL_APP"
-        const val ACTION_HOST_VK_PROBE = "com.zkwz.spatialstudio.action.HOST_VK_PROBE"
         const val ACTION_SET_MAX_WINDOWS = "com.zkwz.spatialstudio.action.SET_MAX_WINDOWS"
         const val ACTION_DUMP_TOPOLOGY = "com.zkwz.spatialstudio.action.DUMP_TOPOLOGY"
         const val ACTION_SET_VISIBILITY = "com.zkwz.spatialstudio.action.SET_VISIBILITY"
@@ -144,7 +144,6 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
                 val app = intent.getStringExtra("app") ?: return
                 scope.launch { graph.launcher.launchRealApp(app) }
             }
-            ACTION_HOST_VK_PROBE -> scope.launch { runHostVkProbe(app) }
             ACTION_SET_MAX_WINDOWS -> {
                 val max = intent.getIntExtra("max", 8)
                 com.zkwz.spatialstudio.compositor.CompositorNative.nativeSetMaxWindows(max)
@@ -165,34 +164,6 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
                 com.zkwz.spatialstudio.compositor.CompositorNative.nativeUnpinVisibility(wid)
             }
         }
-    }
-
-    /**
-     * Phase 4.1: one-shot host Vulkan dma-buf import probe. Writes the full
-     * JSON report next to gpu-capability.json and emits the key facts into
-     * the Kotlin JSONL (INFO, smoke-assertable).
-     */
-    private fun runHostVkProbe(app: Context) {
-        val report = try {
-            com.zkwz.spatialstudio.NativeBridge.nativeHostVkProbe()
-        } catch (t: Throwable) {
-            StructuredLog.event(
-                LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.HOST_VK_PROBE,
-                result = "error",
-                fields = mapOf("detail" to (t.message ?: t.javaClass.simpleName)),
-            )
-            return
-        }
-        try {
-            val out = File(File(app.filesDir, "linux/runtime"), "host-vk-probe.json")
-            out.writeText(report)
-        } catch (_: Exception) {
-            // report still lands in the JSONL event below
-        }
-        StructuredLog.event(
-            LogLevel.INFO, Component.NATIVE_BRIDGE, Events.HOST_VK_PROBE,
-            result = "ok", fields = mapOf("report" to report.take(2048)),
-        )
     }
 
     private fun probeProotVersion(app: Context) {

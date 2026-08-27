@@ -37,15 +37,6 @@ class WindowHostPureTest {
     }
 
     @Test
-    fun mediaCodecProbeSpecMatchesLinuxSurfaceGeometry() {
-        val s = WindowContainerSpecs.MEDIA_CODEC_PROBE
-        assertEquals("media-codec-probe", s.containerName)
-        assertEquals(960, s.widthDp)
-        assertEquals(540, s.heightDp)
-        assertEquals(false, s.materialBackground)
-    }
-
-    @Test
     fun mediaPlayerSpecUsesDirectSurfaceGeometry() {
         val s = WindowContainerSpecs.MEDIA_PLAYER
         assertEquals("media-player", s.containerName)
@@ -65,8 +56,6 @@ class WindowHostPureTest {
         assertEquals("window_id", BUNDLE_KEY_WINDOW_ID)
         assertEquals("parent_id", BUNDLE_KEY_PARENT_ID)
         assertEquals("media_path", BUNDLE_KEY_MEDIA_PATH)
-        assertEquals("run_id", BUNDLE_KEY_RUN_ID)
-        assertEquals("media_max_duration_us", BUNDLE_KEY_MEDIA_MAX_DURATION_US)
         assertEquals("media_title", BUNDLE_KEY_MEDIA_TITLE)
         assertEquals("pico_os_extra_data_bundle", EXTRA_DATA_BUNDLE_KEY)
     }

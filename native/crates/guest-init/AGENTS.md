@@ -21,4 +21,6 @@ socket（`/run/spatialdesktop/control.sock`），代理 launch/started/exit/shut
 项目内 Linux Zig）。
 
 ## 测试
-host 单测：protocol v6/golden、launch 身份序列化、exec_helpers（PATH/env 默认/argv0 铁律）；真机走 scripts/smoke.ps1 与 scripts/smoke-phase2-env.ps1。
+host 单测：protocol v6/golden、launch 身份序列化、exec_helpers（PATH/env 默认/argv0
+铁律）；需要验证设备 runtime 改动时运行 `scripts/smoke-device-linux.sh`，涉及窗口/GPU
+才显式追加 `--full`。

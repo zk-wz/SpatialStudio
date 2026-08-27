@@ -142,10 +142,8 @@
    - orient/subsurface 像素 needle 修正为 `"pixel_00":"Some([0, 0, 255, 255])"`
      与 `"pixel_overlap":"Some([255, 255, 0, 255])"`（readback_pixel 返回 Option）。
    - popup 段：press 后等待 frame_presented 增量（popup commit 渲染 <1s）再 readback。
-3. 下一步：**先做语法检查**（上次检查命令因 bash 引号问题没跑成，用
-   `pwsh -NoProfile -Command` + `[System.Management.Automation.Language.Parser]::ParseFile`
-   或直接 `pwsh -NoProfile -File scripts/smoke-phase5.ps1 -Configuration Debug -Quick -LoopCount 3`）；
-   修复剩余问题后跑 **全量 9 段 + LoopCount 10**（预算 ~7 min，总时长自报）。
+3. 本段是 2026-08-16 的历史 handoff，原脚本随后完成验证，并于 2026-08-28
+   整合为 `scripts/smoke-device-linux.sh`；旧语法检查和执行命令不再适用。
 
 ### 4.2 回归 Gate（smoke 收尾后必须）
 

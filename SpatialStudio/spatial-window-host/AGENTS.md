@@ -8,9 +8,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
 ## 约定
 - **无静态单例**：`SpatialWindowHost.instance` 已移除；Activity/receiver 经
   `SpatialWindowHostProvider`（由 :app 的 SpatialApplication 实现）取实例。
-- `DevProbeReceiver` 位于 **debug 源集**（release 物理不存在）。
-  `MediaCodecProbeActivity` 同样仅在 debug 源集，并只负责 QTI decoder→PICO
-  Surface 可行性/性能 Gate。正式 `MediaPlayerActivity` 注册独立 `media-player`
+- `DevProbeReceiver` 位于 **debug 源集**（release 物理不存在）。正式
+  `MediaPlayerActivity` 注册独立 `media-player`
   容器，持有 Surface/控制 UI/容器生命周期；解码、音频焦点、状态机与指标属于
   `:media-bridge`，不得退回 Wayland RGBA。Debug 产品 Gate 可在暂停态用 PixelCopy
   读取实际视频 Surface、与同时间点 reference frame 比较，并故障注入一次
@@ -43,7 +42,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   丢弃 release（press/release 可能跨 PICO WindowContainer 到达）。
 
 ## 测试
-JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键）；容器/Activity 行为靠
-`scripts/smoke-phase3.ps1`/`scripts/smoke.ps1` 真机断言（density=2.0、960×540dp→1920×1080px 事实基线）。
+JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键）；需要验证容器/Activity
+改动时显式运行 `scripts/smoke-device-linux.sh --full`（density=2.0、
+960×540dp→1920×1080px 事实基线）。
 媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判和动态 hash；实际 Surface 像素、
 reference 一致性、destroy/create 后续播仍由 `scripts/test-media-player-linux.sh` 真机断言。

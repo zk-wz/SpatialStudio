@@ -3,8 +3,7 @@ set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SKIP_BUILD=0
-VALIDATE_ONLY=0
-PS_ARGS=()
+ARGS=()
 
 while (($#)); do
   case "$1" in
@@ -12,18 +11,8 @@ while (($#)); do
       SKIP_BUILD=1
       shift
       ;;
-    --validate-only)
-      SKIP_BUILD=1
-      VALIDATE_ONLY=1
-      shift
-      ;;
-    --)
-      shift
-      PS_ARGS+=("$@")
-      break
-      ;;
     *)
-      PS_ARGS+=("$1")
+      ARGS+=("$1")
       shift
       ;;
   esac
@@ -33,14 +22,8 @@ if ((SKIP_BUILD == 0)); then
   "$REPO_DIR/scripts/build-linux.sh" --skip-bootstrap
 fi
 
-POWERSHELL_BIN="$(command -v powershell.exe || true)"
-if [[ -z "$POWERSHELL_BIN" ]]; then
-  printf '%s\n' 'powershell.exe not found; Windows PowerShell is required for device automation.' >&2
-  exit 1
+if [[ -f "$REPO_DIR/tools/activate-host.sh" ]]; then
+  # shellcheck disable=SC1091
+  source "$REPO_DIR/tools/activate-host.sh"
 fi
-
-SCRIPT_WIN="$(wslpath -w "$REPO_DIR/scripts/bench-media-player.ps1")"
-if ((VALIDATE_ONLY == 1)); then
-  PS_ARGS+=("-ValidateOnly")
-fi
-"$POWERSHELL_BIN" -NoProfile -ExecutionPolicy Bypass -File "$SCRIPT_WIN" "${PS_ARGS[@]}"
+exec python3 "$REPO_DIR/scripts/media_player_gate.py" "${ARGS[@]}"

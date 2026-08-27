@@ -1,0 +1,418 @@
+#!/usr/bin/env python3
+"""Current WSL/Linux device regression Gate.
+
+This consolidates the still-relevant assertions from the old phase-specific
+scripts: package/install, offline rootfs, G3 Vulkan/Zink L1, G5 window model,
+close escalation and the current Phase 6 overlay.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+import time
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+from lib.device_common import (
+    Adb,
+    DEV_RECEIVER,
+    DeviceError,
+    PACKAGE,
+    REPO_ROOT,
+    RUNTIME_RECEIVER,
+    Report,
+    apk_path,
+    ensure_rootfs,
+    json_events,
+    install_and_launch,
+    kotlin_log,
+    native_log,
+    rotating_log,
+    session_output,
+    wait_until,
+)
+
+
+ACTION = "com.zkwz.spatialstudio.action."
+VK_HASH = "3300064823994729253"
+ORIENT_HASH = "12731708847954479909"
+ORIENT_PIXEL = '"pixel_00":"Some([0, 0, 255, 255])"'
+SUBSURFACE_PIXEL = '"pixel_overlap":"Some([255, 255, 0, 255])"'
+
+
+class Cursor:
+    def __init__(self, getter, newest_getter=None):
+        self.getter = getter
+        self.newest_getter = newest_getter or getter
+        self.sentinel = ""
+
+    def reset(self) -> None:
+        lines = self.getter().splitlines()
+        self.sentinel = lines[-1] if lines else ""
+
+    def delta(self) -> str:
+        text = self.getter()
+        if not self.sentinel:
+            return text
+        index = text.rfind(self.sentinel)
+        return text[index + len(self.sentinel) :] if index >= 0 else self.newest_getter()
+
+
+class Gate:
+    def __init__(self, adb: Adb, report: Report, *, quick: bool):
+        self.adb = adb
+        self.report = report
+        self.quick = quick
+        self.native = Cursor(
+            lambda: native_log(adb),
+            lambda: rotating_log(adb, "events-native", 0),
+        )
+        self.kotlin = Cursor(lambda: kotlin_log(adb))
+
+    def broadcast(self, action: str, extras: str = "", *, receiver: str = RUNTIME_RECEIVER):
+        self.adb.broadcast(receiver, ACTION + action, extras)
+        time.sleep(1 if self.quick else 2)
+
+    def wait_delta(self, cursor: Cursor, pattern: str, timeout: float) -> str | None:
+        regex = re.compile(pattern, re.DOTALL)
+
+        def poll() -> str | None:
+            delta = cursor.delta()
+            return delta if regex.search(delta) else None
+
+        return wait_until(poll, timeout)
+
+    @staticmethod
+    def window_ids(text: str) -> list[str]:
+        values = re.findall(r'"window_id":"(win-[a-f0-9-]+)"', text)
+        if not values:
+            values = re.findall(r"toplevel_created[^\n]*(win-[a-f0-9-]+)", text)
+        return list(dict.fromkeys(values))
+
+    def close(self, window_id: str, *, expect_escalation: bool = False) -> bool:
+        self.native.reset()
+        self.kotlin.reset()
+        self.broadcast("CLOSE_WINDOW", f"--es window_id {window_id}")
+        timeout = 15 if expect_escalation else 10
+        delta = self.wait_delta(self.native, r'"event":"toplevel_closed"', timeout) or ""
+        closed = window_id in delta and "toplevel_closed" in delta
+        if expect_escalation:
+            delta = self.wait_delta(
+                self.native,
+                r'"event":"close_escalated".*"stage":"term_sent"',
+                12,
+            ) or delta
+            escalated = (
+                "client_disconnect" in delta and '"stage":"term_sent"' in delta
+            )
+            self.report.item("关闭升级 client_disconnect→term_sent", escalated)
+        else:
+            ticket = self.wait_delta(self.native, r'"event":"close_ticket_closed"', 10)
+            self.report.item("正常关闭无升级", bool(ticket) and "close_escalated" not in ticket)
+        self.report.item(f"窗口 {window_id} 收敛", closed)
+        wait_until(
+            lambda: '"event":"guest_cmd_exit"' in self.kotlin.delta(), 15
+        )
+        return closed
+
+    def launch_gpu(self, probe: str, mode: str) -> str | None:
+        self.native.reset()
+        self.kotlin.reset()
+        extras = f"--es probe {probe} --es mode {mode}"
+        if probe == "egl" and mode == "solid":
+            extras += " --es color 16,32,48"
+        self.broadcast("GPU_PROBE", extras)
+        launched = self.wait_delta(
+            self.kotlin,
+            rf'"event":"guest_cmd_launch"[^\n]*"probe":"{probe}"',
+            30,
+        )
+        expected_title = f"guest-{probe}-probe"
+
+        def titled_window() -> str | None:
+            for event in json_events(self.kotlin.delta()):
+                if (
+                    event.get("event") == "window_title"
+                    and event.get("fields", {}).get("title") == expected_title
+                    and event.get("windowId")
+                ):
+                    return str(event["windowId"])
+            return None
+
+        window_id = wait_until(titled_window, 20)
+        mapped = None
+        if window_id:
+            mapped = wait_until(
+                lambda: window_id
+                if re.search(
+                    rf'"event":"toplevel_mapped"[^\n]*"window_id":"{re.escape(window_id)}"',
+                    native_log(self.adb),
+                )
+                else None,
+                20,
+            )
+        self.report.item(f"{probe}/{mode} 探针启动并映射", bool(launched and mapped))
+        return window_id if launched and mapped else None
+
+    def readback(self, window_id: str, timeout: int = 15) -> str:
+        self.native.reset()
+        self.broadcast("READBACK", f"--es window_id {window_id}")
+        pattern = (
+            r'"event":"frame_readback_hash"[^\n]*"window_id":"'
+            + re.escape(window_id)
+            + r'"'
+        )
+        delta = self.wait_delta(self.native, pattern, timeout)
+        if delta:
+            lines = [line for line in delta.splitlines() if window_id in line and "frame_readback_hash" in line]
+            return lines[-1] if lines else delta
+        return ""
+
+    def gpu_suite(self, version: str) -> None:
+        self.native.reset()
+        self.kotlin.reset()
+        self.broadcast("COMPOSITOR_START")
+        compositor = self.wait_delta(self.native, r'"event":"compositor_socket_bound"', 20) or ""
+        socket_present = bool(
+            self.adb.shell(
+                f"run-as {PACKAGE} ls files/linux/runtime/wayland-0 2>/dev/null",
+                check=False,
+            )
+        )
+        self.report.item(
+            "Smithay socket 已绑定",
+            "compositor_socket_bound" in compositor or socket_present,
+        )
+
+        self.broadcast("START_SESSION")
+        running = self.wait_delta(self.kotlin, r'"state":"RUNNING"', 25)
+        self.report.item(
+            "单 PRoot session 进入 RUNNING",
+            bool(running) or '"state":"RUNNING"' in kotlin_log(self.adb),
+        )
+
+        marker = self.adb.shell(
+            f"run-as {PACKAGE} cat files/linux/{version}/rootfs/usr/local/share/"
+            "spatialdesktop/gpu-provision-v1 2>/dev/null",
+            check=False,
+        )
+        if "mesa-26.1.6" not in marker:
+            self.kotlin.reset()
+            self.broadcast("GPU_PROVISION")
+            provisioned = self.wait_delta(self.kotlin, r'"target":"gpu-provision"', 180)
+        else:
+            provisioned = marker
+            self.report.note("GPU provision：marker 已存在，跳过联网供给")
+        mesa = self.adb.shell(
+            f"run-as {PACKAGE} ls files/linux/{version}/rootfs/opt/spatial-gpu/lib/"
+            "libvulkan_freedreno.so 2>/dev/null",
+            check=False,
+        )
+        self.report.item("Turnip/Zink 资产可用", bool(provisioned) and "libvulkan_freedreno.so" in mesa)
+
+        for probe, label in (("vk", "Vulkan/Turnip"), ("egl", "OpenGL/Zink")):
+            window_id = self.launch_gpu(probe, "solid")
+            if not window_id:
+                self.report.item(f"{label} 窗口 ID", False)
+                continue
+            time.sleep(6 if self.quick else 12)
+            line = self.readback(window_id)
+            window_log = "\n".join(
+                row for row in native_log(self.adb).splitlines() if window_id in row
+            )
+            self.report.item(f"{label} L1 路径", '"path":"L1"' in window_log)
+            self.report.item(f"{label} 确定性像素 hash", VK_HASH in line, line[-180:])
+            output = session_output(self.adb)
+            if probe == "vk":
+                self.report.item("Vulkan 使用 Turnip", "turnip" in output)
+            else:
+                self.report.item("EGL 使用 Mesa/Zink", "Mesa" in output and "zink" in output)
+            self.close(window_id)
+
+    def _stage_window_probe(self, version: str) -> None:
+        host = REPO_ROOT / "SpatialStudio/app/build/nativeBinaries/arm64-v8a/guest-window-probe"
+        if not host.is_file():
+            raise DeviceError(f"缺少 {host}；请先运行 scripts/build-linux.sh")
+        remote = "/data/local/tmp/guest-window-probe"
+        self.adb.text(["push", str(host), remote], timeout=120)
+        command = (
+            f"run-as {PACKAGE} sh -c 'cp {remote} "
+            f"files/linux/{version}/rootfs/usr/local/bin/guest-window-probe && "
+            f"chmod 755 files/linux/{version}/rootfs/usr/local/bin/guest-window-probe'"
+        )
+        self.adb.shell(command)
+        self.adb.shell(f"rm -f {remote}", check=False)
+
+    def launch_window_probe(self, mode: str) -> list[str]:
+        command = (
+            "WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/spatialdesktop "
+            f"/usr/local/bin/guest-window-probe {mode}"
+        )
+        for _ in range(3):
+            self.native.reset()
+            self.kotlin.reset()
+            self.adb.broadcast(
+                RUNTIME_RECEIVER,
+                ACTION + "RUN_CMD",
+                f"--es cmd '{command}'",
+            )
+            launched = self.wait_delta(self.kotlin, r'"event":"guest_cmd_launch"', 12)
+            mapped = self.wait_delta(self.native, r'"event":"toplevel_mapped"', 12)
+            if launched and mapped:
+                return self.window_ids(self.native.delta())
+            time.sleep(1)
+        return []
+
+    def inject(self, window_id: str, kind: int, x: int, y: int, button: int | None = None):
+        extras = f"--es window_id {window_id} --ei kind {kind} --ef x {x} --ef y {y}"
+        if button is not None:
+            extras += f" --ei button {button}"
+        self.adb.broadcast(DEV_RECEIVER, ACTION + "INPUT_INJECT", extras)
+        time.sleep(1)
+
+    def window_suite(self, version: str, loop_count: int) -> None:
+        self._stage_window_probe(version)
+        self.broadcast("SET_MAX_WINDOWS", "--ei max 8")
+
+        ids = self.launch_window_probe("orient")
+        self.report.item("方向探针映射", len(ids) == 1)
+        if ids:
+            line = self.readback(ids[0])
+            self.report.item("窗口方向 hash", ORIENT_HASH in line)
+            self.report.item("窗口方向像素", ORIENT_PIXEL in line)
+            self.close(ids[0])
+
+        ids = self.launch_window_probe("multi")
+        self.report.item("单进程双顶层窗口", len(ids) >= 2, f"windows={ids}")
+        if ids:
+            self.native.reset()
+            self.kotlin.reset()
+            self.broadcast("CLOSE_WINDOW", f"--es window_id {ids[0]}")
+            closed = self.wait_delta(self.native, r'"event":"toplevel_closed"', 12) or ""
+            if len(ids) > 1 and ids[1] not in closed:
+                closed = self.native.delta()
+            self.report.item(
+                "单 client 双窗口共同收敛",
+                all(window_id in closed for window_id in ids),
+            )
+
+        ids = self.launch_window_probe("popup")
+        self.report.item("popup 父窗口映射", len(ids) == 1)
+        if ids:
+            window_id = ids[0]
+            self.native.reset()
+            self.inject(window_id, 0, 100, 100)
+            self.inject(window_id, 1, 100, 100, 272)
+            self.inject(window_id, 2, 100, 100, 272)
+            configured = self.wait_delta(self.native, r'"event":"popup_configured"', 10)
+            self.report.item("popup configure/commit", bool(configured and "frame_presented" in configured))
+            self.inject(window_id, 0, 900, 900)
+            self.inject(window_id, 1, 900, 900, 272)
+            self.inject(window_id, 2, 900, 900, 272)
+            dismissed = self.wait_delta(
+                self.native,
+                r'"event":"popup_dismissed"[^\n]*"reason":"outside_press"',
+                10,
+            )
+            self.report.item("popup 外点关闭", bool(dismissed))
+            self.close(window_id)
+
+        ids = self.launch_window_probe("subsurface")
+        self.report.item("subsurface 窗口映射", len(ids) == 1)
+        if ids:
+            time.sleep(3)
+            line = self.readback(ids[0])
+            self.report.item("subsurface z-order", SUBSURFACE_PIXEL in line)
+            self.close(ids[0])
+
+        # Close-state-machine fault injection remains a current invariant.
+        window_id = self.launch_gpu("vk", "stubborn")
+        if window_id:
+            self.close(window_id, expect_escalation=True)
+
+        loop_ok = True
+        for _ in range(loop_count):
+            ids = self.launch_window_probe("multi")
+            if len(ids) < 2:
+                loop_ok = False
+                break
+            for window_id in ids:
+                loop_ok = self.close(window_id) and loop_ok
+        self.report.item(f"多窗口开闭循环 ×{loop_count}", loop_ok)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--configuration", choices=("Debug", "Release"), default="Debug")
+    parser.add_argument("--serial", default="")
+    parser.add_argument("--adb-server-port", type=int, default=0)
+    parser.add_argument("--allow-data-reset", action="store_true")
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="显式运行会创建多个空间窗口的 GPU/G3/G5 回归矩阵",
+    )
+    parser.add_argument("--quick", action="store_true")
+    parser.add_argument("--loop-count", type=int, default=3)
+    args = parser.parse_args()
+
+    started = time.monotonic()
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = REPO_ROOT / f"tmp/smoke-device-{stamp}"
+    report_path = out_dir / "report.md"
+    report = Report(f"SpatialStudio WSL/Linux device smoke ({stamp})")
+    try:
+        apk = apk_path(args.configuration)
+        if not apk.is_file():
+            raise DeviceError(f"APK 不存在：{apk}；先运行 scripts/build-linux.sh")
+        with zipfile.ZipFile(apk) as archive:
+            report.item(
+                "APK 包含离线 guest-base",
+                "assets/guest-base.tar.zst" in archive.namelist(),
+            )
+        adb = Adb.connect(serial=args.serial, port=args.adb_server_port)
+        report.note(f"设备 {adb.serial} / adb-port={adb.port}")
+        reset = install_and_launch(
+            adb,
+            args.configuration,
+            allow_data_reset=args.allow_data_reset,
+            launcher=True,
+        )
+        report.note(f"签名冲突数据重置：{reset}")
+        time.sleep(8)
+        package_dump = adb.package_dump()
+        report.item("targetSdk 36", "targetSdk=36" in package_dump)
+        report.item("arm64-only 安装", "primaryCpuAbi=arm64-v8a" in package_dump)
+        if args.configuration == "Release":
+            report.item("Release 无 RuntimeProbeReceiver", "RuntimeProbeReceiver" not in package_dump)
+            report.item("Release 无 DevProbeReceiver", "DevProbeReceiver" not in package_dump)
+            report.item("Release 非 DEBUGGABLE", "DEBUGGABLE" not in package_dump)
+        else:
+            report.item("Debug RuntimeProbeReceiver 可用", "RuntimeProbeReceiver" in package_dump)
+            report.item("Debug DevProbeReceiver 可用", "DevProbeReceiver" in package_dump)
+            version = ensure_rootfs(adb)
+            klog = kotlin_log(adb)
+            report.item("rootfs READY", '"state":"READY"' in klog)
+            report.item("设备侧未运行 pacman -Syu", "pacman -Syu" not in klog)
+            report.note(f"rootfs/overlay 版本：{version}")
+            if args.full:
+                gate = Gate(adb, report, quick=args.quick)
+                gate.gpu_suite(version)
+                gate.window_suite(version, max(0, args.loop_count))
+            else:
+                report.note("GPU/窗口矩阵：未显式传入 --full，跳过（不会弹出测试窗口）")
+        report.note(f"TOTAL: {time.monotonic() - started:.1f} s")
+        report.write(report_path)
+        return 0 if report.failures == 0 else 1
+    except (DeviceError, OSError, zipfile.BadZipFile) as error:
+        report.item("执行完成", False, str(error))
+        report.note(f"TOTAL: {time.monotonic() - started:.1f} s")
+        report.write(report_path)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

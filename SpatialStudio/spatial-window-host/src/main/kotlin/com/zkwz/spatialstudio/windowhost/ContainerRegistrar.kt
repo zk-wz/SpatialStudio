@@ -1,6 +1,5 @@
 package com.zkwz.spatialstudio.windowhost
 
-import androidx.activity.ComponentActivity
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.foundation.dsl.Form
 import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
@@ -35,21 +34,4 @@ fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
         targetActivity = MediaPlayerActivity::class.java,
     ) {}
 
-    // The class only exists in the Debug source set. Reflection keeps the
-    // release manifest/container graph free of the MediaCodec Gate probe.
-    @Suppress("UNCHECKED_CAST")
-    val mediaProbeActivity = runCatching {
-        Class.forName("com.zkwz.spatialstudio.windowhost.MediaCodecProbeActivity")
-            as Class<out ComponentActivity>
-    }.getOrNull()
-    if (mediaProbeActivity != null) {
-        WindowContainer(
-            id = WindowContainerSpecs.MEDIA_CODEC_PROBE.containerName,
-            form = Form.Planar,
-            defaultSize = WindowContainerSize(960.dp, 540.dp),
-            resizeType = ContainerResizeType.ContentMinSize,
-            enableMaterialBackground = false,
-            targetActivity = mediaProbeActivity,
-        ) {}
-    }
 }

@@ -33,10 +33,10 @@
 - egl 探针：callback 在 `eglSwapBuffers` 之前 arm（同因）；native window 必须
   是 `wl_egl_window_create` 的产物（裸 wl_surface 会让
   `dri2_wl_create_window_surface` 读错 layout）。
-- **close 矩阵模式（vk 探针 argv[1]，smoke-phase5-close 用）**：`stubborn`
+- **close 矩阵模式（vk 探针 argv[1]，综合 full smoke 使用）**：`stubborn`
   （忽略 xdg close 继续 commit 到 TERM/KILL）、`dual`、`"dual stubborn"`
   （同连接双 toplevel；整 client 故障域——升级断连会同时带走两个窗口）。
   close 后（连接被杀）继续渲染属预期：升级阶梯负责杀进程，探针不需要
   连接死亡自检。
-- 修改 stdout 行格式必须同步 scripts/smoke-phase4.ps1 的断言 needle。
+- 修改 stdout 行格式必须同步 `scripts/smoke_device.py` 的断言 needle。
 - xdg-shell 协议代码由 wayland-scanner 构建时生成，不提交。

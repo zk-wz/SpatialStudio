@@ -4,7 +4,7 @@
 先连接头显、开启 USB 调试，并执行一次公共环境配置：
 
 ```bash
-export ADB='/mnt/c/Tools/platform-tools/adb.exe'
+export ADB="$PWD/scripts/adb-linux.sh"
 export SERIAL='PB331XPGL6150039G'
 export PKG='com.zkwz.spatialstudio'
 export RUNTIME_RCV="$PKG/.supervisor.RuntimeProbeReceiver"
@@ -16,7 +16,7 @@ export GUI_ENV='HOME=/home/spatialdesktop LANG=zh_CN.UTF-8 WAYLAND_DISPLAY=wayla
 
 每个操作对应一个完整代码块。修改代码块开头的路径、URL 等参数后，可以直接复制整个代码块执行。
 
-## SpatialStudio
+## 主窗口
 
 启动项目主窗口：
 
@@ -32,7 +32,7 @@ export ACTION="$PKG.action.START_SESSION"
 "$ADB" -s "$SERIAL" shell am broadcast -n "$RUNTIME_RCV" -a "$ACTION"
 ```
 
-## foot
+## 终端窗口
 
 打开一个新的终端窗口：
 

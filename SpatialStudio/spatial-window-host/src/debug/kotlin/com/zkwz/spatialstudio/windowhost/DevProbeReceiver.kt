@@ -19,10 +19,6 @@ class DevProbeReceiver : BroadcastReceiver() {
         const val ACTION_RESTORE_WINDOW = "com.zkwz.spatialstudio.action.RESTORE_WINDOW"
         const val ACTION_SET_VISIBILITY = "com.zkwz.spatialstudio.action.SET_VISIBILITY"
         const val ACTION_INPUT_INJECT = "com.zkwz.spatialstudio.action.INPUT_INJECT"
-        const val ACTION_OPEN_MEDIA_CODEC_PROBE =
-            "com.zkwz.spatialstudio.action.OPEN_MEDIA_CODEC_PROBE"
-        const val ACTION_CLOSE_MEDIA_CODEC_PROBE =
-            "com.zkwz.spatialstudio.action.CLOSE_MEDIA_CODEC_PROBE"
         const val ACTION_OPEN_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.OPEN_MEDIA_PLAYER"
         const val ACTION_CONTROL_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.CONTROL_MEDIA_PLAYER"
         const val ACTION_CAPTURE_MEDIA_FRAME = "com.zkwz.spatialstudio.action.CAPTURE_MEDIA_FRAME"
@@ -34,8 +30,6 @@ class DevProbeReceiver : BroadcastReceiver() {
 
         @Volatile
         private var lastOpenedWindowId: WindowId? = null
-        @Volatile
-        private var lastMediaProbeWindowId: WindowId? = null
         @Volatile
         private var lastMediaPlayerWindowId: WindowId? = null
     }
@@ -55,26 +49,6 @@ class DevProbeReceiver : BroadcastReceiver() {
             ACTION_RESTORE_WINDOW -> {
                 val wid = intent.getStringExtra("window_id") ?: return
                 host.restoreWindow(WindowId(wid))
-            }
-            ACTION_OPEN_MEDIA_CODEC_PROBE -> {
-                val mediaPath = intent.getStringExtra("media_path") ?: return
-                if (mediaPath.length > 160 ||
-                    !mediaPath.startsWith("media-gate/") ||
-                    mediaPath.contains("..") ||
-                    mediaPath.any { !(it.isLetterOrDigit() || it in "/._-") }
-                ) {
-                    return
-                }
-                val runId = (intent.getStringExtra("run_id") ?: "media-probe")
-                    .take(96)
-                    .filter { it.isLetterOrDigit() || it in "._-" }
-                val maxDurationUs = intent.getLongExtra("max_duration_us", 0L)
-                    .coerceIn(0L, 3_600_000_000L)
-                lastMediaProbeWindowId = host.openMediaCodecProbe(mediaPath, runId, maxDurationUs)
-            }
-            ACTION_CLOSE_MEDIA_CODEC_PROBE -> {
-                lastMediaProbeWindowId?.let { host.closeWindow(it) }
-                lastMediaProbeWindowId = null
             }
             ACTION_OPEN_MEDIA_PLAYER -> {
                 val mediaPath = intent.getStringExtra("media_path") ?: return

@@ -291,7 +291,7 @@
   或 guest 主动发起的受控 FD IPC。Surface destroy/recreate 和一个 Linux checker
   共存窗口已经真机证明，但其它高质量 PICO 窗口、多 Linux 动态窗口以及佩戴条件下
   5 分钟以上热稳态尚未运行；复跑命令为
-  `./scripts/test-media-player-linux.sh --skip-build -- -AdbServerPort 5038 -SteadyPlaybackSeconds 300`，
+  `./scripts/test-media-player-linux.sh --skip-build --adb-server-port 5038 --steady-seconds 300`，
   运行期间必须佩戴头显或遮挡接近传感器。PixelCopy 证明 decoder 交给该 Android
   Surface 的源像素正确，不能越过 PICO compositor 证明头显最终 transform 后的色彩、
   清晰度、无竖线及主观声画同步；这些项目以及 Release 均留给用户目视，不能写成已验证。
@@ -368,7 +368,7 @@
   `/home/spatialdesktop/spatial-benchmarks/results/20260821T195612Z-aarch64-smoke-7104/`，
   summary 状态 OK。
 - Linux 全量 Debug Gate 445 tasks 通过；全部 Rust/JVM 单测、27/27 JNI、AArch64/16K、
-  模块边界均绿。完整 Arch 升级后再次运行 `smoke-phase6.ps1`，6 项全部 PASS，18 秒；
+  模块边界均绿。完整 Arch 升级后再次运行当时的 Phase 6 smoke，6 项全部 PASS，18 秒；
   报告在 `tmp/smoke-phase6-20260822-035324/report.txt`。
 
 这些是 smoke 单样本，只证明链路和大致数量级，不作为跨机器正式比较成绩。正式比较仍
@@ -818,8 +818,8 @@
 
   ```bash
   ./scripts/build-linux.sh --skip-bootstrap
-  pwsh.exe -NoProfile -File "$(wslpath -w scripts/install.ps1)" -Configuration Debug
-  pwsh.exe -NoProfile -File "$(wslpath -w scripts/smoke-phase6.ps1)" -Configuration Debug
+  ./scripts/install-linux.sh --configuration Debug --allow-data-reset
+  ./scripts/smoke-device-linux.sh --allow-data-reset
   ```
 
   然后在应用 Linux 运行时页点“部署性能基线”，在头显终端执行
@@ -865,8 +865,8 @@
 
   ```bash
   ./scripts/build-linux.sh --skip-bootstrap
-  pwsh.exe -NoProfile -File "$(wslpath -w scripts/install.ps1)" -Configuration Debug
-  pwsh.exe -NoProfile -File "$(wslpath -w scripts/smoke-phase6.ps1)" -Configuration Debug
+  ./scripts/install-linux.sh --configuration Debug --allow-data-reset
+  ./scripts/smoke-device-linux.sh --allow-data-reset
   ```
 
 - Shared Space 已把系统 IME composing text 送入 `LinuxInputConnection`
@@ -889,15 +889,8 @@
   write_local_properties
   (cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home \
     ./gradlew clean assembleRelease test testDebugUnitTest checkModuleBoundaries)
-  tools/android-sdk/platform-tools/adb uninstall com.zkwz.spatialstudio
-  tools/android-sdk/platform-tools/adb install \
-    SpatialStudio/app/build/outputs/apk/release/app-release.apk
-  tools/android-sdk/platform-tools/adb shell am start -n \
-    com.zkwz.spatialstudio/.platform.LaunchActivity
-  tools/android-sdk/platform-tools/adb shell dumpsys package \
-    com.zkwz.spatialstudio > tmp/release-package-dumpsys.txt
-  ! rg 'RuntimeProbeReceiver|DevProbeReceiver|DEBUGGABLE' \
-    tmp/release-package-dumpsys.txt
+  ./scripts/install-linux.sh --configuration Release --allow-data-reset
+  ./scripts/smoke-device-linux.sh --configuration Release --allow-data-reset
   ```
 
   现有 smoke 的 Release 分支只断言 dumpsys：无 probe receiver、非
@@ -905,6 +898,43 @@
   在 Linux home 放入受支持的 HEVC/AVC MP4，应用中心“视频播放器”刷新后点“硬解播放”，
   核对无竖线/花屏、清晰度、声音、声画同步、暂停、30 秒跳转、音量、恢复与关闭。
   现有 Release 静态 smoke 不会自动播放视频，也不会覆盖这些目视断言。
+
+## WSL/Linux 设备脚本迁移验证（2026-08-28）
+
+### 失败现象与排查
+
+- 首轮综合 smoke 在 JSONL 轮询中触发 Python 局部变量赋值顺序错误，尚未进入产品
+  断言；已改为显式 poll 函数。
+- 修复后首轮设备报告耗时 359.3 秒。rootfs/overlay、Vulkan 启动、方向、multi、
+  popup configure、subsurface 和 stubborn close 均可执行，但脚本以“最新窗口”取 ID，
+  测试期间同时出现的 foot 窗口被误当成 GPU probe，产生 L0/hash 假失败；同时无条件
+  `GPU_PROVISION` 导致已有 marker 的设备再次运行 pacman。
+- 改为按 `window_title=guest-vk-probe/guest-egl-probe` 精确关联、marker 存在即跳过
+  provision、单 client 双窗口只发一次 close、popup 明确发送 release。第二轮 87.6 秒，
+  除 EGL 没有传入历史 Gate 的固定颜色 `16,32,48` 外全部通过；EGL 实际正确渲染默认
+  `64,80,96`，并非产品黑帧。固定颜色参数已经补回。
+- 最后一轮按用户要求在完成前中止，不再反复弹出探针窗口；中止时精确关闭了遗留
+  `guest-egl-probe`，随后 `pidof guest-vk-probe guest-egl-probe` 为空。
+
+### 已验证
+
+- WSL Linux adb 经 5037 传输识别 `PB331XPGL6150039G`，无需 PowerShell；Debug APK
+  覆盖安装并启动，未发生签名数据重置。
+- APK guest-base、targetSdk 36、arm64 ABI、Debug receiver、rootfs `20260815` READY、
+  foot/yay overlay、无设备侧 `pacman -Syu` 均通过。
+- 精确关联后的 Vulkan/Turnip L1 hash、EGL/Zink L1 路径、方向 hash/pixel、multi
+  双窗口、popup configure/commit/外点关闭、subsurface z-order、正常关闭和 stubborn
+  `client_disconnect→term_sent` 均通过；EGL 固定颜色修复后的最终完整矩阵未重跑。
+- 后台视频 Linux 脚本的 `--validate-only` 输入 SHA/大小通过；`adb-linux.sh devices -l`
+  返回目标设备。
+
+### 未证明
+
+- 按用户要求停止不必要的窗口测试后，没有再为单一 EGL 参数跑完整矩阵；不得把本轮
+  写成新综合 smoke 全绿证据。综合 smoke 默认已改为只验证 APK/rootfs，不弹测试窗口；
+  只有 compositor/window/GPU 变更才显式传 `--full`。
+- 新 Python 产品播放器 Gate 只完成语法/参数入口检查，未重复下载大 HEVC 测试流、未
+  重跑已经闭合的 60 秒产品 Gate。
 
 ## 清理
 

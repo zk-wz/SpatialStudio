@@ -60,5 +60,5 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
   配方见 device-validation §14.6）必须与 :rootfs-manager post-extract mirrorlist
   保持一致；改镜像两处同改。
 ## 测试
-JVM 单测：SessionStateMachine；真机走 scripts/smoke.ps1（失败注入、pending 停止、持久 HOME）
-与 scripts/smoke-phase4.ps1（GPU 探针/能力矩阵/双 client）。
+JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时显式运行
+`scripts/smoke-device-linux.sh --full`，默认 smoke 不创建窗口。

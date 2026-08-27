@@ -22,13 +22,6 @@ object NativeBridge {
     external fun nativeInitLogging(logsDir: String, minLevel: String)
 
     /**
-     * One-shot host Vulkan dma-buf import probe (Phase 4.1 device evidence).
-     * Runs against the ANDROID vendor driver (not guest Turnip) and returns a
-     * JSON report. Debug probes drive it; never part of the release flow.
-     */
-    external fun nativeHostVkProbe(): String
-
-    /**
      * Streams a tar.zst asset (from a borrowed fd, seeked to [startOffset])
      * into [destPath]. Progress arrives on [listener] (every >=32 MiB or
      * >=250 ms plus a final tick); cancellation is polled from [cancel]

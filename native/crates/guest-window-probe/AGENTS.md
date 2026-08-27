@@ -14,4 +14,4 @@
   （外点 dismiss 的 press 不得再 new_popup）。
 - popup 必须先 ack 再带 buffer commit（smithay 常先发 xdg_popup.configure）。
 - subsurface：sub2 用 set_desync；重叠区保持确定性颜色供 z-order 像素断言。
-- 修改图案/尺寸必须同步 `scripts/smoke-phase5.ps1` 的 hash/pixel needle。
+- 修改图案/尺寸必须同步 `scripts/smoke_device.py` 的 hash/pixel needle。

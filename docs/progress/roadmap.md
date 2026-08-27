@@ -339,7 +339,8 @@ flowchart LR
 - `scripts/bootstrap-linux.sh` 在项目内准备 Linux Android SDK/NDK、Rust/Zig、
   host PRoot 与 Arch 构建域；`scripts/build-linux.sh` 完成确定性 Debug 构建与 Gate。
 - Android Studio 2025.1.x + PICO Spatial Plugin 用于可选模板提示和可视化调试。
-- 真机 `.ps1` 由 WSL 调用 `pwsh.exe`；Gradle 资产任务固定调用 Bash/Linux 脚本。
+- 真机自动化统一使用 WSL Bash/Python 与 Linux adb 客户端；Gradle 资产任务固定调用
+  Bash/Linux 脚本。USB 仍归 Windows 时，Windows adb server 仅作传输 daemon。
 - PICO Spatial Editor/Emulator 是可选工具，不进入必需依赖图；本项目有真机，空间窗口、Surface、性能和 GPU Gate 以真机为准。
 - CI 可在无 PICO Editor/Emulator 环境完成编译、单元测试、协议测试、许可证和文档检查；真机 Gate 由连接设备的本地/专用 runner 执行。
 - 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:media-bridge`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`、`:benchmark-kit`）；`benchmarks/` 为可移植 Arch 基线资产；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v1.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。
@@ -372,7 +373,10 @@ flowchart LR
 - G2：Smithay xdg_toplevel + `wl_shm` 协议核心——已通过；**Phase 3 已完成产品集成**（同一 APK 内：wl_shm → PICO Surface 真实出图，readback hash 逐字节一致、foot 终端出图、输入/三侧关闭/100x 收敛；事实见 device-validation §14）。
 - G3：同一 guest/Wayland 链的 Turnip Vulkan 与 Zink OpenGL 真实窗口——**路径正确性通过（L1），连续帧/性能回归中**：G3-A/G3-B 的 renderer、格式和固色 readback 已证明；2026-08-19 发现 L1 cache 未刷新复用 swapchain buffer，原 P50/P95 不含持续上传而撤回。修复后须以两次 anim readback 不同 + 新 bench 恢复完整 Gate。事实见 device-validation-phase4 §H-N/I.5 更正。
 - G4：dma-buf→Android/PICO——**L2 闭死**：宿主 vendor EGL 无 `EGL_EXT_image_dma_buf_import[_modifiers]`、宿主 Vulkan 无 `VK_EXT_image_drm_format_modifier`（不透明导入被 re-tile）；发布等级 = **L1**。事实见 device-validation-phase4 §I。
-- G5：空间多窗口/父子/生命周期——**通过（Debug，2026-08-17）**：`smoke-phase5.ps1 -Quick -LoopCount 10` 九段全绿；popup 合成必须 top-first。Release smoke 与干净 4 窗 bench 未跑。事实见 `docs/research/device-validation-phase5.md`。
+- G5：空间多窗口/父子/生命周期——**通过（Debug，2026-08-17）**：历史 Phase 5
+  九段 smoke 全绿，现行回归已整合到 `smoke-device-linux.sh`；popup 合成必须
+  top-first。Release smoke 与干净 4 窗 bench 未跑。事实见
+  `docs/research/device-validation-phase5.md`。
 - G6：XWayland——Phase 7，可选，不阻塞 Wayland MVP。
 
 ### 11.2 MVP 验收

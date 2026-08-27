@@ -38,6 +38,14 @@
 
 ## 近期决策
 
+- **真机命令面收敛为 WSL/Linux（2026-08-28）**：删除全部 PowerShell 设备脚本和
+  171 MiB 项目内 PowerShell 运行时；历史 Phase 2～5 一次性 benchmark/路线探针不再
+  保留，仍有回归价值的安装、rootfs、G3/G5、正式播放器和后台视频能力整合为
+  Bash/Python + Linux adb。综合 smoke 默认只验证 APK/rootfs，不创建测试窗口；只有
+  compositor/window/GPU 改动才显式 `--full`。迁移真机轮已证明 ADB、安装、rootfs、
+  Vulkan、窗口/popup/subsurface/关闭链可执行；EGL 固定颜色参数修复后的完整矩阵按用户
+  要求未重复运行，不能记为新一轮全绿。
+
 - **同 rootfs AArch64 基线容器（2026-08-28）**：新增项目内 PRoot + 固定 QEMU
   10.2.1 入口，默认逐项校验 APK rootfs/guest-base SHA，支持 build/smoke/单目标/shell。
   官方 rootfs `20260815` 已逐字节复现并通过 aarch64 doctor；今天 rolling 仓库重建的
@@ -136,10 +144,10 @@
   glmark2/vkmark 固定 1920×1080 FIFO 三场景均为 20 分。正式 `standard`/`soak` 与
   头显目视仍未证明。Linux 全量 Debug 445 tasks 和升级后 Phase 6 smoke 均通过。
 
-- **WSL/Linux 主机构建（2026-08-21）**：`bootstrap-linux.sh` 在项目内准备
-  Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；`build-linux.sh` 已在
-  Ubuntu 20.04 WSL2 完成 451-task Debug 全量 Gate。Gradle 资产生产任务固定调用
-  Bash/Linux 脚本；`.ps1` 用于真机自动化。该结论只证明主机构建，不新增真机运行证据。
+- **WSL/Linux 主机构建与设备入口（2026-08-28）**：`bootstrap-linux.sh` 在项目内
+  准备 Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；Gradle 资产生产和真机
+  install/smoke/bench 已统一为 Bash/Python + Linux adb，不再依赖 PowerShell。Windows
+  adb server 仅在 USB 未直通 WSL 时作为传输 daemon。该条不新增真机 Gate 事实。
 - **离线 guest-base（Phase 6）**：foot/字体/git/base-devel/pulse/yay 打进 APK，
   `RootfsManager` 宿主侧 overlay。`ensureProvisioned()` 只认 `/usr/bin/foot`。
   开终端/商店/GPU pacman 前 root 跑 `pacman-key --init --populate`（不阻塞 Syu）。

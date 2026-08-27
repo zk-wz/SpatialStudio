@@ -15,8 +15,6 @@ use serde_json::json;
 
 mod compositor_jni;
 mod logging;
-#[cfg(target_os = "android")]
-mod vk_probe;
 /// Initializes the native tracing bridge: logcat (INFO+) + rolling JSONL.
 /// Idempotent. `minLevel`: "debug" | "info" (release passes "info").
 #[no_mangle]

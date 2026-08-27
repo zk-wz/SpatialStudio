@@ -22,7 +22,6 @@
                 <action android:name="com.zkwz.spatialstudio.action.GPU_PROVISION" />
                 <action android:name="com.zkwz.spatialstudio.action.GPU_PROBE" />
                 <action android:name="com.zkwz.spatialstudio.action.REAL_APP" />
-                <action android:name="com.zkwz.spatialstudio.action.HOST_VK_PROBE" />
             </intent-filter>
         </receiver>
     </application>
