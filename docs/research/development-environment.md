@@ -1,12 +1,12 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前基线：2026-08-24。WSL2/Linux Bash 是已验证的命令入口，APK、驱动和
+> 当前基线：2026-08-28。WSL2/Linux Bash 是已验证的命令入口，APK、驱动和
 > guest 资产统一由项目内 Linux 工具链生成。
 
 ## 1. 当前结论
 
-项目已经在 Ubuntu 20.04 WSL2 x86_64 中完成完整 Debug 构建。以下组件均使用
-Linux 工具链：
+项目已经在 Ubuntu 20.04 与 Ubuntu 26.04 WSL2 x86_64 中完成完整 Debug 构建。
+以下组件均使用 Linux 工具链：
 
 - Android command-line tools、SDK Platform 36、Build Tools 35/36、NDK 29；
 - Gradle Wrapper、JDK、Rust 1.88、cargo-ndk、cargo-zigbuild、Zig；
@@ -20,13 +20,13 @@ Spatial Editor 与 Emulator 是可选的交互式开发工具。
 
 ## 2. WSL 宿主前提
 
-已验证环境：WSL2、Ubuntu 20.04、x86_64、Linux JDK 21。支持范围按当前
-Gradle/AGP 基线取 JDK 17～21。
+已验证环境：WSL2、Ubuntu 20.04/26.04、x86_64、Linux JDK 21。支持范围按
+当前 Gradle/AGP 基线取 JDK 17～21。
 
 WSL 需要预先提供：
 
 - `bash`、`curl`、`unzip`、`tar`、`zstd`、`sha256sum`、`md5sum`；
-- `gcc`、`make`、`git`、`gpg`、`bison`；
+- `gcc`、`make`、`git`、`gpg`、`bison`、`m4`；
 - `python3`，并能导入 `venv` 与 `ensurepip`；
 - `rustup`；
 - Debian/Ubuntu 的 `apt-get` 与 `dpkg-deb`；
@@ -77,6 +77,7 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 |目录|内容|提交 Git|
 |---|---|---|
 |`tools/android-sdk/`|Linux Android SDK/NDK/platform-tools|否|
+|`tools/host-prereqs/`|无 sudo 环境中按需解包的宿主 JDK/Bison/m4 等工具|否|
 |`tools/cargo-home/`、`tools/rustup-home/`|项目 Rust 工具与 toolchain|否|
 |`tools/zig-linux/`、`tools/meson-venv-linux/`|Linux Zig/Meson/Ninja|否|
 |`tools/host-proot/`、`tools/arch-host/`|host PRoot 与固定 Arch 构建域|否|
@@ -167,3 +168,19 @@ PackageService、xkbcommon 和最终 JNI ELF 门现统一先捕获完整 readelf
 Gradle tasks，Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、APK arm64-only 与
 关键资产全部通过。该记录证明 Linux 主机构建门恢复，不等同于 Release 或真机功能
 验证。
+
+## 11. 2026-08-28 Ubuntu 26.04 验证记录
+
+在 Ubuntu 26.04 WSL2 x86_64、Linux JDK 21.0.12 上，以项目内解包的宿主
+JDK 21、Bison 3.8.2 与 m4 1.4.21 补齐无 sudo 环境：
+
+- host PRoot 可在 glibc 2.43 下构建，并能完成 Arch 包解压；
+- pacman 的下载 sandbox 选项位于 `[options]`，可读取 PRoot 绑定的 WSL CA；
+- xkbcommon 显式使用项目内 `m4`，干净 Gradle 图先构建 xkbcommon 再链接 JNI；
+- rootfs 转码先写 `.partial`，固定 SHA-256 校验通过后再原子替换缓存；
+- `./scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`，完成 508 个
+  Gradle tasks，并通过 Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、
+  APK arm64-only 与关键资产 Gate。
+
+Debug APK 位于 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`。该记录只
+证明 Linux 主机构建闭环；Release 签名安装与 PICO 真机功能仍须独立验证。

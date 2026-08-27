@@ -28,6 +28,7 @@ require_command git
 require_command java
 require_command python3
 require_command bison
+require_command m4
 python3 -c 'import ensurepip, venv' >/dev/null 2>&1 || \
     die "Python venv support missing (install the distro python3-venv package)"
 configure_java_proxy
@@ -98,7 +99,8 @@ host_proot="$TOOLS_DIR/host-proot/usr/bin/proot"
 host_proot_stamp="$TOOLS_DIR/host-proot/.spatial-source-commit"
 git -C "$REPO_ROOT" submodule update --init --checkout -- upstream/proot
 proot_commit="$(git -C "$REPO_ROOT/upstream/proot" rev-parse HEAD)"
-if [[ ! -f "$host_proot_stamp" || "$(<"$host_proot_stamp")" != "$proot_commit" ]]; then
+host_proot_build_id="$proot_commit:2"
+if [[ ! -f "$host_proot_stamp" || "$(<"$host_proot_stamp")" != "$host_proot_build_id" ]]; then
     require_command apt-get
     require_command dpkg-deb
     deb_dir="$DOWNLOADS_DIR/tools/host-proot"
@@ -129,15 +131,21 @@ if [[ ! -f "$host_proot_stamp" || "$(<"$host_proot_stamp")" != "$proot_commit" ]
     rpath_flag='-Wl,-rpath,\$$ORIGIN/../lib/x86_64-linux-gnu'
     (
         cd "$host_src/src"
+        # glibc 2.43 exposes SYS_SECCOMP as an enum before defining its
+        # self-referential feature macro. PRoot's fallback define can be seen
+        # first on Ubuntu 26.04, so predeclare the same harmless macro.
+        # compare_paths2 has a defensive empty-path return after its debug
+        # assertions. Release the host helper with assertions disabled so an
+        # Arch package symlink cannot abort the entire asset build.
         make -B -j"$(nproc)" \
             CC=gcc LD=gcc GIT=true \
-            CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I. -I$host_src/src -I$talloc_include" \
-            CFLAGS="-O2 -Wall -Wextra" \
+            CPPFLAGS="-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DSYS_SECCOMP=SYS_SECCOMP -I. -I$host_src/src -I$talloc_include" \
+            CFLAGS="-O2 -DNDEBUG -Wall -Wextra" \
             "LDFLAGS=-L$host_lib $rpath_flag -Wl,--no-as-needed -l:libtalloc.so.2" \
             proot
         install -m 0755 proot "$host_proot"
     )
-    printf '%s\n' "$proot_commit" > "$host_proot_stamp"
+    printf '%s\n' "$host_proot_build_id" > "$host_proot_stamp"
 fi
 
 arch_tar="$DOWNLOADS_DIR/arch-host/archlinux-bootstrap-x86_64.tar.zst"
@@ -164,9 +172,15 @@ sed -i \
     -e 's/^ParallelDownloads = .*/ParallelDownloads = 2/' \
     -e 's/^DownloadUser = .*/DownloadUser = root/' \
     "$pacman_conf"
-if ! grep -q '^DisableSandbox$' "$pacman_conf"; then
-    printf '\nDisableSandbox\nDisableDownloadTimeout\n' >> "$pacman_conf"
-fi
+# These are [options] directives. Appending after the final repository section
+# leaves pacman's downloader sandbox enabled and prevents it from reading the
+# WSL-bound CA bundle under PRoot. Delete old misplaced lines before inserting.
+sed -i \
+    -e '/^DisableSandbox$/d' \
+    -e '/^DisableDownloadTimeout$/d' \
+    -e '/^DownloadUser = /a DisableSandbox\
+DisableDownloadTimeout' \
+    "$pacman_conf"
 
 # GnuPG agent sockets cannot be created reliably from inside an unprivileged
 # host PRoot. Initialize the disposable host pacman keyring with WSL's GnuPG;

@@ -29,6 +29,7 @@ fun Exec.linuxScript(
 val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
     group = "build"
     description = "Cross-compiles native/crates/native-bridge to arm64-v8a via cargo-ndk"
+    dependsOn("buildXkbCommon")
     workingDir = rootProject.file("../native")
     val ndkHome = runCatching {
         androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath
@@ -52,6 +53,7 @@ val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
         rootProject.file("../upstream/smithay/src"),
         rootProject.file("../upstream/smithay/Cargo.toml"),
         rootProject.file("../upstream/patches/smithay"),
+        rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"),
     )
     outputs.file(spatialNativeSo)
 }
