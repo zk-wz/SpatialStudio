@@ -39,6 +39,8 @@
 - **按主题拆分**：产品代码按 phase/模块；文档、handoff、research 尽量单独提交；根 `AGENTS.md` 约定变更单独提交。一次提交只做一类事。
 - 提交说明写 why，前缀沿用 `feat`/`fix`/`docs`/`test`/`build`/`chore`。
 - 不要提交凭据、keystore、gitignored 缓存、其它 agent 的 session / skills-lock 产物。
+- `.agents/skills/` 是团队共享、随 Git 分发的项目 skill，属于应提交内容；
+  `.agents/` 下其它本地状态和 `skills-lock.json` 仍不得提交。
 
 ## 1.4 真机测试分工（Debug agent / Release 用户）
 
@@ -82,6 +84,23 @@
 - `docs/research/early-ai-research.md`：早期 AI 输入，仅追溯，不能覆盖真机和官方资料。
 
 权威优先级：目标设备 release 真机证据 > PICO/Android/相关上游官方资料 > 可复现社区实现 > 早期 AI 推断。文档冲突时按此判断并同步修正。
+
+## 2.1 PICO 官方资料 skill
+
+- 仓库级 skill 位于 `.agents/skills/pico-spatial-sdk/SKILL.md`。涉及 PICO OS 6、
+  Spatial SDK、WindowContainer/Stage、Shared/Full Space、Spatial UI、PICO 生命周期、
+  空间焦点、Plugin/Editor/Emulator 或 SDK 升级兼容时必须使用；与 PICO 行为无关的
+  普通 Android、Linux/Wayland 工作不要误触发。
+- 支持项目 skill 的 agent 通过 `$pico-spatial-sdk` 或描述匹配调用；不能自动发现
+  `.agents/skills` 的 agent 必须在上述任务开始时完整读取该 `SKILL.md`，并遵守其
+  按需引用规则。
+- 需要当前官方事实时按 skill 联网读取 PICO 官方中文 `llms.txt`，确认语料版本后只读
+  与问题直接相关的 Markdown/API 页面。禁止仅凭搜索摘要、历史会话或
+  `early-ai-research.md` 编写 PICO 产品结论。
+- 官方文档保持网络按需读取，不把整套动态语料复制进 Git。网络不可用时按 skill 的
+  有界回退和未证明规则处理，不用旧文档静默填补关键接口或安全边界。
+- 新建或实质修改项目 skill 时使用 `$skill-creator` 的结构与校验流程；skill、必要引用、
+  UI 元数据和触发规范按主题提交，禁止提交初始化占位内容。
 
 ## 3. 开始编码前必须调研
 

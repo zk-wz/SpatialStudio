@@ -1,0 +1,4 @@
+interface:
+  display_name: "PICO Spatial SDK"
+  short_description: "按需学习 PICO OS 6 与 Spatial SDK 官方资料"
+  default_prompt: "使用 $pico-spatial-sdk 基于当前官方资料核对这个 PICO 空间应用问题。"
