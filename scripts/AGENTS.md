@@ -193,6 +193,15 @@ install/smoke/bench 从 WSL 发起，当前设备脚本通过 `pwsh.exe` 执行�
 
 ## Phase 6
 
+- `benchmark-emulator-linux.sh [build|smoke|run|install|exec|root|shell]`：项目内
+  PRoot + 固定 QEMU user-mode 的 AArch64 用户态容器；默认只接受
+  `versions/manifest.json` 中同 APK 的 rootfs/guest-base SHA，展开到
+  `tmp/benchmark-emulator/` 并同步当前 benchmark-kit。冻结 overlay 缺失时仅可显式设
+  `BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE=1`，state 必须记录
+  `guestBaseMatchesApk=false`，不得写成同 APK。`smoke` 实际做离线源码/hash 与 STREAM
+  AArch64 构建，再以 routing-only 遍历 13 目标、执行 system-info 和报告；任何 FAILED
+  metric 都必须使入口失败。该环境沿用 WSL 内核、CPU、存储且没有 PICO/KGSL，数值不得
+  与真机比较；`install` 的完整 Syu 仅修改临时容器。
 - `fetch-guest-base-linux.sh`：项目内 Arch 构建域生成离线 overlay（foot/字体/git/base-devel/pulse/yay），
   产物 `downloads/guest-base/guest-base.tar.zst` → `SpatialStudio/app/guest-base-asset/`（gitignored）。
   构建时必须记录 pacman 升级所移除的旧 ALPM 本地数据库目录，由宿主应用 overlay 后

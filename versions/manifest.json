@@ -199,7 +199,7 @@
     }
   },
   "benchmarks": {
-    "suiteVersion": "1.0.3",
+    "suiteVersion": "1.0.4",
     "zstd": {
       "version": "1.5.7",
       "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
@@ -237,6 +237,14 @@
         "url": "https://archive.archlinux.org/iso/2026.08.01/archlinux-bootstrap-2026.08.01-x86_64.tar.zst",
         "sha256": "9600cef264af08899eff8f8b9bb2dd141c748a0038b651256d335e489a8dd2f6",
         "repositorySnapshot": "2026/08/20"
+      },
+      "qemuUserAarch64": {
+        "version": "10.2.1+ds-1ubuntu3.2",
+        "url": "https://archive.ubuntu.com/ubuntu/pool/universe/q/qemu/qemu-user_10.2.1+ds-1ubuntu3.2_amd64.deb",
+        "sha256": "f0585a9676a039f46607f185b3657c1e78c1ba4187595724cc567fcc1ae0d1b9",
+        "binarySha256": "e1dc1eb07f2c205a22ac489240578d14d396d767a35bb3734a5ef12f1848ed20",
+        "license": "GPL-2.0-or-later",
+        "purpose": "AArch64 user-mode script validation only; benchmark scores are not comparable"
       }
     }
   }

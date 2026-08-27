@@ -54,6 +54,14 @@ run_target() {
         return 64
     fi
     echo "==> $spec"
+    if [[ ${BENCH_EMULATOR_ROUTING_ONLY:-0} == 1 && $spec != system/system-info ]]; then
+        printf '%s\t%s\t%s\tavailability\t0\tboolean\thigher\tSKIPPED\t%s\n' \
+            "$(date -u +%FT%TZ)" "$category" "$target" \
+            'AArch64 容器 smoke 只验证目标路由；显式 run target 才执行工作负载' \
+            >> "$BENCH_METRICS_FILE"
+        echo 'SKIPPED: emulator routing-only smoke'
+        return 0
+    fi
     set +e
     bash "$script" 2>&1 | tee "$BENCH_RESULT_DIR/raw/${category}__${target}.log"
     local status=${PIPESTATUS[0]}

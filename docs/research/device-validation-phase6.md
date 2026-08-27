@@ -812,6 +812,21 @@
 
 ## 未证明 / 未解决
 
+- 性能基线套件 1.0.4 的 routing-only 容器入口与 `system-info` 无可读 sysfs 修复仅完成
+  本地 AArch64 QEMU/PRoot smoke；本轮 `adb devices` 为空，**尚未部署到 Debug 真机**，
+  既有真机数值仍只属于套件 1.0.3。设备恢复后从 WSL 执行：
+
+  ```bash
+  ./scripts/build-linux.sh --skip-bootstrap
+  pwsh.exe -NoProfile -File "$(wslpath -w scripts/install.ps1)" -Configuration Debug
+  pwsh.exe -NoProfile -File "$(wslpath -w scripts/smoke-phase6.ps1)" -Configuration Debug
+  ```
+
+  然后在应用 Linux 运行时页点“部署性能基线”，在头显终端执行
+  `cd /home/spatialdesktop/spatial-benchmarks && su -c './install.sh'`，返回普通用户后跑
+  `BENCH_PROFILE=smoke ./run.sh all`。该轮还要确认 VERSION=1.0.4、13 个目标、
+  `system-info` 在无可读 thermal/cpufreq sysfs 时仍为 OK，以及图形窗口真实出图。
+
 - 性能基线 `standard` 三样本、`soak` 热稳态、与其它 PICO 高质量窗口共存及跨机器对比
   尚未运行；图形窗口的头显目视正确性仍交给用户。新版 hardlink copy mode 修复的全新
   rootfs 强制重装未跑，见上文失败链。

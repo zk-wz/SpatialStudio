@@ -41,6 +41,61 @@ BENCH_PROFILE=quick ./run.sh category io
 每次运行生成 `summary.csv`、`summary.md`、`environment.txt` 和每个目标的原始输出。
 比较机器时必须保持相同套件版本、profile、图形后端和分辨率。
 
+## 本地同镜像 AArch64 容器
+
+在仓库根目录执行：
+
+```sh
+./scripts/benchmark-emulator-linux.sh build
+./scripts/benchmark-emulator-linux.sh smoke
+BENCH_PROFILE=smoke ./scripts/benchmark-emulator-linux.sh run target compute/compile-zstd-single
+```
+
+该入口校验并展开 Android APK 使用的同一 `rootfs-20260815.tar.zst` 和
+`guest-base.tar.zst`，通过项目内 PRoot + QEMU user-mode 执行 AArch64 用户态。
+容器和结果位于 `tmp/benchmark-emulator/`。它仍使用 WSL 宿主内核、CPU 和存储，
+没有 PICO Wayland/KGSL/Turnip；因此只验证安装器、目标路由、AArch64 构建与报告格式，
+所有性能数字都不可与真机比较，图形目标按设计跳过。
+
+若冻结 APK 的 guest-base 资产不在本机，而 rolling 仓库重建产物的 SHA 已漂移，严格
+模式会拒绝构建。仅为继续验证脚本，可显式执行：
+
+```sh
+BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE=1 ./scripts/benchmark-emulator-linux.sh smoke
+```
+
+此模式仍要求 rootfs 与 APK SHA 完全一致，并在 `state.json` 记录
+`guestBaseMatchesApk=false`；不得称为逐字节同 APK 环境。默认 smoke 会实际校验/编译离线
+源码，再以 routing-only 方式遍历所有目标、执行 `system-info` 并生成报告；显式
+`run target ...` 才运行可能很慢的 QEMU 工作负载。
+
+需要验证新目标时，在对应分类下新增 `<target>/run.sh`，用 `emit_metric` 输出指标，
+并把目标名加入该分类的 `targets.txt`。再次执行上述 `run target ...` 会先把新版套件同步
+进容器，不需要重建 rootfs。目标在容器 smoke 通过后，再在真机终端执行同一条
+`./run.sh target <category>/<target>` 命令。
+
+## 真机标准采样命令
+
+应用内“部署性能基线”完成后，在 Linux 终端显式执行：
+
+```sh
+cd /home/spatialdesktop/spatial-benchmarks
+su -c './install.sh'
+./run.sh list
+for sample in 1 2 3; do
+    BENCH_PROFILE=standard ./run.sh all
+done
+```
+
+也可以只跑新目标：
+
+```sh
+BENCH_PROFILE=standard ./run.sh target compute/cpu-prime-single
+```
+
+正式对比前还要记录其它 PICO 窗口是否共存，并目视确认 1920×1080 图形窗口确实出图；
+命令成功或产生 score 本身不能替代这两项证据。
+
 ## 分类
 
 - `compute/`：素数整数计算单核/多核、Zstd 真实冷编译单核/多核。

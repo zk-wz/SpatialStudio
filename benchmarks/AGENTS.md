@@ -14,4 +14,6 @@
 ## 测试
 
 Shell 静态检查、`run.sh list`、模拟 rootfs 的 smoke profile；GPU 数值只在真实 Wayland/
-Turnip/Zink 环境采集。
+Turnip/Zink 环境采集。本地同 APK rootfs/guest-base 的入口统一为
+`scripts/benchmark-emulator-linux.sh`；新增目标必须先跑容器单目标与 smoke，再把完全相同的
+`run.sh target <category>/<target>` 命令交给真机。

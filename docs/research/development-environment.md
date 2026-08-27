@@ -78,6 +78,7 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 |---|---|---|
 |`tools/android-sdk/`|Linux Android SDK/NDK/platform-tools|否|
 |`tools/host-prereqs/`|无 sudo 环境中按需解包的宿主 JDK/Bison/m4 等工具|否|
+|`tools/powershell-linux/`|WSL 设备脚本使用的项目内 PowerShell 7|否|
 |`tools/cargo-home/`、`tools/rustup-home/`|项目 Rust 工具与 toolchain|否|
 |`tools/zig-linux/`、`tools/meson-venv-linux/`|Linux Zig/Meson/Ninja|否|
 |`tools/host-proot/`、`tools/arch-host/`|host PRoot 与固定 Arch 构建域|否|
@@ -178,6 +179,8 @@ JDK 21、Bison 3.8.2 与 m4 1.4.21 补齐无 sudo 环境：
 - pacman 的下载 sandbox 选项位于 `[options]`，可读取 PRoot 绑定的 WSL CA；
 - xkbcommon 显式使用项目内 `m4`，干净 Gradle 图先构建 xkbcommon 再链接 JNI；
 - rootfs 转码先写 `.partial`，固定 SHA-256 校验通过后再原子替换缓存；
+- 官方 PowerShell 7.6.5 Linux x64 便携包可从 WSL 运行现有设备 `.ps1`，并以
+  `ADB_SERVER_SOCKET` 连接 Windows ADB 服务；
 - `./scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`，完成 508 个
   Gradle tasks，并通过 Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、
   APK arm64-only 与关键资产 Gate。

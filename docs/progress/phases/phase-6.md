@@ -175,7 +175,9 @@
   失焦不会留下粘连修饰键。foot 普通模式不承诺键盘选区（仅 search 模式有）。
 - 包下载、目录扫描、rootfs 恢复和日志导出期间主窗口保持响应。
 - 性能基线按钮幂等部署，安装/运行命令可见；模拟器 smoke 生成汇总且明确跳过无
-  Wayland/GPU 目标，真机图形结果记录 renderer/backend/1920×1080。
+  Wayland/GPU 目标，真机图形结果记录 renderer/backend/1920×1080。项目内持久入口
+  `scripts/benchmark-emulator-linux.sh` 必须严格校验 rootfs/guest-base SHA；若只使用
+  rolling 仓库重建 overlay，state 必须标记非同 APK，不能扩大为 exact 镜像证据。
 - mpv 1080p 连续帧不冻结/色条；若软解不达标，MediaCodec Gate 在同一 PICO
   Surface 上证明硬解，而不是只枚举 codec 名称。Chromium `chrome://gpu`
   renderer 为项目 Zink/Turnip，持续滚动/点击不在首轮 swapchain 后冻结。

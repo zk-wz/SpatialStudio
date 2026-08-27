@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-08-24
+> 更新时间：2026-08-28
 
 - 当前阶段：**Phase 6 host 视频播放器产品化与剩余体验 Gate**。正式
   `:media-bridge` 已接入应用中心和独立 PICO WindowContainer：从 app-private
@@ -25,9 +25,11 @@
    主动请求，必须使用受控 FD/版本化 IPC，不传未压缩 RGBA，也不暴露任意 shell。
 3. **Release 由用户测**（agent 不代跑）：见
    `docs/research/device-validation-phase6.md`。Debug↔Release 换装需卸载重装。
-4. **性能基线真机采集**：在 Linux 运行时页部署套件，终端完成一次显式安装后，
-   `smoke` 已通过；下一步由用户在目视确认图形窗口后跑 `standard` 三样本。QEMU 只
-   证明脚本，正式可比成绩以真机/原生 Arch 为准。
+4. **性能基线真机采集**：项目内 AArch64 QEMU/PRoot 持久入口已构建，固定 rootfs
+   `20260815` SHA、STREAM AArch64 构建、13 目标路由与报告 smoke 通过；本机缺少 APK
+   冻结 guest-base，rolling 重建 SHA 漂移已在 state 标记为非 exact。下一步先从归档
+   APK/真机恢复冻结 overlay 闭合本地 exact Gate，再由用户在目视确认图形窗口后跑
+   `standard` 三样本。QEMU 数字不可比较。
 5. **LibreOffice 长稳态复测**：Calc 填充柄最终根因已确认并由用户真机复测通过；同一窗口
    多 surface 在一个 pacing 周期内提交时，旧代码用 `HashMap::insert` 覆盖前一批 frame
    callback，使 GTK 永久等待。现改为保留最早期限并追加全部 callback，真实现场命中多次
@@ -35,6 +37,14 @@
    popup、焦点或 LibreOffice 环境变量。
 
 ## 近期决策
+
+- **同 rootfs AArch64 基线容器（2026-08-28）**：新增项目内 PRoot + 固定 QEMU
+  10.2.1 入口，默认逐项校验 APK rootfs/guest-base SHA，支持 build/smoke/单目标/shell。
+  官方 rootfs `20260815` 已逐字节复现并通过 aarch64 doctor；今天 rolling 仓库重建的
+  guest-base 为 `4282…0d48`，不等于 manifest 的 `fbc4…b8494a`，严格模式已证明拒绝，
+  显式诊断模式把 `guestBaseMatchesApk=false` 写入 state。smoke 实际验证离线源码与
+  STREAM AArch64 构建，再遍历 13 目标并生成 FAILED=0 汇总；修复了 GNU tar 只读目录
+  提取顺序和无可读 sysfs 时 system-info 假失败。模拟器不证明 PICO/KGSL/性能数值。
 
 - **正式 HEVC 播放器 Gate 收敛（2026-08-24）**：在 Debug AVC 最小 Gate 后新增
   独立 `:media-bridge`、产品 `MediaPlayerActivity` 和应用中心 Linux home 视频入口。

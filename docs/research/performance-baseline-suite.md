@@ -1,6 +1,6 @@
 # 可移植 Arch 性能基线套件
 
-> 调研/实现日期：2026-08-22。套件版本：1.0.3。
+> 调研/实现日期：2026-08-22；本地容器固化：2026-08-28。套件版本：1.0.4。
 
 ## 1. 问题、证据与停止线
 
@@ -9,8 +9,9 @@
 
 成功证据：工具在 Arch Linux ARM AArch64 官方仓库有包或源码可固定版本/hash；
 每个目标输出数值、单位、方向、样本数和原始日志；可以运行单目标、整个分类或全套并
-生成 CSV/Markdown；同 APK rootfs+guest-base 的 AArch64 QEMU/PRoot 环境通过安装器、
-命令路由、非图形 smoke 和报告格式验证。
+生成 CSV/Markdown；AArch64 QEMU/PRoot 环境通过安装器、命令路由、AArch64 源码构建
+和报告格式验证。只有 rootfs 与 guest-base 两个 SHA 都匹配 manifest 时才称为同 APK；
+任一资产漂移必须在 state 和报告中显式暴露。
 
 停止线：模拟环境只证明脚本功能，不采信其性能数值；GPU、温度、PICO Surface、
 Turnip/KGSL 和 Zink 结果必须在真机图形会话采集。网络吞吐需要受控对端，首版不加入
@@ -91,14 +92,49 @@ filesystem sandbox，随后无法切换到 `alpm` 下载用户。排查确认镜
 
 ## 5. 同镜像模拟验证
 
-本地使用 APK 内 `rootfs-20260815.tar.zst` 加 `guest-base.tar.zst`，经项目 PRoot 和
-`qemu-aarch64-static` 执行 AArch64 guest。模拟器完全位于 gitignored 的
-`tmp/benchmark-emulator/`，不提交代码、镜像、home、缓存或结果。
+固定入口为 `scripts/benchmark-emulator-linux.sh`。它使用 APK 内
+`rootfs-20260815.tar.zst` 加 `guest-base.tar.zst`，经项目 PRoot 和固定的静态
+QEMU 10.2.1 user-mode 执行 AArch64 guest。QEMU deb、版本与 SHA 记录在
+`versions/manifest.json`；模拟器完全位于 gitignored 的 `tmp/benchmark-emulator/`，
+不提交镜像、home、缓存或结果。
+
+```bash
+./scripts/benchmark-emulator-linux.sh build
+./scripts/benchmark-emulator-linux.sh smoke
+BENCH_PROFILE=smoke ./scripts/benchmark-emulator-linux.sh run target system/system-info
+```
 
 2026-08-22 已验证 guest 为 Arch Linux ARM/AArch64，固定源码 hash 通过，STREAM 在
 guest GCC 中编译，全套 smoke 能生成汇总且缺包/无 Wayland 项按预期为 `SKIPPED`。
 QEMU 的 CPU、内核和存储来自 WSL 宿主，unsupported ioctl 也可见，故数字无比较意义；
 图形目标未证明，留给 PICO 真机。
+
+### 2026-08-28 持久入口构建结果
+
+- **冻结 rootfs 已逐字节复现**：官方源 SHA
+  `42a4eeaa...b319` 转码后得到 manifest 固定资产 SHA `4bfe94c2...319c`，49104 entries、
+  2,112,939,831 bytes；容器 doctor 报告 `aarch64`、`Arch Linux ARM`、版本
+  `20260815`。
+- **冻结 guest-base 资产缺失，rolling 重建不能冒充**：当前签名仓库重建得到
+  `4282b731...0d48`、24109 entries，而 APK manifest 冻结为
+  `fbc4c758...b8494a`、24104 entries。默认严格模式已验证会拒绝；仅显式设置
+  `BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE=1` 才允许继续，生成的 state 固定记录
+  `guestBaseMatchesApk=false`。因此本轮已构建环境是“同 rootfs 版本 + 当前重建 overlay”，
+  不是逐字节同 APK；要闭合 exact 环境必须从已归档 APK/真机取回冻结 overlay，不能把
+  manifest 更新为今天的 hash 来掩盖漂移。
+- **失败与修复**：GNU tar 初轮在官方只读 CA 目录 header 后无法继续创建子项；加
+  `--delay-directory-restore` 后完整展开，最终权限仍来自 tar。`system-info` 初轮在完全
+  没有可读 thermal/cpufreq sysfs 时因循环末状态 1 被误报 FAILED；改为只把 sysfs 当
+  可选证据，uname/lscpu/meminfo/df 仍为必需路径。
+- **已验证**：离线 Zstd/STREAM 双 SHA、guest GCC/OpenMP 编译 STREAM、12 线程 STREAM
+  运行与校验、13 个目标 routing-only 遍历、`system-info` 两个 OK 指标、CSV/Markdown
+  生成、FAILED=0。最终报告位于
+  `tmp/benchmark-emulator/rootfs/home/spatialdesktop/spatial-benchmarks/results/`
+  下的 `emulator-smoke-20260827T193927Z/`。
+- **停止线**：Zstd `-O3 -j1` 在 QEMU 中单个大源文件约需数分钟，完整冷编译已中止，
+  不把模拟器耗时作为性能事实。默认 smoke 因此只实际完成安装器源码准备/STREAM 构建，
+  其余工作负载做 routing-only；开发者可用 `run target ...` 显式执行新目标，最终数值和
+  GPU/热/功耗仍只由真机或原生 AArch64 采集。
 
 修正沙箱配置后，`pacman -Syu --needed --print-format` 已成功同步签名仓库并解析所有
 AArch64 依赖（含 fio 3.42-1、sysbench 1.0.20-2、glmark2 2023.01-2、vkmark
@@ -135,5 +171,5 @@ mailbox 默认可超过 compositor 的 600 commits/s 安全上限，现两者统
 - [STREAM 上游](https://github.com/jeffhammond/STREAM)
 - [Zstandard 上游](https://github.com/facebook/zstd)
 - [PRoot QEMU 手册](https://github.com/proot-me/proot/blob/master/doc/proot/manual.rst)
-- [QEMU user-mode 文档](https://qemu.readthedocs.io/en/v8.2.10/user/)
+- [QEMU user-mode 文档](https://www.qemu.org/docs/master/user/)
 - [Arch Linux ARM Generic AArch64](https://archlinuxarm.org/platforms/armv8/generic)
