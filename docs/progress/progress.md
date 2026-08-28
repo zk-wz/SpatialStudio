@@ -191,10 +191,12 @@
   glmark2/vkmark 固定 1920×1080 FIFO 三场景均为 20 分。正式 `standard`/`soak` 与
   头显目视仍未证明。Linux 全量 Debug 445 tasks 和升级后 Phase 6 smoke 均通过。
 
-- **WSL/Linux 主机构建与设备入口（2026-08-28）**：`bootstrap-linux.sh` 在项目内
+- **WSL NAT 主机构建与设备入口（2026-08-29）**：`bootstrap-linux.sh` 在项目内
   准备 Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；Gradle 资产生产和真机
-  install/smoke/bench 已统一为 Bash/Python + Linux adb，不再依赖 PowerShell。Windows
-  adb server 仅在 USB 未直通 WSL 时作为传输 daemon。该条不新增真机 Gate 事实。
+  install/smoke/bench 已统一为 Bash/Python + Linux adb，不再依赖 PowerShell。设备入口
+  全部经过 `adb-linux.sh`：Windows adb server 持有 USB 并以 NAT 可达方式监听，Linux
+  client 从默认路由发现 Windows host 后使用 `-H/-P`，防火墙只放行 WSL NAT 子网。
+  旧的 `127.0.0.1:5037` mirrored-networking 假设已删除。该条不新增产品 Gate 事实。
 - **可选测试软件供给（2026-08-28）**：新增显式一次性
   `provision-test-apps-linux.sh local|device`，完整签名 Syu 安装并后置核验 mpv、imv、
   LibreOffice、Chromium；本地 AArch64 四项 `xdg_toplevel` smoke 通过。B3110 Debug

@@ -7,8 +7,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
-import socket
 import subprocess
 import time
 import urllib.request
@@ -29,47 +27,14 @@ class DeviceError(RuntimeError):
 
 
 def _project_adb() -> Path | None:
-    candidates = (
-        REPO_ROOT / "tools/android-sdk/platform-tools/adb",
-        REPO_ROOT / "tools/android-sdk-linux/platform-tools/adb",
-    )
-    for candidate in candidates:
-        if candidate.is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    found = shutil.which("adb")
-    return Path(found) if found else None
+    wrapper = REPO_ROOT / "scripts/adb-linux.sh"
+    if wrapper.is_file() and os.access(wrapper, os.X_OK):
+        return wrapper
+    return None
 
 
-def _tcp_listening(port: int) -> bool:
-    try:
-        with socket.create_connection(("127.0.0.1", port), timeout=0.4):
-            return True
-    except OSError:
-        return False
-
-
-def ensure_adb_bridge(port: int) -> None:
-    """Start the Windows USB bridge from WSL only when no ADB server exists.
-
-    The command surface remains Linux.  This executable is only a transport
-    daemon for USB devices that WSL does not own; no PowerShell/cmd process is
-    involved.  A directly attached WSL USB device can instead use Linux adb.
-    """
-    if _tcp_listening(port):
-        return
-    if port != 5037:
-        return
-    bridge = Path("/mnt/c/Tools/platform-tools/adb.exe")
-    if not bridge.is_file():
-        return
-    result = subprocess.run(
-        [str(bridge), "start-server"], text=True, capture_output=True, timeout=15
-    )
-    if result.returncode != 0:
-        raise DeviceError(
-            "无法从 WSL 启动 Windows ADB USB 传输桥："
-            + (result.stderr.strip() or result.stdout.strip())
-        )
+def _adb_env(port: int) -> dict[str, str]:
+    return {**os.environ, "SPATIAL_ADB_SERVER_PORT": str(port)}
 
 
 @dataclass(frozen=True)
@@ -94,27 +59,22 @@ class Adb:
     ) -> "Adb":
         executable = _project_adb()
         if executable is None:
-            raise DeviceError("找不到 Linux adb；请先运行 scripts/bootstrap-linux.sh")
+            raise DeviceError("找不到 scripts/adb-linux.sh")
         if port:
-            ensure_adb_bridge(port)
             ports = (port,)
         else:
-            ensure_adb_bridge(5037)
-            # Do not ask adb to probe an unused port: adb would start an empty
-            # Linux server there.  5038 is considered only when PICO Connect
-            # already exposes a daemon on it.
-            listening = tuple(candidate for candidate in (5037, 5038) if _tcp_listening(candidate))
-            ports = listening or (5037,)
+            ports = (5037,)
         deadline = time.monotonic() + wait_seconds
         while True:
             transports: list[Transport] = []
             for candidate in ports:
                 try:
                     result = subprocess.run(
-                        [str(executable), "-P", str(candidate), "devices"],
+                        [str(executable), "devices"],
                         text=True,
                         capture_output=True,
-                        timeout=5,
+                        timeout=15,
+                        env=_adb_env(candidate),
                     )
                 except subprocess.TimeoutExpired:
                     continue
@@ -143,8 +103,6 @@ class Adb:
     ) -> subprocess.CompletedProcess[Any]:
         command = [
             str(self.executable),
-            "-P",
-            str(self.port),
             "-s",
             self.serial,
             *map(str, args),
@@ -154,6 +112,7 @@ class Adb:
             capture_output=True,
             text=not binary,
             timeout=timeout,
+            env=_adb_env(self.port),
         )
         if check and result.returncode != 0:
             stdout = result.stdout if isinstance(result.stdout, str) else ""

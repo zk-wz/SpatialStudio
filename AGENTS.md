@@ -28,8 +28,10 @@
   command-line tools 管理。
 - Gradle 的资产生产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
   真机 smoke/install/bench 全部使用 WSL 内的 Bash/Python 与 Linux adb 客户端；禁止
-  正式入口调用 Windows PowerShell。设备 USB 尚归 Windows 时，只允许从 WSL 启动
-  `C:/Tools/platform-tools/adb.exe` 作为无界面 USB 传输 daemon。
+  正式入口调用 Windows PowerShell。默认 WSL2 NAT 下设备 USB 归 Windows，只允许从
+  WSL 启动 `C:/Tools/platform-tools/adb.exe -a` 作为无界面 USB daemon；所有设备入口
+  统一经过 `scripts/adb-linux.sh`，由 Linux adb 通过 Windows host 地址访问。Windows
+  防火墙只允许 WSL NAT 子网访问 `adb.exe` 的 TCP 5037。
 - 后台任务环境与前台 shell 不同（PATH 可能缺失）：脚本内用绝对/自探测路径，
   不要依赖交互 shell 的 PATH。
 

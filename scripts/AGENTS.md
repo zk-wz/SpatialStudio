@@ -4,11 +4,12 @@
 
 - 所有构建、安装、smoke、bench 和设备操作均从 WSL2/Linux Bash 发起。
 - 正式入口不得调用 `powershell.exe`、`pwsh.exe`、`cmd.exe` 或使用 Windows 路径转换。
-- 设备 USB 尚归 Windows 时，允许 `scripts/lib/device_common.py` 从 WSL 直接启动
-  `C:/Tools/platform-tools/adb.exe` 作为无界面的 USB 传输 daemon；实际自动化必须使用
-  项目内 Linux adb 客户端。USB 直接附加给 WSL 后不再需要该桥。
+- 默认网络基线是 WSL2 NAT。设备 USB 归 Windows，`scripts/adb-linux.sh` 必要时从 WSL
+  启动 `C:/Tools/platform-tools/adb.exe -a` 作为无界面 USB daemon；项目内 Linux adb
+  client 通过默认路由的 Windows host 地址和 `-H/-P` 访问它。Windows 防火墙只允许
+  WSL NAT 子网访问 `adb.exe` 的 TCP 5037，不得向任意远端开放。
 - 后台环境的 PATH 不可信；入口先加载 `tools/activate-host.sh`，Python 公共层优先解析
-  `tools/android-sdk/platform-tools/adb`。
+  `scripts/adb-linux.sh`，禁止绕过包装器复制 Windows host/端口探测。
 
 ## 构建入口
 

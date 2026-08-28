@@ -1,6 +1,6 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前基线：2026-08-28。WSL2/Linux Bash 是已验证的命令入口，APK、驱动和
+> 当前基线：2026-08-29。WSL2 NAT/Linux Bash 是已验证的命令入口，APK、驱动和
 > guest 资产统一由项目内 Linux 工具链生成。
 
 ## 1. 当前结论
@@ -127,8 +127,41 @@ NDK 使用 side-by-side 目录，Gradle 中显式固定 `ndkVersion`。官方参
 1. Android Studio 2025.1.x + PICO Spatial Plugin 的代码提示和可视化调试；
 2. Android licenses 由 `bootstrap-linux.sh` 调用项目内 `sdkmanager` 管理；
 3. 真机 install/smoke/bench 从 WSL 发起，使用仓库内 Bash/Python 入口和 Linux
-   adb 客户端。若 USB 仍由 Windows 持有，Windows adb server 只作为无界面传输桥，
-   不调用 PowerShell，也不要求打开 Windows 终端。
+   adb 客户端。USB 由 Windows 持有，`scripts/adb-linux.sh` 自动解析 WSL 默认路由中的
+   Windows host 地址，并在需要时以 `C:/Tools/platform-tools/adb.exe -a` 启动 USB
+   daemon；所有 Python 设备入口也统一经过该包装器。
+
+WSL NAT 访问 Windows 服务不能使用 `127.0.0.1`。ADB server 默认只监听 Windows
+loopback，因此包装器会在旧 server 对 WSL 不可达时将其重启为 NAT 可达监听，然后由
+Linux adb 以 `-H <Windows-host> -P 5037` 访问。当前环境实际解析为
+`172.23.64.1`（WSL 子网 `172.23.64.0/20`），地址每次创建 WSL 网络后都可能变化，不能
+硬编码。
+
+若 Windows 防火墙默认策略没有放行该连接，请在**管理员 PowerShell** 中创建仅允许当前
+WSL NAT 子网访问指定 `adb.exe` 的规则：
+
+```powershell
+$ruleName = 'SpatialStudio-ADB-from-WSL-NAT'
+$adbProgram = 'C:\Tools\platform-tools\adb.exe'
+$linkRoute = wsl.exe -e sh -lc 'ip -o -4 route show dev eth0 scope link' | Select-Object -First 1
+$defaultRoute = wsl.exe -e sh -lc 'ip -o -4 route show default' | Select-Object -First 1
+$wslSubnet = (($linkRoute.Trim() -split '\s+')[0])
+$windowsHost = (($defaultRoute.Trim() -split '\s+')[2])
+if ($wslSubnet -notmatch '^\d+(\.\d+){3}/\d+$' -or $windowsHost -notmatch '^\d+(\.\d+){3}$') {
+    throw '无法解析 WSL NAT 子网或 Windows host 地址'
+}
+Remove-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
+New-NetFirewallRule -Name $ruleName -DisplayName 'SpatialStudio ADB from WSL NAT' `
+    -Direction Inbound -Action Allow -Enabled True -Profile Any `
+    -Program $adbProgram -Protocol TCP -LocalAddress $windowsHost -LocalPort 5037 `
+    -RemoteAddress $wslSubnet
+Get-NetFirewallRule -Name $ruleName | Format-List Name,Enabled,Direction,Action
+Get-NetFirewallRule -Name $ruleName | Get-NetFirewallAddressFilter
+```
+
+子网变化后重新执行以上幂等命令即可替换旧规则。回滚使用
+`Remove-NetFirewallRule -Name 'SpatialStudio-ADB-from-WSL-NAT'`。规则只解决 Windows
+防火墙边界；`adb.exe` 是否正确监听仍由 `./scripts/adb-linux.sh devices -l` 验证。
 
 ## 7. Release 与真机边界
 
