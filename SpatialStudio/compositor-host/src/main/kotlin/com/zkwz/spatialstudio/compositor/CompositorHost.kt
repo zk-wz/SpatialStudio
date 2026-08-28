@@ -288,8 +288,20 @@ class CompositorHost(
     // LinuxSurfaceSink implementation (main thread)
     // ------------------------------------------------------------------
 
-    override fun onSurfaceReady(windowId: WindowId, surface: Surface, width: Int, height: Int) {
-        val handle = CompositorNative.nativeSurfaceReady(windowId.raw, surface, width, height)
+    override fun onSurfaceReady(
+        windowId: WindowId,
+        surface: Surface,
+        width: Int,
+        height: Int,
+        contentCornerRadiusPx: Int,
+    ) {
+        val handle = CompositorNative.nativeSurfaceReady(
+            windowId.raw,
+            surface,
+            width,
+            height,
+            contentCornerRadiusPx,
+        )
         if (handle > 0) {
             surfaceHandles[windowId.raw] = handle
         }

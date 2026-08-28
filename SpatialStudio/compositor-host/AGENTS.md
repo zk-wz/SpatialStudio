@@ -33,3 +33,5 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 - Android/PICO 每个空间窗口各有 Activity，但 Wayland 只有一个 seat；pointer button
   所有权必须在本模块全局去重。跨 Activity 的 release 路由回原 press 窗口；新窗口
   press 若发现旧 owner，先给旧 owner release+frame，禁止遗留 Smithay click grab。
+- `LinuxSurfaceSink.onSurfaceReady` 的内容圆角半径必须原样经 JNI 传给 native；它描述
+  Surface 内可见 xdg geometry 的小圆角，不是 PICO WindowContainer 外框半径。

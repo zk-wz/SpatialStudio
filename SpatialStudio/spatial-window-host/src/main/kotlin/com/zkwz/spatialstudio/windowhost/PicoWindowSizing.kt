@@ -24,6 +24,7 @@ internal class PicoWindowSizing(
     private val framedSizing = sizing.withTransparentEdge(transparentEdgePx)
     private val containerId: Int?
     private var boundaryApplied = false
+    private var interactiveBoundaryApplied = false
 
     init {
         containerId = runCatching { retrievePicoContainerId(activity) }
@@ -45,7 +46,9 @@ internal class PicoWindowSizing(
     /** Product-facing resize request; PICO applies the already-installed bounds. */
     fun requestResize(width: Int, height: Int): Boolean {
         val id = containerId ?: return false
-        val requested = framedContentSize(width, height, framedSizing.edgePx)
+        val boundedWidth = width.coerceIn(sizing.minWidth, sizing.maxWidth)
+        val boundedHeight = height.coerceIn(sizing.minHeight, sizing.maxHeight)
+        val requested = framedContentSize(boundedWidth, boundedHeight, framedSizing.edgePx)
         return runCatching {
             SpatialContainerManager.resizeWindowContainer(
                 id,
@@ -63,6 +66,7 @@ internal class PicoWindowSizing(
                     "requestedContentSize" to "${requested.content.width}x${requested.content.height}",
                     "requestedContainerSize" to
                         "${requested.container.width}x${requested.container.height}",
+                    "sourceRequestSize" to "${width}x$height",
                     "transparentEdgePx" to requested.edgePx.toString(),
                 ),
             )
@@ -80,37 +84,49 @@ internal class PicoWindowSizing(
     fun onSurfaceSize(width: Int, height: Int) {
         val id = containerId ?: return
         if (boundaryApplied || width != sizing.width || height != sizing.height) return
-        runCatching {
-            SpatialContainerManager.setWindowContainerBoundary(
-                id,
-                Form.PLANAR,
-                framedSizing.container.minWidth,
-                framedSizing.container.maxWidth,
-                framedSizing.container.minHeight,
-                framedSizing.container.maxHeight,
-                0,
-                0,
-            )
-            boundaryApplied = true
-            StructuredLog.event(
-                LogLevel.INFO,
-                Component.WINDOW_HOST,
-                Events.SURFACE_CHANGED,
-                windowId = windowId.raw,
-                fields = mapOf(
-                    "state" to "constraints_applied",
-                    "containerId" to id.toString(),
-                    "contentMinSize" to "${sizing.minWidth}x${sizing.minHeight}",
-                    "contentMaxSize" to "${sizing.maxWidth}x${sizing.maxHeight}",
-                    "containerMinSize" to
-                        "${framedSizing.container.minWidth}x${framedSizing.container.minHeight}",
-                    "containerMaxSize" to
-                        "${framedSizing.container.maxWidth}x${framedSizing.container.maxHeight}",
-                    "transparentEdgePx" to framedSizing.edgePx.toString(),
-                ),
-            )
-        }.onFailure { logFailure("constraints", it) }
+        applyBoundary(id, "surface_size")
     }
+
+    /** Reassert after the PICO container is fully interactive to close the
+     * startup race where an early boundary update can retain default bounds. */
+    fun onContainerInteractive() {
+        val id = containerId ?: return
+        if (interactiveBoundaryApplied) return
+        interactiveBoundaryApplied = applyBoundary(id, "container_interactive")
+    }
+
+    private fun applyBoundary(id: Int, source: String): Boolean = runCatching {
+        SpatialContainerManager.setWindowContainerBoundary(
+            id,
+            Form.PLANAR,
+            framedSizing.container.minWidth,
+            framedSizing.container.maxWidth,
+            framedSizing.container.minHeight,
+            framedSizing.container.maxHeight,
+            0,
+            0,
+        )
+        boundaryApplied = true
+        StructuredLog.event(
+            LogLevel.INFO,
+            Component.WINDOW_HOST,
+            Events.SURFACE_CHANGED,
+            windowId = windowId.raw,
+            fields = mapOf(
+                "state" to "constraints_applied",
+                "source" to source,
+                "containerId" to id.toString(),
+                "contentMinSize" to "${sizing.minWidth}x${sizing.minHeight}",
+                "contentMaxSize" to "${sizing.maxWidth}x${sizing.maxHeight}",
+                "containerMinSize" to
+                    "${framedSizing.container.minWidth}x${framedSizing.container.minHeight}",
+                "containerMaxSize" to
+                    "${framedSizing.container.maxWidth}x${framedSizing.container.maxHeight}",
+                "transparentEdgePx" to framedSizing.edgePx.toString(),
+            ),
+        )
+        true
+    }.onFailure { logFailure("constraints", it) }.getOrDefault(false)
 
     private fun logFailure(operation: String, error: Throwable) {
         StructuredLog.event(

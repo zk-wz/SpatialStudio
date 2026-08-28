@@ -11,8 +11,12 @@
   - **`assemble_elements` 必须 popup 在前、toplevel 树在后**（`draw_render_elements`
     top-first；全屏不透明 toplevel 后画会盖住 popup，hash 会停在裸 orient）。
     单树内部 subsurface 已在 parent 前，禁止 reverse。
-  - `TreeRenderRequest.content_origin` 是 `xdg window_geometry` 的负偏移；toplevel
-    与 popup 必须统一平移，不能重新露出 GTK CSD 透明阴影或造成 popup 错位。
+  - `TreeRenderRequest.content_origin` 由 wayland-core 统一给出：通常是
+    `xdg window_geometry` 的负偏移；固定小窗还包含 PICO 最小平面内的居中偏移。
+    toplevel 与 popup 必须统一平移，输入侧使用其逆变换。
+  - 透明 frame 仍由 Android SurfaceView 四边 margin 提供；renderer 只按
+    `content_rect` 对实际 xdg geometry 做四向对称的小圆角 alpha cutout，不得改成
+    整个 Surface/PICO 外框的大圆角，也不得只处理上角。
 - 每窗口 sync（`last_sync`）；dmabuf buffer **延后一帧释放**
   （`deferred_release`，帧首等完 fence 后 release）。
 - **关闭窗口 drain（4.2 轮，勿回退）**：`detach` 不再直接丢 `last_sync` /

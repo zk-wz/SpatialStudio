@@ -358,6 +358,53 @@ pub fn full_damage(width: i32, height: i32) -> Vec<Rectangle<i32, smithay::utils
     vec![Rectangle::from_size(Size::from((width, height)))]
 }
 
+/// Transparent scanline cutouts outside a rounded rectangle. Rows are
+/// mirrored across all four corners so square client decoration cannot make
+/// only the bottom corners differ from the top corners.
+pub fn rounded_corner_cutouts(
+    content_rect: Rectangle<i32, Physical>,
+    radius: i32,
+) -> Vec<Rectangle<i32, Physical>> {
+    let width = content_rect.size.w.max(0);
+    let height = content_rect.size.h.max(0);
+    let radius = radius.clamp(0, width.min(height) / 2);
+    if radius == 0 {
+        return Vec::new();
+    }
+    let radius_f = f64::from(radius);
+    let mut cutouts = Vec::with_capacity(radius as usize * 4);
+    for y in 0..radius {
+        let dy = radius_f - (f64::from(y) + 0.5);
+        let boundary = radius_f - (radius_f * radius_f - dy * dy).max(0.0).sqrt();
+        // Clear pixels whose centers are outside the circle.
+        let clear_width = (boundary - 0.5).ceil().max(0.0) as i32;
+        if clear_width == 0 {
+            continue;
+        }
+        let top_y = content_rect.loc.y + y;
+        let bottom_y = content_rect.loc.y + height - 1 - y;
+        let left_x = content_rect.loc.x;
+        let right_x = content_rect.loc.x + width - clear_width;
+        cutouts.push(Rectangle::new(
+            (left_x, top_y).into(),
+            (clear_width, 1).into(),
+        ));
+        cutouts.push(Rectangle::new(
+            (right_x, top_y).into(),
+            (clear_width, 1).into(),
+        ));
+        cutouts.push(Rectangle::new(
+            (left_x, bottom_y).into(),
+            (clear_width, 1).into(),
+        ));
+        cutouts.push(Rectangle::new(
+            (right_x, bottom_y).into(),
+            (clear_width, 1).into(),
+        ));
+    }
+    cutouts
+}
+
 /// A render request for one window: the toplevel surface tree (plus popups)
 /// rendered into the per-window FBO and blitted to the window surface.
 pub struct TreeRenderRequest<'a> {
@@ -366,10 +413,15 @@ pub struct TreeRenderRequest<'a> {
     /// Actual per-window PICO Surface size.
     pub width: i32,
     pub height: i32,
-    /// Translation from the xdg surface origin to the visible window
-    /// geometry. This crops transparent client-side decoration shadows while
-    /// preserving all content and popup positions.
+    /// Translation from the xdg surface origin into the PICO target. It crops
+    /// transparent client-side decoration shadows and, for a fixed client
+    /// below PICO's planar floor, centers the visible geometry. Toplevel and
+    /// popup positions always share the same translation.
     pub content_origin: Point<i32, Physical>,
+    /// Actual visible xdg geometry inside the target (may be centered).
+    pub content_rect: Rectangle<i32, Physical>,
+    /// Rounded radius of the visible Linux content, in target pixels.
+    pub content_corner_radius: i32,
 }
 
 /// Publish path of the toplevel's current buffer (L0/L1/L2), for the
@@ -388,4 +440,31 @@ pub fn toplevel_buffer_path(
                 _ => BufferPath::L0,
             })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rounded_corner_cutouts;
+
+    #[test]
+    fn zero_radius_preserves_legacy_rectangle() {
+        assert!(rounded_corner_cutouts(((0, 0), (100, 80)).into(), 0).is_empty());
+    }
+
+    #[test]
+    fn rounded_cutouts_are_four_way_symmetric_and_in_bounds() {
+        let cutouts = rounded_corner_cutouts(((10, 15), (100, 80)).into(), 20);
+        assert_eq!(cutouts.len() % 4, 0);
+        assert_eq!(cutouts[0].loc.x, 10);
+        assert_eq!(cutouts[0].loc.y, 15);
+        assert_eq!(cutouts[0].size.w, 16);
+        assert_eq!(cutouts[1].loc.x, 94);
+        assert_eq!(cutouts[2].loc.y, 94);
+        assert_eq!(cutouts[3].loc.x, 94);
+        for rect in cutouts {
+            assert!(rect.loc.x >= 10 && rect.loc.y >= 15);
+            assert!(rect.loc.x + rect.size.w <= 110);
+            assert!(rect.loc.y + rect.size.h <= 95);
+        }
+    }
 }

@@ -49,11 +49,13 @@
 - **子窗口使用可关闭的透明外缘规避固定圆角裁剪（2026-08-29）**：PICO OS 6 / Spatial
   SDK 6.0 的 WindowContainer 圆角为固定系统设计，DSL/manifest 均无半径入口。launcher
   保持现状；Linux 与媒体子窗口默认把 12dp 透明 frame 计入 PICO container 尺寸，内部
-  Surface/Wayland configure 保持应用内容尺寸。构建属性
+  Surface/Wayland configure 保持应用内容尺寸；Linux 可见 geometry 的四角另用 8dp
+  小圆角对称裁切，禁止以 `32dp - frame` 推成接近系统外框的大圆角。构建属性
   `spatialChildWindowTransparentEdgeDp=0` 可完整恢复旧 edge-to-edge 风格。本地主机已通过
   默认/禁用配置编译和尺寸纯逻辑测试；Debug 真机进一步证明 1806×1018 内容对应
   1854×1066 container，1000×1500 resize 对应 1048×1548 且 Surface 保持内容尺寸。
-  Shared Space 最终透明合成观感与实体输入仍待用户目视复核。
+  四角 alpha 对称性已由 Surface PixelCopy 证明；最终 8dp 小圆角的 Shared Space 主观
+  观感因避免再次冷启动资源库而留给用户复核。
 
 - **Linux 容器只承载 xdg window geometry，终态 close 不重开票据（2026-08-29）**：GTK
   buffer 在 `(26,23)` geometry 外的透明 CSD 阴影不再计入 PICO WindowContainer；render

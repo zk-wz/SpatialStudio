@@ -13,7 +13,13 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
  */
 interface LinuxSurfaceSink {
     /** The Android Surface for [windowId] was created at its actual pixel size. */
-    fun onSurfaceReady(windowId: WindowId, surface: Surface, width: Int, height: Int)
+    fun onSurfaceReady(
+        windowId: WindowId,
+        surface: Surface,
+        width: Int,
+        height: Int,
+        contentCornerRadiusPx: Int,
+    )
 
     /** The PICO container/Surface changed size while remaining alive. */
     fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int)

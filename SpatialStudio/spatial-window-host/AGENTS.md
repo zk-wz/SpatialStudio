@@ -35,7 +35,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   content/Surface 外增加可选透明 frame；PICO resize/min/max 使用加 frame 后的尺寸，
   Wayland/媒体布局和输入仍使用内部内容尺寸。构建属性
   `spatialChildWindowTransparentEdgeDp` 默认 12，设为 0 必须完整恢复旧 edge-to-edge 风格；
-  launcher 不受该配置影响。不得重新引入 GTK CSD 阴影充当 frame。
+  launcher 不受该配置影响。透明 frame 内的 Linux 可见 geometry 使用独立的 8dp 小圆角，
+  不得按 `32dp - frame` 推导成接近系统外框的大圆角；不得重新引入 GTK CSD 阴影充当 frame。
 - internal API 调用需文件级 `@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")`。
 - 包 `com.zkwz.spatialstudio.windowhost`；错误码段 1001-1005。
 - **onDestroy 顺序事实（真机）**：`super.onDestroy()` 内部先触发 SurfaceView.surfaceDestroyed；

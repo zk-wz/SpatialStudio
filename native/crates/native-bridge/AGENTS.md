@@ -8,3 +8,5 @@
   `com.zkwz.spatialstudio.compositor.CompositorNative` 全限定名一一对应
   （含 nativeIme* / nativeClipboardSet）；`:app:verifyNativeJniExports`
   从 Kotlin `external fun` 派生完整清单并在 APK 打包前校验动态符号，禁止只验 ELF 头。
+- `nativeSurfaceReady` 只透传 Surface、实际内容尺寸和内容圆角半径；不得在 JNI 层把
+  PICO container 外框尺寸或系统圆角重新解释为 Wayland 内容几何。

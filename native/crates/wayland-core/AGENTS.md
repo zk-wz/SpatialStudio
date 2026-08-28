@@ -61,7 +61,10 @@
   不得用后一次 `HashMap::insert` 覆盖前一次；每个 `wl_callback` 最终都要 done 或随
   client 销毁，避免 GTK 等 frame-driven client 永久等待。
 - PICO 容器尺寸对应 `xdg_surface.window_geometry`，不是包含透明 CSD 阴影的完整
-  client buffer；渲染统一使用 geometry 负偏移裁边，输入坐标统一补回正偏移。
+  client buffer；渲染统一使用 geometry 负偏移裁边。`min=max>0` 的固定窗口小于
+  PICO 平面最小时，在目标内居中；输入必须使用同一 content origin 的精确逆变换。
+  传给 renderer 的 `content_rect` 必须是平移并裁到目标后的真实 geometry，使小圆角
+  跟随居中对话框而不是 PICO 最小 Surface 边界。
 - 每帧全窗绘制由 host-renderer 负责（damage 只限制上传）。
 - 控制消息经有界 calloop Channel；Stop 幂等；启动超时清理 socket 退出。
 - **text-input-v3（Phase 6）**：`TextInputManagerState` + `set_compositor_input_method(true)`

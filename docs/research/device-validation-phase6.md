@@ -1227,6 +1227,61 @@
   是否符合预期仍需用户头显目视。边缘 hover/release、实体点击、媒体窗口的真机透明外缘、
   Release 与长时间拖拽也未证明。
 
+### 固定小窗居中、约束与内容四角一致性（2026-08-29）
+
+#### 失败现象与排查路径
+
+- LibreOffice Calc 关闭文档时的 `Save Document?` 是 `min=max` 的固定 xdg_toplevel；其
+  buffer/geometry 小于 PICO Planar 640×360 下限。旧实现把小 geometry 留在目标左上角，
+  同时允许 PICO resize 手势改变 container，输入仍按旧 geometry 偏移，导致视觉位置、
+  resize 能力和命中位置不一致。
+- Android `SurfaceView` 与透明 IME view 的四边 margin 均为 24px，dumpsys 的内容
+  1807×1019 / container 1855×1067 也证明透明 frame 没有消失。表格上角看似较小而下角
+  为直角，根因是 GTK 标题栏自己带上圆角、内容底边仍是方形；只添加透明 margin 不会自动
+  把 xdg geometry 的四角变成同一形状。
+- 第一轮 renderer 修复确实对四角做了 alpha cutout，但错误地把半径按
+  `PICO 32dp - frame 12dp = 20dp` 推导，Swan 上成为 40px。四角虽一致，却重新呈现成大
+  圆角，掩盖了透明 frame 用于减小弧度的设计；用户头显目视及时否定了该结果。另一次先按
+  整个 640×360 Surface 裁角，也无法正确跟随其中居中的小对话框，随后改为 xdg geometry。
+
+#### 修复
+
+- wayland-core 根据当前 target、`window_geometry` 和 `min=max` 约束生成统一
+  `content_origin`：小于 PICO floor 的固定内容按可见 geometry 居中，render 与 pointer
+  input 使用互为精确逆变换。PICO `ContentSize` 边界在 Surface 建立与首次聚焦时重申，
+  resize 请求先按 guest min/max clamp，固定对话框不再接受任意比例拉伸。
+- renderer 只在平移并裁到目标后的真实 `content_rect` 上生成上下左右镜像的逐行 alpha
+  cutout；Android 每边 12dp/24px 的透明 frame 保持不变。内容小圆角独立固定为上限 8dp
+  （Swan 16px），不再用系统外框半径减 margin 推导；frame 配置为 0 时半径也为 0，完整
+  恢复旧 edge-to-edge 行为。
+
+#### 已验证
+
+- Kotlin `:spatial-window-host:testDebugUnitTest` 34 项通过，覆盖默认 12dp frame→24px、
+  8dp 内容圆角→16px、0 禁用和 32dp 边界；`:compositor-host:compileDebugKotlin` 与
+  `:app:assembleDebug` 通过，JNI exports 27/27。`window-model` 41 项通过，Rust fmt 与
+  `git diff --check` 通过。`host-renderer` 的 host 单测仍受既有 `ndk-sys` 仅 Android 编译
+  限制，不能写成已在 host 执行；完整 arm64 APK 构建已覆盖该 native 链路。
+- 40px 中间版本真机 PixelCopy 已证明主 Calc 与居中保存对话框四角 alpha 对称；保存对话框
+  为 640×360 Surface、688×408 PICO container，可见 alpha bbox 为
+  `(47,102)..(592,260)`。请求 900×600 后 task/Surface 仍保持 688×408/640×360，前后 alpha
+  plane SHA-256 均为 `c288b58e2436bf6c4fa18cf9ba24469232afa78a1e6036055eae05113fea7e55`；
+  点击 Cancel 后对话框销毁而主 Calc 保持。
+- 最终 8dp 修正版 Debug APK SHA-256
+  `baaec4fef642fc02684c4315b60741c2bb21983fee237e96502330cac6ec79f7` 已用 `adb install -r -d`
+  覆盖安装，未卸载、未清 app 数据，`files/linux/20260815/rootfs`、`files/linux/home` 与
+  rootfs 状态均保留。覆盖安装关闭了当时唯一可见的资源库 `LaunchActivity`；为遵守用户
+  “不要再弹资源库”的要求，安装后没有冷启动 Activity。
+
+#### 未证明
+
+- 最终 16px 内容小圆角尚未在 Shared Space 再次目视：自动证据证明计算值、四向算法和
+  透明 frame 尺寸，40px 中间版仅证明四角对称，不能替代最终弧度观感。下一次由用户主动
+  启动 Linux 窗口后确认；不得为自动截图再次冷启动默认资源库。
+- 本轮未跑 Release、完整 `--full` smoke、长时间拖拽和佩戴稳态。资源库 launcher 按既定
+  设计不使用子窗口透明 frame；若产品需求改为 launcher 也使用该视觉，需要单独修改，而
+  不能把 launcher 的 PICO 大圆角误判成 Linux frame 丢失。
+
 ### 视频窗口任意比例缩放补证（2026-08-28）
 
 #### 失败现象、排查路径与修复

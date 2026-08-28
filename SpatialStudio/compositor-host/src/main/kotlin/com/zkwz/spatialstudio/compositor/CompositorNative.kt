@@ -29,7 +29,13 @@ object CompositorNative {
     external fun nativeStop()
 
     /** Attaches an Android Surface; returns a monotonically increasing handle. */
-    external fun nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int): Long
+    external fun nativeSurfaceReady(
+        windowId: String,
+        surface: Surface,
+        width: Int,
+        height: Int,
+        contentCornerRadiusPx: Int,
+    ): Long
 
     /** Resizes the live native target and sends an xdg configure. */
     external fun nativeResizeWindow(windowId: String, width: Int, height: Int)

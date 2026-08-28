@@ -97,21 +97,25 @@ class DevProbeReceiver : BroadcastReceiver() {
             }
             ACTION_INPUT_INJECT -> {
                 // deterministic pointer injection for popup-grab tests:
-                // kind 0 = motion, 1 = press, 2 = release, 3 = axis
+                // kind 0 = motion, 1 = press, 2 = release, 3 = axis,
+                // 4 = evdev key (debug-only window-targeted keyboard tests).
                 val wid = intent.getStringExtra("window_id") ?: return
                 val id = WindowId(wid)
                 val kind = intent.getIntExtra("kind", 0)
                 val x = intent.getFloatExtra("x", 0f)
                 val y = intent.getFloatExtra("y", 0f)
                 val button = intent.getIntExtra("button", BTN_LEFT)
+                val scanCode = intent.getIntExtra("scan_code", 0)
+                val pressed = intent.getBooleanExtra("pressed", false)
                 val now = android.os.SystemClock.uptimeMillis()
                 when (kind) {
                     0 -> sink?.onPointerMotion(id, x, y, now)
                     1 -> sink?.onPointerButton(id, button, true, now)
                     2 -> sink?.onPointerButton(id, button, false, now)
                     3 -> sink?.onPointerAxis(id, y, x, PointerAxisSource.WHEEL, now)
+                    4 -> if (scanCode in 1..767) sink?.onKey(id, scanCode, pressed, now)
                 }
-                sink?.onPointerFrame(id, now)
+                if (kind in 0..3) sink?.onPointerFrame(id, now)
             }
         }
     }

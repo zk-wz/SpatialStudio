@@ -54,6 +54,7 @@ class SpatialWindowHost(
     ): WindowId {
         val spec = WindowContainerSpecs.LINUX_WINDOW
         val framedSizing = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
+        val contentCornerRadiusPx = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
         val normalizedSizing = framedSizing.content
         val containerSizing = framedSizing.container
         val tag = containerTag(sessionId.raw, windowId.raw)
@@ -75,6 +76,7 @@ class SpatialWindowHost(
                     putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, normalizedSizing.maxWidth)
                     putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, normalizedSizing.maxHeight)
                     putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, framedSizing.edgePx)
+                    putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, contentCornerRadiusPx)
                 }
                 SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
                 registry.onContainerOpened(windowId)
@@ -90,6 +92,7 @@ class SpatialWindowHost(
                         "maxSize" to "${normalizedSizing.maxWidth}x${normalizedSizing.maxHeight}",
                         "containerInitialSize" to "${containerSizing.width}x${containerSizing.height}",
                         "transparentEdgePx" to framedSizing.edgePx.toString(),
+                        "contentCornerRadiusPx" to contentCornerRadiusPx.toString(),
                     ),
                 )
             } catch (e: IllegalStateException) {
@@ -136,6 +139,7 @@ class SpatialWindowHost(
         val spec = WindowContainerSpecs.MEDIA_PLAYER
         val tag = containerTag(sessionId.raw, windowId.raw)
         val edgePx = childWindowFrameConfig.edgePx(spatialDensity)
+        val contentCornerRadiusPx = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
         val contentSize = expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
         registry.onOpenRequested(windowId, spec.containerName, tag, PARENT_ID_MAIN)
         val bundle = Bundle().apply {
@@ -146,6 +150,7 @@ class SpatialWindowHost(
             putInt(BUNDLE_KEY_WINDOW_WIDTH, contentSize.width)
             putInt(BUNDLE_KEY_WINDOW_HEIGHT, contentSize.height)
             putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, edgePx)
+            putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, contentCornerRadiusPx)
         }
         return try {
             SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
@@ -161,6 +166,7 @@ class SpatialWindowHost(
                     "tag" to tag,
                     "contentSize" to "${contentSize.width}x${contentSize.height}",
                     "transparentEdgePx" to edgePx.toString(),
+                    "contentCornerRadiusPx" to contentCornerRadiusPx.toString(),
                 ),
             )
             windowId

@@ -66,10 +66,28 @@ data class ChildWindowFrameConfig(
 
     fun edgePx(spatialDensity: Float): Int =
         round(transparentEdgeDp * spatialDensity).toInt().coerceAtLeast(0)
+
+    /**
+     * Small radius of the visible child content inside the transparent frame.
+     * This is intentionally independent from PICO's 32 dp outer radius: using
+     * the concentric `outer - inset` radius would still look like the large
+     * system corner and defeat the frame's visual purpose.
+     */
+    fun contentCornerRadiusPx(spatialDensity: Float): Int {
+        if (transparentEdgeDp == 0) return 0
+        val radiusDp = minOf(
+            CHILD_WINDOW_CONTENT_CORNER_RADIUS_DP,
+            PICO_SYSTEM_CORNER_RADIUS_DP - transparentEdgeDp,
+        )
+        return round(radiusDp * spatialDensity)
+            .toInt()
+            .coerceAtLeast(0)
+    }
 }
 
 const val PICO_SYSTEM_CORNER_RADIUS_DP = 32
 const val DEFAULT_CHILD_WINDOW_TRANSPARENT_EDGE_DP = 12
+const val CHILD_WINDOW_CONTENT_CORNER_RADIUS_DP = 8
 
 data class FramedWindowSizing(
     val content: LinuxWindowSizing,
@@ -90,15 +108,16 @@ data class LinuxWindowSizing(
     val maxWidth: Int = 0,
     val maxHeight: Int = 0,
 ) {
+    val isFullyFixed: Boolean
+        get() = minWidth > 0 && minHeight > 0 && minWidth == maxWidth && minHeight == maxHeight
+
     fun normalized(): LinuxWindowSizing = normalizedWithin(
         maxWidthLimit = PICO_PLANAR_MAX_WIDTH,
         maxHeightLimit = PICO_PLANAR_MAX_HEIGHT,
     )
 
     private fun normalizedWithin(maxWidthLimit: Int, maxHeightLimit: Int): LinuxWindowSizing {
-        val fullyFixed = minWidth > 0 && minHeight > 0 &&
-            minWidth == maxWidth && minHeight == maxHeight
-        if (fullyFixed) {
+        if (isFullyFixed) {
             // The compositor reports xdg window geometry and crops the
             // transparent client-side shadow around its buffer. Clamp that
             // visible geometry only to PICO's hard planar limits; any floor
@@ -195,6 +214,7 @@ const val BUNDLE_KEY_WINDOW_MIN_HEIGHT = "window_min_height"
 const val BUNDLE_KEY_WINDOW_MAX_WIDTH = "window_max_width"
 const val BUNDLE_KEY_WINDOW_MAX_HEIGHT = "window_max_height"
 const val BUNDLE_KEY_TRANSPARENT_EDGE_PX = "transparent_edge_px"
+const val BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX = "content_corner_radius_px"
 const val BUNDLE_KEY_MEDIA_PATH = "media_path"
 const val BUNDLE_KEY_MEDIA_TITLE = "media_title"
 

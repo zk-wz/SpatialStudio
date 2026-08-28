@@ -52,15 +52,31 @@ fn should_focus_on_pointer_press(
     pressed && !pointer_grabbed && !keyboard_grabbed
 }
 
-fn surface_pointer_location(
-    x: f64,
-    y: f64,
-    geometry: Option<Rectangle<i32, Logical>>,
-) -> (f64, f64) {
-    match geometry {
-        Some(geometry) => (x + f64::from(geometry.loc.x), y + f64::from(geometry.loc.y)),
-        None => (x, y),
-    }
+fn surface_pointer_location(x: f64, y: f64, content_origin: Point<i32, Logical>) -> (f64, f64) {
+    // Rendering maps surface -> container by adding content_origin. Input is
+    // the exact inverse so centered PICO-floor padding cannot shift clicks.
+    (
+        x - f64::from(content_origin.x),
+        y - f64::from(content_origin.y),
+    )
+}
+
+fn fixed_content_origin(
+    target: Size<i32, Logical>,
+    geometry: Rectangle<i32, Logical>,
+    min_size: Size<i32, Logical>,
+    max_size: Size<i32, Logical>,
+) -> Point<i32, Logical> {
+    let fully_fixed = min_size.w > 0 && min_size.h > 0 && min_size == max_size;
+    let padding: Point<i32, Logical> = if fully_fixed {
+        Point::from((
+            (target.w - geometry.size.w).max(0) / 2,
+            (target.h - geometry.size.h).max(0) / 2,
+        ))
+    } else {
+        Point::default()
+    };
+    Point::from((padding.x - geometry.loc.x, padding.y - geometry.loc.y))
 }
 
 fn constrain_configure_size(
@@ -154,6 +170,8 @@ pub struct CoreState {
     pub toplevels: HashMap<WindowId, ToplevelSurface>,
     /// Actual physical/logical size of each scale-1 PICO window target.
     pub window_sizes: HashMap<WindowId, Size<i32, Logical>>,
+    /// Radius applied to all four corners of the rendered Linux content.
+    pub window_corner_radii: HashMap<WindowId, i32>,
     /// Current xdg window geometry inside the client buffer. GTK includes
     /// transparent client-side shadow pixels outside this rectangle; the
     /// PICO container represents the geometry itself, not that shadow atlas.
@@ -226,6 +244,41 @@ fn event_window_id(event: &InputEvent) -> &WindowId {
 }
 
 impl CoreState {
+    fn window_content_layout(
+        &self,
+        window_id: &WindowId,
+    ) -> (Point<i32, Logical>, Rectangle<i32, Logical>) {
+        let target = self
+            .window_sizes
+            .get(window_id)
+            .copied()
+            .unwrap_or(Size::from((
+                self.config.window_width,
+                self.config.window_height,
+            )));
+        let target_rect = Rectangle::from_size(target);
+        let Some(geometry) = self.window_geometries.get(window_id).copied() else {
+            return (Point::default(), target_rect);
+        };
+        let origin = if let Some(toplevel) = self.toplevels.get(window_id) {
+            let (min_size, max_size) =
+                smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+                    let mut guard = states
+                        .cached_state
+                        .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+                    let current = guard.current();
+                    (current.min_size, current.max_size)
+                });
+            fixed_content_origin(target, geometry, min_size, max_size)
+        } else {
+            Point::from((-geometry.loc.x, -geometry.loc.y))
+        };
+        let visible = Rectangle::new(origin + geometry.loc, geometry.size)
+            .intersection(target_rect)
+            .unwrap_or_else(|| Rectangle::new(Point::default(), Size::from((0, 0))));
+        (origin, visible)
+    }
+
     /// Queue every frame callback owned by a window until the pacing timer
     /// sends `done`. Multiple surfaces can commit within one timer interval;
     /// replacing the existing entry would permanently orphan the older
@@ -345,8 +398,8 @@ impl CoreState {
                 y,
                 time_ms,
             } => {
-                let (x, y) =
-                    surface_pointer_location(x, y, self.window_geometries.get(&window_id).copied());
+                let (content_origin, _) = self.window_content_layout(&window_id);
+                let (x, y) = surface_pointer_location(x, y, content_origin);
                 let grabbed_before = pointer.is_grabbed();
                 if grabbed_before {
                     debug!(
@@ -565,6 +618,24 @@ impl CoreState {
         window_id: &WindowId,
         surface: &WlSurface,
     ) -> Result<host_renderer::FrameStats, RenderError> {
+        let width = self
+            .window_sizes
+            .get(window_id)
+            .map(|s| s.w)
+            .unwrap_or(self.config.window_width);
+        let height = self
+            .window_sizes
+            .get(window_id)
+            .map(|s| s.h)
+            .unwrap_or(self.config.window_height);
+        let (content_origin, content_rect) = self.window_content_layout(window_id);
+        let content_origin = content_origin.to_physical(1);
+        let content_rect = content_rect.to_physical(1);
+        let content_corner_radius = self
+            .window_corner_radii
+            .get(window_id)
+            .copied()
+            .unwrap_or_default();
         let backend = self
             .backend
             .as_mut()
@@ -572,21 +643,11 @@ impl CoreState {
         let request = host_renderer::TreeRenderRequest {
             window_id,
             surface,
-            width: self
-                .window_sizes
-                .get(window_id)
-                .map(|s| s.w)
-                .unwrap_or(self.config.window_width),
-            height: self
-                .window_sizes
-                .get(window_id)
-                .map(|s| s.h)
-                .unwrap_or(self.config.window_height),
-            content_origin: self
-                .window_geometries
-                .get(window_id)
-                .map(|geometry| Point::from((-geometry.loc.x, -geometry.loc.y)))
-                .unwrap_or_default(),
+            width,
+            height,
+            content_origin,
+            content_rect,
+            content_corner_radius,
         };
         backend.render_tree(&request)
     }
@@ -799,9 +860,14 @@ impl CoreState {
         handle: host_renderer::SurfaceHandle,
         width: i32,
         height: i32,
+        content_corner_radius: i32,
     ) {
         let width = width.max(1);
         let height = height.max(1);
+        self.window_corner_radii.insert(
+            window_id.clone(),
+            content_corner_radius.clamp(0, width.min(height) / 2),
+        );
         let actual_size = Size::from((width, height));
         let size_changed =
             self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
@@ -976,6 +1042,7 @@ impl CoreState {
         self.toplevels.remove(window_id);
         self.window_to_client.remove(window_id);
         self.window_sizes.remove(window_id);
+        self.window_corner_radii.remove(window_id);
         self.window_geometries.remove(window_id);
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
@@ -1619,9 +1686,10 @@ impl CoreState {
 #[cfg(test)]
 mod tests {
     use super::{
-        constrain_configure_size, should_focus_on_pointer_press, surface_pointer_location,
+        constrain_configure_size, fixed_content_origin, should_focus_on_pointer_press,
+        surface_pointer_location,
     };
-    use smithay::utils::{Logical, Rectangle, Size};
+    use smithay::utils::{Logical, Point, Rectangle, Size};
 
     #[test]
     fn ungrabbed_press_focuses_before_button_delivery() {
@@ -1637,12 +1705,33 @@ mod tests {
 
     #[test]
     fn container_pointer_is_translated_into_xdg_surface_coordinates() {
-        let geometry = Rectangle::<i32, Logical>::new((25, 25).into(), (1808, 1020).into());
+        let origin = Point::<i32, Logical>::from((-25, -25));
+        assert_eq!(surface_pointer_location(0.0, 0.0, origin), (25.0, 25.0));
         assert_eq!(
-            surface_pointer_location(0.0, 0.0, Some(geometry)),
-            (25.0, 25.0)
+            surface_pointer_location(100.0, 200.0, Point::default()),
+            (100.0, 200.0)
         );
-        assert_eq!(surface_pointer_location(100.0, 200.0, None), (100.0, 200.0));
+    }
+
+    #[test]
+    fn fixed_content_is_centered_inside_pico_floor_and_input_is_inverse() {
+        let target = Size::<i32, Logical>::from((640, 360));
+        let geometry = Rectangle::<i32, Logical>::new((10, 10).into(), (539, 152).into());
+        let fixed = Size::<i32, Logical>::from((539, 152));
+        let origin = fixed_content_origin(target, geometry, fixed, fixed);
+
+        assert_eq!(origin, Point::from((40, 94)));
+        assert_eq!(surface_pointer_location(50.0, 104.0, origin), (10.0, 10.0));
+    }
+
+    #[test]
+    fn resizable_content_keeps_top_left_geometry_crop_during_reflow() {
+        let target = Size::<i32, Logical>::from((1200, 800));
+        let geometry = Rectangle::<i32, Logical>::new((26, 23).into(), (900, 600).into());
+        let origin =
+            fixed_content_origin(target, geometry, Size::from((122, 65)), Size::from((0, 0)));
+
+        assert_eq!(origin, Point::from((-26, -23)));
     }
 
     #[test]

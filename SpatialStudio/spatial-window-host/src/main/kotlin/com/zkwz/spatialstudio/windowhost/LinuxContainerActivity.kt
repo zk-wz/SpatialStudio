@@ -69,6 +69,8 @@ class LinuxContainerActivity : ComponentActivity() {
         val id = WindowId(windowIdRaw)
         val transparentEdgePx = bundle?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0)
             ?.coerceAtLeast(0) ?: 0
+        val contentCornerRadiusPx = bundle?.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0)
+            ?.coerceAtLeast(0) ?: 0
         windowId = id
         windowHost(this).registry.onContainerOpened(id)
         picoWindowSizing = PicoWindowSizing(
@@ -154,7 +156,13 @@ class LinuxContainerActivity : ComponentActivity() {
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
                     holder.surface?.let {
-                        surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(id, it, width, height)
+                        surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(
+                            id,
+                            it,
+                            width,
+                            height,
+                            contentCornerRadiusPx,
+                        )
                     }
                 }
 
@@ -279,6 +287,7 @@ class LinuxContainerActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         val id = windowId ?: return
         if (hasFocus) {
+            picoWindowSizing?.onContainerInteractive()
             surfaceSink(this)?.onFocus(id, true)
             offerAndroidClipboard()
         } else {

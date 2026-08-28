@@ -9,7 +9,8 @@ use crate::egl::EglInitError;
 use crate::linear;
 use crate::readback;
 use crate::tree::{
-    self, full_damage, L1ImportRenderer, L1TextureCache, TreeRenderRequest, TreeUploadStats,
+    self, full_damage, rounded_corner_cutouts, L1ImportRenderer, L1TextureCache, TreeRenderRequest,
+    TreeUploadStats,
 };
 use crate::window::{SurfaceHandle, TargetError, WindowTarget};
 use buffer_bridge::{BufferPath, FormatInfo};
@@ -441,6 +442,11 @@ impl RenderBackend for EglBackend {
                 &damage_phys,
             )
             .map_err(RenderError::Render)?;
+            let corner_cutouts =
+                rounded_corner_cutouts(request.content_rect, request.content_corner_radius);
+            frame
+                .clear(Color32F::TRANSPARENT, &corner_cutouts)
+                .map_err(RenderError::Render)?;
             let _ = frame.finish();
             draw_ms += t_draw.elapsed().as_millis() as u64;
             drop(elements);

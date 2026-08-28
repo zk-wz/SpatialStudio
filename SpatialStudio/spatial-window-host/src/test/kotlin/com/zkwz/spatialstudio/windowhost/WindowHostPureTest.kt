@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -232,6 +233,15 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun childWindowFrameDerivesSmallerSymmetricContentRadius() {
+        val frame = ChildWindowFrameConfig(transparentEdgeDp = 12)
+        assertEquals(24, frame.edgePx(2f))
+        assertEquals(16, frame.contentCornerRadiusPx(2f))
+        assertEquals(0, ChildWindowFrameConfig(0).contentCornerRadiusPx(2f))
+        assertEquals(0, ChildWindowFrameConfig(32).contentCornerRadiusPx(2f))
+    }
+
+    @Test
     fun windowSizingClampsInitialAndNormalizesUnspecifiedConstraints() {
         val sizing = LinuxWindowSizing(300, 5000).normalized()
         assertEquals(PICO_PLANAR_MIN_WIDTH, sizing.width)
@@ -243,6 +253,7 @@ class WindowHostPureTest {
     @Test
     fun fixedWindowSizingKeepsEqualBounds() {
         val sizing = LinuxWindowSizing(800, 600, 800, 600, 800, 600).normalized()
+        assertTrue(sizing.isFullyFixed)
         assertEquals(800, sizing.width)
         assertEquals(600, sizing.height)
         assertEquals(800, sizing.minWidth)
@@ -266,6 +277,15 @@ class WindowHostPureTest {
         assertEquals(PICO_PLANAR_MIN_HEIGHT, sizing.minHeight)
         assertEquals(sizing.minWidth, sizing.maxWidth)
         assertEquals(sizing.minHeight, sizing.maxHeight)
+        assertTrue(sizing.isFullyFixed)
+    }
+
+    @Test
+    fun unconstrainedWindowRemainsResizable() {
+        val sizing = LinuxWindowSizing(900, 600, 122, 65, 0, 0).normalized()
+        assertFalse(sizing.isFullyFixed)
+        assertEquals(PICO_PLANAR_MAX_WIDTH, sizing.maxWidth)
+        assertEquals(PICO_PLANAR_MAX_HEIGHT, sizing.maxHeight)
     }
 
     @Test

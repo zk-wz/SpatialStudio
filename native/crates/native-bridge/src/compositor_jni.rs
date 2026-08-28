@@ -474,7 +474,8 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
-/// nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int): Long
+/// nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int,
+/// contentCornerRadiusPx: Int): Long
 /// Returns the SurfaceHandle (or 0 on failure).
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSurfaceReady(
@@ -484,6 +485,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     surface: JObject,
     width: jint,
     height: jint,
+    content_corner_radius: jint,
 ) -> jlong {
     let Some(window_id) = parse_window_id(&mut env, &window_id) else {
         return 0;
@@ -500,6 +502,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
             handle,
             width,
             height,
+            content_corner_radius,
         });
         handle.0 as jlong
     } else {
