@@ -102,6 +102,45 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/bin/imv "$FILE_PATH"
 ```
 
+## Thunar 文件管理器
+
+打开持久 Linux home：
+
+```bash
+./scripts/launch-guest-app-linux.sh \
+  /usr/local/bin/thunar /home/spatialdesktop
+```
+
+直接打开测试用例目录：
+
+```bash
+./scripts/launch-guest-app-linux.sh \
+  /usr/local/bin/thunar /home/spatialdesktop/SpatialStudioTestCases
+```
+
+Thunar 当前保证 Linux home/rootfs 内的基础文件操作；未安装 `gvfs`/`tumbler`，因此不承诺
+回收站、远程文件系统、可移动设备挂载或缩略图服务。
+
+## Mousepad 文本编辑器
+
+打开空白轻量级窗口编辑器：
+
+```bash
+./scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad
+```
+
+复制并打开 UTF-8 测试文本：
+
+```bash
+export LOCAL_PATH='test-cases/text/utf8-sample.txt'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+./scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad "$FILE_PATH"
+```
+
+未安装可选 `gspell` 插件，因此不承诺拼写检查；UTF-8 中英文打开、编辑和保存已在 Debug
+真机验证。
+
 ## LibreOffice
 
 使用 Calc 新建空白表格：

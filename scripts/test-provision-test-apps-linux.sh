@@ -17,7 +17,7 @@ if [[ "${SPATIAL_FAKE_ADB:-0}" == 1 ]]; then
             'status=ready' \
             'exit_code=0' \
             'detail=fake device result' \
-            'provision_version=1'
+            'provision_version=4'
     elif [[ "$joined" == *" exec-out run-as "*" cat files/linux/home/.spatialstudio-test-apps/provision-"* ]]; then
         echo '[test-apps] fake log'
     elif [[ "$joined" == *" push "* ]]; then
@@ -42,6 +42,11 @@ export SERIAL=fake-device
 
 "$SCRIPT_DIR/provision-test-apps-linux.sh" device >"$tmp_dir/output.log"
 
+grep -q '^readonly PROVISION_VERSION=4$' "$SCRIPT_DIR/assets/provision-test-apps-guest.sh"
+grep -q '^[[:space:]]*thunar$' "$SCRIPT_DIR/assets/provision-test-apps-guest.sh"
+grep -q '^[[:space:]]*mousepad$' "$SCRIPT_DIR/assets/provision-test-apps-guest.sh"
+grep -q '\[\[ -x /usr/local/bin/thunar \]\]' "$SCRIPT_DIR/assets/provision-test-apps-guest.sh"
+grep -q '\[\[ -x /usr/local/bin/mousepad \]\]' "$SCRIPT_DIR/assets/provision-test-apps-guest.sh"
 grep -q -- '-a com.zkwz.spatialstudio.action.service.LAUNCH_ROOT_ARGV' "$SPATIAL_FAKE_ADB_LOG"
 grep -Fq -- '--esa argv /usr/bin/bash\,/home/spatialdesktop/.spatialstudio-test-apps/provision.sh\,device\,' \
     "$SPATIAL_FAKE_ADB_LOG"

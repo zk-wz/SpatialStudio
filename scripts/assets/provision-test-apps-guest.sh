@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 
 readonly SCHEMA_VERSION=1
-readonly PROVISION_VERSION=2
+readonly PROVISION_VERSION=4
 readonly MODE="${1:-}"
 readonly REQUEST_ID="${2:-manual}"
 readonly STATE_DIR=/var/lib/spatialstudio/test-apps
@@ -14,11 +14,13 @@ readonly RESULT_FILE="$WORK_DIR/result-$REQUEST_ID.env"
 readonly LOG_FILE="$WORK_DIR/provision-$REQUEST_ID.log"
 readonly MARKER_FILE="$STATE_DIR/provision-v${PROVISION_VERSION}-${MODE}.marker"
 readonly PACMAN_CONFIG=/run/spatialstudio/test-apps-pacman.conf
-readonly LO_PRIVATE_BIN=/usr/local/lib/spatialstudio-libreoffice
+readonly GUI_COMPAT_BIN=/usr/local/lib/spatialstudio-gui-compat
 readonly PACKAGES=(
     mpv
     imv
     chromium
+    thunar
+    mousepad
     libreoffice-fresh
     libreoffice-fresh-zh-cn
     gtk3
@@ -101,11 +103,16 @@ ensure_keyring() {
     pacman-key --populate archlinuxarm
 }
 
-install_libo_compatibility() {
-    mkdir -p "$LO_PRIVATE_BIN" /usr/local/bin
-    cat >"$LO_PRIVATE_BIN/bwrap" <<'EOF'
+install_gui_compatibility() {
+    mkdir -p "$GUI_COMPAT_BIN" /usr/local/bin
+    if ! grep -Eq '^[0-9a-f]{32}$' /etc/machine-id 2>/dev/null; then
+        dbus-uuidgen > /etc/machine-id
+    fi
+    chmod 0444 /etc/machine-id
+
+    cat >"$GUI_COMPAT_BIN/bwrap" <<'EOF'
 #!/usr/bin/env bash
-# SpatialStudio test-only Glycin compatibility shim. Android/PRoot cannot
+# SpatialStudio optional-app Glycin compatibility shim. Android/PRoot cannot
 # create Glycin 2.1's nested namespace. Never execute an arbitrary command.
 set -euo pipefail
 while (($#)); do
@@ -121,14 +128,36 @@ done
 echo "SpatialStudio Glycin shim rejected bwrap argv" >&2
 exit 126
 EOF
-    chmod 0755 "$LO_PRIVATE_BIN/bwrap"
+    chmod 0755 "$GUI_COMPAT_BIN/bwrap"
+
+    cat >/usr/local/bin/thunar <<'EOF'
+#!/usr/bin/env bash
+# Thunar needs a session bus for Xfconf. Keep it scoped to this optional app,
+# and expose only the allowlisted Glycin loader shim through PATH.
+set -euo pipefail
+export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
+export GDK_BACKEND="${GDK_BACKEND:-wayland}"
+exec dbus-run-session -- /usr/bin/thunar "$@"
+EOF
+    chmod 0755 /usr/local/bin/thunar
+
+    cat >/usr/local/bin/mousepad <<'EOF'
+#!/usr/bin/env bash
+# Mousepad persists settings through dconf and GTK loads icons through Glycin.
+# Give it a scoped session bus and only the allowlisted loader shim in PATH.
+set -euo pipefail
+export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
+export GDK_BACKEND="${GDK_BACKEND:-wayland}"
+exec dbus-run-session -- /usr/bin/mousepad "$@"
+EOF
+    chmod 0755 /usr/local/bin/mousepad
 
     cat >/usr/local/bin/libreoffice <<'EOF'
 #!/usr/bin/env bash
 # SpatialStudio test-only LibreOffice launcher. It bypasses oosplash because
 # Android SELinux denies its /proc/version read, and retries soffice exit 81.
 set -u
-export PATH="/usr/local/lib/spatialstudio-libreoffice:${PATH:-/usr/local/bin:/usr/bin}"
+export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
 export GDK_BACKEND="${GDK_BACKEND:-wayland}"
 export SAL_USE_VCLPLUGIN="${SAL_USE_VCLPLUGIN:-gtk3}"
 case "${0##*/}" in
@@ -194,12 +223,17 @@ ready() {
     [[ -x /usr/bin/mpv ]] || return 1
     [[ -x /usr/bin/imv ]] || return 1
     [[ -x /usr/bin/chromium ]] || return 1
+    [[ -x /usr/bin/thunar ]] || return 1
+    [[ -x /usr/bin/mousepad ]] || return 1
     [[ -x /usr/lib/libreoffice/program/soffice.bin ]] || return 1
     [[ -x /usr/local/bin/mpv ]] || return 1
+    [[ -x /usr/local/bin/thunar ]] || return 1
+    [[ -x /usr/local/bin/mousepad ]] || return 1
     [[ -x /usr/local/bin/localc ]] || return 1
     [[ -x /usr/local/bin/loimpress ]] || return 1
     [[ -x /usr/local/bin/lowriter ]] || return 1
-    [[ -x "$LO_PRIVATE_BIN/bwrap" ]] || return 1
+    [[ -x "$GUI_COMPAT_BIN/bwrap" ]] || return 1
+    grep -Eq '^[0-9a-f]{32}$' /etc/machine-id || return 1
     return 0
 }
 
@@ -227,7 +261,7 @@ if grep -q '^#zh_CN.UTF-8 UTF-8' /etc/locale.gen; then
     sed -i 's/^#zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen
 fi
 locale-gen
-install_libo_compatibility
+install_gui_compatibility
 install_runtime_configs
 
 {

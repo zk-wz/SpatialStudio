@@ -2,16 +2,28 @@
   "schemaVersion": 1,
   "apps": [
     {
-      "appId": "org.gnome.TextEditor",
-      "desktopId": "org.gnome.TextEditor.desktop",
-      "packageName": "gnome-text-editor",
-      "name": "文本编辑器",
-      "comment": "GTK 4 Wayland 文本编辑器",
-      "icon": "org.gnome.TextEditor",
+      "appId": "org.xfce.mousepad",
+      "desktopId": "org.xfce.mousepad.desktop",
+      "packageName": "mousepad",
+      "name": "Mousepad 文本编辑器",
+      "comment": "轻量级 GTK 3 Wayland 文本编辑器",
+      "icon": "org.xfce.mousepad",
       "categories": ["Office", "TextEditor"],
       "backend": "native-wayland",
-      "validation": "unverified",
-      "execOverride": ["/usr/bin/gnome-text-editor"]
+      "validation": "verified",
+      "execOverride": ["/usr/local/bin/mousepad"]
+    },
+    {
+      "appId": "thunar",
+      "desktopId": "thunar.desktop",
+      "packageName": "thunar",
+      "name": "Thunar 文件管理器",
+      "comment": "轻量级 GTK 3 Wayland 文件管理器",
+      "icon": "org.xfce.thunar",
+      "categories": ["System", "FileManager"],
+      "backend": "native-wayland",
+      "validation": "verified",
+      "execOverride": ["/usr/local/bin/thunar", "/home/spatialdesktop"]
     },
     {
       "appId": "mpv",

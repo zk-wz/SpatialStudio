@@ -1,0 +1,191 @@
+package com.zkwz.spatialstudio.supervisor
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.net.Uri
+import android.os.Binder
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import com.zkwz.spatialstudio.platform.SpatialApplication
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.windowhost.DebugLinuxWindowCapture
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Debug-only, shell-controlled entry point for deterministic device evidence capture. */
+class DeviceDebugProvider : ContentProvider() {
+    override fun onCreate(): Boolean = true
+
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
+        enforceShellCaller()
+        val requestId = requireRequestId(extras?.getString(EXTRA_REQUEST_ID))
+        val result = resultFile(requestId)
+        result.delete()
+        when (method) {
+            METHOD_LIST_WINDOWS -> listWindows(requestId, result)
+            METHOD_CAPTURE_WINDOW -> {
+                val windowId = requireWindowId(extras?.getString(EXTRA_WINDOW_ID))
+                captureWindow(requestId, windowId, result)
+            }
+            else -> throw IllegalArgumentException("unsupported debug method: $method")
+        }
+        return Bundle().apply {
+            putBoolean("accepted", true)
+            putString("result_path", relativePath(result))
+        }
+    }
+
+    private fun listWindows(requestId: String, result: File) {
+        Handler(Looper.getMainLooper()).post {
+            val app = requireContext().applicationContext as SpatialApplication
+            val windows = DebugLinuxWindowCapture.targets(app.graph.windowHost)
+            writeResultAsync(
+                result,
+                JSONObject()
+                    .put("schemaVersion", SCHEMA_VERSION)
+                    .put("operation", METHOD_LIST_WINDOWS)
+                    .put("requestId", requestId)
+                    .put("result", "ok")
+                    .put("pid", Process.myPid())
+                    .put(
+                        "windows",
+                        JSONArray().apply {
+                            windows.forEach { window ->
+                                put(
+                                    JSONObject()
+                                        .put("windowId", window.windowId)
+                                        .put("title", window.title)
+                                        .put("appId", window.appId)
+                                        .put("state", window.state)
+                                        .put("visibility", window.visibility)
+                                        .put("width", window.width)
+                                        .put("height", window.height)
+                                        .put("surfaceValid", window.surfaceValid),
+                                )
+                            }
+                        },
+                    ),
+            )
+        }
+    }
+
+    private fun captureWindow(requestId: String, windowId: String, result: File) {
+        Handler(Looper.getMainLooper()).post {
+            val app = requireContext().applicationContext as SpatialApplication
+            val target = DebugLinuxWindowCapture.targets(app.graph.windowHost)
+                .firstOrNull { it.windowId == windowId }
+            if (target == null || !target.surfaceValid) {
+                writeErrorAsync(result, requestId, windowId, "target_unavailable")
+                return@post
+            }
+            val started = DebugLinuxWindowCapture.capture(
+                requireContext().applicationContext,
+                app.graph.windowHost,
+                WindowId(windowId),
+                requestId,
+            ) { output ->
+                if (output == null) {
+                    writeErrorAsync(result, requestId, windowId, "pixel_copy_failed")
+                } else {
+                    writeResultAsync(
+                        result,
+                        JSONObject()
+                            .put("schemaVersion", SCHEMA_VERSION)
+                            .put("operation", METHOD_CAPTURE_WINDOW)
+                            .put("requestId", requestId)
+                            .put("result", "ok")
+                            .put("pid", Process.myPid())
+                            .put("windowId", windowId)
+                            .put("width", target.width)
+                            .put("height", target.height)
+                            .put("relativePath", relativePath(output)),
+                    )
+                }
+            }
+            if (!started) writeErrorAsync(result, requestId, windowId, "capture_not_started")
+        }
+    }
+
+    private fun writeErrorAsync(result: File, requestId: String, windowId: String, detail: String) {
+        writeResultAsync(
+            result,
+            JSONObject()
+                .put("schemaVersion", SCHEMA_VERSION)
+                .put("operation", METHOD_CAPTURE_WINDOW)
+                .put("requestId", requestId)
+                .put("result", "error")
+                .put("pid", Process.myPid())
+                .put("windowId", windowId)
+                .put("detail", detail),
+        )
+    }
+
+    private fun writeResultAsync(result: File, body: JSONObject) {
+        Thread({
+            runCatching {
+                val directory = result.parentFile ?: error("result directory missing")
+                check(directory.exists() || directory.mkdirs())
+                val temporary = File(directory, "${result.name}.tmp")
+                temporary.writeText(body.toString(), Charsets.UTF_8)
+                check(temporary.renameTo(result))
+            }
+        }, "device-debug-result").start()
+    }
+
+    private fun resultFile(requestId: String): File =
+        File(requireContext().cacheDir, "device-debug/$requestId.json")
+
+    private fun relativePath(file: File): String =
+        file.relativeTo(requireContext().dataDir).invariantSeparatorsPath
+
+    private fun enforceShellCaller() {
+        val uid = Binder.getCallingUid()
+        if (uid != ROOT_UID && uid != SHELL_UID) {
+            throw SecurityException("device debug provider is restricted to adb shell")
+        }
+    }
+
+    private fun requireRequestId(value: String?): String {
+        require(value != null && value.matches(SAFE_ID)) { "invalid request_id" }
+        return value
+    }
+
+    private fun requireWindowId(value: String?): String {
+        require(value != null && value.matches(WINDOW_ID)) { "invalid window_id" }
+        return value
+    }
+
+    override fun query(
+        uri: Uri,
+        projection: Array<out String>?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+        sortOrder: String?,
+    ): Cursor? = null
+
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+    override fun update(
+        uri: Uri,
+        values: ContentValues?,
+        selection: String?,
+        selectionArgs: Array<out String>?,
+    ): Int = 0
+
+    companion object {
+        private const val SCHEMA_VERSION = 1
+        private const val ROOT_UID = 0
+        private const val SHELL_UID = 2000
+        private const val EXTRA_REQUEST_ID = "request_id"
+        private const val EXTRA_WINDOW_ID = "window_id"
+        private const val METHOD_LIST_WINDOWS = "list-windows"
+        private const val METHOD_CAPTURE_WINDOW = "capture-window"
+        private val SAFE_ID = Regex("[A-Za-z0-9._-]{1,96}")
+        private val WINDOW_ID = Regex("win-[a-f0-9-]{36}")
+    }
+}

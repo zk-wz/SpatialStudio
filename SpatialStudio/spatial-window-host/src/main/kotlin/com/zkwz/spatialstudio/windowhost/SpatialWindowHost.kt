@@ -133,6 +133,17 @@ class SpatialWindowHost(
         return surface
     }
 
+    internal fun linuxSurfacesForDebug(): Map<WindowId, SurfaceView> = buildMap {
+        linuxSurfaces.forEach { (windowId, reference) ->
+            val surface = reference.get()
+            if (surface == null) {
+                linuxSurfaces.remove(windowId, reference)
+            } else {
+                put(windowId, surface)
+            }
+        }
+    }
+
     /** Opens a product host-decoded media window over a private app-files-relative source. */
     fun openMediaPlayer(mediaPath: String, title: String): WindowId {
         val windowId = Ids.newWindowId()

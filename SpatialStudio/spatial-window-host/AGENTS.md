@@ -24,6 +24,9 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   `ImageReader` 验证无窗口 Codec2/BufferQueue 基线，不得注册或打开 PICO
   WindowContainer，也不得把结果写成空间出图证据；重复 start、配置失败和 Service
   销毁都必须释放 player、ImageReader、wake lock 与前台通知。
+- Debug Linux 窗口截图只枚举当前 `linuxSurfaces` 中仍存活且 Surface 有效的目标，结果使用
+  `window_capture_result` 与唯一 request ID；PNG 只进入 app cache 和本轮 `tmp/`，不能把
+  PixelCopy 扩大为 PICO Shared Space 最终目视证据。
 - Debug `DevProbeReceiver` 的
   `RESTORE_WINDOW` 只调用 PICO SDK 的 tagged-container restore，用于区分系统容器
   最小化/失焦与 guest/Wayland 无响应；不得循环调用或作为强抢其它应用焦点的策略。

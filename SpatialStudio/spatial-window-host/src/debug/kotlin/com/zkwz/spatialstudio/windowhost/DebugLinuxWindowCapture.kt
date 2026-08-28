@@ -12,8 +12,36 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.io.File
 
+data class DebugLinuxWindowTarget(
+    val windowId: String,
+    val title: String,
+    val appId: String,
+    val state: String,
+    val visibility: Int,
+    val width: Int,
+    val height: Int,
+    val surfaceValid: Boolean,
+)
+
 /** Debug-only capture of the actual Linux SurfaceView pixels. */
 object DebugLinuxWindowCapture {
+    fun targets(host: SpatialWindowHost): List<DebugLinuxWindowTarget> {
+        val records = host.registry.windows.value
+        return host.linuxSurfacesForDebug().map { (windowId, surface) ->
+            val record = records[windowId]
+            DebugLinuxWindowTarget(
+                windowId = windowId.raw,
+                title = record?.title.orEmpty(),
+                appId = record?.appId.orEmpty(),
+                state = record?.state?.name ?: "UNREGISTERED",
+                visibility = record?.visibility ?: -1,
+                width = surface.width,
+                height = surface.height,
+                surfaceValid = surface.width > 0 && surface.height > 0 && surface.holder.surface.isValid,
+            )
+        }.sortedWith(compareBy({ it.title.lowercase() }, { it.windowId }))
+    }
+
     fun capture(
         context: Context,
         host: SpatialWindowHost,
@@ -75,7 +103,7 @@ object DebugLinuxWindowCapture {
         StructuredLog.event(
             if (output != null) LogLevel.INFO else LogLevel.WARN,
             Component.WINDOW_HOST,
-                    Events.SURFACE_CHANGED,
+            Events.WINDOW_CAPTURE_RESULT,
             windowId = windowId.raw,
             result = result,
             fields = mapOf(

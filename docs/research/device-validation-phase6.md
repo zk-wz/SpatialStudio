@@ -1524,6 +1524,98 @@
   主 Activity 因 Bilibili/PICO Connect 取得前台而处于 stopped，设备/宿主 PixelCopy 副本
   也暂留在 gitignored cache/`tmp/window-validation/`，未清 rootfs 或 Linux home。
 
+## Thunar 文件管理器安装与基础功能验证（2026-08-29）
+
+### 失败现象与排查路径
+
+- B3110 Debug `PB331XPGL6150039G` 首次通过可选软件配方执行完整签名
+  `pacman -Syu --needed thunar`；事务新增 11 包，下载 3.16 MiB、安装 22.44 MiB，
+  `thunar 4.20.9-1`、`/usr/bin/thunar` 和三份 desktop entry 均存在。直接启动却在
+  302 ms 后以 SIGABRT 退出，证明“包已安装”不等于应用可用。
+- session output 首先报告零字节 `/etc/machine-id` 令 Xfconf 无法启动；随后 GTK3
+  加载 Adwaita SVG 图标时，Glycin 2.1.5 再次尝试 Android/PRoot 不支持的 bwrap
+  嵌套 namespace，命中 `ensure_surface_for_gicon` 断言。该失败与 LibreOffice 预检
+  的 Glycin 根因相同，但不能靠全局关闭任意程序隔离绕过。
+
+### 修复
+
+- 可选软件配方 v3 只在 machine-id 无效时生成 32 位十六进制 ID；Thunar 通过
+  `/usr/local/bin/thunar` 启动独立 `dbus-run-session`，Xfconf 与 a11y service 均在
+  该 session 内成功激活，不把完整 desktop bus 变成 PRoot 常驻依赖。
+- LibreOffice 私有 Glycin wrapper 收敛为可选 GUI 软件共用目录；bwrap allowlist 仍只
+  接受 `/usr/lib/glycin-loaders/*` 与 `/usr/bin/true`，未知 argv 返回 126。该降隔离
+  兼容层仍只由显式测试软件部署产生，不进入 APK guest-base。
+
+### 已验证
+
+- 修复后 `/usr/local/bin/thunar /home/spatialdesktop/SpatialStudioTestCases` 创建新的
+  `xdg_toplevel` 与 PICO `WindowContainer`：窗口
+  `win-f1ed2851-b4e3-449b-af0c-954587f9d215`，首内容 640×517，app-id `thunar`。
+  Debug PixelCopy 得到实际 640×517 RGBA PNG，SHA-256
+  `99fd8433b776049988aed8ab3e287f88bca6f2f68a1e5e28917205c80b6edb50`；画面清楚显示
+  `documents/images/presentations/spreadsheets/videos` 五个真实目录，不是空白占位窗。
+- 通过目标窗口 Wayland 键盘输入执行“新建文件夹”，Thunar 产生父子窗口并在持久 Linux
+  home 中真实创建目录；第二次 PixelCopy SHA-256 为
+  `80edbf9827b7f2cce4083be2d21870307d5a175a7fb8fe48c5ef903ea6eb59ba`，画面与文件系统
+  同时出现新目录。ADB 往返慢于键盘 repeat delay，测试名被重复为
+  `ppprrrooobbeee`，这是注入器时序而非 Thunar 数据错误；该精确临时目录随后已删除。
+- 同 rootfs AArch64 QEMU/PRoot v3 配方同样安装 11 包；headless Weston 下 Thunar 与
+  既有 mpv/imv/LibreOffice/Chromium 五项均实际请求 `xdg_toplevel`。host fake-adb
+  部署回归、脚本语法和 marker/binary 后置条件通过。
+
+### 未证明 / 产品边界
+
+- 未安装 `gvfs`、`tumbler`、udisks 或完整 Xfce session，因此本轮只承诺 Linux
+  home/rootfs 内的浏览和基础文件操作；回收站、远程文件系统、可移动设备挂载与缩略图
+  服务仍明确不支持。自动 PixelCopy 不替代头显内字体大小、手柄点选与长时使用目视。
+- 本轮没有运行 Release；Debug 同签名、rootfs/home 均未重置。安装后的 Thunar 包、
+  wrapper 与 machine-id 保留，测试目录已经清理。
+
+## Mousepad 文本编辑器安装与编辑保存验证（2026-08-29）
+
+### 失败现象与排查路径
+
+- B3110 Debug `PB331XPGL6150039G` 通过可选软件配方 v4 执行完整签名 Syu；新增
+  `gtksourceview4 4.8.4-2` 与 `mousepad 0.7.0-1`，下载 1.29 MiB、安装 9.90 MiB。
+  首次直接执行 `/usr/bin/mousepad` 在 388 ms 后以 SIGABRT 退出，未产生可用窗口。
+- session output 同时给出 dconf 无法在无 X11 `DISPLAY` 时自动启动 D-Bus，以及 GTK
+  加载 Adwaita SVG 时 Glycin 2.1.5 的 bwrap loader 退出、命中
+  `ensure_surface_for_gicon` 断言。另有缺少可选 `gspell` 的提示，但它不是本次崩溃根因。
+
+### 修复
+
+- `/usr/local/bin/mousepad` 只为该进程启动 `dbus-run-session`，强制原生 Wayland，并在
+  PATH 前端复用可选 GUI 软件的 Glycin allowlist shim；shim 仍只执行
+  `/usr/lib/glycin-loaders/*` 或 `/usr/bin/true`，未知命令拒绝。配方 ready 条件同时核验
+  正式二进制与 wrapper，不允许只有启动脚本没有真实包。
+
+### 已验证
+
+- 修复后 `/usr/local/bin/mousepad .../text/mousepad-ui-probe.txt` 创建 app-id
+  `org.xfce.mousepad` 的 `xdg_toplevel` 与新 PICO `WindowContainer`：窗口
+  `win-9f32b255-44b7-4951-9d0b-acb5b58c5ee4`，内容 640×517。首张 Debug Surface
+  PixelCopy SHA-256 为 `53512e4403d24b738bf71066014703390ee60fb3d2f0b18221ab4296da671fd2`，
+  清楚显示三行 UTF-8 中英文与数字，证明不是空壳窗口。
+- 通过目标窗口 Wayland 指针/键盘输入定位文末、换行、输入 `x` 并执行保存；受 ADB
+  往返慢于 repeat delay 影响实际写入 `xxx`。持久 Linux home 文件 SHA-256 从
+  `77cf45e4a4eda65208f37a85251b865fbec3ed7867509863094211eea4644b2f` 变为
+  `9b932ee25e89921eff863f02360d0110c76274bc78c400fa4969d76cbe39e831`，文件尾与第二张
+  PixelCopy 均显示 `xxx`；第二张 PNG SHA-256 为
+  `f476dbf48214e79891a3c96d4ec0890d06fdbcda6c842db69ccfe36c25c94661`。这同时证明
+  窗口输入、GtkSourceView 编辑和真实文件保存，不只是应用进程存活。
+- 同 rootfs AArch64 QEMU/PRoot v4 配方安装同版本两包；headless Weston 下 Mousepad 与
+  mpv/imv/Thunar/LibreOffice/Chromium 六项均实际请求 `xdg_toplevel`。设备重复部署返回
+  `already-ready`，随后默认 Debug smoke 17.7 秒全绿，rootfs 保持 `20260815` 且 smoke
+  期间没有运行 pacman Syu；host fake-adb、脚本语法与 `:app-catalog:test` 也通过。
+
+### 未证明 / 产品边界
+
+- 未安装可选 `gspell`，因此拼写检查插件不在承诺范围；本轮也未做超大文本、编码转换、
+  多标签长时使用或头显内字体/手柄目视。测试副本随后删除，原始 UTF-8 样例未修改。
+- 本轮没有运行 Release；Debug 同签名安装未清 app 数据、rootfs 或 Linux home。Release
+  仍需用户构建安装并运行静态 smoke，自动化只断言无 probe receiver、非
+  `DEBUGGABLE`，不会覆盖 Mousepad 的头显目视和实体输入体验。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

@@ -20,6 +20,8 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 
 ## 约定
 - 全工程唯一 `System.loadLibrary("spatial_native")` 位点（`NativeBridge`）；`RuntimeProbeReceiver` 位于 **debug 源集**。
+- Debug `DeviceDebugProvider` 只允许 root/ADB shell 调用，用于列出当前进程内仍持有有效
+  Surface 的 Linux 窗口并触发一次 PixelCopy；release 物理不存在，不得扩展为产品 IPC。
 - UI 状态源：`rootfsManager.snapshot` 单快照 + registry/supervisor StateFlow。
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope

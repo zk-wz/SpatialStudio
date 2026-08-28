@@ -40,6 +40,19 @@
 
 ## 近期决策
 
+- **Thunar 基础文件管理（2026-08-29）**：可选软件配方 v3 已在 B3110 Debug 完成
+  `thunar 4.20.9-1` 完整签名安装。首次直接启动暴露零字节 machine-id 与 Glycin/bwrap
+  两个确定性阻断；现以应用私有 session D-Bus 和仅允许官方 Glycin loader 的受控 wrapper
+  修复。真机 PixelCopy 已显示五个测试目录，目标窗口输入真实创建目录；本地 AArch64
+  headless Weston 也取得 `xdg_toplevel`。当前只承诺 Linux home/rootfs 基础操作，不承诺
+  gvfs 回收站、远程文件系统、挂载或缩略图。
+
+- **Mousepad 轻量文本编辑（2026-08-29）**：可选软件配方 v4 新增 `mousepad 0.7.0-1`；
+  直接启动复现无 session D-Bus 与 Glycin/bwrap SIGABRT，现通过应用私有 wrapper 复用
+  allowlist loader shim。B3110 Debug 已以实际 Surface PixelCopy 证明 UTF-8 中英文窗口，
+  并通过目标窗口输入、保存及持久文件 SHA-256 变化完成编辑闭环；可选拼写插件、Release
+  与头显目视仍未证明。
+
 - **后台无窗口 Codec2 基线收口（2026-08-29）**：Debug-only
   `BackgroundVideoBenchmarkService` 仅用 Android `MediaPlayer` + PRIVATE `ImageReader`
   建立不创建 PICO 窗口的单/多路基线；重复 start、无效配置和 setup 失败的资源

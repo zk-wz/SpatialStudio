@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spatial Device Debug"
+  short_description: "诊断 SpatialStudio 真机窗口并抓取实际 Surface 画面"
+  default_prompt: "使用 $spatial-device-debug 列出当前真机窗口，抓取目标 Surface 并分析画面。"

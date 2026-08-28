@@ -37,6 +37,7 @@ object Events {
     const val CONTAINER_CLOSED = "container_closed"
     const val SURFACE_CREATED = "surface_created"
     const val SURFACE_CHANGED = "surface_changed"
+    const val WINDOW_CAPTURE_RESULT = "window_capture_result"
     const val SURFACE_DESTROYED = "surface_destroyed"
     const val ACTIVITY_LIFECYCLE = "activity_lifecycle"
     const val NATIVE_LIBRARY_LOADED = "native_library_loaded"

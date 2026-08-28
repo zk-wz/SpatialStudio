@@ -45,7 +45,7 @@
   `gui-shell`/`gui-exec` 从其它 WSL 终端绑定正在运行的 Wayland socket，不创建新 compositor。
   本地额外软件只通过显式 `install-packages` 完整签名 `Syu` 安装；不得留下只有包装器、
   没有真实可执行文件却在 Note 中声称可用的命令。
-- `provision-test-apps-linux.sh local|device`：显式、一次性安装 mpv、imv、LibreOffice、Chromium
+- `provision-test-apps-linux.sh local|device`：显式、一次性安装 mpv、imv、LibreOffice、Chromium、Thunar、Mousepad
   及测试兼容包装器；重复运行必须先核验包/二进制/marker 并幂等跳过。device 模式只走
   Debug `RuntimeProbeService` 的固定 root argv，不启动 Activity、不发送广播、不创建窗口；
   不得把测试专用 Glycin 无 namespace shim 混入产品 rootfs 默认资产。
