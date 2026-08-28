@@ -44,12 +44,22 @@
   `gui-shell`/`gui-exec` 从其它 WSL 终端绑定正在运行的 Wayland socket，不创建新 compositor。
   本地额外软件只通过显式 `install-packages` 完整签名 `Syu` 安装；不得留下只有包装器、
   没有真实可执行文件却在 Note 中声称可用的命令。
+- `provision-test-apps-linux.sh local|device`：显式、一次性安装 mpv、imv、LibreOffice、Chromium
+  及测试兼容包装器；重复运行必须先核验包/二进制/marker 并幂等跳过。device 模式只走
+  Debug `RuntimeProbeService` 的固定 root argv，不启动 Activity、不发送广播、不创建窗口；
+  不得把测试专用 Glycin 无 namespace shim 混入产品 rootfs 默认资产。
+- `test-provision-test-apps-linux.sh`：以 fake adb 验证 device 分支只使用结构化 root
+  Service action、能读取结果文件，并拒绝回退到 Activity 或 broadcast。
 - `init-test-cases.sh`：从 Git 内小文件压缩包和固定 URL/SHA-256 视频清单初始化
   `test-cases/`；大视频不进 Git。
 - `pack-test-cases.sh`：把不受 Git 追踪的 `test-cases-source/` 确定性压缩为
   `scripts/assets/test-cases-small.tar.gz` 并更新校验文件。
 - `push-test-case-linux.sh`：只接受 `test-cases/` 内文件或子目录，保持相对路径传入
   app-private Linux home 的 `/home/spatialdesktop/SpatialStudioTestCases/`。
+- `launch-guest-app-linux.sh`：Debug 真机应用启动只走显式 `RuntimeProbeService` 的
+  结构化 argv，并以新 `container_opened` 作为成功后置条件；不得把 `am broadcast`
+  的返回值或 `startservice` 文本当成应用出窗成功。
+
 这些入口的 Python 实现共享 `lib/device_common.py`，禁止再复制设备发现、ADB server
 端口选择、签名冲突、rootfs 恢复、日志轮转和下载校验代码。
 

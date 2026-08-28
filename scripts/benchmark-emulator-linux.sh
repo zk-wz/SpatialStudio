@@ -18,6 +18,7 @@ readonly TEST_CASES_SOURCE="$REPO_ROOT/test-cases"
 readonly TEST_CASES_GUEST_DIR="/home/spatialdesktop/SpatialStudioTestCases"
 readonly GUI_RUNTIME_DIR="$EMULATOR_DIR/gui-runtime"
 readonly GUI_LOG_FILE="$EMULATOR_DIR/weston.log"
+readonly GUEST_TMP_DIR="$EMULATOR_DIR/guest-tmp"
 readonly VERSION_MANIFEST="$REPO_ROOT/versions/manifest.json"
 
 readonly QEMU_VERSION="10.2.1+ds-1ubuntu3.2"
@@ -52,6 +53,8 @@ usage() {
   install               在容器内完整 Syu 并安装基线依赖（慢，会修改临时容器）
   install-packages <package...>
                         完整 Syu 后安装指定 Arch 包并持久保存在当前 rootfs
+  provision-test-apps   一次性安装 mpv、imv、LibreOffice、Chromium 及兼容包装器
+  test-apps-smoke       headless Weston 下验证四类应用实际请求 xdg_toplevel
   gui                   直接启动已有文件系统，不读取或解压 APK
   gui-smoke             用 headless Weston 验证 GUI socket 和 guest foot，不打开窗口
   gui-x11-smoke         在当前 DISPLAY 短时创建 X11 桌面并验证 guest foot
@@ -605,6 +608,92 @@ install_guest_packages() {
     provision_emulator_home
 }
 
+provision_test_apps() {
+    require_existing_emulator
+    ensure_guest_pacman_keyring
+    local provision_dir="$HOME_DIR/.spatialstudio-test-apps"
+    local installer="$REPO_ROOT/scripts/assets/provision-test-apps-guest.sh"
+    require_file "$installer"
+    mkdir -p "$provision_dir"
+    install -m 0755 "$installer" "$provision_dir/provision.sh"
+    local request_id="local-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+    log "provisioning persistent local-emulator test applications; first run may take a long time under QEMU"
+    run_guest root /root /usr/bin/bash \
+        /home/spatialdesktop/.spatialstudio-test-apps/provision.sh local "$request_id"
+    write_local_mpv_wrapper "$ROOTFS_DIR"
+    provision_emulator_home
+    require_file "$provision_dir/result-$request_id.env"
+    grep -Eq '^status=(ready|already-ready)$' "$provision_dir/result-$request_id.env" || \
+        die "local test-application provisioning did not report ready: $provision_dir/result-$request_id.env"
+    log "local test applications are ready: $provision_dir/result-$request_id.env"
+}
+
+test_apps_smoke() {
+    require_existing_emulator
+    local marker="$ROOTFS_DIR/var/lib/spatialstudio/test-apps/provision-v2-local.marker"
+    require_file "$marker"
+    start_weston headless
+    trap stop_weston EXIT INT TERM
+    local smoke_dir="$HOME_DIR/.spatialstudio-test-apps/gui-smoke-$(date -u +%Y%m%dT%H%M%SZ)"
+    mkdir -p "$smoke_dir"
+    BENCH_EMULATOR_GUI_RUNTIME="$GUI_RUNTIME_DIR" \
+        run_guest user /home/spatialdesktop /usr/bin/bash -s -- "$smoke_dir" <<'EOF'
+set -euo pipefail
+host_smoke_dir=$1
+guest_smoke_dir="/home/spatialdesktop/.spatialstudio-test-apps/${host_smoke_dir##*/}"
+mkdir -p "$guest_smoke_dir"
+
+smoke_toplevel() {
+    local name=$1 timeout_seconds=$2
+    shift 2
+    local log="$guest_smoke_dir/$name.log"
+    local runtime_dir="/tmp/spatial-test-$name-$$"
+    mkdir -p "$runtime_dir"
+    setsid env WAYLAND_DEBUG=1 XDG_CACHE_HOME="$runtime_dir/cache" \
+        XDG_CONFIG_HOME="$runtime_dir/config" "$@" >"$log" 2>&1 &
+    local app_pid=$!
+    local deadline=$((SECONDS + timeout_seconds))
+    local passed=0
+    while ((SECONDS < deadline)); do
+        if grep -q 'get_toplevel' "$log"; then
+            passed=1
+            break
+        fi
+        if ! kill -0 "$app_pid" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    kill -TERM -- "-$app_pid" 2>/dev/null || true
+    sleep 1
+    kill -KILL -- "-$app_pid" 2>/dev/null || true
+    wait "$app_pid" 2>/dev/null || true
+    rm -rf -- "$runtime_dir"
+    if ((passed != 1)); then
+        echo "FAILED $name: no xdg_toplevel within ${timeout_seconds}s" >&2
+        tail -n 80 "$log" >&2 || true
+        return 1
+    fi
+    echo "PASS $name: requested xdg_toplevel"
+}
+
+smoke_toplevel mpv 45 /usr/local/bin/mpv --no-config \
+    --vo=gpu-next --gpu-api=opengl --gpu-context=wayland --gpu-sw=yes \
+    --ao=null --hwdec=no --force-window=yes --idle=yes
+smoke_toplevel imv 45 /usr/bin/imv \
+    /home/spatialdesktop/SpatialStudioTestCases/images/checker-gradient.png
+smoke_toplevel libreoffice-calc 90 /usr/local/bin/localc \
+    -env:UserInstallation="file://$guest_smoke_dir/libreoffice-profile" \
+    --norestore --nofirststartwizard
+smoke_toplevel chromium 120 /usr/bin/chromium \
+    --user-data-dir="$guest_smoke_dir/chromium-profile" \
+    --no-first-run --disable-background-networking about:blank
+EOF
+    stop_weston
+    trap - EXIT INT TERM
+    log "local test-application GUI smoke passed: $smoke_dir"
+}
+
 ensure_guest_pacman_keyring() {
     local guest_keyring="$ROOTFS_DIR/etc/pacman.d/gnupg"
     if [[ -s "$guest_keyring/pubring.kbx" && -s "$guest_keyring/trustdb.gpg" ]]; then
@@ -653,13 +742,29 @@ run_guest() {
         guest_home=/root
         guest_user=root
     fi
-    local binds=(-b /proc -b /dev -b /sys -b "$HOME_DIR:/home/spatialdesktop" -b "$TEST_CASES_SOURCE:$TEST_CASES_GUEST_DIR")
+    # PRoot cannot translate bind(2) for a socket created in an unbound rootfs
+    # directory. Chromium uses /tmp for its ProcessSingleton socket, so expose
+    # a real host directory there just like the explicit Wayland socket bind.
+    mkdir -p "$GUEST_TMP_DIR"
+    chmod 1777 "$GUEST_TMP_DIR"
+    local binds=(
+        -b /proc
+        -b /dev
+        -b /sys
+        -b "$GUEST_TMP_DIR:/tmp"
+        -b "$HOME_DIR:/home/spatialdesktop"
+        -b "$TEST_CASES_SOURCE:$TEST_CASES_GUEST_DIR"
+    )
     local env_args=(
         "HOME=$guest_home"
         "USER=$guest_user"
         "LOGNAME=$guest_user"
         LANG=C.UTF-8
         PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
+        # /dev is a real host bind. PRoot-created pathname sockets in a
+        # virtual /tmp cannot be stat'ed back reliably; Chromium's
+        # ProcessSingleton therefore uses /dev/shm in the local emulator.
+        TMPDIR=/dev/shm
         BENCH_EMULATED=1
         BENCH_PERFORMANCE_COMPARABLE=0
     )
@@ -853,6 +958,14 @@ case "$command" in
         ;;
     install-packages)
         install_guest_packages "$@"
+        ;;
+    provision-test-apps)
+        [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        provision_test_apps
+        ;;
+    test-apps-smoke)
+        [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        test_apps_smoke
         ;;
     gui)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }

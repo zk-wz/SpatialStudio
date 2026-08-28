@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# One-time, explicit provisioning for the optional GUI applications used by
+# SpatialStudio development tests. This is not part of the product rootfs.
+
+set -Eeuo pipefail
+
+readonly SCHEMA_VERSION=1
+readonly PROVISION_VERSION=2
+readonly MODE="${1:-}"
+readonly REQUEST_ID="${2:-manual}"
+readonly STATE_DIR=/var/lib/spatialstudio/test-apps
+readonly WORK_DIR=/home/spatialdesktop/.spatialstudio-test-apps
+readonly RESULT_FILE="$WORK_DIR/result-$REQUEST_ID.env"
+readonly LOG_FILE="$WORK_DIR/provision-$REQUEST_ID.log"
+readonly MARKER_FILE="$STATE_DIR/provision-v${PROVISION_VERSION}-${MODE}.marker"
+readonly PACMAN_CONFIG=/run/spatialstudio/test-apps-pacman.conf
+readonly LO_PRIVATE_BIN=/usr/local/lib/spatialstudio-libreoffice
+readonly PACKAGES=(
+    mpv
+    imv
+    chromium
+    libreoffice-fresh
+    libreoffice-fresh-zh-cn
+    gtk3
+    glycin
+    ttf-carlito
+    ttf-caladea
+    ttf-liberation
+)
+
+case "$MODE" in
+    local|device) ;;
+    *)
+        echo "用法：$0 local|device [request-id]" >&2
+        exit 64
+        ;;
+esac
+[[ "$REQUEST_ID" =~ ^[A-Za-z0-9._-]{1,80}$ ]] || {
+    echo "错误：request-id 只允许 1～80 个字母、数字、点、下划线或连字符" >&2
+    exit 64
+}
+[[ $(id -u) -eq 0 ]] || {
+    echo "错误：测试软件部署器必须由 guest root 执行" >&2
+    exit 77
+}
+
+mkdir -p "$WORK_DIR" "$STATE_DIR" /run/spatialstudio
+touch "$LOG_FILE"
+chmod 0644 "$LOG_FILE"
+if [[ "$MODE" == local ]]; then
+    exec > >(tee -a "$LOG_FILE") 2>&1
+else
+    exec >>"$LOG_FILE" 2>&1
+fi
+
+write_result() {
+    local status=$1 exit_code=$2 detail=$3
+    local tmp="$RESULT_FILE.tmp.$$"
+    {
+        printf 'schema=%s\n' "$SCHEMA_VERSION"
+        printf 'request_id=%s\n' "$REQUEST_ID"
+        printf 'mode=%s\n' "$MODE"
+        printf 'status=%s\n' "$status"
+        printf 'exit_code=%s\n' "$exit_code"
+        printf 'detail=%s\n' "$detail"
+        printf 'provision_version=%s\n' "$PROVISION_VERSION"
+    } >"$tmp"
+    chmod 0644 "$tmp"
+    mv -f "$tmp" "$RESULT_FILE"
+}
+
+on_exit() {
+    local exit_code=$?
+    if ((exit_code != 0)); then
+        write_result failed "$exit_code" "guest provisioning failed; inspect $LOG_FILE"
+    fi
+}
+trap on_exit EXIT
+
+write_pacman_config() {
+    sed -E \
+        -e '/^DisableSandbox$/d' \
+        -e 's/^DownloadUser[[:space:]]*=.*/DownloadUser = root/' \
+        -e '/^DownloadUser = root$/a DisableSandbox' \
+        /etc/pacman.conf >"$PACMAN_CONFIG.tmp"
+    grep -q '^DownloadUser = root$' "$PACMAN_CONFIG.tmp" || {
+        echo "错误：/etc/pacman.conf 没有可适配的 DownloadUser 配置" >&2
+        return 1
+    }
+    chmod 0644 "$PACMAN_CONFIG.tmp"
+    mv -f "$PACMAN_CONFIG.tmp" "$PACMAN_CONFIG"
+}
+
+ensure_keyring() {
+    if [[ -s /etc/pacman.d/gnupg/pubring.kbx || -s /etc/pacman.d/gnupg/pubring.gpg ]] &&
+        [[ -s /etc/pacman.d/gnupg/trustdb.gpg ]]; then
+        return
+    fi
+    echo "[test-apps] 初始化 Arch Linux ARM 公钥环"
+    pacman-key --init
+    pacman-key --populate archlinuxarm
+}
+
+install_libo_compatibility() {
+    mkdir -p "$LO_PRIVATE_BIN" /usr/local/bin
+    cat >"$LO_PRIVATE_BIN/bwrap" <<'EOF'
+#!/usr/bin/env bash
+# SpatialStudio test-only Glycin compatibility shim. Android/PRoot cannot
+# create Glycin 2.1's nested namespace. Never execute an arbitrary command.
+set -euo pipefail
+while (($#)); do
+    case "$1" in
+        /usr/lib/glycin-loaders/*|/usr/bin/true)
+            program=$1
+            shift
+            exec "$program" "$@"
+            ;;
+    esac
+    shift
+done
+echo "SpatialStudio Glycin shim rejected bwrap argv" >&2
+exit 126
+EOF
+    chmod 0755 "$LO_PRIVATE_BIN/bwrap"
+
+    cat >/usr/local/bin/libreoffice <<'EOF'
+#!/usr/bin/env bash
+# SpatialStudio test-only LibreOffice launcher. It bypasses oosplash because
+# Android SELinux denies its /proc/version read, and retries soffice exit 81.
+set -u
+export PATH="/usr/local/lib/spatialstudio-libreoffice:${PATH:-/usr/local/bin:/usr/bin}"
+export GDK_BACKEND="${GDK_BACKEND:-wayland}"
+export SAL_USE_VCLPLUGIN="${SAL_USE_VCLPLUGIN:-gtk3}"
+case "${0##*/}" in
+    localc) set -- --calc "$@" ;;
+    loimpress) set -- --impress "$@" ;;
+    lowriter) set -- --writer "$@" ;;
+esac
+for attempt in 1 2; do
+    /usr/lib/libreoffice/program/soffice.bin "$@"
+    exit_code=$?
+    [[ $exit_code -eq 81 ]] || exit "$exit_code"
+done
+exit 81
+EOF
+    chmod 0755 /usr/local/bin/libreoffice
+    ln -sfn libreoffice /usr/local/bin/localc
+    ln -sfn libreoffice /usr/local/bin/loimpress
+    ln -sfn libreoffice /usr/local/bin/lowriter
+}
+
+install_runtime_configs() {
+    mkdir -p /usr/local/bin /etc
+    if [[ "$MODE" == local ]]; then
+        cat >/usr/local/bin/mpv <<'EOF'
+#!/bin/sh
+# SpatialStudio-managed local emulator: functional software rendering only.
+exec env LIBGL_ALWAYS_SOFTWARE=true GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast /usr/bin/mpv "$@"
+EOF
+        cat >/etc/chromium-flags.conf <<'EOF'
+# SpatialStudio-managed local emulator flags: functional software rendering only.
+--ozone-platform=wayland
+--no-sandbox
+--disable-gpu-sandbox
+--disable-gpu
+EOF
+    else
+        cat >/usr/local/bin/mpv <<'EOF'
+#!/bin/sh
+# SpatialStudio-managed: Turnip's native Wayland dma-buf frames are corrupt on PICO Swan.
+exec env MESA_VK_WSI_DEBUG=sw /usr/bin/mpv "$@"
+EOF
+        cat >/etc/chromium-flags.conf <<'EOF'
+# SpatialStudio-managed Chromium flags.
+# PRoot cannot host Chromium's setuid / user-namespace sandbox.
+--ozone-platform=wayland
+--no-sandbox
+--disable-gpu-sandbox
+--use-gl=angle
+--use-angle=opengles
+--disable-features=Vulkan
+--ignore-gpu-blocklist
+EOF
+    fi
+    chmod 0755 /usr/local/bin/mpv
+    chmod 0644 /etc/chromium-flags.conf
+    cp /etc/chromium-flags.conf /etc/chrome-flags.conf
+    chmod 0644 /etc/chrome-flags.conf
+}
+
+ready() {
+    [[ -f "$MARKER_FILE" ]] || return 1
+    pacman -Q "${PACKAGES[@]}" >/dev/null 2>&1 || return 1
+    [[ -x /usr/bin/mpv ]] || return 1
+    [[ -x /usr/bin/imv ]] || return 1
+    [[ -x /usr/bin/chromium ]] || return 1
+    [[ -x /usr/lib/libreoffice/program/soffice.bin ]] || return 1
+    [[ -x /usr/local/bin/mpv ]] || return 1
+    [[ -x /usr/local/bin/localc ]] || return 1
+    [[ -x /usr/local/bin/loimpress ]] || return 1
+    [[ -x /usr/local/bin/lowriter ]] || return 1
+    [[ -x "$LO_PRIVATE_BIN/bwrap" ]] || return 1
+    return 0
+}
+
+exec 9>/run/spatialstudio/test-apps-provision.lock
+flock -w 30 9 || {
+    echo "错误：另一个测试软件安装事务仍在运行" >&2
+    exit 75
+}
+
+echo "[test-apps] request=$REQUEST_ID mode=$MODE provision=v$PROVISION_VERSION"
+if ready; then
+    echo "[test-apps] 已安装且后置条件完整；跳过网络和 pacman 事务"
+    write_result already-ready 0 "all packages, binaries, wrappers, and marker verified"
+    trap - EXIT
+    exit 0
+fi
+
+echo "[test-apps] 将执行完整签名 Syu，并安装：${PACKAGES[*]}"
+echo "[test-apps] 首次事务会下载数百 MiB；rootfs 重置前无需重复安装"
+ensure_keyring
+write_pacman_config
+pacman --config "$PACMAN_CONFIG" -Syu --needed --noconfirm -- "${PACKAGES[@]}"
+
+if grep -q '^#zh_CN.UTF-8 UTF-8' /etc/locale.gen; then
+    sed -i 's/^#zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen
+fi
+locale-gen
+install_libo_compatibility
+install_runtime_configs
+
+{
+    printf 'schema=%s\n' "$SCHEMA_VERSION"
+    printf 'provision_version=%s\n' "$PROVISION_VERSION"
+    printf 'mode=%s\n' "$MODE"
+    pacman -Q "${PACKAGES[@]}"
+} >"$MARKER_FILE.tmp"
+chmod 0644 "$MARKER_FILE.tmp"
+mv -f "$MARKER_FILE.tmp" "$MARKER_FILE"
+
+ready || {
+    echo "错误：pacman 已返回成功，但至少一个安装后置条件未满足" >&2
+    exit 70
+}
+
+echo "[test-apps] 安装与后置条件核验完成"
+pacman -Q "${PACKAGES[@]}"
+write_result ready 0 "packages and compatibility launchers installed and verified"
+trap - EXIT

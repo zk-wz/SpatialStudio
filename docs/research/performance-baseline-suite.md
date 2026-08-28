@@ -202,6 +202,26 @@ udev hook 按“root 未启动”跳过，符号链接 chmod 警告不影响 `pa
 routing-only smoke，`emulator-smoke-20260828T131330Z` 仍为 FAILED=0，证明升级没有破坏
 已有 AArch64 编译、共享目录、目标路由与结果生成链。
 
+同日继续验证可选 GUI 测试软件供给。初始 APK 只有配置/包装器而没有真实 mpv、
+LibreOffice、Chromium 二进制，因此新增显式一次性入口
+`scripts/provision-test-apps-linux.sh local|device`；普通 `gui`/应用启动不隐式安装。
+本地首次完整签名 `Syu` 安装/升级 80 个包，下载 301.95 MiB、安装体积 1228.21 MiB，
+实际版本为 mpv 0.41.0、Chromium 151.0.7922.137、LibreOffice 26.2.5.2。安装器只有在
+包数据库、三个真实二进制、mpv/LibreOffice 包装器和受限 Glycin shim 全部存在后才写
+marker；第二次运行返回 `already-ready`，未重入 pacman 事务。
+
+headless Weston `test-apps-smoke` 以客户端 `WAYLAND_DEBUG` 的 `get_toplevel` 为后置条件，
+mpv、LibreOffice Calc、Chromium 三项均通过。Chromium 初次在 PRoot 虚拟 `/tmp` 创建
+ProcessSingleton socket 后无法回查并返回 `ENOENT`；最小 AF_UNIX 对照证明直接绑定的
+`/dev/shm` 可创建/查询/删除 socket，本地运行域固定 `TMPDIR=/dev/shm` 后无需单进程等
+额外参数即可出窗。这仍只证明本地 QEMU/llvmpipe Wayland 功能，不证明真机 Chromium GPU
+或 PICO Surface 性能。
+
+同日晚间 v2 把精选目录已有的原生 Wayland 图片查看器 imv 纳入固定软件集。本地增量完整
+`Syu` 安装 imv 5.0.1 及 9 个依赖，下载 3.91 MiB、安装 13.74 MiB；headless Weston 的
+mpv、imv、LibreOffice Calc、Chromium 四项 `get_toplevel` 均通过。此项仍是 GUI 客户端
+功能 smoke，不把 QEMU/Pixman 数字当性能结果。
+
 真机首次完整提交已进一步发现两个部署边界：APK 临时文件默认模式会让 guest 普通用户
 不可读，现由部署器显式设置脚本 0755、普通资产 0644；设备访问 GitHub 超时会在 Arch
 包已安装后阻断 Zstd/STREAM 准备，现把两个已锁 hash 的源码纳入套件资产。两项均保留

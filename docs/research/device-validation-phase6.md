@@ -978,6 +978,88 @@
 - 设备 `/data/local/tmp` 临时 tar 已由传输脚本清理；14.4 MB 演示视频保留在 Linux home，
   便于继续按 NOTE 复测。播放器窗口在测试后保留，未卸载应用、未清 app data/rootfs/home。
 
+## NOTE guest 应用启动入口修正（2026-08-28，本轮未操作真机）
+
+### 失败现象、排查与修复
+
+- 用户按旧 `NOTE.md` 两次执行 `am broadcast ... RuntimeProbeReceiver ... RUN_CMD`，shell
+  均只打印 `Broadcast completed: result=0`，Calc 没有出现。代码复查确认 receiver 在
+  `onReceive()` 返回后才异步执行 `bash -c`，广播结果既不携带 guest exit，也不证明
+  `xdg_toplevel`/PICO 容器创建；项目的 `RuntimeProbeService` 注释和既有真机记录又已
+  明确 manifest broadcast 可被 PICO OS 长期延迟。旧 Note 把“广播被接收”写成可执行
+  的应用启动结果，判据错误。
+- `NOTE.md` 的 mpv、LibreOffice 与 Chromium 全部改为项目已有的显式
+  `RuntimeProbeService` `LAUNCH_ARGV`，不再拼接 `bash -c` 或重复声明 GUI env；
+  `GuestAppLauncher` 负责 uid 1000、Wayland、PulseAudio 和 Zink/Turnip 环境。新增
+  `launch-guest-app-linux.sh` 先建立 INFO logcat 监听，再以 `--esa argv` 发送结构化参数，
+  只有监听建立后的新 `window_host container_opened` 才 exit 0；guest launch 4008 或
+  30 秒无新容器均非零退出并把日志留在项目 `tmp/`。
+- 真机 LibreOffice 包、Glycin shim 与 `/usr/local/bin/localc` 等兼容包装器从未进入 APK，
+  这一事实已补回 Note。新启动脚本不伪装成安装器；设备 rootfs 被重装/清数据后，缺包或
+  缺包装器必须明确失败，不能再次显示无效果的“成功”。
+
+### 已验证 / 未证明
+
+- **已验证（本地主机）**：两个脚本 `bash -n` 通过；无 SERIAL、歧义 argv 的拒绝路径
+  通过；fake-adb 端到端测试确认含空格的文件参数被编码为同一 argv 元素、历史
+  `container_opened` 不会误判、startservice 后的新事件才返回成功。测试临时文件已删除。
+- **当时未证明（真机，现已由下节闭合）**：该轮遵照“不上真机测试”的用户边界，没有
+  发送 ADB 命令；随后用户实际命中 exit 127，并在明确要求设备验证后完成了下节 v2
+  部署与六应用出窗验证。
+
+## 可选测试软件一次性供给（2026-08-28）
+
+### 失败现象、排查与修复
+
+- APK 初始 guest-base 只包含 foot/开发工具/基础运行时；rootfs manager 写入的 mpv wrapper
+  和 Chromium flags 不会提供 `/usr/bin/mpv`、`/usr/bin/chromium`。Phase 6 预检安装的
+  LibreOffice 包、`localc`/`loimpress`/`lowriter` wrapper 与 Glycin shim 也只存在于当时
+  的持久 rootfs，清 app data/rootfs 后消失。因此“启动命令正确但完全没窗口”的当前直接
+  原因是测试目标没有部署，不能归咎于 XLaunch 或把 Service 接收当作软件已安装。
+- 新增 `scripts/provision-test-apps-linux.sh local|device`。它只在用户显式调用时执行完整
+  签名 `pacman -Syu --needed`，固定安装 mpv、Chromium、LibreOffice/中文包、GTK/Glycin
+  与办公字体，并部署测试专用兼容包装器；marker 只有在包查询、真实 ELF 与全部 wrapper
+  后置条件通过后写入，重复调用完整时跳过网络事务。device 分支不启动 Activity、不发送
+  broadcast，只用 Debug `RuntimeProbeService` 的结构化 root argv；Release 不包含该 Service。
+- LibreOffice 仍绕过会读取 `/proc/version` 的 oosplash，并处理 `soffice.bin` 首次返回 81；
+  Glycin bwrap shim 只接受 `/usr/lib/glycin-loaders/*` 与 `/usr/bin/true`。这会降低 loader
+  namespace 隔离，因此明确属于测试环境，不进入 APK 默认产品资产。
+
+### 已验证 / 未证明
+
+- **已验证（本地 AArch64 QEMU/PRoot）**：v1 完整事务安装/升级 80 包，下载 301.95 MiB、
+  安装体积 1228.21 MiB；mpv、Chromium、LibreOffice 真实二进制/version 和包装器核验
+  通过，第二次入口返回 `already-ready`。v2 又安装 imv 5.0.1 及依赖（3.91 MiB 下载、
+  13.74 MiB 安装）；headless Weston 下四者均实际请求
+  `xdg_toplevel`；Chromium 所需 ProcessSingleton socket 通过本地 `TMPDIR=/dev/shm`
+  PRoot 适配闭合。
+
+### 设备 v2 失败、修复与实际出窗（2026-08-28）
+
+- 用户直接执行 Note 的 `localc` 空白/文件命令均得到 guest exit 127。读取当前 Debug app
+  私有目录确认 `.spatialstudio-test-apps` 不存在；上一轮只在项目
+  `tmp/benchmark-emulator/rootfs` 安装，却错误地用“已安装”作笼统汇报，设备 rootfs 从未
+  运行 provisioning。设备包数据库随后表明 LibreOffice/imv/GTK/Glycin 包仍在，但
+  `/usr/local/bin/localc` 等测试包装器已丢失，mpv/Chromium 未安装。
+- v2 固定包集加入 imv。B3110 `PB331XPGL6150039G` 的完整签名事务新增/升级 65 包，下载
+  152.68 MiB、安装 583.51 MiB、净增 569.89 MiB；最终 marker 记录 mpv 0.41.0、imv
+  5.0.1、Chromium 151.0.7922.137、LibreOffice 26.2.5.2、GTK3/Glycin 与三套办公字体。
+  对应 `/usr/bin` ELF、`soffice.bin` 和 `localc`/`lowriter`/`loimpress` symlink 均实际存在。
+- 首次 host 轮询又发现该设备的 `adb exec-out run-as cat <不存在文件>` 可能返回 0；旧判据
+  把空输出误当结果并提前报 `status=missing`，但 guest pacman 仍在正常运行。修复要求结果
+  非空且同时含 `status=`、`exit_code=` 才完成，并新增“首轮空结果、次轮 ready”fake-adb
+  回归。真实设备第二次部署约 3 秒返回 `already-ready`，未重入 pacman。
+- 使用 Note 固定样例逐一执行后，Calc（样例和用户原始空白命令）、Chromium、imv、mpv、
+  Writer、Impress 均得到新的
+  `window_host container_opened`；主窗口尺寸分别记录为约 1857×1069、945×1060、
+  1280×720、1920×1080、1857×1069、1857×1069。测试文件的 device 路径和 host 文件
+  一致，六个窗口保留给用户查看。本轮没有启动 `LaunchActivity`、没有 manifest broadcast，
+  也没有反复打开资源库。
+
+- **未证明**：自动证据证明 guest 进程与 PICO WindowContainer 创建，不代替用户头显内对
+  页面内容、视频流畅度、图片颜色、文档排版的最终目视；本轮未运行 Release，也没有把测试
+  专用 Glycin 降隔离 shim 产品化。
+
 ## 自由窗口尺寸与保持比例渲染（2026-08-28）
 
 ### 失败现象、排查路径与修复

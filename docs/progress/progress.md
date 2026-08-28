@@ -178,6 +178,12 @@
   准备 Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；Gradle 资产生产和真机
   install/smoke/bench 已统一为 Bash/Python + Linux adb，不再依赖 PowerShell。Windows
   adb server 仅在 USB 未直通 WSL 时作为传输 daemon。该条不新增真机 Gate 事实。
+- **可选测试软件供给（2026-08-28）**：新增显式一次性
+  `provision-test-apps-linux.sh local|device`，完整签名 Syu 安装并后置核验 mpv、imv、
+  LibreOffice、Chromium；本地 AArch64 四项 `xdg_toplevel` smoke 通过。B3110 Debug
+  rootfs 已完成 v2 设备部署，Calc/Writer/Impress/Chromium/imv/mpv 六个固定样例均创建
+  新 WindowContainer，重复部署返回 `already-ready`。该入口不启动 Activity、不发送
+  资源库广播；Release 未验证。
 - **离线 guest-base（Phase 6）**：foot/字体/git/base-devel/pulse/yay 打进 APK，
   `RootfsManager` 宿主侧 overlay。`ensureProvisioned()` 只认 `/usr/bin/foot`。
   开终端/商店/GPU pacman 前 root 跑 `pacman-key --init --populate`（不阻塞 Syu）。
