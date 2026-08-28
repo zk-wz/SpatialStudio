@@ -1403,10 +1403,11 @@
 
 - 音频前置条件已从 Chromium/App Center/Debug 调用方下沉到
   `GuestAppLauncher.launchTerminal/launchApp` 的共同用户应用入口。入口以 Mutex 单飞启动
-  PulseAudio，确认长驻 launch 成功后才启动应用；Pulse 启动失败时拒绝启动应用，不再允许
-  “窗口正常但静默回退 ALSA”。PackageService 拆为独立 `ensurePackageService()`，调用方
+  PulseAudio，并在尝试后启动应用；Pulse 启动失败只记录
+  `audio_sidecar_unavailable` 降级，绝不阻止窗口/应用启动。PackageService 拆为独立
+  `ensurePackageService()`，调用方
   不再编排 Pulse。SHM/GPU 探针与 root 包事务走命名明确的诊断入口，不被错误扩大为音频
-  消费者。纯 Kotlin 回归覆盖“音频先于应用”与“音频失败则应用不启动”。
+  消费者。纯 Kotlin 回归覆盖“先尝试音频再启动应用”与“音频失败仍启动应用并记录降级”。
 - 每次新 PRoot session 在启动 guest-init 前只清理进程态的 `runtime/pulse.sock` 与
   `runtime/pulse/pid`，不碰其它 Pulse/client 配置；daemon 同时使用
   `--use-pid-file=no`，避免 PRoot 无法核验旧 Android PID 时再次锁死。纯 JVM 回归覆盖
@@ -1438,6 +1439,12 @@
   frame 从 `0x000E4E80` 增长到 `0x00149080`。这条证据不依赖 Chromium，证明任意受支持的
   普通用户应用共享同一启动不变量。随后默认 smoke 17.0 秒全绿，报告为
   `tmp/smoke-device-20260829-032226/report.md`。
+- **策略纠正（03:30）**：通用入口的中间实现曾把 Pulse 启动失败错误处理为拒绝应用启动；
+  这会把可选音频能力变成整个应用的硬依赖，属于不合理的产品降级策略。该分支在真机
+  Pulse 正常时没有实际触发，随后已改为记录 `audio_sidecar_unavailable` 并继续 launch；
+  JVM 回归明确锁定失败分支仍调用应用启动。纠正版 Debug APK 同签名覆盖安装，未清 app
+  数据、rootfs 或 Linux home；默认 smoke 17.1 秒全绿，报告为
+  `tmp/smoke-device-20260829-033004/report.md`。
 
 #### 未证明 / 未解决
 

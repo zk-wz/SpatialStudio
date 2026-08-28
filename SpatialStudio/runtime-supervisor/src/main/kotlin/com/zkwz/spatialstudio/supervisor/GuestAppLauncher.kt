@@ -112,8 +112,20 @@ class GuestAppLauncher(
         argv: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
     ): LaunchId? {
-        return launchWithRequiredAudio(
+        return launchAfterAudioStartAttempt(
             ensureAudio = ::ensureAudioSidecar,
+            onAudioUnavailable = {
+                StructuredLog.event(
+                    LogLevel.WARN,
+                    Component.RUNTIME_SUPERVISOR,
+                    Events.GUEST_CMD_LAUNCH,
+                    result = "degraded",
+                    fields = mapOf(
+                        "argv0" to (argv.firstOrNull() ?: ""),
+                        "reason" to "audio_sidecar_unavailable",
+                    ),
+                )
+            },
             launch = {
                 launchArgv(
                     argv = argv,
@@ -269,11 +281,12 @@ class GuestAppLauncher(
 
 }
 
-/** All ordinary guest applications fail closed when their shared audio server cannot start. */
-internal suspend fun <T> launchWithRequiredAudio(
+/** Audio is best-effort: its failure is observable but never blocks an application. */
+internal suspend fun <T> launchAfterAudioStartAttempt(
     ensureAudio: suspend () -> Boolean,
+    onAudioUnavailable: () -> Unit = {},
     launch: suspend () -> T?,
 ): T? {
-    if (!ensureAudio()) return null
+    if (!ensureAudio()) onAudioUnavailable()
     return launch()
 }

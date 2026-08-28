@@ -2,15 +2,14 @@ package com.zkwz.spatialstudio.supervisor
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class UserApplicationAudioPolicyTest {
     @Test
-    fun `application starts only after shared audio is ready`() = runBlocking {
+    fun `application starts after shared audio attempt`() = runBlocking {
         val calls = mutableListOf<String>()
 
-        val result = launchWithRequiredAudio(
+        val result = launchAfterAudioStartAttempt(
             ensureAudio = {
                 calls += "audio"
                 true
@@ -26,21 +25,22 @@ class UserApplicationAudioPolicyTest {
     }
 
     @Test
-    fun `application is refused when shared audio cannot start`() = runBlocking {
+    fun `application still starts when shared audio cannot start`() = runBlocking {
         val calls = mutableListOf<String>()
 
-        val result = launchWithRequiredAudio<String>(
+        val result = launchAfterAudioStartAttempt(
             ensureAudio = {
                 calls += "audio"
                 false
             },
+            onAudioUnavailable = { calls += "degraded" },
             launch = {
                 calls += "application"
                 "launch-id"
             },
         )
 
-        assertNull(result)
-        assertEquals(listOf("audio"), calls)
+        assertEquals("launch-id", result)
+        assertEquals(listOf("audio", "degraded", "application"), calls)
     }
 }

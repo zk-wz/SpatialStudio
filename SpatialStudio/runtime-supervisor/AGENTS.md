@@ -13,7 +13,8 @@ marker，`gpuMutex` 单飞，失败不阻塞 L0 线**；**GPU provision 与 foot
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
 `ensurePackageService` 只启 package-service（root）；普通用户终端/应用统一在
-`GuestAppLauncher` 内先单飞确保 pulseaudio，失败则拒绝启动应用，调用方不得自行编排或绕过；launch 带
+`GuestAppLauncher` 内先单飞尝试确保 pulseaudio；失败只记录可观测降级，绝不能阻止应用启动，
+调用方不得自行编排或绕过；launch 带
 Turnip ICD + `XDG_SESSION_TYPE=wayland` + `MESA_LOADER_DRIVER_OVERRIDE=zink`
 （子进程继承；不设 `DISPLAY`）。Zink override 是 Phase 4.2 fd-less Kopper
 真机通过的产品入口，不能回退系统 Mesa/DRM。Chromium GUI 启动的 `--no-sandbox` 在
