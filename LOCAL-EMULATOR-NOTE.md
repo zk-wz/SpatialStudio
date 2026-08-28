@@ -1,10 +1,13 @@
 # SpatialStudio 本地 GUI 模拟器 Note
 
+SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相同的 Linux 文件系统，
+用于对比测试软件在普通 Linux 图形环境与 SpatialStudio 中的界面和行为。
+
 以下命令全部在项目根目录的 WSL2/Linux Bash 中执行。
 
 ## 首次初始化
 
-初始化测试文件：
+初始化测试文件，生成 test-cases 文件夹，如果在 `NOTE.md` 中已经执行过则无需再次运行：
 
 ```bash
 ./scripts/init-test-cases.sh
@@ -22,7 +25,9 @@
 
 ## 启动本地模拟器
 
-确认 XLaunch 可用并启动模拟器：
+确认 XLaunch 可用并启动模拟器，如果 xclock 命令可在 Windows 桌面中生成时钟窗口则说明 XLaunch 可用：
+
+> Windows 安装 XLaunch 的地址 `https://sourceforge.net/projects/vcxsrv/`
 
 ```bash
 xclock

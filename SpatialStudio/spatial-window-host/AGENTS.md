@@ -20,6 +20,11 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   buffer 固定为媒体源的实际尺寸，只在媒体元数据变化时更新，禁止硬编码 1920x1080 或
   用 `MATCH_PARENT` 把画面非等比拉伸。窗口连续缩放只改变显示边界，不得逐尺寸重配
   decoder BufferQueue。诊断抓帧可为控制内存等比缩小，但必须记录实际抓帧尺寸。
+- Debug `BackgroundVideoBenchmarkService` 只用 Android `MediaPlayer` + PRIVATE
+  `ImageReader` 验证无窗口 Codec2/BufferQueue 基线，不得注册或打开 PICO
+  WindowContainer，也不得把结果写成空间出图证据；重复 start、配置失败和 Service
+  销毁都必须释放 player、ImageReader、wake lock 与前台通知。
+- Debug `DevProbeReceiver` 的
   `RESTORE_WINDOW` 只调用 PICO SDK 的 tagged-container restore，用于区分系统容器
   最小化/失焦与 guest/Wayland 无响应；不得循环调用或作为强抢其它应用焦点的策略。
   `INPUT_INJECT`：kind 0 motion / 1 press / 2 release；press 不带坐标，dismiss

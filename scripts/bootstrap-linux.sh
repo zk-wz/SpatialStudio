@@ -5,6 +5,10 @@
 
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
+if [[ -f "$TOOLS_DIR/activate-host.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "$TOOLS_DIR/activate-host.sh"
+fi
 
 ANDROID_CLI_REV="16111833"
 ANDROID_CLI_SHA256="0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"

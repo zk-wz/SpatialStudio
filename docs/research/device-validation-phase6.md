@@ -893,8 +893,9 @@
   ./scripts/smoke-device-linux.sh --configuration Release --allow-data-reset
   ```
 
-  现有 smoke 的 Release 分支只断言 dumpsys：无 probe receiver、非
-  DEBUGGABLE。头显目视：主窗四视图、终端可反复开、IME/剪贴板/通用 Linux 音频；
+  现有 smoke 的 Release 分支只断言 dumpsys：无 Runtime/Dev probe receiver、无
+  Debug-only `BackgroundVideoBenchmarkService`、非 DEBUGGABLE。头显目视：主窗四视图、
+  终端可反复开、IME/剪贴板/通用 Linux 音频；
   在 Linux home 放入受支持的 HEVC/AVC MP4，应用中心“视频播放器”刷新后点“硬解播放”，
   核对无竖线/花屏、清晰度、声音、声画同步、暂停、30 秒跳转、音量、恢复与关闭。
   现有 Release 静态 smoke 不会自动播放视频，也不会覆盖这些目视断言。
@@ -1454,6 +1455,51 @@
 - AudioTrack 在 compositor 启动后、首个 PCM 到达前就进入 play，AudioFlinger 的累计
   underrun 因此包含长静音期，不能作为本轮 Chromium 播放质量结论；后续性能/延迟 Gate
   应把有效音频区间单独计数。本轮未运行 Release。
+
+## 后台无窗口 Codec2 基线源码收口与真机补证（2026-08-29）
+
+### 失败现象与排查路径
+
+- Linux Gate、Debug manifest 和诊断事件已引用后台视频基线，但 Service、时序分析器与
+  JVM 回归仍是未跟踪源文件；现有 dirty worktree 可以构建，干净 clone 却会缺实现。
+- 审查发现，重复 start 会产生更新的 `startId`，旧 run 使用原 `startId` 停服务时可能留下
+  前台 Service；无效的后续请求又不应停掉已在运行的有效 run。元数据、`ImageReader`
+  或 `MediaPlayer` 初始化异常也可在进入旧的统一 finish 路径前泄漏资源。
+- 非交互环境直接运行 `build-linux.sh --skip-bootstrap` 在 Rust 测试后因 `JAVA_HOME`
+  未设置失败；说明构建入口仍隐式依赖前台 shell 的已激活环境。
+- 两个 dirty 上游 submodule 逐个通过已版本化 patch 的 reverse-check，属于项目必需的
+  PRoot/Smithay 补丁工作树，不是本轮源码或编译产物。
+
+### 修复
+
+- Debug Service 改为所有终态无条件 `stopSelf()`，重复有效 start 只记录错误；无效请求
+  只在当前没有 run 时回收前台服务。setup 统一进入 finish，会话构造中途失败时当场释放
+  `MediaPlayer` 与 `ImageReader`；所有路径同时释放 wake lock 和通知。
+- `bootstrap-linux.sh` 与 `build-linux.sh` 在项目 host 工具存在时主动激活，不再依赖
+  交互 shell 的 `PATH/JAVA_HOME`。Release smoke 新增“无
+  `BackgroundVideoBenchmarkService`”静态断言。
+
+### 已验证
+
+- 本地强制重跑 `:spatial-window-host:testDebugUnitTest :diagnostics:test --rerun-tasks`：63 个 task
+  全部执行成功。随后从无 `JAVA_HOME` 的非交互入口运行完整
+  `build-linux.sh --skip-bootstrap`：Rust host 测试、Gradle 502 tasks、JNI 27/27、AArch64/16K
+  与 APK 资产检查全绿。
+- Debug 真机 B3110 `PB331XPGL6150039G` 以同签名最新 APK 运行单路 1920×1080@60 AVC、10 秒
+  连续播放：`c2.qti.avc.decoder`，`ImageReader/MediaPlayer/drop=596/607/0`，实际
+  59.599 fps，P50/P95/P99 为 16.653/17.503/18.256 ms，deadline miss rate 0，
+  首帧 115 ms，Gate 通过。
+- 有界生命周期补测在有效 run 运行中依次发送缺配置 start 和重复有效 start；
+  原 run 仍正常产生 `ok` result，两个后续请求均产生 `error`，结束后 Service 不存在，
+  `valid_survives_invalid_and_duplicate=PASS` 与 `service_cleanup=PASS`。
+
+### 未证明 / 清理
+
+- 这条 Gate 只证明 Android Codec2 向 PRIVATE `ImageReader`/BufferQueue 的无窗口离屏基线；
+  未创建 PICO `WindowContainer`，未证明 Shared Space 出图、Turnip、音频或头显可见画面。
+- 本轮只重跑单路 1080p60 连续播放，多路、seek、2K/4K 与 Release 未跑。
+  同签名 Debug 安装未清 app 数据、rootfs 或 Linux home；设备临时媒体和服务已清理，
+  报告保留在 gitignored 的 `tmp/background-video-20260829-035332/`。
 
 ### 未证明 / 产品边界
 

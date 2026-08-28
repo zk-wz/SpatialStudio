@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <application>
         <receiver
             android:name="com.zkwz.spatialstudio.windowhost.DevProbeReceiver"
@@ -14,6 +18,11 @@
                 <action android:name="com.zkwz.spatialstudio.action.CLOSE_MEDIA_PLAYER" />
             </intent-filter>
         </receiver>
+        <service
+            android:name="com.zkwz.spatialstudio.windowhost.BackgroundVideoBenchmarkService"
+            android:exported="true"
+            android:foregroundServiceType="mediaProcessing"
+            android:stopWithTask="false" />
     </application>
 
 </manifest>

@@ -3,6 +3,10 @@
 
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
+if [[ -f "$TOOLS_DIR/activate-host.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "$TOOLS_DIR/activate-host.sh"
+fi
 
 skip_bootstrap=0
 if [[ "${1:-}" == "--skip-bootstrap" ]]; then

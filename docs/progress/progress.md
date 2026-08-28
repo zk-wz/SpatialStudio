@@ -40,6 +40,12 @@
 
 ## 近期决策
 
+- **后台无窗口 Codec2 基线收口（2026-08-29）**：Debug-only
+  `BackgroundVideoBenchmarkService` 仅用 Android `MediaPlayer` + PRIVATE `ImageReader`
+  建立不创建 PICO 窗口的单/多路基线；重复 start、无效配置和 setup 失败的资源
+  回收已收口。Debug 真机单路 1080p60 补测为 59.599 fps、零丢帧；该结果不证明
+  PICO Shared Space 出图，Release 仍由用户运行静态 smoke。
+
 - **普通 Linux 应用统一依赖共享音频（2026-08-29）**：终端与目录应用不再由 UI、Debug
   Service 或具体应用分别启动 PulseAudio；`GuestAppLauncher` 的共同入口单飞确保服务，
   失败时记录音频降级但继续启动应用，PackageService 与诊断 probe 分离。真机已用任意 argv 的 MPV 首应用

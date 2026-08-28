@@ -93,7 +93,7 @@ def main() -> int:
         )
         report.item("Debug 后台视频组件存在", components_ok)
         if not components_ok:
-            raise DeviceError("Debug background-video receiver/service 不存在")
+            raise DeviceError("Debug background-video service 不存在")
         if reset:
             report.note(f"签名冲突重置后 rootfs/overlay 恢复：{ensure_rootfs(adb)}")
         else:

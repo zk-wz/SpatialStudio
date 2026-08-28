@@ -389,6 +389,10 @@ def main() -> int:
         if args.configuration == "Release":
             report.item("Release 无 RuntimeProbeReceiver", "RuntimeProbeReceiver" not in package_dump)
             report.item("Release 无 DevProbeReceiver", "DevProbeReceiver" not in package_dump)
+            report.item(
+                "Release 无 BackgroundVideoBenchmarkService",
+                "BackgroundVideoBenchmarkService" not in package_dump,
+            )
             report.item("Release 非 DEBUGGABLE", "DEBUGGABLE" not in package_dump)
         else:
             report.item("Debug RuntimeProbeReceiver 可用", "RuntimeProbeReceiver" in package_dump)
