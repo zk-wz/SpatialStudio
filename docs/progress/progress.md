@@ -60,6 +60,11 @@
   并通过目标窗口输入、保存及持久文件 SHA-256 变化完成编辑闭环；可选拼写插件、Release
   与头显目视仍未证明。
 
+- **GIMP 3 图像编辑（2026-08-29）**：可选软件配方 v5 在 B3110 Debug 安装
+  `gimp 3.2.4-2` 及 40 包依赖。直接启动的 D-Bus/Glycin 阻断以同边界 wrapper 修复；
+  真机已完成 PNG 导入、实际画笔 stroke、XCF 保存和关闭后重开，原始 PNG 哈希不变。
+  可选格式/脚本/远程 URI、Release、头显目视与大图长稳仍未证明。
+
 - **后台无窗口 Codec2 基线收口（2026-08-29）**：Debug-only
   `BackgroundVideoBenchmarkService` 仅用 Android `MediaPlayer` + PRIVATE `ImageReader`
   建立不创建 PICO 窗口的单/多路基线；重复 start、无效配置和 setup 失败的资源

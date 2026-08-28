@@ -102,6 +102,27 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/bin/imv "$FILE_PATH"
 ```
 
+## GIMP 图像编辑器
+
+打开 GIMP 3 空白主窗口：
+
+```bash
+./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash
+```
+
+复制并编辑 PNG 测试图片：
+
+```bash
+export LOCAL_PATH='test-cases/images/checker-gradient.png'
+./scripts/push-test-case-linux.sh "$LOCAL_PATH"
+export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash "$FILE_PATH"
+```
+
+PNG 导入、画笔修改、XCF 保存及关闭后重开已在 Debug 真机验证。未安装 Ghostscript、
+CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、JavaScript 脚本、增强
+打印和远程 URI 不在当前承诺范围。
+
 ## Thunar 文件管理器
 
 打开持久 Linux home：

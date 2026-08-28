@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 
 readonly SCHEMA_VERSION=1
-readonly PROVISION_VERSION=4
+readonly PROVISION_VERSION=5
 readonly MODE="${1:-}"
 readonly REQUEST_ID="${2:-manual}"
 readonly STATE_DIR=/var/lib/spatialstudio/test-apps
@@ -21,6 +21,7 @@ readonly PACKAGES=(
     chromium
     thunar
     mousepad
+    gimp
     libreoffice-fresh
     libreoffice-fresh-zh-cn
     gtk3
@@ -152,6 +153,17 @@ exec dbus-run-session -- /usr/bin/mousepad "$@"
 EOF
     chmod 0755 /usr/local/bin/mousepad
 
+    cat >/usr/local/bin/gimp <<'EOF'
+#!/usr/bin/env bash
+# GIMP 3 owns a D-Bus GUI name and GTK/MyPaint resources load through Glycin.
+# Keep both compatibility requirements scoped to this optional application.
+set -euo pipefail
+export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
+export GDK_BACKEND="${GDK_BACKEND:-wayland}"
+exec dbus-run-session -- /usr/bin/gimp "$@"
+EOF
+    chmod 0755 /usr/local/bin/gimp
+
     cat >/usr/local/bin/libreoffice <<'EOF'
 #!/usr/bin/env bash
 # SpatialStudio test-only LibreOffice launcher. It bypasses oosplash because
@@ -225,10 +237,12 @@ ready() {
     [[ -x /usr/bin/chromium ]] || return 1
     [[ -x /usr/bin/thunar ]] || return 1
     [[ -x /usr/bin/mousepad ]] || return 1
+    [[ -x /usr/bin/gimp ]] || return 1
     [[ -x /usr/lib/libreoffice/program/soffice.bin ]] || return 1
     [[ -x /usr/local/bin/mpv ]] || return 1
     [[ -x /usr/local/bin/thunar ]] || return 1
     [[ -x /usr/local/bin/mousepad ]] || return 1
+    [[ -x /usr/local/bin/gimp ]] || return 1
     [[ -x /usr/local/bin/localc ]] || return 1
     [[ -x /usr/local/bin/loimpress ]] || return 1
     [[ -x /usr/local/bin/lowriter ]] || return 1

@@ -1677,6 +1677,61 @@
   Java/native popup 崩溃。为避免反复弹出资源库，第二次自动恢复的 launcher 已关闭，且本
   任务不再启动应用或补做覆盖安装；额外安装来源不属于本轮 compositor 结论。
 
+## GIMP 3 安装、绘画与 XCF 往返验证（2026-08-29）
+
+### 失败现象与排查路径
+
+- B3110 Debug `PB331XPGL6150039G` 通过可选软件配方 v5 执行完整签名 Syu，安装
+  `gimp 3.2.4-2` 与 39 个新增依赖，共 40 包；下载 56.17 MiB、安装 340.71 MiB。
+  首次直接执行 `/usr/bin/gimp --no-splash .../checker-gradient.png` 能进入插件/资源扫描，
+  但没有形成可用主窗，最终 exit 1。
+- session output 显示 GIMP GUI D-Bus name 无法建立；MyPaint brush 数据和 GTK 图标均因
+  Glycin 2.1.5 尝试 Android/PRoot 不支持的 bwrap namespace 而失败，最后 GTK 图标断言
+  abort。Ghostscript、CFITSIO、GJS、rav1e 等报错属于未安装可选格式/脚本插件，不是 PNG
+  主路径崩溃根因，本轮没有用无关依赖掩盖它们。
+
+### 修复
+
+- `/usr/local/bin/gimp` 为 GIMP 单次启动建立 `dbus-run-session`、强制原生 Wayland，并只
+  在该进程 PATH 中复用 GUI 应用 Glycin allowlist shim。shim 仍只允许官方 loader 和
+  `/usr/bin/true`，未知命令返回 126；配方 ready 同时核验 `/usr/bin/gimp` 与 wrapper。
+
+### 已验证
+
+- 修复后 GIMP app-id `gimp` 创建 800×637 主 `xdg_toplevel`/PICO WindowContainer
+  `win-aea22e9c-c511-4d1b-b0d0-47ee81c04df2`；640×754 子窗只是可关闭的首次 Welcome。
+  主窗 PixelCopy SHA-256
+  `8a89c56aacf653703eb2f44745844d265e40227e231c42cae85abc28e65d930f`，清楚显示
+  320×180 checker/gradient 画布、工具箱、画笔与单图层，证明 PNG importer 和主 UI 可用。
+- 关闭 Welcome 后向画布注入真实 pointer drag，Paintbrush 在图像上产生黑色笔画，标题
+  出现未保存 `*`；第二张 PixelCopy SHA-256 为
+  `3ccbf58ad14886c6a19cc42f7726bbb5538ad6c66e6a7e65695fd9dd285dd060`。设备原始 PNG
+  SHA-256 仍为 `87d8b3adc59161186509ac061065b6f99f022ea35783944a6c056b7feae5903d`，
+  与 Git 测试输入一致，说明修改只在 GIMP image model 中发生。
+- Save As 真实创建 76,239 字节 `checker-gradient.xcf`，SHA-256
+  `1e86be9959efdef94201e7fd13fa7567699546efdcfe0bec7ba3042fe2ea67e1`，文件头为
+  `gimp xcf v011`；保存后主窗标题去掉 `*`，PixelCopy SHA-256 为
+  `d54d4de7a5b9d2296c8c0fe9f6e7da6efe8846ef3781f3c68ecbcaeda5a9acae`。关闭进程后再以
+  GIMP 打开该 XCF，852×726 新窗口重新显示同一笔画；往返截图 SHA-256 为
+  `1633e52a5e49ca1c8644969294dcab03db7cd7faf70237581a0661efdcf4fdca`。
+- 同 rootfs AArch64 QEMU/PRoot v5 配方安装同版本 40 包；GIMP 首次资源扫描较慢，但在
+  180 秒有界上限内与 mpv/imv/Thunar/Mousepad/LibreOffice/Chromium 七项一起实际请求
+  `xdg_toplevel`，没有把 QEMU 性能当作真机结论。
+- 最终 `build-linux.sh --skip-bootstrap` 完成 Rust host tests、JNI/ABI/资产检查与 Gradle
+  502 tasks；包含最终 catalog 的 Debug APK 同签名覆盖安装。安装未清 app data、rootfs 或
+  Linux home，设备 v5 重复部署返回 `already-ready`；最终默认 Debug smoke 16.6 秒全绿，
+  rootfs 保持 `20260815` 且 smoke 期间没有运行 pacman Syu。host fake-adb、脚本语法与
+  catalog 单元测试均通过。
+
+### 未证明 / 产品边界
+
+- 未安装 Ghostscript、CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、
+  JavaScript 脚本、增强打印、远程 URI 及其它提示缺依赖的格式不在当前承诺范围；大图、
+  多图层滤镜、数位笔压感、内存峰值、长时稳定性和头显内工具密度/手柄操作仍未证明。
+- XCF 往返成功后已关闭 GIMP 并删除精确测试 XCF，原始 PNG 保留且未修改。Debug 同签名、
+  app data/rootfs/Linux home 未重置。本轮没有运行 Release；用户仍按本分册前述命令构建、
+  换装并运行 Release 静态 smoke。静态 smoke 不会启动 GIMP，也不覆盖上述头显目视项。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

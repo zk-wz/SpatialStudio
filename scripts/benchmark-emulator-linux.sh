@@ -53,7 +53,7 @@ usage() {
   install               在容器内完整 Syu 并安装基线依赖（慢，会修改临时容器）
   install-packages <package...>
                         完整 Syu 后安装指定 Arch 包并持久保存在当前 rootfs
-  provision-test-apps   一次性安装 mpv、imv、LibreOffice、Chromium、Thunar、Mousepad 及兼容包装器
+  provision-test-apps   一次性安装 mpv、imv、LibreOffice、Chromium、Thunar、Mousepad、GIMP 及兼容包装器
   test-apps-smoke       headless Weston 下验证可选应用实际请求 xdg_toplevel
   gui                   直接启动已有文件系统，不读取或解压 APK
   gui-smoke             用 headless Weston 验证 GUI socket 和 guest foot，不打开窗口
@@ -630,7 +630,7 @@ provision_test_apps() {
 
 test_apps_smoke() {
     require_existing_emulator
-    local marker="$ROOTFS_DIR/var/lib/spatialstudio/test-apps/provision-v4-local.marker"
+    local marker="$ROOTFS_DIR/var/lib/spatialstudio/test-apps/provision-v5-local.marker"
     require_file "$marker"
     start_weston headless
     trap stop_weston EXIT INT TERM
@@ -686,6 +686,8 @@ smoke_toplevel thunar 45 /usr/local/bin/thunar \
     /home/spatialdesktop/SpatialStudioTestCases
 smoke_toplevel mousepad 45 /usr/local/bin/mousepad \
     /home/spatialdesktop/SpatialStudioTestCases/text/utf8-sample.txt
+smoke_toplevel gimp 180 /usr/local/bin/gimp --no-splash \
+    /home/spatialdesktop/SpatialStudioTestCases/images/checker-gradient.png
 smoke_toplevel libreoffice-calc 90 /usr/local/bin/localc \
     -env:UserInstallation="file://$guest_smoke_dir/libreoffice-profile" \
     --norestore --nofirststartwizard
