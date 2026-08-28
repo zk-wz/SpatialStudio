@@ -11,6 +11,7 @@ readonly ROOTFS_DIR="$EMULATOR_DIR/rootfs"
 readonly ROOTFS_STAGING="$EMULATOR_DIR/rootfs.staging"
 readonly HOME_DIR="$EMULATOR_DIR/home"
 readonly STATE_FILE="$EMULATOR_DIR/state.json"
+readonly RUNTIME_LOCK_FILE="$EMULATOR_DIR/runtime.lock"
 readonly KIT_SOURCE="$REPO_ROOT/benchmarks/assets/benchmark-kit"
 readonly KIT_GUEST_DIR="$HOME_DIR/spatial-benchmarks"
 readonly TEST_CASES_SOURCE="$REPO_ROOT/test-cases"
@@ -45,12 +46,17 @@ usage() {
 
 命令：
   build                 构建/校验同 APK 镜像的 AArch64 用户态容器
-  smoke                 构建后运行脚本级 smoke（默认；性能数字不可比较）
+  import-apk [APK]      从 APK 显式导入并替换 rootfs/home；不删除 test-cases/
+  smoke                 在已有文件系统中运行脚本级 smoke（性能数字不可比较）
   run <suite args...>   以 uid 1000 运行基线，如 run target compute/cpu-prime-single
   install               在容器内完整 Syu 并安装基线依赖（慢，会修改临时容器）
-  gui                   通过 X11/Weston 启动 1920x1080 GUI 并自动打开 guest foot
+  install-packages <package...>
+                        完整 Syu 后安装指定 Arch 包并持久保存在当前 rootfs
+  gui                   直接启动已有文件系统，不读取或解压 APK
   gui-smoke             用 headless Weston 验证 GUI socket 和 guest foot，不打开窗口
   gui-x11-smoke         在当前 DISPLAY 短时创建 X11 桌面并验证 guest foot
+  gui-exec <command...> 从另一个 WSL 终端在已运行 GUI 会话中执行客体命令
+  gui-shell             从另一个 WSL 终端进入已运行 GUI 会话的客体 shell
   exec <command...>     以 uid 1000 执行任意 AArch64 guest 命令
   root <command...>     以模拟 root 执行任意 AArch64 guest 命令
   shell                 进入 uid 1000 的交互 shell
@@ -63,9 +69,6 @@ usage() {
   BENCH_EMULATOR_ASSET_MODE=manifest|apk
                         apk 模式逐字节使用 BENCH_EMULATOR_APK 中的 rootfs/guest-base
   BENCH_EMULATOR_APK=<repo 内 APK 路径>
-  BENCH_EMULATOR_ALLOW_CACHED_APK=1
-                        所选 APK 已不存在时，允许复用 state.json 中逐项校验过的
-                        APK 提取缓存；local-emulator-linux.sh 的默认 APK 会自动启用
 容器、持久 home 与结果位于 tmp/benchmark-emulator/。test-cases/ 自动映射为
 /home/spatialdesktop/SpatialStudioTestCases。QEMU/PRoot 复现 AArch64 用户态，
 但使用宿主 WSL 内核与存储；GPU、温度、PICO Surface 和性能分数必须在真机采集。
@@ -114,67 +117,6 @@ extract_apk_member() {
     mv "$staging" "$output"
 }
 
-load_cached_apk_assets() {
-    local rootfs_name=$1 state_values
-    [[ -f "$STATE_FILE" && -d "$ROOTFS_DIR" ]] || \
-        die "default Debug APK is missing and no built local emulator cache is available; build it with ./scripts/build-linux.sh --skip-bootstrap"
-    if ! state_values=$(python3 - "$STATE_FILE" <<'PY'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as stream:
-        state = json.load(stream)
-    values = (
-        state["schemaVersion"],
-        state["assetSource"],
-        state["sourceApk"],
-        state["sourceApkSha256"],
-        state["guestInitSha256"],
-        state["rootfsAssetSha256"],
-        state["guestBaseAssetSha256"],
-    )
-except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
-    print(f"invalid cached emulator state: {error}", file=sys.stderr)
-    raise SystemExit(1)
-print("\t".join(str(value) for value in values))
-PY
-    ); then
-        die "cannot reuse local emulator cache: $STATE_FILE"
-    fi
-
-    local cached_schema cached_source cached_rootfs_sha cached_guest_base_sha
-    IFS=$'\t' read -r cached_schema cached_source SOURCE_APK_RELATIVE SOURCE_APK_SHA \
-        GUEST_INIT_SHA cached_rootfs_sha cached_guest_base_sha <<< "$state_values"
-    [[ "$cached_schema" == "$EMULATOR_SCHEMA" && "$cached_source" == apk ]] || \
-        die "cached local emulator state is not an APK-backed schema $EMULATOR_SCHEMA image"
-
-    local apk_cache="$EMULATOR_DIR/apk-assets/$SOURCE_APK_SHA"
-    ROOTFS_ASSET="$apk_cache/$rootfs_name"
-    GUEST_BASE_ASSET="$apk_cache/guest-base.tar.zst"
-    GUEST_INIT_SOURCE="$apk_cache/libspatial_guestinit.so"
-    require_file "$ROOTFS_ASSET"
-    require_file "$GUEST_BASE_ASSET"
-    require_file "$GUEST_INIT_SOURCE"
-
-    local actual
-    actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
-    [[ "$actual" == "$cached_rootfs_sha" ]] || \
-        die "cached APK rootfs SHA-256 mismatch: expected=$cached_rootfs_sha actual=$actual"
-    actual=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
-    [[ "$actual" == "$cached_guest_base_sha" ]] || \
-        die "cached APK guest-base SHA-256 mismatch: expected=$cached_guest_base_sha actual=$actual"
-    actual=$(sha256sum "$GUEST_INIT_SOURCE" | awk '{print $1}')
-    [[ "$actual" == "$GUEST_INIT_SHA" ]] || \
-        die "cached APK guest-init SHA-256 mismatch: expected=$GUEST_INIT_SHA actual=$actual"
-    [[ "$cached_rootfs_sha" == "$(manifest_value upstream.rootfs.assetSha256)" ]] || \
-        die "cached APK rootfs does not match versions/manifest.json: $cached_rootfs_sha"
-
-    GUEST_BASE_ACTUAL_SHA=$cached_guest_base_sha
-    GUEST_BASE_EXPECTED_SHA=$cached_guest_base_sha
-    log "default Debug APK is unavailable; using the verified APK extraction cache: $SOURCE_APK_SHA"
-}
-
 ensure_assets() {
     local rootfs_name expected actual apk apk_cache apk_member embedded_guest_sha final_apk_sha manifest_cache
     rootfs_name=$(manifest_value upstream.rootfs.asset)
@@ -190,10 +132,7 @@ ensure_assets() {
             *) die "BENCH_EMULATOR_APK must stay inside the project: $apk" ;;
         esac
         if [[ ! -f "$apk" ]]; then
-            [[ ${BENCH_EMULATOR_ALLOW_CACHED_APK:-0} == 1 ]] || \
-                die "required APK is missing: $apk; build it with ./scripts/build-linux.sh --skip-bootstrap"
-            load_cached_apk_assets "$rootfs_name"
-            return
+            die "required APK is missing: $apk; build it with ./scripts/build-linux.sh --skip-bootstrap"
         fi
         if ! SOURCE_APK_SHA=$(sha256sum "$apk" | awk '{print $1}'); then
             die "cannot hash APK before extraction: $apk"
@@ -334,10 +273,22 @@ remove_emulator_tree() {
     local target=$1
     case "$target" in
         "$REPO_ROOT/tmp/benchmark-emulator/rootfs"|\
-        "$REPO_ROOT/tmp/benchmark-emulator/rootfs.staging") ;;
+        "$REPO_ROOT/tmp/benchmark-emulator/rootfs.staging"|\
+        "$REPO_ROOT/tmp/benchmark-emulator/home") ;;
         *) die "refusing unsafe emulator tree removal: $target" ;;
     esac
     [[ -e "$target" ]] || return 0
+    if [[ "$target" == "$ROOTFS_DIR" ]]; then
+        local attempt
+        for attempt in $(seq 1 100); do
+            if [[ ! -e "$target/run/spatialstudio-gui" && ! -e "$target/host-rootfs" ]]; then
+                break
+            fi
+            sleep 0.05
+        done
+        [[ ! -e "$target/run/spatialstudio-gui" && ! -e "$target/host-rootfs" ]] || \
+            die "local emulator still has active PRoot bind paths; close GUI/shell commands before import-apk"
+    fi
     find -P "$target" -type d -exec chmod u+rwx {} +
     rm -rf -- "$target"
 }
@@ -367,6 +318,7 @@ provision_emulator_identity() {
         "SPATIALDESKTOP_ASSET_SHA256=$(manifest_value upstream.rootfs.assetSha256)" \
         "SPATIALDESKTOP_SOURCE_URL=$(manifest_value upstream.rootfs.url)" \
         > "$ROOTFS_STAGING/etc/spatialdesktop-release"
+    write_proot_pacman_config "$ROOTFS_STAGING"
     python3 - "$ROOTFS_STAGING/etc/shadow" "$ROOTFS_STAGING/etc/pam.d/system-auth" <<'PY'
 import pathlib
 import sys
@@ -419,16 +371,7 @@ PY
         '--ignore-gpu-blocklist' \
         > "$ROOTFS_STAGING/etc/chromium-flags.conf"
     cp "$ROOTFS_STAGING/etc/chromium-flags.conf" "$ROOTFS_STAGING/etc/chrome-flags.conf"
-    mkdir -p "$ROOTFS_STAGING/usr/local/bin"
-    if [[ ! -e "$ROOTFS_STAGING/usr/local/bin/mpv" ]] || \
-        grep -q 'SpatialStudio-managed' "$ROOTFS_STAGING/usr/local/bin/mpv"; then
-        printf '%s\n' \
-            '#!/bin/sh' \
-            '# SpatialStudio-managed: keep the PICO wl_shm presentation workaround.' \
-            'exec env MESA_VK_WSI_DEBUG=sw /usr/bin/mpv "$@"' \
-            > "$ROOTFS_STAGING/usr/local/bin/mpv"
-        chmod 0755 "$ROOTFS_STAGING/usr/local/bin/mpv"
-    fi
+    write_local_mpv_wrapper "$ROOTFS_STAGING"
     if [[ -n "$GUEST_INIT_SOURCE" ]]; then
         install -Dm755 "$GUEST_INIT_SOURCE" "$ROOTFS_STAGING/sbin/guest-init"
         mkdir -p "$ROOTFS_STAGING/usr/local/bin"
@@ -453,15 +396,53 @@ p.write_text("\n".join(updated) + "\n")
 PY
 }
 
+write_local_mpv_wrapper() {
+    local root_dir=$1
+    local wrapper="$root_dir/usr/local/bin/mpv"
+    mkdir -p "$root_dir/usr/local/bin"
+    if [[ ! -x "$root_dir/usr/bin/mpv" ]]; then
+        if [[ -f "$wrapper" ]] && grep -q 'SpatialStudio-managed' "$wrapper"; then
+            rm -f -- "$wrapper"
+        fi
+        return
+    fi
+    if [[ ! -e "$wrapper" ]] || grep -q 'SpatialStudio-managed' "$wrapper"; then
+        printf '%s\n' \
+            '#!/bin/sh' \
+            '# SpatialStudio-managed local emulator: functional software rendering only.' \
+            'exec env LIBGL_ALWAYS_SOFTWARE=true GALLIUM_DRIVER=llvmpipe MESA_LOADER_DRIVER_OVERRIDE=swrast /usr/bin/mpv "$@"' \
+            > "$wrapper"
+        chmod 0755 "$wrapper"
+    fi
+}
+
+write_proot_pacman_config() {
+    local root_dir=$1
+    local source="$root_dir/etc/pacman.conf"
+    local output="$root_dir/etc/pacman-local-emulator.conf"
+    require_file "$source"
+    sed -E \
+        -e '/^DisableSandbox$/d' \
+        -e 's/^DownloadUser[[:space:]]*=.*/DownloadUser = root/' \
+        -e '/^DownloadUser = root$/a DisableSandbox' \
+        "$source" > "$output.staging"
+    if ! grep -q '^DownloadUser = root$' "$output.staging"; then
+        rm -f -- "$output.staging"
+        die "local emulator pacman.conf has no supported DownloadUser setting"
+    fi
+    chmod 0644 "$output.staging"
+    mv "$output.staging" "$output"
+}
+
 provision_emulator_home() {
     mkdir -p "$HOME_DIR/.config/mpv" "$HOME_DIR/SpatialStudioTestCases" "$TEST_CASES_SOURCE"
     local mpv_conf="$HOME_DIR/.config/mpv/mpv.conf"
     if [[ ! -f "$mpv_conf" ]] || grep -q 'SpatialStudio-managed' "$mpv_conf"; then
         printf '%s\n' \
             '# SpatialStudio-managed' \
-            '# Local emulator keeps the device configuration; GPU performance is not comparable.' \
-            'vo=gpu-next' 'gpu-api=vulkan' 'gpu-context=waylandvk' \
-            'profile=fast' 'ao=pulse' 'hwdec=no' > "$mpv_conf"
+            '# Local QEMU/Weston uses llvmpipe; GPU and frame-rate results are not comparable.' \
+            'vo=gpu-next' 'gpu-api=opengl' 'gpu-context=wayland' 'gpu-sw=yes' \
+            'profile=fast' 'ao=null' 'hwdec=no' > "$mpv_conf"
     fi
 }
 
@@ -517,16 +498,25 @@ sync_benchmark_kit() {
 }
 
 build_emulator() {
+    mkdir -p "$EMULATOR_DIR"
+    require_command flock
+    local import_lock_fd
+    exec {import_lock_fd}> "$RUNTIME_LOCK_FILE"
+    flock -n "$import_lock_fd" || \
+        die "local emulator has a running guest command; close GUI/shell/exec commands before import-apk"
     ensure_qemu
     ensure_assets
-    mkdir -p "$EMULATOR_DIR"
 
-    if [[ -d "$ROOTFS_DIR" ]] && [[ "$(current_state 2>/dev/null || true)" == "$(expected_state)" ]]; then
+    if [[ ${BENCH_EMULATOR_FORCE_IMPORT:-0} != 1 ]] && \
+        [[ -d "$ROOTFS_DIR" ]] && \
+        [[ "$(current_state 2>/dev/null || true)" == "$(expected_state)" ]]; then
         log "benchmark emulator image already matches the requested asset set"
         write_state "$ROOTFS_DIR/etc/spatialstudio-benchmark-emulator.json"
         write_state "$STATE_FILE"
         provision_emulator_home
         sync_benchmark_kit
+        flock -u "$import_lock_fd"
+        exec {import_lock_fd}>&-
         return
     fi
 
@@ -549,10 +539,104 @@ build_emulator() {
 
     remove_emulator_tree "$ROOTFS_DIR"
     mv "$ROOTFS_STAGING" "$ROOTFS_DIR"
+    if [[ ${BENCH_EMULATOR_RESET_HOME:-0} == 1 ]]; then
+        remove_emulator_tree "$HOME_DIR"
+    fi
     write_state "$STATE_FILE"
     provision_emulator_home
     sync_benchmark_kit
+    flock -u "$import_lock_fd"
+    exec {import_lock_fd}>&-
     log "benchmark emulator built: $EMULATOR_DIR"
+}
+
+require_existing_emulator() {
+    require_file "$STATE_FILE"
+    require_file "$QEMU_BIN"
+    require_file "$TOOLS_DIR/host-proot/usr/bin/proot"
+    [[ -d "$ROOTFS_DIR" && -d "$HOME_DIR" ]] || \
+        die "local emulator filesystem is not imported; run ./scripts/local-emulator-linux.sh import-apk"
+    if ! python3 - "$STATE_FILE" "$EMULATOR_SCHEMA" \
+        "${BENCH_EMULATOR_REQUIRE_APK_STATE:-0}" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        state = json.load(stream)
+    asset_source = state["assetSource"]
+    valid = (
+        state["schemaVersion"] == int(sys.argv[2])
+        and asset_source in {"manifest", "apk"}
+        and (sys.argv[3] != "1" or asset_source == "apk")
+    )
+except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+    valid = False
+if not valid:
+    raise SystemExit(1)
+PY
+    then
+        die "local emulator state is invalid; re-import it with ./scripts/local-emulator-linux.sh import-apk"
+    fi
+    mkdir -p "$TEST_CASES_SOURCE"
+}
+
+require_running_gui() {
+    require_existing_emulator
+    [[ -S "$GUI_RUNTIME_DIR/spatialstudio-0" ]] || \
+        die "local emulator GUI is not running; keep ./scripts/local-emulator-linux.sh gui open in another WSL terminal"
+}
+
+install_guest_packages() {
+    [[ $# -ge 1 ]] || { usage >&2; exit 64; }
+    local package
+    for package in "$@"; do
+        [[ "$package" =~ ^[a-z0-9@._+:-]+$ ]] || \
+            die "invalid Arch package name: $package"
+    done
+    require_existing_emulator
+    write_proot_pacman_config "$ROOTFS_DIR"
+    ensure_guest_pacman_keyring
+    log "installing persistent local-emulator packages with full signed Syu: $*"
+    run_guest root /root /usr/bin/pacman \
+        --config /etc/pacman-local-emulator.conf \
+        -Syu --needed --noconfirm -- "$@"
+    write_local_mpv_wrapper "$ROOTFS_DIR"
+    provision_emulator_home
+}
+
+ensure_guest_pacman_keyring() {
+    local guest_keyring="$ROOTFS_DIR/etc/pacman.d/gnupg"
+    if [[ -s "$guest_keyring/pubring.kbx" && -s "$guest_keyring/trustdb.gpg" ]]; then
+        return
+    fi
+
+    local host_keyring="$TOOLS_DIR/arch-host/etc/pacman.d/gnupg"
+    local trusted_file="$ROOTFS_DIR/usr/share/pacman/keyrings/archlinuxarm-trusted"
+    require_command gpg
+    require_file "$host_keyring/pubring.kbx"
+    require_file "$host_keyring/trustdb.gpg"
+    require_file "$trusted_file"
+
+    local fingerprint trust remainder
+    while IFS=: read -r fingerprint trust remainder; do
+        [[ -n "$fingerprint" ]] || continue
+        [[ "$fingerprint" =~ ^[A-F0-9]{40}$ && "$trust" == 4 ]] || \
+            die "invalid Arch Linux ARM trusted-key record: $fingerprint:$trust"
+        if ! gpg --batch --no-autostart --homedir "$host_keyring" \
+            --with-colons --list-keys "$fingerprint" 2>/dev/null | \
+            awk -F: '$1 == "pub" && ($2 == "f" || $2 == "u") { found=1 } END { exit !found }'; then
+            die "project host keyring does not fully trust Arch Linux ARM key: $fingerprint"
+        fi
+    done < "$trusted_file"
+
+    mkdir -p "$guest_keyring"
+    install -m 0644 "$host_keyring/pubring.kbx" "$guest_keyring/pubring.kbx.staging"
+    install -m 0644 "$host_keyring/trustdb.gpg" "$guest_keyring/trustdb.gpg.staging"
+    mv "$guest_keyring/pubring.kbx.staging" "$guest_keyring/pubring.kbx"
+    mv "$guest_keyring/trustdb.gpg.staging" "$guest_keyring/trustdb.gpg"
+    chmod 0700 "$guest_keyring"
+    log "seeded guest public keyring after verifying Arch Linux ARM trusted fingerprints"
 }
 
 run_guest() {
@@ -560,6 +644,8 @@ run_guest() {
     shift 2
     local proot_bin="$TOOLS_DIR/host-proot/usr/bin/proot"
     require_file "$proot_bin"
+    require_command flock
+    mkdir -p "$EMULATOR_DIR"
     local identity_args=(-i 1000:1000)
     local guest_home=/home/spatialdesktop guest_user=spatialdesktop
     if [[ "$identity" == root ]]; then
@@ -589,9 +675,10 @@ run_guest() {
     done
     [[ -f /etc/resolv.conf ]] && binds+=(-b /etc/resolv.conf:/etc/resolv.conf)
 
-    "$proot_bin" -r "$ROOTFS_DIR" -q "$QEMU_BIN" "${identity_args[@]}" \
-        "${binds[@]}" -w "$workdir" /usr/bin/env -i \
-        "${env_args[@]}" "$@"
+    flock --shared "$RUNTIME_LOCK_FILE" \
+        "$proot_bin" -r "$ROOTFS_DIR" -q "$QEMU_BIN" "${identity_args[@]}" \
+            "${binds[@]}" -w "$workdir" /usr/bin/env -i \
+            "${env_args[@]}" "$@"
 }
 
 emulator_doctor() {
@@ -690,8 +777,10 @@ stop_weston() {
 run_gui() {
     local backend=$1
     local mode=${2:-interactive}
-    build_emulator
-    emulator_doctor
+    require_existing_emulator
+    if [[ "$mode" == smoke ]]; then
+        emulator_doctor
+    fi
     start_weston "$backend"
     trap stop_weston EXIT INT TERM
     if [[ "$mode" == smoke ]]; then
@@ -717,9 +806,22 @@ case "$command" in
         build_emulator
         emulator_doctor
         ;;
+    import-apk)
+        [[ $# -le 1 ]] || { usage >&2; exit 64; }
+        [[ ! -S "$GUI_RUNTIME_DIR/spatialstudio-0" ]] || \
+            die "local emulator GUI is running; close it before import-apk replaces rootfs/home"
+        export BENCH_EMULATOR_ASSET_MODE=apk
+        if [[ $# -eq 1 ]]; then
+            export BENCH_EMULATOR_APK=$1
+        fi
+        export BENCH_EMULATOR_FORCE_IMPORT=1
+        export BENCH_EMULATOR_RESET_HOME=1
+        build_emulator
+        emulator_doctor
+        ;;
     smoke)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
-        build_emulator
+        require_existing_emulator
         emulator_doctor
         run_guest root /home/spatialdesktop/spatial-benchmarks \
             /usr/bin/env BENCH_INSTALL_SKIP_PACKAGES=1 ./install.sh
@@ -739,15 +841,18 @@ case "$command" in
         ;;
     run)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }
-        build_emulator
+        require_existing_emulator
         run_guest user /home/spatialdesktop/spatial-benchmarks \
             /usr/bin/env "BENCH_PROFILE=${BENCH_PROFILE:-standard}" ./run.sh "$@"
         ;;
     install)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
-        build_emulator
-        log "installing packages inside the disposable emulator; this may take a long time under QEMU"
+        require_existing_emulator
+        log "installing packages inside the persistent emulator filesystem; this may take a long time under QEMU"
         run_guest root /home/spatialdesktop/spatial-benchmarks ./install.sh
+        ;;
+    install-packages)
+        install_guest_packages "$@"
         ;;
     gui)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
@@ -761,19 +866,31 @@ case "$command" in
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
         run_gui x11 smoke
         ;;
+    gui-exec)
+        [[ $# -ge 1 ]] || { usage >&2; exit 64; }
+        require_running_gui
+        BENCH_EMULATOR_GUI_RUNTIME="$GUI_RUNTIME_DIR" \
+            run_guest user /home/spatialdesktop "$@"
+        ;;
+    gui-shell)
+        [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        require_running_gui
+        BENCH_EMULATOR_GUI_RUNTIME="$GUI_RUNTIME_DIR" \
+            run_guest user /home/spatialdesktop /bin/bash -l
+        ;;
     exec)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }
-        build_emulator
+        require_existing_emulator
         run_guest user /home/spatialdesktop "$@"
         ;;
     root)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }
-        build_emulator
+        require_existing_emulator
         run_guest root /root "$@"
         ;;
     shell)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
-        build_emulator
+        require_existing_emulator
         run_guest user /home/spatialdesktop /bin/bash -l
         ;;
     -h|--help|help)

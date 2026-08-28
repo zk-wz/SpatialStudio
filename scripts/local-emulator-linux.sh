@@ -6,12 +6,8 @@ readonly SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 readonly REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 export BENCH_EMULATOR_ASSET_MODE=apk
-if [[ -n "${LOCAL_EMULATOR_APK:-}" ]]; then
-    export BENCH_EMULATOR_APK="$LOCAL_EMULATOR_APK"
-else
-    export BENCH_EMULATOR_APK="$REPO_ROOT/SpatialStudio/app/build/outputs/apk/debug/app-debug.apk"
-    export BENCH_EMULATOR_ALLOW_CACHED_APK=1
-fi
+export BENCH_EMULATOR_APK="${LOCAL_EMULATOR_APK:-$REPO_ROOT/SpatialStudio/app/build/outputs/apk/debug/app-debug.apk}"
+export BENCH_EMULATOR_REQUIRE_APK_STATE=1
 
 if [[ $# -eq 0 ]]; then
     set -- gui

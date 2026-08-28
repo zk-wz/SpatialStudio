@@ -22,7 +22,7 @@ base-devel、PulseAudio 和 yay；不预装 mpv、LibreOffice 或 Chromium。
 在 Windows 启动并配置 XLaunch。本项目不替你设置 XLaunch 或 WSL 的 `DISPLAY`；
 本模拟器使用 Weston 的 Pixman 软件渲染，不依赖 XLaunch OpenGL。
 
-在项目根目录执行一次：
+在项目根目录准备一次 GUI host：
 
 ```bash
 ./scripts/bootstrap-local-emulator-gui-linux.sh
@@ -30,6 +30,15 @@ base-devel、PulseAudio 和 yay；不预装 mpv、LibreOffice 或 Chromium。
 
 该命令只把 Weston 安装到项目内 gitignored 的 `tools/arch-host/`，通过签名仓库执行
 完整 `pacman -Syu`；不会把 Weston 装进 APK 或 AArch64 客体。
+
+首次使用时，再显式从默认 Debug APK 导入客体文件系统：
+
+```bash
+./scripts/local-emulator-linux.sh import-apk
+```
+
+只有这条命令会读取并解压 APK。导入后的 rootfs 和持久 home 位于
+`tmp/benchmark-emulator/`。
 
 ## 启动方法（WSL 终端）
 
@@ -39,13 +48,38 @@ base-devel、PulseAudio 和 yay；不预装 mpv、LibreOffice 或 Chromium。
 xclock
 ```
 
-`xclock` 能在 Windows 桌面显示窗口，即表示当前 shell 的标准 `DISPLAY` 和 XLaunch
-连接满足启动条件。关闭 `xclock` 后直接执行；模拟器只读取这个标准 `DISPLAY`，没有
-额外的项目专用显示变量：
+启动模拟器
 
 ```bash
 ./scripts/local-emulator-linux.sh gui
 ```
+
+`gui` 只启动上次导入的现有 rootfs/home，不检查、哈希或解压 APK。关闭终端和 Weston
+不会重置客体；在终端、`root`、`exec` 或软件安装中产生的修改会留到下次启动。
+
+## 从另一个 WSL 终端控制已运行的 GUI
+
+保持第一个 WSL 终端中的 `gui` 命令运行，再新建一个 WSL 终端。若希望进入同一个客体
+的交互 shell，执行：
+
+```bash
+./scripts/local-emulator-linux.sh gui-shell
+```
+
+这个 shell 仍显示在 WSL 终端中，支持正常复制粘贴，但已经带有运行中 Weston 的
+`WAYLAND_DISPLAY`。此后可直接输入本文件“客体终端命令”一节的应用命令，应用窗口会
+显示到 XLaunch。
+
+不进入交互 shell 时，也可以从 WSL 直接传入一个客体程序及其参数：
+
+```bash
+./scripts/local-emulator-linux.sh gui-exec /usr/bin/lowriter \
+  /home/spatialdesktop/SpatialStudioTestCases/documents/writer-sample.odt
+```
+
+`gui-exec` 使用直接 argv，不通过 `sh -c` 重新解释参数；命令默认等到应用退出。需要同时
+控制多个长驻应用时可再开 WSL 终端。`gui-shell`/`gui-exec` 都要求第一个 `gui` 会话仍在
+运行；GUI 已关闭时会明确拒绝，不会另起隐藏的 compositor。
 
 默认读取：
 
@@ -53,20 +87,19 @@ xclock
 SpatialStudio/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-若要复现另一个 APK，把 APK 放在项目内（例如 `downloads/apk/`），再启动：
+若要复现另一个 APK，把 APK 放在项目内（例如 `downloads/apk/`），再显式重新导入：
 
 ```bash
-export LOCAL_EMULATOR_APK="$PWD/downloads/apk/app-debug.apk"
-./scripts/local-emulator-linux.sh gui
+./scripts/local-emulator-linux.sh import-apk \
+  "$PWD/downloads/apk/app-debug.apk"
 ```
 
-启动器会记录 APK SHA、rootfs SHA、guest-base SHA、是否匹配项目 manifest、QEMU 与共享
-目录到 `tmp/benchmark-emulator/state.json`。关闭自动打开的 foot 终端即可结束 Weston
-和本地模拟器。
-
-Gradle `clean` 删除默认 Debug APK 后，启动器可以继续使用上次从该 APK 提取的缓存；
-复用前会按 `state.json` 校验 rootfs、guest-base 和 guest-init 三项 SHA。显式设置
-`LOCAL_EMULATOR_APK` 时不会回退到旧缓存：路径缺失或 APK 资产不完整会直接报告具体项。
+`import-apk` 会先在 staging 中构建并验证新 rootfs；成功后删除并替换现有 rootfs 和
+持久 home，因此客体内安装的软件、配置、home 文件和旧 benchmark 结果都会被清除。
+项目根的 `test-cases/` 是外部共享目录，不会被删除。导入器会把 APK SHA、rootfs SHA、
+guest-base SHA、guest-init SHA 和 manifest 匹配状态写入
+`tmp/benchmark-emulator/state.json`。APK 路径缺失或资产不完整时，旧文件系统不会被
+替换。
 
 无需窗口的 GUI 链路自检：
 
@@ -96,15 +129,17 @@ XLaunch 已启动时，可以用短时可见窗口验证 DISPLAY，而不进入�
 默认 APK 不包含 mpv、LibreOffice 或 Chromium。host PRoot 的 `-i 1000:1000` 可以
 复现普通用户身份，但不能复现 Android 定制 PRoot + guest-init 降权时保留的 capability，
 因此本地 user shell 中的 `su` 会在认证后报 `setuid failed`。如需测试这些可选软件，
-先关闭 GUI，并在 WSL 执行一次：
+在 WSL 执行一次：
 
 ```bash
-./scripts/local-emulator-linux.sh root /usr/bin/pacman \
-  -Syu --needed mpv libreoffice-fresh chromium
+./scripts/local-emulator-linux.sh install-packages \
+  mpv libreoffice-fresh chromium
 ```
 
-这会修改本地模拟器的持久 rootfs，使其不再是“仅含 APK 初始软件集”的状态；不会修改
-APK 或真机。安装完成后，下面所有打开软件的命令仍只在客体终端执行。
+该命令验证 Arch Linux ARM 受信公钥，保持数据库/软件包签名策略，并执行完整
+`pacman -Syu --needed`。这会修改本地模拟器的持久 rootfs，使其不再是“仅含 APK 初始
+软件集”的状态；关闭并重新运行 `gui` 后仍会保留，直到再次运行 `import-apk`。它不会
+修改 APK 或真机。安装完成后，下面所有打开软件的命令仍只在客体终端执行。
 
 ## 客体终端命令
 
@@ -151,9 +186,17 @@ done
 安装后播放共享的 1080p 视频：
 
 ```bash
-/usr/bin/mpv --no-config --vo=gpu-next --gpu-api=opengl \
-  --gpu-context=wayland --hwdec=no -- \
+/usr/local/bin/mpv -- \
   "$HOME/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4" &
+```
+
+本地 `/usr/local/bin/mpv` 包装器只为模拟器选择 llvmpipe；其托管配置使用
+OpenGL/Wayland、`gpu-sw=yes`、`hwdec=no`。从另一个 WSL 终端做有限 smoke 时可让它
+呈现 3 帧后自行退出：
+
+```bash
+./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/mpv --frames=3 -- \
+  /home/spatialdesktop/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4
 ```
 
 打开 Calc、Impress 和 Writer 测试用例：

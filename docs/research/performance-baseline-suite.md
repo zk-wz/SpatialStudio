@@ -143,8 +143,13 @@ Weston 以 X11 backend + Pixman 在 XLaunch 中创建 1920×1080 桌面窗口，
 通过项目内共享 Wayland socket 连接；headless backend 提供无前台窗口的 `gui-smoke`。
 Weston 不进入 guest，因此不改变 APK 软件集，也不构成 GPU 性能证据。
 
-GUI 入口默认从指定 Debug APK 逐字节提取 rootfs、guest-base 和 arm64 guest-init，记录
-APK 与两项资产 SHA；当前本地 APK 的 guest-base SHA 为 `4282b731...0d48`，与 APK
+GUI 文件系统只由 `local-emulator-linux.sh import-apk [APK]` 显式导入。该命令从指定
+Debug APK 逐字节提取 rootfs、guest-base 和 arm64 guest-init，记录 APK 与资产 SHA，
+在 staging 验证成功后替换已有 rootfs 和持久 home；`test-cases/` 外部共享目录不受影响。
+日常 `gui`/`shell`/`exec`/`root` 只使用已有文件系统，不读取 APK，所有客体修改保留到
+下次显式导入。运行 GUI 期间，`gui-shell`/`gui-exec` 可从另一个 WSL 终端绑定同一
+Wayland socket，使客体命令使用 WSL 终端输入而不依赖 X11 窗口内剪贴板。当前本地 APK
+的 guest-base SHA 为 `4282b731...0d48`，与 APK
 逐字节一致，但与 `versions/manifest.json` 冻结 SHA `fbc4c758...b8494a` 不一致，state
 分别记录 `guestBaseMatchesApk=true`、`guestBaseMatchesManifest=false`，禁止合并措辞。
 rootfs 后续供给复刻 Android 的 spatialdesktop 用户、foot/Chromium/mpv 配置与 guest-init，
@@ -163,24 +168,39 @@ namespace，guest 仍使用 PRoot/QEMU。headless 首轮没有 seat，加入 Wes
 AArch64 foot 1.27.0 完成 shm surface、字体加载和正常退出。共享 Writer 文件在 guest 内
 SHA 为 `d69deb24...0804`；APK 初始包集核验 foot、git、base-devel、PulseAudio，确认
 LibreOffice/Chromium/真实 `/usr/bin/mpv` 未预装。最终便携套件 smoke
-`emulator-smoke-20260828T095325Z` 生成 FAILED=0 汇总，结果在独立持久 home 下。
+重新导入后的 `emulator-smoke-20260828T120319Z` 生成 FAILED=0 汇总，结果在独立持久
+home 下。
 本地 user shell 的 PRoot `-i 1000:1000` 不保留 Android guest-init 降权链的 capability；
 `setpriv`/`capsh --keep=1` 对照均在密码认证后得到 `su: setuid failed`。因此本地可选包安装
-只由 host 入口的显式 `root` 子命令执行，普通 GUI 应用仍以 uid 1000 启动；这项 V1
-差异不得写成与真机 supervisor 完全等价。
+只由 host 入口的显式 `install-packages` 子命令执行完整签名 `Syu`，普通 GUI 应用仍以
+uid 1000 启动；这项 V1 差异不得写成与真机 supervisor 完全等价。
 
 用户首次按 Note 启动时又暴露了 APK 生命周期缺口：Gradle 清理或替换默认 Debug APK
 期间，旧实现直接把 `unzip -p` 的空输出送给 Python，泄露无上下文的
-`JSONDecodeError`。现改为先对每个 APK 成员做非空提取与具名错误，再解析 manifest；
-默认 APK 已被清理时，只允许复用 `state.json` 指向且 rootfs、guest-base、guest-init
-三项 SHA 全部通过的既有提取缓存。用户显式指定的 APK 永不静默回退。X11 入口只读取
-WSL 标准 `DISPLAY`；用户以同一 shell 的 `xclock` 负责确认 XLaunch 前置条件。
+`JSONDecodeError`；同时每次 `gui` 都重新进入资产校验，违背持久模拟器的启动语义。
+现改为先对每个 APK 成员做非空提取与具名错误，再解析 manifest，并把导入彻底收敛到
+显式 `import-apk`。启动不再依赖 APK 是否存在，也不覆盖已修改文件系统。X11 入口只
+读取 WSL 标准 `DISPLAY`；用户以同一 shell 的 `xclock` 负责确认 XLaunch 前置条件。
 
-修正沙箱配置后，`pacman -Syu --needed --print-format` 已成功同步签名仓库并解析所有
-AArch64 依赖（含 fio 3.42-1、sysbench 1.0.20-2、glmark2 2023.01-2、vkmark
-2025.01-2）。解析显示本次 rolling `Syu` 还会升级内核/固件；这些包在 QEMU 中安装
-耗时且不能增加性能证据，因此模拟器未实际 commit 事务。完整软件安装、fio/sysbench
-运行及全部图形目标仍属于真机/原生 Arch 未证明项。
+2026-08-28 用户按旧 Note 运行 `/usr/bin/mpv` 后暴露出包装器存在、真实软件包缺失的
+矛盾。首轮显式安装在 PRoot 内执行 `pacman-key --init` 时因 gpg-agent socket 不可用而
+在事务前失败；修复只从项目内 Arch host 复制公开 `pubring.kbx`/`trustdb.gpg`，复制前
+逐个确认 `archlinuxarm-trusted` 指纹具有 full/ultimate trust，不复制 private-keys-v1.d，
+数据库与软件包签名策略保持 `Required DatabaseOptional`。随后
+`install-packages mpv` 完整提交 rolling `Syu`：141 个包、下载 454.71 MiB、净增
+498.33 MiB，pacman 与 14 个 post-transaction hook 最终 exit 0；PRoot 中 systemd/
+udev hook 按“root 未启动”跳过，符号链接 chmod 警告不影响 `pacman -Qkk mpv` 的
+86 个文件、0 altered。安装结果为 mpv 0.41.0、FFmpeg 9.0.1。
+
+首次实际 GUI 播放又证明不能沿用真机 Zink 配置：本地没有 Android Turnip/KGSL Vulkan，
+`vkCreateInstance` 返回 `VK_ERROR_INCOMPATIBLE_DRIVER`，mpv 无法创建 video_out。模拟器
+托管包装器/配置现明确选择 llvmpipe + OpenGL/Wayland、`gpu-sw=yes`、`hwdec=no`；同一
+固定 1920×1080@60 AVC 文件通过运行中 Weston socket 得到
+`VO: [gpu-next] 1920x1080 yuv420p`，呈现 3 帧后 exit 0。QEMU 软件路径处理 3 帧约需
+28 秒且出现预期的慢速/丢帧提示，因此只证明真实媒体的解码→OpenGL→Wayland 功能链，
+任何帧率、GPU、音频同步或硬解结论仍必须在真机采集。完整升级后再次执行便携套件
+routing-only smoke，`emulator-smoke-20260828T131330Z` 仍为 FAILED=0，证明升级没有破坏
+已有 AArch64 编译、共享目录、目标路由与结果生成链。
 
 真机首次完整提交已进一步发现两个部署边界：APK 临时文件默认模式会让 guest 普通用户
 不可读，现由部署器显式设置脚本 0755、普通资产 0644；设备访问 GitHub 超时会在 Arch

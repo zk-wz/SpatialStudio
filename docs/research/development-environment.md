@@ -95,6 +95,11 @@ Bubblewrap 0.11.1；它只为项目内 Arch Weston 建立临时 mount namespace�
 `scripts/bootstrap-local-emulator-gui-linux.sh` 安装到 `tools/arch-host/`。
 GUI 启动只读取 WSL 的标准 `DISPLAY`，不定义项目私有显示变量；在同一 shell 中运行
 `xclock` 能通过 XLaunch 出现窗口，才视为 X11 前置条件成立。
+APK 资产只由 `scripts/local-emulator-linux.sh import-apk [APK]` 显式导入；日常 `gui`
+只启动 `tmp/benchmark-emulator/` 中已有的持久 rootfs/home，不读取 APK。再次导入会在
+新镜像验证成功后替换 rootfs/home，但不删除仓库的 `test-cases/` 共享目录。
+运行中可从另一个 WSL 终端使用 `gui-shell` 或 `gui-exec` 绑定同一 Wayland socket；这两条
+命令不启动第二个 Weston，也不经过 X11 窗口内的终端输入。
 
 ## 5. 冻结版本
 

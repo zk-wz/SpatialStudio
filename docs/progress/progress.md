@@ -40,8 +40,11 @@
 
 ## 近期决策
 
-- **同 APK 本地 GUI 客体（2026-08-28）**：`local-emulator-linux.sh` 默认从项目 Debug
-  APK 提取 AArch64 rootfs、guest-base 和 guest-init，以独立持久 home 启动；host-only
+- **同 APK 本地 GUI 客体（2026-08-28）**：`local-emulator-linux.sh import-apk` 显式从
+  项目 Debug APK 提取 AArch64 rootfs、guest-base 和 guest-init，并替换持久
+  rootfs/home；日常 `gui` 只启动已有文件系统，不读取或校验 APK，客体修改持续保留到
+  下一次显式导入。`gui-shell`/`gui-exec` 可从新的 WSL 终端附着运行中的 Wayland socket，
+  让长命令使用 WSL 复制粘贴而把应用窗口继续输出到 XLaunch。host-only
   Weston 用 X11 backend + Pixman 把 Wayland 桌面承载到 XLaunch，`gui-smoke` 用 headless
   backend 验证 AArch64 foot。`test-cases/` 直接 bind 为 guest
   `/home/spatialdesktop/SpatialStudioTestCases`，无需 ADB/push。该入口只证明 V1 userland、

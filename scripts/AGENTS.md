@@ -39,15 +39,17 @@
   固定映射到 guest `/home/spatialdesktop/SpatialStudioTestCases`。
 - `bootstrap-local-emulator-gui-linux.sh`：在项目内 Arch host 经完整签名 `Syu` 安装
   Weston，不修改 guest 镜像；`local-emulator-linux.sh` 默认逐字节使用指定 Debug APK
-  的 rootfs、guest-base 和 guest-init 启动 GUI。默认 APK 被 Gradle 清理后可复用由
-  `state.json` 和三项 SHA 校验的提取缓存；显式 `LOCAL_EMULATOR_APK` 缺失时必须失败。
+  的 rootfs、guest-base 和 guest-init。`import-apk` 是唯一替换 rootfs/home 的入口；
+  `gui`/`shell`/`exec`/`root` 只使用已有文件系统，不读取 APK，且必须保留客体修改；
+  `gui-shell`/`gui-exec` 从其它 WSL 终端绑定正在运行的 Wayland socket，不创建新 compositor。
+  本地额外软件只通过显式 `install-packages` 完整签名 `Syu` 安装；不得留下只有包装器、
+  没有真实可执行文件却在 Note 中声称可用的命令。
 - `init-test-cases.sh`：从 Git 内小文件压缩包和固定 URL/SHA-256 视频清单初始化
   `test-cases/`；大视频不进 Git。
 - `pack-test-cases.sh`：把不受 Git 追踪的 `test-cases-source/` 确定性压缩为
   `scripts/assets/test-cases-small.tar.gz` 并更新校验文件。
 - `push-test-case-linux.sh`：只接受 `test-cases/` 内文件或子目录，保持相对路径传入
   app-private Linux home 的 `/home/spatialdesktop/SpatialStudioTestCases/`。
-
 这些入口的 Python 实现共享 `lib/device_common.py`，禁止再复制设备发现、ADB server
 端口选择、签名冲突、rootfs 恢复、日志轮转和下载校验代码。
 
