@@ -25,7 +25,7 @@
     UAPI 结构固定为 8 字节（`u32 flags + i32 fd`），ioctl 编码必须是
     `0xC0086202`，L1/L2 共用 `src/dmabuf_sync.rs`，禁止各自手抄常量或传 flags=0。
 - **L1 路径（Phase 4.1，发布主路径）**：`src/linear.rs` 校验（单 plane、
-  ARGB/XRGB/ABGR/XBGR + LINEAR、tight stride、页对齐、溢出界）→ fence poll
+  ARGB/XRGB/ABGR/XBGR + LINEAR、stride 至少 `width*4`、页对齐、溢出界）→ fence poll
   （EXPORT_SYNC_FILE flags=**DMA_BUF_SYNC_RW(3)**，0 会被内核拒绝）→
   `DMA_BUF_IOCTL_SYNC` START/END|READ（smithay `sync_plane`）→
   首次 `ImportMem::import_memory`、复用 buffer 每帧 `update_memory`（**其 fourcc 转换处理 Mesa 的
@@ -37,6 +37,10 @@
   用 Wayland `ObjectId`（含 client），不得用 client-local `protocol_id()`。
   mmap 可行性只在 buffer 创建 gate 验一次；每帧热路径用 `validate_layout`
   后直接做实际上传 mapping，禁止先 probe mmap 再重复 mmap。
+  `ImportMem` 没有 stride 参数：tight row 零拷贝借用，Mesa resize 产生的 padded row
+  必须逐行压紧后上传。CPU dma-buf 与 wl_shm row order 相同，`import_memory` 的
+  y-inverted 标记必须为 false；true 会在 element matrix 中把采样夹到第 0 行，真实
+  图片表现为整窗竖条。
   fence poll 上限 5ms；超时时已有 cache 就丢本帧复用旧 host texture，禁止在
   compositor/input 共用线程阻塞 100ms 或读取 guest 尚未完成的 buffer。
 - **READBACK 唯一正确时机**：`request_readback` 一次性标志 + render() 内
@@ -45,8 +49,10 @@
 - 真机事实（device-validation-phase4 §B/§H）：宿主 EGL 无 dma-buf 导入扩展；
   宿主 Vulkan 无 modifier 契约（不透明导入被 re-tile）→ L2 闭死；L1 是
   通用客户的发布路径。但 Phase 4 固色 G3 不能证明复杂 2D 内容正确：
-  MPV 1920×1080 真实帧在 tight-stride LINEAR dma-buf 中的行/列哈希均不同，
-  surface element 也是全帧，但 host 目视仍为动态竖线；因此 MPV 暂时在客户
+  旧 MPV 1920×1080 真实帧在 LINEAR dma-buf 中的行/列哈希均不同，
+  surface element 也是全帧，但 host 目视仍为动态竖线；2026-08-28 已修正 L1
+  y-inverted 标记并用真实横/竖/全景图片证明默认 L1 与 wl_shm 像素一致，且 padded
+  resize buffer 可继续出图。当前 MPV 默认 L1 视频尚未重跑，因此 MPV 仍暂时在客户
   侧以 Mesa software WSI 提交 `wl_shm`，不得把 L1 固色通过扩大成复杂内容已通过。
   旧 P95 6ms@1080p 因 cache 未刷新复用 buffer 而失真，修复后必须重跑 bench
   才能恢复性能结论。代码保留 L2 分支，能力矩阵驱动。

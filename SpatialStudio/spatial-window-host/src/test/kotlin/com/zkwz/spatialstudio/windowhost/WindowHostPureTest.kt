@@ -135,6 +135,22 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun proportionalTouchpadAxisUsesCurrentWindowSize() {
+        val delta = decodePointerAxis(
+            wheelVertical = 0f,
+            wheelHorizontal = 0f,
+            gestureVertical = 0f,
+            gestureHorizontal = 0f,
+            gestureOffsetVertical = -0.1f,
+            gestureOffsetHorizontal = 0.25f,
+            bufferWidth = 1200f,
+            bufferHeight = 900f,
+        )!!
+        assertEquals(90f, delta.vertical, 0.01f)
+        assertEquals(-300f, delta.horizontal, 0.01f)
+    }
+
+    @Test
     fun selectionNavigationKeysMapToNativeEvdevCodes() {
         assertEquals(LinuxEvdev.KEY_LEFTSHIFT, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_SHIFT_LEFT))
         assertEquals(LinuxEvdev.KEY_LEFTCTRL, LinuxKeycodes.fromKeyCode(LinuxKeycodes.KEYCODE_CTRL_LEFT))
@@ -149,6 +165,50 @@ class WindowHostPureTest {
         val (x, y) = toBufferCoords(480f, 270f, 960, 540)
         assertEquals(960f, x, 0.1f)
         assertEquals(540f, y, 0.1f)
+    }
+
+    @Test
+    fun bufferCoordsFollowPerWindowSurfaceSize() {
+        val (x, y) = toBufferCoords(400f, 300f, 800, 600, 1200, 900)
+        assertEquals(600f, x, 0.1f)
+        assertEquals(450f, y, 0.1f)
+    }
+
+    @Test
+    fun windowSizingClampsInitialAndNormalizesUnspecifiedConstraints() {
+        val sizing = LinuxWindowSizing(300, 5000).normalized()
+        assertEquals(PICO_PLANAR_MIN_WIDTH, sizing.width)
+        assertEquals(PICO_PLANAR_MAX_HEIGHT, sizing.height)
+        assertEquals(PICO_PLANAR_MIN_WIDTH, sizing.minWidth)
+        assertEquals(PICO_PLANAR_MAX_WIDTH, sizing.maxWidth)
+    }
+
+    @Test
+    fun fixedWindowSizingKeepsEqualBounds() {
+        val sizing = LinuxWindowSizing(800, 600, 800, 600, 800, 600).normalized()
+        assertEquals(800, sizing.width)
+        assertEquals(600, sizing.height)
+        assertEquals(800, sizing.minWidth)
+        assertEquals(800, sizing.maxWidth)
+    }
+
+    @Test
+    fun fixedDecoratedWindowPreservesItsNaturalVisualEnvelope() {
+        val sizing = LinuxWindowSizing(
+            width = 686,
+            height = 301,
+            minWidth = 634,
+            minHeight = 249,
+            maxWidth = 634,
+            maxHeight = 249,
+        ).normalized()
+
+        assertEquals(686, sizing.width)
+        assertEquals(PICO_PLANAR_MIN_HEIGHT, sizing.height)
+        assertEquals(686, sizing.minWidth)
+        assertEquals(PICO_PLANAR_MIN_HEIGHT, sizing.minHeight)
+        assertEquals(sizing.minWidth, sizing.maxWidth)
+        assertEquals(sizing.minHeight, sizing.maxHeight)
     }
 
     @Test

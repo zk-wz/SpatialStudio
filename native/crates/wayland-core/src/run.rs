@@ -295,6 +295,9 @@ pub fn run(
         models: HashMap::new(),
         surface_to_window: HashMap::new(),
         toplevels: HashMap::new(),
+        window_sizes: HashMap::new(),
+        last_resize_configure: HashMap::new(),
+        resize_settle_deadlines: HashMap::new(),
         callbacks,
         config: config.clone(),
         pending_callbacks: HashMap::new(),
@@ -381,7 +384,14 @@ pub fn run(
                 window_id,
                 surface,
                 handle,
-            } => state.handle_surface_ready(window_id, surface, handle),
+                width,
+                height,
+            } => state.handle_surface_ready(window_id, surface, handle, width, height),
+            ControlMsg::ResizeWindow {
+                window_id,
+                width,
+                height,
+            } => state.handle_window_resize(window_id, width, height),
             ControlMsg::SurfaceGone { window_id, handle } => {
                 state.handle_surface_gone(window_id, handle)
             }

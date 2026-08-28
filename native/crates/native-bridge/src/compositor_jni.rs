@@ -67,6 +67,12 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         app_id: String,
         pid: u32,
         parent_id: Option<String>,
+        width: i32,
+        height: i32,
+        min_width: i32,
+        min_height: i32,
+        max_width: i32,
+        max_height: i32,
     ) {
         let _ = with_env(|env| {
             let wid = env.new_string(window_id)?;
@@ -85,6 +91,12 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 JValue::Object(&aid_obj).as_jni(),
                 JValue::Int(pid as i32).as_jni(),
                 JValue::Object(&parent_obj).as_jni(),
+                JValue::Int(width).as_jni(),
+                JValue::Int(height).as_jni(),
+                JValue::Int(min_width).as_jni(),
+                JValue::Int(min_height).as_jni(),
+                JValue::Int(max_width).as_jni(),
+                JValue::Int(max_height).as_jni(),
             ];
             unsafe {
                 env.call_method_unchecked(
@@ -325,7 +337,7 @@ fn load_methods(
         env.get_method_id(
             class,
             "onWindowRequest",
-            "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;)V",
+            "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIII)V",
         )
         .ok()?,
         env.get_method_id(class, "onWindowClose", "(Ljava/lang/String;)V")
@@ -462,7 +474,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
-/// nativeSurfaceReady(windowId: String, surface: Surface): Long
+/// nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int): Long
 /// Returns the SurfaceHandle (or 0 on failure).
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSurfaceReady(
@@ -470,6 +482,8 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     _this: JObject,
     window_id: JString,
     surface: JObject,
+    width: jint,
+    height: jint,
 ) -> jlong {
     let Some(window_id) = parse_window_id(&mut env, &window_id) else {
         return 0;
@@ -484,10 +498,37 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
             window_id,
             surface: global,
             handle,
+            width,
+            height,
         });
         handle.0 as jlong
     } else {
         0
+    }
+}
+
+/// nativeResizeWindow(windowId: String, width: Int, height: Int)
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeResizeWindow(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    width: jint,
+    height: jint,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    if width <= 0 || height <= 0 {
+        return;
+    }
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::ResizeWindow {
+            window_id,
+            width,
+            height,
+        });
     }
 }
 

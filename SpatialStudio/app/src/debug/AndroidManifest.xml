@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <service
+            android:name="com.zkwz.spatialstudio.supervisor.RuntimeProbeService"
+            android:exported="true" />
+
         <receiver
             android:name="com.zkwz.spatialstudio.supervisor.RuntimeProbeReceiver"
             android:exported="true">

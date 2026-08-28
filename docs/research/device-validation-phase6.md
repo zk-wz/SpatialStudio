@@ -978,6 +978,78 @@
 - 设备 `/data/local/tmp` 临时 tar 已由传输脚本清理；14.4 MB 演示视频保留在 Linux home，
   便于继续按 NOTE 复测。播放器窗口在测试后保留，未卸载应用、未清 app data/rootfs/home。
 
+## 自由窗口尺寸与保持比例渲染（2026-08-28）
+
+### 失败现象、排查路径与修复
+
+- 旧链路在 Android/PICO 侧以 1920×1080 模板创建所有 Linux 容器，Surface 变化也没有
+  形成完整的 `Surface → native render target → xdg_toplevel configure` 闭环。真实图片窗
+  被拉到任意长宽比时，宿主只是缩放旧贴图，行为不同于桌面 compositor。
+- 首轮改为首 buffer 自然尺寸后，真实 `imv` 默认 Turnip/L1 的 3840×2563 横图在
+  1280×720 截图中只剩纵向色带；同一程序强制 Mesa software WSI/wl_shm 后画面正常。
+  两条路径唯一关键差异收敛到 L1 `ImportMem` 的 y-inverted 标记：wl_shm importer 记
+  false，旧 L1 记 true，Smithay GLES element matrix 因此把整面采样夹到第 0 行。
+  改为 false 后默认 L1 截图与 wl_shm 基线逐字节相同。
+- 横图从 1280×720 首次拉到 900×1500 时，Mesa 新 swapchain 使用 padded stride，旧
+  `stride == width*4` Gate 拒绝 buffer 并使 client 断连。现在接受
+  `stride >= width*4`，tight row 直接借用；padded row 在上传前逐行压紧，并以 512 MiB
+  约束映射跨度。新增纯逻辑单测覆盖 padding 不进入像素上传。
+- LibreOffice 固定对话框的 xdg min/max 描述 window geometry，首 buffer 还包含客户端
+  阴影/边框。若把更小的 geometry 直接设为 PICO Surface 固定尺寸，会裁掉右/下边缘。
+  固定窗现在用首 buffer 的完整视觉包络作为 `min=max`；某一轴低于 Swan Planar
+  640×360 下限时只扩容透明 Surface，不做非等比缩放。
+
+### 已验证
+
+- Debug APK 覆盖安装到 `PB331XPGL6150039G`，未卸载、未清 app data，rootfs/home 保留。
+  本轮通过显式 debug Service 启动精确 Linux argv，**没有启动主 Activity，也没有打开或
+  反复唤起设备资源库**。
+- 三张真实图片分别为横图 3840×2563（SHA-256 `f5ea873c…2904`）、竖图
+  3272×4628（`6bd19078…0a61`）和全景图 3840×368（`9ddcab80…f39`）。`imv` 对三者
+  都自行选择 1280×720 初始 toplevel，不再由 host 固定为 1920×1080；截图中横图、竖图、
+  全景图均保持来源比例并以黑边补足。修复后的横图 L1 1280×720 PNG SHA-256
+  `cee330476847e9ae51f9cf514ac32de7fda4b098202dacbdb18b4753128108f8`，与 wl_shm
+  基线 byte-for-byte 相同。
+- 同一横图依次改为 900×1500 与 2200×700，Surface 与截图尺寸精确等于请求；前者增加
+  上下黑边，后者增加左右黑边，山体/经幡没有非等比形变，client 没有再因 padded stride
+  断连。最终 APK 又复跑 1280×720→900×1500，初始截图仍与上述 hash 完全一致。
+- `guest-shm-client fixed` 声明 `min=max=1920×1080`；请求 900×1500 后没有 Surface/
+  configure 变化，截图仍为 1920×1080。
+- 真机安装 LibreOffice Fresh 26.2.5-3、GTK3 和中文包，打开 LibreOffice 官方 core
+  commit `818a469f…` 的 `sc/qa/unit/data/xlsx/universal-content.xlsx`（SHA-256
+  `2ea90a5a…a18`）。Calc 首个主窗由应用实际提交 1857×1069；改为 1000×1500 和
+  2200×800 后，列宽、行高、字体和工具栏保持像素比例，只改变可见行列与布局，没有整张
+  贴图拉伸。
+- 同一 Calc 实际创建三类子窗：首次欢迎窗固定 757×519、Format Cells 初始
+  1058×693（min 1006×641）和 Save As 初始 1283×1093（min 726×432）。欢迎窗在修复前
+  会裁掉底部按钮，修复后完整显示；请求 1200×400 后仍为 757×519，前后 PNG SHA-256
+  同为 `ab16e635…84dc`。Format Cells 的 600×400 越界请求被约束拒绝，1400×900 合法
+  请求会真实重排控件；Save As 改到 800×1400 后文件列表与底部选项按可视区域重排，文字
+  和控件没有缩放变形。新建 Calc 又得到独立 1857×1069 主窗与固定 640×360 每日贴士窗。
+- 定向 JVM 测试和 Debug APK 构建通过（203 tasks、27/27 JNI export）。native Android
+  cross compile 在前述 L1 两次修复后均通过；host 直接 `cargo test -p host-renderer`
+  仍受既有 `ndk-sys` Android-only 限制，未伪装为 host 单测已执行。
+
+### 未证明 / 产品边界
+
+- 上述截图来自 Linux Surface 的 PixelCopy，证明源 buffer→PICO Surface 前的实际像素；
+  尚未替代用户佩戴头显后的主观物理尺寸、清晰度、控制器拖拽手感和长期多窗办公 soak。
+- 本轮未跑 Release，也未跑会弹多组探针窗的完整 `--full` 综合 smoke；Release 静态断言与
+  头显目视仍按项目分工交给用户。MPV 当前默认 L1 视频也没有重跑，因此不能把真实图片 L1
+  通过扩大为视频路径已切回 L1。
+- LibreOffice 在 PRoot 中仍需测试专用 Glycin bwrap allowlist shim；它只允许
+  `/usr/lib/glycin-loaders/*` 与 `/usr/bin/true`，降低图片 loader 隔离，未进入 APK，不能
+  作为产品化安装方案。
+
+### 清理与保留
+
+- 已结束本轮 `imv-wayland` 与 `soffice.bin` 测试进程，所有对应 PICO 容器均收到
+  `container_closed` 和 `surface_destroyed`；测试专用 Glycin shim、fresh profile、设备
+  PixelCopy cache、三张图片、QA xlsx、宿主 `tmp/` 截图和 `downloads/` 输入均已删除。
+- 测试用后台启动 app-op 已恢复 `default`，device-idle 临时白名单已移除。Debug APK、
+  rootfs/home、已安装的 imv/LibreOffice/GTK 软件包和默认 LibreOffice profile 保留，便于
+  后续正常应用测试；未卸载、未清用户数据。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

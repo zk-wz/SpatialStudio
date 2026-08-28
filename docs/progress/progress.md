@@ -38,6 +38,14 @@
 
 ## 近期决策
 
+- **自由窗口尺寸与渲染正确性闭环（2026-08-28）**：空间 Linux 窗口改为以首个真实
+  `xdg_toplevel` buffer 创建 PICO 容器，并把后续 Surface 尺寸回送 configure；真实横图、
+  竖图、全景图和 LibreOffice Calc/Format Cells/Save As 已在 Debug 真机覆盖自然初始尺寸、
+  900×1500/2200×700 等任意比例、应用 min/max 与固定窗。修复了 L1 y-inverted 导致整窗
+  纵向色带、Mesa resize padded stride 导致 client 断连，以及固定 GTK CSD 视觉包络被
+  xdg geometry 裁切；最终图片 L1 与 wl_shm PNG byte-for-byte 一致，Calc 改尺寸后按桌面
+  语义增加/减少可见行列而非拉伸整张贴图。Release、MPV 默认 L1 视频与头显主观拖拽仍未证。
+
 - **真机命令面收敛为 WSL/Linux（2026-08-28）**：删除全部 PowerShell 设备脚本和
   171 MiB 项目内 PowerShell 运行时；历史 Phase 2～5 一次性 benchmark/路线探针不再
   保留，仍有回归价值的安装、rootfs、G3/G5、正式播放器和后台视频能力整合为

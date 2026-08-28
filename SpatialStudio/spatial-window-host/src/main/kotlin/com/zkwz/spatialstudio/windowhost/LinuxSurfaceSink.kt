@@ -12,8 +12,11 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
  * on the main thread via the activity's dispatch methods.
  */
 interface LinuxSurfaceSink {
-    /** The Android Surface for [windowId] was created (fixed 1920x1080). */
-    fun onSurfaceReady(windowId: WindowId, surface: Surface)
+    /** The Android Surface for [windowId] was created at its actual pixel size. */
+    fun onSurfaceReady(windowId: WindowId, surface: Surface, width: Int, height: Int)
+
+    /** The PICO container/Surface changed size while remaining alive. */
+    fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int)
 
     /** The Android Surface for [windowId] was destroyed. */
     fun onSurfaceGone(windowId: WindowId)
@@ -21,7 +24,7 @@ interface LinuxSurfaceSink {
     /** PICO container close observed (user button or host API). */
     fun onWindowContainerClosed(windowId: WindowId)
 
-    /** Absolute pointer motion in buffer coordinates (1920x1080). */
+    /** Absolute pointer motion in the current window's logical coordinates. */
     fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long)
 
     /** BTN_LEFT=0x110, BTN_RIGHT=0x111, BTN_MIDDLE=0x112. */

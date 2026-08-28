@@ -17,7 +17,9 @@ use runtime_ipc::WindowId;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::gles::{GlesError, GlesTexture};
-use smithay::backend::renderer::{Bind as _, Frame as _, ImportDma, ImportMem, Renderer as _};
+use smithay::backend::renderer::{
+    Bind as _, Color32F, Frame as _, ImportDma, ImportMem, Renderer as _,
+};
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::{Point, Size, Transform};
 use thiserror::Error;
@@ -89,7 +91,10 @@ pub trait RenderBackend {
         window_id: &WindowId,
         surface: &jni::objects::JObject,
         handle: SurfaceHandle,
+        width: i32,
+        height: i32,
     ) -> Result<(), RenderError>;
+    fn resize(&mut self, window_id: &WindowId, width: i32, height: i32) -> Result<(), RenderError>;
     /// Render one window's surface tree (toplevel + subsurfaces + popups).
     fn render_tree(&mut self, request: &TreeRenderRequest<'_>) -> Result<FrameStats, RenderError>;
     /// Detach the surface identified by `handle` (stale handles are ignored).
@@ -257,6 +262,8 @@ impl RenderBackend for EglBackend {
         window_id: &WindowId,
         surface: &jni::objects::JObject,
         handle: SurfaceHandle,
+        width: i32,
+        height: i32,
     ) -> Result<(), RenderError> {
         let pf = self.pixel_format();
         // SAFETY: caller guarantees a live Surface GlobalRef + compositor thread
@@ -267,14 +274,26 @@ impl RenderBackend for EglBackend {
                 pf,
                 self.egl.config,
                 surface,
-                1920,
-                1080,
+                width,
+                height,
                 handle,
             )?
         };
         // replacing an existing target drops the old EGLSurface + ANativeWindow
         self.targets.insert(window_id.clone(), target);
         tracing::info!(name: "surface_attached", window_id = window_id.0);
+        Ok(())
+    }
+
+    fn resize(&mut self, window_id: &WindowId, width: i32, height: i32) -> Result<(), RenderError> {
+        let target = self
+            .targets
+            .get_mut(window_id)
+            .ok_or_else(|| RenderError::NoSurface(window_id.0.clone()))?;
+        target.resize(width, height)?;
+        // Recreate lazily at the new dimensions on the next render.
+        self.fbo.remove(window_id);
+        tracing::info!(name: "render_target_resized", window_id = window_id.0, width, height);
         Ok(())
     }
 
@@ -410,6 +429,9 @@ impl RenderBackend for EglBackend {
             let t_draw = std::time::Instant::now();
             let mut frame = wrapper
                 .render(&mut fbo_target, output_size, Transform::Normal)
+                .map_err(RenderError::Render)?;
+            frame
+                .clear(Color32F::TRANSPARENT, &damage_phys)
                 .map_err(RenderError::Render)?;
             let _ = smithay::backend::renderer::utils::draw_render_elements(
                 &mut frame,

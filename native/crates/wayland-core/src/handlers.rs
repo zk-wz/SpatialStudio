@@ -37,8 +37,8 @@ use smithay::wayland::selection::data_device::{
 };
 use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::shell::xdg::{
-    Configure, PopupSurface, PositionerState, ShellClient, ToplevelSurface, XdgShellHandler,
-    XdgShellState,
+    Configure, PopupSurface, PositionerState, ShellClient, SurfaceCachedState, ToplevelSurface,
+    XdgShellHandler, XdgShellState,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 
@@ -147,6 +147,56 @@ impl CompositorHandler for CoreState {
                 d.buffer().is_some()
             })
             .unwrap_or(false);
+        // The initial configure intentionally carries 0x0 so the client can
+        // choose its natural size. Only after its first buffer commit do we
+        // create the matching PICO container and publish its resize bounds.
+        if has_buffer && self.surface_to_window.contains_key(&surface.id()) {
+            self.refresh_app_id(&window_id);
+            let natural_size =
+                smithay::backend::renderer::utils::with_renderer_surface_state(surface, |state| {
+                    state.surface_size()
+                })
+                .flatten()
+                .unwrap_or_else(|| {
+                    Size::from((self.config.window_width, self.config.window_height))
+                });
+            let (min_size, max_size) =
+                smithay::wayland::compositor::with_states(surface, |states| {
+                    let mut guard = states.cached_state.get::<SurfaceCachedState>();
+                    let current = guard.current();
+                    (current.min_size, current.max_size)
+                });
+            let request = self
+                .models
+                .get_mut(&window_id)
+                .and_then(|model| model.request_container());
+            if request.is_some() {
+                self.window_sizes.insert(window_id.clone(), natural_size);
+                let model = self.models.get(&window_id).expect("model still present");
+                self.callbacks.on_window_request(
+                    window_id.0.clone(),
+                    model.app_id.clone(),
+                    model.pid,
+                    model.parent_id.clone().map(|p| p.0),
+                    natural_size.w,
+                    natural_size.h,
+                    min_size.w,
+                    min_size.h,
+                    max_size.w,
+                    max_size.h,
+                );
+                info!(
+                    name: "container_size_requested",
+                    window_id = window_id.0,
+                    width = natural_size.w,
+                    height = natural_size.h,
+                    min_width = min_size.w,
+                    min_height = min_size.h,
+                    max_width = max_size.w,
+                    max_height = max_size.h,
+                );
+            }
+        }
         if self.popup_manager.find_popup(surface).is_some() {
             tracing::info!(
                 name: "popup_commit",
@@ -561,14 +611,6 @@ impl XdgShellHandler for CoreState {
         );
         model.modal = modal;
         let _ = model.set_title(title);
-        if model.request_container().is_some() {
-            self.callbacks.on_window_request(
-                window_id.0.clone(),
-                app_id.clone(),
-                pid,
-                parent_id.clone().map(|p| p.0.clone()),
-            );
-        }
         self.surface_to_window
             .insert(surface.wl_surface().id(), window_id.clone());
         // session-local client association for the close-ticket sweep
@@ -578,12 +620,10 @@ impl XdgShellHandler for CoreState {
         self.toplevels.insert(window_id.clone(), surface.clone());
         self.models.insert(window_id.clone(), model);
 
-        // initial configure: fixed full size, activated
+        // Initial 0x0 configure: xdg-shell asks the client to choose its
+        // natural size. The first committed buffer drives container creation.
         surface.with_pending_state(|s| {
-            s.size = Some(Size::from((
-                self.config.window_width,
-                self.config.window_height,
-            )));
+            s.size = None;
             s.states.set(xdg_toplevel::State::Activated);
         });
         surface.send_configure();

@@ -29,7 +29,7 @@ private const val BTN_RIGHT = 0x111
 private const val BTN_MIDDLE = 0x112
 
 /**
- * Linux content window activity: a fixed 1920x1080 SurfaceView (G1-verified
+ * Linux content window activity: an actual-container-size SurfaceView (G1-verified
  * pattern: plain ComponentActivity + SurfaceView, NOT SpatialStubActivity).
  *
  * Phase 3: surface lifecycle + input events are forwarded to the
@@ -46,6 +46,9 @@ class LinuxContainerActivity : ComponentActivity() {
     private val pressedKeys = linkedSetOf<Int>()
     private val pressedPointerButtons = linkedSetOf<Int>()
     private var touchLeftPressed = false
+    private var picoWindowSizing: PicoWindowSizing? = null
+    private var lastSurfaceWidth = 0
+    private var lastSurfaceHeight = 0
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -63,6 +66,7 @@ class LinuxContainerActivity : ComponentActivity() {
         val id = WindowId(windowIdRaw)
         windowId = id
         windowHost(this).registry.onContainerOpened(id)
+        picoWindowSizing = PicoWindowSizing(this, id, bundleWindowSizing(bundle))
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 StructuredLog.event(
@@ -123,14 +127,21 @@ class LinuxContainerActivity : ComponentActivity() {
         surfaceView = SurfaceView(this).apply {
             isFocusable = false
             isFocusableInTouchMode = false
-            holder.setFixedSize(1920, 1080)
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
+                    val frame = holder.surfaceFrame
+                    val width = frame.width().coerceAtLeast(1)
+                    val height = frame.height().coerceAtLeast(1)
+                    lastSurfaceWidth = width
+                    lastSurfaceHeight = height
                     StructuredLog.event(
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CREATED,
                         windowId = id.raw,
+                        fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
-                    holder.surface?.let { surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(id, it) }
+                    holder.surface?.let {
+                        surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(id, it, width, height)
+                    }
                 }
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -139,6 +150,12 @@ class LinuxContainerActivity : ComponentActivity() {
                         windowId = id.raw,
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
+                    picoWindowSizing?.onSurfaceSize(width, height)
+                    if (width != lastSurfaceWidth || height != lastSurfaceHeight) {
+                        lastSurfaceWidth = width
+                        lastSurfaceHeight = height
+                        surfaceSink(this@LinuxContainerActivity)?.onSurfaceSizeChanged(id, width, height)
+                    }
                 }
 
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -150,6 +167,7 @@ class LinuxContainerActivity : ComponentActivity() {
                 }
             })
         }
+        windowHost(this).registerLinuxSurface(id, surfaceView)
         val ime = LinuxImeView(this, object : LinuxImeSink {
             override fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int) {
                 surfaceSink(this@LinuxContainerActivity)?.imePreedit(text, cursorBegin, cursorEnd)
@@ -255,9 +273,23 @@ class LinuxContainerActivity : ComponentActivity() {
             surfaceView.getLocationInWindow(loc)
             val w = surfaceView.width
             val h = surfaceView.height
-            return toBufferCoords(ev.x - loc[0], ev.y - loc[1], w, h)
+            return toBufferCoords(
+                ev.x - loc[0],
+                ev.y - loc[1],
+                w,
+                h,
+                lastSurfaceWidth.takeIf { it > 0 } ?: w,
+                lastSurfaceHeight.takeIf { it > 0 } ?: h,
+            )
         }
-        return toBufferCoords(ev.x, ev.y, 1920, 1080)
+        return toBufferCoords(
+            ev.x,
+            ev.y,
+            1,
+            1,
+            lastSurfaceWidth.coerceAtLeast(1),
+            lastSurfaceHeight.coerceAtLeast(1),
+        )
     }
 
     /**
@@ -425,6 +457,8 @@ class LinuxContainerActivity : ComponentActivity() {
             // offset axes (48/49), not the pixel-distance axes (50/51).
             gestureOffsetVertical = axis(MotionEvent.AXIS_GESTURE_Y_OFFSET),
             gestureOffsetHorizontal = axis(MotionEvent.AXIS_GESTURE_X_OFFSET),
+            bufferWidth = lastSurfaceWidth.coerceAtLeast(1).toFloat(),
+            bufferHeight = lastSurfaceHeight.coerceAtLeast(1).toFloat(),
         ) ?: return false
         val t = if (historyIndex >= 0) ev.getHistoricalEventTime(historyIndex) else ev.eventTime
         // Some Android touchpad stacks omit SOURCE_TOUCHPAD on the mirrored
@@ -586,6 +620,9 @@ class LinuxContainerActivity : ComponentActivity() {
         // inside super.onDestroy(), and the compositor needs the CloseWindow
         // message before the SurfaceGone one to converge its state machine
         windowId?.let { surfaceSink(this)?.detachIme(it) }
+        windowId?.let { id ->
+            if (::surfaceView.isInitialized) windowHost(this).unregisterLinuxSurface(id, surfaceView)
+        }
         windowId?.let { windowHost(this).registry.onContainerClosed(it) }
         val obs = observable
         val observer =
@@ -598,6 +635,8 @@ class LinuxContainerActivity : ComponentActivity() {
         }
         observable = null
         containerStateObserver = null
+        picoWindowSizing?.release()
+        picoWindowSizing = null
         windowId = null
         super.onDestroy()
     }

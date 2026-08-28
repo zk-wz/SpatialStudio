@@ -1,0 +1,141 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
+package com.zkwz.spatialstudio.windowhost
+
+import android.app.Activity
+import android.os.Bundle
+import com.pico.spatial.core.container.Form
+import com.pico.spatial.core.container.SpatialContainerManager
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
+
+/** PICO-only adapter for one custom-Activity WindowContainer instance. */
+internal class PicoWindowSizing(
+    activity: Activity,
+    private val windowId: WindowId,
+    val sizing: LinuxWindowSizing,
+) {
+    private val containerId: Int?
+    private var boundaryApplied = false
+
+    init {
+        containerId = runCatching {
+            val container = Class.forName("com.pico.spatial.core.container.ContextExtKt")
+                .getMethod("retrieveSpatialContainer", Activity::class.java)
+                .invoke(null, activity)
+                ?: error("PICO returned no SpatialContainer")
+            container.javaClass
+                .getMethod("getContainerId\$spatialsdk_core_core")
+                .invoke(container) as Int
+        }.onFailure { logFailure("retrieve", it) }.getOrNull()
+
+        containerId?.let { id ->
+            active[windowId.raw] = WeakReference(this)
+            runCatching {
+                SpatialContainerManager.resizeWindowContainer(id, sizing.width, sizing.height)
+            }.onFailure { logFailure("initial_resize", it) }
+        }
+    }
+
+    /** Product-facing resize request; PICO applies the already-installed bounds. */
+    fun requestResize(width: Int, height: Int): Boolean {
+        val id = containerId ?: return false
+        return runCatching {
+            SpatialContainerManager.resizeWindowContainer(
+                id,
+                width.coerceAtLeast(1),
+                height.coerceAtLeast(1),
+            )
+            StructuredLog.event(
+                LogLevel.INFO,
+                Component.WINDOW_HOST,
+                Events.SURFACE_CHANGED,
+                windowId = windowId.raw,
+                fields = mapOf(
+                    "state" to "resize_requested",
+                    "containerId" to id.toString(),
+                    "requestedSize" to "${width}x$height",
+                ),
+            )
+            true
+        }.onFailure { logFailure("resize", it) }.getOrDefault(false)
+    }
+
+    fun release() {
+        active.computeIfPresent(windowId.raw) { _, reference ->
+            if (reference.get() === this) null else reference
+        }
+    }
+
+    /** Apply boundaries only after the initial resize has reached the Surface. */
+    fun onSurfaceSize(width: Int, height: Int) {
+        val id = containerId ?: return
+        if (boundaryApplied || width != sizing.width || height != sizing.height) return
+        runCatching {
+            SpatialContainerManager.setWindowContainerBoundary(
+                id,
+                Form.PLANAR,
+                sizing.minWidth,
+                sizing.maxWidth,
+                sizing.minHeight,
+                sizing.maxHeight,
+                0,
+                0,
+            )
+            boundaryApplied = true
+            StructuredLog.event(
+                LogLevel.INFO,
+                Component.WINDOW_HOST,
+                Events.SURFACE_CHANGED,
+                windowId = windowId.raw,
+                fields = mapOf(
+                    "state" to "constraints_applied",
+                    "containerId" to id.toString(),
+                    "minSize" to "${sizing.minWidth}x${sizing.minHeight}",
+                    "maxSize" to "${sizing.maxWidth}x${sizing.maxHeight}",
+                ),
+            )
+        }.onFailure { logFailure("constraints", it) }
+    }
+
+    private fun logFailure(operation: String, error: Throwable) {
+        StructuredLog.event(
+            LogLevel.WARN,
+            Component.WINDOW_HOST,
+            Events.SURFACE_CHANGED,
+            windowId = windowId.raw,
+            fields = mapOf(
+                "state" to "pico_window_sizing_failed",
+                "operation" to operation,
+                "detail" to (error.message ?: error.javaClass.simpleName),
+            ),
+        )
+    }
+
+    companion object {
+        private val active = ConcurrentHashMap<String, WeakReference<PicoWindowSizing>>()
+
+        fun requestResize(windowId: WindowId, width: Int, height: Int): Boolean {
+            val sizing = active[windowId.raw]?.get()
+            if (sizing == null) {
+                active.remove(windowId.raw)
+                return false
+            }
+            return sizing.requestResize(width, height)
+        }
+    }
+}
+
+internal fun bundleWindowSizing(bundle: Bundle?): LinuxWindowSizing = LinuxWindowSizing(
+    width = bundle?.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920) ?: 1920,
+    height = bundle?.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080) ?: 1080,
+    minWidth = bundle?.getInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, 0) ?: 0,
+    minHeight = bundle?.getInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, 0) ?: 0,
+    maxWidth = bundle?.getInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, 0) ?: 0,
+    maxHeight = bundle?.getInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, 0) ?: 0,
+).normalized()

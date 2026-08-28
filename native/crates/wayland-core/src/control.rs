@@ -13,6 +13,14 @@ pub enum ControlMsg {
         window_id: WindowId,
         surface: GlobalRef,
         handle: SurfaceHandle,
+        width: i32,
+        height: i32,
+    },
+    /// The live PICO Surface changed size without being recreated.
+    ResizeWindow {
+        window_id: WindowId,
+        width: i32,
+        height: i32,
     },
     /// Android Surface destroyed (stale handles are ignored).
     SurfaceGone {

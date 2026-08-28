@@ -60,8 +60,7 @@ impl WindowTarget {
         let native = NativeWindow::from_surface(env.get_raw(), surface.as_raw()).ok_or(
             TargetError::Geometry("ANativeWindow_fromSurface returned null".into()),
         )?;
-        // 1920x1080 fixed-size contract (G1 baseline); the format matches the
-        // chosen RGBA8888 config.
+        // The format matches the chosen RGBA8888 config.
         native
             .set_buffers_geometry(
                 width,
@@ -101,6 +100,23 @@ impl WindowTarget {
 
     pub fn height(&self) -> i32 {
         self.height
+    }
+
+    pub fn resize(&mut self, width: i32, height: i32) -> Result<(), TargetError> {
+        if self.width == width && self.height == height {
+            return Ok(());
+        }
+        self._native
+            .set_buffers_geometry(
+                width,
+                height,
+                Some(ndk::hardware_buffer_format::HardwareBufferFormat::R8G8B8A8_UNORM),
+            )
+            .map_err(|e| TargetError::Geometry(e.to_string()))?;
+        self.width = width;
+        self.height = height;
+        self.generation = self.generation.wrapping_add(1);
+        Ok(())
     }
 }
 

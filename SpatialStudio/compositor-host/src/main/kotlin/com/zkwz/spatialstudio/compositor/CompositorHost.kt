@@ -11,6 +11,7 @@ import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.LinuxImeTarget
 import com.zkwz.spatialstudio.windowhost.LinuxSurfaceSink
+import com.zkwz.spatialstudio.windowhost.LinuxWindowSizing
 import com.zkwz.spatialstudio.windowhost.PARENT_ID_MAIN
 import com.zkwz.spatialstudio.windowhost.PointerAxisSource
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
@@ -61,11 +62,33 @@ class CompositorHost(
     private val pointerButtons = PointerButtonOwnership()
     private var audioSink: AudioSink? = null
     private val listener = object : CompositorNative.CompositorListener {
-        override fun onWindowRequest(windowId: String, appId: String, pid: Int, parentId: String?) {
+        override fun onWindowRequest(
+            windowId: String,
+            appId: String,
+            pid: Int,
+            parentId: String?,
+            width: Int,
+            height: Int,
+            minWidth: Int,
+            minHeight: Int,
+            maxWidth: Int,
+            maxHeight: Int,
+        ) {
             mainHandler.post {
                 try {
                     val parent = parentId ?: PARENT_ID_MAIN
-                    windowHost.openLinuxWindow(WindowId(windowId), parent)
+                    windowHost.openLinuxWindow(
+                        WindowId(windowId),
+                        parent,
+                        LinuxWindowSizing(
+                            width,
+                            height,
+                            minWidth,
+                            minHeight,
+                            maxWidth,
+                            maxHeight,
+                        ),
+                    )
                     launchLookup(pid)?.let { launchId ->
                         CompositorNative.nativeSetLaunchId(windowId, launchId)
                     }
@@ -76,6 +99,9 @@ class CompositorHost(
                             "appId" to appId,
                             "pid" to pid.toString(),
                             "parentId" to parent,
+                            "initialSize" to "${width}x$height",
+                            "minSize" to "${minWidth}x$minHeight",
+                            "maxSize" to "${maxWidth}x$maxHeight",
                         ),
                     )
                 } catch (e: Exception) {
@@ -262,11 +288,16 @@ class CompositorHost(
     // LinuxSurfaceSink implementation (main thread)
     // ------------------------------------------------------------------
 
-    override fun onSurfaceReady(windowId: WindowId, surface: Surface) {
-        val handle = CompositorNative.nativeSurfaceReady(windowId.raw, surface)
+    override fun onSurfaceReady(windowId: WindowId, surface: Surface, width: Int, height: Int) {
+        val handle = CompositorNative.nativeSurfaceReady(windowId.raw, surface, width, height)
         if (handle > 0) {
             surfaceHandles[windowId.raw] = handle
         }
+    }
+
+    override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        CompositorNative.nativeResizeWindow(windowId.raw, width, height)
     }
 
     override fun onSurfaceGone(windowId: WindowId) {

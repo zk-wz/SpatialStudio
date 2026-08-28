@@ -17,7 +17,7 @@ fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
         id = WindowContainerSpecs.LINUX_WINDOW.containerName,
         form = Form.Planar,
         defaultSize = WindowContainerSize(960.dp, 540.dp),
-        resizeType = ContainerResizeType.ContentMinSize,
+        resizeType = ContainerResizeType.ContentSize,
         enableMaterialBackground = false,
         targetActivity = LinuxContainerActivity::class.java,
     ) {

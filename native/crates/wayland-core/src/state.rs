@@ -18,7 +18,7 @@ use smithay::reexports::wayland_server::backend::{
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Logical, Point, Serial};
+use smithay::utils::{Logical, Point, Serial, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState};
@@ -36,6 +36,8 @@ use crate::input::InputEvent;
 use host_renderer::{DrainState, EglBackend, RenderBackend as _, RenderError};
 
 pub(crate) const FRAME_PACING_MS: u64 = 16;
+const RESIZE_CONFIGURE_INTERVAL_MS: u64 = 32;
+const RESIZE_SETTLE_MS: u64 = 120;
 const REPEAT_DELAY_MS: u64 = 200;
 const REPEAT_INTERVAL_MS: u64 = 40;
 
@@ -126,6 +128,10 @@ pub struct CoreState {
     pub surface_to_window: HashMap<ObjectId, WindowId>,
     /// window → xdg toplevel handle (send_close / pending state)
     pub toplevels: HashMap<WindowId, ToplevelSurface>,
+    /// Actual physical/logical size of each scale-1 PICO window target.
+    pub window_sizes: HashMap<WindowId, Size<i32, Logical>>,
+    pub(crate) last_resize_configure: HashMap<WindowId, Instant>,
+    pub(crate) resize_settle_deadlines: HashMap<WindowId, Instant>,
     pub callbacks: Arc<dyn CompositorCallbacks>,
     pub config: CompositorConfig,
     pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
@@ -536,8 +542,16 @@ impl CoreState {
         let request = host_renderer::TreeRenderRequest {
             window_id,
             surface,
-            width: self.config.window_width,
-            height: self.config.window_height,
+            width: self
+                .window_sizes
+                .get(window_id)
+                .map(|s| s.w)
+                .unwrap_or(self.config.window_width),
+            height: self
+                .window_sizes
+                .get(window_id)
+                .map(|s| s.h)
+                .unwrap_or(self.config.window_height),
         };
         backend.render_tree(&request)
     }
@@ -748,7 +762,14 @@ impl CoreState {
         window_id: WindowId,
         surface: GlobalRef,
         handle: host_renderer::SurfaceHandle,
+        width: i32,
+        height: i32,
     ) {
+        let width = width.max(1);
+        let height = height.max(1);
+        let actual_size = Size::from((width, height));
+        let size_changed =
+            self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
         let map_event = self
             .models
             .get_mut(&window_id)
@@ -764,12 +785,23 @@ impl CoreState {
                 return;
             }
         };
-        if let Err(e) = backend.attach(&mut env, &window_id, surface.as_obj(), handle) {
+        if let Err(e) = backend.attach(
+            &mut env,
+            &window_id,
+            surface.as_obj(),
+            handle,
+            width,
+            height,
+        ) {
             warn!(
                 name: "surface_attach_failed",
                 window_id = window_id.0,
                 detail = format!("{e}"),
             );
+        }
+        if size_changed {
+            self.send_resize_configure(&window_id, false);
+            let _ = self.dh.flush_clients();
         }
         match map_event {
             Some(WindowEvent::Mapped) => {
@@ -777,8 +809,8 @@ impl CoreState {
                 info!(
                     name: "toplevel_mapped",
                     window_id = window_id.0,
-                    width = self.config.window_width,
-                    height = self.config.window_height,
+                    width,
+                    height,
                 );
                 self.render_current(&window_id);
             }
@@ -787,6 +819,104 @@ impl CoreState {
                 self.render_current(&window_id);
             }
             _ => {}
+        }
+    }
+
+    pub(crate) fn handle_window_resize(&mut self, window_id: WindowId, width: i32, height: i32) {
+        let Some(toplevel) = self.toplevels.get(&window_id).cloned() else {
+            return;
+        };
+        let (min_size, max_size) =
+            smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+                let mut guard = states
+                    .cached_state
+                    .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+                let current = guard.current();
+                (current.min_size, current.max_size)
+            });
+        let min_w = min_size.w.max(1);
+        let min_h = min_size.h.max(1);
+        let max_w = if max_size.w > 0 { max_size.w } else { i32::MAX };
+        let max_h = if max_size.h > 0 { max_size.h } else { i32::MAX };
+        let size = Size::from((width.clamp(min_w, max_w), height.clamp(min_h, max_h)));
+        if self.window_sizes.get(&window_id) == Some(&size) {
+            return;
+        }
+        self.window_sizes.insert(window_id.clone(), size);
+        if let Some(backend) = self.backend.as_mut() {
+            if let Err(error) = backend.resize(&window_id, size.w, size.h) {
+                warn!(
+                    name: "surface_resize_failed",
+                    window_id = window_id.0,
+                    detail = format!("{error}"),
+                );
+                return;
+            }
+        }
+        let now = Instant::now();
+        self.resize_settle_deadlines.insert(
+            window_id.clone(),
+            now + Duration::from_millis(RESIZE_SETTLE_MS),
+        );
+        let should_configure = self
+            .last_resize_configure
+            .get(&window_id)
+            .map(|last| {
+                now.duration_since(*last) >= Duration::from_millis(RESIZE_CONFIGURE_INTERVAL_MS)
+            })
+            .unwrap_or(true);
+        if should_configure {
+            self.send_resize_configure(&window_id, true);
+            self.last_resize_configure.insert(window_id.clone(), now);
+        }
+        // Render the previous committed buffer 1:1 in the new target until
+        // the client acks and commits its reflowed replacement.
+        self.render_current(&window_id);
+        let _ = self.dh.flush_clients();
+    }
+
+    fn send_resize_configure(&mut self, window_id: &WindowId, resizing: bool) {
+        let Some(toplevel) = self.toplevels.get(window_id).cloned() else {
+            return;
+        };
+        let Some(size) = self.window_sizes.get(window_id).copied() else {
+            return;
+        };
+        toplevel.with_pending_state(|state| {
+            state.size = Some(size);
+            if resizing {
+                state.states.set(
+                    smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Resizing,
+                );
+            } else {
+                state.states.unset(
+                    smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Resizing,
+                );
+            }
+        });
+        let serial = toplevel.send_configure();
+        info!(
+            name: "window_resize_configure",
+            window_id = window_id.0,
+            width = size.w,
+            height = size.h,
+            resizing,
+            serial = u32::from(serial),
+        );
+    }
+
+    fn settle_resizes(&mut self) {
+        let now = Instant::now();
+        let settled: Vec<WindowId> = self
+            .resize_settle_deadlines
+            .iter()
+            .filter(|(_, deadline)| now >= **deadline)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for window_id in settled {
+            self.resize_settle_deadlines.remove(&window_id);
+            self.last_resize_configure.remove(&window_id);
+            self.send_resize_configure(&window_id, false);
         }
     }
 
@@ -806,6 +936,9 @@ impl CoreState {
         }
         self.models.remove(window_id);
         self.toplevels.remove(window_id);
+        self.window_sizes.remove(window_id);
+        self.last_resize_configure.remove(window_id);
+        self.resize_settle_deadlines.remove(window_id);
         self.pending_callbacks.remove(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
@@ -1231,6 +1364,7 @@ impl CoreState {
         // close tickets first: escalation deadlines are wall-clock facts and
         // must advance even when no client data is inbound
         self.sweep_close_tickets();
+        self.settle_resizes();
         // Smithay requires periodic popup cleanup. It moves client-destroyed
         // popup resources out of the active grab stack so the installed
         // keyboard/pointer grabs can converge on the next input event.

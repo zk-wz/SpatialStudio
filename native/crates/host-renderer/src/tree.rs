@@ -362,7 +362,7 @@ pub fn full_damage(width: i32, height: i32) -> Vec<Rectangle<i32, smithay::utils
 pub struct TreeRenderRequest<'a> {
     pub window_id: &'a runtime_ipc::WindowId,
     pub surface: &'a smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
-    /// Fixed window size (1920x1080 in Phase 5; buffer resize deferred).
+    /// Actual per-window PICO Surface size.
     pub width: i32,
     pub height: i32,
 }

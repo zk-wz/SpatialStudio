@@ -216,6 +216,8 @@ fun decodePointerAxis(
     gestureHorizontal: Float,
     gestureOffsetVertical: Float = 0f,
     gestureOffsetHorizontal: Float = 0f,
+    bufferWidth: Float = BUFFER_WIDTH,
+    bufferHeight: Float = BUFFER_HEIGHT,
 ): PointerAxisDelta? {
     if (gestureVertical != 0f || gestureHorizontal != 0f) {
         return PointerAxisDelta(
@@ -226,8 +228,8 @@ fun decodePointerAxis(
     }
     if (gestureOffsetVertical != 0f || gestureOffsetHorizontal != 0f) {
         return PointerAxisDelta(
-            vertical = -gestureOffsetVertical * BUFFER_HEIGHT,
-            horizontal = -gestureOffsetHorizontal * BUFFER_WIDTH,
+            vertical = -gestureOffsetVertical * bufferHeight,
+            horizontal = -gestureOffsetHorizontal * bufferWidth,
             source = PointerAxisSource.FINGER,
         )
     }
@@ -242,9 +244,17 @@ fun decodePointerAxis(
 const val BUFFER_WIDTH = 1920f
 const val BUFFER_HEIGHT = 1080f
 
-fun toBufferCoords(x: Float, y: Float, viewWidth: Int, viewHeight: Int): Pair<Float, Float> {
+fun toBufferCoords(
+    x: Float,
+    y: Float,
+    viewWidth: Int,
+    viewHeight: Int,
+    bufferWidth: Int = BUFFER_WIDTH.toInt(),
+    bufferHeight: Int = BUFFER_HEIGHT.toInt(),
+): Pair<Float, Float> {
     val w = viewWidth.coerceAtLeast(1).toFloat()
     val h = viewHeight.coerceAtLeast(1).toFloat()
-    return (x / w * BUFFER_WIDTH).coerceIn(0f, BUFFER_WIDTH) to
-        (y / h * BUFFER_HEIGHT).coerceIn(0f, BUFFER_HEIGHT)
+    val bw = bufferWidth.coerceAtLeast(1).toFloat()
+    val bh = bufferHeight.coerceAtLeast(1).toFloat()
+    return (x / w * bw).coerceIn(0f, bw) to (y / h * bh).coerceIn(0f, bh)
 }

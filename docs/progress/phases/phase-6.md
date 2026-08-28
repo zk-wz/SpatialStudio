@@ -167,6 +167,9 @@
 - 一个包提供多个 desktop entries、用户级覆盖、Hidden/NoDisplay/TryExec/Terminal/DBusActivatable 边界均符合规则。
 - 模拟外部 pacman lock、plan generation 变化、签名失败、镜像失败、空间不足、刷新后升级失败；不会并发写库或产生无提示 partial upgrade，恢复状态可操作。
 - 连续启动多个 foot 产生独立空间窗口；杀死一个 foot 不影响其它终端。`Terminal=true` 条目通过 argv 包装启动且无 shell injection。
+- Linux GUI 以首个真实 toplevel buffer 创建空间窗口；可缩放主窗在任意长宽比下收到
+  新 configure 并重排内容，图片保持来源比例而不是拉伸贴图。应用声明的 min/max 生效，
+  固定对话框既不响应越界 resize，也不因 PICO 640×360 下限裁掉 CSD 视觉边缘。
 - 应用中心关闭单窗口、停止一个 launch、关闭全部实例、PICO 按钮关闭和应用自行退出均符合模型，无孤儿窗口/process group。
 - 构造恶意 Exec/超长字段/坏图标/路径穿越/伪包名，解析器和 IPC 不执行注入、不越界、不崩溃。
 - 中文/英文 IME、物理快捷键、文本剪贴板、基础音频与其它 PICO 窗口共存，日志无正文。

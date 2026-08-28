@@ -4,7 +4,7 @@
 //! host-side Smithay compositor.
 //!
 //! Usage: guest-shm-client <mode>
-//! Modes: checker | solid | damage | anim | stride | multibuf | resize
+//! Modes: checker | solid | damage | anim | stride | multibuf | resize | fixed
 //! Exit codes: 0 = xdg close received (clean shutdown), 1 = bad usage,
 //!             2 = protocol/connection error.
 //!
@@ -44,6 +44,7 @@ enum Mode {
     Stride,
     Multibuf,
     Resize,
+    Fixed,
 }
 
 /// Buffer identity for the wl_buffer::release dispatch (usize user data):
@@ -366,7 +367,7 @@ fn attach_commit(
 /// configure has been observed (or the wait budget elapsed).
 fn initial_commit(state: &mut AppState, qh: &QueueHandle<AppState>) {
     match state.mode {
-        Mode::Checker => {
+        Mode::Checker | Mode::Fixed => {
             paint_region(0, (WIDTH * HEIGHT * BPP) as usize, |s| {
                 fill_checker_contig(s, WIDTH, HEIGHT, 32, 0)
             });
@@ -663,7 +664,9 @@ impl Dispatch<wl_callback::WlCallback, ()> for AppState {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 2 {
-        eprintln!("usage: guest-shm-client <checker|solid|damage|anim|stride|multibuf|resize>");
+        eprintln!(
+            "usage: guest-shm-client <checker|solid|damage|anim|stride|multibuf|resize|fixed>"
+        );
         std::process::exit(1);
     }
     let mode = match args[1].as_str() {
@@ -674,6 +677,7 @@ fn main() {
         "stride" => Mode::Stride,
         "multibuf" => Mode::Multibuf,
         "resize" => Mode::Resize,
+        "fixed" => Mode::Fixed,
         other => {
             eprintln!("guest-shm-client: unknown mode {other}");
             std::process::exit(1);
@@ -733,6 +737,10 @@ fn main() {
     let toplevel = xdg_surface.get_toplevel(&qh, ());
     toplevel.set_title("guest-shm-client".to_string());
     toplevel.set_app_id("com.zkwz.spatialstudio.testclient".to_string());
+    if mode == Mode::Fixed {
+        toplevel.set_min_size(WIDTH, HEIGHT);
+        toplevel.set_max_size(WIDTH, HEIGHT);
+    }
 
     let buf_single = buf_single_default(&pool, &qh);
     let buf_stride = buf_stride_default(&pool, &qh);

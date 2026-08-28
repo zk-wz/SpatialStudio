@@ -14,6 +14,12 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
         app_id: String,
         pid: u32,
         parent_id: Option<String>,
+        width: i32,
+        height: i32,
+        min_width: i32,
+        min_height: i32,
+        max_width: i32,
+        max_height: i32,
     );
 
     /// The client destroyed the toplevel: close the PICO container.

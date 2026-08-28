@@ -17,8 +17,10 @@
 //! matters more than exotic fence handling on this single-driver stack.
 //!
 //! Format set (Phase 4.1): single plane ARGB8888/XRGB8888/ABGR8888/XBGR8888
-//! + LINEAR, tightly packed (stride == width*4).
+//! + LINEAR. Padded scanlines are packed before GLES upload because
+//! `ImportMem` has no stride parameter.
 
+use std::borrow::Cow;
 use std::os::fd::AsRawFd;
 
 use smithay::backend::allocator::dmabuf::{
@@ -40,7 +42,7 @@ const FENCE_WAIT_MS: i32 = 5;
 /// Product bounds for the L1 mapper (1920x1080 budget headroom).
 const MAX_WIDTH: u32 = 8192;
 const MAX_HEIGHT: u32 = 8192;
-const MAX_BYTES: u64 = MAX_WIDTH as u64 * MAX_HEIGHT as u64 * 4;
+const MAX_MAPPED_BYTES: u64 = 512 * 1024 * 1024;
 
 /// DRM_FORMAT_ARGB8888 / XRGB8888 / ABGR8888 / XBGR8888 (LE 'AR24'/'XR24'/
 /// 'AB24'/'XB24').
@@ -149,10 +151,10 @@ pub fn validate_layout(dmabuf: &Dmabuf) -> Result<L1Layout, RenderError> {
     }
     let stride = dmabuf.strides().next().unwrap_or(0);
     let offset = dmabuf.offsets().next().unwrap_or(0);
-    if stride != width * 4 {
-        // import_memory requires tightly packed rows (no stride parameter)
+    if stride < width * 4 {
         return Err(RenderError::Dmabuf(format!(
-            "L1 stride {stride} != width*4 (tight packing required)"
+            "L1 stride {stride} < width*4 ({})",
+            width * 4,
         )));
     }
     // smithay's map_plane mmaps from the plane offset: page alignment required
@@ -165,8 +167,10 @@ pub fn validate_layout(dmabuf: &Dmabuf) -> Result<L1Layout, RenderError> {
     let span = (stride as u64)
         .checked_mul(height as u64)
         .ok_or_else(|| RenderError::Dmabuf("L1 stride*height overflow".into()))?;
-    if span > MAX_BYTES {
-        return Err(RenderError::Dmabuf(format!("L1 span {span} > MAX_BYTES")));
+    if span > MAX_MAPPED_BYTES {
+        return Err(RenderError::Dmabuf(format!(
+            "L1 span {span} > MAX_MAPPED_BYTES"
+        )));
     }
     Ok(L1Layout {
         width,
@@ -174,6 +178,24 @@ pub fn validate_layout(dmabuf: &Dmabuf) -> Result<L1Layout, RenderError> {
         stride,
         fourcc,
     })
+}
+
+/// GLES `ImportMem` describes width and height but not source stride. Preserve
+/// a borrowed slice for tight buffers and compact padded scanlines only when a
+/// resized guest swapchain requires it.
+fn tight_pixels<'a>(data: &'a [u8], layout: L1Layout) -> Cow<'a, [u8]> {
+    let row_bytes = layout.width as usize * 4;
+    let height = layout.height as usize;
+    let stride = layout.stride as usize;
+    if stride == row_bytes {
+        return Cow::Borrowed(&data[..row_bytes * height]);
+    }
+    let mut packed = Vec::with_capacity(row_bytes * height);
+    for y in 0..height {
+        let start = y * stride;
+        packed.extend_from_slice(&data[start..start + row_bytes]);
+    }
+    Cow::Owned(packed)
 }
 
 /// Buffer-creation gate: validate the immutable layout and prove mmap works
@@ -236,8 +258,8 @@ pub fn sync_end(dmabuf: &Dmabuf) {
 
 /// Upload plane0 into a GLES texture via `ImportMem::import_memory` (the
 /// proven L0 conversion path; its fourcc conversion also handles Mesa's
-/// BGRA-in-XRGB convention). The buffer must be tightly packed
-/// (stride == width*4, enforced by [`validate`]).
+/// BGRA-in-XRGB convention). Padded rows are compacted before calling
+/// `ImportMem`.
 pub fn upload(
     renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
     dmabuf: &Dmabuf,
@@ -266,14 +288,17 @@ pub fn upload(
     // SAFETY: span bytes of live mapping; consumed by import_memory below
     let data = unsafe { std::slice::from_raw_parts(base, span as usize) };
     let fingerprint = layout_fingerprint(data, layout);
+    let pixels = tight_pixels(data, layout);
     let size = Size::from((layout.width as i32, layout.height as i32));
     let fourcc = smithay::backend::allocator::Fourcc::try_from(layout.fourcc)
         .map_err(|_| smithay::backend::renderer::gles::GlesError::UnknownPixelFormat)?;
-    // flipped=true: the dmabuf row 0 is the TOP of the content (Wayland
-    // buffer convention), i.e. upside down in GL storage terms - the same
-    // declaration smithay uses for wl_shm imports. Element rendering then
-    // displays the content upright without any extra transform.
-    let texture = renderer.import_memory(data, fourcc, size, true)?;
+    // CPU-uploaded dma-bufs have the same row order as wl_shm. Smithay's
+    // wl_shm GLES importer therefore records these textures as *not*
+    // y-inverted. Marking the texture y-inverted makes the GLES element path
+    // negate Y without the matching translation; CLAMP_TO_EDGE then samples
+    // row 0 for the complete destination and turns real 2D content into
+    // vertical colour bands.
+    let texture = renderer.import_memory(pixels.as_ref(), fourcc, size, false)?;
     drop(mapping); // explicit: release the mapping before returning
     debug!(
         name: "dmabuf_l1_upload",
@@ -314,20 +339,21 @@ pub fn update(
     // SAFETY: validate() proved stride*height is within the mapped plane;
     // `mapping` remains alive until after update_memory has consumed the slice.
     let data = unsafe { std::slice::from_raw_parts(mapping.ptr() as *const u8, span as usize) };
+    let pixels = tight_pixels(data, layout);
     let full = Rectangle::<i32, BufferCoord>::from_size(Size::from((
         layout.width as i32,
         layout.height as i32,
     )));
     let mut uploaded_bytes = 0u64;
     if damage.is_empty() {
-        renderer.update_memory(texture, data, full)?;
-        uploaded_bytes = span;
+        renderer.update_memory(texture, pixels.as_ref(), full)?;
+        uploaded_bytes = layout.width as u64 * layout.height as u64 * 4;
     } else {
         for region in damage
             .iter()
             .filter_map(|region| (*region).intersection(full))
         {
-            renderer.update_memory(texture, data, region)?;
+            renderer.update_memory(texture, pixels.as_ref(), region)?;
             uploaded_bytes = uploaded_bytes
                 .saturating_add(region.size.w.max(0) as u64 * region.size.h.max(0) as u64 * 4);
         }
@@ -366,5 +392,22 @@ mod tests {
         let two_dimensional = layout_fingerprint(&stripes, layout);
         assert!(two_dimensional.unique_rows > 1);
         assert!(two_dimensional.unique_columns > 1);
+    }
+
+    #[test]
+    fn padded_scanlines_are_compacted_without_padding_bytes() {
+        let layout = L1Layout {
+            width: 2,
+            height: 2,
+            stride: 12,
+            fourcc: FOURCC_XRGB8888,
+        };
+        let data = [
+            1, 2, 3, 4, 5, 6, 7, 8, 90, 91, 92, 93, 9, 10, 11, 12, 13, 14, 15, 16, 94, 95, 96, 97,
+        ];
+        assert_eq!(
+            tight_pixels(&data, layout).as_ref(),
+            &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
+        );
     }
 }

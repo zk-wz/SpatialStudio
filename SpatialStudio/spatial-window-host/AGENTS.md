@@ -22,6 +22,11 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   用 last_pointer，smoke 必须 motion 先行；每次注入后 receiver 显式发
   `onPointerFrame`，native state 不再重复补 frame。
 - PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
+- Linux 容器初始尺寸取首个真实 `xdg_toplevel` buffer，不回退为统一 1920×1080；
+  Surface 尺寸变化必须回送 xdg configure。PICO Swan Planar 物理边界为
+  640×360～5400×3600。`min=max` 的固定窗口以首 buffer 的完整视觉包络（含客户端
+  阴影/边框）固定 PICO Surface，不能用更小的 xdg window geometry 裁切；低于 PICO
+  下限的轴只扩容透明画布，不得非等比拉伸内容。
 - internal API 调用需文件级 `@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")`。
 - 包 `com.zkwz.spatialstudio.windowhost`；错误码段 1001-1005。
 - **onDestroy 顺序事实（真机）**：`super.onDestroy()` 内部先触发 SurfaceView.surfaceDestroyed；
@@ -42,7 +47,7 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   丢弃 release（press/release 可能跨 PICO WindowContainer 到达）。
 
 ## 测试
-JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键）；需要验证容器/Activity
+JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键、窗口约束归一化）；需要验证容器/Activity
 改动时显式运行 `scripts/smoke-device-linux.sh --full`（density=2.0、
 960×540dp→1920×1080px 事实基线）。
 媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判和动态 hash；实际 Surface 像素、

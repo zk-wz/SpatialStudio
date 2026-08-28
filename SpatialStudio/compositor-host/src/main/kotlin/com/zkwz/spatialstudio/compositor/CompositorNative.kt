@@ -29,7 +29,10 @@ object CompositorNative {
     external fun nativeStop()
 
     /** Attaches an Android Surface; returns a monotonically increasing handle. */
-    external fun nativeSurfaceReady(windowId: String, surface: Surface): Long
+    external fun nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int): Long
+
+    /** Resizes the live native target and sends an xdg configure. */
+    external fun nativeResizeWindow(windowId: String, width: Int, height: Int)
 
     /** Detaches a Surface (stale handles are ignored). */
     external fun nativeSurfaceGone(windowId: String, handle: Long)
@@ -82,7 +85,18 @@ object CompositorNative {
      * implementation (CompositorHost) marshals to the main thread itself.
      */
     interface CompositorListener {
-        fun onWindowRequest(windowId: String, appId: String, pid: Int, parentId: String?)
+        fun onWindowRequest(
+            windowId: String,
+            appId: String,
+            pid: Int,
+            parentId: String?,
+            width: Int,
+            height: Int,
+            minWidth: Int,
+            minHeight: Int,
+            maxWidth: Int,
+            maxHeight: Int,
+        )
         fun onWindowClose(windowId: String)
         fun onCloseEscalated(windowId: String, launchId: String?, stage: String)
         fun onFatal(errorCode: Int, detail: String)

@@ -4,6 +4,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.content.Context
 import android.os.Bundle
+import android.view.SurfaceView
 import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
 import com.pico.spatial.core.container.SpatialContainerManager
@@ -15,6 +16,7 @@ import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import com.zkwz.spatialstudio.runtime.api.Ids
 import com.zkwz.spatialstudio.runtime.api.SessionId
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import java.lang.ref.WeakReference
 
 /**
  * The ONLY adapter between the app and PICO window containers. All container
@@ -27,6 +29,7 @@ class SpatialWindowHost(
     private val sessionId: SessionId,
 ) {
     private val mediaControls = java.util.concurrent.ConcurrentHashMap<WindowId, MediaWindowEndpoint>()
+    private val linuxSurfaces = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<SurfaceView>>()
 
     init {
         // host-side container closes (user button / close API / open failure)
@@ -44,7 +47,9 @@ class SpatialWindowHost(
     fun openLinuxWindow(
         windowId: WindowId = Ids.newWindowId(),
         parentId: String = PARENT_ID_MAIN,
+        sizing: LinuxWindowSizing = DEFAULT_LINUX_WINDOW_SIZING,
     ): WindowId {
+        val normalizedSizing = sizing.normalized()
         val spec = WindowContainerSpecs.LINUX_WINDOW
         val tag = containerTag(sessionId.raw, windowId.raw)
         registry.onOpenRequested(windowId, spec.containerName, tag, parentId)
@@ -58,13 +63,26 @@ class SpatialWindowHost(
                 val bundle = Bundle().apply {
                     putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
                     putString(BUNDLE_KEY_PARENT_ID, parentId)
+                    putInt(BUNDLE_KEY_WINDOW_WIDTH, normalizedSizing.width)
+                    putInt(BUNDLE_KEY_WINDOW_HEIGHT, normalizedSizing.height)
+                    putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, normalizedSizing.minWidth)
+                    putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, normalizedSizing.minHeight)
+                    putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, normalizedSizing.maxWidth)
+                    putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, normalizedSizing.maxHeight)
                 }
                 SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
                 registry.onContainerOpened(windowId)
                 StructuredLog.event(
                     LogLevel.INFO, Component.WINDOW_HOST, Events.CONTAINER_OPENED,
                     windowId = windowId.raw, result = "ok",
-                    fields = mapOf("container" to spec.containerName, "tag" to tag, "parentId" to parentId),
+                    fields = mapOf(
+                        "container" to spec.containerName,
+                        "tag" to tag,
+                        "parentId" to parentId,
+                        "initialSize" to "${normalizedSizing.width}x${normalizedSizing.height}",
+                        "minSize" to "${normalizedSizing.minWidth}x${normalizedSizing.minHeight}",
+                        "maxSize" to "${normalizedSizing.maxWidth}x${normalizedSizing.maxHeight}",
+                    ),
                 )
             } catch (e: IllegalStateException) {
                 registry.onContainerClosed(windowId)
@@ -82,6 +100,26 @@ class SpatialWindowHost(
             }
             windowId
         }
+    }
+
+    /** Resize an existing Linux container by physical pixels, within its xdg bounds. */
+    fun resizeWindow(windowId: WindowId, width: Int, height: Int): Boolean =
+        PicoWindowSizing.requestResize(windowId, width, height)
+
+    internal fun registerLinuxSurface(windowId: WindowId, surfaceView: SurfaceView) {
+        linuxSurfaces[windowId] = WeakReference(surfaceView)
+    }
+
+    internal fun unregisterLinuxSurface(windowId: WindowId, surfaceView: SurfaceView) {
+        linuxSurfaces.computeIfPresent(windowId) { _, reference ->
+            if (reference.get() === surfaceView) null else reference
+        }
+    }
+
+    internal fun linuxSurfaceForDebug(windowId: WindowId): SurfaceView? {
+        val surface = linuxSurfaces[windowId]?.get()
+        if (surface == null) linuxSurfaces.remove(windowId)
+        return surface
     }
 
     /** Opens a product host-decoded media window over a private app-files-relative source. */
