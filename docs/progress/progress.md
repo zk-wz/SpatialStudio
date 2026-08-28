@@ -26,10 +26,12 @@
 3. **Release 由用户测**（agent 不代跑）：见
    `docs/research/device-validation-phase6.md`。Debug↔Release 换装需卸载重装。
 4. **性能基线真机采集**：项目内 AArch64 QEMU/PRoot 持久入口已构建，固定 rootfs
-   `20260815` SHA、STREAM AArch64 构建、13 目标路由与报告 smoke 通过；本机缺少 APK
-   冻结 guest-base，rolling 重建 SHA 漂移已在 state 标记为非 exact。下一步先从归档
-   APK/真机恢复冻结 overlay 闭合本地 exact Gate，再由用户在目视确认图形窗口后跑
-   `standard` 三样本。QEMU 数字不可比较。
+   `20260815` SHA、STREAM AArch64 构建、13 目标路由与报告 smoke 通过；新增 XLaunch/
+   WSLg GUI、客体 foot 和 `test-cases/` 直连入口，可逐字节使用所选 APK 的两项资产。
+   当前 Debug APK 自身携带 rolling guest-base `4282…0d48`，所以“匹配所选 APK”为 true，
+   “匹配冻结 manifest `fbc4…b8494a`”仍为 false。下一步仍需从归档 APK 恢复冻结 overlay
+   闭合 manifest exact Gate，再由用户在目视确认图形窗口后跑 `standard` 三样本。QEMU
+   数字和本地 Pixman GUI 均不可比较。
 5. **LibreOffice 长稳态复测**：Calc 填充柄最终根因已确认并由用户真机复测通过；同一窗口
    多 surface 在一个 pacing 周期内提交时，旧代码用 `HashMap::insert` 覆盖前一批 frame
    callback，使 GTK 永久等待。现改为保留最早期限并追加全部 callback，真实现场命中多次
@@ -37,6 +39,14 @@
    popup、焦点或 LibreOffice 环境变量。
 
 ## 近期决策
+
+- **同 APK 本地 GUI 客体（2026-08-28）**：`local-emulator-linux.sh` 默认从项目 Debug
+  APK 提取 AArch64 rootfs、guest-base 和 guest-init，以独立持久 home 启动；host-only
+  Weston 用 X11 backend + Pixman 把 Wayland 桌面承载到 XLaunch，`gui-smoke` 用 headless
+  backend 验证 AArch64 foot。`test-cases/` 直接 bind 为 guest
+  `/home/spatialdesktop/SpatialStudioTestCases`，无需 ADB/push。该入口只证明 V1 userland、
+  命令与 GUI 客户端链路，明确不证明 PICO/GPU/性能；真机后装包和已修改 home 不属于
+  APK，也不会在未读取设备时自动镜像。
 
 - **视频窗口缩放保持媒体比例（2026-08-28）**：播放器不再把固定 1920×1080 Surface
   `MATCH_PARENT` 拉满任意比例窗口；现在以媒体元数据 fit-center，窗口可自由缩放、剩余

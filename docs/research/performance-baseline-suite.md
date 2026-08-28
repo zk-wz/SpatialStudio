@@ -136,6 +136,46 @@ QEMU 的 CPU、内核和存储来自 WSL 宿主，unsupported ioctl 也可见，
   其余工作负载做 routing-only；开发者可用 `run target ...` 显式执行新目标，最终数值和
   GPU/热/功耗仍只由真机或原生 AArch64 采集。
 
+### 2026-08-28 本地 GUI 入口
+
+`scripts/local-emulator-linux.sh` 在既有 V1 环境上增加 host-only Weston 显示适配器。
+Weston 以 X11 backend + Pixman 在 XLaunch 中创建 1920×1080 桌面窗口，AArch64 foot
+通过项目内共享 Wayland socket 连接；headless backend 提供无前台窗口的 `gui-smoke`。
+Weston 不进入 guest，因此不改变 APK 软件集，也不构成 GPU 性能证据。
+
+GUI 入口默认从指定 Debug APK 逐字节提取 rootfs、guest-base 和 arm64 guest-init，记录
+APK 与两项资产 SHA；当前本地 APK 的 guest-base SHA 为 `4282b731...0d48`，与 APK
+逐字节一致，但与 `versions/manifest.json` 冻结 SHA `fbc4c758...b8494a` 不一致，state
+分别记录 `guestBaseMatchesApk=true`、`guestBaseMatchesManifest=false`，禁止合并措辞。
+rootfs 后续供给复刻 Android 的 spatialdesktop 用户、foot/Chromium/mpv 配置与 guest-init，
+持久 home 独立于 rootfs。项目 `test-cases/` 固定 bind 到
+`/home/spatialdesktop/SpatialStudioTestCases`，本地测试用例无需 ADB 上传。
+
+构建过程保留了三类失败和修复：APK 成员枚举最初因 `awk` 提前退出触发 pipefail/SIGPIPE
+141，改为完整消费 ZIP 列表；旧 Arch CA 目录保持只读权限导致原子切换前无法删除旧
+rootfs，改为只对两个绝对白名单临时树补 owner 目录写权限；Weston 最初运行在 PRoot 内
+无法创建 Unix socket（AF_UNIX bind 返回 ENOENT），改为无特权 Bubblewrap mount
+namespace，guest 仍使用 PRoot/QEMU。headless 首轮没有 seat，加入 Weston `--fake-seat`
+后闭合。
+
+最终本地证据：Weston 15.0.1-3 二进制 SHA
+`92eb1efc...6ae3`；headless/Pixman 和 X11/Pixman 两条路径都创建 1920×1080 output，
+AArch64 foot 1.27.0 完成 shm surface、字体加载和正常退出。共享 Writer 文件在 guest 内
+SHA 为 `d69deb24...0804`；APK 初始包集核验 foot、git、base-devel、PulseAudio，确认
+LibreOffice/Chromium/真实 `/usr/bin/mpv` 未预装。最终便携套件 smoke
+`emulator-smoke-20260828T095325Z` 生成 FAILED=0 汇总，结果在独立持久 home 下。
+本地 user shell 的 PRoot `-i 1000:1000` 不保留 Android guest-init 降权链的 capability；
+`setpriv`/`capsh --keep=1` 对照均在密码认证后得到 `su: setuid failed`。因此本地可选包安装
+只由 host 入口的显式 `root` 子命令执行，普通 GUI 应用仍以 uid 1000 启动；这项 V1
+差异不得写成与真机 supervisor 完全等价。
+
+用户首次按 Note 启动时又暴露了 APK 生命周期缺口：Gradle 清理或替换默认 Debug APK
+期间，旧实现直接把 `unzip -p` 的空输出送给 Python，泄露无上下文的
+`JSONDecodeError`。现改为先对每个 APK 成员做非空提取与具名错误，再解析 manifest；
+默认 APK 已被清理时，只允许复用 `state.json` 指向且 rootfs、guest-base、guest-init
+三项 SHA 全部通过的既有提取缓存。用户显式指定的 APK 永不静默回退。X11 入口只读取
+WSL 标准 `DISPLAY`；用户以同一 shell 的 `xclock` 负责确认 XLaunch 前置条件。
+
 修正沙箱配置后，`pacman -Syu --needed --print-format` 已成功同步签名仓库并解析所有
 AArch64 依赖（含 fio 3.42-1、sysbench 1.0.20-2、glmark2 2023.01-2、vkmark
 2025.01-2）。解析显示本次 rolling `Syu` 还会升级内核/固件；这些包在 QEMU 中安装
@@ -172,4 +212,5 @@ mailbox 默认可超过 compositor 的 600 commits/s 安全上限，现两者统
 - [Zstandard 上游](https://github.com/facebook/zstd)
 - [PRoot QEMU 手册](https://github.com/proot-me/proot/blob/master/doc/proot/manual.rst)
 - [QEMU user-mode 文档](https://www.qemu.org/docs/master/user/)
+- [Weston 官方运行文档](https://wayland.pages.freedesktop.org/weston/toc/running-weston.html)
 - [Arch Linux ARM Generic AArch64](https://archlinuxarm.org/platforms/armv8/generic)

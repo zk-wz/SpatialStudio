@@ -80,7 +80,7 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 |`tools/host-prereqs/`|无 sudo 环境中按需解包的宿主 JDK/Bison/m4 等工具|否|
 |`tools/cargo-home/`、`tools/rustup-home/`|项目 Rust 工具与 toolchain|否|
 |`tools/zig-linux/`、`tools/meson-venv-linux/`|Linux Zig/Meson/Ninja|否|
-|`tools/host-proot/`、`tools/arch-host/`|host PRoot 与固定 Arch 构建域|否|
+|`tools/host-proot/`、`tools/arch-host/`|host PRoot、固定 Arch 构建域及本地 GUI 的 Weston|否|
 |`tools/gradle-home/`|Gradle Wrapper 与依赖缓存|否|
 |`downloads/`|上游 tarball、rootfs、包缓存、中间产物|否|
 |`SpatialStudio/local.properties`|Linux `sdk.dir`|否|
@@ -88,6 +88,13 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 
 工具链统一放在项目内 `tools/` 与 `downloads/`。项目内 Arch 只作构建域，
 无需注册或维护额外的 WSL 发行版。
+
+本地 AArch64 GUI 入口额外要求宿主提供无特权 user namespace 与 `bwrap`。当前已验证
+Bubblewrap 0.11.1；它只为项目内 Arch Weston 建立临时 mount namespace，不修改 guest
+镜像。Weston 版本和包/二进制 SHA 固定在 `versions/manifest.json`，通过
+`scripts/bootstrap-local-emulator-gui-linux.sh` 安装到 `tools/arch-host/`。
+GUI 启动只读取 WSL 的标准 `DISPLAY`，不定义项目私有显示变量；在同一 shell 中运行
+`xclock` 能通过 XLaunch 出现窗口，才视为 X11 前置条件成立。
 
 ## 5. 冻结版本
 

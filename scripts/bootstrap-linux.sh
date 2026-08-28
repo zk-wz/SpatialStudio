@@ -165,7 +165,7 @@ fi
 # compiler/scanner versions. The ARM package repository remains signature-
 # checked by the existing Mesa sysroot recipe.
 cat > "$TOOLS_DIR/arch-host/etc/pacman.d/mirrorlist" <<EOF
-Server = http://archive.archlinux.org/repos/$ARCH_HOST_SNAPSHOT/\$repo/os/\$arch
+Server = https://archive.archlinux.org/repos/$ARCH_HOST_SNAPSHOT/\$repo/os/\$arch
 EOF
 pacman_conf="$TOOLS_DIR/arch-host/etc/pacman.conf"
 sed -i \

@@ -245,6 +245,22 @@
         "binarySha256": "e1dc1eb07f2c205a22ac489240578d14d396d767a35bb3734a5ef12f1848ed20",
         "license": "GPL-2.0-or-later",
         "purpose": "AArch64 user-mode script validation only; benchmark scores are not comparable"
+      },
+      "localGuiWeston": {
+        "version": "15.0.1-3",
+        "url": "https://archive.archlinux.org/packages/w/weston/weston-15.0.1-3-x86_64.pkg.tar.zst",
+        "sha256": "92fe0bfe2cf1ae02105b0e6573f6695c6bbd4637c9a6b20299a6fea8c3d23b4d",
+        "binarySha256": "92eb1efcb198121871916f6de2899fc7671bfe4f6b72a89c05c904ba26306ae3",
+        "license": "MIT",
+        "repositorySnapshot": "2026/08/20",
+        "backend": "x11/headless + pixman",
+        "purpose": "Host-only XLaunch/Wayland adapter; never packaged into the guest and never performance-comparable"
+      },
+      "localGuiBubblewrap": {
+        "validatedVersion": "0.11.1",
+        "source": "https://github.com/containers/bubblewrap",
+        "license": "LGPL-2.0-or-later",
+        "purpose": "Unprivileged mount namespace for the project-local Arch Weston runtime"
       }
     }
   }

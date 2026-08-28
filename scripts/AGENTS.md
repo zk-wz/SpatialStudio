@@ -35,7 +35,12 @@
 - `test-background-video-linux.sh [--skip-build] [--validate-only]`：后台无窗口 Codec2
   基线，覆盖单路、多路、seek 和 1080p/2K/4K 场景；该 Gate 不证明 PICO 窗口出图。
 - `benchmark-emulator-linux.sh`：同 rootfs AArch64 QEMU/PRoot 功能 smoke；其性能数字
-  不得与真机比较。
+  不得与真机比较；`gui/gui-smoke` 由 host-only Weston 适配 X11/Wayland，`test-cases/`
+  固定映射到 guest `/home/spatialdesktop/SpatialStudioTestCases`。
+- `bootstrap-local-emulator-gui-linux.sh`：在项目内 Arch host 经完整签名 `Syu` 安装
+  Weston，不修改 guest 镜像；`local-emulator-linux.sh` 默认逐字节使用指定 Debug APK
+  的 rootfs、guest-base 和 guest-init 启动 GUI。默认 APK 被 Gradle 清理后可复用由
+  `state.json` 和三项 SHA 校验的提取缓存；显式 `LOCAL_EMULATOR_APK` 缺失时必须失败。
 - `init-test-cases.sh`：从 Git 内小文件压缩包和固定 URL/SHA-256 视频清单初始化
   `test-cases/`；大视频不进 Git。
 - `pack-test-cases.sh`：把不受 Git 追踪的 `test-cases-source/` 确定性压缩为

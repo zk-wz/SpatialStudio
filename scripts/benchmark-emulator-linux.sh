@@ -5,13 +5,18 @@
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
-readonly EMULATOR_SCHEMA=1
+readonly EMULATOR_SCHEMA=2
 readonly EMULATOR_DIR="$REPO_ROOT/tmp/benchmark-emulator"
 readonly ROOTFS_DIR="$EMULATOR_DIR/rootfs"
 readonly ROOTFS_STAGING="$EMULATOR_DIR/rootfs.staging"
+readonly HOME_DIR="$EMULATOR_DIR/home"
 readonly STATE_FILE="$EMULATOR_DIR/state.json"
 readonly KIT_SOURCE="$REPO_ROOT/benchmarks/assets/benchmark-kit"
-readonly KIT_GUEST_DIR="$ROOTFS_DIR/home/spatialdesktop/spatial-benchmarks"
+readonly KIT_GUEST_DIR="$HOME_DIR/spatial-benchmarks"
+readonly TEST_CASES_SOURCE="$REPO_ROOT/test-cases"
+readonly TEST_CASES_GUEST_DIR="/home/spatialdesktop/SpatialStudioTestCases"
+readonly GUI_RUNTIME_DIR="$EMULATOR_DIR/gui-runtime"
+readonly GUI_LOG_FILE="$EMULATOR_DIR/weston.log"
 readonly VERSION_MANIFEST="$REPO_ROOT/versions/manifest.json"
 
 readonly QEMU_VERSION="10.2.1+ds-1ubuntu3.2"
@@ -25,6 +30,14 @@ readonly QEMU_BIN="$QEMU_DIR/usr/bin/qemu-aarch64"
 
 GUEST_BASE_ACTUAL_SHA=""
 GUEST_BASE_EXPECTED_SHA=""
+GUEST_BASE_MANIFEST_SHA=""
+ROOTFS_ASSET=""
+GUEST_BASE_ASSET=""
+ASSET_SOURCE="manifest"
+SOURCE_APK_SHA=""
+SOURCE_APK_RELATIVE=""
+GUEST_INIT_SOURCE=""
+GUEST_INIT_SHA=""
 
 usage() {
     cat <<'EOF'
@@ -35,6 +48,9 @@ usage() {
   smoke                 构建后运行脚本级 smoke（默认；性能数字不可比较）
   run <suite args...>   以 uid 1000 运行基线，如 run target compute/cpu-prime-single
   install               在容器内完整 Syu 并安装基线依赖（慢，会修改临时容器）
+  gui                   通过 X11/Weston 启动 1920x1080 GUI 并自动打开 guest foot
+  gui-smoke             用 headless Weston 验证 GUI socket 和 guest foot，不打开窗口
+  gui-x11-smoke         在当前 DISPLAY 短时创建 X11 桌面并验证 guest foot
   exec <command...>     以 uid 1000 执行任意 AArch64 guest 命令
   root <command...>     以模拟 root 执行任意 AArch64 guest 命令
   shell                 进入 uid 1000 的交互 shell
@@ -44,8 +60,14 @@ usage() {
   BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE=1
                         允许使用当前签名仓库重建但与冻结 APK SHA 不同的 overlay；
                         state 会记录 guestBaseMatchesApk=false
-
-容器与结果位于 tmp/benchmark-emulator/。QEMU/PRoot 复现 AArch64 用户态，
+  BENCH_EMULATOR_ASSET_MODE=manifest|apk
+                        apk 模式逐字节使用 BENCH_EMULATOR_APK 中的 rootfs/guest-base
+  BENCH_EMULATOR_APK=<repo 内 APK 路径>
+  BENCH_EMULATOR_ALLOW_CACHED_APK=1
+                        所选 APK 已不存在时，允许复用 state.json 中逐项校验过的
+                        APK 提取缓存；local-emulator-linux.sh 的默认 APK 会自动启用
+容器、持久 home 与结果位于 tmp/benchmark-emulator/。test-cases/ 自动映射为
+/home/spatialdesktop/SpatialStudioTestCases。QEMU/PRoot 复现 AArch64 用户态，
 但使用宿主 WSL 内核与存储；GPU、温度、PICO Surface 和性能分数必须在真机采集。
 EOF
 }
@@ -77,32 +99,185 @@ ensure_qemu() {
     "$QEMU_BIN" --version | head -n 1
 }
 
+extract_apk_member() {
+    local apk=$1 member=$2 output=$3 label=$4
+    local staging="$output.staging"
+    rm -f -- "$staging"
+    if ! unzip -p "$apk" "$member" > "$staging"; then
+        rm -f -- "$staging"
+        die "APK is missing or cannot read $label ($member): $apk"
+    fi
+    if [[ ! -s "$staging" ]]; then
+        rm -f -- "$staging"
+        die "APK contains an empty $label ($member): $apk"
+    fi
+    mv "$staging" "$output"
+}
+
+load_cached_apk_assets() {
+    local rootfs_name=$1 state_values
+    [[ -f "$STATE_FILE" && -d "$ROOTFS_DIR" ]] || \
+        die "default Debug APK is missing and no built local emulator cache is available; build it with ./scripts/build-linux.sh --skip-bootstrap"
+    if ! state_values=$(python3 - "$STATE_FILE" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        state = json.load(stream)
+    values = (
+        state["schemaVersion"],
+        state["assetSource"],
+        state["sourceApk"],
+        state["sourceApkSha256"],
+        state["guestInitSha256"],
+        state["rootfsAssetSha256"],
+        state["guestBaseAssetSha256"],
+    )
+except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+    print(f"invalid cached emulator state: {error}", file=sys.stderr)
+    raise SystemExit(1)
+print("\t".join(str(value) for value in values))
+PY
+    ); then
+        die "cannot reuse local emulator cache: $STATE_FILE"
+    fi
+
+    local cached_schema cached_source cached_rootfs_sha cached_guest_base_sha
+    IFS=$'\t' read -r cached_schema cached_source SOURCE_APK_RELATIVE SOURCE_APK_SHA \
+        GUEST_INIT_SHA cached_rootfs_sha cached_guest_base_sha <<< "$state_values"
+    [[ "$cached_schema" == "$EMULATOR_SCHEMA" && "$cached_source" == apk ]] || \
+        die "cached local emulator state is not an APK-backed schema $EMULATOR_SCHEMA image"
+
+    local apk_cache="$EMULATOR_DIR/apk-assets/$SOURCE_APK_SHA"
+    ROOTFS_ASSET="$apk_cache/$rootfs_name"
+    GUEST_BASE_ASSET="$apk_cache/guest-base.tar.zst"
+    GUEST_INIT_SOURCE="$apk_cache/libspatial_guestinit.so"
+    require_file "$ROOTFS_ASSET"
+    require_file "$GUEST_BASE_ASSET"
+    require_file "$GUEST_INIT_SOURCE"
+
+    local actual
+    actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
+    [[ "$actual" == "$cached_rootfs_sha" ]] || \
+        die "cached APK rootfs SHA-256 mismatch: expected=$cached_rootfs_sha actual=$actual"
+    actual=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
+    [[ "$actual" == "$cached_guest_base_sha" ]] || \
+        die "cached APK guest-base SHA-256 mismatch: expected=$cached_guest_base_sha actual=$actual"
+    actual=$(sha256sum "$GUEST_INIT_SOURCE" | awk '{print $1}')
+    [[ "$actual" == "$GUEST_INIT_SHA" ]] || \
+        die "cached APK guest-init SHA-256 mismatch: expected=$GUEST_INIT_SHA actual=$actual"
+    [[ "$cached_rootfs_sha" == "$(manifest_value upstream.rootfs.assetSha256)" ]] || \
+        die "cached APK rootfs does not match versions/manifest.json: $cached_rootfs_sha"
+
+    GUEST_BASE_ACTUAL_SHA=$cached_guest_base_sha
+    GUEST_BASE_EXPECTED_SHA=$cached_guest_base_sha
+    log "default Debug APK is unavailable; using the verified APK extraction cache: $SOURCE_APK_SHA"
+}
+
 ensure_assets() {
-    local rootfs_name rootfs_asset guest_base_asset expected actual
+    local rootfs_name expected actual apk apk_cache apk_member embedded_guest_sha final_apk_sha manifest_cache
     rootfs_name=$(manifest_value upstream.rootfs.asset)
-    rootfs_asset="$REPO_ROOT/SpatialStudio/app/rootfs-asset/rootfs/$rootfs_name"
-    guest_base_asset="$REPO_ROOT/SpatialStudio/app/guest-base-asset/guest-base.tar.zst"
+    GUEST_BASE_MANIFEST_SHA=$(manifest_value upstream.guestBase.artifactSha256)
+    ASSET_SOURCE=${BENCH_EMULATOR_ASSET_MODE:-manifest}
+
+    if [[ "$ASSET_SOURCE" == apk ]]; then
+        require_command unzip
+        apk=${BENCH_EMULATOR_APK:-$REPO_ROOT/SpatialStudio/app/build/outputs/apk/debug/app-debug.apk}
+        [[ "$apk" == /* ]] || apk="$REPO_ROOT/$apk"
+        case "$apk" in
+            "$REPO_ROOT"/*) ;;
+            *) die "BENCH_EMULATOR_APK must stay inside the project: $apk" ;;
+        esac
+        if [[ ! -f "$apk" ]]; then
+            [[ ${BENCH_EMULATOR_ALLOW_CACHED_APK:-0} == 1 ]] || \
+                die "required APK is missing: $apk; build it with ./scripts/build-linux.sh --skip-bootstrap"
+            load_cached_apk_assets "$rootfs_name"
+            return
+        fi
+        if ! SOURCE_APK_SHA=$(sha256sum "$apk" | awk '{print $1}'); then
+            die "cannot hash APK before extraction: $apk"
+        fi
+        SOURCE_APK_RELATIVE=${apk#"$REPO_ROOT/"}
+        apk_cache="$EMULATOR_DIR/apk-assets/$SOURCE_APK_SHA"
+        mkdir -p "$apk_cache"
+
+        ROOTFS_ASSET="$apk_cache/$rootfs_name"
+        GUEST_BASE_ASSET="$apk_cache/guest-base.tar.zst"
+        GUEST_INIT_SOURCE="$apk_cache/libspatial_guestinit.so"
+        for apk_member in "assets/rootfs/$rootfs_name" "assets/guest-base.tar.zst"; do
+            local output="$ROOTFS_ASSET"
+            [[ "$apk_member" != assets/guest-base.tar.zst ]] || output="$GUEST_BASE_ASSET"
+            if [[ ! -f "$output" ]]; then
+                extract_apk_member "$apk" "$apk_member" "$output" "required asset"
+            fi
+        done
+        extract_apk_member "$apk" "lib/arm64-v8a/libspatial_guestinit.so" \
+            "$GUEST_INIT_SOURCE" "arm64 guest-init"
+        chmod 0755 "$GUEST_INIT_SOURCE"
+        GUEST_INIT_SHA=$(sha256sum "$GUEST_INIT_SOURCE" | awk '{print $1}')
+
+        expected=$(manifest_value upstream.rootfs.assetSha256)
+        actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
+        [[ "$actual" == "$expected" ]] || \
+            die "APK rootfs asset SHA-256 mismatch: expected=$expected actual=$actual"
+        GUEST_BASE_ACTUAL_SHA=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
+        manifest_cache="$apk_cache/guest-base-manifest.json"
+        extract_apk_member "$apk" assets/guest-base-manifest.json \
+            "$manifest_cache" "guest-base manifest"
+        if ! embedded_guest_sha=$(python3 - "$manifest_cache" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as stream:
+        value = json.load(stream)["assetSha256"]
+except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+    print(f"invalid guest-base manifest: {error}", file=sys.stderr)
+    raise SystemExit(1)
+if not isinstance(value, str) or len(value) != 64:
+    print("invalid guest-base manifest: assetSha256 must be a 64-character string", file=sys.stderr)
+    raise SystemExit(1)
+print(value)
+PY
+        ); then
+            die "APK guest-base manifest is not valid JSON: $manifest_cache"
+        fi
+        [[ "$GUEST_BASE_ACTUAL_SHA" == "$embedded_guest_sha" ]] || \
+            die "APK guest-base manifest mismatch: expected=$embedded_guest_sha actual=$GUEST_BASE_ACTUAL_SHA"
+        if ! final_apk_sha=$(sha256sum "$apk" | awk '{print $1}'); then
+            die "APK disappeared during extraction: $apk"
+        fi
+        [[ "$final_apk_sha" == "$SOURCE_APK_SHA" ]] || \
+            die "APK changed during extraction: before=$SOURCE_APK_SHA after=$final_apk_sha"
+        GUEST_BASE_EXPECTED_SHA=$GUEST_BASE_ACTUAL_SHA
+        return
+    fi
+
+    [[ "$ASSET_SOURCE" == manifest ]] || die "invalid BENCH_EMULATOR_ASSET_MODE: $ASSET_SOURCE"
+    ROOTFS_ASSET="$REPO_ROOT/SpatialStudio/app/rootfs-asset/rootfs/$rootfs_name"
+    GUEST_BASE_ASSET="$REPO_ROOT/SpatialStudio/app/guest-base-asset/guest-base.tar.zst"
 
     expected=$(manifest_value upstream.rootfs.assetSha256)
     actual=""
-    [[ ! -f "$rootfs_asset" ]] || actual=$(sha256sum "$rootfs_asset" | awk '{print $1}')
+    [[ ! -f "$ROOTFS_ASSET" ]] || actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
     if [[ "$actual" != "$expected" ]]; then
         bash "$REPO_ROOT/scripts/fetch-rootfs-linux.sh"
     fi
 
     expected=$(manifest_value upstream.guestBase.artifactSha256)
     actual=""
-    [[ ! -f "$guest_base_asset" ]] || actual=$(sha256sum "$guest_base_asset" | awk '{print $1}')
+    [[ ! -f "$GUEST_BASE_ASSET" ]] || actual=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
     if [[ "$actual" != "$expected" && ${BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE:-0} != 1 ]]; then
         bash "$REPO_ROOT/scripts/fetch-guest-base-linux.sh"
     fi
 
     expected=$(manifest_value upstream.rootfs.assetSha256)
-    actual=$(sha256sum "$rootfs_asset" | awk '{print $1}')
+    actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
     [[ "$actual" == "$expected" ]] || die "rootfs asset SHA-256 mismatch: expected=$expected actual=$actual"
 
     expected=$(manifest_value upstream.guestBase.artifactSha256)
-    actual=$(sha256sum "$guest_base_asset" | awk '{print $1}')
+    actual=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
     GUEST_BASE_EXPECTED_SHA=$expected
     GUEST_BASE_ACTUAL_SHA=$actual
     if [[ "$actual" != "$expected" ]]; then
@@ -113,8 +288,10 @@ ensure_assets() {
 }
 
 expected_state() {
-    printf '%s|%s|%s|%s|%s\n' \
+    printf '%s|%s|%s|%s|%s|%s|%s\n' \
         "$EMULATOR_SCHEMA" \
+        "$ASSET_SOURCE" \
+        "$SOURCE_APK_SHA" \
         "$(manifest_value upstream.rootfs.rootfsVersion)" \
         "$(manifest_value upstream.rootfs.assetSha256)" \
         "$GUEST_BASE_EXPECTED_SHA" \
@@ -129,8 +306,9 @@ import sys
 
 with open(sys.argv[1], encoding="utf-8") as stream:
     state = json.load(stream)
-print("{}|{}|{}|{}|{}".format(
-    state["schemaVersion"], state["rootfsVersion"],
+print("{}|{}|{}|{}|{}|{}|{}".format(
+    state["schemaVersion"], state["assetSource"], state.get("sourceApkSha256", ""),
+    state["rootfsVersion"],
     state["rootfsAssetSha256"], state["guestBaseExpectedSha256"],
     state["guestBaseAssetSha256"],
 ))
@@ -152,6 +330,18 @@ prune_superseded_local_db() {
     done < "$marker"
 }
 
+remove_emulator_tree() {
+    local target=$1
+    case "$target" in
+        "$REPO_ROOT/tmp/benchmark-emulator/rootfs"|\
+        "$REPO_ROOT/tmp/benchmark-emulator/rootfs.staging") ;;
+        *) die "refusing unsafe emulator tree removal: $target" ;;
+    esac
+    [[ -e "$target" ]] || return 0
+    find -P "$target" -type d -exec chmod u+rwx {} +
+    rm -rf -- "$target"
+}
+
 provision_emulator_identity() {
     mkdir -p "$ROOTFS_STAGING/home/spatialdesktop"
     if ! grep -q '^spatialdesktop:' "$ROOTFS_STAGING/etc/passwd"; then
@@ -170,6 +360,109 @@ provision_emulator_identity() {
         'Server = http://tw.mirror.archlinuxarm.org/aarch64/$repo' \
         'Server = http://tw2.mirror.archlinuxarm.org/aarch64/$repo' \
         > "$ROOTFS_STAGING/etc/pacman.d/mirrorlist"
+    printf '%s\n' 'LANG=C.UTF-8' > "$ROOTFS_STAGING/etc/locale.conf"
+    printf '%s\n' '127.0.0.1 localhost' '::1 localhost' > "$ROOTFS_STAGING/etc/hosts"
+    printf '%s\n' \
+        "SPATIALDESKTOP_ROOTFS_VERSION=$(manifest_value upstream.rootfs.rootfsVersion)" \
+        "SPATIALDESKTOP_ASSET_SHA256=$(manifest_value upstream.rootfs.assetSha256)" \
+        "SPATIALDESKTOP_SOURCE_URL=$(manifest_value upstream.rootfs.url)" \
+        > "$ROOTFS_STAGING/etc/spatialdesktop-release"
+    python3 - "$ROOTFS_STAGING/etc/shadow" "$ROOTFS_STAGING/etc/pam.d/system-auth" <<'PY'
+import pathlib
+import sys
+
+shadow = pathlib.Path(sys.argv[1])
+default_hash = "$6$8EzC3MLlZB49TRza$qpobSIITPVQr4JhGVzNeRzi.OZVozlH/u/We3LnFLJ70cqrRWf80K86077hecDzfsSP.C3q4x3tyPPDx0kH1s1"
+if shadow.is_file():
+    lines = shadow.read_text().splitlines()
+    for index, line in enumerate(lines):
+        if not line.startswith("root:"):
+            continue
+        current = line.split(":", 2)[1]
+        if "$y$" in current or current.startswith(("!", "*")):
+            lines[index] = f"root:{default_hash}::0:99999:7:::"
+        break
+    else:
+        lines.append(f"root:{default_hash}::0:99999:7:::")
+    shadow.write_text("\n".join(lines) + "\n")
+
+pam = pathlib.Path(sys.argv[2])
+if pam.is_file():
+    lines = pam.read_text().splitlines()
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("password") and "pam_unix.so" in line and "sha512" not in line:
+            lines[index] = line + " sha512"
+            break
+    pam.write_text("\n".join(lines) + "\n")
+PY
+    mkdir -p "$ROOTFS_STAGING/etc/xdg/foot" "$ROOTFS_STAGING/etc"
+    printf '%s\n' \
+        '# SpatialStudio-managed' \
+        '[main]' \
+        'font=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14' \
+        'dpi-aware=no' \
+        'pad=8x8' \
+        '[scrollback]' \
+        'lines=10000' \
+        'multiplier=3.0' \
+        '[mouse]' \
+        'hide-when-typing=yes' \
+        '[key-bindings]' \
+        'clipboard-copy=Control+Shift+c XF86Copy' \
+        'clipboard-paste=Control+v Control+Shift+v XF86Paste' \
+        > "$ROOTFS_STAGING/etc/xdg/foot/foot.ini"
+    printf '%s\n' \
+        '# SpatialStudio-managed Chromium flags.' \
+        '# PRoot cannot host Chromium setuid/user-namespace sandbox.' \
+        '--ozone-platform=wayland' '--no-sandbox' '--disable-gpu-sandbox' \
+        '--use-gl=angle' '--use-angle=opengles' '--disable-features=Vulkan' \
+        '--ignore-gpu-blocklist' \
+        > "$ROOTFS_STAGING/etc/chromium-flags.conf"
+    cp "$ROOTFS_STAGING/etc/chromium-flags.conf" "$ROOTFS_STAGING/etc/chrome-flags.conf"
+    mkdir -p "$ROOTFS_STAGING/usr/local/bin"
+    if [[ ! -e "$ROOTFS_STAGING/usr/local/bin/mpv" ]] || \
+        grep -q 'SpatialStudio-managed' "$ROOTFS_STAGING/usr/local/bin/mpv"; then
+        printf '%s\n' \
+            '#!/bin/sh' \
+            '# SpatialStudio-managed: keep the PICO wl_shm presentation workaround.' \
+            'exec env MESA_VK_WSI_DEBUG=sw /usr/bin/mpv "$@"' \
+            > "$ROOTFS_STAGING/usr/local/bin/mpv"
+        chmod 0755 "$ROOTFS_STAGING/usr/local/bin/mpv"
+    fi
+    if [[ -n "$GUEST_INIT_SOURCE" ]]; then
+        install -Dm755 "$GUEST_INIT_SOURCE" "$ROOTFS_STAGING/sbin/guest-init"
+        mkdir -p "$ROOTFS_STAGING/usr/local/bin"
+        ln -sfn /sbin/guest-init "$ROOTFS_STAGING/usr/local/bin/su"
+    fi
+    python3 - "$ROOTFS_STAGING/etc/group" <<'PY'
+import pathlib
+import sys
+p = pathlib.Path(sys.argv[1])
+lines = p.read_text().splitlines()
+groups = {"video", "render", "input", "audio"}
+updated = []
+for line in lines:
+    parts = line.split(":")
+    if len(parts) >= 3 and parts[0] in groups:
+        members = [item for item in (parts[3].split(",") if len(parts) >= 4 else []) if item]
+        if "spatialdesktop" not in members:
+            members.append("spatialdesktop")
+        line = ":".join(parts[:3]) + ":" + ",".join(members)
+    updated.append(line)
+p.write_text("\n".join(updated) + "\n")
+PY
+}
+
+provision_emulator_home() {
+    mkdir -p "$HOME_DIR/.config/mpv" "$HOME_DIR/SpatialStudioTestCases" "$TEST_CASES_SOURCE"
+    local mpv_conf="$HOME_DIR/.config/mpv/mpv.conf"
+    if [[ ! -f "$mpv_conf" ]] || grep -q 'SpatialStudio-managed' "$mpv_conf"; then
+        printf '%s\n' \
+            '# SpatialStudio-managed' \
+            '# Local emulator keeps the device configuration; GPU performance is not comparable.' \
+            'vo=gpu-next' 'gpu-api=vulkan' 'gpu-context=waylandvk' \
+            'profile=fast' 'ao=pulse' 'hwdec=no' > "$mpv_conf"
+    fi
 }
 
 write_state() {
@@ -180,20 +473,35 @@ write_state() {
         "$(manifest_value upstream.rootfs.assetSha256)" \
         "$GUEST_BASE_EXPECTED_SHA" \
         "$GUEST_BASE_ACTUAL_SHA" \
+        "$GUEST_BASE_MANIFEST_SHA" \
+        "$ASSET_SOURCE" \
+        "$SOURCE_APK_SHA" \
+        "$SOURCE_APK_RELATIVE" \
+        "$GUEST_INIT_SHA" \
         "$QEMU_VERSION" <<'PY'
 import json
 import sys
 
-output, schema, rootfs_version, rootfs_sha, guest_base_expected, guest_base_sha, qemu_version = sys.argv[1:]
+output, schema, rootfs_version, rootfs_sha, guest_base_expected, guest_base_sha, guest_base_manifest, asset_source, source_apk_sha, source_apk_relative, guest_init_sha, qemu_version = sys.argv[1:]
 with open(output, "w", encoding="utf-8") as stream:
     json.dump({
         "schemaVersion": int(schema),
+        "validationLevel": "V1",
+        "assetSource": asset_source,
+        "sourceApk": source_apk_relative,
+        "sourceApkSha256": source_apk_sha,
+        "guestInitSha256": guest_init_sha,
         "rootfsVersion": rootfs_version,
         "rootfsAssetSha256": rootfs_sha,
         "guestBaseExpectedSha256": guest_base_expected,
         "guestBaseAssetSha256": guest_base_sha,
-        "guestBaseMatchesApk": guest_base_sha == guest_base_expected,
+        "guestBaseManifestSha256": guest_base_manifest,
+        "guestBaseMatchesRequestedSource": guest_base_sha == guest_base_expected,
+        "guestBaseMatchesApk": asset_source == "apk" and guest_base_sha == guest_base_expected,
+        "guestBaseMatchesManifest": guest_base_sha == guest_base_manifest,
         "qemuVersion": qemu_version,
+        "persistentHome": "/home/spatialdesktop",
+        "testCasesGuestPath": "/home/spatialdesktop/SpatialStudioTestCases",
         "performanceComparable": False,
     }, stream, ensure_ascii=False, indent=2)
     stream.write("\n")
@@ -215,6 +523,9 @@ build_emulator() {
 
     if [[ -d "$ROOTFS_DIR" ]] && [[ "$(current_state 2>/dev/null || true)" == "$(expected_state)" ]]; then
         log "benchmark emulator image already matches the requested asset set"
+        write_state "$ROOTFS_DIR/etc/spatialstudio-benchmark-emulator.json"
+        write_state "$STATE_FILE"
+        provision_emulator_home
         sync_benchmark_kit
         return
     fi
@@ -223,25 +534,23 @@ build_emulator() {
         die "refusing unsafe emulator staging path: $ROOTFS_STAGING"
     [[ "$ROOTFS_DIR" == "$REPO_ROOT/tmp/benchmark-emulator/rootfs" ]] || \
         die "refusing unsafe emulator rootfs path: $ROOTFS_DIR"
-    rm -rf -- "$ROOTFS_STAGING"
+    remove_emulator_tree "$ROOTFS_STAGING"
     mkdir -p "$ROOTFS_STAGING"
 
-    local rootfs_asset guest_base_asset
-    rootfs_asset="$REPO_ROOT/SpatialStudio/app/rootfs-asset/rootfs/$(manifest_value upstream.rootfs.asset)"
-    guest_base_asset="$REPO_ROOT/SpatialStudio/app/guest-base-asset/guest-base.tar.zst"
-    log "extracting rootfs $(basename "$rootfs_asset")"
+    log "extracting rootfs $(basename "$ROOTFS_ASSET")"
     tar --zstd --delay-directory-restore --warning=no-unknown-keyword \
-        -xf "$rootfs_asset" -C "$ROOTFS_STAGING"
+        -xf "$ROOTFS_ASSET" -C "$ROOTFS_STAGING"
     log "applying guest-base overlay"
     tar --zstd --delay-directory-restore --warning=no-unknown-keyword \
-        -xf "$guest_base_asset" -C "$ROOTFS_STAGING"
+        -xf "$GUEST_BASE_ASSET" -C "$ROOTFS_STAGING"
     prune_superseded_local_db
     provision_emulator_identity
     write_state "$ROOTFS_STAGING/etc/spatialstudio-benchmark-emulator.json"
 
-    rm -rf -- "$ROOTFS_DIR"
+    remove_emulator_tree "$ROOTFS_DIR"
     mv "$ROOTFS_STAGING" "$ROOTFS_DIR"
     write_state "$STATE_FILE"
+    provision_emulator_home
     sync_benchmark_kit
     log "benchmark emulator built: $EMULATOR_DIR"
 }
@@ -258,7 +567,7 @@ run_guest() {
         guest_home=/root
         guest_user=root
     fi
-    local binds=(-b /proc -b /dev -b /sys)
+    local binds=(-b /proc -b /dev -b /sys -b "$HOME_DIR:/home/spatialdesktop" -b "$TEST_CASES_SOURCE:$TEST_CASES_GUEST_DIR")
     local env_args=(
         "HOME=$guest_home"
         "USER=$guest_user"
@@ -268,6 +577,10 @@ run_guest() {
         BENCH_EMULATED=1
         BENCH_PERFORMANCE_COMPARABLE=0
     )
+    if [[ -n "${BENCH_EMULATOR_GUI_RUNTIME:-}" ]]; then
+        binds+=(-b "$BENCH_EMULATOR_GUI_RUNTIME:/run/spatialstudio-gui")
+        env_args+=(XDG_RUNTIME_DIR=/run/spatialstudio-gui WAYLAND_DISPLAY=spatialstudio-0)
+    fi
     local name
     for name in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY; do
         if [[ -n "${!name:-}" ]]; then
@@ -283,7 +596,117 @@ run_guest() {
 
 emulator_doctor() {
     run_guest user /home/spatialdesktop /bin/bash -lc \
-        'set -e; test "$(uname -m)" = aarch64; test -x /usr/bin/foot; test -x /usr/bin/cc; printf "guest_arch=%s\n" "$(uname -m)"; sed -n "1,3p" /etc/os-release; cat /etc/spatialstudio-benchmark-emulator.json'
+        'set -e; test "$(uname -m)" = aarch64; test -x /usr/bin/foot; test -x /usr/bin/cc; test -d "$HOME/SpatialStudioTestCases"; test -d "$HOME/spatial-benchmarks"; printf "guest_arch=%s\n" "$(uname -m)"; printf "test_cases=%s\n" "$HOME/SpatialStudioTestCases"; sed -n "1,3p" /etc/os-release; cat /etc/spatialstudio-benchmark-emulator.json'
+}
+
+ensure_gui_host() {
+    local weston="$TOOLS_DIR/arch-host/usr/bin/weston"
+    [[ -x "$weston" ]] || \
+        die "local GUI host is missing; run scripts/bootstrap-local-emulator-gui-linux.sh"
+}
+
+start_weston() {
+    local backend=$1
+    local display=${DISPLAY:-}
+    local arch_root="$TOOLS_DIR/arch-host"
+    local socket="$GUI_RUNTIME_DIR/spatialstudio-0"
+    local socket_lock="$socket.lock"
+    require_command bwrap
+    ensure_gui_host
+    if [[ "$backend" == x11 && -z "$display" ]]; then
+        die "DISPLAY is empty; configure XLaunch in this WSL shell and verify it with xclock"
+    fi
+    mkdir -p "$GUI_RUNTIME_DIR"
+    chmod 0700 "$GUI_RUNTIME_DIR"
+    rm -f -- "$socket" "$socket_lock" "$GUI_LOG_FILE"
+
+    local bwrap_args=(
+        --die-with-parent
+        --unshare-user
+        --uid 0
+        --gid 0
+        --ro-bind "$arch_root" /
+        --proc /proc
+        --dev /dev
+        --ro-bind /sys /sys
+        --bind "$REPO_ROOT" /work
+        --bind "$GUI_RUNTIME_DIR" /run/spatialstudio-gui
+        --tmpfs /tmp
+    )
+    [[ ! -e /tmp/.X11-unix ]] || \
+        bwrap_args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)
+    if [[ -n "${XAUTHORITY:-}" && -f "$XAUTHORITY" ]]; then
+        bwrap_args+=(
+            --ro-bind "$XAUTHORITY" /run/host.Xauthority
+            --setenv XAUTHORITY /run/host.Xauthority
+        )
+    fi
+    local weston_args=(
+        -B "$backend"
+        --renderer=pixman
+        --shell=desktop
+        --socket=spatialstudio-0
+        --idle-time=0
+        --width=1920
+        --height=1080
+        --log=/work/tmp/benchmark-emulator/weston.log
+    )
+    [[ "$backend" != headless ]] || weston_args+=(--fake-seat)
+    "$(command -v bwrap)" "${bwrap_args[@]}" \
+        --chdir /work \
+        --setenv HOME /root \
+        --setenv USER root \
+        --setenv LANG C.UTF-8 \
+        --setenv PATH /usr/local/sbin:/usr/local/bin:/usr/bin \
+        --setenv XDG_RUNTIME_DIR /run/spatialstudio-gui \
+        --setenv DISPLAY "$display" \
+        --setenv LIBGL_ALWAYS_SOFTWARE 1 \
+        /usr/bin/weston "${weston_args[@]}" &
+    WESTON_PID=$!
+
+    local attempt
+    for attempt in $(seq 1 100); do
+        [[ -S "$socket" ]] && return 0
+        if ! kill -0 "$WESTON_PID" 2>/dev/null; then
+            wait "$WESTON_PID" || true
+            tail -n 80 "$GUI_LOG_FILE" >&2 || true
+            die "Weston failed before creating the Wayland socket"
+        fi
+        sleep 0.1
+    done
+    tail -n 80 "$GUI_LOG_FILE" >&2 || true
+    die "Weston did not create $socket within 10 seconds"
+}
+
+stop_weston() {
+    if [[ -n "${WESTON_PID:-}" ]] && kill -0 "$WESTON_PID" 2>/dev/null; then
+        kill "$WESTON_PID" 2>/dev/null || true
+        wait "$WESTON_PID" 2>/dev/null || true
+    fi
+    WESTON_PID=""
+    rm -f -- "$GUI_RUNTIME_DIR/spatialstudio-0" "$GUI_RUNTIME_DIR/spatialstudio-0.lock"
+}
+
+run_gui() {
+    local backend=$1
+    local mode=${2:-interactive}
+    build_emulator
+    emulator_doctor
+    start_weston "$backend"
+    trap stop_weston EXIT INT TERM
+    if [[ "$mode" == smoke ]]; then
+        BENCH_EMULATOR_GUI_RUNTIME="$GUI_RUNTIME_DIR" run_guest user /home/spatialdesktop \
+            /usr/bin/foot --log-level=info --title=SpatialStudio-local-emulator \
+            /bin/bash -lc 'test -d "$HOME/SpatialStudioTestCases"; printf "local GUI smoke passed\n"; sleep 1'
+        log "local emulator GUI smoke passed ($backend Weston + AArch64 foot)"
+    else
+        log "local emulator GUI ready on DISPLAY=${DISPLAY:-}"
+        log "test cases are available inside the terminal at $TEST_CASES_GUEST_DIR"
+        BENCH_EMULATOR_GUI_RUNTIME="$GUI_RUNTIME_DIR" run_guest user /home/spatialdesktop \
+            /usr/bin/foot --title=SpatialStudio-local-emulator /bin/bash -l
+    fi
+    stop_weston
+    trap - EXIT INT TERM
 }
 
 command=${1:-smoke}
@@ -325,6 +748,18 @@ case "$command" in
         build_emulator
         log "installing packages inside the disposable emulator; this may take a long time under QEMU"
         run_guest root /home/spatialdesktop/spatial-benchmarks ./install.sh
+        ;;
+    gui)
+        [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        run_gui x11
+        ;;
+    gui-smoke)
+        [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        run_gui headless smoke
+        ;;
+    gui-x11-smoke)
+        [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        run_gui x11 smoke
         ;;
     exec)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }
