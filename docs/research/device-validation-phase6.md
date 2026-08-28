@@ -1616,6 +1616,67 @@
   仍需用户构建安装并运行静态 smoke，自动化只断言无 probe receiver、非
   `DEBUGGABLE`，不会覆盖 Mousepad 的头显目视和实体输入体验。
 
+## LibreOffice Impress 菜单 popup 坐标与输入修复（2026-08-29）
+
+### 失败现象与排查路径
+
+- Impress 顶部 `File/Edit/View/Insert` 能创建 `xdg_popup` 和 popup grab，但二级菜单显示
+  位置偏移，光标移动和点击仍始终投递给根 `xdg_toplevel`，因此菜单项看得到却不能点击。
+  现场 `File` popup 的客户端配置为 `(0,64) 318×628`，buffer/grab 均正常，排除了
+  LibreOffice 未创建菜单和 PICO 未提供 pointer 输入两类假设。
+- renderer 直接把 `PopupManager` offset 当成 popup `wl_surface` origin，遗漏 Smithay
+  `Window::render_elements` 使用的
+  `toplevel_geometry.loc + popup_offset - popup.geometry.loc`；pointer motion 又固定以根
+  toplevel 为 focus。outside-press 还把 popup 当作位于 `(0,0)`，三条路径使用了互不一致的
+  坐标系。
+- PICO Spatial SDK 6.0 官方资料只定义 Planar `WindowContainer` 和 pointer/mouse 交互来源；
+  Shared Space 容器内部的 Wayland popup 合成与命中仍由本项目 Smithay compositor 负责，
+  不能靠新增 PICO 子容器规避。
+
+### 修复
+
+- `host-renderer` 抽出并使用 Smithay 的规范 popup surface origin，先换算 popup
+  `wl_surface` 原点，再与 Linux 内容的 `content_origin` 叠加；toplevel、popup 和透明
+  CSD 裁边因此处于同一坐标空间。
+- `wayland-core` 对 popup、其 subsurface 和根 toplevel 做真实 surface-tree hit-test，向
+  Smithay seat 传递命中的 surface 与 origin。popup grab 继续负责同 client 所有权约束，
+  不再被误当作 focus retarget 实现。
+- outside-press 复用完全相同的 popup origin/hit-test；点在菜单内不会误 dismiss，点在
+  菜单外才执行 `PopupUngrabStrategy::All`。
+
+### 已验证
+
+- 主机 `cargo +1.88.0 fmt --all --check`、`cargo test -p window-model`（41 tests）、
+  `git diff --check` 和 `:app:assembleDebug` 通过；APK 的 arm64 native/JNI 构建成功。
+- 修复版 Debug APK 覆盖安装到 B3110 `PB331XPGL6150039G`；验证时设备 APK 与本轮受测
+  `app-debug.apk` 的 SHA-256 均为
+  `77a0e4ef16ef7a5c98bc4497013d99c2a3a15094ef0dd975f0e8b1982e9edb`。同签名安装未清数据，
+  rootfs 保持 `READY/20260815`，测试文档仍在
+  `/home/spatialdesktop/SpatialStudioTestCases/presentations/impress-sample.odp`。随后共享工作区因
+  并发的非本任务改动又生成 SHA-256 为
+  `48aeb918dcfe0e0fb67335c88dd7be6a87f931fa55e31cbd1ed219a4296ce908` 的本地 APK；该后生成
+  文件不是这里报告的受测制品，本任务没有为追平它而再次覆盖安装。
+- Impress 主窗口 `win-cf906148-a76d-4620-8d23-e57646827da6` 的 PixelCopy 显示 File 菜单
+  紧贴菜单栏下沿从 `(0,64)` 展开；PNG SHA-256 为
+  `eb03b67806289cd9f6b2224c35d9b975b36bdd81a0d8e0a56d3bb6be5e6df633`。光标移到
+  `(80,110)` 后 `Open…` 行实际高亮，释放后 LibreOffice 创建标题为 `Open` 的父对话框，
+  证明点击进入 popup surface 并执行了菜单命令，而不是仅有视觉变化。
+- 另以菜单外 `(1200,800)` 点击验证 `popup_dismissed reason=outside_press`；两级 popup
+  surface 随后销毁，pointer grab 在 release 后恢复为 false。测试产生的 `Open`、`Labels`
+  对话框均以 Esc 关闭；验证结束时未操作现场同时存在的 Mousepad 窗口。原本保留的 Impress
+  主窗口随后被下述第二次外部覆盖安装终止，不能再作为当前仍存活的复核现场。
+
+### 未证明 / 现场边界
+
+- 自动注入与 Surface PixelCopy 已证明位置和协议命中，仍不替代用户使用头显实体光标对
+  所有菜单、长时间菜单切换和空间深度观感的最终体验确认。本轮未运行 Release。
+- 测试期间设备在 04:21:14 和 04:31:11 两次出现本任务命令之外的 Debug APK 覆盖安装，
+  系统均以 `installPackageLI` 终止当时进程并自动恢复 launcher。第一次之前的现场证据作废，
+  上述 PixelCopy、菜单项点击与 outside-press 结论均来自其后的完整新 PID/session；第二次
+  发生在有效证据采集完毕之后，并终止了保留中的 Impress。两次安装附近均无对应
+  Java/native popup 崩溃。为避免反复弹出资源库，第二次自动恢复的 launcher 已关闭，且本
+  任务不再启动应用或补做覆盖安装；额外安装来源不属于本轮 compositor 结论。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

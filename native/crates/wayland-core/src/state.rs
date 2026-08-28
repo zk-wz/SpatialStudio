@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use jni::objects::GlobalRef;
 use runtime_ipc::WindowId;
 use smithay::backend::input::{Axis, AxisSource, ButtonState, KeyState};
+use smithay::desktop::WindowSurfaceType;
 use smithay::input::keyboard::KeyboardHandle;
 use smithay::input::pointer::{AxisFrame, ButtonEvent, MotionEvent, PointerHandle};
 use smithay::input::SeatState;
@@ -333,28 +334,92 @@ impl CoreState {
         self.focus_target(window)
     }
 
-    fn ensure_pointer_focus(&mut self, window_id: &WindowId) {
-        let target = self.focus_target(window_id);
-        let current = self.pointer.current_focus();
-        if let Some(surf) = &current {
-            if target.as_ref().map(|t| t == surf).unwrap_or(false) {
-                return;
+    /// Hit-test the same popup/toplevel surface tree and offsets used by the
+    /// renderer. Coordinates are in the root toplevel wl_surface space.
+    fn pointer_focus_at(
+        &self,
+        window_id: &WindowId,
+        x: f64,
+        y: f64,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let toplevel = self.focus_target(window_id)?;
+        let toplevel_geometry_loc = self
+            .window_geometries
+            .get(window_id)
+            .map(|geometry| geometry.loc)
+            .unwrap_or_default();
+        let point = Point::<f64, Logical>::from((x, y));
+        for (popup, popup_offset) in smithay::desktop::PopupManager::popups_for_surface(&toplevel) {
+            let popup_origin = host_renderer::popup_surface_offset(
+                toplevel_geometry_loc,
+                popup_offset,
+                popup.geometry().loc,
+            );
+            if let Some((surface, origin)) = smithay::desktop::utils::under_from_surface_tree(
+                popup.wl_surface(),
+                point,
+                popup_origin,
+                WindowSurfaceType::ALL,
+            ) {
+                return Some((surface, origin.to_f64()));
             }
         }
-        if let Some(s) = target {
-            let (x, y) = self.last_pointer;
-            let event = MotionEvent {
-                location: Point::from((x, y)),
-                serial: self.next_serial(),
-                time: self.now_ms(),
-            };
-            let pointer = self.pointer.clone();
-            pointer.motion(
-                &mut *self,
-                Some((s, Point::<f64, Logical>::from((0.0, 0.0)))),
-                &event,
-            );
-        }
+        smithay::desktop::utils::under_from_surface_tree(
+            &toplevel,
+            point,
+            Point::<i32, Logical>::default(),
+            WindowSurfaceType::ALL,
+        )
+        .map(|(surface, origin)| (surface, origin.to_f64()))
+    }
+
+    fn popup_contains_point(
+        &self,
+        window_id: &WindowId,
+        popup_surface: &WlSurface,
+        x: f64,
+        y: f64,
+    ) -> bool {
+        let Some(toplevel) = self.focus_target(window_id) else {
+            return false;
+        };
+        let toplevel_geometry_loc = self
+            .window_geometries
+            .get(window_id)
+            .map(|geometry| geometry.loc)
+            .unwrap_or_default();
+        let point = Point::<f64, Logical>::from((x, y));
+        smithay::desktop::PopupManager::popups_for_surface(&toplevel).any(
+            |(popup, popup_offset)| {
+                if popup.wl_surface() != popup_surface {
+                    return false;
+                }
+                let popup_origin = host_renderer::popup_surface_offset(
+                    toplevel_geometry_loc,
+                    popup_offset,
+                    popup.geometry().loc,
+                );
+                smithay::desktop::utils::under_from_surface_tree(
+                    popup.wl_surface(),
+                    point,
+                    popup_origin,
+                    WindowSurfaceType::ALL,
+                )
+                .is_some()
+            },
+        )
+    }
+
+    fn ensure_pointer_focus(&mut self, window_id: &WindowId) {
+        let (x, y) = self.last_pointer;
+        let target = self.pointer_focus_at(window_id, x, y);
+        let event = MotionEvent {
+            location: Point::from((x, y)),
+            serial: self.next_serial(),
+            time: self.now_ms(),
+        };
+        let pointer = self.pointer.clone();
+        pointer.motion(&mut *self, target, &event);
     }
 
     fn ensure_keyboard_focus(&mut self, window_id: &WindowId) {
@@ -413,9 +478,7 @@ impl CoreState {
                     self.pointer_trace_pending = true;
                 }
                 self.last_pointer = (x, y);
-                let focus = self
-                    .focus_target(&window_id)
-                    .map(|s| (s, Point::<f64, Logical>::from((0.0, 0.0))));
+                let focus = self.pointer_focus_at(&window_id, x, y);
                 let event = MotionEvent {
                     location: Point::from((x, y)),
                     serial: self.next_serial(),
@@ -801,23 +864,18 @@ impl CoreState {
     /// landed outside the topmost popup's surface tree, dismiss all popups
     /// of the grab.
     pub(crate) fn dismiss_popup_on_outside_press(&mut self, window_id: &WindowId, x: f64, y: f64) {
-        let Some(grab) = self.popup_grab.as_mut() else {
+        let Some(grab) = self.popup_grab.as_ref() else {
             return;
         };
         let Some(topmost) = grab.current_grab() else {
             self.popup_grab = None;
             return;
         };
-        let point: Point<f64, Logical> = Point::from((x, y));
-        let inside = smithay::desktop::utils::under_from_surface_tree(
-            &topmost,
-            point,
-            Point::<i32, Logical>::from((0, 0)),
-            smithay::desktop::WindowSurfaceType::ALL,
-        )
-        .is_some();
+        let inside = self.popup_contains_point(window_id, &topmost, x, y);
         if !inside {
-            grab.ungrab(smithay::desktop::PopupUngrabStrategy::All);
+            if let Some(grab) = self.popup_grab.as_mut() {
+                grab.ungrab(smithay::desktop::PopupUngrabStrategy::All);
+            }
             self.popup_grab = None;
             info!(
                 name: "popup_dismissed",

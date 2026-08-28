@@ -34,8 +34,9 @@ use smithay::backend::renderer::{
 use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Buffer as BufferCoord, Physical, Point, Rectangle, Size, Transform};
-use smithay::wayland::compositor::SurfaceData;
+use smithay::utils::{Buffer as BufferCoord, Logical, Physical, Point, Rectangle, Size, Transform};
+use smithay::wayland::compositor::{with_states, SurfaceData};
+use smithay::wayland::shell::xdg::SurfaceCachedState;
 
 use crate::fence::{acquire_wait, AcquireMode};
 use crate::linear;
@@ -325,17 +326,40 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
 /// and the framebuffer hash stays at the bare-orient value (device 2026-08-17).
 /// Within one tree, `render_elements_from_surface_tree` already returns
 /// subsurfaces before the parent — do not reverse that.
+pub fn popup_surface_offset(
+    toplevel_geometry_loc: Point<i32, Logical>,
+    popup_offset: Point<i32, Logical>,
+    popup_geometry_loc: Point<i32, Logical>,
+) -> Point<i32, Logical> {
+    // xdg_popup configured geometry is relative to its parent's window
+    // geometry, while render_elements_from_surface_tree expects the popup
+    // wl_surface origin. This is Smithay Window::render_elements' canonical
+    // conversion and also has to be shared by input hit-testing.
+    toplevel_geometry_loc + popup_offset - popup_geometry_loc
+}
+
 pub fn assemble_elements<'a>(
     renderer: &mut L1ImportRenderer<'a>,
     toplevel: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
     content_origin: Point<i32, Physical>,
 ) -> Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> {
     let mut elements: Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> = Vec::new();
+    let toplevel_geometry_loc = with_states(toplevel, |states| {
+        states
+            .cached_state
+            .get::<SurfaceCachedState>()
+            .current()
+            .geometry
+            .map(|geometry| geometry.loc)
+            .unwrap_or_default()
+    });
     for (popup, offset) in smithay::desktop::PopupManager::popups_for_surface(toplevel) {
+        let popup_origin =
+            popup_surface_offset(toplevel_geometry_loc, offset, popup.geometry().loc);
         elements.extend(render_elements_from_surface_tree(
             renderer,
             popup.wl_surface(),
-            offset.to_physical(1) + content_origin,
+            popup_origin.to_physical(1) + content_origin,
             1.0,
             1.0,
             Kind::Unspecified,
@@ -444,7 +468,20 @@ pub fn toplevel_buffer_path(
 
 #[cfg(test)]
 mod tests {
-    use super::rounded_corner_cutouts;
+    use super::{popup_surface_offset, rounded_corner_cutouts};
+    use smithay::utils::{Logical, Point};
+
+    #[test]
+    fn popup_surface_offset_matches_smithay_window_coordinates() {
+        let toplevel_geometry = Point::<i32, Logical>::from((26, 23));
+        let configured_popup = Point::<i32, Logical>::from((85, 64));
+        let popup_geometry = Point::<i32, Logical>::from((12, 10));
+
+        assert_eq!(
+            popup_surface_offset(toplevel_geometry, configured_popup, popup_geometry),
+            Point::from((99, 77)),
+        );
+    }
 
     #[test]
     fn zero_radius_preserves_legacy_rectangle() {

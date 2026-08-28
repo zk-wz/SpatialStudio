@@ -40,6 +40,13 @@
 
 ## 近期决策
 
+- **LibreOffice popup 合成与输入统一坐标（2026-08-29）**：Impress 菜单不是独立 PICO
+  WindowContainer，而是父 Linux 容器内的 `xdg_popup`。renderer、pointer hit-test 与
+  outside-press 现统一使用 Smithay 规范的
+  `toplevel_geometry.loc + popup_offset - popup.geometry.loc`；B3110 Debug PixelCopy 已
+  证明 File 菜单贴合菜单栏，`Open…` 高亮并真实创建文件选择窗口，菜单外点击也只关闭
+  popup。Release 与实体光标全菜单长稳仍待用户复测。
+
 - **Thunar 基础文件管理（2026-08-29）**：可选软件配方 v3 已在 B3110 Debug 完成
   `thunar 4.20.9-1` 完整签名安装。首次直接启动暴露零字节 machine-id 与 Glycin/bwrap
   两个确定性阻断；现以应用私有 session D-Bus 和仅允许官方 Glycin loader 的受控 wrapper

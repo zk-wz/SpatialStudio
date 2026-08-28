@@ -49,6 +49,10 @@
   `PopupPointerGrab`，并处理已有不匹配 grab；只保存 `PopupGrab` handle 不构成协议实现。
   `PopupManager::cleanup()` 必须周期运行，popup destroy 后也立即运行，使 client 自销毁的
   popup 从 active stack 移出；下一次输入才能解除 seat grab 并继续转发。
+- pointer motion 必须按 renderer 的同一 popup origin 公式对 popup/toplevel/subsurface
+  树做 hit-test，并把命中的真实 surface 和 surface origin 交给 seat；popup grab 只限制
+  client 所有权，不会替 compositor 把始终指向 toplevel 的 focus 改成菜单 surface。
+  outside-press 判断也必须复用同一 origin，禁止把 popup 错当作位于 `(0,0)`。
 - pointer motion/button/axis 由调用方批量后显式 `InputEvent::PointerFrame`；state
   不得为每个子事件重复发 frame。Activity 与 debug INPUT_INJECT 都必须收尾 frame。
   `PointerAxis` 保留 Wheel/Finger source；只有 Wheel 发送 v120，Finger 只发连续像素值。

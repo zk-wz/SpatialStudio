@@ -17,6 +17,9 @@
   - 透明 frame 仍由 Android SurfaceView 四边 margin 提供；renderer 只按
     `content_rect` 对实际 xdg geometry 做四向对称的小圆角 alpha cutout，不得改成
     整个 Surface/PICO 外框的大圆角，也不得只处理上角。
+  - popup 的 surface origin 必须使用 Smithay `Window::render_elements` 同一公式：
+    `toplevel_geometry.loc + popup_offset - popup.geometry.loc`，再叠加 content origin；
+    禁止直接把 `PopupManager` offset 当作 wl_surface origin。
 - 每窗口 sync（`last_sync`）；dmabuf buffer **延后一帧释放**
   （`deferred_release`，帧首等完 fence 后 release）。
 - **关闭窗口 drain（4.2 轮，勿回退）**：`detach` 不再直接丢 `last_sync` /
