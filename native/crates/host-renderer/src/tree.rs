@@ -34,7 +34,7 @@ use smithay::backend::renderer::{
 use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Buffer as BufferCoord, Point, Rectangle, Size, Transform};
+use smithay::utils::{Buffer as BufferCoord, Physical, Point, Rectangle, Size, Transform};
 use smithay::wayland::compositor::SurfaceData;
 
 use crate::fence::{acquire_wait, AcquireMode};
@@ -328,13 +328,14 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
 pub fn assemble_elements<'a>(
     renderer: &mut L1ImportRenderer<'a>,
     toplevel: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    content_origin: Point<i32, Physical>,
 ) -> Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> {
     let mut elements: Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> = Vec::new();
     for (popup, offset) in smithay::desktop::PopupManager::popups_for_surface(toplevel) {
         elements.extend(render_elements_from_surface_tree(
             renderer,
             popup.wl_surface(),
-            offset.to_physical(1),
+            offset.to_physical(1) + content_origin,
             1.0,
             1.0,
             Kind::Unspecified,
@@ -343,7 +344,7 @@ pub fn assemble_elements<'a>(
     elements.extend(render_elements_from_surface_tree(
         renderer,
         toplevel,
-        Point::from((0, 0)),
+        content_origin,
         1.0,
         1.0,
         Kind::Unspecified,
@@ -365,6 +366,10 @@ pub struct TreeRenderRequest<'a> {
     /// Actual per-window PICO Surface size.
     pub width: i32,
     pub height: i32,
+    /// Translation from the xdg surface origin to the visible window
+    /// geometry. This crops transparent client-side decoration shadows while
+    /// preserving all content and popup positions.
+    pub content_origin: Point<i32, Physical>,
 }
 
 /// Publish path of the toplevel's current buffer (L0/L1/L2), for the

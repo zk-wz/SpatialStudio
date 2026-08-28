@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-08-28
+> 更新时间：2026-08-29
 
 - 当前阶段：**Phase 6 host 视频播放器产品化与剩余体验 Gate**。正式
   `:media-bridge` 已接入应用中心和独立 PICO WindowContainer：从 app-private
@@ -32,13 +32,30 @@
    “匹配冻结 manifest `fbc4…b8494a`”仍为 false。下一步仍需从归档 APK 恢复冻结 overlay
    闭合 manifest exact Gate，再由用户在目视确认图形窗口后跑 `standard` 三样本。QEMU
    数字和本地 Pixman GUI 均不可比较。
-5. **LibreOffice 长稳态复测**：Calc 填充柄最终根因已确认并由用户真机复测通过；同一窗口
-   多 surface 在一个 pacing 周期内提交时，旧代码用 `HashMap::insert` 覆盖前一批 frame
-   callback，使 GTK 永久等待。现改为保留最早期限并追加全部 callback，真实现场命中多次
-   `1→2` 合并且 release 后持续出帧。下一步只保留较长办公操作 soak，不再继续修改输入、
-   popup、焦点或 LibreOffice 环境变量。
+5. **LibreOffice 最终目视与长稳态复测**：新发现的“启动后死窗口”不是输入或 GTK 回归，
+   而是 Guest 已关闭启动小窗后，迟到 container callback 重开 Host 票据并断开整个共享
+   Wayland client；终态 close 现被幂等忽略，修复后启动画面自关超过旧 4 秒期限仍不再杀死
+   主 Calc。geometry 裁边后的主窗 PixelCopy 已无 GTK CSD 黑圈。下一步由用户在头显确认
+   实体点击，再在窗口保持 PICO 可见/聚焦时补最终 APK 的 1000×1500 reflow 与较长办公 soak。
 
 ## 近期决策
+
+- **子窗口使用可关闭的透明外缘规避固定圆角裁剪（2026-08-29）**：PICO OS 6 / Spatial
+  SDK 6.0 的 WindowContainer 圆角为固定系统设计，DSL/manifest 均无半径入口。launcher
+  保持现状；Linux 与媒体子窗口默认把 12dp 透明 frame 计入 PICO container 尺寸，内部
+  Surface/Wayland configure 保持应用内容尺寸。构建属性
+  `spatialChildWindowTransparentEdgeDp=0` 可完整恢复旧 edge-to-edge 风格。本地主机已通过
+  默认/禁用配置编译和尺寸纯逻辑测试；Debug 真机进一步证明 1806×1018 内容对应
+  1854×1066 container，1000×1500 resize 对应 1048×1548 且 Surface 保持内容尺寸。
+  Shared Space 最终透明合成观感与实体输入仍待用户目视复核。
+
+- **Linux 容器只承载 xdg window geometry，终态 close 不重开票据（2026-08-29）**：GTK
+  buffer 在 `(26,23)` geometry 外的透明 CSD 阴影不再计入 PICO WindowContainer；render
+  tree 负偏移裁边，输入正偏移还原 surface 坐标，PICO 最小尺寸补区保持透明。Calc 死窗
+  现场同时证明 Guest 启动画面关闭完成后，迟到 Host callback 曾在 4 秒后错误断开所有
+  LibreOffice sibling toplevel 共用的 client；model/ticket 都不存在的关闭现只作终态确认。
+  修复版主 Calc 首图无黑圈且跨过旧断连期限仍存活；最终实体 click 与聚焦态非等比 reflow
+  仍需补证，不以 ADB hash 或暂停后的最后一帧冒充成功。
 
 - **同 APK 本地 GUI 客体（2026-08-28）**：`local-emulator-linux.sh import-apk` 显式从
   项目 Debug APK 提取 AArch64 rootfs、guest-base 和 guest-init，并替换持久

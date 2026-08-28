@@ -402,7 +402,8 @@ impl RenderBackend for EglBackend {
                 native_fence_sync,
                 &mut stats,
             );
-            let elements = tree::assemble_elements(&mut wrapper, request.surface);
+            let elements =
+                tree::assemble_elements(&mut wrapper, request.surface, request.content_origin);
             let surface_geometry = if should_log_geometry {
                 elements
                     .iter()

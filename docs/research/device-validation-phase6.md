@@ -1077,9 +1077,11 @@
   `stride >= width*4`，tight row 直接借用；padded row 在上传前逐行压紧，并以 512 MiB
   约束映射跨度。新增纯逻辑单测覆盖 padding 不进入像素上传。
 - LibreOffice 固定对话框的 xdg min/max 描述 window geometry，首 buffer 还包含客户端
-  阴影/边框。若把更小的 geometry 直接设为 PICO Surface 固定尺寸，会裁掉右/下边缘。
-  固定窗现在用首 buffer 的完整视觉包络作为 `min=max`；某一轴低于 Swan Planar
-  640×360 下限时只扩容透明 Surface，不做非等比缩放。
+  阴影/边框。2026-08-28 的首轮实现曾用完整 buffer 视觉包络作为容器尺寸；后续黑边现场
+  证明这会把 GTK 透明 CSD 阴影也变成 PICO 窗口内容。最终实现改为容器严格对应
+  `xdg_surface.window_geometry`：渲染以 geometry 负偏移裁掉外扩阴影，输入坐标补回正偏移；
+  某一轴低于 Swan Planar 640×360 下限时只扩容透明 Surface，client configure 仍保持其
+  固定 geometry，不做非等比缩放。
 
 ### 已验证
 
@@ -1111,6 +1113,119 @@
 - 定向 JVM 测试和 Debug APK 构建通过（203 tasks、27/27 JNI export）。native Android
   cross compile 在前述 L1 两次修复后均通过；host 直接 `cargo test -p host-renderer`
   仍受既有 `ndk-sys` Android-only 限制，未伪装为 host 单测已执行。
+
+### Calc CSD 黑边与启动后死窗口（2026-08-29）
+
+#### 失败现象与排查路径
+
+- 用户以 `./scripts/launch-guest-app-linux.sh /usr/local/bin/localc` 启动空白 Calc。头显截图中
+  外部白色区域不属于窗口，从 PICO 窗口的黑色圆角区域开始仍包着一圈黑边；随后表格完全
+  无法点击。受影响主窗 `win-8fac66ac…` 的首 buffer 为 1858×1070，直接 readback 左上像素
+  为透明 `[0,0,0,0]`，而 `xdg_surface.window_geometry` 为 `(26,23) 1806×1018`。这证明黑圈
+  是 GTK 在 geometry 外为 CSD 阴影保留的透明 buffer 区，被宿主当作窗口内容显示，不是
+  Calc 表格自身的正常边框，也不是 Surface 未填满。
+- 同一实例的 Android `pointer_dispatch`、native `input_event` 和 Wayland seat focus 均可
+  观测，进程也仍存在，但 resize 到 1000×1500 后没有任何新 client buffer，PixelCopy 只在
+  上方保留旧 1018 px 内容。继续按 PID/窗口回溯发现真正的终止点发生在主窗出现之前：
+  启动画面 `win-14c10730…` 已先以 `toplevel_closed(by=Guest)` 完成关闭票据，随后迟到的
+  PICO container close 又为这个已无 model/ticket 的窗口创建 Host 票据；4 秒后日志明确为
+  `client_disconnected(pid=26630, ConnectionClosed)`。LibreOffice 多个 toplevel 共用一个
+  Wayland client，故错误断开启动小窗的 client 会把刚创建的主 Calc 一并变成只剩最后一帧
+  的“死窗口”。这不是正常 LibreOffice 行为，也不是鼠标命中问题。
+- `adb shell input tap` 在本轮 PICO Shared Space 现场没有进入目标 Activity 的
+  `pointer_dispatch`；画面 hash 又会被光标闪烁/强制 readback 改变，因此没有把 hash 变化
+  误写为点击成功。物理光标 hover 确实进入窗口，但最终实体 click 仍需用户目视确认。
+
+#### 修复
+
+- compositor 以 `xdg_surface.window_geometry` 的实际宽高请求 WindowContainer，整棵
+  toplevel/popup/subsurface render tree 使用 `(-geometry.x,-geometry.y)` 原点；容器输入则
+  统一转换为 `(x+geometry.x,y+geometry.y)` 后送给 Wayland client。Android SurfaceView
+  显式使用 translucent format，使低于 PICO 最小尺寸时的宿主补边保持透明。
+- PICO Surface 实际尺寸与 xdg configure 尺寸分离：自由窗 configure 跟随真实 Surface；
+  固定窗先按 min/max 约束 client configure，PICO 640×360 floor 只扩大透明 render target。
+- 关闭状态机在 Host close 到达时先检查终态：model 和 ticket 都不存在说明这是 Guest
+  关闭后迟到的 container acknowledgement，只清理陈旧 `window_to_client` 并记录
+  `close_request_ignored(reason=terminal_window)`，禁止再开 client-wide 断连票据。纯逻辑
+  回归覆盖 terminal/model-live/ticket-live 三种组合。
+
+#### 已验证
+
+- 不触碰脏 submodule 的等价完整 Debug Gate 通过：Rust host tests 75 passed、1 ignored
+  （其中 `window-model` 41/41，含迟到 container close 回归），Gradle clean/assemble/test/
+  模块边界 502 tasks 通过，Android AArch64 cross compile、JNI export 27/27、ELF
+  `AArch64`/LOAD `0x4000` 通过。Debug APK SHA-256 为
+  `0dbe2239562f3e81c8b840b144740e449e4abdf657568563f00c2bb297bf7bc1`。
+- APK 以 `adb install -r -d` 覆盖安装到 B3110 `PB331XPGL6150039G`，未卸载、未清 app
+  data；`lastUpdateTime=2026-08-29 00:59:46`、包为 `DEBUGGABLE`，rootfs 仍为
+  `READY/20260815`，Linux home 与已安装 LibreOffice 保留。
+- 全新 LibreOffice profile 启动 PID 32304。固定启动画面 `win-d28a4dd5…` 由 Guest 自行
+  关闭并完成票据；等待超过旧 4 秒断连期限后 PID 仍以约 270 MiB RSS 存活，没有针对该
+  client 的 `client_disconnected`。主 Calc `win-03ec5832…` 的 buffer 为 1857×1069、
+  geometry/容器/Surface 为 1805×1017；对应 PixelCopy 中表格内容直接贴合窗口边缘，原
+  26/23 px 透明 CSD 黑圈已消失。
+
+#### 未证明 / 现场边界
+
+- 主 Calc 的 1000×1500 请求已使 WindowContainer/task 精确变为 1000×1500，并发送同尺寸
+  xdg configure；约 538 ms 后用户当前前台切到 Bilibili/PICO Connect，Calc Activity
+  `ON_PAUSE→surface_destroyed→ON_STOP`，因此最终 1000×1500 client reflow 和 PixelCopy
+  没有在这一最终 APK 上取得。旧的“下半黑区”截图属于 client 已被错误断开后的最后一帧，
+  不能作为缩放成功证据；本节前述 2026-08-28 Calc 多尺寸重排证据仍有效，但本修复版的
+  这项复核须等窗口重新取得 PICO 可见/焦点后完成。
+- 最终实体点击、头显 Shared Space 合成后的圆角/透明边缘、长时间办公 soak 和 Release
+  未证明。本轮为两次 Debug 覆盖安装各冷启动一次 `LaunchActivity`，合计打开资源库两次；
+  没有运行 full smoke、monkey 或循环启动资源库，其余 Calc/capture/resize 均走 Debug
+  Service。
+
+### 子窗口可选透明外缘（2026-08-29）
+
+#### 失败现象、官方边界与实现
+
+- 用户指出 PICO WindowContainer 的大圆角会遮住贴边的桌面应用控件，并要求 launcher
+  维持当前风格、其它子窗口呈现更小的内容圆角。2026-08-29 读取 PICO OS 6 / Spatial
+  SDK 6.0 中文语料的
+  [窗口圆角 FAQ](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_%E8%A7%86%E9%A2%91_%E8%A7%86%E9%A2%91%E5%B8%B8%E8%A7%81%E9%97%AE%E9%A2%98_%E8%83%BD%E5%90%A6%E4%BF%AE%E6%94%B9%E7%AA%97%E5%8F%A3%E5%9C%86%E8%A7%92%E6%88%96%E5%88%9B%E5%BB%BA%E6%96%B9%E8%A7%92%E7%AA%97%E5%8F%A3%EF%BC%9F.md)
+  与 WindowContainer 属性页，并反查项目缓存的 SDK 6.0.0 AAR：系统外层圆角固定，公开
+  DSL、动态属性和 manifest 都没有 `cornerRadius`；`enableMaterialBackground=false`
+  只关闭毛玻璃，不关闭圆角裁剪。官方资料不能证明具体 Swan 合成时序与最终透明观感。
+- 采用内容层替代方案：launcher 不变；Linux 与媒体子窗口在真正内容外增加透明 frame，
+  PICO 初始尺寸、resize 与 min/max 使用“内容 + 两侧 frame”，Surface/Wayland configure
+  仍使用内部内容尺寸。默认 `spatialChildWindowTransparentEdgeDp=12`，Swan Spatial
+  density 2.0 时为每侧 24px；例如 1805×1017 内容对应 1853×1065 PICO container。
+  配置为 0 时 margin、尺寸增量均为 0，恢复本改动前的 edge-to-edge 风格。frame 是宿主
+  明确定义的透明区域，不复用或恢复 GTK geometry 外不受控的 CSD 阴影。
+
+#### 已验证
+
+- 本地主机 `:spatial-window-host:testDebugUnitTest :app:compileDebugKotlin` 通过；纯逻辑覆盖
+  12dp→24px、0 禁用、内容尺寸不变而 container 加边、PICO 最大尺寸预留。另以
+  `-PspatialChildWindowTransparentEdgeDp=0` 生成 BuildConfig 并编译成功，字段实际为 0。
+- 等价本地完整 Gradle Gate 为 502 tasks 全绿；Rust host tests 75 passed、1 ignored，JNI
+  export 27/27、AArch64 ELF 与 LOAD 0x4000 通过。全仓 Rust fmt 被本轮范围外同时出现的
+  `native/crates/wayland-core/src/state.rs` 未格式化改动挡住，没有借本任务修改或把该项写绿。
+- Debug APK SHA-256 `98c2a2884a4eca19ff7e7fe48737c5d5e6881ccb11894bba1210d854b4e219c7`
+  以 `adb install -r -d` 覆盖安装到 B3110 `PB331XPGL6150039G`，未卸载、未清数据；rootfs
+  保持 `READY/20260815`，Linux home 保留。运行时日志明确记录 launcher `0dp`、Linux/
+  media `12dp`，Spatial density 2.0 对应每侧 24px。
+- Calc 主窗内容/最终 Surface 为 1806×1018，PICO/Android task 为 1854×1066；边界把
+  content 640×360～5352×3552 映射为 container 688×408～5400×3600。请求内容
+  1000×1500 后 task 精确为 1048×1548、Surface 精确为 1000×1500；恢复请求后分别回到
+  1854×1066 与 1806×1018。启动固定小窗 644×360 对应 692×408，Guest 自行关闭后没有
+  影响主 Calc。
+
+#### 失败现象与未证明
+
+- 覆盖安装后的冷进程首次直接 `am startservice` 被系统以 `app is in background uid null`
+  拒绝，没有创建窗口。临时加入 device-idle 白名单后 Service 成功，但 SpatialApp 初始化
+  **同时自动创建了一次默认 LaunchActivity/资源库**；这纠正了“冷进程 Debug Service 绝不
+  打开资源库”的错误预期。没有发送广播或循环启动；默认 launcher root task 随后用
+  `am stack remove` 单独关闭，Calc 子窗口保留，白名单立即移除。今后若用户要求零资源库
+  干扰，必须让其先手动建立应用进程/空间会话，不能再把冷 Service 当作无主窗入口。
+- dumpsys 证明 Activity/task 为 translucent，尺寸日志证明透明 frame 不进入 Surface；但
+  Android screencap 无法取得 PICO Shared Space 最终合成。因此环境是否透过外缘、主观圆角
+  是否符合预期仍需用户头显目视。边缘 hover/release、实体点击、媒体窗口的真机透明外缘、
+  Release 与长时间拖拽也未证明。
 
 ### 视频窗口任意比例缩放补证（2026-08-28）
 
@@ -1214,12 +1329,15 @@
 
 ### 清理与保留
 
-- 已结束本轮 `imv-wayland` 与 `soffice.bin` 测试进程，所有对应 PICO 容器均收到
+- 2026-08-28 尺寸轮已结束其 `imv-wayland` 与 `soffice.bin` 测试进程，所有对应 PICO 容器均收到
   `container_closed` 和 `surface_destroyed`；测试专用 Glycin shim、fresh profile、设备
   PixelCopy cache、三张图片、QA xlsx、宿主 `tmp/` 截图和 `downloads/` 输入均已删除。
 - 测试用后台启动 app-op 已恢复 `default`，device-idle 临时白名单已移除。Debug APK、
   rootfs/home、已安装的 imv/LibreOffice/GTK 软件包和默认 LibreOffice profile 保留，便于
   后续正常应用测试；未卸载、未清用户数据。
+- 2026-08-29 终态 close 修复轮的 Calc PID 32304、全新 profile 与窗口暂时保留给用户目视；
+  主 Activity 因 Bilibili/PICO Connect 取得前台而处于 stopped，设备/宿主 PixelCopy 副本
+  也暂留在 gitignored cache/`tmp/window-validation/`，未清 rootfs 或 Linux home。
 
 ## 清理
 

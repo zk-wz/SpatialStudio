@@ -26,6 +26,7 @@ import com.zkwz.spatialstudio.runtime.api.Ids
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider
+import com.zkwz.spatialstudio.windowhost.ChildWindowFrameConfig
 import com.zkwz.spatialstudio.windowhost.WindowContainerRegistry
 import com.zkwz.spatialstudio.media.MediaLibrary
 import java.io.File
@@ -100,7 +101,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             }
 
             // 5. window host (registry + PICO container adapter)
-            val windowHost = SpatialWindowHost(this, WindowContainerRegistry(), sessionId)
+            val windowHost = SpatialWindowHost(
+                this,
+                WindowContainerRegistry(),
+                sessionId,
+                ChildWindowFrameConfig(BuildConfig.CHILD_WINDOW_TRANSPARENT_EDGE_DP),
+            )
 
             // 5b. rootfs manager (atomic install/verify/provision) + recovery
             val rootfsManager = RootfsManager.create(

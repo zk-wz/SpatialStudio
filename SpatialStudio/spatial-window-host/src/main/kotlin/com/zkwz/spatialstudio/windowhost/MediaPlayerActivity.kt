@@ -5,6 +5,7 @@ package com.zkwz.spatialstudio.windowhost
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.Handler
@@ -63,6 +64,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var surfaceChangedCount = 0
     private var surfaceDestroyedCount = 0
     private var configuredSurfaceBufferSize = IntSize.Zero
+    private var transparentEdgePx = 0
     private var pendingRecreate: SurfaceRecreateRequest? = null
     private val frameExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "media-frame-probe").apply { isDaemon = true }
@@ -84,8 +86,12 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val data = intent.getBundleExtra(EXTRA_DATA_BUNDLE_KEY)
-        val rawWindowId = data?.getString(BUNDLE_KEY_WINDOW_ID)
-        val relativePath = data?.getString(BUNDLE_KEY_MEDIA_PATH)
+        if (data == null) {
+            finish()
+            return
+        }
+        val rawWindowId = data.getString(BUNDLE_KEY_WINDOW_ID)
+        val relativePath = data.getString(BUNDLE_KEY_MEDIA_PATH)
         if (rawWindowId.isNullOrBlank() || relativePath.isNullOrBlank()) {
             finish()
             return
@@ -107,11 +113,17 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         }
 
         windowId = id
+        transparentEdgePx = data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0).coerceAtLeast(0)
         sourceFile = candidate
         mediaId = MediaLibrary.stableId(relativePath)
         host().registry.onContainerOpened(id)
         host().registerMediaControl(id, this)
-        setContentView(buildView(data?.getString(BUNDLE_KEY_MEDIA_TITLE).orEmpty().ifBlank { candidate.name }))
+        setContentView(buildView(data.getString(BUNDLE_KEY_MEDIA_TITLE).orEmpty().ifBlank { candidate.name }))
+        resizePicoContainerForContent(
+            data.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920),
+            data.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080),
+            "media_initial_resize",
+        )
         mainHandler.post(ticker)
     }
 
@@ -192,11 +204,18 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
 
     override fun resizeWindow(width: Int, height: Int): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper()) { "media resize requires main thread" }
-        val boundedWidth = width.coerceIn(PICO_PLANAR_MIN_WIDTH, PICO_PLANAR_MAX_WIDTH)
-        val boundedHeight = height.coerceIn(PICO_PLANAR_MIN_HEIGHT, PICO_PLANAR_MAX_HEIGHT)
+        return resizePicoContainerForContent(width, height, "media_resize_requested")
+    }
+
+    private fun resizePicoContainerForContent(width: Int, height: Int, state: String): Boolean {
+        val requested = framedContentSize(width, height, transparentEdgePx)
         return runCatching {
             val containerId = retrievePicoContainerId(this)
-            SpatialContainerManager.resizeWindowContainer(containerId, boundedWidth, boundedHeight)
+            SpatialContainerManager.resizeWindowContainer(
+                containerId,
+                requested.container.width,
+                requested.container.height,
+            )
             StructuredLog.event(
                 LogLevel.INFO,
                 Component.WINDOW_HOST,
@@ -204,9 +223,13 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 windowId = windowId?.raw,
                 result = "ok",
                 fields = mapOf(
-                    "state" to "media_resize_requested",
+                    "state" to state,
                     "containerId" to containerId.toString(),
-                    "requestedSize" to "${boundedWidth}x$boundedHeight",
+                    "requestedContentSize" to
+                        "${requested.content.width}x${requested.content.height}",
+                    "requestedContainerSize" to
+                        "${requested.container.width}x${requested.container.height}",
+                    "transparentEdgePx" to requested.edgePx.toString(),
                 ),
             )
             true
@@ -243,8 +266,11 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     }
 
     private fun buildView(title: String): FrameLayout {
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
         rootView = root
+        val content = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val host = AspectRatioSurfaceContainer(this).apply { setBackgroundColor(Color.BLACK) }
         surfaceHost = host
         val videoSurface = SurfaceView(this).apply {
@@ -271,7 +297,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             videoSurface,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
-        root.addView(
+        content.addView(
             host,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
@@ -325,9 +351,23 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             setOnClickListener { execute(MediaCommand.Close) }
         }, LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        root.addView(
+        content.addView(
             controls,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76), Gravity.BOTTOM),
+        )
+        root.addView(
+            content,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            ).apply {
+                setMargins(
+                    transparentEdgePx,
+                    transparentEdgePx,
+                    transparentEdgePx,
+                    transparentEdgePx,
+                )
+            },
         )
         return root
     }

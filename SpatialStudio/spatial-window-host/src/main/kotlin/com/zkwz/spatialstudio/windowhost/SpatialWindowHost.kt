@@ -27,9 +27,12 @@ class SpatialWindowHost(
     private val context: Context,
     val registry: WindowContainerRegistry,
     private val sessionId: SessionId,
+    private val childWindowFrameConfig: ChildWindowFrameConfig = ChildWindowFrameConfig(),
 ) {
     private val mediaControls = java.util.concurrent.ConcurrentHashMap<WindowId, MediaWindowEndpoint>()
     private val linuxSurfaces = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<SurfaceView>>()
+    @Volatile
+    private var spatialDensity = 2.0f
 
     init {
         // host-side container closes (user button / close API / open failure)
@@ -49,8 +52,10 @@ class SpatialWindowHost(
         parentId: String = PARENT_ID_MAIN,
         sizing: LinuxWindowSizing = DEFAULT_LINUX_WINDOW_SIZING,
     ): WindowId {
-        val normalizedSizing = sizing.normalized()
         val spec = WindowContainerSpecs.LINUX_WINDOW
+        val framedSizing = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
+        val normalizedSizing = framedSizing.content
+        val containerSizing = framedSizing.container
         val tag = containerTag(sessionId.raw, windowId.raw)
         registry.onOpenRequested(windowId, spec.containerName, tag, parentId)
         return StructuredLog.span(
@@ -69,6 +74,7 @@ class SpatialWindowHost(
                     putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, normalizedSizing.minHeight)
                     putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, normalizedSizing.maxWidth)
                     putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, normalizedSizing.maxHeight)
+                    putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, framedSizing.edgePx)
                 }
                 SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
                 registry.onContainerOpened(windowId)
@@ -82,6 +88,8 @@ class SpatialWindowHost(
                         "initialSize" to "${normalizedSizing.width}x${normalizedSizing.height}",
                         "minSize" to "${normalizedSizing.minWidth}x${normalizedSizing.minHeight}",
                         "maxSize" to "${normalizedSizing.maxWidth}x${normalizedSizing.maxHeight}",
+                        "containerInitialSize" to "${containerSizing.width}x${containerSizing.height}",
+                        "transparentEdgePx" to framedSizing.edgePx.toString(),
                     ),
                 )
             } catch (e: IllegalStateException) {
@@ -127,12 +135,17 @@ class SpatialWindowHost(
         val windowId = Ids.newWindowId()
         val spec = WindowContainerSpecs.MEDIA_PLAYER
         val tag = containerTag(sessionId.raw, windowId.raw)
+        val edgePx = childWindowFrameConfig.edgePx(spatialDensity)
+        val contentSize = expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
         registry.onOpenRequested(windowId, spec.containerName, tag, PARENT_ID_MAIN)
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
             putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
             putString(BUNDLE_KEY_MEDIA_PATH, mediaPath)
             putString(BUNDLE_KEY_MEDIA_TITLE, title.take(160))
+            putInt(BUNDLE_KEY_WINDOW_WIDTH, contentSize.width)
+            putInt(BUNDLE_KEY_WINDOW_HEIGHT, contentSize.height)
+            putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, edgePx)
         }
         return try {
             SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
@@ -143,7 +156,12 @@ class SpatialWindowHost(
                 Events.CONTAINER_OPENED,
                 windowId = windowId.raw,
                 result = "ok",
-                fields = mapOf("container" to spec.containerName, "tag" to tag),
+                fields = mapOf(
+                    "container" to spec.containerName,
+                    "tag" to tag,
+                    "contentSize" to "${contentSize.width}x${contentSize.height}",
+                    "transparentEdgePx" to edgePx.toString(),
+                ),
             )
             windowId
         } catch (e: Throwable) {
@@ -259,8 +277,18 @@ class SpatialWindowHost(
      * happens in the device smoke step).
      */
     fun validateSpecs(density: Float) {
-        for (spec in listOf(WindowContainerSpecs.LAUNCHER, WindowContainerSpecs.LINUX_WINDOW)) {
+        spatialDensity = density
+        for (spec in listOf(
+            WindowContainerSpecs.LAUNCHER,
+            WindowContainerSpecs.LINUX_WINDOW,
+            WindowContainerSpecs.MEDIA_PLAYER,
+        )) {
             val px = expectedPx(spec.widthDp, spec.heightDp, density)
+            val edgeDp = if (spec == WindowContainerSpecs.LAUNCHER) {
+                0
+            } else {
+                childWindowFrameConfig.transparentEdgeDp
+            }
             StructuredLog.event(
                 LogLevel.INFO, Component.WINDOW_HOST, Events.WINDOW_SPEC_VALIDATED,
                 fields = mapOf(
@@ -269,6 +297,7 @@ class SpatialWindowHost(
                     "density" to density.toString(),
                     "expectedPx" to "${px.width}x${px.height}",
                     "materialBackground" to spec.materialBackground.toString(),
+                    "transparentEdgeDp" to edgeDp.toString(),
                 ),
             )
         }

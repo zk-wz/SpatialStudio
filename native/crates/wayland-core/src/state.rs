@@ -18,7 +18,7 @@ use smithay::reexports::wayland_server::backend::{
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::DisplayHandle;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Logical, Point, Serial, Size};
+use smithay::utils::{Logical, Point, Rectangle, Serial, Size};
 use smithay::wayland::compositor::{CompositorClientState, CompositorState};
 use smithay::wayland::selection::data_device::DataDeviceState;
 use smithay::wayland::shell::xdg::{ToplevelSurface, XdgShellState};
@@ -26,7 +26,8 @@ use smithay::wayland::shm::ShmState;
 
 use tracing::{debug, info, warn};
 use window_model::{
-    CloseInitiator, CommitRateLimiter, ParentError, ToplevelModel, VisibilityLevel, WindowEvent,
+    is_late_terminal_host_close, CloseInitiator, CommitRateLimiter, ParentError, ToplevelModel,
+    VisibilityLevel, WindowEvent,
 };
 
 use crate::callbacks::CompositorCallbacks;
@@ -49,6 +50,29 @@ fn should_focus_on_pointer_press(
     keyboard_grabbed: bool,
 ) -> bool {
     pressed && !pointer_grabbed && !keyboard_grabbed
+}
+
+fn surface_pointer_location(
+    x: f64,
+    y: f64,
+    geometry: Option<Rectangle<i32, Logical>>,
+) -> (f64, f64) {
+    match geometry {
+        Some(geometry) => (x + f64::from(geometry.loc.x), y + f64::from(geometry.loc.y)),
+        None => (x, y),
+    }
+}
+
+fn constrain_configure_size(
+    target: Size<i32, Logical>,
+    min_size: Size<i32, Logical>,
+    max_size: Size<i32, Logical>,
+) -> Size<i32, Logical> {
+    let min_w = min_size.w.max(1);
+    let min_h = min_size.h.max(1);
+    let max_w = if max_size.w > 0 { max_size.w } else { i32::MAX };
+    let max_h = if max_size.h > 0 { max_size.h } else { i32::MAX };
+    Size::from((target.w.clamp(min_w, max_w), target.h.clamp(min_h, max_h)))
 }
 
 /// Per-client state (one wayland client = one guest process).
@@ -130,6 +154,10 @@ pub struct CoreState {
     pub toplevels: HashMap<WindowId, ToplevelSurface>,
     /// Actual physical/logical size of each scale-1 PICO window target.
     pub window_sizes: HashMap<WindowId, Size<i32, Logical>>,
+    /// Current xdg window geometry inside the client buffer. GTK includes
+    /// transparent client-side shadow pixels outside this rectangle; the
+    /// PICO container represents the geometry itself, not that shadow atlas.
+    pub(crate) window_geometries: HashMap<WindowId, Rectangle<i32, Logical>>,
     pub(crate) last_resize_configure: HashMap<WindowId, Instant>,
     pub(crate) resize_settle_deadlines: HashMap<WindowId, Instant>,
     pub callbacks: Arc<dyn CompositorCallbacks>,
@@ -317,6 +345,8 @@ impl CoreState {
                 y,
                 time_ms,
             } => {
+                let (x, y) =
+                    surface_pointer_location(x, y, self.window_geometries.get(&window_id).copied());
                 let grabbed_before = pointer.is_grabbed();
                 if grabbed_before {
                     debug!(
@@ -552,6 +582,11 @@ impl CoreState {
                 .get(window_id)
                 .map(|s| s.h)
                 .unwrap_or(self.config.window_height),
+            content_origin: self
+                .window_geometries
+                .get(window_id)
+                .map(|geometry| Point::from((-geometry.loc.x, -geometry.loc.y)))
+                .unwrap_or_default(),
         };
         backend.render_tree(&request)
     }
@@ -823,22 +858,14 @@ impl CoreState {
     }
 
     pub(crate) fn handle_window_resize(&mut self, window_id: WindowId, width: i32, height: i32) {
-        let Some(toplevel) = self.toplevels.get(&window_id).cloned() else {
+        if !self.toplevels.contains_key(&window_id) {
             return;
-        };
-        let (min_size, max_size) =
-            smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
-                let mut guard = states
-                    .cached_state
-                    .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
-                let current = guard.current();
-                (current.min_size, current.max_size)
-            });
-        let min_w = min_size.w.max(1);
-        let min_h = min_size.h.max(1);
-        let max_w = if max_size.w > 0 { max_size.w } else { i32::MAX };
-        let max_h = if max_size.h > 0 { max_size.h } else { i32::MAX };
-        let size = Size::from((width.clamp(min_w, max_w), height.clamp(min_h, max_h)));
+        }
+        // The render target always follows the real PICO Surface. The xdg
+        // configure is constrained separately in send_resize_configure: a
+        // fixed client below PICO's planar floor must keep its declared size
+        // while the extra host pixels remain transparent.
+        let size = Size::from((width.max(1), height.max(1)));
         if self.window_sizes.get(&window_id) == Some(&size) {
             return;
         }
@@ -882,8 +909,17 @@ impl CoreState {
         let Some(size) = self.window_sizes.get(window_id).copied() else {
             return;
         };
+        let (min_size, max_size) =
+            smithay::wayland::compositor::with_states(toplevel.wl_surface(), |states| {
+                let mut guard = states
+                    .cached_state
+                    .get::<smithay::wayland::shell::xdg::SurfaceCachedState>();
+                let current = guard.current();
+                (current.min_size, current.max_size)
+            });
+        let configure_size = constrain_configure_size(size, min_size, max_size);
         toplevel.with_pending_state(|state| {
-            state.size = Some(size);
+            state.size = Some(configure_size);
             if resizing {
                 state.states.set(
                     smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State::Resizing,
@@ -898,8 +934,10 @@ impl CoreState {
         info!(
             name: "window_resize_configure",
             window_id = window_id.0,
-            width = size.w,
-            height = size.h,
+            width = configure_size.w,
+            height = configure_size.h,
+            target_width = size.w,
+            target_height = size.h,
             resizing,
             serial = u32::from(serial),
         );
@@ -936,7 +974,9 @@ impl CoreState {
         }
         self.models.remove(window_id);
         self.toplevels.remove(window_id);
+        self.window_to_client.remove(window_id);
         self.window_sizes.remove(window_id);
+        self.window_geometries.remove(window_id);
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
         self.pending_callbacks.remove(window_id);
@@ -1015,6 +1055,23 @@ impl CoreState {
     /// the client. Idempotent: repeated close requests reuse the ticket.
     pub(crate) fn handle_close_window(&mut self, window_id: WindowId) {
         if self.close_tickets.contains_key(&window_id) {
+            return;
+        }
+        if is_late_terminal_host_close(
+            self.models.contains_key(&window_id),
+            self.close_tickets.contains_key(&window_id),
+        ) {
+            // Guest close calls back into Kotlin to close the PICO container.
+            // That container callback is asynchronous and may outlive both
+            // the model and its guest drain ticket.  The window is already
+            // terminal; never turn this acknowledgement into a new client-
+            // wide disconnect ticket.
+            self.window_to_client.remove(&window_id);
+            tracing::debug!(
+                name: "close_request_ignored",
+                window_id = window_id.0,
+                reason = "terminal_window",
+            );
             return;
         }
         let client_id = self.window_to_client.get(&window_id).cloned();
@@ -1561,7 +1618,10 @@ impl CoreState {
 
 #[cfg(test)]
 mod tests {
-    use super::should_focus_on_pointer_press;
+    use super::{
+        constrain_configure_size, should_focus_on_pointer_press, surface_pointer_location,
+    };
+    use smithay::utils::{Logical, Rectangle, Size};
 
     #[test]
     fn ungrabbed_press_focuses_before_button_delivery() {
@@ -1573,5 +1633,26 @@ mod tests {
         assert!(!should_focus_on_pointer_press(false, false, false));
         assert!(!should_focus_on_pointer_press(true, true, false));
         assert!(!should_focus_on_pointer_press(true, false, true));
+    }
+
+    #[test]
+    fn container_pointer_is_translated_into_xdg_surface_coordinates() {
+        let geometry = Rectangle::<i32, Logical>::new((25, 25).into(), (1808, 1020).into());
+        assert_eq!(
+            surface_pointer_location(0.0, 0.0, Some(geometry)),
+            (25.0, 25.0)
+        );
+        assert_eq!(surface_pointer_location(100.0, 200.0, None), (100.0, 200.0));
+    }
+
+    #[test]
+    fn fixed_client_keeps_geometry_inside_larger_pico_surface() {
+        let target = Size::<i32, Logical>::from((640, 360));
+        let fixed = Size::<i32, Logical>::from((634, 249));
+        assert_eq!(constrain_configure_size(target, fixed, fixed), fixed);
+        assert_eq!(
+            constrain_configure_size(target, (122, 65).into(), (0, 0).into()),
+            target
+        );
     }
 }

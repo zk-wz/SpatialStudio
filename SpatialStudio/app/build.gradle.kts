@@ -14,6 +14,11 @@ val nativeTargetDir = rootProject.file("../native/target")
 val spatialNativeSo =
     nativeTargetDir.resolve("aarch64-linux-android/release/libspatial_native.so")
 val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
+val childWindowTransparentEdgeDp =
+    providers.gradleProperty("spatialChildWindowTransparentEdgeDp").orElse("12").get()
+        .toIntOrNull()
+        ?.takeIf { it in 0..32 }
+        ?: throw GradleException("spatialChildWindowTransparentEdgeDp must be an integer in 0..32")
 
 fun Exec.linuxScript(
     script: String,
@@ -342,6 +347,7 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
         buildConfigField("String", "PICO_BOM_VERSION", "\"6.0.0\"")
+        buildConfigField("int", "CHILD_WINDOW_TRANSPARENT_EDGE_DP", childWindowTransparentEdgeDp.toString())
     }
 
     signingConfigs {

@@ -296,6 +296,7 @@ pub fn run(
         surface_to_window: HashMap::new(),
         toplevels: HashMap::new(),
         window_sizes: HashMap::new(),
+        window_geometries: HashMap::new(),
         last_resize_configure: HashMap::new(),
         resize_settle_deadlines: HashMap::new(),
         callbacks,

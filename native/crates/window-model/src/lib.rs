@@ -885,6 +885,14 @@ pub enum TicketAction {
     TermLaunch,
 }
 
+/// Whether an asynchronous host/container close arrived after the window was
+/// already terminal. A new close ticket here would turn a harmless late
+/// acknowledgement into a client-wide disconnect, killing sibling windows
+/// that share the same Wayland connection.
+pub fn is_late_terminal_host_close(model_exists: bool, ticket_exists: bool) -> bool {
+    !model_exists && !ticket_exists
+}
+
 /// Pure deadline ladder: host-unit-testable without a Wayland backend
 /// (ClientId cannot be minted off-backend, so the timing contract lives here
 /// instead of in the compositor ticket).
@@ -960,6 +968,13 @@ mod escalation_tests {
 
     fn timer(grace_ms: u64) -> EscalationTimer {
         EscalationTimer::new(Instant::now(), Some(grace_ms))
+    }
+
+    #[test]
+    fn late_container_close_cannot_reopen_a_terminal_ticket() {
+        assert!(is_late_terminal_host_close(false, false));
+        assert!(!is_late_terminal_host_close(true, false));
+        assert!(!is_late_terminal_host_close(false, true));
     }
 
     #[test]

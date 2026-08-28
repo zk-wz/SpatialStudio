@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.windowhost
 
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -64,9 +67,16 @@ class LinuxContainerActivity : ComponentActivity() {
             return
         }
         val id = WindowId(windowIdRaw)
+        val transparentEdgePx = bundle?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0)
+            ?.coerceAtLeast(0) ?: 0
         windowId = id
         windowHost(this).registry.onContainerOpened(id)
-        picoWindowSizing = PicoWindowSizing(this, id, bundleWindowSizing(bundle))
+        picoWindowSizing = PicoWindowSizing(
+            this,
+            id,
+            bundleWindowSizing(bundle),
+            transparentEdgePx,
+        )
         lifecycle.addObserver(
             LifecycleEventObserver { _, event ->
                 StructuredLog.event(
@@ -127,6 +137,10 @@ class LinuxContainerActivity : ComponentActivity() {
         surfaceView = SurfaceView(this).apply {
             isFocusable = false
             isFocusableInTouchMode = false
+            // The native renderer publishes RGBA. Keep the Android layer
+            // translucent so unavoidable PICO-floor padding is not flattened
+            // to black before the spatial compositor receives it.
+            holder.setFormat(PixelFormat.TRANSLUCENT)
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     val frame = holder.surfaceFrame
@@ -182,16 +196,24 @@ class LinuxContainerActivity : ComponentActivity() {
         imeView = ime
         surfaceSink(this)?.attachIme(id, ime)
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-        val root = android.widget.FrameLayout(this)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        val root = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.TRANSPARENT)
+        }
         val match = android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-        )
+        ).apply {
+            setMargins(transparentEdgePx, transparentEdgePx, transparentEdgePx, transparentEdgePx)
+        }
         root.addView(surfaceView, match)
         root.addView(ime, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-        ))
+        ).apply {
+            setMargins(transparentEdgePx, transparentEdgePx, transparentEdgePx, transparentEdgePx)
+        })
         setContentView(root)
     }
 

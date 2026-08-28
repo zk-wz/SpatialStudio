@@ -188,7 +188,7 @@ flowchart LR
 |模块|责任|不得承担|
 |---|---|---|
 |`app-shell`|PICO Application、主窗口、Compose UI、权限、用户操作|Wayland 协议和 Mesa 细节|
-|`spatial-window-host`|WindowContainer 生命周期、Surface、1920×1080、材质、父子关系|启动任意 guest shell 命令|
+|`spatial-window-host`|WindowContainer 生命周期、Surface、应用自然尺寸/约束、材质、父子关系|启动任意 guest shell 命令|
 |`runtime-supervisor`|rootfs 状态、PRoot 会话、进程、控制 IPC、恢复|渲染和空间 UI|
 |`rootfs-manager`|校验、原子安装、迁移、恢复、镜像配置|长期运行进程|
 |`app-catalog`|精选目录、已安装发现、内置终端、用户添加、`.desktop` 安全解析、兼容元数据与持久化|执行包事务或未经解析的命令字符串|
@@ -234,10 +234,13 @@ flowchart LR
 ### 6.4 Linux 与 Wayland 窗口
 
 - **FR-021** 每个 `xdg_toplevel` 有稳定 `windowId`、`appId`、`launchId`、可选 `parentId`。
-- **FR-022** 新 toplevel 创建独立 Linux 内容 Planar WindowContainer，默认 buffer 1920×1080、毛玻璃关闭。
+- **FR-022** 新 toplevel 以首个 `xdg_surface.window_geometry` 的自然尺寸创建独立 Linux
+  内容 Planar WindowContainer，毛玻璃关闭；geometry 外的透明 CSD 阴影不属于容器内容，
+  低于 PICO 最小尺寸的补区保持透明。
 - **FR-023** dialog 作为有 parent 的独立空间窗口或经 UX 验证的附属窗口；关闭/聚焦传播遵循状态机，不靠 Activity task 偶然行为。
 - **FR-024** popup 默认留在父容器内，由 compositor 裁剪和定位，避免为短命菜单创建漂浮空间窗口。
-- **FR-025** Linux client、PICO 容器和 Android Activity 任一侧关闭，另两侧最终收敛且幂等。
+- **FR-025** Linux client、PICO 容器和 Android Activity 任一侧关闭，另两侧最终收敛且幂等；
+  Guest 关闭完成后的迟到 container callback 不得重开会断开共享 client 的关闭票据。
 - **FR-026** resize 期间发送节流 configure，输入坐标始终按当前 viewport/buffer transform 反算。
 - **FR-027** 客户端违规尺寸、过多 surface/FD、无提交响应等不会拖死宿主。
 

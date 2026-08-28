@@ -51,6 +51,33 @@ object WindowContainerSpecs {
 }
 
 /**
+ * Optional transparent frame for every non-launcher window. PICO OS 6 fixes
+ * the outer WindowContainer radius at 32 dp; this frame keeps rectangular app
+ * content inside that clip. Zero restores the legacy edge-to-edge style.
+ */
+data class ChildWindowFrameConfig(
+    val transparentEdgeDp: Int = DEFAULT_CHILD_WINDOW_TRANSPARENT_EDGE_DP,
+) {
+    init {
+        require(transparentEdgeDp in 0..PICO_SYSTEM_CORNER_RADIUS_DP) {
+            "transparentEdgeDp must be in 0..$PICO_SYSTEM_CORNER_RADIUS_DP"
+        }
+    }
+
+    fun edgePx(spatialDensity: Float): Int =
+        round(transparentEdgeDp * spatialDensity).toInt().coerceAtLeast(0)
+}
+
+const val PICO_SYSTEM_CORNER_RADIUS_DP = 32
+const val DEFAULT_CHILD_WINDOW_TRANSPARENT_EDGE_DP = 12
+
+data class FramedWindowSizing(
+    val content: LinuxWindowSizing,
+    val container: LinuxWindowSizing,
+    val edgePx: Int,
+)
+
+/**
  * Physical-pixel sizing negotiated with an xdg_toplevel. PICO's programmatic
  * resize API is pixel based on Swan; zero min/max means "unspecified" on the
  * Wayland side and is normalized to the device planar limits before use.
@@ -63,19 +90,21 @@ data class LinuxWindowSizing(
     val maxWidth: Int = 0,
     val maxHeight: Int = 0,
 ) {
-    fun normalized(): LinuxWindowSizing {
+    fun normalized(): LinuxWindowSizing = normalizedWithin(
+        maxWidthLimit = PICO_PLANAR_MAX_WIDTH,
+        maxHeightLimit = PICO_PLANAR_MAX_HEIGHT,
+    )
+
+    private fun normalizedWithin(maxWidthLimit: Int, maxHeightLimit: Int): LinuxWindowSizing {
         val fullyFixed = minWidth > 0 && minHeight > 0 &&
             minWidth == maxWidth && minHeight == maxHeight
         if (fullyFixed) {
-            // xdg_toplevel min/max describe the window geometry, while the
-            // first committed buffer may additionally include client-side
-            // shadows/borders. PICO sizes the Android Surface itself. Using
-            // the smaller geometry bounds for that Surface clips the visual
-            // envelope of fixed GTK/LibreOffice dialogs. Keep the natural
-            // first-buffer extent and only expand an axis to PICO's planar
-            // floor; transparent clear supplies any unavoidable letterbox.
-            val visualWidth = width.coerceIn(PICO_PLANAR_MIN_WIDTH, PICO_PLANAR_MAX_WIDTH)
-            val visualHeight = height.coerceIn(PICO_PLANAR_MIN_HEIGHT, PICO_PLANAR_MAX_HEIGHT)
+            // The compositor reports xdg window geometry and crops the
+            // transparent client-side shadow around its buffer. Clamp that
+            // visible geometry only to PICO's hard planar limits; any floor
+            // padding remains transparent rather than stretched or clipped.
+            val visualWidth = width.coerceIn(PICO_PLANAR_MIN_WIDTH, maxWidthLimit)
+            val visualHeight = height.coerceIn(PICO_PLANAR_MIN_HEIGHT, maxHeightLimit)
             return copy(
                 width = visualWidth,
                 height = visualHeight,
@@ -85,14 +114,14 @@ data class LinuxWindowSizing(
                 maxHeight = visualHeight,
             )
         }
-        val minW = minWidth.takeIf { it > 0 }?.coerceIn(PICO_PLANAR_MIN_WIDTH, PICO_PLANAR_MAX_WIDTH)
+        val minW = minWidth.takeIf { it > 0 }?.coerceIn(PICO_PLANAR_MIN_WIDTH, maxWidthLimit)
             ?: PICO_PLANAR_MIN_WIDTH
-        val minH = minHeight.takeIf { it > 0 }?.coerceIn(PICO_PLANAR_MIN_HEIGHT, PICO_PLANAR_MAX_HEIGHT)
+        val minH = minHeight.takeIf { it > 0 }?.coerceIn(PICO_PLANAR_MIN_HEIGHT, maxHeightLimit)
             ?: PICO_PLANAR_MIN_HEIGHT
-        val maxW = maxWidth.takeIf { it > 0 }?.coerceIn(minW, PICO_PLANAR_MAX_WIDTH)
-            ?: PICO_PLANAR_MAX_WIDTH
-        val maxH = maxHeight.takeIf { it > 0 }?.coerceIn(minH, PICO_PLANAR_MAX_HEIGHT)
-            ?: PICO_PLANAR_MAX_HEIGHT
+        val maxW = maxWidth.takeIf { it > 0 }?.coerceIn(minW, maxWidthLimit)
+            ?: maxWidthLimit
+        val maxH = maxHeight.takeIf { it > 0 }?.coerceIn(minH, maxHeightLimit)
+            ?: maxHeightLimit
         return copy(
             width = width.coerceIn(minW, maxW),
             height = height.coerceIn(minH, maxH),
@@ -102,6 +131,43 @@ data class LinuxWindowSizing(
             maxHeight = maxH,
         )
     }
+
+    fun withTransparentEdge(edgePx: Int): FramedWindowSizing {
+        val edge = edgePx.coerceAtLeast(0)
+        val framePixels = edge * 2
+        val contentMaxWidth = (PICO_PLANAR_MAX_WIDTH - framePixels)
+            .coerceAtLeast(PICO_PLANAR_MIN_WIDTH)
+        val contentMaxHeight = (PICO_PLANAR_MAX_HEIGHT - framePixels)
+            .coerceAtLeast(PICO_PLANAR_MIN_HEIGHT)
+        val content = normalizedWithin(contentMaxWidth, contentMaxHeight)
+        fun framed(value: Int, maximum: Int): Int = (value + framePixels).coerceAtMost(maximum)
+        val container = content.copy(
+            width = framed(content.width, PICO_PLANAR_MAX_WIDTH),
+            height = framed(content.height, PICO_PLANAR_MAX_HEIGHT),
+            minWidth = framed(content.minWidth, PICO_PLANAR_MAX_WIDTH),
+            minHeight = framed(content.minHeight, PICO_PLANAR_MAX_HEIGHT),
+            maxWidth = framed(content.maxWidth, PICO_PLANAR_MAX_WIDTH),
+            maxHeight = framed(content.maxHeight, PICO_PLANAR_MAX_HEIGHT),
+        )
+        return FramedWindowSizing(content, container, edge)
+    }
+}
+
+data class FramedContentSize(val content: IntSize, val container: IntSize, val edgePx: Int)
+
+/** Requested media/app content pixels plus the optional transparent PICO frame. */
+fun framedContentSize(width: Int, height: Int, edgePx: Int): FramedContentSize {
+    val edge = edgePx.coerceAtLeast(0)
+    val framePixels = edge * 2
+    val content = IntSize(
+        width.coerceIn(PICO_PLANAR_MIN_WIDTH, PICO_PLANAR_MAX_WIDTH - framePixels),
+        height.coerceIn(PICO_PLANAR_MIN_HEIGHT, PICO_PLANAR_MAX_HEIGHT - framePixels),
+    )
+    return FramedContentSize(
+        content = content,
+        container = IntSize(content.width + framePixels, content.height + framePixels),
+        edgePx = edge,
+    )
 }
 
 // PICO OS 6 planar limits are physical px at Swan's spatial density 2.0.
@@ -128,6 +194,7 @@ const val BUNDLE_KEY_WINDOW_MIN_WIDTH = "window_min_width"
 const val BUNDLE_KEY_WINDOW_MIN_HEIGHT = "window_min_height"
 const val BUNDLE_KEY_WINDOW_MAX_WIDTH = "window_max_width"
 const val BUNDLE_KEY_WINDOW_MAX_HEIGHT = "window_max_height"
+const val BUNDLE_KEY_TRANSPARENT_EDGE_PX = "transparent_edge_px"
 const val BUNDLE_KEY_MEDIA_PATH = "media_path"
 const val BUNDLE_KEY_MEDIA_TITLE = "media_title"
 

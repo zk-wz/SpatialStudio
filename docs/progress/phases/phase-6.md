@@ -172,7 +172,13 @@
 - 连续启动多个 foot 产生独立空间窗口；杀死一个 foot 不影响其它终端。`Terminal=true` 条目通过 argv 包装启动且无 shell injection。
 - Linux GUI 以首个真实 toplevel buffer 创建空间窗口；可缩放主窗在任意长宽比下收到
   新 configure 并重排内容，图片保持来源比例而不是拉伸贴图。应用声明的 min/max 生效，
-  固定对话框既不响应越界 resize，也不因 PICO 640×360 下限裁掉 CSD 视觉边缘。
+  固定对话框既不响应越界 resize，也不因 PICO 640×360 下限裁掉 window geometry；
+  geometry 外的透明 CSD 阴影不形成窗口黑边，PICO floor 的额外区域保持透明。
+- 主控 launcher 保持系统默认外观；Linux/媒体子窗口可在内容 Surface 外使用统一透明
+  frame 避开 PICO 固定圆角裁剪。frame 必须按 Spatial density 从 dp 换算、计入 PICO
+  container 尺寸和边界但不得计入 guest configure；配置为 0 时恢复旧 edge-to-edge 行为。
+- 同一 Wayland client 创建启动窗、主窗和对话框时，任一 Guest 窗口自行退出后的迟到
+  container close 不会断开仍存活的 sibling toplevel。
 - 应用中心关闭单窗口、停止一个 launch、关闭全部实例、PICO 按钮关闭和应用自行退出均符合模型，无孤儿窗口/process group。
 - 构造恶意 Exec/超长字段/坏图标/路径穿越/伪包名，解析器和 IPC 不执行注入、不越界、不崩溃。
 - 中文/英文 IME、物理快捷键、文本剪贴板、基础音频与其它 PICO 窗口共存，日志无正文。

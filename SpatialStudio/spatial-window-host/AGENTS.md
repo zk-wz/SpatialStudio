@@ -26,11 +26,16 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   用 last_pointer，smoke 必须 motion 先行；每次注入后 receiver 显式发
   `onPointerFrame`，native state 不再重复补 frame。
 - PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
-- Linux 容器初始尺寸取首个真实 `xdg_toplevel` buffer，不回退为统一 1920×1080；
+- Linux 容器初始尺寸取首个真实 `xdg_toplevel` 的 `window_geometry`，不回退为统一 1920×1080；
   Surface 尺寸变化必须回送 xdg configure。PICO Swan Planar 物理边界为
-  640×360～5400×3600。`min=max` 的固定窗口以首 buffer 的完整视觉包络（含客户端
-  阴影/边框）固定 PICO Surface，不能用更小的 xdg window geometry 裁切；低于 PICO
-  下限的轴只扩容透明画布，不得非等比拉伸内容。
+  640×360～5400×3600。客户端 buffer 外围的透明 CSD 阴影由 compositor 按 geometry
+  负偏移裁掉，Activity 输入坐标由 native 补回 geometry 正偏移。`min=max` 的固定窗口
+  仍拒绝用户 resize；低于 PICO 下限的轴只扩容透明画布，不得非等比拉伸内容。
+- PICO OS 6 的 WindowContainer 外层 32dp 系统圆角不可调。非 launcher 容器默认在应用
+  content/Surface 外增加可选透明 frame；PICO resize/min/max 使用加 frame 后的尺寸，
+  Wayland/媒体布局和输入仍使用内部内容尺寸。构建属性
+  `spatialChildWindowTransparentEdgeDp` 默认 12，设为 0 必须完整恢复旧 edge-to-edge 风格；
+  launcher 不受该配置影响。不得重新引入 GTK CSD 阴影充当 frame。
 - internal API 调用需文件级 `@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")`。
 - 包 `com.zkwz.spatialstudio.windowhost`；错误码段 1001-1005。
 - **onDestroy 顺序事实（真机）**：`super.onDestroy()` 内部先触发 SurfaceView.surfaceDestroyed；

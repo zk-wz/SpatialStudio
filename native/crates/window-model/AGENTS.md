@@ -7,6 +7,8 @@
   - 首帧条件 = Creating + 三事实齐（surface+ack+buffer）→ Mapped 事件；实际呈现后
     `mark_presented()` → Active；Active + surface 再就绪 → Remapped。
   - 关闭幂等：任一发起方 → Closing → surface_gone 或 container_close_completed → Closed（单次）。
+  - Guest 关闭已经进入终态后，迟到的 container close 只是确认；不得重新打开会升级为
+    client-wide disconnect 的关闭事务。
 - 字段：windowId / launch_id(Option) / app_id / parent_id / title / visibility；
   `validate_parent` 拒绝 SelfParent/UnknownParent/ParentClosed/Cycle。
 - 事件（WindowEvent）只描述动作：OpenContainerRequested / Mapped / Remapped /

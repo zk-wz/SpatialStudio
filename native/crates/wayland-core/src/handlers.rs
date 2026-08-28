@@ -25,7 +25,7 @@ use smithay::reexports::wayland_server::protocol::wl_data_source::WlDataSource;
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 use smithay::reexports::wayland_server::Client;
 use smithay::reexports::wayland_server::Resource;
-use smithay::utils::{Serial, Size};
+use smithay::utils::{Logical, Rectangle, Serial, Size};
 use smithay::wayland::buffer::BufferHandler;
 use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
@@ -160,26 +160,33 @@ impl CompositorHandler for CoreState {
                 .unwrap_or_else(|| {
                     Size::from((self.config.window_width, self.config.window_height))
                 });
-            let (min_size, max_size) =
+            let (geometry, min_size, max_size) =
                 smithay::wayland::compositor::with_states(surface, |states| {
                     let mut guard = states.cached_state.get::<SurfaceCachedState>();
                     let current = guard.current();
-                    (current.min_size, current.max_size)
+                    (
+                        current
+                            .geometry
+                            .unwrap_or_else(|| Rectangle::<i32, Logical>::from_size(natural_size)),
+                        current.min_size,
+                        current.max_size,
+                    )
                 });
+            self.window_geometries.insert(window_id.clone(), geometry);
             let request = self
                 .models
                 .get_mut(&window_id)
                 .and_then(|model| model.request_container());
             if request.is_some() {
-                self.window_sizes.insert(window_id.clone(), natural_size);
+                self.window_sizes.insert(window_id.clone(), geometry.size);
                 let model = self.models.get(&window_id).expect("model still present");
                 self.callbacks.on_window_request(
                     window_id.0.clone(),
                     model.app_id.clone(),
                     model.pid,
                     model.parent_id.clone().map(|p| p.0),
-                    natural_size.w,
-                    natural_size.h,
+                    geometry.size.w,
+                    geometry.size.h,
                     min_size.w,
                     min_size.h,
                     max_size.w,
@@ -188,8 +195,12 @@ impl CompositorHandler for CoreState {
                 info!(
                     name: "container_size_requested",
                     window_id = window_id.0,
-                    width = natural_size.w,
-                    height = natural_size.h,
+                    width = geometry.size.w,
+                    height = geometry.size.h,
+                    buffer_width = natural_size.w,
+                    buffer_height = natural_size.h,
+                    geometry_x = geometry.loc.x,
+                    geometry_y = geometry.loc.y,
                     min_width = min_size.w,
                     min_height = min_size.h,
                     max_width = max_size.w,

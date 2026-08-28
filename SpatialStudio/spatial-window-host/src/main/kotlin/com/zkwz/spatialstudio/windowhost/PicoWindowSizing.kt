@@ -19,7 +19,9 @@ internal class PicoWindowSizing(
     activity: Activity,
     private val windowId: WindowId,
     val sizing: LinuxWindowSizing,
+    transparentEdgePx: Int,
 ) {
+    private val framedSizing = sizing.withTransparentEdge(transparentEdgePx)
     private val containerId: Int?
     private var boundaryApplied = false
 
@@ -31,7 +33,11 @@ internal class PicoWindowSizing(
         containerId?.let { id ->
             active[windowId.raw] = WeakReference(this)
             runCatching {
-                SpatialContainerManager.resizeWindowContainer(id, sizing.width, sizing.height)
+                SpatialContainerManager.resizeWindowContainer(
+                    id,
+                    framedSizing.container.width,
+                    framedSizing.container.height,
+                )
             }.onFailure { logFailure("initial_resize", it) }
         }
     }
@@ -39,11 +45,12 @@ internal class PicoWindowSizing(
     /** Product-facing resize request; PICO applies the already-installed bounds. */
     fun requestResize(width: Int, height: Int): Boolean {
         val id = containerId ?: return false
+        val requested = framedContentSize(width, height, framedSizing.edgePx)
         return runCatching {
             SpatialContainerManager.resizeWindowContainer(
                 id,
-                width.coerceAtLeast(1),
-                height.coerceAtLeast(1),
+                requested.container.width,
+                requested.container.height,
             )
             StructuredLog.event(
                 LogLevel.INFO,
@@ -53,7 +60,10 @@ internal class PicoWindowSizing(
                 fields = mapOf(
                     "state" to "resize_requested",
                     "containerId" to id.toString(),
-                    "requestedSize" to "${width}x$height",
+                    "requestedContentSize" to "${requested.content.width}x${requested.content.height}",
+                    "requestedContainerSize" to
+                        "${requested.container.width}x${requested.container.height}",
+                    "transparentEdgePx" to requested.edgePx.toString(),
                 ),
             )
             true
@@ -74,10 +84,10 @@ internal class PicoWindowSizing(
             SpatialContainerManager.setWindowContainerBoundary(
                 id,
                 Form.PLANAR,
-                sizing.minWidth,
-                sizing.maxWidth,
-                sizing.minHeight,
-                sizing.maxHeight,
+                framedSizing.container.minWidth,
+                framedSizing.container.maxWidth,
+                framedSizing.container.minHeight,
+                framedSizing.container.maxHeight,
                 0,
                 0,
             )
@@ -90,8 +100,13 @@ internal class PicoWindowSizing(
                 fields = mapOf(
                     "state" to "constraints_applied",
                     "containerId" to id.toString(),
-                    "minSize" to "${sizing.minWidth}x${sizing.minHeight}",
-                    "maxSize" to "${sizing.maxWidth}x${sizing.maxHeight}",
+                    "contentMinSize" to "${sizing.minWidth}x${sizing.minHeight}",
+                    "contentMaxSize" to "${sizing.maxWidth}x${sizing.maxHeight}",
+                    "containerMinSize" to
+                        "${framedSizing.container.minWidth}x${framedSizing.container.minHeight}",
+                    "containerMaxSize" to
+                        "${framedSizing.container.maxWidth}x${framedSizing.container.maxHeight}",
+                    "transparentEdgePx" to framedSizing.edgePx.toString(),
                 ),
             )
         }.onFailure { logFailure("constraints", it) }

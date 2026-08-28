@@ -24,6 +24,9 @@
   `backend_handle().get_client_data(id).is_ok()` 轮询（Client 无 is_alive）。
   计时逻辑在 `window-model::EscalationTimer`（host 单测）；upcall 实现者
   只信 launchId，未知 launchId 禁止猜 pid。
+- Guest 已销毁 toplevel 后，Kotlin 关闭 PICO container 产生的迟到 Host close 是终态确认：
+  model 与 ticket 都不存在时必须忽略并清理 `window_to_client`，不得重新创建会断开共享
+  Wayland client 的关闭票据（LibreOffice 等多 toplevel 客户端会被一并杀死）。
 - closing 窗口的 commit：新 buffer 未消费立即 release（DEBUG
   `closing_commit_released`）、frame cb 立即 done、不进 current_buffers、
   不 render；commit 频率仍受 rate limiter。
@@ -57,6 +60,8 @@
 - 同一窗口的不同 surface/commit 在一个 pacing 周期内产生的 frame callback 必须追加，
   不得用后一次 `HashMap::insert` 覆盖前一次；每个 `wl_callback` 最终都要 done 或随
   client 销毁，避免 GTK 等 frame-driven client 永久等待。
+- PICO 容器尺寸对应 `xdg_surface.window_geometry`，不是包含透明 CSD 阴影的完整
+  client buffer；渲染统一使用 geometry 负偏移裁边，输入坐标统一补回正偏移。
 - 每帧全窗绘制由 host-renderer 负责（damage 只限制上传）。
 - 控制消息经有界 calloop Channel；Stop 幂等；启动超时清理 socket 退出。
 - **text-input-v3（Phase 6）**：`TextInputManagerState` + `set_compositor_input_method(true)`

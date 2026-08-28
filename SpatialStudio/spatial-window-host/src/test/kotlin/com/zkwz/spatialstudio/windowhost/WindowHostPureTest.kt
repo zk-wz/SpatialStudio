@@ -48,6 +48,38 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun childWindowFrameIsOptionalAndUsesSpatialDensity() {
+        assertEquals(24, ChildWindowFrameConfig().edgePx(2.0f))
+        assertEquals(0, ChildWindowFrameConfig(0).edgePx(2.0f))
+        assertEquals(30, ChildWindowFrameConfig(12).edgePx(2.5f))
+    }
+
+    @Test
+    fun transparentEdgeAddsToPicoSizeWithoutChangingContentSize() {
+        val framed = LinuxWindowSizing(1805, 1017).withTransparentEdge(24)
+
+        assertEquals(1805, framed.content.width)
+        assertEquals(1017, framed.content.height)
+        assertEquals(1853, framed.container.width)
+        assertEquals(1065, framed.container.height)
+        assertEquals(24, framed.edgePx)
+    }
+
+    @Test
+    fun transparentEdgeReservesSpaceAtPicoMaximum() {
+        val framed = LinuxWindowSizing(5400, 3600).withTransparentEdge(24)
+
+        assertEquals(5352, framed.content.width)
+        assertEquals(3552, framed.content.height)
+        assertEquals(PICO_PLANAR_MAX_WIDTH, framed.container.width)
+        assertEquals(PICO_PLANAR_MAX_HEIGHT, framed.container.height)
+        assertEquals(
+            FramedContentSize(IntSize(3400, 829), IntSize(3448, 877), 24),
+            framedContentSize(3400, 829, 24),
+        )
+    }
+
+    @Test
     fun videoSurfaceFitPreservesAspectRatioInExtremeWindows() {
         assertEquals(IntSize(1474, 829), fitVideoSurface(3400, 829, 1920, 1080))
         assertEquals(IntSize(900, 506), fitVideoSurface(900, 1500, 1920, 1080))
@@ -81,6 +113,7 @@ class WindowHostPureTest {
         assertEquals("parent_id", BUNDLE_KEY_PARENT_ID)
         assertEquals("media_path", BUNDLE_KEY_MEDIA_PATH)
         assertEquals("media_title", BUNDLE_KEY_MEDIA_TITLE)
+        assertEquals("transparent_edge_px", BUNDLE_KEY_TRANSPARENT_EDGE_PX)
         assertEquals("pico_os_extra_data_bundle", EXTRA_DATA_BUNDLE_KEY)
     }
 
@@ -217,19 +250,19 @@ class WindowHostPureTest {
     }
 
     @Test
-    fun fixedDecoratedWindowPreservesItsNaturalVisualEnvelope() {
+    fun fixedDecoratedWindowUsesVisibleGeometryAndPicoFloor() {
         val sizing = LinuxWindowSizing(
-            width = 686,
-            height = 301,
+            width = 634,
+            height = 249,
             minWidth = 634,
             minHeight = 249,
             maxWidth = 634,
             maxHeight = 249,
         ).normalized()
 
-        assertEquals(686, sizing.width)
+        assertEquals(PICO_PLANAR_MIN_WIDTH, sizing.width)
         assertEquals(PICO_PLANAR_MIN_HEIGHT, sizing.height)
-        assertEquals(686, sizing.minWidth)
+        assertEquals(PICO_PLANAR_MIN_WIDTH, sizing.minWidth)
         assertEquals(PICO_PLANAR_MIN_HEIGHT, sizing.minHeight)
         assertEquals(sizing.minWidth, sizing.maxWidth)
         assertEquals(sizing.minHeight, sizing.maxHeight)
