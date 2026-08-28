@@ -40,6 +40,12 @@
 
 ## 近期决策
 
+- **普通 Linux 应用统一依赖共享音频（2026-08-29）**：终端与目录应用不再由 UI、Debug
+  Service 或具体应用分别启动 PulseAudio；`GuestAppLauncher` 的共同入口单飞确保服务，
+  失败时拒绝启动应用，PackageService 与诊断 probe 分离。真机已用任意 argv 的 MPV 首应用
+  和 Chromium 分别证明 PCM→Pulse→FIFO→Android AudioTrack，规则不含浏览器特判；头显
+  扬声器实听、长时声画同步与其它 PICO 系统音共存仍未证明。
+
 - **子窗口使用可关闭的透明外缘规避固定圆角裁剪（2026-08-29）**：PICO OS 6 / Spatial
   SDK 6.0 的 WindowContainer 圆角为固定系统设计，DSL/manifest 均无半径入口。launcher
   保持现状；Linux 与媒体子窗口默认把 12dp 透明 frame 计入 PICO container 尺寸，内部

@@ -156,7 +156,7 @@ private fun DiscoverView(graph: AppGraph) {
                         status = "解析依赖…"
                         graph.supervisor.startSession()
                         graph.provisioner.ensureKeyringReady()
-                        graph.launcher.ensureSidecars()
+                        graph.launcher.ensurePackageService()
                         val pkg = e.packageName
                         if (pkg.isNullOrBlank()) {
                             status = "没有关联包名"
@@ -232,7 +232,6 @@ private fun AppCard(
                         graph.supervisor.startSession()
                         if (graph.provisioner.ensureProvisioned()) {
                             graph.provisioner.ensureKeyringReady()
-                            graph.launcher.ensureSidecars()
                             if (entry.source == AppSource.BUILTIN) {
                                 graph.launcher.launchTerminal()
                                 // Terminal availability is independent of the
@@ -301,7 +300,7 @@ private fun UpdatesView(graph: AppGraph) {
             Button(onClick = {
                 graph.appScope.launch {
                     status = "解析升级…"
-                    graph.launcher.ensureSidecars()
+                    graph.launcher.ensurePackageService()
                     graph.provisioner.ensureKeyringReady()
                     when (val r = graph.packageClient.planSysupgrade()) {
                         is PkgResult.Ok -> {
@@ -447,7 +446,6 @@ private fun LinuxRuntimePage(graph: AppGraph) {
                     graph.supervisor.startSession()
                     if (graph.provisioner.ensureProvisioned()) {
                         graph.provisioner.ensureKeyringReady()
-                        graph.launcher.ensureSidecars()
                         graph.launcher.launchTerminal()
                         graph.provisioner.ensureGpuProvisioned()
                     }

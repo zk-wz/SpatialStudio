@@ -109,6 +109,7 @@
 ### 11. 音频
 
 - 调研并选择最小音频桥：优先单一 Android AudioTrack/AAudio sink，由 guest PulseAudio/PipeWire 客户端通过受控 socket 输出；避免完整桌面服务堆叠。
+- 普通用户终端与 GUI 应用统一经 launcher 确保共享音频服务；禁止浏览器/单个应用特判，服务不可用时不得以无声状态继续启动。
 - 将音频 session 与 launch/window 生命周期关联，支持音量、暂停、应用退出回收和 Android audio focus。
 - 测试延迟、XR 系统音频共存、睡眠恢复和多个应用混音；日志不捕获音频内容。
 

@@ -1316,6 +1316,83 @@
   未使用 monkey、未反复启动资源库。按用户目视复测需要，3400×829 视频窗口保持暂停且
   未关闭；本轮 PixelCopy cache 也暂时保留，待目视确认后再清理。
 
+### 普通用户应用启动缺少共享 Linux 音频（2026-08-29）
+
+#### 失败现象与排查路径
+
+- 用户在 Chromium 打开的 Bilibili 页面播放视频时听不到扬声器声音，而同一
+  SpatialStudio 的宿主媒体播放器有声。后者直接走 Android `MediaPlayer`/Android audio，
+  不能证明 guest Linux 的 PulseAudio→FIFO→`AudioTrack` 链路可用。
+- 静态追踪确认 `GuestAppLauncher` 已向所有普通用户应用注入
+  `PULSE_SERVER=unix:/run/spatialdesktop/pulse.sock`，但旧 App Center 与 Debug 入口各自
+  负责是否启动 sidecar；NOTE 使用的 Debug `RuntimeProbeService.LAUNCH_ARGV` 只启动
+  compositor 和 PRoot session，随后立即 launch Chromium，完全没有启动 PulseAudio
+  sidecar；`ACTION_LAUNCH_TERMINAL` 同样遗漏了 sidecar。这是 Debug 启动编排缺口，但
+  设备恢复连接后的当前现场又证明它不是唯一缺口。
+- 当前旧 Debug 现场中 Chromium PID 13125 正在运行、`pulseaudio` 进程为空；Chromium
+  明确回退 ALSA 并报 `Unknown PCM default` / `PcmOpen: default, No such file or directory`。
+  `runtime/pulse.sock` 和 `runtime/pulse/pid` 却从 2026-08-28 残留，pid 文件内容为 6114；
+  本次 Pulse 启动日志为 `Could not check ... pid 6114`、随后
+  `pa_pid_file_create() failed`。PRoot session 退出会杀 daemon，却没有清理 bind 目录中的
+  PID/socket；新 daemon 因不可核验的旧 PID 误判已有实例并退出，才是当前可直接取证的
+  服务端根因。
+- 上游 [Chromium Linux 音频管理器](https://chromium.googlesource.com/chromium/src/+/HEAD/media/audio/linux/audio_manager_linux.cc)
+  优先初始化 PulseAudio，失败后回退 ALSA；当前 PRoot 没有可用 ALSA 声卡。
+  [PulseAudio 官方模块说明](https://wiki.freedesktop.org/www/Software/PulseAudio/Documentation/User/Modules/)
+  也确认 `module-pipe-sink` 由正在运行的 daemon 把 PCM 写入指定 FIFO。本地同 APK
+  AArch64 rootfs 已实际启动 PulseAudio 17，
+  `pactl` 看到默认 `spatial` sink 为 s16le/48 kHz/stereo，说明包和 `pulse.pa` 配方本身
+  可执行；结合真机旧 PID 证据，缺口位于 session/Debug 启动编排而非 Chromium 网页。
+
+#### 修复与已验证
+
+- 音频前置条件已从 Chromium/App Center/Debug 调用方下沉到
+  `GuestAppLauncher.launchTerminal/launchApp` 的共同用户应用入口。入口以 Mutex 单飞启动
+  PulseAudio，确认长驻 launch 成功后才启动应用；Pulse 启动失败时拒绝启动应用，不再允许
+  “窗口正常但静默回退 ALSA”。PackageService 拆为独立 `ensurePackageService()`，调用方
+  不再编排 Pulse。SHM/GPU 探针与 root 包事务走命名明确的诊断入口，不被错误扩大为音频
+  消费者。纯 Kotlin 回归覆盖“音频先于应用”与“音频失败则应用不启动”。
+- 每次新 PRoot session 在启动 guest-init 前只清理进程态的 `runtime/pulse.sock` 与
+  `runtime/pulse/pid`，不碰其它 Pulse/client 配置；daemon 同时使用
+  `--use-pid-file=no`，避免 PRoot 无法核验旧 Android PID 时再次锁死。纯 JVM 回归覆盖
+  endpoint/PID 被删除而同目录其它状态保留。
+- **已验证（本地主机）**：同 APK AArch64 rootfs 的 Pulse native socket/default pipe sink
+  可创建；`:runtime-supervisor:testDebugUnitTest`、`:app:testDebugUnitTest`、Debug assemble
+  与模块边界 Gate 全绿，分别覆盖运行态清理和通用启动策略。Chromium 上游当前源码仍在 Linux
+  优先使用 Pulse，Pulse 初始化失败才回退 ALSA。
+- **已验证（Debug 真机）**：修复版 APK 于 2026-08-29 02:55 覆盖安装到 B3110
+  `PB331XPGL6150039G`，同签名安装未清数据；rootfs 保持 `READY/20260815`，Linux home、
+  Chromium profile 与测试视频均保留。新 session 的旧 socket/PID 在 guest-init 前被清理，
+  PulseAudio PID 18783/复跑后 20457 使用 `--use-pid-file=no` 长驻；`pulse.sock` 为新 socket，
+  `pulse/pid` 不再存在，Pulse fd 14 明确写向 app-private `runtime/audio.pcm`。
+- 10/15 秒 guest MPV 控制组明确选择 `AO: [pulse] 48000Hz`。随后 Chromium 151 以本地
+  H.264/AAC 样本自动播放，创建 `audio.mojom.AudioService`；`pactl list short sink-inputs`
+  两轮分别看到 `protocol-native.c float32le 6ch 44100Hz` 的活动输入。Android
+  AudioFlinger 同时记录 SpatialStudio uid 10151 的 48 kHz stereo `AudioTrack` active，
+  server frame 从 `0x12A380` 增长至 `0x245980`，音量不是 `-inf`。这证明
+  Chromium PCM 已穿过 Pulse→FIFO→Android AudioTrack，不再回退 ALSA。
+- 默认 `smoke-device-linux.sh` 18.6 秒全绿：Debug receiver、targetSdk 36、arm64-only、
+  rootfs/overlay READY 均通过，未运行 pacman，也未触发签名冲突/数据重置；本轮未跑
+  `--full` GPU/窗口矩阵，因为改动不涉及相应路径。smoke 后又重建 Pulse/Chromium 音频
+  session，并把本地视频窗口留给用户实听。
+- **已验证（Debug 真机，通用入口补证）**：下沉后的 Debug APK 于 03:20 同签名覆盖安装，
+  未清 app 数据/rootfs/Linux home。新 session 中以任意 argv 用户应用入口首先启动 MPV，
+  PulseAudio PID 28652 先于 MPV PID 28667 长驻，MPV 明确选择
+  `AO: [pulse] 48000Hz 5.1 6ch float`；第二个 MPV PID 28906 复用同一 Pulse PID，没有重复
+  daemon。Android AudioFlinger 中 uid 10151 的 48 kHz stereo AudioTrack 为 active，server
+  frame 从 `0x000E4E80` 增长到 `0x00149080`。这条证据不依赖 Chromium，证明任意受支持的
+  普通用户应用共享同一启动不变量。随后默认 smoke 17.0 秒全绿，报告为
+  `tmp/smoke-device-20260829-032226/report.md`。
+
+#### 未证明 / 未解决
+
+- 自动证据已证明 Chromium PCM 到 Android AudioTrack，但 ADB 不能替代人耳；当前保留的
+  本地视频是否在头显扬声器真实可闻，仍待用户当场确认。Bilibili 页面的站点/标签静音、
+  页面音量、暂停/恢复、长时间声画同步、其它 PICO 系统音共存和延迟也未逐项验证。
+- AudioTrack 在 compositor 启动后、首个 PCM 到达前就进入 play，AudioFlinger 的累计
+  underrun 因此包含长静音期，不能作为本轮 Chromium 播放质量结论；后续性能/延迟 Gate
+  应把有效音频区间单独计数。本轮未运行 Release。
+
 ### 未证明 / 产品边界
 
 - 上述截图来自 Linux Surface 的 PixelCopy，证明源 buffer→PICO Surface 前的实际像素；

@@ -5,6 +5,8 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.LaunchId
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 
 /**
@@ -24,6 +26,9 @@ object GuestIdentity {
 class GuestAppLauncher(
     private val supervisor: RuntimeSupervisor,
 ) {
+
+    private val packageServiceMutex = Mutex()
+    private val audioSidecarMutex = Mutex()
 
     /**
      * Whether any foot process is currently in the guest registry.
@@ -55,16 +60,45 @@ class GuestAppLauncher(
 
     /** Launches a new foot window. Always a fresh launchId. */
     suspend fun launchTerminal(): LaunchId? {
-        return launchArgv(
+        return launchUserApplication(
             argv = listOf("/usr/bin/foot", "--app-id=com.zkwz.spatialstudio.terminal"),
-            env = waylandEnv,
-            uid = GuestIdentity.USER_UID,
-            gid = GuestIdentity.USER_GID,
         )
     }
 
     /** Launch a catalog entry as uid 1000. XWayland-required entries are refused. */
     suspend fun launchApp(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchId? {
+        if (argv.isEmpty()) return null
+        return launchUserApplication(
+            argv = argv,
+            extraEnv = extraEnv,
+        )
+    }
+
+    /** Package RPC sidecar for catalog transactions. Not required by app launch. */
+    suspend fun ensurePackageService(): Boolean = packageServiceMutex.withLock {
+        if (supervisor.guests.value.any {
+                it.argv.firstOrNull() == "/usr/local/bin/package-service"
+            }
+        ) {
+            return@withLock true
+        }
+        launchArgv(
+            argv = listOf("/usr/local/bin/package-service", "/run/spatialdesktop/package.sock"),
+            env = emptyMap(),
+            uid = null,
+            gid = null,
+        ) != null
+    }
+
+    /**
+     * Diagnostic Wayland clients deliberately bypass the user-application
+     * audio invariant. Product terminal/catalog launches must use
+     * [launchTerminal] or [launchApp].
+     */
+    suspend fun launchDiagnosticWaylandProbe(
+        argv: List<String>,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): LaunchId? {
         if (argv.isEmpty()) return null
         return launchArgv(
             argv = argv,
@@ -74,28 +108,37 @@ class GuestAppLauncher(
         )
     }
 
-    /** Root sidecars: PackageService + PulseAudio pipe-sink. Idempotent by argv0. */
-    suspend fun ensureSidecars() {
-        val guests = supervisor.guests.value
-        if (guests.none { it.argv.firstOrNull() == "/usr/local/bin/package-service" }) {
-            launchArgv(
-                argv = listOf("/usr/local/bin/package-service", "/run/spatialdesktop/package.sock"),
-                env = emptyMap(),
-                uid = null,
-                gid = null,
-            )
+    private suspend fun launchUserApplication(
+        argv: List<String>,
+        extraEnv: Map<String, String> = emptyMap(),
+    ): LaunchId? {
+        return launchWithRequiredAudio(
+            ensureAudio = ::ensureAudioSidecar,
+            launch = {
+                launchArgv(
+                    argv = argv,
+                    env = waylandEnv + extraEnv,
+                    uid = GuestIdentity.USER_UID,
+                    gid = GuestIdentity.USER_GID,
+                )
+            },
+        )
+    }
+
+    private suspend fun ensureAudioSidecar(): Boolean = audioSidecarMutex.withLock {
+        if (supervisor.guests.value.any { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }) {
+            return@withLock true
         }
-        if (guests.none { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }) {
-            launchArgv(
-                argv = listOf(
-                    "/usr/bin/pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1",
-                    "-F", "/etc/spatialdesktop/pulse.pa",
-                ),
-                env = mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
-                uid = GuestIdentity.USER_UID,
-                gid = GuestIdentity.USER_GID,
-            )
-        }
+        launchArgv(
+            argv = listOf(
+                "/usr/bin/pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1",
+                "--use-pid-file=no",
+                "-F", "/etc/spatialdesktop/pulse.pa",
+            ),
+            env = mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
+            uid = GuestIdentity.USER_UID,
+            gid = GuestIdentity.USER_GID,
+        ) != null
     }
 
     private suspend fun launchArgv(
@@ -224,4 +267,13 @@ class GuestAppLauncher(
         }
     }
 
+}
+
+/** All ordinary guest applications fail closed when their shared audio server cannot start. */
+internal suspend fun <T> launchWithRequiredAudio(
+    ensureAudio: suspend () -> Boolean,
+    launch: suspend () -> T?,
+): T? {
+    if (!ensureAudio()) return null
+    return launch()
 }

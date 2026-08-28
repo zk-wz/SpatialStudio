@@ -51,15 +51,19 @@ class RuntimeProbeService : Service() {
                 graph.supervisor.startSession()
                 graph.provisioner.ensureTestClientStaged()
                 val mode = intent.getStringExtra("mode") ?: "checker"
-                graph.launcher.launchApp(listOf("/usr/local/bin/guest-shm-client", mode))
+                graph.launcher.launchDiagnosticWaylandProbe(
+                    listOf("/usr/local/bin/guest-shm-client", mode),
+                )
                 stopSelf(startId)
             }
 
             ACTION_LAUNCH_ARGV -> graph.appScope.launch {
-                graph.compositorHost.start()
-                graph.supervisor.startSession()
                 val argv = intent.getStringArrayExtra("argv")?.toList().orEmpty()
-                if (argv.isNotEmpty()) graph.launcher.launchApp(argv)
+                if (argv.isNotEmpty()) {
+                    graph.compositorHost.start()
+                    graph.supervisor.startSession()
+                    graph.launcher.launchApp(argv)
+                }
                 stopSelf(startId)
             }
 

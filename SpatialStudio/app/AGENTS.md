@@ -25,6 +25,9 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
   left the composition"）；DiagnosticsPage 的快速导出除外。
 - manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation §13）。
+- 普通用户终端/GUI 应用只能走 `GuestAppLauncher.launchTerminal/launchApp`；共享音频前置条件
+  由 launcher 统一保证，app/debug 调用方不得自行启动 PulseAudio。root 命令与命名明确的
+  diagnostic probe 入口不属于用户应用。
 
 ## 测试
 `:app:testDebugUnitTest` + `scripts/` 真机链路（smoke/recovery/bench）。

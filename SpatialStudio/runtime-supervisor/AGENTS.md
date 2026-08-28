@@ -12,7 +12,8 @@ ensureGpuProvisioned：pacman vulkan 包 + /opt/spatial-gpu Mesa 前缀解包 + 
 marker，`gpuMutex` 单飞，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦（4.2 轮）**：只在
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
-`ensureSidecars` 启 package-service（root）+ pulseaudio；终端/应用 launch 带
+`ensurePackageService` 只启 package-service（root）；普通用户终端/应用统一在
+`GuestAppLauncher` 内先单飞确保 pulseaudio，失败则拒绝启动应用，调用方不得自行编排或绕过；launch 带
 Turnip ICD + `XDG_SESSION_TYPE=wayland` + `MESA_LOADER_DRIVER_OVERRIDE=zink`
 （子进程继承；不设 `DISPLAY`）。Zink override 是 Phase 4.2 fd-less Kopper
 真机通过的产品入口，不能回退系统 Mesa/DRM。Chromium GUI 启动的 `--no-sandbox` 在
@@ -21,6 +22,10 @@ launch 存活单飞 + VK_DRIVER_FILES/__EGL_VENDOR_LIBRARY_FILENAMES 显式分�
 real-app 附 `MESA_LOADER_DRIVER_OVERRIDE=zink`（fd-less Kopper 入口；**禁用
 LIBGL_ALWAYS_SOFTWARE**——zink 会强制 CPU pdev 并失败），不设
 LD_LIBRARY_PATH）。
+诊断用 Wayland/GPU/SHM 探针走命名明确的 probe 入口，不触发普通应用的音频前置条件。
+Pulse 运行态属于单次 PRoot session：新 session 必须删除 `runtime/pulse.sock` 与
+`runtime/pulse/pid`，daemon 使用 `--use-pid-file=no`，禁止让旧 PID/socket 使 Chromium
+静默回退到不可用的 ALSA。
 ## 并发模型（不可回退）
 单 actor 线程（`IO.limitedParallelism(1)`）+ `Mutex` 门；socket 阻塞读在独立 IO 协程，消息经
 Channel 交 actor。严格握手：连接后 5s 内 hello 且 **v==6** 才 ack/RUNNING；v 不匹配 → err 4011 +

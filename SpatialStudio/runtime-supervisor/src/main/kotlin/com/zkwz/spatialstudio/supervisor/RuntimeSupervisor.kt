@@ -238,6 +238,10 @@ class RuntimeSupervisor internal constructor(
         File(paths.runtime, "devshm").mkdirs()
         File(paths.runtime, "sysfs-selinux").mkdirs()
         File(paths.runtime, "package.sock").delete()
+        if (!cleanupStalePulseRuntime(paths.runtime)) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "stale Pulse runtime cleanup failed")
+            return null
+        }
         val audioFifo = File(paths.runtime, "audio.pcm")
         if (!audioFifo.exists()) {
             runCatching { android.system.Os.mkfifo(audioFifo.absolutePath, 438) }
