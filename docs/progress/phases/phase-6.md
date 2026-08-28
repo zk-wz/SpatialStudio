@@ -146,6 +146,9 @@
   readback 共存，修复后两次终态 3810～4279 帧、零丢帧。字幕、不支持格式回退、
   佩戴条件下长稳、
   Release 和头显目视仍待补齐。
+  视频窗口允许非等比自由缩放，但显示层必须按媒体比例 fit-center；decoder Surface
+  buffer 固定为媒体源实际尺寸，只在媒体元数据变化时更新，连续窗口 resize 不得逐尺寸
+  触发 BufferQueue 重配。
 
 ### 14. 可移植性能基线
 
@@ -191,6 +194,8 @@
   播放器 Gate 均已通过。产品 Gate 已覆盖音频、基本控制、真实帧/reference、Surface
   重建和 Linux checker 共存，但没有字幕、佩戴条件下长稳、Release 或头显最终画面，
   不能扩大为所有媒体格式/完整播放器验收。
+  连续缩放回归还必须断言窗口尺寸实际变化、decoder `surfaceChanged` 不随 resize 次数
+  增长、Surface generation/destroy 不变，并在极端比例终点重新通过 PixelCopy/reference。
 
 ## 退出条件
 

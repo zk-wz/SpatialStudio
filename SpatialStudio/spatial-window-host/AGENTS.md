@@ -16,9 +16,10 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   destroy/create；像素只准暂存 app cache 和本轮 `tmp/` 报告，不得进入 JSONL，脚本
   结束必须清理设备缓存。首个 Surface 可能晚于 Activity ticker 启动，ticker 在
   controller 尚未创建时仍须继续调度。视频容器允许用户自由改变窗口比例，但视频
-  Surface 必须按媒体元数据 fit-center；剩余区域用黑边填充，禁止通过固定 buffer 或
-  `MATCH_PARENT` 把画面非等比拉伸。诊断抓帧可为控制内存等比缩小，但必须记录实际
-  抓帧尺寸。
+  SurfaceView 的显示边界必须按媒体元数据 fit-center，剩余区域用黑边填充；解码 Surface
+  buffer 固定为媒体源的实际尺寸，只在媒体元数据变化时更新，禁止硬编码 1920x1080 或
+  用 `MATCH_PARENT` 把画面非等比拉伸。窗口连续缩放只改变显示边界，不得逐尺寸重配
+  decoder BufferQueue。诊断抓帧可为控制内存等比缩小，但必须记录实际抓帧尺寸。
   `RESTORE_WINDOW` 只调用 PICO SDK 的 tagged-container restore，用于区分系统容器
   最小化/失焦与 guest/Wayland 无响应；不得循环调用或作为强抢其它应用焦点的策略。
   `INPUT_INJECT`：kind 0 motion / 1 press / 2 release；press 不带坐标，dismiss

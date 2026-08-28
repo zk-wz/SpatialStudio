@@ -31,6 +31,22 @@ internal fun fitVideoSurface(
     }
 }
 
+/**
+ * Returns a new decoder-buffer size only when valid media metadata changes.
+ *
+ * Window relayouts must not resize the decoder BufferQueue. The SurfaceView layer may still be
+ * fit-centered at any size by [fitVideoSurface].
+ */
+internal fun nextVideoBufferSize(
+    current: IntSize,
+    videoWidth: Int,
+    videoHeight: Int,
+): IntSize? {
+    if (videoWidth <= 0 || videoHeight <= 0) return null
+    val requested = IntSize(videoWidth, videoHeight)
+    return requested.takeUnless { it == current }
+}
+
 /** Caps diagnostic bitmap memory while preserving the already-fitted view ratio. */
 internal fun limitVideoCaptureSize(
     width: Int,

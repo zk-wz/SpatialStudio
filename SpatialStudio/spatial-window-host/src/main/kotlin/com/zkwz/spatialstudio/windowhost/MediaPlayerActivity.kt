@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.container.SpatialContainerManager
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
@@ -59,7 +60,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var released = false
     private var metricsTick = 0
     private var surfaceGeneration = 0
+    private var surfaceChangedCount = 0
     private var surfaceDestroyedCount = 0
+    private var configuredSurfaceBufferSize = IntSize.Zero
     private var pendingRecreate: SurfaceRecreateRequest? = null
     private val frameExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "media-frame-probe").apply { isDaemon = true }
@@ -246,7 +249,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         surfaceHost = host
         val videoSurface = SurfaceView(this).apply {
             keepScreenOn = true
-            holder.setSizeFromLayout()
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     surfaceGeneration++
@@ -254,6 +256,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                     logSurfaceLifecycle("created", pendingRecreate?.requestId.orEmpty(), controller?.snapshot(), "ok")
                 }
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    surfaceChangedCount++
                     logSurfaceLifecycle("changed", "", controller?.snapshot(), "ok")
                 }
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -352,6 +355,11 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
 
     private fun renderSnapshot(snapshot: MediaPlaybackSnapshot) {
         surfaceHost?.setVideoSize(snapshot.width, snapshot.height)
+        nextVideoBufferSize(configuredSurfaceBufferSize, snapshot.width, snapshot.height)?.let { requested ->
+            surfaceView?.holder?.setFixedSize(requested.width, requested.height)
+            configuredSurfaceBufferSize = requested
+            logSurfaceLifecycle("buffer_configured", "", snapshot, "ok")
+        }
         playButton?.text = if (snapshot.state == MediaPlaybackState.PLAYING) "暂停" else "播放"
         if (!userSeeking && snapshot.durationMs > 0) {
             seekBar?.progress = (snapshot.positionMs * 1_000L / snapshot.durationMs).toInt().coerceIn(0, 1_000)
@@ -622,12 +630,14 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "phase" to phase,
                 "beforeGeneration" to beforeGeneration.toString(),
                 "generation" to surfaceGeneration.toString(),
+                "changedCount" to surfaceChangedCount.toString(),
                 "beforeDestroyedCount" to beforeDestroyedCount.toString(),
                 "destroyedCount" to surfaceDestroyedCount.toString(),
                 "beforePositionMs" to beforePositionMs.toString(),
                 "positionMs" to (snapshot?.positionMs ?: 0L).toString(),
                 "state" to (snapshot?.state?.name ?: "NONE"),
                 "surfaceValid" to (surfaceView?.holder?.surface?.isValid == true).toString(),
+                "configuredBufferSize" to configuredSurfaceBufferSize.let { "${it.width}x${it.height}" },
                 "surfaceSize" to surfaceView?.holder?.surfaceFrame?.let { "${it.width()}x${it.height()}" }.orEmpty(),
                 "viewSize" to surfaceView?.let { "${it.width}x${it.height}" }.orEmpty(),
                 "windowSize" to rootView?.let { "${it.width}x${it.height}" }.orEmpty(),

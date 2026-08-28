@@ -1039,9 +1039,22 @@
   `SurfaceHolder.setFixedSize(1920, 1080)`。因此 PICO 把固定 16:9 buffer 填入约 4.10:1
   的 Surface，横向与纵向缩放系数分别约 1.771 和 0.768，非等比形变不是视频源的正常
   行为。
-- 修复移除固定 buffer，改为 `setSizeFromLayout()`；新增按媒体元数据计算的 fit-center
-  Surface 容器，在每次 WindowContainer relayout 后重新测量并居中 Surface，窗口剩余
-  区域保持黑色。播放器窗口仍允许桌面式任意长宽比，而画面不裁切、不改变像素比例。
+- 第一轮比例修复移除硬编码的固定 1920×1080 buffer，改为 `setSizeFromLayout()`；新增按
+  媒体元数据计算的 fit-center SurfaceView 容器，在每次 WindowContainer relayout 后重新
+  测量并居中显示区域。这解决了非等比拉伸，但也把 decoder BufferQueue 尺寸重新绑定到
+  每个窗口中间尺寸。
+- 用户随后报告长按缩放按钮时内容抖动。设备保留的修复前 JSONL 直接记录同一个窗口在
+  约 18 秒内触发 123 次 `surfaceChanged`，Surface 从 1920×1080 连续变为多个中间尺寸；
+  这与松手后画面正确、拖动中抖动的现象一致。最终修复把 decoder Surface buffer 固定为
+  媒体元数据的实际尺寸，只在媒体源尺寸变化时更新；WindowContainer 连续缩放仍实时改变
+  fit-center 的 SurfaceView 显示边界，不等待松手，也不重配 decoder BufferQueue。
+- 2026-08-28 联网核对的 PICO OS 6 / Spatial SDK 6.0 中文语料把 Planar
+  `NonUniformResizable` 定义为自由缩放，没有声明可依赖的“缩放结束”回调；
+  [WindowContainer 声明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_%E7%A9%BA%E9%97%B4%E5%AE%B9%E5%99%A8_%E7%AE%A1%E7%90%86-windowcontainer_%E5%A3%B0%E6%98%8E-windowcontainer.md)
+  只能证明接口语义，不能证明真机拖拽时序。Android
+  [SurfaceHolder](https://developer.android.com/reference/android/view/SurfaceHolder.html)
+  则明确区分随 layout 改变 Surface 尺寸的 `setSizeFromLayout()` 与保持指定 buffer 尺寸的
+  `setFixedSize()`；本轮以同机 JSONL 和 PixelCopy 补足运行时证据。
 - Debug receiver 增加定向播放器 resize，并允许 capture/control/recreate/close 显式携带
   稳定 `window_id`；抓帧尺寸跟随实际 fit 后 Surface，超过 1920×1080 诊断上限时只做
   等比缩小。纯逻辑测试固定覆盖 3400×829 横窗、900×1500 竖窗、9:16 源和元数据尚未
@@ -1070,6 +1083,18 @@
   Rust format/host tests 通过（73 passed、1 ignored），Gradle clean/assemble/test/模块边界
   502 tasks 通过，AArch64 JNI export 27/27；最终 APK 再次 `adb install -r` 成功，
   `lastUpdateTime=2026-08-28 17:34:32`，系统未重启、应用未启动。
+- 连续缩放抖动修复后的完整 Linux Debug Gate 再次通过：Rust host tests 全绿（仍有一个
+  既有 ignored），Gradle clean/assemble/test/模块边界 502 tasks 通过，JNI export 27/27。
+  Debug APK 以 `adb install -r` 覆盖安装成功，`lastUpdateTime=2026-08-28 19:04:40`；没有
+  卸载或清数据，rootfs 仍为 `READY/20260815`，Linux home 与两段测试视频均保留。
+- 同一 1920×1080 AVC 播放窗口执行 32 个连续尺寸请求，从横向宽窗跨到竖向窄窗再回到
+  3400×829；PICO `SpaceWindowAttributes` 与 Android task bounds 最终均为 3400×829。
+  修复前后对照为 `surfaceChanged 123→1`；本轮 32 次 resize 前后计数均为 1（增量 0），
+  generation 保持 1、destroyedCount 保持 0，配置的 decoder buffer 始终为 1920×1080。
+  最终 fit-center 显示/抓帧区域为 1474×829；12.134 秒 PixelCopy 得到
+  `contentPass=true`、`referencePass=true`、亮度相关度 0.971617、RGB MAE 11.051。
+  第一次抓帧因视频已经自然播完而拒绝，第二次位于近白场，虽 reference 相关度 0.999942
+  但被内容丰富度阈值拒绝；随后选取有内容帧复测通过，没有把两次前置/阈值失败隐藏掉。
 
 #### 未证明 / 产品边界
 
@@ -1078,7 +1103,9 @@
   宣称已取得包含 PICO 最终空间合成与黑边的整窗截图。最终物理观感、拖拽手感和黑边宽度
   仍需用户在头显中目视确认。
 - 本轮没有安装或运行 Release，也没有重跑会创建多组窗口的完整 `--full` smoke，以免再次
-  干扰用户；固定 Linux 子窗拒绝 resize、图片和 Calc 任意比例重排仍沿用本节前述真机证据。
+  干扰用户；默认 smoke 也会重新覆盖安装并启动资源库，故本次没有在已保留给用户目视的
+  视频窗口上重复执行。固定 Linux 子窗拒绝 resize、图片和 Calc 任意比例重排仍沿用本节
+  前述真机证据。自动 resize 与 PixelCopy 不能替代头显内长按缩放时的最终主观手感。
 
 #### 清理与保留
 
@@ -1086,6 +1113,11 @@
   检查副本位于 gitignored 的 `tmp/media-aspect-20260828/`。竖屏样本保留于 gitignored 的
   `downloads/video/`、`test-cases/videos/` 和设备 Linux home，便于复测；未清 rootfs、
   Linux home 或应用数据，最终确认 `rootfs-state.json` 仍为 `READY/20260815`。
+- 抖动修复复测只启动一次 `LaunchActivity` 以满足 Android 16 后台 Activity 启动限制；
+  此前尝试用广播冷启动被 PICO 进程策略拒绝，用无窗口 debug service 建立进程后又被
+  Android `BAL_BLOCK` 拒绝打开 Activity，二者均没有创建窗口。最终只打开一个视频窗口，
+  未使用 monkey、未反复启动资源库。按用户目视复测需要，3400×829 视频窗口保持暂停且
+  未关闭；本轮 PixelCopy cache 也暂时保留，待目视确认后再清理。
 
 ### 未证明 / 产品边界
 

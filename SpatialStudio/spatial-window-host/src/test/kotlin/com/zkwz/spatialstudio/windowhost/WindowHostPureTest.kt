@@ -63,6 +63,14 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun videoDecoderBufferChangesOnlyWithValidMediaMetadata() {
+        assertNull(nextVideoBufferSize(IntSize.Zero, 0, 0))
+        assertEquals(IntSize(1920, 1080), nextVideoBufferSize(IntSize.Zero, 1920, 1080))
+        assertNull(nextVideoBufferSize(IntSize(1920, 1080), 1920, 1080))
+        assertEquals(IntSize(720, 1280), nextVideoBufferSize(IntSize(1920, 1080), 720, 1280))
+    }
+
+    @Test
     fun tagFormatMatchesProtocol() {
         assertEquals("wl-s-abc-win-def", containerTag("s-abc", "win-def"))
     }
