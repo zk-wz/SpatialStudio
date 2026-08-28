@@ -6,4 +6,5 @@ import com.zkwz.spatialstudio.media.MediaControlEndpoint
 internal interface MediaWindowEndpoint : MediaControlEndpoint {
     fun captureFrame(requestId: String): Boolean
     fun recreateSurface(requestId: String): Boolean
+    fun resizeWindow(width: Int, height: Int): Boolean
 }

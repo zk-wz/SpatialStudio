@@ -1,5 +1,8 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
 package com.zkwz.spatialstudio.windowhost
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.MediaMetadataRetriever
@@ -12,6 +15,7 @@ import android.view.PixelCopy
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
@@ -19,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import com.pico.spatial.core.container.SpatialContainerManager
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
@@ -48,6 +53,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var seekBar: SeekBar? = null
     private var statusText: TextView? = null
     private var rootView: FrameLayout? = null
+    private var surfaceHost: AspectRatioSurfaceContainer? = null
     private var surfaceView: SurfaceView? = null
     private var userSeeking = false
     private var released = false
@@ -129,7 +135,17 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             logFrameProbeFailure(requestId, snapshot.positionMs, "requires_paused_valid_surface")
             return false
         }
-        val actual = Bitmap.createBitmap(1920, 1080, Bitmap.Config.ARGB_8888)
+        val captureSize = limitVideoCaptureSize(
+            view.width,
+            view.height,
+            MAX_FRAME_PROBE_WIDTH,
+            MAX_FRAME_PROBE_HEIGHT,
+        )
+        if (captureSize == androidx.compose.ui.unit.IntSize.Zero) {
+            logFrameProbeFailure(requestId, snapshot.positionMs, "surface_view_not_laid_out")
+            return false
+        }
+        val actual = Bitmap.createBitmap(captureSize.width, captureSize.height, Bitmap.Config.ARGB_8888)
         PixelCopy.request(view, actual, { result ->
             if (result != PixelCopy.SUCCESS) {
                 actual.recycle()
@@ -146,7 +162,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     override fun recreateSurface(requestId: String): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper()) { "media surface recreation requires main thread" }
         if (pendingRecreate != null) return false
-        val root = rootView ?: return false
+        val host = surfaceHost ?: return false
         val view = surfaceView ?: return false
         val snapshot = controller?.snapshot() ?: return false
         if (snapshot.state != MediaPlaybackState.PLAYING) return false
@@ -158,10 +174,10 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         )
         pendingRecreate = request
         logSurfaceLifecycle("recreate_requested", requestId, snapshot, result = "ok")
-        root.removeView(view)
+        host.removeView(view)
         mainHandler.postDelayed({
             if (released || pendingRecreate !== request) return@postDelayed
-            root.addView(
+            host.addView(
                 view,
                 0,
                 FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -169,6 +185,41 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         }, SURFACE_RECREATE_DETACH_MS)
         mainHandler.postDelayed({ completeSurfaceRecreate(request) }, SURFACE_RECREATE_TIMEOUT_MS)
         return true
+    }
+
+    override fun resizeWindow(width: Int, height: Int): Boolean {
+        check(Looper.myLooper() == Looper.getMainLooper()) { "media resize requires main thread" }
+        val boundedWidth = width.coerceIn(PICO_PLANAR_MIN_WIDTH, PICO_PLANAR_MAX_WIDTH)
+        val boundedHeight = height.coerceIn(PICO_PLANAR_MIN_HEIGHT, PICO_PLANAR_MAX_HEIGHT)
+        return runCatching {
+            val containerId = retrievePicoContainerId(this)
+            SpatialContainerManager.resizeWindowContainer(containerId, boundedWidth, boundedHeight)
+            StructuredLog.event(
+                LogLevel.INFO,
+                Component.WINDOW_HOST,
+                Events.SURFACE_CHANGED,
+                windowId = windowId?.raw,
+                result = "ok",
+                fields = mapOf(
+                    "state" to "media_resize_requested",
+                    "containerId" to containerId.toString(),
+                    "requestedSize" to "${boundedWidth}x$boundedHeight",
+                ),
+            )
+            true
+        }.onFailure { error ->
+            StructuredLog.event(
+                LogLevel.WARN,
+                Component.WINDOW_HOST,
+                Events.SURFACE_CHANGED,
+                windowId = windowId?.raw,
+                result = "error",
+                fields = mapOf(
+                    "state" to "media_resize_failed",
+                    "detail" to (error.message ?: error.javaClass.simpleName),
+                ),
+            )
+        }.getOrDefault(false)
     }
 
     override fun onDestroy() {
@@ -191,16 +242,20 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private fun buildView(title: String): FrameLayout {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         rootView = root
+        val host = AspectRatioSurfaceContainer(this).apply { setBackgroundColor(Color.BLACK) }
+        surfaceHost = host
         val videoSurface = SurfaceView(this).apply {
             keepScreenOn = true
-            holder.setFixedSize(1920, 1080)
+            holder.setSizeFromLayout()
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     surfaceGeneration++
                     attachSurface(holder.surface)
                     logSurfaceLifecycle("created", pendingRecreate?.requestId.orEmpty(), controller?.snapshot(), "ok")
                 }
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    logSurfaceLifecycle("changed", "", controller?.snapshot(), "ok")
+                }
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
                     surfaceDestroyedCount++
                     controller?.attachSurface(null)
@@ -209,8 +264,12 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             })
         }
         surfaceView = videoSurface
-        root.addView(
+        host.addView(
             videoSurface,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
+        root.addView(
+            host,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
 
@@ -292,6 +351,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     }
 
     private fun renderSnapshot(snapshot: MediaPlaybackSnapshot) {
+        surfaceHost?.setVideoSize(snapshot.width, snapshot.height)
         playButton?.text = if (snapshot.state == MediaPlaybackState.PLAYING) "暂停" else "播放"
         if (!userSeeking && snapshot.durationMs > 0) {
             seekBar?.progress = (snapshot.positionMs * 1_000L / snapshot.durationMs).toInt().coerceIn(0, 1_000)
@@ -373,7 +433,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     ) {
         var reference: Bitmap? = null
         try {
-            reference = decodeReferenceFrame(source, positionMs)
+            reference = decodeReferenceFrame(source, positionMs, actual.width, actual.height)
                 ?: error("reference frame unavailable")
             val actualPixels = samplePixels(actual)
             val referencePixels = samplePixels(reference)
@@ -394,6 +454,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                         actual = actualStats,
                         reference = referenceStats,
                         similarity = similarity,
+                        frameWidth = actual.width,
+                        frameHeight = actual.height,
                         actualFile = actualFile.name,
                         referenceFile = referenceFile.name,
                     )
@@ -411,7 +473,12 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         }
     }
 
-    private fun decodeReferenceFrame(source: File, positionMs: Long): Bitmap? {
+    private fun decodeReferenceFrame(
+        source: File,
+        positionMs: Long,
+        targetWidth: Int,
+        targetHeight: Int,
+    ): Bitmap? {
         val retriever = MediaMetadataRetriever()
         return try {
             ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
@@ -420,8 +487,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             retriever.getScaledFrameAtTime(
                 positionMs * 1_000L,
                 MediaMetadataRetriever.OPTION_CLOSEST,
-                1920,
-                1080,
+                targetWidth,
+                targetHeight,
             )
         } finally {
             retriever.close()
@@ -451,6 +518,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         actual: MediaFrameStatistics,
         reference: MediaFrameStatistics,
         similarity: MediaFrameSimilarity,
+        frameWidth: Int,
+        frameHeight: Int,
         actualFile: String,
         referenceFile: String,
     ) {
@@ -467,8 +536,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "mediaId" to mediaId,
                 "requestId" to requestId,
                 "positionMs" to positionMs.toString(),
-                "width" to "1920",
-                "height" to "1080",
+                "width" to frameWidth.toString(),
+                "height" to frameHeight.toString(),
                 "sampleWidth" to actual.width.toString(),
                 "sampleHeight" to actual.height.toString(),
                 "frameHash" to actual.hash,
@@ -559,6 +628,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "positionMs" to (snapshot?.positionMs ?: 0L).toString(),
                 "state" to (snapshot?.state?.name ?: "NONE"),
                 "surfaceValid" to (surfaceView?.holder?.surface?.isValid == true).toString(),
+                "surfaceSize" to surfaceView?.holder?.surfaceFrame?.let { "${it.width()}x${it.height()}" }.orEmpty(),
+                "viewSize" to surfaceView?.let { "${it.width}x${it.height}" }.orEmpty(),
+                "windowSize" to rootView?.let { "${it.width}x${it.height}" }.orEmpty(),
             ),
         )
     }
@@ -580,9 +652,49 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         val beforePositionMs: Long,
     )
 
+    private class AspectRatioSurfaceContainer(context: Context) : FrameLayout(context) {
+        private var videoWidth = 0
+        private var videoHeight = 0
+
+        fun setVideoSize(width: Int, height: Int) {
+            if (width <= 0 || height <= 0 || (width == videoWidth && height == videoHeight)) return
+            videoWidth = width
+            videoHeight = height
+            requestLayout()
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            val child = getChildAt(0) ?: return
+            val availableWidth = (measuredWidth - paddingLeft - paddingRight).coerceAtLeast(0)
+            val availableHeight = (measuredHeight - paddingTop - paddingBottom).coerceAtLeast(0)
+            val fitted = fitVideoSurface(availableWidth, availableHeight, videoWidth, videoHeight)
+            child.measure(
+                View.MeasureSpec.makeMeasureSpec(fitted.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(fitted.height, View.MeasureSpec.EXACTLY),
+            )
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            val child = getChildAt(0) ?: return
+            val contentWidth = right - left - paddingLeft - paddingRight
+            val contentHeight = bottom - top - paddingTop - paddingBottom
+            val childLeft = paddingLeft + (contentWidth - child.measuredWidth) / 2
+            val childTop = paddingTop + (contentHeight - child.measuredHeight) / 2
+            child.layout(
+                childLeft,
+                childTop,
+                childLeft + child.measuredWidth,
+                childTop + child.measuredHeight,
+            )
+        }
+    }
+
     companion object {
         private const val SAMPLE_WIDTH = 96
         private const val SAMPLE_HEIGHT = 54
+        private const val MAX_FRAME_PROBE_WIDTH = 1920
+        private const val MAX_FRAME_PROBE_HEIGHT = 1080
         private const val FRAME_PROBE_DIR = "media-frame-probe"
         private const val SURFACE_RECREATE_DETACH_MS = 500L
         private const val SURFACE_RECREATE_TIMEOUT_MS = 5_000L

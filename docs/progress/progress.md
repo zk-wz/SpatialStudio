@@ -38,6 +38,13 @@
 
 ## 近期决策
 
+- **视频窗口缩放保持媒体比例（2026-08-28）**：播放器不再把固定 1920×1080 Surface
+  `MATCH_PARENT` 拉满任意比例窗口；现在以媒体元数据 fit-center，窗口可自由缩放、剩余
+  区域留黑。Debug 真机重现 1920×1080 源→3400×829 窗时 Surface 为 1474×829，720×1280
+  竖屏源在 1920×1080/900×1500 窗中分别为 608×1080/844×1500；两次 PixelCopy 与同
+  时间 reference 相关度均大于 0.9996。自动证据不包含 PICO Shared Space 最终整窗截图，
+  头显物理观感与手动拖拽仍由用户目视确认。
+
 - **自由窗口尺寸与渲染正确性闭环（2026-08-28）**：空间 Linux 窗口改为以首个真实
   `xdg_toplevel` buffer 创建 PICO 容器，并把后续 Surface 尺寸回送 configure；真实横图、
   竖图、全景图和 LibreOffice Calc/Format Cells/Save As 已在 Debug 真机覆盖自然初始尺寸、

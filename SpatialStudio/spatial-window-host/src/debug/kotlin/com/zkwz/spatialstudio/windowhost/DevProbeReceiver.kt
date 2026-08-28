@@ -23,6 +23,7 @@ class DevProbeReceiver : BroadcastReceiver() {
         const val ACTION_CONTROL_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.CONTROL_MEDIA_PLAYER"
         const val ACTION_CAPTURE_MEDIA_FRAME = "com.zkwz.spatialstudio.action.CAPTURE_MEDIA_FRAME"
         const val ACTION_RECREATE_MEDIA_SURFACE = "com.zkwz.spatialstudio.action.RECREATE_MEDIA_SURFACE"
+        const val ACTION_RESIZE_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.RESIZE_MEDIA_PLAYER"
         const val ACTION_CLOSE_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.CLOSE_MEDIA_PLAYER"
 
         // Linux evdev button codes (matches LinuxContainerActivity)
@@ -63,7 +64,7 @@ class DevProbeReceiver : BroadcastReceiver() {
                 lastMediaPlayerWindowId = host.openMediaPlayer(mediaPath, title)
             }
             ACTION_CONTROL_MEDIA_PLAYER -> {
-                val id = lastMediaPlayerWindowId ?: return
+                val id = mediaWindowId(intent) ?: return
                 val command = when (intent.getStringExtra("command")) {
                     "play" -> MediaCommand.Play
                     "pause" -> MediaCommand.Pause
@@ -75,18 +76,24 @@ class DevProbeReceiver : BroadcastReceiver() {
                 host.controlMediaPlayer(id, command)
             }
             ACTION_CAPTURE_MEDIA_FRAME -> {
-                val id = lastMediaPlayerWindowId ?: return
+                val id = mediaWindowId(intent) ?: return
                 val requestId = probeRequestId(intent) ?: return
                 host.captureMediaFrame(id, requestId)
             }
             ACTION_RECREATE_MEDIA_SURFACE -> {
-                val id = lastMediaPlayerWindowId ?: return
+                val id = mediaWindowId(intent) ?: return
                 val requestId = probeRequestId(intent) ?: return
                 host.recreateMediaSurface(id, requestId)
             }
+            ACTION_RESIZE_MEDIA_PLAYER -> {
+                val id = mediaWindowId(intent) ?: return
+                val width = intent.getIntExtra("width", 0)
+                val height = intent.getIntExtra("height", 0)
+                if (width > 0 && height > 0) host.resizeMediaPlayer(id, width, height)
+            }
             ACTION_CLOSE_MEDIA_PLAYER -> {
-                lastMediaPlayerWindowId?.let { host.closeWindow(it) }
-                lastMediaPlayerWindowId = null
+                mediaWindowId(intent)?.let { host.closeWindow(it) }
+                if (!intent.hasExtra("window_id")) lastMediaPlayerWindowId = null
             }
             ACTION_INPUT_INJECT -> {
                 // deterministic pointer injection for popup-grab tests:
@@ -114,5 +121,15 @@ class DevProbeReceiver : BroadcastReceiver() {
         return requestId.takeIf {
             it.length in 1..96 && it.all { character -> character.isLetterOrDigit() || character in "._-" }
         }
+    }
+
+    private fun mediaWindowId(intent: Intent): WindowId? {
+        val explicit = intent.getStringExtra("window_id")
+        if (explicit != null) {
+            return explicit.takeIf {
+                it.length in 1..160 && it.all { character -> character.isLetterOrDigit() || character in "._-" }
+            }?.let(::WindowId)
+        }
+        return lastMediaPlayerWindowId
     }
 }

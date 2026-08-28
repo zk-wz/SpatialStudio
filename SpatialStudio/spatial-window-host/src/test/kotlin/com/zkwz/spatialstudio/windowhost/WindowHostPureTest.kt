@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.compose.ui.unit.IntSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -44,6 +45,21 @@ class WindowHostPureTest {
         assertEquals(540, s.heightDp)
         assertEquals(false, s.materialBackground)
         assertEquals(true, s.captionBarAutoHide)
+    }
+
+    @Test
+    fun videoSurfaceFitPreservesAspectRatioInExtremeWindows() {
+        assertEquals(IntSize(1474, 829), fitVideoSurface(3400, 829, 1920, 1080))
+        assertEquals(IntSize(900, 506), fitVideoSurface(900, 1500, 1920, 1080))
+        assertEquals(IntSize(608, 1080), fitVideoSurface(1920, 1080, 720, 1280))
+    }
+
+    @Test
+    fun videoSurfaceFitUsesSafeDefaultsBeforeMetadataArrives() {
+        assertEquals(IntSize(1280, 720), fitVideoSurface(1280, 720, 0, 0))
+        assertEquals(IntSize.Zero, fitVideoSurface(0, 720, 1920, 1080))
+        assertEquals(IntSize(1920, 1080), limitVideoCaptureSize(5400, 3038, 1920, 1080))
+        assertEquals(IntSize(608, 1080), limitVideoCaptureSize(2025, 3600, 1920, 1080))
     }
 
     @Test

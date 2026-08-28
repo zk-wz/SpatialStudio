@@ -24,15 +24,9 @@ internal class PicoWindowSizing(
     private var boundaryApplied = false
 
     init {
-        containerId = runCatching {
-            val container = Class.forName("com.pico.spatial.core.container.ContextExtKt")
-                .getMethod("retrieveSpatialContainer", Activity::class.java)
-                .invoke(null, activity)
-                ?: error("PICO returned no SpatialContainer")
-            container.javaClass
-                .getMethod("getContainerId\$spatialsdk_core_core")
-                .invoke(container) as Int
-        }.onFailure { logFailure("retrieve", it) }.getOrNull()
+        containerId = runCatching { retrievePicoContainerId(activity) }
+            .onFailure { logFailure("retrieve", it) }
+            .getOrNull()
 
         containerId?.let { id ->
             active[windowId.raw] = WeakReference(this)
@@ -129,6 +123,17 @@ internal class PicoWindowSizing(
             return sizing.requestResize(width, height)
         }
     }
+}
+
+/** Resolves the transient PICO container id for immediate SDK calls; never persist this id. */
+internal fun retrievePicoContainerId(activity: Activity): Int {
+    val container = Class.forName("com.pico.spatial.core.container.ContextExtKt")
+        .getMethod("retrieveSpatialContainer", Activity::class.java)
+        .invoke(null, activity)
+        ?: error("PICO returned no SpatialContainer")
+    return container.javaClass
+        .getMethod("getContainerId\$spatialsdk_core_core")
+        .invoke(container) as Int
 }
 
 internal fun bundleWindowSizing(bundle: Bundle?): LinuxWindowSizing = LinuxWindowSizing(

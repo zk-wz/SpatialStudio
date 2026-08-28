@@ -1030,6 +1030,63 @@
   cross compile 在前述 L1 两次修复后均通过；host 直接 `cargo test -p host-renderer`
   仍受既有 `ndk-sys` Android-only 限制，未伪装为 host 单测已执行。
 
+### 视频窗口任意比例缩放补证（2026-08-28）
+
+#### 失败现象、排查路径与修复
+
+- 用户保留的旧播放器现场为 3400×829 WindowContainer，源视频为 1920×1080；旧
+  `MediaPlayerActivity` 同时使用全窗 `MATCH_PARENT` 和
+  `SurfaceHolder.setFixedSize(1920, 1080)`。因此 PICO 把固定 16:9 buffer 填入约 4.10:1
+  的 Surface，横向与纵向缩放系数分别约 1.771 和 0.768，非等比形变不是视频源的正常
+  行为。
+- 修复移除固定 buffer，改为 `setSizeFromLayout()`；新增按媒体元数据计算的 fit-center
+  Surface 容器，在每次 WindowContainer relayout 后重新测量并居中 Surface，窗口剩余
+  区域保持黑色。播放器窗口仍允许桌面式任意长宽比，而画面不裁切、不改变像素比例。
+- Debug receiver 增加定向播放器 resize，并允许 capture/control/recreate/close 显式携带
+  稳定 `window_id`；抓帧尺寸跟随实际 fit 后 Surface，超过 1920×1080 诊断上限时只做
+  等比缩小。纯逻辑测试固定覆盖 3400×829 横窗、900×1500 竖窗、9:16 源和元数据尚未
+  到达的安全默认值。
+
+#### 已验证
+
+- Debug APK 以 `adb install -r` 覆盖安装成功，未卸载、未清 app data；rootfs 版本
+  `20260815` 和 Linux home 均保留。安装后设备意外重启一次，user 0 恢复为
+  `RUNNING_UNLOCKED` 后私有存储与测试视频仍在。为重新建立 PICO 空间会话只显式启动
+  一次 `LaunchActivity`，没有 monkey 或反复启动资源库；全部测试结束后已关闭视频并
+  force-stop 应用，资源库不再驻留。
+- 1920×1080 AVC 源在初始 1920×1080 窗口中 Surface 为 1920×1080；请求重现现场尺寸
+  3400×829 后，Android task bounds 精确变为 3400×829，Surface 精确变为 1474×829，
+  即保持 16:9 并在两侧留黑。暂停态 PixelCopy 为 1474×829，实际帧/reference 的亮度
+  相关度 0.999743、RGB MAE 8.562，`contentPass=true`、`referencePass=true`；目检测试帧
+  中树木、石块与地平线没有横向拉宽。
+- 新增固定 SHA-256
+  `d68b79a2e54f6308b3f9dc7656b71f6daa8cdc2b43ab7bdc9ea2a4d5ba36070d` 的 720×1280 AVC
+  竖屏样本。它在 1920×1080 横窗中得到 608×1080 Surface；窗口改为 900×1500 后 task
+  bounds 精确为 900×1500、Surface 为 844×1500。两种比例均为 9:16；暂停态诊断按上限
+  等比抓取 608×1080，实际帧/reference 相关度 0.999682、RGB MAE 11.455，目检地球轮廓
+  没有压扁或拉长。
+- `:spatial-window-host:testDebugUnitTest` 全模块通过；覆盖安装前的 Debug assemble 通过
+  195 tasks，JNI export 27/27。最终源码又通过不触碰现有脏 submodule 的等价完整 Gate：
+  Rust format/host tests 通过（73 passed、1 ignored），Gradle clean/assemble/test/模块边界
+  502 tasks 通过，AArch64 JNI export 27/27；最终 APK 再次 `adb install -r` 成功，
+  `lastUpdateTime=2026-08-28 17:34:32`，系统未重启、应用未启动。
+
+#### 未证明 / 产品边界
+
+- PICO Shared Space 不进入 Android `screencap`，应用也没有 SurfaceFlinger dump 权限；
+  因此自动证据组合为 Android task bounds、真实 Surface 尺寸和 Surface PixelCopy，不能
+  宣称已取得包含 PICO 最终空间合成与黑边的整窗截图。最终物理观感、拖拽手感和黑边宽度
+  仍需用户在头显中目视确认。
+- 本轮没有安装或运行 Release，也没有重跑会创建多组窗口的完整 `--full` smoke，以免再次
+  干扰用户；固定 Linux 子窗拒绝 resize、图片和 Calc 任意比例重排仍沿用本节前述真机证据。
+
+#### 清理与保留
+
+- 横屏与竖屏播放器窗口均已关闭，应用已 force-stop；设备 PixelCopy cache 已删除，宿主
+  检查副本位于 gitignored 的 `tmp/media-aspect-20260828/`。竖屏样本保留于 gitignored 的
+  `downloads/video/`、`test-cases/videos/` 和设备 Linux home，便于复测；未清 rootfs、
+  Linux home 或应用数据，最终确认 `rootfs-state.json` 仍为 `READY/20260815`。
+
 ### 未证明 / 产品边界
 
 - 上述截图来自 Linux Surface 的 PixelCopy，证明源 buffer→PICO Surface 前的实际像素；

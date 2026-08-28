@@ -178,6 +178,9 @@ class SpatialWindowHost(
     fun recreateMediaSurface(windowId: WindowId, requestId: String): Boolean =
         mediaControls[windowId]?.recreateSurface(requestId) ?: false
 
+    fun resizeMediaPlayer(windowId: WindowId, width: Int, height: Int): Boolean =
+        mediaControls[windowId]?.resizeWindow(width, height) ?: false
+
     /** Requests PICO to restore an existing tagged container without reopening its guest window. */
     fun restoreWindow(windowId: WindowId): Boolean {
         val record = registry.windows.value[windowId]

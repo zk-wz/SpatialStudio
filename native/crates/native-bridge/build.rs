@@ -17,6 +17,5 @@ fn main() {
         let lib_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tools/xkbcommon-android/lib");
         println!("cargo:rustc-link-search=native={}", lib_dir.display());
-
     }
 }
