@@ -274,6 +274,10 @@
   glmark2/vkmark 固定 1920×1080 FIFO 三场景均为 20 分。正式 `standard`/`soak` 与
   头显目视仍未证明。Linux 全量 Debug 445 tasks 和升级后 Phase 6 smoke 均通过。
 
+- **统一本机配置（2026-08-29）**：ADB 的 local/Windows 模式、Windows adb/X Server
+  路径与启动策略、设备序列号、本地模拟器 APK 和设备等待时间集中到被 Git 忽略的
+  `spatialstudio.local.toml`；Git 只分发参考 TOML。所有设备入口继续经过统一包装器，
+  不再接受散落的端口/Windows 路径环境变量。
 - **WSL NAT 主机构建与设备入口（2026-08-29）**：`bootstrap-linux.sh` 在项目内
   准备 Linux SDK/NDK、Rust/Zig/Meson 与 Arch PRoot 构建域；Gradle 资产生产和真机
   install/smoke/bench 已统一为 Bash/Python + Linux adb，不再依赖 PowerShell。设备入口

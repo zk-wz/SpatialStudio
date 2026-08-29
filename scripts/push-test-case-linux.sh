@@ -4,7 +4,10 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DATASET_DIR="$REPO_DIR/test-cases"
 ADB="$REPO_DIR/scripts/adb-linux.sh"
+# shellcheck disable=SC1091
+source "$REPO_DIR/scripts/lib/project-config.sh"
 PKG='com.zkwz.spatialstudio'
+SERIAL="$(project_config_get device.serial)"
 INPUT_PATH="${1:-${LOCAL_PATH:-}}"
 DRY_RUN=0
 
@@ -63,7 +66,7 @@ mkdir -p "$REPO_DIR/tmp"
 local_archive="$(mktemp "$REPO_DIR/tmp/test-case-transfer.XXXXXX.tar")"
 remote_archive="/data/local/tmp/spatial-test-case-$PPID-$$.tar"
 serial_args=()
-if [[ -n "${SERIAL:-}" ]]; then
+if [[ -n "$SERIAL" ]]; then
   serial_args=(-s "$SERIAL")
 fi
 

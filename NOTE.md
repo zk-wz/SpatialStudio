@@ -1,20 +1,22 @@
 # SpatialStudio 测试应用启动 Note
 
 以下命令全部在 **WSL2/Linux Bash** 中执行，适用于已安装的 **Debug APK**。
-先连接头显、开启 USB 调试，并执行一次公共环境配置：
+首次使用先按 [README.md](README.md) 从参考文件复制并编辑
+`spatialstudio.local.toml`。连接头显、开启 USB 调试，然后执行公共变量初始化：
 
 ```bash
 export ADB="$PWD/scripts/adb-linux.sh"
-export SERIAL='PB331XPGL6150039G'
+export SERIAL="$(./scripts/config-linux.sh get device.serial)"
 export PKG='com.zkwz.spatialstudio'
 export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 
 "$ADB" devices -l
 ```
 
-首先通过上面的代码判断能否成功adb访问到设备，如果没有输出设备条目则需要根据自己的环境配置修改"$PWD/scripts/adb-linux.sh"脚本。
-
-
+如果没有设备条目，运行 `./scripts/config-linux.sh validate`，再检查
+`spatialstudio.local.toml` 中的 `adb.mode`、ADB 路径、host/port 和 `device.serial`；不要修改
+`scripts/adb-linux.sh`。下文直接使用 `-s "$SERIAL"`，因此执行这些直接 adb 命令前应在
+config 中填写设备序列号。
 
 拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
 
@@ -28,7 +30,6 @@ APK 的初始 Linux 软件集只包含 foot、开发工具与基础运行时。
 安装到已连接设备的 Debug APK 持久 Linux rootfs（仅需首次部署时执行）：
 
 ```bash
-export SERIAL='PB331XPGL6150039G'
 ./scripts/provision-test-apps-linux.sh device
 ```
 
@@ -91,7 +92,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 复制并使用原生 Wayland `imv` 打开测试图片：
 
 ```bash
-export LOCAL_PATH='test-cases/images/checker-gradient.png'
+export LOCAL_PATH='test-cases/images/real/landscape-gosaikunda-snow.jpg'
 ./scripts/push-test-case-linux.sh "$LOCAL_PATH"
 export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 ./scripts/launch-guest-app-linux.sh /usr/bin/imv "$FILE_PATH"
@@ -105,10 +106,10 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash
 ```
 
-复制并编辑 PNG 测试图片：
+复制并编辑测试图片：
 
 ```bash
-export LOCAL_PATH='test-cases/images/checker-gradient.png'
+export LOCAL_PATH='test-cases/images/real/portrait-mountain-road.jpg'
 ./scripts/push-test-case-linux.sh "$LOCAL_PATH"
 export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash "$FILE_PATH"
@@ -136,6 +137,10 @@ CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、Jav
 
 Thunar 当前保证 Linux home/rootfs 内的基础文件操作；未安装 `gvfs`/`tumbler`，因此不承诺
 回收站、远程文件系统、可移动设备挂载或缩略图服务。
+
+当前不要把 Thunar 当作其它 GUI 应用的生命周期 owner：从文件管理器的关联菜单启动文档
+后再关闭 Thunar，子应用可能随其临时 D-Bus/启动作用域一起退出。需要独立保留窗口时，使用
+本 Note 对应的 `launch-guest-app-linux.sh` 命令直接启动目标应用。
 
 ## Mousepad 文本编辑器
 

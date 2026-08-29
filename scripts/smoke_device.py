@@ -431,7 +431,6 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Debug")
     parser.add_argument("--serial", default="")
-    parser.add_argument("--adb-server-port", type=int, default=0)
     parser.add_argument("--allow-data-reset", action="store_true")
     parser.add_argument(
         "--full",
@@ -456,8 +455,8 @@ def main() -> int:
                 "APK 包含离线 guest-base",
                 "assets/guest-base.tar.zst" in archive.namelist(),
             )
-        adb = Adb.connect(serial=args.serial, port=args.adb_server_port)
-        report.note(f"设备 {adb.serial} / adb-port={adb.port}")
+        adb = Adb.connect(serial=args.serial)
+        report.note(f"设备 {adb.serial} / adb 由 spatialstudio.local.toml 配置")
         reset = install_and_launch(
             adb,
             args.configuration,

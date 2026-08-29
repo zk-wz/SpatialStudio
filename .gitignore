@@ -21,6 +21,9 @@ local.properties
 **/keystore/
 **/keystore.properties
 
+# --- 本机运行配置；只上传 spatialstudio.local.example.toml ---
+/spatialstudio.local.toml
+
 # --- docs/ 全量上传，不要在此排除 ---
 
 # --- 上游：git 仓库走 submodule；tarball / 构建缓存仍忽略 ---

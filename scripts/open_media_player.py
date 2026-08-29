@@ -16,6 +16,7 @@ from lib.device_common import (
     kotlin_log,
     wait_until,
 )
+from lib.project_config import ConfigError, load_config
 
 
 ACTION = f"{PACKAGE}.action.service.OPEN_MEDIA_PLAYER"
@@ -39,21 +40,28 @@ def main() -> int:
     parser.add_argument("media_path")
     parser.add_argument("title", nargs="?", default=None)
     parser.add_argument("--serial", default="")
-    parser.add_argument("--adb-server-port", type=int, default=0)
-    parser.add_argument("--wait-for-device", type=int, default=30)
-    parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--wait-for-device", type=int, default=None)
+    parser.add_argument("--timeout", type=int, default=None)
     args = parser.parse_args()
+    try:
+        config = load_config()
+    except ConfigError as error:
+        raise DeviceError(str(error)) from error
+    timeout = (
+        args.timeout
+        if args.timeout is not None
+        else int(config.get("timeouts.media_open_seconds"))
+    )
 
     if not valid_media_path(args.media_path):
         raise DeviceError("media_path 必须是无路径穿越的 linux/home/ 相对路径")
     if args.title is not None and (len(args.title) > 160 or "\n" in args.title or "\r" in args.title):
         raise DeviceError("title 必须不超过 160 字符且不能包含换行")
-    if args.timeout < 1:
+    if timeout < 1:
         raise DeviceError("--timeout 必须是正整数")
 
     adb = Adb.connect(
         serial=args.serial,
-        port=args.adb_server_port,
         wait_seconds=args.wait_for_device,
     )
     package_dump = adb.package_dump()
@@ -94,10 +102,10 @@ def main() -> int:
                 result = event
         return result
 
-    playing = wait_until(latest_state, args.timeout, 0.5)
+    playing = wait_until(latest_state, timeout, 0.5)
     if playing is None:
         raise DeviceError(
-            f"{args.timeout} 秒内没有观察到本次媒体进入 PLAYING；"
+            f"{timeout} 秒内没有观察到本次媒体进入 PLAYING；"
             "Service 接收结果本身不算播放器成功"
         )
     fields = playing.get("fields", {})

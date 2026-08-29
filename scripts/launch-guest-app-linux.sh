@@ -3,36 +3,35 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+# shellcheck disable=SC1091
+source "$SCRIPT_DIR/lib/project-config.sh"
 
 usage() {
     cat <<'EOF'
 用法：
-  SERIAL=<adb-serial> ./scripts/launch-guest-app-linux.sh <guest-program> [arg...]
+  ./scripts/launch-guest-app-linux.sh <guest-program> [arg...]
 
 通过 Debug APK 的显式 RuntimeProbeService 以结构化 argv 启动 Linux GUI 应用，
 并等待一个新的 PICO Linux WindowContainer。不会发送 manifest broadcast。
 
-环境变量：
-  ADB                    adb 入口，默认 scripts/adb-linux.sh
-  PKG                    Android 包名，默认 com.zkwz.spatialstudio
-  GUEST_LAUNCH_TIMEOUT   等待新窗口的秒数，默认 30
+设备、ADB 模式与超时读取根目录 spatialstudio.local.toml；Android applicationId 固定为
+com.zkwz.spatialstudio。
 EOF
 }
 
 [[ $# -ge 1 ]] || { usage >&2; exit 64; }
 [[ "${1:-}" != "-h" && "${1:-}" != "--help" ]] || { usage; exit 0; }
 
-ADB="${ADB:-$SCRIPT_DIR/adb-linux.sh}"
-SERIAL="${SERIAL:-}"
-PKG="${PKG:-com.zkwz.spatialstudio}"
-TIMEOUT_SECONDS="${GUEST_LAUNCH_TIMEOUT:-30}"
+ADB="$SCRIPT_DIR/adb-linux.sh"
+SERIAL="$(project_config_get device.serial)"
+PKG="com.zkwz.spatialstudio"
+TIMEOUT_SECONDS="$(project_config_get timeouts.guest_launch_seconds)"
 RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 ACTION="$PKG.action.service.LAUNCH_ARGV"
 
-[[ -n "$SERIAL" ]] || { echo "错误：请先 export SERIAL=<adb-serial>" >&2; exit 64; }
 [[ -x "$ADB" ]] || { echo "错误：ADB 入口不存在或不可执行：$ADB" >&2; exit 66; }
 [[ "$TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || {
-    echo "错误：GUEST_LAUNCH_TIMEOUT 必须是正整数" >&2
+    echo "错误：config 的 timeouts.guest_launch_seconds 必须是正整数" >&2
     exit 64
 }
 
@@ -71,7 +70,11 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # 先监听、再发 startservice，并只检查监听建立后的新日志，避免把历史窗口误判为本次成功。
-"$ADB" -s "$SERIAL" logcat -v brief -T 1 -s SpatialDesktop:I '*:S' >"$launch_log" 2>&1 &
+serial_args=()
+if [[ -n "$SERIAL" ]]; then
+    serial_args=(-s "$SERIAL")
+fi
+"$ADB" "${serial_args[@]}" logcat -v brief -T 1 -s SpatialDesktop:I '*:S' >"$launch_log" 2>&1 &
 logcat_pid=$!
 sleep 1
 kill -0 "$logcat_pid" 2>/dev/null || {
@@ -82,7 +85,7 @@ first_new_line=$(( $(wc -l < "$launch_log") + 1 ))
 
 printf -v remote_command 'am startservice -n %q -a %q --esa argv %q' \
     "$RUNTIME_SERVICE" "$ACTION" "$argv_csv"
-"$ADB" -s "$SERIAL" shell "$remote_command"
+"$ADB" "${serial_args[@]}" shell "$remote_command"
 
 deadline=$((SECONDS + TIMEOUT_SECONDS))
 while (( SECONDS < deadline )); do
@@ -98,7 +101,7 @@ while (( SECONDS < deadline )); do
         if grep -q 'guest_cmd_exit fields=.*exitCode=127' <<<"$new_log"; then
             echo "检测到 exitCode=127：guest 可执行文件或解释器不存在。" >&2
             echo "若目标是 Note 中的 mpv/imv/LibreOffice/Chromium，请先执行：" >&2
-            echo "  SERIAL=$SERIAL ./scripts/provision-test-apps-linux.sh device" >&2
+            echo "  ./scripts/provision-test-apps-linux.sh device" >&2
         fi
         echo "完整日志：$launch_log" >&2
         exit 70

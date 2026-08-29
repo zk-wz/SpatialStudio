@@ -93,8 +93,10 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 Bubblewrap 0.11.1；它只为项目内 Arch Weston 建立临时 mount namespace，不修改 guest
 镜像。Weston 版本和包/二进制 SHA 固定在 `versions/manifest.json`，通过
 `scripts/bootstrap-local-emulator-gui-linux.sh` 安装到 `tools/arch-host/`。
-GUI 启动只读取 WSL 的标准 `DISPLAY`，不定义项目私有显示变量；在同一 shell 中运行
-`xclock` 能通过 XLaunch 出现窗口，才视为 X11 前置条件成立。
+GUI 启动通过根目录 `spatialstudio.local.toml` 的 `[windows.xserver]` 读取显示策略。
+`display="inherit"` 复用 WSL 标准 `DISPLAY`；不可达时默认明确失败，只有
+`auto_start=true` 才执行配置的 X Server 与参数。`xserver-linux.sh ensure` 的可达性检查
+通过后，才视为 X11 前置条件成立。
 APK 资产只由 `scripts/local-emulator-linux.sh import-apk [APK]` 显式导入；日常 `gui`
 只启动 `tmp/benchmark-emulator/` 中已有的持久 rootfs/home，不读取 APK。再次导入会在
 新镜像验证成功后替换 rootfs/home，但不删除仓库的 `test-cases/` 共享目录。
@@ -127,13 +129,14 @@ NDK 使用 side-by-side 目录，Gradle 中显式固定 `ndkVersion`。官方参
 1. Android Studio 2025.1.x + PICO Spatial Plugin 的代码提示和可视化调试；
 2. Android licenses 由 `bootstrap-linux.sh` 调用项目内 `sdkmanager` 管理；
 3. 真机 install/smoke/bench 从 WSL 发起，使用仓库内 Bash/Python 入口和 Linux
-   adb 客户端。USB 由 Windows 持有，`scripts/adb-linux.sh` 自动解析 WSL 默认路由中的
-   Windows host 地址，并在需要时以 `C:/Tools/platform-tools/adb.exe -a` 启动 USB
-   daemon；所有 Python 设备入口也统一经过该包装器。
+   adb 客户端。ADB 模式、路径、host/port 与设备序列号统一读取根目录
+   `spatialstudio.local.toml`；`windows` 模式可自动解析 WSL 默认路由并按配置启动 USB
+   daemon，`local` 模式则直接连接 WSL/Linux server。所有 Python 设备入口也统一经过
+   该包装器。
 
 WSL NAT 访问 Windows 服务不能使用 `127.0.0.1`。ADB server 默认只监听 Windows
-loopback，因此包装器会在旧 server 对 WSL 不可达时将其重启为 NAT 可达监听，然后由
-Linux adb 以 `-H <Windows-host> -P 5037` 访问。当前环境实际解析为
+loopback，因此在配置允许时，包装器会把不可达的旧 server 重启为 NAT 可达监听，然后由
+Linux adb 以配置的 host/port 访问。`adb.server_host="auto"` 时，当前环境实际解析为
 `172.23.64.1`（WSL 子网 `172.23.64.0/20`），地址每次创建 WSL 网络后都可能变化，不能
 硬编码。
 

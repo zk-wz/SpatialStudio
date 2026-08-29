@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Validated reader for the repository-local SpatialStudio configuration."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import sys
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, NoReturn
+
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_CONFIG = REPO_ROOT / "spatialstudio.local.toml"
+EXAMPLE_CONFIG = REPO_ROOT / "spatialstudio.local.example.toml"
+CONFIG_ENV = "SPATIALSTUDIO_CONFIG_PATH"
+
+
+class ConfigError(RuntimeError):
+    """The local config is missing, malformed, or violates the schema."""
+
+
+def _fail(message: str) -> NoReturn:
+    raise ConfigError(message)
+
+
+def _lookup(data: dict[str, Any], dotted_key: str) -> Any:
+    current: Any = data
+    for part in dotted_key.split("."):
+        if not isinstance(current, dict) or part not in current:
+            _fail(f"配置缺少字段：{dotted_key}")
+        current = current[part]
+    return current
+
+
+def _require_type(data: dict[str, Any], key: str, expected: type) -> Any:
+    value = _lookup(data, key)
+    if type(value) is not expected:
+        _fail(f"配置字段 {key} 必须是 {expected.__name__}")
+    return value
+
+
+def _require_text(data: dict[str, Any], key: str, *, allow_empty: bool = False) -> str:
+    value = _require_type(data, key, str)
+    if not allow_empty and not value:
+        _fail(f"配置字段 {key} 不能为空")
+    if "\x00" in value or "\n" in value or "\r" in value:
+        _fail(f"配置字段 {key} 不能包含 NUL 或换行")
+    return value
+
+
+def _require_positive_int(data: dict[str, Any], key: str, *, maximum: int) -> int:
+    value = _require_type(data, key, int)
+    if value < 1 or value > maximum:
+        _fail(f"配置字段 {key} 必须在 1..{maximum} 范围内")
+    return value
+
+
+def _resolve_path(value: str) -> Path:
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        path = REPO_ROOT / path
+    return path.resolve(strict=False)
+
+
+@dataclass(frozen=True)
+class ProjectConfig:
+    path: Path
+    data: dict[str, Any]
+
+    def get(self, dotted_key: str) -> Any:
+        return _lookup(self.data, dotted_key)
+
+    def path_value(self, dotted_key: str) -> Path:
+        return _resolve_path(_require_text(self.data, dotted_key))
+
+    @property
+    def default_serial(self) -> str:
+        return _require_text(self.data, "device.serial", allow_empty=True)
+
+
+def config_path(explicit: str | Path | None = None) -> Path:
+    if explicit is not None:
+        return Path(explicit).expanduser().resolve(strict=False)
+    override = os.environ.get(CONFIG_ENV, "")
+    if override:
+        return Path(override).expanduser().resolve(strict=False)
+    return DEFAULT_CONFIG
+
+
+def load_config(explicit: str | Path | None = None) -> ProjectConfig:
+    path = config_path(explicit)
+    if not path.is_file():
+        _fail(
+            f"本机配置不存在：{path}\n"
+            f"请先执行：cp {EXAMPLE_CONFIG.name} {DEFAULT_CONFIG.name}，然后编辑本机配置。"
+        )
+    try:
+        with path.open("rb") as stream:
+            data = tomllib.load(stream)
+    except (OSError, tomllib.TOMLDecodeError) as error:
+        _fail(f"无法读取本机配置 {path}：{error}")
+    if not isinstance(data, dict):
+        _fail("本机配置根节点必须是 TOML table")
+    validate_data(data)
+    return ProjectConfig(path=path, data=data)
+
+
+def validate_data(data: dict[str, Any]) -> None:
+    if _require_type(data, "schema_version", int) != 1:
+        _fail("仅支持 schema_version = 1")
+
+    serial = _require_text(data, "device.serial", allow_empty=True)
+    if serial and re.search(r"\s", serial):
+        _fail("device.serial 不能包含空白字符")
+    mode = _require_text(data, "adb.mode")
+    if mode not in {"local", "windows"}:
+        _fail("adb.mode 只能是 local 或 windows")
+    _require_text(data, "adb.linux_executable")
+    _require_positive_int(data, "adb.server_port", maximum=65535)
+    host = _require_text(data, "adb.server_host")
+    if re.search(r"\s", host):
+        _fail("adb.server_host 不能包含空白字符")
+    _require_text(data, "adb.windows_executable")
+    _require_type(data, "adb.windows_auto_start", bool)
+    _require_type(data, "adb.windows_restart_if_unreachable", bool)
+
+    _require_type(data, "windows.xserver.auto_start", bool)
+    _require_text(data, "windows.xserver.executable")
+    arguments = _require_type(data, "windows.xserver.arguments", list)
+    for index, argument in enumerate(arguments):
+        if type(argument) is not str or "\x00" in argument or "\n" in argument or "\r" in argument:
+            _fail(f"windows.xserver.arguments[{index}] 必须是无换行字符串")
+    _require_text(data, "windows.xserver.display")
+    _require_positive_int(data, "windows.xserver.startup_wait_seconds", maximum=120)
+
+    _require_text(data, "local_emulator.apk")
+    _require_positive_int(data, "timeouts.device_wait_seconds", maximum=3600)
+    _require_positive_int(data, "timeouts.guest_launch_seconds", maximum=3600)
+    _require_positive_int(data, "timeouts.media_open_seconds", maximum=3600)
+
+
+def _format_scalar(value: Any) -> str:
+    if type(value) is bool:
+        return "true" if value else "false"
+    if type(value) in {str, int}:
+        return str(value)
+    _fail("get 只支持 string/int/bool 字段")
+
+
+def _print_adb_values(config: ProjectConfig) -> None:
+    keys = (
+        "adb.mode",
+        "adb.linux_executable",
+        "adb.server_host",
+        "adb.server_port",
+        "adb.windows_executable",
+        "adb.windows_auto_start",
+        "adb.windows_restart_if_unreachable",
+    )
+    for key in keys:
+        value = str(config.path_value(key)) if key.endswith("executable") else config.get(key)
+        print(_format_scalar(value))
+
+
+def _print_xserver_values(config: ProjectConfig) -> None:
+    values = (
+        config.get("windows.xserver.auto_start"),
+        str(config.path_value("windows.xserver.executable")),
+        config.get("windows.xserver.display"),
+        config.get("windows.xserver.startup_wait_seconds"),
+    )
+    for value in values:
+        print(_format_scalar(value))
+    for argument in config.get("windows.xserver.arguments"):
+        print(argument)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", help="显式选择本机 TOML；主要供测试和迁移使用")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    subparsers.add_parser("validate", help="校验本机配置")
+    get_parser = subparsers.add_parser("get", help="读取一个 scalar 字段")
+    get_parser.add_argument("key")
+    path_parser = subparsers.add_parser("path", help="读取并解析一个路径字段")
+    path_parser.add_argument("key")
+    subparsers.add_parser("show", help="输出规范化 JSON（不含额外隐式值）")
+    subparsers.add_parser("adb-values", help=argparse.SUPPRESS)
+    subparsers.add_parser("xserver-values", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+    try:
+        config = load_config(args.config)
+        if args.command == "validate":
+            print(f"CONFIG OK: {config.path}")
+        elif args.command == "get":
+            print(_format_scalar(config.get(args.key)))
+        elif args.command == "path":
+            print(config.path_value(args.key))
+        elif args.command == "show":
+            print(json.dumps(config.data, ensure_ascii=False, indent=2, sort_keys=True))
+        elif args.command == "adb-values":
+            _print_adb_values(config)
+        elif args.command == "xserver-values":
+            _print_xserver_values(config)
+        return 0
+    except ConfigError as error:
+        print(f"配置错误：{error}", file=sys.stderr)
+        return 78
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

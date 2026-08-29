@@ -116,8 +116,7 @@ def system_metric(line: str, key: str, fallback: int = -1) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wait-for-device", type=int, default=30)
-    parser.add_argument("--adb-server-port", type=int, default=0)
+    parser.add_argument("--wait-for-device", type=int, default=None)
     parser.add_argument("--steady-seconds", type=int, default=60)
     parser.add_argument("--skip-install", action="store_true")
     parser.add_argument("--skip-linux-coexistence", action="store_true")
@@ -169,12 +168,11 @@ def main() -> int:
     try:
         adb = Adb.connect(
             serial=args.serial,
-            port=args.adb_server_port,
             wait_seconds=args.wait_for_device,
         )
         model = adb.shell("getprop ro.product.model")
         build = adb.shell("getprop ro.build.display.id")
-        report.note(f"Device: {adb.serial} / {model} / {build} / adb-port={adb.port}")
+        report.note(f"Device: {adb.serial} / {model} / {build} / adb 由 spatialstudio.local.toml 配置")
         data_reset = False
         if not args.skip_install:
             data_reset = adb.install_apk(apk_path("Debug"), allow_data_reset=True)

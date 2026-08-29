@@ -4,10 +4,17 @@
 
 - 所有构建、安装、smoke、bench 和设备操作均从 WSL2/Linux Bash 发起。
 - 正式入口不得调用 `powershell.exe`、`pwsh.exe`、`cmd.exe` 或使用 Windows 路径转换。
-- 默认网络基线是 WSL2 NAT。设备 USB 归 Windows，`scripts/adb-linux.sh` 必要时从 WSL
-  启动 `C:/Tools/platform-tools/adb.exe -a` 作为无界面 USB daemon；项目内 Linux adb
-  client 通过默认路由的 Windows host 地址和 `-H/-P` 访问它。Windows 防火墙只允许
-  WSL NAT 子网访问 `adb.exe` 的 TCP 5037，不得向任意远端开放。
+- 所有本机差异只写入被 Git 忽略的根目录 `spatialstudio.local.toml`；首次使用从
+  `spatialstudio.local.example.toml` 复制。脚本只通过 `lib/project_config.py` 读取并校验
+  TOML，禁止 `source` 配置、重新引入散落的 `SPATIAL_*` 路径/端口环境变量或在正式入口
+  硬编码 `/mnt/*`、Windows 工具位置和设备序列号。
+- `adb.mode=local` 时由项目内 Linux adb 直接持有传输；`adb.mode=windows` 时设备 USB
+  归 Windows，`scripts/adb-linux.sh` 可按配置启动 Windows adb 无界面 daemon，Linux
+  client 再通过配置的 host/port 访问。`server_host=auto` 才解析 WSL 默认路由。Windows
+  防火墙只允许 WSL NAT 子网访问配置端口，不得向任意远端开放。
+- Windows X Server 是本地模拟器唯一另一项可执行 Windows 工具。只有
+  `windows.xserver.auto_start=true` 时 `xserver-linux.sh` 才能直接执行配置中的程序和参数；
+  其它 Windows 工具必须先扩展配置 schema、校验与文档，禁止绕过配置直接调用。
 - 后台环境的 PATH 不可信；入口先加载 `tools/activate-host.sh`，Python 公共层优先解析
   `scripts/adb-linux.sh`，禁止绕过包装器复制 Windows host/端口探测。
 
@@ -48,6 +55,11 @@
   `gui-shell`/`gui-exec` 从其它 WSL 终端绑定正在运行的 Wayland socket，不创建新 compositor。
   本地额外软件只通过显式 `install-packages` 完整签名 `Syu` 安装；不得留下只有包装器、
   没有真实可执行文件却在 Note 中声称可用的命令。
+- `config-linux.sh validate|get|path|show`：本机 TOML 的公开校验/只读接口；相对路径始终
+  以仓库根目录解析。`test_project_config.py` 覆盖参考配置、非法配置、缺失配置提示及
+  local ADB 路由，必须保持在宿主构建 Gate 内。
+- `xserver-linux.sh ensure`：只为本地 GUI 模拟器复用或按配置启动 Windows X Server，
+  成功时 stdout 只能输出最终 `DISPLAY`，诊断写 stderr。
 - `provision-test-apps-linux.sh local|device`：显式、一次性安装 mpv、imv、LibreOffice、Chromium、Thunar、Mousepad、GIMP
   及测试兼容包装器；重复运行必须先核验包/二进制/marker 并幂等跳过。device 模式只走
   Debug `RuntimeProbeService` 的固定 root argv，不启动 Activity、不发送广播、不创建窗口；

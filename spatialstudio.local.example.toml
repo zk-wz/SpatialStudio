@@ -1,0 +1,48 @@
+# SpatialStudio 本机配置参考。
+#
+# 首次使用：
+#   cp spatialstudio.local.example.toml spatialstudio.local.toml
+# 然后编辑 spatialstudio.local.toml，并运行：
+#   ./scripts/config-linux.sh validate
+#
+# spatialstudio.local.toml 已被 .gitignore 排除；本参考文件随 Git 分发。
+
+schema_version = 1
+
+[device]
+# 只有一台设备时可以留空；NOTE.md 中的直接 adb 命令要求填写。
+serial = ""
+
+[adb]
+# local：USB 已附加到 WSL/Linux，直接使用 Linux adb server。
+# windows：USB 由 Windows 持有，Linux adb client 连接 Windows adb server。
+mode = "windows"
+
+# 相对路径以仓库根目录为基准，也可以填写 Linux 绝对路径。
+linux_executable = "tools/android-sdk/platform-tools/adb"
+server_port = 5037
+
+# windows 模式：auto 表示从 WSL 默认路由解析 Windows host；也可填写固定地址。
+server_host = "auto"
+# 必须填写 WSL 可执行的路径格式，不填写 C:\\... 格式。
+windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"
+windows_auto_start = true
+windows_restart_if_unreachable = true
+
+[windows.xserver]
+# local-emulator 的 x11 GUI 使用。默认复用已经启动且 DISPLAY 可达的 X Server。
+# auto_start=true 时，项目才会执行 executable + arguments。
+auto_start = false
+executable = "/mnt/c/Program Files/VcXsrv/xlaunch.exe"
+arguments = []
+# inherit：使用当前 shell 的 DISPLAY；auto：WSL 默认网关 + :0.0；也可直接写 :0。
+display = "inherit"
+startup_wait_seconds = 5
+
+[local_emulator]
+apk = "SpatialStudio/app/build/outputs/apk/debug/app-debug.apk"
+
+[timeouts]
+device_wait_seconds = 30
+guest_launch_seconds = 30
+media_open_seconds = 30

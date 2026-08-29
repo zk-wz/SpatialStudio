@@ -1,5 +1,9 @@
 # SpatialStudio 测试集 Note
 
+本文件只管理数据集。首次使用项目仍应先按 [README.md](README.md) 复制并校验本机 config；
+单纯初始化/打包数据集不访问设备，但 `push-test-case-linux.sh` 会从 config 读取 ADB 与默认
+设备。
+
 初始化测试集：
 
 ```bash

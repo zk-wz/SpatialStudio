@@ -5,6 +5,13 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 
 以下命令全部在项目根目录的 WSL2/Linux Bash 中执行。
 
+首次使用先按 [README.md](README.md) 复制并编辑 `spatialstudio.local.toml`，至少确认
+`local_emulator.apk` 与 `[windows.xserver]`，然后运行：
+
+```bash
+./scripts/config-linux.sh validate
+```
+
 ## 首次初始化
 
 拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
@@ -21,12 +28,14 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 
 ## 启动本地模拟器
 
-确认 XLaunch 可用并启动模拟器，如果 xclock 命令可在 Windows 桌面中生成时钟窗口则说明 XLaunch 可用：
+启动模拟器前会自动检查配置中的 `DISPLAY` 是否可达。默认
+`windows.xserver.auto_start=false`，需要先手动启动 X Server；如需项目自动启动，应在
+config 中填写无交互的 executable/arguments，具体格式见 [README.md](README.md)。
 
 > Windows 安装 XLaunch 的地址 `https://sourceforge.net/projects/vcxsrv/`
 
 ```bash
-xclock
+./scripts/xserver-linux.sh ensure
 ./scripts/local-emulator-linux.sh gui
 ```
 
@@ -58,7 +67,7 @@ xclock
 
 ```bash
 ./scripts/local-emulator-linux.sh gui-exec /usr/bin/imv \
-  /home/spatialdesktop/SpatialStudioTestCases/images/checker-gradient.png
+  /home/spatialdesktop/SpatialStudioTestCases/images/real/landscape-gosaikunda-snow.jpg
 ```
 
 ## LibreOffice

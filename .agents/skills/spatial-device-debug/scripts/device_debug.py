@@ -17,9 +17,9 @@ from typing import Any
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(REPO_ROOT / "scripts" / "lib"))
+sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from device_common import (  # noqa: E402
+from lib.device_common import (  # noqa: E402
     Adb,
     DeviceError,
     PACKAGE,
@@ -160,7 +160,6 @@ def inspect_png(path: Path) -> tuple[int, int, str]:
 def connect(args: argparse.Namespace) -> Adb:
     return Adb.connect(
         serial=args.serial,
-        port=args.adb_server_port,
         wait_seconds=args.wait_seconds,
     )
 
@@ -179,7 +178,7 @@ def command_preflight(args: argparse.Namespace) -> int:
     if not has_debug_provider(package):
         raise DeviceError("设备上的 APK 未暴露 Debug DeviceDebugProvider")
     snapshot = live_windows(adb)
-    print(f"设备：{adb.serial}@{adb.port}")
+    print(f"设备：{adb.serial}")
     print(f"应用 PID：{snapshot.get('pid')}；当前 Linux Surface：{len(snapshot['windows'])}")
     return 0
 
@@ -228,7 +227,7 @@ def command_capture(args: argparse.Namespace) -> int:
             )
         report = {
             "schemaVersion": 1,
-            "device": {"serial": adb.serial, "adbServerPort": adb.port},
+            "device": {"serial": adb.serial},
             "pid": snapshot.get("pid"),
             "window": target,
             "png": {
@@ -306,7 +305,6 @@ def command_collect(args: argparse.Namespace) -> int:
 def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__)
     result.add_argument("--serial", default="", help="ADB 设备序列号")
-    result.add_argument("--adb-server-port", type=int, default=0, help="Windows ADB server 端口")
     result.add_argument("--wait-seconds", type=int, default=10, help="等待设备上线秒数")
     commands = result.add_subparsers(dest="command", required=True)
     commands.add_parser("preflight", help="验证 Debug provider 和设备连接").set_defaults(

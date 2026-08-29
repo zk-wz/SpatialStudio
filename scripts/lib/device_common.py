@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+from .project_config import ConfigError, load_config
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 STUDIO_ROOT = REPO_ROOT / "SpatialStudio"
@@ -35,20 +37,14 @@ def _project_adb() -> Path | None:
     return None
 
 
-def _adb_env(port: int) -> dict[str, str]:
-    return {**os.environ, "SPATIAL_ADB_SERVER_PORT": str(port)}
-
-
 @dataclass(frozen=True)
 class Transport:
-    port: int
     serial: str
 
 
 class Adb:
     def __init__(self, executable: Path, transport: Transport):
         self.executable = executable
-        self.port = transport.port
         self.serial = transport.serial
 
     @classmethod
@@ -56,41 +52,48 @@ class Adb:
         cls,
         *,
         serial: str = "",
-        port: int = 0,
-        wait_seconds: int = 30,
+        wait_seconds: int | None = None,
     ) -> "Adb":
         executable = _project_adb()
         if executable is None:
             raise DeviceError("找不到 scripts/adb-linux.sh")
-        if port:
-            ports = (port,)
-        else:
-            ports = (5037,)
+        try:
+            config = load_config()
+        except ConfigError as error:
+            raise DeviceError(str(error)) from error
+        if not serial:
+            serial = config.default_serial
+        if wait_seconds is None:
+            wait_seconds = int(config.get("timeouts.device_wait_seconds"))
+        if wait_seconds < 1:
+            raise DeviceError("设备等待时间必须是正整数")
         deadline = time.monotonic() + wait_seconds
         while True:
             transports: list[Transport] = []
-            for candidate in ports:
-                try:
-                    result = subprocess.run(
-                        [str(executable), "devices"],
-                        text=True,
-                        capture_output=True,
-                        timeout=15,
-                        env=_adb_env(candidate),
-                    )
-                except subprocess.TimeoutExpired:
-                    continue
+            try:
+                result = subprocess.run(
+                    [str(executable), "devices"],
+                    text=True,
+                    capture_output=True,
+                    timeout=15,
+                )
+            except subprocess.TimeoutExpired:
+                result = None
+            if result is not None:
+                if result.returncode != 0:
+                    detail = result.stderr.strip() or result.stdout.strip()
+                    raise DeviceError(detail or "ADB 包装器执行失败")
                 for line in result.stdout.splitlines():
                     match = re.match(r"^(\S+)\s+device$", line.strip())
                     if match and (not serial or match.group(1) == serial):
-                        transports.append(Transport(candidate, match.group(1)))
-            unique = {(item.port, item.serial): item for item in transports}
+                        transports.append(Transport(match.group(1)))
+            unique = {item.serial: item for item in transports}
             transports = list(unique.values())
             if len(transports) == 1:
                 return cls(executable, transports[0])
             if len(transports) > 1:
-                detail = ", ".join(f"{x.serial}@{x.port}" for x in transports)
-                raise DeviceError(f"发现多个 ADB 传输：{detail}；请指定 --serial/--adb-server-port")
+                detail = ", ".join(x.serial for x in transports)
+                raise DeviceError(f"发现多个 ADB 传输：{detail}；请设置 config 的 device.serial 或指定 --serial")
             if time.monotonic() >= deadline:
                 raise DeviceError(f"{wait_seconds} 秒内没有发现 ADB 设备")
             time.sleep(2)
@@ -114,7 +117,6 @@ class Adb:
             capture_output=True,
             text=not binary,
             timeout=timeout,
-            env=_adb_env(self.port),
         )
         if check and result.returncode != 0:
             stdout = result.stdout if isinstance(result.stdout, str) else ""

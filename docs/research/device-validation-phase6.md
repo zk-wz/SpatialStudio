@@ -290,8 +290,9 @@
   **未证明 / 未解决**：当前产品第一版没有字幕、滤镜、自动 unsupported-format fallback
   或 guest 主动发起的受控 FD IPC。Surface destroy/recreate 和一个 Linux checker
   共存窗口已经真机证明，但其它高质量 PICO 窗口、多 Linux 动态窗口以及佩戴条件下
-  5 分钟以上热稳态尚未运行；复跑命令为
-  `./scripts/test-media-player-linux.sh --skip-build --adb-server-port 5038 --steady-seconds 300`，
+  5 分钟以上热稳态尚未运行；若复用当时的 PICO Connect 5038 server，应先把本机 config
+  的 `adb.server_port` 设为 `5038`，再运行
+  `./scripts/test-media-player-linux.sh --skip-build --steady-seconds 300`，
   运行期间必须佩戴头显或遮挡接近传感器。PixelCopy 证明 decoder 交给该 Android
   Surface 的源像素正确，不能越过 PICO compositor 证明头显最终 transform 后的色彩、
   清晰度、无竖线及主观声画同步；这些项目以及 Release 均留给用户目视，不能写成已验证。
@@ -2048,6 +2049,49 @@
   `./scripts/smoke-device-linux.sh --configuration Release --allow-data-reset`。Debug↔Release
   签名冲突需要卸载，会清 app data、rootfs 与 Linux home；Release smoke 只断言非
   DEBUGGABLE、无 probe receiver/provider 等静态项，不覆盖 GTK 实体滚轮或头显画面。
+
+## 主机本机配置与 ADB 入口统一（2026-08-29）
+
+### 失败现象与排查路径
+
+- 原 `adb-linux.sh` 把 Windows adb 固定为 `/mnt/c/Tools/platform-tools/adb.exe`，host/port
+  又可被多个 `SPATIAL_*` 环境变量和 Python CLI 参数分别覆盖；NOTE 还要求手工导出设备
+  序列号并提示直接改脚本。因此用户前台 `adb devices` 能看到 B3110，不同后台环境仍可能
+  走另一条 client/server/port 并误报无设备，无法从仓库配置复现。
+- 本地 GUI 同样只隐式依赖当前 `DISPLAY` 和人工 XLaunch，没有统一声明 Windows 程序路径、
+  是否允许自动启动及等待边界。全仓扫描确认正式代码没有其它 Windows executable 调用；
+  PowerShell/`cmd.exe` 仍不属于正式运行入口。
+
+### 修复
+
+- 新增 Git 跟踪的 `spatialstudio.local.example.toml` 与精确忽略的
+  `spatialstudio.local.toml`。受校验 schema 集中保存默认设备、ADB local/Windows 模式、
+  Linux/Windows client 路径、host/port、Windows server 启停策略、X Server、模拟器 APK
+  和等待时间；TOML 由 Python `tomllib` 解析，不作为 Shell 执行。
+- 所有 Bash/Python 设备入口统一经过配置和 `adb-linux.sh`，删除散落端口/Windows 路径环境
+  变量及 `--adb-server-port`；本地模拟器 GUI 通过 `xserver-linux.sh ensure` 复用或在显式
+  授权后启动配置的 X Server。参考配置、README、三个 NOTE 和环境/脚本约定同步更新。
+
+### 已验证
+
+- 宿主配置测试 5/5 通过，覆盖参考 TOML、非法 mode、缺失配置复制提示、相对路径和隔离
+  fake client 的 `local -P 5041` 路由；既有 fake-adb 测试软件部署回归通过。Shell 语法、
+  Python 编译、实际 `DISPLAY=:0` 可达性与 Git ignore/tracked 状态检查均通过。
+- 当前本机 config 使用 `adb.mode=windows`。`./scripts/adb-linux.sh devices -l` 与 Python
+  `Adb.connect()` 均通过同一入口识别 `PB331XPGL6150039G / B3110`，不再依赖调用 shell
+  预先导出的 ADB 环境变量。
+- 完整 `build-linux.sh --skip-bootstrap` 通过 Rust/JVM、505 Gradle tasks、JNI 27/27、
+  arm64/16K、APK 资产与模块边界。随后 Debug 同签名覆盖安装的默认 smoke 19.0 秒全绿，
+  报告为 `tmp/smoke-device-20260829-174754/report.md`；没有卸载或数据重置，rootfs/overlay
+  保持 `READY/20260815`，本轮未打开 Linux/PICO 测试窗口。
+
+### 未证明 / 验证边界
+
+- `adb.mode=local` 已由隔离 fake client 证明参数路由，未在本轮把 USB 从 Windows 转交 WSL
+  后做第二次真机连接；X Server 已证明当前实例可复用，没有关闭用户正在使用的 VcXsrv 去
+  触发 `auto_start=true`。这两项不影响本轮 Windows ADB 真机路径结论。
+- 本轮没有运行 Release，也没有 PICO 画面或输入改动。Release 仍由用户按本分册既有命令
+  构建/换装并跑静态 smoke；该 smoke 不验证本机 X Server，也不需要它。
 
 ## 清理
 

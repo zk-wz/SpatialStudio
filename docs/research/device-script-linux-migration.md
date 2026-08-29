@@ -45,11 +45,12 @@ client 通过默认路由解析出的 Windows host 地址访问 smart socket；W
 ./scripts/test-background-video-linux.sh --skip-build
 ```
 
-所有 Bash/Python 设备入口统一经过 `scripts/adb-linux.sh`。该包装器负责 WSL NAT host
-解析、Windows USB daemon 启动和 `-H/-P`；`scripts/lib/device_common.py` 负责
-标准 5037 设备发现、签名冲突、rootfs 恢复、轮转 JSONL、固定 hash 下载和报告。非标准
-server 端口只通过各入口的显式 `--adb-server-port` 使用，不再默认扫描旧 5038 分支。设备
-测试不得重新复制这些逻辑。
+所有 Bash/Python 设备入口统一经过 `scripts/adb-linux.sh`。本机差异集中在被 Git 忽略的
+`spatialstudio.local.toml`：`adb.mode=local` 直接使用 Linux server，`windows` 则由包装器
+负责 WSL NAT host 解析、按配置启动 Windows USB daemon 和 `-H/-P`。端口、host、Windows
+程序路径、默认设备序列号和等待时间不再由各入口参数或散落环境变量覆盖。
+`scripts/lib/device_common.py` 负责设备发现、签名冲突、rootfs 恢复、轮转 JSONL、固定 hash
+下载和报告；设备测试不得重新复制这些逻辑。
 综合 smoke 默认不创建测试窗口；只有修改 compositor/window/GPU 时才显式追加
 `--full --quick --loop-count 3`。
 
@@ -73,6 +74,6 @@ compositor/window 改动的显式回归保护，不是默认测试或已关闭�
   Windows PowerShell 或 Windows 路径转换调用。
 - 所有用户命令在 WSL Bash 中执行。
 - Windows USB daemon 必须以 `-a` 提供 NAT 可达 smart socket；普通 loopback-only
-  `start-server` 对 WSL NAT 不可见。TCP 5037 的 Windows 防火墙规则必须同时限制程序和
+  `start-server` 对 WSL NAT 不可见。配置端口的 Windows 防火墙规则必须同时限制程序和
   WSL NAT 子网。
 - 历史研究分册中的旧脚本名称可以作为当时证据保留，但不得再作为当前执行命令。

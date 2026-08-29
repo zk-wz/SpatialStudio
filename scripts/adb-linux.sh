@@ -2,10 +2,24 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ADB_PORT="${SPATIAL_ADB_SERVER_PORT:-5037}"
-ADB_HOST="${SPATIAL_ADB_SERVER_HOST:-}"
-ADB_BIN="$REPO_DIR/tools/android-sdk/platform-tools/adb"
-WINDOWS_ADB="${SPATIAL_WINDOWS_ADB:-/mnt/c/Tools/platform-tools/adb.exe}"
+CONFIG_READER="$REPO_DIR/scripts/lib/project_config.py"
+
+if adb_config_output="$(python3 "$CONFIG_READER" adb-values)"; then
+  mapfile -t ADB_CONFIG <<<"$adb_config_output"
+else
+  exit $?
+fi
+if (( ${#ADB_CONFIG[@]} != 7 )); then
+  printf '%s\n' '无法读取完整的 [adb] 本机配置。' >&2
+  exit 78
+fi
+ADB_MODE="${ADB_CONFIG[0]}"
+ADB_BIN="${ADB_CONFIG[1]}"
+ADB_HOST="${ADB_CONFIG[2]}"
+ADB_PORT="${ADB_CONFIG[3]}"
+WINDOWS_ADB="${ADB_CONFIG[4]}"
+WINDOWS_AUTO_START="${ADB_CONFIG[5]}"
+WINDOWS_RESTART="${ADB_CONFIG[6]}"
 
 if [[ ! -x "$ADB_BIN" ]]; then
   printf '%s\n' 'Linux adb 不存在；请先运行 scripts/bootstrap-linux.sh。' >&2
@@ -17,7 +31,17 @@ if [[ ! "$ADB_PORT" =~ ^[0-9]+$ ]] || ((ADB_PORT < 1 || ADB_PORT > 65535)); then
   exit 2
 fi
 
-if [[ -z "$ADB_HOST" ]]; then
+if [[ "$ADB_MODE" == local ]]; then
+  exec "$ADB_BIN" -P "$ADB_PORT" "$@"
+fi
+
+if [[ "$ADB_MODE" != windows ]]; then
+  printf '不支持的 adb.mode：%s\n' "$ADB_MODE" >&2
+  exit 78
+fi
+
+if [[ "$ADB_HOST" == auto ]]; then
+  ADB_HOST=""
   IP_BIN="$(command -v ip || true)"
   if [[ -z "$IP_BIN" ]]; then
     printf '%s\n' '找不到 ip；无法解析 WSL NAT 的 Windows host 地址。' >&2
@@ -33,7 +57,7 @@ fi
 
 if [[ -z "$ADB_HOST" ]]; then
   printf '%s\n' \
-    '无法从默认路由解析 Windows host；可设置 SPATIAL_ADB_SERVER_HOST 显式指定。' >&2
+    '无法从默认路由解析 Windows host；请编辑 spatialstudio.local.toml 的 adb.server_host。' >&2
   exit 1
 fi
 
@@ -63,9 +87,9 @@ wait_for_server() {
 # NAT 下 Windows localhost 不会映射到 WSL。Windows adb 持有 USB，项目内 Linux adb
 # 只作 client，并通过默认网关对应的 Windows host 地址访问 smart socket。
 if ! server_reachable; then
-  if [[ "$ADB_PORT" == 5037 && -x "$WINDOWS_ADB" ]]; then
+  if [[ "$WINDOWS_AUTO_START" == true && -x "$WINDOWS_ADB" ]]; then
     "$WINDOWS_ADB" -a start-server >/dev/null
-    if ! wait_for_server; then
+    if ! wait_for_server && [[ "$WINDOWS_RESTART" == true ]]; then
       # 普通 start-server 不会改变一个已存在的 loopback-only server；只在该 server
       # 对当前 WSL 不可达时重启为 NAT 可达监听。
       "$WINDOWS_ADB" kill-server >/dev/null 2>&1 || true
@@ -77,11 +101,11 @@ fi
 
 if ! server_reachable; then
   printf 'ADB server 不可达：%s:%s。\n' "$ADB_HOST" "$ADB_PORT" >&2
-  if [[ "$ADB_PORT" == 5037 ]]; then
+  if [[ "$WINDOWS_AUTO_START" == true ]]; then
     printf '%s\n' \
-      '请确认 C:/Tools/platform-tools/adb.exe 存在，并允许 Windows/Hyper-V 防火墙接收入站 TCP 5037。' >&2
+      "请检查 spatialstudio.local.toml 的 adb.windows_executable：$WINDOWS_ADB，并确认 Windows 防火墙允许 WSL 访问端口 $ADB_PORT。" >&2
   else
-    printf '%s\n' '请先在该 Windows host/port 启动可达的 ADB server。' >&2
+    printf '%s\n' 'adb.windows_auto_start=false；请先启动配置中的 Windows adb server。' >&2
   fi
   exit 1
 fi

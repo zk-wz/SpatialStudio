@@ -45,8 +45,7 @@ def find_result(adb: Adb, run_id: str):
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--wait-for-device", type=int, default=30)
-    parser.add_argument("--adb-server-port", type=int, default=0)
+    parser.add_argument("--wait-for-device", type=int, default=None)
     parser.add_argument("--scenario", choices=(*SCENARIOS, "all"), default="1080p60")
     parser.add_argument("--duration-seconds", type=int, choices=range(10, 121), default=20)
     parser.add_argument("--skip-install", action="store_true")
@@ -76,8 +75,8 @@ def main() -> int:
     adb = None
     staged: list[str] = []
     try:
-        adb = Adb.connect(serial=args.serial, port=args.adb_server_port, wait_seconds=args.wait_for_device)
-        report.note(f"Device: {adb.serial} / {adb.shell('getprop ro.product.model')} / {adb.shell('getprop ro.build.display.id')} / adb-port={adb.port}")
+        adb = Adb.connect(serial=args.serial, wait_seconds=args.wait_for_device)
+        report.note(f"Device: {adb.serial} / {adb.shell('getprop ro.product.model')} / {adb.shell('getprop ro.build.display.id')} / adb 由 spatialstudio.local.toml 配置")
         reset = False if args.skip_install else adb.install_apk(apk_path("Debug"), allow_data_reset=True)
         # The exported service is Debug-only and shell-startable. Do not launch
         # an Activity and do not synthesize HOME: on PICO, HOME opens the user's
