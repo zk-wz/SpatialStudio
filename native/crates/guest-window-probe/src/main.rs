@@ -3,7 +3,7 @@
 //! grab/dismiss and wl_subsurface z-order/damage against the host compositor.
 //!
 //! Usage: guest-window-probe <mode>
-//! Modes: orient | multi | parent | popup | subsurface
+//! Modes: orient | geometry | multi | parent | popup | subsurface
 //! Exit codes: 0 = xdg close received (clean shutdown), 1 = bad usage,
 //!             2 = protocol/connection error.
 //!
@@ -82,6 +82,7 @@ thread_local! {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mode {
     Orient,
+    Geometry,
     Multi,
     Parent,
     Popup,
@@ -147,6 +148,7 @@ struct AppState {
     popup_created: bool,
     sub1: Option<SubState>,
     sub2: Option<SubState>,
+    geometry_changed: bool,
     closed_printed: bool,
 }
 
@@ -336,6 +338,17 @@ impl AppState {
         let b = self.win_b.as_ref().is_some_and(|w| w.painted);
         match (self.mode, idx) {
             (Mode::Orient, WIndex::WinA) => println!("probe:orient:mapped"),
+            (Mode::Geometry, WIndex::WinA) => {
+                println!("probe:geometry:mapped:1600x900");
+                if !self.geometry_changed {
+                    self.geometry_changed = true;
+                    if let Some(win) = &self.win_a {
+                        win.xdg_surface.set_window_geometry(0, 0, WIDTH, HEIGHT);
+                        win.surface.commit();
+                        println!("probe:geometry:requested:1920x1080");
+                    }
+                }
+            }
             (Mode::Multi, WIndex::WinA) => println!("probe:multi:winA"),
             (Mode::Multi, WIndex::WinB) => println!("probe:multi:winB"),
             (Mode::Parent, WIndex::WinA) if b => println!("probe:parent:mapped"),
@@ -456,6 +469,7 @@ impl AppState {
         self.closed_printed = true;
         match self.mode {
             Mode::Orient => println!("probe:orient:closed"),
+            Mode::Geometry => println!("probe:geometry:closed"),
             Mode::Multi => println!("probe:multi:closed"),
             Mode::Parent => println!("probe:parent:closed"),
             Mode::Popup => println!("probe:popup:closed"),
@@ -769,11 +783,12 @@ impl AppState {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 2 {
-        eprintln!("usage: guest-window-probe <orient|multi|parent|popup|subsurface>");
+        eprintln!("usage: guest-window-probe <orient|geometry|multi|parent|popup|subsurface>");
         std::process::exit(1);
     }
     let mode = match args[1].as_str() {
         "orient" => Mode::Orient,
+        "geometry" => Mode::Geometry,
         "multi" => Mode::Multi,
         "parent" => Mode::Parent,
         "popup" => Mode::Popup,
@@ -848,6 +863,7 @@ fn main() {
         popup_created: false,
         sub1: None,
         sub2: None,
+        geometry_changed: false,
         closed_printed: false,
     };
 
@@ -862,6 +878,17 @@ fn main() {
         "probe-win-a",
     );
     state.win_a = Some(win_a);
+    if mode == Mode::Geometry {
+        // The first real buffer maps a 1600x900 visible geometry inside the
+        // fixed 1920x1080 wl_shm allocation. After map, on_win_painted grows
+        // that geometry to the full buffer without any host resize input.
+        state
+            .win_a
+            .as_ref()
+            .unwrap()
+            .xdg_surface
+            .set_window_geometry(160, 90, 1600, 900);
+    }
     if matches!(mode, Mode::Multi | Mode::Parent) {
         let win_b = AppState::new_win(
             &compositor,
@@ -1013,6 +1040,7 @@ fn main() {
         "probe:{}:exit",
         match mode {
             Mode::Orient => "orient",
+            Mode::Geometry => "geometry",
             Mode::Multi => "multi",
             Mode::Parent => "parent",
             Mode::Popup => "popup",

@@ -47,6 +47,7 @@ where
 struct JniCompositorCallbacks {
     listener: GlobalRef,
     on_window_request: jni::objects::JMethodID,
+    on_window_resize_request: jni::objects::JMethodID,
     on_window_close: jni::objects::JMethodID,
     on_close_escalated: jni::objects::JMethodID,
     on_fatal: jni::objects::JMethodID,
@@ -102,6 +103,34 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_request,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_window_resize_request(
+        &self,
+        window_id: String,
+        width: i32,
+        height: i32,
+        transient_overflow: bool,
+    ) {
+        let _ = with_env(|env| {
+            let wid = env.new_string(window_id)?;
+            let wid_obj: JObject = wid.into();
+            let args = [
+                JValue::Object(&wid_obj).as_jni(),
+                JValue::Int(width).as_jni(),
+                JValue::Int(height).as_jni(),
+                JValue::Bool(if transient_overflow { 1 } else { 0 }).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_resize_request,
                     ReturnType::Primitive(Primitive::Void),
                     &args,
                 )
@@ -332,6 +361,7 @@ fn load_methods(
     jni::objects::JMethodID,
     jni::objects::JMethodID,
     jni::objects::JMethodID,
+    jni::objects::JMethodID,
 )> {
     Some((
         env.get_method_id(
@@ -340,6 +370,8 @@ fn load_methods(
             "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIII)V",
         )
         .ok()?,
+        env.get_method_id(class, "onWindowResizeRequest", "(Ljava/lang/String;IIZ)V")
+            .ok()?,
         env.get_method_id(class, "onWindowClose", "(Ljava/lang/String;)V")
             .ok()?,
         env.get_method_id(
@@ -418,6 +450,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     };
     let Some((
         on_window_request,
+        on_window_resize_request,
         on_window_close,
         on_close_escalated,
         on_fatal,
@@ -435,6 +468,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let callbacks = Arc::new(JniCompositorCallbacks {
         listener: global_listener,
         on_window_request,
+        on_window_resize_request,
         on_window_close,
         on_close_escalated,
         on_fatal,

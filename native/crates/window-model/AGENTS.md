@@ -1,6 +1,7 @@
 # window-model crate 约定
 
-- 责任：Wayland toplevel ↔ PICO 容器映射的纯状态模型（无 I/O、无锁、无 Android/PICO 依赖）。
+- 责任：Wayland toplevel → 独立 PICO 容器或显式 parent 根容器内合成的纯状态模型
+  （无 I/O、无锁、无 Android/PICO 依赖）。
 - 模型（2026-08-15 评审修正，勿回退线性枚举）：
   - 主生命周期 `Lifecycle`: Creating / Active / Closing{by} / Closed / Failed(detail)；
   - 独立事实：`surface_ready` / `configure_acked` / `has_buffer` / `presented`；
@@ -11,6 +12,8 @@
     client-wide disconnect 的关闭事务。
 - 字段：windowId / launch_id(Option) / app_id / parent_id / title / visibility；
   `validate_parent` 拒绝 SelfParent/UnknownParent/ParentClosed/Cycle。
+- `PresentationMode::ParentEmbedded` 只能由精确 xdg parent 选择；未开始 presentation 前可
+  随 parent 变化，已开始后禁止异步迁移。embedded close 不得产生 host container close。
 - 事件（WindowEvent）只描述动作：OpenContainerRequested / Mapped / Remapped /
   CloseContainerRequested / Closed{by} / Failed{detail}。
 - CommitRateLimiter：600 commits/s 滑窗（`record(now)` 单调时间戳）。

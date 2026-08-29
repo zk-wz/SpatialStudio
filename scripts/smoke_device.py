@@ -37,6 +37,8 @@ from lib.device_common import (
 
 
 ACTION = "com.zkwz.spatialstudio.action."
+SERVICE_ACTION = ACTION + "service."
+RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
 VK_HASH = "3300064823994729253"
 ORIENT_HASH = "12731708847954479909"
 ORIENT_PIXEL = '"pixel_00":"Some([0, 0, 255, 255])"'
@@ -76,6 +78,13 @@ class Gate:
         self.adb.broadcast(receiver, ACTION + action, extras)
         time.sleep(1 if self.quick else 2)
 
+    def service(self, action: str, extras: str = "") -> None:
+        suffix = f" {extras.strip()}" if extras.strip() else ""
+        self.adb.shell(
+            f"am startservice -n {RUNTIME_SERVICE} -a {SERVICE_ACTION}{action}{suffix}"
+        )
+        time.sleep(1 if self.quick else 2)
+
     def wait_delta(self, cursor: Cursor, pattern: str, timeout: float) -> str | None:
         regex = re.compile(pattern, re.DOTALL)
 
@@ -87,7 +96,14 @@ class Gate:
 
     @staticmethod
     def window_ids(text: str) -> list[str]:
-        values = re.findall(r'"window_id":"(win-[a-f0-9-]+)"', text)
+        # A rotating-log cursor may fall back to the newest complete segment
+        # when its sentinel rotates away. Only creation events identify
+        # windows belonging to this launch; arbitrary window_id fields can
+        # otherwise pull older still-open windows into the result.
+        values = re.findall(
+            r'"event":"toplevel_created"[^\n]*"window_id":"(win-[a-f0-9-]+)"',
+            text,
+        )
         if not values:
             values = re.findall(r"toplevel_created[^\n]*(win-[a-f0-9-]+)", text)
         return list(dict.fromkeys(values))
@@ -121,13 +137,14 @@ class Gate:
     def launch_gpu(self, probe: str, mode: str) -> str | None:
         self.native.reset()
         self.kotlin.reset()
-        extras = f"--es probe {probe} --es mode {mode}"
+        binary = f"/usr/local/bin/guest-{probe}-probe"
+        argv = f"{binary},{mode}"
         if probe == "egl" and mode == "solid":
-            extras += " --es color 16,32,48"
-        self.broadcast("GPU_PROBE", extras)
+            argv += ",16,32,48"
+        self.service("LAUNCH_ARGV", f"--esa argv {argv}")
         launched = self.wait_delta(
             self.kotlin,
-            rf'"event":"guest_cmd_launch"[^\n]*"probe":"{probe}"',
+            rf'"event":"guest_cmd_launch"[^\n]*"argv0":"{re.escape(binary)}"',
             30,
         )
         expected_title = f"guest-{probe}-probe"
@@ -174,7 +191,10 @@ class Gate:
     def gpu_suite(self, version: str) -> None:
         self.native.reset()
         self.kotlin.reset()
-        self.broadcast("COMPOSITOR_START")
+        # PICO OS 6.1 can indefinitely defer manifest broadcasts while the
+        # app is backgrounded. Runtime and process launches use the explicit
+        # Debug Service; synchronous fault controls remain broadcasts.
+        self.service("START_RUNTIME")
         compositor = self.wait_delta(self.native, r'"event":"compositor_socket_bound"', 20) or ""
         socket_present = bool(
             self.adb.shell(
@@ -187,7 +207,6 @@ class Gate:
             "compositor_socket_bound" in compositor or socket_present,
         )
 
-        self.broadcast("START_SESSION")
         running = self.wait_delta(self.kotlin, r'"state":"RUNNING"', 25)
         self.report.item(
             "单 PRoot session 进入 RUNNING",
@@ -247,19 +266,16 @@ class Gate:
         self.adb.shell(f"rm -f {remote}", check=False)
 
     def launch_window_probe(self, mode: str) -> list[str]:
-        command = (
-            "WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/spatialdesktop "
-            f"/usr/local/bin/guest-window-probe {mode}"
-        )
+        binary = "/usr/local/bin/guest-window-probe"
         for _ in range(3):
             self.native.reset()
             self.kotlin.reset()
-            self.adb.broadcast(
-                RUNTIME_RECEIVER,
-                ACTION + "RUN_CMD",
-                f"--es cmd '{command}'",
+            self.service("LAUNCH_ARGV", f"--esa argv {binary},{mode}")
+            launched = self.wait_delta(
+                self.kotlin,
+                rf'"event":"guest_cmd_launch"[^\n]*"argv0":"{re.escape(binary)}"',
+                12,
             )
-            launched = self.wait_delta(self.kotlin, r'"event":"guest_cmd_launch"', 12)
             mapped = self.wait_delta(self.native, r'"event":"toplevel_mapped"', 12)
             if launched and mapped:
                 return self.window_ids(self.native.delta())
@@ -285,6 +301,53 @@ class Gate:
             self.report.item("窗口方向像素", ORIENT_PIXEL in line)
             self.close(ids[0])
 
+        ids = self.launch_window_probe("geometry")
+        self.report.item("自主几何变化探针映射", len(ids) == 1)
+        if ids:
+            window_id = ids[0]
+
+            def native_resize_event():
+                return next(
+                    (
+                        event
+                        for event in json_events(self.native.delta())
+                        if event.get("event") == "client_geometry_resize_requested"
+                        and event.get("window_id") == window_id
+                        and event.get("requested_width") == 1920
+                        and event.get("requested_height") == 1080
+                    ),
+                    None,
+                )
+
+            def kotlin_resize_states():
+                states = {
+                    event.get("fields", {}).get("state")
+                    for event in json_events(self.kotlin.delta())
+                    if event.get("windowId") == window_id
+                    and event.get("fields", {}).get("requestedContentSize") == "1920x1080"
+                }
+                required = {"client_geometry_resize_dispatched", "resize_requested"}
+                return states if required.issubset(states) else None
+
+            native_resize = wait_until(native_resize_event, 12)
+            kotlin_resize = wait_until(kotlin_resize_states, 12)
+            self.report.item(
+                "客户端 xdg geometry 触发通用宿主 resize",
+                bool(native_resize and kotlin_resize),
+            )
+            time.sleep(2)
+            resize_count = sum(
+                event.get("event") == "client_geometry_resize_requested"
+                and event.get("window_id") == window_id
+                for event in json_events(native_log(self.adb))
+            )
+            self.report.item(
+                "自主 resize 无反馈循环",
+                resize_count == 1,
+                f"window={window_id}, requests={resize_count}",
+            )
+            self.close(window_id)
+
         ids = self.launch_window_probe("multi")
         self.report.item("单进程双顶层窗口", len(ids) >= 2, f"windows={ids}")
         if ids:
@@ -298,6 +361,26 @@ class Gate:
                 "单 client 双窗口共同收敛",
                 all(window_id in closed for window_id in ids),
             )
+
+        ids = self.launch_window_probe("parent")
+        parent_delta = self.native.delta()
+        embedded = [
+            event
+            for event in json_events(parent_delta)
+            if event.get("event") == "embedded_toplevel_positioned"
+        ]
+        containers = [
+            event
+            for event in json_events(parent_delta)
+            if event.get("event") == "container_size_requested"
+        ]
+        self.report.item(
+            "显式 parent 双 toplevel 共用单 PICO 容器",
+            len(ids) >= 2 and len(embedded) == 1 and len(containers) == 1,
+            f"toplevels={ids}, embedded={len(embedded)}, containers={len(containers)}",
+        )
+        if containers:
+            self.close(str(containers[0].get("window_id", "")))
 
         ids = self.launch_window_probe("popup")
         self.report.item("popup 父窗口映射", len(ids) == 1)

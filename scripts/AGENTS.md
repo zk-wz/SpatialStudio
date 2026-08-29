@@ -28,7 +28,10 @@
 - `smoke-device-linux.sh [--allow-data-reset]`：默认只覆盖 APK/ABI 与 offline
   rootfs/overlay，不创建 Linux 测试窗口。只有触及 compositor/window/GPU 时才显式加
   `--full --quick --loop-count N`，覆盖 Smithay session、Vulkan/Turnip、EGL/Zink、
-  L1 readback、方向、多顶层、popup、subsurface、close escalation 和开闭循环。
+  L1 readback、方向、客户端自主 xdg geometry resize、多顶层、显式 parent 双 toplevel
+  共用单 PICO container、popup、subsurface、close escalation 和开闭循环。
+  异步 runtime/guest 启动必须走显式 Debug `RuntimeProbeService`，不得回退到 PICO OS 6.1
+  会延迟的 manifest broadcast；同步故障注入仍可使用 debug receiver。
   `--configuration Release` 只做无 debug receiver、非 DEBUGGABLE 等静态断言。
 - `test-media-player-linux.sh [--skip-build] [--validate-only]`：正式播放器产品 Gate，
   覆盖控制、音频、实际帧/reference、动态画面、Surface 重建、Linux checker 共存、

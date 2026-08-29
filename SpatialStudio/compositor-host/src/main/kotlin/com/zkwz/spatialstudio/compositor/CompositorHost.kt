@@ -51,12 +51,19 @@ class CompositorHost(
     private val applyClipboard: (String) -> Unit = {},
 ) : LinuxSurfaceSink {
 
+    private data class ClientResizeRequest(
+        val width: Int,
+        val height: Int,
+        val transientOverflow: Boolean,
+    )
+
     private val _state = MutableStateFlow<CompositorState>(CompositorState.Stopped)
     val state: StateFlow<CompositorState> = _state.asStateFlow()
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val started = AtomicBoolean(false)
     private val surfaceHandles = ConcurrentHashMap<String, Long>()
+    private val pendingClientResizes = ConcurrentHashMap<String, ClientResizeRequest>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
     private val focusedWindows = ConcurrentHashMap.newKeySet<String>()
     private val pointerButtons = PointerButtonOwnership()
@@ -115,7 +122,20 @@ class CompositorHost(
             }
         }
 
+        override fun onWindowResizeRequest(
+            windowId: String,
+            width: Int,
+            height: Int,
+            transientOverflow: Boolean,
+        ) {
+            if (width <= 0 || height <= 0) return
+            pendingClientResizes[windowId] =
+                ClientResizeRequest(width, height, transientOverflow)
+            mainHandler.post { dispatchPendingClientResize(windowId) }
+        }
+
         override fun onWindowClose(windowId: String) {
+            pendingClientResizes.remove(windowId)
             mainHandler.post {
                 try {
                     windowHost.closeWindow(WindowId(windowId))
@@ -277,6 +297,7 @@ class CompositorHost(
             audioSink = null
             mainHandler.post {
                 surfaceHandles.clear()
+                pendingClientResizes.clear()
                 pointerButtons.clear()
                 _state.value = CompositorState.Stopped
                 started.set(false)
@@ -304,7 +325,38 @@ class CompositorHost(
         )
         if (handle > 0) {
             surfaceHandles[windowId.raw] = handle
+            dispatchPendingClientResize(windowId.raw)
         }
+    }
+
+    private fun dispatchPendingClientResize(windowId: String) {
+        check(Looper.myLooper() == Looper.getMainLooper()) {
+            "PICO client resize must run on the main thread"
+        }
+        val request = pendingClientResizes[windowId] ?: return
+        if (
+            !windowHost.resizeWindow(
+                WindowId(windowId),
+                request.width,
+                request.height,
+                request.transientOverflow,
+            )
+        ) return
+        if (!pendingClientResizes.remove(windowId, request)) {
+            mainHandler.post { dispatchPendingClientResize(windowId) }
+        }
+        StructuredLog.event(
+            LogLevel.INFO,
+            Component.NATIVE_BRIDGE,
+            Events.SURFACE_CHANGED,
+            windowId = windowId,
+            result = "ok",
+            fields = mapOf(
+                "state" to "client_geometry_resize_dispatched",
+                "requestedContentSize" to "${request.width}x${request.height}",
+                "transientOverflow" to request.transientOverflow.toString(),
+            ),
+        )
     }
 
     override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int) {

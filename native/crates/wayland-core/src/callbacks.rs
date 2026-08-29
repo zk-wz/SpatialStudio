@@ -22,6 +22,17 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
         max_height: i32,
     );
 
+    /// An existing xdg_toplevel autonomously changed its visible window
+    /// geometry. The host should resize the matching PICO container; this is
+    /// distinct from a client replying to a host-issued resize configure.
+    fn on_window_resize_request(
+        &self,
+        window_id: String,
+        width: i32,
+        height: i32,
+        transient_overflow: bool,
+    );
+
     /// The client destroyed the toplevel: close the PICO container.
     fn on_window_close(&self, window_id: String);
 

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import com.zkwz.spatialstudio.platform.SpatialApplication
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.DebugLinuxWindowCapture
@@ -30,6 +31,14 @@ class DeviceDebugProvider : ContentProvider() {
             METHOD_CAPTURE_WINDOW -> {
                 val windowId = requireWindowId(extras?.getString(EXTRA_WINDOW_ID))
                 captureWindow(requestId, windowId, result)
+            }
+            METHOD_CLICK_WINDOW -> {
+                val windowId = requireWindowId(extras?.getString(EXTRA_WINDOW_ID))
+                val x = extras.getFiniteFloat(EXTRA_X)
+                val y = extras.getFiniteFloat(EXTRA_Y)
+                val button = extras?.getInt(EXTRA_BUTTON, BTN_LEFT) ?: BTN_LEFT
+                require(button in 1..0x2ff) { "invalid button" }
+                clickWindow(requestId, windowId, x, y, button, result)
             }
             else -> throw IllegalArgumentException("unsupported debug method: $method")
         }
@@ -79,7 +88,13 @@ class DeviceDebugProvider : ContentProvider() {
             val target = DebugLinuxWindowCapture.targets(app.graph.windowHost)
                 .firstOrNull { it.windowId == windowId }
             if (target == null || !target.surfaceValid) {
-                writeErrorAsync(result, requestId, windowId, "target_unavailable")
+                writeErrorAsync(
+                    result,
+                    METHOD_CAPTURE_WINDOW,
+                    requestId,
+                    windowId,
+                    "target_unavailable",
+                )
                 return@post
             }
             val started = DebugLinuxWindowCapture.capture(
@@ -89,7 +104,13 @@ class DeviceDebugProvider : ContentProvider() {
                 requestId,
             ) { output ->
                 if (output == null) {
-                    writeErrorAsync(result, requestId, windowId, "pixel_copy_failed")
+                    writeErrorAsync(
+                        result,
+                        METHOD_CAPTURE_WINDOW,
+                        requestId,
+                        windowId,
+                        "pixel_copy_failed",
+                    )
                 } else {
                     writeResultAsync(
                         result,
@@ -106,16 +127,84 @@ class DeviceDebugProvider : ContentProvider() {
                     )
                 }
             }
-            if (!started) writeErrorAsync(result, requestId, windowId, "capture_not_started")
+            if (!started) {
+                writeErrorAsync(
+                    result,
+                    METHOD_CAPTURE_WINDOW,
+                    requestId,
+                    windowId,
+                    "capture_not_started",
+                )
+            }
         }
     }
 
-    private fun writeErrorAsync(result: File, requestId: String, windowId: String, detail: String) {
+    /** Window-targeted input bypasses PICO's spatial ray hit-test. This is a
+     * Debug-only test primitive; release has neither this provider nor the
+     * native listener entry point exposed to adb. */
+    private fun clickWindow(
+        requestId: String,
+        windowId: String,
+        x: Float,
+        y: Float,
+        button: Int,
+        result: File,
+    ) {
+        Handler(Looper.getMainLooper()).post {
+            val app = requireContext().applicationContext as SpatialApplication
+            val target = DebugLinuxWindowCapture.targets(app.graph.windowHost)
+                .firstOrNull { it.windowId == windowId && it.surfaceValid }
+            if (
+                target == null ||
+                x < 0f || x >= target.width.toFloat() ||
+                y < 0f || y >= target.height.toFloat()
+            ) {
+                writeErrorAsync(
+                    result,
+                    METHOD_CLICK_WINDOW,
+                    requestId,
+                    windowId,
+                    "target_or_coordinate_unavailable",
+                )
+                return@post
+            }
+            val sink = app.graph.compositorHost
+            val id = WindowId(windowId)
+            val now = SystemClock.uptimeMillis()
+            sink.onPointerMotion(id, x, y, now)
+            sink.onPointerFrame(id, now)
+            sink.onPointerButton(id, button, true, now + 1)
+            sink.onPointerFrame(id, now + 1)
+            sink.onPointerButton(id, button, false, now + 2)
+            sink.onPointerFrame(id, now + 2)
+            writeResultAsync(
+                result,
+                JSONObject()
+                    .put("schemaVersion", SCHEMA_VERSION)
+                    .put("operation", METHOD_CLICK_WINDOW)
+                    .put("requestId", requestId)
+                    .put("result", "ok")
+                    .put("pid", Process.myPid())
+                    .put("windowId", windowId)
+                    .put("x", x.toDouble())
+                    .put("y", y.toDouble())
+                    .put("button", button),
+            )
+        }
+    }
+
+    private fun writeErrorAsync(
+        result: File,
+        operation: String,
+        requestId: String,
+        windowId: String,
+        detail: String,
+    ) {
         writeResultAsync(
             result,
             JSONObject()
                 .put("schemaVersion", SCHEMA_VERSION)
-                .put("operation", METHOD_CAPTURE_WINDOW)
+                .put("operation", operation)
                 .put("requestId", requestId)
                 .put("result", "error")
                 .put("pid", Process.myPid())
@@ -159,6 +248,12 @@ class DeviceDebugProvider : ContentProvider() {
         return value
     }
 
+    private fun Bundle?.getFiniteFloat(key: String): Float {
+        val value = this?.getFloat(key, Float.NaN) ?: Float.NaN
+        require(value.isFinite()) { "invalid $key" }
+        return value
+    }
+
     override fun query(
         uri: Uri,
         projection: Array<out String>?,
@@ -183,8 +278,13 @@ class DeviceDebugProvider : ContentProvider() {
         private const val SHELL_UID = 2000
         private const val EXTRA_REQUEST_ID = "request_id"
         private const val EXTRA_WINDOW_ID = "window_id"
+        private const val EXTRA_X = "x"
+        private const val EXTRA_Y = "y"
+        private const val EXTRA_BUTTON = "button"
         private const val METHOD_LIST_WINDOWS = "list-windows"
         private const val METHOD_CAPTURE_WINDOW = "capture-window"
+        private const val METHOD_CLICK_WINDOW = "click-window"
+        private const val BTN_LEFT = 0x110
         private val SAFE_ID = Regex("[A-Za-z0-9._-]{1,96}")
         private val WINDOW_ID = Regex("win-[a-f0-9-]{36}")
     }

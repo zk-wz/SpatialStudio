@@ -31,6 +31,13 @@ description: 在 SpatialStudio Debug 真机上定位当前 Linux 空间窗口、
 
 3. 用图像查看工具打开命令输出的绝对 PNG 路径，然后从内容、几何、缩放/裁边、透明或黑帧、刷新残影五类现象分析。不要只凭文件存在判断成功。
 
+   只有验证目标窗口内控件交互、且 PICO 空间射线无法由 ADB 稳定命中时，才按刚取得的精确 `windowId` 注入一次 Debug 点击。坐标是截图对应的 Surface 像素，不含 PICO 透明外框；注入前必须先检查截图，禁止用它试探未知位置：
+
+   ```bash
+   python3 .agents/skills/spatial-device-debug/scripts/device_debug.py click \
+     --window-id win-00000000-0000-0000-0000-000000000000 --x 320 --y 180
+   ```
+
 4. 需要上下文时收集一次有界证据包：
 
    ```bash
@@ -39,7 +46,7 @@ description: 在 SpatialStudio Debug 真机上定位当前 Linux 空间窗口、
 
 5. 汇报时分开写：画面直接可见事实、日志/状态证据、推断、仍需头显目视确认的内容。
 
-截图命令的控制入口、并发保护、输出结构和故障分流见 [references/window-capture.md](references/window-capture.md)。只有执行或排查截图时才读取该文件。
+截图和精确点击的控制入口、并发保护、输出结构和故障分流见 [references/window-capture.md](references/window-capture.md)。只有执行或排查这些操作时才读取该文件。
 
 ## 输出与清理
 

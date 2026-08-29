@@ -8,12 +8,14 @@
   - **每帧全窗绘制**：damage 只限制纹理上传，绘制区永远是全窗（BufferQueue
     不保留未损伤区域）。
   - **shm 与 dmabuf 统一 `Transform::Flipped180`**（本机栈上下翻转修正）。
-  - **`assemble_elements` 必须 popup 在前、toplevel 树在后**（`draw_render_elements`
+  - **`TreeRenderRequest.trees` 与 `assemble_elements` 都必须 top-first**：显式 transient
+    child 树在 root 树前；每棵树内部 popup 在前、toplevel 树在后（`draw_render_elements`
     top-first；全屏不透明 toplevel 后画会盖住 popup，hash 会停在裸 orient）。
     单树内部 subsurface 已在 parent 前，禁止 reverse。
-  - `TreeRenderRequest.content_origin` 由 wayland-core 统一给出：通常是
+  - 每个 `TreeSurface.content_origin` 由 wayland-core 统一给出：root 通常是
     `xdg window_geometry` 的负偏移；固定小窗还包含 PICO 最小平面内的居中偏移。
-    toplevel 与 popup 必须统一平移，输入侧使用其逆变换。
+    transient child 则是父画布内可拖动位置减 geometry 偏移；每棵树的 toplevel 与 popup
+    必须统一平移，输入侧使用完全相同的逆变换。
   - 透明 frame 仍由 Android SurfaceView 四边 margin 提供；renderer 只按
     `content_rect` 对实际 xdg geometry 做四向对称的小圆角 alpha cutout，不得改成
     整个 Surface/PICO 外框的大圆角，也不得只处理上角。

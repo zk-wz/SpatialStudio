@@ -54,7 +54,13 @@ def write_json(path: Path, value: Any) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
-def provider_call(adb: Adb, method: str, rid: str, window_id: str = "") -> str:
+def provider_call(
+    adb: Adb,
+    method: str,
+    rid: str,
+    window_id: str = "",
+    typed_extras: tuple[tuple[str, str, str], ...] = (),
+) -> str:
     if not SAFE_ID.fullmatch(rid):
         raise DeviceError("request ID 不合法")
     if window_id and not WINDOW_ID.fullmatch(window_id):
@@ -62,6 +68,12 @@ def provider_call(adb: Adb, method: str, rid: str, window_id: str = "") -> str:
     extras = f" --extra request_id:s:{rid}"
     if window_id:
         extras += f" --extra window_id:s:{window_id}"
+    for key, value_type, value in typed_extras:
+        if not re.fullmatch(r"[a-z_]{1,32}", key):
+            raise DeviceError(f"Provider extra key 不合法：{key}")
+        if value_type not in {"i", "f"} or not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value):
+            raise DeviceError(f"Provider extra value 不合法：{key}={value}")
+        extras += f" --extra {key}:{value_type}:{value}"
     output = adb.shell(
         f"content call --uri content://{AUTHORITY} --method {method}{extras}",
         check=False,
@@ -153,10 +165,18 @@ def connect(args: argparse.Namespace) -> Adb:
     )
 
 
+def has_debug_provider(package_dump: str) -> bool:
+    """The provider authority is present in the installed package."""
+    return AUTHORITY in package_dump
+
+
 def command_preflight(args: argparse.Namespace) -> int:
     adb = connect(args)
     package = adb.package_dump()
-    if "android.permission.DUMP" not in package or AUTHORITY not in package:
+    # android:permission on a provider is an access gate, not an application
+    # requested permission, so dumpsys package does not list DUMP in the
+    # package permission section. provider_call below is the access check.
+    if not has_debug_provider(package):
         raise DeviceError("设备上的 APK 未暴露 Debug DeviceDebugProvider")
     snapshot = live_windows(adb)
     print(f"设备：{adb.serial}@{adb.port}")
@@ -231,6 +251,39 @@ def command_capture(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_click(args: argparse.Namespace) -> int:
+    if not WINDOW_ID.fullmatch(args.window_id):
+        raise DeviceError(f"window ID 不合法：{args.window_id}")
+    if not (0 <= args.x <= 5400 and 0 <= args.y <= 3600):
+        raise DeviceError("点击坐标超出 PICO planar 范围")
+    if not (1 <= args.button <= 0x2FF):
+        raise DeviceError("button 不合法")
+    adb = connect(args)
+    rid = request_id("click")
+    remote = f"{REMOTE_RESULT_DIR}/{rid}.json"
+    provider_call(
+        adb,
+        "click-window",
+        rid,
+        args.window_id,
+        (
+            ("x", "f", f"{args.x:.3f}"),
+            ("y", "f", f"{args.y:.3f}"),
+            ("button", "i", str(args.button)),
+        ),
+    )
+    try:
+        result = wait_result(adb, rid)
+    finally:
+        remove_remote(adb, remote)
+    if result.get("result") != "ok":
+        raise DeviceError(f"窗口点击失败：{json.dumps(result, ensure_ascii=False)}")
+    print(
+        f"已点击：{args.window_id} @ ({args.x:.1f}, {args.y:.1f}) button={args.button}"
+    )
+    return 0
+
+
 def command_collect(args: argparse.Namespace) -> int:
     adb = connect(args)
     directory = output_directory("collect")
@@ -267,6 +320,12 @@ def parser() -> argparse.ArgumentParser:
     capture.add_argument("--capture-timeout", type=float, default=20.0)
     capture.add_argument("--keep-device-copy", action="store_true")
     capture.set_defaults(handler=command_capture)
+    click = commands.add_parser("click", help="按精确 windowId 注入一次 Debug 点击")
+    click.add_argument("--window-id", required=True)
+    click.add_argument("--x", type=float, required=True, help="Surface x 坐标")
+    click.add_argument("--y", type=float, required=True, help="Surface y 坐标")
+    click.add_argument("--button", type=int, default=0x110, help="Linux evdev button code")
+    click.set_defaults(handler=command_click)
     commands.add_parser("collect", help="收集相关日志和 dumpsys 上下文").set_defaults(
         handler=command_collect
     )

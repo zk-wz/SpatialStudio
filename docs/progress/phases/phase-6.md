@@ -175,11 +175,19 @@
   新 configure 并重排内容，图片保持来源比例而不是拉伸贴图。应用声明的 min/max 生效，
   固定对话框既不响应越界 resize，也不因 PICO 640×360 下限裁掉 window geometry；
   geometry 外的透明 CSD 阴影不形成窗口黑边，PICO floor 的额外区域保持透明。
+- 已映射客户端自行改变 `xdg_surface` window geometry 或默认 surface geometry 时，匹配的
+  PICO 容器和 Android Surface 必须自动跟随；宿主 resize configure 的回包不得形成反馈
+  循环。验证同时使用通用确定性探针和至少一个真实 GUI 应用，不接受应用名特判。
 - 主控 launcher 保持系统默认外观；Linux/媒体子窗口可在内容 Surface 外使用统一透明
   frame 避开 PICO 固定圆角裁剪。frame 必须按 Spatial density 从 dp 换算、计入 PICO
   container 尺寸和边界但不得计入 guest configure；配置为 0 时恢复旧 edge-to-edge 行为。
 - 同一 Wayland client 创建启动窗、主窗和对话框时，任一 Guest 窗口自行退出后的迟到
   container close 不会断开仍存活的 sibling toplevel。
+- 明确设置 xdg parent 的保存确认等 transient toplevel 不创建第二个 PICO 容器，而在父
+  Surface 中居中、位于父内容之上且可拖动；modal 子窗口存活时父内容不接收误点击。
+  child 大于 root Surface 时临时扩展同一 PICO 容器，不裁剪、不压缩、不改变普通
+  xdg min/max；最后一个溢出 child 关闭后恢复 root 原尺寸和边界。
+  未设置 parent 的终端及其启动程序保持两个独立空间窗口，不以进程关系自动嵌套。
 - 应用中心关闭单窗口、停止一个 launch、关闭全部实例、PICO 按钮关闭和应用自行退出均符合模型，无孤儿窗口/process group。
 - 构造恶意 Exec/超长字段/坏图标/路径穿越/伪包名，解析器和 IPC 不执行注入、不越界、不崩溃。
 - 中文/英文 IME、物理快捷键、文本剪贴板、基础音频与其它 PICO 窗口共存，日志无正文。

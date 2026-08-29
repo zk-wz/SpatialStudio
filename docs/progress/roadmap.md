@@ -237,7 +237,10 @@ flowchart LR
 - **FR-022** 新 toplevel 以首个 `xdg_surface.window_geometry` 的自然尺寸创建独立 Linux
   内容 Planar WindowContainer，毛玻璃关闭；geometry 外的透明 CSD 阴影不属于容器内容，
   低于 PICO 最小尺寸的补区保持透明。
-- **FR-023** dialog 作为有 parent 的独立空间窗口或经 UX 验证的附属窗口；关闭/聚焦传播遵循状态机，不靠 Activity task 偶然行为。
+- **FR-023** 只有客户端通过 `xdg_toplevel.set_parent` 明确声明的 transient/dialog
+  才作为父 PICO 容器内的附属 toplevel 合成；不以 PID、进程树、appId、标题、尺寸或
+  创建时序猜父子关系。附属窗口居中、可通过合法 `xdg_toplevel.move` 在父内容内拖动，
+  `xdg-dialog` modal 阻断父输入；关闭/聚焦传播遵循状态机，不靠 Activity task 偶然行为。
 - **FR-024** popup 默认留在父容器内，由 compositor 裁剪和定位，避免为短命菜单创建漂浮空间窗口。
 - **FR-025** Linux client、PICO 容器和 Android Activity 任一侧关闭，另两侧最终收敛且幂等；
   Guest 关闭完成后的迟到 container callback 不得重开会断开共享 client 的关闭票据。

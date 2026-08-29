@@ -429,19 +429,22 @@ pub fn rounded_corner_cutouts(
     cutouts
 }
 
-/// A render request for one window: the toplevel surface tree (plus popups)
-/// rendered into the per-window FBO and blitted to the window surface.
+/// One toplevel tree in a host target. Entries are supplied in top-first
+/// stacking order so transient children cover their parent exactly like a
+/// desktop compositor.
+pub struct TreeSurface {
+    pub surface: smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    pub content_origin: Point<i32, Physical>,
+}
+
+/// A render request for one host window. `trees` can contain an explicitly
+/// parented toplevel hierarchy; only `window_id` owns the PICO target.
 pub struct TreeRenderRequest<'a> {
     pub window_id: &'a runtime_ipc::WindowId,
-    pub surface: &'a smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
+    pub trees: Vec<TreeSurface>,
     /// Actual per-window PICO Surface size.
     pub width: i32,
     pub height: i32,
-    /// Translation from the xdg surface origin into the PICO target. It crops
-    /// transparent client-side decoration shadows and, for a fixed client
-    /// below PICO's planar floor, centers the visible geometry. Toplevel and
-    /// popup positions always share the same translation.
-    pub content_origin: Point<i32, Physical>,
     /// Actual visible xdg geometry inside the target (may be centered).
     pub content_rect: Rectangle<i32, Physical>,
     /// Rounded radius of the visible Linux content, in target pixels.

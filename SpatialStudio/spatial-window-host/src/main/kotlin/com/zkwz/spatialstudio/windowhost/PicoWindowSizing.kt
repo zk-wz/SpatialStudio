@@ -25,6 +25,7 @@ internal class PicoWindowSizing(
     private val containerId: Int?
     private var boundaryApplied = false
     private var interactiveBoundaryApplied = false
+    private var transientBoundaryActive = false
 
     init {
         containerId = runCatching { retrievePicoContainerId(activity) }
@@ -43,12 +44,33 @@ internal class PicoWindowSizing(
         }
     }
 
-    /** Product-facing resize request; PICO applies the already-installed bounds. */
-    fun requestResize(width: Int, height: Int): Boolean {
+    /**
+     * Product-facing resize request. [transientOverflow] is reserved for the
+     * compositor's explicit-parent child containment path; ordinary client
+     * or user resizes remain constrained by the xdg_toplevel bounds.
+     */
+    fun requestResize(width: Int, height: Int, transientOverflow: Boolean): Boolean {
         val id = containerId ?: return false
-        val boundedWidth = width.coerceIn(sizing.minWidth, sizing.maxWidth)
-        val boundedHeight = height.coerceIn(sizing.minHeight, sizing.maxHeight)
-        val requested = framedContentSize(boundedWidth, boundedHeight, framedSizing.edgePx)
+        val overflows = width !in sizing.minWidth..sizing.maxWidth ||
+            height !in sizing.minHeight..sizing.maxHeight
+        val requested = if (transientOverflow && overflows) {
+            val raw = framedContentSize(width, height, framedSizing.edgePx)
+            val temporarySizing = sizing.withTransientOverflow(
+                raw.content.width,
+                raw.content.height,
+            ).withTransparentEdge(framedSizing.edgePx)
+            if (!applyBoundary(id, "transient_overflow", temporarySizing)) return false
+            transientBoundaryActive = true
+            raw
+        } else {
+            if (transientBoundaryActive) {
+                if (!applyBoundary(id, "transient_restore", framedSizing)) return false
+                transientBoundaryActive = false
+            }
+            val boundedWidth = width.coerceIn(sizing.minWidth, sizing.maxWidth)
+            val boundedHeight = height.coerceIn(sizing.minHeight, sizing.maxHeight)
+            framedContentSize(boundedWidth, boundedHeight, framedSizing.edgePx)
+        }
         return runCatching {
             SpatialContainerManager.resizeWindowContainer(
                 id,
@@ -67,6 +89,7 @@ internal class PicoWindowSizing(
                     "requestedContainerSize" to
                         "${requested.container.width}x${requested.container.height}",
                     "sourceRequestSize" to "${width}x$height",
+                    "transientOverflow" to transientOverflow.toString(),
                     "transparentEdgePx" to requested.edgePx.toString(),
                 ),
             )
@@ -95,14 +118,18 @@ internal class PicoWindowSizing(
         interactiveBoundaryApplied = applyBoundary(id, "container_interactive")
     }
 
-    private fun applyBoundary(id: Int, source: String): Boolean = runCatching {
+    private fun applyBoundary(
+        id: Int,
+        source: String,
+        bounds: FramedWindowSizing = framedSizing,
+    ): Boolean = runCatching {
         SpatialContainerManager.setWindowContainerBoundary(
             id,
             Form.PLANAR,
-            framedSizing.container.minWidth,
-            framedSizing.container.maxWidth,
-            framedSizing.container.minHeight,
-            framedSizing.container.maxHeight,
+            bounds.container.minWidth,
+            bounds.container.maxWidth,
+            bounds.container.minHeight,
+            bounds.container.maxHeight,
             0,
             0,
         )
@@ -116,12 +143,12 @@ internal class PicoWindowSizing(
                 "state" to "constraints_applied",
                 "source" to source,
                 "containerId" to id.toString(),
-                "contentMinSize" to "${sizing.minWidth}x${sizing.minHeight}",
-                "contentMaxSize" to "${sizing.maxWidth}x${sizing.maxHeight}",
+                "contentMinSize" to "${bounds.content.minWidth}x${bounds.content.minHeight}",
+                "contentMaxSize" to "${bounds.content.maxWidth}x${bounds.content.maxHeight}",
                 "containerMinSize" to
-                    "${framedSizing.container.minWidth}x${framedSizing.container.minHeight}",
+                    "${bounds.container.minWidth}x${bounds.container.minHeight}",
                 "containerMaxSize" to
-                    "${framedSizing.container.maxWidth}x${framedSizing.container.maxHeight}",
+                    "${bounds.container.maxWidth}x${bounds.container.maxHeight}",
                 "transparentEdgePx" to framedSizing.edgePx.toString(),
             ),
         )
@@ -145,13 +172,18 @@ internal class PicoWindowSizing(
     companion object {
         private val active = ConcurrentHashMap<String, WeakReference<PicoWindowSizing>>()
 
-        fun requestResize(windowId: WindowId, width: Int, height: Int): Boolean {
+        fun requestResize(
+            windowId: WindowId,
+            width: Int,
+            height: Int,
+            transientOverflow: Boolean,
+        ): Boolean {
             val sizing = active[windowId.raw]?.get()
             if (sizing == null) {
                 active.remove(windowId.raw)
                 return false
             }
-            return sizing.requestResize(width, height)
+            return sizing.requestResize(width, height, transientOverflow)
         }
     }
 }

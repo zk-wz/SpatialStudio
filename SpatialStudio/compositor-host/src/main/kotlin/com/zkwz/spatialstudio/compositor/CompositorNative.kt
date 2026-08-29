@@ -103,6 +103,12 @@ object CompositorNative {
             maxWidth: Int,
             maxHeight: Int,
         )
+        fun onWindowResizeRequest(
+            windowId: String,
+            width: Int,
+            height: Int,
+            transientOverflow: Boolean,
+        )
         fun onWindowClose(windowId: String)
         fun onCloseEscalated(windowId: String, launchId: String?, stage: String)
         fun onFatal(errorCode: Int, detail: String)

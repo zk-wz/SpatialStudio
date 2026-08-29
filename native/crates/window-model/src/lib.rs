@@ -1,5 +1,6 @@
-//! window-model: pure state machine mapping Wayland toplevels to PICO
-//! WindowContainers (Android Surfaces).
+//! window-model: pure state machine mapping Wayland toplevels either to PICO
+//! WindowContainers (Android Surfaces) or into an explicitly parented
+//! toplevel's host container.
 //!
 //! No I/O, no locks, no Android/PICO deps: `wayland-core` owns the models and
 //! translates returned [`WindowEvent`]s into upcalls/channels. All transitions
@@ -18,6 +19,59 @@
 use std::collections::HashMap;
 
 use runtime_ipc::WindowId;
+
+/// Return an autonomous client resize only when an already-mapped toplevel
+/// changes its visible xdg window geometry outside a host-driven resize.
+///
+/// A geometry matching the current host target is the expected reply to an
+/// xdg configure and must not feed back into the host container. The caller
+/// handles geometry location separately because location-only changes merely
+/// describe client decorations/shadows.
+pub fn client_geometry_resize(
+    previous: Option<(i32, i32)>,
+    current: (i32, i32),
+    host_target: Option<(i32, i32)>,
+    host_resize_pending: bool,
+) -> Option<((i32, i32), (i32, i32))> {
+    let previous = previous?;
+    if current.0 <= 0
+        || current.1 <= 0
+        || previous == current
+        || host_resize_pending
+        || host_target == Some(current)
+    {
+        return None;
+    }
+    Some((previous, current))
+}
+
+/// Center a transient child's visible geometry over its immediate parent and
+/// clamp it into the root render target. Oversized children anchor at zero
+/// on that axis and are cropped symmetrically by the host target.
+pub fn centered_child_position(
+    target: (i32, i32),
+    parent_origin: (i32, i32),
+    parent_size: (i32, i32),
+    child_size: (i32, i32),
+) -> (i32, i32) {
+    let x = parent_origin.0 + (parent_size.0 - child_size.0) / 2;
+    let y = parent_origin.1 + (parent_size.1 - child_size.1) / 2;
+    (
+        x.clamp(0, (target.0 - child_size.0).max(0)),
+        y.clamp(0, (target.1 - child_size.1).max(0)),
+    )
+}
+
+/// Smallest root target that preserves its original dimensions while fully
+/// containing every explicitly parented child geometry.
+pub fn embedded_root_target(
+    original: (i32, i32),
+    child_sizes: impl IntoIterator<Item = (i32, i32)>,
+) -> (i32, i32) {
+    child_sizes.into_iter().fold(original, |target, child| {
+        (target.0.max(child.0), target.1.max(child.1))
+    })
+}
 
 /// Spatial role derived from the parent relation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +95,16 @@ pub enum ContainerState {
     Closed,
 }
 
+/// How a toplevel is presented by the host.
+///
+/// Only an explicit xdg parent relation selects `ParentEmbedded`; process
+/// ancestry, app id, title and creation timing never participate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PresentationMode {
+    HostContainer,
+    ParentEmbedded,
+}
+
 /// Frame-budget tier driven by the host from PICO container state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisibilityLevel {
@@ -58,7 +122,8 @@ pub enum ParentError {
     Cycle,
 }
 
-/// One Wayland toplevel <-> one Android Surface/container mapping.
+/// One Wayland toplevel presentation model. Root toplevels own an Android
+/// Surface/container; explicitly parented toplevels share their root target.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToplevelModel {
     pub window_id: WindowId,
@@ -72,6 +137,7 @@ pub struct ToplevelModel {
     pub title: String,
     pub role: WindowRole,
     pub modal: bool,
+    pub presentation: PresentationMode,
     pub origin: WindowOrigin,
     pub container_state: ContainerState,
     pub surface_generation: u32,
@@ -95,7 +161,8 @@ impl ToplevelModel {
         session_id: Option<String>,
         pid: u32,
     ) -> Self {
-        let role = if parent_id.is_some() {
+        let has_parent = parent_id.is_some();
+        let role = if has_parent {
             WindowRole::Dialog
         } else {
             WindowRole::Window
@@ -110,6 +177,11 @@ impl ToplevelModel {
             title: String::new(),
             role,
             modal: false,
+            presentation: if has_parent {
+                PresentationMode::ParentEmbedded
+            } else {
+                PresentationMode::HostContainer
+            },
             origin: WindowOrigin::Wayland,
             container_state: ContainerState::NotRequested,
             surface_generation: 0,
@@ -259,6 +331,17 @@ impl ToplevelModel {
         };
         let role_changed = self.role != role;
         self.role = role;
+        // Before presentation starts, a precise parent change can still
+        // select the correct host path. Once requested, migration between an
+        // already-open PICO target and an embedded tree is intentionally not
+        // attempted asynchronously.
+        if !self.container_requested {
+            self.presentation = if self.parent_id.is_some() {
+                PresentationMode::ParentEmbedded
+            } else {
+                PresentationMode::HostContainer
+            };
+        }
         changed || role_changed
     }
 
@@ -306,6 +389,29 @@ impl ToplevelModel {
             Some(WindowEvent::OpenContainerRequested)
         } else {
             None
+        }
+    }
+
+    /// First lifecycle trigger using the presentation selected from the
+    /// exact xdg parent relation. Embedded children become surface-ready
+    /// against their root's render target without asking Kotlin for another
+    /// PICO container.
+    pub fn request_presentation(&mut self) -> Option<WindowEvent> {
+        match self.presentation {
+            PresentationMode::HostContainer => self.request_container(),
+            PresentationMode::ParentEmbedded => {
+                if self.container_requested || !matches!(self.lifecycle, Lifecycle::Creating) {
+                    return None;
+                }
+                self.container_requested = true;
+                self.container_state = ContainerState::Open;
+                self.surface_ready = true;
+                if self.is_mappable() && !self.presented {
+                    Some(WindowEvent::Mapped)
+                } else {
+                    None
+                }
+            }
         }
     }
 
@@ -379,7 +485,9 @@ impl ToplevelModel {
         match self.lifecycle {
             Lifecycle::Closing { .. } | Lifecycle::Closed | Lifecycle::Failed(_) => None,
             _ => {
-                if !self.container_requested {
+                if !self.container_requested
+                    || self.presentation == PresentationMode::ParentEmbedded
+                {
                     // never reached the host: terminal without any upcall
                     self.lifecycle = Lifecycle::Closed;
                     self.container_state = ContainerState::Closed;
@@ -445,6 +553,70 @@ mod tests {
     }
 
     #[test]
+    fn first_geometry_only_creates_the_container() {
+        assert_eq!(client_geometry_resize(None, (800, 637), None, false), None);
+    }
+
+    #[test]
+    fn unchanged_geometry_does_not_resize_the_container() {
+        assert_eq!(
+            client_geometry_resize(Some((800, 637)), (800, 637), Some((800, 637)), false),
+            None,
+        );
+    }
+
+    #[test]
+    fn autonomous_client_size_change_requests_host_resize() {
+        assert_eq!(
+            client_geometry_resize(Some((1684, 1566)), (1736, 1618), Some((1684, 1566)), false,),
+            Some(((1684, 1566), (1736, 1618))),
+        );
+    }
+
+    #[test]
+    fn child_is_centered_over_parent_and_clamped_to_root() {
+        assert_eq!(
+            centered_child_position((1920, 1080), (100, 80), (1200, 800), (420, 260)),
+            (490, 350),
+        );
+        assert_eq!(
+            centered_child_position((800, 600), (650, 500), (300, 200), (500, 300)),
+            (300, 300),
+        );
+        assert_eq!(
+            centered_child_position((800, 600), (0, 0), (800, 600), (900, 700)),
+            (0, 0),
+        );
+    }
+
+    #[test]
+    fn oversized_children_temporarily_expand_the_root_target() {
+        assert_eq!(embedded_root_target((644, 360), [(738, 434)]), (738, 434));
+        assert_eq!(
+            embedded_root_target((644, 360), [(738, 300), (500, 480)]),
+            (738, 480),
+        );
+        assert_eq!(embedded_root_target((800, 600), [(420, 260)]), (800, 600));
+        assert_eq!(embedded_root_target((644, 360), []), (644, 360));
+    }
+
+    #[test]
+    fn configure_reply_matching_host_target_does_not_loop_back() {
+        assert_eq!(
+            client_geometry_resize(Some((900, 600)), (1200, 800), Some((1200, 800)), false,),
+            None,
+        );
+    }
+
+    #[test]
+    fn intermediate_geometry_during_host_drag_does_not_fight_the_user() {
+        assert_eq!(
+            client_geometry_resize(Some((900, 600)), (1050, 700), Some((1200, 800)), true,),
+            None,
+        );
+    }
+
+    #[test]
     fn full_happy_path() {
         let mut m = model();
         assert_eq!(
@@ -466,6 +638,50 @@ mod tests {
         assert!(m.request_container().is_some());
         assert_eq!(m.request_container(), None);
         assert_eq!(m.request_container(), None);
+    }
+
+    #[test]
+    fn exact_parent_selects_embedded_presentation_without_host_upcall() {
+        let mut m = ToplevelModel::new(
+            WindowId("win-child".into()),
+            "app.dialog".into(),
+            Some(WindowId("win-parent".into())),
+            None,
+            7,
+        );
+        assert_eq!(m.presentation, PresentationMode::ParentEmbedded);
+        assert_eq!(m.request_presentation(), None);
+        assert!(m.surface_ready());
+        assert_eq!(m.container_state, ContainerState::Open);
+        assert_eq!(m.request_presentation(), None);
+    }
+
+    #[test]
+    fn embedded_guest_close_never_requests_a_host_container_close() {
+        let mut m = ToplevelModel::new(
+            WindowId("win-child".into()),
+            "app.dialog".into(),
+            Some(WindowId("win-parent".into())),
+            None,
+            7,
+        );
+        let _ = m.request_presentation();
+        assert_eq!(
+            m.close(CloseInitiator::Guest),
+            Some(WindowEvent::Closed {
+                by: CloseInitiator::Guest,
+            })
+        );
+    }
+
+    #[test]
+    fn premap_parent_change_switches_presentation_but_late_change_does_not_migrate() {
+        let mut m = model();
+        assert!(m.set_parent(Some(WindowId("win-parent".into()))));
+        assert_eq!(m.presentation, PresentationMode::ParentEmbedded);
+        let _ = m.request_presentation();
+        assert!(m.set_parent(None));
+        assert_eq!(m.presentation, PresentationMode::ParentEmbedded);
     }
 
     #[test]

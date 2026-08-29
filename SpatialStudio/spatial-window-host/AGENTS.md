@@ -39,6 +39,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   640×360～5400×3600。客户端 buffer 外围的透明 CSD 阴影由 compositor 按 geometry
   负偏移裁掉，Activity 输入坐标由 native 补回 geometry 正偏移。`min=max` 的固定窗口
   仍拒绝用户 resize；低于 PICO 下限的轴只扩容透明画布，不得非等比拉伸内容。
+  明确 parent 的 transient 大于 root 时，可临时扩展同一 PICO 容器边界以容纳 child；
+  这不能改变普通 xdg min/max，最后一个溢出 child 关闭后必须恢复 root 原尺寸和边界。
 - PICO OS 6 的 WindowContainer 外层 32dp 系统圆角不可调。非 launcher 容器默认在应用
   content/Surface 外增加可选透明 frame；PICO resize/min/max 使用加 frame 后的尺寸，
   Wayland/媒体布局和输入仍使用内部内容尺寸。构建属性

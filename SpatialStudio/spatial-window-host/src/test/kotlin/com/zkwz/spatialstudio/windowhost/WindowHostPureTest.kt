@@ -261,6 +261,30 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun fixedRootUsesFixedTemporaryBoundsForOversizedChild() {
+        val sizing = LinuxWindowSizing(644, 360, 644, 360, 644, 360).normalized()
+        val temporary = sizing.withTransientOverflow(738, 434)
+
+        assertEquals(738, temporary.width)
+        assertEquals(434, temporary.height)
+        assertEquals(738, temporary.minWidth)
+        assertEquals(738, temporary.maxWidth)
+        assertEquals(434, temporary.minHeight)
+        assertEquals(434, temporary.maxHeight)
+    }
+
+    @Test
+    fun resizableRootOnlyExtendsOverflowingTransientAxis() {
+        val sizing = LinuxWindowSizing(800, 600, 640, 360, 1000, 900).normalized()
+        val temporary = sizing.withTransientOverflow(1200, 700)
+
+        assertEquals(640, temporary.minWidth)
+        assertEquals(1200, temporary.maxWidth)
+        assertEquals(360, temporary.minHeight)
+        assertEquals(900, temporary.maxHeight)
+    }
+
+    @Test
     fun fixedDecoratedWindowUsesVisibleGeometryAndPicoFloor() {
         val sizing = LinuxWindowSizing(
             width = 634,

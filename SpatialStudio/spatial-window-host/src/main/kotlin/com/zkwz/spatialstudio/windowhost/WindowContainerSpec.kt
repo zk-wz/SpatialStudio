@@ -170,6 +170,27 @@ data class LinuxWindowSizing(
         )
         return FramedWindowSizing(content, container, edge)
     }
+
+    /**
+     * Temporary PICO bounds used only to contain an oversized, explicitly
+     * parented Wayland toplevel. A fixed root remains fixed at the temporary
+     * target, while a normally resizable root only extends the overflowing
+     * edge of its existing range.
+     */
+    fun withTransientOverflow(width: Int, height: Int): LinuxWindowSizing {
+        val targetWidth = width.coerceIn(PICO_PLANAR_MIN_WIDTH, PICO_PLANAR_MAX_WIDTH)
+        val targetHeight = height.coerceIn(PICO_PLANAR_MIN_HEIGHT, PICO_PLANAR_MAX_HEIGHT)
+        val fixedWidth = minWidth > 0 && minWidth == maxWidth
+        val fixedHeight = minHeight > 0 && minHeight == maxHeight
+        return copy(
+            width = targetWidth,
+            height = targetHeight,
+            minWidth = if (fixedWidth) targetWidth else minOf(minWidth, targetWidth),
+            minHeight = if (fixedHeight) targetHeight else minOf(minHeight, targetHeight),
+            maxWidth = if (fixedWidth) targetWidth else maxOf(maxWidth, targetWidth),
+            maxHeight = if (fixedHeight) targetHeight else maxOf(maxHeight, targetHeight),
+        )
+    }
 }
 
 data class FramedContentSize(val content: IntSize, val container: IntSize, val edgePx: Int)

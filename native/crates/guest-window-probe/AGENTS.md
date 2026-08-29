@@ -1,7 +1,9 @@
 # guest-window-probe crate 约定
 
 ## 责任
-- Phase 5 多窗口探针（静态 musl）：orient / multi / parent / popup / subsurface。
+- Phase 5/6 窗口探针（静态 musl）：orient / geometry / multi / parent / popup /
+  subsurface。`geometry` 只验证已映射 toplevel 自主改变可见 window geometry 后的
+  guest→host resize 闭环，不依赖具体 GUI toolkit 或应用。
 - 断言走 native/Kotlin JSONL；guest stdout 另有
   `files/linux/runtime/session-output/session-output.log`（`probe:<mode>:<fact>`）。
 

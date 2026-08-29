@@ -114,8 +114,17 @@ class SpatialWindowHost(
     }
 
     /** Resize an existing Linux container by physical pixels, within its xdg bounds. */
-    fun resizeWindow(windowId: WindowId, width: Int, height: Int): Boolean =
-        PicoWindowSizing.requestResize(windowId, width, height)
+    fun resizeWindow(
+        windowId: WindowId,
+        width: Int,
+        height: Int,
+        transientOverflow: Boolean = false,
+    ): Boolean = PicoWindowSizing.requestResize(
+        windowId,
+        width,
+        height,
+        transientOverflow,
+    )
 
     internal fun registerLinuxSurface(windowId: WindowId, surfaceView: SurfaceView) {
         linuxSurfaces[windowId] = WeakReference(surfaceView)

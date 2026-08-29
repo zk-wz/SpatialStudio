@@ -22,6 +22,15 @@ python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture \
   --window-id win-00000000-0000-0000-0000-000000000000
 ```
 
+`click` 使用同一个 Debug-only Provider 直接调用 compositor input sink，不经过 PICO 空间射线命中。它只用于截图已确认坐标的单次点击，且必须显式指定当前有效 `windowId`：
+
+```bash
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py click \
+  --window-id win-00000000-0000-0000-0000-000000000000 --x 647 --y 409
+```
+
+坐标域是 PixelCopy PNG 对应的 Linux Surface，不含透明 PICO 外框。Provider 会再次校验目标仍存活、Surface 有效且坐标未越界；目标变化时应重新截图，不得自动换窗或猜坐标。
+
 每次截图目录包含：
 
 - `windows.json`：截图前的实时目标及应用 PID；
@@ -37,6 +46,7 @@ python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture \
 - `Unknown URI` 或 provider 不存在：设备上不是包含该入口的 Debug APK；先构建，再按项目 Debug 安装规则安装。
 - `Permission Denial`：必须从项目 ADB wrapper 以 adb shell 调用，不能把 Provider 权限放宽。
 - PixelCopy 或 PNG 校验失败：保留本地 JSON 结果，结合 `collect` 的 `events.jsonl` 检查 `window_capture_result`；不能把失败文件当截图证据。
+- `target_or_coordinate_unavailable`：点击前目标已关闭或坐标越界；重新列窗和截图，不要改用全局 `adb input tap`，后者可能命中另一空间窗口。
 
 ## 分析清单
 

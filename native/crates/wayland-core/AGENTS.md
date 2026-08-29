@@ -69,6 +69,9 @@
   PICO 平面最小时，在目标内居中；输入必须使用同一 content origin 的精确逆变换。
   传给 renderer 的 `content_rect` 必须是平移并裁到目标后的真实 geometry，使小圆角
   跟随居中对话框而不是 PICO 最小 Surface 边界。
+- 已映射 toplevel 自主改变 `window_geometry` 尺寸时，经通用 compositor upcall 调整
+  Host/PICO 容器；位置变化不触发 resize。若 geometry 等于当前 Surface target，或
+  Host resize settle 尚未结束，则视为 configure 回流并抑制，禁止形成双向反馈环。
 - 每帧全窗绘制由 host-renderer 负责（damage 只限制上传）。
 - 控制消息经有界 calloop Channel；Stop 幂等；启动超时清理 socket 退出。
 - **text-input-v3（Phase 6）**：`TextInputManagerState` + `set_compositor_input_method(true)`
@@ -88,3 +91,11 @@
   SDL 软件 GL。渲染树已走 `render_elements_from_surface_tree`，viewport crop
   由 smithay 应用。真实 MPV 竖线已由全帧 element 几何排除，不得再用每帧
   `output_update` 当作该故障的候选。
+- **transient/dialog 父容器内合成**：只认通过验证的 `xdg_toplevel.set_parent`；不得用
+  PID、进程树、appId、标题、尺寸或创建时序推断。root 独占 PICO target，embedded child
+  不发 `on_window_request/on_window_close`；render 与 input 均按同一 root 坐标 top-first。
+  child 初始按 immediate parent 居中，`xdg_toplevel.move` 必须验证 seat serial/focus client
+  后才更新位置；`xdg-dialog-v1` modal 命中不到 child 时不得穿透父树。未设置 parent 的
+  toplevel 必须继续创建独立容器。child geometry 超过 root target 时只临时扩展该
+  root；异步 resize 回流不得形成循环，已被用户拖动的其它 child 不得被重新居中，
+  最后一个溢出 child 关闭后必须恢复 root 原 target。

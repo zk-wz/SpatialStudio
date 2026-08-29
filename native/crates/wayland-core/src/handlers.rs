@@ -31,11 +31,13 @@ use smithay::wayland::compositor::{
     CompositorClientState, CompositorHandler, CompositorState, SurfaceAttributes,
 };
 use smithay::wayland::output::OutputHandler;
+use smithay::wayland::seat::WaylandFocus;
 use smithay::wayland::selection::data_device::{
     set_data_device_focus, ClientDndGrabHandler, DataDeviceHandler, DataDeviceState,
     ServerDndGrabHandler,
 };
 use smithay::wayland::selection::SelectionHandler;
+use smithay::wayland::shell::xdg::dialog::{XdgDialogHandler, XdgDialogState};
 use smithay::wayland::shell::xdg::{
     Configure, PopupSurface, PositionerState, ShellClient, SurfaceCachedState, ToplevelSurface,
     XdgShellHandler, XdgShellState,
@@ -43,7 +45,9 @@ use smithay::wayland::shell::xdg::{
 use smithay::wayland::shm::{ShmHandler, ShmState};
 
 use tracing::{info, warn};
-use window_model::{CloseInitiator, RateVerdict, ToplevelModel, WindowEvent};
+use window_model::{
+    client_geometry_resize, CloseInitiator, RateVerdict, ToplevelModel, WindowEvent,
+};
 
 use host_renderer::RenderBackend as _;
 
@@ -172,12 +176,12 @@ impl CompositorHandler for CoreState {
                         current.max_size,
                     )
                 });
-            self.window_geometries.insert(window_id.clone(), geometry);
+            let previous_geometry = self.window_geometries.insert(window_id.clone(), geometry);
             let request = self
                 .models
                 .get_mut(&window_id)
-                .and_then(|model| model.request_container());
-            if request.is_some() {
+                .and_then(|model| model.request_presentation());
+            if request == Some(WindowEvent::OpenContainerRequested) {
                 self.window_sizes.insert(window_id.clone(), geometry.size);
                 let model = self.models.get(&window_id).expect("model still present");
                 self.callbacks.on_window_request(
@@ -205,6 +209,45 @@ impl CompositorHandler for CoreState {
                     min_height = min_size.h,
                     max_width = max_size.w,
                     max_height = max_size.h,
+                );
+            } else if self.is_embedded(&window_id) {
+                self.window_sizes.insert(window_id.clone(), geometry.size);
+                self.ensure_embedded_position(&window_id);
+                if previous_geometry.is_some_and(|previous| previous.size != geometry.size) {
+                    let root_id = self.root_window_id(&window_id);
+                    if let Some(location) = self.embedded_positions.get(&window_id).copied() {
+                        let location =
+                            self.clamp_embedded_location(&root_id, geometry.size, location);
+                        self.embedded_positions.insert(window_id.clone(), location);
+                    }
+                }
+                let root_id = self.root_window_id(&window_id);
+                self.refresh_embedded_root_capacity(&root_id, Some(&window_id));
+            } else if let Some((previous_size, requested_size)) = client_geometry_resize(
+                previous_geometry.map(|value| (value.size.w, value.size.h)),
+                (geometry.size.w, geometry.size.h),
+                self.window_sizes
+                    .get(&window_id)
+                    .map(|value| (value.w, value.h)),
+                self.resize_settle_deadlines.contains_key(&window_id),
+            ) {
+                self.callbacks.on_window_resize_request(
+                    window_id.0.clone(),
+                    requested_size.0,
+                    requested_size.1,
+                    false,
+                );
+                info!(
+                    name: "client_geometry_resize_requested",
+                    window_id = window_id.0,
+                    previous_width = previous_size.0,
+                    previous_height = previous_size.1,
+                    requested_width = requested_size.0,
+                    requested_height = requested_size.1,
+                    target_width = self.window_sizes.get(&window_id).map(|size| size.w),
+                    target_height = self.window_sizes.get(&window_id).map(|size| size.h),
+                    buffer_width = natural_size.w,
+                    buffer_height = natural_size.h,
                 );
             }
         }
@@ -281,17 +324,14 @@ impl CompositorHandler for CoreState {
         if should_render {
             // render the TOPLEVEL surface tree (popups + subsurfaces attach
             // to the toplevel, never to the committing sub-surface)
-            let Some(toplevel) = self.toplevels.get(&window_id).cloned() else {
-                return;
-            };
-            let render_result = self.render_tree(&window_id, toplevel.wl_surface());
+            let render_result = self.render_tree(&window_id);
             match render_result {
                 Ok(stats) => {
                     self.emit_buffer_path(&window_id, &stats);
-                    if let Some(model) = self.models.get_mut(&window_id) {
-                        model.mark_presented();
+                    self.mark_group_presented(&window_id);
+                    if map_event.is_some() && self.is_embedded(&window_id) {
+                        self.ensure_keyboard_focus(&window_id);
                     }
-                    self.maybe_apply_pending_focus(&window_id);
                 }
                 Err(e) => {
                     warn!(
@@ -337,11 +377,21 @@ impl CompositorHandler for CoreState {
         // model close semantics (idempotent): the first close request
         // reaches Kotlin so the container closes
         let mut failed = false;
+        let mut closed_embedded = None;
         if let Some(model) = self.models.get_mut(&window_id) {
             failed = matches!(model.lifecycle(), window_model::Lifecycle::Failed(_));
-            if let Some(WindowEvent::CloseContainerRequested) = model.close(CloseInitiator::Guest) {
-                self.callbacks.on_window_close(window_id.0.clone());
+            match model.close(CloseInitiator::Guest) {
+                Some(WindowEvent::CloseContainerRequested) => {
+                    self.callbacks.on_window_close(window_id.0.clone());
+                }
+                Some(WindowEvent::Closed { by }) => closed_embedded = Some(by),
+                _ => {}
             }
+        }
+        if let Some(by) = closed_embedded {
+            self.cascade_close_children(&window_id);
+            self.finish_closed(&window_id, by);
+            return;
         }
         if failed {
             // rejected window (cap/etc.): no container exists, drop the model
@@ -842,10 +892,67 @@ impl XdgShellHandler for CoreState {
 
     fn move_request(
         &mut self,
-        _surface: ToplevelSurface,
-        _seat: smithay::reexports::wayland_server::protocol::wl_seat::WlSeat,
-        _serial: Serial,
+        surface: ToplevelSurface,
+        seat_resource: smithay::reexports::wayland_server::protocol::wl_seat::WlSeat,
+        serial: Serial,
     ) {
+        let Some(window_id) = self
+            .surface_to_window
+            .get(&surface.wl_surface().id())
+            .cloned()
+        else {
+            return;
+        };
+        if !self.is_embedded(&window_id) {
+            return;
+        }
+        let Some(seat) = Seat::<CoreState>::from_resource(&seat_resource) else {
+            return;
+        };
+        let Some(pointer) = seat.get_pointer() else {
+            return;
+        };
+        if !pointer.has_grab(serial) {
+            warn!(
+                name: "embedded_toplevel_move_rejected",
+                window_id = window_id.0,
+                reason = "invalid_serial",
+            );
+            return;
+        }
+        let Some(start_data) = pointer.grab_start_data() else {
+            return;
+        };
+        if !start_data
+            .focus
+            .as_ref()
+            .is_some_and(|(focus, _)| focus.same_client_as(&surface.wl_surface().id()))
+        {
+            warn!(
+                name: "embedded_toplevel_move_rejected",
+                window_id = window_id.0,
+                reason = "focus_client_mismatch",
+            );
+            return;
+        }
+        self.ensure_embedded_position(&window_id);
+        let Some(start_location) = self.embedded_positions.get(&window_id).copied() else {
+            return;
+        };
+        let root_id = self.root_window_id(&window_id);
+        self.embedded_order.retain(|id| id != &window_id);
+        self.embedded_order.push(window_id.clone());
+        self.embedded_move = Some(crate::state::EmbeddedMove {
+            window_id: window_id.clone(),
+            root_id,
+            start_pointer: start_data.location,
+            start_location,
+        });
+        info!(
+            name: "embedded_toplevel_move_started",
+            window_id = window_id.0,
+            serial = u32::from(serial),
+        );
     }
 
     fn new_client(&mut self, _client: ShellClient) {}
@@ -858,6 +965,38 @@ impl AsMut<XdgShellState> for CoreState {
 }
 
 delegate_xdg_shell!(CoreState);
+
+impl XdgDialogHandler for CoreState {
+    fn modal_changed(&mut self, toplevel: ToplevelSurface, is_modal: bool) {
+        let Some(window_id) = self
+            .surface_to_window
+            .get(&toplevel.wl_surface().id())
+            .cloned()
+        else {
+            return;
+        };
+        let Some(model) = self.models.get_mut(&window_id) else {
+            return;
+        };
+        model.modal = is_modal;
+        info!(
+            name: "toplevel_modal_changed",
+            window_id = window_id.0,
+            modal = is_modal,
+        );
+        if is_modal && self.is_embedded(&window_id) {
+            self.ensure_keyboard_focus(&window_id);
+        }
+    }
+}
+
+impl AsMut<XdgDialogState> for CoreState {
+    fn as_mut(&mut self) -> &mut XdgDialogState {
+        &mut self.xdg_dialog_state
+    }
+}
+
+smithay::delegate_xdg_dialog!(CoreState);
 
 // ---------------------------------------------------------------------------
 // seat handler

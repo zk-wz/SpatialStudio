@@ -1732,6 +1732,182 @@
   app data/rootfs/Linux home 未重置。本轮没有运行 Release；用户仍按本分册前述命令构建、
   换装并运行 Release 静态 smoke。静态 smoke 不会启动 GIMP，也不覆盖上述头显目视项。
 
+## transient/dialog 父容器内合成实现（2026-08-29）
+
+### 问题、识别边界与上游依据
+
+- 现状把每个 `xdg_toplevel` 都提升为独立 PICO WindowContainer，导致 LibreOffice 保存确认
+  等 transient 与文档主窗在空间中分离；用户难以理解 modal 顺序，小于 PICO Planar 下限
+  的固定对话框还会得到不符合桌面习惯的大容器。
+- Wayland `xdg_toplevel.set_parent` 是客户端提供的精确 transient 关系，
+  `xdg-dialog-v1.set_modal` 则是独立 modal hint；两者不能由 PID、父进程、appId、标题、尺寸
+  或创建时间替代。终端启动 GUI 程序即使有进程祖先关系，只要没有 xdg parent 就仍是独立
+  toplevel/PICO 容器。依据：wayland-protocols `stable/xdg-shell/xdg-shell.xml` 与
+  `staging/xdg-dialog/xdg-dialog-v1.xml`（读取 2026-08-29 上游 main）。
+- PICO Spatial SDK 6.0 的 Planar WindowContainer 文档提供容器声明、打开位置和生命周期，
+  没有可证明等价于桌面 persistent transient/modal ownership 的 API。因此不猜测 PICO
+  私有层级：root toplevel 保持唯一 PICO target，Wayland compositor 在该 Surface 内管理
+  child 层级。官方语料：`https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt`
+  与 WindowContainer 声明/生命周期页面（语料标注 PICO OS 6 / Spatial SDK 6.0）。
+
+### 修复
+
+- `window-model` 新增 `PresentationMode`。只有创建时或首次 presentation 前已经验证的 xdg
+  parent 选择 `ParentEmbedded`；embedded child 不请求/关闭 Android/PICO container，晚到
+  parent 不迁移已经打开的独立 target，避免异步双容器竞态。
+- `host-renderer` 的一次 request 可接收多棵 top-first surface tree；child、child popup 与
+  root 共用一个 FBO/一次 swap。`wayland-core` 以 root target 为统一坐标，child visible
+  geometry 初次相对 immediate parent 居中并 clamp 到 root，render、popup、pointer hit-test
+  使用同一 origin。
+- child geometry 大于 root Surface 时，compositor 记住 root 原 target，只临时扩展同一
+  PICO container 到能容纳全部 embedded child 的最小尺寸。JNI 显式标记
+  `transientOverflow`；Host 仅对这条路径临时放宽 PICO boundary，普通客户端/用户
+  resize 仍服从 xdg min/max。异步 Surface 到达后只对新 child 重新居中，不改动已拖拽
+  sibling；最后一个溢出 child 关闭后恢复 root 原 target 与原 boundary。
+- 新增 `xdg-dialog-v1` global；modal child 之外的命中不向低层 sibling/root 穿透。PICO root
+  获焦时优先激活 topmost child，child 关闭后焦点回到下一 child 或 root。
+- 实现 client-authorized `xdg_toplevel.move`：只接受当前 seat pointer grab 的有效 serial，
+  且 grab focus 必须与请求 surface 同 client；拖动期间只改变 embedded geometry 的 root
+  坐标，不触发 PICO resize/configure，release 结束移动。对话框没有独立 PICO caption，因而
+  不会暴露不应有的 PICO 自由缩放柄。
+
+### 已验证
+
+- 主机 `window-model` 51 tests 通过，新增覆盖：明确 parent 不产生 host open/close upcall、
+  presentation 开始后的 parent 变化不迁移、居中/clamp 边界。Rust fmt 与 Android API 36
+  arm64 `cargo ndk check -p native-bridge` 通过。
+- `./scripts/build-linux.sh --skip-bootstrap` 完整通过：Rust host tests、arm64 native/JNI
+  27/27、Gradle/模块边界共 502 tasks，Debug APK 生成于
+  `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`。
+- B3110 `PB331XPGL6150039G` 最终相同签名 Debug 安装中，LibreOffice Document Recovery
+  root `win-d422…` 起始内容 Surface 为 644×360，明确 parent child `win-a024…`
+  geometry 为 738×434。实际日志依次记录 `embedded_root_resize_requested`、
+  `transient_overflow` boundary 738×434（含透明 frame 的 container 为 786×482）与
+  Surface 644×360→738×434；Provider 窗口列表仍只有 root，child 没有产生第二个
+  PICO container。
+- 738×434 Surface PixelCopy
+  `tmp/spatial-device-debug/20260829-154424-914175-capture/frame.png`（SHA-256
+  `ddf01436656c9ced1f25465e672f220e9b7e294cd7ca867886aeb7fb2fa49fb6`）直接显示完整
+  Recovery 列表、`Recover Selected` 与 `Discard All`，底部按钮未裁剪，也没有把
+  738×434 child 非等比压缩进 644×360。
+- 按截图坐标对 `Discard All` 注入一次精确 Debug 点击后，LibreOffice 创建了二级
+  child `win-278b…`，日志给出 immediate parent=`win-a024…`、591×114、位置
+  `(73,160)`；PixelCopy
+  `tmp/spatial-device-debug/20260829-154503-479131-capture/frame.png`（SHA-256
+  `91e3d58f7b70517dfece704c761148a4849575e6aaf69e8d2a02111602572074`）直接显示
+  它居中叠在 Recovery child 之上，`No/Yes` 完整可见。再点 `Yes` 后二级 child、
+  Recovery child 均由 Guest 关闭，焦点按层级回退；日志随后记录
+  `embedded_root_resize_restored` 与 `transient_restore`，Surface 恢复 644×360，然后 root
+  正常关闭。证据包为
+  `tmp/spatial-device-debug/20260829-154540-957328-collect/`。
+- 为避免 ADB 全局 tap 被 PICO 空间射线误投到其它窗口，Debug-only
+  `DeviceDebugProvider` 新增强制精确 `windowId` 和 Surface 像素坐标的单次点击；
+  Release 不包含该 Provider。Python 工具 9 tests、skill 结构校验和针对性
+  `:app:assembleDebug :app:testDebugUnitTest` 均通过。预检也改为按 Provider authority
+  判定：`android:permission` 是访问门禁，不会作为 app requested permission 出现在
+  `dumpsys package` 权限列表中。
+- 本轮修复过程中共做了四次必要的相同签名 Debug 覆盖安装，每次 APK 冷启都可能
+  让资源库出现；最终验证后已停止覆盖安装。未卸载、未清 app data/rootfs/Linux
+  home；rootfs 仍为 `READY` / `20260815`，`installedAt=1787862513146`。
+
+### 失败现象与排查路径
+
+- 第一版只在 native 请求 root 644×360→738×434，Android Host 仍按固定 root 的
+  xdg min=max 把 `requestedContentSize` 压回 644×360；结果是 parent 关系和单容器正确，
+  738×434 child 仍被裁剪。这证明问题不在居中坐标，而在 native→JNI→PICO 边界路径
+  无法区分普通 resize 和 transient containment，因此才引入显式
+  `transientOverflow` 与可恢复的临时 boundary。
+- ADB 全局 `input tap` 的 Android task 前台不等于 PICO Shared Space 射线命中；两次
+  尝试都落到用户已打开的 GIMP 画布区，未触发窗口、文件或关闭操作。随后停止全局
+  tap，改用上述精确 Debug 入口；本轮未再操作现场其它窗口。
+
+### 未证明 / 后续命令
+
+- 本轮通过实际 child 控件点击、嵌套创建/关闭和 `seat_focus` 证明了层级与可交互性，
+  但没有故意向 modal 背后父控件注入点击，也没有在这一最终 APK 上用实体光标重做
+  dialog titlebar 拖动。两条协议路径已有 host tests/状态机实现，头显实体手感仍由用户
+  复核。本轮也没有再启动“终端→无 xdg parent GUI”对照，识别仍只取决于协议 parent，
+  不使用进程关系。
+- 本轮未安装/运行 Release。Release 仍由用户先执行
+  `test -f SpatialStudio/keystore/keystore.properties`，再运行
+  `source scripts/lib/linux-common.sh; write_local_properties` 和
+  `(cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew clean assembleRelease test testDebugUnitTest checkModuleBoundaries)`，最后以
+  `./scripts/install-linux.sh --configuration Release --allow-data-reset`、
+  `./scripts/smoke-device-linux.sh --configuration Release --allow-data-reset` 验证静态项；debug↔release
+  签名冲突需卸载重装且会清 rootfs/home。Release 静态 smoke 不覆盖 child 层级、实体拖动、
+  modal 点击或头显空间观感。
+
+## 客户端自主 window geometry 自动同步 PICO 容器（2026-08-29）
+
+### 失败现象与排查路径
+
+- GIMP 以 `/usr/local/bin/gimp --no-splash .../checker-gradient.png` 启动时，首帧
+  `xdg_surface` geometry 为 1684×1566，PICO 容器据此创建；资源加载后客户端自行扩大
+  window geometry，但 Host 没有再次调整 `WindowContainer`，因此右侧和底部被容器边界
+  裁掉。手动调整 PICO 窗口会触发现有 Surface→xdg configure 反向链，所以画面随后恢复。
+- 代码审计和失败现场共同证明：commit handler 会持续更新 `window_geometries`，但
+  compositor→Host 只在首次 `onWindowRequest` 创建容器，没有“已映射客户端自主改尺寸”的
+  upcall。这是通用 xdg/Host 状态同步缺口，不是 GIMP 渲染或 GIMP wrapper 问题。
+- 2026-08-29 按 `pico-spatial-sdk` 读取当前中文
+  [`llms.txt`](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)，索引声明
+  PICO OS 6 / Spatial SDK 6.0；官方[“了解空间容器 & 空间状态”](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_了解空间容器-&-空间状态.md)
+  说明 WindowContainer 边界外内容会被裁剪，[“声明 WindowContainer”](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)
+  又区分实际尺寸与尺寸约束。官方资料只证明接口语义，不能代替下述 B3110 真机 Surface
+  时序和像素证据。
+
+### 修复
+
+- `window-model` 增加纯状态判定：首帧、尺寸未变、正在处理 Host resize、或客户端提交尺寸
+  已等于 Host target 时不回调；只有已映射窗口的自主可见 geometry 尺寸变化才产生请求。
+  geometry 位置变化仍只用于透明 CSD 裁边，不触发容器 resize。
+- `wayland-core → native-bridge JNI → CompositorHost → SpatialWindowHost` 新增通用尺寸
+  upcall；Kotlin 在主线程调用既有 PICO resize，窗口尚未 ready 时保留最新请求，连续请求
+  按 windowId 合并，关闭/停止时清理。实现不读取 app-id、title、toolkit、可执行路径或参数。
+- `guest-window-probe geometry` 使用固定 1920×1080 shm buffer，先声明 1600×900 geometry，
+  映射后自主切到 1920×1080；`smoke-device-linux.sh --full` 增加该通用回归。异步 runtime/
+  guest 启动同时迁到仓库既有 `RuntimeProbeService`，规避 PICO OS 6.1 已知会延迟的 manifest
+  broadcast；窗口 ID 只从本轮 `toplevel_created` 提取，避免日志轮转回退混入旧窗口。
+
+### 已验证
+
+- 主机两轮 `build-linux.sh --skip-bootstrap` 均通过 Rust host tests、arm64 native、
+  27/27 JNI 和 Gradle 502 tasks；`window-model` 46 tests 覆盖自主变化、configure 回包、
+  拖拽 settle、首帧和未变化五类边界。受测 Debug APK SHA-256 为
+  `98d53384c308f53a6d42a42346f02e643077df11dc7a0f1c2f6d5246da493da4`。
+- B3110 `PB331XPGL6150039G` 同签名覆盖安装，未卸载、未清 app data/rootfs/Linux home；
+  rootfs 仍为 `READY/20260815`。通用探针窗口
+  `win-51b151ec-2804-4da7-b74d-f43a0b4930bc` 首次请求 1600×900（buffer 1920×1080），
+  随后恰好一次 `client_geometry_resize_requested` 到 1920×1080；PICO 请求内容
+  1920×1080、含 24 px 四边透明 frame 的 container 1968×1128，实际 Surface 变为
+  1920×1080，并只产生一对 1920×1080 `resizing=true/false` configure。PixelCopy PNG
+  SHA-256 为 `a288ccde01315fa12f0a50f78d9eb9e958eebde4e9fa79fbc9108cd01065ca26`，
+  1920×1080 四色象限四边完整，无黑帧、旧帧或裁边。
+- 清洁重启后的自动定向 Gate 再以窗口
+  `win-0153c943-89e4-47b1-ac96-fd9a794c6880` 通过：只识别一个本轮创建窗口，自主请求
+  计数严格为 1，最终 Surface=1920×1080。
+- GIMP 原命令创建主窗 `win-8793e8fe-f9ff-49fd-b693-4b6bd2f21c22`：初始 geometry
+  1684×1566，约 4 秒后客户端自主变为 1736×1655；PICO 自动请求内容 1736×1655、
+  container 1784×1703，35 ms 后 Surface 实际变为 1736×1655。日志仍只有一次自主
+  resize 和一对 settle configure，10 秒稳定复核未回退或循环。无需手动调整 PICO；
+  1736×1655 PixelCopy SHA-256
+  `0640518bed3262280c916d9735e0a28dd68f30578b73a3bfa7a6fea8133c6f62`，标题栏、右侧
+  画笔/图层、底部状态栏与滚动条均完整可见。
+
+### 未证明 / 验证边界
+
+- 首轮完整 smoke 因所有异步 manifest broadcast 被固件延迟而没有启动 probe；迁移异步
+  启动到显式 Service 后，第二轮 Vulkan/EGL 启动和 L1 均通过，新增的“通用宿主 resize”与
+  “无反馈循环”也通过。但 native readback、close、input 等旧同步控制仍使用 manifest
+  broadcast，导致确定性 hash、关闭和后续窗口矩阵超时，因此本轮不能把完整 `--full`
+  报告写成全绿；报告分别位于 `tmp/smoke-device-20260829-152157/` 与
+  `tmp/smoke-device-20260829-154239/`（gitignored）。该控制面余项不推翻独立 Service +
+  实时 Surface + JSONL 的通用/GIMP 闭环，后续应另题迁移，不在产品 resize 中绕过。
+- PixelCopy 证明 Android Surface 像素和尺寸，不包含 PICO 系统边框、空间位置与光学清晰度；
+  Shared Space 最终头显观感仍由用户目视。测试后仅 force-stop 本轮遗留探针并重启 Debug，
+  未卸载或清数据；当前没有遗留 Linux 测试窗口。
+- 本轮未安装或运行 Release。用户仍按本分册既有 Release 命令构建、换装并运行静态 smoke；
+  静态 smoke 不启动 GIMP，也不证明客户端自主 resize 的头显画面。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

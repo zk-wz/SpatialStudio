@@ -40,6 +40,26 @@
 
 ## 近期决策
 
+- **客户端自主 geometry 通用同步（2026-08-29）**：已映射 `xdg_toplevel` 在非 Host resize
+  期间自行改变可见 geometry 时，现经 Rust→JNI→Kotlin 主线程自动调整对应 PICO 容器；
+  Host target/settle 回包被抑制，连续请求按 windowId 合并，不含 GIMP/GTK/app-id 特判。
+  B3110 Debug 的确定性 1600×900→1920×1080 探针和真实 GIMP
+  1684×1566→1736×1655 均恰好一次请求，Surface/PixelCopy 四边完整。完整 smoke 的异步
+  启动已迁到显式 Service；旧 readback/close/input broadcast 仍会被固件延迟，整体报告
+  未全绿，不能误记为产品 resize 失败或新 Gate 全通过。
+
+- **明确 xdg parent 的 transient 子窗口改为父容器内合成（2026-08-29）**：根
+  `xdg_toplevel` 继续独占 PICO Planar WindowContainer；仅 `set_parent` 通过现有环检测的
+  child 与 popup/subsurface 一起进入根 Surface 的 top-first render/input tree。子窗口按
+  immediate parent 居中并限制在根画布内，合法 `xdg_toplevel.move` 可拖动；新增
+  `xdg-dialog-v1` modal hint，modal 命中范围外不再穿透父窗口。PID/进程树/appId/标题/时序
+  均不参与识别，因此终端启动的独立程序不会误嵌套。Linux 全量 Debug 构建 502 tasks 与
+  window-model 51 tests 已通过。B3110 Debug 进一步证明 738×434 Recovery child 不产生第二
+  PICO container，而是把 644×360 root 临时扩展为 738×434；二级 591×114 确认框按
+  immediate parent 居中、`No/Yes` 可点，child 全部关闭后 root 自动恢复 644×360。
+  PixelCopy 已证明完整画面无裁剪/非等比压缩；modal 背后父控件误点阻断与实体拖动手感
+  仍待头显复核。
+
 - **LibreOffice popup 合成与输入统一坐标（2026-08-29）**：Impress 菜单不是独立 PICO
   WindowContainer，而是父 Linux 容器内的 `xdg_popup`。renderer、pointer hit-test 与
   outside-press 现统一使用 Smithay 规范的

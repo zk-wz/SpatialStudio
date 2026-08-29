@@ -403,8 +403,14 @@ impl RenderBackend for EglBackend {
                 native_fence_sync,
                 &mut stats,
             );
-            let elements =
-                tree::assemble_elements(&mut wrapper, request.surface, request.content_origin);
+            let mut elements = Vec::new();
+            for tree in &request.trees {
+                elements.extend(tree::assemble_elements(
+                    &mut wrapper,
+                    &tree.surface,
+                    tree.content_origin,
+                ));
+            }
             let surface_geometry = if should_log_geometry {
                 elements
                     .iter()
@@ -563,7 +569,12 @@ impl RenderBackend for EglBackend {
 
         let path = stats
             .path
-            .or_else(|| tree::toplevel_buffer_path(request.surface))
+            .or_else(|| {
+                request
+                    .trees
+                    .first()
+                    .and_then(|tree| tree::toplevel_buffer_path(&tree.surface))
+            })
             .unwrap_or(BufferPath::L0);
         let uploaded_bytes = if path == BufferPath::L0 {
             // L0: smithay's shm import applies damage-limited partial

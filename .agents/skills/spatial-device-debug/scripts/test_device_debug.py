@@ -60,5 +60,45 @@ class PngInspectionTest(unittest.TestCase):
                 device_debug.inspect_png(path)
 
 
+class PreflightTest(unittest.TestCase):
+    def test_provider_authority_does_not_require_dump_in_permission_list(self) -> None:
+        package = "ContentProvider Authorities: [com.zkwz.spatialstudio.device-debug]"
+        self.assertTrue(device_debug.has_debug_provider(package))
+
+    def test_rejects_package_without_provider_authority(self) -> None:
+        self.assertFalse(device_debug.has_debug_provider("DEBUGGABLE"))
+
+
+class ProviderExtraValidationTest(unittest.TestCase):
+    class FakeAdb:
+        def __init__(self) -> None:
+            self.command = ""
+
+        def shell(self, command: str, check: bool = False) -> str:
+            self.command = command
+            return "Bundle[{accepted=true}]"
+
+    def test_typed_click_extras_are_serialized_without_shell_metacharacters(self) -> None:
+        adb = self.FakeAdb()
+        device_debug.provider_call(
+            adb,
+            "click-window",
+            "click-1",
+            "win-00000000-0000-0000-0000-000000000001",
+            (("x", "f", "647.000"), ("button", "i", "272")),
+        )
+        self.assertIn("--extra x:f:647.000", adb.command)
+        self.assertIn("--extra button:i:272", adb.command)
+
+    def test_rejects_unsafe_typed_extra(self) -> None:
+        with self.assertRaises(device_debug.DeviceError):
+            device_debug.provider_call(
+                self.FakeAdb(),
+                "click-window",
+                "click-1",
+                typed_extras=(("x", "f", "1;id"),),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -19,9 +19,12 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 - **禁止静态单例**（`RootfsManager.current` 等已移除）：一切经 AppGraph 注入，Activity/receiver 经 `SpatialApplication` 取图。
 
 ## 约定
-- 全工程唯一 `System.loadLibrary("spatial_native")` 位点（`NativeBridge`）；`RuntimeProbeReceiver` 位于 **debug 源集**。
+- 全工程唯一 `System.loadLibrary("spatial_native")` 位点（`NativeBridge`）；
+  `RuntimeProbeReceiver` / `RuntimeProbeService` 均位于 **debug 源集**。异步 runtime/进程
+  probe 用显式 Service，不依赖 PICO OS 可能延迟的 manifest broadcast。
 - Debug `DeviceDebugProvider` 只允许 root/ADB shell 调用，用于列出当前进程内仍持有有效
-  Surface 的 Linux 窗口并触发一次 PixelCopy；release 物理不存在，不得扩展为产品 IPC。
+  Surface 的 Linux 窗口、触发一次 PixelCopy，以及在截图已确认坐标后按精确
+  `windowId` 注入单次点击；release 物理不存在，不得扩展为产品 IPC。
 - UI 状态源：`rootfsManager.snapshot` 单快照 + registry/supervisor StateFlow。
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope

@@ -1,7 +1,7 @@
 //! CoreState: the single-threaded compositor state + smithay handler impls +
 //! the calloop run function.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -27,8 +27,8 @@ use smithay::wayland::shm::ShmState;
 
 use tracing::{debug, info, warn};
 use window_model::{
-    is_late_terminal_host_close, CloseInitiator, CommitRateLimiter, ParentError, ToplevelModel,
-    VisibilityLevel, WindowEvent,
+    centered_child_position, embedded_root_target, is_late_terminal_host_close, CloseInitiator,
+    CommitRateLimiter, ParentError, PresentationMode, ToplevelModel, VisibilityLevel, WindowEvent,
 };
 
 use crate::callbacks::CompositorCallbacks;
@@ -137,6 +137,14 @@ pub(crate) struct RepeatState {
     next_at: Instant,
 }
 
+/// Active client-authorized xdg_toplevel.move for an embedded child.
+pub(crate) struct EmbeddedMove {
+    pub(crate) window_id: WindowId,
+    pub(crate) root_id: WindowId,
+    pub(crate) start_pointer: Point<f64, Logical>,
+    pub(crate) start_location: Point<i32, Logical>,
+}
+
 pub struct CoreState {
     pub dh: DisplayHandle,
     pub compositor_state: CompositorState,
@@ -145,6 +153,7 @@ pub struct CoreState {
     /// clipboard backend itself is Phase 6)
     pub data_device_state: DataDeviceState,
     pub xdg_state: XdgShellState,
+    pub xdg_dialog_state: smithay::wayland::shell::xdg::dialog::XdgDialogState,
     /// Held so the wp_viewporter global is not destroyed.
     #[allow(dead_code)]
     pub(crate) viewporter_state: smithay::wayland::viewporter::ViewporterState,
@@ -177,6 +186,24 @@ pub struct CoreState {
     /// transparent client-side shadow pixels outside this rectangle; the
     /// PICO container represents the geometry itself, not that shadow atlas.
     pub(crate) window_geometries: HashMap<WindowId, Rectangle<i32, Logical>>,
+    /// Visible xdg geometry origin of embedded children in root-target
+    /// coordinates. Only exact xdg-parented toplevels are present here.
+    pub(crate) embedded_positions: HashMap<WindowId, Point<i32, Logical>>,
+    /// Bottom-to-top activation order for embedded children.
+    pub(crate) embedded_order: Vec<WindowId>,
+    pub(crate) embedded_move: Option<EmbeddedMove>,
+    /// Original root target before an oversized transient temporarily grows
+    /// the PICO container. The size is restored after the last such child is
+    /// gone, matching desktop dialog ownership without creating a second
+    /// spatial window.
+    pub(crate) embedded_root_restore_sizes: HashMap<WindowId, Size<i32, Logical>>,
+    /// Last temporary target sent to the Android host. This suppresses
+    /// geometry-commit feedback while PICO applies the asynchronous resize.
+    pub(crate) embedded_root_requested_sizes: HashMap<WindowId, Size<i32, Logical>>,
+    /// Children which must be centered after their root Surface reaches the
+    /// requested temporary size. Other (possibly user-dragged) dialogs keep
+    /// their current location when the root is resized.
+    pub(crate) embedded_recenter_pending: HashSet<WindowId>,
     pub(crate) last_resize_configure: HashMap<WindowId, Instant>,
     pub(crate) resize_settle_deadlines: HashMap<WindowId, Instant>,
     pub callbacks: Arc<dyn CompositorCallbacks>,
@@ -245,6 +272,217 @@ fn event_window_id(event: &InputEvent) -> &WindowId {
 }
 
 impl CoreState {
+    pub(crate) fn is_embedded(&self, window_id: &WindowId) -> bool {
+        self.models
+            .get(window_id)
+            .is_some_and(|model| model.presentation == PresentationMode::ParentEmbedded)
+    }
+
+    /// Resolve the PICO-target owner for a toplevel. Parent validation keeps
+    /// the chain acyclic; the bound still makes corrupted state harmless.
+    pub(crate) fn root_window_id(&self, window_id: &WindowId) -> WindowId {
+        let mut current = window_id.clone();
+        for _ in 0..=self.models.len() {
+            let Some(model) = self.models.get(&current) else {
+                break;
+            };
+            if model.presentation != PresentationMode::ParentEmbedded {
+                break;
+            }
+            let Some(parent) = model.parent_id.clone() else {
+                break;
+            };
+            current = parent;
+        }
+        current
+    }
+
+    fn embedded_children_top_first(&self, root_id: &WindowId) -> Vec<WindowId> {
+        self.embedded_order
+            .iter()
+            .rev()
+            .filter(|id| {
+                self.root_window_id(id) == *root_id
+                    && self.models.get(*id).is_some_and(|model| {
+                        model.presentation == PresentationMode::ParentEmbedded
+                            && (model.presented() || model.is_mappable())
+                    })
+            })
+            .cloned()
+            .collect()
+    }
+
+    fn preferred_focus_window(&self, root_id: &WindowId) -> WindowId {
+        self.embedded_children_top_first(root_id)
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| root_id.clone())
+    }
+
+    fn embedded_visible_rect(&self, window_id: &WindowId) -> Option<Rectangle<i32, Logical>> {
+        let location = self.embedded_positions.get(window_id).copied()?;
+        let geometry = self.window_geometries.get(window_id).copied()?;
+        Some(Rectangle::new(location, geometry.size))
+    }
+
+    pub(crate) fn clamp_embedded_location(
+        &self,
+        root_id: &WindowId,
+        size: Size<i32, Logical>,
+        location: Point<i32, Logical>,
+    ) -> Point<i32, Logical> {
+        let target = self
+            .window_sizes
+            .get(root_id)
+            .copied()
+            .unwrap_or(Size::from((
+                self.config.window_width,
+                self.config.window_height,
+            )));
+        let max_x = (target.w - size.w).max(0);
+        let max_y = (target.h - size.h).max(0);
+        Point::from((location.x.clamp(0, max_x), location.y.clamp(0, max_y)))
+    }
+
+    /// Center a newly mapped dialog over its immediate parent, then clamp it
+    /// into the root target so small PICO minimum surfaces never pin content
+    /// to the upper-left corner.
+    pub(crate) fn ensure_embedded_position(&mut self, window_id: &WindowId) {
+        if self.embedded_positions.contains_key(window_id) {
+            return;
+        }
+        let Some(model) = self.models.get(window_id) else {
+            return;
+        };
+        let Some(parent_id) = model.parent_id.clone() else {
+            return;
+        };
+        let root_id = self.root_window_id(window_id);
+        let Some(geometry) = self.window_geometries.get(window_id).copied() else {
+            return;
+        };
+        let parent_rect = if parent_id == root_id {
+            self.window_content_layout(&root_id).1
+        } else {
+            self.embedded_visible_rect(&parent_id)
+                .unwrap_or_else(|| self.window_content_layout(&root_id).1)
+        };
+        let target = self
+            .window_sizes
+            .get(&root_id)
+            .copied()
+            .unwrap_or(Size::from((
+                self.config.window_width,
+                self.config.window_height,
+            )));
+        let centered = centered_child_position(
+            (target.w, target.h),
+            (parent_rect.loc.x, parent_rect.loc.y),
+            (parent_rect.size.w, parent_rect.size.h),
+            (geometry.size.w, geometry.size.h),
+        );
+        let location = Point::from(centered);
+        self.embedded_positions.insert(window_id.clone(), location);
+        self.embedded_order.retain(|id| id != window_id);
+        self.embedded_order.push(window_id.clone());
+        info!(
+            name: "embedded_toplevel_positioned",
+            window_id = window_id.0,
+            parent_id = parent_id.0,
+            root_id = root_id.0,
+            x = location.x,
+            y = location.y,
+            width = geometry.size.w,
+            height = geometry.size.h,
+        );
+    }
+
+    /// Ensure every explicitly parented toplevel fits inside its one PICO
+    /// root Surface. PICO has no child WindowContainer ownership API in this
+    /// path, so an oversized desktop dialog temporarily grows the existing
+    /// root container; it never becomes an independent spatial window.
+    pub(crate) fn refresh_embedded_root_capacity(
+        &mut self,
+        root_id: &WindowId,
+        recenter_window: Option<&WindowId>,
+    ) {
+        let Some(current) = self.window_sizes.get(root_id).copied() else {
+            return;
+        };
+        let restore = self
+            .embedded_root_restore_sizes
+            .get(root_id)
+            .copied()
+            .unwrap_or(current);
+        let child_sizes = self
+            .embedded_order
+            .iter()
+            .filter(|child_id| self.root_window_id(child_id) == *root_id)
+            .filter_map(|child_id| self.window_geometries.get(child_id).map(|g| g.size))
+            .map(|size| (size.w, size.h));
+        let required = embedded_root_target((restore.w, restore.h), child_sizes);
+        let required = Size::from(required);
+
+        if !self.embedded_root_restore_sizes.contains_key(root_id) {
+            if required.w <= current.w && required.h <= current.h {
+                return;
+            }
+            self.embedded_root_restore_sizes
+                .insert(root_id.clone(), current);
+        }
+
+        if self.embedded_root_requested_sizes.get(root_id) == Some(&required) {
+            return;
+        }
+        if let Some(window_id) = recenter_window {
+            self.embedded_recenter_pending.insert(window_id.clone());
+        }
+
+        self.embedded_root_requested_sizes
+            .insert(root_id.clone(), required);
+        self.callbacks
+            .on_window_resize_request(root_id.0.clone(), required.w, required.h, true);
+        if required == restore {
+            self.embedded_root_restore_sizes.remove(root_id);
+            self.embedded_root_requested_sizes.remove(root_id);
+            info!(
+                name: "embedded_root_resize_restored",
+                root_id = root_id.0,
+                width = required.w,
+                height = required.h,
+            );
+        } else {
+            info!(
+                name: "embedded_root_resize_requested",
+                root_id = root_id.0,
+                current_width = current.w,
+                current_height = current.h,
+                restore_width = restore.w,
+                restore_height = restore.h,
+                required_width = required.w,
+                required_height = required.h,
+            );
+        }
+    }
+
+    fn tree_origin_in_target(&self, window_id: &WindowId) -> Point<i32, Logical> {
+        if self.is_embedded(window_id) {
+            let visible = self
+                .embedded_positions
+                .get(window_id)
+                .copied()
+                .unwrap_or_default();
+            let geometry_loc = self
+                .window_geometries
+                .get(window_id)
+                .map(|geometry| geometry.loc)
+                .unwrap_or_default();
+            visible - geometry_loc
+        } else {
+            self.window_content_layout(window_id).0
+        }
+    }
+
     fn window_content_layout(
         &self,
         window_id: &WindowId,
@@ -334,27 +572,34 @@ impl CoreState {
         self.focus_target(window)
     }
 
-    /// Hit-test the same popup/toplevel surface tree and offsets used by the
-    /// renderer. Coordinates are in the root toplevel wl_surface space.
-    fn pointer_focus_at(
+    fn tree_origin_in_root_space(
         &self,
         window_id: &WindowId,
-        x: f64,
-        y: f64,
+        root_id: &WindowId,
+    ) -> Point<i32, Logical> {
+        self.tree_origin_in_target(window_id) - self.tree_origin_in_target(root_id)
+    }
+
+    fn pointer_focus_in_tree(
+        &self,
+        window_id: &WindowId,
+        root_id: &WindowId,
+        point: Point<f64, Logical>,
     ) -> Option<(WlSurface, Point<f64, Logical>)> {
         let toplevel = self.focus_target(window_id)?;
+        let tree_origin = self.tree_origin_in_root_space(window_id, root_id);
         let toplevel_geometry_loc = self
             .window_geometries
             .get(window_id)
             .map(|geometry| geometry.loc)
             .unwrap_or_default();
-        let point = Point::<f64, Logical>::from((x, y));
         for (popup, popup_offset) in smithay::desktop::PopupManager::popups_for_surface(&toplevel) {
-            let popup_origin = host_renderer::popup_surface_offset(
-                toplevel_geometry_loc,
-                popup_offset,
-                popup.geometry().loc,
-            );
+            let popup_origin = tree_origin
+                + host_renderer::popup_surface_offset(
+                    toplevel_geometry_loc,
+                    popup_offset,
+                    popup.geometry().loc,
+                );
             if let Some((surface, origin)) = smithay::desktop::utils::under_from_surface_tree(
                 popup.wl_surface(),
                 point,
@@ -367,10 +612,39 @@ impl CoreState {
         smithay::desktop::utils::under_from_surface_tree(
             &toplevel,
             point,
-            Point::<i32, Logical>::default(),
+            tree_origin,
             WindowSurfaceType::ALL,
         )
         .map(|(surface, origin)| (surface, origin.to_f64()))
+    }
+
+    /// Hit-test the same parent/child/popup tree and offsets used by the
+    /// renderer. Coordinates are in the root toplevel wl_surface space.
+    fn pointer_focus_at(
+        &self,
+        window_id: &WindowId,
+        x: f64,
+        y: f64,
+    ) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let root_id = self.root_window_id(window_id);
+        let point = Point::<f64, Logical>::from((x, y));
+        let children = self.embedded_children_top_first(&root_id);
+        let modal_cutoff = children
+            .iter()
+            .position(|id| self.models.get(id).is_some_and(|model| model.modal));
+        let candidate_count = modal_cutoff
+            .map(|index| index + 1)
+            .unwrap_or(children.len());
+        for child in children.into_iter().take(candidate_count) {
+            if let Some(focus) = self.pointer_focus_in_tree(&child, &root_id, point) {
+                return Some(focus);
+            }
+        }
+        if modal_cutoff.is_some() {
+            None
+        } else {
+            self.pointer_focus_in_tree(&root_id, &root_id, point)
+        }
     }
 
     fn popup_contains_point(
@@ -380,34 +654,41 @@ impl CoreState {
         x: f64,
         y: f64,
     ) -> bool {
-        let Some(toplevel) = self.focus_target(window_id) else {
-            return false;
-        };
-        let toplevel_geometry_loc = self
-            .window_geometries
-            .get(window_id)
-            .map(|geometry| geometry.loc)
-            .unwrap_or_default();
+        let root_id = self.root_window_id(window_id);
         let point = Point::<f64, Logical>::from((x, y));
-        smithay::desktop::PopupManager::popups_for_surface(&toplevel).any(
-            |(popup, popup_offset)| {
-                if popup.wl_surface() != popup_surface {
-                    return false;
-                }
-                let popup_origin = host_renderer::popup_surface_offset(
-                    toplevel_geometry_loc,
-                    popup_offset,
-                    popup.geometry().loc,
-                );
-                smithay::desktop::utils::under_from_surface_tree(
-                    popup.wl_surface(),
-                    point,
-                    popup_origin,
-                    WindowSurfaceType::ALL,
-                )
-                .is_some()
-            },
-        )
+        let mut windows = self.embedded_children_top_first(&root_id);
+        windows.push(root_id.clone());
+        windows.into_iter().any(|candidate| {
+            let Some(toplevel) = self.focus_target(&candidate) else {
+                return false;
+            };
+            let tree_origin = self.tree_origin_in_root_space(&candidate, &root_id);
+            let geometry_loc = self
+                .window_geometries
+                .get(&candidate)
+                .map(|geometry| geometry.loc)
+                .unwrap_or_default();
+            smithay::desktop::PopupManager::popups_for_surface(&toplevel).any(
+                |(popup, popup_offset)| {
+                    if popup.wl_surface() != popup_surface {
+                        return false;
+                    }
+                    let popup_origin = tree_origin
+                        + host_renderer::popup_surface_offset(
+                            geometry_loc,
+                            popup_offset,
+                            popup.geometry().loc,
+                        );
+                    smithay::desktop::utils::under_from_surface_tree(
+                        popup.wl_surface(),
+                        point,
+                        popup_origin,
+                        WindowSurfaceType::ALL,
+                    )
+                    .is_some()
+                },
+            )
+        })
     }
 
     fn ensure_pointer_focus(&mut self, window_id: &WindowId) {
@@ -422,7 +703,7 @@ impl CoreState {
         pointer.motion(&mut *self, target, &event);
     }
 
-    fn ensure_keyboard_focus(&mut self, window_id: &WindowId) {
+    pub(crate) fn ensure_keyboard_focus(&mut self, window_id: &WindowId) {
         let Some(surface) = self.focus_target(window_id) else {
             return;
         };
@@ -463,8 +744,24 @@ impl CoreState {
                 y,
                 time_ms,
             } => {
-                let (content_origin, _) = self.window_content_layout(&window_id);
+                let root_id = self.root_window_id(&window_id);
+                let (content_origin, _) = self.window_content_layout(&root_id);
                 let (x, y) = surface_pointer_location(x, y, content_origin);
+                let pointer_location = Point::<f64, Logical>::from((x, y));
+                if let Some(active) = self.embedded_move.as_ref().filter(|m| m.root_id == root_id) {
+                    let delta = pointer_location - active.start_pointer;
+                    let requested = active.start_location.to_f64() + delta;
+                    let moving_id = active.window_id.clone();
+                    let size = self
+                        .window_geometries
+                        .get(&moving_id)
+                        .map(|geometry| geometry.size)
+                        .unwrap_or(Size::from((1, 1)));
+                    let location =
+                        self.clamp_embedded_location(&root_id, size, requested.to_i32_round());
+                    self.embedded_positions.insert(moving_id.clone(), location);
+                    self.render_current(&moving_id);
+                }
                 let grabbed_before = pointer.is_grabbed();
                 if grabbed_before {
                     debug!(
@@ -500,7 +797,16 @@ impl CoreState {
                 // that asynchronous callback makes GTK consume the click as
                 // activation without delivering the intended operation.
                 if should_focus_on_pointer_press(pressed, grabbed_before, keyboard.is_grabbed()) {
-                    self.ensure_keyboard_focus(&window_id);
+                    let target_window = self
+                        .pointer_focus_at(&window_id, self.last_pointer.0, self.last_pointer.1)
+                        .and_then(|(surface, _)| self.owning_window(&surface))
+                        .unwrap_or_else(|| self.preferred_focus_window(&window_id));
+                    self.ensure_keyboard_focus(&target_window);
+                    if self.is_embedded(&target_window) {
+                        self.embedded_order.retain(|id| id != &target_window);
+                        self.embedded_order.push(target_window.clone());
+                        self.render_current(&target_window);
+                    }
                 }
                 self.ensure_pointer_focus(&window_id);
                 if pressed {
@@ -522,6 +828,14 @@ impl CoreState {
                     },
                 };
                 pointer.button(&mut *self, &event);
+                if !pressed {
+                    if let Some(active) = self.embedded_move.take() {
+                        info!(
+                            name: "embedded_toplevel_move_ended",
+                            window_id = active.window_id.0,
+                        );
+                    }
+                }
                 let grabbed_after = pointer.is_grabbed();
                 debug!(
                     name: "pointer_button_detail",
@@ -587,7 +901,8 @@ impl CoreState {
                 if scan_code <= 0 || scan_code > 255 {
                     return; // KEYCODE_UNKNOWN / out of range: drop
                 }
-                self.ensure_keyboard_focus(&window_id);
+                let focus_window = self.preferred_focus_window(&self.root_window_id(&window_id));
+                self.ensure_keyboard_focus(&focus_window);
                 let keycode = smithay::input::keyboard::Keycode::new((scan_code as u32) + 8);
                 let state = if pressed {
                     KeyState::Pressed
@@ -617,7 +932,9 @@ impl CoreState {
     pub(crate) fn handle_focus(&mut self, window_id: WindowId, focused: bool) {
         let keyboard = self.keyboard.clone();
         if focused {
-            self.focused = Some(window_id.clone());
+            let root_id = self.root_window_id(&window_id);
+            let focus_window = self.preferred_focus_window(&root_id);
+            self.focused = Some(focus_window.clone());
             let surface = self.focused_surface();
             if let Some(s) = surface {
                 self.pending_focus = None;
@@ -625,9 +942,13 @@ impl CoreState {
                 keyboard.set_focus(&mut *self, Some(s), serial);
             } else {
                 // window not ready yet: apply when it maps
-                self.pending_focus = Some(window_id.clone());
+                self.pending_focus = Some(focus_window);
             }
-        } else if self.focused.as_ref() == Some(&window_id) {
+        } else if self
+            .focused
+            .as_ref()
+            .is_some_and(|focused_id| self.root_window_id(focused_id) == window_id)
+        {
             self.focused = None;
             self.pending_focus = None;
             self.repeat = None;
@@ -654,10 +975,10 @@ impl CoreState {
     /// temporary surface detach; smithay's surface state retains the last
     /// buffer + texture, so re-presents hit the texture cache.
     pub(crate) fn render_current(&mut self, window_id: &WindowId) {
-        let Some(surface) = self.toplevels.get(window_id).cloned() else {
+        if !self.toplevels.contains_key(window_id) {
             return;
-        };
-        let render_result = self.render_tree(window_id, surface.wl_surface());
+        }
+        let render_result = self.render_tree(window_id);
         match render_result {
             Ok(stats) => self.emit_buffer_path(window_id, &stats),
             Err(e) => {
@@ -669,46 +990,74 @@ impl CoreState {
                 return;
             }
         }
-        if let Some(model) = self.models.get_mut(window_id) {
-            model.mark_presented();
+        self.mark_group_presented(window_id);
+    }
+
+    /// One root-target swap can present several toplevels. Mark every tree
+    /// that satisfied its map gate, including a child that committed before
+    /// the parent's Android Surface arrived.
+    pub(crate) fn mark_group_presented(&mut self, window_id: &WindowId) {
+        let root_id = self.root_window_id(window_id);
+        let mut ids = self.embedded_children_top_first(&root_id);
+        ids.push(root_id);
+        for id in ids {
+            let mappable = self
+                .models
+                .get(&id)
+                .is_some_and(|model| model.is_mappable());
+            if mappable {
+                if let Some(model) = self.models.get_mut(&id) {
+                    model.mark_presented();
+                }
+            }
+            self.maybe_apply_pending_focus(&id);
         }
-        self.maybe_apply_pending_focus(window_id);
     }
 
     /// Shared render entry: tree-render the window via the host backend.
     pub(crate) fn render_tree(
         &mut self,
         window_id: &WindowId,
-        surface: &WlSurface,
     ) -> Result<host_renderer::FrameStats, RenderError> {
+        let root_id = self.root_window_id(window_id);
         let width = self
             .window_sizes
-            .get(window_id)
+            .get(&root_id)
             .map(|s| s.w)
             .unwrap_or(self.config.window_width);
         let height = self
             .window_sizes
-            .get(window_id)
+            .get(&root_id)
             .map(|s| s.h)
             .unwrap_or(self.config.window_height);
-        let (content_origin, content_rect) = self.window_content_layout(window_id);
-        let content_origin = content_origin.to_physical(1);
+        let (_, content_rect) = self.window_content_layout(&root_id);
         let content_rect = content_rect.to_physical(1);
         let content_corner_radius = self
             .window_corner_radii
-            .get(window_id)
+            .get(&root_id)
             .copied()
             .unwrap_or_default();
+        let mut ids = self.embedded_children_top_first(&root_id);
+        ids.push(root_id.clone());
+        let trees = ids
+            .into_iter()
+            .filter_map(|id| {
+                let surface = self.toplevels.get(&id)?.wl_surface().clone();
+                Some(host_renderer::TreeSurface {
+                    surface,
+                    content_origin: self.tree_origin_in_target(&id).to_physical(1),
+                })
+            })
+            .collect();
         let backend = self
             .backend
             .as_mut()
             .ok_or(RenderError::NoSurface("no backend".into()))?;
         let request = host_renderer::TreeRenderRequest {
-            window_id,
-            surface,
+            window_id: &root_id,
+            trees,
             width,
             height,
-            content_origin,
             content_rect,
             content_corner_radius,
         };
@@ -994,6 +1343,29 @@ impl CoreState {
             return;
         }
         self.window_sizes.insert(window_id.clone(), size);
+        let embedded_ids = self.embedded_order.clone();
+        for child_id in embedded_ids {
+            if self.root_window_id(&child_id) != window_id {
+                continue;
+            }
+            if self.embedded_recenter_pending.remove(&child_id) {
+                self.embedded_positions.remove(&child_id);
+                self.ensure_embedded_position(&child_id);
+                continue;
+            }
+            let Some(child_size) = self
+                .window_geometries
+                .get(&child_id)
+                .map(|geometry| geometry.size)
+            else {
+                continue;
+            };
+            let Some(location) = self.embedded_positions.get(&child_id).copied() else {
+                continue;
+            };
+            let location = self.clamp_embedded_location(&window_id, child_size, location);
+            self.embedded_positions.insert(child_id, location);
+        }
         if let Some(backend) = self.backend.as_mut() {
             if let Err(error) = backend.resize(&window_id, size.w, size.h) {
                 warn!(
@@ -1086,7 +1458,9 @@ impl CoreState {
     /// surface-gone, host close completion and window destruction paths).
     /// Buffer ownership moves to the close ticket/drain: the last frame's
     /// fence and the current buffer are released together, exactly once.
-    fn finish_closed(&mut self, window_id: &WindowId, by: CloseInitiator) {
+    pub(crate) fn finish_closed(&mut self, window_id: &WindowId, by: CloseInitiator) {
+        let was_embedded = self.is_embedded(window_id);
+        let root_id = self.root_window_id(window_id);
         info!(
             name: "toplevel_closed",
             window_id = window_id.0,
@@ -1102,21 +1476,32 @@ impl CoreState {
         self.window_sizes.remove(window_id);
         self.window_corner_radii.remove(window_id);
         self.window_geometries.remove(window_id);
+        self.embedded_positions.remove(window_id);
+        self.embedded_recenter_pending.remove(window_id);
+        self.embedded_order.retain(|id| id != window_id);
+        if self
+            .embedded_move
+            .as_ref()
+            .is_some_and(|active| &active.window_id == window_id)
+        {
+            self.embedded_move = None;
+        }
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
         self.pending_callbacks.remove(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
         }
-        let drained_buffers = match self.backend.as_mut() {
-            Some(backend) => {
+        let drained_buffers = match (was_embedded, self.backend.as_mut()) {
+            (true, _) => Some(Vec::new()),
+            (false, Some(backend)) => {
                 backend.begin_window_close(window_id);
                 match backend.poll_window_drain(window_id) {
                     DrainState::Drained { buffers } => Some(buffers),
                     DrainState::Pending => None,
                 }
             }
-            None => None,
+            (false, None) => None,
         };
         if let Some(buffers) = drained_buffers {
             release_window_buffers(buffers);
@@ -1134,6 +1519,15 @@ impl CoreState {
         }
         if self.pending_focus.as_ref() == Some(window_id) {
             self.pending_focus = None;
+        }
+        if was_embedded && self.models.contains_key(&root_id) {
+            self.refresh_embedded_root_capacity(&root_id, None);
+            self.render_current(&root_id);
+            let focus_window = self.preferred_focus_window(&root_id);
+            self.ensure_keyboard_focus(&focus_window);
+        } else if !was_embedded {
+            self.embedded_root_restore_sizes.remove(window_id);
+            self.embedded_root_requested_sizes.remove(window_id);
         }
     }
 
@@ -1525,8 +1919,21 @@ impl CoreState {
             .map(|m| m.children(&self.models))
             .unwrap_or_default();
         for child in children {
-            self.handle_close_window(child);
+            if self.is_embedded(&child) {
+                if let Some(toplevel) = self.toplevels.get(&child) {
+                    toplevel.send_close();
+                    info!(
+                        name: "embedded_xdg_close_sent",
+                        window_id = child.0,
+                        parent_id = window_id.0,
+                    );
+                }
+                self.cascade_close_children(&child);
+            } else {
+                self.handle_close_window(child);
+            }
         }
+        let _ = self.dh.flush_clients();
     }
 
     /// Pacing interval for a window's pending frame callbacks:
