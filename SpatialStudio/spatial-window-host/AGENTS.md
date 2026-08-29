@@ -10,16 +10,21 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   `SpatialWindowHostProvider`（由 :app 的 SpatialApplication 实现）取实例。
 - `DevProbeReceiver` 位于 **debug 源集**（release 物理不存在）。正式
   `MediaPlayerActivity` 注册独立 `media-player`
-  容器，持有 Surface/控制 UI/容器生命周期；解码、音频焦点、状态机与指标属于
+  容器，持有 TextureView decoder Surface/控制 UI/容器生命周期；解码、音频焦点、状态机与指标属于
   `:media-bridge`，不得退回 Wayland RGBA。Debug 产品 Gate 可在暂停态用 PixelCopy
-  读取实际视频 Surface、与同时间点 reference frame 比较，并故障注入一次
+  读取 Linux Surface；媒体实际 decoder 画面用 `TextureView.getBitmap`、窗口透明外缘/四角用
+  View tree snapshot 验证，并与同时间点 reference frame 比较。这两类抓图都不能扩大为
+  PICO Shared Space 最终光学合成证据。Gate 应故障注入一次
   destroy/create；像素只准暂存 app cache 和本轮 `tmp/` 报告，不得进入 JSONL，脚本
   结束必须清理设备缓存。首个 Surface 可能晚于 Activity ticker 启动，ticker 在
   controller 尚未创建时仍须继续调度。视频容器允许用户自由改变窗口比例，但视频
-  SurfaceView 的显示边界必须按媒体元数据 fit-center，剩余区域用黑边填充；解码 Surface
+  TextureView 的显示边界必须按媒体元数据 fit-center，剩余区域用黑边填充；解码 Surface
   buffer 固定为媒体源的实际尺寸，只在媒体元数据变化时更新，禁止硬编码 1920x1080 或
   用 `MATCH_PARENT` 把画面非等比拉伸。窗口连续缩放只改变显示边界，不得逐尺寸重配
   decoder BufferQueue。诊断抓帧可为控制内存等比缩小，但必须记录实际抓帧尺寸。
+  内容小圆角必须消费共同 bundle 字段，同时作用于内容容器与 TextureView；由于
+  `clipToOutline` 对复合子 View 的设备行为不足以独立作为证据，内容容器还必须在
+  `dispatchDraw` 中按同一 round-rect path 裁切，保证底部控制条与顶部画面四角对称。
 - Debug `BackgroundVideoBenchmarkService` 只用 Android `MediaPlayer` + PRIVATE
   `ImageReader` 验证无窗口 Codec2/BufferQueue 基线，不得注册或打开 PICO
   WindowContainer，也不得把结果写成空间出图证据；重复 start、配置失败和 Service
@@ -76,5 +81,6 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
 JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键、窗口约束归一化）；需要验证容器/Activity
 改动时显式运行 `scripts/smoke-device-linux.sh --full`（density=2.0、
 960×540dp→1920×1080px 事实基线）。
-媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判和动态 hash；实际 Surface 像素、
-reference 一致性、destroy/create 后续播仍由 `scripts/test-media-player-linux.sh` 真机断言。
+媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判、动态 hash 与外缘/四角 alpha；
+实际 TextureView 像素、reference 一致性、四角、destroy/create 后续播仍由
+`scripts/test-media-player-linux.sh` 真机断言。

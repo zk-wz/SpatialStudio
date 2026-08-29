@@ -19,12 +19,14 @@ import kotlinx.coroutines.launch
 class RuntimeProbeService : Service() {
     companion object {
         const val ACTION_START_RUNTIME = "com.zkwz.spatialstudio.action.service.START_RUNTIME"
+        const val ACTION_STOP_RUNTIME = "com.zkwz.spatialstudio.action.service.STOP_RUNTIME"
         const val ACTION_LAUNCH_TERMINAL = "com.zkwz.spatialstudio.action.service.LAUNCH_TERMINAL"
         const val ACTION_LAUNCH_SHM_PROBE = "com.zkwz.spatialstudio.action.service.LAUNCH_SHM_PROBE"
         const val ACTION_LAUNCH_ARGV = "com.zkwz.spatialstudio.action.service.LAUNCH_ARGV"
         const val ACTION_LAUNCH_ROOT_ARGV = "com.zkwz.spatialstudio.action.service.LAUNCH_ROOT_ARGV"
         const val ACTION_RESIZE_WINDOW = "com.zkwz.spatialstudio.action.service.RESIZE_WINDOW"
         const val ACTION_CAPTURE_WINDOW = "com.zkwz.spatialstudio.action.service.CAPTURE_WINDOW"
+        const val ACTION_CLOSE_WINDOW = "com.zkwz.spatialstudio.action.service.CLOSE_WINDOW"
         const val ACTION_OPEN_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.OPEN_MEDIA_PLAYER"
         const val ACTION_CONTROL_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.CONTROL_MEDIA_PLAYER"
         const val ACTION_CAPTURE_MEDIA_FRAME = "com.zkwz.spatialstudio.action.service.CAPTURE_MEDIA_FRAME"
@@ -44,6 +46,12 @@ class RuntimeProbeService : Service() {
             ACTION_START_RUNTIME -> graph.appScope.launch {
                 graph.compositorHost.start()
                 graph.supervisor.startSession()
+                stopSelf(startId)
+            }
+
+            ACTION_STOP_RUNTIME -> graph.appScope.launch {
+                graph.compositorHost.stop()
+                graph.supervisor.stopSession()
                 stopSelf(startId)
             }
 
@@ -118,6 +126,13 @@ class RuntimeProbeService : Service() {
                     }
                     if (!started) stopSelf(startId)
                 }
+            }
+
+            ACTION_CLOSE_WINDOW -> postToMain(startId) {
+                RuntimeProbeMediaInput.windowId(
+                    intent.getStringExtra("window_id"),
+                    fallback = null,
+                )?.let(graph.windowHost::closeWindow)
             }
 
             ACTION_OPEN_MEDIA_PLAYER -> postToMain(startId) {

@@ -115,7 +115,53 @@ class WindowHostPureTest {
         assertEquals("media_path", BUNDLE_KEY_MEDIA_PATH)
         assertEquals("media_title", BUNDLE_KEY_MEDIA_TITLE)
         assertEquals("transparent_edge_px", BUNDLE_KEY_TRANSPARENT_EDGE_PX)
+        assertEquals("content_corner_radius_px", BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX)
         assertEquals("pico_os_extra_data_bundle", EXTRA_DATA_BUNDLE_KEY)
+    }
+
+    @Test
+    fun mediaWindowFrameRequiresTransparentOuterAndFourRoundedContentCorners() {
+        val width = 100
+        val height = 80
+        val edge = 8
+        val radius = 8
+        val pixels = IntArray(width * height)
+        for (y in edge until height - edge) {
+            for (x in edge until width - edge) {
+                pixels[y * width + x] = 0xff000000.toInt()
+            }
+        }
+        val cornerOffset = (radius / 8).coerceAtLeast(1)
+        listOf(
+            edge + cornerOffset to edge + cornerOffset,
+            width - 1 - edge - cornerOffset to edge + cornerOffset,
+            edge + cornerOffset to height - 1 - edge - cornerOffset,
+            width - 1 - edge - cornerOffset to height - 1 - edge - cornerOffset,
+        ).forEach { (x, y) -> pixels[y * width + x] = 0 }
+
+        val rounded = analyzeMediaWindowFrameAlpha(
+            pixels,
+            width,
+            height,
+            width,
+            height,
+            edge,
+            radius,
+        )
+        assertTrue(rounded.pass)
+
+        pixels[(edge + cornerOffset) * width + edge + cornerOffset] = 0xff000000.toInt()
+        val squareTopLeft = analyzeMediaWindowFrameAlpha(
+            pixels,
+            width,
+            height,
+            width,
+            height,
+            edge,
+            radius,
+        )
+        assertFalse(squareTopLeft.contentCornersTransparent)
+        assertFalse(squareTopLeft.pass)
     }
 
     @Test

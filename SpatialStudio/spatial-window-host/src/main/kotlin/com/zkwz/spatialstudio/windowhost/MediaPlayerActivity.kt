@@ -4,20 +4,25 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.SurfaceTexture
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.media.MediaMetadataRetriever
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.view.Gravity
-import android.view.PixelCopy
 import android.view.Surface
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -56,7 +61,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var statusText: TextView? = null
     private var rootView: FrameLayout? = null
     private var surfaceHost: AspectRatioSurfaceContainer? = null
-    private var surfaceView: SurfaceView? = null
+    private var textureView: TextureView? = null
+    private var decoderSurface: Surface? = null
     private var userSeeking = false
     private var released = false
     private var metricsTick = 0
@@ -65,6 +71,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var surfaceDestroyedCount = 0
     private var configuredSurfaceBufferSize = IntSize.Zero
     private var transparentEdgePx = 0
+    private var contentCornerRadiusPx = 0
     private var pendingRecreate: SurfaceRecreateRequest? = null
     private val frameExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "media-frame-probe").apply { isDaemon = true }
@@ -114,6 +121,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
 
         windowId = id
         transparentEdgePx = data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0).coerceAtLeast(0)
+        contentCornerRadiusPx = data.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0).coerceAtLeast(0)
         sourceFile = candidate
         mediaId = MediaLibrary.stableId(relativePath)
         host().registry.onContainerOpened(id)
@@ -143,10 +151,10 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
 
     override fun captureFrame(requestId: String): Boolean {
         check(Looper.myLooper() == Looper.getMainLooper()) { "media frame capture requires main thread" }
-        val view = surfaceView ?: return false
+        val view = textureView ?: return false
         val source = sourceFile ?: return false
         val snapshot = controller?.snapshot() ?: return false
-        if (snapshot.state != MediaPlaybackState.PAUSED || !view.holder.surface.isValid) {
+        if (snapshot.state != MediaPlaybackState.PAUSED || !view.isAvailable || decoderSurface?.isValid != true) {
             logFrameProbeFailure(requestId, snapshot.positionMs, "requires_paused_valid_surface")
             return false
         }
@@ -157,20 +165,49 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             MAX_FRAME_PROBE_HEIGHT,
         )
         if (captureSize == androidx.compose.ui.unit.IntSize.Zero) {
-            logFrameProbeFailure(requestId, snapshot.positionMs, "surface_view_not_laid_out")
+            logFrameProbeFailure(requestId, snapshot.positionMs, "texture_view_not_laid_out")
             return false
         }
-        val actual = Bitmap.createBitmap(captureSize.width, captureSize.height, Bitmap.Config.ARGB_8888)
-        PixelCopy.request(view, actual, { result ->
-            if (result != PixelCopy.SUCCESS) {
-                actual.recycle()
-                logFrameProbeFailure(requestId, snapshot.positionMs, "pixel_copy_$result")
-                return@request
-            }
-            frameExecutor.execute {
-                analyzeAndPersistFrame(requestId, snapshot.positionMs, source, actual)
-            }
-        }, mainHandler)
+        val actual = view.getBitmap(captureSize.width, captureSize.height)
+        if (actual == null) {
+            logFrameProbeFailure(requestId, snapshot.positionMs, "texture_bitmap_unavailable")
+            return false
+        }
+        val root = rootView
+        if (root == null || root.width <= 0 || root.height <= 0) {
+            actual.recycle()
+            logFrameProbeFailure(requestId, snapshot.positionMs, "window_not_laid_out")
+            return false
+        }
+        val windowCaptureSize = limitVideoCaptureSize(
+            root.width,
+            root.height,
+            MAX_FRAME_PROBE_WIDTH,
+            MAX_FRAME_PROBE_HEIGHT,
+        )
+        val windowFrame = Bitmap.createBitmap(
+            windowCaptureSize.width,
+            windowCaptureSize.height,
+            Bitmap.Config.ARGB_8888,
+        )
+        Canvas(windowFrame).apply {
+            scale(
+                windowCaptureSize.width.toFloat() / root.width,
+                windowCaptureSize.height.toFloat() / root.height,
+            )
+            root.draw(this)
+        }
+        frameExecutor.execute {
+            analyzeAndPersistFrame(
+                requestId,
+                snapshot.positionMs,
+                source,
+                actual,
+                windowFrame,
+                root.width,
+                root.height,
+            )
+        }
         return true
     }
 
@@ -178,7 +215,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         check(Looper.myLooper() == Looper.getMainLooper()) { "media surface recreation requires main thread" }
         if (pendingRecreate != null) return false
         val host = surfaceHost ?: return false
-        val view = surfaceView ?: return false
+        val view = textureView ?: return false
         val snapshot = controller?.snapshot() ?: return false
         if (snapshot.state != MediaPlaybackState.PLAYING) return false
         val request = SurfaceRecreateRequest(
@@ -257,6 +294,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             val finalMetrics = runCatching { controller?.release() }.getOrNull()
             if (finalMetrics != null) logMetrics(finalMetrics, "release")
             controller = null
+            decoderSurface?.release()
+            decoderSurface = null
             windowId?.let { id ->
                 host().unregisterMediaControl(id, this)
                 host().registry.onContainerClosed(id)
@@ -270,31 +309,63 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
         rootView = root
-        val content = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val content = RoundedClipFrameLayout(this, contentCornerRadiusPx.toFloat()).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                setColor(Color.BLACK)
+                cornerRadius = contentCornerRadiusPx.toFloat()
+            }
+            if (contentCornerRadiusPx > 0) {
+                outlineProvider = RoundRectOutlineProvider(contentCornerRadiusPx.toFloat())
+                clipToOutline = true
+            }
+        }
         val host = AspectRatioSurfaceContainer(this).apply { setBackgroundColor(Color.BLACK) }
         surfaceHost = host
-        val videoSurface = SurfaceView(this).apply {
+        val videoTexture = TextureView(this).apply {
             keepScreenOn = true
-            holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) {
+            if (contentCornerRadiusPx > 0) {
+                outlineProvider = RoundRectOutlineProvider(contentCornerRadiusPx.toFloat())
+                clipToOutline = true
+            }
+            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                override fun onSurfaceTextureAvailable(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                ) {
                     surfaceGeneration++
-                    attachSurface(holder.surface)
+                    configuredSurfaceBufferSize.takeUnless { it == IntSize.Zero }?.let { requested ->
+                        surfaceTexture.setDefaultBufferSize(requested.width, requested.height)
+                    }
+                    attachSurface(surfaceTexture)
                     logSurfaceLifecycle("created", pendingRecreate?.requestId.orEmpty(), controller?.snapshot(), "ok")
                 }
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+
+                override fun onSurfaceTextureSizeChanged(
+                    surfaceTexture: SurfaceTexture,
+                    width: Int,
+                    height: Int,
+                ) {
                     surfaceChangedCount++
                     logSurfaceLifecycle("changed", "", controller?.snapshot(), "ok")
                 }
-                override fun surfaceDestroyed(holder: SurfaceHolder) {
+
+                override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
                     surfaceDestroyedCount++
                     controller?.attachSurface(null)
+                    decoderSurface?.release()
+                    decoderSurface = null
                     logSurfaceLifecycle("destroyed", pendingRecreate?.requestId.orEmpty(), controller?.snapshot(), "ok")
+                    return true
                 }
-            })
+
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+            }
         }
-        surfaceView = videoSurface
+        textureView = videoTexture
         host.addView(
-            videoSurface,
+            videoTexture,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
         content.addView(
@@ -372,7 +443,10 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         return root
     }
 
-    private fun attachSurface(surface: Surface) {
+    private fun attachSurface(surfaceTexture: SurfaceTexture) {
+        decoderSurface?.release()
+        val surface = Surface(surfaceTexture)
+        decoderSurface = surface
         val existing = controller
         if (existing != null) {
             existing.attachSurface(surface)
@@ -396,7 +470,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private fun renderSnapshot(snapshot: MediaPlaybackSnapshot) {
         surfaceHost?.setVideoSize(snapshot.width, snapshot.height)
         nextVideoBufferSize(configuredSurfaceBufferSize, snapshot.width, snapshot.height)?.let { requested ->
-            surfaceView?.holder?.setFixedSize(requested.width, requested.height)
+            textureView?.surfaceTexture?.setDefaultBufferSize(requested.width, requested.height)
             configuredSurfaceBufferSize = requested
             logSurfaceLifecycle("buffer_configured", "", snapshot, "ok")
         }
@@ -478,6 +552,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         positionMs: Long,
         source: File,
         actual: Bitmap,
+        windowFrame: Bitmap,
+        windowWidth: Int,
+        windowHeight: Int,
     ) {
         var reference: Bitmap? = null
         try {
@@ -488,12 +565,34 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             val actualStats = MediaFrameAnalyzer.statistics(actualPixels, SAMPLE_WIDTH, SAMPLE_HEIGHT)
             val referenceStats = MediaFrameAnalyzer.statistics(referencePixels, SAMPLE_WIDTH, SAMPLE_HEIGHT)
             val similarity = MediaFrameAnalyzer.similarity(actualPixels, referencePixels)
+            val windowPixels = IntArray(windowFrame.width * windowFrame.height).also { pixels ->
+                windowFrame.getPixels(
+                    pixels,
+                    0,
+                    windowFrame.width,
+                    0,
+                    0,
+                    windowFrame.width,
+                    windowFrame.height,
+                )
+            }
+            val windowAlpha = analyzeMediaWindowFrameAlpha(
+                pixels = windowPixels,
+                bitmapWidth = windowFrame.width,
+                bitmapHeight = windowFrame.height,
+                sourceWidth = windowWidth,
+                sourceHeight = windowHeight,
+                transparentEdgePx = transparentEdgePx,
+                contentCornerRadiusPx = contentCornerRadiusPx,
+            )
             val safeRequestId = requestId.filter { it.isLetterOrDigit() || it in "._-" }.take(96)
             val outputDir = File(cacheDir, FRAME_PROBE_DIR).apply { mkdirs() }
             val actualFile = File(outputDir, "$safeRequestId-actual.png")
             val referenceFile = File(outputDir, "$safeRequestId-reference.png")
+            val windowFile = File(outputDir, "$safeRequestId-window.png")
             writePng(actual, actualFile)
             writePng(reference, referenceFile)
+            writePng(windowFrame, windowFile)
             mainHandler.post {
                 if (!released) {
                     logFrameProbe(
@@ -506,6 +605,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                         frameHeight = actual.height,
                         actualFile = actualFile.name,
                         referenceFile = referenceFile.name,
+                        windowFile = windowFile.name,
+                        windowAlpha = windowAlpha,
                     )
                 }
             }
@@ -518,6 +619,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         } finally {
             reference?.recycle()
             actual.recycle()
+            windowFrame.recycle()
         }
     }
 
@@ -570,9 +672,11 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         frameHeight: Int,
         actualFile: String,
         referenceFile: String,
+        windowFile: String,
+        windowAlpha: MediaWindowFrameAlpha,
     ) {
         val id = windowId ?: return
-        val passed = actual.contentPass && reference.contentPass && similarity.referencePass
+        val passed = actual.contentPass && reference.contentPass && similarity.referencePass && windowAlpha.pass
         StructuredLog.event(
             if (passed) LogLevel.INFO else LogLevel.ERROR,
             Component.MEDIA_BRIDGE,
@@ -604,6 +708,13 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "referencePass" to similarity.referencePass.toString(),
                 "actualFile" to actualFile,
                 "referenceFile" to referenceFile,
+                "windowFile" to windowFile,
+                "outerFrameTransparent" to windowAlpha.outerFrameTransparent.toString(),
+                "contentCornersTransparent" to windowAlpha.contentCornersTransparent.toString(),
+                "contentInteriorOpaque" to windowAlpha.contentInteriorOpaque.toString(),
+                "outerCornerAlpha" to windowAlpha.outerCornerAlpha.joinToString(","),
+                "contentCornerAlpha" to windowAlpha.contentCornerAlpha.joinToString(","),
+                "contentInteriorAlpha" to windowAlpha.contentInteriorAlpha.joinToString(","),
             ),
         )
     }
@@ -634,7 +745,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             surfaceDestroyedCount > request.beforeDestroyedCount &&
             snapshot.state == MediaPlaybackState.PLAYING &&
             snapshot.positionMs >= request.beforePositionMs + 1_000L &&
-            surfaceView?.holder?.surface?.isValid == true
+            textureView?.isAvailable == true && decoderSurface?.isValid == true
         logSurfaceLifecycle(
             phase = "recreate_completed",
             requestId = request.requestId,
@@ -676,11 +787,14 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "beforePositionMs" to beforePositionMs.toString(),
                 "positionMs" to (snapshot?.positionMs ?: 0L).toString(),
                 "state" to (snapshot?.state?.name ?: "NONE"),
-                "surfaceValid" to (surfaceView?.holder?.surface?.isValid == true).toString(),
+                "surfaceValid" to
+                    (textureView?.isAvailable == true && decoderSurface?.isValid == true).toString(),
                 "configuredBufferSize" to configuredSurfaceBufferSize.let { "${it.width}x${it.height}" },
-                "surfaceSize" to surfaceView?.holder?.surfaceFrame?.let { "${it.width()}x${it.height()}" }.orEmpty(),
-                "viewSize" to surfaceView?.let { "${it.width}x${it.height}" }.orEmpty(),
+                "surfaceSize" to configuredSurfaceBufferSize.let { "${it.width}x${it.height}" },
+                "viewSize" to textureView?.let { "${it.width}x${it.height}" }.orEmpty(),
                 "windowSize" to rootView?.let { "${it.width}x${it.height}" }.orEmpty(),
+                "presentationLayer" to "texture_view",
+                "contentCornerRadiusPx" to contentCornerRadiusPx.toString(),
             ),
         )
     }
@@ -737,6 +851,38 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 childLeft + child.measuredWidth,
                 childTop + child.measuredHeight,
             )
+        }
+    }
+
+    private class RoundRectOutlineProvider(private val radiusPx: Float) : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+        }
+    }
+
+    private class RoundedClipFrameLayout(
+        context: Context,
+        private val radiusPx: Float,
+    ) : FrameLayout(context) {
+        private val clipPath = Path()
+        private val clipBounds = RectF()
+
+        override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
+            super.onSizeChanged(width, height, oldWidth, oldHeight)
+            clipBounds.set(0f, 0f, width.toFloat(), height.toFloat())
+            clipPath.reset()
+            clipPath.addRoundRect(clipBounds, radiusPx, radiusPx, Path.Direction.CW)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            if (radiusPx <= 0f) {
+                super.dispatchDraw(canvas)
+                return
+            }
+            val checkpoint = canvas.save()
+            canvas.clipPath(clipPath)
+            super.dispatchDraw(canvas)
+            canvas.restoreToCount(checkpoint)
         }
     }
 

@@ -150,6 +150,9 @@
   视频窗口允许非等比自由缩放，但显示层必须按媒体比例 fit-center；decoder Surface
   buffer 固定为媒体源实际尺寸，只在媒体元数据变化时更新，连续窗口 resize 不得逐尺寸
   触发 BufferQueue 重配。
+  为让公开 Android 图形裁切真正作用到 decoder 画面，媒体显示层使用
+  `TextureView` 承载仍直连 QTI decoder 的 Surface；内容容器与 TextureView 必须消费
+  共同小圆角字段，底部控件与视频画面按同一 round-rect path 对称裁切。
 
 ### 14. 可移植性能基线
 
@@ -181,6 +184,8 @@
 - 主控 launcher 保持系统默认外观；Linux/媒体子窗口可在内容 Surface 外使用统一透明
   frame 避开 PICO 固定圆角裁剪。frame 必须按 Spatial density 从 dp 换算、计入 PICO
   container 尺寸和边界但不得计入 guest configure；配置为 0 时恢复旧 edge-to-edge 行为。
+  媒体 Gate 必须反向验证外层四角与内容四角 alpha，不能只检查 bundle 字段
+  存在或上层两角。
 - 同一 Wayland client 创建启动窗、主窗和对话框时，任一 Guest 窗口自行退出后的迟到
   container close 不会断开仍存活的 sibling toplevel。
 - 明确设置 xdg parent 的保存确认等 transient toplevel 不创建第二个 PICO 容器，而在父
@@ -210,8 +215,9 @@
   播放器 Gate 均已通过。产品 Gate 已覆盖音频、基本控制、真实帧/reference、Surface
   重建和 Linux checker 共存，但没有字幕、佩戴条件下长稳、Release 或头显最终画面，
   不能扩大为所有媒体格式/完整播放器验收。
-  连续缩放回归还必须断言窗口尺寸实际变化、decoder `surfaceChanged` 不随 resize 次数
-  增长、Surface generation/destroy 不变，并在极端比例终点重新通过 PixelCopy/reference。
+  连续缩放回归还必须断言窗口尺寸实际变化、decoder Surface 不随 resize 次数
+  重建、Surface generation/destroy 不变，并在极端比例终点重新通过
+  TextureView 实际帧/reference 与窗口四角 alpha 断言。
 - Debug ADB 媒体自动化的 open/control/capture/recreate/resize/close 必须走显式
   `RuntimeProbeService`；manifest broadcast 被系统接收或 `startservice` 返回文本均不算成功。
   打开入口至少断言本轮匹配 `mediaId` 的 `PLAYING`，控制 Gate 再按动作断言状态、实际帧、

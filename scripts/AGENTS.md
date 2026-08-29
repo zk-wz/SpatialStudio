@@ -40,9 +40,10 @@
   异步 runtime/guest 启动必须走显式 Debug `RuntimeProbeService`，不得回退到 PICO OS 6.1
   会延迟的 manifest broadcast；同步故障注入仍可使用 debug receiver。
   `--configuration Release` 只做无 debug receiver、非 DEBUGGABLE 等静态断言。
-- `test-media-player-linux.sh [--skip-build] [--validate-only]`：正式播放器产品 Gate，
-  覆盖控制、音频、实际帧/reference、动态画面、Surface 重建、Linux checker 共存、
-  稳态帧率/丢帧与清理。
+- `test-media-player-linux.sh [--skip-build] [--validate-only] [--source-profile hevc|avc]`：正式
+  播放器产品 Gate，覆盖控制、音频、实际 TextureView 帧/reference、透明外缘/四角、
+  动态画面、Surface 重建、Linux checker 共存、稳态帧率/丢帧与清理。Gate 不得为测试媒体
+  主动启动 launcher/资源库；Linux 共存准备、抓帧与收尾均走显式 Debug Service。
 - `test-background-video-linux.sh [--skip-build] [--validate-only]`：后台无窗口 Codec2
   基线，覆盖单路、多路、seek 和 1080p/2K/4K 场景；该 Gate 不证明 PICO 窗口出图。
 - `benchmark-emulator-linux.sh`：同 rootfs AArch64 QEMU/PRoot 功能 smoke；其性能数字

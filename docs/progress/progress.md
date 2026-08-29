@@ -44,9 +44,16 @@
   `$spatial-app-deployment`，所有测试配方/目录新增应用、wrapper/启动特判、Host 专用
   Activity 和“未验证→精选/可发布”升级都必须先声明接入等级，再审核来源、结构化启动、
   统一窗口/输入/生命周期、安全和真机证据。共同窗口字段必须完成“定义→传输→每个消费者→
-  resize/recreate→实际 Surface”的反向审核；配套静态 tripwire 已准确发现当前
-  `MediaPlayerActivity` 只消费透明 frame、未消费内容小圆角，因此该路径在修复和真机四角
-  验证前不得视为统一部署契约已闭环。
+  resize/recreate→实际 Surface”的反向审核；配套静态 tripwire 曾准确发现
+  `MediaPlayerActivity` 只消费透明 frame、未消费内容小圆角。该缺口现已修复并经真机
+  四角 Gate 闭环。
+
+- **媒体窗口统一透明外缘与小圆角（2026-08-29）**：`MediaPlayerActivity`
+  现消费共同内容圆角字段，并将视频显示从不受公开 View outline 可靠裁切的
+  `SurfaceView` 改为仍直连 QTI 硬解 Surface 的 `TextureView`。内容容器以显式 round-rect
+  path 同时裁切画面和底部控件，解决媒体四角为直角及上圆下方。B3110 Debug
+  固定 AVC Gate 已证明外层和内容四角 alpha 全为 0、实际视频帧/reference 一致、
+  Surface 重建后续播、Linux checker 共存、QTI AVC 硬解及 1135 帧零丢帧。
 
 - **GTK 滚轮事件必须独立 Wayland frame（2026-08-29）**：PICO/Android 已把实体
   `ACTION_SCROLL` 送到 Chromium、LibreOffice 与 GIMP；差异来自 GTK 3 在同一

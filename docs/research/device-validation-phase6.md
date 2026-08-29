@@ -2093,6 +2093,73 @@
 - 本轮没有运行 Release，也没有 PICO 画面或输入改动。Release 仍由用户按本分册既有命令
   构建/换装并跑静态 smoke；该 smoke 不验证本机 X Server，也不需要它。
 
+## 媒体窗口四角与公开图形裁切闭环（2026-08-29）
+
+### 失败现象与排查路径
+
+- 用户在头显确认 SpatialStudio 媒体播放器四角仍为直角，与 Linux 应用已形成的
+  12dp 透明外缘 + 8dp 内容小圆角不一致。共同 window bundle 已携带
+  `contentCornerRadiusPx`，但 `MediaPlayerActivity` 只消费 `transparentEdgePx`，因此它是共同
+  部署契约的缺失消费者，不是 PICO 对单个应用的特判。
+- 2026-08-29 重新阅读 PICO OS 6 / Spatial SDK 6.0 官方
+  [空间容器与状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_%E7%A9%BA%E9%97%B4%E5%AE%B9%E5%99%A8_%E4%BA%86%E8%A7%A3%E7%A9%BA%E9%97%B4%E5%AE%B9%E5%99%A8-%26-%E7%A9%BA%E9%97%B4%E7%8A%B6%E6%80%81.md)、
+  [声明 WindowContainer](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_%E7%A9%BA%E9%97%B4%E5%AE%B9%E5%99%A8_%E7%AE%A1%E7%90%86-windowcontainer_%E5%A3%B0%E6%98%8E-windowcontainer.md)
+  与[WindowContainer 生命周期](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_%E7%A9%BA%E9%97%B4%E5%AE%B9%E5%99%A8_%E7%AE%A1%E7%90%86-windowcontainer_%E7%AE%A1%E7%90%86-windowcontainer-%E7%9A%84%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%E5%92%8C%E7%8A%B6%E6%80%81.md)：
+  Planar WindowContainer 会按边界裁切内容，公开属性提供尺寸、resize 限制与材质，没有
+  内容小圆角半径 API。PICO 资料因此支持保留透明 frame 的内容层方案，但不能
+  代替 Android 子层裁切验证或头显最终光学观感。
+- Android 官方 [`SurfaceView`](https://developer.android.com/reference/android/view/SurfaceView.html)
+  与 Android 16 AOSP
+  [`SurfaceView.java`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/view/SurfaceView.java)
+  显示：SurfaceView 是独立 Surface，真正的 SurfaceControl 圆角入口是隐藏
+  `setCornerRadius()`；公开 View `clipToOutline` 不是对该底层 Surface 的可靠产品契约。
+  不应通过 hidden API/反射绕过 Android 16 边界。
+
+### 修复
+
+- 媒体展示改为 `TextureView`，使 decoder 画面进入 HWUI View tree，同时保留
+  Android `MediaPlayer` 与 QTI Codec2 硬解直接输出 Surface；没有改成软解，也没有
+  引入 guest RGBA IPC。`SurfaceTexture.setDefaultBufferSize()` 仍只在媒体元数据变化时
+  更新，窗口 resize 仍只改 fit-center 显示边界。
+- `MediaPlayerActivity` 现消费 `contentCornerRadiusPx`，将同一圆角应用于内容容器和
+  TextureView。首轮真机 View snapshot 显示仅靠 parent `clipToOutline` 时顶角已缩小、底部
+  控制条仍为直角；最终在内容容器 `dispatchDraw()` 中使用同一 round-rect Path
+  显式裁切所有子 View，保证上下左右对称。
+- Debug 帧验证分成两类证据：`TextureView.getBitmap()` 提取 decoder 实际画面并与
+  同时间点 reference 比较；View tree snapshot 反向检查透明外缘和内容四角 alpha。
+  Android `PixelCopy(Window)` 在该 PICO 设备上不包含 TextureView 视频像素，因此不再把它
+  误用为媒体实际帧证据。
+- 正式媒体 Gate 不再调用 launcher/资源库；Linux checker 的 session 启停、出窗、抓图
+  和收尾均改为显式 Debug `RuntimeProbeService`，只关闭本 Gate 创建的窗口/session。
+
+### 已验证
+
+- `check-window-contract.py` 通过：所有已注册的非 launcher Activity 都消费共同窗口契约。
+  `:spatial-window-host:testDebugUnitTest` 与 `:app:testDebugUnitTest :app:assembleDebug` 通过；
+  四角 alpha 分析含正/反单测。安装 APK SHA-256 为
+  `04f70259fbba39d15e9ff4ea314e8fa5d6511619f5a6c71f21354dd677573171`。
+- Debug APK 已同签名覆盖安装到 `PB331XPGL6150039G / B3110 / PICO OS 6.1.0`，未卸载、
+  未清 app data/rootfs/Linux home。最终产品 Gate 报告为
+  `tmp/media-player-20260829-185223/report.md`：固定 SHA-256 AVC 源经 `c2.qti.avc.decoder`
+  硬解，播放/暂停/音量/seek/恢复、实际 TextureView 帧/reference、动态画面、
+  destroy/create 后续播和新帧、HWUI TextureView 活跃、Linux checker 前后像素一致、
+  Android 音频均通过。最终 1135 帧 / 18.779 秒，drop 0，audio underrun 0。
+- 窗口 alpha 断言在 Surface 重建前后及稳态末均通过：外层四角和内容四角均为
+  `0,0,0,0`。Gate 完成后设备窗口枚举为空，常亮设置已恢复，设备临时媒体、
+  probe cache 和 checker 窗口已清理。
+
+### 未证明 / 验证边界
+
+- 上述像素证据证明 Android decoder 内容、View 裁切和透明 alpha，不包含 PICO Shared
+  Space 最终光学合成。当前已安装 Debug 包的四角弧度、透明外缘与边缘黑色观感仍需
+  用户在头显目视确认。
+- 原 HEVC 固定源本轮在任何 ADB 动作前遇到上游 TLS `UNEXPECTED_EOF`，因此
+  TextureView 新路径本轮用另一个固定 URL/SHA-256 的 AVC 1080p60 源验证；不改写既有
+  SurfaceView 时期的 HEVC 60 秒数据，也不声称新路径已重跑 HEVC 长稳。
+- 本轮未构建、安装或运行 Release；当前仓库没有正式
+  `SpatialStudio/keystore/keystore.properties`。Release 静态 smoke 不包含 Debug Service，也不覆盖
+  TextureView 实际帧、四角 alpha 或头显目视。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

@@ -34,7 +34,7 @@ internal fun fitVideoSurface(
 /**
  * Returns a new decoder-buffer size only when valid media metadata changes.
  *
- * Window relayouts must not resize the decoder BufferQueue. The SurfaceView layer may still be
+ * Window relayouts must not resize the decoder BufferQueue. The video presentation layer may still be
  * fit-centered at any size by [fitVideoSurface].
  */
 internal fun nextVideoBufferSize(
