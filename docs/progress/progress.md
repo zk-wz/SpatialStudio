@@ -40,6 +40,14 @@
 
 ## 近期决策
 
+- **GTK 滚轮事件必须独立 Wayland frame（2026-08-29）**：PICO/Android 已把实体
+  `ACTION_SCROLL` 送到 Chromium、LibreOffice 与 GIMP；差异来自 GTK 3 在同一
+  `wl_pointer.frame` 含 motion 时只 flush motion，旧实现因此饿死 axis，而 Chromium
+  恰好容忍。Activity 现先提交事件坐标的 motion + frame，再提交 axis + frame；native
+  焦点补偿也统一使用 Android eventTime。B3110 Debug 的 GTK 最小探针 0→6、Calc
+  1～25 行→44～68 行、GIMP 画布位移均通过；清理临时注入接口后的最终 Debug 包和默认
+  smoke 已通过，Release 与最终实体滚轮手感仍由用户复核。
+
 - **媒体 Debug 控制统一改为显式 Service（2026-08-29）**：旧 NOTE 的
   `OPEN_MEDIA_PLAYER` 两次在 PICO OS 6.1 manifest broadcast 队列中保持 deferred，文件和
   receiver 均正常但从未进入 `onReceive`。媒体 open/control/capture/recreate/resize/close

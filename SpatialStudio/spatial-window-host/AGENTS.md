@@ -35,6 +35,10 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   `onPointerFrame`，native state 不再重复补 frame。
   媒体 open/control/capture/recreate/resize/close 已迁到 :app 的显式
   `RuntimeProbeService`，不得重新注册为 manifest broadcast。
+- `LinuxContainerActivity` 转发 `ACTION_SCROLL` 时必须用事件携带的当前坐标先提交
+  motion + frame，再单独提交 axis + frame；禁止把 motion 与 axis 合进同一 Wayland
+  frame，否则 GTK 3/LibreOffice/GIMP 只分发 motion 而丢失滚动。历史事件坐标必须与
+  对应的 historical eventTime 成对使用。
 - PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
 - Linux 容器初始尺寸取首个真实 `xdg_toplevel` 的 `window_geometry`，不回退为统一 1920×1080；
   Surface 尺寸变化必须回送 xdg configure。PICO Swan Planar 物理边界为

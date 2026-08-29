@@ -298,15 +298,17 @@ class LinuxContainerActivity : ComponentActivity() {
 
     private fun sink(): LinuxSurfaceSink? = surfaceSink(this)
 
-    private fun bufferXY(ev: MotionEvent): Pair<Float, Float> {
+    private fun bufferXY(ev: MotionEvent, historyIndex: Int = -1): Pair<Float, Float> {
         val loc = IntArray(2)
+        val eventX = if (historyIndex >= 0) ev.getHistoricalX(historyIndex) else ev.x
+        val eventY = if (historyIndex >= 0) ev.getHistoricalY(historyIndex) else ev.y
         if (::surfaceView.isInitialized) {
             surfaceView.getLocationInWindow(loc)
             val w = surfaceView.width
             val h = surfaceView.height
             return toBufferCoords(
-                ev.x - loc[0],
-                ev.y - loc[1],
+                eventX - loc[0],
+                eventY - loc[1],
                 w,
                 h,
                 lastSurfaceWidth.takeIf { it > 0 } ?: w,
@@ -314,8 +316,8 @@ class LinuxContainerActivity : ComponentActivity() {
             )
         }
         return toBufferCoords(
-            ev.x,
-            ev.y,
+            eventX,
+            eventY,
             1,
             1,
             lastSurfaceWidth.coerceAtLeast(1),
@@ -370,6 +372,10 @@ class LinuxContainerActivity : ComponentActivity() {
                 "historySize" to ev.historySize.toString(),
                 "deviceId" to ev.deviceId.toString(),
                 "source" to "0x${ev.source.toString(16)}",
+                "axisVScroll" to ev.getAxisValue(MotionEvent.AXIS_VSCROLL).toString(),
+                "axisHScroll" to ev.getAxisValue(MotionEvent.AXIS_HSCROLL).toString(),
+                "gestureScrollY" to ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE).toString(),
+                "gestureScrollX" to ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE).toString(),
             ),
         )
     }
@@ -424,7 +430,7 @@ class LinuxContainerActivity : ComponentActivity() {
         val (x, y) = bufferXY(ev)
         tracePointerDispatch(id, ev, x, y, "generic")
         val handled = when (ev.actionMasked) {
-            MotionEvent.ACTION_HOVER_MOVE -> {
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                 sink.onPointerMotion(id, x, y, t)
                 sink.onPointerFrame(id, t)
                 true
@@ -492,6 +498,7 @@ class LinuxContainerActivity : ComponentActivity() {
             bufferHeight = lastSurfaceHeight.coerceAtLeast(1).toFloat(),
         ) ?: return false
         val t = if (historyIndex >= 0) ev.getHistoricalEventTime(historyIndex) else ev.eventTime
+        val (x, y) = bufferXY(ev, historyIndex)
         // Some Android touchpad stacks omit SOURCE_TOUCHPAD on the mirrored
         // contact event. A gesture axis is conclusive evidence of scrolling,
         // so release only our synthetic touch BTN_LEFT before forwarding it.
@@ -499,8 +506,19 @@ class LinuxContainerActivity : ComponentActivity() {
             forwardPointerButton(sink, id, BTN_LEFT, false, t)
             touchLeftPressed = false
         }
-        sink.onPointerAxis(id, delta.vertical, delta.horizontal, delta.source, t)
-        sink.onPointerFrame(id, t)
+        // ACTION_SCROLL carries the authoritative cursor location. Swan often
+        // emits HOVER_EXIT -> HOVER_ENTER -> SCROLL without HOVER_MOVE; if the
+        // location is not synchronized here, Wayland keeps the previous
+        // wl_surface focus. Keep motion and axis in separate Wayland frames:
+        // GTK 3 flushes only the motion when both event types share a frame,
+        // while Chromium happens to accept the combined form.
+        dispatchPointerAxisAt(
+            motion = { sink.onPointerMotion(id, x, y, t) },
+            axis = {
+                sink.onPointerAxis(id, delta.vertical, delta.horizontal, delta.source, t)
+            },
+            frame = { sink.onPointerFrame(id, t) },
+        )
         return true
     }
 
@@ -686,4 +704,16 @@ internal fun dispatchPointerButtonAt(
 ) {
     motion()
     if (button()) frame()
+}
+
+/** Resolve the pointer target first, then deliver scroll in its own frame. */
+internal fun dispatchPointerAxisAt(
+    motion: () -> Unit,
+    axis: () -> Unit,
+    frame: () -> Unit,
+) {
+    motion()
+    frame()
+    axis()
+    frame()
 }

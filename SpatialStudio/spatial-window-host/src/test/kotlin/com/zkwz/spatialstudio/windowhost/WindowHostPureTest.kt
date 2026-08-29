@@ -342,6 +342,19 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun pointerAxisSynchronizesHitTargetBeforeDedicatedScrollFrame() {
+        val events = mutableListOf<String>()
+
+        dispatchPointerAxisAt(
+            motion = { events += "motion@848,385" },
+            axis = { events += "axis@vertical" },
+            frame = { events += "frame" },
+        )
+
+        assertEquals(listOf("motion@848,385", "frame", "axis@vertical", "frame"), events)
+    }
+
+    @Test
     fun imeCursorUsesUtf8ByteOffsets() {
         assertEquals(3, utf8ByteLength("中"))
         assertEquals(5, utf8ByteLength("a中b"))

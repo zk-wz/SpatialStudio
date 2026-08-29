@@ -53,9 +53,11 @@
   树做 hit-test，并把命中的真实 surface 和 surface origin 交给 seat；popup grab 只限制
   client 所有权，不会替 compositor 把始终指向 toplevel 的 focus 改成菜单 surface。
   outside-press 判断也必须复用同一 origin，禁止把 popup 错当作位于 `(0,0)`。
-- pointer motion/button/axis 由调用方批量后显式 `InputEvent::PointerFrame`；state
-  不得为每个子事件重复发 frame。Activity 与 debug INPUT_INJECT 都必须收尾 frame。
-  `PointerAxis` 保留 Wheel/Finger source；只有 Wheel 发送 v120，Finger 只发连续像素值。
+- pointer motion/button/axis 由调用方显式 `InputEvent::PointerFrame`；state 不得为每个
+  子事件重复发 frame。Activity 与 debug INPUT_INJECT 都必须收尾 frame。滚轮目标同步的
+  motion 必须先独立提交一帧，再以 axis + frame 提交滚动；GTK 3 在同一 `wl_pointer`
+  frame 同时收到 motion 与 axis 时只分发 motion。`PointerAxis` 保留 Wheel/Finger source；
+  只有 Wheel 发送 v120，Finger 只发连续像素值。
 - 无现存 pointer/keyboard grab 的 button press 必须先向目标 toplevel 发送 keyboard
   focus，再发送 `wl_pointer.button`。PICO container focus 回调是异步状态信号，不能
   代替 compositor 的同步 click-to-focus。

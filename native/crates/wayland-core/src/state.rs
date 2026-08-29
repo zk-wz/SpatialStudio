@@ -691,13 +691,17 @@ impl CoreState {
         })
     }
 
-    fn ensure_pointer_focus(&mut self, window_id: &WindowId) {
+    fn ensure_pointer_focus(&mut self, window_id: &WindowId, time_ms: u32) {
         let (x, y) = self.last_pointer;
         let target = self.pointer_focus_at(window_id, x, y);
         let event = MotionEvent {
             location: Point::from((x, y)),
             serial: self.next_serial(),
-            time: self.now_ms(),
+            // Keep synthesized focus motion on the caller's Android uptime
+            // clock. Mixing compositor-relative now_ms() with
+            // MotionEvent.eventTime makes protocol timestamps jump backwards
+            // around a button event.
+            time: time_ms,
         };
         let pointer = self.pointer.clone();
         pointer.motion(&mut *self, target, &event);
@@ -808,7 +812,7 @@ impl CoreState {
                         self.render_current(&target_window);
                     }
                 }
-                self.ensure_pointer_focus(&window_id);
+                self.ensure_pointer_focus(&window_id, time_ms);
                 if pressed {
                     // popup grab dismissal: press outside the topmost popup
                     self.dismiss_popup_on_outside_press(
@@ -852,13 +856,16 @@ impl CoreState {
                 self.pointer_trace_pending = true;
             }
             InputEvent::PointerAxis {
-                window_id,
+                window_id: _,
                 vertical,
                 horizontal,
                 source,
                 time_ms,
             } => {
-                self.ensure_pointer_focus(&window_id);
+                // The caller has already committed pointer motion in its own
+                // frame. GTK 3 delivers only the motion when a compositor
+                // combines motion and axis in one wl_pointer frame, silently
+                // starving the scroll event (Chromium tolerates that form).
                 let axis_source = match source {
                     crate::input::PointerAxisSource::Wheel => AxisSource::Wheel,
                     crate::input::PointerAxisSource::Finger => AxisSource::Finger,

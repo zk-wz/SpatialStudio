@@ -1976,6 +1976,79 @@
   Release 不包含 `RuntimeProbeService`/`DevProbeReceiver`，媒体产品入口仍由应用中心目视
   验证，Debug NOTE 脚本不能作为 Release 导入或播放方式。
 
+## GTK/LibreOffice/GIMP 滚轮事件独立帧修复（2026-08-29）
+
+### 失败现象与排查路径
+
+- 同一 B3110 Debug 现场中，Chromium 可以滚动，而 LibreOffice 26.2.5-3（GTK3 VCL）与
+  GIMP 3.2.4-2 不响应实体鼠标滚轮。Android/PICO 输入日志已证明三者都收到
+  `ACTION_SCROLL`，设备为 `pico-virtual-input-1-6072`、source `0x2002`，并带标准
+  `AXIS_VSCROLL/AXIS_HSCROLL`；因此故障不在 PICO WindowContainer 是否收到物理滚轮。
+  Android 官方 [`MotionEvent.ACTION_SCROLL`](https://developer.android.com/reference/android/view/MotionEvent#ACTION_SCROLL)
+  也规定滚动量从上述 axis 读取。
+- LibreOffice 的 `WAYLAND_DEBUG` 证明旧实现向 client 发出了
+  `wl_pointer.motion → axis_source → axis_discrete/axis → frame`，协议数值与方向均存在；
+  将 source 从 Wheel 改为 Finger 仍无回调，排除了 v120/discrete 或 source 分类是主因。
+- 在设备 rootfs 的 GTK 3.24.52 上编译最小 `scroll-event` 探针。旧组合帧连续注入 3 次
+  axis 后计数仍为 0。对照 GTK 3.24.52 上游
+  [`gdkdevice-wayland.c`](https://raw.githubusercontent.com/GNOME/gtk/3.24.52/gdk/wayland/gdkdevice-wayland.c)
+  的 `gdk_wayland_seat_flush_frame_event()`：当同一个 Wayland frame 已有 motion event 时，
+  GTK 只分发该 motion；scroll 只在没有普通 event 的 `else` 分支 flush。Chromium Ozone
+  容忍组合帧，GTK3 不容忍，准确解释了应用差异。
+- 另发现 native 为按键前补焦点 motion 时使用 compositor 相对时钟，而 Android motion/
+  button/axis 使用 `MotionEvent.eventTime`，会在协议事件间造成时间倒退。单独修正时钟后 GTK
+  仍不滚动，所以它是伴随的输入正确性缺口，不写成滚轮故障主因。
+
+### 修复
+
+- `LinuxContainerActivity` 对 `ACTION_SCROLL` 使用该事件自身（含 historical sample）的
+  坐标与时间，先提交 `motion + frame` 确定真实 surface/hit target，再单独提交
+  `axis + frame`。同时接受 `ACTION_HOVER_ENTER`；Swan 出现
+  `HOVER_EXIT → HOVER_ENTER → SCROLL` 且没有 `HOVER_MOVE` 时也不会沿用旧焦点。
+- `wayland-core` 的 `PointerAxis` 不再隐式补 motion；焦点补偿 helper 改为沿用调用方的
+  Android uptime。Wheel 仍发送连续像素值与 v120，Finger 仍只发送连续值，没有增加
+  LibreOffice/GIMP/app-id 特判。
+- 增加纯单测固定顺序为 `motion, frame, axis, frame`，并把该 GTK3 协议约束写入
+  `spatial-window-host` 与 `wayland-core` 模块约定。
+
+### 已验证
+
+- 最终代码先通过定向 arm64 native、Debug APK、`:app:testDebugUnitTest`、
+  `:spatial-window-host:testDebugUnitTest` 和 `checkModuleBoundaries`（214 tasks），随后清洁
+  `build-linux.sh --skip-bootstrap` 又通过全部 Rust/JVM、Debug/Release 编译、JNI 27/27 与
+  模块边界（505 tasks）；最终 Debug APK SHA-256 为
+  `64732574c077e7563b1e7feb3af46855e58db25613624066d51711dfe790de5f`。
+- 用仅为本轮诊断临时加入的 Debug axis 注入接口对相同产品输入链验证：修复后 GTK 最小
+  探针从 0 增至 6 次回调（同时收到 discrete 与 smooth scroll）；Calc 窗口
+  `win-2cc1c599-6069-424a-99ae-6c04e18c69fa` 从可见行 1～25 滚到 44～68，前后 Surface
+  PNG SHA-256 分别为
+  `393cdc0a59637026d72fa331dc0376126102775b1f0a1d4bff0e4f76e5b4961e` 与
+  `f3cef0e33b3c39c1adfe5e5ec00ca968262b80c6043d9f3e37fa43c6a645cc16`；GIMP 窗口
+  `win-701beb90-0576-4d9e-82b8-c5bf033c71b2` 的中央图像随 5 次滚轮从可见画布移出，前后
+  SHA-256 分别为
+  `0ad0e14ea6aff721e94d81267afa13e2b03d7e5a78eda68881026dfb0efcac6c` 与
+  `04b14a72b741f1fade7cff9e3814d37dee4100bdc1f1fc71aab76e658f1b5a01`。证据包为
+  `tmp/spatial-device-debug/20260829-165950-757679-collect/`（gitignored）。
+- 临时 provider 方法、GTK 源码/二进制均已从产品源码和设备 rootfs `/tmp` 删除。清理后的
+  最终 Debug APK 同签名覆盖安装，未卸载、未清 app data/rootfs/Linux home；最终默认 smoke
+  `tmp/smoke-device-20260829-170554/report.md` 16.4 秒全绿，rootfs/overlay 仍为
+  `READY/20260815`。首次 smoke 在业务断言前遇到一次 `run-as test` 60 秒超时；同一检查
+  随后 0.3 秒返回 READY，完整重试通过，不将首次尝试记为全绿。
+
+### 未证明 / 验证边界
+
+- axis 定向 Gate 证明最终产品的 Android sink 之后完整 Wayland/GTK 路径；清理后的最终
+  APK 没有保留调试滚轮接口，也没有在安装后再次自动伪造物理鼠标事件。实体 PICO 光标的
+  `ACTION_SCROLL` 已在修复前日志证明到达 Activity，最终头显手感和不同滚轮硬件仍需用户
+  对当前最终包目视复核。PixelCopy 只证明 Android Surface 内容，不包含 PICO 最终光学画面。
+- 本轮未安装或运行 Release。用户准备正式 keystore 后执行：
+  `source scripts/lib/linux-common.sh && write_local_properties`，再执行
+  `(cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew clean assembleRelease test testDebugUnitTest checkModuleBoundaries)`、
+  `./scripts/install-linux.sh --configuration Release --allow-data-reset` 与
+  `./scripts/smoke-device-linux.sh --configuration Release --allow-data-reset`。Debug↔Release
+  签名冲突需要卸载，会清 app data、rootfs 与 Linux home；Release smoke 只断言非
+  DEBUGGABLE、无 probe receiver/provider 等静态项，不覆盖 GTK 实体滚轮或头显画面。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。
