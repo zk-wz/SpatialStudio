@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.platform.SpatialApplication
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.DebugLinuxWindowCapture
@@ -24,6 +25,15 @@ class RuntimeProbeService : Service() {
         const val ACTION_LAUNCH_ROOT_ARGV = "com.zkwz.spatialstudio.action.service.LAUNCH_ROOT_ARGV"
         const val ACTION_RESIZE_WINDOW = "com.zkwz.spatialstudio.action.service.RESIZE_WINDOW"
         const val ACTION_CAPTURE_WINDOW = "com.zkwz.spatialstudio.action.service.CAPTURE_WINDOW"
+        const val ACTION_OPEN_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.OPEN_MEDIA_PLAYER"
+        const val ACTION_CONTROL_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.CONTROL_MEDIA_PLAYER"
+        const val ACTION_CAPTURE_MEDIA_FRAME = "com.zkwz.spatialstudio.action.service.CAPTURE_MEDIA_FRAME"
+        const val ACTION_RECREATE_MEDIA_SURFACE = "com.zkwz.spatialstudio.action.service.RECREATE_MEDIA_SURFACE"
+        const val ACTION_RESIZE_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.RESIZE_MEDIA_PLAYER"
+        const val ACTION_CLOSE_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.CLOSE_MEDIA_PLAYER"
+
+        @Volatile
+        private var lastMediaPlayerWindowId: WindowId? = null
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -110,8 +120,78 @@ class RuntimeProbeService : Service() {
                 }
             }
 
+            ACTION_OPEN_MEDIA_PLAYER -> postToMain(startId) {
+                val mediaPath = RuntimeProbeMediaInput.mediaPath(
+                    intent.getStringExtra("media_path"),
+                ) ?: return@postToMain
+                val title = RuntimeProbeMediaInput.title(
+                    intent.getStringExtra("title"),
+                    mediaPath,
+                )
+                lastMediaPlayerWindowId = graph.windowHost.openMediaPlayer(mediaPath, title)
+            }
+
+            ACTION_CONTROL_MEDIA_PLAYER -> postToMain(startId) {
+                val id = mediaWindowId(intent) ?: return@postToMain
+                val command = RuntimeProbeMediaInput.command(
+                    name = intent.getStringExtra("command"),
+                    positionMs = intent.getLongExtra("position_ms", 0L),
+                    volume = intent.getFloatExtra("volume", 1f),
+                ) ?: return@postToMain
+                graph.windowHost.controlMediaPlayer(id, command)
+                if (command == MediaCommand.Close && !intent.hasExtra("window_id")) {
+                    lastMediaPlayerWindowId = null
+                }
+            }
+
+            ACTION_CAPTURE_MEDIA_FRAME -> postToMain(startId) {
+                val id = mediaWindowId(intent) ?: return@postToMain
+                val requestId = RuntimeProbeMediaInput.requestId(
+                    intent.getStringExtra("request_id"),
+                ) ?: return@postToMain
+                graph.windowHost.captureMediaFrame(id, requestId)
+            }
+
+            ACTION_RECREATE_MEDIA_SURFACE -> postToMain(startId) {
+                val id = mediaWindowId(intent) ?: return@postToMain
+                val requestId = RuntimeProbeMediaInput.requestId(
+                    intent.getStringExtra("request_id"),
+                ) ?: return@postToMain
+                graph.windowHost.recreateMediaSurface(id, requestId)
+            }
+
+            ACTION_RESIZE_MEDIA_PLAYER -> postToMain(startId) {
+                val id = mediaWindowId(intent) ?: return@postToMain
+                val width = intent.getIntExtra("width", 0)
+                val height = intent.getIntExtra("height", 0)
+                if (width > 0 && height > 0) {
+                    graph.windowHost.resizeMediaPlayer(id, width, height)
+                }
+            }
+
+            ACTION_CLOSE_MEDIA_PLAYER -> postToMain(startId) {
+                mediaWindowId(intent)?.let(graph.windowHost::closeWindow)
+                if (!intent.hasExtra("window_id")) lastMediaPlayerWindowId = null
+            }
+
             else -> stopSelf(startId)
         }
         return START_NOT_STICKY
     }
+
+    private fun postToMain(startId: Int, action: () -> Unit) {
+        Handler(Looper.getMainLooper()).post {
+            try {
+                action()
+            } finally {
+                stopSelf(startId)
+            }
+        }
+    }
+
+    private fun mediaWindowId(intent: Intent): WindowId? =
+        RuntimeProbeMediaInput.windowId(
+            intent.getStringExtra("window_id"),
+            lastMediaPlayerWindowId,
+        )
 }

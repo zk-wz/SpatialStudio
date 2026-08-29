@@ -63,6 +63,9 @@
 - `launch-guest-app-linux.sh`：Debug 真机应用启动只走显式 `RuntimeProbeService` 的
   结构化 argv，并以新 `container_opened` 作为成功后置条件；不得把 `am broadcast`
   的返回值或 `startservice` 文本当成应用出窗成功。
+- `open-media-player-linux.sh`：Debug 真机媒体打开只走显式 `RuntimeProbeService`，先验证
+  app-private 文件存在，再以匹配 `mediaId` 的新 `PLAYING` 事件作为成功后置条件；不得恢复
+  `DevProbeReceiver` 广播入口。
 
 这些入口的 Python 实现共享 `lib/device_common.py`，禁止再复制设备发现、ADB server
 端口选择、签名冲突、rootfs 恢复、日志轮转和下载校验代码。

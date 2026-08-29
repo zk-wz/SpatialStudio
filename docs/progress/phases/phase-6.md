@@ -212,6 +212,10 @@
   不能扩大为所有媒体格式/完整播放器验收。
   连续缩放回归还必须断言窗口尺寸实际变化、decoder `surfaceChanged` 不随 resize 次数
   增长、Surface generation/destroy 不变，并在极端比例终点重新通过 PixelCopy/reference。
+- Debug ADB 媒体自动化的 open/control/capture/recreate/resize/close 必须走显式
+  `RuntimeProbeService`；manifest broadcast 被系统接收或 `startservice` 返回文本均不算成功。
+  打开入口至少断言本轮匹配 `mediaId` 的 `PLAYING`，控制 Gate 再按动作断言状态、实际帧、
+  Surface generation/destroy、尺寸或关闭后置条件。
 
 ## 退出条件
 

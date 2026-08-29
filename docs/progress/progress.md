@@ -40,6 +40,14 @@
 
 ## 近期决策
 
+- **媒体 Debug 控制统一改为显式 Service（2026-08-29）**：旧 NOTE 的
+  `OPEN_MEDIA_PLAYER` 两次在 PICO OS 6.1 manifest broadcast 队列中保持 deferred，文件和
+  receiver 均正常但从未进入 `onReceive`。媒体 open/control/capture/recreate/resize/close
+  现全部迁到 `RuntimeProbeService`，旧 receiver 的媒体 action/分支已删除；新 NOTE 入口只在
+  匹配 `mediaId` 的 `PLAYING` 后成功。B3110 固定 AVC 已通过控制、实际帧/reference、Surface
+  重建、resize 与 close，旧 pending 记录没有增加；本轮 HEVC Gate 因源站 TLS EOF 未复跑，
+  不改写既有 60 秒性能结论。
+
 - **客户端自主 geometry 通用同步（2026-08-29）**：已映射 `xdg_toplevel` 在非 Host resize
   期间自行改变可见 geometry 时，现经 Rust→JNI→Kotlin 主线程自动调整对应 PICO 容器；
   Host target/settle 回包被抑制，连续请求按 windowId 合并，不含 GIMP/GTK/app-id 特判。

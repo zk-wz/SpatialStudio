@@ -8,7 +8,6 @@ export ADB="$PWD/scripts/adb-linux.sh"
 export SERIAL='PB331XPGL6150039G'
 export PKG='com.zkwz.spatialstudio'
 export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
-export WINDOW_RCV="$PKG/.windowhost.DevProbeReceiver"
 
 "$ADB" devices -l
 ```
@@ -74,10 +73,12 @@ export ACTION="$PKG.action.service.LAUNCH_TERMINAL"
 export LOCAL_PATH='test-cases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
 ./scripts/push-test-case-linux.sh "$LOCAL_PATH"
 export FILE_PATH="linux/home/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
-export ACTION="$PKG.action.OPEN_MEDIA_PLAYER"
-"$ADB" -s "$SERIAL" shell "run-as $PKG test -f files/$FILE_PATH" &&
-  "$ADB" -s "$SERIAL" shell am broadcast -n "$WINDOW_RCV" -a "$ACTION" --es media_path "$FILE_PATH" --es title 'BigBuckBunny-1080p60'
+./scripts/open-media-player-linux.sh "$FILE_PATH" 'BigBuckBunny-1080p60'
 ```
+
+该入口只使用 Debug APK 的显式 `RuntimeProbeService`，并等待匹配视频的真实
+`PLAYING` 事件；Service 命令被系统接收但播放器未创建时会返回非零，而不会把请求入队
+结果误报为成功。
 
 ## mpv
 

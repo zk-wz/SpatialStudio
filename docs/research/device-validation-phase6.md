@@ -1908,6 +1908,74 @@
 - 本轮未安装或运行 Release。用户仍按本分册既有 Release 命令构建、换装并运行静态 smoke；
   静态 smoke 不启动 GIMP，也不证明客户端自主 resize 的头显画面。
 
+## 媒体 Debug 控制面迁移到显式 Service（2026-08-29）
+
+### 失败现象与排查路径
+
+- 用户按旧 `NOTE.md` 推送
+  `big-buck-bunny-1080p60-30s.mp4` 后执行显式
+  `am broadcast ... OPEN_MEDIA_PLAYER`，头显没有出现播放器。只读检查证明文件实际位于
+  app-private Linux home，大小为 14,423,025 bytes，Debug `DevProbeReceiver` 也已注册；
+  不是文件缺失、路径校验失败或 Release 无 receiver。
+- `dumpsys activity broadcasts` 给出两条决定性记录：请求分别于 16:05:16 和 16:06:26
+  入队，均为 `DEFERRED (manifest)`、`receiverTime=--`、`terminalCount=0`，且
+  `dispatchClockTime=1970-01-01 08:00:00.000`。当时没有 `MediaPlayerActivity`，JSONL
+  也没有对应 `container_opened` 或播放状态。因此 `Broadcast completed: result=0` 只代表
+  ActivityManager 接收/排队，不代表 `onReceive()` 或 `openMediaPlayer()` 已执行。
+- 项目早已用显式 `RuntimeProbeService` 规避 PICO OS 6.1 对异步 guest 启动广播的长期
+  延迟，但 NOTE 与 `media_player_gate.py` 的媒体 open/control/capture/recreate/close 仍
+  保留旧 receiver，形成同一 Debug 控制面内的不一致。
+
+### 修复
+
+- Debug `RuntimeProbeService` 新增 service-prefixed 的媒体
+  open/control/capture/recreate/resize/close 动作；沿用原有结构化命令和路径/window/request
+  ID allowlist，所有 PICO/媒体 endpoint 调用在主线程执行。最近打开的播放器 ID 只保存在
+  Debug 进程内，不进入产品协议或持久状态。
+- `DevProbeReceiver` 删除全部媒体 action、处理分支和 manifest 注册；它仍只承担现有同步
+  窗口/输入故障注入。旧广播即使以后从固件队列释放，新 APK 也没有媒体分支可执行。
+- 新增 `open-media-player-linux.sh`/`open_media_player.py`：先以 package manager 精确解析
+  Debug Service、确认 app-private 文件存在，再发送显式 Service；只有本次日志游标之后、
+  匹配路径稳定 `mediaId` 的 `PLAYING` 事件才返回 0。`NOTE.md` 改为调用该入口，媒体产品
+  Gate 的全部媒体命令也改为 Service，不再把 `startservice` 文本本身当成功。
+- PICO `WindowContainer` 声明、`SpatialWindowHost.openMediaPlayer()`、产品应用中心入口、
+  decoder/Surface 和控制协议版本均未改变；这是通用 Debug 投递修复，不是针对某个视频的
+  PICO 或 codec 特判。
+
+### 已验证
+
+- 新增 4 条 Debug JVM 回归，覆盖路径穿越/命令字符拒绝、title 上限、显式/回退 window ID、
+  request ID 与结构化媒体命令。串行 `build-linux.sh --skip-bootstrap` 通过 505 tasks、全部
+  Rust/JVM、JNI 27/27、arm64/16K、APK 资产与模块边界；受测 APK SHA-256 为
+  `c360bd2c6812ab42e5797fdf337d684296bbbbab7000a633d1dad0aa542646ab`。
+- B3110 `PB331XPGL6150039G` 同签名覆盖安装 Debug，没有卸载或数据重置；rootfs 仍为
+  `READY/20260815`，Linux home 与 14.4 MB AVC 保留。默认 smoke 17.8 秒全绿，报告为
+  `tmp/smoke-device-20260829-162112/report.md`。
+- 按更新后的 NOTE 对同一 AVC 执行新入口，创建
+  `win-54af42e5-8b84-4109-8c71-cd6aab2569f4`：`container_opened` 为 1920×1080，约
+  214 ms 后匹配 `mediaId=46026c954f801b3e2bb6c723` 进入 `PLAYING`。`dumpsys activity`
+  同时确认 `MediaPlayerActivity` 为 resumed/focused；旧 `OPEN_MEDIA_PLAYER` 广播记录的
+  文本匹配计数在 Service 操作前后保持 4（对应原两条 pending 记录），没有新增广播。
+- 同一窗口的 Service 定向矩阵通过 pause、volume=0.35、seek=10,000 ms、play、close；
+  暂停态实际 Surface 帧 `contentPass=true`、同位置 reference `referencePass=true`。
+  播放中 Surface 重建得到 generation `1→2`、destroyed `0→1`。第二窗口又用显式 window ID
+  验证 resize 内容 1600×900、含 24 px 四边透明 frame 的 container 1648×948，随后关闭；
+  结束时没有 `MediaPlayerActivity`，本轮抓帧 cache 已删除。
+
+### 未证明 / 验证边界
+
+- 本轮尝试以迁移后的正式媒体 Gate 复跑 10 秒 HEVC 控制矩阵，但固定 146.7 MB 输入不在
+  本地缓存，`lafibre.info` 在 TLS handshake 返回 `UNEXPECTED_EOF_WHILE_READING`；失败发生
+  在连接设备之前，没有安装或发送媒体动作。上面的真机矩阵证明 Service 投递、控制、实际
+  帧、Surface 重建、resize 与关闭，不重新证明既有 60 秒 HEVC/QTI 性能数字；此前
+  3810～4279 帧、零丢帧结果仍是该性能结论的依据。
+- 覆盖安装不会自动删除 ActivityManager 已经持有的旧 pending broadcast；当前两条旧记录
+  仍可在 dumpsys 中看到，但新接收器没有相应 action 分支。没有为清队列重启设备，也没有
+  再发送旧广播做负向测试，以免人为增加延迟请求。
+- 本轮未安装或运行 Release。用户仍按本分册既有命令构建/换装 Release 并跑静态 smoke；
+  Release 不包含 `RuntimeProbeService`/`DevProbeReceiver`，媒体产品入口仍由应用中心目视
+  验证，Debug NOTE 脚本不能作为 Release 导入或播放方式。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

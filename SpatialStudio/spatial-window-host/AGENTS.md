@@ -33,6 +33,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   `INPUT_INJECT`：kind 0 motion / 1 press / 2 release；press 不带坐标，dismiss
   用 last_pointer，smoke 必须 motion 先行；每次注入后 receiver 显式发
   `onPointerFrame`，native state 不再重复补 frame。
+  媒体 open/control/capture/recreate/resize/close 已迁到 :app 的显式
+  `RuntimeProbeService`，不得重新注册为 manifest broadcast。
 - PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
 - Linux 容器初始尺寸取首个真实 `xdg_toplevel` 的 `window_geometry`，不回退为统一 1920×1080；
   Surface 尺寸变化必须回送 xdg configure。PICO Swan Planar 物理边界为

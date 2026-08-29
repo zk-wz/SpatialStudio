@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Open one app-private video through the Debug media Service and verify playback."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import shlex
+
+from lib.device_common import (
+    Adb,
+    DeviceError,
+    PACKAGE,
+    RUNTIME_SERVICE,
+    json_events,
+    kotlin_log,
+    wait_until,
+)
+
+
+ACTION = f"{PACKAGE}.action.service.OPEN_MEDIA_PLAYER"
+
+
+def valid_media_path(value: str) -> bool:
+    return (
+        len(value) <= 512
+        and value.startswith("linux/home/")
+        and ".." not in value
+        and all(character.isalnum() or character in "/._- " for character in value)
+    )
+
+
+def stable_media_id(relative_path: str) -> str:
+    return hashlib.sha256(relative_path.encode()).digest()[:12].hex()
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("media_path")
+    parser.add_argument("title", nargs="?", default=None)
+    parser.add_argument("--serial", default="")
+    parser.add_argument("--adb-server-port", type=int, default=0)
+    parser.add_argument("--wait-for-device", type=int, default=30)
+    parser.add_argument("--timeout", type=int, default=30)
+    args = parser.parse_args()
+
+    if not valid_media_path(args.media_path):
+        raise DeviceError("media_path 必须是无路径穿越的 linux/home/ 相对路径")
+    if args.title is not None and (len(args.title) > 160 or "\n" in args.title or "\r" in args.title):
+        raise DeviceError("title 必须不超过 160 字符且不能包含换行")
+    if args.timeout < 1:
+        raise DeviceError("--timeout 必须是正整数")
+
+    adb = Adb.connect(
+        serial=args.serial,
+        port=args.adb_server_port,
+        wait_seconds=args.wait_for_device,
+    )
+    package_dump = adb.package_dump()
+    if not adb.service_resolves(RUNTIME_SERVICE) or "DEBUGGABLE" not in package_dump:
+        raise DeviceError("当前安装包没有可用的 Debug RuntimeProbeService")
+
+    media_file = f"files/{args.media_path}"
+    exists = adb.shell(
+        f"run-as {PACKAGE} test -f {shlex.quote(media_file)}; echo $?",
+        check=False,
+    ).splitlines()
+    if not exists or exists[-1].strip() != "0":
+        raise DeviceError(f"设备 app-private 文件不存在：{args.media_path}")
+
+    events = json_events(kotlin_log(adb))
+    baseline = max((int(event.get("timestampMono", 0)) for event in events), default=0)
+    media_id = stable_media_id(args.media_path)
+    title = args.title or args.media_path.rsplit("/", 1)[-1]
+    adb.wake()
+    adb.start_service(
+        RUNTIME_SERVICE,
+        ACTION,
+        ["--es", "media_path", args.media_path, "--es", "title", title],
+    )
+
+    def latest_state():
+        result = None
+        for event in json_events(kotlin_log(adb)):
+            if int(event.get("timestampMono", 0)) <= baseline:
+                continue
+            fields = event.get("fields", {})
+            if event.get("event") != "media_playback_state" or fields.get("mediaId") != media_id:
+                continue
+            if fields.get("state") == "ERROR":
+                detail = fields.get("detail", "unknown media error")
+                raise DeviceError(f"播放器进入 ERROR：{detail}")
+            if fields.get("state") == "PLAYING":
+                result = event
+        return result
+
+    playing = wait_until(latest_state, args.timeout, 0.5)
+    if playing is None:
+        raise DeviceError(
+            f"{args.timeout} 秒内没有观察到本次媒体进入 PLAYING；"
+            "Service 接收结果本身不算播放器成功"
+        )
+    fields = playing.get("fields", {})
+    print(
+        "打开成功："
+        f"window={playing.get('windowId')} mediaId={media_id} "
+        f"state=PLAYING size={fields.get('width')}x{fields.get('height')}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except DeviceError as error:
+        print(f"错误：{error}", file=__import__("sys").stderr)
+        raise SystemExit(70)

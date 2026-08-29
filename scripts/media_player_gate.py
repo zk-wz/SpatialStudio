@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
+import shlex
 import sys
 import time
 from datetime import datetime
@@ -14,11 +15,11 @@ from typing import Any
 
 from lib.device_common import (
     Adb,
-    DEV_RECEIVER,
     DeviceError,
     PACKAGE,
     REPO_ROOT,
     RUNTIME_RECEIVER,
+    RUNTIME_SERVICE,
     Report,
     apk_path,
     ensure_download,
@@ -32,6 +33,7 @@ from lib.device_common import (
 
 
 ACTION = "com.zkwz.spatialstudio.action."
+SERVICE_ACTION = ACTION + "service."
 SOURCE_URL = "https://lafibre.info/videos/test/201411_blender_big_buck_bunny_60fps_1080p_hevc.mp4"
 SOURCE_SHA256 = "5085020de4cb74f9955cc6ba38f1eaea98511f4bd650c8f7f97abd92c47a5b58"
 
@@ -81,7 +83,18 @@ class MediaEvents:
 
 def broadcast(adb: Adb, action: str, extras: str = "", *, runtime: bool = False):
     adb.wake()
-    adb.broadcast(RUNTIME_RECEIVER if runtime else DEV_RECEIVER, ACTION + action, extras)
+    if not runtime:
+        raise ValueError("media controls must use media_service")
+    adb.broadcast(RUNTIME_RECEIVER, ACTION + action, extras)
+
+
+def media_service(adb: Adb, action: str, extras: str = ""):
+    adb.wake()
+    adb.start_service(
+        RUNTIME_SERVICE,
+        SERVICE_ACTION + action,
+        shlex.split(extras),
+    )
 
 
 def restore_setting(adb: Adb, namespace: str, key: str, value: str):
@@ -168,8 +181,8 @@ def main() -> int:
         adb.launch_app()
         time.sleep(8)
         package_dump = adb.package_dump()
-        if "DevProbeReceiver" not in package_dump or "DEBUGGABLE" not in package_dump:
-            raise DeviceError("Debug 媒体测试 receiver 不存在")
+        if not adb.service_resolves(RUNTIME_SERVICE) or "DEBUGGABLE" not in package_dump:
+            raise DeviceError("Debug 媒体测试 Service 不存在")
         if data_reset:
             version = ensure_rootfs(adb)
             report.note(f"签名冲突已重置数据并恢复 rootfs/overlay：{version}")
@@ -192,7 +205,7 @@ def main() -> int:
         adb.shell(f"rm -f {remote_tmp}", check=False)
 
         control = MediaEvents(adb, control_id)
-        broadcast(adb, "OPEN_MEDIA_PLAYER", f"--es media_path {control_relative} --es title product-controls-hevc-1080p60")
+        media_service(adb, "OPEN_MEDIA_PLAYER", f"--es media_path {control_relative} --es title product-controls-hevc-1080p60")
         opened = True
         playing = control.wait("media_playback_state", state="PLAYING", timeout=20)
         report.item("播放器进入 PLAYING", playing is not None)
@@ -200,7 +213,7 @@ def main() -> int:
             raise DeviceError("产品播放器未进入 PLAYING")
         time.sleep(8)
 
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
         paused = wait_until(
             lambda: (
                 event
@@ -215,13 +228,13 @@ def main() -> int:
             raise DeviceError("pause 未进入 PAUSED")
         paused_at = int(paused["fields"]["positionMs"])
         time.sleep(3)
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command volume --ef volume 0.35")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command volume --ef volume 0.35")
         time.sleep(1)
         paused_after = control.latest("media_playback_state", state="PAUSED")
         pause_ok = paused_after is not None and abs(int(paused_after["fields"]["positionMs"]) - paused_at) <= 250
         report.item("暂停位置稳定且音量控制不推进播放", pause_ok)
 
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command seek --el position_ms 30000")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command seek --el position_ms 30000")
         seek_event = wait_until(
             lambda: (
                 event
@@ -234,7 +247,7 @@ def main() -> int:
         report.item("seek 到 30 秒", seek_event is not None)
 
         def capture(request_id: str) -> dict[str, Any]:
-            broadcast(adb, "CAPTURE_MEDIA_FRAME", f"--es request_id {request_id}")
+            media_service(adb, "CAPTURE_MEDIA_FRAME", f"--es request_id {request_id}")
             event = control.wait("media_frame_probe", request_id=request_id, timeout=30)
             if event is None or event.get("result") != "ok":
                 raise DeviceError(f"实际帧/reference 捕获失败：{request_id}")
@@ -248,7 +261,7 @@ def main() -> int:
             return event
 
         first = capture(frame_requests[0])
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command play")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command play")
         resumed = wait_until(
             lambda: (
                 event
@@ -260,7 +273,7 @@ def main() -> int:
         )
         report.item("seek 后恢复播放", resumed is not None)
         time.sleep(3)
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
         wait_until(
             lambda: (
                 event
@@ -281,10 +294,10 @@ def main() -> int:
         report.item("实际 Surface 帧与 reference 一致", picture_ok)
         report.item("视频画面动态变化", first_fields.get("frameHash") != second_fields.get("frameHash"))
 
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command play")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command play")
         time.sleep(1)
         surface_request = f"surface-{stamp}"
-        broadcast(adb, "RECREATE_MEDIA_SURFACE", f"--es request_id {surface_request}")
+        media_service(adb, "RECREATE_MEDIA_SURFACE", f"--es request_id {surface_request}")
         recreated = control.wait(
             "media_surface_lifecycle",
             request_id=surface_request,
@@ -301,7 +314,7 @@ def main() -> int:
         )
         report.item("播放中 Surface destroy/create 收敛", recreate_ok)
         time.sleep(3)
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
         time.sleep(2)
         after_recreate = capture(frame_requests[2])
         report.item(
@@ -309,12 +322,12 @@ def main() -> int:
             truth(after_recreate["fields"].get("contentPass"))
             and truth(after_recreate["fields"].get("referencePass")),
         )
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command play")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command play")
         resumed_after = wait_until(
             lambda: control.latest("media_playback_state", state="PLAYING"), 10
         )
         report.item("Surface 重建后继续播放", resumed_after is not None)
-        broadcast(adb, "CLOSE_MEDIA_PLAYER")
+        media_service(adb, "CLOSE_MEDIA_PLAYER")
         time.sleep(3)
         opened = False
 
@@ -357,7 +370,7 @@ def main() -> int:
             initial_checker_hash = readbacks[-1]
 
         steady = MediaEvents(adb, steady_id)
-        broadcast(adb, "OPEN_MEDIA_PLAYER", f"--es media_path {steady_relative} --es title product-steady-hevc-1080p60")
+        media_service(adb, "OPEN_MEDIA_PLAYER", f"--es media_path {steady_relative} --es title product-steady-hevc-1080p60")
         opened = True
         if steady.wait("media_playback_state", state="PLAYING", timeout=20) is None:
             raise DeviceError("稳态播放器未进入 PLAYING")
@@ -390,7 +403,7 @@ def main() -> int:
         report.item("稳态无意外 Surface destroy", f"mediaId={steady_id}" not in surface_log or "phase=destroyed" not in surface_log)
         report.item("未因无人佩戴进入 fallback sleep", "fallback_sleep" not in surface_log or "no_eye_and_psensor_far" not in surface_log)
 
-        broadcast(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
+        media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
         paused_steady = steady.wait("media_playback_state", state="PAUSED", timeout=10)
         steady_position_ok = bool(
             paused_steady
@@ -401,7 +414,7 @@ def main() -> int:
         steady_frame = None
         if paused_steady:
             request_id = frame_requests[3]
-            broadcast(adb, "CAPTURE_MEDIA_FRAME", f"--es request_id {request_id}")
+            media_service(adb, "CAPTURE_MEDIA_FRAME", f"--es request_id {request_id}")
             steady_frame = steady.wait("media_frame_probe", request_id=request_id, timeout=30)
             if steady_frame:
                 fields = steady_frame["fields"]
@@ -434,7 +447,7 @@ def main() -> int:
             coexist = bool(readbacks and readbacks[-1] == initial_checker_hash and frame_count >= 2)
             report.item("Linux checker 与视频共存", coexist, f"window={linux_window}, frames={frame_count}")
 
-        broadcast(adb, "CLOSE_MEDIA_PLAYER")
+        media_service(adb, "CLOSE_MEDIA_PLAYER")
         time.sleep(3)
         opened = False
         release_metrics = steady.latest("media_playback_metrics")
@@ -478,7 +491,7 @@ def main() -> int:
     finally:
         if adb is not None:
             if opened:
-                broadcast(adb, "CLOSE_MEDIA_PLAYER")
+                media_service(adb, "CLOSE_MEDIA_PLAYER")
                 time.sleep(2)
             if linux_window:
                 broadcast(adb, "CLOSE_WINDOW", f"--es window_id {linux_window}", runtime=True)

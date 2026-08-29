@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import subprocess
 import time
 import urllib.request
@@ -20,6 +21,7 @@ STUDIO_ROOT = REPO_ROOT / "SpatialStudio"
 PACKAGE = "com.zkwz.spatialstudio"
 RUNTIME_RECEIVER = f"{PACKAGE}/.supervisor.RuntimeProbeReceiver"
 DEV_RECEIVER = f"{PACKAGE}/.windowhost.DevProbeReceiver"
+RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
 
 
 class DeviceError(RuntimeError):
@@ -139,6 +141,34 @@ class Adb:
     def broadcast(self, receiver: str, action: str, extras: str = "") -> str:
         suffix = f" {extras.strip()}" if extras.strip() else ""
         return self.shell(f"am broadcast -n {receiver} -a {action}{suffix}")
+
+    def start_service(
+        self,
+        service: str,
+        action: str,
+        extras: Sequence[str] = (),
+    ) -> str:
+        command = shlex.join(
+            ["am", "startservice", "-n", service, "-a", action, *extras]
+        )
+        return self.shell(command)
+
+    def service_resolves(self, service: str) -> bool:
+        output = self.shell(
+            shlex.join(
+                [
+                    "cmd",
+                    "package",
+                    "query-services",
+                    "--brief",
+                    "--components",
+                    "-n",
+                    service,
+                ]
+            ),
+            check=False,
+        )
+        return service in output.splitlines()
 
     def wake(self) -> None:
         self.shell("input keyevent 224", check=False)
