@@ -9,7 +9,7 @@
   TOML，禁止 `source` 配置、重新引入散落的 `SPATIAL_*` 路径/端口环境变量或在正式入口
   硬编码 `/mnt/*`、Windows 工具位置和设备序列号。
 - `adb.mode=local` 时由项目内 Linux adb 直接持有传输；`adb.mode=windows` 时设备 USB
-  归 Windows，`scripts/adb-linux.sh` 可按配置启动 Windows adb 无界面 daemon，Linux
+  归 Windows，`scripts/adb-linux.sh` 自动启动 Windows adb 无界面 daemon，Linux
   client 再通过配置的 host/port 访问。`server_host=auto` 才解析 WSL 默认路由。Windows
   防火墙只允许 WSL NAT 子网访问配置端口，不得向任意远端开放。
 - Windows X Server 是本地模拟器唯一另一项可执行 Windows 工具。只有
@@ -50,8 +50,9 @@
   不得与真机比较；`gui/gui-smoke` 由 host-only Weston 适配 X11/Wayland，`test-cases/`
   固定映射到 guest `/home/spatialdesktop/SpatialStudioTestCases`。
 - `bootstrap-local-emulator-gui-linux.sh`：在项目内 Arch host 经完整签名 `Syu` 安装
-  Weston，不修改 guest 镜像；`local-emulator-linux.sh` 默认逐字节使用指定 Debug APK
-  的 rootfs、guest-base 和 guest-init。`import-apk` 是唯一替换 rootfs/home 的入口；
+  Weston，不修改 guest 镜像；`local-emulator-linux.sh` 默认逐字节使用标准输出路径 Debug
+  APK 中的 rootfs、guest-base 和 guest-init，`import-apk [APK]` 可显式指定其它项目内 APK。
+  `import-apk` 是唯一替换 rootfs/home 的入口；
   `gui`/`shell`/`exec`/`root` 只使用已有文件系统，不读取 APK，且必须保留客体修改；
   `gui-shell`/`gui-exec` 从其它 WSL 终端绑定正在运行的 Wayland socket，不创建新 compositor。
   本地额外软件只通过显式 `install-packages` 完整签名 `Syu` 安装；不得留下只有包装器、

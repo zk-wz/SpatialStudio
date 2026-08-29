@@ -130,12 +130,12 @@ NDK 使用 side-by-side 目录，Gradle 中显式固定 `ndkVersion`。官方参
 2. Android licenses 由 `bootstrap-linux.sh` 调用项目内 `sdkmanager` 管理；
 3. 真机 install/smoke/bench 从 WSL 发起，使用仓库内 Bash/Python 入口和 Linux
    adb 客户端。ADB 模式、路径、host/port 与设备序列号统一读取根目录
-   `spatialstudio.local.toml`；`windows` 模式可自动解析 WSL 默认路由并按配置启动 USB
+   `spatialstudio.local.toml`；`windows` 模式可自动解析 WSL 默认路由并启动 USB
    daemon，`local` 模式则直接连接 WSL/Linux server。所有 Python 设备入口也统一经过
    该包装器。
 
 WSL NAT 访问 Windows 服务不能使用 `127.0.0.1`。ADB server 默认只监听 Windows
-loopback，因此在配置允许时，包装器会把不可达的旧 server 重启为 NAT 可达监听，然后由
+loopback，因此包装器会把不可达的旧 server 重启为 NAT 可达监听，然后由
 Linux adb 以配置的 host/port 访问。`adb.server_host="auto"` 时，当前环境实际解析为
 `172.23.64.1`（WSL 子网 `172.23.64.0/20`），地址每次创建 WSL 网络后都可能变化，不能
 硬编码。

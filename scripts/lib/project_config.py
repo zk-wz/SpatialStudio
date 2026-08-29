@@ -122,23 +122,28 @@ def validate_data(data: dict[str, Any]) -> None:
         _fail("adb.mode 只能是 local 或 windows")
     _require_text(data, "adb.linux_executable")
     _require_positive_int(data, "adb.server_port", maximum=65535)
-    host = _require_text(data, "adb.server_host")
-    if re.search(r"\s", host):
-        _fail("adb.server_host 不能包含空白字符")
-    _require_text(data, "adb.windows_executable")
-    _require_type(data, "adb.windows_auto_start", bool)
-    _require_type(data, "adb.windows_restart_if_unreachable", bool)
-
-    _require_type(data, "windows.xserver.auto_start", bool)
-    _require_text(data, "windows.xserver.executable")
-    arguments = _require_type(data, "windows.xserver.arguments", list)
-    for index, argument in enumerate(arguments):
-        if type(argument) is not str or "\x00" in argument or "\n" in argument or "\r" in argument:
-            _fail(f"windows.xserver.arguments[{index}] 必须是无换行字符串")
-    _require_text(data, "windows.xserver.display")
-    _require_positive_int(data, "windows.xserver.startup_wait_seconds", maximum=120)
-
-    _require_text(data, "local_emulator.apk")
+    for obsolete in ("windows_auto_start", "windows_restart_if_unreachable"):
+        if obsolete in data["adb"]:
+            _fail(f"配置项 adb.{obsolete} 已删除，请从本机配置移除")
+    if mode == "windows":
+        host = _require_text(data, "adb.server_host")
+        if re.search(r"\s", host):
+            _fail("adb.server_host 不能包含空白字符")
+        _require_text(data, "adb.windows_executable")
+    windows = data.get("windows")
+    if windows is not None:
+        if not isinstance(windows, dict) or not isinstance(windows.get("xserver"), dict):
+            _fail("windows 必须只包含有效的 xserver table")
+        _require_type(data, "windows.xserver.auto_start", bool)
+        _require_text(data, "windows.xserver.executable")
+        arguments = _require_type(data, "windows.xserver.arguments", list)
+        for index, argument in enumerate(arguments):
+            if type(argument) is not str or "\x00" in argument or "\n" in argument or "\r" in argument:
+                _fail(f"windows.xserver.arguments[{index}] 必须是无换行字符串")
+        _require_text(data, "windows.xserver.display")
+        _require_positive_int(data, "windows.xserver.startup_wait_seconds", maximum=120)
+    if "local_emulator" in data:
+        _fail("配置项 local_emulator 已删除；import-apk 默认使用标准 Debug APK")
     _require_positive_int(data, "timeouts.device_wait_seconds", maximum=3600)
     _require_positive_int(data, "timeouts.guest_launch_seconds", maximum=3600)
     _require_positive_int(data, "timeouts.media_open_seconds", maximum=3600)
@@ -153,21 +158,28 @@ def _format_scalar(value: Any) -> str:
 
 
 def _print_adb_values(config: ProjectConfig) -> None:
-    keys = (
-        "adb.mode",
-        "adb.linux_executable",
-        "adb.server_host",
-        "adb.server_port",
-        "adb.windows_executable",
-        "adb.windows_auto_start",
-        "adb.windows_restart_if_unreachable",
+    adb = config.data["adb"]
+    windows_executable = (
+        str(_resolve_path(adb["windows_executable"]))
+        if "windows_executable" in adb
+        else ""
     )
-    for key in keys:
-        value = str(config.path_value(key)) if key.endswith("executable") else config.get(key)
+    values = (
+        config.get("adb.mode"),
+        str(config.path_value("adb.linux_executable")),
+        adb.get("server_host", ""),
+        config.get("adb.server_port"),
+        windows_executable,
+    )
+    for value in values:
         print(_format_scalar(value))
 
 
 def _print_xserver_values(config: ProjectConfig) -> None:
+    if "windows" not in config.data:
+        for value in (False, "", "inherit", 5):
+            print(_format_scalar(value))
+        return
     values = (
         config.get("windows.xserver.auto_start"),
         str(config.path_value("windows.xserver.executable")),

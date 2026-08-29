@@ -54,12 +54,33 @@ class ProjectConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "local 或 windows"):
             load_config(self.write_config(text))
 
-    def test_relative_paths_resolve_from_repository_root(self) -> None:
+    def test_removed_policy_fields_are_not_in_reference_config(self) -> None:
         config = load_config(EXAMPLE_CONFIG)
-        self.assertEqual(
-            config.path_value("local_emulator.apk"),
-            REPO_ROOT / "SpatialStudio/app/build/outputs/apk/debug/app-debug.apk",
+        self.assertNotIn("windows_auto_start", config.data["adb"])
+        self.assertNotIn("windows_restart_if_unreachable", config.data["adb"])
+        self.assertNotIn("local_emulator", config.data)
+
+    def test_removed_policy_field_is_rejected(self) -> None:
+        text = EXAMPLE_CONFIG.read_text(encoding="utf-8").replace(
+            'server_port = 5037', 'server_port = 5037\nwindows_auto_start = true', 1
         )
+        with self.assertRaisesRegex(ConfigError, "windows_auto_start 已删除"):
+            load_config(self.write_config(text))
+
+    def test_windows_xserver_section_is_optional(self) -> None:
+        text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
+        start = text.index("[windows.xserver]")
+        end = text.index("[timeouts]")
+        config = load_config(self.write_config(text[:start] + text[end:]))
+        self.assertNotIn("windows", config.data)
+
+    def test_local_adb_does_not_require_windows_fields(self) -> None:
+        text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
+        text = text.replace('mode = "windows"', 'mode = "local"', 1)
+        text = text.replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"\n', "", 1)
+        text = text.replace('server_host = "auto"\n', "", 1)
+        config = load_config(self.write_config(text))
+        self.assertEqual(config.get("adb.mode"), "local")
 
     def test_missing_config_explains_copy_step(self) -> None:
         missing = self.work_dir / "missing.toml"
@@ -88,6 +109,8 @@ class ProjectConfigTest(unittest.TestCase):
             f'linux_executable = "{fake_adb}"',
             1,
         )
+        text = text.replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"\n', "", 1)
+        text = text.replace('server_host = "auto"\n', "", 1)
         text = text.replace("server_port = 5037", "server_port = 5041", 1)
         config_path = self.write_config(text)
         result = subprocess.run(

@@ -1,7 +1,7 @@
 # SpatialStudio 测试应用启动 Note
 
 以下命令全部在 **WSL2/Linux Bash** 中执行，适用于已安装的 **Debug APK**。
-首次使用先按 [README.md](README.md) 从参考文件复制并编辑
+首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 从参考文件复制并编辑
 `spatialstudio.local.toml`。连接头显、开启 USB 调试，然后执行公共变量初始化：
 
 ```bash

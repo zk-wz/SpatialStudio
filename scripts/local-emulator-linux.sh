@@ -3,12 +3,8 @@
 
 set -euo pipefail
 readonly SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-readonly REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-# shellcheck disable=SC1091
-source "$SCRIPT_DIR/lib/project-config.sh"
 
 export BENCH_EMULATOR_ASSET_MODE=apk
-export BENCH_EMULATOR_APK="$(project_config_path local_emulator.apk)"
 export BENCH_EMULATOR_REQUIRE_APK_STATE=1
 
 if [[ $# -eq 0 ]]; then

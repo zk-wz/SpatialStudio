@@ -5,8 +5,8 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 
 以下命令全部在项目根目录的 WSL2/Linux Bash 中执行。
 
-首次使用先按 [README.md](README.md) 复制并编辑 `spatialstudio.local.toml`，至少确认
-`local_emulator.apk` 与 `[windows.xserver]`，然后运行：
+首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 准备 `spatialstudio.local.toml`；使用 GUI
+时确认 `[windows.xserver]`，然后运行：
 
 ```bash
 ./scripts/config-linux.sh validate
@@ -24,13 +24,17 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 ./scripts/provision-test-apps-linux.sh local
 ```
 
+`import-apk` 默认使用 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`；指定其它
+APK 的命令见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。
+
 重新执行 `import-apk` 会重置本地模拟器的 rootfs 和 Linux home，之后需要重新安装测试软件。
 
 ## 启动本地模拟器
 
 启动模拟器前会自动检查配置中的 `DISPLAY` 是否可达。默认
 `windows.xserver.auto_start=false`，需要先手动启动 X Server；如需项目自动启动，应在
-config 中填写无交互的 executable/arguments，具体格式见 [README.md](README.md)。
+config 中填写无交互的 executable/arguments，具体格式见
+[CONFIG-NOTE.md](CONFIG-NOTE.md)。
 
 > Windows 安装 XLaunch 的地址 `https://sourceforge.net/projects/vcxsrv/`
 

@@ -26,85 +26,15 @@ WindowContainer。
 
 ## 首次配置
 
-所有命令从项目根目录的 WSL2/Linux Bash 执行。首次使用先复制参考配置：
+所有命令从项目根目录的 WSL2/Linux Bash 执行。首次使用先复制并校验参考配置：
 
 ```bash
 cp spatialstudio.local.example.toml spatialstudio.local.toml
-${EDITOR:-nano} spatialstudio.local.toml
 ./scripts/config-linux.sh validate
 ```
 
-`spatialstudio.local.toml` 是当前机器的唯一运行配置，已被 `.gitignore` 精确排除；不要用
-`git add -f` 上传它。Git 只提交
-[spatialstudio.local.example.toml](spatialstudio.local.example.toml)。新增机器应重新复制并编辑，
-不要依赖另一台机器的路径、序列号或网络地址。
-
-配置是 TOML，不是 Shell：字符串需要双引号，布尔值写 `true`/`false`，参数数组写成
-`["参数一", "参数二"]`。脚本会校验字段类型和范围，不会执行配置中的 Shell 代码。
-
-### 关键配置项
-
-| 字段 | 说明 |
-|---|---|
-| `device.serial` | 默认 ADB 序列号；只有一台设备时脚本可留空自动选择，`NOTE.md` 中的直接 adb 命令建议填写 |
-| `adb.mode` | `local` 表示 USB/ADB server 由 WSL/Linux 持有；`windows` 表示 USB 由 Windows adb 持有 |
-| `adb.linux_executable` | Linux adb client；相对路径以仓库根目录解析 |
-| `adb.server_host` / `server_port` | ADB server 地址与端口；Windows NAT 通常使用 `auto` 和 `5037` |
-| `adb.windows_executable` | Windows adb 在 WSL 中可执行的路径，例如 `/mnt/c/.../adb.exe` |
-| `adb.windows_auto_start` | server 不可达时是否允许直接启动配置的 Windows adb |
-| `adb.windows_restart_if_unreachable` | 普通启动仍不可达时，是否允许重启为 NAT 可达的 `adb -a` server |
-| `windows.xserver.*` | 本地 GUI 模拟器的 X Server 路径、参数、DISPLAY 与自动启动策略 |
-| `local_emulator.apk` | 本地模拟器默认导入的 Debug APK |
-| `timeouts.*` | 设备发现、Linux 应用出窗和媒体进入 PLAYING 的等待时间 |
-
-读取配置时可使用只读命令：
-
-```bash
-./scripts/config-linux.sh show
-./scripts/config-linux.sh get device.serial
-./scripts/config-linux.sh path local_emulator.apk
-```
-
-### ADB 模式
-
-USB 已附加到 WSL 时使用：
-
-```toml
-[adb]
-mode = "local"
-linux_executable = "tools/android-sdk/platform-tools/adb"
-server_port = 5037
-```
-
-USB 仍由 Windows 持有时使用 `mode = "windows"`，填写 WSL 能执行的
-`windows_executable`。`server_host = "auto"` 会从 WSL 默认路由解析 Windows host；项目
-不会调用 PowerShell、`cmd.exe` 或路径转换工具。Windows 防火墙仍应仅允许当前 WSL NAT
-子网访问配置的 adb 程序与端口。
-
-两种模式都通过同一个入口验证：
-
-```bash
-./scripts/adb-linux.sh devices -l
-```
-
-### Windows X Server
-
-本地模拟器的 GUI 入口会先调用 `scripts/xserver-linux.sh ensure`。默认
-`auto_start = false`，只复用已经可达的 `DISPLAY`；项目不会擅自启动桌面程序。若希望自动
-启动，应给 X Server 准备无交互配置，并显式填写，例如：
-
-```toml
-[windows.xserver]
-auto_start = true
-executable = "/mnt/c/Program Files/VcXsrv/xlaunch.exe"
-arguments = ["-run", "/mnt/c/Users/<user>/SpatialStudio.xlaunch"]
-display = "inherit"
-startup_wait_seconds = 5
-```
-
-目前正式入口借用的 Windows 可执行工具仅限配置中的 adb daemon 和可选 X Server。以后若
-增加其它 Windows 工具，必须先加入配置 schema、校验、参考配置和本文档，不能在脚本中
-硬编码路径。
+字段说明、ADB 模式、本地 GUI 模拟器和主要配置案例见
+[CONFIG-NOTE.md](CONFIG-NOTE.md)。
 
 ## 构建与真机入口
 
