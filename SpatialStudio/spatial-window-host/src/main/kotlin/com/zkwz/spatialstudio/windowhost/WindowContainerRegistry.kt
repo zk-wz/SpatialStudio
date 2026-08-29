@@ -18,6 +18,7 @@ data class WindowRecord(
     val appId: String? = null,
     val title: String? = null,
     val visibility: Int = 1,
+    val backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
 )
 
 /**
@@ -38,9 +39,18 @@ class WindowContainerRegistry {
         tag: String,
         parentId: String,
         expectedPx: IntSize? = null,
+        backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
     ) {
         _windows.update { m ->
-            m + (windowId to WindowRecord(windowId, containerName, tag, parentId, WindowState.OPENING, expectedPx))
+            m + (windowId to WindowRecord(
+                windowId,
+                containerName,
+                tag,
+                parentId,
+                WindowState.OPENING,
+                expectedPx,
+                backPolicy = backPolicy,
+            ))
         }
     }
 

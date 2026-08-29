@@ -194,6 +194,12 @@
   xdg min/max；最后一个溢出 child 关闭后恢复 root 原尺寸和边界。
   未设置 parent 的终端及其启动程序保持两个独立空间窗口，不以进程关系自动嵌套。
 - 应用中心关闭单窗口、停止一个 launch、关闭全部实例、PICO 按钮关闭和应用自行退出均符合模型，无孤儿窗口/process group。
+- Android/PICO Back 按独立兼容能力注册表、catalog 或 desktop/user override 的显式
+  能力路由：`history-alt-left` 注入 Alt+Left，`history-browser-back` 注入标准 Linux
+  Browser Back，未声明应用执行 `pico-system` 窗口回退；一次输入不能同时走两条路径，
+  也不能在当前 Activity 销毁后继续穿透到其它 Linux 空间窗口。声明 guest 能力时鼠标 Back 以 BTN_SIDE
+  直通，未声明时走 PICO 回退；Forward 以 BTN_EXTRA 直通，未知按钮不得伪造左键。
+  禁止在 Host 按 appId 特判，也禁止用超时、标题或像素变化猜测 Wayland 客户端是否已处理。
 - 构造恶意 Exec/超长字段/坏图标/路径穿越/伪包名，解析器和 IPC 不执行注入、不越界、不崩溃。
 - 中文/英文 IME、物理快捷键、文本剪贴板、基础音频与其它 PICO 窗口共存，日志无正文。
 - 外接触摸板两指滚动保留连续像素/Finger 语义，contact 不得伪造左键拖选；

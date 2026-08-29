@@ -1,12 +1,10 @@
 # SpatialStudio 本地 GUI 模拟器 Note
 
-SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相同的 Linux 文件系统，
-用于对比测试软件在普通 Linux 图形环境与 SpatialStudio 中的界面和行为。
+SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相同的 Linux 文件系统，用于对比测试软件在普通 Linux 图形环境与 SpatialStudio 中的界面和行为。
 
 以下命令全部在项目根目录的 WSL2/Linux Bash 中执行。
 
-首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 准备 `spatialstudio.local.toml`；使用 GUI
-时确认 `[windows.xserver]`，然后运行：
+首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 准备 `spatialstudio.local.toml`；使用 GUI 时确认 `[windows.xserver]`，然后运行：
 
 ```bash
 ./scripts/config-linux.sh validate
@@ -24,19 +22,15 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 ./scripts/provision-test-apps-linux.sh local
 ```
 
-`import-apk` 默认使用 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`；指定其它
-APK 的命令见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。
+`import-apk` 默认使用 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`；指定其它 APK 的命令见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。
 
 重新执行 `import-apk` 会重置本地模拟器的 rootfs 和 Linux home，之后需要重新安装测试软件。
 
 ## 启动本地模拟器
 
-启动模拟器前会自动检查配置中的 `DISPLAY` 是否可达。默认
-`windows.xserver.auto_start=false`，需要先手动启动 X Server；如需项目自动启动，应在
-config 中填写无交互的 executable/arguments，具体格式见
-[CONFIG-NOTE.md](CONFIG-NOTE.md)。
+启动模拟器前会自动检查配置中的 `DISPLAY` 是否可达。默认 `windows.xserver.auto_start=false`，需要先手动启动 X Server；如需项目自动启动，应在 config 中填写无交互的 executable/arguments，具体格式见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。
 
-> Windows 安装 XLaunch 的地址 `https://sourceforge.net/projects/vcxsrv/`
+> Windows 可从 [VcXsrv 项目页](https://sourceforge.net/projects/vcxsrv/)安装 XLaunch。
 
 ```bash
 ./scripts/xserver-linux.sh ensure

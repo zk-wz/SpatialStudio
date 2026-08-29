@@ -211,7 +211,12 @@ class Adb:
 
     def launch_app(self) -> None:
         self.shell(f"am force-stop {PACKAGE}", check=False)
-        self.shell(f"monkey -p {PACKAGE} -c android.intent.category.LAUNCHER 1")
+        # Swan's spatial launcher may accept a monkey LAUNCHER event without
+        # actually resuming our Activity. The subsequent Debug service start
+        # is then rejected as a background UID on Android 16. Use the explicit
+        # component shared by the normal install path so the Gate has a real
+        # foreground application before it starts runtime services.
+        self.start_app()
 
     def pull_private(self, remote: str, local: Path) -> None:
         result = self.command(

@@ -23,4 +23,9 @@
   distro launcher 已有 SpatialStudio-managed `/etc/*-flags.conf`，该文件是唯一
   参数来源，catalog 不再向 argv 重复注入，Electron/direct binary 仍由 catalog 注入。
 - 商店/发现视图不收录 AUR；yay 只作为终端预装工具出现
+- Wayland 输入没有“已处理”回执；返回行为由独立 `input-capabilities.json` 兼容注册表、
+  精选 manifest 或 desktop 扩展字段 `X-SpatialDesktop-BackBehavior` 显式声明。能力注册
+  不得改变测试供给/精选状态；desktop/用户声明优先于注册表，全部缺失才回退
+  `pico-system`。禁止根据标题、画面变化或超时猜测；`history-alt-left` 与
+  `history-browser-back` 是通用能力值，不得在 Host 写应用名特判。
 - 恶意 Exec / 路径穿越 / 超长字段必须硬拒绝（错误码 7101/7102）

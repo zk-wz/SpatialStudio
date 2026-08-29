@@ -116,6 +116,7 @@ class WindowHostPureTest {
         assertEquals("media_title", BUNDLE_KEY_MEDIA_TITLE)
         assertEquals("transparent_edge_px", BUNDLE_KEY_TRANSPARENT_EDGE_PX)
         assertEquals("content_corner_radius_px", BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX)
+        assertEquals("back_policy", BUNDLE_KEY_BACK_POLICY)
         assertEquals("pico_os_extra_data_bundle", EXTRA_DATA_BUNDLE_KEY)
     }
 
@@ -196,6 +197,51 @@ class WindowHostPureTest {
         assertEquals(LinuxEvdev.KEY_A, LinuxKeycodes.resolve(0, LinuxKeycodes.KEYCODE_A))
         assertTrue(LinuxKeycodes.isSystemKey(LinuxKeycodes.KEYCODE_BACK))
         assertTrue(LinuxKeycodes.isModifier(LinuxEvdev.KEY_LEFTCTRL))
+    }
+
+    @Test
+    fun navigationButtonsUseLinuxSideAndExtraInsteadOfLeftClick() {
+        assertEquals(LinuxEvdev.BTN_LEFT, linuxPointerButton(AndroidPointerButtons.PRIMARY))
+        assertEquals(LinuxEvdev.BTN_SIDE, linuxPointerButton(AndroidPointerButtons.BACK))
+        assertEquals(LinuxEvdev.BTN_EXTRA, linuxPointerButton(AndroidPointerButtons.FORWARD))
+        assertNull(linuxPointerButton(0x40))
+    }
+
+    @Test
+    fun unknownBackPolicyFallsBackToPicoSystem() {
+        assertEquals(
+            LinuxBackPolicy.HISTORY_ALT_LEFT,
+            LinuxBackPolicy.fromWireValue("history-alt-left"),
+        )
+        assertEquals(
+            LinuxBackPolicy.HISTORY_BROWSER_BACK,
+            LinuxBackPolicy.fromWireValue("history-browser-back"),
+        )
+        assertTrue(LinuxBackPolicy.HISTORY_ALT_LEFT.isGuestHistory)
+        assertTrue(LinuxBackPolicy.HISTORY_BROWSER_BACK.isGuestHistory)
+        assertFalse(LinuxBackPolicy.PICO_SYSTEM.isGuestHistory)
+        assertEquals(158, LinuxEvdev.KEY_BROWSER_BACK)
+        assertEquals(LinuxBackPolicy.PICO_SYSTEM, LinuxBackPolicy.fromWireValue("unknown"))
+        assertEquals(LinuxBackPolicy.PICO_SYSTEM, LinuxBackPolicy.fromWireValue(null))
+    }
+
+    @Test
+    fun sameBackKeyCannotWalkAcrossContainerActivities() {
+        val coordinator = BackInputCoordinator(correlationWindowMs = 1_000L)
+
+        assertTrue(coordinator.claimKeyDelivery(eventTimeMs = 10_000L, observedAtMs = 20_000L))
+        assertFalse(coordinator.claimKeyDelivery(eventTimeMs = 10_000L, observedAtMs = 25_000L))
+        assertFalse(coordinator.claimPlatformDelivery(nowMs = 25_135L))
+    }
+
+    @Test
+    fun newBackKeyIsAcceptedEvenInsidePlatformCorrelationWindow() {
+        val coordinator = BackInputCoordinator(correlationWindowMs = 1_000L)
+
+        assertTrue(coordinator.claimKeyDelivery(eventTimeMs = 10_000L, observedAtMs = 20_000L))
+        assertTrue(coordinator.claimKeyDelivery(eventTimeMs = 10_050L, observedAtMs = 20_050L))
+        assertFalse(coordinator.claimPlatformDelivery(nowMs = 20_120L))
+        assertTrue(coordinator.claimPlatformDelivery(nowMs = 21_121L))
     }
 
     @Test

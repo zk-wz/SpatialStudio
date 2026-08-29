@@ -236,6 +236,7 @@ const val BUNDLE_KEY_WINDOW_MAX_WIDTH = "window_max_width"
 const val BUNDLE_KEY_WINDOW_MAX_HEIGHT = "window_max_height"
 const val BUNDLE_KEY_TRANSPARENT_EDGE_PX = "transparent_edge_px"
 const val BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX = "content_corner_radius_px"
+const val BUNDLE_KEY_BACK_POLICY = "back_policy"
 const val BUNDLE_KEY_MEDIA_PATH = "media_path"
 const val BUNDLE_KEY_MEDIA_TITLE = "media_title"
 

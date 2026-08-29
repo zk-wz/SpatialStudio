@@ -44,6 +44,15 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   motion + frame，再单独提交 axis + frame；禁止把 motion 与 axis 合进同一 Wayland
   frame，否则 GTK 3/LibreOffice/GIMP 只分发 motion 而丢失滚动。历史事件坐标必须与
   对应的 historical eventTime 成对使用。
+- Android/PICO Back 在 Linux 内容窗口按打开时冻结的能力策略路由：`history-alt-left`
+  注入 guest Alt+Left，`history-browser-back` 注入标准 Linux Browser Back 键，并同时
+  消费 Swan 对同一实体输入随后触发的平台 Back 回调；`pico-system` 才交回 Android/PICO。
+  只覆盖 `dispatchKeyEvent` 不足以阻止平台回调销毁
+  WindowContainer；两段投递只能按 Android uptime 的同次输入窗口关联，不能重复注入。
+  Wayland 没有 handled 回执，禁止用超时或画面变化判断，也禁止按 appId 在 Host 特判。
+  声明 guest 能力时，鼠标
+  Back/Forward 分别转为 evdev `BTN_SIDE/BTN_EXTRA`；未声明的 Back 走 PICO 回退，
+  Forward 仍直通。未知按钮不得回退成左键。
 - PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
 - Linux 容器初始尺寸取首个真实 `xdg_toplevel` 的 `window_geometry`，不回退为统一 1920×1080；
   Surface 尺寸变化必须回送 xdg configure。PICO Swan Planar 物理边界为

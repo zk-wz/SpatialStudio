@@ -7,9 +7,7 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 ./scripts/config-linux.sh validate
 ```
 
-`spatialstudio.local.example.toml` 是随 Git 分发的参考配置，
-`spatialstudio.local.toml` 是脚本实际读取且不提交的本机配置。
-参考文件对应当前开发机；其它机器复制后修改设备序列号和工具路径。
+`spatialstudio.local.example.toml` 是随 Git 分发的参考配置，`spatialstudio.local.toml` 是脚本实际读取且不提交的本机配置。参考文件对应当前开发机；其它机器复制后修改设备序列号和工具路径。
 
 ## 配置项
 
@@ -46,9 +44,7 @@ server_host = "auto"
 server_port = 5037
 ```
 
-脚本会自动启动 Windows adb；现有 server 只监听 Windows localhost 时，会自动重启为
-WSL NAT 可访问的监听方式。Windows 防火墙只应放行当前 WSL 子网，命令见
-[开发环境说明](docs/research/development-environment.md#6-ide-与真机工具)。验证连接：
+脚本会自动启动 Windows adb；现有 server 只监听 Windows localhost 时，会自动重启为 WSL NAT 可访问的监听方式。Windows 防火墙只应放行当前 WSL 子网，命令见 [开发环境说明](docs/research/development-environment.md#6-ide-与真机工具)。验证连接：
 
 ```bash
 ./scripts/adb-linux.sh devices -l
@@ -80,8 +76,7 @@ display = "inherit"
 startup_wait_seconds = 5
 ```
 
-需要项目自动启动 X Server 时，将 `auto_start` 改为 `true`，并为 `executable` 和
-`arguments` 填写可无交互执行的启动方式。
+需要项目自动启动 X Server 时，将 `auto_start` 改为 `true`，并为 `executable` 和 `arguments` 填写可无交互执行的启动方式。
 
 本地模拟器默认从以下 Debug APK 导入 Linux rootfs、guest-base 和初始化资源：
 

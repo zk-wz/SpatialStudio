@@ -39,6 +39,8 @@
   共用单 PICO container、popup、subsurface、close escalation 和开闭循环。
   异步 runtime/guest 启动必须走显式 Debug `RuntimeProbeService`，不得回退到 PICO OS 6.1
   会延迟的 manifest broadcast；同步故障注入仍可使用 debug receiver。
+  安装后的前台启动必须显式启动 `LaunchActivity`；不得用 `monkey` 代替，因为 Swan
+  可能只接收 LAUNCHER 事件却未真正恢复应用，随后 Android 16 会拒绝 Debug Service。
   `--configuration Release` 只做无 debug receiver、非 DEBUGGABLE 等静态断言。
 - `test-media-player-linux.sh [--skip-build] [--validate-only] [--source-profile hevc|avc]`：正式
   播放器产品 Gate，覆盖控制、音频、实际 TextureView 帧/reference、透明外缘/四角、

@@ -65,6 +65,7 @@ object Events {
     const val WINDOW_VISIBILITY = "window_visibility"
     const val POINTER_DISPATCH = "pointer_dispatch"
     const val POINTER_BUTTON_ROUTE = "pointer_button_route"
+    const val BACK_NAVIGATION = "back_navigation"
     const val BACKGROUND_VIDEO_BENCHMARK_START = "background_video_benchmark_start"
     const val BACKGROUND_VIDEO_BENCHMARK_RESULT = "background_video_benchmark_result"
     const val MEDIA_PLAYBACK_STATE = "media_playback_state"

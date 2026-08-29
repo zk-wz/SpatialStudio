@@ -1,8 +1,6 @@
 # SpatialStudio 测试应用启动 Note
 
-以下命令全部在 **WSL2/Linux Bash** 中执行，适用于已安装的 **Debug APK**。
-首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 从参考文件复制并编辑
-`spatialstudio.local.toml`。连接头显、开启 USB 调试，然后执行公共变量初始化：
+以下命令全部在 **WSL2/Linux Bash** 中执行，适用于已安装的 **Debug APK**。首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 从参考文件复制并编辑 `spatialstudio.local.toml`。连接头显、开启 USB 调试，然后执行公共变量初始化：
 
 ```bash
 export ADB="$PWD/scripts/adb-linux.sh"
@@ -13,13 +11,9 @@ export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 "$ADB" devices -l
 ```
 
-如果没有设备条目，运行 `./scripts/config-linux.sh validate`，再检查
-`spatialstudio.local.toml` 中的 `adb.mode`、ADB 路径、host/port 和 `device.serial`；不要修改
-`scripts/adb-linux.sh`。下文直接使用 `-s "$SERIAL"`，因此执行这些直接 adb 命令前应在
-config 中填写设备序列号。
+如果没有设备条目，运行 `./scripts/config-linux.sh validate`，再检查 `spatialstudio.local.toml` 中的 `adb.mode`、ADB 路径、host/port 和 `device.serial`；不要修改 `scripts/adb-linux.sh`。下文直接使用 `-s "$SERIAL"`，因此执行这些直接 adb 命令前应在 config 中填写设备序列号。
 
 拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
-
 
 ## 首次安装测试软件
 
@@ -40,13 +34,8 @@ APK 的初始 Linux 软件集只包含 foot、开发工具与基础运行时。
 ```bash
 export ACTIVITY="$PKG/.platform.LaunchActivity"
 "$ADB" -s "$SERIAL" shell am start -n "$ACTIVITY"
-```
 
-可选地预热 Linux 图形运行时。该入口会依次启动 Wayland compositor 和 PRoot session；
-后面的 `launch-guest-app-linux.sh` 本身也会幂等启动二者，因此直接运行应用命令时不要求
-先执行这个代码块：
-
-```bash
+# （可选）提前启动 Linux 图形运行时；后续应用启动脚本也会幂等确保它运行
 export ACTION="$PKG.action.service.START_RUNTIME"
 "$ADB" -s "$SERIAL" shell am startservice -n "$RUNTIME_SERVICE" -a "$ACTION"
 ```
@@ -71,9 +60,7 @@ export FILE_PATH="linux/home/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 ./scripts/open-media-player-linux.sh "$FILE_PATH" 'BigBuckBunny-1080p60'
 ```
 
-该入口只使用 Debug APK 的显式 `RuntimeProbeService`，并等待匹配视频的真实
-`PLAYING` 事件；Service 命令被系统接收但播放器未创建时会返回非零，而不会把请求入队
-结果误报为成功。
+该入口只使用 Debug APK 的显式 `RuntimeProbeService`，并等待匹配视频的真实 `PLAYING` 事件；Service 命令被系统接收但播放器未创建时会返回非零，而不会把请求入队结果误报为成功。
 
 ## mpv
 
@@ -115,9 +102,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash "$FILE_PATH"
 ```
 
-PNG 导入、画笔修改、XCF 保存及关闭后重开已在 Debug 真机验证。未安装 Ghostscript、
-CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、JavaScript 脚本、增强
-打印和远程 URI 不在当前承诺范围。
+PNG 导入、画笔修改、XCF 保存及关闭后重开已在 Debug 真机验证。未安装 Ghostscript、CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、JavaScript 脚本、增强打印和远程 URI 不在当前承诺范围。
 
 ## Thunar 文件管理器
 
@@ -134,13 +119,6 @@ CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、Jav
 ./scripts/launch-guest-app-linux.sh \
   /usr/local/bin/thunar /home/spatialdesktop/SpatialStudioTestCases
 ```
-
-Thunar 当前保证 Linux home/rootfs 内的基础文件操作；未安装 `gvfs`/`tumbler`，因此不承诺
-回收站、远程文件系统、可移动设备挂载或缩略图服务。
-
-当前不要把 Thunar 当作其它 GUI 应用的生命周期 owner：从文件管理器的关联菜单启动文档
-后再关闭 Thunar，子应用可能随其临时 D-Bus/启动作用域一起退出。需要独立保留窗口时，使用
-本 Note 对应的 `launch-guest-app-linux.sh` 命令直接启动目标应用。
 
 ## Mousepad 文本编辑器
 
@@ -159,8 +137,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad "$FILE_PATH"
 ```
 
-未安装可选 `gspell` 插件，因此不承诺拼写检查；UTF-8 中英文打开、编辑和保存已在 Debug
-真机验证。
+未安装可选 `gspell` 插件，因此不承诺拼写检查；UTF-8 中英文打开、编辑和保存已在 Debug 真机验证。
 
 ## LibreOffice
 

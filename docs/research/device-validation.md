@@ -17,6 +17,11 @@
 > 2026-08-29 主机配置补充：ADB local/Windows 模式、Windows adb/X Server 路径与启动
 > 策略、默认设备和等待时间已集中到 Git 忽略的本机 TOML；Windows ADB 真机连接与默认
 > Debug smoke 已通过，local USB 真机与 X Server 自动启动未在本轮执行。详见 Phase 6 分册。
+> 2026-08-29 输入补充：Linux Back 能力已从精选目录解耦为独立兼容注册表，并支持
+> Alt+Left、标准 Linux Browser Back 与默认 PICO 回退三种通用语义；Host 无应用名分支。
+> 实体手柄已证明 Thunar 同窗历史回退，最终 Debug 包已证明 Chromium 同窗页面回退；
+> 默认 GIMP 回退只关闭当前窗口，没有把同一输入穿透到后方 Chromium。实体鼠标侧键和
+> Release 仍待用户验证。详见 Phase 6 分册。
 
 ## 验证状态总表
 

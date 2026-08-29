@@ -33,7 +33,7 @@ interface LinuxSurfaceSink {
     /** Absolute pointer motion in the current window's logical coordinates. */
     fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long)
 
-    /** BTN_LEFT=0x110, BTN_RIGHT=0x111, BTN_MIDDLE=0x112. */
+    /** Linux evdev BTN_* code, including side/extra navigation buttons. */
     fun onPointerButton(windowId: WindowId, button: Int, pressed: Boolean, timeMs: Long)
 
     /** Wayland scroll deltas in surface pixels, preserving wheel/finger source. */

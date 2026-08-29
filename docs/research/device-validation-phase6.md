@@ -2160,6 +2160,164 @@
   `SpatialStudio/keystore/keystore.properties`。Release 静态 smoke 不包含 Debug Service，也不覆盖
   TextureView 实际帧、四角 alpha 或头显目视。
 
+## Linux Back 显式能力路由（2026-08-29）
+
+### 失败现象与排查路径
+
+- Thunar 位于多级目录时，手柄 B/鼠标返回原本没有进入 guest；`KEYCODE_BACK` 被
+  `LinuxKeycodes.isSystemKey` 拦为 Android 系统键，根 `LinuxContainerActivity` 随后进入
+  `ON_PAUSE → ON_STOP → ON_DESTROY`，Host 再发送 `xdg_toplevel.close`。历史现场明确记录
+  `initiator=host` / `toplevel_closed by=Host` / guest exit 0，因此不是 Thunar 崩溃或自行退出。
+- 2026-08-29 读取的 PICO 中文官方索引仍声明 PICO OS 6 / Spatial SDK 6.0。官方
+  [迁移 Android 应用](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_%E8%BF%81%E7%A7%BB-android-%E5%BA%94%E7%94%A8.md)
+  要求空间应用显式实现 Back；
+  [WindowContainer 生命周期](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_%E7%A9%BA%E9%97%B4%E5%AE%B9%E5%99%A8_%E7%AE%A1%E7%90%86-windowcontainer_%E7%AE%A1%E7%90%86-windowcontainer-%E7%9A%84%E7%94%9F%E5%91%A8%E6%9C%9F%E5%92%8C%E7%8A%B6%E6%80%81.md)
+  证明关闭容器会进入上述销毁序列，但不定义 Linux guest 的返回协议。
+- Wayland 键盘/指针事件是单向输入，没有客户端 handled/unhandled 回执。因而无法可靠实现
+  “先投递，再根据未处理自动关闭”；超时、标题不变或像素不变都会误伤保存、对话框和内部
+  状态操作。Thunar 4.20.9 上游则明确支持 Alt+Left 历史返回和鼠标按钮 8/9。
+- 首轮修复的定向 Activity 探针只调用了 `dispatchKeyEvent`，因此虽然证明 guest
+  Alt+Left 有效，却没有覆盖实体手柄的完整 PICO 输入链。用户随后在最终 Debug 包上实体
+  复测仍看到窗口关闭。证据包
+  `tmp/spatial-device-debug/20260829-214843-208747-collect/` 显示目标
+  `win-56bdbabd-cbdd-4a5f-a945-5f9dd8ba4d0a` 以 `appId=thunar`、
+  `backPolicy=history-alt-left` 打开；实体 B 在 `13:45:12.033556Z` 记录
+  `back_navigation(source=key, route=history-alt-left)`，32 ms 后标题已从
+  `LibreOffice-Demos - Thunar` 回到 `spatialdesktop - Thunar`，证明应用回退实际发生；
+  但再过约 103 ms Activity 仍进入 `ON_PAUSE → ON_STOP → ON_DESTROY`。这排除了旧 APK、
+  app-id 未匹配和 Thunar 未响应，根因是 Swan 对同一实体输入在 KeyEvent 后还执行了
+  Android 平台 Back，而首轮实现没有注册该回调。
+- 随后换用 Chromium 暴露了能力数据仍被错误绑在精选目录的问题：机制本身虽按能力值
+  通用实现，但只有 Thunar 的精选条目声明 `history-alt-left`；脚本直接启动的 Chromium
+  以 `appId=chromium, backPolicy=pico-system` 打开，Back 因而关闭了整个窗口。Chromium
+  Linux 上游当前 accelerator table 明确把 `VKEY_BROWSER_BACK` 映射为 `IDC_BACK`：
+  [accelerator_table.cc](https://chromium.googlesource.com/chromium/src.git/+/refs/heads/main/chrome/browser/ui/accelerator_table.cc)。
+  这证明浏览器所需的是标准 Browser Back 语义，不是继续把 Alt+Left 或应用名条件硬塞进 Host。
+- 第一版补齐 Chromium 后又发现一个跨窗口缺陷：默认 Mousepad 回退销毁当前 Activity 后，
+  同一个 Swan/ADB Back 的迟到 KeyEvent/平台回调继续落到后方 Thunar，再继续到 Chromium，
+  多个空间窗口在约 9 秒内依次消失。证据包
+  `tmp/spatial-device-debug/20260829-231329-251193-collect/` 与
+  `tmp/spatial-device-debug/20260829-231516-234297-collect/` 证明旧关联状态属于单 Activity，
+  `onDestroy` 后已不存在；这不是三个应用分别崩溃，而是一次输入穿透 Activity 栈。
+
+### 修复
+
+- app catalog schema 2 的输入契约进一步与精选产品清单解耦：新增独立
+  `input-capabilities.json`，目前以数据声明 Thunar=`history-alt-left`、
+  Chromium=`history-browser-back`。desktop/user 显式声明优先于精选条目与共享注册表，
+  全部缺失才回退 `pico-system`；能力注册本身不会把测试软件升级为精选应用。
+- Host 新增 `history-browser-back` 通用语义并注入 Linux evdev `KEY_BROWSER_BACK=158`；
+  `history-alt-left` 仍注入 Alt+Left。策略继续按 Wayland `app_id` 在窗口创建前查询并随
+  bundle 冻结，但 `LinuxContainerActivity` 只按枚举分派，不含 Thunar、Chromium、GTK
+  或浏览器名称条件。
+- Back 关联器改为进程级 `BackInputCoordinator`。`KeyEvent.eventTime` 作为一次实体输入的
+  稳定 token；同 token 即使在原 Activity 销毁数秒后落到另一 Activity 也只能认领一次，
+  后续平台回调在 1 秒有界窗口内消费。新实体 Back 具有新的 eventTime，即使紧邻上次输入
+  也可立即认领。`pico-system` 在自己持有的 release/平台回调上只 `finish()` 当前
+  `LinuxContainerActivity`，不再重入会沿 Activity 栈继续分发的 dispatcher。
+- `back_navigation` 结构化事件仅记录来源、策略和路由，不记录输入正文。
+- 声明 guest 返回能力时，Android Mouse Back 映射 Linux evdev `BTN_SIDE`，未声明时走
+  PICO 回退；Forward 映射 `BTN_EXTRA`。未知按钮返回 Android 分发，不再因
+  `else -> BTN_LEFT` 伪造左键。
+
+### 已验证
+
+- `build-linux.sh --skip-bootstrap` 全绿：Rust/JVM、Debug/Release 编译、505 Gradle tasks、
+  JNI 27/27、arm64/16K、APK 资产与模块边界均通过。catalog/窗口纯单测覆盖显式解析、未知
+  默认回退、窗口 bundle 和 BTN_SIDE/BTN_EXTRA 映射。
+- B3110 Debug 使用仅在验证期间存在的精确 windowId Back 探针调用真实
+  `LinuxContainerActivity.dispatchKeyEvent`，不经过串流助手占用的全局 Android 焦点：
+  Thunar `win-e82c5fae-40f2-49a3-bfc4-3965d66b45b0` 先从 `images` 点击 Up 到
+  `SpatialStudioTestCases`，Back 后日志为 `route=history-alt-left`，标题恢复
+  `images - Thunar`，同一 windowId 保持 `OPEN/surfaceValid=true`。前后 Surface SHA-256
+  为 `8ef3a3f2…b6b78f26` 与 `81e2ff89…7db500f`，后者可见地址栏确为 `.../images/`。
+- 未声明能力的 Mousepad `win-6b570d46-0fd0-4eb0-a29a-4d2d7d50f93a` 记录
+  `route=pico-system`，随后窗口枚举为空；native 同时记录 `xdg_close_sent`、
+  `initiator=host` 和 `toplevel_closed by=Host`，证明回退仍保留原 PICO 窗口行为。
+- 定向探针已从源码删除。首轮 APK SHA-256
+  `4c497eec8054b8200e87d6c8bb4bcefb98e3e5f586a3ca91005f1291162fd22f` 同签名覆盖安装，
+  未卸载、未清 app data/rootfs/Linux home；默认 smoke
+  `tmp/smoke-device-20260829-192008/report.md` 17.4 秒全绿，rootfs/overlay 保持
+  `READY/20260815`。最终包不含临时 Back provider 方法。
+- 用户实体复测提供首轮反证后，新增的平台回调关联器通过 Debug/Release JVM 单测；
+  `build-linux.sh --skip-bootstrap` 全量 505 tasks 再次通过。最终 Debug APK SHA-256
+  `d5de6208cab488119a4b19d1240f3910fa9fd39e14ad7d585511cbfe99a5832d` 已同签名覆盖
+  安装，没有卸载或清除 app data/rootfs/Linux home；默认 smoke
+  `tmp/smoke-device-20260829-223310/report.md` 29.0 秒全绿，rootfs/overlay 保持
+  `READY/20260815`。
+- 最终实体 Gate 的 Thunar `win-41151ff3-5a28-4511-a017-8fc29988770a` 先从
+  `/home/spatialdesktop/` 点击 Up 到 `/home/`。用户用手柄连续复测时，每次实体 B 均记录
+  一对 `source=key, route=history-alt-left` 与
+  `source=platform-duplicate, route=history-alt-left`，两段间隔约 110～147 ms；同一
+  windowId 持续 `OPEN/surfaceValid=true`，没有该窗口的 `ON_PAUSE/ON_STOP/ON_DESTROY`。
+  最终 PixelCopy SHA-256 `b95cf5c4…363dd0ee` 可见地址栏回到
+  `/home/spatialdesktop/`，证明 guest 回退、平台重复消费和容器保活同时成立。证据包为
+  `tmp/spatial-device-debug/20260829-224809-057440-collect/`。
+- 未声明能力的 Mousepad `win-a69fc1ae-51d6-43b2-8f04-ccc52698103b` 又以当前最终包
+  复测默认分支：Android Back 依次记录 `source=key, route=pico-system` 与
+  `source=platform, route=pico-system`，约 101 ms 后进入
+  `ON_PAUSE → ON_STOP → ON_DESTROY`，窗口枚举为空，证明 callback 没有吞掉默认 PICO 回退。
+- full smoke 跑了两轮。首轮
+  `tmp/smoke-device-20260829-223822/report.md` 在无人保持前台时被 Android 16 以
+  `app is in background` 拒绝后续 Service；失败残留的两个精确 GPU probe task 已移除。
+  佩戴/前台条件下第二轮
+  `tmp/smoke-device-20260829-224303/report.md` 通过 L1 路径、正常 close、自主 resize、
+  双顶层、parent、popup、subsurface 和 stubborn close，结束后当前 Surface 为 0；报告仍因
+  既有固定像素/方向 hash 与当前透明边缘画面不一致，以及末尾一次开闭循环未收敛而非全绿。
+  这些失败不经过 Back，本轮没有借它们改写实体 Back Gate 的已验证结论，也没有扩大范围修复。
+- Chromium 的实际同标签页历史已用三轮 Debug 真机闭环。第一轮
+  `win-7348fbc3-eb26-42f5-9b44-57526d47d24f` 从新闻文章同标签页导航到 Example Domain，
+  `history-browser-back` 后约 220 ms 回到原文章且保持同一 windowId；证据包为
+  `tmp/spatial-device-debug/20260829-231127-534359-collect/`。最终安装包复测使用
+  `win-759845e1-f5e0-4c9b-8e87-8d16aeabf4eb`：点击 Example Domain 的 Learn more 后标题为
+  `Example Domains - Chromium`、Surface SHA-256 `4421095b…6ec02`；一次 Android Back
+  在 `15:43:47.207572Z` 记录 `source=key, route=history-browser-back`，1.3 ms 后平台段记为
+  `platform-duplicate`，再过约 32 ms 标题恢复 `Example Domain - Chromium`。窗口保持
+  `OPEN/visibility=2/surfaceValid=true`，最终 SHA-256 `0e7dc2cf…9c1d`。证据包为
+  `tmp/spatial-device-debug/20260829-234357-330752-collect/`。修正多来源显式 override 的
+  合并优先级后，最终提交候选 APK 又以
+  `win-716a9602-f1a7-4bd5-b3ce-a0a989cc7049` 重复同一路径：`15:53:11.235823Z`
+  注入 Browser Back、1.2 ms 后平台段被消费、约 43 ms 后标题恢复，窗口仍为
+  `OPEN/visibility=2/surfaceValid=true`；前后 SHA-256 为 `55a67cbb…b26077` 与
+  `9baa7d8d…d1d6c`，证据包为
+  `tmp/spatial-device-debug/20260829-235321-489242-collect/`。
+- 跨 Activity 防穿透使用默认 GIMP + 后方 Chromium 验证：GIMP
+  `win-93d99e3e-463f-426f-ad32-a5b331a1b379` 以 `pico-system` 打开，一次 Back 后进入
+  `ON_PAUSE → ON_STOP → ON_DESTROY`；等待 12 秒后 GIMP 已消失，而 Chromium
+  `win-86b722fb-2116-4b5f-a12b-970ffe31beb6` 仍为同一 `OPEN` 窗口。窗口快照和上下文分别为
+  `tmp/spatial-device-debug/20260829-232508-131238-windows/` 与
+  `tmp/spatial-device-debug/20260829-232508-494844-collect/`。这覆盖默认策略关闭当前窗口后
+  不再把同一输入传给后方 guest 策略窗口。
+- 最终代码的全量 `build-linux.sh --skip-bootstrap` 通过 505 Gradle tasks、全部 Rust/JVM
+  测试、JNI 27/27、arm64/16K 与资产/模块边界。最终 Debug APK SHA-256 为
+  `6f7e30ffa77b1e4415082b381db9e303f4f74981bcedc61f3baf00e9e1137f29`，同签名覆盖安装，
+  未清 app data、rootfs 或 Linux home；默认 smoke
+  `tmp/smoke-device-20260829-235154/report.md` 17.9 秒全绿，rootfs/overlay 保持
+  `READY/20260815`。
+- `--full` 的旧 `monkey` 启动在 Swan 上只接收 LAUNCHER 事件却未恢复应用，Android 16
+  随后以 `app is in background uid null` 拒绝 Debug Service；设备入口改为显式
+  `LaunchActivity` 后，`tmp/smoke-device-20260829-233654/report.md` 实际跑完 321.3 秒矩阵。
+  Smithay session、Turnip/Zink L1、客户端自主 resize、双顶层、parent、popup、subsurface、
+  stubborn close 均通过；整体仍因既有固定像素/方向 hash 与三次开闭循环中三窗未收敛失败，
+  因而本轮不把 full smoke 写成全绿，也不把这些不经过 Back 的失败归因到返回修复。
+
+### 未证明 / 验证边界
+
+- 手柄 B 的最终实体输入、guest 历史回退、平台第二段消费和窗口保活均已闭环；默认
+  `pico-system` 分支使用 Android `input keyevent` 验证，没有冒充第二种实体硬件样本。
+- 上述实体手柄闭环发生在进程级跨 Activity 关联器落地前；关联器最终包已用 Android Back
+  完成 Chromium 同窗回退与 GIMP→Chromium 防穿透，但尚未由用户在最终包上再次按实体 B。
+- PICO Shared Space 的 ADB 全局 Back 命中并不稳定：最终 Chromium 之后启动的 Mousepad
+  `win-73149f86-8412-4d06-98fb-e2bb8644a330` 虽显示 `visibility=2`，该次
+  `input keyevent 4` 没有产生任何 `back_navigation`，等待 12 秒窗口仍在；证据包为
+  `tmp/spatial-device-debug/20260829-234438-648461-collect/`。这次样本只证明“没有投递”，
+  不能算默认回退通过或失败；默认策略结论使用上文确实记录了 Back 的 GIMP 样本。
+- 按钮 8/9 映射已过 JVM 单测，但本轮没有实体鼠标 Back/Forward 真机事件样本。应用声明
+  guest 历史策略却在当前页面没有历史时可以无可见变化；设计上仍视为应用已拥有该语义，
+  不以无变化自动关闭。
+- 本轮未安装或运行 Release。用户需用正式 keystore 构建/换装并跑静态 Release smoke；
+  该 smoke 不覆盖实体 B/鼠标侧键或头显画面。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。

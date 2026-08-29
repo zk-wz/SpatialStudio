@@ -40,6 +40,18 @@
 
 ## 近期决策
 
+- **Linux 应用返回采用显式能力契约（2026-08-29）**：Wayland 键盘/指针事件没有
+  handled/unhandled 回执，不能可靠实现“先投递、无响应再关闭”。返回能力现与精选目录
+  解耦：独立 `input-capabilities.json`、catalog 和 desktop/user override 共同声明窗口打开时
+  冻结的 `pico-system`（默认）、`history-alt-left` 或 `history-browser-back`；Host 只执行
+  通用语义，不含应用名分支。Chromium 使用标准 Linux Browser Back，Thunar 使用
+  Alt+Left。Swan 同一实体输入的 KeyEvent/平台回调及跨 Activity 迟到投递由进程级事务
+  统一去重，默认回退关闭当前窗口后不会继续穿透后方窗口。声明能力时
+  鼠标 Back 直通 BTN_SIDE，未声明时走 PICO 回退；Forward 直通 BTN_EXTRA，未知按钮不再
+  误作左键；仍不以标题、画面或超时猜测处理结果。B3110 最终 Debug 包已证明 Chromium
+  同一窗口从 IANA 页面回到 Example Domain；此前实体手柄已证明 Thunar 多次完成 guest
+  历史回退并保持同一容器，默认 GIMP 回退则只关闭当前窗口且 12 秒后后方 Chromium 仍存活。
+
 - **应用接入与最终部署统一审核（2026-08-29）**：新增仓库级
   `$spatial-app-deployment`，所有测试配方/目录新增应用、wrapper/启动特判、Host 专用
   Activity 和“未验证→精选/可发布”升级都必须先声明接入等级，再审核来源、结构化启动、

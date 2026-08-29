@@ -9,6 +9,11 @@ fun utf8ByteLength(text: String): Int = text.toByteArray(StandardCharsets.UTF_8)
 
 /** Linux evdev codes (linux/input-event-codes.h) used by the compositor. */
 object LinuxEvdev {
+    const val BTN_LEFT = 0x110
+    const val BTN_RIGHT = 0x111
+    const val BTN_MIDDLE = 0x112
+    const val BTN_SIDE = 0x113
+    const val BTN_EXTRA = 0x114
     const val KEY_ESC = 1
     const val KEY_1 = 2
     const val KEY_MINUS = 12
@@ -42,6 +47,80 @@ object LinuxEvdev {
     const val KEY_DELETE = 111
     const val KEY_LEFTMETA = 125
     const val KEY_RIGHTMETA = 126
+    const val KEY_BROWSER_BACK = 158
+}
+
+/** Android MotionEvent button masks, kept pure for local JVM routing tests. */
+object AndroidPointerButtons {
+    const val PRIMARY = 1
+    const val SECONDARY = 2
+    const val TERTIARY = 4
+    const val BACK = 8
+    const val FORWARD = 16
+}
+
+fun linuxPointerButton(actionButton: Int): Int? = when (actionButton) {
+    AndroidPointerButtons.PRIMARY -> LinuxEvdev.BTN_LEFT
+    AndroidPointerButtons.SECONDARY -> LinuxEvdev.BTN_RIGHT
+    AndroidPointerButtons.TERTIARY -> LinuxEvdev.BTN_MIDDLE
+    AndroidPointerButtons.BACK -> LinuxEvdev.BTN_SIDE
+    AndroidPointerButtons.FORWARD -> LinuxEvdev.BTN_EXTRA
+    else -> null
+}
+
+/** Host policy selected before opening a Linux WindowContainer. */
+enum class LinuxBackPolicy(val wireValue: String) {
+    PICO_SYSTEM("pico-system"),
+    HISTORY_ALT_LEFT("history-alt-left"),
+    HISTORY_BROWSER_BACK("history-browser-back");
+
+    val isGuestHistory: Boolean
+        get() = this != PICO_SYSTEM
+
+    companion object {
+        fun fromWireValue(value: String?): LinuxBackPolicy =
+            entries.firstOrNull { it.wireValue == value } ?: PICO_SYSTEM
+    }
+}
+
+/**
+ * Correlates every delivery produced by one PICO Back input across Linux
+ * container Activities. A pico-system fallback can destroy the focused
+ * Activity before Swan emits its delayed key/platform duplicate, so this state
+ * must outlive any one Activity and use KeyEvent.eventTime as the stable token.
+ *
+ * Event times and SystemClock.uptimeMillis() share Android's uptime clock.
+ */
+internal class BackInputCoordinator(
+    private val correlationWindowMs: Long = 1_000L,
+) {
+    private var claimedKeyEventTimeMs: Long? = null
+    private var lastObservedAtMs: Long? = null
+
+    @Synchronized
+    fun claimKeyDelivery(eventTimeMs: Long, observedAtMs: Long): Boolean {
+        if (claimedKeyEventTimeMs == eventTimeMs) {
+            lastObservedAtMs = observedAtMs
+            return false
+        }
+        claimedKeyEventTimeMs = eventTimeMs
+        lastObservedAtMs = observedAtMs
+        return true
+    }
+
+    @Synchronized
+    fun claimPlatformDelivery(nowMs: Long): Boolean {
+        val last = lastObservedAtMs
+        if (last != null && nowMs - last in 0L..correlationWindowMs) {
+            // Keep the window open while Swan drains further callbacks from
+            // the same input after focus moves to another container.
+            lastObservedAtMs = nowMs
+            return false
+        }
+        claimedKeyEventTimeMs = null
+        lastObservedAtMs = nowMs
+        return true
+    }
 }
 
 /**

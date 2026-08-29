@@ -136,6 +136,14 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             // 5c. runtime supervisor (single PRoot session) + recovery
             val supervisor = RuntimeSupervisor.create(this, rootfsManager)
 
+            val catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
+                rootfsDir = {
+                    RootfsPaths(File(filesDir, "linux"))
+                        .rootfsDir(rootfsManager.installedVersion())
+                },
+                homeDir = { File(filesDir, "linux/home") },
+                userConfigFile = { File(filesDir, "catalog-user.json") },
+            )
 
             // 5d. compositor host (Wayland server + EGL) + xkb data manager
             val xkbDir = File(filesDir, "xkb")
@@ -161,6 +169,16 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     }
                 },
                 applyClipboard = { text -> applyLinuxClipboard(text) },
+                backPolicyLookup = { appId ->
+                    when (catalog.backBehaviorForAppId(appId)) {
+                        com.zkwz.spatialstudio.catalog.BackBehavior.PICO_SYSTEM ->
+                            com.zkwz.spatialstudio.windowhost.LinuxBackPolicy.PICO_SYSTEM
+                        com.zkwz.spatialstudio.catalog.BackBehavior.HISTORY_ALT_LEFT ->
+                            com.zkwz.spatialstudio.windowhost.LinuxBackPolicy.HISTORY_ALT_LEFT
+                        com.zkwz.spatialstudio.catalog.BackBehavior.HISTORY_BROWSER_BACK ->
+                            com.zkwz.spatialstudio.windowhost.LinuxBackPolicy.HISTORY_BROWSER_BACK
+                    }
+                },
             )
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
@@ -175,14 +193,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     readMesaAsset = { readMesaAsset() },
                 ),
                 launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor),
-                catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
-                    rootfsDir = {
-                        RootfsPaths(File(filesDir, "linux"))
-                            .rootfsDir(rootfsManager.installedVersion())
-                    },
-                    homeDir = { File(filesDir, "linux/home") },
-                    userConfigFile = { File(filesDir, "catalog-user.json") },
-                ),
+                catalog = catalog,
                 packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
                     File(filesDir, "linux/runtime/package.sock")
                 },

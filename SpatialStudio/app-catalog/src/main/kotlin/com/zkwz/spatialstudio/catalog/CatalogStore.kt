@@ -13,7 +13,15 @@ class CatalogStore(
     private val homeDir: () -> File,
     private val userConfigFile: () -> File,
     private val curatedJson: () -> String = { readClasspathCurated() },
+    private val inputCapabilitiesJson: () -> String = { readClasspathInputCapabilities() },
 ) {
+    private val curatedEntries: List<AppEntry> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        parseCurated()
+    }
+    private val inputCapabilities: Map<String, BackBehavior> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        parseInputCapabilities()
+    }
+
     @Volatile
     var snapshot: CatalogSnapshot = CatalogSnapshot(emptyList(), emptyList(), 0)
         private set
@@ -52,11 +60,30 @@ class CatalogStore(
             .put("argv", JSONArray(entry.argv))
             .put("terminal", entry.terminal)
             .put("backend", entry.backend.name)
+        entry.backBehavior?.let { obj.put("backBehavior", it.wireValue) }
         arr.put(obj)
         val tmp = File(file.absolutePath + ".tmp")
         tmp.writeText(arr.toString(2))
         tmp.renameTo(file)
         return refresh().installed.first { it.appId == entry.appId }
+    }
+
+    /**
+     * Resolve a Wayland app_id to its explicit Back contract. Desktop/user and
+     * curated declarations override the shared compatibility registry. The
+     * registry is available before App Center refresh and is deliberately
+     * independent of whether an application is curated or merely test-supplied.
+     */
+    fun backBehaviorForAppId(appId: String): BackBehavior {
+        val active = snapshot.installed.asSequence() + snapshot.discover.asSequence()
+        return active.firstNotNullOfOrNull { entry ->
+            entry.backBehavior.takeIf { entry.appId == appId }
+        }
+            ?: curatedEntries.firstNotNullOfOrNull { entry ->
+                entry.backBehavior.takeIf { entry.appId == appId }
+            }
+            ?: inputCapabilities[appId]
+            ?: BackBehavior.PICO_SYSTEM
     }
 
     private fun desktopExists(entry: AppEntry): Boolean {
@@ -93,7 +120,9 @@ class CatalogStore(
         return out
     }
 
-    private fun loadCurated(): List<AppEntry> {
+    private fun loadCurated(): List<AppEntry> = curatedEntries
+
+    private fun parseCurated(): List<AppEntry> {
         val json = runCatching { JSONObject(curatedJson()) }.getOrElse { return emptyList() }
         val apps = json.optJSONArray("apps") ?: return emptyList()
         val out = ArrayList<AppEntry>(apps.length())
@@ -131,6 +160,7 @@ class CatalogStore(
                 noDisplay = false,
                 hidden = false,
                 tryExec = argv.firstOrNull(),
+                backBehavior = BackBehavior.fromOptionalWireValue(o.optString("backBehavior")),
             )
         }
         return out
@@ -167,7 +197,21 @@ class CatalogStore(
                 noDisplay = o.optBoolean("hidden"),
                 hidden = false,
                 tryExec = argv.firstOrNull(),
+                backBehavior = BackBehavior.fromOptionalWireValue(o.optString("backBehavior")),
             )
+        }
+        return out
+    }
+
+    private fun parseInputCapabilities(): Map<String, BackBehavior> {
+        val json = runCatching { JSONObject(inputCapabilitiesJson()) }.getOrElse { return emptyMap() }
+        val apps = json.optJSONArray("apps") ?: return emptyMap()
+        val out = LinkedHashMap<String, BackBehavior>()
+        for (i in 0 until apps.length()) {
+            val entry = apps.optJSONObject(i) ?: continue
+            val appId = entry.optString("appId").takeIf { it.isNotBlank() } ?: continue
+            val behavior = BackBehavior.fromOptionalWireValue(entry.optString("backBehavior")) ?: continue
+            out[appId] = behavior
         }
         return out
     }
@@ -200,6 +244,12 @@ class CatalogStore(
 
         private fun readClasspathCurated(): String {
             val stream = CatalogStore::class.java.classLoader.getResourceAsStream("curated-catalog.json")
+                ?: return """{"schemaVersion":1,"apps":[]}"""
+            return stream.bufferedReader().use { it.readText() }
+        }
+
+        private fun readClasspathInputCapabilities(): String {
+            val stream = CatalogStore::class.java.classLoader.getResourceAsStream("input-capabilities.json")
                 ?: return """{"schemaVersion":1,"apps":[]}"""
             return stream.bufferedReader().use { it.readText() }
         }

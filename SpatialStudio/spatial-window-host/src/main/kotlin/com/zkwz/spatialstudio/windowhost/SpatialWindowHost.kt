@@ -51,6 +51,8 @@ class SpatialWindowHost(
         windowId: WindowId = Ids.newWindowId(),
         parentId: String = PARENT_ID_MAIN,
         sizing: LinuxWindowSizing = DEFAULT_LINUX_WINDOW_SIZING,
+        appId: String = "",
+        backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
     ): WindowId {
         val spec = WindowContainerSpecs.LINUX_WINDOW
         val framedSizing = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
@@ -58,7 +60,14 @@ class SpatialWindowHost(
         val normalizedSizing = framedSizing.content
         val containerSizing = framedSizing.container
         val tag = containerTag(sessionId.raw, windowId.raw)
-        registry.onOpenRequested(windowId, spec.containerName, tag, parentId)
+        registry.onOpenRequested(
+            windowId,
+            spec.containerName,
+            tag,
+            parentId,
+            backPolicy = backPolicy,
+        )
+        if (appId.isNotEmpty()) registry.updateAppId(windowId, appId)
         return StructuredLog.span(
             Component.WINDOW_HOST,
             Events.CONTAINER_OPEN_REQUEST,
@@ -77,6 +86,7 @@ class SpatialWindowHost(
                     putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, normalizedSizing.maxHeight)
                     putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, framedSizing.edgePx)
                     putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, contentCornerRadiusPx)
+                    putString(BUNDLE_KEY_BACK_POLICY, backPolicy.wireValue)
                 }
                 SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
                 registry.onContainerOpened(windowId)
@@ -93,6 +103,8 @@ class SpatialWindowHost(
                         "containerInitialSize" to "${containerSizing.width}x${containerSizing.height}",
                         "transparentEdgePx" to framedSizing.edgePx.toString(),
                         "contentCornerRadiusPx" to contentCornerRadiusPx.toString(),
+                        "appId" to appId,
+                        "backPolicy" to backPolicy.wireValue,
                     ),
                 )
             } catch (e: IllegalStateException) {
