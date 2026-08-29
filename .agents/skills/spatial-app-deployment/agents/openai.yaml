@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spatial App Deployment"
+  short_description: "统一审核 SpatialStudio 应用接入、安装与最终部署"
+  default_prompt: "使用 $spatial-app-deployment 为 SpatialStudio 接入并审核这个应用。"

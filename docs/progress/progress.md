@@ -40,6 +40,14 @@
 
 ## 近期决策
 
+- **应用接入与最终部署统一审核（2026-08-29）**：新增仓库级
+  `$spatial-app-deployment`，所有测试配方/目录新增应用、wrapper/启动特判、Host 专用
+  Activity 和“未验证→精选/可发布”升级都必须先声明接入等级，再审核来源、结构化启动、
+  统一窗口/输入/生命周期、安全和真机证据。共同窗口字段必须完成“定义→传输→每个消费者→
+  resize/recreate→实际 Surface”的反向审核；配套静态 tripwire 已准确发现当前
+  `MediaPlayerActivity` 只消费透明 frame、未消费内容小圆角，因此该路径在修复和真机四角
+  验证前不得视为统一部署契约已闭环。
+
 - **GTK 滚轮事件必须独立 Wayland frame（2026-08-29）**：PICO/Android 已把实体
   `ACTION_SCROLL` 送到 Chromium、LibreOffice 与 GIMP；差异来自 GTK 3 在同一
   `wl_pointer.frame` 含 motion 时只 flush motion，旧实现因此饿死 axis，而 Chromium
