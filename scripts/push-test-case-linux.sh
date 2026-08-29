@@ -26,15 +26,20 @@ for command in realpath tar mktemp; do
 done
 
 [[ -d "$DATASET_DIR" ]] || {
-  printf '测试用例目录不存在；先运行 scripts/init-test-cases.sh。\n' >&2
+  printf '测试用例目录不存在；请先运行 ./scripts/init-test-cases.sh 生成测试用例。\n' >&2
   exit 1
 }
 
 if [[ "$INPUT_PATH" == /* ]]; then
-  source_path="$(realpath -e -- "$INPUT_PATH")"
+  requested_path="$INPUT_PATH"
 else
-  source_path="$(realpath -e -- "$REPO_DIR/$INPUT_PATH")"
+  requested_path="$REPO_DIR/$INPUT_PATH"
 fi
+[[ -e "$requested_path" ]] || {
+  printf '指定测试用例不存在：%s\n' "$INPUT_PATH" >&2
+  exit 1
+}
+source_path="$(realpath -e -- "$requested_path")"
 dataset_path="$(realpath -e -- "$DATASET_DIR")"
 [[ "$source_path" == "$dataset_path"/* ]] || {
   printf '只允许传输 test-cases/ 下的文件或子目录：%s\n' "$INPUT_PATH" >&2

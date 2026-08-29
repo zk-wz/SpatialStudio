@@ -7,11 +7,7 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 
 ## 首次初始化
 
-初始化测试文件，生成 test-cases 文件夹，如果在 `NOTE.md` 中已经执行过则无需再次运行：
-
-```bash
-./scripts/init-test-cases.sh
-```
+拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
 
 准备本地 GUI 环境、导入 Debug APK，并安装测试软件：
 

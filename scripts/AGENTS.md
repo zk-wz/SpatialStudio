@@ -54,12 +54,13 @@
   不得把测试专用 Glycin 无 namespace shim 混入产品 rootfs 默认资产。
 - `test-provision-test-apps-linux.sh`：以 fake adb 验证 device 分支只使用结构化 root
   Service action、能读取结果文件，并拒绝回退到 Activity 或 broadcast。
-- `init-test-cases.sh`：从 Git 内小文件压缩包和固定 URL/SHA-256 视频清单初始化
-  `test-cases/`；大视频不进 Git。
+- `init-test-cases.sh`：从 Git 内 `test-cases.tar.gz` 初始化 `test-cases-source/` 与
+  `test-cases/`，并按各目录 `.remote-files` 的固定 URL/大小/SHA-256 下载大文件。
 - `pack-test-cases.sh`：把不受 Git 追踪的 `test-cases-source/` 确定性压缩为
-  `scripts/assets/test-cases-small.tar.gz` 并更新校验文件。
+  `scripts/assets/test-cases.tar.gz` 并更新校验文件；超过 50 MiB 时不得替换旧归档。
 - `push-test-case-linux.sh`：只接受 `test-cases/` 内文件或子目录，保持相对路径传入
-  app-private Linux home 的 `/home/spatialdesktop/SpatialStudioTestCases/`。
+  app-private Linux home 的 `/home/spatialdesktop/SpatialStudioTestCases/`；目录未初始化和
+  指定文件不存在必须分别给出明确提示。
 - `launch-guest-app-linux.sh`：Debug 真机应用启动只走显式 `RuntimeProbeService` 的
   结构化 argv，并以新 `container_opened` 作为成功后置条件；不得把 `am broadcast`
   的返回值或 `startservice` 文本当成应用出窗成功。
@@ -83,9 +84,11 @@
   以及 foot/yay overlay。
 - 自动媒体 Gate 的输入固定 URL 和 SHA-256，下载只进入 `downloads/video/`；设备临时
   媒体和 probe cache 必须在 `finally` 中清理。
-- 手工应用测试数据使用仓库根目录下 gitignored 的 `test-cases/`；初始化视频允许直接
-  落入该目录，但必须由 `scripts/assets/test-cases-video.tsv` 固定 URL、大小和 SHA-256。
-  小文件编辑源 `test-cases-source/` 也不提交，只提交确定性压缩包和校验文件。
+- 手工应用测试数据使用 gitignored 的 `test-cases/`；只有复制到
+  `test-cases-source/` 后再打包的文件才会持久化。大文件只在同目录 `.remote-files`
+  固定文件名、URL、大小和 SHA-256，不把本体装入归档。
+- 本地模拟器不得静默创建空 `test-cases/`；数据集缺失或命令引用的测试文件不存在时，
+  必须在启动 guest 前失败并提示对应路径。
 
 ## 不可回退的真机事实
 

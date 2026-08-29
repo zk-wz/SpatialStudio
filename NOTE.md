@@ -16,13 +16,7 @@ export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 
 
 
-初次从 GitHub 新 clone 项目后，需要先运行下面命令初始化一次本地测试用例。将会在本地生成 `test-cases` 文件夹。
-
-```bash
-./scripts/init-test-cases.sh
-```
-
-此时小文件会从压缩包内直接解出，Big Buck Bunny 真实视频从固定 Git commit 下载，并校验文件大小和 SHA-256。
+拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
 
 
 ## 首次安装测试软件

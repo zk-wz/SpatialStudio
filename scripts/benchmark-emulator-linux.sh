@@ -438,7 +438,7 @@ write_proot_pacman_config() {
 }
 
 provision_emulator_home() {
-    mkdir -p "$HOME_DIR/.config/mpv" "$HOME_DIR/SpatialStudioTestCases" "$TEST_CASES_SOURCE"
+    mkdir -p "$HOME_DIR/.config/mpv" "$HOME_DIR/SpatialStudioTestCases"
     local mpv_conf="$HOME_DIR/.config/mpv/mpv.conf"
     if [[ ! -f "$mpv_conf" ]] || grep -q 'SpatialStudio-managed' "$mpv_conf"; then
         printf '%s\n' \
@@ -447,6 +447,26 @@ provision_emulator_home() {
             'vo=gpu-next' 'gpu-api=opengl' 'gpu-context=wayland' 'gpu-sw=yes' \
             'profile=fast' 'ao=null' 'hwdec=no' > "$mpv_conf"
     fi
+}
+
+require_test_cases() {
+    [[ -d "$TEST_CASES_SOURCE" ]] || \
+        die "测试用例目录不存在；请先运行 ./scripts/init-test-cases.sh 生成测试用例。"
+}
+
+validate_test_case_arguments() {
+    local argument relative host_path
+    for argument in "$@"; do
+        if [[ "$argument" == "$TEST_CASES_GUEST_DIR" ]]; then
+            continue
+        fi
+        if [[ "$argument" == "$TEST_CASES_GUEST_DIR"/* ]]; then
+            relative=${argument#"$TEST_CASES_GUEST_DIR/"}
+            host_path="$TEST_CASES_SOURCE/$relative"
+            [[ -e "$host_path" ]] || \
+                die "指定测试用例不存在：test-cases/$relative"
+        fi
+    done
 }
 
 write_state() {
@@ -554,6 +574,7 @@ build_emulator() {
 }
 
 require_existing_emulator() {
+    require_test_cases
     require_file "$STATE_FILE"
     require_file "$QEMU_BIN"
     require_file "$TOOLS_DIR/host-proot/usr/bin/proot"
@@ -581,7 +602,6 @@ PY
     then
         die "local emulator state is invalid; re-import it with ./scripts/local-emulator-linux.sh import-apk"
     fi
-    mkdir -p "$TEST_CASES_SOURCE"
 }
 
 require_running_gui() {
@@ -737,6 +757,8 @@ ensure_guest_pacman_keyring() {
 run_guest() {
     local identity=$1 workdir=$2
     shift 2
+    require_test_cases
+    validate_test_case_arguments "$@"
     local proot_bin="$TOOLS_DIR/host-proot/usr/bin/proot"
     require_file "$proot_bin"
     require_command flock
@@ -914,11 +936,13 @@ shift || true
 case "$command" in
     build)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        require_test_cases
         build_emulator
         emulator_doctor
         ;;
     import-apk)
         [[ $# -le 1 ]] || { usage >&2; exit 64; }
+        require_test_cases
         [[ ! -S "$GUI_RUNTIME_DIR/spatialstudio-0" ]] || \
             die "local emulator GUI is running; close it before import-apk replaces rootfs/home"
         export BENCH_EMULATOR_ASSET_MODE=apk
@@ -987,6 +1011,8 @@ case "$command" in
         ;;
     gui-exec)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }
+        require_test_cases
+        validate_test_case_arguments "$@"
         require_running_gui
         BENCH_EMULATOR_GUI_RUNTIME="$GUI_RUNTIME_DIR" \
             run_guest user /home/spatialdesktop "$@"
@@ -999,11 +1025,15 @@ case "$command" in
         ;;
     exec)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }
+        require_test_cases
+        validate_test_case_arguments "$@"
         require_existing_emulator
         run_guest user /home/spatialdesktop "$@"
         ;;
     root)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }
+        require_test_cases
+        validate_test_case_arguments "$@"
         require_existing_emulator
         run_guest root /root "$@"
         ;;

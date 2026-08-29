@@ -4,10 +4,14 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE_DIR="$REPO_DIR/test-cases-source"
 ASSET_DIR="$REPO_DIR/scripts/assets"
-ARCHIVE="$ASSET_DIR/test-cases-small.tar.gz"
+ARCHIVE="$ASSET_DIR/test-cases.tar.gz"
 CHECKSUM="$ARCHIVE.sha256"
+MAX_ARCHIVE_BYTES=$((50 * 1024 * 1024))
 
-for command in tar gzip sha256sum mktemp find; do
+# shellcheck disable=SC1091
+source "$REPO_DIR/scripts/lib/test-cases-common.sh"
+
+for command in tar gzip sha256sum stat mktemp find sort; do
   command -v "$command" >/dev/null 2>&1 || {
     printf '缺少命令：%s\n' "$command" >&2
     exit 1
@@ -15,41 +19,26 @@ for command in tar gzip sha256sum mktemp find; do
 done
 
 if [[ ! -d "$SOURCE_DIR" ]]; then
-  if [[ ! -f "$ARCHIVE" ]]; then
-    printf '缺少 %s；先运行 scripts/generate-test-case-samples.py。\n' "$SOURCE_DIR" >&2
-    exit 1
-  fi
-  mkdir -p "$SOURCE_DIR"
-  tar -xzf "$ARCHIVE" --no-same-owner --no-same-permissions -C "$SOURCE_DIR"
-  printf '已从现有压缩包恢复可编辑源：%s\n' "${SOURCE_DIR#"$REPO_DIR/"}"
+  printf '缺少 %s；先运行 scripts/init-test-cases.sh。\n' "$SOURCE_DIR" >&2
+  exit 1
 fi
-
-required=(
-  text/utf8-sample.txt
-  documents/writer-sample.odt
-  presentations/impress-sample.odp
-  spreadsheets/calc-sample.ods
-  pdf/layout-sample.pdf
-  images/checker-gradient.png
-)
-for relative in "${required[@]}"; do
-  [[ -f "$SOURCE_DIR/$relative" ]] || {
-    printf '缺少必要小文件：%s\n' "$relative" >&2
-    exit 1
-  }
-done
 
 symlink="$(find "$SOURCE_DIR" -type l -print -quit)"
 if [[ -n "$symlink" ]]; then
   printf '小文件源中禁止符号链接：%s\n' "$symlink" >&2
   exit 1
 fi
+validate_test_case_manifests "$SOURCE_DIR" 1
 
 mkdir -p "$REPO_DIR/tmp" "$ASSET_DIR"
-temporary="$(mktemp "$REPO_DIR/tmp/test-cases-small.XXXXXX.tar.gz")"
+temporary="$(mktemp "$REPO_DIR/tmp/test-cases.XXXXXX.tar.gz")"
+checksum_temporary=''
 cleanup() {
   if [[ -n "$temporary" ]]; then
     rm -f -- "$temporary"
+  fi
+  if [[ -n "$checksum_temporary" ]]; then
+    rm -f -- "$checksum_temporary"
   fi
 }
 trap cleanup EXIT
@@ -65,13 +54,21 @@ tar \
   -cf - . | gzip -n >"$temporary"
 
 tar -tzf "$temporary" >/dev/null
+archive_size="$(stat -c %s "$temporary")"
+archive_sha="$(sha256sum "$temporary" | cut -d ' ' -f 1)"
+if ((archive_size > MAX_ARCHIVE_BYTES)); then
+  printf '测试集压缩包过大：%s bytes，限制为 %s bytes；旧压缩包保持不变。\n' \
+    "$archive_size" "$MAX_ARCHIVE_BYTES" >&2
+  exit 1
+fi
+
+checksum_temporary="$(mktemp "$REPO_DIR/tmp/test-cases.XXXXXX.sha256")"
+printf '%s  %s\n' "$archive_sha" "$(basename "$ARCHIVE")" >"$checksum_temporary"
 mv -- "$temporary" "$ARCHIVE"
 temporary=''
-(
-  cd "$ASSET_DIR"
-  sha256sum "$(basename "$ARCHIVE")" >"$(basename "$CHECKSUM")"
-)
+mv -- "$checksum_temporary" "$CHECKSUM"
+checksum_temporary=''
 
 printf '已生成：%s\n' "${ARCHIVE#"$REPO_DIR/"}"
-printf 'SHA-256：'
-cut -d ' ' -f 1 "$CHECKSUM"
+printf '大小：%s bytes\n' "$archive_size"
+printf 'SHA-256：%s\n' "$archive_sha"
