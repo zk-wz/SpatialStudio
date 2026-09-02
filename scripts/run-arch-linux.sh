@@ -12,7 +12,7 @@ require_file "$REPO_ROOT/$arch_script"
 proot_bin="$TOOLS_DIR/host-proot/usr/bin/proot"
 arch_root="$TOOLS_DIR/arch-host"
 [[ -x "$proot_bin" && -x "$arch_root/usr/bin/pacman" ]] || \
-    die "Arch host missing; run scripts/bootstrap-linux.sh"
+    die "Arch build domain missing; run scripts/bootstrap-ubuntu-linux.sh or scripts/bootstrap-arch-linux.sh"
 
 env_args=(
     HOME=/root

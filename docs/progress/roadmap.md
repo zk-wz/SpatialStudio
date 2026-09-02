@@ -342,9 +342,11 @@ flowchart LR
 
 命令行管线从 WSL2/Linux Bash 发起：
 
-- `scripts/bootstrap-linux.sh` 在项目内准备 Linux Android SDK/NDK、Rust/Zig、
-  host PRoot 与 Arch 构建域；`scripts/build-linux.sh` 完成确定性 Debug 构建与 Gate。
-- Android Studio 2025.1.x + PICO Spatial Plugin 用于可选模板提示和可视化调试。
+- `scripts/bootstrap-ubuntu-linux.sh` 为 Ubuntu WSL 宿主入口，
+  `scripts/bootstrap-arch-linux.sh` 为 Arch WSL 宿主入口；`scripts/build-linux.sh`
+  完成确定性 Debug 构建与 Gate（无参数仍先跑 Ubuntu bootstrap），Arch 用
+  `scripts/build-arch-linux.sh`。
+- Android Studio 2025.1.x + PICO Spatial Plugin 仍是可选 Windows IDE/PICO 插件宿主。
 - 真机自动化统一使用 WSL Bash/Python 与 Linux adb 客户端；Gradle 资产任务固定调用
   Bash/Linux 脚本。USB 仍归 Windows 时，Windows adb server 仅作传输 daemon。
 - PICO Spatial Editor/Emulator 是可选工具，不进入必需依赖图；本项目有真机，空间窗口、Surface、性能和 GPU Gate 以真机为准。

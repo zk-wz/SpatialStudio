@@ -20,7 +20,7 @@ ADB_PORT="${ADB_CONFIG[3]}"
 WINDOWS_ADB="${ADB_CONFIG[4]:-}"
 
 if [[ ! -x "$ADB_BIN" ]]; then
-  printf '%s\n' 'Linux adb 不存在；请先运行 scripts/bootstrap-linux.sh。' >&2
+  printf '%s\n' 'Linux adb 不存在；请先运行 Ubuntu: scripts/bootstrap-ubuntu-linux.sh 或 Arch: scripts/bootstrap-arch-linux.sh。' >&2
   exit 1
 fi
 

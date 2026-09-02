@@ -25,7 +25,8 @@ WSL/Linux Bash 管线构建；Android Studio 2025.1.x 仅作可选 IDE/PICO 插�
 - 新增依赖必须经 `gradle/libs.versions.toml`；版本冻结指针 = repo 根 `versions/manifest.json`。
 - `keystore/`、`keystore.properties`、`local.properties` 是本机 gitignored 资产，不得提交、不得写死路径。
 - 完整 Debug Gate：`./scripts/build-linux.sh`；工具已就绪时可传
-  `--skip-bootstrap`。单独运行 Gradle 时使用
+  `--skip-bootstrap`。Arch WSL 用 `./scripts/build-arch-linux.sh`，不要无参数跑
+  `build-linux.sh`（会进 Ubuntu bootstrap）。单独运行 Gradle 时使用
   `cd SpatialStudio && ./gradlew <task>`；常用任务为
   `assembleDebug test testDebugUnitTest checkModuleBoundaries`。
 

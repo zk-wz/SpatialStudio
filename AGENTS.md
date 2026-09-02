@@ -21,9 +21,11 @@
 
 ## 1.2 Shell 环境约定
 
-- 脚本与命令行从 **WSL2/Linux Bash** 发起。主机构建入口是
-  `scripts/bootstrap-linux.sh` 与 `scripts/build-linux.sh`；Android SDK/NDK、JDK、
-  Gradle、Rust、Zig、Mesa/Arch 构建域统一使用项目内 Linux 工具链。
+- 脚本与命令行从 **WSL2/Linux Bash** 发起。Ubuntu 宿主入口是
+  `scripts/bootstrap-ubuntu-linux.sh` 与 `scripts/build-linux.sh`（`scripts/bootstrap-linux.sh`
+  为 Ubuntu 兼容名）；Arch 宿主入口是 `scripts/bootstrap-arch-linux.sh` 与
+  `scripts/build-arch-linux.sh`。Android SDK/NDK、JDK、Gradle、Rust、Zig、Mesa/Arch
+  构建域统一使用项目内 Linux 工具链。
 - Android Studio 只作可选 IDE/PICO 插件宿主。Android licenses 由项目内 Linux
   command-line tools 管理。
 - Gradle 的资产生产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
@@ -194,6 +196,12 @@
 - PRoot/Mesa/Smithay/rootfs 与第三方依赖锁版本/commit/hash、记录许可证并可复现构建。
 - PRoot guest 环境必须清洁 PATH/pkg-config/LD 配置，防止 Termux Bionic 头库污染 Arch glibc；产品运行不依赖 Termux App。
 - **一切操作都在项目内进行，不得往项目外去下载或生成文件（除非用户明确要求）**：临时脚本/文件 → 项目内 `tmp/`；大文件下载缓存 → `downloads/`（含 AGENTS.md/gitignore，不提交内容）；宿主工具链 → `tools/`（如 zig，同上约定）；开源上游源码 → `upstream/`（smithay/proot/libandroid-shmem 为 submodule；补丁提交在 `upstream/patches/`；tarball 缓存 gitignored）；`docs/` 全量提交，不做排除；脚本引用一律相对仓库路径。
+- **Git 跟踪文件不得写入项目外内容**：禁止把项目目录外文件/目录的内容或副本、
+  本机绝对路径、设备序列号、IDE/SDK 安装位置及其它机器枚举结果写入任何被 Git 跟踪的
+  文件。机器差异只能进入项目内且被 Git 忽略的 `spatialstudio.local.toml`、`tmp/`、
+  `downloads/` 或 `tools/`；需要入库的上游内容必须经过已有的固定 URL/hash、submodule
+  或补丁流程。调研文档仍可按权威资料规则记录公开链接和独立结论，但不得复制本机项目外
+  文件来充当仓库输入或证据。
 ## 10. 改动同步与提交
 
 只更新本轮真正动到的文档，不要为清单而改无关文件。代码与文档对齐后按 §1.3 提交。

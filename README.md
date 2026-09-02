@@ -31,12 +31,26 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 
 ## 构建与真机入口
 
-准备项目内工具链并执行 Debug 总 Gate：
+准备项目内工具链并执行 Debug 总 Gate。
+
+Ubuntu：
 
 ```bash
-./scripts/bootstrap-linux.sh
+./scripts/bootstrap-ubuntu-linux.sh
 ./scripts/build-linux.sh --skip-bootstrap
 ```
+
+无参数的 `bootstrap-linux.sh` / `build-linux.sh` 仍走 Ubuntu；也可直接
+`./scripts/build-ubuntu-linux.sh`。
+
+Arch：
+
+```bash
+./scripts/bootstrap-arch-linux.sh
+./scripts/build-linux.sh --skip-bootstrap
+```
+
+或直接 `./scripts/build-arch-linux.sh`。
 
 安装和基础 smoke：
 

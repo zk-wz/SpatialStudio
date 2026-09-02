@@ -303,6 +303,10 @@
   全部经过 `adb-linux.sh`：Windows adb server 持有 USB 并以 NAT 可达方式监听，Linux
   client 从默认路由发现 Windows host 后使用 `-H/-P`，防火墙只放行 WSL NAT 子网。
   旧的 `127.0.0.1:5037` mirrored-networking 假设已删除。该条不新增产品 Gate 事实。
+- **Ubuntu/Arch WSL 宿主 bootstrap 拆分（2026-09-02）**：Ubuntu 入口为
+  `bootstrap-ubuntu-linux.sh`，Arch 入口为 `bootstrap-arch-linux.sh`；
+  `build-linux.sh` 默认仍先跑 Ubuntu bootstrap，Arch 用 `build-arch-linux.sh`。
+  项目内 `tools/arch-host` 构建域不变。该条不新增真机 Gate 事实。
 - **可选测试软件供给（2026-08-28）**：新增显式一次性
   `provision-test-apps-linux.sh local|device`，完整签名 Syu 安装并后置核验 mpv、imv、
   LibreOffice、Chromium；本地 AArch64 四项 `xdg_toplevel` smoke 通过。B3110 Debug

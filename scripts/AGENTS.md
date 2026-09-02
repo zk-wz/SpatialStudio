@@ -2,7 +2,9 @@
 
 ## 默认环境
 
-- 所有构建、安装、smoke、bench 和设备操作均从 WSL2/Linux Bash 发起。
+- 所有构建、安装、smoke、bench 和设备操作均从 WSL2/Linux Bash 发起。Ubuntu 与
+  Arch 各有独立的 **WSL 宿主**入口，不得在同一脚本里探测或混用发行版；发行版差异
+  不得泄漏进 Android/guest 产物。
 - 正式入口不得调用 `powershell.exe`、`pwsh.exe`、`cmd.exe` 或使用 Windows 路径转换。
 - 所有本机差异只写入被 Git 忽略的根目录 `spatialstudio.local.toml`；首次使用从
   `spatialstudio.local.example.toml` 复制。脚本只通过 `lib/project_config.py` 读取并校验
@@ -17,13 +19,24 @@
   其它 Windows 工具必须先扩展配置 schema、校验与文档，禁止绕过配置直接调用。
 - 后台环境的 PATH 不可信；入口先加载 `tools/activate-host.sh`，Python 公共层优先解析
   `scripts/adb-linux.sh`，禁止绕过包装器复制 Windows host/端口探测。
+- Android CLI 必须 `--no-metrics`；CLI 与 Gradle 都只继承项目内
+  `ANDROID_USER_HOME`，并显式清除 AGP 已拒绝与其并存的 legacy
+  `ANDROID_SDK_HOME`。Java preferences、XDG/Kotlin/Zig 状态固定在
+  `tools/host-state/`；`TMPDIR` 固定为项目 `tmp/`。不得在用户 home 或系统 `/tmp`
+  生成 `.android`、`.java`、`.kotlin`、JVM PerfData 或通用构建缓存。
 
 ## 构建入口
 
-- `bootstrap-linux.sh`：在项目内准备 SDK 36、NDK 29、Rust/Zig、Meson/Ninja、
-  Arch 构建域和其它宿主工具；下载与生成项只放 `downloads/`、`tools/`。
-- `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；执行 Rust fmt/test、Gradle
-  clean/assemble/test/模块边界、arm64-only、16K LOAD、JNI 和资产检查。
+- `bootstrap-ubuntu-linux.sh`：Ubuntu WSL 宿主入口。host PRoot 重建时用
+  `apt-get download libtalloc2`；并准备 Linux SDK 36、NDK 29、Rust/Zig、Meson/Ninja
+  与 `tools/arch-host` 构建域。`bootstrap-linux.sh` 是 Ubuntu 兼容名。
+- `bootstrap-arch-linux.sh`：Arch WSL 宿主入口。host PRoot/talloc 从锁定源码构建到
+  `tools/host-proot/`，并固定 loader `.text`/`.rodata`；同样准备 Linux SDK/NDK、
+  Rust/Zig、Meson 与 `tools/arch-host` 构建域。
+- `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先跑 Ubuntu
+  bootstrap。执行 Rust fmt/test、Gradle clean/assemble/test/模块边界、arm64-only、
+  16K LOAD、JNI 和资产检查。Arch 用 `build-arch-linux.sh`。
+- `run-arch-linux.sh`：只进入项目内 Arch 构建域，不是 WSL Arch 宿主入口。
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、guest-base、PackageService 共用
   Arch pacman 数据库，禁止并发构建。
 

@@ -1,11 +1,12 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前基线：2026-08-29。WSL2 NAT/Linux Bash 是已验证的命令入口，APK、驱动和
+> 当前基线：2026-09-02。WSL2 NAT/Linux Bash 是已验证的命令入口，APK、驱动和
 > guest 资产统一由项目内 Linux 工具链生成。
 
 ## 1. 当前结论
 
-项目已经在 Ubuntu 20.04 与 Ubuntu 26.04 WSL2 x86_64 中完成完整 Debug 构建。
+项目支持 Ubuntu 与 Arch Linux WSL2 x86_64 两套宿主入口；Ubuntu 20.04/26.04
+已完成完整 Debug 构建，Arch Linux 的验证记录见文末。
 以下组件均使用 Linux 工具链：
 
 - Android command-line tools、SDK Platform 36、Build Tools 35/36、NDK 29；
@@ -15,47 +16,62 @@
   guest-base 和 PackageService；
 - Arch Linux ARM rootfs 与 XKB 数据资产。
 
-命令行构建只依赖本节列出的 Linux 宿主工具和项目内缓存。Android Studio、PICO
-Spatial Editor 与 Emulator 是可选的交互式开发工具。
+命令行构建只依赖本节列出的 Linux 宿主工具和项目内缓存。Windows Android Studio、
+Windows Android SDK/NDK 与 PICO Spatial Editor/Emulator 是可选的 Windows 侧交互
+工具，不能作为 WSL Gradle、NDK 或 JDK 的 Linux 可执行工具链。Android Studio 留在
+Windows 宿主机；命令行构建继续只用 `tools/android-sdk/`。Windows SDK 中的
+`adb.exe` 可按 gitignored 的 `spatialstudio.local.toml` 作为 USB transport bridge。
 
 ## 2. WSL 宿主前提
 
-已验证环境：WSL2、Ubuntu 20.04/26.04、x86_64、Linux JDK 21。支持范围按
+已验证环境：WSL2、Ubuntu 20.04/26.04 或 Arch Linux、x86_64、Linux JDK 21。支持范围按
 当前 Gradle/AGP 基线取 JDK 17～21。
 
-WSL 需要预先提供：
+两边都需要预先提供：
 
 - `bash`、`curl`、`unzip`、`tar`、`zstd`、`sha256sum`、`md5sum`；
 - `gcc`、`make`、`git`、`gpg`、`bison`、`m4`；
 - `python3`，并能导入 `venv` 与 `ensurepip`；
 - `rustup`；
-- Debian/Ubuntu 的 `apt-get` 与 `dpkg-deb`；
 - Linux `java`；
 - 可访问 Android、Gradle/Maven、Rust、Zig、Arch、Mesa 等上游的网络，或已经
   完整命中的项目缓存。
 
+Ubuntu 额外需要 `apt-get` 与 `dpkg-deb`，仅在 Ubuntu host PRoot 重建时使用。
+Arch 额外需要 `pkg-config`，不需要 apt/dpkg。Python venv 失败时 Ubuntu 提示安装
+`python3-venv`，Arch 提示 `python`。
+
 bootstrap 会在开始下载前检查这些命令；缺失时直接报告具体名称。宿主软件包
-由用户/基础镜像管理，项目脚本不会请求 sudo 或向系统目录安装工具。
+由用户/基础镜像管理，项目脚本不会请求 sudo 或向系统目录安装工具。Android CLI 以
+`--no-metrics` 运行，Java preferences、XDG/Kotlin/Zig 状态及 `TMPDIR` 分别固定到
+`tools/host-state/` 与项目 `tmp/`。Gradle 与独立 Android CLI 都只继承当前
+`ANDROID_USER_HOME`，CLI 进程会显式清除 legacy `ANDROID_SDK_HOME`。
 
 首次构建建议至少预留 20 GiB 项目内可用空间。2026-08-21 实测工具、下载缓存
 与一次完整构建约占 15 GiB。
 
-## 3. 唯一默认构建入口
+## 3. 宿主构建入口
 
-在仓库根目录执行：
+Ubuntu：
 
 ```bash
-./scripts/bootstrap-linux.sh
+./scripts/bootstrap-ubuntu-linux.sh
 ./scripts/build-linux.sh --skip-bootstrap
 ```
 
-全新环境也可只执行：
+无参数的 `bootstrap-linux.sh` / `build-linux.sh` 仍调用 Ubuntu bootstrap，也可直接
+`./scripts/build-ubuntu-linux.sh`。Arch 不得使用该路径。
+
+Arch：
 
 ```bash
-./scripts/build-linux.sh
+./scripts/bootstrap-arch-linux.sh
+./scripts/build-linux.sh --skip-bootstrap
 ```
 
-不带 `--skip-bootstrap` 时会先完成工具初始化。工具已准备好后的日常构建使用
+或直接 `./scripts/build-arch-linux.sh`。
+
+不带 `--skip-bootstrap` 时会先完成对应宿主的工具初始化。工具已准备好后的日常构建使用
 `--skip-bootstrap`，仍会执行 submodule 补丁、Rust fmt/test、Gradle clean、
 Debug assemble、全部 JVM 测试、模块边界、JNI 导出、AArch64/16 KiB ELF、
 APK arm64-only 和关键 Linux 资产 Gate。
@@ -82,6 +98,7 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 |`tools/zig-linux/`、`tools/meson-venv-linux/`|Linux Zig/Meson/Ninja|否|
 |`tools/host-proot/`、`tools/arch-host/`|host PRoot、固定 Arch 构建域及本地 GUI 的 Weston|否|
 |`tools/gradle-home/`|Gradle Wrapper 与依赖缓存|否|
+|`tools/host-state/`|Android CLI、Java preferences、XDG 与 Zig 宿主状态|否|
 |`downloads/`|上游 tarball、rootfs、包缓存、中间产物|否|
 |`SpatialStudio/local.properties`|Linux `sdk.dir`|否|
 |`versions/manifest.json`|版本、URL、hash 与许可证锁|是|
@@ -126,8 +143,8 @@ NDK 使用 side-by-side 目录，Gradle 中显式固定 `ndkVersion`。官方参
 
 当前工具分工：
 
-1. Android Studio 2025.1.x + PICO Spatial Plugin 的代码提示和可视化调试；
-2. Android licenses 由 `bootstrap-linux.sh` 调用项目内 `sdkmanager` 管理；
+1. Android Studio 2025.1.x + PICO Spatial Plugin 的代码提示和可视化调试，作为可选 Windows IDE/PICO 插件宿主；
+2. Android licenses 由 `bootstrap-ubuntu-linux.sh` 或 `bootstrap-arch-linux.sh` 调用项目内 Linux CLI 管理；
 3. 真机 install/smoke/bench 从 WSL 发起，使用仓库内 Bash/Python 入口和 Linux
    adb 客户端。ADB 模式、路径、host/port 与设备序列号统一读取根目录
    `spatialstudio.local.toml`；`windows` 模式可自动解析 WSL 默认路由并启动 USB
@@ -235,3 +252,25 @@ JDK 21、Bison 3.8.2 与 m4 1.4.21 补齐无 sudo 环境：
 
 Debug APK 位于 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`。该记录只
 证明 Linux 主机构建闭环；Release 签名安装与 PICO 真机功能仍须独立验证。
+
+## 12. 2026-09-01 Arch Linux 验证记录
+
+在 Arch Linux WSL2 x86_64、Linux JDK 21 上：
+
+- `bootstrap-arch-linux.sh` 从锁定源码构建 host PRoot 与 talloc，未调用
+  `apt`、`dpkg` 或 `pacman`；PRoot 运行时从 `tools/host-proot/` 加载项目内 talloc；
+- host loader 显式固定相邻的 `.text`/`.rodata` 地址，解决现代 Arch linker 的 relocation
+  overflow，同时保留旧版 Ubuntu linker 可接受的布局；
+- 已安装完整 Rust toolchain 时，bootstrap 根据 toolchain、target、component 的本地状态
+  直接幂等完成，不再仅为更新探测强制访问网络；
+- Android CLI、AGP、Java preferences、Kotlin daemon、Zig cache、JVM PerfData 与通用
+  临时状态均被约束到项目内；bootstrap 和完整构建后复核，用户 home 与系统 `/tmp` 未
+  留下本轮构建状态；
+- `./scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`，完成 505 个
+  Gradle tasks，并通过 Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、APK
+  arm64-only 与关键资产 Gate；
+- Debug APK 的 SHA-256 为
+  `c203f23d5d53e532c43c2e07cdbbf8ea6ddd1993c1d87b60fd58e290112231d6`。
+
+本轮未连接头显，因此未安装 APK、未运行 Debug device smoke，也未新增 PICO 运行事实；
+按项目分工未构建或安装 Release。
