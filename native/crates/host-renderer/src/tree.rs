@@ -44,10 +44,16 @@ use crate::linear;
 /// Bounded per-WlBuffer texture-allocation cache for L1 CPU uploads. Entries
 /// hold GPU textures, but their pixels are mutable and refreshed on every
 /// presentation; eviction drops the oldest allocation.
+///
+/// `last_good` is keyed by `SurfaceData` address (stable for a live wl_surface),
+/// not by `wl_buffer` id. Vulkan/EGL WSI recycles 3–4 buffer objects; a fence
+/// miss must repeat the previous *picture*, not that slot's older pixels.
 #[derive(Debug)]
 pub struct L1TextureCache {
     map: HashMap<ObjectId, GlesTexture>,
     order: VecDeque<ObjectId>,
+    last_good: HashMap<usize, GlesTexture>,
+    last_good_order: VecDeque<usize>,
 }
 impl L1TextureCache {
     /// Cache ceiling: 32 textures (static popups/subsurfaces); beyond that the
@@ -58,6 +64,8 @@ impl L1TextureCache {
         L1TextureCache {
             map: HashMap::new(),
             order: VecDeque::new(),
+            last_good: HashMap::new(),
+            last_good_order: VecDeque::new(),
         }
     }
 
@@ -77,6 +85,51 @@ impl L1TextureCache {
             }
         }
     }
+
+    pub fn last_good(&self, surface: usize) -> Option<GlesTexture> {
+        self.last_good.get(&surface).cloned()
+    }
+
+    pub fn remember_good(&mut self, surface: usize, texture: GlesTexture) {
+        if self.last_good.contains_key(&surface) {
+            self.last_good.insert(surface, texture);
+            if let Some(idx) = self.last_good_order.iter().position(|k| *k == surface) {
+                self.last_good_order.remove(idx);
+            }
+            self.last_good_order.push_back(surface);
+            return;
+        }
+        self.last_good.insert(surface, texture);
+        self.last_good_order.push_back(surface);
+        while self.last_good_order.len() > Self::CAPACITY {
+            if let Some(oldest) = self.last_good_order.pop_front() {
+                self.last_good.remove(&oldest);
+            }
+        }
+    }
+}
+
+/// Guest dma-buf fence missed `FENCE_WAIT_MS`.
+///
+/// Holding `last_good` repeats the previous picture. Uploading anyway is only
+/// for the first frame of a surface (implicit kernel fencing). Reusing the
+/// *buffer-slot* cache here rewinds to an older swapchain image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum L1FenceMiss {
+    HoldLastGood,
+    UploadAnyway,
+}
+
+pub(crate) fn l1_on_fence_timeout(has_last_good: bool) -> L1FenceMiss {
+    if has_last_good {
+        L1FenceMiss::HoldLastGood
+    } else {
+        L1FenceMiss::UploadAnyway
+    }
+}
+
+fn l1_surface_key(surface: Option<&SurfaceData>) -> Option<usize> {
+    surface.map(|s| s as *const SurfaceData as usize)
 }
 
 impl Default for L1TextureCache {
@@ -285,15 +338,24 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
         };
         let key = buffer.id();
         let cached = self.cache.get(&key);
+        let surface_key = l1_surface_key(surface);
+        let last_good = surface_key.and_then(|k| self.cache.last_good(k)).filter(|tex| {
+            tex.size().w == layout.width as i32 && tex.size().h == layout.height as i32
+        });
         // bounded fence wait (never hang the compositor on a stuck guest)
         if !linear::wait_fence(dmabuf) {
-            // Do not read a buffer the guest is still rendering into. Reuse
-            // the previous host copy for this allocation and drop one frame;
-            // an uncached first frame still falls through to the kernel's
-            // implicit synchronization as the compatibility path.
-            if let Some(texture) = cached.as_ref() {
-                tracing::debug!(name: "dmabuf_l1_frame_dropped", reason = "fence_timeout");
-                return Ok(texture.clone());
+            // Do not read a buffer the guest is still rendering into. Hold the
+            // last successful upload for this surface (not this wl_buffer slot:
+            // WSI recycles 3–4 allocations, so the slot cache rewinds). A
+            // surface with no last-good still falls through to implicit kernel
+            // fencing as the first-frame compatibility path.
+            if l1_on_fence_timeout(last_good.is_some()) == L1FenceMiss::HoldLastGood {
+                tracing::debug!(
+                    name: "dmabuf_l1_frame_dropped",
+                    reason = "fence_timeout",
+                    hold = "last_good",
+                );
+                return Ok(last_good.expect("HoldLastGood requires last_good"));
             }
         }
         linear::sync_start(dmabuf);
@@ -313,6 +375,9 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
             self.stats.uploaded_bytes +=
                 texture.size().w.max(0) as u64 * texture.size().h.max(0) as u64 * 4;
             self.cache.insert(key, texture.clone());
+        }
+        if let Some(k) = surface_key {
+            self.cache.remember_good(k, texture.clone());
         }
         Ok(texture)
     }
@@ -471,8 +536,16 @@ pub fn toplevel_buffer_path(
 
 #[cfg(test)]
 mod tests {
-    use super::{popup_surface_offset, rounded_corner_cutouts};
+    use super::{
+        l1_on_fence_timeout, popup_surface_offset, rounded_corner_cutouts, L1FenceMiss,
+    };
     use smithay::utils::{Logical, Point};
+
+    #[test]
+    fn fence_timeout_holds_last_good_not_buffer_slot() {
+        assert_eq!(l1_on_fence_timeout(true), L1FenceMiss::HoldLastGood);
+        assert_eq!(l1_on_fence_timeout(false), L1FenceMiss::UploadAnyway);
+    }
 
     #[test]
     fn popup_surface_offset_matches_smithay_window_coordinates() {

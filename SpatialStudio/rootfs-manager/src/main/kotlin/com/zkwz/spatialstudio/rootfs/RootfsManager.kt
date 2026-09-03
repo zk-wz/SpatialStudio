@@ -87,19 +87,13 @@ class RootfsManager internal constructor(
 
         private const val MPV_CONF_BODY =
             "# SpatialStudio-managed\n" +
-                "# Render with Turnip, while the managed mpv wrapper forces Mesa's wl_shm WSI.\n" +
+                "# Guest has no VAAPI, v4l2 decoder, or MediaCodec; hwdec=no records that fact.\n" +
                 "vo=gpu-next\n" +
                 "gpu-api=vulkan\n" +
                 "gpu-context=waylandvk\n" +
                 "profile=fast\n" +
                 "ao=pulse\n" +
                 "hwdec=no\n"
-
-        private const val MPV_WRAPPER_BODY =
-            "#!/bin/sh\n" +
-                "# SpatialStudio-managed: Turnip's native Wayland dma-buf frames are corrupt on PICO Swan.\n" +
-                "# Mesa's software WSI keeps GPU rendering but presents a conventional wl_shm buffer.\n" +
-                "exec env MESA_VK_WSI_DEBUG=sw /usr/bin/mpv \"\$@\"\n"
 
         /** Composition root builds instances; no static singleton is kept. */
         fun create(
@@ -618,20 +612,20 @@ class RootfsManager internal constructor(
     }
 
     /**
-     * Keep the MPV workaround process-local: Chromium and other Wayland
-     * clients may continue using the native dma-buf path. A user-owned
-     * /usr/local/bin/mpv is never replaced.
+     * Drop the former process-local Mesa software-WSI wrapper. linux-dmabuf
+     * LINEAR clients share host L1. A user-owned /usr/local/bin/mpv is left
+     * untouched; a missing file is a no-op.
      */
     private fun ensureMpvWrapper(rootfsDir: File) {
         val wrapper = File(rootfsDir, "usr/local/bin/mpv")
-        writeManaged(wrapper, MPV_WRAPPER_BODY)
+        if (!wrapper.isFile) return
         val managed = runCatching {
-            wrapper.isFile && wrapper.useLines { lines ->
+            wrapper.useLines { lines ->
                 lines.take(3).any { it.contains("SpatialStudio-managed") }
             }
         }.getOrDefault(false)
-        if (managed && !wrapper.setExecutable(true, false)) {
-            throw IllegalStateException("cannot make mpv wrapper executable")
+        if (managed) {
+            Files.deleteIfExists(wrapper.toPath())
         }
     }
 

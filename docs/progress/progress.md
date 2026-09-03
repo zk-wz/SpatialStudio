@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-08-29
+> 更新时间：2026-09-03
 
 - 当前阶段：**Phase 6 host 视频播放器产品化与剩余体验 Gate**。正式
   `:media-bridge` 已接入应用中心和独立 PICO WindowContainer：从 app-private
@@ -8,8 +8,10 @@
   音频与版本 1 控制接口。固定 1920×1080@60 HEVC 的最终 Debug Gate 已自动证明
   实际 Surface 帧与同时间点 reference 一致、动态画面、强制 destroy/create 后继续
   出图/续播，以及 Linux checker 窗口共存；修复后两次 60 秒稳态为 3810～4279 帧、零丢帧，
-  Surface P05 59.67 fps/中位 60.00 fps、音频 underrun 0。guest mpv L0 仍只作
-  兼容/诊断路径，不能承担 1080p60 性能承诺。
+  Surface P05 59.67 fps/中位 60.00 fps、音频 underrun 0。guest mpv 在看见即 16 ms
+  且无 sw-WSI 包装器后，B3110 上 2100×1000@30 L1（Focused/Sighted）丢帧 <1%、
+  无 desync OSD、画面二维；2100×1000@60 Focused 仍约 22% drop，不能承担该像素
+  速率，本地文件继续走 host `:media-bridge`。
 - Phase 5 完成（G5 Debug smoke 闭合）。证据见
   `docs/research/device-validation-phase5.md`。
 - Phase 4 已完成：G3-A/G3-B 在 L1 通过，G4=L2 闭死。
@@ -39,6 +41,25 @@
    实体点击，再在窗口保持 PICO 可见/聚焦时补最终 APK 的 1000×1500 reflow 与较长办公 soak。
 
 ## 近期决策
+
+- **L1 fence 超时 hold 上一张成功画面，不复用 wl_buffer slot（2026-09-03）**：
+  `wait_fence` 5 ms 未就绪时，旧逻辑返回该 `wl_buffer` 对象上次上传的 GLES
+  纹理。WSI 循环 3–4 个 allocation，所以那是几帧前的像素，观感是退帧。
+  现按 surface 记住上一张成功上传；超时 hold 它。B3110 上 2100×1000@30
+  Focused 约 7% 的 L1 帧曾走这条超时路径。PICO 高负载下另有系统侧退帧，
+  这条修不了。不要把超时改成 100 ms 阻塞合成器线程。
+
+- **看见即 16 ms，linux-dmabuf LINEAR 走 L1（2026-09-03）**：XR 里 Sighted/Visible
+  窗口不再用 32 ms frame callback。`default_visible_pace_ms` 与
+  `CompositorStartConfig.visiblePaceMs` 默认改为 16；`recomputeVisibility` 的
+  2/1/0 映射不变（Sighted 仍是 Visible，不伪装 Focused）。B3110 上 2100×1000@30
+  testsrc2 的 L1 画面二维（`unique_rows=5 unique_columns=5`），因此删除 managed
+  `/usr/local/bin/mpv` 的 `MESA_VK_WSI_DEBUG=sw` 包装器；catalog 仍走 `/usr/bin/mpv`。
+  新 Debug 复测：Sighted 30 drop ≈0.29%、Focused 30 drop 0、decode-only 8.52×；
+  Focused 60 `max_frame_drop_count=156` / OSD 158 ≈ **22%**，无 desync OSD 但未达
+  像素速率，停改 compositor。不按 `app_id` 分支，不接 guest 硬解，1080p60 零丢帧
+  仍只承诺 host `:media-bridge`。数字见
+  `docs/research/device-validation-phase6.md` 2026-09-03 节。
 
 - **Linux 应用返回采用显式能力契约（2026-08-29）**：Wayland 键盘/指针事件没有
   handled/unhandled 回执，不能可靠实现“先投递、无响应再关闭”。返回能力现与精选目录

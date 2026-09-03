@@ -206,11 +206,10 @@ EOF
 --disable-gpu
 EOF
     else
-        cat >/usr/local/bin/mpv <<'EOF'
-#!/bin/sh
-# SpatialStudio-managed: Turnip's native Wayland dma-buf frames are corrupt on PICO Swan.
-exec env MESA_VK_WSI_DEBUG=sw /usr/bin/mpv "$@"
-EOF
+        if [[ -f /usr/local/bin/mpv ]] &&
+            head -n 3 /usr/local/bin/mpv | grep -q SpatialStudio-managed; then
+            rm -f /usr/local/bin/mpv
+        fi
         cat >/etc/chromium-flags.conf <<'EOF'
 # SpatialStudio-managed Chromium flags.
 # PRoot cannot host Chromium's setuid / user-namespace sandbox.
@@ -223,7 +222,9 @@ EOF
 --ignore-gpu-blocklist
 EOF
     fi
-    chmod 0755 /usr/local/bin/mpv
+    if [[ -e /usr/local/bin/mpv ]]; then
+        chmod 0755 /usr/local/bin/mpv
+    fi
     chmod 0644 /etc/chromium-flags.conf
     cp /etc/chromium-flags.conf /etc/chrome-flags.conf
     chmod 0644 /etc/chrome-flags.conf
@@ -239,7 +240,14 @@ ready() {
     [[ -x /usr/bin/mousepad ]] || return 1
     [[ -x /usr/bin/gimp ]] || return 1
     [[ -x /usr/lib/libreoffice/program/soffice.bin ]] || return 1
-    [[ -x /usr/local/bin/mpv ]] || return 1
+    if [[ "$MODE" == local ]]; then
+        [[ -x /usr/local/bin/mpv ]] || return 1
+    elif [[ -e /usr/local/bin/mpv ]]; then
+        [[ -x /usr/local/bin/mpv ]] || return 1
+        if head -n 3 /usr/local/bin/mpv | grep -q SpatialStudio-managed; then
+            return 1
+        fi
+    fi
     [[ -x /usr/local/bin/thunar ]] || return 1
     [[ -x /usr/local/bin/mousepad ]] || return 1
     [[ -x /usr/local/bin/gimp ]] || return 1

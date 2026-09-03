@@ -376,9 +376,25 @@ class RootfsManagerTest {
         assertTrue(mpvConf.contains("gpu-api=vulkan"))
         assertTrue(mpvConf.contains("gpu-context=waylandvk"))
         val mpvWrapper = File(paths.rootfsDir("20260815"), "usr/local/bin/mpv")
-        assertTrue(mpvWrapper.canExecute())
-        assertTrue(mpvWrapper.readText().contains("MESA_VK_WSI_DEBUG=sw"))
-        assertTrue(mpvWrapper.readText().contains("/usr/bin/mpv \"\$@\""))
+        assertFalse(mpvWrapper.exists())
+    }
+
+    @Test
+    fun `identity defaults remove managed mpv wrapper`() {
+        val root = File(tmp, "managed-wrapper-root").apply { mkdirs() }
+        val mpvWrapper = File(root, "usr/local/bin/mpv").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText(
+                "#!/bin/sh\n" +
+                    "# SpatialStudio-managed: old WSI workaround\n" +
+                    "exec env MESA_VK_WSI_DEBUG=sw /usr/bin/mpv \"\$@\"\n",
+            )
+            setExecutable(true, false)
+        }
+
+        manager.ensureIdentityDefaults(root)
+
+        assertFalse(mpvWrapper.exists())
     }
 
     @Test

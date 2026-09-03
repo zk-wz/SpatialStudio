@@ -52,8 +52,9 @@
   必须逐行压紧后上传。CPU dma-buf 与 wl_shm row order 相同，`import_memory` 的
   y-inverted 标记必须为 false；true 会在 element matrix 中把采样夹到第 0 行，真实
   图片表现为整窗竖条。
-  fence poll 上限 5ms；超时时已有 cache 就丢本帧复用旧 host texture，禁止在
-  compositor/input 共用线程阻塞 100ms 或读取 guest 尚未完成的 buffer。
+  fence poll 上限 5ms；超时必须 hold 该 surface 上一张成功上传，禁止复用这个
+  `wl_buffer` slot 的旧像素（WSI 3–4 缓冲循环，slot cache 会看起来像退帧）。
+  禁止在 compositor/input 共用线程阻塞 100ms 或读取 guest 尚未完成的 buffer。
 - **READBACK 唯一正确时机**：`request_readback` 一次性标志 + render() 内
   finish 之后、swap 之前读回（Android 排队缓冲在两次 commit 间可能是从未
   绘制的零帧——控制路径的"重绘后读"仍会踩空）。读回读的是当前绘制帧。
@@ -63,8 +64,9 @@
   旧 MPV 1920×1080 真实帧在 LINEAR dma-buf 中的行/列哈希均不同，
   surface element 也是全帧，但 host 目视仍为动态竖线；2026-08-28 已修正 L1
   y-inverted 标记并用真实横/竖/全景图片证明默认 L1 与 wl_shm 像素一致，且 padded
-  resize buffer 可继续出图。当前 MPV 默认 L1 视频尚未重跑，因此 MPV 仍暂时在客户
-  侧以 Mesa software WSI 提交 `wl_shm`，不得把 L1 固色通过扩大成复杂内容已通过。
+  resize buffer 可继续出图。2026-09-03 B3110 上 mpv 默认 Turnip dma-buf 已是
+  L1 且 `unique_rows/cols=5×5`，managed sw-WSI 包装器已删；2100×1000@60 仍约
+  22% drop，本地文件继续走 host `:media-bridge`。
   旧 P95 6ms@1080p 因 cache 未刷新复用 buffer 而失真，修复后必须重跑 bench
   才能恢复性能结论。代码保留 L2 分支，能力矩阵驱动。
 - 禁止 PICO/Android Kotlin 依赖；JNI 只经 native-bridge。

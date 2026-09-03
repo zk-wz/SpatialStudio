@@ -238,7 +238,8 @@ class LinuxContainerActivity : ComponentActivity() {
 
     /**
      * Frame-budget tier from the PICO container state:
-     * 2 = focused + staged (60 Hz), 1 = sighted (30 Hz), 0 = hidden.
+     * 2 = focused + onstage (Focused), 1 = sighted (Visible), 0 = hidden.
+     * Sighted stays Visible; the compositor also paces Visible at 16 ms.
      */
     private fun recomputeVisibility(id: WindowId) {
         val state = try {

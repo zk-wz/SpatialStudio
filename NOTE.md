@@ -71,7 +71,7 @@ export LOCAL_PATH='test-cases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
 ./scripts/push-test-case-linux.sh "$LOCAL_PATH"
 export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 ./scripts/launch-guest-app-linux.sh \
-  /usr/local/bin/mpv --player-operation-mode=pseudo-gui -- "$FILE_PATH"
+  /usr/bin/mpv --player-operation-mode=pseudo-gui -- "$FILE_PATH"
 ```
 
 ## 图片查看器

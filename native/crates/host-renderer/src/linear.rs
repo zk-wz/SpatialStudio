@@ -35,8 +35,9 @@ use crate::dmabuf_sync::{DmaBufExportSyncFile, DMA_BUF_IOCTL_EXPORT_SYNC_FILE};
 
 /// Fence wait ceiling for one frame. Rendering and input share the compositor
 /// thread, so a 100 ms wait produced visible UI freezes. Normal same-GPU
-/// fences are already signaled; after 5 ms the caller drops a cached frame
-/// instead of blocking the whole desktop.
+/// fences are already signaled; after 5 ms the caller holds the last
+/// successful upload for this surface instead of blocking the desktop or
+/// re-presenting this swapchain slot's older pixels.
 const FENCE_WAIT_MS: i32 = 5;
 
 /// Product bounds for the L1 mapper (1920x1080 budget headroom).

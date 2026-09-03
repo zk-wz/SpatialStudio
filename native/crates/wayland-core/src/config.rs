@@ -36,7 +36,7 @@ pub struct CompositorConfig {
     #[serde(default = "default_max_windows")]
     pub max_windows: usize,
     /// Frame-callback pacing for Visible (non-focused) windows in ms.
-    /// Focused windows keep 16 ms; Hidden windows hold callbacks.
+    /// Visible matches Focused (16 ms); Hidden windows hold callbacks.
     #[serde(default = "default_visible_pace_ms")]
     pub visible_pace_ms: u64,
 }
@@ -58,5 +58,11 @@ pub fn default_max_windows() -> usize {
 }
 
 pub fn default_visible_pace_ms() -> u64 {
-    32
+    16
+}
+
+#[cfg(test)]
+#[test]
+fn visible_pace_matches_focused() {
+    assert_eq!(default_visible_pace_ms(), 16);
 }

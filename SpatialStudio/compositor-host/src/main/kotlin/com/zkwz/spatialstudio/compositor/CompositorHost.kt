@@ -513,7 +513,7 @@ data class CompositorStartConfig(
     /** Concurrent toplevel cap; above it new windows get xdg close. */
     val maxWindows: Int = 8,
     /** Frame-callback pacing for Visible windows in ms (Focused = 16). */
-    val visiblePaceMs: Long = 32,
+    val visiblePaceMs: Long = 16,
 ) {
     fun toJson(): String {
         val sb = StringBuilder()

@@ -2318,6 +2318,48 @@
 - 本轮未安装或运行 Release。用户需用正式 keystore 构建/换装并跑静态 Release smoke；
   该 smoke 不覆盖实体 B/鼠标侧键或头显画面。
 
+## 2026-09-03 看见即 16 ms / 删除 managed mpv sw-WSI
+
+设备 PB331XPGL6150029G / B3110。同签名覆盖安装 Debug APK
+`081cd4127bef694faa4b2d00056a75f2d65949e2cf7fd9706d7631813d43f9d6`，未
+`--allow-data-reset`。会话 `s-f4ce5902-ea17-4083-9603-1cf5cd291f53`。
+Visible=Focused：`default_visible_pace_ms` 与 JNI `visiblePaceMs` 默认 16；
+`recomputeVisibility` 仍是 Focused=2 / Sighted=1 / Hidden=0，没有把 Sighted
+报成 Focused。安装后 `files/linux/20260815/rootfs/usr/local/bin/mpv` 不存在；
+`~/.config/mpv/mpv.conf` 七键不变，注释改为 guest 无 VAAPI/v4l2/MediaCodec。
+复测 argv0 一律 `/usr/bin/mpv`，夹具
+`/home/spatialdesktop/mpv-opt/2100x1000-{30,60}.mp4`（testsrc2，12 s）。
+
+### 2100×1000@30
+
+| 试验 | 窗口 | drop | max_abs_avsync | desync OSD | `frame_presented.path` | L1 Gate |
+|---|---|---|---|---|---|---|
+| Sighted（mpv + foot 抢焦点） | `win-2dfcffeb-…` vis 2→1，foot vis 2 | eof `frame_drop_count=0`，max/OSD=1 / (30×11.633 s) ≈ **0.29%** | 0.004282 | 无 | mpv **L1 360**；foot L0 11 | `unique_rows=5 unique_columns=5` ×4 |
+| Focused（仅 mpv） | `win-ee8c8246-…` vis 2→1→0（与改前 L0/L1 基线相同） | 0 / (30×11.6 s) = **0%** | 0.002233 | 无 | **L1 361** | 同上 5×5 |
+| decode-only `--vo=null --ao=null --untimed` | 无窗 | — | 0 | — | — | `realtime_s=1.4090` / 12 s ≈ **8.52×** ≥ 4× |
+
+30 fps 达标：Sighted 10 s 内无 desync OSD，drop < 5%，`max_abs_avsync < 0.1`，
+路径 L1 且二维。证据：`tmp/mpv-opt/retest/`（session-output、native JSONL delta、
+`summary.json`）。
+
+### 2100×1000@60 Focused
+
+- 窗口 `win-70af1ad3-…`；`frame_presented.path=L1` 564 帧；L1 Gate 与 PixelCopy
+  PNG `tmp/mpv-opt/retest/focused60/focused60-l1-20260903T131057Z.png` 均为
+  2100×1000、`unique_rows=5 unique_columns=5`（非竖线）。
+- lua `max_frame_drop_count=156`，OSD `Dropped: 158`，`time_pos=11.766667` →
+  **22.1% / 22.4%**（≥ 20% 停改阈值）。eof `frame_drop_count=0` 是 mpv 收尾清零，
+  不以它判通过。
+- `max_abs_avsync=0.010203`，**无** `Audio/Video desynchronisation detected!`。
+  靠丢帧保住 A-V，不是 compositor 跟得上 2100×1000@60。
+
+### 结论 / 停改
+
+guest Wayland（Turnip dma-buf → L1 upload）达不到 2100×1000@60 的像素速率。
+本地文件继续走应用中心 host `:media-bridge` 硬解。本轮不再改 AHB、L2、PRoot、
+autofit、`waylandEnv`、全局 `MESA_VK_WSI_DEBUG=sw`，也不按 `app_id=="mpv"` 分支。
+1080p60 零丢帧仍只承诺 host 媒体窗。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。
