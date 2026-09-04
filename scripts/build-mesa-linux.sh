@@ -10,6 +10,23 @@ asset="$REPO_ROOT/SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst"
 download_file "https://archive.mesa3d.org/mesa-$version.tar.xz" "$tarball" \
     "5296b88a0f1e012e2cb9ada150a2bbadf728ca81e5a4fb2ab43c83a4d2158606"
 
+require_command patch
+require_command tar
+verify_dir="$TMPDIR/mesa-patch-check-$$"
+rm -rf "$verify_dir"
+mkdir -p "$verify_dir"
+mapfile -t mesa_patch_files < <(sed -n 's|^+++ b/||p' "$REPO_ROOT"/upstream/patches/mesa/*.patch | LC_ALL=C sort -u)
+tar_members=()
+for rel in "${mesa_patch_files[@]}"; do
+    tar_members+=("mesa-$version/$rel")
+done
+(( ${#tar_members[@]} > 0 )) || die "Mesa patches list no files"
+tar -xf "$tarball" -C "$verify_dir" "${tar_members[@]}"
+apply_patches_dir "$verify_dir/mesa-$version" "$REPO_ROOT/upstream/patches/mesa"
+apply_patches_dir "$verify_dir/mesa-$version" "$REPO_ROOT/upstream/patches/mesa"
+rm -rf "$verify_dir"
+log "Mesa $version patches apply cleanly"
+
 if [[ ! -f "$artifact" ]]; then
     bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/mesa/build-in-wsl.sh
 fi

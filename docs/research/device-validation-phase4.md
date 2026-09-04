@@ -168,7 +168,9 @@ debug 构建 assert `wsi_common.c:438 get_blit_type: Invalid image type`。
 无条件赋值 `WSI_IMAGE_TYPE_DRM` → `get_blit_type` UNREACHABLE。上游假设
 "Android 没有 wayland WSI"，本工程同时有 KGSL + wayland → 组合破裂。
 
-**修复**（固化于 `scripts/mesa/build-in-wsl.sh`，幂等 sed + meson-log 门）：
+**修复**（当时固化于 `scripts/mesa/build-in-wsl.sh` 幂等 sed + meson-log 门；
+2026-09-04 收口为 `upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch`，
+与 0002 一并由 `scripts/lib/apply-patch.sh` 对锁定 tarball 应用）：
 把该行改为 `system_has_kms_drm = true`，libdrm 重新链入（guest 侧由
 GPU provision 的 libdrm + systemd-libs 包提供 libudev）。产物 ELF 门
 白名单增 `libudev.so.1`；artifact sha256 `ea2141abe0…`（manifest 已更新）。
@@ -191,6 +193,8 @@ frame_readback_hash hash=3300064823994729253 pixel_00=[16,32,48,255] pixel_cente
 
 `3300064823994729253` = 宿主预计算 RGB(16,32,48)+α255 全帧 FNV-1a-64，
 **逐字节一致** → **G3-A 通过**（guest GPU 真实渲染经 L1 呈现在 PICO 窗口）。
+2026-09-04 起 host 内容圆角会把 framebuffer 四角打成透明，全帧 hash 不再等于
+该值；当前 Gate 断言 `pixel_center=[16,32,48,255]` 且 `path=L1`。
 
 ### I.4 关键实现细节（均已落入代码）
 
@@ -360,11 +364,24 @@ egl 受阻探针 100ms 内自退；dual 段两个客户端均退出。
    已显式置 -1；EGLDevice 走 software 记账，Zink 的真实 Vulkan 设备仍由
    Turnip ICD 选择）。
 
-构建/登记：build-in-wsl.sh 幂等 `patch -N` + 两条内容门；manifest.json
-`patches`（sha256 `9c40a89f…`）+ artifactSha256 `e0e1b088c0b1c9ca…56db`；
-`GPU_PROVISION_REV = gpu-rev-3-fdless-kopper`。
+构建/登记：`scripts/lib/apply-patch.sh` 对锁定 tarball 按序应用 0001+0002。
+2026-09-04 按该路径重编，artifactSha256
+`9bbc6e40e50e78960c2fbfb79dbda0fcc1d9f334dd47f2f7b8c0e27869df45c5`，
+`GPU_PROVISION_REV = gpu-rev-4-patch-files`。此前磁盘包 `c92ca1eb…` 与
+manifest 旧值 `e0e1b088…` 已不一致，以本次重编为准。
 
-真机证据（`PB331XPGL6150029G`，smoke-phase4 全量回归下）：
+真机证据（2026-09-04，`PB331XPGL6150029G`，`smoke-device-linux.sh --full --quick` 全绿）：
+
+```text
+vk-probe device=Adreno (TM) 840 driver=turnip Mesa driver driverinfo=Mesa 26.1.6 api=1.4.354
+egl-probe EGL_VENDOR=Mesa Project EGL_VERSION=1.5
+egl-probe GL_VENDOR=Mesa GL_RENDERER=zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP)) GL_VERSION=OpenGL ES 3.2 Mesa 26.1.6
+frame_presented path=L1
+pixel_center=[16,32,48,255] pixel_00=[0,0,0,0]  # 内容圆角切四角
+orient hash=13130542287972177165 pixel_center=[0,0,255,255]
+```
+
+历史真机证据（`PB331XPGL6150029G`，当时 smoke-phase4 全量回归、尚无内容圆角）：
 
 ```text
 egl-probe EGL_VENDOR=Mesa Project EGL_VERSION=1.5

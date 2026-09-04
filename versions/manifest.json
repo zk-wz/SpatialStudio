@@ -103,12 +103,17 @@
       ],
       "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
       "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
-      "artifactSha256": "e0e1b088c0b1c9ca2c13d34f887309fe938f181270da40c1187ea3bce2de56db",
+      "artifactSha256": "9bbc6e40e50e78960c2fbfb79dbda0fcc1d9f334dd47f2f7b8c0e27869df45c5",
       "patches": [
         {
+          "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",
+          "sha256": "10559266f41bbbd9f247dc5a6610117bd9fd7c858a3a8859ec03f77da59e2aa7",
+          "note": "Keep system_has_kms_drm for KGSL-only Turnip + Wayland WSI so wsi_common's DRM image path stays compiled in. meson.build only."
+        },
+        {
           "file": "upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch",
-          "sha256": "9c40a89f6d13ccff96b6099deebe81a37f409c7e63b42e968eb0747642541b6b",
-          "note": "fd-less Zink Kopper entry: Options.Zink enters the swrast/Kopper init; EGLDevice takes the software path when kopper runs without a DRM fd. Two hunks in src/egl/drivers/dri2/platform_wayland.c. (0001 reserved for the system_has_kms_drm sed formalization.)"
+          "sha256": "e749e1652453aa7e6846dbb2c562f0ad26112c8c41bb2ccb6159ee52dbec3340",
+          "note": "fd-less Zink Kopper entry: Options.Zink enters the swrast/Kopper init; EGLDevice takes the software path when kopper runs without a DRM fd. Two hunks in src/egl/drivers/dri2/platform_wayland.c."
         }
       ],
       "guestPrefix": "/opt/spatial-gpu",

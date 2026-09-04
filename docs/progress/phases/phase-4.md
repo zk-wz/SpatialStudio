@@ -39,7 +39,8 @@
 - 输出独立前缀 `/opt/spatial-gpu`（APK asset 交付），不覆盖系统 Mesa；ICD JSON
   + EGL vendor JSON 双分派（无 LD_LIBRARY_PATH）；Mesa 26 glvnd 构建无
   libGLESv2_mesa（GLESv2 走 glvnd dispatcher）。
-- 4.1 关键修复：纯 KGSL 构建必须保留 libdrm（`system_has_kms_drm=true` 补丁 +
+- 4.1 关键修复：纯 KGSL 构建必须保留 libdrm（补丁
+  `upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch` +
   meson-log 门），否则 wsi_common 的 DRM 图像路径被编译掉而 wayland WSI
   仍引用它 → 每个 dmabuf swapchain 创建必崩（device-validation-phase4 §I.2）。
 
@@ -48,7 +49,9 @@
 **结果**（4.1 轮）：guest Turnip 26.1.6 经 KGSL+wayland WSI 创建 LINEAR dmabuf
 swapchain（modifier=0x0，FIFO），host 经 L1 CPU mapper（fence poll +
 DMA_BUF_IOCTL_SYNC + import_memory）上传呈现。solid RGB(16,32,48) 全帧
-readback hash `3300064823994729253` 与宿主预计算值**逐字节一致**；
+readback hash `3300064823994729253` 与宿主预计算值**逐字节一致**
+（当时无内容圆角）。2026-09-04 起内容圆角使 pixel_00 透明，Gate 改断言
+中心像素 RGB(16,32,48)；补丁目录重编后 Debug `--full --quick` 仍为 L1。
 初轮受阻原因（无 dmabuf 全局 + 探针未开
 swapchain/external-memory 扩展 + 帧节流死锁 + Mesa libdrm 缺失）全部修复。
 旧 benchmark 因复用 buffer 未刷新而失真，见 task 7 更正。
@@ -140,8 +143,9 @@ P50=3ms/P95=6ms 没有测到持续上传，撤回 PASS。已改为每次 present
 **G3-B = 通过（Zink Kopper→Turnip WSI→L1）**：launcher env 改
 `MESA_LOADER_DRIVER_OVERRIDE=zink`（Gate 0 负结果暴露两个真实分发缺陷：
 glvnd 只读嵌套 `ICD.library_path`、vendor 库缺 `$ORIGIN` RUNPATH，均已固化
-进 build-in-wsl.sh）；Mesa 补丁 `upstream/patches/mesa/0002-wayland-fdless-
-zink-kopper.patch`（2 hunk：`dri2_initialize_wayland` 的 Options.Zink 分支 +
+进 build-in-wsl.sh）；Mesa 补丁 0001 keep-kms-drm 与
+`upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch`
+（0002 两个 hunk：`dri2_initialize_wayland` 的 Options.Zink 分支 +
 `dri2_setup_device` software 记账）；真机 `GL_RENDERER=zink(Adreno 840
 MESA_TURNIP)`、L1 逐字节 readback `12439611807826952997`、anim avg 4.3-5.4ms、
 CLOSE 一帧收敛、与 vk 并发共存；smoke-phase4 G3-B 段改成功断言全绿。

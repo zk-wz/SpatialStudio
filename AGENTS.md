@@ -172,6 +172,7 @@
 - GPU 是必需主路径。Vulkan 使用 Turnip KGSL，OpenGL 使用 Zink→Turnip；DRM/MSM render node 已被真机 SELinux 拒绝，不设计为主路线。
 - BufferBridge 必须报告实际 L2 dma-buf、L1 GPU copy 或 L0 `wl_shm`，记录 format/modifier/fence/fallback reason；禁止把 GPU readback/CPU 上传标为零拷贝。
 - 软件 renderer 只作诊断/安全模式，不得静默通过 GPU Gate。
+- Guest Mesa 源码改动只经 `upstream/patches/mesa/`，流程以 `upstream/AGENTS.md` 为准。禁止在构建脚本里 sed Mesa 源码。安装后 ICD/EGL JSON 与 `$ORIGIN` RUNPATH 是 reshape，不是补丁。产物变化必须上调 `GPU_PROVISION_REV` 并真机回归。
 - 性能测试必须包括其它 PICO 窗口/高质量虚拟环境共存，不只测空系统单窗口。
 - 默认 1920×1080 的清晰体验优先；动态降分辨率/帧率必须可观测、平滑且有真机体验依据。
 - 静止/遮挡/后台窗口基于 damage、frame callback 和 PICO 生命周期节流。
@@ -216,6 +217,7 @@
 - 命令行管线/smoke 断言约定 → `scripts/AGENTS.md`；
 - X11/Wayland 结论变化 → `docs/research/x11-wayland-compatibility.md`；
 - 每个模块目录必须有 `AGENTS.md`（责任、不得承担、依赖方向、不可回退的真机约定）。保持短，不要复制根文件；模块责任/依赖/测试约定变了就改它。行数不设硬上限。
+- 上游补丁（Smithay/PRoot/Mesa）→ `upstream/AGENTS.md`；Mesa 新增 GPU 补丁的编号、生成、reshape 边界、重编与 `GPU_PROVISION_REV` 以该文件为准。
 - 新的长期协作规则 → 本 `AGENTS.md`。
 
 结束前检查文档之间的版本、状态、路径、G0～G6 和阶段编号一致；用相对链接/路径，不引用已删除 probe 为现存源码。向用户汇报时区分“已验证”“推断”“计划”“未证明”。Debug 测完后按 §1.4 交代 Release 怎么测。

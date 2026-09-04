@@ -39,9 +39,28 @@ from lib.device_common import (
 ACTION = "com.zkwz.spatialstudio.action."
 SERVICE_ACTION = ACTION + "service."
 RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
-VK_HASH = "3300064823994729253"
-ORIENT_HASH = "12731708847954479909"
-ORIENT_PIXEL = '"pixel_00":"Some([0, 0, 255, 255])"'
+# Full-frame hashes from 2026-08 assumed opaque corners. Content rounded
+# corners now punch pixel_00 to transparent, so G3 asserts the interior
+# solid and the orient Gate freezes the post-cutout hash.
+SOLID_PIXEL = '"pixel_center":"Some([16, 32, 48, 255])"'
+ORIENT_HASH = "13130542287972177165"
+ORIENT_PIXEL = '"pixel_center":"Some([0, 0, 255, 255])"'
+
+def gpu_provision_rev() -> str:
+    source = (
+        REPO_ROOT
+        / "SpatialStudio/runtime-supervisor/src/main/kotlin/"
+        "com/zkwz/spatialstudio/supervisor/GuestProvisioner.kt"
+    )
+    match = re.search(
+        r'GPU_PROVISION_REV\s*=\s*"([^"]+)"',
+        source.read_text(encoding="utf-8"),
+    )
+    if not match:
+        raise DeviceError(f"无法读取 GPU_PROVISION_REV：{source}")
+    return match.group(1)
+
+
 SUBSURFACE_PIXEL = '"pixel_overlap":"Some([255, 255, 0, 255])"'
 
 
@@ -212,19 +231,22 @@ class Gate:
             "单 PRoot session 进入 RUNNING",
             bool(running) or '"state":"RUNNING"' in kotlin_log(self.adb),
         )
+        self._stage_gpu_probes(version)
 
         marker = self.adb.shell(
             f"run-as {PACKAGE} cat files/linux/{version}/rootfs/usr/local/share/"
             "spatialdesktop/gpu-provision-v1 2>/dev/null",
             check=False,
         )
-        if "mesa-26.1.6" not in marker:
+        provision_rev = gpu_provision_rev()
+        if provision_rev not in marker:
             self.kotlin.reset()
             self.broadcast("GPU_PROVISION")
             provisioned = self.wait_delta(self.kotlin, r'"target":"gpu-provision"', 180)
+            self.report.note(f"GPU provision：需要 {provision_rev}")
         else:
             provisioned = marker
-            self.report.note("GPU provision：marker 已存在，跳过联网供给")
+            self.report.note(f"GPU provision：marker 已含 {provision_rev}，跳过联网供给")
         mesa = self.adb.shell(
             f"run-as {PACKAGE} ls files/linux/{version}/rootfs/opt/spatial-gpu/lib/"
             "libvulkan_freedreno.so 2>/dev/null",
@@ -243,7 +265,7 @@ class Gate:
                 row for row in native_log(self.adb).splitlines() if window_id in row
             )
             self.report.item(f"{label} L1 路径", '"path":"L1"' in window_log)
-            self.report.item(f"{label} 确定性像素 hash", VK_HASH in line, line[-180:])
+            self.report.item(f"{label} 确定性中心像素", SOLID_PIXEL in line, line[-180:])
             output = session_output(self.adb)
             if probe == "vk":
                 self.report.item("Vulkan 使用 Turnip", "turnip" in output)
@@ -251,19 +273,27 @@ class Gate:
                 self.report.item("EGL 使用 Mesa/Zink", "Mesa" in output and "zink" in output)
             self.close(window_id)
 
-    def _stage_window_probe(self, version: str) -> None:
-        host = REPO_ROOT / "SpatialStudio/app/build/nativeBinaries/arm64-v8a/guest-window-probe"
+    def _stage_guest_binary(self, version: str, host: Path, name: str) -> None:
         if not host.is_file():
             raise DeviceError(f"缺少 {host}；请先运行 scripts/build-linux.sh")
-        remote = "/data/local/tmp/guest-window-probe"
+        remote = f"/data/local/tmp/{name}"
         self.adb.text(["push", str(host), remote], timeout=120)
         command = (
             f"run-as {PACKAGE} sh -c 'cp {remote} "
-            f"files/linux/{version}/rootfs/usr/local/bin/guest-window-probe && "
-            f"chmod 755 files/linux/{version}/rootfs/usr/local/bin/guest-window-probe'"
+            f"files/linux/{version}/rootfs/usr/local/bin/{name} && "
+            f"chmod 755 files/linux/{version}/rootfs/usr/local/bin/{name}'"
         )
         self.adb.shell(command)
         self.adb.shell(f"rm -f {remote}", check=False)
+
+    def _stage_window_probe(self, version: str) -> None:
+        host = REPO_ROOT / "SpatialStudio/app/build/nativeBinaries/arm64-v8a/guest-window-probe"
+        self._stage_guest_binary(version, host, "guest-window-probe")
+
+    def _stage_gpu_probes(self, version: str) -> None:
+        probes = REPO_ROOT / "tools/gpu-probes"
+        self._stage_guest_binary(version, probes / "guest-vk-probe", "guest-vk-probe")
+        self._stage_guest_binary(version, probes / "guest-egl-probe", "guest-egl-probe")
 
     def launch_window_probe(self, mode: str) -> list[str]:
         binary = "/usr/local/bin/guest-window-probe"
@@ -422,8 +452,9 @@ class Gate:
             if len(ids) < 2:
                 loop_ok = False
                 break
-            for window_id in ids:
-                loop_ok = self.close(window_id) and loop_ok
+            # One client, two toplevels: closing the first window tears down
+            # the shared guest process. A second close has nothing to escalate.
+            loop_ok = self.close(ids[0]) and loop_ok
         self.report.item(f"多窗口开闭循环 ×{loop_count}", loop_ok)
 
 

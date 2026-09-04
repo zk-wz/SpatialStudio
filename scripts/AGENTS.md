@@ -122,8 +122,10 @@
 ## 不可回退的真机事实
 
 - G3-A Vulkan/Turnip 与 G3-B EGL/Zink 走 L1；L2 dma-buf 在当前固件关闭。
-- 默认 Linux buffer 为 1920×1080；确定性 solid readback hash 为
-  `3300064823994729253`，方向探针 hash 为 `12731708847954479909`。
+- 默认 Linux buffer 为 1920×1080。内容圆角会把 framebuffer 四角打成透明，
+  G3 固色断言中心像素 RGB(16,32,48)，不再使用旧全帧 hash
+  `3300064823994729253`。方向探针 hash 为 `13130542287972177165`
+  （pixel_00 透明，pixel_center 为蓝）。
 - popup 合成保持 top-first；多顶层共享同一 client 故障域，关闭状态机必须覆盖正常关闭
   和 stubborn client 的 `client_disconnect → term_sent`。
 - 正式 HEVC 播放器使用 QTI Codec2 + Android audio；guest mpv L0 只作兼容/诊断路径，
@@ -135,3 +137,13 @@
 - Android 模块单测走 `testDebugUnitTest`，纯 JVM 模块走 `test`。
 - `set -o pipefail` 下不要以 `producer | grep -q` 做 ELF Gate，避免 SIGPIPE 假失败。
 - cargo-ndk 4.x 平台参数是大写 `-P`。
+- Mesa GPU 源码补丁只在 `upstream/patches/mesa/`，新增流程见 `upstream/AGENTS.md`。
+  `build-mesa-linux.sh` 对锁定 tarball 做 apply 门（含幂等再打）；
+  `scripts/mesa/build-in-wsl.sh` 每次从 tarball 解开后用同一
+  `lib/apply-patch.sh` 按文件名排序应用。禁止在构建脚本里 sed Mesa 源码，
+  禁止用 grep 补丁正文当“已应用”门。ICD/EGL JSON 与 `$ORIGIN` RUNPATH 属于
+  安装后 `reshape_mesa_prefix`，不是补丁。
+- 新 Mesa 补丁落地后必须删掉已有 `downloads/mesa-artifacts/gpu-mesa.tar.zst`
+  再跑 `scripts/build-mesa-linux.sh`（artifact 已存在时脚本跳过重编），更新
+  manifest 的 patch/artifact sha256，并上调 `GPU_PROVISION_REV`。未重编、未上机
+  不得把新补丁写成已验证。

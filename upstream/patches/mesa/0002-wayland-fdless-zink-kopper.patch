@@ -1,12 +1,13 @@
---- mesa-0002-base/mesa-26.1.6/src/egl/drivers/dri2/platform_wayland.c	2026-07-30 01:31:27.000000000 +0800
-+++ mesa-0002-mod/src/egl/drivers/dri2/platform_wayland.c	2026-08-16 11:40:15.961748318 +0800
+diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
+--- a/src/egl/drivers/dri2/platform_wayland.c
++++ b/src/egl/drivers/dri2/platform_wayland.c
 @@ -3241,13 +3241,19 @@
     dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
     dri2_detect_swrast_kopper(disp);
  
 +   /* fd-less Kopper has no DRM render node: the EGLDevice bookkeeping must
 +    * take the software path (fd_render_gpu stays -1 from display create).
-+    * Zink's actual Vulkan device is still selected by the Turnip ICD. */
++    * Zink's actual Vulkan device is still selected by the ICD. */
 +   const bool fdless_kopper = dri2_dpy->kopper && dri2_dpy->fd_render_gpu < 0;
 +
     dri2_dpy->loader_extensions = dri2_dpy->kopper ? kopper_loader_extensions
@@ -21,14 +22,13 @@
        _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
        goto cleanup;
     }
-@@ -3282,7 +3288,10 @@
+@@ -3282,7 +3288,9 @@
  EGLBoolean
  dri2_initialize_wayland(_EGLDisplay *disp)
  {
 -   if (disp->Options.ForceSoftware)
-+   /* SpatialDesktop: zink enters the swrast/Kopper path when the
-+    * KGSL-only stack has no DRM fd (fd-less Zink Kopper, see
-+    * upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch). */
++   /* Zink has no DRM render-node fd on KGSL-only stacks. Enter the
++    * Kopper/swrast init; the Vulkan device is still chosen by the ICD. */
 +   if (disp->Options.Zink || disp->Options.ForceSoftware)
        return dri2_initialize_wayland_swrast(disp);
     else

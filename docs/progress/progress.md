@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-09-03
+> 更新时间：2026-09-04
 
 - 当前阶段：**Phase 6 host 视频播放器产品化与剩余体验 Gate**。正式
   `:media-bridge` 已接入应用中心和独立 PICO WindowContainer：从 app-private
@@ -41,6 +41,28 @@
    实体点击，再在窗口保持 PICO 可见/聚焦时补最终 APK 的 1000×1500 reflow 与较长办公 soak。
 
 ## 近期决策
+
+- **GPU 补丁后续流程写入约定（2026-09-04）**：原先只写了补丁目录和禁止 sed。
+  新增 Mesa 补丁的编号、vanilla tarball、reshape 边界、重编、
+  `GPU_PROVISION_REV` 与真机回归现以 `upstream/AGENTS.md` 为准；根
+  `AGENTS.md` §7 与 `scripts/AGENTS.md` 指向该流程。
+
+- **Mesa 0001/0002 补丁路径真机闭合（2026-09-04）**：按锁定 tarball +
+  `apply-patch.sh` 重编 Mesa 26.1.6，artifact sha256 `9bbc6e40…45c5`，
+  `GPU_PROVISION_REV = gpu-rev-4-patch-files`。B3110 Debug
+  `smoke-device-linux.sh --full --quick` 全绿：G3-A Turnip L1、G3-B Zink L1、
+  中心像素 RGB(16,32,48)。内容圆角把 framebuffer 四角打成透明，旧全帧 hash
+  `3300064823994729253` 不再适用；方向探针改冻 `13130542287972177165`。
+  Release 未跑。
+
+- **Mesa GPU 补丁收口为 0001/0002（2026-09-04）**：原先只有
+  `0002-wayland-fdless-zink-kopper.patch`；`system_has_kms_drm=true` 写在
+  `build-in-wsl.sh` 的 sed 里，并和 0002 的内容 grep、ICD/EGL JSON、RUNPATH
+  缠在一起。现拆成 `0001-keep-kms-drm-for-kgsl-wayland-wsi.patch` + 规范化
+  0002（标准 `-p1` 路径、去掉源码里的项目路径注释），由
+  `scripts/lib/apply-patch.sh` 对锁定 tarball 统一应用。Smithay/PRoot 去掉
+  重复的 `apply_patch_once`。安装后 reshape 仍不是源码补丁。
+  `VK_KHR_display` 候选 0003 仍未入库。
 
 - **L1 fence 超时 hold 上一张成功画面，不复用 wl_buffer slot（2026-09-03）**：
   `wait_fence` 5 ms 未就绪时，旧逻辑返回该 `wl_buffer` 对象上次上传的 GLES
@@ -360,4 +382,4 @@
   证据见 `device-validation-phase2.md` §15。
 
 - **G5 popup 合成（2026-08-17）**：`draw_render_elements` top-first。
-- Mesa 26.1.6 + fd-less Kopper 补丁 0002；发布路径 L1。
+- Mesa 26.1.6 + 补丁 0001（KGSL+Wayland 保留 libdrm）/ 0002（fd-less Kopper）；发布路径 L1。

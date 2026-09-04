@@ -9,6 +9,8 @@
 set -euo pipefail
 
 REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+# shellcheck source=../lib/apply-patch.sh
+source "$REPO/scripts/lib/apply-patch.sh"
 MESA_VERSION="26.1.6"
 MESA_SHA256="5296b88a0f1e012e2cb9ada150a2bbadf728ca81e5a4fb2ab43c83a4d2158606"
 
@@ -124,35 +126,10 @@ fi
 
 # --- build configuration -----------------------------------------------------
 mkdir -p "$BUILD_ROOT"
-if [[ ! -d "$MESA_SRC" ]]; then
-  tar -xf "$TARBALL" -C "$BUILD_ROOT"
-fi
-# Phase 4.1 patch (idempotent; re-applied on reused trees too): a pure-KGSL
-# Turnip build forces system_has_kms_drm=false ("libdrm compatibility
-# hazard" for Android), which compiles the wsi_common DRM image path OUT -
-# but wsi_common_wayland still assigns WSI_IMAGE_TYPE_DRM, so every native
-# dmabuf swapchain dies in get_blit_type() UNREACHABLE (device-verified:
-# SIGBUS PC=0x1 / debug-build assert). Our guest ships libdrm.so.2
-# (GPU provision recipe), so keep libdrm linked. Upstream assumption is
-# "Android has no wayland WSI"; this build has both KGSL and wayland.
-sed -i 's/^    system_has_kms_drm = false$/    system_has_kms_drm = true # SpatialDesktop: KGSL Turnip + wayland WSI needs libdrm (wsi_common DRM image path)/' \
-  "$MESA_SRC/meson.build"
-# Phase 4.2 patch (idempotent, same reused-tree rule): fd-less Zink Kopper
-# entry. Options.Zink (MESA_LOADER_DRIVER_OVERRIDE=zink) must enter the
-# swrast/Kopper init instead of demanding a DRM fd; the EGLDevice bookkeeping
-# takes the software path when kopper runs fd-less. Verified against locked
-# Mesa 26.1.6 source; two hunks in platform_wayland.c.
-if patch -p1 -d "$MESA_SRC" --dry-run -N -s -r /dev/null < "$REPO/upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch" 2>/dev/null; then
-  patch -p1 -d "$MESA_SRC" -N -s -r /dev/null < "$REPO/upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch"
-fi
-grep -q 'disp->Options.Zink || disp->Options.ForceSoftware' "$MESA_SRC/src/egl/drivers/dri2/platform_wayland.c" || {
-  echo "FATAL: fd-less kopper entry patch not applied" >&2
-  exit 5
-}
-grep -q 'const bool fdless_kopper = dri2_dpy->kopper && dri2_dpy->fd_render_gpu < 0;' "$MESA_SRC/src/egl/drivers/dri2/platform_wayland.c" || {
-  echo "FATAL: fd-less kopper EGLDevice patch not applied" >&2
-  exit 5
-}
+# Always start from the locked tarball so the patch directory is the only delta.
+rm -rf "$MESA_SRC"
+tar -xf "$TARBALL" -C "$BUILD_ROOT"
+apply_patches_dir "$MESA_SRC" "$REPO/upstream/patches/mesa"
 
 MESON_OPTS=(
   -Dplatforms=wayland
@@ -224,83 +201,82 @@ if [[ -f "$MESA_BUILD/build.ninja" ]]; then
 fi
 meson setup "$MESA_BUILD" "$MESA_SRC" "${MESON_SETUP_EXTRA[@]}" "${RECONF[@]}" "${MESON_OPTS[@]}"
 ninja -C "$MESA_BUILD"
-# Phase 4.1 gate: the KGSL+wayland WSI path REQUIRES libdrm (see the sed
-# patch above). A build that silently dropped it produces a driver that
-# crashes every dmabuf swapchain creation on device.
+# 0001 keeps libdrm for KGSL+wayland WSI. A build that silently dropped it
+# produces a driver that crashes every dmabuf swapchain creation on device.
 grep -qE "(Run-time )?[Dd]ependency libdrm.*found: YES" "$MESA_BUILD/meson-logs/meson-log.txt" || {
   echo "FATAL: libdrm not found - KGSL Turnip WSI would be broken" >&2
   exit 4
 }
 # --- stage + reshape ---------------------------------------------------------
+# Packaging is not a Mesa source patch: glvnd/Vulkan JSON and RUNPATH are
+# rewritten on the installed prefix after meson install.
+rewrite_loader_json() {
+  local src="$1"
+  local dst="$2"
+  local lib_path="$3"
+  [[ -f "$src" ]] || { echo "FATAL: loader JSON missing: $src" >&2; exit 3; }
+  cp "$src" "$dst"
+  rm -f "$src"
+  python3 - "$dst" "$lib_path" <<'EOF'
+import json, sys
+path, lib = sys.argv[1], sys.argv[2]
+data = json.load(open(path))
+data["library_path"] = lib
+icd = data.get("ICD")
+if isinstance(icd, dict):
+    icd["library_path"] = lib
+json.dump(data, open(path, "w"), indent=2)
+loaded = json.load(open(path))
+assert loaded.get("library_path") == lib, "top-level loader path"
+assert isinstance(loaded.get("ICD"), dict) and loaded["ICD"].get("library_path") == lib, "nested loader path"
+EOF
+}
+
+reshape_mesa_prefix() {
+  local prefix="$1"
+  local f
+  # Product set (Mesa 26 + glvnd): libEGL_mesa carries the GLESv2 dispatch too -
+  # there is NO libGLESv2_mesa.so in a glvnd build; the guest's glvnd
+  # libGLESv2.so.2 dispatcher routes to the EGL vendor.
+  for f in \
+    "$prefix/lib/libvulkan_freedreno.so" \
+    "$prefix/lib/libEGL_mesa.so"; do
+    [[ -f "$f" ]] || { echo "FATAL: missing build product: $f" >&2; exit 3; }
+  done
+  compgen -G "$prefix/lib/libgallium*.so" > /dev/null || {
+    echo "FATAL: libgallium missing in $prefix/lib" >&2
+    exit 3
+  }
+  # glvnd EGL dlopens libEGL_mesa by absolute path but does NOT prepend the
+  # library's own dir to the search path (unlike the Vulkan loader): without
+  # an $ORIGIN RUNPATH the co-located libgallium is unresolvable and the
+  # vendor load fails silently (device-verified, Gate 0 round). meson install
+  # strips build-tree rpaths, so set RUNPATH after install. The Vulkan ICD is
+  # left untouched (its loader resolves co-located deps; G3-A verified).
+  patchelf --set-rpath '$ORIGIN' "$prefix/lib/libEGL_mesa.so"
+  readelf -d "$prefix/lib/libEGL_mesa.so" | grep -q 'Library runpath: \[\$ORIGIN\]' || {
+    echo "FATAL: libEGL_mesa RUNPATH is not \$ORIGIN" >&2
+    exit 6
+  }
+
+  local icd_src icd_dst egl_src egl_dst
+  # meson names the ICD after the cpu: freedreno_icd.armv8-a.json
+  icd_src=$(compgen -G "$prefix/share/vulkan/icd.d/freedreno_icd.*.json" | head -1)
+  icd_dst="$prefix/share/vulkan/icd.d/spatial_freedreno.json"
+  [[ -n "$icd_src" ]] || { echo "FATAL: ICD manifest missing" >&2; exit 3; }
+  rewrite_loader_json "$icd_src" "$icd_dst" '../../../lib/libvulkan_freedreno.so'
+
+  # libglvnd LoadVendorFromConfigFile reads ICD.library_path ONLY; a nested
+  # meson default of libEGL_mesa.so.0 dlopens the guest system Mesa.
+  egl_src="$prefix/share/glvnd/egl_vendor.d/50_mesa.json"
+  egl_dst="$prefix/share/glvnd/egl_vendor.d/50_spatial.json"
+  rewrite_loader_json "$egl_src" "$egl_dst" '../../../lib/libEGL_mesa.so'
+}
+
 rm -rf "$STAGE"
 DESTDIR="$STAGE" meson install -C "$MESA_BUILD"
 PREFIX="$STAGE/usr/local"
-
-# Product set (Mesa 26 + glvnd): libEGL_mesa carries the GLESv2 dispatch too -
-# there is NO libGLESv2_mesa.so in a glvnd build; the guest's glvnd
-# libGLESv2.so.2 dispatcher routes to the EGL vendor.
-for f in \
-  "$PREFIX/lib/libvulkan_freedreno.so" \
-  "$PREFIX/lib/libEGL_mesa.so"; do
-  [[ -f "$f" ]] || { echo "FATAL: missing build product: $f" >&2; exit 3; }
-done
-compgen -G "$PREFIX/lib/libgallium*.so" > /dev/null || {
-  echo "FATAL: libgallium missing in $PREFIX/lib" >&2; exit 3
-}
-# glvnd EGL dlopens libEGL_mesa by absolute path but does NOT prepend the
-# library's own dir to the search path (unlike the Vulkan loader): without
-# an $ORIGIN RUNPATH the co-located libgallium is unresolvable and the
-# vendor load fails silently (device-verified, Gate 0 round). meson install
-# strips build-tree rpaths, so patch the RUNPATH after install. The Vulkan
-# ICD is left untouched (its loader resolves co-located deps; G3-A verified).
-patchelf --set-rpath '$ORIGIN' "$PREFIX/lib/libEGL_mesa.so"
-readelf -d "$PREFIX/lib/libEGL_mesa.so" | grep -q 'Library runpath: \[\$ORIGIN\]' || {
-  echo "FATAL: libEGL_mesa RUNPATH is not \$ORIGIN" >&2
-  exit 6
-}
-
-# ICD json: single manifest, loader-dispatched; relative library_path.
-# (meson names it after the cpu: freedreno_icd.armv8-a.json)
-ICD_SRC=$(compgen -G "$PREFIX/share/vulkan/icd.d/freedreno_icd.*.json" | head -1)
-ICD_DST="$PREFIX/share/vulkan/icd.d/spatial_freedreno.json"
-[[ -n "$ICD_SRC" ]] || { echo "FATAL: ICD manifest missing" >&2; exit 3; }
-cp "$ICD_SRC" "$ICD_DST"
-rm "$ICD_SRC"
-python3 - "$ICD_DST" <<'EOF'
-import json, sys
-p = sys.argv[1]
-d = json.load(open(p))
-d['library_path'] = '../../../lib/libvulkan_freedreno.so'
-# the loader prefers the top-level key, but keep the nested entry consistent
-if 'ICD' in d and isinstance(d['ICD'], dict):
-    d['ICD']['library_path'] = '../../../lib/libvulkan_freedreno.so'
-json.dump(d, open(p, 'w'), indent=2)
-EOF
-
-# EGL vendor json: same relative-path dispatch through glvnd. libglvnd's
-# LoadVendorFromConfigFile reads ICD.library_path ONLY (libeglvendor.c, the
-# top-level key is a Vulkan-ICD convention): the nested entry must also be
-# the prefix-relative path, or dlopen falls back to the guest's system
-# /usr/lib/libEGL_mesa.so.0 (device-verified dispatch bug, Gate 0 round).
-EGL_SRC="$PREFIX/share/glvnd/egl_vendor.d/50_mesa.json"
-EGL_DST="$PREFIX/share/glvnd/egl_vendor.d/50_spatial.json"
-[[ -f "$EGL_SRC" ]] || { echo "FATAL: EGL vendor manifest missing: $EGL_SRC" >&2; exit 3; }
-cp "$EGL_SRC" "$EGL_DST"
-rm "$EGL_SRC"
-python3 - "$EGL_DST" <<'EOF'
-import json, sys
-p = sys.argv[1]
-d = json.load(open(p))
-d['library_path'] = '../../../lib/libEGL_mesa.so'
-if 'ICD' in d and isinstance(d['ICD'], dict):
-    d['ICD']['library_path'] = '../../../lib/libEGL_mesa.so'
-json.dump(d, open(p, 'w'), indent=2)
-EOF
-python3 - "$EGL_DST" <<'EOF'
-import json, sys
-d = json.load(open(sys.argv[1]))
-assert d.get('ICD', {}).get('library_path') == '../../../lib/libEGL_mesa.so', 'nested EGL vendor path'
-EOF
+reshape_mesa_prefix "$PREFIX"
 
 mkdir -p "$OUT_DIR"
 tar --zstd -cf "$OUT_TAR" -C "$PREFIX" .

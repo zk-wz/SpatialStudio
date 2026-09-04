@@ -339,9 +339,11 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
         let key = buffer.id();
         let cached = self.cache.get(&key);
         let surface_key = l1_surface_key(surface);
-        let last_good = surface_key.and_then(|k| self.cache.last_good(k)).filter(|tex| {
-            tex.size().w == layout.width as i32 && tex.size().h == layout.height as i32
-        });
+        let last_good = surface_key
+            .and_then(|k| self.cache.last_good(k))
+            .filter(|tex| {
+                tex.size().w == layout.width as i32 && tex.size().h == layout.height as i32
+            });
         // bounded fence wait (never hang the compositor on a stuck guest)
         if !linear::wait_fence(dmabuf) {
             // Do not read a buffer the guest is still rendering into. Hold the
@@ -536,9 +538,7 @@ pub fn toplevel_buffer_path(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        l1_on_fence_timeout, popup_surface_offset, rounded_corner_cutouts, L1FenceMiss,
-    };
+    use super::{l1_on_fence_timeout, popup_surface_offset, rounded_corner_cutouts, L1FenceMiss};
     use smithay::utils::{Logical, Point};
 
     #[test]

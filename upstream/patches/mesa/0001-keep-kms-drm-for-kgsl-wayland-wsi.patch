@@ -1,0 +1,15 @@
+diff --git a/meson.build b/meson.build
+--- a/meson.build
++++ b/meson.build
+@@ -328,7 +328,10 @@
+   else
+     # If DRM support isn't needed, we can get rid of it since linking
+     # to libdrm can be a potential compatibility hazard.
+-    system_has_kms_drm = false
++    # Keep KMS/DRM anyway: Wayland WSI assigns WSI_IMAGE_TYPE_DRM, so
++    # compiling that path out makes native dmabuf swapchains die in
++    # get_blit_type(). KGSL-only Turnip still needs libdrm for WSI.
++    system_has_kms_drm = true
+   endif
+ endif
+ 

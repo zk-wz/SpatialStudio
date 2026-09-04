@@ -13,7 +13,8 @@
 
 `sync-submodules.sh` 会初始化 submodule、checkout 锁定 commit，并对 Smithay 应用
 `patches/smithay/0001-0003`。补丁留在工作区，**不要**提交进 submodule。PRoot
-补丁由 `scripts/build-proot-linux.sh` 幂等应用。
+补丁由 `scripts/build-proot-linux.sh` 幂等应用。Smithay / PRoot / Mesa 都走
+`scripts/lib/apply-patch.sh`。
 
 - **编译必需**
   - `smithay/`：`native/Cargo.toml` `[patch.crates-io]` 路径依赖。没有 checkout 编不出 compositor。
@@ -21,16 +22,64 @@
   - `talloc-2.4.3/`：脚本下载 tarball（不是 submodule）。
 - **构建缓存**：`build/`（PRoot 中间产物，gitignored）。
 - **不是产品编译输入**：`foot-1.27.0/`；产品 foot 来自 guest-base overlay。
-- Mesa 源码在 `downloads/mesa/`（由 `scripts/build-mesa-linux.sh` 获取）；补丁在 `patches/mesa/`。
+- Mesa 源码在 `downloads/mesa/`（由 `scripts/build-mesa-linux.sh` 获取）；补丁在
+  `patches/mesa/`。构建每次从锁定 tarball 解开再统一应用，细节见下方「Mesa GPU 补丁」。
 
 ## 约定
 - 上游改动先在 submodule 工作区验证，再生成可独立应用的 `.patch`；禁止只改克隆而不更新 `patches/`。
-- 升级上游：在 submodule 里 checkout 新 commit，父仓库记录 gitlink，重跑构建与真机回归。
+- Mesa 是锁定 tarball，不是 submodule。新 GPU 源码改动必须先落 `patches/mesa/000N-*.patch`，再改构建脚本。
+- 升级 submodule：checkout 新 commit，父仓库记录 gitlink，重跑构建与真机回归。升级 Mesa：先改 `versions/manifest.json` 的 URL/版本/tarball sha256，再对**新** vanilla tarball 重放或重做 `patches/mesa/`。
 - PRoot 补丁顺序：0001 process_vm、0002 外部优化参数、0003 Android string 声明、0004 shmem API 声明。
+- Mesa 已入库补丁：0001 keep-kms-drm、0002 fd-less Zink Kopper。`VK_KHR_display` 候选仍未入库；需要时按下方流程新增 0003，不要写进构建脚本。
+
+## Mesa GPU 补丁
+
+Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补丁清单以
+`versions/manifest.json` 的 `mesa` 为准。应用入口是 `scripts/lib/apply-patch.sh`
+（`apply_patches_dir` 按 `LC_ALL=C sort` 顺序、`-p1`、可幂等再打）。
+
+### 是源码补丁 / 不是源码补丁
+
+**是**：对 Mesa 源码（`meson.build`、`src/**`）的行为改动，必须落成
+`upstream/patches/mesa/000N-short-name.patch`。
+
+**不是**（不要做成 `.patch`）：
+
+- 安装后 ICD/EGL JSON 改写、`libEGL_mesa` 的 `$ORIGIN` RUNPATH
+  （`scripts/mesa/build-in-wsl.sh` 的 `reshape_mesa_prefix`）；
+- meson 选项（记在 manifest `mesonOptions` 与 `build-in-wsl.sh`）；
+- guest 环境变量（`GuestAppLauncher`：`MESA_LOADER_DRIVER_OVERRIDE=zink`、
+  `VK_DRIVER_FILES` 等）；
+- host compositor / BufferBridge / renderer。
+
+### 新增一块补丁
+
+1. 从锁定 tarball 解开**干净**树再改。不要在已打过补丁的
+   `/opt/sd-build/mesa-*` 上继续叠改。
+2. 生成标准 `-p1` unified diff，路径相对 Mesa 源码根（`a/meson.build`，不是
+   `a/mesa-26.1.6/meson.build`，也不是项目内绝对路径）。
+3. 文件名 `000N-short-kebab.patch`，N 为目录内下一个序号。一个补丁只做一件事。
+4. 补丁里的注释只写技术原因；禁止项目路径、工单号、`SpatialDesktop` 字样。
+5. 对干净树调用 `apply_patches_dir` 两次，确认可打且可再打。`build-mesa-linux.sh`
+   在重编前会做同样的 apply 门。
+6. 登记 `versions/manifest.json` `mesa.patches[]`：`file`、sha256、`note`。
+7. 删除已有 `downloads/mesa-artifacts/gpu-mesa.tar.zst` 后再跑
+   `scripts/build-mesa-linux.sh`。脚本在 artifact 已存在时**跳过重编**。
+8. 更新 `mesa.artifactSha256`；上调 `GuestProvisioner.GPU_PROVISION_REV`
+   （marker 不含新 rev 时 guest 仍用旧 `/opt/spatial-gpu`）。
+9. Debug 真机 `scripts/smoke-device-linux.sh --full --quick`，写回
+   `docs/research/device-validation-phase4.md`。未重编、未上机不得把新补丁写成已验证。
+
+### 禁止
+
+- 在 `build-in-wsl.sh` 或其它脚本里 `sed` Mesa 源码；
+- 用 grep 补丁正文当“是否已应用”的门；
+- 只改构建树 / 脏源码树而不更新 `patches/mesa/`；
+- 把 JSON/RUNPATH 写进 `.patch`。
 
 ## 当前上游
 - `proot/`：termux/proot v5.1.107.90，commit `894e5789`，GPL-2.0。
 - `libandroid-shmem/`：termux/libandroid-shmem v0.7，commit `7f0bd7e2`，BSD-3-Clause。
 - `talloc-2.4.3/`：Samba talloc 2.4.3，GPL-3.0。
 - `smithay/`：Smithay v0.7.0，commit `a166cf4c`，MIT；补丁 0001–0003。
-- 完整 URL、SHA-256 以 `versions/manifest.json` 为准。
+- Mesa 26.1.6：补丁 0001–0002；完整 URL、SHA-256 以 `versions/manifest.json` 为准。

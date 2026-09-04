@@ -102,3 +102,5 @@ ndk_bin() {
     [[ -x "$path" ]] || die "NDK tool missing: $path"
     printf '%s\n' "$path"
 }
+
+source "$SCRIPT_LIB_DIR/apply-patch.sh"

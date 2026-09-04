@@ -39,18 +39,7 @@ if [[ ! -f "$proot_src/src/GNUmakefile" || ! -f "$shmem_src/shmem.c" ]]; then
     bash "$REPO_ROOT/scripts/sync-submodules.sh"
 fi
 
-apply_patch_once() {
-    local repo="$1"
-    local patch="$2"
-    if git -C "$repo" apply --check --reverse "$patch" >/dev/null 2>&1; then
-        return 0
-    fi
-    git -C "$repo" apply --check "$patch"
-    git -C "$repo" apply "$patch"
-}
-for patch in "$REPO_ROOT"/upstream/patches/proot/*.patch; do
-    apply_patch_once "$proot_src" "$patch"
-done
+apply_patches_dir "$proot_src" "$REPO_ROOT/upstream/patches/proot"
 
 talloc_tgz="$DOWNLOADS_DIR/talloc/talloc-2.4.3.tar.gz"
 download_file "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz" "$talloc_tgz" \

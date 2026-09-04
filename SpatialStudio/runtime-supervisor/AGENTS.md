@@ -62,6 +62,9 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
   跑 `pacman-key --init/--populate`（认 pubring 文件，不只认 gnupg 目录；秒级、无
   `-Syu`；失败不把 foot provision 标 Failed）。GPU 在线 loader 包仍独立。
 - 前置：`/etc/mtab` 静态文件。SigLevel 保持 Required DatabaseOptional。
+- **GPU_PROVISION_REV**：Mesa artifact 或 GPU provision 配方变化必须上调
+  `GuestProvisioner.GPU_PROVISION_REV`，否则 marker 命中后 guest 仍用旧
+  `/opt/spatial-gpu`。Mesa 源码补丁流程见 `upstream/AGENTS.md`。
 - **镜像列表单一事实**：`GuestProvisioner.ensureMirrorlist()`（大陆三源优先 + 台湾回退，
   配方见 device-validation §14.6）必须与 :rootfs-manager post-extract mirrorlist
   保持一致；改镜像两处同改。

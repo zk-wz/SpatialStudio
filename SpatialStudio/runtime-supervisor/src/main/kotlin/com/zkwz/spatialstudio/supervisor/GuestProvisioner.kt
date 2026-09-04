@@ -368,6 +368,6 @@ class GuestProvisioner(
 
     companion object {
         /** Bump when the Mesa artifact changes: forces guest re-provision. */
-        private const val GPU_PROVISION_REV = "gpu-rev-3-fdless-kopper"
+        private const val GPU_PROVISION_REV = "gpu-rev-4-patch-files"
     }
 }
