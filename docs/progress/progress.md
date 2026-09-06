@@ -2,9 +2,12 @@
 
 > 更新时间：2026-09-06
 
-> 本轮按用户要求收口暂停，后续另行继续。交接见
+> 本轮 Mesa 26.2.2 驱动更新及 Debug G3/G5 回归已完成；通用呈现重构另行推进。交接见
 > [视频与通用呈现性能 handoff](../handoff/phase6-video-performance-20260906.md)。
-> Phase 6 整体及办公共存 1440p60 性能 Gate **未完成**，不自动继续真机实验。
+> Phase 6 整体及办公共存 1440p60 性能 Gate **未完成**；驱动升级不等于性能 Gate 通过。
+> 自主 ADB 新旧版六轮/18 样本已完成：身份和双向原位供给已证，动画无稳定提升，
+> 视频收益不一致；两版 fence hold 与 MPV 强制退出仍在。详见 Phase 4 §P，
+> 此次定位为维护性升级，不称为 Adreno 840 性能优化完成。
 
 - 当前阶段：**Phase 6 通用呈现性能复核与 Host 视频剩余 Gate**。用户明确优先所有
   Linux 应用共享的优化，目标提高到 2560×1440@60 与放大窗口。当前通用 callback
@@ -28,7 +31,7 @@
    提交队列、frame permission 与实际消费时序。EGL 时间戳探针能取得 queue/render/latch，
    但本次 PICO Surface 的 display-present 值为 INVALID，不能据扩展名宣称已获得
    `wp_presentation` 的真实显示反馈。继续验证通用协议/合成成本，Host-owned buffer
-   PoC 独立排期；不优先更换 Mesa，也不靠 mpv 参数掩盖系统缺口。
+   PoC 独立排期；本轮按用户要求独立升级 Mesa，不以升级或 mpv 参数替代系统缺口修复。
    用户已确认办公串流共存正是目标工作负载，后半低帧率不能作为需排除的干扰。
    已补办公共存基线、L1 微秒计时和原始空间/Android 焦点日志；pre-commit GPU blocker
    消除 hold 但未改善吞吐，已撤回。用户第二轮不重启主软件的 1440p60 体验较流畅，
@@ -59,6 +62,13 @@
    实体点击，再在窗口保持 PICO 可见/聚焦时补最终 APK 的 1000×1500 reflow 与较长办公 soak。
 
 ## 近期决策
+
+- **Mesa 26.2.2 已部署（2026-09-06）**：保留 0001/0002 平台补丁，资产
+  `03b54793…91fd3e`、供给修订 `gpu-rev-5-mesa-26.2.2`。Linux Debug 511 task
+  总 Gate 与真机 140.3 秒完整 smoke 通过；本轮 Turnip/Zink 精确版本、L1 像素和
+  设备库 hash 均匹配。未清除设备数据。性能 A/B、1440p60、旧前缀迁移及 Release
+  未证明，详见 `device-validation-phase4.md` §O。新 Host libmpv 的首次构建缺工具
+  问题通过项目 Arch 域补齐，未修改系统或安装模拟器。
 
 - **测试软件部署补齐 pacman 陈旧数据库恢复（2026-09-06）**：全新 Debug rootfs 首次
   安装可选软件时，旧 sync db 引用了镜像已清理的包并使五源全部 404。显式测试配方 v6
@@ -407,4 +417,4 @@
   证据见 `device-validation-phase2.md` §15。
 
 - **G5 popup 合成（2026-08-17）**：`draw_render_elements` top-first。
-- Mesa 26.1.6 + 补丁 0001（KGSL+Wayland 保留 libdrm）/ 0002（fd-less Kopper）；发布路径 L1。
+- Mesa 26.2.2 + 补丁 0001（KGSL+Wayland 保留 libdrm）/ 0002（fd-less Kopper）；当前路径 L1，Release 待用户验证。

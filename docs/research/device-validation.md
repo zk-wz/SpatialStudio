@@ -3,6 +3,14 @@
 > 设备：PICO Swan / B3110。本文只做索引；各阶段的事实与复现方法在独立文档中。
 > 推导和最终选型见 `docs/research/technical-route-analysis.md`。
 
+> 2026-09-06 驱动更新：Guest Mesa 26.2.2 已重编并部署，Linux Debug 总 Gate 与
+> 140.3 秒 G3/G5 完整 smoke 全绿，实际库 hash 与资产一致；无数据重置。
+> 详见 [Phase 4 §O](device-validation-phase4.md#o-mesa-2622-升级2026-09-06)。
+> 随后 agent 自主完成六轮交替安装、18 个 1080p 动画/视频样本，实际库身份及双向
+> 原位供给已证；没有稳定的全面性能提升，两版均存在 fence hold 和 MPV 强制退出。
+> 见 [Phase 4 §P](device-validation-phase4.md#p-mesa-新旧版自主-adb-对照2026-09-06)。
+> 办公共存 1440p60、长稳及 Release 仍未证明，短测不能替代这些 Gate。
+
 ## 文档结构
 
 |文档|内容|

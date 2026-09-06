@@ -9,6 +9,7 @@ close escalation and the current Phase 6 overlay.
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import time
@@ -45,6 +46,24 @@ RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
 SOLID_PIXEL = '"pixel_center":"Some([16, 32, 48, 255])"'
 ORIENT_HASH = "13130542287972177165"
 ORIENT_PIXEL = '"pixel_center":"Some([0, 0, 255, 255])"'
+
+
+def mesa_version() -> str:
+    manifest = json.loads((REPO_ROOT / "versions/manifest.json").read_text(encoding="utf-8"))
+    return manifest["upstream"]["mesa"]["version"]
+
+
+def matches_mesa_driver(output: str, probe: str, version: str) -> bool:
+    """Require the selected driver and exact version on the same probe line."""
+    version_pattern = re.escape(version) + r"(?=\s|$)"
+    if probe == "vk":
+        pattern = r"^vk-probe .*driver=turnip Mesa driver driverinfo=Mesa " + version_pattern
+    elif probe == "egl":
+        pattern = r"^egl-probe .*GL_RENDERER=zink .*MESA_TURNIP.*GL_VERSION=.*Mesa " + version_pattern
+    else:
+        return False
+    return re.search(pattern, output, re.MULTILINE) is not None
+
 
 def gpu_provision_rev() -> str:
     source = (
@@ -247,6 +266,16 @@ class Gate:
         else:
             provisioned = marker
             self.report.note(f"GPU provision：marker 已含 {provision_rev}，跳过联网供给")
+        marker = self.adb.shell(
+            f"run-as {PACKAGE} cat files/linux/{version}/rootfs/usr/local/share/"
+            "spatialdesktop/gpu-provision-v1 2>/dev/null",
+            check=False,
+        )
+        expected_mesa = mesa_version()
+        self.report.item(
+            "GPU provision 修订与 Mesa 版本匹配",
+            provision_rev in marker.splitlines() and f"mesa-{expected_mesa}" in marker.splitlines(),
+        )
         mesa = self.adb.shell(
             f"run-as {PACKAGE} ls files/linux/{version}/rootfs/opt/spatial-gpu/lib/"
             "libvulkan_freedreno.so 2>/dev/null",
@@ -255,6 +284,8 @@ class Gate:
         self.report.item("Turnip/Zink 资产可用", bool(provisioned) and "libvulkan_freedreno.so" in mesa)
 
         for probe, label in (("vk", "Vulkan/Turnip"), ("egl", "OpenGL/Zink")):
+            probe_output = Cursor(lambda: session_output(self.adb))
+            probe_output.reset()
             window_id = self.launch_gpu(probe, "solid")
             if not window_id:
                 self.report.item(f"{label} 窗口 ID", False)
@@ -266,11 +297,11 @@ class Gate:
             )
             self.report.item(f"{label} L1 路径", '"path":"L1"' in window_log)
             self.report.item(f"{label} 确定性中心像素", SOLID_PIXEL in line, line[-180:])
-            output = session_output(self.adb)
-            if probe == "vk":
-                self.report.item("Vulkan 使用 Turnip", "turnip" in output)
-            else:
-                self.report.item("EGL 使用 Mesa/Zink", "Mesa" in output and "zink" in output)
+            output = probe_output.delta()
+            self.report.item(
+                f"{label} 实际驱动为 Mesa {expected_mesa}",
+                matches_mesa_driver(output, probe, expected_mesa),
+            )
             self.close(window_id)
 
     def _stage_guest_binary(self, version: str, host: Path, name: str) -> None:

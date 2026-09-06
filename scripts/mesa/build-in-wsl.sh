@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mesa 26.1.6 cross build for the SpatialDesktop guest GPU stack.
+# Mesa 26.2.2 cross build for the SpatialDesktop guest GPU stack.
 # Runs INSIDE a Linux host, never on the device (root AGENTS.md):
 #   - x86_64 host (WSL2 archlinux): cross-compile with aarch64-linux-gnu-gcc
 #     against an Arch Linux ARM aarch64 package sysroot.
@@ -11,15 +11,15 @@ set -euo pipefail
 REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 # shellcheck source=../lib/apply-patch.sh
 source "$REPO/scripts/lib/apply-patch.sh"
-MESA_VERSION="26.1.6"
-MESA_SHA256="5296b88a0f1e012e2cb9ada150a2bbadf728ca81e5a4fb2ab43c83a4d2158606"
+MESA_VERSION="26.2.2"
+MESA_SHA256="eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216"
 
 TARBALL="$REPO/downloads/mesa/mesa-$MESA_VERSION.tar.xz"
 OUT_DIR="$REPO/downloads/mesa-artifacts"
 OUT_TAR="$OUT_DIR/gpu-mesa.tar.zst"
 BUILD_ROOT="/opt/sd-build"
 MESA_SRC="$BUILD_ROOT/mesa-$MESA_VERSION"
-MESA_BUILD="$BUILD_ROOT/mesa-build"
+MESA_BUILD="$BUILD_ROOT/mesa-build-$MESA_VERSION"
 STAGE="/tmp/mesa-stage"
 SYSROOT="/opt/sd-arm-sysroot"
 ARM_DB="/opt/sd-arm-db"

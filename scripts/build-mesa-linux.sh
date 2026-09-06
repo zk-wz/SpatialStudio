@@ -3,12 +3,12 @@
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
-version="26.1.6"
+version="26.2.2"
 tarball="$DOWNLOADS_DIR/mesa/mesa-$version.tar.xz"
 artifact="$DOWNLOADS_DIR/mesa-artifacts/gpu-mesa.tar.zst"
 asset="$REPO_ROOT/SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst"
 download_file "https://archive.mesa3d.org/mesa-$version.tar.xz" "$tarball" \
-    "5296b88a0f1e012e2cb9ada150a2bbadf728ca81e5a4fb2ab43c83a4d2158606"
+    "eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216"
 
 require_command patch
 require_command tar
@@ -36,6 +36,7 @@ check_dir="$DOWNLOADS_DIR/mesa-artifacts/elf-check-linux"
 rm -rf "$check_dir"
 mkdir -p "$check_dir"
 tar -xf "$artifact" -C "$check_dir"
+require_file "$check_dir/lib/libgallium-$version.so"
 readelf_bin="$(ndk_bin llvm-readelf)"
 mapfile -t libs < <(find "$check_dir/lib" -maxdepth 1 -type f -name '*.so*' -print)
 (( ${#libs[@]} > 0 )) || die "Mesa artifact contains no shared libraries"

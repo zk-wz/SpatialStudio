@@ -456,3 +456,295 @@ egl-probe exit frames=1660  (CLOSE 后一帧内退出，exitCode=0)
 smoke-phase5-close 六段覆盖 handoff §2.7 的 7 场景（close 先后、dmabuf
 current=deferred 同对象、100x 无孤儿无 pending 票、fd 平稳）。释放面 =
 `release_window_buffers` 按对象 identity 去重各 release 一次。
+
+## §O Mesa 26.2.2 升级（2026-09-06）
+
+### 问题、来源与停止线
+
+按用户要求，将项目私有 Guest Turnip/KGSL + Zink 从 26.1.6 升至 26.2.2；不替换
+Android vendor GPU 驱动，不修改 L1 同步/合成策略，不把版本更新等同于办公共存
+1440p60 性能通过。成功证据为源码/资产身份、Linux Debug 总 Gate，以及本轮
+Vulkan/Zink 精确版本、L1 像素和 G5 窗口回归。性能 A/B、长稳和 Release 独立验收。
+
+- 上游：[Mesa 26.2.2 发布说明](https://docs.mesa3d.org/relnotes/26.2.2.html)，
+  访问日期 2026-09-06；包含 gen8 TEX_LINE_OFFSET、pipeline cache feedback 等修复，
+  不能仅凭 release notes 推导本机收益。
+- 官方 tarball SHA-256：
+  `eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216`。
+- 原有 Mesa 0001/0002 在新 vanilla 源码上可重复应用，内容/hash 不变；未加入
+  `VK_KHR_display` 候选 0003。构建目录按 Mesa 版本隔离，避免重用旧 Meson 配置。
+- 新资产 SHA-256：
+  `03b5479332de4e71a588abe70a73c5829754224a53f1ab947ddae3e64e91fd3e`；
+  `GPU_PROVISION_REV=gpu-rev-5-mesa-26.2.2`。
+- 按 pico-spatial-sdk skill 核对 PICO 官方 6.1 语料及
+  [容器生命周期与状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)。
+  这只约束可见性/焦点语义，不证明驱动性能或最终头显呈现。
+
+### 排查路径与修复
+
+- 最新 Debug 包新增 Host libmpv，而本机 Ubuntu 原环境缺少其 autotools 等构建工具。
+  将 Gradle 的 libmpv 任务接入既有 `run-arch-linux.sh`，使用项目内 Arch 构建域；
+  不向主机系统安装工具，不依赖模拟器。新增主机测试锁定该入口。
+  首轮完整构建在 libxml2 配置阶段因该构建域缺少 `git` 失败；构建入口补齐缺失
+  工具检测，仅在项目 Arch 域执行完整签名 `pacman -Syu --needed`，不改第三方源码。
+- 原 smoke 只在累积 session output 搜索 Mesa/Turnip，无法证明升级实际生效。
+  改为每个探针的本轮输出同时匹配精确版本和驱动身份，并重读供给 marker；主机
+  测试拒绝旧版本、版本前缀碰撞、llvmpipe 与无结构文本。Mesa 补丁 hash 同时纳入测试。
+- 保留本机旧 26.1.6 驱动缓存供后续核验（下节确认其不等于历史补丁闭环资产）；新打包额外检查对应版本 libgallium，
+  防止旧缓存仅凭“存在”通过。交叉 sysroot 的 ARM post-install hook 仍有已知执行
+  警告；以头库检查、实际链接和 ELF Gate 判定构建，不将 hook 警告包装成设备事实。
+
+### 验证状态
+
+- 已验证：Mesa 编译、AArch64 ELF/依赖/RUNPATH、资产 SHA、补丁双次应用及新增主机测试。
+- Linux Debug 总 Gate 通过：511 个 Gradle task，Rust/JVM 单测、模块边界、arm64-only、
+  16K LOAD、27 个 JNI 导出及资产检查通过。构建记录
+  `tmp/mesa-upgrade-26.2.2/build-debug-retry.log`；首轮缺 git 的失败日志保留。
+- Debug 真机完整 `--full --quick` smoke 全绿，耗时 140.3 秒；报告
+  `tmp/smoke-device-20260906-171236/report.md`。Vulkan/Turnip 与 OpenGL/Zink 本轮均
+  报告 Mesa 26.2.2、`path=L1`，中心像素 `[16,32,48,255]`；方向、客户端自主 geometry
+  resize、双顶层/显式 parent、popup/subsurface、关闭升级及三轮开闭全部通过。
+- 设备实际 `libvulkan_freedreno.so` 与 `libgallium-26.2.2.so` 的 SHA-256 分别为
+  `e8cda75514caec35242bf177006fae3e080bbeb074d582c9d8d07743a7159b40`、
+  `30262460e60c580ea7bf423e35547426f9b04f49c93e1daba974cd8200ada1a7`，与本轮资产逐一相同。
+- APK SHA-256：`8ace9202776882a45512f333f7deaab855502c4fec8e7246fd65152724fb5921`；
+  实现提交 `14b52cc`。同签名覆盖安装，未卸载、未清除 rootfs/Linux home；smoke
+  验证 rootfs READY，并完成本轮 GPU 供给与匹配修订 marker。
+- 本轮设备预检没有项目 GPU marker，`/opt/spatial-gpu` 尚未部署；不能把后续新部署
+  写成已完成旧设备驱动的原位迁移测试。
+
+### 未证明与复现
+
+未证明：同条件 Mesa A/B 性能、1440p60 零丢帧、长时热稳、全部 GL/Vulkan 功能、
+完整实际应用矩阵、旧 GPU 前缀原位迁移、Release、头显最终清晰度/流畅度。
+G4 Guest-owned dma-buf 图像导入的既有失败结论不变；本轮未做 Host-owned AHB PoC。
+
+Debug 复现：
+
+```bash
+bash scripts/build-mesa-linux.sh
+bash scripts/build-linux.sh --skip-bootstrap
+bash scripts/install-linux.sh --configuration Debug
+bash scripts/smoke-device-linux.sh --full --quick
+```
+
+Release 由用户执行，先准备正式 `SpatialStudio/keystore/keystore.properties`：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleRelease --console=plain)
+bash scripts/install-linux.sh --configuration Release --allow-data-reset
+bash scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug↔Release 签名冲突会卸载并清除 app 数据、rootfs 与 Linux home，换装前备份，
+重装后恢复 rootfs/overlay。Release smoke 仅断言无 Debug probe receiver/benchmark
+service、非 DEBUGGABLE 等静态项，不覆盖真实像素、驱动性能、空间窗口交互或头显目视。
+本地主机日志与旧驱动缓存位于 gitignored `tmp/mesa-upgrade-26.2.2/`，不提交。
+
+### 用户 A/B 包归档（2026-09-06，本地主机验证）
+
+用户要求保留升级前后 APK 自行体验。本轮未安装/切换设备，未新增真机或性能结论。
+本机旧缓存 hash 为 `8f3eb15d…afc01`，不等于 §N 的 `9bbc6e40…45c5`，因此没有将
+它作为历史已验证驱动发给用户。改从锁定 26.1.6 tarball + 相同 0001/0002 重建旧版，
+以相同应用提交 `a41af1e` 生成对照包；它不是历史 APK 原件，也不继承历史二进制 Gate。
+
+归档目录 `downloads/gpu-driver-ab-20260906/` 按用户要求保留，不作普通缓存清理：
+
+- A：`before-mesa-26.1.6-debug.apk`，SHA-256
+  `1461a990d1846facf03a8db26c9f20e5ec5e8337b6dd4b82188d3fe6ec98694b`；
+  重建 Mesa 资产 `8c76b130098270710f9a3fb438313faf7b0d18f63f89d6677296514698105a14`，
+  专用 marker `gpu-ab-20260906-mesa-26.1.6`。
+- B：`after-mesa-26.2.2-debug.apk`，是上文已过真机 smoke 的原包，SHA-256
+  `8ace9202776882a45512f333f7deaab855502c4fec8e7246fd65152724fb5921`。
+- 已验证：旧 Mesa 1297 步编译、补丁双次应用、ELF 门；对照包 Gradle 单测/模块边界
+  通过（488 task）。为保持单变量，打包复用已过总 Gate 的非 GPU 二进制/资产，
+  显式跳过对应生产任务；不是再次运行完整 Rust/资产生产 Gate。
+- 首轮本地打包未等待旧资产校验/复制完成，`mergeDebugAssets` 仍用新资产；包内 SHA
+  检查拒绝该包。确认旧资产落盘后重打通过；错误包从未安装，已由正确包替换，失败日志保留。
+- 最终两包均通过 v2 签名校验、同证书。解压逐项哈希仅 `assets/gpu-mesa.tar.zst`
+  和含供给版本/修订的 `classes5.dex` 不同；Android Manifest、其它 DEX、Host JNI、
+  rootfs/guest-base、播放器等相同。工作区代码、标准 Mesa 资产与标准 APK 恢复新版。
+- 本地 `README.md` 给出 A→核对 marker/库 hash→实时 Vulkan/Zink 探针→真实应用→B
+  的具体操作；`SHA256SUMS`、`apk-comparison.json`、签名校验与构建/smoke 日志保留。
+  截图/日志命令复用 `spatial-device-debug` 技能，Surface 像素不等同于头显最终呈现。
+
+从仓库根目录安装所选包（先保存工作；每次换包后打开 Linux 终端等待 GPU 供给）：
+
+```bash
+(cd downloads/gpu-driver-ab-20260906 && sha256sum -c SHA256SUMS)
+bash scripts/adb-linux.sh install -r downloads/gpu-driver-ab-20260906/before-mesa-26.1.6-debug.apk
+bash scripts/adb-linux.sh shell am start -n com.zkwz.spatialstudio/.platform.LaunchActivity
+# A 验证并保存工作后再换 B：
+bash scripts/adb-linux.sh install -r downloads/gpu-driver-ab-20260906/after-mesa-26.2.2-debug.apk
+bash scripts/adb-linux.sh shell am start -n com.zkwz.spatialstudio/.platform.LaunchActivity
+```
+
+**不要在 A 体验期间跑常规 smoke**：它会重新安装标准输出路径新版 APK，并按当前
+manifest 校验 26.2.2，不是旧版 A/B 入口。供给 marker 之外还必须检查新进程实际驱动
+版本；遗留旧 gallium 文件存在不证明被加载。归档当时尚未执行双向切换和性能 A/B；
+随后 agent 自主设备验证见 §P，不再将这些自动化项目交给用户。GPU 供给可能重装 loader 依赖，若依赖版本改变则须记录，
+不能当成纯驱动性能差异。两包均为 Debug；Release 仍未跑，用户命令及签名冲突清数据
+说明见本节上文，本轮没有清除任何设备数据。
+
+## P. Mesa 新旧版自主 ADB 对照（2026-09-06）
+
+### 问题、修改范围与停止线
+
+用户要求 agent 自行判定升级是否有意义。本轮不改产品代码，通过归档 Debug 包交替
+安装，对同一设备、同一应用二进制、同一 1920×1080 工作负载进行实测；不安装模拟器。
+目标是区分维护收益、真实性能变化及两版共有的问题，不将“新版本加载成功”当成优化。
+每版每项三次，预热 5 秒后采样 20 秒，保留失败项；达到这个短测证据范围即停止，
+不扩张成整个图形一致性或长稳认证。
+
+实际实现提交 `14b52cc` 的改动只有：
+
+- Mesa 26.1.6→26.2.2 的源码/资产锁定与重编，Turnip KGSL 和 Zink 路线不变。
+  0001 KGSL Wayland WSI、0002 fd-less Kopper 两个补丁未变，旧版已经识别 Adreno 840。
+  没有新增本项目的 Adreno 寄存器、IR3、调度器优化，也没有修改 Android vendor/内核驱动。
+- Mesa 构建目录按版本隔离，ELF 校验要求对应版本的 gallium，防止复用陈旧资产。
+- GPU provision 修订升级；smoke 校验精确 marker、当前新进程的 Turnip/Zink 版本，
+  不再以历史日志里的泛化字符串通过；新增相关主机回归。
+- Host libmpv 构建域和构建依赖修正，属于可复现构建，不是 Guest GPU 性能优化。
+
+[Mesa 26.2.2 官方变更](https://docs.mesa3d.org/relnotes/26.2.2.html)
+（2026-09-06 查阅，发布于 2026-09-02）包含 gen8 TEX_LINE_OFFSET、IR3
+cs_lock_unlock_quirk 传递、pipeline layout/cache feedback 等上游修复。
+这些是继承的正确性/兼容性修复，不是本项目新写的适配；本次工作负载未证明触发对应 bug，
+不能将变更列表直接换算成 Adreno 840 性能收益。
+
+### 环境与方法
+
+- 设备 build：`Pico/swan/swan:16/BQ2A.260122.002-BP2A.250705.008/18:user/release-keys`；
+  kernel `6.12.58-android16-6-maybe-dirty-4k`，page size 4096。真实 Debug 设备，不是虚拟机。
+- 使用 §O 两个同签名归档包；A 是同应用代码下重建的 26.1.6 对照包，不是历史原始 APK。
+  除 Mesa 资产及供给常量所在 DEX 外包内内容一致；每次安装再校验实际三个 Mesa 库的
+  SHA-256、marker 与新进程输出，防止只换包但没换驱动。
+- 顺序 B1→A1→B2→A2→B3→A3；每轮依次 Vulkan `anim`、EGL/Zink `anim`、MPV。
+  所有设备操作复用项目 ADB 配置和既有 Debug Service/探针，未运行常规 smoke 覆盖 A。
+  原先没有 Linux 窗口、session STOPPED；只关闭本轮测试窗口，不卸载、不清数据。
+- MPV 固定同一个 30 秒 H.264 1920×1080@60 片段，SHA-256
+  `badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6`；
+  既有 `scripts/assets/video-benchmark.lua` SHA-256
+  `2fa8ad2bcc07b3e2e30adae7b1f542efec80649105bd7efa92ef55d359f9d639`。
+  参数明确 `--no-config --no-audio --vo=gpu-next --gpu-api=vulkan
+  --gpu-context=waylandvk --vulkan-swap-mode=fifo --hwdec=no --geometry=1920x1080
+  --loop-file=inf`，没有 `MESA_VK_WSI_DEBUG=sw`。CPU 解码有开销，故不是纯 GPU 算力测试。
+  FIFO/API/context 语义核对 [MPV 官方手册](https://mpv.io/manual/stable/)。
+- 每次只查询、不升级依赖。共同版本为 mpv `1:0.41.0-6`、libplacebo `7.360.1-6`、
+  ffmpeg `2:9.0.1-4`、vulkan-icd-loader `1.4.357.0-1`、libglvnd `1.7.0-3`、
+  libdrm `2.4.134-1`、libxml2 `2.15.4-1`、zstd `1.5.7-3`、systemd-libs `261.2-1`。
+- 同步保存 thermal、power、Activity、实际窗口 JSON、Kotlin/native JSONL、Guest output；
+  按实际 window ID 抓取 Android Surface 像素，并人工查看图片，而不是只检查文件存在。
+  本次 PICO 英文官方索引确认 OS 6.1 语料，相关生命周期正文联网失败；不据此推导新的
+  PICO API 结论，仅报告设备原始窗口状态，不修改 SDK 行为。
+
+### 指标口径与已发现问题
+
+`frame_presented` 计数只表示 Host 提交，不是头显实际显示帧率。另统计
+`l1_refreshes>0` 的 Host 提交次数/秒，作为本次单窗口纹理更新代理；它也不保证每次
+是不同视频帧或获得最终显示。`l1_refreshes=0` 的占比与本轮
+`dmabuf_l1_frame_dropped reason=fence_timeout hold=last_good` 对照，不能把继续提交
+旧纹理计为内容更新。既有 `host-renderer/src/tree.rs` 明确在 fence 超时时保持上一帧。
+MPV 丢帧率由独立的播放时间 5～25 秒计数差 /（60 × time_pos 差）计算，排除初次启动
+和循环清零；它不是 Host 采样的完全相同时间窗，不能逐帧对齐归因。
+
+所有样本均处于系统 thermal status 3；重复 skin 读数 46.19316，可能是缓存值，
+不足以证明热条件完全一致。保留系统温控、没有强制频率或关闭限流；后续轮次设置
+status≥4 停止线。未清 shader cache，5 秒预热不保证所有 pipeline 完全暖态。
+测试期未主动关闭其它应用，但 Activity 快照只证明主应用、测试窗口和 PICO dock/launcher
+共存，不能当成办公串流/高质量环境共存 Gate。18 个样本开始/结束的原始窗口
+visibility 均为 2，thermal 均为 3；窗口未在这些快照中消失。
+
+### 实测结果与判断
+
+共 6 轮、18 个样本，实际库 hash、marker、Turnip/Zink 输出均匹配对应版本，依赖
+版本和夹具 hash 未变化；往返原位供给成功。以下每格为三次样本的中位数
+（最小～最大），不是把所有帧合并后假装得到多个独立样本。
+
+|工作负载/指标|旧版 26.1.6|新版 26.2.2|
+|---|---:|---:|
+|Vulkan anim：Host 纹理更新次数/秒|47.59（44.69～49.73）|46.58（46.35～48.60）|
+|Vulkan anim：未更新纹理占比|23.92%（20.49～28.57）|25.54%（22.29～25.91）|
+|Vulkan anim：单次 Host render 平均耗时的中位数|5.641 ms|5.689 ms|
+|EGL/Zink anim：Host 纹理更新次数/秒|62.55（62.53～62.55）|62.54（62.50～62.55）|
+|EGL/Zink anim：未更新纹理占比|0%|0%|
+|EGL/Zink anim：单次 Host render 平均耗时的中位数|3.956 ms|3.865 ms|
+|MPV 1080p60：Host 纹理更新次数/秒|49.65（47.50～58.36）|54.00（50.38～56.06）|
+|MPV 1080p60：未更新纹理占比|13.75%（2.57～17.12）|9.96%（6.35～12.14）|
+|MPV 1080p60：单次 Host render 平均耗时的中位数|3.659 ms|3.446 ms|
+|MPV 自报丢帧率，独立 5～25 秒窗口|0%（0～2.98）|1.75%（0～3.94）|
+|MPV 正常关闭无需升级|0/3|0/3|
+
+Vulkan/EGL Host 提交率两版均约 62.5 次/秒；MPV 提交率中位数为旧 59.85、新 59.81，
+都不能冒充头显 60 fps。视频六次 decoder drop 增量均为 0，仍不能据此忽略 VO drop。
+两版视频双截图都有可见场景变化，1920×1080 图像完整且无明显黑帧/花屏；只证明
+捕获时 Android Surface 有动态内容，不证明全部帧正确或头显最终流畅。
+
+判断：Vulkan 更新率中位数约 -2.1%，但三组配对方向不一致、范围重叠；EGL 更新率
+没有实质变化，耗时差很小。MPV 更新率中位数约 +8.8%，但旧版自身 47.50～58.36
+的波动大于此差，第三组旧版优于新版，自报丢帧也没有同步改善。故不能宣布稳定提升，
+也不能仅凭三次高温短测断言驱动性能退化。无需为维护升级编造性能收益或立即回滚。
+
+这次升级有可复现构建、部署身份与继承上游修复的维护价值；**不是已完成的 Adreno 840
+高性能适配**。本轮未实施新的性能补丁。优先后续工作为：
+
+1. 关联 Guest 提交/fence-ready、Host 取帧/纹理上传、frame permission 时间线，确认旧帧
+   保留的发生条件；不能简单延长阻塞时间或关闭 FIFO 掩盖问题。之前 pre-commit blocker
+   无吞吐收益已撤回，不重复当作已证方案。
+2. 在 MPV close→TERM 的有界窗口抓线程栈和退出协议，区分应用、Wayland WSI 与
+   Host 关闭状态机责任，再选择最小修复；当前日志只证明升级退出，不证明死锁位置。
+3. 修复后以同条件 A/B 重跑，补办公/高质量环境共存、1440p60 与热稳；成功条件应同时
+   包含真实更新、丢帧、延迟及正常退出，不以枚举成功或提交次数单项验收。
+
+MPV 正常关闭断言失败不是可以忽略的测试噪声：B2 的实际日志为 close_requested
+→约 4 秒后 client_disconnect→TERM→KILL，Guest 最终 signal 9；窗口随后确实收敛。
+该问题两版均出现，Vulkan/EGL 探针能正常关闭。尚无关闭时线程栈证据，不能直接认定
+是 Mesa 死锁或某个 fence 的根因；升级没有消除它，不能宣称本轮应用矩阵全绿。
+
+另修正本地包 README：`vulkaninfo --summary` 的 `I can't KHR_display` 已知失败不能
+用设置 DISPLAY 就保证修复，也不等于 Wayland Vulkan 不能出图；不能继续将此命令
+列为当前包的必过项。候选 KHR_display 补丁未实现，不将分析建议写成已修改。
+
+### 原始证据与复算
+
+本地主机保留 `tmp/mesa-ab-device-20260906/`，每轮有 `gate.md`、三个 workload 的
+`*-summary.json`、`*-native.jsonl`、`*-output.log`、状态快照和截图报告路径；
+`comparison.csv/json` 可重算。截图本体在 `tmp/spatial-device-debug/`。
+临时编排是本轮设备诊断工具，不是新增便携 benchmark target，也不宣称通过 V2 验证。
+
+```bash
+# 已执行；index 必须用新的名字，避免覆盖原始证据。
+python3 tmp/mesa-ab-device.py after 01
+python3 tmp/mesa-ab-device.py before 02
+python3 tmp/mesa-ab-device.py after 03
+python3 tmp/mesa-ab-device.py before 04
+python3 tmp/mesa-ab-device.py after 05
+python3 tmp/mesa-ab-device.py before 06
+python3 tmp/analyze-mesa-ab.py
+python3 tmp/mesa-ab-device.py after restore
+```
+
+两份 APK、资产、校验文件仍在 `downloads/gpu-driver-ab-20260906/`，不提交大文件。
+Release 不由 agent 安装，构建/安装/静态 smoke 命令及签名冲突清数据风险见 §O；
+本轮自动化结果不能替代头显最终合成、实体交互、清晰度和声画同步的目视/实听。
+
+### 恢复、最终回归与清理
+
+- 已恢复归档新版 B，最终 marker 为 `gpu-rev-5-mesa-26.2.2`，实际 Turnip 库 SHA-256
+  `e8cda75514caec35242bf177006fae3e080bbeb074d582c9d8d07743a7159b40`，与归档相同。
+- 恢复后执行 `bash scripts/smoke-device-linux.sh --full --quick`，152.3 秒通过，
+  精确 Mesa 26.2.2、rootfs READY、L1 像素及 G5 矩阵通过；报告
+  `tmp/smoke-device-20260906-220602/report.md`，入口日志
+  `tmp/mesa-ab-device-final-smoke.log`。既有 smoke 不包含上述 MPV 正常退出断言，
+  所以这个 PASS 不取消六次 MPV 关闭失败。
+- 本轮 `python3 scripts/test_mesa_upgrade.py` 三项、
+  `python3 scripts/test_linux_host_bootstrap.py` 八项均通过；`git diff --check` 通过。
+  未修改产品代码，未重复完整构建；使用的两包构建证据见 §O。
+- 确认测试窗口为空后停止本轮 runtime。仅删除设备 rootfs 内
+  `/tmp/mesa-ab-device-20260906/fixture.mp4`、`metrics.lua` 并移除该空目录，
+  ADB `/data/local/tmp/mesa-ab-*` 两个精确暂存文件已在各次复制后删除。
+  临时夹具可由本地原件恢复；没有卸载、清除 app 数据、rootfs 或 Linux home。
+  本地 APK、夹具原件、编排脚本、原始数据和截图继续保留。

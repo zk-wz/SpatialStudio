@@ -148,7 +148,7 @@ class GuestProvisioner(
 
     /**
      * Phase 4 GPU provision: vulkan loader/glvnd runtime packages + the
-     * private Mesa 26.1.6 prefix at /opt/spatial-gpu (glvnd vendor JSON +
+     * private Mesa 26.2.2 prefix at /opt/spatial-gpu (glvnd vendor JSON +
      * Vulkan ICD JSON dispatch; no LD_LIBRARY_PATH, no system mesa replace).
      * Idempotent via the gpu-provision-v1 marker (content includes the Mesa
      * artifact revision: a new driver build re-provisions automatically).
@@ -235,7 +235,7 @@ class GuestProvisioner(
                 )
                 return false
             }
-            gpuMarker.writeText("v1\nmesa-26.1.6\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n$GPU_PROVISION_REV\n")
+            gpuMarker.writeText("v1\nmesa-26.2.2\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n$GPU_PROVISION_REV\n")
             StructuredLog.event(
                 LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
                 result = "ok", fields = mapOf("target" to "gpu-provision"),
@@ -368,6 +368,6 @@ class GuestProvisioner(
 
     companion object {
         /** Bump when the Mesa artifact changes: forces guest re-provision. */
-        private const val GPU_PROVISION_REV = "gpu-rev-4-patch-files"
+        private const val GPU_PROVISION_REV = "gpu-rev-5-mesa-26.2.2"
     }
 }

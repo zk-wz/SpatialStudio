@@ -84,4 +84,4 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
 - `smithay/`：Smithay v0.7.0，commit `a166cf4c`，MIT；补丁 0001–0004。
   0004 为 GLES memory texture 增加显式 pixel stride，复用原有格式转换、纹理 fence
   与 GL 状态恢复，避免 L1 padded rows 每帧压紧复制；不是 Mesa 补丁，不上调 GPU_PROVISION_REV。
-- Mesa 26.1.6：补丁 0001–0002；完整 URL、SHA-256 以 `versions/manifest.json` 为准。
+- Mesa 26.2.2：补丁 0001–0002；完整 URL、SHA-256 以 `versions/manifest.json` 为准。

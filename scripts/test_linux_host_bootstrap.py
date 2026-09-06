@@ -12,6 +12,16 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 
 
 class LinuxHostBootstrapTest(unittest.TestCase):
+    def test_libmpv_uses_project_arch_build_domain(self) -> None:
+        source = (REPO_ROOT / "SpatialStudio/app/build.gradle.kts").read_text(encoding="utf-8")
+        self.assertIn(
+            'linuxScript("../scripts/run-arch-linux.sh", "scripts/build-libmpv-android-linux.sh")',
+            source,
+        )
+        bootstrap = (SCRIPTS_DIR / "build-libmpv-android-linux.sh").read_text(encoding="utf-8")
+        self.assertIn('[[ "${REPO_DIR:-}" == /work ]]', bootstrap)
+        self.assertIn("pacman -Syu --needed --noconfirm base-devel git", bootstrap)
+
     @classmethod
     def setUpClass(cls) -> None:
         (REPO_ROOT / "tmp").mkdir(exist_ok=True)

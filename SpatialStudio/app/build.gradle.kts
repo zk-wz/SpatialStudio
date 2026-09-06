@@ -128,9 +128,11 @@ val buildLibmpvAndroid = tasks.register<Exec>("buildLibmpvAndroid") {
     group = "build"
     description = "Cross-builds the Host libmpv MediaCodec/FFmpeg engine for arm64-v8a"
     workingDir = rootProject.file("..")
-    linuxScript("../scripts/build-libmpv-android-linux.sh")
+    linuxScript("../scripts/run-arch-linux.sh", "scripts/build-libmpv-android-linux.sh")
     inputs.files(
         rootProject.file("../scripts/build-libmpv-android-linux.sh"),
+        rootProject.file("../scripts/run-arch-linux.sh"),
+        rootProject.file("../scripts/lib/linux-common.sh"),
         rootProject.file("../versions/manifest.json"),
         project(":media-bridge").file("src/main/cpp/spatial_media_jni.cpp"),
     )
@@ -188,7 +190,7 @@ val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
 
 val buildMesa = tasks.register<Exec>("buildMesa") {
     group = "build"
-    description = "Cross-builds Mesa 26.1.6 (Turnip KGSL + Zink) with the Linux toolchain"
+    description = "Cross-builds Mesa 26.2.2 (Turnip KGSL + Zink) with the Linux toolchain"
     workingDir = rootProject.file("..")
     linuxScript("../scripts/build-mesa-linux.sh")
     inputs.files(

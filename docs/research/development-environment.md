@@ -193,6 +193,12 @@ keystore；不得用 debug 签名冒充。Release 构建、安装和真机目视
 构建说明统一使用 Linux 入口。真机自动化按 `scripts/AGENTS.md` 中登记的设备
 脚本执行。
 
+2026-09-06：最新 Debug 的 Host libmpv 需要 autotools/ninja 等额外宿主工具。
+Gradle 任务统一通过 `run-arch-linux.sh scripts/build-libmpv-android-linux.sh` 进入
+项目内 Arch 构建域，不假设 Ubuntu 系统 PATH 已安装这些工具；首次实测另缺 `git`，
+入口在该构建域内按缺失项触发完整签名 `pacman -Syu --needed`。NDK、源码、产物和
+缓存仍全部在项目内。Mesa 26.2.2 使用独立版本构建目录，避免旧 Meson 源码路径缓存。
+
 ## 8. 缓存与清理
 
 可重建且 gitignored 的主要目录：

@@ -22,7 +22,19 @@ readonly JOBS="${SPATIAL_BUILD_JOBS:-$(nproc)}"
 require_file "$MANIFEST"
 require_file "$JNI_SOURCE"
 require_file "$ANDROID_NDK_HOME/source.properties"
-for command in curl ninja pkg-config make autoconf automake libtoolize python3 tar flock; do
+# The project Arch domain is disposable and may initially contain only the
+# Mesa toolchain. Install missing host prerequisites as one full transaction.
+required_commands=(curl ninja pkg-config make autoconf automake libtoolize python3 tar flock git)
+if [[ "${REPO_DIR:-}" == /work ]]; then
+    missing_prerequisite=0
+    for command in "${required_commands[@]}"; do
+        command -v "$command" >/dev/null 2>&1 || missing_prerequisite=1
+    done
+    if (( missing_prerequisite )); then
+        pacman -Syu --needed --noconfirm base-devel git ninja pkgconf python curl util-linux
+    fi
+fi
+for command in "${required_commands[@]}"; do
     require_command "$command"
 done
 

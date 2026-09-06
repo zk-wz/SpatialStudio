@@ -37,6 +37,8 @@
   bootstrap。执行 Rust fmt/test、Gradle clean/assemble/test/模块边界、arm64-only、
   16K LOAD、JNI 和资产检查。Arch 用 `build-arch-linux.sh`。
 - `run-arch-linux.sh`：只进入项目内 Arch 构建域，不是 WSL Arch 宿主入口。
+- Host libmpv 的 Gradle 任务也通过 `run-arch-linux.sh` 调用
+  `build-libmpv-android-linux.sh`，不依赖 Ubuntu 系统安装 autotools/ninja。
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、guest-base、PackageService 共用
   Arch pacman 数据库，禁止并发构建。
 
@@ -50,6 +52,8 @@
   `--full --quick --loop-count N`，覆盖 Smithay session、Vulkan/Turnip、EGL/Zink、
   L1 readback、方向、客户端自主 xdg geometry resize、多顶层、显式 parent 双 toplevel
   共用单 PICO container、popup、subsurface、close escalation 和开闭循环。
+  GPU Gate 必须校验当前供给 marker 的修订/版本，并在每个探针本轮输出中匹配
+  manifest 的 Mesa 精确版本及 Turnip/Zink 身份；历史 session 输出不能代替本轮证据。
   异步 runtime/guest 启动必须走显式 Debug `RuntimeProbeService`，不得回退到 PICO OS 6.1
   会延迟的 manifest broadcast；同步故障注入仍可使用 debug receiver。
   安装后的前台启动必须显式启动 `LaunchActivity`；不得用 `monkey` 代替，因为 Swan

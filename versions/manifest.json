@@ -193,9 +193,9 @@
     },
     "mesa": {
       "status": "built-cross-wsl",
-      "source": "https://archive.mesa3d.org/mesa-26.1.6.tar.xz",
-      "version": "26.1.6",
-      "sha256": "5296b88a0f1e012e2cb9ada150a2bbadf728ca81e5a4fb2ab43c83a4d2158606",
+      "source": "https://archive.mesa3d.org/mesa-26.2.2.tar.xz",
+      "version": "26.2.2",
+      "sha256": "eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216",
       "license": "MIT",
       "mesonOptions": [
         "platforms=wayland",
@@ -217,7 +217,7 @@
       ],
       "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
       "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
-      "artifactSha256": "9bbc6e40e50e78960c2fbfb79dbda0fcc1d9f334dd47f2f7b8c0e27869df45c5",
+      "artifactSha256": "03b5479332de4e71a588abe70a73c5829754224a53f1ab947ddae3e64e91fd3e",
       "patches": [
         {
           "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",
