@@ -10,6 +10,8 @@
 > 原位供给已证；没有稳定的全面性能提升，两版均存在 fence hold 和 MPV 强制退出。
 > 见 [Phase 4 §P](device-validation-phase4.md#p-mesa-新旧版自主-adb-对照2026-09-06)。
 > 办公共存 1440p60、长稳及 Release 仍未证明，短测不能替代这些 Gate。
+> 真实 2K60 网络全片与同源 H.264 分辨率/帧率对照已供给，见 Phase 4 §Q 和根
+> `TEST-CASES-NOTE.md`；文件/帧数已证，当前串流现场未获得 Linux Surface，不能记为播放出图通过。
 
 ## 文档结构
 

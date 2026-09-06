@@ -748,3 +748,29 @@ Release 不由 agent 安装，构建/安装/静态 smoke 命令及签名冲突�
   ADB `/data/local/tmp/mesa-ab-*` 两个精确暂存文件已在各次复制后删除。
   临时夹具可由本地原件恢复；没有卸载、清除 app 数据、rootfs 或 Linux home。
   本地 APK、夹具原件、编排脚本、原始数据和截图继续保留。
+
+## Q. 用户真实 2K60 视频素材补充（2026-09-06）
+
+按 `TEST-CASES-NOTE.md` 补充 `videos/bbb-resolution-fps/`：Wikimedia 直接下载的
+Big Buck Bunny VP9/Opus 2560×1440@60 全片（629402840 bytes，SHA-256
+`fce4043dcec48ebb44db2b02ce93de107d3107715386899d950a358791189fe4`），以及 MIT/Kodi
+镜像 H.264 4K60 原片 00:30～01:30 生成的 H.264/AAC 1440p60/30、1080p60/30 四份。
+网络原文件和本地降采样明确分组；不是 testsrc，也不把 VP9/H.264 混作单变量对比。
+影片/下载来源及许可见测试集内 README，网络原文件已登记固定 HTTPS/大小/SHA 的
+`.remote-files`；派生片段只保存生成器、SHA256SUMS 和元数据，不把大视频打入归档。
+
+已验证：两份网络文件本轮实际下载、四份派生片段完整解码计数（60 秒、3600/1800 帧），
+六文件经正式 `push-test-case-linux.sh` 传入设备后 SHA 全部通过；源目录生成拒绝、
+Bash 静态、重复生成校验与确定性打包通过。视频及说明保留在
+`/home/spatialdesktop/SpatialStudioTestCases/videos/bbb-resolution-fps/`，未改 APK/驱动。
+
+失败/排查：第一轮 VP9 `--length=25` 能创建容器、自然 exit 0，但无实际 Linux Surface；
+第二轮显式 wake 后仍相同。现场 `mWakefulness=Awake`，topResumedActivity 为
+`com.picovr.picostreamassistant/...StreamingGameActivity`，只有状态关联，未证明因果。
+未强停用户串流或扩张到 PICO 生命周期修复。两次失败及 Kotlin/native/output/power/
+Activity 原始证据在 `tmp/bbb-device-validation*`；不能把它们写成已真实出图。
+
+收尾：仅停止本轮从 STOPPED 启动的 runtime，临时 MPV 已自然退出，不清 app 数据，
+六个素材继续供用户播放。Guest H.264 设备矩阵、Host 播放器、持续帧率、声画同步、
+Release 和头显最终画面未证明；Guest/Host 打开命令见根 NOTE，Release 构建/安装/
+静态 smoke 与签名冲突说明仍见 §O。本轮是素材供给，不是新播放器或图形性能 Gate。
