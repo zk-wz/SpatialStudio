@@ -110,6 +110,45 @@ val buildXkbCommon = tasks.register<Exec>("buildXkbCommon") {
     outputs.file(rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"))
 }
 
+val libmpvOutputDir = rootProject.file("../tools/libmpv-android/arm64-v8a")
+val mediaJniDir = layout.buildDirectory.dir("mediaJniLibs")
+val mediaNoticesDir = rootProject.file("../tools/libmpv-android/notices")
+val libmpvLibraries = listOf(
+    "libspatial_media.so",
+    "libmpv.so",
+    "libavcodec.so",
+    "libavfilter.so",
+    "libavformat.so",
+    "libavutil.so",
+    "libswresample.so",
+    "libswscale.so",
+    "libc++_shared.so",
+).map(libmpvOutputDir::resolve)
+val buildLibmpvAndroid = tasks.register<Exec>("buildLibmpvAndroid") {
+    group = "build"
+    description = "Cross-builds the Host libmpv MediaCodec/FFmpeg engine for arm64-v8a"
+    workingDir = rootProject.file("..")
+    linuxScript("../scripts/build-libmpv-android-linux.sh")
+    inputs.files(
+        rootProject.file("../scripts/build-libmpv-android-linux.sh"),
+        rootProject.file("../versions/manifest.json"),
+        project(":media-bridge").file("src/main/cpp/spatial_media_jni.cpp"),
+    )
+    outputs.files(libmpvLibraries)
+    outputs.dir(mediaNoticesDir)
+}
+
+tasks.register<Sync>("syncLibmpvJni") {
+    group = "build"
+    description = "Copies the Host libmpv engine into its exclusive mediaJniLibs directory"
+    dependsOn(buildLibmpvAndroid)
+    from(libmpvOutputDir)
+    include("*.so")
+    into(mediaJniDir.map { it.dir("arm64-v8a") })
+    inputs.files(buildLibmpvAndroid.map { it.outputs.files })
+    outputs.dir(mediaJniDir)
+}
+
 tasks.register<Copy>("syncXkbCommonJni") {
     group = "build"
     description = "Copies libxkbcommon.so into build/nativeBinaries (jniLibs source dir)"
@@ -277,6 +316,10 @@ tasks.named("preBuild") {
     )
 }
 
+tasks.matching { it.name == "preDebugBuild" }.configureEach {
+    dependsOn("syncLibmpvJni")
+}
+
 fun hasGuestBaseAsset(): Boolean = file("guest-base-asset/guest-base.tar.zst").isFile
 tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
     doFirst {
@@ -384,6 +427,9 @@ android {
     }
     sourceSets["main"].jniLibs.srcDir(nativeBinariesDir)
     sourceSets["main"].jniLibs.srcDir(rustJniDir)
+    // New-engine promotion is gated on Debug device evidence. Release retains framework.
+    sourceSets["debug"].jniLibs.srcDir(mediaJniDir)
+    sourceSets["debug"].assets.srcDir(mediaNoticesDir)
 
     androidResources {
         noCompress += listOf(".bundle", ".zst")

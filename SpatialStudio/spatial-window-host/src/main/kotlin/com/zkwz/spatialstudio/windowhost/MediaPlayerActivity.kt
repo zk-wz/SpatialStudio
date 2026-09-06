@@ -17,6 +17,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.Surface
 import android.view.TextureView
@@ -26,6 +27,7 @@ import android.view.ViewOutlineProvider
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -35,27 +37,32 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
-import com.zkwz.spatialstudio.media.FrameworkMediaController
+import com.zkwz.spatialstudio.media.HostMediaController
+import com.zkwz.spatialstudio.media.HostMediaControllerFactory
 import com.zkwz.spatialstudio.media.MediaBridgeProtocol
 import com.zkwz.spatialstudio.media.MediaCommand
+import com.zkwz.spatialstudio.media.MediaDecodePath
 import com.zkwz.spatialstudio.media.MediaLibrary
 import com.zkwz.spatialstudio.media.MediaPlaybackMetrics
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
 import com.zkwz.spatialstudio.media.MediaPlaybackState
+import com.zkwz.spatialstudio.media.MediaQualityPreset
+import com.zkwz.spatialstudio.media.MediaTrackType
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.Executors
 
-/** Product host media window: compressed private FD -> Android decoder/audio -> PICO Surface. */
+/** Product host media window: app-private compressed media -> Host engine -> Android Surface. */
 class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var controller: FrameworkMediaController? = null
+    private var controller: HostMediaController? = null
     private var windowId: WindowId? = null
     private var sourceFile: File? = null
     private var mediaId = ""
     private var lastSnapshot = MediaPlaybackSnapshot(MediaPlaybackState.IDLE)
+    private var lastMetrics = MediaPlaybackMetrics()
     private var playButton: Button? = null
     private var seekBar: SeekBar? = null
     private var statusText: TextView? = null
@@ -67,6 +74,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var released = false
     private var metricsTick = 0
     private var surfaceGeneration = 0
+    private var surfaceUpdates = 0L
+    private var firstSurfaceUpdateMs = -1L
+    private var lastSurfaceUpdateMs = -1L
     private var surfaceChangedCount = 0
     private var surfaceDestroyedCount = 0
     private var configuredSurfaceBufferSize = IntSize.Zero
@@ -82,9 +92,10 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             if (released) return
             controller?.let { local ->
                 lastSnapshot = runCatching { local.snapshot() }.getOrDefault(lastSnapshot)
+                lastMetrics = runCatching { local.metrics() }.getOrDefault(lastMetrics)
                 renderSnapshot(lastSnapshot)
                 metricsTick++
-                if (metricsTick % 10 == 0) logMetrics(local.metrics(), "periodic")
+                if (metricsTick % 10 == 0) logMetrics(lastMetrics, "periodic")
             }
             if (!released) mainHandler.postDelayed(this, 1_000L)
         }
@@ -217,12 +228,13 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         val host = surfaceHost ?: return false
         val view = textureView ?: return false
         val snapshot = controller?.snapshot() ?: return false
-        if (snapshot.state != MediaPlaybackState.PLAYING) return false
+        if (snapshot.state !in setOf(MediaPlaybackState.PLAYING, MediaPlaybackState.PAUSED)) return false
         val request = SurfaceRecreateRequest(
             requestId = requestId,
             beforeGeneration = surfaceGeneration,
             beforeDestroyedCount = surfaceDestroyedCount,
             beforePositionMs = snapshot.positionMs,
+            beforeState = snapshot.state,
         )
         pendingRecreate = request
         logSurfaceLifecycle("recreate_requested", requestId, snapshot, result = "ok")
@@ -291,10 +303,11 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             mainHandler.removeCallbacks(ticker)
             pendingRecreate = null
             frameExecutor.shutdownNow()
-            val finalMetrics = runCatching { controller?.release() }.getOrNull()
+            val oldSurface = decoderSurface
+            val oldController = controller
+            val finalMetrics = oldController?.release { oldSurface?.release() }
+            if (oldController == null) oldSurface?.release()
             if (finalMetrics != null) logMetrics(finalMetrics, "release")
-            controller = null
-            decoderSurface?.release()
             decoderSurface = null
             windowId?.let { id ->
                 host().unregisterMediaControl(id, this)
@@ -302,6 +315,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             }
         }
         super.onDestroy()
+        controller = null
     }
 
     private fun buildView(title: String): FrameLayout {
@@ -353,14 +367,25 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
 
                 override fun onSurfaceTextureDestroyed(surfaceTexture: SurfaceTexture): Boolean {
                     surfaceDestroyedCount++
-                    controller?.attachSurface(null)
-                    decoderSurface?.release()
+                    val oldSurface = decoderSurface
+                    val local = controller
+                    if (local != null) local.attachSurface(null) {
+                        oldSurface?.release()
+                        surfaceTexture.release()
+                    } else {
+                        oldSurface?.release()
+                        surfaceTexture.release()
+                    }
                     decoderSurface = null
                     logSurfaceLifecycle("destroyed", pendingRecreate?.requestId.orEmpty(), controller?.snapshot(), "ok")
-                    return true
+                    return false // owner releases only after native producer teardown completes
                 }
 
-                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) = Unit
+                override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
+                    lastSurfaceUpdateMs = SystemClock.elapsedRealtime()
+                    if (firstSurfaceUpdateMs < 0L) firstSurfaceUpdateMs = lastSurfaceUpdateMs
+                    surfaceUpdates++
+                }
             }
         }
         textureView = videoTexture
@@ -384,14 +409,14 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             setTextColor(Color.WHITE)
             maxLines = 1
         }
-        controls.addView(titleView, LinearLayout.LayoutParams(dp(170), ViewGroup.LayoutParams.WRAP_CONTENT))
+        controls.addView(titleView, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         playButton = Button(this).apply {
             text = "暂停"
             setOnClickListener {
                 execute(if (lastSnapshot.state == MediaPlaybackState.PLAYING) MediaCommand.Pause else MediaCommand.Play)
             }
-        }.also { controls.addView(it, LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        }.also { controls.addView(it, LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT)) }
 
         seekBar = SeekBar(this).apply {
             max = 1_000
@@ -409,18 +434,16 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         statusText = TextView(this).apply {
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-        }.also { controls.addView(it, LinearLayout.LayoutParams(dp(150), ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        }.also { controls.addView(it, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT)) }
 
-        fun volumeButton(label: String, delta: Float) = Button(this).apply {
-            text = label
-            setOnClickListener { execute(MediaCommand.SetVolume(lastSnapshot.volume + delta)) }
-        }
-        controls.addView(volumeButton("音量-", -0.1f), LinearLayout.LayoutParams(dp(86), ViewGroup.LayoutParams.WRAP_CONTENT))
-        controls.addView(volumeButton("音量+", 0.1f), LinearLayout.LayoutParams(dp(86), ViewGroup.LayoutParams.WRAP_CONTENT))
+        controls.addView(Button(this).apply {
+            text = "更多"
+            setOnClickListener { showPlaybackOptions(this) }
+        }, LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT))
         controls.addView(Button(this).apply {
             text = "关闭"
             setOnClickListener { execute(MediaCommand.Close) }
-        }, LinearLayout.LayoutParams(dp(82), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         content.addView(
             controls,
@@ -444,20 +467,27 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     }
 
     private fun attachSurface(surfaceTexture: SurfaceTexture) {
-        decoderSurface?.release()
+        val oldSurface = decoderSurface
         val surface = Surface(surfaceTexture)
         decoderSurface = surface
         val existing = controller
         if (existing != null) {
-            existing.attachSurface(surface)
+            existing.attachSurface(surface) { oldSurface?.release() }
             return
         }
         val source = sourceFile ?: return
         controller = try {
-            FrameworkMediaController(this, source, surface) { snapshot ->
+            HostMediaControllerFactory.create(this, source, surface) { snapshot ->
+                val previous = lastSnapshot
                 lastSnapshot = snapshot
                 renderSnapshot(snapshot)
-                logSnapshot(snapshot)
+                if (previous.state != snapshot.state || previous.width != snapshot.width ||
+                    previous.height != snapshot.height || previous.error != snapshot.error ||
+                    previous.backend != snapshot.backend || previous.commandError != snapshot.commandError ||
+                    previous.volume != snapshot.volume || previous.speed != snapshot.speed ||
+                    previous.qualityPreset != snapshot.qualityPreset || previous.tracks != snapshot.tracks ||
+                    (snapshot.state == MediaPlaybackState.PAUSED && previous.positionMs != snapshot.positionMs)
+                ) logSnapshot(snapshot)
             }
         } catch (t: Throwable) {
             lastSnapshot = MediaPlaybackSnapshot(MediaPlaybackState.ERROR, error = t.javaClass.simpleName)
@@ -475,10 +505,62 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             logSurfaceLifecycle("buffer_configured", "", snapshot, "ok")
         }
         playButton?.text = if (snapshot.state == MediaPlaybackState.PLAYING) "暂停" else "播放"
+        playButton?.isEnabled = snapshot.state in setOf(MediaPlaybackState.PLAYING, MediaPlaybackState.PAUSED, MediaPlaybackState.COMPLETED)
+        seekBar?.isEnabled = snapshot.durationMs > 0 && snapshot.state != MediaPlaybackState.ERROR
         if (!userSeeking && snapshot.durationMs > 0) {
             seekBar?.progress = (snapshot.positionMs * 1_000L / snapshot.durationMs).toInt().coerceIn(0, 1_000)
         }
-        statusText?.text = "${formatTime(snapshot.positionMs)}/${formatTime(snapshot.durationMs)} · ${(snapshot.volume * 100).toInt()}%"
+        val engine = when (lastMetrics.backend) {
+            com.zkwz.spatialstudio.media.MediaBackend.LIBMPV_ANDROID -> "mpv"
+            com.zkwz.spatialstudio.media.MediaBackend.FRAMEWORK_MEDIAPLAYER -> "系统"
+        }
+        val decode = when (lastMetrics.decodePath) {
+            MediaDecodePath.MEDIACODEC -> "MediaCodec"
+            MediaDecodePath.FFMPEG_SOFTWARE -> "软解"
+            MediaDecodePath.UNKNOWN -> ""
+        }
+        statusText?.text = when {
+            snapshot.state == MediaPlaybackState.ERROR -> "无法播放此文件\n详细原因已记录"
+            snapshot.commandError != null -> "该操作不可用\n详细原因已记录"
+            else -> "${formatTime(snapshot.positionMs)}/${formatTime(snapshot.durationMs)} · $engine${if (decode.isEmpty()) "" else "/$decode"}"
+        }
+    }
+
+    private fun showPlaybackOptions(anchor: View) {
+        val snapshot = lastSnapshot
+        val popup = PopupMenu(this, anchor)
+        fun add(label: String, command: MediaCommand) {
+            popup.menu.add(label).setOnMenuItemClickListener { execute(command); true }
+        }
+        add("音量 −", MediaCommand.SetVolume(snapshot.volume - 0.1f))
+        add("音量 +", MediaCommand.SetVolume(snapshot.volume + 0.1f))
+        if (snapshot.capabilities.speed) {
+            listOf(0.5f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
+                add("${if (snapshot.speed == speed) "✓ " else ""}${speed}x", MediaCommand.SetSpeed(speed))
+            }
+        }
+        if (snapshot.capabilities.quality) {
+            listOf("流畅", "均衡", "画质").zip(MediaQualityPreset.entries).forEach { (label, preset) ->
+                add("${if (snapshot.qualityPreset == preset) "✓ " else ""}$label", MediaCommand.SetQualityPreset(preset))
+            }
+        }
+        snapshot.tracks.forEach { track ->
+            val audio = track.type == MediaTrackType.AUDIO
+            if ((audio && snapshot.capabilities.audioTracks) || (!audio && snapshot.capabilities.subtitles)) {
+                val label = "${if (track.selected) "✓ " else ""}${if (audio) "音轨" else "字幕"} ${track.id} ${track.language} ${track.title}"
+                add(label, if (audio) MediaCommand.SelectAudioTrack(track.id) else MediaCommand.SelectSubtitleTrack(track.id))
+            }
+        }
+        if (snapshot.capabilities.subtitles) {
+            add("关闭字幕", MediaCommand.SelectSubtitleTrack(null))
+            sourceFile?.let { source ->
+                listOf("srt", "ass", "vtt").forEach { extension ->
+                    val sibling = File(source.parentFile, "${source.nameWithoutExtension}.$extension")
+                    add("载入同名 .$extension 字幕", MediaCommand.AddExternalSubtitle(sibling.relativeTo(filesDir).invariantSeparatorsPath))
+                }
+            }
+        }
+        popup.show()
     }
 
     private fun logSnapshot(snapshot: MediaPlaybackSnapshot) {
@@ -499,6 +581,13 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "width" to snapshot.width.toString(),
                 "height" to snapshot.height.toString(),
                 "volume" to String.format(Locale.US, "%.2f", snapshot.volume),
+                "speed" to String.format(Locale.US, "%.2f", snapshot.speed),
+                "qualityPreset" to snapshot.qualityPreset.name,
+                "audioTracks" to snapshot.tracks.count { it.type == MediaTrackType.AUDIO }.toString(),
+                "subtitleTracks" to snapshot.tracks.count { it.type == MediaTrackType.SUBTITLE }.toString(),
+                "backend" to snapshot.backend?.name.orEmpty(),
+                "fallbackReason" to snapshot.fallbackReason,
+                "commandError" to snapshot.commandError.orEmpty(),
                 "detail" to (snapshot.error ?: ""),
             ),
         )
@@ -513,6 +602,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         )
         if (command is MediaCommand.SeekTo) fields["positionMs"] = command.positionMs.toString()
         if (command is MediaCommand.SetVolume) fields["volume"] = String.format(Locale.US, "%.2f", command.volume)
+        if (command is MediaCommand.SetSpeed) fields["speed"] = String.format(Locale.US, "%.2f", command.speed)
+        if (command is MediaCommand.SetQualityPreset) fields["preset"] = command.preset.name
         StructuredLog.event(
             LogLevel.INFO,
             Component.MEDIA_BRIDGE,
@@ -530,12 +621,18 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             Component.MEDIA_BRIDGE,
             Events.MEDIA_PLAYBACK_METRICS,
             windowId = id.raw,
-            result = if (metrics.errors <= 0) "ok" else "error",
+            result = when { metrics.errors < 0 -> "unknown"; metrics.errors == 0 -> "ok"; else -> "error" },
             fields = mapOf(
                 "protocol" to MediaBridgeProtocol.VERSION.toString(),
                 "mediaId" to mediaId,
                 "reason" to reason,
                 "frames" to metrics.framesPlayed.toString(),
+                // Texture updates are not decoder frames or PICO optical presentation.
+                "surfaceUpdates" to surfaceUpdates.toString(),
+                "surfaceUpdateSpanMs" to if (firstSurfaceUpdateMs >= 0L) {
+                    (lastSurfaceUpdateMs - firstSurfaceUpdateMs).toString()
+                } else "-1",
+                "surfaceGeneration" to surfaceGeneration.toString(),
                 "droppedFrames" to metrics.framesDropped.toString(),
                 "playingMs" to metrics.playingMs.toString(),
                 "errors" to metrics.errors.toString(),
@@ -543,6 +640,15 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "videoCodec" to metrics.videoCodec,
                 "audioMime" to metrics.audioMime,
                 "audioCodec" to metrics.audioCodec,
+                "backend" to metrics.backend.name,
+                "decodePath" to metrics.decodePath.name,
+                "outputPath" to metrics.outputPath.name,
+                "hwdecApi" to metrics.hwdecApi,
+                "playbackRestartObservedMs" to metrics.playbackRestartObservedMs.toString(),
+                "avSyncDeltaMs" to if (metrics.avSyncDeltaMs.isFinite()) {
+                    String.format(Locale.US, "%.3f", metrics.avSyncDeltaMs)
+                } else "",
+                "fallbackReason" to metrics.fallbackReason,
             ),
         )
     }
@@ -743,8 +849,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         val passed = snapshot != null &&
             surfaceGeneration > request.beforeGeneration &&
             surfaceDestroyedCount > request.beforeDestroyedCount &&
-            snapshot.state == MediaPlaybackState.PLAYING &&
-            snapshot.positionMs >= request.beforePositionMs + 1_000L &&
+            mediaPositionRestored(request.beforeState, request.beforePositionMs, snapshot) &&
             textureView?.isAvailable == true && decoderSurface?.isValid == true
         logSurfaceLifecycle(
             phase = "recreate_completed",
@@ -814,6 +919,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         val beforeGeneration: Int,
         val beforeDestroyedCount: Int,
         val beforePositionMs: Long,
+        val beforeState: MediaPlaybackState,
     )
 
     private class AspectRatioSurfaceContainer(context: Context) : FrameLayout(context) {

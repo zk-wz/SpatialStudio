@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.supervisor
 
 import com.zkwz.spatialstudio.media.MediaCommand
+import com.zkwz.spatialstudio.media.MediaQualityPreset
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -40,5 +41,20 @@ class RuntimeProbeMediaInputTest {
         assertEquals(MediaCommand.SetVolume(0.35f), RuntimeProbeMediaInput.command("volume", 0, 0.35f))
         assertEquals(MediaCommand.Close, RuntimeProbeMediaInput.command("close", 0, 1f))
         assertNull(RuntimeProbeMediaInput.command("shell", 0, 1f))
+    }
+
+    @Test
+    fun advancedControlsRejectRawOptionsAndUnsafeSubtitlePaths() {
+        assertEquals(MediaCommand.SetSpeed(1.5f), RuntimeProbeMediaInput.command("speed", 0, 1f, speed = 1.5f))
+        assertNull(RuntimeProbeMediaInput.command("speed", 0, 1f, speed = Float.NaN))
+        assertNull(RuntimeProbeMediaInput.command("volume", 0, Float.POSITIVE_INFINITY))
+        assertEquals(MediaCommand.SetQualityPreset(MediaQualityPreset.QUALITY),
+            RuntimeProbeMediaInput.command("quality", 0, 1f, quality = "quality"))
+        assertNull(RuntimeProbeMediaInput.command("quality", 0, 1f, quality = "script=anything"))
+        assertEquals(MediaCommand.SelectSubtitleTrack(null), RuntimeProbeMediaInput.command("subtitle-track", 0, 1f))
+        assertNull(RuntimeProbeMediaInput.command("external-subtitle", 0, 1f, subtitlePath = "linux/home/../secret.srt"))
+        assertNull(RuntimeProbeMediaInput.command("external-subtitle", 0, 1f, subtitlePath = "linux/home/plugin.lua"))
+        assertEquals(MediaCommand.AddExternalSubtitle("linux/home/video.ass"),
+            RuntimeProbeMediaInput.command("external-subtitle", 0, 1f, subtitlePath = "linux/home/video.ass"))
     }
 }

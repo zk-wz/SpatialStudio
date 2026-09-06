@@ -5,7 +5,7 @@
 set -Eeuo pipefail
 
 readonly SCHEMA_VERSION=1
-readonly PROVISION_VERSION=5
+readonly PROVISION_VERSION=6
 readonly MODE="${1:-}"
 readonly REQUEST_ID="${2:-manual}"
 readonly STATE_DIR=/var/lib/spatialstudio/test-apps
@@ -14,6 +14,8 @@ readonly RESULT_FILE="$WORK_DIR/result-$REQUEST_ID.env"
 readonly LOG_FILE="$WORK_DIR/provision-$REQUEST_ID.log"
 readonly MARKER_FILE="$STATE_DIR/provision-v${PROVISION_VERSION}-${MODE}.marker"
 readonly PACMAN_CONFIG=/run/spatialstudio/test-apps-pacman.conf
+readonly MIRRORLIST=/etc/pacman.d/mirrorlist
+readonly PACMAN_SYNC_DIR=/var/lib/pacman/sync
 readonly GUI_COMPAT_BIN=/usr/local/lib/spatialstudio-gui-compat
 readonly PACKAGES=(
     mpv
@@ -92,6 +94,42 @@ write_pacman_config() {
     }
     chmod 0644 "$PACMAN_CONFIG.tmp"
     mv -f "$PACMAN_CONFIG.tmp" "$PACMAN_CONFIG"
+}
+
+write_mirrorlist() {
+    mkdir -p "$(dirname "$MIRRORLIST")"
+    cat >"$MIRRORLIST.tmp" <<'EOF'
+# SpatialDesktop-maintained Arch Linux ARM mirrors (device-validated, docs phase3 §14.6)
+Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo
+Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/$repo
+Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/$repo
+Server = http://tw.mirror.archlinuxarm.org/aarch64/$repo
+Server = http://tw2.mirror.archlinuxarm.org/aarch64/$repo
+EOF
+    chmod 0644 "$MIRRORLIST.tmp"
+    mv -f "$MIRRORLIST.tmp" "$MIRRORLIST"
+}
+
+install_packages() {
+    local attempt
+    mkdir -p "$PACMAN_SYNC_DIR"
+    for attempt in 1 2 3; do
+        # A database downloaded during a mirror rollout can have a local mtime
+        # newer than the mirror's Last-Modified value. Remove only sync DBs so
+        # pacman cannot keep referencing packages already retired by mirrors.
+        rm -f "$PACMAN_SYNC_DIR"/*.db "$PACMAN_SYNC_DIR"/*.db.sig \
+            "$PACMAN_SYNC_DIR"/*.db.part "$PACMAN_SYNC_DIR"/*.db.sig.part
+        echo "[test-apps] pacman 完整签名事务（第 $attempt/3 次）"
+        if pacman --config "$PACMAN_CONFIG" -Syu --needed --noconfirm \
+            --disable-download-timeout -- "${PACKAGES[@]}"; then
+            return 0
+        fi
+        if ((attempt < 3)); then
+            echo "[test-apps] 镜像滚动期事务失败；30 秒后删除同步数据库并完整重试"
+            sleep 30
+        fi
+    done
+    return 1
 }
 
 ensure_keyring() {
@@ -277,7 +315,8 @@ echo "[test-apps] 将执行完整签名 Syu，并安装：${PACKAGES[*]}"
 echo "[test-apps] 首次事务会下载数百 MiB；rootfs 重置前无需重复安装"
 ensure_keyring
 write_pacman_config
-pacman --config "$PACMAN_CONFIG" -Syu --needed --noconfirm -- "${PACKAGES[@]}"
+write_mirrorlist
+install_packages
 
 if grep -q '^#zh_CN.UTF-8 UTF-8' /etc/locale.gen; then
     sed -i 's/^#zh_CN.UTF-8 UTF-8/zh_CN.UTF-8 UTF-8/' /etc/locale.gen

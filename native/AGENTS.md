@@ -15,7 +15,8 @@
 `upstream/smithay` 是 git submodule（tag v0.7.0，commit a166cf4c）。补丁
 `upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch`（libEGL.so 优先）与
 `upstream/patches/smithay/0002-compositor-as-text-input-ime.patch`（合成器作为 text-input-v3 IME）与
-`upstream/patches/smithay/0003-selection-source-send.patch`（公开 `SelectionSource::send`）；
+`upstream/patches/smithay/0003-selection-source-send.patch`（公开 `SelectionSource::send`）与
+`upstream/patches/smithay/0004-gles-strided-memory-update.patch`（保留同步/格式转换的带 stride 纹理刷新）；
 `Cargo.toml` 用 `[patch.crates-io]`。换机运行 `scripts/sync-submodules.sh`；补丁留在
 submodule 工作区，不提交进 submodule。
 ## 关键 crate 语义

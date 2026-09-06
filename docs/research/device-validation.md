@@ -22,8 +22,25 @@
 > 实体手柄已证明 Thunar 同窗历史回退，最终 Debug 包已证明 Chromium 同窗页面回退；
 > 默认 GIMP 回退只关闭当前窗口，没有把同一输入穿透到后方 Chromium。实体鼠标侧键和
 > Release 仍待用户验证。详见 Phase 6 分册。
+> 2026-09-06 环境补充：Ubuntu 26.04 WSL2 的项目内 SDK/NDK/JDK/Rust 工具链、Windows
+> ADB bridge、Debug 构建/换装/rootfs 恢复均通过；可选测试软件配方 v6 修复 pacman sync
+> db mtime 陈旧陷阱后在 B3110 完成完整签名安装，重复入口返回 `already-ready`，默认 smoke
+> 全绿。滚动后的 Chromium 152、LibreOffice 26.8 等版本只证明测试供给已安装，尚未重新
+> 执行应用窗口/输入/头显 Gate；Release 未跑。详见 Phase 6 分册。
 
 ## 验证状态总表
+
+2026-09-05 补充见 Phase 6 分册末节：Host libmpv 的 Debug AVC 短时/软件解码/
+外置字幕/暂停 Surface 重建验证，与 Guest 通用 callback、L1 stride A/B 分开记录。
+Guest 1440p60 默认路径仍未达标；时间戳扩展存在但 display-present INVALID，
+不能虚报 presentation-time 协议或零拷贝。旧 1080p60 MediaPlayer Gate 不继承给新引擎。
+同节第二轮记录迟到 commit 的 callback 额度修正、三轮短测及后续温控状态 3：
+默认 1440p60 的 60 秒仍仅 50.63 次/秒提交，全部波动/失败数据保留，不记为性能 Gate 通过。
+
+2026-09-06 补充见 Phase 6 分册末节：办公 acquire blocker 候选未改善吞吐已撤回；
+新增原始空间/Android 焦点日志，两轮用户佩戴时间线和自动三次 OSC 显隐均保留。
+不把 isSighted 当眼动，不将暖态顺畅解释为已证明冷启动根因；最新完整 Debug smoke
+108 秒通过，1440p60 办公共存性能和 Release 仍未通过本轮验证。
 
 |编号|项目|状态|结论落点|
 |---|---|---|---|

@@ -126,7 +126,6 @@ impl ClientData for ClientState {
 /// Pending frame callbacks for one window; the pacing timer drains entries
 /// after the minimum spacing.
 pub(crate) struct PendingCallbacks {
-    pub(crate) at: Instant,
     pub(crate) callbacks:
         Vec<smithay::reexports::wayland_server::protocol::wl_callback::WlCallback>,
 }
@@ -209,6 +208,10 @@ pub struct CoreState {
     pub callbacks: Arc<dyn CompositorCallbacks>,
     pub config: CompositorConfig,
     pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
+    pub last_callback_tick: HashMap<WindowId, Instant>,
+    /// Latest timer permission, also consumable by a commit arriving after
+    /// that timer ran without a pending callback. One permission per window.
+    pub(crate) current_callback_tick: Option<Instant>,
     pub(crate) repeat: Option<RepeatState>,
     /// input serial counter
     pub serial: u32,
@@ -518,8 +521,8 @@ impl CoreState {
         (origin, visible)
     }
 
-    /// Queue every frame callback owned by a window until the pacing timer
-    /// sends `done`. Multiple surfaces can commit within one timer interval;
+    /// Queue every frame callback owned by a window until a pacing tick is
+    /// available. Multiple surfaces can commit within one timer interval;
     /// replacing the existing entry would permanently orphan the older
     /// callbacks and can stall a frame-driven client such as GTK.
     pub(crate) fn queue_frame_callbacks(
@@ -532,17 +535,40 @@ impl CoreState {
         if callbacks.is_empty() {
             return;
         }
-        match self.pending_callbacks.entry(window_id) {
+        match self.pending_callbacks.entry(window_id.clone()) {
             Entry::Occupied(mut entry) => {
                 entry.get_mut().callbacks.extend(callbacks);
             }
             Entry::Vacant(entry) => {
-                entry.insert(PendingCallbacks {
-                    at: Instant::now(),
-                    callbacks,
-                });
+                entry.insert(PendingCallbacks { callbacks });
             }
         }
+        // A client can finish just after the timer inspected an empty queue.
+        // Do not add another whole interval if this window has not consumed
+        // the current tick. This is still paced, not callback-on-every-commit.
+        if let Some(tick) = self.current_callback_tick {
+            if self.send_due_frame_callbacks(&window_id, tick) {
+                let _ = self.dh.flush_clients();
+            }
+        }
+    }
+
+    fn send_due_frame_callbacks(&mut self, window: &WindowId, tick: Instant) -> bool {
+        let Some(pace) = self.callback_pace(window) else {
+            return false;
+        };
+        if !window_model::callback_due(self.last_callback_tick.get(window).copied(), tick, pace) {
+            return false;
+        }
+        let Some(pending) = self.pending_callbacks.remove(window) else {
+            return false;
+        };
+        let now_ms = self.now_ms();
+        for callback in pending.callbacks {
+            callback.done(now_ms);
+        }
+        self.last_callback_tick.insert(window.clone(), tick);
+        true
     }
 
     fn next_serial(&mut self) -> Serial {
@@ -1496,6 +1522,7 @@ impl CoreState {
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
         self.pending_callbacks.remove(window_id);
+        self.last_callback_tick.remove(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
         }
@@ -1810,6 +1837,33 @@ impl CoreState {
         self.render_current(&window_id);
     }
 
+    /// Publish the standard suspension hint for every toplevel rendered in
+    /// this root. Clients need this independently of frame-callback pacing.
+    pub(crate) fn sync_suspension(&mut self, window_id: &WindowId) {
+        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
+        let root = self.root_window_id(window_id);
+        let suspended = self
+            .models
+            .get(&root)
+            .is_some_and(|model| model.visibility == VisibilityLevel::Hidden);
+        for (id, toplevel) in &self.toplevels {
+            if self.root_window_id(id) != root {
+                continue;
+            }
+            toplevel.with_pending_state(|state| {
+                if suspended {
+                    state.states.set(State::Suspended);
+                } else {
+                    state.states.unset(State::Suspended);
+                }
+            });
+            if toplevel.is_initial_configure_sent() {
+                toplevel.send_pending_configure();
+            }
+        }
+        let _ = self.dh.flush_clients();
+    }
+
     /// Host-reported visibility tier (PICO container state): drives the
     /// frame-callback pacing and render suppression.
     pub(crate) fn handle_visibility(&mut self, window_id: WindowId, level: u8) {
@@ -1831,6 +1885,7 @@ impl CoreState {
         if !model.set_visibility(lvl) {
             return;
         }
+        self.sync_suspension(&window_id);
         info!(
             name: "window_visibility",
             window_id = window_id.0,
@@ -1861,6 +1916,7 @@ impl CoreState {
             return;
         }
         self.pinned_visibility.insert(window_id.clone(), lvl);
+        self.sync_suspension(&window_id);
         info!(
             name: "window_visibility_pin",
             window_id = window_id.0,
@@ -1886,6 +1942,7 @@ impl CoreState {
         let target = last.unwrap_or(VisibilityLevel::Visible);
         let was_hidden = model.visibility == VisibilityLevel::Hidden;
         let _ = model.set_visibility(target);
+        self.sync_suspension(&window_id);
         let _ = restore;
         info!(
             name: "window_visibility_pin",
@@ -1954,9 +2011,9 @@ impl CoreState {
             _ => None,
         }
     }
-    /// Pacing timer: close-ticket sweep + frame callbacks (60 Hz min
-    /// spacing) + key repeat.
-    pub(crate) fn drive_timer(&mut self) {
+    /// Pacing timer: close-ticket sweep + frame callback permissions + key repeat.
+    pub(crate) fn drive_timer(&mut self, tick: Instant) {
+        self.current_callback_tick = Some(tick);
         // close tickets first: escalation deadlines are wall-clock facts and
         // must advance even when no client data is inbound
         self.sweep_close_tickets();
@@ -1980,28 +2037,12 @@ impl CoreState {
         let now = Instant::now();
         // stable monotonic timestamp (ms since compositor start)
         let now_ms = self.started.elapsed().as_millis() as u32;
-        let mut drained: Vec<WindowId> = Vec::new();
-        // paces are computed before the mutable iteration (borrow split)
-        let paces: HashMap<WindowId, Option<Duration>> = self
-            .pending_callbacks
-            .keys()
-            .map(|w| (w.clone(), self.callback_pace(w)))
-            .collect();
-        for (window, pending) in &mut self.pending_callbacks {
-            // hidden windows hold their callbacks (visibility tier 0)
-            let Some(pace) = paces.get(window).cloned().flatten() else {
-                continue;
-            };
-            if now.duration_since(pending.at) >= pace {
-                for cb in pending.callbacks.drain(..) {
-                    cb.done(now_ms);
-                }
-                drained.push(window.clone());
-            }
+        let pending_windows: Vec<_> = self.pending_callbacks.keys().cloned().collect();
+        for window in pending_windows {
+            self.send_due_frame_callbacks(&window, tick);
         }
-        for window in drained {
-            self.pending_callbacks.remove(&window);
-        }
+        // Send newly completed callbacks now, not on the next maintenance tick.
+        let _ = self.dh.flush_clients();
 
         let keyboard = self.keyboard.clone();
         if let Some(repeat) = &mut self.repeat {

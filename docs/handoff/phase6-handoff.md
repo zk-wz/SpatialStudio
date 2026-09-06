@@ -4,6 +4,9 @@
 > `AGENTS.md`、`docs/research/development-environment.md` 和
 > `scripts/build-linux.sh` 为准。
 
+> 视频与通用呈现的最新专项交接见
+> [2026-09-06 handoff](phase6-video-performance-20260906.md)；本文保留为历史记录。
+
 > 来源：`docs/handoff/cursor_chat_phase_6_development.json`（约 50 MiB Cursor 导出，已删除）。
 > 性质：会话真相压缩。与代码/日志冲突时以代码与真机分册为准；规划以已批准 plan 为准。
 > 真机事实权威：`docs/research/device-validation-phase6.md`。

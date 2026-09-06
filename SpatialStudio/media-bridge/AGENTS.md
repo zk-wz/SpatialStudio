@@ -3,7 +3,9 @@
 ## 责任
 
 Android host 压缩媒体播放：版本化控制模型、Linux home 媒体发现、framework
-`MediaPlayer` 状态机、音频焦点、播放指标。视频帧直接交给调用方提供的 Android
+libmpv/FFmpeg/MediaCodec 与 framework `MediaPlayer` 状态机、音频焦点、播放指标。
+Debug 验证 libmpv；Release 在新引擎真机 Gate 前保留 framework，不继承旧引擎成绩。
+视频帧直接交给调用方提供的 Android
 `Surface`，不得经过 Wayland/RGBA IPC。
 
 ## 不得承担
@@ -17,8 +19,14 @@ Android host 压缩媒体播放：版本化控制模型、Linux home 媒体发�
 ## 约定与测试
 
 - `MediaBridgeProtocol.VERSION` 变更必须同步控制模型、自动化和 Phase 6 文档。
-- `MediaPlayer` 只在创建它的 Looper 线程访问；错误状态、重复 release、音频焦点
-  loss/gain 和 Surface detach/reattach 必须幂等。
+- 会话单一 HandlerThread 拥有 native handle、事件轮询、文件/字体 I/O、MediaPlayer
+  和销毁；UI 只读不可变快照，不等待 native 销毁。不得新增竞争事件线程。
+- Surface 完成回调只能在 producer 停止后发出。mpv Android EGL 不支持以运行中修改
+  wid 代替重绑；重建实例需保留会话状态，且不能悄悄切换 backend。
+- `hwdec-current` 只报告 API，不能冒充实际硬件 codec；未知帧数/丢帧不得记为零。
+  Texture 更新、mpv drop、解码帧与 PICO 最终呈现不是同一指标。
+- 对外只提供版本化类型命令，不提供任意 mpv options、脚本/插件、网络或 shell。
+  初始化回退必须可观测，运行时失败不得用换引擎掩盖。菜单遵守实际能力集合。
 - vendor `PersistableBundle` 的 frames/drop/playing/errors 数值可能是 `Int` 或 `Long`，
   必须按 `Number` 读取；禁止用单一 typed getter 把有效指标误报为 -1。
 - 日志不得包含媒体完整路径或内容，只允许稳定 mediaId、文件名、codec/尺寸/帧数。

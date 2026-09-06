@@ -152,6 +152,10 @@ class RuntimeProbeService : Service() {
                     name = intent.getStringExtra("command"),
                     positionMs = intent.getLongExtra("position_ms", 0L),
                     volume = intent.getFloatExtra("volume", 1f),
+                    speed = intent.getFloatExtra("speed", 1f),
+                    quality = intent.getStringExtra("quality"),
+                    trackId = intent.getIntExtra("track_id", -1),
+                    subtitlePath = intent.getStringExtra("subtitle_path"),
                 ) ?: return@postToMain
                 graph.windowHost.controlMediaPlayer(id, command)
                 if (command == MediaCommand.Close && !intent.hasExtra("window_id")) {

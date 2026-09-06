@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
+import math
 import re
 import shlex
 import subprocess
@@ -60,6 +62,29 @@ def stable_media_id(relative: str) -> str:
 
 def truth(value: Any) -> bool:
     return value is True or str(value).lower() == "true"
+
+
+def libmpv_budget(fields: dict[str, Any], steady_seconds: int) -> bool:
+    """Texture-consumer cadence, not decoder frame count or headset optical FPS."""
+    try:
+        frames = int(fields.get("surfaceUpdates", -1))
+        span_ms = int(fields.get("surfaceUpdateSpanMs", -1))
+        dropped = int(fields.get("droppedFrames", -1))
+        avsync = float(fields.get("avSyncDeltaMs", "nan"))
+        return (
+            fields.get("backend") == "LIBMPV_ANDROID"
+            and fields.get("decodePath") == "MEDIACODEC"
+            and not fields.get("fallbackReason")
+            and int(fields.get("errors", -1)) == 0
+            and int(fields.get("playingMs", -1)) >= steady_seconds * 1000 - 2000
+            and span_ms >= steady_seconds * 1000 - 2000
+            and frames > 1
+            and 59.0 <= (frames - 1) * 1000 / span_ms <= 61.0
+            and 0 <= dropped <= frames * 0.02
+            and math.isfinite(avsync) and abs(avsync) <= 100.0
+        )
+    except (TypeError, ValueError, ZeroDivisionError):
+        return False
 
 
 class MediaEvents:
@@ -131,8 +156,11 @@ def main() -> int:
     parser.add_argument("--skip-linux-coexistence", action="store_true")
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--source-profile", choices=tuple(SOURCE_PROFILES), default="hevc")
+    parser.add_argument("--expected-backend", choices=("LIBMPV_ANDROID", "FRAMEWORK_MEDIAPLAYER"), default="LIBMPV_ANDROID")
     parser.add_argument("--serial", default="")
     args = parser.parse_args()
+    if args.steady_seconds < 10:
+        parser.error("--steady-seconds must be at least 10 (short runs are not a release Gate)")
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     source_profile = SOURCE_PROFILES[args.source_profile]
@@ -140,16 +168,26 @@ def main() -> int:
     output = REPO_ROOT / f"tmp/media-player-{stamp}"
     report_path = output / "report.md"
     output.mkdir(parents=True, exist_ok=True)
-    source = ensure_download(
-        REPO_ROOT / "downloads/video" / source_profile["file"],
-        source_profile["url"],
-        source_profile["sha256"],
-    )
+    report = Report(f"SpatialStudio product media-player Debug Gate ({stamp})")
+    preflight: Adb | None = None
+    try:
+        if not args.validate_only:
+            preflight = Adb.connect(serial=args.serial, wait_seconds=args.wait_for_device)
+            if "mWakefulness=Awake" not in preflight.shell("dumpsys power"):
+                raise DeviceError("设备未处于 Awake；请唤醒/佩戴后重跑，不开始下载或安装")
+        source = ensure_download(
+            REPO_ROOT / "downloads/video" / source_profile["file"],
+            source_profile["url"],
+            source_profile["sha256"],
+        )
+    except (DeviceError, OSError, http.client.HTTPException, KeyboardInterrupt) as error:
+        report.item("预检/样本准备", False, str(error) or "用户中断")
+        report.write(report_path)
+        return 1
     control_relative = f"linux/home/SpatialVideoTests/product-controls-{args.source_profile}-1080p60-{stamp}.mp4"
     steady_relative = f"linux/home/SpatialVideoTests/product-steady-{args.source_profile}-1080p60-{stamp}.mp4"
     control_id = stable_media_id(control_relative)
     steady_id = stable_media_id(steady_relative)
-    report = Report(f"SpatialStudio product media-player Debug Gate ({stamp})")
     report.item(
         "固定测试流 SHA-256",
         hashlib.sha256(source.read_bytes()).hexdigest() == source_profile["sha256"],
@@ -160,6 +198,7 @@ def main() -> int:
     )
     report.note(f"controls mediaId={control_id}")
     report.note(f"steady mediaId={steady_id}")
+    report.note(f"expected backend={args.expected_backend}; fallback 不可通过新引擎 Gate")
     if args.validate_only:
         report.note("边界：只校验输入与 Linux 脚本，未访问 ADB。")
         report.write(report_path)
@@ -185,13 +224,13 @@ def main() -> int:
     system_media = ""
     surface_log = ""
     try:
-        adb = Adb.connect(
-            serial=args.serial,
-            wait_seconds=args.wait_for_device,
-        )
+        adb = preflight
+        assert adb is not None
         model = adb.shell("getprop ro.product.model")
         build = adb.shell("getprop ro.build.display.id")
         report.note(f"Device: {adb.serial} / {model} / {build} / adb 由 spatialstudio.local.toml 配置")
+        if "mWakefulness=Awake" not in adb.shell("dumpsys power"):
+            raise DeviceError("设备未处于 Awake；请唤醒/佩戴后重跑，不把 ADB 在线视作显示验证")
         data_reset = False
         if not args.skip_install:
             data_reset = adb.install_apk(apk_path("Debug"), allow_data_reset=True)
@@ -226,6 +265,8 @@ def main() -> int:
         report.item("播放器进入 PLAYING", playing is not None)
         if playing is None:
             raise DeviceError("产品播放器未进入 PLAYING")
+        if playing.get("fields", {}).get("backend") != args.expected_backend:
+            raise DeviceError(f"播放器 backend 与 Gate 目标不符：{playing.get('fields', {}).get('backend')}")
         time.sleep(8)
 
         media_service(adb, "CONTROL_MEDIA_PLAYER", "--es command pause")
@@ -436,8 +477,11 @@ def main() -> int:
             if steady.latest("media_playback_state", state="ERROR"):
                 raise DeviceError("稳态播放进入 ERROR")
             adb.wake()
-        surface_log = adb.text(["logcat", "-d", "-v", "threadtime"], timeout=120)
-        (output / "surface-fps.log").write_text(surface_log, encoding="utf-8")
+        # Vendor logcat can contain non-UTF-8 bytes. Preserve the raw evidence;
+        # replacement decoding is only for ASCII metric matching, not an IPC parser.
+        surface_bytes = adb.command(["logcat", "-d", "-v", "threadtime"], binary=True, timeout=120).stdout
+        (output / "surface-fps.log").write_bytes(surface_bytes)
+        surface_log = surface_bytes.decode("utf-8", errors="replace")
         fps = sorted(
             float(value)
             for value in re.findall(
@@ -468,7 +512,7 @@ def main() -> int:
             report.item(
                 "PICO HWUI TextureView 合成节点持续活跃",
                 hwui_samples >= max(2, args.steady_seconds // 6),
-                f"samples={hwui_samples}; 帧率由后续 MediaPlayer frames/playingMs 预算断言",
+                f"samples={hwui_samples}; 合成节点活跃不等于呈现帧率，后续按 backend 校验预算",
             )
         report.item("稳态无意外 Surface destroy", f"mediaId={steady_id}" not in surface_log or "phase=destroyed" not in surface_log)
         report.item("未因无人佩戴进入 fallback sleep", "fallback_sleep" not in surface_log or "no_eye_and_psensor_far" not in surface_log)
@@ -521,11 +565,16 @@ def main() -> int:
 
         metrics = release_metrics or active_metrics or {}
         fields = metrics.get("fields", {})
-        report.item(
-            f"QTI {args.source_profile.upper()} 硬解",
-            bool(re.search(source_profile["codec"], str(fields.get("videoCodec", "")), re.I)),
-        )
-        report.item("Android 音频轨存在", bool(fields.get("audioMime")))
+        report.item("实际 backend 与目标一致", fields.get("backend") == args.expected_backend)
+        if args.expected_backend == "FRAMEWORK_MEDIAPLAYER":
+            report.item(
+                f"QTI {args.source_profile.upper()} 硬解",
+                bool(re.search(source_profile["codec"], str(fields.get("videoCodec", "")), re.I)),
+            )
+        else:
+            report.item("libmpv MediaCodec 路径", fields.get("decodePath") == "MEDIACODEC")
+            report.note("MediaCodec API 不证明实际硬件 codec；Texture 更新率不证明头显光学帧率。")
+        report.item("Android 音频轨存在", bool(fields.get("audioMime") or fields.get("audioCodec")))
         report.item("播放器无 ERROR 状态", steady.latest("media_playback_state", state="ERROR") is None)
 
         package_uid_match = re.search(r"(?:appId|userId)=(\d+)", package_dump)
@@ -540,7 +589,8 @@ def main() -> int:
         drops = system_metric(nuplayer, "android.media.mediaplayer.dropped")
         playing_ms = system_metric(nuplayer, "android.media.mediaplayer.playingMs")
         drop_rate = 100.0 * drops / frames if frames > 0 and drops >= 0 else 100.0
-        audio_lines = [line for line in system_media.splitlines() if "{audiotrack," in line and "underrunFrames=" in line]
+        audio_lines = [line for line in system_media.splitlines() if "{audiotrack," in line and "underrunFrames=" in line
+                       and uid and f"({uid}, 0, {uid})" in line]
         underruns = system_metric(audio_lines[-1] if audio_lines else "", "android.media.audiotrack.underrunFrames")
         performance = (
             frames > 0
@@ -549,8 +599,14 @@ def main() -> int:
             and playing_ms >= args.steady_seconds * 1000 - 2000
             and underruns == 0
         )
+        if args.expected_backend == "LIBMPV_ANDROID":
+            frames = int(fields.get("surfaceUpdates", -1))
+            drops = int(fields.get("droppedFrames", -1))
+            playing_ms = int(fields.get("playingMs", -1))
+            performance = libmpv_budget(fields, args.steady_seconds) and underruns == 0
+            drop_rate = 100.0 * drops / frames if frames > 0 and drops >= 0 else 100.0
         report.item(
-            "最终帧/丢帧/音频预算",
+            "最终 consumer 帧/丢帧/音频预算（按 backend）",
             performance,
             f"frames={frames}, drops={drops} ({drop_rate:.3f}%), playingMs={playing_ms}, underrunFrames={underruns}",
         )

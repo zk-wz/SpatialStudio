@@ -357,6 +357,7 @@ impl RenderBackend for EglBackend {
         if let Some(sync) = self.last_sync.remove(request.window_id) {
             let _ = self.egl.renderer.wait(&sync);
         }
+        let previous_sync_us = t0.elapsed().as_micros() as u64;
 
         // Per-window FBO, created lazily (needs a current EGL context: the
         // pbuffer anchor provides one without touching the window surface).
@@ -566,6 +567,7 @@ impl RenderBackend for EglBackend {
             .swap_buffers(None)
             .map_err(|e| RenderError::Swap(format!("{e:?}")))?;
         let swap_ms = t_swap.elapsed().as_millis() as u64;
+        let swap_us = t_swap.elapsed().as_micros() as u64;
 
         let path = stats
             .path
@@ -588,9 +590,20 @@ impl RenderBackend for EglBackend {
             name: "frame_presented",
             window_id = request.window_id.0,
             duration_ms = render_ms,
+            duration_us = t0.elapsed().as_micros() as u64,
+            previous_sync_us,
             upload_ms = stats.upload_ms,
             draw_ms = draw_ms,
             swap_ms = swap_ms,
+            swap_us,
+            l1_fence_wait_us = stats.l1_timings.fence_wait_us,
+            l1_cpu_sync_us = stats.l1_timings.cpu_sync_us,
+            l1_mmap_us = stats.l1_timings.mmap_us,
+            l1_prepare_us = stats.l1_timings.prepare_us,
+            l1_texture_us = stats.l1_timings.texture_us,
+            l1_munmap_us = stats.l1_timings.munmap_us,
+            l1_allocations = stats.l1_timings.allocations,
+            l1_refreshes = stats.l1_timings.refreshes,
             path = ?path,
             acquire_mode = stats.acquire_mode,
         );

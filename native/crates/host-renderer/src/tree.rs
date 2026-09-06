@@ -147,6 +147,7 @@ pub struct TreeUploadStats {
     pub upload_ms: u64,
     pub path: Option<BufferPath>,
     pub acquire_mode: Option<&'static str>,
+    pub l1_timings: linear::L1StageTimings,
 }
 
 /// Renderer wrapper that injects the L1 fallback into smithay's
@@ -345,7 +346,10 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 tex.size().w == layout.width as i32 && tex.size().h == layout.height as i32
             });
         // bounded fence wait (never hang the compositor on a stuck guest)
-        if !linear::wait_fence(dmabuf) {
+        let t_fence = std::time::Instant::now();
+        let fence_ready = linear::wait_fence(dmabuf);
+        self.stats.l1_timings.fence_wait_us += t_fence.elapsed().as_micros() as u64;
+        if !fence_ready {
             // Do not read a buffer the guest is still rendering into. Hold the
             // last successful upload for this surface (not this wl_buffer slot:
             // WSI recycles 3–4 allocations, so the slot cache rewinds). A
@@ -360,17 +364,29 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 return Ok(last_good.expect("HoldLastGood requires last_good"));
             }
         }
+        let t_sync = std::time::Instant::now();
         linear::sync_start(dmabuf);
+        self.stats.l1_timings.cpu_sync_us += t_sync.elapsed().as_micros() as u64;
         let t_upload = std::time::Instant::now();
         let result = if let Some(texture) = cached.as_ref() {
-            linear::update(self.inner, texture, dmabuf, layout, damage).map(|bytes| {
+            linear::update(
+                self.inner,
+                texture,
+                dmabuf,
+                layout,
+                damage,
+                &mut self.stats.l1_timings,
+            )
+            .map(|bytes| {
                 self.stats.uploaded_bytes += bytes;
                 texture.clone()
             })
         } else {
-            linear::upload(self.inner, dmabuf, layout)
+            linear::upload(self.inner, dmabuf, layout, &mut self.stats.l1_timings)
         };
+        let t_sync = std::time::Instant::now();
         linear::sync_end(dmabuf);
+        self.stats.l1_timings.cpu_sync_us += t_sync.elapsed().as_micros() as u64;
         let texture = result?;
         self.stats.upload_ms += t_upload.elapsed().as_millis() as u64;
         if cached.is_none() {

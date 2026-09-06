@@ -22,6 +22,7 @@
 
 use std::borrow::Cow;
 use std::os::fd::AsRawFd;
+use std::time::Instant;
 
 use smithay::backend::allocator::dmabuf::{
     Dmabuf, DmabufMapping, DmabufMappingMode, DmabufSyncFlags,
@@ -61,6 +62,20 @@ pub struct L1Layout {
     pub height: u32,
     pub stride: u32,
     pub fourcc: u32,
+}
+
+/// CPU wall time for L1 stages, accumulated across a window's surface tree.
+/// Texture submission includes driver work/waits, not measured GPU execution.
+#[derive(Debug, Default)]
+pub struct L1StageTimings {
+    pub fence_wait_us: u64,
+    pub cpu_sync_us: u64,
+    pub mmap_us: u64,
+    pub prepare_us: u64,
+    pub texture_us: u64,
+    pub munmap_us: u64,
+    pub allocations: u64,
+    pub refreshes: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,15 +280,19 @@ pub fn upload(
     renderer: &mut smithay::backend::renderer::gles::GlesRenderer,
     dmabuf: &Dmabuf,
     layout: L1Layout,
+    timings: &mut L1StageTimings,
 ) -> Result<
     smithay::backend::renderer::gles::GlesTexture,
     smithay::backend::renderer::gles::GlesError,
 > {
     use smithay::backend::renderer::ImportMem as _;
+    let t_map = Instant::now();
     // smithay maps from the plane offset; the mapping munmaps on drop
     let mapping: DmabufMapping = dmabuf
         .map_plane(0, DmabufMappingMode::READ)
         .map_err(|_| smithay::backend::renderer::gles::GlesError::MappingError)?;
+    timings.mmap_us += t_map.elapsed().as_micros() as u64;
+    let t_prepare = Instant::now();
     let base = mapping.ptr() as *const u8;
     let span = layout.stride as u64 * layout.height as u64;
     // SAFETY: within the mapped span (4 bytes at base; 4 bytes at center row)
@@ -299,8 +318,14 @@ pub fn upload(
     // negate Y without the matching translation; CLAMP_TO_EDGE then samples
     // row 0 for the complete destination and turns real 2D content into
     // vertical colour bands.
+    timings.prepare_us += t_prepare.elapsed().as_micros() as u64;
+    let t_texture = Instant::now();
     let texture = renderer.import_memory(pixels.as_ref(), fourcc, size, false)?;
+    timings.texture_us += t_texture.elapsed().as_micros() as u64;
+    let t_unmap = Instant::now();
     drop(mapping); // explicit: release the mapping before returning
+    timings.munmap_us += t_unmap.elapsed().as_micros() as u64;
+    timings.allocations += 1;
     debug!(
         name: "dmabuf_l1_upload",
         width = layout.width,
@@ -330,36 +355,54 @@ pub fn update(
     dmabuf: &Dmabuf,
     layout: L1Layout,
     damage: &[Rectangle<i32, BufferCoord>],
+    timings: &mut L1StageTimings,
 ) -> Result<u64, smithay::backend::renderer::gles::GlesError> {
-    use smithay::backend::renderer::ImportMem as _;
-
+    let t_map = Instant::now();
     let mapping: DmabufMapping = dmabuf
         .map_plane(0, DmabufMappingMode::READ)
         .map_err(|_| smithay::backend::renderer::gles::GlesError::MappingError)?;
+    timings.mmap_us += t_map.elapsed().as_micros() as u64;
+    let t_prepare = Instant::now();
     let span = layout.stride as u64 * layout.height as u64;
     // SAFETY: validate() proved stride*height is within the mapped plane;
     // `mapping` remains alive until after update_memory has consumed the slice.
     let data = unsafe { std::slice::from_raw_parts(mapping.ptr() as *const u8, span as usize) };
-    let pixels = tight_pixels(data, layout);
     let full = Rectangle::<i32, BufferCoord>::from_size(Size::from((
         layout.width as i32,
         layout.height as i32,
     )));
+    // GLES 3 can read padded rows directly; non-pixel byte strides still pack.
+    let pixels = if layout.stride % 4 == 0 {
+        Cow::Borrowed(data)
+    } else {
+        tight_pixels(data, layout)
+    };
+    let row_length = if layout.stride % 4 == 0 {
+        layout.stride / 4
+    } else {
+        layout.width
+    } as i32;
     let mut uploaded_bytes = 0u64;
+    timings.prepare_us += t_prepare.elapsed().as_micros() as u64;
+    let t_texture = Instant::now();
     if damage.is_empty() {
-        renderer.update_memory(texture, pixels.as_ref(), full)?;
+        renderer.update_memory_with_stride(texture, pixels.as_ref(), full, row_length)?;
         uploaded_bytes = layout.width as u64 * layout.height as u64 * 4;
     } else {
         for region in damage
             .iter()
             .filter_map(|region| (*region).intersection(full))
         {
-            renderer.update_memory(texture, pixels.as_ref(), region)?;
+            renderer.update_memory_with_stride(texture, pixels.as_ref(), region, row_length)?;
             uploaded_bytes = uploaded_bytes
                 .saturating_add(region.size.w.max(0) as u64 * region.size.h.max(0) as u64 * 4);
         }
     }
+    timings.texture_us += t_texture.elapsed().as_micros() as u64;
+    let t_unmap = Instant::now();
     drop(mapping);
+    timings.munmap_us += t_unmap.elapsed().as_micros() as u64;
+    timings.refreshes += 1;
     Ok(uploaded_bytes)
 }
 

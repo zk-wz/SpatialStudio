@@ -347,7 +347,7 @@ impl CompositorHandler for CoreState {
                     .insert(surface.id(), d.current_commit());
             });
         }
-        // frame callbacks always converge through the pacing timer
+        // Frame callbacks consume at most one permission per pacing tick.
         self.queue_frame_callbacks(window_id, frame_callbacks);
     }
 
@@ -687,6 +687,7 @@ impl XdgShellHandler for CoreState {
             s.size = None;
             s.states.set(xdg_toplevel::State::Activated);
         });
+        self.sync_suspension(&window_id);
         surface.send_configure();
         info!(name: "toplevel_created", window_id = window_id.0, app_id = app_id,);
     }
@@ -744,6 +745,7 @@ impl XdgShellHandler for CoreState {
             .map(|m| m.set_parent(parent_id.clone()))
             .unwrap_or(false);
         if changed {
+            self.sync_suspension(&window_id);
             self.callbacks
                 .on_window_parent_changed(window_id.0.clone(), parent_id.map(|p| p.0.clone()));
         }

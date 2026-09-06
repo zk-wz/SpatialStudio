@@ -40,6 +40,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private var containerStateObserver: Any? = null
     private var observable: com.pico.spatial.core.container.SpatialContainerStateObservable? = null
     private var spatialFocused: Boolean? = null
+    private var lastReportedSpatialState: SpatialFocusState? = null
     private var imeView: LinuxImeView? = null
     private lateinit var surfaceView: SurfaceView
     private val pressedKeys = linkedSetOf<Int>()
@@ -114,7 +115,8 @@ class LinuxContainerActivity : ComponentActivity() {
         )
 
         // PICO container state (Phase 5 frame budget): focus/stage/sighted
-        // drive the 60/30/0 Hz tiers. Fallback = activity lifecycle only.
+        // drive the visible/hidden tiers (both visible tiers use 16 ms).
+        // These are viewport/focus states, not eye-tracking measurements.
         // (R8-processed AAR: no Kotlin metadata, so the extension is called
         // as a Java static on the ContextExtKt facade.)
         try {
@@ -246,6 +248,8 @@ class LinuxContainerActivity : ComponentActivity() {
             val s = observable?.currentState
             if (s == null) null else SpatialFocusState(
                 focused = s.isFocused,
+                onstage = s.isOnstage,
+                sighted = s.isSighted,
                 visibility = when {
                     s.isFocused && s.isOnstage -> 2
                     s.isSighted -> 1
@@ -254,6 +258,23 @@ class LinuxContainerActivity : ComponentActivity() {
             )
         } catch (e: Throwable) {
             null
+        }
+        if (state != lastReportedSpatialState) {
+            lastReportedSpatialState = state
+            StructuredLog.event(
+                LogLevel.DEBUG, Component.WINDOW_HOST, Events.WINDOW_VISIBILITY,
+                windowId = id.raw,
+                fields = mapOf(
+                    "source" to "pico_container_state",
+                    "focused" to (state?.focused?.toString() ?: "unknown"),
+                    "onstage" to (state?.onstage?.toString() ?: "unknown"),
+                    "sighted" to (state?.sighted?.toString() ?: "unknown"),
+                    "tier" to (state?.visibility ?: 1).toString(),
+                    "androidFocused" to hasWindowFocus().toString(),
+                    "lifecycle" to lifecycle.currentState.name,
+                    "uptimeMs" to android.os.SystemClock.uptimeMillis().toString(),
+                ),
+            )
         }
         val focused = state?.focused
         if (focused != null && focused != spatialFocused) {
@@ -298,6 +319,15 @@ class LinuxContainerActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         val id = windowId ?: return
+        StructuredLog.event(
+            LogLevel.DEBUG, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
+            windowId = id.raw,
+            fields = mapOf(
+                "source" to "android_window_focus",
+                "focused" to hasFocus.toString(),
+                "uptimeMs" to android.os.SystemClock.uptimeMillis().toString(),
+            ),
+        )
         if (hasFocus) {
             picoWindowSizing?.onContainerInteractive()
             surfaceSink(this)?.onFocus(id, true)
@@ -813,7 +843,12 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 }
 
-private data class SpatialFocusState(val focused: Boolean, val visibility: Int)
+private data class SpatialFocusState(
+    val focused: Boolean,
+    val onstage: Boolean,
+    val sighted: Boolean,
+    val visibility: Int,
+)
 
 /**
  * Wayland button events do not carry coordinates. Keep this ordering explicit

@@ -1,0 +1,155 @@
+diff --git a/src/backend/renderer/gles/mod.rs b/src/backend/renderer/gles/mod.rs
+index 5803a860..fc1c1dfa 100644
+--- a/src/backend/renderer/gles/mod.rs
++++ b/src/backend/renderer/gles/mod.rs
+@@ -930,6 +930,90 @@ const SUPPORTED_MEM_FORMATS_3: &[Fourcc] = &[
+     Fourcc::Xbgr16161616f,
+ ];
+ 
++impl GlesRenderer {
++    /// Update a memory texture from rows with an explicit pixel stride.
++    ///
++    /// The slice starts at the full image origin; region coordinates select
++    /// the source and destination rectangle. Row padding is not uploaded.
++    /// Synchronization and pixel-format conversion match ImportMem.
++    pub fn update_memory_with_stride(
++        &mut self,
++        texture: &GlesTexture,
++        data: &[u8],
++        region: Rectangle<i32, BufferCoord>,
++        row_length: i32,
++    ) -> Result<(), GlesError> {
++        if texture.0.format.is_none() {
++            return Err(GlesError::UnknownPixelFormat);
++        }
++        if texture.0.is_external {
++            return Err(GlesError::UnsupportedPixelLayout);
++        }
++        let (read_format, type_) = gl_read_for_internal(texture.0.format.expect("We check that before"))
++            .ok_or(GlesError::UnknownPixelFormat)?;
++
++        let bytes_per_pixel = gl_bpp(read_format, type_).ok_or(GlesError::UnknownPixelFormat)? / 8;
++        if row_length < texture.0.size.w
++            || region.loc.x < 0
++            || region.loc.y < 0
++            || region.size.w < 0
++            || region.size.h < 0
++            || i64::from(region.loc.x) + i64::from(region.size.w) > i64::from(texture.0.size.w)
++            || i64::from(region.loc.y) + i64::from(region.size.h) > i64::from(texture.0.size.h)
++        {
++            return Err(GlesError::UnexpectedSize);
++        }
++        if region.size.w == 0 || region.size.h == 0 {
++            return Ok(());
++        }
++        let required = ((region.loc.y as usize + region.size.h as usize - 1)
++            .checked_mul(row_length as usize)
++            .and_then(|n| n.checked_add(region.loc.x as usize + region.size.w as usize)))
++        .and_then(|n| n.checked_mul(bytes_per_pixel))
++        .ok_or(GlesError::UnexpectedSize)?;
++        if data.len() < required {
++            return Err(GlesError::UnexpectedSize);
++        }
++
++        let mut sync_lock = texture.0.sync.write().unwrap();
++        unsafe {
++            self.egl.make_current()?;
++            sync_lock.wait_for_all(&self.gl);
++            self.gl.BindTexture(ffi::TEXTURE_2D, texture.0.texture);
++            self.gl
++                .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
++            self.gl
++                .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
++            self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, row_length);
++            self.gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, region.loc.x);
++            self.gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, region.loc.y);
++            self.gl.TexSubImage2D(
++                ffi::TEXTURE_2D,
++                0,
++                region.loc.x,
++                region.loc.y,
++                region.size.w,
++                region.size.h,
++                read_format,
++                type_,
++                data.as_ptr() as *const _,
++            );
++            self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
++            self.gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, 0);
++            self.gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, 0);
++            self.gl.BindTexture(ffi::TEXTURE_2D, 0);
++
++            if self.capabilities.contains(&Capability::Fencing) {
++                sync_lock.update_write(&self.gl);
++            } else if self.egl.is_shared() {
++                self.gl.Finish();
++            }
++        }
++
++        Ok(())
++    }
++}
++
+ impl ImportMem for GlesRenderer {
+     #[instrument(level = "trace", parent = &self.span, skip(self))]
+     #[profiling::function]
+@@ -1026,58 +1110,7 @@ impl ImportMem for GlesRenderer {
+         data: &[u8],
+         region: Rectangle<i32, BufferCoord>,
+     ) -> Result<(), Self::Error> {
+-        if texture.0.format.is_none() {
+-            return Err(GlesError::UnknownPixelFormat);
+-        }
+-        if texture.0.is_external {
+-            return Err(GlesError::UnsupportedPixelLayout);
+-        }
+-        let (read_format, type_) = gl_read_for_internal(texture.0.format.expect("We check that before"))
+-            .ok_or(GlesError::UnknownPixelFormat)?;
+-
+-        if data.len()
+-            < (region.size.w * region.size.h) as usize
+-                * (gl_bpp(read_format, type_).ok_or(GlesError::UnknownPixelFormat)? / 8)
+-        {
+-            return Err(GlesError::UnexpectedSize);
+-        }
+-
+-        let mut sync_lock = texture.0.sync.write().unwrap();
+-        unsafe {
+-            self.egl.make_current()?;
+-            sync_lock.wait_for_all(&self.gl);
+-            self.gl.BindTexture(ffi::TEXTURE_2D, texture.0.texture);
+-            self.gl
+-                .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_S, ffi::CLAMP_TO_EDGE as i32);
+-            self.gl
+-                .TexParameteri(ffi::TEXTURE_2D, ffi::TEXTURE_WRAP_T, ffi::CLAMP_TO_EDGE as i32);
+-            self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, texture.0.size.w);
+-            self.gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, region.loc.x);
+-            self.gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, region.loc.y);
+-            self.gl.TexSubImage2D(
+-                ffi::TEXTURE_2D,
+-                0,
+-                region.loc.x,
+-                region.loc.y,
+-                region.size.w,
+-                region.size.h,
+-                read_format,
+-                type_,
+-                data.as_ptr() as *const _,
+-            );
+-            self.gl.PixelStorei(ffi::UNPACK_ROW_LENGTH, 0);
+-            self.gl.PixelStorei(ffi::UNPACK_SKIP_PIXELS, 0);
+-            self.gl.PixelStorei(ffi::UNPACK_SKIP_ROWS, 0);
+-            self.gl.BindTexture(ffi::TEXTURE_2D, 0);
+-
+-            if self.capabilities.contains(&Capability::Fencing) {
+-                sync_lock.update_write(&self.gl);
+-            } else if self.egl.is_shared() {
+-                self.gl.Finish();
+-            }
+-        }
+-
+-        Ok(())
++        self.update_memory_with_stride(texture, data, region, texture.0.size.w)
+     }
+ 
+     fn mem_formats(&self) -> Box<dyn Iterator<Item = Fourcc>> {

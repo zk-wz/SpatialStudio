@@ -2360,7 +2360,410 @@ guest Wayland（Turnip dma-buf → L1 upload）达不到 2100×1000@60 的像素
 autofit、`waylandEnv`、全局 `MESA_VK_WSI_DEBUG=sw`，也不按 `app_id=="mpv"` 分支。
 1080p60 零丢帧仍只承诺 host 媒体窗。
 
+## 2026-09-06 初始主机环境与可选测试软件部署 v6
+
+### 目标、环境与停止线
+
+- 目标等级是**候选/测试供给**：按 README 完成不依赖模拟器的 WSL/Linux 工具链、ADB、
+  Debug APK、rootfs/overlay 和显式可选 Linux 软件安装；包安装成功不升级应用兼容状态。
+- 宿主为 Ubuntu 26.04 x86_64 / WSL2。根目录本机配置校验通过，使用
+  `adb.mode=windows` 与项目内 Linux adb client；同一入口识别 B3110
+  `PB331XPGL6150039G`。项目内 Android SDK Platform 36、NDK 29、JDK 21、Rust/Zig/Meson
+  入口均由 `bootstrap-ubuntu-linux.sh` 成功校验/准备。没有安装或启动 PICO Emulator、
+  Spatial Editor、本地 QEMU/Weston 或 Windows X Server。
+- 成功证据是完整签名 `pacman -Syu --needed` 返回 0，全部包、真实二进制、测试 wrapper
+  和 v6 marker 后置条件通过，重复入口幂等跳过网络事务，最后默认 Debug smoke 仍全绿。
+  三次有界重试后仍失败即停止；不以关闭签名、单独 `-Sy`、降级包或 partial upgrade 绕过。
+
+### 失败现象与排查路径
+
+- 首次 Debug 安装遇到既有不同签名 APK，按长期授权卸载重装，明确清除了应用 data、旧
+  rootfs 和 Linux home；随后默认 smoke 已把 rootfs/overlay 恢复为 `READY/20260815`。
+- 可选软件配方 v5 首次事务初始化 Arch Linux ARM keyring 后，数据库列出
+  `chromium 151.0.7922.137-1`、`libreoffice-fresh 26.2.5-3`、`linux-aarch64 7.2-2`，
+  但南京大学、北外、哈工大及两个官方台湾回退源对这些文件均返回 404。pacman 在下载阶段
+  中止，未提交半升级。
+- 主机只读探测确认 GeoIP 官方源和台湾目录已经提供更新的 LibreOffice 26.8 包；Phase 3
+  分册又已记录同一 pacman mtime 陷阱：滚动期间取得的旧 sync db 本地时间可新于镜像
+  `Last-Modified`，后续条件下载会永久复用已经指向被清理包的数据库。当前测试软件部署器
+  只初始化 keyring，没有执行既定的“重写 mirrorlist + 删除 sync db + 有界重试”恢复链。
+
+### 修复与已验证
+
+- 显式测试软件配方升级为 v6。每次需要联网事务时先原子重写项目受管五源 mirrorlist；
+  每轮只删除 `/var/lib/pacman/sync` 下的 `.db`/签名/part 文件，不删除
+  `/var/lib/pacman/local` 或包缓存；随后执行带 `--disable-download-timeout` 的完整签名
+  `-Syu --needed`，最多三次、间隔 30 秒。测试专用包与 Glycin wrapper 仍不进入 APK
+  默认 rootfs，device 分支仍只走结构化 Debug Service，不启动 Activity/窗口或广播。
+- 主机 `bash -n`、fake-adb 部署回归与 `git diff --check` 通过。首次真实 v6 事务完成包
+  integrity/file-conflict/disk-space 检查和全部 23 个 post-transaction hooks；PRoot 下
+  systemd 与 `/sys` 探测警告没有改变最终返回码，initramfs、locale 与桌面缓存均生成成功。
+- B3110 最终 marker 为 `status=ready, exit_code=0, provision_version=6`。后置条件记录：
+  mpv `0.41.0-6`、imv `5.0.1-2`、Chromium `152.0.7977.75-1`、Thunar `4.20.9-1`、
+  Mousepad `0.7.0-1`、GIMP `3.2.4-2`、LibreOffice Fresh `26.8.0-2`、中文包
+  `26.8.0-1`、GTK3 `3.24.52-1`、Glycin `2.1.5-2` 与三套字体；真实二进制和全部受管
+  wrapper 均由 `ready()` 复核。第二次 device 入口约 3 秒返回 `already-ready`，没有重入
+  pacman。
+- 本地主机完整 Debug Gate 在安装前已通过：Gradle 505 tasks、Rust/JVM tests、JNI
+  27/27、AArch64/16 KiB、arm64-only、APK 资产与模块边界均绿。换装恢复后的两次默认
+  smoke 均通过；最终报告为 `tmp/smoke-device-20260906-162421/report.md`，targetSdk 36、
+  arm64-only、Debug receiver、离线 guest-base、rootfs/overlay `READY/20260815` 全部 PASS，
+  smoke 本身未运行 pacman，且未执行 `--full` GPU/窗口矩阵。
+
+### 未证明与清理
+
+- 本轮没有启动这些滚动后版本的 GUI。既有 Thunar/Mousepad/GIMP/Chromium/LibreOffice
+  真机功能证据属于分册中记录的旧精确版本，不能自动外推到 Chromium 152、LibreOffice
+  26.8 或 mpv 新包 revision；新版窗口、输入、音频、文件往返、PixelCopy 和头显目视均
+  未重新验证。候选测试供给保持显式安装状态，没有提升为新的“已验证/精选/Release 候选”。
+- 未安装或运行 Release。正式 keystore 存在后仍由用户构建
+  `assembleRelease test testDebugUnitTest checkModuleBoundaries`，再执行
+  `./scripts/install-linux.sh --configuration Release --allow-data-reset` 与
+  `./scripts/smoke-device-linux.sh --configuration Release --allow-data-reset`；静态 smoke 只
+  断言非 DEBUGGABLE、无 probe receiver/service，不覆盖上述 GUI 或头显体验。
+- host/device 两次 provision 报告保存在 gitignored `tmp/`；ADB staging 脚本由 trap 删除。
+  可选软件、wrapper 和 marker 按任务目标保留在新的持久 rootfs。签名换装前被清除的旧
+  app data/rootfs/Linux home 不可恢复；当前 rootfs 和测试软件已经重建，本地
+  `test-cases/`/`test-cases-source/` 六类固定样例原样保留。
+
 ## 清理
 
 - overlay / Mesa / rootfs 资产 gitignored，不提交。
 - 不把设备 Syu 后的 rootfs 拷回仓库。
+
+## 2026-09-05 Host libmpv 与通用 Guest 性能分开复核
+
+### 范围、环境与失败现象
+
+PICO Swan B3110、Android 16/API 36、PICO OS 6.1.0，Debug arm64；rootfs
+20260815、Mesa 26.1.6（0001/0002）、Smithay 0.7.0、Guest mpv 0.41.0。
+Host renderer 为 vendor Adreno 840/OpenGL ES 3.2。安装均保留数据，没有卸载/reset。
+
+用户报告 Linux home 的洛天依视频播放卡顿，放大更明显；只读 ffprobe 确认
+H.264/yuv420p、2100×1000、60/1 fps、105.316667 秒。历史窗口记录的 appId=mpv、
+initialSize=2100x1000，属于 Guest Linux 窗口，不是 Host 媒体窗口。
+当前窗口始终重新枚举，未用历史 windowId 作为操作目标。用户目标是 2560×1440@60，
+并再次要求优先共享架构改进；Host libmpv 不会自动拦截其它播放器。
+
+### Host 引擎：已实现与已验证
+
+- Debug 使用 Host libmpv 0.41.0 + FFmpeg 9.0.1；MediaCodec 与 FFmpeg 软件解码
+  共用 Android GL/TextureView，不跨 Wayland 搬未压缩像素。framework 仅作可观测的
+  初始化回退，重建锁定引擎；Release 暂留 framework，不打包 libmpv 库。
+- 版本 2 类型命令增加速度、画质、音轨和受控字幕。单所有者线程处理 I/O/原生事件/
+  销毁；producer 停止后才释放 SurfaceTexture，重建保留播放意图和设置。
+- 固定 AVC 1080p60（SHA-256 `badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6`）
+  20 秒请求的两轮 Debug Gate 均通过：分别 23.169 秒/1398 Texture 更新、23.094 秒/
+  1392 更新，mpv drop=0、音频 underrun=0；后者有 Linux checker 共存。
+  控制、实际帧/reference、圆角、动态画面、Surface 重建通过。
+  QTI AVC 实例记录与 MediaCodec API 分开核验，不以 API 名冒充硬件名称。
+- 640×360@30 MPEG-4/AAC 合成流证明 FFMPEG_SOFTWARE、hwdecApi=no、错误 0；
+  外置中英文 SRT、1.5 倍速度、QUALITY、暂停 5000 ms 后 generation 1→2 重建恢复通过。
+  非 16:9 的 2100×1000@30 也完成同类状态/geometry 验证。
+- 主机相关 Gradle 单测、窗口共同契约检查与 4 项 Python 自动化回归通过；
+  原生 arm64/16 KiB LOAD、禁用脚本/GPL/network 的构建配置已核验。
+  公开分发所需对应源码/重链接材料和许可审计仍须完成。
+
+失败记录不删除：`media-player-20260905-151305` 在控制/画面之后因 logcat 非 UTF-8
+字节解码失败；改为保留 raw 二进制、只在解析 ASCII 指标时替换非法字符，随后共存轮通过。
+早期暂停重建探针返回空结果却被临时脚本误算成功，已废弃该结论；修正为空即失败，并以
+新 nonce/进程身份取得真实 generation 变化后才计通过。滚转日志跨启动 monotonic 排序
+曾让新窗口被误判超时，open 脚本改按新 windowId/mediaId 关联。HEVC 固定长流下载
+多次中断，部分文件不能作为合法样本；新 libmpv 的 HEVC 60 秒 Gate 未跑。
+
+原始 Host 证据在 `tmp/media-player-20260905-151009/`、`-151305/`、`-151724/`，
+兼容状态证据在 `tmp/media-libmpv-compat-evidence-1788593520/`、`-1788593679/`。
+这些是 Debug/短时或功能证据，不继承旧 MediaPlayer 的 HEVC 60 秒/长稳成绩。
+
+### Guest 排查：共享调度与 L1 搬运
+
+使用既有 12 秒 2100×1000@60 testsrc2/H.264/AAC 夹具，结构化 LAUNCH_ARGV，
+只改窗口尺寸或候选代码。播放器仍为 `/usr/bin/mpv`、gpu-next/Vulkan、hwdec=no、L1。
+首轮因项目不在前台被 Android 拒绝启动 Service；显式启动项目入口后重试，失败轮不计成绩。
+
+|改动/尺寸|Host 提交次/秒|mpv 最大 VO drop|upload P50/P95 ms|
+|---|---:|---:|---:|
+|修前 2100×1000|45.90|158|2 / 5|
+|修前放大 2940×1400|44.60|178|4 / 7|
+|仅 callback 修正 2100×1000|54.24|61|2 / 5|
+|仅 callback 修正 2940×1400|52.08|87|4 / 7|
+|callback + stride 2100×1000|53.71|66|1 / 3|
+|callback + stride 2940×1400|53.58|68|3 / 5|
+|额外诊断 `wayland-internal-vsync=no`，2100×1000|59.82|2|2 / 3|
+|额外诊断 Vulkan FIFO，2100×1000|55.20|55|1 / 3|
+
+这些是单轮探索性 A/B，不是三样本 standard 或最终显示 fps。Host 数字来自同一新
+windowId 的 `frame_presented` 事件间隔，表示完成 swap 提交，不保证每帧被 PICO 显示。
+毫秒字段有截断，draw=0 不等于 GPU 无成本。所有这些样本 decoder drop=0，
+但不能仅靠这一项断言解码无瓶颈。原始数据在 `tmp/guest-video-review/`，包括运行前后
+日志、session output、power；不公开用户带查询串的源文件名。
+这些早期 A/B 的第 7 秒读取了一次大段日志，可能扰动测试；后续探索改为 EOF 后
+统一取证、不在稳态中读日志。不能把带观察开销和不带观察开销的数字当严格性能排名。
+
+修复内容：
+
+1. callback 原先从每次 commit 重新等至少 16 ms，且定时器每 16 ms 检查，done
+   后还可能等下一轮才 flush。改为连续 pacing tick、绝对定时器相位、迟到跳周期、
+   done 后立即 flush；隐藏仍 hold，多 surface callback 不覆盖。纯模型新增 4 项测试，
+   window-model 共 55 项通过，其余可在主机运行的 Rust workspace 测试通过。
+2. 2100 宽 buffer 实际每行 8448 字节，旧路径每帧分配 Vec 并逐行压紧，再纹理上传。
+   Smithay 补丁 0004 增加显式 pixel stride 的更新入口，沿用原同步/格式转换和状态恢复；
+   L1 复用纹理直接读取 padded rows，首次分配及非整像素 stride 保留兼容路径。
+   这是少一次 CPU 分配/复制，不是 L2/零拷贝。约 1 ms 上传收益不能夸大为稳定帧率收益。
+3. 标准 xdg suspended 通知已覆盖 root/embedded child、隐藏/恢复及 parent 改变的
+   同步。旧 mpv auto 额外等待与协议缺口有关；诊断参数不写入产品配置。
+
+新生成的 2560×1440@60 H.264/AAC 65 秒夹具，先做前 12 秒默认路径对照：
+仅 callback 修正版 54.45 次/秒、VO drop=58、decoder drop=0。实际用户视频前 12 秒
+仅 callback 修正版 52.69 次/秒、VO drop=88。两者均未达到用户目标。
+
+### 通用呈现时间戳最小实验
+
+问题：能否用真实 Host 呈现时刻实现标准 presentation feedback，而不是给 mpv 特判？
+停止线：有界查询真实 PICO Window Surface 的少量 frame ID，区分 queue/render/latch/
+display；没有有效 display 时间，不宣称已打通真实 presentation-time。
+
+能力报告包含 `EGL_ANDROID_get_frame_timestamps`，实际 Surface 也声明支持四种查询。
+启用成功后两个 frame ID 的查询成功：queue/render/latch 都为正值，display-present
+均为 `EGL_TIMESTAMP_INVALID_ANDROID (-1)`；第三次查询本身失败，不能算有效时间戳。
+因此“扩展存在”不能推导该空间 Surface 能提供最终显示完成时刻。没有发布虚假的
+`wp_presentation`/`wp_fifo` 能力来诱导 mpv 换分支。原始记录：
+`tmp/guest-video-review/timing-probe/`。64 帧有界临时源码已移除，已装回无探针包。
+
+依据：[Wayland frame](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_surface-request-frame)、
+[mpv 0.41 Wayland Vulkan](https://github.com/mpv-player/mpv/blob/v0.41.0/video/out/vulkan/context_wayland.c)、
+[EGL 时间戳规范](https://raw.githubusercontent.com/KhronosGroup/EGL-Registry/main/extensions/ANDROID/EGL_ANDROID_get_frame_timestamps.txt)、
+[presentation-time v2](https://raw.githubusercontent.com/wayland-mirror/wayland-protocols/main/stable/presentation-time/presentation-time.xml)。
+访问日期 2026-09-05；协议描述与真机时间戳证据分开，未把 latch 冒充出光时间。
+
+### 尚未证明、复测与清理
+
+最终无时间戳探针 Debug 的共享改动（本地提交 `f279f96`）已通过
+`smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1`：
+G3/G5、L1 像素、客户端 resize、parent/popup/subsurface、正常关闭和关闭升级全绿，
+102.9 秒；报告 `tmp/smoke-device-20260905-165827/report.md`。
+60 秒 1440p60 的额外 no-wait 诊断取得 3597 个 Host 提交、59.81 次/秒、VO drop=3、
+decoder drop=0，不能升级为默认路径或零丢帧 Gate。实际 2560×1440 Surface 截图已检查：
+二维 testsrc2 内容、方向、比例和小圆角正常，无黑帧/竖条；截图只证明 Android Surface。
+证据 `tmp/guest-video-review/final-1440-nowait/`、
+`tmp/spatial-device-debug/20260905-165503-289589-capture/`。本轮未删除用户文件。
+
+随后尝试按周期合并普通 root-window 重绘：commit 只更新状态/标记 dirty，tick
+每 root 最多渲染一次，首帧/resize/readback 仍即时。纯模型新增 3 项测试通过，
+但真机默认 2100×1000@60 只有 50.13 次/秒、VO drop=116，比上一版倒退。
+因此完整撤回此未提交实验（包括 3 项只属于实验的测试），保留原始
+`tmp/guest-video-review/coalesced-2100/`。设备恢复至 `f279f96` 的产品代码；
+不能把“合成次数减少”直接当成低延迟/流畅的证据。
+
+### 第二轮：错过 tick 的等待与热状态干扰
+
+恢复包的合成视频 `WAYLAND_DEBUG=client` 有界诊断中，同步往返 477 个样本
+P50/P95 为 0.196/0.619 ms；frame done 间隔 473 个样本 P50/P95 为
+16.045/32.018 ms，75 个间隔超过 24 ms。日志是截取到的协议片段，不称完整播放跟踪，
+开启 trace 的播放不能作为无观察开销的性能基线。
+
+代码复核发现：timer 遇到空 callback 队列后，稍晚抵达的 commit 只能等下一个 tick，
+即使此窗口根本没有使用当前 tick 的发送额度。修正为 timer/commit 共用每窗口额度：
+迟到 commit 可消费当前尚未使用的 tick，但同一 tick 不可重复发送；Hidden 仍 hold，
+慢可见性档位仍节流，不修改 mpv 配置、不改变 buffer release/fence，也不发布虚假
+presentation-time。新增两项纯调度测试，window-model 共 57 项通过。
+
+|同一 12 秒 2100×1000@60、默认配置|Host 提交次/秒（三轮）|最大 VO drop（三轮）|
+|---|---|---|
+|修前 `unused-tick-before-a/b/c`|54.76 / 54.23 / 54.93|54 / 60 / 59|
+|修后 `unused-tick-after-a/b/c`|58.51 / 57.48 / 56.80|19 / 20 / 38|
+|另试上传前发回调 `pipelined-tick-a/b/c`|55.86 / 55.43 / 55.21|51 / 53 / 57|
+
+前两组三轮没有 Hidden 插入；后一组 c 有 113 ms Hidden，不能把其全部丢帧归因于代码。
+上传前回调未证明优于上传后的版本，已经撤回，最终仅保留可消费未用 tick 的修正。
+这些仍是探索性三轮而非冻结 standard Gate：未逐轮匹配初始热状态/高质量环境，
+不据此承诺固定提升百分比。
+
+后续同一保留版的复测暴露显著波动，全部保留：2100×1000 短测仅 32.13 次/秒/
+drop=314（并出现音频 underrun），放大 2940×1400 为 45.61/drop=174，用户原视频
+前 12 秒为 52.43/drop=96；默认 2560×1440@60 的 60 秒为 3047 次提交、
+50.63 次/秒、drop=549。最后一轮普通 2100 短测又为 56.66/drop=31。
+这些波动轮的播放区间没有 Hidden；decoder drop 均为 0，但这不能证明所有软解负载无影响。
+
+此后只读现场检查：本项目当前窗口列表为空，系统 `Thermal Status: 3`，
+HAL 实时 skin 约 49.1～49.3°C，`cpu-cluster0` cooling state=8；PICO spatial runtime、
+透视/跟踪等系统进程仍有较多 CPU 活动。Android 定义状态 3 为严重温控降载、可明显影响
+体验（[PowerManager](https://developer.android.com/reference/android/os/PowerManager#THERMAL_STATUS_SEVERE)）。
+不能用 cached temperature 当实时值，也不能把事后快照推回每一轮并宣称所有异常都由温控导致。
+记录：`tmp/guest-video-review/thermal-after-final.txt`、`load-after-final.txt`。
+
+末次 trace 有 1.82 秒及 0.629 秒 Hidden，与暂停 callback 的长间隔相符；它不适合
+与修前 trace 比整体帧率。只证明可见性状态确实改变过，隐藏后的 CPU 降载仍需专项计量。
+原始记录在 `tmp/guest-video-review/unused-tick-*`、`pipelined-tick-*`，汇总
+`callback-matrix-summary.txt`。不改系统温控、不关闭用户其它应用。
+
+用户随后明确：后半段开始实际办公并串流电脑，不再是头显仅亮屏。这个场景是必须达到
+1440p60 的产品目标，不能作为应当排除的“测试干扰”。失败数字保留为办公共存场景未达标；
+早期单窗口与后期办公场景不能直接算代码提升百分比。用户报告原生 Android 播放在同场景
+流畅，属于用户体验证据，尚非同源同长度自动对照。后续测试保持用户办公应用，不以清空
+其它 PICO 窗口、降低场景质量或禁用温控换取 Gate。
+
+下一步补齐可追溯的办公串流共存基线，再细分 L1 的 fence、mmap/munmap、
+纹理上传和 Surface swap 时间；优先验证有内存预算和销毁回收的映射复用，之后才决定
+是否拆分协议线程与渲染线程。Host-owned buffer PoC 继续独立，不把当前 L1 标为零拷贝。
+
+保留版已通过完整 Debug `--full --quick --loop-count 1` 功能回归，107.4 秒：
+Vulkan/Turnip 与 OpenGL/Zink L1、方向像素、客户端 resize、同 client 多窗口、
+parent/popup/subsurface、正常关闭与升级关闭全绿。报告
+`tmp/smoke-device-20260905-222332/report.md`；主机可运行 Rust workspace、57 项
+window-model、Gradle Debug 单测/模块边界及共享窗口契约检查通过。另从锁定 Smithay
+commit 导出干净树，0001～0004 连续应用两次通过（不改现存 submodule 工作区）。
+这些是功能/可重放验证，不是温控下性能达标证明；所有 Debug 安装均保留数据。
+
+### 本轮未证明与用户复测
+
+2026-09-06 追加定位（不升级 Gate）：L1 微秒级分段计时已加入现有 DEBUG
+`frame_presented`，不改变上传、fence 或 buffer release。较慢的 30 秒 1440p60 样本
+`office-stage-1440` 只有 1050 次提交，其中 829 帧更新纹理、4 帧首次分配，
+217 帧没有上传（215 帧 fence wait 超过 5 ms，走 hold）。成功更新帧的平均
+纹理 API 墙钟耗时 3042.4 µs、mmap 56.6 µs、munmap 73.5 µs、CPU sync 8.3 µs；
+这些不是 GPU 执行时长，也不能把成功更新帧统计套到被 hold 的帧上。
+
+恢复额度后的 `office-cpu-1440-retry` 为 30 秒、1795 次提交/59.57 次每秒、VO drop=5，
+但仍有 68 帧 fence wait 超过 5 ms 且没有新上传；因此提交接近 60 不等于实际 60 张新画面。
+用户确认此时**只是亮屏**，目录名 office 不构成办公共存证据。该轮同时采样本项目 UID
+线程约 6.26 秒：PRoot 约占一个 CPU 的 4.95%，七个 H.264 解码线程合计约 35.9%；
+不能仅凭此样本说 PRoot/软件解码在所有负载下都不是瓶颈。CPU 采样只记录线程名称与
+计数，不读取 argv；首版 `/proc/uptime` 读取/解析失败未出结果，改用两次 ADB 读取的
+宿主 monotonic 中点估算区间。第一次启动因应用在后台被 Android 拒绝，打开项目入口后
+重试，不 force-stop 其它应用。原始 CPU 记录在同名前缀 `-cpu/`。
+
+下一项有界实验：参考锁定 Smithay 0.7.0 的 Anvil pre-commit hook 与
+`Dmabuf::generate_blocker(Interest::READ)`，让 acquire fence 通过 calloop 异步唤醒
+提交，而不是进入共享协议/输入线程后等满 5 ms 再 hold。必须限制待处理数量、销毁后
+回收事件源，保留原 L1 fence 兜底及像素正确性，不能用无条件释放 blocker 冒充 GPU 就绪。
+依据：[Smithay v0.7.0 Anvil](https://github.com/Smithay/smithay/blob/v0.7.0/anvil/src/shell/mod.rs)、
+[内核 dma-buf 同步](https://docs.kernel.org/driver-api/dma-buf.html)。如果未减少 hold 或出现
+窗口/关闭回归则撤回；办公串流场景尚需用户实际使用时重新验证。
+
+- 2560×1440@60 零丢帧、放大后的同等体验、三轮可重复长稳、其它 PICO 窗口与高质量
+  环境共存、热/功耗和头显最终目视仍未通过。当前不把“关闭某次等待接近 60”提升为发布承诺。
+- G3/G5 和像素回归已通过；真实播放器消费 suspended 后的隐藏降载/恢复仍待专项验证。Host 新引擎完整
+  HEVC/损坏流/多音轨/旋转矩阵仍未完成。不能把本节短样本升级为 Phase 6 完成。
+- Release 由用户执行，须正式 keystore：在仓库根先执行
+  `source scripts/lib/linux-common.sh`、`configure_java_proxy`，再进入 `SpatialStudio` 执行
+  `GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleRelease --console=plain`，
+  回仓库根执行 `bash scripts/install-linux.sh --configuration Release --allow-data-reset` 和
+  `bash scripts/smoke-device-linux.sh --configuration Release`。切换签名会卸载并清应用数据/
+  rootfs/home，先备份；重装后须恢复 rootfs/overlay。该 Release smoke 只检查无 probe receiver、
+  非 DEBUGGABLE 等静态项，不覆盖实际视频像素、性能、声画同步、字幕、空间缩放与光学体验。
+- 测试创建的窗口随 12 秒 EOF 退出；未关闭用户其它应用。临时生成的媒体/字幕/脚本在
+  私有 `linux/home/mpv-opt/`，最终证据整理后精确删除本轮 review 文件，不能删除用户视频
+  或既有 2100×1000 夹具。下载失败的 HEVC `.part` 不是有效资产；原始证据留项目 gitignored
+  `tmp/`，不提交像素、私人路径或下载文件。
+
+## 2026-09-06：办公共存、焦点、控制栏与预热线索
+
+### 问题与环境
+
+区分通用 L1 同步停顿、PICO 焦点策略、Guest 控制栏渲染与冷启动；不因用户离开办公
+就把后续亮屏成绩升级为办公 Gate。设备仍为本分册 B3110 / Android 16 / PICO OS 6.1.0，
+APK 的 Spatial BOM 为 6.0.0；Guest mpv 0.41.0、gpu-next/Vulkan/Turnip、软件解码、
+2560×1440@60 固定本地合成素材，保留默认同步、用户缓存与其它应用。仅 Debug。
+
+2026-09-06 读取 PICO 官方 OS 6.1 语料：网页读取部分 Markdown 失败后，经有界 curl
+读取全球英文原文，不把动态语料入库。官方说明高负载时会主动限制非焦点 WindowContainer
+帧率，并将 isSighted 定义为视野内存在可见像素，不是眼动注视；这不能证明本固件的精确
+限速值、五六秒恢复延迟或任意 Surface 都遵循同一条路径。
+
+- [PICO 性能瓶颈排查](https://developer.picoxr.com/llmstxt/document/spatial/en/spatial-sdk_performance-%26-debugging_troubleshoot-common-bottlenecks-and-issues.md)
+- [容器生命周期与状态](https://developer.picoxr.com/llmstxt/document/spatial/en/spatial-sdk_spatial-container_manage-windowcontainers_manage-the-lifecycle-and-state-of-a-windowcontainer.md)
+
+### 失败实验：pre-commit acquire blocker
+
+用户确认办公后的 30 秒修前样本为 1579 次提交/52.49 次每秒、VO drop=220、decoder
+drop=0；143 帧无上传，其中 141 帧 fence wait ≥5 ms。成功刷新帧平均 texture API
+2456.8 µs、mmap 73.6 µs、munmap 56.1 µs，直接 mmap/munmap 不是主要墙钟成本。
+
+候选参考 Smithay 0.7 Anvil：pre-commit hook 安装 READ DmabufBlocker + calloop source，
+限制总数/每客户端数并在 surface 销毁后取消。两轮 30 秒办公样本分别为
+1045 次提交/34.89 次每秒/drop=752、777/25.82/drop=1016；5 ms hold 均降到 0，
+但整体播放没有改善，异步等待捕捉到数十毫秒完成延迟。两轮均没有 Hidden，第一轮有
+Visible/Focused 变化。系统负载未冻结，不能给这些数字计算纯代码回归百分比，但它们
+已不足以保留该候选。全量阻塞 commit 还会把 frame permission 排在 GPU 完成之后，
+存在串行化风险；下一代方案须分开提交状态、绘制许可与实际 buffer 就绪，不能只搬走
+5 ms poll 就认定成功。候选源码已删除，未进入提交；另一种仅监听最新 buffer 后重绘的
+草稿也未部署，不能记为已验证优化。
+
+原始记录：`tmp/guest-video-review/office-confirmed-before-acquire/`、
+`office-acquire-read-1440/`、`office-acquire-read-repeat/`。
+
+### 已实现：原始空间状态诊断，不改策略
+
+LinuxContainerActivity 在状态变化时记录 DEBUG focused/onstage/sighted、派生 tier、
+Android focus、lifecycle 与 uptime；Android window focus 回调独立记录。没有读取眼动、
+改变焦点、修改 pacing 或引入应用特判。Visible 与 Focused 均仍为 16 ms。
+
+首轮 45 秒 `gaze-single-opportunity` 的 2218 次提交/49.31 次每秒、VO drop=485、
+275 次 ≥5 ms 无上传 hold，不构成干净注视实验：用户随后说明准备时间不够，且开始怀疑
+控制栏影响。日志显示约 15.39 秒重新获得焦点，15～30 秒提交反而下降，31 秒后恢复；
+不能删掉这轮，也不能把它解释成“看向窗口五秒必定恢复”。全过程没有 Hidden，
+ON_PAUSE/STOP 只发生在播放结束之后，排除了本轮由我们的 Hidden hold 直接造成中段卡顿。
+
+第二轮按用户要求**不重启主软件**，仅新开 mpv，计划 10 秒看向视频、再 10 秒移入鼠标。
+实际事件优先于口述近似时刻：首次 HOVER_ENTER 在 25.639 秒，26.408 秒有按下事件，
+PICO focus 于 26.413 秒变化，后续另有按键/hover 进出。整个 45 秒为 2614 次提交/
+57.96 次每秒、VO drop=85、decoder drop=0、186 次 ≥5 ms 无上传 hold。
+
+|区间（相对首次 Host 提交）|提交/秒|含新上传的提交/秒|含义|
+|---|---:|---:|---|
+|3～10 秒|59.86|57.71|排除最初启动瞬态|
+|10～20 秒|59.60|56.40|按用户计划只改变视线；没有对应 focus 切换|
+|27～40 秒|57.31|52.38|鼠标已进入且 focus 已改变；不能单独归因 OSC|
+
+用户报告这一轮整体较流畅，随后离开，提出冷启动可能性。这是正向体验证据，但不等于
+零丢帧或稳态 Gate。一次只读调度快照约在 41.4 秒，记录本项目主进程、PRoot、guest-init、
+mpv 均处于 top-app；之前无视频快照均处于 foreground。没有发现主进程升组而 Guest
+仍滞留旧组的脱节；仅两个快照不能证明所有线程/整个切换时序。允许 CPU 集合也不同，
+未修改 cpuset、调度优先级或温控。快照读取约半秒，需视为测量扰动而非完全无扰动样本。
+
+原始记录：`tmp/guest-video-review/gaze-single-opportunity/`、`gaze-then-osc-repeat/`，
+各自 `gaze-timeline.json` 按实际窗口归属生成逐秒 bins；时间原点是 Host 首次提交，
+不是用户实际注视时刻。调度快照为 `tmp/gaze-scheduling-after.json`、
+`tmp/gaze-osc-scheduling-during.json`，不提交 PID/UID、机器枚举或原始日志。
+
+### 自动 OSC 对照：同进程内显隐
+
+用户离开后新增有界产品链路探针，不加入 portable suite：同一 mpv 进程播放 60 秒，
+每 10 秒交替向内置 osc 发送 `osc-visibility never/always`，禁用这条命令自身的提示文字。
+记录 requested 与 `user-data/osc/visibility` 回报、VO drop、vo-passes；不读取
+perf-info（上游明确说明它会触发额外采集并重置内部状态）。命令是异步消息，切换瞬间
+仍会读到旧值，因此只按后续采样确认实际 mode，不把 request 当完成回执。
+
+`osc-auto-within-process`：60 秒 3562 次提交/59.60 次每秒、VO drop=39、decoder
+drop=0；127 次 ≥5 ms 无上传 hold。排除各 10 秒段前两秒及末一秒，六段提交依次
+59.86/59.43/59.57/59.43/59.57/59.57 次每秒；相应新上传约
+58.14/56.86/57.57/56.71/57.43/57.71。三次显隐没有复现严重卡顿。
+可见段 vo-passes 从一道变为两道，新增一道阶段末回报平均约 0.13～0.17 ms，
+但单次峰值仍可约 8 ms；这是 mpv/驱动回报，不是 Host copy 或光学呈现时间。
+该轮 focus 几乎全程稳定，用户已不办公，不能外推为高负载下 OSC 无影响。
+它也没有覆盖连续鼠标 hover、tooltip、拖动进度或彻底冷缓存。
+
+本次临时 Lua SHA-256 `4865b1fabfecf6217c2198483d2f54c68f475a7e120e7c73d94e28329c3af85b`。
+依据：mpv 0.41.0 `player/lua/osc.lua`、`video/out/vo_gpu_next.c::update_overlays`，及
+[mpv 手册](https://mpv.io/manual/stable/#options-gpu-shader-cache)。上游默认启用 shader
+cache，Vulkan 可受益于预热；本轮没有清缓存或做冷/热控制，不能把默认启用当设备命中
+证据，也不能将暖态顺畅反推所有旧卡顿都是冷启动。后续应分别验证 APK/Host context
+重建、Guest 新进程、隔离目录的空/热 shader cache、首次 OSC 与重复 OSC，而不是删除
+用户缓存或向所有软件强加 mpv 参数。
+
+### 验证、边界与下一步
+
+状态诊断版 Gradle Debug 单测/模块边界、共享窗口契约检查通过；完整 Debug smoke
+108.0 秒全绿，报告 `tmp/smoke-device-20260906-160859/report.md`。GPU Turnip/Zink L1、
+方向/层级像素、resize、popup/subsurface、正常/升级关闭已验证。Rust 可运行 workspace
+测试通过；直接 host 编译 wayland-core 被既有 ndk-sys Android-only 约束拒绝，不写为
+该 crate 主机测试通过。实验首版另有 DisplayHandle 可变借用编译错误，修正后构建通过。
+本轮没有清除应用/rootfs/home，也没有安装 Release。
+
+下一步优先做可复现冷/热与 OSC/鼠标负载分离，再选择异步“最新 buffer 就绪重绘”或
+减少通用 L1 全帧拷贝/合成遍数。新上传次数仍不等于不同源视频帧/最终显示次数。
+办公共存 1440p60 零丢帧仍未证明；不得通过常驻抢焦点、禁用控制栏或禁用温控达标。
+Release 用户命令、签名冲突清数据和不覆盖的头显目视项仍见上一节。
+OSC 对照结束后，按 SHA 核对并删除本轮临时控制脚本，恢复原测试 helper；两个传输
+暂存文件已清理。用户视频、配置、shader cache 与原始测试结果均未删除。

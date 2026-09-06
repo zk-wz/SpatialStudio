@@ -54,6 +54,9 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   Back/Forward 分别转为 evdev `BTN_SIDE/BTN_EXTRA`；未声明的 Back 走 PICO 回退，
   Forward 仍直通。未知按钮不得回退成左键。
 - PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
+- 空间状态变化的 DEBUG `window_visibility` 记录原始 focused/onstage/sighted、派生 tier、
+  Android focus 与 uptime；Android window focus 另记 `activity_lifecycle`。只在状态变化时
+  记录，不采集眼动数据；`isSighted` 是视野内可见，不是眼睛注视。这些诊断不改可见性策略。
 - Linux 容器初始尺寸取首个真实 `xdg_toplevel` 的 `window_geometry`，不回退为统一 1920×1080；
   Surface 尺寸变化必须回送 xdg configure。PICO Swan Planar 物理边界为
   640×360～5400×3600。客户端 buffer 外围的透明 CSD 阴影由 compositor 按 geometry

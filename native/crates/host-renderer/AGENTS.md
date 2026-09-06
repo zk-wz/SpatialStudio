@@ -48,8 +48,9 @@
   用 Wayland `ObjectId`（含 client），不得用 client-local `protocol_id()`。
   mmap 可行性只在 buffer 创建 gate 验一次；每帧热路径用 `validate_layout`
   后直接做实际上传 mapping，禁止先 probe mmap 再重复 mmap。
-  `ImportMem` 没有 stride 参数：tight row 零拷贝借用，Mesa resize 产生的 padded row
-  必须逐行压紧后上传。CPU dma-buf 与 wl_shm row order 相同，`import_memory` 的
+  首次分配仍经 `ImportMem`：tight row 借用，padded row 压紧。复用纹理通过 Smithay
+  0004 的显式 pixel stride 直接上传，避免每帧分配/压紧；非 4 字节整数倍 stride
+  保留压紧回退。它仍是 CPU mmap + GL 上传，不是零拷贝。CPU dma-buf 与 wl_shm row order 相同，`import_memory` 的
   y-inverted 标记必须为 false；true 会在 element matrix 中把采样夹到第 0 行，真实
   图片表现为整窗竖条。
   fence poll 上限 5ms；超时必须 hold 该 surface 上一张成功上传，禁止复用这个
@@ -58,6 +59,10 @@
 - **READBACK 唯一正确时机**：`request_readback` 一次性标志 + render() 内
   finish 之后、swap 之前读回（Android 排队缓冲在两次 commit 间可能是从未
   绘制的零帧——控制路径的"重绘后读"仍会踩空）。读回读的是当前绘制帧。
+- `frame_presented` 的 `l1_*_us` 分段记录 CPU 侧墙钟耗时：fence wait、CPU sync、
+  mmap、准备/压紧、纹理 API 提交、munmap；树内求和，首次 allocation 与 refresh 分开计数。
+  `duration_us`/`previous_sync_us`/`swap_us` 也不是 GPU 执行或头显呈现时长；旧毫秒字段保留。
+  不把 L0/L2 的零个 L1 操作解释为“零成本”，不把各字段 P95 相加冒充端到端 P95。
 - 真机事实（device-validation-phase4 §B/§H）：宿主 EGL 无 dma-buf 导入扩展；
   宿主 Vulkan 无 modifier 契约（不透明导入被 re-tile）→ L2 闭死；L1 是
   通用客户的发布路径。但 Phase 4 固色 G3 不能证明复杂 2D 内容正确：

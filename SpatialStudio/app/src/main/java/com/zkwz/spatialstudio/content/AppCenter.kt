@@ -496,7 +496,7 @@ private fun LinuxRuntimePage(graph: AppGraph) {
                     }.onFailure {
                         mediaStatus = "打开失败：${it.javaClass.simpleName}"
                     }
-                }) { Text("硬解播放") }
+                }) { Text("播放视频") }
             }
         }
 

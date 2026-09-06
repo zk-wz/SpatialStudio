@@ -80,7 +80,10 @@
 - `provision-test-apps-linux.sh local|device`：显式、一次性安装 mpv、imv、LibreOffice、Chromium、Thunar、Mousepad、GIMP
   及测试兼容包装器；重复运行必须先核验包/二进制/marker 并幂等跳过。device 模式只走
   Debug `RuntimeProbeService` 的固定 root argv，不启动 Activity、不发送广播、不创建窗口；
-  不得把测试专用 Glycin 无 namespace shim 混入产品 rootfs 默认资产。
+  不得把测试专用 Glycin 无 namespace shim 混入产品 rootfs 默认资产。在线完整 `-Syu`
+  前必须重写受管 mirrorlist、删除本地 sync db 规避 mtime 陈旧陷阱，并按 Phase 3 配方使用
+  `--disable-download-timeout` 最多重试三次；不得关闭签名、执行 partial upgrade 或删除本地
+  已安装包数据库。
 - `test-provision-test-apps-linux.sh`：以 fake adb 验证 device 分支只使用结构化 root
   Service action、能读取结果文件，并拒绝回退到 Activity 或 broadcast。
 - `init-test-cases.sh`：从 Git 内 `test-cases.tar.gz` 初始化 `test-cases-source/` 与

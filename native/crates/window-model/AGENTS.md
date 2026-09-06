@@ -17,4 +17,7 @@
 - 事件（WindowEvent）只描述动作：OpenContainerRequested / Mapped / Remapped /
   CloseContainerRequested / Closed{by} / Failed{detail}。
 - CommitRateLimiter：600 commits/s 滑窗（`record(now)` 单调时间戳）。
+- 纯 frame pacing 策略：callback 间隔以调度 tick 为基准，绝对 timer 相位不累计
+  渲染/维护耗时；迟到跳周期而非连续补发。实际协议队列、visibility 与 flush 由 wayland-core 持有。
+  timer 遇到空队列不消耗窗口额度；稍晚的 commit 仍可使用当前 tick，但同一 tick 不可重用。
 - 测试：host 可运行（纯 Rust）；转换表、乱序、双 close、remap、失败回收全在 `#[cfg(test)]`。

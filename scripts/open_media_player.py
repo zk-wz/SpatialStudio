@@ -35,6 +35,15 @@ def stable_media_id(relative_path: str) -> str:
     return hashlib.sha256(relative_path.encode()).digest()[:12].hex()
 
 
+def is_new_media_state(event: dict, media_id: str, known_windows: set[str]) -> bool:
+    return (
+        event.get("event") == "media_playback_state"
+        and event.get("fields", {}).get("mediaId") == media_id
+        and bool(event.get("windowId"))
+        and event["windowId"] not in known_windows
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("media_path")
@@ -77,8 +86,10 @@ def main() -> int:
         raise DeviceError(f"设备 app-private 文件不存在：{args.media_path}")
 
     events = json_events(kotlin_log(adb))
-    baseline = max((int(event.get("timestampMono", 0)) for event in events), default=0)
     media_id = stable_media_id(args.media_path)
+    # Each open allocates a new stable window ID. Monotonic timestamps in rolling
+    # logs cannot be ordered across device boots, and old windows may still emit.
+    known_windows = {event["windowId"] for event in events if event.get("windowId")}
     title = args.title or args.media_path.rsplit("/", 1)[-1]
     adb.wake()
     adb.start_service(
@@ -90,10 +101,8 @@ def main() -> int:
     def latest_state():
         result = None
         for event in json_events(kotlin_log(adb)):
-            if int(event.get("timestampMono", 0)) <= baseline:
-                continue
             fields = event.get("fields", {})
-            if event.get("event") != "media_playback_state" or fields.get("mediaId") != media_id:
+            if not is_new_media_state(event, media_id, known_windows):
                 continue
             if fields.get("state") == "ERROR":
                 detail = fields.get("detail", "unknown media error")

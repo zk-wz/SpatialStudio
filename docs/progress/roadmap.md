@@ -157,6 +157,40 @@ BufferBridge 必须能力探测并分级：
   3810～4279 帧、零丢帧、P05 59.67 fps、underrun 0。字幕、佩戴条件下长稳、Release 和
   头显最终变换/目视仍未证明；guest mpv 软件路径只保留为兼容/诊断，不伪造硬解。
 
+### 2026-09-05 视频优化范围修正
+
+Host libmpv 是显式调用的媒体能力，不是能自动接管 VLC、GStreamer、浏览器或
+Guest mpv 的系统解码兼容层。Debug 引入同一 Host 引擎的 MediaCodec/FFmpeg
+双解码路径；Release 在完整矩阵闭合前保留 framework MediaPlayer。Guest 程序
+继续走原有 Wayland/Turnip/L1，不能把 Host 的成绩算成 Guest 的提升。
+实现边界见 [Host libmpv 复核](../research/host-libmpv-architecture.md)。
+
+用户目标提高到 2560×1440@60，且要求窗口放大后仍流畅。先用同源视频、不同窗口
+尺寸对照呈现与上传耗时，再修正通用 frame callback 调度（按连续周期而不是从
+新 commit 再等 16 ms、立即 flush、定时器不累计维护耗时）。保持 hidden hold、
+surface tree/圆角/方向和 buffer fence 契约；不以降清晰度、取消同步或 app_id 特判
+换成绩。短样本用于定位，最终须真机长稳、其它 PICO 窗口/高质量环境共存及目视。
+
+普通已映射窗口按周期合并重绘已做最小实验并撤回：保持首帧/resize 即时恢复、
+其它 commit 只记 root dirty，在 pacing tick 上传/合成；2100×1000@60 默认路径
+反而降到 50.13 次/秒、drop=116，说明增加排队周期会恶化当前客户端等待组合。
+不将其作为产品默认。下一步须围绕客户端等待、BufferQueue 背压和可验证的消费时序
+继续论证；禁止用假的 presentation feedback 诱导客户端换快路径。
+
+timer/commit 现共用一次性 callback 额度，避免 tick 见空队列后迟到 commit 白等
+下一周期；仍按原可见性频率节流。短测改善不等于 1440p60 达标：后续测试有严重
+温控与可见性变化，必须带热状态/共存负载记录，不能只保留最好的一轮。
+用户随后确认后半测试正在办公/串流电脑；**该共存场景属于 1440p60 必须覆盖的目标**，
+不是应排除的噪声。不能要求空系统、关其它应用或降场景质量才通过性能 Gate；
+架构调整允许跨 PRoot、呈现桥与标准解码后端，但仍优先所有客户端共享的收益。
+
+2026-09-06 新线索先拆开验证：PICO 官方声明高负载可限制非焦点容器，但 isSighted
+只是视野内可见，不是眼动。当前两个可见 tier 都是 16 ms，不能常驻抢焦点规避系统政策。
+实际注视/鼠标分段与自动 OSC 显隐尚未证明单一原因；用户提出冷启动，需要区分 Host
+context、Guest 进程、shader cache 和首次 UI 渲染。pre-commit acquire blocker 虽消除
+5 ms hold，办公吞吐未改善，已撤回；后续异步方案必须分离 frame permission 与 buffer
+就绪，不把串行等待换个线程或事件源就当作吞吐优化。详细数字只保存在 Phase 6 分册。
+
 ## 5. 目标架构
 
 ```mermaid

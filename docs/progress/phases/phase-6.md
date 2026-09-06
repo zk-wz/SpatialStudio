@@ -154,6 +154,27 @@
   `TextureView` 承载仍直连 QTI decoder 的 Surface；内容容器与 TextureView 必须消费
   共同小圆角字段，底部控件与视频画面按同一 round-rect path 对称裁切。
 
+### 13.1 2026-09-05 追加：Host libmpv 与通用呈现分开验收
+
+- Debug Host 升级 libmpv、版本 2 控制、字幕/速度/画质能力，软件与 MediaCodec
+  解码共用一个 Host 输出契约；Release 暂留 framework。既有 HEVC 60 秒成绩
+  仅属于旧引擎，新引擎不能继承。详见 `host-libmpv-architecture.md`。
+- §13 的 mpv sw-WSI 包装器描述是历史阶段，2026-09-03 已删除：当前默认
+  `/usr/bin/mpv` 为 Vulkan/Wayland → LINEAR dma-buf → L1，不经过 Zink。
+- 新目标：2560×1440@60 与窗口放大场景。先核验通用 callback 是否叠加渲染/定时器
+  等待，再按证据处理 L1 拷贝；必须保留修前/修后同夹具原始记录。
+- 已修正：客户端晚于 tick 到达时，允许消费当前尚未使用的 callback 额度，
+  不因 timer 曾见空队列而强等下一周期，保留每窗口节流/Hidden hold。Debug full
+  smoke 通过；2100 短测改善，但默认 1440p60 长测及严重温控下性能仍未达标。
+  上传前发回调的追加实验未证明收益，已撤回；不以取消客户端同步作为产品修复。
+- 不承诺其他播放器自动使用 Host libmpv。通用改善来自 Wayland/BufferBridge；
+  真正跨播放器硬解需要另行评审标准解码 API 与共享帧接口，不能通过默认替换播放器
+  或未压缩 RGBA IPC 冒充完成。
+- 2026-09-06：将 viewport 可见、PICO focus、Android window focus 分开记录；
+  不采集眼动或抢焦点。办公 pre-commit acquire blocker 无收益已撤回。两轮用户佩戴
+  时间线与同进程三次 OSC 显隐仅支持继续分离冷/热和输入负载，不能宣称注视或控制栏
+  必然导致卡顿。保留失败样本，下一步先验证预热/缓存，再选择通用呈现改造。
+
 ### 14. 可移植性能基线
 
 - Linux 运行时页提供“部署性能基线”，把 APK 内版本化资产原子更新到 guest home；

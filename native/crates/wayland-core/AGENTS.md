@@ -63,6 +63,11 @@
   代替 compositor 的同步 click-to-focus。
 - 服务端发起事件必须 flush：pacing timer 16ms 兜底 + send_close 后立即 flush；
   display source 保持 READ-only（epoll BOTH 会忙循环）。
+- frame callback 按上次发送的 pacing tick 节流，不得从新 commit 重新等 16ms；
+  timer 按绝对相位推进，迟到跳过错失周期、不补发风暴。done 后立即 flush，
+  Hidden 仍 hold；窗口销毁同时清除 callback tick 状态。纯调度测试在 window-model。
+  tick 时暂无 callback 的窗口，稍后 commit 可消费同一尚未使用的 tick，避免错过检查就
+  白等下个周期；timer 与 commit 共用一次性额度，不得改为每次 commit 无条件 done。
 - 同一窗口的不同 surface/commit 在一个 pacing 周期内产生的 frame callback 必须追加，
   不得用后一次 `HashMap::insert` 覆盖前一次；每个 `wl_callback` 最终都要 done 或随
   client 销毁，避免 GTK 等 frame-driven client 永久等待。

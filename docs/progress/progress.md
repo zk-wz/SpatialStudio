@@ -1,29 +1,47 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-09-04
+> 更新时间：2026-09-06
 
-- 当前阶段：**Phase 6 host 视频播放器产品化与剩余体验 Gate**。正式
-  `:media-bridge` 已接入应用中心和独立 PICO WindowContainer：从 app-private
-  Linux home 以只读 FD 交给 Android `MediaPlayer`，使用 QTI HEVC 硬解、Android
-  音频与版本 1 控制接口。固定 1920×1080@60 HEVC 的最终 Debug Gate 已自动证明
-  实际 Surface 帧与同时间点 reference 一致、动态画面、强制 destroy/create 后继续
-  出图/续播，以及 Linux checker 窗口共存；修复后两次 60 秒稳态为 3810～4279 帧、零丢帧，
-  Surface P05 59.67 fps/中位 60.00 fps、音频 underrun 0。guest mpv 在看见即 16 ms
-  且无 sw-WSI 包装器后，B3110 上 2100×1000@30 L1（Focused/Sighted）丢帧 <1%、
-  无 desync OSD、画面二维；2100×1000@60 Focused 仍约 22% drop，不能承担该像素
-  速率，本地文件继续走 host `:media-bridge`。
+> 本轮按用户要求收口暂停，后续另行继续。交接见
+> [视频与通用呈现性能 handoff](../handoff/phase6-video-performance-20260906.md)。
+> Phase 6 整体及办公共存 1440p60 性能 Gate **未完成**，不自动继续真机实验。
+
+- 当前阶段：**Phase 6 通用呈现性能复核与 Host 视频剩余 Gate**。用户明确优先所有
+  Linux 应用共享的优化，目标提高到 2560×1440@60 与放大窗口。当前通用 callback
+  修正使同一 2100×1000@60 夹具的 Host 提交由 45.90 提升到 54.24 次/秒；L1
+  stride 直传再减少约 1 ms 上传，但默认 Guest 播放仍未达零丢帧。临时取消 mpv
+  额外 Wayland 等待可达 59.82 次/秒，说明不能把 45 fps 当成 L1 固有吞吐上限；
+  该开关未写入产品。Host libmpv 已作为独立 Debug 媒体能力实现，不是透明接管
+  其它播放器的系统解码层。`:media-bridge` 的 Debug 已升级版本 2 控制接口，
+  AVC 1080p60 短时、软件解码、外置字幕与重建通过；Release 暂留 Android
+  `MediaPlayer`，不打包 libmpv。旧 framework 的 HEVC 60 秒成绩不继承为新引擎
+  Gate。当前所有优化和剩余问题见 Phase 6 验证分册。
+  第二轮修正迟到 commit 白等下一 tick，三轮短测约 57～59 次/秒；随后默认
+  1440p60 长样本仍只有 50.63 次/秒，现场有严重温控状态 3，不能宣称稳定达标。
 - Phase 5 完成（G5 Debug smoke 闭合）。证据见
   `docs/research/device-validation-phase5.md`。
 - Phase 4 已完成：G3-A/G3-B 在 L1 通过，G4=L2 闭死。
 
 ## 下一步
 
+0. **通用呈现优先**：callback/stride/suspended 已通过完整 Debug G3/G5 smoke；进一步定位
+   提交队列、frame permission 与实际消费时序。EGL 时间戳探针能取得 queue/render/latch，
+   但本次 PICO Surface 的 display-present 值为 INVALID，不能据扩展名宣称已获得
+   `wp_presentation` 的真实显示反馈。继续验证通用协议/合成成本，Host-owned buffer
+   PoC 独立排期；不优先更换 Mesa，也不靠 mpv 参数掩盖系统缺口。
+   用户已确认办公串流共存正是目标工作负载，后半低帧率不能作为需排除的干扰。
+   已补办公共存基线、L1 微秒计时和原始空间/Android 焦点日志；pre-commit GPU blocker
+   消除 hold 但未改善吞吐，已撤回。用户第二轮不重启主软件的 1440p60 体验较流畅，
+   仍有 VO drop 与 fence hold；只改变视线没有对应焦点/帧率骤变。自动三轮 OSC 显隐
+   未复现严重卡顿，不能直接归咎控制栏。下一步分离 Host/Guest 冷启动、shader cache
+   预热与鼠标/OSC 负载，再决定最新 buffer 就绪重绘或减少通用合成遍数。
+   最新完整 Debug smoke 108 秒通过；所有数据及未证明项见 Phase 6 分册末节。
 1. **补齐播放器剩余体验 Gate**：佩戴头显（或遮挡接近传感器）运行长时间热稳态，
    再补字幕/不支持格式的可解释回退，以及头显目视清晰度与声画同步。60 秒自动 Gate
    已覆盖视频 Surface 像素/reference、重建、Linux checker 共存、帧率与音频；5 分钟
    无人佩戴样本被 PICO `no_eye_and_psensor_far` 有序休眠中断，因此长稳仍未证明。
-2. **冻结 guest→host 媒体请求边界**：当前版本 1 控制接口覆盖
-   play/pause/seek/volume/close，应用中心从 Linux home 扫描后启动；后续若允许 guest
+2. **冻结 guest→host 媒体请求边界**：版本 2 类型接口覆盖基础控制及速度/画质/音轨/字幕，
+   应用中心从 Linux home 扫描后启动；后续若允许 guest
    主动请求，必须使用受控 FD/版本化 IPC，不传未压缩 RGBA，也不暴露任意 shell。
 3. **Release 由用户测**（agent 不代跑）：见
    `docs/research/device-validation-phase6.md`。Debug↔Release 换装需卸载重装。
@@ -41,6 +59,13 @@
    实体点击，再在窗口保持 PICO 可见/聚焦时补最终 APK 的 1000×1500 reflow 与较长办公 soak。
 
 ## 近期决策
+
+- **测试软件部署补齐 pacman 陈旧数据库恢复（2026-09-06）**：全新 Debug rootfs 首次
+  安装可选软件时，旧 sync db 引用了镜像已清理的包并使五源全部 404。显式测试配方 v6
+  现按 Phase 3 已验证边界重写 mirrorlist、每轮只删除 sync db、使用
+  `--disable-download-timeout`，最多三次完整签名 `-Syu`；不做 partial upgrade。B3110
+  安装后置条件、幂等 `already-ready` 与默认 smoke 已通过；滚动后的应用版本尚未重新做
+  窗口/输入/头显兼容 Gate。
 
 - **GPU 补丁后续流程写入约定（2026-09-04）**：原先只写了补丁目录和禁止 sed。
   新增 Mesa 补丁的编号、vanilla tarball、reshape 边界、重编、

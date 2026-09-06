@@ -313,6 +313,8 @@ pub fn run(
         callbacks,
         config: config.clone(),
         pending_callbacks: HashMap::new(),
+        last_callback_tick: HashMap::new(),
+        current_callback_tick: None,
         repeat: None,
         serial: 0,
         focused: None,
@@ -454,9 +456,13 @@ pub fn run(
 
     let _ = loop_handle.insert_source(
         calloop::timer::Timer::immediate(),
-        move |_event, _meta, state| {
-            state.drive_timer();
-            TimeoutAction::ToDuration(Duration::from_millis(FRAME_PACING_MS))
+        move |scheduled, _meta, state| {
+            state.drive_timer(scheduled);
+            TimeoutAction::ToInstant(window_model::next_pacing_tick(
+                scheduled,
+                std::time::Instant::now(),
+                Duration::from_millis(FRAME_PACING_MS),
+            ))
         },
     );
 
