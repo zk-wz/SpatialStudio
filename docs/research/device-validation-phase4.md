@@ -774,3 +774,472 @@ Activity 原始证据在 `tmp/bbb-device-validation*`；不能把它们写成已
 六个素材继续供用户播放。Guest H.264 设备矩阵、Host 播放器、持续帧率、声画同步、
 Release 和头显最终画面未证明；Guest/Host 打开命令见根 NOTE，Release 构建/安装/
 静态 smoke 与签名冲突说明仍见 §O。本轮是素材供给，不是新播放器或图形性能 Gate。
+
+## R. 终端启动视频后双窗退出：客户端提交限流（2026-09-06）
+
+用户报告按 NOTE 从 foot 播放网络 1440p60 后，视频与终端一起消失。agent 只读采集
+现场，未重启、换包、清数据或重复播放；证据在
+`tmp/spatial-device-debug/20260906-232255-773221-collect/`。
+
+直接原因已证：23:21:35.813 MPV 窗口创建，23:21:39.629 终端窗口触发
+`client_protocol_error error_code=5004 detail="commit rate exceeded"`。
+被断开的 Wayland client PID 9669 对应 foot；23:21:39.640 该受管进程 exitCode 230，
+23:21:39.654 MPV client PID 10075 `ConnectionClosed`，两个窗口随后收敛。
+session output 同时有 foot 的 `wl_surface#24: error 0: commit rate exceeded` 和
+Wayland Protocol error、slave Hangup。现场 Android PID 25169 仍存活，supervisor
+state 为 RUNNING；没有本次 Android 崩溃记录，不能将窗口消失写成 Mesa/宿主崩溃。
+
+代码核对：`wayland-core/src/handlers.rs` 在每个归属窗口的 surface commit 中调用
+ClientState 共享 limiter；`window-model::CommitRateLimiter` 将同一 client 一秒内
+超过 600 次提交判为 Violation，再 `surface.post_error` 断开连接。这不是 600 个视频帧。
+视频出现到错误前日志含 MPV L1 提交 122 次、foot L0 提交 200 次；这些是 Host 提交，
+不能当作 client surface commit 总数或最终显示帧率。
+
+推断/未证明：MPV 终端状态行驱动 foot 更新，结合多 surface 提交可能触发共享额度；
+尚未采集逐 surface commit/PTY 对照，不能认定所有额度都由状态行消耗，也未直接证明
+MPV 最终收到哪个信号。上一轮 Service 直接启动绕过了可见 foot/PTY 输出路径，故不能
+代替“终端→MPV”回归。命令截图换行不是本次已证的协议错误原因。
+
+下一步：最小对照保留/关闭 MPV terminal status，记录 surface 角色与 client 提交计数，
+再评审普通多 surface 更新与恶意请求洪泛的限流边界；不得直接取消保护、全局抬高阈值，
+或只隐藏状态行就宣布修复。关闭终端输出的命令仅是待验证诊断手段。
+本轮只完成诊断，没有修改驱动或限流代码；未执行新的 Debug/Release Gate。
+
+## S. MPV 统计面板与 Host 丢帧实读（2026-09-06）
+
+初始实时 Surface 列表为空；agent 经 `launch-guest-app-linux.sh` 直接启动 §Q 的
+`bbb-online-1440p60.webm`，不经过 foot。参数为 `--no-config --terminal=no
+--vo=gpu-next --gpu-api=vulkan --gpu-context=waylandvk --vulkan-swap-mode=fifo
+--hwdec=no --geometry=1920x1080 --load-stats-overlay=yes
+--input-commands='script-binding stats/display-stats-toggle' --length=180`。
+沿用设备现有 Debug/Mesa 26.2.2 环境，没有安装、清数据或修改驱动。
+
+使用 spatial-device-debug 实时列窗、PixelCopy 并实际查看三张 PNG；Android PID 25169，
+目标 `win-e5323d76-82c9-4158-85e8-4cb3aefdb0c2`，Surface 1920×1080。
+本地证据目录 `tmp/spatial-device-debug/20260906-235011-643273-capture/`、
+`20260906-235034-188181-capture/`、`20260906-235140-627778-capture/`，日志在
+同父目录 `20260906-235045-360591-collect/`。
+
+|面板项|第一张|第二张|第三张|
+|---|---:|---:|---:|
+|Video Frame Rate|60 fps|60 fps|60 fps|
+|Refresh Rate specified|60 Hz|60 Hz|60 Hz|
+|Dropped decoder / output|0 / 945|0 / 1851|0 / 4192|
+|A-V 秒|+0.0473|-0.0004|+0.0207|
+|Fresh last/average/peak，μs|2396/9412/85997|9459/6329/44780|11719/14057/357542|
+
+前两次截图请求间隔 22.473 秒，output 增加 906，确认持续输出丢帧，不是仅启动尖峰。
+相同请求时间边界内原始日志有 414 次 Host `frame_presented`（首末跨度 22.449 秒，
+约 18.40 次/秒），377 次有 L1 refresh、37 次无 refresh；另有 37 次
+`dmabuf_l1_frame_dropped reason=fence_timeout hold=last_good`。本时段只有该窗口产生
+Host frame 日志。源码 `host-renderer/src/tree.rs` 明确超时返回上一张有效纹理，
+所以提交不等于新视频帧，更不等于头显最终显示。期间 visibility 原始值有 1→2→1
+变化，此样本不是固定可见性或温度控制的驱动 benchmark，不与 §P 直接比较。
+
+指标依据：[mpv 0.41 stats.lua](https://raw.githubusercontent.com/mpv-player/mpv/v0.41.0/player/lua/stats.lua)
+及 [官方属性文档](https://mpv.io/manual/stable/#properties)。Video FPS 是源/滤镜时序，
+specified Hz 不是实测最终刷新；decoder 为零不证明 CPU 解码有余量，VO 仍可丢弃迟到帧。
+Fresh 三项由各渲染 pass 的 last/avg/peak 分别求和，peak 不是端到端某一帧实测峰值；
+不能把 357542 μs 宣称为一次确定的 358 ms 整帧卡顿。60 fps 帧预算为 16667 μs，
+面板计时不包含整个解码、同步和宿主呈现链路。
+
+已验证：视频像素与统计真实可见、输出持续丢帧、Host 存在超时重复旧纹理。
+未解决：CPU VP9 解码、Turnip 提交完成、窗口调度/限流、Host 同步分别承担多少影响；
+不能仅凭 fence timeout 认定 Mesa bug，也不能据面板 60 fps 宣告驱动无问题。
+下一步应固定可见状态及负载，同源 H.264/VP9 对照并对齐解码/提交/fence/Host 时间线。
+本轮不做产品修复、不重复完整 smoke 或 Release Gate；截图不证明头显最终合成流畅。
+测试进程设置 180 秒有界播放，不清除用户素材或更换 APK。
+
+## T. 同源 MPV 面板：本机 WSLg 与设备 Debug 对照（2026-09-06～07）
+
+本轮按用户要求只判断 MPV 面板的输出丢帧，不扩张到头显最终合成或驱动修改。
+`dumpsys package` 的 `flags/pkgFlags` 均含 `DEBUGGABLE`，Debug receiver/provider
+存在；设备 APK 未替换，仍为 Mesa 26.2.2 环境。不是用 Release 代替 Debug。
+
+### 软件、素材与采样口径
+
+- 本机在项目 `tools/arch-host` 经现有 PRoot 安装入口执行完整签名
+  `pacman -Syu --needed --noconfirm mpv vulkan-swrast mesa-utils`，仍使用该工具域已有
+  2026-08-20 Arch 官方归档源。安装 98 包，下载约 70 MiB，新增约 281 MiB；没有把
+  应用安装到宿主 `/usr`，也没有新增模拟器。实际播放走 bwrap 原生 x86_64，不走 QEMU。
+- 两端上游 MPV 都是 **0.41.0**，libplacebo 都是 **7.360.1**，FFmpeg 都是 **9.0.1**；
+  不是逐字节相同构建：本机 mpv `1:0.41.0-4`、ffmpeg `2:9.0.1-1`，设备分别为
+  `1:0.41.0-6`、`2:9.0.1-4`。本机 mpv 包 SHA-256
+  `477ab6ea7621f7a944dfe5ce3f2a0f8fe9566dba489b84e2edc377cf5c72b320`。
+- 两端均播放 §Q 下载的 `bbb-online-1440p60.webm`，实际 SHA-256 完全一致：
+  `fce4043dcec48ebb44db2b02ce93de107d3107715386899d950a358791189fe4`。
+  VP9 2560×1440@60、窗口 1920×1080、软件解码、PulseAudio、统计面板开启。
+- 固定 `--start=30 --length=40 --no-config --terminal=no --hwdec=no --vo=gpu-next
+  --geometry=1920x1080 --ao=pulse`。设备保持 `vulkan/waylandvk/FIFO`；本机没有可用的
+  硬件 Vulkan ICD，明确改用 `opengl/wayland`，实际为 Mesa 26.1.7 D3D12→WSLg。
+  因 GPU、图形 API、合成器与架构不同，这是一项播放症状对照，不是 Mesa 性能倍数测试。
+- 复用 `scripts/assets/video-benchmark.lua`，每秒读取与面板相同的
+  `frame-drop-count/decoder-frame-drop-count`。从媒体时间 35～65 秒内首末有效 sample
+  求增量，实际跨度约 29 秒；比例为增量除以 `60×媒体时间差`，不是用累计计数除以
+  固定测试时长。仅收视频输出确为 `gpu-next` 的样本，EOF 属性清零不作零丢帧成绩。
+- 设备默认三轮及 no-wait 三轮有效区间的视频时间均持续推进，没有使用 Debug 可见性
+  pin 或修改 throttling。初始中断轮单独排除；各轮温控原始状态均为 3，不作冷机结论。
+
+### 已完成结果
+
+|环境/参数|三轮新增 output 丢帧（各约 29 秒）|三轮比例|比例中位数|
+|---|---|---|---|
+|设备 Debug，默认等待|622 / 667 / 782|35.75% / 38.31% / 44.92%|38.31%|
+|设备 Debug，internal-vsync=no|436 / 502 / 454|25.07% / 28.82% / 26.09%|26.09%|
+|本机 AMD 核显，默认等待|1105 / 1084 / 1143|63.51% / 62.30% / 65.69%|63.51%|
+|本机 AMD 核显，internal-vsync=no|844 / 788 / 842|48.59% / 45.23% / 48.34%|48.34%|
+|本机 RTX 5090 D v2，默认等待|516 / 579 / 542|29.66% / 33.30% / 31.17%|31.17%|
+|本机 RTX 5090 D v2，internal-vsync=no|270 / 120 / 291|15.50% / 6.90% / 16.72%|15.50%|
+
+这些有效区间 decoder 丢帧增量均为零，但 output 持续增加，不能据 decoder=0 判定正常。
+设备初始失败轮的截图另见 `20260906-235919-131476-capture`：A-V +1.9115 秒，
+output 438；窗口原始 tier 进入 0 后采样不完整，测试没有按预期自然退出，agent 只关闭
+该自建窗口。重新 wake/start_app 后三轮默认样本均到达 EOF。设备默认有效截图见
+`20260907-000332-840437-capture`（output 680），no-wait 见
+`20260907-000637-109576-capture`（output 456）；均经 PixelCopy 后实际打开核对。
+
+本机首试 Vulkan 枚举仅 llvmpipe，默认拒绝软件 GPU，退成仅音频，**该轮零丢帧无效**。
+随后通过 `GALLIUM_DRIVER=d3d12` 取得实际 AMD GPU；再按 Mesa 官方选择器
+`MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA` 显式启用 RTX。图形日志分别核实 renderer，
+不是仅凭环境变量猜测。初次缺字体的探索轮独立保留；正式对照映射宿主字体，面板可读。
+本机播放到 EOF 后出现 exit 139，已保留完整日志；播放阶段计数仍可分析，但**本机环境
+退出稳定性失败，不是健康发布基线**，不能隐去此项宣称本机全部正常。
+
+额外解码诊断：设备同一视频段使用 `--vo=null --audio=no --untimed --hwdec=no`，
+file_loaded→EOF 为 12.364 秒，处理 40 秒约 3.24× 实时速度；没有解码丢帧。
+这说明独立软件解码有平均余量，不证明与渲染/上传并发时每帧都及时，也不是显示测试。
+
+### 分析、后续与保留物
+
+已证：Debug 设备的面板输出丢帧可重复，不能判为零丢帧播放；本机默认 WSLg 路径也
+会丢帧，且 GPU 选择/内部 Wayland 等待会改变结果。因此“面板丢帧”不是高通驱动 bug
+的独有指纹。no-wait 降低设备丢帧，但没有解决。RTX 默认面板 Fresh 平均仅约 113 μs
+时仍有 output drop，说明不能用 shader/pass 平均耗时解释全部输出时限问题。
+
+下一步优先针对 MPV 的内部等待、Wayland callback、swapchain acquire/present 阻塞
+对齐时间线；固定 Debug 包和相同片段验证改动前后 output 增量。其次检查软件解码与
+上传并发、热态调度竞争。本轮没有关闭 framedrop、降低帧数/分辨率或清空计数来制造
+零丢帧，没有提交产品参数或驱动修复。
+
+原始数据、argv、版本、热状态和本机截图在 `tmp/mpv-panel-comparison/`，汇总
+`comparison.json`；临时编排 `tmp/mpv-panel-{device,host,analyze,decode}.py`，本机入口
+`tmp/mpv-panel-host.sh`。本机 MPV 与包缓存继续保留，用户可从仓库根目录运行：
+
+```bash
+GALLIUM_DRIVER=d3d12 MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA \
+  bash tmp/mpv-panel-host.sh --no-config --vo=gpu-next --gpu-api=opengl \
+  --gpu-context=wayland --hwdec=no --ao=pulse --geometry=1920x1080 \
+  --load-stats-overlay=yes '--input-commands=script-binding stats/display-stats-toggle' \
+  /work/test-cases/videos/bbb-resolution-fps/bbb-online-1440p60.webm
+```
+
+设备临时 Lua 与 ADB 暂存文件已删除，可从仓库原件恢复，用户六份视频不动。
+本轮没有重建/换装 APK，不改变现有 Debug 优化或 rootfs；没有进行 Release 验证，
+Release 正式签名构建、换装数据重置风险及静态 smoke 命令仍见 §O。
+脚本 Bash/Python 语法检查通过；这是只读指标诊断，不冒充新的完整 Debug smoke/Gate。
+指标与等待开关依据 [mpv 官方手册](https://mpv.io/manual/stable/)，选卡依据
+[Mesa D3D12 文档](https://docs.mesa3d.org/drivers/d3d12.html)（2026-09-07 访问）。
+
+## U. 同源分辨率/帧率矩阵及核心优化判断（2026-09-07）
+
+用户要求不因两端共同丢帧就归责设备驱动，以设备是否明显高于本地 WSL 对照作为
+优先判断依据。本轮未修改/安装 APK；重新核验设备为 Debug，Turnip 库与 §T 同一产物。
+原始环境身份、库校验与机器差异只保存在项目内忽略目录，不复制到本分册。
+
+### 方法与边界
+
+复用 §Q 的四份同源 H.264/AAC 片段：1080p30、1440p30、1080p60、1440p60。
+每份文件均重新核对本机/设备 SHA 一致；两端播放器与图形后端沿用 §T，均软件解码、
+输出窗口 1920×1080、PulseAudio、统计面板开启，不加 no-wait 优化参数。
+四种组合每端各三轮，播放片段前 30 秒，统计媒体时间 5～25 秒范围内首末有效样本，
+实际约 19 秒。比例仍为新增 output drop 除以源帧率×媒体时间差，非最终显示帧率。
+
+首次未固定调度的设备样本反复进入隐藏档，30 秒墙钟仅推进约 8 秒，不能与本机直接
+比较。保留失败轮后停止该轮自建进程/窗口，改用既有 Debug `SET_VISIBILITY level=2`
+固定每个新建测试窗口的 compositor 调度；日志逐窗确认 `window_visibility_pin`。
+测试结束逐窗 `UNPIN_VISIBILITY`，不改产品、不关闭用户其它窗口。**固定调度不等于
+强制 PICO 实际焦点/可见状态，也不代表头显端到端体验。** 温控原始状态各轮均为 3，
+因此这是热态播放链路对照，不能独立归因 Mesa，也不能作为冷机峰值 benchmark。
+
+### 结果（新增 output 丢帧比例）
+
+|输入规格|WSL 三轮|设备 Debug 三轮|比较|
+|---|---|---|---|
+|1080p30|0 / 0 / 0%|1.58 / 0.35 / 8.42%|中位数差距小，但设备有一轮抖动|
+|1440p30|4.39 / 0.53 / 0%|31.05 / 35.14 / 0%|两轮明显更差、一轮为零，稳定性不足|
+|1080p60|30.06 / 28.81 / 29.89%|48.86 / 48.03 / 55.82%|三轮均明显更差|
+|1440p60|29.74 / 32.34 / 28.17%|80.52 / 76.83 / 非同规格异常|两个同规格样本明显更差，另补测|
+
+各有效区间 decoder drop 增量为零。图像检查使用 spatial-device-debug：四种规格的
+首轮面板均实际 PixelCopy 并打开核对，输入编码、尺寸、帧率和 output 累计计数匹配。
+截图与逐秒原始计数不同采样时刻，不把面板累计值直接填入增量表。
+
+1440p60 第三轮 `estimated-vf-fps` 中途由 60 变为约 120，output 增量超过按 60 fps
+计算的名义帧数，故不将其作为同规格百分比参与比较，也不截断为 100%。没有足够日志
+确定触发原因，不能归咎用户输入或驱动。随后两端均显式 `--deinterlace=no`（原默认值），
+禁用默认快捷键及 VO 键盘输入补测；设备滤镜输出保持 60。补测设备保留的有效区间
+只有 13.017 秒（原始 session output 缺前部样本），新增 601、约 **76.95%**；本机
+19.067 秒新增 356、约 **31.12%**。补测确认差距仍在，但不冒充完整三轮同长度样本。
+
+其它失败保留：本机各次播放结束后 exit 139，仍不是健康发布基线。设备 1080p60
+首轮先 EOF，随后又出现 `loading failed` 事件；不把这一后续事件解释成已证 GPU 崩溃。
+这些异常不取消已有播放区间的计数，但禁止声称“全部稳定性测试通过”。
+
+### 判断与下一步
+
+按用户的相对标准，**1080p60、1440p60 已存在重复、显著高于 WSL 的设备端额外性能
+瓶颈**；1440p30 也有明显波动，不能以“双方都丢帧”一笔带过。基础 GPU 适配通路已
+建立，但**核心性能优化不能标为完成**。本轮仍未将额外开销定位到 Mesa 驱动内部，
+因此“驱动存在严重实现缺陷”未证明，也不能反向宣称驱动所有功能无问题。
+
+下一步针对同源 60 fps 分离解码并发、调度等待和交换链阻塞，保留本轮高规格差距为
+回归依据；不以本机也有约 30% 丢帧为通过线。未改阶段/Gate，既有性能 Gate 未完成
+的状态不变。未新增产品代码、未重建/换装包，未运行新的完整 Debug 或 Release smoke；
+Release 正式签名构建/安装/静态 smoke 命令与签名冲突清数据风险仍见 §O。
+
+原始失败轮：`tmp/mpv-resolution-matrix/`；固定调度矩阵：
+`tmp/mpv-resolution-matrix-focused/`；补测：`tmp/mpv-resolution-matrix-recheck/`。
+各组 `comparison.json` 保留原始计数、有效区间与排除标志，逐次 argv 亦在相应目录。
+设备临时指标 Lua、补测日志和 ADB 暂存文件已清除（均可从本地证据/仓库原件恢复）；
+测试窗口已收敛，原有四份片段及其它用户素材不动。本机软件和原始证据继续保留。
+
+## V. 丢帧归因：纯解码隔离与既有 Host 时序复算（2026-09-07）
+
+针对 §U 高规格 output 丢帧，判断是否应通过 Mesa 优化解决。本轮仅诊断，不修改
+驱动、播放器默认参数或产品代码；停止线为区分独立解码能力、已证等待影响及尚缺的
+逐帧归因证据，不将推测升级为修复结论。
+
+### 失败、排查与已验证
+
+重新查询设备包确认 Debug，并核对 §Q 同源 `bbb-1440p60-60s.mp4` 与本地 SHA 一致。
+首次通过既有 Debug Service 发起纯解码，被 Android 以 `app is in background` 拒绝；
+临时 Lua 已清理，该次没有播放成绩。经既有 wake/start_app 入口恢复前台后重试三轮，
+没有重装 APK、清数据或关闭用户窗口。环境身份只保存于忽略目录。
+
+复用 `scripts/assets/video-benchmark.lua`：`--no-config --terminal=no --vo=null
+--audio=no --hwdec=no --untimed --start=0 --length=30`。每轮 `file_loaded` 到
+`end_file reason=eof` 分别 **17.170 / 17.958 / 18.280 秒**，按指定 30 秒媒体段折算
+**1.75 / 1.67 / 1.64 倍实时速度**。`current_vo=null`、H.264 2560×1440、软件解码
+已核对；本项没有显示/音频，不作为零丢帧播放成绩。EOF 的 time-pos 是指标脚本继承
+的最后采样值，不拿它当精确媒体终点或完整解码帧计数。独立解码平均能跟上，但不能
+排除解码与 Guest 渲染、CPU 上传并发后的资源竞争，亦不能继承 §T VP9 的 3.24 倍数字。
+
+对 §U 两个有效 1440p60 原始 native 日志按整段播放复算（不是面板 5～25 秒窗口）：
+
+|指标|第一轮|第二轮|
+|---|---:|---:|
+|Host 提交事件数 / 首末跨度|368 / 30.073 秒|416 / 30.177 秒|
+|平均提交间隔|81.94 ms|72.72 ms|
+|Host render 调用平均墙钟耗时|5.865 ms|4.939 ms|
+|其中 L1 texture 平均耗时|2.236 ms|1.818 ms|
+|fence timeout 保留旧纹理事件数|79|94|
+
+计时字段定义见 `native/crates/host-renderer/src/backend_impl.rs`；这是 Host 函数
+墙钟耗时，不是 GPU timestamp 测得的执行时长。多数提交间隔落在该调用计时之外，
+因此不能把整个低吞吐解释成这次 Host 上传/绘制耗时；Guest GPU 执行、WSI 等待和
+调度仍可能在计时之外。输出窗口均为 1920×1080，1440p 源增加的是解码/Guest 处理
+负载，不能直接按更大的 Host framebuffer 解释差异。
+
+`linear.rs` 的 fence poll 上限为 5 ms；`tree.rs` 在超时且存在 last-good 时复用
+旧纹理。这证明有帧未及时就绪，但未证明是 Mesa 同步缺陷、GPU 执行慢还是取帧过早。
+这些 hold 数与 MPV output drop 属于不同阶段、不同时间口径，不能相加或直接推导
+“驱动贡献了多少百分比”。
+
+### 能否通过驱动优化解决
+
+- 已证的优化方向是等待链：§T 只改 `wayland-internal-vsync=no` 就使设备 VP9
+  丢帧中位数从 38.31% 降至 26.09%，说明驱动不变也能改善，但仍未解决，且不能将
+  该改善幅度直接套到本次 H.264。上游 [MPV 手册](https://mpv.io/manual/stable/#options-wayland-internal-vsync)
+  （本轮访问）说明 auto 在缺少所需 FIFO/presentation 协议组合时仍启用内部等待。
+- Mesa WSI 的 acquire/present、同步与线性图像复制可能值得优化；须先把
+  MPV 产帧→acquire→GPU submit→fence-ready→Host 消费→buffer release/callback
+  对齐，确认等待位置及耗时。若主耗时是实际 GPU 执行，再定位转换/缩放/复制 pass，
+  决定是否修改 Turnip；不能现在就认定需要 Adreno 寄存器或 IR3 编译器补丁。
+- L1 的 CPU 映射/上传与合成器调度不全属于 Guest Mesa；只升级 Mesa 不能自动
+  消除这条路径，§P 新旧版 A/B 也未证明稳定收益。不得移除 fence、延长阻塞到
+  多帧预算或关闭 framedrop 来制造通过；现有 Guest-owned L2 受阻结论不变。
+
+结论：**有跨层优化空间，驱动优化可能贡献一部分，但目前没有证据保证驱动单改即可
+解决。额外性能问题已证，唯一根因和各层贡献仍未定位，核心性能优化仍未完成。**
+下一步按上述时间线定位后选择单变量修复，重跑四规格/多轮同条件对照，另补共存与
+热稳；不以 WSL 也丢帧为通过线。本轮没有运行新的完整 Debug/Release smoke，既有
+Gate 状态不变；Release 用户构建/安装/静态断言命令及签名冲突清数据风险见 §O。
+
+原始失败预检在 `tmp/mpv-h264-decode-diagnostic/`，有效三轮与复算
+`analysis.json` 在 `tmp/mpv-h264-decode-diagnostic-retry/`；临时编排和分析分别为
+`tmp/mpv-h264-decode-diagnostic.py`、`tmp/analyze-h264-drop-cause.py`。
+三轮均 EOF，设备临时指标 Lua 与 ADB 暂存已删除，可从仓库原件恢复；用户视频保留。
+
+## W. 实施两种优化候选并撤回：未改善面板丢帧（2026-09-07）
+
+### 范围与方法
+
+按用户要求实际修改、构建、安装 Debug 并对比，不只提出方案。先归档当前 APK，
+重跑 §Q 四份同源 H.264；每个版本按 1080p30、1440p30、1080p60、1440p60 顺序
+循环三轮。每次播放前 30 秒，统计 `time_pos` 5～25 秒内有效样本首末差：
+`Δframe_drop_count / (源 fps × Δtime_pos)`，不拿 EOF 重置后的计数作成绩。
+固定 `gpu-next/waylandvk`、Turnip、FIFO、软件解码、PulseAudio、1920×1080 输出、
+统计面板开启及既有 Debug 可见调度 pin。素材 SHA、Debug 标志、Mesa 库 SHA 均核对；
+两个候选 APK 的 ZIP 内容与原版相比都仅 `libspatial_native.so` 改变，Mesa 26.2.2
+不变。热状态记录为 3，不代表频率、系统负载完全相等；本轮不是长期热稳/办公共存 Gate。
+晚间新基线与 §U 下午结果差异明显，因此不跨时段拼接成修复收益，也未重跑 WSL。
+
+### 候选一：删除中间 FBO 与整窗 blit
+
+直接向目标 Surface 绘制同一树，保留完整 damage、L1 同步、层级、输出翻转及圆角。
+方向探针首次因旧冻结 hash 失败；独立 CPU 四象限/16 像素圆角参考与新 PixelCopy
+全帧逐像素一致，旧新只有 7 个圆角边界像素受第二次采样/alpha 舍入影响。
+参考 hash 为 `9400620255710810269`，据参考更新候选断言后完整 Debug smoke
+137.5 秒通过，包含 Vulkan/Zink 实际像素、方向、resize、父子、popup/subsurface、关闭。
+该候选及其 hash/参考测试改动随后一并撤回，当前产品断言仍使用原 hash。
+
+|素材|原版丢帧率中位数（三轮）|单遍候选（三轮）|原版→候选 Host 调用均值的轮间中位数|
+|---|---:|---:|---:|
+|1080p30|0.00%|0.00%|3.063→2.823 ms|
+|1440p30|1.75%|1.05%|3.724→3.210 ms|
+|1080p60|17.89%|22.37%|3.548→3.163 ms|
+|1440p60|48.90%|50.39%|3.716→3.160 ms|
+
+24 段均有效且 EOF，稳定区 decoder drop 增量均为 0。Host 数字是整段调用墙钟
+均值，不是 GPU 执行时间，也不是面板统计区间的逐帧配对。调用开销减少约 8～15%，
+但目标高帧率 output drop 未改善，所以不保留为掉帧修复。没有交错反向复测，
+也不把中位数略变差断言成统计上确定的性能回归。
+
+### 候选二：同次协议分发结束再绘制
+
+恢复原两遍绘制，仅把 commit 内的昂贵绘制移至同次 calloop 分发尾部，先 flush
+协议回复；不是延迟到下一个 16 ms tick。依据 [Wayland sync 语义](https://wayland.freedesktop.org/docs/html/apa.html)，
+sync 确认请求已处理而不是 GPU 已呈现，故值得隔离 MPV fallback roundtrip 是否被
+Host 绘制串行阻塞。实现保留 L1 fence、回调节流与首次嵌入窗口焦点，并记录批次合并数。
+
+完整 Debug smoke 136.1 秒仅方向 hash 失败：实际 `1701418549612244941`，
+三处采样像素正常。随后独立重测 hash 恢复原值 `13130542287972177165` 且
+PixelCopy 四象限/方向/圆角正常；这不足以关闭首次不确定性，未修改断言隐藏失败。
+首个视频 1080p30 稳态零丢帧；随后 1440p30 编排进程 exit 143，未落完整指标，排除。
+该退出原因未定位，不等同设备 MPV/GPU 崩溃；精确测试窗口收敛后解除残留 pin，
+重新运行有界高帧率各一次：1080p60 **232 帧 / 20.33%**，1440p60 **564 帧 /
+49.47%**，均 EOF、decoder 增量 0，仍无收益。
+
+三个有效片段的分发批次分别 892、1370、897，各仅合并 2 次额外 commit，平均排队
+约 47～58 µs；不能用大量合并解释成绩，也没有证据说明此次队列调整消除了主要瓶颈。
+这不是完整四规格三轮成绩。由于未见目标收益且正确性失败未闭合，候选二亦撤回。
+
+### 交付边界、原始证据与下一步
+
+本轮完成了候选实现和实际对比，但**没有完成掉帧修复**，不更新 Mesa 补丁或
+`GPU_PROVISION_REV`，不把无效修改留作“优化完成”。下一步应先对齐 Guest submit、
+fence-ready、WSI acquire/roundtrip 与 Host 消费的同一帧时间线，确认是否存在重复
+等待/错过调度期限；减少 Host pass 已不足以解决当前目标。输出仍有明显丢帧，不能
+宣布驱动所有功能健康或核心性能 Gate 完成。首次方向 hash 不稳定另列未解决项。
+
+构建记录：两候选均通过 Android Debug 构建、Gradle 单测与模块边界、JNI 27 项；
+宿主可测 Rust workspace 91 passed、1 ignored，Android 依赖 crates 不在宿主单测
+覆盖范围，依赖上述真机 smoke。未运行 Release；正式签名构建/安装/静态 smoke 命令
+见 §O，Debug↔Release 签名冲突需卸载并清数据，脚本不覆盖头显最终画面/主观流畅度。
+本轮未清 app 数据、rootfs 或视频。
+
+归档目录 `downloads/single-pass-ab-20260907/`：`before-debug.apk` 为原版，
+`single-pass-rejected-debug.apk`、`dispatch-batch-debug.apk` 均为撤回候选，不推荐安装。
+原始四规格对比与分析在 `tmp/single-pass-ab/`：`before-retry`、`after` 为各三轮；
+`dispatch-batch`、`dispatch-check` 为第二候选。首次基线无 Surface 的 `before` 与
+第二候选中断轮保留但不计成绩。逐次 argv、热状态、面板指标和 native 日志均保留。
+截图使用 spatial-device-debug 流程重新定位真实 Surface 并实际打开检查，未见视频
+倒置、竖条或黑帧；单张图不证明最终呈现帧率。临时 Lua/ADB 暂存已清理，窗口已关闭，
+源补丁归档于 `tmp/single-pass-candidate.patch`、`tmp/dispatch-batch-candidate.patch`。
+
+恢复原版 APK 后，`bash scripts/smoke-device-linux.sh --configuration Debug --full
+--quick --loop-count 1` **137.7 秒全部通过**，原方向 hash 亦通过；报告在
+`tmp/smoke-device-20260907-200420/report.md`，日志 `tmp/drop-fix-restored-smoke.log`。
+当前标准 Debug APK 与设备均恢复到归档 `before-debug.apk`，未清数据；最后新鲜窗口
+快照为空，临时指标 Lua 已不存在。恢复通过不倒推第二候选首次 hash 失败已修复。
+
+## X. 进一步归因：Guest draw 路径主要为非 CPU 驻留时间（2026-09-07）
+
+### 问题与对照
+
+在 §W 恢复的原版 Debug 上继续诊断，不改产品代码、Mesa 或 MPV 默认配置，不安装
+新 APK。本轮停止线为把主要耗时缩小到 Guest draw、flip 或 Host 调用，并区分 VO
+线程 CPU 工作与非 CPU 驻留时间；不冒充已经对齐 GPU fence 的完整逐帧时间线。
+核对设备 MPV 包 `1:0.41.0-6`、Mesa 库及同源 H.264 1440p60 素材 SHA；APK 最终
+SHA 与 §W 原版一致。所有窗口为 1920×1080，软件解码、Vulkan FIFO、PulseAudio、
+统计面板和 Debug visibility pin 保持不变。每段 30 秒，沿用 5～25 秒稳态计数口径。
+
+先按 default/no-wait/no-wait/default/default/no-wait 交错运行。首个 default 的
+输出采集只保留尾部，缺少完整有效区间，排除；后续改采完整 session output、按唯一
+run_id 过滤，再补一段 default。原始失败记录保留，不用截图累计值替代丢失的区间。
+唯一播放参数差异为 `--wayland-internal-vsync=no`，没有关闭 Vulkan FIFO 或 fence。
+
+|模式|三次 output 丢帧率|中位数|
+|---|---|---:|
+|默认|48.90%、53.77%、50.31%|50.31%|
+|取消 MPV 额外 Wayland 等待|42.59%、48.68%、48.25%|48.25%|
+
+六段均有效、EOF，decoder drop 增量均为 0。中位数差约 **2.06 个百分点**，范围
+重叠，不能判为稳定解决，也不能把 §T 的 VP9 改善幅度套用。所有热状态快照为 3，
+不等于频率/外部负载完全控制；本轮无新 WSL 对照、共存或热稳 Gate。
+
+### 逐帧 trace：不是 flip 单点造成主要超时
+
+另做默认/no-wait 各一段，加 MPV 自带 `--dump-stats`，未重编播放器。按指标中的
+`monotonic_seconds` 对齐同一进程 trace，匹配完整 start/end，取稳态区间；实际 trace
+时间戳为纳秒（不能照搬旧 stats-conv.py 注释的微秒）。两段 drop-vo 事件分别
+**586 / 554**，与对应面板增量完全一致；trace 段丢帧率 51.36% / 48.55%，不混入
+上表无 trace 的三轮中位数。
+
+|Guest 分段|默认均值 / P95|no-wait 均值 / P95|
+|---|---:|---:|
+|video-draw|25.82 / 40.48 ms|27.83 / 45.28 ms|
+|video-flip|6.59 / 13.40 ms|2.25 / 8.81 ms|
+
+默认 draw 有 489/554 次超过 16.667 ms，no-wait 为 551/586 次。额外等待减少后
+flip 明显缩短，但 draw 仍超预算且变长；这与部分背压转移相容，尚不是同一帧的
+等待迁移证明。不同线程的 sleep/audio-wait 区间可能重叠，不能将它们相加作视频瓶颈。
+
+### CPU 时间复核
+
+再独立运行默认/no-wait 各一段，临时 Lua 每秒查询 `perf-info`，并保留 trace。
+按连续 19 个采样间隔汇总：
+
+|模式|draw 墙钟累计|draw 所在线程 CPU 累计|CPU / 墙钟|
+|---|---:|---:|---:|
+|默认|14.353 s|1.022 s|7.12%|
+|no-wait|16.518 s|1.091 s|6.61%|
+
+两段均 EOF，面板丢帧 50.22% / 49.21%。这些是额外诊断样本，不是无开销的基准；
+`perf-info` 查询会启用内部计时并重置累计值，因此不用它作永久产品指标。CPU 时间
+只属于该 VO 线程，不包括所有解码/驱动工作线程；剩余时间可能是阻塞、GPU 等待、
+PRoot/线程调度或其它线程工作，不能把约 93% 非 CPU 时间直接当成 GPU 执行时间。
+
+### 代码对应、判断与下一步
+
+核对 [MPV 0.41.0 VO 调度](https://github.com/mpv-player/mpv/blob/v0.41.0/video/out/vo.c)：
+正常非 display-sync 路径可因超过该帧播放期限，在 draw 之前增加 drop_count。
+因此当前面板丢帧不是已证“GPU 画完后丢失”。[Vulkan Wayland 提交路径](https://github.com/mpv-player/mpv/blob/v0.41.0/video/out/vulkan/context_wayland.c)
+及本地相同版本源码显示，flip 包含交换链提交与可选 Wayland 等待；draw 包含
+`pl_swapchain_start_frame`、`pl_queue_update`、`pl_render_image_mix`、`pl_gpu_flush`，
+不是纯 GPU timestamp。Mesa 26.2.2 锁定源码的 Wayland WSI 在没有 FIFO 协议时
+通过 frame callback 节流，acquire 也可能等待 busy image 的 release。存在两层
+等待机制不等于已证明每帧重复等待完整刷新周期。
+
+**定位进展**：主要超预算区间已缩小到 Guest draw，且该线程多数时间不在 CPU 上
+执行；继续优化 Host 中间 blit 或只关闭 MPV 额外等待不足以解决当前 1440p60。
+尚未定位到具体 Mesa 调用，不能宣称高通 GPU 算力不足、驱动实现无问题或已完成修复。
+下一步仅针对 draw 内四个边界加诊断计时，并记录 wall/thread-CPU 与帧标识：
+
+1. start_frame 长：细分 Vulkan acquire、空闲 image 数、wl_buffer release/回调；
+2. queue_update/纹理上传长：细分 staging buffer 复用与 command/fence 等待；
+3. render/flush 长：区分 CPU 命令构建、提交节流与实际 GPU timestamp；
+4. 将确认的等待和 Host 同一 buffer 消费/释放对齐，再选择单变量补丁。禁止删除
+   fence、伪造 presentation 或直接扩大队列深度来隐藏延迟。
+
+十段有效播放均 EOF，截图按 spatial-device-debug 新鲜窗口定位并实际查看，未见
+倒置、黑帧或竖条；截图不证明最终头显流畅。未清数据，结束时窗口为空，临时 Lua、
+trace 与 ADB 暂存已移除，可从本地证据恢复；用户视频与安装包不动。没有新构建或
+完整 Debug/Release smoke，沿用 §W 恢复状态，不扩张 Gate。Release 构建/安装/静态
+smoke 命令及签名冲突清数据风险见 §O，脚本不覆盖头显目视。
+
+原始数据为 `tmp/single-pass-ab/wait-1-default` 至 `wait-7-default`（按实际 mode
+命名）、`trace-default/trace-nowait`、`perf-default/perf-nowait`；汇总
+`wait-comparison.json`、`wait-trace-analysis.json`、`wait-perf-analysis.json`。
+临时诊断入口为 `tmp/mpv-wait-diagnostic.py`、`tmp/mpv-wait-trace.py`、
+`tmp/mpv-perf-diagnostic.py`；其方法只用于本轮定位，不新增正式 benchmark。
