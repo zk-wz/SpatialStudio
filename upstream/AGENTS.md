@@ -30,7 +30,10 @@
 - Mesa 是锁定 tarball，不是 submodule。新 GPU 源码改动必须先落 `patches/mesa/000N-*.patch`，再改构建脚本。
 - 升级 submodule：checkout 新 commit，父仓库记录 gitlink，重跑构建与真机回归。升级 Mesa：先改 `versions/manifest.json` 的 URL/版本/tarball sha256，再对**新** vanilla tarball 重放或重做 `patches/mesa/`。
 - PRoot 补丁顺序：0001 process_vm、0002 外部优化参数、0003 Android string 声明、0004 shmem API 声明。
-- Mesa 已入库补丁：0001 keep-kms-drm、0002 fd-less Zink Kopper。`VK_KHR_display` 候选仍未入库；需要时按下方流程新增 0003，不要写进构建脚本。
+- Mesa 补丁：0001 keep-kms-drm、0002 fd-less Zink Kopper；0003 KGSL 非阻塞
+  timestamp poll 已重编并通过 Debug smoke，实际 A/B 支持保留，60 fps 性能 Gate
+  仍未完成（Phase 4 §Z）。`VK_KHR_display` 候选仍未入库；
+  后续补丁使用下一个空闲编号，不要写进构建脚本。
 
 ## Mesa GPU 补丁
 
@@ -84,4 +87,5 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
 - `smithay/`：Smithay v0.7.0，commit `a166cf4c`，MIT；补丁 0001–0004。
   0004 为 GLES memory texture 增加显式 pixel stride，复用原有格式转换、纹理 fence
   与 GL 状态恢复，避免 L1 padded rows 每帧压紧复制；不是 Mesa 补丁，不上调 GPU_PROVISION_REV。
-- Mesa 26.2.2：补丁 0001–0002；完整 URL、SHA-256 以 `versions/manifest.json` 为准。
+- Mesa 26.2.2：补丁 0001–0003；0003 已做本轮 Debug 回归和 A/B，不继承为 Release Gate；
+  完整 URL、SHA-256 以 `versions/manifest.json` 为准。

@@ -1243,3 +1243,203 @@ smoke 命令及签名冲突清数据风险见 §O，脚本不覆盖头显目视�
 `wait-comparison.json`、`wait-trace-analysis.json`、`wait-perf-analysis.json`。
 临时诊断入口为 `tmp/mpv-wait-diagnostic.py`、`tmp/mpv-wait-trace.py`、
 `tmp/mpv-perf-diagnostic.py`；其方法只用于本轮定位，不新增正式 benchmark。
+
+## Y. 2026-09-07：GPU timer 查询等待定位与 KGSL 候选修复（未上机）
+
+### 失败现象与排查路径
+
+延续 §X 的 Debug、Mesa 26.2.2、MPV 0.41.0 与 H.264 1440p60；未改变播放器
+默认 FIFO/软件解码参数。通过仅作用于该 MPV 进程的临时 LD_PRELOAD 转发库记录
+libplacebo 公共调用的墙钟/线程 CPU 时间，实际调用与返回值保持不变。
+两段 30 秒播放均 EOF，取首次拦截调用后 5～25 秒，不与此前媒体时间区间混用。
+这是有插桩开销的定位样本，不是修复 A/B。
+
+第一段 `pl-default`：`start_frame` 平均 0.588 ms、`queue_update` 0.114 ms、
+`render_image_mix` **23.344 ms**、flush 0.007 ms、submit 1.979 ms。
+第二段 `pl-inner` 细分渲染内部：
+
+|调用|次数|墙钟均值|线程 CPU 均值|
+|---|---:|---:|---:|
+|render_image_mix|649|21.730 ms|1.287 ms|
+|timer_query|7,788|1.642 ms|0.026 ms|
+|queue_update|649|0.122 ms|0.087 ms|
+|start_frame|649|0.535 ms|0.083 ms|
+
+timer 查询平均每帧约 12 次，累计约 19.7 ms/帧，P95 8.753 ms/次。
+父子调用存在嵌套，不能把本表全部相加；也不能将墙钟时间直接称作 GPU 执行时间。
+实际查看两段新鲜窗口截图，第二段面板显示 decoder=0、output=454，画面无明显
+倒置或花屏；截图不证明头显流畅。当前热点已缩小到 timer 查询，而不是 acquire
+或上传队列。
+
+核对本地 libplacebo 源码：`dispatch.c::run_pass` 在 pass 后轮询 timer；
+`vulkan/gpu.c::vk_timer_query` 经 `vk_poll_commands(vk, 0)` 查询命令完成，
+其下层可调用零超时 `vkWaitSemaphores`。Mesa 锁定源码
+`tu_knl_kgsl.cc::wait_timestamp_safe` 将过期/零超时直接传入 KGSL WAITTIMESTAMP。
+[Vulkan 规范](https://docs.vulkan.org/refpages/latest/refpages/source/vkWaitSemaphores.html)
+要求零超时不等待；[Qualcomm 公开 KGSL 源码](https://raw.githubusercontent.com/qualcomm-linux/kgsl/gfx-kernel.le.0.0/adreno_drawctxt.c)
+的 `adreno_drawctxt_wait` 则将 0 转为无限等待。
+由此提出具体假设：本应非阻塞的查询串行等待 GPU，破坏 CPU/GPU 并行。
+公开源码不是当前固件二进制的直接证据，仍需设备 ioctl 计时和补丁 A/B。
+该公开分支的 [ioctl 分发表](https://raw.githubusercontent.com/qualcomm-linux/kgsl/gfx-kernel.le.0.0/kgsl_ioctl.c)
+仍支持带 context ID 的 READTIMESTAMP；[处理函数](https://raw.githubusercontent.com/qualcomm-linux/kgsl/gfx-kernel.le.0.0/kgsl.c)
+校验 context 所属者后读取 timestamp，不使用 WAITTIMESTAMP。目标固件是否同样可用未证明。
+
+### 候选修复及已验证边界
+
+新增 `0003-kgsl-nonblocking-timestamp-poll.patch`：
+
+1. 零超时改读真实 `KGSL_TIMESTAMP_RETIRED`，按原有回绕比较判断完成；未完成返回
+   `VK_TIMEOUT`，读取失败返回 device lost，不跳过 fence 或伪造成功。
+2. 正数不足一毫秒向上取整，有限毫秒值限制在 `INT_MAX`，避免再次转成 0。
+3. queue 相对超时改用 Mesa 饱和绝对时间转换，避免 `UINT64_MAX` 相加溢出成过期查询。
+
+已从锁定 tarball 应用全部三块补丁两次并比对候选源码。新增宿主
+`python3 scripts/test_mesa_kgsl_poll.py`：编译补丁后的实际等待函数，以模拟
+ioctl/时钟覆盖 19 项边界，UBSan 检查通过。它不模拟完整 Vulkan 同步状态机。
+标准 `scripts/build-mesa-linux.sh` 重编及 ELF/依赖/RUNPATH 门通过，候选资产
+`214915bc…16b0a55`，供给修订 `gpu-rev-6-mesa-26.2.2-kgsl-poll`。
+这不是已经安装或证明有效的 GPU 优化。
+随后 `bash scripts/build-linux.sh --skip-bootstrap` 完整通过：Gradle 511 task，
+单测、模块边界、JNI/资产门与 19 项等待检查均通过。候选 Debug APK
+`82f483c6…bd8e68f` 已归档为 `downloads/kgsl-poll-ab-20260907/candidate-debug.apk`。
+原版为同目录 `before-debug.apk`（`8ace9202…fb5921`）。比较 APK 条目，仅 GPU
+资产、包含供给修订的 classes5.dex 与 Host libmpv 版本清单不同；原生库内容不变，
+版本清单差异也仅为其随附的 Mesa artifact hash/补丁登记；候选 APK 内 GPU
+资产 hash 与归档候选驱动完全一致。
+
+### 未证明、阻塞与下一步
+
+第三段 `pl-kgsl-wait` 原计划记录实际 KGSL wait 的 timeout 与耗时，但在连接预检
+失败：30 秒内未发现设备；随后统一 ADB 入口仍为空。该段未 staging、未运行，
+不能写成 ioctl 证实。前两段临时库、Lua/trace 与窗口已按 runner finally 清理；
+没有卸载、清数据或安装新驱动，最后成功验证的设备 APK 仍为 §W 原版 Debug。
+
+恢复连接后顺序固定：先原版 ioctl 诊断，确认零超时确实阻塞；再装候选 Debug，
+校验新 marker/库 hash，运行完整 `smoke-device-linux.sh --full --quick`；随后以
+相同视频、输出尺寸、参数、预热与共存状态，交替原版/候选四规格各至少三轮，
+比较稳态 output/decoder 增量和渲染等待。插桩只用于归因，性能结论用无插桩数据。
+若丢帧无稳定改善或出现同步/出图回归，撤回候选，不能降低 Gate。
+
+原始数据与诊断入口保留于忽略目录 `tmp/single-pass-ab/pl-default`、`pl-inner`、
+`tmp/pl-call-trace.c`、`tmp/mpv-pl-call-trace.py`；失败的第三段不计入结果。
+`tmp/mesa-kgsl-poll/` 保存构建日志；原版驱动/APK 归档在
+`downloads/kgsl-poll-ab-20260907/`。候选 Debug 已构建，但设备 smoke/A/B、共存
+热稳及 Release 尚未闭合；Release 命令与签名冲突/目视范围沿用 §O，不要求用户
+代跑 Debug 对比。
+
+## Z. 2026-09-07：KGSL 非阻塞修复有效，但高帧率性能 Gate 未完成
+
+### 已验证：零超时阻塞与修复后的调用变化
+
+恢复连接后先核验设备仍为 §Y 原版 Debug APK（`8ace9202…fb5921`），没有直接
+安装候选跳过原版诊断。设备报告 Android 16、系统版本 6.1.0、incremental 18。
+保持 H.264 1440p60、软件解码、1920×1080 输出与 FIFO；本段只加转发计时，
+不改真实 ioctl 参数/返回值。分析窗口取首次拦截调用后 5～25 秒。
+
+原版 `pl-kgsl-wait-retry` 的零超时 WAITTIMESTAMP 共 2,338 次，均成功返回，
+平均 **4.784 ms**、P95 **12.100 ms**，线程 CPU 平均仅 0.032 ms；不符合
+“只查询当前状态、不等待”的预期。timer 查询内嵌套了大量这些调用，与 §Y
+公开内核代码的语义疑点吻合，不再仅是查源码推测。
+
+候选安装后精确核验 APK `82f483c6…bd8e68f`、rev 6 marker 和实际 Turnip
+库 SHA-256 `1df446d099978fb225d49740661f1251615aa93caf72bf972d97033013213152`。
+目标内核支持 READTIMESTAMP_CTXTID：分析窗口内 50,079 次 retired timestamp
+读取均成功，平均 0.096 ms、P95 0.267 ms，没有零超时 WAITTIMESTAMP。
+
+|插桩调用|原版均值|候选均值|
+|---|---:|---:|
+|pl_timer_query|3.061 ms|0.313 ms|
+|pl_render_image_mix|41.385 ms|10.883 ms|
+|pl_swapchain_start_frame|1.378 ms|0.712 ms|
+
+候选 trace 在约 28.046 秒达到 100,000 条保护上限；5～25 秒分析窗口完整，
+不使用截断后的时段或把它当作整段 30 秒计时。候选新增大量非阻塞查询也增加
+插桩开销，因此上表仅用于解释同步路径，不作无插桩性能结论。
+两段播放均正常 EOF，实际查看截图，无倒置、黑帧或明显花屏；解码丢帧为 0，
+输出仍有丢帧，不能据内部耗时下降宣称整体播放目标通过。
+
+### 已验证：候选完整 Debug 回归
+
+`bash scripts/smoke-device-linux.sh --full --quick` **152.3 秒全部 PASS**，覆盖
+rootfs/overlay READY、实际 Mesa 身份、Vulkan/Turnip 与 EGL/Zink L1 中心像素、
+方向 hash、自主 geometry resize、双顶层/parent/popup/subsurface、正常关闭与
+关闭升级、三轮多窗口开闭。原始报告 `tmp/smoke-device-20260907-224214/report.md`。
+未清数据，未运行设备 pacman -Syu，未安装 Release。该 smoke 不代替性能矩阵。
+全部 A/B 完成后，再对最终保留的修复版执行同一完整 Debug smoke，**149.6 秒全部
+PASS**，报告 `tmp/smoke-device-20260907-232959/report.md`。本轮再次运行 19 项
+实际源码等待边界检查与 `test_mesa_upgrade.py` 3 项检查均通过；未再次改动二进制。
+
+### 无插桩交替矩阵的方法与边界
+
+原版与候选交替，各跑 1080p30、1440p30、1080p60、1440p60；同一媒体 hash、
+同一 MPV 参数和指标脚本，保留面板，移除 LD_PRELOAD/perf-info/dump-stats。
+每段播放 30 秒；指标以精确 `run_id=版本轮次-规格-播放轮次` 过滤，不能只按
+版本前缀筛选，因为 session output 会包含前面其它规格的记录。
+稳态样本限制媒体时间 5～25 秒，要求覆盖至少 18 秒并确认源帧率，output 增量
+除以该段源帧数；decoder 增量单列。不足时长的样本保留并补测，不降低阈值。
+
+各段记录温控，当前状态为 3，禁止关闭温控；不与此前低温历史数字直接比较。
+现场 Android 窗口状态另见串流应用的多个可见 Surface；从第二轮候选起逐段
+保存开播前窗口状态，并保留第二轮原版中途快照。不把这些标志当作头显画面或
+串流负载恒定的证明，也不冒称空载测试。高质量环境等级与长期热稳仍未证明。
+三轮交替与补测已完成。25 次播放均正常 EOF、decoder 增量均为 0；其中候选
+第一轮 1440p30 仅覆盖 17.966667 秒，按预先阈值排除并补测，最终 24 个有效样本。
+
+|源视频规格|原版 output 丢帧率中位数|修复版中位数|
+|---|---:|---:|
+|1080p30|2.98%|3.88%|
+|1440p30|22.81%|0.00%|
+|1080p60|44.05%|13.40%|
+|1440p60|70.59%|41.93%|
+
+**上表是混合负载描述，不能当作纯驱动收益。** 后期串流应用可见 Surface 数量
+从 6 变为 2：原版第三轮前三规格为 6、1440p60 为 2，候选第三轮和补测均为 2。
+候选第二轮为 6；更早没有逐段完整快照，不补写恒定负载。1080p30 也未显示稳定收益。
+
+### 补测：保持可观测共存数量一致
+
+尝试按 2 个可见 Surface 补测时，开播前发现实际已恢复为 6，预检拒绝，未启动
+MPV。保留失败记录 `kgsl-before-matched`，随后明确改为 `matched6`：原版四规格
+再候选四规格，每段播放前后均断言串流应用有 6 个可见 Surface，8 次全部通过。
+媒体、参数、Debug 与统计口径不变；均正常 EOF、decoder 增量为 0。
+
+|源视频规格|原版 output 丢帧率|修复版 output 丢帧率|
+|---|---:|---:|
+|1080p30|10.53%|0.53%|
+|1440p30|53.32%|0.00%|
+|1080p60|37.83%|23.33%|
+|1440p60|48.60%|39.65%|
+
+这组成对补测每规格只有一次；前后 Surface 数量一致不等于串流码率、GPU 频率、
+温度和帧内负载完全一致，不能宣称严格隔离全部变量或给出稳定提升倍数。它与实际
+ioctl 行为、交替矩阵共同支持：**保留 0003，修复有意义；不把全部丢帧归咎于它。**
+这里 1440p 是输入尺寸，输出固定 1920×1080，尚未证明原生 2560×1440 输出 Gate。
+
+### 剩余瓶颈与下一步分析
+
+修复消除了 timer 查询中的错误串行等待，没有改内核、播放器参数或 Host 合成代码。
+补测修复版的 1080p60/1440p60 仍分别有 23.33%/39.65% output 丢帧；面板截图也
+直接显示 decoder 为 0、output 持续累积。因此不能说驱动或核心优化全部完成。
+
+同组全段 Host 日志显示，修复版 1080p60 平均 fence wait/swap 为 3.15/3.07 ms，
+原版为 0.82/0.21 ms；1440p60 fence wait 为 3.33 ms，原版为 0.60 ms。
+修复后提交数量也增加，故这些不是相同帧的时间差，不能直接归因为新回归。
+它们提示解除 Guest 串行等待后，剩余压力可能转到 buffer 就绪/Host 消费链。
+下一步按提交关联 ID 对齐 Guest submit→fence-ready→Host L1 wait/upload→swap，
+分别统计就绪前等待和已就绪后的排队，先找 16.67 ms 预算在哪里耗尽，再选优化点。
+不得跳过未完成 fence、伪造完成、关闭丢帧统计，或直接扩大同步等待上限。
+同时记录热状态与串流负载；长时间共存与原生 1440p 输出单列，不靠 WSL 也掉帧豁免。
+
+已实际查看最后四张候选 PixelCopy：视频/面板完整、比例正确、无明显黑帧或花屏，
+30 fps 截图当时 output 为 0，60 fps 已有累积。截图是瞬时累计量，上表是稳态增量，
+两者不应逐值相等。按 `spatial-device-debug` 边界，仍不证明头显最终显示或目视流畅。
+所有播放窗口及设备临时 Lua 由 finally 清理；补测后实时窗口快照为 0。
+设备保留修复版 Debug，未清 app/rootfs/home；两份 APK 和对应驱动继续保留给用户。
+
+原始证据：`tmp/single-pass-ab/pl-kgsl-wait-retry`、`pl-kgsl-candidate`、
+`kgsl-before-1..3`、`kgsl-candidate-1..3`、`kgsl-candidate-extra`、
+`kgsl-before-matched6`、`kgsl-candidate-matched6`；汇总为
+`tmp/single-pass-ab/kgsl-comparison.json`。临时入口为 `tmp/kgsl-install.py`、
+`tmp/run-kgsl-ab.py` 与 `tmp/analyze-kgsl-comparison.py`。每次换装通过共同 Adb
+接口并核验实际 APK/marker/库 hash，原版与候选归档不变。Release 用户命令与
+签名冲突、静态断言及目视边界仍见 §O；agent 不代跑 Release。

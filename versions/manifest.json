@@ -217,7 +217,7 @@
       ],
       "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
       "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
-      "artifactSha256": "03b5479332de4e71a588abe70a73c5829754224a53f1ab947ddae3e64e91fd3e",
+      "artifactSha256": "214915bc3124507c42ed05ebfd456262b91a85b651e02008a329f4f0316b0a55",
       "patches": [
         {
           "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",
@@ -228,6 +228,11 @@
           "file": "upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch",
           "sha256": "e749e1652453aa7e6846dbb2c562f0ad26112c8c41bb2ccb6159ee52dbec3340",
           "note": "fd-less Zink Kopper entry: Options.Zink enters the swrast/Kopper init; EGLDevice takes the software path when kopper runs without a DRM fd. Two hunks in src/egl/drivers/dri2/platform_wayland.c."
+        },
+        {
+          "file": "upstream/patches/mesa/0003-kgsl-nonblocking-timestamp-poll.patch",
+          "sha256": "5c971e645097b677577dc26e4910feb3b1a95bd5ffd71771def6e7e87ca6168b",
+          "note": "候选：KGSL 零超时读取 retired timestamp，避免进入无限等待；正超时向上取整，并保留无限等待的饱和转换。尚待真机 A/B 与完整 Debug smoke。"
         }
       ],
       "guestPrefix": "/opt/spatial-gpu",

@@ -9,10 +9,11 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 | 能力 | 当前实现 |
 |---|---|
 | 空间 Linux 多窗口 | 单 PRoot + 单 Smithay compositor；Linux 顶层窗口映射为独立 PICO 平面窗口，popup/subsurface 与 parent/dialog 按统一窗口模型处理 |
-| 图形路径 | guest Vulkan 使用 Turnip/KGSL，OpenGL 使用 Zink→Turnip；当前真机主线为 L1 GPU copy，L2 dma-buf 在当前固件不可用 |
+| 图形路径 | guest Vulkan 使用 Mesa 26.2.2 Turnip/KGSL，OpenGL 使用 Zink→Turnip；当前真机主线为 L1 GPU copy，L2 dma-buf 导入在当前固件不可用 |
 | 窗口与输入同步 | 支持应用自主 resize、Host resize、透明边框/内容圆角、指针/键盘/滚轮输入、声明式 guest 返回与异步幂等关闭 |
 | Linux 应用 | 基础镜像提供 foot；显式测试软件部署可安装 Thunar、Mousepad、GIMP 3、mpv、imv、LibreOffice 和 Chromium |
-| 媒体播放 | SpatialStudio 原生媒体窗口走 Android MediaCodec/MediaPlayer 与 Android 音频；guest mpv 是 Linux 兼容/诊断路径 |
+| 媒体播放 | 应用中心原生播放器：Debug 走 Host libmpv（优先 MediaCodec，否则 FFmpeg 软解，经 Android OpenGL/TextureView 出图）；Release 暂留 framework MediaPlayer，不打包 libmpv。guest `/usr/bin/mpv` 仍是独立 Linux 应用（gpu-next + Turnip/Vulkan → L1），不会被 Host 播放器接管 |
+| 输入法、剪贴板与音频 | Android IME 经 compositor text-input；文本剪贴板双向；guest PulseAudio 输出到 Android AudioTrack |
 | 测试与诊断 | Bash/Python 主机构建、安装、smoke、媒体 Gate、结构化 JSONL 与 Debug 真机探针 |
 | 本地 GUI 对照环境 | 从 Debug APK 导入同一 AArch64 rootfs/overlay，通过 QEMU user、PRoot、Weston 和 WSL X Server 运行；不证明 PICO/GPU 性能 |
 
@@ -59,7 +60,7 @@ Arch：
 ./scripts/smoke-device-linux.sh
 ```
 
-`smoke-device-linux.sh` 默认验证 APK、ABI 与 rootfs/overlay；只有修改 compositor、窗口或 GPU 路径时才按阶段文档增加 `--full`。Debug 与正式签名 Release 互换可能需要卸载重装，这会清除 app data、rootfs 和 Linux home。Release 的签名、换装与验收边界见 [development environment](docs/research/development-environment.md)。
+`smoke-device-linux.sh` 默认验证 APK、ABI 与 rootfs/overlay；只有修改 compositor、窗口或 GPU 路径时才按阶段文档增加 `--full --quick`。Debug 与正式签名 Release 互换可能需要卸载重装，这会清除 app data、rootfs 和 Linux home。Release 的签名、换装与验收边界见 [development environment](docs/research/development-environment.md)。
 
 首次为 Debug 真机安装可选测试软件：
 

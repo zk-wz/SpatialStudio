@@ -198,6 +198,17 @@
 - 下一步先对齐 Guest submit/fence-ready/WSI roundtrip/Host 消费的逐帧时间线，
   再选择补丁；本轮不能宣称掉帧修复或核心优化完成。共存、热稳与 Release 仍未证明。
 
+### 13.4 2026-09-07：KGSL 非阻塞等待修复与剩余瓶颈
+
+- GPU 等待链后续（Phase 4 §Y）：timer 查询累计约 19.7 ms/帧；实现 KGSL
+  非阻塞 timestamp 补丁，重编与 19 项宿主边界检查通过。Phase 4 §Z 实测原版
+  零超时 ioctl 平均阻塞 4.784 ms，修复版改为真实 retired timestamp 非阻塞查询。
+- 完整 Debug smoke 152.3 秒通过；三轮交替矩阵受串流 Surface 数量变化影响，
+  另做前后均为 6 的四规格补测，output 均下降。保留 0003，但补测 60 fps 仍明显
+  丢帧；单次配对也不证明长期稳定收益，不关闭性能 Gate。
+- 下一步关联 Guest submit/fence-ready/Host L1 wait/upload/swap。修复后 Host
+  等待有所增加可能反映瓶颈转移，不能仅凭不同时段调用均值判定新的驱动回归。
+
 ### 14. 可移植性能基线
 
 - Linux 运行时页提供“部署性能基线”，把 APK 内版本化资产原子更新到 guest home；

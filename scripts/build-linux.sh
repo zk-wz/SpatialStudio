@@ -56,6 +56,9 @@ mkdir -p "$gradle_home"
         --console=plain
 )
 
+# buildMesa above ensures the locked tarball exists on a fresh checkout.
+python3 "$REPO_ROOT/scripts/test_mesa_kgsl_poll.py"
+
 so="$CARGO_TARGET_DIR/aarch64-linux-android/release/libspatial_native.so"
 readelf_bin="$(ndk_bin llvm-readelf)"
 require_file "$so"

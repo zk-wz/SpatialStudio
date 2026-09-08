@@ -154,3 +154,6 @@
   再跑 `scripts/build-mesa-linux.sh`（artifact 已存在时脚本跳过重编），更新
   manifest 的 patch/artifact sha256，并上调 `GPU_PROVISION_REV`。未重编、未上机
   不得把新补丁写成已验证。
+- `test_mesa_kgsl_poll.py` 从锁定 tarball 应用 0003 后编译实际等待函数，使用
+  模拟时钟/ioctl 检查零超时、回绕、重试和无限等待；总构建在资产准备后执行。
+  这些宿主边界检查不证明设备内核支持或真实 Vulkan 同步/性能。
