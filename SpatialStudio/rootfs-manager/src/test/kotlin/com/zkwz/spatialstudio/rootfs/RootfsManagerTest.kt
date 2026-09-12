@@ -525,6 +525,47 @@ class RootfsManagerTest {
     }
 
     @Test
+    fun `overlay and provision wipe stale pacman sync databases`() = runBlocking {
+        var extractCalls = 0
+        extractor.behavior = { dest, _ ->
+            extractCalls++
+            provisionDirs(dest)
+            File(dest, "var/lib/pacman/local/bash-1").mkdirs()
+            val sync = File(dest, "var/lib/pacman/sync").apply { mkdirs() }
+            File(sync, "core.db").writeText("stale")
+            File(sync, "extra.db.sig").writeText("stale")
+            File(sync, "alarm.db.part").writeText("stale")
+            File(sync, "community.db.sig.part").writeText("stale")
+            if (extractCalls == 2) {
+                File(dest, "usr/bin").mkdirs()
+                File(dest, "usr/bin/foot").writeText("fake")
+            }
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val overlayed = RootfsManager(
+            paths,
+            extractor,
+            guestInitSource = File(tmp, "guest-init.bin").also { it.writeBytes(byteArrayOf(1, 2, 3)) },
+            openAsset = { 42 },
+            assetStartOffset = { 0L },
+            closeAssetFd = {},
+            availableBytes = { Long.MAX_VALUE },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            openOverlayAsset = { 99 },
+        )
+
+        val outcome = overlayed.install(manifest())
+
+        assertTrue(outcome.ok)
+        val root = paths.rootfsDir("20260815")
+        assertFalse(File(root, "var/lib/pacman/sync/core.db").exists())
+        assertFalse(File(root, "var/lib/pacman/sync/extra.db.sig").exists())
+        assertFalse(File(root, "var/lib/pacman/sync/alarm.db.part").exists())
+        assertFalse(File(root, "var/lib/pacman/sync/community.db.sig.part").exists())
+        assertTrue(File(root, "var/lib/pacman/local/bash-1").isDirectory)
+    }
+
+    @Test
     fun `overlay rejects unsafe superseded local database entry`() = runBlocking {
         var extractCalls = 0
         extractor.behavior = { dest, _ ->
@@ -554,5 +595,41 @@ class RootfsManagerTest {
         assertFalse(outcome.ok)
         assertTrue(outcome.detail.orEmpty().contains("unsafe local database entry"))
         assertFalse(paths.staging.exists())
+    }
+
+    @Test
+    fun `startup recovery applies overlay when appstream catalog is missing`() {
+        val root = paths.rootfsDir("20260815")
+        root.mkdirs()
+        File(root, "usr/bin").mkdirs()
+        File(root, "usr/bin/foot").writeText("fake")
+        val sync = File(root, "var/lib/pacman/sync").apply { mkdirs() }
+        File(sync, "core.db").writeText("stale")
+        File(paths.base, "rootfs-state.json").writeText(
+            """{"schemaVersion":1,"state":"READY","rootfsVersion":"20260815","installedAt":1}"""
+        )
+        var extractCalls = 0
+        extractor.behavior = { dest, _ ->
+            extractCalls++
+            File(dest, "usr/share/swcatalog/xml").mkdirs()
+            File(dest, "usr/share/swcatalog/xml/extra.xml.gz").writeText("catalog")
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 1, problems = emptyList())
+        }
+        val overlayed = RootfsManager(
+            paths,
+            extractor,
+            guestInitSource = File(tmp, "guest-init.bin").also { it.writeBytes(byteArrayOf(1, 2, 3)) },
+            openAsset = { 42 },
+            assetStartOffset = { 0L },
+            closeAssetFd = {},
+            availableBytes = { Long.MAX_VALUE },
+            ioDispatcher = UnconfinedTestDispatcher(),
+            openOverlayAsset = { 99 },
+        )
+        overlayed.onStartupRecovery()
+        assertEquals(1, extractCalls)
+        assertTrue(File(root, "usr/share/swcatalog/xml/extra.xml.gz").isFile)
+        assertTrue(File(root, "usr/bin/foot").isFile)
+        assertFalse(File(root, "var/lib/pacman/sync/core.db").exists())
     }
 }

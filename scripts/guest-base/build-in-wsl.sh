@@ -28,6 +28,8 @@ PACKAGES=(
   git
   base-devel
   pulseaudio
+  # Store AppStream catalog metadata, not a preinstalled GUI app.
+  archlinux-appstream-data
 )
 
 mkdir -p "$CACHE/pkg" "$WORK" "$EMPTY_HOOKS"
@@ -123,6 +125,16 @@ if [[ -f "$WORK/yay/LICENSE" ]]; then
 fi
 
 mkdir -p "$ROOT/usr/local/share/spatialdesktop"
+# ARM sync package names for the store offline filter. Must run before the
+# sync databases are deleted from the overlay root.
+pacman --config "$CONF" -r "$ROOT" -Sql | LC_ALL=C sort -u \
+  > "$ROOT/usr/local/share/spatialdesktop/arm-sync-names-v1.txt"
+# Product overlay must not ship pacman sync databases: their filenames go
+# stale and later on-device transactions 404. Keep the local database.
+rm -f "$ROOT/var/lib/pacman/sync"/*.db \
+  "$ROOT/var/lib/pacman/sync"/*.db.sig \
+  "$ROOT/var/lib/pacman/sync"/*.db.part \
+  "$ROOT/var/lib/pacman/sync"/*.db.sig.part
 {
   echo "guest-base-v1"
   echo "foot"
@@ -146,6 +158,10 @@ if [[ ! -x "$ROOT/usr/bin/foot" ]]; then
 fi
 if [[ ! -x "$ROOT/usr/local/bin/yay" ]]; then
   echo "FATAL: overlay missing /usr/local/bin/yay" >&2
+  exit 3
+fi
+if [[ ! -f "$ROOT/usr/share/swcatalog/xml/extra.xml.gz" ]]; then
+  echo "FATAL: overlay missing /usr/share/swcatalog/xml/extra.xml.gz" >&2
   exit 3
 fi
 

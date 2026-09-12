@@ -29,6 +29,8 @@ import com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider
 import com.zkwz.spatialstudio.windowhost.ChildWindowFrameConfig
 import com.zkwz.spatialstudio.windowhost.WindowContainerRegistry
 import com.zkwz.spatialstudio.media.MediaLibrary
+import com.zkwz.spatialstudio.content.store.StoreController
+import com.zkwz.spatialstudio.content.store.StoreIconDecoder
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -180,23 +182,38 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     }
                 },
             )
+            val provisioner = com.zkwz.spatialstudio.supervisor.GuestProvisioner(
+                supervisor = supervisor,
+                rootfsDir = {
+                    RootfsPaths(File(filesDir, "linux"))
+                        .rootfsDir(rootfsManager.installedVersion())
+                },
+                readTestClient = { name -> readGuestBinAsset(name) },
+                readGpuProbe = { name -> readGpuProbeAsset(name) },
+                readMesaAsset = { readMesaAsset() },
+            )
+            val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor)
+            val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
+                File(filesDir, "linux/runtime/package.sock")
+            }
+            val storeController = StoreController(
+                catalog = catalog,
+                packages = packageClient,
+                launcher = launcher,
+                provisioner = provisioner,
+                supervisor = supervisor,
+                compositor = compositorHost,
+                rootfs = rootfsManager,
+                scope = appScope,
+                iconDecoder = StoreIconDecoder(),
+            )
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
-                provisioner = com.zkwz.spatialstudio.supervisor.GuestProvisioner(
-                    supervisor = supervisor,
-                    rootfsDir = {
-                        RootfsPaths(File(filesDir, "linux"))
-                            .rootfsDir(rootfsManager.installedVersion())
-                    },
-                    readTestClient = { name -> readGuestBinAsset(name) },
-                    readGpuProbe = { name -> readGpuProbeAsset(name) },
-                    readMesaAsset = { readMesaAsset() },
-                ),
-                launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor),
+                provisioner = provisioner,
+                launcher = launcher,
                 catalog = catalog,
-                packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
-                    File(filesDir, "linux/runtime/package.sock")
-                },
+                packageClient = packageClient,
+                storeController = storeController,
                 benchmarkKitDeployer = BenchmarkKitDeployer(
                     homeDirectory = File(filesDir, "linux/home"),
                     listAssets = BenchmarkAssetLister { path ->

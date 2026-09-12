@@ -1,11 +1,16 @@
 package com.zkwz.spatialstudio.catalog
 
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 
 /**
- * Merges builtin terminal + curated APK manifest + scanned .desktop files.
+ * Merges builtin terminal + curated APK manifest + scanned .desktop files
+ * with AppStream metadata and the ARM package name list.
  * Pure JVM: callers inject rootfs/home/user-config paths.
  */
 class CatalogStore(
@@ -14,6 +19,11 @@ class CatalogStore(
     private val userConfigFile: () -> File,
     private val curatedJson: () -> String = { readClasspathCurated() },
     private val inputCapabilitiesJson: () -> String = { readClasspathInputCapabilities() },
+    private val appStreamXmlDir: () -> File = { File(rootfsDir(), "usr/share/swcatalog/xml") },
+    private val armSyncNamesFile: () -> File = {
+        File(rootfsDir(), "usr/local/share/spatialdesktop/arm-sync-names-v1.txt")
+    },
+    private val locale: () -> String = { "zh_CN" },
 ) {
     private val curatedEntries: List<AppEntry> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         parseCurated()
@@ -26,6 +36,9 @@ class CatalogStore(
     var snapshot: CatalogSnapshot = CatalogSnapshot(emptyList(), emptyList(), 0)
         private set
 
+    private val storeState = MutableStateFlow(StoreCatalogSnapshot.EMPTY)
+    val store: StateFlow<StoreCatalogSnapshot> = storeState.asStateFlow()
+
     fun refresh(): CatalogSnapshot {
         val builtin = listOf(builtinTerminal())
         val curated = loadCurated()
@@ -36,10 +49,51 @@ class CatalogStore(
             byId[e.desktopId] = e
         }
         val all = byId.values.toList()
-        val installed = all.filter {
-            !it.hidden && !it.noDisplay && (it.source == AppSource.BUILTIN || it.source == AppSource.USER || desktopExists(it) || it.source == AppSource.DISCOVERED)
+        val installed = all.filter { entry ->
+            val visible = entry.hidden.not() && entry.noDisplay.not()
+            visible && (
+                entry.source == AppSource.BUILTIN ||
+                    entry.source == AppSource.USER ||
+                    desktopExists(entry) ||
+                    entry.source == AppSource.DISCOVERED
+                )
         }
-        val discover = curated.filter { c -> installed.none { it.appId == c.appId } }
+        val localeTag = locale()
+        val parsed = AppStreamParser.parseDirectory(appStreamXmlDir())
+        val armNames = loadArmNames(armSyncNamesFile())
+        val generation = CatalogGeneration(
+            rootfsVersion = rootfsDir().name,
+            metadataHash = hashMetadata(appStreamXmlDir()),
+            localDbGeneration = snapshot.generation + 1,
+            syncIndexGeneration = armSyncNamesFile().let { if (it.isFile) it.lastModified() else 0L },
+            desktopGeneration = snapshot.generation + 1,
+            locale = localeTag,
+            compatibilityVersion = "2",
+        )
+        val catalogAvailable = parsed.error == null
+        val storeSnap = StoreMerger.merge(
+            components = parsed.components,
+            armNames = armNames,
+            launchers = installed,
+            curated = curated,
+            locale = localeTag,
+            generation = generation,
+            catalogAvailable = catalogAvailable,
+            catalogError = parsed.error,
+        )
+        storeState.value = storeSnap
+
+        val discover = curated.filter { c ->
+            val storeItem = storeSnap.discover.firstOrNull { item ->
+                item.appId == c.appId || item.desktopId == c.desktopId ||
+                    (c.packageName != null && c.packageName in item.packageNames)
+            }
+            if (storeItem != null) {
+                storeItem.installed.not()
+            } else {
+                installed.none { it.appId == c.appId }
+            }
+        }
         val next = CatalogSnapshot(
             installed = installed.sortedBy { it.name.lowercase() },
             discover = discover,
@@ -88,13 +142,31 @@ class CatalogStore(
 
     private fun desktopExists(entry: AppEntry): Boolean {
         if (entry.source == AppSource.BUILTIN) return File(rootfsDir(), "usr/bin/foot").isFile
+        val desktopFile = listOf(
+            File(rootfsDir(), "usr/share/applications/${entry.desktopId}"),
+            File(rootfsDir(), "usr/local/share/applications/${entry.desktopId}"),
+            File(homeDir(), ".local/share/applications/${entry.desktopId}"),
+        ).any { it.isFile }
+        if (desktopFile) return true
+        fun guestBinary(path: String): File? {
+            // Host-staged /usr/local/bin wrappers exist before the package is
+            // installed; they must not mark curated cards as installed.
+            if (path.startsWith("/usr/local/bin/")) return null
+            return if (path.startsWith("/")) {
+                File(rootfsDir(), path.removePrefix("/"))
+            } else {
+                File(rootfsDir(), "usr/bin/$path")
+            }
+        }
         val tryExec = entry.tryExec
         if (!tryExec.isNullOrBlank()) {
-            val f = if (tryExec.startsWith("/")) File(rootfsDir(), tryExec.removePrefix("/")) else File(rootfsDir(), "usr/bin/$tryExec")
+            val f = guestBinary(tryExec) ?: return false
             return f.isFile
         }
         val bin = entry.argv.firstOrNull() ?: return false
-        return if (bin.startsWith("/")) File(rootfsDir(), bin.removePrefix("/")).isFile else true
+        if (!bin.startsWith("/")) return true
+        val f = guestBinary(bin) ?: return false
+        return f.isFile
     }
 
     private fun scanDesktops(): List<AppEntry> {
@@ -104,11 +176,12 @@ class CatalogStore(
             File(homeDir(), ".local/share/applications"),
         )
         val out = ArrayList<AppEntry>()
+        val localeTag = locale()
         for (dir in dirs) {
             val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".desktop") } ?: continue
             for (f in files.sortedBy { it.name }) {
                 val text = runCatching { f.readText() }.getOrNull() ?: continue
-                val parsed = DesktopEntryParser.parse(f.name, text) ?: continue
+                val parsed = DesktopEntryParser.parse(f.name, text, localeTag) ?: continue
                 val source = if (dir.absolutePath.contains("${File.separator}.local${File.separator}")) {
                     AppSource.USER
                 } else {
@@ -244,14 +317,36 @@ class CatalogStore(
 
         private fun readClasspathCurated(): String {
             val stream = CatalogStore::class.java.classLoader.getResourceAsStream("curated-catalog.json")
-                ?: return """{"schemaVersion":1,"apps":[]}"""
+                ?: return "{\"schemaVersion\":1,\"apps\":[]}"
             return stream.bufferedReader().use { it.readText() }
         }
 
         private fun readClasspathInputCapabilities(): String {
             val stream = CatalogStore::class.java.classLoader.getResourceAsStream("input-capabilities.json")
-                ?: return """{"schemaVersion":1,"apps":[]}"""
+                ?: return "{\"schemaVersion\":1,\"apps\":[]}"
             return stream.bufferedReader().use { it.readText() }
+        }
+
+        internal fun loadArmNames(file: File): Set<String> {
+            if (file.isFile.not()) return emptySet()
+            return file.readLines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it.startsWith("#").not() }
+                .toSet()
+        }
+
+        private fun hashMetadata(dir: File): String {
+            if (dir.isDirectory.not()) return ""
+            val md = MessageDigest.getInstance("SHA-256")
+            dir.listFiles { f -> f.isFile }
+                ?.sortedBy { it.name }
+                ?.forEach { f ->
+                    md.update(f.name.toByteArray())
+                    md.update(f.length().toString().toByteArray())
+                    md.update(f.lastModified().toString().toByteArray())
+                }
+            return md.digest().joinToString("") { b -> "%02x".format(b) }
         }
     }
 }
+

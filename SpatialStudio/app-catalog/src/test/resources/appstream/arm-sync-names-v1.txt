@@ -1,0 +1,9 @@
+mousepad
+thunar
+gimp
+libreoffice-fresh
+mpv
+chromium
+foot
+emacs
+plan9port

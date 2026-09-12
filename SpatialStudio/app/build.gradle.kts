@@ -482,6 +482,12 @@ dependencies {
     implementation(project(":benchmark-kit"))
     implementation(project(":media-bridge"))
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.jxl.coder) {
+        exclude(group = "org.jetbrains.kotlin")
+        exclude(group = "com.google.android.material")
+        exclude(group = "androidx.appcompat")
+        exclude(group = "androidx.core")
+    }
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
@@ -490,6 +496,9 @@ dependencies {
 
 configurations.all {
     resolutionStrategy {
+        force("org.jetbrains.kotlin:kotlin-stdlib:2.0.0")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.0.0")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.0.0")
         exclude("androidx.compose.ui", "ui")
         exclude("androidx.compose.ui", "ui-graphics")
         exclude("androidx.compose.ui", "ui-text")

@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-09-07
+> 更新时间：2026-09-12
 
 > 本轮 Mesa 26.2.2 驱动更新及 Debug G3/G5 回归已完成；通用呈现重构另行推进。交接见
 > [视频与通用呈现性能 handoff](../handoff/phase6-video-performance-20260906.md)。
@@ -18,7 +18,8 @@
 > 48.60%→39.65%，仍未达标。混合负载结果另列，不能宣称核心优化完成。
 > 下一步对齐 Guest submit/fence-ready 与 Host L1 wait/upload/swap，定位剩余等待。
 
-- 当前阶段：**Phase 6 通用呈现性能复核与 Host 视频剩余 Gate**。用户明确优先所有
+- 当前阶段：**Phase 6.1 应用商店实施中**（S6：三款代表应用商店全旅程已证；头显/Release/smoke 未证）；Phase 6 通用呈现性能 Gate **仍未完成**。
+- Phase 6 仍开放：**Phase 6 通用呈现性能复核与 Host 视频剩余 Gate**。用户明确优先所有
   Linux 应用共享的优化，目标提高到 2560×1440@60 与放大窗口。当前通用 callback
   修正使同一 2100×1000@60 夹具的 Host 提交由 45.90 提升到 54.24 次/秒；L1
   stride 直传再减少约 1 ms 上传，但默认 Guest 播放仍未达零丢帧。临时取消 mpv
@@ -36,6 +37,7 @@
 
 ## 下一步
 
+- **Phase 6.1 S6 续**：头显目视、Release smoke、事务故障注入。证据见 `docs/research/device-validation-phase6.1.md`。
 0. **通用呈现优先**：callback/stride/suspended 已通过完整 Debug G3/G5 smoke；进一步定位
    提交队列、frame permission 与实际消费时序。EGL 时间戳探针能取得 queue/render/latch，
    但本次 PICO Surface 的 display-present 值为 INVALID，不能据扩展名宣称已获得

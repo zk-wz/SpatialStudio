@@ -6,7 +6,7 @@ package com.zkwz.spatialstudio.runtime.api
  * Contract single source: `protocol/control-schema/v1.md`
  * Rust mirror: `native/crates/runtime-ipc`
  * Rule: any code change that affects the session control socket MUST bump
- * IpcVersion. Codes in the 7000+ ranges belong to package-schema/v1.md and
+ * IpcVersion. Codes in the 7000+ ranges belong to package-schema/v2.md and
  * do not bump the session protocol.
  * Ranges: 1000 window host, 2000 diagnostics, 3000 native bridge,
  * 4000 rootfs/supervisor, 5000 compositor, 6000 GPU, 7000 packages,
@@ -61,7 +61,7 @@ value class ErrorCode(val code: Int) {
         val GPU_PROBE_FAILED = ErrorCode(6003)
 
         // Package / catalog / IME / audio (7000+). These codes are owned by
-        // protocol/package-schema/v1.md and do NOT bump session IpcVersion.
+        // protocol/package-schema/v2.md and do NOT bump session IpcVersion.
         val PKG_PROTOCOL_ERROR = ErrorCode(7001)
         val PKG_LOCK_BUSY = ErrorCode(7002)
         val PKG_PLAN_STALE = ErrorCode(7003)
@@ -69,6 +69,7 @@ value class ErrorCode(val code: Int) {
         val PKG_SPACE_INSUFFICIENT = ErrorCode(7005)
         val PKG_RECOVERY_REQUIRED = ErrorCode(7006)
         val PKG_COMMIT_FAILED = ErrorCode(7007)
+        val PKG_CANCELLED = ErrorCode(7008)
         val CATALOG_PARSE_FAILED = ErrorCode(7101)
         val CATALOG_EXEC_REJECTED = ErrorCode(7102)
         val IME_UNAVAILABLE = ErrorCode(7201)

@@ -10,7 +10,7 @@
 - 质量门：`cargo fmt --all -- --check` + `cargo test --workspace` + cargo-ndk 4.1.2，
   统一由 `scripts/build-linux.sh` 执行。
 ## 协议镜像
-`runtime-ipc`（RUNTIME_IPC_VERSION=**6**，0/1001-1005/2001-2003/3001-3002/4001-4012/5001-5004/6001-6003/7001-7007/7101-7102/7201-7202/7301/9999；7000+ 属 package-schema，不升会话 IPC）与 `crates/guest-init/src/protocol.rs`（PROTOCOL_VERSION=**6**，decode 单点校验）共享 `protocol/golden/*.json`。
+`runtime-ipc`（RUNTIME_IPC_VERSION=**6**，0/1001-1005/2001-2003/3001-3002/4001-4012/5001-5004/6001-6003/7001-7008/7101-7102/7201-7202/7301/9999；7000+ 属 package-schema/v2，不升会话 IPC）与 `crates/guest-init/src/protocol.rs`（PROTOCOL_VERSION=**6**，decode 单点校验）共享 `protocol/golden/*.json`。
 ## smithay vendoring
 `upstream/smithay` 是 git submodule（tag v0.7.0，commit a166cf4c）。补丁
 `upstream/patches/smithay/0001-egl-load-libegl-so-on-android.patch`（libEGL.so 优先）与

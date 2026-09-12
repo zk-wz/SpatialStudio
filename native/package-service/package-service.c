@@ -1,25 +1,46 @@
 /* PackageService: guest libalpm daemon. Line-delimited JSON on a filesystem
- * Unix socket. See protocol/package-schema/v1.md. */
+ * Unix socket. See protocol/package-schema/v2.md. */
 #define _GNU_SOURCE
 #include <alpm.h>
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/un.h>
-#include <unistd.h>
 #include <time.h>
-#include <stdarg.h>
+#include <unistd.h>
+#include <sys/wait.h>
 
-#define PROTO_V 1
+#define PROTO_V 2
 #define MAX_LINE 65536
 #define MAX_NAME 64
+#define SYNC_DIR "/var/lib/pacman/sync"
+
+enum {
+    PHASE_IDLE = 0,
+    PHASE_RESOLVING,
+    PHASE_AWAITING,
+    PHASE_DOWNLOADING,
+    PHASE_VERIFYING,
+    PHASE_COMMITTING,
+    PHASE_POSTPROCESSING,
+    PHASE_COMPLETED,
+    PHASE_FAILED,
+    PHASE_RECOVERY,
+    PHASE_CANCELLED
+};
 
 static alpm_handle_t *handle;
+static int listen_fd = -1;
 static int generation;
 static int recovery;
 static char recovery_detail[256];
@@ -30,25 +51,96 @@ static int plan_kind; /* 1 install 2 remove 3 sysupgrade */
 static char plan_pkgs[16][MAX_NAME];
 static int plan_npkgs;
 static int busy;
+static int phase;
+static int cancel_requested;
+static int cancel_blocked;
+static int event_fd = -1;
+static char event_req_id[80];
+static off_t dl_bytes;
+static off_t dl_total;
+static int pumping;
+
+static const char *PROTECTED[] = {
+    "pacman", "glibc", "filesystem", "bash",
+    "archlinux-keyring", "archlinuxarm-keyring",
+    "archlinux-appstream-data", "foot", "foot-terminfo",
+    NULL
+};
 
 static int json_unescape_into(const char *src, char *dst, size_t dstsz);
+static int peer_ok(int fd);
+static void pump_control(void);
+static void handle_line(int fd, const char *line);
+
+static const char *phase_name(int p) {
+    switch (p) {
+        case PHASE_RESOLVING: return "Resolving";
+        case PHASE_AWAITING: return "AwaitingConfirmation";
+        case PHASE_DOWNLOADING: return "Downloading";
+        case PHASE_VERIFYING: return "Verifying";
+        case PHASE_COMMITTING: return "Committing";
+        case PHASE_POSTPROCESSING: return "PostProcessing";
+        case PHASE_COMPLETED: return "Completed";
+        case PHASE_FAILED: return "Failed";
+        case PHASE_RECOVERY: return "RecoveryRequired";
+        case PHASE_CANCELLED: return "Cancelled";
+        default: return "Idle";
+    }
+}
+
+static int is_protected(const char *name) {
+    for (int i = 0; PROTECTED[i]; i++) {
+        if (strcmp(name, PROTECTED[i]) == 0) return 1;
+    }
+    return 0;
+}
+
+static void pkglog(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
+}
+
+static uid_t real_uid(void) {
+    static uid_t cached;
+    static int have;
+    if (have) return cached;
+    uid_t uid = getuid();
+    FILE *f = fopen("/proc/self/status", "r");
+    if (f) {
+        char line[256];
+        while (fgets(line, sizeof(line), f)) {
+            if (strncmp(line, "Uid:", 4) != 0) continue;
+            unsigned r = 0;
+            if (sscanf(line + 4, "%u", &r) == 1) uid = (uid_t)r;
+            break;
+        }
+        fclose(f);
+    }
+    cached = uid;
+    have = 1;
+    pkglog("real_uid=%u getuid=%u", (unsigned)uid, (unsigned)getuid());
+    return cached;
+}
 
 static void json_str(char *out, size_t n, const char *s) {
-    size_t o = 0;
-    if (o + 1 < n) out[o++] = '"';
-    for (; s && *s && o + 2 < n; s++) {
-        unsigned char c = (unsigned char)*s;
-        if (c == '"' || c == '\\') {
-            if (o + 3 >= n) break;
-            out[o++] = '\\';
-            out[o++] = (char)c;
-        } else if (c < 0x20) {
-            continue;
-        } else {
-            out[o++] = (char)c;
-        }
+    if (n < 3) {
+        if (n) out[0] = 0;
+        return;
     }
-    if (o + 1 < n) out[o++] = '"';
+    size_t o = 0;
+    out[o++] = '"';
+    for (; s && *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c < 0x20) continue;
+        int need = (c == '"' || c == '\\') ? 2 : 1;
+        if (o + (size_t)need + 1 >= n) break;
+        if (need == 2) out[o++] = '\\';
+        out[o++] = (char)c;
+    }
+    out[o++] = '"';
     out[o] = 0;
 }
 
@@ -136,43 +228,442 @@ static void reply(int fd, const char *fmt, ...) {
         buf[n++] = '\n';
         buf[n] = 0;
     }
-    (void)write(fd, buf, n);
+    ssize_t w = write(fd, buf, n);
+    if (w < 0 && (errno == EPIPE || errno == ECONNRESET) && fd == event_fd) {
+        event_fd = -1;
+    }
 }
 
 static void err_reply(int fd, const char *id, int code, const char *detail) {
     char d[256], ids[80];
     json_str(d, sizeof(d), detail ? detail : "");
     json_str(ids, sizeof(ids), id ? id : "");
-    reply(fd, "{\"v\":1,\"id\":%s,\"ok\":false,\"errorCode\":%d,\"detail\":%s}", ids, code, d);
+    pkglog("error code=%d detail=%s errno=%d (%s)", code,
+        detail ? detail : "", errno, strerror(errno));
+    reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":false,\"errorCode\":%d,\"detail\":%s}",
+        PROTO_V, ids, code, d);
+}
+
+static int map_alpm_err(alpm_errno_t err) {
+    switch (err) {
+        case ALPM_ERR_HANDLE_LOCK:
+            return 7002;
+        case ALPM_ERR_PKG_INVALID_SIG:
+        case ALPM_ERR_PKG_MISSING_SIG:
+        case ALPM_ERR_SIG_MISSING:
+        case ALPM_ERR_SIG_INVALID:
+        case ALPM_ERR_PKG_INVALID_CHECKSUM:
+            return 7004;
+        case ALPM_ERR_DISK_SPACE:
+            return 7005;
+        case ALPM_ERR_TRANS_ABORT:
+            return cancel_requested ? 7008 : 7007;
+        default:
+            return 7007;
+    }
+}
+
+static void clear_tx(int next_phase) {
+    plan_tx[0] = 0;
+    plan_hash[0] = 0;
+    plan_npkgs = 0;
+    plan_kind = 0;
+    busy = 0;
+    cancel_requested = 0;
+    cancel_blocked = 0;
+    phase = next_phase;
+    event_fd = -1;
+    event_req_id[0] = 0;
+    dl_bytes = 0;
+    dl_total = 0;
+}
+
+static int ends_with(const char *s, const char *suf) {
+    size_t n = strlen(s), m = strlen(suf);
+    return n >= m && strcmp(s + n - m, suf) == 0;
+}
+
+static void wipe_stale_sync_db(void) {
+    DIR *d = opendir(SYNC_DIR);
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        const char *n = de->d_name;
+        if (n[0] == '.') continue;
+        if (!(ends_with(n, ".db") || ends_with(n, ".db.sig") ||
+              ends_with(n, ".db.part") || ends_with(n, ".db.sig.part"))) {
+            continue;
+        }
+        char path[512];
+        snprintf(path, sizeof(path), "%s/%s", SYNC_DIR, n);
+        unlink(path);
+    }
+    closedir(d);
+}
+
+static int refresh_sync_dbs(int fd, const char *id) {
+    phase = PHASE_RESOLVING;
+    wipe_stale_sync_db();
+    int ok = 0;
+    for (alpm_list_t *i = alpm_get_syncdbs(handle); i; i = alpm_list_next(i)) {
+        alpm_list_t *one = alpm_list_add(NULL, i->data);
+        int r = alpm_db_update(handle, one, 1);
+        alpm_list_free(one);
+        if (r < 0) {
+            alpm_errno_t err = alpm_errno(handle);
+            pkglog("sync-db fail repo=%s alpm=%s mapped=%d",
+                alpm_db_get_name(i->data), alpm_strerror(err), map_alpm_err(err));
+        } else {
+            ok++;
+        }
+        pump_control();
+        if (cancel_requested) break;
+    }
+    if (cancel_requested) {
+        err_reply(fd, id, 7008, "cancelled");
+        return -1;
+    }
+    if (ok == 0) {
+        err_reply(fd, id, 7007, "sync db update failed");
+        return -1;
+    }
+    generation++;
+    return 0;
+}
+
+static void emit_event(const char *phase_s, const char *pkg, const char *msg,
+        int have_pct, int pct, long long bytes, long long total) {
+    if (event_fd < 0) {
+        pump_control();
+        return;
+    }
+    char ids[80], txs[80], pkgs[80], msgs[200];
+    json_str(ids, sizeof(ids), event_req_id);
+    json_str(txs, sizeof(txs), plan_tx);
+    json_str(pkgs, sizeof(pkgs), pkg ? pkg : "");
+    json_str(msgs, sizeof(msgs), msg ? msg : "");
+    if (have_pct) {
+        reply(event_fd,
+            "{\"v\":%d,\"type\":\"event\",\"id\":%s,\"tx\":%s,\"phase\":\"%s\","
+            "\"percent\":%d,\"bytes\":%lld,\"totalBytes\":%lld,\"package\":%s,\"message\":%s}",
+            PROTO_V, ids, txs, phase_s, pct, bytes, total, pkgs, msgs);
+    } else {
+        reply(event_fd,
+            "{\"v\":%d,\"type\":\"event\",\"id\":%s,\"tx\":%s,\"phase\":\"%s\","
+            "\"percent\":null,\"bytes\":%lld,\"totalBytes\":%lld,\"package\":%s,\"message\":%s}",
+            PROTO_V, ids, txs, phase_s, bytes, total, pkgs, msgs);
+    }
+    pump_control();
+}
+
+static void event_cb(void *ctx, alpm_event_t *event) {
+    (void)ctx;
+    if (!event) {
+        pump_control();
+        return;
+    }
+    /* Plan refresh uses the same retrieve events; keep phase=Resolving until commit. */
+    if (event_fd < 0 &&
+        (event->type == ALPM_EVENT_DB_RETRIEVE_START ||
+         event->type == ALPM_EVENT_DB_RETRIEVE_DONE ||
+         event->type == ALPM_EVENT_DB_RETRIEVE_FAILED ||
+         event->type == ALPM_EVENT_PKG_RETRIEVE_START ||
+         event->type == ALPM_EVENT_PKG_RETRIEVE_DONE ||
+         event->type == ALPM_EVENT_PKG_RETRIEVE_FAILED)) {
+        pump_control();
+        return;
+    }
+    const char *pkg = "";
+    switch (event->type) {
+        case ALPM_EVENT_DB_RETRIEVE_START:
+        case ALPM_EVENT_DB_RETRIEVE_DONE:
+        case ALPM_EVENT_DB_RETRIEVE_FAILED:
+        case ALPM_EVENT_PKG_RETRIEVE_START:
+        case ALPM_EVENT_PKG_RETRIEVE_DONE:
+        case ALPM_EVENT_PKG_RETRIEVE_FAILED:
+            phase = PHASE_DOWNLOADING;
+            if (event->type == ALPM_EVENT_PKG_RETRIEVE_START) {
+                dl_total = event->pkg_retrieve.total_size;
+            }
+            emit_event("Downloading", pkg, "", 0, 0, (long long)dl_bytes, (long long)dl_total);
+            break;
+        case ALPM_EVENT_INTEGRITY_START:
+        case ALPM_EVENT_INTEGRITY_DONE:
+        case ALPM_EVENT_KEYRING_START:
+        case ALPM_EVENT_KEYRING_DONE:
+            phase = PHASE_VERIFYING;
+            emit_event("Verifying", pkg, "", 0, 0, (long long)dl_bytes, (long long)dl_total);
+            break;
+        case ALPM_EVENT_HOOK_START:
+        case ALPM_EVENT_TRANSACTION_START:
+            phase = PHASE_COMMITTING;
+            cancel_blocked = 1;
+            if (event->type == ALPM_EVENT_HOOK_START &&
+                event->hook.when == ALPM_HOOK_POST_TRANSACTION) {
+                phase = PHASE_POSTPROCESSING;
+                emit_event("Reindexing", pkg, "", 0, 0, (long long)dl_bytes, (long long)dl_total);
+            } else {
+                emit_event("Committing", pkg, "", 0, 0, (long long)dl_bytes, (long long)dl_total);
+            }
+            break;
+        case ALPM_EVENT_HOOK_DONE:
+        case ALPM_EVENT_TRANSACTION_DONE:
+            phase = PHASE_POSTPROCESSING;
+            emit_event("Reindexing", pkg, "", 0, 0, (long long)dl_bytes, (long long)dl_total);
+            break;
+        case ALPM_EVENT_PACKAGE_OPERATION_START:
+            if (event->package_operation.newpkg) {
+                pkg = alpm_pkg_get_name(event->package_operation.newpkg);
+            } else if (event->package_operation.oldpkg) {
+                pkg = alpm_pkg_get_name(event->package_operation.oldpkg);
+            }
+            emit_event(phase_name(phase == PHASE_IDLE ? PHASE_COMMITTING : phase),
+                pkg, "", 0, 0, (long long)dl_bytes, (long long)dl_total);
+            break;
+        default:
+            pump_control();
+            break;
+    }
+}
+
+static void progress_cb(void *ctx, alpm_progress_t progress, const char *pkg,
+        int percent, size_t howmany, size_t current) {
+    (void)ctx;
+    (void)howmany;
+    (void)current;
+    if (event_fd < 0) {
+        pump_control();
+        return;
+    }
+    const char *ph = "Committing";
+    switch (progress) {
+        case ALPM_PROGRESS_INTEGRITY_START:
+        case ALPM_PROGRESS_KEYRING_START:
+        case ALPM_PROGRESS_LOAD_START:
+            phase = PHASE_VERIFYING;
+            ph = "Verifying";
+            break;
+        default:
+            if (phase == PHASE_DOWNLOADING) ph = "Downloading";
+            else if (phase == PHASE_VERIFYING) ph = "Verifying";
+            else {
+                phase = PHASE_COMMITTING;
+                cancel_blocked = 1;
+                ph = "Committing";
+            }
+            break;
+    }
+    int have = percent >= 0 && percent <= 100;
+    emit_event(ph, pkg ? pkg : "", "", have, percent, (long long)dl_bytes, (long long)dl_total);
+}
+
+static void dl_cb(void *ctx, const char *filename, alpm_download_event_type_t event, void *data) {
+    (void)ctx;
+    if (event_fd < 0) {
+        pump_control();
+        return;
+    }
+    phase = PHASE_DOWNLOADING;
+    const char *pkg = filename ? filename : "";
+    int have = 0, pct = 0;
+    if (event == ALPM_DOWNLOAD_PROGRESS && data) {
+        alpm_download_event_progress_t *p = data;
+        dl_bytes = p->downloaded;
+        dl_total = p->total;
+        if (p->total > 0) {
+            have = 1;
+            pct = (int)((p->downloaded * 100) / p->total);
+            if (pct > 100) pct = 100;
+        }
+    } else if (event == ALPM_DOWNLOAD_COMPLETED && data) {
+        alpm_download_event_completed_t *c = data;
+        if (c->total > 0) dl_total = c->total;
+        dl_bytes = dl_total;
+        have = 1;
+        pct = 100;
+    }
+    emit_event("Downloading", pkg, "", have, pct, (long long)dl_bytes, (long long)dl_total);
+}
+
+static void question_cb(void *ctx, alpm_question_t *q) {
+    (void)ctx;
+    if (!q) return;
+    switch (q->type) {
+        case ALPM_QUESTION_REPLACE_PKG:
+            q->any.answer = 1;
+            break;
+        case ALPM_QUESTION_CONFLICT_PKG:
+            q->any.answer = 1;
+            break;
+        case ALPM_QUESTION_SELECT_PROVIDER:
+            q->any.answer = 0;
+            break;
+        case ALPM_QUESTION_IMPORT_KEY:
+            q->any.answer = 1;
+            break;
+        case ALPM_QUESTION_REMOVE_PKGS:
+            /* 0 = do not drop unresolvable targets (that would be a partial upgrade) */
+            q->any.answer = 0;
+            break;
+        default:
+            q->any.answer = 0;
+            break;
+    }
+}
+
+
+static void expand_alpm_url(char *out, size_t n, const char *url) {
+    const char *slash = strrchr(url, '/');
+    char repo[64] = "core";
+    if (slash && slash[1]) {
+        snprintf(repo, sizeof(repo), "%s", slash + 1);
+        char *dot = strchr(repo, '.');
+        if (dot) *dot = 0;
+    }
+    size_t o = 0;
+    for (const char *p = url; *p && o + 1 < n; ) {
+        if (strncmp(p, "$repo", 5) == 0) {
+            size_t rl = strlen(repo);
+            if (o + rl >= n) break;
+            memcpy(out + o, repo, rl);
+            o += rl;
+            p += 5;
+        } else if (strncmp(p, "$arch", 5) == 0) {
+            const char *a = "aarch64";
+            if (o + 7 >= n) break;
+            memcpy(out + o, a, 7);
+            o += 7;
+            p += 5;
+        } else {
+            out[o++] = *p++;
+        }
+    }
+    out[o] = 0;
+}
+
+static int fetch_cb(void *ctx, const char *url, const char *localpath, int force) {
+    (void)ctx;
+    char real_url[512];
+    if (strchr(url, '$')) {
+        expand_alpm_url(real_url, sizeof(real_url), url);
+    } else {
+        snprintf(real_url, sizeof(real_url), "%s", url);
+    }
+    const char *base = strrchr(real_url, '/');
+    if (!base || !base[1] || !localpath) return -1;
+    char dest[512];
+    size_t lp = strlen(localpath);
+    if (lp && localpath[lp - 1] == '/') {
+        snprintf(dest, sizeof(dest), "%s%s", localpath, base + 1);
+    } else {
+        snprintf(dest, sizeof(dest), "%s/%s", localpath, base + 1);
+    }
+    /* PRoot turns link() into host-path .l2s symlinks that do not resolve in the guest. */
+    struct stat st;
+    if (lstat(dest, &st) == 0) {
+        if (S_ISLNK(st.st_mode)) {
+            unlink(dest);
+        } else if (!force && S_ISREG(st.st_mode) && st.st_size > 0) {
+            return 1;
+        }
+    }
+    pkglog("fetch %s -> %s", real_url, dest);
+    pid_t pid = fork();
+    if (pid < 0) return -1;
+    if (pid == 0) {
+        execl("/usr/bin/curl", "curl", "-fsSL", "--retry", "2",
+            "--connect-timeout", "15", "-o", dest, real_url, (char *)NULL);
+        _exit(127);
+    }
+    int wst = 0;
+    if (waitpid(pid, &wst, 0) != pid) return -1;
+    if (WIFEXITED(wst) && WEXITSTATUS(wst) == 0) return 0;
+    if (strstr(real_url, ".sig")) {
+        pkglog("fetch optional sig skipped url=%s", real_url);
+        unlink(dest);
+        return 0;
+    }
+    pkglog("fetch fail url=%s wait=%d", real_url, wst);
+    return -1;
+}
+
+static void log_cb(void *ctx, alpm_loglevel_t level, const char *fmt, va_list args) {
+    (void)ctx;
+    if (!(level & (ALPM_LOG_ERROR | ALPM_LOG_WARNING))) return;
+    char buf[512];
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    size_t n = strlen(buf);
+    while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
+    pkglog("alpm %s", buf);
 }
 
 static int load_handle(void) {
     alpm_errno_t err = 0;
     handle = alpm_initialize("/", "/var/lib/pacman", &err);
     if (!handle) return err == ALPM_ERR_HANDLE_LOCK ? 7002 : 7001;
+    /* PRoot cannot land libalpm's downloader sandbox / DownloadUser=alpm. */
+    alpm_option_set_disable_sandbox_filesystem(handle, 1);
+    alpm_option_set_disable_sandbox_syscalls(handle, 1);
+    mkdir("/var/cache/pacman", 0755);
+    mkdir("/var/cache/pacman/pkg", 0755);
+    alpm_option_add_cachedir(handle, "/var/cache/pacman/pkg/");
+    alpm_option_set_gpgdir(handle, "/etc/pacman.d/gnupg/");
     alpm_option_set_logfile(handle, "/run/spatialdesktop/package-service.log");
-    const char *dbs[] = { "core", "extra", "alarm", NULL };
-    char mirror[256] = "http://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo";
+    alpm_option_set_logcb(handle, log_cb, NULL);
+    /* Match guest pacman.conf: SigLevel = Required DatabaseOptional */
+    alpm_option_set_default_siglevel(handle,
+        ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE | ALPM_SIG_DATABASE_OPTIONAL);
+    alpm_option_set_eventcb(handle, event_cb, NULL);
+    alpm_option_set_progresscb(handle, progress_cb, NULL);
+    alpm_option_set_dlcb(handle, dl_cb, NULL);
+    alpm_option_set_questioncb(handle, question_cb, NULL);
+    alpm_option_set_fetchcb(handle, fetch_cb, NULL);
+    alpm_option_set_checkspace(handle, 1);
+    const char *dbs[] = { "core", "extra", "alarm", "aur", NULL };
+    alpm_list_t *mirrors = NULL;
     FILE *ml = fopen("/etc/pacman.d/mirrorlist", "r");
     if (ml) {
         char line[320];
         while (fgets(line, sizeof(line), ml)) {
-            if (strncmp(line, "Server = ", 9) == 0) {
-                char *nl = strchr(line, '\n');
-                if (nl) *nl = 0;
-                snprintf(mirror, sizeof(mirror), "%s", line + 9);
-                break;
-            }
+            if (strncmp(line, "Server = ", 9) != 0) continue;
+            char *nl = strchr(line, '\n');
+            if (nl) *nl = 0;
+            mirrors = alpm_list_add(mirrors, strdup(line + 9));
         }
         fclose(ml);
     }
+    if (!mirrors) {
+        mirrors = alpm_list_add(mirrors,
+            strdup("http://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo"));
+    }
     for (int i = 0; dbs[i]; i++) {
         alpm_db_t *db = alpm_register_syncdb(handle, dbs[i], ALPM_SIG_USE_DEFAULT);
-        if (db) {
-            alpm_list_t *servers = NULL;
-            servers = alpm_list_add(servers, strdup(mirror));
-            alpm_db_set_servers(db, servers);
+        if (!db) continue;
+        alpm_list_t *servers = NULL;
+        for (alpm_list_t *s = mirrors; s; s = alpm_list_next(s)) {
+            char url[512];
+            size_t o = 0;
+            const char *tmpl = (const char *)s->data;
+            for (const char *sp = tmpl; *sp && o + 1 < sizeof(url); ) {
+                if (strncmp(sp, "$repo", 5) == 0) {
+                    size_t rl = strlen(dbs[i]);
+                    if (o + rl >= sizeof(url)) break;
+                    memcpy(url + o, dbs[i], rl);
+                    o += rl;
+                    sp += 5;
+                } else if (strncmp(sp, "$arch", 5) == 0) {
+                    if (o + 7 >= sizeof(url)) break;
+                    memcpy(url + o, "aarch64", 7);
+                    o += 7;
+                    sp += 5;
+                } else {
+                    url[o++] = *sp++;
+                }
+            }
+            url[o] = 0;
+            servers = alpm_list_add(servers, strdup(url));
         }
+        alpm_db_set_servers(db, servers);
     }
     generation++;
     return 0;
@@ -213,13 +704,16 @@ static void emit_pkg_list(int fd, const char *id, alpm_list_t *pkgs, int from_lo
         json_str(ns, sizeof(ns), name);
         json_str(vs, sizeof(vs), ver);
         json_str(ds, sizeof(ds), desc);
-        int n = snprintf(body + o, sizeof(body) - o, "%s{\"name\":%s,\"version\":%s,\"description\":%s,\"installed\":%s}",
-            first ? "" : ",", ns, vs, ds, from_local ? "true" : (alpm_db_get_pkg(alpm_get_localdb(handle), name) ? "true" : "false"));
+        int n = snprintf(body + o, sizeof(body) - o,
+            "%s{\"name\":%s,\"version\":%s,\"description\":%s,\"installed\":%s}",
+            first ? "" : ",", ns, vs, ds,
+            from_local ? "true" : (alpm_db_get_pkg(alpm_get_localdb(handle), name) ? "true" : "false"));
         if (n < 0) break;
         o += (size_t)n;
         first = 0;
     }
-    reply(fd, "{\"v\":1,\"id\":%s,\"ok\":true,\"generation\":%d,\"packages\":[%s]}", ids, generation, body);
+    reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"generation\":%d,\"packages\":[%s]}",
+        PROTO_V, ids, generation, body);
 }
 
 static void op_list(int fd, const char *id) {
@@ -245,93 +739,209 @@ static void op_search(int fd, const char *id, const char *query) {
     alpm_list_free(hits);
 }
 
+static void emit_desktop_files(alpm_pkg_t *p, char *out, size_t n) {
+    out[0] = 0;
+    alpm_filelist_t *fl = alpm_pkg_get_files(p);
+    if (!fl || !fl->files) return;
+    size_t o = 0;
+    int first = 1;
+    const char *pfx = "usr/share/applications/";
+    size_t pl = strlen(pfx);
+    for (size_t i = 0; i < fl->count && o + 80 < n; i++) {
+        const char *name = fl->files[i].name;
+        if (!name || strncmp(name, pfx, pl) != 0) continue;
+        if (!ends_with(name, ".desktop")) continue;
+        if (strchr(name + pl, '/')) continue;
+        char js[160];
+        json_str(js, sizeof(js), name);
+        int w = snprintf(out + o, n - o, "%s%s", first ? "" : ",", js);
+        if (w < 0) break;
+        o += (size_t)w;
+        first = 0;
+    }
+}
+
+static void op_details(int fd, const char *id, const char *name) {
+    alpm_pkg_t *p = alpm_db_get_pkg(alpm_get_localdb(handle), name);
+    int installed = p != NULL;
+    if (!p) p = find_sync(name);
+    if (!p) {
+        err_reply(fd, id, 7001, "unknown package");
+        return;
+    }
+    const char *arch = alpm_pkg_get_arch(p);
+    if (!arch) arch = "";
+    const char *repo = "";
+    alpm_db_t *db = alpm_pkg_get_db(p);
+    if (db) {
+        repo = alpm_db_get_name(db);
+        if (!repo) repo = "";
+    }
+    off_t dl = alpm_pkg_download_size(p);
+    off_t inst = alpm_pkg_get_isize(p);
+    char ids[80], ns[80], vs[80], ds[200], as[40], rs[40];
+    char desks[1024];
+    json_str(ids, sizeof(ids), id);
+    json_str(ns, sizeof(ns), alpm_pkg_get_name(p));
+    json_str(vs, sizeof(vs), alpm_pkg_get_version(p));
+    json_str(ds, sizeof(ds), alpm_pkg_get_desc(p) ? alpm_pkg_get_desc(p) : "");
+    json_str(as, sizeof(as), arch);
+    json_str(rs, sizeof(rs), repo);
+    emit_desktop_files(p, desks, sizeof(desks));
+    reply(fd,
+        "{\"v\":%d,\"id\":%s,\"ok\":true,\"name\":%s,\"version\":%s,\"description\":%s,"
+        "\"installed\":%s,\"architecture\":%s,\"repo\":%s,\"downloadSize\":%lld,"
+        "\"installSize\":%lld,\"desktopFiles\":[%s]}",
+        PROTO_V, ids, ns, vs, ds, installed ? "true" : "false", as, rs,
+        (long long)dl, (long long)inst, desks);
+}
+
+static int append_plan_item(char *buf, size_t *off, size_t cap, int *first, alpm_pkg_t *p) {
+    char ns[80], vs[80], ds[96], item[320];
+    const char *desc = alpm_pkg_get_desc(p);
+    json_str(ns, sizeof(ns), alpm_pkg_get_name(p));
+    json_str(vs, sizeof(vs), alpm_pkg_get_version(p));
+    json_str(ds, sizeof(ds), desc ? desc : "");
+    int n = snprintf(item, sizeof(item),
+        "%s{\"name\":%s,\"version\":%s,\"description\":%s}",
+        *first ? "" : ",", ns, vs, ds);
+    if (n < 0 || (size_t)n >= sizeof(item)) return -1;
+    if (*off + (size_t)n + 1 > cap) return -1;
+    memcpy(buf + *off, item, (size_t)n);
+    *off += (size_t)n;
+    buf[*off] = 0;
+    *first = 0;
+    return 0;
+}
+
+static int apply_plan_targets(int kind) {
+    if (kind != 2) {
+        if (alpm_sync_sysupgrade(handle, 0) != 0) return -1;
+    }
+    if (kind == 1) {
+        for (int i = 0; i < plan_npkgs; i++) {
+            alpm_pkg_t *p = find_sync(plan_pkgs[i]);
+            if (!p) return -1;
+            if (alpm_add_pkg(handle, p) != 0) {
+                if (alpm_errno(handle) != ALPM_ERR_TRANS_DUP_TARGET) return -1;
+            }
+        }
+    } else if (kind == 2) {
+        for (int i = 0; i < plan_npkgs; i++) {
+            if (is_protected(plan_pkgs[i])) return -2;
+            alpm_pkg_t *p = alpm_db_get_pkg(alpm_get_localdb(handle), plan_pkgs[i]);
+            if (!p || alpm_remove_pkg(handle, p) != 0) return -1;
+        }
+    }
+    return 0;
+}
+
 static int prepare_plan(int fd, const char *id, int kind) {
     if (recovery) {
+        busy = 0;
+        phase = PHASE_IDLE;
         err_reply(fd, id, 7006, recovery_detail);
         return -1;
     }
-    if (busy) {
-        err_reply(fd, id, 7002, "transaction busy");
+    if (!handle) {
+        busy = 0;
+        phase = PHASE_IDLE;
+        err_reply(fd, id, 7002, "lock");
+        return -1;
+    }
+    phase = PHASE_RESOLVING;
+    busy = 1;
+    if (cancel_requested) {
+        busy = 0;
+        cancel_requested = 0;
+        phase = PHASE_IDLE;
+        err_reply(fd, id, 7008, "cancelled");
         return -1;
     }
     if (alpm_trans_init(handle, 0) != 0) {
         int code = alpm_errno(handle) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007;
+        busy = 0;
+        phase = PHASE_IDLE;
         err_reply(fd, id, code, alpm_strerror(alpm_errno(handle)));
         return -1;
     }
-    if (kind == 3) {
-        if (alpm_sync_sysupgrade(handle, 0) != 0) {
-            alpm_trans_release(handle);
-            err_reply(fd, id, 7007, alpm_strerror(alpm_errno(handle)));
-            return -1;
-        }
-    } else {
-        for (int i = 0; i < plan_npkgs; i++) {
-            if (kind == 1) {
-                alpm_pkg_t *p = find_sync(plan_pkgs[i]);
-                if (!p || alpm_add_pkg(handle, p) != 0) {
-                    alpm_trans_release(handle);
-                    err_reply(fd, id, 7007, plan_pkgs[i]);
-                    return -1;
-                }
-            } else {
-                alpm_pkg_t *p = alpm_db_get_pkg(alpm_get_localdb(handle), plan_pkgs[i]);
-                if (!p || alpm_remove_pkg(handle, p) != 0) {
-                    alpm_trans_release(handle);
-                    err_reply(fd, id, 7007, plan_pkgs[i]);
-                    return -1;
-                }
-            }
-        }
-    }
-    alpm_list_t *data = NULL;
-    if (alpm_trans_prepare(handle, &data) != 0) {
+    int applied = apply_plan_targets(kind);
+    if (applied == -2) {
         alpm_trans_release(handle);
+        busy = 0;
+        phase = PHASE_IDLE;
+        err_reply(fd, id, 7007, "protected");
+        return -1;
+    }
+    if (applied != 0) {
+        alpm_trans_release(handle);
+        busy = 0;
+        phase = PHASE_IDLE;
         err_reply(fd, id, 7007, alpm_strerror(alpm_errno(handle)));
         return -1;
     }
-    char adds[2048] = {0}, removes[1024] = {0}, upgrades[1024] = {0};
+    alpm_list_t *data = NULL;
+    if (alpm_trans_prepare(handle, &data) != 0) {
+        alpm_errno_t err = alpm_errno(handle);
+        alpm_trans_release(handle);
+        busy = 0;
+        phase = PHASE_IDLE;
+        err_reply(fd, id, map_alpm_err(err), alpm_strerror(err));
+        return -1;
+    }
+    if (kind == 2) {
+        for (alpm_list_t *i = alpm_trans_get_remove(handle); i; i = alpm_list_next(i)) {
+            alpm_pkg_t *p = i->data;
+            if (is_protected(alpm_pkg_get_name(p))) {
+                alpm_trans_release(handle);
+                busy = 0;
+                phase = PHASE_IDLE;
+                err_reply(fd, id, 7007, "protected");
+                return -1;
+            }
+        }
+    }
+    char adds[24576] = {0}, removes[4096] = {0}, upgrades[24576] = {0};
     size_t ao = 0, ro = 0, uo = 0;
     off_t dl = 0, inst = 0;
     int af = 1, rf = 1, uf = 1;
+    int unknown = 0;
     for (alpm_list_t *i = alpm_trans_get_add(handle); i; i = alpm_list_next(i)) {
         alpm_pkg_t *p = i->data;
         const char *name = alpm_pkg_get_name(p);
         alpm_pkg_t *local = alpm_db_get_pkg(alpm_get_localdb(handle), name);
-        char ns[80], vs[80];
-        json_str(ns, sizeof(ns), name);
-        json_str(vs, sizeof(vs), alpm_pkg_get_version(p));
-        dl += alpm_pkg_download_size(p);
-        inst += alpm_pkg_get_isize(p);
+        off_t dsz = alpm_pkg_download_size(p);
+        off_t isz = alpm_pkg_get_isize(p);
+        dl += dsz;
+        inst += isz;
+        if (isz == 0 && dsz == 0) unknown = 1;
+        pkglog("plan %s %s bytes=%lld", name, alpm_pkg_get_version(p), (long long)dsz);
         if (local) {
-            uo += (size_t)snprintf(upgrades + uo, sizeof(upgrades) - uo, "%s{\"name\":%s,\"version\":%s}", uf ? "" : ",", ns, vs);
-            uf = 0;
+            append_plan_item(upgrades, &uo, sizeof(upgrades), &uf, p);
         } else {
-            ao += (size_t)snprintf(adds + ao, sizeof(adds) - ao, "%s{\"name\":%s,\"version\":%s}", af ? "" : ",", ns, vs);
-            af = 0;
+            append_plan_item(adds, &ao, sizeof(adds), &af, p);
         }
     }
     for (alpm_list_t *i = alpm_trans_get_remove(handle); i; i = alpm_list_next(i)) {
-        alpm_pkg_t *p = i->data;
-        char ns[80], vs[80];
-        json_str(ns, sizeof(ns), alpm_pkg_get_name(p));
-        json_str(vs, sizeof(vs), alpm_pkg_get_version(p));
-        ro += (size_t)snprintf(removes + ro, sizeof(removes) - ro, "%s{\"name\":%s,\"version\":%s}", rf ? "" : ",", ns, vs);
-        rf = 0;
+        append_plan_item(removes, &ro, sizeof(removes), &rf, i->data);
     }
     snprintf(plan_tx, sizeof(plan_tx), "tx-%ld", (long)time(NULL));
     plan_generation = generation;
     plan_kind = kind;
     hash_plan(plan_hash, sizeof(plan_hash));
     alpm_trans_release(handle);
+    busy = 0;
+    phase = PHASE_AWAITING;
     char ids[80], txs[80], hs[96];
     json_str(ids, sizeof(ids), id);
     json_str(txs, sizeof(txs), plan_tx);
     json_str(hs, sizeof(hs), plan_hash);
     reply(fd,
-        "{\"v\":1,\"id\":%s,\"ok\":true,\"tx\":%s,\"generation\":%d,\"planHash\":%s,"
-        "\"adds\":[%s],\"upgrades\":[%s],\"removes\":[%s],\"downloadBytes\":%lld,\"installBytes\":%lld}",
-        ids, txs, plan_generation, hs, adds, upgrades, removes, (long long)dl, (long long)inst);
+        "{\"v\":%d,\"id\":%s,\"ok\":true,\"tx\":%s,\"generation\":%d,\"planHash\":%s,"
+        "\"adds\":[%s],\"upgrades\":[%s],\"removes\":[%s],\"downloadBytes\":%lld,"
+        "\"installBytes\":%lld,\"unknownSizes\":%s}",
+        PROTO_V, ids, txs, plan_generation, hs, adds, upgrades, removes,
+        (long long)dl, (long long)inst, unknown ? "true" : "false");
     return 0;
 }
 
@@ -344,46 +954,186 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         err_reply(fd, id, 7003, "generation or plan hash changed");
         return;
     }
+    if (!handle) {
+        err_reply(fd, id, 7002, "lock");
+        return;
+    }
     if (alpm_trans_init(handle, 0) != 0) {
-        err_reply(fd, id, alpm_errno(handle) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007, alpm_strerror(alpm_errno(handle)));
+        err_reply(fd, id, alpm_errno(handle) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007,
+            alpm_strerror(alpm_errno(handle)));
         return;
     }
     busy = 1;
+    cancel_requested = 0;
+    cancel_blocked = 0;
+    phase = PHASE_DOWNLOADING;
+    event_fd = fd;
+    snprintf(event_req_id, sizeof(event_req_id), "%s", id);
+    dl_bytes = 0;
+    dl_total = 0;
     int kind = plan_kind;
-    if (kind == 3) {
-        alpm_sync_sysupgrade(handle, 0);
-    } else {
-        for (int i = 0; i < plan_npkgs; i++) {
-            if (kind == 1) {
-                alpm_pkg_t *p = find_sync(plan_pkgs[i]);
-                if (p) alpm_add_pkg(handle, p);
-            } else {
-                alpm_pkg_t *p = alpm_db_get_pkg(alpm_get_localdb(handle), plan_pkgs[i]);
-                if (p) alpm_remove_pkg(handle, p);
-            }
-        }
+    int applied = apply_plan_targets(kind);
+    if (applied == -2) {
+        alpm_trans_release(handle);
+        clear_tx(PHASE_IDLE);
+        err_reply(fd, id, 7007, "protected");
+        return;
+    }
+    if (applied != 0) {
+        alpm_errno_t err = alpm_errno(handle);
+        alpm_trans_release(handle);
+        clear_tx(PHASE_IDLE);
+        err_reply(fd, id, map_alpm_err(err), alpm_strerror(err));
+        return;
     }
     alpm_list_t *data = NULL;
-    if (alpm_trans_prepare(handle, &data) != 0 || alpm_trans_commit(handle, &data) != 0) {
-        int err = alpm_errno(handle);
+    if (alpm_trans_prepare(handle, &data) != 0) {
+        alpm_errno_t err = alpm_errno(handle);
         alpm_trans_release(handle);
-        busy = 0;
-        if (err == ALPM_ERR_PKG_INVALID_SIG || err == ALPM_ERR_SIG_MISSING) {
-            err_reply(fd, id, 7004, alpm_strerror(err));
+        int code = map_alpm_err(err);
+        if (code == 7008) {
+            clear_tx(PHASE_IDLE);
+            err_reply(fd, id, 7008, "cancelled");
             return;
         }
         recovery = 1;
         snprintf(recovery_detail, sizeof(recovery_detail), "%s", alpm_strerror(err));
+        clear_tx(PHASE_RECOVERY);
+        err_reply(fd, id, code == 7004 || code == 7005 ? code : 7006, recovery_detail);
+        return;
+    }
+    if (cancel_requested && !cancel_blocked) {
+        alpm_trans_interrupt(handle);
+    }
+    if (alpm_trans_commit(handle, &data) != 0) {
+        alpm_errno_t err = alpm_errno(handle);
+        int saved = errno;
+        pkglog("commit fail alpm=%s errno=%d (%s)", alpm_strerror(err), saved, strerror(saved));
+        alpm_trans_release(handle);
+        int code = map_alpm_err(err);
+        if (code == 7008 || cancel_requested) {
+            clear_tx(PHASE_IDLE);
+            err_reply(fd, id, 7008, "cancelled");
+            return;
+        }
+        if (code == 7004 || code == 7005) {
+            clear_tx(PHASE_IDLE);
+            err_reply(fd, id, code, alpm_strerror(err));
+            return;
+        }
+        recovery = 1;
+        snprintf(recovery_detail, sizeof(recovery_detail), "%s", alpm_strerror(err));
+        clear_tx(PHASE_RECOVERY);
         err_reply(fd, id, 7006, recovery_detail);
         return;
     }
     alpm_trans_release(handle);
-    busy = 0;
     generation++;
-    plan_tx[0] = 0;
     char ids[80];
     json_str(ids, sizeof(ids), id);
-    reply(fd, "{\"v\":1,\"id\":%s,\"ok\":true,\"generation\":%d}", ids, generation);
+    int out_fd = fd;
+    clear_tx(PHASE_IDLE);
+    reply(out_fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"generation\":%d}", PROTO_V, ids, generation);
+}
+
+static void op_cancel(int fd, const char *id, const char *tx) {
+    if (phase == PHASE_IDLE) {
+        err_reply(fd, id, 7003, "tx mismatch");
+        return;
+    }
+    if (plan_tx[0]) {
+        if (strcmp(tx, plan_tx) != 0) {
+            err_reply(fd, id, 7003, "tx mismatch");
+            return;
+        }
+    } else if (tx[0] && phase != PHASE_RESOLVING) {
+        err_reply(fd, id, 7003, "tx mismatch");
+        return;
+    }
+    int immediate = (phase == PHASE_RESOLVING || phase == PHASE_AWAITING || phase == PHASE_DOWNLOADING);
+    char ids[80];
+    json_str(ids, sizeof(ids), id);
+    if (immediate && !cancel_blocked) {
+        cancel_requested = 1;
+        if (busy && handle) {
+            alpm_trans_interrupt(handle);
+            reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"deferred\":false}", PROTO_V, ids);
+            return;
+        }
+        clear_tx(PHASE_IDLE);
+        reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"deferred\":false}", PROTO_V, ids);
+        return;
+    }
+    cancel_requested = 1;
+    reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"deferred\":true}", PROTO_V, ids);
+}
+
+static void op_get_tx(int fd, const char *id) {
+    char ids[80], txs[80];
+    json_str(ids, sizeof(ids), id);
+    json_str(txs, sizeof(txs), plan_tx);
+    reply(fd,
+        "{\"v\":%d,\"id\":%s,\"ok\":true,\"tx\":%s,\"phase\":\"%s\","
+        "\"cancelRequested\":%s,\"busy\":%s,\"generation\":%d}",
+        PROTO_V, ids, txs, phase_name(phase),
+        cancel_requested ? "true" : "false",
+        busy ? "true" : "false", generation);
+}
+
+static int read_line_timeout(int fd, char *buf, size_t n, int ms) {
+    struct timeval tv;
+    tv.tv_sec = ms / 1000;
+    tv.tv_usec = (ms % 1000) * 1000;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    size_t used = 0;
+    while (used + 1 < n) {
+        ssize_t r = read(fd, buf + used, n - used - 1);
+        if (r <= 0) return -1;
+        used += (size_t)r;
+        buf[used] = 0;
+        char *nl = memchr(buf, '\n', used);
+        if (nl) {
+            *nl = 0;
+            return 0;
+        }
+    }
+    return -1;
+}
+
+static void pump_control(void) {
+    if (pumping || listen_fd < 0) return;
+    pumping = 1;
+    for (int n = 0; n < 8; n++) {
+        int cfd = accept(listen_fd, NULL, NULL);
+        if (cfd < 0) break;
+        if (cfd == event_fd) {
+            continue;
+        }
+        struct ucred cred;
+        socklen_t len = sizeof(cred);
+        if (getsockopt(cfd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0 || cred.uid != real_uid()) {
+            close(cfd);
+            continue;
+        }
+        char buf[MAX_LINE];
+        if (read_line_timeout(cfd, buf, sizeof(buf), 200) == 0) {
+            handle_line(cfd, buf);
+        }
+        if (cfd != event_fd) close(cfd);
+    }
+    pumping = 0;
+}
+
+static int peer_ok(int fd) {
+    struct ucred cred;
+    socklen_t len = sizeof(cred);
+    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) return 0;
+    return cred.uid == real_uid();
+}
+
+static int op_allowed_when_busy(const char *op) {
+    return strcmp(op, "get_tx") == 0 || strcmp(op, "cancel") == 0 ||
+        strcmp(op, "get_recovery_state") == 0;
 }
 
 static void handle_line(int fd, const char *line) {
@@ -398,21 +1148,22 @@ static void handle_line(int fd, const char *line) {
         err_reply(fd, id, 7001, "missing op");
         return;
     }
+    if (busy && !op_allowed_when_busy(op)) {
+        err_reply(fd, id, 7002, "transaction busy");
+        return;
+    }
     if (strcmp(op, "list_installed") == 0) {
         op_list(fd, id);
     } else if (strcmp(op, "search") == 0) {
         char q[80];
-        if (extract_string(line, "query", q, sizeof(q)) != 0 || !valid_pkgname(q)) {
-            /* search query is looser: alnum plus glob-ish; still reject shell */
-            if (extract_string(line, "query", q, sizeof(q)) != 0) {
-                err_reply(fd, id, 7001, "query");
+        if (extract_string(line, "query", q, sizeof(q)) != 0) {
+            err_reply(fd, id, 7001, "query");
+            return;
+        }
+        for (char *p = q; *p; p++) {
+            if (!(isalnum((unsigned char)*p) || strchr("@._+-*", *p))) {
+                err_reply(fd, id, 7001, "query chars");
                 return;
-            }
-            for (char *p = q; *p; p++) {
-                if (!(isalnum((unsigned char)*p) || strchr("@._+-*", *p))) {
-                    err_reply(fd, id, 7001, "query chars");
-                    return;
-                }
             }
         }
         op_search(fd, id, q);
@@ -422,22 +1173,17 @@ static void handle_line(int fd, const char *line) {
             err_reply(fd, id, 7001, "name");
             return;
         }
-        alpm_pkg_t *p = alpm_db_get_pkg(alpm_get_localdb(handle), name);
-        if (!p) p = find_sync(name);
-        if (!p) {
-            err_reply(fd, id, 7001, "unknown package");
-            return;
-        }
-        char ids[80], ns[80], vs[80], ds[200];
-        json_str(ids, sizeof(ids), id);
-        json_str(ns, sizeof(ns), alpm_pkg_get_name(p));
-        json_str(vs, sizeof(vs), alpm_pkg_get_version(p));
-        json_str(ds, sizeof(ds), alpm_pkg_get_desc(p) ? alpm_pkg_get_desc(p) : "");
-        reply(fd, "{\"v\":1,\"id\":%s,\"ok\":true,\"package\":{\"name\":%s,\"version\":%s,\"description\":%s,\"installed\":%s}}",
-            ids, ns, vs, ds, alpm_db_get_pkg(alpm_get_localdb(handle), name) ? "true" : "false");
+        op_details(fd, id, name);
     } else if (strcmp(op, "plan_install") == 0) {
         if (extract_pkg_array(line, "packages") != 0) {
             err_reply(fd, id, 7001, "packages");
+            return;
+        }
+        busy = 1;
+        if (refresh_sync_dbs(fd, id) != 0) {
+            busy = 0;
+            cancel_requested = 0;
+            phase = PHASE_IDLE;
             return;
         }
         prepare_plan(fd, id, 1);
@@ -448,13 +1194,14 @@ static void handle_line(int fd, const char *line) {
         }
         prepare_plan(fd, id, 2);
     } else if (strcmp(op, "plan_sysupgrade") == 0) {
-        /* refresh sync dbs then full upgrade chain */
-        for (alpm_list_t *i = alpm_get_syncdbs(handle); i; i = alpm_list_next(i)) {
-            int found = 0;
-            alpm_db_update(handle, alpm_list_add(NULL, i->data), 0);
-            (void)found;
+        plan_npkgs = 0;
+        busy = 1;
+        if (refresh_sync_dbs(fd, id) != 0) {
+            busy = 0;
+            cancel_requested = 0;
+            phase = PHASE_IDLE;
+            return;
         }
-        generation++;
         prepare_plan(fd, id, 3);
     } else if (strcmp(op, "commit") == 0) {
         char tx[64], hash[96];
@@ -467,41 +1214,40 @@ static void handle_line(int fd, const char *line) {
         }
         op_commit(fd, id, tx, gen, hash);
     } else if (strcmp(op, "cancel") == 0) {
-        plan_tx[0] = 0;
-        if (busy) alpm_trans_interrupt(handle);
-        char ids[80];
-        json_str(ids, sizeof(ids), id);
-        reply(fd, "{\"v\":1,\"id\":%s,\"ok\":true}", ids);
+        char tx[64];
+        if (extract_string(line, "tx", tx, sizeof(tx)) != 0) {
+            err_reply(fd, id, 7001, "tx");
+            return;
+        }
+        op_cancel(fd, id, tx);
+    } else if (strcmp(op, "get_tx") == 0) {
+        op_get_tx(fd, id);
     } else if (strcmp(op, "get_recovery_state") == 0) {
         char ids[80], d[256];
         json_str(ids, sizeof(ids), id);
         json_str(d, sizeof(d), recovery_detail);
-        reply(fd, "{\"v\":1,\"id\":%s,\"ok\":true,\"recoveryRequired\":%s,\"detail\":%s,\"generation\":%d}",
-            ids, recovery ? "true" : "false", d, generation);
+        reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"recoveryRequired\":%s,\"detail\":%s,\"generation\":%d}",
+            PROTO_V, ids, recovery ? "true" : "false", d, generation);
     } else {
         err_reply(fd, id, 7001, "unknown op");
     }
 }
 
-static int peer_ok(int fd) {
-    struct ucred cred;
-    socklen_t len = sizeof(cred);
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) return 0;
-    return cred.uid == getuid();
-}
-
 int main(int argc, char **argv) {
     const char *path = argc > 1 ? argv[1] : "/run/spatialdesktop/package.sock";
+    signal(SIGPIPE, SIG_IGN);
     umask(0077);
     unlink(path);
-    int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (lfd < 0) return 1;
+    listen_fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (listen_fd < 0) return 1;
     struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
     snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", path);
-    if (bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) != 0) return 2;
-    if (listen(lfd, 4) != 0) return 3;
+    if (bind(listen_fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) return 2;
+    if (listen(listen_fd, 8) != 0) return 3;
+    int flags = fcntl(listen_fd, F_GETFL, 0);
+    if (flags >= 0) fcntl(listen_fd, F_SETFL, flags | O_NONBLOCK);
     int rc = load_handle();
     if (rc == 7002) {
         /* lock busy: still serve so the client can see 7002 on ops */
@@ -509,7 +1255,10 @@ int main(int argc, char **argv) {
         return 4;
     }
     for (;;) {
-        int cfd = accept(lfd, NULL, NULL);
+        struct pollfd pfd = { .fd = listen_fd, .events = POLLIN };
+        int pr = poll(&pfd, 1, -1);
+        if (pr <= 0) continue;
+        int cfd = accept(listen_fd, NULL, NULL);
         if (cfd < 0) continue;
         if (!peer_ok(cfd)) {
             close(cfd);
@@ -532,6 +1281,10 @@ int main(int argc, char **argv) {
                 buf[used] = 0;
             }
             if (used >= sizeof(buf) - 1) used = 0;
+        }
+        if (event_fd == cfd) {
+            /* disconnect during commit must not cancel the transaction */
+            event_fd = -1;
         }
         close(cfd);
     }

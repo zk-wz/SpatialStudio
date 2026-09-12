@@ -2,7 +2,7 @@
 
 ## 责任
 
-存放构建期的大体积下载物（Arch Linux ARM rootfs、Mesa 源码 tarball、guest-base overlay 中间产物、xkb/xkbcommon tarball、工具 zip 缓存），
+存放构建期的大体积下载物（Arch Linux ARM rootfs、Mesa 源码 tarball、guest-base overlay 中间产物、xkb/xkbcommon tarball、AppStream 元数据缓存、工具 zip 缓存），
 供 Linux fetch/build 脚本断点续传与幂等复用。
 
 ## 约定
@@ -26,6 +26,7 @@
 | `xkeyboard-config/` | `scripts/fetch-xkbdata-linux.sh` |
 | `xkbcommon/` | `scripts/build-xkbcommon-linux.sh` |
 | `tools/` | `scripts/bootstrap-linux.sh` 使用的项目内下载缓存 |
+| `appstream/` | 商店 AppStream 元数据下载缓存（不提交 Git）。guest-base overlay 经 pacman 安装 `archlinux-appstream-data`，不预装 GUI 应用。 |
 
 ## 不得承担
 

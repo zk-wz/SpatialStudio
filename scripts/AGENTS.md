@@ -40,7 +40,7 @@
 - Host libmpv 的 Gradle 任务也通过 `run-arch-linux.sh` 调用
   `build-libmpv-android-linux.sh`，不依赖 Ubuntu 系统安装 autotools/ninja。
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、guest-base、PackageService 共用
-  Arch pacman 数据库，禁止并发构建。
+  Arch pacman 数据库，禁止并发构建。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
 
 ## 当前设备入口
 

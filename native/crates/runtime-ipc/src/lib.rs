@@ -72,7 +72,7 @@ impl ErrorCode {
     pub const DMABUF_GLOBAL_UNAVAILABLE: ErrorCode = ErrorCode(6002);
     pub const GPU_PROBE_FAILED: ErrorCode = ErrorCode(6003);
 
-    // Package / catalog / IME / audio (7000+). Owned by package-schema/v1.md;
+    // Package / catalog / IME / audio (7000+). Owned by package-schema/v2.md;
     // adding these does not bump RUNTIME_IPC_VERSION.
     pub const PKG_PROTOCOL_ERROR: ErrorCode = ErrorCode(7001);
     pub const PKG_LOCK_BUSY: ErrorCode = ErrorCode(7002);
@@ -81,6 +81,7 @@ impl ErrorCode {
     pub const PKG_SPACE_INSUFFICIENT: ErrorCode = ErrorCode(7005);
     pub const PKG_RECOVERY_REQUIRED: ErrorCode = ErrorCode(7006);
     pub const PKG_COMMIT_FAILED: ErrorCode = ErrorCode(7007);
+    pub const PKG_CANCELLED: ErrorCode = ErrorCode(7008);
     pub const CATALOG_PARSE_FAILED: ErrorCode = ErrorCode(7101);
     pub const CATALOG_EXEC_REJECTED: ErrorCode = ErrorCode(7102);
     pub const IME_UNAVAILABLE: ErrorCode = ErrorCode(7201);

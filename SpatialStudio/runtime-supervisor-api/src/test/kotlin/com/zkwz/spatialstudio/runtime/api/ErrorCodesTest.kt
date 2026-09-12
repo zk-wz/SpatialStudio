@@ -33,6 +33,7 @@ class ErrorCodesTest {
         assertEquals(4012, ErrorCode.ROOTFS_INSTALL_IN_PROGRESS.code)
         assertEquals(6003, ErrorCode.GPU_PROBE_FAILED.code)
         assertEquals(7001, ErrorCode.PKG_PROTOCOL_ERROR.code)
+        assertEquals(7008, ErrorCode.PKG_CANCELLED.code)
         assertEquals(7102, ErrorCode.CATALOG_EXEC_REJECTED.code)
         assertEquals(7201, ErrorCode.IME_UNAVAILABLE.code)
         assertEquals(7301, ErrorCode.AUDIO_START_FAILED.code)

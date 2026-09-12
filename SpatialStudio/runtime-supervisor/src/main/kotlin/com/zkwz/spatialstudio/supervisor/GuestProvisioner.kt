@@ -4,6 +4,7 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
+import com.zkwz.spatialstudio.rootfs.RootfsManager
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,10 +20,10 @@ sealed interface ProvisionState {
 
 /**
  * Offline guest-base check + host-side staging (foot.ini if missing, guest
- * test clients, GPU probes). Device-side `pacman -Syu` is forbidden: foot/yay
- * arrive via the APK guest-base overlay at rootfs extract time.
- *
- * GPU provision stays independent (Mesa APK asset + online loader packages).
+ * test clients, GPU probes). Device-side `pacman -Syu` for foot/yay is
+ * forbidden: they arrive via the APK guest-base overlay at rootfs extract
+ * time. GPU provision stays independent (Mesa APK asset + a full signed
+ * `pacman -Syu --needed` of loader packages after wiping stale sync dbs).
  */
 class GuestProvisioner(
     private val supervisor: RuntimeSupervisor,
@@ -182,9 +183,12 @@ class GuestProvisioner(
             // 1. runtime packages (loader + glvnd dispatcher + libdrm +
             //    mesa's runtime lib deps). vulkan-tools ships vkcube/vulkaninfo
             //    for real-app evidence; never a Gate dependency.
+            // Stale overlay/rootfs sync filenames 404; wipe then full -Syu
+            // --needed. Never a bare -Sy (partial upgrade).
+            RootfsManager.wipeStaleSyncDatabases(rootfsBase)
             val install = supervisor.launchCommand(
                 argv = listOf(
-                    "/usr/bin/pacman", "-S", "--noconfirm", "--noprogressbar",
+                    "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--noprogressbar",
                     "--disable-download-timeout",
                     "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
                     "libxml2", "zstd", "systemd-libs",
@@ -339,7 +343,90 @@ class GuestProvisioner(
                 bin.setExecutable(true, false)
             }
         }
+        stageGuiCompat()
     }
+
+    /**
+     * GTK loads Adwaita SVG through Glycin, which execs `/usr/bin/bwrap`
+     * by absolute path. PRoot cannot `unshare`. The allowlist shim replaces
+     * that binary and only execs glycin loaders; wrappers still prepend PATH
+     * and give dconf a session bus plus a valid machine-id.
+     */
+    private fun stageGuiCompat() {
+        val compat = File(rootfsBase, "usr/local/lib/spatialstudio-gui-compat")
+        compat.mkdirs()
+        val usrBin = File(rootfsBase, "usr/bin/bwrap")
+        val backup = File(compat, "bwrap.real")
+        if (usrBin.isFile && usrBin.length() > 4096 && !backup.exists()) {
+            usrBin.copyTo(backup, overwrite = false)
+        }
+        writeExec(File(compat, "bwrap"), GLYCIN_BWRAP_SHIM)
+        writeExec(File(rootfsBase, "usr/local/bin/bwrap"), GLYCIN_BWRAP_SHIM)
+        writeExec(usrBin, GLYCIN_BWRAP_SHIM)
+        stageAppWrapper("mousepad", "/usr/bin/mousepad")
+        stageAppWrapper("thunar", "/usr/bin/thunar")
+        stageAppWrapper("gimp", "/usr/bin/gimp")
+        stageHookStub("usr/bin/mkinitcpio", MKINITCPIO_STUB)
+        ensureMachineId()
+    }
+
+    /** Only wrap packages that actually shipped a real binary. */
+    private fun stageAppWrapper(name: String, guestBinary: String) {
+        val real = File(rootfsBase, guestBinary.removePrefix("/"))
+        val wrapper = File(rootfsBase, "usr/local/bin/$name")
+        val realOk = real.isFile && real.length() > 4096L
+        if (!realOk) {
+            if (wrapper.isFile && wrapper.length() < 4096L) wrapper.delete()
+            return
+        }
+        writeExec(wrapper, guiWrapper(guestBinary))
+    }
+
+    private fun stageHookStub(rel: String, body: String) {
+        val file = File(rootfsBase, rel)
+        if (!file.exists()) return
+        val backup = File(rootfsBase, "usr/local/lib/spatialstudio-gui-compat/${file.name}.real")
+        if (file.isFile && file.length() > 4096L && !backup.exists()) {
+            file.copyTo(backup, overwrite = false)
+        }
+        writeExec(file, body)
+    }
+
+    private fun ensureMachineId() {
+        val machineId = File(rootfsBase, "etc/machine-id")
+        val current = runCatching { machineId.readText().trim() }.getOrDefault("")
+        if (current.matches(Regex("[0-9a-f]{32}"))) return
+        machineId.parentFile?.mkdirs()
+        replaceText(
+            machineId,
+            java.util.UUID.randomUUID().toString().replace("-", "") + "\n",
+        )
+        machineId.setReadable(true, false)
+        machineId.setWritable(false, false)
+    }
+
+    private fun writeExec(file: File, body: String) {
+        file.parentFile?.mkdirs()
+        replaceText(file, body)
+        file.setExecutable(true, false)
+        file.setReadable(true, false)
+    }
+
+    private fun replaceText(file: File, body: String) {
+        if (file.exists()) {
+            file.setWritable(true, false)
+            file.delete()
+        }
+        file.writeText(body)
+    }
+
+    private fun guiWrapper(binary: String): String = """
+        |#!/usr/bin/env bash
+        |set -euo pipefail
+        |export PATH="/usr/local/lib/spatialstudio-gui-compat:${'$'}{PATH:-/usr/local/bin:/usr/bin}"
+        |export GDK_BACKEND="${'$'}{GDK_BACKEND:-wayland}"
+        |exec dbus-run-session -- $binary "${'$'}@"
+        |""".trimMargin()
 
     private fun exitedOk(outcome: LaunchOutcome): Boolean {
         val completed = outcome as? LaunchOutcome.Completed ?: return false
@@ -369,5 +456,53 @@ class GuestProvisioner(
     companion object {
         /** Bump when the Mesa artifact changes: forces guest re-provision. */
         private const val GPU_PROVISION_REV = "gpu-rev-6-mesa-26.2.2-kgsl-poll"
+
+        private val GLYCIN_BWRAP_SHIM = """
+            |#!/usr/bin/env bash
+            |# PRoot cannot unshare. Skip bubblewrap flags and exec the loader.
+            |set -euo pipefail
+            |args=("${'$'}@")
+            |n=${'$'}{#args[@]}
+            |i=0
+            |cmd_idx=-1
+            |declare -a setenvs=()
+            |while (( i < n )); do
+            |    a="${'$'}{args[i]}"
+            |    case "${'$'}a" in
+            |        --)
+            |            cmd_idx=${'$'}((i + 1))
+            |            break
+            |            ;;
+            |        --setenv)
+            |            setenvs+=("${'$'}{args[i+1]}=${'$'}{args[i+2]}")
+            |            i=${'$'}((i + 3))
+            |            continue
+            |            ;;
+            |    esac
+            |    if [[ "${'$'}a" == /* && -f "${'$'}a" && -x "${'$'}a" ]]; then
+            |        case "${'$'}a" in
+            |            /usr/lib/glycin-loaders/*|/usr/bin/true)
+            |                cmd_idx=${'$'}i
+            |                break
+            |                ;;
+            |        esac
+            |    fi
+            |    i=${'$'}((i + 1))
+            |done
+            |if (( cmd_idx < 0 || cmd_idx >= n )); then
+            |    echo "SpatialStudio bwrap shim: no glycin loader in argv" >&2
+            |    exit 126
+            |fi
+            |for kv in "${'$'}{setenvs[@]}"; do
+            |    export "${'$'}kv"
+            |done
+            |exec "${'$'}{args[@]:cmd_idx}"
+            |""".trimMargin()
+
+        private val MKINITCPIO_STUB = """
+            |#!/usr/bin/env bash
+            |echo "SpatialStudio: mkinitcpio skipped in PRoot" >&2
+            |exit 0
+            |""".trimMargin()
     }
 }

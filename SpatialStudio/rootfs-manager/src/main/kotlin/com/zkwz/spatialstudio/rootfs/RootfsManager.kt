@@ -17,6 +17,7 @@ import org.json.JSONObject
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -49,6 +50,8 @@ class RootfsManager internal constructor(
         private const val OVERLAY_SUPERSEDED_LOCAL_DB =
             "usr/local/share/spatialdesktop/guest-base-superseded-local-db-v1"
         private val SAFE_LOCAL_DB_ENTRY = Regex("[A-Za-z0-9@._+:-]+")
+        private val SAFE_SYNC_DB_BASENAME = Regex("[A-Za-z0-9@._+-]+")
+        private val SYNC_DB_SUFFIXES = arrayOf(".db", ".db.sig", ".db.part", ".db.sig.part")
 
         /** sha512crypt("root") - ALARM default root password (device-research F17). */
         const val DEFAULT_ROOT_PASSWD_HASH =
@@ -116,6 +119,29 @@ class RootfsManager internal constructor(
                 closeAssetFd, availableBytes, ioDispatcher, moveDir,
                 openOverlayAsset, overlayAssetStartOffset, overlayBytes,
             )
+        }
+
+        /**
+         * Deletes stale ALPM sync databases under `var/lib/pacman/sync`.
+         * The local database is never touched. Only regular files that live
+         * directly in that directory and whose basename uses a known suffix
+         * are removed; the path is reconstructed from the basename.
+         */
+        fun wipeStaleSyncDatabases(root: File): Int {
+            val sync = File(root, "var/lib/pacman/sync")
+            if (!sync.isDirectory) return 0
+            val names = sync.list() ?: return 0
+            var wiped = 0
+            for (name in names) {
+                if (!SAFE_SYNC_DB_BASENAME.matches(name)) continue
+                if (SYNC_DB_SUFFIXES.none { name.endsWith(it) }) continue
+                val file = File(sync, name)
+                val path = file.toPath()
+                if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) continue
+                Files.deleteIfExists(path)
+                wiped++
+            }
+            return wiped
         }
     }
 
@@ -223,12 +249,18 @@ class RootfsManager internal constructor(
             val version = installedVersion()
             val root = paths.rootfsDir(version)
             if (version.isNotEmpty() && root.isDirectory) {
-                if (!File(root, "usr/bin/foot").isFile) {
+                val hasFoot = File(root, "usr/bin/foot").isFile
+                val hasCatalog = File(root, "usr/share/swcatalog/xml/extra.xml.gz").isFile
+                // Existing devices already have foot from the previous overlay;
+                // still apply the new APK overlay so AppStream metadata lands
+                // without wiping Linux home.
+                if (!hasFoot || !hasCatalog) {
                     extractOverlayInto(root)
                 } else {
                     runCatching { pruneSupersededOverlayLocalDatabase(root) }
                         .onFailure { logIdentityWarn("overlay_local_db", it) }
                 }
+                wipeStaleSyncDatabases(root)
             }
         }
     }
@@ -447,6 +479,7 @@ class RootfsManager internal constructor(
                         detail = "guest-base local database reconciliation failed: ${e.message}",
                     )
                 }
+                wipeStaleSyncDatabases(dest)
                 StructuredLog.event(
                     LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
                     result = "ok",
@@ -492,6 +525,7 @@ class RootfsManager internal constructor(
 
     /** Post-extract file provisioning (no guest execution; overlay already applied). */
     private fun provision(manifest: RootfsManifest) {
+        wipeStaleSyncDatabases(paths.staging)
         val etc = File(paths.staging, "etc")
         File(etc, "pacman.d").mkdirs()
         fun writeReplacing(name: String, content: String) {

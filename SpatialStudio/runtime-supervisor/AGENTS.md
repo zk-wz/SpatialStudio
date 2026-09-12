@@ -8,7 +8,7 @@
 轮转、强停恢复；`GuestProvisioner`（**离线** `/usr/bin/foot` 即 Ready，禁止设备侧 `pacman -Syu`/`pacman -S foot`；
 只 stage guest-bin / package-service；foot/mpv/Chromium 配置单一来源在
 `:rootfs-manager.ensureIdentityDefaults`。**GPU 配方
-ensureGpuProvisioned：pacman vulkan 包 + /opt/spatial-gpu Mesa 前缀解包 + gpu-provision-v1
+ensureGpuProvisioned：Kotlin 先删 rootfs `var/lib/pacman/sync` 陈旧 db，再完整签名 `pacman -Syu --needed --noconfirm --noprogressbar --disable-download-timeout` 装 vulkan 包 + /opt/spatial-gpu Mesa 前缀解包 + gpu-provision-v1
 marker，`gpuMutex` 单飞，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦（4.2 轮）**：只在
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
@@ -58,9 +58,9 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
   （4011 缺陷已修）。
 - 协议变更同步 protocol 文档 + api + runtime-ipc + guest-init 四处并升 IpcVersion。
 - provision 配方：**禁止**为开终端跑 `pacman -Syu`。foot/yay/字体/base-devel 来自 APK
-  guest-base overlay。`ensureKeyringReady()` 在开终端/商店事务/GPU pacman 前以 root
+  guest-base overlay（产品 overlay 不得携带 pacman sync db）。`ensureKeyringReady()` 在开终端/商店事务/GPU pacman 前以 root
   跑 `pacman-key --init/--populate`（认 pubring 文件，不只认 gnupg 目录；秒级、无
-  `-Syu`；失败不把 foot provision 标 Failed）。GPU 在线 loader 包仍独立。
+  `-Syu`；失败不把 foot provision 标 Failed）。GPU 在线 loader 走完整 `pacman -Syu --needed`，禁止单独 `-Sy`。
 - 前置：`/etc/mtab` 静态文件。SigLevel 保持 Required DatabaseOptional。
 - **GPU_PROVISION_REV**：Mesa artifact 或 GPU provision 配方变化必须上调
   `GuestProvisioner.GPU_PROVISION_REV`，否则 marker 命中后 guest 仍用旧

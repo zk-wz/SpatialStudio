@@ -1,0 +1,276 @@
+package com.zkwz.spatialstudio.content.store
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.SearchField
+import com.pico.spatial.ui.design.Text
+import com.zkwz.spatialstudio.catalog.StoreAction
+import com.zkwz.spatialstudio.catalog.StoreCategory
+import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
+import com.zkwz.spatialstudio.catalog.ValidationStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+val StoreCaption = Color(0xFF3A3A3A)
+val StoreCardFill = Color(0xF2F7F7F7)
+val StoreNavWidth = 144.dp
+private val CardShape = RoundedCornerShape(16.dp)
+
+fun validationLabel(status: ValidationStatus): String = when (status) {
+    ValidationStatus.VERIFIED -> "已验证"
+    ValidationStatus.UNVERIFIED -> "待验证"
+    ValidationStatus.INCOMPATIBLE -> "不兼容"
+}
+
+fun categoryLabel(category: StoreCategory): String = when (category) {
+    StoreCategory.ALL -> "全部分类"
+    StoreCategory.OFFICE -> "办公"
+    StoreCategory.DEVELOPMENT -> "开发"
+    StoreCategory.GRAPHICS -> "图像"
+    StoreCategory.MEDIA -> "影音"
+    StoreCategory.TOOLS -> "工具"
+    StoreCategory.EDUCATION -> "教育"
+    StoreCategory.OTHER -> "其它"
+}
+
+fun actionLabel(item: StoreItemSnapshot): String = when {
+    item.disabledReason != null -> when (item.disabledReason) {
+        "incompatible" -> "不兼容"
+        "xwayland-required" -> "需要 XWayland"
+        "unsupported" -> "不支持"
+        else -> "不可用"
+    }
+    item.action == StoreAction.OPEN -> "打开"
+    item.action == StoreAction.INSTALL -> "安装"
+    else -> "不可用"
+}
+
+@Composable
+fun StoreSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    SearchField(
+        value = value,
+        onValueChange = onValueChange,
+        onSearch = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        placeholder = { Text(placeholder, fontSize = 16.sp, color = StoreCaption) },
+    )
+}
+
+@Composable
+fun StoreAppIcon(
+    item: StoreItemSnapshot,
+    controller: StoreController,
+    sizeDp: Int = 64,
+) {
+    val bitmap by produceState<Bitmap?>(initialValue = null, item.id, item.generation) {
+        value = withContext(Dispatchers.IO) {
+            val file = controller.resolveIconFile(item) ?: return@withContext null
+            controller.iconDecoder.decodeFile(file, controller.iconCacheKey(item, file))
+        }
+    }
+    Box(
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFFE8E8E8)),
+        contentAlignment = Alignment.Center,
+    ) {
+        val current = bitmap
+        if (current != null) {
+            Image(
+                bitmap = current.asImageBitmap(),
+                contentDescription = item.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        } else {
+            Text(
+                item.name.take(1).ifEmpty { "应用" },
+                fontSize = (sizeDp / 2).sp,
+                fontWeight = FontWeight.SemiBold,
+                color = StoreCaption,
+            )
+        }
+    }
+}
+
+@Composable
+fun StoreAppCard(
+    item: StoreItemSnapshot,
+    controller: StoreController,
+    onOpenDetail: () -> Unit,
+    runningCount: Int = 0,
+    modifier: Modifier = Modifier,
+) {
+    val enabled = item.action != StoreAction.NONE && item.disabledReason == null
+    Column(
+        modifier
+            .clip(CardShape)
+            .background(StoreCardFill)
+            .clickable(onClick = onOpenDetail)
+            .padding(16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.Top) {
+            StoreAppIcon(item, controller)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (item.summary.isNotBlank()) {
+                    Text(
+                        item.summary,
+                        fontSize = 14.sp,
+                        color = StoreCaption,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (runningCount > 0) {
+                    Text("运行中 $runningCount", fontSize = 14.sp, color = StoreCaption)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(validationLabel(item.validation), fontSize = 14.sp, color = StoreCaption)
+            if (item.installed) {
+                Spacer(Modifier.width(8.dp))
+                Text("已安装", fontSize = 14.sp, color = StoreCaption)
+            }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = {
+                    when (item.action) {
+                        StoreAction.OPEN -> controller.open(item)
+                        StoreAction.INSTALL -> controller.requestInstall(item)
+                        StoreAction.NONE -> Unit
+                    }
+                },
+                enabled = enabled,
+            ) {
+                Text(actionLabel(item))
+            }
+        }
+    }
+}
+
+@Composable
+fun StoreAppGrid(
+    items: List<StoreItemSnapshot>,
+    controller: StoreController,
+    runningCounts: Map<String, Int> = emptyMap(),
+    onOpenDetail: (StoreItemSnapshot) -> Unit,
+    gridState: LazyGridState = rememberLazyGridState(),
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = if (maxWidth < 560.dp) 1 else 2
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(columns),
+            state = gridState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(items, key = { it.id }) { item ->
+                StoreAppCard(
+                    item = item,
+                    controller = controller,
+                    onOpenDetail = { onOpenDetail(item) },
+                    runningCount = runningCounts[item.appId] ?: 0,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun StoreTxBar(state: StoreTxState, controller: StoreController) {
+    if (state.kind == StoreTxState.Kind.NONE && state.phase == "Idle") return
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(StoreCardFill)
+            .padding(16.dp),
+    ) {
+        val title = when (state.kind) {
+            StoreTxState.Kind.INSTALL -> "安装 ${state.item?.name ?: "应用"}"
+            StoreTxState.Kind.REMOVE -> "卸载 ${state.item?.name ?: "应用"}"
+            StoreTxState.Kind.SYSUPGRADE -> "系统更新"
+            StoreTxState.Kind.NONE -> "任务"
+        }
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        if (state.message.isNotBlank()) {
+            Text(state.message, fontSize = 14.sp, color = StoreCaption)
+        }
+        state.error?.let { Text(it, fontSize = 14.sp, color = Color(0xFF8B1A1A)) }
+        if (state.awaitingConfirm) {
+            state.plan?.let { plan ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "还需更新 ${plan.upgrades.size} 个软件包。完整升级链会一并执行，不能只装目标包。",
+                    fontSize = 14.sp,
+                    color = StoreCaption,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row {
+                Button(onClick = { controller.confirmPlan() }) { Text("确认") }
+                Spacer(Modifier.width(12.dp))
+                Button(onClick = { controller.cancelOrDismiss() }) { Text("取消") }
+            }
+        } else {
+            Spacer(Modifier.height(8.dp))
+            Row {
+                if (state.canCancel) {
+                    Button(onClick = { controller.cancelOrDismiss() }) { Text("取消") }
+                    Spacer(Modifier.width(12.dp))
+                }
+                if (state.phase in StoreTxState.TERMINAL_PHASES) {
+                    Button(onClick = { controller.dismiss() }) { Text("关闭") }
+                }
+            }
+        }
+    }
+}

@@ -305,10 +305,10 @@
       "status": "built-cross-wsl",
       "script": "scripts/fetch-guest-base-linux.sh",
       "artifact": "SpatialStudio/app/guest-base-asset/guest-base.tar.zst",
-      "artifactSha256": "fbc4c758056fbc2d076be3ef478323d103d8e2b88708dac800336822d2b8494a",
-      "artifactBytes": 185644783,
-      "entryCount": 24104,
-      "uncompressedApproxMiB": 765,
+      "artifactSha256": "0d72504f2b05f89e7073e2d660fe47538304b37b2fc562550a2bd1e3102e0352",
+      "artifactBytes": 197106153,
+      "entryCount": 27975,
+      "uncompressedApproxMiB": 785,
       "yay": {
         "version": "13.0.1",
         "url": "https://github.com/Jguer/yay/releases/download/v13.0.1/yay_13.0.1_aarch64.tar.gz",
@@ -322,9 +322,10 @@
         "wqy-microhei",
         "git",
         "base-devel",
-        "pulseaudio"
+        "pulseaudio",
+        "archlinux-appstream-data"
       ],
-      "note": "WSL host-side pacman hooks fail (aarch64 ELF on x86); --noscriptlet. Overlay records exact superseded ALPM local database directories because tar cannot delete them. Never Syu on-device for product provisioning."
+      "note": "WSL host-side pacman hooks fail (aarch64 ELF on x86); --noscriptlet. Overlay records exact superseded ALPM local database directories because tar cannot delete them. Never Syu on-device for product provisioning. Overlay ships archlinux-appstream-data 20260910-1 and does not ship pacman sync databases; PackageService force-refreshes the first on-device transaction."
     }
   },
   "benchmarks": {

@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.platform
 
 import com.zkwz.spatialstudio.catalog.CatalogStore
 import com.zkwz.spatialstudio.benchmark.BenchmarkKitDeployer
+import com.zkwz.spatialstudio.content.store.StoreController
 import com.zkwz.spatialstudio.pkgman.PackageClient
 import com.zkwz.spatialstudio.compositor.CompositorHost
 import com.zkwz.spatialstudio.compositor.XkbManager
@@ -27,6 +28,7 @@ class AppGraph(
     val launcher: GuestAppLauncher,
     val catalog: CatalogStore,
     val packageClient: PackageClient,
+    val storeController: StoreController,
     val benchmarkKitDeployer: BenchmarkKitDeployer,
     val mediaLibrary: MediaLibrary,
     /** App-lifetime scope for UI-triggered long tasks (provision/launch):

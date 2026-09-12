@@ -1,7 +1,9 @@
 # :app（app-shell）模块约定
 
 ## 责任
-主窗口 Compose UI（应用中心四视图：已安装/发现/运行中/更新与管理 + 诊断 + 导出 +
+主窗口 Compose UI（应用中心：左侧发现/已安装/运行中/下载与更新，设置打开
+既有 Linux 运行时+诊断；商店事务与启动走 `StoreController` + `appScope`，
+目录快照来自 `CatalogStore.store`；图标由 `StoreIconDecoder` 异步解码 JXL/PNG）、
 **Linux 运行时页**：rootfs/会话/可反复开终端——每次新 launchId；首次点击懒启动
 compositorHost.start() → ensureProvisioned()（离线 foot）→ launchTerminal()，
 随后幂等重试 ensureGpuProvisioned()；catalog GUI 应用必须先

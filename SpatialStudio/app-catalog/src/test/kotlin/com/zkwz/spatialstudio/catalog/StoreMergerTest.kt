@@ -1,0 +1,297 @@
+package com.zkwz.spatialstudio.catalog
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+class StoreMergerTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val generation = CatalogGeneration.EMPTY.copy(locale = "zh_CN")
+
+    @Test
+    fun `blender missing from arm list has no install action`() {
+        val components = parseFixture()
+        val arm = loadArmNames()
+        val snap = StoreMerger.merge(components, arm, emptyList(), emptyList(), "zh_CN", generation)
+        assertTrue(snap.discover.none { it.componentId == "org.blender.Blender" })
+        assertTrue(snap.discover.none { "blender" in it.packageNames && it.action == StoreAction.INSTALL })
+    }
+
+    @Test
+    fun `mousepad install then remains in discover as open`() {
+        val components = parseFixture()
+        val arm = loadArmNames()
+        val mousepadDesktop = "org.xfce.mousepad.desktop"
+        val before = StoreMerger.merge(components, arm, emptyList(), curatedMousepad(), "zh_CN", generation)
+        val card = before.discover.single { it.componentId == "org.xfce.mousepad" }
+        assertFalse(card.installed)
+        assertFalse(card.launchable)
+        assertTrue(card.installable)
+        assertEquals(StoreAction.INSTALL, card.action)
+
+        val launcher = AppEntry(
+            appId = "org.xfce.mousepad",
+            desktopId = mousepadDesktop,
+            source = AppSource.DISCOVERED,
+            name = "Mousepad",
+            comment = "",
+            icon = "",
+            argv = listOf("/usr/bin/mousepad"),
+            workingDir = null,
+            env = emptyMap(),
+            terminal = false,
+            backend = BackendPolicy.NATIVE_WAYLAND,
+            validation = ValidationStatus.VERIFIED,
+            multiInstance = true,
+            backgroundAllowed = false,
+            packageName = "mousepad",
+            categories = emptyList(),
+            noDisplay = false,
+            hidden = false,
+            tryExec = "/usr/bin/mousepad",
+        )
+        val after = StoreMerger.merge(components, arm, listOf(launcher), curatedMousepad(), "zh_CN", generation)
+        val installedCard = after.discover.single { it.componentId == "org.xfce.mousepad" }
+        assertTrue(installedCard.installed)
+        assertTrue(installedCard.launchable)
+        assertFalse(installedCard.installable)
+        assertEquals(StoreAction.OPEN, installedCard.action)
+        assertTrue(after.installed.any { it.desktopId == mousepadDesktop })
+        assertNotEquals(installedCard.installed, installedCard.installable)
+    }
+
+    @Test
+    fun `thunar and bulk rename stay as two installed launchers`() {
+        val components = parseFixture()
+        val arm = loadArmNames()
+        val launchers = listOf(
+            launcher("thunar", "thunar.desktop", "Thunar"),
+            launcher("thunar-bulk-rename", "thunar-bulk-rename.desktop", "Bulk Rename"),
+        )
+        val snap = StoreMerger.merge(components, arm, launchers, emptyList(), "zh_CN", generation)
+        assertEquals(1, snap.discover.count { it.componentId == "org.xfce.thunar" })
+        assertEquals(1, snap.discover.count { it.componentId == "thunar-bulk-rename.desktop" })
+        assertEquals(
+            setOf("thunar.desktop", "thunar-bulk-rename.desktop"),
+            snap.installed.map { it.desktopId }.toSet(),
+        )
+    }
+
+    @Test
+    fun `imv desktop without appstream stays installed`() {
+        val components = parseFixture()
+        val arm = loadArmNames()
+        val imv = launcher("imv", "imv.desktop", "imv")
+        val snap = StoreMerger.merge(components, arm, listOf(imv), emptyList(), "zh_CN", generation)
+        assertTrue(snap.discover.none { it.desktopId == "imv.desktop" || it.appId == "imv" })
+        val installed = snap.installed.single { it.desktopId == "imv.desktop" }
+        assertTrue(installed.installed)
+        assertEquals(StoreAction.OPEN, installed.action)
+        assertNull(installed.componentId)
+    }
+
+    @Test
+    fun `incompatible and xwayland disable install and open`() {
+        val component = parseFixture().single { it.componentId == "org.xfce.mousepad" }
+        val bad = AppEntry(
+            appId = "org.xfce.mousepad",
+            desktopId = "org.xfce.mousepad.desktop",
+            source = AppSource.CURATED,
+            name = "Mousepad",
+            comment = "",
+            icon = "",
+            argv = listOf("/usr/bin/mousepad"),
+            workingDir = null,
+            env = emptyMap(),
+            terminal = false,
+            backend = BackendPolicy.XWAYLAND_REQUIRED,
+            validation = ValidationStatus.INCOMPATIBLE,
+            multiInstance = true,
+            backgroundAllowed = false,
+            packageName = "mousepad",
+            categories = emptyList(),
+            noDisplay = false,
+            hidden = false,
+            tryExec = null,
+        )
+        val snap = StoreMerger.merge(
+            listOf(component),
+            setOf("mousepad"),
+            emptyList(),
+            listOf(bad),
+            "zh_CN",
+            generation,
+        )
+        val card = snap.discover.single()
+        assertEquals(StoreAction.NONE, card.action)
+        assertFalse(card.installable)
+        assertFalse(card.launchable)
+        assertEquals("incompatible", card.disabledReason)
+    }
+
+    @Test
+    fun `acme without chinese keeps original name`() {
+        val acme = parseFixture().single { it.componentId == "acme.desktop" }
+        val snap = StoreMerger.merge(listOf(acme), setOf("plan9port"), emptyList(), emptyList(), "zh_CN", generation)
+        assertEquals("Acme", snap.discover.single().name)
+    }
+
+    @Test
+    fun `curated matches packageName then launchable not component id`() {
+        val components = parseFixture()
+        val arm = loadArmNames()
+        val curated = listOf(
+            curated("org.xfce.mousepad", "org.xfce.mousepad.desktop", "mousepad", ValidationStatus.VERIFIED),
+            curated("thunar", "thunar.desktop", "thunar", ValidationStatus.VERIFIED),
+            curated("gimp", "gimp.desktop", "gimp", ValidationStatus.VERIFIED),
+            curated("mpv", "mpv.desktop", "mpv", ValidationStatus.UNVERIFIED),
+            curated("imv", "imv.desktop", "imv", ValidationStatus.UNVERIFIED),
+        )
+        val snap = StoreMerger.merge(components, arm, emptyList(), curated, "zh_CN", generation)
+
+        val mousepad = snap.discover.single { it.componentId == "org.xfce.mousepad" }
+        assertEquals(ValidationStatus.VERIFIED, mousepad.validation)
+        assertEquals("org.xfce.mousepad", mousepad.appId)
+        assertEquals("org.xfce.mousepad.desktop", mousepad.desktopId)
+
+        val thunar = snap.discover.single { it.componentId == "org.xfce.thunar" }
+        assertEquals(ValidationStatus.VERIFIED, thunar.validation)
+        assertEquals("thunar", thunar.appId)
+        assertEquals("thunar.desktop", thunar.desktopId)
+
+        val bulk = snap.discover.single { it.componentId == "thunar-bulk-rename.desktop" }
+        assertEquals(ValidationStatus.VERIFIED, bulk.validation)
+        assertEquals("thunar-bulk-rename", bulk.appId)
+        assertEquals("thunar-bulk-rename.desktop", bulk.desktopId)
+
+        val gimp = snap.discover.single { it.componentId == "org.gimp.GIMP" }
+        assertEquals(ValidationStatus.VERIFIED, gimp.validation)
+        assertEquals("gimp", gimp.appId)
+        assertEquals("gimp.desktop", gimp.desktopId)
+
+        val mpv = snap.discover.single { it.componentId == "io.mpv.mpv" }
+        assertEquals(ValidationStatus.UNVERIFIED, mpv.validation)
+        assertEquals("mpv", mpv.appId)
+        assertEquals("mpv.desktop", mpv.desktopId)
+
+        val foot = snap.discover.single { it.componentId == "foot.desktop" }
+        assertEquals(ValidationStatus.UNVERIFIED, foot.validation)
+        val chromium = snap.discover.single { it.componentId == "chromium.desktop" }
+        assertEquals(ValidationStatus.UNVERIFIED, chromium.validation)
+        val acme = snap.discover.single { it.componentId == "acme.desktop" }
+        assertEquals(ValidationStatus.UNVERIFIED, acme.validation)
+
+        assertTrue(snap.discover.none { it.appId == "imv" || it.desktopId == "imv.desktop" })
+        assertTrue(snap.discover.none { it.componentId == "org.blender.Blender" })
+    }
+
+    @Test
+    fun `category mapping uses first stable hit`() {
+        assertEquals(StoreCategory.OFFICE, StoreCategory.map(listOf("Office", "TextEditor")))
+        assertEquals(StoreCategory.DEVELOPMENT, StoreCategory.map(listOf("Development", "IDE")))
+        assertEquals(StoreCategory.GRAPHICS, StoreCategory.map(listOf("Graphics", "Photography")))
+        assertEquals(StoreCategory.MEDIA, StoreCategory.map(listOf("AudioVideo", "Player")))
+        assertEquals(StoreCategory.EDUCATION, StoreCategory.map(listOf("Education")))
+        assertEquals(StoreCategory.TOOLS, StoreCategory.map(listOf("System", "Utility")))
+        assertEquals(StoreCategory.OTHER, StoreCategory.map(listOf("Network", "WebBrowser")))
+    }
+
+    private fun parseFixture(): List<StoreComponent> {
+        val dest = tmp.newFile("extra-fixture.xml.gz")
+        javaClass.classLoader.getResourceAsStream("appstream/extra-fixture.xml.gz")!!.use { input ->
+            dest.outputStream().use { input.copyTo(it) }
+        }
+        val parsed = AppStreamParser.parseGzipFile(dest)
+        assertNull(parsed.error)
+        return parsed.components
+    }
+
+    private fun loadArmNames(): Set<String> {
+        val dest = tmp.newFile("arm-sync-names-v1.txt")
+        javaClass.classLoader.getResourceAsStream("appstream/arm-sync-names-v1.txt")!!.use { input ->
+            dest.outputStream().use { input.copyTo(it) }
+        }
+        return CatalogStore.loadArmNames(dest)
+    }
+
+    private fun curatedMousepad(): List<AppEntry> = listOf(
+        AppEntry(
+            appId = "org.xfce.mousepad",
+            desktopId = "org.xfce.mousepad.desktop",
+            source = AppSource.CURATED,
+            name = "Mousepad 文本编辑器",
+            comment = "",
+            icon = "",
+            argv = listOf("/usr/local/bin/mousepad"),
+            workingDir = null,
+            env = emptyMap(),
+            terminal = false,
+            backend = BackendPolicy.NATIVE_WAYLAND,
+            validation = ValidationStatus.VERIFIED,
+            multiInstance = true,
+            backgroundAllowed = false,
+            packageName = "mousepad",
+            categories = listOf("Office", "TextEditor"),
+            noDisplay = false,
+            hidden = false,
+            tryExec = "/usr/local/bin/mousepad",
+        ),
+    )
+
+    private fun curated(
+        appId: String,
+        desktopId: String,
+        packageName: String,
+        validation: ValidationStatus,
+    ): AppEntry = AppEntry(
+        appId = appId,
+        desktopId = desktopId,
+        source = AppSource.CURATED,
+        name = appId,
+        comment = "",
+        icon = "",
+        argv = listOf("/usr/bin/$packageName"),
+        workingDir = null,
+        env = emptyMap(),
+        terminal = false,
+        backend = BackendPolicy.NATIVE_WAYLAND,
+        validation = validation,
+        multiInstance = true,
+        backgroundAllowed = false,
+        packageName = packageName,
+        categories = emptyList(),
+        noDisplay = false,
+        hidden = false,
+        tryExec = null,
+    )
+
+    private fun launcher(appId: String, desktopId: String, name: String): AppEntry = AppEntry(
+        appId = appId,
+        desktopId = desktopId,
+        source = AppSource.DISCOVERED,
+        name = name,
+        comment = "",
+        icon = "",
+        argv = listOf("/usr/bin/$appId"),
+        workingDir = null,
+        env = emptyMap(),
+        terminal = false,
+        backend = BackendPolicy.AUTO,
+        validation = ValidationStatus.UNVERIFIED,
+        multiInstance = true,
+        backgroundAllowed = false,
+        packageName = null,
+        categories = emptyList(),
+        noDisplay = false,
+        hidden = false,
+        tryExec = null,
+    )
+}
