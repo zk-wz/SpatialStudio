@@ -9,6 +9,27 @@ import org.junit.Test
 
 class PackageCodecTest {
     @Test
+    fun `transaction snapshot rejects missing fields and coerced types`() {
+        val base = """{"tx":"tx-1","phase":"Completed","cancelRequested":false,"busy":false,"generation":1}"""
+        for (field in listOf("tx", "phase", "cancelRequested", "busy", "generation")) {
+            val obj = JSONObject(base)
+            obj.remove(field)
+            org.junit.Assert.assertThrows(Exception::class.java) { PackageCodec.parseTx(obj) }
+        }
+        for ((field, value) in listOf("busy" to "false", "cancelRequested" to 0,
+            "generation" to -1, "generation" to 1.5, "phase" to "Unknown", "tx" to "")) {
+            val obj = JSONObject(base).put(field, value)
+            org.junit.Assert.assertThrows(Exception::class.java) { PackageCodec.parseTx(obj) }
+        }
+    }
+
+    @Test
+    fun `resolving before identity assignment remains a valid snapshot`() {
+        val obj = JSONObject("""{"tx":"","phase":"Resolving","cancelRequested":false,"busy":true,"generation":1}""")
+        assertEquals("Resolving", PackageCodec.parseTx(obj).phase)
+    }
+
+    @Test
     fun `missing v is a protocol error`() {
         val o = JSONObject("""{"id":"x","ok":true}""")
         assertFalse(o.has("v"))

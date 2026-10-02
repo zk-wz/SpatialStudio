@@ -74,34 +74,15 @@
 
 ## 近期决策
 
-- **未知事务只读核实入口（2026-10-02）**：RecoveryRequired 保留原 tx，可检查服务状态；
-  仅原 tx 的非 busy 明确终态可收敛，成功只补列表收尾，不重新提交。app 16 项/client
-  10 项主机测试通过，指定 Emulator 默认 smoke 18.7 秒通过，未清数据。真实数据库修复、
-  服务重启持久化与实际 PRoot/交互仍未证，见 Phase 6.1 分册 §P。
-
-- **商店事务所有权与收尾修复（2026-10-02）**：确认取消真正通知服务，解析期取消保留
-  所有权到 tx 返回；原子确认防双提交，本地 requestToken 拒绝迟到回调。commit 未知结果
-  阻止新计划，成功后列表失败只重试恢复/索引。app 11 项与 client 10 项主机测试通过；
-  指定 Emulator 默认 smoke 20.0 秒通过，未清数据；实际 PRoot/页面生命周期仍未证，见 §O。
-
-- **事务身份与 helper 缓存修复（2026-10-02）**：秒级 tx 改为内核随机 128-bit 身份，
-  随机源失败拒绝 plan；PackageService 缓存按源码/头文件/构建脚本 SHA 失效，避免重跑
-  Gradle 却打包旧二进制。身份边界、缓存复用/失效、实际 AArch64 重编及 APK 字节一致
-  已证；指定 Emulator 默认 smoke 18.8 秒通过，未清数据。真实 PRoot 事务仍未证，见 §N。
-
-- **包响应归属校验补齐（2026-10-02）**：终态/event 在解析前校验 v/requestId，commit
-  event 额外校验 tx。PackageClient 10 项主机测试通过，并发夹具证明断线恢复完成前
-  新 plan 不会发送；最终 Debug 在用户指定 Emulator 默认 smoke 18.5 秒通过且未清数据。
-  实际 PRoot 故障 Gate 与长事务切页仍未证，详见 Phase 6.1 分册 §M。
-
-- **包事务断线恢复已实现，PICO x86_64 Emulator 到达能力停止线（2026-10-02）**：服务终态
-  保留原 tx 到下一次 plan，Android client 在 commit 连接断开后只按同 tx 明确终态收敛；
-  Completed/Failed/RecoveryRequired/Cancelled 与异 tx 单测通过，AArch64 PackageService
-  产物检查通过（当时未证明 C 源码重编，现由 §N 补正）。新 AVD 的首次安装和默认 smoke
-  37.9 秒全绿，但 arm64 PRoot 子进程被 shell
-  解析；恢复镜像 binfmt 后实际 ptrace 路径仍崩溃。故障 Gate 明确停在 runtime_session，
-  没有用假 service 或 x86 客体越级。应用中心页签/筛选/查询/详情已改为
-  `rememberSaveable`，真实长事务切页仍未证。
+- **商店事务与协议边界（2026-10-02）**：随机 tx 与 helper 源码缓存修复、同 tx 断线
+  恢复、取消/确认/迟到回调所有权、只读终态核实和提交后列表重试已落地。响应校验
+  v/requestId/tx、65534-byte+LF、快照必需字段及 parser 前 32 层结构；JSON 异常摘要
+  不转存输入。package-manager 33 项、app 16 项测试通过，最终 Debug 指定 Emulator
+  默认 smoke 19.9 秒通过且未清数据；实现与产物证据见 Phase 6.1 分册 §M～R。
+- **Emulator 停止线（2026-10-02）**：x86_64 AVD 默认 smoke/目录渲染已证，但 arm64
+  ptrace PRoot 无法运行，故障 Gate 停在 runtime_session。真实事务/长事务页面生命周期、
+  数据库修复、服务重启持久化及头显/Release 未证；总事件预算与大型列表分帧仍待补。
+  旧 helper 检查不能证明源码重编的事实更正保留在分册 §L/§N。
 
 - **PICO OS 6.2.0 最终 Debug 全矩阵通过（2026-10-02）**：最终 APK 在 Swan 增量安装，
   未清数据；首次 GPU 供给的完整签名 rolling upgrade 用时 325.9 秒，暴露 smoke 只等待

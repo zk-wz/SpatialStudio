@@ -7,11 +7,9 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
-import java.io.BufferedReader
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
-import java.io.InputStreamReader
 import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import java.util.UUID
@@ -21,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 sealed class PkgResult<out T> {
@@ -149,10 +148,11 @@ class PackageClient internal constructor(
             connection.setReadTimeout(timeoutMs)
             connection.output.write((req.toString() + "\n").toByteArray(StandardCharsets.UTF_8))
             connection.output.flush()
-            val reader = BufferedReader(InputStreamReader(connection.input, StandardCharsets.UTF_8))
+            val reader = PackageResponseReader(connection.input)
             while (true) {
                 val line = reader.readLine()
                     ?: return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "empty")
+                PackageJsonBounds.check(line)
                 val obj = JSONObject(line)
                 if (!PackageCodec.isProtocolOk(obj)) {
                     return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "bad v")
@@ -180,7 +180,9 @@ class PackageClient internal constructor(
             }
             error("unreachable")
         } catch (e: Exception) {
-            val detail = e.javaClass.simpleName + ": " + (e.message ?: "socket")
+            // Android JSONException may embed the entire response in its message.
+            val detail = if (e is JSONException) "invalid package JSON"
+                else e.javaClass.simpleName + ": " + (e.message ?: "socket")
             StructuredLog.event(
                 LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
                 result = "error", errorCode = ErrorCode.PKG_PROTOCOL_ERROR,

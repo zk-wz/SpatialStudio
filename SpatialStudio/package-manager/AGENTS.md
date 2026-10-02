@@ -20,3 +20,8 @@ commit 连接中断后必须按原 tx 轮询 `get_tx`；服务端保留终态到
 匹配 tx 的明确终态后才能把未知结果收敛为成功、失败、恢复或取消。
 所有响应在解析前校验协议版本与 requestId；commit event 额外校验 tx，禁止把串线事件
 分发给 UI 或把其它请求的响应当成功。
+响应按 UTF-8 字节限长（65534-byte 正文 + LF），拒绝部分 EOF/非法编码；get_tx 必需字段
+严格校验，禁止缺失 busy 默认 false 导致未知事务被判为已完成。
+JSONObject 前必须非递归检查单根对象、括号配对和最多 32 层结构；字符串/转义不计入深度。
+协议不接受单引号、注释等 parser 宽松扩展，避免主机与 Android parser 行为差异绕过边界。
+JSONException 摘要固定化，禁止记录 exception message（Android 可能在其中包含整条响应）。

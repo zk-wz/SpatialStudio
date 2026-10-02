@@ -116,13 +116,18 @@ object PackageCodec {
         )
     }
 
-    fun parseTx(obj: JSONObject): PkgTxSnapshot = PkgTxSnapshot(
-        tx = obj.optString("tx"),
-        phase = obj.optString("phase", "Idle"),
-        cancelRequested = obj.optBoolean("cancelRequested"),
-        busy = obj.optBoolean("busy"),
-        generation = obj.optInt("generation"),
-    )
+    fun parseTx(obj: JSONObject): PkgTxSnapshot {
+        require(obj.get("tx") is String && obj.get("phase") is String) { "invalid transaction identity" }
+        require(obj.get("cancelRequested") is Boolean && obj.get("busy") is Boolean) { "invalid transaction flags" }
+        val generation = obj.get("generation")
+        require(generation is Int && generation >= 0) { "invalid transaction generation" }
+        val phase = obj.getString("phase")
+        require(phase in setOf("Idle", "Resolving", "AwaitingConfirmation", "Downloading", "Verifying",
+            "Committing", "PostProcessing", "Completed", "Failed", "RecoveryRequired", "Cancelled")) { "unknown transaction phase" }
+        val tx = obj.getString("tx")
+        require(tx.length <= 63 && (phase in setOf("Idle", "Resolving") || tx.isNotBlank())) { "invalid transaction identity" }
+        return PkgTxSnapshot(tx, phase, obj.getBoolean("cancelRequested"), obj.getBoolean("busy"), generation)
+    }
 
     fun parseRecovery(obj: JSONObject): PkgRecoveryState = PkgRecoveryState(
         recoveryRequired = obj.optBoolean("recoveryRequired"),

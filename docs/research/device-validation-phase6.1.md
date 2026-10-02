@@ -389,3 +389,72 @@ Completed 必须还与本次已提交标识一致，随后只执行列表收尾�
 主机异步回执测试不等于 Android PRoot 恢复，按钮实体交互、长事务切页/Activity 重建、
 头显与 Release 仍未证。§L 的 Emulator PRoot 阻断未改变；用户 Release 命令、签名冲突
 清数据和静态/目视边界继续见 §G。
+
+## §Q PackageClient 响应字节边界与快照必需字段（2026-10-02）
+
+### 缺口、依据与修复
+
+客户端原先使用无长度上限的 BufferedReader.readLine，并接受 EOF 前未换行的文本。
+get_tx 的 busy/cancelRequested/generation 缺失时又默认 false/0；因此缺少 busy 的
+Completed 快照可能被当作已完成。对照服务 `MAX_LINE=65536` 与 phase 输出核验后，
+客户端改为固定字节缓冲，正文最多 65534 UTF-8 bytes，必须以 LF 结束，严格拒绝非法
+UTF-8。快照必需字段、类型、非负 generation、已知 phase 和 tx 长度均校验；保留
+Resolving 尚未分配 tx 的合法状态，不能为了严格校验而拒绝实际求解期间的查询。
+
+编码依据为官方 [CharsetDecoder API](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/nio/charset/CharsetDecoder.html)
+（2026-10-02 读取）：本轮显式选择 REPORT 将非法编码报告为异常，不用替换字符修补输入。
+协议 v2 没有新增字段；本轮明确既有缓冲边界并落实必需字段，不升级依赖或改变服务。
+
+### 已验证
+
+- package-manager 27 项主机测试全绿：Client 11、Codec 10、ResponseReader 6。涵盖恰好
+  上限/超出一 byte、多字节中文按 bytes 超限、非法 UTF-8、缺 LF EOF、多行分离和连接
+  关闭；快照缺字段、错误类型、未知 phase/负 generation 被拒绝，合法 Resolving 被接受。
+- app 事务控制器 16 项回归保持通过，`:app:assembleDebug` 通过；APK SHA-256
+  `cfe41be94a6bf931da36691f0c987bc3b61abbb9d4b166612d021d522e074ddf`。
+- 仅用户指定 AVD 覆盖安装最终 Debug，默认 smoke 18.8 秒通过，未清 app/rootfs/home；
+  rootfs/overlay `20260815` READY。报告 `tmp/smoke-device-20261002-235037/report.md`。
+
+### 未证明
+
+本轮证明客户端单行读取与 get_tx 字段边界；未证明整个协议的总事件预算、JSON 嵌套
+预算或所有数组的语义上限，也未修改服务大型列表的输出分帧/截断行为。
+§L 的真实 PRoot Gate 阻断仍在，Android 服务异常消息注入、长事务页面生命周期、
+头显及 Release 均未证。Release 用户命令与换装/静态/目视范围继续见 §G。
+
+## §R JSON 解析前结构深度与异常摘要（2026-10-02）
+
+### 缺口、依据与修复
+
+§Q 的字节限长仍可容纳上万层小数组。主机 JSON-java 20240303 的
+[JSONTokener 源码](https://github.com/stleary/JSON-java/blob/20240303/src/main/java/org/json/JSONTokener.java)
+通过 JSONObject/JSONArray 递归处理结构；不能把主机的深度异常处理等同 Android。
+官方 [Android JSONTokener API](https://developer.android.com/reference/org/json/JSONTokener)
+说明其历史宽松语法包括单引号、注释和非标准分隔符，syntaxError 又可能包含整条输入。
+Android 16 源码页本轮读取失败，使用上述官方 API 与锁定主机源码作有界依据，不声明已
+检查目标固件 JSON parser 实现。
+
+客户端在 JSONObject 前增加非递归结构检查，固定 32-char 栈，根对象计第 1 层。
+双引号字符串及转义中的括号不计深度；拒绝超深、括号不配对、部分/多根结构，以及可能
+混淆 scanner 与 parser 的单引号/注释等宽松形式。该检查只处理结构边界；后续常规语法
+仍交给 JSON parser，不声称实现完整的严格 JSON 校验器。
+JSONException 的返回/日志 detail 固定为 `invalid package JSON`，不转存异常正文。
+
+### 已验证
+
+- package-manager 33 项主机测试全绿（JsonBounds 6、Client 11、Codec 10、Reader 6），
+  app 事务控制器 16 项保持通过；`:app:assembleDebug` 通过。
+- 深度恰好 32 层可解析；超 1 层及 10000 层消息在 parser 前拒绝（仍小于正文 byte
+  上限）。字符串括号/引号/backslash、中文与 Unicode escape、单引号/注释绕过、
+  不完整和多根结构覆盖；Client 集成测试确认深消息关闭连接并返回 7001，非法语法
+  摘要不含输入中的私有标记。
+- 最终 APK SHA-256 `90cd779da5e283921c010e243c7eb01f45141632f25b3b608a6aa9cd8a3d7ea0`；
+  仅用户指定 AVD 覆盖安装 Debug，默认 smoke 19.9 秒通过，无 app/rootfs/home 数据重置，
+  rootfs/overlay `20260815` READY。报告 `tmp/smoke-device-20261002-235654/report.md`。
+
+### 未证明
+
+未做 Android parser 异常消息的设备注入；固定 scanner 的主机测试不等于已运行目标固件
+parser Gate。协议总事件预算、所有数组语义上限和服务大型列表分帧仍未完成。
+§L 的 PRoot 阻断、真实长事务/Activity 生命周期、头显与 Release 未证项继续保留。
+Release 用户命令与换装/静态/目视范围仍见 §G。

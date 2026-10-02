@@ -20,6 +20,29 @@ import org.json.JSONObject
 
 class PackageClientTest {
     @Test
+    fun `invalid transport rows close connection and return protocol error`() = runBlocking {
+        for (bytes in listOf("x".repeat(65535).toByteArray(), "{}".toByteArray(), byteArrayOf(0xc3.toByte(), 0x28, 0x0a),
+            ("{\"deep\":" + "[".repeat(10000) + "0" + "]".repeat(10000) + "}\n").toByteArray(),
+            "{\"private marker\" true}\n".toByteArray())) {
+            var closed = false
+            val factory = PackageConnectionFactory { _, _ ->
+                object : PackageConnection {
+                    override val input = ByteArrayInputStream(bytes)
+                    override val output = ByteArrayOutputStream()
+                    override fun setReadTimeout(timeoutMs: Int) = Unit
+                    override fun close() { closed = true }
+                }
+            }
+            val result = client(factory).getTx()
+            assertTrue(result is PkgResult.Err)
+            assertEquals(ErrorCode.PKG_PROTOCOL_ERROR, (result as PkgResult.Err).code)
+            assertTrue(!result.detail.contains("private marker"))
+            if (String(bytes).contains("private marker")) assertEquals("invalid package JSON", result.detail)
+            assertTrue(closed)
+        }
+    }
+
+    @Test
     fun `commit disconnect recovers matching completed transaction`() = runBlocking {
         val factory = ScriptedConnectionFactory(
             """
@@ -234,7 +257,7 @@ class PackageClientTest {
                             val obj = JSONObject(line)
                             if (correlateIds && !obj.has("id")) obj.put("id", requestId)
                             obj.toString()
-                        }.joinToString("\n")
+                        }.joinToString("\n", postfix = if (response.isBlank()) "" else "\n")
                         return ByteArrayInputStream(correlated.toByteArray())
                     }
                 override val output: OutputStream = request
