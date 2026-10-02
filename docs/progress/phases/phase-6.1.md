@@ -1,6 +1,6 @@
 # Phase 6.1：基于 AppStream 的用户应用商店
 
-> 状态：实施中（2026-09-12）。S0～S5 主机落地。S6 Debug：三款代表应用已走完商店安装/打开/关闭/卸载。头显目视、Release、完整 smoke、事务故障注入未证，不得标完成。
+> 状态：实施中（2026-10-02）。S0～S5 主机落地。S6 Debug：三款代表应用已走完商店安装/打开/关闭/卸载；PICO OS 6.2.0 Swan 最终 Debug 完整 G3/G5 smoke 已通过。头显目视、Release、事务故障注入与长事务切页专项仍未证，不得标完成。
 > 顺序：Phase 6 → **Phase 6.1** → Phase 6.2 → Phase 7（可选）→ Phase 8 → Phase 9。
 > 小数编号用于保留原有阶段和历史证据编号；本阶段不是 Phase 6 内部的 6A～6F 任务。
 > 用户已确认：发现页默认展示已验证应用，提供“全部应用”筛选查看未验证项。
@@ -312,17 +312,18 @@ bash scripts/smoke-device-linux.sh --configuration Release
 
 `--allow-data-reset` 在签名冲突时会卸载重装，清除 app 数据、rootfs 和 Linux home；换装前用户应备份，换装后重新验证 rootfs/overlay。当前 Release smoke 主要断言 targetSdk/ABI、无 RuntimeProbeReceiver/DevProbeReceiver/BackgroundVideoBenchmarkService、非 DEBUGGABLE，不证明商店交互、完整发布安全或目视体验。
 
-真机分册见 [`docs/research/device-validation-phase6.1.md`](../../research/device-validation-phase6.1.md)。当前只记录主机证据与 ADB unauthorized 阻塞；不得把 APK 编出写成商店旅程通过。
+真机分册见 [`docs/research/device-validation-phase6.1.md`](../../research/device-validation-phase6.1.md)。
+三款商店旅程与最终 Debug G3/G5 smoke 已有真机证据；头显、Release、故障注入与长事务
+切页专项仍按未证明处理，不能由 APK 构建或模拟器结果替代。
 
 ## 9. 退出清单与停止线
 
 - [x] 正式消费固定的 `archlinux-appstream-data`（主机：解析/合并/overlay 锁定）。真机图标/简介显示未证。
 - [x] 默认已验证/全部应用筛选、搜索分类详情和独立已安装页面（主机 UI 已接线）。离线真机未证。
 - [x] AppStream/desktop/包/实例身份在主机合并测试中不混淆；兼容默认未越级。外部变更真机未证。
-- [x] 三款代表应用商店全旅程（安装→打开→关闭→卸载）已在 Debug 真机跑通。事务故障注入、完整 Debug smoke、头显目视未证。
+- [x] 三款代表应用商店全旅程（安装→打开→关闭→卸载）和最终 Debug 完整 G3/G5 smoke 已在真机跑通。事务故障注入、头显目视未证。
 - [ ] 图标/元数据资源有界，主线程无 I/O，长事务不随页面关闭而被取消。主机接线已有；真机长事务切页未专项测。
 - [ ] 精选升级遵守应用共同契约，许可证/依赖成本有记录；Release 命令和目视未证明项已交接。
 - [ ] 与 Phase 6.2 的设置路由、应用选择器数据、已有窗口列表接口稳定；文档与代码按主题提交。
 
 数据源不满足要求、事务恢复不可靠或元数据驱动了任意执行时停止上线；先保留可用的已安装/运行管理，不用“完成 UI”掩盖底层阻断。
-

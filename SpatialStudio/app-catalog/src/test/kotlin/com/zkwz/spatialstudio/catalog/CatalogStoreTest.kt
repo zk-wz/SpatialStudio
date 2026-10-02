@@ -29,11 +29,12 @@ class CatalogStoreTest {
     @Test
     fun `builtin terminal always present after refresh`() {
         val root = tmp.newFolder("rootfs")
+        val home = tmp.newFolder("home")
         File(root, "usr/bin").mkdirs()
         File(root, "usr/bin/foot").writeText("x")
         val store = CatalogStore(
             rootfsDir = { root },
-            homeDir = { tmp.newFolder("home") },
+            homeDir = { home },
             userConfigFile = { File(tmp.root, "user.json") },
         )
         val snap = store.refresh()
@@ -97,6 +98,7 @@ class CatalogStoreTest {
     @Test
     fun `explicit desktop declaration overrides shared input capability`() {
         val root = tmp.newFolder("rootfs-back-override")
+        val home = tmp.newFolder("home-back-override")
         File(root, "usr/share/applications").mkdirs()
         File(root, "usr/share/applications/browser.desktop").writeText(
             """
@@ -109,7 +111,7 @@ class CatalogStoreTest {
         )
         val store = CatalogStore(
             rootfsDir = { root },
-            homeDir = { tmp.newFolder("home-back-override") },
+            homeDir = { home },
             userConfigFile = { File(tmp.root, "user-back-override.json") },
             curatedJson = { """{"schemaVersion":2,"apps":[]}""" },
             inputCapabilitiesJson = {

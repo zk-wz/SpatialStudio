@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-09-12
+> 更新时间：2026-10-02
 
 > 本轮 Mesa 26.2.2 驱动更新及 Debug G3/G5 回归已完成；通用呈现重构另行推进。交接见
 > [视频与通用呈现性能 handoff](../handoff/phase6-video-performance-20260906.md)。
@@ -18,7 +18,7 @@
 > 48.60%→39.65%，仍未达标。混合负载结果另列，不能宣称核心优化完成。
 > 下一步对齐 Guest submit/fence-ready 与 Host L1 wait/upload/swap，定位剩余等待。
 
-- 当前阶段：**Phase 6.1 应用商店实施中**（S6：三款代表应用商店全旅程已证；头显/Release/smoke 未证）；Phase 6 通用呈现性能 Gate **仍未完成**。
+- 当前阶段：**Phase 6.1 应用商店实施中**（S6：三款代表应用商店全旅程与最终 Debug 真机完整 smoke 已证；头显/Release/事务故障注入未证）。2026-10-02 的 PICO OS 6.1 Emulator 默认 Debug smoke 与目录渲染只证明命令链；同日 PICO OS 6.2.0 Swan 已完成 G3/G5 全矩阵。Phase 6 通用呈现性能 Gate **仍未完成**。
 - Phase 6 仍开放：**Phase 6 通用呈现性能复核与 Host 视频剩余 Gate**。用户明确优先所有
   Linux 应用共享的优化，目标提高到 2560×1440@60 与放大窗口。当前通用 callback
   修正使同一 2100×1000@60 夹具的 Host 提交由 45.90 提升到 54.24 次/秒；L1
@@ -37,7 +37,7 @@
 
 ## 下一步
 
-- **Phase 6.1 S6 续**：头显目视、Release smoke、事务故障注入。证据见 `docs/research/device-validation-phase6.1.md`。
+- **Phase 6.1 S6 续**：优先补包事务故障注入与长事务切页/重建，再由用户完成头显目视和 Release smoke。证据见 `docs/research/device-validation-phase6.1.md`。
 0. **通用呈现优先**：callback/stride/suspended 已通过完整 Debug G3/G5 smoke；进一步定位
    提交队列、frame permission 与实际消费时序。EGL 时间戳探针能取得 queue/render/latch，
    但本次 PICO Surface 的 display-present 值为 INVALID，不能据扩展名宣称已获得
@@ -73,6 +73,20 @@
    实体点击，再在窗口保持 PICO 可见/聚焦时补最终 APK 的 1000×1500 reflow 与较长办公 soak。
 
 ## 近期决策
+
+- **PICO OS 6.2.0 最终 Debug 全矩阵通过（2026-10-02）**：最终 APK 在 Swan 增量安装，
+  未清数据；首次 GPU 供给的完整签名 rolling upgrade 用时 325.9 秒，暴露 smoke 只等待
+  180 秒后就与事务并发启动探针的假失败。Gate 现按产品 pacman + Mesa 解包预算等待最多
+  1800 秒的明确完成事件。供给完成后的全量复测 135.6 秒通过：Turnip/Zink L1、Mesa
+  26.2.2 身份、确定性像素、方向/resize、多顶层/parent/popup/subsurface、关闭升级和
+  3 次开闭循环全绿。干净 rootfs 修复后重放、头显目视、Release 与事务故障注入仍未证。
+
+- **guest-base 缓存绑定配方与 rootfs（2026-10-02）**：旧缓存只按文件存在复用，导致
+  配方已加入 `archlinux-appstream-data`、APK 却仍打入无 AppStream 的旧 overlay。现由
+  manifest 固定配方 SHA、rootfs 资产 SHA 和 overlay SHA，构建 Gate 校验必需包，默认
+  Debug smoke 校验 `extra.xml.gz`。PICO OS 6.1 Emulator 已完成最终 APK 安装、rootfs
+  恢复和应用中心卡片渲染；目标真机 `--full` 已由上项补齐，模拟器本身仍不提供头显或
+  Release 证据。
 
 - **Mesa 26.2.2 已部署（2026-09-06）**：保留 0001/0002 平台补丁，资产
   `03b54793…91fd3e`、供给修订 `gpu-rev-5-mesa-26.2.2`。Linux Debug 511 task

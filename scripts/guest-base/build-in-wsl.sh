@@ -45,6 +45,8 @@ if [[ -z "$zst" ]]; then
   echo "FATAL: rootfs asset missing under $ASSET_SRC (run scripts/fetch-rootfs-linux.sh)" >&2
   exit 2
 fi
+recipe_sha="$(sha256sum "$0" | awk '{print $1}')"
+rootfs_asset_sha="$(sha256sum "$zst" | awk '{print $1}')"
 
 echo "seeding pacman local db from $(basename "$zst")"
 # Only the ALPM local database: lets -S skip packages already in the tarball.
@@ -198,6 +200,8 @@ cat > "$CACHE/guest-base-manifest.json" <<EOF
 {
   "schemaVersion": 1,
   "revision": "guest-base-v1",
+  "recipeSha256": "$recipe_sha",
+  "rootfsAssetSha256": "$rootfs_asset_sha",
   "yayVersion": "$YAY_VER",
   "yayAlpmNeeded": "${yay_alpm:-}",
   "asset": "guest-base.tar.zst",

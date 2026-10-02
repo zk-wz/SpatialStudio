@@ -41,6 +41,8 @@
   `build-libmpv-android-linux.sh`，不依赖 Ubuntu 系统安装 autotools/ninja。
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、guest-base、PackageService 共用
   Arch pacman 数据库，禁止并发构建。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
+  guest-base 缓存身份必须同时绑定配方 SHA 与 rootfs 资产 SHA；APK 构建 Gate 和默认
+  Debug smoke 必须验证 AppStream 元数据，不能只因 foot/yay 存在就把旧 overlay 判为完整。
 
 ## 当前设备入口
 
@@ -54,6 +56,9 @@
   共用单 PICO container、popup、subsurface、close escalation 和开闭循环。
   GPU Gate 必须校验当前供给 marker 的修订/版本，并在每个探针本轮输出中匹配
   manifest 的 Mesa 精确版本及 Turnip/Zink 身份；历史 session 输出不能代替本轮证据。
+  新 rootfs 的完整签名 GPU 供给可能先执行 rolling upgrade；smoke 必须等待 product
+  pacman + Mesa 解包时限内的明确完成事件，禁止用几分钟的固定短超时造成事务仍在运行时
+  就启动探针的假失败与并发访问。
   异步 runtime/guest 启动必须走显式 Debug `RuntimeProbeService`，不得回退到 PICO OS 6.1
   会延迟的 manifest broadcast；同步故障注入仍可使用 debug receiver。
   安装后的前台启动必须显式启动 `LaunchActivity`；不得用 `monkey` 代替，因为 Swan

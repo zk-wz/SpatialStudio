@@ -88,7 +88,23 @@ for entry in \
     assets/xkb.tar.zst \
     assets/gpu-mesa.tar.zst \
     assets/guest-base.tar.zst \
+    assets/guest-base-manifest.json \
     assets/guest-bin/package-service; do
     [[ -n "${apk_entry_set[$entry]:-}" ]] || die "APK asset missing: $entry"
 done
+unzip -p "$apk" assets/guest-base-manifest.json | python3 -c '
+import json
+import sys
+
+manifest = json.load(sys.stdin)
+required = {"archlinux-appstream-data"}
+packages = set(manifest.get("packages", []))
+missing = sorted(required - packages)
+if missing:
+    raise SystemExit(f"guest-base manifest missing required packages: {missing}")
+for field in ("recipeSha256", "rootfsAssetSha256"):
+    value = manifest.get(field, "")
+    if len(value) != 64:
+        raise SystemExit(f"guest-base manifest missing valid {field}")
+'
 log "BUILD OK: $apk"

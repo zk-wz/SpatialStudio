@@ -357,11 +357,15 @@ def ensure_rootfs(adb: Adb, timeout: int = 300) -> str:
     overlay = adb.shell(
         f"run-as {PACKAGE} sh -c '"
         f"test -x files/linux/{version}/rootfs/usr/bin/foot -a "
-        f"-x files/linux/{version}/rootfs/usr/local/bin/yay && echo READY'",
+        f"-x files/linux/{version}/rootfs/usr/local/bin/yay -a "
+        f"-f files/linux/{version}/rootfs/usr/share/swcatalog/xml/extra.xml.gz "
+        f"&& echo READY'",
         check=False,
     )
     if "READY" not in overlay:
-        raise DeviceError("rootfs 已 READY，但 guest-base 的 foot/yay overlay 不完整")
+        raise DeviceError(
+            "rootfs 已 READY，但 guest-base 的 foot/yay/AppStream overlay 不完整"
+        )
     return version
 
 

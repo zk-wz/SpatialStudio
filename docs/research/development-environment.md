@@ -1,6 +1,6 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前基线：2026-09-02。WSL2 NAT/Linux Bash 是已验证的命令入口，APK、驱动和
+> 当前基线：2026-10-02。WSL2 NAT/Linux Bash 是已验证的命令入口，APK、驱动和
 > guest 资产统一由项目内 Linux 工具链生成。
 
 ## 1. 当前结论
@@ -182,6 +182,24 @@ Get-NetFirewallRule -Name $ruleName | Get-NetFirewallAddressFilter
 子网变化后重新执行以上幂等命令即可替换旧规则。回滚使用
 `Remove-NetFirewallRule -Name 'SpatialStudio-ADB-from-WSL-NAT'`。规则只解决 Windows
 防火墙边界；`adb.exe` 是否正确监听仍由 `./scripts/adb-linux.sh devices -l` 验证。
+
+### PICO OS 6.1 Emulator
+
+PICO 官方把当前 Emulator 描述为 Android AVD，可使用普通 ADB 安装和启动应用；它适合
+验证命令链和基础界面，但不能替代头显上的空间交互、光学观感与性能验证。官方入口见
+[PICO Emulator Guide](https://developer.picoxr.com/document/pico-cli/emulator-guide/)；本轮核对的
+[PICO Spatial 官方语料](https://developer.picoxr.com/llmstxt/document/spatial/en/llms.txt)
+版本为 PICO OS 6.1。
+
+2026-10-02 在 Windows 已启动的 PICO OS 6.1 AVD 上，WSL 的 Windows ADB bridge 可发现并
+连接模拟器。RootAVD 会让 `adbd` 以 `root` / `u:r:su:s0` 运行，此状态下 PackageManager
+Binder 调用在该镜像返回 `EPERM`，表现为 `cmd: Failure calling service package`；先从 WSL
+执行 `./scripts/adb-linux.sh unroot`，等待 adbd 以 `shell` / `u:r:shell:s0` 重启后，正式
+install/smoke 入口即可正常工作。该结论仅针对本轮 AVD/RootAVD 组合，不外推到 Swan 真机。
+
+最终 Debug APK 已完成安装和默认 smoke，离线 rootfs/AppStream 与应用中心卡片可见；完整
+GPU/窗口矩阵未跑，因为 AVD 不能提供项目要求的 Turnip/KGSL 真机证据。详细失败、修复和
+产物 hash 见 `device-validation-phase6.1.md` §J。
 
 ## 7. Release 与真机边界
 

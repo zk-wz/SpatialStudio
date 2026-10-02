@@ -40,6 +40,11 @@ from lib.device_common import (
 ACTION = "com.zkwz.spatialstudio.action."
 SERVICE_ACTION = ACTION + "service."
 RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
+# A fresh GPU provision can run a signed rolling upgrade before extracting the
+# private Mesa prefix.  The product allows up to 15 minutes for pacman and a
+# further 10 minutes for extraction, so the device Gate must not report a
+# failure while that transaction is still running.
+GPU_PROVISION_TIMEOUT_SECONDS = 1_800
 # Full-frame hashes from 2026-08 assumed opaque corners. Content rounded
 # corners now punch pixel_00 to transparent, so G3 asserts the interior
 # solid and the orient Gate freezes the post-cutout hash.
@@ -261,7 +266,11 @@ class Gate:
         if provision_rev not in marker:
             self.kotlin.reset()
             self.broadcast("GPU_PROVISION")
-            provisioned = self.wait_delta(self.kotlin, r'"target":"gpu-provision"', 180)
+            provisioned = self.wait_delta(
+                self.kotlin,
+                r'"target":"gpu-provision"',
+                GPU_PROVISION_TIMEOUT_SECONDS,
+            )
             self.report.note(f"GPU provision：需要 {provision_rev}")
         else:
             provisioned = marker
@@ -544,6 +553,7 @@ def main() -> int:
             version = ensure_rootfs(adb)
             klog = kotlin_log(adb)
             report.item("rootfs READY", '"state":"READY"' in klog)
+            report.item("guest-base AppStream 元数据存在", True)
             report.item("设备侧未运行 pacman -Syu", "pacman -Syu" not in klog)
             report.note(f"rootfs/overlay 版本：{version}")
             if args.full:
