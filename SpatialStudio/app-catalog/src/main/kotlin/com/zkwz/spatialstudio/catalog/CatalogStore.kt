@@ -39,6 +39,15 @@ class CatalogStore(
     private val storeState = MutableStateFlow(StoreCatalogSnapshot.EMPTY)
     val store: StateFlow<StoreCatalogSnapshot> = storeState.asStateFlow()
 
+    /** Refresh on an IO dispatcher; never resolve a card through appId aliases. */
+    @Synchronized
+    fun resolveInstalledLauncher(selection: StoreItemSnapshot): AppEntry? {
+        if (!selection.installed || !selection.launchable || selection.action != StoreAction.OPEN) return null
+        val current = refresh()
+        return StoreLaunchResolver.resolve(selection, storeState.value, current)
+    }
+
+    @Synchronized
     fun refresh(): CatalogSnapshot {
         val builtin = listOf(builtinTerminal())
         val curated = loadCurated()

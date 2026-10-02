@@ -204,6 +204,39 @@ class StoreMergerTest {
         assertEquals(StoreCategory.OTHER, StoreCategory.map(listOf("Network", "WebBrowser")))
     }
 
+    @Test
+    fun `discover open uses installed alternative rather than missing first desktop`() {
+        val component = parseFixture().first { it.componentId == "org.xfce.mousepad" }
+            .copy(launchableDesktopIds = linkedSetOf("missing.desktop", "second.desktop"))
+        val entry = launcher("shared", "second.desktop", "Second")
+        val store = StoreMerger.merge(listOf(component), loadArmNames(), listOf(entry),
+            emptyList(), "zh_CN", generation)
+        val card = store.discover.single()
+        assertEquals("second.desktop", card.desktopId)
+        assertEquals(entry, StoreLaunchResolver.resolve(card, store, CatalogSnapshot(listOf(entry), emptyList(), 1)))
+    }
+
+    @Test
+    fun `exact desktop wins over earlier app id alias and absent entry never falls back`() {
+        val first = launcher("shared", "first.desktop", "First")
+        val second = launcher("shared", "second.desktop", "Second")
+        val entries = listOf(first, second)
+        val store = StoreMerger.merge(emptyList(), emptySet(), entries, emptyList(), "zh_CN", generation)
+        val card = store.installed.single { it.desktopId == second.desktopId }
+        val catalog = CatalogSnapshot(entries, emptyList(), 1)
+        assertEquals(second, StoreLaunchResolver.resolve(card, store, catalog))
+        assertNull(StoreLaunchResolver.resolve(card, store, catalog.copy(installed = listOf(first), discover = listOf(second))))
+        assertNull(StoreLaunchResolver.resolve(card, store, catalog.copy(installed = entries + second)))
+        assertNull(StoreLaunchResolver.resolve(card, store, catalog.copy(installed = listOf(first, second.copy(hidden = true)))))
+        assertNull(StoreLaunchResolver.resolve(card.copy(action = StoreAction.INSTALL), store, catalog))
+        assertNull(StoreLaunchResolver.resolve(card, store.copy(installed = store.installed.map {
+            if (it.id == card.id) it.copy(launchable = false, action = StoreAction.NONE) else it
+        }), catalog))
+        assertNull(StoreLaunchResolver.resolve(card, store.copy(installed = store.installed.map {
+            if (it.id == card.id) it.copy(desktopId = "replacement.desktop") else it
+        }), catalog))
+    }
+
     private fun parseFixture(): List<StoreComponent> {
         val dest = tmp.newFile("extra-fixture.xml.gz")
         javaClass.classLoader.getResourceAsStream("appstream/extra-fixture.xml.gz")!!.use { input ->

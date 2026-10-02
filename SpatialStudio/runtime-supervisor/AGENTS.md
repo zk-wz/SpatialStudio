@@ -2,7 +2,7 @@
 ## 责任
 单一 PRoot 会话：状态机、spawn（argv 数组，绝不 sh -c）、控制 socket 客户端连接、guest 注册表、
 命令启停（LaunchOutcome，`launchCommand(argv, env, timeoutMs=60_000)`，**超时不杀进程
-也不删 pending 条目**——TimedOut 即"仍在运行"，pending 保留到 Exit 消息，`stopLaunch`
+也不删 pending 条目**——TimedOut 仅表示等待 Exit 超时，不证明已 Started/exec 成功或仍存活，pending 保留到 Exit 消息，`stopLaunch`
 对长驻 launch 才有效（4.2 轮真实缺陷：超时删 pending 曾致升级 TERM 永远空转））、
 `stopLaunch(launchId)`（kill 消息，幂等，返回是否已发出）、有界停止（shutdown→10s→强杀）、输出有界
 轮转、强停恢复；`GuestProvisioner`（**离线** `/usr/bin/foot` 即 Ready，禁止设备侧 `pacman -Syu`/`pacman -S foot`；
@@ -71,3 +71,10 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
 ## 测试
 JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时显式运行
 `scripts/smoke-device-linux.sh --full`，默认 smoke 不创建窗口。
+
+- 普通应用提供 launchTerminalResult/launchAppResult 保留 LaunchOutcome；零退出码不证明窗口或单实例复用，TimedOut 不证明 Started。旧 LaunchId? 适配入口仅兼容现有调用，不得拿非空值通过窗口 Gate；协程取消必须继续传播。
+
+- guest 注册表只接收本 session 已登记请求的 Started；相同 id/pid 重复幂等，未知请求、
+  非正 PID、同 id 改 PID、活跃 PID 争用不得污染 guests。Exit 已登记 PID 必须一致，
+  未 Started 的 pid=0 前置失败可收敛，重复/未知 Exit 不生成成功事件。写失败与 session
+  关闭清登记；等待超时不清登记。该表不是子进程或 Wayland 连接生命周期证明。

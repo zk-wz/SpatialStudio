@@ -5,6 +5,8 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.LaunchId
+import kotlinx.coroutines.CancellationException
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -59,15 +61,22 @@ class GuestAppLauncher(
     )
 
     /** Launches a new foot window. Always a fresh launchId. */
-    suspend fun launchTerminal(): LaunchId? {
+    suspend fun launchTerminal(): LaunchId? =
+        (launchTerminalResult() as? LaunchOutcome.TimedOut)?.launchId
+
+    /** Preserves the exit/unknown result; no result here proves a Wayland window. */
+    suspend fun launchTerminalResult(): LaunchOutcome {
         return launchUserApplication(
             argv = listOf("/usr/bin/foot", "--app-id=com.zkwz.spatialstudio.terminal"),
         )
     }
 
     /** Launch a catalog entry as uid 1000. XWayland-required entries are refused. */
-    suspend fun launchApp(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchId? {
-        if (argv.isEmpty()) return null
+    suspend fun launchApp(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchId? =
+        (launchAppResult(argv, extraEnv) as? LaunchOutcome.TimedOut)?.launchId
+
+    suspend fun launchAppResult(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchOutcome {
+        if (argv.isEmpty()) return LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "empty argv")
         return launchUserApplication(
             argv = argv,
             extraEnv = extraEnv,
@@ -111,7 +120,7 @@ class GuestAppLauncher(
     private suspend fun launchUserApplication(
         argv: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
-    ): LaunchId? {
+    ): LaunchOutcome {
         return launchAfterAudioStartAttempt(
             ensureAudio = ::ensureAudioSidecar,
             onAudioUnavailable = {
@@ -127,7 +136,7 @@ class GuestAppLauncher(
                 )
             },
             launch = {
-                launchArgv(
+                launchArgvResult(
                     argv = argv,
                     env = waylandEnv + extraEnv,
                     uid = GuestIdentity.USER_UID,
@@ -154,40 +163,24 @@ class GuestAppLauncher(
     }
 
     private suspend fun launchArgv(
-        argv: List<String>,
-        env: Map<String, String>,
-        uid: Int?,
-        gid: Int?,
-    ): LaunchId? {
-        return try {
-            val outcome = supervisor.launchCommand(
-                argv = argv,
-                env = env,
-                uid = uid,
-                gid = gid,
-                timeoutMs = 3_000,
-            )
-            when (outcome) {
-                is LaunchOutcome.TimedOut -> {
-                    StructuredLog.event(
-                        LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
-                        result = "ok", fields = mapOf("argv0" to (argv.firstOrNull() ?: "")),
-                    )
-                    outcome.launchId
-                }
-                else -> {
-                    StructuredLog.event(
-                        LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
-                        result = "error",
-                        errorCode = com.zkwz.spatialstudio.runtime.api.ErrorCode.GUEST_CMD_LAUNCH_FAILED,
-                        fields = mapOf("outcome" to outcome.javaClass.simpleName, "argv0" to (argv.firstOrNull() ?: "")),
-                    )
-                    null
-                }
+        argv: List<String>, env: Map<String, String>, uid: Int?, gid: Int?,
+    ): LaunchId? = (launchArgvResult(argv, env, uid, gid) as? LaunchOutcome.TimedOut)?.launchId
+
+    private suspend fun launchArgvResult(
+        argv: List<String>, env: Map<String, String>, uid: Int?, gid: Int?,
+    ): LaunchOutcome = preserveLaunchOutcome {
+        supervisor.launchCommand(argv = argv, env = env, uid = uid, gid = gid, timeoutMs = 3_000)
+            .also { outcome ->
+                val failed = outcome !is LaunchOutcome.TimedOut &&
+                    !(outcome is LaunchOutcome.Completed && outcome.exit.exitCode == 0 && outcome.exit.signal == null)
+                StructuredLog.event(
+                    if (failed) LogLevel.ERROR else LogLevel.INFO,
+                    Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                    result = if (failed) "error" else if (outcome is LaunchOutcome.TimedOut) "pending" else "exited",
+                    errorCode = if (failed) ErrorCode.GUEST_CMD_LAUNCH_FAILED else null,
+                    fields = mapOf("outcome" to outcome.javaClass.simpleName, "argv0" to (argv.firstOrNull() ?: "")),
+                )
             }
-        } catch (e: Exception) {
-            null
-        }
     }
 
     /** Escalated kill for the running terminal launch. */
@@ -285,8 +278,14 @@ class GuestAppLauncher(
 internal suspend fun <T> launchAfterAudioStartAttempt(
     ensureAudio: suspend () -> Boolean,
     onAudioUnavailable: () -> Unit = {},
-    launch: suspend () -> T?,
-): T? {
+    launch: suspend () -> T,
+): T {
     if (!ensureAudio()) onAudioUnavailable()
     return launch()
 }
+
+/** Cancellation belongs to the caller, never to the launch failure UI. */
+internal suspend fun preserveLaunchOutcome(launch: suspend () -> LaunchOutcome): LaunchOutcome =
+    try { launch() }
+    catch (e: CancellationException) { throw e }
+    catch (_: Exception) { LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "launch unavailable") }

@@ -39,21 +39,21 @@ import com.zkwz.spatialstudio.content.store.StoreDetailPage
 import com.zkwz.spatialstudio.content.store.StoreTxBar
 import com.zkwz.spatialstudio.content.store.UpdatesPage
 import com.zkwz.spatialstudio.platform.AppGraph
+import com.zkwz.spatialstudio.windowhost.WindowContentSource
 import com.zkwz.spatialstudio.windowhost.WindowState
 
-private enum class StorePage { DISCOVER, INSTALLED, RUNNING, UPDATES, SETTINGS }
-
 @Composable
-fun AppCenter(graph: AppGraph) {
+fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator = rememberAppCenterNavigator()) {
     PicoTheme {
-        var page by rememberSaveable { mutableStateOf(StorePage.DISCOVER) }
+        val route = navigator.route
+        val page = route.page
         var verifiedOnly by rememberSaveable { mutableStateOf(true) }
         var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
         var discoverQuery by rememberSaveable { mutableStateOf("") }
         var installedQuery by rememberSaveable { mutableStateOf("") }
-        var detailId by rememberSaveable { mutableStateOf<String?>(null) }
         val store by graph.catalog.store.collectAsState()
         val tx by graph.storeController.tx.collectAsState()
+        val launchFeedback by graph.storeController.launchFeedback.collectAsState()
         val windows by graph.windowHost.registry.windows.collectAsState()
         val rootfsSnap by graph.rootfsManager.snapshot.collectAsState()
         val controller = graph.storeController
@@ -64,12 +64,12 @@ fun AppCenter(graph: AppGraph) {
             controller.refreshCatalog()
         }
 
-        val detail: StoreItemSnapshot? = detailId?.let { id ->
+        val detail: StoreItemSnapshot? = route.detailId?.takeUnless { route.settingsOpen }?.let { id ->
             (store.discover + store.installed).firstOrNull { it.id == id }
         }
         val runningCounts = remember(windows) {
             windows.values
-                .filter { it.state != WindowState.CLOSED }
+                .filter { it.contentSource == WindowContentSource.LINUX && it.state != WindowState.CLOSED }
                 .groupingBy { it.appId.orEmpty() }
                 .eachCount()
                 .filterKeys { it.isNotEmpty() }
@@ -88,36 +88,35 @@ fun AppCenter(graph: AppGraph) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     NavButton("发现", page == StorePage.DISCOVER) {
-                        detailId = null
-                        page = StorePage.DISCOVER
+                        navigator.select(StorePage.DISCOVER)
                     }
                     NavButton("已安装", page == StorePage.INSTALLED) {
-                        detailId = null
-                        page = StorePage.INSTALLED
+                        navigator.select(StorePage.INSTALLED)
                     }
                     NavButton("运行中", page == StorePage.RUNNING) {
-                        detailId = null
-                        page = StorePage.RUNNING
+                        navigator.select(StorePage.RUNNING)
                     }
                     NavButton("下载与更新", page == StorePage.UPDATES) {
-                        detailId = null
-                        page = StorePage.UPDATES
+                        navigator.select(StorePage.UPDATES)
                     }
                 }
-                Button(onClick = {
-                    detailId = null
-                    page = StorePage.SETTINGS
-                }) { Text(if (page == StorePage.SETTINGS) "> 设置" else "设置") }
+                Button(onClick = navigator::openSettings) { Text(if (page == StorePage.SETTINGS) "> 设置" else "设置") }
             }
             Spacer(Modifier.height(8.dp))
             Text(pageTitle(page, detail != null), fontSize = 26.sp, fontWeight = FontWeight.Bold)
             if (page == StorePage.DISCOVER && detail == null) {
                 Text("为你的工作空间添加应用", fontSize = 14.sp, color = StoreCaption)
             }
+            launchFeedback?.let { feedback ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(feedback.message, modifier = Modifier.weight(1f), fontSize = 14.sp)
+                    Button(onClick = { controller.dismissLaunchFeedback(feedback.request) }) { Text("收起启动提示") }
+                }
+            }
             Spacer(Modifier.height(12.dp))
             Column(Modifier.weight(1f).fillMaxWidth().fillMaxHeight()) {
                 if (detail != null) {
-                    StoreDetailPage(detail, controller, tx) { detailId = null }
+                    StoreDetailPage(detail, controller, tx, navigator::back)
                 } else {
                     when (page) {
                         StorePage.DISCOVER -> DiscoverPage(
@@ -129,7 +128,7 @@ fun AppCenter(graph: AppGraph) {
                             onCategoryChange = { category = it },
                             query = discoverQuery,
                             onQueryChange = { discoverQuery = it },
-                            onOpenDetail = { detailId = it.id },
+                            onOpenDetail = { navigator.showDetail(it.id) },
                             gridState = discoverGridState,
                         )
                         StorePage.INSTALLED -> InstalledPage(
@@ -138,7 +137,7 @@ fun AppCenter(graph: AppGraph) {
                             query = installedQuery,
                             onQueryChange = { installedQuery = it },
                             runningCounts = runningCounts,
-                            onOpenDetail = { detailId = it.id },
+                            onOpenDetail = { navigator.showDetail(it.id) },
                             gridState = installedGridState,
                         )
                         StorePage.RUNNING -> RunningPage(
@@ -147,7 +146,11 @@ fun AppCenter(graph: AppGraph) {
                             installed = store.installed,
                         )
                         StorePage.UPDATES -> UpdatesPage(controller, tx)
-                        StorePage.SETTINGS -> LinuxRuntimePage(graph)
+                        StorePage.SETTINGS -> {
+                            Button(onClick = navigator::back) { Text("返回应用中心") }
+                            Spacer(Modifier.height(8.dp))
+                            LinuxRuntimePage(graph)
+                        }
                     }
                 }
             }

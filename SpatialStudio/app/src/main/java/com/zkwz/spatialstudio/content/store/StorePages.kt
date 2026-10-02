@@ -1,6 +1,8 @@
 package com.zkwz.spatialstudio.content.store
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,7 +34,6 @@ import com.zkwz.spatialstudio.catalog.StoreQuery
 import com.zkwz.spatialstudio.catalog.ValidationStatus
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.WindowRecord
-import com.zkwz.spatialstudio.windowhost.WindowState
 import kotlinx.coroutines.delay
 
 @Composable
@@ -227,30 +228,25 @@ fun RunningPage(
     windows: Collection<WindowRecord>,
     installed: List<StoreItemSnapshot>,
 ) {
-    val active = windows.filter { it.state != WindowState.CLOSED }
-    Column(Modifier.fillMaxSize()) {
-        if (active.isEmpty()) {
-            Text("没有运行中的窗口", fontSize = 16.sp, color = StoreCaption)
-            return@Column
-        }
-        for (record in active.sortedBy { it.windowId.raw }) {
-            val name = installed.firstOrNull { it.appId == record.appId }?.name
-                ?: record.title
-                ?: record.appId
-                ?: record.containerName
+    val active = remember(windows, installed) { runningWindowItems(windows, installed) }
+    if (active.isEmpty()) {
+        Text("没有运行中的窗口", fontSize = 16.sp, color = StoreCaption)
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(active, key = { it.windowId.raw }) { item ->
             Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(record.title ?: "Linux 窗口", fontSize = 14.sp, color = StoreCaption)
+                    Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(item.description, fontSize = 14.sp, color = StoreCaption)
                 }
-                Button(onClick = { runCatching { graph.windowHost.closeWindow(record.windowId) } }) {
-                    Text("关闭")
-                }
+                Button(
+                    enabled = item.canClose,
+                    onClick = { runCatching { graph.windowHost.closeWindow(item.windowId) } },
+                ) { Text("关闭") }
             }
         }
     }

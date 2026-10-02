@@ -6,10 +6,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
+enum class WindowContentSource { LINUX, HOST_MEDIA }
+
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }
 
 data class WindowRecord(
     val windowId: WindowId,
+    val contentSource: WindowContentSource,
     val containerName: String,
     val tag: String,
     val parentId: String,
@@ -35,20 +38,24 @@ class WindowContainerRegistry {
 
     fun onOpenRequested(
         windowId: WindowId,
+        contentSource: WindowContentSource,
         containerName: String,
         tag: String,
         parentId: String,
         expectedPx: IntSize? = null,
+        title: String? = null,
         backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
                 windowId,
+                contentSource,
                 containerName,
                 tag,
                 parentId,
                 WindowState.OPENING,
                 expectedPx,
+                title = title,
                 backPolicy = backPolicy,
             ))
         }
@@ -66,6 +73,15 @@ class WindowContainerRegistry {
         _windows.update { m ->
             val r = m[windowId] ?: return@update m
             m + (windowId to r.copy(state = WindowState.CLOSING))
+        }
+    }
+
+    /** A synchronous SDK close failure must leave a surviving window retryable. */
+    fun onCloseFailed(windowId: WindowId, previousState: WindowState) {
+        if (previousState != WindowState.OPEN && previousState != WindowState.OPENING) return
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.state == WindowState.CLOSING) m + (windowId to r.copy(state = previousState)) else m
         }
     }
 

@@ -1,6 +1,5 @@
 package com.zkwz.spatialstudio.content.store
 
-import com.zkwz.spatialstudio.catalog.AppEntry
 import com.zkwz.spatialstudio.catalog.AppSource
 import com.zkwz.spatialstudio.catalog.CatalogStore
 import com.zkwz.spatialstudio.catalog.ChromiumLaunch
@@ -18,6 +17,8 @@ import com.zkwz.spatialstudio.supervisor.GuestAppLauncher
 import com.zkwz.spatialstudio.supervisor.GuestProvisioner
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import java.io.File
+import com.zkwz.spatialstudio.supervisor.SessionState
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +91,9 @@ class StoreController(
         },
     )
     val tx: StateFlow<StoreTxState> = transactions.tx
+    private val launches = StoreLaunches(scope)
+    val launchFeedback = launches.feedback
+    fun dismissLaunchFeedback(request: Long) = launches.dismiss(request)
 
     fun refreshCatalog() {
         scope.launch {
@@ -99,9 +103,8 @@ class StoreController(
         }
     }
 
-    fun open(item: StoreItemSnapshot) {
-        scope.launch { openSuspend(item) }
-    }
+    fun open(item: StoreItemSnapshot): Deferred<StoreLaunchResult> =
+        launches.submit { openSuspend(item) }
 
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
@@ -168,33 +171,28 @@ class StoreController(
         transactions.plan(kind, item, op)
     }
 
-    private suspend fun openSuspend(item: StoreItemSnapshot) {
-        val entry = launcherFor(item)
-        if (entry == null) {
-            transactions.reject(StoreTxState.Kind.NONE, item, "安装完成，未找到可启动入口")
-            return
-        }
-        compositor.start()
-        supervisor.startSession()
-        if (!provisioner.ensureProvisioned()) return
-        provisioner.ensureKeyringReady()
-        if (entry.source == AppSource.BUILTIN) {
-            launcher.launchTerminal()
-            provisioner.ensureGpuProvisioned()
-            return
-        }
-        if (!provisioner.ensureGpuProvisioned()) return
-        launcher.launchApp(
-            ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()),
-            entry.env,
+    private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
+        val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
+            ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
+        val builtin = entry.source == AppSource.BUILTIN
+        val result = prepareStoreLaunch(
+            builtin = builtin,
+            session = {
+                compositor.start()
+                supervisor.state.value == SessionState.RUNNING || supervisor.startSession() ||
+                    supervisor.state.value == SessionState.RUNNING
+            },
+            provision = provisioner::ensureProvisioned,
+            keyring = provisioner::ensureKeyringReady,
+            gpu = provisioner::ensureGpuProvisioned,
+            launch = {
+                if (builtin) launcher.launchTerminalResult()
+                else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env)
+            },
         )
-    }
-
-    private fun launcherFor(item: StoreItemSnapshot): AppEntry? {
-        val snap = catalog.snapshot
-        return (snap.installed + snap.discover).firstOrNull { entry ->
-            entry.desktopId == item.desktopId || entry.appId == item.appId
-        }
+        // Background GPU preparation must not delay delivery of the L0 terminal result.
+        if (builtin && result is StoreLaunchResult.Command) scope.launch { provisioner.ensureGpuProvisioned() }
+        return result
     }
 
     private suspend fun ensurePackageReady(): Boolean {

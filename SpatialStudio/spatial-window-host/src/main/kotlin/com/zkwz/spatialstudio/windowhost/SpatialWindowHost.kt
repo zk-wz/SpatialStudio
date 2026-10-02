@@ -62,6 +62,7 @@ class SpatialWindowHost(
         val tag = containerTag(sessionId.raw, windowId.raw)
         registry.onOpenRequested(
             windowId,
+            WindowContentSource.LINUX,
             spec.containerName,
             tag,
             parentId,
@@ -173,7 +174,10 @@ class SpatialWindowHost(
         val edgePx = childWindowFrameConfig.edgePx(spatialDensity)
         val contentCornerRadiusPx = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
         val contentSize = expectedPx(spec.widthDp, spec.heightDp, spatialDensity)
-        registry.onOpenRequested(windowId, spec.containerName, tag, PARENT_ID_MAIN)
+        registry.onOpenRequested(
+            windowId, WindowContentSource.HOST_MEDIA, spec.containerName, tag, PARENT_ID_MAIN,
+            title = title.take(160),
+        )
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
             putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
@@ -299,6 +303,7 @@ class SpatialWindowHost(
                     fields = mapOf("container" to record.containerName),
                 )
             } catch (e: Throwable) {
+                registry.onCloseFailed(windowId, record.state)
                 StructuredLog.event(
                     LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_CLOSE_REQUEST,
                     windowId = windowId.raw, result = "error", errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,

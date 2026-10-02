@@ -29,3 +29,7 @@
   `pico-system`。禁止根据标题、画面变化或超时猜测；`history-alt-left` 与
   `history-browser-back` 是通用能力值，不得在 Host 写应用名特判。
 - 恶意 Exec / 路径穿越 / 超长字段必须硬拒绝（错误码 7101/7102）
+
+- 商店启动必须经 resolveInstalledLauncher，在 IO dispatcher 刷新并使用同一锁内的目录
+  快照核对卡片身份、可启动策略与精确 desktopId；禁止 appId 兜底或从 discover 取 argv。
+  发现卡片的 OPEN 必须指向实际匹配的已安装 desktop；入口失效/歧义返回不可用。

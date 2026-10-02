@@ -111,7 +111,7 @@ object StoreMerger {
             id = discoverId(component),
             componentId = component.componentId,
             appId = if (identityFromCurated) curated!!.appId else component.componentId.removeSuffix(".desktop"),
-            desktopId = if (identityFromCurated) curated!!.desktopId else desktopId,
+            desktopId = launcher?.desktopId ?: if (identityFromCurated) curated!!.desktopId else desktopId,
             packageNames = component.packageNames,
             name = component.names.resolve(locale).ifEmpty { component.componentId },
             summary = component.summaries.resolve(locale),

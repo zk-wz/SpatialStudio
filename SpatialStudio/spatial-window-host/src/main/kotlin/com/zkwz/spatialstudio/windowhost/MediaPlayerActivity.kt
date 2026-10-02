@@ -110,11 +110,17 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         }
         val rawWindowId = data.getString(BUNDLE_KEY_WINDOW_ID)
         val relativePath = data.getString(BUNDLE_KEY_MEDIA_PATH)
-        if (rawWindowId.isNullOrBlank() || relativePath.isNullOrBlank()) {
+        if (rawWindowId.isNullOrBlank()) {
             finish()
             return
         }
         val id = WindowId(rawWindowId)
+        // Retain ownership before validation: rejected sources must also retire their registry row.
+        windowId = id
+        if (relativePath.isNullOrBlank()) {
+            finish()
+            return
+        }
         val homeRoot = File(filesDir, "linux/home").canonicalFile
         val candidate = File(filesDir, relativePath).canonicalFile
         if (!candidate.toPath().startsWith(homeRoot.toPath()) || !MediaLibrary.isSupportedFile(candidate)) {
@@ -130,7 +136,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             return
         }
 
-        windowId = id
         transparentEdgePx = data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0).coerceAtLeast(0)
         contentCornerRadiusPx = data.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0).coerceAtLeast(0)
         sourceFile = candidate

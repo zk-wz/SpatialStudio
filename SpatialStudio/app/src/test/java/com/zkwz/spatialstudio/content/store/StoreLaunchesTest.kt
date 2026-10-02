@@ -1,0 +1,101 @@
+package com.zkwz.spatialstudio.content.store
+
+import com.zkwz.spatialstudio.runtime.api.LaunchId
+import com.zkwz.spatialstudio.runtime.api.SessionCtlMessage
+import com.zkwz.spatialstudio.supervisor.LaunchOutcome
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.runCurrent
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+class StoreLaunchesTest {
+    @Test fun lateResultDoesNotReplaceNewClickOrLoseEitherIdentity() = runTest {
+        val launches = StoreLaunches(this)
+        val first = CompletableDeferred<StoreLaunchResult>()
+        val a = launches.submit { first.await() }
+        val bResult = StoreLaunchResult.Command(LaunchOutcome.TimedOut(LaunchId("launch-b")))
+        val b = launches.submit { bResult }
+        runCurrent()
+        val feedback = launches.feedback.value
+        val aResult = StoreLaunchResult.Command(LaunchOutcome.TimedOut(LaunchId("launch-a")))
+        first.complete(aResult)
+        assertEquals(aResult, a.await())
+        assertEquals(bResult, b.await())
+        assertEquals(feedback, launches.feedback.value)
+        launches.dismiss(feedback!!.request - 1)
+        assertEquals(feedback, launches.feedback.value)
+        launches.dismiss(feedback.request)
+        assertNull(launches.feedback.value)
+    }
+
+    @Test fun dismissWhilePreparingDoesNotResurrectFeedback() = runTest {
+        val launches = StoreLaunches(this)
+        val done = CompletableDeferred<StoreLaunchResult>()
+        val result = launches.submit { done.await() }
+        launches.dismiss(launches.feedback.value!!.request)
+        done.complete(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.GPU))
+        assertEquals(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.GPU), result.await())
+        assertNull(launches.feedback.value)
+    }
+
+    @Test fun failuresAreGenericAndCancellationPropagates() = runTest {
+        val launches = StoreLaunches(this)
+        val failed = launches.submit { error("private path and arbitrary content") }.await()
+        assertEquals(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.UNAVAILABLE), failed)
+        assertFalse(launches.feedback.value!!.message.contains("private"))
+        val cancelled = launches.submit { throw CancellationException("stop") }
+        runCurrent()
+        assertTrue(cancelled.isCancelled)
+        assertNull(launches.feedback.value)
+    }
+
+    @Test fun cancellationBeforeDispatchClearsOnlyOwnedFeedback() = runTest {
+        val launches = StoreLaunches(this)
+        val first = launches.submit { fail("must not run"); StoreLaunchResult.Command(LaunchOutcome.NotRunning) }
+        first.cancel()
+        runCurrent()
+        assertNull(launches.feedback.value)
+        val old = launches.submit { CompletableDeferred<StoreLaunchResult>().await() }
+        val latest = launches.submit { StoreLaunchResult.Command(LaunchOutcome.NotRunning) }
+        old.cancel()
+        latest.await()
+        assertNotNull(launches.feedback.value)
+    }
+
+    @Test fun failedPreparationNeverLaunchesAndStopsAtItsStage() = runTest {
+        for (stage in listOf("session", "provision", "keyring", "gpu")) {
+            val calls = mutableListOf<String>()
+            suspend fun check(name: String): Boolean { calls += name; return name != stage }
+            val result = prepareStoreLaunch(false, { check("session") }, { check("provision") },
+                { check("keyring") }, { check("gpu") }, { fail("must not launch"); LaunchOutcome.NotRunning })
+            assertEquals(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.valueOf(stage.uppercase())), result)
+            assertEquals(stage, calls.last())
+        }
+    }
+
+    @Test fun offlineTerminalIgnoresKeyringFailureAndDoesNotAwaitGpu() = runTest {
+        val command = LaunchOutcome.TimedOut(LaunchId("launch-terminal"))
+        val result = prepareStoreLaunch(true, { true }, { true }, { false },
+            { fail("terminal must not await GPU"); false }, { command })
+        assertEquals(StoreLaunchResult.Command(command), result)
+    }
+
+    @Test fun commandResultsPreserveUnknownExitAndSessionCloseWithoutClaimingWindowSuccess() = runTest {
+        val outcomes = listOf(
+            LaunchOutcome.TimedOut(LaunchId("launch-unknown")),
+            LaunchOutcome.Completed(SessionCtlMessage.Exit(6, "launch-reused-or-exited", 4, 0, null)),
+            LaunchOutcome.Completed(SessionCtlMessage.Exit(6, "launch-failed", 5, 127, null)),
+            LaunchOutcome.SessionClosed(LaunchId("launch-closed")),
+        )
+        for (outcome in outcomes) {
+            val result = prepareStoreLaunch(false, { true }, { true }, { true }, { true }, { outcome })
+            assertEquals(StoreLaunchResult.Command(outcome), result)
+            assertFalse(result.message().contains("成功"))
+        }
+        assertTrue(StoreLaunchResult.Command(outcomes[1]).message().contains("确认窗口"))
+        assertTrue(StoreLaunchResult.Command(outcomes[2]).message().contains("异常退出"))
+    }
+}

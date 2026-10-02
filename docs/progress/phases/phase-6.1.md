@@ -355,6 +355,6 @@ bash scripts/smoke-device-linux.sh --configuration Release
 - [x] 三款代表应用商店全旅程（安装→打开→关闭→卸载）和最终 Debug 完整 G3/G5 smoke 已在真机跑通。事务故障注入、头显目视未证。
 - [ ] 图标/元数据资源有界，主线程无 I/O，长事务不随页面关闭而被取消。事务在 Application scope，页签/筛选/查询/详情使用 `rememberSaveable`；真实长事务切页/Activity 重建仍未专项测。
 - [ ] 精选升级遵守应用共同契约，许可证/依赖成本有记录；Release 命令和目视未证明项已交接。
-- [ ] 与 Phase 6.2 的设置路由、应用选择器数据、已有窗口列表接口稳定；文档与代码按主题提交。
+- [ ] 与 Phase 6.2 的设置路由、应用选择器数据、已有窗口列表接口稳定；文档与代码按主题提交。§AG/§AH 已审核并修复 StoreController 入口 OR 首项匹配；目录 48 项与指定模拟器已装 APK smoke 15.1 秒通过，§AI 已补明确窗口来源/生命周期投影与媒体拒绝清理，窗口 47 项/app 24 项、最终 smoke 15.3 秒通过；合法媒体 UI 点击仍未证。§AJ 已统一导航并保留设置返回详情/页签，app 30 项、最终 smoke 14.7 秒与 6 项键盘 UI 断言通过；§AK 已保留逐次启动结果并提供独立失败提示，runtime-supervisor 13 项/app 37 项、最终 smoke 14.8 秒与 5 项失败提示 UI 断言通过；§AL 已补已登记请求的幂等进程状态机，runtime-supervisor 20 项/app 37 项、真实 guest-init 主机 5 类序列和最终 smoke 15.2 秒通过。下一步明确连接身份与 launch 生命周期共同证据，launchId→WindowId 和真实 Activity 恢复仍未证，现有注册表不等于显示端点迁移接口。
 
 数据源不满足要求、事务恢复不可靠或元数据驱动了任意执行时停止上线；先保留可用的已安装/运行管理，不用“完成 UI”掩盖底层阻断。

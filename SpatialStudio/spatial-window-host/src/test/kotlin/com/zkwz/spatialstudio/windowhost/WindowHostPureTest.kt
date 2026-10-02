@@ -170,7 +170,7 @@ class WindowHostPureTest {
         val registry = WindowContainerRegistry()
         val id = WindowId("win-t")
 
-        registry.onOpenRequested(id, "linux-window", "wl-s-x-win-t", "main", expectedPx(960, 540, 2.0f))
+        registry.onOpenRequested(id, WindowContentSource.LINUX, "linux-window", "wl-s-x-win-t", "main", expectedPx(960, 540, 2.0f))
         assertEquals(WindowState.OPENING, registry.windows.value[id]?.state)
         assertEquals("wl-s-x-win-t", registry.windows.value[id]?.tag)
 
@@ -185,6 +185,42 @@ class WindowHostPureTest {
         assertEquals(WindowState.CLOSING, registry.windows.value[id]?.state)
 
         registry.onContainerClosed(id)
+        assertNull(registry.windows.value[id])
+    }
+
+    @Test
+    fun mediaSourceAndTitleSurviveLifecycleAndMetadataUpdates() {
+        val registry = WindowContainerRegistry()
+        val id = WindowId("media-test")
+        registry.onOpenRequested(id, WindowContentSource.HOST_MEDIA, "media-player", "tag", "main", title = "演示")
+        registry.onContainerOpened(id)
+        registry.updateAppId(id, "same-as-linux")
+        registry.updateTitle(id, "新标题")
+        registry.updateVisibility(id, 0)
+        registry.updateParent(id, "parent")
+        registry.onCloseRequested(id)
+        registry.onContainerOpened(id) // Late callback must not make closing content actionable again.
+        val record = registry.windows.value.getValue(id)
+        assertEquals(WindowContentSource.HOST_MEDIA, record.contentSource)
+        assertEquals("新标题", record.title)
+        assertEquals(WindowState.CLOSING, record.state)
+        registry.onContainerClosed(id)
+        assertNull(registry.windows.value[id])
+    }
+
+    @Test
+    fun failedCloseRestoresOnlySurvivingWindowAndPreservesIdentity() {
+        val registry = WindowContainerRegistry()
+        val id = WindowId("close-failure")
+        registry.onOpenRequested(id, WindowContentSource.HOST_MEDIA, "media-player", "tag", "main", title = "演示")
+        registry.onContainerOpened(id)
+        val before = registry.windows.value.getValue(id)
+        registry.onCloseRequested(id)
+        registry.onCloseFailed(id, WindowState.OPEN)
+        assertEquals(before, registry.windows.value[id])
+        registry.onCloseRequested(id)
+        registry.onContainerClosed(id)
+        registry.onCloseFailed(id, WindowState.OPEN)
         assertNull(registry.windows.value[id])
     }
 

@@ -12,6 +12,21 @@ class CatalogStoreTest {
     val tmp = TemporaryFolder()
 
     @Test
+    fun `opening refreshes and rejects deleted desktop without changing to another entry`() {
+        val root = tmp.newFolder("resolve-root")
+        val desktop = File(root, "usr/share/applications/example.desktop")
+        desktop.parentFile.mkdirs()
+        desktop.writeText("[Desktop Entry]\nType=Application\nName=Example\nExec=/usr/bin/example\n")
+        val home = tmp.newFolder("resolve-home")
+        val store = CatalogStore({ root }, { home }, { File(tmp.root, "resolve-user.json") }, curatedJson = { "{\"apps\":[]}" })
+        store.refresh()
+        val card = store.store.value.installed.single { it.desktopId == "example.desktop" }
+        assertEquals(listOf("/usr/bin/example"), store.resolveInstalledLauncher(card)?.argv)
+        assertTrue(desktop.delete())
+        org.junit.Assert.assertNull(store.resolveInstalledLauncher(card))
+    }
+
+    @Test
     fun `bundled capabilities cover file manager and browser without host special cases`() {
         val root = tmp.newFolder("rootfs-bundled-back")
         val home = tmp.newFolder("home-bundled-back")

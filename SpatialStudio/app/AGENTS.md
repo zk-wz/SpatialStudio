@@ -49,3 +49,19 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 
 ## 测试
 `:app:testDebugUnitTest` + `scripts/` 真机链路（smoke/recovery/bench）。
+
+- StoreController 打开卡片时在 IO dispatcher 经 CatalogStore 重新解析已安装入口，
+  失效/不可用显示错误；不得用 appId OR desktopId 首项匹配或执行未安装发现项。
+
+- 运行中列表经 runningWindowItems 展示类型化来源与 OPENING/OPEN/CLOSING，只有
+  OPEN 可点关闭；Host 媒体不匹配 pacman 应用名称或计入 Linux 卡片运行数。列表按
+  WindowId 使用 LazyColumn，重复 appId 不取首项冒认名称；不把列表资格当布局迁移能力。
+
+- 应用中心导航由组合拥有的 AppCenterNavigator 统一处理，AppCenter 接受同一实例供
+  外层 UI 复用；不得放进全局单例或代替 StoreController。设置保留原页签/详情，显式
+  返回恢复原路由；切页清详情并退出设置。Saver v1 只存页签/ID/设置标志，不存目录或事务。
+
+- StoreController.open 返回每次独立的 Deferred<StoreLaunchResult>，准备失败与命令结果
+  分开；最新点击独占可收起的启动提示，不覆盖包事务状态。TimedOut 不证明 Started/存活，
+  正常退出不证明窗口或单实例复用；调用方取消等待不能声称已取消 guest 进程。
+  L0 终端不依赖 keyring 成功或 GPU 供给，GUI 在 keyring/GPU 失败时明确停止。

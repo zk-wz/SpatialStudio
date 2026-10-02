@@ -114,7 +114,7 @@ class RuntimeSupervisor internal constructor(
     private var noSeccomp: Boolean = false
 
     private val pending = ConcurrentHashMap<LaunchId, CompletableDeferred<LaunchOutcome>>()
-    private val pendingCmdlines = ConcurrentHashMap<LaunchId, List<String>>()
+    private val processRegistry = GuestProcessRegistry()
 
     // ---- reader -> actor events -------------------------------------------
     private sealed interface ControlEvent {
@@ -535,13 +535,22 @@ class RuntimeSupervisor internal constructor(
         when (msg) {
             is SessionCtlMessage.Started -> {
                 val launchId = LaunchId(msg.id)
-                val argv = pendingCmdlines[launchId] ?: emptyList()
-                guestsFlow.value = guestsFlow.value + GuestProcess(launchId, msg.pid, argv)
+                when (val update = processRegistry.started(launchId, msg.pid)) {
+                    GuestProcessRegistry.Update.APPLIED -> guestsFlow.value = processRegistry.snapshot()
+                    GuestProcessRegistry.Update.DUPLICATE -> Unit
+                    else -> rejectProcessUpdateLocked("started", update)
+                }
             }
             is SessionCtlMessage.Exit -> {
                 val launchId = LaunchId(msg.id)
-                guestsFlow.value = guestsFlow.value.filterNot { it.launchId == launchId }
-                pendingCmdlines.remove(launchId)
+                val update = processRegistry.exited(launchId, msg.pid)
+                // Unknown/duplicate terminals do not complete a different request or log success.
+                if (update == GuestProcessRegistry.Update.UNKNOWN_LAUNCH) return
+                if (update != GuestProcessRegistry.Update.APPLIED) {
+                    rejectProcessUpdateLocked("exit", update)
+                    return
+                }
+                guestsFlow.value = processRegistry.snapshot()
                 pending.remove(launchId)?.complete(LaunchOutcome.Completed(msg))
                 StructuredLog.event(
                     LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_EXIT,
@@ -603,7 +612,7 @@ class RuntimeSupervisor internal constructor(
     private fun completeAllPendingAsSessionClosedLocked() {
         pending.entries.forEach { (id, deferred) -> deferred.complete(LaunchOutcome.SessionClosed(id)) }
         pending.clear()
-        pendingCmdlines.clear()
+        processRegistry.clear()
         guestsFlow.value = emptyList()
     }
 
@@ -614,6 +623,16 @@ class RuntimeSupervisor internal constructor(
         }
         guestSocket = null
         guestOut = null
+    }
+
+    private fun rejectProcessUpdateLocked(type: String, update: GuestProcessRegistry.Update) {
+        val reason = "${type}_${update.name.lowercase()}"
+        sendErrLocked(ErrorCode.GUEST_INIT_PROTOCOL_ERROR.code, reason)
+        StructuredLog.event(
+            LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+            result = "rejected", errorCode = ErrorCode.GUEST_INIT_PROTOCOL_ERROR,
+            fields = mapOf("reason" to reason),
+        )
     }
 
     private fun sendErrLocked(code: Int, detail: String) {
@@ -659,7 +678,7 @@ class RuntimeSupervisor internal constructor(
                 ) {
                     val awaited = withTimeoutOrNull(timeoutMs) { registered.deferred.await() }
                     if (awaited == null) {
-                        // The launch is still alive: the timeout only means
+                        // The outcome is unknown: the timeout only means
                         // "stop waiting for the outcome", NOT "the launch is
                         // gone". The pending entry must survive so that
                         // stopLaunch can TERM/KILL the launch later (close
@@ -689,7 +708,7 @@ class RuntimeSupervisor internal constructor(
                 LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "guest socket not connected"),
             )
         val launchId = Ids.newLaunchId()
-        pendingCmdlines[launchId] = argv
+        processRegistry.register(launchId, argv)
         val deferred = CompletableDeferred<LaunchOutcome>()
         pending[launchId] = deferred
         val msg = SessionCtlMessage.Launch(
@@ -700,7 +719,7 @@ class RuntimeSupervisor internal constructor(
             writeLineLocked(out, SessionCtlCodec.encode(msg))
         } catch (e: IOException) {
             pending.remove(launchId)
-            pendingCmdlines.remove(launchId)
+            processRegistry.remove(launchId)
             return RegisterResult.Failed(
                 LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "socket write failed: ${e.message}")
             )

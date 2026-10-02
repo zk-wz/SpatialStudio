@@ -1393,3 +1393,448 @@ bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟�
 Release 由用户按 §G 正式 keystore 构建、安装与 smoke；签名冲突卸载会清除 app 数据、
 rootfs/home，需重装验证。Release 静态断言无 probe receiver/非 DEBUGGABLE，不覆盖
 商店操作、头显输入/显示与长稳；agent 未安装或测试 Release。
+
+## §AG S6 → Phase 6.2 接口交接审核（2026-10-03）
+
+本轮只做源码/契约审核，没有安装 APK、操作设备或执行 W0。使用项目
+pico-spatial-sdk 与 spatial-app-deployment skill，按应用共同契约审核现有 Host 产品
+能力的接口，不提升任何应用验证等级。成功线是逐个找到现存消费者和缺口；停止线是
+不把注册表/SDK API 存在当作可迁移 Surface 或已完成接口冻结。
+
+官方浏览工具打不开索引后，WSL HTTPS 直接读取了
+[中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)（仍声明
+PICO OS 6.1 语料）和
+[容器生命周期与状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)。
+官方将创建、可见、交互、销毁分开，生命周期对应表限单 Activity 容器；不能把
+Compose 移除或现有 closeWindow 直接当未来显示端点 detach。未更改冻结 BOM，未据
+6.1 语料推断 Augment 实际行为；W0 仍待目标设备证据。
+
+|交接项|当前代码证据|缺口/实施约束|
+|---|---|---|
+|设置路由|app/content/AppCenter.kt 的私有 StorePage.SETTINGS → LinuxRuntimePage|既有入口有效，但没有工作区顶栏可复用的类型化导航接口；拆分时保持现有管理功能可达|
+|已安装选择器|app-catalog/StoreModels.kt 的 StoreCatalogSnapshot、StoreItemSnapshot 和 CatalogGeneration|可复用快照；选择器应使用 installed、launchable/action 与禁用原因，不能把 discover 待安装项直接启动|
+|启动入口身份|StoreController.launcherFor 在 installed + discover 中用 desktopId 相同 OR appId 相同取首项|同 appId 多入口时，较早的错误入口可能压过精确 desktopId；还可能匹配未安装 curated。优先修为当前已安装精确入口解析，并覆盖缺失/歧义/过期选择|
+|启动结果|StoreController.open 返回 Unit；GuestAppLauncher.launchApp 返回 LaunchId?|启动结果未向调用者传播，也未形成布局预留与新窗口的关联；不能靠 appId/标题或窗口出现顺序绑定槽位|
+|已有窗口|WindowContainerRegistry.windows 是 WindowId → WindowRecord 的 StateFlow；RunningPage 消费并关闭|现有列表包含 OPENING/CLOSING，尚无可放置资格/禁用原因或绑定 generation；不能将所有非 CLOSED 项视作可迁移输出|
+|Host 媒体|SpatialWindowHost.openMediaPlayer 同样注册 WindowId，但 WindowRecord 没有类型化内容来源|不能通过空 appId/标题猜 Linux 或媒体；RunningPage 的标题 fallback 为 Linux 窗口，需明确 Host 来源并与 pacman 卸载入口分开|
+|关闭与恢复|RunningPage 调 closeWindow；后者请求关闭 SDK container。restoreWindow 复用 containerName/tag|不能复用关闭来做布局交换/detach；正常关闭、容器移除、进程退出和迁移需各自的协议与实际回归|
+
+因此 S6 最后一项“接口稳定”保持未勾选。实施顺序：先修当前入口解析并以真实 catalog
+模型测试同 appId 多 desktopId、未安装及失效选择；再整理可复用导航和窗口来源/状态
+投影；最后在 W0 证据支持下实现 launch/WindowId/binding generation 的关联与迁移。
+不提前冻结无法由当前消费者实现的公共接口，也不扩张 metadata 校验代替交接工作。
+
+本轮无产品改动，沿用 §AF 最终 Debug APK 和 smoke，不新增设备通过结论。真实 ARM
+事务、长事务生命周期、Augment W0、头显与 Release 仍未证明。Release 构建/安装/smoke
+交接见 §G；正式签名换装可能清 app/rootfs/home，静态 smoke 不覆盖头显或工作区矩阵。
+
+## §AH 商店精确启动入口解析（2026-10-03）
+
+### 问题与修复
+
+§AG 审核发现 StoreController 在 installed + discover 中用 desktopId OR appId 首项
+匹配，可能选错同 appId 的另一个入口或未安装 curated 项。进一步对照 StoreMerger
+发现：组件有多个 launchable desktop 时，可打开卡片仍可能指向缺失的首个 desktop，
+而真正匹配的是后续已安装入口。不能只删 appId fallback 而留下此上游错配。
+
+官方依据为 2026-10-03 读取的 Desktop Entry Specification
+[Desktop File ID](https://specifications.freedesktop.org/desktop-entry/latest/file-naming.html)：
+desktop file ID 是应用入口身份；同 ID 的文件按数据目录优先级处理，不能用展示名称
+或关联 appId 替换。沿用现有解析器和目录优先级，不新增包/应用、不提升精选等级。
+
+- StoreMerger 的可打开发现卡片使用实际匹配的 installed launcher.desktopId。
+- CatalogStore.resolveInstalledLauncher 在 IO 调用中刷新目录，refresh 与解析共用
+  实例锁，使卡片快照与 argv 目录一致。旧选择的卡片 ID/desktopId 必须仍对应当前
+  OPEN、installed、launchable 项，并通过当前已安装卡片策略核对。
+- 最终仅从 installed 精确、唯一匹配 desktopId，隐藏/无展示/空 argv 拒绝；不搜索
+  discover argv、不按 appId 降级。正常的同入口目录 generation 刷新不误判为失效。
+- StoreController 消费上述结果；失效或刷新失败显示入口不可用，不进入启动流程。
+  原结构化 argv、统一 provision/GPU/launcher 路径保留。
+
+这是点击时重新核对入口，不是包事务锁或文件执行的原子快照；检查之后的外部文件
+修改、provision 期间的变化及实际 ARM 启动仍需设备场景验证。launchId 对外返回、
+窗口来源/资格、共享导航与 binding generation 交接尚未完成。
+
+### 主机验证
+
+新增 3 个测试方法覆盖多个独立断言：同 appId 精确入口、入口仅留在 discover、
+重复 installed、隐藏/策略禁止、卡片 desktop 改变、非 OPEN 请求；AppStream 第二个
+入口已安装而首个缺失；真实临时目录删除 desktop 后重新解析拒绝旧卡片。
+app-catalog 共 48 项、app 21 项零失败/错误/跳过；模块边界与最终 Debug assemble
+通过。记录 tmp/store-launch-build-final.log。没有通过伪造设备事务来验证 resolver。
+
+最终 APK SHA-256：3db11fa222ff8a41ef6a5e2b04964b5e02fff5c22950e21705047137a324db3a。
+
+### 指定模拟器验证与未证明
+
+沿用 §AF 已验证的保留数据安装方法，先同签名 pm uninstall -k，再临时备份本应用
+rootfs 的七个普通 firmware 文件；安装成功后全部恢复并核对 hash/尺寸/mode/UID/GID/
+mtime/SELinux，ctime 不保留，adbd 恢复非 root。本轮没有先重试已知空间失败路径，
+没有清 rootfs/home 或其它 app；恢复记录 tmp/store-launch-multi-record.json，日志
+为 tmp/store-launch-multi-recovery.log。已删除核实恢复后的本地备份。
+
+已安装 APK smoke（不重复安装）15.1 秒通过：本轮包 hash 一致、targetSdk/ABI/Debug
+receiver、实际 rootfs READY/AppStream probe、原 installedAt 与 home 32 KiB 保留。
+报告 tmp/store-launch-installed-smoke-report.md。仅使用用户指定 Emulator；未使用其它
+模拟器或真机。它不支持 ARM ptrace PRoot，故本轮没有真实 GUI 应用启动、事务或
+长事务 Activity 重建证据；头显/Release 及 Phase 6.2 W0 仍未证，S6 保持开放。
+
+Debug 构建/安装/smoke：bash scripts/build-linux.sh --skip-bootstrap；
+bash scripts/install-linux.sh --configuration Debug --serial <指定模拟器>；
+bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>。
+本轮实际是空间恢复后独立安装与已安装 smoke，不等同默认含安装 smoke 通过。
+Release 仍由用户按 §G 正式 keystore 构建/安装/smoke；签名冲突卸载会清 app 数据、
+rootfs/home，需重新供给。静态无 probe receiver/非 DEBUGGABLE 不能证明商店旅程、
+头显输入/显示或长稳。下一步补共享设置导航与类型化窗口来源/资格，不提前实现迁移。
+
+## §AI 运行窗口的明确来源与状态（2026-10-03）
+
+### 审核问题与实现
+
+承接 §AG/§AH 的 S6 交接：WindowRecord 原先没有内容来源，Host 媒体注册时也没有保存
+标题，RunningPage 将空标题统一回退为 Linux 窗口，并对 OPENING/CLOSING 同样提供
+可点关闭。源码审核还发现禁用关闭后必须处理 SDK 同步关闭异常，否则幸存窗口会
+永久显示正在关闭、无法重试。
+
+本轮属于既有 Host 产品能力的共享接口修复，未接入应用或升级精选状态。沿用
+pico-spatial-sdk 与 spatial-app-deployment 共同契约；官方生命周期依据见 §AG，
+不从 SDK OPEN 状态推断真实 Surface 就绪、可迁移或 W0 已通过。
+
+- WindowRecord 新增必须显式给出的 WindowContentSource（LINUX/HOST_MEDIA），由
+  两个实际注册入口写入；标题、appId、parent、可见性与状态更新均保留来源。
+- Host 媒体注册时保存截到 160 字符的显示标题，和原 Bundle 标题一致；不增加标题日志。
+- runningWindowItems 把已存在的记录投影为显示名称、来源、打开/关闭状态和关闭按钮
+  是否可用。媒体不从 Linux 目录找名称；重复 Linux appId 不按首项冒认应用名称。
+- RunningPage 用 WindowId 作为 LazyColumn key，所有行可滚动；只在 OPEN 时允许
+  点关闭。Linux 卡片的运行数只统计 LINUX 来源，不把媒体当 pacman 应用。
+- SDK 同步关闭失败时恢复幸存记录原 OPEN/OPENING 状态，已关闭移除的记录不复活。
+  这是失败恢复，不把容器关闭改成显示端点 detach，也不改变 guest 正常关闭协议。
+
+### 主机证据
+
+窗口模块 47 项、app 24 项全部通过，模块边界与最终 Debug assemble 通过；新增测试
+覆盖来源/标题在状态更新中保留、迟到打开不复活 CLOSING、关闭失败恢复与已移除记录
+不复活，以及媒体 appId 碰撞、同 appId 多入口、无标题、生命周期按钮状态与稳定 ID。
+日志 tmp/window-source-build-final.log。共同窗口契约检查通过，现有非 launcher Activity
+继续消费中央 frame/圆角；此静态检查不证明最终像素或头显呈现。
+
+最终 APK SHA-256：cf59b0035011d7ce554a9622300f3ef7dc510b97d215f56d7cf1bb1584071f10。
+
+### 安装失败的排查
+
+同签名保留数据卸载后，原七文件临时备份方案再次遇到
+INSTALL_FAILED_INSUFFICIENT_STORAGE；扩至 68 个普通固件文件（392630638 bytes）
+仍失败。两次都在 finally 中完整恢复并逐项核对后才继续，不能将安装脚本的清理成功
+当安装成功。记录 tmp/window-source-multi-recovery.log、
+tmp/window-source-expanded-recovery.log 与对应 record.json。
+
+2026-10-03 经 WSL HTTPS 读取 Android 16.0.0_r1
+[InstallLocationUtils](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-16.0.0_r1/core/java/com/android/internal/content/InstallLocationUtils.java)：
+fitsOnInternal 比较安装 sizeBytes 与 StorageManager 可分配空间（含可释放 cache 的
+分支），不能只凭 df 空闲大于 APK 大小就认定安装会成功。本轮没有修改系统空间阈值，
+不尝试通过改变安装位置标志绕过失败。随后扩大到本应用 rootfs 的 74 个普通文件
+（固件及少量工具/库），安装前额外记录 df；所有临时文件仍需在启动前恢复内容与元数据。
+
+
+### UI 实验发现的提前退出泄漏
+
+第一版 APK 的已安装 smoke 15.1 秒通过，但媒体 UI 实验失败：临时 GIF 不属于
+MediaLibrary 支持格式，实际记录 rejected_source；Activity 提前 finish 后列表却
+仍保留该窗口，关闭请求返回 ok 也不能移除。标题/来源文本可见不能当作合法媒体
+播放或正常关闭通过。原失败报告 tmp/window-source-ui-rejected-before.txt，
+第一版 APK 为 d7bfcc74ff4bab3e1f2daa210b2e8a5f363665cb1055065109b9a97380e7b101。
+
+根因是 MediaPlayerActivity 在来源校验通过后才保存 windowId，导致拒绝路径的
+onDestroy 无法清理该注册记录。修复为取得有效 ID 后立即保存关闭所有权，先于
+路径/格式检查；保留原来源拒绝策略与统一 onDestroy 清理，不放宽 GIF 为支持格式。
+修复后窗口 47 项/app 24 项与构建再次通过，记录
+tmp/window-source-build-rejection-fix.log。正常路径 UI 复测改用既有固定 AVC 样本
+（media_player_gate.py 的 avc profile，SHA badb5340…de775a6），GIF 单独作为拒绝
+回归；不靠改扩展名绕过来源校验。
+
+### 最终设备结果、限制与清理
+
+74 文件共 631263190 bytes 的备份/恢复方案安装成功，最终修复 APK 再次安装成功；
+每次启动前均核对全部文件的 hash/尺寸/mode/UID/GID/mtime/SELinux，ctime 不保留。
+最终记录 tmp/window-source-verified-record.json 与
+tmp/window-source-verified-recovery.log；adbd 恢复非 root。
+最终已安装 APK smoke（不重复安装）15.3 秒通过：base.apk SHA 一致、Debug 静态项、
+实际 rootfs READY/AppStream probe、原 installedAt 和 home 32 KiB 保留。未清用户数据，
+未操作其它 app/设备；当前磁盘空闲会变化，74 文件数量不是正式安装入口的新策略。
+报告 tmp/window-source-installed-smoke-report.md。
+
+- 合法固定 AVC 样本通过既有 Debug OPEN_MEDIA_PLAYER 进入 PLAYING；第二次明确
+  pause 后观察到 PAUSED。这只证明本次播放器状态，未采像素/音频/帧率，不是视频 Gate。
+- 合法媒体存在时 UiAutomator 返回 `null root node`，无法生成 accessibility XML；
+  暂停后仍失败。两次均经既有 CLOSE_MEDIA_PLAYER 清理，未继续盲点坐标或修改产品
+  UI 以绕过工具限制。日志 tmp/window-source-ui-final.log、window-source-ui-paused.log；
+  最终 APK 的合法媒体来源标签和 UI 关闭点击 **未证明**，投影逻辑已有 JVM 覆盖。
+- 独立拒绝回归通过：创建临时不支持的 GIF，经现有 Debug service 请求打开，按日志
+  中新 WindowId 确认本次 rejected_source；回到应用中心，依据 accessibility 文本和
+  实际 bounds 进入运行中，确认页面可访问、无被拒绝条目、列表为空。没有通过强停
+  app 来清理此记录。报告 tmp/window-source-rejection-report.txt 与对应 events.json。
+  合法媒体清理后也没有遗留列表项，但不据此代替未完成的 UI 按钮验证。
+
+已删除设备临时 MP4/GIF/accessibility XML、本地备份和一次性实验源码/生成 GIF，
+保留报告/日志；既有 downloads/video 固定测试源是项目缓存，未新增下载或修改它。
+S6→6.2 的来源/状态接口已补，导航和 launch/窗口关联仍开放。ARM ptrace PRoot
+停止线不变；完整 Debug --full、真实事务/长事务重建、关闭异常的真实 SDK 注入、
+Augment W0、头显和 Release 未证，不能从此次主机与 Emulator 结果标记阶段完成。
+
+Debug 正式构建/安装/smoke（需要足够安装空间）：
+
+```bash
+bash scripts/build-linux.sh --skip-bootstrap
+bash scripts/install-linux.sh --configuration Debug --serial '<指定模拟器>'
+bash scripts/smoke-device-linux.sh --configuration Debug --serial '<指定模拟器>'
+```
+
+本轮实际为独立安装后的 smoke，不声称默认含安装入口已通过。Release 由用户测试，
+先配置正式 keystore，再使用项目工具链：
+
+```bash
+source tools/activate-host.sh
+(cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew assembleRelease)
+bash scripts/install-linux.sh --configuration Release --allow-data-reset --serial '<指定模拟器>'
+bash scripts/smoke-device-linux.sh --configuration Release --serial '<指定模拟器>'
+```
+
+签名冲突卸载会清除 app 数据、rootfs 和 Linux home，需重新供给；Release smoke
+只覆盖 targetSdk/ABI、无 Debug probe/非 DEBUGGABLE 等静态项，不验证窗口交互、
+头显最终显示、商店事务和长稳。agent 未构建/安装/运行 Release。
+
+## §AJ 共享应用中心导航（2026-10-03）
+
+### 问题、依据与实现
+
+原 AppCenter 私有页签与详情变量由各按钮分别修改；进入设置会丢弃详情，也没有显式
+返回原路由的入口。S6→6.2 需要同一设置入口可由外层 UI 复用，本轮先完成现有消费者
+的统一导航，不提前创建尚未验证的工作区顶栏或设置持久化仓库。
+
+2026-10-03 读取 Android 官方
+[Compose 状态保存](https://developer.android.com/develop/ui/compose/state-saving)：
+组合拥有的状态可用 rememberSaveable/custom Saver，只保存恢复所需的 ID/键等少量
+状态；官方机制不替代本项目 Activity 重建测试。项目 Kotlin 2.0.0 与现有 PICO BOM
+保持不变，编译确认当前依赖支持所用 API。本轮无新增 SDK/依赖或 PICO 生命周期策略。
+
+- AppCenterNavigator 由组合拥有，可通过 AppCenter 参数注入同一实例；所有现有
+  页签、设置、详情与显式返回统一调用它，不成为全局对象或另一个事务控制器。
+- AppCenterRoute 保留设置下面的原页签/详情，重复打开设置不覆盖返回目标；选择
+  页签退出设置并清旧详情，迟到详情点击不能覆盖设置或非目录页。
+- 设置顶部新增“返回应用中心”，恢复原路由；已有 Linux 环境、终端、诊断入口仍由
+  LinuxRuntimePage 承载。查询/筛选/网格状态继续由原 rememberSaveable 状态拥有。
+- Saver v1 只存页签名称、条目 ID、设置标志；未知/损坏值回退默认路由。保留原
+  StorePage enum 身份并接受旧页签值；这不承诺跨 APK 更新恢复所有旧临时 UI 状态。
+- 不改变 Android/PICO 系统 Back，不把应用详情/设置按钮返回当作系统返回 Gate。
+  Application 级 StoreController/appScope 的事务所有权不变。
+
+### 主机与安装验证
+
+新增 6 项回归覆盖设置→详情→原页签、重复设置、切页退出设置、迟到点击、坏保存值、
+旧页签与全部当前页签的恢复。app 共 30 项零失败/错误/跳过；模块边界与 Debug
+assemble 通过，记录 tmp/shared-navigation-build.log。
+最终 APK SHA-256：b249c232c41cfb7a4ca1c308d0a0087229c35dff0ad56a6d26cfc75a15a19e17。
+
+仅在指定 Emulator 操作。同签名 pm uninstall -k 后可用空间足够，直接 streamed
+install 成功，本轮没有移动 rootfs 文件或使用 root adbd。独立安装后的 smoke
+14.7 秒通过：安装 hash/Debug 静态项、实际 rootfs READY/AppStream、原 installedAt
+和 home 32 KiB 保留；报告 tmp/shared-navigation-smoke-report.md，安装记录
+tmp/shared-navigation-install.log。不是默认含安装 smoke 的通过记录。
+
+### UI 排查
+
+首次按 accessibility bounds 注入坐标后，“终端”查找失败；重新读取树确认仍在
+发现页，不能把它诊断为终端目录丢失。普通坐标及该系统 input 帮助提供的 layer
+定向点击都未观察到页签切换；本轮未追踪 pointer 投递链，原因未证明。窗口/层数据
+仅留在 tmp，不写入机器 ID。日志 tmp/shared-navigation-ui.log。
+
+随后明确向目标显示发送 Tab/Enter，先在 accessibility 树确认目标可点击控件确实
+获得键盘焦点，再激活；已实际切至已安装，使用可见 Foot 卡片而非猜测隐藏卡片坐标。
+该测试只打开详情，不启动 Foot/PRoot 或执行包事务。
+
+最终键盘驱动的 6 个界面断言全部通过：Foot 详情可达、设置有显式返回、重复设置
+返回原详情、详情返回原已安装页、设置返回运行中页、切换页签退出设置。报告
+tmp/shared-navigation-keyboard-ui-report.txt，步骤记录
+tmp/shared-navigation-keyboard-ui.log。焦点由实际 accessibility 节点确认，再发送
+Enter；不将此结果扩大为坐标/手柄命中或头显体验。验证结束停留已安装页。
+
+未证明：真实 Activity/进程重建后的整体 UI 恢复、事务中的切页/重建、当前 APK 的
+ARM PRoot/完整 --full、启动结果关联、合法媒体 UI 点击、头显与 Release。Saver codec
+回归不是 Activity 重建实验。S6 接口仍未冻结，下一步审核 launchId 与 WindowId 的
+现有链路并补启动结果关联，不把共享导航当作 Phase 6.2 工作区完成。
+
+已清除设备临时 accessibility XML、本地一次性 UI 脚本和窗口原始 dump，保留结果
+日志；未新增测试应用或用户文档，rootfs/home 未清除。Debug 正式入口：
+
+```bash
+bash scripts/build-linux.sh --skip-bootstrap
+bash scripts/install-linux.sh --configuration Debug --serial '<指定模拟器>'
+bash scripts/smoke-device-linux.sh --configuration Debug --serial '<指定模拟器>'
+```
+
+Release 仍由用户按 §AI 的完整正式 keystore/工具链命令构建、安装和 smoke；签名
+冲突换装会清 app 数据、rootfs/home，需重新供给。Release 静态无 probe/非 DEBUGGABLE
+不能验证本轮导航恢复、事务、头显交互或长期共存，agent 未跑 Release。
+
+## §AK 启动结果与失败反馈（2026-10-03）
+
+### 问题、调研与停止线
+
+沿 §AJ 的 launchId/WindowId 链路检查发现：StoreController.open 返回 Unit，忽略会话
+与部分供给失败；GuestAppLauncher 把等待 Exit 三秒超时折成非空 LaunchId，把快速
+退出折成 null。调用方无法区分命令正常退出、失败、会话关闭和等待结果未知。
+
+本轮成功线是保留现有命令结果、给出明确准备失败反馈，并验证并发/取消归属；不把
+超时提升为进程或窗口成功，不修改 SessionCtl v6、不猜测窗口归属或实现迁移。
+依据当前仓库 guest-init 的 fork/exec-fail-pipe 实现，Started 在父进程 fork 后发出，
+并非 exec 成功确认；RuntimeSupervisor.launchCommand 等待 Exit，超时继续保留 pending。
+另外 startSession 在会话已 RUNNING 时返回 false，不能单独拿返回值判断再次打开失败。
+
+2026-10-03 查阅 [Linux unix(7)](https://man7.org/linux/man-pages/man7/unix.7.html)：
+SO_PEERCRED 的身份取自连接建立时，不能当作每条消息实时执行进程的证明。当前
+Wayland 接收时保存 peer PID，CompositorHost 创建窗口时仅一次匹配 supervisor.guests；
+子进程、继承 socket、迟到 Started 与单实例复用仍有缺口，不能靠 appId/标题/先后
+顺序补齐关联。该结论仅约束后续设计，未修改 PICO/Wayland 窗口或关闭升级协议。
+
+协程取消语义参考 [Kotlin 官方取消文档](https://kotlinlang.org/docs/cancellation-and-timeouts.html)
+（访问同日；工程 kotlinx.coroutines 1.8.1 不升级）：取消异常继续传播。调用方取消
+Deferred 只代表停止等待，不证明已经撤回 guest 命令或关闭窗口。
+
+### 修复
+
+- GuestAppLauncher 新增 launchTerminalResult/launchAppResult，保留 LaunchOutcome
+  与已存在的 launchId/Exit 数据；旧 LaunchId? 入口保留兼容。日志将等待超时标为
+  pending、零码无信号退出标为 exited，不再将二者写为窗口成功。意外异常只返回通用
+  错误，不把异常正文带进 UI；协程取消不吞掉。
+- StoreController.open 返回每次独立的 Deferred<StoreLaunchResult>，区分入口、会话、
+  供给、签名密钥、GPU 准备失败与命令结果。已运行会话可继续打开；终端仍不依赖
+  keyring 成功，GPU 供给在 appScope 后台继续，不能延迟 L0 结果。
+- 启动提示独立于包事务状态；最新点击拥有提示，迟到结果仍交还原调用方但不能覆盖
+  后来的提示。收起不取消请求，完成不能重新弹出已收起提示；派发前取消同样清理
+  自己的提示。提示切页保留，不把普通退出写成已复用窗口。
+
+### 验证与未证明
+
+首次测试编译失败：app 尚未声明仓库已有的 coroutines-test 别名；补齐相同冻结版本
+测试依赖后，runtime-supervisor 13 项、app 37 项、模块边界与 assembleDebug 全通过。
+覆盖迟到结果身份保留、旧请求不能覆盖新提示、收起/派发前取消、异常脱敏、各准备
+阶段停止、终端与 GPU 解耦、正常/异常退出及会话关闭。日志 tmp/launch-result-build.log。
+
+最终 Debug APK SHA-256：
+`985f1bf3cdd524f8b6e635a08e8cb28a1c20a85a329271b59cd4eb6fc3553e08`。
+仅使用用户指定的 PICO OS 6.1/Android 16 x86_64 模拟器。沿已验证的同签名流程先
+pm uninstall -k 再 install -r，保留 app 数据后重新安装；未清除 rootfs/home、未 root、
+未移动系统或其它应用文件。安装日志 tmp/launch-result-install.log。最终已装 APK
+smoke（未重复安装）14.8 秒通过：安装包 SHA 匹配、targetSdk/ABI/Debug receiver、
+实际 rootfs/AppStream probe、原安装时间与 home 32 KiB 保留。报告
+tmp/launch-result-smoke-report.md。默认含安装 smoke 与完整 --full 未在本轮执行。
+
+实际界面使用 Tab/Enter，在 accessibility 树确认可点击控件获得焦点后激活：
+已安装 → Foot 详情 → 打开。观察到“无法启动 Linux 会话，请在设置中检查运行时状态”，
+无虚假的启动成功提示；切到设置保留提示、独立收起后消失、返回原详情仍可重试。
+5 个断言全部通过，日志 tmp/launch-result-ui.log、报告 tmp/launch-result-ui-report.txt。
+本轮未再尝试坐标点击。设备临时 XML 和本地一次性测试脚本已清理，保留结果日志。
+
+
+未证明：真实 ARM 命令正常/异常退出与会话关闭的 UI 全矩阵、快速单实例复用、
+launchId→WindowId 的可靠关联、真实 Activity 重建、长事务生命周期、W0/布局迁移、
+头显和 Release。x86_64 Houdini 无法运行 ARM ptrace PRoot 的停止线仍成立；本轮
+普通打开操作用于验证会话失败提示，不重复尝试 PRoot 绕过方案。S6 接口未冻结。
+
+复现构建与常规 Debug 安装/smoke：
+
+```bash
+source tools/activate-host.sh
+(cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew :runtime-supervisor:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries :app:assembleDebug --console=plain)
+bash scripts/install-linux.sh --configuration Debug --serial '<指定模拟器>'
+bash scripts/smoke-device-linux.sh --configuration Debug --serial '<指定模拟器>'
+```
+
+Release 未由 agent 安装或测试。用户使用正式 keystore：
+
+```bash
+source tools/activate-host.sh
+(cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew assembleRelease)
+bash scripts/install-linux.sh --configuration Release --allow-data-reset --serial '<指定模拟器>'
+bash scripts/smoke-device-linux.sh --configuration Release --serial '<指定模拟器>'
+```
+
+Debug↔Release 签名冲突换装将清除 app 数据、rootfs 和 Linux home，需备份并重新供给。
+Release smoke 只核对 targetSdk/ABI、无调试 probe 等静态组件与非 DEBUGGABLE；不覆盖
+实际启动结果、空间窗口关联、头显清晰度/输入/音视频同步或长期共存体验。
+
+## §AL 进程登记归属与重复回调（2026-10-03）
+
+### 失败风险、排查与修复
+
+沿 §AK 的窗口关联前置链路审核发现：RuntimeSupervisor 原先把所有 Started 追加到
+列表，未知 launch 使用空 argv，重复消息生成重复记录；Exit 不检查已登记 PID。
+该列表供 launchLookup 和 sidecar 存活判断使用。因此在扩展迟到窗口关联前，必须先
+保证本 session 的已登记请求、fork 确认与终态一致。这是源码与主机注入证据，未称为
+模拟器/真机已观察到错误关闭。
+
+成功线：未知/重复/冲突消息不污染公开列表，不误完成其它请求；生产者合法序列继续
+接受。停止线：只修现有控制协议登记，不新增 wire 字段、不读取 /proc 猜后代、不按
+appId/标题猜窗口，不把单次 PID 匹配升级为完整 launchId→WindowId 关联。
+依据当前 guest-init 单父进程 writer、fork 后 Started、CLOEXEC 失败管道与 reap 路径
+核对；协议仍为 v6，补齐 control-schema 文档已有 started/exit 的说明。
+
+新增 actor 内 GuestProcessRegistry：只接受已注册 launch 的正 PID Started；同 id/pid
+重复幂等，改 PID 或活跃 PID 争用返回协议错误且不变更状态。Exit 对已有确认校验
+PID；前置失败 pid=0 可收敛。未知/重复终态不记录成功，不完成其它请求；结束后迟到
+Started 不复活。写失败、session 关闭清理归属，等待 Exit 超时仍保留登记。列表从
+有效登记生成，argv 复制保存，调用方不能通过修改原列表改变记录的命令身份。
+
+### 验证
+
+runtime-supervisor 20 项、app 37 项、checkModuleBoundaries 与 assembleDebug 全通过。
+新增 7 项测试覆盖未知/重复/冲突确认、错误 Exit 保留原请求、前置失败、终态后迟到、
+PID 复用、写失败/session 清理与命令快照。日志 tmp/process-ownership-build.log。
+
+用项目 Rust 1.88.0 构建真实 guest-init 的 Linux x86_64 主机二进制，经项目 tmp 下
+Unix socket 发送生产协议，5 类序列通过：true 零码、false 非零码、exec 不存在命令
+（均先 Started 后同 PID Exit）；空 argv、uid/gid 不成对（无 Started，pid=0/127）。
+主机首次未选 toolchain、随后 glibc 链接缺 crypt 均失败；显式 +1.88.0 和 -l crypt
+后通过，没有修改默认工具链或产品 musl 构建。复现构建：
+
+```bash
+source tools/activate-host.sh
+cargo +1.88.0 rustc --manifest-path native/Cargo.toml -p guest-init --bin guest-init --target x86_64-unknown-linux-gnu -- -l crypt
+```
+
+该试验只验证生产者消息序列，不是 ARM/Android PRoot，也不是故障帧穿过实际
+RuntimeSupervisor 的 Android 集成实验。主机结果见 tmp/process-ownership-producer-report.txt，
+原始消息留在忽略的 tmp，不入库机器 PID/路径。试验进程已退出，socket、一次性脚本
+和此次主机试验可执行文件已清理；普通构建缓存保留。
+
+最终 Debug APK SHA-256：
+`79dc947d3f84bed25125b4a52501e6ae8f9a730a21de3a8a2bfa9586606ace19`。
+仅更新用户指定的 PICO OS 6.1/Android 16 x86_64 模拟器。同签名 pm uninstall -k
+后 install -r 成功，无 root、未清数据。最终已装 APK smoke（未重复安装）15.2 秒
+通过：安装 SHA、targetSdk/ABI/Debug receivers、生产 rootfs/AppStream probe、原安装
+时间与 home 32 KiB 保留。报告 tmp/process-ownership-smoke-report.md，安装日志
+tmp/process-ownership-install.log。未触及其它模拟器或真机。
+
+### 未证明与下一步
+
+本轮未执行默认含安装 smoke、完整 --full 或真实 ARM 会话故障矩阵；既有 emulator
+ptrace PRoot 停止线没有变化。未知/重复消息的处理只有主机状态机证据，生产者健康
+序列是独立主机证据，不包装成 Android 控制 socket 故障注入已通过。
+
+当前窗口创建时仍只做一次 peer PID 查询。进程登记有效并不证明连接寿命、后代进程、
+继承 socket、单实例复用或跨队列迟到消息的关联；窗口出现后反复按当前 PID 重试可能
+误认复用 PID，不能直接添加这种重试。下一步需明确连接身份与 launch 生命周期的
+共同关联证据，再设计迟到关联。S6/Phase 6.2 接口冻结与 W0 仍未完成。
+
+Debug 构建、安装与常规 smoke：
+
+```bash
+source tools/activate-host.sh
+(cd SpatialStudio && GRADLE_USER_HOME=../tools/gradle-home ./gradlew :runtime-supervisor:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries :app:assembleDebug --console=plain)
+bash scripts/install-linux.sh --configuration Debug --serial '<指定模拟器>'
+bash scripts/smoke-device-linux.sh --configuration Debug --serial '<指定模拟器>'
+```
+
+Release 未代测。用户构建/安装/smoke 的完整命令见 §AK；正式 keystore 必需，签名
+冲突换装会清 app/rootfs/home，需重新供给。静态无 probe/非 DEBUGGABLE 断言不覆盖
+本轮协议归属、空间关闭升级、头显输入/画面或长期共存，仍需对应真实环境验证。

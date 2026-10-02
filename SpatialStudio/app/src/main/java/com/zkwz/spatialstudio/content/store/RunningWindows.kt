@@ -1,0 +1,45 @@
+package com.zkwz.spatialstudio.content.store
+
+import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.windowhost.WindowContentSource
+import com.zkwz.spatialstudio.windowhost.WindowRecord
+import com.zkwz.spatialstudio.windowhost.WindowState
+
+/** Presentation of existing containers only; does not assert Surface readiness or placement support. */
+internal data class RunningWindowItem(
+    val windowId: WindowId,
+    val name: String,
+    val description: String,
+    val canClose: Boolean,
+)
+
+internal fun runningWindowItems(
+    windows: Collection<WindowRecord>,
+    installed: List<StoreItemSnapshot>,
+): List<RunningWindowItem> = windows.asSequence()
+    .filter { it.state != WindowState.CLOSED }
+    .sortedBy { it.windowId.raw }
+    .map { record ->
+        val source = when (record.contentSource) {
+            WindowContentSource.LINUX -> "Linux 应用"
+            WindowContentSource.HOST_MEDIA -> "内置媒体"
+        }
+        val state = when (record.state) {
+            WindowState.OPENING -> "正在打开"
+            WindowState.OPEN -> "已打开"
+            WindowState.CLOSING -> "正在关闭"
+            WindowState.CLOSED -> "已关闭"
+        }
+        val appName = if (record.contentSource == WindowContentSource.LINUX && !record.appId.isNullOrBlank()) {
+            installed.singleOrNull { it.appId == record.appId }?.name?.takeIf { it.isNotBlank() }
+        } else null
+        val title = record.title?.takeIf { it.isNotBlank() }
+        val name = appName ?: title ?: source
+        RunningWindowItem(
+            windowId = record.windowId,
+            name = name,
+            description = listOfNotNull(source, state, title?.takeIf { it != name }).joinToString(" · "),
+            canClose = record.state == WindowState.OPEN,
+        )
+    }.toList()

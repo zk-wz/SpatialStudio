@@ -96,3 +96,11 @@ JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键、窗口�
 媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判、动态 hash 与外缘/四角 alpha；
 实际 TextureView 像素、reference 一致性、四角、destroy/create 后续播仍由
 `scripts/test-media-player-linux.sh` 真机断言。
+
+- WindowRecord 的 contentSource 由 Linux/Host 媒体注册入口显式写入，不按 appId、标题
+  或 containerName 推断；媒体标题在注册时保存，仅作 UI 展示。来源随状态/标题/parent
+  更新保留。OPEN 仅表示既有容器状态，不承诺 Surface 就绪或未来工作区可迁移。
+- 同步 SDK 关闭异常必须恢复仍存活记录的原打开状态，便于用户重试；不得重建已移除
+  的 WindowId，也不把关闭失败恢复解释为端点迁移。
+- MediaPlayerActivity 取得有效 WindowId 后立即保存关闭所有权，先于路径/来源校验；
+  来源拒绝或缺路径导致的提前 finish 也必须经 onDestroy 清理注册表，避免幽灵窗口。
