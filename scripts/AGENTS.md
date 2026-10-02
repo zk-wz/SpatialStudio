@@ -43,6 +43,9 @@
   Arch pacman 数据库，禁止并发构建。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
   guest-base 缓存身份必须同时绑定配方 SHA 与 rootfs 资产 SHA；APK 构建 Gate 和默认
   Debug smoke 必须验证 AppStream 元数据，不能只因 foot/yay 存在就把旧 overlay 判为完整。
+- PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
+  不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
+  的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
 
 ## 当前设备入口
 
@@ -93,6 +96,11 @@
   前必须重写受管 mirrorlist、删除本地 sync db 规避 mtime 陈旧陷阱，并按 Phase 3 配方使用
   `--disable-download-timeout` 最多重试三次；不得关闭签名、执行 partial upgrade 或删除本地
   已安装包数据库。
+- `test-package-transactions-linux.sh`：Debug PackageService 故障 Gate；以固定 `git` remove
+  plan 验证 stale 7003、AwaitingConfirmation 安全取消、取消终态按 tx 重连，以及外部
+  pacman lock 7002。脚本只创建自己确认不存在的 `db.lck` 并在 `finally` 删除，不提交事务、
+  不删除既有锁；报告不记录设备序列号。runtime/guest/package-service 任一前置失败时按
+  `readyStage` 单列并停止，禁止把未运行的事务断言逐项写成业务失败。
 - `test-provision-test-apps-linux.sh`：以 fake adb 验证 device 分支只使用结构化 root
   Service action、能读取结果文件，并拒绝回退到 Activity 或 broadcast。
 - `init-test-cases.sh`：从 Git 内 `test-cases.tar.gz` 初始化 `test-cases-source/` 与

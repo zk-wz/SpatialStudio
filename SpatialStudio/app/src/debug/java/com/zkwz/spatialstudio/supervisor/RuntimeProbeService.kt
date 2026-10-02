@@ -5,7 +5,12 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.media.MediaCommand
+import com.zkwz.spatialstudio.pkgman.PkgResult
 import com.zkwz.spatialstudio.platform.SpatialApplication
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.DebugLinuxWindowCapture
@@ -33,6 +38,7 @@ class RuntimeProbeService : Service() {
         const val ACTION_RECREATE_MEDIA_SURFACE = "com.zkwz.spatialstudio.action.service.RECREATE_MEDIA_SURFACE"
         const val ACTION_RESIZE_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.RESIZE_MEDIA_PLAYER"
         const val ACTION_CLOSE_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.CLOSE_MEDIA_PLAYER"
+        const val ACTION_PACKAGE_FAULT_GATE = "com.zkwz.spatialstudio.action.service.PACKAGE_FAULT_GATE"
 
         @Volatile
         private var lastMediaPlayerWindowId: WindowId? = null
@@ -95,6 +101,67 @@ class RuntimeProbeService : Service() {
                             .coerceIn(1_000L, 1_800_000L),
                     )
                 }
+                stopSelf(startId)
+            }
+
+            ACTION_PACKAGE_FAULT_GATE -> graph.appScope.launch {
+                val scenario = intent.getStringExtra("scenario") ?: "stale_cancel"
+                var readyStage = "runtime_session"
+                val sessionReady = graph.supervisor.startSession()
+                if (sessionReady) readyStage = "guest_provision"
+                val provisionReady = sessionReady && graph.provisioner.ensureProvisioned()
+                if (provisionReady) readyStage = "keyring"
+                val keyringReady = provisionReady && graph.provisioner.ensureKeyringReady()
+                if (keyringReady) readyStage = "package_service"
+                val ready = keyringReady && graph.launcher.ensurePackageService()
+                if (ready) readyStage = "ready"
+                var staleCode = -1
+                var cancelDeferred = true
+                var terminalPhase = ""
+                var terminalTxMatches = false
+                if (ready && scenario == "external_lock") {
+                    val locked = graph.packageClient.planRemove(listOf("git"))
+                    staleCode = (locked as? PkgResult.Err)?.code?.code ?: 0
+                } else if (ready) {
+                    val stalePlan = graph.packageClient.planRemove(listOf("git"))
+                    if (stalePlan is PkgResult.Ok) {
+                        val stale = graph.packageClient.commit(
+                            stalePlan.value.copy(generation = stalePlan.value.generation + 1),
+                        )
+                        staleCode = (stale as? PkgResult.Err)?.code?.code ?: 0
+                    }
+                    val cancelPlan = graph.packageClient.planRemove(listOf("git"))
+                    if (cancelPlan is PkgResult.Ok) {
+                        val cancel = graph.packageClient.cancel(cancelPlan.value.tx)
+                        cancelDeferred = (cancel as? PkgResult.Ok)?.value ?: true
+                        val terminal = graph.packageClient.getTx()
+                        if (terminal is PkgResult.Ok) {
+                            terminalPhase = terminal.value.phase
+                            terminalTxMatches = terminal.value.tx == cancelPlan.value.tx
+                        }
+                    }
+                }
+                val passed = if (scenario == "external_lock") {
+                    ready && staleCode == 7002
+                } else {
+                    ready && staleCode == 7003 && !cancelDeferred &&
+                        terminalPhase == "Cancelled" && terminalTxMatches
+                }
+                StructuredLog.event(
+                    if (passed) LogLevel.INFO else LogLevel.ERROR,
+                    Component.RUNTIME_SUPERVISOR,
+                    Events.PACKAGE_TRANSACTION_PROBE,
+                    result = if (passed) "ok" else "error",
+                    fields = mapOf(
+                        "ready" to ready.toString(),
+                        "readyStage" to readyStage,
+                        "scenario" to scenario,
+                        "staleCode" to staleCode.toString(),
+                        "cancelDeferred" to cancelDeferred.toString(),
+                        "terminalPhase" to terminalPhase,
+                        "terminalTxMatches" to terminalTxMatches.toString(),
+                    ),
+                )
                 stopSelf(startId)
             }
 

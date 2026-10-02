@@ -1,0 +1,200 @@
+package com.zkwz.spatialstudio.content.store
+
+import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
+import com.zkwz.spatialstudio.pkgman.PkgEvent
+import com.zkwz.spatialstudio.pkgman.PkgPlan
+import com.zkwz.spatialstudio.pkgman.PkgResult
+import com.zkwz.spatialstudio.pkgman.PkgTxSnapshot
+import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Application-owned transaction state; no Activity, Surface or guest execution policy. */
+internal class StoreTransactions(
+    private val scope: CoroutineScope,
+    private val ready: suspend () -> Boolean,
+    private val commit: suspend (PkgPlan, (PkgEvent) -> Unit) -> PkgResult<Unit>,
+    private val cancel: suspend (String) -> PkgResult<Boolean>,
+    private val snapshot: suspend () -> PkgResult<PkgTxSnapshot>,
+    private val afterCommit: suspend () -> Unit,
+) {
+    private val serial = AtomicLong()
+    private val state = MutableStateFlow(StoreTxState.EMPTY)
+    val tx = state.asStateFlow()
+
+    fun reject(kind: StoreTxState.Kind, item: StoreItemSnapshot?, message: String) {
+        state.update { old ->
+            if (old.inFlight) old else StoreTxState(kind = kind, item = item,
+                phase = "Failed", error = message, message = message)
+        }
+    }
+
+    fun plan(kind: StoreTxState.Kind, item: StoreItemSnapshot?, op: suspend () -> PkgResult<PkgPlan>) {
+        val old = state.value
+        if (old.inFlight) return
+        val initial = StoreTxState(kind = kind, item = item, phase = "Planning",
+            message = "正在解析依赖…", requestToken = serial.incrementAndGet())
+        if (!state.compareAndSet(old, initial)) return
+        scope.launch {
+            try {
+                if (!ready()) {
+                    change(initial.requestToken) { it.copy(phase = "Failed", error = "无法准备包服务", message = "无法准备包服务") }
+                    return@launch
+                }
+                if (state.value.cancelRequested) {
+                    change(initial.requestToken) { it.copy(phase = "Cancelled", message = "已取消") }
+                    return@launch
+                }
+                when (val result = op()) {
+                    is PkgResult.Ok -> {
+                        change(initial.requestToken) { it.copy(plan = result.value,
+                            phase = if (it.cancelRequested) "Cancelling" else "AwaitingConfirmation",
+                            message = StoreController.planSummary(result.value), error = null) }
+                        if (state.value.cancelRequested) cancelPlan(initial.requestToken, result.value.tx, awaiting = true)
+                    }
+                    is PkgResult.Err -> fail(initial.requestToken, result)
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (_: Exception) {
+                change(initial.requestToken) { it.copy(phase = "Failed", error = "无法创建计划", message = "无法创建计划") }
+            }
+        }
+    }
+
+    fun confirm() {
+        val current = state.value
+        val plan = current.plan ?: return
+        if (!current.awaitingConfirm || current.cancelRequested) return
+        if (!state.compareAndSet(current, current.copy(phase = "Downloading", commitSubmitted = true,
+                message = "正在提交…", error = null))) return
+        scope.launch {
+            try {
+                when (val result = commit(plan) { event ->
+                    if (event.tx == plan.tx) change(current.requestToken) {
+                        if (it.phase in StoreTxState.TERMINAL_PHASES || it.phase in setOf("Reindexing", "RecoveryRequired")) it
+                        else it.copy(event = event, phase = event.phase.ifEmpty { it.phase },
+                            message = if (it.cancelRequested) "等待取消终态 · ${StoreController.eventLabel(event)}" else StoreController.eventLabel(event))
+                    }
+                }) {
+                    is PkgResult.Ok -> reindex(current.requestToken)
+                    is PkgResult.Err -> fail(current.requestToken, result)
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (_: Exception) {
+                change(current.requestToken) { it.copy(phase = "RecoveryRequired", error = "提交结果未知，请检查包服务状态", message = "需要恢复") }
+            }
+        }
+    }
+
+    fun cancelOrDismiss() {
+        val current = state.value
+        if (current.phase in StoreTxState.TERMINAL_PHASES) { dismiss(); return }
+        if (!current.canCancel) return
+        val requested = current.copy(cancelRequested = true,
+            phase = if (current.awaitingConfirm) "Cancelling" else current.phase,
+            message = "正在请求取消")
+        if (!state.compareAndSet(current, requested)) return
+        // Planning cannot identify the remote plan yet: keep it owned until the reply arrives.
+        val id = current.plan?.tx ?: return
+        scope.launch { cancelPlan(current.requestToken, id, current.awaitingConfirm) }
+    }
+
+    private suspend fun cancelPlan(token: Long, id: String, awaiting: Boolean) {
+        val result = try { cancel(id)
+        } catch (e: CancellationException) { throw e
+        } catch (_: Exception) { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "无法联系包服务") }
+        change(token) { latest ->
+            if (latest.phase in StoreTxState.TERMINAL_PHASES || latest.phase in setOf("Reindexing", "RecoveryRequired")) latest
+            else when (result) {
+                is PkgResult.Ok -> if (awaiting && !result.value) latest.copy(
+                    phase = "Cancelled", plan = null, message = "已取消", error = null)
+                else latest.copy(deferredCancel = result.value,
+                    message = if (result.value) "将在安全点取消" else "取消请求已送达，等待事务终态")
+                is PkgResult.Err -> latest.copy(cancelRequested = false,
+                    phase = if (awaiting) "AwaitingConfirmation" else latest.phase,
+                    error = "${result.code.code}: ${result.detail}", message = "无法取消")
+            }
+        }
+    }
+
+    fun dismiss() {
+        state.update { if (it.phase in StoreTxState.TERMINAL_PHASES) StoreTxState.EMPTY else it }
+    }
+
+    fun retryReindex() {
+        val current = state.value
+        if (!current.reindexFailed || current.phase != "Completed") return
+        if (!state.compareAndSet(current, current.copy(phase = "Reindexing", message = "正在更新列表…", error = null))) return
+        scope.launch { reindex(current.requestToken) }
+    }
+
+    /** Read only: never restarts the service or resubmits an uncertain commit. */
+    fun checkTransaction() {
+        val current = state.value
+        if (current.phase != "RecoveryRequired" || current.checkingRecovery) return
+        if (!state.compareAndSet(current, current.copy(checkingRecovery = true, message = "正在检查事务状态…"))) return
+        scope.launch {
+            try {
+                when (val result = snapshot()) {
+                    is PkgResult.Err -> change(current.requestToken) { it.copy(
+                        message = "无法查询包服务，请稍后重试", error = "${result.code.code}: ${result.detail}") }
+                    is PkgResult.Ok -> {
+                        val remote = result.value
+                        val originalTx = current.plan?.tx
+                        if (originalTx.isNullOrBlank() || remote.tx != originalTx) {
+                            change(current.requestToken) { it.copy(message = "无法确认原事务结果，请通过诊断检查包服务") }
+                        } else if (remote.busy) {
+                            change(current.requestToken) { it.copy(message = "事务仍在执行，请稍后再检查") }
+                        } else when (remote.phase) {
+                            "Completed" -> if (current.commitSubmitted) reindex(current.requestToken)
+                                else change(current.requestToken) { it.copy(message = "服务状态与本次操作不一致，请检查诊断") }
+                            "Failed", "Cancelled" -> change(current.requestToken) { it.copy(
+                                phase = remote.phase, plan = null, checkingRecovery = false,
+                                error = if (remote.phase == "Failed") "包服务报告事务失败" else null,
+                                message = if (remote.phase == "Failed") "事务失败" else "已取消") }
+                            "RecoveryRequired" -> change(current.requestToken) { it.copy(message = "包服务需要修复，请通过诊断检查") }
+                            else -> change(current.requestToken) { it.copy(message = "尚无明确终态，请稍后再检查") }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) { throw e
+            } catch (_: Exception) {
+                change(current.requestToken) { it.copy(message = "无法查询包服务，请稍后重试") }
+            } finally {
+                change(current.requestToken) { it.copy(checkingRecovery = false) }
+            }
+        }
+    }
+
+    private suspend fun reindex(token: Long) {
+        change(token) { it.copy(phase = "Reindexing", plan = null, message = "包事务已完成，正在更新列表…") }
+        try {
+            afterCommit()
+            change(token) { it.copy(phase = "Completed", message = "已完成", error = null, reindexFailed = false) }
+        } catch (e: CancellationException) { throw e
+        } catch (_: Exception) {
+            change(token) { it.copy(phase = "Completed", message = "包事务已完成，列表更新失败",
+                error = "请重试更新列表，无需重新安装", reindexFailed = true) }
+        }
+    }
+
+    private fun fail(token: Long, result: PkgResult.Err) {
+        change(token) { it.copy(
+            phase = when (result.code) {
+                ErrorCode.PKG_CANCELLED -> "Cancelled"
+                ErrorCode.PKG_RECOVERY_REQUIRED, ErrorCode.PKG_PROTOCOL_ERROR -> "RecoveryRequired"
+                else -> "Failed"
+            },
+            plan = if (result.code == ErrorCode.PKG_PROTOCOL_ERROR || result.code == ErrorCode.PKG_RECOVERY_REQUIRED) it.plan else null,
+            error = "${result.code.code}: ${result.detail}", message = "${result.code.code}: ${result.detail}") }
+    }
+
+    private fun change(token: Long, transform: (StoreTxState) -> StoreTxState) {
+        state.update { if (it.requestToken == token) transform(it) else it }
+    }
+}

@@ -8,10 +8,14 @@ import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import java.io.BufferedReader
+import java.io.Closeable
 import java.io.File
+import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.OutputStream
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -29,7 +33,19 @@ sealed class PkgResult<out T> {
  * request. `getTx` uses a short independent connection so it can land while
  * commit is in flight. Opening a terminal never calls this.
  */
-class PackageClient(private val socketPath: () -> File) {
+class PackageClient internal constructor(
+    private val socketPath: () -> File,
+    private val connectionFactory: PackageConnectionFactory,
+    private val commitRecoveryPollMs: Long,
+    private val commitRecoveryTimeoutMs: Long,
+) {
+    constructor(socketPath: () -> File) : this(
+        socketPath = socketPath,
+        connectionFactory = AndroidPackageConnectionFactory,
+        commitRecoveryPollMs = COMMIT_RECOVERY_POLL_MS,
+        commitRecoveryTimeoutMs = COMMIT_TIMEOUT_MS.toLong(),
+    )
+
     private val mutex = Mutex()
 
     suspend fun listInstalled(): PkgResult<List<PkgInfo>> =
@@ -59,15 +75,23 @@ class PackageClient(private val socketPath: () -> File) {
         lockedRpc("plan_sysupgrade", timeoutMs = PLAN_TIMEOUT_MS) { PackageCodec.parsePlan(it) }
 
     suspend fun commit(plan: PkgPlan, onEvent: (PkgEvent) -> Unit = {}): PkgResult<Unit> =
-        lockedRpc(
-            "commit",
-            JSONObject()
-                .put("tx", plan.tx)
-                .put("generation", plan.generation)
-                .put("planHash", plan.planHash),
-            timeoutMs = COMMIT_TIMEOUT_MS,
-            onEvent = onEvent,
-        ) { }
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val result = rpcUnlocked(
+                    "commit",
+                    JSONObject()
+                        .put("tx", plan.tx)
+                        .put("generation", plan.generation)
+                        .put("planHash", plan.planHash),
+                    timeoutMs = COMMIT_TIMEOUT_MS,
+                    onEvent = onEvent,
+                ) { }
+                if (result !is PkgResult.Err || result.code != ErrorCode.PKG_PROTOCOL_ERROR) {
+                    return@withLock result
+                }
+                recoverCommit(plan.tx, result)
+            }
+        }
 
     suspend fun cancel(tx: String): PkgResult<Boolean> = withContext(Dispatchers.IO) {
         rpcUnlocked(
@@ -109,54 +133,39 @@ class PackageClient(private val socketPath: () -> File) {
             .put("id", id)
             .put("op", op)
         extra.keys().forEach { req.put(it, extra.get(it)) }
-        val address = LocalSocketAddress(
-            socketPath().absolutePath,
-            LocalSocketAddress.Namespace.FILESYSTEM,
-        )
-        // PICO LocalSocket.connect(address, timeout) throws
-        // UnsupportedOperationException("socket"). Match RuntimeSupervisor:
-        // untimed connect + retry. A connected LocalSocket cannot be reused.
-        var sock: LocalSocket? = null
-        val deadline = System.currentTimeMillis() + CONNECT_TIMEOUT_MS
-        var last: Exception? = null
-        while (sock == null && System.currentTimeMillis() < deadline) {
-            val candidate = LocalSocket()
-            try {
-                candidate.connect(address)
-                sock = candidate
-            } catch (e: Exception) {
-                last = e
-                try {
-                    candidate.close()
-                } catch (_: Exception) {
-                }
-                Thread.sleep(150)
-            }
-        }
-        if (sock == null) {
-            val detail = last?.let { it.javaClass.simpleName + ": " + (it.message ?: "socket") } ?: "connect"
+        val path = socketPath()
+        val connection = try {
+            connectionFactory.connect(path, CONNECT_TIMEOUT_MS)
+        } catch (e: Exception) {
+            val detail = e.javaClass.simpleName + ": " + (e.message ?: "socket")
             StructuredLog.event(
                 LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
                 result = "error", errorCode = ErrorCode.PKG_PROTOCOL_ERROR,
-                fields = mapOf("op" to op, "detail" to detail, "path" to socketPath().absolutePath),
+                fields = mapOf("op" to op, "detail" to detail, "path" to path.absolutePath),
             )
             return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, detail)
         }
         try {
-            sock.soTimeout = timeoutMs
-            sock.outputStream.write((req.toString() + "\n").toByteArray(StandardCharsets.UTF_8))
-            sock.outputStream.flush()
-            val reader = BufferedReader(InputStreamReader(sock.inputStream, StandardCharsets.UTF_8))
+            connection.setReadTimeout(timeoutMs)
+            connection.output.write((req.toString() + "\n").toByteArray(StandardCharsets.UTF_8))
+            connection.output.flush()
+            val reader = BufferedReader(InputStreamReader(connection.input, StandardCharsets.UTF_8))
             while (true) {
                 val line = reader.readLine()
                     ?: return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "empty")
                 val obj = JSONObject(line)
-                if (obj.optString("type") == "event") {
-                    onEvent?.invoke(PackageCodec.parseEvent(obj))
-                    continue
-                }
                 if (!PackageCodec.isProtocolOk(obj)) {
                     return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "bad v")
+                }
+                if (obj.optString("id") != id) {
+                    return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "request id mismatch")
+                }
+                if (obj.optString("type") == "event") {
+                    if (op != "commit" || obj.optString("tx") != extra.optString("tx")) {
+                        return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "unexpected transaction event")
+                    }
+                    onEvent?.invoke(PackageCodec.parseEvent(obj))
+                    continue
                 }
                 if (!obj.optBoolean("ok", false)) {
                     val code = ErrorCode(obj.optInt("errorCode", 7001))
@@ -178,16 +187,50 @@ class PackageClient(private val socketPath: () -> File) {
                 fields = mapOf(
                     "op" to op,
                     "detail" to detail,
-                    "path" to socketPath().absolutePath,
+                    "path" to path.absolutePath,
                 ),
             )
             return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, detail)
         } finally {
             try {
-                sock.close()
+                connection.close()
             } catch (_: Exception) {
             }
         }
+    }
+
+    private suspend fun recoverCommit(
+        tx: String,
+        original: PkgResult.Err,
+    ): PkgResult<Unit> {
+        val deadlineNanos = System.nanoTime() + commitRecoveryTimeoutMs * 1_000_000L
+        while (System.nanoTime() <= deadlineNanos) {
+            val snapshot = withContext(Dispatchers.IO) {
+                rpcUnlocked(
+                    "get_tx",
+                    timeoutMs = SHORT_TIMEOUT_MS,
+                ) { PackageCodec.parseTx(it) }
+            }
+            if (snapshot is PkgResult.Ok) {
+                val state = snapshot.value
+                if (state.tx != tx) return original
+                when (state.phase) {
+                    "Completed" -> return PkgResult.Ok(Unit)
+                    "Cancelled" -> return PkgResult.Err(ErrorCode.PKG_CANCELLED, "cancelled")
+                    "RecoveryRequired" -> {
+                        return PkgResult.Err(ErrorCode.PKG_RECOVERY_REQUIRED, "recovery required")
+                    }
+                    "Failed" -> return PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED, "commit failed")
+                    "Downloading", "Verifying", "Committing", "PostProcessing" -> Unit
+                    else -> return original
+                }
+            }
+            if (commitRecoveryPollMs > 0) delay(commitRecoveryPollMs)
+        }
+        return PkgResult.Err(
+            ErrorCode.PKG_PROTOCOL_ERROR,
+            "${original.detail}; commit recovery timed out for $tx",
+        )
     }
 
     companion object {
@@ -196,5 +239,52 @@ class PackageClient(private val socketPath: () -> File) {
         private const val DEFAULT_TIMEOUT_MS = 120_000
         private const val PLAN_TIMEOUT_MS = 180_000
         private const val COMMIT_TIMEOUT_MS = 15 * 60 * 1000
+        private const val COMMIT_RECOVERY_POLL_MS = 250L
     }
+}
+
+internal interface PackageConnection : Closeable {
+    val input: InputStream
+    val output: OutputStream
+    fun setReadTimeout(timeoutMs: Int)
+}
+
+internal fun interface PackageConnectionFactory {
+    fun connect(path: File, timeoutMs: Int): PackageConnection
+}
+
+private object AndroidPackageConnectionFactory : PackageConnectionFactory {
+    override fun connect(path: File, timeoutMs: Int): PackageConnection {
+        val address = LocalSocketAddress(
+            path.absolutePath,
+            LocalSocketAddress.Namespace.FILESYSTEM,
+        )
+        // PICO LocalSocket.connect(address, timeout) throws
+        // UnsupportedOperationException("socket"). Use untimed connect + retry.
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var last: Exception? = null
+        while (System.currentTimeMillis() < deadline) {
+            val candidate = LocalSocket()
+            try {
+                candidate.connect(address)
+                return AndroidPackageConnection(candidate)
+            } catch (e: Exception) {
+                last = e
+                runCatching { candidate.close() }
+                Thread.sleep(150)
+            }
+        }
+        throw last ?: IllegalStateException("connect")
+    }
+}
+
+private class AndroidPackageConnection(
+    private val socket: LocalSocket,
+) : PackageConnection {
+    override val input: InputStream get() = socket.inputStream
+    override val output: OutputStream get() = socket.outputStream
+    override fun setReadTimeout(timeoutMs: Int) {
+        socket.soTimeout = timeoutMs
+    }
+    override fun close() = socket.close()
 }

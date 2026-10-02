@@ -263,11 +263,20 @@ fun StoreTxBar(state: StoreTxState, controller: StoreController) {
         } else {
             Spacer(Modifier.height(8.dp))
             Row {
+                if (state.phase == "RecoveryRequired") {
+                    Button(onClick = { controller.checkTransaction() }, enabled = !state.checkingRecovery) {
+                        Text(if (state.checkingRecovery) "正在检查…" else "检查事务状态")
+                    }
+                }
                 if (state.canCancel) {
                     Button(onClick = { controller.cancelOrDismiss() }) { Text("取消") }
                     Spacer(Modifier.width(12.dp))
                 }
                 if (state.phase in StoreTxState.TERMINAL_PHASES) {
+                    if (state.reindexFailed) {
+                        Button(onClick = { controller.retryReindex() }) { Text("重试更新列表") }
+                        Spacer(Modifier.width(12.dp))
+                    }
                     Button(onClick = { controller.dismiss() }) { Text("关闭") }
                 }
             }

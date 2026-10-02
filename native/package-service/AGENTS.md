@@ -20,3 +20,5 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v2.
 - 刷新前删除 `/var/lib/pacman/sync/*.db`、`*.db.sig`、`*.db.part`、`*.db.sig.part`，规避 mtime 导致的假“已是最新”；不删 local、不删 pkg cache
 - 签名 Required；禁止 partial upgrade
 - NEEDED 白名单：libalpm + 其传递依赖（libarchive/libcurl/openssl/glibc）
+- tx 使用内核随机源的 128-bit 不透明身份；不得用秒级时间/PID 回退。随机源失败时释放
+  ALPM 事务并拒绝 plan，不能发出旧 tx。主机身份边界测试经 `test-package-identity-linux.sh`。

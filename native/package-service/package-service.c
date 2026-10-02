@@ -19,6 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#include "transaction-id.h"
 
 #define PROTO_V 2
 #define MAX_LINE 65536
@@ -264,6 +265,10 @@ static int map_alpm_err(alpm_errno_t err) {
 }
 
 static void clear_tx(int next_phase) {
+    char terminal_tx[sizeof(plan_tx)] = {0};
+    int keep_tx = next_phase == PHASE_COMPLETED || next_phase == PHASE_FAILED ||
+        next_phase == PHASE_RECOVERY || next_phase == PHASE_CANCELLED;
+    if (keep_tx) snprintf(terminal_tx, sizeof(terminal_tx), "%s", plan_tx);
     plan_tx[0] = 0;
     plan_hash[0] = 0;
     plan_npkgs = 0;
@@ -276,6 +281,7 @@ static void clear_tx(int next_phase) {
     event_req_id[0] = 0;
     dl_bytes = 0;
     dl_total = 0;
+    if (keep_tx) snprintf(plan_tx, sizeof(plan_tx), "%s", terminal_tx);
 }
 
 static int ends_with(const char *s, const char *suf) {
@@ -925,7 +931,12 @@ static int prepare_plan(int fd, const char *id, int kind) {
     for (alpm_list_t *i = alpm_trans_get_remove(handle); i; i = alpm_list_next(i)) {
         append_plan_item(removes, &ro, sizeof(removes), &rf, i->data);
     }
-    snprintf(plan_tx, sizeof(plan_tx), "tx-%ld", (long)time(NULL));
+    if (package_transaction_id(plan_tx, getrandom) != 0) {
+        alpm_trans_release(handle);
+        clear_tx(PHASE_IDLE);
+        err_reply(fd, id, 7007, "transaction identity unavailable");
+        return -1;
+    }
     plan_generation = generation;
     plan_kind = kind;
     hash_plan(plan_hash, sizeof(plan_hash));
@@ -975,14 +986,14 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     int applied = apply_plan_targets(kind);
     if (applied == -2) {
         alpm_trans_release(handle);
-        clear_tx(PHASE_IDLE);
+        clear_tx(PHASE_FAILED);
         err_reply(fd, id, 7007, "protected");
         return;
     }
     if (applied != 0) {
         alpm_errno_t err = alpm_errno(handle);
         alpm_trans_release(handle);
-        clear_tx(PHASE_IDLE);
+        clear_tx(PHASE_FAILED);
         err_reply(fd, id, map_alpm_err(err), alpm_strerror(err));
         return;
     }
@@ -992,14 +1003,19 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         alpm_trans_release(handle);
         int code = map_alpm_err(err);
         if (code == 7008) {
-            clear_tx(PHASE_IDLE);
+            clear_tx(PHASE_CANCELLED);
             err_reply(fd, id, 7008, "cancelled");
+            return;
+        }
+        if (code == 7004 || code == 7005) {
+            clear_tx(PHASE_FAILED);
+            err_reply(fd, id, code, alpm_strerror(err));
             return;
         }
         recovery = 1;
         snprintf(recovery_detail, sizeof(recovery_detail), "%s", alpm_strerror(err));
         clear_tx(PHASE_RECOVERY);
-        err_reply(fd, id, code == 7004 || code == 7005 ? code : 7006, recovery_detail);
+        err_reply(fd, id, 7006, recovery_detail);
         return;
     }
     if (cancel_requested && !cancel_blocked) {
@@ -1012,12 +1028,12 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         alpm_trans_release(handle);
         int code = map_alpm_err(err);
         if (code == 7008 || cancel_requested) {
-            clear_tx(PHASE_IDLE);
+            clear_tx(PHASE_CANCELLED);
             err_reply(fd, id, 7008, "cancelled");
             return;
         }
         if (code == 7004 || code == 7005) {
-            clear_tx(PHASE_IDLE);
+            clear_tx(PHASE_FAILED);
             err_reply(fd, id, code, alpm_strerror(err));
             return;
         }
@@ -1032,12 +1048,13 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     char ids[80];
     json_str(ids, sizeof(ids), id);
     int out_fd = fd;
-    clear_tx(PHASE_IDLE);
+    clear_tx(PHASE_COMPLETED);
     reply(out_fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"generation\":%d}", PROTO_V, ids, generation);
 }
 
 static void op_cancel(int fd, const char *id, const char *tx) {
-    if (phase == PHASE_IDLE) {
+    if (phase == PHASE_IDLE || phase == PHASE_COMPLETED || phase == PHASE_FAILED ||
+        phase == PHASE_RECOVERY || phase == PHASE_CANCELLED) {
         err_reply(fd, id, 7003, "tx mismatch");
         return;
     }
@@ -1060,7 +1077,7 @@ static void op_cancel(int fd, const char *id, const char *tx) {
             reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"deferred\":false}", PROTO_V, ids);
             return;
         }
-        clear_tx(PHASE_IDLE);
+        clear_tx(PHASE_CANCELLED);
         reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"deferred\":false}", PROTO_V, ids);
         return;
     }
@@ -1175,6 +1192,7 @@ static void handle_line(int fd, const char *line) {
         }
         op_details(fd, id, name);
     } else if (strcmp(op, "plan_install") == 0) {
+        clear_tx(PHASE_IDLE);
         if (extract_pkg_array(line, "packages") != 0) {
             err_reply(fd, id, 7001, "packages");
             return;
@@ -1188,12 +1206,14 @@ static void handle_line(int fd, const char *line) {
         }
         prepare_plan(fd, id, 1);
     } else if (strcmp(op, "plan_remove") == 0) {
+        clear_tx(PHASE_IDLE);
         if (extract_pkg_array(line, "packages") != 0) {
             err_reply(fd, id, 7001, "packages");
             return;
         }
         prepare_plan(fd, id, 2);
     } else if (strcmp(op, "plan_sysupgrade") == 0) {
+        clear_tx(PHASE_IDLE);
         plan_npkgs = 0;
         busy = 1;
         if (refresh_sync_dbs(fd, id) != 0) {

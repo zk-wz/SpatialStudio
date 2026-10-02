@@ -20,9 +20,7 @@ import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -35,16 +33,24 @@ data class StoreTxState(
     val message: String = "",
     val error: String? = null,
     val deferredCancel: Boolean = false,
+    val cancelRequested: Boolean = false,
+    val reindexFailed: Boolean = false,
+    val checkingRecovery: Boolean = false,
+    internal val commitSubmitted: Boolean = false,
+    internal val requestToken: Long = 0,
 ) {
     val awaitingConfirm: Boolean get() = phase == "AwaitingConfirmation" && plan != null
     val inFlight: Boolean
         get() = kind != Kind.NONE && phase !in TERMINAL_PHASES
     val canCancel: Boolean
-        get() = inFlight && phase in setOf(
+        get() = inFlight && !cancelRequested && phase in setOf(
             "Planning",
             "Resolving",
             "AwaitingConfirmation",
             "Downloading",
+            "Verifying",
+            "Committing",
+            "PostProcessing",
         )
 
     enum class Kind { NONE, INSTALL, REMOVE, SYSUPGRADE }
@@ -70,8 +76,20 @@ class StoreController(
     private val scope: CoroutineScope,
     val iconDecoder: StoreIconDecoder,
 ) {
-    private val _tx = MutableStateFlow(StoreTxState.EMPTY)
-    val tx: StateFlow<StoreTxState> = _tx.asStateFlow()
+    private val transactions = StoreTransactions(
+        scope = scope,
+        ready = ::ensurePackageReady,
+        commit = packages::commit,
+        cancel = packages::cancel,
+        snapshot = packages::getTx,
+        afterCommit = {
+            // Full upgrade can restore bwrap: restage the managed shim before reindexing.
+            check(provisioner.ensureProvisioned())
+            check(launcher.ensurePackageService())
+            withContext(Dispatchers.IO) { catalog.refresh() }
+        },
+    )
+    val tx: StateFlow<StoreTxState> = transactions.tx
 
     fun refreshCatalog() {
         scope.launch {
@@ -102,24 +120,12 @@ class StoreController(
 
     fun requestRemove(item: StoreItemSnapshot) {
         if (item.packageNames.any { it in PROTECTED_PACKAGES }) {
-            _tx.value = StoreTxState(
-                kind = StoreTxState.Kind.REMOVE,
-                item = item,
-                phase = "Failed",
-                error = "系统组件不能卸载",
-                message = "系统组件不能卸载",
-            )
+            transactions.reject(StoreTxState.Kind.REMOVE, item, "系统组件不能卸载")
             return
         }
         val names = item.packageNames.toList()
         if (names.isEmpty()) {
-            _tx.value = StoreTxState(
-                kind = StoreTxState.Kind.REMOVE,
-                item = item,
-                phase = "Failed",
-                error = "没有关联包名",
-                message = "没有关联包名",
-            )
+            transactions.reject(StoreTxState.Kind.REMOVE, item, "没有关联包名")
             return
         }
         startPlan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
@@ -129,84 +135,11 @@ class StoreController(
         startPlan(StoreTxState.Kind.SYSUPGRADE, null) { packages.planSysupgrade() }
     }
 
-    fun confirmPlan() {
-        val current = _tx.value
-        val plan = current.plan ?: return
-        if (!current.awaitingConfirm) return
-        scope.launch {
-            _tx.value = current.copy(phase = "Downloading", message = "正在提交…", error = null)
-            when (val result = packages.commit(plan) { event ->
-                _tx.value = _tx.value.copy(
-                    event = event,
-                    phase = event.phase.ifEmpty { _tx.value.phase },
-                    message = eventLabel(event),
-                )
-            }) {
-                is PkgResult.Ok -> {
-                    // bubblewrap/glycin packages restore /usr/bin/bwrap; restage the shim.
-                    provisioner.ensureProvisioned()
-                    launcher.ensurePackageService()
-                    withContext(Dispatchers.IO) { catalog.refresh() }
-                    _tx.value = _tx.value.copy(
-                        phase = "Completed",
-                        message = "已完成",
-                        error = null,
-                        plan = null,
-                    )
-                }
-                is PkgResult.Err -> {
-                    _tx.value = _tx.value.copy(
-                        phase = "Failed",
-                        error = "${result.code.code}: ${result.detail}",
-                        message = "失败 ${result.code.code}",
-                    )
-                }
-            }
-        }
-    }
-
-    fun cancelOrDismiss() {
-        val current = _tx.value
-        if (current.awaitingConfirm || current.phase == "Planning") {
-            _tx.value = StoreTxState.EMPTY
-            return
-        }
-        if (!current.canCancel) {
-            if (current.phase in StoreTxState.TERMINAL_PHASES) {
-                _tx.value = StoreTxState.EMPTY
-            }
-            return
-        }
-        val txId = current.plan?.tx
-        if (txId.isNullOrBlank()) {
-            _tx.value = StoreTxState.EMPTY
-            return
-        }
-        scope.launch {
-            when (val result = packages.cancel(txId)) {
-                is PkgResult.Ok -> {
-                    _tx.value = if (result.value) {
-                        current.copy(deferredCancel = true, message = "将在安全点取消")
-                    } else {
-                        current.copy(phase = "Cancelled", message = "已取消", plan = null)
-                    }
-                }
-                is PkgResult.Err -> {
-                    _tx.value = current.copy(
-                        error = "${result.code.code}: ${result.detail}",
-                        message = "无法取消",
-                    )
-                }
-            }
-        }
-    }
-
-    fun dismiss() {
-        val phase = _tx.value.phase
-        if (phase in StoreTxState.TERMINAL_PHASES || _tx.value.awaitingConfirm) {
-            _tx.value = StoreTxState.EMPTY
-        }
-    }
+    fun confirmPlan() = transactions.confirm()
+    fun cancelOrDismiss() = transactions.cancelOrDismiss()
+    fun dismiss() = transactions.dismiss()
+    fun retryReindex() = transactions.retryReindex()
+    fun checkTransaction() = transactions.checkTransaction()
 
     fun resolveIconFile(item: StoreItemSnapshot): File? {
         val root = rootfs.liveRootfsDir() ?: return null
@@ -232,52 +165,13 @@ class StoreController(
         item: StoreItemSnapshot?,
         op: suspend () -> PkgResult<PkgPlan>,
     ) {
-        if (_tx.value.inFlight) return
-        _tx.value = StoreTxState(
-            kind = kind,
-            item = item,
-            phase = "Planning",
-            message = "正在解析依赖…",
-        )
-        scope.launch {
-            val ready = ensurePackageReady()
-            if (!ready) {
-                _tx.value = _tx.value.copy(
-                    phase = "Failed",
-                    error = "无法准备包服务",
-                    message = "无法准备包服务",
-                )
-                return@launch
-            }
-            when (val result = op()) {
-                is PkgResult.Ok -> {
-                    _tx.value = _tx.value.copy(
-                        plan = result.value,
-                        phase = "AwaitingConfirmation",
-                        message = planSummary(result.value),
-                        error = null,
-                    )
-                }
-                is PkgResult.Err -> {
-                    _tx.value = _tx.value.copy(
-                        phase = "Failed",
-                        error = "${result.code.code}: ${result.detail}",
-                        message = "计划失败 ${result.code.code}",
-                    )
-                }
-            }
-        }
+        transactions.plan(kind, item, op)
     }
 
     private suspend fun openSuspend(item: StoreItemSnapshot) {
         val entry = launcherFor(item)
         if (entry == null) {
-            _tx.value = StoreTxState(
-                item = item,
-                phase = "Failed",
-                error = "安装完成，未找到可启动入口",
-                message = "未找到可启动入口",
-            )
+            transactions.reject(StoreTxState.Kind.NONE, item, "安装完成，未找到可启动入口")
             return
         }
         compositor.start()
@@ -305,9 +199,9 @@ class StoreController(
 
     private suspend fun ensurePackageReady(): Boolean {
         compositor.start()
-        supervisor.startSession()
+        if (!supervisor.startSession()) return false
         if (!provisioner.ensureProvisioned()) return false
-        provisioner.ensureKeyringReady()
+        if (!provisioner.ensureKeyringReady()) return false
         return launcher.ensurePackageService()
     }
 

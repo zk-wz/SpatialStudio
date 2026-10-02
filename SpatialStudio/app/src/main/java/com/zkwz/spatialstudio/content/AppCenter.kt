@@ -19,6 +19,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,12 +46,12 @@ private enum class StorePage { DISCOVER, INSTALLED, RUNNING, UPDATES, SETTINGS }
 @Composable
 fun AppCenter(graph: AppGraph) {
     PicoTheme {
-        var page by remember { mutableStateOf(StorePage.DISCOVER) }
-        var verifiedOnly by remember { mutableStateOf(true) }
-        var category by remember { mutableStateOf(StoreCategory.ALL) }
-        var discoverQuery by remember { mutableStateOf("") }
-        var installedQuery by remember { mutableStateOf("") }
-        var detailId by remember { mutableStateOf<String?>(null) }
+        var page by rememberSaveable { mutableStateOf(StorePage.DISCOVER) }
+        var verifiedOnly by rememberSaveable { mutableStateOf(true) }
+        var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
+        var discoverQuery by rememberSaveable { mutableStateOf("") }
+        var installedQuery by rememberSaveable { mutableStateOf("") }
+        var detailId by rememberSaveable { mutableStateOf<String?>(null) }
         val store by graph.catalog.store.collectAsState()
         val tx by graph.storeController.tx.collectAsState()
         val windows by graph.windowHost.registry.windows.collectAsState()

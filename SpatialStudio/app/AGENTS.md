@@ -33,6 +33,13 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
   left the composition"）；DiagnosticsPage 的快速导出除外。
+- 应用中心的页签、筛选、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
+  上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
+- `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；确认前取消必须
+  通知服务，解析期取消保留所有权到计划返回。commit 取消回执不替代最终终态；成功后
+  列表更新失败单列 Completed+reindexFailed，只重试恢复/索引，不得重发 commit。
+- 未知提交保留原 tx，RecoveryRequired 的检查只读 get_tx，不启动/重启 service；只有
+  匹配原 tx 的非 busy 明确终态可收敛。无原 tx、异 tx、仍 busy 或修复态继续阻止新 plan。
 - manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation §13）。
 - 普通用户终端/GUI 应用只能走 `GuestAppLauncher.launchTerminal/launchApp`；共享音频前置条件
   由 launcher 统一保证，app/debug 调用方不得自行启动 PulseAudio。root 命令与命名明确的

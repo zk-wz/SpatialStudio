@@ -197,3 +197,195 @@ Swan 真机 GPU、空间输入、性能或头显体验证据。
   切页/Activity 重建。§I 的既有商店旅程证据仍有效，但不能替代这些故障注入。
 - Release 仍由用户执行 §G 命令；当前 Debug 全绿不证明无 probe、非 DEBUGGABLE、正式签名
   或发布态商店体验。
+
+## §L 第二个 PICO OS 6.1 Emulator：事务恢复实施与运行边界（2026-10-02，非真机 Gate）
+
+本轮按用户要求只使用新启动的 PICO x86_64 AVD，不连接 Swan。该实例初始没有安装
+SpatialStudio，`adbd` 为 `uid=2000(shell)`，Android 16/API 36，host kernel 为 x86_64，
+应用 ABI 仍选择 arm64-v8a 并由 `libhoudini.so` 加载。
+
+### 失败现象、排查与停止线
+
+- 最新 Debug APK 干净安装成功，没有签名冲突或旧 app 数据可清。默认 smoke 把 rootfs 和
+  overlay 首次恢复到 `20260815`，AppStream 文件存在，未在设备侧运行 `pacman -Syu`。
+- PackageService 故障 Gate 在 `runtime_session` 前置停止：PRoot 启动后 5 秒没有收到
+  guest-init hello，session-output 显示 arm64 PIE 被 shell 当文本解析：
+  `libspatial_proot.so[1]: syntax error: unexpected '('`。
+- AVD 声明 `ro.dalvik.vm.native.bridge=libhoudini.so` 与
+  `ro.vendor.enable.native.bridge.exec64=1`，但应用子进程的 arm64 ELF 没有自动进入 native
+  bridge。另一组最小实验恢复镜像自带的 `arm64_exe/arm64_dyn` binfmt 后，PRoot `-V` 可运行，
+  进入实际 ptrace/rootfs 路径仍崩溃；显式双层 Houdini 则挂起。因此停止在“该 x86_64 AVD
+  不能承载 arm64 ptrace PRoot 会话”，没有为通过 Gate 引入 x86 客体、假 PackageService 或
+  产品 Houdini 依赖。
+- `test-package-transactions-linux.sh` 现把前置失败单列为
+  `停在 runtime_session；未执行事务断言`，不再把未运行的 7002/7003/cancel 项逐项伪报为
+  业务失败。最终 APK 报告：`tmp/package-transaction-20261002-232300/report.md`。
+
+### 已验证
+
+|项|证据|
+|---|---|
+|最终 Debug APK 安装|覆盖/首次安装均成功；最新一次没有数据重置。834766057 bytes，SHA-256 `dd883200f5ca0f0c08c5f37eb94b6efc928d8bc1b2acb1f701f23c63a7eb1b94`|
+|默认 smoke|`tmp/smoke-device-20261002-232237/report.md`，18.4 秒，targetSdk 36、arm64-only、Debug probes、rootfs READY、AppStream 与离线约束全部通过|
+|目录 UI|Activity 在 PICO 私有 VirtualDisplay 上创建且保持 resumed；UI 树可见应用中心、发现/已安装/运行中/下载与更新/设置、搜索和代表应用。该 VirtualDisplay 声明 `touch NONE`，标准 `adb input` 不能代替 PICO 输入|
+|主机协议测试|PackageClient 覆盖 commit 断线后同 tx 的 Completed/Failed/RecoveryRequired/Cancelled 收敛，以及拒绝接纳其它 tx；当时 PackageService 入口仅校验已有 AArch64 产物，不能证明本轮 C 源码已重编，已在 §N 补正|
+
+### 实施修复
+
+- PackageService 终态保留原 tx 与 `Completed|Failed|RecoveryRequired|Cancelled`，直到下一次
+  plan 开始；客户端 commit 连接断开后按原 tx 有界轮询 `get_tx`，只在匹配的明确终态收敛。
+- Debug 故障入口覆盖 stale generation/planHash、AwaitingConfirmation 取消、取消终态查询和
+  外部 pacman lock；脚本只删除自身创建的 lock。
+- 应用中心页签、筛选、查询和详情改用 `rememberSaveable`；包事务仍由 Application 级
+  `StoreController.tx` 持有。模拟器因无 PICO 输入注入且不能启动 PRoot，本轮没有把编译通过
+  写成“长事务切页已验证”。
+
+### 未证明
+
+- 7002/7003、安全取消、终态重连和长事务切页/Activity 重建尚未在可运行 PRoot 的设备上执行。
+  本轮用户禁止真机 adb，因此保持未证明，不用既有真机记录替代。
+- AVD 不能证明 Linux 应用出窗、Turnip/KGSL、空间输入、性能、头显观感或 Release。
+
+## §M PackageClient 响应归属校验（2026-10-02，主机与 Emulator）
+
+### 缺口与修复
+
+对照 Phase 6.1 §6.2 的 requestId 契约检查发现：客户端只校验终态版本，未校验响应
+`id`；event 在版本校验前已分发，也未检查请求类型与 `tx`。这可能让其它请求的响应或
+事务事件污染当前操作。服务现有 v2 输出已携带这些字段；本轮客户端在解析/分发前统一
+校验版本和 requestId，event 额外要求当前操作为 commit 且 tx 匹配。校验失败关闭连接；
+commit 的未知结果仍按原 tx 查询，禁止重发提交。
+
+### 已验证
+
+- `:package-manager:testDebugUnitTest`：PackageClient 10 项测试、零失败。包含四种终态恢复、
+  异 tx 拒绝、空/缺失/错误 requestId、错误 event 版本/tx、非 commit 收到 event、合法
+  stale 错误直返和异常连接关闭。可控并发测试阻塞恢复查询，证明新 plan 在旧 commit
+  恢复完成前不会发送，随后按 `commit → get_tx → plan_remove` 顺序执行。
+- `:app:assembleDebug` 通过。APK SHA-256：
+  `b13c1a87585c0c5950fa3dc41ecc6ccb02a345bf0a55047f418b8f62bca8c7c6`。
+- 按用户限定在同一 x86_64 AVD 覆盖安装最终 Debug，未清 app/rootfs/home；默认 smoke
+  18.5 秒通过，rootfs/overlay `20260815` 保持 READY。
+  报告：`tmp/smoke-device-20261002-232638/report.md`。
+
+### 未证明与下一步
+
+这些主机 socket 夹具证明客户端边界；默认 smoke 证明安装、资产和 Debug 入口。
+§L 的 arm64 ptrace PRoot 阻断仍在，本轮未重复运行已知无法到达断言的事务 Gate。
+实际 PackageService 故障、真实长事务切页/Activity 重建、头显和 Release 仍未证；
+Release 用户命令与静态断言边界沿用 §G，不将模拟器 smoke 等同本阶段退出条件。
+
+## §N 事务身份与 PackageService 构建缓存（2026-10-02）
+
+### 问题、依据与停止线
+
+服务原来用 `tx-<time(NULL)>`：同一秒的多个 plan 会重用 tx，破坏按身份恢复/取消的前提。
+另外，Gradle 虽跟踪源码输入，Bash helper 却只在缓存二进制不存在时编译；因此源码变化后
+重新执行任务仍可能打包旧 helper。此前 §L 的 `package-service ready` 不能证明 C 源码
+已重编；本轮修正文档并以实际编译与 APK 字节核对补证。
+
+设计依据为 Linux man-pages 6.19 的 [getrandom(2)](https://man7.org/linux/man-pages/man2/getrandom.2.html)
+（2026-10-02 读取）：接口不依赖路径/FD；必须检查返回值和短读。采用 16-byte 内核随机
+身份，处理 EINTR/短读，非阻塞随机源失败时拒绝 plan，不使用时间/PID 回退。目标证据是
+主机异常边界、实际 AArch64 重编和 APK 一致；Android PRoot 执行仍受 §L 阻断，不越级。
+
+### 修复与已验证
+
+- `tx-` 加 32 位十六进制，client 仍只比较不透明字符串；随机源失败清除待用身份、释放
+  ALPM 事务并返回 7007。独立头文件供服务和主机边界测试使用，未新增运行时库。
+- 构建缓存绑定 C/头文件与构建脚本 SHA；缺少或不匹配 stamp 必须重编，AArch64 校验
+  后才记 stamp。主机验证：相同输入保持 binary mtime，故意不匹配 stamp 后出现实际
+  `PACKAGE-SERVICE-OK` 编译输出且 mtime 更新；重编产物仍与测试 APK 一致。
+- `bash scripts/test-package-identity-linux.sh` 通过，使用项目 Zig：短读、EINTR、EAGAIN、
+  零字节失败均覆盖，连续 4096 个 tx 无重复。该测试纳入 Linux 主机总 Gate；随机采样
+  不宣称数学上绝无碰撞，也不替代 Android 上随机 syscall/PRoot 兼容验证。
+- 实际 AArch64 编译、PackageClient 单测与 Debug APK 构建通过。APK 内 helper 与
+  `tools/package-service/package-service` 逐字节一致：helper SHA-256
+  `a9ffa31bf37fdd68fcd4711599d8080ce2b660566d512a47ce2e313b43cd6ea6`；APK SHA-256
+  `bd15ecca87054bb26f2083629826eee83a4bbd44f9bae8a6afabdcc0d4c00b4d`。
+- 仅在用户指定 AVD 覆盖安装 Debug，默认 smoke 18.8 秒通过，未清除 app/rootfs/home；
+  rootfs/overlay `20260815` READY。报告 `tmp/smoke-device-20261002-233212/report.md`。
+
+### 未解决与未证明
+
+首次重编时 Arch 构建域更新 curl，包提取权限与 post-transaction hook 报 `Illegal instruction`；
+随后 C 编译和 ELF 检查成功，二次强制重编也成功。构建日志保留在
+`tmp/package-identity-build.log`，本轮未将 hook 告警解释为整个构建域健康已证。
+实际 PackageService 故障 Gate、随机源失败在 Android PRoot 中的行为、长事务切页、
+头显与 Release 仍未证。Release 命令和清数据/静态检查边界沿用 §G。
+
+## §O 商店事务取消、迟到回调与提交后列表恢复（2026-10-02）
+
+### 失败风险、排查与修复
+
+代码检查发现：AwaitingConfirmation 的取消和 Planning 的取消仅清空 UI；服务保留的
+plan 没有取消，迟到 plan 结果又能填回 UI。confirm 在 coroutine 内才切 phase，连续
+确认可能发送两次 commit；取消回调复制旧快照也可能覆盖随后完成的事务。commit 成功
+后的目录刷新异常没有收敛处理，UI 可能永久保持处理中，用户又无法区分已安装和未完成。
+这些为代码路径缺口，当前 AVD 无法运行真实 PRoot，因此不称为本轮设备复现。
+
+事务逻辑提取为 app 内部 `StoreTransactions`，沿用 Application scope、既有 PackageClient
+和正式结构化操作，无模拟 service。每次操作分配本地 requestToken，回调只更新仍属于
+该操作的状态；确认使用原子状态切换，计划取消期间保有所有权，取得 tx 后调用服务。
+commit 进行时取消回执仅记录请求，最终 Completed/Cancelled/RecoveryRequired 由 commit
+结果确定。未知结果保持 RecoveryRequired 并阻止新 plan，不能以失败重试重新提交。
+
+提交成功后先进入 Reindexing；shim/service 恢复或 catalog 刷新失败仍显示 Completed，
+单列“包事务已完成，列表更新失败”，提供“重试更新列表”，只重试这些收尾操作。
+同时服务准备链现在检查 session/keyring 返回值，任何失败不能继续进入计划。
+
+状态原子语义对照项目锁定的 kotlinx.coroutines 1.8.1
+[StateFlow 源码](https://github.com/Kotlin/kotlinx.coroutines/blob/1.8.1/kotlinx-coroutines-core/common/src/flow/StateFlow.kt)
+（2026-10-02 读取）；CAS/update 按 equals 比较，更新函数无外部副作用，requestToken
+随快照保留以避免旧操作影响新操作。未升级依赖或改变 package-schema。
+
+### 已验证
+
+- `:app:testDebugUnitTest`：StoreTransactions 11 项、零失败；确认取消调用服务、Planning
+  取消等待 tx 且阻止替换、准备期取消不发 plan、双确认只 commit 一次、取消回执等待
+  commit 终态、迟到取消不覆盖完成、目录失败只重试收尾、未知结果阻止新计划、取消失败
+  保留待确认计划、旧事件不污染终态/新计划、Reindexing 期间阻止新事务。
+- `:package-manager:testDebugUnitTest` 10 项仍通过，`:app:assembleDebug` 通过；APK SHA-256
+  `900630a78b6569c44e6a7670fd5116898025b438c22b9f32f2d774a0b29a598e`。
+- 仅在用户指定 AVD 覆盖安装最终 Debug，默认 smoke 20.0 秒通过，未清除 app/rootfs/home；
+  rootfs/overlay `20260815` READY。报告 `tmp/smoke-device-20261002-234003/report.md`。
+
+### 未证明与下一步
+
+主机测试使用可控异步回执验证状态所有权；默认 smoke 只验证部署和资产。
+真实安全点取消、长事务切页/Activity 重建、列表失败按钮的实际交互和恢复，以及头显与
+Release 仍未证。§L 的 PRoot 阻断未改变，本轮没有用 fake device service 替代真实 Gate。
+Release 继续由用户执行 §G 命令，签名冲突清数据和静态检查/目视范围沿用该节。
+
+## §P 未知事务的只读终态核实（2026-10-02）
+
+### 缺口与修复
+
+§O 的未知结果会进入 RecoveryRequired 阻止新 plan，但 fail 同时清除 plan，UI 也没有
+状态查询入口。因此即使服务仍保留原事务的明确终态，用户也无法再核实；这为代码检查
+确认的缺口，不称为模拟器实际提交复现。
+
+未知 commit/7006 保留原 plan 的 tx 和本地已提交标识，增加“检查事务状态”按钮。
+操作只调用已有 `get_tx`，不启动/重启服务、不重发 commit、不删除锁或数据库；并发点击
+只发送一次查询。只有原 tx 匹配、busy=false 且明确 Completed/Failed/Cancelled 才收敛。
+Completed 必须还与本次已提交标识一致，随后只执行列表收尾；Failed/Cancelled 解除
+本次所有权。服务 busy、RecoveryRequired、非终态、tx 不匹配或原 plan 回执丢失时继续
+阻止新计划，向用户解释未能确认结果。
+
+### 已验证
+
+- StoreTransactions 主机回归扩至 16 项、零失败；新增同 tx Completed 不重提交、异 tx/
+  busy 的终态/服务修复态不解锁、同 tx Failed/Cancelled 解锁、无原 tx 不接纳他人结果、
+  并发查询单飞和查询失败保留原 tx。PackageClient 10 项仍通过。
+- `:app:assembleDebug` 通过；最终 APK SHA-256
+  `a03acdd30c3446624756eb5deab0b1685c4cbfbd7ebb66ccdd630e85136f9672`。
+- 仅在用户指定 AVD 覆盖安装，默认 Debug smoke 18.7 秒通过，未清 app/rootfs/home，
+  rootfs/overlay `20260815` READY。报告 `tmp/smoke-device-20261002-234541/report.md`。
+
+### 未解决与未证明
+
+本轮仅增加终态核实入口；真实数据库修复、服务重启后的事务持久化以及丢失 plan 回执后
+的重新识别仍未实现/未证。未知身份不能靠当前服务出现了另一个成功事务来解除阻塞。
+主机异步回执测试不等于 Android PRoot 恢复，按钮实体交互、长事务切页/Activity 重建、
+头显与 Release 仍未证。§L 的 Emulator PRoot 阻断未改变；用户 Release 命令、签名冲突
+清数据和静态/目视边界继续见 §G。

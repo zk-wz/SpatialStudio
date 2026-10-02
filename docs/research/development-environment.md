@@ -201,6 +201,13 @@ install/smoke 入口即可正常工作。该结论仅针对本轮 AVD/RootAVD �
 GPU/窗口矩阵未跑，因为 AVD 不能提供项目要求的 Turnip/KGSL 真机证据。详细失败、修复和
 产物 hash 见 `device-validation-phase6.1.md` §J。
 
+同日第二个干净 x86_64 AVD 再次完成首次 Debug 安装和默认 smoke，但不能启动项目的 arm64
+PRoot 会话：镜像虽声明 Houdini 和 executable native bridge，默认没有为应用子进程注册
+arm64 binfmt；恢复镜像自带注册后，简单 PRoot 版本命令可运行，实际 ptrace/rootfs 路径仍
+崩溃。该停止线只说明当前 PICO x86_64 AVD 不适合 PackageService/Linux 会话 Gate，不说明
+arm64 Swan 回归。不要为模拟器通过而给产品 APK 加 x86 客体或假 PackageService；详细证据见
+`device-validation-phase6.1.md` §L。
+
 ## 7. Release 与真机边界
 
 `scripts/build-linux.sh` 当前是已验证的 Debug 总 Gate。Release 仍要求正式
