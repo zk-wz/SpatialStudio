@@ -28,6 +28,23 @@ static void emit_snapshot(const char *id) {
 }
 
 int main(int argc, char **argv) {
+    /* Check compatibility with metadata actually emitted by the host libalpm. */
+    DIR *installed = opendir("/var/lib/pacman/local");
+    assert(installed);
+    struct dirent *entry;
+    size_t checked = 0;
+    while ((entry = readdir(installed))) {
+        if (entry->d_name[0] == '.' || strcmp(entry->d_name, "ALPM_DB_VERSION") == 0) continue;
+        char path[4096];
+        snprintf(path, sizeof(path), "/var/lib/pacman/local/%s/files", entry->d_name);
+        FILE *file = fopen(path, "rb");
+        size_t count;
+        assert(file && local_files_metadata_check(file, &count));
+        assert(fclose(file) == 0);
+        checked++;
+    }
+    assert(closedir(installed) == 0 && checked > 0);
+    fprintf(stderr, "host libalpm writer metadata: %zu packages PASS\n", checked);
     /* Wire integers must not coerce null, fractions or overflow into page identities. */
     const char *valid_ints[] = {"0", "128", "-1", "2147483647", "-2147483648"};
     int expected_ints[] = {0, 128, -1, INT_MAX, INT_MIN};
@@ -35,7 +52,8 @@ int main(int argc, char **argv) {
         char request[80];
         snprintf(request, sizeof(request), "{\"offset\":%s}", valid_ints[i]);
         int value;
-        assert(extract_int(request, "offset", &value) == 0 && value == expected_ints[i]);
+        struct package_request parsed;
+        assert(package_request_parse(request, &parsed) == 0 && request_int_field(&parsed, "offset", &value) == 0 && value == expected_ints[i]);
     }
     const char *invalid_ints[] = {"null", "\"128\"", "true", "1.5", "1e2", "2147483648",
         "-2147483649", "+1", "01", "-01", "0x10"};
@@ -43,7 +61,8 @@ int main(int argc, char **argv) {
         char request[80];
         snprintf(request, sizeof(request), "{\"offset\":%s}", invalid_ints[i]);
         int value;
-        assert(extract_int(request, "offset", &value) != 0);
+        struct package_request parsed;
+        assert(package_request_parse(request, &parsed) != 0 || request_int_field(&parsed, "offset", &value) != 0);
     }
     assert(argc == 4);
     alpm_errno_t error;
@@ -106,7 +125,9 @@ int main(int argc, char **argv) {
         assert(fwrite(response, 1, used, stdout) == used);
         close(pair[1]);
         int next_offset;
-        if (extract_int(response, "nextOffset", &next_offset) != 0) break;
+        const char *next = strstr(response, "\"nextOffset\":");
+        assert(next); next += strlen("\"nextOffset\":");
+        if (request_integer(&next, &next_offset) != 0) break;
         assert(next_offset > details_offset);
         details_offset = next_offset;
     }
@@ -148,6 +169,71 @@ int main(int argc, char **argv) {
         else assert(unlink(files_path) == 0);
         restored = fopen(files_path, "w");
         assert(restored && fputs("%FILES%\n\n", restored) >= 0 && fclose(restored) == 0);
+    }
+    /* Readable damaged metadata must not become a successful empty/truncated list.
+     * Empty files are writer output; an empty FILES section is also readable. */
+    const char *metadata[] = {
+        "%FILE%\nusr/share/applications/lost.desktop\n\n",
+        "%FILES%\nusr/share/applications/lost.desktop\n",
+        "%FILES%\nusr/share/applications/lost.desktop",
+        "%FILES%\n\n%FILES%\nusr/share/applications/lost.desktop\n\n",
+        "%FILES%\n\n%UNKNOWN%\nvalue\n\n",
+        "%FILES%\nusr/share/applications/a\0b.desktop\n\n",
+        "",
+        "%FILES%\n\n",
+        "%BACKUP%\netc/fixture.conf\t0123456789abcdef0123456789abcdef\n\n",
+        "%FILES%\nusr/share/applications/good.desktop\n\n%BACKUP%\netc/fixture.conf\n\n",
+    };
+    for (size_t i = 0; i < sizeof(metadata) / sizeof(metadata[0]); i++) {
+        snprintf(files_path, sizeof(files_path), "%slocal/fixture-%04zu-1.0-1/files", argv[2], i + 3);
+        FILE *file = fopen(files_path, "wb");
+        size_t length = i == 5 ? sizeof("%FILES%\nusr/share/applications/a\0b.desktop\n\n") - 1 : strlen(metadata[i]);
+        assert(file && fwrite(metadata[i], 1, length, file) == length && fclose(file) == 0);
+        int pair[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        char request[256];
+        snprintf(request, sizeof(request),
+            "{\"v\":5,\"id\":\"metadata-%zu\",\"op\":\"get_details\",\"name\":\"fixture-%04zu\",\"offset\":0}", i, i + 3);
+        handle_line(pair[0], request);
+        dump_response(pair);
+    }
+    /* The getter may already have cached the prior list. Reject a changed count. */
+    snprintf(files_path, sizeof(files_path), "%slocal/fixture-0012-1.0-1/files", argv[2]);
+    restored = fopen(files_path, "w");
+    assert(restored && fputs("", restored) >= 0 && fclose(restored) == 0);
+    {
+        int pair[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        handle_line(pair[0], "{\"v\":5,\"id\":\"metadata-cached-count\",\"op\":\"get_details\",\"name\":\"fixture-0012\",\"offset\":0}");
+        dump_response(pair);
+    }
+    /* Section framing must permit ordinary percent/tab/CR filename bytes. */
+    const char *valid_bytes = "%FILES%\n%BACKUP%\nusr/share/applications/a\tb\r.desktop\n\n";
+    snprintf(files_path, sizeof(files_path), "%slocal/fixture-0013-1.0-1/files", argv[2]);
+    restored = fopen(files_path, "w");
+    assert(restored && fputs(valid_bytes, restored) >= 0 && fclose(restored) == 0);
+    {
+        int pair[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        handle_line(pair[0], "{\"v\":5,\"id\":\"metadata-filename-bytes\",\"op\":\"get_details\",\"name\":\"fixture-0013\",\"offset\":0}");
+        dump_response(pair);
+    }
+    /* Bound lines at the upstream reader capacity; do not allocate from input. */
+    for (int extra = 0; extra < 2; extra++) {
+        char body[1200];
+        snprintf(files_path, sizeof(files_path), "%slocal/fixture-%04d-1.0-1/files", argv[2], 14 + extra);
+        memset(body, 'x', sizeof(body));
+        memcpy(body, "%FILES%\n", 8);
+        size_t length = 1022 + (size_t)extra;
+        memcpy(body + 8 + length, "\n\n", 2);
+        restored = fopen(files_path, "wb");
+        assert(restored && fwrite(body, 1, 8 + length + 2, restored) == 8 + length + 2 && fclose(restored) == 0);
+        int pair[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        char request[256];
+        snprintf(request, sizeof(request), "{\"v\":5,\"id\":\"metadata-line-%d\",\"op\":\"get_details\",\"name\":\"fixture-%04d\",\"offset\":0}", extra, 14 + extra);
+        handle_line(pair[0], request);
+        dump_response(pair);
     }
     /* The generic formatter must send exact-limit LF but no bytes on overflow. */
     char large[MAX_LINE + 32];

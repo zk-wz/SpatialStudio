@@ -71,8 +71,8 @@ bash scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad
 cd SpatialStudio
 GRADLE_USER_HOME=../tools/gradle-home ./gradlew assembleRelease
 cd ..
-bash scripts/install-linux.sh --configuration Release --allow-data-reset
-bash scripts/smoke-device-linux.sh --configuration Release
+bash scripts/install-linux.sh --configuration Release --allow-data-reset --serial <指定模拟器>
+bash scripts/smoke-device-linux.sh --configuration Release --serial <指定模拟器>
 ```
 
 Release 强制正式 keystore。Debug↔Release 换装会清 app 数据、rootfs 与 Linux home。
@@ -919,3 +919,477 @@ Debug：`bash scripts/build-linux.sh --skip-bootstrap`，随后
 同签名空间不足的保留数据换装见 §X。Release 用户构建/安装/smoke 命令见 §G，正式
 keystore 必需；签名冲突清除 app/rootfs/home，需重装验证。Release 静态断言无 probe
 receiver/非 DEBUGGABLE 等，不覆盖头显目视、空间输入、商店交互或长稳。
+
+## §AA files 元数据结构损坏与缓存计数校验（2026-10-03）
+
+### 失败现象、排查依据与停止线
+
+§U 的普通文件/读取检查不能识别可读但损坏的元数据。先扩充真实 libalpm 夹具再执行
+生产 handle_line：错误 `%FILE%` header、未知 section、含 NUL 的正文均返回成功空
+desktopFiles；缺少行/section 终止符和重复 FILES section 也返回成功。主机红测确实
+失败在 metadata-0 的 `ok=true`，记录为 `tmp/package-metadata-red.log`，未隐藏失败。
+
+2026-10-03 读取 pacman 7.1.0 与当前构建版本 `7.1.0.r9.g54d9411-2` 对应的官方
+[be_local.c](https://gitlab.archlinux.org/pacman/pacman/-/blob/54d9411/lib/libalpm/be_local.c)，
+核对 local_db_read/write 的 FILES/BACKUP 分节、1024-byte reader buffer、空行终止。
+两个版本该文件一致；官方 [backup.c](https://gitlab.archlinux.org/pacman/pacman/-/blob/v7.1.0/lib/libalpm/backup.c)
+允许 backup 无 hash，不能擅自强制 tab/hash 格式。
+writer 在无 files/backup 时输出空文件；空文件不能一律判损坏。
+local DB validate 主要检查数据库版本，并不证明每个 files 正文有效。
+
+成功线是拒绝能明确识别的 framing 损坏，并保留合法空包/backup-only/文件名控制字节；
+不自建包数据解析器，不宣称完整元数据修复或外部 pacman 更新 Gate 已证。
+新校验只验证结构与行数，实际路径仍由 libalpm getter 提供，不修改数据库。
+
+### 修复与已验证
+
+- 新增 local-files-metadata.h 流式固定缓冲检查：只接受独立 FILES/BACKUP section，
+  拒绝重复/未知 section、NUL、超出上游 reader 能力的行、缺少 LF/空行终止。
+  section 内普通百分号文本仍是文件名，tab/CR 不被清除；backup 行内容仍交给 libalpm。
+  合法空文件与空 FILES section 接受。比对预检的完整文件行数与 getter count，不相同
+  返回既有 7007，而不是输出已缓存的部分/旧列表。v5 wire 不变。
+- 真实主机 libalpm 验证新增 14 个案例：6 种 framing 损坏、合法空文件/空 section/
+  backup-only/组合 section、已缓存列表后的计数变动、合法百分号/tab/CR 字节，
+  1022-byte 行正文接受而 1023-byte 行正文拒绝。宿主实际生成的 358 个包 files 全部
+  通过预检，证明本轮宿主样本兼容；不据此宣称所有未来数据库格式均兼容。
+- `bash scripts/test-package-pages-linux.sh` 通过，原 2000 包列表/搜索各 16 页、2000 项
+  升级、各 1000 项安装/卸载计划、1000 条转义 desktop 路径 9 页与其它消息边界保持绿。
+  `test-package-identity-linux.sh` 通过；package-manager 62 项、app 21 项 JVM 测试
+  零失败，模块边界与 Debug 构建通过。证据为 `tmp/package-metadata-final.log` 等。
+- helper 已按输入 hash 实际重编为 AArch64；APK 内 `assets/guest-bin/package-service`
+  与本轮产物逐字节一致，SHA-256 `91bdf4e741ec9f2af5875d2e43ff6c5569a3628c8589cdcad8a301f1c0818733`。
+  最终 APK SHA-256 `4b4d0a998ef476f06a913ea9a55e90506aff76fb95c9bac3e520defe5db5c6f8`，
+  安装后的 base.apk hash 一致。此项证明构建供给，不能证明 ARM helper 实际运行。
+- 仅用户指定 AVD 安装验证，沿用 §X 同签名 `pm uninstall -k` 保留数据换装；默认
+  Debug smoke 21.0 秒通过，报告 `tmp/smoke-device-20261003-020622/report.md`。
+  rootfs `20260815` READY、原 installedAt 不变、home 32 KiB 保留；无签名冲突重置，
+  未操作其它设备或其它用户应用。默认 smoke 不启动真实 PackageService。
+
+### 未证明、下一步与清理
+
+§L x86_64 AVD 的 ARM ptrace PRoot 阻断继续存在，不能跑真实元数据/包事务 Gate。
+结构合法但内容错误、已被清空的首次读取、同计数路径替换、backup/desc 的其它语义
+损坏和预检与 getter 间的并发变化均未解决。缓存 count 不符会拒绝结果，但没有自动
+重载 libalpm cache；外部修改后相同计数的旧路径仍可能返回。下一步需明确数据库变更
+侦测与缓存重载的边界，包括分页和已确认计划失效；不能把本轮 framing 修复称作该 Gate。
+实际 ARM 读取成本、故障恢复和头显/Release 继续未证，Phase 6.1 不标完成。
+
+临时夹具/主机 test binary 位于项目 tmp/package-pages-test，结论固化后清除；官方源文件
+只为按需核查下载到项目 tmp，记录结论后删除，不复制动态上游正文进 Git。
+复现主机测试用上述脚本；Debug 构建 `bash scripts/build-linux.sh --skip-bootstrap`，
+安装与 smoke 为 `bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`。
+同签名空间不足保留数据换装见 §X。Release 用户构建/安装/smoke 见 §G，正式 keystore
+必需；Debug↔Release 签名冲突换装清 app/rootfs/home，需重装验证。Release 静态检查
+无 probe receiver/非 DEBUGGABLE，不覆盖商店交互、头显输入/显示或长稳。
+
+## §AB 外部数据库变化、缓存重载与旧计划失效（2026-10-03）
+
+### 缺口、依据与修复
+
+§AA 仅以文件行数识别缓存漂移，无法检测相同行数/大小的路径替换、desc 或 sync 变更。
+本轮真实 libalpm 夹具先读取缓存，再改变文件并保留行数/大小、恢复 mtime：未重载前
+getter 仍返回 first.desktop；sync archive 已替换时，旧 getter 仍为 2.0-1。生产处理器
+重载后分别返回 other.desktop 与 3.0-1，证明修复针对真实 cache 行为。
+
+2026-10-03 查阅 pacman `7.1.0.r9.g54d9411-2` 对应的官方
+[db.c](https://gitlab.archlinux.org/pacman/pacman/-/blob/54d9411/lib/libalpm/db.c)、
+[handle.c](https://gitlab.archlinux.org/pacman/pacman/-/blob/54d9411/lib/libalpm/handle.c)
+与公开 alpm.h：用公共 initialize/options/repository API 重建 handle，列表 setter 复制
+所需内容，不调用私有 cache API。对照 [stat(2)](https://man7.org/linux/man-pages/man2/stat.2.html)
+比较 inode/size/mtime/ctime 等；stat 本身不能证明并发原子快照，因此数据读取每个 RPC
+短持 ALPM lock，响应后释放，不跨页或 UI 确认等待持锁。
+也评估 [inotify(7)](https://man7.org/linux/man-pages/man7/inotify.7.html) 的非递归、别名与
+overflow 边界，本轮未引入依赖 PRoot 尚未验证 watch 语义的增量监控路径。
+
+成功线：正常遵守 ALPM lock 的外部更新可让缓存重新读取，旧页/计划/迟到提交不能
+继续使用旧数据库；失败不得发布旧缓存、删外部锁或抹掉已知终态。停止线：不声称
+绕过锁的并发编辑、完整 metadata 语义检查或 ARM 事务/性能 Gate 已完成。
+
+- database-state.h 保存排序后的精确文件状态记录，不使用可能碰撞的目录 hash。
+  观察 db 根身份、local/sync 目录、local 条目及包目录的 desc/files、sync 条目；忽略
+  atime 与 db.lck 引起的根目录时间/nlink 变化。最多 300256 条，错误/OOM 拒绝结果。
+  db/local 必须存在且为目录，避免重载把被移走的 local DB 创建成成功空库。
+- idle 数据 RPC 比较基线，变化后提升 generation、用公共 API 重建 handle，并在第二次
+  扫描一致后换入。保留签名策略、repository/server/usage、cachedirs/gpgdir/logfile、
+  sandbox/checkspace 及所有已设置 callbacks/context；以后新增 load_handle 配置也必须
+  同步重载。读锁由原 handle 持有，换入新 handle 后仍直到响应结束才释放原锁。
+- Awaiting 计划释放快照，保留原 tx 的 Failed 终态；旧 list/search/details 页面与
+  get_plan_page/commit 返回 7003。prepare/commit 取得 ALPM lock 后再检查，迟到变化
+  在应用目标前拒绝。已知 Completed/Failed 不因后续外部变更消失，busy control 不重载。
+- 新读锁不能被不读响应的 peer 无限保留：对照
+  [send(2)](https://man7.org/linux/man-pages/man2/send.2.html)、
+  [poll(2)](https://man7.org/linux/man-pages/man2/poll.2.html)，回复使用 MSG_DONTWAIT/
+  MSG_NOSIGNAL 与单调 5 秒发送预算，部分进展/EINTR 不续期；失败关闭该连接。
+  event peer 丢失不取消真实事务；此预算只覆盖回复发送，不是整个 RPC 的硬时限。
+
+### 实验失败与额外修复
+
+新增 fork 夹具首次未 fflush 导致继承输出缓冲污染 JSONL；移除包后的尾页请求又漏传
+generation/epoch，正确收到 7001。两处都是测试错误，修正后重跑，不改变协议去放行。
+
+空计划确认实验暴露产品缺陷：日志 `transaction not prepared`，服务错误返回 7006，
+记录于 `tmp/package-database-final-proof.log`。官方
+[trans.c](https://gitlab.archlinux.org/pacman/pacman/-/blob/54d9411/lib/libalpm/trans.c)
+在无 add/remove 的 prepare 直接返回成功，但 commit 先要求 STATE_PREPARED。
+服务现在仍核对身份、拿锁再查数据库与重新 prepare；无目标时按 no-op 完成并释放锁，
+不调用 libalpm commit、不写包也不制造进度。该修复不是接纳错误状态冒充提交成功。
+
+### 已验证
+
+- `bash scripts/test-package-pages-linux.sh` 全绿；新增真实数据库集成共 35 条 RPC 响应，
+  覆盖同计数/大小/恢复 mtime 后的路径变化、atomic desc、sync cache 替换、包目录换版/
+  删除/新增、三类旧分页、旧计划/提交、commit 拿锁后的迟到变化、原 Failed tx 保留。
+  签名/仓库/服务器/usage、缓存/gpg/log、sandbox/checkspace 与 callbacks/context 均有断言。
+- 真实 fork + 小 send buffer：另一 libalpm 进程在父进程读响应尚未发送完时，不能取得
+  db.lck。外部锁读请求返回 7002 且不删锁，已知终态仍可读；sync 非目录/local 被移走
+  返回 7007，恢复后可读，没有重建丢失的 local DB。
+- 非读取 peer 的整个 handler 约 6181 ms 返回并释放锁（含扫描与 5 秒发送预算），
+  后续 RPC 成功。不能把 5 秒发送预算当作整体 5 秒时限。空 no-op 丢最终响应后仍可
+  get_tx 查询原 Completed，随后外部改库/重载仍保留；没有下载、安装或删除实际包。
+- 原 2000 包 list/search、2000 upgrade/各 1000 add/remove 计划、1000 desktop 路径、
+  358 份宿主 metadata 与 14 个 framing 案例保持绿；identity 测试通过。
+  package-manager 62 项、app 21 项 JVM 测试零失败，模块边界与 Debug 构建通过。
+  主机证据：`tmp/package-database-final-green.log`。
+- AArch64 helper 已按新输入实际重编。APK 内 helper 与本轮产物一致，SHA-256
+  `79af0559958f55f1102063582d508618b713688c555fcd65d0537c56c48bc327`。
+  最终 APK SHA-256 `7e530661c19009241a5faf275a242aed9069f2a08aa8097f02f3a1146f4a3f22`，
+  设备 base.apk hash 一致。只操作用户指定 AVD，沿用 §X 同签名保留数据换装；默认
+  Debug smoke 29.7 秒通过，`tmp/smoke-device-20261003-023754/report.md`。
+  rootfs `20260815` READY、原 installedAt 不变、home 32 KiB 保留；没有签名冲突重置，
+  没有操作其它设备/应用。供给和默认 smoke 不证明 PRoot 内 helper 的实际执行。
+
+### 未证明、下一步与清理
+
+扫描是 O(数据库条目数)，每页都扫描并短持写锁；宿主样本只能证明正确性，ARM PRoot
+时延、与办公共存的开销及大数据库资源预算未校准。单调 send/poll 受调度影响，也未
+做 ARM 滴流/信号故障矩阵。没有 body hash，保持全部观测字段不变的内容修改或绕锁
+并发修改不受原子性保证；损坏 desc 被 libalpm 忽略、其它正文语义损坏仍需专项处理。
+§L 的 ARM ptrace PRoot 阻断、真实包提交/恢复、长事务切页/重建、头显与 Release 未证
+继续保留；本轮不将 Phase 6.1 标完成。下一步补服务端输入/连接停滞边界与 local desc
+损坏检查，再在可运行 arm64 PRoot 的授权环境回归真实事务。
+
+结论固化后清除项目 tmp 中的源文件下载与 package-pages-test 临时夹具/binary；保留
+日志摘要，主机复现用上述脚本。Debug 构建 `bash scripts/build-linux.sh --skip-bootstrap`，
+安装/smoke 为 `bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`。
+同签名空间不足保留数据换装见 §X。Release 用户构建/安装/smoke 命令见 §G，正式
+keystore 必需；签名冲突换装清 app/rootfs/home，需重新安装。Release 静态断言无 probe
+receiver/非 DEBUGGABLE，不覆盖商店交互、头显输入/显示和长稳。
+
+
+## §AC 服务端请求 framing 与连接停滞边界（2026-10-03）
+
+### 问题、依据与停止线
+
+§AB 已限制回复发送，但普通连接仍无限等待请求；旧超长缓冲重置会把尾部当作新请求。
+busy control 的 SO_RCVTIMEO 每次 read 重新计时，滴流输入可持续占用事务安全点。
+成功线：沉默/滴流/信号中断不能续期，超长、原始 NUL、非法 UTF-8 和部分 EOF 不进入
+业务；下一正常连接可处理，丢 peer 不取消事务。停止线：不扩为业务硬抢占、不声称
+完整 JSON 语法检查或 ARM PRoot/真实包事务 Gate 已证。
+
+2026-10-03 查阅 Linux man-pages
+[recv(2)](https://man7.org/linux/man-pages/man2/recv.2.html)、
+[poll(2)](https://man7.org/linux/man-pages/man2/poll.2.html) 与
+[RFC 3629 / STD 63](https://www.rfc-editor.org/rfc/rfc3629)：MSG_DONTWAIT 按调用生效，
+流式输入可短读/EOF，poll 受调度与 EINTR 影响；UTF-8 拒绝过长编码、surrogate 和
+超过 U+10FFFF 的值。模拟器交叉构建采用项目 NDK 29，遵循官方
+[其它构建系统](https://developer.android.com/ndk/guides/other_build_systems)
+（页面更新 2026-03-06）的 x86_64-linux-android35 clang target。
+
+### 修复与测试失败排查
+
+- request-frame.h 统一接收：正文 65534 bytes + LF，保留 LF 后已接收帧；遇非法帧
+  关闭连接，不清空缓冲继续执行尾部。recv(MSG_DONTWAIT) + poll 使用单调共享预算，
+  不改变原 FD flags，POLLHUP 后仍接收最后字节。
+- 普通连接共享 5 秒输入预算，最多 32 帧；control 每批最多 8 peers 共享 200 ms。
+  字节/帧/peer 进展不续期。接纳的业务可执行到结束，随后输入检查才拒绝超时帧；
+  不能把输入预算写成整次 RPC 的硬截止，也不因 event peer 丢失取消事务。
+- 首次生产 control 集成测试错误地沿用构建域 PRoot -0：SO_PEERCRED 被改为 0，
+  host-bound /proc/self/status 为真实 UID，peer 校验拒绝，时限断言失败。确认后保留
+  产品鉴权，测试改在同 Arch 域的非 fake-root PRoot 执行；getuid 与真实 UID 一致，
+  control 滴流约 201 ms 后退出，后续良好 peer 成功。
+- 更早一次父测试断言失败且 fork 子进程尚在时，PRoot wrapper 返回 0；旧管线继续
+  只验证其它输出，出现假绿。现在 verify 还必须读取本轮重写的服务测试报告，断言
+  10 项生产 socket 测试完成标记，不能只凭 wrapper exit code。失败日志保留在
+  tmp/package-request-service-host.log 与 tmp/package-request-service-verified.log。
+
+### 已验证
+
+- bash scripts/test-package-requests-linux.sh：22 项真实 socket 测试通过，覆盖沉默、
+  30 ms 滴流、信号中断、中文/emoji 与非法编码、原始 NUL、尺寸边界、半关闭/部分
+  EOF、分片 UTF-8、缓存多帧及预算过期后拒绝缓存帧；三种 150 ms 实验均约 150 ms。
+  identity 回归通过。主机记录 tmp/package-request-host-final.log。
+- bash scripts/test-package-pages-linux.sh：10 项生产 serve_client/pump_control 集成
+  通过，含闲置回复后约 5005 ms 退出、后续连接、35 帧只执行 32 帧、超长尾部拒绝、
+  无 LF/NUL/非法编码拒绝、control 滴流后续连接与部分 EOF 后同批良好 peer。
+  使用真实 libalpm、真实 socket，不下载/安装/删除包；busy/tx/event fd 保持断言
+  仅是控制状态测试，不宣称真实下载事务执行。原 35 条数据库 RPC 及分页/metadata
+  回归全绿，证据 tmp/package-request-service-final.log。
+- 同一 request-frame-test.c 用 NDK 编译后，只在用户指定 PICO OS 6.1 Android 16
+  x86_64 AVD 的原生 shell 进程执行；22 项通过，三种预算约 150 ms。
+  tmp/package-request-emulator-test.log 是真实 Bionic syscall 证据，不能写成
+  ARM glibc/PRoot PackageService 已执行。
+- helper 按新头文件输入实际重编；package-manager 62 项、app 21 项 JVM 测试
+  零失败，模块边界与 Debug 构建通过。tmp/package-request-debug-build.log。
+  APK 内 helper 与产物一致，SHA-256
+  5d0becad6df6f45bed39cdf46a514d497210e441bf5d23e40de8c5e5e440e3e1。
+  APK SHA-256 9749e916869499d66c4a8c5449bec1eadeceafea35afb55696584674b0e03220。
+  设备 base.apk hash 一致；仅操作用户指定 AVD，沿用 §X 同签名保留数据换装，
+  默认 Debug smoke 29.7 秒通过，tmp/smoke-device-20261003-030513/report.md。
+  rootfs 20260815 READY、原 installedAt 不变、home 32 KiB 保留；没有签名冲突重置，
+  没有操作其它设备/应用。这只证明供给与默认 smoke，不证明 guest helper 实际运行。
+
+### 未证明、下一步与清理
+
+保持 §L 的 ARM ptrace PRoot 阻断，真实事务/故障注入、长事务切页与 Activity 重建、
+头显、Release 未证；Phase 6.1 不标完成。请求帧检查不等于完整 JSON parser；escaped
+NUL、字段定位/重复键及其它 JSON 语义需专项审查。local desc 损坏和 ARM 扫描/读锁
+成本仍开放。下一步补上述输入语义与 local desc 检查，再在授权 ARM 环境回归真实事务。
+
+已删除指定模拟器 /data/local/tmp/spatialstudio-request-test 独立测试目录及项目
+临时夹具/交叉测试 binary；保留回归源码/脚本与日志，可用上述主机脚本复现。
+Debug 构建：bash scripts/build-linux.sh --skip-bootstrap；安装并验证：
+bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>。
+同签名空间不足的保留数据换装见 §X。Release 由用户按 §G 正式 keystore 构建，
+安装和 smoke 也须显式 --serial <指定模拟器>；签名冲突换装清 app/rootfs/home，需重装
+rootfs/overlay。Release 静态项为无 probe receiver、非 DEBUGGABLE 等；不覆盖头显
+商店交互、输入/显示和长稳。本轮 agent 未安装或测试 Release。
+
+
+## §AD 请求字段语义与无效输入的事务保留（2026-10-03）
+
+### 问题、依据与停止线
+
+§AC 的 framing 不检查字段语义。旧 extract_string/extract_int 用 strstr 查找字段，
+json_unescape_into 只去掉反斜线且允许截断；packages 抽取最多 16 项后直接返回成功。
+用上一提交的真实生产 C 最小实验，根对象没有 op、只有 meta.op=cancel 时，合成控制状态的原 tx
+进入 Cancelled；17 个包目标被成功接纳为 16 个，证明风险，不只是代码推断。
+日志 tmp/package-json-before-proof.log。未进行真实安装/删除包事务。
+
+2026-10-03 查阅 [RFC 8259 / STD 90](https://www.rfc-editor.org/rfc/rfc8259)
+（2017-12）：JSON 的 object/string/number 语法、重复名称互操作风险、surrogate/Unicode
+和实现资源限制。也检查官方 [jsmn](https://github.com/zserge/jsmn/blob/master/jsmn.h)
+及 [cJSON](https://github.com/DaveGamble/cJSON) 的职责与接口；tokenizer/通用树解析仍需
+业务类型、身份、整数 lexeme 和资源预算审核。本轮不新增运行库或 vendor 上游源码，
+只实现 v5 已声明的平面、已知类型请求 schema，不把任意 JSON 值转成业务请求。
+
+成功线：完整解析/类型/字段/目标校验发生在拿锁和清 tx 前；坏请求不能改变已知
+事务，合法转义不改变身份/目标。停止线：不扩为通用 JSON parser、不称 ARM PRoot
+或真实取消/下载事务已通过，也不改变原 client 的 v5 正常请求字段。
+
+### 修复与失败排查
+
+- package-request.h 使用 caller-owned 有界结构，无递归/全局当前请求；最多 11 个
+  已知字段，packages 是唯一数组且 1～16 项。解码后重复 key、未知/无关字段、嵌套值、
+  缺标点/尾随正文/注释、错误类型及过长输入均拒绝。禁止截断多余包目标。
+- 解码 JSON 标准 escapes 与成对 surrogate，拒绝 U+0000、原始控制字节、非法 escape/
+  UTF-8/孤立 surrogate；字段按解码后 byte 限制，包名保持 ASCII 及 63-byte 实际预算。
+  v/offset/generation 只接受 int32 整数 lexeme，保留小数/指数/overflow 拒绝规则。
+- handle_line 先 parse + 校验 op 所需字段/长度/目标，再拿锁/分发；无效请求返回
+  7001 且 id 为空，不信任尚未完整验证的身份。合法 id 非空/最多 79 bytes/无控制字节，
+  全部 id formatter 缓冲扩至 512，最坏转义不再截断；不改变 JSON 业务响应字段。
+- 首次新测试误断言不存在的 code 字段（实际协议为 errorCode），测试失败退出；
+  修正夹具后完整管线重跑。旧版取消实验起初只检查 cancel_requested，却忽略了
+  无 ALPM handle 的模拟控制状态会立即 clear 到 Cancelled；改为断言真实 phase 变化，
+  没有修改产品去满足测试。
+
+### 已验证
+
+- bash scripts/test-package-requests-linux.sh：原 22 项 socket 回归、65 项请求 parser
+  语法/Unicode/整数/字符串/数组边界通过。固定 seed 的 4000 项语料由 Python JSON
+  parser 独立判定重复 key、类型与字符/尺寸可接纳性，C 接受/拒绝结果全部一致。
+  tmp/package-json-host-final.log。语料检查 framing/parser，不冒充全部业务 op 回归。
+- 相同 C 源码与相同语料经项目 NDK 29 x86_64-linux-android35 编译，仅在用户指定
+  Android 16/PICO OS 6.1 AVD 的原生进程执行：65 + 4000 项通过。
+  tmp/package-json-emulator-final.log；不是 ARM glibc/PRoot 服务执行证明。
+- bash scripts/test-package-pages-linux.sh：新增 16 项生产状态断言通过，坏嵌套/重复/
+  malformed packages/NUL/缺字段/无关字段/控制 id/非 ASCII 包名/offset 等不改变
+  tx/hash/plan_generation/targets/phase/busy/cancel/event fd；最大 79 个 quote 的
+  合法 id 完整回传。保留原 10 项生产连接测试、35 条真实数据库 RPC 和分页/metadata
+  矩阵全绿。tmp/package-json-integration-final.log，未下载/安装/删除真实包。
+- ARM helper 真实重编；APK helper 与产物一致，SHA-256
+  f1f87f40b3712a56dda99f1c02de54a8dc933625163b5a6e70b82f55af6cf864。
+  APK SHA-256 674b3dfd7c1208e5c1e553a002d7b029cf3ba8f2591383546d09f5980fae4c26。
+  package-manager 62 / app 21 项 JVM 测试零失败，模块边界与 Debug 构建通过，
+  tmp/package-json-debug-build.log。
+
+### 安装空间失败与恢复
+
+本轮同签名 pm uninstall -k 后，默认安装仍返回 INSTALL_FAILED_INSUFFICIENT_STORAGE，
+13.1 秒失败：tmp/smoke-device-20261003-031846/report.md。-f 和指定 internal volume
+均未解阻；不改默认脚本去忽略失败、不清其它应用/系统缓存、不清 app/rootfs/home。
+临时 adb root 仅作本应用私有数据只读检查；root shell 安装出现 binder transaction
+failure，该路线放弃，已恢复非 root adbd。只读检查证明本应用缓存不足以腾挪。
+
+最终把 rootfs 的一个普通 firmware 文件（63571696 bytes）临时备份到项目忽略的 tmp，
+先比对设备/备份 SHA 和尺寸再腾挪；非 root adbd 独立安装成功。启动前恢复内容与
+mode/UID/GID/mtime/SELinux 标签并逐项检查，文件 ctime 不保证原值。数据重置未发生。
+这是一轮局部空间恢复实验，不作为通用安装入口，不引入设备私有路径或文件副本入库。
+tmp/package-json-space-recovery.log 的 restored PASS 与 tmp/package-json-relocation-install.log
+的 Success 保留；可调用 CLI 依据为 Android 16 官方
+[PackageManagerShellCommand](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/services/core/java/com/android/server/pm/PackageManagerShellCommand.java)
+与指定设备 pm help（-f/--force-uuid），不得把失败 flag 当成已解决空间问题。
+
+已安装 APK SHA 与本轮产物一致；未重复安装的 Debug smoke 15.4 秒通过，
+tmp/package-json-installed-smoke-report.md。实际调用生产 ensure_rootfs 探针，验证
+rootfs READY、AppStream 元数据、targetSdk/ABI、Debug receivers；未跑 --full。
+原 rootfs installedAt、home 32 KiB 保留。不能写成原默认安装脚本已通过。
+局部备份已在启动前恢复，并已删除项目备份；非 root adbd 已恢复。
+
+### 未证明、下一步与清理
+
+Phase 6.1 S6 继续开放：§L ARM ptrace PRoot 阻断、真实包事务/故障注入、长事务切页与
+Activity 重建、ARM 数据库成本、头显和 Release 未证。新解析只验证 v5 请求 schema，
+不宣称支持通用/未来扩展 JSON；新增字段需同步协议、client、parser 与验证。下一步
+检查 local desc 损坏是否被 libalpm 包装为成功缺项，再在授权 ARM 环境回归事务。
+
+已清除指定模拟器 JSON binary/语料目录、项目临时旧版探针/备份与
+package-pages-test 夹具，保留回归源码/脚本和证据日志。Debug 正式复现：
+bash scripts/build-linux.sh --skip-bootstrap；
+bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>。
+当前小磁盘需先有足够安装空间；失败不能自动清 app 数据。Release 由用户按 §G 的
+正式 keystore 构建/安装/smoke，设备命令显式 --serial <指定模拟器>；签名冲突换装会
+清 app/rootfs/home，需重装 rootfs/overlay。Release 静态项无 probe receiver/非 DEBUGGABLE，
+不覆盖头显商店交互、输入/显示和长稳；agent 未装/测 Release。
+
+
+## §AE local desc 损坏的最小复现与修复边界（2026-10-03，尚未修复）
+
+### 问题、依据与停止线
+
+§AD 下一步是确认 local desc 损坏是否被 libalpm 包装成成功缺项。本轮仅链接当前
+生产 C 与真实 libalpm 做主机最小实验，没有更改产品，没有重装 APK，也没有操作其它
+设备。实现修复前的成功线：确认 getter/cache 的真实行为、允许的最小合法 desc、
+数据库目录被忽略的情况，并确定不能靠 errno/日志代替正式状态。停止线：不把
+诊断成功写成修复或 ARM PRoot Gate，不新增完整 pacman metadata 解析器。
+
+主机 pacman 7.1.0 / libalpm 16.0.1（项目现有构建域）。2026-10-03 读取官方固定
+commit 54d9411 的
+[be_local.c](https://gitlab.archlinux.org/pacman/pacman/-/blob/54d9411/lib/libalpm/be_local.c)，
+源文件 SHA-256 52fc17e6a34209ca93c65413f8f8b1cda863c943154626ccb60fbc6d705bb1bc。
+浏览工具无法访问该页时，改用项目 tmp 中 Python HTTPS 读取同 commit 官方 raw URL，
+确认源码正文后再分析；未以缓存摘要代替当前源码。
+
+- local_db_populate 从目录名提取包名/版本。目录名非法、重复同名包或 BASE 读取失败
+  会记录日志并 continue；其余 metadata 错误主要按 warning-only 处理。
+- DESC getter 采用 lazy load；NAME/VERSION 与目录推导值不符只记错误，不改变推导的
+  身份。未知 section 上游允许跳过，不能因为本服务不认识而一律判坏。
+- writer 总是输出 NAME/VERSION，其它如 DESC/ARCH 为可选；行缓冲 1024 bytes。
+  “简介为空”不等于损坏，不能强制所有可选字段非空，也不能读取 ERROR 日志当 IPC。
+
+### 已验证与失败排查
+
+临时 probe 每案例独立进程/handle，创建隔离 local 数据库、ALPM_DB_VERSION=9 与
+一个包，建立生产数据库状态基线；通过 handle_line + socketpair 调 list_installed 和
+get_details。15 个案例、30 条真实生产响应完成；未进行安装/下载/删除实际包。
+输出 tmp/package-desc-results.json 与 tmp/package-desc-experiment.log。
+
+|案例|已安装列表|详情|意义|
+|---|---|---|---|
+|完整正常 desc|成功 1 包|成功|正向对照|
+|仅 NAME/VERSION|成功 1 包|成功、空简介|最小身份合法，其它字段不可强制必需|
+|desc 缺失|成功 1 包|7007|列表仍发布缺 metadata 的记录|
+|desc 空文件|成功 1 包|成功、空简介|空文件与合法空简介未区分|
+|NAME 不一致|成功 1 包|成功|日志指出 mismatch，输出仍用目录推导身份|
+|VERSION 不一致|成功 1 包|成功|同上，不能靠 getter 身份发现内容不一致|
+|只有 %DESC% 和 LF|成功 1 包|成功，简介为 %DESC%|截断 EOF 可被包装为错误文本|
+|重复 NAME|成功 1 包|成功|重复 metadata 身份未被服务拒绝|
+|仅未知 section|成功 1 包|成功、空简介|身份字段缺失没有阻止成功|
+|chmod 000 的 desc|成功 1 包|成功|fake-root 夹具仍能读，不能据此证明真实权限拒绝|
+|desc 含 NUL|成功 1 包|成功|未拒绝此损坏 framing|
+|10000-byte value 行|成功 1 包|成功|服务成功处理，不能据 formatter 输出证明原正文完整|
+|非法包目录名|成功 0 包|7001 unknown package|目录被 libalpm 忽略，成功空列表不是完整性证明|
+|同名两个版本目录|成功 1 包|成功|重复目录被忽略，不能只看 cache count 成功|
+|desc 是目录|成功 1 包|7007|非普通 metadata 仍未阻止成功列表|
+
+第一次重复运行时，chmod 000 文件使 Python 重写夹具失败；改为每案删除并新建自身
+隔离目录后重跑，15 案全部完成。该失败不是产品修复；mode 000 的 getter 结果只适用
+此 fake-root 夹具，Android SELinux/真实 UID 下不可读仍未证明。
+
+### 下一步实施与未证明
+
+已证明当前产品存在缺口，**尚未修复**。实现顺序：
+
+1. 用普通文件/nonblocking 读取约束检查 desc framing，拒绝 NUL、部分行/section、
+   重复身份与不一致 NAME/VERSION；支持上游可选/未知字段，不替代 libalpm 输出。
+2. 核对 local 包目录与公共 libalpm cache 身份的一一对应，避免非法/重复目录被
+   continue 后发布成功空/不完整列表；不能用日志或仅总数相等代替身份对应。
+3. 检查需覆盖启动已有损坏、外部变更重载与提交前拿锁后的复查；异常返回 7007，
+   不输出旧 cache、不写/删 metadata，保留已知 tx 终态。单独测正常空库、最小
+   合法 desc、真实宿主 writer 样本、恢复后可读、外部锁与 stale plan 兼容。
+4. 内容扫描放在基线建立/重载的受锁路径并记录预算，避免每页无条件全库重读；
+   相同 stat 字段下绕锁篡改、ARM 扫描成本、其它 metadata 语义仍不得宣称覆盖。
+
+§L ARM ptrace PRoot 阻断、真实事务/故障注入、长事务切页/Activity 重建、头显与
+Release 未证不变；Phase 6.1 仍开放。本轮 APK 沿用 §AD，未重复构建/安装/设备 smoke。
+本次一次性 probe、官方源码下载、隔离数据库及 binary 已删除，保留输出记录；上述
+案例与生产调用步骤是后续永久回归的输入，不把已删除 probe 写成现存脚本入口。
+Debug 构建/安装/smoke 仍为 bash scripts/build-linux.sh --skip-bootstrap 与
+bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>；当前
+小磁盘安装限制见 §AD。Release 由用户按 §G 正式 keystore 命令且显式指定模拟器；
+签名冲突换装清 app/rootfs/home，需重装 rootfs/overlay。静态无 probe/非 DEBUGGABLE
+检查不覆盖头显商店交互、目视及长稳，agent 未装/测 Release。
+
+## §AF local desc 完整性修复（2026-10-03）
+
+### 问题、实现与依据
+
+§AE 的成功缺项问题已修复。首次数据访问与外部变化后的 handle 重载在 ALPM lock 下
+预检全部 desc，再调用 lazy getter；普通文件检查使用 openat/O_NOFOLLOW/O_NONBLOCK
+与 fstat，FIFO/目录/符号链接不能进入 getter。校验 framing、唯一 NAME/VERSION、
+目录名及公共 cache 的每包身份和总数；合法最小 desc、可选/未知 section 保留。
+不是完整 pacman 值解析器，不解析日志。每行正文最多 1022 bytes、64 sections、
+每 desc 2 MiB、整库 128 MiB/100000 包；已验证且 stat 未变的基线不逐页重读正文。
+
+依据沿用 §AE 固定上游 be_local.c，并读取同 commit 的
+[trans.c](https://gitlab.archlinux.org/pacman/pacman/-/blob/54d9411/lib/libalpm/trans.c)：
+alpm_trans_init 拿锁但不加载包 cache，可在 getter 前预检。
+[open](https://man7.org/linux/man-pages/man2/open.2.html) 与
+[fstat](https://man7.org/linux/man-pages/man2/fstat.2.html) 的文件类型检查不等于普通
+文件 I/O 硬截止。重载失败返回 7007；旧 Awaiting plan 失效并保留原 tx Failed，
+已知 Completed 仍可查询。临时审核锁不覆盖整次 RPC，prepare/commit 原有拿锁后
+复查继续有效，不宣称对绕锁写入具有原子性。
+
+新增回归真实发现：空库缺 ALPM_DB_VERSION 时，alpm_initialize 会先补写文件，
+原实验得到 7003 而非预期 7007。修复为初始化/重载前检查非空普通版本文件；
+初次缺失使 helper 初始化失败，运行中丢失返回 7007，均不承担自动修复。
+失败与修复记录为 tmp/package-integrity-identity-proof.log、
+tmp/package-integrity-identity-final.log。
+
+### 验证与安装排查
+
+- scripts/test-package-pages-linux.sh 完整通过：23 项 framing、34 项生产 RPC 与
+  真实宿主 writer；包含启动损坏、恢复、特殊文件、非法/重复目录、相同包数但 cache
+  版本不符、版本文件不被重建。既有分页、35 条外部数据库响应、10 项生产 socket、
+  16 项请求状态保留回归通过。记录 tmp/package-integrity-all-green.log。
+- 指定 x86_64 Emulator 的 Android 原生 framing 23 项通过；只证明原生文件读取，
+  不证明 glibc/libalpm 审核或 ARM PRoot 事务。记录 tmp/package-integrity-android.log。
+- package-manager 62 项、app 21 项 JVM 测试无失败；模块边界与 Debug assemble 通过。
+  最终 helper 已重编，APK 内字节一致；记录 tmp/package-integrity-build-final.log。
+- 最终 APK SHA-256：e7bc5adca3bfec885788a7a2190e43655cf02b9e2066d9fa697bb10e85cb9c98；
+  helper：f912a62879d7804fff9ffe70334cf78eb59de85996578af584fe56805ef3508d。
+
+默认安装空间失败；同签名保留数据卸载后，临时备份约 63 MB 单个 firmware 文件仍
+不足，失败后已恢复。扩大为本应用 rootfs 内七个普通 firmware 文件，逐个校验本地
+备份 hash/尺寸后临时移出，普通 adbd 安装成功；启动前全部恢复 hash/尺寸/mode/
+UID/GID/mtime/SELinux，ctime 不保留，adbd 恢复非 root。未清除 rootfs/home、未操作
+其它 app 或设备。记录 tmp/package-integrity-multi-recovery.log 与对应 record.json。
+
+最终已安装 APK smoke（不重复安装）14.7 秒通过：安装包 hash、targetSdk/ABI、Debug
+receiver、实际 rootfs probe READY/AppStream、原 installedAt 与 home 32 KiB 保留。
+报告 tmp/package-integrity-final-installed-smoke-report.md；中途旧 APK 的 smoke 不作为
+最终代码证据。清理原生测试目录、临时 binary/夹具、上游下载和已核实恢复的备份，保留日志。
+
+### 未证明与后续
+
+§L 的 ARM ptrace PRoot 停止线不变；真实事务/故障注入、长事务切页与 Activity 重建、
+ARM 扫描/读锁成本、其它 metadata 值语义、绕锁且保持 stat 的篡改、头显与 Release
+均未证明。下一步回到 S6 与 Phase 6.2 的设置路由/应用选择器/已有窗口接口交接审核，
+不以继续扩展 metadata 测试替代真实事务 Gate。
+
+Debug 复现：bash scripts/build-linux.sh --skip-bootstrap；
+bash scripts/install-linux.sh --configuration Debug --serial <指定模拟器>；
+bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>。
+需足够安装空间；本轮是独立安装后 smoke，不声称默认含安装 smoke 通过。
+Release 由用户按 §G 正式 keystore 构建、安装与 smoke；签名冲突卸载会清除 app 数据、
+rootfs/home，需重装验证。Release 静态断言无 probe receiver/非 DEBUGGABLE，不覆盖
+商店操作、头显输入/显示与长稳；agent 未安装或测试 Release。

@@ -22,11 +22,20 @@
 #include <unistd.h>
 #include <sys/wait.h>
 #include "transaction-id.h"
+#include "local-files-metadata.h"
+#include "database-state.h"
+#include "request-frame.h"
+#include "package-request.h"
+#include "local-database-integrity.h"
 
 #define PROTO_V 5
 #define PAGE_SIZE 128
 #define MAX_LINE 65536
 #define MAX_NAME 64
+#define REPLY_SEND_TIMEOUT_MS 5000
+#define REQUEST_READ_TIMEOUT_MS 5000
+#define MAX_CONNECTION_REQUESTS 32
+#define CONTROL_READ_BUDGET_MS 200
 #define SYNC_DIR "/var/lib/pacman/sync"
 
 enum {
@@ -70,6 +79,8 @@ static char event_req_id[80];
 static off_t dl_bytes;
 static off_t dl_total;
 static int pumping;
+static struct database_state observed_database;
+static int local_integrity_verified;
 
 static const char *PROTECTED[] = {
     "pacman", "glibc", "filesystem", "bash",
@@ -78,10 +89,11 @@ static const char *PROTECTED[] = {
     NULL
 };
 
-static int json_unescape_into(const char *src, char *dst, size_t dstsz);
 static int peer_ok(int fd);
 static void pump_control(void);
 static void handle_line(int fd, const char *line);
+static int reconcile_database(int own_lock);
+static int database_changed_under_lock(void);
 
 static const char *phase_name(int p) {
     switch (p) {
@@ -168,87 +180,49 @@ static void json_str(char *out, size_t n, const char *s) {
     out[o] = 0;
 }
 
-static int extract_string(const char *json, const char *key, char *dst, size_t dstsz) {
-    char pat[80];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return -1;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return -1;
-    p++;
-    while (*p == ' ') p++;
-    if (*p != '"') return -1;
-    p++;
-    return json_unescape_into(p, dst, dstsz);
-}
-
-static int json_unescape_into(const char *src, char *dst, size_t dstsz) {
-    size_t o = 0;
-    for (; *src && *src != '"' && o + 1 < dstsz; src++) {
-        if (*src == '\\' && src[1]) {
-            src++;
-            dst[o++] = *src;
-        } else {
-            dst[o++] = *src;
-        }
-    }
-    dst[o] = 0;
-    return 0;
-}
-
-static int extract_int(const char *json, const char *key, int *out) {
-    char pat[80];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return -1;
-    p = strchr(p + strlen(pat), ':');
-    if (!p) return -1;
-    p++;
-    while (isspace((unsigned char)*p)) p++;
-    const char *digits = *p == '-' ? p + 1 : p;
-    if (!isdigit((unsigned char)*digits) || (*digits == '0' && isdigit((unsigned char)digits[1]))) return -1;
-    errno = 0;
-    char *end;
-    long value = strtol(p, &end, 10);
-    if (end == p || errno == ERANGE || value < INT_MIN || value > INT_MAX) return -1;
-    while (isspace((unsigned char)*end)) end++;
-    if (*end != ',' && *end != '}') return -1;
-    *out = (int)value;
-    return 0;
-}
-
 static int valid_pkgname(const char *s) {
     size_t n = strlen(s);
     if (n == 0 || n > MAX_NAME - 1) return 0;
     for (; *s; s++) {
-        if (!(isalnum((unsigned char)*s) || strchr("@._+-", *s))) return 0;
+        if (!((*s >= 'a' && *s <= 'z') || (*s >= 'A' && *s <= 'Z') ||
+            (*s >= '0' && *s <= '9') || strchr("@._+-", *s))) return 0;
     }
     return 1;
 }
 
-static int extract_pkg_array(const char *json, const char *key) {
-    char pat[80];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return -1;
-    p = strchr(p, '[');
-    if (!p) return -1;
-    p++;
-    plan_npkgs = 0;
-    while (*p && *p != ']' && plan_npkgs < 16) {
-        while (*p && *p != '"' && *p != ']') p++;
-        if (*p != '"') break;
-        p++;
-        char name[MAX_NAME];
-        size_t o = 0;
-        while (*p && *p != '"' && o + 1 < sizeof(name)) name[o++] = *p++;
-        name[o] = 0;
-        if (*p == '"') p++;
-        if (!valid_pkgname(name)) return -1;
-        snprintf(plan_pkgs[plan_npkgs++], MAX_NAME, "%s", name);
-        while (*p && *p != '"' && *p != ']') p++;
-    }
-    return plan_npkgs > 0 ? 0 : -1;
+static int request_valid(const struct package_request *r) {
+    unsigned common = (1u << RF_V) | (1u << RF_ID) | (1u << RF_OP);
+    if ((r->present & common) != common || r->number[RF_V] != PROTO_V ||
+        !r->text[RF_ID][0] || strlen(r->text[RF_ID]) >= sizeof(event_req_id)) return 0;
+    for (const unsigned char *p = (const unsigned char *)r->text[RF_ID]; *p; p++)
+        if (*p < 0x20) return 0; /* reply identity must not lose controls */
+    const char *op = r->text[RF_OP];
+    unsigned required = common, allowed = common;
+    if (!strcmp(op, "list_installed") || !strcmp(op, "search") || !strcmp(op, "get_details")) {
+        required |= 1u << RF_OFFSET;
+        if (!strcmp(op, "search")) required |= 1u << RF_QUERY;
+        if (!strcmp(op, "get_details")) required |= 1u << RF_NAME;
+        if (r->number[RF_OFFSET] > 0) required |= (1u << RF_GENERATION) | (1u << RF_EPOCH);
+        allowed = required | (1u << RF_GENERATION) | (1u << RF_EPOCH);
+    } else if (!strcmp(op, "plan_install") || !strcmp(op, "plan_remove")) {
+        required |= 1u << RF_PACKAGES; allowed = required;
+    } else if (!strcmp(op, "get_plan_page") || !strcmp(op, "commit")) {
+        required |= (1u << RF_TX) | (1u << RF_HASH) | (1u << RF_GENERATION);
+        if (!strcmp(op, "get_plan_page")) required |= 1u << RF_OFFSET;
+        allowed = required;
+    } else if (!strcmp(op, "cancel")) {
+        required |= 1u << RF_TX; allowed = required;
+    } else if (strcmp(op, "get_tx") && strcmp(op, "get_recovery_state") && strcmp(op, "plan_sysupgrade")) return 0;
+    if ((r->present & required) != required || (r->present & ~allowed)) return 0;
+    if ((r->present & (1u << RF_OFFSET)) && (r->number[RF_OFFSET] < 0 || r->number[RF_OFFSET] > MAX_PLAN_ITEMS)) return 0;
+    if ((r->present & (1u << RF_NAME)) && !valid_pkgname(r->text[RF_NAME])) return 0;
+    if (strlen(r->text[RF_TX]) >= sizeof(plan_tx) || strlen(r->text[RF_EPOCH]) >= sizeof(service_epoch) ||
+        strlen(r->text[RF_QUERY]) >= 80 || strlen(op) >= 40) return 0;
+    for (const unsigned char *p = (const unsigned char *)r->text[RF_QUERY]; *p; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+            (*p >= '0' && *p <= '9') || strchr("@._+-*", *p))) return 0;
+    for (int i = 0; i < r->package_count; i++) if (!valid_pkgname(r->packages[i])) return 0;
+    return 1;
 }
 
 static void reply(int fd, const char *fmt, ...) {
@@ -267,19 +241,34 @@ static void reply(int fd, const char *fmt, ...) {
     buf[n++] = '\n';
     buf[n] = 0;
     size_t sent = 0;
+    struct timespec started, now;
+    if (clock_gettime(CLOCK_MONOTONIC, &started)) goto delivery_failed;
     while (sent < n) {
-        ssize_t w = write(fd, buf + sent, n - sent);
+        if (clock_gettime(CLOCK_MONOTONIC, &now)) break;
+        int64_t elapsed = (int64_t)(now.tv_sec - started.tv_sec) * 1000000000 + now.tv_nsec - started.tv_nsec;
+        int64_t remaining = (int64_t)REPLY_SEND_TIMEOUT_MS * 1000000 - elapsed;
+        if (remaining <= 0) break;
+        ssize_t w = send(fd, buf + sent, n - sent, MSG_DONTWAIT | MSG_NOSIGNAL);
         if (w < 0 && errno == EINTR) continue;
-        if (w <= 0) {
-            if (fd == event_fd) event_fd = -1;
-            break;
+        if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+            int pr = poll(&pfd, 1, (int)((remaining + 999999) / 1000000));
+            if (pr < 0 && errno == EINTR) continue;
+            if (pr <= 0 || (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))) break;
+            continue;
         }
+        if (w <= 0) break;
         sent += (size_t)w;
     }
+    if (sent == n) return;
+delivery_failed:
+    if (fd == event_fd) event_fd = -1;
+    pkglog("response delivery failed or exceeded send deadline");
+    shutdown(fd, SHUT_RDWR); /* release read lock; commit itself is not cancelled */
 }
 
 static void err_reply(int fd, const char *id, int code, const char *detail) {
-    char d[256], ids[80];
+    char d[256], ids[512];
     json_str(d, sizeof(d), detail ? detail : "");
     json_str(ids, sizeof(ids), id ? id : "");
     pkglog("error code=%d detail=%s errno=%d (%s)", code,
@@ -382,6 +371,11 @@ static int refresh_sync_dbs(int fd, const char *id) {
         return -1;
     }
     generation++;
+    int state_result = reconcile_database(0);
+    if (state_result) {
+        err_reply(fd, id, state_result, "database snapshot unavailable after refresh");
+        return -1;
+    }
     return 0;
 }
 
@@ -391,7 +385,7 @@ static void emit_event(const char *phase_s, const char *pkg, const char *msg,
         pump_control();
         return;
     }
-    char ids[80], txs[80], pkgs[80], msgs[200];
+    char ids[512], txs[80], pkgs[80], msgs[200];
     json_str(ids, sizeof(ids), event_req_id);
     json_str(txs, sizeof(txs), plan_tx);
     json_str(pkgs, sizeof(pkgs), pkg ? pkg : "");
@@ -653,6 +647,10 @@ static void log_cb(void *ctx, alpm_loglevel_t level, const char *fmt, va_list ar
 
 static int load_handle(void) {
     alpm_errno_t err = 0;
+    if (!local_database_version_present("/var/lib/pacman")) {
+        pkglog("local database version file unavailable");
+        return -1;
+    }
     handle = alpm_initialize("/", "/var/lib/pacman", &err);
     if (!handle) return err == ALPM_ERR_HANDLE_LOCK ? 7002 : 7001;
     /* PRoot cannot land libalpm's downloader sandbox / DownloadUser=alpm. */
@@ -723,6 +721,122 @@ static int load_handle(void) {
     return 0;
 }
 
+/* Rebuild through public APIs while preserving every option set by load_handle.
+ * The prior handle stays alive until the replacement and snapshot are ready. */
+static alpm_handle_t *reopen_configured_handle(void) {
+    if (!local_database_version_present(alpm_option_get_dbpath(handle))) return NULL;
+    alpm_errno_t error;
+    alpm_handle_t *next = alpm_initialize(alpm_option_get_root(handle),
+        alpm_option_get_dbpath(handle), &error);
+    if (!next) return NULL;
+#define COPY_OPTION(name) do { if (alpm_option_set_##name(next, alpm_option_get_##name(handle))) goto fail; } while (0)
+    COPY_OPTION(disable_sandbox_filesystem);
+    COPY_OPTION(disable_sandbox_syscalls);
+    COPY_OPTION(cachedirs);
+    COPY_OPTION(checkspace);
+    COPY_OPTION(default_siglevel);
+    const char *gpgdir = alpm_option_get_gpgdir(handle), *logfile = alpm_option_get_logfile(handle);
+    if (gpgdir && alpm_option_set_gpgdir(next, gpgdir)) goto fail;
+    if (logfile && alpm_option_set_logfile(next, logfile)) goto fail;
+#undef COPY_OPTION
+#define COPY_CALLBACK(name) do { if (alpm_option_set_##name(next, alpm_option_get_##name(handle), alpm_option_get_##name##_ctx(handle))) goto fail; } while (0)
+    COPY_CALLBACK(logcb);
+    COPY_CALLBACK(eventcb);
+    COPY_CALLBACK(progresscb);
+    COPY_CALLBACK(dlcb);
+    COPY_CALLBACK(questioncb);
+    COPY_CALLBACK(fetchcb);
+#undef COPY_CALLBACK
+    for (alpm_list_t *i = alpm_get_syncdbs(handle); i; i = alpm_list_next(i)) {
+        alpm_db_t *old = i->data;
+        alpm_db_t *db = alpm_register_syncdb(next, alpm_db_get_name(old), alpm_db_get_siglevel(old));
+        int usage;
+        if (!db || alpm_db_set_servers(db, alpm_db_get_servers(old)) ||
+                alpm_db_get_usage(old, &usage) || alpm_db_set_usage(db, usage)) goto fail;
+    }
+    /* Fill local cache before the second filesystem scan, not after accepting it. */
+    if (!local_database_integrity(next)) goto fail;
+    return next;
+fail:
+    alpm_release(next);
+    return NULL;
+}
+
+static int database_external_lock(void) {
+    if (!handle) return 7007;
+    struct stat st;
+    if (lstat(alpm_option_get_lockfile(handle), &st) == 0) return 7002;
+    return errno == ENOENT ? 0 : 7007;
+}
+
+static void invalidate_database_plan(void) {
+    generation++;
+    if (phase == PHASE_AWAITING) clear_tx(PHASE_FAILED); /* retain original tx terminal */
+}
+
+static int reconcile_database(int own_lock) {
+    /* Production main seeds this before accepting RPCs. Emitter-only unit fixtures
+     * may use libalpm directly without initializing the service lifecycle. */
+    if (!observed_database.records) return 0;
+    int locked = own_lock ? 0 : database_external_lock();
+    if (locked) return locked;
+    struct database_state current, after;
+    if (database_state_take(alpm_option_get_dbpath(handle), &current)) return 7007;
+    if (database_state_equal(&observed_database, &current)) {
+        database_state_free(&current);
+        if (!local_integrity_verified) {
+            /* First accepted DB access also owns the lock: startup may already be damaged. */
+            int acquired = !own_lock;
+            if (acquired && alpm_trans_init(handle, 0))
+                return alpm_errno(handle) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007;
+            int valid = local_database_integrity(handle);
+            if (acquired) alpm_trans_release(handle);
+            if (!valid) return 7007;
+            local_integrity_verified = 1;
+        }
+        return own_lock ? 0 : database_external_lock();
+    }
+    invalidate_database_plan();
+    int acquired = !own_lock;
+    if (acquired && alpm_trans_init(handle, 0)) {
+        database_state_free(&current);
+        return alpm_errno(handle) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007;
+    }
+    alpm_handle_t *next = reopen_configured_handle();
+    if (acquired) alpm_trans_release(handle);
+    if (!next) { database_state_free(&current); return 7007; }
+    if (database_state_take(alpm_option_get_dbpath(handle), &after)) {
+        alpm_release(next);
+        database_state_free(&current);
+        return 7007;
+    }
+    int stable = database_state_equal(&current, &after);
+    database_state_free(&after);
+    locked = own_lock ? 0 : database_external_lock();
+    if (!stable || locked) {
+        alpm_release(next);
+        database_state_free(&current);
+        return locked ? locked : 7003;
+    }
+    alpm_handle_t *old = handle;
+    handle = next;
+    local_integrity_verified = 1;
+    if (!own_lock) alpm_release(old); /* reader wrapper retains this lock owner */
+    database_state_free(&observed_database);
+    observed_database = current;
+    pkglog("database cache reloaded generation=%d", generation);
+    return 0;
+}
+
+static int database_changed_under_lock(void) {
+    if (!observed_database.records) return 0;
+    struct database_state current;
+    if (database_state_take(alpm_option_get_dbpath(handle), &current)) return 7007;
+    int changed = !database_state_equal(&observed_database, &current);
+    database_state_free(&current);
+    return changed ? 7003 : 0;
+}
+
 static void hash_plan(char *out, size_t n) {
     unsigned long h = 5381;
     h = h * 33 + (unsigned)generation;
@@ -742,7 +856,7 @@ static alpm_pkg_t *find_sync(const char *name) {
 }
 
 static void emit_pkg_list(int fd, const char *id, alpm_list_t *pkgs, int from_local, int offset) {
-    char ids[80];
+    char ids[512];
     json_str(ids, sizeof(ids), id);
     char body[MAX_LINE - 128];
     size_t o = 0;
@@ -833,7 +947,8 @@ static int desktop_path_json(char *out, const char *name) {
 
 /* The public file-list getter can silently return an empty cached structure on local
  * metadata I/O failure. Preflight its required database file before loading that cache. */
-static int local_files_readable(alpm_pkg_t *p) {
+static int local_files_readable(alpm_pkg_t *p, size_t *file_count) {
+    *file_count = SIZE_MAX; /* sync DB has no local file-list metadata */
     if (alpm_pkg_get_origin(p) != ALPM_PKG_FROM_LOCALDB) return 1;
     const char *name = alpm_pkg_get_name(p), *version = alpm_pkg_get_version(p);
     if (!name || !version || !valid_pkgname(name) || strchr(version, '/')) return 0;
@@ -846,18 +961,18 @@ static int local_files_readable(alpm_pkg_t *p) {
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { close(fd); return 0; }
     FILE *file = fdopen(fd, "rb");
     if (!file) { close(fd); return 0; }
-    char bytes[4096];
-    while (fread(bytes, 1, sizeof(bytes), file) > 0) {}
-    int ok = !ferror(file);
+    int ok = local_files_metadata_check(file, file_count);
     if (fclose(file) != 0) ok = 0;
     return ok;
 }
 
 static int emit_desktop_files(alpm_pkg_t *p, char *out, size_t cap, int offset,
         int *next_offset, int *total_files) {
-    if (!local_files_readable(p)) return -2;
+    size_t expected_count;
+    if (!local_files_readable(p, &expected_count)) return -2;
     alpm_filelist_t *fl = alpm_pkg_get_files(p);
     if (!fl || (fl->count && !fl->files)) return -2;
+    if (expected_count != SIZE_MAX && fl->count != expected_count) return -2;
     size_t total = 0;
     if (fl && fl->files) {
         for (size_t i = 0; i < fl->count; i++) if (is_desktop_file(fl->files[i].name)) total++;
@@ -907,7 +1022,7 @@ static void op_details(int fd, const char *id, const char *name, int offset) {
     }
     off_t dl = alpm_pkg_download_size(p);
     off_t inst = alpm_pkg_get_isize(p);
-    char ids[80], ns[80], vs[80], ds[200], as[40], rs[40];
+    char ids[512], ns[80], vs[80], ds[200], as[40], rs[40];
     char desks[MAX_LINE - 1024];
     int next_offset, total_files;
     char next[32];
@@ -993,7 +1108,7 @@ static void emit_plan_page(int fd, const char *id, int offset) {
         memcpy(bodies[action] + lengths[action], item->json, n + 1);
         lengths[action] += n;
     }
-    char ids[80], txs[80], hs[96], next[32];
+    char ids[512], txs[80], hs[96], next[32];
     json_str(ids, sizeof(ids), id);
     json_str(txs, sizeof(txs), plan_tx);
     json_str(hs, sizeof(hs), plan_hash);
@@ -1060,6 +1175,13 @@ static int prepare_plan(int fd, const char *id, int kind) {
         err_reply(fd, id, code, alpm_strerror(alpm_errno(handle)));
         return -1;
     }
+    int database_status = database_changed_under_lock();
+    if (database_status) {
+        alpm_trans_release(handle);
+        clear_tx(PHASE_IDLE);
+        err_reply(fd, id, database_status, "database changed before plan preparation");
+        return -1;
+    }
     int applied = apply_plan_targets(kind);
     if (applied == -2) {
         alpm_trans_release(handle);
@@ -1123,7 +1245,8 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         err_reply(fd, id, 7006, recovery_detail);
         return;
     }
-    if (!plan_tx[0] || strcmp(tx, plan_tx) != 0 || gen != plan_generation || strcmp(hash, plan_hash) != 0) {
+    if (phase != PHASE_AWAITING || !plan_tx[0] || strcmp(tx, plan_tx) != 0 || gen != plan_generation ||
+            gen != generation || strcmp(hash, plan_hash) != 0) {
         err_reply(fd, id, 7003, "generation or plan hash changed");
         return;
     }
@@ -1134,6 +1257,13 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     if (alpm_trans_init(handle, 0) != 0) {
         err_reply(fd, id, alpm_errno(handle) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007,
             alpm_strerror(alpm_errno(handle)));
+        return;
+    }
+    int database_status = database_changed_under_lock();
+    if (database_status) {
+        alpm_trans_release(handle);
+        if (database_status == 7003) invalidate_database_plan();
+        err_reply(fd, id, database_status, "database changed before commit preparation");
         return;
     }
     busy = 1;
@@ -1183,7 +1313,10 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     if (cancel_requested && !cancel_blocked) {
         alpm_trans_interrupt(handle);
     }
-    if (alpm_trans_commit(handle, &data) != 0) {
+    /* Empty prepare returns success without advancing libalpm to PREPARED.
+     * A confirmed no-op completes without invoking commit on that state. */
+    if ((alpm_trans_get_add(handle) || alpm_trans_get_remove(handle)) &&
+            alpm_trans_commit(handle, &data) != 0) {
         alpm_errno_t err = alpm_errno(handle);
         int saved = errno;
         pkglog("commit fail alpm=%s errno=%d (%s)", alpm_strerror(err), saved, strerror(saved));
@@ -1207,7 +1340,7 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     }
     alpm_trans_release(handle);
     generation++;
-    char ids[80];
+    char ids[512];
     json_str(ids, sizeof(ids), id);
     int out_fd = fd;
     clear_tx(PHASE_COMPLETED);
@@ -1230,7 +1363,7 @@ static void op_cancel(int fd, const char *id, const char *tx) {
         return;
     }
     int immediate = (phase == PHASE_RESOLVING || phase == PHASE_AWAITING || phase == PHASE_DOWNLOADING);
-    char ids[80];
+    char ids[512];
     json_str(ids, sizeof(ids), id);
     if (immediate && !cancel_blocked) {
         cancel_requested = 1;
@@ -1248,7 +1381,7 @@ static void op_cancel(int fd, const char *id, const char *tx) {
 }
 
 static void op_get_tx(int fd, const char *id) {
-    char ids[80], txs[80];
+    char ids[512], txs[80];
     json_str(ids, sizeof(ids), id);
     json_str(txs, sizeof(txs), plan_tx);
     reply(fd,
@@ -1259,30 +1392,13 @@ static void op_get_tx(int fd, const char *id) {
         busy ? "true" : "false", generation);
 }
 
-static int read_line_timeout(int fd, char *buf, size_t n, int ms) {
-    struct timeval tv;
-    tv.tv_sec = ms / 1000;
-    tv.tv_usec = (ms % 1000) * 1000;
-    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
-    size_t used = 0;
-    while (used + 1 < n) {
-        ssize_t r = read(fd, buf + used, n - used - 1);
-        if (r <= 0) return -1;
-        used += (size_t)r;
-        buf[used] = 0;
-        char *nl = memchr(buf, '\n', used);
-        if (nl) {
-            *nl = 0;
-            return 0;
-        }
-    }
-    return -1;
-}
-
 static void pump_control(void) {
     if (pumping || listen_fd < 0) return;
+    struct request_deadline budget;
+    if (request_deadline_start(&budget, CONTROL_READ_BUDGET_MS)) return;
     pumping = 1;
     for (int n = 0; n < 8; n++) {
+        if (!request_remaining_ms(&budget)) break;
         int cfd = accept(listen_fd, NULL, NULL);
         if (cfd < 0) break;
         if (cfd == event_fd) {
@@ -1295,7 +1411,8 @@ static void pump_control(void) {
             continue;
         }
         char buf[MAX_LINE];
-        if (read_line_timeout(cfd, buf, sizeof(buf), 200) == 0) {
+        struct request_reader reader = {0};
+        if (request_frame_read(cfd, &reader, &budget, buf) >= 0) {
             handle_line(cfd, buf);
         }
         if (cfd != event_fd) close(cfd);
@@ -1315,15 +1432,15 @@ static int op_allowed_when_busy(const char *op) {
         strcmp(op, "get_recovery_state") == 0;
 }
 
-static void handle_line(int fd, const char *line) {
+static void dispatch_line(int fd, const struct package_request *request) {
     int v = 0;
-    if (extract_int(line, "v", &v) != 0 || v != PROTO_V) {
+    if (request_int_field(request, "v", &v) != 0 || v != PROTO_V) {
         err_reply(fd, "", 7001, "missing or bad v");
         return;
     }
     char id[80] = {0}, op[40] = {0};
-    extract_string(line, "id", id, sizeof(id));
-    if (extract_string(line, "op", op, sizeof(op)) != 0) {
+    request_string_field(request, "id", id, sizeof(id));
+    if (request_string_field(request, "op", op, sizeof(op)) != 0) {
         err_reply(fd, id, 7001, "missing op");
         return;
     }
@@ -1331,17 +1448,24 @@ static void handle_line(int fd, const char *line) {
         err_reply(fd, id, 7002, "transaction busy");
         return;
     }
+    int database_op = strcmp(op, "plan_install") == 0 ||
+        strcmp(op, "plan_remove") == 0 || strcmp(op, "plan_sysupgrade") == 0 ||
+        strcmp(op, "commit") == 0;
+    if (!busy && database_op) {
+        int code = reconcile_database(0);
+        if (code) { err_reply(fd, id, code, "database snapshot unavailable or locked"); return; }
+    }
     int offset = 0;
     if (strcmp(op, "list_installed") == 0 || strcmp(op, "search") == 0 || strcmp(op, "get_details") == 0) {
-        if (extract_int(line, "offset", &offset) != 0 || offset < 0 || offset > 100000) {
+        if (request_int_field(request, "offset", &offset) != 0 || offset < 0 || offset > 100000) {
             err_reply(fd, id, 7001, "invalid page offset");
             return;
         }
         if (offset > 0) {
             int expected_generation = -1;
             char expected_epoch[64];
-            if (extract_int(line, "generation", &expected_generation) != 0 ||
-                extract_string(line, "epoch", expected_epoch, sizeof(expected_epoch)) != 0) {
+            if (request_int_field(request, "generation", &expected_generation) != 0 ||
+                request_string_field(request, "epoch", expected_epoch, sizeof(expected_epoch)) != 0) {
                 err_reply(fd, id, 7001, "missing page identity");
                 return;
             }
@@ -1355,7 +1479,7 @@ static void handle_line(int fd, const char *line) {
         op_list(fd, id, offset);
     } else if (strcmp(op, "search") == 0) {
         char q[80];
-        if (extract_string(line, "query", q, sizeof(q)) != 0) {
+        if (request_string_field(request, "query", q, sizeof(q)) != 0) {
             err_reply(fd, id, 7001, "query");
             return;
         }
@@ -1368,17 +1492,15 @@ static void handle_line(int fd, const char *line) {
         op_search(fd, id, q, offset);
     } else if (strcmp(op, "get_details") == 0) {
         char name[MAX_NAME];
-        if (extract_string(line, "name", name, sizeof(name)) != 0 || !valid_pkgname(name)) {
+        if (request_string_field(request, "name", name, sizeof(name)) != 0 || !valid_pkgname(name)) {
             err_reply(fd, id, 7001, "name");
             return;
         }
         op_details(fd, id, name, offset);
     } else if (strcmp(op, "plan_install") == 0) {
         clear_tx(PHASE_IDLE);
-        if (extract_pkg_array(line, "packages") != 0) {
-            err_reply(fd, id, 7001, "packages");
-            return;
-        }
+        plan_npkgs = request->package_count;
+        memcpy(plan_pkgs, request->packages, sizeof(plan_pkgs));
         busy = 1;
         if (refresh_sync_dbs(fd, id) != 0) {
             busy = 0;
@@ -1389,10 +1511,8 @@ static void handle_line(int fd, const char *line) {
         prepare_plan(fd, id, 1);
     } else if (strcmp(op, "plan_remove") == 0) {
         clear_tx(PHASE_IDLE);
-        if (extract_pkg_array(line, "packages") != 0) {
-            err_reply(fd, id, 7001, "packages");
-            return;
-        }
+        plan_npkgs = request->package_count;
+        memcpy(plan_pkgs, request->packages, sizeof(plan_pkgs));
         prepare_plan(fd, id, 2);
     } else if (strcmp(op, "plan_sysupgrade") == 0) {
         clear_tx(PHASE_IDLE);
@@ -1408,10 +1528,10 @@ static void handle_line(int fd, const char *line) {
     } else if (strcmp(op, "get_plan_page") == 0) {
         char tx[64], hash[96];
         int gen, page_offset;
-        if (extract_string(line, "tx", tx, sizeof(tx)) != 0 ||
-            extract_string(line, "planHash", hash, sizeof(hash)) != 0 ||
-            extract_int(line, "generation", &gen) != 0 ||
-            extract_int(line, "offset", &page_offset) != 0 ||
+        if (request_string_field(request, "tx", tx, sizeof(tx)) != 0 ||
+            request_string_field(request, "planHash", hash, sizeof(hash)) != 0 ||
+            request_int_field(request, "generation", &gen) != 0 ||
+            request_int_field(request, "offset", &page_offset) != 0 ||
             page_offset < 0 || page_offset > MAX_PLAN_ITEMS) {
             err_reply(fd, id, 7001, "invalid plan page");
             return;
@@ -1429,16 +1549,16 @@ static void handle_line(int fd, const char *line) {
     } else if (strcmp(op, "commit") == 0) {
         char tx[64], hash[96];
         int gen = 0;
-        if (extract_string(line, "tx", tx, sizeof(tx)) != 0 ||
-            extract_string(line, "planHash", hash, sizeof(hash)) != 0 ||
-            extract_int(line, "generation", &gen) != 0) {
+        if (request_string_field(request, "tx", tx, sizeof(tx)) != 0 ||
+            request_string_field(request, "planHash", hash, sizeof(hash)) != 0 ||
+            request_int_field(request, "generation", &gen) != 0) {
             err_reply(fd, id, 7001, "commit fields");
             return;
         }
         op_commit(fd, id, tx, gen, hash);
     } else if (strcmp(op, "cancel") == 0) {
         char tx[64];
-        if (extract_string(line, "tx", tx, sizeof(tx)) != 0) {
+        if (request_string_field(request, "tx", tx, sizeof(tx)) != 0) {
             err_reply(fd, id, 7001, "tx");
             return;
         }
@@ -1446,7 +1566,7 @@ static void handle_line(int fd, const char *line) {
     } else if (strcmp(op, "get_tx") == 0) {
         op_get_tx(fd, id);
     } else if (strcmp(op, "get_recovery_state") == 0) {
-        char ids[80], d[256];
+        char ids[512], d[256];
         json_str(ids, sizeof(ids), id);
         json_str(d, sizeof(d), recovery_detail);
         reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"recoveryRequired\":%s,\"detail\":%s,\"generation\":%d}",
@@ -1454,6 +1574,58 @@ static void handle_line(int fd, const char *line) {
     } else {
         err_reply(fd, id, 7001, "unknown op");
     }
+}
+
+static void handle_line(int fd, const char *line) {
+    struct package_request parsed;
+    const struct package_request *request = &parsed;
+    if (package_request_parse(line, &parsed) || !request_valid(&parsed)) {
+        err_reply(fd, "", 7001, "invalid request schema");
+        return;
+    }
+    char op[40], id[80] = {0};
+    int v;
+    if (request_int_field(request, "v", &v) != 0 || v != PROTO_V ||
+            request_string_field(request, "op", op, sizeof(op)) != 0) {
+        dispatch_line(fd, request);
+        return;
+    }
+    int reader = !strcmp(op, "list_installed") || !strcmp(op, "search") ||
+        !strcmp(op, "get_details") || !strcmp(op, "get_plan_page") ||
+        (!strcmp(op, "get_tx") && phase == PHASE_AWAITING);
+    if (!reader || busy || !observed_database.records) {
+        dispatch_line(fd, request);
+        return;
+    }
+    request_string_field(request, "id", id, sizeof(id));
+    alpm_handle_t *lock_owner = handle;
+    if (alpm_trans_init(lock_owner, 0) != 0) {
+        err_reply(fd, id, alpm_errno(lock_owner) == ALPM_ERR_HANDLE_LOCK ? 7002 : 7007,
+            "database read lock unavailable");
+        return;
+    }
+    int code = reconcile_database(1);
+    if (code) err_reply(fd, id, code, "database snapshot unavailable");
+    else dispatch_line(fd, request);
+    alpm_trans_release(lock_owner);
+    if (lock_owner != handle) alpm_release(lock_owner);
+}
+
+static void serve_client(int cfd) {
+    struct request_deadline budget;
+    if (request_deadline_start(&budget, REQUEST_READ_TIMEOUT_MS)) return;
+    struct request_reader reader = {0};
+    char frame[MAX_LINE];
+    for (int count = 0; count < MAX_CONNECTION_REQUESTS; count++) {
+        int result = request_frame_read(cfd, &reader, &budget, frame);
+        if (result < 0) {
+            if (result == REQUEST_TIMEOUT) pkglog("request input deadline exceeded");
+            else if (result != REQUEST_EOF) pkglog("request framing or receive failed");
+            break;
+        }
+        handle_line(cfd, frame);
+    }
+    if (event_fd == cfd) event_fd = -1; /* never cancel a transaction on disconnect */
 }
 
 int main(int argc, char **argv) {
@@ -1473,11 +1645,8 @@ int main(int argc, char **argv) {
     int flags = fcntl(listen_fd, F_GETFL, 0);
     if (flags >= 0) fcntl(listen_fd, F_SETFL, flags | O_NONBLOCK);
     int rc = load_handle();
-    if (rc == 7002) {
-        /* lock busy: still serve so the client can see 7002 on ops */
-    } else if (rc != 0 && !handle) {
-        return 4;
-    }
+    if (rc != 0 && !handle) return 4;
+    if (!handle || database_state_take(alpm_option_get_dbpath(handle), &observed_database)) return 5;
     for (;;) {
         struct pollfd pfd = { .fd = listen_fd, .events = POLLIN };
         int pr = poll(&pfd, 1, -1);
@@ -1488,28 +1657,8 @@ int main(int argc, char **argv) {
             close(cfd);
             continue;
         }
-        char buf[MAX_LINE];
-        size_t used = 0;
-        for (;;) {
-            ssize_t n = read(cfd, buf + used, sizeof(buf) - used - 1);
-            if (n <= 0) break;
-            used += (size_t)n;
-            buf[used] = 0;
-            char *nl;
-            while ((nl = memchr(buf, '\n', used))) {
-                *nl = 0;
-                handle_line(cfd, buf);
-                size_t rest = used - (size_t)(nl + 1 - buf);
-                memmove(buf, nl + 1, rest);
-                used = rest;
-                buf[used] = 0;
-            }
-            if (used >= sizeof(buf) - 1) used = 0;
-        }
-        if (event_fd == cfd) {
-            /* disconnect during commit must not cancel the transaction */
-            event_fd = -1;
-        }
+        serve_client(cfd);
+        shutdown(cfd, SHUT_RDWR);
         close(cfd);
     }
 }

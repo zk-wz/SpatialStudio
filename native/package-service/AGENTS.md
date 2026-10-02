@@ -14,7 +14,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 产物经 `scripts/guest-base/build-package-service-in-wsl.sh` 进 `guest-bin-asset/guest-bin/`。
 
 ## 约定
-- 监听 `/run/spatialdesktop/package.sock`；peer UID == getuid()；协议 `v` 必须为 5
+- 监听 `/run/spatialdesktop/package.sock`；peer UID == 真实宿主 uid（PRoot fake getuid 不作比较）；协议 `v` 必须为 5
 - 写事务单飞；ALPM lock 被外部 pacman 占用 → 7002，不删锁
 - `plan_install` 与 `plan_sysupgrade` 刷新 sync db 后必须带完整 `alpm_sync_sysupgrade(0)` 进 plan（禁止只 -Sy 再装包）
 - 刷新前删除 `/var/lib/pacman/sync/*.db`、`*.db.sig`、`*.db.part`、`*.db.sig.part`，规避 mtime 导致的假“已是最新”；不删 local、不删 pkg cache
@@ -38,4 +38,48 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
   event 连接丢失不能因此取消事务。整数解析拒绝 null/字符串/小数/指数/溢出强制转换。
 
 - local 包先检查 files 数据库文件可读且为普通文件，避免 getter 失败却返回空结构。
-  不解析日志或数据库正文，不因检查失败改写/清理数据库；不可读返回 7007。
+  同时校验 libalpm writer 的 FILES/BACKUP 分节 framing 与文件行数，拒绝损坏成功空列表。
+  只验证结构，不自建包/backup 数据解析器或替代 libalpm 的输出；合法无文件包可为空文件。
+  不因检查失败改写/清理数据库；不可读或结构损坏返回 7007。
+
+- production main 在接受 RPC 前建立 local/sync 文件状态基线；比较目录、desc/files 与
+  sync 条目的 inode/尺寸/mtime/ctime 等（忽略 atime 和 db.lck 引起的根目录时间变化）。
+  变化后用公共 libalpm API 重建 handle、提升 generation；Awaiting plan 释放快照并保留
+  原 tx 的 Failed 终态。无法扫描或重载不能继续输出旧缓存。
+- 数据只读 RPC 每次短持 ALPM lock，响应后释放，不跨页或等待确认持锁；外部锁返回
+  7002，不删除。prepare/commit 拿锁后再次检查基线，迟到变化在应用目标前返回 7003。
+- load_handle 新增配置时必须同步 reopen_configured_handle 与保留配置测试：签名策略、
+  repository/servers/usage、缓存/gpg/log、sandbox、callbacks/context 均不得重载丢失。
+- 回复用非阻塞 send + 单调 5 秒发送预算，进展不续期；超时关闭 peer、释放读锁。
+  event peer 丢失只停止该连接投递，不取消真实事务；这不是整个 RPC 的耗时上限。
+- 空计划再次 prepare 后无 add/remove 时按 no-op 完成，不调用尚未进入 PREPARED 的
+  alpm_trans_commit；仍核对 tx/generation/hash、拿锁再检查数据库，保留原 tx 终态。
+
+- 请求 framing 共用 request-frame.h：正文最多 65534 bytes + LF，拒绝原始 NUL、
+  非法 UTF-8、部分 EOF 和超长输入；不重置缓冲执行超长正文尾部。保留 LF 后已收帧。
+- 普通连接共享单调 5 秒输入预算，最多 32 个请求；busy control 每批最多 8 peers
+  共享 200 ms 输入预算。字节/帧/peer 进展不续期，接纳的业务不被硬抢占或取消。
+- request-frame-test 用真实 socket 验证输入；request-service-test 链接真实 libalpm
+  验证生产 serve_client/pump_control。后者在非 fake-root 的主机 PRoot 中跑以保持
+  SO_PEERCRED 与 host /proc uid 一致；不替代 ARM PRoot 事务 Gate。
+
+- package-request.h 只实现 v5 的平面、已知类型请求 schema；完整解析并校验 op 所需
+  字段后才拿锁/修改事务。禁止 strstr 定位字段、截断字符串/目标数组或接受重复键。
+  key 按解码后名称比较；Unicode 转义遵循 surrogate pairing，拒绝 U+0000。
+- packages 1～16 项、每名最多 63 bytes；整数必须为 int32 JSON lexeme。字段未知/
+  无关、嵌套、错误类型/边界失败不影响 tx/plan/phase/event fd。请求 schema 增改须同步
+  protocol v5 与 PackageClient；不以通用 JSON 解析器的宽松接受扩大业务权限。
+- id 最多 79 解码 bytes 且无控制字节；所有 id formatter 至少容纳最坏转义结果，
+  不允许 json_str 的截断/去控制字符改变合法 request identity。
+
+- local-database-integrity.h 在首次数据访问及缓存重载时受 ALPM lock 保护，先用
+  openat(O_NOFOLLOW|O_NONBLOCK)/fstat 检查所有 desc，再触发 lazy libalpm getter。
+  desc 必须普通文件，NAME/VERSION 与目录及公共 cache 身份一一对应；非法/重复目录
+  不允许被忽略后返回完整列表。失败不写/删 metadata，不发布旧缓存。
+- local-desc-metadata.h 只校验 writer framing/身份，不替代 libalpm 数据解析；可选/未知
+  section 允许，重复 section、NUL、部分行/section、身份缺失/不符均拒绝。
+  每行正文最多 1022 bytes、64 sections、每 desc 2 MiB、整库 128 MiB/100000 包，超限
+  返回 7007。已验证基线不在每页重读正文；stat 漂移仍按数据库重载契约处理。
+
+- alpm_initialize 前检查 ALPM_DB_VERSION 为非空普通文件，防止空库缺文件时被自动
+  重建；初次初始化缺失则启动失败，运行中丢失返回 7007，检查不承担数据库修复。

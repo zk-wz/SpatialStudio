@@ -47,10 +47,26 @@
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
 - `test-package-pages-linux.sh` 在项目 Arch 构建域链接真实 libalpm、运行生产 C 输出；
+  同时校验宿主 libalpm 实际生成的 files 元数据，并覆盖损坏 framing、合法空文件、
+  backup-only、缓存 count 漂移及行长度/合法控制字节；不替代 ARM PRoot 元数据 Gate。
+  database-state-test 通过真实文件变动及 libalpm 验证缓存重载、旧分页/计划/提交拒绝、
+  配置保留、并发 reader lock、外部锁保留及非读取 peer 超时后的锁释放；真实 libalpm
+  空计划按 no-op 完成，验证丢响应/重载后的终态保留，不下载、安装或删除实际包。
   2000 包合成数据库仅位于项目 tmp，验证 list/search 分页、中文与快照漂移，以及
   2000 项升级、各 1000 项安装/卸载计划的真实 libalpm 准备与快照输出（不 commit），
   以及 1000 条转义路径的详情分页、reply 字节边界和整数类型范围。
+  request-service-test 还验证生产 socket 分发与共享输入预算；编译在 Arch 构建域，
+  执行用非 fake-root PRoot，以保留真实 SO_PEERCRED。verify 必须检查测试完成标记，
+  不能只凭 PRoot wrapper 返回 0（fork 子进程可能掩盖父进程断言失败）。
+  请求 schema 状态回归另有 16 项完成标记，坏输入不得改变确认 tx/计划/phase/event fd。
+  desc 23 项 framing 与 local integrity 34 条 RPC 完成标记同样必需；prepare 先删除本轮
+  reports，不能从上次结果假绿。覆盖 startup 损坏/重载/恢复、特殊文件、目录-cache
+  对应、终态/stale plan、最小 desc/空库与宿主实际 writer，仍不替代 ARM PRoot。
   纳入 assembleDebug 后的主机 Gate；测试夹具免签名不改变产品 Required 签名策略。
+- `test-package-requests-linux.sh` 用项目 Zig 运行 22 项真实 socket framing/输入预算测试，
+  纳入 `build-linux.sh`；同源码可用项目 NDK 编译给指定模拟器，不替代 ARM guest Gate。
+  另跑 package-request-test 的 65 项请求 schema 边界；test_package_requests.py 用固定
+  seed 与 Python JSON parser 独立生成 4000 项语料，C 和 Android 原生都可消费同一文件。
 
 ## 当前设备入口
 

@@ -26,6 +26,7 @@ python3 "$REPO_ROOT/scripts/test_media_player_gate.py"
 python3 "$REPO_ROOT/scripts/test_linux_host_bootstrap.py"
 python3 "$REPO_ROOT/scripts/test_mesa_upgrade.py"
 bash "$REPO_ROOT/scripts/test-package-identity-linux.sh"
+bash "$REPO_ROOT/scripts/test-package-requests-linux.sh"
 
 require_file "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
 require_file "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2"
