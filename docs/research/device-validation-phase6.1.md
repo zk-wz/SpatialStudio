@@ -663,3 +663,259 @@ Release 构建/安装/smoke 仍见 §G，正式 keystore 必需；签名冲突�
 不会覆盖商店交互、头显观感、输入或长稳体验。
 夹具/临时实现脚本可删除项目 `tmp/package-pages-test/` 与本轮临时 Python；生产代码、
 v5 契约和回归测试保留。数据库特殊文件已在测试内恢复，未部署到模拟器。
+
+## §V commit 连接累计事件预算与原 tx 恢复（2026-10-03）
+
+### 缺口、依据与修复
+
+§U 后客户端每行有长度上限，但 commit 的事件循环没有累计限制，持续小事件可能无限
+解析并调用 UI callback。问题与成功线为“单连接消费有界，超限不投递更多事件且保持
+原事务所有权”，不通过取消事务或重发写请求来让测试通过。
+官方 [Java 17 InputStream API](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/io/InputStream.html)
+（2026-10-03 读取）定义 read 的 byte/EOF 语义及阻塞行为；本轮在固定行缓冲外累计实际
+消费字节，包括 UTF-8 与 LF，不用字符串长度或 available 推断总量。
+
+commit 单连接累计预算为 64 MiB，event 最多投递 100000 条；终态也计入 byte 预算，
+事件数恰好达上限仍允许预算内终态。非 commit 连接单行累计预算为 65535 bytes。
+达到预算后继续读取会失败；预算恰好结束时不为了探测 EOF 再阻塞读取。超限返回客户端
+7001、finally 关闭连接，commit 进入既有原 tx 查询路径，不自动 cancel 或 recommit。
+协议消息仍为 v5；新增的是客户端连接资源策略，不升级服务/schema 或改变错误码。
+内部构造参数允许测试用较小预算，正式入口固定上述值，不依赖本机环境覆盖。
+
+### 已验证
+
+- package-manager 52 项、app 21 项主机测试通过，`:app:assembleDebug` 通过。新增 6 项
+  测试覆盖跨行 UTF-8+LF 累计、持续小行预算截止、事件上限恰好接收终态、超限 callback
+  停止、Completed/Failed/Cancelled 原 tx 收敛、byte 超限在 callback 前失败，以及
+  终态最后 LF 恰好到界/少一 byte 进入恢复。测试请求序列只有 commit/get_tx，不重发
+  commit；连接关闭数量与投递计数符合预期。既有异 tx 拒绝与恢复单飞测试保持全绿。
+- 最终 Debug APK SHA-256
+  `3c8d3780d44cd054cec44d6ec6a00a4db0102418bbb480683d62c890f89950cd`。
+  本轮不改 native helper，不宣称重新验证服务事件产出或数据库事务。
+- 仅用户指定 AVD 覆盖安装 Debug，默认 smoke 24.1 秒通过，rootfs/overlay
+  `20260815` READY，未清 app/rootfs/home；报告
+  `tmp/smoke-device-20261003-013050/report.md`。git diff whitespace 检查通过。
+
+### 未证明、下一步与复现
+
+预算是累计消费/解析 byte 上限，不是严格 kernel 收包量上限；BufferedInputStream 可以
+预取固定缓冲。64 MiB/100000 为初始保护值，未用真实 ARM 大型长事务校准。独立分页/
+恢复连接不累计到此 commit 连接预算，也未加总事务的绝对时间截止；持续慢速输入仍需
+结合后续绝对耗时策略处理，不能把 socket 空闲超时当总耗时。
+
+§L 的模拟器 PRoot 阻断仍在，设备事件洪泛/超限恢复、实际事务、页面/头显交互与
+Release 未证；历史 Swan Gate 不继承给当前 APK。下一步核对绝对耗时和慢速读取边界，
+之后再处理元数据语义损坏与外部改库侦测。
+Debug 复现：`bash scripts/build-linux.sh --skip-bootstrap` 后使用用户指定模拟器执行
+`bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`（含安装）。
+Release 用户构建/安装/smoke 命令沿用 §G；正式 keystore 必需，签名冲突卸载换装会清
+app/rootfs/Linux home，需重装验证。Release 只有无 probe receiver/非 DEBUGGABLE 等
+静态断言，不覆盖商店真实交互、头显观感或长稳体验。临时日志/报告位于项目 tmp，
+没有新增临时设备服务或下载。
+
+## §W 单调时钟响应截止点与慢速读取（2026-10-03）
+
+### 缺口、依据与修复
+
+§V 限制累计字节/事件，却不阻止在空闲超时前持续送少量 bytes。旧客户端仅设置固定
+socket timeout；每次 read 都可能重新等待完整时限。成功线为“响应阶段共享固定截止点，
+慢速输入不能续期，超时仍按原 tx 恢复”，不把中断写事务当作完成手段。
+
+官方 [Java System.nanoTime API](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/System.html#nanoTime())
+（2026-10-03 读取）要求用两次时钟值的差测量耗时，不把它当墙钟，也避免直接相加比较
+造成回绕错误。[Android LocalSocket API](https://developer.android.com/reference/android/net/LocalSocket#setSoTimeout(int))
+提供 setSoTimeout；该 API 页没有详述固件内部的读取超时行为，本轮不凭主机假设声明
+其在目标系统已生效，也没有新增 PICO 专用 socket 行为。
+
+新增 PackageReadDeadline，在请求写入/flush 完成后开始，固定 duration 减单调时钟
+elapsed。普通响应 120 秒、plan 180 秒、commit 15 分钟、get_tx/cancel 5 秒，沿用已有
+时长常量。BufferedInputStream 补充输入前把 socket timeout 缩到剩余时长，向上取整
+毫秒且至少 1；每次消费 byte、读取后和 JSON/业务解析后再检查截止点，防止预取 bytes
+或迟到 LF 绕过。进度事件不重置时钟。超时以客户端 7001 关闭连接，commit 只按原 tx
+查询，不自动取消或重复提交。v5 wire schema 不变，新增的是客户端响应资源策略。
+
+### 已验证
+
+- package-manager 58 项、app 21 项主机测试全绿，`:app:assembleDebug` 通过。新增
+  Deadline 4 项覆盖 timeout 10→7→4→1 ms 缩减、非零取整、3 ms/byte 的持续输入在
+  原截止点失败、预取事件/迟到 LF 拒绝、截止前响应和 Long 单调时间回绕；Client 新增
+  2 项覆盖事件 callback 后时间推进到截止点，只投递一次事件并关闭/查询原 tx，以及
+  迟到只读终态返回超时并关闭。使用注入时钟推进，不等待真实 15 分钟。
+- 最终 Debug APK SHA-256
+  `948b63ec3da5eefa3827c0e9c6b39bc4f211cdc337f5dcfa84316904e1485953`。
+  本轮不改 native helper；主机测试并不证明固件 socket timeout 生效。
+- 最终 APK 仅向用户指定 AVD 安装，失败 `INSTALL_FAILED_INSUFFICIENT_STORAGE`，报告
+  `tmp/smoke-device-20261003-013522/report.md`。/data 可用空间约 1.4 GiB，系统
+  `pm trim-caches 2G` 后约 1.6 GiB，但重试仍失败，报告
+  `tmp/smoke-device-20261003-013659/report.md`。检查时临时 root ADB，结束已恢复
+  非 root；没有卸载其它应用或清 app/rootfs/home，缓存只包含可再生成内容。
+  最终 APK 未安装成功、未完成 smoke，不继承先前候选版/历史 APK 的结果。
+- whitespace 检查通过；提交说明明确最终设备 smoke 被安装空间阻断。
+
+### 未证明与下一步
+
+该截止点只覆盖每条响应阶段，不包含 connect/请求写入、多页整体或恢复轮询总耗时；
+同步 callback 本身也不能被该检查强制抢占。对阻塞 read 的及时返回依赖平台 socket
+超时实际执行，未做 Android 慢速 Unix socket 注入。真实 ARM 长事务上的初始时长与
+字节/事件预算未校准。§L 的模拟器 PRoot 阻断、真实事务、清单滚动/重建、小窗口、头显
+和 Release 未证继续保留；历史 Swan Gate 不继承给当前 APK。下一步核对多页/恢复的
+整体耗时与连接/写入边界，再推进外部数据库变化与语义损坏的检查。
+
+Debug：`bash scripts/build-linux.sh --skip-bootstrap` 后，使用用户指定模拟器执行
+`bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`（含安装）。
+Release 用户命令沿用 §G，要求正式 keystore；签名冲突卸载换装清 app/rootfs/Linux home，
+需重新安装验证。Release 静态断言只有无 probe receiver、非 DEBUGGABLE 等，不覆盖
+商店交互、头显显示、输入和长稳体验。本轮没有临时设备服务、下载或数据库更改。
+
+## §X 最终 APK 安装空间解阻与保留数据换装（2026-10-03）
+
+### 失败、排查与处理
+
+复核 §W 的同一最终 Debug APK 安装失败：指定 AVD 的 /data 可用约 1.5 GiB，系统
+缓存清理不能提供足够的覆盖安装工作空间。只读检查没有发现大体积残留 install session
+或项目临时 APK；guest pacman/cache 很小，现有 APK 约 796 MiB，已提取 native 约
+36 MiB。没有删其它已安装软件、rootfs 或 Linux home，也没有改安装低空间阈值。
+
+当前模拟器的 `pm help` 明确说明 `uninstall -k` 保留 data/cache 目录。因此同签名
+Debug 换装使用 `pm uninstall -k com.zkwz.spatialstudio` 释放旧 APK 代码，再执行现有
+默认 Debug smoke 安装同一最终 APK。该手动操作仅针对用户指定 AVD；不写成正式脚本
+自动重试策略，不扩大既有签名冲突清数据授权。同签名保留数据的做法不能用于绕过
+Debug↔Release 签名冲突，后者仍按 §G 卸载重装并重装 rootfs。
+
+### 已验证
+
+- 保留数据卸载返回 Success，随后默认 smoke 20.5 秒通过，报告
+  `tmp/smoke-device-20261003-013928/report.md`：targetSdk 36、arm64-only、Debug
+  probes、rootfs READY、AppStream 资产及离线供给约束通过。
+- 设备实际安装 base.apk SHA-256 与 §W 最终 APK 一致：
+  `948b63ec3da5eefa3827c0e9c6b39bc4f211cdc337f5dcfa84316904e1485953`。
+  不是沿用之前候选 APK 的 smoke。主机 58 项 package-manager、21 项 app 测试证据仍
+  为 §W，不因安装重跑而声明增加测试或验证真实事件超时。
+- run-as 读取现有 rootfs state：版本 `20260815`、READY、原 installedAt 保留；
+  Linux home 仍约 32 KiB，rootfs 约 3.17 GiB。证明未执行重新安装/数据重置，未声明
+  所有 home 文件逐字节比较。新 app 进程运行，ADB 已恢复非 root shell 身份。
+
+### 未证明与复现
+
+本轮解决最终 APK 安装工作空间，不改变 §L 的 arm64 ptrace PRoot 阻断；默认 smoke
+不验证实际 PackageService、慢速 LocalSocket 输入、终态恢复、图形/头显或 Release。
+剩余任务仍是连接/写请求、多页与恢复的总耗时边界，以及实际事务/页面交互 Gate。
+如果其它占用继续增长，保留数据换装也可能空间不足，不能把这次结果当成自动通用修复。
+
+Debug 构建：`bash scripts/build-linux.sh --skip-bootstrap`；以用户指定模拟器执行
+`bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`。
+确实空间不足且拟换装同签名 APK 时，可先执行
+`bash scripts/adb-linux.sh -s <指定模拟器> shell pm uninstall -k com.zkwz.spatialstudio`，
+随即运行上述 smoke，结束核对 rootfs/home。Release 用户命令仍见 §G，需要正式
+keystore；签名冲突换装会清 app/rootfs/home，需重新安装验证。Release 静态断言不覆盖
+头显目视、空间输入、商店交互或长期稳定性。只读检查与本机输出留在项目 tmp，未入库
+任何本机路径、设备序列号或其它应用枚举内容。
+
+## §Y 分页/恢复共享预算与迟到连接、写入拒绝（2026-10-03）
+
+### 缺口、依据与修复
+
+§W 的单连接截止点仍允许每个分页 RPC 重新获得完整预算；恢复 loop 又使用
+nanoTime+duration 相加，查询可能超过剩余总时长。对照官方
+[System.nanoTime API](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/lang/System.html#nanoTime())
+（2026-10-03 读取）继续使用 elapsed 差值，不用绝对值相加比较。成功线为“多页与恢复
+不能通过新连接续期，迟到结果不能发布”，不宣称协作式检查能硬抢占平台阻塞 I/O。
+
+PackageReadDeadline 增加保留原 start/duration 的连接视图；每个读取视图还保留本次
+RPC 的读取上限。列表/搜索/详情持有 mutex 后共享 120 秒，plan 共享 180 秒；所有
+后续页沿用预算，不返回部分列表/详情或确认计划。RPC 在 connect 前建立/检查预算，
+connect 参数缩至剩余时间（不超过已有 8 秒连接参数）；连接返回后、写入/flush 后、
+输入/解析后都检查，迟到连接立即关闭且不发送请求，迟到写入不读取/发布响应。
+
+commit 恢复使用独立共享单调预算（生产 15 分钟），get_tx 单次读取仍不超过 5 秒与
+剩余时间，delay 也按剩余时长缩短；迟到 Completed 不能变成成功。超限不取消或重发
+commit。协议 v5 不变，无 native helper/签名/依赖变动。首次编译发现 lockedRpc 的旧
+位置参数调用错位，改为命名 parse 参数后重新测试通过；不是忽略编译错误。
+
+### 已验证
+
+- package-manager 62 项、app 21 项主机测试通过，`:app:assembleDebug` 通过。
+  新增 4 项：列表/搜索/详情/plan 各跨两页累计过期拒绝最终结果；恢复两次查询
+  400+400 ms 在 1000 ms 预算内成功、600+600 ms 的迟到终态拒绝；迟到 connect/
+  write 均关闭连接且不读取响应；连接视图保持原起点并同时遵守短 RPC 读取 ceiling。
+  注入时钟模拟累计时间，既有超限原 tx 恢复、页身份/完整性、单连接滴流全部保持全绿。
+- 最终 APK SHA-256 `869f4ca12269be78980a777702c637a7f2efffe664188e6a611875d57a4d2ff4`，
+  设备实际 base.apk hash 一致。仅用户指定 AVD 验证；因可用空间仍约 1.5 GiB，沿用
+  §X 同签名 `pm uninstall -k` 保留数据换装，默认 smoke 21.0 秒通过，报告
+  `tmp/smoke-device-20261003-014432/report.md`。rootfs `20260815` READY、原 installedAt
+  不变，未清 rootfs/home，没有操作其它应用或其它设备。
+- whitespace 检查通过；未重跑无关全工程 Gate。
+
+### 未证明与下一步
+
+共享预算是协作式截止检查；底层 untimed connect、阻塞 write/flush 和同步 callback
+若不返回，不能强制在截止点中断。Android/PICO timeout 与滴流 socket 注入未执行，
+实际 ARM 大事务上的 120/180 秒与恢复时限也未校准。mutex 等待不计入该预算，分页
+合并/最终复制等 CPU 段也没有硬抢占。不得以模拟时钟测试声称已证明整个调用硬耗时。
+§L 的 PRoot 阻断与真实事务/页面/头显/Release 未证继续保留。后续核对底层连接/写入
+的可中断实现，再推进外部数据库更新和可读元数据语义损坏，避免把超时完善当成阶段完成。
+
+Debug：`bash scripts/build-linux.sh --skip-bootstrap` 后使用用户指定模拟器执行
+`bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`；同签名
+空间不足的保留数据换装见 §X。Release 构建/安装/smoke 沿用 §G，正式 keystore 必需；
+Debug↔Release 签名冲突卸载换装会清 app/rootfs/home，需重新安装验证。Release 静态
+断言只有无 probe receiver/非 DEBUGGABLE 等，不证明商店交互、头显输入/显示或长稳。
+
+## §Z Android socket 内核超时与连接重试预算（2026-10-03）
+
+### 缺口、依据与修复
+
+§Y 的 untimed connect 返回后才能检查截止点，连接队列满时缺少内核等待上限。
+成功线是验证真实 Android AF_UNIX 的满队列连接、对端不读/不写是否返回，并让
+生产连接重试使用剩余单调预算；不据此声称整次 RPC 硬截止或真实包事务已证。
+
+2026-10-03 读取 Android 16 release 分支的官方
+[LocalSocket.java](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/net/LocalSocket.java) 与
+[LocalSocketImpl.java](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/net/LocalSocketImpl.java)：
+timed connect 直接抛 UnsupportedOperationException；SO_TIMEOUT 同时设置内核
+SO_RCVTIMEO/SO_SNDTIMEO，但 setter 不创建 FD，getInputStream 会先创建 FD，取流
+不消费输入。对照 [Linux socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html)
+（man-pages 6.19），超时限制 socket I/O syscall，包括 connect；部分进展可返回部分
+字节，不能等同完整 write 的总时限。官方源码不替代当前固件行为，后者另行实验。
+
+AndroidPackageConnectionFactory 改用 PackageReadDeadline，先取 inputStream 创建 FD，
+再设置剩余 SO_TIMEOUT 后普通 connect；返回检查预算，失败关闭 candidate，重试
+sleep 缩到剩余时长。未使用不支持的 timed overload，未增加 watchdog 或改变 v5 schema。
+
+### 已验证
+
+- 用户指定 PICO OS 6.1 x86_64 AVD 先做 3 项直接 socket 实验：100 ms 配置下，
+  满队列 connect 103 ms、read 102 ms、1 MiB 不读对端 write 205 ms 返回 IOException。
+  写入超过一次 timeout，说明不能把内核 timeout 当作完整写入硬上限。
+- 最终 package-manager Android instrumentation 5 项通过：生产 factory 成功连接
+  文件系统 socket 并读取字节；满 accept 队列使用生产 factory 约 103 ms 返回；
+  缺失 endpoint 的 200 ms 重试预算约 200 ms 返回；静默读约 100 ms；不读对端写约
+  209 ms。真实 Android socket，没有模拟 PackageService 或绕过 PRoot。
+  记录为 `tmp/socket-timeout-production-result.txt` 与对应 timings 文件。
+- package-manager 62 项、app 21 项 JVM 测试全绿，Debug/AndroidTest 构建与模块边界
+  检查通过。测试依赖沿用已锁定 AndroidX JUnit/Espresso，仅进入测试 APK。
+- 最终 Debug APK SHA-256 `6874c128de58ae3c5de79ea4a496543bc271668dd4e92d32315eb864221b2721`，
+  设备 base.apk hash 一致。空间不足沿用 §X 同签名 `pm uninstall -k` 保留数据换装；
+  默认 smoke 22.0 秒通过，`tmp/smoke-device-20261003-015349/report.md`。
+  rootfs `20260815` READY、原 installedAt 不变、home 32 KiB 保留，无签名冲突数据重置。
+  只操作用户指定 AVD 和项目应用/测试 APK，没有操作其它模拟器、真机或其它用户应用。
+- 实验后卸载独立测试 APK；socket 均关闭，文件系统 socket 路径 finally 删除。
+  官方源码下载只用于核查，结论记录后删除项目 tmp 中的源码/base64 临时文件。
+
+### 未证明与下一步
+
+上述结果证明当前 AVD 的停滞模式与生产连接路径，不证明 Swan 固件相同行为。
+SO_SNDTIMEO 是 syscall 超时；native write 多次 syscall/部分进展可能累计超过一次
+设置值。CPU/callback、mutex 等待、滴流写入与整次 RPC 硬截止仍未证明；不能把本轮
+实验包装为整体硬 Gate 完成。§L PRoot 阻断、真实事务/页面重建/头显/Release 未证
+继续保留。下一步审查可读 metadata 的语义损坏与外部数据库更新侦测。
+
+复现：构建 `:package-manager:assembleDebugAndroidTest`，经 `scripts/adb-linux.sh`
+向用户指定 AVD 安装测试 APK；执行 `shell am instrument -w -r
+com.zkwz.spatialstudio.pkgman.test/androidx.test.runner.AndroidJUnitRunner`，核对 `OK (5 tests)`，
+结束卸载测试包。所有设备命令显式指定用户所选 serial，机器信息只保留于忽略的 tmp。
+Debug：`bash scripts/build-linux.sh --skip-bootstrap`，随后
+`bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`（包含安装）；
+同签名空间不足的保留数据换装见 §X。Release 用户构建/安装/smoke 命令见 §G，正式
+keystore 必需；签名冲突清除 app/rootfs/home，需重装验证。Release 静态断言无 probe
+receiver/非 DEBUGGABLE 等，不覆盖头显目视、空间输入、商店交互或长稳。

@@ -35,3 +35,17 @@ plan 操作先返回 v5 首页，再以 tx/generation/planHash 读取只读 get_
 
 get_details 用 generation/epoch 与完整元数据绑定分页；desktopFiles 最多 128 项/页，
 字节预算不足可提前换页。必须达到 totalFiles 才发布，保留合法文件名转义、不截断路径。
+
+commit 单连接累计解析预算为 64 MiB（含所有行 LF、终态），最多投递 100000 个事件；
+非 commit 单行连接预算为 65535 bytes。超限关闭连接后按原 tx 查询，不取消或重发 commit。
+这是客户端资源策略，不改变 v5 wire schema；不等同总事务耗时/设备吞吐证明。
+
+操作持有 mutex 后启动单调截止点，分页复用它；RPC 在连接前建立预算，
+连接返回、请求写入/flush 后及响应消费都检查，事件/字节进展不能重置它。
+补充缓冲前将 socket timeout 缩到剩余时间（向上取整且至少 1 ms），读取/解析后再检查；
+超时关闭连接并沿用原 tx 恢复。恢复轮询单独共享总预算，延迟与查询按剩余时间缩短。连接/写入超过预算时
+拒绝迟到结果；同步阻塞能否及时返回仍依赖底层实现，不能据主机测试声称硬抢占。
+
+Android 连接先用 inputStream getter 创建 FD，再把 SO_TIMEOUT 设为剩余单调连接预算；
+该选项同时设置内核接收/发送超时，连接重试与 sleep 不续期。androidTest 的真实
+AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或整个调用硬耗时 Gate。

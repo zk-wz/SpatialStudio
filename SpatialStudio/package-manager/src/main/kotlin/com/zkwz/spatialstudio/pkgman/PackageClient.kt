@@ -37,6 +37,9 @@ class PackageClient internal constructor(
     private val connectionFactory: PackageConnectionFactory,
     private val commitRecoveryPollMs: Long,
     private val commitRecoveryTimeoutMs: Long,
+    private val maxCommitEvents: Int = MAX_COMMIT_EVENTS,
+    private val maxCommitStreamBytes: Long = MAX_COMMIT_STREAM_BYTES,
+    private val responseNanoTime: () -> Long = System::nanoTime,
 ) {
     constructor(socketPath: () -> File) : this(
         socketPath = socketPath,
@@ -44,6 +47,11 @@ class PackageClient internal constructor(
         commitRecoveryPollMs = COMMIT_RECOVERY_POLL_MS,
         commitRecoveryTimeoutMs = COMMIT_TIMEOUT_MS.toLong(),
     )
+
+    init {
+        require(maxCommitEvents >= 0 && maxCommitStreamBytes > 0)
+        require(commitRecoveryTimeoutMs in 1..Int.MAX_VALUE.toLong())
+    }
 
     private val mutex = Mutex()
 
@@ -56,6 +64,7 @@ class PackageClient internal constructor(
     private suspend fun listPaged(op: String, extra: JSONObject = JSONObject()): PkgResult<List<PkgInfo>> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
+                val operationDeadline = PackageReadDeadline(DEFAULT_TIMEOUT_MS, responseNanoTime)
                 val packages = mutableListOf<PkgInfo>()
                 var generation: Int? = null
                 var epoch: String? = null
@@ -63,7 +72,7 @@ class PackageClient internal constructor(
                 while (true) {
                     extra.put("offset", offset)
                     if (generation != null) extra.put("generation", generation).put("epoch", epoch)
-                    val result = rpcUnlocked(op, extra) { PackageCodec.parsePage(it) }
+                    val result = rpcUnlocked(op, extra, operationDeadline = operationDeadline) { PackageCodec.parsePage(it) }
                     if (result is PkgResult.Err) return@withLock result
                     val page = (result as PkgResult.Ok).value
                     if (page.offset != offset || (generation != null &&
@@ -87,13 +96,14 @@ class PackageClient internal constructor(
 
     suspend fun getDetails(name: String): PkgResult<PkgInfo> = withContext(Dispatchers.IO) {
         mutex.withLock {
+            val operationDeadline = PackageReadDeadline(DEFAULT_TIMEOUT_MS, responseNanoTime)
             var offset = 0
             var first: PackageCodec.DetailsPage? = null
             val files = mutableListOf<String>()
             while (true) {
                 val request = JSONObject().put("name", name).put("offset", offset)
                 first?.let { request.put("generation", it.generation).put("epoch", it.epoch) }
-                val result = rpcUnlocked("get_details", request) { PackageCodec.parseDetailsPage(it) }
+                val result = rpcUnlocked("get_details", request, operationDeadline = operationDeadline) { PackageCodec.parseDetailsPage(it) }
                 if (result is PkgResult.Err) return@withLock result
                 val page = (result as PkgResult.Ok).value
                 val initial = first ?: page.also { first = it }
@@ -126,7 +136,8 @@ class PackageClient internal constructor(
     private suspend fun planPaged(op: String, extra: JSONObject = JSONObject()): PkgResult<PkgPlan> =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                var result = rpcUnlocked(op, extra, timeoutMs = PLAN_TIMEOUT_MS) { PackageCodec.parsePlanPage(it) }
+                val operationDeadline = PackageReadDeadline(PLAN_TIMEOUT_MS, responseNanoTime)
+                var result = rpcUnlocked(op, extra, timeoutMs = PLAN_TIMEOUT_MS, operationDeadline = operationDeadline) { PackageCodec.parsePlanPage(it) }
                 if (result is PkgResult.Err) return@withLock result
                 val first = (result as PkgResult.Ok).value
                 val identity = first.plan
@@ -160,7 +171,7 @@ class PackageClient internal constructor(
                     offset = page.nextOffset
                     result = rpcUnlocked("get_plan_page", JSONObject().put("tx", identity.tx)
                         .put("generation", identity.generation).put("planHash", identity.planHash)
-                        .put("offset", offset)) { PackageCodec.parsePlanPage(it) }
+                        .put("offset", offset), operationDeadline = operationDeadline) { PackageCodec.parsePlanPage(it) }
                 }
                 error("unreachable")
             }
@@ -208,7 +219,7 @@ class PackageClient internal constructor(
         parse: (JSONObject) -> T,
     ): PkgResult<T> = mutex.withLock {
         withContext(Dispatchers.IO) {
-            rpcUnlocked(op, extra, timeoutMs, onEvent, parse)
+            rpcUnlocked(op, extra, timeoutMs, onEvent, parse = parse)
         }
     }
 
@@ -217,6 +228,7 @@ class PackageClient internal constructor(
         extra: JSONObject = JSONObject(),
         timeoutMs: Int = DEFAULT_TIMEOUT_MS,
         onEvent: ((PkgEvent) -> Unit)? = null,
+        operationDeadline: PackageReadDeadline? = null,
         parse: (JSONObject) -> T,
     ): PkgResult<T> {
         val id = "pkg-" + UUID.randomUUID().toString()
@@ -226,8 +238,9 @@ class PackageClient internal constructor(
             .put("op", op)
         extra.keys().forEach { req.put(it, extra.get(it)) }
         val path = socketPath()
+        val operationBudget = operationDeadline ?: PackageReadDeadline(timeoutMs, responseNanoTime)
         val connection = try {
-            connectionFactory.connect(path, CONNECT_TIMEOUT_MS)
+            connectionFactory.connect(path, minOf(CONNECT_TIMEOUT_MS, operationBudget.remainingTimeoutMs()))
         } catch (e: Exception) {
             val detail = e.javaClass.simpleName + ": " + (e.message ?: "socket")
             StructuredLog.event(
@@ -238,15 +251,20 @@ class PackageClient internal constructor(
             return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, detail)
         }
         try {
-            connection.setReadTimeout(timeoutMs)
+            val deadline = operationBudget.forConnection(timeoutMs, connection::setReadTimeout)
+            deadline.beforeBlockingRead()
             connection.output.write((req.toString() + "\n").toByteArray(StandardCharsets.UTF_8))
             connection.output.flush()
-            val reader = PackageResponseReader(connection.input)
+            deadline.check()
+            val reader = PackageResponseReader(connection.input,
+                if (op == "commit") maxCommitStreamBytes else PackageResponseReader.MAX_PAYLOAD_BYTES.toLong() + 1, deadline)
+            var eventCount = 0
             while (true) {
                 val line = reader.readLine()
                     ?: return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "empty")
                 PackageJsonBounds.check(line)
                 val obj = JSONObject(line)
+                deadline.check()
                 if (!PackageCodec.isProtocolOk(obj)) {
                     return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "bad v")
                 }
@@ -257,6 +275,10 @@ class PackageClient internal constructor(
                     if (op != "commit" || obj.optString("tx") != extra.optString("tx")) {
                         return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "unexpected transaction event")
                     }
+                    if (eventCount == maxCommitEvents) {
+                        return PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "package event budget exceeded")
+                    }
+                    eventCount++
                     onEvent?.invoke(PackageCodec.parseEvent(obj))
                     continue
                 }
@@ -269,7 +291,9 @@ class PackageClient internal constructor(
                     )
                     return PkgResult.Err(code, obj.optString("detail"))
                 }
-                return PkgResult.Ok(parse(obj))
+                val parsed = parse(obj)
+                deadline.check()
+                return PkgResult.Ok(parsed)
             }
             error("unreachable")
         } catch (e: Exception) {
@@ -298,12 +322,13 @@ class PackageClient internal constructor(
         tx: String,
         original: PkgResult.Err,
     ): PkgResult<Unit> {
-        val deadlineNanos = System.nanoTime() + commitRecoveryTimeoutMs * 1_000_000L
-        while (System.nanoTime() <= deadlineNanos) {
+        val operationDeadline = PackageReadDeadline(commitRecoveryTimeoutMs.toInt(), responseNanoTime)
+        while (!operationDeadline.isExpired()) {
             val snapshot = withContext(Dispatchers.IO) {
                 rpcUnlocked(
                     "get_tx",
                     timeoutMs = SHORT_TIMEOUT_MS,
+                    operationDeadline = operationDeadline,
                 ) { PackageCodec.parseTx(it) }
             }
             if (snapshot is PkgResult.Ok) {
@@ -320,7 +345,10 @@ class PackageClient internal constructor(
                     else -> return original
                 }
             }
-            if (commitRecoveryPollMs > 0) delay(commitRecoveryPollMs)
+            if (commitRecoveryPollMs > 0 && !operationDeadline.isExpired()) {
+                val remaining = runCatching { operationDeadline.remainingTimeoutMs().toLong() }.getOrDefault(0)
+                if (remaining > 0) delay(minOf(commitRecoveryPollMs, remaining))
+            }
         }
         return PkgResult.Err(
             ErrorCode.PKG_PROTOCOL_ERROR,
@@ -329,6 +357,8 @@ class PackageClient internal constructor(
     }
 
     companion object {
+        private const val MAX_COMMIT_EVENTS = 100_000
+        private const val MAX_COMMIT_STREAM_BYTES = 64L * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val SHORT_TIMEOUT_MS = 5_000
         private const val DEFAULT_TIMEOUT_MS = 120_000
@@ -348,25 +378,32 @@ internal fun interface PackageConnectionFactory {
     fun connect(path: File, timeoutMs: Int): PackageConnection
 }
 
-private object AndroidPackageConnectionFactory : PackageConnectionFactory {
+internal object AndroidPackageConnectionFactory : PackageConnectionFactory {
     override fun connect(path: File, timeoutMs: Int): PackageConnection {
         val address = LocalSocketAddress(
             path.absolutePath,
             LocalSocketAddress.Namespace.FILESYSTEM,
         )
-        // PICO LocalSocket.connect(address, timeout) throws
-        // UnsupportedOperationException("socket"). Use untimed connect + retry.
-        val deadline = System.currentTimeMillis() + timeoutMs
+        // LocalSocket.connect(address, timeout) is unsupported. SO_TIMEOUT sets
+        // both kernel receive/send timeouts, including a full AF_UNIX accept queue.
+        val budget = PackageReadDeadline(timeoutMs)
         var last: Exception? = null
-        while (System.currentTimeMillis() < deadline) {
+        while (!budget.isExpired()) {
             val candidate = LocalSocket()
             try {
+                // The stream getter creates the FD before setSoTimeout; the setter
+                // alone does not create it. No input is consumed here.
+                candidate.inputStream
+                candidate.soTimeout = budget.remainingTimeoutMs()
                 candidate.connect(address)
+                budget.check()
                 return AndroidPackageConnection(candidate)
             } catch (e: Exception) {
                 last = e
                 runCatching { candidate.close() }
-                Thread.sleep(150)
+                if (!budget.isExpired()) {
+                    Thread.sleep(minOf(150, budget.remainingTimeoutMs()).toLong())
+                }
             }
         }
         throw last ?: IllegalStateException("connect")

@@ -6,6 +6,27 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PackageResponseReaderTest {
+    @Test fun streamBudgetCountsLfAndUtf8AcrossRows() {
+        val rows = "中\nx\n".toByteArray()
+        val exact = PackageResponseReader(ByteArrayInputStream(rows), rows.size.toLong())
+        assertEquals("中", exact.readLine())
+        assertEquals("x", exact.readLine())
+        assertThrows(IOException::class.java) { exact.readLine() }
+        val short = PackageResponseReader(ByteArrayInputStream(rows), rows.size.toLong() - 1)
+        assertEquals("中", short.readLine())
+        assertThrows(IOException::class.java) { short.readLine() }
+    }
+
+    @Test fun continuousSmallRowsStopAtStreamBudget() {
+        val input = object : java.io.InputStream() {
+            private var index = 0
+            override fun read(): Int = if (index++ % 2 == 0) 'x'.code else '\n'.code
+        }
+        val bounded = PackageResponseReader(input, 10)
+        repeat(5) { assertEquals("x", bounded.readLine()) }
+        assertThrows(IOException::class.java) { bounded.readLine() }
+    }
+
     @Test fun exactByteLimitAccepted() {
         val row = "x".repeat(PackageResponseReader.MAX_PAYLOAD_BYTES)
         val reader = reader("$row\n".toByteArray())

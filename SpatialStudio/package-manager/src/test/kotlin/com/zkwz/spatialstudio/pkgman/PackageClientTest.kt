@@ -20,6 +20,162 @@ import org.json.JSONObject
 
 class PackageClientTest {
     @Test
+    fun `pages share one operation deadline and never publish late final pages`() = runBlocking {
+        for (op in listOf("list", "search", "details", "plan")) {
+            var now = 0L
+            val responses = when (op) {
+                "details" -> arrayOf(detailsPage(0, 128, 128), detailsPage(128, 1, null, 129))
+                "plan" -> arrayOf(planPage(0, 128, 128, total = 129), planPage(128, 1, null, total = 129))
+                else -> arrayOf(page(0, 128, 128), page(128, 1, null))
+            }
+            val factory = ScriptedConnectionFactory(*responses)
+            factory.beforeRead = { now += (if (op == "plan") 100_000L else 80_000L) * 1_000_000 }
+            val c = PackageClient({ File("/ignored/package.sock") }, factory, 0, 1000, responseNanoTime = { now })
+            val result = when (op) {
+                "list" -> c.listInstalled()
+                "search" -> c.search("pkg")
+                "details" -> c.getDetails("pkg")
+                else -> c.planSysupgrade()
+            }
+            assertTrue(result is PkgResult.Err)
+            assertTrue((result as PkgResult.Err).detail.contains("deadline exceeded"))
+            assertEquals(2, factory.closedConnections)
+        }
+    }
+
+    @Test
+    fun `recovery queries share total budget and reject late terminal`() = runBlocking {
+        for (stepMs in listOf(400L, 600L)) {
+            var now = 0L
+            val factory = ScriptedConnectionFactory("", txSnapshot("tx-7", "Committing", true),
+                txSnapshot("tx-7", "Completed", false))
+            factory.beforeRead = { if (it == "get_tx") now += stepMs * 1_000_000 }
+            val c = PackageClient({ File("/ignored/package.sock") }, factory, 0, 1000, responseNanoTime = { now })
+            val result = c.commit(plan("tx-7"))
+            assertEquals(stepMs == 400L, result is PkgResult.Ok)
+            if (result is PkgResult.Err) assertTrue(result.detail.contains("recovery timed out"))
+            assertEquals(listOf("commit", "get_tx", "get_tx"), factory.ops())
+            assertEquals(3, factory.closedConnections)
+        }
+    }
+
+    @Test
+    fun `connection and request write time consume the same rpc budget`() = runBlocking {
+        for (lateConnect in listOf(true, false)) {
+            var now = 0L
+            val delegate = ScriptedConnectionFactory(txSnapshot("tx-7", "Completed", false))
+            var read = false
+            delegate.beforeRead = { read = true }
+            val factory = PackageConnectionFactory { path, timeout ->
+                val connection = delegate.connect(path, timeout)
+                if (lateConnect) now += 5_000L * 1_000_000
+                object : PackageConnection by connection {
+                    override val output: OutputStream = object : OutputStream() {
+                        override fun write(value: Int) = connection.output.write(value)
+                        override fun write(bytes: ByteArray) {
+                            connection.output.write(bytes)
+                            now += 5_000L * 1_000_000
+                        }
+                    }
+                }
+            }
+            val c = PackageClient({ File("/ignored/package.sock") }, factory, 0, 1000, responseNanoTime = { now })
+            assertTrue(c.getTx() is PkgResult.Err)
+            assertTrue(!read)
+            assertEquals(1, delegate.closedConnections)
+        }
+    }
+
+    @Test
+    fun `response deadline closes buffered commit events and recovers original tx`() = runBlocking {
+        var now = 0L
+        val factory = ScriptedConnectionFactory(
+            """{"v":5,"type":"event","tx":"tx-7","phase":"Committing"}
+               {"v":5,"type":"event","tx":"tx-7","phase":"Committing"}
+               {"v":5,"ok":true}""".trimIndent(), txSnapshot("tx-7", "Completed", false))
+        val c = PackageClient({ File("/ignored/package.sock") }, factory, 0, 1000, responseNanoTime = { now })
+        var delivered = 0
+        assertTrue(c.commit(plan("tx-7")) {
+            delivered++
+            now += 15L * 60 * 1000 * 1_000_000
+        } is PkgResult.Ok)
+        assertEquals(1, delivered)
+        assertEquals(listOf("commit", "get_tx"), factory.ops())
+        assertEquals(2, factory.closedConnections)
+    }
+
+    @Test
+    fun `late readonly terminal returns timeout and closes connection`() = runBlocking {
+        var now = 0L
+        val factory = ScriptedConnectionFactory(txSnapshot("tx-7", "Completed", false))
+        factory.beforeRead = { now += 5_000L * 1_000_000 }
+        val c = PackageClient({ File("/ignored/package.sock") }, factory, 0, 1000, responseNanoTime = { now })
+        val result = c.getTx() as PkgResult.Err
+        assertEquals(ErrorCode.PKG_PROTOCOL_ERROR, result.code)
+        assertTrue(result.detail.contains("deadline exceeded"))
+        assertEquals(listOf("get_tx"), factory.ops())
+        assertEquals(1, factory.closedConnections)
+    }
+
+    private val budgetEvent = """{"v":5,"type":"event","tx":"tx-7","phase":"Committing","percent":null}"""
+
+    private fun budgetClient(factory: PackageConnectionFactory, events: Int = 100000, bytes: Long = 64L * 1024 * 1024) =
+        PackageClient({ File("/ignored/package.sock") }, factory, 0, 1000, events, bytes)
+
+    @Test
+    fun `event count boundary accepts terminal without recovering`() = runBlocking {
+        val factory = ScriptedConnectionFactory(List(3) { budgetEvent }.joinToString("\n") +
+            "\n" + """{"v":5,"ok":true}""")
+        var delivered = 0
+        assertTrue(budgetClient(factory, events = 3).commit(plan("tx-7")) { delivered++ } is PkgResult.Ok)
+        assertEquals(3, delivered)
+        assertEquals(listOf("commit"), factory.ops())
+        assertEquals(1, factory.closedConnections)
+    }
+
+    @Test
+    fun `excess events close stream and recover only original transaction`() = runBlocking {
+        for (terminal in listOf("Completed", "Failed", "Cancelled")) {
+            val factory = ScriptedConnectionFactory(List(4) { budgetEvent }.joinToString("\n"),
+                txSnapshot("tx-7", terminal, false))
+            var delivered = 0
+            val result = budgetClient(factory, events = 3).commit(plan("tx-7")) { delivered++ }
+            assertEquals(3, delivered)
+            assertEquals(terminal == "Completed", result is PkgResult.Ok)
+            assertEquals(listOf("commit", "get_tx"), factory.ops())
+            assertEquals(2, factory.closedConnections)
+        }
+    }
+
+    @Test
+    fun `byte budget includes terminal LF and exact limit succeeds`() = runBlocking {
+        val terminal = """{"v":5,"ok":true}"""
+        // Request IDs are pkg- plus a 36-character UUID; factory correlates each response.
+        val exactBytes = listOf(budgetEvent, terminal).sumOf {
+            JSONObject(it).put("id", "x".repeat(40)).toString().toByteArray(Charsets.UTF_8).size.toLong() + 1
+        }
+        for (short in listOf(false, true)) {
+            val factory = if (short) ScriptedConnectionFactory("$budgetEvent\n$terminal", txSnapshot("tx-7", "Completed", false))
+                else ScriptedConnectionFactory("$budgetEvent\n$terminal")
+            var delivered = 0
+            assertTrue(budgetClient(factory, bytes = exactBytes - if (short) 1 else 0)
+                .commit(plan("tx-7")) { delivered++ } is PkgResult.Ok)
+            assertEquals(1, delivered)
+            assertEquals(if (short) listOf("commit", "get_tx") else listOf("commit"), factory.ops())
+        }
+    }
+
+    @Test
+    fun `stream byte budget stops before callback and recovers confirmed result`() = runBlocking {
+        val factory = ScriptedConnectionFactory(budgetEvent, txSnapshot("tx-7", "Completed", false))
+        var delivered = 0
+        assertTrue(budgetClient(factory, bytes = 16).commit(plan("tx-7")) { delivered++ } is PkgResult.Ok)
+        assertEquals(0, delivered)
+        assertEquals(listOf("commit", "get_tx"), factory.ops())
+        assertEquals(2, factory.closedConnections)
+    }
+
+    @Test
     fun `details merge every desktop path and preserve filenames`() = runBlocking {
         val factory = ScriptedConnectionFactory(detailsPage(0, 128, 128),
             detailsPage(128, 128, 256), detailsPage(256, 44, null))
