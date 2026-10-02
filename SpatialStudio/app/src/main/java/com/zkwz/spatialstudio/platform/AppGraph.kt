@@ -31,6 +31,8 @@ class AppGraph(
     val storeController: StoreController,
     val benchmarkKitDeployer: BenchmarkKitDeployer,
     val mediaLibrary: MediaLibrary,
+    val tools: com.zkwz.spatialstudio.content.tools.RuntimeTools,
+    val settings: com.zkwz.spatialstudio.settings.SettingsRepository,
     /** App-lifetime scope for UI-triggered long tasks (provision/launch):
      *  survives navigation and composition disposal (Compose
      *  rememberCoroutineScope 会在页面离开组合时取消——release 验收实测

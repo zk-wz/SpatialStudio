@@ -32,7 +32,7 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 - UI 状态源：`rootfsManager.snapshot` 单快照 + registry/supervisor StateFlow。
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
-  left the composition"）；DiagnosticsPage 的快速导出除外。
+  left the composition"）。诊断导出同样由 Application 级工具任务持有。
 - 应用中心的页签、筛选、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
 - `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；确认前取消必须
@@ -65,3 +65,13 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
   分开；最新点击独占可收起的启动提示，不覆盖包事务状态。TimedOut 不证明 Started/存活，
   正常退出不证明窗口或单实例复用；调用方取消等待不能声称已取消 guest 进程。
   L0 终端不依赖 keyring 成功或 GPU 供给，GUI 在 keyring/GPU 失败时明确停止。
+
+- SettingsRepository 为 Application 级注入服务，schema v1 偏好只影响下次新建应用中心
+  的启动页/发现默认分类；已恢复导航和筛选优先。首次加载在 IO 完成后再创建页面初值，
+  不以 rememberSaveable 替代持久化。SettingsPage 保留 Linux 环境与工具入口，未开放
+  无真实消费者的工作区设置。详细存储约定见 settings/AGENTS.md。
+
+- 设置按 SettingsTarget 导航/搜索，只索引实际消费者；更新跳转到同一 StoreController
+  事务页，媒体跳转到同一视频页（已安装页也可达）。搜索只查静态名称/说明，不查日志或用户文件。
+- RuntimeTools 持有扫描、基准部署、诊断导出的单飞状态与结果；分类切换/关闭设置不清任务，
+  应用进程重建不自动重跑。实际扫描/部署/导出仍使用原服务，不新增渲染或包事务后端。

@@ -43,14 +43,25 @@ import com.zkwz.spatialstudio.windowhost.WindowContentSource
 import com.zkwz.spatialstudio.windowhost.WindowState
 
 @Composable
-fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator = rememberAppCenterNavigator()) {
+fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator? = null) {
     PicoTheme {
-        val route = navigator.route
+        val preferences by graph.settings.snapshot.collectAsState()
+        if (!preferences.ready) {
+            Text("正在加载应用中心…")
+            return@PicoTheme
+        }
+        val activeNavigator = navigator ?: rememberAppCenterNavigator(
+            if (preferences.values.startPage == com.zkwz.spatialstudio.settings.HomeStartPage.INSTALLED)
+                StorePage.INSTALLED else StorePage.DISCOVER,
+        )
+        val route = activeNavigator.route
         val page = route.page
         var verifiedOnly by rememberSaveable { mutableStateOf(true) }
-        var category by rememberSaveable { mutableStateOf(StoreCategory.ALL) }
+        var category by rememberSaveable { mutableStateOf(preferences.values.defaultCategory) }
         var discoverQuery by rememberSaveable { mutableStateOf("") }
         var installedQuery by rememberSaveable { mutableStateOf("") }
+        var settingsTarget by rememberSaveable { mutableStateOf(SettingsTarget.START_PAGE) }
+        var settingsQuery by rememberSaveable { mutableStateOf("") }
         val store by graph.catalog.store.collectAsState()
         val tx by graph.storeController.tx.collectAsState()
         val launchFeedback by graph.storeController.launchFeedback.collectAsState()
@@ -88,19 +99,19 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator = rememberAppCenter
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     NavButton("发现", page == StorePage.DISCOVER) {
-                        navigator.select(StorePage.DISCOVER)
+                        activeNavigator.select(StorePage.DISCOVER)
                     }
                     NavButton("已安装", page == StorePage.INSTALLED) {
-                        navigator.select(StorePage.INSTALLED)
+                        activeNavigator.select(StorePage.INSTALLED)
                     }
                     NavButton("运行中", page == StorePage.RUNNING) {
-                        navigator.select(StorePage.RUNNING)
+                        activeNavigator.select(StorePage.RUNNING)
                     }
                     NavButton("下载与更新", page == StorePage.UPDATES) {
-                        navigator.select(StorePage.UPDATES)
+                        activeNavigator.select(StorePage.UPDATES)
                     }
                 }
-                Button(onClick = navigator::openSettings) { Text(if (page == StorePage.SETTINGS) "> 设置" else "设置") }
+                Button(onClick = activeNavigator::openSettings) { Text(if (page == StorePage.SETTINGS) "> 设置" else "设置") }
             }
             Spacer(Modifier.height(8.dp))
             Text(pageTitle(page, detail != null), fontSize = 26.sp, fontWeight = FontWeight.Bold)
@@ -116,7 +127,7 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator = rememberAppCenter
             Spacer(Modifier.height(12.dp))
             Column(Modifier.weight(1f).fillMaxWidth().fillMaxHeight()) {
                 if (detail != null) {
-                    StoreDetailPage(detail, controller, tx, navigator::back)
+                    StoreDetailPage(detail, controller, tx, activeNavigator::back)
                 } else {
                     when (page) {
                         StorePage.DISCOVER -> DiscoverPage(
@@ -128,7 +139,7 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator = rememberAppCenter
                             onCategoryChange = { category = it },
                             query = discoverQuery,
                             onQueryChange = { discoverQuery = it },
-                            onOpenDetail = { navigator.showDetail(it.id) },
+                            onOpenDetail = { activeNavigator.showDetail(it.id) },
                             gridState = discoverGridState,
                         )
                         StorePage.INSTALLED -> InstalledPage(
@@ -137,7 +148,8 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator = rememberAppCenter
                             query = installedQuery,
                             onQueryChange = { installedQuery = it },
                             runningCounts = runningCounts,
-                            onOpenDetail = { navigator.showDetail(it.id) },
+                            onOpenMedia = { activeNavigator.select(StorePage.MEDIA) },
+                            onOpenDetail = { activeNavigator.showDetail(it.id) },
                             gridState = installedGridState,
                         )
                         StorePage.RUNNING -> RunningPage(
@@ -146,10 +158,17 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator = rememberAppCenter
                             installed = store.installed,
                         )
                         StorePage.UPDATES -> UpdatesPage(controller, tx)
+                        StorePage.MEDIA -> {
+                            Button(onClick = { activeNavigator.select(StorePage.INSTALLED) }) { Text("返回已安装") }
+                            LinuxRuntimePage(graph, RuntimeSection.MEDIA)
+                        }
                         StorePage.SETTINGS -> {
-                            Button(onClick = navigator::back) { Text("返回应用中心") }
+                            Button(onClick = activeNavigator::back) { Text("返回应用中心") }
                             Spacer(Modifier.height(8.dp))
-                            LinuxRuntimePage(graph)
+                            SettingsPage(graph, settingsTarget, settingsQuery,
+                                onSelect = { settingsTarget = it }, onQuery = { settingsQuery = it },
+                                onUpdates = { activeNavigator.select(StorePage.UPDATES) },
+                                onMedia = { activeNavigator.select(StorePage.MEDIA) })
                         }
                     }
                 }
@@ -174,6 +193,7 @@ private fun pageTitle(page: StorePage, detail: Boolean): String {
         StorePage.DISCOVER -> "发现"
         StorePage.RUNNING -> "运行中"
         StorePage.UPDATES -> "下载与更新"
+        StorePage.MEDIA -> "视频播放器"
         StorePage.SETTINGS -> "设置"
     }
 }

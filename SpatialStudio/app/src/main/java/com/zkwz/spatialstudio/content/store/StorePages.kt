@@ -124,6 +124,7 @@ fun InstalledPage(
     query: String,
     onQueryChange: (String) -> Unit,
     runningCounts: Map<String, Int>,
+    onOpenMedia: () -> Unit,
     onOpenDetail: (StoreItemSnapshot) -> Unit,
     gridState: LazyGridState,
 ) {
@@ -135,13 +136,15 @@ fun InstalledPage(
         }
     }
     Column(Modifier.fillMaxSize()) {
+        Button(onClick = onOpenMedia) { Text("本地视频") }
+        Spacer(Modifier.height(8.dp))
         StoreSearchField(query, onQueryChange, "搜索已安装应用")
         Spacer(Modifier.height(12.dp))
         val filtered = remember(snapshot, committed) {
             StoreQuery.filter(snapshot.installed, committed)
         }
         if (filtered.isEmpty()) {
-            Text("还没有可启动的应用。先安装 Linux 环境，再到发现页添加应用。", fontSize = 16.sp, color = StoreCaption)
+            Text("还没有可启动的 Linux 应用。先安装 Linux 环境，再到发现页添加应用。", fontSize = 16.sp, color = StoreCaption)
         } else {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 StoreAppGrid(filtered, controller, runningCounts, onOpenDetail, gridState)

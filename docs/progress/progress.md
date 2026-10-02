@@ -37,6 +37,12 @@
 
 ## 下一步
 
+- **设置独立子集**：启动页/发现默认分类已持久化；本轮分类、静态搜索、共享更新入口与
+  已安装页媒体入口已实现，扫描/部署/导出状态由 Application 持有。app 53 项和最终
+  已装 smoke 15.0 秒通过；交互证据与失败排查见 Phase 6.2 §B。下一步补 rootfs 重装、
+  会话停止等危险操作确认和执行前检查，再按真实消费者推进其余设置。
+  S6、launch/WindowId 关联及 W0 保持开放；模拟器不能替代 ARM/GPU Gate。
+
 - **Phase 6.1 S6 续**：PackageClient/PackageService 的断线恢复与 Debug 故障入口已实现；下一步仍需在可运行 arm64 PRoot 的环境执行 7002/7003/取消/重连 Gate，并专项验证真实长事务切页与 Activity 重建。当前用户限定只用 x86_64 Emulator，因此这些保持未证明；头显目视和 Release smoke 仍由用户完成。证据见 `docs/research/device-validation-phase6.1.md`。
 0. **通用呈现优先**：callback/stride/suspended 已通过完整 Debug G3/G5 smoke；进一步定位
    提交队列、frame permission 与实际消费时序。EGL 时间戳探针能取得 queue/render/latch，

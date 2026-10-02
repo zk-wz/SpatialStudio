@@ -8,7 +8,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 // Keep the original enum identity for saved state from earlier app versions.
-enum class StorePage { DISCOVER, INSTALLED, RUNNING, UPDATES, SETTINGS }
+enum class StorePage { DISCOVER, INSTALLED, RUNNING, UPDATES, MEDIA, SETTINGS }
 
 data class AppCenterRoute(
     val contentPage: StorePage = StorePage.DISCOVER,
@@ -66,6 +66,6 @@ private val NavigatorSaver = Saver<AppCenterNavigator, Any>(
 )
 
 @Composable
-fun rememberAppCenterNavigator(): AppCenterNavigator = rememberSaveable(saver = NavigatorSaver) {
-    AppCenterNavigator()
+fun rememberAppCenterNavigator(initialPage: StorePage = StorePage.DISCOVER): AppCenterNavigator = rememberSaveable(saver = NavigatorSaver) {
+    AppCenterNavigator(AppCenterRoute(initialPage))
 }

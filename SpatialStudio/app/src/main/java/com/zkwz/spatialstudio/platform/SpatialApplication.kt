@@ -207,23 +207,52 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 scope = appScope,
                 iconDecoder = StoreIconDecoder(),
             )
+            val benchmarkKitDeployer = BenchmarkKitDeployer(
+                homeDirectory = File(filesDir, "linux/home"),
+                listAssets = BenchmarkAssetLister { path -> assets.list(path)?.toList().orEmpty() },
+                openAsset = BenchmarkAssetOpener { path -> assets.open(path) },
+            )
+            val mediaLibrary = MediaLibrary(appFilesRoot = filesDir, mediaRoot = File(filesDir, "linux/home"))
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
+                settings = com.zkwz.spatialstudio.settings.SettingsRepository(
+                    com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
+                    appScope,
+                    report = { reason -> StructuredLog.event(
+                        LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
+                        result = "error", fields = mapOf("reason" to reason),
+                    ) },
+                ),
                 provisioner = provisioner,
                 launcher = launcher,
                 catalog = catalog,
                 packageClient = packageClient,
                 storeController = storeController,
-                benchmarkKitDeployer = BenchmarkKitDeployer(
-                    homeDirectory = File(filesDir, "linux/home"),
-                    listAssets = BenchmarkAssetLister { path ->
-                        assets.list(path)?.toList().orEmpty()
+                benchmarkKitDeployer = benchmarkKitDeployer,
+                mediaLibrary = mediaLibrary,
+                tools = com.zkwz.spatialstudio.content.tools.RuntimeTools(
+                    appScope,
+                    scan = { mediaLibrary.scan() },
+                    deploy = {
+                        val deployed = benchmarkKitDeployer.deploy()
+                        "已部署 ${deployed.filesWritten} 个文件。请在终端运行：\n${deployed.installCommand}"
                     },
-                    openAsset = BenchmarkAssetOpener { path -> assets.open(path) },
-                ),
-                mediaLibrary = MediaLibrary(
-                    appFilesRoot = filesDir,
-                    mediaRoot = File(filesDir, "linux/home"),
+                    export = {
+                        val name = "spatialdesktop-diagnostics-${java.util.UUID.randomUUID()}.zip"
+                        try {
+                            com.zkwz.spatialstudio.diag.DiagnosticExport.saveToDownloads(
+                                applicationContext, windowHost.registry, name, rootfsManager, supervisor,
+                            )
+                            StructuredLog.event(LogLevel.INFO, Component.APP_SHELL, Events.DIAG_EXPORT,
+                                result = "ok", fields = mapOf("target" to "downloads", "name" to name))
+                        } catch (e: Exception) {
+                            StructuredLog.event(LogLevel.ERROR, Component.APP_SHELL, Events.DIAG_EXPORT,
+                                result = "error", errorCode = com.zkwz.spatialstudio.runtime.api.ErrorCode.EXPORT_FAILED,
+                                fields = mapOf("reason" to "export_failed"))
+                            throw e
+                        }
+                        "已导出至下载目录：$name"
+                    },
                 ),
                 appScope = appScope,
             )

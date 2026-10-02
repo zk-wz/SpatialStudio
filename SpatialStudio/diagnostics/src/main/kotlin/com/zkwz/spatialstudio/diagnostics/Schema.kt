@@ -28,6 +28,7 @@ enum class Component(val id: String) {
  * the schema before use; never emit ad-hoc strings.
  */
 object Events {
+    const val SETTINGS_STATE = "settings_state"
     const val APP_COLD_START = "app_cold_start"
     const val SPATIAL_APP_READY = "spatial_app_ready"
     const val CONTAINER_OPEN_REQUEST = "container_open_request"

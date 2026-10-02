@@ -1,6 +1,6 @@
 # Phase 6.2：统一设置与环绕工作区
 
-> 状态：待实施；2026-09-11 新增独立阶段，仅完成设计，没有 Augment 真机出图结论。
+> 状态：设置独立子集实施中（2026-10-03）；W0/环绕部分仍待实施，没有 Augment 真机出图结论。
 > 顺序：Phase 6 → Phase 6.1 → **Phase 6.2** → Phase 7（可选）→ Phase 8 → Phase 9。
 > 用户已确认：默认单行，可选两行三列；应用中心初始位于中央，新开应用优先向右扩展。
 > 设计解释：UI 中“主窗口”指中央工作窗口；SDK 宿主固定，切换主窗口不更换父 Activity。
@@ -23,6 +23,21 @@
 - 设置页的骨架/纯逻辑可以先实现；附属窗口 Gate 未过前，不能发布可点击但不能工作的新模式。
 - 开始前读根约定、[当前进度](../progress.md)、[Phase 6](phase-6.md)、[Phase 6.1](phase-6.1.md)、相关模块 `AGENTS.md`；使用 `$pico-spatial-sdk` 和 `$spatial-app-deployment`。抓取 Debug 真机像素时再用 `$spatial-device-debug`。
 - 新阶段不关闭 Phase 6 的办公共存 1440p60 或其它剩余 Gate；不因有了六个槽位就承诺六路动画/视频均可 60fps。
+
+### 1.2 当前实施切片（2026-10-03）
+
+Phase 6.1 的 ARM 事务 Gate 与 launch/WindowId 生命周期关联仍开放；用户限定当前
+x86_64 Emulator，不能用反复按 PID 匹配绕过连接寿命证据。按 §1.1 并行推进 W1/W6
+不依赖 W0 的设置子集：先实现 home.startPage、store.defaultCategory 的版本化存储、
+按字段恢复、串行原子保存及真实 UI 消费；设置在下次新建应用中心状态时生效，既有
+SavedState 导航优先。保留旧管理入口，暂不添加未有消费者的工作区/外缘/终端开关。
+该切片不关闭 S6、不标记 W1/W6 整体完成，不改变 W0 与后续端点实施顺序。
+启动页/默认分类已实现：app 45 项、指定模拟器最终 smoke 15.6 秒、10 项交互和 6 项
+恢复保护断言通过；同签名安装空间失败和保留数据恢复详见验证分册 §A，W0 不据此通过。
+本轮已把工具任务状态移到 Application，并拆出真实设置目标与静态搜索、复用更新
+事务页、将媒体入口补到已安装页。app 53 项及已装 smoke 15.0 秒通过；交互与失败
+排查见验证分册 §B。仅迁移现有操作，下一步补危险操作确认/前置协调；终端应用入口
+与其余设置消费者仍需补齐，不能据分类菜单存在就宣称 §4.3 或 W6 全部完成。
 
 ## 2. SDK 事实、候选路线与停止线
 
@@ -90,7 +105,7 @@
 |`native/window-model` / compositor-host|稳定 toplevel/窗口模型，surface 与 client 生命周期|仅经正式显示端点接口扩展；布局位置不是 Wayland parent，也不修改 guest 程序|
 |`:media-bridge` / MediaPlayerActivity|独立媒体解码控制与 Surface|提取可重用媒体内容端点，保持解码/音频控制唯一；分构建类型验证真实引擎|
 
-实施前以仓库实际文件确认上述简称对应路径。新共享接口及责任变更时同步各模块 `AGENTS.md`，但本次只规划，不提前改模块约定或代码。
+实施前以仓库实际文件确认上述简称对应路径。新共享接口及责任变更时同步各模块 `AGENTS.md`，实施事实按模块同步约定与验证分册；设置切片不提前修改空间端点。
 
 ## 4. 统一设置面板
 
@@ -434,9 +449,9 @@ bash scripts/smoke-device-linux.sh --configuration Debug --full --quick
 python3 .agents/skills/spatial-app-deployment/scripts/check-window-contract.py
 ```
 
-这些现有命令不包含完整工作区矩阵；实施者必须补充 W0/§11 的可复现测试入口与人工步骤，并在结果中给实际命令和断言。本次不运行构建/安装，也不修改测试代码。
+这些现有命令不包含完整工作区矩阵；实施者必须补充 W0/§11 的可复现测试入口与人工步骤，并在结果中给实际命令和断言。原始设计轮未运行构建/安装；后续设置实施与验证见 `docs/research/device-validation-phase6.2.md`。
 
-未来新增 `docs/research/device-validation-phase6.2.md` 并更新索引，记录 SDK/固件/包版本、失败→排查→修复、真实像素/输入/最终目视、未证明项与清理。实验完成后移除临时 APK、探针、截图和设备测试文件；不删除用户文档。
+继续在 `docs/research/device-validation-phase6.2.md` 记录并更新索引： SDK/固件/包版本、失败→排查→修复、真实像素/输入/最终目视、未证明项与清理。实验完成后移除临时 APK、探针、截图和设备测试文件；不删除用户文档。
 
 Release 由用户测试：正式 keystore 下构建 `assembleRelease`，从仓库根执行：
 

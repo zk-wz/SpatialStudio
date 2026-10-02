@@ -1,7 +1,7 @@
 # SpatialDesktop 项目需求与技术路线图
 
 > 文档状态：调研结论冻结版 / 正式开发输入  
-> 更新时间：2026-08-14  
+> 更新时间：2026-10-03
 > 目标设备：PICO Swan（Android 16 / API 36，PICO OS 6.1.0）  
 > 当前基线工程：`SpatialStudio/`（PICO Spatial SDK Planar Window）
 
@@ -478,3 +478,10 @@ flowchart LR
 - [pacman/libalpm 前端接口](https://man.archlinux.org/man/pacman.8.en)
 - [Desktop Entry Specification 1.5](https://specifications.freedesktop.org/desktop-entry/latest/)
 - [Arch Linux ARM aarch64 foot 包](https://archlinuxarm.org/packages/aarch64/foot)
+
+
+### 实施顺序补充（2026-10-03）
+
+在 Phase 6.1 剩余 ARM Gate 与 Phase 6.2 W0 尚未闭合时，按 phase-6.2 §1.1 并行
+实施不依赖空间端点的设置存储/应用中心偏好。当前切片限启动页与发现默认分类及其
+真实消费者；不改变 S6、W0、窗口迁移和性能退出条件，不把偏好页视作环绕工作区。

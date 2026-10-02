@@ -489,6 +489,7 @@ dependencies {
         exclude(group = "androidx.core")
     }
     testImplementation(libs.junit)
+    testImplementation(libs.orgjson)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
