@@ -51,7 +51,27 @@ data class PkgRecoveryState(
 )
 
 object PackageCodec {
-    const val PROTOCOL_V = 2
+    const val PROTOCOL_V = 5
+    const val PAGE_SIZE = 128
+    const val MAX_PACKAGES = 100000
+
+    internal data class Page(val packages: List<PkgInfo>, val generation: Int,
+        val epoch: String, val offset: Int, val nextOffset: Int?)
+
+    internal fun parsePage(obj: JSONObject): Page {
+        val generation = obj.get("generation")
+        val offset = obj.get("offset")
+        require(generation is Int && generation >= 0 && offset is Int && offset >= 0)
+        require(obj.get("epoch") is String)
+        val epoch = obj.getString("epoch")
+        require(epoch.isNotBlank() && epoch.length <= 63)
+        val arr = obj.getJSONArray("packages")
+        require(arr.length() <= PAGE_SIZE)
+        require(obj.has("nextOffset"))
+        val next = if (obj.isNull("nextOffset")) null else obj.get("nextOffset")
+        require(next == null || next is Int && next > offset && next <= MAX_PACKAGES)
+        return Page(parsePackages(obj), generation, epoch, offset, next as Int?)
+    }
 
     fun protocolVersion(obj: JSONObject): Int =
         if (obj.has("v")) obj.optInt("v", -1) else -1
@@ -79,7 +99,57 @@ object PackageCodec {
         )
     }
 
+    internal data class DetailsPage(val info: PkgInfo, val generation: Int, val epoch: String,
+        val offset: Int, val nextOffset: Int?, val totalFiles: Int)
+
+    internal fun parseDetailsPage(obj: JSONObject): DetailsPage {
+        val generation = obj.get("generation")
+        val offset = obj.get("offset")
+        val total = obj.get("totalFiles")
+        require(generation is Int && generation >= 0)
+        require(total is Int && total in 0..MAX_PACKAGES && offset is Int && offset in 0..total)
+        require(obj.get("epoch") is String && obj.getString("epoch").isNotBlank() && obj.getString("epoch").length <= 63)
+        require(obj.has("nextOffset"))
+        val next = if (obj.isNull("nextOffset")) null else obj.get("nextOffset")
+        require(next == null || next is Int && next > offset && next <= total)
+        val files = obj.getJSONArray("desktopFiles")
+        require(files.length() <= PAGE_SIZE && offset + files.length() <= total)
+        for (i in 0 until files.length()) {
+            require(files.get(i) is String)
+            val path = files.getString(i)
+            require(path.startsWith("usr/share/applications/") && path.endsWith(".desktop") &&
+                path.none { it.code == 0 } && !path.removePrefix("usr/share/applications/").contains('/') &&
+                path.toByteArray(Charsets.UTF_8).size <= "usr/share/applications/".length + 255)
+        }
+        return DetailsPage(parseDetails(obj), generation, obj.getString("epoch"), offset, next as Int?, total)
+    }
+
     fun parseDetails(obj: JSONObject): PkgInfo = parsePkg(obj)
+
+    internal data class PlanPage(val plan: PkgPlan, val offset: Int, val nextOffset: Int?, val totalItems: Int)
+
+    internal fun parsePlanPage(obj: JSONObject): PlanPage {
+        for (field in listOf("tx", "planHash")) {
+            require(obj.get(field) is String && obj.getString(field).isNotBlank())
+        }
+        require(obj.getString("tx").length <= 63 && obj.getString("planHash").length <= 95)
+        val generation = obj.get("generation")
+        val offset = obj.get("offset")
+        val total = obj.get("totalItems")
+        require(generation is Int && generation >= 0)
+        require(total is Int && total in 0..MAX_PACKAGES && offset is Int && offset in 0..total)
+        require(obj.has("nextOffset"))
+        val next = if (obj.isNull("nextOffset")) null else obj.get("nextOffset")
+        require(next == null || next is Int && next > offset && next <= total)
+        for (field in listOf("downloadBytes", "installBytes")) {
+            val value = obj.get(field)
+            require((value is Int || value is Long) && (value as Number).toLong() >= 0)
+        }
+        require(obj.get("unknownSizes") is Boolean)
+        val count = listOf("adds", "upgrades", "removes").sumOf { obj.getJSONArray(it).length() }
+        require(count <= PAGE_SIZE && offset + count <= total)
+        return PlanPage(parsePlan(obj), offset, next as Int?, total)
+    }
 
     fun parsePlan(obj: JSONObject): PkgPlan {
         fun list(key: String): List<PkgInfo> {

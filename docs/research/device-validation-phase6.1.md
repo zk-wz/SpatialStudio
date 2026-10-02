@@ -458,3 +458,208 @@ JSONException 的返回/日志 detail 固定为 `invalid package JSON`，不转�
 parser Gate。协议总事件预算、所有数组语义上限和服务大型列表分帧仍未完成。
 §L 的 PRoot 阻断、真实长事务/Activity 生命周期、头显与 Release 未证项继续保留。
 Release 用户命令与换装/静态/目视范围仍见 §G。
+
+## §S v3 完整包列表分页（2026-10-03）
+
+### 失败现象、排查与修复
+
+检查 §R 剩余服务输出边界时发现 emit_pkg_list 使用固定缓冲，却在空间不足时结束遍历并
+返回 ok：包数多时客户端得到不完整目录。单纯拒绝超长不能满足完整包快照，因此本轮
+明确问题为“列表与搜索能否完整返回，并拒绝跨服务实例拼接”；停止线为生产 libalpm
+输出的大型夹具、客户端整批归属和 Debug 安装链通过，实际 Android PRoot 仍另列 Gate。
+
+依据官方 [libalpm databases API](https://man.archlinux.org/man/libalpm_databases.3.en)
+（2026-10-03 读取），pkgcache 提供数据库包列表，search 返回搜索结果；数据库保持包对象
+所有权。保持已有锁定依赖，分页时仅释放搜索结果 list 节点，不释放数据库包对象。
+
+package-schema 升至 v3（会话 IPC 仍为 6），同步更新 helper/client；v2 保留为历史协议，
+不静默兼容旧的截断响应。list/search 每页最多 128 项，以 offset/nextOffset 推进，后续
+页绑定首页 generation 与随机服务实例 epoch。客户端整批持有互斥锁，最终完成才发布，
+不返回部分结果；限制总量 100000 项，拒绝空页续页、游标错误及身份变化。
+服务输出检查 snprintf 容量，reply 继续处理短写/EINTR；随机源失败时拒绝启动服务。
+
+真实 libalpm 夹具初次加载失败，原因是目录版本缺少 pkgrel；改为 1.0-1 后加载 2000 包。
+长中文描述又暴露 json_str 按 byte 截断会切断 codepoint，已改为完整 UTF-8 codepoint
+复制。描述字段仍有既有长度上限，完整列表不意味着无限长度元数据。
+
+### 已验证
+
+- `bash scripts/test-package-pages-linux.sh`：项目 Arch 构建域链接真实 libalpm，调用
+  生产 C 输出；2000 包 list/search 各 16 页，无漏项或重复，空搜索终页正确，长中文
+  UTF-8 可解析，每行正文不超 65534 bytes；旧 generation/epoch 返回 7003，v2 返回
+  7001。合成免签名数据库只用于主机测试，不改产品 Required 签名策略。
+- package-manager 38 项、app 21 项主机测试通过（含事务控制器 16 项）；
+  `:runtime-supervisor-api:test`、`:app:assembleDebug` 通过。客户端测试覆盖整批 300 包、
+  搜索重复 query、游标与 epoch/generation 校验及失败不发布部分结果。
+- helper AArch64 重编并与 APK asset 逐字节核对，SHA-256
+  `69383bc498a90ab8899d6561a8ab42a8111953882eceead5599116ba4b8a54df`；
+  Debug APK SHA-256 `9e6249e48bc9afb512fc73a02071e05dc2289df3fe17341a07e22c84cf594714`。
+- 仅用户指定 AVD 覆盖安装 Debug，默认 smoke 21.3 秒通过，rootfs/overlay
+  `20260815` READY，未清 app/rootfs/home；报告
+  `tmp/smoke-device-20261003-001203/report.md`。
+- 新脚本 Bash 语法、Python 编译与 git diff whitespace 检查通过。分页测试加入完整
+  build-linux 的 assembleDebug 后，确保 Arch 编译前置条件已准备；本轮未重跑全工程 Gate。
+
+### 未证明与下一步
+
+本轮主机生产输出测试不等于 Android/arm64 PRoot 事务验证；§L 的模拟器阻断仍在。
+服务 generation 只反映已观察更新，不完整侦测外部 pacman 改库；短写/EINTR 分支未做
+专门故障注入。协议总事件预算、plan/detail 等其它数组/输出边界仍需继续审查。
+真实取消/重连/7002/7003、长事务切页与 Activity 重建、头显及 Release 仍未证。
+
+Debug 复现：先 `bash scripts/build-linux.sh --skip-bootstrap`，再以用户指定模拟器序列号
+运行 `bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`
+（含安装）。Release 用户命令沿用 §G；正式 keystore 必需，签名冲突换装会清 app、rootfs
+和 Linux home，需重新安装验证。Release smoke 仅断言无 probe receiver、非 DEBUGGABLE
+等静态项，不覆盖商店交互、空间窗口观感、输入或头显体验。
+
+夹具/输出清理：删除项目 `tmp/package-pages-test/` 和对应构建/smoke 临时报告；生产源码、
+协议及回归测试保留。未新增设备服务、临时 APK 或数据库修复动作。
+
+## §T v4 完整计划快照分页（2026-10-03）
+
+### 失败现象、依据、排查与修复
+
+继续检查 §S 剩余输出时，prepare_plan 的 adds/upgrades/removes 使用固定数组，调用
+append_plan_item 后忽略失败；因此大计划可能丢操作项，却仍返回 tx/hash 供用户确认。
+问题和成功线明确为“所有操作项完整可见、跨页身份不漂移、失败不发布可提交计划”；
+本轮不以单纯拒绝大型正常计划替代完整返回，也不调整依赖求解或签名策略。
+
+对照官方 [libalpm transaction API](https://man.archlinux.org/man/libalpm_trans.3.en)
+（2026-10-03 读取，页面标示 pacman 7.1.0.r9.g54d9411-2）：prepare 与 commit 分开，事务
+可在未 commit 时 release，加入的部分包对象会随 release 释放。因此快照在 release 前
+复制序列化条目，后续分页不持有 alpm_pkg_t，也不重新求解/刷新或保留数据库写锁。
+产品依赖仍按既有 sysroot 构建，网页版本不是本轮依赖升级声明。
+
+package-schema 升至 v4，保留 v2/v3 历史文本，宿主/client/helper 同步升级，会话 IPC
+仍为 6。plan 返回首页；只读 get_plan_page 绑定 tx/generation/planHash；各页最多 128
+项（三数组合计），总量上限 100000，始终携带完整计划总项数与字节总计。客户端整批
+持有互斥锁，校验元数据、游标及末页总项数后才发布 PkgPlan。取消、终态和新 plan 释放
+快照；旧快照返回 7003。复制/分配失败、条目超量、负字节或累加溢出拒绝 plan 并释放
+事务，不返回可确认身份。简介长度仍沿用既有字段预算。
+
+确认页原先只有操作数量；本轮补充“查看完整计划”，按新增/升级/删除分组展示所有包名
+和版本，使用有高度上限的 LazyColumn 按需渲染，并可收起；展开状态绑定 tx。空计划
+显示无更改，未出现升级项时不再提示“还需更新 0 个”。没有更改 PICO 窗口或输入 API。
+
+真实 libalpm 夹具首次得到零升级：sync tar 路径仍是旧版本，即使 desc 写新版本也不够；
+改为新版本目录后又报 invalid/corrupted package，日志定位到 local 缺少 files 元数据。
+补齐 files、filename/size/checksum 测试元数据后正常 prepare；较长中文行超过 local
+解析器行缓冲产生 warning，缩至仍足以覆盖生产 UTF-8 截断的长度。所有修正在合成夹具，
+没有关闭产品校验、伪造服务响应、下载归档或 commit 测试包。
+
+### 已验证
+
+- `bash scripts/test-package-pages-linux.sh` 链接真实 libalpm 和生产 C：完整系统升级
+  prepare_plan 产生 2000 项（16 页），安装/卸载实际 prepared transaction 各产生
+  1000 项（8 页），release 后生产快照仍完整输出；每行不超 65534 bytes。
+  各页 tx/generation/hash/字节总计不变，无漏项/重复；非法 offset、旧 tx/hash/generation
+  拒绝，生产 cancel 清空快照，取消前的后续页返回 7003，空计划终页正确。
+  安装/卸载的大夹具直接调用 ALPM prepare→生产 capture/emitter，未宣称通过产品目标
+  请求数量入口（该入口仍有既有 16 个显式目标限制）。真实依赖/批量系统升级可超过它。
+- package-manager 42 项、app 21 项主机测试全绿（含 app 事务控制器 16 项），
+  `:runtime-supervisor-api:test` 与 `:app:assembleDebug` 通过。新增覆盖三个 plan 入口
+  的 300 项混合操作合并、元数据漂移、漏末页/游标跳项、服务错误不发布部分计划、
+  空计划、旧 v2/v3 拒绝，以及分页必需字段/类型/项数上限。
+- AArch64 helper 重编并与 APK asset 逐字节一致，SHA-256
+  `ab563ea5778a1ffefcf20439261b53e6586f01ffa27794ef71d5637d336ad36f`；
+  Debug APK SHA-256 `a55773dbbb47a85cf5678f820ba2f3f04c95c94b223c00c315630fb8a605854b`。
+- 仅用户指定 AVD 覆盖安装 Debug，最终确认清单版默认 smoke 22.6 秒通过；没有签名冲突或
+  app/rootfs/home 数据重置，rootfs/overlay `20260815` READY。报告
+  `tmp/smoke-device-20261003-003147/report.md`。
+- Bash 语法、Python 编译与 git diff whitespace 检查通过；未重跑无关全工程 Gate。
+
+### 未证明、下一步与复现
+
+本轮证明主机生产准备/序列化与客户端完整确认边界；不等于真实 Android/arm64 PRoot
+事务 Gate。§L 模拟器执行阻断仍在，未实际 commit 上述大夹具，不证明产品网络下载、
+签名/依赖故障、升级落盘或 ARM 页面长事务。确认清单只证明编译和回归，尚未在真实
+计划上验证滚动、包尾项可见、页面重建与小窗口布局，不能把 smoke 当 UI 目视证明。外部 pacman 改库的完整侦测、总事件预算、
+详情 desktopFiles 和通用 reply 输出溢出仍待继续审查；头显/Release 继续未证。
+
+Debug：`bash scripts/build-linux.sh --skip-bootstrap` 后，使用用户指定模拟器执行
+`bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`（含安装）。
+Release 构建/安装/smoke 命令继续见 §G，要求正式 keystore；签名冲突卸载换装清 app、
+rootfs 与 Linux home，需重新安装验证。Release 静态检查只断言无 probe receiver、
+非 DEBUGGABLE 等，不覆盖商店交互、头显显示、焦点、输入或长稳体验。
+清理仍为项目 `tmp/package-pages-test/` 和本轮临时报告；回归测试、生产快照和 v4 契约保留。
+
+## §U v5 完整详情路径、formatter 与整数边界（2026-10-03）
+
+### 缺口、依据与修复
+
+继续检查 §T 剩余输出：desktopFiles 原先用 1024-byte 数组并提前结束遍历，返回成功却
+漏掉路径；snprintf 的所需长度还可能超过剩余容量，使偏移越界。json_str 的小数组又
+会截断长路径并丢弃合法控制字符。通用 reply 忽略 vsnprintf 返回值，超限时发送缺 LF
+的部分正文。成功线明确为“完整路径、分页快照一致、转义后消息不超预算、超限不发送
+成功片段”，不是仅扩大数组或拒绝正常的大文件列表。
+
+官方 [libalpm package API](https://man.archlinux.org/man/libalpm_packages.3.en) 说明文件
+列表来自 libalpm 内部结构，数据库包的对象归数据库所有；本轮只读取，不释放/修改它。
+[libalpm options API](https://man.archlinux.org/man/libalpm_options.3.en) 定义 dbpath
+为本地与 sync 数据库目录。上述页面标示 pacman 7.1.0.r9.g54d9411-2，2026-10-03 读取；
+产品继续沿用已有依赖，不宣称升级 pacman。Open Group 页面返回 403，改读上游
+[Linux man-pages printf 文档](https://man7.org/linux/man-pages/man3/printf.3.html)，核对
+snprintf 所需长度可能大于实际写入量。GitLab be_local 源码页本轮不可达，不声明已检查
+其内部实现；下面 getter 失败行为来自真实 libalpm 主机实验，不能扩大为所有版本的事实。
+
+package-schema 升至 v5，保留历史 v2/v3/v4，会话 IPC 仍为 6。get_details 首页 offset=0，
+后续绑定 generation/epoch，并重复 name；包元数据与 totalFiles 必须相同，游标按直属
+.desktop 文件项推进。每页最多 128 项，转义后字节不足可提前换页，总量上限 100000；
+客户端完整合并到 totalFiles 才发布 PkgInfo，失败不返回部分路径。
+文件名独立完整编码，保留引号、backslash、UTF-8 与合法控制字符转义；basename 预算
+为 255 bytes，前缀实际 23 bytes。最初客户端边界错算为 277，恰好上限测试失败后已改为
+根据前缀长度计算 278。超长、NUL、跨目录或非 .desktop 路径被拒绝，不截断成其它路径。
+
+通用 formatter 在发送前检查所需长度，正文上限 65534 bytes；超限/格式化失败关闭连接，
+event fd 不再继续发送，事务仍按原 tx 恢复而不因此取消。故障夹具又发现 extract_int
+用 atoi 把 nextOffset:null 变成 0；改为严格的 32-bit 整数解析，拒绝 null/字符串、小数、
+指数、前导零、正号与溢出。这是整数边界检查，不宣称服务已实现完整严格 JSON parser。
+
+### 元数据读取失败实验
+
+删除 local 合成包的 files 后，getter 返回空结构且 alpm_errno=0；随后 prepare 拒绝该
+包，即使恢复文件，当前已污染的缓存仍不能 prepare，重新打开 handle 才恢复。不能依据
+错误日志正文或 getter 的空结构认定“这个包没有 desktop”。
+因此 local 包在 getter 前检查必要的 `dbpath/local/name-version/files` 可读且为普通
+文件，完成读取检查后才加载缓存。缺失、目录、FIFO 或 I/O 失败返回 7007，特殊文件以
+非阻塞打开并拒绝；不解析数据库正文、不解析日志、不修改数据库、不自动重启服务。
+该路径布局由本轮真实 libalpm 夹具验证，目标 ARM/PRoot 尚未执行此检查；已有缓存污染、
+可读文件的语义损坏、读取之间的外部改库竞态仍不算解决。
+
+### 已验证
+
+- `bash scripts/test-package-pages-linux.sh`：真实 libalpm 生产详情输出中 1000 条路径
+  恰好完整返回（9 页），覆盖 255-byte 引号/backslash 文件名、中文与制表符；确实存在
+  少于 128 项就提前续页的字节预算分支。无关路径/子目录过滤，空详情、旧 epoch/
+  generation、越界 offset 正确；缺失/目录/FIFO 元数据各返回 7007，恢复正常文件后
+  同一 handle 的 2000 项系统升级 prepare 成功，未污染 getter 缓存。
+- 通用 reply 的 65534-byte 正文+LF 可解析；超一 byte 和超过 C 缓冲的响应关闭连接，
+  peer 读到 EOF、没有任何正文，event fd 清空。整数边界覆盖 INT_MIN/INT_MAX 与
+  null/字符串/小数/指数/溢出/非 JSON 数字；原列表/搜索和大型计划全套保持通过。
+- package-manager 46 项、app 21 项主机测试全绿，`:runtime-supervisor-api:test` 与
+  `:app:assembleDebug` 通过。客户端新增 300 路径合并、元数据漂移/漏末页/游标错误不
+  发布、无路径与旧协议拒绝；Codec 覆盖必需分页字段、128 项和 basename UTF-8 byte
+  边界、NUL/目录拒绝。
+- helper AArch64 重编，APK asset 与产物逐字节一致，SHA-256
+  `f1c1e7cb04a19dd30948bcc196a03eeb1429edac3a8b2782a2bef018aad269b8`；Debug APK
+  SHA-256 `3fdeb8ec4f0aef126b4b572f1100e8157dbc633fecfd7c93747e2b3b24e8ff92`。
+- 仅用户指定 AVD 覆盖安装 Debug，默认 smoke 24.9 秒通过，rootfs/overlay
+  `20260815` READY，没有 app/rootfs/home 数据重置；报告
+  `tmp/smoke-device-20261003-005927/report.md`。Bash 语法、Python 编译和 whitespace
+  检查通过，未重跑无关全工程 Gate。
+
+### 未证明与下一步
+
+§L 的模拟器 arm64 ptrace PRoot 阻断仍在，v5 的 Android 真实事务、详情路径与本地元数据
+读取尚未验证；历史 Swan 全矩阵与代表应用旅程不能写成当前 v5 APK 的 Gate。计划清单
+滚动/重建、小窗口、头显与 Release 未证。总事件预算、已有缓存污染/语义损坏与外部
+改库完整侦测继续开放；本轮没有使用临时服务或假的设备消息替代实际 Gate。
+
+Debug 复现：`bash scripts/build-linux.sh --skip-bootstrap`，再使用用户指定模拟器执行
+`bash scripts/smoke-device-linux.sh --configuration Debug --serial <指定模拟器>`（含安装）。
+Release 构建/安装/smoke 仍见 §G，正式 keystore 必需；签名冲突卸载换装清 app、rootfs
+与 Linux home，需重装验证。Release 静态断言只有无 probe receiver、非 DEBUGGABLE 等，
+不会覆盖商店交互、头显观感、输入或长稳体验。
+夹具/临时实现脚本可删除项目 `tmp/package-pages-test/` 与本轮临时 Python；生产代码、
+v5 契约和回归测试保留。数据库特殊文件已在测试内恢复，未部署到模拟器。

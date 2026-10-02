@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -25,6 +27,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -248,11 +253,41 @@ fun StoreTxBar(state: StoreTxState, controller: StoreController) {
         if (state.awaitingConfirm) {
             state.plan?.let { plan ->
                 Spacer(Modifier.height(8.dp))
-                Text(
-                    "还需更新 ${plan.upgrades.size} 个软件包。完整升级链会一并执行，不能只装目标包。",
-                    fontSize = 14.sp,
-                    color = StoreCaption,
-                )
+                if (plan.upgrades.isNotEmpty()) {
+                    Text(
+                        "还需更新 ${plan.upgrades.size} 个软件包，完整升级链会一并执行。",
+                        fontSize = 14.sp,
+                        color = StoreCaption,
+                    )
+                }
+                var showPlan by rememberSaveable(plan.tx) { mutableStateOf(false) }
+                Button(onClick = { showPlan = !showPlan }) {
+                    Text(if (showPlan) "收起计划清单" else "查看完整计划")
+                }
+                if (showPlan) {
+                    if (plan.adds.isEmpty() && plan.upgrades.isEmpty() && plan.removes.isEmpty()) {
+                        Text("没有需要更改的软件包", fontSize = 14.sp, color = StoreCaption)
+                    } else {
+                        LazyColumn(
+                            Modifier.fillMaxWidth().heightIn(max = 220.dp),
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                        ) {
+                            for ((action, packages) in listOf("新增" to plan.adds,
+                                "升级" to plan.upgrades, "删除" to plan.removes)) {
+                                if (packages.isEmpty()) continue
+                                item(key = "header:$action") {
+                                    Text("$action · ${packages.size}", fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold)
+                                }
+                                items(count = packages.size, key = { "$action:$it:${packages[it].name}" }) { index ->
+                                    val pkg = packages[index]
+                                    Text("${pkg.name} ${pkg.version}", fontSize = 14.sp,
+                                        modifier = Modifier.padding(vertical = 3.dp))
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             Row {

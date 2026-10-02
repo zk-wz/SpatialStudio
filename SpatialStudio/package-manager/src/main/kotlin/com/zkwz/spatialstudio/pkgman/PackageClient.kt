@@ -48,30 +48,123 @@ class PackageClient internal constructor(
     private val mutex = Mutex()
 
     suspend fun listInstalled(): PkgResult<List<PkgInfo>> =
-        lockedRpc("list_installed") { PackageCodec.parsePackages(it) }
+        listPaged("list_installed")
 
     suspend fun search(query: String): PkgResult<List<PkgInfo>> =
-        lockedRpc("search", JSONObject().put("query", query)) { PackageCodec.parsePackages(it) }
+        listPaged("search", JSONObject().put("query", query))
 
-    suspend fun getDetails(name: String): PkgResult<PkgInfo> =
-        lockedRpc("get_details", JSONObject().put("name", name)) { PackageCodec.parseDetails(it) }
+    private suspend fun listPaged(op: String, extra: JSONObject = JSONObject()): PkgResult<List<PkgInfo>> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val packages = mutableListOf<PkgInfo>()
+                var generation: Int? = null
+                var epoch: String? = null
+                var offset = 0
+                while (true) {
+                    extra.put("offset", offset)
+                    if (generation != null) extra.put("generation", generation).put("epoch", epoch)
+                    val result = rpcUnlocked(op, extra) { PackageCodec.parsePage(it) }
+                    if (result is PkgResult.Err) return@withLock result
+                    val page = (result as PkgResult.Ok).value
+                    if (page.offset != offset || (generation != null &&
+                            (page.generation != generation || page.epoch != epoch))) {
+                        return@withLock PkgResult.Err(ErrorCode.PKG_PLAN_STALE, "package snapshot changed")
+                    }
+                    generation = page.generation
+                    epoch = page.epoch
+                    if (packages.size + page.packages.size > PackageCodec.MAX_PACKAGES ||
+                        (page.nextOffset != null && (page.packages.isEmpty() ||
+                            page.nextOffset != offset + page.packages.size))) {
+                        return@withLock PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "invalid package page progression")
+                    }
+                    packages += page.packages
+                    if (page.nextOffset == null) return@withLock PkgResult.Ok(packages.toList())
+                    offset = page.nextOffset
+                }
+                error("unreachable")
+            }
+        }
+
+    suspend fun getDetails(name: String): PkgResult<PkgInfo> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            var offset = 0
+            var first: PackageCodec.DetailsPage? = null
+            val files = mutableListOf<String>()
+            while (true) {
+                val request = JSONObject().put("name", name).put("offset", offset)
+                first?.let { request.put("generation", it.generation).put("epoch", it.epoch) }
+                val result = rpcUnlocked("get_details", request) { PackageCodec.parseDetailsPage(it) }
+                if (result is PkgResult.Err) return@withLock result
+                val page = (result as PkgResult.Ok).value
+                val initial = first ?: page.also { first = it }
+                if (page.offset != offset || page.generation != initial.generation || page.epoch != initial.epoch ||
+                    page.totalFiles != initial.totalFiles || page.info.name != name ||
+                    page.info.copy(desktopFiles = emptyList()) != initial.info.copy(desktopFiles = emptyList())) {
+                    return@withLock PkgResult.Err(ErrorCode.PKG_PLAN_STALE, "package details changed")
+                }
+                val end = offset + page.info.desktopFiles.size
+                if ((page.nextOffset == null && end != initial.totalFiles) ||
+                    (page.nextOffset != null && (end == offset || page.nextOffset != end || end >= initial.totalFiles))) {
+                    return@withLock PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "invalid details page progression")
+                }
+                files += page.info.desktopFiles
+                if (page.nextOffset == null) return@withLock PkgResult.Ok(initial.info.copy(desktopFiles = files.toList()))
+                offset = page.nextOffset
+            }
+            error("unreachable")
+        }
+    }
 
     suspend fun planInstall(packages: List<String>): PkgResult<PkgPlan> =
-        lockedRpc(
-            "plan_install",
-            JSONObject().put("packages", JSONArray(packages)),
-            timeoutMs = PLAN_TIMEOUT_MS,
-        ) { PackageCodec.parsePlan(it) }
+        planPaged("plan_install", JSONObject().put("packages", JSONArray(packages)))
 
     suspend fun planRemove(packages: List<String>): PkgResult<PkgPlan> =
-        lockedRpc(
-            "plan_remove",
-            JSONObject().put("packages", JSONArray(packages)),
-            timeoutMs = PLAN_TIMEOUT_MS,
-        ) { PackageCodec.parsePlan(it) }
+        planPaged("plan_remove", JSONObject().put("packages", JSONArray(packages)))
 
-    suspend fun planSysupgrade(): PkgResult<PkgPlan> =
-        lockedRpc("plan_sysupgrade", timeoutMs = PLAN_TIMEOUT_MS) { PackageCodec.parsePlan(it) }
+    suspend fun planSysupgrade(): PkgResult<PkgPlan> = planPaged("plan_sysupgrade")
+
+    private suspend fun planPaged(op: String, extra: JSONObject = JSONObject()): PkgResult<PkgPlan> =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                var result = rpcUnlocked(op, extra, timeoutMs = PLAN_TIMEOUT_MS) { PackageCodec.parsePlanPage(it) }
+                if (result is PkgResult.Err) return@withLock result
+                val first = (result as PkgResult.Ok).value
+                val identity = first.plan
+                val adds = mutableListOf<PkgInfo>()
+                val upgrades = mutableListOf<PkgInfo>()
+                val removes = mutableListOf<PkgInfo>()
+                var offset = 0
+                while (true) {
+                    if (result is PkgResult.Err) return@withLock result
+                    val page = (result as PkgResult.Ok).value
+                    val plan = page.plan
+                    if (page.offset != offset || page.totalItems != first.totalItems ||
+                        plan.tx != identity.tx || plan.generation != identity.generation ||
+                        plan.planHash != identity.planHash || plan.downloadBytes != identity.downloadBytes ||
+                        plan.installBytes != identity.installBytes || plan.unknownSizes != identity.unknownSizes) {
+                        return@withLock PkgResult.Err(ErrorCode.PKG_PLAN_STALE, "plan snapshot changed")
+                    }
+                    val count = plan.adds.size + plan.upgrades.size + plan.removes.size
+                    val end = offset + count
+                    if ((page.nextOffset == null && end != first.totalItems) ||
+                        (page.nextOffset != null && (count == 0 || page.nextOffset != end || end >= first.totalItems))) {
+                        return@withLock PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "invalid plan page progression")
+                    }
+                    adds += plan.adds
+                    upgrades += plan.upgrades
+                    removes += plan.removes
+                    if (page.nextOffset == null) {
+                        return@withLock PkgResult.Ok(identity.copy(adds = adds.toList(),
+                            upgrades = upgrades.toList(), removes = removes.toList()))
+                    }
+                    offset = page.nextOffset
+                    result = rpcUnlocked("get_plan_page", JSONObject().put("tx", identity.tx)
+                        .put("generation", identity.generation).put("planHash", identity.planHash)
+                        .put("offset", offset)) { PackageCodec.parsePlanPage(it) }
+                }
+                error("unreachable")
+            }
+        }
 
     suspend fun commit(plan: PkgPlan, onEvent: (PkgEvent) -> Unit = {}): PkgResult<Unit> =
         withContext(Dispatchers.IO) {

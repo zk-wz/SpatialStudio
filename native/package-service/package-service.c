@@ -1,14 +1,16 @@
 /* PackageService: guest libalpm daemon. Line-delimited JSON on a filesystem
- * Unix socket. See protocol/package-schema/v2.md. */
+ * Unix socket. See protocol/package-schema/v5.md. */
 #define _GNU_SOURCE
 #include <alpm.h>
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,7 +23,8 @@
 #include <sys/wait.h>
 #include "transaction-id.h"
 
-#define PROTO_V 2
+#define PROTO_V 5
+#define PAGE_SIZE 128
 #define MAX_LINE 65536
 #define MAX_NAME 64
 #define SYNC_DIR "/var/lib/pacman/sync"
@@ -46,11 +49,18 @@ static int generation;
 static int recovery;
 static char recovery_detail[256];
 static char plan_tx[64];
+static char service_epoch[64];
 static char plan_hash[96];
 static int plan_generation;
 static int plan_kind; /* 1 install 2 remove 3 sysupgrade */
 static char plan_pkgs[16][MAX_NAME];
 static int plan_npkgs;
+#define MAX_PLAN_ITEMS 100000
+struct plan_item { int action; char json[320]; }; /* 0 add, 1 upgrade, 2 remove */
+static struct plan_item *plan_items;
+static int plan_item_count;
+static off_t plan_download_bytes, plan_install_bytes;
+static int plan_unknown_sizes;
 static int busy;
 static int phase;
 static int cancel_requested;
@@ -136,6 +146,19 @@ static void json_str(char *out, size_t n, const char *s) {
     for (; s && *s; s++) {
         unsigned char c = (unsigned char)*s;
         if (c < 0x20) continue;
+        if (c >= 0x80) {
+            size_t width = c >= 0xc2 && c <= 0xdf ? 2 : c >= 0xe0 && c <= 0xef ? 3 : c >= 0xf0 && c <= 0xf4 ? 4 : 0;
+            if (!width) break;
+            int valid = 1;
+            for (size_t j = 1; j < width; j++) {
+                if (((unsigned char)s[j] & 0xc0) != 0x80) { valid = 0; break; }
+            }
+            if (!valid || o + width + 1 >= n) break;
+            memcpy(out + o, s, width);
+            o += width;
+            s += width - 1;
+            continue;
+        }
         int need = (c == '"' || c == '\\') ? 2 : 1;
         if (o + (size_t)need + 1 >= n) break;
         if (need == 2) out[o++] = '\\';
@@ -180,7 +203,17 @@ static int extract_int(const char *json, const char *key, int *out) {
     if (!p) return -1;
     p = strchr(p + strlen(pat), ':');
     if (!p) return -1;
-    *out = atoi(p + 1);
+    p++;
+    while (isspace((unsigned char)*p)) p++;
+    const char *digits = *p == '-' ? p + 1 : p;
+    if (!isdigit((unsigned char)*digits) || (*digits == '0' && isdigit((unsigned char)digits[1]))) return -1;
+    errno = 0;
+    char *end;
+    long value = strtol(p, &end, 10);
+    if (end == p || errno == ERANGE || value < INT_MIN || value > INT_MAX) return -1;
+    while (isspace((unsigned char)*end)) end++;
+    if (*end != ',' && *end != '}') return -1;
+    *out = (int)value;
     return 0;
 }
 
@@ -222,16 +255,26 @@ static void reply(int fd, const char *fmt, ...) {
     char buf[MAX_LINE];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(buf, sizeof(buf), fmt, ap);
+    int formatted = vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
-    size_t n = strlen(buf);
-    if (n + 1 < sizeof(buf)) {
-        buf[n++] = '\n';
-        buf[n] = 0;
+    if (formatted < 0 || formatted > MAX_LINE - 2) {
+        pkglog("response formatting exceeds byte limit");
+        if (fd == event_fd) event_fd = -1;
+        shutdown(fd, SHUT_RDWR); /* Never send a truncated successful response. */
+        return;
     }
-    ssize_t w = write(fd, buf, n);
-    if (w < 0 && (errno == EPIPE || errno == ECONNRESET) && fd == event_fd) {
-        event_fd = -1;
+    size_t n = (size_t)formatted;
+    buf[n++] = '\n';
+    buf[n] = 0;
+    size_t sent = 0;
+    while (sent < n) {
+        ssize_t w = write(fd, buf + sent, n - sent);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) {
+            if (fd == event_fd) event_fd = -1;
+            break;
+        }
+        sent += (size_t)w;
     }
 }
 
@@ -269,6 +312,11 @@ static void clear_tx(int next_phase) {
     int keep_tx = next_phase == PHASE_COMPLETED || next_phase == PHASE_FAILED ||
         next_phase == PHASE_RECOVERY || next_phase == PHASE_CANCELLED;
     if (keep_tx) snprintf(terminal_tx, sizeof(terminal_tx), "%s", plan_tx);
+    free(plan_items);
+    plan_items = NULL;
+    plan_item_count = 0;
+    plan_download_bytes = plan_install_bytes = 0;
+    plan_unknown_sizes = 0;
     plan_tx[0] = 0;
     plan_hash[0] = 0;
     plan_npkgs = 0;
@@ -693,14 +741,17 @@ static alpm_pkg_t *find_sync(const char *name) {
     return NULL;
 }
 
-static void emit_pkg_list(int fd, const char *id, alpm_list_t *pkgs, int from_local) {
+static void emit_pkg_list(int fd, const char *id, alpm_list_t *pkgs, int from_local, int offset) {
     char ids[80];
     json_str(ids, sizeof(ids), id);
     char body[MAX_LINE - 128];
     size_t o = 0;
     body[0] = 0;
     int first = 1;
-    for (alpm_list_t *i = pkgs; i && o + 200 < sizeof(body); i = alpm_list_next(i)) {
+    alpm_list_t *i = pkgs;
+    for (int skipped = 0; i && skipped < offset; skipped++) i = alpm_list_next(i);
+    int count = 0;
+    for (; i && count < PAGE_SIZE; i = alpm_list_next(i), count++) {
         alpm_pkg_t *p = i->data;
         const char *name = alpm_pkg_get_name(p);
         const char *ver = alpm_pkg_get_version(p);
@@ -714,19 +765,25 @@ static void emit_pkg_list(int fd, const char *id, alpm_list_t *pkgs, int from_lo
             "%s{\"name\":%s,\"version\":%s,\"description\":%s,\"installed\":%s}",
             first ? "" : ",", ns, vs, ds,
             from_local ? "true" : (alpm_db_get_pkg(alpm_get_localdb(handle), name) ? "true" : "false"));
-        if (n < 0) break;
+        if (n < 0 || (size_t)n >= sizeof(body) - o) {
+            err_reply(fd, id, 7001, "package page overflow");
+            return;
+        }
         o += (size_t)n;
         first = 0;
     }
-    reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"generation\":%d,\"packages\":[%s]}",
-        PROTO_V, ids, generation, body);
+    char next[32];
+    if (i) snprintf(next, sizeof(next), "%d", offset + count);
+    else snprintf(next, sizeof(next), "null");
+    reply(fd, "{\"v\":%d,\"id\":%s,\"ok\":true,\"generation\":%d,\"epoch\":\"%s\",\"offset\":%d,\"nextOffset\":%s,\"packages\":[%s]}",
+        PROTO_V, ids, generation, service_epoch, offset, next, body);
 }
 
-static void op_list(int fd, const char *id) {
-    emit_pkg_list(fd, id, alpm_db_get_pkgcache(alpm_get_localdb(handle)), 1);
+static void op_list(int fd, const char *id, int offset) {
+    emit_pkg_list(fd, id, alpm_db_get_pkgcache(alpm_get_localdb(handle)), 1, offset);
 }
 
-static void op_search(int fd, const char *id, const char *query) {
+static void op_search(int fd, const char *id, const char *query, int offset) {
     alpm_list_t *needles = NULL;
     needles = alpm_list_add(needles, (void *)query);
     alpm_list_t *hits = NULL;
@@ -741,33 +798,98 @@ static void op_search(int fd, const char *id, const char *query) {
         alpm_list_free(one);
     }
     alpm_list_free(needles);
-    emit_pkg_list(fd, id, hits, 0);
+    emit_pkg_list(fd, id, hits, 0, offset);
     alpm_list_free(hits);
 }
 
-static void emit_desktop_files(alpm_pkg_t *p, char *out, size_t n) {
-    out[0] = 0;
-    alpm_filelist_t *fl = alpm_pkg_get_files(p);
-    if (!fl || !fl->files) return;
-    size_t o = 0;
-    int first = 1;
-    const char *pfx = "usr/share/applications/";
-    size_t pl = strlen(pfx);
-    for (size_t i = 0; i < fl->count && o + 80 < n; i++) {
-        const char *name = fl->files[i].name;
-        if (!name || strncmp(name, pfx, pl) != 0) continue;
-        if (!ends_with(name, ".desktop")) continue;
-        if (strchr(name + pl, '/')) continue;
-        char js[160];
-        json_str(js, sizeof(js), name);
-        int w = snprintf(out + o, n - o, "%s%s", first ? "" : ",", js);
-        if (w < 0) break;
-        o += (size_t)w;
-        first = 0;
-    }
+#define DESKTOP_PREFIX "usr/share/applications/"
+#define MAX_DESKTOP_NAME_BYTES 255
+#define DESKTOP_PATH_BYTES (sizeof(DESKTOP_PREFIX) - 1 + MAX_DESKTOP_NAME_BYTES)
+
+static int is_desktop_file(const char *name) {
+    size_t pl = sizeof(DESKTOP_PREFIX) - 1;
+    return name && strncmp(name, DESKTOP_PREFIX, pl) == 0 &&
+        ends_with(name, ".desktop") && !strchr(name + pl, '/');
 }
 
-static void op_details(int fd, const char *id, const char *name) {
+/* Preserve complete filenames, including JSON escapes, within the filesystem byte budget. */
+static int desktop_path_json(char *out, const char *name) {
+    if (strlen(name) > DESKTOP_PATH_BYTES) return -1;
+    size_t o = 0;
+    out[o++] = '"';
+    for (const unsigned char *p = (const unsigned char *)name; *p; p++) {
+        if (*p < 0x20) {
+            snprintf(out + o, 7, "\\u%04x", *p);
+            o += 6;
+        } else {
+            if (*p == '"' || *p == '\\') out[o++] = '\\';
+            out[o++] = (char)*p;
+        }
+    }
+    out[o++] = '"';
+    out[o] = 0;
+    return 0;
+}
+
+/* The public file-list getter can silently return an empty cached structure on local
+ * metadata I/O failure. Preflight its required database file before loading that cache. */
+static int local_files_readable(alpm_pkg_t *p) {
+    if (alpm_pkg_get_origin(p) != ALPM_PKG_FROM_LOCALDB) return 1;
+    const char *name = alpm_pkg_get_name(p), *version = alpm_pkg_get_version(p);
+    if (!name || !version || !valid_pkgname(name) || strchr(version, '/')) return 0;
+    char path[4096];
+    int n = snprintf(path, sizeof(path), "%s/local/%s-%s/files", alpm_option_get_dbpath(handle), name, version);
+    if (n < 0 || (size_t)n >= sizeof(path)) return 0;
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return 0;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) { close(fd); return 0; }
+    FILE *file = fdopen(fd, "rb");
+    if (!file) { close(fd); return 0; }
+    char bytes[4096];
+    while (fread(bytes, 1, sizeof(bytes), file) > 0) {}
+    int ok = !ferror(file);
+    if (fclose(file) != 0) ok = 0;
+    return ok;
+}
+
+static int emit_desktop_files(alpm_pkg_t *p, char *out, size_t cap, int offset,
+        int *next_offset, int *total_files) {
+    if (!local_files_readable(p)) return -2;
+    alpm_filelist_t *fl = alpm_pkg_get_files(p);
+    if (!fl || (fl->count && !fl->files)) return -2;
+    size_t total = 0;
+    if (fl && fl->files) {
+        for (size_t i = 0; i < fl->count; i++) if (is_desktop_file(fl->files[i].name)) total++;
+    }
+    if (total > 100000 || (size_t)offset > total) return -1;
+    *total_files = (int)total;
+    *next_offset = -1;
+    out[0] = 0;
+    size_t o = 0;
+    int index = 0, count = 0;
+    if (!fl || !fl->files) return 0;
+    for (size_t i = 0; i < fl->count; i++) {
+        const char *name = fl->files[i].name;
+        if (!is_desktop_file(name)) continue;
+        if (index++ < offset) continue;
+        char js[DESKTOP_PATH_BYTES * 6 + 3];
+        if (desktop_path_json(js, name) != 0) return -1;
+        size_t len = strlen(js);
+        if (count == PAGE_SIZE || o + len + (count ? 1 : 0) + 1 > cap) {
+            if (!count) return -1;
+            *next_offset = offset + count;
+            break;
+        }
+        if (count) out[o++] = ',';
+        memcpy(out + o, js, len + 1);
+        o += len;
+        count++;
+    }
+    return 0;
+}
+
+static void op_details(int fd, const char *id, const char *name, int offset) {
     alpm_pkg_t *p = alpm_db_get_pkg(alpm_get_localdb(handle), name);
     int installed = p != NULL;
     if (!p) p = find_sync(name);
@@ -786,38 +908,105 @@ static void op_details(int fd, const char *id, const char *name) {
     off_t dl = alpm_pkg_download_size(p);
     off_t inst = alpm_pkg_get_isize(p);
     char ids[80], ns[80], vs[80], ds[200], as[40], rs[40];
-    char desks[1024];
+    char desks[MAX_LINE - 1024];
+    int next_offset, total_files;
+    char next[32];
     json_str(ids, sizeof(ids), id);
     json_str(ns, sizeof(ns), alpm_pkg_get_name(p));
     json_str(vs, sizeof(vs), alpm_pkg_get_version(p));
     json_str(ds, sizeof(ds), alpm_pkg_get_desc(p) ? alpm_pkg_get_desc(p) : "");
     json_str(as, sizeof(as), arch);
     json_str(rs, sizeof(rs), repo);
-    emit_desktop_files(p, desks, sizeof(desks));
+    int page_status = emit_desktop_files(p, desks, sizeof(desks), offset, &next_offset, &total_files);
+    if (page_status != 0) {
+        err_reply(fd, id, page_status == -2 ? 7007 : 7001,
+            page_status == -2 ? "package file metadata unreadable" : "invalid desktop file page");
+        return;
+    }
+    if (next_offset >= 0) snprintf(next, sizeof(next), "%d", next_offset);
+    else snprintf(next, sizeof(next), "null");
     reply(fd,
         "{\"v\":%d,\"id\":%s,\"ok\":true,\"name\":%s,\"version\":%s,\"description\":%s,"
         "\"installed\":%s,\"architecture\":%s,\"repo\":%s,\"downloadSize\":%lld,"
-        "\"installSize\":%lld,\"desktopFiles\":[%s]}",
+        "\"installSize\":%lld,\"generation\":%d,\"epoch\":\"%s\",\"offset\":%d,"
+        "\"nextOffset\":%s,\"totalFiles\":%d,\"desktopFiles\":[%s]}",
         PROTO_V, ids, ns, vs, ds, installed ? "true" : "false", as, rs,
-        (long long)dl, (long long)inst, desks);
+        (long long)dl, (long long)inst, generation, service_epoch, offset, next, total_files, desks);
 }
 
-static int append_plan_item(char *buf, size_t *off, size_t cap, int *first, alpm_pkg_t *p) {
-    char ns[80], vs[80], ds[96], item[320];
+static int copy_plan_item(struct plan_item *item, int action, alpm_pkg_t *p) {
+    char ns[80], vs[80], ds[96];
     const char *desc = alpm_pkg_get_desc(p);
     json_str(ns, sizeof(ns), alpm_pkg_get_name(p));
     json_str(vs, sizeof(vs), alpm_pkg_get_version(p));
     json_str(ds, sizeof(ds), desc ? desc : "");
-    int n = snprintf(item, sizeof(item),
-        "%s{\"name\":%s,\"version\":%s,\"description\":%s}",
-        *first ? "" : ",", ns, vs, ds);
-    if (n < 0 || (size_t)n >= sizeof(item)) return -1;
-    if (*off + (size_t)n + 1 > cap) return -1;
-    memcpy(buf + *off, item, (size_t)n);
-    *off += (size_t)n;
-    buf[*off] = 0;
-    *first = 0;
+    item->action = action;
+    int n = snprintf(item->json, sizeof(item->json),
+        "{\"name\":%s,\"version\":%s,\"description\":%s}", ns, vs, ds);
+    return n < 0 || (size_t)n >= sizeof(item->json) ? -1 : 0;
+}
+
+/* Copy the prepared transaction before libalpm releases its package objects. */
+static int capture_plan(void) {
+    size_t count = alpm_list_count(alpm_trans_get_add(handle)) +
+        alpm_list_count(alpm_trans_get_remove(handle));
+    if (count > MAX_PLAN_ITEMS) return -1;
+    struct plan_item *items = count ? calloc(count, sizeof(*items)) : NULL;
+    if (count && !items) return -1;
+    off_t download = 0, install = 0;
+    int unknown = 0, index = 0;
+    for (alpm_list_t *i = alpm_trans_get_add(handle); i; i = alpm_list_next(i)) {
+        alpm_pkg_t *p = i->data;
+        int action = alpm_db_get_pkg(alpm_get_localdb(handle), alpm_pkg_get_name(p)) ? 1 : 0;
+        if (copy_plan_item(&items[index++], action, p) != 0) { free(items); return -1; }
+        off_t dsz = alpm_pkg_download_size(p), isz = alpm_pkg_get_isize(p);
+        if (dsz < 0 || isz < 0 || dsz > INT64_MAX - download || isz > INT64_MAX - install) {
+            free(items);
+            return -1;
+        }
+        download += dsz;
+        install += isz;
+        if (!dsz && !isz) unknown = 1;
+    }
+    for (alpm_list_t *i = alpm_trans_get_remove(handle); i; i = alpm_list_next(i)) {
+        if (copy_plan_item(&items[index++], 2, i->data) != 0) { free(items); return -1; }
+    }
+    free(plan_items);
+    plan_items = items;
+    plan_item_count = (int)count;
+    plan_download_bytes = download;
+    plan_install_bytes = install;
+    plan_unknown_sizes = unknown;
     return 0;
+}
+
+static void emit_plan_page(int fd, const char *id, int offset) {
+    char bodies[3][PAGE_SIZE * 320 + 1] = {{0}};
+    size_t lengths[3] = {0};
+    int end = offset + PAGE_SIZE;
+    if (end > plan_item_count) end = plan_item_count;
+    for (int i = offset; i < end; i++) {
+        struct plan_item *item = &plan_items[i];
+        int action = item->action;
+        size_t n = strlen(item->json);
+        if (lengths[action]) bodies[action][lengths[action]++] = ',';
+        memcpy(bodies[action] + lengths[action], item->json, n + 1);
+        lengths[action] += n;
+    }
+    char ids[80], txs[80], hs[96], next[32];
+    json_str(ids, sizeof(ids), id);
+    json_str(txs, sizeof(txs), plan_tx);
+    json_str(hs, sizeof(hs), plan_hash);
+    if (end < plan_item_count) snprintf(next, sizeof(next), "%d", end);
+    else snprintf(next, sizeof(next), "null");
+    reply(fd,
+        "{\"v\":%d,\"id\":%s,\"ok\":true,\"tx\":%s,\"generation\":%d,\"planHash\":%s,"
+        "\"offset\":%d,\"nextOffset\":%s,\"totalItems\":%d,"
+        "\"adds\":[%s],\"upgrades\":[%s],\"removes\":[%s],\"downloadBytes\":%lld,"
+        "\"installBytes\":%lld,\"unknownSizes\":%s}",
+        PROTO_V, ids, txs, plan_generation, hs, offset, next, plan_item_count,
+        bodies[0], bodies[1], bodies[2], (long long)plan_download_bytes,
+        (long long)plan_install_bytes, plan_unknown_sizes ? "true" : "false");
 }
 
 static int apply_plan_targets(int kind) {
@@ -907,29 +1096,11 @@ static int prepare_plan(int fd, const char *id, int kind) {
             }
         }
     }
-    char adds[24576] = {0}, removes[4096] = {0}, upgrades[24576] = {0};
-    size_t ao = 0, ro = 0, uo = 0;
-    off_t dl = 0, inst = 0;
-    int af = 1, rf = 1, uf = 1;
-    int unknown = 0;
-    for (alpm_list_t *i = alpm_trans_get_add(handle); i; i = alpm_list_next(i)) {
-        alpm_pkg_t *p = i->data;
-        const char *name = alpm_pkg_get_name(p);
-        alpm_pkg_t *local = alpm_db_get_pkg(alpm_get_localdb(handle), name);
-        off_t dsz = alpm_pkg_download_size(p);
-        off_t isz = alpm_pkg_get_isize(p);
-        dl += dsz;
-        inst += isz;
-        if (isz == 0 && dsz == 0) unknown = 1;
-        pkglog("plan %s %s bytes=%lld", name, alpm_pkg_get_version(p), (long long)dsz);
-        if (local) {
-            append_plan_item(upgrades, &uo, sizeof(upgrades), &uf, p);
-        } else {
-            append_plan_item(adds, &ao, sizeof(adds), &af, p);
-        }
-    }
-    for (alpm_list_t *i = alpm_trans_get_remove(handle); i; i = alpm_list_next(i)) {
-        append_plan_item(removes, &ro, sizeof(removes), &rf, i->data);
+    if (capture_plan() != 0) {
+        alpm_trans_release(handle);
+        clear_tx(PHASE_IDLE);
+        err_reply(fd, id, 7007, "plan snapshot unavailable or too large");
+        return -1;
     }
     if (package_transaction_id(plan_tx, getrandom) != 0) {
         alpm_trans_release(handle);
@@ -943,16 +1114,7 @@ static int prepare_plan(int fd, const char *id, int kind) {
     alpm_trans_release(handle);
     busy = 0;
     phase = PHASE_AWAITING;
-    char ids[80], txs[80], hs[96];
-    json_str(ids, sizeof(ids), id);
-    json_str(txs, sizeof(txs), plan_tx);
-    json_str(hs, sizeof(hs), plan_hash);
-    reply(fd,
-        "{\"v\":%d,\"id\":%s,\"ok\":true,\"tx\":%s,\"generation\":%d,\"planHash\":%s,"
-        "\"adds\":[%s],\"upgrades\":[%s],\"removes\":[%s],\"downloadBytes\":%lld,"
-        "\"installBytes\":%lld,\"unknownSizes\":%s}",
-        PROTO_V, ids, txs, plan_generation, hs, adds, upgrades, removes,
-        (long long)dl, (long long)inst, unknown ? "true" : "false");
+    emit_plan_page(fd, id, 0);
     return 0;
 }
 
@@ -1169,8 +1331,28 @@ static void handle_line(int fd, const char *line) {
         err_reply(fd, id, 7002, "transaction busy");
         return;
     }
+    int offset = 0;
+    if (strcmp(op, "list_installed") == 0 || strcmp(op, "search") == 0 || strcmp(op, "get_details") == 0) {
+        if (extract_int(line, "offset", &offset) != 0 || offset < 0 || offset > 100000) {
+            err_reply(fd, id, 7001, "invalid page offset");
+            return;
+        }
+        if (offset > 0) {
+            int expected_generation = -1;
+            char expected_epoch[64];
+            if (extract_int(line, "generation", &expected_generation) != 0 ||
+                extract_string(line, "epoch", expected_epoch, sizeof(expected_epoch)) != 0) {
+                err_reply(fd, id, 7001, "missing page identity");
+                return;
+            }
+            if (expected_generation != generation || strcmp(expected_epoch, service_epoch) != 0) {
+                err_reply(fd, id, 7003, "page snapshot changed");
+                return;
+            }
+        }
+    }
     if (strcmp(op, "list_installed") == 0) {
-        op_list(fd, id);
+        op_list(fd, id, offset);
     } else if (strcmp(op, "search") == 0) {
         char q[80];
         if (extract_string(line, "query", q, sizeof(q)) != 0) {
@@ -1183,14 +1365,14 @@ static void handle_line(int fd, const char *line) {
                 return;
             }
         }
-        op_search(fd, id, q);
+        op_search(fd, id, q, offset);
     } else if (strcmp(op, "get_details") == 0) {
         char name[MAX_NAME];
         if (extract_string(line, "name", name, sizeof(name)) != 0 || !valid_pkgname(name)) {
             err_reply(fd, id, 7001, "name");
             return;
         }
-        op_details(fd, id, name);
+        op_details(fd, id, name, offset);
     } else if (strcmp(op, "plan_install") == 0) {
         clear_tx(PHASE_IDLE);
         if (extract_pkg_array(line, "packages") != 0) {
@@ -1223,6 +1405,27 @@ static void handle_line(int fd, const char *line) {
             return;
         }
         prepare_plan(fd, id, 3);
+    } else if (strcmp(op, "get_plan_page") == 0) {
+        char tx[64], hash[96];
+        int gen, page_offset;
+        if (extract_string(line, "tx", tx, sizeof(tx)) != 0 ||
+            extract_string(line, "planHash", hash, sizeof(hash)) != 0 ||
+            extract_int(line, "generation", &gen) != 0 ||
+            extract_int(line, "offset", &page_offset) != 0 ||
+            page_offset < 0 || page_offset > MAX_PLAN_ITEMS) {
+            err_reply(fd, id, 7001, "invalid plan page");
+            return;
+        }
+        if (phase != PHASE_AWAITING || strcmp(tx, plan_tx) != 0 ||
+            strcmp(hash, plan_hash) != 0 || gen != plan_generation || gen != generation) {
+            err_reply(fd, id, 7003, "plan snapshot changed");
+            return;
+        }
+        if (page_offset > plan_item_count) {
+            err_reply(fd, id, 7001, "invalid plan page");
+            return;
+        }
+        emit_plan_page(fd, id, page_offset);
     } else if (strcmp(op, "commit") == 0) {
         char tx[64], hash[96];
         int gen = 0;
@@ -1255,6 +1458,7 @@ static void handle_line(int fd, const char *line) {
 
 int main(int argc, char **argv) {
     const char *path = argc > 1 ? argv[1] : "/run/spatialdesktop/package.sock";
+    if (package_transaction_id(service_epoch, getrandom) != 0) return 5;
     signal(SIGPIPE, SIG_IGN);
     umask(0077);
     unlink(path);

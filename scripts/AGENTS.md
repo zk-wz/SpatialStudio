@@ -46,6 +46,11 @@
 - PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
+- `test-package-pages-linux.sh` 在项目 Arch 构建域链接真实 libalpm、运行生产 C 输出；
+  2000 包合成数据库仅位于项目 tmp，验证 list/search 分页、中文与快照漂移，以及
+  2000 项升级、各 1000 项安装/卸载计划的真实 libalpm 准备与快照输出（不 commit），
+  以及 1000 条转义路径的详情分页、reply 字节边界和整数类型范围。
+  纳入 assembleDebug 后的主机 Gate；测试夹具免签名不改变产品 Required 签名策略。
 
 ## 当前设备入口
 

@@ -57,6 +57,9 @@ mkdir -p "$gradle_home"
         --console=plain
 )
 
+# assembleDebug above prepares the libalpm build domain for production paging tests.
+bash "$REPO_ROOT/scripts/test-package-pages-linux.sh"
+
 # buildMesa above ensures the locked tarball exists on a fresh checkout.
 python3 "$REPO_ROOT/scripts/test_mesa_kgsl_poll.py"
 

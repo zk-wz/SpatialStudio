@@ -261,7 +261,7 @@ flowchart LR
 
 ### 6.3 包管理与更新
 
-- **FR-018** guest `PackageService` 使用与 rootfs 锁定版本匹配的 libalpm，通过版本化 Unix socket 向 Android UI 输出结构化 search/plan/progress/question/result；不解析 pacman stdout 作为正式协议。
+- **FR-018** guest `PackageService` 使用与 rootfs 锁定版本匹配的 libalpm，通过版本化 Unix socket 向 Android UI 输出结构化 search/plan/progress/question/result；不解析 pacman stdout 作为正式协议。list/search 使用 v5 分页（每页最多 128 项），绑定 generation 与服务实例 epoch，整批成功才发布，避免固定缓冲造成不完整包目录。plan 也按 v5 分页，基于 libalpm 准备后复制的不可变快照；tx/generation/planHash 和总项数一致、全部页完成才允许确认，不把不完整操作清单交给用户提交。详情 desktopFiles 同样按项数与转义后的字节分页，元数据一致并达到总项数才发布；本地必需元数据不可读返回错误，不伪装空列表。
 - **FR-019** 安装、卸载和升级先展示不可变事务计划、下载/空间变化、依赖/冲突和运行时影响，经用户确认后提交；包签名不得关闭。
 - **FR-020** 遵守 Arch 不支持 partial upgrade 的约束：刷新仓库后必须完成完整升级链；失败进入可见恢复状态并阻止继续叠加事务。**AUR/任意 PKGBUILD 不属于商店**；终端可提供 yay，发现视图不得出现 AUR 卡片。
 
@@ -385,7 +385,7 @@ flowchart LR
   Bash/Linux 脚本。USB 仍归 Windows 时，Windows adb server 仅作传输 daemon。
 - PICO Spatial Editor/Emulator 是可选工具，不进入必需依赖图；本项目有真机，空间窗口、Surface、性能和 GPU Gate 以真机为准。
 - CI 可在无 PICO Editor/Emulator 环境完成编译、单元测试、协议测试、许可证和文档检查；真机 Gate 由连接设备的本地/专用 runner 执行。
-- 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:media-bridge`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`、`:benchmark-kit`）；`benchmarks/` 为可移植 Arch 基线资产；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v1.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。
+- 仓库布局：`SpatialStudio/` 为唯一 Android/PICO Gradle 根工程（模块 `:app`(app-shell)、`:spatial-window-host`、`:media-bridge`、`:diagnostics`、`:runtime-supervisor-api`、`:rootfs-manager`、`:runtime-supervisor`、`:compositor-host`、`:app-catalog`、`:package-manager`、`:benchmark-kit`）；`benchmarks/` 为可移植 Arch 基线资产；`native/` 为 Rust workspace；`native/package-service/` 为 guest libalpm 守护进程；`scripts/` 为命令行管线；`protocol/control-schema/v1.md` 为会话契约（IpcVersion **6**）；`protocol/package-schema/v5.md` 为包事务契约（独立版本，不升会话 IPC）；`versions/manifest.json` 为版本冻结清单。早期 `SwanTest/` 模板已移除，不再作为基线工程。
 - 冻结版本（Phase 1 实测可构建，详见 `versions/manifest.json`）：Gradle 8.13、AGP 8.13.2、Kotlin 2.0.0、JBR 21.0.8、compileSdk/targetSdk 36、minSdk 35、NDK 29.0.13599879、PICO BOM 6.0.0、rustc 1.88.0、cargo-ndk 4.1.2（平台参数为大写 `-P`）。
 
 详细环境与缓存约定见 `docs/research/development-environment.md`。

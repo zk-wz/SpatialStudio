@@ -1,6 +1,6 @@
 # SpatialDesktop 进度台账
 
-> 更新时间：2026-10-02
+> 更新时间：2026-10-03
 
 > 本轮 Mesa 26.2.2 驱动更新及 Debug G3/G5 回归已完成；通用呈现重构另行推进。交接见
 > [视频与通用呈现性能 handoff](../handoff/phase6-video-performance-20260906.md)。
@@ -18,7 +18,7 @@
 > 48.60%→39.65%，仍未达标。混合负载结果另列，不能宣称核心优化完成。
 > 下一步对齐 Guest submit/fence-ready 与 Host L1 wait/upload/swap，定位剩余等待。
 
-- 当前阶段：**Phase 6.1 应用商店实施中**（S6：三款代表应用商店全旅程与最终 Debug 真机完整 smoke 已证；头显/Release/事务故障注入未证）。事务终态保留与 client 断线按 tx 恢复已完成主机实现和测试；PICO OS 6.1 x86_64 Emulator 默认 smoke 通过，但其 Houdini 不能运行 ptrace PRoot，不能执行 PackageService Gate。同日 PICO OS 6.2.0 Swan 已完成 G3/G5 全矩阵。Phase 6 通用呈现性能 Gate **仍未完成**。
+- 当前阶段：**Phase 6.1 应用商店实施中**（S6：三款代表应用商店全旅程与最终 Debug 真机完整 smoke 已证；头显/Release/事务故障注入未证）。事务终态保留与 client 断线按 tx 恢复已完成主机实现和测试；PICO OS 6.1 x86_64 Emulator 默认 smoke 通过，但其 Houdini 不能运行 ptrace PRoot，不能执行 PackageService Gate。历史 APK 的 PICO OS 6.2.0 Swan G3/G5 全矩阵已完成；当前 v5 APK 真机完整 smoke 未跑。Phase 6 通用呈现性能 Gate **仍未完成**。
 - Phase 6 仍开放：**Phase 6 通用呈现性能复核与 Host 视频剩余 Gate**。用户明确优先所有
   Linux 应用共享的优化，目标提高到 2560×1440@60 与放大窗口。当前通用 callback
   修正使同一 2100×1000@60 夹具的 Host 提交由 45.90 提升到 54.24 次/秒；L1
@@ -74,14 +74,17 @@
 
 ## 近期决策
 
-- **商店事务与协议边界（2026-10-02）**：随机 tx 与 helper 源码缓存修复、同 tx 断线
+- **商店事务与协议边界（2026-10-03）**：随机 tx 与 helper 源码缓存修复、同 tx 断线
   恢复、取消/确认/迟到回调所有权、只读终态核实和提交后列表重试已落地。响应校验
   v/requestId/tx、65534-byte+LF、快照必需字段及 parser 前 32 层结构；JSON 异常摘要
-  不转存输入。package-manager 33 项、app 16 项测试通过，最终 Debug 指定 Emulator
-  默认 smoke 19.9 秒通过且未清数据；实现与产物证据见 Phase 6.1 分册 §M～R。
+  不转存输入。v5 列表、计划和详情完整分页后才发布；确认页提供包名/版本清单。
+  真实 libalpm 的 2000 包列表/搜索、2000 项升级、各 1000 项安装/卸载计划，以及
+  1000 条转义 desktop 路径完整性通过；reply 超限不发送正文，元数据文件不可读返回错误。
+  package-manager 46 项、app 21 项通过，指定 Emulator 默认 smoke 24.9 秒通过且未清数据；
+  实际事务、清单交互/头显仍未证，详见分册 §M～U。
 - **Emulator 停止线（2026-10-02）**：x86_64 AVD 默认 smoke/目录渲染已证，但 arm64
   ptrace PRoot 无法运行，故障 Gate 停在 runtime_session。真实事务/长事务页面生命周期、
-  数据库修复、服务重启持久化及头显/Release 未证；总事件预算与大型列表分帧仍待补。
+  数据库修复、服务重启持久化及头显/Release 未证；总事件预算、元数据语义损坏和外部改库侦测仍待补。
   旧 helper 检查不能证明源码重编的事实更正保留在分册 §L/§N。
 
 - **PICO OS 6.2.0 最终 Debug 全矩阵通过（2026-10-02）**：最终 APK 在 Swan 增量安装，

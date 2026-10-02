@@ -36,7 +36,7 @@ class PackageJsonBoundsTest {
     }
 
     @Test fun normalPlanAndUnicodeEscapesAccepted() {
-        PackageJsonBounds.check(""" {"v":2,"adds":[{"name":"foot"}],"ok":true,"percent":null,"message":"\u4e2d","bytes":1e2} """)
+        PackageJsonBounds.check(""" {"v":5,"adds":[{"name":"foot"}],"ok":true,"percent":null,"message":"\u4e2d","bytes":1e2} """)
     }
 
     private fun nested(arrays: Int) = "{\"value\":" + "[".repeat(arrays) + "0" + "]".repeat(arrays) + "}"
