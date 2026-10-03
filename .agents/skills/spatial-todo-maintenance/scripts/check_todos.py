@@ -6,8 +6,8 @@ import re
 import sys
 from urllib.parse import unquote, urlsplit
 
-ITEM = re.compile(r"^- \[([ x])\] `((?:P\d+(?:\.\d+)?|SRV-A\d+)-\d{3})` (.+)$")
-ID = re.compile(r"(?:P\d+(?:\.\d+)?|SRV-A\d+)-\d{3}")
+ITEM = re.compile(r"^- \[([ x])\] `((?:P\d+(?:\.\d+)?|SRV-A\d+|ART-S\d+)-\d{3})` (.+)$")
+ID = re.compile(r"(?:P\d+(?:\.\d+)?|SRV-A\d+|ART-S\d+)-\d{3}")
 FIELD = re.compile(r"^  - (状态|优先级|依赖|验收|进展|证据)：(.*)$")
 STATES = {"待办", "进行中", "阻塞", "已完成", "延期", "取消"}
 
@@ -15,6 +15,7 @@ STATES = {"待办", "进行中", "阻塞", "已完成", "延期", "取消"}
 def check(root):
     files = sorted((root / "docs/progress/phases").glob("phase-*.md"))
     files.append(root / "AppCenterServer/docs/TODO.md")
+    files.append(root / "ArtifactStore/docs/TODO.md")
     errors, records, sections = [], {}, []
     for path in files:
         if not path.is_file():

@@ -1,6 +1,6 @@
 ---
 name: spatial-todo-maintenance
-description: 维护 SpatialStudio 客户端与独立应用分发服务器的阶段 TODO；用于实施推进、验证完成、回归、阻塞或规划重排后的状态更新，以及用户要求重构或总结计划时。仅聊天解释且无项目进展时不触发。
+description: 维护 SpatialStudio 客户端、独立应用分发服务器及开发者制品共享支线的阶段 TODO；用于实施推进、验证完成、回归、阻塞或规划重排后的状态更新，以及用户要求重构或总结计划时。仅聊天解释且无项目进展时不触发。
 ---
 
 # SpatialStudio 阶段 TODO 维护
@@ -16,6 +16,8 @@ description: 维护 SpatialStudio 客户端与独立应用分发服务器的阶�
 
 - 客户端唯一清单：`docs/progress/phases/phase-*.md`，ID `P6.1-001` 等。
 - 服务器唯一清单：`AppCenterServer/docs/TODO.md`，ID `SRV-A0-001` 等。
+- 开发者制品支线唯一清单：`ArtifactStore/docs/TODO.md`，ID `ART-S0-001` 等。
+  SSH 部署、服务器内传输、公网可达和真实应用准入分别验收，不能用其中一项勾完其它项。
 - 应用逐款审核只在 Phase 6.3 定义，服务器引用原 ID。
 - progress 写摘要与下一项 ID，不另建影子清单。
 

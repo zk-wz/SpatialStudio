@@ -131,7 +131,8 @@
   `docs/progress/todo-format.md`。
 - 客户端唯一清单为 `docs/progress/phases/phase-*.md`；独立分发服务器唯一清单为
   `AppCenterServer/docs/TODO.md`，设计在同目录 `plan.md`。应用逐款供给只在 Phase 6.3
-  定义，跨项目通过稳定 ID 依赖，不建立重复清单。
+  定义，跨项目通过稳定 ID 依赖，不建立重复清单。开发者制品共享支线唯一清单为
+  `ArtifactStore/docs/TODO.md`，ID `ART-S<阶段>-<三位序号>`；存储传输不等于应用审核。
 - 每次实质进展附日期、实际结果/剩余及证据；验收全过才勾选完成，历史版本验证不能
   自动给新版/新来源背书。更新精简 progress，并运行 skill 的 TODO 校验脚本。
 - 当前功能规划不涉及应用中心 UI；环绕能力延期，不得把删除旧 UI 方案写成 W0 已通过。
