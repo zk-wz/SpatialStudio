@@ -138,6 +138,14 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             // 5c. runtime supervisor (single PRoot session) + recovery
             val supervisor = RuntimeSupervisor.create(this, rootfsManager)
 
+            val projectRepository = if (BuildConfig.DEBUG && assets.list("appcenter")?.contains("config.json") == true) {
+                com.zkwz.spatialstudio.pkgman.ProjectRepository(
+                    assets.open("appcenter/config.json").use { it.readBytes() },
+                    assets.open("appcenter/catalog-public.der").use { it.readBytes() },
+                    assets.open("appcenter/repository.asc").use { it.readBytes() },
+                    File(filesDir,"appcenter/high-water.json"),
+                )
+            } else null
             val catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
                 rootfsDir = {
                     RootfsPaths(File(filesDir, "linux"))
@@ -145,6 +153,21 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 },
                 homeDir = { File(filesDir, "linux/home") },
                 userConfigFile = { File(filesDir, "catalog-user.json") },
+                projectListing = {
+                    val components = projectRepository?.applications.orEmpty().map { app ->
+                        com.zkwz.spatialstudio.catalog.StoreComponent(
+                            componentId = app.appId, origin = "spatial-testing", metadataVersion = "1", type = "desktop-application",
+                            names = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to app.name)),
+                            summaries = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to "测试候选 · ${app.version} · 等待手动验证")),
+                            descriptionHtml = com.zkwz.spatialstudio.catalog.LocalizedText.EMPTY,
+                            categories = listOf("Utility","TextEditor"), keywordsByLang = emptyMap(), iconRefs = emptyList(),
+                            packageNames = setOf(app.packageName), launchableDesktopIds = setOf(app.desktopId),
+                            homepage = "https://docs.xfce.org/apps/mousepad/start", license = "GPL-2.0-or-later",
+                        )
+                    }
+                    com.zkwz.spatialstudio.catalog.ProjectListing(components,
+                        if (projectRepository != null) projectRepository.error else "本构建未配置项目应用中心", projectRepository?.releaseId.orEmpty())
+                },
                 acquireRootfsUse = rootfsManager::tryAcquireUse,
             )
 
@@ -208,6 +231,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 rootfs = rootfsManager,
                 scope = appScope,
                 iconDecoder = StoreIconDecoder(),
+                projectRepository = projectRepository,
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
                 homeDirectory = File(filesDir, "linux/home"),

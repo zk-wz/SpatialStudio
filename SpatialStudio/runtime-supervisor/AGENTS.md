@@ -133,3 +133,9 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   --daemon 携带结构化 argv；agent 原 PID exec 命令，保护监管者保留该命令的失败状态
   并等待 agent 收敛，不以后台 agent 的零退出覆盖命令结果。不嵌套额外 PRoot。
   GPU 配方修订为 rev-8；ARM keyring/GPU 仍需独立验证。
+
+- 项目仓库公钥只从 APK 提供，在受保护 provision 写租约下导入/本地信任。GPU 受管 pacman 总是使用 appcenter-pacman.conf，配置缺失应失败，不回退镜像；应用中心和 GPU 使用同一个固定文件仓库。
+
+- 所有 guest ELF 资产以同目录临时文件+fsync+原子rename交付，字节不变时不写；禁止截断运行中程序的inode。兼容shim只替换有实际包所有权的系统路径；首次安装前只清理APK自身确切的旧shim，不覆盖任意用户文件。
+
+- PackageService 必须在受控 `gpg-agent --daemon` 命令下启动，活跃实例按完整固定argv匹配。避免keyring包hook隐式daemon继承libalpm输出管道而阻止EOF/提交完成；不能用等待超时当完成，也不因argv0都是gpg-agent就冒认其它provision命令。

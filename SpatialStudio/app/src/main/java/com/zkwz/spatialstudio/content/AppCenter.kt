@@ -56,7 +56,7 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator? = null) {
         )
         val route = activeNavigator.route
         val page = route.page
-        var verifiedOnly by rememberSaveable { mutableStateOf(true) }
+        var verifiedOnly by rememberSaveable { mutableStateOf(!graph.storeController.testingCandidates) }
         var category by rememberSaveable { mutableStateOf(preferences.values.defaultCategory) }
         var discoverQuery by rememberSaveable { mutableStateOf("") }
         var installedQuery by rememberSaveable { mutableStateOf("") }

@@ -42,6 +42,17 @@ class ProjectConfigTest(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def test_appcenter_rejects_remote_http_unsafe_paths_and_invalid_port(self):
+        text = EXAMPLE_CONFIG.read_text()
+        for old,new in [
+            ('http://127.0.0.1:14221','http://example.com:14221'),
+            ('port = 14221','port = 70000'),
+            ('downloads/appcenter/server','../../outside'),
+            ('mousepad-20261004','../outside'),
+        ]:
+            with self.subTest(new=new), self.assertRaises(ConfigError):
+                load_config(self.write_config(text.replace(old,new,1)))
+
     def test_reference_config_is_valid(self) -> None:
         config = load_config(EXAMPLE_CONFIG)
         self.assertEqual(config.get("schema_version"), 1)

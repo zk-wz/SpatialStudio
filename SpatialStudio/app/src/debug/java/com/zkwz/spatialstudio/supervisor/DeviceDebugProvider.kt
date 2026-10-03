@@ -31,6 +31,54 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "app_center_refresh", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    val body = JSONObject().put("schemaVersion",1).put("operation",method).put("requestId",requestId)
+                    try {
+                        val controller = graph.storeController
+                        when (method) {
+                            "app_center_refresh" -> controller.refreshCatalogNow()
+                            "app_center_plan_install" -> {
+                                val item = graph.catalog.store.value.discover.single { it.appId == "org.xfce.mousepad" }
+                                controller.requestInstall(item)
+                                withTimeout(1_200_000) { controller.tx.first { it.phase != "Planning" && it.phase != "Resolving" } }
+                            }
+                            "app_center_plan_remove" -> {
+                                val item = graph.catalog.store.value.installed.single { it.appId == "org.xfce.mousepad" }
+                                controller.requestRemove(item)
+                                withTimeout(180_000) { controller.tx.first { it.phase != "Planning" && it.phase != "Resolving" } }
+                            }
+                            "app_center_open" -> {
+                                val item = graph.catalog.store.value.installed.single { it.appId == "org.xfce.mousepad" }
+                                val outcome = withTimeout(1_200_000) { controller.open(item).await() }
+                                body.put("launchResult",when(outcome) {
+                                    is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Rejected -> "Rejected:${outcome.reason}"
+                                    is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Command -> "Command:${outcome.outcome.javaClass.simpleName}"
+                                })
+                            }
+                            "app_center_confirm" -> {
+                                check(controller.tx.value.awaitingConfirm)
+                                controller.confirmPlan()
+                                withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed","Failed","RecoveryRequired","RepairRequired","Cancelled") } }
+                            }
+                        }
+                        val state=controller.tx.value
+                        val catalog=graph.catalog.store.value
+                        body.put("result","ok").put("phase",state.phase).put("error",state.error)
+                            .put("reindexFailed",state.reindexFailed).put("catalogAvailable",catalog.catalogAvailable)
+                            .put("catalogError",catalog.catalogError).put("discoverCount",catalog.discover.size)
+                            .put("installedCount",catalog.installed.size)
+                            .put("mousepadInstalled",catalog.installed.any { it.appId == "org.xfce.mousepad" })
+                            .put("terminalInstalled",catalog.installed.any { it.appId == "com.zkwz.spatialstudio.terminal" && it.installed && it.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN })
+                            .put("terminalInstallable",catalog.discover.any { it.appId == "com.zkwz.spatialstudio.terminal" && it.installable })
+                        state.plan?.let { plan -> body.put("adds",plan.adds.size).put("upgrades",plan.upgrades.size)
+                            .put("removes",plan.removes.size).put("downloadBytes",plan.downloadBytes) }
+                    } catch (_: Exception) { body.put("result","error") }
+                    writeResultAsync(result,body)
+                }
+            }
+
             METHOD_LIST_WINDOWS -> listWindows(requestId, result)
             METHOD_BEGIN_STOP, METHOD_FINISH_STOP, METHOD_CONFIRM_STOP, METHOD_REQUEST_STOP -> {
                 val token = extras?.getLong("stop_token", 0) ?: 0

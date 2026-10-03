@@ -11,6 +11,27 @@ class CatalogStoreTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @Test fun `project source offline retains builtin terminal and actual package ownership`() {
+        val root = tmp.newFolder("project-root")
+        val home = tmp.newFolder("project-home")
+        File(root,"usr/bin").mkdirs();File(root,"usr/bin/foot").writeText("bundled")
+        val desktop=File(root,"usr/share/applications/viewer.desktop")
+        desktop.parentFile.mkdirs();desktop.writeText("[Desktop Entry]\nType=Application\nName=Viewer\nExec=/usr/bin/viewer\n")
+        val db=File(root,"var/lib/pacman/local/viewer-1");db.mkdirs()
+        File(db,"desc").writeText("%NAME%\nviewer\n\n%VERSION%\n1\n")
+        File(db,"files").writeText("%FILES%\nusr/share/applications/viewer.desktop\n")
+        val store=CatalogStore({root},{home},{File(tmp.root,"project-user.json")},
+            curatedJson={"{\"apps\":[]}"}, projectListing={ProjectListing(emptyList(),"offline","test")})
+        store.refresh()
+        assertTrue(store.store.value.discover.isEmpty())
+        val terminal=store.store.value.installed.single { it.appId=="com.zkwz.spatialstudio.terminal" }
+        assertTrue(terminal.installed);assertTrue(terminal.launchable)
+        assertEquals(StoreAction.OPEN,terminal.action);assertEquals(ValidationStatus.VERIFIED,terminal.validation)
+        assertEquals(setOf("foot"),terminal.packageNames)
+        assertEquals(setOf("viewer"),store.store.value.installed.single { it.desktopId=="viewer.desktop" }.packageNames)
+        assertTrue(!store.store.value.catalogAvailable)
+    }
+
     @Test fun `rootfs change clears old cards even when refresh cannot acquire access`() {
         val root = tmp.newFolder("replacement-root")
         val home = tmp.newFolder("replacement-home")

@@ -83,3 +83,5 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 
 - alpm_initialize 前检查 ALPM_DB_VERSION 为非空普通文件，防止空库缺文件时被自动
   重建；初次初始化缺失则启动失败，运行中丢失返回 7007，检查不承担数据库修复。
+
+- 受管安装只注册 Host 从可信目录固化的 file:/// 项目仓库，数据库与包签名均 Required；缺失来源不注册外部仓，允许读取本地/卸载，禁止镜像回退。事务仍沿用 v5 的完整升级和 generation/planHash 保护。

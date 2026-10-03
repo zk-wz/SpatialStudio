@@ -1,8 +1,9 @@
 # 应用中心服务器
 
-这是与 Android 客户端独立的分发项目。当前交付为**功能设计和实施 TODO**，没有可运行服务，
-没有发布真实软件包。客户端工程仍位于 `../SpatialStudio/`。
+这是与 Android 客户端独立的分发项目。当前已提供本地 **testing 签名集合、只读下载服务与 Debug 真机初步接线**，
+首款为 Mousepad；正式 stable 发布、完整应用审核与生产部署仍在 TODO 中。客户端工程仍位于 `../SpatialStudio/`。
 
+- [本地启动/构建与验证范围](docs/local-testing.md)：持续服务、USB真机访问、公开信任和候选包。
 - [功能设计与阶段规划](docs/plan.md)：发布、依赖快照、下载、签名、容量和接口责任。
 - [服务器 TODO](docs/TODO.md)：服务器工作的唯一勾选清单，阶段 A0～A5。
 - [客户端规划](../docs/progress/roadmap.md)：客户端只引用服务契约，不复制服务端任务。

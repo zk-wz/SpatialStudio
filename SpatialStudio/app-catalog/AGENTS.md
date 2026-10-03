@@ -39,3 +39,5 @@
 - refreshAfterRootfsChange 先清旧 installed/discover 快照并递增 generation，再刷新；
   失败保持空目录与待刷新说明，不能将被替换系统树上的旧卡片当仍已安装。
   只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。
+
+- 生产目录使用注入的 ProjectListing，关闭旧 AppStream 的外部安装发现；离线/签名失败仍扫描已安装 desktop。包所有权来自实际 pacman local files/desc，系统与用户目录入口明确区分。新来源不继承历史精选验证状态。

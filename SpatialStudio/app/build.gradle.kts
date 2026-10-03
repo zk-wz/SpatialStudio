@@ -507,3 +507,12 @@ configurations.all {
         exclude("androidx.compose.foundation", "foundation")
     }
 }
+
+// Local source and public trust are generated solely for explicitly configured Debug builds.
+val generateAppCenterDebugAssets by tasks.registering(Exec::class) {
+    dependsOn("fetchRootfs", "fetchGuestBase")
+    commandLine("python3", rootProject.file("../AppCenterServer/scripts/generate-debug-assets.py"))
+    outputs.upToDateWhen { false }
+}
+android.sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/appcenter-assets"))
+tasks.configureEach { if (name == "mergeDebugAssets") dependsOn(generateAppCenterDebugAssets) }

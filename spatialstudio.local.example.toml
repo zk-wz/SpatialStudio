@@ -21,3 +21,13 @@ startup_wait_seconds = 5
 device_wait_seconds = 30
 guest_launch_seconds = 30
 media_open_seconds = 30
+
+[appcenter]
+listen_host = "127.0.0.1"
+port = 14221
+device_base_url = "http://127.0.0.1:14221"
+data_dir = "downloads/appcenter/server"
+release_id = "mousepad-20261004"
+catalog_public_key = "AppCenterServer/trust/catalog-public.der"
+repository_public_key = "AppCenterServer/trust/repository.asc"
+repository_fingerprint = "612E723B4DC500D51F6C7F16DB52B5634A4758A7"

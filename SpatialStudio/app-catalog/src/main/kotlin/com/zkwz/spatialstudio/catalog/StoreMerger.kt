@@ -141,7 +141,7 @@ object StoreMerger {
         locale: String,
         generation: CatalogGeneration,
     ): StoreItemSnapshot {
-        val validation = curated?.validation ?: ValidationStatus.UNVERIFIED
+        val validation = curated?.validation ?: launcher.validation
         val backend = curated?.backend ?: launcher.backend
         val disabledReason = disabledReason(validation, backend)
         val launchable = disabledReason == null

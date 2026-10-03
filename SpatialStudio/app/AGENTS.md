@@ -109,3 +109,5 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 - 产品停止入口在 supervisor 准入内同步保存 compositor stop token，再通过同一窗口 Handler 复查 Host；finally 由 supervisor 调 finish，并保持商店/运行时维护互斥到恢复或清理结束。Debug provider 的 begin/finish-session-stop 只实验许可；confirm-session-stop 走生产确认流程，不代表真实 ARM 退出 Gate。
 
 - Debug request-session-stop 仅进入生产确认态，不执行 stop；用于在无法运行 ARM 会话的模拟器核验实际确认/取消 UI。该入口的空会话证据不得替代运行中应用保存或 PRoot 退出 Gate。
+
+- Debug 本地来源由 validated TOML 生成 assets，仅放行回环 HTTP；Release 不含测试来源/候选安装。StoreController 把签名目录转换为纯目录模型，下载与事务由 Application scope 持有；卸载不依赖服务在线，运行中应用先关闭窗口。Debug Provider 的 app_center_* 仅驱动这些实际入口，不另写测试包事务。

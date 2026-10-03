@@ -1,6 +1,6 @@
 # 应用中心服务器功能设计与项目规划
 
-> 版本：2；更新：2026-10-03；状态：本地优先部署要求已补齐，服务未实现。
+> 版本：3；更新：2026-10-04；状态：本地 testing 服务与首款 Debug 联调已实现；完整 stable 与生产 Gate 未完成。
 > 本项目独立于 Android 客户端；任务状态只维护在 [TODO.md](TODO.md)。
 
 ## 1. 目标与最小交付
@@ -65,7 +65,7 @@
 |仓库|数据库和签名文件 hash、同一 release 的地址|让 libalpm 在固定集合内求解|
 |runtime|base/overlay 清单 hash、pacman/libalpm ABI、项目 GPU/供给版本、支持的升级起点|拒绝不兼容组合，防止基础供给改回外源|
 
-目录签名建议 Ed25519，包/仓库数据库维持 OpenPGP。两者分别校验，HTTPS 不能替代签名。
+首轮目录签名使用 Android 标准算法 RSA-3072/SHA-256，包/仓库数据库维持 OpenPGP。两者分别校验，HTTPS 不能替代签名。
 目录签准确字节，不依赖跨语言重新序列化 JSON。初始公钥随 APK 固定，轮换需由已信任
 密钥授权或更新 APK，不能信任服务器同时返回的新公钥。客户端持久化最新可信序列号，
 目录过期/重放/降级不作为普通更新接受；受控恢复到历史版本要走独立恢复流程。
@@ -101,7 +101,7 @@ runtimeId 和目录 hash，不能下载途中切换新版本。旧 release 在�
 
 ## 6. 第一版 HTTP 能力
 
-以下是待冻结的候选接口，不是已经上线的 API：
+完整 stable 接口仍待冻结；首轮 testing 实现和准确路由见 [本地联调说明](local-testing.md)：
 
 |请求|返回/行为|
 |---|---|
@@ -126,7 +126,9 @@ runtimeId 和目录 hash，不能下载途中切换新版本。旧 release 在�
 实际监听地址、端口、设备可见 base URL、证书路径等先扩展并校验项目配置 schema，
 本机具体值只进 gitignored `spatialstudio.local.toml`，不写死机器 IP、不用散落环境变量覆盖。
 
-首选真机与开发机同一局域网访问。本地 URL 是**设备可达的开发机地址**，不是把 WSL 的
+首轮 Debug 采用统一 ADB 真机入口建立 USB reverse，设备回环 URL 实际转到当前 WSL 服务。
+内容仍签名，连接断开需重建 reverse；这证明 USB 本地联调，不等于 LAN/TLS 生产验收。
+后续同一局域网方案的 URL 应为**设备可达的开发机地址**，不能直接把 WSL 的
 `localhost` 填进头显。实现时先核对当前网络模式：WSL2 NAT 需要配置 Windows 到 WSL 的
 端口转发/反向代理及限定的入站规则；若已有 mirrored networking，可按其实际网络/防火墙
 验证直接访问。不能仅监听回环地址后宣称设备可访问，也不为了本项目擅自切换整个 WSL
@@ -150,7 +152,7 @@ Android Host 的 Network Security Config 与 guest libalpm/libcurl 的证书信�
 
 服务器模块只提供网络服务；真机访问验收由仓库设备测试入口协作，始终用
 `scripts/adb-linux.sh` 选择已配置的真机，不写死序列号。此修订只补齐设计和实施顺序，
-尚未创建服务进程、修改防火墙、安装 APK 或访问设备。
+2026-10-04 已启动当前仓库的持续 testing 服务并通过真机读取目录/候选集合；客户端安装及完整应用审核分别记录，不改防火墙、不操作模拟器。
 
 ## 7. 存储与运维
 
@@ -180,7 +182,7 @@ Android Host 的 Network Security Config 与 guest libalpm/libcurl 的证书信�
 |A5：持续扩展|逐款审核发布、依赖变更回归|只发布客户端应用清单中完成审核的具体版本|
 
 A0～A2 的实现、主机测试与本地服务启动可先推进；A2 的真机访问验收是单独的设备步骤，
-不能在用户保留手动测试期间自主扩成 APK 换装、安装或 GPU 回归。A3 才做客户端安装全旅程。
+设备动作按用户当轮授权执行；2026-10-04用户已要求真机首款安装与客户端重构。A3 做客户端安装全旅程，完整应用输入/保存/空间体验仍由用户验证。
 本地服务和本地可达 URL 必须先交付；不能因为没有远端地址或凭据而跳过这一步。
 首个功能 MVP 为 A0～A3 与客户端 P6.1、第一款应用闭环；生产开放下载需 A4；更多应用
 按 Phase 6.3 逐项加入，数量不作为绕过风险的理由。服务器应用条目不另列一份，避免
@@ -191,10 +193,10 @@ A0～A2 的实现、主机测试与本地服务启动可先推进；A2 的真机
 2026-10-03 核对 [pacman.conf(5)，Pacman 7.1.0](https://man.archlinux.org/man/pacman.conf.5.en)
 的仓库/架构/签名配置和 [repo-add(8)](https://man.archlinux.org/man/repo-add.8.en) 的已构建包
 仓库生成能力。采用该包管理方案是项目决策，不能据此宣称依赖快照、服务器或设备安装
-已经实现。本轮没有服务代码、真实发布、本地/远端部署、客户端接线或新的设备实验。
+已经实现。该段为2026-10-03的设计证据；2026-10-04 首轮 testing 发布、服务/客户端接线及验证范围见 [本地联调说明](local-testing.md)，不据此宣称整个A0～A3或应用审核完成。
 
 本地网络设计依据：2026-10-03 核对
 [Microsoft WSL 网络说明](https://learn.microsoft.com/en-us/windows/wsl/networking) 的 NAT/LAN
 转发与 mirrored networking，以及
 [Android Network Security Configuration](https://developer.android.com/privacy-and-security/security-config)
-的域级信任/Debug 配置。资料只证明配置方式，尚未证明当前开发机与真机实际互通。
+的域级信任/Debug 配置。资料证明配置方式；2026-10-04 另以真实USB reverse读取目录/包证明本地互通，尚未证明LAN/TLS。

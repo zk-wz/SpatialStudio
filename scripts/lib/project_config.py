@@ -144,6 +144,24 @@ def validate_data(data: dict[str, Any]) -> None:
         _require_positive_int(data, "windows.xserver.startup_wait_seconds", maximum=120)
     if "local_emulator" in data:
         _fail("配置项 local_emulator 已删除；import-apk 默认使用标准 Debug APK")
+    if "appcenter" in data:
+        _require_text(data, "appcenter.listen_host")
+        _require_positive_int(data, "appcenter.port", maximum=65535)
+        for key in ("device_base_url", "data_dir", "release_id", "catalog_public_key", "repository_public_key", "repository_fingerprint"):
+            _require_text(data, "appcenter." + key)
+        from urllib.parse import urlsplit
+        url = urlsplit(data["appcenter"]["device_base_url"])
+        if url.scheme != "https" and not (url.scheme == "http" and url.hostname == "127.0.0.1"):
+            _fail("appcenter URL 必须为 HTTPS 或显式Debug回环HTTP")
+        if url.username or url.password or url.query or url.fragment or url.path not in ("", "/"):
+            _fail("appcenter URL 不支持用户信息/路径/查询")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", data["appcenter"]["release_id"]):
+            _fail("appcenter.release_id 不安全")
+        if not re.fullmatch(r"[A-F0-9]{40}", data["appcenter"]["repository_fingerprint"]):
+            _fail("appcenter.repository_fingerprint 不合法")
+        for key in ("data_dir", "catalog_public_key", "repository_public_key"):
+            if not _resolve_path(data["appcenter"][key]).is_relative_to(REPO_ROOT):
+                _fail("appcenter 路径必须留在仓库内")
     _require_positive_int(data, "timeouts.device_wait_seconds", maximum=3600)
     _require_positive_int(data, "timeouts.guest_launch_seconds", maximum=3600)
     _require_positive_int(data, "timeouts.media_open_seconds", maximum=3600)

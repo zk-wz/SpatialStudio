@@ -662,60 +662,34 @@ static int load_handle(void) {
     alpm_option_set_gpgdir(handle, "/etc/pacman.d/gnupg/");
     alpm_option_set_logfile(handle, "/run/spatialdesktop/package-service.log");
     alpm_option_set_logcb(handle, log_cb, NULL);
-    /* Match guest pacman.conf: SigLevel = Required DatabaseOptional */
-    alpm_option_set_default_siglevel(handle,
-        ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE | ALPM_SIG_DATABASE_OPTIONAL);
+    /* Both official packages and the project database require trusted signatures. */
+    alpm_option_set_default_siglevel(handle, ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE);
     alpm_option_set_eventcb(handle, event_cb, NULL);
     alpm_option_set_progresscb(handle, progress_cb, NULL);
     alpm_option_set_dlcb(handle, dl_cb, NULL);
     alpm_option_set_questioncb(handle, question_cb, NULL);
     alpm_option_set_fetchcb(handle, fetch_cb, NULL);
     alpm_option_set_checkspace(handle, 1);
-    const char *dbs[] = { "core", "extra", "alarm", "aur", NULL };
-    alpm_list_t *mirrors = NULL;
-    FILE *ml = fopen("/etc/pacman.d/mirrorlist", "r");
-    if (ml) {
-        char line[320];
-        while (fgets(line, sizeof(line), ml)) {
-            if (strncmp(line, "Server = ", 9) != 0) continue;
-            char *nl = strchr(line, '\n');
-            if (nl) *nl = 0;
-            mirrors = alpm_list_add(mirrors, strdup(line + 9));
+    /* Fixed project source, staged from a verified catalog by the Host. No mirror fallback. */
+    FILE *source = fopen("/etc/spatialdesktop/appcenter-source", "r");
+    if (source) {
+        char url[256] = {0}, extra[2];
+        const char *prefix = "file:///usr/local/share/spatialdesktop/appcenter/repos/";
+        int valid = fgets(url, sizeof(url), source) != NULL;
+        valid = valid && !fgets(extra, sizeof(extra), source);
+        fclose(source);
+        url[strcspn(url, "\r\n")] = 0;
+        const char *id = url + (strlen(url) >= strlen(prefix) ? strlen(prefix) : strlen(url));
+        const char *tail = strchr(id, '/');
+        valid = valid && strncmp(url, prefix, strlen(prefix)) == 0 && tail &&
+            tail > id && tail - id <= 80 && strcmp(tail, "/repo") == 0;
+        if (valid) for (const char *p = id; p < tail; p++) {
+            if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.')) valid = 0;
         }
-        fclose(ml);
-    }
-    if (!mirrors) {
-        mirrors = alpm_list_add(mirrors,
-            strdup("http://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo"));
-    }
-    for (int i = 0; dbs[i]; i++) {
-        alpm_db_t *db = alpm_register_syncdb(handle, dbs[i], ALPM_SIG_USE_DEFAULT);
-        if (!db) continue;
-        alpm_list_t *servers = NULL;
-        for (alpm_list_t *s = mirrors; s; s = alpm_list_next(s)) {
-            char url[512];
-            size_t o = 0;
-            const char *tmpl = (const char *)s->data;
-            for (const char *sp = tmpl; *sp && o + 1 < sizeof(url); ) {
-                if (strncmp(sp, "$repo", 5) == 0) {
-                    size_t rl = strlen(dbs[i]);
-                    if (o + rl >= sizeof(url)) break;
-                    memcpy(url + o, dbs[i], rl);
-                    o += rl;
-                    sp += 5;
-                } else if (strncmp(sp, "$arch", 5) == 0) {
-                    if (o + 7 >= sizeof(url)) break;
-                    memcpy(url + o, "aarch64", 7);
-                    o += 7;
-                    sp += 5;
-                } else {
-                    url[o++] = *sp++;
-                }
-            }
-            url[o] = 0;
-            servers = alpm_list_add(servers, strdup(url));
-        }
-        alpm_db_set_servers(db, servers);
+        if (!valid || strstr(id, "..")) return 7001;
+        alpm_db_t *db = alpm_register_syncdb(handle, "spatial", ALPM_SIG_USE_DEFAULT);
+        if (!db || alpm_db_add_server(db, url)) return 7001;
     }
     generation++;
     return 0;
@@ -1320,6 +1294,15 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         alpm_errno_t err = alpm_errno(handle);
         int saved = errno;
         pkglog("commit fail alpm=%s errno=%d (%s)", alpm_strerror(err), saved, strerror(saved));
+        if (err == ALPM_ERR_FILE_CONFLICTS) {
+            for (alpm_list_t *entry = data; entry; entry = alpm_list_next(entry)) {
+                alpm_fileconflict_t *conflict = entry->data;
+                /* Public package-tree paths only; never print home or arbitrary file contents. */
+                const char *path = conflict->file;
+                if (path && (!strncmp(path,"/usr/",5) || !strncmp(path,"/etc/",5) || !strncmp(path,"/var/",5)))
+                    pkglog("package file conflict target=%.80s path=%.240s owner=%.80s",conflict->target,path,conflict->ctarget ? conflict->ctarget : "unowned");
+            }
+        }
         alpm_trans_release(handle);
         int code = map_alpm_err(err);
         if (code == 7008 || cancel_requested) {
@@ -1424,7 +1407,9 @@ static int peer_ok(int fd) {
     struct ucred cred;
     socklen_t len = sizeof(cred);
     if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &len) != 0) return 0;
-    return cred.uid == real_uid();
+    uid_t owner = real_uid();
+    if (cred.uid != owner) pkglog("peer rejected uid=%u owner=%u", (unsigned)cred.uid,(unsigned)owner);
+    return cred.uid == owner;
 }
 
 static int op_allowed_when_busy(const char *op) {
@@ -1645,7 +1630,7 @@ int main(int argc, char **argv) {
     int flags = fcntl(listen_fd, F_GETFL, 0);
     if (flags >= 0) fcntl(listen_fd, F_SETFL, flags | O_NONBLOCK);
     int rc = load_handle();
-    if (rc != 0 && !handle) return 4;
+    if (rc != 0) { if (handle) alpm_release(handle); return 4; }
     if (!handle || database_state_take(alpm_option_get_dbpath(handle), &observed_database)) return 5;
     for (;;) {
         struct pollfd pfd = { .fd = listen_fd, .events = POLLIN };

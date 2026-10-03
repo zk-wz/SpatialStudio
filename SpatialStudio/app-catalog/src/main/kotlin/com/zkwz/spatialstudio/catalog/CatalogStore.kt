@@ -13,6 +13,8 @@ import java.security.MessageDigest
  * with AppStream metadata and the ARM package name list.
  * Pure JVM: callers inject rootfs/home/user-config paths.
  */
+data class ProjectListing(val components: List<StoreComponent>, val error: String?, val releaseId: String)
+
 class CatalogStore(
     private val rootfsDir: () -> File,
     private val homeDir: () -> File,
@@ -24,6 +26,7 @@ class CatalogStore(
         File(rootfsDir(), "usr/local/share/spatialdesktop/arm-sync-names-v1.txt")
     },
     private val locale: () -> String = { "zh_CN" },
+    private val projectListing: (() -> ProjectListing)? = null,
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
     private val curatedEntries: List<AppEntry> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -68,7 +71,8 @@ class CatalogStore(
 
     private fun refreshWithAccess(): CatalogSnapshot {
         val builtin = listOf(builtinTerminal())
-        val curated = loadCurated()
+        val project = projectListing?.invoke()
+        val curated = loadCurated().map { if (project != null) it.copy(validation = ValidationStatus.UNVERIFIED) else it }
         val discovered = scanDesktops()
         val user = loadUserEntries()
         val byId = LinkedHashMap<String, AppEntry>()
@@ -86,11 +90,13 @@ class CatalogStore(
                 )
         }
         val localeTag = locale()
-        val parsed = AppStreamParser.parseDirectory(appStreamXmlDir())
-        val armNames = loadArmNames(armSyncNamesFile())
+        val parsed = if (project != null) AppStreamParseResult(project.components, project.error)
+            else AppStreamParser.parseDirectory(appStreamXmlDir())
+        val armNames = if (project != null) project.components.flatMap { it.packageNames }.toSet()
+            else loadArmNames(armSyncNamesFile())
         val generation = CatalogGeneration(
             rootfsVersion = rootfsDir().name,
-            metadataHash = hashMetadata(appStreamXmlDir()),
+            metadataHash = project?.releaseId ?: hashMetadata(appStreamXmlDir()),
             localDbGeneration = snapshot.generation + 1,
             syncIndexGeneration = armSyncNamesFile().let { if (it.isFile) it.lastModified() else 0L },
             desktopGeneration = snapshot.generation + 1,
@@ -196,6 +202,20 @@ class CatalogStore(
         return f.isFile
     }
 
+    private fun desktopOwners(): Map<String, String> {
+        val local = File(rootfsDir(), "var/lib/pacman/local")
+        val result = HashMap<String, String>()
+        for (dir in local.listFiles().orEmpty().take(10000)) {
+            if (!dir.isDirectory) continue
+            val files = File(dir, "files"); val desc = File(dir, "desc")
+            if (!files.isFile || !desc.isFile || files.length() > 16*1024*1024 || desc.length() > 1024*1024) continue
+            val lines = desc.readLines(); val nameIndex = lines.indexOf("%NAME%")
+            val name = lines.getOrNull(nameIndex+1)?.takeIf { nameIndex >= 0 && it.matches(Regex("[a-zA-Z0-9@._+-]+")) } ?: continue
+            files.useLines { paths -> paths.filter { it.endsWith(".desktop") }.forEach { result[it] = name } }
+        }
+        return result
+    }
+
     private fun scanDesktops(): List<AppEntry> {
         val dirs = listOf(
             File(rootfsDir(), "usr/share/applications"),
@@ -203,6 +223,7 @@ class CatalogStore(
             File(homeDir(), ".local/share/applications"),
         )
         val out = ArrayList<AppEntry>()
+        val owners = desktopOwners()
         val localeTag = locale()
         for (dir in dirs) {
             val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".desktop") } ?: continue
@@ -214,7 +235,12 @@ class CatalogStore(
                 } else {
                     AppSource.DISCOVERED
                 }
-                out += parsed.copy(source = source)
+                val relative = f.toPath().toAbsolutePath().normalize().let { path ->
+                val root = rootfsDir().toPath().toAbsolutePath().normalize()
+                if (path.startsWith(root)) root.relativize(path).toString() else null
+            }
+            val owner = relative?.let { owners[it] }
+            out += parsed.copy(source = source, packageName = owner ?: parsed.packageName)
             }
         }
         return out

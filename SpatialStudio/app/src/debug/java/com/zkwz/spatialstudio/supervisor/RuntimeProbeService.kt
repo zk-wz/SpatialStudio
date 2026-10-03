@@ -109,7 +109,8 @@ class RuntimeProbeService : Service() {
             ACTION_PACKAGE_FAULT_GATE -> graph.appScope.launch {
                 val scenario = intent.getStringExtra("scenario") ?: "stale_cancel"
                 var readyStage = "runtime_session"
-                val sessionReady = graph.supervisor.startSession()
+                val sessionReady = graph.supervisor.state.value == SessionState.RUNNING || graph.supervisor.startSession() ||
+                    graph.supervisor.state.value == SessionState.RUNNING
                 if (sessionReady) readyStage = "guest_provision"
                 val provisionReady = sessionReady && graph.provisioner.ensureProvisioned()
                 if (provisionReady) readyStage = "keyring"

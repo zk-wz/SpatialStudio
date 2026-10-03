@@ -83,7 +83,9 @@ class StoreController(
     private val rootfs: RootfsManager,
     private val scope: CoroutineScope,
     val iconDecoder: StoreIconDecoder,
+    private val projectRepository: com.zkwz.spatialstudio.pkgman.ProjectRepository? = null,
 ) {
+    val testingCandidates: Boolean get() = projectRepository != null
     private val transactions = StoreTransactions(
         scope = scope,
         ready = ::ensurePackageReady,
@@ -136,12 +138,11 @@ class StoreController(
     val launchFeedback = launches.feedback
     fun dismissLaunchFeedback(request: Long) = launches.dismiss(request)
 
-    fun refreshCatalog() {
-        scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) { catalog.refresh() }
-            }
-        }
+    fun refreshCatalog() { scope.launch { runCatching { refreshCatalogNow() } } }
+
+    suspend fun refreshCatalogNow() = withContext(Dispatchers.IO) {
+        projectRepository?.refresh()
+        catalog.refresh()
     }
 
     fun open(item: StoreItemSnapshot): Deferred<StoreLaunchResult> =
@@ -149,6 +150,10 @@ class StoreController(
 
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
+        if (projectRepository?.applications?.none { it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName) } != false) {
+            transactions.reject(StoreTxState.Kind.INSTALL,item,"应用不在当前项目分发目录中")
+            return
+        }
         startPlan(StoreTxState.Kind.INSTALL, item) {
             val names = item.packageNames.toList()
             if (names.isEmpty()) {
@@ -163,6 +168,10 @@ class StoreController(
     }
 
     fun requestRemove(item: StoreItemSnapshot) {
+        if (windowHost.registry.windows.value.values.any { it.appId == item.appId && it.state != WindowState.CLOSED }) {
+            transactions.reject(StoreTxState.Kind.REMOVE,item,"请先关闭该应用的所有窗口")
+            return
+        }
         if (item.packageNames.any { it in PROTECTED_PACKAGES }) {
             transactions.reject(StoreTxState.Kind.REMOVE, item, "系统组件不能卸载")
             return
@@ -246,13 +255,14 @@ class StoreController(
             },
             provision = provisioner::ensureProvisioned,
             keyring = provisioner::ensureKeyringReady,
-            gpu = provisioner::ensureGpuProvisioned,
+            gpu = { provisioner.isGpuReady() || (prepareProjectRepository() && provisioner.ensureGpuProvisioned()) },
             launch = launch,
         )
         // A delayed background task must not resurrect a session stopped after terminal launch.
         if (builtin && result is StoreLaunchResult.Command) scope.launch {
             supervisor.withRuntimeUse {
-                if (supervisor.state.value == SessionState.RUNNING) provisioner.ensureGpuProvisioned()
+                if (supervisor.state.value == SessionState.RUNNING && projectRepository != null &&
+                    java.io.File(rootfs.liveRootfsDir(),"etc/spatialdesktop/appcenter-source").isFile) provisioner.ensureGpuProvisioned()
             }
         }
         return result
@@ -260,10 +270,22 @@ class StoreController(
 
     private suspend fun ensurePackageReady(): Boolean {
         compositor.start()
-        if (!supervisor.startSession()) return false
+        if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() &&
+            supervisor.state.value != SessionState.RUNNING) return false
         if (!provisioner.ensureProvisioned()) return false
         if (!provisioner.ensureKeyringReady()) return false
+        if (tx.value.kind != StoreTxState.Kind.REMOVE && !prepareProjectRepository()) return false
         return launcher.ensurePackageService()
+    }
+
+    private suspend fun prepareProjectRepository(): Boolean {
+        val repository = projectRepository ?: return false
+        val prepared = withContext(Dispatchers.IO) {
+            val use = rootfs.tryAcquireUse() ?: return@withContext false
+            use.use { rootfs.liveRootfsDir()?.let(repository::prepare) ?: false }
+        }
+        if (!prepared) return false
+        return provisioner.ensureProjectRepository(repository.guestRepository,repository.repositoryKey,repository.fingerprint)
     }
 
     companion object {

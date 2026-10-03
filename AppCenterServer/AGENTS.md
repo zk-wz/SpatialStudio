@@ -13,4 +13,6 @@
 - `launchProfileId` 指向 APK 本地策略；包事务、完整升级和启动属于客户端。
 - 审核声明不能替代目标设备证据，目录签名不能替代包 OpenPGP 签名。
 - 数据、私钥、下载和临时文件不入 Git；开发时只生成到整个仓库内的 tmp/downloads/tools。
-- 尚无服务实现；不得把设计项标为主机或生产验证完成。未来测试聚焦真实发布/HTTP/故障行为。
+- 测试聚焦真实发布/HTTP/故障行为；testing 成功不等于应用审核或生产 Gate。
+
+- 当前 testing 服务使用 Python 标准库；仓库构建在独立 Arch 构建域求解并保留上游 ARM 包签名。目录签名为 RSA-3072/SHA-256，私钥只在忽略目录。Debug USB reverse 不等于 LAN/生产 TLS 验收。

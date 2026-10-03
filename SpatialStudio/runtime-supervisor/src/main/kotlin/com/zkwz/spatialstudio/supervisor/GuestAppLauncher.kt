@@ -25,6 +25,12 @@ object GuestIdentity {
     const val GPU_EGL_VENDOR = "/opt/spatial-gpu/share/glvnd/egl_vendor.d/50_spatial.json"
 }
 
+/** Fixed managed sidecar identity; provision commands may reuse only this agent. */
+internal fun packageServiceCommand(): List<String> = listOf(
+    "/usr/bin/gpg-agent", "--homedir", "/etc/pacman.d/gnupg", "--daemon",
+    "/usr/local/bin/package-service", "/run/spatialdesktop/package.sock",
+)
+
 class GuestAppLauncher(
     private val supervisor: RuntimeSupervisor,
 ) {
@@ -85,14 +91,12 @@ class GuestAppLauncher(
 
     /** Package RPC sidecar for catalog transactions. Not required by app launch. */
     suspend fun ensurePackageService(): Boolean = packageServiceMutex.withLock {
-        if (supervisor.guests.value.any {
-                it.argv.firstOrNull() == "/usr/local/bin/package-service"
-            }
-        ) {
+        val command = packageServiceCommand()
+        if (supervisor.guests.value.any { it.argv == command }) {
             return@withLock true
         }
         launchArgv(
-            argv = listOf("/usr/local/bin/package-service", "/run/spatialdesktop/package.sock"),
+            argv = command,
             env = emptyMap(),
             uid = null,
             gid = null,

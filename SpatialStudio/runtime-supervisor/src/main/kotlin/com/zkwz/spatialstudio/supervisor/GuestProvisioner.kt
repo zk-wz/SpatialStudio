@@ -139,8 +139,7 @@ class GuestProvisioner(
                 }
                 val dst = File(rootfsBase, "usr/local/bin/$name")
                 dst.parentFile?.mkdirs()
-                dst.writeBytes(bytes)
-                dst.setExecutable(true, false)
+                stageGuestExecutable(dst,bytes)
             }
             true
         } catch (e: Exception) {
@@ -155,6 +154,8 @@ class GuestProvisioner(
 
     private val gpuMarker: File
         get() = File(rootfsBase, "usr/local/share/spatialdesktop/gpu-provision-v1")
+
+    fun isGpuReady(): Boolean = gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)
 
     /**
      * Phase 4 GPU provision: vulkan loader/glvnd runtime packages + the
@@ -193,13 +194,13 @@ class GuestProvisioner(
             // Stale overlay/rootfs sync filenames 404; wipe then full -Syu
             // --needed. Never a bare -Sy (partial upgrade).
             RootfsManager.wipeStaleSyncDatabases(rootfsBase)
-            val install = supervisor.launchProvisionCommand(
-                argv = managedPackageCommand(listOf(
+            val install = runManagedPackageCommand(
+                argv = listOf(
                     "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--noprogressbar",
                     "--disable-download-timeout",
                     "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
                     "libxml2", "zstd", "systemd-libs",
-                )),
+                ),
                 timeoutMs = 900_000,
             )
             if (!exitedOk(install)) {
@@ -253,6 +254,7 @@ class GuestProvisioner(
 
     /** Host-side write: device-validated mainland mirror list (idempotent). */
     private fun ensureMirrorlist() {
+        if (File(rootfsBase,"etc/spatialdesktop/appcenter-pacman.conf").isFile) return
         val mirrorlist = File(rootfsBase, "etc/pacman.d/mirrorlist")
         val current = runCatching { mirrorlist.readText() }.getOrDefault("")
         if (current.contains("mirrors.nju.edu.cn")) return
@@ -278,21 +280,65 @@ class GuestProvisioner(
         return File(dir, "pubring.kbx").isFile || File(dir, "pubring.gpg").isFile
     }
 
-    /**
-     * Agent command mode execs argv in its original PID and ends the agent after argv exits.
-     * The protected guest wrapper retains that command's status while draining its agent.
-     * Do not place a nested PRoot around argv: its last-tracee status is not argv's status.
+    /** Reuse only our tracked package-service agent, after an actual no-autostart health check.
+     * Unknown agents fail closed through gpg-agent's command mode. All commands remain
+     * inside the caller's package-write lease and the supervisor's protected guest tree.
      */
-    private fun managedPackageCommand(argv: List<String>): List<String> =
-        listOf("/usr/bin/gpg-agent", "--homedir", "/etc/pacman.d/gnupg", "--daemon") + argv
+    private suspend fun runManagedPackageCommand(argv: List<String>, timeoutMs: Long): LaunchOutcome {
+        val fixed = if (argv.firstOrNull() == "/usr/bin/pacman")
+            listOf(argv.first(), "--config", "/etc/spatialdesktop/appcenter-pacman.conf") + argv.drop(1)
+        else argv
+        if (supervisor.guests.value.any { it.argv == packageServiceCommand() }) {
+            val ready = supervisor.launchProvisionCommand(
+                listOf("/usr/bin/gpg-connect-agent", "--no-autostart", "--homedir",
+                    "/etc/pacman.d/gnupg", "NOP", "/bye"), timeoutMs = 15_000,
+            )
+            if (!exitedOk(ready)) return ready
+            return supervisor.launchProvisionCommand(fixed, timeoutMs)
+        }
+        return supervisor.launchProvisionCommand(
+            listOf("/usr/bin/gpg-agent", "--homedir", "/etc/pacman.d/gnupg", "--daemon") + fixed,
+            timeoutMs,
+        )
+    }
+
+    /** Only APK-pinned public trust is imported. Download/staging is outside this write lease. */
+    suspend fun ensureProjectRepository(guestPath: String, publicKey: ByteArray, fingerprint: String): Boolean =
+        withRootfsUse(writesPackages = true) {
+            require(guestPath.matches(Regex("/usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))
+            require(fingerprint.matches(Regex("[A-F0-9]{40}")))
+            val dir = File(rootfsBase, "etc/spatialdesktop"); dir.mkdirs()
+            val source = File(dir, "appcenter-source")
+            val url = "file://$guestPath\n"
+            if (source.isFile && source.readText() != url) return@withRootfsUse false
+            val marker = File(dir, "appcenter-trust")
+            if (!marker.isFile || marker.readText() != fingerprint) {
+                File(dir, "appcenter-publisher.asc").writeBytes(publicKey)
+                val added = runManagedPackageCommand(listOf(
+                    "/usr/bin/pacman-key", "--add", "/etc/spatialdesktop/appcenter-publisher.asc"), timeoutMs=180_000)
+                if (!exitedOk(added)) return@withRootfsUse false
+                val signed = runManagedPackageCommand(listOf(
+                    "/usr/bin/pacman-key", "--lsign-key", fingerprint), timeoutMs=180_000)
+                if (!exitedOk(signed)) return@withRootfsUse false
+                marker.writeText(fingerprint)
+            }
+            File(dir, "appcenter-pacman.conf").writeText(
+                "[options]\nArchitecture = aarch64\nSigLevel = Required\nDisableSandbox\nDisableDownloadTimeout\n" +
+                    "[spatial]\nServer = file://$guestPath\n")
+            File(rootfsBase,"etc/pacman.conf").writeText(File(dir,"appcenter-pacman.conf").readText())
+            val tmp = File(dir,"appcenter-source.tmp");tmp.writeText(url)
+            check(tmp.renameTo(source))
+            true
+        }
+
 
     /** Initializes a missing keyring locally, without upgrading or changing foot state. */
     private suspend fun ensureKeyring(): Boolean {
         if (keyringPopulated()) return true
         val keyringDir = File(rootfsBase, "etc/pacman.d/gnupg")
         if (!keyringDir.isDirectory && !keyringDir.mkdirs()) return false
-        val init = supervisor.launchProvisionCommand(
-            argv = managedPackageCommand(listOf("/usr/bin/pacman-key", "--init")),
+        val init = runManagedPackageCommand(
+            argv = listOf("/usr/bin/pacman-key", "--init"),
             timeoutMs = 180_000,
         )
         if (!exitedOk(init)) {
@@ -303,8 +349,8 @@ class GuestProvisioner(
             )
             return false
         }
-        val populate = supervisor.launchProvisionCommand(
-            argv = managedPackageCommand(listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm")),
+        val populate = runManagedPackageCommand(
+            argv = listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm"),
             timeoutMs = 180_000,
         )
         if (!exitedOk(populate)) {
@@ -343,8 +389,7 @@ class GuestProvisioner(
         for (name in listOf("guest-shm-client", "guest-window-probe", "package-service")) {
             readTestClient(name)?.let { bytes ->
                 val bin = File(binDir, name)
-                bin.writeBytes(bytes)
-                bin.setExecutable(true, false)
+                stageGuestExecutable(bin,bytes)
             }
         }
         stageGuiCompat()
@@ -359,14 +404,9 @@ class GuestProvisioner(
     private fun stageGuiCompat() {
         val compat = File(rootfsBase, "usr/local/lib/spatialstudio-gui-compat")
         compat.mkdirs()
-        val usrBin = File(rootfsBase, "usr/bin/bwrap")
-        val backup = File(compat, "bwrap.real")
-        if (usrBin.isFile && usrBin.length() > 4096 && !backup.exists()) {
-            usrBin.copyTo(backup, overwrite = false)
-        }
         writeExec(File(compat, "bwrap"), GLYCIN_BWRAP_SHIM)
         writeExec(File(rootfsBase, "usr/local/bin/bwrap"), GLYCIN_BWRAP_SHIM)
-        writeExec(usrBin, GLYCIN_BWRAP_SHIM)
+        stagePackageShim(rootfsBase,"usr/bin/bwrap","bubblewrap",GLYCIN_BWRAP_SHIM,File(compat,"bwrap.real"))
         stageAppWrapper("mousepad", "/usr/bin/mousepad")
         stageAppWrapper("thunar", "/usr/bin/thunar")
         stageAppWrapper("gimp", "/usr/bin/gimp")
