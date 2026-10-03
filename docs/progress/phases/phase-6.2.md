@@ -114,6 +114,28 @@ Gate 仍开放，不将 registry 为空等同于没有未保存内容或后台�
 19.0 秒通过（§P）。下一步未知 writer 恢复及剩余集成异常证据；JNI/epoll 故障、
 运行中 ARM 保存/退出与 Activity 重建未证，§4.3/W6 不关闭。
 
+供给写失败现保留原命令回执登记，合法迟到 Exit 可解除保护；原调用仍报告失败，
+不补成功 marker、不自动重发。完全失联/无有效终态的存活 writer 仍被保护，下一步
+审计失联清理与保护契约；验证见分册 §Q，不关闭整体维护 Gate。
+
+§R 完全失联审计已发现 Host 与 guest-init 两处强杀路径；实际 guest-init 主机/
+模拟器 root 三组协议实验复现直接命令 SIGKILL，独立后代可继续运行（无 PRoot）。
+修复必须同时覆盖版本化供给保护、Host 失联保留、guest 排空及子树退出证据，
+不把只读检查或父进程退出标为写入恢复成功；本模块结果见 §S。
+
+§S 已实施 v7 供给保护、私有 subreaper 子树回执和两端失联处理：Host 保留活会话，
+guest EOF 排空。15 组实际进程矩阵在主机/指定模拟器 root 通过；最终 APK Host
+25 断言、API 20/supervisor 57/app 74 项、已装 smoke 13.7 秒通过，rootfs/home
+保留。GPG 命令模式管理 agent，rev-8 配方保留原命令状态；宿主 PRoot 三组实际
+实验通过，旧零退出码结论已更正为嵌套 PRoot 实验偏差。ARM PRoot subreaper/
+keyring/GPU 未证；后续监管者异常死亡的连接存续恢复及 Host 取消/
+写失败集成证据，不能把原生 root 实验称为完整维护 Gate，§4.3/W6/S6/W0 保持开放。
+
+§T 已补连接存续时异常树的全会话排空收敛：明确 ECHILD 且所有后代已回收才自然
+结束，不补命令成功、不杀普通应用；__WALL 覆盖非 SIGCHLD clone。主机/宿主 PRoot/
+模拟器 root 各 18 组、Rust 94 项及已装 smoke 13.8 秒通过。普通后台长期存活时仍
+保护未知写入；下一步 Host 取消/实际 socket 写失败集成，不据此关闭整体维护 Gate。
+
 ## 2. SDK 事实、候选路线与停止线
 
 ### 2.1 本轮查阅（2026-09-11）

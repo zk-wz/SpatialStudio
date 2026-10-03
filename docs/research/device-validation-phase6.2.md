@@ -1452,3 +1452,360 @@ bash scripts/smoke-device-linux.sh --configuration Release --serial '<指定模�
 切换构建环境应核对 Debug 签名。Debug↔Release 签名冲突换装清设置/rootfs/home，
 先备份再供给。Release smoke 主要断言 SDK/ABI、无 probe、非 DEBUGGABLE，不覆盖
 保存/关闭/停止交互、头显目视/输入或长期共存；模拟器不能替代 ARM/GPU Gate。
+
+
+## Q. 供给写失败后的迟到退出回执恢复（2026-10-03）
+
+### 问题、资料与停止线
+
+本轮只回答：供给 Launch 写入失败，但连接仍能收到合法回执时，是否还能核实原命令
+退出？原实现保留远端 writer 保护，却在 IOException 后删除 processRegistry 登记；
+随后有效 Exit 被视为 UNKNOWN_LAUNCH，保护只能等整个会话退出，无法按命令恢复。
+
+查阅 Java SE 17 [OutputStream 官方契约](https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/io/OutputStream.html)：
+write/flush 可抛 IOException，没有事务回滚或“零字节送达”保证。由此不能推断
+命令未执行。项目仍使用既有控制协议 v6，不新增重发、重连或 PID 探测机制。
+成功证据是生产登记/回执处理器在注入传输异常后仍拒绝停止及第二次供给，匹配 Exit
+才解除保护；错误 PID/无关回执必须保持保护。达到此范围即停止，不借机强杀未知 writer。
+
+### 修复
+
+GuestProcessRegistry 在登记时保留供给命令的写失败策略；写失败只移除普通命令登记，
+受保护命令继续接受同一会话原 LaunchId/PID 的 Started/Exit。RuntimeSupervisor 仍向
+原调用返回 Failed，移除无人等待的 deferred。有效非零 Exit 同样证明命令已退出，
+可以解除保护，但不改变原调用结果、不写成功 marker、不自动重发供给。
+
+### 验证与失败排查
+
+主机 supervisor **56 项**、app **74 项**、模块边界及 Debug 构建通过；新增测试覆盖
+写失败后迟到 Started/Exit、错误 PID、无关/重复终态、前置失败及会话清登记。
+构建日志 tmp/writer-receipt-build.log。
+
+仅在指定 PICO OS 6.1 / Android 16 x86_64 模拟器操作。保留数据卸载后，正式安装
+入口及单独 streamed 安装均报 INSTALL_FAILED_INSUFFICIENT_STORAGE。沿用 Phase
+6.1 §AI 的局部备份流程：本应用 rootfs 的 74 个普通文件共 631263190 bytes 临时
+备份到项目 tmp，核对后暂时截断释放空间；同签名 streamed 安装成功后，在启动前
+全部恢复并核对 SHA/尺寸/mode/UID/GID/mtime/SELinux，ctime 不保留。不修改其它
+应用、系统空间阈值或 home。root adbd 恢复期间两次 pm path 返回 binder 事务错误；
+恢复完毕 unroot 后查询正常。日志 tmp/writer-receipt-install.log、
+ tmp/writer-receipt-streamed-install.log、tmp/writer-receipt-space-recovery.log，
+逐项记录 tmp/writer-receipt-space-record.json。
+
+最终 APK SHA-256：
+`15eb53487be729430b717f9174f6eb56fb5f9ec084a17ad7bb8ac8b947e9bc84`。
+普通 shell 下 app_process 加载已安装 APK，用反射构造隔离 supervisor 状态并调用
+实际 registerLaunchLocked/handleMessageLocked，**26 断言通过**：完整帧送出后
+write 抛异常、flush 抛异常、未 Started 的前置失败终态；原调用保持 Failed、无
+遗留 deferred、保护拒绝停止/再次供给、错误 PID/无关回执不释放、匹配的非零 Exit
+释放且重复幂等。使用注入 OutputStream 与回执，没有真实 PRoot/socket 故障，
+不证明整体会话存活恢复。报告 tmp/writer-receipt-android-report.txt。
+
+最终已装 smoke **16.1 秒**通过：APK hash、SDK/ABI/Debug receivers、生产 rootfs/
+AppStream probe、原 installedAt 与 home 32 KiB 保留；未实际重装 rootfs 或运行 GPU。
+报告 tmp/writer-receipt-smoke-report.md。
+临时本地备份、Java/class/Dex、一次性脚本及设备 Dex 已清理，日志/记录保留。
+
+### 未证明与后续
+
+连接彻底断开或没有合法终态时，存活未知 writer 保护仍保留；本修复不提供重新连接/
+终态查询，也不证明子孙进程全部退出。后续先审计失联清理与保护契约，再决定必要的
+最小协议恢复设计。真实 ARM PRoot/供给、rev-7 GPU、停止 JNI/epoll 故障、Activity
+重建、头显及 Release 未证明；S6/W0/W6/完整维护 Gate 保持开放。
+
+Debug 构建、安装、smoke 与用户 Release 复验命令沿用 §P 末尾代码块。本轮 agent
+不运行 Release；用户需正式 keystore，签名冲突换装会清设置/rootfs/home，应先备份。
+Release smoke 只证明 SDK/ABI、无 Debug receiver、非 DEBUGGABLE 等静态项，不覆盖
+真实保存/停止、头显目视与长稳共存。
+
+
+## R. 控制连接 EOF 会中断供给进程（2026-10-03）
+
+### 问题、依据与停止线
+
+§Q 只解决连接尚能投递合法回执的情况。本轮审计完全失联后是否存在绕过保护的
+强杀路径：RuntimeSupervisor.failSessionLocked 无条件 destroyForcibly；guest-init
+退出 socket poll 循环后对 children 的直接 PID 发 SIGKILL。这两处都不知道供给
+保护意图，现有维护计数不能提供“失联不中断写入”的保证。
+
+参考 [Linux man-pages wait(2)](https://man7.org/linux/man-pages/man2/waitpid.2.html)
+（页面版本 6.19，2026-06-05）关于 WIFEXITED/WIFSIGNALED/WTERMSIG 与被回收子进程
+的语义；Rust 1.88 UnixStream 文档请求失败，未用旧资料补充接口结论。实验直接使用
+项目锁定 Rust 1.88/guest-init 0.1.0、协议 v6 和现有源码，不更改产品行为。成功
+证据为实际 socket EOF 后独立记录 guest-init、直接子进程与后代的终态；不以父进程
+exit=0 推断写入成功。确认故障后停止扩张恢复 UI，先规划两端协议修复。
+
+### 实验、失败排查与结果
+
+项目工具链增加 x86_64-unknown-linux-musl target，cargo-zigbuild 构建未修改的
+生产 guest-init，临时静态 C 程序通过 subreaper 回收自己的隔离子树，使用结构化
+Launch argv。所有普通文件/Unix socket 均在项目 tmp 或指定模拟器的专用临时目录。
+程序有有界等待和自身进程清理，不运行 pacman、PRoot 或用户应用。
+
+主机三组实际协议实验：
+
+1. 保持连接，命令写完临时完成标志后返回 Exit(0)。
+2. 确认命令已经 exec 并写出 ready 标志后关闭连接：guest-init exit=0，直接命令
+   signal=9，约 10 ms 内退出，完成标志不存在。
+3. 命令先 fork 后代，再关闭连接：guest-init 和直接命令的终态同上；后代仍在约
+   1 秒后正常写出完成标志并 exit=0。说明独立 guest-init 的 EOF 清理只杀直接 PID。
+   **没有 PRoot --kill-on-exit，不能据此推断产品会话的后代存活或退出。**
+
+第一次临时程序误把 waitpid(-1) 的返回值也要求等于 -1，导致回收后误报失败；修正
+为接受实际返回的正 PID 后三组通过，没有修改产品源码。最终报告
+ tmp/disconnect-audit-host-report.txt，构建日志 tmp/disconnect-audit-build.log。
+
+仅使用指定 PICO OS 6.1 / Android 16 x86_64 Emulator。普通 shell 执行被拒绝 bind
+FILESYSTEM socket，未放宽 SELinux/文件权限来绕过。改用该可 root 模拟器的 root
+adbd 运行同一静态产物，三组实际协议序列通过：两组 EOF 分别约 10/11 ms，直接
+命令均 SIGKILL，后代正常完成。报告 tmp/disconnect-audit-android-report.txt（失败）
+与 tmp/disconnect-audit-android-root-report.txt（root 复现）。结束后 adbd 恢复普通
+shell。root 独立程序证据不代表 app UID/ARM/PRoot，也没有重新安装或更改当前 APK。
+
+guest-init **14 项**、runtime-ipc **4 项**主机测试通过，日志
+ tmp/disconnect-audit-host-tests.log。临时探针源码、二进制、socket 与完成标志已清理；
+保留日志报告与项目工具链缓存。
+
+### 修复方案与未证明项
+
+本轮只确认问题并调整实施顺序，**产品失联中断尚未修复**。下一步在同一模块内：
+
+- 升级会话协议，供给 Launch 显式携带失联保护策略，Kotlin/API、runtime-ipc、
+  guest-init、golden 和文档一致；普通命令保留原策略。
+- Host 失联进入可见失败状态并结束等待，但保护中的 writer 不自动强杀；保留实际
+  进程句柄/rootfs 使用权，不能由 socket EOF 或旧回执释放。
+- guest-init EOF 后进入拒绝新命令的排空状态，继续回收受保护写入；不能先杀其根
+  进程再声称保护。未知结果不补成功 marker，不自动重发原命令或启动新会话。
+- 先验证前台供给进程及其子树的退出边界，再定义何时可结束会话；如果根进程退出
+  不足以证明写入结束，就保留未知保护，不凭 PID 消失或 exec 成功放行。
+- 覆盖写失败前后 EOF、等待取消、重复终态、保护/普通命令共存和后代进程。主机/
+  模拟器原生协议证据只用于收敛实现；ARM PRoot、Android 应用死亡/强停、真实
+  pacman 和 rev-7 GPU 仍需后续环境，不扩大承诺到操作系统强制终止。
+
+这属于 §4.3/W6 的供给维护恢复前置，不关闭 S6/W0/W6 或 Phase 6。Release 未跑；
+Debug/Release 构建、安装、smoke 命令仍见 §P，正式签名换装会清设置/rootfs/home。
+Release smoke 静态项不覆盖供给失联、真实保存/停止、头显和长期共存。
+
+
+
+## S. v7 供给失联保护与子树退出回执（2026-10-03）
+
+### 失败现象、调研与停止线
+
+§R 已证明 EOF 清理会杀供给根进程，独立后代又可能继续写入；§Q 的登记保留不足以
+解决这两处问题。本轮同时修改协议、Host 和 guest-init，停止线为实际 v7 消息、
+写入子树与失联路径获得证据；不将模拟器原生样本升级为 ARM PRoot Gate。
+
+查阅 [Linux man-pages 6.19 / PR_SET_CHILD_SUBREAPER](https://man7.org/linux/man-pages/man2/PR_SET_CHILD_SUBREAPER.2const.html)：
+孤儿后代被最近的仍存活 subreaper 收养，fork 不继承设置，exec 保留；每个供给
+launch 需要私有监管者，主 guest-init 也须核实该能力。实现使用锁定 Rust 1.88，
+未增加依赖或修改 PRoot/Mesa 上游。
+
+审查供给配方又发现 GPG 自动启动的 agent 会成为常驻后代，使严格子树退出等待
+不能结束。[GnuPG 命令模式](https://www.gnupg.org/documentation/manuals/gnupg/Agent-Commands.html)
+支持随所带命令结束 agent；[2.4.8 上游源码](https://github.com/gpg/gnupg/blob/gnupg-2.4.8/agent/gpg-agent.c)
+显示原 PID exec 所带 argv，agent 子进程检测父命令退出。只验证这个生命周期边界，
+不改签名规则、不读取用户 keyring，不把宿主实验称为 ARM pacman 成功。
+
+### 实现
+
+- 会话协议 **v7**：Launch.protect_on_disconnect、Exit.tree_exited，缺省 false，
+  非布尔拒绝；API、runtime-ipc、guest-init、golden、协议与模块约定同步。Host
+  所有回执校验当前版本，错误版本不消费登记；会话启动仍 re-stage 当前 guest-init。
+- 六处供给命令显式保护。Started.pid 是私有监管者；建立并核实 subreaper 后 fork
+  命令，回收根命令及孤儿后代至 ECHILD，再返回根命令状态。根命令信号退出折算
+  128+signal；监管者被杀时 tree_exited=false。能力/准备失败在写入前拒绝，
+  未 fork 的空子树失败可回 pid=0/127/tree_exited=true。
+- 主 guest-init 建立并核实 subreaper，接管异常监管者后代。保护存在时拒绝其 kill
+  与整个 shutdown；EOF 后不接新命令，只终止普通直接 launch 的进程组，排空
+  保护中的监管者/被收养后代至 ECHILD。未知 wait 错误保持阻断，没有超时强杀。
+  SIGCHLD 自管道非阻塞/CLOEXEC，监管者不持有协议 writer。死亡监管者 PID 移出
+  活跃集合，未知保护独立保留，避免普通命令复用该 PID 后错误解除保护。
+- Host 失败进入 FAILED 并结束 pending 等待；有保护则跳过 destroyForcibly，保留
+  实际进程句柄/rootfs 使用权。受保护 Exit 必须 tree_exited=true 才解除保护；
+  未确认树返回 Failed，不补 marker、不自动重发。完全失联的检查只核实整个会话
+  进程退出，不能推断原供给成功。
+- keyring 初始化/填充及 GPU pacman 经 gpg-agent --homedir /etc/pacman.d/gnupg
+  --daemon 携带原结构化 argv；首次初始化先确保 home 目录存在。私有监管者保留
+  命令状态并等待 agent 自然结束，不以 agent 的零退出覆盖命令失败。GPU 配方
+  升为 **gpu-rev-8-mesa-26.2.2-owned-agent**；未改 Mesa artifact。
+
+### 主机与模拟器验证
+
+API **20 项**、supervisor **57 项**、app **74 项**、模块边界、Debug assemble 通过；
+日志 tmp/writer-protection-owned-agent-build.log 与 -boundaries.log。Rust fmt 和
+既有主机子集 **93 项通过、1 项忽略**，排除 Android 依赖 crate 同 §P，日志
+ tmp/writer-protection-owned-agent-rust.log。bootstrap **8 项**与 Bash 语法检查通过。
+没有重跑会重做资产的整轮 clean/build-linux.sh，不扩大为全 workspace/full smoke。
+
+新增 scripts/test-guest-init-linux.sh 并纳入 build-linux.sh，以项目 Zig/Rust 静态
+构建生产 guest-init，通过真实 Unix socket/fork/exec/subreaper 验证。最终 **15 组**
+在主机和指定 PICO OS 6.1 / Android 16 x86_64 Emulator 的 root 原生环境均通过：
+普通命令；受保护 EOF；根进程先退/setsid 后代完成才回 Exit；监管者 SIGKILL
+不确认树而 EOF 排空后代；kill/shutdown 拒绝；exec 失败；普通/保护共存；非法
+布尔/旧版本；部分帧；seccomp 拒绝 subreaper 时不执行写入；非零/信号根命令
+与成功后代共存仍保留失败；未消费 Started 及部分下一帧时失联仍完成写入。
+保护序列约 1 秒，完成标志在树退出前存在，不以睡眠替代终态。实际 seccomp 只
+作用于测试子进程，未改系统 SELinux。日志 tmp/writer-protection-lifecycle-final-host.log、
+ tmp/writer-protection-lifecycle-final-android.log。普通 shell bind 的限制见 §R；
+root 证据不代表 app UID 或 ARM PRoot，结束后恢复普通 adbd。
+
+GnuPG **2.4.8** 的三组宿主实验把生产 guest-init 放在项目宿主 PRoot 内，bind
+/run 与 /var/run 至项目临时目录，并使用临时专属 keyring：普通 GPG 命令结束后
+仍需显式结束其 agent；命令模式 **4.02 秒**自然结束且 exit_code=0；/bin/false
+同样 **4.02 秒**排空而保留 exit_code=1。三组均收到 tree_exited=true。报告
+ tmp/writer-protection-gpg-final-report.json，日志 -final-probe.log。
+
+最终 Debug APK SHA-256：
+`8a1f7246f64a8c89e8f2fa16d94a77ce1d684b7e96f1b29dd0480e544e634504`。
+保留原签名；用户重新指定测试实例后先核对 Emulator/READY/STOPPED/home，再直接
+streamed 增量安装成功，没有卸载、清数据或跨实例恢复文件，日志
+ tmp/writer-protection-final-install.log。最终普通 shell 的 app_process 加载实际安装
+APK，在隔离目录注入 Process 与准入状态，实际 registerLaunchLocked、handleMessageLocked、
+onGuestDisconnectedLocked、releaseRootfsIfExited、prepareStartLocked 及供给 argv
+生产路径 **25 断言通过**：当前 v7/保护 wire、旧版不消费、未知树拒绝停止/重复
+供给、受保护失联不强杀/保留 rootfs 使用权/拒绝重启、整体退出收敛、已回收非零
+退出收敛、普通失败清理、GPG argv 保持结构化。报告
+ tmp/writer-protection-final-host-android-report.txt。注入 Process 不是实际 PRoot
+终止证明，与上面的原生进程实验分别记录。
+
+最终已装 smoke **13.7 秒**通过：已装 APK SHA、SDK/ABI/Debug receivers、生产
+rootfs/AppStream probe、原 installedAt 与 home 32 KiB 保留；报告
+ tmp/writer-protection-final-smoke-report.md。未重装 rootfs/跑 GPU；--full 未跑，因为
+指定 x86_64 Emulator 的 Houdini 不能运行 ARM ptrace PRoot，停止线见 Phase 6.1 §L。
+
+### 失败排查与清理
+
+第一次 Rust 构建漏加 golden Exit 新字段，补全后通过；C 指针断言改为显式布尔。
+Gradle 首次把 JVM API 测试误写成 testDebugUnitTest，改为 :runtime-supervisor-api:test。
+首轮候选 SHA 046e…dc51 曾因空间不足使用本应用 74 文件/631263190 bytes 校验
+备份释放空间，全部恢复 SHA/尺寸/mode/UID/GID/mtime/SELinux 后才启动，ctime 不保留；
+该候选 21 Host 断言和 16.3 秒 smoke 不继承为最终 APK，最终已独立重测。
+后续死亡 PID 复用边界已修复并加主机回归。初期指定实例连接中断，未转用真机；
+用户重新指定可用实例后重新核对状态并完成上述最终验证。
+
+GPG 初次默认 socket 曾落到宿主运行目录，已停止该测试 agent 并清理其专属目录；
+后续以项目内 PRoot bind 路由。过长 bind 前缀导致 socket 路径超限，缩短项目临时
+前缀；超时后的 Python file reader 需重新建立，修正后读到终态。旧实验把 PRoot
+放在所测命令里面，得到 /bin/false 的零状态；检查上游后发现 PRoot 使用最后退出
+tracee 的状态，这是实验结构偏差。改为 guest-init 在 PRoot 内，再核实 0/1 退出码，
+没有以原偏差认定 GPG 丢失状态。旧失败日志 tmp/writer-protection-gpg-probe.log 保留。
+
+临时 GPG keyring/socket、下载的上游审查源码、Java/class/Dex、隔离状态、一次性
+脚本与设备原生程序已清理，测试专属 agent 无驻留。此前 74 备份均有完整恢复记录，
+再次核对本地备份 SHA/尺寸后删除；最终安装未使用这些备份。正式 C 回归源码/脚本
+保留入库，报告、日志和项目构建缓存保留。
+
+### 未证明、下一步与 Release
+
+ARM PRoot 对 subreaper、孤儿收养、等待及 GPG/keyring/GPU rev-8 的实际行为未证，
+不能从 root 原生或宿主 PRoot 推出 ARM 供给 Gate。监管者异常死亡时的连接存续
+恢复及进一步 Host 等待取消/写失败集成矩阵仍待补；当前未知保护没有自动强杀期限。
+Android 强停/外部 kill 可终止保护，程序不能承诺阻止操作系统终止。真实 pacman、
+窗口保存/停止、Activity 重建、头显与 Release 未跑。§4.3/W6/S6/W0 保持开放。
+
+Debug 构建/安装/smoke 命令沿用 §P；bash scripts/test-guest-init-linux.sh 可复验
+宿主矩阵。Release agent 未安装测试；用户需正式 keystore 并按 §P 命令构建、安装
+和 smoke。签名换装需卸载重装并清设置/rootfs/home，应先备份；Release smoke
+静态项只覆盖 SDK/ABI、非 DEBUGGABLE 与无 Debug receivers，不覆盖失联、保存
+关闭、头显目视、长期共存及本模拟器不能运行的 ARM/GPU 路径。
+
+## T. 异常供给的全部后代退出后自然结束会话（2026-10-03）
+
+### 失败、问题与停止线
+
+§S 的私有监管者被杀后，未知保护会阻止 shutdown。即使孤儿写入已完成并被回收，
+连接仍存续时主 guest-init 也一直等待新请求，Host 的只读检查只能看见活会话，
+无法收敛维护准入。生产原生回归新增该序列，旧实现在写入完成后仍触发 6 秒
+bounded wait 失败；日志 tmp/connected-drain-before-host.log，失败后仅清理测试子树。
+
+问题限定为：未知结果能否在**整个会话所有后代已退出**时自然收敛，而不冒充命令
+成功或杀死普通应用。停止线为真实 socket 保持连接、监管者被杀、孤儿完成、自然
+EOF/会话退出，并证明普通应用仍活着时不结束；不承诺单独恢复仍有常驻应用的会话。
+
+查阅 [Linux man-pages 6.19 / wait(2)，2026-06-05](https://man7.org/linux/man-pages/man2/waitpid.2.html)：
+WNOHANG 返回 0 只表示尚无终态，不能当作没有子进程；ECHILD 才表示等待范围没有
+未回收子进程。默认范围可能排除非 SIGCHLD clone，__WALL 覆盖全部类型。延续
+§S 的双层 subreaper 前提，并用实际非 SIGCHLD clone 验证，未修改 PRoot 上游。
+
+### 修复与验证
+
+reap_children 返回是否明确 ECHILD；EINTR 重试，0/未知错误不放行。只有未知保护
+存在、活保护监管者及登记子进程均为空且明确 ECHILD 才自然结束会话。没有补发
+原 launch 的 tree_exited=true，没有重发供给或强杀普通应用；Host 仍按 EOF/FAILED
+与实际 Process 退出观察收敛使用权。普通进程或未知后代仍活着时继续等待，没有
+恢复期限。私有监管者、主 reaper 和 EOF 排空统一使用 __WALL。
+
+新增生产策略单测，Rust 子集 **94 项通过、1 忽略**，fmt 通过，日志
+ tmp/connected-drain-rust.log。API **20**/supervisor **57**/app **74**、模块边界与
+Debug assemble 通过；Kotlin 未变，日志 tmp/connected-drain-build.log。
+
+最终真实进程矩阵扩至 **18 组**：主机原生和 --with-host-proot 的项目宿主 PRoot
+各 18 组通过，正式入口 bash scripts/test-guest-init-linux.sh --with-host-proot；
+日志 tmp/connected-drain-formal-host-proot.log。指定 PICO OS 6.1 / Android 16
+x86_64 Emulator root 原生同一 18 组通过，日志 tmp/connected-drain-after-android.log。
+新增序列证明：连接未关闭时异常树排空后约 1 秒自然结束；普通进程持续 2 秒时
+等待其正常完成，不强杀；非 SIGCHLD clone 后代完成后才发确认回执；正常空会话
+仍接受后续命令，不因本策略误退。原 15 组失联/拒绝/版本/失败语义继续通过。
+
+最终 APK SHA-256：
+`264577387796b7d8cbd455b017e7c51d1531fd1f83c4d8600982b6b12a0bcaef`。
+增量安装成功，未卸载/清数据，日志 tmp/connected-drain-final-install.log。已装 smoke
+**13.8 秒**通过，原 rootfs installedAt/home 32 KiB 保留，报告
+ tmp/connected-drain-final-smoke-report.md；没有重装 rootfs、供给 GPU 或跑 --full。
+
+没有重复 §S 的注入 Host 25 断言：将实际已装 §S APK 的 **20 个 Dex**逐项 SHA 与
+本轮 APK 比较，全部字节相同，报告 tmp/connected-drain-host-dex-identity.json。
+故只继承不变 Host 字节的断言证据，新 guest 行为由上述真实进程矩阵验证，不把
+它们混称 ARM PRoot 或完整 app 会话恢复。
+
+### 产物核对与清理
+
+核对 guest-init 时全文件 SHA 初次不符；沿构建链检查发现 Cargo 与 nativeBinaries
+相同，APK 与 AGP stripped 输出相同。strip 修改非加载区域，program headers 和
+**4 个 PT_LOAD 的全部文件字节**均与当前 ARM Cargo 产物相同，未打入旧 guest-init。
+报告 tmp/connected-drain-arm-asset-identity.json；没有为使 SHA 相等去修改产品 ELF。
+
+设备程序/标志、临时 PRoot launcher、产物比较副本与一次性 smoke 脚本已清理，adbd
+恢复普通 shell；无测试子进程驻留。正式 C 测试与 --with-host-proot 入口保留入库，
+报告/日志与项目构建缓存保留。
+
+### 未证明与下一步
+
+这仅解决**全会话已排空**时的未知保护收敛。普通应用或后台服务长期存活时仍保留
+保护，未提供单命令子树恢复；不将父 PID 消失视为可重写。Host 的实际 socket 写
+失败与等待取消集成矩阵待补。宿主 PRoot 与模拟器 root 不替代 ARM PRoot/实际
+keyring、pacman、GPU rev-8、应用保存、Activity、头显或 Release。§4.3/W6/S6/W0
+和本阶段退出清单保持开放。
+
+Release agent 未安装测试；Debug/Release 构建、安装、smoke 命令见 §P。Release
+需正式 keystore，签名换装卸载会清设置/rootfs/home；静态 smoke 的 SDK/ABI、
+非 DEBUGGABLE、无 Debug receivers 不覆盖上述失联恢复、真实保存和头显/长稳项目。
+
+## U. 最新 Debug 真机安装交接（2026-10-03）
+
+用户将后续测试目标切换为真机，明确禁止对模拟器执行操作；本轮只安装并准备环境，
+等待用户手动测试反馈，不继续自动验证。目标为 PICO Swan B3110，Android 16/API 36、
+arm64-only、PICO OS 6.2.0，build incremental 为 20260929123621。
+
+### 失败、处理与已验证
+
+旧应用虽然也是 DEBUGGABLE，但新旧 Debug 签名不一致，正式安装入口检测到签名冲突。
+按根 AGENTS.md 的长期授权，install-linux.sh --configuration Debug --serial
+'<指定真机>' --allow-data-reset 卸载后重装；**原应用设置、rootfs、已安装的 guest
+软件及 Linux home 已清除**。没有使用模拟器备份，没有恢复原 home 文件或原 guest 软件。
+
+安装入口已启动 LaunchActivity。实际已安装 base.apk SHA-256 与 §T 最新产物一致：
+`264577387796b7d8cbd455b017e7c51d1531fd1f83c4d8600982b6b12a0bcaef`。
+随后只调用既有 ensure_rootfs 恢复 APK 自带的离线 rootfs/guest-base；rootfs 20260815
+进入 READY，foot/yay 可执行与 AppStream 元数据存在性检查通过。安装和恢复记录见
+tmp/latest-swan-install-only-20261003.json；未留设备测试程序或临时 guest 进程。
+
+### 未证明与下一步
+
+本轮没有运行自动 smoke、PRoot session、供给、包事务、GPU、窗口或性能测试；
+恢复 READY 不代表上述 Gate 通过。§S/§T 的模拟器/宿主证据仍保留其原环境边界，
+不能改写为当前真机验证。S6/W0/W6、ARM subreaper/GPG/rev-8 及头显 Gate 仍开放。
+后续只在用户指定真机测试，当前等待手动反馈和下一步要求。
+
+Release 未安装、未测试；正式 keystore 与构建/安装/smoke 命令见 §P。签名换装仍会
+清数据，Release 静态断言也不覆盖保存退出、头显目视与长时间共存。

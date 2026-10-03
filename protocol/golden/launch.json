@@ -1,1 +1,1 @@
-{"type":"launch","v":6,"id":"launch-fixture","argv":["/usr/bin/bash","-c","echo hi"],"env":{"HOME":"/home/spatialdesktop"},"uid":1000,"gid":1000}
+{"type":"launch","v":7,"id":"launch-fixture","argv":["/usr/bin/bash","-c","echo hi"],"env":{"HOME":"/home/spatialdesktop"},"uid":1000,"gid":1000,"protect_on_disconnect":true}

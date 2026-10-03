@@ -1,1 +1,1 @@
-{"type":"event","v":6,"level":"info","event":"guest_cmd_launch","fields":{"launchId":"launch-fixture"}}
+{"type":"event","v":7,"level":"info","event":"guest_cmd_launch","fields":{"launchId":"launch-fixture"}}

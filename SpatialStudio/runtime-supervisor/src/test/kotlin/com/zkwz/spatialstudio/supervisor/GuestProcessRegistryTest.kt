@@ -69,7 +69,7 @@ class GuestProcessRegistryTest {
 
     @Test fun writeFailureAndSessionCloseDiscardOnlyTheirOwnership() {
         val registry = GuestProcessRegistry()
-        registry.register(a, listOf("a")); registry.remove(a)
+        registry.register(a, listOf("a")); registry.writeFailed(a)
         assertEquals(UNKNOWN_LAUNCH, registry.started(a, 12))
         registry.register(b, listOf("b")); registry.started(b, 12)
         registry.clear()
@@ -90,4 +90,36 @@ class GuestProcessRegistryTest {
         registry.exited(a, 12)
         assertEquals(listOf(GuestProcess(a, 12, listOf("foot"))), previous)
     }
+    @Test fun protectedWriteFailureStillAcceptsLateExitWithoutAllowingAnotherWriter() {
+        val registry = GuestProcessRegistry()
+        val maintenance = SessionMaintenanceAccess()
+        registry.register(a, listOf("writer"), retainOnWriteFailure = true)
+        maintenance.tryPackageProvision()!!.use { maintenance.protectCommand(a) }
+        registry.writeFailed(a)
+        assertNull(maintenance.tryPackageProvision())
+        assertNull(maintenance.tryStop())
+        assertEquals(APPLIED, registry.started(a, 12))
+        assertEquals(PID_CHANGED, registry.exited(a, 13))
+        assertEquals(UNKNOWN_LAUNCH, registry.exited(b, 12))
+        assertEquals(1, maintenance.snapshot.value.pendingProvisionCommands)
+        assertEquals(APPLIED, registry.exited(a, 12))
+        maintenance.commandExited(a, treeExited = true)
+        maintenance.tryPackageProvision()!!.close()
+        maintenance.tryStop()!!.close()
+        assertEquals(UNKNOWN_LAUNCH, registry.started(a, 12))
+        assertEquals(UNKNOWN_LAUNCH, registry.exited(a, 12))
+    }
+
+    @Test fun protectedWriteCanFailBeforeStartedAndDoesNotSurviveSessionClose() {
+        val registry = GuestProcessRegistry()
+        registry.register(a, listOf("writer"), retainOnWriteFailure = true)
+        registry.writeFailed(a)
+        assertEquals(APPLIED, registry.exited(a, 0))
+        registry.register(b, listOf("writer"), retainOnWriteFailure = true)
+        registry.writeFailed(b)
+        registry.clear()
+        assertEquals(UNKNOWN_LAUNCH, registry.started(b, 12))
+        assertEquals(UNKNOWN_LAUNCH, registry.exited(b, 12))
+    }
+
 }

@@ -43,6 +43,6 @@ class ErrorCodesTest {
 
     @Test
     fun ipcVersionIsSix() {
-        assertEquals(6, IpcVersion.CURRENT)
+        assertEquals(7, IpcVersion.CURRENT)
     }
 }

@@ -193,3 +193,8 @@
 - `test_mesa_kgsl_poll.py` 从锁定 tarball 应用 0003 后编译实际等待函数，使用
   模拟时钟/ioctl 检查零超时、回绕、重试和无限等待；总构建在资产准备后执行。
   这些宿主边界检查不证明设备内核支持或真实 Vulkan 同步/性能。
+
+- test-guest-init-linux.sh 用项目 Zig/Rust 静态构建当前宿主架构的生产 guest-init，
+  真实 socket 测试供给失联、子树排空、普通命令共存、无效帧与 subreaper 拒绝；
+  仅在项目 tmp 操作，不执行包事务。纳入 build-linux.sh；不替代 ARM PRoot Gate。
+  --with-host-proot 额外通过项目已有宿主 PRoot 复验，同样不代表 ARM ptrace 环境。

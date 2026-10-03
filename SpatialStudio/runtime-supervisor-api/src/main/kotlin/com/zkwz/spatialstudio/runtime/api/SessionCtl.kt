@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * Session-control wire messages (line-delimited JSON over the private Unix
  * socket). Contract single source: `protocol/control-schema/v1.md`
- * §会话控制协议 v6. Field names MUST stay identical to the Rust mirrors
+ * §会话控制协议 v7. Field names MUST stay identical to the Rust mirrors
  * (`runtime-ipc::SessionCtl`, `guest-init::protocol::Message`).
  *
  * Every message carries `v` (protocol version). `decode` rejects messages
@@ -14,27 +14,29 @@ import org.json.JSONObject
  * the receiving layer (supervisor handshake / guest-init decode), not here.
  */
 sealed class SessionCtlMessage {
-    data class Hello(val v: Int, val pid: Int, val version: String) : SessionCtlMessage()
-    data class Ack(val v: Int) : SessionCtlMessage()
+    abstract val v: Int
+    data class Hello(override val v: Int, val pid: Int, val version: String) : SessionCtlMessage()
+    data class Ack(override val v: Int) : SessionCtlMessage()
     data class Launch(
-        val v: Int,
+        override val v: Int,
         val id: String,
         val argv: List<String>,
         val env: Map<String, String> = emptyMap(),
         val uid: Int? = null,
         val gid: Int? = null,
+        val protectOnDisconnect: Boolean = false,
     ) : SessionCtlMessage()
-    data class Started(val v: Int, val id: String, val pid: Int) : SessionCtlMessage()
-    data class Exit(val v: Int, val id: String, val pid: Int, val exitCode: Int?, val signal: Int?) : SessionCtlMessage()
-    data class Kill(val v: Int, val id: String) : SessionCtlMessage()
-    data class Shutdown(val v: Int) : SessionCtlMessage()
-    data class Event(val v: Int, val level: String, val event: String, val fields: Map<String, String> = emptyMap()) : SessionCtlMessage()
-    data class Err(val v: Int, val code: Int, val detail: String) : SessionCtlMessage()
+    data class Started(override val v: Int, val id: String, val pid: Int) : SessionCtlMessage()
+    data class Exit(override val v: Int, val id: String, val pid: Int, val exitCode: Int?, val signal: Int?, val treeExited: Boolean = false) : SessionCtlMessage()
+    data class Kill(override val v: Int, val id: String) : SessionCtlMessage()
+    data class Shutdown(override val v: Int) : SessionCtlMessage()
+    data class Event(override val v: Int, val level: String, val event: String, val fields: Map<String, String> = emptyMap()) : SessionCtlMessage()
+    data class Err(override val v: Int, val code: Int, val detail: String) : SessionCtlMessage()
 }
 
 object SessionCtlCodec {
     const val MAX_LINE_BYTES = 64 * 1024
-    const val PROTOCOL_VERSION = 6
+    const val PROTOCOL_VERSION = 7
     fun encode(msg: SessionCtlMessage): String = when (msg) {
         is SessionCtlMessage.Hello -> JSONObject()
             .put("type", "hello").put("v", msg.v)
@@ -44,6 +46,7 @@ object SessionCtlCodec {
         is SessionCtlMessage.Launch -> JSONObject()
             .put("type", "launch").put("v", msg.v)
             .put("id", msg.id).put("argv", JSONArray(msg.argv)).put("env", JSONObject(msg.env))
+            .put("protect_on_disconnect", msg.protectOnDisconnect)
             .apply {
                 msg.uid?.let { put("uid", it) }
                 msg.gid?.let { put("gid", it) }
@@ -54,7 +57,7 @@ object SessionCtlCodec {
         is SessionCtlMessage.Exit -> JSONObject()
             .put("type", "exit").put("v", msg.v)
             .put("id", msg.id).put("pid", msg.pid)
-            .putOpt("exit_code", msg.exitCode).putOpt("signal", msg.signal)
+            .putOpt("exit_code", msg.exitCode).putOpt("signal", msg.signal).put("tree_exited", msg.treeExited)
         is SessionCtlMessage.Kill -> JSONObject()
             .put("type", "kill").put("v", msg.v)
             .put("id", msg.id)
@@ -90,6 +93,7 @@ object SessionCtlCodec {
                     env = jsonObjectToMap(o.optJSONObject("env")),
                     uid = if (o.has("uid")) o.getInt("uid") else null,
                     gid = if (o.has("gid")) o.getInt("gid") else null,
+                    protectOnDisconnect = requireBoolean(o, "protect_on_disconnect"),
                 )
             }
             "started" -> SessionCtlMessage.Started(v, o.getString("id"), o.getInt("pid"))
@@ -99,6 +103,7 @@ object SessionCtlCodec {
                 pid = o.getInt("pid"),
                 exitCode = if (o.has("exit_code")) o.optInt("exit_code") else null,
                 signal = if (o.has("signal")) o.optInt("signal") else null,
+                treeExited = requireBoolean(o, "tree_exited"),
             )
             "kill" -> SessionCtlMessage.Kill(v, o.getString("id"))
             "event" -> SessionCtlMessage.Event(
@@ -111,6 +116,11 @@ object SessionCtlCodec {
             "err" -> SessionCtlMessage.Err(v, o.getInt("code"), o.optString("detail"))
             else -> throw IllegalArgumentException("unknown message type: ${o.optString("type")}")
         }
+    }
+
+    private fun requireBoolean(o: JSONObject, name: String): Boolean {
+        if (!o.has(name)) return false
+        return o.get(name) as? Boolean ?: throw IllegalArgumentException("$name must be boolean")
     }
 
     /** Missing or non-int `v` is a protocol error on every message type. */

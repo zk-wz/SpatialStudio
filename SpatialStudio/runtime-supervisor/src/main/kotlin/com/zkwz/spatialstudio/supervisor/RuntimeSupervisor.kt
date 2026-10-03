@@ -575,6 +575,10 @@ class RuntimeSupervisor internal constructor(
             return
         }
 
+        if (msg.v != SessionCtlCodec.PROTOCOL_VERSION) {
+            sendErrLocked(ErrorCode.GUEST_INIT_VERSION_MISMATCH.code, "message protocol version mismatch")
+            return
+        }
         val deferred = helloDeferred
         if (deferred == null || !deferred.isCompleted) {
             // strict handshake: nothing but hello is accepted before ack
@@ -601,11 +605,16 @@ class RuntimeSupervisor internal constructor(
                     return
                 }
                 guestsFlow.value = processRegistry.snapshot()
-                maintenance.commandExited(launchId)
-                pending.remove(launchId)?.complete(LaunchOutcome.Completed(msg))
+                val treeConfirmed = maintenance.commandExited(launchId, msg.treeExited)
+                pending.remove(launchId)?.complete(
+                    if (treeConfirmed) LaunchOutcome.Completed(msg) else LaunchOutcome.Failed(
+                        ErrorCode.GUEST_CMD_LAUNCH_FAILED, "protected command tree exit unconfirmed",
+                    ),
+                )
                 StructuredLog.event(
                     LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_EXIT,
-                    result = "ok", fields = mapOf(
+                    result = if (treeConfirmed) "ok" else "unconfirmed", fields = mapOf(
+                        "treeExited" to msg.treeExited.toString(),
                         "launchId" to msg.id, "guestPid" to msg.pid.toString(),
                         "exitCode" to (msg.exitCode?.toString() ?: ""), "signal" to (msg.signal?.toString() ?: ""),
                     ),
@@ -644,7 +653,7 @@ class RuntimeSupervisor internal constructor(
         if (machine.state != SessionState.STARTING && machine.state != SessionState.RUNNING && machine.state != SessionState.STOPPING) {
             return
         }
-        runCatching { prootProc?.destroyForcibly() }
+        if (!maintenance.hasProtectedCommands()) runCatching { prootProc?.destroyForcibly() }
         releaseRootfsIfExited()
         controlJob?.cancel()
         controlJob = null
@@ -772,20 +781,20 @@ class RuntimeSupervisor internal constructor(
                 LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "guest socket not connected"),
             )
         val launchId = Ids.newLaunchId()
-        processRegistry.register(launchId, argv)
+        processRegistry.register(launchId, argv, retainOnWriteFailure = protectStop)
         val deferred = CompletableDeferred<LaunchOutcome>()
         pending[launchId] = deferred
         // A partial write is ambiguous too: retain protection until a validated Exit or session exit.
         if (protectStop) maintenance.protectCommand(launchId)
         val msg = SessionCtlMessage.Launch(
             v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw, argv = argv, env = env,
-            uid = uid, gid = gid,
+            uid = uid, gid = gid, protectOnDisconnect = protectStop,
         )
         try {
             writeLineLocked(out, SessionCtlCodec.encode(msg))
         } catch (e: IOException) {
             pending.remove(launchId)
-            processRegistry.remove(launchId)
+            processRegistry.writeFailed(launchId)
             return RegisterResult.Failed(
                 LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "socket write failed: ${e.message}")
             )

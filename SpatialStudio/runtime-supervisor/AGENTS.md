@@ -29,7 +29,7 @@ Pulse 运行态属于单次 PRoot session：新 session 必须删除 `runtime/pu
 静默回退到不可用的 ALSA。
 ## 并发模型（不可回退）
 单 actor 线程（`IO.limitedParallelism(1)`）+ `Mutex` 门；socket 阻塞读在独立 IO 协程，消息经
-Channel 交 actor。严格握手：连接后 5s 内 hello 且 **v==6** 才 ack/RUNNING；v 不匹配 → err 4011 +
+Channel 交 actor。严格握手：连接后 5s 内 hello 且 **v==7** 才 ack/RUNNING；v 不匹配 → err 4011 +
 FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 SessionClosed。
 ## 不得承担
 不做 rootfs 安装/校验（归 :rootfs-manager）；不接渲染/窗口/Wayland；不解析 guest stdout 当协议。
@@ -76,8 +76,8 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 
 - guest 注册表只接收本 session 已登记请求的 Started；相同 id/pid 重复幂等，未知请求、
   非正 PID、同 id 改 PID、活跃 PID 争用不得污染 guests。Exit 已登记 PID 必须一致，
-  未 Started 的 pid=0 前置失败可收敛，重复/未知 Exit 不生成成功事件。写失败与 session
-  关闭清登记；等待超时不清登记。该表不是子进程或 Wayland 连接生命周期证明。
+  未 Started 的 pid=0 前置失败可收敛，重复/未知 Exit 不生成成功事件。普通命令写失败与 session
+  关闭清登记；供给命令写失败保留登记，以便迟到有效 Exit 收敛保护；等待超时不清登记。该表不是子进程或 Wayland 连接生命周期证明。
 
 - 停止的两段退出观察使用 isAlive + 可取消 delay，不把阻塞 Process.waitFor 包在协程
   timeout 中。强杀未证退出/观察失败保留 STOPPING、Process 句柄与 pending，不返回成功；
@@ -97,7 +97,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   调用方之前存入 finally 可见变量，避免 prompt cancellation 丢失凭证。
 - 供给的六处 guest 命令只走 launchProvisionCommand，登记时按 LaunchId 保护到有效
   Exit 或观察到整个会话进程退出；等待超时、调用者取消、SessionClosed 和部分写入失败
-  都不能当作远端 writer 已退出。未知 writer 仍在时禁止普通停止强杀；恢复流程待补。
+  都不能当作远端 writer 已退出。未知 writer 仍在时禁止普通停止强杀；失联保护按 v7 两端排空处理，ARM 回归待补。
   普通应用命令仅登记阶段持有准入权，不把所有常驻应用当作供给事务。
 
 - GPU/keyring 供给通过 tryPackageProvision 互斥；前一个宿主操作未结束或有受保护命令
@@ -121,3 +121,15 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   到用户 launch 的整个区间；它不是窗口存活或成功出图凭证。
 
 - stopSession 的 canStop 在独占停止准入与 actor gate 内准备；false/异常不发送 Shutdown。finish 接收实际退出结果，并在 NonCancellable 中完成后才释放准入/gate，取消也不能跳过；prepare/finish 不得重入 supervisor。窗口许可由组合层注入，本模块不依赖窗口实现。
+
+- 供给写失败仍向原调用者报告 Failed，不保留无人等待的 deferred；仅保留原 LaunchId/PID
+  回执校验登记。有效 Exit（含非零退出）只证明该命令退出并解除保护，不补写 marker、
+  不重发供给、不把原调用改为成功。断线后不能据旧回执解除仍存活会话的保护。
+
+- 供给 Launch 显式传 protect_on_disconnect=true；Exit 只有 tree_exited=true 才释放
+  对应保护，false 返回未知失败，不允许 marker。Host failure 有保护时跳过强杀，
+  保留句柄/rootfs 使用权；guest EOF 排空实现见 guest-init。非当前版本回执不消费登记。
+- keyring 初始化/填充与 GPU pacman 通过 gpg-agent --homedir /etc/pacman.d/gnupg
+  --daemon 携带结构化 argv；agent 原 PID exec 命令，保护监管者保留该命令的失败状态
+  并等待 agent 收敛，不以后台 agent 的零退出覆盖命令结果。不嵌套额外 PRoot。
+  GPU 配方修订为 rev-8；ARM keyring/GPU 仍需独立验证。

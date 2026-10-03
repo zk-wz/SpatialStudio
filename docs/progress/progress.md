@@ -18,7 +18,7 @@
 > 48.60%→39.65%，仍未达标。混合负载结果另列，不能宣称核心优化完成。
 > 下一步对齐 Guest submit/fence-ready 与 Host L1 wait/upload/swap，定位剩余等待。
 
-- 当前阶段：**Phase 6.1 应用商店实施中**（S6：三款代表应用商店全旅程与最终 Debug 真机完整 smoke 已证；头显/Release/事务故障注入未证）。事务终态保留与 client 断线按 tx 恢复已完成主机实现和测试；PICO OS 6.1 x86_64 Emulator 默认 smoke 通过，但其 Houdini 不能运行 ptrace PRoot，不能执行 PackageService Gate。历史 APK 的 PICO OS 6.2.0 Swan G3/G5 全矩阵已完成；当前 v5 APK 真机完整 smoke 未跑。Phase 6 通用呈现性能 Gate **仍未完成**。
+- 当前阶段：**Phase 6.1 应用商店实施中**（S6：三款代表应用商店全旅程与最终 Debug 真机完整 smoke 已证；头显/Release/事务故障注入未证）。事务终态保留与 client 断线按 tx 恢复已完成主机实现和测试；PICO OS 6.1 x86_64 Emulator 默认 smoke 通过，但其 Houdini 不能运行 ptrace PRoot，不能执行 PackageService Gate。历史 APK 的 PICO OS 6.2.0 Swan G3/G5 全矩阵已完成；当前会话 v7/包 v5 APK 真机完整 smoke 未跑。Phase 6 通用呈现性能 Gate **仍未完成**。
 - Phase 6 仍开放：**Phase 6 通用呈现性能复核与 Host 视频剩余 Gate**。用户明确优先所有
   Linux 应用共享的优化，目标提高到 2560×1440@60 与放大窗口。当前通用 callback
   修正使同一 2100×1000@60 夹具的 Host 提交由 45.90 提升到 54.24 次/秒；L1
@@ -46,11 +46,25 @@
   18.9 秒通过，rootfs/home 保留。生产未映射角色拒绝与空 STOPPED 会话清理已证。
   §P 修复恢复失败遗失取消：原 token 保留、计时限频重试；生产源码主机/Android
   各 7 项故障测试、真实确认 UI 取消/切页/确认与已装 smoke 19.0 秒通过。
-  下一步收敛存活未知 writer 恢复；真实 JNI 超时/系统调用故障仍未注入。
-  真实 ARM 保存/退出、启动与 WindowId 关联、rev-7 GPU、头显、Release 及完整维护
-  Gate 仍开放；S6/W0/W6 不据此完成。
+  §Q 已修复供给写失败删除回执登记，使迟到合法 Exit 可以解除保护；不重发命令、
+  不回填成功；supervisor 56/app 74 项、模拟器 26 断言与 smoke 16.1 秒通过。
+  §R 审计复现 guest-init EOF 杀直接子进程及 Host 失败强杀；§S 已同步实现 v7
+  保护/子树回执、Host 保留与 guest 排空。主机/模拟器 root 各 15 组实际进程、
+  最终 APK Host 25 断言及已装 smoke 13.7 秒通过；API 20/supervisor 57/app 74、
+  Rust 93 项通过（1 忽略）。GPG 常驻 agent 已由结构化命令模式管理，rev-8 配方
+  保留原命令失败状态；宿主 PRoot 三组实验证实 0/1 退出码与子树回收。
+  先前零状态是嵌套 PRoot 的实验偏差，已更正。最终增量安装未清 rootfs/home。
+  §T 已在异常监管者的全会话后代回收后自然结束会话，不补成功、不杀普通应用；
+  主机、宿主 PRoot、模拟器 root 各 18 组、Rust 94 项及已装 smoke 13.8 秒通过。
+  普通后台进程长期存活时仍保留未知保护。下一步 Host 取消/实际 socket 写失败
+  集成矩阵；ARM subreaper/供给与真实 JNI 故障仍未证明。
+  真实 ARM 保存/退出、启动与 WindowId 关联、rev-8 GPU、头显、Release 及完整维护
+  Gate 仍开放；S6/W0/W6 不据此完成。用户已切换后续测试至真机并禁止操作模拟器；
+  §U 最新 Debug 已安装至 PICO OS 6.2.0 Swan，签名冲突卸载清除原设置/rootfs/home，
+  APK 自带 rootfs/overlay 已恢复 READY，未恢复原 home 或 guest 软件，未跑自动 smoke。
+  当前等待用户手动测试反馈和下一步要求，不自主继续测试。
 
-- **Phase 6.1 S6 续**：PackageClient/PackageService 的断线恢复与 Debug 故障入口已实现；下一步仍需在可运行 arm64 PRoot 的环境执行 7002/7003/取消/重连 Gate，并专项验证真实长事务切页与 Activity 重建。当前用户限定只用 x86_64 Emulator，因此这些保持未证明；头显目视和 Release smoke 仍由用户完成。证据见 `docs/research/device-validation-phase6.1.md`。
+- **Phase 6.1 S6 续**：PackageClient/PackageService 的断线恢复与 Debug 故障入口已实现；下一步仍需在可运行 arm64 PRoot 的环境执行 7002/7003/取消/重连 Gate，并专项验证真实长事务切页与 Activity 重建。用户现指定只用真机，最新 APK 安装后等待手动反馈，上述测试仍未执行；头显目视和 Release smoke 仍由用户完成。证据见 `docs/research/device-validation-phase6.1.md`。
 0. **通用呈现优先**：callback/stride/suspended 已通过完整 Debug G3/G5 smoke；进一步定位
    提交队列、frame permission 与实际消费时序。EGL 时间戳探针能取得 queue/render/latch，
    但本次 PICO Surface 的 display-present 值为 INVALID，不能据扩展名宣称已获得

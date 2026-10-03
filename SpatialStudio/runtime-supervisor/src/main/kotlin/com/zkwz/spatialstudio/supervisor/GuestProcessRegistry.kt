@@ -6,15 +6,22 @@ import com.zkwz.spatialstudio.runtime.api.LaunchId
  * This is not proof of exec success, descendants, or a Wayland connection's lifetime.
  */
 internal class GuestProcessRegistry {
-    private data class Request(val argv: List<String>, var pid: Int? = null)
+    private data class Request(
+        val argv: List<String>, val retainOnWriteFailure: Boolean, var pid: Int? = null,
+    )
     private val requests = linkedMapOf<LaunchId, Request>()
     private val owners = mutableMapOf<Int, LaunchId>()
 
     enum class Update { APPLIED, DUPLICATE, UNKNOWN_LAUNCH, INVALID_PID, PID_CHANGED, PID_IN_USE }
 
-    fun register(id: LaunchId, argv: List<String>) {
+    fun register(id: LaunchId, argv: List<String>, retainOnWriteFailure: Boolean = false) {
         check(id !in requests) { "launch already registered" }
-        requests[id] = Request(argv.toList())
+        requests[id] = Request(argv.toList(), retainOnWriteFailure)
+    }
+
+    /** A protected write may have reached the guest before the transport reported failure. */
+    fun writeFailed(id: LaunchId) {
+        if (requests[id]?.retainOnWriteFailure != true) remove(id)
     }
 
     fun started(id: LaunchId, pid: Int): Update {

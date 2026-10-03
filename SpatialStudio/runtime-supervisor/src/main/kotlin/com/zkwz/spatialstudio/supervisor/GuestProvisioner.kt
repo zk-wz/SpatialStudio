@@ -194,12 +194,12 @@ class GuestProvisioner(
             // --needed. Never a bare -Sy (partial upgrade).
             RootfsManager.wipeStaleSyncDatabases(rootfsBase)
             val install = supervisor.launchProvisionCommand(
-                argv = listOf(
+                argv = managedPackageCommand(listOf(
                     "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--noprogressbar",
                     "--disable-download-timeout",
                     "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
                     "libxml2", "zstd", "systemd-libs",
-                ),
+                )),
                 timeoutMs = 900_000,
             )
             if (!exitedOk(install)) {
@@ -279,14 +279,20 @@ class GuestProvisioner(
     }
 
     /**
-     * Initializes the pacman keyring when the tarball ships without one
-     * (database signature verification requires it). Local, no -Syu.
-     * Does not flip [state]: foot can stay Ready if keyring init fails.
+     * Agent command mode execs argv in its original PID and ends the agent after argv exits.
+     * The protected guest wrapper retains that command's status while draining its agent.
+     * Do not place a nested PRoot around argv: its last-tracee status is not argv's status.
      */
+    private fun managedPackageCommand(argv: List<String>): List<String> =
+        listOf("/usr/bin/gpg-agent", "--homedir", "/etc/pacman.d/gnupg", "--daemon") + argv
+
+    /** Initializes a missing keyring locally, without upgrading or changing foot state. */
     private suspend fun ensureKeyring(): Boolean {
         if (keyringPopulated()) return true
+        val keyringDir = File(rootfsBase, "etc/pacman.d/gnupg")
+        if (!keyringDir.isDirectory && !keyringDir.mkdirs()) return false
         val init = supervisor.launchProvisionCommand(
-            argv = listOf("/usr/bin/pacman-key", "--init"),
+            argv = managedPackageCommand(listOf("/usr/bin/pacman-key", "--init")),
             timeoutMs = 180_000,
         )
         if (!exitedOk(init)) {
@@ -298,7 +304,7 @@ class GuestProvisioner(
             return false
         }
         val populate = supervisor.launchProvisionCommand(
-            argv = listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm"),
+            argv = managedPackageCommand(listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm")),
             timeoutMs = 180_000,
         )
         if (!exitedOk(populate)) {
@@ -453,7 +459,7 @@ class GuestProvisioner(
 
     companion object {
         /** Bump when the Mesa artifact or provision recipe changes: forces guest re-provision. */
-        private const val GPU_PROVISION_REV = "gpu-rev-7-mesa-26.2.2-fail-fast"
+        private const val GPU_PROVISION_REV = "gpu-rev-8-mesa-26.2.2-owned-agent"
 
         private val GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash

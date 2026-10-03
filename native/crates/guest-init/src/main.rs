@@ -10,10 +10,12 @@
 //! Usage: guest-init <control-socket-path>
 
 mod exec_helpers;
+mod protected_tree;
 mod protocol;
 
 #[cfg(unix)]
 mod unix_main {
+    use crate::protected_tree::ProtectedTrees;
     use std::collections::HashMap;
     use std::io::{Read, Write};
     use std::os::unix::io::RawFd;
@@ -70,7 +72,7 @@ mod unix_main {
         // SIGCHLD self-pipe: handler writes one byte; poll wakes the loop.
         let (sig_read, sig_write) = {
             let mut fds = [0i32; 2];
-            if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC | libc::O_NONBLOCK) } != 0 {
                 eprintln!("guest-init: pipe failed");
                 std::process::exit(1);
             }
@@ -91,6 +93,9 @@ mod unix_main {
             std::process::exit(1);
         }
 
+        // If a protected wrapper dies unexpectedly, this ancestor can still drain its orphans.
+        let can_drain = crate::protected_tree::enable();
+        let mut protected = ProtectedTrees::default();
         let mut children: HashMap<u32, String> = HashMap::new(); // pid -> launch id
                                                                  // exec-fail pipes: read fd -> (child pid, launch id). The write end is
                                                                  // CLOEXEC: it closes on successful execve (EOF here) and carries one
@@ -135,7 +140,13 @@ mod unix_main {
                 unsafe {
                     libc::read(sig_read, b.as_mut_ptr() as *mut libc::c_void, b.len());
                 }
-                reap_children(&mut sock, &mut children, &mut exec_pipes);
+                let no_children =
+                    reap_children(&mut sock, &mut children, &mut exec_pipes, &mut protected);
+                if children.is_empty() && protected.can_finish_failed_session(no_children) {
+                    // The failed launch remains unconfirmed. End only the now-empty session;
+                    // the host must still observe the actual Process exit before releasing use.
+                    break;
+                }
             }
 
             // exec-fail pipes: 'E' byte = execve failed; EOF/POLLHUP = exec
@@ -164,6 +175,7 @@ mod unix_main {
                                 pid,
                                 exit_code: Some(127),
                                 signal: None,
+                                tree_exited: false,
                             },
                         );
                     }
@@ -189,7 +201,14 @@ mod unix_main {
                     continue;
                 }
                 match decode(&line) {
-                    Ok(msg) => handle_message(msg, &mut sock, &mut children, &mut exec_pipes),
+                    Ok(msg) => handle_message(
+                        msg,
+                        &mut sock,
+                        &mut children,
+                        &mut exec_pipes,
+                        &mut protected,
+                        can_drain,
+                    ),
                     Err(e) => {
                         let _ = send_message(
                             &mut sock,
@@ -215,9 +234,38 @@ mod unix_main {
             }
         }
 
-        // supervisor is gone: kill remaining children
+        // The socket cannot authorize another launch or a shutdown after EOF.
+        drop(sock);
+        drop(listener);
+        for &fd in exec_pipes.keys() {
+            unsafe { libc::close(fd) };
+        }
         for &pid in children.keys() {
-            unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+            if !protected.contains(&pid) {
+                unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
+            }
+        }
+        if !protected.is_empty() {
+            // Ownership was established before any protected command was forked. Continue
+            // waiting for wrappers and adopted descendants; no expiry can authorize SIGKILL.
+            loop {
+                let waited = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::__WALL) };
+                if waited > 0 {
+                    continue;
+                }
+                let error = std::io::Error::last_os_error().raw_os_error();
+                if error == Some(libc::EINTR) {
+                    continue;
+                }
+                if error == Some(libc::ECHILD) {
+                    break;
+                }
+                loop {
+                    unsafe {
+                        libc::pause();
+                    }
+                }
+            }
         }
     }
 
@@ -397,6 +445,8 @@ mod unix_main {
         sock: &mut UnixStream,
         children: &mut HashMap<u32, String>,
         exec_pipes: &mut HashMap<RawFd, (u32, String)>,
+        protected: &mut ProtectedTrees,
+        can_drain: bool,
     ) {
         match msg {
             Message::Ack { .. } => {}
@@ -406,10 +456,67 @@ mod unix_main {
                 env,
                 uid,
                 gid,
+                protect_on_disconnect,
                 ..
-            } => launch(id, argv, env, uid, gid, sock, children, exec_pipes),
-            Message::Kill { id, .. } => kill_launch(&id, sock, children, exec_pipes),
-            Message::Shutdown { .. } => shutdown(children),
+            } => {
+                if protect_on_disconnect && !can_drain {
+                    let _ = send_message(
+                        sock,
+                        &Message::Exit {
+                            v: PROTOCOL_VERSION,
+                            id,
+                            pid: 0,
+                            exit_code: Some(127),
+                            signal: None,
+                            tree_exited: true,
+                        },
+                    );
+                    return;
+                }
+                launch(
+                    id,
+                    argv,
+                    env,
+                    uid,
+                    gid,
+                    protect_on_disconnect,
+                    sock,
+                    children,
+                    exec_pipes,
+                    protected,
+                );
+            }
+            Message::Kill { id, .. } => {
+                if children
+                    .iter()
+                    .any(|(pid, launch)| launch == &id && protected.contains(pid))
+                {
+                    let _ = send_message(
+                        sock,
+                        &Message::Err {
+                            v: PROTOCOL_VERSION,
+                            code: 4009,
+                            detail: "protected command cannot be killed".into(),
+                        },
+                    );
+                } else {
+                    kill_launch(&id, sock, children, exec_pipes, protected);
+                }
+            }
+            Message::Shutdown { .. } => {
+                if protected.is_empty() {
+                    shutdown(children);
+                } else {
+                    let _ = send_message(
+                        sock,
+                        &Message::Err {
+                            v: PROTOCOL_VERSION,
+                            code: 4009,
+                            detail: "protected commands still active".into(),
+                        },
+                    );
+                }
+            }
             _ => {
                 let _ = send_message(
                     sock,
@@ -452,9 +559,11 @@ mod unix_main {
         env: std::collections::BTreeMap<String, String>,
         uid: Option<u32>,
         gid: Option<u32>,
+        protect_on_disconnect: bool,
         sock: &mut UnixStream,
         children: &mut HashMap<u32, String>,
         exec_pipes: &mut HashMap<RawFd, (u32, String)>,
+        protected: &mut ProtectedTrees,
     ) {
         if argv.is_empty() {
             let _ = send_message(
@@ -465,6 +574,7 @@ mod unix_main {
                     pid: 0,
                     exit_code: Some(127),
                     signal: None,
+                    tree_exited: true,
                 },
             );
             return;
@@ -488,6 +598,7 @@ mod unix_main {
                     pid: 0,
                     exit_code: Some(127),
                     signal: None,
+                    tree_exited: true,
                 },
             );
             return;
@@ -514,6 +625,7 @@ mod unix_main {
                         pid: 0,
                         exit_code: Some(127),
                         signal: None,
+                        tree_exited: true,
                     },
                 );
                 return;
@@ -531,6 +643,17 @@ mod unix_main {
                     v: PROTOCOL_VERSION,
                     code: 4008,
                     detail: "pipe2 failed".into(),
+                },
+            );
+            let _ = send_message(
+                sock,
+                &Message::Exit {
+                    v: PROTOCOL_VERSION,
+                    id,
+                    pid: 0,
+                    exit_code: Some(127),
+                    signal: None,
+                    tree_exited: true,
                 },
             );
             return;
@@ -552,6 +675,17 @@ mod unix_main {
                         detail: "fork failed".into(),
                     },
                 );
+                let _ = send_message(
+                    sock,
+                    &Message::Exit {
+                        v: PROTOCOL_VERSION,
+                        id,
+                        pid: 0,
+                        exit_code: Some(127),
+                        signal: None,
+                        tree_exited: true,
+                    },
+                );
             }
             0 => {
                 // Child never touches the protocol socket again: the parent is
@@ -563,31 +697,56 @@ mod unix_main {
                     libc::setpgid(0, 0);
                     libc::close(sock_fd);
                     libc::close(pipefds[0]);
-                    // Launch-level identity drop (PRoot fake_id0 simulation).
-                    // PR_SET_KEEPCAPS first: it makes the simulated permanent
-                    // drop keep caps_active so a later `su` can setuid(0)
-                    // back; execve clears the keep_caps flag but caps_active
-                    // survives along the process tree (fake_id0 semantics).
-                    if let (Some(u), Some(g)) = (uid, gid) {
-                        if !drop_identity(u, g) {
-                            let _ = libc::write(
-                                2,
-                                b"guest-init: identity drop failed\n".as_ptr()
-                                    as *const libc::c_void,
-                                33,
-                            );
-                            let _ =
-                                libc::write(pipefds[1], b"E".as_ptr() as *const libc::c_void, 1);
-                            libc::_exit(127);
+                    let execute = || {
+                        // Launch-level identity drop (PRoot fake_id0 simulation).
+                        // PR_SET_KEEPCAPS first: it makes the simulated permanent
+                        // drop keep caps_active so a later `su` can setuid(0)
+                        // back; execve clears the keep_caps flag but caps_active
+                        // survives along the process tree (fake_id0 semantics).
+                        if let (Some(u), Some(g)) = (uid, gid) {
+                            if !drop_identity(u, g) {
+                                let _ = libc::write(
+                                    2,
+                                    b"guest-init: identity drop failed\n".as_ptr()
+                                        as *const libc::c_void,
+                                    33,
+                                );
+                                if !protect_on_disconnect {
+                                    libc::write(
+                                        pipefds[1],
+                                        b"E".as_ptr() as *const libc::c_void,
+                                        1,
+                                    );
+                                }
+                                libc::_exit(127);
+                            }
                         }
+                        libc::execve(spec.path().as_ptr(), spec.argv(), spec.envp());
+                        if !protect_on_disconnect {
+                            libc::write(pipefds[1], b"E".as_ptr() as *const libc::c_void, 1);
+                        }
+                        libc::_exit(127);
+                    };
+                    if protect_on_disconnect {
+                        // The wrapper keeps no writer endpoint. The root command's exec failure
+                        // is represented by its exit status after the entire subtree is drained.
+                        libc::close(pipefds[1]);
+                        let sig_write = SIG_WRITE_FD.swap(-1, Ordering::Relaxed);
+                        if sig_write >= 0 {
+                            libc::close(sig_write);
+                        }
+                        crate::protected_tree::run(execute);
+                    } else {
+                        execute();
                     }
-                    libc::execve(spec.path().as_ptr(), spec.argv(), spec.envp());
-                    let _ = libc::write(pipefds[1], b"E".as_ptr() as *const libc::c_void, 1);
                 }
             }
             child_pid => {
                 unsafe { libc::close(pipefds[1]) };
                 children.insert(child_pid as u32, id.clone());
+                if protect_on_disconnect {
+                    protected.insert(child_pid as u32);
+                }
                 exec_pipes.insert(pipefds[0], (child_pid as u32, id.clone()));
                 // Parent sends Started: the pid is authoritative after fork.
                 let started = Message::Started {
@@ -608,6 +767,7 @@ mod unix_main {
         sock: &mut UnixStream,
         children: &mut HashMap<u32, String>,
         exec_pipes: &mut HashMap<RawFd, (u32, String)>,
+        protected: &mut ProtectedTrees,
     ) {
         let Some(pid) = children.iter().find(|(_, lid)| *lid == id).map(|(&p, _)| p) else {
             // Already exited or never launched: terminal state is (or will be)
@@ -618,7 +778,7 @@ mod unix_main {
         unsafe { libc::kill(-(pid as i32), libc::SIGTERM) };
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(KILL_GRACE_MS);
         while children.contains_key(&pid) && std::time::Instant::now() < deadline {
-            reap_children(sock, children, exec_pipes);
+            reap_children(sock, children, exec_pipes, protected);
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         if children.contains_key(&pid) {
@@ -652,12 +812,20 @@ mod unix_main {
         sock: &mut UnixStream,
         children: &mut HashMap<u32, String>,
         exec_pipes: &mut HashMap<RawFd, (u32, String)>,
-    ) {
+        protected: &mut ProtectedTrees,
+    ) -> bool {
         loop {
             let mut status: i32 = 0;
-            let r = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
-            if r <= 0 {
-                return;
+            let r = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG | libc::__WALL) };
+            if r == 0 {
+                return false;
+            }
+            if r < 0 {
+                let error = std::io::Error::last_os_error().raw_os_error();
+                if error == Some(libc::EINTR) {
+                    continue;
+                }
+                return error == Some(libc::ECHILD);
             }
             // The exec-fail pipe for this pid carries nothing useful anymore:
             // close it so fds do not accumulate for long-running sessions.
@@ -670,6 +838,7 @@ mod unix_main {
                 exec_pipes.remove(&fd);
             }
             if let Some(id) = children.remove(&(r as u32)) {
+                let tree_exited = protected.finished(r as u32, libc::WIFEXITED(status));
                 let (exit_code, signal) = if libc::WIFEXITED(status) {
                     (Some(libc::WEXITSTATUS(status)), None)
                 } else if libc::WIFSIGNALED(status) {
@@ -685,6 +854,7 @@ mod unix_main {
                         pid: r as u32,
                         exit_code,
                         signal,
+                        tree_exited,
                     },
                 );
             }

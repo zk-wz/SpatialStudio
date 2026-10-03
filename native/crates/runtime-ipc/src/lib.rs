@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Mirror of Kotlin `IpcVersion.CURRENT`.
-pub const RUNTIME_IPC_VERSION: u32 = 6;
+pub const RUNTIME_IPC_VERSION: u32 = 7;
 
 /// This crate's version (reported by the JNI version query).
 pub const CRATE_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -92,7 +92,7 @@ impl ErrorCode {
 }
 
 /// Session-control wire messages (line-delimited JSON over the private Unix
-/// socket; fields per `protocol/control-schema/v1.md` §会话控制协议 v6).
+/// socket; fields per `protocol/control-schema/v1.md` §会话控制协议 v7).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum SessionCtl {
@@ -111,6 +111,8 @@ pub enum SessionCtl {
         uid: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gid: Option<u32>,
+        #[serde(default)]
+        protect_on_disconnect: bool,
     },
     #[serde(rename = "started")]
     Started { v: u32, id: String, pid: u32 },
@@ -123,6 +125,8 @@ pub enum SessionCtl {
         exit_code: Option<i32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signal: Option<i32>,
+        #[serde(default)]
+        tree_exited: bool,
     },
     #[serde(rename = "kill")]
     Kill { v: u32, id: String },
@@ -147,12 +151,13 @@ mod tests {
     #[test]
     fn session_ctl_roundtrip() {
         let msg = SessionCtl::Launch {
-            v: 6,
+            v: 7,
             id: "launch-test".into(),
             argv: vec!["/usr/bin/bash".into(), "-c".into(), "true".into()],
             env: Default::default(),
             uid: Some(1000),
             gid: Some(1000),
+            protect_on_disconnect: false,
         };
         let json = serde_json::to_string(&msg).unwrap();
         let back: SessionCtl = serde_json::from_str(&json).unwrap();
@@ -165,7 +170,7 @@ mod tests {
                 gid,
                 ..
             } => {
-                assert_eq!(v, 6);
+                assert_eq!(v, 7);
                 assert_eq!(id, "launch-test");
                 assert_eq!(argv.len(), 3);
                 assert_eq!(uid, Some(1000));
@@ -178,12 +183,13 @@ mod tests {
     #[test]
     fn launch_identity_optional() {
         let with: SessionCtl = SessionCtl::Launch {
-            v: 6,
+            v: 7,
             id: "l1".into(),
             argv: vec!["/usr/bin/id".into()],
             env: Default::default(),
             uid: Some(1000),
             gid: Some(1000),
+            protect_on_disconnect: false,
         };
         let json = serde_json::to_string(&with).unwrap();
         assert!(json.contains("\"uid\":1000") && json.contains("\"gid\":1000"));
@@ -198,12 +204,13 @@ mod tests {
         ));
 
         let without = SessionCtl::Launch {
-            v: 6,
+            v: 7,
             id: "l2".into(),
             argv: vec!["/usr/bin/id".into()],
             env: Default::default(),
             uid: None,
             gid: None,
+            protect_on_disconnect: false,
         };
         let json = serde_json::to_string(&without).unwrap();
         assert!(!json.contains("uid") && !json.contains("gid"));
@@ -221,11 +228,12 @@ mod tests {
     #[test]
     fn exit_fields_optional() {
         let msg = SessionCtl::Exit {
-            v: 6,
+            v: 7,
             id: "x".into(),
             pid: 7,
             exit_code: Some(0),
             signal: None,
+            tree_exited: false,
         };
     }
 
@@ -243,7 +251,7 @@ mod tests {
         assert_eq!(
             hello,
             SessionCtl::Hello {
-                v: 6,
+                v: 7,
                 pid: 4242,
                 version: "0.2.0".into()
             }
@@ -251,7 +259,7 @@ mod tests {
 
         let ack: SessionCtl =
             serde_json::from_str(include_str!("../../../../protocol/golden/ack.json")).unwrap();
-        assert_eq!(ack, SessionCtl::Ack { v: 6 });
+        assert_eq!(ack, SessionCtl::Ack { v: 7 });
 
         let launch: SessionCtl =
             serde_json::from_str(include_str!("../../../../protocol/golden/launch.json")).unwrap();
@@ -261,12 +269,13 @@ mod tests {
         assert_eq!(
             launch,
             SessionCtl::Launch {
-                v: 6,
+                v: 7,
                 id: "launch-fixture".into(),
                 argv: vec!["/usr/bin/bash".into(), "-c".into(), "echo hi".into()],
                 env: expected_env,
                 uid: Some(1000),
                 gid: Some(1000),
+                protect_on_disconnect: true,
             }
         );
 
@@ -275,7 +284,7 @@ mod tests {
         assert_eq!(
             started,
             SessionCtl::Started {
-                v: 6,
+                v: 7,
                 id: "launch-fixture".into(),
                 pid: 1234
             }
@@ -286,11 +295,12 @@ mod tests {
         assert_eq!(
             exit,
             SessionCtl::Exit {
-                v: 6,
+                v: 7,
                 id: "launch-fixture".into(),
                 pid: 1234,
                 exit_code: Some(0),
-                signal: None
+                signal: None,
+                tree_exited: true,
             }
         );
 
@@ -302,7 +312,7 @@ mod tests {
         assert_eq!(
             event,
             SessionCtl::Event {
-                v: 6,
+                v: 7,
                 level: "info".into(),
                 event: "guest_cmd_launch".into(),
                 fields: expected_fields,
@@ -312,14 +322,14 @@ mod tests {
         let shutdown: SessionCtl =
             serde_json::from_str(include_str!("../../../../protocol/golden/shutdown.json"))
                 .unwrap();
-        assert_eq!(shutdown, SessionCtl::Shutdown { v: 6 });
+        assert_eq!(shutdown, SessionCtl::Shutdown { v: 7 });
 
         let err: SessionCtl =
             serde_json::from_str(include_str!("../../../../protocol/golden/err.json")).unwrap();
         assert_eq!(
             err,
             SessionCtl::Err {
-                v: 6,
+                v: 7,
                 code: 4001,
                 detail: "rootfs absent".into()
             }
@@ -330,7 +340,7 @@ mod tests {
         assert_eq!(
             kill,
             SessionCtl::Kill {
-                v: 6,
+                v: 7,
                 id: "launch-fixture".into()
             }
         );

@@ -25,9 +25,9 @@ class SessionMaintenanceAccessTest {
         access.tryUse()!!.use { access.protectCommand(id) }
         // Timeout/cancellation of the host waiter releases its use, not the remote writer.
         assertNull(access.tryStop())
-        access.commandExited(LaunchId("unrelated"))
+        access.commandExited(LaunchId("unrelated"), treeExited = true)
         assertNull(access.tryStop())
-        access.commandExited(id); access.commandExited(id)
+        access.commandExited(id, treeExited = true); access.commandExited(id, treeExited = true)
         access.tryStop()!!.close()
     }
 
@@ -35,9 +35,9 @@ class SessionMaintenanceAccessTest {
         val access = SessionMaintenanceAccess()
         val first = LaunchId("one"); val second = LaunchId("two")
         access.tryUse()!!.use { access.protectCommand(first); access.protectCommand(second) }
-        access.commandExited(first)
+        access.commandExited(first, treeExited = true)
         assertNull(access.tryStop())
-        access.commandExited(second)
+        access.commandExited(second, treeExited = true)
         access.tryStop()!!.close()
     }
 
@@ -71,9 +71,9 @@ class SessionMaintenanceAccessTest {
         }
         assertNull(access.tryPackageProvision())
         access.tryUse()!!.close()
-        access.commandExited(LaunchId("other"))
+        access.commandExited(LaunchId("other"), treeExited = true)
         assertNull(access.tryPackageProvision())
-        access.commandExited(id)
+        access.commandExited(id, treeExited = true)
         access.tryPackageProvision()!!.close()
     }
 
@@ -124,7 +124,7 @@ class SessionMaintenanceAccessTest {
         assertEquals(SessionMaintenanceSnapshot(1, true, 1, false), access.snapshot.value)
         work.close()
         assertEquals(SessionMaintenanceSnapshot(0, false, 1, false), access.snapshot.value)
-        access.commandExited(LaunchId("unrelated"))
+        access.commandExited(LaunchId("unrelated"), treeExited = true)
         assertEquals(1, access.snapshot.value.pendingProvisionCommands)
         access.sessionExited()
         assertEquals(SessionMaintenanceSnapshot(), access.snapshot.value)
@@ -157,5 +157,18 @@ class SessionMaintenanceAccessTest {
             use?.close(); stop?.close()
             access.tryStop()!!.close()
         }
+    }
+    @Test fun protectedTreeNeedsPositiveCompletionAndUnknownTerminalCannotReleaseIt() {
+        val access = SessionMaintenanceAccess()
+        val id = LaunchId("protected-tree")
+        access.protectCommand(id)
+        assertTrue(access.hasProtectedCommands())
+        assertFalse(access.commandExited(id, treeExited = false))
+        assertNull(access.tryStop()); assertNull(access.tryPackageProvision())
+        assertTrue(access.commandExited(LaunchId("ordinary"), treeExited = false))
+        assertTrue(access.hasProtectedCommands())
+        assertTrue(access.commandExited(id, treeExited = true))
+        assertFalse(access.hasProtectedCommands())
+        access.tryStop()!!.close()
     }
 }

@@ -265,6 +265,17 @@ flowchart LR
 - **FR-019** 安装、卸载和升级先展示不可变事务计划、下载/空间变化、依赖/冲突和运行时影响，经用户确认后提交；包签名不得关闭。
 - **FR-020** 遵守 Arch 不支持 partial upgrade 的约束：刷新仓库后必须完成完整升级链；失败进入可见恢复状态并阻止继续叠加事务。**AUR/任意 PKGBUILD 不属于商店**；终端可提供 yay，发现视图不得出现 AUR 卡片。
 
+供给维护恢复前置（2026-10-03，Phase 6.2 §R）：审计时控制连接失联会触发 Host 强杀，
+guest-init EOF 也会杀直接子进程，Host 维护计数不能保护写入。后续 §S 已同步实现 v7
+供给保护意图、Host 失联保留与 guest 排空；未知结果不自动重发或标成功，
+使用私有 subreaper 的明确子树回执解除单命令保护，ARM 会话退出边界仍未证；
+keyring/GPU rev-8 以结构化 GPG 命令模式管理 agent，监管者同时保留原命令状态；
+宿主 PRoot 与最终模拟器 APK 回归已证，不能以子树正常退出代替供给成功，也不能
+继承旧 ARM GPU 证据。§T 已在异常监管者的全会话后代明确排空后自然结束会话，
+不补成功或杀普通应用；仍有常驻进程时保留保护。Host 取消/实际 socket 写失败
+集成证据优先于扩张恢复 UI。独立
+模拟器进程实验不替代 ARM PRoot/实际包事务 Gate，也不承诺抵抗 Android 强停。
+
 ### 6.4 Linux 与 Wayland 窗口
 
 - **FR-021** 每个 `xdg_toplevel` 有稳定 `windowId`、`appId`、`launchId`、可选 `parentId`。

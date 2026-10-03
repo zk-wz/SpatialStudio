@@ -6,5 +6,5 @@ package com.zkwz.spatialstudio.runtime.api
  * Bump on any ID format, error-code, or wire-field change.
  */
 object IpcVersion {
-    const val CURRENT = 6
+    const val CURRENT = 7
 }

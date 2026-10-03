@@ -46,7 +46,13 @@ internal class SessionMaintenanceAccess {
         publish()
     }
 
-    @Synchronized fun commandExited(id: LaunchId) { commands.remove(id); publish() }
+    @Synchronized fun commandExited(id: LaunchId, treeExited: Boolean): Boolean {
+        if (id in commands && !treeExited) return false
+        commands.remove(id); publish()
+        return true
+    }
+
+    @Synchronized fun hasProtectedCommands(): Boolean = commands.isNotEmpty()
     @Synchronized fun sessionExited() { commands.clear(); publish() }
 
     @Synchronized fun tryStop(): AutoCloseable? {

@@ -1,6 +1,6 @@
 //! Wire protocol for the session control socket (line-delimited JSON).
 //!
-//! Contract single source: `protocol/control-schema/v1.md` §会话控制协议 v6.
+//! Contract single source: `protocol/control-schema/v1.md` §会话控制协议 v7.
 //! This module is self-contained (guest-init targets musl, not Android);
 //! field names/values MUST stay identical to the Kotlin `SessionCtlCodec` and
 //! the Rust `runtime-ipc::SessionCtl` mirror.
@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 pub const MAX_LINE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,6 +30,8 @@ pub enum Message {
         uid: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         gid: Option<u32>,
+        #[serde(default)]
+        protect_on_disconnect: bool,
     },
     #[serde(rename = "started")]
     Started { v: u32, id: String, pid: u32 },
@@ -42,6 +44,8 @@ pub enum Message {
         exit_code: Option<i32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         signal: Option<i32>,
+        #[serde(default)]
+        tree_exited: bool,
     },
     #[serde(rename = "event")]
     Event {
@@ -100,39 +104,42 @@ mod tests {
     fn roundtrip_all_variants() {
         let msgs = vec![
             Message::Hello {
-                v: 6,
+                v: 7,
                 pid: 42,
                 version: "0.1.0".into(),
             },
-            Message::Ack { v: 6 },
+            Message::Ack { v: 7 },
             Message::Launch {
-                v: 6,
+                v: 7,
                 id: "launch-1".into(),
                 argv: vec!["/usr/bin/true".into()],
                 env: BTreeMap::new(),
                 uid: Some(1000),
                 gid: Some(1000),
+                protect_on_disconnect: false,
             },
             Message::Launch {
-                v: 6,
+                v: 7,
                 id: "launch-2".into(),
                 argv: vec!["/usr/bin/id".into()],
                 env: BTreeMap::new(),
                 uid: None,
                 gid: None,
+                protect_on_disconnect: false,
             },
             Message::Exit {
-                v: 6,
+                v: 7,
                 id: "launch-1".into(),
                 pid: 43,
                 exit_code: Some(0),
                 signal: None,
+                tree_exited: false,
             },
             Message::Kill {
-                v: 6,
+                v: 7,
                 id: "launch-1".into(),
             },
-            Message::Shutdown { v: 6 },
+            Message::Shutdown { v: 7 },
         ];
         for m in msgs {
             let back = decode(&m.encode()).unwrap();
@@ -143,12 +150,13 @@ mod tests {
     #[test]
     fn launch_identity_serialization_roundtrip() {
         let with = Message::Launch {
-            v: 6,
+            v: 7,
             id: "l1".into(),
             argv: vec!["/usr/bin/id".into()],
             env: BTreeMap::new(),
             uid: Some(1000),
             gid: Some(1000),
+            protect_on_disconnect: false,
         };
         let json = with.encode();
         assert!(json.contains("\"uid\":1000") && json.contains("\"gid\":1000"));
@@ -162,12 +170,13 @@ mod tests {
         ));
 
         let without = Message::Launch {
-            v: 6,
+            v: 7,
             id: "l2".into(),
             argv: vec!["/usr/bin/id".into()],
             env: BTreeMap::new(),
             uid: None,
             gid: None,
+            protect_on_disconnect: false,
         };
         let json = without.encode();
         assert!(!json.contains("uid") && !json.contains("gid"));
@@ -214,7 +223,7 @@ mod tests {
         let hello = decode(include_str!("../../../../protocol/golden/hello.json")).unwrap();
         match &hello {
             Message::Hello { v, pid, version } => {
-                assert_eq!(*v, 6);
+                assert_eq!(*v, 7);
                 assert_eq!(*pid, 4242);
                 assert_eq!(version, "0.2.0");
             }
@@ -222,12 +231,12 @@ mod tests {
         }
         // Semantic roundtrip through this crate's encode/decode.
         let back = decode(&hello.encode()).unwrap();
-        assert!(matches!(back, Message::Hello { v: 6, .. }));
+        assert!(matches!(back, Message::Hello { v: 7, .. }));
 
         let err_msg = decode(include_str!("../../../../protocol/golden/err.json")).unwrap();
         match err_msg {
             Message::Err { v, code, detail } => {
-                assert_eq!(v, 6);
+                assert_eq!(v, 7);
                 assert_eq!(code, 4001);
                 assert_eq!(detail, "rootfs absent");
             }
@@ -238,9 +247,39 @@ mod tests {
         assert!(matches!(
             kill,
             Message::Kill {
-                v: 6,
+                v: 7,
                 id,
             } if id == "launch-fixture"
+        ));
+    }
+    #[test]
+    fn protection_flags_are_boolean_and_golden_covers_positive_evidence() {
+        assert!(matches!(
+            decode(include_str!("../../../../protocol/golden/launch.json")).unwrap(),
+            Message::Launch {
+                protect_on_disconnect: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            decode(include_str!("../../../../protocol/golden/exit.json")).unwrap(),
+            Message::Exit {
+                tree_exited: true,
+                ..
+            }
+        ));
+        for bad in ["null", "1", "\"true\""] {
+            let frame = format!(
+                r#"{{"v":7,"type":"launch","id":"l","argv":["true"],"protect_on_disconnect":{bad}}}"#
+            );
+            assert!(decode(&frame).is_err());
+        }
+        assert!(matches!(
+            decode(r#"{"v":7,"type":"exit","id":"l","pid":1}"#).unwrap(),
+            Message::Exit {
+                tree_exited: false,
+                ..
+            }
         ));
     }
 }

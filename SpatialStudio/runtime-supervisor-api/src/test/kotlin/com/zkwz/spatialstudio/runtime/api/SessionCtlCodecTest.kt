@@ -30,7 +30,7 @@ class SessionCtlCodecTest {
     @Test
     fun `launch roundtrip keeps uid and gid`() {
         val msg = SessionCtlMessage.Launch(
-            v = 6,
+            v = 7,
             id = "launch-2",
             argv = listOf("/usr/bin/foot"),
             env = mapOf("TERM" to "foot"),
@@ -44,7 +44,7 @@ class SessionCtlCodecTest {
     @Test
     fun `launch roundtrip without identity keeps null`() {
         val msg = SessionCtlMessage.Launch(
-            v = 6,
+            v = 7,
             id = "launch-3",
             argv = listOf("/usr/bin/id"),
         )
@@ -101,35 +101,36 @@ class SessionCtlCodecTest {
     @Test
     fun `golden fixtures semantic roundtrip`() {
         val hello = SessionCtlCodec.decode(fixture("hello.json"))
-        assertEquals(SessionCtlMessage.Hello(v = 6, pid = 4242, version = "0.2.0"), hello)
+        assertEquals(SessionCtlMessage.Hello(v = 7, pid = 4242, version = "0.2.0"), hello)
 
-        assertEquals(SessionCtlMessage.Ack(v = 6), SessionCtlCodec.decode(fixture("ack.json")))
+        assertEquals(SessionCtlMessage.Ack(v = 7), SessionCtlCodec.decode(fixture("ack.json")))
 
         assertEquals(
             SessionCtlMessage.Launch(
-                v = 6,
+                v = 7,
                 id = "launch-fixture",
                 argv = listOf("/usr/bin/bash", "-c", "echo hi"),
                 env = mapOf("HOME" to "/home/spatialdesktop"),
                 uid = 1000,
                 gid = 1000,
+                protectOnDisconnect = true,
             ),
             SessionCtlCodec.decode(fixture("launch.json")),
         )
 
         assertEquals(
-            SessionCtlMessage.Started(v = 6, id = "launch-fixture", pid = 1234),
+            SessionCtlMessage.Started(v = 7, id = "launch-fixture", pid = 1234),
             SessionCtlCodec.decode(fixture("started.json")),
         )
 
         assertEquals(
-            SessionCtlMessage.Exit(v = 6, id = "launch-fixture", pid = 1234, exitCode = 0, signal = null),
+            SessionCtlMessage.Exit(v = 7, id = "launch-fixture", pid = 1234, exitCode = 0, signal = null, treeExited = true),
             SessionCtlCodec.decode(fixture("exit.json")),
         )
 
         assertEquals(
             SessionCtlMessage.Event(
-                v = 6,
+                v = 7,
                 level = "info",
                 event = "guest_cmd_launch",
                 fields = mapOf("launchId" to "launch-fixture"),
@@ -138,17 +139,17 @@ class SessionCtlCodecTest {
         )
 
         assertEquals(
-            SessionCtlMessage.Shutdown(v = 6),
+            SessionCtlMessage.Shutdown(v = 7),
             SessionCtlCodec.decode(fixture("shutdown.json")),
         )
 
         assertEquals(
-            SessionCtlMessage.Err(v = 6, code = 4001, detail = "rootfs absent"),
+            SessionCtlMessage.Err(v = 7, code = 4001, detail = "rootfs absent"),
             SessionCtlCodec.decode(fixture("err.json")),
         )
 
         assertEquals(
-            SessionCtlMessage.Kill(v = 6, id = "launch-fixture"),
+            SessionCtlMessage.Kill(v = 7, id = "launch-fixture"),
             SessionCtlCodec.decode(fixture("kill.json")),
         )
 
@@ -173,5 +174,17 @@ class SessionCtlCodecTest {
         // with 4011), not a codec parse error.
         val hello = SessionCtlCodec.decode(fixture("stale-hello.json")) as SessionCtlMessage.Hello
         assertEquals(2, hello.v)
+    }
+    @Test fun `protection flags reject non boolean and absent means unproven`() {
+        for (bad in listOf("1", "null", "\"true\"")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                SessionCtlCodec.decode("""{"v":7,"type":"launch","id":"l","argv":["true"],"protect_on_disconnect":$bad}""")
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                SessionCtlCodec.decode("""{"v":7,"type":"exit","id":"l","pid":1,"tree_exited":$bad}""")
+            }
+        }
+        val exit = SessionCtlCodec.decode("""{"v":7,"type":"exit","id":"l","pid":1}""") as SessionCtlMessage.Exit
+        assertEquals(false, exit.treeExited)
     }
 }
