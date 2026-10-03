@@ -15,7 +15,6 @@ WSL/Linux Bash 管线构建；Android Studio 2025.1.x 仅作可选 IDE/PICO 插�
 :package-manager → :runtime-supervisor-api, :diagnostics
 :diagnostics → :runtime-supervisor-api
 :runtime-supervisor-api → （无依赖，纯 Kotlin JVM）
-（`:editor-asset` 模板模块已于 Phase 1 移除：planar 应用不需要 3D 预览资产，且移除了构建对 spatial.tools.dir 的依赖）
 ```
 
 ## 铁律

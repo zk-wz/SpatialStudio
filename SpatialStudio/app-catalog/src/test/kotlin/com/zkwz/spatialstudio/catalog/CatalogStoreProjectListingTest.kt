@@ -9,12 +9,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 
-class CatalogStoreAppStreamTest {
+class CatalogStoreProjectListingTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
     @Test
-    fun `refresh publishes store snapshot and keeps legacy discover nonempty`() {
+    fun `refresh publishes only the injected project candidates`() {
         val env = layout()
         val store = env.store()
         val snap = store.refresh()
@@ -26,15 +26,15 @@ class CatalogStoreAppStreamTest {
         assertTrue(store.store.value.discover.none { it.componentId == "org.blender.Blender" })
         val storeDiscover = store.store.value.discover
         assertEquals(
-            ValidationStatus.VERIFIED,
+            ValidationStatus.UNVERIFIED,
             storeDiscover.single { it.componentId == "org.xfce.mousepad" }.validation,
         )
         assertEquals(
-            ValidationStatus.VERIFIED,
+            ValidationStatus.UNVERIFIED,
             storeDiscover.single { it.componentId == "org.xfce.thunar" }.validation,
         )
         assertEquals(
-            ValidationStatus.VERIFIED,
+            ValidationStatus.UNVERIFIED,
             storeDiscover.single { it.componentId == "org.gimp.GIMP" }.validation,
         )
         assertEquals(
@@ -96,7 +96,7 @@ class CatalogStoreAppStreamTest {
     }
 
     @Test
-    fun `thunar bulk rename and imv without appstream`() {
+    fun `installed desktops remain available outside project listing`() {
         val env = layout()
         File(env.root, "usr/local/bin").mkdirs()
         File(env.root, "usr/bin").mkdirs()
@@ -130,6 +130,21 @@ class CatalogStoreAppStreamTest {
         assertEquals(discover.size, StoreQuery.filter(discover, "  ").size)
     }
 
+    @Test
+    fun `missing project listing does not authorize installed external metadata`() {
+        val env = layout()
+        val store = CatalogStore(
+            rootfsDir = { env.root }, homeDir = { env.home },
+            userConfigFile = { File(tmp.root, "unconfigured.json") },
+        )
+        store.refresh()
+        assertFalse(store.store.value.catalogAvailable)
+        assertTrue(store.store.value.discover.isEmpty())
+        val terminal = store.store.value.installed.single { it.desktopId == "spatialdesktop-terminal.desktop" }
+        assertEquals(StoreAction.OPEN, terminal.action)
+        assertFalse(terminal.installable)
+    }
+
     private fun layout(): Env {
         val root = tmp.newFolder("rootfs")
         File(root, "usr/bin").mkdirs()
@@ -146,7 +161,13 @@ class CatalogStoreAppStreamTest {
         fun store() = CatalogStore(
             rootfsDir = { root },
             homeDir = { home },
-            userConfigFile = { File(tmp.root, "user-appstream.json") },
+            userConfigFile = { File(tmp.root, "user-project.json") },
+            projectListing = {
+                val components = AppStreamParser.parseDirectory(File(root, "usr/share/swcatalog/xml")).components
+                ProjectListing(components.filter { it.componentId in setOf(
+                    "org.xfce.mousepad", "org.xfce.thunar", "org.gimp.GIMP", "io.mpv.mpv", "foot.desktop",
+                ) }, null, "test-release")
+            },
         )
     }
 

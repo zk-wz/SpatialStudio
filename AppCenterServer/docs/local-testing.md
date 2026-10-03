@@ -30,7 +30,7 @@ python3 AppCenterServer/scripts/service.py start --role catalog
 
 ## 构建/发布
 
-本轮直接复用先前141包已验签快照，构建完整依赖ZIP并签署新的直链目录：
+使用 141 包已验签输入快照，构建完整依赖ZIP并签署新的直链目录：
 
 ```bash
 python3 AppCenterServer/scripts/publish-links.py \
@@ -46,15 +46,15 @@ python3 AppCenterServer/scripts/publish-links.py \
 仓库忽略路径）；它先验证官方包/DB，再调用相同ZIP/直链发布逻辑。原包不需要从源码重编。
 发布工具需要本地构建存储，目录服务部署只需要catalog.json/catalog.sig和公开目录公钥。
 
-## 下载/安装与迁移
+## 下载与安装
 
 当前目录约78KiB，ZIP为506616167字节（约483MiB），含完整升级/共享依赖/141包，
 不是Mousepad本体大小。服务返回artifact.url/size/hash，客户端直连该HTTPS URL，支持
 Range续传、缓存复核、完整ZIP验hash及严格成员展开，再由libalpm完整计划/签名提交。
 下载预取仍在确认计划前；精细进度/取消、空间准入/故障矩阵仍开放。
 
-从旧schema/release迁移后，若已启动旧包服务，运行中换源会被拒绝。请先重启应用/会话
-（不卸载APK、不清rootfs/home），再安装。旧已装应用可离线列举/卸载；内置终端直接打开。
+切换 release 前须关闭当前会话，包服务运行时禁止修改其来源。重启应用即可重新配置，
+无需卸载或清除 rootfs/home。已安装应用可离线列举和卸载，内置终端直接打开。
 卸载软件前关闭其所有窗口；卸载不会主动删除home文档。
 
 ```bash
@@ -66,10 +66,10 @@ scripts/test-package-transactions-linux.sh
 python3 scripts/appcenter_device_gate.py
 ```
 
-本轮Debug安装没有数据重置。Release没有本地testing配置/开发CA，仍由用户按正式签名
+Release没有本地testing配置/开发CA，仍由用户按正式签名
 规则验证；正式构建、签名冲突清数据、静态smoke和未覆盖项见 [报告](../../docs/research/appcenter-direct-links-validation-20261004.md)。
 
-## 测试与旧服务停用
+## 测试
 
 ```bash
 python3 -m unittest discover -s AppCenterServer/tests -v
@@ -79,6 +79,3 @@ python3 scripts/test_project_config.py
 16项真实发布/HTTP/HTTPS测试和11项配置校验通过；客户端测试覆盖跨进程直连、TLS拒绝、
 续传/缓存修复、HTTPS重定向/降级拒绝、危险ZIP与签名/兼容/重放拒绝。真机完整安装管理
 循环及基础smoke通过；流量观测证明目录未承载ZIP，不代表真实GitCode/CDN已验证。
-
-旧ArtifactStore配置/证书、本地developer-key/签发副本/known_hosts/相关锁与缓存已删除，
-旧入口禁用。[远端停用未确认及控制台命令](../../ArtifactStore/docs/retirement.md)。

@@ -15,17 +15,17 @@ export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 
 拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
 
-## 首次安装测试软件
+## 安装项目候选
 
-APK 的初始 Linux 软件集只包含 foot、开发工具与基础运行时。
-
-当真机 app 首次部署或 data/rootfs 被重置后，必须明确执行一次测试软件部署。
-
-安装到已连接设备的 Debug APK 持久 Linux rootfs（仅需首次部署时执行）：
+终端由 APK 离线提供。当前目录发布 Mousepad 0.7.0-1 testing 候选：
 
 ```bash
 ./scripts/provision-test-apps-linux.sh device
 ```
+
+该入口经本地签名目录和 HTTPS 直链安装，不批量安装其它应用。
+下方其它软件命令只适用于已经安装对应软件的开发环境；逐款发布/审核进度见
+[Phase 6.3 TODO](docs/progress/phases/phase-6.3.md)，不能据启动命令存在推断可下载安装。
 
 ## SpatialStudio
 
@@ -102,7 +102,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash "$FILE_PATH"
 ```
 
-PNG 导入、画笔修改、XCF 保存及关闭后重开已在 Debug 真机验证。未安装 Ghostscript、CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、JavaScript 脚本、增强打印和远程 URI 不在当前承诺范围。
+GIMP 3.2.4 的 PNG/画笔/XCF 在明确版本的 Debug 样本验证通过；当前发布版本完整审核待完成。未安装 Ghostscript、CFITSIO、GJS、Gutenprint、GVfs 等可选依赖，因此 PostScript/FITS、JavaScript 脚本、增强打印和远程 URI 不在当前承诺范围。
 
 ## Thunar 文件管理器
 
@@ -137,7 +137,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad "$FILE_PATH"
 ```
 
-未安装可选 `gspell` 插件，因此不承诺拼写检查；UTF-8 中英文打开、编辑和保存已在 Debug 真机验证。
+未安装可选 `gspell` 插件，因此不承诺拼写检查；当前候选的 UTF-8 编辑保存需用户验收。
 
 ## LibreOffice
 

@@ -1,20 +1,18 @@
 # SpatialDesktop 功能路线图
 
-> 规划版本：2026-10-04 直链重构版；目标：PICO Swan / Android 16 API 36 / arm64-only。
+> 规划版本：2026-10-04 功能规划；目标：PICO Swan / Android 16 API 36 / arm64-only。
 > 当前已知目标固件：PICO OS 6.2.0；工程冻结 SDK 版本由项目版本清单管理。
 > 唯一 Android 工程：`SpatialStudio/`；独立分发项目：`AppCenterServer/`。
 
 ## 1. 本轮决策与任务入口
 
-本路线图重构全部阶段任务和旧应用中心规划，先让功能可靠可用，再逐款提供审核应用。
-删除旧 AppStream 全量商店、界面信息架构、图标/搜索/卡片/设置/环绕编辑器规划；已有代码
-保留作为实现基础，不因为改计划就删除现有入口。本文不设计应用中心 UI。
+优先完成可靠的安装管理、运行、输入和恢复，再逐款提供经过审核的应用。
+本文只定义功能和验证范围。
 
 - 客户端阶段唯一 TODO：[phases/](phases/)，条目有稳定 ID、状态、依赖、验收、日期附注与证据。
 - 服务器独立设计：[AppCenterServer/docs/plan.md](../../AppCenterServer/docs/plan.md)。
 - 服务器唯一 TODO：[AppCenterServer/docs/TODO.md](../../AppCenterServer/docs/TODO.md)。
 - 当前工作与下一项：[progress.md](progress.md)；维护格式：[todo-format.md](todo-format.md)。
-- 旧编号迁移与未完成边界：[plan-migration-20261003.md](plan-migration-20261003.md)。
 
 ## 2. 产品与首个功能闭环
 
@@ -26,7 +24,7 @@
 Python HTTPS文件夹提供；正式计划以GitCode公开附件为文件宿主。客户端直接请求链接，
 目录服务器不保存、代理或转发包。当前不部署/测试轻量服务器。
 
-首个新来源闭环：取得可信目录→选择Mousepad固定版本→直接下载完整依赖ZIP→验hash并
+首款应用闭环：取得可信目录→选择Mousepad固定版本→直接下载完整依赖ZIP→验hash并
 有界展开为固定guest file仓库→libalpm求解完整升级/依赖→确认/验签提交→按APK本地策略
 启动→编辑保存→正常关闭→卸载。testing用于显式Debug审核，stable才可普通/Release供给。
 终端是APK内置离线应用，不进入下载安装目录，foot/terminfo受保护；额外应用逐款审核。
@@ -34,10 +32,9 @@ Python HTTPS文件夹提供；正式计划以GitCode公开附件为文件宿主�
 2026-10-04直链切片已实现schema v2签署URL/size/hash，141包完整ZIP约483MiB。
 两个USB reverse让真机分别访问目录HTTP与文件HTTPS；本地CA仅Debug回环域受信，
 guest只读已校验file缓存。首次包流量506616167字节全部由文件进程提供，目录158088字节。
-旧native包服务驻留时换源被保护拒绝，重启Debug后新release完整安装/列举/离线卸载/
-缓存重装通过，没有清rootfs/home。预取仍在确认前，下载取消/空间准入/完整中断恢复开放。
+切换 release 须重启当前会话。正常安装管理通过；预取仍在确认前，下载取消/空间准入/完整中断恢复开放。
 真实GitCodeURL未提供，公网/CDN/LAN未验证；本轮未重验输入保存/头显，不提升candidate。
-详见[直链重构证据](../research/appcenter-direct-links-validation-20261004.md)。
+详见[应用中心验证](../research/appcenter-direct-links-validation-20261004.md)。
 
 功能 MVP 包含受控安装/卸载/更新、本地策略启动、多个真实窗口、保存/文件访问、键鼠/IME、
 剪贴板/音频与会话恢复。目录只正式提供本项目审核的版本；包库不作为全部 GUI 应用列表。
@@ -49,8 +46,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 
 ## 3. 已完成底座与真实限制
 
-事实权威：[真机验证索引](../research/device-validation.md) 和对应分册。规划重构不补造
-通过记录，也不抹除历史失败；旧软件版本的证据不继承给新的滚动版本或服务器来源。
+事实权威：[真机验证索引](../research/device-validation.md) 和对应分册。各通过结论只适用于已验证的版本、固件和范围；新版本及新来源须实际验收。
 
 |范围|已验证|尚未证明或限制|
 |---|---|---|
@@ -58,9 +54,9 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |Phase 4|G3-A Vulkan 与 G3-B Zink 正确性在 L1 通过；Mesa 26.2.2 已有 Debug 回归|G4=L2 在该设备固件链路闭死，不能包装零拷贝；60fps 性能未闭合|
 |Phase 5|G5 Debug 多窗口/父子/popup/关闭基线完成|Release、干净多窗性能与最终头显仍有待验项|
 |现有包管理|libalpm helper/IPC v5 分页、事务保护与大量主机回归已实现|新固定来源正常事务及ARM7002/7003已证；写入中断、重启持久化与完整恢复未闭合|
-|现有应用|若干历史版本编辑/保存/窗口测试已证|本轮来源和版本未审，22 款新 TODO 不自动标绿|
-|运行时维护|lease、v7 供给保护、子树回执、rev-8 配方有主机/宿主/历史模拟器证据|真实ARM正常rev8供给已证；原始keyring再升级、异常监管者/保存退出尚未证|
-|最新设备安装|最新Debug直链版已装，基础smoke通过，本轮未清数据；此前换签重置事实保留|此前原home/额外软件未恢复；完整矩阵和手动反馈待验|
+|现有应用|明确版本的编辑/保存/窗口测试已证|当前供给版本的完整审核待完成|
+|运行时维护|lease、v7 供给保护、子树回执、rev-8 配方有主机/宿主验证|真实ARM正常rev8供给已证；原始keyring再升级、异常监管者/保存退出尚未证|
+|最新设备安装|最新Debug直链版已装，基础smoke通过，本轮未清数据；数据保留|完整矩阵和手动反馈待验|
 |新分发服务器|只发签名直链的本地目录与独立HTTPS文件服务、141包ZIP及Debug真机安装管理|真实GitCode、stable、完整审核/切版/元数据恢复和生产部署未完成|
 
 ## 4. 架构与不可退回的约定
@@ -119,7 +115,7 @@ appId/desktopId/包身份/版本范围、runtime/backend 后选择策略。未�
 策略允许范围内的已审应用版本可只更新服务器目录。
 
 已有 curated overrides/GuestProvisioner/GuestAppLauncher 是承载基础；首轮已经固定Mousepad
-身份/版本/profile握手，完整多应用注册迁移仍开放。不是把 app 名 if/else 散落在界面/compositor，也不删除既有结构化 `.desktop` 解析。
+身份/版本/profile握手，完整多应用注册仍开放。不是把 app 名 if/else 散落在界面/compositor，也不删除既有结构化 `.desktop` 解析。
 发现用户手动程序可以沿现有未审路径，但不能借其入口绕过正式供给身份验证。
 
 ### 5.3 安全与来源依据
@@ -133,15 +129,15 @@ AppImage/Flatpak 不作为首版主线；具体高价值应用需要时另做兼
 
 |阶段|主题|状态/退出重点|唯一 TODO|
 |---|---|---|---|
-|1|工程/日志|历史基线完成，保留而不返工|[Phase 1](phases/phase-1.md)|
-|2|PRoot/rootfs|历史基线完成，新恢复另列|[Phase 2](phases/phase-2.md)|
-|3|Wayland/Surface|历史正确性完成|[Phase 3](phases/phase-3.md)|
+|1|工程/日志|底座完成，新增功能按后续阶段执行|[Phase 1](phases/phase-1.md)|
+|2|PRoot/rootfs|底座完成，恢复扩展单独验收|[Phase 2](phases/phase-2.md)|
+|3|Wayland/Surface|出图正确性完成|[Phase 3](phases/phase-3.md)|
 |4|GPU/L1|G3 正确性完成，L2 阻断保留|[Phase 4](phases/phase-4.md)|
 |5|统一多窗口|G5 Debug 基线完成|[Phase 5](phases/phase-5.md)|
 |6|应用可用底座|输入/音频/窗口/当前 Debug 回归与通用性能仍开放|[Phase 6](phases/phase-6.md)|
 |6.1|固定来源包管理/启动|签名目录、完整计划、恢复、profile、首款服务闭环|[Phase 6.1](phases/phase-6.1.md)|
-|6.2|维护/退出/恢复|ARM 供给保护、正常保存关闭、安全停止、home 迁移|[Phase 6.2](phases/phase-6.2.md)|
-|6.3|逐款应用供给|22 款独立 TODO，先 P0/P1，再 P2；历史版本只附注|[Phase 6.3](phases/phase-6.3.md)|
+|6.2|维护/退出/恢复|ARM 供给保护、正常保存关闭、安全停止、home 保留恢复|[Phase 6.2](phases/phase-6.2.md)|
+|6.3|逐款应用供给|22 款独立 TODO，先 P0/P1，再 P2；各版本独立验收|[Phase 6.3](phases/phase-6.3.md)|
 |7|可选 XWayland|高价值具体应用驱动，G6 才能称通过|[Phase 7](phases/phase-7.md)|
 |8|发布/升级/供应链|正式签名、版本、许可证/源码、恢复、用户 Release 反馈|[Phase 8](phases/phase-8.md)|
 |9|性能/长稳/持续应用|真实共存/热/输入/下载与发布验收，延期布局能力保留未证|[Phase 9](phases/phase-9.md)|
@@ -163,7 +159,7 @@ Phase 6.3 首款应用用于 P6.1 首款 Gate，故先完成对应底层 P6.1-00
 |G2|Wayland/shm 产品出图正确性基线通过|
 |G3-A/G3-B|Vulkan 与 Zink 路径正确性在 L1 通过；连续性能 Gate 单独开放|
 |G4|目标链路 L2 闭死，维持 L1，不能标 L2 通过|
-|G5|历史 Debug 多窗口基线通过；最终版本回归/Release 按实际证据|
+|G5|Debug 多窗口基线通过；最终版本回归/Release 按实际证据|
 |G6|可选 XWayland，尚未通过，不阻塞 Wayland-only MVP|
 |新来源 Gate|P6.1-009 + SRV-A3，真实固定来源安装/使用/卸载与故障矩阵|
 |应用审核 Gate|Phase 6.3 每个具体版本的功能+共同契约；不以安装成功顶替|
@@ -173,22 +169,12 @@ Phase 6.3 首款应用用于 P6.1 首款 Gate，故先完成对应底层 P6.1-00
 真机兼容。Agent 日常使用 Debug，用户测试正式 Release。只做静态 dumpsys 的 Release
 smoke 不能证明空间光学画面、真实输入、音画同步或文档保存，交接需提供命令和人工项。
 
-当前用户在真机手动测试，禁止操作模拟器；没有新的测试要求时不自主恢复设备任务。
-本轮用户已授权Debug真机安装联调，交付后等待手动反馈；Release继续按用户分工执行。
+设备 Gate 仅使用配置选定的 Debug 真机；用户手动反馈决定后续应用功能验收。Release 由用户执行。
 
 ## 8. 官方资料与需进一步实证的边界
 
 2026-10-03 通过官方中文 [llms.txt](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)
 确认语料覆盖 PICO OS 6.1，按需读取
 [WindowContainer 生命周期与状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)。
-该资料约束生命周期与可见/焦点概念，不能证明当前 OS 6.2.0 真机回调或环绕承载能力；本轮
-不升级 SDK、不新增 PICO 接口。空间布局若恢复优先级，另行做同版本资料核对与最小真机
-实验，不沿旧 W0 愿望推进。
-
-用户因按量带宽费用取消轻量服务器存包/开发者密钥暂存分支。ArtifactStore历史验证保留，
-本地凭据/配置/证书已删除、入口禁用；SSH被远端关闭，停服/撤销尚未确认，见
-[停用记录](../../ArtifactStore/docs/retirement.md)。本地分发和初始化不再依赖ART-S2；
-后续A4只规划元数据保留/失效链接/撤回恢复，远端目录部署延期到用户另行要求。
-目录进程无需包目录即可部署；本机URL/端口/TLS材料统一validated配置，例子随Git。
-本地直链切片与真机正常安装管理通过，不关闭A0～A5；实际GitCode匿名下载/重定向/
-失效链接、完整生产审核和客户端磁盘峰值仍需实证。
+该资料定义生命周期与可见/焦点概念，不替代当前 OS 6.2.0 的设备证据。
+新增空间接口时必须核对匹配版本官方资料并执行最小真机验证。

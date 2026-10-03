@@ -14,9 +14,6 @@
 卸载。当前首款额外安装应用是Mousepad testing候选，图片查看器等按Phase6.3逐款接入。
 不设计应用中心UI、账户、支付、消息推送或云编译。
 
-此前轻量服务器上的ArtifactStore暂存链路已取消，不再作为初始化或协作的前置；本地
-凭据/远端配置/证书已删除，入口禁用。历史证据保留在 [停用记录](../../ArtifactStore/docs/retirement.md)。
-远端SSH两次被服务器关闭，尚未确认旧服务已停止；当前所有应用测试不访问该服务器。
 
 ## 2. 三方责任
 
@@ -80,7 +77,7 @@ HTTP降级、账号URL和目录origin承载安装包，不携带开发者认证/
 ```text
 downloads/appcenter/catalog/releases/<id>/  # 仅catalog.json/catalog.sig，目录服务data_dir
 downloads/appcenter/packages/<id>.zip       # 独立本地HTTPS文件夹，大文件不入Git
-downloads/appcenter/snapshots/              # 离线构建/历史快照，不是目录服务数据
+downloads/appcenter/snapshots/              # 离线构建输入快照，不是目录服务数据
 tmp/appcenter-files/                       # 本地TLS/进程日志；private下私钥不入Git
 ```
 
@@ -101,8 +98,7 @@ Release不继承该证书。guest只用已验证file缓存，不需要把Host的
 核对真实URL/size/hash/可匿名下载→签署目录→原子发布新元数据。改URL/版本都生成新
 签名发布，不覆盖旧release。目录服务仅持公钥，不保存发布私钥或文件宿主上传凭据。
 
-**删除旧33GB服务器存包、blob去重、包GC、staging容量与远端包服务部署设计。** 本地
-磁盘用于构建/ZIP/客户端缓存，仍应检查实际峰值；不将它伪装为服务器存储预算。服务器
+开发机磁盘用于构建、ZIP 和缓存，应检查实际峰值。目录服务器
 只保留小元数据/日志，限并发与请求预算；包下载失败不会回退代理下载。
 
 保留旧签名目录和可用外部链接可帮助重装，但不承诺文件宿主永远保留附件或设备原子
@@ -113,9 +109,9 @@ Release不继承该证书。guest只用已验证file缓存，不需要把Host的
 
 A0协议/真实依赖→A1离线制品与签名直链发布→A2目录API+独立本地HTTPS+真机直连→
 A3首款功能/实际GitCode链接与错误矩阵→A4元数据日常恢复/用户另行安排的远端目录部署→
-A5逐款供给。取消任务保留ID与历史附注，新任务使用新ID，不沿用旧存包Gate的绿标。
+A5逐款供给。任务状态只在 TODO 维护；完成须满足对应验收。
 
-本地重构与正常真机安装管理已通过，首款仍为candidate。输入保存/头显、stable、完整
+本地服务与真机安装管理已通过，首款仍为candidate。输入保存/头显、stable、完整
 故障与真实GitCode直链未闭合，不能标整个阶段/应用审核完成。当前不部署或测试轻量服务器。
 
 ## 9. 官方依据与未证明
@@ -128,4 +124,4 @@ A5逐款供给。取消任务保留ID与历史附注，新任务使用新ID，�
 [Android域级网络信任](https://developer.android.com/privacy-and-security/security-config) 为本地实现依据。
 包管理仍按 [pacman.conf](https://man.archlinux.org/man/pacman.conf.5.en) 与
 [repo-add](https://man.archlinux.org/man/repo-add.8.en) 保持上游签名。实际本轮结果见
-[直链重构真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)。
+[应用中心真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)。

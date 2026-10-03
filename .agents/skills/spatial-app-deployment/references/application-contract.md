@@ -14,8 +14,8 @@ rootless XWayland、Android Host 原生能力，还是仅测试/诊断软件，�
 |隔离|测试专用包、shim、probe 和文件不进入默认产品资产；产品 wrapper 必须可审查、可限定、可回退。|
 |供应链|随 APK 的二进制/源码固定版本、来源、hash 和许可证；动态安装由受控 PackageService 处理。|
 
-一次性 `provision-test-apps-linux.sh` 证明的是测试环境可复现，不自动获得精选目录或产品
-rootfs 资格。AUR/yay 仍属于高级终端边界，不进入普通用户商店。
+真机软件通过签名目录的HTTPS直链获取完整依赖集合，由PackageService安装。应用审核
+绑定具体release/runtime/profile；本地GUI测试供给只用于开发对照。AUR/yay属于高级终端边界。
 
 ## 2. 发现与启动
 

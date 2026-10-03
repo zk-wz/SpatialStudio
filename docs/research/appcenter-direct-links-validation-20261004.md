@@ -3,28 +3,22 @@
 > 日期：2026-10-04；环境：PICO Swan、PICO OS 6.2.0、Android 16/API 36、arm64-only。
 > 范围：显式Debug testing的下载/安装管理功能切片；没有操作模拟器或安装Release。
 
-## 问题、停止线与依据
+## 验证范围与依据
 
-用户取消按量计费的轻量服务器存包模式。需要证明目录进程不存/传包，实际Android客户端
-取得签名HTTPS直链后，从独立本地Python文件进程下载完整依赖，安全验签/展开并继续
-libalpm安装/列举/卸载。终端维持APK内置离线供给，不能因分发重构变成下载应用。
-达到正常闭环和针对TLS/ZIP/签名的主机拒绝夹具后停止，不扩展GitCode上传/账号、UI或
-新的应用专用窗口路径。真实GitCodeURL尚未提供，本地通过不能证明公网链路。
-
-原应用/包准入与失败修复见[首款真机记录](appcenter-first-device-validation-20261004.md)。
-技术依据及官方链接见[服务设计§9](../../AppCenterServer/docs/plan.md#9-官方依据与未证明)：
-核对GitCode发行版附件接口、Python TLS/ZIP、Android域级网络信任；不从接口存在推断
-具体附件匿名权限、Range、CDN或永久有效。当前包仍是官方Arch Linux ARM预编译包，
-没有在服务器/头显重新编译；Mousepad为GPL-2.0-or-later候选，完整发布许可证审核未完成。
+验证目录进程只发签名元数据，实际 Android 客户端直连独立本地 Python HTTPS 文件服务，
+下载完整依赖、验签/有界展开并通过 libalpm 安装、列举和卸载。终端始终内置离线。
+技术依据见 [服务设计](../../AppCenterServer/docs/plan.md#9-官方依据与未证明)。
+应用包来自官方 Arch Linux ARM 预编译包，Mousepad 为 GPL-2.0-or-later 候选。
+当前 APK 和供给版本的完整应用功能/许可证审核未完成。
 
 ## 版本与供给布局
 
-|项目|本轮值|
+|项目|当前值|
 |---|---|
-|APK|Debug 1.0/code 1、targetSdk 36、arm64；SHA-256 `f3967b63507864a63fd8c9afae8b513b50f7baa7b22e0c3680766b974b89d726`|
+|APK|Debug 1.0/code 1、targetSdk 36、arm64；SHA-256 `37ea86e24834db4d95211371ed1fe75793744e90b2f2d97de7b460a4d9b9489b`|
 |基础环境|rootfs/overlay 20260815；runtime `arch-arm-20260815-overlay-v1`|
 |候选应用|Mousepad 0.7.0-1；本地 `mousepad-wayland-v1` profile；仍为candidate|
-|新发布|`mousepad-links-20261004`，schema v2；来自既有 `mousepad-20261004` 已验签快照|
+|发布|`mousepad-links-20261004`，schema v2；输入快照 `mousepad-20261004`|
 |目录|78660字节；SHA-256 `70e822f91e9c51f2f5b5cc98ac18c7ce4e845e5845f087e626d9325cd41aba8d`|
 |ZIP|506616167字节，约483MiB；SHA-256 `42ecd406d586e72d5660320244e6c573be12120261e785f3a1f4f96704e790f8`|
 |ZIP内容|141包、141分离签名、仓库DB/签名，284个扁平成员；不是Mousepad本体大小|
@@ -41,52 +35,47 @@ libalpm安装/列举/卸载。终端维持APK内置离线供给，不能因分�
 再按签名表有界展开；guest仅使用已校验file仓库，继续验官方包和项目DB OpenPGP签名。
 不通过文件宿主增加新的目录信任根，不接受远端argv/shell。
 
-## 失败、排查与处理
+## 当前运行约束
 
-首次验证先离线卸载已装旧Mousepad，启动了旧native包服务；随后新v2 ZIP直接下载、
-size/hash及成员校验均通过，但准备新来源时被GuestProvisioner拒绝。排查发现旧包服务
-仍持旧release配置，不能在它驻留时直接改pacman来源。该次安装没有提交，不能记为成功。
+运行中的 native PackageService 持有固定 release 配置，换源必须先重启应用/会话，
+不能修改其配置后继续提交。保护拒绝有真机验证，重启后安装管理循环通过；无需卸载
+APK 或清 rootfs/home。运行中切版、写事务失联及一般恢复矩阵仍待完成。
 
-保留换源保护：存在跟踪的旧包服务时拒绝混用配置；在Debug应用/会话重启、旧服务退出后，
-才能先配置新固定源再启动native服务。本轮同签名Debug重装触发应用重启，随后新来源
-安装/离线卸载/缓存重装全部通过；没有卸载APK或清除设置/rootfs/home。运行中安全切版、
-写事务失联和一般恢复仍未实现完整矩阵，当前升级本地来源需先重启应用/会话。
-
-主机恶意ZIP夹具曾复用同一目录序列却改变签名内容，先被重放保护拒绝，未到展开断言。
-修正夹具为各自新序列后，未知/穿越/缺成员等真实展开拒绝测试通过；未放松产品防重放。
+PackageService 以受控 `gpg-agent --daemon` 启动，固定 argv 核对活跃实例，避免后台
+GPG 继承输出管道阻塞 EOF。受管 ELF 通过临时文件/fsync/原子 rename 更新，禁止截断
+运行 inode；兼容 shim 只作用于受管路径。ARM 正常 GPG/GPU 准备及 rev-8 marker 已通过，
+原始 keyring 再升级、异常子树与失联矩阵尚未闭合。
 
 ## 已验证
 
-首次真实ZIP下载的进程应用层发送字节计数（不含TCP/TLS开销）：
+完整 ZIP 下载采样的进程应用层发送字节计数（不含TCP/TLS开销）：
 
 |进程|发送字节|含义|
 |---|---:|---|
 |catalog|158088|两个目录及签名请求，小元数据|
 |local-files|506616167|完整ZIP全部由独立HTTPS文件宿主发送|
 
-此轮下载成功但换源准备被上述保护拒绝；重启后的完整循环复用了已验ZIP。两个事实分别
-记录，不能将第一次字节观测包装为安装提交成功。目录进程没有包/ZIP/代理路由，主机测试
-也证明无需文件目录即可运行。没有向旧轻量服务器上传/下载应用包。
+该统计只证明 ZIP 下载路径，安装提交由实际事务结果单独验证；目录进程不承载 ZIP。
 
-最终实际StoreController循环：Mousepad未安装→准备/确认安装成功→实际已安装索引→
+签名 schema v2/PackageService v5 安装管理基线：Mousepad未安装→准备/确认安装成功→实际已安装索引→
 停止两个本地进程→离线准备/确认卸载成功→恢复服务→缓存复核/重装成功。最终Mousepad
 已安装、包DB版本0.7.0-1，实际来源绑定新release；终端一直installed=true且installable=false。
-没有保留本轮新启动的Mousepad窗口，输入保存/窗口视觉由后续用户手测。
+应用窗口、输入与保存由用户手动验收。
 
-同版Debug真机事务探针：过期generation/planHash返回7003、AwaitingConfirmation安全
-取消、原tx终态可查询、外部pacman锁返回7002全部通过。基础Debug smoke 16.5秒通过，
+PackageService v5 真机事务基线：过期generation/planHash返回7003、AwaitingConfirmation安全
+取消、原tx终态可查询、外部pacman锁返回7002全部通过。当前 APK 的基础 Debug smoke 16.2 秒通过，
 rootfs READY、离线资产/arm64/targetSdk/Debug probe正确；未传`--full`，未跑G3/G5矩阵。
 没有以基础smoke继承GPU、多窗口或应用功能审核。
 
-主机验证：16项真实发布/HTTP/HTTPS测试、11项配置测试通过；Gradle assembleDebug、
-package-manager/runtime-supervisor/app单测和模块边界检查通过。客户端夹具覆盖两个
+主机验证：16 项真实发布/HTTP/HTTPS 测试、11 项配置测试和 TODO 检查器 10 项测试通过。
+客户端夹具覆盖两个
 独立服务、TLS错误CA拒绝、Range续传、缓存成员修复、HTTPS重定向及HTTP降级拒绝、
 危险/缺失ZIP成员、目录签名/runtime/profile/重放拒绝；py_compile及Git空白检查通过。
 
-原始结果留在忽略的`tmp/appcenter-links/`：server-tests-final.log、config-tests-final.log、
-gradle-final.log、client-tests-final.log、traffic-first-download.log、device-cycle-final.log、
-device-transactions.log、smoke.log；这里只固化独立结论，不登记设备序列号/私密路径。
-实现提交：`26172c9`（服务拆分），`b7004f2`（客户端直链/有界展开）。
+当前 APK 回归：app-catalog/package-manager/runtime-supervisor/app 单测、模块边界及
+assembleDebug 通过；目录缺失不外部回退、候选状态、真实 desktop 列举有回归覆盖。
+设备 install 模式核对已安装 Mousepad、固定 file 来源、版本与内置终端，保留供手测。
+本次设备只运行上述 install 模式和基础 smoke，未重复完整安装循环/事务故障或 full GPU/window 矩阵，未清数据。原始日志留项目忽略目录。
 
 ## 未证明与后续条目
 
@@ -96,9 +85,8 @@ device-transactions.log、smoke.log；这里只固化独立结论，不登记设
   本地/客户端同时保留ZIP和成员会占额外磁盘，尚无实际低空间准入Gate。
 - 多应用共享依赖、stable准入、生产信任/轮换/撤回、运行中切版、LAN和长稳未闭合。
 - Release未构建/安装/测试；没有将本轮Debug本地CA/目录继承到Release。
-- 本地旧Artifact凭据已删，远端停服/撤销未成功确认，详见[停用记录](../../ArtifactStore/docs/retirement.md)。
 
-## 复现、Release交接与清理
+## 复验与 Release
 
 完整配置/发布/双进程说明见[本地测试](../../AppCenterServer/docs/local-testing.md)。本轮保留
 当前两个本地进程和USB reverse，Mousepad已安装供用户手测；USB/ADB重启后重跑device.py。
@@ -114,8 +102,7 @@ scripts/test-package-transactions-linux.sh
 python3 scripts/appcenter_device_gate.py
 ```
 
-安装管理脚本会实际卸载/重装候选，执行前正常关闭其窗口。本轮没有数据重置，前一轮签名
-换装清过原rootfs/home的历史事实仍在原报告，原个人内容没有因此恢复。
+默认 cycle 会实际卸载/缓存重装候选，需先关闭应用窗口；只安装与核对可用 `--mode install`。
 
 Release仍由用户执行，先准备正式`SpatialStudio/keystore/keystore.properties`：
 
@@ -135,6 +122,4 @@ Debug/Release签名不同需卸载重装；`--allow-data-reset`允许清应用�
 
 本地停止两个进程：`python3 AppCenterServer/scripts/service.py stop`；只管理元数据可加
 `--role catalog`。当前ZIP/快照是保留的测试输入，不提交Git；不删除以免影响用户手测。
-本地开发TLS私钥/目录签名私钥只留忽略的tmp，不是已删除的旧服务器开发者密钥。
-旧`tmp/artifact-service/`、旧Drive缓存及远端配置/公开CA已删、旧入口禁用；停服尚未远端
-执行，控制台只停已知项目unit，不停SSH/其它业务。当前本地方案不依赖该远端恢复。
+本地 TLS 私钥和目录签名私钥只存项目忽略目录，不提交 Git。

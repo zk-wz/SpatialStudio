@@ -10,7 +10,7 @@
       "icon": "org.xfce.mousepad",
       "categories": ["Office", "TextEditor"],
       "backend": "native-wayland",
-      "validation": "verified",
+      "validation": "unverified",
       "execOverride": ["/usr/local/bin/mousepad"]
     },
     {
@@ -22,7 +22,7 @@
       "icon": "org.xfce.thunar",
       "categories": ["System", "FileManager"],
       "backend": "native-wayland",
-      "validation": "verified",
+      "validation": "unverified",
       "execOverride": ["/usr/local/bin/thunar", "/home/spatialdesktop"]
     },
     {
@@ -58,7 +58,7 @@
       "icon": "gimp",
       "categories": ["Graphics", "2DGraphics", "RasterGraphics"],
       "backend": "native-wayland",
-      "validation": "verified",
+      "validation": "unverified",
       "execOverride": ["/usr/local/bin/gimp", "--no-splash"]
     }
   ]

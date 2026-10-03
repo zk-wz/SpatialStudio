@@ -5,8 +5,7 @@
 
 ## 1. 当前结论
 
-项目支持 Ubuntu 与 Arch Linux WSL2 x86_64 两套宿主入口；Ubuntu 20.04/26.04
-已完成完整 Debug 构建，Arch Linux 的验证记录见文末。
+项目支持 Ubuntu 与 Arch Linux WSL2 x86_64 两套宿主入口；Ubuntu 20.04/26.04 和 Arch Linux 的 Debug 构建入口已验证。
 以下组件均使用 Linux 工具链：
 
 - Android command-line tools、SDK Platform 36、Build Tools 35/36、NDK 29；
@@ -154,59 +153,10 @@ NDK 使用 side-by-side 目录，Gradle 中显式固定 `ndkVersion`。官方参
 WSL NAT 访问 Windows 服务不能使用 `127.0.0.1`。ADB server 默认只监听 Windows
 loopback，因此包装器会把不可达的旧 server 重启为 NAT 可达监听，然后由
 Linux adb 以配置的 host/port 访问。`adb.server_host="auto"` 时，当前环境实际解析为
-`172.23.64.1`（WSL 子网 `172.23.64.0/20`），地址每次创建 WSL 网络后都可能变化，不能
-硬编码。
+默认路由对应的 Windows 地址；该地址随 WSL 网络变化，不能硬编码。
 
-若 Windows 防火墙默认策略没有放行该连接，请在**管理员 PowerShell** 中创建仅允许当前
-WSL NAT 子网访问指定 `adb.exe` 的规则：
-
-```powershell
-$ruleName = 'SpatialStudio-ADB-from-WSL-NAT'
-$adbProgram = 'C:\Tools\platform-tools\adb.exe'
-$linkRoute = wsl.exe -e sh -lc 'ip -o -4 route show dev eth0 scope link' | Select-Object -First 1
-$defaultRoute = wsl.exe -e sh -lc 'ip -o -4 route show default' | Select-Object -First 1
-$wslSubnet = (($linkRoute.Trim() -split '\s+')[0])
-$windowsHost = (($defaultRoute.Trim() -split '\s+')[2])
-if ($wslSubnet -notmatch '^\d+(\.\d+){3}/\d+$' -or $windowsHost -notmatch '^\d+(\.\d+){3}$') {
-    throw '无法解析 WSL NAT 子网或 Windows host 地址'
-}
-Remove-NetFirewallRule -Name $ruleName -ErrorAction SilentlyContinue
-New-NetFirewallRule -Name $ruleName -DisplayName 'SpatialStudio ADB from WSL NAT' `
-    -Direction Inbound -Action Allow -Enabled True -Profile Any `
-    -Program $adbProgram -Protocol TCP -LocalAddress $windowsHost -LocalPort 5037 `
-    -RemoteAddress $wslSubnet
-Get-NetFirewallRule -Name $ruleName | Format-List Name,Enabled,Direction,Action
-Get-NetFirewallRule -Name $ruleName | Get-NetFirewallAddressFilter
-```
-
-子网变化后重新执行以上幂等命令即可替换旧规则。回滚使用
-`Remove-NetFirewallRule -Name 'SpatialStudio-ADB-from-WSL-NAT'`。规则只解决 Windows
-防火墙边界；`adb.exe` 是否正确监听仍由 `./scripts/adb-linux.sh devices -l` 验证。
-
-### PICO OS 6.1 Emulator
-
-PICO 官方把当前 Emulator 描述为 Android AVD，可使用普通 ADB 安装和启动应用；它适合
-验证命令链和基础界面，但不能替代头显上的空间交互、光学观感与性能验证。官方入口见
-[PICO Emulator Guide](https://developer.picoxr.com/document/pico-cli/emulator-guide/)；本轮核对的
-[PICO Spatial 官方语料](https://developer.picoxr.com/llmstxt/document/spatial/en/llms.txt)
-版本为 PICO OS 6.1。
-
-2026-10-02 在 Windows 已启动的 PICO OS 6.1 AVD 上，WSL 的 Windows ADB bridge 可发现并
-连接模拟器。RootAVD 会让 `adbd` 以 `root` / `u:r:su:s0` 运行，此状态下 PackageManager
-Binder 调用在该镜像返回 `EPERM`，表现为 `cmd: Failure calling service package`；先从 WSL
-执行 `./scripts/adb-linux.sh unroot`，等待 adbd 以 `shell` / `u:r:shell:s0` 重启后，正式
-install/smoke 入口即可正常工作。该结论仅针对本轮 AVD/RootAVD 组合，不外推到 Swan 真机。
-
-最终 Debug APK 已完成安装和默认 smoke，离线 rootfs/AppStream 与应用中心卡片可见；完整
-GPU/窗口矩阵未跑，因为 AVD 不能提供项目要求的 Turnip/KGSL 真机证据。详细失败、修复和
-产物 hash 见 `device-validation-phase6.1.md` §J。
-
-同日第二个干净 x86_64 AVD 再次完成首次 Debug 安装和默认 smoke，但不能启动项目的 arm64
-PRoot 会话：镜像虽声明 Houdini 和 executable native bridge，默认没有为应用子进程注册
-arm64 binfmt；恢复镜像自带注册后，简单 PRoot 版本命令可运行，实际 ptrace/rootfs 路径仍
-崩溃。该停止线只说明当前 PICO x86_64 AVD 不适合 PackageService/Linux 会话 Gate，不说明
-arm64 Swan 回归。不要为模拟器通过而给产品 APK 加 x86 客体或假 PackageService；详细证据见
-`device-validation-phase6.1.md` §L。
+Windows 防火墙仅放行本机配置中的 adb 程序/端口，来源限定当前 WSL NAT 子网。
+配置说明见 [CONFIG-NOTE](../../CONFIG-NOTE.md)，不在文档登记机器路径或网络枚举结果。
 
 ## 7. Release 与真机边界
 
@@ -218,10 +168,9 @@ keystore；不得用 debug 签名冒充。Release 构建、安装和真机目视
 构建说明统一使用 Linux 入口。真机自动化按 `scripts/AGENTS.md` 中登记的设备
 脚本执行。
 
-2026-09-06：最新 Debug 的 Host libmpv 需要 autotools/ninja 等额外宿主工具。
+Debug 的 Host libmpv 需要 autotools/ninja 等额外宿主工具。
 Gradle 任务统一通过 `run-arch-linux.sh scripts/build-libmpv-android-linux.sh` 进入
-项目内 Arch 构建域，不假设 Ubuntu 系统 PATH 已安装这些工具；首次实测另缺 `git`，
-入口在该构建域内按缺失项触发完整签名 `pacman -Syu --needed`。NDK、源码、产物和
+项目内 Arch 构建域，不假设 Ubuntu 系统 PATH 已安装这些工具；入口在该构建域内按缺失项触发完整签名 `pacman -Syu --needed`。NDK、源码、产物和
 缓存仍全部在项目内。Mesa 26.2.2 使用独立版本构建目录，避免旧 Meson 源码路径缓存。
 
 ## 8. 缓存与清理
@@ -236,72 +185,3 @@ Gradle 任务统一通过 `run-arch-linux.sh scripts/build-libmpv-android-linux.
 
 删除这些目录会触发大规模重下载或重编译。清理前必须确认没有 Gradle、Cargo、
 pacman 或 Arch PRoot 构建仍在运行；不要使用面向仓库根目录的递归删除命令。
-
-## 9. 2026-08-21 验证记录
-
-在 Ubuntu 20.04 WSL2 x86_64、Linux JDK 21 上：
-
-- bootstrap 连续重复运行成功，缓存命中时不重复安装 cargo-ndk 或重建 host PRoot；
-- `scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`；
-- Gradle 451 tasks 成功；Rust workspace、JVM 测试、模块边界全部通过；
-- 27 个 Kotlin JNI 方法均有动态导出；JNI ELF 为 AArch64，LOAD 对齐 0x4000；
-- APK 只含 `arm64-v8a`，并包含 rootfs、Mesa、XKB、guest-base、GPU clients 和
-  PackageService；
-- Debug APK 位于
-  `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`。
-
-该记录只证明 Linux 主机构建闭环，不新增 PICO 真机运行结论。
-
-## 10. 2026-08-23 `pipefail` ELF Gate 修复
-
-全量 Linux Gate 曾把实际为 AArch64 的 Mesa `libvulkan_freedreno.so` 误报为
-`not AArch64`。`llvm-readelf -h` 明确显示 `Machine: AArch64`；原因是脚本启用
-`set -o pipefail` 后仍使用 `llvm-readelf ... | grep -q`，`grep -q` 匹配后提前退出，
-生产者收到 SIGPIPE，整个 pipeline 状态非零。Mesa、PRoot、GPU clients、
-PackageService、xkbcommon 和最终 JNI ELF 门现统一先捕获完整 readelf 输出，再对
-字符串执行 grep，不降低架构、PIE/SONAME/NEEDED 校验。
-
-修复后 `./scripts/build-linux.sh --skip-bootstrap` 在同一 WSL/Linux 环境完成 451 个
-Gradle tasks，Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、APK arm64-only 与
-关键资产全部通过。该记录证明 Linux 主机构建门恢复，不等同于 Release 或真机功能
-验证。
-
-## 11. 2026-08-28 Ubuntu 26.04 验证记录
-
-在 Ubuntu 26.04 WSL2 x86_64、Linux JDK 21.0.12 上，以项目内解包的宿主
-JDK 21、Bison 3.8.2 与 m4 1.4.21 补齐无 sudo 环境：
-
-- host PRoot 可在 glibc 2.43 下构建，并能完成 Arch 包解压；
-- pacman 的下载 sandbox 选项位于 `[options]`，可读取 PRoot 绑定的 WSL CA；
-- xkbcommon 显式使用项目内 `m4`，干净 Gradle 图先构建 xkbcommon 再链接 JNI；
-- rootfs 转码先写 `.partial`，固定 SHA-256 校验通过后再原子替换缓存；
-- Linux adb 客户端可从 WSL 连接 Windows ADB USB 传输桥；设备自动化现已统一为
-  Bash/Python，不再依赖 PowerShell；
-- `./scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`，完成 508 个
-  Gradle tasks，并通过 Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、
-  APK arm64-only 与关键资产 Gate。
-
-Debug APK 位于 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`。该记录只
-证明 Linux 主机构建闭环；Release 签名安装与 PICO 真机功能仍须独立验证。
-
-## 12. 2026-09-01 Arch Linux 验证记录
-
-在 Arch Linux WSL2 x86_64、Linux JDK 21 上：
-
-- `bootstrap-arch-linux.sh` 从锁定源码构建 host PRoot 与 talloc，未调用
-  `apt`、`dpkg` 或 `pacman`；PRoot 运行时从 `tools/host-proot/` 加载项目内 talloc；
-- host loader 显式固定相邻的 `.text`/`.rodata` 地址，解决现代 Arch linker 的 relocation
-  overflow，同时保留旧版 Ubuntu linker 可接受的布局；
-- 已安装完整 Rust toolchain 时，bootstrap 根据 toolchain、target、component 的本地状态
-  直接幂等完成，不再仅为更新探测强制访问网络；
-- Android CLI、AGP、Java preferences、Kotlin daemon、Zig cache、JVM PerfData 与通用
-  临时状态均被约束到项目内；bootstrap 和完整构建后复核，用户 home 与系统 `/tmp` 未
-  留下本轮构建状态；
-- `./scripts/build-linux.sh --skip-bootstrap` 返回 `BUILD SUCCESSFUL`，完成 505 个
-  Gradle tasks，并通过 Rust/JVM、模块边界、27/27 JNI、AArch64/16 KiB、APK
-  arm64-only 与关键资产 Gate；
-- Debug APK 的 SHA-256 为
-  `c203f23d5d53e532c43c2e07cdbbf8ea6ddd1993c1d87b60fd58e290112231d6`。
-
-本轮未连接头显，因此未安装 APK、未运行 Debug device smoke，也未新增 PICO 运行事实；
-按项目分工未构建或安装 Release。

@@ -1,7 +1,7 @@
 # Host libmpv 架构复核与实施边界
 
 日期：2026-09-05；阶段：Phase 6。本文记录代码设计与上游依据，真机结论另见
-[Phase 6 验证](device-validation-phase6.md)。不能用旧 MediaPlayer 成绩替代新引擎成绩。
+[Phase 6 验证](device-validation-phase6.md)。各引擎的结果按实际版本和路径分别验收。
 
 ## 结论与优先级
 
@@ -9,7 +9,7 @@ Guest mpv 当前用 `gpu-next + Vulkan/Wayland`，不是 OpenGL/Zink。因此去
 不是该播放器卡顿的直接修复。现有 decode-only 余量与 60 fps 呈现掉帧的对照，更支持
 先处理呈现/调度成本；不能据此把所有卡顿归因于软解。
 
-产品媒体能力升级为 Host libmpv：同一引擎中优先 MediaCodec，不支持时由 FFmpeg
+Debug 媒体能力使用 Host libmpv（Release 使用 framework MediaPlayer）：同一引擎中优先 MediaCodec，不支持时由 FFmpeg
 软件解码，两者都走 Android OpenGL 输出、同一 TextureView/空间窗口契约。这是绕开
 视频的跨域像素运输，不是修好了所有 Linux 应用的 L1。
 
@@ -29,7 +29,7 @@ Guest /usr/bin/mpv → Turnip/Vulkan → Wayland → L1 → Host（独立兼容�
 - PICO SurfaceRenderTexture/VideoComponent、Host-owned AHardwareBuffer、Freedreno KGSL
   是独立实验，不作为本轮依赖；不重新打开已闭死的 Guest-owned L2 Gate。
 
-## 对前一版执行的修正
+## 所有权与资源约束
 
 1. **一个所有者线程**：文件、字体、mpv 属性/事件、MediaPlayer 和销毁均串行在
    会话 HandlerThread；UI 只读不可变快照。避免 native handle 销毁与事件线程竞态，
@@ -76,25 +76,13 @@ Release 不打包 libmpv 动态库，继续 framework，直到独立新引擎发
 如果 Host GL 新路径不及旧 MediaPlayer 基线，保留明确失败证据，不推导应重写 Wayland
 或换 Mesa。先按 decode、GPU 渲染、Texture 合成、PICO 呈现四段定位。
 
-## Mesa 与零拷贝计划的校正
+## 通用图形边界
 
-2026-09-05 用户再次明确优先通用优化：Host libmpv 只作为显式媒体功能保留，
-不是全系统的透明解码兼容层。不能确保 VLC/GStreamer/浏览器或 `/usr/bin/mpv`
-自动调用它；未来跨播放器解码后端必须采用明确的标准 API/协商机制和共享帧契约，
-每类消费者都验证，不能仅让命令名 `mpv` 指向 Host 遥控器。
-
-本轮通用工作落在 callback 调度和 L1 stride 上传。临时关闭 mpv 内部 Wayland
-vsync 后约 59.82 次/秒提交的对照，推翻了“现有 L1 物理吞吐只能到 45 fps”的
-过度归因；该开关没有写入产品配置。支持 `wp_fifo` + `wp_presentation` v2 可让
-mpv 自动选择不同调度，但不能为了这个分支伪造协议支持或真实显示时间。
-
-当前仓库是 Mesa **26.1.6 tarball + 0001/0002 补丁**，不是现成的 26.2/26.3 Git
-维护分支。以后 stable/next 必须绑定已核验官方 tag/commit、补丁队列和同机回归，
-不能把聊天中的版本/日期当依赖锁。android-container 仅作为可追溯补丁/实验来源。
-
-AHardwareBuffer 可共享并不等于能把任意 AHB 直接排入 PICO 给出的 Surface；还要证明
-BufferQueue producer 归属、布局/压缩、Turnip 导入、同步 fence 与生命周期。Host-owned
-buffer PoC 只回答一条可呈现 buffer 的完整往返；未证明前不标零拷贝、不承诺去掉 GPU blit。
+Host libmpv 是显式媒体能力，不是 Linux 全系统的透明解码后端。
+Guest mpv、VLC/GStreamer/浏览器需要各自明确的标准 API/帧协商与验证。
+通用优化仍落在 callback 调度、L1 上传和 fence；不能伪造 wp_presentation 时间。
+Mesa 当前为 26.2.2 加项目补丁，版本/hash/构建以 manifest/upstream 规则为准。
+AHardwareBuffer 的共享能力不能单独证明 PICO Surface/BufferQueue 的可呈现及零拷贝。
 
 ## 上游依据
 

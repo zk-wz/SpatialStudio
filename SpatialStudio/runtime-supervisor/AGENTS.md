@@ -3,20 +3,20 @@
 单一 PRoot 会话：状态机、spawn（argv 数组，绝不 sh -c）、控制 socket 客户端连接、guest 注册表、
 命令启停（LaunchOutcome，`launchCommand(argv, env, timeoutMs=60_000)`，**超时不杀进程
 也不删 pending 条目**——TimedOut 仅表示等待 Exit 超时，不证明已 Started/exec 成功或仍存活，pending 保留到 Exit 消息，`stopLaunch`
-对长驻 launch 才有效（4.2 轮真实缺陷：超时删 pending 曾致升级 TERM 永远空转））、
+对长驻 launch 才有效）、
 `stopLaunch(launchId)`（kill 消息，幂等，返回是否已发出）、停止（shutdown→10s 退出观察→强杀→2s 退出观察）、输出有界
 轮转、强停恢复；`GuestProvisioner`（**离线** `/usr/bin/foot` 即 Ready，禁止设备侧 `pacman -Syu`/`pacman -S foot`；
 只 stage guest-bin / package-service；foot/mpv/Chromium 配置单一来源在
 `:rootfs-manager.ensureIdentityDefaults`。**GPU 配方
-ensureGpuProvisioned：Kotlin 先删 rootfs `var/lib/pacman/sync` 陈旧 db，再完整签名 `pacman -Syu --needed --noconfirm --noprogressbar --disable-download-timeout` 装 vulkan 包 + /opt/spatial-gpu Mesa 前缀解包 + gpu-provision-v1
-marker，GPU/keyring 共享非排队准入，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦（4.2 轮）**：只在
+ensureGpuProvisioned：使用固定项目 file 仓库和 appcenter-pacman.conf 执行完整签名升级/依赖安装，不回退镜像，再解包 /opt/spatial-gpu Mesa 并写 gpu-provision-v1
+marker，GPU/keyring 共享非排队准入，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦**：只在
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
 `ensurePackageService` 只启 package-service（root）；普通用户终端/应用统一在
 `GuestAppLauncher` 内先单飞尝试确保 pulseaudio；失败只记录可观测降级，绝不能阻止应用启动，
 调用方不得自行编排或绕过；launch 带
 Turnip ICD + `XDG_SESSION_TYPE=wayland` + `MESA_LOADER_DRIVER_OVERRIDE=zink`
-（子进程继承；不设 `DISPLAY`）。Zink override 是 Phase 4.2 fd-less Kopper
+（子进程继承；不设 `DISPLAY`）。Zink override 是 fd-less Kopper
 真机通过的产品入口，不能回退系统 Mesa/DRM。Chromium GUI 启动的 `--no-sandbox` 在
 `:app-catalog` `ChromiumLaunch`，不在本模块。launchGpuProbe 按
 launch 存活单飞 + VK_DRIVER_FILES/__EGL_VENDOR_LIBRARY_FILENAMES 显式分派 + egl 探针与
@@ -46,7 +46,7 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
   GCC/binutils 等包的 hard link 名会 `Permission denied`。扩展把 hard link 写成指向
   **宿主绝对路径** 的 symlink；Termux 靠 bind `/data` 才能 open，本产品禁止暴露 `/data`，
   因此只把该 rootfs 目录 bind 到同一宿主路径（guest 可见 `/data/user/0/<pkg>/.../rootfs`，
-  等价于 `/`，不暴露 home/runtime）。详见 device-validation-phase2 §15。
+  等价于 `/`，不暴露 home/runtime）。约束见 device-validation-phase2.md。
 - **launch 级双身份**：`launchCommand(..., uid: Int? = null, gid: Int? = null)`，uid/gid 必须成对；
   launch 默认 root（provision/pacman/GPU 探针）；终端 launch 带 uid/gid=1000（GuestIdentity，Phase 6
   「终端不自动 root」提前落地）；降权保留 caps_active（PR_SET_KEEPCAPS）供 su 提权；PRoot 假身份
@@ -66,7 +66,7 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
   `GuestProvisioner.GPU_PROVISION_REV`，否则 marker 命中后 guest 仍用旧
   `/opt/spatial-gpu`。Mesa 源码补丁流程见 `upstream/AGENTS.md`。
 - **镜像列表单一事实**：`GuestProvisioner.ensureMirrorlist()`（大陆三源优先 + 台湾回退，
-  配方见 device-validation §14.6）必须与 :rootfs-manager post-extract mirrorlist
+  配方以两处实现为准）必须与 :rootfs-manager post-extract mirrorlist
   保持一致；改镜像两处同改。
 ## 测试
 JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时显式运行
@@ -109,7 +109,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
   不推断失败命令无副作用。异常和取消不得转为成功。
   marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方
-  控制流修复对应 GPU_PROVISION_REV rev-7；实际 ARM 供给回归仍待可用环境。
+  当前 GPU_PROVISION_REV 为 rev-8；正常 ARM 准备已验证，异常子树/失联矩阵待验。
 
 - maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
   inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和
@@ -132,7 +132,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - keyring 初始化/填充与 GPU pacman 通过 gpg-agent --homedir /etc/pacman.d/gnupg
   --daemon 携带结构化 argv；agent 原 PID exec 命令，保护监管者保留该命令的失败状态
   并等待 agent 收敛，不以后台 agent 的零退出覆盖命令结果。不嵌套额外 PRoot。
-  GPU 配方修订为 rev-8；ARM keyring/GPU 仍需独立验证。
+  GPU 配方为 rev-8；正常 ARM GPG/GPU 准备已验证，原始 keyring 再升级和异常矩阵待验。
 
 - 项目仓库公钥只从 APK 提供，在受保护 provision 写租约下导入/本地信任。GPU 受管 pacman 总是使用 appcenter-pacman.conf，配置缺失应失败，不回退镜像；应用中心和 GPU 使用同一个固定文件仓库。
 
@@ -140,4 +140,4 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 
 - PackageService 必须在受控 `gpg-agent --daemon` 命令下启动，活跃实例按完整固定argv匹配。避免keyring包hook隐式daemon继承libalpm输出管道而阻止EOF/提交完成；不能用等待超时当完成，也不因argv0都是gpg-agent就冒认其它provision命令。
 
-- 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。当前迁移通过Debug应用/会话重启完成，不因此清rootfs/home。
+- 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。切版前重启应用/会话，不清 rootfs/home。

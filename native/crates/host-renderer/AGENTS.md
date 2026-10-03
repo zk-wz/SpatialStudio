@@ -24,7 +24,7 @@
     禁止直接把 `PopupManager` offset 当作 wl_surface origin。
 - 每窗口 sync（`last_sync`）；dmabuf buffer **延后一帧释放**
   （`deferred_release`，帧首等完 fence 后 release）。
-- **关闭窗口 drain（4.2 轮，勿回退）**：`detach` 不再直接丢 `last_sync` /
+- **关闭窗口 drain**：`detach` 不再直接丢 `last_sync` /
   立即 release deferred；改为把两者移入 `closing` 表
   （`begin_window_close`，幂等合并）；`poll_window_drain` 用
   `SyncPoint::is_reached()` 非阻塞返回 `Drained{buffers}`（compositor 侧
@@ -35,7 +35,7 @@
     `EGL_ANDROID_native_fence_sync` eglWaitSyncKHR；任何失败降级只记 DEBUG。
     UAPI 结构固定为 8 字节（`u32 flags + i32 fd`），ioctl 编码必须是
     `0xC0086202`，L1/L2 共用 `src/dmabuf_sync.rs`，禁止各自手抄常量或传 flags=0。
-- **L1 路径（Phase 4.1，发布主路径）**：`src/linear.rs` 校验（单 plane、
+- **L1 路径（当前主路径）**：`src/linear.rs` 校验（单 plane、
   ARGB/XRGB/ABGR/XBGR + LINEAR、stride 至少 `width*4`、页对齐、溢出界）→ fence poll
   （EXPORT_SYNC_FILE flags=**DMA_BUF_SYNC_RW(3)**，0 会被内核拒绝）→
   `DMA_BUF_IOCTL_SYNC` START/END|READ（smithay `sync_plane`）→
@@ -63,17 +63,12 @@
   mmap、准备/压紧、纹理 API 提交、munmap；树内求和，首次 allocation 与 refresh 分开计数。
   `duration_us`/`previous_sync_us`/`swap_us` 也不是 GPU 执行或头显呈现时长；旧毫秒字段保留。
   不把 L0/L2 的零个 L1 操作解释为“零成本”，不把各字段 P95 相加冒充端到端 P95。
-- 真机事实（device-validation-phase4 §B/§H）：宿主 EGL 无 dma-buf 导入扩展；
-  宿主 Vulkan 无 modifier 契约（不透明导入被 re-tile）→ L2 闭死；L1 是
-  通用客户的发布路径。但 Phase 4 固色 G3 不能证明复杂 2D 内容正确：
-  旧 MPV 1920×1080 真实帧在 LINEAR dma-buf 中的行/列哈希均不同，
-  surface element 也是全帧，但 host 目视仍为动态竖线；2026-08-28 已修正 L1
-  y-inverted 标记并用真实横/竖/全景图片证明默认 L1 与 wl_shm 像素一致，且 padded
-  resize buffer 可继续出图。2026-09-03 B3110 上 mpv 默认 Turnip dma-buf 已是
-  L1 且 `unique_rows/cols=5×5`，managed sw-WSI 包装器已删；2100×1000@60 仍约
-  22% drop，本地文件继续走 host `:media-bridge`。
-  旧 P95 6ms@1080p 因 cache 未刷新复用 buffer 而失真，修复后必须重跑 bench
-  才能恢复性能结论。代码保留 L2 分支，能力矩阵驱动。
+- 当前真机边界见 `docs/research/device-validation-phase4.md`：Host EGL 缺 dma-buf
+  导入扩展，Vulkan 没有可证明内容正确的 modifier 导入链，L2 受阻，L1 为通用主路径。
+  固色 G3 只证明该负载正确性；复杂图像还须实际像素、方向/stride、复用 buffer 和 resize
+  验证。真实横/竖/全景图片的 L1 与 wl_shm 像素对照通过，padded resize 可正常输出。
+  当前 60fps 共存预算与干净多窗性能未通过；所有 bench 按真实 damage/fence/内容刷新采样。
+  L2 代码由能力矩阵控制，不以存在分支宣称目标设备通过。
 - 禁止 PICO/Android Kotlin 依赖；JNI 只经 native-bridge。
 - 测试：host 不可编译（wayland-sys unix-only）；纯逻辑单测放本 crate
-  `#[cfg(test)]`（host 运行），真机经 smoke-phase4。
+  `#[cfg(test)]`（host 运行），真机经 `scripts/smoke-device-linux.sh --full --quick`。

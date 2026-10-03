@@ -5,4 +5,3 @@
 - init-local-files.py生成本地测试TLS证书；service.py分别管理catalog/files/all进程，生产仅启动catalog。
 - device.py仅通过统一ADB配置建立真机两个reverse端口，拒绝模拟器。
 - generate-debug-assets.py只生成公开信任/配置和Debug回环域CA，不把私钥或开发者凭据放入APK。
-- prepare-artifacts.sh已停用，不能将旧轻量服务器暂存作为初始化依赖。

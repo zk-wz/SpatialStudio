@@ -6,11 +6,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 
 /**
  * Merges builtin terminal + curated APK manifest + scanned .desktop files
- * with AppStream metadata and the ARM package name list.
+ * with the signed project listing projected by the caller.
  * Pure JVM: callers inject rootfs/home/user-config paths.
  */
 data class ProjectListing(val components: List<StoreComponent>, val error: String?, val releaseId: String)
@@ -21,10 +20,6 @@ class CatalogStore(
     private val userConfigFile: () -> File,
     private val curatedJson: () -> String = { readClasspathCurated() },
     private val inputCapabilitiesJson: () -> String = { readClasspathInputCapabilities() },
-    private val appStreamXmlDir: () -> File = { File(rootfsDir(), "usr/share/swcatalog/xml") },
-    private val armSyncNamesFile: () -> File = {
-        File(rootfsDir(), "usr/local/share/spatialdesktop/arm-sync-names-v1.txt")
-    },
     private val locale: () -> String = { "zh_CN" },
     private val projectListing: (() -> ProjectListing)? = null,
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
@@ -72,7 +67,8 @@ class CatalogStore(
     private fun refreshWithAccess(): CatalogSnapshot {
         val builtin = listOf(builtinTerminal())
         val project = projectListing?.invoke()
-        val curated = loadCurated().map { if (project != null) it.copy(validation = ValidationStatus.UNVERIFIED) else it }
+            ?: ProjectListing(emptyList(), "未配置项目应用目录", "")
+        val curated = loadCurated()
         val discovered = scanDesktops()
         val user = loadUserEntries()
         val byId = LinkedHashMap<String, AppEntry>()
@@ -90,29 +86,26 @@ class CatalogStore(
                 )
         }
         val localeTag = locale()
-        val parsed = if (project != null) AppStreamParseResult(project.components, project.error)
-            else AppStreamParser.parseDirectory(appStreamXmlDir())
-        val armNames = if (project != null) project.components.flatMap { it.packageNames }.toSet()
-            else loadArmNames(armSyncNamesFile())
+        val armNames = project.components.flatMap { it.packageNames }.toSet()
         val generation = CatalogGeneration(
             rootfsVersion = rootfsDir().name,
-            metadataHash = project?.releaseId ?: hashMetadata(appStreamXmlDir()),
+            metadataHash = project.releaseId,
             localDbGeneration = snapshot.generation + 1,
-            syncIndexGeneration = armSyncNamesFile().let { if (it.isFile) it.lastModified() else 0L },
+            syncIndexGeneration = 0L,
             desktopGeneration = snapshot.generation + 1,
             locale = localeTag,
             compatibilityVersion = "2",
         )
-        val catalogAvailable = parsed.error == null
+        val catalogAvailable = project.error == null
         val storeSnap = StoreMerger.merge(
-            components = parsed.components,
+            components = project.components,
             armNames = armNames,
             launchers = installed,
             curated = curated,
             locale = localeTag,
             generation = generation,
             catalogAvailable = catalogAvailable,
-            catalogError = parsed.error,
+            catalogError = project.error,
         )
         storeState.value = storeSnap
 
@@ -276,8 +269,7 @@ class CatalogStore(
                 },
                 validation = when (o.optString("validation")) {
                     "incompatible" -> ValidationStatus.INCOMPATIBLE
-                    "unverified" -> ValidationStatus.UNVERIFIED
-                    else -> ValidationStatus.VERIFIED
+                    else -> ValidationStatus.UNVERIFIED
                 },
                 multiInstance = true,
                 backgroundAllowed = false,
@@ -380,25 +372,5 @@ class CatalogStore(
             return stream.bufferedReader().use { it.readText() }
         }
 
-        internal fun loadArmNames(file: File): Set<String> {
-            if (file.isFile.not()) return emptySet()
-            return file.readLines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() && it.startsWith("#").not() }
-                .toSet()
-        }
-
-        private fun hashMetadata(dir: File): String {
-            if (dir.isDirectory.not()) return ""
-            val md = MessageDigest.getInstance("SHA-256")
-            dir.listFiles { f -> f.isFile }
-                ?.sortedBy { it.name }
-                ?.forEach { f ->
-                    md.update(f.name.toByteArray())
-                    md.update(f.length().toString().toByteArray())
-                    md.update(f.lastModified().toString().toByteArray())
-                }
-            return md.digest().joinToString("") { b -> "%02x".format(b) }
-        }
     }
 }

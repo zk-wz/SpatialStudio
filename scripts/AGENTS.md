@@ -112,20 +112,17 @@
   local ADB 路由，必须保持在宿主构建 Gate 内。
 - `xserver-linux.sh ensure`：只为本地 GUI 模拟器复用或按配置启动 Windows X Server，
   成功时 stdout 只能输出最终 `DISPLAY`，诊断写 stderr。
-- `provision-test-apps-linux.sh local|device`：显式、一次性安装 mpv、imv、LibreOffice、Chromium、Thunar、Mousepad、GIMP
-  及测试兼容包装器；重复运行必须先核验包/二进制/marker 并幂等跳过。device 模式只走
-  Debug `RuntimeProbeService` 的固定 root argv，不启动 Activity、不发送广播、不创建窗口；
-  不得把测试专用 Glycin 无 namespace shim 混入产品 rootfs 默认资产。在线完整 `-Syu`
-  前必须重写受管 mirrorlist、删除本地 sync db 规避 mtime 陈旧陷阱，并按 Phase 3 配方使用
-  `--disable-download-timeout` 最多重试三次；不得关闭签名、执行 partial upgrade 或删除本地
-  已安装包数据库。
+- `provision-test-apps-linux.sh local|device`：device 分支启动本地应用中心、配置选定真机的
+  USB reverse，通过实际 Debug StoreController 安装 Mousepad 候选并核对实际来源/版本。
+  只用签名目录和 HTTPS 直链，不调用 guest 镜像安装器。local 分支仅修改显式本地 GUI
+  对照环境；本地 guest 安装器拒绝 device 参数，不作为正式供给入口。
 - `test-package-transactions-linux.sh`：Debug PackageService 故障 Gate；以固定 `git` remove
   plan 验证 stale 7003、AwaitingConfirmation 安全取消、取消终态按 tx 重连，以及外部
   pacman lock 7002。脚本只创建自己确认不存在的 `db.lck` 并在 `finally` 删除，不提交事务、
   不删除既有锁；报告不记录设备序列号。runtime/guest/package-service 任一前置失败时按
   `readyStage` 单列并停止，禁止把未运行的事务断言逐项写成业务失败。
-- `test-provision-test-apps-linux.sh`：以 fake adb 验证 device 分支只使用结构化 root
-  Service action、能读取结果文件，并拒绝回退到 Activity 或 broadcast。
+- `test-provision-test-apps-linux.sh`：验证 device 到 service/device/install Gate 的路由、
+  前置失败立即停止、参数拒绝；测试使用进程桩，不访问 ADB、模拟器或网络。
 - `init-test-cases.sh`：从 Git 内 `test-cases.tar.gz` 初始化 `test-cases-source/` 与
   `test-cases/`，并按各目录 `.remote-files` 的固定 URL/大小/SHA-256 下载大文件。
 - `pack-test-cases.sh`：把不受 Git 追踪的 `test-cases-source/` 确定性压缩为
@@ -201,4 +198,5 @@
 
 - `appcenter_device_gate.py` 仅 Debug 真机（拒绝 emulator-*），通过 DUMP 保护的 Provider 驱动实际 StoreController；覆盖签名目录、列表、离线卸载、缓存重装和内置终端，保留 Mousepad 给用户手测。`--mode open` 只请求现有统一启动；Command/TimedOut不等同实际窗口或像素通过。来源反向端口由 AppCenterServer/scripts/device.py 从 validated TOML 建立；不复制设备序列号到源码。
 
-- 直链分发测试仅连接当前WSL的目录进程与独立HTTPS文件进程；不调用已停用ArtifactStore、远端上传或公网制品smoke。appcenter_device_gate.py验证selected release的实际file来源，数据重置仍按根约定。
+
+- `appcenter_device_gate.py --mode install|cycle|open`：只接受配置中的 Debug 真机。install 保留已安装候选；cycle 验证离线卸载/缓存重装；open 只证明启动准备，不证明实际窗口或头显。

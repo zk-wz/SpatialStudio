@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# One-time, explicit provisioning for the optional GUI applications used by
-# SpatialStudio development tests. This is not part of the product rootfs.
+# Optional local GUI comparison environment only; not a device installer.
 
 set -Eeuo pipefail
 
@@ -34,9 +33,9 @@ readonly PACKAGES=(
 )
 
 case "$MODE" in
-    local|device) ;;
+    local) ;;
     *)
-        echo "用法：$0 local|device [request-id]" >&2
+        echo "用法：$0 local [request-id]" >&2
         exit 64
         ;;
 esac
@@ -52,11 +51,7 @@ esac
 mkdir -p "$WORK_DIR" "$STATE_DIR" /run/spatialstudio
 touch "$LOG_FILE"
 chmod 0644 "$LOG_FILE"
-if [[ "$MODE" == local ]]; then
-    exec > >(tee -a "$LOG_FILE") 2>&1
-else
-    exec >>"$LOG_FILE" 2>&1
-fi
+exec > >(tee -a "$LOG_FILE") 2>&1
 
 write_result() {
     local status=$1 exit_code=$2 detail=$3
@@ -99,7 +94,7 @@ write_pacman_config() {
 write_mirrorlist() {
     mkdir -p "$(dirname "$MIRRORLIST")"
     cat >"$MIRRORLIST.tmp" <<'EOF'
-# SpatialDesktop-maintained Arch Linux ARM mirrors (device-validated, docs phase3 §14.6)
+# Arch Linux ARM sources for the isolated local comparison environment
 Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo
 Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/$repo
 Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/$repo
@@ -230,7 +225,6 @@ EOF
 
 install_runtime_configs() {
     mkdir -p /usr/local/bin /etc
-    if [[ "$MODE" == local ]]; then
         cat >/usr/local/bin/mpv <<'EOF'
 #!/bin/sh
 # SpatialStudio-managed local emulator: functional software rendering only.
@@ -243,23 +237,6 @@ EOF
 --disable-gpu-sandbox
 --disable-gpu
 EOF
-    else
-        if [[ -f /usr/local/bin/mpv ]] &&
-            head -n 3 /usr/local/bin/mpv | grep -q SpatialStudio-managed; then
-            rm -f /usr/local/bin/mpv
-        fi
-        cat >/etc/chromium-flags.conf <<'EOF'
-# SpatialStudio-managed Chromium flags.
-# PRoot cannot host Chromium's setuid / user-namespace sandbox.
---ozone-platform=wayland
---no-sandbox
---disable-gpu-sandbox
---use-gl=angle
---use-angle=opengles
---disable-features=Vulkan
---ignore-gpu-blocklist
-EOF
-    fi
     if [[ -e /usr/local/bin/mpv ]]; then
         chmod 0755 /usr/local/bin/mpv
     fi
@@ -278,14 +255,7 @@ ready() {
     [[ -x /usr/bin/mousepad ]] || return 1
     [[ -x /usr/bin/gimp ]] || return 1
     [[ -x /usr/lib/libreoffice/program/soffice.bin ]] || return 1
-    if [[ "$MODE" == local ]]; then
-        [[ -x /usr/local/bin/mpv ]] || return 1
-    elif [[ -e /usr/local/bin/mpv ]]; then
-        [[ -x /usr/local/bin/mpv ]] || return 1
-        if head -n 3 /usr/local/bin/mpv | grep -q SpatialStudio-managed; then
-            return 1
-        fi
-    fi
+    [[ -x /usr/local/bin/mpv ]] || return 1
     [[ -x /usr/local/bin/thunar ]] || return 1
     [[ -x /usr/local/bin/mousepad ]] || return 1
     [[ -x /usr/local/bin/gimp ]] || return 1

@@ -72,7 +72,7 @@ impl ErrorCode {
     pub const DMABUF_GLOBAL_UNAVAILABLE: ErrorCode = ErrorCode(6002);
     pub const GPU_PROBE_FAILED: ErrorCode = ErrorCode(6003);
 
-    // Package / catalog / IME / audio (7000+). Owned by package-schema/v2.md;
+    // Package / catalog / IME / audio (7000+). Owned by package-schema/v5.md;
     // adding these does not bump RUNTIME_IPC_VERSION.
     pub const PKG_PROTOCOL_ERROR: ErrorCode = ErrorCode(7001);
     pub const PKG_LOCK_BUSY: ErrorCode = ErrorCode(7002);

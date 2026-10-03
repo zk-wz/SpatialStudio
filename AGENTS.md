@@ -2,7 +2,7 @@
 
 ## 1. 项目定位
 
-本项目是在 PICO Swan（Android 16/API 36、PICO OS 6.1.0、arm64-only）上运行的 XR 空间 Linux 应用平台。它不是普通 Linux 桌面项目：Android/PICO 是宿主和最终显示/生命周期系统，Arch Linux ARM 运行在独立 PRoot 中，Smithay/Wayland 把每个 Linux 顶层窗口映射为 PICO Shared Space 的独立 Planar WindowContainer。
+本项目是在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）上运行的 XR 空间 Linux 应用平台。它不是普通 Linux 桌面项目：Android/PICO 是宿主和最终显示/生命周期系统，Arch Linux ARM 运行在独立 PRoot 中，Smithay/Wayland 把每个 Linux 顶层窗口映射为 PICO Shared Space 的独立 Planar WindowContainer。
 
 默认技术基线：
 
@@ -45,7 +45,7 @@
 仓库提交先保存在本地；未接到明确要求不要 push。
 
 - **模块完成即提交**：一个模块（或一条可独立回顾的改动）在开发 + 测试通过后立刻 commit。主机单测必须绿；触及设备的改动还要相关 smoke 绿（或在提交说明里写明未跑及原因）。不要把整个 phase 攒成一次巨型提交。
-- **按主题拆分**：产品代码按 phase/模块；文档、handoff、research 尽量单独提交；根 `AGENTS.md` 约定变更单独提交。一次提交只做一类事。
+- **按主题拆分**：产品代码按 phase/模块；文档与 research 尽量单独提交；根 `AGENTS.md` 约定变更单独提交。一次提交只做一类事。
 - 提交说明写 why，前缀沿用 `feat`/`fix`/`docs`/`test`/`build`/`chore`。
 - 不要提交凭据、keystore、gitignored 缓存、其它 agent 的 session / skills-lock 产物。
 - `.agents/skills/` 是团队共享、随 Git 分发的项目 skill，属于应提交内容；
@@ -63,7 +63,7 @@
   **不会**覆盖的头显目视项。
 - Release 强制正式 keystore（`install-linux.sh` 拒绝 debug 签名冒充）；debug↔release
   换装会 `INSTALL_FAILED_*`，需卸载重装（会清 app 数据，rootfs 要再装）。
-- **用户已长期授权换装数据重置（2026-08-20）**：为执行上述 Debug 真机验证，
+- **Debug 签名换装数据重置授权**：为执行上述 Debug 真机验证，
   遇到 debug↔release 签名冲突时，agent 可直接卸载 `com.zkwz.spatialstudio`
   并重装 Debug，无需逐次询问；该操作获准清除 app 数据、rootfs 与 Linux home。
   换装后必须重跑 rootfs/overlay 安装验证，并在回复中明确报告已清除的数据与
@@ -78,7 +78,7 @@
 - 实现或修 bug：先读 `docs/progress/progress.md` 和当前 `phase-x.md`。
 - 改架构、Gate、跨阶段范围：再读 `roadmap.md` 和会被动到的 research。
 - 真机事实以 `docs/research/device-validation.md` 为索引，只打开当前阶段分册。
-- `docs/research/` 是证据库。某分册在本会话第一次真正用到时再通读；禁止只凭标题改写事实，也禁止每轮把历史调研全文重读一遍。
+- `docs/research/` 保存当前技术结论与验证范围。按问题阅读相关文档；核实版本和证据后更新，不凭标题修改验证状态。
 
 文档目录：
 
@@ -90,9 +90,8 @@
 - `docs/research/x11-wayland-compatibility.md`：Wayland/X11/XWayland。
 - `docs/research/development-environment.md`：Android/PICO/JDK/缓存。
 - `docs/research/application-management-and-terminal.md`：应用中心与终端决策。
-- `docs/research/early-ai-research.md`：早期 AI 输入，仅追溯，不能覆盖真机和官方资料。
 
-权威优先级：目标设备 release 真机证据 > PICO/Android/相关上游官方资料 > 可复现社区实现 > 早期 AI 推断。文档冲突时按此判断并同步修正。
+权威优先级：目标设备 release 真机证据 > PICO/Android/相关上游官方资料 > 可复现社区实现。文档冲突时按此判断并同步修正。
 
 ## 2.1 PICO 官方资料 skill
 
@@ -104,8 +103,7 @@
   `.agents/skills` 的 agent 必须在上述任务开始时完整读取该 `SKILL.md`，并遵守其
   按需引用规则。
 - 需要当前官方事实时按 skill 联网读取 PICO 官方中文 `llms.txt`，确认语料版本后只读
-  与问题直接相关的 Markdown/API 页面。禁止仅凭搜索摘要、历史会话或
-  `early-ai-research.md` 编写 PICO 产品结论。
+  与问题直接相关的 Markdown/API 页面。PICO 产品结论必须核对官方资料与实际设备证据。
 - 官方文档保持网络按需读取，不把整套动态语料复制进 Git。网络不可用时按 skill 的
   有界回退和未证明规则处理，不用旧文档静默填补关键接口或安全边界。
 - 新建或实质修改项目 skill 时使用 `$skill-creator` 的结构与校验流程；skill、必要引用、
@@ -131,11 +129,10 @@
   `docs/progress/todo-format.md`。
 - 客户端唯一清单为 `docs/progress/phases/phase-*.md`；独立分发服务器唯一清单为
   `AppCenterServer/docs/TODO.md`，设计在同目录 `plan.md`。应用逐款供给只在 Phase 6.3
-  定义，跨项目通过稳定 ID 依赖，不建立重复清单。开发者制品共享支线唯一清单为
-  `ArtifactStore/docs/TODO.md`，ID `ART-S<阶段>-<三位序号>`；存储传输不等于应用审核。
-- 每次实质进展附日期、实际结果/剩余及证据；验收全过才勾选完成，历史版本验证不能
-  自动给新版/新来源背书。更新精简 progress，并运行 skill 的 TODO 校验脚本。
-- 当前功能规划不涉及应用中心 UI；环绕能力延期，不得把删除旧 UI 方案写成 W0 已通过。
+  定义，跨项目通过稳定 ID 依赖，不建立重复清单。
+- 任务进展字段只保存最近日期、当前结果与剩余工作；验收全过才勾选完成。取消任务直接
+  删除并修正依赖。更新精简 progress，并运行 skill 的 TODO 校验脚本。
+- 当前功能规划不涉及应用中心 UI 或环绕编辑器。
 
 ## 3. 开始编码前必须调研
 
@@ -154,7 +151,7 @@
 如果资料、代码行为和规划不一致：
 
 1. 不为维护旧规划而绕过/隐藏问题；
-2. 优先做只回答一个问题的最小实验，尽量使用 release、非 debug、targetSdk 36、arm64 真机环境；
+2. 优先做只回答一个问题的最小 Debug 真机实验，使用 targetSdk 36、arm64 环境；正式 Release 验证交给用户；
 3. GPU、PICO WindowContainer/Surface、Android SELinux/执行边界、PRoot、生命周期、性能/热等设备相关结论必须上真机，模拟器不能代替；
 4. 记录设备 build、应用/依赖版本、步骤、命令类别、日志关键证据、结果、未证明内容和清理方法到 `docs/research/device-validation.md`；
 5. 按实验结果修改 `roadmap.md`、对应 `phase-x.md` 和 `progress.md`。规划允许修改，事实不允许包装；
@@ -203,7 +200,7 @@
 
 ## 9. 文件、依赖与环境卫生
 
-- 临时验证放在项目内 `tmp/`，结论固化后按清理方法删除。不要把大下载和缓存散落到用户未授权目录。早期 `SwanTest/` 模板与 `device-probes/` 可行性探针已失效并移除，产品工程只走 `SpatialStudio/`。
+- 临时验证放在项目内 `tmp/`，不再使用的日志、探针和脚本及时清理。大下载放 `downloads/`，产品工程只走 `SpatialStudio/`。
 - 构建渠道为 Linux Android command-line tools/SDK Manager、Gradle wrapper/Maven、
   rustup/cargo；Android Studio、Spatial Editor/Emulator 是可选开发工具。
 - rootfs 使用指定官方 Arch Linux ARM URL并固定 hash/date。pacman 镜像必须是 Arch Linux ARM 源，不能照搬 x86 Arch 国内镜像；正式冻结前做大陆无 VPN 真机网络验证且不关闭签名。
@@ -218,10 +215,12 @@
   文件来充当仓库输入或证据。
 ## 10. 改动同步与提交
 
-只更新本轮真正动到的文档，不要为清单而改无关文件。代码与文档对齐后按 §1.3 提交。
+文档只描述当前有效要求、实现、任务和验证范围。取消的模块、任务、规范和测试直接删除；
+进展覆盖为最新结果。不要新建停用说明、迁移说明、重复交接或变更记录，版本追溯使用 Git。
+代码与文档对齐后按 §1.3 提交。
 
 - 新真机/实验事实 → 对应 `docs/research/device-validation-phaseN.md`，并更新索引 `device-validation.md`。
-  分册必须写全：**失败现象、排查路径、修复、已验证、未证明/未解决**。禁止只留成功结论。
+  分册只保存当前版本、已验证范围、仍存在的失败/限制和复现命令；覆盖失效结论，不累积开发过程。
   `progress.md` 保持精简，细节放分册。
 - 架构、范围、主路径、Gate、跨阶段决策 → `docs/progress/roadmap.md`；
 - 任务、实现顺序、验证或退出条件 → 对应 `docs/progress/phases/phase-x.md`；

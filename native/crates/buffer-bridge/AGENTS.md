@@ -7,6 +7,6 @@
   （在 wayland-core）。
 - 依赖方向：仅 serde；**禁止依赖 smithay/drm-fourcc**，保证普通 host 单测无需
   Wayland/GPU 系统库。
-- L1（linear dmabuf CPU 上传）Phase 4 只定义不实现；出现真机需求再落地，不得提前塞。
+- L1（LINEAR dma-buf mmap/GL 上传）已在 host-renderer 实现并通过真机正确性验证；本 crate 只提供格式集和路径策略，不承担机械导入。
 - 字段/枚举变化必须同步：control-schema v1.md 的 gpu 事件组、host-renderer
   `FrameStats`、`gpu-capability.json` 导出与 diagnostics 打包。

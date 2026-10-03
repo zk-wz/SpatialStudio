@@ -149,31 +149,31 @@ class StoreMergerTest {
         val components = parseFixture()
         val arm = loadArmNames()
         val curated = listOf(
-            curated("org.xfce.mousepad", "org.xfce.mousepad.desktop", "mousepad", ValidationStatus.VERIFIED),
-            curated("thunar", "thunar.desktop", "thunar", ValidationStatus.VERIFIED),
-            curated("gimp", "gimp.desktop", "gimp", ValidationStatus.VERIFIED),
+            curated("org.xfce.mousepad", "org.xfce.mousepad.desktop", "mousepad", ValidationStatus.UNVERIFIED),
+            curated("thunar", "thunar.desktop", "thunar", ValidationStatus.UNVERIFIED),
+            curated("gimp", "gimp.desktop", "gimp", ValidationStatus.UNVERIFIED),
             curated("mpv", "mpv.desktop", "mpv", ValidationStatus.UNVERIFIED),
             curated("imv", "imv.desktop", "imv", ValidationStatus.UNVERIFIED),
         )
         val snap = StoreMerger.merge(components, arm, emptyList(), curated, "zh_CN", generation)
 
         val mousepad = snap.discover.single { it.componentId == "org.xfce.mousepad" }
-        assertEquals(ValidationStatus.VERIFIED, mousepad.validation)
+        assertEquals(ValidationStatus.UNVERIFIED, mousepad.validation)
         assertEquals("org.xfce.mousepad", mousepad.appId)
         assertEquals("org.xfce.mousepad.desktop", mousepad.desktopId)
 
         val thunar = snap.discover.single { it.componentId == "org.xfce.thunar" }
-        assertEquals(ValidationStatus.VERIFIED, thunar.validation)
+        assertEquals(ValidationStatus.UNVERIFIED, thunar.validation)
         assertEquals("thunar", thunar.appId)
         assertEquals("thunar.desktop", thunar.desktopId)
 
         val bulk = snap.discover.single { it.componentId == "thunar-bulk-rename.desktop" }
-        assertEquals(ValidationStatus.VERIFIED, bulk.validation)
+        assertEquals(ValidationStatus.UNVERIFIED, bulk.validation)
         assertEquals("thunar-bulk-rename", bulk.appId)
         assertEquals("thunar-bulk-rename.desktop", bulk.desktopId)
 
         val gimp = snap.discover.single { it.componentId == "org.gimp.GIMP" }
-        assertEquals(ValidationStatus.VERIFIED, gimp.validation)
+        assertEquals(ValidationStatus.UNVERIFIED, gimp.validation)
         assertEquals("gimp", gimp.appId)
         assertEquals("gimp.desktop", gimp.desktopId)
 
@@ -252,7 +252,7 @@ class StoreMergerTest {
         javaClass.classLoader.getResourceAsStream("appstream/arm-sync-names-v1.txt")!!.use { input ->
             dest.outputStream().use { input.copyTo(it) }
         }
-        return CatalogStore.loadArmNames(dest)
+        return dest.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }.toSet()
     }
 
     private fun curatedMousepad(): List<AppEntry> = listOf(

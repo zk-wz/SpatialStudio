@@ -47,7 +47,7 @@ def transaction(adb, output, operation):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--mode',choices=['cycle','open'],default='cycle')
+    p.add_argument('--mode',choices=['install','cycle','open'],default='cycle')
     args=p.parse_args()
     adb=Adb.connect()
     if adb.serial.startswith('emulator-'): raise DeviceError('此入口拒绝模拟器')
@@ -65,15 +65,16 @@ def main():
         return
     if not value['mousepadInstalled']:
         require(transaction(adb,output,'plan_install'),mousepadInstalled=True)
-    try:
-        server('stop')
-        require(transaction(adb,output,'plan_remove'),mousepadInstalled=False)
-        offline=invoke(adb,'refresh',output)
-        require(offline,catalogAvailable=False,mousepadInstalled=False,terminalInstalled=True,terminalInstallable=False)
-    finally: server('start')
-    online=invoke(adb,'refresh',output);require(online,catalogAvailable=True)
-    installed=transaction(adb,output,'plan_install')
-    require(installed,mousepadInstalled=True,terminalInstalled=True,terminalInstallable=False)
+    if args.mode == 'cycle':
+        try:
+            server('stop')
+            require(transaction(adb,output,'plan_remove'),mousepadInstalled=False)
+            offline=invoke(adb,'refresh',output)
+            require(offline,catalogAvailable=False,mousepadInstalled=False,terminalInstalled=True,terminalInstallable=False)
+        finally: server('start')
+        online=invoke(adb,'refresh',output);require(online,catalogAvailable=True)
+        installed=transaction(adb,output,'plan_install')
+        require(installed,mousepadInstalled=True,terminalInstalled=True,terminalInstallable=False)
     # 不复制个人文件，仅读受管来源配置与应用包元信息。
     root=f'files/linux/{version}/rootfs'
     source=adb.text(['shell','run-as',PACKAGE,'cat',root+'/etc/spatialdesktop/appcenter-source'])
@@ -81,7 +82,8 @@ def main():
         raise DeviceError('受管来源不封闭')
     desc=adb.text(['shell','run-as',PACKAGE,'cat',root+'/var/lib/pacman/local/mousepad-0.7.0-1/desc'])
     if '%VERSION%\n0.7.0-1' not in desc: raise DeviceError('实际安装版本不符')
-    print('PASS: 实际客户端安装/列表刷新/离线卸载/缓存重装；终端离线自带，应用保留供手测。',flush=True)
+    scope = '安装/列表刷新/离线卸载/缓存重装' if args.mode == 'cycle' else '项目候选已安装/实际来源与版本校验'
+    print('PASS: '+scope+'；终端离线自带，应用保留供手测。',flush=True)
 
 if __name__=='__main__':
     try:main()

@@ -11,7 +11,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 | 空间 Linux 多窗口 | 单 PRoot + 单 Smithay compositor；Linux 顶层窗口映射为独立 PICO 平面窗口，popup/subsurface 与 parent/dialog 按统一窗口模型处理 |
 | 图形路径 | guest Vulkan 使用 Mesa 26.2.2 Turnip/KGSL，OpenGL 使用 Zink→Turnip；当前真机主线为 L1 GPU copy，L2 dma-buf 导入在当前固件不可用 |
 | 窗口与输入同步 | 支持应用自主 resize、Host resize、透明边框/内容圆角、指针/键盘/滚轮输入、声明式 guest 返回与异步幂等关闭 |
-| Linux 应用 | 基础镜像提供 foot；显式测试软件部署可安装 Thunar、Mousepad、GIMP 3、mpv、imv、LibreOffice 和 Chromium |
+| Linux 应用 | 基础镜像离线提供 foot；签名项目目录提供 Mousepad testing 候选，其它应用逐款审核 |
 | 媒体播放 | 应用中心原生播放器：Debug 走 Host libmpv（优先 MediaCodec，否则 FFmpeg 软解，经 Android OpenGL/TextureView 出图）；Release 暂留 framework MediaPlayer，不打包 libmpv。guest `/usr/bin/mpv` 仍是独立 Linux 应用（gpu-next + Turnip/Vulkan → L1），不会被 Host 播放器接管 |
 | 输入法、剪贴板与音频 | Android IME 经 compositor text-input；文本剪贴板双向；guest PulseAudio 输出到 Android AudioTrack |
 | 测试与诊断 | Bash/Python 主机构建、安装、smoke、媒体 Gate、结构化 JSONL 与 Debug 真机探针 |
@@ -19,10 +19,11 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 更完整的架构、阶段状态和真机证据分别见 [roadmap](docs/progress/roadmap.md)、[progress](docs/progress/progress.md) 和 [device validation index](docs/research/device-validation.md)。
 
-功能规划已重构：独立分发项目见 [AppCenterServer](AppCenterServer/README.md)，客户端逐款
-应用供给见 [Phase 6.3 TODO](docs/progress/phases/phase-6.3.md)。服务器目前只有设计与实施
-清单，当前 APK 尚未接入。所有阶段按 [TODO 维护规则](docs/progress/todo-format.md) 记录
-状态、日期进展与证据；本轮规划不增加应用中心 UI 设计。
+独立 [AppCenterServer](AppCenterServer/README.md) 已提供本地签名目录和 HTTPS 直链，
+客户端安装、列举、离线卸载与缓存重装通过 Debug 真机验证。终端随 APK 离线提供；
+Mousepad 为 testing 候选，完整功能审核、GitCode 与 stable 供给待完成。
+应用逐款任务见 [Phase 6.3](docs/progress/phases/phase-6.3.md)，维护规则见
+[TODO 格式](docs/progress/todo-format.md)。
 
 ## 首次配置
 
@@ -67,7 +68,7 @@ Arch：
 
 `smoke-device-linux.sh` 默认验证 APK、ABI 与 rootfs/overlay；只有修改 compositor、窗口或 GPU 路径时才按阶段文档增加 `--full --quick`。Debug 与正式签名 Release 互换可能需要卸载重装，这会清除 app data、rootfs 和 Linux home。Release 的签名、换装与验收边界见 [development environment](docs/research/development-environment.md)。
 
-首次为 Debug 真机安装可选测试软件：
+为 Debug 真机安装当前应用中心候选（需先配置本地服务）：
 
 ```bash
 ./scripts/provision-test-apps-linux.sh device
@@ -75,11 +76,11 @@ Arch：
 
 ## NOTE 使用说明
 
-- [NOTE.md](NOTE.md)：Debug 真机上的主窗口、终端、媒体播放器和各 Linux GUI 应用启动命令。执行前必须完成本机 config 和测试集初始化；真机 data/rootfs 被重置后要重新部署测试软件。
+- [NOTE.md](NOTE.md)：Debug 真机上的主窗口、终端、媒体播放器和各 Linux GUI 应用启动命令。执行前必须完成本机 config 和测试集初始化；额外应用须先有签名发布并实际安装。
 - [LOCAL-EMULATOR-NOTE.md](LOCAL-EMULATOR-NOTE.md)：从当前 Debug APK 建立本地 AArch64 GUI 对照环境，并从其它 WSL 终端启动 guest 应用。它不包含 Android/PICO 主窗口，也不能替代真机 Gate。
 - [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md)：初始化、扩展和持久化 `test-cases/` 数据集，包括大文件 `.remote-files` 清单格式。向设备复制测试文件时会读取本机 config。
 
-建议顺序是：复制并校验 config → 初始化测试集 → 构建/安装 Debug → 部署可选测试软件 → 按对应 NOTE 执行应用或数据测试。
+建议顺序是：复制并校验 config → 初始化测试集 → 构建/安装 Debug → 安装项目候选 → 按对应 NOTE 执行应用或数据测试。
 
 ## Linux 应用返回契约
 

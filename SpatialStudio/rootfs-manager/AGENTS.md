@@ -11,8 +11,7 @@ rootfs 校验（manifest）、原子安装/重装/取消、post-extract 供给�
 ## 约定
 错误码段 4001-4005/4012；`rootfs-state.json` tmp + ATOMIC_MOVE；真实提取器在 :app（NativeBridge JNI）。
 产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；overlay 提取成功后、`provision()` 与 READY 启动恢复均 `wipeStaleSyncDatabases`（只删该目录内 `.db`/`.db.sig`/`.db.part`/`.db.sig.part` 普通文件，保留 local db）。已有 foot 但缺少 `usr/share/swcatalog/xml/extra.xml.gz` 时启动恢复仍解开新 overlay，不要求重装整个 rootfs。
-**镜像列表单一事实**：post-extract 写入的 mirrorlist（大陆三源优先 + 台湾回退，配方见
-device-validation §14.6）必须与 :runtime-supervisor `GuestProvisioner.ensureMirrorlist()`
+**镜像列表单一事实**：post-extract 写入的 mirrorlist（大陆三源优先 + 台湾回退）必须与 :runtime-supervisor `GuestProvisioner.ensureMirrorlist()`
 保持一致；改镜像两处同改。
 ## 测试
 JVM 单测（FakeExtractor）：install 各失败路径、4012 单飞、backup-swap 回滚、prev/backup 恢复、snapshot 更新、manifest 正反例。

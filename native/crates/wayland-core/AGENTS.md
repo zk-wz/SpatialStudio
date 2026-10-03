@@ -32,9 +32,8 @@
   不 render；commit 频率仍受 rate limiter。
 
 - **dmabuf 全局**：v3 legacy 全局（`create_global`，format/modifier 事件），
-  格式集 = import_formats（L2）∪ cpu_mappable_formats（L1）。**不得回退到
-  default-feedback 构建**：Mesa 26.1.6 guest 侧接收 feedback 表的 shm 路径
-  触发 SIGBUS（device-validation-phase4 §I.4）。
+  格式集 = import_formats（L2）∪ cpu_mappable_formats（L1）。当前使用已验证的
+  v3 format/modifier 路径；default-feedback 必须有匹配 Mesa 版本的真机验证后才能采用。
 - `gpu_capability` 启动事件 + `files/linux/runtime/gpu-capability.json` 是能力
   矩阵的单一证据面；`buffer_path`/`dmabuf_acquire` 为 1Hz 聚合 DEBUG 事件。
 - **READBACK 控制**：`ControlMsg::Readback` → `backend.request_readback` +

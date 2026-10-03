@@ -42,7 +42,7 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
   匹配原 tx 的非 busy 明确终态可收敛。无原 tx、异 tx、仍 busy 或修复态继续阻止新 plan。
 - 事务确认页只能接收完整 PkgPlan；提供全部新增/升级/删除包名与版本的可滚动清单，
   使用 LazyColumn 按需渲染，不以截断清单代替大计划确认。
-- manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation §13）。
+- manifest 必须含 `android.permission.INTERNET`（无它 guest socket 被 paranoid networking 拒绝——device-validation-early.md）。
 - 普通用户终端/GUI 应用只能走 `GuestAppLauncher.launchTerminal/launchApp`；共享音频前置条件
   由 launcher 统一保证，app/debug 调用方不得自行启动 PulseAudio。root 命令与命名明确的
   diagnostic probe 入口不属于用户应用。

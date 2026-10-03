@@ -25,9 +25,6 @@ class ChecklistTests(unittest.TestCase):
         self.server = self.root / "AppCenterServer/docs/TODO.md"
         self.client.parent.mkdir(parents=True)
         self.server.parent.mkdir(parents=True)
-        self.artifacts = self.root / "ArtifactStore/docs/TODO.md"
-        self.artifacts.parent.mkdir(parents=True)
-        self.artifacts.write_text("# 制品\n\n> 阶段状态：进行中\n\n" + task("ART-S0-001"))
         self.proof = self.root / "docs/proof.md"
         self.proof.write_text("公开的实验结论")
 
@@ -41,13 +38,7 @@ class ChecklistTests(unittest.TestCase):
 
     def test_cross_project_valid_dependency(self):
         self.write(task("P6.1-001", dependency="SRV-A0-001"))
-        self.assertEqual(check(self.root), ([], 3))
-
-    def test_artifact_branch_dependency_and_missing_list(self):
-        self.write(task("P6.1-001", dependency="ART-S0-001"))
-        self.assertEqual(check(self.root), ([], 3))
-        self.artifacts.unlink()
-        self.assertIn("缺少清单", self.errors())
+        self.assertEqual(check(self.root), ([], 2))
 
     def test_duplicate_identity_in_another_project(self):
         self.write(task("P6.1-001"), task("P6.1-001"))
@@ -61,7 +52,7 @@ class ChecklistTests(unittest.TestCase):
     def test_completion_with_real_persistent_evidence(self):
         self.write(task("P6.1-001", state="已完成", checked=True,
                         evidence="[实验](../../proof.md)"), state="已完成")
-        self.assertEqual(check(self.root), ([], 3))
+        self.assertEqual(check(self.root), ([], 2))
 
     def test_broken_and_temporary_evidence_rejected(self):
         self.write(task("P6.1-001", state="已完成", checked=True,
@@ -88,6 +79,10 @@ class ChecklistTests(unittest.TestCase):
     def test_closed_stage_cannot_hide_deferred_task(self):
         self.write(task("P6.1-001", state="延期"), state="已完成")
         self.assertIn("阶段已完成但条目未完成", self.errors())
+
+    def test_removed_tasks_must_not_remain_as_cancelled(self):
+        self.write(task("P6.1-001", state="取消"))
+        self.assertIn("非法状态", self.errors())
 
     def test_missing_field_and_date_rejected(self):
         self.write(task("P6.1-001").replace("  - 验收：可复现功能通过。\n", ""))

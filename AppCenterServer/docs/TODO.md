@@ -3,7 +3,7 @@
 > 更新：2026-10-04；TODO 格式版本：1
 
 [功能设计](plan.md)；[维护规范](../../docs/progress/todo-format.md)。服务器条目只在本文件定义。
-当前采用v4直链设计：目录服务只发签名元数据，包放独立本地HTTPS文件夹；旧自存包/轻量服务器暂存方案取消。新链接模式真机安装管理切片通过，GitCode实链、stable、完整应用与故障审核仍未完成。
+目录服务只发签名元数据和HTTPS直链，本地安装包由独立文件服务提供。真机安装管理通过；GitCode实链、stable、完整应用及故障审核待完成。
 
 ## A0：协议、信任与真实依赖集合
 
@@ -14,15 +14,15 @@
   - 优先级：P0
   - 依赖：—
   - 验收：固定目录/schema、签准确字节、profile/runtime/版本、序列/过期、错误码及包路径；隔离 testing 候选与 stable 已审集合，无远端命令字段。
-  - 进展：2026-10-03｜功能设计已确定包快照、本地 profile、签名、testing/stable 与下载责任；JSON schema、精确边界与协议夹具待冻结。；2026-10-04｜testing v1已实现：RSA目录签名、固定runtime/profile/版本、有界字段、序列/过期；stable/密钥轮换及统一错误码仍开放。；2026-10-04｜用户改为只发签名HTTPS直链；schema v2增加完整ZIP的url/size/hash/format，Host直连、有界展开，不代理。完整stable/轮换协议仍开放。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜schema v2 签署 ZIP 的 URL/size/hash/format，Host 直连并有界展开；stable 与轮换协议待完成。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A0-002` 锁定实际 APK 安装基线与 runtime
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A0-001
   - 验收：提取本项目 APK base/overlay 受管包清单，核对 GPU/keyring/PRoot/libalpm 边界，定义唯一首版 runtime 与来源。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜锁定当前APK base/overlay hash，提取实际包DB用于求解；终端保持APK离线自带，不进入安装目录；多升级起点仍需扩展。
+  - 进展：2026-10-04｜锁定当前APK base/overlay hash，提取实际包DB用于求解；终端保持APK离线自带，不进入安装目录；多升级起点仍需扩展。
   - 证据：[本地实施与验证范围](local-testing.md)
 
 - [ ] `SRV-A0-003` 真实 libalpm 快照求解实验
@@ -30,15 +30,15 @@
   - 优先级：P0
   - 依赖：SRV-A0-002
   - 验收：固定 Mousepad 与完整已装基线/依赖/升级集合，签名不关闭；干净/已安装组合无外源能准备事务。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜真实pacman完整升级/Mousepad/GPU目标求解与141包签名冻结完成，真机已准备完整计划；首次提交遇旧bwrap未归属文件冲突，正在修复重验。；2026-10-04｜bwrap冲突、运行中ELF原地覆写及GPG管道阻塞已修复，真机全升级提交/重装通过；支持更多升级起点仍开放。
-  - 证据：[本地实施](local-testing.md)；[真机联调](../../docs/research/appcenter-first-device-validation-20261004.md)
+  - 进展：2026-10-04｜固定 141 包集合与实际基线完整求解、验签提交和重装通过；更多升级起点待验证。
+  - 证据：[本地实施](local-testing.md)；[真机联调](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A0-004` 选定最小实现与测试样本
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A0-003
   - 验收：依据 A0 实验冻结离线工具/HTTP 技术；采用无数据库/少依赖实现，定义真实包及恶意/中断夹具。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜首轮选Python标准库只读服务、独立Arch构建域repo-add与OpenSSL签名；真实HTTP及客户端安全夹具已有测试。
+  - 进展：2026-10-04｜首轮选Python标准库只读服务、独立Arch构建域repo-add与OpenSSL签名；真实HTTP及客户端安全夹具已有测试。
   - 证据：[本地实施与验证范围](local-testing.md)
 
 ## A1：离线发布工具
@@ -50,32 +50,24 @@
   - 优先级：P0
   - 依赖：SRV-A0-004
   - 验收：核验 aarch64/any 包元信息/签名/信任/许可证/hash，生成或比对仓库 DB/签名与目录一致。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜逐个验证官方ARM包签名，核对PKGINFO及实际DB名称/版本/架构/文件名/SHA/嵌入签名；仅testing候选，不代表软件审核通过。
+  - 进展：2026-10-04｜逐个验证官方ARM包签名，核对PKGINFO及实际DB名称/版本/架构/文件名/SHA/嵌入签名；仅testing候选，不代表软件审核通过。
   - 证据：[本地实施与验证范围](local-testing.md)
-
-- [ ] `SRV-A1-002` 共享 blob 与发布前配额
-  - 状态：取消
-  - 优先级：P0
-  - 依赖：SRV-A1-001
-  - 验收：SHA 去重、不可变版本、缺文件/hash/空间/符号链接逃逸拒绝；staging 峰值纳入预算。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜包文件使用硬链接复用输入缓存，不覆盖release；正式内容寻址blob、配额/staging磁盘满仍开放。；2026-10-04｜用户取消目录服务器自存blob/包配额；替代为SRV-A1-005的离线ZIP与签名链接，不继承旧Gate完成。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A1-003` 离线签名与原子切版
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A1-005
   - 验收：只签署不可变元数据和直链，私钥不部署目录服务；stable须已审，原子切版/独占写入/失败不破坏旧目录。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜离线签名后staging原子移为新release，服务只持公钥；stable切版/发布独占锁/中断恢复尚未完成。；2026-10-04｜首轮v2新目录签署成功，服务目录仅catalog/signature；stable切版/发布独占与完整恢复仍开放。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜首轮v2新目录签署成功，服务目录仅catalog/signature；stable切版/发布独占与完整恢复仍开放。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A1-004` 发布 verify 与完整性报告
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A1-003
   - 验收：开发/审核机核对完整ZIP及成员、包/DB签名/清单，目录服务部署不依赖包文件；报告artifact size/hash/链接与审核记录。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜真实141包集合与DB签名一致性核验，启动全量hash验证已实现；完整审核/占用报告CLI仍需补齐。；2026-10-04｜141包集合复核后封装成506616167字节ZIP，签名元数据78660字节；完整审核/verify CLI仍待补齐。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜141包集合复核后封装成506616167字节ZIP，签名元数据78660字节；完整审核/verify CLI仍待补齐。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [x] `SRV-A1-005` 已签快照封装与直链目录的本地切片
   - 状态：已完成
@@ -83,51 +75,35 @@
   - 依赖：—
   - 验收：从已有验签快照生成完整ZIP；目录只含HTTPS直链/size/hash及成员表，准确字节签名，新release不覆盖；改包/危险文件/不安全链接拒绝。
   - 进展：2026-10-04｜完成：新目录/ZIP生成并实际客户端下载验证通过；通用新包准入和正式发布继续由A1原任务验收。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 ## A2：只读目录与独立本地 HTTPS 文件服务
 
 > 阶段状态：进行中
-
-- [ ] `SRV-A2-001` 目录和不可变仓库 HTTP
-  - 状态：取消
-  - 优先级：P0
-  - 依赖：SRV-A1-004
-  - 验收：health、签名目录、release 和 repo 文件名查找；空/坏发布 fail closed，未发布路径不可获取。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜testing/release catalog与只读repo路由已持续提供，未发布文件不暴露；stable路由尚未实现。；2026-10-04｜目录服务器repo/包HTTP路由取消，替代SRV-A2-006；此ID保留旧实现事实。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
-
-- [ ] `SRV-A2-002` 续传与条件下载
-  - 状态：取消
-  - 优先级：P0
-  - 依赖：SRV-A2-001
-  - 验收：真实 HTTP GET/HEAD/Range/If-Range/ETag/304/416、完整 hash 与旧 release 下载不受切版影响。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜真实GET/HEAD/Range/If-Range/ETag/304/416测试通过；多release并存/切版恢复尚未验证。；2026-10-04｜目录服务器包续传职责取消；独立本地文件宿主/客户端直链续传由SRV-A2-007与P6.1-014验收。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A2-003` 资源边界与失败矩阵
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A2-006
   - 验收：有界签名元数据/URL/路径/非法请求、8并发/时限/限日志；坏发布与原子切版/恢复测试通过，不含包目录磁盘满。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜实现8并发/30秒连接/流式传输、路径及符号链接拒绝，10项HTTP安全测试通过；发布中断、磁盘满及长稳矩阵未闭合。；2026-10-04｜只发目录且包/ZIP/代理路径404、HTTP/HTTPS/发布16项主机测试通过；stable切版/长稳仍开放。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜只发目录且包/ZIP/代理路径404、HTTP/HTTPS/发布16项主机测试通过；stable切版/长稳仍开放。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A2-004` 当前仓库内构建与持续部署服务
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A2-006、SRV-A2-007
   - 验收：validated配置分别管理catalog/files进程和数据目录，支持start/stop/status/restart；当前WSL持续运行，目录数据不含包，文件服务HTTPS。
-  - 进展：2026-10-03｜用户明确要求先在当前文件系统实现并部署；已补为 A2 必需项，尚未实现或启动服务。；2026-10-04｜service start/stop/status入口已在当前WSL持续运行；配置来自validated本机TOML，数据/日志不入Git。；2026-10-04｜双进程/双端口持续运行及restart/stop/start、角色health通过；通用部署/长稳验收尚未闭合。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜双进程/双端口持续运行及restart/stop/start、角色health通过；通用部署/长稳验收尚未闭合。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A2-005` 真机访问本地服务与下载验证
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A2-004
   - 验收：真机通过两个配置端口请求签名目录与独立HTTPS链接，校验artifact/member hash及断线重试，不以localhost或模拟器替代。
-  - 进展：2026-10-03｜补齐“设备访问本地服务”的独立 Gate；尚未配置网络或进行真机请求。；2026-10-04｜仅选定ADB真机通过USB reverse取得验签目录与约483MiB候选集合，Host/guest双重签名策略生效；LAN/TLS仍未证明。；2026-10-04｜新v2真机直链取得483MiB完整ZIP并验证/安装，Host开发CA仅Debug回环域；真实断线故障及LAN仍未证明。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜新v2真机直链取得483MiB完整ZIP并验证/安装，Host开发CA仅Debug回环域；真实断线故障及LAN仍未证明。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [x] `SRV-A2-006` 只发元数据的testing目录服务
   - 状态：已完成
@@ -135,7 +111,7 @@
   - 依赖：SRV-A1-005
   - 验收：服务无需包文件夹即可验签/加载/持续提供catalog和sig/health；不提供包/ZIP/代理，坏签名/路径/URL拒绝，有界HTTP测试通过。
   - 进展：2026-10-04｜完成：当前WSL独立catalog进程运行；主机测试与真机请求通过，不含stable/生产部署。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [x] `SRV-A2-007` 独立Python HTTPS本地包文件夹
   - 状态：已完成
@@ -143,7 +119,7 @@
   - 依赖：—
   - 验收：只读专用ZIP目录、独立进程/端口/TLS，GET/HEAD/Range/ETag与错CA/越界/符号链接拒绝；不部署轻量服务器。
   - 进展：2026-10-04｜完成：HTTPS本地宿主持续运行，真实TLS/续传/路径测试和真机下载通过。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [x] `SRV-A2-008` 真机分离包流量与目录流量
   - 状态：已完成
@@ -151,7 +127,7 @@
   - 依赖：SRV-A2-006、SRV-A2-007、P6.1-014
   - 验收：实际客户端直接HTTPS下载完整ZIP并校验/安装，目录进程仅小元数据流量；缓存重装/离线卸载，终端仍内置。
   - 进展：2026-10-04｜完成：首次观测catalog 158088字节、files 506616167字节，真机完整循环通过；GitCode实链与应用审核不在本切片内。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 ## A3：本地一款应用联调
 
@@ -162,16 +138,16 @@
   - 优先级：P0
   - 依赖：P6.1-009、SRV-A2-005
   - 验收：与P6.1/P6.3-002共同证明签名直链→直接下载→安装→编辑保存→正常关闭→卸载；目录服务器不传包。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜新来源真机安装/列举/离线卸载/缓存重装和首屏通过；真实编辑保存/正常关闭及完整应用审核未完成。；2026-10-04｜新release mousepad-links-20261004真机安装/离线卸载/缓存重装通过；输入保存/最终头显与完整应用审核仍开放。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜新release mousepad-links-20261004真机安装/离线卸载/缓存重装通过；输入保存/最终头显与完整应用审核仍开放。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A3-002` 版本切换与兼容拒绝
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A3-001
   - 验收：真机固定 release 不漂移，错误 runtime/未知 profile/旧 APK/缺包拒绝；源不可用不外部回退。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜客户端错误签名/runtime/profile/重放拒绝主机测试通过，真机离线不外源回退；多release切版与缺包设备矩阵仍未完成。；2026-10-04｜真实旧native包服务驻留时换源被保护拒绝；Debug重启后安全迁移，未清数据。运行中切版/缺包矩阵继续开放。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜包服务运行时换源被拒绝；重启会话后固定源安装通过。运行中切版及缺包矩阵待验。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A3-003` 用户真实GitCode直链验收
   - 状态：待办
@@ -179,51 +155,35 @@
   - 依赖：SRV-A2-008
   - 验收：实际公开附件URL匿名/TLS/CDN重定向、size/hash/Range/失效链接和完整安装验证；不携带账户token或经过目录代理。
   - 进展：2026-10-04｜用户尚未提供真实GitCodeURL，当前本地直链通过不继承给公网。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 ## A4：元数据保留、恢复与后续目录部署
 
 > 阶段状态：未开始
-
-- [ ] `SRV-A4-001` 33GB 配额与发布峰值实测
-  - 状态：取消
-  - 优先级：P1
-  - 依赖：SRV-A2-003
-  - 验收：真实候选包占用、重复版本增量、日志/staging 上限，磁盘不足时旧发布继续可读。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜用户取消服务器33GB包配额/发布峰值任务；仅元数据部署，本地构建/缓存体积另测，不作为服务器存包预算。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
-
-- [ ] `SRV-A4-002` 保留、退休和 dry-run 清理
-  - 状态：取消
-  - 优先级：P1
-  - 依赖：SRV-A4-001
-  - 验收：当前+旧集合保留，显式退休/保留期后可达性清理，不按 mtime 删除在用包，历史客户端边界明确。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜服务器包blob/GC与两代包保留取消；元数据/失效链接/发布保留由新增SRV-A4-005跟踪。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A4-003` 签名轮换、撤回与备份恢复
   - 状态：待办
   - 优先级：P1
   - 依赖：SRV-A4-005
   - 验收：只备份签名元数据/公开信任及外部来源记录；既有信任授权密钥轮换、撤回和恢复，不承诺文件宿主永存/设备回滚。
-  - 进展：2026-10-03｜新规划条目，尚未实施。；2026-10-04｜按新方案删除包/密钥摘要暂存职责，保留目录信任/撤回恢复目标。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜目录信任轮换、撤回和备份恢复待实现。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A4-004` 本地闭环后的远端 HTTPS 部署与验收
   - 状态：延期
   - 优先级：P1
   - 依赖：SRV-A3-003、SRV-A4-003
   - 验收：用户另行安排后仅远端部署目录元数据HTTPS服务；不上传包、文件宿主或开发密钥，核验小量元数据流量/重启/限日志。
-  - 进展：2026-10-03｜从泛指服务器部署明确调整为后续远端迁移；当前未实现或部署本地/远端服务。；2026-10-04｜用户明确当前不需要轻量服务器测试；本轮只部署本地，恢复条件是用户要求远端目录部署。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜当前部署本地目录和独立文件服务；生产元数据 HTTPS 部署在用户安排后执行。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `SRV-A4-005` 元数据保留与直链失效恢复
   - 状态：待办
   - 优先级：P1
   - 依赖：SRV-A3-002
   - 验收：保留旧签名目录，失效URL/撤回可解释；新链接重新签署新release，不代理包；元数据日志/存储/流量有界。
-  - 进展：2026-10-04｜替代取消的服务器包存储/GC任务，尚未实施完整恢复。
-  - 证据：[直链设计](plan.md)；[本轮真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜元数据保留及失效链接恢复待实现。
+  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
 
 ## A5：持续审核应用供给
 
