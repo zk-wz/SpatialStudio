@@ -6,8 +6,7 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.rootfs.RootfsManager
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -33,8 +32,12 @@ class GuestProvisioner(
     private val readMesaAsset: () -> ByteArray?,
 ) {
 
+    private suspend fun withRootfsUse(writesPackages: Boolean = false, action: suspend () -> Boolean): Boolean {
+        val lease = supervisor.tryAcquireProvisionUse(writesPackages) ?: return false
+        return lease.use { action() }
+    }
+
     private val inFlight = AtomicBoolean(false)
-    private val gpuMutex = Mutex()
 
     @Volatile
     var state: ProvisionState = ProvisionState.Idle
@@ -55,7 +58,9 @@ class GuestProvisioner(
      * Offline: `/usr/bin/foot` from the guest-base overlay is enough to open
      * a terminal. No network, no session, no pacman -Syu.
      */
-    suspend fun ensureProvisioned(): Boolean {
+    suspend fun ensureProvisioned(): Boolean = withRootfsUse { ensureProvisionedWithLease() }
+
+    private suspend fun ensureProvisionedWithLease(): Boolean {
         if (!inFlight.compareAndSet(false, true)) {
             return File(rootfsBase, "usr/bin/foot").isFile || marker.isFile
         }
@@ -98,7 +103,9 @@ class GuestProvisioner(
      * is static-musl and needs no installed packages. Returns true when the
      * client binary is staged and executable.
      */
-    suspend fun ensureTestClientStaged(): Boolean {
+    suspend fun ensureTestClientStaged(): Boolean = withRootfsUse { ensureTestClientStagedWithLease() }
+
+    private suspend fun ensureTestClientStagedWithLease(): Boolean {
         try {
             stageHostFiles()
             return File(rootfsBase, "usr/local/bin/guest-shm-client").isFile
@@ -116,7 +123,9 @@ class GuestProvisioner(
      * Offline staging of the GPU probe clients (guest-vk-probe,
      * guest-egl-probe): host-side writes only, no session or network needed.
      */
-    suspend fun ensureGpuProbesStaged(): Boolean {
+    suspend fun ensureGpuProbesStaged(): Boolean = withRootfsUse { ensureGpuProbesStagedWithLease() }
+
+    private suspend fun ensureGpuProbesStagedWithLease(): Boolean {
         return try {
             for (name in listOf("guest-vk-probe", "guest-egl-probe")) {
                 val bytes = readGpuProbe(name)
@@ -156,9 +165,7 @@ class GuestProvisioner(
      * Requires a running session
      * (pacman + tar run in-guest); the Mesa asset itself is staged host-side.
      */
-    suspend fun ensureGpuProvisioned(): Boolean = gpuMutex.withLock {
-        ensureGpuProvisionedLocked()
-    }
+    suspend fun ensureGpuProvisioned(): Boolean = withRootfsUse(writesPackages = true) { ensureGpuProvisionedLocked() }
 
     private suspend fun ensureGpuProvisionedLocked(): Boolean {
         if (gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)) return true
@@ -186,7 +193,7 @@ class GuestProvisioner(
             // Stale overlay/rootfs sync filenames 404; wipe then full -Syu
             // --needed. Never a bare -Sy (partial upgrade).
             RootfsManager.wipeStaleSyncDatabases(rootfsBase)
-            val install = supervisor.launchCommand(
+            val install = supervisor.launchProvisionCommand(
                 argv = listOf(
                     "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--noprogressbar",
                     "--disable-download-timeout",
@@ -216,35 +223,24 @@ class GuestProvisioner(
             val staging = File(rootfsBase, "opt/.gpu-mesa.tar.zst")
             staging.parentFile?.mkdirs()
             staging.writeBytes(tar)
-            val mkdir = supervisor.launchCommand(
-                argv = listOf("/usr/bin/mkdir", "-p", "/opt/spatial-gpu"),
-                timeoutMs = 30_000,
-            )
-            val extract = supervisor.launchCommand(
-                argv = listOf(
-                    "/usr/bin/tar", "--zstd", "-xf", "/opt/.gpu-mesa.tar.zst",
-                    "-C", "/opt/spatial-gpu",
-                ),
-                timeoutMs = 600_000,
-            )
-            val cleanup = supervisor.launchCommand(
-                argv = listOf("/usr/bin/rm", "-f", "/opt/.gpu-mesa.tar.zst"),
-                timeoutMs = 30_000,
-            )
-            if (!exitedOk(mkdir) || !exitedOk(extract) || !exitedOk(cleanup)) {
+            val failedStep = installMesaArchive(supervisor::launchProvisionCommand) {
+                gpuMarker.writeText("v1\nmesa-26.2.2\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n$GPU_PROVISION_REV\n")
+            }
+            if (failedStep != null) {
                 StructuredLog.event(
                     LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
                     result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
-                    fields = mapOf("target" to "gpu-provision", "detail" to "mesa extract failed"),
+                    fields = mapOf("target" to "gpu-provision", "detail" to "mesa archive step failed", "step" to failedStep.name),
                 )
                 return false
             }
-            gpuMarker.writeText("v1\nmesa-26.2.2\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n$GPU_PROVISION_REV\n")
             StructuredLog.event(
                 LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
                 result = "ok", fields = mapOf("target" to "gpu-provision"),
             )
             return true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             StructuredLog.event(
                 LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
@@ -289,7 +285,7 @@ class GuestProvisioner(
      */
     private suspend fun ensureKeyring(): Boolean {
         if (keyringPopulated()) return true
-        val init = supervisor.launchCommand(
+        val init = supervisor.launchProvisionCommand(
             argv = listOf("/usr/bin/pacman-key", "--init"),
             timeoutMs = 180_000,
         )
@@ -301,7 +297,7 @@ class GuestProvisioner(
             )
             return false
         }
-        val populate = supervisor.launchCommand(
+        val populate = supervisor.launchProvisionCommand(
             argv = listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm"),
             timeoutMs = 180_000,
         )
@@ -326,7 +322,9 @@ class GuestProvisioner(
      * before the first signed transaction; never triggers -Syu and never
      * blocks opening a terminal.
      */
-    suspend fun ensureKeyringReady(): Boolean {
+    suspend fun ensureKeyringReady(): Boolean = withRootfsUse(writesPackages = true) { ensureKeyringReadyWithLease() }
+
+    private suspend fun ensureKeyringReadyWithLease(): Boolean {
         val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
         if (!sessionUp) return false
         return ensureKeyring()
@@ -454,8 +452,8 @@ class GuestProvisioner(
     }
 
     companion object {
-        /** Bump when the Mesa artifact changes: forces guest re-provision. */
-        private const val GPU_PROVISION_REV = "gpu-rev-6-mesa-26.2.2-kgsl-poll"
+        /** Bump when the Mesa artifact or provision recipe changes: forces guest re-provision. */
+        private const val GPU_PROVISION_REV = "gpu-rev-7-mesa-26.2.2-fail-fast"
 
         private val GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash

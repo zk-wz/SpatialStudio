@@ -7,6 +7,17 @@ import org.junit.Test
 
 class SessionStateMachineTest {
 
+    @Test fun `failed session must not replace a process whose exit is unconfirmed`() {
+        val m = SessionStateMachine(SessionState.FAILED)
+        assertFalse(m.onStartRequest(previousProcessAlive = true))
+        assertEquals(SessionState.FAILED, m.state)
+        assertTrue(m.onStopRequest())
+        assertEquals(SessionState.STOPPING, m.state)
+        assertFalse(m.onStartRequest())
+        m.onStopped()
+        assertTrue(m.onStartRequest())
+    }
+
     @Test
     fun `start from stopped reaches running`() {
         val m = SessionStateMachine()

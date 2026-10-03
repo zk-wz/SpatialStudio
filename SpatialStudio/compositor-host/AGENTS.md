@@ -40,3 +40,9 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
   press 若发现旧 owner，先给旧 owner release+frame，禁止遗留 Smithay click grab。
 - `LinuxSurfaceSink.onSurfaceReady` 的内容圆角半径必须原样经 JNI 传给 native；它描述
   Surface 内可见 xdg geometry 的小圆角，不是 PICO WindowContainer 外框半径。
+
+- `requestApplicationClose` 只发送 Wayland 应用关闭请求，不关闭 PICO 容器，不建立超时升级票据；应用可保留窗口处理保存/取消。实际容器关闭仍走独立生命周期回调。
+
+- observeWindowsForStop 只允许非主线程调用，将原生角色数映射为 EMPTY/PRESENT/UNKNOWN；负值绝不等同于空。它是快照，不是阻止下一刻 Guest 新建窗口的租约。
+
+- beginSessionStop 与 start 共享生命周期准入；Starting/重复许可拒绝。正 token 必须 finally 配对 finish，重复/过期 finish 不得清掉当前许可。最终 Host 检查与成功停止后的清理都排到监听器同一个 mainHandler，不能用可能绕过同步屏障的另一个 Main dispatcher 代替。失败恢复协议分派；成功 join/音频清理/Host 状态清理完成后才开放启动。

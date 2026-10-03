@@ -120,8 +120,8 @@ class GuestAppLauncher(
     private suspend fun launchUserApplication(
         argv: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
-    ): LaunchOutcome {
-        return launchAfterAudioStartAttempt(
+    ): LaunchOutcome = supervisor.withRuntimeUse {
+        launchAfterAudioStartAttempt(
             ensureAudio = ::ensureAudioSidecar,
             onAudioUnavailable = {
                 StructuredLog.event(
@@ -144,7 +144,7 @@ class GuestAppLauncher(
                 )
             },
         )
-    }
+    } ?: LaunchOutcome.NotRunning
 
     private suspend fun ensureAudioSidecar(): Boolean = audioSidecarMutex.withLock {
         if (supervisor.guests.value.any { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }) {

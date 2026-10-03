@@ -106,3 +106,11 @@
   toplevel 必须继续创建独立容器。child geometry 超过 root target 时只临时扩展该
   root；异步 resize 回流不得形成循环，已被用户拖动的其它 child 不得被重新居中，
   最后一个溢出 child 关闭后必须恢复 root 原 target。
+
+- `RequestApplicationClose` 只向仍存在的 xdg_toplevel 发 close，不建立 CloseTicket、不改变 model/Surface/input；允许应用取消后再次请求。已有升级票据或无窗口则忽略，容器已销毁路径仍独立处理。模拟器协议存活证据不替代真实保存对话框 Gate。
+
+- CountToplevels 在合成器线程查询 Smithay 的全部 xdg_toplevel 角色，包含未提交 buffer/未发布 Host 窗口的角色；不能以 models 状态或 Surface 数量代替。回复仅一次且非阻塞，查询无生命周期副作用，也不冻结后续新窗口。
+
+- BeginSessionStop 在同一控制回调检查全部 xdg toplevel/popup 角色为空并禁用 display 分派源；已有就绪事件也必须检查许可，不能继续分派。控制/计时源继续运行，取消只恢复匹配 token 的源，旧 token 不得解除新许可。回调持有 WeakLoopHandle，避免事件源引用环；无窗口关闭升级或超时强杀副作用。
+
+- StopBarrier 保留待恢复的取消许可；enable 失败后由既有 timer 至多每 250 ms 重试，恢复成功前不清 token/不接纳新许可。只重试事件源恢复，绝不重发 Shutdown、应用 close 或自动过期仍被持有的许可。旧 token 不能发起/取消新许可的恢复。该生产状态机不依赖 Android/calloop，可直接用固定 rustc --test 做故障注入。

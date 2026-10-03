@@ -153,6 +153,10 @@ class RootfsManager internal constructor(
 
     private val cancelFlag = AtomicBoolean(false)
     private val installMutex = Mutex()
+    private val access = RootfsAccess()
+
+    /** Keep this lease for the entire period in which a process or host operation uses the tree. */
+    fun tryAcquireUse(): AutoCloseable? = access.tryUse()
 
     private val stateJson: JSONObject
         get() = try {
@@ -189,6 +193,12 @@ class RootfsManager internal constructor(
     }
 
     fun onStartupRecovery() {
+        checkNotNull(access.tryExclusive()) { "rootfs is in use during startup recovery" }.use {
+            recoverExclusive()
+        }
+    }
+
+    private fun recoverExclusive() {
         val wasInstalling = currentState() == RootfsState.INSTALLING
         if (wasInstalling) {
             deleteTreeForced(paths.staging)
@@ -269,12 +279,19 @@ class RootfsManager internal constructor(
      * Install (or reinstall) the rootfs from the packaged zstd asset.
      * Blocking work runs on [ioDispatcher]; cancel via [cancelInstall].
      */
-    suspend fun install(manifest: RootfsManifest, force: Boolean = false): InstallOutcome =
-        installMutex.withLock {
-            withContext(ioDispatcher) {
-                installLocked(manifest, force)
+    suspend fun install(manifest: RootfsManifest, force: Boolean = false): InstallOutcome {
+        val lease = access.tryExclusive() ?: return InstallOutcome(
+            ok = false, errorCode = ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, canceled = false,
+            detail = "rootfs in use or maintenance in progress",
+        )
+        return lease.use {
+            installMutex.withLock {
+                withContext(ioDispatcher) {
+                    installLocked(manifest, force)
+                }
             }
         }
+    }
 
     private fun installLocked(manifest: RootfsManifest, force: Boolean): InstallOutcome {
         if (currentState() == RootfsState.INSTALLING) {

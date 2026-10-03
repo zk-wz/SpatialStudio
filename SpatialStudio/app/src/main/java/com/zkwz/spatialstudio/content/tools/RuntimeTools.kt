@@ -50,8 +50,13 @@ class RuntimeTools(
     scan: suspend () -> List<MediaItem>,
     deploy: suspend () -> String,
     export: suspend () -> String,
+    installRootfs: suspend () -> com.zkwz.spatialstudio.rootfs.InstallOutcome,
+    refreshAfterInstall: suspend () -> Unit,
+    inspectSession: suspend () -> com.zkwz.spatialstudio.supervisor.SessionProcessObservation,
 ) {
+    val sessionInspection = ApplicationToolTask(scope, operation = inspectSession)
     val videos = ApplicationToolTask(scope, operation = scan)
     val benchmark = ApplicationToolTask(scope, operation = deploy)
     val diagnostics = ApplicationToolTask(scope, operation = export)
+    val rootfsInstall = RootfsInstallWorkflow(scope, installRootfs, refreshAfterInstall)
 }

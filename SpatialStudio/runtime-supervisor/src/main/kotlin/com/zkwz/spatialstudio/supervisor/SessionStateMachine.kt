@@ -21,7 +21,7 @@ class SessionStateMachine(initial: SessionState = SessionState.STOPPED) {
         private set
 
     /** STOPPED/FAILED -> STARTING (returns true); anything else rejected. */
-    fun onStartRequest(): Boolean = when (state) {
+    fun onStartRequest(previousProcessAlive: Boolean = false): Boolean = if (previousProcessAlive) false else when (state) {
         SessionState.STOPPED, SessionState.FAILED -> {
             state = SessionState.STARTING
             true
@@ -35,9 +35,9 @@ class SessionStateMachine(initial: SessionState = SessionState.STOPPED) {
         state = SessionState.RUNNING
     }
 
-    /** RUNNING/STARTING -> STOPPING (returns true); STOPPING/STOPPED rejected. */
+    /** RUNNING/STARTING/FAILED -> STOPPING; a failed process still needs exit confirmation. */
     fun onStopRequest(): Boolean = when (state) {
-        SessionState.RUNNING, SessionState.STARTING -> {
+        SessionState.RUNNING, SessionState.STARTING, SessionState.FAILED -> {
             state = SessionState.STOPPING
             true
         }

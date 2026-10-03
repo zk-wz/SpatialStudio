@@ -145,6 +145,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 },
                 homeDir = { File(filesDir, "linux/home") },
                 userConfigFile = { File(filesDir, "catalog-user.json") },
+                acquireRootfsUse = rootfsManager::tryAcquireUse,
             )
 
             // 5d. compositor host (Wayland server + EGL) + xkb data manager
@@ -203,6 +204,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 provisioner = provisioner,
                 supervisor = supervisor,
                 compositor = compositorHost,
+                windowHost = windowHost,
                 rootfs = rootfsManager,
                 scope = appScope,
                 iconDecoder = StoreIconDecoder(),
@@ -232,6 +234,21 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 mediaLibrary = mediaLibrary,
                 tools = com.zkwz.spatialstudio.content.tools.RuntimeTools(
                     appScope,
+                    installRootfs = {
+                        val manifest = try {
+                            assets.open("rootfs/rootfs-manifest.json").bufferedReader().use {
+                                com.zkwz.spatialstudio.rootfs.RootfsManifest.parse(it.readText())
+                            }
+                        } catch (e: Exception) {
+                            StructuredLog.event(LogLevel.ERROR, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
+                                result = "error", errorCode = com.zkwz.spatialstudio.runtime.api.ErrorCode.ROOTFS_MANIFEST_INVALID,
+                                fields = mapOf("reason" to "manifest_unavailable"))
+                            throw e
+                        }
+                        rootfsManager.install(manifest, force = true)
+                    },
+                    refreshAfterInstall = { catalog.refreshAfterRootfsChange() },
+                    inspectSession = supervisor::inspectMaintenance,
                     scan = { mediaLibrary.scan() },
                     deploy = {
                         val deployed = benchmarkKitDeployer.deploy()

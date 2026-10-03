@@ -75,3 +75,37 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
   事务页，媒体跳转到同一视频页（已安装页也可达）。搜索只查静态名称/说明，不查日志或用户文件。
 - RuntimeTools 持有扫描、基准部署、诊断导出的单飞状态与结果；分类切换/关闭设置不清任务，
   应用进程重建不自动重跑。实际扫描/部署/导出仍使用原服务，不新增渲染或包事务后端。
+
+- 会话管理在 FAILED 提供停止清理，在 STOPPING 提供停止重试；只有 supervisor 观察到
+  退出才显示 STOPPED。设置页停止通过 StoreController.sessionStop 的 Application 确认流程：
+  StoreTransactions 在同一准入锁下互斥 plan/重索引与停止；事务待确认、结果未知及尚未
+  返回的 commit/cancel/query 都拒绝停止，忙时不排队。monitor 不跨挂起或 I/O。
+  supervisor 已保护供给操作、供给命令及会话启动/命令登记；此入口确认后复查 registry 的 Linux 窗口；
+  原生窗口现由停止许可保护，仍待真实保存交互证据，不把包事务保护等同于安全重装。
+
+- rootfs 安装由 RuntimeTools.rootfsInstall 持有单飞任务和终态，资产读取/安装在 IO，
+  界面显示忙碌拒绝或失败反馈，不因切页丢结果。真正互斥由 RootfsManager 使用权负责，
+  UI 按钮禁用不替代后端检查。RootfsInstallWorkflow 要求显式令牌确认，取消确认无安装
+  副作用；重装位于高级恢复，说明系统树重置与 home 托管配置影响。安装成功调用
+  catalog.refreshAfterRootfsChange；失败只重试目录，应用中心持续显示待刷新反馈。
+  停止前事务/窗口协调仍需独立闭合。
+
+- 会话管理观察 supervisor.maintenanceState，区分宿主操作、包环境供给、待确认命令
+  和停止资格；只读检查走 RuntimeTools.sessionInspection。反馈明确标为上次检查，
+  进程退出只解除已证远端保护，后续清理与供给仍由用户显式发起，不宣称安装成功。
+
+- 商店点击提交时同步取得 supervisor 运行时使用权，覆盖排队→目录重解析→会话/供给
+  →最终 launch；StoreLaunches 的完成回调释放，执行前取消也不得泄漏。
+  设置终端调用 StoreController.openTerminal，复用同一准备链与 Application 启动反馈。
+  维护拒绝独立反馈，不排队重放。终端后的后台 GPU 供给也在使用权内检查 RUNNING，
+  不为延迟任务重新启动已停止会话；现有窗口生命周期/正常关闭 Gate 仍独立。
+
+- 运行中列表按类型化 contentSource 分流：Linux 的“请求关闭”经 compositorHost 发送正常关闭意图，不能预先销毁容器或标为已关闭；Host 媒体沿用容器关闭。Debug Service 的 COMPOSITOR_START / REQUEST_APPLICATION_CLOSE 仅用于独立协议验证，不启动 PRoot，不替代保存交互 Gate。
+
+- 会话停止先展示影响确认；有 Linux 窗口只允许批量请求正常 close，窗口消失不自动停止。再次确认仍由 supervisor 在停止准入与 gate 内复查 registry；Host 媒体不计入 Linux 会话窗口。registry 不能证明尚未发布的原生窗口或未保存内容，完整协调 Gate 仍独立。
+
+- 停止维护准入内先取得 compositor 原生空窗口许可，再检查 Host registry。有角色保留确认，未知拒绝并要求重新确认；不能仅由 Host 无窗口授权停止。Debug provider observe-windows 仅输出观察与登记计数，不控制生命周期、不导出正文。
+
+- 产品停止入口在 supervisor 准入内同步保存 compositor stop token，再通过同一窗口 Handler 复查 Host；finally 由 supervisor 调 finish，并保持商店/运行时维护互斥到恢复或清理结束。Debug provider 的 begin/finish-session-stop 只实验许可；confirm-session-stop 走生产确认流程，不代表真实 ARM 退出 Gate。
+
+- Debug request-session-stop 仅进入生产确认态，不执行 stop；用于在无法运行 ARM 会话的模拟器核验实际确认/取消 UI。该入口的空会话证据不得替代运行中应用保存或 PRoot 退出 Gate。

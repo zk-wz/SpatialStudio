@@ -1,5 +1,10 @@
 package com.zkwz.spatialstudio.content.store
 
+import com.zkwz.spatialstudio.content.tools.SessionStopWorkflow
+import com.zkwz.spatialstudio.content.tools.SessionStopResult
+import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
+import com.zkwz.spatialstudio.windowhost.WindowContentSource
+import com.zkwz.spatialstudio.windowhost.WindowState
 import com.zkwz.spatialstudio.catalog.AppSource
 import com.zkwz.spatialstudio.catalog.CatalogStore
 import com.zkwz.spatialstudio.catalog.ChromiumLaunch
@@ -13,6 +18,7 @@ import com.zkwz.spatialstudio.pkgman.PkgEvent
 import com.zkwz.spatialstudio.pkgman.PkgPlan
 import com.zkwz.spatialstudio.pkgman.PkgResult
 import com.zkwz.spatialstudio.rootfs.RootfsManager
+import com.zkwz.spatialstudio.supervisor.LaunchOutcome
 import com.zkwz.spatialstudio.supervisor.GuestAppLauncher
 import com.zkwz.spatialstudio.supervisor.GuestProvisioner
 import com.zkwz.spatialstudio.supervisor.RuntimeSupervisor
@@ -73,6 +79,7 @@ class StoreController(
     private val provisioner: GuestProvisioner,
     private val supervisor: RuntimeSupervisor,
     private val compositor: CompositorHost,
+    private val windowHost: SpatialWindowHost,
     private val rootfs: RootfsManager,
     private val scope: CoroutineScope,
     val iconDecoder: StoreIconDecoder,
@@ -91,6 +98,40 @@ class StoreController(
         },
     )
     val tx: StateFlow<StoreTxState> = transactions.tx
+    val sessionStop = SessionStopWorkflow(
+        scope = scope,
+        windows = {
+            windowHost.registry.windows.value.values.filter {
+                it.contentSource == WindowContentSource.LINUX && it.state != WindowState.CLOSED
+            }.map { it.windowId }
+        },
+        requestClose = { withContext(Dispatchers.Main.immediate) { compositor.requestApplicationClose(it) } },
+        stop = { canStop ->
+            transactions.withMaintenance {
+                var windowResult: SessionStopResult? = null
+                var permit = 0L
+                val stopped = supervisor.stopSession(
+                    finish = { confirmed -> compositor.finishSessionStop(permit, confirmed) },
+                ) {
+                    // Assign before any cancellable dispatcher handoff, so finally owns cleanup.
+                    permit = compositor.beginSessionStop()
+                    windowResult = when {
+                        permit < 0 -> SessionStopResult.WINDOWS_OPEN
+                        permit == 0L -> SessionStopResult.WINDOW_STATE_UNKNOWN
+                        // Drain earlier posted window lifecycle callbacks before checking Host state.
+                        compositor.confirmHostWindowsClosed(canStop) -> null
+                        else -> SessionStopResult.WINDOWS_OPEN
+                    }
+                    windowResult == null
+                }
+                when {
+                    windowResult != null -> windowResult!!
+                    stopped -> SessionStopResult.STOPPED
+                    else -> SessionStopResult.UNCONFIRMED
+                }
+            } ?: SessionStopResult.PACKAGE_BUSY
+        },
+    )
     private val launches = StoreLaunches(scope)
     val launchFeedback = launches.feedback
     fun dismissLaunchFeedback(request: Long) = launches.dismiss(request)
@@ -104,7 +145,7 @@ class StoreController(
     }
 
     fun open(item: StoreItemSnapshot): Deferred<StoreLaunchResult> =
-        launches.submit { openSuspend(item) }
+        submitLaunch { openSuspend(item) }
 
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
@@ -171,10 +212,31 @@ class StoreController(
         transactions.plan(kind, item, op)
     }
 
+    private fun submitLaunch(operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+        val use = supervisor.tryAcquireRuntimeUse()
+        return launches.submit(lease = use) {
+            if (use == null) StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE)
+            else operation()
+        }
+    }
+
+    fun openTerminal(): Deferred<StoreLaunchResult> = submitLaunch {
+        prepareAndLaunch(true, launcher::launchTerminalResult)
+    }
+
     private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
         val builtin = entry.source == AppSource.BUILTIN
+        return prepareAndLaunch(builtin) {
+            if (builtin) launcher.launchTerminalResult()
+            else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env)
+        }
+    }
+
+    private suspend fun prepareAndLaunch(
+        builtin: Boolean, launch: suspend () -> LaunchOutcome,
+    ): StoreLaunchResult {
         val result = prepareStoreLaunch(
             builtin = builtin,
             session = {
@@ -185,13 +247,14 @@ class StoreController(
             provision = provisioner::ensureProvisioned,
             keyring = provisioner::ensureKeyringReady,
             gpu = provisioner::ensureGpuProvisioned,
-            launch = {
-                if (builtin) launcher.launchTerminalResult()
-                else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env)
-            },
+            launch = launch,
         )
-        // Background GPU preparation must not delay delivery of the L0 terminal result.
-        if (builtin && result is StoreLaunchResult.Command) scope.launch { provisioner.ensureGpuProvisioned() }
+        // A delayed background task must not resurrect a session stopped after terminal launch.
+        if (builtin && result is StoreLaunchResult.Command) scope.launch {
+            supervisor.withRuntimeUse {
+                if (supervisor.state.value == SessionState.RUNNING) provisioner.ensureGpuProvisioned()
+            }
+        }
         return result
     }
 

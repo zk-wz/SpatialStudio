@@ -33,3 +33,9 @@
 - 商店启动必须经 resolveInstalledLauncher，在 IO dispatcher 刷新并使用同一锁内的目录
   快照核对卡片身份、可启动策略与精确 desktopId；禁止 appId 兜底或从 discover 取 argv。
   发现卡片的 OPEN 必须指向实际匹配的已安装 desktop；入口失效/歧义返回不可用。
+
+- refresh（含 resolveInstalledLauncher 的刷新）通过注入 acquireRootfsUse 持有整个扫描
+  期间的 rootfs 使用权；app 必须注入实际 RootfsManager，独占维护期间拒绝读取。
+- refreshAfterRootfsChange 先清旧 installed/discover 快照并递增 generation，再刷新；
+  失败保持空目录与待刷新说明，不能将被替换系统树上的旧卡片当仍已安装。
+  只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。

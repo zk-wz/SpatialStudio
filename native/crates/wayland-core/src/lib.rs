@@ -17,6 +17,7 @@ mod handlers;
 mod input;
 mod run;
 mod state;
+mod stop_barrier;
 
 pub use callbacks::CompositorCallbacks;
 pub use config::CompositorConfig;
@@ -79,10 +80,14 @@ pub fn start(
 }
 
 impl CompositorHandle {
-    /// Non-blocking control send (drops oldest on overflow — the input path
-    /// may burst; control messages are idempotent).
+    /// Non-blocking ordered control send; a closed receiver rejects the message.
     pub fn send(&self, msg: ControlMsg) {
         let _ = self.control.send(msg);
+    }
+
+    /// Clone the channel for a bounded request whose cleanup must target this exact instance.
+    pub fn control_sender(&self) -> calloop::channel::Sender<ControlMsg> {
+        self.control.clone()
     }
 
     /// Request shutdown and join the compositor thread.

@@ -24,6 +24,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 sealed interface CompositorState {
     data object Stopped : CompositorState
@@ -65,6 +70,10 @@ class CompositorHost(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val started = AtomicBoolean(false)
+    private val lifecycleAdmission = Any()
+    private var sessionStopActive = false
+    private var sessionStopToken = 0L
+    private var finishingSessionStop = false
     private val surfaceHandles = ConcurrentHashMap<String, Long>()
     private val pendingClientResizes = ConcurrentHashMap<String, ClientResizeRequest>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
@@ -243,8 +252,10 @@ class CompositorHost(
 
     /** Single-flight start; idempotent when already started/starting. */
     fun start(scope: CoroutineScope = CoroutineScope(Dispatchers.IO)) {
-        if (!started.compareAndSet(false, true)) return
-        _state.value = CompositorState.Starting
+        synchronized(lifecycleAdmission) {
+            if (sessionStopActive || !started.compareAndSet(false, true)) return
+            _state.value = CompositorState.Starting
+        }
         scope.launch {
             try {
                 if (!xkbManager.ensureExtracted()) {
@@ -288,6 +299,71 @@ class CompositorHost(
                     fields = mapOf("detail" to (e.message ?: "")),
                 )
                 started.set(false)
+            }
+        }
+    }
+
+    /** This is an observation, not a reservation against future guest-created windows. */
+    fun observeWindowsForStop(): NativeWindowObservation {
+        check(Looper.myLooper() != Looper.getMainLooper()) { "Window query must run on IO" }
+        return nativeWindowObservation(CompositorNative.nativeCountToplevels())
+    }
+
+    /** Queue behind this listener's own Handler posts (not a different async Main dispatcher). */
+    suspend fun confirmHostWindowsClosed(check: () -> Boolean): Boolean = onWindowCallbackQueue(check)
+
+    private suspend fun <T> onWindowCallbackQueue(action: () -> T): T = suspendCancellableCoroutine { continuation ->
+        mainHandler.post {
+            if (continuation.isActive) {
+                try { continuation.resume(action()) }
+                catch (error: Throwable) { continuation.resumeWithException(error) }
+            }
+        }
+    }
+
+    /** Acquired on IO before the caller can suspend; a positive token must be finished. */
+    fun beginSessionStop(): Long {
+        check(Looper.myLooper() != Looper.getMainLooper())
+        synchronized(lifecycleAdmission) {
+            if (sessionStopActive || _state.value == CompositorState.Starting) return 0
+            sessionStopActive = true
+        }
+        var token = 0L
+        try {
+            token = CompositorNative.nativeBeginSessionStop()
+            if (token > 0) synchronized(lifecycleAdmission) { sessionStopToken = token }
+            return token
+        } finally {
+            if (token <= 0) synchronized(lifecycleAdmission) { sessionStopActive = false }
+        }
+    }
+
+    suspend fun finishSessionStop(token: Long, stopped: Boolean) {
+        if (token <= 0) return
+        synchronized(lifecycleAdmission) {
+            check(sessionStopActive && sessionStopToken == token && !finishingSessionStop) { "Stale compositor stop permit" }
+            finishingSessionStop = true
+        }
+        withContext(NonCancellable + Dispatchers.IO) {
+            try {
+                check(CompositorNative.nativeFinishSessionStop(token, stopped)) { "Compositor stop cleanup unconfirmed" }
+                if (stopped) {
+                    audioSink?.stop()
+                    audioSink = null
+                    onWindowCallbackQueue {
+                        surfaceHandles.clear()
+                        pendingClientResizes.clear()
+                        pointerButtons.clear()
+                        _state.value = CompositorState.Stopped
+                        started.set(false)
+                    }
+                }
+            } finally {
+                synchronized(lifecycleAdmission) {
+                    sessionStopActive = false
+                    sessionStopToken = 0
+                    finishingSessionStop = false
+                }
             }
         }
     }
@@ -372,6 +448,11 @@ class CompositorHost(
     override fun onSurfaceGone(windowId: WindowId) {
         val handle = surfaceHandles.remove(windowId.raw) ?: return
         CompositorNative.nativeSurfaceGone(windowId.raw, handle)
+    }
+
+    /** Normal close intent, not a container teardown or permission to escalate. */
+    fun requestApplicationClose(windowId: WindowId) {
+        CompositorNative.nativeRequestApplicationClose(windowId.raw)
     }
 
     override fun onWindowContainerClosed(windowId: WindowId) {

@@ -152,6 +152,7 @@ pub struct CoreState {
     /// clipboard backend itself is Phase 6)
     pub data_device_state: DataDeviceState,
     pub xdg_state: XdgShellState,
+    pub(crate) stop_barrier: crate::stop_barrier::StopBarrier,
     pub xdg_dialog_state: smithay::wayland::shell::xdg::dialog::XdgDialogState,
     /// Held so the wp_viewporter global is not destroyed.
     #[allow(dead_code)]
@@ -1598,6 +1599,19 @@ impl CoreState {
                 window_id = window_id.0,
                 launch_id = launch_id,
             );
+        }
+    }
+
+    /// User intent only: the client may open a save dialog or refuse the close.
+    /// Do not open an escalation ticket or change model/Surface/input state.
+    pub(crate) fn request_application_close(&mut self, window_id: WindowId) {
+        if self.close_tickets.contains_key(&window_id) || !self.models.contains_key(&window_id) {
+            return;
+        }
+        if let Some(toplevel) = self.toplevels.get(&window_id) {
+            toplevel.send_close();
+            let _ = self.dh.flush_clients();
+            info!(name: "normal_close_requested", window_id = window_id.0);
         }
     }
 

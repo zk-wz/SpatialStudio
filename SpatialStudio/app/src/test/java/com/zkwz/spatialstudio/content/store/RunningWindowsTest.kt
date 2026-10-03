@@ -13,6 +13,8 @@ class RunningWindowsTest {
         val media = record("media", WindowContentSource.HOST_MEDIA, title = "Video")
         val items = runningWindowItems(listOf(media, linux), listOf(app("desktop")))
         assertEquals(listOf("linux", "media"), items.map { it.windowId.raw })
+        assertEquals(WindowContentSource.LINUX, items[0].contentSource)
+        assertEquals(WindowContentSource.HOST_MEDIA, items[1].contentSource)
         assertEquals("Application", items[0].name)
         assertEquals("Linux 应用 · 已打开 · Document", items[0].description)
         assertEquals("Video", items[1].name)

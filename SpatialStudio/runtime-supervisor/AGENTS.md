@@ -4,12 +4,12 @@
 命令启停（LaunchOutcome，`launchCommand(argv, env, timeoutMs=60_000)`，**超时不杀进程
 也不删 pending 条目**——TimedOut 仅表示等待 Exit 超时，不证明已 Started/exec 成功或仍存活，pending 保留到 Exit 消息，`stopLaunch`
 对长驻 launch 才有效（4.2 轮真实缺陷：超时删 pending 曾致升级 TERM 永远空转））、
-`stopLaunch(launchId)`（kill 消息，幂等，返回是否已发出）、有界停止（shutdown→10s→强杀）、输出有界
+`stopLaunch(launchId)`（kill 消息，幂等，返回是否已发出）、停止（shutdown→10s 退出观察→强杀→2s 退出观察）、输出有界
 轮转、强停恢复；`GuestProvisioner`（**离线** `/usr/bin/foot` 即 Ready，禁止设备侧 `pacman -Syu`/`pacman -S foot`；
 只 stage guest-bin / package-service；foot/mpv/Chromium 配置单一来源在
 `:rootfs-manager.ensureIdentityDefaults`。**GPU 配方
 ensureGpuProvisioned：Kotlin 先删 rootfs `var/lib/pacman/sync` 陈旧 db，再完整签名 `pacman -Syu --needed --noconfirm --noprogressbar --disable-download-timeout` 装 vulkan 包 + /opt/spatial-gpu Mesa 前缀解包 + gpu-provision-v1
-marker，`gpuMutex` 单飞，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦（4.2 轮）**：只在
+marker，GPU/keyring 共享非排队准入，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦（4.2 轮）**：只在
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
 `ensurePackageService` 只启 package-service（root）；普通用户终端/应用统一在
@@ -78,3 +78,46 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   非正 PID、同 id 改 PID、活跃 PID 争用不得污染 guests。Exit 已登记 PID 必须一致，
   未 Started 的 pid=0 前置失败可收敛，重复/未知 Exit 不生成成功事件。写失败与 session
   关闭清登记；等待超时不清登记。该表不是子进程或 Wayland 连接生命周期证明。
+
+- 停止的两段退出观察使用 isAlive + 可取消 delay，不把阻塞 Process.waitFor 包在协程
+  timeout 中。强杀未证退出/观察失败保留 STOPPING、Process 句柄与 pending，不返回成功；
+  重试停止继续观察，FAILED 也进入清理。只有观察到退出才发布 STOPPED；旧进程仍活着
+  或存活状态未知时拒绝重新 start。取消向上传播，不伪造退出。
+- 这不是整个停止链的硬时限证明：控制 socket 写入/关闭、文件持久化以及 OS 调用仍需
+  单独验证。尚不能以这些等待测试替代包事务/未保存窗口检查或跨服务维护互斥。
+
+- 会话在准备启动、读取/重 stage rootfs 之前取得 RootfsManager 使用权，保持到确认进程
+  退出；超时/未知存活继续保留，FAILED 后确认退出可在 stop 或下次 start 释放。不得只
+  在 startSession 调用期间持有，否则运行中仍可被重装。准备失败未产生活进程时释放。
+- GuestProvisioner 的离线供给、测试客户端/GPU probe staging、GPU 与 keyring 前置路径
+  都按整个操作持有 rootfs 使用权（包括等锁），维护独占期间返回 false，不修改文件。
+
+- SessionMaintenanceAccess 统一供给、会话启动/命令登记与停止的准入；忙时拒绝，不排队
+  成迟到停止。五类供给入口同时持有 rootfs 与会话操作使用权；停止资格在 actor 切回
+  调用方之前存入 finally 可见变量，避免 prompt cancellation 丢失凭证。
+- 供给的六处 guest 命令只走 launchProvisionCommand，登记时按 LaunchId 保护到有效
+  Exit 或观察到整个会话进程退出；等待超时、调用者取消、SessionClosed 和部分写入失败
+  都不能当作远端 writer 已退出。未知 writer 仍在时禁止普通停止强杀；恢复流程待补。
+  普通应用命令仅登记阶段持有准入权，不把所有常驻应用当作供给事务。
+
+- GPU/keyring 供给通过 tryPackageProvision 互斥；前一个宿主操作未结束或有受保护命令
+  尚未观察到退出时，新的请求立即拒绝。取消/超时不允许第二个 writer 抢入；已观察
+  到会话退出仅清远端保护，不释放仍在运行的宿主操作。离线供给和 staging 继续走
+  普通使用权，不因 GPU/keyring 忙碌阻塞 L0；这不替代商店/终端包事务的全局写协调。
+
+- MesaArchiveInstaller 按 mkdir → extract → cleanup 顺序，仅明确零退出且无 signal 才
+  进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
+  不推断失败命令无副作用。异常和取消不得转为成功。
+  marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方
+  控制流修复对应 GPU_PROVISION_REV rev-7；实际 ARM 供给回归仍待可用环境。
+
+- maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
+  inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和
+  会话 rootfs 使用权，存活/未知则保留。它不发命令、不停进程、不重启、不写状态文件，
+  不声称供给成功或把会话状态直接改为 STOPPED；仍活跃的宿主操作保持自己的使用权。
+
+- withRuntimeUse 为跨步骤准备持有会话准入与 rootfs 使用权；拒绝时不执行 action，挂起
+  期间不释放，异常/取消在 finally 释放。GuestAppLauncher 普通应用路径覆盖音频前置
+  到用户 launch 的整个区间；它不是窗口存活或成功出图凭证。
+
+- stopSession 的 canStop 在独占停止准入与 actor gate 内准备；false/异常不发送 Shutdown。finish 接收实际退出结果，并在 NonCancellable 中完成后才释放准入/gate，取消也不能跳过；prepare/finish 不得重入 supervisor。窗口许可由组合层注入，本模块不依赖窗口实现。

@@ -49,6 +49,13 @@ cargo +1.88.0 ndk --version | grep -q '^cargo-ndk 4\.1\.2$' || \
         --exclude guest-window-probe
 )
 
+# This production policy is dependency-free; test it even though the Android compositor crate
+# is excluded from the host workspace suite above.
+mkdir -p "$REPO_ROOT/tmp/stop-barrier-tests"
+rustc +1.88.0 --edition=2021 --test "$REPO_ROOT/native/crates/wayland-core/src/stop_barrier.rs" \
+    -o "$REPO_ROOT/tmp/stop-barrier-tests/host"
+"$REPO_ROOT/tmp/stop-barrier-tests/host"
+
 gradle_home="$TOOLS_DIR/gradle-home"
 mkdir -p "$gradle_home"
 (

@@ -26,6 +26,35 @@ internal class StoreTransactions(
     private val serial = AtomicLong()
     private val state = MutableStateFlow(StoreTxState.EMPTY)
     val tx = state.asStateFlow()
+    private val admission = Any()
+    private var maintenance = false
+    private var workers = 0
+
+    /** Reject busy work immediately; never queue a delayed stop behind a package operation. */
+    suspend fun <T : Any> withMaintenance(action: suspend () -> T): T? {
+        synchronized(admission) {
+            if (maintenance || workers != 0 || state.value.inFlight) return null
+            maintenance = true
+        }
+        return try { action() } finally {
+            synchronized(admission) { maintenance = false }
+        }
+    }
+
+    // Remote terminal events may arrive before commit/cancel calls return. Keep those calls owned.
+    private fun launchWork(block: suspend () -> Unit) {
+        synchronized(admission) {
+            if (maintenance) return
+            workers++
+        }
+        scope.launch { block() }.invokeOnCompletion {
+            synchronized(admission) { workers-- }
+        }
+    }
+
+    private fun admit(expected: StoreTxState, next: StoreTxState): Boolean = synchronized(admission) {
+        !maintenance && state.compareAndSet(expected, next)
+    }
 
     fun reject(kind: StoreTxState.Kind, item: StoreItemSnapshot?, message: String) {
         state.update { old ->
@@ -39,16 +68,16 @@ internal class StoreTransactions(
         if (old.inFlight) return
         val initial = StoreTxState(kind = kind, item = item, phase = "Planning",
             message = "正在解析依赖…", requestToken = serial.incrementAndGet())
-        if (!state.compareAndSet(old, initial)) return
-        scope.launch {
+        if (!admit(old, initial)) return
+        launchWork {
             try {
                 if (!ready()) {
                     change(initial.requestToken) { it.copy(phase = "Failed", error = "无法准备包服务", message = "无法准备包服务") }
-                    return@launch
+                    return@launchWork
                 }
                 if (state.value.cancelRequested) {
                     change(initial.requestToken) { it.copy(phase = "Cancelled", message = "已取消") }
-                    return@launch
+                    return@launchWork
                 }
                 when (val result = op()) {
                     is PkgResult.Ok -> {
@@ -72,7 +101,7 @@ internal class StoreTransactions(
         if (!current.awaitingConfirm || current.cancelRequested) return
         if (!state.compareAndSet(current, current.copy(phase = "Downloading", commitSubmitted = true,
                 message = "正在提交…", error = null))) return
-        scope.launch {
+        launchWork {
             try {
                 when (val result = commit(plan) { event ->
                     if (event.tx == plan.tx) change(current.requestToken) {
@@ -101,7 +130,7 @@ internal class StoreTransactions(
         if (!state.compareAndSet(current, requested)) return
         // Planning cannot identify the remote plan yet: keep it owned until the reply arrives.
         val id = current.plan?.tx ?: return
-        scope.launch { cancelPlan(current.requestToken, id, current.awaitingConfirm) }
+        launchWork { cancelPlan(current.requestToken, id, current.awaitingConfirm) }
     }
 
     private suspend fun cancelPlan(token: Long, id: String, awaiting: Boolean) {
@@ -129,8 +158,8 @@ internal class StoreTransactions(
     fun retryReindex() {
         val current = state.value
         if (!current.reindexFailed || current.phase != "Completed") return
-        if (!state.compareAndSet(current, current.copy(phase = "Reindexing", message = "正在更新列表…", error = null))) return
-        scope.launch { reindex(current.requestToken) }
+        if (!admit(current, current.copy(phase = "Reindexing", message = "正在更新列表…", error = null))) return
+        launchWork { reindex(current.requestToken) }
     }
 
     /** Read only: never restarts the service or resubmits an uncertain commit. */
@@ -138,7 +167,7 @@ internal class StoreTransactions(
         val current = state.value
         if (current.phase != "RecoveryRequired" || current.checkingRecovery) return
         if (!state.compareAndSet(current, current.copy(checkingRecovery = true, message = "正在检查事务状态…"))) return
-        scope.launch {
+        launchWork {
             try {
                 when (val result = snapshot()) {
                     is PkgResult.Err -> change(current.requestToken) { it.copy(

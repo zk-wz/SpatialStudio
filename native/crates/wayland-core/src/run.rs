@@ -297,6 +297,7 @@ pub fn run(
         title_upcall_last: HashMap::new(),
         vm,
         models: HashMap::new(),
+        stop_barrier: crate::stop_barrier::StopBarrier::default(),
         surface_to_window: HashMap::new(),
         toplevels: HashMap::new(),
         window_sizes: HashMap::new(),
@@ -371,11 +372,15 @@ pub fn run(
     // 2. display dispatch source (Display implements AsFd via the backend).
     // READ-only: outgoing events are flushed by the pacing timer and after
     // server-initiated sends (BOTH interest on an epoll fd busy-loops).
-    let _ = loop_handle.insert_source(
+    let display_token = loop_handle.insert_source(
         Generic::new(display, Interest::READ, Mode::Level),
         |_, display_wrapper, state| {
             // SAFETY: the Display lives inside the event source for the loop's
             // lifetime; we never drop it before the loop ends
+            if state.stop_barrier.blocked() {
+                // A readiness event may already have been queued when another source paused us.
+                return Ok(PostAction::Disable);
+            }
             let display = unsafe { display_wrapper.get_mut() };
             if let Err(e) = display.dispatch_clients(state) {
                 warn!(name: "dispatch_failed", detail = format!("{e}"));
@@ -389,7 +394,9 @@ pub fn run(
 
     // 3. control channel
     let (control_tx, control_rx) = calloop::channel::channel::<ControlMsg>();
-    let _ = loop_handle.insert_source(control_rx, |msg, _, state| {
+    let weak_loop = loop_handle.downgrade();
+    let display_token = display_token.ok();
+    let _ = loop_handle.insert_source(control_rx, move |msg, _, state| {
         let calloop::channel::Event::Msg(msg) = msg else {
             return; // channel closed: source auto-removes
         };
@@ -416,6 +423,44 @@ pub fn run(
             } => state.handle_window_resize(window_id, width, height),
             ControlMsg::SurfaceGone { window_id, handle } => {
                 state.handle_surface_gone(window_id, handle)
+            }
+            ControlMsg::RequestApplicationClose { window_id } => {
+                state.request_application_close(window_id)
+            }
+            ControlMsg::BeginSessionStop { token, reply } => {
+                let has_roles = !state.xdg_state.toplevel_surfaces().is_empty()
+                    || !state.xdg_state.popup_surfaces().is_empty();
+                let status = state.stop_barrier.begin(token, has_roles, || {
+                    match (weak_loop.upgrade(), display_token.as_ref()) {
+                        (Some(handle), Some(token)) => handle.disable(token).is_ok(),
+                        _ => false,
+                    }
+                });
+                if reply.try_send(status).is_err() {
+                    state
+                        .stop_barrier
+                        .cancel(token, std::time::Instant::now(), || {
+                            match (weak_loop.upgrade(), display_token.as_ref()) {
+                                (Some(handle), Some(token)) => handle.enable(token).is_ok(),
+                                _ => false,
+                            }
+                        });
+                }
+            }
+            ControlMsg::CancelSessionStop { token, reply } => {
+                let restored =
+                    state
+                        .stop_barrier
+                        .cancel(token, std::time::Instant::now(), || {
+                            match (weak_loop.upgrade(), display_token.as_ref()) {
+                                (Some(handle), Some(token)) => handle.enable(token).is_ok(),
+                                _ => false,
+                            }
+                        });
+                let _ = reply.try_send(restored);
+            }
+            ControlMsg::CountToplevels { reply } => {
+                let _ = reply.try_send(state.xdg_state.toplevel_surfaces().len());
             }
             ControlMsg::CloseWindow { window_id } => state.handle_close_window(window_id),
             ControlMsg::SetLaunchId {
@@ -454,9 +499,21 @@ pub fn run(
         }
     });
 
+    let retry_loop = loop_handle.downgrade();
     let _ = loop_handle.insert_source(
         calloop::timer::Timer::immediate(),
         move |scheduled, _meta, state| {
+            if state
+                .stop_barrier
+                .retry_cancel(std::time::Instant::now(), || {
+                    match (retry_loop.upgrade(), display_token.as_ref()) {
+                        (Some(handle), Some(token)) => handle.enable(token).is_ok(),
+                        _ => false,
+                    }
+                })
+            {
+                info!(name: "session_stop_dispatch_restored", result = "ok");
+            }
             state.drive_timer(scheduled);
             TimeoutAction::ToInstant(window_model::next_pacing_tick(
                 scheduled,

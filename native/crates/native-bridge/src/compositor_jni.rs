@@ -1,7 +1,8 @@
 //! JNI surface for the compositor (class
 //! `com.zkwz.spatialstudio.compositor.CompositorNative`).
 //!
-//! Downcalls (Kotlin → Rust) are non-blocking control-channel sends; upcalls
+//! Control downcalls (Kotlin → Rust) are non-blocking sends.
+//! The IO-only toplevel observation is the bounded request/reply exception. Upcalls
 //! (Rust → Kotlin) run on the compositor thread through a cached GlobalRef of
 //! the listener (Kotlin marshals to the main thread itself).
 
@@ -19,6 +20,9 @@ use wayland_core::{CompositorCallbacks, CompositorConfig, ControlMsg, InputEvent
 use host_renderer::SurfaceHandle;
 
 static COMPOSITOR: OnceLock<Mutex<Option<wayland_core::CompositorHandle>>> = OnceLock::new();
+static STOP_TOKEN_SERIAL: AtomicU64 = AtomicU64::new(1);
+static ACTIVE_STOP_TOKEN: AtomicU64 = AtomicU64::new(0);
+static COMPOSITOR_GENERATION: AtomicU64 = AtomicU64::new(1);
 static SURFACE_HANDLE_COUNTER: AtomicU64 = AtomicU64::new(1);
 static JAVA_VM: OnceLock<Arc<jni::JavaVM>> = OnceLock::new();
 
@@ -482,12 +486,16 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
 
     tracing::info!(name: "native_start_progress", step = "lock");
     let mut lock = compositor_lock().lock().unwrap();
+    if ACTIVE_STOP_TOKEN.load(Ordering::SeqCst) != 0 {
+        return to_jstring(&mut env, &err_json(5001, "session stop in progress"));
+    }
     if lock.is_some() {
         return to_jstring(&mut env, &err_json(5001, "compositor already running"));
     }
     tracing::info!(name: "native_start_progress", step = "spawn");
     match wayland_core::start(config, vm.clone(), callbacks) {
         Ok(handle) => {
+            COMPOSITOR_GENERATION.fetch_add(1, Ordering::SeqCst);
             *lock = Some(handle);
             to_jstring(&mut env, "{\"ok\":true}")
         }
@@ -504,8 +512,133 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     tracing::info!(name: "native_start_progress", step = "lock");
     let mut lock = compositor_lock().lock().unwrap();
     if let Some(handle) = lock.take() {
+        COMPOSITOR_GENERATION.fetch_add(1, Ordering::SeqCst);
         handle.stop();
     }
+}
+
+/// >0 is an owned stop permit; -1 means live shell roles; 0 means unknown/busy.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeBeginSessionStop(
+    _env: JNIEnv,
+    _this: JObject,
+) -> jlong {
+    let token = STOP_TOKEN_SERIAL.fetch_add(1, Ordering::SeqCst);
+    if token == 0
+        || token > i64::MAX as u64
+        || ACTIVE_STOP_TOKEN
+            .compare_exchange(0, token, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+    {
+        return 0;
+    }
+    let fail = || {
+        let _ = ACTIVE_STOP_TOKEN.compare_exchange(token, 0, Ordering::SeqCst, Ordering::SeqCst);
+    };
+    let sender;
+    let generation;
+    {
+        let Ok(lock) = compositor_lock().try_lock() else {
+            fail();
+            return 0;
+        };
+        let Some(compositor) = lock.as_ref() else {
+            return token as jlong;
+        };
+        sender = compositor.control_sender();
+        generation = COMPOSITOR_GENERATION.load(Ordering::SeqCst);
+    }
+    let (reply, receive) = std::sync::mpsc::sync_channel(1);
+    let _ = sender.send(ControlMsg::BeginSessionStop { token, reply });
+    let response = receive.recv_timeout(std::time::Duration::from_millis(500));
+    if matches!(response, Ok(0)) && COMPOSITOR_GENERATION.load(Ordering::SeqCst) == generation {
+        return token as jlong;
+    }
+    // Cleanup is sent to the original instance, even if it was replaced or the reply was late.
+    let (reply, _) = std::sync::mpsc::sync_channel(1);
+    let _ = sender.send(ControlMsg::CancelSessionStop { token, reply });
+    fail();
+    if matches!(response, Ok(1)) {
+        -1
+    } else {
+        0
+    }
+}
+
+/// Finish only the matching permit. Success discards queued guest requests by stopping the
+/// old compositor; failure resumes its exact display source instead of replaying a shutdown.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeFinishSessionStop(
+    _env: JNIEnv,
+    _this: JObject,
+    token: jlong,
+    stopped: jboolean,
+) -> jboolean {
+    if token <= 0 {
+        return 0;
+    }
+    let token = token as u64;
+    let mut lock = compositor_lock().lock().unwrap();
+    if ACTIVE_STOP_TOKEN.load(Ordering::SeqCst) != token {
+        return 0;
+    }
+    if stopped != 0 {
+        if let Some(handle) = lock.take() {
+            COMPOSITOR_GENERATION.fetch_add(1, Ordering::SeqCst);
+            handle.stop();
+        }
+        ACTIVE_STOP_TOKEN.store(0, Ordering::SeqCst);
+        return 1;
+    }
+    let sender = lock.as_ref().map(|c| c.control_sender());
+    let (reply, receive) = std::sync::mpsc::sync_channel(1);
+    if let Some(sender) = sender {
+        let sent = sender
+            .send(ControlMsg::CancelSessionStop { token, reply })
+            .is_ok();
+        // A later acquisition is enqueued after this cancellation, never before it.
+        ACTIVE_STOP_TOKEN.store(0, Ordering::SeqCst);
+        drop(lock);
+        (sent
+            && matches!(
+                receive.recv_timeout(std::time::Duration::from_millis(500)),
+                Ok(true)
+            )) as jboolean
+    } else {
+        ACTIVE_STOP_TOKEN.store(0, Ordering::SeqCst);
+        1
+    }
+}
+
+/// IO-only bounded query. -1 means unknown, never permission to stop.
+/// Do not hold the lifecycle mutex while waiting: Surface/input downcalls use it too.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeCountToplevels(
+    _env: JNIEnv,
+    _this: JObject,
+) -> jint {
+    let (reply, receive) = std::sync::mpsc::sync_channel(1);
+    let generation;
+    {
+        let Ok(lock) = compositor_lock().try_lock() else {
+            return -1;
+        };
+        let Some(compositor) = lock.as_ref() else {
+            return 0;
+        };
+        generation = COMPOSITOR_GENERATION.load(Ordering::SeqCst);
+        compositor.send(ControlMsg::CountToplevels { reply });
+    }
+    let Ok(count) = receive.recv_timeout(std::time::Duration::from_millis(500)) else {
+        return -1;
+    };
+    let Ok(_lock) = compositor_lock().try_lock() else {
+        return -1;
+    };
+    if COMPOSITOR_GENERATION.load(Ordering::SeqCst) != generation {
+        return -1;
+    }
+    jint::try_from(count).unwrap_or(jint::MAX)
 }
 
 /// nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int,
@@ -627,6 +760,22 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         pressed: pressed != 0,
         time_ms: time_ms as u32,
     });
+}
+
+/// Request normal application close without destroying the PICO container.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeRequestApplicationClose(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::RequestApplicationClose { window_id });
+    }
 }
 
 /// nativeCloseWindow(windowId: String)

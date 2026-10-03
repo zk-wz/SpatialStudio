@@ -12,6 +12,7 @@ internal data class RunningWindowItem(
     val name: String,
     val description: String,
     val canClose: Boolean,
+    val contentSource: WindowContentSource,
 )
 
 internal fun runningWindowItems(
@@ -41,5 +42,6 @@ internal fun runningWindowItems(
             name = name,
             description = listOfNotNull(source, state, title?.takeIf { it != name }).joinToString(" · "),
             canClose = record.state == WindowState.OPEN,
+            contentSource = record.contentSource,
         )
     }.toList()

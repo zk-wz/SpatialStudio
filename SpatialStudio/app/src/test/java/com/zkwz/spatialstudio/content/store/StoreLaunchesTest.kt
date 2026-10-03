@@ -12,6 +12,40 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class StoreLaunchesTest {
+    @Test fun queuedCancellationReleasesReservationWithoutStartingWork() = runTest {
+        val launches = StoreLaunches(this)
+        var releases = 0; var called = false
+        val task = launches.submit(lease = AutoCloseable { releases++ }) {
+            called = true
+            StoreLaunchResult.Rejected(StoreLaunchResult.Reason.SESSION)
+        }
+        assertEquals(0, releases)
+        task.cancel(); runCurrent()
+        assertFalse(called); assertEquals(1, releases)
+    }
+
+    @Test fun reservationSurvivesSuspensionAndClosesAfterResult() = runTest {
+        val launches = StoreLaunches(this)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        var releases = 0
+        val task = launches.submit(lease = AutoCloseable { releases++ }) { response.await() }
+        runCurrent(); assertEquals(0, releases)
+        response.complete(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.SESSION))
+        task.await(); runCurrent()
+        assertEquals(1, releases)
+    }
+
+    @Test fun exceptionAndActiveCancellationReleaseReservations() = runTest {
+        val launches = StoreLaunches(this)
+        var releases = 0
+        val failed = launches.submit(lease = AutoCloseable { releases++ }) { error("unavailable") }
+        failed.await(); runCurrent(); assertEquals(1, releases)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        val cancelled = launches.submit(lease = AutoCloseable { releases++ }) { response.await() }
+        runCurrent(); cancelled.cancel(); runCurrent()
+        assertEquals(2, releases)
+    }
+
     @Test fun lateResultDoesNotReplaceNewClickOrLoseEitherIdentity() = runTest {
         val launches = StoreLaunches(this)
         val first = CompletableDeferred<StoreLaunchResult>()

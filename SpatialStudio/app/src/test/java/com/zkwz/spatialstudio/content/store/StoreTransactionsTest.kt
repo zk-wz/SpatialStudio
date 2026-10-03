@@ -10,6 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancelAndJoin
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -202,6 +205,105 @@ class StoreTransactionsTest {
         assertEquals("RecoveryRequired", h.state.phase)
         assertFalse(h.state.checkingRecovery)
         assertEquals("tx-1", h.state.plan?.tx)
+    }
+
+    @Test fun maintenanceRejectsPlanningConfirmationAndUnknownResult() = withHarness { h ->
+        runBlocking {
+            val reply = CompletableDeferred<PkgResult<PkgPlan>>()
+            h.controller.plan(StoreTxState.Kind.INSTALL, null) { reply.await() }
+            assertNull(h.controller.withMaintenance { error("must not stop while planning") })
+            reply.complete(PkgResult.Ok(plan("tx-1")))
+            assertNull(h.controller.withMaintenance { error("must not stop pending plan") })
+            h.commitResult = { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "lost") }
+            h.controller.confirm()
+            assertNull(h.controller.withMaintenance { error("must not stop uncertain transaction") })
+        }
+    }
+
+    @Test fun maintenanceBlocksPlanAndRefreshUntilReleased() = withHarness { h ->
+        h.refresh = { error("unavailable") }
+        h.plan(); h.controller.confirm()
+        runBlocking {
+            assertEquals(true, h.controller.withMaintenance {
+                h.plan("tx-2")
+                h.controller.retryReindex()
+                assertEquals(1, h.plans)
+                assertEquals(1, h.refreshes)
+                assertNull(h.controller.withMaintenance { error("duplicate stop") })
+                true
+            })
+        }
+        h.refresh = {}
+        h.controller.retryReindex()
+        assertEquals(2, h.refreshes)
+        h.plan("tx-2")
+        assertEquals(2, h.plans)
+    }
+
+    @Test fun terminalEventDoesNotReleaseOutstandingCommitCall() = withHarness { h ->
+        val reply = CompletableDeferred<PkgResult<Unit>>()
+        h.commitResult = { reply.await() }
+        h.plan(); h.controller.confirm()
+        h.event!!(event("Completed"))
+        runBlocking { assertNull(h.controller.withMaintenance { error("commit still pending") }) }
+        reply.complete(PkgResult.Ok(Unit))
+        runBlocking { assertEquals(true, h.controller.withMaintenance { true }) }
+    }
+
+    @Test fun terminalTransactionDoesNotReleaseOutstandingCancelCall() = withHarness { h ->
+        val reply = CompletableDeferred<PkgResult<Unit>>()
+        val cancelled = CompletableDeferred<PkgResult<Boolean>>()
+        h.commitResult = { reply.await() }; h.cancelResult = { cancelled.await() }
+        h.plan(); h.controller.confirm(); h.controller.cancelOrDismiss()
+        reply.complete(PkgResult.Ok(Unit))
+        runBlocking { assertNull(h.controller.withMaintenance { error("cancel still pending") }) }
+        cancelled.complete(PkgResult.Ok(true))
+        runBlocking { assertEquals(true, h.controller.withMaintenance { true }) }
+    }
+
+    @Test fun maintenanceReleasesAfterFailureAndCancellation() = withHarness { h ->
+        runBlocking {
+            try { h.controller.withMaintenance<Boolean> { error("stop failed") }; fail() }
+            catch (_: IllegalStateException) { }
+            assertEquals(false, h.controller.withMaintenance { false })
+            val entered = CompletableDeferred<Unit>()
+            val job = launch {
+                h.controller.withMaintenance { entered.complete(Unit); CompletableDeferred<Boolean>().await() }
+            }
+            entered.await()
+            h.plan()
+            assertEquals(0, h.plans)
+            job.cancelAndJoin()
+            h.plan()
+            assertEquals(1, h.plans)
+        }
+    }
+
+    @Test fun concurrentPlanAndMaintenanceHaveOneWinner() {
+        repeat(100) {
+            withHarness { h ->
+                val start = java.util.concurrent.CountDownLatch(1)
+                val planned = java.util.concurrent.CountDownLatch(1)
+                var maintained = false
+                val a = Thread {
+                    start.await()
+                    runBlocking {
+                        maintained = h.controller.withMaintenance {
+                            check(planned.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                            true
+                        } == true
+                    }
+                }
+                val b = Thread {
+                    start.await()
+                    try { h.plan() } finally { planned.countDown() }
+                }
+                a.start(); b.start(); start.countDown()
+                a.join(6000); b.join(6000)
+                assertFalse(a.isAlive || b.isAlive)
+                assertEquals(1, (if (maintained) 1 else 0) + h.plans)
+            }
+        }
     }
 
     private fun withHarness(block: (Harness) -> Unit) {

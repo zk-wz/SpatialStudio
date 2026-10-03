@@ -69,6 +69,7 @@ fun SettingsPage(
                         SettingsTarget.UPDATES -> Unit // selecting this leaves settings for the shared transaction page
                         else -> LinuxRuntimePage(graph, when (selected) {
                             SettingsTarget.ROOTFS -> RuntimeSection.ROOTFS
+                            SettingsTarget.RECOVERY -> RuntimeSection.RECOVERY
                             SettingsTarget.SESSION -> RuntimeSection.SESSION
                             SettingsTarget.TERMINAL -> RuntimeSection.TERMINAL
                             SettingsTarget.MEDIA -> RuntimeSection.MEDIA

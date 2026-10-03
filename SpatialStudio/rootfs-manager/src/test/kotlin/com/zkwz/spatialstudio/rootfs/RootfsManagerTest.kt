@@ -88,6 +88,46 @@ class RootfsManagerTest {
         File(dest, "sbin").mkdirs()
     }
 
+    @Test fun `active user rejects forced install before any asset or state write`() = runBlocking {
+        val lease = manager.tryAcquireUse()!!
+        try {
+            val result = manager.install(manifest(), force = true)
+            assertFalse(result.ok)
+            assertEquals(ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, result.errorCode)
+            assertEquals(0, openCount)
+            assertFalse(paths.stateFile.exists())
+        } finally { lease.close() }
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        assertTrue(manager.install(manifest()).ok)
+    }
+
+    @Test fun `install rejects new users and duplicate install rather than queueing`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            assertNull(manager.tryAcquireUse())
+            val duplicate = runBlocking { manager.install(manifest(), force = true) }
+            assertFalse(duplicate.ok)
+            assertEquals(ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, duplicate.errorCode)
+            provisionDirs(dest)
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        assertTrue(manager.install(manifest()).ok)
+        assertEquals(1, openCount)
+        manager.tryAcquireUse()!!.close()
+    }
+
+    @Test fun `startup recovery refuses to touch a tree with an active owner`() {
+        manager.tryAcquireUse()!!.use {
+            var rejected = false
+            try { manager.onStartupRecovery() } catch (_: IllegalStateException) { rejected = true }
+            assertTrue(rejected)
+            assertFalse(paths.stateFile.exists())
+        }
+        manager.onStartupRecovery()
+    }
+
     @Test
     fun `manifest parse accepts valid json`() {
         val json = """

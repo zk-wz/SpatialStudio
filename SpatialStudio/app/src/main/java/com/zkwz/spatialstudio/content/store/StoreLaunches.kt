@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 sealed interface StoreLaunchResult {
     data class Rejected(val reason: Reason) : StoreLaunchResult
     data class Command(val outcome: LaunchOutcome) : StoreLaunchResult
-    enum class Reason { ENTRY, SESSION, PROVISION, KEYRING, GPU, UNAVAILABLE }
+    enum class Reason { ENTRY, SESSION, PROVISION, KEYRING, GPU, MAINTENANCE, UNAVAILABLE }
 }
 
 data class StoreLaunchFeedback(val request: Long, val message: String)
@@ -25,7 +25,7 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
     private val state = MutableStateFlow<StoreLaunchFeedback?>(null)
     val feedback = state.asStateFlow()
 
-    fun submit(operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+    fun submit(lease: AutoCloseable? = null, operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
         val token = serial.incrementAndGet()
         state.update { if (serial.get() == token) StoreLaunchFeedback(token, "正在准备启动…") else it }
         return scope.async {
@@ -38,6 +38,7 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
         }.also { task ->
             // Also runs when a caller cancels before the async body is dispatched.
             task.invokeOnCompletion { cause ->
+                lease?.close()
                 if (cause is CancellationException) state.update { if (it?.request == token) null else it }
             }
         }
@@ -65,6 +66,7 @@ internal suspend fun prepareStoreLaunch(
 
 internal fun StoreLaunchResult.message(): String = when (this) {
     is StoreLaunchResult.Rejected -> when (reason) {
+        StoreLaunchResult.Reason.MAINTENANCE -> "运行时正在维护，请稍后重试启动"
         StoreLaunchResult.Reason.ENTRY -> "应用入口已变更或不可用，请刷新后重试"
         StoreLaunchResult.Reason.SESSION -> "无法启动 Linux 会话，请在设置中检查运行时状态"
         StoreLaunchResult.Reason.PROVISION -> "无法准备应用运行环境，请在设置中检查运行时状态"

@@ -11,6 +11,41 @@ class CatalogStoreTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @Test fun `rootfs change clears old cards even when refresh cannot acquire access`() {
+        val root = tmp.newFolder("replacement-root")
+        val home = tmp.newFolder("replacement-home")
+        val desktop = File(root, "usr/share/applications/old.desktop")
+        desktop.parentFile.mkdirs()
+        desktop.writeText("[Desktop Entry]\nType=Application\nName=Old\nExec=/usr/bin/old\n")
+        var allowed = true
+        var closed = 0
+        val store = CatalogStore({ root }, { home }, { File(tmp.root, "replacement-user.json") },
+            curatedJson = { "{\"apps\":[]}" },
+            acquireRootfsUse = { if (allowed) AutoCloseable { closed++ } else null })
+        store.refresh()
+        assertTrue(store.store.value.installed.any { it.desktopId == "old.desktop" })
+        allowed = false
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { store.refreshAfterRootfsChange() }
+        assertTrue(store.snapshot.installed.isEmpty())
+        assertTrue(store.store.value.installed.isEmpty())
+        assertTrue(store.store.value.discover.isEmpty())
+        assertTrue(store.store.value.catalogError != null)
+        assertEquals(1, closed)
+        assertTrue(desktop.delete())
+        allowed = true
+        store.refreshAfterRootfsChange()
+        assertTrue(store.store.value.installed.none { it.desktopId == "old.desktop" })
+        assertEquals(2, closed)
+    }
+
+    @Test fun `catalog read failure releases rootfs ownership`() {
+        var closed = 0
+        val store = CatalogStore({ tmp.root }, { tmp.root }, { error("unavailable config location") },
+            curatedJson = { "{\"apps\":[]}" }, acquireRootfsUse = { AutoCloseable { closed++ } })
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) { store.refresh() }
+        assertEquals(1, closed)
+    }
+
     @Test
     fun `opening refreshes and rejects deleted desktop without changing to another entry`() {
         val root = tmp.newFolder("resolve-root")

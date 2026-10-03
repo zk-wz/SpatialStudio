@@ -24,6 +24,7 @@ class CatalogStore(
         File(rootfsDir(), "usr/local/share/spatialdesktop/arm-sync-names-v1.txt")
     },
     private val locale: () -> String = { "zh_CN" },
+    private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
     private val curatedEntries: List<AppEntry> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         parseCurated()
@@ -49,6 +50,23 @@ class CatalogStore(
 
     @Synchronized
     fun refresh(): CatalogSnapshot {
+        val lease = checkNotNull(acquireRootfsUse()) { "rootfs maintenance in progress" }
+        return lease.use { refreshWithAccess() }
+    }
+
+    /** Old entries cannot survive a failed refresh after the underlying system tree was replaced. */
+    @Synchronized
+    fun refreshAfterRootfsChange(): CatalogSnapshot {
+        val nextGeneration = snapshot.generation + 1
+        snapshot = CatalogSnapshot(emptyList(), emptyList(), nextGeneration)
+        storeState.value = StoreCatalogSnapshot.EMPTY.copy(
+            generation = storeState.value.generation.copy(localDbGeneration = nextGeneration, desktopGeneration = nextGeneration),
+            catalogError = "Linux 环境已变更，应用目录等待刷新",
+        )
+        return refresh()
+    }
+
+    private fun refreshWithAccess(): CatalogSnapshot {
         val builtin = listOf(builtinTerminal())
         val curated = loadCurated()
         val discovered = scanDesktops()
@@ -358,4 +376,3 @@ class CatalogStore(
         }
     }
 }
-

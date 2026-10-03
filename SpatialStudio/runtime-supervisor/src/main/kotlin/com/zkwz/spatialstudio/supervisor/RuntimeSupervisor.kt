@@ -72,6 +72,7 @@ class RuntimeSupervisor internal constructor(
         const val STATE_FILE_SCHEMA = 1
         const val SOCKET_NAME = "control.sock"
         const val STOP_TIMEOUT_MS = 10_000L
+        const val FORCE_STOP_TIMEOUT_MS = 2_000L
         const val HELLO_TIMEOUT_MS = 5_000L
         const val CONNECT_TIMEOUT_MS = 20_000L
         const val SESSION_OUTPUT_MAX_BYTES = 1L * 1024 * 1024
@@ -93,6 +94,7 @@ class RuntimeSupervisor internal constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dispatcher = Dispatchers.IO.limitedParallelism(1)
     private val gate = Mutex()
+    private val maintenance = SessionMaintenanceAccess()
 
     private val machine = SessionStateMachine(loadPersistedState())
     private val stateFlow = MutableStateFlow(machine.state)
@@ -100,9 +102,45 @@ class RuntimeSupervisor internal constructor(
 
     val state: StateFlow<SessionState> = stateFlow.asStateFlow()
     val guests: StateFlow<List<GuestProcess>> = guestsFlow.asStateFlow()
+    val maintenanceState: StateFlow<SessionMaintenanceSnapshot> = maintenance.snapshot
 
     // ---- actor-confined mutable state (touched only on `dispatcher`) ------
     private var prootProc: Process? = null
+    private var rootfsUse: AutoCloseable? = null
+
+    internal fun tryAcquireProvisionUse(writesPackages: Boolean = false): AutoCloseable? {
+        val operation = (if (writesPackages) maintenance.tryPackageProvision() else maintenance.tryUse())
+            ?: return null
+        val files = rootfs.tryAcquireUse()
+        if (files == null) { operation.close(); return null }
+        return AutoCloseable { try { files.close() } finally { operation.close() } }
+    }
+
+    /** Reserve before scheduling app-lifetime work; callers must close even if work never starts. */
+    fun tryAcquireRuntimeUse(): AutoCloseable? = tryAcquireProvisionUse()
+
+    /** Keep a multi-step preparation protected across coroutine suspensions and rootfs reads. */
+    suspend fun <T : Any> withRuntimeUse(action: suspend () -> T): T? {
+        val use = tryAcquireProvisionUse() ?: return null
+        return use.use { action() }
+    }
+
+    /** Unknown liveness retains ownership; a failed kill is not permission to replace the tree. */
+    private fun releaseRootfsIfExited(): SessionProcessObservation {
+        val observed = observeSessionProcess(prootProc)
+        if (observed == SessionProcessObservation.NO_PROCESS || observed == SessionProcessObservation.EXITED) {
+            maintenance.sessionExited()
+            rootfsUse?.close()
+            rootfsUse = null
+        }
+        return observed
+    }
+
+    /** Does not send commands, kill, restart, or claim package/installation success. */
+    suspend fun inspectMaintenance(): SessionProcessObservation = withContext(dispatcher) {
+        releaseRootfsIfExited()
+    }
+
     private var guestSocket: LocalSocket? = null
     private var guestOut: OutputStream? = null
     private var controlJob: Job? = null
@@ -147,7 +185,7 @@ class RuntimeSupervisor internal constructor(
         val json = JSONObject()
             .put("schemaVersion", STATE_FILE_SCHEMA)
             .put("state", machine.state.name)
-            .put("prootPid", prootProc?.let { if (it.isAlive) processPid(it) else 0 } ?: 0)
+            .put("prootPid", prootProc?.let { if (runCatching { it.isAlive }.getOrDefault(true)) processPid(it) else 0 } ?: 0)
             .put("sessionId", sessionId)
         val tmp = File(paths.runtime, "supervisor-state.json.tmp")
         tmp.writeText(json.toString())
@@ -186,7 +224,12 @@ class RuntimeSupervisor internal constructor(
         noSeccomp = enabled
     }
 
-    suspend fun startSession(): Boolean =
+    suspend fun startSession(): Boolean {
+        val operation = maintenance.tryUse() ?: return false
+        return operation.use { startSessionWithUse() }
+    }
+
+    private suspend fun startSessionWithUse(): Boolean =
         StructuredLog.span(Component.RUNTIME_SUPERVISOR, Events.SESSION_START) {
             gate.withLock {
                 val prepared = withContext(dispatcher) { prepareStartLocked() } ?: return@withLock false
@@ -201,12 +244,19 @@ class RuntimeSupervisor internal constructor(
 
     /** State checks + PRoot spawn; runs on the actor thread. */
     private fun prepareStartLocked(): StartHandshake? {
-        if (!machine.onStartRequest()) {
+        val oldProcessUnresolved = prootProc?.let { runCatching { it.isAlive }.getOrDefault(true) } ?: false
+        if (!machine.onStartRequest(previousProcessAlive = oldProcessUnresolved)) {
             stateFlow.value = machine.state
             return null
         }
         stateFlow.value = machine.state
 
+        releaseRootfsIfExited()
+        rootfsUse = rootfs.tryAcquireUse()
+        if (rootfsUse == null) {
+            failSessionLocked(ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, "rootfs maintenance in progress")
+            return null
+        }
         val rootfsState = rootfs.currentState()
         if (rootfsState != RootfsState.READY) {
             failSessionLocked(ErrorCode.ROOTFS_ABSENT, "rootfs not ready: $rootfsState")
@@ -551,6 +601,7 @@ class RuntimeSupervisor internal constructor(
                     return
                 }
                 guestsFlow.value = processRegistry.snapshot()
+                maintenance.commandExited(launchId)
                 pending.remove(launchId)?.complete(LaunchOutcome.Completed(msg))
                 StructuredLog.event(
                     LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_EXIT,
@@ -594,6 +645,7 @@ class RuntimeSupervisor internal constructor(
             return
         }
         runCatching { prootProc?.destroyForcibly() }
+        releaseRootfsIfExited()
         controlJob?.cancel()
         controlJob = null
         closeSocketLocked()
@@ -665,9 +717,20 @@ class RuntimeSupervisor internal constructor(
         timeoutMs: Long = 60_000,
         uid: Int? = null,
         gid: Int? = null,
+    ): LaunchOutcome = launchCommandWithPolicy(argv, env, timeoutMs, uid, gid, protectStop = false)
+
+    internal suspend fun launchProvisionCommand(argv: List<String>, timeoutMs: Long): LaunchOutcome =
+        launchCommandWithPolicy(argv, emptyMap(), timeoutMs, null, null, protectStop = true)
+
+    private suspend fun launchCommandWithPolicy(
+        argv: List<String>, env: Map<String, String>, timeoutMs: Long,
+        uid: Int?, gid: Int?, protectStop: Boolean,
     ): LaunchOutcome {
-        val registered = gate.withLock {
-            withContext(dispatcher) { registerLaunchLocked(argv, env, uid, gid) }
+        val operation = maintenance.tryUse() ?: return LaunchOutcome.NotRunning
+        val registered = operation.use {
+            gate.withLock {
+                withContext(dispatcher) { registerLaunchLocked(argv, env, uid, gid, protectStop) }
+            }
         }
         return when (registered) {
             is RegisterResult.Registered -> {
@@ -700,6 +763,7 @@ class RuntimeSupervisor internal constructor(
         env: Map<String, String>,
         uid: Int?,
         gid: Int?,
+        protectStop: Boolean,
     ): RegisterResult {
         if (machine.state != SessionState.RUNNING) return RegisterResult.NotRunning
         require((uid == null) == (gid == null)) { "uid/gid must be paired" }
@@ -711,6 +775,8 @@ class RuntimeSupervisor internal constructor(
         processRegistry.register(launchId, argv)
         val deferred = CompletableDeferred<LaunchOutcome>()
         pending[launchId] = deferred
+        // A partial write is ambiguous too: retain protection until a validated Exit or session exit.
+        if (protectStop) maintenance.protectCommand(launchId)
         val msg = SessionCtlMessage.Launch(
             v = SessionCtlCodec.PROTOCOL_VERSION, id = launchId.raw, argv = argv, env = env,
             uid = uid, gid = gid,
@@ -755,18 +821,35 @@ class RuntimeSupervisor internal constructor(
         }
     }
 
-    suspend fun stopSession(): Boolean = gate.withLock {
-        withContext(dispatcher) { stopSessionLocked() }
+    suspend fun stopSession(
+        finish: suspend (Boolean) -> Unit = {},
+        canStop: suspend () -> Boolean = { true },
+    ): Boolean {
+        var permission: AutoCloseable? = null
+        try {
+            // Store the lease before dispatcher handoff: prompt cancellation may discard a result.
+            withContext(dispatcher) {
+                releaseRootfsIfExited()
+                permission = maintenance.tryStop()
+            }
+            if (permission == null) return false
+            return gate.withLock { withContext(dispatcher) {
+                coordinatedSessionStop(canStop, { stopSessionLocked() }, finish)
+            } }
+        } finally {
+            permission?.close()
+        }
     }
 
-    /** Actor thread: graceful shutdown, bounded by STOP_TIMEOUT_MS. */
+    /** Actor thread: retain ownership until exit is actually observed; timed-out stops can retry. */
     private suspend fun stopSessionLocked(): Boolean {
         if (machine.state == SessionState.STOPPED) return true
-        if (!machine.onStopRequest()) {
+        if (machine.state != SessionState.STOPPING && !machine.onStopRequest()) {
             stateFlow.value = machine.state
-            return true
+            return false
         }
         stateFlow.value = machine.state
+        persistState()
         val out = guestOut
         if (out != null) {
             try {
@@ -775,20 +858,30 @@ class RuntimeSupervisor internal constructor(
             }
         }
         val proc = prootProc
-        val exited = proc == null || withTimeoutOrNull(STOP_TIMEOUT_MS) { proc.waitFor() } != null
-        if (proc != null && !exited) {
+        val stopped = if (proc == null) ProcessStopResult.EXITED else stopSessionProcess(
+            proc, STOP_TIMEOUT_MS, FORCE_STOP_TIMEOUT_MS,
+        ) {
             StructuredLog.event(
                 LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
                 result = "error", errorCode = ErrorCode.SESSION_STOP_TIMEOUT,
                 fields = mapOf("reason" to "destroyForcibly after ${STOP_TIMEOUT_MS}ms"),
             )
-            proc.destroyForcibly()
-            proc.waitFor()
+        }
+        if (stopped != ProcessStopResult.EXITED && stopped != ProcessStopResult.FORCED) {
+            StructuredLog.event(
+                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.SESSION_STATE,
+                result = "error", errorCode = ErrorCode.SESSION_STOP_TIMEOUT,
+                fields = mapOf("state" to machine.state.name, "reason" to "process_exit_unconfirmed", "outcome" to stopped.name),
+            )
+            // Do not clear the handle, guests or pending launches, and do not admit another session.
+            persistState()
+            return false
         }
         controlJob?.cancel()
         controlJob = null
         closeSocketLocked()
         prootProc = null
+        releaseRootfsIfExited()
         helloDeferred = null
         machine.onStopped()
         stateFlow.value = machine.state

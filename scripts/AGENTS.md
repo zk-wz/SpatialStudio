@@ -35,7 +35,9 @@
   Rust/Zig、Meson 与 `tools/arch-host` 构建域。
 - `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先跑 Ubuntu
   bootstrap。执行 Rust fmt/test、Gradle clean/assemble/test/模块边界、arm64-only、
-  16K LOAD、JNI 和资产检查。Arch 用 `build-arch-linux.sh`。
+  16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs
+  的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
+  Arch 用 `build-arch-linux.sh`。
 - `run-arch-linux.sh`：只进入项目内 Arch 构建域，不是 WSL Arch 宿主入口。
 - Host libmpv 的 Gradle 任务也通过 `run-arch-linux.sh` 调用
   `build-libmpv-android-linux.sh`，不依赖 Ubuntu 系统安装 autotools/ninja。

@@ -248,8 +248,14 @@ fun RunningPage(
                 }
                 Button(
                     enabled = item.canClose,
-                    onClick = { runCatching { graph.windowHost.closeWindow(item.windowId) } },
-                ) { Text("关闭") }
+                    onClick = {
+                        runCatching {
+                            if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX)
+                                graph.compositorHost.requestApplicationClose(item.windowId)
+                            else graph.windowHost.closeWindow(item.windowId)
+                        }
+                    },
+                ) { Text(if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX) "请求关闭" else "关闭") }
             }
         }
     }

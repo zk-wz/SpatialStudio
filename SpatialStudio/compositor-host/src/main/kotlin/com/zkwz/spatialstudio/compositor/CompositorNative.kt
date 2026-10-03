@@ -43,8 +43,15 @@ object CompositorNative {
     /** Detaches a Surface (stale handles are ignored). */
     external fun nativeSurfaceGone(windowId: String, handle: Long)
 
+    /** User close intent; keep the container alive while the client decides. */
+    external fun nativeRequestApplicationClose(windowId: String)
     /** Host-side container close observed (PICO button or close API). */
     external fun nativeCloseWindow(windowId: String)
+    /** IO-only: live protocol role count, or -1 on unknown/timeout/lifecycle change. */
+    external fun nativeCountToplevels(): Int
+    /** IO-only: positive permit, -1 for live roles, 0 for unknown/busy. */
+    external fun nativeBeginSessionStop(): Long
+    external fun nativeFinishSessionStop(token: Long, stopped: Boolean): Boolean
 
     /** Launch registry association (host resolved the peer pid). */
     external fun nativeSetLaunchId(windowId: String, launchId: String)

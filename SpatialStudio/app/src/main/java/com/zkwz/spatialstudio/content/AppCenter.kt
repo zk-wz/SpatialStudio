@@ -64,6 +64,7 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator? = null) {
         var settingsQuery by rememberSaveable { mutableStateOf("") }
         val store by graph.catalog.store.collectAsState()
         val tx by graph.storeController.tx.collectAsState()
+        val rootfsInstall by graph.tools.rootfsInstall.snapshot.collectAsState()
         val launchFeedback by graph.storeController.launchFeedback.collectAsState()
         val windows by graph.windowHost.registry.windows.collectAsState()
         val rootfsSnap by graph.rootfsManager.snapshot.collectAsState()
@@ -117,6 +118,10 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator? = null) {
             Text(pageTitle(page, detail != null), fontSize = 26.sp, fontWeight = FontWeight.Bold)
             if (page == StorePage.DISCOVER && detail == null) {
                 Text("为你的工作空间添加应用", fontSize = 14.sp, color = StoreCaption)
+            }
+            if (rootfsInstall.phase == com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.REFRESH_FAILED) {
+                Text(rootfsInstall.message, fontSize = 14.sp)
+                Button(onClick = { graph.tools.rootfsInstall.retryRefresh() }) { Text("重试刷新目录") }
             }
             launchFeedback?.let { feedback ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

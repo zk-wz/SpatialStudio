@@ -10,3 +10,9 @@
   从 Kotlin `external fun` 派生完整清单并在 APK 打包前校验动态符号，禁止只验 ELF 头。
 - `nativeSurfaceReady` 只透传 Surface、实际内容尺寸和内容圆角半径；不得在 JNI 层把
   PICO container 外框尺寸或系统圆角重新解释为 Wayland 内容几何。
+
+- `nativeRequestApplicationClose` 只透传稳定 WindowId 到独立控制消息；不能复用 `nativeCloseWindow` 的容器已关闭/超时升级语义。
+
+- nativeCountToplevels 是 IO 专用的有界请求/回复：等待最多 500 ms，等待期间释放全局 compositor 锁；锁忙、超时、断线或生命周期 generation 变化均返回 -1（未知）。只有明确无 compositor 或回复零才为空；禁止让主线程等待此查询。
+
+- nativeBeginSessionStop 返回正的单调许可（-1 有角色、0 未知/忙），许可期间拒绝 nativeStart，即使 compositor 尚未创建。500 ms 超时也向原实例排队取消，不能丢失迟到许可。nativeFinishSessionStop 只消费匹配 token：未确认退出恢复原源，确认退出 join 旧 compositor、丢弃未分派请求后才开放新生命周期。恢复未确认返回失败，不声称已恢复。

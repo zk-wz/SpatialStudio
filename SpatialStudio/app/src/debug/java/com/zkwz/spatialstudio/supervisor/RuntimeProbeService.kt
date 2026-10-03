@@ -31,6 +31,8 @@ class RuntimeProbeService : Service() {
         const val ACTION_LAUNCH_ROOT_ARGV = "com.zkwz.spatialstudio.action.service.LAUNCH_ROOT_ARGV"
         const val ACTION_RESIZE_WINDOW = "com.zkwz.spatialstudio.action.service.RESIZE_WINDOW"
         const val ACTION_CAPTURE_WINDOW = "com.zkwz.spatialstudio.action.service.CAPTURE_WINDOW"
+        const val ACTION_COMPOSITOR_START = "com.zkwz.spatialstudio.action.service.COMPOSITOR_START"
+        const val ACTION_REQUEST_APPLICATION_CLOSE = "com.zkwz.spatialstudio.action.service.REQUEST_APPLICATION_CLOSE"
         const val ACTION_CLOSE_WINDOW = "com.zkwz.spatialstudio.action.service.CLOSE_WINDOW"
         const val ACTION_OPEN_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.OPEN_MEDIA_PLAYER"
         const val ACTION_CONTROL_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.CONTROL_MEDIA_PLAYER"
@@ -193,6 +195,15 @@ class RuntimeProbeService : Service() {
                     }
                     if (!started) stopSelf(startId)
                 }
+            }
+
+            ACTION_COMPOSITOR_START -> postToMain(startId) {
+                graph.compositorHost.start(graph.appScope)
+            }
+
+            ACTION_REQUEST_APPLICATION_CLOSE -> postToMain(startId) {
+                RuntimeProbeMediaInput.windowId(intent.getStringExtra("window_id"), fallback = null)
+                    ?.let(graph.compositorHost::requestApplicationClose)
             }
 
             ACTION_CLOSE_WINDOW -> postToMain(startId) {

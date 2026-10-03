@@ -16,6 +16,10 @@ import com.zkwz.spatialstudio.windowhost.DebugLinuxWindowCapture
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 
 /** Debug-only, shell-controlled entry point for deterministic device evidence capture. */
 class DeviceDebugProvider : ContentProvider() {
@@ -28,6 +32,50 @@ class DeviceDebugProvider : ContentProvider() {
         result.delete()
         when (method) {
             METHOD_LIST_WINDOWS -> listWindows(requestId, result)
+            METHOD_BEGIN_STOP, METHOD_FINISH_STOP, METHOD_CONFIRM_STOP, METHOD_REQUEST_STOP -> {
+                val token = extras?.getLong("stop_token", 0) ?: 0
+                val stopped = extras?.getBoolean("stopped", false) ?: false
+                if (method == METHOD_FINISH_STOP) require(token > 0) { "invalid stop token" }
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    val body = JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId)
+                    try {
+                        if (method == METHOD_BEGIN_STOP) body.put("stopToken", app.graph.compositorHost.beginSessionStop())
+                        else if (method == METHOD_FINISH_STOP) app.graph.compositorHost.finishSessionStop(token, stopped)
+                        else if (method == METHOD_REQUEST_STOP) {
+                            app.graph.storeController.sessionStop.request()
+                            body.put("stopRequest", app.graph.storeController.sessionStop.snapshot.value.request)
+                        } else {
+                            val workflow = app.graph.storeController.sessionStop
+                            workflow.request()
+                            val request = workflow.snapshot.value.request
+                            workflow.confirm(request)
+                            val state = withTimeout(20_000) {
+                                workflow.snapshot.first { it.request == request &&
+                                    (it.result != null || it.phase == com.zkwz.spatialstudio.content.tools.SessionStopPhase.FAILED) }
+                            }
+                            body.put("stopResult", state.result?.name ?: "FAILED")
+                        }
+                        body.put("result", "ok")
+                    } catch (_: Exception) { body.put("result", "error") }
+                    writeResultAsync(result, body)
+                }
+            }
+            METHOD_OBSERVE_WINDOWS -> {
+                Thread({
+                    val app = requireContext().applicationContext as SpatialApplication
+                    val observation = app.graph.compositorHost.observeWindowsForStop()
+                    val registered = app.graph.windowHost.registry.windows.value.values.count {
+                        it.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX &&
+                            it.state != com.zkwz.spatialstudio.windowhost.WindowState.CLOSED
+                    }
+                    writeResultAsync(result, JSONObject()
+                        .put("schemaVersion", SCHEMA_VERSION).put("operation", method)
+                        .put("requestId", requestId).put("result", "ok")
+                        .put("nativeObservation", observation.name).put("registeredLinuxWindows", registered))
+                }, "device-debug-observation").start()
+            }
             METHOD_CAPTURE_WINDOW -> {
                 val windowId = requireWindowId(extras?.getString(EXTRA_WINDOW_ID))
                 captureWindow(requestId, windowId, result)
@@ -281,6 +329,11 @@ class DeviceDebugProvider : ContentProvider() {
         private const val EXTRA_X = "x"
         private const val EXTRA_Y = "y"
         private const val EXTRA_BUTTON = "button"
+        private const val METHOD_REQUEST_STOP = "request-session-stop"
+        private const val METHOD_CONFIRM_STOP = "confirm-session-stop"
+        private const val METHOD_BEGIN_STOP = "begin-session-stop"
+        private const val METHOD_FINISH_STOP = "finish-session-stop"
+        private const val METHOD_OBSERVE_WINDOWS = "observe-windows"
         private const val METHOD_LIST_WINDOWS = "list-windows"
         private const val METHOD_CAPTURE_WINDOW = "capture-window"
         private const val METHOD_CLICK_WINDOW = "click-window"

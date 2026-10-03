@@ -28,6 +28,24 @@ pub enum ControlMsg {
         window_id: WindowId,
         handle: SurfaceHandle,
     },
+    /// Ask the application to close; keep its container, input and rendering alive.
+    RequestApplicationClose {
+        window_id: WindowId,
+    },
+    /// Read all live protocol toplevel roles, including those not yet mapped/published.
+    CountToplevels {
+        reply: std::sync::mpsc::SyncSender<usize>,
+    },
+    /// Atomically require no shell roles and pause client request dispatch.
+    BeginSessionStop {
+        token: u64,
+        reply: std::sync::mpsc::SyncSender<i32>,
+    },
+    /// Resume client dispatch after an abandoned/failed stop; stale tokens are ignored.
+    CancelSessionStop {
+        token: u64,
+        reply: std::sync::mpsc::SyncSender<bool>,
+    },
     /// Host closed the container (PICO close button / close API): enter the
     /// close state machine; the subsequent SurfaceGone completes it.
     CloseWindow {
