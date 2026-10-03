@@ -19,6 +19,11 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 更完整的架构、阶段状态和真机证据分别见 [roadmap](docs/progress/roadmap.md)、[progress](docs/progress/progress.md) 和 [device validation index](docs/research/device-validation.md)。
 
+功能规划已重构：独立分发项目见 [AppCenterServer](AppCenterServer/README.md)，客户端逐款
+应用供给见 [Phase 6.3 TODO](docs/progress/phases/phase-6.3.md)。服务器目前只有设计与实施
+清单，当前 APK 尚未接入。所有阶段按 [TODO 维护规则](docs/progress/todo-format.md) 记录
+状态、日期进展与证据；本轮规划不增加应用中心 UI 设计。
+
 ## 首次配置
 
 所有命令从项目根目录的 WSL2/Linux Bash 执行。首次使用先复制并校验参考配置：

@@ -1,32 +1,27 @@
 # 应用中心、pacman 图形前端与终端方案调研
 
-> 更新时间：2026-08-14  
+> 更新时间：2026-10-03（原调研保留；项目应用服务器方向见 §9）
 > 适用范围：PICO Swan / Android 16 宿主 + 独立 PRoot Arch Linux ARM + Smithay/Wayland
 
-## 1. 结论
+## 1. 当前功能结论（2026-10-03 重构）
 
-1. 主窗口应定义为 **SpatialDesktop 应用中心**，同时承担应用发现、安装/卸载、启动、运行实例管理、更新与恢复入口；普通用户不需要先学会终端或手写命令。
-2. 普通用户看到的“应用商店”应是 **经过本项目验证的 GUI 应用目录**，不是把 Arch 仓库中所有库、驱动、字体和开发包平铺出来。完整 pacman 包搜索放在明确标记的“高级包管理”中。
-3. 已安装 GUI 应用可以基于 XDG Desktop Entry 发现，但发现不等于兼容。`app-catalog` 需要把 `.desktop` 元数据、pacman 包归属和项目维护的 Wayland/XWayland/GPU 兼容清单合并后再展示状态。
-4. 包管理执行层放在 Arch guest 内，以固定版本的 **libalpm** 实现单实例事务服务；Android Compose 只负责 UI，通过版本化 Unix socket IPC 接收计划、进度和结果。不要解析本地化 pacman 终端文本，也不必引入完整 PackageKit、D-Bus 与 polkit 栈。
-5. shell 本身不能输出 Wayland 画面。Bash、Zsh 等 shell 只通过 PTY 读写字符，必须运行在终端模拟器中。默认终端采用 **foot**：它是原生 Wayland、轻量、可主题化。**Phase 6 起 foot/字体随 APK overlay 离线预装**，开终端不跑设备 `pacman -Syu`。
-6. foot 首版每次启动独立进程，保证一个终端崩溃不带走其它终端，并让 `launchId`/进程/窗口生命周期一一对应。foot server/client 模式只作为 Phase 9 的可测优化候选。
-7. **yay 只进终端**（官方 aarch64 发布包 + `git`/`base-devel`）。应用商店/发现视图不收录 AUR。
+正式应用中心仅供给项目审核的固定版本；服务端独立项目是 `AppCenterServer/`。
+继续使用 guest libalpm 做完整升级、依赖求解和验签安装，启动差异由 APK 本地策略管理，
+服务器只传 profile ID。新的唯一执行方案为 [客户端路线图](../progress/roadmap.md) 与
+[服务器设计](../../AppCenterServer/docs/plan.md)，旧应用中心界面与全量商店建议不再生效。
+本文件保留结构化 desktop、终端、包管理的论证和已记录事实，不作为平行 TODO。
 
-本轮只做上游资料和架构论证，不需要真机或 SSH。具体 UI、依赖尺寸、libalpm/PRoot 并发和安装恢复仍需开发阶段验证。
+## 2. 应用身份与供给范围
 
-## 2. 普通用户如何确定并打开应用
+### 2.1 功能边界
 
-### 2.1 主窗口信息架构
+安装、更新、卸载、启动、关闭实例与恢复是不同操作，均调用受控正式接口。单一 guest
+会话承载多个进程，应用创建真实顶层窗口后进入统一空间窗口模型。内置 foot 随 APK
+离线可用；Shell/PTY 与图形终端分开。yay 只属于高级终端，AUR 不进入正式商店。
 
-主窗口建议提供四个一级视图：
-
-- **已安装**：可启动且未隐藏的 GUI 应用、内置终端、用户手动添加项；显示 Wayland/XWayland、验证状态和运行实例数。
-- **发现**：项目维护的精选应用卡片，可按办公、开发、图像、媒体等分类；包版本、大小和依赖事务来自当前 pacman 数据库。
-- **运行中**：按 `launchId` 分组展示应用实例及其一个或多个空间窗口，可打开新实例、聚焦、正常关闭或在超时后强制停止。
-- **更新与管理**：系统更新、安装/卸载事务、下载进度、磁盘空间、失败恢复；完整仓库搜索放在“高级”入口。
-
-启动应用不需要用户先选择窗口。用户点击应用卡片后，`RuntimeSupervisor` 创建 `launchId` 并启动进程；应用创建的每个 `xdg_toplevel` 再由现有窗口模型映射为独立 PICO 窗口。同一应用可以有多个 launch，每个 launch 也可能有多个窗口。
+AppStream 可继续提供说明元数据，已装 `.desktop` 可用于索引；可安装范围以可信项目
+发布目录为准。未审核发现项与手动添加项保持未审核，不能因仓库存在就升级为精选。
+本轮不保留一级视图、卡片、分类布局或其它 UI 方案。
 
 ### 2.2 三类应用来源
 
@@ -36,7 +31,7 @@
 |精选目录|本项目维护的 Arch Linux ARM 包名、desktop ID、图标/说明与兼容元数据|只推荐实际验证过的版本/功能；不把“仓库中存在”写成“可用”|
 |系统发现/手动添加|扫描安装包提供的 `.desktop`，或专业用户手动选择/配置|标为“未验证”直到静态检查或真实应用矩阵通过；X11-only 在 Phase 7 前不可启动或明确提示|
 
-精选目录不是另建软件仓库。包和签名仍来自配置的 Arch Linux ARM 仓库；目录只提供产品层的可发现性、分类、兼容性和安全启动策略。未来若增加远程目录，必须签名、版本化并可回退；首版可把目录 manifest 随 APK 发布。
+2026-08-14 原方案及当前实现：包和签名来自配置的 Arch Linux ARM 仓库，精选目录提供可发现性、分类、兼容性和安全启动策略。2026-10-03 用户将正式产品方向改为项目应用服务器，发布已构建、已验证的版本；原“精选目录不另建软件仓库”不再作为未来分发约束。远程目录必须签名、版本化，服务端应保留旧发布版本供恢复；具体协议见 §9 待实现范围。
 
 ## 3. 应用发现与 `.desktop` 处理
 
@@ -151,24 +146,142 @@ foot 的适配理由：
 
 资料：[Arch Linux ARM foot aarch64 包](https://archlinuxarm.org/packages/aarch64/foot)、[foot(1) 手册](https://manpages.debian.org/testing/foot/foot.1.en.html)、[foot.ini(5)](https://manpages.debian.org/testing/foot/foot.ini.5.en.html)。
 
-## 7. 分阶段落点
+## 7. 新阶段落点
 
-- **Phase 2**：rootfs 固定 Bash、foot/terminfo 和 libalpm 基础；建立 PackageService 的运行边界与 pacman 互斥，但不做完整商店 UI。
-- **Phase 3**：用独立 foot 进程通过 `wl_shm` 完成首个真实终端窗口；确定字体、PTY、退出和 Wayland-only 启动基线。
-- **Phase 5**：冻结 window/launch/process 的关闭状态机，PICO 关闭按钮与应用中心动作共用接口。
-- **Phase 6**：实现应用中心、精选目录、已安装发现、libalpm GUI 事务、运行实例管理、手动添加，以及 IME/剪贴板/音频。
-- **Phase 7**：目录中的 `xwayland-required` 应用在 XWayland 未安装时保持可解释的不可用状态；完成后进入兼容矩阵。
-- **Phase 8**：升级/卸载/中断恢复、运行时隔离、目录 manifest 签名、SBOM 和供应链 Gate。
-- **Phase 9**：应用中心交互、安装事务与多窗口共存性能；foot 独立进程和 server/client A/B。
+阶段任务只在 [phases/](../progress/phases/) 维护：Phase 1～5 保留历史基础，Phase 6
+功能底座，6.1 固定来源包管理/profile，6.2 实际维护/恢复，6.3 逐款供给，7 可选
+XWayland，8 发布/许可证，9 共存性能/长稳。服务独立维护 A0～A5，不复制客户端任务。
+历史 S/W 编号的迁移见 [规划重构说明](../progress/plan-migration-20261003.md)。
 
-## 8. 未证明与停止线
+## 8. 当前未证明
 
-本轮已通过上游资料证明接口和包可用性，足以更新规划；没有必要现在连接设备。以下内容留在对应 phase：
+项目签名目录、客户端 profile 握手、实际完整依赖快照、封闭来源、服务部署尚未实现。
+ARM 事务故障/维护恢复和输入/头显/Release 仍开放；历史镜像来源的应用测试不能给
+新服务版本背书。先验证一款固定来源全旅程和失败边界，再扩展供给；目前没有设备操作。
 
-- foot 及字体依赖在最终裁剪 rootfs 中的真实安装体积、启动时间和 BufferBridge 等级；
-- libalpm helper 在 Termux PRoot selective tracing 下的下载、hook、文件锁、取消和崩溃恢复；
-- Arch Linux ARM 实际镜像数据库中的精选 GUI 应用覆盖与大陆无 VPN 下载；
-- PICO 系统关闭按钮的可取消/通知时序；
-- 升级过程对项目私有 Mesa 与已运行 guest process 的影响。
+## 9. 项目应用服务器分发方向（2026-10-03）
 
-达到 Phase 6 设计输入后停止，不在调研期实现 PackageService 或 UI。
+### 当前点击安装的实际行为
+
+核对 StoreController.requestInstall/ensurePackageReady、StoreTransactions.plan/confirm 与
+PackageService 的 plan_install/apply_plan_targets/op_commit：先启动统一 Linux 会话、
+检查离线基础资产和签名 keyring、启动 guest 包服务；刷新 sync 数据库并计算完整系统
+升级加目标包及依赖的不可变计划。确认页列出版本、安装/升级/删除项与下载/空间信息；
+用户确认后由 libalpm 下载、校验并提交包文件及受包管理的安装后处理，成功后刷新目录。
+
+这些是 Arch Linux ARM 仓库已构建的二进制包，不是从每个应用官网取源码，也不调用
+yay/makepkg 编译。当前 PackageService 固定注册 core/extra/alarm/aur 二进制仓库并从
+guest mirrorlist 取服务器；这里名为 aur 的 ALARM 仓库不表示执行 AUR PKGBUILD。
+GPU 供给还有独立的 mirrorlist 管理和完整 pacman 升级路径，不能只改一个下载 URL。
+打开应用与安装是不同动作，首次打开的 GPU/音频准备也不等于编译该应用。
+
+### 用户目标与建议实现边界
+
+- 服务端构建或选取已有 ARM 二进制包，按应用共同契约在目标真机验证后发布。
+  没有修改需求的官方二进制可直接纳入验证，不要求把全部上游软件重新编译。
+- 项目服务器提供版本化应用目录、二进制包、匹配依赖及基础系统快照/升级集合，
+  绑定应用版本、包 hash、runtime/架构和兼容证据。AppStream 仍可作为元数据来源，
+  但远程目录中的可安装版本由已发布的项目清单决定。
+- 设备只访问受信任的项目分发服务，获取目录、生成并确认计划、下载、校验、安装与
+  更新索引；不拉源码编译、不自动回退上游镜像，不因服务器缺包静默混入其它版本。
+- 建议第一版提供 pacman/libalpm 兼容的签名仓库和固定发布快照，继续复用依赖求解、
+  事务、卸载与故障恢复。单独上传应用可执行文件或只缓存应用本体不足以固定兼容环境。
+  保留旧快照支持版本选择/恢复，但不声称现有包事务已经具备原子回滚能力。
+- 源策略应统一覆盖 PackageService、基础资产和 keyring/GPU 供给，防止启动或更新时
+  重写项目服务器配置。终端高级包管理边界与正式商店明确分开；本轮不改现有终端行为。
+
+### 官方依据、成功证据与停止线
+
+2026-10-03 按需核对官方资料：
+[pacman(8)](https://man.archlinux.org/man/pacman.8.en) 说明 libalpm 可供 GUI 前端使用、
+远程仓库同步安装含依赖；[repo-add(8)，Pacman 7.1.0 / 2026-05-06](https://man.archlinux.org/man/repo-add.8.en)
+支持以已构建包生成仓库数据库及数据库签名；
+[Arch Linux ARM 包签名](https://archlinuxarm.org/about/package-signing) 说明其仓库包在
+构建系统签名。上述支持“复用包格式与事务”的方案；项目快照、目录协议和发布流程是
+待实现设计，不是上游现成产品。ArchWiki 维护页面本轮访问被拒，未把拒绝页面作为证据。
+
+后续最小成功证据：同一发布快照的应用/依赖安装→打开→保存→关闭→卸载在真机闭环；
+签名不符、缺依赖、旧计划/断线和不兼容 runtime 的失败可解释；所有产品安装与供给
+请求仅到项目服务器。停止线为先完成一款代表应用和故障矩阵，不扩张为完整商业商店。
+
+目前只有用户的产品方向；服务器地址、可用性、认证、公钥、包格式/快照布局尚未提供，
+本轮只同步规划并保持当前 APK 不变，不访问设备、不部署服务器、不执行安装或测试。
+
+## 10. 小容量分发服务器估算（2026-10-03）
+
+用户服务器总磁盘 40 GB，计划约 30 多 GB 用于应用中心。先采用“构建/真机验证在
+其它机器完成，服务器只保存发布产物”的预算；不是在这台服务器保留源码、构建树
+或完整 Arch Linux ARM 镜像。下面 GB 为十进制，MiB 为 1024² bytes。
+
+### 包体与去重依赖
+
+本轮通过 HTTPS 从南京大学 Arch Linux ARM aarch64 镜像读取 core/extra/alarm/aur
+仓库数据库，只下载约 10.9 MB 索引，不下载应用包、不操作真机或模拟器。
+索引 URL/hash 在 downloads/server-capacity/*.json，计算记录在
+tmp/server-capacity-estimate-20261003.json；这些都是项目内忽略的调研缓存。
+官方包页面提供的是安装后体积，服务器预算采用索引 CSIZE 压缩包体积。
+
+|应用|当前索引版本|本体 MiB|本体及必需依赖 MiB（每款独立计算）|
+|---|---|---:|---:|
+|foot|1.28.0-2|0.30|39.5|
+|mpv|1:0.41.0-6|1.39|205.8|
+|imv|5.0.1-2|0.07|137.0|
+|LibreOffice|26.8.0-2|137.59|324.4|
+|Chromium|153.0.8010.36-1|119.78|305.5|
+|GIMP|3.2.6-2|23.74|249.8|
+|Thunar|4.20.10-1|1.46|156.8|
+|Mousepad|0.7.0-1|0.40|154.8|
+
+这些是曾测应用名称的**当前仓库版本**，不是已通过项目验证的固定发布版本。
+历史真机旅程证据仍以 Phase 6/6.1 分册中的 APK/应用版本为准。上表独立依赖列
+包含共同基础库，不能相加作为共享仓库大小。
+
+按名递归收集 depends 并去重、匹配虚拟提供者的明确 ABI 等号依赖，估算如下：
+
+|集合|压缩包总量 GB|发布预算建议 GB（单份版本，未含 Blender/APK）|
+|---|---:|---:|
+|当前 7 款测试应用及中文/字体/基础供给集合|0.78|1～2|
+|约 30 个桌面包目标，含办公/图像/Qt/媒体/工具|1.66|3～5|
+|约 50 个桌面包目标|1.97|4～7|
+|约 100 个桌面包目标|3.17|6～10|
+
+这是容量估算，不是 libalpm 安装计划：没有求解完整版本不等式/冲突、下载并验签
+归档，也没有计入全部可选插件、素材、语言、debug symbols 或编译依赖；虚拟包按
+明确偏好或较小压缩体积选择。桌面包目标可能包含插件/多入口，数量不是严格独立
+应用数；百项目标存在未解析 libpoppler.so=162-64，不能发布该集合。无关 findnewest
+条目缺 NAME，已排除。预算留余量，正式发布必须重新求解一致快照并验证。
+
+### Blender、版本保留与空间分配
+
+当前 ARM 仓库索引没有 blender，其 aarch64 包页面本轮为 404；
+[Blender 官方构建列表](https://builder.blender.org/download/daily/) 本轮只看到 Linux x64，
+没有 Linux arm64。不能拿 x86/macOS/Windows ARM 包当 Swan 可用产物。
+先为未来 ARM 构建**预留本体 0.3～0.6 GB、连匹配依赖的分发集合 1～2 GB**；
+这是容量预算，不是已测包大小或兼容承诺，GPU/Wayland/PRoot Gate 尚未执行。
+
+建议按约 33 GB 分发预算：当前版本包池 12 GB、旧版本 8 GB、APK/基础资源 3 GB、
+目录/图标/有上限日志 1 GB、发布临时空间及空闲余量 9 GB。只存 aarch64/any，
+相同包/hash 在多个快照间共享；首期保留当前及上一套完整发布集合，删除旧版本前
+确认不再被目录或支持的已安装版本引用。媒体素材/AI 模型和服务器本地备份另预算。
+当前单 APK 约 0.835 GB，包含基础资产；不要为每个应用复制整套 rootfs。
+
+因此从容量看，首期 50～100 款通常桌面应用有空间；没有据此提升任何应用的验证等级。
+编译空间须与分发空间分开：[Chromium Linux 官方构建要求](https://chromium.googlesource.com/chromium/src/+/main/docs/linux/build_instructions.md)
+当前至少 100 GB 空闲盘，40 GB 服务器不能承担这类完整构建。上述预算不是服务器
+磁盘实测，也不包含带宽、并发或可用性验收；部署协议仍待 §9 的服务器信息。
+
+## 11. 独立分发与 TODO 重构（2026-10-03）
+
+用户要求完全拆出服务器功能规划，重建全部客户端阶段 TODO 与逐款应用供给条目，并
+形成 TODO 维护 skill。本轮改为设计交付，未继续实现先前准备的服务骨架，没有可运行
+HTTP 服务/真实发布。服务器完整设计只在
+[AppCenterServer/docs/plan.md](../../AppCenterServer/docs/plan.md)，不在此复制技术清单。
+
+采用用户倾向的 APK 本地版本化启动表：已有 curated overrides、GuestProvisioner wrapper
+与 GuestAppLauncher 提供承载基础；新 profile 契约尚未接入。服务器不下发 argv/exec/env，
+只提供 app/包版本、runtime 和 launchProfileId。新启动方法需要更新 APK，允许范围内
+沿用已知策略的已审版本可以更新服务目录。未知策略/身份不匹配拒绝，不猜测命令。
+
+离线签名发布、内容去重、不可变 release、HTTP 下载续传与33GB预算均为计划，需要
+真实包/DB/OpenPGP一致性、libalpm求解、主机HTTP测试和后续真机验证，不能以设计或
+测试字节宣称已验证应用。没有操作真机/模拟器、安装 APK、部署或推送远端。

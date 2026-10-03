@@ -85,7 +85,7 @@
 - `docs/research/device-validation.md`：真机验证索引；分册 `device-validation-early.md`、`-phase1.md` … `-phaseN.md`。事实不因计划愿望改写。
 - `docs/progress/roadmap.md`：产品需求、架构、跨阶段决策、Gate。
 - `docs/progress/progress.md`：当前阶段、下一步、近期决策（保持精简）。
-- `docs/progress/phases/phase-x.md`：Phase 1～9 任务、验证、退出条件。
+- `docs/progress/phases/phase-x.md`：Phase 1～9（含 6.1/6.2/6.3）唯一 TODO、验证、退出条件。
 - `docs/research/technical-route-analysis.md`：综合技术论证。
 - `docs/research/x11-wayland-compatibility.md`：Wayland/X11/XWayland。
 - `docs/research/development-environment.md`：Android/PICO/JDK/缓存。
@@ -123,6 +123,18 @@
   自由 resize 和媒体比例，禁止以“统一”为由拉伸内容或放开固定对话框。
 - 新增共享窗口字段或独立 Surface 路径时，审核必须覆盖“定义者→传输→每个消费者→
   resize/recreate 恢复→实际像素/头显证据”；只看到 Bundle/JNI 参数已传递不算完成。
+
+## 2.3 阶段 TODO 维护 skill
+
+- 实施、验证、回归、阻塞、总结进展或规划重排时使用
+  `.agents/skills/spatial-todo-maintenance/SKILL.md`，格式权威为
+  `docs/progress/todo-format.md`。
+- 客户端唯一清单为 `docs/progress/phases/phase-*.md`；独立分发服务器唯一清单为
+  `AppCenterServer/docs/TODO.md`，设计在同目录 `plan.md`。应用逐款供给只在 Phase 6.3
+  定义，跨项目通过稳定 ID 依赖，不建立重复清单。
+- 每次实质进展附日期、实际结果/剩余及证据；验收全过才勾选完成，历史版本验证不能
+  自动给新版/新来源背书。更新精简 progress，并运行 skill 的 TODO 校验脚本。
+- 当前功能规划不涉及应用中心 UI；环绕能力延期，不得把删除旧 UI 方案写成 W0 已通过。
 
 ## 3. 开始编码前必须调研
 

@@ -1,0 +1,4 @@
+interface:
+  display_name: "SpatialStudio TODO 维护"
+  short_description: "维护客户端与应用分发服务器的阶段任务、进展附注、完成证据和依赖"
+  default_prompt: "使用 $spatial-todo-maintenance 按本次实施和验证结果更新对应 TODO、进展附注及当前下一步。"
