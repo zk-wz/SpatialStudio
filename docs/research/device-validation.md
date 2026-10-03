@@ -41,6 +41,11 @@
 事务保护与首屏已证；终端保持 APK 内置。首次冲突与 GPG/运行中 ELF 故障及修复均保留；
 输入保存、头显、完整中断矩阵和 Release 仍未证明。
 
+2026-10-04随后改为[签名直链与本地HTTPS验证](appcenter-direct-links-validation-20261004.md)：
+目录只发小元数据，真机直接从独立HTTPS文件宿主下载完整ZIP；新release安装管理、
+7002/7003与基础Debug smoke通过。本轮没有清数据/操作模拟器；真实GitCode、应用
+输入保存/头显及Release仍未证。旧本地Artifact凭据已删，远端SSH停服未成功确认。
+
 ## 文档结构
 
 |文档|内容|

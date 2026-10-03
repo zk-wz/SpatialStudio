@@ -139,3 +139,5 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - 所有 guest ELF 资产以同目录临时文件+fsync+原子rename交付，字节不变时不写；禁止截断运行中程序的inode。兼容shim只替换有实际包所有权的系统路径；首次安装前只清理APK自身确切的旧shim，不覆盖任意用户文件。
 
 - PackageService 必须在受控 `gpg-agent --daemon` 命令下启动，活跃实例按完整固定argv匹配。避免keyring包hook隐式daemon继承libalpm输出管道而阻止EOF/提交完成；不能用等待超时当完成，也不因argv0都是gpg-agent就冒认其它provision命令。
+
+- 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。当前迁移通过Debug应用/会话重启完成，不因此清rootfs/home。

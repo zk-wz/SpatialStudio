@@ -37,7 +37,7 @@ def main():
     args = parser.parse_args()
     config = load_config()
     cfg = config.data['appcenter']
-    base = config.path_value('appcenter.data_dir')
+    base = ROOT / 'downloads/appcenter/snapshots'
     release = base / 'releases' / cfg['release_id']
     if release.exists():
         raise ValueError('不可变 release 已存在；请选择新 ID')
@@ -144,6 +144,14 @@ def main():
     subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(staging/'catalog.sig'), str(body)], check=True)
     release.parent.mkdir(parents=True, exist_ok=True)
     staging.rename(release)
-    print(json.dumps(dict(releaseId=cfg['release_id'], packages=len(packages), bytes=sum(p['size'] for p in files), catalogSha256=digest(release/'catalog.json')), indent=2))
+    from importlib.util import spec_from_file_location, module_from_spec
+    spec = spec_from_file_location('publish_links', ROOT / 'AppCenterServer/scripts/publish-links.py')
+    publisher = module_from_spec(spec); spec.loader.exec_module(publisher)
+    artifact = config.path_value('appcenter_files.data_dir') / (cfg['release_id'] + '.zip')
+    metadata = config.path_value('appcenter.data_dir') / 'releases' / cfg['release_id']
+    result = publisher.publish(catalog, release / 'repo', key, metadata, artifact,
+                               config.get('appcenter_files.device_base_url') + '/files/' + artifact.name)
+    print(json.dumps(dict(releaseId=cfg['release_id'], packages=len(packages), artifactBytes=result['artifact']['size'],
+                          catalogSha256=digest(metadata/'catalog.json')), indent=2))
 
 if __name__ == '__main__': main()

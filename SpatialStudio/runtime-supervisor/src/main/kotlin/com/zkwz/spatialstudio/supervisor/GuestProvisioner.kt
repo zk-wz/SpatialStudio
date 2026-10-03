@@ -310,7 +310,10 @@ class GuestProvisioner(
             val dir = File(rootfsBase, "etc/spatialdesktop"); dir.mkdirs()
             val source = File(dir, "appcenter-source")
             val url = "file://$guestPath\n"
-            if (source.isFile && source.readText() != url) return@withRootfsUse false
+            // A new signed release may switch after app/session restart. Never leave a live
+            // native sidecar using its old in-memory repository while changing the source.
+            if (source.isFile && source.readText() != url &&
+                supervisor.guests.value.any { it.argv == packageServiceCommand() }) return@withRootfsUse false
             val marker = File(dir, "appcenter-trust")
             if (!marker.isFile || marker.readText() != fingerprint) {
                 File(dir, "appcenter-publisher.asc").writeBytes(publicKey)

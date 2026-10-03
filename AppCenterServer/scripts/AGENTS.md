@@ -1,7 +1,8 @@
-# 分发服务工具入口
+# 直链分发工具
 
-- prepare-artifacts.sh 仅同步开发者候选缓存，不创建发布、不绕过 A0/A1 验收。
-- ArtifactStore 凭据属于离线开发者，不传递给服务进程、APK 或 guest。
-- 后续 init/update 必须先调用同步入口，再由发布准入核验 hash、包签名和审核证据。
-
-- build-mousepad.py 是构建机入口，读取真实基线 DB、求完整升级、验证官方包签名并原子生成 testing release；不操作设备。service.py 管理持续服务；device.py 仅通过统一 ADB 配置对真机建立 reverse。generate-debug-assets.py 只复制公开信任和配置到 Debug assets。
+- build-mousepad.py在独立Arch构建域求完整升级并验证上游包；publish-links.py离线生成完整依赖ZIP和schema v2签名直链目录。
+- 原始快照在downloads/appcenter/snapshots；本地ZIP在独立packages目录；服务data_dir只含元数据。
+- init-local-files.py生成本地测试TLS证书；service.py分别管理catalog/files/all进程，生产仅启动catalog。
+- device.py仅通过统一ADB配置建立真机两个reverse端口，拒绝模拟器。
+- generate-debug-assets.py只生成公开信任/配置和Debug回环域CA，不把私钥或开发者凭据放入APK。
+- prepare-artifacts.sh已停用，不能将旧轻量服务器暂存作为初始化依赖。

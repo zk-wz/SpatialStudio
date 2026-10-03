@@ -1,9 +1,0 @@
-{
-  "schemaVersion": 1,
-  "endpoint": "https://139.196.225.36:14211",
-  "certificatePath": "ArtifactStore/server-ca.pem",
-  "keyPath": "tmp/artifact-service/private/developer-key.json",
-  "manifestPath": "ArtifactStore/media-manifest.json",
-  "documentPath": "ArtifactStore/MEDIA.md",
-  "downloadDir": "downloads/artifact-store"
-}

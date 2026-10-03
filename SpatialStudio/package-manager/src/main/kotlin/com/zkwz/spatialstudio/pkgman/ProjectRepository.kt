@@ -86,8 +86,8 @@ class ProjectRepository(
         PackageJsonBounds.check(text)
         rejectDuplicateKeys(text)
         val value = JSONObject(text)
-        exact(value, setOf("schemaVersion","channel","sequence","generatedAt","expiresAt","releaseId","runtimeId","architecture","minimumApkVersion","rootfsAssetSha256","overlayAssetSha256","apps","files","packages"))
-        require(integer(value,"schemaVersion") == 1L && value.getString("channel") == "testing")
+        exact(value, setOf("schemaVersion","channel","sequence","generatedAt","expiresAt","releaseId","runtimeId","architecture","minimumApkVersion","rootfsAssetSha256","overlayAssetSha256","apps","files","packages","artifact"))
+        require(integer(value,"schemaVersion") == 2L && value.getString("channel") == "testing")
         require(value.getString("releaseId") == releaseId && value.getString("architecture") == "aarch64")
         require(value.getString("runtimeId") == "arch-arm-20260815-overlay-v1" && integer(value,"minimumApkVersion") == 1L)
         require(value.getString("rootfsAssetSha256") == config.getString("rootfsAssetSha256") &&
@@ -105,6 +105,12 @@ class ProjectRepository(
             val size=integer(f,"size");require(size in 1..1024L*1024*1024);total+=size
         }
         require(total <= 4L*1024*1024*1024 && names.containsAll(listOf("spatial.db","spatial.db.sig")))
+        val artifact = value.getJSONObject("artifact")
+        exact(artifact, setOf("url", "format", "size", "sha256"))
+        require(artifact.getString("format") == "zip")
+        downloadUrl(artifact.getString("url"))
+        require(integer(artifact, "size") in 1..4L*1024*1024*1024)
+        require(artifact.getString("sha256").matches(Regex("[a-f0-9]{64}")))
         require(value.getJSONArray("packages").length() in 1..1024 && value.getJSONArray("apps").length() == 1)
         return value
     }
@@ -116,50 +122,111 @@ class ProjectRepository(
         val dir = File(root, guestRepository.removePrefix("/"))
         dir.mkdirs()
         check(dir.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
-        val list=catalog.getJSONArray("files")
-        val deadline=System.nanoTime()+20L*60*1_000_000_000
-        for (i in 0 until list.length()) {
-            check(System.nanoTime() < deadline) { "下载超时" }
-            val file=list.getJSONObject(i); val name=file.getString("filename")
-            val target=File(dir,name); val expected=file.getString("sha256"); val size=file.getLong("size")
-            check(!java.nio.file.Files.isSymbolicLink(target.toPath()))
-            if (target.isFile && target.length()==size && sha(target)==expected) continue
-            val part=File(dir,"$name.part")
-            check(!java.nio.file.Files.isSymbolicLink(part.toPath()))
-            if (part.isFile && part.length() == size && sha(part) == expected) {
-                check(part.renameTo(target)); continue
-            }
-            if (part.length() >= size) check(part.delete())
-            val offset=part.length()
-            val connection=open("/v1/releases/$releaseId/repo/$name")
-            if (offset > 0) connection.setRequestProperty("Range","bytes=$offset-")
-            try {
-                val status=connection.responseCode
-                require(status == 200 || status == 206)
-                val append=offset>0 && status==206
-                if (status==206) require(connection.getHeaderField("Content-Range")=="bytes $offset-${size-1}/$size")
-                var count=if (append) offset else 0L
-                connection.inputStream.use { input ->
-                    java.io.FileOutputStream(part,append).use { output ->
-                        val buffer=ByteArray(256*1024)
-                        while (true) {
-                            check(System.nanoTime() < deadline)
-                            val n=input.read(buffer); if(n<0) break
-                            count+=n;require(count<=size);output.write(buffer,0,n)
-                        }
-                        output.fd.sync()
-                    }
-                }
-                require(count==size && sha(part)==expected)
-                check(part.renameTo(target))
-            } finally { connection.disconnect() }
+        val list = catalog.getJSONArray("files")
+        val expected = (0 until list.length()).associate { index ->
+            val file = list.getJSONObject(index)
+            file.getString("filename") to file
         }
+        fun intact(name: String, row: JSONObject): Boolean {
+            val file = checkedFile(dir, name)
+            return file.isFile && file.length() == row.getLong("size") && sha(file) == row.getString("sha256")
+        }
+        if (expected.all { (name, row) -> intact(name, row) }) return true
+        val deadline = System.nanoTime() + 20L*60*1_000_000_000
+        val archive = checkedFile(dir.parentFile, "snapshot.zip")
+        download(catalog.getJSONObject("artifact"), archive, deadline)
+        val seen = HashSet<String>()
+        java.util.zip.ZipInputStream(archive.inputStream().buffered()).use { zip ->
+            while (true) {
+                check(System.nanoTime() < deadline)
+                val entry = zip.nextEntry ?: break
+                val row = expected[entry.name]
+                require(!entry.isDirectory && row != null && seen.add(entry.name))
+                val target = checkedFile(dir, entry.name)
+                val part = checkedFile(dir, entry.name + ".part")
+                val hash = MessageDigest.getInstance("SHA-256")
+                var size = 0L
+                java.io.FileOutputStream(part).use { output ->
+                    val buffer = ByteArray(256*1024)
+                    while (true) {
+                        check(System.nanoTime() < deadline)
+                        val count = zip.read(buffer); if (count < 0) break
+                        size += count; require(size <= row.getLong("size"))
+                        hash.update(buffer, 0, count); output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+                require(size == row.getLong("size") && hex(hash.digest()) == row.getString("sha256"))
+                check(part.renameTo(target))
+                zip.closeEntry()
+            }
+        }
+        require(seen == expected.keys && expected.all { (name, row) -> intact(name, row) })
         return true
     }
 
-    private fun open(path: String): HttpURLConnection = (URI(baseUrl+path).toURL().openConnection() as HttpURLConnection).apply {
+    private fun checkedFile(dir: File, name: String): File = File(dir, name).also {
+        require(it.canonicalFile.parentFile == dir.canonicalFile)
+        require(!java.nio.file.Files.isSymbolicLink(it.toPath()))
+    }
+
+    private fun downloadUrl(value: String): URI = URI(value).also {
+        require(value.length in 1..4096 && it.scheme == "https" && !it.host.isNullOrEmpty() &&
+            it.userInfo == null && it.fragment == null)
+        val origin = URI(baseUrl)
+        require(it.host != origin.host || it.port != origin.port) { "目录服务不得传输安装包" }
+    }
+
+    /** Bounded HTTPS redirects, no auth/cookie forwarding and no insecure downgrade. */
+    private fun downloadConnection(url: String, offset: Long): HttpURLConnection {
+        var uri = downloadUrl(url)
+        for (attempt in 0..5) {
+            val connection = connection(uri)
+            if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
+            val code = try { connection.responseCode } catch (e: Exception) { connection.disconnect(); throw e }
+            if (code !in setOf(301,302,303,307,308)) return connection
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            require(attempt < 5 && location != null)
+            uri = downloadUrl(uri.resolve(location).toString())
+        }
+        error("redirect budget")
+    }
+
+    private fun download(row: JSONObject, target: File, deadline: Long) {
+        val size = row.getLong("size"); val expected = row.getString("sha256")
+        if (target.isFile && target.length() == size && sha(target) == expected) return
+        val part = checkedFile(target.parentFile, target.name + ".part")
+        if (part.isFile && part.length() == size && sha(part) == expected) { check(part.renameTo(target)); return }
+        if (part.exists() && part.length() >= size) check(part.delete())
+        val offset = part.length()
+        val connection = downloadConnection(row.getString("url"), offset)
+        try {
+            val code = connection.responseCode
+            require(code == 200 || code == 206)
+            val append = offset > 0 && code == 206
+            if (code == 206) require(connection.getHeaderField("Content-Range") == "bytes $offset-${size-1}/$size")
+            var count = if (append) offset else 0L
+            connection.inputStream.use { input ->
+                java.io.FileOutputStream(part, append).use { output ->
+                    val buffer = ByteArray(256*1024)
+                    while (true) {
+                        check(System.nanoTime() < deadline)
+                        val n = input.read(buffer); if (n < 0) break
+                        count += n; require(count <= size); output.write(buffer, 0, n)
+                    }
+                    output.fd.sync()
+                }
+            }
+            require(count == size && sha(part) == expected)
+            check(part.renameTo(target))
+        } finally { connection.disconnect() }
+    }
+
+    private fun connection(uri: URI): HttpURLConnection = (uri.toURL().openConnection() as HttpURLConnection).apply {
         instanceFollowRedirects=false;connectTimeout=15000;readTimeout=30000;useCaches=false
     }
+    private fun open(path: String): HttpURLConnection = connection(URI(baseUrl+path))
     private fun fetch(path: String, limit: Int): ByteArray {
         val connection=open(path)
         try {
@@ -179,7 +246,8 @@ class ProjectRepository(
         return (raw as Number).toLong()
     }
     private fun exact(value: JSONObject, keys: Set<String>) { require(value.keys().asSequence().toSet()==keys) }
-    private fun sha(bytes: ByteArray)=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun hex(bytes: ByteArray)=bytes.joinToString("") { "%02x".format(it) }
+    private fun sha(bytes: ByteArray)=hex(MessageDigest.getInstance("SHA-256").digest(bytes))
     private fun sha(file: File): String {
         val hash=MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input -> val buffer=ByteArray(256*1024);while(true){val n=input.read(buffer);if(n<0)break;hash.update(buffer,0,n)} }

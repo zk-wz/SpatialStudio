@@ -162,6 +162,24 @@ def validate_data(data: dict[str, Any]) -> None:
         for key in ("data_dir", "catalog_public_key", "repository_public_key"):
             if not _resolve_path(data["appcenter"][key]).is_relative_to(REPO_ROOT):
                 _fail("appcenter 路径必须留在仓库内")
+    if "appcenter_files" in data:
+        for key in ("listen_host", "device_base_url", "data_dir", "tls_certificate", "tls_private_key"):
+            _require_text(data, "appcenter_files." + key)
+        _require_positive_int(data, "appcenter_files.port", maximum=65535)
+        from urllib.parse import urlsplit
+        url = urlsplit(data["appcenter_files"]["device_base_url"])
+        if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment or url.path:
+            _fail("appcenter_files URL 必须为无用户信息/路径/查询的 HTTPS origin")
+        for key in ("data_dir", "tls_certificate", "tls_private_key"):
+            if not _resolve_path(data["appcenter_files"][key]).is_relative_to(REPO_ROOT):
+                _fail("appcenter_files 路径必须留在仓库内")
+        if "appcenter" in data:
+            catalog = _resolve_path(data["appcenter"]["data_dir"])
+            packages = _resolve_path(data["appcenter_files"]["data_dir"])
+            if catalog.is_relative_to(packages) or packages.is_relative_to(catalog):
+                _fail("目录服务和本地安装包目录必须分离")
+            if data["appcenter_files"]["port"] == data["appcenter"]["port"]:
+                _fail("目录与本地文件服务必须使用不同端口")
     _require_positive_int(data, "timeouts.device_wait_seconds", maximum=3600)
     _require_positive_int(data, "timeouts.guest_launch_seconds", maximum=3600)
     _require_positive_int(data, "timeouts.media_open_seconds", maximum=3600)

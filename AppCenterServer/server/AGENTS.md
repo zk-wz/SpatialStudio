@@ -1,5 +1,6 @@
-# 本地只读发布服务
+# 签名目录/直链服务
 
-- 仅服务校验完成的不可变 release/catalog/repo 文件；无上传、shell、设备或包安装责任。
-- 启动校验全部hash，拒绝越界/符号链接/未声明路径；loopback HTTP仅用于显式Debug ADB reverse。
-- 固定端点/数据路径读取仓库local TOML；密钥不部署到服务；日志不记录用户内容。
+- 仅服务不可变catalog.json/catalog.sig和health；不读取包目录、不提供repo/ZIP或下载代理。
+- 启动验签和元数据边界核验；没有文件宿主配置也能独立部署。
+- HTTP共用层支持限并发/时限/ETag/Range，但数据表只能包含公开元数据。
+- 环境从validated本机TOML读取，不持TLS/发布私钥、开发者密钥或执行设备/包事务。

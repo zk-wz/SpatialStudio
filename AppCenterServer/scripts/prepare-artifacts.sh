@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
-appcenter_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
-exec "$appcenter_root/ArtifactStore/scripts/artifact-store.sh" sync "$@"
+echo '旧密钥制品暂存链路已停用；请使用 publish-links.py 和本地 HTTPS 文件夹。' >&2
+exit 1

@@ -1,83 +1,84 @@
-# 本地 testing 应用中心
+# 本地直链测试环境
 
-本轮交付首款 Mousepad 0.7.0-1 ARM 测试候选。它不是已审核应用，不切换 stable。
-终端由 APK 内 guest-base 离线提供，不进入服务的可安装目录，foot/foot-terminfo 禁止卸载。
+目录服务只发链接；安装包在 `downloads/appcenter/packages/`，由独立Python HTTPS进程
+读取。原始已验签快照在 `downloads/appcenter/snapshots/`，不属于目录服务数据目录。
+当前使用schema v2，release `mousepad-links-20261004`，Mousepad 0.7.0-1仍为candidate。
 
-普通 ARM 软件沿用 Arch Linux ARM 的已编译包，构建的是固定分发集合，不重新编译未修改
-的软件源码。独立 Arch 构建域用实际 pacman local 基线进行完整升级求解，补足 GPU provision
-的明确目标；不使用按名称递归推算的包列表。本轮集合含141个包，包/签名/DB合计506566493
-字节（约483MiB），包含共享库、GTK和基础包升级，不能作为 Mousepad 本体大小。
+## 配置和启动
 
-## 构建与信任
+维护gitignored `spatialstudio.local.toml`（参考根example）：
 
-```bash
-python3 AppCenterServer/scripts/build-mousepad.py \
-  --baseline tmp/appcenter-first/device-pacman-local.tar \
-  --signing-key tmp/appcenter-first/private/catalog-private.pem \
-  --gnupg-home tmp/appcenter-first/private/gnupg
-```
-
-输入必须在仓库内，私钥为0600，不入Git；现有 release ID 禁止覆盖。baseline 需与实际受支持
-APK对应；本轮基线捕获文件被忽略，不把设备机器枚举内容写进Git。发布工具生成不可变
-`downloads/appcenter/server/releases/<releaseId>/catalog.json`、`catalog.sig` 和 `repo/`。
-官方包的 OpenPGP 分离签名逐个验证，并嵌入 repo-add 数据库；实际DB与清单的名称/版本/
-架构/文件名/SHA/签名逐项比对。目录签名使用 Android 标准支持的 RSA-3072/SHA-256，签
-准确字节；仓库DB由独立项目OpenPGP密钥签名。两种公钥随APK固定，服务器不提供新信任。
-
-公开信任位于 `trust/`，可以Git分发；私钥、发布包和服务日志在忽略目录。开发者制品密钥
-不会进入本服务、APK或guest。首轮只证明当前固定集合，不提供密钥轮换和生产发布工具。
-
-## 启动、停止与真机访问
-
-从参考配置生成/维护被忽略的 `spatialstudio.local.toml` 的 `[appcenter]`，不要提交本机配置。
-端口、监听地址、设备URL、发布ID与数据/公钥路径均由 validated TOML 读取。
+- `[appcenter]`：目录监听/设备URL、仅元数据data_dir、release与APK固定公开公钥。
+- `[appcenter_files]`：独立文件监听/设备HTTPS URL、packages目录、本地TLS证书/私钥。
+  两个数据目录必须分离、端口不同。本段只用于开发机，生产目录部署不需要它。
 
 ```bash
+python3 AppCenterServer/scripts/init-local-files.py
 python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/service.py status
 python3 AppCenterServer/scripts/device.py
-# 停止仅结束本项目匹配的服务进程：
+# 两进程一起重启/停止：
+python3 AppCenterServer/scripts/service.py restart
 python3 AppCenterServer/scripts/service.py stop
+# 仅目录进程（不读取安装包）：
+python3 AppCenterServer/scripts/service.py start --role catalog
 ```
 
-服务持续运行于当前仓库的 WSL/Linux 文件系统，不依赖单测进程。状态与日志在
-`tmp/appcenter-service/`。首轮通过选定真机的 ADB reverse 把回环端口转到WSL，不修改
-Windows防火墙或网络模式；USB断开/ADB重启后重跑 device.py。该入口拒绝模拟器。
-Debug的域级网络配置只允许回环HTTP；内容仍验签。此链路不是LAN/TLS/远端生产验证。
+当前参考端口目录14221、文件14222；真实值来自本机TOML。真机两个USB reverse把回环
+地址分别接到WSL，不碰模拟器/Windows防火墙。USB或ADB重启后重跑device.py。
+本地文件HTTPS证书仅在Debug回环域受信；证书更新后重建Debug APK，禁止TrustAll/insecure。
 
-已实现：GET/HEAD `/healthz`、`/v1/testing/catalog`、`/v1/testing/catalog.sig`、
-`/v1/releases/<id>/catalog`、`catalog.sig` 和 `repo/<file>`。不提供stable通道、上传、
-目录枚举或远端命令；文件仅限已验证清单项。GET/HEAD支持Range/If-Range/ETag/304/416。
-启动验签并全量核对文件hash，拒绝符号链接与逃逸；下载限8并发、连接30秒，流式读取。
+## 构建/发布
 
-## 客户端初步接线与范围
+本轮直接复用先前141包已验签快照，构建完整依赖ZIP并签署新的直链目录：
 
-Debug构建任务只生成公开信任与本地配置，Release没有测试来源。客户端校验schema、
-签名、发布ID、runtime/base/overlay hash、架构、序列/过期、固定本地profile/版本及边界。
-服务器不能提供exec/argv/env/shell。单个文件最多1GiB，集合最多4GiB、2048文件；正文1MiB。
+```bash
+python3 AppCenterServer/scripts/publish-links.py \
+  --from-release downloads/appcenter/snapshots/releases/mousepad-20261004 \
+  --signing-key tmp/appcenter-first/private/catalog-private.pem
+```
 
-客户端先把整个签名集合下载至app私有rootfs、每个文件校验SHA并支持.part续传，再由
-libalpm产生完整计划并确认。该初步实现会在确认前预取集合；精确下载调度/取消和完整恢复
-仍属开放任务。guest只注册固定file仓库，包和DB签名均Required，没有外部镜像回退。
-GPU受管pacman也使用同一固定仓库；终端不因缺少分发服务而要求下载安装。
+现有release禁止覆盖；复验时无需重新发布。后续要变更直链，在TOML选择新release ID，
+给发布工具传 `--download-url 'https://实际公开附件直链'`。URL被签名，不在客户端写死GitCode
+路径或密钥。不提供用户真实GitCodeURL时继续用本地HTTPS，不猜测公开链接能否匿名访问。
 
-安装/卸载沿用v5事务和同一StoreController；安装后按实际.desktop和pacman所有权重新
-列举应用，离线仍保留已安装列表；卸载无需服务在线，不清理home个人文件。运行中应用
-需要先关闭窗口；系统组件不能卸载。本轮验证结果见[真机证据](../../docs/research/appcenter-first-device-validation-20261004.md)，不能据主机测试宣称应用
-输入、保存、空间窗口像素或Release审核通过。
+从真实包基线重新求解仍使用build-mousepad.py（baseline/签名私钥/OpenPGP目录都在
+仓库忽略路径）；它先验证官方包/DB，再调用相同ZIP/直链发布逻辑。原包不需要从源码重编。
+发布工具需要本地构建存储，目录服务部署只需要catalog.json/catalog.sig和公开目录公钥。
 
-## 校验与资料
+## 下载/安装与迁移
+
+当前目录约78KiB，ZIP为506616167字节（约483MiB），含完整升级/共享依赖/141包，
+不是Mousepad本体大小。服务返回artifact.url/size/hash，客户端直连该HTTPS URL，支持
+Range续传、缓存复核、完整ZIP验hash及严格成员展开，再由libalpm完整计划/签名提交。
+下载预取仍在确认计划前；精细进度/取消、空间准入/故障矩阵仍开放。
+
+从旧schema/release迁移后，若已启动旧包服务，运行中换源会被拒绝。请先重启应用/会话
+（不卸载APK、不清rootfs/home），再安装。旧已装应用可离线列举/卸载；内置终端直接打开。
+卸载软件前关闭其所有窗口；卸载不会主动删除home文档。
+
+```bash
+scripts/build-linux.sh --skip-bootstrap
+scripts/install-linux.sh --configuration Debug
+python3 AppCenterServer/scripts/device.py
+scripts/smoke-device-linux.sh --configuration Debug
+scripts/test-package-transactions-linux.sh
+python3 scripts/appcenter_device_gate.py
+```
+
+本轮Debug安装没有数据重置。Release没有本地testing配置/开发CA，仍由用户按正式签名
+规则验证；正式构建、签名冲突清数据、静态smoke和未覆盖项见 [报告](../../docs/research/appcenter-direct-links-validation-20261004.md)。
+
+## 测试与旧服务停用
 
 ```bash
 python3 -m unittest discover -s AppCenterServer/tests -v
 python3 scripts/test_project_config.py
-# Debug 真机安装管理循环（先关闭 Mousepad 窗口）：
-python3 scripts/appcenter_device_gate.py
 ```
 
-10项真实HTTP/验签/hash/路径测试与配置负向验证通过。目录/包/DB真实集合比对通过。
-资料：[pacman.conf 7.1](https://man.archlinux.org/man/pacman.conf.5.en)、
-[repo-add](https://man.archlinux.org/man/repo-add.8.en)、
-[Android域级网络配置](https://developer.android.com/privacy-and-security/security-config)、
-[Android Signature标准算法](https://developer.android.com/reference/java/security/Signature)。
-生产TLS、stable审核/切版、配额/保留、发布中断与磁盘满故障矩阵尚未闭合。
+16项真实发布/HTTP/HTTPS测试和11项配置校验通过；客户端测试覆盖跨进程直连、TLS拒绝、
+续传/缓存修复、HTTPS重定向/降级拒绝、危险ZIP与签名/兼容/重放拒绝。真机完整安装管理
+循环及基础smoke通过；流量观测证明目录未承载ZIP，不代表真实GitCode/CDN已验证。
+
+旧ArtifactStore配置/证书、本地developer-key/签发副本/known_hosts/相关锁与缓存已删除，
+旧入口禁用。[远端停用未确认及控制台命令](../../ArtifactStore/docs/retirement.md)。

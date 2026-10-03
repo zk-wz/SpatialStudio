@@ -1,6 +1,6 @@
 # SpatialDesktop 功能路线图
 
-> 规划版本：2026-10-04 实施附注（基于2026-10-03重构版）；目标：PICO Swan / Android 16 API 36 / arm64-only。
+> 规划版本：2026-10-04 直链重构版；目标：PICO Swan / Android 16 API 36 / arm64-only。
 > 当前已知目标固件：PICO OS 6.2.0；工程冻结 SDK 版本由项目版本清单管理。
 > 唯一 Android 工程：`SpatialStudio/`；独立分发项目：`AppCenterServer/`。
 
@@ -22,19 +22,22 @@
 最终显示，Linux 应用负责文档与用户空间；每个真实顶层窗口进入统一空间窗口模型。
 不启动完整桌面、systemd/Xorg，不为每个应用或窗口启动另一套 Linux 会话。
 
-先在当前仓库实现并持续运行本地 WSL 服务，交付真机可达 URL，再做客户端安装联调；远端部署是本地闭环之后的任务。
+先在当前仓库持续运行两个独立进程：目录服务只发签名元数据/HTTPS直链，安装包由本地
+Python HTTPS文件夹提供；正式计划以GitCode公开附件为文件宿主。客户端直接请求链接，
+目录服务器不保存、代理或转发包。当前不部署/测试轻量服务器。
 
-首个新来源闭环：取得可信目录→选 Mousepad 固定版本→求解完整升级与依赖计划→确认→
-从项目服务器下载二进制包→验签提交→解析本地已审启动策略→编辑保存→正常关闭→卸载。
-新应用用隔离 testing 集合做显式 Debug 审核，普通/Release 安装仅接受 stable 已审集合。
-先证明这一条及失败恢复，再按 Phase 6.3 的清单逐款增加。终端是APK默认自带的离线应用，
-不进入可下载安装目录，foot/foot-terminfo受基础资产保护；图片查看器等额外应用按审核供给。
+首个新来源闭环：取得可信目录→选择Mousepad固定版本→直接下载完整依赖ZIP→验hash并
+有界展开为固定guest file仓库→libalpm求解完整升级/依赖→确认/验签提交→按APK本地策略
+启动→编辑保存→正常关闭→卸载。testing用于显式Debug审核，stable才可普通/Release供给。
+终端是APK内置离线应用，不进入下载安装目录，foot/terminfo受保护；额外应用逐款审核。
 
-2026-10-04 首轮实施采用签名目录→Host完整集合预取/hash→固定guest file仓库→libalpm
-计划/确认/验签提交。预取在确认前发生，精确计划下载/取消/空间准入仍开放，不将这一
-切片等同完整下载Gate。当前服务持续部署WSL，经真机USB reverse连接回环HTTP，Debug
-仅允许该回环域明文且内容独立验签；这不代替LAN/TLS或生产验收，Release没有testing配置。
-真机安装/索引/离线卸载/缓存重装与首屏已证，输入保存/头显及完整故障矩阵仍开放。
+2026-10-04直链切片已实现schema v2签署URL/size/hash，141包完整ZIP约483MiB。
+两个USB reverse让真机分别访问目录HTTP与文件HTTPS；本地CA仅Debug回环域受信，
+guest只读已校验file缓存。首次包流量506616167字节全部由文件进程提供，目录158088字节。
+旧native包服务驻留时换源被保护拒绝，重启Debug后新release完整安装/列举/离线卸载/
+缓存重装通过，没有清rootfs/home。预取仍在确认前，下载取消/空间准入/完整中断恢复开放。
+真实GitCodeURL未提供，公网/CDN/LAN未验证；本轮未重验输入保存/头显，不提升candidate。
+详见[直链重构证据](../research/appcenter-direct-links-validation-20261004.md)。
 
 功能 MVP 包含受控安装/卸载/更新、本地策略启动、多个真实窗口、保存/文件访问、键鼠/IME、
 剪贴板/音频与会话恢复。目录只正式提供本项目审核的版本；包库不作为全部 GUI 应用列表。
@@ -57,8 +60,8 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |现有包管理|libalpm helper/IPC v5 分页、事务保护与大量主机回归已实现|新固定来源正常事务及ARM7002/7003已证；写入中断、重启持久化与完整恢复未闭合|
 |现有应用|若干历史版本编辑/保存/窗口测试已证|本轮来源和版本未审，22 款新 TODO 不自动标绿|
 |运行时维护|lease、v7 供给保护、子树回执、rev-8 配方有主机/宿主/历史模拟器证据|真实ARM正常rev8供给已证；原始keyring再升级、异常监管者/保存退出尚未证|
-|最新设备安装|最新 Debug 已装，签名换装清过原设置/rootfs/home，APK 基础环境恢复 READY|未恢复原 home/额外软件；基础smoke通过，完整矩阵和手动反馈待验|
-|新分发服务器|本地testing服务、真实141包签名集合及Debug真机接线|stable、完整审核/切版/配额和远程生产部署未完成|
+|最新设备安装|最新Debug直链版已装，基础smoke通过，本轮未清数据；此前换签重置事实保留|此前原home/额外软件未恢复；完整矩阵和手动反馈待验|
+|新分发服务器|只发签名直链的本地目录与独立HTTPS文件服务、141包ZIP及Debug真机安装管理|真实GitCode、stable、完整审核/切版/元数据恢复和生产部署未完成|
 
 ## 4. 架构与不可退回的约定
 
@@ -74,7 +77,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |input-bridge|键鼠、焦点、IME、剪贴板及坐标变换|
 |xwayland-bridge|可选具体 X11 应用兼容，不污染 Wayland 主线|
 |diagnostics|限量脱敏日志、能力/版本/错误码与诊断|
-|AppCenterServer|离线发布、签名固定集合、只读 HTTP、保留/撤回/配额；其内部任务不在本表展开|
+|AppCenterServer|离线签名直链发布、只读目录、元数据保留/撤回；独立HTTPS文件进程仅用于本地测试|
 
 Linux Vulkan 使用 Turnip KGSL，OpenGL 使用 Zink→Turnip；Host 使用 vendor GPU 输出 PICO
 Surface。实际 L1 GPU copy 不能写零拷贝，软件 renderer 不能静默通过 GPU Gate。Mesa 补丁
@@ -95,7 +98,8 @@ Surface。实际 L1 GPU copy 不能写零拷贝，软件 renderer 不能静默�
 一份。普通 ARM 二进制可直接审入，改过的软件在独立构建机编译，不在服务器或头显编译。
 
 客户端一次事务绑定 releaseId、runtimeId、目录 hash、tx、generation 与 planHash；所有
-页完整后才确认。刷新后的完整系统升级加目标包在同一已审集合内求解，避免 partial upgrade。
+页完整后才确认。HTTPS包链接由签名目录授权；来源身份为固定release/runtime/hash，而非
+要求文件域名与目录相同。不向文件宿主传开发者密钥或账户token。刷新后的完整系统升级加目标包在同一已审集合内求解，避免 partial upgrade。
 目录/包/数据库分层验签，不关闭签名，不自动混入官网、其它镜像或未知来源的“缺包”。
 
 失败进入可观察恢复态，未知结果只查询原事务；先核实锁/已装 DB/部分写入，再继续修复。
@@ -181,8 +185,10 @@ smoke 不能证明空间光学画面、真实输入、音画同步或文档保�
 不升级 SDK、不新增 PICO 接口。空间布局若恢复优先级，另行做同版本资料核对与最小真机
 实验，不沿旧 W0 愿望推进。
 
-用户已提供轻量服务器作为独立开发者制品暂存（[ArtifactStore](../../ArtifactStore/README.md)），
-不改变应用分发本地先行与A4后续迁移的顺序；暂存TLS/密钥/同步不代替签名发布/逐款审核。
-应用分发远端生产配置尚未冻结，不是本地实现和部署的前置。本地监听/设备可见 URL、
-WSL 网络路由与证书参数按配置核验。本地testing已生成签名材料/真实依赖集合，并有持续
-服务及实际真机访问证据；完整生产签名准入和容量峰值仍待验，不能以此关闭A0～A5。
+用户因按量带宽费用取消轻量服务器存包/开发者密钥暂存分支。ArtifactStore历史验证保留，
+本地凭据/配置/证书已删除、入口禁用；SSH被远端关闭，停服/撤销尚未确认，见
+[停用记录](../../ArtifactStore/docs/retirement.md)。本地分发和初始化不再依赖ART-S2；
+后续A4只规划元数据保留/失效链接/撤回恢复，远端目录部署延期到用户另行要求。
+目录进程无需包目录即可部署；本机URL/端口/TLS材料统一validated配置，例子随Git。
+本地直链切片与真机正常安装管理通过，不关闭A0～A5；实际GitCode匿名下载/重定向/
+失效链接、完整生产审核和客户端磁盘峰值仍需实证。

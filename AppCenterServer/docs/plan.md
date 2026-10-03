@@ -1,202 +1,131 @@
-# 应用中心服务器功能设计与项目规划
+# 应用中心签名直链服务设计
 
-> 版本：3；更新：2026-10-04；状态：本地 testing 服务与首款 Debug 联调已实现；完整 stable 与生产 Gate 未完成。
-> 本项目独立于 Android 客户端；任务状态只维护在 [TODO.md](TODO.md)。
+> 版本：4；更新：2026-10-04；本地直链模式已实现，GitCode实链/生产发布尚未验证。
+> 本项目独立于Android；任务状态唯一入口为 [TODO.md](TODO.md)。
 
-## 1. 目标与最小交付
+## 1. 目标与边界
 
-向客户端提供本项目审核过的应用版本及完整依赖。客户端发起 HTTP 下载请求，服务响应
-预编译文件；不需要常驻推送连接。第一版做到“可发布一款应用→客户端取得固定目录和包→
-验签安装→真实使用”，再逐步扩充应用。不做账户、付费、推荐算法、在线后台、应用 UI。
+应用中心服务器**只保存并发放签名目录、预编译应用直链与校验信息**，不存安装包、不代理
+下载、不从GitCode取包再转发。客户端点击安装后取得固定版本的HTTPS直链，直接从文件
+宿主下载；目录请求仍有小量服务流量，但安装包不经过该服务器。
 
-**先在当前仓库实现服务，部署运行于当前 WSL/Linux 文件系统，让 PICO 真机能够访问；
-随后完成本地来源的客户端安装闭环。远端服务器部署排在本地联调之后，不是前置条件。**
-只有测试框架内部的 HTTP 或本机 localhost 访问通过，不算本地部署/设备访问已完成。
+正式软件仍只提供经过审核的版本。启动方式固定于APK的launchProfile，服务器没有argv、
+环境、shell或远端执行字段。终端由APK默认离线提供，不进入下载安装目录，也禁止商店
+卸载。当前首款额外安装应用是Mousepad testing候选，图片查看器等按Phase6.3逐款接入。
+不设计应用中心UI、账户、支付、消息推送或云编译。
 
-开发者大制品的共享暂存独立为 [ArtifactStore](../../ArtifactStore/README.md)：
-用户轻量服务器提供密钥上传/下载，Git 只保存介质清单。当前
-`AppCenterServer/scripts/prepare-artifacts.sh` 按清单准备缓存；完整 init/update 的自动调用
-与 A1 发布准入由 ART-S2-001 跟踪，不能从同步成功直接切版。设备不能获取开发者密钥。
-该暂存部署不改变下文应用分发的本地优先顺序，也不等于 A4 已完成。
+此前轻量服务器上的ArtifactStore暂存链路已取消，不再作为初始化或协作的前置；本地
+凭据/远端配置/证书已删除，入口禁用。历史证据保留在 [停用记录](../../ArtifactStore/docs/retirement.md)。
+远端SSH两次被服务器关闭，尚未确认旧服务已停止；当前所有应用测试不访问该服务器。
 
-40 GB 总盘中以 **33 GB 为分发预算上限候选**，先限制常用 ARM 应用和两代兼容发布集合；
-构建在其它机器完成。50～100 款是容量规划方向，不是本轮已经测过的兼容数量。估算依据见
-[应用管理研究 §10](../../docs/research/application-management-and-terminal.md#10-小容量分发服务器估算2026-10-03)。
-
-## 2. 包管理选择
-
-采用 **pacman/libalpm 兼容包与签名仓库快照**：应用本体、共享库、字体和运行时升级包按
-包文件去重存储。沿用官方 ARM 二进制的包结构和签名；需要补丁的应用在独立构建机重建，
-由项目受信任密钥签名。不把一个程序可执行文件当成完整安装包，不给每款应用复制 rootfs。
-
-不把 AppImage/Flatpak/容器作为首版通用供给：其额外运行时、挂载/沙箱和 GPU 接入仍需
-专门证明；遇到值得支持的具体应用再评估。普通未改动 ARM 包不要求从源码重新编译。
-
-**完整依赖集合不是“只下载目标包的 depends”**：必须基于客户端 APK 中实际 base/overlay
-清单求解，覆盖该发布支持的全部已安装受管包、升级替换、版本约束、provides/conflicts、
-应用审核用到的可选依赖，以及包安装脚本/hook 运行条件。只用包名递归脚本的容量估算
-不能直接成为生产快照。实际 libalpm 在干净基线与已有应用基线上均能无外源完成事务才通过。
-
-首版只支持一个明确 runtime 家族。发布集合冻结 base、guest 包层和所支持的应用组合；
-设备不混入 rolling 镜像。未来改变系统库或 libalpm ABI 时发布匹配的 runtime 迁移集合，
-重新验证全部受影响应用。不能以长期 IgnorePkg 冻住普通系统库来规避完整升级。
-
-## 3. 三方责任
+## 2. 三方责任
 
 |对象|负责|不负责|
 |---|---|---|
-|构建/审核机|选择或编译 ARM 包、依赖求解、签名核验、目标设备审核、生成发布集合|占用小服务器进行 Blender 等大型构建|
-|分发服务器|提供签名元数据、不可变仓库与包、续传、版本保留、撤回标记、容量管理|执行客户端 shell、管理 PICO 窗口、自动证明应用可用|
-|Android + guest 客户端|验证信任/runtime/profile，libalpm 计划/下载/提交/卸载，恢复，统一启动|自行访问各应用官网补包、自动编译、接受远端启动脚本|
+|开发/审核机|选择/必要时编译ARM包、真实libalpm完整求解、验证来源/签名/许可、生成ZIP与签名目录、应用审核|在小服务器/头显编译或保存开发者下载凭据到APK|
+|目录服务|只读签名元数据、固定版本/profile/runtime、HTTPS直链、size/SHA、目录切版/撤回|存包、代理/转发、GitCode认证上传、执行启动命令|
+|文件宿主|响应客户端直接下载；正式计划用GitCode，本地用独立Python HTTPS文件夹|决定应用是否已审、提供新的信任根|
+|Android/guest|验目录签名/runtime/profile/序列，直链下载与有界展开，libalpm完整升级/安装/卸载，按本地策略启动|自行从各官网/ARM镜像补包、接受远端脚本、要求终端先下载|
 
-服务端只声明 `launchProfileId`；APK 固定本地策略表绑定 appId、desktopId、profile ID、
-允许包身份/版本范围、backend 和结构化 argv。环境变量、兼容 wrapper 与具体命令随 APK
-审核发布，经统一 launcher 执行。新增启动方法更新 APK；沿用已有策略且在允许范围内的
-已验证版本可仅更新服务器。未知 profile、应用身份不符或版本越界必须拒绝，不能猜命令。
-服务协议不接受 `exec`、`argv`、`env`、`shell`、脚本内容等远端执行字段。
+用户没有提供实际GitCode附件URL，本轮不登录/上传GitCode，也不承诺其链接永久有效、
+匿名访问、Range或文件配额已经满足。后续以用户给出的公开直链做独立验收；私有仓库
+账户token不能放进公开目录或APK。
 
-## 4. 发布模型与内容
+## 3. 保持 pacman/libalpm 包管理
 
-|对象|最少字段|用途|
-|---|---|---|
-|目录|schemaVersion、channel、序列号、生成/过期时间、releaseId、runtimeId、architecture、最低 APK 版本、keyId、签名|客户端选择可信且兼容的发布|
-|应用|appId、名称、应用版本、packageNames、desktopIds、launchProfileId、validationStatus、验证证据 ID、已验证功能/限制|只把经过审核的 GUI 应用交给正式安装|
-|包|包名/版本、aarch64/any、仓库、文件名、size、SHA-256、OpenPGP 签名、来源、许可证|传输与 libalpm 校验、来源追踪|
-|仓库|数据库和签名文件 hash、同一 release 的地址|让 libalpm 在固定集合内求解|
-|runtime|base/overlay 清单 hash、pacman/libalpm ABI、项目 GPU/供给版本、支持的升级起点|拒绝不兼容组合，防止基础供给改回外源|
+包本体仍采用Arch Linux ARM aarch64/any的已编译签名包；改动过的应用才在独立构建域
+重编译。根基线保持用户指定的官方rootfs/hash。快照覆盖实际APK base/overlay的全部
+受管升级、应用依赖、provides/conflicts和hook条件，不以递归包名估算作为发布输入。
+完整系统升级与目标安装保持同一事务，禁止partial upgrade、关闭签名或外源补缺。
 
-首轮目录签名使用 Android 标准算法 RSA-3072/SHA-256，包/仓库数据库维持 OpenPGP。两者分别校验，HTTPS 不能替代签名。
-目录签准确字节，不依赖跨语言重新序列化 JSON。初始公钥随 APK 固定，轮换需由已信任
-密钥授权或更新 APK，不能信任服务器同时返回的新公钥。客户端持久化最新可信序列号，
-目录过期/重放/降级不作为普通更新接受；受控恢复到历史版本要走独立恢复流程。
+为符合“一个安装直链”，本地将完整依赖集合封装为**扁平ZIP**：ZIP内为包、分离签名和
+项目仓库DB/签名。包已经压缩，本轮使用ZIP_STORED，不复制rootfs，不改变包字节。
+目录签RSA-3072/SHA-256准确字节；项目DB和官方包继续OpenPGP验证。ZIP hash不是替代
+这些签名。正式多应用共享依赖/增量ZIP可后续优化，不能因此混入未知版本。
 
-元数据是有界、版本化的 JSON，拒绝重复键、未知执行字段、危险路径和超限文件名；准确
-schema 和上限在 A0 实现前冻结。发布的包元信息与仓库 DB 必须从同一输入生成或比对，
-不能只签一份手写 JSON 而不检查 DB 内实际版本、文件名和 hash。
+## 4. 当前 schema v2
 
-## 5. 文件布局与发布过程
+沿用有界的app/runtime/release/版本/序列/有效期/文件与包元信息，新增：
 
-```text
-data/
-  blobs/<sha256>                 # 共享包/签名/数据库文件，内容不可变
-  releases/<releaseId>/          # 签名目录与 repo 文件名→blob 映射
-  channels/stable                # 指向一个完整已审 release
-  channels/testing               # 显式测试候选，不能作为普通安装来源
-  staging/                      # 未发布集合，不对公网暴露
+```json
+{"artifact":{"url":"https://文件宿主/固定版本.zip","format":"zip","size":123,"sha256":"64位小写SHA-256"}}
 ```
 
-构建机生成候选→核验来源/签名/许可证→真实依赖求解和真机审核→上传 staging→服务器核对
-字节/hash/配额/审核记录→离线签署目录→原子发布不可变 release→原子切换 stable。
-签名私钥留在发布机；服务进程只读并持公钥。首版可用离线 CLI 发布，不需公网上传 API。
+URL也是签名内容；不从服务器新公钥建立信任，不依赖跨语言重序列化。客户端拒绝错签、
+重复/未知字段、旧序列、过期目录、错runtime/资产hash/架构、未知profile或版本。当前
+仅固定Mousepad候选profile；多应用注册/stable/轮换仍未完成。
 
-首款真机测试前先签署 **testing 候选集合**，与 stable 的目录/地址分开；schema 必须注明
-channel 和 candidate/verified 状态。仅显式 Debug 测试入口可用 testing 包，普通安装与
-Release 拒绝候选。候选完成真实审核后生成新的 stable 发布目录，不能修改旧签名目录的
-状态字节。由此避免“先真机审核才能提供测试包、先有测试包才能审核”的循环；测试供给
-不改变用户的“正式只支持审核应用”边界。
+目录最大1MiB，签名384字节；ZIP最多4GiB，文件表最多2048项、单文件1GiB、展开合计
+4GiB。文件名受限、必须含spatial.db及签名。HTTPS允许最多5次重定向（含CDN），禁止
+HTTP降级、账号URL和目录origin承载安装包，不携带开发者认证/cookie。GitCode实链的
+过期/CDN行为须实测，不能把本地测试通过继承给公网。
 
-stable 的更新只影响后续取目录；一个客户端事务从计划到下载/提交始终绑定 releaseId、
-runtimeId 和目录 hash，不能下载途中切换新版本。旧 release 在保留期内仍可下载。
-切回 stable 指针只回退分发入口，**不会撤销设备已经写入的包事务**。
+## 5. 下载与安装流程
 
-## 6. 第一版 HTTP 能力
+1. 客户端取得目录并验证签名与全部兼容字段，绑定固定release/profile/runtime。
+2. 直接请求artifact HTTPS链接，Range续传.part；完整size/SHA正确才发布ZIP缓存。
+3. 根据签名文件表有界展开；拒绝目录、未知/重复/穿越成员，逐文件核对size/SHA。
+   全部完成才注册app私有rootfs里的固定file仓库。
+4. libalpm准备完整升级/目标包计划，用户确认后验证包/DB签名并提交，重新列举实际
+   .desktop与包所有权。GPU/keyring使用同一固定集合，不重写为镜像。
+5. 已安装列表与卸载不要求在线目录；卸载不删除home文档。运行中的应用先正常关窗。
 
-完整 stable 接口仍待冻结；首轮 testing 实现和准确路由见 [本地联调说明](local-testing.md)：
+初步实现仍在确认计划前预取完整集合，最多20分钟共享预算；精细进度、取消、真实低空间
+准入/中断恢复仍开放。重新使用缓存核验全部hash；坏成员可用已验证ZIP修复，不必重下载。
+换release时若旧native包服务驻留，拒绝配置混用；当前需要先重启应用/会话，不能强杀
+写事务或清数据来绕过。完整运行中切版/恢复仍为后续Gate。
 
-|请求|返回/行为|
-|---|---|
-|GET `/healthz`|只读就绪状态，不能暴露机器路径和私密数据|
-|GET `/v1/catalog`|stable 的签名目录；ETag 与条件请求|
-|GET `/v1/releases/{id}/catalog`|指定不可变目录|
-|GET/HEAD `/v1/releases/{id}/repo/{arch}/{repo}/{file}`|只提供该集合声明的 DB、签名与包；Range/If-Range、size、ETag|
+## 6. 本地测试环境与数据布局
 
-客户端安装可以直接从签名目录选择并请求下载，无需服务器建立“每用户安装任务”。若
-后续确需 POST 安装握手，只做 app/runtime/版本/profile 兼容检查并返回同一固定目录，
-不替代客户端校验、不记录用户软件内容。暂不做推送任务队列和用户安装数据库。
+```text
+downloads/appcenter/catalog/releases/<id>/  # 仅catalog.json/catalog.sig，目录服务data_dir
+downloads/appcenter/packages/<id>.zip       # 独立本地HTTPS文件夹，大文件不入Git
+downloads/appcenter/snapshots/              # 离线构建/历史快照，不是目录服务数据
+tmp/appcenter-files/                       # 本地TLS/进程日志；private下私钥不入Git
+```
 
-生产通过 HTTPS 反向代理提供公开只读下载。先限定下载并发、连接时限、请求正文和
-响应大小，流式传文件；数据目录权限最小化，拒绝越界符号链接/目录枚举/未发布 blob。
-日志保留错误类别、release 与 HTTP 结果，不记录请求正文、token 和用户本地文件路径。
+Python目录进程只提供health、`/v1/testing/catalog[.sig]`及
+`/v1/releases/<id>/catalog[.sig]`，repo/ZIP/代理请求均404。另一个本地Python进程只读
+`/files/<id>.zip`，提供GET/HEAD/Range/If-Range/ETag/304/416，无目录枚举/上传。
+二者的进程、端口、数据目录与配置分开；生产目录配置不需要appcenter_files段或包文件夹。
 
-### 6.1 当前 WSL 的本地部署与设备访问（先实施）
+端口/机器环境从validated的gitignored TOML读取，公开默认例子在参考配置。真机通过
+统一ADB入口建立两个USB reverse；下载链接实际为设备可达的HTTPS URL，不是头显无法
+访问的开发机file:///路径。本地证书仅在Debug回环域受信，保持TLS名/链验证；生产和
+Release不继承该证书。guest只用已验证file缓存，不需要把Host的开发CA复制进guest。
+本地链路不是LAN或GitCode/CDN网络验收。命令见 [本地使用](local-testing.md)。
 
-服务代码在 `AppCenterServer/`；构建物、候选包、发布集合、证书、配置与限量日志全部
-位于当前仓库的忽略目录。正式启动/停止/状态/探测入口从 WSL Bash 发起，服务需能独立于
-测试进程持续运行。部署状态记录所用二进制版本、目录 hash、监听状态与启动/停止方法。
-实际监听地址、端口、设备可见 base URL、证书路径等先扩展并校验项目配置 schema，
-本机具体值只进 gitignored `spatialstudio.local.toml`，不写死机器 IP、不用散落环境变量覆盖。
+## 7. 发布、存储与运维
 
-首轮 Debug 采用统一 ADB 真机入口建立 USB reverse，设备回环 URL 实际转到当前 WSL 服务。
-内容仍签名，连接断开需重建 reverse；这证明 USB 本地联调，不等于 LAN/TLS 生产验收。
-后续同一局域网方案的 URL 应为**设备可达的开发机地址**，不能直接把 WSL 的
-`localhost` 填进头显。实现时先核对当前网络模式：WSL2 NAT 需要配置 Windows 到 WSL 的
-端口转发/反向代理及限定的入站规则；若已有 mirrored networking，可按其实际网络/防火墙
-验证直接访问。不能仅监听回环地址后宣称设备可访问，也不为了本项目擅自切换整个 WSL
-网络模式。需要 Windows 工具的自动化时先扩展 config schema，遵守根协作约定；不从
-正式脚本绕过配置调用 PowerShell/cmd。网络参数改变后重验本地 URL 和已声明的下载地址。
+开发机核对完整输入→生成不可变ZIP→将ZIP放入文件宿主（本轮本地，后续GitCode）→
+核对真实URL/size/hash/可匿名下载→签署目录→原子发布新元数据。改URL/版本都生成新
+签名发布，不覆盖旧release。目录服务仅持公钥，不保存发布私钥或文件宿主上传凭据。
 
-本地服务优先 HTTPS；本地 CA 的信任只在显式 Debug 测试配置中提供，目录/包验签照常。
-如最小联调确需 HTTP，必须是有边界的 Debug 本地测试配置，Release 不继承、不自动降级。
-Android Host 的 Network Security Config 与 guest libalpm/libcurl 的证书信任分别实现和测试，
-不能以宿主证书配置已改就认为 guest 下载已信任。本地/未来远端使用同一目录/包协议和
-客户端启动策略，切换环境只换受控 endpoint/传输信任，不改包执行逻辑。
+**删除旧33GB服务器存包、blob去重、包GC、staging容量与远端包服务部署设计。** 本地
+磁盘用于构建/ZIP/客户端缓存，仍应检查实际峰值；不将它伪装为服务器存储预算。服务器
+只保留小元数据/日志，限并发与请求预算；包下载失败不会回退代理下载。
 
-本地部署验收分三层：
+保留旧签名目录和可用外部链接可帮助重装，但不承诺文件宿主永远保留附件或设备原子
+回滚。失效链接要可解释，离线已装功能仍可用；换URL后重签新目录。撤回停新安装，
+不自动删除已安装应用和文档。共享依赖升级仍须应用回归。
 
-1. **WSL 持续服务**：从正式入口启动、查询状态、停止/重启；目录和真实包 HTTP/续传测试
-   通过，进程不是仅随单测存在，数据目录在仓库内。
-2. **真机访问**：真机请求本地 health、签名目录和一个候选包；服务日志与设备下载 hash
-   可关联，断线重试成立。仅有开发机 curl 成功不能完成这一层，不使用模拟器作为替代。
-3. **客户端功能**：接入本地 endpoint，按固定目录验证/求解/下载/安装/使用/卸载，由 A3 与
-   P6.1 验收。不能以设备浏览器打开 health 页面替代应用中心实际安装。
+## 8. 阶段与退出
 
-服务器模块只提供网络服务；真机访问验收由仓库设备测试入口协作，始终用
-`scripts/adb-linux.sh` 选择已配置的真机，不写死序列号。此修订只补齐设计和实施顺序，
-2026-10-04 已启动当前仓库的持续 testing 服务并通过真机读取目录/候选集合；客户端安装及完整应用审核分别记录，不改防火墙、不操作模拟器。
+A0协议/真实依赖→A1离线制品与签名直链发布→A2目录API+独立本地HTTPS+真机直连→
+A3首款功能/实际GitCode链接与错误矩阵→A4元数据日常恢复/用户另行安排的远端目录部署→
+A5逐款供给。取消任务保留ID与历史附注，新任务使用新ID，不沿用旧存包Gate的绿标。
 
-## 7. 存储与运维
+本地重构与正常真机安装管理已通过，首款仍为candidate。输入保存/头显、stable、完整
+故障与真实GitCode直链未闭合，不能标整个阶段/应用审核完成。当前不部署或测试轻量服务器。
 
-33 GB 初始预算：当前包集合 12 GB、旧集合增量 8 GB、APK/base 备份候选 3 GB、元数据与
-有上限日志 1 GB、staging/余量 9 GB。各项是配额候选，必须以实际发布记录调整；首版服务
-不自动改变 APK 内官方 rootfs 来源，也不强制提供 APK 下载服务。相同 SHA 只存一份。
+## 9. 官方依据与未证明
 
-发布前计算当前占用、新增唯一 blob、staging 峰值和剩余盘，超限拒绝且保持旧 stable。
-保留当前与至少一个已验证旧集合。删除先显式退休 release 并经过保留期，再从所有保留
-清单求可达 blob；先 dry-run 再执行，不能按 mtime 直接删除正在下载的包。失去目标支持
-的旧客户端收到可解释的升级要求，不临时回退外部镜像。备份保留签名目录、版本清单与
-可重取的包来源，恢复后抽样/全量验证；不能把“旧版仍存着”等同于设备原子回滚。
-
-应用存在问题时先停止新安装/新发布，保存原证据、版本和原因；已安装用户的更新/修复
-走受控事务，不自动删除用户应用和文档。共享依赖升级必须复测受影响应用；关键漏洞的
-临时处置优先级高于只追求目录数量。
-
-## 8. 阶段与依赖
-
-|阶段|输出|退出条件|
-|---|---|---|
-|A0：契约与真实快照|协议、信任、基线依赖集合|真实 libalpm 无外源求解/安装成立；不是纸面包列表|
-|A1：离线发布|导入/核验/签名/去重/原子发布工具|失败不改旧发布；真实包/DB/签名一致|
-|A2：下载服务与本地部署|只读 HTTP、续传、当前 WSL 持续服务与设备可达 URL|主机错误矩阵、启动/重启及真机目录/候选包下载通过|
-|A3：本地一款联调|客户端连接 A2 本地服务，绑定 Mousepad 候选|真机从本地来源安装→使用→卸载及故障闭环|
-|A4：日常供给与远端迁移|配额、保留、撤回、备份、后续远端 TLS 部署|本地闭环之后验证远端容量/中断/恢复/源封闭|
-|A5：持续扩展|逐款审核发布、依赖变更回归|只发布客户端应用清单中完成审核的具体版本|
-
-A0～A2 的实现、主机测试与本地服务启动可先推进；A2 的真机访问验收是单独的设备步骤，
-设备动作按用户当轮授权执行；2026-10-04用户已要求真机首款安装与客户端重构。A3 做客户端安装全旅程，完整应用输入/保存/空间体验仍由用户验证。
-本地服务和本地可达 URL 必须先交付；不能因为没有远端地址或凭据而跳过这一步。
-首个功能 MVP 为 A0～A3 与客户端 P6.1、第一款应用闭环；生产开放下载需 A4；更多应用
-按 Phase 6.3 逐项加入，数量不作为绕过风险的理由。服务器应用条目不另列一份，避免
-“服务器已审核、客户端未审核”的重复状态；统一引用客户端应用 ID。
-
-## 9. 资料与未证明
-
-2026-10-03 核对 [pacman.conf(5)，Pacman 7.1.0](https://man.archlinux.org/man/pacman.conf.5.en)
-的仓库/架构/签名配置和 [repo-add(8)](https://man.archlinux.org/man/repo-add.8.en) 的已构建包
-仓库生成能力。采用该包管理方案是项目决策，不能据此宣称依赖快照、服务器或设备安装
-已经实现。该段为2026-10-03的设计证据；2026-10-04 首轮 testing 发布、服务/客户端接线及验证范围见 [本地联调说明](local-testing.md)，不据此宣称整个A0～A3或应用审核完成。
-
-本地网络设计依据：2026-10-03 核对
-[Microsoft WSL 网络说明](https://learn.microsoft.com/en-us/windows/wsl/networking) 的 NAT/LAN
-转发与 mirrored networking，以及
-[Android Network Security Configuration](https://developer.android.com/privacy-and-security/security-config)
-的域级信任/Debug 配置。资料证明配置方式；2026-10-04 另以真实USB reverse读取目录/包证明本地互通，尚未证明LAN/TLS。
+2026-10-04读取 [GitCode发行版附件下载接口](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-releases-attach-files-file-name-download/)
+与 [发行版操作](https://docs.gitcode.com/docs/help/home/org_project/project_manage/release_management/release_operations/)。
+资料证明存在附件发布/下载能力，不证明用户具体链接无需token或长期有效。
+[Python TLS](https://docs.python.org/3.11/library/ssl.html)、
+[ZIP](https://docs.python.org/3.11/library/zipfile.html) 与
+[Android域级网络信任](https://developer.android.com/privacy-and-security/security-config) 为本地实现依据。
+包管理仍按 [pacman.conf](https://man.archlinux.org/man/pacman.conf.5.en) 与
+[repo-add](https://man.archlinux.org/man/repo-add.8.en) 保持上游签名。实际本轮结果见
+[直链重构真机证据](../../docs/research/appcenter-direct-links-validation-20261004.md)。

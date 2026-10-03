@@ -47,11 +47,28 @@ class ProjectConfigTest(unittest.TestCase):
         for old,new in [
             ('http://127.0.0.1:14221','http://example.com:14221'),
             ('port = 14221','port = 70000'),
-            ('downloads/appcenter/server','../../outside'),
-            ('mousepad-20261004','../outside'),
+            ('downloads/appcenter/catalog','../../outside'),
+            ('mousepad-links-20261004','../outside'),
         ]:
             with self.subTest(new=new), self.assertRaises(ConfigError):
                 load_config(self.write_config(text.replace(old,new,1)))
+
+    def test_file_host_requires_https_and_separate_storage(self):
+        text = EXAMPLE_CONFIG.read_text()
+        for old, new in [
+            ('https://127.0.0.1:14222', 'http://127.0.0.1:14222'),
+            ('port = 14222', 'port = 14221'),
+            ('downloads/appcenter/packages', 'downloads/appcenter/catalog'),
+            ('tmp/appcenter-files/private/server.key', '../../outside.key'),
+        ]:
+            self.assertIn(old, text)
+            with self.subTest(new=new), self.assertRaises(ConfigError):
+                load_config(self.write_config(text.replace(old, new, 1)))
+
+    def test_catalog_deployment_does_not_require_local_file_host(self):
+        text = EXAMPLE_CONFIG.read_text().split('[appcenter_files]')[0]
+        config = load_config(self.write_config(text))
+        self.assertNotIn('appcenter_files', config.data)
 
     def test_reference_config_is_valid(self) -> None:
         config = load_config(EXAMPLE_CONFIG)

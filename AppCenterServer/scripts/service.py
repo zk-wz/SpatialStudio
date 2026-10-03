@@ -1,40 +1,74 @@
 #!/usr/bin/env python3
-"""管理项目内本地只读服务；连接真机时另用 device.py 建立 USB reverse。"""
+"""分别管理只发目录的服务和本地 HTTPS 文件进程；生产只启动 catalog。"""
 import argparse
 import json
 import os
 from pathlib import Path
 import signal
+import ssl
 import subprocess
 import sys
 import time
 import urllib.request
-ROOT=Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/'scripts'))
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
 
-def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('action',choices=['start','stop','status']);args=p.parse_args()
-    cfg=load_config().data['appcenter'];state=ROOT/'tmp/appcenter-service';state.mkdir(exist_ok=True)
-    pidfile=state/'pid.json';pid=json.loads(pidfile.read_text())['pid'] if pidfile.exists() else None
-    alive=False
-    if pid:
-        try: alive='AppCenterServer/server/service.py' in Path(f'/proc/{pid}/cmdline').read_bytes().decode().replace('\x00',' ')
-        except OSError: pass
-    if args.action=='stop':
-        if alive: os.kill(pid,signal.SIGTERM)
-        if pidfile.exists(): pidfile.unlink()
-        print('已停止');return
-    if args.action=='start' and not alive:
-        with (state/'service.log').open('ab') as log:
-            child=subprocess.Popen([sys.executable,str(ROOT/'AppCenterServer/server/service.py')],cwd=ROOT,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
-        pidfile.write_text(json.dumps(dict(pid=child.pid)))
-    for attempt in range(45 if args.action=='start' else 1):
-        try:
-            with urllib.request.urlopen(f"http://{cfg['listen_host']}:{cfg['port']}/healthz",timeout=2) as response:
-                print(response.read().decode().strip());return
-        except OSError:
-            if args.action=='start': time.sleep(1)
-    raise SystemExit('服务未就绪；查看 tmp/appcenter-service/service.log')
 
-if __name__=='__main__': main()
+def manage(action, role, config):
+    section = 'appcenter' if role == 'catalog' else 'appcenter_files'
+    cfg = config.data[section]
+    script = 'AppCenterServer/server/service.py' if role == 'catalog' else 'AppCenterServer/local_files/service.py'
+    state = ROOT / ('tmp/appcenter-service' if role == 'catalog' else 'tmp/appcenter-files')
+    state.mkdir(parents=True, exist_ok=True)
+    pidfile = state / 'pid.json'
+    pid = json.loads(pidfile.read_text())['pid'] if pidfile.exists() else None
+    alive = False
+    if pid:
+        try: alive = script in Path(f'/proc/{pid}/cmdline').read_bytes().decode().replace('\x00', ' ')
+        except OSError: pass
+    if action in ('stop', 'restart'):
+        if alive:
+            os.kill(pid, signal.SIGTERM)
+            for _ in range(40):
+                try:
+                    if script not in Path(f'/proc/{pid}/cmdline').read_bytes().decode().replace('\x00', ' '): break
+                except OSError: break
+                time.sleep(0.1)
+            else: raise SystemExit('本项目进程未停止，不移除PID记录')
+        if pidfile.exists(): pidfile.unlink()
+        if action == 'stop':
+            print(role + ' 已停止')
+            return
+        alive = False
+    if action in ('start', 'restart') and not alive:
+        with (state / 'service.log').open('ab') as log:
+            child = subprocess.Popen([sys.executable, str(ROOT / script)], cwd=ROOT, stdin=subprocess.DEVNULL,
+                                     stdout=log, stderr=log, start_new_session=True)
+        pidfile.write_text(json.dumps(dict(pid=child.pid)))
+    url = f"http://{cfg['listen_host']}:{cfg['port']}/healthz"
+    context = None
+    if role == 'files':
+        url = cfg['device_base_url'] + '/healthz'
+        context = ssl.create_default_context(cafile=str(config.path_value('appcenter_files.tls_certificate')))
+    for _ in range(45 if action in ('start', 'restart') else 1):
+        try:
+            with urllib.request.urlopen(url, context=context, timeout=2) as response:
+                print(role + ': ' + response.read().decode())
+                return
+        except OSError:
+            if action in ('start', 'restart'): time.sleep(1)
+    raise SystemExit(role + ' 未就绪；查看该进程 tmp 日志')
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('action', choices=['start', 'stop', 'status', 'restart'])
+    p.add_argument('--role', choices=['catalog', 'files', 'all'], default='all')
+    args = p.parse_args()
+    cfg = load_config()
+    roles = ['catalog', 'files'] if args.role == 'all' and 'appcenter_files' in cfg.data else [args.role if args.role != 'all' else 'catalog']
+    for role in roles: manage(args.action, role, cfg)
+
+
+if __name__ == '__main__': main()

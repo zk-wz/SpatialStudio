@@ -26,8 +26,17 @@ media_open_seconds = 30
 listen_host = "127.0.0.1"
 port = 14221
 device_base_url = "http://127.0.0.1:14221"
-data_dir = "downloads/appcenter/server"
-release_id = "mousepad-20261004"
+data_dir = "downloads/appcenter/catalog"
+release_id = "mousepad-links-20261004"
 catalog_public_key = "AppCenterServer/trust/catalog-public.der"
 repository_public_key = "AppCenterServer/trust/repository.asc"
 repository_fingerprint = "612E723B4DC500D51F6C7F16DB52B5634A4758A7"
+
+# 仅本地测试使用；生产目录服务不部署这个文件进程或安装包。
+[appcenter_files]
+listen_host = "127.0.0.1"
+port = 14222
+device_base_url = "https://127.0.0.1:14222"
+data_dir = "downloads/appcenter/packages"
+tls_certificate = "tmp/appcenter-files/server-ca.pem"
+tls_private_key = "tmp/appcenter-files/private/server.key"

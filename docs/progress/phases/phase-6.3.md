@@ -33,16 +33,16 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P0
   - 依赖：P6-002、P6-011
   - 验收：PTY、中文字体、输入/快捷键、滚动、多个独立终端与退出；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜已有 APK 离线包和终端基线；本条重验当前发布组合，不要求为了供给而联网下载内置终端。；2026-10-04｜已确认APK内置终端保持OPEN且非installable、foot/terminfo受保护；本条是完整功能审核，不发布远端终端包。
-  - 证据：[首款本地来源真机联调](../../research/appcenter-first-device-validation-20261004.md)
+  - 进展：2026-10-03｜已有 APK 离线包和终端基线；本条重验当前发布组合，不要求为了供给而联网下载内置终端。；2026-10-04｜已确认APK内置终端保持OPEN且非installable、foot/terminfo受保护；本条是完整功能审核，不发布远端终端包。；2026-10-04｜直链模式真机循环再次确认终端installed=true/installable=false，内置终端审核范围不变。
+  - 证据：[首款本地来源真机联调](../../research/appcenter-first-device-validation-20261004.md)；[直链重构验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-002` Mousepad 文本编辑器：审核、测试与供给
   - 状态：进行中
   - 优先级：P0
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：UTF-8/中文打开、编辑、另存、取消关闭、保存重开与卸载；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜历史 Mousepad 0.7.0 有真实编辑保存证据；优先首款新来源闭环，不继承给新发布版本。；2026-10-04｜testing mousepad-20261004、runtime arch-arm-20260815-overlay-v1、profile mousepad-wayland-v1；0.7.0-1签名集合及真机安装/卸载/重装/首屏已证；可选拼写/快捷键编辑插件缺依赖，输入保存/头显完整审核待用户测，保持candidate。
-  - 证据：[首款本地来源真机联调](../../research/appcenter-first-device-validation-20261004.md)
+  - 进展：2026-10-03｜历史 Mousepad 0.7.0 有真实编辑保存证据；优先首款新来源闭环，不继承给新发布版本。；2026-10-04｜testing mousepad-20261004、runtime arch-arm-20260815-overlay-v1、profile mousepad-wayland-v1；0.7.0-1签名集合及真机安装/卸载/重装/首屏已证；可选拼写/快捷键编辑插件缺依赖，输入保存/头显完整审核待用户测，保持candidate。；2026-10-04｜新release mousepad-links-20261004的HTTPS直接下载/安装管理再验通过；没有重验中文输入保存、窗口契约或头显，仍为candidate。
+  - 证据：[首款本地来源真机联调](../../research/appcenter-first-device-validation-20261004.md)；[直链重构验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-003` Thunar 文件管理器：审核、测试与供给
   - 状态：待办

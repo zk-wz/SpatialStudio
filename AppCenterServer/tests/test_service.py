@@ -3,69 +3,119 @@ import http.client
 import importlib.util
 import json
 from pathlib import Path
+import ssl
 import subprocess
 import tempfile
 import threading
 import unittest
 
-ROOT=Path(__file__).resolve().parents[2]
-spec=importlib.util.spec_from_file_location('appcenter_service',ROOT/'AppCenterServer/server/service.py')
-service=importlib.util.module_from_spec(spec);spec.loader.exec_module(service)
+ROOT = Path(__file__).resolve().parents[2]
+def module(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    result = importlib.util.module_from_spec(spec); spec.loader.exec_module(result)
+    return result
+service = module('catalog_service', 'AppCenterServer/server/service.py')
+local = module('local_file_service', 'AppCenterServer/local_files/service.py')
 
-class DistributionTest(unittest.TestCase):
+
+class CatalogTest(unittest.TestCase):
     def setUp(self):
-        (ROOT/'tmp').mkdir(exist_ok=True)
-        self.temp=tempfile.TemporaryDirectory(dir=ROOT/'tmp',prefix='distribution-test.')
-        self.work=Path(self.temp.name);self.release=self.work/'testing-fixture';(self.release/'repo').mkdir(parents=True)
-        self.data=b'0123456789'*1000;self.file=self.release/'repo/package.pkg.tar.xz';self.file.write_bytes(self.data)
-        self.sha=hashlib.sha256(self.data).hexdigest();self.catalog=dict(schemaVersion=1,channel='testing',releaseId=self.release.name,files=[dict(filename=self.file.name,size=len(self.data),sha256=self.sha)])
-        self.key=self.work/'private.pem';self.public=self.work/'public.der'
-        subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(self.key)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        self.temp = tempfile.TemporaryDirectory(dir=ROOT/'tmp', prefix='catalog-test.')
+        self.work = Path(self.temp.name); self.release = self.work/'testing-fixture'; self.release.mkdir()
+        self.key = self.work/'private.pem'; self.public = self.work/'public.der'
+        subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(self.key)],check=True,capture_output=True)
         subprocess.run(['openssl','pkey','-in',str(self.key),'-pubout','-outform','DER','-out',str(self.public)],check=True,capture_output=True)
-        self.sign();_,files=service.load_release(self.release,self.public)
-        self.server=service.Server(('127.0.0.1',0),files)
-        self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
-        self.url=f'/v1/releases/{self.release.name}/repo/{self.file.name}'
+        self.catalog = dict(schemaVersion=2,channel='testing',releaseId=self.release.name,
+                            artifact=dict(url='https://127.0.0.1:9999/files/test.zip',size=100,sha256='a'*64,format='zip'),
+                            files=[dict(filename=name,size=1,sha256='b'*64) for name in ['spatial.db','spatial.db.sig']])
+        self.sign(); _, files = service.load_release(self.release,self.public)
+        self.server = service.Server(('127.0.0.1',0),files)
+        self.thread = threading.Thread(target=self.server.serve_forever,daemon=True); self.thread.start()
     def sign(self):
-        body=self.release/'catalog.json';body.write_text(json.dumps(self.catalog))
-        subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(body)],check=True)
+        (self.release/'catalog.json').write_text(json.dumps(self.catalog))
+        subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(self.release/'catalog.json')],check=True)
     def tearDown(self):
-        self.server.shutdown();self.server.server_close();self.thread.join();self.temp.cleanup()
-    def request(self,path=None,method='GET',headers=None):
-        client=http.client.HTTPConnection('127.0.0.1',self.server.server_port,timeout=3)
-        client.request(method,path or self.url,headers=headers or {});response=client.getresponse();body=response.read();result=(response.status,dict(response.getheaders()),body);client.close();return result
-    def test_exact_get_and_head(self):
-        code,headers,body=self.request();self.assertEqual((code,body),(200,self.data));self.assertEqual(headers['ETag'],'"'+self.sha+'"')
-        code,headers,body=self.request(method='HEAD');self.assertEqual((code,body),(200,b''));self.assertEqual(headers['Content-Length'],str(len(self.data)))
-    def test_range_and_resume(self):
-        self.assertEqual(self.request(headers={'Range':'bytes=100-'})[2],self.data[100:])
-        self.assertEqual(self.request(headers={'Range':'bytes=-20'})[2],self.data[-20:])
-        code,headers,body=self.request(headers={'Range':'bytes=100-199'});self.assertEqual(code,206);self.assertEqual(headers['Content-Range'],f'bytes 100-199/{len(self.data)}');self.assertEqual(body,self.data[100:200])
-    def test_if_range_and_conditional(self):
-        self.assertEqual(self.request(headers={'Range':'bytes=10-','If-Range':'"old"'})[0],200)
-        self.assertEqual(self.request(headers={'If-None-Match':'"'+self.sha+'"'})[0],304)
-    def test_invalid_range_rejected(self):
-        for value in ['bytes=999999-','bytes=0-1,3-4','bytes=20-10','bytes=-0','bytes=-','items=0-1']:
-            self.assertEqual(self.request(headers={'Range':value})[0],416)
-    def test_unpublished_traversal_and_query_rejected(self):
-        for path in ['/v1/catalog','/v1/releases/testing-fixture/repo/../../private.pem','/v1/releases/testing-fixture/repo/%2e%2e/private.pem','/staging/','/v1/releases/other/catalog']:
+        self.server.shutdown(); self.server.server_close(); self.thread.join(); self.temp.cleanup()
+    def request(self,path,method='GET',headers=None):
+        client = http.client.HTTPConnection('127.0.0.1',self.server.server_port,timeout=3)
+        client.request(method,path,headers=headers or {}); r = client.getresponse(); result = (r.status,dict(r.getheaders()),r.read()); client.close(); return result
+    def test_only_metadata_no_package_storage_or_proxy(self):
+        self.assertFalse((self.release/'repo').exists())
+        code,headers,body = self.request('/v1/testing/catalog')
+        self.assertEqual(code,200); self.assertEqual(json.loads(body)['artifact']['url'],self.catalog['artifact']['url'])
+        for path in ['/files/test.zip','/v1/releases/testing-fixture/repo/spatial.db','/staging/','/v1/releases/other/catalog']:
             self.assertEqual(self.request(path)[0],404)
-        self.assertEqual(self.request(self.url+'?file=private.pem')[0],400)
-    def test_corrupt_data_rejected_on_start(self):
-        self.file.write_bytes(b'corrupted')
-        with self.assertRaises(ValueError): service.load_release(self.release,self.public)
-    def test_bad_signature_rejected(self):
+        self.assertLess(self.server.bytes_sent,4096)
+    def test_head_range_conditional(self):
+        path = '/v1/testing/catalog'; code,headers,body = self.request(path)
+        self.assertEqual(self.request(path,'HEAD')[2],b'')
+        self.assertEqual(self.request(path,headers={'Range':'bytes=10-19'})[2],body[10:20])
+        self.assertEqual(self.request(path,headers={'If-None-Match':headers['ETag']})[0],304)
+        self.assertEqual(self.request(path,headers={'Range':'bytes=2-','If-Range':'"old"'})[0],200)
+        for value in ['bytes=999999-','bytes=20-10','bytes=-0','bytes=-','bytes=0-1,3-4']:
+            self.assertEqual(self.request(path,headers={'Range':value})[0],416)
+    def test_bad_signature(self):
         (self.release/'catalog.sig').write_bytes(b'wrong')
         with self.assertRaises(ValueError): service.load_release(self.release,self.public)
-    def test_symlink_rejected(self):
-        self.file.unlink();self.file.symlink_to(self.key)
+    def test_invalid_link(self):
+        for value in ['file:///x','http://host/x','https://user:pass@host/x','https://host/x#fragment']:
+            self.catalog['artifact']['url'] = value; self.sign()
+            with self.assertRaises(ValueError): service.load_release(self.release,self.public)
+    def test_bad_metadata_hash(self):
+        self.catalog['files'][0]['sha256'] = 'wrong'; self.sign()
         with self.assertRaises(ValueError): service.load_release(self.release,self.public)
-    def test_unsafe_manifest_rejected(self):
-        self.catalog['files'][0]['filename']='../private.pem';self.sign()
+    def test_symlink_metadata_rejected(self):
+        (self.release/'catalog.json').unlink(); (self.release/'catalog.json').symlink_to(self.key)
         with self.assertRaises(ValueError): service.load_release(self.release,self.public)
-    def test_duplicate_key_rejected(self):
-        body=self.release/'catalog.json';body.write_text('{"schemaVersion":1,"schemaVersion":1}')
-        subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(body)],check=True)
+    def test_duplicate_and_unsafe_names(self):
+        for name in ['../private.pem','spatial.db.sig']:
+            self.catalog['files'][0]['filename'] = name; self.sign()
+            with self.assertRaises(ValueError): service.load_release(self.release,self.public)
+    def test_duplicate_keys_rejected(self):
+        (self.release/'catalog.json').write_text('{"schemaVersion":2,"schemaVersion":2}')
+        subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(self.release/'catalog.json')],check=True)
         with self.assertRaises(ValueError): service.load_release(self.release,self.public)
+    def test_query_traversal_post_rejected(self):
+        self.assertEqual(self.request('/v1/testing/catalog?path=private.pem')[0],400)
+        self.assertEqual(self.request('/../../private.pem')[0],404)
+        self.assertEqual(self.request('/v1/testing/catalog','POST')[0],501)
 
-if __name__=='__main__': unittest.main()
+
+class HttpsFilesTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=ROOT/'tmp',prefix='https-files-test.')
+        self.work = Path(self.temp.name); self.packages = self.work/'packages'; self.packages.mkdir()
+        self.data = b'0123456789'*1000; (self.packages/'fixture.zip').write_bytes(self.data)
+        self.cert,self.key = self.work/'cert.pem',self.work/'tls.key'
+        subprocess.run(['openssl','req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=localhost',
+                        '-addext','subjectAltName=IP:127.0.0.1','-keyout',str(self.key),'-out',str(self.cert)],check=True,capture_output=True)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.load_cert_chain(self.cert,self.key)
+        self.server = service.Server(('127.0.0.1',0),local.file_table(self.packages),'local-files',context)
+        self.thread = threading.Thread(target=self.server.serve_forever,daemon=True); self.thread.start()
+        self.trust = ssl.create_default_context(cafile=str(self.cert))
+    def tearDown(self):
+        self.server.shutdown();self.server.server_close();self.thread.join();self.temp.cleanup()
+    def request(self,path='/files/fixture.zip',method='GET',headers=None):
+        client = http.client.HTTPSConnection('127.0.0.1',self.server.server_port,context=self.trust,timeout=3)
+        client.request(method,path,headers=headers or {}); r = client.getresponse(); result=(r.status,dict(r.getheaders()),r.read());client.close();return result
+    def test_actual_https_get_head_and_range(self):
+        code,headers,body=self.request();self.assertEqual((code,body),(200,self.data))
+        self.assertEqual(headers['ETag'],'"'+hashlib.sha256(self.data).hexdigest()+'"')
+        self.assertEqual(self.request(method='HEAD')[2],b'')
+        self.assertEqual(self.request(headers={'Range':'bytes=100-'})[2],self.data[100:])
+        self.assertEqual(self.request(headers={'Range':'bytes=-20'})[2],self.data[-20:])
+    def test_wrong_ca_rejected(self):
+        client=http.client.HTTPSConnection('127.0.0.1',self.server.server_port,timeout=3)
+        try:
+            with self.assertRaises(ssl.SSLCertVerificationError):client.request('GET','/healthz')
+        finally:client.close()
+    def test_paths_and_private_files_not_exposed(self):
+        (self.packages/'private.pem').write_bytes(b'test-secret')
+        for path in ['/','/v1/testing/catalog','/files/private.pem','/files/../tls.key','/files/%2e%2e/tls.key']:
+            self.assertEqual(self.request(path)[0],404)
+        self.assertEqual(self.request('/files/fixture.zip?file=private.pem')[0],400)
+    def test_symlink_rejected(self):
+        (self.packages/'evil.zip').symlink_to(self.key)
+        with self.assertRaises(ValueError):local.file_table(self.packages)
+
+if __name__=='__main__':unittest.main()

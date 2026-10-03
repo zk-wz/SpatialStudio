@@ -51,3 +51,7 @@ Android 连接先用 inputStream getter 创建 FD，再把 SO_TIMEOUT 设为剩�
 AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或整个调用硬耗时 Gate。
 
 - ProjectRepository 独立负责有界签名分发元数据和可续传私有文件缓存；不提供远端 argv，也不依赖 catalog。testing 入口由 app 仅在显式 Debug 配置中创建。签名/版本/运行时/序列号错误清空可安装项，缓存复用仍校验 size/SHA。
+
+- schema v2的artifact是独立HTTPS直链/ZIP/size/SHA；客户端直接下载，拒绝目录origin作为包宿主。最多5次HTTPS重定向，不转发认证信息、不降级HTTP。
+- ZIP先验完整SHA，再按已签名文件表有界解包；拒绝未知/重复/目录/穿越成员，逐文件复核size/SHA，完成后才交libalpm固定file仓库。
+- 本地开发证书只通过Debug回环域网络配置提供；禁止TrustAll、hostname bypass或Release继承测试信任。

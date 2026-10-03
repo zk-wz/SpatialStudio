@@ -10,6 +10,7 @@ import time
 import uuid
 
 from lib.device_common import Adb, PACKAGE, REPO_ROOT, DeviceError, ensure_rootfs
+from lib.project_config import load_config
 
 
 def invoke(adb, operation, output):
@@ -76,7 +77,7 @@ def main():
     # 不复制个人文件，仅读受管来源配置与应用包元信息。
     root=f'files/linux/{version}/rootfs'
     source=adb.text(['shell','run-as',PACKAGE,'cat',root+'/etc/spatialdesktop/appcenter-source'])
-    if not source.startswith('file:///usr/local/share/spatialdesktop/appcenter/repos/') or not source.endswith('/repo'):
+    if source != 'file:///usr/local/share/spatialdesktop/appcenter/repos/'+load_config().get('appcenter.release_id')+'/repo':
         raise DeviceError('受管来源不封闭')
     desc=adb.text(['shell','run-as',PACKAGE,'cat',root+'/var/lib/pacman/local/mousepad-0.7.0-1/desc'])
     if '%VERSION%\n0.7.0-1' not in desc: raise DeviceError('实际安装版本不符')

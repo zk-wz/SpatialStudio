@@ -8,6 +8,8 @@ from lib.device_common import Adb
 from lib.project_config import load_config
 adb=Adb.connect()
 if adb.serial.startswith('emulator-'): raise SystemExit('此入口拒绝模拟器')
-port=load_config().get('appcenter.port')
-adb.command(['reverse',f'tcp:{port}',f'tcp:{port}'])
+cfg=load_config()
+ports=[cfg.get('appcenter.port')]
+if 'appcenter_files' in cfg.data: ports.append(cfg.get('appcenter_files.port'))
+for port in ports: adb.command(['reverse',f'tcp:{port}',f'tcp:{port}'])
 print('真机 USB 反向端口已建立；断开 USB/adb 后请重跑本入口')

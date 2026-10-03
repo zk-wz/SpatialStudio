@@ -200,3 +200,5 @@
   --with-host-proot 额外通过项目已有宿主 PRoot 复验，同样不代表 ARM ptrace 环境。
 
 - `appcenter_device_gate.py` 仅 Debug 真机（拒绝 emulator-*），通过 DUMP 保护的 Provider 驱动实际 StoreController；覆盖签名目录、列表、离线卸载、缓存重装和内置终端，保留 Mousepad 给用户手测。`--mode open` 只请求现有统一启动；Command/TimedOut不等同实际窗口或像素通过。来源反向端口由 AppCenterServer/scripts/device.py 从 validated TOML 建立；不复制设备序列号到源码。
+
+- 直链分发测试仅连接当前WSL的目录进程与独立HTTPS文件进程；不调用已停用ArtifactStore、远端上传或公网制品smoke。appcenter_device_gate.py验证selected release的实际file来源，数据重置仍按根约定。
