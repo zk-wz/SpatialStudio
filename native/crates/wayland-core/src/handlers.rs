@@ -80,6 +80,9 @@ impl CompositorHandler for CoreState {
         // Returning before this left popups tracked-but-uncommitted, so the
         // FBO tree blit never included them (orient hash unchanged).
         self.popup_manager.commit(surface);
+        if self.mark_drag_icon_commit(surface) {
+            return;
+        }
 
         let window_id = match self.surface_to_window.get(&surface.id()).cloned() {
             Some(w) => w,
@@ -552,6 +555,7 @@ impl ClientDndGrabHandler for CoreState {
             has_source = source.is_some(),
             has_icon = icon.is_some()
         );
+        self.begin_client_drag(source, icon);
     }
 
     fn dropped(&mut self, target: Option<WlSurface>, validated: bool, _seat: Seat<Self>) {
@@ -560,6 +564,7 @@ impl ClientDndGrabHandler for CoreState {
             has_target = target.is_some(),
             validated
         );
+        self.client_drag_dropped(target, validated);
     }
 }
 impl ServerDndGrabHandler for CoreState {}

@@ -48,6 +48,10 @@ interface LinuxSurfaceSink {
     /** End of a pointer event batch. */
     fun onPointerFrame(windowId: WindowId, timeMs: Long)
 
+    /** Validate a same-session opaque drag token; never authorize external file access. */
+    fun acceptsGuestDrag(dragId: String): Boolean = false
+    fun onGuestDragEvent(dragId: String, target: WindowId?, action: GuestDragAction, x: Float, y: Float, timeMs: Long) {}
+
     /** Keyboard event; [scanCode] is the Linux evdev code (0 = unknown). */
     fun onKey(windowId: WindowId, scanCode: Int, pressed: Boolean, timeMs: Long)
 

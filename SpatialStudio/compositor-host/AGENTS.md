@@ -21,6 +21,11 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 
 ## 约定
 - `nativeStop` 会 join 合成器线程：必须在 IO 线程调用（main 线程会 ANR）。
+- `GuestDragState` 管理单 seat 拖放 token 与源按钮租约；native started 到达即同步取得租约，
+  主线程经 window-host 开始 Android 拖放。有效租约期间屏蔽原始 pointer 与失焦释放，
+  终止仅通过 v1 拖放通道；DROP 后的 ENDED/CANCEL、旧 token 回调不能覆盖结果。
+  源/当前目标关闭、Surface 销毁、会话停止或 native 故障必须收敛租约并释放系统拖放。
+  成功由 Smithay MIME/action 验证报告，文件传输与应用消费另作真机验收。
 - launchId 关联：upcall `onWindowRequest(windowId, appId, pid)` → launchLookup(pid) →
   `nativeSetLaunchId`（peer pid 查询 supervisor 的 guests 注册表）。
 - **close escalation upcall（4.2 轮）**：`onCloseEscalated(windowId, launchId?,

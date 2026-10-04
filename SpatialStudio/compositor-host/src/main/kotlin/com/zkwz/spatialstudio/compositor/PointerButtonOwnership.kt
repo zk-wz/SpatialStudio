@@ -13,6 +13,9 @@ internal class PointerButtonOwnership {
     private val owners = linkedMapOf<Int, String>()
 
     @Synchronized
+    fun owns(windowId: String, button: Int): Boolean = owners[button] == windowId
+
+    @Synchronized
     fun route(sourceWindowId: String, button: Int, pressed: Boolean): List<PointerButtonTransition> {
         val owner = owners[button]
         if (!pressed) {

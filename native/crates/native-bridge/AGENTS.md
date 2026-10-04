@@ -10,6 +10,10 @@
   从 Kotlin `external fun` 派生完整清单并在 APK 打包前校验动态符号，禁止只验 ELF 头。
 - `nativeSurfaceReady` 只透传 Surface、实际内容尺寸和内容圆角半径；不得在 JNI 层把
   PICO container 外框尺寸或系统圆角重新解释为 Wayland 内容几何。
+- IME cursor upcall 只传稳定 WindowId、内容 buffer 光标矩形与 buffer 尺寸，不传正文；
+  JNI 方法签名必须与 CompositorListener 同步，坐标解释属于 wayland-core 与 window-host。
+- `nativeDragEvent` 是独立 v1 控制接口，校验版本、token/目标长度、动作及有限坐标。
+  started/ended/icon upcall 使用局部 JNI frame；图标最多 512×512 RGBA，不保存像素或文件正文。
 
 - `nativeRequestApplicationClose` 只透传稳定 WindowId 到独立控制消息；不能复用 `nativeCloseWindow` 的容器已关闭/超时升级语义。
 

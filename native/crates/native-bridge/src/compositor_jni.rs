@@ -61,6 +61,9 @@ struct JniCompositorCallbacks {
     on_ime_enable: jni::objects::JMethodID,
     on_ime_disable: jni::objects::JMethodID,
     on_clipboard_text: jni::objects::JMethodID,
+    on_drag_started: jni::objects::JMethodID,
+    on_drag_ended: jni::objects::JMethodID,
+    on_drag_icon: jni::objects::JMethodID,
 }
 
 impl JniCompositorCallbacks {}
@@ -337,6 +340,74 @@ impl CompositorCallbacks for JniCompositorCallbacks {
             }
         });
     }
+
+    fn on_drag_started(&self, drag_id: String, window_id: String, button: u32) {
+        let _ = with_env(|env| {
+            env.with_local_frame(8, |env| {
+                let drag: JObject = env.new_string(drag_id)?.into();
+                let window: JObject = env.new_string(window_id)?.into();
+                let args = [
+                    JValue::Object(&drag).as_jni(),
+                    JValue::Object(&window).as_jni(),
+                    JValue::Int(button as i32).as_jni(),
+                ];
+                unsafe {
+                    env.call_method_unchecked(
+                        &self.listener,
+                        self.on_drag_started,
+                        ReturnType::Primitive(Primitive::Void),
+                        &args,
+                    )
+                    .map(|_| ())
+                }
+            })
+        });
+    }
+
+    fn on_drag_ended(&self, drag_id: String, accepted: bool) {
+        let _ = with_env(|env| {
+            env.with_local_frame(8, |env| {
+                let drag: JObject = env.new_string(drag_id)?.into();
+                let args = [
+                    JValue::Object(&drag).as_jni(),
+                    JValue::Bool(accepted as u8).as_jni(),
+                ];
+                unsafe {
+                    env.call_method_unchecked(
+                        &self.listener,
+                        self.on_drag_ended,
+                        ReturnType::Primitive(Primitive::Void),
+                        &args,
+                    )
+                    .map(|_| ())
+                }
+            })
+        });
+    }
+
+    fn on_drag_icon(&self, drag_id: String, width: u32, height: u32, rgba: Vec<u8>) {
+        let _ = with_env(|env| {
+            env.with_local_frame(8, |env| {
+                let drag: JObject = env.new_string(drag_id)?.into();
+                let pixels: JObject = env.byte_array_from_slice(&rgba)?.into();
+                let args = [
+                    JValue::Object(&drag).as_jni(),
+                    JValue::Int(width as i32).as_jni(),
+                    JValue::Int(height as i32).as_jni(),
+                    JValue::Object(&pixels).as_jni(),
+                ];
+                unsafe {
+                    env.call_method_unchecked(
+                        &self.listener,
+                        self.on_drag_icon,
+                        ReturnType::Primitive(Primitive::Void),
+                        &args,
+                    )
+                    .map(|_| ())
+                }
+            })
+        });
+    }
 }
 // ---------------------------------------------------------------------------
 
@@ -485,6 +556,22 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_ime_enable,
         on_ime_disable,
         on_clipboard_text,
+        on_drag_started: match env.get_method_id(
+            &class,
+            "onDragStarted",
+            "(Ljava/lang/String;Ljava/lang/String;I)V",
+        ) {
+            Ok(method) => method,
+            Err(_) => return to_jstring(&mut env, &err_json(5001, "drag listener missing")),
+        },
+        on_drag_ended: match env.get_method_id(&class, "onDragEnded", "(Ljava/lang/String;Z)V") {
+            Ok(method) => method,
+            Err(_) => return to_jstring(&mut env, &err_json(5001, "drag listener missing")),
+        },
+        on_drag_icon: match env.get_method_id(&class, "onDragIcon", "(Ljava/lang/String;II[B)V") {
+            Ok(method) => method,
+            Err(_) => return to_jstring(&mut env, &err_json(5001, "drag listener missing")),
+        },
     });
 
     tracing::info!(name: "native_start_progress", step = "lock");
@@ -1078,6 +1165,53 @@ fn send_input(event: InputEvent) {
     let lock = compositor_lock().lock().unwrap();
     if let Some(compositor) = lock.as_ref() {
         compositor.send(ControlMsg::Input(event));
+    }
+}
+
+/// nativeDragEvent: v1 opaque token routing, no file body and no blocking reply.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeDragEvent(
+    mut env: JNIEnv,
+    _this: JObject,
+    version: jint,
+    drag_id: JString,
+    target: JString,
+    action: jint,
+    x: jdouble,
+    y: jdouble,
+    time_ms: jint,
+) {
+    if version != 1 || !(0..=3).contains(&action) || !x.is_finite() || !y.is_finite() {
+        return;
+    }
+    let Ok(id) = env.get_string(&drag_id) else {
+        return;
+    };
+    let drag_id: String = id.into();
+    if drag_id.len() != 36 {
+        return;
+    }
+    let target = if target.is_null() {
+        None
+    } else {
+        let Some(window) = parse_window_id(&mut env, &target) else {
+            return;
+        };
+        if window.0.len() > 128 {
+            return;
+        }
+        Some(window)
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::DragEvent {
+            drag_id,
+            target,
+            action: action as u8,
+            x,
+            y,
+            time_ms: time_ms as u32,
+        });
     }
 }
 

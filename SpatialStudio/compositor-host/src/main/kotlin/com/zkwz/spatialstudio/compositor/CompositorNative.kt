@@ -66,6 +66,8 @@ object CompositorNative {
         timeMs: Int,
     )
     external fun nativePointerFrame(windowId: String, timeMs: Int)
+    /** v1: opaque token, explicit target or leave, no clipboard/file body. Non-blocking. */
+    external fun nativeDragEvent(version: Int, dragId: String, targetWindowId: String?, action: Int, x: Double, y: Double, timeMs: Int)
     external fun nativeKey(windowId: String, scanCode: Int, pressed: Boolean, timeMs: Int)
     external fun nativeFocus(windowId: String, focused: Boolean)
 
@@ -125,6 +127,9 @@ object CompositorNative {
         fun onImeEnable(windowId: String, purpose: Int, hint: Int)
         fun onImeDisable(windowId: String)
         fun onClipboardText(text: String)
+        fun onDragStarted(dragId: String, windowId: String, button: Int)
+        fun onDragEnded(dragId: String, accepted: Boolean)
+        fun onDragIcon(dragId: String, width: Int, height: Int, rgba: ByteArray)
     }
 
     external fun nativeImePreedit(text: String, cursorBegin: Int, cursorEnd: Int)

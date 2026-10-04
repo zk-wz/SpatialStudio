@@ -335,6 +335,9 @@ pub fn run(
         last_ime_window: None,
         android_clipboard: None,
         pending_clipboard: None,
+        client_drag: None,
+        last_input_time_ms: 0,
+        pressed_pointer_buttons: std::collections::HashSet::new(),
         fatal: None,
     };
 
@@ -468,6 +471,14 @@ pub fn run(
                 launch_id,
             } => state.handle_set_launch_id(window_id, launch_id),
             ControlMsg::Input(event) => state.handle_input(event),
+            ControlMsg::DragEvent {
+                drag_id,
+                target,
+                action,
+                x,
+                y,
+                time_ms,
+            } => state.handle_drag_event(drag_id, target, action, x, y, time_ms),
             ControlMsg::Focus { window_id, focused } => state.handle_focus(window_id, focused),
             ControlMsg::Visibility { window_id, level } => {
                 state.handle_visibility(window_id, level)

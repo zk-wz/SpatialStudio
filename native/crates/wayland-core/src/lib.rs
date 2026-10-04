@@ -13,6 +13,7 @@ mod callbacks;
 mod close;
 mod config;
 mod control;
+mod dnd;
 mod handlers;
 mod input;
 mod metadata_updates;

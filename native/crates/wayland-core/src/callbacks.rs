@@ -64,4 +64,8 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// Guest clipboard offer (text only, never log the body on the Kotlin side
     /// beyond MIME/byte counts). Empty string is a valid clear.
     fn on_clipboard_text(&self, text: String);
+    fn on_drag_started(&self, drag_id: String, window_id: String, button: u32);
+    fn on_drag_ended(&self, drag_id: String, accepted: bool);
+    /// Bounded premultiplied RGBA icon, never logged or persisted.
+    fn on_drag_icon(&self, drag_id: String, width: u32, height: u32, rgba: Vec<u8>);
 }

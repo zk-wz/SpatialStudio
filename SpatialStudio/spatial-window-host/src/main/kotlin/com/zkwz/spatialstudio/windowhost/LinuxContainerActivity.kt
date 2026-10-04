@@ -43,6 +43,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private var lastReportedSpatialState: SpatialFocusState? = null
     private var imeView: LinuxImeView? = null
     private lateinit var surfaceView: SurfaceView
+    private var guestDragEndpoint: LinuxGuestDrag? = null
     private val pressedKeys = linkedSetOf<Int>()
     private val pressedPointerButtons = linkedSetOf<Int>()
     private var touchLeftPressed = false
@@ -237,6 +238,10 @@ class LinuxContainerActivity : ComponentActivity() {
             setMargins(transparentEdgePx, transparentEdgePx, transparentEdgePx, transparentEdgePx)
         })
         setContentView(root)
+        guestDragEndpoint = LinuxGuestDrag(id, root, surfaceView, {
+            (lastSurfaceWidth.takeIf { it > 0 } ?: surfaceView.width) to
+                (lastSurfaceHeight.takeIf { it > 0 } ?: surfaceView.height)
+        }, ::sink).also { windowHost(this).registerLinuxDragEndpoint(id, it) }
     }
 
     /**
@@ -812,6 +817,11 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        guestDragEndpoint?.let { endpoint ->
+            endpoint.detach()
+            windowId?.let { windowHost(this).unregisterLinuxDragEndpoint(it, endpoint) }
+        }
+        guestDragEndpoint = null
         // notify the close BEFORE super: SurfaceView.surfaceDestroyed fires
         // inside super.onDestroy(), and the compositor needs the CloseWindow
         // message before the SurfaceGone one to converge its state machine

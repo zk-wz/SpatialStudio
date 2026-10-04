@@ -18,6 +18,9 @@
 
 ## Gate 状态
 
+通用跨空间拖放已接入；鼠标系统前置实验、主机验证与未证明项见
+[Phase 6](device-validation-phase6.md#跨空间拖放系统前置与实现边界)；真实Linux应用数据消费仍待验。
+
 |Gate|已验证|未证明/限制|
 |---|---|---|
 |G0|独立 PRoot + Arch glibc|当前 ARM 全部异常恢复矩阵|

@@ -250,6 +250,9 @@ pub struct CoreState {
     pub(crate) last_ime_window: Option<WindowId>,
     pub(crate) android_clipboard: Option<String>,
     pub(crate) pending_clipboard: Option<PendingClipboard>,
+    pub(crate) client_drag: Option<crate::dnd::ClientDrag>,
+    pub(crate) last_input_time_ms: u32,
+    pub(crate) pressed_pointer_buttons: std::collections::HashSet<u32>,
     pub fatal: Option<(i32, String)>,
 }
 
@@ -572,7 +575,7 @@ impl CoreState {
         true
     }
 
-    fn next_serial(&mut self) -> Serial {
+    pub(crate) fn next_serial(&mut self) -> Serial {
         self.serial = self.serial.wrapping_add(1);
         Serial::from(self.serial)
     }
@@ -749,6 +752,13 @@ impl CoreState {
         info!(name: "seat_focus", window_id = window_id.0, focused = true);
     }
     pub(crate) fn handle_input(&mut self, event: InputEvent) {
+        self.last_input_time_ms = match &event {
+            InputEvent::PointerMotion { time_ms, .. }
+            | InputEvent::PointerButton { time_ms, .. }
+            | InputEvent::PointerAxis { time_ms, .. }
+            | InputEvent::PointerFrame { time_ms, .. }
+            | InputEvent::Key { time_ms, .. } => *time_ms,
+        };
         // 1Hz-aggregated receipt (native JSONL layer rate-limits by event
         // name); type + count only, never key codes or content
         let kind = match &event {
@@ -820,6 +830,17 @@ impl CoreState {
                 pressed,
                 time_ms,
             } => {
+                // Android hands pointer capture to its drag layer with CANCEL,
+                // and focus cleanup can arrive through either Activity. Only
+                // the versioned drag channel may finish an active DnD grab.
+                if self.client_drag.is_some() {
+                    return;
+                }
+                if pressed {
+                    self.pressed_pointer_buttons.insert(button);
+                } else {
+                    self.pressed_pointer_buttons.remove(&button);
+                }
                 let grabbed_before = pointer.is_grabbed();
                 // Match Smithay's anvil/smallvil click-to-focus ordering:
                 // keyboard.enter must precede the activating pointer.button.
@@ -1509,6 +1530,7 @@ impl CoreState {
     /// Buffer ownership moves to the close ticket/drain: the last frame's
     /// fence and the current buffer are released together, exactly once.
     pub(crate) fn finish_closed(&mut self, window_id: &WindowId, by: CloseInitiator) {
+        self.cancel_drag_for_window(window_id);
         let was_embedded = self.is_embedded(window_id);
         let root_id = self.root_window_id(window_id);
         info!(
@@ -2044,6 +2066,7 @@ impl CoreState {
     }
     /// Pacing timer: close-ticket sweep + frame callback permissions + key repeat.
     pub(crate) fn drive_timer(&mut self, tick: Instant) {
+        self.drive_drag();
         self.current_callback_tick = Some(tick);
         for window in self.metadata_updates.due(tick) {
             self.publish_window_metadata(&window);

@@ -31,6 +31,7 @@ class SpatialWindowHost(
 ) {
     private val mediaControls = java.util.concurrent.ConcurrentHashMap<WindowId, MediaWindowEndpoint>()
     private val linuxSurfaces = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<SurfaceView>>()
+    private val linuxDragEndpoints = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<LinuxDragEndpoint>>()
     @Volatile
     private var spatialDensity = 2.0f
 
@@ -143,6 +144,28 @@ class SpatialWindowHost(
 
     internal fun registerLinuxSurface(windowId: WindowId, surfaceView: SurfaceView) {
         linuxSurfaces[windowId] = WeakReference(surfaceView)
+    }
+
+    internal fun registerLinuxDragEndpoint(windowId: WindowId, endpoint: LinuxDragEndpoint) {
+        linuxDragEndpoints[windowId] = WeakReference(endpoint)
+    }
+
+    internal fun unregisterLinuxDragEndpoint(windowId: WindowId, endpoint: LinuxDragEndpoint) {
+        linuxDragEndpoints.computeIfPresent(windowId) { _, reference ->
+            if (reference.get() === endpoint) null else reference
+        }
+    }
+
+    /** Called on the same main queue as all other window callbacks. */
+    fun startGuestDrag(request: GuestDragRequest): Boolean =
+        linuxDragEndpoints[WindowId(request.sourceWindowId)]?.get()?.startGuestDrag(request) == true
+
+    fun updateGuestDragIcon(request: GuestDragRequest, width: Int, height: Int, rgba: ByteArray) {
+        linuxDragEndpoints[WindowId(request.sourceWindowId)]?.get()?.updateGuestDragIcon(request.dragId, width, height, rgba)
+    }
+
+    fun endGuestDrag(request: GuestDragRequest) {
+        linuxDragEndpoints[WindowId(request.sourceWindowId)]?.get()?.endGuestDrag(request.dragId)
     }
 
     internal fun unregisterLinuxSurface(windowId: WindowId, surfaceView: SurfaceView) {

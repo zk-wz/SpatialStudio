@@ -53,6 +53,15 @@ pub enum ControlMsg {
     },
     /// Input event from the Android pipeline.
     Input(InputEvent),
+    /// Version 1 in-app Host DnD routing; MIME negotiation/data remain in Wayland.
+    DragEvent {
+        drag_id: String,
+        target: Option<WindowId>,
+        action: u8,
+        x: f64,
+        y: f64,
+        time_ms: u32,
+    },
     /// Launch registry association resolved by the host (peer pid lookup).
     SetLaunchId {
         window_id: WindowId,

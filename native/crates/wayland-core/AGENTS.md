@@ -87,9 +87,13 @@
 - **剪贴板（Phase 6）**：`SelectionHandler` 文本双向。Android→Wayland 走
   `ClipboardSet` + `set_data_device_selection`；Wayland→Android 对
   `text/plain` 开非阻塞 pipe 读，EOF 后 `on_clipboard_text`（上限 256 KiB）。
-- **客户端 DnD 诊断**：`ClientDndGrabHandler::started/dropped` 只记录是否有
-  source/icon/target 及 drop validation，不记录内容。回调是 Smithay 状态机的通知面，
-  不得在这里自行结束 grab、伪造 drop 或据此修改 pointer release 顺序。
+- **客户端 DnD 桥接**：`ClientDndGrabHandler::started` 在 Smithay 安装 grab 前取得已验证
+  的源窗口/按钮，产生 token；`dropped` 在 pointer 锁内只清理会话与发结果 upcall，
+  不得调用 pointer 查询/结束 grab。Host v1 motion 复用正常 surface-tree hit-test，
+  drop/cancel 按当前目标释放全部 seat 按钮，不能重新定向回原 press owner。
+  MIME/action、data offer、FD 传输及 finish 保持 Smithay 标准协议；不记录 URI/文件内容。
+  未获 Host ACK 两秒、源/目标关闭或资源消失必须取消。拖放图标只支持有界 wl_shm
+  ARGB/XRGB 快照并持续发送 frame callback；其它格式用 Host 通用图标，不影响协议。
 - **viewporter / xdg-output（Phase 6 真机）**：`ViewporterState` +
   `OutputManagerState::new_with_xdg_output`。`Output::change_current_state`
   必须带 1920×1080 current mode（scale 1），否则 xdg-output 逻辑尺寸为 0×0。

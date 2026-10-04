@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.compositor
 
+import com.zkwz.spatialstudio.windowhost.GuestDragAction
+import com.zkwz.spatialstudio.windowhost.GuestDragRequest
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
@@ -79,6 +81,7 @@ class CompositorHost(
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
     private val focusedWindows = ConcurrentHashMap.newKeySet<String>()
     private val pointerButtons = PointerButtonOwnership()
+    private val guestDrag = GuestDragState()
     private var audioSink: AudioSink? = null
     private val listener = object : CompositorNative.CompositorListener {
         override fun onWindowRequest(
@@ -218,6 +221,8 @@ class CompositorHost(
 
         override fun onFatal(errorCode: Int, detail: String) {
             mainHandler.post {
+                guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
+                pointerButtons.clear()
                 _state.value = CompositorState.Failed(errorCode, detail)
                 StructuredLog.event(
                     LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.COMPOSITOR_FATAL,
@@ -247,6 +252,46 @@ class CompositorHost(
                         "bytes" to text.length.toString(),
                     ),
                 )
+            }
+        }
+
+        override fun onDragStarted(dragId: String, windowId: String, button: Int) {
+            val request = GuestDragRequest(dragId, windowId, button)
+            // Claim the lease on receipt, before the posted UI task: queued
+            // focus/CANCEL events must not erase the original press owner.
+            if (!guestDrag.begin(request)) {
+                sendGuestDragEvent(dragId, null, GuestDragAction.CANCEL, 0f, 0f, android.os.SystemClock.uptimeMillis())
+                return
+            }
+            mainHandler.post {
+                if (guestDrag.current() != request) return@post
+                val sourceButtonOwned = pointerButtons.owns(windowId, button)
+                val accepted = sourceButtonOwned && windowHost.startGuestDrag(request)
+                StructuredLog.event(LogLevel.INFO, Component.NATIVE_BRIDGE, "guest_drag_host_start", windowId = windowId,
+                    fields = mapOf("dragId" to dragId, "accepted" to accepted.toString(),
+                        "sourceButtonOwned" to sourceButtonOwned.toString(), "version" to "1"))
+                onGuestDragEvent(dragId, null,
+                    if (accepted) GuestDragAction.STARTED else GuestDragAction.CANCEL,
+                    0f, 0f, android.os.SystemClock.uptimeMillis())
+            }
+        }
+
+        override fun onDragEnded(dragId: String, accepted: Boolean) {
+            mainHandler.post {
+                val request = guestDrag.finish(dragId) ?: return@post
+                // Native already ended the grab and released the held buttons.
+                pointerButtons.clear()
+                windowHost.endGuestDrag(request)
+                StructuredLog.event(LogLevel.INFO, Component.NATIVE_BRIDGE, "guest_drag_finished", windowId = request.sourceWindowId,
+                    fields = mapOf("dragId" to dragId, "accepted" to accepted.toString(), "version" to "1"))
+            }
+        }
+
+        override fun onDragIcon(dragId: String, width: Int, height: Int, rgba: ByteArray) {
+            if (width !in 1..512 || height !in 1..512 || rgba.size != width * height * 4) return
+            mainHandler.post {
+                val request = guestDrag.current()?.takeIf { it.dragId == dragId } ?: return@post
+                windowHost.updateGuestDragIcon(request, width, height, rgba)
             }
         }
     }
@@ -355,6 +400,7 @@ class CompositorHost(
                         surfaceHandles.clear()
                         pendingClientResizes.clear()
                         pointerButtons.clear()
+                        guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                         _state.value = CompositorState.Stopped
                         started.set(false)
                     }
@@ -381,6 +427,7 @@ class CompositorHost(
                 surfaceHandles.clear()
                 pendingClientResizes.clear()
                 pointerButtons.clear()
+                guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                 _state.value = CompositorState.Stopped
                 started.set(false)
             }
@@ -447,6 +494,7 @@ class CompositorHost(
     }
 
     override fun onSurfaceGone(windowId: WindowId) {
+        if (guestDrag.usesWindow(windowId.raw)) cancelGuestDrag()
         val handle = surfaceHandles.remove(windowId.raw) ?: return
         CompositorNative.nativeSurfaceGone(windowId.raw, handle)
     }
@@ -457,15 +505,18 @@ class CompositorHost(
     }
 
     override fun onWindowContainerClosed(windowId: WindowId) {
+        if (guestDrag.usesWindow(windowId.raw)) cancelGuestDrag()
         releasePointerButtons(windowId.raw, android.os.SystemClock.uptimeMillis())
         CompositorNative.nativeCloseWindow(windowId.raw)
     }
 
     override fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long) {
+        if (guestDrag.current() != null) return
         CompositorNative.nativePointerMotion(windowId.raw, x.toDouble(), y.toDouble(), timeMs.toInt())
     }
 
     override fun onPointerButton(windowId: WindowId, button: Int, pressed: Boolean, timeMs: Long) {
+        if (guestDrag.current() != null) return
         val transitions = pointerButtons.route(windowId.raw, button, pressed)
         StructuredLog.event(
             LogLevel.DEBUG,
@@ -531,6 +582,7 @@ class CompositorHost(
     }
 
     private fun releasePointerButtons(windowId: String, timeMs: Long) {
+        if (guestDrag.protectsButtons(windowId)) return
         val releases = pointerButtons.releaseWindow(windowId)
         releases.forEach {
             CompositorNative.nativePointerButton(it.windowId, it.button, false, timeMs.toInt())
@@ -543,6 +595,29 @@ class CompositorHost(
     override fun onVisibility(windowId: WindowId, level: Int) {
         windowHost.registry.updateVisibility(windowId, level)
         CompositorNative.nativeSetWindowVisibility(windowId.raw, level)
+    }
+
+    override fun acceptsGuestDrag(dragId: String): Boolean = guestDrag.matches(dragId)
+
+    override fun onGuestDragEvent(dragId: String, target: WindowId?, action: GuestDragAction, x: Float, y: Float, timeMs: Long) {
+        if (!x.isFinite() || !y.isFinite()) return
+        if (action == GuestDragAction.MOTION || action == GuestDragAction.DROP) {
+            guestDrag.setTarget(dragId, target?.raw)
+        }
+        if (action == GuestDragAction.DROP || action == GuestDragAction.CANCEL) {
+            if (!guestDrag.claimTerminal(dragId)) return
+        } else if (!guestDrag.matches(dragId)) return
+        sendGuestDragEvent(dragId, target, action, x, y, timeMs)
+    }
+
+    private fun sendGuestDragEvent(dragId: String, target: WindowId?, action: GuestDragAction, x: Float, y: Float, timeMs: Long) {
+        CompositorNative.nativeDragEvent(1, dragId, target?.raw, action.wireValue, x.toDouble(), y.toDouble(), timeMs.toInt())
+    }
+
+    private fun cancelGuestDrag() {
+        guestDrag.current()?.let { request ->
+            onGuestDragEvent(request.dragId, null, GuestDragAction.CANCEL, 0f, 0f, android.os.SystemClock.uptimeMillis())
+        }
     }
 
     override fun attachIme(windowId: WindowId, target: LinuxImeTarget) {
