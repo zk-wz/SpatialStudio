@@ -113,3 +113,4 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 - Debug 本地来源由 validated TOML 生成 assets，仅放行回环 HTTP；Release 不含测试来源/候选安装。StoreController 把签名目录转换为纯目录模型，下载与事务由 Application scope 持有；卸载不依赖服务在线，运行中应用先关闭窗口。Debug Provider 的 app_center_* 仅驱动这些实际入口，不另写测试包事务。
 
 - Debug直链测试的CA/XML资源由公开本地证书生成，只信任回环域；Release不合并该资源或testing配置。安装包从签名artifact HTTPS链接直接下载，目录服务不代理。
+- Debug app_center_* 可显式选择 Mousepad/Chromium，仍调用实际 StoreController；候选的分类/许可证来自本地策略，Chromium 必须显示 PRoot 沙箱禁用限制。

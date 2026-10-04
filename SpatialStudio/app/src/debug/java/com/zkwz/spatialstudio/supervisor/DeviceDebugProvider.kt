@@ -32,6 +32,8 @@ class DeviceDebugProvider : ContentProvider() {
         result.delete()
         when (method) {
             "app_center_refresh", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open" -> {
+                val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
+                require(appId in setOf("org.xfce.mousepad", "chromium"))
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 graph.appScope.launch(Dispatchers.IO) {
                     val body = JSONObject().put("schemaVersion",1).put("operation",method).put("requestId",requestId)
@@ -40,17 +42,17 @@ class DeviceDebugProvider : ContentProvider() {
                         when (method) {
                             "app_center_refresh" -> controller.refreshCatalogNow()
                             "app_center_plan_install" -> {
-                                val item = graph.catalog.store.value.discover.single { it.appId == "org.xfce.mousepad" }
+                                val item = graph.catalog.store.value.discover.single { it.appId == appId }
                                 controller.requestInstall(item)
                                 withTimeout(1_200_000) { controller.tx.first { it.phase != "Planning" && it.phase != "Resolving" } }
                             }
                             "app_center_plan_remove" -> {
-                                val item = graph.catalog.store.value.installed.single { it.appId == "org.xfce.mousepad" }
+                                val item = graph.catalog.store.value.installed.single { it.appId == appId }
                                 controller.requestRemove(item)
                                 withTimeout(180_000) { controller.tx.first { it.phase != "Planning" && it.phase != "Resolving" } }
                             }
                             "app_center_open" -> {
-                                val item = graph.catalog.store.value.installed.single { it.appId == "org.xfce.mousepad" }
+                                val item = graph.catalog.store.value.installed.single { it.appId == appId }
                                 val outcome = withTimeout(1_200_000) { controller.open(item).await() }
                                 body.put("launchResult",when(outcome) {
                                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Rejected -> "Rejected:${outcome.reason}"
@@ -70,6 +72,8 @@ class DeviceDebugProvider : ContentProvider() {
                             .put("catalogError",catalog.catalogError).put("discoverCount",catalog.discover.size)
                             .put("installedCount",catalog.installed.size)
                             .put("mousepadInstalled",catalog.installed.any { it.appId == "org.xfce.mousepad" })
+                            .put("appId",appId).put("appInstalled",catalog.installed.any { it.appId == appId })
+                            .put("chromiumInstalled",catalog.installed.any { it.appId == "chromium" })
                             .put("terminalInstalled",catalog.installed.any { it.appId == "com.zkwz.spatialstudio.terminal" && it.installed && it.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN })
                             .put("terminalInstallable",catalog.discover.any { it.appId == "com.zkwz.spatialstudio.terminal" && it.installable })
                         state.plan?.let { plan -> body.put("adds",plan.adds.size).put("upgrades",plan.upgrades.size)

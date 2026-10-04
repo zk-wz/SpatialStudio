@@ -5,6 +5,11 @@ root=/work/tmp/appcenter-first/solve-root
 cache=/work/downloads/appcenter/input
 config=/work/tmp/appcenter-first/pacman.conf
 [[ -f "$root/var/lib/pacman/local/ALPM_DB_VERSION" && -f "$config" ]]
+targets=(mousepad vulkan-icd-loader vulkan-tools libdrm libglvnd libxml2 zstd systemd-libs)
+if [[ $# -gt 0 ]]; then
+    [[ $# -eq 1 && "$1" == chromium ]] || { echo "不支持的候选" >&2; exit 64; }
+    targets+=(chromium)
+fi
 mkdir -p "$cache"
-pacman --config "$config" --root "$root" --dbpath "$root/var/lib/pacman" --cachedir "$cache" --noconfirm -Syyuw --needed mousepad vulkan-icd-loader vulkan-tools libdrm libglvnd libxml2 zstd systemd-libs
-pacman --config "$config" --root "$root" --dbpath "$root/var/lib/pacman" --cachedir "$cache" -Sup --print-format '%r|%n|%v|%f' mousepad vulkan-icd-loader vulkan-tools libdrm libglvnd libxml2 zstd systemd-libs > /work/tmp/appcenter-first/solution.txt
+pacman --config "$config" --root "$root" --dbpath "$root/var/lib/pacman" --cachedir "$cache" --noconfirm -Syyuw --needed "${targets[@]}"
+pacman --config "$config" --root "$root" --dbpath "$root/var/lib/pacman" --cachedir "$cache" -Sup --print-format '%r|%n|%v|%f' "${targets[@]}" > /work/tmp/appcenter-first/solution.txt

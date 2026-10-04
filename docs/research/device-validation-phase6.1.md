@@ -10,7 +10,9 @@
 具体包/version/profile/runtime 受签名目录约束，详见
 [应用中心验证](appcenter-direct-links-validation-20261004.md)。
 
-Mousepad 0.7.0-1 的安装、实际包 DB 列举、离线卸载与缓存重装已通过。
+Mousepad 0.7.0-1 / Chromium 153.0.8010.36-1的安装、实际包DB列举、离线卸载与缓存重装已通过。
+Chromium基础网页与正常关闭有PixelCopy/窗口证据；实际L0/GPU初始化错误，仍为候选，
+失败、排查、未证明和复现命令见上述应用中心验证。
 目录进程只传元数据，Host 直接 HTTPS 下载 ZIP、有界展开为固定 file 仓库，libalpm 完整
 升级加目标安装同一事务。终端内置、不可商店安装或卸载；来源不可用时不回退镜像。
 

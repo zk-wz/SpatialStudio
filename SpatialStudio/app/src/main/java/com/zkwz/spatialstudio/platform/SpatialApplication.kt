@@ -155,14 +155,18 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 userConfigFile = { File(filesDir, "catalog-user.json") },
                 projectListing = {
                     val components = projectRepository?.applications.orEmpty().map { app ->
+                        val browser = app.launchProfileId == "chromium-wayland-v1"
                         com.zkwz.spatialstudio.catalog.StoreComponent(
                             componentId = app.appId, origin = "spatial-testing", metadataVersion = "1", type = "desktop-application",
                             names = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to app.name)),
-                            summaries = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to "测试候选 · ${app.version} · 等待手动验证")),
+                            summaries = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to
+                                "测试候选 · ${app.version} · 等待手动验证" + if (browser) " · PRoot 下禁用浏览器沙箱" else "")),
                             descriptionHtml = com.zkwz.spatialstudio.catalog.LocalizedText.EMPTY,
-                            categories = listOf("Utility","TextEditor"), keywordsByLang = emptyMap(), iconRefs = emptyList(),
+                            categories = if (browser) listOf("Network", "WebBrowser") else listOf("Utility","TextEditor"),
+                            keywordsByLang = emptyMap(), iconRefs = emptyList(),
                             packageNames = setOf(app.packageName), launchableDesktopIds = setOf(app.desktopId),
-                            homepage = "https://docs.xfce.org/apps/mousepad/start", license = "GPL-2.0-or-later",
+                            homepage = if (browser) "https://www.chromium.org/Home" else "https://docs.xfce.org/apps/mousepad/start",
+                            license = if (browser) "BSD-3-Clause" else "GPL-2.0-or-later",
                         )
                     }
                     com.zkwz.spatialstudio.catalog.ProjectListing(components,

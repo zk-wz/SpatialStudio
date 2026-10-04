@@ -55,3 +55,4 @@ AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或
 - schema v2的artifact是独立HTTPS直链/ZIP/size/SHA；客户端直接下载，拒绝目录origin作为包宿主。最多5次HTTPS重定向，不转发认证信息、不降级HTTP。
 - ZIP先验完整SHA，再按已签名文件表有界解包；拒绝未知/重复/目录/穿越成员，逐文件复核size/SHA，完成后才交libalpm固定file仓库。
 - 本地开发证书只通过Debug回环域网络配置提供；禁止TrustAll、hostname bypass或Release继承测试信任。
+- testing 只接受 APK 固定的 Mousepad 0.7.0-1 / Chromium 153.0.8010.36-1 身份、desktop/profile；最多两款且不得重复。服务不能下发启动参数或为新版授予兼容。

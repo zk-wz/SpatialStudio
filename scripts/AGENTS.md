@@ -196,7 +196,7 @@
   仅在项目 tmp 操作，不执行包事务。纳入 build-linux.sh；不替代 ARM PRoot Gate。
   --with-host-proot 额外通过项目已有宿主 PRoot 复验，同样不代表 ARM ptrace 环境。
 
-- `appcenter_device_gate.py` 仅 Debug 真机（拒绝 emulator-*），通过 DUMP 保护的 Provider 驱动实际 StoreController；覆盖签名目录、列表、离线卸载、缓存重装和内置终端，保留 Mousepad 给用户手测。`--mode open` 只请求现有统一启动；Command/TimedOut不等同实际窗口或像素通过。来源反向端口由 AppCenterServer/scripts/device.py 从 validated TOML 建立；不复制设备序列号到源码。
+- `appcenter_device_gate.py` 仅 Debug 真机（拒绝 emulator-*），通过 DUMP 保护的 Provider 驱动实际 StoreController；覆盖签名目录、列表、离线卸载、缓存重装、另一候选保留和内置终端，保留选定候选给用户手测。`--mode open` 只请求现有统一启动；Command/TimedOut不等同实际窗口或像素通过。来源反向端口由 AppCenterServer/scripts/device.py 从 validated TOML 建立；不复制设备序列号到源码。
 
 
-- `appcenter_device_gate.py --mode install|cycle|open`：只接受配置中的 Debug 真机。install 保留已安装候选；cycle 验证离线卸载/缓存重装；open 只证明启动准备，不证明实际窗口或头显。
+- `appcenter_device_gate.py --app mousepad|chromium --mode install|cycle|open`：只接受配置中的 Debug 真机。install 保留已安装候选；cycle 验证离线卸载/缓存重装；open 只证明启动准备，不证明实际窗口或头显。

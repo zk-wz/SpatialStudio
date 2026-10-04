@@ -14,7 +14,7 @@
 |[Phase 6](device-validation-phase6.md)|离线终端、窗口集成、输入、音频与媒体|
 |[Phase 6.1](device-validation-phase6.1.md)|固定来源、已安装目录和 PackageService v5|
 |[Phase 6.2](device-validation-phase6.2.md)|维护使用权、会话 v7 供给保护和恢复|
-|[应用中心](appcenter-direct-links-validation-20261004.md)|签名 HTTPS 直链、本地分离服务与 Mousepad 安装管理|
+|[应用中心](appcenter-direct-links-validation-20261004.md)|签名 HTTPS 直链、本地分离服务与Mousepad/Chromium安装管理、Chromium L0限制|
 
 ## Gate 状态
 
@@ -27,7 +27,7 @@
 |G4|L2 跨驱动导入受阻|不能宣称零拷贝|
 |G5|Debug 多窗口基线|保存取消、性能、长稳、Release|
 |G6|未完成|可选 XWayland 不阻断 Wayland MVP|
-|应用中心|OS 6.2 Debug 直链安装/列举/离线卸载/缓存重装，7002/7003、基础 smoke|候选编辑保存、GitCode、stable、故障恢复、Release|
+|应用中心|OS 6.2 Debug直链安装/列举/离线卸载/缓存重装，Chromium基础网页/正常关闭、基础smoke|Chromium L0/GPU失败、完整应用功能、GitCode、stable、故障恢复、Release|
 
 规划及完整任务状态在 [路线图](../progress/roadmap.md) 与阶段 TODO。
 Release 操作命令与数据影响见 [应用中心验证](appcenter-direct-links-validation-20261004.md)。

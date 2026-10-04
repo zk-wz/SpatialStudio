@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建首款 testing 集合；使用真实基线 DB 和 pacman 完整升级求解，不安装软件。"""
+"""构建 Mousepad/可选 Chromium testing 集合；使用真实基线 DB 和 pacman 完整升级求解，不安装软件。"""
 import argparse
 import hashlib
 import json
@@ -34,6 +34,7 @@ def main():
     parser.add_argument('--baseline', required=True, help='实际受支持基线的 pacman local tar')
     parser.add_argument('--signing-key', required=True, help='仓库内被忽略的目录签名私钥')
     parser.add_argument('--gnupg-home', required=True, help='仓库内被忽略的 OpenPGP 签名目录')
+    parser.add_argument('--with-chromium', action='store_true', help='加入 Chromium 153.0.8010.36-1 测试候选')
     args = parser.parse_args()
     config = load_config()
     cfg = config.data['appcenter']
@@ -45,7 +46,11 @@ def main():
     # 私钥只读取，不复制进发布目录或 APK。
     if key.stat().st_mode & 0o077:
         raise ValueError('目录私钥权限必须为 0600')
-    solve = ROOT / 'tmp/appcenter-first/solve-root/var/lib/pacman/local'
+    solve_root = ROOT / 'tmp/appcenter-first/solve-root'
+    solve = solve_root / 'var/lib/pacman/local'
+    # 每次从固定基线重新求解，不能混入上轮 local/sync 状态。
+    if solve_root.exists():
+        shutil.rmtree(solve_root)
     solve.mkdir(parents=True, exist_ok=True)
     with tarfile.open(baseline) as archive:
         for member in archive:
@@ -65,10 +70,12 @@ def main():
     if not (solve / 'ALPM_DB_VERSION').is_file(): raise ValueError('无实际 pacman 数据库版本')
     work = ROOT / 'tmp/appcenter-first'
     (work / 'pacman.conf').write_text('[options]\nArchitecture = aarch64\nSigLevel = Required DatabaseOptional\nDisableSandbox\nDisableDownloadTimeout\n' + ''.join(f'[{name}]\nServer = https://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo\n' for name in ('core','extra','alarm')))
-    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'], check=True)
+    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'] + (['chromium'] if args.with_chromium else []), check=True)
     rows = [line.split('|') for line in (work / 'solution.txt').read_text().splitlines() if line.count('|') == 3]
     if not rows or not any(row[1:3] == ['mousepad', '0.7.0-1'] for row in rows):
         raise ValueError('首款 profile 仅支持 Mousepad 0.7.0-1')
+    if args.with_chromium and not any(row[1:3] == ['chromium', '153.0.8010.36-1'] for row in rows):
+        raise ValueError('Chromium profile 仅支持 153.0.8010.36-1；新版须重新审核')
     staging = base / 'staging' / cfg['release_id']
     if staging.exists(): raise ValueError('staging 已存在，先核查旧构建')
     repo = staging / 'repo'
@@ -139,6 +146,8 @@ def main():
     overlay = json.loads((ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
     if rootfs['assetSha256'] != overlay['rootfsAssetSha256']: raise ValueError('APK base/overlay 不匹配')
     catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=cfg['release_id'], runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=[dict(appId='org.xfce.mousepad', desktopId='org.xfce.mousepad.desktop', name='Mousepad 文本编辑器', packageName='mousepad', version='0.7.0-1', launchProfileId='mousepad-wayland-v1', validationStatus='candidate')], files=files, packages=packages)
+    if args.with_chromium:
+        catalog['apps'].append(dict(appId='chromium', desktopId='chromium.desktop', name='Chromium 浏览器', packageName='chromium', version='153.0.8010.36-1', launchProfileId='chromium-wayland-v1', validationStatus='candidate'))
     body = staging / 'catalog.json'
     body.write_bytes(json.dumps(catalog, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
     subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(staging/'catalog.sig'), str(body)], check=True)

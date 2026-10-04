@@ -65,6 +65,32 @@ class ProjectRepositoryTest {
     }
     private fun hash(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+    @Test fun twoCandidatesRemainLocalAndUnknownContractsFailClosed() = withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val browser = JSONObject().put("appId", "chromium").put("desktopId", "chromium.desktop")
+                .put("name", "Chromium").put("packageName", "chromium").put("version", "153.0.8010.36-1")
+                .put("launchProfileId", "chromium-wayland-v1").put("validationStatus", "candidate")
+            val repo = server.repo()
+            server.json.getJSONArray("apps").put(browser); server.update()
+            assertTrue(repo.refresh())
+            assertEquals(setOf("org.xfce.mousepad", "chromium"), repo.applications.map { it.appId }.toSet())
+            for ((field, value) in listOf("version" to "154.0-1", "launchProfileId" to "remote-v1",
+                "desktopId" to "other.desktop", "packageName" to "other", "validationStatus" to "verified")) {
+                val old = browser.getString(field)
+                browser.put(field, value); server.update()
+                assertFalse(repo.refresh()); assertTrue(repo.applications.isEmpty())
+                browser.put(field, old)
+            }
+            browser.put("argv", JSONArray().put("sh")); server.update()
+            assertFalse(repo.refresh()); browser.remove("argv")
+            server.json.put("apps", JSONArray().put(browser).put(browser)); server.update()
+            assertFalse(repo.refresh())
+            browser.put("appId", "unknown")
+            server.json.put("apps", JSONArray().put(browser)); server.update()
+            assertFalse(repo.refresh())
+        }
+    }
+
     /** Two actual ports and a generated CA; production TLS verification remains enabled. */
     private inner class Fixture(val dir: File): java.io.Closeable {
         val metadata = ServerSocket(0,16,java.net.InetAddress.getByName("127.0.0.1"))

@@ -2,7 +2,7 @@
 
 目录服务只发链接；安装包在 `downloads/appcenter/packages/`，由独立Python HTTPS进程
 读取。原始已验签快照在 `downloads/appcenter/snapshots/`，不属于目录服务数据目录。
-当前使用schema v2，release `mousepad-links-20261004`，Mousepad 0.7.0-1仍为candidate。
+当前使用schema v2，release `chromium-mousepad-links-20261004`，Chromium 153.0.8010.36-1 和 Mousepad 0.7.0-1均为candidate。
 
 ## 配置和启动
 
@@ -30,11 +30,11 @@ python3 AppCenterServer/scripts/service.py start --role catalog
 
 ## 构建/发布
 
-使用 141 包已验签输入快照，构建完整依赖ZIP并签署新的直链目录：
+已有快照可封装为直链目录（必须在TOML选择尚未使用的新release ID）：
 
 ```bash
 python3 AppCenterServer/scripts/publish-links.py \
-  --from-release downloads/appcenter/snapshots/releases/mousepad-20261004 \
+  --from-release downloads/appcenter/snapshots/releases/chromium-mousepad-links-20261004 \
   --signing-key tmp/appcenter-first/private/catalog-private.pem
 ```
 
@@ -42,20 +42,33 @@ python3 AppCenterServer/scripts/publish-links.py \
 给发布工具传 `--download-url 'https://实际公开附件直链'`。URL被签名，不在客户端写死GitCode
 路径或密钥。不提供用户真实GitCodeURL时继续用本地HTTPS，不猜测公开链接能否匿名访问。
 
-从真实包基线重新求解仍使用build-mousepad.py（baseline/签名私钥/OpenPGP目录都在
-仓库忽略路径）；它先验证官方包/DB，再调用相同ZIP/直链发布逻辑。原包不需要从源码重编。
+从真实包基线重新求解使用build-mousepad.py；默认只提供Mousepad，显式加Chromium：
+
+```bash
+python3 AppCenterServer/scripts/build-mousepad.py --with-chromium \
+  --baseline tmp/appcenter-first/device-pacman-local.tar \
+  --signing-key tmp/appcenter-first/private/catalog-private.pem \
+  --gnupg-home tmp/appcenter-first/private/gnupg
+```
+
+输入基线/签名目录在项目忽略路径。工具每次清理独立solve-root，从固定基线求完整升级，
+验证官方ARM包和实际DB后签署目录；原包无需从源码重编。固定浏览器版本漂移时停止，
+不能自动给新版授予profile。已发布版本不可覆盖；现有测试直接启动服务即可。
 发布工具需要本地构建存储，目录服务部署只需要catalog.json/catalog.sig和公开目录公钥。
 
 ## 下载与安装
 
-当前目录约78KiB，ZIP为506616167字节（约483MiB），含完整升级/共享依赖/141包，
-不是Mousepad本体大小。服务返回artifact.url/size/hash，客户端直连该HTTPS URL，支持
+当前目录84045字节，ZIP为636371384字节（约607MiB），含完整升级/共享依赖/151包，
+不是Chromium本体大小；本地文件为`downloads/appcenter/packages/chromium-mousepad-links-20261004.zip`。服务返回artifact.url/size/hash，客户端直连该HTTPS URL，支持
 Range续传、缓存复核、完整ZIP验hash及严格成员展开，再由libalpm完整计划/签名提交。
 下载预取仍在确认计划前；精细进度/取消、空间准入/故障矩阵仍开放。
 
 切换 release 前须关闭当前会话，包服务运行时禁止修改其来源。重启应用即可重新配置，
 无需卸载或清除 rootfs/home。已安装应用可离线列举和卸载，内置终端直接打开。
 卸载软件前关闭其所有窗口；卸载不会主动删除home文档。
+Chromium使用既有Ozone Wayland/ANGLE OpenGLES启动策略，PRoot下浏览器沙箱禁用，
+卡片明示该限制。本轮实际Surface为L0，GPU初始化有错误；只证明基础网页可用。
+中文输入、媒体、WebGL、浏览器文件下载及头显体验尚未通过完整审核。
 
 ```bash
 scripts/build-linux.sh --skip-bootstrap
@@ -63,7 +76,9 @@ scripts/install-linux.sh --configuration Debug
 python3 AppCenterServer/scripts/device.py
 scripts/smoke-device-linux.sh --configuration Debug
 scripts/test-package-transactions-linux.sh
-python3 scripts/appcenter_device_gate.py
+python3 scripts/appcenter_device_gate.py --app chromium --mode cycle
+# 默认不加 --app 仍验证Mousepad；open只请求实际商店启动：
+python3 scripts/appcenter_device_gate.py --app chromium --mode open
 ```
 
 Release没有本地testing配置/开发CA，仍由用户按正式签名

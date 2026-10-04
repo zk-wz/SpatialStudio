@@ -74,7 +74,7 @@
   - 优先级：P0
   - 依赖：P6.1-002、P6.1-007
   - 验收：事务成功后完整重建 package→desktop→profile 映射；多入口不丢失，卸载按共享依赖影响求解，不手工删除库。
-  - 进展：2026-10-04｜新直链release实际StoreController安装/列举/离线卸载/重装再通过，不等同多应用审核。
+  - 进展：2026-10-04｜Chromium新release实际StoreController下载/安装/离线卸载/缓存重装两轮通过，Mousepad/内置终端索引保留；多入口和完整共享依赖审核仍开放。
   - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.1-009` 一款新来源全旅程与故障矩阵
