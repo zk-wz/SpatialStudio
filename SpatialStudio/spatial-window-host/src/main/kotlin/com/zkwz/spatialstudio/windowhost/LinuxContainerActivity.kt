@@ -85,6 +85,7 @@ class LinuxContainerActivity : ComponentActivity() {
         // WindowContainer alive. Own both paths and correlate the duplicate.
         onBackPressedDispatcher.addCallback(this, platformBackCallback)
         windowHost(this).registry.onContainerOpened(id)
+        bindWindowLabel(windowHost(this).registry, id)
         picoWindowSizing = PicoWindowSizing(
             this,
             id,
@@ -818,7 +819,7 @@ class LinuxContainerActivity : ComponentActivity() {
         windowId?.let { id ->
             if (::surfaceView.isInitialized) windowHost(this).unregisterLinuxSurface(id, surfaceView)
         }
-        windowId?.let { windowHost(this).registry.onContainerClosed(it) }
+        if (!isChangingConfigurations) windowId?.let { windowHost(this).registry.onContainerClosed(it) }
         val obs = observable
         val observer =
             containerStateObserver as? com.pico.spatial.core.container.SpatialContainerStateObserver

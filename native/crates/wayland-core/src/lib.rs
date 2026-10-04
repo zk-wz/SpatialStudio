@@ -15,6 +15,7 @@ mod config;
 mod control;
 mod handlers;
 mod input;
+mod metadata_updates;
 mod run;
 mod state;
 mod stop_barrier;

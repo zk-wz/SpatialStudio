@@ -49,9 +49,8 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// `parent_id` None = detached. Only sent on validated changes.
     fn on_window_parent_changed(&self, window_id: String, parent_id: Option<String>);
 
-    /// The client changed the toplevel title (rate-limited to 250 ms/window,
-    /// truncated to 128 chars server-side).
-    fn on_window_title_changed(&self, window_id: String, title: String);
+    /// Current app_id and title, coalesced at 250 ms with a trailing update.
+    fn on_window_metadata_changed(&self, window_id: String, app_id: String, title: String);
 
     /// A new toplevel was refused (window cap reached, invalid parent at
     /// creation). The client already received an xdg close.

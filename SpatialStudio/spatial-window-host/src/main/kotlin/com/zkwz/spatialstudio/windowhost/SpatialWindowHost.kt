@@ -53,6 +53,7 @@ class SpatialWindowHost(
         sizing: LinuxWindowSizing = DEFAULT_LINUX_WINDOW_SIZING,
         appId: String = "",
         backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
+        peerPid: Int = 0,
     ): WindowId {
         val spec = WindowContainerSpecs.LINUX_WINDOW
         val framedSizing = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
@@ -69,6 +70,7 @@ class SpatialWindowHost(
             backPolicy = backPolicy,
         )
         if (appId.isNotEmpty()) registry.updateAppId(windowId, appId)
+        registry.updatePeerPid(windowId, peerPid)
         return StructuredLog.span(
             Component.WINDOW_HOST,
             Events.CONTAINER_OPEN_REQUEST,

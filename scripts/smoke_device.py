@@ -33,6 +33,7 @@ from lib.device_common import (
     session_output,
     wait_until,
 )
+from lib.window_debug import debug_windows
 
 
 SERVICE_ACTION = "com.zkwz.spatialstudio.action.service."
@@ -171,6 +172,7 @@ class Gate:
         return closed
 
     def launch_gpu(self, probe: str, mode: str) -> str | None:
+        existing = {window["windowId"] for window in debug_windows(self.adb)}
         self.native.reset()
         self.kotlin.reset()
         binary = f"/usr/local/bin/guest-{probe}-probe"
@@ -186,13 +188,9 @@ class Gate:
         expected_title = f"guest-{probe}-probe"
 
         def titled_window() -> str | None:
-            for event in json_events(self.kotlin.delta()):
-                if (
-                    event.get("event") == "window_title"
-                    and event.get("fields", {}).get("title") == expected_title
-                    and event.get("windowId")
-                ):
-                    return str(event["windowId"])
+            for window in debug_windows(self.adb):
+                if window["windowId"] not in existing and window.get("title") == expected_title and window.get("surfaceValid"):
+                    return str(window["windowId"])
             return None
 
         window_id = wait_until(titled_window, 20)
@@ -493,6 +491,7 @@ class Gate:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", choices=("Debug", "Release"), default="Debug")
+    parser.add_argument("--apk", type=Path, help="指定项目内独立构建的 Debug APK")
     parser.add_argument("--serial", default="")
     parser.add_argument("--allow-data-reset", action="store_true")
     parser.add_argument(
@@ -510,7 +509,11 @@ def main() -> int:
     report_path = out_dir / "report.md"
     report = Report(f"SpatialStudio WSL/Linux device smoke ({stamp})")
     try:
-        apk = apk_path(args.configuration)
+        if args.apk and args.configuration != "Debug":
+            raise DeviceError("--apk 只用于 Debug 独立构建；Release 使用正式构建与签名入口")
+        apk = args.apk.resolve() if args.apk else apk_path(args.configuration)
+        if not apk.is_relative_to(REPO_ROOT):
+            raise DeviceError("APK 必须位于项目内")
         if not apk.is_file():
             raise DeviceError(f"APK 不存在：{apk}；先运行 scripts/build-linux.sh")
         with zipfile.ZipFile(apk) as archive:
@@ -525,6 +528,7 @@ def main() -> int:
             args.configuration,
             allow_data_reset=args.allow_data_reset,
             launcher=True,
+            selected_apk=apk,
         )
         report.note(f"签名冲突数据重置：{reset}")
         time.sleep(8)

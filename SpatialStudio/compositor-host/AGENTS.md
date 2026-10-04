@@ -46,3 +46,7 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 - observeWindowsForStop 只允许非主线程调用，将原生角色数映射为 EMPTY/PRESENT/UNKNOWN；负值绝不等同于空。它是快照，不是阻止下一刻 Guest 新建窗口的租约。
 
 - beginSessionStop 与 start 共享生命周期准入；Starting/重复许可拒绝。正 token 必须 finally 配对 finish，重复/过期 finish 不得清掉当前许可。最终 Host 检查与成功停止后的清理都排到监听器同一个 mainHandler，不能用可能绕过同步屏障的另一个 Main dispatcher 代替。失败恢复协议分派；成功 join/音频清理/Host 状态清理完成后才开放启动。
+
+- onWindowMetadataChanged 原子传输原生 app_id/标题快照，主线程更新稳定 WindowId；初始 peerPid 写入注册表。目录/进程名称解析属于 app 组合层，标题日志只记长度，不记录文档标题。
+
+- beginSessionStop的discardWindows默认false，普通停止继续要求无原生角色；只有ApplicationRestartWorkflow的一次性“已全部保存”确认可传true。在相同停止令牌下暂停派发/禁止启动，失败恢复原display source，真实会话退出后join并清理。不得把此授权传播给正常close、Back或休眠恢复。

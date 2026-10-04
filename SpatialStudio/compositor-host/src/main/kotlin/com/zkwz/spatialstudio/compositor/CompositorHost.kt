@@ -109,6 +109,7 @@ class CompositorHost(
                         ),
                         appId,
                         backPolicyLookup(appId),
+                        peerPid = pid,
                     )
                     launchLookup(pid)?.let { launchId ->
                         CompositorNative.nativeSetLaunchId(windowId, launchId)
@@ -193,13 +194,13 @@ class CompositorHost(
             }
         }
 
-        override fun onWindowTitleChanged(windowId: String, title: String) {
+        override fun onWindowMetadataChanged(windowId: String, appId: String, title: String) {
             mainHandler.post {
-                windowHost.registry.updateTitle(WindowId(windowId), title)
+                windowHost.registry.updateMetadata(WindowId(windowId), appId, title)
                 StructuredLog.event(
                     LogLevel.DEBUG, Component.NATIVE_BRIDGE, Events.WINDOW_TITLE,
                     windowId = windowId,
-                    fields = mapOf("title" to title),
+                    fields = mapOf("titleLength" to title.length.toString(), "appId" to appId),
                 )
             }
         }

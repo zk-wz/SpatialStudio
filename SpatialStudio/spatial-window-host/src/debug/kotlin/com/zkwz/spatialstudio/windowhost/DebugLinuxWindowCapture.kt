@@ -21,10 +21,31 @@ data class DebugLinuxWindowTarget(
     val width: Int,
     val height: Int,
     val surfaceValid: Boolean,
+    val displayLabel: String,
+    val nameSource: String,
+    val peerPid: Int,
 )
 
 /** Debug-only capture of the actual Linux SurfaceView pixels. */
 object DebugLinuxWindowCapture {
+    fun recreateActivity(host: SpatialWindowHost, windowId: WindowId, completed: (Boolean) -> Unit): Boolean {
+        val oldSurface = host.linuxSurfaceForDebug(windowId) ?: return false
+        val activity = oldSurface.context as? LinuxContainerActivity ?: return false
+        if (activity.isFinishing || activity.isDestroyed) return false
+        activity.recreate()
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        handler.post(object : Runnable {
+            override fun run() {
+                val fresh = host.linuxSurfaceForDebug(windowId)
+                if (fresh != null && fresh !== oldSurface && fresh.holder.surface.isValid) completed(true)
+                else if (host.registry.windows.value[windowId] == null || android.os.SystemClock.uptimeMillis() >= deadline) completed(false)
+                else handler.postDelayed(this, 100)
+            }
+        })
+        return true
+    }
+
     fun targets(host: SpatialWindowHost): List<DebugLinuxWindowTarget> {
         val records = host.registry.windows.value
         return host.linuxSurfacesForDebug().map { (windowId, surface) ->
@@ -38,6 +59,9 @@ object DebugLinuxWindowCapture {
                 width = surface.width,
                 height = surface.height,
                 surfaceValid = surface.width > 0 && surface.height > 0 && surface.holder.surface.isValid,
+                displayLabel = record?.displayLabel().orEmpty(),
+                nameSource = record?.nameSource.orEmpty(),
+                peerPid = record?.peerPid ?: 0,
             )
         }.sortedWith(compareBy({ it.title.lowercase() }, { it.windowId }))
     }

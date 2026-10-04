@@ -196,6 +196,7 @@ impl CompositorHandler for CoreState {
                     max_size.w,
                     max_size.h,
                 );
+                self.publish_window_metadata(&window_id);
                 info!(
                     name: "container_size_requested",
                     window_id = window_id.0,
@@ -396,6 +397,7 @@ impl CompositorHandler for CoreState {
         if failed {
             // rejected window (cap/etc.): no container exists, drop the model
             self.models.remove(&window_id);
+            self.metadata_updates.forget(&window_id);
         }
         // ensure a ticket exists for the drain bookkeeping (guest-initiated
         // closes get a converged, no-escalation ticket; the container side
@@ -751,6 +753,16 @@ impl XdgShellHandler for CoreState {
         }
     }
 
+    fn app_id_changed(&mut self, surface: ToplevelSurface) {
+        if let Some(id) = self
+            .surface_to_window
+            .get(&surface.wl_surface().id())
+            .cloned()
+        {
+            self.refresh_app_id(&id);
+        }
+    }
+
     fn title_changed(&mut self, surface: ToplevelSurface) {
         let Some(window_id) = self
             .surface_to_window
@@ -775,17 +787,11 @@ impl XdgShellHandler for CoreState {
         if !changed {
             return;
         }
-        // rate-limit upcalls to 250 ms per window (model always updated)
-        let now = Instant::now();
-        let send = self
-            .title_upcall_last
-            .get(&window_id)
-            .map(|last| now.duration_since(*last) >= std::time::Duration::from_millis(250))
-            .unwrap_or(true);
-        if send {
-            self.title_upcall_last.insert(window_id.clone(), now);
-            self.callbacks
-                .on_window_title_changed(window_id.0.clone(), title);
+        if self
+            .metadata_updates
+            .changed(window_id.clone(), Instant::now())
+        {
+            self.publish_window_metadata(&window_id);
         }
     }
 

@@ -5,6 +5,7 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.WindowContentSource
 import com.zkwz.spatialstudio.windowhost.WindowRecord
 import com.zkwz.spatialstudio.windowhost.WindowState
+import com.zkwz.spatialstudio.windowhost.displayLabel
 
 /** Presentation of existing containers only; does not assert Surface readiness or placement support. */
 internal data class RunningWindowItem(
@@ -36,11 +37,11 @@ internal fun runningWindowItems(
             installed.singleOrNull { it.appId == record.appId }?.name?.takeIf { it.isNotBlank() }
         } else null
         val title = record.title?.takeIf { it.isNotBlank() }
-        val name = appName ?: title ?: source
+        val name = if (!record.applicationName.isNullOrBlank()) record.displayLabel() else appName ?: record.displayLabel()
         RunningWindowItem(
             windowId = record.windowId,
             name = name,
-            description = listOfNotNull(source, state, title?.takeIf { it != name }).joinToString(" · "),
+            description = listOfNotNull(source, state, title?.takeIf { record.applicationName.isNullOrBlank() && it != name }).joinToString(" · "),
             canClose = record.state == WindowState.OPEN,
             contentSource = record.contentSource,
         )

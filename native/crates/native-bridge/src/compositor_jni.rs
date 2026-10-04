@@ -56,7 +56,7 @@ struct JniCompositorCallbacks {
     on_close_escalated: jni::objects::JMethodID,
     on_fatal: jni::objects::JMethodID,
     on_window_parent_changed: jni::objects::JMethodID,
-    on_window_title_changed: jni::objects::JMethodID,
+    on_window_metadata_changed: jni::objects::JMethodID,
     on_window_rejected: jni::objects::JMethodID,
     on_ime_enable: jni::objects::JMethodID,
     on_ime_disable: jni::objects::JMethodID,
@@ -236,20 +236,23 @@ impl CompositorCallbacks for JniCompositorCallbacks {
             }
         });
     }
-    fn on_window_title_changed(&self, window_id: String, title: String) {
+    fn on_window_metadata_changed(&self, window_id: String, app_id: String, title: String) {
         let _ = with_env(|env| {
             let wid = env.new_string(window_id)?;
+            let a = env.new_string(app_id)?;
             let t = env.new_string(title)?;
             let wid_obj: JObject = wid.into();
+            let a_obj: JObject = a.into();
             let t_obj: JObject = t.into();
             let args = [
                 JValue::Object(&wid_obj).as_jni(),
+                JValue::Object(&a_obj).as_jni(),
                 JValue::Object(&t_obj).as_jni(),
             ];
             unsafe {
                 env.call_method_unchecked(
                     &self.listener,
-                    self.on_window_title_changed,
+                    self.on_window_metadata_changed,
                     ReturnType::Primitive(Primitive::Void),
                     &args,
                 )
@@ -394,8 +397,8 @@ fn load_methods(
         .ok()?,
         env.get_method_id(
             class,
-            "onWindowTitleChanged",
-            "(Ljava/lang/String;Ljava/lang/String;)V",
+            "onWindowMetadataChanged",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V",
         )
         .ok()?,
         env.get_method_id(
@@ -459,7 +462,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_close_escalated,
         on_fatal,
         on_window_parent_changed,
-        on_window_title_changed,
+        on_window_metadata_changed,
         on_window_rejected,
         on_ime_enable,
         on_ime_disable,
@@ -477,7 +480,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_close_escalated,
         on_fatal,
         on_window_parent_changed,
-        on_window_title_changed,
+        on_window_metadata_changed,
         on_window_rejected,
         on_ime_enable,
         on_ime_disable,

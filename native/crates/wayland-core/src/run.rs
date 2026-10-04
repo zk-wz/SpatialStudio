@@ -294,7 +294,7 @@ pub fn run(
         backend,
         dmabuf_state,
         last_buffer_path_event: HashMap::new(),
-        title_upcall_last: HashMap::new(),
+        metadata_updates: crate::metadata_updates::MetadataUpdates::default(),
         vm,
         models: HashMap::new(),
         stop_barrier: crate::stop_barrier::StopBarrier::default(),

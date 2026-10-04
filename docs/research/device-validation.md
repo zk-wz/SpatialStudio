@@ -23,7 +23,7 @@
 |G0|独立 PRoot + Arch glibc|当前 ARM 全部异常恢复矩阵|
 |G1|独立容器/Surface|最新 Release 与头显目视|
 |G2|Wayland/shm 正确出图|L0 只作诊断|
-|G3-A/B|Turnip/Zink L1 正确性，OS 6.2 Debug 基线回归|最新 APK 的完整矩阵、持续性能|
+|G3-A/B|Turnip/Zink L1 正确性，OS 6.2 Debug 基线回归|持续性能、Release与头显|
 |G4|L2 跨驱动导入受阻|不能宣称零拷贝|
 |G5|Debug 多窗口基线|保存取消、性能、长稳、Release|
 |G6|未完成|可选 XWayland 不阻断 Wayland MVP|

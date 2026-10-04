@@ -241,11 +241,12 @@ def require_release_keystore() -> None:
 
 
 def install_and_launch(
-    adb: Adb, configuration: str, *, allow_data_reset: bool, launcher: bool = False
+    adb: Adb, configuration: str, *, allow_data_reset: bool, launcher: bool = False,
+    selected_apk: Path | None = None,
 ) -> bool:
     if configuration == "Release":
         require_release_keystore()
-    reset = adb.install_apk(apk_path(configuration), allow_data_reset=allow_data_reset)
+    reset = adb.install_apk(selected_apk or apk_path(configuration), allow_data_reset=allow_data_reset)
     if launcher:
         adb.launch_app()
     else:

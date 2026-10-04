@@ -22,6 +22,9 @@ data class WindowRecord(
     val title: String? = null,
     val visibility: Int = 1,
     val backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
+    val peerPid: Int = 0,
+    val applicationName: String? = null,
+    val nameSource: String = "fallback",
 )
 
 /**
@@ -107,6 +110,33 @@ class WindowContainerRegistry {
         _windows.update { m ->
             val r = m[windowId] ?: return@update m
             if (r.title == title) m else m + (windowId to r.copy(title = title))
+        }
+    }
+
+    fun updateMetadata(windowId: WindowId, appId: String, title: String) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.appId == appId && r.title == title) m
+            else m + (windowId to r.copy(appId = appId, title = title,
+                applicationName = r.applicationName.takeIf { r.appId == appId },
+                nameSource = if (r.appId == appId) r.nameSource else "fallback"))
+        }
+    }
+
+    fun updatePeerPid(windowId: WindowId, pid: Int) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.peerPid == pid) m else m + (windowId to r.copy(peerPid = pid))
+        }
+    }
+
+    /** Ignore stale IO results after a close or metadata change. */
+    fun updateApplicationName(windowId: WindowId, appId: String?, title: String?, pid: Int, name: String?, source: String) {
+        _windows.update { m ->
+            val r = m[windowId] ?: return@update m
+            if (r.appId != appId || r.title != title || r.peerPid != pid ||
+                (r.applicationName == name && r.nameSource == source)) m
+            else m + (windowId to r.copy(applicationName = name, nameSource = source))
         }
     }
 

@@ -44,8 +44,9 @@ class DeviceDebugProvider : ContentProvider() {
             }
             "app_center_refresh", "app_center_icon_audit", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open", "app_center_open_twice" -> {
                 val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
-                require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId })
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
+                require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId } ||
+                    (method == "app_center_open" && graph.catalog.store.value.installed.any { it.appId == appId }))
                 graph.appScope.launch(Dispatchers.IO) {
                     val body = JSONObject().put("schemaVersion",1).put("operation",method).put("requestId",requestId)
                     try {
@@ -176,6 +177,19 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("nativeObservation", observation.name).put("registeredLinuxWindows", registered))
                 }, "device-debug-observation").start()
             }
+            "recreate-window-activity" -> {
+                val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                Handler(Looper.getMainLooper()).post {
+                    val app = requireContext().applicationContext as SpatialApplication
+                    val completed: (Boolean) -> Unit = { ready ->
+                        writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                            .put("operation", method).put("requestId", requestId)
+                            .put("result", if (ready) "ok" else "target_unavailable")
+                            .put("surfaceRecreated", ready))
+                    }
+                    if (!DebugLinuxWindowCapture.recreateActivity(app.graph.windowHost, id, completed)) completed(false)
+                }
+            }
             METHOD_CAPTURE_WINDOW -> {
                 val windowId = requireWindowId(extras?.getString(EXTRA_WINDOW_ID))
                 captureWindow(requestId, windowId, result)
@@ -221,7 +235,10 @@ class DeviceDebugProvider : ContentProvider() {
                                         .put("visibility", window.visibility)
                                         .put("width", window.width)
                                         .put("height", window.height)
-                                        .put("surfaceValid", window.surfaceValid),
+                                        .put("surfaceValid", window.surfaceValid)
+                                        .put("displayLabel", window.displayLabel)
+                                        .put("nameSource", window.nameSource)
+                                        .put("peerPid", window.peerPid),
                                 )
                             }
                         },

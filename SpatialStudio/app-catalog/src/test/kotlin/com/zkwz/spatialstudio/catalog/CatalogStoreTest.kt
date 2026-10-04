@@ -30,6 +30,7 @@ class CatalogStoreTest {
             curatedJson = { "{\"apps\":[]}" }, projectListing = { ProjectListing(emptyList(), "offline", "test") })
         store.refresh()
         assertTrue(store.store.value.installed.none { it.desktopId == "bssh.desktop" })
+        assertEquals("Avahi Browser", store.windowApplications.value.single { it.desktopId == "bssh.desktop" }.name)
         assertTrue(store.store.value.installed.any { it.desktopId == "my-compiled-app.desktop" && it.packageNames.isEmpty() })
         assertTrue(File(root, "usr/share/applications/bssh.desktop").isFile)
         desktop(home, ".local/share/applications/bssh.desktop", "User Browser")

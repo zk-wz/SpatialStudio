@@ -3,7 +3,7 @@
 //! grab/dismiss and wl_subsurface z-order/damage against the host compositor.
 //!
 //! Usage: guest-window-probe <mode>
-//! Modes: orient | geometry | multi | parent | popup | subsurface
+//! Modes: orient | geometry | metadata | multi | parent | popup | subsurface
 //! Exit codes: 0 = xdg close received (clean shutdown), 1 = bad usage,
 //!             2 = protocol/connection error.
 //!
@@ -83,6 +83,7 @@ thread_local! {
 enum Mode {
     Orient,
     Geometry,
+    Metadata,
     Multi,
     Parent,
     Popup,
@@ -349,6 +350,16 @@ impl AppState {
                     }
                 }
             }
+            (Mode::Metadata, WIndex::WinA) => {
+                if let Some(win) = &self.win_a {
+                    win.toplevel
+                        .set_app_id("org.spatialstudio.name-test".to_string());
+                    win.toplevel.set_title("Metadata first".to_string());
+                    win.toplevel.set_title("Metadata intermediate".to_string());
+                    win.toplevel.set_title("Metadata final".to_string());
+                    println!("probe:metadata:updated");
+                }
+            }
             (Mode::Multi, WIndex::WinA) => println!("probe:multi:winA"),
             (Mode::Multi, WIndex::WinB) => println!("probe:multi:winB"),
             (Mode::Parent, WIndex::WinA) if b => println!("probe:parent:mapped"),
@@ -470,6 +481,7 @@ impl AppState {
         match self.mode {
             Mode::Orient => println!("probe:orient:closed"),
             Mode::Geometry => println!("probe:geometry:closed"),
+            Mode::Metadata => println!("probe:metadata:closed"),
             Mode::Multi => println!("probe:multi:closed"),
             Mode::Parent => println!("probe:parent:closed"),
             Mode::Popup => println!("probe:popup:closed"),
@@ -783,12 +795,15 @@ impl AppState {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 2 {
-        eprintln!("usage: guest-window-probe <orient|geometry|multi|parent|popup|subsurface>");
+        eprintln!(
+            "usage: guest-window-probe <orient|geometry|metadata|multi|parent|popup|subsurface>"
+        );
         std::process::exit(1);
     }
     let mode = match args[1].as_str() {
         "orient" => Mode::Orient,
         "geometry" => Mode::Geometry,
+        "metadata" => Mode::Metadata,
         "multi" => Mode::Multi,
         "parent" => Mode::Parent,
         "popup" => Mode::Popup,
@@ -1041,6 +1056,7 @@ fn main() {
         match mode {
             Mode::Orient => "orient",
             Mode::Geometry => "geometry",
+            Mode::Metadata => "metadata",
             Mode::Multi => "multi",
             Mode::Parent => "parent",
             Mode::Popup => "popup",

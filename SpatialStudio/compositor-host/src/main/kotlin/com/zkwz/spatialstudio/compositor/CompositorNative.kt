@@ -120,7 +120,7 @@ object CompositorNative {
         fun onCloseEscalated(windowId: String, launchId: String?, stage: String)
         fun onFatal(errorCode: Int, detail: String)
         fun onWindowParentChanged(windowId: String, parentId: String?)
-        fun onWindowTitleChanged(windowId: String, title: String)
+        fun onWindowMetadataChanged(windowId: String, appId: String, title: String)
         fun onWindowRejected(windowId: String, reason: String)
         fun onImeEnable(windowId: String, purpose: Int, hint: Int)
         fun onImeDisable(windowId: String)

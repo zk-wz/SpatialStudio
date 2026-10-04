@@ -141,6 +141,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         sourceFile = candidate
         mediaId = MediaLibrary.stableId(relativePath)
         host().registry.onContainerOpened(id)
+        bindWindowLabel(host().registry, id)
         host().registerMediaControl(id, this)
         setContentView(buildView(data.getString(BUNDLE_KEY_MEDIA_TITLE).orEmpty().ifBlank { candidate.name }))
         resizePicoContainerForContent(

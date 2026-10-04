@@ -37,6 +37,9 @@ class CatalogStore(
 
     private val storeState = MutableStateFlow(StoreCatalogSnapshot.EMPTY)
     val store: StateFlow<StoreCatalogSnapshot> = storeState.asStateFlow()
+    private val windowEntries = MutableStateFlow<List<AppEntry>>(emptyList())
+    /** Includes NoDisplay entries: launcher visibility is independent of window identity. */
+    val windowApplications: StateFlow<List<AppEntry>> = windowEntries.asStateFlow()
 
     /** Refresh on an IO dispatcher; never resolve a card through appId aliases. */
     @Synchronized
@@ -57,6 +60,7 @@ class CatalogStore(
     fun refreshAfterRootfsChange(): CatalogSnapshot {
         val nextGeneration = snapshot.generation + 1
         snapshot = CatalogSnapshot(emptyList(), emptyList(), nextGeneration)
+        windowEntries.value = emptyList()
         storeState.value = StoreCatalogSnapshot.EMPTY.copy(
             generation = storeState.value.generation.copy(localDbGeneration = nextGeneration, desktopGeneration = nextGeneration),
             catalogError = "Linux 环境已变更，应用目录等待刷新",
@@ -76,6 +80,10 @@ class CatalogStore(
             byId[e.desktopId] = e
         }
         val all = byId.values.toList()
+        windowEntries.value = all.filter { !it.hidden && (
+            it.source == AppSource.BUILTIN || it.source == AppSource.USER ||
+                it.source == AppSource.DISCOVERED || desktopExists(it)
+        ) }
         val installed = all.filter { entry ->
             val visible = entry.hidden.not() && entry.noDisplay.not()
             visible && (

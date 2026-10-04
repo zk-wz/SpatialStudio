@@ -223,8 +223,8 @@ pub struct CoreState {
     /// the single wl_seat (popup grabs need the seat handle)
     pub seat: smithay::input::Seat<CoreState>,
     pub(crate) last_buffer_path_event: HashMap<WindowId, Instant>,
-    /// per-window last `on_window_title_changed` upcall (250 ms throttle)
-    pub(crate) title_upcall_last: HashMap<WindowId, Instant>,
+    /// Coalesced presentation metadata; the final title must never be dropped.
+    pub(crate) metadata_updates: crate::metadata_updates::MetadataUpdates<WindowId>,
     /// xdg popup tracking/grab state (Phase 5)
     pub popup_manager: smithay::desktop::PopupManager,
     /// active popup grab (dismissed on outside press / window close)
@@ -1137,9 +1137,25 @@ impl CoreState {
                 .unwrap_or_default()
         });
         if let Some(model) = self.models.get_mut(window_id) {
-            if !app_id.is_empty() && model.app_id != app_id {
+            if model.app_id != app_id {
                 model.set_app_id(app_id);
+                if self
+                    .metadata_updates
+                    .changed(window_id.clone(), Instant::now())
+                {
+                    self.publish_window_metadata(window_id);
+                }
             }
+        }
+    }
+
+    pub(crate) fn publish_window_metadata(&self, window_id: &WindowId) {
+        if let Some(model) = self.models.get(window_id) {
+            self.callbacks.on_window_metadata_changed(
+                window_id.0.clone(),
+                model.app_id.clone(),
+                model.title.clone(),
+            );
         }
     }
 
@@ -1505,6 +1521,7 @@ impl CoreState {
             self.dismiss_window_popups(toplevel.wl_surface(), window_id);
         }
         self.models.remove(window_id);
+        self.metadata_updates.forget(window_id);
         self.toplevels.remove(window_id);
         self.window_to_client.remove(window_id);
         self.window_sizes.remove(window_id);
@@ -2028,6 +2045,9 @@ impl CoreState {
     /// Pacing timer: close-ticket sweep + frame callback permissions + key repeat.
     pub(crate) fn drive_timer(&mut self, tick: Instant) {
         self.current_callback_tick = Some(tick);
+        for window in self.metadata_updates.due(tick) {
+            self.publish_window_metadata(&window);
+        }
         // close tickets first: escalation deadlines are wall-clock facts and
         // must advance even when no client data is inbound
         self.sweep_close_tickets();

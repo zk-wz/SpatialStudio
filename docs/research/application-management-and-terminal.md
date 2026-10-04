@@ -98,3 +98,23 @@ SAF/cloud-only provider 不因目录映射自动获得；USB卷、权限变化�
 [foot](https://codeberg.org/dnkl/foot) 提供原生 Wayland 终端。
 当前候选与设备结果见 [应用中心验证](appcenter-direct-links-validation-20261004.md)；
 它只证明安装管理，不证明编辑保存、头显、完整故障和 Release。
+
+## 运行窗口名称
+
+显示身份独立于包安装原因和应用中心可见列表。当前Wayland peer提供app_id/title/pid；
+目录命名快照包含有效NoDisplay条目及用户desktop配置。精确app_id/desktopId优先，
+有效的直接受监管启动可提供指定名称（Terminal=true的Vim保留指定名称）；唯一Exec/TryExec
+可执行文件匹配为补充，歧义不任选。没有目录身份时采用窗口标题；无标题再采用进程basename。
+不沿终端进程树继承名称，只对受管PRoot loader读取cmdline的argv[0]，不读取后续参数/env，不将展示身份用于parent/关闭/权限判断。
+
+共享注册表保存applicationName/title/nameSource/peerPid，Android/PICO Activity观察同一快照，
+将“应用名 · 窗口标题”绑定到Activity title和TaskDescription label。标题清除控制字符并限制长度；
+晚到app_id与标题通过同一JNI元数据回调，250ms合并有尾更新。迟到IO结果须匹配当前窗口元数据。
+Swan OS6.2的独立Task及动态label已验证；导航栏最终光学显示与Release仍由头显验收。
+
+## Android 文件剪贴板与文字桥
+
+Android→Linux仅同步已携带的inline文字，UTF-8上限64KiB，长度检查先于正文复制。URI/Intent-only
+不做coerceToText，不自动读取文件提供者或转换路径，保留系统剪贴板；文件使用既有授权与标准拖放。
+窗口获得焦点或点击时不进行文件I/O，以免大文件文本转换耗尽堆并阻塞全部Activity输入。真实ANR
+及修复范围见[Phase 6](device-validation-phase6.md#文件剪贴板触发的-anr)。

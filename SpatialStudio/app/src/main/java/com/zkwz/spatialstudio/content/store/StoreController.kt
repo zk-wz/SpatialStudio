@@ -242,7 +242,8 @@ class StoreController(
         val builtin = entry.source == AppSource.BUILTIN
         return prepareAndLaunch(builtin) {
             if (builtin) launcher.launchTerminalResult()
-            else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env)
+            else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env,
+                com.zkwz.spatialstudio.supervisor.GuestApplicationName(entry.appId, entry.name, entry.terminal))
         }
     }
 

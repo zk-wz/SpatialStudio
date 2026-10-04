@@ -9,6 +9,10 @@ import kotlinx.coroutines.CancellationException
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 
 /**
@@ -25,6 +29,9 @@ object GuestIdentity {
     const val GPU_EGL_VENDOR = "/opt/spatial-gpu/share/glvnd/egl_vendor.d/50_spatial.json"
 }
 
+/** Host-only presentation metadata, attached to an actual supervised launch. */
+data class GuestApplicationName(val appId: String, val name: String, val terminal: Boolean = false)
+
 /** Fixed managed sidecar identity; provision commands may reuse only this agent. */
 internal fun packageServiceCommand(): List<String> = listOf(
     "/usr/bin/gpg-agent", "--homedir", "/etc/pacman.d/gnupg", "--daemon",
@@ -37,6 +44,8 @@ class GuestAppLauncher(
 
     private val packageServiceMutex = Mutex()
     private val audioSidecarMutex = Mutex()
+    private val names = MutableStateFlow<Map<LaunchId, GuestApplicationName>>(emptyMap())
+    val applicationNames: StateFlow<Map<LaunchId, GuestApplicationName>> = names.asStateFlow()
 
     /**
      * Whether any foot process is currently in the guest registry.
@@ -72,21 +81,29 @@ class GuestAppLauncher(
 
     /** Preserves the exit/unknown result; no result here proves a Wayland window. */
     suspend fun launchTerminalResult(): LaunchOutcome {
-        return launchUserApplication(
+        return rememberName(GuestApplicationName("com.zkwz.spatialstudio.terminal", "终端", true), launchUserApplication(
             argv = listOf("/usr/bin/foot", "--app-id=com.zkwz.spatialstudio.terminal"),
-        )
+        ))
     }
 
     /** Launch a catalog entry as uid 1000. XWayland-required entries are refused. */
     suspend fun launchApp(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchId? =
         (launchAppResult(argv, extraEnv) as? LaunchOutcome.TimedOut)?.launchId
 
-    suspend fun launchAppResult(argv: List<String>, extraEnv: Map<String, String> = emptyMap()): LaunchOutcome {
+    suspend fun launchAppResult(argv: List<String>, extraEnv: Map<String, String> = emptyMap(), applicationName: GuestApplicationName? = null): LaunchOutcome {
         if (argv.isEmpty()) return LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "empty argv")
-        return launchUserApplication(
+        return rememberName(applicationName, launchUserApplication(
             argv = argv,
             extraEnv = extraEnv,
-        )
+        ))
+    }
+
+    private fun rememberName(name: GuestApplicationName?, outcome: LaunchOutcome): LaunchOutcome {
+        if (name != null && outcome is LaunchOutcome.TimedOut) {
+            val live = supervisor.guests.value.map { it.launchId }.toSet()
+            names.update { old -> old.filterKeys { it in live } + (outcome.launchId to name) }
+        }
+        return outcome
     }
 
     /** Package RPC sidecar for catalog transactions. Not required by app launch. */

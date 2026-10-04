@@ -221,6 +221,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 readMesaAsset = { readMesaAsset() },
             )
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor)
+            WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)
             val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
                 File(filesDir, "linux/runtime/package.sock")
             }
