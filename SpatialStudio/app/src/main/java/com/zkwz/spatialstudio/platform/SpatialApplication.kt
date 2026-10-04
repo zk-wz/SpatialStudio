@@ -245,6 +245,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             val mediaLibrary = MediaLibrary(appFilesRoot = filesDir, mediaRoot = File(filesDir, "linux/home"))
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
+                fileAccess = com.zkwz.spatialstudio.storage.createFileAccess(this),
                 settings = com.zkwz.spatialstudio.settings.SettingsRepository(
                     com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
                     appScope,

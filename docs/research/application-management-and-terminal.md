@@ -71,6 +71,25 @@ Host 与 guest 经 app 私有 Unix socket 使用 [PackageService v5](../../proto
 正常关闭发送客户端 close 意图，允许保存/拒绝；强停、卸载和清 home 为不同操作。
 维护使用权和包事务保护覆盖准备到结果收尾，未知 writer 不自动强杀。
 
+## 本机文件与系统授权
+
+本机文件由共享 PRoot 会话统一提供：`/mnt/android` 是 Android 根目录视图，
+`/mnt/shared` 软链接到 `/mnt/android/sdcard`；在 Thunar 地址栏输入该路径即可进入。
+映射为同一批真实文件，不维护副本；其它卷在 `/mnt/android/storage` 中按实际挂载访问。
+Linux `/` 和 home 保留自己的系统/配置/文档，不用 Android 系统树替换 Arch rootfs。
+设置“本机文件访问”进入系统授权；授权从 `Environment.isExternalStorageManager()`
+读取，Activity 返回时刷新，不把“打开过设置”或持久化偏好当作已授权。
+同签名覆盖安装保留系统授权；卸载换签须重建 Linux 环境并重新授权。
+
+`MANAGE_EXTERNAL_STORAGE` 扩展共享存储直接路径权限，不开放其它应用私有数据或系统写权限。
+撤销后 APK 自身仍可能创建/访问自己拥有的共享文件；所有 guest 共享真实 APK UID，
+假 root/guest UID 1000 不构成 Android 安全边界。普通文件管理器的额外系统特权或
+SAF/cloud-only provider 不因目录映射自动获得；USB卷、权限变化期间已打开FD/正在写入
+的恢复须分别验收。Android共享存储不承诺Linux chmod/chown/硬链接语义。
+2026-10-05 核对 [Android 所有文件访问](https://developer.android.com/training/data-storage/manage-all-files)
+及 [PRoot bind](https://proot-me.github.io/)，Android16/目标固件产品UID证据见
+[Phase 6 真机验证](device-validation-phase6.md)。
+
 ## 上游依据与验证
 
 [pacman](https://man.archlinux.org/man/pacman.8.en)、

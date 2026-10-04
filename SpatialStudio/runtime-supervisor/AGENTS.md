@@ -37,16 +37,20 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
 - 错误码段 4006-4011；`runtime/supervisor-state.json` 原子写。
 - PRoot argv：`-0 -r <rootfs> -b <runtime>:/run/spatialdesktop -b <home>:/home/spatialdesktop
   -b /dev -b /proc -b /sys -b <runtime>/devshm:/dev/shm -b <runtime>/sysfs-selinux:/sys/fs/selinux
-  -b <rootfs>:<rootfs> -w /home/spatialdesktop --link2symlink --kill-on-exit --sysvipc
+  -b /:/mnt/android -b <rootfs>:<rootfs> -w /home/spatialdesktop --link2symlink --kill-on-exit --sysvipc
   /sbin/guest-init /run/spatialdesktop/control.sock`（整 /dev 覆盖 pts/ptmx/kgsl-3d0/dma_heap/system
   与 null/zero/urandom/random、/dev/fd→/proc/self/fd；/dev/dri 可见但打开被 SELinux 拒绝；
   /dev/shm 与 /sys/fs/selinux 由 runtime 目录提供——设备事实：host 无 /dev/shm、app uid 读 /sys EACCES）；
   env 显式重建（HOME/USER=spatialdesktop，`PROOT_L2S_DIR=<rootfs>/.l2s` 宿主路径，会话启动前 mkdir），
   LD_*/Termux 变量不得继承。`--link2symlink` 不可省略：Android SELinux 拒绝 `file:{link}`，
   GCC/binutils 等包的 hard link 名会 `Permission denied`。扩展把 hard link 写成指向
-  **宿主绝对路径** 的 symlink；Termux 靠 bind `/data` 才能 open，本产品禁止暴露 `/data`，
-  因此只把该 rootfs 目录 bind 到同一宿主路径（guest 可见 `/data/user/0/<pkg>/.../rootfs`，
-  等价于 `/`，不暴露 home/runtime）。约束见 device-validation-phase2.md。
+  **宿主绝对路径** 的 symlink，因此 guest `/data` 仍只映射该 rootfs 的同路径入口。
+  用户要求的本机视图独立映射到 `/mnt/android`，实际读写由 Android UID/DAC/SELinux 决定，
+  不改 guest `/data` 或 Linux 根目录。`/mnt/shared` 是指向 `/mnt/android/sdcard` 的客体
+  软链接；只使用一个宿主根绑定，避免多重非对称 storage bind 破坏绝对软链接解析。
+  授权在 app-shell，guest 全进程共享真实 UID；不宣称其它应用私有文件、系统写权限或
+  SAF-only provider 可用。已占用的 `/mnt/shared` 保留并明确拒绝准备，不覆盖用户文件。
+  原 link2symlink 约束见 device-validation-phase2.md；本机文件验证见 device-validation-phase6.md。
 - **launch 级双身份**：`launchCommand(..., uid: Int? = null, gid: Int? = null)`，uid/gid 必须成对；
   launch 默认 root（provision/pacman/GPU 探针）；终端 launch 带 uid/gid=1000（GuestIdentity，Phase 6
   「终端不自动 root」提前落地）；降权保留 caps_active（PR_SET_KEEPCAPS）供 su 提权；PRoot 假身份

@@ -69,6 +69,7 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator? = null) {
         val windows by graph.windowHost.registry.windows.collectAsState()
         val rootfsSnap by graph.rootfsManager.snapshot.collectAsState()
         val controller = graph.storeController
+        val fileAccess by graph.fileAccess.snapshot.collectAsState()
         val discoverGridState = rememberLazyGridState()
         val installedGridState = rememberLazyGridState()
 
@@ -115,6 +116,15 @@ fun AppCenter(graph: AppGraph, navigator: AppCenterNavigator? = null) {
                 Button(onClick = activeNavigator::openSettings) { Text(if (page == StorePage.SETTINGS) "> 设置" else "设置") }
             }
             Spacer(Modifier.height(8.dp))
+            if (!fileAccess.granted && page != StorePage.SETTINGS) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("允许文件访问后，Linux 应用可直接管理头显中的文档和媒体。", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                    Button(onClick = {
+                        settingsTarget = SettingsTarget.FILES
+                        activeNavigator.openSettings()
+                    }) { Text("设置文件访问") }
+                }
+            }
             Text(pageTitle(page, detail != null), fontSize = 26.sp, fontWeight = FontWeight.Bold)
             if (page == StorePage.DISCOVER && detail == null) {
                 Text("为你的工作空间添加应用", fontSize = 14.sp, color = StoreCaption)

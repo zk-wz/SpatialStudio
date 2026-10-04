@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 
 private val CaptionColor = Color(0xFF3A3A3A)
 
-enum class RuntimeSection { ROOTFS, RECOVERY, SESSION, TERMINAL, MEDIA, BENCHMARK, DIAGNOSTICS, ADVANCED }
+enum class RuntimeSection { ROOTFS, RECOVERY, SESSION, FILES, TERMINAL, MEDIA, BENCHMARK, DIAGNOSTICS, ADVANCED }
 
 /** Section views share production services and Application-owned task results. */
 @Composable
@@ -80,6 +80,19 @@ fun LinuxRuntimePage(graph: AppGraph, section: RuntimeSection = RuntimeSection.R
 
     Column(Modifier.verticalScroll(rememberScrollState())) {
         when (section) {
+            RuntimeSection.FILES -> {
+                val access by graph.fileAccess.snapshot.collectAsState()
+                Text("本机文件访问", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (access.granted) "已允许管理本机共享存储" else "尚未允许管理本机共享存储", fontSize = 16.sp)
+                Text("授权后，Linux 应用可以直接打开、保存、复制、移动和删除头显共享存储中的文件。", fontSize = 14.sp)
+                Text("文件操作会直接修改本机文件；所有 Linux 应用共享这项权限。", fontSize = 14.sp)
+                Button(onClick = graph.fileAccess::requestAccess) { Text(if (access.granted) "管理文件访问权限" else "授权本机文件访问") }
+                Button(onClick = graph.fileAccess::refresh) { Text("重新检查权限") }
+                access.message?.let { Text(it, fontSize = 14.sp) }
+                Text("在 Linux 文件管理器中打开 /mnt/shared 可进入本机存储。", fontSize = 14.sp)
+                Text("/mnt/android 提供头显文件系统入口；外接存储可在 /mnt/android/storage 中查找。", fontSize = 14.sp)
+                Text("系统只读目录、其他应用私有数据及系统限制的目录仍受 Android 权限约束。", fontSize = 14.sp)
+            }
             RuntimeSection.ROOTFS, RuntimeSection.RECOVERY -> {
                 Text(if (section == RuntimeSection.RECOVERY) "高级恢复" else "Linux 运行时", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))

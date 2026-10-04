@@ -41,6 +41,20 @@ Python HTTPS文件夹提供；正式计划以GitCode公开附件为文件宿主�
 剪贴板/音频与会话恢复。目录只正式提供本项目审核的版本；包库不作为全部 GUI 应用列表。
 手动添加与高级终端可保留，但未审程序不提升为普通商店应用；yay/AUR 不进入正式供给。
 
+本机文件访问覆盖普通 Android 文件管理器的直接路径权限范围，不限 Download。
+Linux `/mnt/android` 映射 Android 根目录，`/mnt/shared` 指向本机主共享存储；Linux 自身
+rootfs/home 保持独立。设置提供“所有文件访问”系统授权入口，授权状态从系统读取，
+不复制或同步文件，不以 guest 假 root 绕过 DAC/SELinux。拒绝授权仍可使用 Linux 私有文件；
+受限目录返回实际权限错误，系统只读目录不承诺写入，USB/SAF-only provider 需分别验证。
+所有 guest 共享 APK 的真实 UID 和文件访问权限，该映射不是应用间的沙箱。
+依据为 2026-10-05 核对的 [Android 所有文件访问](https://developer.android.com/training/data-storage/manage-all-files)、
+[权限设置 Intent](https://developer.android.com/reference/android/provider/Settings#ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
+与 [PRoot 路径映射](https://proot-me.github.io/)；冻结 Termux PRoot commit 见版本清单。
+产品 UID 的 Debug Gate 已验证授权/撤销、system/etc 可读及 data/system 拒绝、跨三个共享
+目录的双向读写/编辑/复制/移动/删除、绝对存储软链接和重启保留；文件管理器头显交互、
+外接卷和 Release 仍需分别验收，范围见 [Phase 6 真机证据](../research/device-validation-phase6.md)。
+撤销广泛访问不等于取消 APK 自身的文件权限；任务归 P6-005。
+
 首批应用：foot、Mousepad、Thunar、GIMP、LibreOffice Writer/Calc/Impress、mpv、imv、
 Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blender 先证明 ARM 构建和
 实际 GPU/backend。首批功能可先交付，完整阶段及发布 Gate 不能因此自动标完成。

@@ -71,6 +71,7 @@ fun SettingsPage(
                             SettingsTarget.ROOTFS -> RuntimeSection.ROOTFS
                             SettingsTarget.RECOVERY -> RuntimeSection.RECOVERY
                             SettingsTarget.SESSION -> RuntimeSection.SESSION
+                            SettingsTarget.FILES -> RuntimeSection.FILES
                             SettingsTarget.TERMINAL -> RuntimeSection.TERMINAL
                             SettingsTarget.MEDIA -> RuntimeSection.MEDIA
                             SettingsTarget.DIAGNOSTICS -> RuntimeSection.DIAGNOSTICS

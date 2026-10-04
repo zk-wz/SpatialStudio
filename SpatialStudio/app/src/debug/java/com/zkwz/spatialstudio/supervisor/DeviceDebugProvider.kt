@@ -31,6 +31,17 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "file_access_state", "file_access_settings" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                Handler(Looper.getMainLooper()).post {
+                    if (method == "file_access_settings") graph.fileAccess.requestAccess()
+                    else graph.fileAccess.refresh()
+                    val state = graph.fileAccess.snapshot.value
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("granted", state.granted).put("feedback", state.message ?: ""))
+                }
+            }
             "app_center_refresh", "app_center_icon_audit", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open", "app_center_open_twice" -> {
                 val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
                 require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId })

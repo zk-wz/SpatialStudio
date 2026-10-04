@@ -116,6 +116,7 @@
   USB reverse，通过实际 Debug StoreController 安装 Mousepad 候选并核对实际来源/版本。
   只用签名目录和 HTTPS 直链，不调用 guest 镜像安装器。local 分支仅修改显式本地 GUI
   对照环境；本地 guest 安装器拒绝 device 参数，不作为正式供给入口。
+- `test-file-access-linux.sh`：只验证已安装 Debug APK 的产品 UID 本机文件能力，不安装 APK/rootfs。通过统一 GuestAppLauncher 在 Documents/Download/Pictures 的唯一合成目录核验双向读写、编辑、复制/移动/删除、绝对存储别名、受限目录和会话重启。临时改变所有文件 app-op 后重新进入前台，finally 恢复原授权并删除自身夹具；撤销验证针对其它来源的既有文件，不把 Android 允许创建自身文件视为越权。运行前保存并关闭用户应用；只输出操作结果，不输出文件正文。
 - `test-package-transactions-linux.sh`：Debug PackageService 故障 Gate；以固定 `git` remove
   plan 验证 stale 7003、AwaitingConfirmation 安全取消、取消终态按 tx 重连，以及外部
   pacman lock 7002。脚本只创建自己确认不存在的 `db.lck` 并在 `finally` 删除，不提交事务、

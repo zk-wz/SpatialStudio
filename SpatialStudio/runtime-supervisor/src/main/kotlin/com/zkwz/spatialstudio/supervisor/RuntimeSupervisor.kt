@@ -308,6 +308,12 @@ class RuntimeSupervisor internal constructor(
         }
         // Identity defaults are refreshed every session start: idempotent,
         // and already-installed rootfs images pick them up without a reinstall.
+        try {
+            AndroidFilesystem.prepare(rootfsDir)
+        } catch (_: Exception) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "cannot prepare Android filesystem entry")
+            return null
+        }
         rootfs.ensureIdentityDefaults(rootfsDir)
         cleanupSocketFile()
 
@@ -354,6 +360,9 @@ class RuntimeSupervisor internal constructor(
             "-r", rootfsDir.absolutePath,
             "-b", "$runtimeDir:/run/spatialdesktop",
             "-b", "$homeDir:/home/spatialdesktop",
+            // Separate host filesystem view, including public storage and mounted volumes.
+            // This changes path visibility, never the real Android UID/DAC/SELinux rights.
+            "-b", AndroidFilesystem.ROOT_BIND,
             // Baseline binds (proot-distro parity, Phase 2 task 4 "最小 bind"):
             // host /dev supplies pts/ptmx/kgsl-3d0/dma_heap/system plus
             // null/zero/urandom/random and /dev/fd -> /proc/self/fd
@@ -371,11 +380,8 @@ class RuntimeSupervisor internal constructor(
             "-b", "$runtimeDir/sysfs-selinux:/sys/fs/selinux",
             // link2symlink writes HOST-absolute targets
             // (/data/user/0/<pkg>/files/linux/<ver>/rootfs/.l2s/...).
-            // Termux proot-distro can follow those because it binds /data;
-            // we must not. Binding only this rootfs onto the same host path
-            // lets guest open() resolve the targets without exposing home,
-            // runtime, or other apps. Glue parents are virtual, not a
-            // nested copy of the tree.
+            // Keep guest /data limited to this rootfs for link2symlink resolution.
+            // The separate /mnt/android host view does not replace guest /data.
             "-b", "${rootfsDir.absolutePath}:${rootfsDir.absolutePath}",
             "-w", "/home/spatialdesktop",
             // Android SELinux neverallows hard links for the app uid.
@@ -419,6 +425,8 @@ class RuntimeSupervisor internal constructor(
                     "state" to "starting", "prootPid" to processPid(proc).toString(),
                     "noSeccomp" to noSeccomp.toString(),
                     "link2symlink" to "true",
+                    "androidFilesystem" to AndroidFilesystem.ROOT,
+                    "allFilesAccess" to android.os.Environment.isExternalStorageManager().toString(),
                 ),
             )
             drainSessionOutput(proc.inputStream)
