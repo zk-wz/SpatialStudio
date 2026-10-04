@@ -1,0 +1,140 @@
+{
+  "schemaVersion": 1,
+  "apps": [
+    {
+      "appId": "org.xfce.mousepad",
+      "desktopId": "org.xfce.mousepad.desktop",
+      "packageName": "mousepad",
+      "version": "0.7.0-1",
+      "launchProfileId": "mousepad-wayland-v1",
+      "name": "Mousepad 文本编辑器",
+      "categories": [
+        "Office",
+        "TextEditor"
+      ],
+      "homepage": "https://docs.xfce.org/apps/mousepad/start",
+      "license": "GPL-2.0-or-later",
+      "notice": ""
+    },
+    {
+      "appId": "chromium",
+      "desktopId": "chromium.desktop",
+      "packageName": "chromium",
+      "version": "153.0.8010.36-1",
+      "launchProfileId": "chromium-wayland-v1",
+      "name": "Chromium 浏览器",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "homepage": "https://www.chromium.org/Home",
+      "license": "BSD-3-Clause",
+      "notice": "PRoot 下禁用浏览器沙箱；当前 GPU 尚未验收"
+    },
+    {
+      "appId": "thunar",
+      "desktopId": "thunar.desktop",
+      "packageName": "thunar",
+      "version": "4.20.10-1",
+      "launchProfileId": "thunar-wayland-v1",
+      "name": "Thunar 文件管理器",
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "homepage": "https://docs.xfce.org/xfce/thunar/start",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-only",
+      "notice": ""
+    },
+    {
+      "appId": "gimp",
+      "desktopId": "gimp.desktop",
+      "packageName": "gimp",
+      "version": "3.2.6-2",
+      "launchProfileId": "gimp-wayland-v1",
+      "name": "GIMP 图像编辑器",
+      "categories": [
+        "Graphics",
+        "RasterGraphics"
+      ],
+      "homepage": "https://www.gimp.org/",
+      "license": "GPL-3.0-or-later",
+      "notice": ""
+    },
+    {
+      "appId": "mpv",
+      "desktopId": "mpv.desktop",
+      "packageName": "mpv",
+      "version": "1:0.41.0-6",
+      "launchProfileId": "mpv-wayland-v1",
+      "name": "mpv 媒体播放器",
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "homepage": "https://mpv.io/",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+      "notice": ""
+    },
+    {
+      "appId": "imv",
+      "desktopId": "imv.desktop",
+      "packageName": "imv",
+      "version": "5.0.1-2",
+      "launchProfileId": "imv-wayland-v1",
+      "name": "imv 图片查看器",
+      "categories": [
+        "Graphics",
+        "Viewer"
+      ],
+      "homepage": "https://sr.ht/~exec64/imv/",
+      "license": "MIT",
+      "notice": ""
+    },
+    {
+      "appId": "libreoffice-writer",
+      "desktopId": "libreoffice-writer.desktop",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-2",
+      "launchProfileId": "libreoffice-writer-wayland-v1",
+      "name": "LibreOffice Writer",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件"
+    },
+    {
+      "appId": "libreoffice-calc",
+      "desktopId": "libreoffice-calc.desktop",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-2",
+      "launchProfileId": "libreoffice-calc-wayland-v1",
+      "name": "LibreOffice Calc",
+      "categories": [
+        "Office",
+        "Spreadsheet"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件"
+    },
+    {
+      "appId": "libreoffice-impress",
+      "desktopId": "libreoffice-impress.desktop",
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-2",
+      "launchProfileId": "libreoffice-impress-wayland-v1",
+      "name": "LibreOffice Impress",
+      "categories": [
+        "Office",
+        "Presentation"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件"
+    }
+  ]
+}

@@ -136,6 +136,7 @@ class StoreController(
     )
     private val launches = StoreLaunches(scope)
     val launchFeedback = launches.feedback
+    val startingApps = launches.starting
     fun dismissLaunchFeedback(request: Long) = launches.dismiss(request)
 
     fun refreshCatalog() { scope.launch { runCatching { refreshCatalogNow() } } }
@@ -146,7 +147,7 @@ class StoreController(
     }
 
     fun open(item: StoreItemSnapshot): Deferred<StoreLaunchResult> =
-        submitLaunch { openSuspend(item) }
+        submitLaunch(item.desktopId) { openSuspend(item) }
 
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
@@ -221,15 +222,15 @@ class StoreController(
         transactions.plan(kind, item, op)
     }
 
-    private fun submitLaunch(operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+    private fun submitLaunch(key: String, operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
         val use = supervisor.tryAcquireRuntimeUse()
-        return launches.submit(lease = use) {
+        return launches.submit(key = key, lease = use) {
             if (use == null) StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE)
             else operation()
         }
     }
 
-    fun openTerminal(): Deferred<StoreLaunchResult> = submitLaunch {
+    fun openTerminal(): Deferred<StoreLaunchResult> = submitLaunch("spatialdesktop-terminal.desktop") {
         prepareAndLaunch(true, launcher::launchTerminalResult)
     }
 

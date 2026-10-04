@@ -41,3 +41,7 @@
   只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。
 
 - 可安装范围仅由注入的 ProjectListing 决定；缺目录、离线或签名失败不读取外部元数据作为安装列表，仍扫描已安装 desktop。包所有权来自实际 pacman local files/desc。APK 兼容 manifest 仅提供启动策略，候选保持 UNVERIFIED。
+
+- LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装，仍为 UNVERIFIED；卸载影响以同一 libreoffice-fresh 包完整计划为准。
+
+- 扫描 guest desktop/存在性时，绝对软链接以 guest root 为根解释，最多16跳；相对父路径不得越出 root。不得用 Android File.isFile 直接判定 guest 绝对链接，也不得把源文件解析结果改成新的 desktop/包身份。

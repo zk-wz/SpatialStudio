@@ -3,7 +3,7 @@
 ## 责任
 主窗口 Compose UI（应用中心：左侧发现/已安装/运行中/下载与更新，设置打开
 既有 Linux 运行时+诊断；商店事务与启动走 `StoreController` + `appScope`，
-目录快照来自 `CatalogStore.store`；图标由 `StoreIconDecoder` 异步解码 JXL/PNG）、
+目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，未知应用由 `StoreIconDecoder` 异步解码 JXL/PNG）、
 **Linux 运行时页**：rootfs/会话/可反复开终端——每次新 launchId；首次点击懒启动
 compositorHost.start() → ensureProvisioned()（离线 foot）→ launchTerminal()，
 随后幂等重试 ensureGpuProvisioned()；catalog GUI 应用必须先
@@ -65,6 +65,8 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
   分开；最新点击独占可收起的启动提示，不覆盖包事务状态。TimedOut 不证明 Started/存活，
   正常退出不证明窗口或单实例复用；调用方取消等待不能声称已取消 guest 进程。
   L0 终端不依赖 keyring 成功或 GPU 供给，GUI 在 keyring/GPU 失败时明确停止。
+  同一 desktopId 在提交时同步占用启动资格；发现、已安装与详情共享 startingApps，
+  完成、失败或取消后恢复按钮，收起提示或切页不解除占用。不同入口可以独立启动。
 
 - SettingsRepository 为 Application 级注入服务，schema v1 偏好只影响下次新建应用中心
   的启动页/发现默认分类；已恢复导航和筛选优先。首次加载在 IO 完成后再创建页面初值，
@@ -113,4 +115,6 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 - Debug 本地来源由 validated TOML 生成 assets，仅放行回环 HTTP；Release 不含测试来源/候选安装。StoreController 把签名目录转换为纯目录模型，下载与事务由 Application scope 持有；卸载不依赖服务在线，运行中应用先关闭窗口。Debug Provider 的 app_center_* 仅驱动这些实际入口，不另写测试包事务。
 
 - Debug直链测试的CA/XML资源由公开本地证书生成，只信任回环域；Release不合并该资源或testing配置。安装包从签名artifact HTTPS链接直接下载，目录服务不代理。
-- Debug app_center_* 可显式选择 Mousepad/Chromium，仍调用实际 StoreController；候选的分类/许可证来自本地策略，Chromium 必须显示 PRoot 沙箱禁用限制。
+- Debug app_center_* 可显式选择 APK candidate-apps.json 中的九入口，仍调用实际 StoreController；候选的分类/许可证来自本地策略，Chromium 必须显示 PRoot 沙箱禁用限制。
+
+- NOTE 应用图标以固定 desktopId 选择本地 drawable，无网络/rootfs 前置；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。

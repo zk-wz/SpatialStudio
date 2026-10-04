@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建 Mousepad/可选 Chromium testing 集合；使用真实基线 DB 和 pacman 完整升级求解，不安装软件。"""
+"""构建固定 NOTE 应用 testing 集合；使用真实基线 DB 和 pacman 完整升级求解，不安装软件。"""
 import argparse
 import hashlib
 import json
@@ -35,7 +35,13 @@ def main():
     parser.add_argument('--signing-key', required=True, help='仓库内被忽略的目录签名私钥')
     parser.add_argument('--gnupg-home', required=True, help='仓库内被忽略的 OpenPGP 签名目录')
     parser.add_argument('--with-chromium', action='store_true', help='加入 Chromium 153.0.8010.36-1 测试候选')
+    parser.add_argument('--with-note-apps', action='store_true', help='加入 NOTE.md 全部 Linux GUI 候选')
     args = parser.parse_args()
+    profiles = json.loads((ROOT / 'SpatialStudio/package-manager/src/main/resources/candidate-apps.json').read_text())['apps']
+    selected = profiles if args.with_note_apps else [p for p in profiles if p['packageName'] == 'mousepad' or (args.with_chromium and p['packageName'] == 'chromium')]
+    targets = sorted({p['packageName'] for p in selected} - {'mousepad'})
+    if args.with_note_apps:
+        targets += ['libreoffice-fresh-zh-cn', 'ttf-carlito', 'ttf-caladea', 'ttf-liberation']
     config = load_config()
     cfg = config.data['appcenter']
     base = ROOT / 'downloads/appcenter/snapshots'
@@ -70,12 +76,11 @@ def main():
     if not (solve / 'ALPM_DB_VERSION').is_file(): raise ValueError('无实际 pacman 数据库版本')
     work = ROOT / 'tmp/appcenter-first'
     (work / 'pacman.conf').write_text('[options]\nArchitecture = aarch64\nSigLevel = Required DatabaseOptional\nDisableSandbox\nDisableDownloadTimeout\n' + ''.join(f'[{name}]\nServer = https://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo\n' for name in ('core','extra','alarm')))
-    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'] + (['chromium'] if args.with_chromium else []), check=True)
+    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'] + targets, check=True)
     rows = [line.split('|') for line in (work / 'solution.txt').read_text().splitlines() if line.count('|') == 3]
-    if not rows or not any(row[1:3] == ['mousepad', '0.7.0-1'] for row in rows):
-        raise ValueError('首款 profile 仅支持 Mousepad 0.7.0-1')
-    if args.with_chromium and not any(row[1:3] == ['chromium', '153.0.8010.36-1'] for row in rows):
-        raise ValueError('Chromium profile 仅支持 153.0.8010.36-1；新版须重新审核')
+    for profile in selected:
+        if not any(row[1:3] == [profile['packageName'], profile['version']] for row in rows):
+            raise ValueError(f"固定候选版本漂移：{profile['packageName']} {profile['version']}；新版须重新审核")
     staging = base / 'staging' / cfg['release_id']
     if staging.exists(): raise ValueError('staging 已存在，先核查旧构建')
     repo = staging / 'repo'
@@ -145,9 +150,9 @@ def main():
     rootfs = json.loads((ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json').read_text())
     overlay = json.loads((ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
     if rootfs['assetSha256'] != overlay['rootfsAssetSha256']: raise ValueError('APK base/overlay 不匹配')
-    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=cfg['release_id'], runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=[dict(appId='org.xfce.mousepad', desktopId='org.xfce.mousepad.desktop', name='Mousepad 文本编辑器', packageName='mousepad', version='0.7.0-1', launchProfileId='mousepad-wayland-v1', validationStatus='candidate')], files=files, packages=packages)
-    if args.with_chromium:
-        catalog['apps'].append(dict(appId='chromium', desktopId='chromium.desktop', name='Chromium 浏览器', packageName='chromium', version='153.0.8010.36-1', launchProfileId='chromium-wayland-v1', validationStatus='candidate'))
+    application_fields = ('appId', 'desktopId', 'name', 'packageName', 'version', 'launchProfileId')
+    applications = [dict({field: p[field] for field in application_fields}, validationStatus='candidate') for p in selected]
+    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=cfg['release_id'], runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=applications, files=files, packages=packages)
     body = staging / 'catalog.json'
     body.write_bytes(json.dumps(catalog, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
     subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(staging/'catalog.sig'), str(body)], check=True)

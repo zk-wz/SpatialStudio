@@ -91,6 +91,23 @@ class ProjectRepositoryTest {
         }
     }
 
+    @Test fun noteCandidatesSharePackagesButNeverBorrowAnotherDesktopOrVersion() = withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val apps = JSONArray()
+            CandidateProfiles.all.forEach { p -> apps.put(JSONObject()
+                .put("appId",p.appId).put("desktopId",p.desktopId).put("packageName",p.packageName)
+                .put("version",p.version).put("launchProfileId",p.launchProfileId).put("name",p.name)
+                .put("validationStatus","candidate")) }
+            server.json.put("apps",apps);server.update()
+            val repo=server.repo()
+            assertTrue(repo.refresh())
+            assertEquals(9,repo.applications.size)
+            assertEquals(3,repo.applications.count { it.packageName == "libreoffice-fresh" })
+            apps.getJSONObject(6).put("desktopId",apps.getJSONObject(7).getString("desktopId"));server.update()
+            assertFalse(repo.refresh());assertTrue(repo.applications.isEmpty())
+        }
+    }
+
     /** Two actual ports and a generated CA; production TLS verification remains enabled. */
     private inner class Fixture(val dir: File): java.io.Closeable {
         val metadata = ServerSocket(0,16,java.net.InetAddress.getByName("127.0.0.1"))

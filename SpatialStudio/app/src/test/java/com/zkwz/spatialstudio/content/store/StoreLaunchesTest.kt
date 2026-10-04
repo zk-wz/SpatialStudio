@@ -12,6 +12,38 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class StoreLaunchesTest {
+    @Test fun sameEntryIsBlockedSynchronouslyAcrossPagesUntilCompletion() = runTest {
+        val launches = StoreLaunches(this)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        var calls = 0; var duplicateRelease = 0
+        val task = launches.submit(key = "gimp.desktop") { calls++; response.await() }
+        assertEquals(setOf("gimp.desktop"), launches.starting.value)
+        val duplicate = launches.submit(key = "gimp.desktop", lease = AutoCloseable { duplicateRelease++ }) {
+            fail("duplicate must not execute"); StoreLaunchResult.Command(LaunchOutcome.NotRunning)
+        }
+        assertEquals(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.BUSY), duplicate.await())
+        assertEquals(1, duplicateRelease)
+        launches.dismiss(launches.feedback.value!!.request)
+        assertTrue("dismissing feedback must not re-enable the button", "gimp.desktop" in launches.starting.value)
+        val other = launches.submit(key = "mpv.desktop") { StoreLaunchResult.Command(LaunchOutcome.NotRunning) }
+        other.await(); runCurrent()
+        assertEquals(setOf("gimp.desktop"), launches.starting.value)
+        response.complete(StoreLaunchResult.Command(LaunchOutcome.NotRunning)); task.await(); runCurrent()
+        assertEquals(1, calls); assertTrue(launches.starting.value.isEmpty())
+        launches.submit(key = "gimp.desktop") { calls++; StoreLaunchResult.Command(LaunchOutcome.NotRunning) }.await()
+        runCurrent(); assertEquals(2, calls); assertTrue(launches.starting.value.isEmpty())
+    }
+
+    @Test fun cancellationAndFailureAlwaysRestoreLaunchAvailability() = runTest {
+        val launches = StoreLaunches(this)
+        val queued = launches.submit(key = "queued") { fail("must not dispatch"); StoreLaunchResult.Command(LaunchOutcome.NotRunning) }
+        queued.cancel(); runCurrent(); assertTrue(launches.starting.value.isEmpty())
+        val active = launches.submit(key = "active") { CompletableDeferred<StoreLaunchResult>().await() }
+        runCurrent(); active.cancel(); runCurrent(); assertTrue(launches.starting.value.isEmpty())
+        launches.submit(key = "failure") { error("failure") }.await()
+        runCurrent(); assertTrue(launches.starting.value.isEmpty())
+    }
+
     @Test fun queuedCancellationReleasesReservationWithoutStartingWork() = runTest {
         val launches = StoreLaunches(this)
         var releases = 0; var called = false

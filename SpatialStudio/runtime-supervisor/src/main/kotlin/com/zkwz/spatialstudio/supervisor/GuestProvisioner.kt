@@ -413,12 +413,15 @@ class GuestProvisioner(
         stageAppWrapper("mousepad", "/usr/bin/mousepad")
         stageAppWrapper("thunar", "/usr/bin/thunar")
         stageAppWrapper("gimp", "/usr/bin/gimp")
+        for (name in listOf("lowriter", "localc", "loimpress")) {
+            stageAppWrapper(name, "/usr/lib/libreoffice/program/soffice.bin", libreOfficeWrapper)
+        }
         stageHookStub("usr/bin/mkinitcpio", MKINITCPIO_STUB)
         ensureMachineId()
     }
 
     /** Only wrap packages that actually shipped a real binary. */
-    private fun stageAppWrapper(name: String, guestBinary: String) {
+    private fun stageAppWrapper(name: String, guestBinary: String, body: String = guiWrapper(guestBinary)) {
         val real = File(rootfsBase, guestBinary.removePrefix("/"))
         val wrapper = File(rootfsBase, "usr/local/bin/$name")
         val realOk = real.isFile && real.length() > 4096L
@@ -426,7 +429,7 @@ class GuestProvisioner(
             if (wrapper.isFile && wrapper.length() < 4096L) wrapper.delete()
             return
         }
-        writeExec(wrapper, guiWrapper(guestBinary))
+        writeExec(wrapper, body)
     }
 
     private fun stageHookStub(rel: String, body: String) {
@@ -466,6 +469,26 @@ class GuestProvisioner(
         }
         file.writeText(body)
     }
+
+    // Bypass oosplash's Android-blocked /proc/version read; soffice's first-run exit 81 requests restart.
+    private val libreOfficeWrapper: String get() = """
+        |#!/usr/bin/env bash
+        |set -u
+        |export PATH="/usr/local/lib/spatialstudio-gui-compat:${'$'}{PATH:-/usr/local/bin:/usr/bin}"
+        |export GDK_BACKEND="${'$'}{GDK_BACKEND:-wayland}"
+        |export SAL_USE_VCLPLUGIN="${'$'}{SAL_USE_VCLPLUGIN:-gtk3}"
+        |case "${'$'}{0##*/}" in
+        |    lowriter) set -- --writer "${'$'}@" ;;
+        |    localc) set -- --calc "${'$'}@" ;;
+        |    loimpress) set -- --impress "${'$'}@" ;;
+        |esac
+        |for attempt in 1 2; do
+        |    /usr/lib/libreoffice/program/soffice.bin "${'$'}@"
+        |    code=${'$'}?
+        |    [[ ${'$'}code == 81 ]] || exit "${'$'}code"
+        |done
+        |exit 81
+        |""".trimMargin()
 
     private fun guiWrapper(binary: String): String = """
         |#!/usr/bin/env bash

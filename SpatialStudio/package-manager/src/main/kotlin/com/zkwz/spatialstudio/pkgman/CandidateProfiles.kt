@@ -1,0 +1,32 @@
+package com.zkwz.spatialstudio.pkgman
+
+import org.json.JSONObject
+
+/** APK-owned identity and presentation; the signed server catalogue supplies no launch policy. */
+data class CandidateProfile(
+    val appId: String, val desktopId: String, val packageName: String, val version: String,
+    val launchProfileId: String, val name: String, val categories: List<String>,
+    val homepage: String, val license: String, val notice: String,
+)
+
+object CandidateProfiles {
+    val all: List<CandidateProfile> by lazy {
+        val bytes = checkNotNull(javaClass.getResourceAsStream("/candidate-apps.json")).use { it.readBytes() }
+        val body = JSONObject(bytes.toString(Charsets.UTF_8))
+        check(body.getInt("schemaVersion") == 1)
+        val apps = body.getJSONArray("apps")
+        (0 until apps.length()).map { index ->
+            val app = apps.getJSONObject(index)
+            val categories = app.getJSONArray("categories")
+            CandidateProfile(app.getString("appId"), app.getString("desktopId"), app.getString("packageName"),
+                app.getString("version"), app.getString("launchProfileId"), app.getString("name"),
+                (0 until categories.length()).map(categories::getString), app.getString("homepage"),
+                app.getString("license"), app.getString("notice"))
+        }.also { profiles ->
+            check(profiles.isNotEmpty() && profiles.size <= 32)
+            check(profiles.map { it.appId }.toSet().size == profiles.size)
+            check(profiles.map { it.desktopId }.toSet().size == profiles.size)
+            check(profiles.map { it.launchProfileId }.toSet().size == profiles.size)
+        }
+    }
+}

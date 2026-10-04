@@ -200,3 +200,5 @@
 
 
 - `appcenter_device_gate.py --app mousepad|chromium --mode install|cycle|open`：只接受配置中的 Debug 真机。install 保留已安装候选；cycle 验证离线卸载/缓存重装；open 只证明启动准备，不证明实际窗口或头显。
+
+- appcenter_device_gate.py 的 --app 来自 APK candidate-apps.json；宿主文件锁在ADB/服务操作前拒绝并发Gate；cycle 对实际 StoreController 执行安装→离线卸载→缓存重装，并保持其它候选索引。LibreOffice 三入口共包，删除/恢复按整套索引判断；open-twice 核验重复 BUSY 与占用释放，命令 TimedOut 不代表出图。

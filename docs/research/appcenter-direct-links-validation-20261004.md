@@ -1,7 +1,98 @@
 # 应用中心签名直链与本地 HTTPS 真机验证
 
 > 日期：2026-10-04；环境：PICO Swan、PICO OS 6.2.0、Android 16/API 36、arm64-only。
-> 范围：显式 Debug testing 的 Chromium/Mousepad 安装管理与 Chromium 基础网页；未安装 Release。
+> 范围：显式 Debug testing 的 NOTE 九入口供给、安装管理、启动防重与 APK 图标；Chromium 基础网页证据注明旧发布；未安装 Release。
+
+## NOTE 九入口新发布（当前）
+
+本轮将已有应用能力转换为本地固定版本预编译供给，通过原签名直链/完整 libalpm 路径
+安装，不默认预装进 rootfs，也不提升 stable。新版本只验证本轮范围，历史功能不自动继承。
+
+|项目|当前值|
+|---|---|
+|APK|Debug 1.0/code 1；SHA-256 `0a539630255413ce2feae9def4b2dfc66a22b3ac014c603ee013ed3ead93a88d`|
+|发布|`note-apps-links-20261004`；schema v2；runtime `arch-arm-20260815-overlay-v1`|
+|目录|177403 字节；SHA-256 `b1d807e4876111b24363ad9f1ef8b6d44db9c7a7ae44f5999324047fc9151d5e`|
+|ZIP|915454300 字节，约 873 MiB；SHA-256 `f3d1eeb8a19ca8c29ec10ed7554e46b6a8d6b15254c73dd44a8bdf2faf9d4afb`|
+|内容|323 包及其分离签名、仓库 DB/签名，共 648 成员；九入口对应七个应用包|
+|应用|Mousepad 0.7.0-1、Chromium 153.0.8010.36-1、Thunar 4.20.10-1、GIMP 3.2.6-2、mpv 1:0.41.0-6、imv 5.0.1-2、LibreOffice fresh 26.8.0-2|
+
+`build-mousepad.py --with-note-apps` 与 APK 共读 `candidate-apps.json`。每款严格锁定
+app/desktop/package/version/profile；未知字段、命令、新版或串用入口拒绝。LibreOffice
+三入口合法共包，目录不能下发 argv。发布缓存还含可选中文 LO 包及 Carlito/Caladea/Liberation 字体（当前卡片安装只选择核心包及必需依赖）；
+foot/Host media 继续为 APK 能力，不进入额外下载安装列表。全套源包/DB签名保留。
+
+失败/排查：原注册表只允许两款，LO 的 APK wrapper 也不存在，不能直接扩大服务目录。
+本轮扩展固定九入口，并从已有实验证据复用受控 soffice.bin gtk3/Wayland wrapper：
+跳过 oosplash 的 Android `/proc/version` 拒绝，仅退出 81 重启一次，不吞其它错误；
+真实包存在才写 wrapper，卸载后清自身 wrapper。imv 的发行 desktop 带 NoDisplay=true，
+已有 APK 安全覆盖提供可见入口；发行包仅声明 multimedia-photo-viewer，未附品牌图标。
+
+真机发现 LO 事务 Completed 但 appInstalled=false：三个 desktop 是指向 `/usr/lib/libreoffice/share/xdg/` 的 guest 绝对软链接，Android File.isFile 把目标按宿主根解析。
+修复为通用 guest 路径解析：绝对链接回到 guest root、相对目录链接逐段处理、最多16跳，
+越界/循环拒绝；保留原 desktopId 和 pacman 所有权。主机测试覆盖绝对/相对目录链接、
+目标删除、越界、循环与宿主目标；未修改 Linux 软件包或增加 LO 专属目录特判。
+mpv 的测试辅助路径一度遗漏 epoch `1:`；安装/卸载/重装事务已通过，修正后再核对完整版本。
+
+更新 APK 后第一次 Debug Provider 查询出现 60 秒 ADB 超时，未产生新事务；重启应用
+（无清数据）后查询恢复，三个 LO 入口正确索引，整套离线卸载/缓存重装通过。
+曾在 LO Committing 时提前发起 Mousepad remove，被事务准入拒绝，原提交未重发；
+已改为顺序测试，并给 CLI 加宿主文件锁，在任何 ADB/服务操作前拒绝并发 Gate。
+该观察不代替完整断线/提交中断矩阵；Provider 一次超时根因未定位。
+
+按钮：StoreLaunches 在提交时同步占用 desktopId；同一入口返回 BUSY，发现/已安装/详情
+共用 StateFlow 显示“正在启动…”并禁用按钮；完成/失败/取消释放。切页或收起提示不解除
+占用，不阻断其它入口。单测覆盖同一入口跨页、不同入口、失败、排队/执行取消和租约释放。
+
+图标：联网查阅公开上游图标/许可后，从固定 Arch ARM 包或 Chromium 固定版本源提取
+SVG，转换成九款 512×512 透明 PNG。原 SVG/来源版本/成员/hash/作者/许可随 APK
+`assets/store-icons` 提供，`drawable-nodpi` 避免预缩放；Fit 保留比例，卡片/详情均复用。
+[GIMP 官方](https://www.gimp.org/about/linking.html)明确 Wilber 为 Aryeom Han、CC BY-SA 4.0；
+[Xfce Mousepad](https://gitlab.xfce.org/apps/mousepad)、
+[mpv 图标](https://github.com/mpv-player/mpv/blob/v0.41.0/etc/mpv.svg)、
+[Chromium 图标](https://chromium.googlesource.com/chromium/src/+/153.0.8010.36/chrome/app/theme/chromium/product_logo.svg)、
+[LibreOffice 源](https://github.com/LibreOffice/core/tree/libreoffice-26.8.0.2/sysui/desktop/icons)
+均公开。foot SVG 自带 Lennard Hofmann/CC BY-SA 4.0 元数据；imv 使用项目图片查看器
+vector，未知应用使用通用 vector，去掉字母占位。九 PNG 的 APK 实际字节/512px 已核对，
+已查看转换后的实际图像；头显最终清晰度仍需目视。
+
+实际安装管理：七个应用包分别完成实际 StoreController 安装→停两个服务→离线卸载→
+恢复服务→缓存重装；终端始终 installed=true/installable=false，其它候选索引保留。
+Thunar 首装新增11包、GIMP58、imv5、mpv55、LO40；已装 Mousepad/Chromium 也再循环。
+LO remove=1（核心包），三目标入口及附带 Base/Draw/Math 等一起消失，重装一起恢复；
+Calc/Impress 单独入口的实际包版本/固定 file 来源核对通过。依赖保留，不删 home 文档。
+首次文件服务发送915454300字节，目录711148字节（至当时健康快照）；后续各循环 files=0，
+证明共享 ZIP 复核缓存复用。ZIP 并非每款重新下载，也不是单款包体积。
+
+真实双提交：startingDuring=true、duplicateBusy=true、startingAfter=false；只出现一个
+1172×960 Mousepad Surface，PixelCopy为清晰空白文档，正常关闭后消失。
+其 launchResult=Command:TimedOut，只证明等待结束；启动完成另由实际窗口/像素确认。
+按钮的失败/取消释放由主机测试证明，未在头显实体连击或重做完整准备故障矩阵。
+
+当前包的基本使用与清理（均沿统一 Wayland/PICO 既有路径，未改窗口/GPU消费者）：
+
+|入口|本轮实际 Surface 与结果|未证明|
+|---|---|---|
+|Mousepad|1172×960 空白文档，真实打开/单实例双提交保护/正常关闭|中文编辑保存、头显|
+|Thunar|640×517 home 目录，图标和工具栏可见；正常关闭|新建/复制/拖放完整工作流|
+|GIMP|首启欢迎 800×754，关闭欢迎后主界面800×637可见；正常关闭|PNG/XCF/输入/resize；欢迎层下缘内容超出采集边界，未定位|
+|Writer/Calc/Impress|三个1805×1017独立Surface；正文/表格/模板画面可见，关闭首启提示与窗口后全部消失|新版本文档保存/格式往返/演示/输入|
+|imv|按NOTE结构化argv打开项目雪山JPEG，1280×720实际图像、比例正确，正常关闭|其它格式/缩放/输入；不带文件的商店打开不能证明图片功能|
+|mpv|商店pseudo-gui空闲960×540窗口；正常关闭|本轮未重测实际视频/音频/性能|
+
+GIMP 首启插件扫描耗时超出 open 命令等待，后续实窗才证明启动；日志同时有可选
+PDF/脚本/AV1 组件缺 libgs.so.10/gjs/librav1e.so.0.8 的警告、xdg_foreign 未支持警告。
+未为这些可选格式静默补包、改全局GPU或包装为完整审核通过。
+图片 fixture 只通过既有项目测试集推送，截图/原始日志仅存项目 tmp，不提交。
+最后只关闭本轮创建的空白/fixture窗口，保留应用安装、共享缓存、两个服务/USB reverse
+及用户数据供手测；发布为本地 testing，没有公网 GitCode 实链或 stable 发布。
+
+本轮相关四模块单测（含 guest 软链接回归）和 assembleDebug 通过；16 项服务器测试、11 项配置测试通过。
+Debug 最终更新/16.8 秒基础 smoke 通过，rootfs READY，没有清 app/rootfs/home。
+未跑完整 GPU/输入/媒体/保存矩阵或 Release，测试状态保持 candidate。
+
+后续章节记录之前 `chromium-mousepad-links-20261004` 的浏览器样本与安装管理，
+其 607 MiB/151 包、旧 APK hash 与网页 Surface 证据仅对应那个发布；不能给本轮新增版本背书。
 
 ## 问题、依据与停止线
 
@@ -18,7 +109,7 @@ rootfs 或 stable。停止线为安装管理循环和基础网页实像素；GPU
 策略和统一 GuestAppLauncher，不增加新 wrapper、Surface 或 compositor 特判。
 协议依据见 [服务设计](../../AppCenterServer/docs/plan.md#9-官方依据与未证明)。
 
-## 当前版本与供给布局
+## 前一 Chromium 样本版本与供给布局
 
 |项目|当前值|
 |---|---|
@@ -41,7 +132,7 @@ PKGINFO及实际repo-add DB（名称/版本/架构/文件/SHA/嵌入签名）。
 的HTTPS URL/size/hash及成员表。客户端先验目录，再直连文件宿主、验ZIP并有界展开；
 guest继续验包和项目DB签名。没有关闭包签名、镜像补包或远端argv。
 
-客户端最多接受两款不重复的固定身份/version/desktop/profile；未知profile、新版、
+前一 Chromium 样本客户端最多接受两款不重复的固定身份/version/desktop/profile；未知profile、新版、
 重复应用或远端执行字段拒绝。Chromium卡片显示浏览器分类、BSD许可及PRoot沙箱禁用
 限制，保持candidate/UNVERIFIED。终端为APK内置离线应用，始终不可商店安装或卸载。
 

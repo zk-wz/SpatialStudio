@@ -141,3 +141,5 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - PackageService 必须在受控 `gpg-agent --daemon` 命令下启动，活跃实例按完整固定argv匹配。避免keyring包hook隐式daemon继承libalpm输出管道而阻止EOF/提交完成；不能用等待超时当完成，也不因argv0都是gpg-agent就冒认其它provision命令。
 
 - 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。切版前重启应用/会话，不清 rootfs/home。
+
+- LibreOffice wrapper 只在真实 soffice.bin 安装后写入，固定 gtk3/Wayland 并跳过 Android 阻断的 oosplash /proc/version 读取；仅退出 81 重试一次，正常错误不吞掉。卸载后清自身 wrapper，不假装应用仍存在；不得进入全局渲染或环境特判。

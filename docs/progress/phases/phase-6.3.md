@@ -33,80 +33,80 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P0
   - 依赖：P6-002、P6-011
   - 验收：PTY、中文字体、输入/快捷键、滚动、多个独立终端与退出；并完成本阶段共同应用验收。
-  - 进展：2026-10-04｜直链模式真机循环再次确认终端installed=true/installable=false，内置终端审核范围不变。
-  - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜NOTE新release逐款循环确认终端installed=true/installable=false；APK内置foot图标512px，离线能力审核范围不变。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-002` Mousepad 文本编辑器：审核、测试与供给
   - 状态：进行中
   - 优先级：P0
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：UTF-8/中文打开、编辑、另存、取消关闭、保存重开与卸载；并完成本阶段共同应用验收。
-  - 进展：2026-10-04｜新release mousepad-links-20261004的HTTPS直接下载/安装管理再验通过；没有重验中文输入保存、窗口契约或头显，仍为candidate。
-  - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜Mousepad 0.7.0-1新集合安装/离线卸载/缓存重装、单窗口空白Surface及启动双提交BUSY通过；未重验中文编辑保存/头显，仍candidate。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-003` Thunar 文件管理器：审核、测试与供给
   - 状态：待办
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：目录遍历、新建/重命名/复制/删除测试文件、返回导航、文件打开、关闭；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜Thunar 4.20.9 目录/新建目录已证；新发布来源与完整文件工作流需复测。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-04｜Thunar 4.20.10-1新签名集合安装/离线卸载/缓存重装与实际启动通过；旧4.20.9文件工作流不能给新版完整背书。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-004` GIMP 图像编辑：审核、测试与供给
   - 状态：待办
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：PNG 打开、画笔、XCF 保存重开、导出、Glycin wrapper、dialog 与关闭；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜GIMP 3.2.4 PNG/XCF 已证；新包与共用依赖不得自动标为已验证。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-04｜GIMP 3.2.6-2安装循环/空白主界面/正常关闭通过；首启欢迎下缘超界及可选组件警告未解，旧PNG/XCF证据不自动继承。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-005` LibreOffice Writer：审核、测试与供给
   - 状态：待办
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：中文文档编辑、ODT/DOCX 保存重开、导出 PDF、对话框和正常退出；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜套件已有多窗/格式往返证据；Writer 单独入口和新版本需复测。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-04｜LibreOffice fresh 26.8.0-2新包安装循环及Writer空白Surface通过；guest绝对desktop软链接扫描已修，三入口联动，格式/输入/头显待验。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-006` LibreOffice Calc：审核、测试与供给
   - 状态：待办
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：表格输入/公式、ODS/XLSX 保存重开、Format Cells、另存、resize 与关闭；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜Calc 像素/geometry 修复已证；实体输入/最终版本与新来源 Gate 未闭合。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-04｜同一LO新包三入口联动安装/卸载/缓存重装，Calc独立打开及空白表格Surface通过；新版实体输入/保存/Gate未闭合。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-007` LibreOffice Impress：审核、测试与供给
   - 状态：待办
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：PPTX/ODP 打开编辑保存、幻灯播放、菜单/弹窗、恢复与退出；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜popup 坐标修复已证；实际演示与新发布集合待测。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-04｜同一LO新包三入口联动安装/卸载/缓存重装，Impress独立打开/模板对话框Surface及正常关闭通过；实际演示/保存/头显待验。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-008` mpv 播放器：审核、测试与供给
   - 状态：待办
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：本地音视频、暂停/跳转/音轨/字幕、比例/resize、声音和退出；单独记录解码路径；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜已接入且有性能失败证据；通用 GPU 功能与 1440p60 性能分别验收，不靠临时参数掩盖。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-04｜mpv 1:0.41.0-6安装循环/含epoch版本核对、pseudo-gui空闲窗口/正常关闭通过；未重验视频/音频/GPU/性能。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-009` imv 图片查看：审核、测试与供给
   - 状态：待办
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：PNG/JPEG 横竖全景、翻图/缩放、按比例显示、输入与关闭；并完成本阶段共同应用验收。
-  - 进展：2026-10-03｜已有本地启动条目但未提升为精选；ARM 包与实际功能需完整审核。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-04｜imv 5.0.1-2安装循环、NOTE项目JPEG实图1280×720/正常关闭通过；APK用图片矢量，无文件的商店打开不算图片功能，格式/缩放/输入待验。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-010` Chromium 浏览器：审核、测试与供给
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6.1-008、SRV-A2-003
   - 验收：网页导航、中文输入、下载、视频/音频、标签多窗、沙箱限制和退出；并完成本阶段共同应用验收。
-  - 进展：2026-10-04｜Chromium 153.0.8010.36-1已作testing候选，本地签名HTTPS下载/安装/离线卸载/缓存重装通过，网页与正常关闭有Surface证据；实际L0/GPU初始化失败、禁用沙箱，完整输入/媒体/头显待验。
-  - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
+  - 进展：2026-10-04｜Chromium 153.0.8010.36-1在NOTE共享新集合再验安装/离线卸载/缓存重装；前发布网页/正常关闭已证，L0/GPU失败和沙箱禁用仍在，完整输入/媒体/头显待验。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.3-011` Firefox 浏览器：审核、测试与供给
   - 状态：待办

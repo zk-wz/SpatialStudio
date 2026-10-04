@@ -26,7 +26,7 @@
   - 优先级：P0
   - 依赖：P6.1-001
   - 验收：集中管理 app/desktop/包身份与版本范围、结构化 argv、wrapper/backend；未知 profile 拒绝，无远端命令注入。
-  - 进展：2026-10-04｜首轮本地固定Mousepad身份/版本/profile接既有结构化argv，未知profile拒绝；完整多应用注册表仍待实施。
+  - 进展：2026-10-04｜APK candidate-apps.json 固定 NOTE 九入口的身份/精确版本/profile，与构建器共读；LibreOffice 三入口共包且本地 argv，通用版本范围/stable 仍开放。
   - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.1-003` 统一封闭的项目分发来源
@@ -74,7 +74,7 @@
   - 优先级：P0
   - 依赖：P6.1-002、P6.1-007
   - 验收：事务成功后完整重建 package→desktop→profile 映射；多入口不丢失，卸载按共享依赖影响求解，不手工删除库。
-  - 进展：2026-10-04｜Chromium新release实际StoreController下载/安装/离线卸载/缓存重装两轮通过，Mousepad/内置终端索引保留；多入口和完整共享依赖审核仍开放。
+  - 进展：2026-10-04｜NOTE 新release 七应用包逐款实际安装/离线卸载/缓存重装通过，LO三入口一起消失/恢复，guest绝对desktop软链接扫描已修；完整共享依赖功能审核仍开放。
   - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.1-009` 一款新来源全旅程与故障矩阵
@@ -82,7 +82,7 @@
   - 优先级：P0
   - 依赖：P6.3-002、P6.1-006、SRV-A2-005
   - 验收：Mousepad 从当前 WSL 本地服务按固定发布安装→打开→编辑保存→正常关闭→卸载；服务器切版/缺包/错误 runtime/profile 均可解释。
-  - 进展：2026-10-04｜本轮只回归安装管理链路；没有重测中文编辑保存/窗口最终像素。
+  - 进展：2026-10-04｜本轮再验安装管理、空白窗口/正常关闭和启动防重；没有重测中文编辑保存或头显最终画面。
   - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.1-010` 受控更新与终端外部改库边界
@@ -125,6 +125,22 @@
   - 进展：2026-10-04｜完成：主机安全夹具、真机首次HTTPS ZIP下载和重启后新release安装/离线卸载/缓存重装通过；未清应用/rootfs/home数据。
   - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
+- [x] `P6.1-015` 启动准备期间禁止同一入口重复打开
+  - 状态：已完成
+  - 优先级：P1
+  - 依赖：P6-002
+  - 验收：提交时同步占用 desktopId，发现/已安装/详情共享禁用状态；终态、失败或取消恢复，切页/收提示不解锁，不同入口独立；主机和 Debug 实际重复启动拒绝验证通过。
+  - 进展：2026-10-04｜主机跨页/不同入口/失败/取消/租约回归通过；实际 StoreController 双提交 startingDuring=true、duplicateBusy=true、startingAfter=false，仅一个 Mousepad Surface；头显按钮观感另验。
+  - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
+
+- [x] `P6.1-016` NOTE 应用的 APK 内置图标
+  - 状态：已完成
+  - 优先级：P1
+  - 依赖：—
+  - 验收：公开固定来源 SVG 与作者/许可/hash随 APK 分发；九款512px PNG及imv矢量离线消费、Fit保持比例，未知应用用通用图形；构建打包和相关 Debug smoke 通过。
+  - 进展：2026-10-04｜九款源SVG/PNG实际APK字节与512px核验、主机回归及16.8秒Debug smoke通过；imv无附带品牌图标使用项目矢量，头显最终清晰度未证明。
+  - 证据：[图标来源](../../../SpatialStudio/app/src/main/assets/store-icons/NOTICES.md)；[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
+
 ## 退出条件
 
-P6.1-001～P6.1-014 全部完成，至少一款固定签名直链应用及真实事务故障矩阵闭合；现有页面只作为操作入口，页面风格不在验收内。新服务来源的 Release 在 Phase 8 由用户完成。
+P6.1-001～P6.1-016 全部完成，至少一款固定签名直链应用及真实事务故障矩阵闭合；现有页面只作为操作入口，页面风格不在验收内。新服务来源的 Release 在 Phase 8 由用户完成。

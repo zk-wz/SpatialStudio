@@ -8,10 +8,15 @@
       "name": "Mousepad 文本编辑器",
       "comment": "轻量级 GTK 3 Wayland 文本编辑器",
       "icon": "org.xfce.mousepad",
-      "categories": ["Office", "TextEditor"],
+      "categories": [
+        "Office",
+        "TextEditor"
+      ],
       "backend": "native-wayland",
       "validation": "unverified",
-      "execOverride": ["/usr/local/bin/mousepad"]
+      "execOverride": [
+        "/usr/local/bin/mousepad"
+      ]
     },
     {
       "appId": "thunar",
@@ -20,10 +25,16 @@
       "name": "Thunar 文件管理器",
       "comment": "轻量级 GTK 3 Wayland 文件管理器",
       "icon": "org.xfce.thunar",
-      "categories": ["System", "FileManager"],
+      "categories": [
+        "System",
+        "FileManager"
+      ],
       "backend": "native-wayland",
       "validation": "unverified",
-      "execOverride": ["/usr/local/bin/thunar", "/home/spatialdesktop"]
+      "execOverride": [
+        "/usr/local/bin/thunar",
+        "/home/spatialdesktop"
+      ]
     },
     {
       "appId": "mpv",
@@ -32,10 +43,16 @@
       "name": "mpv",
       "comment": "Wayland 视频播放器",
       "icon": "mpv",
-      "categories": ["AudioVideo", "Player"],
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
       "backend": "native-wayland",
       "validation": "unverified",
-      "execOverride": ["/usr/bin/mpv", "--player-operation-mode=pseudo-gui"]
+      "execOverride": [
+        "/usr/bin/mpv",
+        "--player-operation-mode=pseudo-gui"
+      ]
     },
     {
       "appId": "imv",
@@ -44,10 +61,15 @@
       "name": "imv",
       "comment": "Wayland 图片查看器",
       "icon": "imv",
-      "categories": ["Graphics", "Viewer"],
+      "categories": [
+        "Graphics",
+        "Viewer"
+      ],
       "backend": "native-wayland",
       "validation": "unverified",
-      "execOverride": ["/usr/bin/imv"]
+      "execOverride": [
+        "/usr/bin/imv"
+      ]
     },
     {
       "appId": "gimp",
@@ -56,10 +78,68 @@
       "name": "GIMP 图像编辑器",
       "comment": "GIMP 3 原生 Wayland 图像编辑器",
       "icon": "gimp",
-      "categories": ["Graphics", "2DGraphics", "RasterGraphics"],
+      "categories": [
+        "Graphics",
+        "2DGraphics",
+        "RasterGraphics"
+      ],
       "backend": "native-wayland",
       "validation": "unverified",
-      "execOverride": ["/usr/local/bin/gimp", "--no-splash"]
+      "execOverride": [
+        "/usr/local/bin/gimp",
+        "--no-splash"
+      ]
+    },
+    {
+      "appId": "libreoffice-writer",
+      "desktopId": "libreoffice-writer.desktop",
+      "packageName": "libreoffice-fresh",
+      "name": "LibreOffice Writer",
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "icon": "libreoffice-writer",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/lowriter"
+      ]
+    },
+    {
+      "appId": "libreoffice-calc",
+      "desktopId": "libreoffice-calc.desktop",
+      "packageName": "libreoffice-fresh",
+      "name": "LibreOffice Calc",
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "icon": "libreoffice-calc",
+      "categories": [
+        "Office",
+        "Spreadsheet"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/localc"
+      ]
+    },
+    {
+      "appId": "libreoffice-impress",
+      "desktopId": "libreoffice-impress.desktop",
+      "packageName": "libreoffice-fresh",
+      "name": "LibreOffice Impress",
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "icon": "libreoffice-impress",
+      "categories": [
+        "Office",
+        "Presentation"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/loimpress"
+      ]
     }
   ]
 }

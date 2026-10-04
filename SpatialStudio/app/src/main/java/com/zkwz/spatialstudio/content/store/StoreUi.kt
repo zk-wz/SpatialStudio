@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import com.zkwz.spatialstudio.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -101,14 +104,30 @@ fun StoreSearchField(
     )
 }
 
+/** Exact APK-owned desktop identities; never resolve a remote icon path to a resource. */
+private fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
+    "spatialdesktop-terminal.desktop", "foot.desktop" -> R.drawable.store_foot
+    "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
+    "thunar.desktop" -> R.drawable.store_thunar
+    "gimp.desktop" -> R.drawable.store_gimp
+    "mpv.desktop" -> R.drawable.store_mpv
+    "imv.desktop", "imv-dir.desktop" -> R.drawable.store_image
+    "libreoffice-writer.desktop" -> R.drawable.store_libreoffice_writer
+    "libreoffice-calc.desktop" -> R.drawable.store_libreoffice_calc
+    "libreoffice-impress.desktop" -> R.drawable.store_libreoffice_impress
+    "chromium.desktop" -> R.drawable.store_chromium
+    else -> null
+}
+
 @Composable
 fun StoreAppIcon(
     item: StoreItemSnapshot,
     controller: StoreController,
     sizeDp: Int = 64,
 ) {
+    val bundled = bundledStoreIcon(item.desktopId)
     val bitmap by produceState<Bitmap?>(initialValue = null, item.id, item.generation) {
-        value = withContext(Dispatchers.IO) {
+        value = if (bundled != null) null else withContext(Dispatchers.IO) {
             val file = controller.resolveIconFile(item) ?: return@withContext null
             controller.iconDecoder.decodeFile(file, controller.iconCacheKey(item, file))
         }
@@ -121,20 +140,19 @@ fun StoreAppIcon(
         contentAlignment = Alignment.Center,
     ) {
         val current = bitmap
-        if (current != null) {
+        if (bundled != null) {
+            Image(painterResource(bundled), contentDescription = item.name,
+                modifier = Modifier.fillMaxSize().padding(4.dp), contentScale = ContentScale.Fit)
+        } else if (current != null) {
             Image(
                 bitmap = current.asImageBitmap(),
                 contentDescription = item.name,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
             )
         } else {
-            Text(
-                item.name.take(1).ifEmpty { "应用" },
-                fontSize = (sizeDp / 2).sp,
-                fontWeight = FontWeight.SemiBold,
-                color = StoreCaption,
-            )
+            Image(painterResource(R.drawable.store_generic), contentDescription = item.name,
+                modifier = Modifier.fillMaxSize().padding(8.dp), contentScale = ContentScale.Fit)
         }
     }
 }
@@ -147,7 +165,9 @@ fun StoreAppCard(
     runningCount: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    val enabled = item.action != StoreAction.NONE && item.disabledReason == null
+    val startingApps by controller.startingApps.collectAsState()
+    val starting = item.action == StoreAction.OPEN && item.desktopId in startingApps
+    val enabled = item.action != StoreAction.NONE && item.disabledReason == null && !starting
     Column(
         modifier
             .clip(CardShape)
@@ -192,7 +212,7 @@ fun StoreAppCard(
                 },
                 enabled = enabled,
             ) {
-                Text(actionLabel(item))
+                Text(if (starting) "正在启动…" else actionLabel(item))
             }
         }
     }

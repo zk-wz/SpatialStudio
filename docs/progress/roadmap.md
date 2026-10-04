@@ -29,12 +29,12 @@ Python HTTPS文件夹提供；正式计划以GitCode公开附件为文件宿主�
 启动→编辑保存→正常关闭→卸载。testing用于显式Debug审核，stable才可普通/Release供给。
 终端是APK内置离线应用，不进入下载安装目录，foot/terminfo受保护；额外应用逐款审核。
 
-2026-10-04直链切片已实现schema v2签署URL/size/hash，141包完整ZIP约483MiB。
-两个USB reverse让真机分别访问目录HTTP与文件HTTPS；本地CA仅Debug回环域受信，
-guest只读已校验file缓存。首次包流量506616167字节全部由文件进程提供，目录158088字节。
-切换 release 须重启当前会话。正常安装管理通过；预取仍在确认前，下载取消/空间准入/完整中断恢复开放。
-真实GitCodeURL未提供，公网/CDN/LAN未验证；本轮未重验输入保存/头显，不提升candidate。
-详见[应用中心验证](../research/appcenter-direct-links-validation-20261004.md)。
+2026-10-04 直链切片已实现 schema v2 签署 URL/size/hash；当前 NOTE 九入口/323 包
+共享 ZIP 约 873 MiB，包与 DB 签名保留。两个 USB reverse 分别连接目录 HTTP 与文件 HTTPS；
+本地 CA 仅 Debug 回环域受信，guest 只读已校验 file 缓存。APK 注册表严格固定九入口
+身份/版本/profile，LibreOffice 三入口共包。切版须重启当前会话。
+本轮按用户需求只补既有页面的启动忙碌禁用和离线静态图标，不扩张应用中心 UI 设计。
+预取仍在确认前，下载取消/空间准入/完整中断恢复和逐款完整审核仍开放。
 
 功能 MVP 包含受控安装/卸载/更新、本地策略启动、多个真实窗口、保存/文件访问、键鼠/IME、
 剪贴板/音频与会话恢复。目录只正式提供本项目审核的版本；包库不作为全部 GUI 应用列表。

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -161,6 +162,8 @@ fun StoreDetailPage(
     onBack: () -> Unit,
 ) {
     val scroll = rememberScrollState()
+    val startingApps by controller.startingApps.collectAsState()
+    val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
     val protectedPkg = item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     Column(
         Modifier
@@ -187,8 +190,8 @@ fun StoreDetailPage(
                         }
                     },
                     enabled = item.action != com.zkwz.spatialstudio.catalog.StoreAction.NONE &&
-                        item.disabledReason == null,
-                ) { Text(actionLabel(item)) }
+                        item.disabledReason == null && !starting,
+                ) { Text(if (starting) "正在启动…" else actionLabel(item)) }
             }
         }
         Spacer(Modifier.height(16.dp))

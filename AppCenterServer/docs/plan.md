@@ -11,7 +11,7 @@
 
 正式软件仍只提供经过审核的版本。启动方式固定于APK的launchProfile，服务器没有argv、
 环境、shell或远端执行字段。终端由APK默认离线提供，不进入下载安装目录，也禁止商店
-卸载。当前额外安装应用是Mousepad/Chromium testing候选，图片查看器等按Phase6.3逐款接入。
+卸载。当前 NOTE.md 九入口作为 testing 候选提供；精选审核仍按 Phase 6.3 逐款验收。
 不设计应用中心UI、账户、支付、消息推送或云编译。
 
 
@@ -50,9 +50,9 @@
 
 URL也是签名内容；不从服务器新公钥建立信任，不依赖跨语言重序列化。客户端拒绝错签、
 重复/未知字段、旧序列、过期目录、错runtime/资产hash/架构、未知profile或版本。当前
-仅固定Mousepad 0.7.0-1与Chromium 153.0.8010.36-1候选profile，最多两款且拒绝重复；
+APK candidate-apps.json 固定九入口的身份/精确版本/profile，最多九项且拒绝重复；LibreOffice 三入口允许共包。
 新版/未知profile拒绝。Chromium复用APK本地Wayland启动策略并明示沙箱禁用；
-通用多应用注册/stable/轮换仍未完成。
+固定九入口注册已实现；通用版本范围/stable/轮换仍未完成。
 
 目录最大1MiB，签名384字节；ZIP最多4GiB，文件表最多2048项、单文件1GiB、展开合计
 4GiB。文件名受限、必须含spatial.db及签名。HTTPS允许最多5次重定向（含CDN），禁止

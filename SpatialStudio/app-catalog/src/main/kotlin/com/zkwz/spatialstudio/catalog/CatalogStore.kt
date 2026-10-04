@@ -169,19 +169,19 @@ class CatalogStore(
     private fun desktopExists(entry: AppEntry): Boolean {
         if (entry.source == AppSource.BUILTIN) return File(rootfsDir(), "usr/bin/foot").isFile
         val desktopFile = listOf(
-            File(rootfsDir(), "usr/share/applications/${entry.desktopId}"),
-            File(rootfsDir(), "usr/local/share/applications/${entry.desktopId}"),
+            guestCatalogFile(rootfsDir(), "usr/share/applications/${entry.desktopId}"),
+            guestCatalogFile(rootfsDir(), "usr/local/share/applications/${entry.desktopId}"),
             File(homeDir(), ".local/share/applications/${entry.desktopId}"),
-        ).any { it.isFile }
+        ).any { it?.isFile == true }
         if (desktopFile) return true
         fun guestBinary(path: String): File? {
             // Host-staged /usr/local/bin wrappers exist before the package is
             // installed; they must not mark curated cards as installed.
             if (path.startsWith("/usr/local/bin/")) return null
             return if (path.startsWith("/")) {
-                File(rootfsDir(), path.removePrefix("/"))
+                guestCatalogFile(rootfsDir(), path)
             } else {
-                File(rootfsDir(), "usr/bin/$path")
+                guestCatalogFile(rootfsDir(), "usr/bin/$path")
             }
         }
         val tryExec = entry.tryExec
@@ -216,12 +216,21 @@ class CatalogStore(
             File(homeDir(), ".local/share/applications"),
         )
         val out = ArrayList<AppEntry>()
+        val root = rootfsDir().toPath().toAbsolutePath().normalize()
         val owners = desktopOwners()
         val localeTag = locale()
         for (dir in dirs) {
-            val files = dir.listFiles { f -> f.isFile && f.name.endsWith(".desktop") } ?: continue
-            for (f in files.sortedBy { it.name }) {
-                val text = runCatching { f.readText() }.getOrNull() ?: continue
+            val nominal = dir.toPath().toAbsolutePath().normalize()
+            val guestRelative = if (nominal.startsWith(root)) root.relativize(nominal).toString() else null
+            val resolvedDir = if (guestRelative != null) guestCatalogFile(root.toFile(), guestRelative) ?: continue else dir
+            val files = resolvedDir.listFiles { f -> f.name.endsWith(".desktop") } ?: continue
+            for (listed in files.sortedBy { it.name }) {
+                val f = File(dir, listed.name)
+                val desktopFile = if (guestRelative != null) {
+                    guestCatalogFile(root.toFile(), "$guestRelative/${listed.name}") ?: continue
+                } else listed
+                if (!desktopFile.isFile) continue
+                val text = runCatching { desktopFile.readText() }.getOrNull() ?: continue
                 val parsed = DesktopEntryParser.parse(f.name, text, localeTag) ?: continue
                 val source = if (dir.absolutePath.contains("${File.separator}.local${File.separator}")) {
                     AppSource.USER

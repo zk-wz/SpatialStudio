@@ -31,9 +31,9 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
-            "app_center_refresh", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open" -> {
+            "app_center_refresh", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open", "app_center_open_twice" -> {
                 val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
-                require(appId in setOf("org.xfce.mousepad", "chromium"))
+                require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId })
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 graph.appScope.launch(Dispatchers.IO) {
                     val body = JSONObject().put("schemaVersion",1).put("operation",method).put("requestId",requestId)
@@ -51,9 +51,16 @@ class DeviceDebugProvider : ContentProvider() {
                                 controller.requestRemove(item)
                                 withTimeout(180_000) { controller.tx.first { it.phase != "Planning" && it.phase != "Resolving" } }
                             }
-                            "app_center_open" -> {
+                            "app_center_open", "app_center_open_twice" -> {
                                 val item = graph.catalog.store.value.installed.single { it.appId == appId }
-                                val outcome = withTimeout(1_200_000) { controller.open(item).await() }
+                                val task = controller.open(item)
+                                if (method == "app_center_open_twice") {
+                                    body.put("startingDuring", item.desktopId in controller.startingApps.value)
+                                    val duplicate = controller.open(item).await()
+                                    body.put("duplicateBusy", duplicate == com.zkwz.spatialstudio.content.store.StoreLaunchResult.Rejected(com.zkwz.spatialstudio.content.store.StoreLaunchResult.Reason.BUSY))
+                                }
+                                val outcome = withTimeout(1_200_000) { task.await() }
+                                body.put("startingAfter", item.desktopId in controller.startingApps.value)
                                 body.put("launchResult",when(outcome) {
                                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Rejected -> "Rejected:${outcome.reason}"
                                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Command -> "Command:${outcome.outcome.javaClass.simpleName}"
@@ -71,6 +78,7 @@ class DeviceDebugProvider : ContentProvider() {
                             .put("reindexFailed",state.reindexFailed).put("catalogAvailable",catalog.catalogAvailable)
                             .put("catalogError",catalog.catalogError).put("discoverCount",catalog.discover.size)
                             .put("installedCount",catalog.installed.size)
+                            .put("installedApps",org.json.JSONArray(catalog.installed.map { it.appId }))
                             .put("mousepadInstalled",catalog.installed.any { it.appId == "org.xfce.mousepad" })
                             .put("appId",appId).put("appInstalled",catalog.installed.any { it.appId == appId })
                             .put("chromiumInstalled",catalog.installed.any { it.appId == "chromium" })

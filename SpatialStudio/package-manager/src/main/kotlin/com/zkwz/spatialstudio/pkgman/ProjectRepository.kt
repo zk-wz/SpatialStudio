@@ -14,7 +14,9 @@ import java.nio.charset.CodingErrorAction
 data class ProjectApplication(
     val appId: String, val desktopId: String, val name: String,
     val packageName: String, val version: String, val launchProfileId: String,
-)
+) {
+    val profile: CandidateProfile get() = CandidateProfiles.all.single { it.appId == appId }
+}
 
 class ProjectRepository(
     configBytes: ByteArray,
@@ -47,17 +49,14 @@ class ProjectRepository(
                 exact(app, setOf("appId", "desktopId", "name", "packageName", "version", "launchProfileId", "validationStatus"))
                 require(app.getString("validationStatus") == "candidate")
                 // APK-owned, versioned candidate contracts. The server cannot add launch policy.
-                val expected = when (app.getString("appId")) {
-                    "org.xfce.mousepad" -> listOf("org.xfce.mousepad.desktop", "mousepad", "0.7.0-1", "mousepad-wayland-v1")
-                    "chromium" -> listOf("chromium.desktop", "chromium", "153.0.8010.36-1", "chromium-wayland-v1")
-                    else -> error("unknown candidate")
-                }
+                val profile = CandidateProfiles.all.single { it.appId == app.getString("appId") }
+                val expected = listOf(profile.desktopId, profile.packageName, profile.version, profile.launchProfileId)
                 require(listOf("desktopId", "packageName", "version", "launchProfileId").map(app::getString) == expected)
                 val name = app.getString("name"); require(name.length in 1..128)
                 ProjectApplication(app.getString("appId"), app.getString("desktopId"), name,
                     app.getString("packageName"), app.getString("version"), app.getString("launchProfileId"))
             }
-            require(applications.size in 1..2 && applications.map { it.appId }.toSet().size == applications.size)
+            require(applications.size in 1..CandidateProfiles.all.size && applications.map { it.appId }.toSet().size == applications.size)
             val hash = sha(body)
             if (stateFile.isFile) {
                 require(stateFile.length() <= 4096)
@@ -112,7 +111,7 @@ class ProjectRepository(
         downloadUrl(artifact.getString("url"))
         require(integer(artifact, "size") in 1..4L*1024*1024*1024)
         require(artifact.getString("sha256").matches(Regex("[a-f0-9]{64}")))
-        require(value.getJSONArray("packages").length() in 1..1024 && value.getJSONArray("apps").length() in 1..2)
+        require(value.getJSONArray("packages").length() in 1..1024 && value.getJSONArray("apps").length() in 1..CandidateProfiles.all.size)
         return value
     }
 

@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "icons": [
+    {
+      "name": "foot",
+      "source": "https://codeberg.org/dnkl/foot/src/tag/1.28.0/icons/hicolor/scalable/apps/foot.svg",
+      "package": "foot-1.28.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "f941e7955c4ac814e99c3f2f91179c64c9de0c8fe26e3ab341e911e8cdbd83b6",
+      "member": "usr/share/icons/hicolor/scalable/apps/foot.svg",
+      "sourceSha256": "afd748355f6feffb2203982abc963d9c503121b8fb394c23dbbcc9ba546e6e04",
+      "license": "CC-BY-SA-4.0",
+      "author": "Lennard Hofmann",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "b4d397e2478df18241eaef92aaa6ece85d4aba196ea68ed0fc046358f77b0053",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "mousepad",
+      "source": "https://gitlab.xfce.org/apps/mousepad/-/blob/mousepad-0.7.0/icons/scalable/org.xfce.mousepad.svg",
+      "package": "mousepad-0.7.0-1-aarch64.pkg.tar.xz",
+      "packageSha256": "8fc8ee298385c23ae2d1badffae1dbeb5b107c67e41a329cc6628e7fe0e42010",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.xfce.mousepad.svg",
+      "sourceSha256": "6af2a4728e5329af9b3b9acba1032fc6d919ac704fd4c6e5e366c7f76544d88d",
+      "license": "GPL-2.0-or-later",
+      "author": "Maurizio Galli / Xfce contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "d8218883c355410bae9bf187ea4133b2bcf019f9f81c4b5bd2e42fb3bf14e7c5",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "thunar",
+      "source": "https://gitlab.xfce.org/xfce/thunar",
+      "package": "thunar-4.20.10-1-aarch64.pkg.tar.xz",
+      "packageSha256": "3fa7a91f2a2719be35e9a3fad603bc6ad42a48d0a2e60c9034c3dba26b013376",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.xfce.thunar.svg",
+      "sourceSha256": "f475521446244b0c30a39b04ddb8cc5cfed372507095abe9cad678823e9e5f39",
+      "license": "GPL-2.0-or-later",
+      "author": "Xfce contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "3b3ddc4d03fb10174e9cd852edfeaf8544cbf00927df0b6d944881d72f702711",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "gimp",
+      "source": "https://www.gimp.org/about/linking.html",
+      "package": "gimp-3.2.6-2-aarch64.pkg.tar.xz",
+      "packageSha256": "89d8633fb54a04fcf5d910323ad81b5ffbecf4672d79d1338539974c1e549df5",
+      "member": "usr/share/icons/hicolor/scalable/apps/gimp.svg",
+      "sourceSha256": "f16e91ac7ad855e30e5bf7b14eb734ece683ea65c743fb5ccdb7514aa2f549c6",
+      "license": "CC-BY-SA-4.0",
+      "author": "Aryeom Han / GIMP team",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "aaf7e63f072bf7a0a3bfbc3c7e196a75b64aee8fdeef782708af0cf9fc34ffe2",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "mpv",
+      "source": "https://github.com/mpv-player/mpv/blob/v0.41.0/etc/mpv.svg",
+      "package": "mpv-1:0.41.0-6-aarch64.pkg.tar.xz",
+      "packageSha256": "6c89d00736820210a3c7f32af4cf95d155191d463f9df8bd22137c45f30a554a",
+      "member": "usr/share/icons/hicolor/scalable/apps/mpv.svg",
+      "sourceSha256": "bf6082c81dcc8b8c6351326b53530f461258af9ca71c4642372654eba29c598f",
+      "license": "GPL-2.0-or-later",
+      "author": "mpv contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "5c1b1e9046b9ed4b7c3d5d4a878d504e6c9bebcbe9cb19ea2f044849b6d77e61",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "libreoffice_writer",
+      "source": "https://github.com/LibreOffice/core/tree/libreoffice-26.8.0.2/sysui/desktop/icons",
+      "package": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+      "member": "usr/share/icons/hicolor/scalable/apps/libreoffice-writer.svg",
+      "sourceSha256": "970ccdf16be181e13266f94b4ec3c2fe76e6846d4284151dd1f846ae7e4cece2",
+      "license": "MPL-2.0",
+      "author": "The Document Foundation / LibreOffice contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "a6c9188820e96a91b128fabfd17ba9947104f2d04ee90c855f81456e276da270",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "libreoffice_calc",
+      "source": "https://github.com/LibreOffice/core/tree/libreoffice-26.8.0.2/sysui/desktop/icons",
+      "package": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+      "member": "usr/share/icons/hicolor/scalable/apps/libreoffice-calc.svg",
+      "sourceSha256": "65fbdcda3f83f2b9bcd207449ee96891713bd93a5511304a291be2afd29f148a",
+      "license": "MPL-2.0",
+      "author": "The Document Foundation / LibreOffice contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "66b4191682fb49710831ff20fd4433961658cc03acff586b7b0a7a81a44d5013",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "libreoffice_impress",
+      "source": "https://github.com/LibreOffice/core/tree/libreoffice-26.8.0.2/sysui/desktop/icons",
+      "package": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+      "packageSha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+      "member": "usr/share/icons/hicolor/scalable/apps/libreoffice-impress.svg",
+      "sourceSha256": "799f3abba40d498ff67766b7bf2776fd9d3d9de367fd7e90ea6a38369eff309e",
+      "license": "MPL-2.0",
+      "author": "The Document Foundation / LibreOffice contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "deb4e45725640f2aa1dac1e0340951a5f78b8b2aab1cc866a3f7fd0db47e2d70",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "chromium",
+      "source": "https://chromium.googlesource.com/chromium/src/+/153.0.8010.36/chrome/app/theme/chromium/product_logo.svg",
+      "sourceSha256": "8d258980e03725a15d842cce436f566ec9de945f9c306b547325458ac1efd900",
+      "license": "BSD-3-Clause",
+      "author": "The Chromium Authors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "dfd244e09f80c68d64bf3cc135df96ab4dcefde3a9221b722b1484a84f715f20",
+      "dimensions": [
+        512,
+        512
+      ]
+    }
+  ],
+  "localVectors": [
+    {
+      "name": "imv / generic image viewer",
+      "source": "项目原创 store_image.xml",
+      "license": "项目许可证",
+      "reason": "imv 5.0.1-2 的 desktop 声明 multimedia-photo-viewer，发行包未附品牌图标"
+    },
+    {
+      "name": "generic application",
+      "source": "项目原创 store_generic.xml",
+      "license": "项目许可证"
+    }
+  ]
+}

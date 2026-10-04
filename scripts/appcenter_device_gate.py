@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Debug 真机应用中心 Gate：实际客户端安装/离线卸载/重装；默认保留应用供手测。"""
 import argparse
+import fcntl
 from datetime import datetime
 import json
 from pathlib import Path
@@ -48,11 +49,14 @@ def transaction(adb, output, operation, app_id):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--mode',choices=['install','cycle','open'],default='cycle')
-    p.add_argument('--app', choices=['mousepad','chromium'], default='mousepad')
+    p.add_argument('--mode',choices=['install','cycle','open','open-twice'],default='cycle')
+    profiles = json.loads((REPO_ROOT/'SpatialStudio/package-manager/src/main/resources/candidate-apps.json').read_text())['apps']
+    choices = {('mousepad' if profile['appId'] == 'org.xfce.mousepad' else profile['appId']): profile for profile in profiles}
+    p.add_argument('--app', choices=list(choices), default='mousepad')
     args=p.parse_args()
-    app_id = 'chromium' if args.app == 'chromium' else 'org.xfce.mousepad'
-    expected_version = '153.0.8010.36-1' if args.app == 'chromium' else '0.7.0-1'
+    profile = choices[args.app]
+    app_id = profile['appId']
+    expected_version = profile['version']
     adb=Adb.connect()
     if adb.serial.startswith('emulator-'): raise DeviceError('此入口拒绝模拟器')
     if 'DEBUGGABLE' not in adb.package_dump(): raise DeviceError('只接受Debug APK')
@@ -61,37 +65,50 @@ def main():
     output.mkdir()
     print('证据目录：'+str(output.relative_to(REPO_ROOT)),flush=True)
     value=invoke(adb,'refresh',output,app_id);require(value,catalogAvailable=True,terminalInstalled=True,terminalInstallable=False)
-    if args.mode=='open':
+    if args.mode in ('open','open-twice'):
         require(value,appInstalled=True)
-        opened=invoke(adb,'open',output,app_id)
+        opened=invoke(adb,'open_twice' if args.mode == 'open-twice' else 'open',output,app_id)
+        if args.mode == 'open-twice': require(opened, startingDuring=True, duplicateBusy=True, startingAfter=False)
         if not opened.get('launchResult','').startswith('Command:'): raise DeviceError('应用未通过真实启动准备')
         print(opened['launchResult'],flush=True)
         return
+    shared_ids = {entry['appId'] for entry in profiles if entry['packageName'] == profile['packageName']}
+    def shared(result, installed):
+        actual = set(result['installedApps']) & shared_ids
+        if actual != (shared_ids if installed else set()): raise DeviceError('共包多入口索引不完整')
     if not value['appInstalled']:
-        require(transaction(adb,output,'plan_install',app_id),appInstalled=True)
+        value = transaction(adb,output,'plan_install',app_id)
+        require(value,appInstalled=True)
+    shared(value,True)
     if args.mode == 'cycle':
-        others = {key: value[key] for key in ('mousepadInstalled','chromiumInstalled')
-                  if key != args.app+'Installed' and value.get(key)}
+        others = set(value['installedApps']) & {entry['appId'] for entry in profiles} - shared_ids
+        def preserve(result):
+            if not others.issubset(set(result['installedApps'])): raise DeviceError('无关应用索引丢失')
         try:
             server('stop')
-            require(transaction(adb,output,'plan_remove',app_id),appInstalled=False,**others)
+            removed=transaction(adb,output,'plan_remove',app_id)
+            require(removed,appInstalled=False);preserve(removed);shared(removed,False)
             offline=invoke(adb,'refresh',output,app_id)
             require(offline,catalogAvailable=False,appInstalled=False,terminalInstalled=True,terminalInstallable=False)
         finally: server('start')
         online=invoke(adb,'refresh',output,app_id);require(online,catalogAvailable=True)
         installed=transaction(adb,output,'plan_install',app_id)
-        require(installed,appInstalled=True,terminalInstalled=True,terminalInstallable=False,**others)
+        require(installed,appInstalled=True,terminalInstalled=True,terminalInstallable=False);preserve(installed);shared(installed,True)
     # 不复制个人文件，仅读受管来源配置与应用包元信息。
     root=f'files/linux/{version}/rootfs'
     source=adb.text(['shell','run-as',PACKAGE,'cat',root+'/etc/spatialdesktop/appcenter-source'])
     if source != 'file:///usr/local/share/spatialdesktop/appcenter/repos/'+load_config().get('appcenter.release_id')+'/repo':
         raise DeviceError('受管来源不封闭')
-    desc=adb.text(['shell','run-as',PACKAGE,'cat',root+'/var/lib/pacman/local/'+args.app+'-'+expected_version+'/desc'])
+    desc=adb.text(['shell','run-as',PACKAGE,'cat',root+'/var/lib/pacman/local/'+profile['packageName']+'-'+expected_version+'/desc'])
     if '%VERSION%\n'+expected_version+'\n' not in desc: raise DeviceError('实际安装版本不符')
     scope = '安装/列表刷新/离线卸载/缓存重装' if args.mode == 'cycle' else '项目候选已安装/实际来源与版本校验'
     print('PASS: '+scope+'；终端离线自带，应用保留供手测。',flush=True)
 
 if __name__=='__main__':
-    try:main()
+    try:
+        with (REPO_ROOT/'tmp/appcenter-device-gate.lock').open('a') as lock:
+            try: fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError: raise DeviceError('已有应用中心真机 Gate 正在运行；请等待结束')
+            main()
     except (DeviceError,OSError,subprocess.CalledProcessError) as error:
         print('FAIL: '+str(error),file=sys.stderr);sys.exit(1)
