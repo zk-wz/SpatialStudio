@@ -85,8 +85,9 @@
   新 rootfs 的完整签名 GPU 供给可能先执行 rolling upgrade；smoke 必须等待 product
   pacman + Mesa 解包时限内的明确完成事件，禁止用几分钟的固定短超时造成事务仍在运行时
   就启动探针的假失败与并发访问。
-  异步 runtime/guest 启动必须走显式 Debug `RuntimeProbeService`，不得回退到 PICO OS 6.1
-  会延迟的 manifest broadcast；同步故障注入仍可使用 debug receiver。
+  完整 smoke 的 runtime/guest、读回、关窗、窗口上限、输入和 GPU 供给都走显式 Debug
+  `RuntimeProbeService`；OS6.2 已见这些广播被 mBroadcastConsumerDeferApply 延迟。
+  广播返回不能当作交付；其它独立同步故障注入仍可使用 debug receiver，但必须验证实际回执。
   安装后的前台启动必须显式启动 `LaunchActivity`；不得用 `monkey` 代替，因为 Swan
   可能只接收 LAUNCHER 事件却未真正恢复应用，随后 Android 16 会拒绝 Debug Service。
   `--configuration Release` 只做无 debug receiver、非 DEBUGGABLE 等静态断言。
@@ -165,8 +166,10 @@
 - G3-A Vulkan/Turnip 与 G3-B EGL/Zink 走 L1；L2 dma-buf 在当前固件关闭。
 - 默认 Linux buffer 为 1920×1080。内容圆角会把 framebuffer 四角打成透明，
   G3 固色断言中心像素 RGB(16,32,48)，不再使用旧全帧 hash
-  `3300064823994729253`。方向探针 hash 为 `13130542287972177165`
-  （pixel_00 透明，pixel_center 为蓝）。
+  `3300064823994729253`。方向探针保留参考 `13130542287972177165`；
+  当前2026-10-05读回 `1701418549612244941` 不匹配，完整 smoke 仍失败，不得宣称全绿。
+  pixel_00 透明、pixel_center 蓝及独立四象限 Surface 截图正确；截图仅7个圆角边界
+  像素与理想参考不同，不能据此直接替换 GL hash。核实范围见 device-validation-phase6.md。
 - popup 合成保持 top-first；多顶层共享同一 client 故障域，关闭状态机必须覆盖正常关闭
   和 stubborn client 的 `client_disconnect → term_sent`。
 - 正式 HEVC 播放器使用 QTI Codec2 + Android audio；guest mpv L0 只作兼容/诊断路径，

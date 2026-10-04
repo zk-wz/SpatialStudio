@@ -34,6 +34,10 @@ class RuntimeProbeService : Service() {
         const val ACTION_COMPOSITOR_START = "com.zkwz.spatialstudio.action.service.COMPOSITOR_START"
         const val ACTION_REQUEST_APPLICATION_CLOSE = "com.zkwz.spatialstudio.action.service.REQUEST_APPLICATION_CLOSE"
         const val ACTION_CLOSE_WINDOW = "com.zkwz.spatialstudio.action.service.CLOSE_WINDOW"
+        const val ACTION_READBACK = "com.zkwz.spatialstudio.action.service.READBACK"
+        const val ACTION_SET_MAX_WINDOWS = "com.zkwz.spatialstudio.action.service.SET_MAX_WINDOWS"
+        const val ACTION_INPUT_INJECT = "com.zkwz.spatialstudio.action.service.INPUT_INJECT"
+        const val ACTION_GPU_PROVISION = "com.zkwz.spatialstudio.action.service.GPU_PROVISION"
         const val ACTION_OPEN_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.OPEN_MEDIA_PLAYER"
         const val ACTION_CONTROL_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.CONTROL_MEDIA_PLAYER"
         const val ACTION_CAPTURE_MEDIA_FRAME = "com.zkwz.spatialstudio.action.service.CAPTURE_MEDIA_FRAME"
@@ -61,6 +65,10 @@ class RuntimeProbeService : Service() {
                 graph.compositorHost.stop()
                 graph.supervisor.stopSession()
                 stopSelf(startId)
+            }
+
+            ACTION_GPU_PROVISION -> graph.appScope.launch {
+                try { graph.provisioner.ensureGpuProvisioned() } finally { stopSelf(startId) }
             }
 
             ACTION_LAUNCH_TERMINAL -> graph.appScope.launch {
@@ -212,6 +220,37 @@ class RuntimeProbeService : Service() {
                     intent.getStringExtra("window_id"),
                     fallback = null,
                 )?.let(graph.windowHost::closeWindow)
+            }
+
+            ACTION_READBACK -> postToMain(startId) {
+                RuntimeProbeMediaInput.windowId(intent.getStringExtra("window_id"), fallback = null)
+                    ?.let(graph.compositorHost::readback)
+            }
+
+            ACTION_SET_MAX_WINDOWS -> postToMain(startId) {
+                com.zkwz.spatialstudio.compositor.CompositorNative.nativeSetMaxWindows(
+                    intent.getIntExtra("max", 8).coerceIn(0, 32),
+                )
+            }
+
+            ACTION_INPUT_INJECT -> postToMain(startId) {
+                val id = RuntimeProbeMediaInput.windowId(intent.getStringExtra("window_id"), fallback = null)
+                    ?: return@postToMain
+                val x = intent.getFloatExtra("x", 0f)
+                val y = intent.getFloatExtra("y", 0f)
+                if (!x.isFinite() || !y.isFinite()) return@postToMain
+                val kind = intent.getIntExtra("kind", 0)
+                val button = intent.getIntExtra("button", 272)
+                val now = android.os.SystemClock.uptimeMillis()
+                with(graph.compositorHost) {
+                    when (kind) {
+                        0 -> onPointerMotion(id, x, y, now)
+                        1 -> onPointerButton(id, button, true, now)
+                        2 -> onPointerButton(id, button, false, now)
+                        3 -> onPointerAxis(id, y, x, com.zkwz.spatialstudio.windowhost.PointerAxisSource.WHEEL, now)
+                    }
+                    if (kind in 0..3) onPointerFrame(id, now)
+                }
             }
 
             ACTION_OPEN_MEDIA_PLAYER -> postToMain(startId) {

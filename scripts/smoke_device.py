@@ -19,11 +19,9 @@ from pathlib import Path
 
 from lib.device_common import (
     Adb,
-    DEV_RECEIVER,
     DeviceError,
     PACKAGE,
     REPO_ROOT,
-    RUNTIME_RECEIVER,
     Report,
     apk_path,
     ensure_rootfs,
@@ -37,8 +35,7 @@ from lib.device_common import (
 )
 
 
-ACTION = "com.zkwz.spatialstudio.action."
-SERVICE_ACTION = ACTION + "service."
+SERVICE_ACTION = "com.zkwz.spatialstudio.action.service."
 RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
 # A fresh GPU provision can run a signed rolling upgrade before extracting the
 # private Mesa prefix.  The product allows up to 15 minutes for pacman and a
@@ -117,10 +114,6 @@ class Gate:
         )
         self.kotlin = Cursor(lambda: kotlin_log(adb))
 
-    def broadcast(self, action: str, extras: str = "", *, receiver: str = RUNTIME_RECEIVER):
-        self.adb.broadcast(receiver, ACTION + action, extras)
-        time.sleep(1 if self.quick else 2)
-
     def service(self, action: str, extras: str = "") -> None:
         suffix = f" {extras.strip()}" if extras.strip() else ""
         self.adb.shell(
@@ -154,7 +147,7 @@ class Gate:
     def close(self, window_id: str, *, expect_escalation: bool = False) -> bool:
         self.native.reset()
         self.kotlin.reset()
-        self.broadcast("CLOSE_WINDOW", f"--es window_id {window_id}")
+        self.service("CLOSE_WINDOW", f"--es window_id {window_id}")
         timeout = 15 if expect_escalation else 10
         delta = self.wait_delta(self.native, r'"event":"toplevel_closed"', timeout) or ""
         closed = window_id in delta and "toplevel_closed" in delta
@@ -219,7 +212,7 @@ class Gate:
 
     def readback(self, window_id: str, timeout: int = 15) -> str:
         self.native.reset()
-        self.broadcast("READBACK", f"--es window_id {window_id}")
+        self.service("READBACK", f"--es window_id {window_id}")
         pattern = (
             r'"event":"frame_readback_hash"[^\n]*"window_id":"'
             + re.escape(window_id)
@@ -235,8 +228,8 @@ class Gate:
         self.native.reset()
         self.kotlin.reset()
         # PICO OS 6.1 can indefinitely defer manifest broadcasts while the
-        # app is backgrounded. Runtime and process launches use the explicit
-        # Debug Service; synchronous fault controls remain broadcasts.
+        # app is backgrounded. Runtime, process and window controls all use
+        # the explicit Debug Service; broadcast acceptance is not delivery.
         self.service("START_RUNTIME")
         compositor = self.wait_delta(self.native, r'"event":"compositor_socket_bound"', 20) or ""
         socket_present = bool(
@@ -265,7 +258,7 @@ class Gate:
         provision_rev = gpu_provision_rev()
         if provision_rev not in marker:
             self.kotlin.reset()
-            self.broadcast("GPU_PROVISION")
+            self.service("GPU_PROVISION")
             provisioned = self.wait_delta(
                 self.kotlin,
                 r'"target":"gpu-provision"',
@@ -356,12 +349,11 @@ class Gate:
         extras = f"--es window_id {window_id} --ei kind {kind} --ef x {x} --ef y {y}"
         if button is not None:
             extras += f" --ei button {button}"
-        self.adb.broadcast(DEV_RECEIVER, ACTION + "INPUT_INJECT", extras)
-        time.sleep(1)
+        self.service("INPUT_INJECT", extras)
 
     def window_suite(self, version: str, loop_count: int) -> None:
         self._stage_window_probe(version)
-        self.broadcast("SET_MAX_WINDOWS", "--ei max 8")
+        self.service("SET_MAX_WINDOWS", "--ei max 8")
 
         ids = self.launch_window_probe("orient")
         self.report.item("方向探针映射", len(ids) == 1)
@@ -423,7 +415,7 @@ class Gate:
         if ids:
             self.native.reset()
             self.kotlin.reset()
-            self.broadcast("CLOSE_WINDOW", f"--es window_id {ids[0]}")
+            self.service("CLOSE_WINDOW", f"--es window_id {ids[0]}")
             closed = self.wait_delta(self.native, r'"event":"toplevel_closed"', 12) or ""
             if len(ids) > 1 and ids[1] not in closed:
                 closed = self.native.delta()
