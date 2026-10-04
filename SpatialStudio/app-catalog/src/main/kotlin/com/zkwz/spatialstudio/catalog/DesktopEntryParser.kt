@@ -29,13 +29,14 @@ object DesktopEntryParser {
         val argv = ExecParser.parse(exec).getOrElse { return null }
         val terminal = group["Terminal"].equals("true", ignoreCase = true)
         val wrapped = if (terminal) ExecParser.wrapTerminal(argv) else argv
-        val noDisplay = group["NoDisplay"].equals("true", ignoreCase = true)
         val onlyShow = group["OnlyShowIn"]?.split(';')?.filter { it.isNotEmpty() }.orEmpty()
         val notShow = group["NotShowIn"]?.split(';')?.filter { it.isNotEmpty() }.orEmpty()
-        if (onlyShow.isNotEmpty() && "GNOME" !in onlyShow && "KDE" !in onlyShow && "wlroots" !in onlyShow) {
-            // Keep the entry but mark noDisplay so the store can hide it.
-        }
-        if ("PICO" in notShow || "SpatialDesktop" in notShow) return null
+        val currentDesktops = setOf("SpatialDesktop", "PICO")
+        // Preserve the identity even when excluded so a lower-priority entry
+        // cannot reappear after the user has overridden it.
+        val noDisplay = group["NoDisplay"].equals("true", ignoreCase = true) ||
+            (onlyShow.isNotEmpty() && onlyShow.none { it in currentDesktops }) ||
+            notShow.any { it in currentDesktops }
         return entry(
             desktopId, group, locale,
             argv = wrapped,

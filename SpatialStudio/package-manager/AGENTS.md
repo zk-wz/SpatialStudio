@@ -56,3 +56,5 @@ AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或
 - ZIP先验完整SHA，再按已签名文件表有界解包；拒绝未知/重复/目录/穿越成员，逐文件复核size/SHA，完成后才交libalpm固定file仓库。
 - 本地开发证书只通过Debug回环域网络配置提供；禁止TrustAll、hostname bypass或Release继承测试信任。
 - testing 只接受 APK candidate-apps.json 固定的九个入口身份、精确版本与 desktop/profile；允许 LibreOffice 三入口共包，禁止重复 appId/desktopId。服务不能下发启动参数或为新版授予兼容；构建器读取同一注册表，版本漂移即失败。
+
+- NOTE 供给固定共享 spatialdesktop-app-entries 包身份/版本；签名目录必须包含其包和签名。安装目标由 APK 注册表返回主包与共享入口包，不接受远端安装命令。

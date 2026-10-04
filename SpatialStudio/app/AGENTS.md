@@ -3,7 +3,7 @@
 ## 责任
 主窗口 Compose UI（应用中心：左侧发现/已安装/运行中/下载与更新，设置打开
 既有 Linux 运行时+诊断；商店事务与启动走 `StoreController` + `appScope`，
-目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，未知应用由 `StoreIconDecoder` 异步解码 JXL/PNG）、
+目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 **Linux 运行时页**：rootfs/会话/可反复开终端——每次新 launchId；首次点击懒启动
 compositorHost.start() → ensureProvisioned()（离线 foot）→ launchTerminal()，
 随后幂等重试 ensureGpuProvisioned()；catalog GUI 应用必须先
@@ -118,3 +118,7 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
 - Debug app_center_* 可显式选择 APK candidate-apps.json 中的九入口，仍调用实际 StoreController；候选的分类/许可证来自本地策略，Chromium 必须显示 PRoot 沙箱禁用限制。
 
 - NOTE 应用图标以固定 desktopId 选择本地 drawable，无网络/rootfs 前置；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。
+
+- NOTE 候选安装目标由 APK 固定注册表给出主包与共享入口包；共享入口包受卸载保护，应用删除不删除全局 NoDisplay 规则。
+
+- Debug icon_audit 核验完整 installedItems、实际资源解码/绘制与本地图标消费；不得仅用资源文件存在或少数隐藏 ID 当完整列表已验证。Vim 使用官网固定 hash 的512px图标，仍为未验证发现项。

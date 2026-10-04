@@ -31,7 +31,7 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
-            "app_center_refresh", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open", "app_center_open_twice" -> {
+            "app_center_refresh", "app_center_icon_audit", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open", "app_center_open_twice" -> {
                 val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
                 require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId })
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
@@ -40,7 +40,7 @@ class DeviceDebugProvider : ContentProvider() {
                     try {
                         val controller = graph.storeController
                         when (method) {
-                            "app_center_refresh" -> controller.refreshCatalogNow()
+                            "app_center_refresh", "app_center_icon_audit" -> controller.refreshCatalogNow()
                             "app_center_plan_install" -> {
                                 val item = graph.catalog.store.value.discover.single { it.appId == appId }
                                 controller.requestInstall(item)
@@ -74,6 +74,35 @@ class DeviceDebugProvider : ContentProvider() {
                         }
                         val state=controller.tx.value
                         val catalog=graph.catalog.store.value
+                        body.put("installedItems", JSONArray(catalog.installed.map { item ->
+                            val row = JSONObject().put("appId",item.appId).put("desktopId",item.desktopId)
+                                .put("name",item.name).put("iconRefCount",item.iconRefs.size)
+                            if (method == "app_center_icon_audit") {
+                                val resources = requireContext().resources
+                                val bundled = com.zkwz.spatialstudio.content.store.bundledStoreIcon(item.desktopId)
+                                if (bundled != null) {
+                                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                                    android.graphics.BitmapFactory.decodeResource(resources,bundled,bounds)
+                                    val drawable = requireContext().getDrawable(bundled)!!
+                                    val canvasBitmap = android.graphics.Bitmap.createBitmap(256,256,android.graphics.Bitmap.Config.ARGB_8888)
+                                    drawable.setBounds(0,0,256,256)
+                                    drawable.draw(android.graphics.Canvas(canvasBitmap))
+                                    val pixels = IntArray(256*256)
+                                    canvasBitmap.getPixels(pixels,0,256,0,0,256,256)
+                                    row.put("iconSource","apk").put("iconResource",resources.getResourceEntryName(bundled))
+                                        .put("iconWidth", if (bounds.outWidth > 0) bounds.outWidth else drawable.intrinsicWidth)
+                                        .put("iconHeight",if (bounds.outHeight > 0) bounds.outHeight else drawable.intrinsicHeight)
+                                        .put("iconDistinctPixels",pixels.toSet().size)
+                                    canvasBitmap.recycle()
+                                } else {
+                                    val file = controller.resolveIconFile(item)
+                                    val bitmap = file?.let { controller.iconDecoder.decodeFile(it,controller.iconCacheKey(item,it)) }
+                                    row.put("iconSource",if (bitmap != null) "desktop" else "generic")
+                                        .put("iconWidth",bitmap?.width ?: 0).put("iconHeight",bitmap?.height ?: 0)
+                                }
+                            }
+                            row
+                        }))
                         body.put("result","ok").put("phase",state.phase).put("error",state.error)
                             .put("reindexFailed",state.reindexFailed).put("catalogAvailable",catalog.catalogAvailable)
                             .put("catalogError",catalog.catalogError).put("discoverCount",catalog.discover.size)

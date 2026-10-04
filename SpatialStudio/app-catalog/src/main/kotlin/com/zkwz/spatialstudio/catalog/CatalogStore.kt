@@ -231,7 +231,21 @@ class CatalogStore(
                 } else listed
                 if (!desktopFile.isFile) continue
                 val text = runCatching { desktopFile.readText() }.getOrNull() ?: continue
-                val parsed = DesktopEntryParser.parse(f.name, text, localeTag) ?: continue
+                val entry = DesktopEntryParser.parse(f.name, text, localeTag) ?: continue
+                val tryExec = entry.tryExec
+                val executable = runCatching { tryExec.isNullOrBlank() || if (tryExec.startsWith('/')) {
+                    val binary = if (tryExec.startsWith("/home/spatialdesktop/")) {
+                        val home = homeDir().canonicalFile.toPath()
+                        File(homeDir(),tryExec.removePrefix("/home/spatialdesktop/")).canonicalFile
+                            .takeIf { it.toPath().startsWith(home) }
+                    } else guestCatalogFile(root.toFile(), tryExec)
+                    binary?.let { it.isFile && it.canExecute() } == true
+                } else if ('/' !in tryExec) {
+                    listOf("usr/local/bin", "usr/bin", "bin").any { path ->
+                        guestCatalogFile(root.toFile(), "$path/$tryExec")?.let { it.isFile && it.canExecute() } == true
+                    }
+                } else false }.getOrDefault(false)
+                val parsed = if (executable) entry else entry.copy(noDisplay = true)
                 val source = if (dir.absolutePath.contains("${File.separator}.local${File.separator}")) {
                     AppSource.USER
                 } else {
@@ -247,6 +261,10 @@ class CatalogStore(
         }
         return out
     }
+
+    fun resolveDesktopIcon(item: StoreItemSnapshot): File? = item.iconRefs.asSequence()
+        .filter { it.kind == IconKind.LOCAL || it.kind == IconKind.STOCK }
+        .mapNotNull { DesktopIconResolver.resolve(rootfsDir(), homeDir(), it.fileName) }.firstOrNull()
 
     private fun loadCurated(): List<AppEntry> = curatedEntries
 

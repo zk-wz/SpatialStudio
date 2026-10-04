@@ -2,7 +2,7 @@
 
 目录服务只发链接；安装包在 `downloads/appcenter/packages/`，由独立Python HTTPS进程
 读取。原始已验签快照在 `downloads/appcenter/snapshots/`，不属于目录服务数据目录。
-当前使用schema v2，release `note-apps-links-20261004`，NOTE.md 的九个 Linux GUI 入口均为 candidate；foot 与 Host 播放器继续由 APK 提供。版本见 APK candidate-apps.json。
+当前使用schema v2，release `note-apps-catalog-20261004`，NOTE.md 的九个 Linux GUI 入口均为 candidate；foot 与 Host 播放器继续由 APK 提供。版本见 APK candidate-apps.json。
 
 ## 配置和启动
 
@@ -34,7 +34,7 @@ python3 AppCenterServer/scripts/service.py start --role catalog
 
 ```bash
 python3 AppCenterServer/scripts/publish-links.py \
-  --from-release downloads/appcenter/snapshots/releases/note-apps-links-20261004 \
+  --from-release downloads/appcenter/snapshots/releases/note-apps-catalog-20261004 \
   --signing-key tmp/appcenter-first/private/catalog-private.pem
 ```
 
@@ -56,18 +56,38 @@ python3 AppCenterServer/scripts/build-mousepad.py --with-note-apps \
 不能自动给新版授予profile。已发布版本不可覆盖；现有测试直接启动服务即可。
 发布工具需要本地构建存储，目录服务部署只需要catalog.json/catalog.sig和公开目录公钥。
 
+复用当前已验签、固定版本且 base/overlay 一致的完整升级快照，可在选择新 release ID 后
+重新制作带共享入口包的集合，无需再追随 rolling 镜像：
+
+```bash
+python3 AppCenterServer/scripts/build-mousepad.py --with-note-apps \
+  --from-release downloads/appcenter/snapshots/releases/note-apps-catalog-20261004 \
+  --signing-key tmp/appcenter-first/private/catalog-private.pem \
+  --gnupg-home tmp/appcenter-first/private/gnupg
+```
+
 ## 下载与安装
 
-当前目录177403字节，ZIP为915454300字节（约873MiB），含完整升级/共享依赖/323包，
-是共享集合大小，不是单个应用的下载大小；本地文件为`downloads/appcenter/packages/note-apps-links-20261004.zip`。服务返回artifact.url/size/hash，客户端直连该HTTPS URL，支持
+当前目录177964字节，ZIP为915458574字节（约873MiB），含完整升级/共享依赖/324包，
+是共享集合大小，不是单个应用的下载大小；本地文件为`downloads/appcenter/packages/note-apps-catalog-20261004.zip`。服务返回artifact.url/size/hash，客户端直连该HTTPS URL，支持
 Range续传、缓存复核、完整ZIP验hash及严格成员展开，再由libalpm完整计划/签名提交。
 下载预取仍在确认计划前；精细进度/取消、空间准入/故障矩阵仍开放。
 
-切换 release 前须关闭当前会话，包服务运行时禁止修改其来源。重启应用即可重新配置，
-无需卸载或清除 rootfs/home。已安装应用可离线列举和卸载，内置终端直接打开。
+切换 release 前须关闭当前会话，包服务运行时禁止修改其来源。新Debug重启后先从当前
+目录完成一次在线安装，再执行离线循环。已有全部候选时，先卸载一款、停止Linux会话并
+重启应用，再重新安装该款，把共享入口包纳入同一事务；之后其余已安装应用也使用该规则。
+无需卸载APK或清除rootfs/home。已安装应用可离线列举和卸载，内置终端直接打开。
 卸载软件前关闭其所有窗口；卸载不会主动删除home文档。LibreOffice 三入口共包，删除/重装按套件处理；启动 wrapper 只在真实 soffice.bin 存在时提供，gtk3/Wayland 并有限处理首次退出 81。
 
-NOTE 应用图标内置于 APK，不等待目录/rootfs/网络，九款公开 SVG 生成 512px PNG；imv 使用项目图片查看器矢量。原 SVG、作者、许可和 hash 随 assets/store-icons 分发。打开准备期间相同入口按钮禁用，切页共享状态，终态恢复。
+每款安装计划同时包含主应用包和 `spatialdesktop-app-entries 2.0.0-1`。共享包只安装
+16个标准NoDisplay覆盖和完整供给审查/许可文件，不含二进制、服务或安装脚本。
+发布前扫描base/overlay/所有依赖的desktop及软链接，未知可见入口或公开项缺APK图标
+阻断发布。默认公开NOTE九款、内置终端、Vim，完整分类见[验证报告](../../docs/research/appcenter-direct-links-validation-20261004.md)。
+原依赖文件与包签名保留，共享包受保护，离线/卸载规则保留；用户home同ID可覆盖，
+未知本地应用及PNG/JXL图标继续发现，不用候选白名单筛选运行时列表。规则修改须上调版本。
+当前分发只用于 Debug testing，Release 没有该测试源。
+
+NOTE 应用图标内置于 APK，不等待目录/rootfs/网络，十款公开 SVG 生成 512px PNG（含终端和Vim）；imv 使用项目图片查看器矢量。原 SVG、作者、许可和 hash 随 assets/store-icons 分发。打开准备期间相同入口按钮禁用，切页共享状态，终态恢复。
 Chromium使用既有Ozone Wayland/ANGLE OpenGLES启动策略，PRoot下浏览器沙箱禁用，
 卡片明示该限制。本轮实际Surface为L0，GPU初始化有错误；只证明基础网页可用。
 中文输入、媒体、WebGL、浏览器文件下载及头显体验尚未通过完整审核。
@@ -96,6 +116,6 @@ python3 -m unittest discover -s AppCenterServer/tests -v
 python3 scripts/test_project_config.py
 ```
 
-16项真实发布/HTTP/HTTPS测试和11项配置校验通过；客户端测试覆盖跨进程直连、TLS拒绝、
+20项真实发布/完整入口审查/HTTP/HTTPS测试和11项配置校验通过；客户端测试覆盖跨进程直连、TLS拒绝、
 续传/缓存修复、HTTPS重定向/降级拒绝、危险ZIP与签名/兼容/重放拒绝。真机完整安装管理
 循环及基础smoke通过；流量观测证明目录未承载ZIP，不代表真实GitCode/CDN已验证。

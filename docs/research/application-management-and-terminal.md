@@ -15,6 +15,38 @@ appId、desktopId、packageName、LaunchId、WindowId 分开。一个包可有�
 一个启动可有多个窗口；包所有权用于卸载，不把删除启动入口等同于删除包。
 启动在同一刷新快照内核对精确已安装 desktop，不能用别名或发现项 argv 兜底。
 
+## 应用与辅助入口
+
+软件包安装状态与应用可见性分别管理；依赖仍由 libalpm 正常安装和维护，不以安装原因
+隐藏全部依赖包，也不以 NOTE 支持名单限制本地发现。供给固定的共享包
+`spatialdesktop-app-entries 2.0.0-1`，随任一 NOTE 候选在同一事务中安装并受保护，
+应用卸载不移除共享规则。原始 ARM 应用包与签名不修改。
+
+共享包 `spatialdesktop-app-entries 2.0.0-1` 安装16个 `/usr/local/share/applications`
+同 ID 的 `NoDisplay=true` 入口和签名审查清单。默认主入口为 NOTE 九款、内置终端和
+独立 TUI 编辑器 Vim；Vim 保持未验证发现项。隐藏范围包含重复 Foot、Foot Client/Server、
+Avahi 三浏览器、lstopo、V4L2 两工具、Thunar 设置/批量重命名、关于 Xfce，及当前供给未开放的
+LibreOffice Base/Draw/Math/套件启动中心。Base/Draw 是真实应用，批量重命名也可独立运行；
+隐藏是当前平台主入口策略，不等于这些软件在通用 Linux 上无法运行。依赖及套件文件保留。
+
+发布构建扫描固定 rootfs、基础 overlay、完整上游依赖包中的所有 applications desktop，
+解析包内软链接；每项必须归为公开主入口、明确隐藏入口或上游已隐藏。未分类可见入口
+阻断发布；公开项必须有 APK 图标资源。审查结果随共享包签名，不能只审查列举的几个名称。
+这是供给审查，不是运行时白名单：未知本地程序仍按实际 desktop 发现，用户 home 同 ID
+文件可以覆盖默认规则。pacman 的安装原因仍仅表示包依赖关系，不决定应用卡片资格。
+
+目录同时执行 `NoDisplay`、`Hidden`、当前 SpatialDesktop/PICO 的 `OnlyShowIn/NotShowIn`
+及扫描入口的 `TryExec` 存在/执行位；排除入口保留身份，防止低优先级文件重新露出。
+已安装策略按精确 desktop 匹配，不把套件内其它入口借用已验证主应用的策略。
+APK 为全部供给主入口内置图标；未知本地 desktop 的 `Icon` 保留到快照，支持 guest/home
+绝对 PNG/JXL 与用户、hicolor 栅格/pixmaps 有界查找。未提供可解码图标的未知本地应用仍用
+通用图形，不因为缺图标删除用户程序；完整 SVG/主题继承不在当前解析范围。
+
+依据：[Desktop Entry 1.5 可见性、Icon、TryExec](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html)、
+[目录优先级](https://specifications.freedesktop.org/desktop-entry/latest/file-naming.html)、
+[Thunar 批量重命名](https://docs.xfce.org/xfce/thunar/bulk-renamer/start)、
+[Vim 官方标识](https://www.vim.org/logos.php)。本轮不提升未知应用的启动兼容或完整 XDG 实现状态。
+
 ## 下载与包事务
 
 服务只发签名目录/版本/runtime/profile/HTTPS URL/size/hash，不发命令或脚本。

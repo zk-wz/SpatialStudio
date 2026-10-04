@@ -6,6 +6,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DesktopEntryParserTest {
+    @Test fun `desktop environment exclusions preserve override identity`() {
+        val base = "[Desktop Entry]\nType=Application\nName=Settings\nExec=viewer\n"
+        assertTrue(DesktopEntryParser.parse("settings.desktop",base + "OnlyShowIn=XFCE;\n")!!.noDisplay)
+        assertTrue(DesktopEntryParser.parse("settings.desktop",base + "NotShowIn=PICO;\n")!!.noDisplay)
+        assertEquals(false,DesktopEntryParser.parse("settings.desktop",base + "OnlyShowIn=SpatialDesktop;\n")!!.noDisplay)
+        assertEquals(false,DesktopEntryParser.parse("settings.desktop",base)!!.noDisplay)
+    }
 
     @Test
     fun `parses localized name and argv`() {

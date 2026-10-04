@@ -22,8 +22,11 @@ class ProjectRepositoryTest {
             .put("name","Mousepad").put("packageName","mousepad").put("version","0.7.0-1")
             .put("launchProfileId","mousepad-wayland-v1").put("validationStatus","candidate")))
         .put("artifact",JSONObject().put("url","https://127.0.0.1:9/files/test.zip").put("format","zip").put("size",100).put("sha256","a".repeat(64)))
-        .put("packages",JSONArray().put(JSONObject()))
-        .put("files",JSONArray().put(file("spatial.db")).put(file("spatial.db.sig")))
+        .put("packages",JSONArray().put(JSONObject().put("name",CandidateProfiles.entryPolicyPackage)
+            .put("version",CandidateProfiles.entryPolicyVersion).put("architecture","any")
+            .put("filename",CandidateProfiles.entryPolicyFilename)))
+        .put("files",JSONArray().put(file("spatial.db")).put(file("spatial.db.sig"))
+            .put(file(CandidateProfiles.entryPolicyFilename)).put(file(CandidateProfiles.entryPolicyFilename + ".sig")))
     private fun file(name: String)=JSONObject().put("filename",name).put("size",1)
         .put("sha256",MessageDigest.getInstance("SHA-256").digest(byteArrayOf(42)).joinToString("") { "%02x".format(it) })
     private fun signed(bytes: ByteArray)=Signature.getInstance("SHA256withRSA").run { initSign(key.private);update(bytes);sign() }
@@ -48,6 +51,13 @@ class ProjectRepositoryTest {
         rejected(body().put("channel","stable"));rejected(body().put("architecture","x86_64"))
         rejected(body().put("rootfsAssetSha256","other"));rejected(body().put("expiresAt",1))
         rejected(body().put("argv",JSONArray().put("sh")))
+        rejected(body().put("packages",JSONArray()))
+        rejected(body().apply { getJSONArray("packages").getJSONObject(0).put("version","2.0-1") })
+        rejected(body().apply { getJSONArray("packages").getJSONObject(0).put("architecture","aarch64") })
+        rejected(body().apply { getJSONArray("packages").put(getJSONArray("packages").getJSONObject(0)) })
+        for (profile in CandidateProfiles.all) {
+            assertEquals(listOf(profile.packageName, CandidateProfiles.entryPolicyPackage), CandidateProfiles.installationPackages(profile))
+        }
         for (url in listOf("http://127.0.0.1:9/x", "file:///x", "https://user:pass@host/x", "https://host/x#bad")) {
             rejected(body().apply { getJSONObject("artifact").put("url",url) })
         }
@@ -113,7 +123,7 @@ class ProjectRepositoryTest {
         val metadata = ServerSocket(0,16,java.net.InetAddress.getByName("127.0.0.1"))
         val originalTls = javax.net.ssl.HttpsURLConnection.getDefaultSSLSocketFactory()
         val files: javax.net.ssl.SSLServerSocket
-        @Volatile var payload = zip("spatial.db", "spatial.db.sig")
+        @Volatile var payload = zip("spatial.db", "spatial.db.sig", CandidateProfiles.entryPolicyFilename, CandidateProfiles.entryPolicyFilename + ".sig")
         var json = body()
         @Volatile var current = ByteArray(0)
         @Volatile var signature = ByteArray(0)

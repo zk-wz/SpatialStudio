@@ -16,6 +16,13 @@ class StoreMergerTest {
 
     private val generation = CatalogGeneration.EMPTY.copy(locale = "zh_CN")
 
+    @Test fun `suite extra entry does not borrow another desktops verified policy`() {
+        val main = launcher("suite-main","suite-main.desktop","Main").copy(packageName="suite",validation=ValidationStatus.VERIFIED)
+        val extra = launcher("suite-extra","suite-extra.desktop","Extra").copy(packageName="suite")
+        val snap = StoreMerger.merge(emptyList(),emptySet(),listOf(extra),listOf(main),"zh_CN",generation)
+        assertEquals(ValidationStatus.UNVERIFIED,snap.installed.single().validation)
+    }
+
     @Test
     fun `blender missing from arm list has no install action`() {
         val components = parseFixture()

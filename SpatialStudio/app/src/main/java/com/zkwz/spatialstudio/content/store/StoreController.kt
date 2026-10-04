@@ -156,7 +156,8 @@ class StoreController(
             return
         }
         startPlan(StoreTxState.Kind.INSTALL, item) {
-            val names = item.packageNames.toList()
+            val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
+            val names = com.zkwz.spatialstudio.pkgman.CandidateProfiles.installationPackages(profile)
             if (names.isEmpty()) {
                 PkgResult.Err(
                     com.zkwz.spatialstudio.runtime.api.ErrorCode.PKG_COMMIT_FAILED,
@@ -196,6 +197,7 @@ class StoreController(
     fun checkTransaction() = transactions.checkTransaction()
 
     fun resolveIconFile(item: StoreItemSnapshot): File? {
+        catalog.resolveDesktopIcon(item)?.let { return it }
         val root = rootfs.liveRootfsDir() ?: return null
         val metadata = File(root, "usr/share/swcatalog").toPath()
         val cached = item.iconRefs.filter { it.kind == IconKind.CACHED }
@@ -291,6 +293,7 @@ class StoreController(
 
     companion object {
         val PROTECTED_PACKAGES = setOf(
+            com.zkwz.spatialstudio.pkgman.CandidateProfiles.entryPolicyPackage,
             "pacman",
             "glibc",
             "filesystem",

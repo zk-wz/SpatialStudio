@@ -45,3 +45,7 @@
 - LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装，仍为 UNVERIFIED；卸载影响以同一 libreoffice-fresh 包完整计划为准。
 
 - 扫描 guest desktop/存在性时，绝对软链接以 guest root 为根解释，最多16跳；相对父路径不得越出 root。不得用 Android File.isFile 直接判定 guest 绝对链接，也不得把源文件解析结果改成新的 desktop/包身份。
+
+- 共享入口包通过 /usr/local/share/applications 的同 ID NoDisplay 标记隐藏辅助入口；用户 home 同 ID desktop 优先。不要以包安装原因或 NOTE 白名单过滤未知本地应用。
+
+- OnlyShowIn/NotShowIn 按 SpatialDesktop/PICO 过滤并保留排除身份；扫描 TryExec 校验实际文件与执行位。已安装策略只按 desktopId，不借同包其它入口的验证状态。desktop Icon 保留到快照，纯 JVM 有界解析 guest/home PNG/JXL 和 hicolor/pixmaps；不得把未知本地程序按供给白名单删除。

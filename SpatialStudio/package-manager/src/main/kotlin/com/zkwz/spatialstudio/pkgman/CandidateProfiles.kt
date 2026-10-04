@@ -10,10 +10,18 @@ data class CandidateProfile(
 )
 
 object CandidateProfiles {
-    val all: List<CandidateProfile> by lazy {
+    private val body: JSONObject by lazy {
         val bytes = checkNotNull(javaClass.getResourceAsStream("/candidate-apps.json")).use { it.readBytes() }
-        val body = JSONObject(bytes.toString(Charsets.UTF_8))
-        check(body.getInt("schemaVersion") == 1)
+        JSONObject(bytes.toString(Charsets.UTF_8)).also { check(it.getInt("schemaVersion") == 1) }
+    }
+    val entryPolicyPackage: String get() = body.getJSONObject("entryPolicy").getString("packageName")
+    val entryPolicyVersion: String get() = body.getJSONObject("entryPolicy").getString("version")
+    val entryPolicyFilename: String get() = "$entryPolicyPackage-$entryPolicyVersion-any.pkg.tar.xz"
+
+    fun installationPackages(profile: CandidateProfile): List<String> =
+        listOf(profile.packageName, entryPolicyPackage)
+
+    val all: List<CandidateProfile> by lazy {
         val apps = body.getJSONArray("apps")
         (0 until apps.length()).map { index ->
             val app = apps.getJSONObject(index)

@@ -27,7 +27,7 @@
 |G4|L2 跨驱动导入受阻|不能宣称零拷贝|
 |G5|Debug 多窗口基线|保存取消、性能、长稳、Release|
 |G6|未完成|可选 XWayland 不阻断 Wayland MVP|
-|应用中心|OS 6.2 Debug NOTE七包/九入口安装管理、启动防重/内置图标及基础smoke；前发布Chromium网页/正常关闭|Chromium L0/GPU失败、完整应用功能、GitCode、stable、故障恢复、Release|
+|应用中心|OS6.2 Debug 新APK/324包：完整30个desktopId审查、16个覆盖，真机22→11项全部实际图标；七包循环/离线用户图标及覆盖通过；17.6秒smoke，无清数据|Chromium L0/GPU失败、完整功能/头显、GitCode、stable、故障恢复、Release|
 
 规划及完整任务状态在 [路线图](../progress/roadmap.md) 与阶段 TODO。
 Release 操作命令与数据影响见 [应用中心验证](appcenter-direct-links-validation-20261004.md)。

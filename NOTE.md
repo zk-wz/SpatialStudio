@@ -17,7 +17,7 @@ export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 
 ## 安装项目候选
 
-终端和宿主播放器由 APK 提供。当前本地签名发布 `note-apps-links-20261004` 提供
+终端和宿主播放器由 APK 提供。当前本地签名发布 `note-apps-entries-20261004` 提供
 Mousepad、Thunar、GIMP、mpv、imv、LibreOffice Writer/Calc/Impress 与 Chromium 的预编译包。
 这些入口保持 testing 候选；新版本不继承历史完整审核。应用图标内置 APK，无需联网取图。
 
@@ -36,6 +36,8 @@ python3 scripts/appcenter_device_gate.py --app chromium --mode install
 
 Writer/Calc/Impress 共用 `libreoffice-fresh`；安装一次出现三个入口，卸载任一项移除整个套件。
 完整依赖 ZIP 为约 873 MiB，首款安装会下载共享集合，其余安装/重装复用已校验的缓存。
+安装任一候选同时安装签名共享入口包；Foot Client/Server 和 Avahi 浏览器默认隐藏，
+依赖文件保留，用户自装应用仍通过标准 desktop 被发现。用户 home 同 ID 入口可覆盖规则。
 打开准备期间同一入口按钮暂时禁用，发现/已安装/详情共享状态，完成或失败后恢复。
 图片/视频的代表性使用仍按下方命令传入实际文件；imv 没有文件时会正常结束，不证明窗口可用。
 当前版本与测试范围见 [应用中心验证](docs/research/appcenter-direct-links-validation-20261004.md)，

@@ -105,7 +105,7 @@ fun StoreSearchField(
 }
 
 /** Exact APK-owned desktop identities; never resolve a remote icon path to a resource. */
-private fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
+internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "spatialdesktop-terminal.desktop", "foot.desktop" -> R.drawable.store_foot
     "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
     "thunar.desktop" -> R.drawable.store_thunar
@@ -116,6 +116,7 @@ private fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "libreoffice-calc.desktop" -> R.drawable.store_libreoffice_calc
     "libreoffice-impress.desktop" -> R.drawable.store_libreoffice_impress
     "chromium.desktop" -> R.drawable.store_chromium
+    "vim.desktop" -> R.drawable.store_vim
     else -> null
 }
 

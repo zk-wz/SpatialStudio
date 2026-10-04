@@ -11,6 +11,35 @@ class CatalogStoreTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @Test fun `managed component entries stay hidden offline and user local apps remain discoverable`() {
+        val root = tmp.newFolder("entry-policy-root")
+        val home = tmp.newFolder("entry-policy-home")
+        fun desktop(base: File, relative: String, name: String, extra: String = "") {
+            File(base, relative).apply {
+                parentFile.mkdirs()
+                writeText("[Desktop Entry]\nType=Application\nName=$name\nExec=/usr/bin/viewer\n$extra")
+            }
+        }
+        desktop(root, "usr/share/applications/bssh.desktop", "Avahi Browser")
+        desktop(root, "usr/local/share/applications/bssh.desktop", "Avahi Browser", "NoDisplay=true\n")
+        desktop(root, "usr/local/share/applications/my-compiled-app.desktop", "My Compiled App")
+        val db = File(root, "var/lib/pacman/local/avahi-1").apply { mkdirs() }
+        File(db, "desc").writeText("%NAME%\navahi\n\n%VERSION%\n1\n\n%REASON%\n1\n")
+        File(db, "files").writeText("%FILES%\nusr/share/applications/bssh.desktop\n")
+        val store = CatalogStore({ root }, { home }, { File(tmp.root, "entry-policy-user.json") },
+            curatedJson = { "{\"apps\":[]}" }, projectListing = { ProjectListing(emptyList(), "offline", "test") })
+        store.refresh()
+        assertTrue(store.store.value.installed.none { it.desktopId == "bssh.desktop" })
+        assertTrue(store.store.value.installed.any { it.desktopId == "my-compiled-app.desktop" && it.packageNames.isEmpty() })
+        assertTrue(File(root, "usr/share/applications/bssh.desktop").isFile)
+        desktop(home, ".local/share/applications/bssh.desktop", "User Browser")
+        store.refresh()
+        assertEquals("User Browser", store.store.value.installed.single { it.desktopId == "bssh.desktop" }.name)
+        File(home, ".local/share/applications/bssh.desktop").delete()
+        store.refresh()
+        assertTrue(store.store.value.installed.none { it.desktopId == "bssh.desktop" })
+    }
+
     @Test fun `project source offline retains builtin terminal and actual package ownership`() {
         val root = tmp.newFolder("project-root")
         val home = tmp.newFolder("project-home")

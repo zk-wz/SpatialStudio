@@ -49,8 +49,10 @@ def transaction(adb, output, operation, app_id):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--mode',choices=['install','cycle','open','open-twice'],default='cycle')
-    profiles = json.loads((REPO_ROOT/'SpatialStudio/package-manager/src/main/resources/candidate-apps.json').read_text())['apps']
+    p.add_argument('--mode',choices=['install','cycle','open','open-twice','audit'],default='cycle')
+    registry = json.loads((REPO_ROOT/'SpatialStudio/package-manager/src/main/resources/candidate-apps.json').read_text())
+    profiles = registry['apps']
+    hidden_ids = {entry['desktopId'].removesuffix('.desktop') for entry in registry['entryPolicy']['entries']}
     choices = {('mousepad' if profile['appId'] == 'org.xfce.mousepad' else profile['appId']): profile for profile in profiles}
     p.add_argument('--app', choices=list(choices), default='mousepad')
     args=p.parse_args()
@@ -65,6 +67,24 @@ def main():
     output.mkdir()
     print('证据目录：'+str(output.relative_to(REPO_ROOT)),flush=True)
     value=invoke(adb,'refresh',output,app_id);require(value,catalogAvailable=True,terminalInstalled=True,terminalInstallable=False)
+    def audit_icons(result):
+        resources = {e['desktopId']: e['iconResource'] for e in profiles + registry['entryPolicy']['visibleEntries']}
+        actual = set(result['installedApps'])
+        if hidden_ids & actual: raise DeviceError('完整列表仍含辅助/重复入口')
+        for row in result['installedItems']:
+            if row['iconSource'] == 'generic': raise DeviceError('已安装卡片仍使用通用占位: '+row['desktopId'])
+            expected = resources.get(row['desktopId'])
+            if expected and (row.get('iconResource') != expected or row.get('iconDistinctPixels',0) <= 2):
+                raise DeviceError('APK 应用图标身份/实际绘制不符: '+row['desktopId'])
+            if expected and expected != 'store_image' and (row['iconWidth'] < 512 or row['iconHeight'] < 512):
+                raise DeviceError('APK 应用图标源清晰度不足')
+    if args.mode == 'audit':
+        value=invoke(adb,'icon_audit',output,app_id); audit_icons(value)
+        supplied = set(e['desktopId'] for e in profiles + registry['entryPolicy']['visibleEntries'])
+        if not supplied.issubset(set(e['desktopId'] for e in value['installedItems'])):
+            raise DeviceError('当前设备供给主入口不完整')
+        print('PASS: 完整已安装列表与所有实际图标绘制/清晰度；未知用户应用不作白名单过滤。',flush=True)
+        return
     if args.mode in ('open','open-twice'):
         require(value,appInstalled=True)
         opened=invoke(adb,'open_twice' if args.mode == 'open-twice' else 'open',output,app_id)
@@ -84,21 +104,34 @@ def main():
         others = set(value['installedApps']) & {entry['appId'] for entry in profiles} - shared_ids
         def preserve(result):
             if not others.issubset(set(result['installedApps'])): raise DeviceError('无关应用索引丢失')
+            if hidden_ids & set(result['installedApps']): raise DeviceError('辅助入口在卸载/重装后错误显示')
         try:
             server('stop')
             removed=transaction(adb,output,'plan_remove',app_id)
             require(removed,appInstalled=False);preserve(removed);shared(removed,False)
             offline=invoke(adb,'refresh',output,app_id)
             require(offline,catalogAvailable=False,appInstalled=False,terminalInstalled=True,terminalInstallable=False)
+            preserve(offline)
         finally: server('start')
         online=invoke(adb,'refresh',output,app_id);require(online,catalogAvailable=True)
         installed=transaction(adb,output,'plan_install',app_id)
+        value = installed
         require(installed,appInstalled=True,terminalInstalled=True,terminalInstallable=False);preserve(installed);shared(installed,True)
     # 不复制个人文件，仅读受管来源配置与应用包元信息。
     root=f'files/linux/{version}/rootfs'
     source=adb.text(['shell','run-as',PACKAGE,'cat',root+'/etc/spatialdesktop/appcenter-source'])
     if source != 'file:///usr/local/share/spatialdesktop/appcenter/repos/'+load_config().get('appcenter.release_id')+'/repo':
         raise DeviceError('受管来源不封闭')
+    policy = registry['entryPolicy']
+    policy_desc = adb.text(['shell','run-as',PACKAGE,'cat',root+'/var/lib/pacman/local/'+policy['packageName']+'-'+policy['version']+'/desc'])
+    if '%VERSION%\n'+policy['version']+'\n' not in policy_desc: raise DeviceError('共享入口包未安装')
+    if hidden_ids & set(value['installedApps']): raise DeviceError('辅助入口错误显示为已安装应用')
+    value=invoke(adb,'icon_audit',output,app_id);audit_icons(value)
+    desktop_policy=json.loads(adb.text(['shell','run-as',PACKAGE,'cat',root+'/usr/share/spatialdesktop/appcenter/desktop-policy.json']))
+    supplied_ids={row['desktopId'] for row in desktop_policy['suppliedEntries']}
+    visible_ids={row['desktopId'] for row in profiles + policy['visibleEntries']}
+    if any(row['desktopId'] in supplied_ids and row['desktopId'] not in visible_ids for row in value['installedItems']):
+        raise DeviceError('已签名供给中的非主入口泄漏到列表')
     desc=adb.text(['shell','run-as',PACKAGE,'cat',root+'/var/lib/pacman/local/'+profile['packageName']+'-'+expected_version+'/desc'])
     if '%VERSION%\n'+expected_version+'\n' not in desc: raise DeviceError('实际安装版本不符')
     scope = '安装/列表刷新/离线卸载/缓存重装' if args.mode == 'cycle' else '项目候选已安装/实际来源与版本校验'

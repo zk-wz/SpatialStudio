@@ -112,6 +112,15 @@ class ProjectRepository(
         require(integer(artifact, "size") in 1..4L*1024*1024*1024)
         require(artifact.getString("sha256").matches(Regex("[a-f0-9]{64}")))
         require(value.getJSONArray("packages").length() in 1..1024 && value.getJSONArray("apps").length() in 1..CandidateProfiles.all.size)
+        val policyPackages = value.getJSONArray("packages")
+        val policyRows = (0 until policyPackages.length()).map { policyPackages.getJSONObject(it) }
+            .filter { it.optString("name") == CandidateProfiles.entryPolicyPackage }
+        require(policyRows.size == 1)
+        val policy = policyRows.single()
+        require(policy.getString("version") == CandidateProfiles.entryPolicyVersion &&
+            policy.getString("architecture") == "any" &&
+            policy.getString("filename") == CandidateProfiles.entryPolicyFilename)
+        require(names.containsAll(listOf(CandidateProfiles.entryPolicyFilename, CandidateProfiles.entryPolicyFilename + ".sig")))
         return value
     }
 

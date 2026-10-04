@@ -46,11 +46,8 @@ object StoreMerger {
         for (launcher in launchers) {
             if (launcher.hidden || launcher.noDisplay) continue
             val component = components.firstOrNull { launcher.desktopId in it.launchableDesktopIds }
-            val curatedHit = findCurated(
-                curated,
-                setOf(launcher.desktopId),
-                component?.packageNames.orEmpty() + setOfNotNull(launcher.packageName),
-            )
+            // Suite ownership does not give an unrelated entry another app's policy.
+            val curatedHit = curated.firstOrNull { it.desktopId == launcher.desktopId }
             installed += toInstalledItem(
                 launcher = launcher,
                 component = component,
@@ -162,7 +159,11 @@ object StoreMerger {
             summary = component?.summaries?.resolve(locale)?.ifEmpty { launcher.comment } ?: launcher.comment,
             description = component?.descriptionHtml?.resolve(locale).orEmpty(),
             storeCategory = StoreCategory.map(categories),
-            iconRefs = component?.iconRefs.orEmpty(),
+            iconRefs = component?.iconRefs.orEmpty() + listOfNotNull(
+                launcher.icon.takeIf { it.isNotBlank() }?.let {
+                    IconRef(if (it.startsWith("/")) IconKind.LOCAL else IconKind.STOCK, "", it, 0, 0)
+                },
+            ),
             validation = validation,
             backend = backend,
             installed = true,

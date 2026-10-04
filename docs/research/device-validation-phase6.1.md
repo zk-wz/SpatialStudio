@@ -10,11 +10,14 @@
 具体包/version/profile/runtime 受签名目录约束，详见
 [应用中心验证](appcenter-direct-links-validation-20261004.md)。
 
-Mousepad 0.7.0-1 / Chromium 153.0.8010.36-1的安装、实际包DB列举、离线卸载与缓存重装已通过。
-Chromium基础网页与正常关闭有PixelCopy/窗口证据；实际L0/GPU初始化错误，仍为候选，
-失败、排查、未证明和复现命令见上述应用中心验证。
-目录进程只传元数据，Host 直接 HTTPS 下载 ZIP、有界展开为固定 file 仓库，libalpm 完整
-升级加目标安装同一事务。终端内置、不可商店安装或卸载；来源不可用时不回退镜像。
+当前签名发布`note-apps-catalog-20261004`已装Debug真机，七个主包的离线卸载/缓存重装
+通过；LibreOffice三入口联动。实际30个desktopId与完整供给审查一致，16个覆盖隐藏，
+列表22→11项并全部有实际APK图标，十份PNG为512px、imv为矢量。离线未知用户入口及
+本地图标、同ID覆盖、TryExec/OnlyShowIn过滤通过；临时文件已清理，无清数据。
+基础Debug smoke17.6秒通过。Chromium基础网页此前有PixelCopy证据，但L0/GPU失败仍
+开放，本轮未重新验证应用完整功能；Release命令/目视未证明项见上述应用中心验证。
+目录进程仅发元数据，Host直连HTTPS ZIP，由libalpm完整升级加目标安装同一事务；
+内置终端不可商店下载安装/卸载，来源不可用不回退镜像。
 
 ## 已实现并有主机回归的协议边界
 
