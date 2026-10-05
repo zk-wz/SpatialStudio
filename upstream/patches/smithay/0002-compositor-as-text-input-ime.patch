@@ -17,7 +17,7 @@ diff --git a/src/wayland/seat/keyboard.rs b/src/wayland/seat/keyboard.rs
 @@ -185,8 +185,10 @@ impl<D: SeatHandler + 'static> KeyboardTarget<D> for WlSurface {
          // text-input global bound due to clients doing lazy global binding.
          text_input.set_focus(Some(self.clone()));
- 
+
 -        // Only notify on `enter` once we have an actual IME.
 -        if input_method.has_instance() {
 +        // Notify when either an input-method client or the compositor itself
@@ -28,21 +28,21 @@ diff --git a/src/wayland/seat/keyboard.rs b/src/wayland/seat/keyboard.rs
          }
      }
 @@ -198,8 +200,10 @@ impl<D: SeatHandler + 'static> KeyboardTarget<D> for WlSurface {
- 
+
          if input_method.has_instance() {
              input_method.deactivate_input_method(state);
 +        }
 +        if input_method.has_instance() || text_input.compositor_ime() {
              text_input.leave();
          }
- 
+
          text_input.set_focus(None);
      }
 diff --git a/src/wayland/text_input/text_input_handle.rs b/src/wayland/text_input/text_input_handle.rs
-index 4b4ccd7..0ec82b4 100644
+index 4b4ccd7e..fdd6ed20 100644
 --- a/src/wayland/text_input/text_input_handle.rs
 +++ b/src/wayland/text_input/text_input_handle.rs
-@@ -19,6 +19,10 @@ pub(crate) struct TextInput {
+@@ -19,6 +19,12 @@ pub(crate) struct TextInput {
      instances: Vec<Instance>,
      focus: Option<WlSurface>,
      active_text_input_id: Option<ObjectId>,
@@ -50,23 +50,26 @@ index 4b4ccd7..0ec82b4 100644
 +    ime_enabled: bool,
 +    ime_purpose: u32,
 +    ime_hint: u32,
++    ime_cursor_rectangle: Option<Rectangle<i32, Logical>>,
++    ime_generation: u64,
  }
- 
+
  impl TextInput {
-@@ -109,6 +113,9 @@ impl TextInputHandle {
+@@ -110,6 +116,10 @@ impl TextInputHandle {
          let mut inner = self.inner.lock().unwrap();
          // Leaving clears the active text input.
          inner.active_text_input_id = None;
 +        if inner.compositor_ime {
 +            inner.ime_enabled = false;
++            inner.ime_cursor_rectangle = None;
 +        }
          // NOTE: we implement it in a symmetrical way with `enter`.
          inner.with_focused_client_all_text_inputs(|text_input, focus, _| {
              text_input.leave(focus);
-@@ -142,6 +146,45 @@ impl TextInputHandle {
+@@ -142,6 +152,55 @@ impl TextInputHandle {
          });
      }
- 
+
 +    /// SpatialDesktop: compositor acts as the IME (no input-method-v2 client).
 +    pub fn set_compositor_input_method(&self, enabled: bool) {
 +        self.inner.lock().unwrap().compositor_ime = enabled;
@@ -80,6 +83,16 @@ index 4b4ccd7..0ec82b4 100644
 +    pub fn ime_state(&self) -> (bool, u32, u32) {
 +        let inner = self.inner.lock().unwrap();
 +        (inner.ime_enabled, inner.ime_purpose, inner.ime_hint)
++    }
++
++    /// Committed cursor bounds in the focused surface's logical coordinates.
++    pub fn ime_cursor_rectangle(&self) -> Option<Rectangle<i32, Logical>> {
++        self.inner.lock().unwrap().ime_cursor_rectangle
++    }
++
++    /// Re-enabling denotes a new editor even if the owning window is unchanged.
++    pub fn ime_generation(&self) -> u64 {
++        self.inner.lock().unwrap().ime_generation
 +    }
 +
 +    pub fn send_preedit(&self, text: String, cursor_begin: i32, cursor_end: i32) {
@@ -109,10 +122,10 @@ index 4b4ccd7..0ec82b4 100644
      /// Access the text-input instance for the currently focused surface.
      pub fn with_focused_text_input<F>(&self, mut f: F)
      where
-@@ -209,8 +252,9 @@ where
+@@ -209,8 +268,9 @@ where
              data.handle.increment_serial(resource);
          }
- 
+
 -        // Discard requsets without any active input method instance.
 -        if !data.input_method_handle.has_instance() {
 +        // Discard requests without any active input method instance, unless
@@ -121,12 +134,16 @@ index 4b4ccd7..0ec82b4 100644
              debug!("discarding text-input request without IME running");
              return;
          }
-@@ -271,12 +315,18 @@ where
+@@ -271,12 +331,23 @@ where
                  match new_state.enable {
                      Some(true) => {
                          *active_text_input_id = Some(resource.id());
 +                        if guard.compositor_ime {
 +                            guard.ime_enabled = true;
++                            guard.ime_cursor_rectangle = None;
++                            guard.ime_generation = guard.ime_generation.wrapping_add(1);
++                            guard.ime_purpose = 0;
++                            guard.ime_hint = 0;
 +                        }
                          // Drop the guard before calling to other subsystem.
                          drop(guard);
@@ -136,13 +153,14 @@ index 4b4ccd7..0ec82b4 100644
                          *active_text_input_id = None;
 +                        if guard.compositor_ime {
 +                            guard.ime_enabled = false;
++                            guard.ime_cursor_rectangle = None;
 +                        }
                          // Drop the guard before calling to other subsystem.
                          drop(guard);
                          data.input_method_handle.deactivate_input_method(state);
-@@ -306,6 +356,13 @@ where
+@@ -306,12 +377,22 @@ where
                  }
- 
+
                  if let Some((hint, purpose)) = new_state.content_type.take() {
 +                    {
 +                        let mut g = data.handle.inner.lock().unwrap();
@@ -154,3 +172,35 @@ index 4b4ccd7..0ec82b4 100644
                      data.input_method_handle.with_instance(move |input_method| {
                          input_method.object.content_type(hint, purpose);
                      });
+                 }
+
+                 if let Some(rect) = new_state.cursor_rectangle.take() {
++                    if data.handle.compositor_ime() {
++                        data.handle.inner.lock().unwrap().ime_cursor_rectangle = Some(rect);
++                    }
+                     data.input_method_handle
+                         .set_text_input_rectangle::<D>(state, rect);
+                 }
+@@ -332,6 +413,11 @@ where
+         let deactivate_im = {
+             let mut inner = data.handle.inner.lock().unwrap();
+             inner.instances.retain(|inst| inst.instance.id() != destroyed_id);
++            if inner.active_text_input_id.as_ref() == Some(&destroyed_id) {
++                inner.active_text_input_id = None;
++                inner.ime_enabled = false;
++                inner.ime_cursor_rectangle = None;
++            }
+             let destroyed_focused = inner
+                 .focus
+                 .as_ref()
+@@ -348,6 +434,10 @@ where
+         };
+
+         if deactivate_im {
++            let mut inner = data.handle.inner.lock().unwrap();
++            inner.ime_enabled = false;
++            inner.ime_cursor_rectangle = None;
++            drop(inner);
+             data.input_method_handle.deactivate_input_method(state);
+         }
+     }

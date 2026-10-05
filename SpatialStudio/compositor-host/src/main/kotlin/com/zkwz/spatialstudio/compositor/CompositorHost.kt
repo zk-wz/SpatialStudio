@@ -79,6 +79,9 @@ class CompositorHost(
     private val surfaceHandles = ConcurrentHashMap<String, Long>()
     private val pendingClientResizes = ConcurrentHashMap<String, ClientResizeRequest>()
     private val imeTargets = ConcurrentHashMap<String, LinuxImeTarget>()
+    // Main-thread snapshot survives Activity recreation and a late target attach.
+    private data class ImeState(val windowId: String, val purpose: Int, val hint: Int, val cursor: IntArray? = null)
+    private var currentIme: ImeState? = null
     private val focusedWindows = ConcurrentHashMap.newKeySet<String>()
     private val pointerButtons = PointerButtonOwnership()
     private val guestDrag = GuestDragState()
@@ -223,6 +226,7 @@ class CompositorHost(
             mainHandler.post {
                 guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                 pointerButtons.clear()
+                clearImeState()
                 _state.value = CompositorState.Failed(errorCode, detail)
                 StructuredLog.event(
                     LogLevel.ERROR, Component.NATIVE_BRIDGE, Events.COMPOSITOR_FATAL,
@@ -233,11 +237,26 @@ class CompositorHost(
         }
 
         override fun onImeEnable(windowId: String, purpose: Int, hint: Int) {
-            mainHandler.post { imeTargets[windowId]?.onImeEnable(purpose, hint) }
+            mainHandler.post {
+                val bounds = currentIme?.takeIf { it.windowId == windowId }?.cursor
+                currentIme = ImeState(windowId, purpose, hint, bounds)
+                imeTargets[windowId]?.onImeEnable(purpose, hint)
+            }
         }
 
         override fun onImeDisable(windowId: String) {
-            mainHandler.post { imeTargets[windowId]?.onImeDisable() }
+            mainHandler.post {
+                if (currentIme?.windowId == windowId) currentIme = null
+                imeTargets[windowId]?.onImeDisable()
+            }
+        }
+
+        override fun onImeCursor(windowId: String, x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int) {
+            mainHandler.post {
+                val state = currentIme?.takeIf { it.windowId == windowId } ?: return@post
+                currentIme = state.copy(cursor = intArrayOf(x, y, width, height, bufferWidth, bufferHeight))
+                imeTargets[windowId]?.onImeCursor(x, y, width, height, bufferWidth, bufferHeight)
+            }
         }
 
         override fun onClipboardText(text: String) {
@@ -399,6 +418,7 @@ class CompositorHost(
                     onWindowCallbackQueue {
                         surfaceHandles.clear()
                         pendingClientResizes.clear()
+                        clearImeState()
                         pointerButtons.clear()
                         guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                         _state.value = CompositorState.Stopped
@@ -426,6 +446,7 @@ class CompositorHost(
             mainHandler.post {
                 surfaceHandles.clear()
                 pendingClientResizes.clear()
+                clearImeState()
                 pointerButtons.clear()
                 guestDrag.clear()?.let { windowHost.endGuestDrag(it) }
                 _state.value = CompositorState.Stopped
@@ -622,10 +643,19 @@ class CompositorHost(
 
     override fun attachIme(windowId: WindowId, target: LinuxImeTarget) {
         imeTargets[windowId.raw] = target
+        currentIme?.takeIf { it.windowId == windowId.raw }?.let { state ->
+            target.onImeEnable(state.purpose, state.hint)
+            state.cursor?.let { target.onImeCursor(it[0], it[1], it[2], it[3], it[4], it[5]) }
+        }
     }
 
-    override fun detachIme(windowId: WindowId) {
-        imeTargets.remove(windowId.raw)
+    private fun clearImeState() {
+        currentIme = null
+        imeTargets.values.forEach { it.onImeDisable() }
+    }
+
+    override fun detachIme(windowId: WindowId, target: LinuxImeTarget) {
+        if (imeTargets.remove(windowId.raw, target)) target.onImeDisable()
     }
 
     override fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int) {

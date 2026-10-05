@@ -76,7 +76,18 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   容器关闭通知（`registry.onContainerClosed` → sink.onWindowContainerClosed）必须先于
   super 调用，否则合成器收到 SurfaceGone 早于 CloseWindow、状态机无法收敛。
 - `LinuxSurfaceSink` 是 compositor-host 实现的接口；本模块不实现它。
-- `LinuxImeView` 全窗透明 `InputConnection`（不要 1×1）；点击窗口 `offerIme()` + text-input enable。
+- `LinuxGuestDrag` 将标准 Wayland 拖放承接为 Android 全局拖放；只携带私有 MIME 的会话 token，
+  不把 guest URI/文件正文交给系统。源/目标均按稳定 WindowId 路由，坐标减透明 frame 后复用
+  Surface→buffer 变换。失焦或系统捕获产生的 ACTION_CANCEL 不结束有效拖放，只有 DROP、
+  ENDED、端点销毁/Surface 销毁交给中央状态机收敛；Android result 不等于数据已被接收。
+  可读客户端图标有界传输并等比显示，否则使用清晰的通用图标；不得按应用名适配。
+- `LinuxImeView` 使用全窗透明像素、正常 View alpha 的 `InputConnection`（不要 1×1）；
+  维护有界的当前组合区 Editable、UTF-16 选区与 batch/extracted 状态，不伪造 guest 文档上下文。
+  光标矩形取 Wayland 已提交状态，经 root/embedded/popup/subsurface 原点及内容 buffer→View
+  变换生成 CursorAnchorInfo；透明 frame 只由 View 全局矩阵计入一次，layout/resize 重新发布。
+  重复点击只请求显示，不重建有效连接；旧连接关闭/写入及旧 Activity detach 不得操作新连接。
+  未同步的 guest 周边文本重组合、代码点删除/自动纠正不假装支持；候选 UI 仍属于系统 IME。
+  点击窗口 `offerIme()` + text-input enable。
   硬件键消费掉，避免 IME 与 Wayland 双写。scanCode=0 时用 `LinuxKeycodes` 映射（KEYCODE_A≠KEY_LEFTCTRL）。
   滚动：Android 14+ 触摸板 `AXIS_GESTURE_SCROLL_*_DISTANCE` 保留像素、反转
   finger travel 为 Wayland 内容滚动方向（含 historical samples）；设备若只有

@@ -256,8 +256,8 @@
         },
         {
           "file": "upstream/patches/smithay/0002-compositor-as-text-input-ime.patch",
-          "sha256": "84e2d082e6729a8574281386ff9a3626d09acebe6ed4b4342bf6f9a0dbc6530a",
-          "note": "compositor-as-IME: set_compositor_input_method so text-input-v3 requests are not dropped without input-method-v2"
+          "sha256": "cd6d59b6d73542b25e33b96d89a4ab07a11b0957080c689c67e3cf62de6ac05b",
+          "note": "Compositor-as-IME text-input-v3, committed cursor bounds and editor generation for Android IME anchoring"
         },
         {
           "file": "upstream/patches/smithay/0003-selection-source-send.patch",

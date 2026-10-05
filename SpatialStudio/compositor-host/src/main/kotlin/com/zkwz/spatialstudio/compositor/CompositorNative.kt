@@ -126,6 +126,7 @@ object CompositorNative {
         fun onWindowRejected(windowId: String, reason: String)
         fun onImeEnable(windowId: String, purpose: Int, hint: Int)
         fun onImeDisable(windowId: String)
+        fun onImeCursor(windowId: String, x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int)
         fun onClipboardText(text: String)
         fun onDragStarted(dragId: String, windowId: String, button: Int)
         fun onDragEnded(dragId: String, accepted: Boolean)

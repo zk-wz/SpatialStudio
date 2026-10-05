@@ -7,7 +7,9 @@
   nativeImePreedit/Commit/Delete/nativeClipboardSet。
 - `CompositorHost`：CompositorState 状态机（Stopped/Starting/Running/Failed）、
   LinuxSurfaceSink 实现、upcall 全部 marshaling 回主线程（PICO 容器调用必须在主线程）。
-  IME enable/disable 转给 `LinuxImeTarget`；剪贴板 upcall 仅在有焦点窗口时回写 Android。
+  IME enable/disable/cursor 转给 `LinuxImeTarget`；保留当前稳定 WindowId 的配置与光标快照，
+  late attach/Activity recreate 补发，disable/stop/fatal 清理；detach 校验 target 身份。
+  剪贴板 upcall 仅在有焦点窗口时回写 Android。
 - `AudioSink`：读 `runtime/audio.pcm` FIFO（Pulse pipe-sink s16le/48kHz/stereo）→ AudioTrack
   PERFORMANCE_MODE_LOW_LATENCY。不记 PCM。麦克风不做。
 - `XkbManager`：xkeyboard-config 资产解压 + marker 文件（`xkb-extracted-v1`）。

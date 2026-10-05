@@ -66,7 +66,7 @@ interface LinuxSurfaceSink {
     fun onVisibility(windowId: WindowId, level: Int)
 
     fun attachIme(windowId: WindowId, target: LinuxImeTarget)
-    fun detachIme(windowId: WindowId)
+    fun detachIme(windowId: WindowId, target: LinuxImeTarget)
     fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int)
     fun imeCommit(text: String)
     fun imeDelete(before: Int, after: Int)
@@ -77,4 +77,5 @@ interface LinuxSurfaceSink {
 interface LinuxImeTarget {
     fun onImeEnable(purpose: Int, hint: Int)
     fun onImeDisable()
+    fun onImeCursor(x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int)
 }

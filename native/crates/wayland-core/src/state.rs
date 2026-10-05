@@ -248,6 +248,9 @@ pub struct CoreState {
     pub(crate) window_to_client: HashMap<WindowId, ClientId>,
     pub(crate) last_ime_enabled: bool,
     pub(crate) last_ime_window: Option<WindowId>,
+    pub(crate) last_ime_config: (u32, u32),
+    pub(crate) last_ime_cursor: Option<[i32; 6]>,
+    pub(crate) last_ime_generation: u64,
     pub(crate) android_clipboard: Option<String>,
     pub(crate) pending_clipboard: Option<PendingClipboard>,
     pub(crate) client_drag: Option<crate::dnd::ClientDrag>,
@@ -2123,32 +2126,112 @@ impl CoreState {
         use smithay::wayland::text_input::TextInputSeat;
         let handle = self.seat.text_input().clone();
         let (enabled, purpose, hint) = handle.ime_state();
-        let focused = self.focused.clone();
-        if enabled == self.last_ime_enabled && (!enabled || focused == self.last_ime_window) {
-            return;
-        }
-
-        if self.last_ime_enabled {
+        let generation = handle.ime_generation();
+        let focused = handle
+            .focus()
+            .and_then(|surface| self.owning_window(&surface))
+            .map(|id| self.root_window_id(&id));
+        let changed = enabled != self.last_ime_enabled
+            || focused != self.last_ime_window
+            || generation != self.last_ime_generation;
+        if changed && self.last_ime_enabled {
             if let Some(previous) = self.last_ime_window.as_ref() {
                 info!(name: "ime_disable", window_id = previous.0.as_str());
                 self.callbacks.on_ime_disable(previous.0.clone());
             }
         }
+        if changed {
+            self.last_ime_cursor = None;
+        }
+        let config_changed = (purpose, hint) != self.last_ime_config;
         self.last_ime_enabled = enabled;
         self.last_ime_window = focused.clone();
+        self.last_ime_config = (purpose, hint);
+        self.last_ime_generation = generation;
         if enabled {
             let Some(window_id) = focused else {
                 info!(name: "ime_fallback", fallback = "no_focused_window");
                 return;
             };
-            info!(
-                name: "ime_enable",
-                window_id = window_id.0.as_str(),
-                purpose,
-                hint,
-            );
-            self.callbacks.on_ime_enable(window_id.0, purpose, hint);
+            if changed || config_changed {
+                info!(
+                    name: "ime_enable",
+                    window_id = window_id.0.as_str(),
+                    purpose,
+                    hint,
+                );
+                self.callbacks
+                    .on_ime_enable(window_id.0.clone(), purpose, hint);
+            }
+            if let Some(rect) = handle.ime_cursor_rectangle() {
+                if let Some(surface) = handle.focus() {
+                    if let Some(origin) = self.ime_surface_origin(&surface) {
+                        let size =
+                            self.window_sizes
+                                .get(&window_id)
+                                .copied()
+                                .unwrap_or(Size::from((
+                                    self.config.window_width,
+                                    self.config.window_height,
+                                )));
+                        let bounds = [
+                            rect.loc.x.saturating_add(origin.x),
+                            rect.loc.y.saturating_add(origin.y),
+                            rect.size.w.max(0),
+                            rect.size.h.max(0),
+                            size.w,
+                            size.h,
+                        ];
+                        if self.last_ime_cursor != Some(bounds) {
+                            self.last_ime_cursor = Some(bounds);
+                            self.callbacks.on_ime_cursor(window_id.0, bounds);
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    /// Match the renderer's root/embedded/popup/subsurface origins. An
+    /// unknown role has no anchor rather than an invented top-left position.
+    fn ime_surface_origin(&self, surface: &WlSurface) -> Option<Point<i32, Logical>> {
+        let mut current = surface.clone();
+        let mut offset = Point::<i32, Logical>::default();
+        while let Some(parent) = smithay::wayland::compositor::get_parent(&current) {
+            offset += smithay::wayland::compositor::with_states(&current, |states| {
+                states
+                    .cached_state
+                    .get::<smithay::wayland::compositor::SubsurfaceCachedState>()
+                    .current()
+                    .location
+            });
+            current = parent;
+        }
+        let owner = self.owning_window(&current)?;
+        let tree_origin = self.tree_origin_in_target(&owner);
+        if self.focus_target(&owner).as_ref() == Some(&current) {
+            return Some(tree_origin + offset);
+        }
+        let toplevel = self.focus_target(&owner)?;
+        let geometry_loc = self
+            .window_geometries
+            .get(&owner)
+            .map(|r| r.loc)
+            .unwrap_or_default();
+        for (popup, popup_offset) in smithay::desktop::PopupManager::popups_for_surface(&toplevel) {
+            if popup.wl_surface() == &current {
+                return Some(
+                    tree_origin
+                        + host_renderer::popup_surface_offset(
+                            geometry_loc,
+                            popup_offset,
+                            popup.geometry().loc,
+                        )
+                        + offset,
+                );
+            }
+        }
+        None
     }
 
     pub(crate) fn handle_ime_preedit(&mut self, text: String, cursor_begin: i32, cursor_end: i32) {

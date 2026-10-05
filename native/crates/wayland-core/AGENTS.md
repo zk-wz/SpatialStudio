@@ -84,6 +84,9 @@
   （Smithay 补丁 0002）。Android IME 经 ControlMsg ImePreedit/Commit/Delete 注入；
   preedit/commit/delete 都必须先验 enable；focus window 变化时先 disable 旧
   target 再 enable 新 target。无 enable 的 client 记 `ime_fallback`，不假装成功。不记正文。
+  已提交光标矩形取实际 text-input focus，沿用 renderer 的 root/embedded/popup/subsurface
+  原点映射至 owning container；连同当前 buffer 尺寸仅在变化时 upcall。重 enable 的编辑区
+  generation、content type 与窗口焦点分别跟踪，不能因 owning WindowId 相同而漏切换。
 - **剪贴板（Phase 6）**：`SelectionHandler` 文本双向。Android→Wayland 走
   `ClipboardSet` + `set_data_device_selection`；Wayland→Android 对
   `text/plain` 开非阻塞 pipe 读，EOF 后 `on_clipboard_text`（上限 256 KiB）。

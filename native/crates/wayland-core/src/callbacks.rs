@@ -60,6 +60,9 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// never includes surrounding text.
     fn on_ime_enable(&self, window_id: String, purpose: u32, hint: u32);
     fn on_ime_disable(&self, window_id: String);
+    /// Cursor bounds in the owning container's buffer coordinates, with the
+    /// corresponding buffer size. No text is included.
+    fn on_ime_cursor(&self, window_id: String, bounds: [i32; 6]);
 
     /// Guest clipboard offer (text only, never log the body on the Kotlin side
     /// beyond MIME/byte counts). Empty string is a valid clear.

@@ -85,6 +85,8 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
 - `libandroid-shmem/`：termux/libandroid-shmem v0.7，commit `7f0bd7e2`，BSD-3-Clause。
 - `talloc-2.4.3/`：Samba talloc 2.4.3，GPL-3.0。
 - `smithay/`：Smithay v0.7.0，commit `a166cf4c`，MIT；补丁 0001–0004。
+  0002 同时保留已提交光标矩形与编辑区 generation，用于 Android 系统 IME 锚点；
+  enable/disable/leave/destroy 重置相关状态，不传递或记录文档正文。
   0004 为 GLES memory texture 增加显式 pixel stride，复用原有格式转换、纹理 fence
   与 GL 状态恢复，避免 L1 padded rows 每帧压紧复制；不是 Mesa 补丁，不上调 GPU_PROVISION_REV。
 - Mesa 26.2.2：补丁 0001–0003；0003 已做本轮 Debug 回归和 A/B，不继承为 Release Gate；

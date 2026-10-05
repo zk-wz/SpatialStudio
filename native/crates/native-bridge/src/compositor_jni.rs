@@ -60,6 +60,7 @@ struct JniCompositorCallbacks {
     on_window_rejected: jni::objects::JMethodID,
     on_ime_enable: jni::objects::JMethodID,
     on_ime_disable: jni::objects::JMethodID,
+    on_ime_cursor: jni::objects::JMethodID,
     on_clipboard_text: jni::objects::JMethodID,
     on_drag_started: jni::objects::JMethodID,
     on_drag_ended: jni::objects::JMethodID,
@@ -324,6 +325,23 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         });
     }
 
+    fn on_ime_cursor(&self, window_id: String, bounds: [i32; 6]) {
+        let _ = with_env(|env| {
+            let wid: JObject = env.new_string(window_id)?.into();
+            let mut args = vec![JValue::Object(&wid).as_jni()];
+            args.extend(bounds.into_iter().map(|v| JValue::Int(v).as_jni()));
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_ime_cursor,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
     fn on_clipboard_text(&self, text: String) {
         let _ = with_env(|env| {
             let t = env.new_string(text)?;
@@ -556,6 +574,11 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_ime_enable,
         on_ime_disable,
         on_clipboard_text,
+        on_ime_cursor: match env.get_method_id(&class, "onImeCursor", "(Ljava/lang/String;IIIIII)V")
+        {
+            Ok(method) => method,
+            Err(_) => return to_jstring(&mut env, &err_json(5001, "IME cursor listener missing")),
+        },
         on_drag_started: match env.get_method_id(
             &class,
             "onDragStarted",

@@ -31,6 +31,14 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "ime_connection_test" -> {
+                Handler(Looper.getMainLooper()).post {
+                    val body = try { DebugImeConnectionTest.run(requireContext()) }
+                    catch (_: Exception) { JSONObject().put("result", "error") }
+                    body.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId)
+                    writeResultAsync(result, body)
+                }
+            }
             "file_access_state", "file_access_settings" -> {
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 Handler(Looper.getMainLooper()).post {

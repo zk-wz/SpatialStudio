@@ -215,7 +215,7 @@ class LinuxContainerActivity : ComponentActivity() {
             override fun imeDelete(before: Int, after: Int) {
                 surfaceSink(this@LinuxContainerActivity)?.imeDelete(before, after)
             }
-        })
+        }, id.raw)
         imeView = ime
         surfaceSink(this)?.attachIme(id, ime)
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
@@ -825,7 +825,7 @@ class LinuxContainerActivity : ComponentActivity() {
         // notify the close BEFORE super: SurfaceView.surfaceDestroyed fires
         // inside super.onDestroy(), and the compositor needs the CloseWindow
         // message before the SurfaceGone one to converge its state machine
-        windowId?.let { surfaceSink(this)?.detachIme(it) }
+        windowId?.let { id -> imeView?.let { surfaceSink(this)?.detachIme(id, it) } }
         windowId?.let { id ->
             if (::surfaceView.isInitialized) windowHost(this).unregisterLinuxSurface(id, surfaceView)
         }
