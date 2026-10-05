@@ -212,6 +212,6 @@
 
 
 
-- appcenter_device_gate.py 的 --app 来自 APK candidate-apps.json；宿主文件锁在ADB/服务操作前拒绝并发Gate；cycle 对实际 StoreController 执行安装→离线卸载→缓存重装，并保持其它候选索引；检查固定共享入口包真实版本，离线/卸载/重装各步不出现五个默认隐藏的辅助入口。LibreOffice 三入口共包，删除/恢复按整套索引判断；open-twice 核验重复 BUSY 与占用释放，命令 TimedOut 不代表出图。
+- appcenter_device_gate.py 的 --app 来自与 APK 相同的版本选择列表（--selection）；宿主文件锁在ADB/服务操作前拒绝并发Gate；cycle 对实际 StoreController 执行安装→离线卸载→缓存重装，安装和卸载均单次请求直接执行并等待终态；并保持其它候选索引；检查固定共享入口包真实版本，离线/卸载/重装各步不出现当前策略声明的辅助入口。LibreOffice 三入口共包，删除/恢复按整套索引判断；open-twice 核验重复 BUSY 与占用释放，命令 TimedOut 不代表出图。
 
 - appcenter_device_gate.py 的 audit/cycle 核验完整已安装列表、供给审查清单、每张实际图标绘制和512px源；用户未知入口仍可被发现，不以 NOTE 白名单过滤运行时列表。

@@ -12,14 +12,36 @@ G3-A/G3-B 的 L1 路径通过基线验证，G4=L2 在目标设备链路不可用
 进程读取 `downloads/appcenter/packages/`。真机通过两个 USB reverse 访问本地服务。
 正式文件宿主计划采用 GitCode，真实 URL 待提供。
 
-NOTE九入口作为testing候选，当前签名发布`note-apps-catalog-20261004`，约873MiB/324包。
-完整扫描base/overlay/全部依赖，30个desktopId审查，未分类可见入口阻断发布；2.0.0-1共享
-入口包提供16个NoDisplay覆盖，真机已装新APK和新规则，列表22→11项（九款+Vim+内置终端），
-全部实际图标绘制通过，十份512px PNG及imv矢量。七包逐款离线卸载/缓存重装、用户本地
-图标发现/覆盖、无效入口过滤和17.6秒Debug smoke通过，无清数据。本地服务保留供手测。
-启动同入口忙碌禁用已有证据；Vim仍为未验证发现项，所有候选完整审核/Release/头显开放。
-Chromium153仍有L0/GPU初始化失败、沙箱禁用；本轮未重跑7002/7003或G3/G5全矩阵。
-证据见[应用中心验证](../research/appcenter-direct-links-validation-20261004.md)。
+SpatialStudio管理页已包含首页、应用中心、窗口管理、下载更新、设置；应用中心只是安装管理子模块。
+全部合并供给、终端和本机入口，顺序由版本清单recommendationOrder编辑；终端归开发，QQ归社交。每个入口至少属于一个具体类别。
+顶部透明黑色加粗标签以细下划线标明选中；分类默认全部，透明圆角图标条目、选中浅底深色。
+卡片/按钮协调浅色；详情返回栏及简介/说明/信息/卸载分层。卸载直接执行并保留详情，
+底部单行覆盖提示在完成后自动隐藏；真机imv离线卸载/单次点击缓存重装通过，安装无需二次确认。
+设置按常规/文件/关于分组左右呈现；文字大小默认中，大150%/中125%/小100%各占一行，
+重启单独置于下方；本机路径注明对应设备位置，两个版本独立。真机16入口/分类核对通过，当前clientVersion为1.0.4；Thunar/Firefox前置，QQ/Moonlight/Remmina后置，imv/Vim中心“打开”显示禁用，文件关联保持。
+最终Debug已安装、数据保留，头显逐页布局与点击待用户验收。
+
+本机文件入口 `/mnt/android`（头显文件系统）与 `/mnt/shared`（主共享存储）及系统授权已接入。
+Debug 产品 UID 通过 Documents/Pictures/Download 双向读写、编辑/复制/移动/删除、
+授权/撤销、绝对软链接和会话重启保留；用户已开启授权，测试恢复原状态，无清数据。
+同签名覆盖安装保留授权；头显文件管理器操作、外接卷和 Release 未证。
+文件验证所用前序APK仅方向全帧hash未通过；本轮命名APK完整通过，前序差异根因仍待核实，见 [Phase 6](../research/device-validation-phase6.md)。
+
+空间窗口已接入目录/启动/Wayland peer身份识别，Linux及Host媒体共用Task显示名绑定。
+Debug独立Task、晚到app_id/连续标题、PRoot程序名、重建/缩放/恢复、Vim指定名与终端派生18项通过；最终APK完整56项通过，无清数据。导航栏目视及Release开放。
+
+P6-003正常关闭/文档保存与P6-004中文IME/键鼠组合输入已按管理员决定完成阶段任务。
+通用系统X重新承载、Writer/Mousepad提示恢复及统一IME实现与已有验证保持；未覆盖的
+扩展矩阵、头显/Release仍独立记录，见[关闭与输入证据](../research/device-validation-phase6.md)。
+
+内置foot默认初始尺寸1280×800，受管配置随APK同步，用户覆盖保留。
+Debug基础smoke及实际Surface1270×778（字符网格取整）通过，头显舒适度与Release待用户验收。
+
+测试集改为Git直接追踪分类小文件及大文件直连，生成目录为`SpatialStudioTestCases/`。
+Debug应用及本地模拟器支持整体替换、仅按相对路径名称补缺及指定路径替换，
+模拟器使用持久home独立副本；主机、Debug复制和两端文件访问/修改独立性通过，P6-014完成。
+维护与准备使用仓库skill [`spatial-test-cases`](../../.agents/skills/spatial-test-cases/SKILL.md)。
+6个完整素材大小/hash核对通过；629MB WebM本轮未重新完整下载，其余5个通过直连下载。
 
 ## 下一步
 

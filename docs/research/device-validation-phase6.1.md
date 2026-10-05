@@ -1,6 +1,6 @@
 # Phase 6.1：固定来源、目录与包事务验证
 
-> 当前实现：签名 schema v2 目录、PackageService v5、会话 IPC v7。
+> 当前实现：签名 schema v3 目录及应用版本直链、PackageService v5、会话 IPC v7。
 > 真机正常事务证据为 PICO Swan / OS 6.2.0 / Debug；应用完整审核尚未结束。
 
 ## 来源与列举
@@ -10,13 +10,12 @@
 具体包/version/profile/runtime 受签名目录约束，详见
 [应用中心验证](appcenter-direct-links-validation-20261004.md)。
 
-当前签名发布`note-apps-catalog-20261004`已装Debug真机，七个主包的离线卸载/缓存重装
-通过；LibreOffice三入口联动。实际30个desktopId与完整供给审查一致，16个覆盖隐藏，
-列表22→11项并全部有实际APK图标，十份PNG为512px、imv为矢量。离线未知用户入口及
-本地图标、同ID覆盖、TryExec/OnlyShowIn过滤通过；临时文件已清理，无清数据。
-基础Debug smoke17.6秒通过。Chromium基础网页此前有PixelCopy证据，但L0/GPU失败仍
-开放，本轮未重新验证应用完整功能；Release命令/目视未证明项见上述应用中心验证。
-目录进程仅发元数据，Host直连HTTPS ZIP，由libalpm完整升级加目标安装同一事务；
+当前签名发布`note-imv-direct-packages-20261006`与匹配Debug APK已装真机，imv安装、
+离线卸载/刷新及缓存重装通过；其余六个主包与LibreOffice三入口保持，未重复完整功能矩阵。
+实际30个desktopId供给审查、16个覆盖隐藏，11项图标实际绘制通过。未知用户入口、
+本地图标与同ID覆盖能力保持，具体验证范围见应用中心验证。基础Debug smoke16.4秒通过，
+无清数据。Chromium L0/GPU失败及Release保持开放。
+目录进程仅发元数据，Host按应用ID+版本取得直链并直连HTTPS标准包，由libalpm完整升级加目标安装同一事务；
 内置终端不可商店下载安装/卸载，来源不可用不回退镜像。
 
 ## 已实现并有主机回归的协议边界

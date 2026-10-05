@@ -22,6 +22,7 @@ internal class StoreTransactions(
     private val cancel: suspend (String) -> PkgResult<Boolean>,
     private val snapshot: suspend () -> PkgResult<PkgTxSnapshot>,
     private val afterCommit: suspend () -> Unit,
+    private val beforeCommit: suspend (PkgPlan) -> Unit = {},
 ) {
     private val serial = AtomicLong()
     private val state = MutableStateFlow(StoreTxState.EMPTY)
@@ -99,10 +100,15 @@ internal class StoreTransactions(
         val current = state.value
         val plan = current.plan ?: return
         if (!current.awaitingConfirm || current.cancelRequested) return
-        if (!state.compareAndSet(current, current.copy(phase = "Downloading", commitSubmitted = true,
+        if (!state.compareAndSet(current, current.copy(phase = "Downloading", commitSubmitted = false,
                 message = "正在提交…", error = null))) return
         launchWork {
             try {
+                beforeCommit(plan)
+                if (!markCommitSubmitted(current.requestToken)) {
+                    cancelPlan(current.requestToken, plan.tx, awaiting = true)
+                    return@launchWork
+                }
                 when (val result = commit(plan) { event ->
                     if (event.tx == plan.tx) change(current.requestToken) {
                         if (it.phase in StoreTxState.TERMINAL_PHASES || it.phase in setOf("Reindexing", "RecoveryRequired")) it
@@ -115,8 +121,29 @@ internal class StoreTransactions(
                 }
             } catch (e: CancellationException) { throw e
             } catch (_: Exception) {
-                change(current.requestToken) { it.copy(phase = "RecoveryRequired", error = "提交结果未知，请检查包服务状态", message = "需要恢复") }
+                if (!state.value.commitSubmitted) {
+                    val cancelled = state.value.cancelRequested
+                    val released = try { cancel(plan.tx)
+                    } catch (e: CancellationException) { throw e
+                    } catch (_: Exception) { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "无法联系包服务") }
+                    change(current.requestToken) { latest ->
+                        if (released is PkgResult.Ok && !released.value) latest.copy(
+                            phase = if (cancelled) "Cancelled" else "Failed", plan = null,
+                            error = if (cancelled) null else "安装包下载或校验失败",
+                            message = if (cancelled) "已取消" else "安装包下载或校验失败")
+                        else latest.copy(phase = "AwaitingConfirmation", cancelRequested = false,
+                            error = "无法释放安装计划，请重试取消", message = "安装包下载未完成")
+                    }
+                } else change(current.requestToken) { it.copy(phase = "RecoveryRequired", error = "提交结果未知，请检查包服务状态", message = "需要恢复") }
             }
+        }
+    }
+
+    private fun markCommitSubmitted(token: Long): Boolean {
+        while (true) {
+            val current = state.value
+            if (current.requestToken != token || current.cancelRequested || current.phase != "Downloading") return false
+            if (state.compareAndSet(current, current.copy(commitSubmitted = true))) return true
         }
     }
 
@@ -129,6 +156,7 @@ internal class StoreTransactions(
             message = "正在请求取消")
         if (!state.compareAndSet(current, requested)) return
         // Planning cannot identify the remote plan yet: keep it owned until the reply arrives.
+        if (current.phase == "Downloading" && !current.commitSubmitted) return
         val id = current.plan?.tx ?: return
         launchWork { cancelPlan(current.requestToken, id, current.awaitingConfirm) }
     }

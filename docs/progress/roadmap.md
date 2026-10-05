@@ -24,9 +24,10 @@
 Python HTTPS文件夹提供；正式计划以GitCode公开附件为文件宿主。客户端直接请求链接，
 目录服务器不保存、代理或转发包。当前不部署/测试轻量服务器。
 
-首款应用闭环：取得可信目录→选择Mousepad固定版本→直接下载完整依赖ZIP→验hash并
-有界展开为固定guest file仓库→libalpm求解完整升级/依赖→确认/验签提交→按APK本地策略
-启动→编辑保存→正常关闭→卸载。testing用于显式Debug审核，stable才可普通/Release供给。
+首款应用闭环：取得可信目录→以应用ID+版本请求直链→下载签名DB并绑定固定file仓库→
+libalpm准备完整升级/安装计划→确认→直接下载所需标准包→校验/验签提交→按APK本地策略
+启动→代表性功能→正常关闭→卸载。当前channel为testing，应用审核状态由客户端validation
+管理；已确认版本在同一服务收录。Android Release来源与正式签名在APK发布任务维护。
 终端是APK内置离线应用，不进入下载安装目录，foot/terminfo受保护；额外应用逐款审核。
 
 本地供给完整审查 base/overlay/全部依赖 desktop（含软链接），未分类入口阻断发布；签名共享入口包隐藏辅助/重复/未开放入口，所有公开项配 APK 图标。依赖保留，未知本地应用及其图标、用户覆盖仍可发现。
@@ -72,7 +73,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |现有应用|明确版本的编辑/保存/窗口测试已证|当前供给版本的完整审核待完成|
 |运行时维护|lease、v7 供给保护、子树回执、rev-8 配方有主机/宿主验证|真实ARM正常rev8供给已证；原始keyring再升级、异常监管者/保存退出尚未证|
 |最新设备安装|最新Debug直链版已装，基础smoke通过，本轮未清数据；数据保留|完整矩阵和手动反馈待验|
-|新分发服务器|只发签名直链的本地目录与独立HTTPS文件服务、141包ZIP及Debug真机安装管理|真实GitCode、stable、完整审核/切版/元数据恢复和生产部署未完成|
+|新分发服务器|只发签名直链的本地目录与独立HTTPS文件服务、标准包逐文件直链及Debug真机安装管理|完整切版/元数据恢复及故障矩阵待验；远端存储/目录为按需扩展|
 
 ## 4. 架构与不可退回的约定
 
@@ -136,19 +137,20 @@ APK 变成每次启动下载 rootfs。终端混入外源/未审包须识别并�
 
 采用用户选择：启动命令、参数、环境、wrapper 随 APK 的本地版本化策略表发布，通过统一
 launcher 执行。服务器仅声明已审 app/package/version 与 `launchProfileId`；本地检查
-appId/desktopId/包身份/版本范围、runtime/backend 后选择策略。未知策略拒绝，需要用户
-更新 APK；不能接收服务器下发的 Exec、env 或 shell。新增启动方法需 APK 更新；同一已知
-策略允许范围内的已审应用版本可只更新服务器目录。
+appId/desktopId/包身份/精确版本、runtime/backend 后选择策略。未知策略拒绝，需要用户
+更新 APK；不能接收服务器下发的 Exec、env 或 shell。新增启动方法或应用版本时，使用
+同一选择列表生成匹配 APK 与签名服务目录。
 
-已有 curated overrides/GuestProvisioner/GuestAppLauncher 是承载基础；首轮已经固定Mousepad
-身份/版本/profile握手，完整多应用注册仍开放。不是把 app 名 if/else 散落在界面/compositor，也不删除既有结构化 `.desktop` 解析。
+版本选择列表生成当前下载入口的安装及启动注册表，GuestProvisioner/GuestAppLauncher
+负责受管包来源和统一启动；应用身份/版本/profile须精确匹配，保留结构化 `.desktop` 解析。
 发现用户手动程序可以沿现有未审路径，但不能借其入口绕过正式供给身份验证。
 
 ### 5.3 安全与来源依据
 
 2026-10-03 核对 [pacman.conf(5)](https://man.archlinux.org/man/pacman.conf.5.en) 的仓库、架构、
 签名及 [repo-add(8)](https://man.archlinux.org/man/repo-add.8.en) 的包数据库/签名能力。
-完整版本集合、信任策略、profile 映射为项目设计，仍需真实 libalpm 和设备实验证明。
+固定版本集合、签名策略与本地profile映射已有主机与Debug真机切片；更多升级起点、
+故障恢复、信任轮换、平台Gate及APK发布分别验收；应用可用性按管理员确认维护。
 AppImage/Flatpak 不作为首版主线；具体高价值应用需要时另做兼容与开销实验。
 
 ## 6. 重新评估的阶段规划
@@ -204,3 +206,11 @@ smoke 不能证明空间光学画面、真实输入、音画同步或文档保�
 [WindowContainer 生命周期与状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)。
 该资料定义生命周期与可见/焦点概念，不替代当前 OS 6.2.0 的设备证据。
 新增空间接口时必须核对匹配版本官方资料并执行最小真机验证。
+
+## 应用供给构建输入
+
+AppCenterServer/apps 为每包或套件维护版本化配方、源码/仓库锁、补丁理由与检查和一键生成脚本。
+每款 workspace 不入Git，内置foot不作为下载安装项。client-versions/<客户端版本>.json逐应用锁定版本，同时生成 APK 本地安装/启动
+注册表和签名分发目录；服务器不下发命令，不保存安装包。本地应用收录使用独立LAN HTTPS文件宿主；
+管理员确认后更新客户端审核状态与逐款TODO，远端存储按用户安排扩展。具体实现规则见
+[供给规范](../../AppCenterServer/apps/README.md)，服务工作引用SRV-A1-006，逐款应用只在Phase6.3验收。

@@ -22,7 +22,9 @@
 5. 证据记录失败/修复/已证/未证、功能限制、磁盘占用与对应版本；正式供给前服务器校验审核记录。
    应用未达到审核条件留在显式测试入口，不加入生产目录；Release/头显发布审核在 Phase 8 另外闭合。
 
-具体源码可复用 `curated-catalog.json`/统一 launcher；本阶段不添加 app 名特判到 compositor。
+应用版本/构建/patch 理由统一在 `AppCenterServer/apps/<应用>/`，选择列表生成 APK 安装
+与启动注册表；使用 `$spatial-app-builder`，规则见[供给规范](../../../AppCenterServer/apps/README.md)。
+构建产物留各款 workspace；本阶段不添加 app 名特判到 compositor。
 套件 Writer/Calc/Impress 分开验收，但同一共享包只存一份，不能卸载一个入口就破坏其它入口。
 Blender 等新构建的可行性失败要附失败与下一实验，必要时延期或标不兼容，不伪造完成。
 

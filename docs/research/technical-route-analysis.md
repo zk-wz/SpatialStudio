@@ -28,7 +28,7 @@ Host vendor GPU 输出 PICO Surface。G3-A/B 真实像素正确性已通过 L1�
 ## 供给与包管理
 
 固定官方 rootfs + APK 离线 overlay 提供终端和基础运行时。
-`AppCenterServer/` 保存已签目录和预编译版本的 HTTPS 直链，客户端直接下载完整依赖 ZIP，
+`AppCenterServer/` 保存已签目录和预编译版本的 HTTPS 直链，客户端按应用ID+版本请求直链并直接下载实际计划所需标准软件包，
 核对签名/兼容/size/hash/成员后展开为固定 guest file 仓库。libalpm 准备完整升级加目标
 安装事务，继续验证官方包及项目 DB 签名。来源缺失不回退外源，启动 profile 固定于 APK。
 本地测试文件由独立 Python HTTPS 进程提供；生产文件宿主计划为 GitCode。

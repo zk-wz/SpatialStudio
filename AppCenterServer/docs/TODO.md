@@ -1,6 +1,6 @@
 # 应用中心服务器 TODO List
 
-> 更新：2026-10-04；TODO 格式版本：1
+> 更新：2026-10-06；TODO 格式版本：1
 
 [功能设计](plan.md)；[维护规范](../../docs/progress/todo-format.md)。服务器条目只在本文件定义。
 目录服务只发签名元数据和HTTPS直链，本地安装包由独立文件服务提供。真机安装管理通过；GitCode实链、stable、完整应用及故障审核待完成。
@@ -65,11 +65,11 @@
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A1-003
-  - 验收：开发/审核机核对完整ZIP及成员、包/DB签名/清单，目录服务部署不依赖包文件；报告artifact size/hash/链接与审核记录。
-  - 进展：2026-10-04｜324包集合复核后封装成915458574字节ZIP，签名元数据177964字节；完整审核/verify CLI仍待补齐。
-  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 验收：开发/审核机核对标准安装包、依赖及包/DB签名/清单，目录服务部署不依赖包文件；报告逐文件size/hash/链接与审核记录。
+  - 进展：2026-10-06｜逐文件标准包发布已实现，按应用ID+版本绑定签名直链；完整审核/verify CLI仍待补齐。
+  - 证据：[直链设计](plan.md)；[本地操作](local-testing.md)
 
-- [x] `SRV-A1-005` 已签快照封装与直链目录的本地切片
+- [x] `SRV-A1-005` 已签标准包与应用版本直链目录的本地切片
   - 状态：已完成
   - 优先级：P0
   - 依赖：—
@@ -117,25 +117,25 @@
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A2-004
-  - 验收：真机通过两个配置端口请求签名目录与独立HTTPS链接，校验artifact/member hash及断线重试，不以localhost或模拟器替代。
-  - 进展：2026-10-04｜NOTE新v2真机直链取得873MiB完整ZIP并验证/安装/缓存复用，Host开发CA仅Debug回环域；真实断线故障及LAN仍未证明。
-  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 验收：真机通过配置的目录与下载origin请求签名目录和独立HTTPS链接，校验标准包与DB hash及断线重试，不以localhost或模拟器替代。
+  - 进展：2026-10-06｜应用ID+版本请求、LAN标准包安装与缓存重装通过；真实断线和恢复矩阵未闭合。
+  - 证据：[直链设计](plan.md)；[本地操作](local-testing.md)
 
 - [x] `SRV-A2-006` 只发元数据的testing目录服务
   - 状态：已完成
   - 优先级：P0
   - 依赖：SRV-A1-005
-  - 验收：服务无需包文件夹即可验签/加载/持续提供catalog和sig/health；不提供包/ZIP/代理，坏签名/路径/URL拒绝，有界HTTP测试通过。
-  - 进展：2026-10-04｜完成：当前WSL独立catalog进程运行；主机测试与真机请求通过，不含stable/生产部署。
-  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 验收：服务无需包文件夹即可验签/加载/持续提供catalog和sig、按应用ID+版本返回匹配install元数据及health；不提供包或代理，坏签名/路径/URL拒绝，有界HTTP测试通过。
+  - 进展：2026-10-06｜完成：只读元数据服务持续运行，按appId+version返回匹配安装链接；未知组合及包/代理路径404，坏签名/路径拒绝，主机与真机请求通过。
+  - 证据：[直链设计](plan.md)；[本地操作](local-testing.md)
 
 - [x] `SRV-A2-007` 独立Python HTTPS本地包文件夹
   - 状态：已完成
   - 优先级：P0
   - 依赖：—
-  - 验收：只读专用ZIP目录、独立进程/端口/TLS，GET/HEAD/Range/ETag与错CA/越界/符号链接拒绝；不部署轻量服务器。
-  - 进展：2026-10-04｜完成：HTTPS本地宿主持续运行，真实TLS/续传/路径测试和真机下载通过。
-  - 证据：[直链设计](plan.md)；[真机验证](../../docs/research/appcenter-direct-links-validation-20261004.md)
+  - 验收：只读专用release目录中的标准安装包/分离签名/DB、独立进程/端口/TLS，GET/HEAD/Range/ETag与错CA/越界/符号链接拒绝；不部署轻量服务器。
+  - 进展：2026-10-06｜完成：独立Python HTTPS逐文件服务持续运行；真实TLS、Range、路径/符号链接及真机LAN标准包下载通过。
+  - 证据：[直链设计](plan.md)；[本地操作](local-testing.md)
 
 - [x] `SRV-A2-008` 真机分离包流量与目录流量
   - 状态：已完成

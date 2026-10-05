@@ -13,6 +13,7 @@ class Server(ThreadingHTTPServer):
     def __init__(self, address, files, role='catalog', tls=None):
         self.files, self.role, self.tls = files, role, tls
         self.bytes_sent = 0
+        self.install_requests = 0
         self.slots = threading.BoundedSemaphore(8)
         super().__init__(address, Handler)
 
@@ -58,7 +59,7 @@ class Handler(BaseHTTPRequestHandler):
         if len(self.path) > 512 or '?' in self.path or self.headers.get('Transfer-Encoding') or self.headers.get('Content-Length', '0') != '0':
             return self.error(400)
         if self.path == '/healthz':
-            value = json.dumps(dict(ready=True, role=self.server.role, bytesSent=self.server.bytes_sent)).encode()
+            value = json.dumps(dict(ready=True, role=self.server.role, bytesSent=self.server.bytes_sent, installRequests=self.server.install_requests)).encode()
             self.send_response(200)
             self.send_header('Content-Length', str(len(value)))
             self.end_headers()
@@ -66,6 +67,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         match = self.server.files.get(self.path)
         if match is None: return self.error(404)
+        if body and self.server.role == 'catalog' and self.path.endswith('/install'):
+            self.server.install_requests += 1
         path, sha = match
         if path.is_symlink() or not path.is_file(): return self.error(503)
         etag = '"' + sha + '"'

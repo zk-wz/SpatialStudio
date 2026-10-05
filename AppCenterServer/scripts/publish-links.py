@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""离线构建完整依赖 ZIP，签署仅含直链的目录；不上传、代理或重编译应用。"""
+"""签署应用版本直链与依赖元信息，逐文件发布标准安装包；不上传或代理包。"""
 import argparse
 import copy
 import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
-import zipfile
+from urllib.parse import quote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
+NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
 
 
 def digest(path):
@@ -29,70 +30,98 @@ def verify_signed_source(folder, public):
     return json.loads((folder / 'catalog.json').read_bytes())
 
 
-def publish(catalog, repo, key, release, artifact, url):
-    parsed = urlsplit(url)
-    if parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password or parsed.fragment or len(url) > 4096:
-        raise ValueError('下载直链必须为 HTTPS；不能携带账号或 fragment')
+def safe_url(value):
+    p = urlsplit(value)
+    if p.scheme != 'https' or not p.hostname or p.username or p.password or p.fragment or len(value) > 4096:
+        raise ValueError('下载直链必须为 HTTPS，不能携带账号或fragment')
+    return value
+
+
+def sign(body, folder, key, stem):
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / (stem + '.json')
+    target.write_bytes(json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
+    subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(folder / (stem + '.sig')), str(target)], check=True)
+    return target
+
+
+def publish(catalog, repo, key, release, storage, base_url, links=None):
+    """目录只保存签名JSON；开发存储逐文件保留包、分离签名和DB。"""
+    safe_url(base_url)
     if key.stat().st_mode & 0o077: raise ValueError('签名私钥必须为0600')
-    if release.exists() or artifact.exists(): raise ValueError('不可变目录或制品已存在，必须使用新release ID')
-    artifact.parent.mkdir(parents=True, exist_ok=True)
-    part = artifact.with_suffix('.zip.part')
-    if part.exists(): raise ValueError('发现旧制品part，先核查失败状态')
+    if release.exists() or storage.exists(): raise ValueError('不可变目录或制品已存在，必须使用新release ID')
+    draft = copy.deepcopy(catalog)
+    draft.pop('artifact', None)
     names = set()
+    for entry in draft['files']:
+        name = entry['filename']
+        if not NAME.fullmatch(name) or '..' in name or name in names: raise ValueError('包文件名非法/重复')
+        names.add(name)
+        source = repo / name
+        if source.is_symlink() or not source.is_file() or source.stat().st_size != entry['size'] or digest(source) != entry['sha256']:
+            raise ValueError('已签来源的文件发生变化')
+        entry['url'] = safe_url(links[name] if links is not None else base_url.rstrip('/') + '/' + quote(name, safe=''))
+    if links is not None and set(links) != names: raise ValueError('直链文件映射不完整或含未知成员')
+    now = int(time.time())
+    draft.update(schemaVersion=3, releaseId=release.name, sequence=max(now, catalog['sequence'] + 1),
+                 generatedAt=now, expiresAt=now + 30 * 86400)
+    if not 1 <= len(draft['apps']) <= 32: raise ValueError('应用集合超限')
+    if len({p['name'] for p in draft['packages']}) != len(draft['packages']): raise ValueError('包身份重复')
+    for app in draft['apps']: app.pop('name', None)
+    metadata_part = release.parent / ('.' + release.name + '.staging')
+    storage_part = storage.parent / ('.' + storage.name + '.staging')
+    if metadata_part.exists() or storage_part.exists(): raise ValueError('发现未完成发布，先核查')
     try:
-        with zipfile.ZipFile(part, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as output:
-            for entry in catalog['files']:
-                name = entry['filename']
-                if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', name) or '..' in name or name in names:
-                    raise ValueError('制品成员名非法/重复')
-                names.add(name)
-                source = repo / name
-                if source.is_symlink() or not source.is_file(): raise ValueError('包文件必须为普通文件')
-                info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-                info.external_attr = 0o100600 << 16
-                checksum, size = hashlib.sha256(), 0
-                with source.open('rb') as stream, output.open(info, 'w', force_zip64=True) as target:
-                    while chunk := stream.read(256 * 1024):
-                        checksum.update(chunk)
-                        size += len(chunk)
-                        target.write(chunk)
-                if size != entry['size'] or checksum.hexdigest() != entry['sha256']:
-                    raise ValueError('已签来源的文件发生变化，停止发布')
-        part.rename(artifact)
-        draft = copy.deepcopy(catalog)
-        now = int(time.time())
-        draft.update(schemaVersion=2, releaseId=release.name, sequence=max(now, catalog['sequence'] + 1),
-                     generatedAt=now, expiresAt=now + 30 * 86400,
-                     artifact=dict(url=url, format='zip', size=artifact.stat().st_size, sha256=digest(artifact)))
-        staging = release.parent / ('.' + release.name + '.staging')
-        staging.mkdir(parents=True)
-        body = staging / 'catalog.json'
-        body.write_bytes(json.dumps(draft, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
-        subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(staging / 'catalog.sig'), str(body)], check=True)
-        staging.rename(release)
+        storage_part.mkdir(parents=True)
+        for name in names:
+            shutil.copyfile(repo / name, storage_part / name)
+        catalog_path = sign(draft, metadata_part, key, 'catalog')
+        catalog_hash = digest(catalog_path)
+        packages = {p['name']: p for p in draft['packages']}
+        files = {p['filename']: p for p in draft['files']}
+        identities = set()
+        for app in draft['apps']:
+            app_id, version = app['appId'], app['version']
+            if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', app_id) or not NAME.fullmatch(version) or '..' in version or app_id in identities:
+                raise ValueError('应用身份/版本非法或重复')
+            identities.add(app_id)
+            package = packages[app['packageName']]
+            if package['version'] != version: raise ValueError('应用与包版本不一致')
+            row = files[package['filename']]
+            if not row['filename'].endswith(('.pkg.tar.xz', '.pkg.tar.zst')): raise ValueError('必须提供标准pacman安装包')
+            response = dict(schemaVersion=3, releaseId=release.name, catalogSha256=catalog_hash,
+                            appId=app_id, version=version, **row)
+            sign(response, metadata_part / 'applications' / app_id / version, key, 'install')
+        storage_part.rename(storage)
+        metadata_part.rename(release)
         return draft
     except BaseException:
-        if part.exists(): part.unlink()
+        for path in (metadata_part, storage_part):
+            if path.exists(): shutil.rmtree(path)
         raise
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--from-release', required=True, help='已经验签的旧快照，位于仓库内')
+    p.add_argument('--from-release', required=True, help='仓库内的已验签冻结快照')
     p.add_argument('--signing-key', required=True)
-    p.add_argument('--download-url', help='完整HTTPS直链；省略时用配置中的本地HTTPS文件服务')
+    p.add_argument('--links', help='仓库内逐文件GitCode HTTPS直链JSON；不自动上传')
     args = p.parse_args()
     cfg = load_config()
-    source = (ROOT / args.from_release).resolve()
-    key = (ROOT / args.signing_key).resolve()
+    source, key = [(ROOT / path).resolve() for path in (args.from_release, args.signing_key)]
     if not source.is_relative_to(ROOT) or not key.is_relative_to(ROOT): raise ValueError('输入必须位于仓库内')
+    links = None
+    if args.links:
+        path = (ROOT / args.links).resolve()
+        if not path.is_relative_to(ROOT): raise ValueError('直链映射必须在仓库内')
+        links = json.loads(path.read_text())
     catalog = verify_signed_source(source, cfg.path_value('appcenter.catalog_public_key'))
     release = cfg.path_value('appcenter.data_dir') / 'releases' / cfg.get('appcenter.release_id')
-    artifact = cfg.path_value('appcenter_files.data_dir') / (release.name + '.zip')
-    url = args.download_url or cfg.get('appcenter_files.device_base_url') + '/files/' + artifact.name
-    result = publish(catalog, source / 'repo', key, release, artifact, url)
-    print(json.dumps(dict(releaseId=release.name, artifactBytes=result['artifact']['size'],
-                          artifactSha256=result['artifact']['sha256'], metadataBytes=(release / 'catalog.json').stat().st_size)))
+    storage = cfg.path_value('appcenter_files.data_dir') / release.name
+    result = publish(catalog, source / 'repo', key, release, storage,
+                     cfg.get('appcenter_files.device_base_url') + '/files/' + release.name, links)
+    print(json.dumps(dict(releaseId=release.name, packageFiles=len(result['files']), applications=len(result['apps']),
+                          metadataBytes=(release / 'catalog.json').stat().st_size)))
 
 
 if __name__ == '__main__': main()

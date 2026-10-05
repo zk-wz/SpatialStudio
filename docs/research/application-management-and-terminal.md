@@ -158,14 +158,14 @@ APK 为全部供给主入口内置图标；未知本地 desktop 的 `Icon` 保�
 ## 下载与包事务
 
 服务只发签名目录/版本/runtime/profile/HTTPS URL/size/hash，不发命令或脚本。
-Host 验签后直接下载完整依赖 ZIP、Range 续传、校验缓存并有界展开。
+Host 按应用ID+版本取得签名直链，先读取签名DB生成安装计划，自动只下载所需标准包并校验缓存，支持Range续传。
 Guest PackageService 使用固定 file 仓库和 libalpm，与真实基线一起完整求解、验签提交；
 不从镜像补缺，不做 partial upgrade，不关闭签名。目录签名不替代包/DB 的 OpenPGP。
 
 Host 与 guest 经 app 私有 Unix socket 使用 [PackageService v5](../../protocol/package-schema/v5.md)，
 校验 peer UID、帧/JSON 字节、request/tx/generation/planHash 和完整分页。
 准备与确认分离，提交未知只查询原 tx；锁、签名、空间和恢复错误结构化上报。
-当前完整 ZIP 在准备前预取；精细进度/取消、空间准入和写入中断恢复仍待验。
+当前仅DB在准备前预取，标准包在确认后按实际计划下载；精细进度/取消、空间准入和写入中断恢复仍待验。
 
 ## 启动与关闭
 

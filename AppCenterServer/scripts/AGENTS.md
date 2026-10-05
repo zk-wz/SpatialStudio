@@ -1,11 +1,10 @@
 # 直链分发工具
 
-- build-mousepad.py在独立Arch构建域从固定基线重新求完整升级并验证上游包；显式 --with-chromium 加入浏览器，--with-note-apps 读取 APK candidate-apps.json 的九入口及固定版本，任一漂移停止；publish-links.py离线生成完整依赖ZIP和schema v2签名直链目录。
-- 原始快照在downloads/appcenter/snapshots；本地ZIP在独立packages目录；服务data_dir只含元数据。
-- init-local-files.py生成本地测试TLS证书；service.py分别管理catalog/files/all进程，生产仅启动catalog。
-- device.py仅通过统一ADB配置建立真机两个reverse端口，拒绝模拟器。
-- generate-debug-assets.py只生成公开信任/配置和Debug回环域CA，不把私钥或开发者凭据放入APK。
-
-- 构建器从 APK 注册表生成无脚本 spatialdesktop-app-entries 共享包并独立签名；仅用 NoDisplay 隐藏明确辅助入口，不修改上游包。--from-release 只复用签名/成员哈希/应用身份/当前 base-overlay 全部一致的完整快照。
-
-- 发布前完整审查固定 rootfs/overlay 和所有依赖包 desktop，解析应用目录软链接；未知可见 ID 或主入口缺 APK 图标直接失败。审查清单写入签名共享入口包，不能把该清单用于过滤用户自行安装的未知应用。desktop-audit-stream.sh 仅在项目 Arch 域有界流式解压既有资产。
+- build-release.py 从 apps/client-versions 的指定客户端版本与应用制品生成完整升级仓库、单应用完整依赖tar.gz与应用版本签名直链；--prepare-inputs 只生成上游冻结输入，--baseline 求解或 --from-release 复用完整验签快照。
+- 应用下载/源码补丁/编译由 apps/<应用>/build.sh 完成；本目录不维护应用名单或补丁。客户端注册表与发布元数据从同一选择列表生成。
+- 快照在 downloads/appcenter/snapshots，对外合集在独立 packages/<release>/，仅包含tar.gz；目录服务 data_dir 只含元数据。发布 ID 和包版本不可覆盖。
+- init-local-files.py 根据下载 origin 创建 SAN 证书，--renew 后须重建 Debug；service.py 管理 catalog/files/all，完整本地部署运行catalog/files，独立目录部署使用--role catalog。
+- device.py 通过统一 ADB 仅为回环 origin 建立真机 reverse，拒绝模拟器。LAN 下载不建 reverse。
+- generate-debug-assets.py 仅提供公开信任/配置和 Debug 指定下载域 CA；禁止私钥入 APK、TrustAll 或关闭 hostname 验证。
+- 共享 spatialdesktop-app-entries 包只安装明确辅助入口的 NoDisplay 覆盖及供给审查/许可，不含脚本；由项目签名。源码重建包同样必须验签，官方依赖保持上游原包。
+- 完整扫描 base/overlay/全部依赖 desktop 与软链接；未知可见入口或缺图标阻断发布。输入可以包含未选中的已知应用，供给分类不授予其客户端启动兼容；用户本地应用不受该审查名单过滤。

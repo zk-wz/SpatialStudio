@@ -306,6 +306,41 @@ class StoreTransactionsTest {
         }
     }
 
+    @Test fun downloadsStartOnlyAfterConfirmationBeforeCommit() = withHarness { h ->
+        var downloads = 0
+        h.download = { assertEquals(0, h.commits); downloads++ }
+        h.plan(); assertEquals(0, downloads)
+        h.controller.confirm()
+        assertEquals(1, downloads); assertEquals(1, h.commits)
+    }
+
+    @Test fun failedDownloadReleasesPlanWithoutSubmittingCommit() = withHarness { h ->
+        h.download = { error("hash mismatch") }
+        h.plan(); h.controller.confirm()
+        assertEquals("Failed", h.state.phase); assertNull(h.state.plan)
+        assertEquals(listOf("tx-1"), h.cancelled); assertEquals(0, h.commits)
+    }
+
+    @Test fun failedPlanCleanupRetainsOwnershipAndAllowsCancelRetry() = withHarness { h ->
+        h.download = { error("network") }; h.cancelResult = { error("socket") }
+        h.plan(); h.controller.confirm()
+        assertEquals("AwaitingConfirmation", h.state.phase)
+        assertEquals("tx-1", h.state.plan?.tx); assertEquals(0, h.commits)
+        h.cancelResult = { PkgResult.Ok(false) }; h.controller.cancelOrDismiss()
+        assertEquals("Cancelled", h.state.phase)
+    }
+
+    @Test fun cancelDuringDownloadWaitsForDownloaderBeforeReleasingPlan() = withHarness { h ->
+        val done = CompletableDeferred<Unit>()
+        h.download = { done.await(); error("cancelled") }
+        h.plan(); h.controller.confirm(); h.controller.cancelOrDismiss()
+        assertTrue(h.state.cancelRequested); assertTrue(h.cancelled.isEmpty())
+        assertEquals(0, h.commits)
+        done.complete(Unit)
+        assertEquals("Cancelled", h.state.phase)
+        assertEquals(listOf("tx-1"), h.cancelled); assertEquals(0, h.commits)
+    }
+
     private fun withHarness(block: (Harness) -> Unit) {
         val h = Harness()
         try { block(h) } finally { h.scope.cancel() }
@@ -319,6 +354,7 @@ class StoreTransactionsTest {
         var event: ((PkgEvent) -> Unit)? = null
         var commitResult: suspend () -> PkgResult<Unit> = { PkgResult.Ok(Unit) }
         var cancelResult: suspend () -> PkgResult<Boolean> = { PkgResult.Ok(false) }
+        var download: suspend () -> Unit = {}
         var refresh: suspend () -> Unit = {}
         var ready: suspend () -> Boolean = { true }
         var reads = 0
@@ -327,7 +363,7 @@ class StoreTransactionsTest {
         val controller = StoreTransactions(scope, ready = { ready() }, commit = { _, callback ->
             commits++; event = callback; commitResult()
         }, cancel = { id -> cancelled += id; cancelResult() }, snapshot = { reads++; readSnapshot() },
-            afterCommit = { refreshes++; refresh() })
+            afterCommit = { refreshes++; refresh() }, beforeCommit = { download() })
         val state get() = controller.tx.value
         fun plan(id: String = "tx-1") {
             controller.plan(StoreTxState.Kind.INSTALL, null) { plans++; PkgResult.Ok(StoreTransactionsTest.plan(id)) }

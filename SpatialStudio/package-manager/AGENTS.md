@@ -52,9 +52,9 @@ AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或
 
 - ProjectRepository 独立负责有界签名分发元数据和可续传私有文件缓存；不提供远端 argv，也不依赖 catalog。testing 入口由 app 仅在显式 Debug 配置中创建。签名/版本/运行时/序列号错误清空可安装项，缓存复用仍校验 size/SHA。
 
-- schema v2的artifact是独立HTTPS直链/ZIP/size/SHA；客户端直接下载，拒绝目录origin作为包宿主。最多5次HTTPS重定向，不转发认证信息、不降级HTTP。
-- ZIP先验完整SHA，再按已签名文件表有界解包；拒绝未知/重复/目录/穿越成员，逐文件复核size/SHA，完成后才交libalpm固定file仓库。
-- 本地开发证书只通过Debug回环域网络配置提供；禁止TrustAll、hostname bypass或Release继承测试信任。
-- testing 只接受 APK candidate-apps.json 固定的九个入口身份、精确版本与 desktop/profile；允许 LibreOffice 三入口共包，禁止重复 appId/desktopId。服务不能下发启动参数或为新版授予兼容；构建器读取同一注册表，版本漂移即失败。
+- schema v3 按 appId+version 返回标准安装包的 HTTPS 直链/size/SHA；客户端直接下载，拒绝目录origin作为包宿主。最多5次HTTPS重定向，不转发认证信息、不降级HTTP。
+- 仅预取签名DB；libalpm准备并确认计划后下载实际主包/依赖及签名，逐文件复核size/SHA后交固定file仓库。未知/重复/危险文件路径拒绝。
+- 本地开发证书只通过Debug指定下载域网络配置提供；禁止TrustAll、hostname bypass或Release继承测试信任。
+- testing只接受由apps/client-versions清单经Gradle生成的APK candidate-apps.json中的入口身份、精确版本与desktop/profile；允许LibreOffice三入口共包，禁止重复appId/desktopId。服务不能下发启动参数或为新版授予兼容，版本漂移即失败。用户展示文案由catalog消费本地生成配置，不在包元数据中拼接测试状态。
 
 - NOTE 供给固定共享 spatialdesktop-app-entries 包身份/版本；签名目录必须包含其包和签名。安装目标由 APK 注册表返回主包与共享入口包，不接受远端安装命令。

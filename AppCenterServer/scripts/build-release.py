@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从版本选择列表和生成制品构建testing完整升级快照与签名直链，不安装软件。"""
+"""从版本选择列表和生成制品构建testing完整升级快照与标准包签名直链，不安装软件。"""
 import argparse
 import hashlib
 import importlib.util
@@ -244,11 +244,11 @@ def main():
     from importlib.util import spec_from_file_location, module_from_spec
     spec = spec_from_file_location('publish_links', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = module_from_spec(spec); spec.loader.exec_module(publisher)
-    artifact = config.path_value('appcenter_files.data_dir') / (cfg['release_id'] + '.zip')
+    storage = config.path_value('appcenter_files.data_dir') / cfg['release_id']
     metadata = config.path_value('appcenter.data_dir') / 'releases' / cfg['release_id']
-    result = publisher.publish(catalog, release / 'repo', key, metadata, artifact,
-                               config.get('appcenter_files.device_base_url') + '/files/' + artifact.name)
-    print(json.dumps(dict(releaseId=cfg['release_id'], packages=len(packages), artifactBytes=result['artifact']['size'],
+    result = publisher.publish(catalog, release / 'repo', key, metadata, storage,
+                               config.get('appcenter_files.device_base_url') + '/files/' + storage.name)
+    print(json.dumps(dict(releaseId=cfg['release_id'], packages=len(packages), packageFiles=len(result['files']),
                           catalogSha256=digest(metadata/'catalog.json')), indent=2))
 
 if __name__ == '__main__': main()

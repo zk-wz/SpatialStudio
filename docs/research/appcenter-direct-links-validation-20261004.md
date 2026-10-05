@@ -15,11 +15,11 @@
 |应用版本|Mousepad 0.7.0-1、Chromium 153.0.8010.36-1、Thunar 4.20.10-1、GIMP 3.2.6-2、mpv 1:0.41.0-6、imv 5.0.1-2、LibreOffice fresh 26.8.0-2|
 |共享入口包|`spatialdesktop-app-entries 2.0.0-1`，any；APK注册表固定身份/版本，项目 OpenPGP 签名|
 
-目录进程只提供签名元数据，独立本地 HTTPS 文件进程提供完整 ZIP；两个 USB reverse
-接入真机。开发 CA 仅信任 Debug 回环域。正式 GitCode/CDN/大陆网络未证明。
-实际客户端从文件进程取得915458574字节新ZIP；目录进程未承载ZIP。
-323个原始上游包及其签名共646成员与已验签快照逐成员完全一致；只重新生成共享入口包、
-仓库DB/签名及目录/ZIP。没有关闭包签名、改上游包或重新追随rolling版本。
+目录服务与HTTPS文件服务为两个进程；目录按appId+精确版本返回签名直链，包不经过目录代理。
+APK固定安装/卸载目标、启动argv和描述。USB reverse仅服务回环元数据；文件直接访问LAN HTTPS。
+目录使用RSA-3072/SHA-256签名，包与DB继续OpenPGP验签；开发CA只在Debug精确下载域受信。
+供给采用Arch官方签名二进制、项目源码重建/厂商封装包和共享入口签名数据包。
+当前配置及维护操作见[本地部署](../../AppCenterServer/docs/local-testing.md)。
 
 ## 完整入口分类
 
@@ -76,36 +76,12 @@ hicolor/pixmaps的有界查找，再由既有decoder异步解码。未提供可�
 
 ## 主机与 Debug 真机结果
 
-主机：app-catalog59项、package-manager67项、app76项，共202项单测通过；Debug构建、
-模块边界通过；服务器20项、TODO117项结构校验通过。新增回归覆盖环境过滤、未知本地
-图标/TryExec、同包策略不误借、完整供给软链接审查、未知依赖入口和缺APK图标阻断。
+## 当前限制
 
-设备已安装当前Debug APK和2.0.0-1规则包，无签名冲突或数据清除。真实应用中心列表从
-22项收敛到11项。七个主应用包通过实际StoreController逐一执行卸载→停止两服务→
-离线刷新→恢复服务→缓存重装；每一步检查16项辅助入口隐藏、内置终端及无关应用保留。
-LibreOffice Writer/Calc/Impress一起消失并一起恢复。
-
-|验证|结果|
-|---|---|
-|Mousepad / Thunar / GIMP / mpv / imv / LibreOffice / Chromium|七包完整循环通过，完成后全部恢复，完整供给非主入口不泄漏|
-|完整根目录审查|30个实际desktopId与签名清单一致，16个覆盖逐个NoDisplay=true|
-|完整图标审查|最终11项均APK实际绘制，十份512px PNG + imv矢量，没有占位|
-|未知本地入口|离线可发现，home TryExec执行位生效，命名hicolor PNG实际解码256px|
-|用户同ID覆盖|home bssh可恢复显示，绝对home PNG实际解码256px，删除后默认隐藏恢复|
-|无效入口|缺失TryExec、OnlyShowIn=XFCE的用户入口均隐藏|
-|测试清理|四个测试desktop、图标与临时可执行文件删除，刷新恢复11项；两服务保留|
-|基础Debug smoke|17.6秒通过，targetSdk36、arm64-only、Debug probes、rootfs READY、guest-base/AppStream|
-
-设备循环与安装APK严格顺序执行；中断的只读刷新不计通过，恢复应用后已重跑对应完整循环。
-基础smoke只检查安装/静态项，未重跑G3/G5、GPU或应用完整功能矩阵。
-
-## 保持的行为与限制
-
-内置终端不可下载安装/卸载；LibreOffice三入口共包，卸载影响整个套件。
-APK本地LO wrapper只在真实soffice.bin存在时提供，gtk3/Wayland并有限处理首次退出81。
-启动期间同desktopId跨页禁用，终态恢复；此前实际双提交BUSY/仅一个Mousepad窗口的
-证据仍有效，本轮未重跑应用窗口防重。Chromium153的L0/GPU初始化失败、PRoot沙箱禁用
-和GIMP首次欢迎裁边/可选组件警告仍开放。本轮不证明保存、IME、媒体、性能或头显审核。
+LibreOffice三入口共包，卸载影响整个套件；内置终端不提供下载安装和卸载。
+运行中的应用先正常关闭，源切换需安全结束受管会话/包服务，保护中的写事务不得强杀。
+真实低空间、写入中断及完整取消/恢复矩阵、头显页面与输入体验、GPU/性能和APK Release分别待验。
+应用中心“显示窗口”接口及其验收由P6.1-019维护，GIMP首次欢迎裁边/可选组件警告保留。
 
 ## 复现与清理
 
@@ -113,14 +89,13 @@ APK本地LO wrapper只在真实soffice.bin存在时提供，gtk3/Wayland并有�
 source tools/activate-host.sh
 source scripts/lib/linux-common.sh
 configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew :app-catalog:test :package-manager:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug checkModuleBoundaries --console=plain)
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.3.json :app-catalog:test :package-manager:test :app:testDebugUnitTest :app:assembleDebug checkModuleBoundaries --console=plain)
 scripts/install-linux.sh --configuration Debug
 python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/device.py
 scripts/smoke-device-linux.sh --configuration Debug
-python3 scripts/appcenter_device_gate.py --app mousepad --mode audit
-python3 scripts/appcenter_device_gate.py --app mousepad --mode cycle
-# 然后逐一执行：thunar/gimp/mpv/imv/libreoffice-writer/chromium；不要并行安装APK与事务Gate。
+python3 scripts/appcenter_device_gate.py --app firefox --mode install
+python3 scripts/appcenter_device_gate.py --app firefox --mode open
 ```
 
 完整本地包位于`downloads/appcenter/packages/note-apps-catalog-20261004.zip`。

@@ -14,7 +14,7 @@
 |[Phase 6](device-validation-phase6.md)|客户端1.0.4全部优先顺序、imv/Vim中心打开拒绝与文件选择对话框边界、管理页单击安装/按钮间距Debug验证、显示窗口无法调回视野的头显与系统日志对照、Firefox 157.0-1本地HTTPS安装与用户网页验收、版本配方/imv 5.0.1-3局域网安装与实图、离线终端及预装foot默认尺寸、窗口集成、输入、音频、媒体、本机文件授权/映射、媒体尺寸对照、测试集上传三种复制语义、Writer/Mousepad通用容器恢复及正常/强退交互验证、系统IME编辑/光标桥修复（16项自动检查，用户已确认Writer候选可见，完整矩阵开放）|
 |[Phase 6.1](device-validation-phase6.1.md)|固定来源、已安装目录和 PackageService v5|
 |[Phase 6.2](device-validation-phase6.2.md)|维护使用权、会话 v7 供给保护和恢复|
-|[应用中心](appcenter-direct-links-validation-20261004.md)|签名 HTTPS 直链、本地分离服务、NOTE九入口安装管理、启动防重/内置图标、Chromium L0限制|
+|[应用中心](appcenter-direct-links-validation-20261004.md)|appId+version签名标准包直链、本地分离服务、十入口供给及安装管理、启动防重/内置图标、Chromium L0限制|
 
 ## Gate 状态
 
