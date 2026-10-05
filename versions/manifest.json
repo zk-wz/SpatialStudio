@@ -383,8 +383,8 @@
         "binarySha256": "92eb1efcb198121871916f6de2899fc7671bfe4f6b72a89c05c904ba26306ae3",
         "license": "MIT",
         "repositorySnapshot": "2026/08/20",
-        "backend": "x11/headless + pixman",
-        "purpose": "Host-only XLaunch/Wayland adapter; never packaged into the guest and never performance-comparable"
+        "backend": "wayland/x11/headless + pixman",
+        "purpose": "Host-only nested Wayland/X11 adapter; never packaged into the guest and never performance-comparable"
       },
       "localGuiBubblewrap": {
         "validatedVersion": "0.11.1",

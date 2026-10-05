@@ -55,8 +55,9 @@ usage() {
                         完整 Syu 后安装指定 Arch 包并持久保存在当前 rootfs
   provision-test-apps   一次性安装 mpv、imv、LibreOffice、Chromium、Thunar、Mousepad、GIMP 及兼容包装器
   test-apps-smoke       headless Weston 下验证可选应用实际请求 xdg_toplevel
-  gui                   直接启动已有文件系统，不读取或解压 APK
+  gui                   自动选择 Wayland/X11，启动已有文件系统，不读取 APK
   gui-smoke             用 headless Weston 验证 GUI socket 和 guest foot，不打开窗口
+  gui-wayland-smoke     在宿主 Wayland 中短时创建桌面并验证 guest foot
   gui-x11-smoke         在当前 DISPLAY 短时创建 X11 桌面并验证 guest foot
   gui-exec <command...> 从另一个 WSL 终端在已运行 GUI 会话中执行客体命令
   gui-shell             从另一个 WSL 终端进入已运行 GUI 会话的客体 shell
@@ -828,11 +829,16 @@ ensure_gui_host() {
 start_weston() {
     local backend=$1
     local display=${DISPLAY:-}
+    local parent_socket=""
     local arch_root="$TOOLS_DIR/arch-host"
     local socket="$GUI_RUNTIME_DIR/spatialstudio-0"
     local socket_lock="$socket.lock"
     require_command bwrap
     ensure_gui_host
+    if [[ "$backend" == wayland ]]; then
+        parent_socket="$(python3 "$REPO_ROOT/scripts/lib/emulator_gui.py" socket)" || \
+            die "Wayland backend requires a reachable host WAYLAND_DISPLAY socket"
+    fi
     if [[ "$backend" == x11 && -z "$display" ]]; then
         die "DISPLAY is empty; configure XLaunch in this WSL shell and verify it with xclock"
     fi
@@ -853,9 +859,12 @@ start_weston() {
         --bind "$GUI_RUNTIME_DIR" /run/spatialstudio-gui
         --tmpfs /tmp
     )
-    [[ ! -e /tmp/.X11-unix ]] || \
+    if [[ "$backend" == wayland ]]; then
+        bwrap_args+=(--ro-bind "$(dirname "$parent_socket")" /tmp/host-wayland)
+    elif [[ "$backend" == x11 && -e /tmp/.X11-unix ]]; then
         bwrap_args+=(--ro-bind /tmp/.X11-unix /tmp/.X11-unix)
-    if [[ -n "${XAUTHORITY:-}" && -f "$XAUTHORITY" ]]; then
+    fi
+    if [[ "$backend" == x11 && -n "${XAUTHORITY:-}" && -f "$XAUTHORITY" ]]; then
         bwrap_args+=(
             --ro-bind "$XAUTHORITY" /run/host.Xauthority
             --setenv XAUTHORITY /run/host.Xauthority
@@ -871,6 +880,8 @@ start_weston() {
         --height=1080
         --log=/work/tmp/benchmark-emulator/weston.log
     )
+    [[ "$backend" != wayland ]] || \
+        weston_args+=(--display="/tmp/host-wayland/$(basename "$parent_socket")")
     [[ "$backend" != headless ]] || weston_args+=(--fake-seat)
     "$(command -v bwrap)" "${bwrap_args[@]}" \
         --chdir /work \
@@ -922,7 +933,7 @@ run_gui() {
             /bin/bash -lc 'test -d "$HOME/SpatialStudioTestCases"; printf "local GUI smoke passed\n"; sleep 1'
         log "local emulator GUI smoke passed ($backend Weston + AArch64 foot)"
     else
-        log "local emulator GUI ready on DISPLAY=${DISPLAY:-}"
+        log "local emulator GUI ready (backend=$backend)"
         log "test cases are available inside the terminal at $TEST_CASES_GUEST_DIR"
         BENCH_EMULATOR_GUI_RUNTIME="$GUI_RUNTIME_DIR" run_guest user /home/spatialdesktop \
             /usr/bin/foot --title=SpatialStudio-local-emulator /bin/bash -l
@@ -999,7 +1010,11 @@ case "$command" in
         ;;
     gui)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
-        run_gui x11
+        backend="$(python3 "$REPO_ROOT/scripts/lib/emulator_gui.py" backend)"
+        if [[ "$backend" == x11 ]]; then
+            export DISPLAY="$("$REPO_ROOT/scripts/xserver-linux.sh" ensure)"
+        fi
+        run_gui "$backend"
         ;;
     gui-smoke)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
@@ -1007,7 +1022,12 @@ case "$command" in
         ;;
     gui-x11-smoke)
         [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        export DISPLAY="$("$REPO_ROOT/scripts/xserver-linux.sh" ensure)"
         run_gui x11 smoke
+        ;;
+    gui-wayland-smoke)
+        [[ $# -eq 0 ]] || { usage >&2; exit 64; }
+        run_gui wayland smoke
         ;;
     gui-exec)
         [[ $# -ge 1 ]] || { usage >&2; exit 64; }

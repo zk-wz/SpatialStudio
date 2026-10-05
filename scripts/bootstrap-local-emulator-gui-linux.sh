@@ -50,7 +50,7 @@ output, version, binary_sha, bwrap_version = sys.argv[1:]
 with open(output, "w", encoding="utf-8") as stream:
     json.dump({
         "schemaVersion": 1,
-        "role": "host-only X11 to Wayland GUI adapter",
+        "role": "host-only nested Wayland/X11 GUI adapter",
         "package": "weston",
         "version": version,
         "binarySha256": binary_sha,

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Host-only tests for the repository-local configuration and ADB routing."""
+"""Host-only tests for local configuration, ADB routing and GUI selection."""
 
 from __future__ import annotations
 
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
 from lib.project_config import ConfigError, load_config  # noqa: E402
+from lib.emulator_gui import parent_wayland_socket, select_backend  # noqa: E402
 
 
 EXAMPLE_CONFIG = REPO_ROOT / "spatialstudio.local.example.toml"
@@ -101,6 +103,54 @@ class ProjectConfigTest(unittest.TestCase):
         end = text.index("[timeouts]")
         config = load_config(self.write_config(text[:start] + text[end:]))
         self.assertNotIn("windows", config.data)
+
+    def test_gui_uses_resolved_wayland_socket_with_inherited_display(self) -> None:
+        target = self.work_dir / "host-socket"
+        alias = self.work_dir / "wayland-0"
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(target))
+            alias.symlink_to(target)
+            environ = {"XDG_RUNTIME_DIR": str(self.work_dir), "WAYLAND_DISPLAY": alias.name}
+            self.assertEqual(parent_wayland_socket(environ), target)
+            self.assertEqual(select_backend(load_config(EXAMPLE_CONFIG), environ), "wayland")
+
+    def test_gui_absolute_wayland_socket_does_not_require_runtime_dir(self) -> None:
+        target = self.work_dir / "wayland-0"
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(target))
+            self.assertEqual(parent_wayland_socket({"WAYLAND_DISPLAY": str(target)}), target)
+
+    def test_gui_explicit_windows_display_keeps_x11(self) -> None:
+        target = self.work_dir / "wayland-0"
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(target))
+            environ = {"WAYLAND_DISPLAY": str(target)}
+            for value in ("auto", "example.invalid:1.0"):
+                text = EXAMPLE_CONFIG.read_text().replace('display = "inherit"', f'display = "{value}"')
+                self.assertEqual(select_backend(load_config(self.write_config(text)), environ), "x11")
+
+    def test_gui_missing_invalid_or_regular_file_socket_uses_x11(self) -> None:
+        regular = self.work_dir / "not-a-socket"
+        regular.write_text("regular file")
+        for environ in (
+            {},
+            {"WAYLAND_DISPLAY": "wayland-0"},
+            {"WAYLAND_DISPLAY": "wayland-0", "XDG_RUNTIME_DIR": "relative"},
+            {"WAYLAND_DISPLAY": str(self.work_dir / "missing")},
+            {"WAYLAND_DISPLAY": str(regular)},
+            {"WAYLAND_DISPLAY": "invalid\nsocket"},
+        ):
+            with self.subTest(environ=environ):
+                self.assertIsNone(parent_wayland_socket(environ))
+                self.assertEqual(select_backend(load_config(EXAMPLE_CONFIG), environ), "x11")
+
+    def test_gui_wayland_does_not_require_optional_xserver_section(self) -> None:
+        text = EXAMPLE_CONFIG.read_text()
+        config = load_config(self.write_config(text[:text.index("[windows.xserver]")] + text[text.index("[timeouts]"):]))
+        target = self.work_dir / "wayland-0"
+        with socket.socket(socket.AF_UNIX) as server:
+            server.bind(str(target))
+            self.assertEqual(select_backend(config, {"WAYLAND_DISPLAY": str(target)}), "wayland")
 
     def test_local_adb_does_not_require_windows_fields(self) -> None:
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")

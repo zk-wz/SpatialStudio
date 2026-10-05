@@ -4,7 +4,7 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 
 以下命令全部在项目根目录的 WSL2/Linux Bash 中执行。
 
-首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 准备 `spatialstudio.local.toml`；使用 GUI 时确认 `[windows.xserver]`，然后运行：
+首次使用先按 [CONFIG-NOTE.md](CONFIG-NOTE.md) 准备 `spatialstudio.local.toml`；WSLg 可直接提供 GUI，使用独立 Windows X Server 时再配置 `[windows.xserver]`，然后运行：
 
 ```bash
 ./scripts/config-linux.sh validate
@@ -28,16 +28,15 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 
 ## 启动本地模拟器
 
-启动模拟器前会自动检查配置中的 `DISPLAY` 是否可达。默认 `windows.xserver.auto_start=false`，需要先手动启动 X Server；如需项目自动启动，应在 config 中填写无交互的 executable/arguments，具体格式见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。
-
-> Windows 可从 [VcXsrv 项目页](https://sourceforge.net/projects/vcxsrv/)安装 XLaunch。
+默认 `display="inherit"` 且宿主 Wayland socket 可用时，直接在 WSLg 中启动 Wayland 桌面，无需先启动 XLaunch。本地对照中，这条路径的点击、跨窗切换和拖拽正常；旧 X11 路径曾出现坐标冻结与鼠标路由异常，证据范围见[开发环境说明](docs/research/development-environment.md#本地-gui-输入验证)。
 
 ```bash
-./scripts/xserver-linux.sh ensure
 ./scripts/local-emulator-linux.sh gui
 ```
 
 保持这个终端运行。下面的软件命令在另一个 WSL 终端中执行。
+
+没有可用 Wayland socket，或配置 `display="auto"`/固定 X11 地址时，入口改走 X11，并检查 X Server 可达性。默认 `auto_start=false`，需先手动启动；自动启动配置见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。Windows 可从 [VcXsrv 项目页](https://sourceforge.net/projects/vcxsrv/)安装 XLaunch。
 
 本地模拟器不运行 Android/PICO host，因此没有 SpatialStudio 主窗口和 SpatialStudio 媒体播放器；视频使用 mpv 打开。
 

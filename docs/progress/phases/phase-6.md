@@ -88,8 +88,8 @@
   - 优先级：P2
   - 依赖：P6-001
   - 验收：可移植基准匹配冻结 manifest 和所选 APK，QEMU 数据不当成真机性能结论。
-  - 进展：2026-10-03｜宿主入口已建；冻结 overlay exact Gate 与人工图形确认仍待补。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-05｜本地GUI默认优先Wayland，用户对照确认点击/跨窗/拖拽正常；主机配置及三后端foot smoke通过。冻结 overlay exact Gate 与完整人工图形确认仍待补，宿主软件渲染不作为真机性能证据。
+  - 证据：[宿主输入对照](../../research/development-environment.md#本地-gui-输入验证)、[真机验证索引](../../research/device-validation.md)
 
 - [ ] `P6-011` 最新 Debug 真机基础回归
   - 状态：进行中

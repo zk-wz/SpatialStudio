@@ -98,8 +98,12 @@
 - `test-background-video-linux.sh [--skip-build] [--validate-only]`：后台无窗口 Codec2
   基线，覆盖单路、多路、seek 和 1080p/2K/4K 场景；该 Gate 不证明 PICO 窗口出图。
 - `benchmark-emulator-linux.sh`：同 rootfs AArch64 QEMU/PRoot 功能 smoke；其性能数字
-  不得与真机比较；`gui/gui-smoke` 由 host-only Weston 适配 X11/Wayland，`test-cases/`
-  固定映射到 guest `/home/spatialdesktop/SpatialStudioTestCases`。
+  不得与真机比较；`gui` 在继承显示配置且宿主 Wayland socket 有效时使用 Wayland
+  backend，显式 Windows X Server 配置或无 Wayland 时使用 X11。socket 软链接须解析后
+  绑定进 Weston namespace；默认入口不得在 WSLg 环境强制走 XWayland。
+  `gui-smoke` 验证 headless，`gui-wayland-smoke`/`gui-x11-smoke` 分别验证宿主后端；
+  smoke 不代替人工点击、跨窗与拖拽验收。测试集须先上传到模拟器持久 home，
+  guest 路径为 `/home/spatialdesktop/SpatialStudioTestCases`。
 - `bootstrap-local-emulator-gui-linux.sh`：在项目内 Arch host 经完整签名 `Syu` 安装
   Weston，不修改 guest 镜像；`local-emulator-linux.sh` 默认逐字节使用标准输出路径 Debug
   APK 中的 rootfs、guest-base 和 guest-init，`import-apk [APK]` 可显式指定其它项目内 APK。
@@ -110,7 +114,7 @@
   没有真实可执行文件却在 Note 中声称可用的命令。
 - `config-linux.sh validate|get|path|show`：本机 TOML 的公开校验/只读接口；相对路径始终
   以仓库根目录解析。`test_project_config.py` 覆盖参考配置、非法配置、缺失配置提示及
-  local ADB 路由，必须保持在宿主构建 Gate 内。
+  local ADB 路由和 GUI 后端选择，必须保持在宿主构建 Gate 内。
 - `xserver-linux.sh ensure`：只为本地 GUI 模拟器复用或按配置启动 Windows X Server，
   成功时 stdout 只能输出最终 `DISPLAY`，诊断写 stderr。
 - `provision-test-apps-linux.sh local|device`：device 分支启动本地应用中心、配置选定真机的

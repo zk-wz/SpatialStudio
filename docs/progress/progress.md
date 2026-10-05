@@ -24,8 +24,20 @@ Chromium153仍有L0/GPU初始化失败、沙箱禁用；本轮未重跑7002/7003
 ## 下一步
 
 
-- P6.3-010：定位Chromium 153 GPU初始化失败，再验中文输入/媒体/浏览器下载和头显。
-- 用户验证Mousepad编辑保存、正常关闭和空间体验，推进P6.3-002/P6.1-009。
+- P6.3-024/025/026：VS Code、Moonlight及Remmina VNC已签名部署并完成Debug安装/入口像素；C项目在VS Code集成终端编译运行通过。待管理员确认，Moonlight未检测到硬解，远程连接/串流与Release未证明，见[验证](../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)。
+
+- P6.1-019：顶部目录状态提示删除、窗口操作间距与单击安装已装Debug；89项app单测、16.4秒基础smoke及imv安装循环通过，无清数据。显示窗口无法调回视野已由头显确认，当前调用只激活并保留原位置；需核对PICO Shared Space重新定位接口，页面/设置和Release待验。
+
+- P6-013：大150%/中125%/小100%，新增保存确认后“重启应用”；首窗仍以主窗口880×600dp外沿为预算。2026-10-06最终Debug已装，351项JVM、61项window-model、7项StopBarrier及基础smoke18.2秒通过；真机取消/重复确认、Linux/后台/媒体关闭、主界面重建、125%保留及新窗口出图通过。完整矩阵的EGL/进程退出问题未闭合、头显弹窗/三档/远近与Release开放，见[验证](../research/device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
+
+本地GUI在WSLg下默认改走Wayland，用户对照确认点击、跨窗与拖拽正常；三后端foot
+smoke通过。仍使用软件渲染，完整图形与冻结资产验收开放，见[宿主证据](../research/development-environment.md#本地-gui-输入验证)。
+
+- P6-012：头显确认多窗口导航栏显示应用名及标题，复核实际最小化/恢复与正式Release。
+
+- P6-011：当前显示改动完整Debug矩阵55/56，popup configure/commit失败；最终基础smoke16.8秒与显示专项通过，无清数据。popup、文件剪贴板实体复验和头显/Release仍开放。
+- P6-005：复制文件后各窗口ANR已由两份系统栈定位为焦点回调coerceToText无界读URI/内存耗尽；修复为inline文字及64KiB UTF-8上限，Debug已装，354项JVM/6项ClipData契约/基础smoke17.8秒通过。原文件复制后的实体点击待用户复验；共享文件授权证据保留，见[验证](../research/device-validation-phase6.md#文件剪贴板触发的-anr)。
+- P6.1-009：维护统一关闭与空间窗口契约的自动回归。
 - P6.1-006/007：下载取消、空间准入及实际中断恢复。
 - SRV-A3-003：真实 GitCode 直链、匿名访问、TLS/CDN、续传及失效链接。
 - SRV-A4-005：元数据保留和直链失效恢复。

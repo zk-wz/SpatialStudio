@@ -1,6 +1,6 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前基线：2026-10-02。WSL2 NAT/Linux Bash 是已验证的命令入口，APK、驱动和
+> 当前基线：2026-10-05。WSL2 NAT/Linux Bash 是已验证的命令入口，APK、驱动和
 > guest 资产统一由项目内 Linux 工具链生成。
 
 ## 1. 当前结论
@@ -109,15 +109,43 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 Bubblewrap 0.11.1；它只为项目内 Arch Weston 建立临时 mount namespace，不修改 guest
 镜像。Weston 版本和包/二进制 SHA 固定在 `versions/manifest.json`，通过
 `scripts/bootstrap-local-emulator-gui-linux.sh` 安装到 `tools/arch-host/`。
-GUI 启动通过根目录 `spatialstudio.local.toml` 的 `[windows.xserver]` 读取显示策略。
-`display="inherit"` 复用 WSL 标准 `DISPLAY`；不可达时默认明确失败，只有
-`auto_start=true` 才执行配置的 X Server 与参数。`xserver-linux.sh ensure` 的可达性检查
-通过后，才视为 X11 前置条件成立。
+GUI 启动通过根目录 `spatialstudio.local.toml` 的可选 `[windows.xserver]` 读取显示策略。
+`display="inherit"` 或未配置该 table 时，优先使用有效的标准 `WAYLAND_DISPLAY`
+socket；相对名称从 `XDG_RUNTIME_DIR` 解析，软链接解析后将实际父目录绑定进 Weston
+namespace。无有效 Wayland socket 时继承 `DISPLAY`。显式 `display="auto"` 或固定地址
+选择 X11；只有 `auto_start=true` 才执行配置的 X Server 与参数。X11 路径需通过
+`xserver-linux.sh ensure` 的可达性检查。
 APK 资产只由 `scripts/local-emulator-linux.sh import-apk [APK]` 显式导入；日常 `gui`
 只启动 `tmp/benchmark-emulator/` 中已有的持久 rootfs/home，不读取 APK。再次导入会在
 新镜像验证成功后替换 rootfs/home，但不删除仓库的 `test-cases/` 共享目录。
 运行中可从另一个 WSL 终端使用 `gui-shell` 或 `gui-exec` 绑定同一 Wayland socket；这两条
-命令不启动第二个 Weston，也不经过 X11 窗口内的终端输入。
+命令不启动第二个 Weston，也不经过桌面窗口内的终端输入。
+
+### 本地 GUI 输入验证
+
+2026-10-05 的宿主对照使用 Weston 15.0.1-3、Bubblewrap 0.11.1、WSLg 1.0.73.2，
+Weston 两个后端均保持 Pixman、1920×1080；同一原生 Wayland 小窗口测试按钮计数、
+指针坐标、跨窗与拖拽，以避免 AArch64 QEMU 和应用加载影响输入判断。
+采样未见 CPU、内存、交换或 I/O 压力，不能将本次鼠标失效归因于 WSL 资源配额。
+
+|路径|当前证据|
+|---|---|
+|A：直接连接 WSLg|用户确认点击正常|
+|B：WSLg XWayland → Weston X11|一次点击后 Weston SIGABRT；重启后曾正常单击，但交替切窗出现外部点击仍计入 B、坐标冻结，日志仍收到成对 press/release|
+|C：WSLg Wayland → Weston Wayland|用户确认各项操作正常、无鼠标劫持；日志记录跨窗 enter/leave、成对点击及拖拽 motion|
+
+此证据支持默认绕过 WSLg 的 Weston X11 输入路径；尚未定位 SIGABRT 的具体断言或
+上游根因，也未证明长期稳定性。正式入口的 headless、Wayland、X11 smoke 均验证
+AArch64 foot 连上 compositor 并正常退出；X11 smoke 不证明其鼠标问题已修复。
+复现入口为 `./scripts/local-emulator-linux.sh gui`，自动检查可用 Wayland 后端。
+独立后端检查使用 `gui-smoke`、`gui-wayland-smoke`、`gui-x11-smoke`。
+
+本轮只调整宿主输入路径，仍保留软件合成。客体 EGL 实测为 llvmpipe，mpv 本地包装器
+也使用软件渲染；高分辨率图片/视频的性能限制另行判断，不能从此次点击正常推导 GPU
+加速或性能 Gate 通过。[Weston 官方说明](https://wayland.pages.freedesktop.org/weston/toc/running-weston.html)
+区分嵌套 Wayland/X11 后端与 Pixman 软件合成；
+[Mesa llvmpipe 文档](https://docs.mesa3d.org/drivers/llvmpipe.html)说明其软件光栅化路径。
+以上均为宿主证据，不替代 Android/PICO 真机输入、GPU 或 Release 验收。
 
 ## 5. 冻结版本
 

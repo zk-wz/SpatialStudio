@@ -23,7 +23,7 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 | `windows.xserver.auto_start` | `DISPLAY` 不可达时是否启动配置的 X Server |
 | `windows.xserver.executable` | WSL 可直接执行的 Windows X Server 路径 |
 | `windows.xserver.arguments` | 启动 X Server 时使用的参数数组 |
-| `windows.xserver.display` | `inherit` 继承当前 `DISPLAY`；`auto` 使用 WSL 默认网关；也可填固定值 |
+| `windows.xserver.display` | `inherit` 优先使用宿主 Wayland，否则继承 `DISPLAY`；`auto`/固定值显式选择 X11 |
 | `windows.xserver.startup_wait_seconds` | 自动启动后等待 X Server 可用的时间 |
 | `timeouts.device_wait_seconds` | 等待设备上线时间 |
 | `timeouts.guest_launch_seconds` | 等待 Linux 窗口创建时间 |
@@ -63,9 +63,11 @@ server_port = 5037
 
 ## 本地 GUI 模拟器
 
-不用本地 GUI 模拟器时，可以删除整个 `[windows.xserver]` table。
+不用本地 GUI 模拟器，或只使用 WSLg Wayland 时，可以删除整个 `[windows.xserver]` table。
 
-默认只复用当前 shell 已可访问的 `DISPLAY`：
+默认 `display="inherit"` 优先连接当前 shell 的 `WAYLAND_DISPLAY` socket；相对名称从
+`XDG_RUNTIME_DIR` 解析，软链接会解析到实际 socket 后绑定进 Weston。没有有效 Wayland
+socket 时才复用 `DISPLAY`。以下配置允许两种路径：
 
 ```toml
 [windows.xserver]
@@ -76,7 +78,7 @@ display = "inherit"
 startup_wait_seconds = 5
 ```
 
-需要项目自动启动 X Server 时，将 `auto_start` 改为 `true`，并为 `executable` 和 `arguments` 填写可无交互执行的启动方式。
+需要显式使用独立 Windows X Server 时，将 `display` 设为 `"auto"`（WSL 默认网关）或固定 X11 地址；这会选择 X11，即使 WSLg Wayland 可用。需要项目自动启动 X Server 时，将 `auto_start` 改为 `true`，并为 `executable` 和 `arguments` 填写可无交互执行的启动方式。
 
 本地模拟器默认从以下 Debug APK 导入 Linux rootfs、guest-base 和初始化资源：
 
