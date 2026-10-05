@@ -307,18 +307,14 @@ class LinuxContainerActivity : ComponentActivity() {
         if (!hasWindowFocus()) return
         runCatching {
             val clip = getSystemService(android.content.ClipboardManager::class.java) ?: return
-            if (!clip.hasPrimaryClip()) return
-            val desc = clip.primaryClipDescription ?: return
-            if (desc.extras?.getBoolean(ClipboardBridge.ORIGIN_EXTRA, false) == true) return
-            val text = clip.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: return
-            if (text.isEmpty()) return
+            val text = ClipboardBridge.textForGuest(clip.primaryClip) ?: return
             sink()?.clipboardSet(text)
             StructuredLog.event(
                 LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
                 fields = mapOf(
                     "clipboard" to "set",
                     "mime" to "text/plain",
-                    "bytes" to text.length.toString(),
+                    "bytes" to text.toByteArray(Charsets.UTF_8).size.toString(),
                 ),
             )
         }.onFailure {

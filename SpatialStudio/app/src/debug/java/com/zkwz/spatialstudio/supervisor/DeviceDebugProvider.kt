@@ -64,6 +64,41 @@ class DeviceDebugProvider : ContentProvider() {
                     writeResultAsync(result, body)
                 }
             }
+            "clipboard_contract" -> {
+                Handler(Looper.getMainLooper()).post {
+                    val context = requireContext()
+                    val body = JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId)
+                    try {
+                        val bridge = com.zkwz.spatialstudio.windowhost.ClipboardBridge
+                        val plain = android.content.ClipData.newPlainText("test", "clipboard regression 中文")
+                        val uri = android.content.ClipData.newRawUri("test", Uri.parse("content://clipboard-regression.invalid/file"))
+                        // Advertised text MIME still must not cause URI dereferencing.
+                        val textUri = android.content.ClipData("test", arrayOf("text/plain"), android.content.ClipData.Item(Uri.parse("content://clipboard-regression.invalid/text")))
+                        val intent = android.content.ClipData.newIntent("test", android.content.Intent("clipboard.regression"))
+                        val originated = android.content.ClipData.newPlainText("test", "loop")
+                        originated.description.extras = android.os.PersistableBundle().apply { putBoolean(bridge.ORIGIN_EXTRA, true) }
+                        val checks = JSONObject()
+                            .put("plain_text", bridge.textForGuest(plain) == "clipboard regression 中文")
+                            .put("uri_ignored", bridge.textForGuest(uri) == null)
+                            .put("text_mime_uri_ignored", bridge.textForGuest(textUri) == null)
+                            .put("intent_ignored", bridge.textForGuest(intent) == null)
+                            .put("origin_ignored", bridge.textForGuest(originated) == null)
+                            .put("oversized_ignored", bridge.textForGuest(android.content.ClipData.newPlainText("test", "a".repeat(bridge.MAX_TEXT_BYTES + 1))) == null)
+                        body.put("checks", checks).put("result", if (checks.keys().asSequence().all { checks.getBoolean(it) }) "ok" else "error")
+                        val manager = context.getSystemService(android.content.ClipboardManager::class.java)
+                        val current = manager?.primaryClip
+                        body.put("currentAvailable", current != null).put("currentItems", current?.itemCount ?: 0)
+                        if (current != null && current.itemCount > 0) {
+                            val item = current.getItemAt(0)
+                            body.put("currentHasUri", item.uri != null).put("currentHasIntent", item.intent != null)
+                                .put("currentInlineChars", item.text?.length ?: 0)
+                                .put("currentAccepted", bridge.textForGuest(current) != null)
+                        }
+                    } catch (_: Exception) { body.put("result", "error") }
+                    writeResultAsync(result, body)
+                }
+            }
             "ime_connection_test" -> {
                 Handler(Looper.getMainLooper()).post {
                     val body = try { DebugImeConnectionTest.run(requireContext()) }
