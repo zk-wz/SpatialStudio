@@ -77,6 +77,21 @@ class ProjectConfigTest(unittest.TestCase):
         self.assertEqual(config.get("schema_version"), 1)
         self.assertEqual(config.get("adb.mode"), "windows")
 
+    def test_build_inputs_and_keys_must_stay_inside_project(self):
+        text = EXAMPLE_CONFIG.read_text()
+        for old in ['downloads/appcenter/snapshots/releases/note-apps-catalog-20261004',
+                    'tmp/appcenter-keys/catalog-private.pem', 'tmp/appcenter-keys/gnupg']:
+            with self.subTest(old=old), self.assertRaises(ConfigError):
+                load_config(self.write_config(text.replace(old, '../../outside', 1)))
+
+    def test_windows_network_tools_are_optional_validated_and_independent_of_xserver(self):
+        text = EXAMPLE_CONFIG.read_text()
+        config = load_config(self.write_config(text))
+        self.assertTrue(config.get('windows.network.ipconfig_executable').endswith('ipconfig.exe'))
+        text = text.replace('[windows.network]', '[windows.unrecognized]')
+        with self.assertRaises(ConfigError):
+            load_config(self.write_config(text))
+
     def test_invalid_adb_mode_is_rejected(self) -> None:
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8").replace(
             'mode = "windows"', 'mode = "unsupported"', 1

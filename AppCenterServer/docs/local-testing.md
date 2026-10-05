@@ -93,8 +93,6 @@ Chromium使用既有Ozone Wayland/ANGLE OpenGLES启动策略，PRoot下浏览器
 中文输入、媒体、WebGL、浏览器文件下载及头显体验尚未通过完整审核。
 
 ```bash
-scripts/build-linux.sh --skip-bootstrap
-scripts/install-linux.sh --configuration Debug
 python3 AppCenterServer/scripts/device.py
 scripts/smoke-device-linux.sh --configuration Debug
 scripts/test-package-transactions-linux.sh
@@ -113,7 +111,6 @@ Release没有本地testing配置/开发CA，仍由用户按正式签名
 
 ```bash
 python3 -m unittest discover -s AppCenterServer/tests -v
-python3 scripts/test_project_config.py
 ```
 
 20项真实发布/完整入口审查/HTTP/HTTPS测试和11项配置校验通过；客户端测试覆盖跨进程直连、TLS拒绝、

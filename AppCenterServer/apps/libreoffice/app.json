@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "id": "libreoffice",
+  "packageName": "libreoffice-fresh",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "libreoffice-writer",
+      "desktopId": "libreoffice-writer.desktop",
+      "packageName": "libreoffice-fresh",
+      "launchProfileId": "libreoffice-writer-wayland-v1",
+      "name": "LibreOffice Writer",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件",
+      "iconResource": "store_libreoffice_writer"
+    },
+    {
+      "appId": "libreoffice-calc",
+      "desktopId": "libreoffice-calc.desktop",
+      "packageName": "libreoffice-fresh",
+      "launchProfileId": "libreoffice-calc-wayland-v1",
+      "name": "LibreOffice Calc",
+      "categories": [
+        "Office",
+        "Spreadsheet"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件",
+      "iconResource": "store_libreoffice_calc"
+    },
+    {
+      "appId": "libreoffice-impress",
+      "desktopId": "libreoffice-impress.desktop",
+      "packageName": "libreoffice-fresh",
+      "launchProfileId": "libreoffice-impress-wayland-v1",
+      "name": "LibreOffice Impress",
+      "categories": [
+        "Office",
+        "Presentation"
+      ],
+      "homepage": "https://www.libreoffice.org/",
+      "license": "MPL-2.0 AND LGPL-3.0-or-later",
+      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件",
+      "iconResource": "store_libreoffice_impress"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "libreoffice-writer",
+      "desktopId": "libreoffice-writer.desktop",
+      "packageName": "libreoffice-fresh",
+      "name": "LibreOffice Writer",
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "icon": "libreoffice-writer",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/lowriter"
+      ]
+    },
+    {
+      "appId": "libreoffice-calc",
+      "desktopId": "libreoffice-calc.desktop",
+      "packageName": "libreoffice-fresh",
+      "name": "LibreOffice Calc",
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "icon": "libreoffice-calc",
+      "categories": [
+        "Office",
+        "Spreadsheet"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/localc"
+      ]
+    },
+    {
+      "appId": "libreoffice-impress",
+      "desktopId": "libreoffice-impress.desktop",
+      "packageName": "libreoffice-fresh",
+      "name": "LibreOffice Impress",
+      "comment": "原生 Wayland 办公套件；三个入口共用软件包",
+      "icon": "libreoffice-impress",
+      "categories": [
+        "Office",
+        "Presentation"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/loimpress"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "libreoffice-fresh",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "libreoffice-fresh"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "libreoffice-fresh",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "libreoffice-fresh"
+    ]
+  },
+  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "extraPackages": [
+    "libreoffice-fresh-zh-cn",
+    "ttf-carlito",
+    "ttf-caladea",
+    "ttf-liberation"
+  ]
+}

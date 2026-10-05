@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""生成单款锁定应用；下载/源码/sysroot/编译/制品均在该应用workspace。"""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import posixpath
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package
+
+
+def fields(text):
+    out = {}
+    for line in text.splitlines():
+        if ' = ' in line:
+            k, v = line.split(' = ', 1)
+            out.setdefault(k, []).append(v)
+    return out
+
+
+def package_identity(path, name, version):
+    with tarfile.open(path) as t:
+        row = fields(t.extractfile('.PKGINFO').read().decode())
+    if row.get('pkgname') != [name] or row.get('pkgver') != [version] or row.get('arch') not in (['aarch64'], ['any']):
+        raise ValueError('实际包身份/版本/架构不一致')
+    return row
+
+
+def download(source, destination):
+    if not destination.exists():
+        part = destination.with_name(destination.name + '.part')
+        try:
+            with urllib.request.urlopen(source['url'], timeout=60) as stream, part.open('wb') as out:
+                shutil.copyfileobj(stream, out)
+            if digest(part) != source['sha256']:
+                raise ValueError('源码SHA-256不符')
+            part.replace(destination)
+        finally:
+            if part.exists(): part.unlink()
+    if digest(destination) != source['sha256']:
+        raise ValueError('缓存源码SHA-256不符')
+
+
+def extract_sysroot(archive, root):
+    """只读取构建用头文件/库；绝对guest软链接改为sysroot内部相对链接。"""
+    for m in archive:
+        name = m.name.removeprefix('./')
+        if not name.startswith(('usr/include/', 'usr/lib/', 'usr/share/pkgconfig/', 'usr/share/wayland-protocols/')):
+            continue
+        if '..' in Path(name).parts or Path(name).is_absolute():
+            raise ValueError('sysroot成员越界')
+        p = root / name
+        if not p.parent.resolve().is_relative_to(root.resolve()):
+            raise ValueError('sysroot父链接越界')
+        if m.isdir():
+            p.mkdir(parents=True, exist_ok=True)
+            continue
+        if p.is_symlink() or p.is_file(): p.unlink()
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if m.isfile():
+            with archive.extractfile(m) as stream, p.open('wb') as out: shutil.copyfileobj(stream, out)
+            p.chmod(m.mode & 0o777)
+        elif m.issym():
+            target = (root / m.linkname.lstrip('/')) if m.linkname.startswith('/') else p.parent / m.linkname
+            if not target.resolve().is_relative_to(root.resolve()): raise ValueError('sysroot链接越界')
+            p.symlink_to(os.path.relpath(target, p.parent))
+        elif m.islnk():
+            target = root / m.linkname.removeprefix('./').lstrip('/')
+            if not target.resolve().is_relative_to(root.resolve()): raise ValueError('sysroot硬链接越界')
+            if target.is_file():
+                shutil.copyfile(target, p)
+            elif not m.linkname.removeprefix('./').startswith(('usr/include/', 'usr/lib/')):
+                continue  # 指向usr/bin的工具不属于交叉编译sysroot。
+            else:
+                raise ValueError('sysroot硬链接目标缺失')
+        else:
+            raise ValueError('sysroot成员类型无效')
+
+
+def prepare_sysroot(work, snapshot, catalog):
+    root = work / 'sysroot'
+    marker = root / '.recipe-input.json'
+    base = ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst'
+    overlay = ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'
+    signature = dict(base=digest(base), overlay=digest(overlay), catalog=digest(snapshot / 'catalog.json'))
+    if marker.exists() and json.loads(marker.read_text()) == signature:
+        return
+    if root.exists(): shutil.rmtree(root)
+    root.mkdir()
+    for p in [base, overlay] + [snapshot / 'repo' / r['filename'] for r in catalog['packages']]:
+        if p.name.endswith('.zst'):
+            proc = subprocess.Popen(['zstd', '-dc', str(p)], stdout=subprocess.PIPE)
+            try:
+                with tarfile.open(fileobj=proc.stdout, mode='r|') as t: extract_sysroot(t, root)
+            finally:
+                proc.stdout.close()
+                if proc.wait() != 0: raise ValueError('sysroot解压失败')
+        else:
+            with tarfile.open(p) as t: extract_sysroot(t, root)
+    write(marker, signature)
+
+
+def patched_source(directory, lock, work):
+    archive = work / lock['source']['filename']
+    if Path(archive.name).name != lock['source']['filename']:
+        raise ValueError('源码文件名非法')
+    download(lock['source'], archive)
+    source = work / 'source'
+    if source.exists(): shutil.rmtree(source)
+    unpack = work / 'unpack'
+    if unpack.exists(): shutil.rmtree(unpack)
+    unpack.mkdir()
+    with tarfile.open(archive) as t: t.extractall(unpack, filter='data')
+    children = list(unpack.iterdir())
+    if len(children) != 1 or not children[0].is_dir(): raise ValueError('源码需要单一顶层目录')
+    children[0].rename(source)
+    unpack.rmdir()
+    subprocess.run(['git', '-C', str(source), 'init', '-q'], check=True)
+    for patch in lock['patches']:
+        p = directory / patch['file']
+        subprocess.run([sys.executable, str(directory / 'check-source.py'), str(source), '--patch', str(p)], check=True)
+        subprocess.run(['git', '-C', str(source), 'apply', str(p)], check=True)
+        subprocess.run([sys.executable, str(directory / 'check-source.py'), str(source), '--patch', str(p)], check=True)
+    return source
+
+
+def pack(directory, lock, work, basis):
+    stage = work / 'stage'
+    if stage.exists(): shutil.rmtree(stage)
+    stage.mkdir()
+    with tarfile.open(basis) as t: t.extractall(stage, filter='data')
+    for name, product in lock['build']['replace'].items():
+        p = stage / name
+        if not p.resolve().is_relative_to(stage.resolve()): raise ValueError('包替换路径越界')
+        binary = work / product
+        with binary.open('rb') as stream: header = stream.read(20)
+        if header[:4] != b'\x7fELF' or int.from_bytes(header[18:20], 'little') != 183:
+            raise ValueError('应用二进制必须为AArch64 ELF')
+        shutil.copyfile(binary, p); p.chmod(0o755)
+    info = fields((stage / '.PKGINFO').read_text())
+    info['pkgver'] = [lock['packageVersion']]
+    info['packager'] = ['SpatialDesktop application recipes']
+    info['builddate'] = [str(int(time.time()))]
+    info['size'] = [str(sum(p.stat().st_size for p in stage.rglob('*') if p.is_file() and not p.name.startswith('.')))]
+    (stage / '.PKGINFO').write_text(''.join(f'{k} = {v}\n' for k, vs in info.items() for v in vs))
+    for name in ['.MTREE', '.BUILDINFO']:
+        p = stage / name
+        if p.exists(): p.unlink()
+    (stage / 'usr/share' / directory.name).mkdir(parents=True, exist_ok=True)
+    write(stage / 'usr/share' / directory.name / 'spatialdesktop-build.json', dict(
+        schemaVersion=1, upstreamVersion=lock['version'], packageVersion=lock['packageVersion'],
+        source=lock['source'], patches=lock['patches'], build=lock['build'],
+        toolchain=json.loads((work / 'toolchain.json').read_text())))
+    output = work / 'output'
+    output.mkdir(exist_ok=True)
+    package = output / f'{info["pkgname"][0]}-{lock["packageVersion"]}-aarch64.pkg.tar.xz'
+    if package.exists():
+        raise ValueError('包版本已生成，不能覆盖；请提升包修订或核查构建回执')
+    part = package.with_name(package.name + '.part')
+    with tarfile.open(part, 'w:xz') as t:
+        for p in sorted(stage.rglob('*')):
+            t.add(p, arcname=str(p.relative_to(stage)), recursive=False)
+    part.replace(package)
+    return package
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('app')
+    parser.add_argument('version')
+    args = parser.parse_args()
+    directory, app, lock = recipe(args.app, args.version)
+    work = directory / 'workspace' / args.version
+    work.mkdir(parents=True, exist_ok=True)
+    config = build_config()
+    snapshot, catalog = verified_snapshot(config)
+    if lock['mode'] == 'builtin':
+        overlay = ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'
+        member = f'var/lib/pacman/local/{app["packageName"]}-{lock["packageVersion"]}/desc'
+        result = subprocess.run(['tar', '--zstd', '-xOf', str(overlay), './' + member], capture_output=True)
+        if result.returncode != 0 or ('%VERSION%\n' + lock['packageVersion'] + '\n').encode() not in result.stdout:
+            raise ValueError('内置应用与APK overlay包版本不一致')
+        write(work / 'artifact.json', dict(schemaVersion=1, recipe=app['id'], version=args.version,
+              mode='builtin', overlaySha256=catalog['overlayAssetSha256'], validationStatus='candidate'))
+        print('内置终端：不生成下载包')
+        return
+    row = lock['package']
+    basis = snapshot / 'repo' / row['filename']
+    sig = Path(str(basis) + '.sig')
+    if digest(basis) != row['sha256'] or digest(sig) != row['signatureSha256']:
+        raise ValueError('版本配方与快照包不一致')
+    verify_package(basis, sig, config)
+    package_identity(basis, app['packageName'], row['version'])
+    receipt_path = work / 'artifact.json'
+    if receipt_path.exists():
+        cached = json.loads(receipt_path.read_text())
+        if (cached.get('recipeSha256') == digest(directory / 'app.json') and
+                cached.get('versionSha256') == digest(directory / 'versions' / (args.version + '.json')) and
+                cached.get('sourceSnapshotSha256') == digest(snapshot / 'catalog.json')):
+            p = (ROOT / cached['path']).resolve()
+            if (not p.is_relative_to(work.resolve()) or not p.is_file() or
+                    digest(p) != cached['sha256'] or digest(Path(str(p) + '.sig')) != cached['signatureSha256']):
+                raise ValueError('已生成制品改变，不复用或覆盖')
+            verify_package(p, Path(str(p) + '.sig'), config, project=lock['mode'] == 'source')
+            print('已校验并复用不可变应用制品')
+            return
+    if lock['mode'] == 'repository':
+        out = work / 'output'; out.mkdir(exist_ok=True)
+        package = out / basis.name
+        shutil.copyfile(basis, package); shutil.copyfile(sig, Path(str(package) + '.sig'))
+    else:
+        patched_source(directory, lock, work)
+        prepare_sysroot(work, snapshot, catalog)
+        subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
+                        str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
+        package = pack(directory, lock, work, basis)
+        subprocess.run(['gpg', '--homedir', str(config.path_value('appcenter_build.gnupg_home')),
+                        '--batch', '--yes', '--local-user', config.get('appcenter.repository_fingerprint'),
+                        '--detach-sign', '--output', str(package) + '.sig', str(package)], check=True)
+        verify_package(package, Path(str(package) + '.sig'), config, project=True)
+    package_identity(package, app['packageName'], lock['packageVersion'])
+    artifact = dict(schemaVersion=1, recipe=app['id'], version=args.version, mode=lock['mode'],
+        packageName=app['packageName'], packageVersion=lock['packageVersion'], architecture=row['architecture'],
+        filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package),
+        signatureSha256=digest(Path(str(package) + '.sig')), license=row['license'],
+        source=row['source'] if lock['mode'] == 'repository' else lock['source']['url'],
+        recipeSha256=digest(directory / 'app.json'), versionSha256=digest(directory / 'versions' / (args.version + '.json')),
+        sourceSnapshotSha256=digest(snapshot / 'catalog.json'), validationStatus='candidate')
+    write(work / 'artifact.json', artifact)
+    print(json.dumps(artifact, ensure_ascii=False))
+
+
+if __name__ == '__main__':
+    import sys
+    main()

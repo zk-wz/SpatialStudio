@@ -129,10 +129,34 @@
   `docs/progress/todo-format.md`。
 - 客户端唯一清单为 `docs/progress/phases/phase-*.md`；独立分发服务器唯一清单为
   `AppCenterServer/docs/TODO.md`，设计在同目录 `plan.md`。应用逐款供给只在 Phase 6.3
-  定义，跨项目通过稳定 ID 依赖，不建立重复清单。
+  定义。客户端可通过稳定 ID 引用服务任务；服务项目仅维护内部任务和引用，不指定客户端阶段。
 - 任务进展字段只保存最近日期、当前结果与剩余工作；验收全过才勾选完成。取消任务直接
   删除并修正依赖。更新精简 progress，并运行 skill 的 TODO 校验脚本。
-- 当前功能规划不涉及应用中心 UI 或环绕编辑器。
+- 主窗口是 SpatialStudio 管理页，包含首页、应用中心、窗口管理、下载更新和设置；
+  应用中心客户端仅为其中的应用安装管理子模块。下载更新为 OTA 占位，环绕编辑器不在当前范围。
+
+## 2.4 应用构建 skill
+
+- 新增应用供给配方、维护应用版本或源码补丁、生成包与匹配客户端列表时，使用
+  `.agents/skills/spatial-app-builder/SKILL.md`；应用接入审核仍使用部署 skill。
+- 应用配方在 `AppCenterServer/apps/<应用或套件>/`；
+  `AppCenterServer/apps/client-versions/<客户端版本>.json` 明确每个应用的安装包版本，
+  同一清单作为客户端注册表与分发工具输入。应用下载、源码、sysroot、编译和产物统一位于该应用被 Git
+  忽略的 `workspace/`，作为 §9 的应用构建专用目录；平台底座上游仍按 §9 管理。
+- 对外每应用或套件只提供一个带应用名、版本和内容修订的tar.gz，包含相对固定APK基线的完整依赖、基线升级/GPU/入口包、签名数据库与原始包签名。客户端下载一个合集并安全解包，再由固定PackageService本地安装；内部标准pkg不提供独立直链。
+- 源码补丁附自然语言理由和适用检查，版本锁固定来源/hash与补丁/hash；构建与制品核验
+  证明包生成及相应来源/完整性检查，应用可用性由管理员确认；自动功能/平台Gate及APK发布分别记证。
+
+- `AppCenterServer/` 文档独立描述应用供给、客户端生成与直链分发，不引用仓库外部阶段、
+  项目 skill 或验证文档。README 只作宏观功能和结构介绍，具体应用版本的测试结果/进展
+  写入 TODO 或相应验证记录；不得放入 README、AGENTS 或设计概述。
+
+## 2.5 测试集维护与使用 skill
+
+- 维护测试素材、重建测试集或向 Debug 应用/本地模拟器上传时，使用
+  `.agents/skills/spatial-test-cases/SKILL.md`；只启动已准备好的应用不必调用。
+- 支持 `$spatial-test-cases` 或描述匹配；不能自动发现项目 skill 的 agent 在上述任务
+  开始时读取该文件。操作说明见 `TEST-CASES-NOTE.md`，不新增归档维护流程。
 
 ## 3. 开始编码前必须调研
 
@@ -228,7 +252,9 @@
 - 环境/JDK/Android Studio/缓存规则 → `docs/research/development-environment.md`；
 - 命令行管线/smoke 断言约定 → `scripts/AGENTS.md`；
 - X11/Wayland 结论变化 → `docs/research/x11-wayland-compatibility.md`；
-- 每个模块目录必须有 `AGENTS.md`（责任、不得承担、依赖方向、不可回退的真机约定）。保持短，不要复制根文件；模块责任/依赖/测试约定变了就改它。行数不设硬上限。
+- 每个产品模块目录必须有 `AGENTS.md`（责任、不得承担、依赖方向、不可回退的真机约定）。
+  应用供给配方目录按 `AppCenterServer/AGENTS.md` 处理：只在存在应用专属例外时创建，
+  无专属情况不建立通用模板；共享文件系统和流程规则放在上级约定。保持短，不复制根文件。
 - 上游补丁（Smithay/PRoot/Mesa）→ `upstream/AGENTS.md`；Mesa 新增 GPU 补丁的编号、生成、reshape 边界、重编与 `GPU_PROVISION_REV` 以该文件为准。
 - 新的长期协作规则 → 本 `AGENTS.md`。
 

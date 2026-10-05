@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "153.0.8010.36-1",
+  "mode": "repository",
+  "packageVersion": "153.0.8010.36-1",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "chromium-153.0.8010.36-1-aarch64.pkg.tar.xz",
+    "license": [
+      "BSD-3-Clause"
+    ],
+    "name": "chromium",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/chromium-153.0.8010.36-1-aarch64.pkg.tar.xz",
+    "version": "153.0.8010.36-1",
+    "sha256": "9ce0132a90ab76641e79a8fc07207fde472daab51a1a2702e982f96a35dcf228",
+    "size": 125597632,
+    "signatureSha256": "fdf4b91b886d64f8c18870086c091b505d355a2ae7e52a500c44f9cd96d3e844"
+  },
+  "patches": []
+}

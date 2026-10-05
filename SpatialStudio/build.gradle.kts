@@ -9,6 +9,20 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
 }
 
+// Software builds are separate; APK builds consume only checked-in recipe metadata.
+val generateAppCenterClient by tasks.registering(Exec::class) {
+    val recipes = rootProject.file("../AppCenterServer/apps")
+    val selection = providers.gradleProperty("appCenterSelection")
+        .orElse("AppCenterServer/apps/client-versions/1.0.0.json")
+    inputs.files(fileTree(recipes) { exclude("**/workspace/**", "**/__pycache__/**") })
+    inputs.property("selection", selection)
+    inputs.file(rootProject.file("../${selection.get()}"))
+    outputs.dir(layout.buildDirectory.dir("generated/appcenter-client"))
+    commandLine("python3", File(recipes, "tools/generate_client.py"),
+        "--selection", selection.get(), "--output", "SpatialStudio/build/generated/appcenter-client")
+    workingDir(rootProject.file(".."))
+}
+
 // Module boundary enforcement: compile-time dependency DAG allow-list.
 // A project dependency that is not listed here fails the build. Direction:
 //   :app -> :spatial-window-host, :diagnostics, :runtime-supervisor-api,

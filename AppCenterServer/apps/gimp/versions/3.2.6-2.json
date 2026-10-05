@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "3.2.6-2",
+  "mode": "repository",
+  "packageVersion": "3.2.6-2",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "gimp-3.2.6-2-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-3.0-or-later"
+    ],
+    "name": "gimp",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/gimp-3.2.6-2-aarch64.pkg.tar.xz",
+    "version": "3.2.6-2",
+    "sha256": "89d8633fb54a04fcf5d910323ad81b5ffbecf4672d79d1338539974c1e549df5",
+    "size": 24892340,
+    "signatureSha256": "b492022eb74ad3fc6780b1ff88d2403ada6db7632a42df5a5cfd3c24b1b16688"
+  },
+  "patches": []
+}

@@ -5,8 +5,11 @@ import tarfile
 import tempfile
 import unittest
 import io
+import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
+from recipes import client_documents
 spec = importlib.util.spec_from_file_location('desktop_policy', ROOT / 'AppCenterServer/scripts/desktop_policy.py')
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
@@ -38,7 +41,7 @@ class DesktopPolicyTest(unittest.TestCase):
                 policy.audit_desktops(self.registry, [], Path(folder))
 
     def setUp(self):
-        self.registry = json.loads((ROOT / 'SpatialStudio/package-manager/src/main/resources/candidate-apps.json').read_text())
+        self.registry = client_documents()[0]
 
     def test_package_is_reproducible_and_contains_only_managed_metadata(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as folder:

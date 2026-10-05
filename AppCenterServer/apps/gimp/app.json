@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "id": "gimp",
+  "packageName": "gimp",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "gimp",
+      "desktopId": "gimp.desktop",
+      "packageName": "gimp",
+      "launchProfileId": "gimp-wayland-v1",
+      "name": "GIMP 图像编辑器",
+      "categories": [
+        "Graphics",
+        "RasterGraphics"
+      ],
+      "homepage": "https://www.gimp.org/",
+      "license": "GPL-3.0-or-later",
+      "notice": "",
+      "iconResource": "store_gimp"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "gimp",
+      "desktopId": "gimp.desktop",
+      "packageName": "gimp",
+      "name": "GIMP 图像编辑器",
+      "comment": "GIMP 3 原生 Wayland 图像编辑器",
+      "icon": "gimp",
+      "categories": [
+        "Graphics",
+        "2DGraphics",
+        "RasterGraphics"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/gimp",
+        "--no-splash"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "gimp",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "gimp"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "gimp",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "gimp"
+    ]
+  },
+  "adaptation": "统一launcher提供D-Bus/Glycin受控包装，不改GIMP源码",
+  "extraPackages": []
+}

@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "mpv",
+  "packageName": "mpv",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "mpv",
+      "desktopId": "mpv.desktop",
+      "packageName": "mpv",
+      "launchProfileId": "mpv-wayland-v1",
+      "name": "mpv 媒体播放器",
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "homepage": "https://mpv.io/",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
+      "notice": "",
+      "iconResource": "store_mpv"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "mpv",
+      "desktopId": "mpv.desktop",
+      "packageName": "mpv",
+      "name": "mpv",
+      "comment": "Wayland 视频播放器",
+      "icon": "mpv",
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/mpv",
+        "--player-operation-mode=pseudo-gui"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "mpv",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "mpv"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "mpv",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "mpv"
+    ]
+  },
+  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "extraPackages": []
+}

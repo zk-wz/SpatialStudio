@@ -28,3 +28,10 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
 }
+
+android.sourceSets["main"].resources.srcDir(rootProject.layout.buildDirectory.dir("generated/appcenter-client/package-manager"))
+tasks.configureEach {
+    if (name.endsWith("JavaRes") || name.endsWith("JavaResource")) {
+        dependsOn(rootProject.tasks.named("generateAppCenterClient"))
+    }
+}

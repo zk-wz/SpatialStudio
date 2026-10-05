@@ -132,16 +132,20 @@ def validate_data(data: dict[str, Any]) -> None:
         _require_text(data, "adb.windows_executable")
     windows = data.get("windows")
     if windows is not None:
-        if not isinstance(windows, dict) or not isinstance(windows.get("xserver"), dict):
-            _fail("windows 必须只包含有效的 xserver table")
-        _require_type(data, "windows.xserver.auto_start", bool)
-        _require_text(data, "windows.xserver.executable")
-        arguments = _require_type(data, "windows.xserver.arguments", list)
-        for index, argument in enumerate(arguments):
-            if type(argument) is not str or "\x00" in argument or "\n" in argument or "\r" in argument:
-                _fail(f"windows.xserver.arguments[{index}] 必须是无换行字符串")
-        _require_text(data, "windows.xserver.display")
-        _require_positive_int(data, "windows.xserver.startup_wait_seconds", maximum=120)
+        if not isinstance(windows, dict) or set(windows) - {"xserver", "network"}:
+            _fail("windows 仅支持 xserver/network table")
+        if "xserver" in windows:
+            _require_type(data, "windows.xserver.auto_start", bool)
+            _require_text(data, "windows.xserver.executable")
+            arguments = _require_type(data, "windows.xserver.arguments", list)
+            for index, argument in enumerate(arguments):
+                if type(argument) is not str or "\x00" in argument or "\n" in argument or "\r" in argument:
+                    _fail(f"windows.xserver.arguments[{index}] 必须是无换行字符串")
+            _require_text(data, "windows.xserver.display")
+            _require_positive_int(data, "windows.xserver.startup_wait_seconds", maximum=120)
+        if "network" in windows:
+            for key in ("ipconfig_executable", "netsh_executable"):
+                _require_text(data, "windows.network." + key)
     if "local_emulator" in data:
         _fail("配置项 local_emulator 已删除；import-apk 默认使用标准 Debug APK")
     if "appcenter" in data:
@@ -162,6 +166,10 @@ def validate_data(data: dict[str, Any]) -> None:
         for key in ("data_dir", "catalog_public_key", "repository_public_key"):
             if not _resolve_path(data["appcenter"][key]).is_relative_to(REPO_ROOT):
                 _fail("appcenter 路径必须留在仓库内")
+    if "appcenter_build" in data:
+        for key in ("source_release", "catalog_signing_key", "gnupg_home"):
+            if not _resolve_path(_require_text(data, "appcenter_build." + key)).is_relative_to(REPO_ROOT):
+                _fail("appcenter_build路径必须留在仓库内")
     if "appcenter_files" in data:
         for key in ("listen_host", "device_base_url", "data_dir", "tls_certificate", "tls_private_key"):
             _require_text(data, "appcenter_files." + key)
@@ -212,7 +220,7 @@ def _print_adb_values(config: ProjectConfig) -> None:
 
 
 def _print_xserver_values(config: ProjectConfig) -> None:
-    if "windows" not in config.data:
+    if "xserver" not in config.data.get("windows", {}):
         for value in (False, "", "inherit", 5):
             print(_format_scalar(value))
         return

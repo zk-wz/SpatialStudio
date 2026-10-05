@@ -1,0 +1,112 @@
+# 应用供给
+
+本目录保存每款应用的供给配方和每版应用中心的应用清单，作为安装包与客户端规则的共同输入。
+
+```text
+apps/
+  client-versions/<客户端版本>.json   # 支持应用、安装包版本与入口显示规则
+  tools/                            # 配方校验、构建与客户端资源生成
+  <应用>/
+    app.json                        # 应用身份、描述、启动和安装/卸载规则
+    AGENTS.md                       # 有专属改动时概述原因并链接细节；否则不创建
+    launch.md                       # 复杂启动/套件契约需要时提供
+    versions/<配方版本>.json          # 来源URL/hash、包版本、构建与补丁锁
+    build.sh <配方版本>               # 生成标准安装包和artifact.json
+    check-source.py                 # 需要补丁时检查上游关键特征
+    compile.sh                      # 源码编译命令
+    patches/README.md               # 修改理由及上游替代条件
+    patches/*.patch                 # 指定版本可应用的补丁
+    workspace/<配方版本>/            # 下载、源码、sysroot、编译与制品；不入Git
+```
+
+## 供给方式
+
+- **现成包**：使用固定版本已编译包，验证来源、签名、许可证和包元信息。
+- **现成包加启动配置**：不改变二进制，配方中声明启动参数、环境和必要的受控包装。
+- **源码编译**：固定源码版本与hash，确认补丁是否仍必要，在冻结依赖上编译并封装标准包。
+
+Arch现成包使用 `repository`，厂商ARM64 Deb使用 `binary` 重封装并锁定官方运行依赖，源码编译使用 `source`。内置应用使用 `builtin`，
+核对客户端离线资产，不进入下载名单。输出采用标准 pacman 包，安装和卸载由统一包服务执行。
+配方 extraPackages 纳入冻结供给，installExtraPackages 从中声明必需的可选运行组件（如协议插件或 Qt Wayland backend），
+与主包、共享入口包共同生成 APK 固定安装目标，并在同一签名事务中安装；卸载目标仍为主包。
+任意源码压缩包或AppImage不能直接冒充安装包；缺少标准封装的软件需要先补足封装和依赖求解。
+
+## 客户端版本清单
+
+每个 `client-versions/<客户端版本>.json` 是一份独立输入，`clientVersion` 与文件名一致。
+`apps` 中每个应用入口明确 `appId`、`recipe` 和支持的安装包 `version`；如源码/配方版本
+不同于安装包版本，另填 `recipeVersion`。同一套件的多个入口分别列出，共用一个安装包。
+
+`validation`默认`unverified`；管理员确认该入口的指定版本后填写`verified`，生成客户端验证状态。
+升级包或实质改变启动适配、相关运行环境时重新确认受影响范围；文案和无关增包保持审核。
+指定版本完成本地供给与客户端部署并经管理员确认后完成应用收录。自动矩阵、平台Gate及APK发布分别记证。
+当前channel为testing，制品及目录candidate是协议字段，客户端validation是独立审核状态。
+下载清单最多32入口，套件逐入口计数；包及依赖数量分别统计。
+
+`entryPolicy` 保存本版本的辅助入口隐藏和内置入口显示规则，每条规则也明确所属包和版本。
+生成时检查应用版本与配方一致；发布时检查入口版本与冻结安装包或内置配方一致。
+客户端生成与服务端发布必须选择同一清单，不维护全局应用名单。
+
+## 应用展示文本
+
+编辑对应应用的 `app.json` 中的 `display`，每个入口有一条记录：
+
+```json
+{
+  "desktopId": "org.xfce.mousepad.desktop",
+  "summary": "轻量级文本编辑器",
+  "description": "Mousepad 适合查看和编辑纯文本，提供查找、替换和自动缩进等常用功能，可用于笔记和配置文件编辑。",
+  "descriptionSources": ["https://docs.xfce.org/apps/mousepad/start"],
+  "usageInstructions": ""
+}
+```
+
+summary用于列表卡片及详情顶部，只写简短功能，不加入测试状态、版本或验证提醒。
+description是详情的功能介绍，通常2～3句、约60～140字，参考官网或上游文档归纳；
+descriptionSources仅保存参考URL，不编入客户端。详情依次展示简介、非空使用说明、
+含版本的详细信息和卸载操作。
+usageInstructions是可手动填写的纯文本，支持换行；留空时详情不显示“使用说明”标题或正文。
+内置终端同样提供展示记录，套件的各入口分别填写。修改后重新生成并编译客户端即可生效，
+无需重编Linux软件包或重新发布链接。版本独立取自客户端清单，已安装项优先显示本机实际包版本。
+无独立供给配方的本机入口，可在版本清单entryPolicy.visibleEntries对应条目的display填写
+相同字段，只生成展示信息，不授予安装资格或改变入口规则包。已有配方仍以app.json为准。
+版本升级应保留手动编写的文案。
+
+生成客户端资源：
+
+```bash
+python3 AppCenterServer/apps/tools/generate_client.py \
+  --selection AppCenterServer/apps/client-versions/<客户端版本>.json \
+  --output <项目内输出目录>
+```
+
+输出 `package-manager/candidate-apps.json` 和 `app-catalog/curated-catalog.json`，分别提供
+客户端固定安装身份/版本和本地启动规则。APK构建把生成资源纳入对应模块，不在编译APK时
+下载或编译Linux应用。版本清单是构建输入，应用中心客户端不接受服务端下发执行命令。
+
+## 维护应用版本
+
+沿用应用目录，为新版本增加锁文件，让原 `build.sh <版本>` 支持该版本。
+先核对补丁理由、上游相关函数/配置及检查工具，再运行 `git apply --check`。
+上游已提供对应能力时移除不必要的补丁；源码漂移时只调整必要位置，不忽略失败。
+同一上游版本修改补丁或编译选项也提升包修订号，不覆盖已发布安装包。
+
+构建必须明确运行架构、许可证、依赖/冲突、工具版本、包及补丁hash。
+构建失败不发布半成品；签名私钥仅在忽略的本机目录。
+生成标准包并核验后发布到本地HTTPS存储，服务端提供签名直链。管理员确认指定版本
+和有效适配后更新客户端validation。生成与签名不授予应用功能结论；远端存储按用户明确安排接入。
+
+详细字段和操作见 [功能设计](../docs/plan.md) 与 [本地操作](../docs/local-testing.md)。
+
+应用专属AGENTS只解释该应用为何需要修改、修改边界和详细说明位置；
+源码补丁链接patches/README.md，简单命令链接app.json，复杂启动契约在应用内launch.md。
+通用目录、签名、构建和版本维护规则统一见本项目AGENTS，不在每款应用重复。
+
+## 客户端归属、全部列表与分类
+
+生成配置用于SpatialStudio管理页中的应用中心子模块，主窗口导航与OTA不由本项目实现。
+clientVersion供设置显示应用中心版本。版本清单recommendationOrder以desktopId排列全部列表，
+包含下载应用和内置入口；未配置顺序的本机入口追加。只输出当前选择支持的已知入口ID。
+分类顺序为全部、办公、图像、影音、工具、社交、开发；终端归开发，即时通讯归社交。
+每个供给、内置及本机已安装入口必须至少归属一个具体分类，全部不计入分类归属；
+未识别入口归工具，不允许只出现在全部。recommendationOrder配置全部列表的显示顺序。

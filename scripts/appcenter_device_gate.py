@@ -50,11 +50,15 @@ def transaction(adb, output, operation, app_id):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--mode',choices=['install','cycle','open','open-twice','audit'],default='cycle')
-    registry = json.loads((REPO_ROOT/'SpatialStudio/package-manager/src/main/resources/candidate-apps.json').read_text())
+    p.add_argument('--selection', default='AppCenterServer/apps/client-versions/1.0.0.json')
+    options, _ = p.parse_known_args()
+    sys.path.insert(0, str(REPO_ROOT / 'AppCenterServer/apps/tools'))
+    from recipes import client_documents, inside
+    registry = client_documents(inside(options.selection))[0]
     profiles = registry['apps']
     hidden_ids = {entry['desktopId'].removesuffix('.desktop') for entry in registry['entryPolicy']['entries']}
     choices = {('mousepad' if profile['appId'] == 'org.xfce.mousepad' else profile['appId']): profile for profile in profiles}
-    p.add_argument('--app', choices=list(choices), default='mousepad')
+    p.add_argument('--app', choices=list(choices), default='mousepad' if 'mousepad' in choices else next(iter(choices)))
     args=p.parse_args()
     profile = choices[args.app]
     app_id = profile['appId']

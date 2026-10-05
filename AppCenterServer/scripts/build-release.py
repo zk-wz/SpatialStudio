@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建固定 NOTE 应用 testing 集合；使用真实基线 DB 和 pacman 完整升级求解，不安装软件。"""
+"""从版本选择列表和生成制品构建testing完整升级快照与签名直链，不安装软件。"""
 import argparse
 import hashlib
 import importlib.util
@@ -35,22 +35,48 @@ def inside(value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', help='实际受支持基线的 pacman local tar')
-    parser.add_argument('--signing-key', required=True, help='仓库内被忽略的目录签名私钥')
-    parser.add_argument('--gnupg-home', required=True, help='仓库内被忽略的 OpenPGP 签名目录')
-    parser.add_argument('--with-chromium', action='store_true', help='加入 Chromium 153.0.8010.36-1 测试候选')
-    parser.add_argument('--with-note-apps', action='store_true', help='加入 NOTE.md 全部 Linux GUI 候选')
+    parser.add_argument('--signing-key', help='仓库内被忽略的目录签名私钥')
+    parser.add_argument('--gnupg-home', help='仓库内被忽略的 OpenPGP 签名目录')
+    parser.add_argument('--selection', default='AppCenterServer/apps/client-versions/1.0.0.json')
+    parser.add_argument('--prepare-inputs', action='store_true', help='只制作上游完整升级输入快照，不要求应用制品或发布直链')
     parser.add_argument('--from-release', help='复用已验签的同版本完整升级快照，不重新求解上游')
     args = parser.parse_args()
-    registry = json.loads((ROOT / 'SpatialStudio/package-manager/src/main/resources/candidate-apps.json').read_text())
-    profiles = registry['apps']
-    selected = profiles if args.with_note_apps else [p for p in profiles if p['packageName'] == 'mousepad' or (args.with_chromium and p['packageName'] == 'chromium')]
-    targets = sorted({p['packageName'] for p in selected} - {'mousepad'})
-    if args.with_note_apps:
-        targets += ['libreoffice-fresh-zh-cn', 'ttf-carlito', 'ttf-caladea', 'ttf-liberation']
+    if args.baseline and not args.prepare_inputs:
+        raise ValueError('--baseline 仅用于 --prepare-inputs；先冻结输入，再生成应用和发布')
+    config = load_config()
+    args.signing_key = args.signing_key or config.get('appcenter_build.catalog_signing_key')
+    args.gnupg_home = args.gnupg_home or config.get('appcenter_build.gnupg_home')
+    if not args.baseline and not args.from_release:
+        args.from_release = str(config.path_value('appcenter_build.source_release').relative_to(ROOT))
+    sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
+    from recipes import client_documents, selection, read, supply_audit_registry, validate_entry_versions, inside as recipe_inside
+    selection_path = recipe_inside(args.selection)
+    registry = client_documents(selection_path)[0]
+    picks = selection(selection_path)[1]
+    selected = registry['apps']
+    targets = sorted({p['packageName'] for p in selected})
+    targets += sorted({name for _, app, _, _ in picks for name in app['extraPackages']})
+    artifacts = {}
+    locks = {}
+    for directory, app, lock, _ in picks:
+        locks[app['packageName']] = lock
+        if args.prepare_inputs:
+            continue
+        receipt = read(directory / 'workspace' / lock['version'] / 'artifact.json')
+        if receipt['recipeSha256'] != digest(directory / 'app.json') or receipt['versionSha256'] != digest(directory / 'versions' / (lock['version'] + '.json')):
+            raise ValueError('配方改变，需要重新生成应用包')
+        if receipt['packageName'] != app['packageName'] or receipt['packageVersion'] != lock['packageVersion'] or receipt['validationStatus'] != 'candidate':
+            raise ValueError('生成制品身份不匹配')
+        path = recipe_inside(receipt['path'])
+        if not path.is_relative_to(directory / 'workspace') or path.name != receipt['filename'] or path.stat().st_size != receipt['size'] or digest(path) != receipt['sha256'] or digest(Path(str(path) + '.sig')) != receipt['signatureSha256']:
+            raise ValueError('生成制品内容改变')
+        artifacts[app['packageName']] = (receipt, path)
+        locks[app['packageName']] = lock
     config = load_config()
     cfg = config.data['appcenter']
     base = ROOT / 'downloads/appcenter/snapshots'
-    release = base / 'releases' / cfg['release_id']
+    release_id = cfg['release_id'] + ('-inputs' if args.prepare_inputs else '')
+    release = base / 'releases' / release_id
     if release.exists():
         raise ValueError('不可变 release 已存在；请选择新 ID')
     if bool(args.baseline) == bool(args.from_release): raise ValueError('baseline 与 from-release 必须二选一')
@@ -64,9 +90,11 @@ def main():
         publisher = importlib.util.module_from_spec(spec); spec.loader.exec_module(publisher)
         source = inside(args.from_release)
         original = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
-        fields = ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')
+        if any(receipt['sourceSnapshotSha256'] != digest(source / 'catalog.json') for receipt, _ in artifacts.values()):
+            raise ValueError('应用制品与发布的冻结依赖快照不同')
+        fields = ('appId', 'desktopId', 'packageName', 'launchProfileId')
         expected_apps = {tuple(p[field] for field in fields) for p in selected}
-        if {tuple(p[field] for field in fields) for p in original['apps']} != expected_apps:
+        if not expected_apps.issubset({tuple(p[field] for field in fields) for p in original['apps']}):
             raise ValueError('复用快照应用/版本集合不一致')
         source_repo = source / 'repo'
         if source_repo.is_symlink(): raise ValueError('快照目录不能为软链接')
@@ -112,9 +140,9 @@ def main():
         subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'] + targets, check=True)
         rows = [line.split('|') for line in (work / 'solution.txt').read_text().splitlines() if line.count('|') == 3]
     for profile in selected:
-        if not any(row[1:3] == [profile['packageName'], profile['version']] for row in rows):
+        if not any(row[1:3] == [profile['packageName'], locks[profile['packageName']]['package']['version']] for row in rows):
             raise ValueError(f"固定候选版本漂移：{profile['packageName']} {profile['version']}；新版须重新审核")
-    staging = base / 'staging' / cfg['release_id']
+    staging = base / 'staging' / release_id
     if staging.exists(): raise ValueError('staging 已存在，先核查旧构建')
     repo = staging / 'repo'
     repo.mkdir(parents=True)
@@ -122,6 +150,10 @@ def main():
     for upstream, name, version, filename in rows:
         if source_repo and not {filename, filename + '.sig'}.issubset(signed_names): raise ValueError('包不在已签名成员表')
         source = (source_repo if source_repo else ROOT / 'downloads/appcenter/input') / filename
+        custom = artifacts.get(name)
+        if custom:
+            receipt, source = custom
+            filename, version = receipt['filename'], receipt['packageVersion']
         if source.name != filename: raise ValueError('危险文件名')
         if not source.is_file():
             url = f'https://mirrors.nju.edu.cn/archlinuxarm/aarch64/{upstream}/{filename}'
@@ -147,9 +179,10 @@ def main():
                 fields.setdefault(k, []).append(v)
         if fields.get('pkgname') != [name] or fields.get('pkgver') != [version] or fields.get('arch') not in [['aarch64'], ['any']]:
             raise ValueError('包元信息与求解不一致')
-        packages.append(dict(name=name, version=version, filename=filename, architecture=fields['arch'][0], source=f'https://mirrors.nju.edu.cn/archlinuxarm/aarch64/{upstream}/{filename}', license=fields.get('license', [])))
+        packages.append(dict(name=name, version=version, filename=filename, architecture=fields['arch'][0], source=custom[0]['source'] if custom else f'https://mirrors.nju.edu.cn/archlinuxarm/aarch64/{upstream}/{filename}', license=fields.get('license', [])))
     policy = registry['entryPolicy']
-    entry_audit = audit_desktops(registry, [ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst',
+    validate_entry_versions(selection_path, packages)
+    entry_audit = audit_desktops(supply_audit_registry(selection_path), [ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst',
         ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'] + [repo / p['filename'] for p in packages],
                                 ROOT / 'SpatialStudio/app/src/main/res')
     policy_package = build_policy(registry, repo, entry_audit)
@@ -157,8 +190,8 @@ def main():
     subprocess.run(['gpg', '--homedir', str(gpg), '--batch', '--yes', '--local-user', cfg['repository_fingerprint'],
                     '--detach-sign', '--output', str(policy_package) + '.sig', str(policy_package)], check=True)
     packages.append(dict(name=policy['packageName'], version=policy['version'], filename=policy_package.name,
-                         architecture='any', source='project:SpatialStudio/package-manager/src/main/resources/candidate-apps.json', license=['MIT']))
-    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), str(gpg.relative_to(ROOT)), cfg['repository_fingerprint']], check=True)
+                         architecture='any', source='project:' + str(selection_path.relative_to(ROOT)), license=['MIT']))
+    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), str(gpg.relative_to(ROOT)), cfg['repository_fingerprint'], *[name for name in artifacts if locks[name]['mode'] == 'source']], check=True)
     # 比对 repo-add 的实际元信息，不只信任手写的外层目录。
     expected = {pkg['name']: pkg for pkg in packages}
     found = set()
@@ -196,12 +229,18 @@ def main():
     if rootfs['assetSha256'] != overlay['rootfsAssetSha256']: raise ValueError('APK base/overlay 不匹配')
     application_fields = ('appId', 'desktopId', 'name', 'packageName', 'version', 'launchProfileId')
     applications = [dict({field: p[field] for field in application_fields}, validationStatus='candidate') for p in selected]
-    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=cfg['release_id'], runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=applications, files=files, packages=packages)
+    if args.prepare_inputs:
+        for p in applications:
+            p['version'] = locks[p['packageName']]['package']['version']
+    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=release_id, runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=applications, files=files, packages=packages)
     body = staging / 'catalog.json'
     body.write_bytes(json.dumps(catalog, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
     subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(staging/'catalog.sig'), str(body)], check=True)
     release.parent.mkdir(parents=True, exist_ok=True)
     staging.rename(release)
+    if args.prepare_inputs:
+        print(json.dumps(dict(inputSnapshot=str(release.relative_to(ROOT)), packages=len(packages))))
+        return
     from importlib.util import spec_from_file_location, module_from_spec
     spec = spec_from_file_location('publish_links', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = module_from_spec(spec); spec.loader.exec_module(publisher)

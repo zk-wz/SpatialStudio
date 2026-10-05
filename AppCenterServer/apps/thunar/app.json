@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "id": "thunar",
+  "packageName": "thunar",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "thunar",
+      "desktopId": "thunar.desktop",
+      "packageName": "thunar",
+      "launchProfileId": "thunar-wayland-v1",
+      "name": "Thunar 文件管理器",
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "homepage": "https://docs.xfce.org/xfce/thunar/start",
+      "license": "GPL-2.0-or-later AND LGPL-2.1-only",
+      "notice": "",
+      "iconResource": "store_thunar"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "thunar",
+      "desktopId": "thunar.desktop",
+      "packageName": "thunar",
+      "name": "Thunar 文件管理器",
+      "comment": "轻量级 GTK 3 Wayland 文件管理器",
+      "icon": "org.xfce.thunar",
+      "categories": [
+        "System",
+        "FileManager"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/thunar",
+        "/home/spatialdesktop"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "thunar",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "thunar"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "thunar",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "thunar"
+    ]
+  },
+  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "extraPackages": []
+}

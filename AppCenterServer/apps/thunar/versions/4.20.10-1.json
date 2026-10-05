@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "version": "4.20.10-1",
+  "mode": "repository",
+  "packageVersion": "4.20.10-1",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "thunar-4.20.10-1-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-2.0-or-later",
+      "LGPL-2.1-only"
+    ],
+    "name": "thunar",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/thunar-4.20.10-1-aarch64.pkg.tar.xz",
+    "version": "4.20.10-1",
+    "sha256": "3fa7a91f2a2719be35e9a3fad603bc6ad42a48d0a2e60c9034c3dba26b013376",
+    "size": 1528332,
+    "signatureSha256": "af50b31a8f0337b903f350dbdf4bf2d1db445d61db17c4a0a82bdc773264c116"
+  },
+  "patches": []
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "foot",
+  "packageName": "foot",
+  "builtin": true,
+  "client": [],
+  "launch": [],
+  "management": {
+    "installPackages": [],
+    "removePackages": []
+  },
+  "adaptation": "APK guest-base内置；受管foot.ini提供字体与1280×800初始尺寸",
+  "extraPackages": []
+}

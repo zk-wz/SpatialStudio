@@ -1,0 +1,242 @@
+"""应用配方的共同输入校验；不读取远端启动命令。"""
+import copy
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[3]
+APPS = ROOT / 'AppCenterServer/apps'
+DEFAULT_SELECTION = APPS / 'client-versions/1.0.0.json'
+ENTRY_POLICY_PACKAGE = 'spatialdesktop-app-entries'
+sys.path.insert(0, str(ROOT / 'scripts'))
+from lib.project_config import load_config
+
+
+def digest(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def inside(value, base=ROOT):
+    path = (base / value).resolve()
+    if not path.is_relative_to(base.resolve()):
+        raise ValueError('路径超出允许的项目目录')
+    return path
+
+
+def read(path):
+    return json.loads(Path(path).read_text())
+
+
+def write(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(path.name + '.part')
+    part.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + '\n')
+    part.replace(path)
+
+
+def identifier(value, pattern=r'[a-z0-9][a-z0-9-]*'):
+    if not isinstance(value, str) or not re.fullmatch(pattern, value) or '..' in value:
+        raise ValueError('配方身份/版本不合法')
+    return value
+
+
+def recipe(name, version, apps_root=APPS):
+    identifier(name)
+    identifier(version, r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+    directory = inside(name, apps_root)
+    app = read(directory / 'app.json')
+    lock = read(directory / 'versions' / (version + '.json'))
+    if app['schemaVersion'] != 1 or lock['schemaVersion'] != 1 or app['id'] != name or lock['version'] != version:
+        raise ValueError('配方schema或身份不一致')
+    identifier(app['packageName'])
+    identifier(lock['packageVersion'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+    if lock['mode'] not in ('repository', 'source', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
+        raise ValueError('供给模式不一致')
+    for field in ('installPackages', 'removePackages'):
+        for package in app['management'][field]:
+            identifier(package)
+    if not app['builtin'] and app['management']['removePackages'] != [app['packageName']]:
+        raise ValueError('卸载目标必须为本应用软件包')
+    if not app['builtin']:
+        expected_install = [app['packageName'], ENTRY_POLICY_PACKAGE]
+        if (app['management']['installPackages'] != expected_install or
+                app['management']['installArgv'] != ['pacman', '-Syu', '--'] + expected_install or
+                app['management']['removeArgv'] != ['pacman', '-Rns', '--', app['packageName']]):
+            raise ValueError('管理声明与客户端包事务契约不一致')
+    for row in app['launch']:
+        argv = row['execOverride']
+        if (not argv or not argv[0].startswith('/') or
+                any(not isinstance(a, str) or any(c in a for c in ('\x00', '\n', '\r')) for a in argv)):
+            raise ValueError('启动策略需要有效的结构化argv')
+        if row['backend'] != 'native-wayland' or row['validation'] != 'unverified':
+            raise ValueError('当前配方只支持未验证的原生Wayland候选')
+    if lock['mode'] != 'builtin':
+        pkg = lock['package']
+        if pkg['name'] != app['packageName'] or pkg['architecture'] not in ('aarch64', 'any'):
+            raise ValueError('包身份或架构不一致')
+        for field in ('sha256', 'signatureSha256'):
+            if not re.fullmatch(r'[a-f0-9]{64}', pkg[field]):
+                raise ValueError('包hash未锁定')
+        if lock['mode'] == 'repository' and pkg['version'] != lock['packageVersion']:
+            raise ValueError('仓库包版本不一致')
+    for patch in lock['patches']:
+        p = inside(patch['file'], directory)
+        if not p.is_file() or digest(p) != patch['sha256']:
+            raise ValueError('补丁未锁定或内容改变')
+    if lock['mode'] == 'source':
+        source = lock['source']
+        if not source['url'].startswith('https://') or not re.fullmatch(r'[a-f0-9]{64}', source['sha256']):
+            raise ValueError('源码来源未锁定')
+        if digest(inside(lock['build']['script'], directory)) != lock['build']['scriptSha256']:
+            raise ValueError('编译脚本改变，需要维护版本锁与包修订')
+    return directory, app, lock
+
+
+def client_manifest(path=DEFAULT_SELECTION):
+    path = inside(path)
+    body = read(path)
+    if body['schemaVersion'] != 1 or body['channel'] != 'testing':
+        raise ValueError('当前生成器仅支持显式testing候选')
+    identifier(body['clientVersion'], r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
+    if path.stem != body['clientVersion']:
+        raise ValueError('客户端版本必须与清单文件名一致')
+    return body
+
+
+def entry_policy(body):
+    """完整输入锁版本；运行时只输出它实际消费的入口显示字段。"""
+    policy = body['entryPolicy']
+    if policy['packageName'] != ENTRY_POLICY_PACKAGE:
+        raise ValueError('入口规则包身份不一致')
+    identifier(policy['version'], r'[0-9.]+-[0-9]+')
+    identities = set()
+    for row in policy['entries'] + policy['visibleEntries']:
+        desktop = identifier(row['desktopId'], r'[A-Za-z0-9._-]+\.desktop')
+        if desktop in identities:
+            raise ValueError('入口显示规则重复')
+        identities.add(desktop)
+        identifier(row['packageName'])
+        identifier(row['version'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+    result = {key: policy[key] for key in ('packageName', 'version', 'buildDate')}
+    result['entries'] = [{key: row[key] for key in ('desktopId', 'name', 'exec', 'reason')} for row in policy['entries']]
+    result['visibleEntries'] = [{key: row[key] for key in ('desktopId', 'iconResource', 'reason')} for row in policy['visibleEntries']]
+    return result
+
+
+def selection(path=DEFAULT_SELECTION, apps_root=APPS):
+    body = client_manifest(path)
+    entry_policy(body)
+    grouped, identities, desktops, profiles = {}, set(), set(), set()
+    for pick in body['apps']:
+        expected = identifier(pick['version'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+        directory, app, lock = recipe(pick['recipe'], pick.get('recipeVersion', expected), apps_root)
+        if app['builtin']:
+            raise ValueError('下载选择不能含内置配方')
+        if lock['packageVersion'] != expected:
+            raise ValueError('清单支持的安装包版本与配方不一致')
+        existing = grouped.get(app['id'])
+        if existing and existing[2]['version'] != lock['version']:
+            raise ValueError('同一软件包不能混用不同配方版本')
+        name = pick['appId']
+        clients = {a['appId']: a for a in app['client']}
+        launches = {a['appId']: a for a in app['launch']}
+        if name not in clients or name not in launches:
+            raise ValueError('选择了未知应用入口')
+        c, l = clients[name], launches[name]
+        if c['desktopId'] != l['desktopId'] or c['packageName'] != app['packageName'] or l['packageName'] != app['packageName']:
+            raise ValueError('客户端与启动策略身份不一致')
+        for key, seen in [('appId', identities), ('desktopId', desktops), ('launchProfileId', profiles)]:
+            if c[key] in seen:
+                raise ValueError('应用/desktop/profile身份重复')
+            seen.add(c[key])
+        if existing:
+            existing[3].append(name)
+        else:
+            grouped[app['id']] = (directory, app, lock, [name])
+    if not 1 <= len(identities) <= 32:
+        raise ValueError('应用入口数量必须为1～32')
+    return body, list(grouped.values())
+
+
+def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
+    body, rows = selection(path, apps_root)
+    clients, launches = [], []
+    for _, app, lock, ids in rows:
+        for name in ids:
+            row = copy.deepcopy(next(a for a in app['client'] if a['appId'] == name))
+            row['version'] = lock['packageVersion']
+            clients.append(row)
+            launches.append(copy.deepcopy(next(a for a in app['launch'] if a['appId'] == name)))
+    return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body)), dict(schemaVersion=2, apps=launches)
+
+
+def supply_audit_registry(path=DEFAULT_SELECTION, apps_root=APPS):
+    """完整输入可包含未选中的已知应用；入口显示规则取选定客户端版本。"""
+    clients = []
+    for file in sorted(apps_root.glob('*/app.json')):
+        clients.extend(read(file)['client'])
+    ids = [row['desktopId'] for row in clients]
+    if len(ids) != len(set(ids)):
+        raise ValueError('供给desktop身份重复')
+    return dict(apps=clients, entryPolicy=entry_policy(client_manifest(path)))
+
+
+def validate_entry_versions(path, packages, apps_root=APPS):
+    """隐藏/内置入口版本必须匹配实际冻结包或内置配方。"""
+    body = client_manifest(path)
+    entry_policy(body)
+    versions = {row['name']: row['version'] for row in packages}
+    for row in body['entryPolicy']['entries'] + body['entryPolicy']['visibleEntries']:
+        expected = versions.get(row['packageName'])
+        if expected is None:
+            _, app, lock = recipe(row['packageName'], row['version'], apps_root)
+            if not app['builtin']:
+                raise ValueError('入口软件包不在冻结输入中')
+            expected = lock['packageVersion']
+        if row['version'] != expected:
+            raise ValueError('入口版本与冻结安装包不一致')
+
+
+def build_config():
+    config = load_config()
+    if 'appcenter_build' not in config.data:
+        raise ValueError('请配置spatialstudio.local.toml的appcenter_build构建输入与签名路径')
+    return config
+
+
+def verified_snapshot(config):
+    from importlib.util import spec_from_file_location, module_from_spec
+    spec = spec_from_file_location('recipe_publish', ROOT / 'AppCenterServer/scripts/publish-links.py')
+    publisher = module_from_spec(spec)
+    spec.loader.exec_module(publisher)
+    source = config.path_value('appcenter_build.source_release')
+    body = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
+    names = set()
+    for f in body['files']:
+        identifier(f['filename'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
+        if f['filename'] in names:
+            raise ValueError('快照文件重复')
+        names.add(f['filename'])
+        p = source / 'repo' / f['filename']
+        if p.is_symlink() or not p.is_file() or p.stat().st_size != f['size'] or digest(p) != f['sha256']:
+            raise ValueError('已签快照内容改变')
+    for path, field in [('SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json', 'rootfsAssetSha256'),
+                        ('SpatialStudio/app/guest-base-asset/guest-base-manifest.json', 'overlayAssetSha256')]:
+        if read(ROOT / path)['assetSha256'] != body[field]:
+            raise ValueError('构建快照与APK基线不一致')
+    return source, body
+
+
+def verify_package(package, signature, config, project=False):
+    if project:
+        keydir = config.path_value('appcenter_build.gnupg_home')
+        subprocess.run(['gpg', '--homedir', str(keydir), '--batch', '--verify', str(signature), str(package)], check=True)
+    else:
+        subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
+                        'AppCenterServer/apps/tools/verify-upstream.sh',
+                        str(Path(package).relative_to(ROOT)), str(Path(signature).relative_to(ROOT))], check=True)

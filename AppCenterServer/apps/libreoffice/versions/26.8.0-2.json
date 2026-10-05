@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "version": "26.8.0-2",
+  "mode": "repository",
+  "packageVersion": "26.8.0-2",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+    "license": [
+      "MPL-2.0",
+      "LGPL-3.0-or-later"
+    ],
+    "name": "libreoffice-fresh",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+    "version": "26.8.0-2",
+    "sha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+    "size": 144275616,
+    "signatureSha256": "11c4bacfa96677d18a7d109fdb037263027c3e52d9703ce3beffc03078c0bf6a"
+  },
+  "patches": []
+}

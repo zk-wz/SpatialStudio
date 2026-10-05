@@ -107,14 +107,36 @@ Release不继承该证书。guest只用已验证file缓存，不需要把Host的
 回滚。失效链接要可解释，离线已装功能仍可用；换URL后重签新目录。撤回停新安装，
 不自动删除已安装应用和文档。共享依赖升级仍须应用回归。
 
-## 8. 阶段与退出
+```json
+{
+  "schemaVersion": 1,
+  "clientVersion": "2.0.0",
+  "channel": "testing",
+  "apps": [
+    {"appId": "viewer", "recipe": "viewer", "version": "2.4.0-1", "recipeVersion": "2.4.0"}
+  ],
+  "entryPolicy": {
+    "packageName": "spatialdesktop-app-entries",
+    "version": "2.0.1-1",
+    "buildDate": 1791072000,
+    "entries": [],
+    "visibleEntries": []
+  }
+}
+```
 
-A0协议/真实依赖→A1离线制品与签名直链发布→A2目录API+独立本地HTTPS+真机直连→
-A3首款功能/实际GitCode链接与错误矩阵→A4元数据日常恢复/用户另行安排的远端目录部署→
-A5逐款供给。任务状态只在 TODO 维护；完成须满足对应验收。
+- `clientVersion` 必须与文件名一致，不能用一个全局名单表示多个客户端版本。
+- `apps` 中每个入口分别保存 `appId`、配方名称和支持的安装包 `version`。
+- `recipeVersion` 仅在源码/配方版本与安装包版本不同时填写，用于选择版本锁文件。
+- 套件入口各自列出，版本必须一致；构建时按软件包合并，不重复生成套件包。
+- `entryPolicy.entries`保存辅助入口隐藏规则，包含desktopId/name/exec/reason/packageName/version；
+  `visibleEntries`保存内置入口显示规则，包含desktopId/iconResource/reason/packageName/version。
+  每条规则明确版本，发布时核对冻结包或内置配方。规则包自身的version是独立的包修订号。
 
-本地服务与真机安装管理已通过，首款仍为candidate。输入保存/头显、stable、完整
-故障与真实GitCode直链未闭合，不能标整个阶段/应用审核完成。当前不部署或测试轻量服务器。
+客户端生成工具校验清单和配方，输出 `package-manager/candidate-apps.json` 与
+`app-catalog/curated-catalog.json`，将安装身份、精确版本、名称/描述和本地启动策略交给
+客户端构建工程。完整清单是构建输入，运行时资源只输出消费者需要的字段。
+生成输出目录由参数指定，生成过程中不下载、编译或上传应用；集成工程将资源纳入对应模块。
 
 ## 9. 官方依据与未证明
 

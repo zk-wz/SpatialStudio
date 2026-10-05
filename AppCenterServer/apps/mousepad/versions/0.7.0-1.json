@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "0.7.0-1",
+  "mode": "repository",
+  "packageVersion": "0.7.0-1",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "mousepad-0.7.0-1-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-2.0-or-later"
+    ],
+    "name": "mousepad",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/mousepad-0.7.0-1-aarch64.pkg.tar.xz",
+    "version": "0.7.0-1",
+    "sha256": "8fc8ee298385c23ae2d1badffae1dbeb5b107c67e41a329cc6628e7fe0e42010",
+    "size": 421592,
+    "signatureSha256": "ae8eb2ae5f6863196ccd339b2f575758bcb0f8259f7100ef7d181da2dc2d88f9"
+  },
+  "patches": []
+}

@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "1:0.41.0-6",
+  "mode": "repository",
+  "packageVersion": "1:0.41.0-6",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "mpv-1:0.41.0-6-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-2.0-or-later AND LGPL-2.1-or-later"
+    ],
+    "name": "mpv",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/mpv-1:0.41.0-6-aarch64.pkg.tar.xz",
+    "version": "1:0.41.0-6",
+    "sha256": "6c89d00736820210a3c7f32af4cf95d155191d463f9df8bd22137c45f30a554a",
+    "size": 1457168,
+    "signatureSha256": "04b68842c20467d5973cd13841fcb37ad564b999397ce853d392f0610838db97"
+  },
+  "patches": []
+}

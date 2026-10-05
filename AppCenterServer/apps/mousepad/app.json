@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "mousepad",
+  "packageName": "mousepad",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "org.xfce.mousepad",
+      "desktopId": "org.xfce.mousepad.desktop",
+      "packageName": "mousepad",
+      "launchProfileId": "mousepad-wayland-v1",
+      "name": "Mousepad 文本编辑器",
+      "categories": [
+        "Office",
+        "TextEditor"
+      ],
+      "homepage": "https://docs.xfce.org/apps/mousepad/start",
+      "license": "GPL-2.0-or-later",
+      "notice": "",
+      "iconResource": "store_mousepad"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "org.xfce.mousepad",
+      "desktopId": "org.xfce.mousepad.desktop",
+      "packageName": "mousepad",
+      "name": "Mousepad 文本编辑器",
+      "comment": "轻量级 GTK 3 Wayland 文本编辑器",
+      "icon": "org.xfce.mousepad",
+      "categories": [
+        "Office",
+        "TextEditor"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/mousepad"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "mousepad",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "mousepad"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "mousepad",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "mousepad"
+    ]
+  },
+  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "extraPackages": []
+}

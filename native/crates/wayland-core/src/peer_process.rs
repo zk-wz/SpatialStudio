@@ -92,7 +92,9 @@ mod tests {
             child.kill().unwrap();
             child.wait().unwrap();
             std::fs::remove_file(path).unwrap();
-            panic!("SO_PEERPIDFD is unavailable: this host cannot verify the peer identity contract");
+            panic!(
+                "SO_PEERPIDFD is unavailable: this host cannot verify the peer identity contract"
+            );
         }
         std::fs::remove_file(path).unwrap();
     }

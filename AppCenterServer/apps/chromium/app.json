@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "chromium",
+  "packageName": "chromium",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "chromium",
+      "desktopId": "chromium.desktop",
+      "packageName": "chromium",
+      "launchProfileId": "chromium-wayland-v1",
+      "name": "Chromium 浏览器",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "homepage": "https://www.chromium.org/Home",
+      "license": "BSD-3-Clause",
+      "notice": "PRoot 下禁用浏览器沙箱；当前 GPU 尚未验收",
+      "iconResource": "store_chromium"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "chromium",
+      "desktopId": "chromium.desktop",
+      "packageName": "chromium",
+      "name": "Chromium 浏览器",
+      "comment": "原生Wayland浏览器；PRoot沙箱禁用，GPU未验收",
+      "icon": "chromium",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/chromium"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "chromium",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "chromium"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "chromium",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "chromium"
+    ]
+  },
+  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "extraPackages": []
+}
