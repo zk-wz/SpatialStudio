@@ -6,10 +6,12 @@ import os
 from pathlib import Path
 import signal
 import ssl
+import socket
 import subprocess
 import sys
 import time
 import urllib.request
+from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
@@ -46,16 +48,25 @@ def manage(action, role, config):
             child = subprocess.Popen([sys.executable, str(ROOT / script)], cwd=ROOT, stdin=subprocess.DEVNULL,
                                      stdout=log, stderr=log, start_new_session=True)
         pidfile.write_text(json.dumps(dict(pid=child.pid)))
-    url = f"http://{cfg['listen_host']}:{cfg['port']}/healthz"
-    context = None
-    if role == 'files':
-        url = cfg['device_base_url'] + '/healthz'
-        context = ssl.create_default_context(cafile=str(config.path_value('appcenter_files.tls_certificate')))
+    local_host = '127.0.0.1' if cfg['listen_host'] == '0.0.0.0' else cfg['listen_host']
+    url = f"http://{local_host}:{cfg['port']}/healthz"
     for _ in range(45 if action in ('start', 'restart') else 1):
         try:
-            with urllib.request.urlopen(url, context=context, timeout=2) as response:
-                print(role + ': ' + response.read().decode())
-                return
+            if role == 'files':
+                host = urlsplit(cfg['device_base_url']).hostname
+                context = ssl.create_default_context(cafile=str(config.path_value('appcenter_files.tls_certificate')))
+                with socket.create_connection((local_host, cfg['port']), timeout=2) as connection:
+                    with context.wrap_socket(connection, server_hostname=host) as tls:
+                        tls.sendall(('GET /healthz HTTP/1.0\r\nHost: '+host+'\r\n\r\n').encode())
+                        import http.client
+                        response = http.client.HTTPResponse(tls)
+                        response.begin()
+                        if response.status != 200: raise OSError('HTTPS health status')
+                        print(role + ': ' + response.read().decode())
+            else:
+                with urllib.request.urlopen(url, timeout=2) as response:
+                    print(role + ': ' + response.read().decode())
+            return
         except OSError:
             if action in ('start', 'restart'): time.sleep(1)
     raise SystemExit(role + ' 未就绪；查看该进程 tmp 日志')

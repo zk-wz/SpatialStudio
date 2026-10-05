@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import ssl
+import socket
 import subprocess
 import tempfile
 import threading
@@ -109,6 +110,10 @@ class HttpsFilesTest(unittest.TestCase):
         try:
             with self.assertRaises(ssl.SSLCertVerificationError):client.request('GET','/healthz')
         finally:client.close()
+    def test_trusted_certificate_still_requires_matching_hostname(self):
+        with socket.create_connection(('127.0.0.1', self.server.server_port), timeout=3) as connection:
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                self.trust.wrap_socket(connection, server_hostname='different-download-host.invalid')
     def test_paths_and_private_files_not_exposed(self):
         (self.packages/'private.pem').write_bytes(b'test-secret')
         for path in ['/','/v1/testing/catalog','/files/private.pem','/files/../tls.key','/files/%2e%2e/tls.key']:
