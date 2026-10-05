@@ -1,13 +1,17 @@
 package com.zkwz.spatialstudio.settings
 
 import com.zkwz.spatialstudio.catalog.StoreCategory
+import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,6 +23,7 @@ enum class HomeStartPage { INSTALLED, DISCOVER }
 data class AppPreferences(
     val startPage: HomeStartPage = HomeStartPage.INSTALLED,
     val defaultCategory: StoreCategory = StoreCategory.ALL,
+    val linuxFontSize: GuestFontSize = GuestFontSize.SMALL,
 )
 data class SettingsSnapshot(
     val values: AppPreferences = AppPreferences(),
@@ -65,9 +70,14 @@ internal object SettingsCodec {
             } else {
                 val home = HomeStartPage.entries.firstOrNull { it.name == doc.opt("home.startPage") }
                 val category = StoreCategory.entries.firstOrNull { it.name == doc.opt("store.defaultCategory") }
+                val storedFont = doc.opt("linux.fontSize")
+                // This schema previously offered a larger tier; keep its saved preference usable.
+                val font = if (storedFont == "EXTRA_LARGE" ||
+                    (!doc.has("linux.uiScaleRevision") && storedFont == "MEDIUM")) GuestFontSize.LARGE
+                    else GuestFontSize.entries.firstOrNull { it.name == storedFont }
                 DecodedSettings(
-                    AppPreferences(home ?: HomeStartPage.INSTALLED, category ?: StoreCategory.ALL), doc,
-                    if (home == null || category == null) "field_fallback" else null,
+                    AppPreferences(home ?: HomeStartPage.INSTALLED, category ?: StoreCategory.ALL, font ?: GuestFontSize.SMALL), doc,
+                    if (home == null || category == null || (doc.has("linux.fontSize") && font == null)) "field_fallback" else null,
                 )
             }
         } catch (_: Exception) {
@@ -79,13 +89,15 @@ internal object SettingsCodec {
         .put("schemaVersion", 1)
         .put("home.startPage", values.startPage.name)
         .put("store.defaultCategory", values.defaultCategory.name)
+        .put("linux.fontSize", values.linuxFontSize.name)
+        .put("linux.uiScaleRevision", 2)
         .toString().also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) }
 }
 
 /** Application-owned preferences. IO and writes are serialized; UI state is never the storage. */
 class SettingsRepository(
     private val storage: SettingsStorage,
-    scope: CoroutineScope,
+    private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val report: (String) -> Unit = {},
 ) {
@@ -94,6 +106,24 @@ class SettingsRepository(
     private val state = MutableStateFlow(SettingsSnapshot())
     private var document = JSONObject()
     val snapshot = state.asStateFlow()
+    private val fontSavingState = MutableStateFlow(false)
+    val fontSaving = fontSavingState.asStateFlow()
+    @Volatile private var fontSaveSucceeded = true
+
+    /** Reserve synchronously so restart/navigation cannot overtake a queued save. */
+    fun saveLinuxFontSize(value: GuestFontSize): Deferred<Boolean> {
+        if (!fontSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        fontSaveSucceeded = false
+        return scope.async(io) {
+            setLinuxFontSize(value).also { fontSaveSucceeded = it }
+        }.also { it.invokeOnCompletion { fontSavingState.value = false } }
+    }
+
+    suspend fun awaitFontSave(): Boolean {
+        fontSaving.first { !it }
+        loaded.await()
+        return fontSaveSucceeded && snapshot.value.writable
+    }
 
     init {
         scope.launch(io) {
@@ -105,6 +135,10 @@ class SettingsRepository(
     suspend fun reload() { loaded.await(); withContext(io) { mutex.withLock { loadLocked() } } }
     suspend fun setStartPage(value: HomeStartPage) = update { it.copy(startPage = value) }
     suspend fun setDefaultCategory(value: StoreCategory) = update { it.copy(defaultCategory = value) }
+    suspend fun preferences(): AppPreferences { loaded.await(); return state.value.values }
+    suspend fun setLinuxFontSize(value: GuestFontSize) = update("已保存，可点击重启应用立即应用设置") {
+        it.copy(linuxFontSize = value)
+    }.also { fontSaveSucceeded = it }
 
     private fun loadLocked() {
         try {
@@ -124,7 +158,7 @@ class SettingsRepository(
         }
     }
 
-    private suspend fun update(change: (AppPreferences) -> AppPreferences): Boolean {
+    private suspend fun update(message: String = "已保存，下次重新打开应用中心时生效", change: (AppPreferences) -> AppPreferences): Boolean {
         loaded.await()
         return withContext(io) {
             mutex.withLock {
@@ -135,7 +169,7 @@ class SettingsRepository(
                     val encoded = SettingsCodec.encode(next, document)
                     storage.write(encoded)
                     document = JSONObject(encoded)
-                    state.value = old.copy(values = next, message = "已保存，下次重新打开应用中心时生效")
+                    state.value = old.copy(values = next, message = message)
                     true
                 } catch (e: CancellationException) { throw e
                 } catch (_: Exception) {

@@ -185,19 +185,41 @@ impl CompositorHandler for CoreState {
                 .get_mut(&window_id)
                 .and_then(|model| model.request_presentation());
             if request == Some(WindowEvent::OpenContainerRequested) {
-                self.window_sizes.insert(window_id.clone(), geometry.size);
+                let scale = self.ui_scale(&window_id);
+                let target = if self.window_ui_scales.contains_key(&window_id) {
+                    scale.initial_size(
+                        (geometry.size.w, geometry.size.h),
+                        (min_size.w, min_size.h),
+                        (max_size.w, max_size.h),
+                        (
+                            self.config.initial_window_max_width,
+                            self.config.initial_window_max_height,
+                        ),
+                    )
+                } else {
+                    (geometry.size.w, geometry.size.h)
+                };
+                self.window_sizes
+                    .insert(window_id.clone(), Size::from(target));
+                if target != (geometry.size.w, geometry.size.h) {
+                    self.send_resize_configure(&window_id, false);
+                    self.resize_settle_deadlines.insert(
+                        window_id.clone(),
+                        Instant::now() + std::time::Duration::from_millis(500),
+                    );
+                }
                 let model = self.models.get(&window_id).expect("model still present");
                 self.callbacks.on_window_request(
                     window_id.0.clone(),
                     model.app_id.clone(),
                     model.pid,
                     model.parent_id.clone().map(|p| p.0),
-                    geometry.size.w,
-                    geometry.size.h,
-                    min_size.w,
-                    min_size.h,
-                    max_size.w,
-                    max_size.h,
+                    scale.pixels(target.0),
+                    scale.pixels(target.1),
+                    scale.pixels(min_size.w),
+                    scale.pixels(min_size.h),
+                    scale.pixels(max_size.w),
+                    scale.pixels(max_size.h),
                 );
                 self.publish_window_metadata(&window_id);
                 info!(
@@ -237,8 +259,8 @@ impl CompositorHandler for CoreState {
             ) {
                 self.callbacks.on_window_resize_request(
                     window_id.0.clone(),
-                    requested_size.0,
-                    requested_size.1,
+                    self.ui_scale(&window_id).pixels(requested_size.0),
+                    self.ui_scale(&window_id).pixels(requested_size.1),
                     false,
                 );
                 info!(
@@ -606,6 +628,8 @@ impl XdgShellHandler for CoreState {
         }
         .unwrap_or(0);
 
+        self.initialize_ui_scale(&window_id, pid);
+
         // window cap: refuse new toplevels above the configured limit (no
         // container request, immediate xdg close + upcall)
         if self.models.len() >= self.config.max_windows {
@@ -818,7 +842,7 @@ impl XdgShellHandler for CoreState {
             warn!(name: "popup_track_failed", detail = format!("{e:?}"));
         }
         let window_id = self.owning_window(surface.wl_surface());
-        let geometry = self.constrain_popup(positioner.get_geometry());
+        let geometry = self.constrain_popup(&surface, positioner);
         surface.with_pending_state(|s| s.geometry = geometry);
         if let Err(e) = surface.send_configure() {
             warn!(name: "popup_configure_failed", detail = format!("{e}"));
@@ -889,7 +913,7 @@ impl XdgShellHandler for CoreState {
         positioner: PositionerState,
         _token: u32,
     ) {
-        let geometry = self.constrain_popup(positioner.get_geometry());
+        let geometry = self.constrain_popup(&surface, positioner);
         surface.with_pending_state(|s| s.geometry = geometry);
         let _ = surface.send_configure();
         let window_id = self.owning_window(surface.wl_surface());

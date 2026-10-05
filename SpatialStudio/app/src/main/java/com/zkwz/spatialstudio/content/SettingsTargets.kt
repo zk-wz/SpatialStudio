@@ -9,6 +9,7 @@ enum class SettingsTarget(val category: String, val label: String, val descripti
     UPDATES("应用", "应用与更新", "检查更新、安装及卸载事务"),
     ROOTFS("Linux 环境", "环境安装", "rootfs 版本与安装进度"),
     SESSION("Linux 环境", "会话管理", "PRoot 会话启动、停止及进程状态"),
+    LINUX_FONT("Linux 环境", "界面大小", "Linux 应用整体界面：大、中、小；重启应用后生效"),
     FILES("Linux 环境", "本机文件访问", "授权管理头显共享存储、文件夹与外接存储"),
     RECOVERY("Linux 环境", "高级恢复", "重装 Linux 环境与备份影响确认"),
     TERMINAL("应用工具", "终端", "打开新的 Linux 终端"),

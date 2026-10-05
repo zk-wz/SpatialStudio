@@ -21,6 +21,7 @@ mod peer_process;
 mod run;
 mod state;
 mod stop_barrier;
+mod ui_scale;
 
 pub use callbacks::CompositorCallbacks;
 pub use config::CompositorConfig;

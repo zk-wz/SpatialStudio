@@ -21,7 +21,9 @@ use std::collections::HashMap;
 use runtime_ipc::WindowId;
 
 mod frame_pacing;
+mod ui_scale;
 pub use frame_pacing::{callback_due, next_pacing_tick};
+pub use ui_scale::UiScale;
 
 /// Return an autonomous client resize only when an already-mapped toplevel
 /// changes its visible xdg window geometry outside a host-driven resize.

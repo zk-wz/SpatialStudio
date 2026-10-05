@@ -225,6 +225,21 @@ val DEFAULT_LINUX_WINDOW_SIZING = LinuxWindowSizing(1920, 1080)
 fun expectedPx(widthDp: Int, heightDp: Int, density: Float): IntSize =
     IntSize(round(widthDp * density).toInt(), round(heightDp * density).toInt())
 
+/** Startup content budget: launcher default outer size minus the central child frame. */
+fun initialLinuxWindowContentLimit(
+    spatialDensity: Float,
+    frame: ChildWindowFrameConfig = ChildWindowFrameConfig(),
+): IntSize {
+    require(spatialDensity.isFinite() && spatialDensity > 0f)
+    val launcher = WindowContainerSpecs.LAUNCHER
+    val outer = expectedPx(launcher.widthDp, launcher.heightDp, spatialDensity)
+    val framePixels = frame.edgePx(spatialDensity) * 2
+    return IntSize(
+        (outer.width - framePixels).coerceAtLeast(1),
+        (outer.height - framePixels).coerceAtLeast(1),
+    )
+}
+
 /** Bundle keys passed through the framework's `pico_os_extra_data_bundle` extra. */
 const val BUNDLE_KEY_WINDOW_ID = "window_id"
 const val BUNDLE_KEY_WINDOW_GENERATION = "window_generation"

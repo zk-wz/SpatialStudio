@@ -51,7 +51,7 @@ object CompositorNative {
     /** IO-only: live protocol role count, or -1 on unknown/timeout/lifecycle change. */
     external fun nativeCountToplevels(): Int
     /** IO-only: positive permit, -1 for live roles, 0 for unknown/busy. */
-    external fun nativeBeginSessionStop(): Long
+    external fun nativeBeginSessionStop(discardWindows: Boolean = false): Long
     external fun nativeFinishSessionStop(token: Long, stopped: Boolean): Boolean
 
     /** Launch registry association (host resolved the peer pid). */

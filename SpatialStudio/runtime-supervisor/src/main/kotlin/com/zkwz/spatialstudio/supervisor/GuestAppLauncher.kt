@@ -40,6 +40,7 @@ internal fun packageServiceCommand(): List<String> = listOf(
 
 class GuestAppLauncher(
     private val supervisor: RuntimeSupervisor,
+    private val fontEnvironment: suspend () -> Map<String, String> = { emptyMap() },
 ) {
 
     private val packageServiceMutex = Mutex()
@@ -156,10 +157,18 @@ class GuestAppLauncher(
                     ),
                 )
             },
-            launch = {
+            launch = userLaunch@ {
+                val fonts = try { fontEnvironment() }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                        result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                        fields = mapOf("reason" to "font_defaults_unavailable"))
+                    return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "font_defaults_unavailable")
+                }
                 launchArgvResult(
                     argv = argv,
-                    env = waylandEnv + extraEnv,
+                    env = waylandEnv + fonts + extraEnv,
                     uid = GuestIdentity.USER_UID,
                     gid = GuestIdentity.USER_GID,
                 )

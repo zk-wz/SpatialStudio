@@ -31,6 +31,39 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "application_restart_state", "application_restart_request", "application_restart_cancel", "application_restart_confirm" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                val flow = graph.storeController.applicationRestart
+                when (method) {
+                    "application_restart_request" -> flow.request()
+                    "application_restart_cancel" -> flow.cancel(extras?.getLong("restart_token") ?: 0)
+                    "application_restart_confirm" -> flow.confirmSaved(extras?.getLong("restart_token") ?: 0)
+                }
+                val state = flow.snapshot.value
+                writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                    .put("operation", method).put("requestId", requestId).put("result", "ok")
+                    .put("phase", state.phase.name).put("restartToken", state.request)
+                    .put("restartResult", state.result?.name ?: "")
+                    .put("percent", graph.settings.snapshot.value.values.linuxFontSize.percent))
+            }
+            "font_settings" -> {
+                val size = extras?.getString("font_size")?.let { value ->
+                    GuestFontSize.entries.firstOrNull { it.name == value } ?: error("invalid font size")
+                }
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    val body = JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId)
+                    try {
+                        val saved = size == null || graph.settings.setLinuxFontSize(size)
+                        val preferences = graph.settings.preferences()
+                        body.put("result", if (saved) "ok" else "error")
+                            .put("fontSize", preferences.linuxFontSize.name)
+                            .put("percent", preferences.linuxFontSize.percent)
+                            .put("writable", graph.settings.snapshot.value.writable)
+                    } catch (_: Exception) { body.put("result", "error") }
+                    writeResultAsync(result, body)
+                }
+            }
             "ime_connection_test" -> {
                 Handler(Looper.getMainLooper()).post {
                     val body = try { DebugImeConnectionTest.run(requireContext()) }

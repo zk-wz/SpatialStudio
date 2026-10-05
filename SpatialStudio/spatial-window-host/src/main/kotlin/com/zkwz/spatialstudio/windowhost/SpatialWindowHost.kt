@@ -3,6 +3,9 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.app.Activity
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -19,6 +22,11 @@ import com.zkwz.spatialstudio.runtime.api.Ids
 import com.zkwz.spatialstudio.runtime.api.SessionId
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The ONLY adapter between the app and PICO window containers. All container
@@ -39,6 +47,51 @@ class SpatialWindowHost(
     private val recoveryNotLaunched = mutableSetOf<WindowId>()
     @Volatile
     private var spatialDensity = 2.0f
+    private var launcherActivity: WeakReference<Activity>? = null
+    private var launcherRestart: Pair<Activity, CompletableDeferred<Unit>>? = null
+
+    /** Bind only from the default container, never from Linux/media Activities. */
+    fun bindLauncherContext(context: Context): AutoCloseable {
+        var current: Context? = context
+        while (current is ContextWrapper && current !is Activity) current = current.baseContext
+        val activity = current as? Activity ?: return AutoCloseable {}
+        launcherActivity = WeakReference(activity)
+        launcherRestart?.let { (previous, ready) -> if (previous !== activity) ready.complete(Unit) }
+        return AutoCloseable { if (launcherActivity?.get() === activity) launcherActivity = null }
+    }
+
+    /** Called after observed runtime exit/compositor cleanup. No process kill or delayed alarm. */
+    suspend fun restartLauncher(): Boolean {
+        withContext(Dispatchers.Main.immediate) {
+            registry.windows.value.values.toList().filter {
+                it.state != WindowState.CLOSED && it.state != WindowState.CLOSING
+            }.forEach { closeWindow(it.windowId) }
+        }
+        if (withTimeoutOrNull(5_000L) {
+            registry.windows.first { windows -> windows.values.all { it.state == WindowState.CLOSED } }
+        } == null) return false
+        val ready = CompletableDeferred<Unit>()
+        return try {
+            val launched = withContext(Dispatchers.Main.immediate) {
+                val previous = launcherActivity?.get() ?: return@withContext false
+                val component = context.packageManager.getLaunchIntentForPackage(context.packageName)?.component
+                    ?: return@withContext false
+                launcherRestart = previous to ready
+                previous.startActivity(Intent.makeRestartActivityTask(component))
+                true
+            }
+            launched && withTimeoutOrNull(5_000L) { ready.await(); true } == true
+        } finally {
+            withContext(Dispatchers.Main.immediate) {
+                if (launcherRestart?.second === ready) launcherRestart = null
+            }
+        }
+    }
+
+    fun initialLinuxContentLimit(): Pair<Int, Int> {
+        val limit = initialLinuxWindowContentLimit(spatialDensity, childWindowFrameConfig)
+        return limit.width to limit.height
+    }
 
     init {
         // host-side container closes (user button / close API / open failure)

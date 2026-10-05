@@ -425,6 +425,7 @@ pub fn assemble_elements<'a>(
     renderer: &mut L1ImportRenderer<'a>,
     toplevel: &smithay::reexports::wayland_server::protocol::wl_surface::WlSurface,
     content_origin: Point<i32, Physical>,
+    scale: f64,
 ) -> Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> {
     let mut elements: Vec<WaylandSurfaceRenderElement<L1ImportRenderer<'a>>> = Vec::new();
     let toplevel_geometry_loc = with_states(toplevel, |states| {
@@ -442,8 +443,8 @@ pub fn assemble_elements<'a>(
         elements.extend(render_elements_from_surface_tree(
             renderer,
             popup.wl_surface(),
-            popup_origin.to_physical(1) + content_origin,
-            1.0,
+            popup_origin.to_physical_precise_round(scale) + content_origin,
+            scale,
             1.0,
             Kind::Unspecified,
         ));
@@ -452,7 +453,7 @@ pub fn assemble_elements<'a>(
         renderer,
         toplevel,
         content_origin,
-        1.0,
+        scale,
         1.0,
         Kind::Unspecified,
     ));
@@ -525,6 +526,8 @@ pub struct TreeSurface {
 pub struct TreeRenderRequest<'a> {
     pub window_id: &'a runtime_ipc::WindowId,
     pub trees: Vec<TreeSurface>,
+    /// Logical-to-pixel scale used by geometry, subsurfaces, popups and input.
+    pub scale: f64,
     /// Actual per-window PICO Surface size.
     pub width: i32,
     pub height: i32,

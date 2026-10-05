@@ -635,6 +635,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeBeginSessionStop(
     _env: JNIEnv,
     _this: JObject,
+    discard_windows: jboolean,
 ) -> jlong {
     let token = STOP_TOKEN_SERIAL.fetch_add(1, Ordering::SeqCst);
     if token == 0
@@ -662,7 +663,11 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         generation = COMPOSITOR_GENERATION.load(Ordering::SeqCst);
     }
     let (reply, receive) = std::sync::mpsc::sync_channel(1);
-    let _ = sender.send(ControlMsg::BeginSessionStop { token, reply });
+    let _ = sender.send(ControlMsg::BeginSessionStop {
+        token,
+        discard_windows: discard_windows != 0,
+        reply,
+    });
     let response = receive.recv_timeout(std::time::Duration::from_millis(500));
     if matches!(response, Ok(0)) && COMPOSITOR_GENERATION.load(Ordering::SeqCst) == generation {
         return token as jlong;

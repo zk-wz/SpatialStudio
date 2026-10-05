@@ -410,6 +410,7 @@ impl RenderBackend for EglBackend {
                     &mut wrapper,
                     &tree.surface,
                     tree.content_origin,
+                    request.scale,
                 ));
             }
             let surface_geometry = if should_log_geometry {
@@ -444,7 +445,7 @@ impl RenderBackend for EglBackend {
                 .map_err(RenderError::Render)?;
             let _ = smithay::backend::renderer::utils::draw_render_elements(
                 &mut frame,
-                1.0,
+                request.scale,
                 &elements,
                 &damage_phys,
             )

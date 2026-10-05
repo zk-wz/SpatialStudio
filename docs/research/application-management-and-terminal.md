@@ -19,6 +19,110 @@ appId、desktopId、packageName、LaunchId、WindowId 分开。一个包可有�
 一个启动可有多个窗口；包所有权用于卸载，不把删除启动入口等同于删除包。
 启动在同一刷新快照内核对精确已安装 desktop，不能用别名或发现项 argv 兜底。
 
+## 文件选择对话框与文件管理器
+
+VS Code的“打开文件夹”使用Electron原生文件/目录选择对话框，属于应用调用的工具包能力，
+不能作为独立文件管理器加入预装清单；[Electron接口](https://www.electronjs.org/docs/latest/api/dialog)
+与[VS Code调用](https://github.com/microsoft/vscode/blob/main/src/vs/platform/dialogs/electron-main/dialogMainService.ts)
+分别说明接口与调用关系。当前设备独立文件管理器只有Thunar 4.20.10-1；安装包含GTK3
+1:3.24.52-1，未安装xdg-desktop-portal或Nautilus/Nemo/Dolphin/PCManFM/Caja等其它文件管理器。
+该安装状态不证明所有后端行为，也不改变Thunar当前可下载/卸载的供给类型。
+
+imv 5.0.1的上游入口为`imv %F`，用于接收图片参数；应用中心显示禁用的“打开”，
+文件管理器的“打开方式”与终端指定图片路径仍可使用。独立打开策略不隐藏desktop关联
+或窗口身份，不修改imv可用性审核。全部顺序由recommendationOrder明确维护：Thunar与
+Firefox置前，办公和内容应用居中，QQ、Moonlight、Remmina置后。
+
+## 常用终端工具与开发示例
+
+Vim、GCC、SSH、Make等终端shell工具应在应用中心开发栏目中作为仅包管理条目显示，
+提供安装和卸载，显示禁用的“打开”按钮；用户在终端或VS Code集成终端中自行使用命令。
+GCC对应gcc包，Make对应make，SSH对应openssh，Vim对应vim；状态和版本来自实际pacman
+元信息，不依赖desktop或launch profile，Vim的上游desktop也不授予打开动作。
+已经随rootfs/overlay安装的工具显示真实已装状态，不能只因预装而归为不可卸载builtin。
+卸载遵守完整依赖计划及底座保护，base-devel对gcc/make的依赖须显式处理并说明影响；
+安装OpenSSH不自动启动sshd，不删除home或用户配置。
+
+客户端1.0.4的storeOpenPolicies按desktopId与包身份限制应用中心直接打开，Vim已有卡片
+显示禁用的“打开”；GCC/Make/SSH没有独立管理卡片。无desktop的仅包管理类型、四款供给
+及真实安装/卸载事务仍待P6.1-020与逐款Phase6.3任务完成；不能把禁用按钮等同于全部管理能力。
+
+2026-10-06核对固定rootfs与overlay的pacman元信息：官方rootfs含Vim 9.2.0849-1、
+OpenSSH 10.4p1-3及gcc-libs，但无gcc编译器、make、git或base-devel；
+项目guest-base通过[scripts/guest-base/build-in-wsl.sh](../../scripts/guest-base/build-in-wsl.sh)
+安装base-devel和git。base-devel引入gcc 16.1.1+r12+g301eb08fa2c5-1与make 4.4.1-3。
+因此编译器来自项目离线overlay，并非原始镜像或终端程序自动安装。
+设备当前签名包事务后的Vim为9.2.1046-1、OpenSSH为10.5p1-1。
+一手包组定义：[Arch Linux ARM base-devel](https://archlinuxarm.org/packages/aarch64/base-devel)。
+
+测试源码位于[test-cases/development/c-hello](../../test-cases/development/c-hello/README.md)，
+向设备同步后为`/home/spatialdesktop/SpatialStudioTestCases/development/c-hello`。
+VS Code打开该目录后可查阅src/include/Makefile；终端执行`make`与`./build/hello`。
+源码只有标准C与Make，不依赖扩展、网络、CMake或额外库；智能补全/调试扩展另行安装。
+实际编译证据见[设备验证](device-validation-phase6.md#c源码测试项目与工具来源)。
+
+## 整体界面大小与首窗尺寸
+
+设置默认中，提供大150%、中125%、小100%，同时缩放文字、图标、按钮、侧栏和自然窗口。
+linux.fontSize存储键保留其它偏好和未知字段；兼容值EXTRA_LARGE读取为LARGE。
+公共GuestAppLauncher等待持久设置加载，传递`SPATIAL_UI_SCALE_PERCENT`启动快照，
+子进程继承；已运行应用不热改，Office和浏览器应退出全部实例后重新启动，终端也需重开。
+保存不改用户HOME、文档格式、Android密度、PICO外框或系统输入法。
+
+无linux.uiScaleRevision的MEDIUM读取为150%，revision=2时MEDIUM为125%；LARGE与
+兼容值EXTRA_LARGE均为150%。加载不自动写文件。设置提供“重启应用”，先提醒保存工作，
+“确认重启”才执行；保存同步单飞，失败不重启，确认令牌一次性。
+StoreController在包维护互斥及supervisor停止准入内取得允许丢弃活跃窗口的原生停止令牌，
+暂停新协议派发，结束旧PRoot会话并观察真实退出；finally清理或恢复compositor后才释放
+准入。保护中的安装、供给或不明退出仍拒绝；普通停止仍要求无角色，正常close仍保留保存
+交互。退出确认后，Host关闭全部登记Linux/媒体窗口并等待销毁，通过Android
+`Intent.makeRestartActivityTask`重新建立主窗口，新的DefaultWindowContainer绑定才确认
+成功。此处重启Linux运行环境与主窗口，保留Android Application及设置/rootfs/home；
+不杀Android进程，不自动重新打开旧应用，不自动重放失败请求。
+
+统一Wayland窗口链从已核对同UID的peer有界读取该标量（最多64KiB，不记录环境正文），
+按root保存呈现倍率。geometry/min/max及树布局保持逻辑坐标，Host容器/Surface、渲染
+目标、popup/subsurface原点和IME光标锚点转换为物理像素；pointer和触摸滚动按同一比例
+逆变换，鼠标滚轮/v120保留单位。恢复沿用窗口快照，真正关闭才清理；缺少该元数据的
+底座诊断保持scale1且不套普通首窗策略。
+
+会话最高呈现倍率向上取整为输出整数buffer密度，mode与density同步调整，逻辑桌面
+保持1920×1080。支持HiDPI的客户端提供足够像素，1.25/1.5档由2倍buffer采样；
+每窗呈现倍率独立，客户端自行选择的低密度buffer按实际细节记录。
+GTK3及Chromium实际范围见[整体界面验证](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
+
+普通root首次呈现以应用管理中心默认主窗口880×600dp为外沿参考上限。Host从
+LAUNCHER定义和实际Spatial density计算像素，扣除中央透明frame，经启动JSON传递
+initialWindowMaxWidth/Height内容预算；不在Rust复制Android尺寸常量。当前density2、
+每侧12dp frame，对应外沿1760×1200px、内容1712×1152px；frame关闭时预算同步变化。
+保留自然长宽比例并向应用发送configure，让内容重新布局。首窗上限不写成
+永久max；用户之后可手动放大，parent/modal继续现有嵌入契约。应用最小尺寸或固定窗口
+要求优先，超出参考上限时不裁掉控件，不擅自开放固定对话框resize。popup新建及
+reposition按root实际可见逻辑区域约束，转换多级parent坐标并执行client声明的
+flip/slide/resize，不能沿用虚拟桌面固定范围。
+
+空间窗口大小按PICO正式dp机制声明，渲染和输入再转换为px；不使用全局`wm density`。
+距离行为由独立`WorldScale`控制，当前launcher及Linux容器均未覆写系统Automatic。
+官方OS6.1资料说明Automatic当前等同Dynamic：远移时增大实际空间尺寸，维持近似恒定
+角视场；Fixed才保持世界物理尺寸、随距离改变视角。设计单位dmm是距离无关的角度单位，
+系统将面板设计dp转换为dmm，因此不应改用固定米数补偿距离。比较规则为默认dp尺寸、
+Spatial density、frame及WorldScale一致，在同一距离和朝向进行头显目视；Android Surface
+像素不能证明最终视角或距离补偿。真实推拉行为仍须当前固件头显验证，不能仅据资料认定。
+系统预装应用默认尺寸并不统一：浏览器1440×896dp、文件管理器960×600dp；只作对照，
+产品初始上限按用户指定的本项目主窗口。相关真机尺寸见[验证](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
+
+一手资料（2026-10-06，索引声明OS6.1、项目冻结BOM6.0.0、设备OS6.2）：
+[PICO面板单位与动态缩放](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-design_基础_单位.md)、
+[PICO窗口声明与WorldScale](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)、
+[PICO长度转换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间数学_长度单位转换.md)。本轮没有新增SDK调用。
+
+一手资料（2026-10-05）：
+[GTK3.24.52 Wayland buffer密度](https://github.com/GNOME/gtk/blob/3.24.52/gdk/wayland/gdkwindow-wayland.c)、
+[GTK3共享设置](https://docs.gtk.org/gtk3/class.Settings.html)、
+[Chromium153 GTK字体比例](https://chromium.googlesource.com/chromium/src/+/153.0.8010.36/ui/gtk/gtk_ui.cc)、
+[Chromium153 Wayland窗口比例](https://chromium.googlesource.com/chromium/src/+/153.0.8010.36/ui/ozone/platform/wayland/host/wayland_window.cc)、
+[Wayland surface buffer_scale](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_surface)。
+
 ## 应用与辅助入口
 
 软件包安装状态与应用可见性分别管理；依赖仍由 libalpm 正常安装和维护，不以安装原因

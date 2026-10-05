@@ -30,6 +30,7 @@ enum class Component(val id: String) {
 object Events {
     const val SETTINGS_STATE = "settings_state"
     const val APP_COLD_START = "app_cold_start"
+    const val APP_RESTART = "app_restart"
     const val SPATIAL_APP_READY = "spatial_app_ready"
     const val CONTAINER_OPEN_REQUEST = "container_open_request"
     const val CONTAINER_OPENED = "container_opened"

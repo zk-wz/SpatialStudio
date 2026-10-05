@@ -220,7 +220,18 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 readGpuProbe = { name -> readGpuProbeAsset(name) },
                 readMesaAsset = { readMesaAsset() },
             )
-            val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor)
+            val settings = com.zkwz.spatialstudio.settings.SettingsRepository(
+                com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
+                appScope,
+                report = { reason -> StructuredLog.event(
+                    LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
+                    result = "error", fields = mapOf("reason" to reason),
+                ) },
+            )
+            val fontConfiguration = com.zkwz.spatialstudio.supervisor.GuestFontConfiguration()
+            val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor) {
+                fontConfiguration.environment(settings.preferences().linuxFontSize)
+            }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)
             val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
                 File(filesDir, "linux/runtime/package.sock")
@@ -237,6 +248,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 scope = appScope,
                 iconDecoder = StoreIconDecoder(),
                 projectRepository = projectRepository,
+                settingsSaved = settings::awaitFontSave,
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
                 homeDirectory = File(filesDir, "linux/home"),
@@ -247,14 +259,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
                 fileAccess = com.zkwz.spatialstudio.storage.createFileAccess(this),
-                settings = com.zkwz.spatialstudio.settings.SettingsRepository(
-                    com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
-                    appScope,
-                    report = { reason -> StructuredLog.event(
-                        LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
-                        result = "error", fields = mapOf("reason" to reason),
-                    ) },
-                ),
+                settings = settings,
                 provisioner = provisioner,
                 launcher = launcher,
                 catalog = catalog,

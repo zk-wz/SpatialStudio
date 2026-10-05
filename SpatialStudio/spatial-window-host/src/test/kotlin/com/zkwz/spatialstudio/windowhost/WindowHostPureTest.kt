@@ -56,6 +56,17 @@ class WindowHostPureTest {
     }
 
     @Test
+    fun initialWindowBudgetIncludesFrameAndUsesSpatialDensity() {
+        val content = initialLinuxWindowContentLimit(2.0f)
+        assertEquals(IntSize(1712, 1152), content)
+        val framed = LinuxWindowSizing(content.width, content.height).withTransparentEdge(24)
+        assertEquals(1760, framed.container.width)
+        assertEquals(1200, framed.container.height)
+        assertEquals(IntSize(1760, 1200), initialLinuxWindowContentLimit(2.0f, ChildWindowFrameConfig(0)))
+        assertEquals(IntSize(856, 576), initialLinuxWindowContentLimit(1.0f))
+    }
+
+    @Test
     fun transparentEdgeAddsToPicoSizeWithoutChangingContentSize() {
         val framed = LinuxWindowSizing(1805, 1017).withTransparentEdge(24)
 

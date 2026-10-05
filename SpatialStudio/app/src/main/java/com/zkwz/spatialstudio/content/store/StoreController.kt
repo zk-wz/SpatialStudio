@@ -84,6 +84,7 @@ class StoreController(
     private val scope: CoroutineScope,
     val iconDecoder: StoreIconDecoder,
     private val projectRepository: com.zkwz.spatialstudio.pkgman.ProjectRepository? = null,
+    private val settingsSaved: suspend () -> Boolean = { true },
 ) {
     val testingCandidates: Boolean get() = projectRepository != null
     private val transactions = StoreTransactions(
@@ -100,6 +101,37 @@ class StoreController(
         },
     )
     val tx: StateFlow<StoreTxState> = transactions.tx
+    val applicationRestart = com.zkwz.spatialstudio.content.tools.ApplicationRestartWorkflow(scope, restart = {
+        if (!settingsSaved()) {
+            com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.SETTINGS_NOT_SAVED
+        } else transactions.withMaintenance {
+            var permit = 0L
+            val stopped = supervisor.stopSession(
+                finish = { confirmed -> compositor.finishSessionStop(permit, confirmed) },
+            ) {
+                // This path is entered only by the fresh "all work saved" confirmation.
+                permit = compositor.beginSessionStop(discardWindows = true)
+                permit > 0
+            }
+            when {
+                !stopped -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.STOP_UNCONFIRMED
+                windowHost.restartLauncher() -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.RESTARTED
+                else -> com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.REOPEN_FAILED
+            }
+        } ?: com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.BUSY
+    }, report = { request, result ->
+        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+            com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,
+            com.zkwz.spatialstudio.diagnostics.Component.APP_SHELL,
+            com.zkwz.spatialstudio.diagnostics.Events.APP_RESTART,
+            result = when (result) {
+                null -> "started"
+                com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.RESTARTED -> "ok"
+                else -> "error"
+            },
+            fields = mapOf("request" to request.toString(), "outcome" to (result?.name ?: "pending")),
+        )
+    })
     val sessionStop = SessionStopWorkflow(
         scope = scope,
         windows = {
@@ -225,6 +257,9 @@ class StoreController(
     }
 
     private fun submitLaunch(key: String, operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
+        if (applicationRestart.snapshot.value.running) {
+            return kotlinx.coroutines.CompletableDeferred(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE))
+        }
         val use = supervisor.tryAcquireRuntimeUse()
         return launches.submit(key = key, lease = use) {
             if (use == null) StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE)

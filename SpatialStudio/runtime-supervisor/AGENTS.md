@@ -147,3 +147,9 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。切版前重启应用/会话，不清 rootfs/home。
 
 - LibreOffice wrapper 只在真实 soffice.bin 安装后写入，固定 gtk3/Wayland 并跳过 Android 阻断的 oosplash /proc/version 读取；仅退出 81 重试一次，正常错误不吞掉。卸载后清自身 wrapper，不假装应用仍存在；不得进入全局渲染或环境特判。
+
+- GuestAppLauncher.applicationNames 只保存实际 launchId 对应的 Host 展示名，启动结果/guest 注册身份分别判断；不新增 guest IPC 字段，不把命名关联提升为关闭所有权。新启动清理已退出的名称记录。
+
+- 普通应用在运行时使用权内等待持久偏好，按三档传递SPATIAL_UI_SCALE_PERCENT启动快照，子进程继承；不注入GDK字体DPI或分档foot字号，防止与整体呈现重复放大，不修改rootfs/home或文档。该元数据只由同UID Wayland peer消费，诊断/root/包服务不注入；窗口、渲染及坐标变换仍由compositor负责。
+
+- 公共界面倍率档位为100/125/150%；SettingsRepository负责旧档位迁移。确认保存后的整应用重启仍通过stopSession维护准入与真实PRoot退出观察，不给保护中的供给/包事务添加强杀旁路。

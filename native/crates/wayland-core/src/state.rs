@@ -190,8 +190,11 @@ pub struct CoreState {
     pub surface_to_window: HashMap<ObjectId, WindowId>,
     /// window → xdg toplevel handle (send_close / pending state)
     pub toplevels: HashMap<WindowId, ToplevelSurface>,
-    /// Actual physical/logical size of each scale-1 PICO window target.
+    /// Logical layout size of each target; physical Surface pixels are tracked separately.
     pub window_sizes: HashMap<WindowId, Size<i32, Logical>>,
+    pub(crate) window_ui_scales: HashMap<WindowId, window_model::UiScale>,
+    pub(crate) physical_surface_sizes: HashMap<WindowId, (i32, i32)>,
+    pub(crate) ui_buffer_scale: i32,
     /// Radius applied to all four corners of the rendered Linux content.
     pub window_corner_radii: HashMap<WindowId, i32>,
     /// Current xdg window geometry inside the client buffer. GTK includes
@@ -463,8 +466,13 @@ impl CoreState {
 
         self.embedded_root_requested_sizes
             .insert(root_id.clone(), required);
-        self.callbacks
-            .on_window_resize_request(root_id.0.clone(), required.w, required.h, true);
+        let scale = self.ui_scale(root_id);
+        self.callbacks.on_window_resize_request(
+            root_id.0.clone(),
+            scale.pixels(required.w),
+            scale.pixels(required.h),
+            true,
+        );
         if required == restore {
             self.embedded_root_restore_sizes.remove(root_id);
             self.embedded_root_requested_sizes.remove(root_id);
@@ -803,7 +811,12 @@ impl CoreState {
             } => {
                 let root_id = self.root_window_id(&window_id);
                 let (content_origin, _) = self.window_content_layout(&root_id);
-                let (x, y) = surface_pointer_location(x, y, content_origin);
+                let scale = self.ui_scale(&root_id);
+                let (x, y) = surface_pointer_location(
+                    scale.coordinate(x),
+                    scale.coordinate(y),
+                    content_origin,
+                );
                 let pointer_location = Point::<f64, Logical>::from((x, y));
                 if let Some(active) = self.embedded_move.as_ref().filter(|m| m.root_id == root_id) {
                     let delta = pointer_location - active.start_pointer;
@@ -920,7 +933,7 @@ impl CoreState {
                 self.pointer_trace_pending = true;
             }
             InputEvent::PointerAxis {
-                window_id: _,
+                window_id,
                 vertical,
                 horizontal,
                 source,
@@ -933,6 +946,12 @@ impl CoreState {
                 let axis_source = match source {
                     crate::input::PointerAxisSource::Wheel => AxisSource::Wheel,
                     crate::input::PointerAxisSource::Finger => AxisSource::Finger,
+                };
+                let scale = self.ui_scale(&window_id);
+                let (vertical, horizontal) = if source == crate::input::PointerAxisSource::Finger {
+                    (scale.coordinate(vertical), scale.coordinate(horizontal))
+                } else {
+                    (vertical, horizontal)
                 };
                 let mut frame = AxisFrame::new(time_ms).source(axis_source);
                 if vertical != 0.0 {
@@ -1102,7 +1121,13 @@ impl CoreState {
             .map(|s| s.h)
             .unwrap_or(self.config.window_height);
         let (_, content_rect) = self.window_content_layout(&root_id);
-        let content_rect = content_rect.to_physical(1);
+        let scale = self.ui_scale(&root_id);
+        let (width, height) = self
+            .physical_surface_sizes
+            .get(&root_id)
+            .copied()
+            .unwrap_or((scale.pixels(width), scale.pixels(height)));
+        let content_rect = content_rect.to_physical_precise_round(scale.factor());
         let content_corner_radius = self
             .window_corner_radii
             .get(&root_id)
@@ -1116,7 +1141,9 @@ impl CoreState {
                 let surface = self.toplevels.get(&id)?.wl_surface().clone();
                 Some(host_renderer::TreeSurface {
                     surface,
-                    content_origin: self.tree_origin_in_target(&id).to_physical(1),
+                    content_origin: self
+                        .tree_origin_in_target(&id)
+                        .to_physical_precise_round(scale.factor()),
                 })
             })
             .collect();
@@ -1131,6 +1158,7 @@ impl CoreState {
             height,
             content_rect,
             content_corner_radius,
+            scale: scale.factor(),
         };
         backend.render_tree(&request)
     }
@@ -1257,43 +1285,29 @@ impl CoreState {
         }
     }
 
-    /// Constrain a popup geometry into the parent window (1920x1080):
-    /// slide first, flip when sliding out of bounds, resize never (Phase 5
-    /// scope: menu/tooltip constraints; the xdg `resize` adjustment is
-    /// documented as not implemented).
+    /// Constrain in immediate-parent geometry coordinates using the actual root target.
+    /// Smithay applies the client's declared flip/slide/resize adjustments in protocol order.
     pub(crate) fn constrain_popup(
         &self,
-        geo: smithay::utils::Rectangle<i32, Logical>,
-    ) -> smithay::utils::Rectangle<i32, Logical> {
-        let pw = self.config.window_width;
-        let ph = self.config.window_height;
-        let mut g = geo;
-        if g.size.w > pw {
-            g.size.w = pw;
-        }
-        if g.size.h > ph {
-            g.size.h = ph;
-        }
-        if g.loc.x + g.size.w > pw {
-            // slide; flip to the other side when sliding is insufficient
-            g.loc.x = pw - g.size.w;
-            if g.loc.x < 0 {
-                g.loc.x = 0;
-            }
-        }
-        if g.loc.y + g.size.h > ph {
-            g.loc.y = ph - g.size.h;
-            if g.loc.y < 0 {
-                g.loc.y = 0;
-            }
-        }
-        if g.loc.x < 0 {
-            g.loc.x = 0;
-        }
-        if g.loc.y < 0 {
-            g.loc.y = 0;
-        }
-        g
+        popup: &smithay::wayland::shell::xdg::PopupSurface,
+        positioner: smithay::wayland::shell::xdg::PositionerState,
+    ) -> Rectangle<i32, Logical> {
+        let Some(owner) = self.owning_window(popup.wl_surface()) else {
+            return positioner.get_geometry();
+        };
+        let root = self.root_window_id(&owner);
+        let target = self.window_content_layout(&root).1;
+        let geometry_origin = self
+            .window_geometries
+            .get(&owner)
+            .map(|g| g.loc)
+            .unwrap_or_default();
+        let nested_offset = smithay::desktop::get_popup_toplevel_coords(
+            &smithay::desktop::PopupKind::Xdg(popup.clone()),
+        );
+        let parent_origin = self.tree_origin_in_target(&owner) + geometry_origin + nested_offset;
+        positioner
+            .get_unconstrained_geometry(Rectangle::new(target.loc - parent_origin, target.size))
     }
 
     /// Outside-press dismissal: if a popup grab is active and the press
@@ -1362,7 +1376,10 @@ impl CoreState {
             window_id.clone(),
             content_corner_radius.clamp(0, width.min(height) / 2),
         );
-        let actual_size = Size::from((width, height));
+        self.physical_surface_sizes
+            .insert(window_id.clone(), (width, height));
+        let scale = self.ui_scale(&window_id);
+        let actual_size = Size::from((scale.logical(width), scale.logical(height)));
         let size_changed =
             self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
         let map_event = self
@@ -1425,7 +1442,10 @@ impl CoreState {
         // configure is constrained separately in send_resize_configure: a
         // fixed client below PICO's planar floor must keep its declared size
         // while the extra host pixels remain transparent.
-        let size = Size::from((width.max(1), height.max(1)));
+        self.physical_surface_sizes
+            .insert(window_id.clone(), (width.max(1), height.max(1)));
+        let scale = self.ui_scale(&window_id);
+        let size = Size::from((scale.logical(width.max(1)), scale.logical(height.max(1))));
         if self.window_sizes.get(&window_id) == Some(&size) {
             return;
         }
@@ -1454,7 +1474,7 @@ impl CoreState {
             self.embedded_positions.insert(child_id, location);
         }
         if let Some(backend) = self.backend.as_mut() {
-            if let Err(error) = backend.resize(&window_id, size.w, size.h) {
+            if let Err(error) = backend.resize(&window_id, width.max(1), height.max(1)) {
                 warn!(
                     name: "surface_resize_failed",
                     window_id = window_id.0,
@@ -1485,7 +1505,7 @@ impl CoreState {
         let _ = self.dh.flush_clients();
     }
 
-    fn send_resize_configure(&mut self, window_id: &WindowId, resizing: bool) {
+    pub(crate) fn send_resize_configure(&mut self, window_id: &WindowId, resizing: bool) {
         let Some(toplevel) = self.toplevels.get(window_id).cloned() else {
             return;
         };
@@ -1563,6 +1583,8 @@ impl CoreState {
         self.toplevels.remove(window_id);
         self.window_to_client.remove(window_id);
         self.window_sizes.remove(window_id);
+        self.window_ui_scales.remove(window_id);
+        self.physical_surface_sizes.remove(window_id);
         self.window_corner_radii.remove(window_id);
         self.window_geometries.remove(window_id);
         self.embedded_positions.remove(window_id);
@@ -2245,13 +2267,19 @@ impl CoreState {
                                     self.config.window_width,
                                     self.config.window_height,
                                 )));
+                        let scale = self.ui_scale(&window_id);
+                        let physical = self
+                            .physical_surface_sizes
+                            .get(&window_id)
+                            .copied()
+                            .unwrap_or((scale.pixels(size.w), scale.pixels(size.h)));
                         let bounds = [
-                            rect.loc.x.saturating_add(origin.x),
-                            rect.loc.y.saturating_add(origin.y),
-                            rect.size.w.max(0),
-                            rect.size.h.max(0),
-                            size.w,
-                            size.h,
+                            scale.pixels(rect.loc.x.saturating_add(origin.x)),
+                            scale.pixels(rect.loc.y.saturating_add(origin.y)),
+                            scale.pixels(rect.size.w.max(0)),
+                            scale.pixels(rect.size.h.max(0)),
+                            physical.0,
+                            physical.1,
                         ];
                         if self.last_ime_cursor != Some(bounds) {
                             self.last_ime_cursor = Some(bounds);

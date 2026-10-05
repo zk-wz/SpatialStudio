@@ -1,5 +1,7 @@
 # :spatial-window-host 模块约定
 
+- 普通Linux首窗以LAUNCHER默认880×600dp外沿为参考上限；Host使用当前Spatial density并扣除childWindowFrameConfig两侧透明边缘，把内容预算经compositor启动JSON传入Wayland。基准不是用户手动改大的launcher当前尺寸；不更改后续resize或client固定/最小约束。
+
 ## 责任
 PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`SpatialWindowHost`）、
 `WindowContainerRegistry`、density 解析、`LinuxContainerActivity`（SurfaceView + 近透明 `LinuxImeView`：标准 `InputConnection` /

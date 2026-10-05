@@ -301,6 +301,9 @@ pub fn run(
         surface_to_window: HashMap::new(),
         toplevels: HashMap::new(),
         window_sizes: HashMap::new(),
+        window_ui_scales: HashMap::new(),
+        physical_surface_sizes: HashMap::new(),
+        ui_buffer_scale: 1,
         window_corner_radii: HashMap::new(),
         window_geometries: HashMap::new(),
         embedded_positions: HashMap::new(),
@@ -437,15 +440,21 @@ pub fn run(
             ControlMsg::RequestApplicationClose { window_id } => {
                 state.request_application_close(window_id)
             }
-            ControlMsg::BeginSessionStop { token, reply } => {
+            ControlMsg::BeginSessionStop {
+                token,
+                discard_windows,
+                reply,
+            } => {
                 let has_roles = !state.xdg_state.toplevel_surfaces().is_empty()
                     || !state.xdg_state.popup_surfaces().is_empty();
-                let status = state.stop_barrier.begin(token, has_roles, || {
-                    match (weak_loop.upgrade(), display_token.as_ref()) {
-                        (Some(handle), Some(token)) => handle.disable(token).is_ok(),
-                        _ => false,
-                    }
-                });
+                let status = state
+                    .stop_barrier
+                    .begin(token, has_roles && !discard_windows, || {
+                        match (weak_loop.upgrade(), display_token.as_ref()) {
+                            (Some(handle), Some(token)) => handle.disable(token).is_ok(),
+                            _ => false,
+                        }
+                    });
                 if reply.try_send(status).is_err() {
                     state
                         .stop_barrier

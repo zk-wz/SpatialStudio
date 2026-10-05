@@ -22,3 +22,5 @@
 - nativeCountToplevels 是 IO 专用的有界请求/回复：等待最多 500 ms，等待期间释放全局 compositor 锁；锁忙、超时、断线或生命周期 generation 变化均返回 -1（未知）。只有明确无 compositor 或回复零才为空；禁止让主线程等待此查询。
 
 - nativeBeginSessionStop 返回正的单调许可（-1 有角色、0 未知/忙），许可期间拒绝 nativeStart，即使 compositor 尚未创建。500 ms 超时也向原实例排队取消，不能丢失迟到许可。nativeFinishSessionStop 只消费匹配 token：未确认退出恢复原源，确认退出 join 旧 compositor、丢弃未分派请求后才开放新生命周期。恢复未确认返回失败，不声称已恢复。
+
+- nativeBeginSessionStop新增discardWindows布尔参数，默认为普通停止的false；true只来自保存确认后的应用重启，经ControlMsg传入StopBarrier，保留generation/token/取消回复约束。此变更不改guest控制协议或执行来源。

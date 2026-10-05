@@ -116,6 +116,9 @@ class Gate:
         self.kotlin = Cursor(lambda: kotlin_log(adb))
 
     def service(self, action: str, extras: str = "") -> None:
+        # Geometry/hash probes exercise the baseline independently of user UI preferences.
+        if action == "LAUNCH_ARGV":
+            extras += " --ez diagnostic true"
         suffix = f" {extras.strip()}" if extras.strip() else ""
         self.adb.shell(
             f"am startservice -n {RUNTIME_SERVICE} -a {SERVICE_ACTION}{action}{suffix}"

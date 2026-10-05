@@ -99,7 +99,11 @@ class RuntimeProbeService : Service() {
                 if (argv.isNotEmpty()) {
                     graph.compositorHost.start()
                     graph.supervisor.startSession()
-                    graph.launcher.launchApp(argv)
+                    if (intent.getBooleanExtra("diagnostic", false)) {
+                        graph.launcher.launchDiagnosticWaylandProbe(argv)
+                    } else {
+                        graph.launcher.launchApp(argv)
+                    }
                 }
                 stopSelf(startId)
             }

@@ -34,3 +34,22 @@
 
 规划及完整任务状态在 [路线图](../progress/roadmap.md) 与阶段 TODO。
 Release 操作命令与数据影响见 [应用中心验证](appcenter-direct-links-validation-20261004.md)。
+
+窗口应用名称的独立Task、晚到app_id/连续标题、PRoot程序名、自装NoDisplay入口、
+重建/resize/restore与终端派生证据见[Phase 6](device-validation-phase6.md#空间窗口应用名称)。
+Debug专项18项及完整56项通过；导航栏目视、实际最小化和Release仍未证明。
+
+整体界面大150%/中125%/小100%、保存确认后立即重启及主窗口880×600dp首窗上限见
+[Phase 6](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。2026-10-06最终Debug
+351项JVM、61项window-model、7项StopBarrier及基础smoke18.2秒通过；真机取消/重复确认、
+Linux/后台/媒体退出、主界面重建、125%保留及新窗口出图通过。前序工具包倍率/手动resize
+证据保留；完整矩阵此前EGL/进程退出失败、头显弹窗/三档/远近及Release仍开放。
+
+复制文件后多窗口无法点击的两次真实ANR及统一剪贴板修复见
+[Phase 6](device-validation-phase6.md#文件剪贴板触发的-anr)。主线程coerceToText读URI触发
+百MiB分配/阻塞GC；Debug改为inline文字及64KiB UTF-8限制，354项JVM、6项ClipData契约
+和基础smoke17.8秒通过。原文件复制后的头显复验待验；完整矩阵仍有UNKNOWN/status0
+进程退出/背景service限制，不能把本轮基础通过扩大为完整G3/G5。未清数据，Release未验。
+
+当前配方/版本选择、imv已确认版本的LAN安装/缓存循环与Surface像素见
+[Phase 6](device-validation-phase6.md#应用版本配方与-imv-供给)。管理员确认imv当前缩放可用，当前十个下载入口及内置foot通过验证；[当前版本验收](appcenter-direct-links-validation-20261004.md#当前应用验收)与自动设备/Release证据分开维护。

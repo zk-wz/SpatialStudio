@@ -72,3 +72,5 @@
 - 禁止 PICO/Android Kotlin 依赖；JNI 只经 native-bridge。
 - 测试：host 不可编译（wayland-sys unix-only）；纯逻辑单测放本 crate
   `#[cfg(test)]`（host 运行），真机经 `scripts/smoke-device-linux.sh --full --quick`。
+
+- TreeRenderRequest携带统一逻辑→物理scale，surface/subsurface/popup原点和draw_render_elements必须实际消费同一倍率；目标尺寸、content_rect及小圆角仍为物理像素。Wayland core负责输入逆变换和足够buffer密度，不在renderer按应用名改字体或对整张旧截图进行事后放大。scale1保留基线像素契约，1.5/2实际内容及重建必须设备验证。

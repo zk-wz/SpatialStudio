@@ -43,6 +43,8 @@ pub enum ControlMsg {
     /// Atomically require no shell roles and pause client request dispatch.
     BeginSessionStop {
         token: u64,
+        /// Only the explicit "all work saved" restart may discard live roles.
+        discard_windows: bool,
         reply: std::sync::mpsc::SyncSender<i32>,
     },
     /// Resume client dispatch after an abandoned/failed stop; stale tokens are ignored.

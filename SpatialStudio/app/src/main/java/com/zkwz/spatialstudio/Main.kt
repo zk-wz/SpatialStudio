@@ -1,6 +1,8 @@
 package com.zkwz.spatialstudio
 
 import com.pico.spatial.ui.design.PicoTheme
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import com.pico.spatial.ui.foundation.dsl.DefaultWindowContainer
 import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
 import com.zkwz.spatialstudio.content.AppCenter
@@ -14,5 +16,12 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph) = with(scope) {
     // density is only valid here: SpatialApp.initialize() has run (launch is synchronous).
     graph.windowHost.validateSpecs(density.density)
 
-    DefaultWindowContainer { PicoTheme { AppCenter(graph) } }
+    DefaultWindowContainer {
+        val context = LocalContext.current
+        DisposableEffect(context) {
+            val binding = graph.windowHost.bindLauncherContext(context)
+            onDispose { binding.close() }
+        }
+        PicoTheme { AppCenter(graph) }
+    }
 }

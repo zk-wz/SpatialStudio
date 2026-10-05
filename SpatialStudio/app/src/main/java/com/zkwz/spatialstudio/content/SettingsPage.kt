@@ -10,10 +10,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.windows.BasicAlertDialog
+import com.zkwz.spatialstudio.content.tools.ApplicationRestartPhase
+import com.zkwz.spatialstudio.content.tools.ApplicationRestartResult
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.content.store.categoryLabel
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.settings.HomeStartPage
+import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import kotlinx.coroutines.launch
 
 /** All destinations use the same services; navigation never starts an operation. */
@@ -66,6 +70,7 @@ fun SettingsPage(
                 androidx.compose.runtime.key(selected) {
                     when (selected) {
                         SettingsTarget.START_PAGE, SettingsTarget.STORE_CATEGORY -> AppPreferencesPage(graph, selected)
+                        SettingsTarget.LINUX_FONT -> LinuxFontPage(graph)
                         SettingsTarget.UPDATES -> Unit // selecting this leaves settings for the shared transaction page
                         else -> LinuxRuntimePage(graph, when (selected) {
                             SettingsTarget.ROOTFS -> RuntimeSection.ROOTFS
@@ -80,6 +85,54 @@ fun SettingsPage(
                             else -> error("unexpected settings destination")
                         })
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LinuxFontPage(graph: AppGraph) {
+    val preferences by graph.settings.snapshot.collectAsState()
+    val saving by graph.settings.fontSaving.collectAsState()
+    val restart = graph.storeController.applicationRestart
+    val restartState by restart.snapshot.collectAsState()
+    val enabled = preferences.ready && preferences.writable && !saving && !restartState.running
+    Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("界面大小", fontSize = 20.sp)
+        Text("按同一比例调整 Linux 应用的文字、图标、按钮和侧栏。退出并重新启动应用后生效；LibreOffice 请先关闭全部文档并退出。", fontSize = 14.sp)
+        Text("初始窗口以应用管理中心主窗口的默认大小为参照上限，打开后仍可手动放大；应用自身的最小尺寸和固定对话框仍会生效。", fontSize = 14.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (size in GuestFontSize.entries.reversed()) {
+                    Button(enabled = enabled, onClick = { graph.settings.saveLinuxFontSize(size) }) {
+                        Text("${size.label} · ${size.percent}%" + if (preferences.values.linuxFontSize == size) "（已选）" else "")
+                    }
+                }
+            }
+            Button(enabled = enabled, onClick = restart::request) { Text("重启应用") }
+        }
+        Text("小保留原有比例。文档字号及系统输入法设置独立。", fontSize = 14.sp)
+        Text("从终端启动应用时，请先重新打开终端。", fontSize = 14.sp)
+        preferences.message?.let { Text(it, fontSize = 14.sp) }
+        if (restartState.phase == ApplicationRestartPhase.FAILED) Text(when (restartState.result) {
+            ApplicationRestartResult.BUSY -> "正在安装、下载或维护，请完成后重试重启。"
+            ApplicationRestartResult.SETTINGS_NOT_SAVED -> "设置尚未保存成功，请重新选择大小后重试。"
+            ApplicationRestartResult.STOP_UNCONFIRMED -> "运行环境尚未确认退出，未重新打开；请核对后台任务后重试。"
+            else -> "窗口重启未完成，请重新打开 SpatialStudio。"
+        }, fontSize = 14.sp)
+        if (!preferences.writable) {
+            Button(onClick = { graph.appScope.launch { graph.settings.reload() } }) { Text("重试读取设置") }
+        }
+    }
+    if (restartState.phase == ApplicationRestartPhase.CONFIRMATION || restartState.running) {
+        BasicAlertDialog(onDismissRequest = { if (!restartState.running) restart.cancel(restartState.request) }) {
+            Column(Modifier.padding(24.dp).widthIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(if (restartState.running) "正在重启 SpatialStudio…" else "确认重启 SpatialStudio", fontSize = 22.sp)
+                Text("请先保存所有文档并完成后台任务。确认后将关闭全部 Linux 应用、终端和媒体窗口，结束后台进程并重新打开应用管理中心。未保存的内容会丢失，旧应用不会自动重开。", fontSize = 16.sp)
+                if (!restartState.running) {
+                    Button(onClick = { restart.confirmSaved(restartState.request) }) { Text("已全部保存，重启") }
+                    Button(onClick = { restart.cancel(restartState.request) }) { Text("取消") }
                 }
             }
         }

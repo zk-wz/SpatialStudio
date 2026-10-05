@@ -98,7 +98,7 @@
   ARGB/XRGB 快照并持续发送 frame callback；其它格式用 Host 通用图标，不影响协议。
 - **viewporter / xdg-output（Phase 6 真机）**：`ViewporterState` +
   `OutputManagerState::new_with_xdg_output`。`Output::change_current_state`
-  必须带 1920×1080 current mode（scale 1），否则 xdg-output 逻辑尺寸为 0×0。
+  必须带非零current mode；默认1920×1080/scale1，高清buffer时mode与整数scale同步增加，维持1920×1080逻辑桌面，不能让xdg-output变成0×0。
   mpv 的 gpu-next/gpu/wlshm 在缺 `wp_viewporter` 时会整 VO 放弃，掉进
   SDL 软件 GL。渲染树已走 `render_elements_from_surface_tree`，viewport crop
   由 smithay 应用。真实 MPV 竖线已由全帧 element 几何排除，不得再用每帧
@@ -119,3 +119,12 @@
 - BeginSessionStop 在同一控制回调检查全部 xdg toplevel/popup 角色为空并禁用 display 分派源；已有就绪事件也必须检查许可，不能继续分派。控制/计时源继续运行，取消只恢复匹配 token 的源，旧 token 不得解除新许可。回调持有 WeakLoopHandle，避免事件源引用环；无窗口关闭升级或超时强杀副作用。
 
 - StopBarrier 保留待恢复的取消许可；enable 失败后由既有 timer 至多每 250 ms 重试，恢复成功前不清 token/不接纳新许可。只重试事件源恢复，绝不重发 Shutdown、应用 close 或自动过期仍被持有的许可。旧 token 不能发起/取消新许可的恢复。该生产状态机不依赖 Android/calloop，可直接用固定 rustc --test 做故障注入。
+
+- app_id/标题通过同一 metadata upcall 发布，首个真实 buffer 打开容器后补发完整快照。250ms 合并必须保留尾更新，timer 刷新最终值并在关闭时清理；Smithay app_id_changed 不依赖后续 buffer commit。命名不改变 parent、presentation 或 close 所有权。
+
+- 普通启动携带SPATIAL_UI_SCALE_PERCENT三档快照。只从已验证同UID peer的有界environ读取该字段，不记录环境正文；按窗口保存倍率并随root parent继承，重建保留、真正关闭清理。缺元数据的既有诊断保持比例1且不套普通首窗限幅。会话曾请求的最高倍率向上取整为wl_output buffer密度，已开窗口保留各自呈现比例；geometry/min/max/树布局仍为逻辑单位，Host尺寸、renderer目标及IME锚点为物理像素。render、pointer、finger轴和DnD共用逆变换，wheel v120不随像素比例改变。
+- 普通root首个buffer按Host从launcher默认dp与中央frame计算、经启动JSON传入的内容像素预算限幅并发送client configure，不设置永久max，不用于parent嵌入窗口；客户端固定/最小尺寸优先。用户resize和client后续geometry不重复限幅。拒绝按app名特判或拉伸低密度旧图冒充清晰缩放；实际GTK/Thunar/Chromium像素及点击、popup、resize必须另验。
+
+- popup新建/reposition以实际root逻辑target约束，转换root/嵌入窗口和多级popup的parent geometry原点；交由Smithay按client声明的flip→slide→resize规则处理，不用1920×1080固定桌面范围或无条件裁切客户端菜单。
+
+- BeginSessionStop.discard_windows仅用于用户明确“所有工作已保存”的重启授权；默认false继续拒绝活跃角色。true只略过空角色前提，仍需取得同一StopBarrier令牌并成功暂停display source，迟到/失败回复恢复规则不变；不能用于正常close/Back或未知状态的自动强退。

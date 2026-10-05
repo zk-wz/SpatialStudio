@@ -331,7 +331,10 @@ class CompositorHost(
                     started.set(false)
                     return@launch
                 }
-                val result = CompositorNative.nativeStart(config.toJson(), listener)
+                val initialLimit = windowHost.initialLinuxContentLimit()
+                val result = CompositorNative.nativeStart(
+                    config.toJson(initialLimit.first, initialLimit.second), listener,
+                )
                 val ok = result?.contains("\"ok\":true") == true
                 if (ok) {
                     _state.value = CompositorState.Running
@@ -387,7 +390,7 @@ class CompositorHost(
     }
 
     /** Acquired on IO before the caller can suspend; a positive token must be finished. */
-    fun beginSessionStop(): Long {
+    fun beginSessionStop(discardWindows: Boolean = false): Long {
         check(Looper.myLooper() != Looper.getMainLooper())
         synchronized(lifecycleAdmission) {
             if (sessionStopActive || _state.value == CompositorState.Starting) return 0
@@ -395,7 +398,7 @@ class CompositorHost(
         }
         var token = 0L
         try {
-            token = CompositorNative.nativeBeginSessionStop()
+            token = CompositorNative.nativeBeginSessionStop(discardWindows)
             if (token > 0) synchronized(lifecycleAdmission) { sessionStopToken = token }
             return token
         } finally {
@@ -705,7 +708,7 @@ data class CompositorStartConfig(
     /** Frame-callback pacing for Visible windows in ms (Focused = 16). */
     val visiblePaceMs: Long = 16,
 ) {
-    fun toJson(): String {
+    fun toJson(initialWindowMaxWidth: Int = 0, initialWindowMaxHeight: Int = 0): String {
         val sb = StringBuilder()
         sb.append("{\"socketDir\":").append(jsonString(socketDir))
         sb.append(",\"xkbConfigRoot\":").append(
@@ -717,6 +720,8 @@ data class CompositorStartConfig(
         sb.append(",\"readbackEnabled\":").append(readbackEnabled)
         sb.append(",\"windowWidth\":").append(windowWidth)
         sb.append(",\"windowHeight\":").append(windowHeight)
+        sb.append(",\"initialWindowMaxWidth\":").append(initialWindowMaxWidth)
+        sb.append(",\"initialWindowMaxHeight\":").append(initialWindowMaxHeight)
         sb.append(",\"closeProcessGraceMs\":").append(closeProcessGraceMs)
         sb.append(",\"rendererDrainTimeoutMs\":").append(rendererDrainTimeoutMs)
         sb.append("}")

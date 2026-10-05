@@ -21,3 +21,5 @@
   渲染/维护耗时；迟到跳周期而非连续补发。实际协议队列、visibility 与 flush 由 wayland-core 持有。
   timer 遇到空队列不消耗窗口额度；稍晚的 commit 仍可使用当前 tick，但同一 tick 不可重用。
 - 测试：host 可运行（纯 Rust）；转换表、乱序、双 close、remap、失败回收全在 `#[cfg(test)]`。
+
+- UiScale集中定义100/125/150%比例及逻辑/物理逆变换；普通应用首窗限幅消费Host传入的内容像素预算，不硬编码Android密度、launcher尺寸或透明frame。首窗建议遵守client min/max及固定窗口，不是永久resize边界；保持自然比例至约束允许的范围。该模块不读proc环境、不依赖Android或执行resize；元数据读取和设备消费在wayland-core。
