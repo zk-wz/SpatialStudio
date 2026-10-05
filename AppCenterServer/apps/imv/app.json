@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "imv",
+  "packageName": "imv",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "imv",
+      "desktopId": "imv.desktop",
+      "packageName": "imv",
+      "launchProfileId": "imv-wayland-v1",
+      "name": "imv 图片查看器",
+      "categories": [
+        "Graphics",
+        "Viewer"
+      ],
+      "homepage": "https://sr.ht/~exec64/imv/",
+      "license": "MIT",
+      "notice": "",
+      "iconResource": "store_image"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "imv",
+      "desktopId": "imv.desktop",
+      "packageName": "imv",
+      "name": "imv",
+      "comment": "Wayland 图片查看器",
+      "icon": "imv",
+      "categories": [
+        "Graphics",
+        "Viewer"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/imv"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "imv",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "imv"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "imv",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "imv"
+    ]
+  },
+  "adaptation": "仅鼠标滚轮缩放按0.05倍率以浮点计算；键盘/拖动/公共Host输入不修改",
+  "extraPackages": []
+}

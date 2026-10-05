@@ -1,0 +1,21 @@
+--- a/src/imv.c
++++ b/src/imv.c
+@@ -1,6 +1,7 @@
+ #include "imv.h"
+ 
+ #include <assert.h>
++#include <math.h>
+ #include <fcntl.h>
+ #include <ctype.h>
+ #include <errno.h>
+@@ -469,8 +470,8 @@
+       {
+         double x, y;
+         imv_window_get_mouse_position(imv->window, &x, &y);
+-        imv_viewport_zoom(imv->view, imv->current_image, IMV_ZOOM_MOUSE,
+-            x, y, -e->data.mouse_scroll.dy);
++        imv_viewport_scale_by(imv->view, imv->current_image, IMV_ZOOM_MOUSE,
++            x, y, pow(1.04, -e->data.mouse_scroll.dy * 0.05));
+       }
+       break;
+     case IMV_EVENT_GESTURE_PINCH:
