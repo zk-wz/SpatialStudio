@@ -330,6 +330,7 @@ pub fn run(
         last_pointer: (0.0, 0.0),
         pointer_trace_pending: false,
         close_tickets: HashMap::new(),
+        force_stops: Vec::new(),
         window_to_client: HashMap::new(),
         last_ime_enabled: false,
         last_ime_window: None,
@@ -365,7 +366,10 @@ pub fn run(
                     continue; // drop the stream
                 }
                 let pid = peer_cred(&stream).map(|(pid, _)| pid);
-                let client_state = Arc::new(ClientState::with_pid(pid));
+                let process =
+                    crate::peer_process::PeerProcess::from_socket(&stream, pid).map(Arc::new);
+                info!(name: "client_process_identity", pid, pidfd = process.is_some());
+                let client_state = Arc::new(ClientState::with_pid(pid, process));
                 match state.dh.insert_client(stream, client_state) {
                     Ok(_client) => {}
                     Err(e) => warn!(name: "client_insert_failed", detail = format!("{e}")),
@@ -469,6 +473,9 @@ pub fn run(
                 let _ = reply.try_send(state.xdg_state.toplevel_surfaces().len());
             }
             ControlMsg::CloseWindow { window_id } => state.handle_close_window(window_id),
+            ControlMsg::ForceStopApplication { window_id } => {
+                state.force_stop_application(window_id)
+            }
             ControlMsg::SetLaunchId {
                 window_id,
                 launch_id,

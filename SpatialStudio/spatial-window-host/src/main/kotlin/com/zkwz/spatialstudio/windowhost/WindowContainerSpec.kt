@@ -227,6 +227,7 @@ fun expectedPx(widthDp: Int, heightDp: Int, density: Float): IntSize =
 
 /** Bundle keys passed through the framework's `pico_os_extra_data_bundle` extra. */
 const val BUNDLE_KEY_WINDOW_ID = "window_id"
+const val BUNDLE_KEY_WINDOW_GENERATION = "window_generation"
 const val BUNDLE_KEY_PARENT_ID = "parent_id"
 const val BUNDLE_KEY_WINDOW_WIDTH = "window_width"
 const val BUNDLE_KEY_WINDOW_HEIGHT = "window_height"

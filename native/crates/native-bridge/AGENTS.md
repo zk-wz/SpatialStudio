@@ -15,7 +15,9 @@
 - `nativeDragEvent` 是独立 v1 控制接口，校验版本、token/目标长度、动作及有限坐标。
   started/ended/icon upcall 使用局部 JNI frame；图标最多 512×512 RGBA，不保存像素或文件正文。
 
-- `nativeRequestApplicationClose` 只透传稳定 WindowId 到独立控制消息；不能复用 `nativeCloseWindow` 的容器已关闭/超时升级语义。
+- `nativeRequestApplicationClose` 只透传稳定 WindowId 到独立控制消息；不能复用 `nativeCloseWindow` 的终态确认语义。
+- `nativeForceStopApplication` 独立传递明确实例强退；不能发正常保存请求，所有权/进程身份
+  与真实退出判断属于 wayland-core，JNI 不解析应用名或猜 PID。
 
 - nativeCountToplevels 是 IO 专用的有界请求/回复：等待最多 500 ms，等待期间释放全局 compositor 锁；锁忙、超时、断线或生命周期 generation 变化均返回 -1（未知）。只有明确无 compositor 或回复零才为空；禁止让主线程等待此查询。
 

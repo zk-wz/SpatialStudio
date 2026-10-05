@@ -148,20 +148,15 @@ class Gate:
     def close(self, window_id: str, *, expect_escalation: bool = False) -> bool:
         self.native.reset()
         self.kotlin.reset()
-        self.service("CLOSE_WINDOW", f"--es window_id {window_id}")
+        self.service("FORCE_STOP_APPLICATION" if expect_escalation else "REQUEST_APPLICATION_CLOSE", f"--es window_id {window_id}")
         timeout = 15 if expect_escalation else 10
         delta = self.wait_delta(self.native, r'"event":"toplevel_closed"', timeout) or ""
         closed = window_id in delta and "toplevel_closed" in delta
         if expect_escalation:
-            delta = self.wait_delta(
-                self.native,
-                r'"event":"close_escalated".*"stage":"term_sent"',
-                12,
-            ) or delta
-            escalated = (
-                "client_disconnect" in delta and '"stage":"term_sent"' in delta
-            )
-            self.report.item("关闭升级 client_disconnect→term_sent", escalated)
+            delta = self.wait_delta(self.native, r'"event":"force_process_exited"', 12) or delta
+            escalated = ("client_disconnect" in delta and "force_process_signal" in delta
+                and "force_process_exited" in delta and "normal_close_requested" not in delta)
+            self.report.item("强制退出无保存请求且进程退出已确认", escalated)
         else:
             ticket = self.wait_delta(self.native, r'"event":"close_ticket_closed"', 10)
             self.report.item("正常关闭无升级", bool(ticket) and "close_escalated" not in ticket)

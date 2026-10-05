@@ -32,6 +32,10 @@ pub enum ControlMsg {
     RequestApplicationClose {
         window_id: WindowId,
     },
+    /// Explicit client/instance stop with no save request.
+    ForceStopApplication {
+        window_id: WindowId,
+    },
     /// Read all live protocol toplevel roles, including those not yet mapped/published.
     CountToplevels {
         reply: std::sync::mpsc::SyncSender<usize>,

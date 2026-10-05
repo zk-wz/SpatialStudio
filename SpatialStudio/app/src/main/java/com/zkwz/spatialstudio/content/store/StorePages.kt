@@ -235,30 +235,44 @@ fun RunningPage(
     installed: List<StoreItemSnapshot>,
 ) {
     val active = remember(windows, installed) { runningWindowItems(windows, installed) }
+    var forceConfirmation by remember { mutableStateOf<com.zkwz.spatialstudio.runtime.api.WindowId?>(null) }
     if (active.isEmpty()) {
         Text("没有运行中的窗口", fontSize = 16.sp, color = StoreCaption)
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
         items(active, key = { it.windowId.raw }) { item ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                    Text(item.description, fontSize = 14.sp, color = StoreCaption)
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text(item.description, fontSize = 14.sp, color = StoreCaption)
+                    }
+                    Button(onClick = { graph.windowHost.restoreWindow(item.windowId) }) { Text("显示窗口") }
+                    Button(
+                        enabled = item.canClose,
+                        onClick = {
+                            runCatching {
+                                if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX)
+                                    graph.compositorHost.requestApplicationClose(item.windowId)
+                                else graph.windowHost.closeWindow(item.windowId)
+                            }
+                        },
+                    ) { Text(if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX) "请求关闭" else "关闭") }
+                    if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX) {
+                        Button(onClick = { forceConfirmation = item.windowId }) { Text("强制退出") }
+                    }
                 }
-                Button(
-                    enabled = item.canClose,
-                    onClick = {
-                        runCatching {
-                            if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX)
-                                graph.compositorHost.requestApplicationClose(item.windowId)
-                            else graph.windowHost.closeWindow(item.windowId)
-                        }
-                    },
-                ) { Text(if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX) "请求关闭" else "关闭") }
+                if (forceConfirmation == item.windowId) {
+                    Text("整个实例及其其它窗口将退出，未保存内容会丢失", fontSize = 14.sp)
+                    Row {
+                        Button(onClick = {
+                            forceConfirmation = null
+                            graph.compositorHost.forceStopApplication(item.windowId)
+                        }) { Text("确认强制退出") }
+                        Button(onClick = { forceConfirmation = null }) { Text("取消") }
+                    }
+                }
             }
         }
     }

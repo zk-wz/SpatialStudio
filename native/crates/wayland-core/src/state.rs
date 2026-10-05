@@ -96,14 +96,19 @@ fn constrain_configure_size(
 pub struct ClientState {
     pub(crate) compositor_state: CompositorClientState,
     pub(crate) pid: Option<u32>,
+    pub(crate) process: Option<Arc<crate::peer_process::PeerProcess>>,
     pub(crate) limiter: parking_lot::Mutex<CommitRateLimiter>,
 }
 
 impl ClientState {
-    pub(crate) fn with_pid(pid: Option<u32>) -> Self {
+    pub(crate) fn with_pid(
+        pid: Option<u32>,
+        process: Option<Arc<crate::peer_process::PeerProcess>>,
+    ) -> Self {
         ClientState {
             compositor_state: CompositorClientState::default(),
             pid,
+            process,
             limiter: parking_lot::Mutex::new(CommitRateLimiter::new()),
         }
     }
@@ -142,6 +147,13 @@ pub(crate) struct EmbeddedMove {
     pub(crate) root_id: WindowId,
     pub(crate) start_pointer: Point<f64, Logical>,
     pub(crate) start_location: Point<i32, Logical>,
+}
+
+pub(crate) struct PendingForceStop {
+    process: Arc<crate::peer_process::PeerProcess>,
+    window_id: WindowId,
+    requested_at: Instant,
+    kill_sent: bool,
 }
 
 pub struct CoreState {
@@ -243,6 +255,7 @@ pub struct CoreState {
     pub(crate) pointer_trace_pending: bool,
     /// Open close tickets (survive model removal until fully converged).
     pub(crate) close_tickets: HashMap<WindowId, CloseTicket>,
+    pub(crate) force_stops: Vec<PendingForceStop>,
     /// window -> wayland client id (session-local association; filled at
     /// toplevel creation, never persisted)
     pub(crate) window_to_client: HashMap<WindowId, ClientId>,
@@ -1657,13 +1670,80 @@ impl CoreState {
         }
     }
 
-    /// Host closed the container. The model enters Closing{by:Host} and a
-    /// CloseTicket is opened: xdg close + client grace, then disconnect the
-    /// wayland client, then the supervisor TERM/KILLs the launch. The ticket
-    /// survives model removal, so a container that died first cannot orphan
-    /// the client. Idempotent: repeated close requests reuse the ticket.
+    /// Explicit instance stop. Never emit xdg close; save interaction is impossible here.
+    pub(crate) fn force_stop_application(&mut self, window_id: WindowId) {
+        let Some(client_id) = self.window_to_client.get(&window_id).cloned() else {
+            return;
+        };
+        let process = self
+            .toplevels
+            .get(&window_id)
+            .and_then(|t| t.wl_surface().client())
+            .and_then(|c| c.get_data::<ClientState>().and_then(|d| d.process.clone()));
+        let launch_id = self
+            .models
+            .get(&window_id)
+            .and_then(|m| m.launch_id.clone());
+        if let Some(process) = process {
+            if !self
+                .force_stops
+                .iter()
+                .any(|p| Arc::ptr_eq(&p.process, &process))
+            {
+                let result = process.signal(libc::SIGTERM);
+                info!(name: "force_process_signal", window_id = window_id.0, signal = "TERM", ok = result.is_ok());
+                self.force_stops.push(PendingForceStop {
+                    process,
+                    window_id: window_id.clone(),
+                    requested_at: Instant::now(),
+                    kill_sent: false,
+                });
+            }
+        } else if let Some(launch_id) = launch_id.clone() {
+            // Only the supervisor's registered identity is an acceptable fallback.
+            self.callbacks.on_close_escalated(
+                window_id.0.clone(),
+                Some(launch_id),
+                "term_sent".to_string(),
+            );
+        } else {
+            warn!(name: "force_process_identity_unavailable", window_id = window_id.0);
+        }
+        info!(name: "close_escalated", window_id = window_id.0, launch_id, stage = "client_disconnect", force = true);
+        self.dh
+            .backend_handle()
+            .kill_client(client_id, DisconnectReason::ConnectionClosed);
+    }
+
+    fn sweep_force_stops(&mut self) {
+        self.force_stops.retain_mut(|pending| {
+            if pending.process.exited() {
+                info!(name: "force_process_exited", window_id = pending.window_id.0,
+                    elapsed_ms = pending.requested_at.elapsed().as_millis());
+                return false;
+            }
+            if !pending.kill_sent && pending.requested_at.elapsed() >= Duration::from_millis(2000) {
+                let result = pending.process.signal(libc::SIGKILL);
+                pending.kill_sent = true;
+                info!(name: "force_process_signal", window_id = pending.window_id.0, signal = "KILL", ok = result.is_ok());
+            }
+            true
+        });
+    }
+
+    /// Terminal container acknowledgement. Unexpected loss is recovered by Host;
+    /// unrecoverable/explicit teardown forces the instance without a save request.
+    /// Guest acknowledgements only finish the existing drain ticket.
     pub(crate) fn handle_close_window(&mut self, window_id: WindowId) {
         if self.close_tickets.contains_key(&window_id) {
+            let event = self
+                .models
+                .get_mut(&window_id)
+                .filter(|m| !m.surface_ready())
+                .and_then(|m| m.on_container_close_completed());
+            if let Some(WindowEvent::Closed { by }) = event {
+                self.finish_closed(&window_id, by);
+            }
             return;
         }
         if is_late_terminal_host_close(
@@ -1683,13 +1763,14 @@ impl CoreState {
             );
             return;
         }
+        self.force_stop_application(window_id.clone());
         let client_id = self.window_to_client.get(&window_id).cloned();
         let launch_id = self
             .models
             .get(&window_id)
             .and_then(|m| m.launch_id.clone());
         let now = Instant::now();
-        let grace_ms = self.config.close_client_grace_ms;
+        let grace_ms = 0;
         let mut complete_now = false;
         if let Some(model) = self.models.get_mut(&window_id) {
             let _ = model.close(CloseInitiator::Host);
@@ -1714,17 +1795,6 @@ impl CoreState {
             now,
             Some(grace_ms),
         );
-        // grace 0 = forced close: no xdg close request, disconnect on the
-        // first tick
-        if grace_ms > 0 {
-            if let Some(toplevel) = self.toplevels.get(&window_id) {
-                toplevel.send_close();
-                // flush immediately: the client must see the close without
-                // waiting for the next pacing tick
-                let _ = self.dh.flush_clients();
-                info!(name: "xdg_close_sent", window_id = window_id.0);
-            }
-        }
         info!(
             name: "close_requested",
             window_id = window_id.0,
@@ -1753,6 +1823,7 @@ impl CoreState {
     /// the escalation ladder, applies disconnect/TERM actions and forgets
     /// completed tickets. Runs on the pacing timer.
     fn sweep_close_tickets(&mut self) {
+        self.sweep_force_stops();
         let now = Instant::now();
         let process_grace = Duration::from_millis(self.config.close_process_grace_ms);
         let drain_timeout = Duration::from_millis(self.config.renderer_drain_timeout_ms);
@@ -2050,7 +2121,7 @@ impl CoreState {
                 }
                 self.cascade_close_children(&child);
             } else {
-                self.handle_close_window(child);
+                self.request_application_close(child);
             }
         }
         let _ = self.dh.flush_clients();

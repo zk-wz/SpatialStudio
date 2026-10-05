@@ -13,6 +13,7 @@ import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.pkgman.PkgResult
 import com.zkwz.spatialstudio.platform.SpatialApplication
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.windowhost.loseLinuxContainerForProbe
 import com.zkwz.spatialstudio.windowhost.DebugLinuxWindowCapture
 import kotlinx.coroutines.launch
 
@@ -33,6 +34,8 @@ class RuntimeProbeService : Service() {
         const val ACTION_CAPTURE_WINDOW = "com.zkwz.spatialstudio.action.service.CAPTURE_WINDOW"
         const val ACTION_COMPOSITOR_START = "com.zkwz.spatialstudio.action.service.COMPOSITOR_START"
         const val ACTION_REQUEST_APPLICATION_CLOSE = "com.zkwz.spatialstudio.action.service.REQUEST_APPLICATION_CLOSE"
+        const val ACTION_LOSE_WINDOW_CONTAINER = "com.zkwz.spatialstudio.action.service.LOSE_WINDOW_CONTAINER"
+        const val ACTION_FORCE_STOP_APPLICATION = "com.zkwz.spatialstudio.action.service.FORCE_STOP_APPLICATION"
         const val ACTION_CLOSE_WINDOW = "com.zkwz.spatialstudio.action.service.CLOSE_WINDOW"
         const val ACTION_READBACK = "com.zkwz.spatialstudio.action.service.READBACK"
         const val ACTION_SET_MAX_WINDOWS = "com.zkwz.spatialstudio.action.service.SET_MAX_WINDOWS"
@@ -215,6 +218,16 @@ class RuntimeProbeService : Service() {
                     ?.let(graph.compositorHost::requestApplicationClose)
             }
 
+            ACTION_LOSE_WINDOW_CONTAINER -> postToMain(startId) {
+                RuntimeProbeMediaInput.windowId(intent.getStringExtra("window_id"), fallback = null)
+                    ?.let(graph.windowHost::loseLinuxContainerForProbe)
+            }
+
+            ACTION_FORCE_STOP_APPLICATION -> postToMain(startId) {
+                RuntimeProbeMediaInput.windowId(intent.getStringExtra("window_id"), fallback = null)
+                    ?.let(graph.compositorHost::forceStopApplication)
+            }
+
             ACTION_CLOSE_WINDOW -> postToMain(startId) {
                 RuntimeProbeMediaInput.windowId(
                     intent.getStringExtra("window_id"),
@@ -248,6 +261,9 @@ class RuntimeProbeService : Service() {
                         1 -> onPointerButton(id, button, true, now)
                         2 -> onPointerButton(id, button, false, now)
                         3 -> onPointerAxis(id, y, x, com.zkwz.spatialstudio.windowhost.PointerAxisSource.WHEEL, now)
+                        4 -> intent.getIntExtra("scan_code", 0).takeIf { it in 1..255 }?.let {
+                            onKey(id, it, intent.getBooleanExtra("pressed", false), now)
+                        }
                     }
                     if (kind in 0..3) onPointerFrame(id, now)
                 }

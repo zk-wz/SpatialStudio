@@ -30,6 +30,12 @@ interface LinuxSurfaceSink {
     /** PICO container close observed (user button or host API). */
     fun onWindowContainerClosed(windowId: WindowId)
 
+    /** User close intent, keeping the guest model and any save dialog alive. */
+    fun requestApplicationClose(windowId: WindowId) {}
+
+    /** Explicit instance termination; must not send a normal close/save request. */
+    fun forceStopApplication(windowId: WindowId) {}
+
     /** Absolute pointer motion in the current window's logical coordinates. */
     fun onPointerMotion(windowId: WindowId, x: Float, y: Float, timeMs: Long)
 

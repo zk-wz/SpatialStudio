@@ -17,6 +17,7 @@ mod dnd;
 mod handlers;
 mod input;
 mod metadata_updates;
+mod peer_process;
 mod run;
 mod state;
 mod stop_barrier;

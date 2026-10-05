@@ -46,12 +46,12 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   对应的 historical eventTime 成对使用。
 - Android/PICO Back 在 Linux 内容窗口按打开时冻结的能力策略路由：`history-alt-left`
   注入 guest Alt+Left，`history-browser-back` 注入标准 Linux Browser Back 键，并同时
-  消费 Swan 对同一实体输入随后触发的平台 Back 回调；`pico-system` 才交回 Android/PICO。
+  消费 Swan 对同一实体输入随后触发的平台 Back 回调；`pico-system` 请求正常 guest 关闭，不直接 finish。
   只覆盖 `dispatchKeyEvent` 不足以阻止平台回调销毁
   WindowContainer；两段投递只能按 Android uptime 的同次输入窗口关联，不能重复注入。
   Wayland 没有 handled 回执，禁止用超时或画面变化判断，也禁止按 appId 在 Host 特判。
   声明 guest 能力时，鼠标
-  Back/Forward 分别转为 evdev `BTN_SIDE/BTN_EXTRA`；未声明的 Back 走 PICO 回退，
+  Back/Forward 分别转为 evdev `BTN_SIDE/BTN_EXTRA`；未声明的 Back 请求正常关闭，
   Forward 仍直通。未知按钮不得回退成左键。
 - PICO 数字 containerId 不得持久化；业务 ID 只用 `WindowId`。
 - 空间状态变化的 DEBUG `window_visibility` 记录原始 focused/onstage/sighted、派生 tier、
@@ -72,9 +72,13 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   不得按 `32dp - frame` 推导成接近系统外框的大圆角；不得重新引入 GTK CSD 阴影充当 frame。
 - internal API 调用需文件级 `@Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")`。
 - 包 `com.zkwz.spatialstudio.windowhost`；错误码段 1001-1005。
-- **onDestroy 顺序事实（真机）**：`super.onDestroy()` 内部先触发 SurfaceView.surfaceDestroyed；
-  容器关闭通知（`registry.onContainerClosed` → sink.onWindowContainerClosed）必须先于
-  super 调用，否则合成器收到 SurfaceGone 早于 CloseWindow、状态机无法收敛。
+- Linux 非配置重建的 onDestroy 先通知旧 SurfaceGone，再按 generation 处理容器丢失；
+  旧 Activity 的迟到 Surface/输入/IME 回调不得触碰新端点。guest 已结束的 CLOSING 只确认
+  终态；其它销毁保留 Linux 模型、父子关系与稳定 WindowId，发正常 close，700ms 后至多
+  新建一次容器。普通应用若已退出则不重建；保存提示继续承载在新容器中。
+- 新容器未产生 Surface 不设强退期限（头显休眠/后台可以延迟显示）。创建失败或恢复端点
+  再次销毁保留文档与记录，不自动循环；用户“显示窗口”才允许新 generation 重试。
+  SDK closeWindow 是终态拆除入口，不能拿来表达正常应用关闭意图。
 - `LinuxSurfaceSink` 是 compositor-host 实现的接口；本模块不实现它。
 - `LinuxGuestDrag` 将标准 Wayland 拖放承接为 Android 全局拖放；只携带私有 MIME 的会话 token，
   不把 guest URI/文件正文交给系统。源/目标均按稳定 WindowId 路由，坐标减透明 frame 后复用
@@ -101,7 +105,7 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   丢弃 release（press/release 可能跨 PICO WindowContainer 到达）。
 
 ## 测试
-JVM 单测只覆盖纯逻辑（spec→px、registry、tag、bundle 键、窗口约束归一化）；需要验证容器/Activity
+JVM 单测覆盖纯逻辑（spec→px、registry/generation/显式恢复/终态竞态、tag、bundle 键、窗口约束归一化）；需要验证容器/Activity
 改动时显式运行 `scripts/smoke-device-linux.sh --full`（density=2.0、
 960×540dp→1920×1080px 事实基线）。
 媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判、动态 hash 与外缘/四角 alpha；

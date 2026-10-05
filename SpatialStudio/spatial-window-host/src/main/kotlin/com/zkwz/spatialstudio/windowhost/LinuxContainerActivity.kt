@@ -37,6 +37,7 @@ private fun surfaceSink(activity: ComponentActivity): LinuxSurfaceSink? =
 class LinuxContainerActivity : ComponentActivity() {
 
     private var windowId: WindowId? = null
+    private var windowGeneration = 0
     private var containerStateObserver: Any? = null
     private var observable: com.pico.spatial.core.container.SpatialContainerStateObservable? = null
     private var spatialFocused: Boolean? = null
@@ -69,6 +70,11 @@ class LinuxContainerActivity : ComponentActivity() {
             return
         }
         val id = WindowId(windowIdRaw)
+        windowGeneration = bundle?.getInt(BUNDLE_KEY_WINDOW_GENERATION, 0) ?: 0
+        if (!windowHost(this).ownsLinuxEndpoint(id, windowGeneration)) {
+            finish()
+            return
+        }
         val transparentEdgePx = bundle?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0)
             ?.coerceAtLeast(0) ?: 0
         val contentCornerRadiusPx = bundle?.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0)
@@ -85,7 +91,7 @@ class LinuxContainerActivity : ComponentActivity() {
         // Consuming only dispatchKeyEvent therefore cannot keep a guest-owned
         // WindowContainer alive. Own both paths and correlate the duplicate.
         onBackPressedDispatcher.addCallback(this, platformBackCallback)
-        windowHost(this).registry.onContainerOpened(id)
+        windowHost(this).registry.onContainerOpened(id, windowGeneration)
         bindWindowLabel(windowHost(this).registry, id)
         picoWindowSizing = PicoWindowSizing(
             this,
@@ -101,14 +107,14 @@ class LinuxContainerActivity : ComponentActivity() {
                 )
                 when (event) {
                     Lifecycle.Event.ON_RESUME -> {
-                        surfaceSink(this)?.onFocus(id, true)
+                        sink()?.onFocus(id, true)
                         recomputeVisibility(id)
                         offerAndroidClipboard()
                     }
                     Lifecycle.Event.ON_PAUSE -> {
                         releasePressedInput(id)
-                        surfaceSink(this)?.onFocus(id, false)
-                        surfaceSink(this)?.onVisibility(id, 0)
+                        sink()?.onFocus(id, false)
+                        sink()?.onVisibility(id, 0)
                         imeView?.hideIme()
                     }
                     else -> Unit
@@ -160,6 +166,7 @@ class LinuxContainerActivity : ComponentActivity() {
             holder.setFormat(PixelFormat.TRANSLUCENT)
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
+                    if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration)) return
                     val frame = holder.surfaceFrame
                     val width = frame.width().coerceAtLeast(1)
                     val height = frame.height().coerceAtLeast(1)
@@ -170,6 +177,7 @@ class LinuxContainerActivity : ComponentActivity() {
                         windowId = id.raw,
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
+                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, width, height)
                     holder.surface?.let {
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(
                             id,
@@ -182,6 +190,7 @@ class LinuxContainerActivity : ComponentActivity() {
                 }
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                    if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration)) return
                     StructuredLog.event(
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CHANGED,
                         windowId = id.raw,
@@ -200,7 +209,8 @@ class LinuxContainerActivity : ComponentActivity() {
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_DESTROYED,
                         windowId = id.raw,
                     )
-                    surfaceSink(this@LinuxContainerActivity)?.onSurfaceGone(id)
+                    if (windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration))
+                        surfaceSink(this@LinuxContainerActivity)?.onSurfaceGone(id)
                 }
             })
         }
@@ -217,7 +227,7 @@ class LinuxContainerActivity : ComponentActivity() {
             }
         }, id.raw)
         imeView = ime
-        surfaceSink(this)?.attachIme(id, ime)
+        sink()?.attachIme(id, ime)
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
@@ -250,6 +260,7 @@ class LinuxContainerActivity : ComponentActivity() {
      * Sighted stays Visible; the compositor also paces Visible at 16 ms.
      */
     private fun recomputeVisibility(id: WindowId) {
+        if (!windowHost(this).ownsLinuxEndpoint(id, windowGeneration)) return
         val state = try {
             val s = observable?.currentState
             if (s == null) null else SpatialFocusState(
@@ -286,9 +297,9 @@ class LinuxContainerActivity : ComponentActivity() {
         if (focused != null && focused != spatialFocused) {
             spatialFocused = focused
             if (!focused) releasePressedInput(id)
-            surfaceSink(this)?.onFocus(id, focused)
+            sink()?.onFocus(id, focused)
         }
-        surfaceSink(this)?.onVisibility(id, state?.visibility ?: 1)
+        sink()?.onVisibility(id, state?.visibility ?: 1)
     }
 
     /** Android 16: only read the clipboard while focused. Origin token skips loops. */
@@ -301,7 +312,7 @@ class LinuxContainerActivity : ComponentActivity() {
             if (desc.extras?.getBoolean(ClipboardBridge.ORIGIN_EXTRA, false) == true) return
             val text = clip.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString() ?: return
             if (text.isEmpty()) return
-            surfaceSink(this)?.clipboardSet(text)
+            sink()?.clipboardSet(text)
             StructuredLog.event(
                 LogLevel.INFO, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
                 fields = mapOf(
@@ -336,15 +347,17 @@ class LinuxContainerActivity : ComponentActivity() {
         )
         if (hasFocus) {
             picoWindowSizing?.onContainerInteractive()
-            surfaceSink(this)?.onFocus(id, true)
+            sink()?.onFocus(id, true)
             offerAndroidClipboard()
         } else {
             releasePressedInput(id)
-            surfaceSink(this)?.onFocus(id, false)
+            sink()?.onFocus(id, false)
         }
     }
 
-    private fun sink(): LinuxSurfaceSink? = surfaceSink(this)
+    private fun sink(): LinuxSurfaceSink? = windowId
+        ?.takeIf { windowHost(this).ownsLinuxEndpoint(it, windowGeneration) }
+        ?.let { surfaceSink(this) }
 
     private fun bufferXY(ev: MotionEvent, historyIndex: Int = -1): Pair<Float, Float> {
         val loc = IntArray(2)
@@ -635,10 +648,7 @@ class LinuxContainerActivity : ComponentActivity() {
                 claimedBackDownTime = null
                 if (backPolicy == LinuxBackPolicy.PICO_SYSTEM) {
                     logBackNavigation("key", "pico-system")
-                    // Close this Linux container explicitly. Re-entering the
-                    // Activity dispatcher lets one Swan input walk down the whole
-                    // spatial Activity stack as focus changes.
-                    finish()
+                    windowId?.let { sink()?.requestApplicationClose(it) }
                 }
             }
             // Consume down, repeat and up: one physical Back must never also
@@ -703,7 +713,7 @@ class LinuxContainerActivity : ComponentActivity() {
         }
 
         logBackNavigation("platform", "pico-system")
-        finish()
+        windowId?.let { sink()?.requestApplicationClose(it) }
     }
 
     private fun logBackNavigation(source: String, route: String) {
@@ -822,14 +832,18 @@ class LinuxContainerActivity : ComponentActivity() {
             windowId?.let { windowHost(this).unregisterLinuxDragEndpoint(it, endpoint) }
         }
         guestDragEndpoint = null
-        // notify the close BEFORE super: SurfaceView.surfaceDestroyed fires
-        // inside super.onDestroy(), and the compositor needs the CloseWindow
-        // message before the SurfaceGone one to converge its state machine
-        windowId?.let { id -> imeView?.let { surfaceSink(this)?.detachIme(id, it) } }
+        // Detach the old Surface before advancing generation; old callbacks must
+        // never detach or close the endpoint that replaces this Activity.
+        windowId?.let { id -> imeView?.let { sink()?.detachIme(id, it) } }
         windowId?.let { id ->
             if (::surfaceView.isInitialized) windowHost(this).unregisterLinuxSurface(id, surfaceView)
         }
-        if (!isChangingConfigurations) windowId?.let { windowHost(this).registry.onContainerClosed(it) }
+        if (!isChangingConfigurations) windowId?.let { id ->
+            if (windowHost(this).ownsLinuxEndpoint(id, windowGeneration)) {
+                sink()?.onSurfaceGone(id)
+                windowHost(this).onLinuxContainerDestroyed(id, windowGeneration)
+            }
+        }
         val obs = observable
         val observer =
             containerStateObserver as? com.pico.spatial.core.container.SpatialContainerStateObserver

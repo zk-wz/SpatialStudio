@@ -99,6 +99,17 @@ Surface。实际 L1 GPU copy 不能写零拷贝，软件 renderer 不能静默�
 稳定 appId/desktopId/launchId/processId/windowId 分开；不以日志、裸指针、PID 猜父子关系。
 生命周期与操作处理异步、重复、乱序、generation 失效；正常关闭允许保存/取消，强制停止
 和卸载是不同事务。不把 Android 强停描述为可保证不损坏正在写入的 guest。
+正常关闭保留父窗口、呈现与输入直到guest自行销毁，不给保存交互设置强制退出倒计时。
+系统X在目标OS6.2绕过finish/Back，onDestroy不能否决；保留guest/父模型/稳定WindowId，
+700ms后一次新容器重新承载。generation隔离旧回调，普通应用已退出则不重开。休眠/后台
+缺少Surface不能触发强退；恢复创建失败保留文档，用户可显示重试或明确强退。显式强退
+用受信任Wayland socket的pidfd确认进程退出，不发保存请求，
+作用范围按实际client/进程所有权确定，禁止用单窗口关闭静默终止共享Office文档。
+
+空间窗口显示名属于展示元数据：app-catalog提供本地desktop命名（含NoDisplay），
+runtime-supervisor提供直接启动名称，Wayland提供自身app_id/title/peer；app组合层解析，
+spatial-window-host统一绑定独立Task名称并供运行列表消费。用户自装应用无需进入供给白名单；
+没有目录身份时回退自身标题/程序名。名称不得转为parent、关闭所有权或输入能力。
 
 ## 5. 包管理与启动方案
 

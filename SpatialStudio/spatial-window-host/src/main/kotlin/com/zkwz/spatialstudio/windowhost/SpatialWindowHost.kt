@@ -4,6 +4,8 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.SurfaceView
 import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
@@ -32,6 +34,9 @@ class SpatialWindowHost(
     private val mediaControls = java.util.concurrent.ConcurrentHashMap<WindowId, MediaWindowEndpoint>()
     private val linuxSurfaces = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<SurfaceView>>()
     private val linuxDragEndpoints = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<LinuxDragEndpoint>>()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val linuxSizing = mutableMapOf<WindowId, LinuxWindowSizing>()
+    private val recoveryNotLaunched = mutableSetOf<WindowId>()
     @Volatile
     private var spatialDensity = 2.0f
 
@@ -39,6 +44,8 @@ class SpatialWindowHost(
         // host-side container closes (user button / close API / open failure)
         // reach the compositor so the model can enter Closing and converge
         registry.onClosed = { windowId ->
+            linuxSizing.remove(windowId)
+            recoveryNotLaunched.remove(windowId)
             (context.applicationContext as? SpatialWindowHostProvider)
                 ?.surfaceSink
                 ?.onWindowContainerClosed(windowId)
@@ -56,6 +63,7 @@ class SpatialWindowHost(
         backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
         peerPid: Int = 0,
     ): WindowId {
+        linuxSizing[windowId] = sizing
         val spec = WindowContainerSpecs.LINUX_WINDOW
         val framedSizing = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
         val contentCornerRadiusPx = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
@@ -79,19 +87,7 @@ class SpatialWindowHost(
             errorCode = ErrorCode.CONTAINER_OPEN_FAILED,
         ) {
             try {
-                val bundle = Bundle().apply {
-                    putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
-                    putString(BUNDLE_KEY_PARENT_ID, parentId)
-                    putInt(BUNDLE_KEY_WINDOW_WIDTH, normalizedSizing.width)
-                    putInt(BUNDLE_KEY_WINDOW_HEIGHT, normalizedSizing.height)
-                    putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, normalizedSizing.minWidth)
-                    putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, normalizedSizing.minHeight)
-                    putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, normalizedSizing.maxWidth)
-                    putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, normalizedSizing.maxHeight)
-                    putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, framedSizing.edgePx)
-                    putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, contentCornerRadiusPx)
-                    putString(BUNDLE_KEY_BACK_POLICY, backPolicy.wireValue)
-                }
+                val bundle = linuxBundle(windowId, parentId, sizing, backPolicy, 0)
                 SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
                 registry.onContainerOpened(windowId)
                 StructuredLog.event(
@@ -129,18 +125,104 @@ class SpatialWindowHost(
         }
     }
 
+    private fun linuxBundle(id: WindowId, parent: String, sizing: LinuxWindowSizing,
+        back: LinuxBackPolicy, generation: Int): Bundle {
+        val framed = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
+        val content = framed.content
+        return Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID, id.raw)
+            putInt(BUNDLE_KEY_WINDOW_GENERATION, generation)
+            putString(BUNDLE_KEY_PARENT_ID, parent)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH, content.width)
+            putInt(BUNDLE_KEY_WINDOW_HEIGHT, content.height)
+            putInt(BUNDLE_KEY_WINDOW_MIN_WIDTH, content.minWidth)
+            putInt(BUNDLE_KEY_WINDOW_MIN_HEIGHT, content.minHeight)
+            putInt(BUNDLE_KEY_WINDOW_MAX_WIDTH, content.maxWidth)
+            putInt(BUNDLE_KEY_WINDOW_MAX_HEIGHT, content.maxHeight)
+            putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, framed.edgePx)
+            putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, childWindowFrameConfig.contentCornerRadiusPx(spatialDensity))
+            putString(BUNDLE_KEY_BACK_POLICY, back.wireValue)
+        }
+    }
+
+    internal fun ownsLinuxEndpoint(id: WindowId, generation: Int): Boolean =
+        registry.windows.value[id]?.let { it.generation == generation } == true
+
+    internal fun onLinuxSurfaceReady(id: WindowId, generation: Int, width: Int, height: Int) {
+        if (!ownsLinuxEndpoint(id, generation)) return
+        linuxSizing[id]?.let { linuxSizing[id] = it.copy(width = width, height = height) }
+        if (registry.onRecoveredSurface(id, generation)) {
+            StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_recovered", windowId = id.raw,
+                fields = mapOf("generation" to generation.toString()))
+        }
+    }
+
+    /** A lost Android endpoint is not permission to destroy the Linux window or its parent model. */
+    internal fun onLinuxContainerDestroyed(id: WindowId, generation: Int) {
+        val record = registry.windows.value[id] ?: return
+        if (record.generation != generation) return
+        if (record.state == WindowState.CLOSING) {
+            registry.onContainerClosed(id)
+            return
+        }
+        // A failed endpoint preserves the document; only an explicit restore retries.
+        if (record.recovering) {
+            recoveryNotLaunched.add(id)
+            reportRecoveryFailure(id, generation)
+            return
+        }
+        val next = registry.beginRecovery(id, generation) ?: return
+        recoveryNotLaunched.add(id)
+        StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_lost", windowId = id.raw,
+            fields = mapOf("generation" to generation.toString(), "nextGeneration" to next.generation.toString()))
+        (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink?.requestApplicationClose(id)
+        // Ordinary clients usually destroy their toplevel before this timer, so no window flashes back.
+        mainHandler.postDelayed({
+            val current = registry.windows.value[id]
+            if (current?.generation != next.generation || !current.recovering || current.state == WindowState.CLOSING) return@postDelayed
+            launchRecovery(current)
+        }, 700)
+    }
+
+    private fun launchRecovery(record: WindowRecord): Boolean {
+        val id = record.windowId
+        return try {
+            val sizing = linuxSizing[id] ?: error("missing Linux sizing")
+            recoveryNotLaunched.remove(id)
+            SpatialContainerManager.openWindowContainer(context, record.containerName, record.tag,
+                linuxBundle(id, record.parentId, sizing, record.backPolicy, record.generation))
+            mainHandler.postDelayed({
+                val pending = registry.windows.value[id]
+                if (pending?.generation == record.generation && pending.recovering) {
+                    // Surface creation can wait for headset wake/foreground indefinitely.
+                    // Missing display readiness is never permission to discard a document.
+                    StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "container_recovery_waiting",
+                        windowId = id.raw, fields = mapOf("generation" to record.generation.toString()))
+                }
+            }, 5000)
+            true
+        } catch (_: Exception) {
+            recoveryNotLaunched.add(id)
+            reportRecoveryFailure(id, record.generation)
+            false
+        }
+    }
+
+    private fun reportRecoveryFailure(id: WindowId, generation: Int) {
+        StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "container_recovery_failed", windowId = id.raw,
+            fields = mapOf("generation" to generation.toString()))
+    }
+
     /** Resize an existing Linux container by physical pixels, within its xdg bounds. */
     fun resizeWindow(
         windowId: WindowId,
         width: Int,
         height: Int,
         transientOverflow: Boolean = false,
-    ): Boolean = PicoWindowSizing.requestResize(
-        windowId,
-        width,
-        height,
-        transientOverflow,
-    )
+    ): Boolean {
+        linuxSizing[windowId]?.let { linuxSizing[windowId] = it.copy(width = width, height = height) }
+        return PicoWindowSizing.requestResize(windowId, width, height, transientOverflow)
+    }
 
     internal fun registerLinuxSurface(windowId: WindowId, surfaceView: SurfaceView) {
         linuxSurfaces[windowId] = WeakReference(surfaceView)
@@ -268,7 +350,7 @@ class SpatialWindowHost(
 
     /** Requests PICO to restore an existing tagged container without reopening its guest window. */
     fun restoreWindow(windowId: WindowId): Boolean {
-        val record = registry.windows.value[windowId]
+        var record = registry.windows.value[windowId]
         if (record == null) {
             StructuredLog.event(
                 LogLevel.WARN, Component.WINDOW_HOST, Events.CONTAINER_RESTORE_REQUEST,
@@ -276,6 +358,11 @@ class SpatialWindowHost(
                 fields = mapOf("detail" to "unknown window"),
             )
             return false
+        }
+        if (record.state == WindowState.CLOSING) return false
+        if (record.recovering && windowId in recoveryNotLaunched) {
+            record = registry.beginRecovery(windowId, record.generation, explicitRetry = true) ?: return false
+            return launchRecovery(record)
         }
         return try {
             val restored = SpatialContainerManager.restoreWindowContainer(record.containerName, record.tag)
@@ -314,6 +401,10 @@ class SpatialWindowHost(
             return
         }
         registry.onCloseRequested(windowId)
+        if (recoveryNotLaunched.remove(windowId)) {
+            registry.onContainerClosed(windowId)
+            return
+        }
         StructuredLog.span(
             Component.WINDOW_HOST,
             Events.CONTAINER_CLOSE_REQUEST,

@@ -1,13 +1,14 @@
 //! CloseTicket: close-convergence bookkeeping that outlives the ToplevelModel.
 //!
-//! `xdg_toplevel.close` is a request, not a command: clients may ignore it or
-//! show save dialogs. The ticket tracks the escalation ladder (disconnect the
-//! Wayland client, then TERM/KILL the guest launch via the supervisor) with
-//! wall-clock deadlines, fully independent of model/container teardown, so a
-//! container that dies first cannot orphan the client or leak the buffers.
+//! Normal xdg close requests never create a ticket: clients may keep save
+//! dialogs open indefinitely. Tickets drain resources after guest destruction
+//! or terminal teardown, independently of model/container lifetime. Explicit
+//! process stopping uses the authenticated socket peer's pidfd and its own
+//! pending-stop list, which survives Wayland disconnection and ticket removal.
 //!
 //! Terminology (no "close ack" exists in the protocol):
-//! - `close_requested`: the compositor sent xdg_toplevel.close;
+//! - `normal_close_requested`: xdg close, without a terminal ticket;
+//! - `close_requested`: terminal model/resource convergence;
 //! - `client_converged`: the client destroyed the toplevel/surface or its
 //!   connection died;
 //! - `close_escalated`: a grace deadline passed and a forcing action ran.

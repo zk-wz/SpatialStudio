@@ -3,7 +3,7 @@
 ## 责任
 - `CompositorNative`：JNI facade（类名 `com.zkwz.spatialstudio.compositor.CompositorNative`），
   nativeStart/nativeStop/nativeSurfaceReady/Gone/nativePointer*/nativeKey/nativeFocus/
-  nativeReadback/nativeCloseWindow/nativeSetLaunchId/nativeExtractXkb/
+  nativeReadback/nativeRequestApplicationClose/nativeForceStopApplication/nativeCloseWindow/nativeSetLaunchId/nativeExtractXkb/
   nativeImePreedit/Commit/Delete/nativeClipboardSet。
 - `CompositorHost`：CompositorState 状态机（Stopped/Starting/Running/Failed）、
   LinuxSurfaceSink 实现、upcall 全部 marshaling 回主线程（PICO 容器调用必须在主线程）。
@@ -30,7 +30,7 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
   成功由 Smithay MIME/action 验证报告，文件传输与应用消费另作真机验收。
 - launchId 关联：upcall `onWindowRequest(windowId, appId, pid)` → launchLookup(pid) →
   `nativeSetLaunchId`（peer pid 查询 supervisor 的 guests 注册表）。
-- **close escalation upcall（4.2 轮）**：`onCloseEscalated(windowId, launchId?,
+- **关闭监管回退**：`onCloseEscalated(windowId, launchId?,
   stage)` 在 compositor 线程到达，marshaling 回主线程后只做两件事：
   记 `CLOSE_ESCALATED` 事件 + `stage=="term_sent" && launchId != null` 时
   调构造注入的 `stopLaunch(launchId)`（supervisor 侧幂等/liveness 检查，
@@ -48,7 +48,10 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 - `LinuxSurfaceSink.onSurfaceReady` 的内容圆角半径必须原样经 JNI 传给 native；它描述
   Surface 内可见 xdg geometry 的小圆角，不是 PICO WindowContainer 外框半径。
 
-- `requestApplicationClose` 只发送 Wayland 应用关闭请求，不关闭 PICO 容器，不建立超时升级票据；应用可保留窗口处理保存/取消。实际容器关闭仍走独立生命周期回调。
+- `requestApplicationClose` 只发送 Wayland 应用关闭请求，不关闭 PICO 容器，不建立超时升级票据；应用可保留窗口处理保存/取消。容器丢失由 window-host 重新承载，终态确认走独立回调。
+- `forceStopApplication` 是明确的实例强退，独立 JNI/控制消息，不发送 xdg close。native
+  使用 Wayland socket 的受信任进程身份，未知身份仅可回退 supervisor 已登记 launchId；
+  不按应用名或显示 PID 猜测进程。运行列表必须确认共享实例及未保存内容的影响。
 
 - observeWindowsForStop 只允许非主线程调用，将原生角色数映射为 EMPTY/PRESENT/UNKNOWN；负值绝不等同于空。它是快照，不是阻止下一刻 Guest 新建窗口的租约。
 

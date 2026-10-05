@@ -28,7 +28,7 @@
 |G2|Wayland/shm 正确出图|L0 只作诊断|
 |G3-A/B|Turnip/Zink L1 正确性，OS 6.2 Debug 基线回归|持续性能、Release与头显|
 |G4|L2 跨驱动导入受阻|不能宣称零拷贝|
-|G5|Debug 多窗口基线|保存取消、性能、长稳、Release|
+|G5|Debug 多窗口基线；通用正常关闭/模态等待/强退及共享client范围实验|Writer/Mousepad产品保存缺陷未修；系统X无法经finish/Back拦截，Linux重新承载、性能、长稳、Release未证|
 |G6|未完成|可选 XWayland 不阻断 Wayland MVP|
 |应用中心|OS6.2 Debug 新APK/324包：完整30个desktopId审查、16个覆盖，真机22→11项全部实际图标；七包循环/离线用户图标及覆盖通过；17.6秒smoke，无清数据|Chromium L0/GPU失败、完整功能/头显、GitCode、stable、故障恢复、Release|
 

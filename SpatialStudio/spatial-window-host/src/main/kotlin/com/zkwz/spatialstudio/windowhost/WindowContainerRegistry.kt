@@ -25,6 +25,8 @@ data class WindowRecord(
     val peerPid: Int = 0,
     val applicationName: String? = null,
     val nameSource: String = "fallback",
+    val generation: Int = 0,
+    val recovering: Boolean = false,
 )
 
 /**
@@ -65,10 +67,33 @@ class WindowContainerRegistry {
     }
 
     /** Idempotent: OPEN is stable even if called twice (host + activity). */
-    fun onContainerOpened(windowId: WindowId) {
+    fun onContainerOpened(windowId: WindowId, generation: Int? = null) {
         _windows.update { m ->
             val r = m[windowId] ?: return@update m
+            if (generation != null && r.generation != generation) return@update m
             if (r.state == WindowState.OPENING) m + (windowId to r.copy(state = WindowState.OPEN)) else m
+        }
+    }
+
+    /** One attempt for this lost endpoint; duplicate/stale Activity callbacks cannot reopen it. */
+    fun beginRecovery(windowId: WindowId, generation: Int, explicitRetry: Boolean = false): WindowRecord? {
+        while (true) {
+            val m = _windows.value
+            val r = m[windowId] ?: return null
+            if (r.contentSource != WindowContentSource.LINUX || r.generation != generation ||
+                r.state == WindowState.CLOSING || (r.recovering && !explicitRetry)) return null
+            val next = r.copy(generation = generation + 1, state = WindowState.OPENING,
+                tag = r.tag.substringBefore("/generation-") + "/generation-${generation + 1}", recovering = true)
+            if (_windows.compareAndSet(m, m + (windowId to next))) return next
+        }
+    }
+
+    fun onRecoveredSurface(windowId: WindowId, generation: Int): Boolean {
+        while (true) {
+            val m = _windows.value
+            val r = m[windowId] ?: return false
+            if (r.generation != generation || !r.recovering || r.state == WindowState.CLOSING) return false
+            if (_windows.compareAndSet(m, m + (windowId to r.copy(state = WindowState.OPEN, recovering = false)))) return true
         }
     }
 
@@ -89,6 +114,7 @@ class WindowContainerRegistry {
     }
 
     fun onContainerClosed(windowId: WindowId) {
+        if (windowId !in _windows.value) return
         _windows.update { m ->
             val r = m[windowId] ?: return@update m
             m + (windowId to r.copy(state = WindowState.CLOSED))

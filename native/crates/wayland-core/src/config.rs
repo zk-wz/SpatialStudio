@@ -15,10 +15,6 @@ pub struct CompositorConfig {
     /// Fixed window size (G1 baseline: 1920x1080).
     pub window_width: i32,
     pub window_height: i32,
-    /// Close-ticket client grace: how long a host-closed window's client may
-    /// destroy its toplevel on its own before the connection is cut.
-    #[serde(default = "default_close_client_grace_ms")]
-    pub close_client_grace_ms: u64,
     /// After a client disconnect, grace before the supervisor TERM/KILLs the
     /// associated launch (guest-init handles its own TERM->KILL ladder).
     #[serde(default = "default_close_process_grace_ms")]
@@ -39,10 +35,6 @@ pub struct CompositorConfig {
     /// Visible matches Focused (16 ms); Hidden windows hold callbacks.
     #[serde(default = "default_visible_pace_ms")]
     pub visible_pace_ms: u64,
-}
-
-pub fn default_close_client_grace_ms() -> u64 {
-    4000
 }
 
 pub fn default_close_process_grace_ms() -> u64 {

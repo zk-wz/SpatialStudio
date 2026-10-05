@@ -521,8 +521,12 @@ class CompositorHost(
     }
 
     /** Normal close intent, not a container teardown or permission to escalate. */
-    fun requestApplicationClose(windowId: WindowId) {
+    override fun requestApplicationClose(windowId: WindowId) {
         CompositorNative.nativeRequestApplicationClose(windowId.raw)
+    }
+
+    override fun forceStopApplication(windowId: WindowId) {
+        CompositorNative.nativeForceStopApplication(windowId.raw)
     }
 
     override fun onWindowContainerClosed(windowId: WindowId) {
@@ -692,7 +696,6 @@ data class CompositorStartConfig(
     val windowWidth: Int = 1920,
     val windowHeight: Int = 1080,
     /** Close-ticket graces (ms); serde defaults on the Rust side match. */
-    val closeClientGraceMs: Long = 4000,
     val closeProcessGraceMs: Long = 1500,
     val rendererDrainTimeoutMs: Long = 5000,
     /** Owning spatial session id (`s-…`), recorded on every window model. */
@@ -714,7 +717,6 @@ data class CompositorStartConfig(
         sb.append(",\"readbackEnabled\":").append(readbackEnabled)
         sb.append(",\"windowWidth\":").append(windowWidth)
         sb.append(",\"windowHeight\":").append(windowHeight)
-        sb.append(",\"closeClientGraceMs\":").append(closeClientGraceMs)
         sb.append(",\"closeProcessGraceMs\":").append(closeProcessGraceMs)
         sb.append(",\"rendererDrainTimeoutMs\":").append(rendererDrainTimeoutMs)
         sb.append("}")

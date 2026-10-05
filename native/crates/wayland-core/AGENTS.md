@@ -13,17 +13,16 @@
   `backend.begin_window_close` + 立即 poll 一次，`release_window_buffers`
   （close.rs）按对象 identity 去重后各 release 一次；dmabuf 延后一帧的
   纪律在 host-renderer 内。
-- **关闭状态机（close.rs，phase-5 任务 5 提前）**：`CloseTicket` 存活期独立于
-  ToplevelModel（容器先灭/模型先移除都不能漏 escalation 与 drain）；
-  阶梯 = client grace（默认 4000ms，`closeClientGraceMs`，0=强制）→
-  `dh.backend_handle().kill_client`（整 client 故障域，协议杀不了单 surface）→
-  process grace（1500ms）→ `callbacks.on_close_escalated(term_sent)`；
-  `rendererDrainTimeoutMs`（5000ms）内 `poll_window_drain` 非阻塞轮询
-  （`SyncPoint::is_reached`），超时强制走阶梯 + `forget_window`，**不在
-  compositor 线程等 GPU**。client 存活用
-  `backend_handle().get_client_data(id).is_ok()` 轮询（Client 无 is_alive）。
-  计时逻辑在 `window-model::EscalationTimer`（host 单测）；upcall 实现者
-  只信 launchId，未知 launchId 禁止猜 pid。
+- **关闭收敛**：正常 RequestApplicationClose 只发 xdg close，不改模型/Surface/input，
+  不创建 CloseTicket、不设保存超时。容器丢失在 Host 恢复，native 只暂时 detach Surface。
+  CloseTicket 独立于 ToplevelModel，负责 guest 已销毁或终态拆除后的 renderer drain 与
+  client 收敛；5000ms renderer 超时不得阻塞 compositor 线程或谎报 fence 已到达。
+- **显式 ForceStopApplication**：从同 UID Wayland socket 的 SO_PEERPIDFD 取得内核身份，
+  不按数值 PID/应用名杀进程。TERM 与 client disconnect 不发 xdg close；进程仍存活两秒
+  后 KILL，pidfd poll 确认真实退出。待退出身份独立于窗口模型/关闭票，不能因 client 已断
+  就遗失清理。影响同一实例的全部窗口；正常关闭一份共享文档不能终止其余窗口。
+  无 pidfd 时只允许 supervisor 已登记 launchId 回退；无受信任身份记录失败，不猜 PID。
+  peer_process.rs 的真实子进程身份/退出测试由 scripts/test-window-close-linux.sh 运行。
 - Guest 已销毁 toplevel 后，Kotlin 关闭 PICO container 产生的迟到 Host close 是终态确认：
   model 与 ticket 都不存在时必须忽略并清理 `window_to_client`，不得重新创建会断开共享
   Wayland client 的关闭票据（LibreOffice 等多 toplevel 客户端会被一并杀死）。
@@ -113,7 +112,7 @@
   root；异步 resize 回流不得形成循环，已被用户拖动的其它 child 不得被重新居中，
   最后一个溢出 child 关闭后必须恢复 root 原 target。
 
-- `RequestApplicationClose` 只向仍存在的 xdg_toplevel 发 close，不建立 CloseTicket、不改变 model/Surface/input；允许应用取消后再次请求。已有升级票据或无窗口则忽略，容器已销毁路径仍独立处理。模拟器协议存活证据不替代真实保存对话框 Gate。
+- `RequestApplicationClose` 只向仍存在的 xdg_toplevel 发 close，不建立 CloseTicket、不改变 model/Surface/input；允许应用取消后再次请求。已有升级票据或无窗口则忽略，终态容器确认独立处理。设备协议存活证据不替代真实保存对话框 Gate。
 
 - CountToplevels 在合成器线程查询 Smithay 的全部 xdg_toplevel 角色，包含未提交 buffer/未发布 Host 窗口的角色；不能以 models 状态或 Surface 数量代替。回复仅一次且非阻塞，查询无生命周期副作用，也不冻结后续新窗口。
 

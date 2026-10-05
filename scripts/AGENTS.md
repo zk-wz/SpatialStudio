@@ -38,6 +38,8 @@
   16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs
   的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
   Arch 用 `build-arch-linux.sh`。
+  `test-window-close-linux.sh` 链接生产 peer_process.rs，实测 Unix socket 子进程 pidfd 身份、
+  信号与退出；SO_PEERPIDFD 不可用必须报失败，不能把未运行的身份检查算通过。
 - `run-arch-linux.sh`：只进入项目内 Arch 构建域，不是 WSL Arch 宿主入口。
 - Host libmpv 的 Gradle 任务也通过 `run-arch-linux.sh` 调用
   `build-libmpv-android-linux.sh`，不依赖 Ubuntu 系统安装 autotools/ninja。
@@ -79,7 +81,9 @@
   rootfs/overlay，不创建 Linux 测试窗口。只有触及 compositor/window/GPU 时才显式加
   `--full --quick --loop-count N`，覆盖 Smithay session、Vulkan/Turnip、EGL/Zink、
   L1 readback、方向、客户端自主 xdg geometry resize、多顶层、显式 parent 双 toplevel
-  共用单 PICO container、popup、subsurface、close escalation 和开闭循环。
+  共用单 PICO container、popup、subsurface、正常关闭、显式实例强退和开闭循环。
+  正常关闭使用 REQUEST_APPLICATION_CLOSE；强退必须没有正常 close 事件，并观察到
+  force_process_signal 与 force_process_exited，不能只凭 client 断开声称进程已退出。
   GPU Gate 必须校验当前供给 marker 的修订/版本，并在每个探针本轮输出中匹配
   manifest 的 Mesa 精确版本及 Turnip/Zink 身份；历史 session 输出不能代替本轮证据。
   新 rootfs 的完整签名 GPU 供给可能先执行 rolling upgrade；smoke 必须等待 product

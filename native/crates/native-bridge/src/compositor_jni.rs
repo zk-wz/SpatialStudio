@@ -891,6 +891,22 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
+/// Explicit instance stop: independent of container loss and normal close.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeForceStopApplication(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::ForceStopApplication { window_id });
+    }
+}
+
 /// nativeCloseWindow(windowId: String)
 /// Host-side container close observed (PICO button or close API).
 #[no_mangle]

@@ -47,6 +47,7 @@ object CompositorNative {
     external fun nativeRequestApplicationClose(windowId: String)
     /** Host-side container close observed (PICO button or close API). */
     external fun nativeCloseWindow(windowId: String)
+    external fun nativeForceStopApplication(windowId: String)
     /** IO-only: live protocol role count, or -1 on unknown/timeout/lifecycle change. */
     external fun nativeCountToplevels(): Int
     /** IO-only: positive permit, -1 for live roles, 0 for unknown/busy. */

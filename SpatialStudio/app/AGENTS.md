@@ -106,7 +106,7 @@ Linux home，再经 `SpatialWindowHost.openMediaPlayer` 打开宿主硬解 PICO 
   维护拒绝独立反馈，不排队重放。终端后的后台 GPU 供给也在使用权内检查 RUNNING，
   不为延迟任务重新启动已停止会话；现有窗口生命周期/正常关闭 Gate 仍独立。
 
-- 运行中列表按类型化 contentSource 分流：Linux 的“请求关闭”经 compositorHost 发送正常关闭意图，不能预先销毁容器或标为已关闭；Host 媒体沿用容器关闭。Debug Service 的 COMPOSITOR_START / REQUEST_APPLICATION_CLOSE 仅用于独立协议验证，不启动 PRoot，不替代保存交互 Gate。
+- 运行中列表按类型化 contentSource 分流：Linux 的“请求关闭”经 compositorHost 发送正常关闭意图，不能预先销毁容器或标为已关闭；Host 媒体沿用容器关闭。运行列表提供“显示窗口”和有影响确认的“强制退出”，说明整个实例及其它窗口、未保存内容会受影响；不能把正常关闭默认为强退。Debug Service 的 COMPOSITOR_START / REQUEST_APPLICATION_CLOSE / FORCE_STOP_APPLICATION / LOSE_WINDOW_CONTAINER 与键注入只用于受控验证，Release 物理不存在；实际 Office/Mousepad 保存、共享实例及头显系统叉号仍需独立证据。
 
 - 会话停止先展示影响确认；有 Linux 窗口只允许批量请求正常 close，窗口消失不自动停止。再次确认仍由 supervisor 在停止准入与 gate 内复查 registry；Host 媒体不计入 Linux 会话窗口。registry 不能证明尚未发布的原生窗口或未保存内容，完整协调 Gate 仍独立。
 
