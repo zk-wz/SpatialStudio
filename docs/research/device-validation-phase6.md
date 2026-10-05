@@ -8,14 +8,57 @@ foot、terminfo、字体及基础工具随 APK overlay 提供，离线安装后�
 额外应用由签名项目目录提供固定版本，当前NOTE九入口候选安装管理见
 [应用中心验证](appcenter-direct-links-validation-20261004.md)。
 
-当前2026-10-04发布为`note-apps-entries-20261004`，324包/九入口，包含签名共享
-入口包；主应用版本保持固定。明确辅助入口通过NoDisplay隐藏，依赖文件保留，
-用户自装desktop和home覆盖可发现。七包安装循环、离线隐藏与未知本地desktop/用户覆盖通过；基础Debug smoke19.1秒通过，无清数据。
-当前应用全部保持candidate，不授予完整功能/头显/Release兼容状态。Chromium153
-L0/GPU初始化失败和沙箱禁用仍在；启动防重/512px图标的实现与已有验证范围保持，
-本轮不重新证明应用Surface、输入/保存/媒体或G3/G5矩阵。
-失败排查、版本、命令和清理均在上述应用中心验证。
-D-Bus/Glycin 的 PRoot 兼容只用于受控 wrapper，不支持未知远端执行字段。
+## 预装 foot 默认启动尺寸
+
+2026-10-05：本轮交付Debug APK SHA-256
+`d3100f5ab317f8094e0cb3a1a76b3e5a3746fcd456a6467bde4b637692c3c767`；
+同一PICO Swan / Android16 API36 / OS6.2.0 / incremental `20260929123621`，
+rootfs `20260815`。已装foot为Arch Linux ARM aarch64 `1.28.0-2`、MIT，
+本轮不增加包或依赖，不要求用户下载终端。
+
+`RootfsManager.FOOT_INI_BODY`随APK编译，主配置加入
+`initial-window-size-pixels=1280x800`，字体保持14pt。安装provision及会话启动的
+`ensureIdentityDefaults`写入受管`/etc/xdg/foot/foot.ini`；既有托管/确切旧出厂配置
+可更新，用户自有系统配置和HOME配置保留。只指定初始尺寸，foot仍按字符网格重排，
+Wayland/Host承接实际geometry及原min/max，不在compositor中按应用名称强制尺寸。
+
+|属性|定义者|传输|消费者|更新/恢复|证据|
+|---|---|---|---|---|---|
+|终端初始尺寸|APK内RootfsManager常量|受管foot.ini→foot窗口geometry|统一Wayland/WindowHost/Surface|新安装及新会话刷新；foot保持普通resize|主机旧配置升级/覆盖保留、真机窗口快照及PixelCopy|
+
+主机assembleDebug、所有Gradle单测和模块边界通过；rootfs-manager的Debug/Release
+JVM各37项通过，覆盖新安装、旧托管/出厂配置更新、重复准备及HOME覆盖保留。
+覆盖安装无换签、无数据重置；已核对设备APK与交付副本hash一致。Debug基础smoke
+16.3秒通过，rootfs/overlay READY、AppStream、arm64/targetSdk及未运行pacman升级通过。
+
+显式Debug `LAUNCH_TERMINAL`调用统一产品launcher：实际Surface为1270×778，
+与请求1280×800的差异来自foot字符网格取整；PixelCopy与窗口快照尺寸一致。
+截图中标题栏、四边、圆角及终端文本完整清晰，无拉伸、裁切或黑帧。受管配置已含
+新尺寸，主共享存储授权仍allow。仅关闭本轮新建的空终端，截图设备副本已清理。
+
+同一APK的并行完整smoke报告157.4秒，54项通过、方向hash及popup configure/commit
+两项失败；不能把基础/终端尺寸成功提升为完整G3/G5全绿。失败范围继续归P6-011，
+本轮不修改renderer或参考hash消除失败。
+
+构建/安装/基础smoke及终端复验：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleDebug test testDebugUnitTest checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Debug
+scripts/smoke-device-linux.sh --configuration Debug
+scripts/adb-linux.sh shell am startservice -n com.zkwz.spatialstudio/.supervisor.RuntimeProbeService -a com.zkwz.spatialstudio.action.service.LAUNCH_TERMINAL
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+# 基于刚列出的目标windowId执行capture；不要使用历史ID。
+```
+
+参数依据为[foot官方配置](https://codeberg.org/dnkl/foot/raw/branch/master/doc/foot.ini.5.scd)，
+2026-10-05经Linux HTTPS核对；像素请求受output scaling和字符网格约束。
+未证明：头显物理大小/舒适度、所有用户字体/缩放组合、实际手动resize体验及当前Release。
+Release由用户按本文末尾正式keystore命令构建/换签安装，在程序中打开预装终端目视复核；
+静态Release smoke不会验证实际窗口尺寸、文字清晰度或授权/文件操作。
 
 ## 窗口与输入
 

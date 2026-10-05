@@ -16,8 +16,8 @@
   - 优先级：P0
   - 依赖：P5-004
   - 验收：APK 自带 foot/字体，基础 rootfs+overlay READY，开终端无需联网安装。
-  - 进展：2026-10-03｜离线 rootfs/overlay READY，foot/字体可用；终端无需网络。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 进展：2026-10-05｜离线rootfs/overlay READY，foot/字体可用；1280×800初始尺寸写入APK受管配置，支持已装rootfs会话启动更新且保留用户覆盖；主机37项及Debug基础smoke通过，产品终端Surface实测1270×778（字符网格取整），头显舒适度/Release开放，终端无需网络。
+  - 证据：[Phase 6 真机验证](../../research/device-validation-phase6.md)
 
 - [x] `P6-002` 统一结构化 launcher 和共享环境
   - 状态：已完成

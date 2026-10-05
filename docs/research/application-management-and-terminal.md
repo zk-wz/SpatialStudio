@@ -6,6 +6,10 @@
 ## 来源与身份
 
 内置 foot 是 APK 离线应用，不能作为商店下载项或被商店卸载。
+终端默认初始尺寸为1280×800，字体14pt；配置常量随APK内置，由RootfsManager在新安装及
+会话启动时写入受管foot.ini，已有rootfs无需重装或下载foot。用户自有系统配置及HOME配置
+保留，默认尺寸不作为固定窗口约束，后续resize仍由foot重排。参数依据为
+[foot官方配置](https://codeberg.org/dnkl/foot/raw/branch/master/doc/foot.ini.5.scd)。
 可安装范围只来自可信项目发布目录；已安装 desktop 和用户手动入口可离线列举。
 AppStream 只作说明元数据，不决定安装权限；未配置项目目录时在线安装关闭。
 APK 启动兼容表本身不代表任何包版本已审核，候选只有明确版本的完整验收后才提升。

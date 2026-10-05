@@ -411,6 +411,7 @@ class RootfsManagerTest {
         assertFalse(File(paths.home, ".config/chromium-flags.conf").exists())
         val footIni = File(paths.rootfsDir("20260815"), "etc/xdg/foot/foot.ini").readText()
         assertTrue(footIni.contains("scrollback"))
+        assertTrue(footIni.contains("initial-window-size-pixels=1280x800\n"))
         val mpvConf = File(paths.home, ".config/mpv/mpv.conf").readText()
         assertTrue(mpvConf.contains("gpu-next"))
         assertTrue(mpvConf.contains("gpu-api=vulkan"))
@@ -435,6 +436,30 @@ class RootfsManagerTest {
         manager.ensureIdentityDefaults(root)
 
         assertFalse(mpvWrapper.exists())
+    }
+
+    @Test
+    fun `identity defaults update installed foot configuration and preserve home overrides`() {
+        val legacy = "[main]\nfont=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14\ndpi-aware=no\n"
+        val custom = "[main]\ninitial-window-size-chars=100x30\n"
+        val userConfig = File(paths.home, ".config/foot/foot.ini").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText(custom)
+        }
+        for ((index, previous) in listOf(legacy, "# SpatialStudio-managed\n$legacy[scrollback]\nlines=10000\n").withIndex()) {
+            val root = File(tmp, "installed-foot-$index").apply { mkdirs() }
+            val ini = File(root, "etc/xdg/foot/foot.ini").apply {
+                requireNotNull(parentFile).mkdirs()
+                writeText(previous)
+            }
+            manager.ensureIdentityDefaults(root)
+            val updated = ini.readText()
+            assertTrue(updated.contains("initial-window-size-pixels=1280x800\n"))
+            assertTrue(updated.contains("lines=10000\n"))
+            manager.ensureIdentityDefaults(root)
+            assertEquals(updated, ini.readText())
+            assertEquals(custom, userConfig.readText())
+        }
     }
 
     @Test

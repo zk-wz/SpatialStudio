@@ -74,6 +74,7 @@ class RootfsManager internal constructor(
                 "[main]\n" +
                 "font=DejaVu Sans Mono:size=14,WenQuanYi Micro Hei:size=14\n" +
                 "dpi-aware=no\n" +
+                "initial-window-size-pixels=1280x800\n" +
                 "pad=8x8\n" +
                 "[scrollback]\n" +
                 "lines=10000\n" +
