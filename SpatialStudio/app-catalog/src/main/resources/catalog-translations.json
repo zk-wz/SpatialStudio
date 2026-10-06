@@ -73,8 +73,8 @@
     },
     "org.remmina.Remmina.desktop": {
       "name": "Remmina",
-      "summary": "Remote desktop client",
-      "description": "Connect to a remote desktop using a supported protocol."
+      "summary": "RDP / VNC remote desktop client",
+      "description": "Connect to remote computers using RDP or VNC. Choose RDP for Windows Remote Desktop; VNC requires a VNC server on the remote computer."
     }
   }
 }

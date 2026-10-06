@@ -9,7 +9,7 @@
       "desktopId": "org.remmina.Remmina.desktop",
       "packageName": "remmina",
       "launchProfileId": "remmina-wayland-v1",
-      "name": "Remmina VNC",
+      "name": "Remmina",
       "categories": [
         "Network",
         "RemoteAccess"
@@ -24,8 +24,8 @@
       "appId": "remmina",
       "desktopId": "org.remmina.Remmina.desktop",
       "packageName": "remmina",
-      "name": "Remmina VNC",
-      "comment": "VNC 远程桌面客户端",
+      "name": "Remmina",
+      "comment": "RDP / VNC 远程桌面客户端",
       "icon": "org.remmina.Remmina",
       "categories": [
         "Network",
@@ -42,6 +42,7 @@
     "installPackages": [
       "remmina",
       "libvncserver",
+      "freerdp",
       "spatialdesktop-app-entries"
     ],
     "removePackages": [
@@ -53,6 +54,7 @@
       "--",
       "remmina",
       "libvncserver",
+      "freerdp",
       "spatialdesktop-app-entries"
     ],
     "removeArgv": [
@@ -64,20 +66,23 @@
   },
   "adaptation": "官方签名包；附加运行包随主包在统一签名事务中安装",
   "extraPackages": [
-    "libvncserver"
+    "libvncserver",
+    "freerdp"
   ],
   "display": [
     {
       "desktopId": "org.remmina.Remmina.desktop",
-      "summary": "VNC 远程桌面客户端",
-      "description": "Remmina 是远程桌面客户端，可保存连接配置、通过 VNC 查看并操作远程电脑。本入口提供 VNC 插件，可设置画面缩放与连接选项，方便管理多台远程设备；被连接的电脑需运行 VNC 服务端。",
+      "summary": "RDP / VNC 远程桌面客户端",
+      "description": "Remmina 是远程桌面客户端，可保存连接配置，通过 RDP 或 VNC 查看并操作远程电脑，支持画面缩放与连接选项。Windows 系统远程桌面请选择 RDP；VNC 连接需在被连接的电脑运行 VNC 服务端。",
       "descriptionSources": [
+        "https://remmina.org/remmina-rdp/",
         "https://remmina.org/remmina-vnc/"
       ],
       "usageInstructions": ""
     }
   ],
   "installExtraPackages": [
-    "libvncserver"
+    "libvncserver",
+    "freerdp"
   ]
 }

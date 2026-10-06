@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "version": "1:1.4.43-3-rdp1",
+  "mode": "repository",
+  "packageVersion": "1:1.4.43-3",
+  "package": {
+    "name": "remmina",
+    "version": "1:1.4.43-3",
+    "architecture": "aarch64",
+    "filename": "remmina-1:1.4.43-3-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-2.0-or-later"
+    ],
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/remmina-1:1.4.43-3-aarch64.pkg.tar.xz",
+    "sha256": "d3085cc50523db070fe57dda1c0270a82193b6f45971b6c89043828ac0706425",
+    "size": 1107928,
+    "signatureSha256": "2b8da31816ade9d4df31cab2c2d840f6803aae2bbdead3a0bfcb78ae01f587b4"
+  },
+  "patches": [],
+  "dependencies": [
+    {
+      "name": "freerdp",
+      "version": "2:3.32.1-1",
+      "architecture": "aarch64",
+      "filename": "freerdp-2:3.32.1-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/freerdp-2:3.32.1-1-aarch64.pkg.tar.xz",
+      "sha256": "e2328b321bb1929a054f96bd84ee0719d92765d88398ee6fa8cd9df790fefbe8",
+      "signatureSha256": "820f8298b5495dfa9f8fc49ae5ab867d4df8e2f61e09887f2e5d15373b5b3ab1",
+      "size": 2523932,
+      "license": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "fuse3",
+      "version": "3.18.3-1",
+      "architecture": "aarch64",
+      "filename": "fuse3-3.18.3-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/fuse3-3.18.3-1-aarch64.pkg.tar.xz",
+      "sha256": "ea1a152ebe20cecf157378c8917e04b976e89287e2471dd20117b3923b3f0ebb",
+      "signatureSha256": "da757cee8ccfe106f13a7fa9fdb285d43eda5598090de98b4e1487afd149769c",
+      "size": 133600,
+      "license": [
+        "GPL-2.0-only",
+        "LGPL-2.1-only"
+      ]
+    },
+    {
+      "name": "fuse-common",
+      "version": "3.18.3-1",
+      "architecture": "aarch64",
+      "filename": "fuse-common-3.18.3-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/fuse-common-3.18.3-1-aarch64.pkg.tar.xz",
+      "sha256": "f8a67e6a893e09ece9d9611112b46259df1d947b8d57ac9f118a00eb955780b9",
+      "signatureSha256": "846fa0db2dd76d4e805b19b010143412522a630eb5235f9b00692c1541bba957",
+      "size": 2868,
+      "license": [
+        "GPL-2.0-only"
+      ]
+    },
+    {
+      "name": "sdl3_ttf",
+      "version": "3.2.2-3",
+      "architecture": "aarch64",
+      "filename": "sdl3_ttf-3.2.2-3-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/sdl3_ttf-3.2.2-3-aarch64.pkg.tar.xz",
+      "sha256": "a7cd6f435093abd557900ef787c523c25fd6515f423a097336cbf0fed78a9594",
+      "signatureSha256": "f3a728c8177c7ba9ae3e5fb0834e260dca2664306d504e6b3bd79b66b74bf8d5",
+      "size": 64860,
+      "license": [
+        "Zlib"
+      ]
+    },
+    {
+      "name": "libcbor",
+      "version": "0.14.0-1",
+      "architecture": "aarch64",
+      "filename": "libcbor-0.14.0-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libcbor-0.14.0-1-aarch64.pkg.tar.xz",
+      "sha256": "6e6d2ddc7c902b4841cfd40dd030326e2895c364a6151df60c864867582b4b02",
+      "signatureSha256": "9deeefe93ec9127c4e08290bc7ebf23b18a798b41b35ba3679f2288ac3d36312",
+      "size": 46960,
+      "license": [
+        "MIT"
+      ]
+    },
+    {
+      "name": "libfido2",
+      "version": "1.17.0-1",
+      "architecture": "aarch64",
+      "filename": "libfido2-1.17.0-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libfido2-1.17.0-1-aarch64.pkg.tar.xz",
+      "sha256": "dc0cc62611c94e9b659071d5b60d29ffccdc06f41bc5badd741c59bb2bbd92cb",
+      "signatureSha256": "dbb1bddb93d4b4677dd6f5899bf143dc715c98d451e046c28df6b96ed540ea6d",
+      "size": 190508,
+      "license": [
+        "BSD-2-Clause"
+      ]
+    },
+    {
+      "name": "numactl",
+      "version": "2.0.19-1",
+      "architecture": "aarch64",
+      "filename": "numactl-2.0.19-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/numactl-2.0.19-1-aarch64.pkg.tar.xz",
+      "sha256": "b28ebc082254c63fbbd9aac1e2ec9bae8e78fe7243682e875df537906ecb5971",
+      "signatureSha256": "334df3c15796e8571a5539c4ea111372dc1f7e5c2c699c942824c2a505b95803",
+      "size": 83656,
+      "license": [
+        "GPL-2.0-only",
+        "LGPL-2.1-only"
+      ]
+    }
+  ]
+}
