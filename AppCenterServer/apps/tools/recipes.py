@@ -165,6 +165,8 @@ def selection(path=DEFAULT_SELECTION, apps_root=APPS):
     grouped, identities, desktops, profiles = {}, set(), set(), set()
     for pick in body['apps']:
         expected = identifier(pick['version'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+        if pick.get('validation', 'unverified') not in ('unverified', 'verified'):
+            raise ValueError('应用版本验证状态不合法')
         directory, app, lock = recipe(pick['recipe'], pick.get('recipeVersion', expected), apps_root)
         if app['builtin']:
             raise ValueError('下载选择不能含内置配方')
@@ -202,7 +204,10 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             row = copy.deepcopy(next(a for a in app['client'] if a['appId'] == name))
             row['version'] = lock['packageVersion']
             clients.append(row)
-            launches.append(copy.deepcopy(next(a for a in app['launch'] if a['appId'] == name)))
+            launch = copy.deepcopy(next(a for a in app['launch'] if a['appId'] == name))
+            pick = next(a for a in body['apps'] if a['appId'] == name)
+            launch['validation'] = pick.get('validation', 'unverified')
+            launches.append(launch)
             display = next(d for d in app['display'] if d['desktopId'] == row['desktopId'])
             presentations.append(dict(desktopId=display['desktopId'], summary=display['summary'],
                 description=display['description'], usageInstructions=display['usageInstructions'],
@@ -300,3 +305,49 @@ def verify_package(package, signature, config, project=False):
         subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
                         'AppCenterServer/apps/tools/verify-upstream.sh',
                         str(Path(package).relative_to(ROOT)), str(Path(signature).relative_to(ROOT))], check=True)
+
+
+def snapshot_preserves_inputs(original, current):
+    """Only added packages and the data-only desktop policy may differ."""
+    for field in ('rootfsAssetSha256', 'overlayAssetSha256', 'runtimeId', 'architecture'):
+        if original.get(field) != current.get(field):
+            return False
+    old = {p['name']: p for p in original['packages']}
+    new = {p['name']: p for p in current['packages']}
+    old_files = {f['filename']: f for f in original['files']}
+    new_files = {f['filename']: f for f in current['files']}
+    if (len(old) != len(original['packages']) or len(new) != len(current['packages']) or
+            len(old_files) != len(original['files']) or len(new_files) != len(current['files'])):
+        return False
+    for name, package in old.items():
+        if name == ENTRY_POLICY_PACKAGE:
+            continue  # generated desktop/JSON/license data; no build headers or libraries
+        candidate = new.get(name)
+        if candidate is None or any(package[field] != candidate[field]
+                                    for field in ('version', 'architecture', 'filename')):
+            return False
+        for filename in (package['filename'], package['filename'] + '.sig'):
+            a, b = old_files.get(filename), new_files.get(filename)
+            if not a or not b or any(a[field] != b[field] for field in ('size', 'sha256')):
+                return False
+    return True
+
+
+def artifact_snapshot_compatible(receipt, config, current, current_sha256):
+    """Verify historical signed inputs without rewriting an artifact's provenance."""
+    expected = receipt['sourceSnapshotSha256']
+    source = config.path_value('appcenter_build.source_release')
+    if current_sha256 == expected:
+        return True
+    from importlib.util import spec_from_file_location, module_from_spec
+    spec = spec_from_file_location('recipe_history', ROOT / 'AppCenterServer/scripts/publish-links.py')
+    publisher = module_from_spec(spec)
+    spec.loader.exec_module(publisher)
+    for folder in sorted(source.parent.iterdir()):
+        catalog = folder / 'catalog.json'
+        if folder.is_symlink() or not folder.is_dir() or not catalog.is_file() or catalog.is_symlink():
+            continue
+        if digest(catalog) == expected:
+            original = publisher.verify_signed_source(folder, config.path_value('appcenter.catalog_public_key'))
+            return snapshot_preserves_inputs(original, current)
+    return False

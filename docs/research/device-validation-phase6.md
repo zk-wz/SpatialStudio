@@ -4,9 +4,11 @@
 
 ## 离线与应用供给
 
-foot、terminfo、字体及基础工具随 APK overlay 提供，离线安装后可直接启动终端。
-额外应用由签名项目目录提供固定版本，当前NOTE九入口候选安装管理见
-[应用中心验证](appcenter-direct-links-validation-20261004.md)。
+foot由APK离线资产提供，额外应用由本地签名目录及独立HTTPS文件服务提供固定版本。
+当前服务与应用版本见下方对应供给记录；共享入口规则包随客户端版本锁定。
+管理员确认十一个下载入口及内置foot可用，Firefox 157.0-1与QQ 3.2.34-53644完成可用性确认；自动矩阵、GPU/安全/性能
+和Android Release按实际范围分别维护。当前版本、安装与图标证据见
+[应用中心验收](appcenter-direct-links-validation-20261004.md)。
 
 ## 预装 foot 默认启动尺寸
 

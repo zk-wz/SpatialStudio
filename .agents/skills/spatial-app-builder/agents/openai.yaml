@@ -1,4 +1,4 @@
 interface:
-  display_name: "预装应用构建"
-  short_description: "维护应用配方、检查版本补丁、生成候选包并接入本地分发"
-  default_prompt: "使用 $spatial-app-builder 为指定应用和版本维护构建配方，生成候选安装包及匹配客户端。"
+  display_name: "应用供给与构建"
+  short_description: "维护应用配方和固定版本，生成标准安装包与客户端清单并发布本地直链"
+  default_prompt: "使用 $spatial-app-builder 为指定应用维护供给配方、版本和匹配客户端，并发布到当前本地应用中心。"

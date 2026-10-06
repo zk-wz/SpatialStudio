@@ -12,7 +12,7 @@ import sys
 import tarfile
 import time
 import urllib.request
-from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash
+from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash, artifact_snapshot_compatible
 
 
 def fields(text):
@@ -202,7 +202,7 @@ def main():
         cached = json.loads(receipt_path.read_text())
         if (artifact_matches_recipe(cached, directory, app) and
                 cached.get('versionSha256') == digest(directory / 'versions' / (args.version + '.json')) and
-                cached.get('sourceSnapshotSha256') == digest(snapshot / 'catalog.json')):
+                artifact_snapshot_compatible(cached, config, catalog, digest(snapshot / 'catalog.json'))):
             p = (ROOT / cached['path']).resolve()
             if (not p.is_relative_to(work.resolve()) or not p.is_file() or
                     digest(p) != cached['sha256'] or digest(Path(str(p) + '.sig')) != cached['signatureSha256']):

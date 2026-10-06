@@ -8,9 +8,14 @@ Phase 1～5 底座已完成；Phase 6、6.1、6.2、6.3 进行中。
 G3-A/G3-B 的 L1 路径通过基线验证，G4=L2 在目标设备链路不可用。
 完整输入/恢复、ARM 中断矩阵、性能及 Release/头显验收仍开放。
 
-`AppCenterServer/` 的目录进程分发签名元数据和 HTTPS 直链；独立本地 Python HTTPS
-进程读取 `downloads/appcenter/packages/`。真机通过两个 USB reverse 访问本地服务。
-正式文件宿主计划采用 GitCode，真实 URL 待提供。
+应用中心使用本地目录服务分发签名元数据与HTTPS直链，独立文件服务保存标准包；
+目录回环使用USB reverse，文件通过LAN HTTPS下载。各款配方与版本清单统一生成
+APK安装/启动规则及服务输入；展示文案、审核状态和全部列表顺序在客户端维护。
+当前十一个下载入口和内置foot由管理员确认，QQ 3.2.34-53644与Firefox 157.0-1均为verified，P6.3-023/011完成。
+Firefox的内容沙箱/sealing保护降低、Chromium L0/GPU失败及沙箱禁用作为已知限制记录。
+应用可用性、自动矩阵、平台Gate和APK Release分别维护；文档/skill整理不触发设备补测。
+供给规则见[供给规范](../../AppCenterServer/apps/README.md)，
+当前版本及安装/网页证据见[应用中心验证](../research/appcenter-direct-links-validation-20261004.md)。
 
 SpatialStudio管理页已包含首页、应用中心、窗口管理、下载更新、设置；应用中心只是安装管理子模块。
 全部合并供给、终端和本机入口，顺序由版本清单recommendationOrder编辑；终端归开发，QQ归社交。每个入口至少属于一个具体类别。
@@ -61,9 +66,10 @@ smoke通过。仍使用软件渲染，完整图形与冻结资产验收开放，
 - P6-005：复制文件后各窗口ANR已由两份系统栈定位为焦点回调coerceToText无界读URI/内存耗尽；修复为inline文字及64KiB UTF-8上限，Debug已装，354项JVM/6项ClipData契约/基础smoke17.8秒通过。原文件复制后的实体点击待用户复验；共享文件授权证据保留，见[验证](../research/device-validation-phase6.md#文件剪贴板触发的-anr)。
 - P6.1-009：维护统一关闭与空间窗口契约的自动回归。
 - P6.1-006/007：下载取消、空间准入及实际中断恢复。
-- SRV-A3-003：真实 GitCode 直链、匿名访问、TLS/CDN、续传及失效链接。
+- 新应用逐款维护Phase 6.3条目，部署完成且管理员确认指定版本及有效配置后勾选并标记verified。
+- P6.3-012/017/019：接入Evince、Geany和File Roller；其余新应用按逐款清单推进。
 - SRV-A4-005：元数据保留和直链失效恢复。
 
-本地服务与 NOTE 九入口安装状态保留供手测；配置见
+本地目录和HTTPS文件服务保留供应用使用；配置见
 [本地使用](../../AppCenterServer/docs/local-testing.md)。Release 交由用户使用正式 keystore，
 命令、换签数据清除和目视验收范围见 [验证说明](../research/appcenter-direct-links-validation-20261004.md)。

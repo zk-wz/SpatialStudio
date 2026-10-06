@@ -7,9 +7,66 @@
 
 本机配置读取被Git忽略的spatialstudio.local.toml：
 
-- `[appcenter]`：目录监听/设备URL、仅元数据data_dir、release与APK固定公开公钥。
-- `[appcenter_files]`：独立文件监听/设备HTTPS URL、packages目录、本地TLS证书/私钥。
-  两个数据目录必须分离、端口不同。本段只用于开发机，生产目录部署不需要它。
+- appcenter：目录监听、设备元数据URL、release_id、data_dir和公开验证密钥。
+- appcenter_files：HTTPS文件监听、设备可达URL、目录、TLS证书与私钥。
+- appcenter_build：验签输入source_release、目录签名密钥与包签名目录。
+
+安装包、冻结输入及私钥仅进入项目忽略目录。元数据服务只读取已签JSON与公钥。
+发布release_id及已签文件不可覆盖；源数据改变时使用新release，保留有效制品的原始来源回执。
+
+|身份|用途|维护方式|
+|---|---|---|
+|clientVersion|客户端应用清单与设置显示|文件名与字段一致，各版清单独立|
+|package version|实际可安装包|源码/编译内容改变提升修订号|
+|recipeVersion|选择供给锁文件|源码配方版本与包版本不同时明确填写|
+|launchProfileId|APK启动契约与服务身份匹配|实质启动适配变化维护新profile并确认受影响应用|
+|releaseId|不可变签名目录、URL及依赖集合|目录内容或包文件改变时发布新ID|
+|runtime/base/overlay hash|应用与实际运行基线兼容|变更时评估制品输入与受影响验证范围|
+
+## 按修改类型维护
+
+|修改内容|Linux制品处理|服务发布|客户端处理|审核|
+|---|---|---|---|---|
+|summary/description/usage、全部列表顺序|复用|无需新release|生成、构建并部署APK|保持|
+|validation确认状态|复用|无需新release|生成、构建并部署APK|按管理员确认记录|
+|启动argv/环境/profile|核验并更新配方回执，二进制未变可复用|profile身份等签名字段变化时新release|生成、构建并部署APK|实质变化重新确认|
+|新应用/包版本/源码补丁/编译参数|验签或构建并核验|冻结匹配依赖，新release|生成、构建并部署APK|未确认时unverified|
+|共享入口规则包|提升规则包修订并签名|新release|同步清单及APK|评估受影响入口|
+|文件直链URL/来源配置|复用已签字节|新release并签署元数据|匹配配置、构建并部署APK|链接检查不授予功能确认|
+|开发TLS证书|包保持|文件服务加载匹配证书|更新精确下载域信任并部署Debug|应用审核保持|
+
+新应用先添加逐款待验收任务和unverified清单。下载清单最多32入口，共包套件逐入口计数；
+依赖包数量与应用数量分别维护，扩大容量需独立修改协议与消费者。
+
+## 新应用供给与部署顺序
+
+以下命令从集成仓库根目录执行，参数与机器信息使用本机配置。
+
+1. 维护app.json、版本锁及客户端清单，核对来源、签名、许可、架构、图标与desktop规则。
+2. binary模式先在受支持输入上运行该款build.sh，生成签名标准包及锁定官方依赖。
+   repository/source新包不在冻结输入时，配置新的release_id，以实际受支持安装基线冻结依赖；
+   混合清单的binary制品须已就绪：
+
+```bash
+python3 AppCenterServer/scripts/build-release.py --prepare-inputs \
+  --baseline <项目内pacman基线.tar> \
+  --selection AppCenterServer/apps/client-versions/<客户端版本>.json
+```
+
+3. 将生成的<release>-inputs设为appcenter_build.source_release，生成选择清单中的应用制品：
+
+```bash
+AppCenterServer/apps/<应用>/build.sh <配方版本>
+```
+
+binary制品发布可直接扩充已验签输入快照，仅允许增加版本/hash已锁定的新包，
+不改变现有包与签名字节。
+
+复用制品须核验其原输入快照签名和来源hash、相同APK base/overlay/runtime/架构、全部原有
+应用/依赖版本及包/签名字节一致；允许增包及数据型共享入口规则包变化。回执保留原
+sourceSnapshotSha256；依赖改变需重新评估构建，同版本已发布包不可覆盖。
+
+4. 首次配置文件服务时生成匹配下载主机SAN的TLS证书；已有证书需核对可达主机：
 
 ```bash
 python3 AppCenterServer/scripts/init-local-files.py
@@ -40,7 +97,9 @@ python3 AppCenterServer/apps/tools/generate_client.py \
   --output <项目内输出目录>
 ```
 
-## 下载与安装
+输出package-manager/candidate-apps.json和app-catalog/curated-catalog.json。
+集成Gradle使用-PappCenterSelection=<仓库相对清单路径>生成资源；APK编译不下载或编译Linux软件。
+客户端来源绑定release与基线；换源前安全结束旧会话/受管包服务，保护中的写事务须等待明确收敛。
 
 8. 设备回环元数据使用统一ADB reverse：
 
@@ -51,12 +110,25 @@ python3 AppCenterServer/scripts/device.py
 安装包直接访问LAN HTTPS存储，不建立包下载reverse。WSL NAT转发和防火墙按配置限制来源。
 开发CA仅在Debug的精确下载域受信，TLS链、SAN和主机名校验保持；Release使用自身信任配置。
 
-## 测试
+## 应用确认与检查
+
+接入检查核对应用ID/精确版本请求、实际签名事务、列表更新和代表性启动内容；
+缓存重装、离线卸载或故障矩阵按相关任务选择。管理员确认指定版本可用并完成供给与客户端部署后，
+清单标记verified，逐款应用任务完成。功能证据、自动矩阵、GPU/安全/性能和APK Release分别记录。
+状态确认和展示编辑只更新客户端，不重签未变目录。必要适配保留，临时测试文件清理，home文档保留。
+用户停止应用补测后完成已授权部署及记录。
+
+主机供给/服务检查：
 
 ```bash
 python3 -m unittest discover -s AppCenterServer/tests -v
 ```
 
-20项真实发布/完整入口审查/HTTP/HTTPS测试和11项配置校验通过；客户端测试覆盖跨进程直连、TLS拒绝、
-续传/缓存修复、HTTPS重定向/降级拒绝、危险ZIP与签名/兼容/重放拒绝。真机完整安装管理
-循环及基础smoke通过；流量观测证明目录未承载ZIP，不代表真实GitCode/CDN已验证。
+验证字段分别定义：客户端validation管理审核；制品及目录validationStatus=candidate为当前协议字段；
+channel=testing是当前分发配置。这些协议字段不撤销管理员确认，也不授予自动功能结果。
+
+## 可选远端存储
+
+用户明确安排远端文件宿主时，校验逐文件HTTPS URL、size/hash、Range及重定向，
+签署新release并更新匹配客户端。外部存储保持与目录服务分离，目录不代理包。
+GitCode上传与公开链接验收是独立扩展任务，当前本地收录使用已有HTTPS文件服务。

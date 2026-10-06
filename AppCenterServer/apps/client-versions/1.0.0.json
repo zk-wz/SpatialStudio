@@ -6,48 +6,57 @@
     {
       "appId": "org.xfce.mousepad",
       "recipe": "mousepad",
-      "version": "0.7.0-1"
+      "version": "0.7.0-1",
+      "validation": "verified"
     },
     {
       "appId": "chromium",
       "recipe": "chromium",
-      "version": "153.0.8010.36-1"
+      "version": "153.0.8010.36-1",
+      "validation": "verified"
     },
     {
       "appId": "thunar",
       "recipe": "thunar",
-      "version": "4.20.10-1"
+      "version": "4.20.10-1",
+      "validation": "verified"
     },
     {
       "appId": "gimp",
       "recipe": "gimp",
-      "version": "3.2.6-2"
+      "version": "3.2.6-2",
+      "validation": "verified"
     },
     {
       "appId": "mpv",
       "recipe": "mpv",
-      "version": "1:0.41.0-6"
+      "version": "1:0.41.0-6",
+      "validation": "verified"
     },
     {
       "appId": "imv",
       "recipe": "imv",
       "version": "5.0.1-3",
-      "recipeVersion": "5.0.1"
+      "recipeVersion": "5.0.1",
+      "validation": "verified"
     },
     {
       "appId": "libreoffice-writer",
       "recipe": "libreoffice",
-      "version": "26.8.0-2"
+      "version": "26.8.0-2",
+      "validation": "verified"
     },
     {
       "appId": "libreoffice-calc",
       "recipe": "libreoffice",
-      "version": "26.8.0-2"
+      "version": "26.8.0-2",
+      "validation": "verified"
     },
     {
       "appId": "libreoffice-impress",
       "recipe": "libreoffice",
-      "version": "26.8.0-2"
+      "version": "26.8.0-2",
+      "validation": "verified"
     }
   ],
   "entryPolicy": {

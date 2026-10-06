@@ -1,11 +1,11 @@
-# 应用中心签名直链与本地 HTTPS 真机验证
+# 应用中心本地HTTPS供给与验收
 
-> 日期：2026-10-04；设备基线：PICO Swan、PICO OS 6.2.0、Android 16/API 36、arm64-only。
-> 范围：Debug testing 供给、完整入口分类、实际图标与安装管理；应用保持 candidate，未安装 Release。
+> 日期：2026-10-06；设备：PICO Swan、PICO OS 6.2.0、Android 16/API 36、arm64-only。
+> 应用可用性由管理员确认；安装、像素、主机检查和APK Release证据分别注明范围。
 
 ## 当前供给
 
-|项目|当前值|
+|项目|值|
 |---|---|
 |APK|Debug 1.0/code 1；836256957 字节；SHA-256 `580f73b41efe8d127b1cba1336f18d19d8b88ca1a30632fb4f42aa8652cf54c9`|
 |发布|`note-apps-catalog-20261004`；schema v2；runtime `arch-arm-20260815-overlay-v1`|
@@ -21,60 +21,61 @@ APK固定安装/卸载目标、启动argv和描述。USB reverse仅服务回环�
 供给采用Arch官方签名二进制、项目源码重建/厂商封装包和共享入口签名数据包。
 当前配置及维护操作见[本地部署](../../AppCenterServer/docs/local-testing.md)。
 
-## 完整入口分类
+## 当前应用验收
 
-构建扫描固定 rootfs、基础 overlay 和全部323个上游包中的 applications desktop，
-解析包内软链接。31条源记录对应30个不同desktopId（Vim同时在base与升级包中）；
-30项全部明确分类，任何新可见但未审查的入口会阻断发布，所有公开项必须有APK图标。
-审查清单随共享入口包签名，不作为运行时用户应用白名单。
+管理员于2026-10-06确认下列版本可用；客户端版本清单validation=verified。
+应用收录表示当前本地服务与匹配客户端供给完成。审核更新不改变服务通道或授予自动矩阵结果。
+升级包、实质改变启动适配或相关运行环境时重新确认受影响范围。
 
-实际真机30个desktopId与签名审查清单完全一致。共享包提供以下16个同ID NoDisplay覆盖：
-
-|入口|默认隐藏原因|
+|应用入口|确认版本|
 |---|---|
-|`foot-server.desktop`|后台终端服务，不是独立窗口入口|
-|`footclient.desktop`|需要已运行的 Foot Server；平台使用内置独立终端|
-|`avahi-discover.desktop`|当前平台未提供 Avahi 服务发现会话|
-|`bssh.desktop`|当前平台未提供 Avahi 服务发现会话|
-|`bvnc.desktop`|当前平台未提供 Avahi 服务发现会话|
-|`foot.desktop`|与平台内置终端重复，终端只保留一个主入口|
-|`libreoffice-base.desktop`|当前套件供给仅公开 Writer/Calc/Impress；Base 尚无平台功能审核|
-|`libreoffice-draw.desktop`|当前套件供给仅公开 Writer/Calc/Impress；Draw 尚无平台功能审核|
-|`libreoffice-math.desktop`|公式编辑作为文档内功能，不单列应用卡片|
-|`libreoffice-startcenter.desktop`|套件启动中心与 Writer/Calc/Impress 主入口重复|
-|`lstopo.desktop`|hwloc 依赖附带的硬件拓扑诊断工具|
-|`qv4l2.desktop`|依赖附带的 Linux V4L2 诊断；平台不提供该设备接口|
-|`qvidcap.desktop`|依赖附带的 Linux V4L2 采集；平台不提供该设备接口|
-|`thunar-bulk-rename.desktop`|文件管理器子功能，由 Thunar 内部访问，不单列卡片|
-|`thunar-settings.desktop`|文件管理器设置，由 Thunar 内部访问，不单列卡片|
-|`xfce4-about.desktop`|Xfce 桌面关于工具，当前会话不是 Xfce|
+|foot内置终端|1.28.0-2|
+|Mousepad|0.7.0-1|
+|Thunar|4.20.10-1|
+|GIMP|3.2.6-2|
+|LibreOffice Writer / Calc / Impress|26.8.0-2|
+|mpv|1:0.41.0-6|
+|imv|5.0.1-3|
+|Chromium|153.0.8010.36-1|
+|Firefox|157.0-1|
+|QQ|5:3.2.34_53644-1|
 
-另有四项由上游NoDisplay隐藏：Pinentry、imv-dir、Mousepad设置、LibreOffice XSLT过滤器。
-公开主入口为NOTE九款、Vim、内置终端，共11张卡片；Vim保持未验证发现项。
-Base/Draw属于真实应用，批量重命名也可独立运行；隐藏是当前平台主入口策略，不能解释为
-在通用Linux上不可运行。终端/Avahi/V4L2/hwloc原二进制均保留，依赖包记录不变。
+imv鼠标指数输入倍率0.05，管理员接受当前缩放表现，反控偶发单格无可见缩放作为限制保留。
+Chromium为L0渲染，GPU初始化失败且沙箱禁用。Firefox关闭内容沙箱与共享内存sealing保护，
+管理员确认百度访问可用；GPU/WebGL、媒体、保存和完整自动矩阵未证明。
+具体配置与证据见[Firefox](device-validation-phase6.md#firefox-供给与验收)。
 
-主包与共享入口包在同一libalpm安装事务中选择，共享包禁止商店单独卸载；应用卸载保留
-全局规则和home。`/usr/share`→`/usr/local/share`→用户home按同ID覆盖；NoDisplay/Hidden
-及SpatialDesktop/PICO的OnlyShowIn/NotShowIn生效。扫描TryExec检查guest/home文件及
-执行位；排除身份保留以阻止低优先级入口重新出现。已安装策略按精确desktop匹配，
-不能借同一包内其它入口的“已验证”状态。未知本地程序仍可通过desktop发现。
+## 安装与呈现证据
 
-## 图标的实际消费
+|对象与来源|已验证|范围|
+|---|---|---|
+|Firefox / note-firefox-20261006|实际计划新增Firefox/mailcap两包、升级共享入口包一包、无移除；HTTPS文件流量72102105字节，安装请求1次，已装其它应用保留|实际StoreController签名安装与状态更新|
+|Firefox图标与文本|实际512×512绘制，11942种像素值；简介与生成配置一致|Android资源消费，不代替头显光学画面|
+|Firefox适配Debug|基础smoke21.5秒通过，rootfs/overlay READY 20260815|基础检查，完整窗口/GPU/输入矩阵未运行|
+|Firefox收录APK|verified和适配argv已入包，同签名覆盖安装，数据保留|构建、配置核对及安装；普通profile页面未追加验证|
+|imv 5.0.1-3 / note-imv-direct-packages-20261006|实际LAN下载DB/签名及主包/签名350919字节，离线卸载/缓存重装；源码ELF匹配|该发布的安装及图片证据|
+|imv图片|4032×2268 JPEG在1600×900实际Surface有内容|固定图片出图，不授予GPU或全部格式结论|
+|QQ供给与分类|签名HTTPS整包大小/hash/TLS通过；设备16入口均有具体类别，QQ归社交；512×512图标实际绘制通过|管理员确认QQ可启动使用；保持既有有效配置|
+|当前分类客户端|clientVersion 1.0.3、签名目录可用；Debug基础smoke 16.3秒通过，同签名覆盖安装保留数据|分类与基础检查，不授予完整功能矩阵结论|
 
-11张卡片全部在真机通过相同资源映射取得图标，并实际解码/在Android Canvas绘制：
-10项APK PNG均512×512，像素颜色数分别大于2；imv为APK矢量，实际256×256绘制有174种
-像素值。APK内十份原PNG逐字节对照sources.json的hash与512px尺寸通过。
-Vim使用官网公开SVG，固定SHA-256、原SVG及Vim完整许可随APK分发。
-已安装列表不存在字母或通用占位图。Fit保持比例；头显最终光学清晰度未证明。
+供给/服务53项主机检查通过；客户端app/catalog/package-manager单测及模块边界通过。
+主机检查不替代设备功能；用户确认不补写保存、IME、媒体、性能或APK Release结果。
+当前签名目录与冻结成员完整性已核验，本地TLS拒绝错CA和错主机名；故障恢复在独立任务维护。
 
-未知程序的desktop Icon保留到快照，支持guest/home绝对PNG/JXL、用户hicolor与系统
-hicolor/pixmaps的有界查找，再由既有decoder异步解码。未提供可解码图标的未知用户
-程序仍保留通用图形，不因为缺图标删除程序；完整SVG/主题继承不在当前范围。
-公开来源与许可见[图标声明](../../SpatialStudio/app/src/main/assets/store-icons/NOTICES.md)，
-规则依据见[应用管理](application-management-and-terminal.md)。
+## 客户端与入口规则
 
-## 主机与 Debug 真机结果
+SpatialStudio管理页提供首页、应用中心、窗口管理、下载更新和设置；应用中心承担安装管理。
+客户端维护简介、使用说明、版本与全部列表顺序；descriptionSources只作为配方编辑依据。
+分类依次为全部、办公、图像、影音、工具、社交、开发；每个入口至少属于一个具体类别。QQ归社交，未知分类回落工具，全部汇总供给与本机入口。
+详细交互以[应用管理设计](application-management-and-terminal.md)为准。
+
+共享入口包在同一安装事务中加入，禁止应用中心单独卸载；应用卸载保留全局规则及home。
+NoDisplay覆盖Foot重复/服务入口、Avahi、lstopo、V4L2、Thunar辅助入口、Xfce关于以及
+未公开的LibreOffice Base/Draw/Math/启动中心；依赖和套件文件保留。
+原始包的Pinentry、imv-dir、Mousepad设置、LibreOffice XSLT过滤器采用上游隐藏声明。
+TryExec、Hidden和SpatialDesktop/PICO的OnlyShowIn/NotShowIn按实际desktop执行，用户home覆盖优先。
+未知本机程序继续发现，Icon支持有界PNG/JXL及hicolor/pixmaps解析；完整SVG/主题继承未实现。
+官方来源、图标hash及许可见[图标声明](../../SpatialStudio/app/src/main/assets/store-icons/NOTICES.md)。
 
 ## 当前限制
 
@@ -85,29 +86,28 @@ LibreOffice三入口共包，卸载影响整个套件；内置终端不提供下
 
 ## 复现与清理
 
+按[本地操作](../../AppCenterServer/docs/local-testing.md)选择新release并准备制品、目录与匹配客户端。
+以下为可选Debug复现入口，运行范围按任务选择：
+
 ```bash
 source tools/activate-host.sh
 source scripts/lib/linux-common.sh
 configure_java_proxy
 (cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.3.json :app-catalog:test :package-manager:test :app:testDebugUnitTest :app:assembleDebug checkModuleBoundaries --console=plain)
 scripts/install-linux.sh --configuration Debug
-python3 AppCenterServer/scripts/service.py start
+python3 AppCenterServer/scripts/service.py status
 python3 AppCenterServer/scripts/device.py
 scripts/smoke-device-linux.sh --configuration Debug
 python3 scripts/appcenter_device_gate.py --app firefox --mode install
 python3 scripts/appcenter_device_gate.py --app firefox --mode open
 ```
 
-完整本地包位于`downloads/appcenter/packages/note-apps-catalog-20261004.zip`。
-重新制作必须选新release ID，命令见[本地使用](../../AppCenterServer/docs/local-testing.md)。
-运行中包服务禁止换源，切换release先结束旧会话再重启APK；没有绕过来源保护。
-本地服务和已装候选保留供手测；停止：`python3 AppCenterServer/scripts/service.py stop`。
-私钥、ZIP与日志只在项目忽略目录，不进入Git。
+服务及已安装应用保留供使用；停止服务使用python3 AppCenterServer/scripts/service.py stop。
+必要产品适配和用户profile保留，临时探针/profile及测试文件精确清理；私钥、包和日志仅在忽略目录。
 
 ## Release 用户验证
 
-未构建/安装/测试Release；testing来源和开发CA不进入Release。准备正式
-`SpatialStudio/keystore/keystore.properties`后：
+Android Release未安装/运行；当前testing来源与开发CA只在Debug提供。正式keystore配置后：
 
 ```bash
 source tools/activate-host.sh
@@ -118,6 +118,5 @@ scripts/install-linux.sh --configuration Release --allow-data-reset
 scripts/smoke-device-linux.sh --configuration Release
 ```
 
-换签需卸载重装；`--allow-data-reset`清应用数据/rootfs/Linux home，之后重新安装离线环境。
-Release必须正式keystore；smoke主要断言dumpsys无Debug probe、非DEBUGGABLE等静态项，
-不覆盖头显最终画面、键鼠/IME、网页、音视频或长稳，不证明Debug testing来源的在线安装。
+换签重装会清APK数据/rootfs/Linux home，之后需重新准备离线环境。Release静态smoke断言
+无Debug probes、非DEBUGGABLE等，不证明网页、输入、音视频、保存、长稳或头显最终画面。

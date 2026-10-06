@@ -128,9 +128,9 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   名称/summary/分类标签、右端主操作；正文顺序为简介、非空说明、含版本的详细信息、卸载。
   卡片仅显示简短功能简介与操作状态，不拼验证提醒；usageInstructions空白时标题和正文均隐藏。文本由AppCenterServer各款app.json的display生成，管理员手工文案随APK更新。
 
-- NOTE 应用图标以固定 desktopId 选择本地 drawable，无网络/rootfs 前置；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。
+- 应用中心图标以固定 desktopId 选择本地 drawable，无网络/rootfs 前置；SVG 来源、校验与许可随 assets/store-icons 分发，Fit 保持比例，未知应用用通用图形。Debug open_twice 仅核验实际启动占用/重复拒绝/终态释放，不代表窗口出图。
 
-- NOTE 候选安装目标由 APK 固定注册表给出主包与共享入口包；共享入口包受卸载保护，应用删除不删除全局 NoDisplay 规则。
+- 下载应用安装目标由 APK 固定注册表给出主包与共享入口包；共享入口包受卸载保护，应用删除不删除全局 NoDisplay 规则。
 
 - Debug icon_audit 核验完整 installedItems、实际资源解码/绘制与本地图标消费；不得仅用资源文件存在或少数隐藏 ID 当完整列表已验证。Vim 使用官网固定 hash 的512px图标，仍为未验证发现项。
 

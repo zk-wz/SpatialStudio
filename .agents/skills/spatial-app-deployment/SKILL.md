@@ -1,108 +1,72 @@
 ---
 name: spatial-app-deployment
-description: 为 SpatialStudio 新增、安装、精选收录、产品化应用或修复共同部署契约时，统一审核软件来源、启动边界、空间窗口呈现、输入、生命周期、安全与真机证据。仅启动、使用或普通排查已经接入的应用、运行既有测试时不要使用。
+description: 为 SpatialStudio 接入图形应用或终端工具、修改启动适配、审核收录或修改共享部署契约，确定供给边界与验证范围。普通安装、启动、排查已接入应用及运行既有测试使用对应操作流程。
 ---
 
-# SpatialStudio 应用接入与部署
+# SpatialStudio 应用接入与收录
 
-把“包能安装、进程能启动、窗口能出现”与“应用已达到产品可部署状态”严格分开。所有应用
-共享一套宿主契约，但保留应用声明的自然尺寸、可缩放性、固定对话框和媒体比例等语义；
-统一不等于把所有窗口强制成相同尺寸或行为。
+## 适用任务与资源
 
-## 何时使用
+新增应用配方或目录、改变wrapper/启动环境、审核应用收录，以及修改共享窗口或Host呈现路径时使用。
+先读[应用共同契约](references/application-contract.md)；需要安排功能测试、共享模块回归或
+APK Release验收时，再按[验证范围](references/validation-matrix.md)选择适用项。
+应用包生成使用 `$spatial-app-builder`，状态更新使用 `$spatial-todo-maintenance`。
+涉及新的PICO接口或行为时使用 `$pico-spatial-sdk`；采集Debug窗口/像素时使用 `$spatial-device-debug`。
 
-以下工作必须使用本 skill：
+## 状态与部署目标
 
-- 向测试软件配方、应用目录、APK 资产或 rootfs overlay 增加应用；
-- 为应用增加 wrapper、环境变量、desktop entry、启动参数或兼容特判；
-- 新增 Android Host Activity、专用 PICO WindowContainer、媒体/图像等独立 Surface 路径；
-- 把“未验证”应用提升为“已验证/精选/可发布”，或审核现有应用是否达到该等级；
-- 因某个应用暴露共性缺口，需要修改窗口、输入、渲染、生命周期或部署 Gate。
+分别记录以下信息：
 
-仅运行现有应用、抓取窗口、复现已知故障或执行既有 smoke 时，使用对应调试流程，不要把
-本 skill 扩大成普通设备操作仪式。
+- 应用审核：`unverified`表示待管理员确认，`verified`表示管理员已确认指定版本及有效配置可用。
+- 实现类型：Guest Linux应用复用Wayland链；Host能力随APK提供并承担其呈现/输入/生命周期契约。
+- 分发配置：当前为本地目录服务与独立HTTPS文件服务，协议channel为`testing`。
+- APK类型：Debug用于agent设备检查；Android Release签名、安装和验收按根AGENTS的独立流程。
 
-## 必读资源与路由
+“正式收录/部署应用”表示把管理员确认的应用加入当前应用中心服务器和客户端清单。
+远端文件存储、服务通道切换和Android Release发布以用户明确指定的操作为准。
+一个接入任务可以连续完成供给、用户验收和收录。
 
-- 每次接入、安装或审核都完整读取 [应用共同契约](references/application-contract.md)。
-- 只有要声明“已验证/精选/可发布”，或用户要求最终审核时，再完整读取
-  [验证与审核矩阵](references/validation-matrix.md)。候选包探索不需要提前跑完整发布矩阵。
-- 新增或修改非 launcher PICO container/Activity 时运行
-  `python3 .agents/skills/spatial-app-deployment/scripts/check-window-contract.py`。它只检查中央
-  frame/圆角字段是否存在真实消费者，是静态漏接线 tripwire，不能代替实际 Surface 验证。
-- 涉及 PICO WindowContainer、Surface、空间生命周期或 SDK 能力时同时使用
-  `$pico-spatial-sdk`；需要采集 Debug 真机窗口/像素证据时使用 `$spatial-device-debug`。
-  两者提供事实与取证方法，不能替代本 skill 的跨模块部署审核。
+## 终端工具的管理类型
 
 ## 接入流程
 
 ### 1. 先声明接入等级
 
-在改动前明确本轮目标，只能选择一个：
+## 接入与确认
 
-- **候选/测试供给**：可在显式测试入口安装，默认不进入产品 rootfs 或精选目录；
-- **未验证发现项**：可被安全解析和启动，但 UI 明示未验证；
-- **已验证/精选应用**：指定版本和代表性功能已通过共同契约与真机矩阵；
-- **Host 产品能力**：随 APK 发布的 Android/PICO 专用路径，必须完成跨层消费审核；
-- **Release 候选**：在上述状态之上完成正式签名、静态边界和用户目视交接。
+1. 在Phase 6.3新增或复用该应用的稳定TODO ID，初始未勾选，清单validation为unverified。
+2. 锁定软件来源、包版本/签名/hash/许可、runtime及适用的启动profile；声明代表性用途和停止线。
+   应用包由统一PackageService执行完整签名事务；可启动项采用APK固定的结构化argv，
+   仅包管理项不声明启动命令。
+3. 普通Guest应用核对实际安装、应用中心入口和代表性内容，保留相关版本与证据范围。
+   修改共享协议、窗口、GPU或Host路径时，执行对应模块的针对性回归。
+4. 管理员确认当前版本可用后，完成当前服务供给及客户端更新，标记verified并完成应用TODO。
+   记录确认日期、适用版本/配置和已知限制。自动矩阵、GPU、性能、头显及APK Release各自注明结果。
 
-不得因包存在、headless 创建了 `xdg_toplevel`、Debug 窗口出现或单次截图正常而越级。
+管理员要求停止测试时，停止应用实验和设备补测，继续完成已授权的打包、部署、状态更新和提交。
+主机打包/结构校验与应用功能测试分别说明；用户明确停止的检查不得以其它名称继续执行。
+已确认的应用保持其完成状态；报告的新故障或有效配置的实质变化需重新评估对应范围。
 
-### 2. 定义问题、证据和停止线
+## 适配与模块责任
 
-记录目标应用版本、来源、许可证、实际 backend、用户价值、接入方式和会改变路线的未知项。
-只调研会影响是否接入或实现方式的问题。候选应用若需要关闭签名、绕过项目 GPU/窗口主线、
-依赖系统特权、引入不可接受许可证，或只能以无法隔离的危险 wrapper 运行，应停止产品化并
-保持“测试/不兼容”，不能用更多特判掩盖。
+- 软件安装事务归PackageService；本地身份和启动策略归app-catalog/runtime-supervisor；
+  空间容器归spatial-window-host；Wayland/GPU协议归对应native模块。
+- 应用适配按程序和结构化argv限定作用域，声明用途、影响和维护条件；不得扩散到全局环境。
+  需要降低沙箱或其它保护时记录实际影响，由管理员确认该配置下的应用可用性。
+  可用性确认不授予GPU或安全Gate通过结论。
+- 必要的产品wrapper、环境配置和共享shim保留并维护；临时profile、探针及测试文件按实际归属清理。
+  应用收录不把下载包自动加入基础rootfs，默认离线资产由专门任务维护。
+- 签名、结构化启动、统一窗口呈现与用户数据保护遵守共同契约。不可满足的供给边界须明确报告。
 
-### 3. 保持模块边界
+## 共享呈现变更
 
-- 软件供给和事务属于 PackageService/受控测试配方；目录元数据属于 `app-catalog`；
-  结构化启动属于 `runtime-supervisor`；PICO 容器与 Android Surface 属于
-  `spatial-window-host`；Wayland 协议与渲染问题在对应 native 模块解决。
-- wrapper 只能补足经过证明的运行环境差异，必须按可执行文件/能力精确作用；禁止把应用名
-  特判塞进 compositor、renderer 或全局 guest 环境来冒充通用支持。
-- Linux 应用优先复用统一 Wayland 窗口链。Host 专用路径只有在能提供真实用户价值且不能
-  通过 guest 正确实现时采用，并承担与 Linux 路径等价的窗口、输入和生命周期契约。
+新增共享字段、容器或独立Surface时追踪：定义者→传输→实际消费者→resize/recreate恢复→证据。
+覆盖透明frame、内容圆角、自然尺寸/约束、输入坐标、父子/popup及关闭；媒体保持比例。
+运行 `python3 .agents/skills/spatial-app-deployment/scripts/check-window-contract.py` 检查静态消费，
+并按改动收集实际Surface证据；头显光学表现由用户目视确认。复用既有链的应用只核对适用契约
+和已知限制，共享模块完整矩阵在所属任务维护。
 
-### 4. 做跨层消费审核
+## 交付与文档
 
-对每个共享字段或行为列出：**定义者 → 传输载体 → 每个消费者 → resize/recreate 恢复点 →
-可观察证据**。只检查“上游已经传参”不算完成。
-
-至少审查：自然尺寸与约束、透明外缘、内容小圆角、内容坐标、是否允许 resize、媒体/图片
-比例、父子/modal/popup、输入焦点、关闭、Surface generation。若存在独立 Android
-`SurfaceView`/硬件层，不得假设父 View 的背景或裁剪会自动作用于实际 Surface；必须检查
-最终消费者并以实际像素和头显观感验证。
-
-发现某一应用暴露的是共享协议缺口时，先修共享契约并回归其它表示路径；只有上游行为确实
-特有且作用域可控时才允许应用级兼容项。
-
-### 5. 验证并给出状态
-
-按目标等级执行最小充分矩阵。Debug 真机是 agent 的设备 Gate；Release 只在用户当轮明确
-授权且正式 keystore 存在时由 agent 安装，否则提供用户命令和未证明项。验证报告必须同时
-写失败现象、排查、修复、已验证、未证明和清理。
-
-最终结论只能是“候选”“未验证”“已验证（列出范围）”“Release 候选”之一；禁止只写
-“安装成功/兼容”。若任何必需消费者未实现、实际 Surface 未证明、临时 probe/wrapper 未
-清理或产品路径依赖 Debug 接口，状态不得提升。
-
-## 不可省略的共同 Gate
-
-- 应用安装不关闭包签名，不执行 partial upgrade，不把测试配方静默打进产品镜像；
-- 启动只用结构化 argv，不以未知 `.desktop Exec` 或 wrapper 内容进入 `sh -c`；
-- 非 launcher 空间窗口复用中央透明 frame/内容小圆角策略，所有呈现路径都实际消费；
-- resize 按应用语义重排或保持内容比例，禁止把旧帧/视频/图片非等比拉伸；固定窗口不得
-  被伪装成自由缩放；
-- popup 和明确 parent 的 transient 留在正确父容器层级，未声明 parent 的新进程不推断嵌套；
-- click、drag、wheel、keyboard、IME/clipboard（适用时）与失焦释放经过实际 client 验证；
-- 正常关闭给应用处理未保存内容，Surface/Activity/container/process 的乱序关闭幂等收敛；
-- 日志、诊断和测试文件不泄露正文、凭据或完整私有路径；临时设备文件与兼容探针可清理；
-- PixelCopy/Android Surface 证据不能冒充 PICO Shared Space 最终光学画面，头显目视项单列。
-
-## 交付格式
-
-结束时简明报告：接入等级、产品价值、包/依赖变化、实际 backend、共享契约审核结果、主机
-与 Debug 真机证据、Release 状态、未证明项、清理结果和提交。若本轮只完成候选探索，明确
-指出哪些 Gate 尚未开始，避免后续维护者把测试供给误认为产品支持。
+报告当前版本、收录状态、部署位置、实际验证范围、已知限制、清理结果和提交。
+正文直接保存当前配置、有效事实和必要复现命令，版本追溯使用Git。

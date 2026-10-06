@@ -14,7 +14,7 @@ class CatalogStoreProjectListingTest {
     val tmp = TemporaryFolder()
 
     @Test
-    fun `refresh publishes only the injected project candidates`() {
+    fun `refresh publishes only project apps with client-owned review states`() {
         val env = layout()
         val store = env.store()
         val snap = store.refresh()
@@ -26,19 +26,19 @@ class CatalogStoreProjectListingTest {
         assertTrue(store.store.value.discover.none { it.componentId == "org.blender.Blender" })
         val storeDiscover = store.store.value.discover
         assertEquals(
-            ValidationStatus.UNVERIFIED,
+            ValidationStatus.VERIFIED,
             storeDiscover.single { it.componentId == "org.xfce.mousepad" }.validation,
         )
         assertEquals(
-            ValidationStatus.UNVERIFIED,
+            ValidationStatus.VERIFIED,
             storeDiscover.single { it.componentId == "org.xfce.thunar" }.validation,
         )
         assertEquals(
-            ValidationStatus.UNVERIFIED,
+            ValidationStatus.VERIFIED,
             storeDiscover.single { it.componentId == "org.gimp.GIMP" }.validation,
         )
         assertEquals(
-            ValidationStatus.UNVERIFIED,
+            ValidationStatus.VERIFIED,
             storeDiscover.single { it.componentId == "io.mpv.mpv" }.validation,
         )
         assertEquals(

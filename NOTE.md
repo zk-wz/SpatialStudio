@@ -125,15 +125,13 @@ GIMP 3.2.4 的 PNG/画笔/XCF 在明确版本的 Debug 样本验证通过；当�
 打开持久 Linux home：
 
 ```bash
-./scripts/launch-guest-app-linux.sh \
-  /usr/local/bin/thunar /home/spatialdesktop
+./scripts/launch-guest-app-linux.sh /usr/local/bin/thunar /home/spatialdesktop
 ```
 
 直接打开测试用例目录：
 
 ```bash
-./scripts/launch-guest-app-linux.sh \
-  /usr/local/bin/thunar /home/spatialdesktop/SpatialStudioTestCases
+./scripts/launch-guest-app-linux.sh /usr/local/bin/thunar /home/spatialdesktop/SpatialStudioTestCases
 ```
 
 ## Mousepad 文本编辑器

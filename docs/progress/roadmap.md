@@ -20,9 +20,9 @@
 最终显示，Linux 应用负责文档与用户空间；每个真实顶层窗口进入统一空间窗口模型。
 不启动完整桌面、systemd/Xorg，不为每个应用或窗口启动另一套 Linux 会话。
 
-先在当前仓库持续运行两个独立进程：目录服务只发签名元数据/HTTPS直链，安装包由本地
-Python HTTPS文件夹提供；正式计划以GitCode公开附件为文件宿主。客户端直接请求链接，
-目录服务器不保存、代理或转发包。当前不部署/测试轻量服务器。
+当前本地部署持续运行两个独立进程：目录服务只发签名元数据/HTTPS直链，安装包由本地
+Python HTTPS文件服务提供。客户端直接请求链接，目录服务器不保存、代理或转发包。
+管理员确认指定版本及有效适配后完成本地应用收录；远端存储在用户安排时独立接入。
 
 首款应用闭环：取得可信目录→以应用ID+版本请求直链→下载签名DB并绑定固定file仓库→
 libalpm准备完整升级/安装计划→确认→直接下载所需标准包→校验/验签提交→按APK本地策略
@@ -91,7 +91,7 @@ rootfs/home 保持独立。设置提供“所有文件访问”系统授权入�
 
 首批应用：foot、Mousepad、Thunar、GIMP、LibreOffice Writer/Calc/Impress、mpv、imv、
 Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blender 先证明 ARM 构建和
-实际 GPU/backend。首批功能可先交付，完整阶段及发布 Gate 不能因此自动标完成。
+实际 GPU/backend。应用可用性由管理员确认具体版本；自动设备矩阵、性能和正式Release发布Gate分别维护。首批功能可先交付，完整阶段及发布Gate不能因此自动标完成。
 
 ## 3. 已完成底座与真实限制
 
@@ -103,7 +103,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |Phase 4|G3-A Vulkan 与 G3-B Zink 正确性在 L1 通过；Mesa 26.2.2 已有 Debug 回归|G4=L2 在该设备固件链路闭死，不能包装零拷贝；60fps 性能未闭合|
 |Phase 5|G5 Debug 多窗口/父子/popup/关闭基线完成|Release、干净多窗性能与最终头显仍有待验项|
 |现有包管理|libalpm helper/IPC v5 分页、事务保护与大量主机回归已实现|新固定来源正常事务及ARM7002/7003已证；写入中断、重启持久化与完整恢复未闭合|
-|现有应用|明确版本的编辑/保存/窗口测试已证|当前供给版本的完整审核待完成|
+|现有应用|十下载入口及内置foot获管理员确认，Firefox完成本地收录|自动功能矩阵、GPU/安全/性能及APK Release按范围独立待验|
 |运行时维护|lease、v7 供给保护、子树回执、rev-8 配方有主机/宿主验证|真实ARM正常rev8供给已证；原始keyring再升级、异常监管者/保存退出尚未证|
 |最新设备安装|最新Debug直链版已装，基础smoke通过，本轮未清数据；数据保留|完整矩阵和手动反馈待验|
 |新分发服务器|只发签名直链的本地目录与独立HTTPS文件服务、标准包逐文件直链及Debug真机安装管理|完整切版/元数据恢复及故障矩阵待验；远端存储/目录为按需扩展|
@@ -122,7 +122,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |input-bridge|键鼠、焦点、IME、剪贴板及坐标变换|
 |xwayland-bridge|可选具体 X11 应用兼容，不污染 Wayland 主线|
 |diagnostics|限量脱敏日志、能力/版本/错误码与诊断|
-|AppCenterServer|离线签名直链发布、只读目录、元数据保留/撤回；独立HTTPS文件进程仅用于本地测试|
+|AppCenterServer|离线签名直链发布、只读目录、元数据保留/撤回；独立HTTPS文件进程承担本地包供给|
 
 Linux Vulkan 使用 Turnip KGSL，OpenGL 使用 Zink→Turnip；Host 使用 vendor GPU 输出 PICO
 Surface。实际 L1 GPU copy 不能写零拷贝，软件 renderer 不能静默通过 GPU Gate。Mesa 补丁
@@ -186,7 +186,7 @@ appId/desktopId/包身份/精确版本、runtime/backend 后选择策略。未�
 故障恢复、信任轮换、平台Gate及APK发布分别验收；应用可用性按管理员确认维护。
 AppImage/Flatpak 不作为首版主线；具体高价值应用需要时另做兼容与开销实验。
 
-## 6. 重新评估的阶段规划
+## 6. 阶段规划
 
 |阶段|主题|状态/退出重点|唯一 TODO|
 |---|---|---|---|
@@ -223,10 +223,10 @@ Phase 6.3 首款应用用于 P6.1 首款 Gate，故先完成对应底层 P6.1-00
 |G5|Debug 多窗口基线通过；最终版本回归/Release 按实际证据|
 |G6|可选 XWayland，尚未通过，不阻塞 Wayland-only MVP|
 |新来源 Gate|P6.1-009 + SRV-A3，真实固定来源安装/使用/卸载与故障矩阵|
-|应用审核 Gate|Phase 6.3 每个具体版本的功能+共同契约；不以安装成功顶替|
+|应用审核 Gate|Phase 6.3供给与客户端部署、指定版本/适配的管理员确认、证据和限制；自动矩阵独立记录|
 |发布 Gate|Phase 8 正式签名/来源/恢复/安全/许可 + Phase 9 当前冻结范围性能/用户验收|
 
-功能 MVP 不等于完整 Phase 6 已完成；首批供给不等于22款全完成；主机服务通过不等于
+功能 MVP 不等于完整 Phase 6 已完成；首批供给不等于全部应用条目完成；主机服务通过不等于
 真机兼容。Agent 日常使用 Debug，用户测试正式 Release。只做静态 dumpsys 的 Release
 smoke 不能证明空间光学画面、真实输入、音画同步或文档保存，交接需提供命令和人工项。
 

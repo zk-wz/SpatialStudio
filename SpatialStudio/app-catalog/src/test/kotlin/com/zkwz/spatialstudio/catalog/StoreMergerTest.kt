@@ -16,6 +16,19 @@ class StoreMergerTest {
 
     private val generation = CatalogGeneration.EMPTY.copy(locale = "zh_CN")
 
+    @Test fun `reviewed application keeps verification only for its installed package version`() {
+        val imv = launcher("imv", "imv.desktop", "imv").copy(packageName = "imv")
+        val reviewed = imv.copy(validation = ValidationStatus.VERIFIED)
+        val presentation = StorePresentation("imv.desktop", "imv", "5.0.1-3", "图片查看器", "")
+        fun state(version: String?) = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), listOf(reviewed),
+            "zh_CN", generation, presentations = listOf(presentation),
+            installedVersions = version?.let { mapOf("imv" to it) }.orEmpty()).installed.single()
+        assertEquals(ValidationStatus.VERIFIED, state("5.0.1-3").validation)
+        assertEquals(ValidationStatus.UNVERIFIED, state("5.0.1-4").validation)
+        assertEquals(ValidationStatus.UNVERIFIED, state(null).validation)
+        assertEquals(StoreAction.OPEN, state("5.0.1-4").action)
+    }
+
     @Test fun `curated social category applies to installed vendor desktop even offline`() {
         val qq = launcher("qq", "qq.desktop", "QQ").copy(packageName = "linuxqq", categories = listOf("Network"))
         val curated = qq.copy(categories = listOf("Network", "InstantMessaging"))

@@ -17,8 +17,8 @@
   - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A0-001
-  - 验收：校验签名、schema、序列/有效期、aarch64/any、runtime 和最低 APK；普通安装拒绝 testing 候选，拒绝未知字段与重放。
-  - 进展：2026-10-04｜schema v2签署artifact URL/size/hash，拒绝不安全URL及未知字段；stable/轮换仍开放。
+  - 验收：校验签名、schema、序列/有效期、aarch64/any、runtime 和最低 APK；核对当前testing配置和APK固定注册表，拒绝未知字段与重放。
+  - 进展：2026-10-06｜schema v3按应用ID+版本签署标准包URL/size/hash，拒绝不安全URL及未知字段；轮换与完整边界矩阵待验。
   - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.1-002` APK 本地 launchProfile 注册表
@@ -26,7 +26,7 @@
   - 优先级：P0
   - 依赖：P6.1-001
   - 验收：集中管理 app/desktop/包身份与版本范围、结构化 argv、wrapper/backend；未知 profile 拒绝，无远端命令注入。
-  - 进展：2026-10-04｜APK candidate-apps.json 固定 NOTE 九入口的身份/精确版本/profile，与构建器共读；LibreOffice 三入口共包且本地 argv，通用版本范围/stable 仍开放。
+  - 进展：2026-10-04｜APK注册表由共同版本清单生成，精确身份/版本/profile匹配；LibreOffice三入口共包，argv与审核状态本地维护。通用版本范围待验。
   - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.1-003` 统一封闭的项目分发来源
@@ -74,7 +74,7 @@
   - 优先级：P0
   - 依赖：P6.1-002、P6.1-007
   - 验收：事务成功后完整重建 package→desktop→profile 映射；多入口不丢失，卸载按共享依赖影响求解，不手工删除库。
-  - 进展：2026-10-04｜当前note-apps-catalog发布七主包循环通过，LO三入口联动；完整30个desktopId审查、16项覆盖、真机11项实际图标通过，依赖保留；完整共享依赖功能审核仍开放。
+  - 进展：2026-10-06｜固定来源的多包安装循环及LO共包入口联动通过，依赖保留；当前31个desktopId分类、16项覆盖，Firefox新增签名安装/图标通过。完整共享依赖变更回归待验。
   - 证据：[应用中心真机验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [ ] `P6.1-009` 一款新来源全旅程与故障矩阵
@@ -133,20 +133,20 @@
   - 进展：2026-10-04｜主机跨页/不同入口/失败/取消/租约回归通过；实际 StoreController 双提交 startingDuring=true、duplicateBusy=true、startingAfter=false，仅一个 Mousepad Surface；头显按钮观感另验。
   - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
-- [x] `P6.1-016` NOTE 应用的 APK 内置图标
+- [x] `P6.1-016` 供给应用的 APK 内置图标
   - 状态：已完成
   - 优先级：P1
   - 依赖：—
-  - 验收：公开固定来源 SVG 与作者/许可/hash随 APK 分发；十款512px PNG（含终端/Vim）及imv矢量离线消费、Fit保持比例，未知应用保留本地图标或通用图形；构建打包和相关 Debug smoke 通过。
-  - 进展：2026-10-04｜十份PNG的APK字节/hash/512px核验及真机全部11项实际绘制通过，包含Vim官方图标；本地图标离线消费与17.6秒Debug smoke通过，头显光学清晰度未证明。
+  - 验收：公开固定来源 SVG 与作者/许可/hash随 APK 分发；所选应用的512px PNG及imv矢量离线消费、Fit保持比例，未知应用保留本地图标或通用图形；构建打包和相关 Debug smoke 通过。
+  - 进展：2026-10-06｜APK图标字节/hash/512px核验通过；11入口设备样本与Firefox新增图标实际绘制分别通过，含Vim。本地图标离线消费通过，头显光学清晰度未证明。
   - 证据：[图标来源](../../../SpatialStudio/app/src/main/assets/store-icons/NOTICES.md)；[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
-- [x] `P6.1-017` 预装供给完整区分应用和辅助入口
+- [x] `P6.1-017` 应用供给完整区分应用和辅助入口
   - 状态：已完成
   - 优先级：P1
   - 依赖：P6.1-013
   - 验收：逐项审查完整供给中的所有 desktop（含软链接），未分类可见入口阻断发布；签名共享入口包隐藏辅助、重复及未开放入口，所有保留卡片有清晰图标；离线/卸载/重装稳定，未知本地应用及图标/用户覆盖可发现；主机与完整 Debug 真机列表通过。
-  - 进展：2026-10-04｜完成：完整供给30个ID审查及16个隐藏覆盖发布，已装真机22→11项且全部实际图标；七包循环/离线自装图标/用户覆盖/无效入口过滤/17.6秒Debug smoke通过，无清数据。
+  - 进展：2026-10-06｜完成：当前供给31个desktopId分类、16个隐藏覆盖发布；已装11入口设备样本图标、七包循环、离线自装图标/用户覆盖/无效入口过滤通过，Firefox新增入口/图标另有证据，无清数据。
   - 证据：[应用中心验证](../../research/appcenter-direct-links-validation-20261004.md)
 
 - [x] `P6.1-018` 配方展示文案与详情版本、使用说明

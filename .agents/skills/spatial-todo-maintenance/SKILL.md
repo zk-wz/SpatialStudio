@@ -1,28 +1,36 @@
 ---
 name: spatial-todo-maintenance
-description: 更新 SpatialStudio 客户端和 AppCenterServer 的当前阶段 TODO、验收状态、最新进展和依赖；用于实施、验证、回归、阻塞、总结或规划调整。仅聊天解释且无任务变化时不触发。
+description: 更新 SpatialStudio 与 AppCenterServer 的当前任务、验收状态、进展和依赖。用于实施、验证、回归或规划调整，纯解释且无任务变化时不触发。
 ---
 
 # SpatialStudio TODO 维护
 
-客户端唯一清单为 `docs/progress/phases/phase-*.md`，服务器唯一清单为
-`AppCenterServer/docs/TODO.md`。应用审核只在 Phase 6.3 定义，服务器引用原任务ID。
-格式见 [TODO规范](../../../docs/progress/todo-format.md)。
+客户端任务权威为docs/progress/phases/phase-*.md，逐款应用只在Phase 6.3定义；
+服务器任务权威为AppCenterServer/docs/TODO.md，设计在同目录plan.md。
+客户端可引用SRV任务ID；服务器仅维护自身任务、内部链接及必要审核摘要。
+格式见[TODO规范](../../../docs/progress/todo-format.md)。
 
-## 更新方式
+## 完成条件
 
-- 按任务读取对应阶段及 `docs/progress/progress.md`；范围变化时再核对 roadmap 或服务器plan。
-- 保留有效任务的稳定ID、状态、优先级、依赖、验收、最新进展和证据。
-- 进展字段覆盖为最近一次日期、当前结果和剩余工作；不追加多轮日志或修改过程。
-- 取消任务直接删除，修正引用和依赖；删除无效设计、脚本、测试及文档引用。
-- 验收全部通过才勾选完成；主机、真机、头显和Release分别判断。需要的设备证据缺失时保持进行中。
-- 回归时重新打开任务，直接写当前失败及剩余工作。阶段完成须满足全部必需验收。
-- 验证说明只保存当前版本、有效结果、限制和必要命令。复用现有文档，不新增停用、迁移或交接记录。
-- progress只写当前阶段、当前可用能力与下一项。更新相关设计及退出条件后执行校验：
+- 普通工程任务按其明确的必需验收完成，主机、真机、头显、APK Release各自判断。
+- 应用任务按“供给与客户端部署完成、管理员确认指定版本及有效配置、记录证据和限制”完成。
+  同步客户端清单validation=verified；未确认的新应用保持unverified和未勾选。
+- 自动功能矩阵、共享模块/GPU Gate、性能和APK Release在所属任务或验证范围独立维护，
+  管理员确认不补写这些检查通过。具体功能列表作为代表性工作流记录，按实际证据注明范围。
+- 用户要求停止应用补测时保持已确认状态，记录范围与剩余限制，完成已授权的部署和文档。
+  新报告的故障或有效配置实质变化重新评估受影响任务，不重置无关应用。
+- 阶段完成仍须满足该阶段全部必需任务与退出条件。
+
+## 编辑与校验
+
+按任务读取阶段文件、progress及必要设计，保留稳定ID与依赖。
+进展覆盖为最近日期、当前结果和剩余事项；证据记录当前版本、配置、有效结果与限制。
+正文直接写有效要求，删除失效任务与引用，调整依赖；版本追溯使用Git。
+详细事实放验证文档，TODO只留短结论和链接，progress只留当前阶段、能力和下一项。
+文档和审核状态整理不触发应用重测或设备操作。
 
 ```bash
 python3 .agents/skills/spatial-todo-maintenance/scripts/check_todos.py
 ```
 
-检查器验证结构和依赖，证据范围仍需人工核实。按根AGENTS主题提交规则本地提交；本skill
-不授权设备操作、外部部署或push。
+检查器验证结构、链接和依赖，事实范围由维护者核实。按根AGENTS分主题本地提交。

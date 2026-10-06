@@ -64,7 +64,12 @@ object StoreMerger {
         fun present(item: StoreItemSnapshot): StoreItemSnapshot {
             val copy = display[item.desktopId]?.takeIf { it.packageName in item.packageNames }
             val actualVersion = if (item.installed) item.packageNames.mapNotNull(installedVersions::get).distinct().singleOrNull() else null
+            val validation = if (item.installed && item.validation == ValidationStatus.VERIFIED &&
+                copy != null && actualVersion != copy.version &&
+                curated.any { it.desktopId == item.desktopId && it.validation == ValidationStatus.VERIFIED }
+            ) ValidationStatus.UNVERIFIED else item.validation
             return item.copy(summary = copy?.summary ?: item.summary,
+                validation = validation,
                 description = copy?.description?.trim() ?: item.description,
                 version = actualVersion ?: copy?.version,
                 usageInstructions = copy?.usageInstructions?.trim().orEmpty())

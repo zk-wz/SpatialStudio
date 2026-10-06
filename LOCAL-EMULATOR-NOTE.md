@@ -53,9 +53,7 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 打开测试视频：
 
 ```bash
-./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/mpv \
-  --player-operation-mode=pseudo-gui -- \
-  /home/spatialdesktop/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4
+./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/mpv --player-operation-mode=pseudo-gui -- /home/spatialdesktop/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4
 ```
 
 ## 图片查看器
@@ -63,8 +61,7 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 打开测试图片：
 
 ```bash
-./scripts/local-emulator-linux.sh gui-exec /usr/bin/imv \
-  /home/spatialdesktop/SpatialStudioTestCases/images/real/landscape-gosaikunda-snow.jpg
+./scripts/local-emulator-linux.sh gui-exec /usr/bin/imv /home/spatialdesktop/SpatialStudioTestCases/images/real/landscape-gosaikunda-snow.jpg
 ```
 
 ## LibreOffice
@@ -78,8 +75,7 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 使用 Calc 打开指定表格：
 
 ```bash
-./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/localc \
-  /home/spatialdesktop/SpatialStudioTestCases/spreadsheets/calc-sample.ods
+./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/localc /home/spatialdesktop/SpatialStudioTestCases/spreadsheets/calc-sample.ods
 ```
 
 使用 Impress 新建空白演示文稿：
@@ -91,8 +87,7 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 使用 Impress 打开指定演示文稿：
 
 ```bash
-./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/loimpress \
-  /home/spatialdesktop/SpatialStudioTestCases/presentations/impress-sample.odp
+./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/loimpress /home/spatialdesktop/SpatialStudioTestCases/presentations/impress-sample.odp
 ```
 
 使用 Writer 新建空白文本文档：
@@ -104,8 +99,7 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 使用 Writer 打开指定文本文档：
 
 ```bash
-./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/lowriter \
-  /home/spatialdesktop/SpatialStudioTestCases/documents/writer-sample.odt
+./scripts/local-emulator-linux.sh gui-exec /usr/local/bin/lowriter /home/spatialdesktop/SpatialStudioTestCases/documents/writer-sample.odt
 ```
 
 ## Chromium

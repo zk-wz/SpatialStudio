@@ -9,13 +9,14 @@ rootless XWayland、Android Host 原生能力，还是仅测试/诊断软件，�
 |---|---|
 |来源|记录上游/Arch Linux ARM 包、版本、架构、许可证和维护状态；不把仓库存在等同兼容。|
 |产品价值|说明为何进入测试配方、精选目录或 APK；依赖、安装体积和常驻开销与价值相称。|
-|状态|区分候选、未验证、已验证/精选、Host 产品能力、Release 候选；UI 与文档使用同一状态。|
+|审核|客户端validation记录管理员对指定版本与有效配置的可用性确认；供给channel、实现类型和APK构建类型分别记录。|
 |事务|Arch 安装保持签名并遵守完整升级语义；禁止 `pacman -Sy <pkg>` 和后台静默 Syu。|
 |隔离|测试专用包、shim、probe 和文件不进入默认产品资产；产品 wrapper 必须可审查、可限定、可回退。|
 |供应链|随 APK 的二进制/源码固定版本、来源、hash 和许可证；动态安装由受控 PackageService 处理。|
 
-真机软件通过签名目录的HTTPS直链获取完整依赖集合，由PackageService安装。应用审核
-绑定具体release/runtime/profile；本地GUI测试供给只用于开发对照。AUR/yay属于高级终端边界。
+当前应用中心由本地目录服务与独立HTTPS文件服务提供签名直链，PackageService按实际计划安装。
+审核记录注明包版本、runtime、profile与验证来源；管理员确认后完成当前服务和客户端收录。
+自动矩阵、GPU/安全/性能与APK Release分别记录。AUR/yay属于高级终端边界。
 
 ## 2. 发现与启动
 
@@ -107,8 +108,8 @@ rootless XWayland、Android Host 原生能力，还是仅测试/诊断软件，�
 
 - 不记录凭据、键盘/IME/剪贴板/文件正文、媒体内容或不必要的完整私有路径。用稳定 appId、
   launchId、windowId、mediaId、requestId 和错误码关联证据。
-- wrapper、shim 和环境降级必须在日志/目录元数据中可解释。需要关闭 sandbox、namespace
-  或安全功能时单独评估作用域，不能把测试 workaround 静默变成所有应用默认值。
+- 产品wrapper、shim及兼容环境须记录当前用途、作用域、实际影响和维护条件。沙箱降级
+  按具体应用限定并交管理员确认；应用可用性与安全Gate分别判断。临时探针与profile精确清理。
 - 兼容声明写清应用版本、backend、验证功能、渲染路径、已知差异和未证明项。窗口出现、
   编译成功、包安装成功或模拟器成功都不是产品兼容结论。
 

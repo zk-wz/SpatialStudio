@@ -1,4 +1,4 @@
 interface:
-  display_name: "Spatial App Deployment"
-  short_description: "统一审核 SpatialStudio 应用接入、安装与最终部署"
-  default_prompt: "使用 $spatial-app-deployment 为 SpatialStudio 接入并审核这个应用。"
+  display_name: "应用接入与收录"
+  short_description: "审核应用来源与启动适配，按用户验收维护本地收录和独立验证范围"
+  default_prompt: "使用 $spatial-app-deployment 接入指定应用，记录适配与验证范围，并在用户确认后完成当前应用中心收录。"

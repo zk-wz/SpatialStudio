@@ -17,15 +17,15 @@
 - `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
 - Chromium/Electron：GUI 启动经 `ChromiumLaunch` 注入 `--ozone-platform=wayland`、
   `--no-sandbox`、`--use-gl=angle`、`--use-angle=opengles`、`--disable-features=Vulkan`；
-  Chromium 151 Wayland 不允许 native `--use-gl=egl`。禁止默认
+  Chromium Wayland 使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认
   `--in-process-gpu` / `--disable-dev-shm-usage`（前者扩大崩溃域，后者绕过现有 shm）。
   按 argv0 白名单或同目录 `chrome-sandbox` / `chrome_crashpad_handler` 识别；若
   distro launcher 已有 SpatialStudio-managed `/etc/*-flags.conf`，该文件是唯一
-  参数来源，catalog 不再向 argv 重复注入，Electron/direct binary 仍由 catalog 注入。
+  参数来源，catalog跳过重复注入；Electron/direct binary由catalog注入。
 - 商店/发现视图不收录 AUR；yay 只作为终端预装工具出现
 - Wayland 输入没有“已处理”回执；返回行为由独立 `input-capabilities.json` 兼容注册表、
   精选 manifest 或 desktop 扩展字段 `X-SpatialDesktop-BackBehavior` 显式声明。能力注册
-  不得改变测试供给/精选状态；desktop/用户声明优先于注册表，全部缺失才回退
+  不得改变应用供给或审核状态；desktop/用户声明优先于注册表，全部缺失才回退
   `pico-system`。禁止根据标题、画面变化或超时猜测；`history-alt-left` 与
   `history-browser-back` 是通用能力值，不得在 Host 写应用名特判。
 - 恶意 Exec / 路径穿越 / 超长字段必须硬拒绝（错误码 7101/7102）
@@ -40,9 +40,9 @@
   失败保持空目录与待刷新说明，不能将被替换系统树上的旧卡片当仍已安装。
   只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。
 
-- 可安装范围仅由注入的 ProjectListing 决定；缺目录、离线或签名失败不读取外部元数据作为安装列表，仍扫描已安装 desktop。包所有权来自实际 pacman local files/desc。APK 兼容 manifest 仅提供启动策略，候选保持 UNVERIFIED。
+- 可安装范围仅由注入的 ProjectListing 决定；缺目录、离线或签名失败不读取外部元数据作为安装列表，仍扫描已安装 desktop。包所有权来自实际 pacman local files/desc。APK 兼容 manifest 提供启动策略及管理员确认的版本验证状态；未审核版本保持 UNVERIFIED，服务器不能授予验证状态。
 
-- LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装，仍为 UNVERIFIED；卸载影响以同一 libreoffice-fresh 包完整计划为准。
+- LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装；验证状态逐入口读取客户端清单，卸载影响以同一 libreoffice-fresh 包完整计划为准。
 
 - 扫描 guest desktop/存在性时，绝对软链接以 guest root 为根解释，最多16跳；相对父路径不得越出 root。不得用 Android File.isFile 直接判定 guest 绝对链接，也不得把源文件解析结果改成新的 desktop/包身份。
 

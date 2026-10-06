@@ -44,12 +44,15 @@ class RecipeTest(unittest.TestCase):
             client_documents(self.path, self.root)
 
     def test_generated_client_binds_custom_package_version_to_local_launcher(self):
+        value = json.loads(self.path.read_text())
+        value['apps'] = [row for row in value['apps'] if row['appId'] == 'imv']
+        write(self.path, value)
         registry, catalog = client_documents(self.path, self.root)
         app = next(a for a in registry['apps'] if a['appId'] == 'imv')
         self.assertEqual('5.0.1-3', app['version'])
         self.assertEqual(['/usr/bin/imv'], next(a for a in catalog['apps'] if a['appId'] == 'imv')['execOverride'])
-        self.assertEqual(9, len(registry['apps']))
-        self.assertEqual(9, len(catalog['apps']))
+        self.assertEqual(['imv'], [row['appId'] for row in registry['apps']])
+        self.assertEqual(['imv'], [row['appId'] for row in catalog['apps']])
         self.assertFalse(any(a['packageName'] == 'foot' for a in registry['apps']))
 
     def test_selection_changes_both_client_documents_and_keeps_suite_shared(self):
@@ -60,6 +63,41 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual(3, len(registry['apps']))
         self.assertEqual({'libreoffice-fresh'}, {a['packageName'] for a in registry['apps']})
         self.assertEqual({a['appId'] for a in registry['apps']}, {a['appId'] for a in catalog['apps']})
+
+    def test_version_review_controls_client_state_and_defaults_to_unverified(self):
+        value = json.loads(self.path.read_text())
+        picks = {row['appId']: copy.deepcopy(row) for row in value['apps']}
+        accepted = picks['org.xfce.mousepad']
+        accepted['validation'] = 'verified'
+        pending = picks['thunar']
+        pending.pop('validation', None)
+        value['apps'] = [accepted]
+        write(self.path, value)
+        before_registry, _ = client_documents(self.path, self.root)
+
+        value['apps'].append(pending)
+        write(self.path, value)
+        pending_registry, catalog = client_documents(self.path, self.root)
+        self.assertEqual({'org.xfce.mousepad': 'verified', 'thunar': 'unverified'},
+                         {row['appId']: row['validation'] for row in catalog['apps']})
+        self.assertEqual({'org.xfce.mousepad', 'thunar'},
+                         {row['appId'] for row in pending_registry['apps']})
+        self.assertEqual(before_registry['apps'][0], pending_registry['apps'][0])
+
+        pending['validation'] = 'verified'
+        write(self.path, value)
+        reviewed_registry, catalog = client_documents(self.path, self.root)
+        self.assertEqual(pending_registry, reviewed_registry)
+        self.assertEqual({'org.xfce.mousepad': 'verified', 'thunar': 'verified'},
+                         {row['appId']: row['validation'] for row in catalog['apps']})
+        pending['validation'] = 'unverified'
+        write(self.path, value)
+        _, catalog = client_documents(self.path, self.root)
+        self.assertEqual('unverified', next(row for row in catalog['apps'] if row['appId'] == 'thunar')['validation'])
+        pending['validation'] = 'anything'
+        write(self.path, value)
+        with self.assertRaisesRegex(ValueError, '验证状态'):
+            client_documents(self.path, self.root)
 
     def test_unknown_version_does_not_fall_back_to_latest(self):
         with self.assertRaises(FileNotFoundError):
@@ -80,7 +118,10 @@ class RecipeTest(unittest.TestCase):
         registry, catalog = client_documents(self.path, self.root)
         self.assertEqual(['imv'], [a['appId'] for a in registry['apps']])
         self.assertEqual(['imv'], [a['appId'] for a in catalog['apps']])
-        self.assertEqual(9, len(supply_audit_registry(self.path, self.root)['apps']))
+        audit = supply_audit_registry(self.path, self.root)['apps']
+        audited_ids = {row['appId'] for row in audit}
+        self.assertTrue({'imv', 'org.xfce.mousepad', 'thunar'}.issubset(audited_ids))
+        self.assertEqual(len(audit), len(audited_ids))
 
     def test_path_traversal_and_duplicate_selection_are_rejected(self):
         for name in ['../imv', '/imv', 'imv/other']:

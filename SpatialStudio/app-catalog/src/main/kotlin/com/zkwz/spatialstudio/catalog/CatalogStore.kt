@@ -335,6 +335,7 @@ class CatalogStore(
                     else -> BackendPolicy.NATIVE_WAYLAND
                 },
                 validation = when (o.optString("validation")) {
+                    "verified" -> ValidationStatus.VERIFIED
                     "incompatible" -> ValidationStatus.INCOMPATIBLE
                     else -> ValidationStatus.UNVERIFIED
                 },

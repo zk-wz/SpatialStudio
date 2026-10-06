@@ -49,7 +49,7 @@ def main():
     if not args.baseline and not args.from_release:
         args.from_release = str(config.path_value('appcenter_build.source_release').relative_to(ROOT))
     sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
-    from recipes import client_documents, selection, read, supply_audit_registry, validate_entry_versions, artifact_matches_recipe, inside as recipe_inside
+    from recipes import client_documents, selection, read, supply_audit_registry, validate_entry_versions, artifact_matches_recipe, artifact_snapshot_compatible, inside as recipe_inside
     selection_path = recipe_inside(args.selection)
     registry = client_documents(selection_path)[0]
     picks = selection(selection_path)[1]
@@ -90,7 +90,7 @@ def main():
         publisher = importlib.util.module_from_spec(spec); spec.loader.exec_module(publisher)
         source = inside(args.from_release)
         original = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
-        if any(receipt['sourceSnapshotSha256'] != digest(source / 'catalog.json') for receipt, _ in artifacts.values()):
+        if any(not artifact_snapshot_compatible(receipt, config, original, digest(source / 'catalog.json')) for receipt, _ in artifacts.values()):
             raise ValueError('应用制品与发布的冻结依赖快照不同')
         fields = ('appId', 'desktopId', 'packageName', 'launchProfileId')
         expected_apps = {tuple(p[field] for field in fields) for p in selected}

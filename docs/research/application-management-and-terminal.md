@@ -42,7 +42,8 @@ SpatialStudio版本取APK版本，应用中心版本取clientVersion，并用简
 [foot官方配置](https://codeberg.org/dnkl/foot/raw/branch/master/doc/foot.ini.5.scd)。
 可安装范围只来自可信项目发布目录；已安装 desktop 和用户手动入口可离线列举。
 AppStream 只作说明元数据，不决定安装权限；未配置项目目录时在线安装关闭。
-APK 启动兼容表本身不代表任何包版本已审核，候选只有明确版本的完整验收后才提升。
+客户端validation默认unverified，管理员确认指定版本及有效适配可用后标记verified。
+收录使用当前本地签名目录与HTTPS文件服务；自动功能矩阵、平台Gate及APK发布分别记录。
 AUR/yay 为高级终端路径，不能混入正式供给或忽略外部包数据库变化。
 
 appId、desktopId、packageName、LaunchId、WindowId 分开。一个包可有多个 desktop，
@@ -156,12 +157,12 @@ Spatial density、frame及WorldScale一致，在同一距离和朝向进行头�
 ## 应用与辅助入口
 
 软件包安装状态与应用可见性分别管理；依赖仍由 libalpm 正常安装和维护，不以安装原因
-隐藏全部依赖包，也不以 NOTE 支持名单限制本地发现。供给固定的共享包
-`spatialdesktop-app-entries 2.0.0-1`，随任一 NOTE 候选在同一事务中安装并受保护，
+隐藏全部依赖包，也不以供给支持名单限制本地发现。供给固定的共享包
+`spatialdesktop-app-entries 2.0.2-1`，随任一下载应用在同一事务中安装并受保护，
 应用卸载不移除共享规则。原始 ARM 应用包与签名不修改。
 
-共享包 `spatialdesktop-app-entries 2.0.0-1` 安装16个 `/usr/local/share/applications`
-同 ID 的 `NoDisplay=true` 入口和签名审查清单。默认主入口为 NOTE 九款、内置终端和
+共享包 `spatialdesktop-app-entries 2.0.2-1` 安装16个 `/usr/local/share/applications`
+同 ID 的 `NoDisplay=true` 入口和签名审查清单。默认主入口为十个下载入口、内置终端和
 独立 TUI 编辑器 Vim；Vim 保持未验证发现项。隐藏范围包含重复 Foot、Foot Client/Server、
 Avahi 三浏览器、lstopo、V4L2 两工具、Thunar 设置/批量重命名、关于 Xfce，及当前供给未开放的
 LibreOffice Base/Draw/Math/套件启动中心。Base/Draw 是真实应用，批量重命名也可独立运行；
