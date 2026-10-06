@@ -39,6 +39,9 @@ Firefox配置、profile证据与清理见[Firefox](device-validation-phase6.md#f
 QQ 3.2.34-53644 ARM64安装及管理员可用性确认见[QQ](device-validation-phase6.md#qq-linux-安装验证)；verified、本地HTTPS供给与社交分类，GPU/安全及APK Release范围独立记录。
 
 VS Code、Moonlight、Remmina三款签名安装、入口及代表性内容范围见[三款应用](device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；clientVersion 1.0.3，仍为unverified。
+Remmina 1:1.4.43-3-rdp1、FreeRDP 3.32.1与clientVersion 1.0.6的Debug签名安装、实际RDP/VNC加载、普通窗口像素及图形准备恢复见[Remmina连接诊断](device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)；头显误连Wi-Fi导致TCP超时，切换正确网络后头显及实际Guest的3389连接与RDP协商通过；Debug现场核验实际Windows画面与native键鼠事件，管理员确认本次头显键鼠可控制Windows；管理员对照确认PICO互联保持连接时RDP键鼠失效，完全断开后恢复；互联窗口消失不等于断联，底层机制与正式审核/性能/Release仍待验。
+VS Code当前修订1.140.0-4及clientVersion 1.0.5的Debug签名重装、普通终端CLI和项目树实图见[终端命令入口](device-validation-phase6.md#vs-code-终端命令入口)。用户明确要求的Release构建、独立签名换装及静态smoke通过，换签已清数据并保留home/设置备份；环境恢复、Release来源/CLI与头显未验，见[Release范围](device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)。
+Moonlight 6.1.0-7归工具，通用输出密度修复保留；启动段Surface已复现亮暗/近白跳变，完整上传与清后缓冲对照未解决，根因未定。按管理员要求停止补测，闪白适配与硬解/串流/头显/Release仍待办，见[Moonlight诊断](device-validation-phase6.md#moonlight-启动闪屏与硬解诊断)，保持unverified。
 C源码部署及GCC/Make真机编译见[开发示例](device-validation-phase6.md#c源码测试项目与工具来源)。
 
 共享空间显示使用同tag复用，89项app/62项window-host单测、13项真机显示专项与16.8秒基础smoke通过；

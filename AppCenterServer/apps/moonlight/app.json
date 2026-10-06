@@ -11,8 +11,8 @@
       "launchProfileId": "moonlight-wayland-v1",
       "name": "Moonlight",
       "categories": [
-        "AudioVideo",
-        "Game"
+        "Utility",
+        "RemoteAccess"
       ],
       "homepage": "https://moonlight-stream.org/",
       "license": "GPL-3.0-or-later",
@@ -28,8 +28,8 @@
       "comment": "远程游戏与桌面串流",
       "icon": "moonlight",
       "categories": [
-        "AudioVideo",
-        "Game"
+        "Utility",
+        "RemoteAccess"
       ],
       "backend": "native-wayland",
       "validation": "unverified",

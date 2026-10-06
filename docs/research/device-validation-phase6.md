@@ -1038,6 +1038,118 @@ Android Release未安装或运行；`run-as`上传只支持Debug，Release不开
 换签会清app数据/rootfs/home，需重新准备环境。静态smoke仅断言无probe receiver及非DEBUGGABLE，
 不验证上传、文件打开、窗口、像素或头显目视体验。
 
+## Moonlight 启动闪屏与硬解诊断
+
+2026-10-07，管理员确认：Moonlight刚打开的一段时间，内容区在正常画面与白页之间
+闪烁；其看到未检测到有效硬件加速视频解码器的提示时，闪烁已经停止。未连接远端、
+未操作时也会发生。此前“持续闪屏”及“正常/黑色交替”的表述不再作为当前现象。
+目标Swan/Android16/PICO OS6.2，固件build `20260929123621`；moonlight-qt
+6.1.0-7、Qt 6.11.2、Guest Mesa 26.2.2、GPU供给rev8，诊断字号125%。
+配方client/launch分类为`Utility/RemoteAccess`，Debug应用中心实际category=TOOLS。
+保持`unverified`，启动闪白尚未解决。按管理员要求停止继续实验，剩余适配在
+`P6.3-025`维护；重新实验须由管理员要求继续。
+
+已生效的通用缩放修复与其边界：
+
+- 修复前Qt首绑收到`wl_output.scale(1)`，之后服务端才提高密度为2；Qt分配
+  2572×1266 GPU buffer但没有再次设置buffer_scale，逻辑dst错误地为2572×1266，
+  导致1608×791 Surface裁切。软件Qt布局正常，Vulkan Qt也出现裁切。
+- `prepare_client_output`在身份校验后、insert/registry dispatch前初始化输出密度，
+  提交/销毁同步整个surface树的output enter/leave；不按Moonlight包名特判。
+  首绑scale=2、buffer_scale=2、逻辑geometry1286×633与实际完整布局已在Debug证明。
+- 固定APK `12e219150661c49dd48fb64cdf657c5e853c78cbcd553c94bbf6d86332de776e`
+  的六次同hash截图覆盖约26秒的弹窗稳定阶段；点击关闭警告、1760×1000 resize通过。
+  **这些离散截图没有覆盖刚启动的闪白，不能据此宣称启动闪烁已修复。**
+  该APK完整共享矩阵55/56，popup新断言专项5/5通过，未完成整套新矩阵；
+  fence超时、性能、恢复/长稳共存、头显与Release仍有未证明范围。
+
+启动段密集PixelCopy证据：
+
+临时Debug instrumentation在启动前先布防，再采集新建Moonlight Surface。
+每轮180次请求、输出256×125缩略像素；原Surface均1608×791，未发生resize。
+正常实验前后主应用PID保持不变。截图只证明Android Surface像素，
+不能证明PICO Shared Space最终合成或头显目视体验。
+
+|配置|APK SHA-256|成功采样/请求|采样结束距发现Surface|结果|
+|---|---|---|---|---|
+|默认GPU，既有通用缩放修复|`8fbb13b4df1a5eaa401d3d164f1462525f3654c9cdad6fa3e568b45d66e0a522`|180/180|3739ms|背景灰、浅灰、近白之间反复跳变|
+|仅将复用L1纹理改为完整上传|`cfabf8537e9e36c63ed50e628a2675d1edf6006f27543d84f9ac62c8a4792f4a`|178/180|2950ms|仍有跳变，未解决闪白|
+|仅在Host最终blit前清透明后缓冲|`b6ad791e7ecbccf6f0ca254c50480799bca5674cdb83b34f3dbeab5b31aca84a`|179/180|2503ms|仍有跳变，未解决闪白|
+|上述清后缓冲APK，Qt Quick软件诊断|同上|177/180|2670ms|背景采样点在弹窗出现后保持灰色，未见相同的背景亮暗跳变|
+
+- 默认GPU从发现Surface后16ms开始取得像素，五种hash共33段变化；弹窗布局保持，
+  但背景ROI的RGB在169、218之间反复切换，并出现245的近白帧。
+  这证明稳定阶段之前确有内容像素跳变，不能再仅用末段稳定截图否定报告。
+- 完整上传与清后缓冲各自仍出现背景169↔218，故不能把damage上传或后缓冲清理
+  作为这次启动闪白的已证根因，也不保留这两项实验改动。Wayland记录GPU主窗每次
+  `damage_buffer`均覆盖全buffer；增加等待时间、切软件绘制未作为产品修复。
+- 软件诊断的背景点自约91ms至2670ms保持169；其它内容仍更新，整图hash不固定。
+  该结果提示优先检查GPU路径的帧同步/缓冲及Qt GPU绘制，但尚不能区分
+  通用平台缺陷、Mesa/Zink问题与Moonlight/Qt专属行为。软件头显对照未获管理员确认，
+  不将软件诊断提升为有效应用适配或GPU Gate通过。
+
+当前清理与恢复：
+
+临时探针首次反射调用参数错误曾导致主应用进程退出，影响当时窗口；已向管理员说明，
+恢复主界面，未清app数据、rootfs或Linux home。修正后上述实验均保持PID。
+临时instrumentation源码/测试APK、未执行的源像素探针及两项实验性产品改动已清理；
+同签名恢复不含本轮实验改动的Debug，保留既有通用缩放修复及工具分类。
+恢复包clientVersion 1.0.6，SHA-256：`e0b9bb7d72ea99cab0ea310e3f39ca52a334f0387a0eeb3816ac75ea52579471`。
+本轮覆盖安装未清数据；恢复只检查安装及探针清理，不再进行功能或闪屏补测。
+469项Debug/纯JVM测试、非Android Rust工作区测试、Rust格式与模块边界通过；
+最终恢复APK未复跑设备smoke，不继承前述实验版本或旧矩阵的验收结果。
+
+硬解是独立限制：
+
+启动自检的VAAPI初始化失败、VDPAU不支持Wayland，Turnip没有
+`VK_KHR_video_decode_h264/h265/av1`；H.264 Vulkan hwaccel失败后选择yuv420p软件解码。
+图形GPU出图不等于Android硬件视频解码。现有通用缩放修复不会消除该警告；
+Host MediaCodec/Codec2桥接或Android原生Moonlight需独立评审空间窗口、输入及生命周期。
+未接入Host解码、未配对/连接远端、未使用凭据；串流、延迟、解码与性能未证明。
+
+后续待办：从启动前开始捕捉Guest源帧与Host Surface并关联buffer/fence，区分责任层；
+确认通用错误才修共享路径，否则评审应用适配。验收覆盖刚打开至解码器自检稳定全过程、
+重复冷/热启动及头显目视；硬解能力与实际远程串流分别验收。
+
+官方依据（2026-10-07读取）：
+[Wayland scale、surface与damage契约](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_surface)、
+[Qt 6.11.2窗口缩放](https://github.com/qt/qtbase/blob/v6.11.2/src/plugins/platforms/wayland/qwaylandwindow.cpp)、
+[Moonlight 6.1.0渲染循环](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/main.cpp)、
+[FFmpeg解码选择](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/streaming/video/ffmpeg.cpp)、
+[Linux 6.6 dma-buf同步](https://kernel.org/doc/html/v6.6/driver-api/dma-buf.html)、
+[EGL交换后缓冲语义](https://github.com/KhronosGroup/EGL-Registry/blob/main/sdk/docs/man/eglSwapBuffers.xml)。
+这些契约和实现资料不能单独证明目标设备启动闪白的根因。
+
+Debug构建/安装/smoke入口（本轮按管理员要求停止补测；以下供后续恢复使用）：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.6.json :app:assembleDebug testDebugUnitTest checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Debug
+scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1
+scripts/launch-guest-app-linux.sh /usr/bin/env QSG_INFO=1 WAYLAND_DEBUG=client SPATIAL_UI_SCALE_PERCENT=125 /usr/bin/moonlight
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+# 按实际windowId抓取；稳定弹窗截图不能替代启动段采样与头显观察。
+```
+
+本轮未安装或验证Release；其它独立授权会话的换签/静态验收不代表Moonlight可用。
+由用户先保存窗口、使用正式keystore执行：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.6.json assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug↔Release签名冲突需卸载重装，清app数据/rootfs/Linux home，须恢复底座和应用。
+Release smoke只断言无probe receiver、非DEBUGGABLE等静态项；不覆盖Moonlight启动
+闪白、缩放/resize、远程串流、硬解与头显目视。当前不要求管理员执行新实验。
+
 ## VS Code、Moonlight 与 Remmina VNC 安装
 
 目标为 Guest Linux 原生 Wayland 应用；成功证据为固定版本签名事务完成、实际 pacman
