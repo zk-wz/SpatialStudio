@@ -39,10 +39,31 @@ def write(path, value):
     part.replace(path)
 
 
+def build_inputs_hash(app):
+    inputs = copy.deepcopy(app)
+    inputs.pop('display', None)
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True, ensure_ascii=False,
+                                    separators=(',', ':')).encode()).hexdigest()
+
+
+def artifact_matches_recipe(receipt, directory, app):
+    return (receipt['buildInputsSha256'] == build_inputs_hash(app)
+            if 'buildInputsSha256' in receipt else receipt['recipeSha256'] == digest(directory / 'app.json'))
+
+
 def identifier(value, pattern=r'[a-z0-9][a-z0-9-]*'):
     if not isinstance(value, str) or not re.fullmatch(pattern, value) or '..' in value:
         raise ValueError('配方身份/版本不合法')
     return value
+
+
+def validate_display(row):
+    if not isinstance(row['summary'], str) or not row['summary'].strip() or len(row['summary']) > 80:
+        raise ValueError('应用简介必须为简短的功能描述')
+    if not isinstance(row['description'], str) or len(row['description']) > 1024:
+        raise ValueError('应用详细简介必须为有界纯文本')
+    if not isinstance(row['usageInstructions'], str) or len(row['usageInstructions']) > 4096:
+        raise ValueError('使用说明必须为有界文本，未填写时使用空字符串')
 
 
 def recipe(name, version, apps_root=APPS):
@@ -57,6 +78,16 @@ def recipe(name, version, apps_root=APPS):
     identifier(lock['packageVersion'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
     if lock['mode'] not in ('repository', 'source', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
         raise ValueError('供给模式不一致')
+    displays = app['display']
+    desktop_ids = set()
+    for row in displays:
+        identifier(row['desktopId'], r'[A-Za-z0-9._-]+\.desktop')
+        if row['desktopId'] in desktop_ids:
+            raise ValueError('应用展示入口重复')
+        desktop_ids.add(row['desktopId'])
+        validate_display(row)
+    if not app['builtin'] and desktop_ids != {row['desktopId'] for row in app['client']}:
+        raise ValueError('应用展示信息必须覆盖所有客户端入口')
     for field in ('installPackages', 'removePackages'):
         for package in app['management'][field]:
             identifier(package)
@@ -165,14 +196,43 @@ def selection(path=DEFAULT_SELECTION, apps_root=APPS):
 
 def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     body, rows = selection(path, apps_root)
-    clients, launches = [], []
+    clients, launches, presentations = [], [], []
     for _, app, lock, ids in rows:
         for name in ids:
             row = copy.deepcopy(next(a for a in app['client'] if a['appId'] == name))
             row['version'] = lock['packageVersion']
             clients.append(row)
             launches.append(copy.deepcopy(next(a for a in app['launch'] if a['appId'] == name)))
-    return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body)), dict(schemaVersion=2, apps=launches)
+            display = next(d for d in app['display'] if d['desktopId'] == row['desktopId'])
+            presentations.append(dict(desktopId=display['desktopId'], summary=display['summary'],
+                description=display['description'], usageInstructions=display['usageInstructions'],
+                packageName=app['packageName'], version=lock['packageVersion']))
+    for visible in body['entryPolicy']['visibleEntries']:
+        directory = apps_root / visible['packageName']
+        if (directory / 'app.json').is_file() and read(directory / 'app.json')['builtin']:
+            _, app, lock = recipe(visible['packageName'], visible['version'], apps_root)
+            display = next(d for d in app['display'] if d['desktopId'] == visible['desktopId'])
+            presentations.append(dict(desktopId=display['desktopId'], summary=display['summary'],
+                description=display['description'], usageInstructions=display['usageInstructions'],
+                packageName=app['packageName'], version=lock['packageVersion']))
+        elif 'display' in visible:
+            display = visible['display']
+            validate_display(display)
+            presentations.append(dict(desktopId=visible['desktopId'], summary=display['summary'],
+                description=display['description'], usageInstructions=display['usageInstructions'],
+                packageName=visible['packageName'], version=visible['version']))
+    order = body.get('recommendationOrder', [])
+    if not isinstance(order, list) or len(order) > 64 or any(not isinstance(d, str) for d in order) or len(order) != len(set(order)):
+        raise ValueError('推荐顺序必须是无重复的desktopId列表')
+    for desktop in order:
+        identifier(desktop, r'[A-Za-z0-9._-]+\.desktop')
+    supported = {row['desktopId'] for row in clients} | {row['desktopId'] for row in body['entryPolicy']['visibleEntries']}
+    order = [desktop for desktop in order if desktop in supported]
+    order += [row['desktopId'] for row in clients + body['entryPolicy']['visibleEntries'] if row['desktopId'] not in order]
+    return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body)), dict(
+        schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, presentations=presentations,
+        recommendationOrder=order)
+
 
 
 def supply_audit_registry(path=DEFAULT_SELECTION, apps_root=APPS):

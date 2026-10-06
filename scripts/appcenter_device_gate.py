@@ -42,8 +42,8 @@ def server(action):
 
 
 def transaction(adb, output, operation, app_id):
-    plan=invoke(adb,operation,output,app_id);require(plan,phase='AwaitingConfirmation')
-    result=invoke(adb,'confirm',output,app_id);require(result,phase='Completed',reindexFailed=False)
+    result=invoke(adb,operation,output,app_id)
+    require(result,phase='Completed',reindexFailed=False)
     return result
 
 
@@ -101,7 +101,7 @@ def main():
         actual = set(result['installedApps']) & shared_ids
         if actual != (shared_ids if installed else set()): raise DeviceError('共包多入口索引不完整')
     if not value['appInstalled']:
-        value = transaction(adb,output,'plan_install',app_id)
+        value = transaction(adb,output,'install',app_id)
         require(value,appInstalled=True)
     shared(value,True)
     if args.mode == 'cycle':
@@ -111,14 +111,14 @@ def main():
             if hidden_ids & set(result['installedApps']): raise DeviceError('辅助入口在卸载/重装后错误显示')
         try:
             server('stop')
-            removed=transaction(adb,output,'plan_remove',app_id)
+            removed=transaction(adb,output,'remove',app_id)
             require(removed,appInstalled=False);preserve(removed);shared(removed,False)
             offline=invoke(adb,'refresh',output,app_id)
             require(offline,catalogAvailable=False,appInstalled=False,terminalInstalled=True,terminalInstallable=False)
             preserve(offline)
         finally: server('start')
         online=invoke(adb,'refresh',output,app_id);require(online,catalogAvailable=True)
-        installed=transaction(adb,output,'plan_install',app_id)
+        installed=transaction(adb,output,'install',app_id)
         value = installed
         require(installed,appInstalled=True,terminalInstalled=True,terminalInstallable=False);preserve(installed);shared(installed,True)
     # 不复制个人文件，仅读受管来源配置与应用包元信息。

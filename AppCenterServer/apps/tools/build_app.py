@@ -12,7 +12,7 @@ import sys
 import tarfile
 import time
 import urllib.request
-from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package
+from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash
 
 
 def fields(text):
@@ -200,7 +200,7 @@ def main():
     receipt_path = work / 'artifact.json'
     if receipt_path.exists():
         cached = json.loads(receipt_path.read_text())
-        if (cached.get('recipeSha256') == digest(directory / 'app.json') and
+        if (artifact_matches_recipe(cached, directory, app) and
                 cached.get('versionSha256') == digest(directory / 'versions' / (args.version + '.json')) and
                 cached.get('sourceSnapshotSha256') == digest(snapshot / 'catalog.json')):
             p = (ROOT / cached['path']).resolve()
@@ -230,7 +230,8 @@ def main():
         filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package),
         signatureSha256=digest(Path(str(package) + '.sig')), license=row['license'],
         source=row['source'] if lock['mode'] == 'repository' else lock['source']['url'],
-        recipeSha256=digest(directory / 'app.json'), versionSha256=digest(directory / 'versions' / (args.version + '.json')),
+        recipeSha256=digest(directory / 'app.json'), buildInputsSha256=build_inputs_hash(app),
+        versionSha256=digest(directory / 'versions' / (args.version + '.json')),
         sourceSnapshotSha256=digest(snapshot / 'catalog.json'), validationStatus='candidate')
     write(work / 'artifact.json', artifact)
     print(json.dumps(artifact, ensure_ascii=False))

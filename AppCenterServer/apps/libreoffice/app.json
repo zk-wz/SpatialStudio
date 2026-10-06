@@ -16,7 +16,6 @@
       ],
       "homepage": "https://www.libreoffice.org/",
       "license": "MPL-2.0 AND LGPL-3.0-or-later",
-      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件",
       "iconResource": "store_libreoffice_writer"
     },
     {
@@ -31,7 +30,6 @@
       ],
       "homepage": "https://www.libreoffice.org/",
       "license": "MPL-2.0 AND LGPL-3.0-or-later",
-      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件",
       "iconResource": "store_libreoffice_calc"
     },
     {
@@ -46,7 +44,6 @@
       ],
       "homepage": "https://www.libreoffice.org/",
       "license": "MPL-2.0 AND LGPL-3.0-or-later",
-      "notice": "Writer/Calc/Impress 共用软件包，卸载会移除整个套件",
       "iconResource": "store_libreoffice_impress"
     }
   ],
@@ -131,5 +128,37 @@
     "ttf-carlito",
     "ttf-caladea",
     "ttf-liberation"
+  ],
+  "display": [
+    {
+      "desktopId": "libreoffice-writer.desktop",
+      "summary": "文本编辑高效工具",
+      "usageInstructions": "",
+      "description": "LibreOffice 的文字处理工具，适合撰写笔记、报告和长篇文档。通过样式、表格和图片组织内容，完成从文字编辑到页面排版的工作，并可将文档导出为 PDF。",
+      "descriptionSources": [
+        "https://www.libreoffice.org/",
+        "https://help.libreoffice.org/latest/en-US/text/swriter/main0503.html"
+      ]
+    },
+    {
+      "desktopId": "libreoffice-calc.desktop",
+      "summary": "电子表格编辑工具",
+      "usageInstructions": "",
+      "description": "LibreOffice 的电子表格工具，用表格整理数据，通过公式计算和图表呈现结果。适合制作预算、清单和统计报表，也可用于分析数据，并与套件中的其他工具配合使用。",
+      "descriptionSources": [
+        "https://www.libreoffice.org/",
+        "https://help.libreoffice.org/latest/en-US/text/scalc/main0503.html"
+      ]
+    },
+    {
+      "desktopId": "libreoffice-impress.desktop",
+      "summary": "演示文稿制作工具",
+      "usageInstructions": "",
+      "description": "LibreOffice 的演示文稿工具，可以将文字、图片和图表组织成幻灯片。通过版式和模板安排内容，制作工作汇报、课程讲义和演示材料，并为演讲准备备注。",
+      "descriptionSources": [
+        "https://www.libreoffice.org/",
+        "https://help.libreoffice.org/latest/en-US/text/simpress/main0503.html"
+      ]
+    }
   ]
 }

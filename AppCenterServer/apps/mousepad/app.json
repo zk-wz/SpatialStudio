@@ -16,7 +16,6 @@
       ],
       "homepage": "https://docs.xfce.org/apps/mousepad/start",
       "license": "GPL-2.0-or-later",
-      "notice": "",
       "iconResource": "store_mousepad"
     }
   ],
@@ -62,5 +61,16 @@
     ]
   },
   "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
-  "extraPackages": []
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "org.xfce.mousepad.desktop",
+      "summary": "轻量级文本编辑器",
+      "usageInstructions": "",
+      "description": "Mousepad 是轻量的文本编辑器，适合快速查看和修改纯文本文件。界面简单，提供查找、替换、自动缩进和换行设置，可用于记录文字、整理笔记和编辑配置文件。",
+      "descriptionSources": [
+        "https://docs.xfce.org/apps/mousepad/start"
+      ]
+    }
+  ]
 }

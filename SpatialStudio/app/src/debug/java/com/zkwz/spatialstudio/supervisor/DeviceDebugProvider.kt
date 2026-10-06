@@ -118,7 +118,7 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("granted", state.granted).put("feedback", state.message ?: ""))
                 }
             }
-            "app_center_refresh", "app_center_icon_audit", "app_center_plan_install", "app_center_plan_remove", "app_center_confirm", "app_center_state", "app_center_open", "app_center_open_twice" -> {
+            "app_center_refresh", "app_center_icon_audit", "app_center_install", "app_center_remove", "app_center_state", "app_center_open", "app_center_open_twice" -> {
                 val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId } ||
@@ -129,15 +129,15 @@ class DeviceDebugProvider : ContentProvider() {
                         val controller = graph.storeController
                         when (method) {
                             "app_center_refresh", "app_center_icon_audit" -> controller.refreshCatalogNow()
-                            "app_center_plan_install" -> {
+                            "app_center_install" -> {
                                 val item = graph.catalog.store.value.discover.single { it.appId == appId }
                                 controller.requestInstall(item)
-                                withTimeout(1_200_000) { controller.tx.first { it.phase != "Planning" && it.phase != "Resolving" } }
+                                withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled") } }
                             }
-                            "app_center_plan_remove" -> {
+                            "app_center_remove" -> {
                                 val item = graph.catalog.store.value.installed.single { it.appId == appId }
                                 controller.requestRemove(item)
-                                withTimeout(180_000) { controller.tx.first { it.phase != "Planning" && it.phase != "Resolving" } }
+                                withTimeout(180_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled") } }
                             }
                             "app_center_open", "app_center_open_twice" -> {
                                 val item = graph.catalog.store.value.installed.single { it.appId == appId }
@@ -154,17 +154,21 @@ class DeviceDebugProvider : ContentProvider() {
                                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Command -> "Command:${outcome.outcome.javaClass.simpleName}"
                                 })
                             }
-                            "app_center_confirm" -> {
-                                check(controller.tx.value.awaitingConfirm)
-                                controller.confirmPlan()
-                                withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed","Failed","RecoveryRequired","RepairRequired","Cancelled") } }
-                            }
                         }
                         val state=controller.tx.value
                         val catalog=graph.catalog.store.value
+                        body.put("clientVersion", catalog.clientVersion)
+                            .put("recommendationOrder", JSONArray(catalog.recommendationOrder))
+                            .put("libraryItems", JSONArray(com.zkwz.spatialstudio.catalog.StoreLibrary.items(catalog).map { item ->
+                                JSONObject().put("desktopId", item.desktopId).put("id", item.id)
+                                    .put("category", item.storeCategory.name).put("action", item.action.name)
+                                    .put("installed", item.installed)
+                            }))
                         body.put("installedItems", JSONArray(catalog.installed.map { item ->
                             val row = JSONObject().put("appId",item.appId).put("desktopId",item.desktopId)
                                 .put("name",item.name).put("iconRefCount",item.iconRefs.size)
+                                .put("summary", item.summary).put("description", item.description).put("version", item.version ?: JSONObject.NULL)
+                                .put("usageInstructions", item.usageInstructions)
                             if (method == "app_center_icon_audit") {
                                 val resources = requireContext().resources
                                 val bundled = com.zkwz.spatialstudio.content.store.bundledStoreIcon(item.desktopId)
@@ -190,6 +194,11 @@ class DeviceDebugProvider : ContentProvider() {
                                 }
                             }
                             row
+                        }))
+                        body.put("discoverItems", JSONArray(catalog.discover.map { item ->
+                            JSONObject().put("appId", item.appId).put("desktopId", item.desktopId)
+                                .put("summary", item.summary).put("description", item.description).put("version", item.version ?: JSONObject.NULL)
+                                .put("usageInstructions", item.usageInstructions)
                         }))
                         body.put("result","ok").put("phase",state.phase).put("error",state.error)
                             .put("reindexFailed",state.reindexFailed).put("catalogAvailable",catalog.catalogAvailable)

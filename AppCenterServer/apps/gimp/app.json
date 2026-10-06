@@ -16,7 +16,6 @@
       ],
       "homepage": "https://www.gimp.org/",
       "license": "GPL-3.0-or-later",
-      "notice": "",
       "iconResource": "store_gimp"
     }
   ],
@@ -64,5 +63,16 @@
     ]
   },
   "adaptation": "统一launcher提供D-Bus/Glycin受控包装，不改GIMP源码",
-  "extraPackages": []
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "gimp.desktop",
+      "summary": "图片编辑与绘图工具",
+      "usageInstructions": "",
+      "description": "GIMP 是开源图像编辑工具，用于照片修整、图像合成和绘图。可以对画面进行裁剪、色彩调整和局部编辑，结合图层组织复杂作品，适合处理照片和制作图片素材。",
+      "descriptionSources": [
+        "https://www.gimp.org/about/"
+      ]
+    }
+  ]
 }

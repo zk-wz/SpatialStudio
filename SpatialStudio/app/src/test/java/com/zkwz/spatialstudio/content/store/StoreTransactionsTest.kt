@@ -17,11 +17,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StoreTransactionsTest {
-    @Test fun awaitingCancelReachesService() = withHarness { h ->
-        h.plan()
+    @Test fun cancelPendingPlanReachesService() = withHarness { h ->
+        val response = CompletableDeferred<PkgResult<PkgPlan>>()
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { response.await() }
         h.controller.dismiss()
-        assertEquals("AwaitingConfirmation", h.state.phase)
+        assertEquals("Planning", h.state.phase)
         h.controller.cancelOrDismiss()
+        response.complete(PkgResult.Ok(plan("tx-1")))
         assertEquals(listOf("tx-1"), h.cancelled)
         assertEquals("Cancelled", h.state.phase)
         assertEquals(0, h.commits)
@@ -41,13 +43,13 @@ class StoreTransactionsTest {
         assertEquals("Cancelled", h.state.phase)
     }
 
-    @Test fun repeatedConfirmationCommitsOnlyOnce() = withHarness { h ->
+    @Test fun repeatedInstallRequestCommitsOnlyOnce() = withHarness { h ->
         val done = CompletableDeferred<PkgResult<Unit>>()
         h.commitResult = { done.await() }
         h.plan()
-        h.controller.confirm()
-        h.controller.confirm()
+        h.plan("tx-2")
         assertEquals(1, h.commits)
+        assertEquals(1, h.plans)
         done.complete(PkgResult.Ok(Unit))
         assertEquals("Completed", h.state.phase)
     }
@@ -56,7 +58,6 @@ class StoreTransactionsTest {
         val done = CompletableDeferred<PkgResult<Unit>>()
         h.commitResult = { done.await() }
         h.plan()
-        h.controller.confirm()
         h.event!!(event("Committing"))
         h.controller.cancelOrDismiss()
         assertEquals("Committing", h.state.phase)
@@ -71,7 +72,6 @@ class StoreTransactionsTest {
         h.commitResult = { done.await() }
         h.cancelResult = { cancelDone.await() }
         h.plan()
-        h.controller.confirm()
         h.controller.cancelOrDismiss()
         done.complete(PkgResult.Ok(Unit))
         cancelDone.complete(PkgResult.Ok(true))
@@ -83,11 +83,9 @@ class StoreTransactionsTest {
         var refreshes = 0
         h.refresh = { if (++refreshes == 1) error("catalog unavailable") }
         h.plan()
-        h.controller.confirm()
         assertEquals("Completed", h.state.phase)
         assertTrue(h.state.reindexFailed)
         assertNull(h.state.plan)
-        h.controller.confirm()
         h.controller.retryReindex()
         assertEquals(1, h.commits)
         assertEquals(2, refreshes)
@@ -98,41 +96,41 @@ class StoreTransactionsTest {
     @Test fun unknownCommitResultBlocksNextPlan() = withHarness { h ->
         h.commitResult = { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "disconnected") }
         h.plan()
-        h.controller.confirm()
         h.controller.dismiss()
         h.plan("tx-2")
         assertEquals("RecoveryRequired", h.state.phase)
         assertEquals(1, h.plans)
     }
 
-    @Test fun cancelErrorKeepsAwaitingPlanAvailable() = withHarness { h ->
+    @Test fun cancelErrorKeepsPendingPlanAvailable() = withHarness { h ->
+        val response = CompletableDeferred<PkgResult<PkgPlan>>()
         h.cancelResult = { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "socket") }
-        h.plan()
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { response.await() }
         h.controller.cancelOrDismiss()
-        assertEquals("AwaitingConfirmation", h.state.phase)
+        response.complete(PkgResult.Ok(plan("tx-1")))
+        assertEquals("ReadyToCommit", h.state.phase)
         assertFalse(h.state.cancelRequested)
-        assertTrue(h.state.awaitingConfirm)
+        assertTrue(h.state.canCancel)
     }
 
     @Test fun lateEventCannotOverwriteNewPlanOrTerminal() = withHarness { h ->
         h.plan()
-        h.controller.confirm()
         val oldEvent = h.event!!
         oldEvent(event("Downloading"))
         assertEquals("Completed", h.state.phase)
+        h.commitResult = { CompletableDeferred<PkgResult<Unit>>().await() }
         h.plan("tx-2")
         oldEvent(event("Committing"))
-        assertEquals("AwaitingConfirmation", h.state.phase)
+        assertEquals("Downloading", h.state.phase)
         assertEquals("tx-2", h.state.plan?.tx)
         h.controller.reject(StoreTxState.Kind.REMOVE, null, "protected")
-        assertEquals("AwaitingConfirmation", h.state.phase)
+        assertEquals("Downloading", h.state.phase)
     }
 
     @Test fun reindexingKeepsOwnershipUntilListRefreshEnds() = withHarness { h ->
         val refreshed = CompletableDeferred<Unit>()
         h.refresh = { refreshed.await() }
         h.plan()
-        h.controller.confirm()
         assertEquals("Reindexing", h.state.phase)
         h.plan("tx-2")
         assertEquals(1, h.plans)
@@ -207,22 +205,20 @@ class StoreTransactionsTest {
         assertEquals("tx-1", h.state.plan?.tx)
     }
 
-    @Test fun maintenanceRejectsPlanningConfirmationAndUnknownResult() = withHarness { h ->
+    @Test fun maintenanceRejectsPlanningAndUnknownResult() = withHarness { h ->
         runBlocking {
             val reply = CompletableDeferred<PkgResult<PkgPlan>>()
             h.controller.plan(StoreTxState.Kind.INSTALL, null) { reply.await() }
             assertNull(h.controller.withMaintenance { error("must not stop while planning") })
-            reply.complete(PkgResult.Ok(plan("tx-1")))
-            assertNull(h.controller.withMaintenance { error("must not stop pending plan") })
             h.commitResult = { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "lost") }
-            h.controller.confirm()
-            assertNull(h.controller.withMaintenance { error("must not stop uncertain transaction") })
+            reply.complete(PkgResult.Ok(plan("tx-1")))
+                assertNull(h.controller.withMaintenance { error("must not stop uncertain transaction") })
         }
     }
 
     @Test fun maintenanceBlocksPlanAndRefreshUntilReleased() = withHarness { h ->
         h.refresh = { error("unavailable") }
-        h.plan(); h.controller.confirm()
+        h.plan()
         runBlocking {
             assertEquals(true, h.controller.withMaintenance {
                 h.plan("tx-2")
@@ -243,7 +239,7 @@ class StoreTransactionsTest {
     @Test fun terminalEventDoesNotReleaseOutstandingCommitCall() = withHarness { h ->
         val reply = CompletableDeferred<PkgResult<Unit>>()
         h.commitResult = { reply.await() }
-        h.plan(); h.controller.confirm()
+        h.plan()
         h.event!!(event("Completed"))
         runBlocking { assertNull(h.controller.withMaintenance { error("commit still pending") }) }
         reply.complete(PkgResult.Ok(Unit))
@@ -254,7 +250,7 @@ class StoreTransactionsTest {
         val reply = CompletableDeferred<PkgResult<Unit>>()
         val cancelled = CompletableDeferred<PkgResult<Boolean>>()
         h.commitResult = { reply.await() }; h.cancelResult = { cancelled.await() }
-        h.plan(); h.controller.confirm(); h.controller.cancelOrDismiss()
+        h.plan(); h.controller.cancelOrDismiss()
         reply.complete(PkgResult.Ok(Unit))
         runBlocking { assertNull(h.controller.withMaintenance { error("cancel still pending") }) }
         cancelled.complete(PkgResult.Ok(true))
@@ -282,6 +278,7 @@ class StoreTransactionsTest {
     @Test fun concurrentPlanAndMaintenanceHaveOneWinner() {
         repeat(100) {
             withHarness { h ->
+                h.commitResult = { CompletableDeferred<PkgResult<Unit>>().await() }
                 val start = java.util.concurrent.CountDownLatch(1)
                 val planned = java.util.concurrent.CountDownLatch(1)
                 var maintained = false
@@ -306,25 +303,25 @@ class StoreTransactionsTest {
         }
     }
 
-    @Test fun downloadsStartOnlyAfterConfirmationBeforeCommit() = withHarness { h ->
+    @Test fun installDownloadsAutomaticallyBeforeCommit() = withHarness { h ->
         var downloads = 0
         h.download = { assertEquals(0, h.commits); downloads++ }
-        h.plan(); assertEquals(0, downloads)
-        h.controller.confirm()
+        h.plan()
         assertEquals(1, downloads); assertEquals(1, h.commits)
+        assertEquals("Completed", h.state.phase)
     }
 
     @Test fun failedDownloadReleasesPlanWithoutSubmittingCommit() = withHarness { h ->
         h.download = { error("hash mismatch") }
-        h.plan(); h.controller.confirm()
+        h.plan()
         assertEquals("Failed", h.state.phase); assertNull(h.state.plan)
         assertEquals(listOf("tx-1"), h.cancelled); assertEquals(0, h.commits)
     }
 
     @Test fun failedPlanCleanupRetainsOwnershipAndAllowsCancelRetry() = withHarness { h ->
         h.download = { error("network") }; h.cancelResult = { error("socket") }
-        h.plan(); h.controller.confirm()
-        assertEquals("AwaitingConfirmation", h.state.phase)
+        h.plan()
+        assertEquals("ReadyToCommit", h.state.phase)
         assertEquals("tx-1", h.state.plan?.tx); assertEquals(0, h.commits)
         h.cancelResult = { PkgResult.Ok(false) }; h.controller.cancelOrDismiss()
         assertEquals("Cancelled", h.state.phase)
@@ -333,12 +330,57 @@ class StoreTransactionsTest {
     @Test fun cancelDuringDownloadWaitsForDownloaderBeforeReleasingPlan() = withHarness { h ->
         val done = CompletableDeferred<Unit>()
         h.download = { done.await(); error("cancelled") }
-        h.plan(); h.controller.confirm(); h.controller.cancelOrDismiss()
+        h.plan(); h.controller.cancelOrDismiss()
         assertTrue(h.state.cancelRequested); assertTrue(h.cancelled.isEmpty())
         assertEquals(0, h.commits)
         done.complete(Unit)
         assertEquals("Cancelled", h.state.phase)
         assertEquals(listOf("tx-1"), h.cancelled); assertEquals(0, h.commits)
+    }
+
+    @Test fun removeCommitsOnceWithoutConfirmationAndRefreshesList() = withHarness { h ->
+        val finished = CompletableDeferred<PkgResult<Unit>>()
+        h.commitResult = { finished.await() }
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { PkgResult.Ok(plan("tx-1")) }
+        assertEquals(1, h.commits)
+        assertFalse(h.state.phase == "ReadyToCommit")
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { error("duplicate request admitted") }
+        assertEquals(1, h.commits)
+        finished.complete(PkgResult.Ok(Unit))
+        assertEquals("Completed", h.state.phase)
+        assertEquals(1, h.refreshes)
+    }
+
+    @Test fun cancellingRemoveDuringPlanningReleasesPlanWithoutCommit() = withHarness { h ->
+        val planned = CompletableDeferred<PkgResult<PkgPlan>>()
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { planned.await() }
+        h.controller.cancelOrDismiss()
+        planned.complete(PkgResult.Ok(plan("tx-1")))
+        assertEquals("Cancelled", h.state.phase)
+        assertEquals(0, h.commits)
+        assertEquals(listOf("tx-1"), h.cancelled)
+    }
+
+    @Test fun failedRemovePlanningDoesNotSubmitAnything() = withHarness { h ->
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED, "busy") }
+        assertEquals("Failed", h.state.phase)
+        assertEquals(0, h.commits)
+        assertFalse(h.state.phase == "ReadyToCommit")
+    }
+
+    @Test fun failedRemoveCancellationRetainsPlanForRetryWithoutConfirmation() = withHarness { h ->
+        val planned = CompletableDeferred<PkgResult<PkgPlan>>()
+        h.cancelResult = { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "socket") }
+        h.controller.plan(StoreTxState.Kind.REMOVE, null) { planned.await() }
+        h.controller.cancelOrDismiss()
+        planned.complete(PkgResult.Ok(plan("tx-1")))
+        assertEquals("ReadyToCommit", h.state.phase)
+        assertTrue(h.state.canCancel)
+        assertEquals(0, h.commits)
+        h.cancelResult = { PkgResult.Ok(false) }
+        h.controller.cancelOrDismiss()
+        assertEquals("Cancelled", h.state.phase)
+        assertEquals(0, h.commits)
     }
 
     private fun withHarness(block: (Harness) -> Unit) {
@@ -371,7 +413,6 @@ class StoreTransactionsTest {
         fun uncertainCommit() {
             commitResult = { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "disconnected") }
             plan()
-            controller.confirm()
         }
     }
 

@@ -18,6 +18,10 @@ object StoreMerger {
         generation: CatalogGeneration,
         catalogAvailable: Boolean = true,
         catalogError: String? = null,
+        presentations: List<StorePresentation> = emptyList(),
+        installedVersions: Map<String, String> = emptyMap(),
+        clientVersion: String = "",
+        recommendationOrder: List<String> = emptyList(),
     ): StoreCatalogSnapshot {
         val launchersByDesktop = LinkedHashMap<String, AppEntry>()
         for (launcher in launchers) {
@@ -56,12 +60,23 @@ object StoreMerger {
                 generation = generation,
             )
         }
+        val display = presentations.associateBy(StorePresentation::desktopId)
+        fun present(item: StoreItemSnapshot): StoreItemSnapshot {
+            val copy = display[item.desktopId]?.takeIf { it.packageName in item.packageNames }
+            val actualVersion = if (item.installed) item.packageNames.mapNotNull(installedVersions::get).distinct().singleOrNull() else null
+            return item.copy(summary = copy?.summary ?: item.summary,
+                description = copy?.description?.trim() ?: item.description,
+                version = actualVersion ?: copy?.version,
+                usageInstructions = copy?.usageInstructions?.trim().orEmpty())
+        }
         return StoreCatalogSnapshot(
             generation = generation,
-            discover = discover,
-            installed = installed,
+            discover = discover.map(::present),
+            installed = installed.map(::present),
             catalogAvailable = catalogAvailable,
             catalogError = catalogError,
+            clientVersion = clientVersion,
+            recommendationOrder = recommendationOrder,
         )
     }
 
@@ -148,7 +163,7 @@ object StoreMerger {
             if (component != null) addAll(component.names.values.values)
         }
         val keywords = component?.keywordsByLang?.values?.flatten()?.toSet().orEmpty()
-        val categories = component?.categories ?: launcher.categories
+        val categories = curated?.takeIf { it.packageName == launcher.packageName }?.categories?.takeIf { it.isNotEmpty() } ?: component?.categories ?: launcher.categories
         return StoreItemSnapshot(
             id = "launcher:${launcher.desktopId}",
             componentId = component?.componentId,

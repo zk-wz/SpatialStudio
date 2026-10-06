@@ -4,6 +4,9 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 当前仓库以 Debug 开发和真机 Gate 为主。Release 构建必须使用正式 keystore，并由用户按文档执行最终换装和目视验收；编译成功或本地模拟器出窗不能替代 PICO 真机证据。
 
+主窗口是SpatialStudio管理页，包含首页、应用中心、窗口管理、下载更新和设置。
+应用中心客户端只是其中的应用安装管理模块；设置保留文字大小、设备文件授权和版本信息。
+
 ## 当前主要能力
 
 | 能力 | 当前实现 |
@@ -12,7 +15,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 | 图形路径 | guest Vulkan 使用 Mesa 26.2.2 Turnip/KGSL，OpenGL 使用 Zink→Turnip；当前真机主线为 L1 GPU copy，L2 dma-buf 导入在当前固件不可用 |
 | 窗口与输入同步 | 支持应用自主 resize、Host resize、透明边框/内容圆角、指针/键盘/滚轮输入、声明式 guest 返回与异步幂等关闭 |
 | Linux 应用 | 基础镜像离线提供 foot；签名项目目录提供 Mousepad testing 候选，其它应用逐款审核 |
-| 媒体播放 | 应用中心原生播放器：Debug 走 Host libmpv（优先 MediaCodec，否则 FFmpeg 软解，经 Android OpenGL/TextureView 出图）；Release 暂留 framework MediaPlayer，不打包 libmpv。guest `/usr/bin/mpv` 仍是独立 Linux 应用（gpu-next + Turnip/Vulkan → L1），不会被 Host 播放器接管 |
+| 媒体播放 | 内置媒体后端：Debug 走 Host libmpv（优先 MediaCodec，否则 FFmpeg 软解，经 Android OpenGL/TextureView 出图）；Release 暂留 framework MediaPlayer，不打包 libmpv。guest `/usr/bin/mpv` 仍是独立 Linux 应用（gpu-next + Turnip/Vulkan → L1），不会被 Host 播放器接管 |
 | 输入法、剪贴板与音频 | Android IME 经 compositor text-input；文本剪贴板双向；guest PulseAudio 输出到 Android AudioTrack |
 | 测试与诊断 | Bash/Python 主机构建、安装、smoke、媒体 Gate、结构化 JSONL 与 Debug 真机探针 |
 | 本地 GUI 对照环境 | 从 Debug APK 导入同一 AArch64 rootfs/overlay，通过 QEMU user、PRoot、Weston 和 WSL X Server 运行；不证明 PICO/GPU 性能 |

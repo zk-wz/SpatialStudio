@@ -190,7 +190,15 @@
         "iconResource": "store_vim",
         "reason": "可独立启动的终端编辑器；保持未验证发现项",
         "packageName": "vim",
-        "version": "9.2.1046-1"
+        "version": "9.2.1046-1",
+        "display": {
+          "summary": "终端文本编辑器",
+          "description": "Vim 是高度可配置的文本编辑器，通过模式切换和键盘命令提高编辑效率。适合编写代码、修改配置和处理纯文本，也可通过插件扩展功能，满足不同编辑习惯。",
+          "descriptionSources": [
+            "https://www.vim.org/about.php"
+          ],
+          "usageInstructions": ""
+        }
       },
       {
         "desktopId": "spatialdesktop-terminal.desktop",
@@ -200,5 +208,18 @@
         "version": "1.28.0-2"
       }
     ]
-  }
+  },
+  "recommendationOrder": [
+    "libreoffice-writer.desktop",
+    "libreoffice-calc.desktop",
+    "libreoffice-impress.desktop",
+    "org.xfce.mousepad.desktop",
+    "imv.desktop",
+    "gimp.desktop",
+    "mpv.desktop",
+    "thunar.desktop",
+    "chromium.desktop",
+    "spatialdesktop-terminal.desktop",
+    "vim.desktop"
+  ]
 }

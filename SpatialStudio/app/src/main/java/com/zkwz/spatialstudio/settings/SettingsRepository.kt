@@ -1,6 +1,5 @@
 package com.zkwz.spatialstudio.settings
 
-import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -19,11 +18,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.json.JSONTokener
 
-enum class HomeStartPage { INSTALLED, DISCOVER }
 data class AppPreferences(
-    val startPage: HomeStartPage = HomeStartPage.INSTALLED,
-    val defaultCategory: StoreCategory = StoreCategory.ALL,
-    val linuxFontSize: GuestFontSize = GuestFontSize.SMALL,
+    val linuxFontSize: GuestFontSize = GuestFontSize.MEDIUM,
 )
 data class SettingsSnapshot(
     val values: AppPreferences = AppPreferences(),
@@ -68,16 +64,14 @@ internal object SettingsCodec {
             if (version !is Int || version != 1) {
                 DecodedSettings(AppPreferences(), doc, "unsupported_schema", writable = false)
             } else {
-                val home = HomeStartPage.entries.firstOrNull { it.name == doc.opt("home.startPage") }
-                val category = StoreCategory.entries.firstOrNull { it.name == doc.opt("store.defaultCategory") }
                 val storedFont = doc.opt("linux.fontSize")
                 // This schema previously offered a larger tier; keep its saved preference usable.
                 val font = if (storedFont == "EXTRA_LARGE" ||
                     (!doc.has("linux.uiScaleRevision") && storedFont == "MEDIUM")) GuestFontSize.LARGE
                     else GuestFontSize.entries.firstOrNull { it.name == storedFont }
                 DecodedSettings(
-                    AppPreferences(home ?: HomeStartPage.INSTALLED, category ?: StoreCategory.ALL, font ?: GuestFontSize.SMALL), doc,
-                    if (home == null || category == null || (doc.has("linux.fontSize") && font == null)) "field_fallback" else null,
+                    AppPreferences(font ?: GuestFontSize.MEDIUM), doc,
+                    if (doc.has("linux.fontSize") && font == null) "field_fallback" else null,
                 )
             }
         } catch (_: Exception) {
@@ -86,9 +80,8 @@ internal object SettingsCodec {
     }
 
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
+        .apply { remove("home.startPage"); remove("store.defaultCategory") }
         .put("schemaVersion", 1)
-        .put("home.startPage", values.startPage.name)
-        .put("store.defaultCategory", values.defaultCategory.name)
         .put("linux.fontSize", values.linuxFontSize.name)
         .put("linux.uiScaleRevision", 2)
         .toString().also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) }
@@ -133,10 +126,8 @@ class SettingsRepository(
     }
 
     suspend fun reload() { loaded.await(); withContext(io) { mutex.withLock { loadLocked() } } }
-    suspend fun setStartPage(value: HomeStartPage) = update { it.copy(startPage = value) }
-    suspend fun setDefaultCategory(value: StoreCategory) = update { it.copy(defaultCategory = value) }
     suspend fun preferences(): AppPreferences { loaded.await(); return state.value.values }
-    suspend fun setLinuxFontSize(value: GuestFontSize) = update("已保存，可点击重启应用立即应用设置") {
+    suspend fun setLinuxFontSize(value: GuestFontSize) = update("已保存，重启应用后生效") {
         it.copy(linuxFontSize = value)
     }.also { fontSaveSucceeded = it }
 
@@ -146,9 +137,9 @@ class SettingsRepository(
             document = decoded.document
             state.value = SettingsSnapshot(decoded.values, ready = true, writable = decoded.writable,
                 message = when (decoded.issue) {
-                    "unsupported_schema" -> "当前版本无法修改这份设置，已使用默认偏好；原文件保留"
+                    "unsupported_schema" -> "设置格式不受支持"
                     null -> null
-                    else -> "部分设置无法读取，已使用默认值；保存前不会覆盖原文件"
+                    else -> "已使用默认界面大小"
                 })
             decoded.issue?.let { report(it) }
         } catch (e: CancellationException) { throw e
@@ -158,7 +149,7 @@ class SettingsRepository(
         }
     }
 
-    private suspend fun update(message: String = "已保存，下次重新打开应用中心时生效", change: (AppPreferences) -> AppPreferences): Boolean {
+    private suspend fun update(message: String = "已保存", change: (AppPreferences) -> AppPreferences): Boolean {
         loaded.await()
         return withContext(io) {
             mutex.withLock {

@@ -16,6 +16,54 @@ class StoreMergerTest {
 
     private val generation = CatalogGeneration.EMPTY.copy(locale = "zh_CN")
 
+    @Test fun `curated social category applies to installed vendor desktop even offline`() {
+        val qq = launcher("qq", "qq.desktop", "QQ").copy(packageName = "linuxqq", categories = listOf("Network"))
+        val curated = qq.copy(categories = listOf("Network", "InstantMessaging"))
+        val snapshot = StoreMerger.merge(emptyList(), emptySet(), listOf(qq), listOf(curated),
+            "zh_CN", generation, catalogAvailable = false)
+        assertEquals(StoreCategory.SOCIAL, snapshot.installed.single().storeCategory)
+        val unknown = qq.copy(desktopId = "unknown.desktop", packageName = "unknown")
+        val local = StoreMerger.merge(emptyList(), emptySet(), listOf(unknown), listOf(curated),
+            "zh_CN", generation).installed.single()
+        assertEquals(StoreCategory.TOOLS, local.storeCategory)
+    }
+
+    @Test fun `local copy supplies summary version and optional usage even offline`() {
+        val imv = launcher("imv", "imv.desktop", "imv").copy(packageName = "imv")
+        val copy = StorePresentation("imv.desktop", "imv", "5.0.1-3", "轻量级图片查看器", "  第一行\n第二行  ", "  管理员的详细简介  ")
+        val snap = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), emptyList(), "zh_CN", generation,
+            catalogAvailable = false, presentations = listOf(copy), installedVersions = mapOf("imv" to "5.0.1-4"))
+        val card = snap.installed.single()
+        assertEquals("轻量级图片查看器", card.summary)
+        assertEquals("管理员的详细简介", card.description)
+        assertEquals("5.0.1-4", card.version)
+        assertEquals("第一行\n第二行", card.usageInstructions)
+        assertEquals(StoreAction.OPEN, card.action)
+        assertEquals(ValidationStatus.UNVERIFIED, card.validation)
+        val empty = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), emptyList(), "zh_CN", generation,
+            presentations = listOf(copy.copy(usageInstructions = " \n "))).installed.single()
+        assertEquals("", empty.usageInstructions)
+    }
+
+    @Test fun `presentation requires matching desktop and package and also applies to discovery`() {
+        val component = parseFixture().single { it.componentId == "org.xfce.mousepad" }
+        val copy = StorePresentation("org.xfce.mousepad.desktop", "mousepad", "0.7.0-1", "手写简介", "", "管理员编辑的功能介绍")
+        val snap = StoreMerger.merge(listOf(component), setOf("mousepad"), emptyList(), curatedMousepad(), "zh_CN", generation,
+            presentations = listOf(copy))
+        assertEquals("手写简介", snap.discover.single().summary)
+        assertEquals("管理员编辑的功能介绍", snap.discover.single().description)
+        assertEquals("0.7.0-1", snap.discover.single().version)
+        val unrelated = launcher("other", "org.xfce.mousepad.desktop", "Other").copy(packageName = "other")
+        val other = StoreMerger.merge(emptyList(), emptySet(), listOf(unrelated), emptyList(), "zh_CN", generation,
+            presentations = listOf(copy)).installed.single()
+        assertNull(other.version)
+        assertNotEquals("管理员编辑的功能介绍", other.description)
+        assertEquals("", other.usageInstructions)
+        val local = StoreMerger.merge(emptyList(), emptySet(), listOf(unrelated), emptyList(), "zh_CN", generation,
+            installedVersions = mapOf("other" to "1.0-1")).installed.single()
+        assertEquals("1.0-1", local.version)
+    }
+
     @Test fun `suite extra entry does not borrow another desktops verified policy`() {
         val main = launcher("suite-main","suite-main.desktop","Main").copy(packageName="suite",validation=ValidationStatus.VERIFIED)
         val extra = launcher("suite-extra","suite-extra.desktop","Extra").copy(packageName="suite")
@@ -206,9 +254,9 @@ class StoreMergerTest {
         assertEquals(StoreCategory.DEVELOPMENT, StoreCategory.map(listOf("Development", "IDE")))
         assertEquals(StoreCategory.GRAPHICS, StoreCategory.map(listOf("Graphics", "Photography")))
         assertEquals(StoreCategory.MEDIA, StoreCategory.map(listOf("AudioVideo", "Player")))
-        assertEquals(StoreCategory.EDUCATION, StoreCategory.map(listOf("Education")))
+        assertEquals(StoreCategory.DEVELOPMENT, StoreCategory.map(listOf("Education")))
         assertEquals(StoreCategory.TOOLS, StoreCategory.map(listOf("System", "Utility")))
-        assertEquals(StoreCategory.OTHER, StoreCategory.map(listOf("Network", "WebBrowser")))
+        assertEquals(StoreCategory.TOOLS, StoreCategory.map(listOf("Network", "WebBrowser")))
     }
 
     @Test

@@ -24,8 +24,17 @@ class CatalogStore(
     private val projectListing: (() -> ProjectListing)? = null,
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
+    private val clientDocument by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { JSONObject(curatedJson()) }
     private val curatedEntries: List<AppEntry> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         parseCurated()
+    }
+    private val presentations: List<StorePresentation> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val rows = clientDocument.optJSONArray("presentations") ?: JSONArray()
+        (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            StorePresentation(row.getString("desktopId"), row.getString("packageName"), row.getString("version"),
+                row.getString("summary"), row.getString("usageInstructions"), row.optString("description"))
+        }.also { check(it.map(StorePresentation::desktopId).distinct().size == it.size) }
     }
     private val inputCapabilities: Map<String, BackBehavior> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         parseInputCapabilities()
@@ -114,6 +123,12 @@ class CatalogStore(
             generation = generation,
             catalogAvailable = catalogAvailable,
             catalogError = project.error,
+            presentations = presentations,
+            installedVersions = installedPackageVersions(),
+            clientVersion = clientDocument.optString("clientVersion"),
+            recommendationOrder = clientDocument.optJSONArray("recommendationOrder")?.let { rows ->
+                (0 until rows.length()).map(rows::getString)
+            }.orEmpty(),
         )
         storeState.value = storeSnap
 
@@ -201,6 +216,23 @@ class CatalogStore(
         if (!bin.startsWith("/")) return true
         val f = guestBinary(bin) ?: return false
         return f.isFile
+    }
+
+    private fun installedPackageVersions(): Map<String, String> {
+        val local = File(rootfsDir(), "var/lib/pacman/local")
+        val result = HashMap<String, String>()
+        for (dir in local.listFiles().orEmpty().take(10000)) {
+            val desc = File(dir, "desc")
+            if (!desc.isFile || desc.length() > 1024 * 1024) continue
+            val lines = desc.readLines()
+            fun field(key: String): String? = lines.indexOf(key).takeIf { it >= 0 }?.let { lines.getOrNull(it + 1) }
+            val name = field("%NAME%") ?: continue
+            val version = field("%VERSION%") ?: continue
+            if (name.matches(Regex("[a-zA-Z0-9@._+-]+")) && version.matches(Regex("[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}"))) {
+                result[name] = version
+            }
+        }
+        return result
     }
 
     private fun desktopOwners(): Map<String, String> {

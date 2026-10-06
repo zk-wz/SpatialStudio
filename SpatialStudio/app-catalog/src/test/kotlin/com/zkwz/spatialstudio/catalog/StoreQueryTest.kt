@@ -80,7 +80,7 @@ class StoreQueryTest {
         name = name,
         summary = summary,
         description = description,
-        storeCategory = StoreCategory.OTHER,
+        storeCategory = StoreCategory.TOOLS,
         iconRefs = emptyList(),
         validation = ValidationStatus.UNVERIFIED,
         backend = BackendPolicy.AUTO,

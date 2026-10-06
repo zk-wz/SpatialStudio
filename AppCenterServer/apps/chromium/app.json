@@ -16,7 +16,6 @@
       ],
       "homepage": "https://www.chromium.org/Home",
       "license": "BSD-3-Clause",
-      "notice": "PRoot 下禁用浏览器沙箱；当前 GPU 尚未验收",
       "iconResource": "store_chromium"
     }
   ],
@@ -62,5 +61,16 @@
     ]
   },
   "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
-  "extraPackages": []
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "chromium.desktop",
+      "summary": "网页浏览器",
+      "usageInstructions": "",
+      "description": "Chromium 是开源网页浏览器，提供多标签网页浏览和日常上网功能。可以阅读网页、搜索资料，也包含面向开发者的网页调试工具，是 Chrome 等浏览器采用的开源项目。",
+      "descriptionSources": [
+        "https://www.chromium.org/Home/"
+      ]
+    }
+  ]
 }

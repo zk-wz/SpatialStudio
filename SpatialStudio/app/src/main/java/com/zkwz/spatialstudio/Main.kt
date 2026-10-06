@@ -5,7 +5,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalContext
 import com.pico.spatial.ui.foundation.dsl.DefaultWindowContainer
 import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
-import com.zkwz.spatialstudio.content.AppCenter
+import com.zkwz.spatialstudio.content.ManagementPage
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.registerSpatialContainers
 
@@ -22,6 +22,6 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph) = with(scope) {
             val binding = graph.windowHost.bindLauncherContext(context)
             onDispose { binding.close() }
         }
-        PicoTheme { AppCenter(graph) }
+        PicoTheme { ManagementPage(graph) }
     }
 }

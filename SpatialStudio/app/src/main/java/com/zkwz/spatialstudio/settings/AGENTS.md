@@ -1,7 +1,10 @@
 # 设置持久化
 
-- 单一 Application 级 SettingsRepository 经 AppGraph 注入；读写在 IO dispatcher，Mutex 串行。
-- schema v1 只含有真实消费者的启动页/发现默认分类。未知字段保留，未知 schema 只读，坏字段逐项默认；加载不自动覆写文件。
-- AtomicFile 替换后核对读取结果，写失败不发布新偏好；设置不触碰 rootfs/home/foot 配置。
-- 用户选择保存到文件；当前导航/筛选仍由 SavedState 保存，下次新建应用中心状态才用偏好初值，不把“已保存”冒充当前页面已跳转。
-- 日志仅固定错误类别，不含设置文件正文、路径或未知值。主机测 codec/并发/写失败，Debug 真机测实际保存与冷启动消费；头显验收单列。
+- Application级SettingsRepository通过AppGraph注入；IO读写，Mutex串行，AtomicFile提交后核对。
+- 产品偏好仅保留linux.fontSize，三档小100%/中125%/大150%，未设置默认为中。
+  linux.uiScaleRevision=2；旧值兼容读取，加载不改写，未知schema只读，未知字段保留。
+- 保存失败不发布新值，不触碰rootfs/home；运行中应用保留启动快照，新应用由公共launcher消费。
+  设置不改变文档格式、系统输入法或PICO外框。
+- saveLinuxFontSize同步单飞，awaitFontSave等待提交完成并拒绝失败后的重启。
+- 管理页导航、应用搜索和分类只由SavedState保存，不作为持久设置。
+- 日志只写固定错误类别，不含文件正文或路径；主机覆盖持久化、并发和失败边界，真机及头显分别验收。

@@ -46,14 +46,13 @@ data class StoreTxState(
     internal val commitSubmitted: Boolean = false,
     internal val requestToken: Long = 0,
 ) {
-    val awaitingConfirm: Boolean get() = phase == "AwaitingConfirmation" && plan != null
     val inFlight: Boolean
         get() = kind != Kind.NONE && phase !in TERMINAL_PHASES
     val canCancel: Boolean
         get() = inFlight && !cancelRequested && phase in setOf(
             "Planning",
             "Resolving",
-            "AwaitingConfirmation",
+            "ReadyToCommit",
             "Downloading",
             "Verifying",
             "Committing",
@@ -86,7 +85,6 @@ class StoreController(
     private val projectRepository: com.zkwz.spatialstudio.pkgman.ProjectRepository? = null,
     private val settingsSaved: suspend () -> Boolean = { true },
 ) {
-    val testingCandidates: Boolean get() = projectRepository != null
     private val transactions = StoreTransactions(
         scope = scope,
         ready = ::ensurePackageReady,
@@ -227,11 +225,6 @@ class StoreController(
         startPlan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
     }
 
-    fun requestSysupgrade() {
-        startPlan(StoreTxState.Kind.SYSUPGRADE, null) { packages.planSysupgrade() }
-    }
-
-    fun confirmPlan() = transactions.confirm()
     fun cancelOrDismiss() = transactions.cancelOrDismiss()
     fun dismiss() = transactions.dismiss()
     fun retryReindex() = transactions.retryReindex()
@@ -367,12 +360,12 @@ class StoreController(
             return "新增 ${plan.adds.size} · 升级 ${plan.upgrades.size} · 删除 ${plan.removes.size} · $download · $install"
         }
 
-        fun eventLabel(event: PkgEvent): String {
+        fun eventLabel(event: PkgEvent, kind: StoreTxState.Kind = StoreTxState.Kind.INSTALL): String {
             val pkg = event.packageName
             val phase = when (event.phase) {
                 "Downloading" -> "正在下载"
                 "Verifying" -> "正在校验"
-                "Committing" -> "正在安装"
+                "Committing" -> if (kind == StoreTxState.Kind.REMOVE) "正在卸载" else "正在安装"
                 "Reindexing" -> "正在重建目录"
                 else -> event.phase.ifEmpty { "处理中" }
             }

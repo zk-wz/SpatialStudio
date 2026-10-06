@@ -12,6 +12,21 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class StoreLaunchesTest {
+    @Test fun feedbackMarksPendingUntilLaunchResultAndOldDismissCannotClearLatest() = runTest {
+        val launches = StoreLaunches(this)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        val task = launches.submit { response.await() }
+        val pending = launches.feedback.value!!
+        assertTrue(pending.running)
+        response.complete(StoreLaunchResult.Command(LaunchOutcome.NotRunning))
+        task.await()
+        assertFalse(launches.feedback.value!!.running)
+        val next = launches.submit { StoreLaunchResult.Command(LaunchOutcome.NotRunning) }
+        next.await()
+        launches.dismiss(pending.request)
+        assertNotNull(launches.feedback.value)
+    }
+
     @Test fun sameEntryIsBlockedSynchronouslyAcrossPagesUntilCompletion() = runTest {
         val launches = StoreLaunches(this)
         val response = CompletableDeferred<StoreLaunchResult>()

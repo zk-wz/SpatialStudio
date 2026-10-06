@@ -1,6 +1,5 @@
 package com.zkwz.spatialstudio.settings
 
-import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
@@ -40,27 +39,27 @@ class SettingsRepositoryTest {
         val storage = MemoryStorage(original)
         val issues = mutableListOf<String>()
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), issues::add)
-        assertEquals(AppPreferences(HomeStartPage.DISCOVER, StoreCategory.OFFICE, GuestFontSize.LARGE), repo.preferences())
+        assertEquals(AppPreferences(GuestFontSize.LARGE), repo.preferences())
         assertNull(repo.snapshot.value.message)
         assertTrue(issues.isEmpty())
         assertEquals(original, storage.text)
         assertEquals(0, storage.writes)
-        assertTrue(repo.setStartPage(HomeStartPage.INSTALLED))
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.LARGE))
         val saved = JSONObject(storage.text!!)
         assertEquals("LARGE", saved.getString("linux.fontSize"))
-        assertEquals("OFFICE", saved.getString("store.defaultCategory"))
+        assertFalse(saved.has("store.defaultCategory"))
         assertTrue(saved.getJSONObject("future").getBoolean("keep"))
         assertEquals(GuestFontSize.LARGE, SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences().linuxFontSize)
     }
-    @Test fun oldSchemaDefaultsToOriginalFontAndAllSizesSurviveReopen() = runTest {
+    @Test fun savedSettingsDefaultToMediumAndAllSizesSurviveReopen() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"home.startPage":"DISCOVER","store.defaultCategory":"OFFICE","future":true}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertEquals(GuestFontSize.SMALL, repo.preferences().linuxFontSize)
+        assertEquals(GuestFontSize.MEDIUM, repo.preferences().linuxFontSize)
         assertNull(repo.snapshot.value.message)
         for (size in GuestFontSize.entries) {
             assertTrue(repo.setLinuxFontSize(size))
             val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-            assertEquals(AppPreferences(HomeStartPage.DISCOVER, StoreCategory.OFFICE, size), reopened.preferences())
+            assertEquals(AppPreferences(size), reopened.preferences())
             assertTrue(JSONObject(storage.text!!).getBoolean("future"))
         }
     }
@@ -68,15 +67,14 @@ class SettingsRepositoryTest {
     @Test fun invalidFontFallsBackIndependentlyAndWriteFailureDoesNotPublishSize() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"home.startPage":"DISCOVER","store.defaultCategory":"OFFICE","linux.fontSize":"UNKNOWN"}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertEquals(AppPreferences(HomeStartPage.DISCOVER, StoreCategory.OFFICE), repo.preferences())
+        assertEquals(AppPreferences(GuestFontSize.MEDIUM), repo.preferences())
         val before = storage.text
         storage.failWrite = true
         assertFalse(repo.setLinuxFontSize(GuestFontSize.LARGE))
         assertEquals(before, storage.text)
-        assertEquals(GuestFontSize.SMALL, repo.snapshot.value.values.linuxFontSize)
+        assertEquals(GuestFontSize.MEDIUM, repo.snapshot.value.values.linuxFontSize)
         storage.failWrite = false
         assertTrue(repo.setLinuxFontSize(GuestFontSize.LARGE))
-        assertTrue(repo.setDefaultCategory(StoreCategory.MEDIA))
         assertEquals(GuestFontSize.LARGE, SettingsCodec.decode(storage.text).values.linuxFontSize)
     }
 
@@ -100,53 +98,46 @@ class SettingsRepositoryTest {
         assertNull(storage.text)
         assertEquals(0, storage.writes)
     }
-    @Test fun badFieldDoesNotResetValidFieldAndUnknownFieldsSurviveSave() = runTest {
-        val storage = MemoryStorage("""{"schemaVersion":1,"home.startPage":42,"store.defaultCategory":"OFFICE","future":{"keep":true}}""")
-        val issues = mutableListOf<String>()
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), issues::add)
-        runCurrent()
-        assertEquals(AppPreferences(defaultCategory = StoreCategory.OFFICE), repo.snapshot.value.values)
-        assertEquals(listOf("field_fallback"), issues)
-        assertTrue(repo.setStartPage(HomeStartPage.DISCOVER))
+    @Test fun unknownFieldsSurviveSizeSaveAndNavigationPreferencesAreNotWritten() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"home.startPage":"DISCOVER","store.defaultCategory":"OFFICE","future":{"keep":true}}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.SMALL))
         val saved = JSONObject(storage.text!!)
         assertTrue(saved.getJSONObject("future").getBoolean("keep"))
-        assertEquals("OFFICE", saved.getString("store.defaultCategory"))
+        assertFalse(saved.has("home.startPage"))
+        assertFalse(saved.has("store.defaultCategory"))
     }
     @Test fun saveFailureKeepsOldPublishedAndDurableValuesAndCanRetry() = runTest {
         val storage = MemoryStorage()
         val issues = mutableListOf<String>()
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), issues::add)
-        assertTrue(repo.setStartPage(HomeStartPage.DISCOVER))
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.SMALL))
         val before = storage.text
         storage.failWrite = true
-        assertFalse(repo.setDefaultCategory(StoreCategory.MEDIA))
+        assertFalse(repo.setLinuxFontSize(GuestFontSize.LARGE))
         assertEquals(before, storage.text)
-        assertEquals(AppPreferences(HomeStartPage.DISCOVER), repo.snapshot.value.values)
+        assertEquals(AppPreferences(GuestFontSize.SMALL), repo.snapshot.value.values)
         assertFalse(repo.snapshot.value.message!!.contains("private"))
         assertEquals(listOf("save_failed"), issues)
         storage.failWrite = false
-        assertTrue(repo.setDefaultCategory(StoreCategory.MEDIA))
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.LARGE))
         val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         runCurrent()
-        assertEquals(AppPreferences(HomeStartPage.DISCOVER, StoreCategory.MEDIA), reopened.snapshot.value.values)
+        assertEquals(AppPreferences(GuestFontSize.LARGE), reopened.snapshot.value.values)
     }
-    @Test fun concurrentFieldUpdatesWaitForLoadAndDoNotLoseOtherFields() = runTest {
+    @Test fun concurrentSavesAreSerializedAndPersistPublishedValue() = runTest {
         val storage = MemoryStorage()
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        repeat(40) {
-            launch { repo.setStartPage(HomeStartPage.DISCOVER) }
-            launch { repo.setDefaultCategory(StoreCategory.OFFICE) }
-        }
+        repeat(40) { launch { repo.setLinuxFontSize(if (it % 2 == 0) GuestFontSize.SMALL else GuestFontSize.LARGE) } }
         advanceUntilIdle()
-        assertEquals(AppPreferences(HomeStartPage.DISCOVER, StoreCategory.OFFICE), repo.snapshot.value.values)
-        assertEquals(80, storage.writes)
+        assertEquals(40, storage.writes)
         assertEquals(repo.snapshot.value.values, SettingsCodec.decode(storage.text).values)
     }
     @Test fun futureSchemaIsPreservedReadOnly() = runTest {
         val original = """{"schemaVersion":2,"home.startPage":"DISCOVER","unknown":"private"}"""
         val storage = MemoryStorage(original)
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertFalse(repo.setStartPage(HomeStartPage.INSTALLED))
+        assertFalse(repo.setLinuxFontSize(GuestFontSize.LARGE))
         assertFalse(repo.snapshot.value.writable)
         assertEquals(original, storage.text)
         assertEquals(0, storage.writes)
@@ -154,11 +145,11 @@ class SettingsRepositoryTest {
     @Test fun readFailureDoesNotEnableOverwritingUnreadableFile() = runTest {
         val storage = MemoryStorage().apply { failRead = true }
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertFalse(repo.setDefaultCategory(StoreCategory.MEDIA))
+        assertFalse(repo.setLinuxFontSize(GuestFontSize.LARGE))
         assertEquals(0, storage.writes)
         storage.failRead = false
         repo.reload()
-        assertTrue(repo.setDefaultCategory(StoreCategory.MEDIA))
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.LARGE))
     }
     @Test fun malformedAndOversizedDocumentsHaveBoundedFallbackWithoutImplicitWrite() = runTest {
         for (text in listOf("{broken", "{} trailing", "[{}]", "{".repeat(10000), "x".repeat(SettingsCodec.MAX_BYTES + 1))) {
@@ -170,15 +161,5 @@ class SettingsRepositoryTest {
             assertEquals(0, storage.writes)
             assertTrue(repo.snapshot.value.ready)
         }
-    }
-    @Test fun restoringOneCategoryDefaultPreservesOtherPreference() = runTest {
-        val repo = SettingsRepository(MemoryStorage(), this, StandardTestDispatcher(testScheduler))
-        repo.setStartPage(HomeStartPage.DISCOVER)
-        repo.setDefaultCategory(StoreCategory.MEDIA)
-        repo.setDefaultCategory(StoreCategory.ALL)
-        assertEquals(AppPreferences(HomeStartPage.DISCOVER), repo.snapshot.value.values)
-        repo.setDefaultCategory(StoreCategory.OFFICE)
-        repo.setStartPage(HomeStartPage.INSTALLED)
-        assertEquals(AppPreferences(defaultCategory = StoreCategory.OFFICE), repo.snapshot.value.values)
     }
 }

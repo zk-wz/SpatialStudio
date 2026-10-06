@@ -16,7 +16,6 @@
       ],
       "homepage": "https://docs.xfce.org/xfce/thunar/start",
       "license": "GPL-2.0-or-later AND LGPL-2.1-only",
-      "notice": "",
       "iconResource": "store_thunar"
     }
   ],
@@ -63,5 +62,16 @@
     ]
   },
   "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
-  "extraPackages": []
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "thunar.desktop",
+      "summary": "文件管理工具",
+      "usageInstructions": "",
+      "description": "Thunar 是界面简洁的文件管理器，用于浏览文件夹和整理本地文件。支持复制、移动、重命名等常见操作，并可通过关联程序打开文档与图片，适合日常文件管理。",
+      "descriptionSources": [
+        "https://docs.xfce.org/xfce/thunar/start"
+      ]
+    }
+  ]
 }

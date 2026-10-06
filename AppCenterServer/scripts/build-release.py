@@ -49,7 +49,7 @@ def main():
     if not args.baseline and not args.from_release:
         args.from_release = str(config.path_value('appcenter_build.source_release').relative_to(ROOT))
     sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
-    from recipes import client_documents, selection, read, supply_audit_registry, validate_entry_versions, inside as recipe_inside
+    from recipes import client_documents, selection, read, supply_audit_registry, validate_entry_versions, artifact_matches_recipe, inside as recipe_inside
     selection_path = recipe_inside(args.selection)
     registry = client_documents(selection_path)[0]
     picks = selection(selection_path)[1]
@@ -63,7 +63,7 @@ def main():
         if args.prepare_inputs:
             continue
         receipt = read(directory / 'workspace' / lock['version'] / 'artifact.json')
-        if receipt['recipeSha256'] != digest(directory / 'app.json') or receipt['versionSha256'] != digest(directory / 'versions' / (lock['version'] + '.json')):
+        if not artifact_matches_recipe(receipt, directory, app) or receipt['versionSha256'] != digest(directory / 'versions' / (lock['version'] + '.json')):
             raise ValueError('配方改变，需要重新生成应用包')
         if receipt['packageName'] != app['packageName'] or receipt['packageVersion'] != lock['packageVersion'] or receipt['validationStatus'] != 'candidate':
             raise ValueError('生成制品身份不匹配')

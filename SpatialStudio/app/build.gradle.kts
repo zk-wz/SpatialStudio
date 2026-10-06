@@ -516,4 +516,8 @@ val generateAppCenterDebugAssets by tasks.registering(Exec::class) {
 }
 android.sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/appcenter-assets"))
 android.sourceSets["debug"].res.srcDir(layout.buildDirectory.dir("generated/appcenter-res"))
-tasks.configureEach { if (name == "mergeDebugAssets" || name == "mergeDebugResources") dependsOn(generateAppCenterDebugAssets) }
+tasks.configureEach {
+    if (name in setOf("mapDebugSourceSetPaths", "mergeDebugAssets", "mergeDebugResources")) {
+        dependsOn(generateAppCenterDebugAssets)
+    }
+}

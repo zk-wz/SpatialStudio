@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
-from recipes import APPS, client_documents, recipe, selection, supply_audit_registry, validate_entry_versions, write
+from recipes import APPS, client_documents, recipe, selection, supply_audit_registry, validate_entry_versions, write, build_inputs_hash
 
 spec = importlib.util.spec_from_file_location('imv_source_check', APPS / 'imv/check-source.py')
 source_check = importlib.util.module_from_spec(spec)
@@ -25,6 +25,23 @@ class RecipeTest(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_client_version_and_recommendation_order_are_local_and_follow_selection(self):
+        _, catalog = client_documents(self.path, self.root)
+        self.assertEqual('1.0.0', catalog['clientVersion'])
+        self.assertEqual('libreoffice-writer.desktop', catalog['recommendationOrder'][0])
+        self.assertIn('spatialdesktop-terminal.desktop', catalog['recommendationOrder'])
+        self.assertIn('vim.desktop', catalog['recommendationOrder'])
+        value = json.loads(self.path.read_text())
+        value['apps'] = [row for row in value['apps'] if row['appId'] == 'imv']
+        value['recommendationOrder'] = ['vim.desktop', 'imv.desktop']
+        write(self.path, value)
+        _, catalog = client_documents(self.path, self.root)
+        self.assertEqual(['vim.desktop', 'imv.desktop', 'spatialdesktop-terminal.desktop'], catalog['recommendationOrder'])
+        value['recommendationOrder'] = ['imv.desktop', 'imv.desktop']
+        write(self.path, value)
+        with self.assertRaisesRegex(ValueError, '推荐顺序'):
+            client_documents(self.path, self.root)
 
     def test_generated_client_binds_custom_package_version_to_local_launcher(self):
         registry, catalog = client_documents(self.path, self.root)
@@ -100,6 +117,66 @@ class RecipeTest(unittest.TestCase):
         del imv['version']
         write(self.path, value)
         with self.assertRaises(KeyError): client_documents(self.path, self.root)
+
+    def test_manual_display_copy_reaches_client_and_builtin_without_changing_binary_inputs(self):
+        path = self.root / 'mousepad/app.json'
+        app = json.loads(path.read_text())
+        before = build_inputs_hash(app)
+        app['display'][0]['summary'] = '我编写的简介'
+        app['display'][0]['usageInstructions'] = '第一行\n第二行'
+        app['display'][0]['description'] = '管理员编辑的详细简介'
+        write(path, app)
+        _, catalog = client_documents(self.path, self.root)
+        row = next(d for d in catalog['presentations'] if d['desktopId'] == 'org.xfce.mousepad.desktop')
+        self.assertEqual('我编写的简介', row['summary'])
+        self.assertEqual('管理员编辑的详细简介', row['description'])
+        self.assertNotIn('descriptionSources', row)
+        self.assertEqual('第一行\n第二行', row['usageInstructions'])
+        self.assertEqual('0.7.0-1', row['version'])
+        self.assertEqual(before, build_inputs_hash(app))
+        self.assertTrue(any(d['desktopId'] == 'spatialdesktop-terminal.desktop' for d in catalog['presentations']))
+        app['management']['removePackages'] = ['different-package']
+        self.assertNotEqual(before, build_inputs_hash(app))
+
+    def test_usage_placeholders_and_display_identity_are_required(self):
+        _, catalog = client_documents(self.path, self.root)
+        self.assertTrue(all(row['summary'] and row['usageInstructions'] == '' for row in catalog['presentations']))
+        path = self.root / 'imv/app.json'
+        app = json.loads(path.read_text())
+        del app['display'][0]['usageInstructions']
+        write(path, app)
+        with self.assertRaises(KeyError): recipe('imv', '5.0.1', self.root)
+        app['display'][0]['usageInstructions'] = ''
+        app['display'][0]['desktopId'] = 'unrelated.desktop'
+        write(path, app)
+        with self.assertRaisesRegex(ValueError, '覆盖'): recipe('imv', '5.0.1', self.root)
+
+    def test_local_visible_display_does_not_grant_install_or_change_entry_package(self):
+        manifest = json.loads(self.path.read_text())
+        before = client_documents(self.path, self.root)[0]
+        vim = next(row for row in manifest['entryPolicy']['visibleEntries'] if row['desktopId'] == 'vim.desktop')
+        vim['display']['description'] = '管理员填写的 Vim 简介'
+        write(self.path, manifest)
+        registry, catalog = client_documents(self.path, self.root)
+        self.assertEqual(before, registry)
+        row = next(row for row in catalog['presentations'] if row['desktopId'] == 'vim.desktop')
+        self.assertEqual('管理员填写的 Vim 简介', row['description'])
+        self.assertNotIn('descriptionSources', row)
+        self.assertFalse(any(row['appId'] == 'vim' for row in registry['apps']))
+
+    def test_description_is_bounded_text_and_can_be_cleared(self):
+        path = self.root / 'mousepad/app.json'
+        app = json.loads(path.read_text())
+        for invalid in [None, 123, '字' * 1025]:
+            app['display'][0]['description'] = invalid
+            write(path, app)
+            with self.assertRaisesRegex(ValueError, '详细简介'):
+                recipe('mousepad', '0.7.0-1', self.root)
+        app['display'][0]['description'] = ''
+        write(path, app)
+        _, catalog = client_documents(self.path, self.root)
+        row = next(d for d in catalog['presentations'] if d['desktopId'] == 'org.xfce.mousepad.desktop')
+        self.assertEqual('', row['description'])
 
     def test_client_version_files_are_independent_and_match_filename(self):
         original = client_documents(self.path, self.root)

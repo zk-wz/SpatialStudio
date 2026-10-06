@@ -1,7 +1,7 @@
 # 应用中心图标来源与许可
 
 仅用作识别相应应用，不表示上游背书。原 SVG、固定版本来源、SHA-256 和作者见 sources.json。
-转换只做 SVG→512×512 PNG，颜色/比例保持；原 SVG 一并随 APK 分发。
+SVG转换为512×512 PNG，厂商512×512 PNG原样保留；颜色/比例保持，原SVG随APK分发。
 
 - foot：Lennard Hofmann，CC BY-SA 4.0（原 SVG 记录了 freesvg.org/human-footprints 来源）。
 - GIMP Wilber：Aryeom Han / GIMP team，CC BY-SA 4.0；官方许可 https://www.gimp.org/about/linking.html 。
@@ -16,3 +16,7 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 其图片查看器图案与未知应用的通用图案由本项目绘制，使用 Android vector drawable，无字母占位。
 
 - Vim：官网公开 SVG，原 SVG 元数据声明 Vim License；固定源 SHA-256 见 sources.json，完整许可见 VIM-LICENSE.txt。
+
+- Firefox：Mozilla contributors，原 SVG 随未修改的官方包提供，代码许可 MPL 2.0；标志仅用于识别 Firefox，遵循 Mozilla 商标规范 https://www.mozilla.org/en-US/foundation/trademarks/policy/ ，不表示上游背书。
+
+- QQ：Tencent，图标来自锁定的官方ARM64包，512×512 PNG原样保留，仅用于识别QQ；专有软件LicenseRef-QQ，来源及hash见sources.json。

@@ -68,7 +68,7 @@ internal class StoreTransactions(
         val old = state.value
         if (old.inFlight) return
         val initial = StoreTxState(kind = kind, item = item, phase = "Planning",
-            message = "正在解析依赖…", requestToken = serial.incrementAndGet())
+            message = if (kind == StoreTxState.Kind.REMOVE) "正在准备卸载…" else "正在解析依赖…", requestToken = serial.incrementAndGet())
         if (!admit(old, initial)) return
         launchWork {
             try {
@@ -83,9 +83,13 @@ internal class StoreTransactions(
                 when (val result = op()) {
                     is PkgResult.Ok -> {
                         change(initial.requestToken) { it.copy(plan = result.value,
-                            phase = if (it.cancelRequested) "Cancelling" else "AwaitingConfirmation",
+                            phase = if (it.cancelRequested) "Cancelling" else "ReadyToCommit",
                             message = StoreController.planSummary(result.value), error = null) }
                         if (state.value.cancelRequested) cancelPlan(initial.requestToken, result.value.tx, awaiting = true)
+                        else {
+                            val planned = state.value
+                            if (planned.requestToken == initial.requestToken) submit(planned)
+                        }
                     }
                     is PkgResult.Err -> fail(initial.requestToken, result)
                 }
@@ -96,12 +100,11 @@ internal class StoreTransactions(
         }
     }
 
-    fun confirm() {
-        val current = state.value
+    private fun submit(current: StoreTxState) {
         val plan = current.plan ?: return
-        if (!current.awaitingConfirm || current.cancelRequested) return
+        if (current.phase != "ReadyToCommit" || current.cancelRequested) return
         if (!state.compareAndSet(current, current.copy(phase = "Downloading", commitSubmitted = false,
-                message = "正在提交…", error = null))) return
+                message = if (current.kind == StoreTxState.Kind.REMOVE) "正在卸载…" else "正在提交…", error = null))) return
         launchWork {
             try {
                 beforeCommit(plan)
@@ -113,7 +116,7 @@ internal class StoreTransactions(
                     if (event.tx == plan.tx) change(current.requestToken) {
                         if (it.phase in StoreTxState.TERMINAL_PHASES || it.phase in setOf("Reindexing", "RecoveryRequired")) it
                         else it.copy(event = event, phase = event.phase.ifEmpty { it.phase },
-                            message = if (it.cancelRequested) "等待取消终态 · ${StoreController.eventLabel(event)}" else StoreController.eventLabel(event))
+                            message = if (it.cancelRequested) "等待取消终态 · ${StoreController.eventLabel(event, it.kind)}" else StoreController.eventLabel(event, it.kind))
                     }
                 }) {
                     is PkgResult.Ok -> reindex(current.requestToken)
@@ -131,7 +134,7 @@ internal class StoreTransactions(
                             phase = if (cancelled) "Cancelled" else "Failed", plan = null,
                             error = if (cancelled) null else "安装包下载或校验失败",
                             message = if (cancelled) "已取消" else "安装包下载或校验失败")
-                        else latest.copy(phase = "AwaitingConfirmation", cancelRequested = false,
+                        else latest.copy(phase = "ReadyToCommit", cancelRequested = false,
                             error = "无法释放安装计划，请重试取消", message = "安装包下载未完成")
                     }
                 } else change(current.requestToken) { it.copy(phase = "RecoveryRequired", error = "提交结果未知，请检查包服务状态", message = "需要恢复") }
@@ -152,13 +155,13 @@ internal class StoreTransactions(
         if (current.phase in StoreTxState.TERMINAL_PHASES) { dismiss(); return }
         if (!current.canCancel) return
         val requested = current.copy(cancelRequested = true,
-            phase = if (current.awaitingConfirm) "Cancelling" else current.phase,
+            phase = if (current.phase == "ReadyToCommit") "Cancelling" else current.phase,
             message = "正在请求取消")
         if (!state.compareAndSet(current, requested)) return
         // Planning cannot identify the remote plan yet: keep it owned until the reply arrives.
         if (current.phase == "Downloading" && !current.commitSubmitted) return
         val id = current.plan?.tx ?: return
-        launchWork { cancelPlan(current.requestToken, id, current.awaitingConfirm) }
+        launchWork { cancelPlan(current.requestToken, id, current.phase == "ReadyToCommit") }
     }
 
     private suspend fun cancelPlan(token: Long, id: String, awaiting: Boolean) {
@@ -173,7 +176,7 @@ internal class StoreTransactions(
                 else latest.copy(deferredCancel = result.value,
                     message = if (result.value) "将在安全点取消" else "取消请求已送达，等待事务终态")
                 is PkgResult.Err -> latest.copy(cancelRequested = false,
-                    phase = if (awaiting) "AwaitingConfirmation" else latest.phase,
+                    phase = if (awaiting) "ReadyToCommit" else latest.phase,
                     error = "${result.code.code}: ${result.detail}", message = "无法取消")
             }
         }

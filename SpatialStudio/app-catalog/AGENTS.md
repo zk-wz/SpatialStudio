@@ -49,3 +49,16 @@
 - 共享入口包通过 /usr/local/share/applications 的同 ID NoDisplay 标记隐藏辅助入口；用户 home 同 ID desktop 优先。不要以包安装原因或 NOTE 白名单过滤未知本地应用。
 
 - OnlyShowIn/NotShowIn 按 SpatialDesktop/PICO 过滤并保留排除身份；扫描 TryExec 校验实际文件与执行位。已安装策略只按 desktopId，不借同包其它入口的验证状态。desktop Icon 保留到快照，纯 JVM 有界解析 guest/home PNG/JXL 和 hicolor/pixmaps；不得把未知本地程序按供给白名单删除。
+
+- windowApplications 独立于商店可见列表，含有效 NoDisplay 条目，用于运行窗口命名；Hidden/已撤销 rootfs 不保留身份。窗口识别按 app_id/desktopId 或唯一 Exec/TryExec basename，歧义不任选，不能据名称推导关闭或输入能力。
+
+- curated-catalog.json由AppCenterServer/apps/client-versions指定版本配方在Gradle构建中生成；本模块消费本地启动策略与presentations，不手写第二份名单，不从服务端接收argv。
+- presentations按精确desktopId及包身份提供简短summary、详细description、版本和usageInstructions；发现与已安装共用，目录离线时也保留本地文案。展示配置不改变验证状态或启动/安装资格。
+- APK本地storeOpenPolicies独立于展示文案、文件关联和窗口身份，按desktopId及包身份限制
+  应用中心直接打开；禁用项不授予OPEN，旧卡片刷新后也拒绝启动，仍可安装/卸载。
+
+- 应用中心是SpatialStudio管理页的子模块。StoreLibrary按精确desktopId合并供给和已装入口，
+  已装动作优先，不合并同包的不同入口；recommendationOrder定义全部列表顺序，未知本机入口追加。
+  空搜索保留全部列表顺序，有查询按相关性检索。分类为办公/图像/影音/工具/社交/开发，终端归开发，即时通讯归社交。
+  每个供给、内置及本机已安装入口必须至少有一个具体分类，ALL只汇总、不作为归属；
+  未识别入口归工具；已安装项优先使用身份匹配的APK分类策略。内部审核状态不作为用户筛选。clientVersion独立于服务发布ID供设置显示。

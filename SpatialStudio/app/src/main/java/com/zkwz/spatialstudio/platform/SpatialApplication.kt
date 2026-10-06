@@ -159,8 +159,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                         com.zkwz.spatialstudio.catalog.StoreComponent(
                             componentId = app.appId, origin = "spatial-testing", metadataVersion = "1", type = "desktop-application",
                             names = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to app.name)),
-                            summaries = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to
-                                "测试候选 · ${app.version} · 等待手动验证" + profile.notice.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty())),
+                            summaries = com.zkwz.spatialstudio.catalog.LocalizedText.EMPTY,
                             descriptionHtml = com.zkwz.spatialstudio.catalog.LocalizedText.EMPTY,
                             categories = profile.categories,
                             keywordsByLang = emptyMap(), iconRefs = emptyList(),
@@ -283,28 +282,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                         rootfsManager.install(manifest, force = true)
                     },
                     refreshAfterInstall = { catalog.refreshAfterRootfsChange() },
-                    inspectSession = supervisor::inspectMaintenance,
-                    scan = { mediaLibrary.scan() },
-                    deploy = {
-                        val deployed = benchmarkKitDeployer.deploy()
-                        "已部署 ${deployed.filesWritten} 个文件。请在终端运行：\n${deployed.installCommand}"
-                    },
-                    export = {
-                        val name = "spatialdesktop-diagnostics-${java.util.UUID.randomUUID()}.zip"
-                        try {
-                            com.zkwz.spatialstudio.diag.DiagnosticExport.saveToDownloads(
-                                applicationContext, windowHost.registry, name, rootfsManager, supervisor,
-                            )
-                            StructuredLog.event(LogLevel.INFO, Component.APP_SHELL, Events.DIAG_EXPORT,
-                                result = "ok", fields = mapOf("target" to "downloads", "name" to name))
-                        } catch (e: Exception) {
-                            StructuredLog.event(LogLevel.ERROR, Component.APP_SHELL, Events.DIAG_EXPORT,
-                                result = "error", errorCode = com.zkwz.spatialstudio.runtime.api.ErrorCode.EXPORT_FAILED,
-                                fields = mapOf("reason" to "export_failed"))
-                            throw e
-                        }
-                        "已导出至下载目录：$name"
-                    },
                 ),
                 appScope = appScope,
             )

@@ -16,7 +16,6 @@
       ],
       "homepage": "https://mpv.io/",
       "license": "GPL-2.0-or-later AND LGPL-2.1-or-later",
-      "notice": "",
       "iconResource": "store_mpv"
     }
   ],
@@ -63,5 +62,16 @@
     ]
   },
   "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
-  "extraPackages": []
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "mpv.desktop",
+      "summary": "音视频播放器",
+      "usageInstructions": "",
+      "description": "mpv 是开源音视频播放器，支持多种视频、音频格式和字幕。简洁的播放界面与键盘控制方便快速播放媒体，也支持通过配置文件和脚本扩展播放行为。",
+      "descriptionSources": [
+        "https://mpv.io/"
+      ]
+    }
+  ]
 }

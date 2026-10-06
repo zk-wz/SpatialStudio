@@ -10,5 +10,16 @@
     "removePackages": []
   },
   "adaptation": "APK guest-base内置；受管foot.ini提供字体与1280×800初始尺寸",
-  "extraPackages": []
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialdesktop-terminal.desktop",
+      "summary": "命令行终端",
+      "usageInstructions": "",
+      "description": "基于 foot 的命令行终端，提供轻量的 Linux 命令行环境。可以运行命令、查看程序输出和使用终端工具，适合文件操作、脚本执行与开发工作。",
+      "descriptionSources": [
+        "https://codeberg.org/dnkl/foot/raw/branch/master/README.md"
+      ]
+    }
+  ]
 }

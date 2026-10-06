@@ -157,6 +157,22 @@
         512
       ],
       "pngSha256": "ab3208f25bb0e618b7cec9c44a31c535851b808f8a3ae46066fe8f7b2865dd23"
+    },
+    {
+      "name": "qq",
+      "source": "https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_arm64.deb",
+      "package": "linuxqq_3.2.34-53644_arm64.deb",
+      "packageSha256": "181b895cb573548e396e54bb0548cca92ffdc1b1a4b018fa4551bb062385fdca",
+      "member": "usr/share/icons/hicolor/512x512/apps/qq.png",
+      "sourceSha256": "528af132230a1a5bdc2bffe57bc6665b424c972a612daedb1399be759c503f05",
+      "license": "LicenseRef-QQ",
+      "author": "Tencent",
+      "transformation": "厂商512×512 PNG原样保留",
+      "pngSha256": "528af132230a1a5bdc2bffe57bc6665b424c972a612daedb1399be759c503f05",
+      "dimensions": [
+        512,
+        512
+      ]
     }
   ],
   "localVectors": [

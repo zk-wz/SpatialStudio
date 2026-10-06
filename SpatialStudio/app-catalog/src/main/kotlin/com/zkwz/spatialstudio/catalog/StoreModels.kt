@@ -89,7 +89,7 @@ data class StoreComponent(
 )
 
 enum class StoreCategory {
-    ALL, OFFICE, DEVELOPMENT, GRAPHICS, MEDIA, TOOLS, EDUCATION, OTHER;
+    ALL, OFFICE, DEVELOPMENT, GRAPHICS, MEDIA, TOOLS, SOCIAL;
 
     companion object {
         private val TOKEN_TO_CATEGORY = mapOf(
@@ -109,20 +109,26 @@ enum class StoreCategory {
             "Audio" to MEDIA,
             "Video" to MEDIA,
             "Player" to MEDIA,
-            "Education" to EDUCATION,
-            "Science" to EDUCATION,
+            "Education" to DEVELOPMENT,
+            "Science" to DEVELOPMENT,
             "System" to TOOLS,
             "Utility" to TOOLS,
             "FileManager" to TOOLS,
-            "TerminalEmulator" to TOOLS,
+            "TerminalEmulator" to DEVELOPMENT,
             "Settings" to TOOLS,
+            "InstantMessaging" to SOCIAL,
+            "Chat" to SOCIAL,
+            "IRCClient" to SOCIAL,
+            "Telephony" to SOCIAL,
         )
 
         fun map(categories: Collection<String>): StoreCategory {
+            if ("TerminalEmulator" in categories || "Development" in categories || "IDE" in categories) return DEVELOPMENT
+            if (categories.any { TOKEN_TO_CATEGORY[it] == SOCIAL }) return SOCIAL
             for (category in categories) {
                 TOKEN_TO_CATEGORY[category]?.let { return it }
             }
-            return OTHER
+            return TOOLS
         }
     }
 }
@@ -151,6 +157,16 @@ data class CatalogGeneration(
 
 enum class StoreAction { OPEN, INSTALL, NONE }
 
+/** Build-time application copy, independent of online availability and launch policy. */
+data class StorePresentation(
+    val desktopId: String,
+    val packageName: String,
+    val version: String,
+    val summary: String,
+    val usageInstructions: String,
+    val description: String = "",
+)
+
 data class StoreItemSnapshot(
     val id: String,
     val componentId: String?,
@@ -175,6 +191,8 @@ data class StoreItemSnapshot(
     val generation: CatalogGeneration,
     val localizedNames: Set<String> = emptySet(),
     val keywords: Set<String> = emptySet(),
+    val version: String? = null,
+    val usageInstructions: String = "",
 )
 
 data class StoreCatalogSnapshot(
@@ -183,6 +201,8 @@ data class StoreCatalogSnapshot(
     val installed: List<StoreItemSnapshot>,
     val catalogAvailable: Boolean,
     val catalogError: String?,
+    val clientVersion: String = "",
+    val recommendationOrder: List<String> = emptyList(),
 ) {
     companion object {
         val EMPTY = StoreCatalogSnapshot(
