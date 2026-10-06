@@ -59,6 +59,11 @@ internal class StoreLaunches(private val scope: CoroutineScope) {
         }
     }
 
+    fun notify(message: String) {
+        val token = serial.incrementAndGet()
+        state.update { if (serial.get() == token) StoreLaunchFeedback(token, message) else it }
+    }
+
     fun dismiss(request: Long) { state.update { if (it?.request == request) null else it } }
 }
 

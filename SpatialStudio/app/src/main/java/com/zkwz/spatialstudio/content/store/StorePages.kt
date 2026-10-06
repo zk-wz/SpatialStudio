@@ -226,7 +226,7 @@ fun RunningPage(
                         Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text(item.description, fontSize = 14.sp, color = StoreCaption)
                     }
-                    ManagementButton(onClick = { graph.windowHost.restoreWindow(item.windowId) }) { Text("显示窗口") }
+                    ManagementButton(onClick = { graph.storeController.showWindow(item.windowId) }) { Text("显示窗口") }
                     ManagementButton(
                         enabled = item.canClose,
                         onClick = {

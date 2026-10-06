@@ -215,3 +215,11 @@
 - appcenter_device_gate.py 的 --app 来自与 APK 相同的版本选择列表（--selection）；宿主文件锁在ADB/服务操作前拒绝并发Gate；cycle 对实际 StoreController 执行安装→离线卸载→缓存重装，安装和卸载均单次请求直接执行并等待终态；并保持其它候选索引；检查固定共享入口包真实版本，离线/卸载/重装各步不出现当前策略声明的辅助入口。LibreOffice 三入口共包，删除/恢复按整套索引判断；open-twice 核验重复 BUSY 与占用释放，命令 TimedOut 不代表出图。
 
 - appcenter_device_gate.py 的 audit/cycle 核验完整已安装列表、供给审查清单、每张实际图标绘制和512px源；用户未知入口仍可被发现，不以 NOTE 白名单过滤运行时列表。
+
+- window_names_gate.py 只接受真机 Debug，通过当前 Provider 检查本地/NoDisplay 命名、peer 可执行文件、连续更新尾值、独立 Task、Activity 重建/resize/同tag显示复用、应用中心及终端派生窗口。只清理本轮明确选择的测试窗口/文件；不停止既有用户会话。smoke 的 GPU 窗口识别读取当前 Provider，不解析标题正文日志。Task label 证据不代替 PICO 导航栏头显目视。
+
+- Debug完整smoke通过LAUNCH_ARGV的diagnostic=true走既有诊断launcher，不读取用户界面档位或普通首窗限幅；普通应用验证不传该字段，必须消费实际持久偏好/启动快照。该参数只存在Debug Service，不能按应用名识别探针或改变产品窗口约束。
+
+- window_names_gate.py --display-only只创建两个自有foot窗口，调用产品显示入口检查Android焦点、
+  原tag/generation/peer复用、无新增窗口与失效/已关闭窗口拒绝；仅清理本轮窗口。
+  不执行名称夹具/目录刷新，不把Android焦点写为头显系统最小化或空间位置验收。

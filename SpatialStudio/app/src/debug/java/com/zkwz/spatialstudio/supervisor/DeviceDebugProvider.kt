@@ -31,6 +31,29 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "show-window" -> {
+                val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.Main.immediate) {
+                    val before = graph.windowHost.registry.windows.value[id]
+                    val requested = graph.storeController.showWindow(id)
+                    val focused = requested && kotlinx.coroutines.withTimeoutOrNull(3000) {
+                        while (!DebugLinuxWindowCapture.hasWindowFocus(graph.windowHost, id)) {
+                            kotlinx.coroutines.delay(50)
+                        }
+                        true
+                    } == true
+                    val after = graph.windowHost.registry.windows.value[id]
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("requested", requested).put("focused", focused)
+                        .put("sameWindow", before != null && after?.windowId == before.windowId)
+                        .put("sameGeneration", before != null && after?.generation == before.generation)
+                        .put("samePeer", before != null && after?.peerPid == before.peerPid)
+                        .put("sameTag", before != null && after?.tag == before.tag)
+                        .put("feedback", graph.storeController.launchFeedback.value?.message ?: ""))
+                }
+            }
             "application_restart_state", "application_restart_request", "application_restart_cancel", "application_restart_confirm" -> {
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 val flow = graph.storeController.applicationRestart

@@ -44,6 +44,7 @@ class SpatialWindowHost(
     private val linuxDragEndpoints = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<LinuxDragEndpoint>>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val linuxSizing = mutableMapOf<WindowId, LinuxWindowSizing>()
+    private val windowBundles = mutableMapOf<WindowId, Bundle>()
     private val recoveryNotLaunched = mutableSetOf<WindowId>()
     @Volatile
     private var spatialDensity = 2.0f
@@ -98,6 +99,7 @@ class SpatialWindowHost(
         // reach the compositor so the model can enter Closing and converge
         registry.onClosed = { windowId ->
             linuxSizing.remove(windowId)
+            windowBundles.remove(windowId)
             recoveryNotLaunched.remove(windowId)
             (context.applicationContext as? SpatialWindowHostProvider)
                 ?.surfaceSink
@@ -141,7 +143,7 @@ class SpatialWindowHost(
         ) {
             try {
                 val bundle = linuxBundle(windowId, parentId, sizing, backPolicy, 0)
-                SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
+                openTaggedContainer(windowId, spec.containerName, tag, bundle)
                 registry.onContainerOpened(windowId)
                 StructuredLog.event(
                     LogLevel.INFO, Component.WINDOW_HOST, Events.CONTAINER_OPENED,
@@ -242,7 +244,7 @@ class SpatialWindowHost(
         return try {
             val sizing = linuxSizing[id] ?: error("missing Linux sizing")
             recoveryNotLaunched.remove(id)
-            SpatialContainerManager.openWindowContainer(context, record.containerName, record.tag,
+            openTaggedContainer(id, record.containerName, record.tag,
                 linuxBundle(id, record.parentId, sizing, record.backPolicy, record.generation))
             mainHandler.postDelayed({
                 val pending = registry.windows.value[id]
@@ -349,7 +351,7 @@ class SpatialWindowHost(
             putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, contentCornerRadiusPx)
         }
         return try {
-            SpatialContainerManager.openWindowContainer(context, spec.containerName, tag, bundle)
+            openTaggedContainer(windowId, spec.containerName, tag, bundle)
             registry.onContainerOpened(windowId)
             StructuredLog.event(
                 LogLevel.INFO,
@@ -401,7 +403,13 @@ class SpatialWindowHost(
     fun resizeMediaPlayer(windowId: WindowId, width: Int, height: Int): Boolean =
         mediaControls[windowId]?.resizeWindow(width, height) ?: false
 
-    /** Requests PICO to restore an existing tagged container without reopening its guest window. */
+    private fun openTaggedContainer(id: WindowId, name: String, tag: String, bundle: Bundle) {
+        require(tag.isNotBlank()) { "display requires an existing non-empty tag" }
+        windowBundles[id] = Bundle(bundle)
+        SpatialContainerManager.openWindowContainer(context, name, tag, bundle)
+    }
+
+    /** Reuses the existing tag to request Shared Space foreground display; true means request sent. */
     fun restoreWindow(windowId: WindowId): Boolean {
         var record = registry.windows.value[windowId]
         if (record == null) {
@@ -418,20 +426,18 @@ class SpatialWindowHost(
             return launchRecovery(record)
         }
         return try {
-            val restored = SpatialContainerManager.restoreWindowContainer(record.containerName, record.tag)
+            val bundle = if (record.contentSource == WindowContentSource.LINUX) {
+                linuxBundle(windowId, record.parentId, linuxSizing[windowId] ?: error("missing Linux sizing"),
+                    record.backPolicy, record.generation)
+            } else Bundle(windowBundles[windowId] ?: error("missing media window data"))
+            openTaggedContainer(windowId, record.containerName, record.tag, bundle)
             StructuredLog.event(
-                if (restored) LogLevel.INFO else LogLevel.WARN,
-                Component.WINDOW_HOST,
-                Events.CONTAINER_RESTORE_REQUEST,
-                windowId = windowId.raw,
-                result = if (restored) "ok" else "error",
-                fields = mapOf(
-                    "container" to record.containerName,
-                    "tag" to record.tag,
-                    "restored" to restored.toString(),
-                ),
+                LogLevel.INFO, Component.WINDOW_HOST, Events.CONTAINER_RESTORE_REQUEST,
+                windowId = windowId.raw, result = "requested",
+                fields = mapOf("container" to record.containerName, "tag" to record.tag,
+                    "mode" to "reuse-tag", "generation" to record.generation.toString()),
             )
-            restored
+            true
         } catch (e: Throwable) {
             StructuredLog.event(
                 LogLevel.ERROR, Component.WINDOW_HOST, Events.CONTAINER_RESTORE_REQUEST,

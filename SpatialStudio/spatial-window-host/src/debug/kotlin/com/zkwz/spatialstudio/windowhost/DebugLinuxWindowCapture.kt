@@ -46,6 +46,9 @@ object DebugLinuxWindowCapture {
         return true
     }
 
+    fun hasWindowFocus(host: SpatialWindowHost, windowId: WindowId): Boolean =
+        host.linuxSurfaceForDebug(windowId)?.hasWindowFocus() == true
+
     fun targets(host: SpatialWindowHost): List<DebugLinuxWindowTarget> {
         val records = host.registry.windows.value
         return host.linuxSurfacesForDebug().map { (windowId, surface) ->

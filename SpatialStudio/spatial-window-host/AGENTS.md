@@ -35,8 +35,8 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   `window_capture_result` 与唯一 request ID；PNG 只进入 app cache 和本轮 `tmp/`，不能把
   PixelCopy 扩大为 PICO Shared Space 最终目视证据。
 - Debug `DevProbeReceiver` 的
-  `RESTORE_WINDOW` 只调用 PICO SDK 的 tagged-container restore，用于区分系统容器
-  最小化/失焦与 guest/Wayland 无响应；不得循环调用或作为强抢其它应用焦点的策略。
+  `RESTORE_WINDOW` 与产品显示共用同名称/非空tag的openWindowContainer复用路径；
+  Shared Space不得使用仅Stage适用的restoreWindowContainer。只响应显式操作，不自动循环抢焦点。
   `INPUT_INJECT`：kind 0 motion / 1 press / 2 release；press 不带坐标，dismiss
   用 last_pointer，smoke 必须 motion 先行；每次注入后 receiver 显式发
   `onPointerFrame`，native state 不再重复补 frame。
@@ -121,3 +121,13 @@ JVM 单测覆盖纯逻辑（spec→px、registry/generation/显式恢复/终态�
   的 WindowId，也不把关闭失败恢复解释为端点迁移。
 - MediaPlayerActivity 取得有效 WindowId 后立即保存关闭所有权，先于路径/来源校验；
   来源拒绝或缺路径导致的提前 finish 也必须经 onDestroy 清理注册表，避免幽灵窗口。
+
+- 窗口显示名由注册表的 applicationName/title 生成有界单行文字，LinuxContainerActivity 与 MediaPlayerActivity 共用 Activity title/TaskDescription label 绑定；Swan OS6.2 每个容器独立 Task，不改模板名/业务 WindowId。生命周期观察覆盖暂停态及重建；Linux Activity 配置重建不能当作容器关闭。名称仅用于展示。
+
+- 默认主窗口只从DefaultWindowContainer绑定弱Activity引用；restartLauncher只在旧会话已观察退出、compositor已清理后关闭全部已登记内容窗口，并等待真实销毁，再用Android makeRestartActivityTask重建主窗口。新的DefaultWindowContainer绑定后才确认重开成功；不使用killProcess、延迟Alarm或系统默认窗口数字ID。
+
+- Android→Linux剪贴板只消费有界inline text（UTF-8最多64KiB）；禁止焦点/点击回调调用coerceToText、自动读取URI/文件/Intent或转换成路径。检查长度先于复制，超限整体拒绝，保留系统剪贴板与独立文件拖放契约；日志仅长度/结果。
+
+- 显示既有窗口保留WindowId/tag/generation/guest peer；Linux重发当前尺寸、父关系和代次，媒体保留原始打开参数。
+  打开参数仅在Host私有内存中复制，窗口关闭同步释放，不输出媒体路径。Boolean返回仅表示请求已发送，
+  不证明焦点、位置或头显可见；关闭中/不存在窗口拒绝，失败恢复仍遵守显式generation重试。

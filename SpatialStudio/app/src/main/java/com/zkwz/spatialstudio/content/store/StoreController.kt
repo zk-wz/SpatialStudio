@@ -178,6 +178,12 @@ class StoreController(
     val startingApps = launches.starting
     fun dismissLaunchFeedback(request: Long) = launches.dismiss(request)
 
+    fun showWindow(windowId: com.zkwz.spatialstudio.runtime.api.WindowId): Boolean {
+        val requested = windowHost.restoreWindow(windowId)
+        if (!requested) launches.notify("无法显示窗口，请稍后重试")
+        return requested
+    }
+
     fun refreshCatalog() { scope.launch { runCatching { refreshCatalogNow() } } }
 
     suspend fun refreshCatalogNow() = withContext(Dispatchers.IO) {

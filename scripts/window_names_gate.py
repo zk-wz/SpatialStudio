@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Debug 真机窗口名称回归：只关闭本轮新建窗口，保留原有窗口与用户文件。"""
+import argparse
+import uuid
 import base64
 import json
 import shlex
@@ -14,6 +16,9 @@ from appcenter_device_gate import invoke
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--display-only', action='store_true', help='仅验证共享空间显示、复用和失效窗口拒绝')
+    args = parser.parse_args()
     adb = Adb.connect()
     if adb.serial.startswith('emulator-') or 'DEBUGGABLE' not in adb.package_dump():
         raise DeviceError('此 Gate 只接受真机 Debug APK')
@@ -68,8 +73,30 @@ def main():
         check('关闭后名称记录移除',wait_until(lambda: all(w['windowId'] != window['windowId'] for w in debug_windows(adb)),15,interval=.5))
         owned.discard(window['windowId'])
 
+    def show(window):
+        adb.start_app()
+        before_ids = {w['windowId'] for w in debug_windows(adb)}
+        shown = debug_request(adb, 'show-window', window['windowId'])
+        check('显示请求已发送且真实Android窗口获得焦点', shown.get('requested') and shown.get('focused'))
+        check('原窗口tag/generation/peer保持', all(shown.get(key) for key in ('sameWindow', 'sameTag', 'sameGeneration', 'samePeer')))
+        check('显示不会新增Linux窗口', before_ids == {w['windowId'] for w in debug_windows(adb)})
+        return shown
+
     created_files = []
     try:
+        if args.display_only:
+            prefix = 'Display-' + uuid.uuid4().hex[:8]
+            launch(['/usr/bin/foot', '--title=' + prefix + '-A', '/usr/bin/sleep', '180'])
+            a = await_window(lambda w: w['title'] == prefix + '-A')
+            launch(['/usr/bin/foot', '--title=' + prefix + '-B', '/usr/bin/sleep', '180'])
+            b = await_window(lambda w: w['title'] == prefix + '-B')
+            show(a); show(b); show(a)
+            unknown = debug_request(adb, 'show-window', 'win-' + str(uuid.uuid4()))
+            check('失效WindowId拒绝并通过产品反馈提示', not unknown.get('requested') and unknown.get('feedback') == '无法显示窗口，请稍后重试')
+            close(a); close(b)
+            rejected = debug_request(adb, 'show-window', a['windowId'])
+            check('已关闭窗口拒绝且不重建', not rejected.get('requested') and a['windowId'] not in {w['windowId'] for w in debug_windows(adb)})
+            return
         private_write(desktop,'[Desktop Entry]\nType=Application\nName=自行安装测试应用\nExec=/usr/local/bin/guest-window-probe metadata\nNoDisplay=true\n')
         created_files.append(desktop)
         invoke(adb,'refresh',output,'org.xfce.mousepad')
@@ -96,9 +123,8 @@ def main():
         launch(['/usr/bin/foot','--app-id=com.zkwz.spatialstudio.terminal','--title=Name-B','/usr/bin/sleep','180'])
         b=await_window(lambda w: w['title']=='Name-B' and w['displayLabel']=='终端 · Name-B')
         check('同应用不同窗口 Task 名称独立',task_has(a['displayLabel']) and task_has(b['displayLabel']))
-        # Focus a different container, then restore via the exact SDK tag.
-        adb.broadcast(PACKAGE+'/.windowhost.DevProbeReceiver','com.zkwz.spatialstudio.action.RESTORE_WINDOW','--es window_id '+a['windowId'])
-        check('SDK restore 后两个名称仍独立',task_has(a['displayLabel']) and task_has(b['displayLabel']))
+        show(a)
+        check('显示后两个名称仍独立',task_has(a['displayLabel']) and task_has(b['displayLabel']))
         close(a);close(b)
 
         invoke(adb,'open',output,'org.xfce.mousepad')
@@ -122,7 +148,7 @@ def main():
             adb.start_service(RUNTIME_SERVICE,'com.zkwz.spatialstudio.action.service.CLOSE_WINDOW',['--es','window_id',wid])
         for path in created_files:
             adb.shell(shlex.join(['run-as',PACKAGE,'rm',path]),check=False)
-        invoke(adb,'refresh',output,'org.xfce.mousepad')
+        if not args.display_only: invoke(adb,'refresh',output,'org.xfce.mousepad')
         (output/'report.json').write_text(json.dumps({'checks':checks,'preexistingWindowCount':len(original)},ensure_ascii=False,indent=2)+'\n')
         print('证据：'+str(output.relative_to(REPO_ROOT)),flush=True)
 

@@ -27,6 +27,25 @@ class StoreLaunchesTest {
         assertNotNull(launches.feedback.value)
     }
 
+    @Test fun windowFailureFeedbackDoesNotReleaseLaunchOrGetOverwrittenByItsLateResult() = runTest {
+        val launches = StoreLaunches(this)
+        val response = CompletableDeferred<StoreLaunchResult>()
+        val task = launches.submit(key = "editor.desktop") { response.await() }
+        val oldToken = launches.feedback.value!!.request
+        launches.notify("无法显示窗口，请稍后重试")
+        val failure = launches.feedback.value!!
+        assertFalse(failure.running)
+        assertTrue("editor.desktop" in launches.starting.value)
+        response.complete(StoreLaunchResult.Command(LaunchOutcome.NotRunning))
+        task.await(); runCurrent()
+        assertEquals(failure, launches.feedback.value)
+        assertTrue(launches.starting.value.isEmpty())
+        launches.dismiss(oldToken)
+        assertEquals(failure, launches.feedback.value)
+        launches.dismiss(failure.request)
+        assertNull(launches.feedback.value)
+    }
+
     @Test fun sameEntryIsBlockedSynchronouslyAcrossPagesUntilCompletion() = runTest {
         val launches = StoreLaunches(this)
         val response = CompletableDeferred<StoreLaunchResult>()
