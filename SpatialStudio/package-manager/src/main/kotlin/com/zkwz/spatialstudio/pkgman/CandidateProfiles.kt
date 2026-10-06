@@ -6,7 +6,7 @@ import org.json.JSONObject
 data class CandidateProfile(
     val appId: String, val desktopId: String, val packageName: String, val version: String,
     val launchProfileId: String, val name: String, val categories: List<String>,
-    val homepage: String, val license: String,
+    val homepage: String, val license: String, val extraPackages: List<String> = emptyList(),
 )
 
 object CandidateProfiles {
@@ -19,17 +19,18 @@ object CandidateProfiles {
     val entryPolicyFilename: String get() = "$entryPolicyPackage-$entryPolicyVersion-any.pkg.tar.xz"
 
     fun installationPackages(profile: CandidateProfile): List<String> =
-        listOf(profile.packageName, entryPolicyPackage)
+        listOf(profile.packageName) + profile.extraPackages + entryPolicyPackage
 
     val all: List<CandidateProfile> by lazy {
         val apps = body.getJSONArray("apps")
         (0 until apps.length()).map { index ->
             val app = apps.getJSONObject(index)
             val categories = app.getJSONArray("categories")
+            val extras = app.getJSONArray("extraPackages")
             CandidateProfile(app.getString("appId"), app.getString("desktopId"), app.getString("packageName"),
                 app.getString("version"), app.getString("launchProfileId"), app.getString("name"),
                 (0 until categories.length()).map(categories::getString), app.getString("homepage"),
-                app.getString("license"))
+                app.getString("license"), (0 until extras.length()).map(extras::getString))
         }.also { profiles ->
             check(profiles.isNotEmpty() && profiles.size <= 32)
             check(profiles.map { it.appId }.toSet().size == profiles.size)

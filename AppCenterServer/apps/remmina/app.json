@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "remmina",
+  "packageName": "remmina",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "remmina",
+      "desktopId": "org.remmina.Remmina.desktop",
+      "packageName": "remmina",
+      "launchProfileId": "remmina-wayland-v1",
+      "name": "Remmina VNC",
+      "categories": [
+        "Network",
+        "RemoteAccess"
+      ],
+      "homepage": "https://remmina.org/",
+      "license": "GPL-2.0-or-later",
+      "iconResource": "store_remmina"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "remmina",
+      "desktopId": "org.remmina.Remmina.desktop",
+      "packageName": "remmina",
+      "name": "Remmina VNC",
+      "comment": "VNC 远程桌面客户端",
+      "icon": "org.remmina.Remmina",
+      "categories": [
+        "Network",
+        "RemoteAccess"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/remmina"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "remmina",
+      "libvncserver",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "remmina"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "remmina",
+      "libvncserver",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "remmina"
+    ]
+  },
+  "adaptation": "官方签名包；附加运行包随主包在统一签名事务中安装",
+  "extraPackages": [
+    "libvncserver"
+  ],
+  "display": [
+    {
+      "desktopId": "org.remmina.Remmina.desktop",
+      "summary": "VNC 远程桌面客户端",
+      "description": "Remmina 是远程桌面客户端，可保存连接配置、通过 VNC 查看并操作远程电脑。本入口提供 VNC 插件，可设置画面缩放与连接选项，方便管理多台远程设备；被连接的电脑需运行 VNC 服务端。",
+      "descriptionSources": [
+        "https://remmina.org/remmina-vnc/"
+      ],
+      "usageInstructions": ""
+    }
+  ],
+  "installExtraPackages": [
+    "libvncserver"
+  ]
+}

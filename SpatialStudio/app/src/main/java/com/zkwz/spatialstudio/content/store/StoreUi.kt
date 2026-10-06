@@ -117,6 +117,9 @@ internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "chromium.desktop" -> R.drawable.store_chromium
     "firefox.desktop" -> R.drawable.store_firefox
     "qq.desktop" -> R.drawable.store_qq
+    "com.microsoft.VSCode.desktop" -> R.drawable.store_vscode
+    "com.moonlight_stream.Moonlight.desktop" -> R.drawable.store_moonlight
+    "org.remmina.Remmina.desktop" -> R.drawable.store_remmina
     "vim.desktop" -> R.drawable.store_vim
     else -> null
 }

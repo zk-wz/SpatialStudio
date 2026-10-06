@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "moonlight",
+  "packageName": "moonlight-qt",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "moonlight",
+      "desktopId": "com.moonlight_stream.Moonlight.desktop",
+      "packageName": "moonlight-qt",
+      "launchProfileId": "moonlight-wayland-v1",
+      "name": "Moonlight",
+      "categories": [
+        "AudioVideo",
+        "Game"
+      ],
+      "homepage": "https://moonlight-stream.org/",
+      "license": "GPL-3.0-or-later",
+      "iconResource": "store_moonlight"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "moonlight",
+      "desktopId": "com.moonlight_stream.Moonlight.desktop",
+      "packageName": "moonlight-qt",
+      "name": "Moonlight",
+      "comment": "远程游戏与桌面串流",
+      "icon": "moonlight",
+      "categories": [
+        "AudioVideo",
+        "Game"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/moonlight"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "moonlight-qt",
+      "qt6-wayland",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "moonlight-qt"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "moonlight-qt",
+      "qt6-wayland",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "moonlight-qt"
+    ]
+  },
+  "adaptation": "官方签名包；附加运行包随主包在统一签名事务中安装",
+  "extraPackages": [
+    "qt6-wayland"
+  ],
+  "display": [
+    {
+      "desktopId": "com.moonlight_stream.Moonlight.desktop",
+      "summary": "远程游戏与桌面串流",
+      "description": "Moonlight 可连接运行 Sunshine 或兼容 GameStream 服务的电脑，将游戏和桌面画面串流到本机，并回传键盘、鼠标和手柄输入。提供分辨率、帧率与码率设置，适合局域网远程使用电脑。",
+      "descriptionSources": [
+        "https://github.com/moonlight-stream/moonlight-qt"
+      ],
+      "usageInstructions": ""
+    }
+  ],
+  "installExtraPackages": [
+    "qt6-wayland"
+  ]
+}

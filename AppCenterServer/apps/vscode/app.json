@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode",
+  "packageName": "code",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "vscode",
+      "desktopId": "com.microsoft.VSCode.desktop",
+      "packageName": "code",
+      "launchProfileId": "vscode-wayland-v1",
+      "name": "Visual Studio Code",
+      "categories": [
+        "TextEditor",
+        "Development",
+        "IDE"
+      ],
+      "homepage": "https://code.visualstudio.com/",
+      "license": "LicenseRef-Microsoft-VSCode",
+      "iconResource": "store_vscode"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "vscode",
+      "desktopId": "com.microsoft.VSCode.desktop",
+      "packageName": "code",
+      "name": "Visual Studio Code",
+      "comment": "代码编辑与项目开发",
+      "icon": "vscode",
+      "categories": [
+        "TextEditor",
+        "Development",
+        "IDE"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/share/code/code"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "code",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "code"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "code",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "code"
+    ]
+  },
+  "adaptation": "微软ARM64 payload；沿用ChromiumLaunch的Wayland/ANGLE与no-sandbox，沙箱隔离降低，不运行Deb维护钩子",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "com.microsoft.VSCode.desktop",
+      "summary": "代码编辑与项目开发",
+      "description": "Visual Studio Code 是微软提供的代码编辑器，支持语法高亮、代码补全、项目搜索、集成终端和扩展。可用于编辑多种语言的源代码与配置文件，并通过扩展连接远程开发环境。",
+      "descriptionSources": [
+        "https://code.visualstudio.com/docs"
+      ],
+      "usageInstructions": "C 测试项目：/home/spatialdesktop/SpatialStudioTestCases/development/c-hello\n通过“文件 → 打开文件夹”打开该目录；在“终端 → 新建终端”中执行 make，再运行 ./build/hello。更多操作见项目 README.md。"
+    }
+  ]
+}

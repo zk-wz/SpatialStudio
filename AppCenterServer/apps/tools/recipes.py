@@ -94,7 +94,16 @@ def recipe(name, version, apps_root=APPS):
     if not app['builtin'] and app['management']['removePackages'] != [app['packageName']]:
         raise ValueError('卸载目标必须为本应用软件包')
     if not app['builtin']:
-        expected_install = [app['packageName'], ENTRY_POLICY_PACKAGE]
+        extras = app.get('installExtraPackages', [])
+        if (not isinstance(extras, list) or len(extras) > 16 or
+                len(set(extras)) != len(extras) or
+                app['packageName'] in extras or ENTRY_POLICY_PACKAGE in extras):
+            raise ValueError('附加运行包必须有界、无重复且不包含主包或入口包')
+        for package in extras:
+            identifier(package)
+            if package not in app['extraPackages']:
+                raise ValueError('附加运行包必须纳入冻结供给')
+        expected_install = [app['packageName'], *extras, ENTRY_POLICY_PACKAGE]
         if (app['management']['installPackages'] != expected_install or
                 app['management']['installArgv'] != ['pacman', '-Syu', '--'] + expected_install or
                 app['management']['removeArgv'] != ['pacman', '-Rns', '--', app['packageName']]):
@@ -206,6 +215,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         for name in ids:
             row = copy.deepcopy(next(a for a in app['client'] if a['appId'] == name))
             row['version'] = lock['packageVersion']
+            row['extraPackages'] = app.get('installExtraPackages', [])
             clients.append(row)
             launch = copy.deepcopy(next(a for a in app['launch'] if a['appId'] == name))
             pick = next(a for a in body['apps'] if a['appId'] == name)

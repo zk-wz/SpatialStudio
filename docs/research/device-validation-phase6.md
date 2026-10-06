@@ -660,3 +660,555 @@ scripts/smoke-device-linux.sh --configuration Release
 换签卸载重装会清除应用数据、rootfs 与 Linux home，需要重新安装离线环境。
 Release smoke 主要断言 ABI/SDK、无 Debug probe、非 DEBUGGABLE；不覆盖头显画面、
 实际输入、编辑保存、音频同步和长稳。机器配置及原始日志只留项目忽略目录。
+
+## 空间窗口应用名称
+
+2026-10-05，B3110 / PICO OS6.2.0 / Android16/API36，Spatial SDK BOM6.0.0，
+rootfs20260815、Mesa26.2.2；最终独立构建Debug APK大小835672933字节，SHA-256
+`6daa3629dc030bfd44fe256d5ba8cc0cfafd09588c99ef4ff00d7f09e5f1a96b`。
+正式实现见本地提交`7aebfc7`。未换签、未清除应用数据/rootfs/home，测试只删除自己的desktop/script和新建窗口。
+APK为本轮窗口命名独立构建，未包含共享工作区仍在编写的拖放改动；冻结libmpv及本地公开Debug来源资产复用已有版本。
+
+### 接口与真机事实
+
+- [Activity.setTitle](https://developer.android.com/reference/android/app/Activity#setTitle(java.lang.CharSequence))
+  与 [setTaskDescription](https://developer.android.com/reference/android/app/Activity#setTaskDescription(android.app.ActivityManager.TaskDescription))
+  是Android公开接口。2026-10-05读取PICO中文官方索引（语料声明OS6.1）及
+  [容器声明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)，
+  同版本SDK6.0.0公开接口未发现专用rename能力，不能据captionBar显隐字段推断改名。
+- 实际Swan每个Linux容器为独立Task。同一终端的两个窗口分别保持`终端 · Name-A`、
+  `终端 · Name-B`的TaskDescription label；焦点切换、SDK tagged restore、关闭互不覆盖。
+  当前固件SystemUI实现读取TaskDescription label并处理变更；其制品只在本轮忽略目录分析，
+  没有复制进Git。Task及系统实现证据仍不能代替头显导航栏最终光学显示。
+- 客户端晚设置app_id、三次连续标题的最终值、用户home NoDisplay desktop的名称匹配，
+  均经当前Provider及实际Task断言。Activity重建回执等待新的有效SurfaceView出现，
+  随后相同WindowId、标题和Task名称保留；resize到1280×720后仍正确。
+- Android侧受管PRoot peer的`/proc/<pid>/exe`实际是`libspatial_proot_loader.so`。
+  该loader以首个NUL之前的argv[0]保留实际程序名；只读取这一字段并在前后校验stat starttime。
+  真实peer可执行文件匹配本地Exec通过；不扫描/proc、不读取后续参数/环境，不沿进程树命名。
+- Mousepad由真实StoreController启动并得到应用名；Terminal=true的Vim得到显式`Vim`名。
+  终端派生且无desktop的Wayland测试程序使用自己的标题，不继承父终端名称。
+  名称关联没有赋予额外关闭、parent或输入能力；这些事实不提升Vim或其它候选的兼容等级。
+
+### 共享字段消费
+
+|属性|定义者|传输|消费者|恢复点|证据|
+|---|---|---|---|---|---|
+|app_id/title/peerPid|Wayland模型与socket peer|同APK JNI回调→注册表|IO WindowNameController；标题250ms有尾更新|首次真实buffer后补发、app_id_changed与timer|晚到app_id/最终标题/实际peer Gate|
+|applicationName/nameSource|本地目录、直接启动元数据、peer程序名|稳定WindowId注册表StateFlow|Linux/媒体Activity共用title与TaskDescription绑定；运行中列表|暂停态仍观察，重建重新消费快照，缩放不改名|Linux独立Task/重建/resize/restore Gate；媒体消费者代码审核，未单独做媒体名真机Gate|
+
+### 验证与复现
+
+隔离构建通过253项JVM单测、2项Rust元数据调度测试、模块边界与JNI导出校验。
+最终APK完整Debug `--full --quick --loop-count 2` **56项通过**（144.2秒）：
+包含G3 Vulkan/Turnip与OpenGL/Zink L1、方向hash/像素、geometry、parent、popup、subsurface、
+关闭升级及开闭循环。本轮没有改GPU、frame或参考hash；前序其它APK曾有方向hash差异，
+不能将这次通过解释为该差异根因已解决。GPU呈现没有升级为L2。
+窗口命名专项 **18项通过**；本轮回归前已有2个窗口，专项保留，未批量停止既有会话。
+原始报告保存在项目忽略tmp目录，不复制设备序列号或私有路径进Git。
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleDebug testDebugUnitTest :app-catalog:test checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Debug
+scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 2
+python3 scripts/window_names_gate.py
+# 独立构建的Debug产物可用项目内路径显式选择：
+scripts/smoke-device-linux.sh --configuration Debug --apk tmp/window-names/app-debug.apk --full --quick --loop-count 2
+```
+
+专项使用现有guest-window-probe的metadata模式，首次使用前完整smoke负责stage最新probe。
+头显最终导航栏名称/截断、实际系统最小化、Host媒体名称及Release尚未证明，P6-012继续开放。
+当前保留Mousepad、Thunar窗口供用户查看应用名与标题。
+
+正式keystore配置好后由用户运行，agent未安装Release：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+换签安装需卸载重装，`--allow-data-reset`授权脚本处理签名冲突并清除应用数据/rootfs/home，
+之后重新安装离线环境。Release smoke仅做ABI/SDK、无Debug probe receiver、非DEBUGGABLE等
+静态项；不会证明导航栏实际文字、头显清晰度、最小化/恢复、输入、保存、音频或长稳。
+
+## 应用版本配方与 imv 供给
+
+2026-10-06，PICO Swan / OS6.2.0 / Android16，Debug、targetSdk36、arm64-only。
+签名目录 `note-imv-direct-packages-20261006`；imv上游5.0.1，项目包5.0.1-3，已通过管理员验证。
+APK安装保留应用数据、rootfs及home；当前管理页APK、构建与smoke结果见[管理页面](#spatialstudio管理页面)。
+应用展示display随APK生成，含简短描述、详情简介、独立版本与空说明；
+在线/离线消费同一本地配置，Vim本机版本读取通过。空使用说明不渲染标题或正文，头显目视与Release未验。
+
+Gradle与服务器使用同一版本列表；当前配方、入口和冻结成员见
+[当前供给](appcenter-direct-links-validation-20261004.md#当前供给)。
+imv签名安装样本的目录准确字节、成员hash及base/overlay核对通过，
+主机检查、构建与设备结果分别记录在[安装与呈现证据](appcenter-direct-links-validation-20261004.md#安装与呈现证据)。
+
+imv仅在鼠标分支使用`pow(1.04, -dy * 0.05)`，直接调用浮点缩放接口；键盘和公共Host输入
+不改。补丁结构、git apply正反检查、真实AArch64、项目OpenPGP包/仓库签名均通过。
+独立包89344字节，SHA-256 `9892c9917de5617fa107d6d1728952cdc4889b977e50ae0f4ed1ad4156fb96a2`。
+实际设备imv-wayland与workspace构建ELF逐字节相同，ELF SHA-256
+`c9dc28cc1e5e546d766423362f8d0ea588ba4c7164723f2eec6ea39fa92c1b3f`。
+编译工具：GCC16.1.0、Meson1.12.0、Ninja1.13.2、wayland-protocols1.49-1；冻结运行依赖
+由本机配置的验签快照提供，工具版本与补丁回执随包记录。
+
+真机按appId=imv、version=5.0.1-3请求签名主包直链；客户端安装/启动/卸载规则固定在APK。
+通过Wi-Fi的LAN HTTPS origin并验证Debug精确域CA/SAN，先下载261337字节DB及119字节签名，
+确认计划后仅下载imv主包及119字节签名；共享入口包已安装，实际四文件总计350919字节。
+验证前仅清理该包及DB的四个受管下载缓存，目录的版本安装请求增加1、独立文件服务
+发送350919字节。实际卸载→LAN重新下载→安装通过，16个辅助入口隐藏，
+其它已安装应用与内置终端保持。离线/缓存安装管理基线保持，实际取消/断线仍未验收。
+固定源切换必须正常停止会话后再安装，不能变更驻留native包服务的来源。
+
+通过现有RuntimeProbeService结构化argv打开雪山JPEG，当前4032×2268图像在1600×900
+Surface有真实像素；截图SHA-256 `6962c8a84dcdc05814badcb0a8558d49084e4c6aa03557111f22754b081cffbc`。
+PixelCopy只证明Android实际Surface内容，不证明头显最终合成、完整缩放范围或鼠标舒适度。
+管理员确认imv当前鼠标缩放灵敏度0.05已解决突然放大过快的问题，当前版本通过验证；反控偶发单格无可见缩放为管理员接受的当前使用表现。
+当前供给应用及其版本的确认范围见[应用验收表](appcenter-direct-links-validation-20261004.md#当前应用验收)。
+本节自动构建、安装与像素证据保持各自实际范围；Release另行验收。
+
+复现：
+
+```bash
+AppCenterServer/apps/imv/build.sh 5.0.1
+# 发布时在本机配置选未使用的新release ID，保持同一版本列表与冻结输入：
+python3 AppCenterServer/scripts/build-release.py
+scripts/build-linux.sh --skip-bootstrap
+scripts/install-linux.sh --configuration Debug
+python3 AppCenterServer/scripts/device.py
+scripts/smoke-device-linux.sh --configuration Debug
+python3 scripts/appcenter_device_gate.py --app imv --mode cycle
+scripts/launch-guest-app-linux.sh /usr/bin/imv <guest可读测试图片>
+```
+
+应用源/编译/sysroot/包在 `AppCenterServer/apps/imv/workspace/5.0.1/`，APK在标准Debug输出，
+局域网配置与证书私钥只在项目忽略目录；目录/文件服务和已安装应用保留供使用。
+Release未构建/安装：正式keystore构建、换签清数据、静态smoke命令及不覆盖的头显项目见
+[Release用户验证](appcenter-direct-links-validation-20261004.md#release-用户验证)。
+
+## SpatialStudio管理页面
+
+2026-10-06，PICO Swan / OS6.2.0 / Android16 / targetSdk36 / arm64-only，Debug同签名覆盖安装，
+应用数据、rootfs和Linux home保留。APK836054152字节，SHA-256
+`9ebf2a8bd8acfbcc293502a9f076ab1e2b1ca405d1b44ba96dfb3801dbe56268`，设备安装副本一致。
+
+主窗口由ManagementPage呈现SpatialStudio标题和五标签，顶部为透明黑色加粗文字，
+以细下划线标明选中；AppCenter仅处理应用列表。左侧搜索及应用分类；
+分类为透明圆角图标条目，选中浅底深色；全部软件按版本清单排序并合并供给、内置和本机入口。
+应用列表顶部不展示目录服务状态文案。卡片采用半透明中性底色；操作按钮为浅色圆角，保留SDK交互和禁用处理。
+详情左侧独立圆形返回，右侧顶行图标、名称/简短描述/分类与主操作；正文按简介、
+非空说明、含版本的详细信息和卸载排列。简介由本地配置生成，引用仅作编辑依据。
+安装/卸载均单次点击自动准备并提交实际libalpm计划；没有二次确认或计划弹窗，包锁、保护包和运行窗口检查保持。
+详情按desktopId更新安装状态，卸载完成后仍停留原页；离线说明快照不保留失效操作资格。
+事件提示在底部单行覆盖，不参与页面高度；启动结果3.5秒、包事务终态4.5秒自动隐藏，
+取消/恢复必要操作保持可达。计时不取消实际任务。窗口显示/关闭/强退及强退确认操作间距为12dp。
+
+窗口关闭沿用正常关闭意图，强退仍需确认。“显示窗口”经StoreController和window-host，
+使用原容器名称/非空tag调用openWindowContainer；Linux使用当前尺寸/父关系/generation，
+媒体保留原始打开参数，参数私有复制并在关闭时释放。未知或关闭中窗口拒绝，
+请求失败使用底部自动收起反馈，不释放正在启动的入口占用；迟到启动结果不覆盖新反馈。
+显式失败恢复沿用generation隔离。返回true只表示请求已发出，不能冒称头显实际可见。
+[官方打开窗口说明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_打开或关闭-windowcontainer.md)
+支持同名称及非空tag复用窗口并调回前台；资料访问2026-10-06，语料OS6.1，冻结SDK6.0.0。
+
+89项app单测及Debug构建通过；事务覆盖自动下载与提交、
+重复请求互斥、准备/下载期间取消、释放失败保留计划、未知提交恢复及迟到回调隔离。
+最终Debug16.4秒基础smoke八项通过，无清数据，rootfs READY 20260815，APK安装副本hash一致。
+实际StoreController的imv离线卸载一次请求Completed，恢复服务后一次安装请求直接Completed，
+其它应用/内置终端、入口版本和实际图标保留；此循环验证缓存安装，未重新验证完整下载流量。
+
+空间调回面前未通过：用户确认只有最小化窗口能恢复，恢复仍位于原位置；已打开且位于
+视野外的窗口没有回到面前。系统导航栏“问题反馈”窗口对照已由用户完成，系统日志显示
+`reason moveTaskToFront findTaskToMoveToFront`，Dock为调用者，视野外时
+`RecalcTransform=true`、`NormalContainerRecenterNeeded=true`。同设备对本应用窗口的
+公开任务调前请求已进入位置判断，但视野外仍为`RecalcTransform=false`，保留坐标。
+这证明Android焦点或进入位置判断不等于实际调回视野；不能将该项标为完成。
+当前产品每次显示均请求原tag复用；要实现导航栏效果仍须明确PICO对普通应用的Shared Space
+重新定位接口。没有保留临时任务调前入口、权限或系统反编译文件。
+
+[Android任务调前接口](https://developer.android.com/reference/android/app/ActivityManager#moveTaskToFront(int,%20int))
+要求普通`REORDER_TASKS`权限，其声明只保证任务前台，不声明PICO空间位置。
+当前官方WindowContainer打开/恢复文档及SDK6.0.0接口未提供与系统Dock等价的Shared Space
+重新定位调用；资料访问2026-10-06，当前更新说明为6.1.9，此结论不代表未来SDK或设备接口不可支持。
+未证明：头显页面/按钮布局与底部提示时序、媒体窗口显示专项及Release。
+完整GPU/窗口矩阵未在本轮重跑，popup限制归P6-011。Release未构建/安装，命令及换签数据
+影响见本文[复验与Release](#复验与-release)；静态smoke不证明头显空间位置或页面点击体验。
+
+窗口管理与下载更新统一标题24sp、占位正文16sp；
+下载更新显示“待解锁”。设置左右两栏，左侧按常规/文件/关于显示分组与功能项，
+右侧显示选中内容，选择可保留到Activity重建；文字大小大150%/中125%/小100%纵向各一行，
+默认中，已保存值保留，重启按钮独立。文件访问读取系统授权状态，按行说明设备位置与Linux路径；
+版本分别显示主程序和应用中心配置。首次无rootfs时首页可准备环境，已有环境无设置重装入口。
+
+Debug客户端1.0.0，发布目录`note-firefox-20261006`，入口规则包2.0.2-1。
+构建选择和本机配置在项目忽略目录。
+当前已安装十入口的summary/description/usage与APK生成字段一致，含Vim；空使用说明不渲染章节。
+全部列表顺序/分类与终端开发的11入口基线保持。完整矩阵当前失败范围见本节。
+这些证据不证明头显页面布局、物理按钮可达、底部自动隐藏视觉时序或实际保存流程；
+头显逐页操作和Release仍交用户验收。
+
+复现：按[构建/安装及Release命令](appcenter-direct-links-validation-20261004.md#复现与清理)生成
+Debug并安装；运行`python3 scripts/appcenter_device_gate.py --app imv --mode cycle`核对直接卸载
+与缓存重装。打开SpatialStudio检查顶部和详情，卸载后核对停留原页/安装按钮、底部提示不挤布局
+及完成后自动隐藏；设置和窗口关闭用实体输入验收。编辑app.json的display后重编客户端可修改文案。
+
+官方资料（2026-10-06，索引OS6.1，项目SDK BOM6.0.0、设备OS6.2）：
+[Spatial UI概览](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_spatial-ui-概览.md)、
+[Button](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_button.md)。
+本实现沿用DefaultWindowContainer与PicoTheme/Button/Text，通过ButtonDefaults.buttonColors
+调整操作按钮，没有新增SDK窗口或生命周期调用；资料不代替当前固件头显布局验收。
+
+## Firefox 供给与验收
+
+2026-10-06，Firefox 157.0-1已部署到本地HTTPS应用中心并由管理员确认可用、百度访问成功，
+客户端validation=verified，P6.3-011完成。审核适用于该版本及以下有效启动配置，
+自动功能矩阵、GPU/安全/性能与Android Release分别记录。
+
+|项目|值|
+|---|---|
+|来源|[Arch Linux ARM官方包](https://archlinuxarm.org/packages/aarch64/firefox)，aarch64、MPL-2.0，官方OpenPGP签名通过|
+|标准包|71804732字节，SHA-256 `3087f45d5bd9dbc5df31c242ce79e03cb7cad7d84177b440a5ca92c107dec126`|
+|安装体积|PKGINFO 291730943字节（约278MiB），设备实际占用未测|
+|部署|note-firefox-20261006，runtime arch-arm-20260815-overlay-v1，profile firefox-wayland-v1|
+|依赖集合|326包，新增Firefox/mailcap 2.1.54-3，共享入口包2.0.2-1；应用/运行库版本保持冻结|
+|窗口链|复用Guest Wayland及现有窗口/输入/生命周期消费者，无新增Host呈现路径|
+
+本地结构化启动argv：
+
+```text
+/usr/bin/env MOZ_SHM_NO_SEALS=1 MOZ_DISABLE_CONTENT_SANDBOX=1 /usr/bin/firefox
+```
+
+配置限定于Firefox，用于PRoot共享内存sealing与内容进程访问兼容；保留上游二进制及其它
+沙箱默认值。内容进程隔离与共享内存保护降低，根因的唯一性和沙箱安全未证明。
+上游[SharedMemoryPlatform_posix.cpp](https://raw.githubusercontent.com/mozilla-firefox/firefox/main/ipc/glue/SharedMemoryPlatform_posix.cpp)
+提供变量影响sealing的代码依据；main源码只作机制参考，157.0精确源码对应未核实。
+统一launcher提供Wayland、独立D-Bus及受管GPU环境；GPU变量存在不证明浏览器实际GPU加速。
+
+|证据项|结果与范围|
+|---|---|
+|主机|供给/服务48项、app/catalog/package-manager 291项检查，Debug构建及模块边界通过|
+|安装|实际StoreController签名事务新增2包、升级1包、移除0包，版本/入口匹配，其它已装应用保留|
+|服务|独立HTTPS发送72102105字节，目录安装请求增加1|
+|图标/描述|512×512实际绘制、11942种像素值，简介与生成字段一致|
+|适配Debug|基础smoke21.5秒，rootfs/overlay READY 20260815，无签名冲突或数据清除|
+|网页|用户使用临时独立profile确认百度可访问；实际Android Surface含中文正文与图片|
+|收录客户端|verified及上述argv已打包并同签名覆盖安装；默认profile页面导航未追加验证|
+|渲染|捕获到L0帧；成功网页实际GPU路径、WebGL及硬解未核实|
+|窗口|共享frame/圆角静态消费者检查通过；完整四角、resize和头显光学矩阵未运行|
+
+网页Surface为1515×1151，SHA-256
+`7f66063348b288e951d6e467f88aa7c9f5502edd7c9478acc27868f06b3c99f9`。
+像素与日志保留项目忽略目录。默认profile和用户文档保留；临时测试profile已在无进程使用时清理。
+管理员确认是当前版本可用性来源，媒体、保存、完整输入/自动矩阵及长稳没有独立通过证据。
+
+构建、服务、安装与可选Debug复现命令见[应用中心验证](appcenter-direct-links-validation-20261004.md#复现与清理)
+及[本地操作](../../AppCenterServer/docs/local-testing.md)。应用实验按用户指定范围执行。
+Android Release未安装/运行，命令、正式签名及清数据影响见
+[Release用户验证](appcenter-direct-links-validation-20261004.md#release-用户验证)。
+
+## QQ Linux 安装验证
+
+2026-10-06，PICO Swan B3110、Android 16/API 36、PICO OS 6.2.0、Debug APK、
+Arch ARM rootfs 20260815。管理员确认QQ 3.2.34-53644能够启动使用；客户端审核状态为verified。
+有效配置为`qq-wayland-v1`，结构化入口`/opt/QQ/qq`复用现有ChromiumLaunch的
+Wayland、no-sandbox和ANGLE OpenGLES配置。应用归社交，同时包含在全部列表中。
+
+### 来源与标准包
+
+[AUR linuxqq固定配方](https://raw.githubusercontent.com/archlinux/aur/986e89bfd4e1b1f969c1f0097696c5657e1b00e9/PKGBUILD)
+从腾讯下载ARM64 Debian二进制并封装为Arch包，支持aarch64；不编译QQ源码。
+供给使用[AUR所选腾讯二进制](https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_arm64.deb)，
+版本3.2.34-53644、渠道vendor-beta；确认范围绑定此厂商包。
+
+|项目|当前值|
+|---|---|
+|厂商包|207538924字节，arm64；SHA-256 `181b895cb573548e396e54bb0548cca92ffdc1b1a4b018fa4551bb062385fdca`|
+|下载核验|SHA-512与上述AUR锁值一致；未取得腾讯独立签名|
+|标准包|linuxqq，5:3.2.34_53644-1，aarch64；214382720字节|
+|标准包SHA-256|`98ae35dbe94717aa65b11a942ecf56f8155b80e9145ad5e65d715d6017da88a0`|
+|签名|项目OpenPGP密钥签名；厂商运行依赖使用Arch官方签名|
+|主程序|AArch64 `/opt/QQ/qq`；设备与厂商ELF SHA-256均为`082bbf35eba9d6d348ed83b042c3bcefca2e9a772495b88fead57ef58a941da6`|
+|体积|厂商Deb Installed-Size 655698KiB；设备磁盘占用未测|
+|许可证|LicenseRef-QQ，专有软件|
+
+[应用配方](../../AppCenterServer/apps/linuxqq/app.json)与
+[版本锁](../../AppCenterServer/apps/linuxqq/versions/3.2.34-53644.json)固定来源、厂商程序hash和运行依赖。
+标准包保留厂商payload、内置库与qq.desktop，添加pacman元信息；不执行Deb维护钩子。
+构建、签名、发布和客户端规则使用统一配方工具；产物留在应用workspace。
+
+### 安装与确认范围
+
+设备签名本地`pacman -U`退出0，原有506包版本保持，无移除；新增以下5包：
+
+|包|安装版本|
+|---|---|
+|linuxqq|5:3.2.34_53644-1|
+|gjs|2:1.88.1-1|
+|js140|140.17.0-1|
+|libdicom|1.3.0-1|
+|openslide|4.0.1-2|
+
+`pacman -T`检查13项声明依赖退出0；`pacman -Qk linuxqq`报告1587文件、0缺失。
+依赖满足、文件存在性与管理员可用性确认分别记录，不将其扩展为全部库ABI结论。
+应用中心以appId `qq`、desktopId `qq.desktop`识别已安装版本5:3.2.34_53644-1。
+本地HTTPS部署使用同一厂商程序和有效启动配置，覆盖安装客户端保留QQ及其用户数据。
+
+### 应用中心部署与分类检查
+
+匹配客户端清单为1.0.3，签名发布`vscode-moonlight-remmina-r2-20261006`，runtime
+`arch-arm-20260815-overlay-v1`，共享入口包2.0.5-1；供给包含14个下载入口。
+QQ为verified、profile `qq-wayland-v1`。目录与HTTPS文件服务均就绪，
+按QQ ID和精确版本获取签名直链，真实TLS整包下载214382720字节，SHA-256与标准包锁定值一致。
+客户端三模块单测、模块边界和清理后Debug构建通过；同签名覆盖安装、基础smoke 16.3秒通过，
+无清数据，rootfs/overlay保持READY 20260815。
+
+设备实际刷新catalogAvailable=true、clientVersion=1.0.3，全部列表16个入口均归属
+办公/图像/影音/工具/社交/开发之一；QQ为SOCIAL、已安装、OPEN。APK全部14个下载入口
+亦使用生产分类映射检查通过。QQ图标实际消费`store_qq`，源512×512，绘制725种像素值。
+分类导航顺序为全部、办公、图像、影音、工具、社交、开发；头显目视布局不由图标检查证明。
+
+### 独立验证范围
+
+管理员确认启动使用；本轮不追加账号、聊天或文件内容采集。
+QQ实际GPU加速、共享窗口/输入完整矩阵、音视频、性能及长稳没有自动通过证据。
+[Electron官方说明](https://www.electronjs.org/docs/latest/api/command-line-switches#--no-sandbox)
+明确`--no-sandbox`关闭renderer/helper沙箱，当前配置未证明进程安全隔离。
+这些范围在对应平台任务中维护，不改变当前版本的应用可用性确认。
+
+包状态复核可在高级终端执行`pacman -Q linuxqq`与`pacman -Qk linuxqq`。
+Android Release未安装或运行；正式签名、操作命令、换签数据影响与头显目视项见
+[Release用户验证](appcenter-direct-links-validation-20261004.md#release-用户验证)。
+
+## 测试集上传验证
+
+2026-10-06，PICO Swan / Android16 API36 / OS6.2.0，固件incremental
+`20260929123621`；使用设备已有Debug APK，SHA-256
+`8b4ee79cf56f47a5488b73fd3c520bfdc498a62e56a7f1bb4842128042748a3c`，
+versionName 1.0、versionCode 1、targetSdk 36。本轮只修改主机测试集工具，不构建或安装APK。
+
+具体问题是三种复制模式是否符合数据边界：`all`只删除目标测试集，`diff`只补相对路径
+缺少的名称且保留同名及目标独有文件，指定路径只替换该子树。以实际文件存在性和内容
+断言为停止线；不启动测试应用，也不扩张为窗口、GPU或性能Gate。
+实现依据为[Android ADB官方说明](https://developer.android.com/tools/adb#shellcommands)
+的shell参数引用规则和[Python tarfile官方说明](https://docs.python.org/3.11/library/tarfile.html)
+的归档类型。源只接受普通文件和目录，执行前检查目标父目录，避免跟随符号链接。
+
+主机Python 3.11.5 / Bash 5.3.9 / GNU tar 1.35，12项复制与初始化回归、18项本机配置检查通过。
+覆盖旧文件删除、同名文件保留、目标独有文件保留、指定文件/目录替换、中文/空格及shell
+特殊字符、隐藏文件、空目录、源路径越界/符号链接、目标父目录符号链接、未初始化拒绝，
+以及下载SHA失败返回非零和临时文件清理。归档仅为本次传输的临时载体，不作为Git供给输入。
+
+Debug通过统一ADB和`run-as`在app-private Linux home的独立临时测试目录运行生产复制逻辑：
+整体复制后写入目标同名修改和独有文件，补缺确认修改保留并新增缺少文件，指定目录替换
+确认该目录的独有文件删除而其它目录保留，再整体替换确认旧树清除。中文/空格、隐藏文件
+和空目录通过。临时测试树、传输归档和脚本均清理；未卸载、未清APK数据/rootfs/Linux home。
+
+实际`device diff`补充23个缺少的文件，`local diff`补充55个；已存在文件按名称保留。
+本地模拟器移除仓库测试目录的直接PRoot绑定，使用持久home副本；客体`exec`确认UTF-8文本
+及默认MP4存在；独立临时夹具在客体改写后，模拟器home内容改变而本地源不变，夹具已清理。
+设备内默认文本/MP4存在性也通过。这里只证明文件复制和可访问性，不声明对应应用出窗或媒体播放通过。
+
+初始化的真实网络核验：三张图片及155471534字节的4K源由初始化脚本下载并校验通过，
+默认14423025字节MP4独立直连下载及校验通过。629402840字节WebM直连开始下载且有实际数据，
+约180KB/s时停止重复下载；本轮没有重新完整下载这个文件。原有完整WebM以及其它五个
+远程素材均按当前`.remote-files`的大小/SHA-256核对通过。迁移保留本地额外生成素材，
+Git归档供给及可编辑源的独立中间目录已删除；用户之后运行初始化仍按脚本删除本地生成目录。
+未证明：新机器全量初始化的一次性网络完成时长和低速网络恢复体验；复制功能验收不依赖
+再次下载相同的完整素材。下载器不设置大文件总时限，连续60秒低于1024字节/秒时失败重试。
+
+复验命令（初始化删除本地生成目录，all删除所选目标旧测试集，按需选择）：
+
+```bash
+python3 scripts/test_push_test_cases.py
+python3 scripts/test_project_config.py
+./scripts/init-test-cases.sh
+./scripts/push-test-case-linux.sh device diff
+./scripts/push-test-case-linux.sh local diff
+./scripts/push-test-case-linux.sh device text/utf8-sample.txt
+./scripts/push-test-case-linux.sh local images
+./scripts/local-emulator-linux.sh exec /bin/sh -c 'test -f /home/spatialdesktop/SpatialStudioTestCases/text/utf8-sample.txt'
+```
+
+Android Release未安装或运行；`run-as`上传只支持Debug，Release不开放同一ADB私有目录写入。
+正式keystore构建、换签安装及静态smoke命令见
+[Release用户验证](appcenter-direct-links-validation-20261004.md#release-用户验证)；
+换签会清app数据/rootfs/home，需重新准备环境。静态smoke仅断言无probe receiver及非DEBUGGABLE，
+不验证上传、文件打开、窗口、像素或头显目视体验。
+
+## VS Code、Moonlight 与 Remmina VNC 安装
+
+目标为 Guest Linux 原生 Wayland 应用；成功证据为固定版本签名事务完成、实际 pacman
+元信息及程序/依赖存在、应用中心入口与代表性主界面。远程连接与串流、GPU/解码、
+头显光学效果及 Android Release 分别记录，不由安装成功推导。
+
+来源与供给：
+
+|应用|版本与来源|当前适配|
+|---|---|---|
+|Visual Studio Code|微软官方ARM64 Deb 1.140.0-1790759479，封装为code 1.140.0-2|保留payload和许可，不执行Deb维护钩子；既有ChromiumLaunch提供Wayland/ANGLE与no-sandbox，Electron沙箱隔离降低|
+|Moonlight|Arch Linux ARM签名moonlight-qt 6.1.0-7|qt6-wayland作为必需附加运行包随主包安装，沿用统一Wayland/音频/GPU环境|
+|Remmina VNC|Arch Linux ARM签名remmina 1:1.4.43-3|libvncserver随主包安装；只作为VNC客户端，不启动服务端|
+
+上游依据：[微软Linux安装](https://code.visualstudio.com/docs/setup/linux)、
+[固定下载版本接口](https://code.visualstudio.com/docs/supporting/faq)、
+[Moonlight ARM包与构建要求](https://github.com/moonlight-stream/moonlight-qt)、
+[Moonlight ARM包](https://archlinuxarm.org/packages/aarch64/moonlight-qt)、
+[Remmina ARM包及VNC可选依赖](https://archlinuxarm.org/packages/aarch64/remmina)、
+[Remmina VNC说明](https://remmina.org/remmina-vnc/)。来源、hash及许可由各款版本锁维护。
+
+配方extraPackages冻结供给；installExtraPackages指定其中必需运行组件，由生成的APK
+注册表传到CandidateProfiles.installationPackages，再进入StoreController/PackageService的
+完整签名事务。已有仅供给的extraPackages不改变安装目标；服务端不下发执行命令。
+2026-10-06，Swan/Android16/PICO OS6.2 Debug：clientVersion 1.0.3，
+实际APK SHA-256 `c1632817f5c917f004ce9dd5aa9d1e740bcfed37ea79a1c74e94f79a2f7136f7`。
+签名发布`vscode-moonlight-remmina-r2-20261006`含361包/724成员，入口规则2.0.5-1；
+保留原326包输入的非策略包版本及字节。三款真实客户端事务Completed，实际pacman版本、
+受管file来源、主入口及512px APK图标一致；最终完整列表16入口审核通过。
+qt6-wayland 6.11.2-1及libvncserver 0.9.15-1随主包实际安装，Qt平台插件libqwayland.so、
+Remmina VNC插件与libvncclient.so存在。53项供给测试、完整Gradle构建/单测、模块边界及
+最终Debug基础smoke15.8秒通过。三款仍unverified，待管理员确认指定版本及有效配置。
+
+代表性内容的PixelCopy证据：
+
+|应用与内容|实际Surface|截图SHA-256|
+|---|---|---|
+|VS Code打开main.c，并在集成终端make/运行成功|1500×1000|`66b5f0596c24e294ffe6b1a23f508738b85147c4d585997531c035defef9eaec`|
+|VS Code经Open Folder打开c-hello，显示项目树与Makefile/README|1500×1000|`589caff1237415ce81eeea6a4226a529f025d263bdedce6954760496050ca548`|
+|Moonlight Computers主界面|1608×791|`2a29613fe91ecfb34c9abab7b6e6cc46fdce82738c56fc609afce36c5dc1381a`|
+|Remmina主界面默认VNC协议，地址为空|841×559|`1efdba765b744b87f54ea475fd0c0f987b2f182fe4291b111b27505c79233044`|
+
+Moonlight实际显示未检测到可用硬件视频解码器；启动能力自检中VAAPI初始化失败、
+Turnip设备缺少VK_KHR_video_decode_h264/h265/av1，FFmpeg H.264最终选择yuv420p。
+这证明当前探测未获得硬解，不证明串流帧率/时延或Android MediaCodec路径。
+未提供远端服务，未建立Moonlight串流或VNC连接，未使用任何连接凭据。
+VS Code扩展安装/智能补全/调试、GPU路径及性能、完整共享窗口矩阵和头显输入/光学效果未证明。
+
+临时窗口均正常关闭，源码保留，生成二进制及临时runner清理；未清app数据/rootfs/home。
+一次早期覆盖安装前置检查失败而命令继续执行，运行窗口曾中断；随后改为失败即停止，
+覆盖安装与换源均要求无Linux窗口且受管会话已停止，最终检查没有遗留测试窗口。
+
+Debug复现（在已准备相同版本供给与配置后）：
+
+```bash
+python3 AppCenterServer/scripts/service.py start
+python3 AppCenterServer/scripts/device.py
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.3.json --mode install --app vscode
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.3.json --mode install --app moonlight
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.3.json --mode install --app remmina
+```
+
+Release未构建或安装，用户命令：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.3.json assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+正式keystore必须存在；Debug与Release签名冲突需卸载后重装，会清除app数据、rootfs及
+Linux home，需恢复rootfs/overlay和应用。Release smoke只断言无probe receiver及非
+DEBUGGABLE等静态项，不覆盖三个应用的实际功能、远程连接/串流、空间位置、透明边缘、
+清晰度或头显输入体验。
+
+## C源码测试项目与工具来源
+
+2026-10-06，使用项目测试集skill按差量上传六个小文件及Makefile更新，保留已有素材和home。
+Guest UID下GCC 16.1.1、GNU Make 4.4.1编译两个C源文件，运行输出：
+
+```text
+Hello, SpatialStudio!
+19 + 23 = 42
+```
+
+readelf确认ELF64/AArch64；主机make run也得到相同输出。Guest测试借助统一启动器和foot
+执行，PixelCopy终端截图确认实际内容（1588×973，SHA-256
+`91ae84034d32d2c3ddd36f374c78d101794fc98be553320e4fe3f083c58ff61b`）。
+临时测试窗口正常关闭，测试runner、日志和生成二进制已精确清理，六份源码留在测试目录。
+随后在VS Code实际打开main.c和完整c-hello目录，并在集成Bash终端执行make与./build/hello，
+得到相同两行输出；截图见[三款应用](#vs-codemoonlight-与-remmina-vnc-安装)。
+未安装C/C++扩展，智能补全/调试与头显输入未证明。
+
+复现：在终端执行以下命令；源码说明与直接gcc编译命令见
+[测试项目README](../../test-cases/development/c-hello/README.md)。
+
+```bash
+cd /home/spatialdesktop/SpatialStudioTestCases/development/c-hello
+make
+./build/hello
+make clean
+```
+
+来源核对：固定官方rootfs包含Vim/OpenSSH/gcc-libs，没有gcc编译器、make、git、base-devel；
+项目guest-base显式安装base-devel和git，GCC/Make由该包组引入。CLI管理边界见
+[工具与示例设计](application-management-and-terminal.md#常用终端工具与开发示例)。
+
+## 应用中心打开能力、全部顺序与文件选择对话框
+
+2026-10-06，PICO Swan Android 16/API36、PICO OS 6.2.0、Arch rootfs 20260815，
+客户端1.0.4 Debug APK SHA256为
+`17f285636c47b105b00487f65007fbfff6a71afa80241d7dc949d12356b0f29f`。
+同签名覆盖安装前确认无Linux窗口、生产停止结果STOPPED；安装后核对设备APK hash，
+未清app数据/rootfs/home。Linux包与直链release保持vscode-moonlight-remmina-r2-20261006，
+本次只修改APK动作/展示配置，不重编Linux包或覆盖已发布签名。
+
+客户端storeOpenPolicies按desktopId及包身份独立控制中心打开能力，imv/Vim卡片与详情
+显示禁用的“打开”；未安装项同时保留安装操作。策略不更改图形应用文件关联、启动argv、
+窗口识别或审核状态。无desktop的仅包管理模型及GCC/Make/SSH等逐款供给仍未实现。
+
+已验证：
+
+- 服务/配方54项测试、catalog 71项单测、客户端构建/JVM测试与模块边界检查通过。
+  覆盖安装能力保留、离线策略、精确包身份、旧卡片拒绝及文件/窗口目录独立。
+- Debug基础smoke16.7秒通过；当前完整16入口及全部图标实际解码/绘制核对通过。
+- 真机实际libraryItems顺序以Thunar、Firefox开头，以QQ、Moonlight、Remmina结尾。
+  imv/Vim为openFromCenter=false、launchable=false、action=NONE；调用实际StoreController.open
+  均返回Rejected:ENTRY，未创建Linux窗口。原有六个C源码测试文件保留。
+- 原imv desktop保留Exec=imv %F及image MIME声明，文件关联未修改。本轮没有重新运行
+  Thunar图片点击流程，沿用此前imv实图验证范围。
+- 设备包及desktop枚举仅发现Thunar 4.20.10-1作为独立文件管理器，GTK3为1:3.24.52-1。
+  未安装Nautilus/Nemo/Dolphin/PCManFM/Caja等其它文件管理器，也未安装xdg-desktop-portal。
+  VS Code通过Electron原生文件/目录选择对话框接口打开文件夹，不是独立预装文件管理器；
+  [Electron说明](https://www.electronjs.org/docs/latest/api/dialog)及
+  [VS Code调用](https://github.com/microsoft/vscode/blob/main/src/vs/platform/dialogs/electron-main/dialogMainService.ts)
+  支持接口关系。GTK具体后端由现有安装状态推断，本轮未追踪其内部调用栈。
+
+当前无遗留测试窗口，不更改预装边界。头显卡片/详情中禁用按钮外观、未安装双按钮布局、
+点击手感与图片“打开方式”完整操作仍待用户确认；Release未构建、安装或执行。
+
+Debug复现（运行窗口正常关闭、会话安全停止后安装）：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.4.json assembleDebug test testDebugUnitTest checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Debug
+scripts/smoke-device-linux.sh --configuration Debug
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.4.json --mode audit --app imv
+```
+
+Release由用户使用正式keystore：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.4.json assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug↔Release签名冲突需要卸载重装，会清除app数据、rootfs和Linux home，须重新准备
+rootfs/overlay及应用。Release smoke仅断言无probe receiver、非DEBUGGABLE等静态项，
+不覆盖实际打开/安装/卸载、文件关联、空间位置、透明边缘、清晰度或头显交互。

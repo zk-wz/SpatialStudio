@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "1:1.4.43-3-input2",
+  "mode": "repository",
+  "packageVersion": "1:1.4.43-3",
+  "package": {
+    "name": "remmina",
+    "version": "1:1.4.43-3",
+    "architecture": "aarch64",
+    "filename": "remmina-1:1.4.43-3-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-2.0-or-later"
+    ],
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/remmina-1:1.4.43-3-aarch64.pkg.tar.xz",
+    "sha256": "d3085cc50523db070fe57dda1c0270a82193b6f45971b6c89043828ac0706425",
+    "size": 1107928,
+    "signatureSha256": "2b8da31816ade9d4df31cab2c2d840f6803aae2bbdead3a0bfcb78ae01f587b4"
+  },
+  "patches": []
+}

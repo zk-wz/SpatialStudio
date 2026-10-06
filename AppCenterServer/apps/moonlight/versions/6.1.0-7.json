@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "6.1.0-7",
+  "mode": "repository",
+  "packageVersion": "6.1.0-7",
+  "package": {
+    "name": "moonlight-qt",
+    "version": "6.1.0-7",
+    "architecture": "aarch64",
+    "filename": "moonlight-qt-6.1.0-7-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-3.0-or-later"
+    ],
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/moonlight-qt-6.1.0-7-aarch64.pkg.tar.xz",
+    "sha256": "d58befe5f2f111af733d5100fbe80e69b35c2df663bb6abbc3a42c5be995a05f",
+    "size": 986824,
+    "signatureSha256": "c1e15d89d0c97ec2cae129e7f2274133b4202dcee8a84c0d73fc15de8904a240"
+  },
+  "patches": []
+}

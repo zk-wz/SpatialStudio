@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "version": "1.140.0",
+  "mode": "binary",
+  "packageVersion": "1.140.0-1",
+  "package": {
+    "name": "code",
+    "version": "1.140.0-1",
+    "architecture": "aarch64",
+    "filename": "code-1.140.0-1-aarch64.pkg.tar.xz",
+    "license": [
+      "LicenseRef-Microsoft-VSCode"
+    ]
+  },
+  "patches": [],
+  "source": {
+    "format": "deb",
+    "packageName": "code",
+    "architecture": "arm64",
+    "version": "1.140.0-1790759479",
+    "filename": "code_1.140.0-1790759479_arm64.deb",
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/07f806f999227108933c2e30515b26eecc1fda74/code_1.140.0-1790759479_arm64.deb",
+    "sha256": "e48fc67195d140081bf9363d34dabf07d348e3bf1e78380dfd6abb11e346a9c3"
+  },
+  "build": {
+    "buildDate": 1790759479,
+    "primaryBinary": "usr/share/code/code",
+    "primaryBinarySha256": "3000558521bd2a69d27f7635a2f7ab19496202ebe2c129ba06074fd760b38e3b",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "cairo",
+      "cups",
+      "curl",
+      "dbus",
+      "expat",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libgcc",
+      "libx11",
+      "libxcb",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxkbcommon",
+      "libxkbfile",
+      "libxrandr",
+      "libglvnd",
+      "mesa",
+      "nspr",
+      "nss",
+      "pango",
+      "systemd-libs",
+      "xdg-utils",
+      "ca-certificates"
+    ]
+  },
+  "dependencies": []
+}

@@ -111,6 +111,26 @@ class RecipeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '事务契约'):
             recipe('imv', '5.0.1', self.root)
 
+    def test_runtime_plugins_are_in_apk_install_targets_and_reject_drift(self):
+        path = self.root / 'imv/app.json'
+        row = json.loads(path.read_text())
+        row['extraPackages'] = ['libvncserver']
+        row['installExtraPackages'] = ['libvncserver']
+        targets = ['imv', 'libvncserver', 'spatialdesktop-app-entries']
+        row['management']['installPackages'] = targets
+        row['management']['installArgv'] = ['pacman', '-Syu', '--'] + targets
+        write(path, row)
+        registry, _ = client_documents(self.path, self.root)
+        self.assertEqual(['libvncserver'], next(a for a in registry['apps'] if a['appId'] == 'imv')['extraPackages'])
+        row['management']['installArgv'].remove('libvncserver')
+        write(path, row)
+        with self.assertRaisesRegex(ValueError, '事务契约'):
+            recipe('imv', '5.0.1', self.root)
+        row['installExtraPackages'] = ['libvncserver', 'libvncserver']
+        write(path, row)
+        with self.assertRaisesRegex(ValueError, '无重复'):
+            recipe('imv', '5.0.1', self.root)
+
     def test_supply_audit_covers_actual_input_packages_without_pending_recipes(self):
         value = json.loads(self.path.read_text())
         value['apps'] = [p for p in value['apps'] if p['recipe'] == 'imv']
