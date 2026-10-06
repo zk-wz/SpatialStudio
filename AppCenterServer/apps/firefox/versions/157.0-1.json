@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "version": "157.0-1",
+  "mode": "repository",
+  "packageVersion": "157.0-1",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "firefox-157.0-1-aarch64.pkg.tar.xz",
+    "license": [
+      "MPL-2.0"
+    ],
+    "name": "firefox",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/firefox-157.0-1-aarch64.pkg.tar.xz",
+    "version": "157.0-1",
+    "sha256": "3087f45d5bd9dbc5df31c242ce79e03cb7cad7d84177b440a5ca92c107dec126",
+    "size": 71804732,
+    "signatureSha256": "a722ec5eca1a7a3d9592965418aa86ae0f51e9e917c440ca513705e2c1b643bb"
+  },
+  "patches": []
+}

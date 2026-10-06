@@ -16,6 +16,12 @@
       "validation": "verified"
     },
     {
+      "appId": "firefox",
+      "recipe": "firefox",
+      "version": "157.0-1",
+      "validation": "verified"
+    },
+    {
       "appId": "thunar",
       "recipe": "thunar",
       "version": "4.20.10-1",
@@ -61,8 +67,8 @@
   ],
   "entryPolicy": {
     "packageName": "spatialdesktop-app-entries",
-    "version": "2.0.1-1",
-    "buildDate": 1791072000,
+    "version": "2.0.2-1",
+    "buildDate": 1791244800,
     "entries": [
       {
         "desktopId": "foot-server.desktop",
@@ -228,6 +234,7 @@
     "mpv.desktop",
     "thunar.desktop",
     "chromium.desktop",
+    "firefox.desktop",
     "spatialdesktop-terminal.desktop",
     "vim.desktop"
   ]

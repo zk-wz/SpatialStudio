@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "firefox",
+  "packageName": "firefox",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "firefox",
+      "desktopId": "firefox.desktop",
+      "packageName": "firefox",
+      "launchProfileId": "firefox-wayland-v1",
+      "name": "Firefox 火狐浏览器",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "homepage": "https://www.firefox.com/",
+      "license": "MPL-2.0",
+      "iconResource": "store_firefox"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "firefox",
+      "desktopId": "firefox.desktop",
+      "packageName": "firefox",
+      "name": "Firefox 火狐浏览器",
+      "comment": "PRoot兼容配置：关闭内容进程沙箱和共享内存sealing保护；GPU未验收",
+      "icon": "firefox",
+      "categories": [
+        "Network",
+        "WebBrowser"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/env",
+        "MOZ_SHM_NO_SEALS=1",
+        "MOZ_DISABLE_CONTENT_SANDBOX=1",
+        "/usr/bin/firefox"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "firefox",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "firefox"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "firefox",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "firefox"
+    ]
+  },
+  "adaptation": "仅Firefox结构化argv设置MOZ_SHM_NO_SEALS=1与MOZ_DISABLE_CONTENT_SANDBOX=1，保留上游二进制及其它沙箱默认值；具体版本可用性由客户端清单记录，内容进程隔离与共享内存保护降低，Release安全及GPU仍未证明",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "firefox.desktop",
+      "summary": "网页浏览器",
+      "description": "Firefox 是 Mozilla 的开源网页浏览器，提供多标签浏览、书签和下载管理，适合阅读网页与搜索资料。浏览器还提供隐私保护、扩展和网页开发工具，可按自己的习惯调整日常浏览体验。",
+      "descriptionSources": [
+        "https://www.firefox.com/en-US/features/"
+      ],
+      "usageInstructions": ""
+    }
+  ]
+}

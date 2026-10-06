@@ -159,6 +159,22 @@
       "pngSha256": "ab3208f25bb0e618b7cec9c44a31c535851b808f8a3ae46066fe8f7b2865dd23"
     },
     {
+      "name": "firefox",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/firefox-157.0-1-aarch64.pkg.tar.xz",
+      "package": "firefox-157.0-1-aarch64.pkg.tar.xz",
+      "packageSha256": "3087f45d5bd9dbc5df31c242ce79e03cb7cad7d84177b440a5ca92c107dec126",
+      "member": "usr/share/icons/hicolor/scalable/apps/firefox.svg",
+      "sourceSha256": "f31b10673f2e62510a18cb79c32555d88aa806ede13b128e3e7e3072bfc05cbc",
+      "license": "MPL-2.0; Mozilla Trademark Guidelines",
+      "author": "Mozilla contributors",
+      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
+      "pngSha256": "124ca8054dd0abb6472787efe2aba980268406403cab9d7be291e001e2a3948b",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
       "name": "qq",
       "source": "https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_arm64.deb",
       "package": "linuxqq_3.2.34-53644_arm64.deb",

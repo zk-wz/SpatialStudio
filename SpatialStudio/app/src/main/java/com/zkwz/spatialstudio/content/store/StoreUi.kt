@@ -115,6 +115,7 @@ internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "libreoffice-calc.desktop" -> R.drawable.store_libreoffice_calc
     "libreoffice-impress.desktop" -> R.drawable.store_libreoffice_impress
     "chromium.desktop" -> R.drawable.store_chromium
+    "firefox.desktop" -> R.drawable.store_firefox
     "qq.desktop" -> R.drawable.store_qq
     "vim.desktop" -> R.drawable.store_vim
     else -> null
