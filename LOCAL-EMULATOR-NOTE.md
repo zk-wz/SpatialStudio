@@ -12,19 +12,24 @@ SpatialStudio 本地 GUI 模拟器从 Debug APK 导入与真机初始安装相�
 
 ## 首次初始化
 
-拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
+拉取项目后，先运行 `./scripts/init-test-cases.sh` 构建本地 `SpatialStudioTestCases/`。
 
 准备本地 GUI 环境、导入 Debug APK，并安装测试软件：
 
 ```bash
 ./scripts/bootstrap-local-emulator-gui-linux.sh
 ./scripts/local-emulator-linux.sh import-apk
+./scripts/push-test-case-linux.sh local diff
 ./scripts/provision-test-apps-linux.sh local
 ```
 
 `import-apk` 默认使用 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`；指定其它 APK 的命令见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。
 
-重新执行 `import-apk` 会重置本地模拟器的 rootfs 和 Linux home，之后需要重新安装测试软件。
+重新执行 `import-apk` 会重置本地模拟器的 rootfs 和 Linux home，之后需要重新上传测试集并安装测试软件。
+
+测试文件在模拟器 home 中保存独立副本。新增文件后执行 `./scripts/push-test-case-linux.sh local diff`；
+同名文件修改后按路径替换，整体替换用 `local all`，见 [测试集说明](TEST-CASES-NOTE.md)。
+下方各应用直接使用已上传的文件，无需逐款复制。
 
 ## 启动本地模拟器
 

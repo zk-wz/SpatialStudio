@@ -51,6 +51,5 @@ tools/*
 __pycache__/
 *.py[cod]
 
-# --- 本地测试用例：生成的数据集与小文件编辑源不上传 ---
-test-cases/
-test-cases-source/
+# --- 重建后的本地测试集不上传；test-cases/ 直接由 Git 追踪 ---
+/SpatialStudioTestCases/

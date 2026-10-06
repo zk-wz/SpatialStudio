@@ -1,57 +1,58 @@
-# SpatialStudio 测试集 Note
+# SpatialStudio 测试集
 
-本文件只管理数据集。首次使用项目仍应先按 [README.md](README.md) 复制并校验本机 config；单纯初始化/打包数据集不访问设备，但 `push-test-case-linux.sh` 会从 config 读取 ADB 与默认设备。
+Agent 维护或准备测试集时使用 `$spatial-test-cases`；入口为
+[项目 skill](.agents/skills/spatial-test-cases/SKILL.md)，支持显式调用或按任务描述匹配。
 
-初始化测试集：
+`test-cases/` 由 Git 直接追踪：按子目录分类保存小文件，大文件的直连放在对应目录的隐藏文件 `.remote-files` 中。每行用 TAB 分隔：
+
+```text
+文件名<TAB>字节数<TAB>SHA-256<TAB>HTTPS 直连
+```
+
+新增或修改小文件直接提交；大文件只提交链接清单。文件名不含路径，下载到清单所在目录；保留素材来源及许可证说明。
+
+拉取项目后，在仓库根目录运行：
 
 ```bash
 ./scripts/init-test-cases.sh
 ```
 
-- `test-cases/`：日常测试目录，可以加入临时文件。
-- `test-cases-source/`：需要上传远程的测试集源。
+脚本**删除旧的 `SpatialStudioTestCases/`**，复制 `test-cases/`，按清单逐条下载并校验大文件。这个生成目录不进入 Git；需要保留的小文件先放回 `test-cases/`。下载失败返回非零，修复链接后重新运行。BBB 可选分辨率片段按其目录 README 生成。
 
-持久化普通文件时，将文件复制到 `test-cases-source/` 的对应位置，然后重新打包：
-
-```bash
-./scripts/pack-test-cases.sh
-```
-
-大文件不放入压缩包。在对应目录创建 `.remote-files`，每行填写：
-
-```text
-文件名<TAB>字节数<TAB>SHA-256<TAB>固定 HTTPS 地址
-```
-
-打包成功后提交 `scripts/assets/test-cases.tar.gz` 和校验文件。压缩包超过 50 MiB 时不会替换旧文件。
-
-## 真实视频：2K60 与同片源对照
-
-新增 `videos/bbb-resolution-fps/`：直接从 Wikimedia 下载的《Big Buck Bunny》
-2560×1440@60 VP9/Opus 全片，以及网络 4K60 原片生成的 60 秒 H.264
-1440p60、1440p30、1080p60、1080p30。两种编码分组观察，不能混作单变量比较。
-详细来源、许可证、校验与生成参数随测试集内 `README.md` 分发。
+上传前，设备需已安装 Debug APK 并完成 rootfs 安装；本地模拟器需已执行 `local-emulator-linux.sh import-apk`。设备连接读取 `spatialstudio.local.toml`，本地上传不需要 ADB。
+两端目标统一为 `/home/spatialdesktop/SpatialStudioTestCases/`：
 
 ```bash
-bash scripts/init-test-cases.sh
-# 本轮已生成；其它机器可传入自己的 ffmpeg（含 libx264），不同版本 hash 可能不同。
-bash test-cases/videos/bbb-resolution-fps/prepare.sh "$PWD/tools/video-tools/ffmpeg-7.0.2-amd64-static/ffmpeg"
-bash scripts/push-test-case-linux.sh test-cases/videos/bbb-resolution-fps
+# 删除目标的旧测试集目录，完整复制
+./scripts/push-test-case-linux.sh device all
+./scripts/push-test-case-linux.sh local all
+
+# 只补充目标缺少的相对路径名称（默认方式）
+./scripts/push-test-case-linux.sh device diff
+./scripts/push-test-case-linux.sh local diff
+
+# 只替换指定文件或目录，目录内旧内容会删除，其它目录保留
+./scripts/push-test-case-linux.sh device text/utf8-sample.txt
+./scripts/push-test-case-linux.sh local images
 ```
 
-在**设备 Linux 终端**播放直接下载的 2K60：
+`diff` 逐级比较路径名称，不比较内容、大小或时间；同名文件即使内容不同也保留，目标独有文件不会删除。要更新同名文件，用指定路径替换。路径可写成 `SpatialStudioTestCases/images`，只接受生成目录中的普通文件和目录。`--dry-run` 显示计划；设备预览不连接 ADB、不读取目标，只显示本地候选数量。
+
+本地模拟器保存独立副本，客体修改不会改动仓库中的生成目录。重新导入 APK 会清除模拟器 home，需要再上传。
+统一上传后，按 [NOTE.md](NOTE.md) 或 [LOCAL-EMULATOR-NOTE.md](LOCAL-EMULATOR-NOTE.md) 直接启动应用，不用每款应用重复上传。
+
+## VS Code 与 C 编译测试
+
+`development/c-hello/` 为自建的双源码 C11 项目，含 `src/`、`include/`、`Makefile` 和中文说明。
+在 VS Code 通过“文件 → 打开文件夹”打开
+`/home/spatialdesktop/SpatialStudioTestCases/development/c-hello`，再在集成终端执行：
 
 ```bash
-cd /home/spatialdesktop/SpatialStudioTestCases/videos/bbb-resolution-fps
-VK_DRIVER_FILES=/opt/spatial-gpu/share/vulkan/icd.d/spatial_freedreno.json /usr/bin/mpv --no-config --vo=gpu-next --gpu-api=vulkan --gpu-context=waylandvk --vulkan-swap-mode=fifo --hwdec=no --geometry=1920x1080 bbb-online-1440p60.webm
+make
+./build/hello
+make clean
 ```
 
-逐次替换文件名为 `bbb-1440p60-60s.mp4`、`bbb-1440p30-60s.mp4`、
-`bbb-1080p60-60s.mp4`、`bbb-1080p30-60s.mp4` 做同片段对照；按 `i` 看统计、`q` 退出。
-固定输出窗口尺寸和解码方式；源视频 1440p 不代表输出 Surface 也是 1440p。
-
-在 **WSL 仓库根目录**打开 Host 播放器（Debug，独立链路，不代表 Guest Mesa 性能）：
-
-```bash
-bash scripts/open-media-player-linux.sh linux/home/SpatialStudioTestCases/videos/bbb-resolution-fps/bbb-online-1440p60.webm 'BBB online 1440p60'
-```
+预期输出为 `Hello, SpatialStudio!` 和 `19 + 23 = 42`。可修改 `src/hello.c` 中的问候语，
+保存后用 `make run` 检查重编译结果。完整 GCC 命令见项目 [README](test-cases/development/c-hello/README.md)。
+新增素材同步到生成目录后使用 `device diff` 补缺；更新同名源码按指定路径上传，保留其它测试素材。

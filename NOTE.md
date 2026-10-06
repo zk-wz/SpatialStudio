@@ -13,7 +13,15 @@ export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 
 如果没有设备条目，运行 `./scripts/config-linux.sh validate`，再检查 `spatialstudio.local.toml` 中的 `adb.mode`、ADB 路径、host/port 和 `device.serial`；不要修改 `scripts/adb-linux.sh`。下文直接使用 `-s "$SERIAL"`，因此执行这些直接 adb 命令前应在 config 中填写设备序列号。
 
-拉取项目后，需要先按照 [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md) 完成测试集构建。
+拉取项目后，先构建测试集并统一上传一次；之后下方各应用直接打开目标文件：
+
+```bash
+./scripts/init-test-cases.sh
+./scripts/push-test-case-linux.sh device diff
+```
+
+新增文件后重复 `device diff`；同名文件修改后使用指定路径替换，整体重建目标用 `device all`。
+命令及删除范围见 [测试集说明](TEST-CASES-NOTE.md)。
 
 ## 安装项目候选
 
@@ -67,12 +75,10 @@ export ACTION="$PKG.action.service.LAUNCH_TERMINAL"
 
 ## SpatialStudio 媒体播放器
 
-复制本地视频到设备并使用 SpatialStudio 媒体播放器打开：
+打开已上传的视频，使用 SpatialStudio 媒体播放器打开：
 
 ```bash
-export LOCAL_PATH='test-cases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="linux/home/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+export FILE_PATH='linux/home/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
 ./scripts/open-media-player-linux.sh "$FILE_PATH" 'BigBuckBunny-1080p60'
 ```
 
@@ -80,24 +86,19 @@ export FILE_PATH="linux/home/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
 
 ## mpv
 
-复制本地视频到设备并使用 mpv 打开：
+打开已上传的视频，使用 mpv 打开：
 
 ```bash
-export LOCAL_PATH='test-cases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
-./scripts/launch-guest-app-linux.sh \
-  /usr/bin/mpv --player-operation-mode=pseudo-gui -- "$FILE_PATH"
+export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/videos/open-movie/big-buck-bunny-1080p60-30s.mp4'
+./scripts/launch-guest-app-linux.sh /usr/bin/mpv --player-operation-mode=pseudo-gui -- "$FILE_PATH"
 ```
 
 ## 图片查看器
 
-复制并使用原生 Wayland `imv` 打开测试图片：
+使用原生 Wayland `imv` 打开测试图片：
 
 ```bash
-export LOCAL_PATH='test-cases/images/real/landscape-gosaikunda-snow.jpg'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/images/real/landscape-gosaikunda-snow.jpg'
 ./scripts/launch-guest-app-linux.sh /usr/bin/imv "$FILE_PATH"
 ```
 
@@ -109,12 +110,10 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash
 ```
 
-复制并编辑测试图片：
+编辑已上传的测试图片：
 
 ```bash
-export LOCAL_PATH='test-cases/images/real/portrait-mountain-road.jpg'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/images/real/portrait-mountain-road.jpg'
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/gimp --no-splash "$FILE_PATH"
 ```
 
@@ -142,12 +141,10 @@ GIMP 3.2.4 的 PNG/画笔/XCF 在明确版本的 Debug 样本验证通过；当�
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad
 ```
 
-复制并打开 UTF-8 测试文本：
+打开已上传的 UTF-8 测试文本：
 
 ```bash
-export LOCAL_PATH='test-cases/text/utf8-sample.txt'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/text/utf8-sample.txt'
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/mousepad "$FILE_PATH"
 ```
 
@@ -164,9 +161,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 使用 Calc 打开指定表格：
 
 ```bash
-export LOCAL_PATH='test-cases/spreadsheets/calc-sample.ods'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/spreadsheets/calc-sample.ods'
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/localc "$FILE_PATH"
 ```
 
@@ -179,9 +174,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 使用 Impress 打开指定演示文稿：
 
 ```bash
-export LOCAL_PATH='test-cases/presentations/impress-sample.odp'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/presentations/impress-sample.odp'
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/loimpress "$FILE_PATH"
 ```
 
@@ -194,9 +187,7 @@ export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-
 使用 Writer 打开指定文本文档：
 
 ```bash
-export LOCAL_PATH='test-cases/documents/writer-sample.odt'
-./scripts/push-test-case-linux.sh "$LOCAL_PATH"
-export FILE_PATH="/home/spatialdesktop/SpatialStudioTestCases/${LOCAL_PATH#test-cases/}"
+export FILE_PATH='/home/spatialdesktop/SpatialStudioTestCases/documents/writer-sample.odt'
 ./scripts/launch-guest-app-linux.sh /usr/local/bin/lowriter "$FILE_PATH"
 ```
 

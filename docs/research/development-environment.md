@@ -117,7 +117,9 @@ namespace。无有效 Wayland socket 时继承 `DISPLAY`。显式 `display="auto
 `xserver-linux.sh ensure` 的可达性检查。
 APK 资产只由 `scripts/local-emulator-linux.sh import-apk [APK]` 显式导入；日常 `gui`
 只启动 `tmp/benchmark-emulator/` 中已有的持久 rootfs/home，不读取 APK。再次导入会在
-新镜像验证成功后替换 rootfs/home，但不删除仓库的 `test-cases/` 共享目录。
+新镜像验证成功后替换 rootfs/home，但不删除仓库的 `SpatialStudioTestCases/`。
+测试集通过 `scripts/push-test-case-linux.sh local all|diff` 复制到模拟器的持久 home，
+不再直接绑定仓库目录；重新导入 APK 后需要重新上传。
 运行中可从另一个 WSL 终端使用 `gui-shell` 或 `gui-exec` 绑定同一 Wayland socket；这两条
 命令不启动第二个 Weston，也不经过桌面窗口内的终端输入。
 

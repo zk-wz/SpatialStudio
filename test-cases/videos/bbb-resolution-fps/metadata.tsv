@@ -1,0 +1,7 @@
+file	bytes	video_codec	width	height	fps	video_seconds	video_frames	audio_codec	origin
+bbb-online-1440p60.webm	629402840	vp9	2560	1440	60/1	634.571(container)	unknown	opus	online-unaltered
+bbb-source-2160p60.mp4	155471534	h264	3840	2160	60/1	634.533333	38072	mp3+ac3	online-unaltered
+bbb-1440p60-60s.mp4	53704550	h264	2560	1440	60/1	60	3600	aac	local-derived-30-to-90s
+bbb-1440p30-60s.mp4	54429183	h264	2560	1440	30/1	60	1800	aac	local-derived-30-to-90s
+bbb-1080p60-60s.mp4	36499476	h264	1920	1080	60/1	60	3600	aac	local-derived-30-to-90s
+bbb-1080p30-60s.mp4	36904873	h264	1920	1080	30/1	60	1800	aac	local-derived-30-to-90s

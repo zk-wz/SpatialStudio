@@ -14,7 +14,7 @@ readonly STATE_FILE="$EMULATOR_DIR/state.json"
 readonly RUNTIME_LOCK_FILE="$EMULATOR_DIR/runtime.lock"
 readonly KIT_SOURCE="$REPO_ROOT/benchmarks/assets/benchmark-kit"
 readonly KIT_GUEST_DIR="$HOME_DIR/spatial-benchmarks"
-readonly TEST_CASES_SOURCE="$REPO_ROOT/test-cases"
+readonly TEST_CASES_SOURCE="$HOME_DIR/SpatialStudioTestCases"
 readonly TEST_CASES_GUEST_DIR="/home/spatialdesktop/SpatialStudioTestCases"
 readonly GUI_RUNTIME_DIR="$EMULATOR_DIR/gui-runtime"
 readonly GUI_LOG_FILE="$EMULATOR_DIR/weston.log"
@@ -47,7 +47,7 @@ usage() {
 
 命令：
   build                 构建/校验同 APK 镜像的 AArch64 用户态容器
-  import-apk [APK]      从 APK 显式导入并替换 rootfs/home；不删除 test-cases/
+  import-apk [APK]      从 APK 显式导入并替换 rootfs/home；不删除仓库 SpatialStudioTestCases/
   smoke                 在已有文件系统中运行脚本级 smoke（性能数字不可比较）
   run <suite args...>   以 uid 1000 运行基线，如 run target compute/cpu-prime-single
   install               在容器内完整 Syu 并安装基线依赖（慢，会修改临时容器）
@@ -73,8 +73,8 @@ usage() {
   BENCH_EMULATOR_ASSET_MODE=manifest|apk
                         apk 模式逐字节使用 BENCH_EMULATOR_APK 中的 rootfs/guest-base
   BENCH_EMULATOR_APK=<repo 内 APK 路径>
-容器、持久 home 与结果位于 tmp/benchmark-emulator/。test-cases/ 自动映射为
-/home/spatialdesktop/SpatialStudioTestCases。QEMU/PRoot 复现 AArch64 用户态，
+容器、持久 home 与结果位于 tmp/benchmark-emulator/。测试集先用
+push-test-case-linux.sh local all|diff 复制到持久 home。QEMU/PRoot 复现 AArch64 用户态，
 但使用宿主 WSL 内核与存储；GPU、温度、PICO Surface 和性能分数必须在真机采集。
 EOF
 }
@@ -439,7 +439,7 @@ write_proot_pacman_config() {
 }
 
 provision_emulator_home() {
-    mkdir -p "$HOME_DIR/.config/mpv" "$HOME_DIR/SpatialStudioTestCases"
+    mkdir -p "$HOME_DIR/.config/mpv"
     local mpv_conf="$HOME_DIR/.config/mpv/mpv.conf"
     if [[ ! -f "$mpv_conf" ]] || grep -q 'SpatialStudio-managed' "$mpv_conf"; then
         printf '%s\n' \
@@ -452,7 +452,7 @@ provision_emulator_home() {
 
 require_test_cases() {
     [[ -d "$TEST_CASES_SOURCE" ]] || \
-        die "测试用例目录不存在；请先运行 ./scripts/init-test-cases.sh 生成测试用例。"
+        die "测试用例目录不存在；请先运行 ./scripts/push-test-case-linux.sh local all 上传测试用例。"
 }
 
 validate_test_case_arguments() {
@@ -465,7 +465,7 @@ validate_test_case_arguments() {
             relative=${argument#"$TEST_CASES_GUEST_DIR/"}
             host_path="$TEST_CASES_SOURCE/$relative"
             [[ -e "$host_path" ]] || \
-                die "指定测试用例不存在：test-cases/$relative"
+                die "指定模拟器测试用例不存在：SpatialStudioTestCases/$relative"
         fi
     done
 }
@@ -782,7 +782,6 @@ run_guest() {
         -b /sys
         -b "$GUEST_TMP_DIR:/tmp"
         -b "$HOME_DIR:/home/spatialdesktop"
-        -b "$TEST_CASES_SOURCE:$TEST_CASES_GUEST_DIR"
     )
     local env_args=(
         "HOME=$guest_home"

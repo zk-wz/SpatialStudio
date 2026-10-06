@@ -81,7 +81,7 @@ Arch：
 
 - [NOTE.md](NOTE.md)：Debug 真机上的主窗口、终端、媒体播放器和各 Linux GUI 应用启动命令。执行前必须完成本机 config 和测试集初始化；额外应用须先有签名发布并实际安装。
 - [LOCAL-EMULATOR-NOTE.md](LOCAL-EMULATOR-NOTE.md)：从当前 Debug APK 建立本地 AArch64 GUI 对照环境，并从其它 WSL 终端启动 guest 应用。它不包含 Android/PICO 主窗口，也不能替代真机 Gate。
-- [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md)：初始化、扩展和持久化 `test-cases/` 数据集，包括大文件 `.remote-files` 清单格式。向设备复制测试文件时会读取本机 config。
+- [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md)：直接维护 Git 测试集、重建 `SpatialStudioTestCases/`，以及向 Debug 应用/本地模拟器整体、补缺或按路径上传。
 
 建议顺序是：复制并校验 config → 初始化测试集 → 构建/安装 Debug → 安装项目候选 → 按对应 NOTE 执行应用或数据测试。
 

@@ -1,0 +1,2 @@
+# 测试文档按原始字节保存，PDF xref 的空格属于文件格式。
+test-cases/**/*.pdf binary

@@ -133,13 +133,12 @@
   `readyStage` 单列并停止，禁止把未运行的事务断言逐项写成业务失败。
 - `test-provision-test-apps-linux.sh`：验证 device 到 service/device/install Gate 的路由、
   前置失败立即停止、参数拒绝；测试使用进程桩，不访问 ADB、模拟器或网络。
-- `init-test-cases.sh`：从 Git 内 `test-cases.tar.gz` 初始化 `test-cases-source/` 与
-  `test-cases/`，并按各目录 `.remote-files` 的固定 URL/大小/SHA-256 下载大文件。
-- `pack-test-cases.sh`：把不受 Git 追踪的 `test-cases-source/` 确定性压缩为
-  `scripts/assets/test-cases.tar.gz` 并更新校验文件；超过 50 MiB 时不得替换旧归档。
-- `push-test-case-linux.sh`：只接受 `test-cases/` 内文件或子目录，保持相对路径传入
-  app-private Linux home 的 `/home/spatialdesktop/SpatialStudioTestCases/`；目录未初始化和
-  指定文件不存在必须分别给出明确提示。
+- `init-test-cases.sh`：删除旧 `SpatialStudioTestCases/`，复制 Git 追踪的 `test-cases/`，
+  并逐条下载 `.remote-files` 中固定 URL/大小/SHA-256 的大文件。
+- `push-test-case-linux.sh device|local [all|diff|相对路径]`：上传到 Debug 应用或本地模拟器
+  的 `/home/spatialdesktop/SpatialStudioTestCases/`。`all` 删除旧目标再复制；默认 `diff`
+  只补充缺少的相对路径名称，保留同名和目标独有文件；指定路径只替换该文件或目录。
+  设备使用统一 ADB 公共层，模拟器操作已有持久 home；禁止跟随源或目标父目录符号链接。
 - `launch-guest-app-linux.sh`：Debug 真机应用启动只走显式 `RuntimeProbeService` 的
   结构化 argv，并以新 `container_opened` 作为成功后置条件；不得把 `am broadcast`
   的返回值或 `startservice` 文本当成应用出窗成功。
@@ -163,11 +162,11 @@
   以及 foot/yay overlay。
 - 自动媒体 Gate 的输入固定 URL 和 SHA-256，下载只进入 `downloads/video/`；设备临时
   媒体和 probe cache 必须在 `finally` 中清理。
-- 手工应用测试数据使用 gitignored 的 `test-cases/`；只有复制到
-  `test-cases-source/` 后再打包的文件才会持久化。大文件只在同目录 `.remote-files`
-  固定文件名、URL、大小和 SHA-256，不把本体装入归档。
-- 本地模拟器不得静默创建空 `test-cases/`；数据集缺失或命令引用的测试文件不存在时，
-  必须在启动 guest 前失败并提示对应路径。
+- 手工应用测试数据的小文件直接在 Git 追踪的 `test-cases/` 维护，大文件只在同目录
+  `.remote-files` 记录文件名、HTTPS URL、大小和 SHA-256。本地生成目录为 gitignored
+  `SpatialStudioTestCases/`；初始化会删除旧目录，日常新增或修改后按需上传。
+- 模拟器测试集使用持久 home 内副本；缺少目录或命令引用的测试文件时，
+  必须在启动 guest 前失败并提示上传命令与对应路径。
 
 ## 不可回退的真机事实
 

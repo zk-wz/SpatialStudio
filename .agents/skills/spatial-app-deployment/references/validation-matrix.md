@@ -59,7 +59,7 @@ Linux renderer readback、Android Surface PixelCopy 与头显目视是不同证�
   seek/volume、动态帧、reference、decoder、丢帧和 Surface 重建。
 
 功能测试必须观察应用内部状态或输出文件的受控变化；仅看 input log 或截图 hash 变化不能
-证明点击了预期控件。测试文件位于项目 `test-cases/`/设备 app-private home，记录 hash 并
+证明点击了预期控件。测试文件位于项目 `SpatialStudioTestCases/`/设备 app-private home，记录 hash 并
 精确清理，不碰用户原文件。
 
 ## 5. 生命周期、稳定性与共存
