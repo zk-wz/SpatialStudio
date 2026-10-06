@@ -111,6 +111,13 @@ class RecipeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '事务契约'):
             recipe('imv', '5.0.1', self.root)
 
+    def test_supply_audit_covers_actual_input_packages_without_pending_recipes(self):
+        value = json.loads(self.path.read_text())
+        value['apps'] = [p for p in value['apps'] if p['recipe'] == 'imv']
+        write(self.path, value)
+        rows = supply_audit_registry(self.path, self.root, package_names={'imv', 'mousepad'})['apps']
+        self.assertEqual({'imv', 'org.xfce.mousepad'}, {row['appId'] for row in rows})
+
     def test_subset_keeps_full_input_audit_separate_from_client_launch_permission(self):
         value = json.loads(self.path.read_text())
         value['apps'] = [p for p in value['apps'] if p['recipe'] == 'imv']

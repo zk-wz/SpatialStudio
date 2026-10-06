@@ -7,13 +7,13 @@
 
 |项目|值|
 |---|---|
-|APK|Debug 1.0/code 1；836256957 字节；SHA-256 `580f73b41efe8d127b1cba1336f18d19d8b88ca1a30632fb4f42aa8652cf54c9`|
-|发布|`note-apps-catalog-20261004`；schema v2；runtime `arch-arm-20260815-overlay-v1`|
-|目录|177964 字节；SHA-256 `1805c6b48c543c0fa86d4d6c91459058c8397d66610edb6212bc2ddb7dc1bbd0`|
-|ZIP|915458574 字节，约873MiB；SHA-256 `b322a3656eefb4740ca5d284caba8df45f89e0f2e00fbda493963cf2d7522abb`|
-|成员|324 包及分离签名、仓库 DB/签名，共650成员；九入口对应七个主应用包|
-|应用版本|Mousepad 0.7.0-1、Chromium 153.0.8010.36-1、Thunar 4.20.10-1、GIMP 3.2.6-2、mpv 1:0.41.0-6、imv 5.0.1-2、LibreOffice fresh 26.8.0-2|
-|共享入口包|`spatialdesktop-app-entries 2.0.0-1`，any；APK注册表固定身份/版本，项目 OpenPGP 签名|
+|应用中心APK|Debug 1.0/code 1，clientVersion 1.0.3；836056002字节；SHA-256 `63220ef1b1c71f3f9361a199a8a948da68bb91414863165376c5ca7e2db4bbec`|
+|服务发布|vscode-moonlight-remmina-r2-20261006；schema v3；runtime arch-arm-20260815-overlay-v1|
+|签名目录|284897字节；SHA-256 `b753d65597592b3e7fba9622a95af00cd734bf8caf216d7592c84b919c3c5bbb`|
+|冻结集合|361包、724个包/签名/DB成员，十二个主应用包提供十四个下载入口|
+|共享入口包|spatialdesktop-app-entries 2.0.5-1，any，项目OpenPGP签名|
+|入口规则|16项NoDisplay覆盖；内置终端及Vim保持可见|
+|公开卡片配置|十四个下载入口、内置终端、Vim，共16；未确认入口保持unverified|
 
 目录服务与HTTPS文件服务为两个进程；目录按appId+精确版本返回签名直链，包不经过目录代理。
 APK固定安装/卸载目标、启动argv和描述。USB reverse仅服务回环元数据；文件直接访问LAN HTTPS。
@@ -113,7 +113,7 @@ Android Release未安装/运行；当前testing来源与开发CA只在Debug提�
 source tools/activate-host.sh
 source scripts/lib/linux-common.sh
 configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleRelease --console=plain)
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.3.json assembleRelease --console=plain)
 scripts/install-linux.sh --configuration Release --allow-data-reset
 scripts/smoke-device-linux.sh --configuration Release
 ```

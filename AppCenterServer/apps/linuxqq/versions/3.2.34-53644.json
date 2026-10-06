@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "version": "3.2.34-53644",
+  "mode": "binary",
+  "packageVersion": "5:3.2.34_53644-1",
+  "package": {
+    "name": "linuxqq",
+    "version": "5:3.2.34_53644-1",
+    "architecture": "aarch64",
+    "filename": "linuxqq-3.2.34_53644-1-aarch64.pkg.tar.xz",
+    "license": [
+      "LicenseRef-QQ"
+    ]
+  },
+  "patches": [],
+  "source": {
+    "format": "deb",
+    "packageName": "linuxqq",
+    "architecture": "arm64",
+    "version": "3.2.34-53644",
+    "filename": "linuxqq_3.2.34-53644_arm64.deb",
+    "url": "https://qqdl.gtimg.cn/qqfile/QQNT/9.9.36/beta/9ee04bef/linuxqq_3.2.34-53644_arm64.deb",
+    "sha256": "181b895cb573548e396e54bb0548cca92ffdc1b1a4b018fa4551bb062385fdca",
+    "sha512": "fa1424d41f934798a8f20b6cad8749f1eb99f29957501b3578449ade06fe105387e038e98cafb1bcc57d4d35010d771312ca0de7b14e62da0765cd29b005a5d1"
+  },
+  "build": {
+    "buildDate": 1790208000,
+    "primaryBinary": "opt/QQ/qq",
+    "primaryBinarySha256": "082bbf35eba9d6d348ed83b042c3bcefca2e9a772495b88fead57ef58a941da6",
+    "depends": [
+      "nss",
+      "alsa-lib",
+      "gtk3",
+      "gjs",
+      "at-spi2-core",
+      "openjpeg2",
+      "openslide",
+      "libnotify",
+      "libxss",
+      "libxtst",
+      "xdg-utils",
+      "util-linux-libs",
+      "libsecret"
+    ]
+  },
+  "dependencies": [
+    {
+      "name": "js140",
+      "version": "140.17.0-1",
+      "filename": "js140-140.17.0-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/js140-140.17.0-1-aarch64.pkg.tar.xz",
+      "sha256": "659427689fb097f583dda9422cb51ede2936bdbdf6438aa455556400ee1f706e",
+      "signatureSha256": "47ccd6a3d800bbda39776a42d3c4a71ce9187e1c32c4495266d93869343ce0d1"
+    },
+    {
+      "name": "gjs",
+      "version": "2:1.88.1-1",
+      "filename": "gjs-2:1.88.1-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/gjs-2:1.88.1-1-aarch64.pkg.tar.xz",
+      "sha256": "a568c0c7c50660a01438a43bc04616e94f99280d092e1d1160f965311dc54eb3",
+      "signatureSha256": "2e494da9500c486dac17262fac2c06d225c886005a2d584d2c91c4f75d78a7b3"
+    },
+    {
+      "name": "libdicom",
+      "version": "1.3.0-1",
+      "filename": "libdicom-1.3.0-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libdicom-1.3.0-1-aarch64.pkg.tar.xz",
+      "sha256": "df8ebfa677b95b27361eb70af9552d0852c0b0f213b998d335b8446e307af820",
+      "signatureSha256": "02ed0c877a21c29c4f0e7afe493f95db2679b84e45649127fb94600bc3cc7c49"
+    },
+    {
+      "name": "openslide",
+      "version": "4.0.1-2",
+      "filename": "openslide-4.0.1-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/openslide-4.0.1-2-aarch64.pkg.tar.xz",
+      "sha256": "56cfce502673f00db7770e097ca4ada99b5c61029a6170af2fdbf3f2ff1bca6c",
+      "signatureSha256": "d06b2b0c9d09fb865583264ca146728f89590f283203d8f41d2495f3bf8bc117"
+    }
+  ]
+}

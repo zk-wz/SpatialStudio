@@ -76,7 +76,7 @@ def recipe(name, version, apps_root=APPS):
         raise ValueError('配方schema或身份不一致')
     identifier(app['packageName'])
     identifier(lock['packageVersion'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
-    if lock['mode'] not in ('repository', 'source', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
+    if lock['mode'] not in ('repository', 'source', 'binary', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
         raise ValueError('供给模式不一致')
     displays = app['display']
     desktop_ids = set()
@@ -110,7 +110,7 @@ def recipe(name, version, apps_root=APPS):
         pkg = lock['package']
         if pkg['name'] != app['packageName'] or pkg['architecture'] not in ('aarch64', 'any'):
             raise ValueError('包身份或架构不一致')
-        for field in ('sha256', 'signatureSha256'):
+        for field in (() if lock['mode'] == 'binary' else ('sha256', 'signatureSha256')):
             if not re.fullmatch(r'[a-f0-9]{64}', pkg[field]):
                 raise ValueError('包hash未锁定')
         if lock['mode'] == 'repository' and pkg['version'] != lock['packageVersion']:
@@ -125,6 +125,9 @@ def recipe(name, version, apps_root=APPS):
             raise ValueError('源码来源未锁定')
         if digest(inside(lock['build']['script'], directory)) != lock['build']['scriptSha256']:
             raise ValueError('编译脚本改变，需要维护版本锁与包修订')
+    if lock['mode'] == 'binary':
+        from build_vendor import validate_lock
+        validate_lock(lock)
     return directory, app, lock
 
 
@@ -240,11 +243,13 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
 
 
 
-def supply_audit_registry(path=DEFAULT_SELECTION, apps_root=APPS):
+def supply_audit_registry(path=DEFAULT_SELECTION, apps_root=APPS, package_names=None):
     """完整输入可包含未选中的已知应用；入口显示规则取选定客户端版本。"""
     clients = []
     for file in sorted(apps_root.glob('*/app.json')):
-        clients.extend(read(file)['client'])
+        app = read(file)
+        if package_names is None or app['packageName'] in package_names:
+            clients.extend(app['client'])
     ids = [row['desktopId'] for row in clients]
     if len(ids) != len(set(ids)):
         raise ValueError('供给desktop身份重复')

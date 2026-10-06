@@ -191,12 +191,6 @@ def main():
         print('内置终端：不生成下载包')
         return
     row = lock['package']
-    basis = snapshot / 'repo' / row['filename']
-    sig = Path(str(basis) + '.sig')
-    if digest(basis) != row['sha256'] or digest(sig) != row['signatureSha256']:
-        raise ValueError('版本配方与快照包不一致')
-    verify_package(basis, sig, config)
-    package_identity(basis, app['packageName'], row['version'])
     receipt_path = work / 'artifact.json'
     if receipt_path.exists():
         cached = json.loads(receipt_path.read_text())
@@ -207,19 +201,30 @@ def main():
             if (not p.is_relative_to(work.resolve()) or not p.is_file() or
                     digest(p) != cached['sha256'] or digest(Path(str(p) + '.sig')) != cached['signatureSha256']):
                 raise ValueError('已生成制品改变，不复用或覆盖')
-            verify_package(p, Path(str(p) + '.sig'), config, project=lock['mode'] == 'source')
+            verify_package(p, Path(str(p) + '.sig'), config, project=lock['mode'] in ('source', 'binary'))
             print('已校验并复用不可变应用制品')
             return
+    if lock['mode'] != 'binary':
+        basis = snapshot / 'repo' / row['filename']
+        sig = Path(str(basis) + '.sig')
+        if digest(basis) != row['sha256'] or digest(sig) != row['signatureSha256']:
+            raise ValueError('版本配方与快照包不一致')
+        verify_package(basis, sig, config)
+        package_identity(basis, app['packageName'], row['version'])
     if lock['mode'] == 'repository':
         out = work / 'output'; out.mkdir(exist_ok=True)
         package = out / basis.name
         shutil.copyfile(basis, package); shutil.copyfile(sig, Path(str(package) + '.sig'))
+    elif lock['mode'] == 'binary':
+        from build_vendor import build
+        package = build(app, lock, work, config)
     else:
         patched_source(directory, lock, work)
         prepare_sysroot(work, snapshot, catalog)
         subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
                         str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
         package = pack(directory, lock, work, basis)
+    if lock['mode'] in ('source', 'binary'):
         subprocess.run(['gpg', '--homedir', str(config.path_value('appcenter_build.gnupg_home')),
                         '--batch', '--yes', '--local-user', config.get('appcenter.repository_fingerprint'),
                         '--detach-sign', '--output', str(package) + '.sig', str(package)], check=True)
