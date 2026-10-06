@@ -20,6 +20,7 @@ import org.json.JSONTokener
 
 data class AppPreferences(
     val linuxFontSize: GuestFontSize = GuestFontSize.MEDIUM,
+    val displayLanguage: DisplayLanguage? = null,
 )
 data class SettingsSnapshot(
     val values: AppPreferences = AppPreferences(),
@@ -70,7 +71,8 @@ internal object SettingsCodec {
                     (!doc.has("linux.uiScaleRevision") && storedFont == "MEDIUM")) GuestFontSize.LARGE
                     else GuestFontSize.entries.firstOrNull { it.name == storedFont }
                 DecodedSettings(
-                    AppPreferences(font ?: GuestFontSize.MEDIUM), doc,
+                    AppPreferences(font ?: GuestFontSize.MEDIUM,
+                        DisplayLanguage.entries.firstOrNull { it.tag == doc.opt("app.language") }), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else null,
                 )
             }
@@ -84,6 +86,7 @@ internal object SettingsCodec {
         .put("schemaVersion", 1)
         .put("linux.fontSize", values.linuxFontSize.name)
         .put("linux.uiScaleRevision", 2)
+        .apply { if (values.displayLanguage == null) remove("app.language") else put("app.language", values.displayLanguage.tag) }
         .toString().also { require(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) }
 }
 
@@ -101,6 +104,8 @@ class SettingsRepository(
     val snapshot = state.asStateFlow()
     private val fontSavingState = MutableStateFlow(false)
     val fontSaving = fontSavingState.asStateFlow()
+    private val languageSavingState = MutableStateFlow(false)
+    val languageSaving = languageSavingState.asStateFlow()
     @Volatile private var fontSaveSucceeded = true
 
     /** Reserve synchronously so restart/navigation cannot overtake a queued save. */
@@ -130,6 +135,12 @@ class SettingsRepository(
     suspend fun setLinuxFontSize(value: GuestFontSize) = update("已保存，重启应用后生效") {
         it.copy(linuxFontSize = value)
     }.also { fontSaveSucceeded = it }
+
+    fun saveDisplayLanguage(value: DisplayLanguage?): Deferred<Boolean> {
+        if (!languageSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { it.copy(displayLanguage = value) } }
+            .also { task -> task.invokeOnCompletion { languageSavingState.value = false } }
+    }
 
     private fun loadLocked() {
         try {

@@ -97,10 +97,11 @@ fun ManagementChoice(
 
 @Composable
 fun ManagementBackButton(onClick: () -> Unit) {
+    val description = androidx.compose.ui.res.stringResource(R.string.management_back_apps)
     Box(Modifier.size(48.dp).clip(CircleShape).background(ManagementSurface)
         .border(1.dp, ManagementOutline, CircleShape)
         .clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = "返回应用中心" }, contentAlignment = Alignment.Center) {
+        .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.management_back), contentDescription = null,
             modifier = Modifier.size(24.dp), colorFilter = ColorFilter.tint(ManagementInk))
     }

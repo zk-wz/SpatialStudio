@@ -9,8 +9,12 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
-enum class ManagementTab(val label: String) {
-    HOME("首页"), APPS("应用中心"), WINDOWS("窗口管理"), UPDATES("下载更新"), SETTINGS("设置")
+enum class ManagementTab(val labelResource: Int) {
+    HOME(com.zkwz.spatialstudio.R.string.management_home),
+    APPS(com.zkwz.spatialstudio.R.string.management_apps),
+    WINDOWS(com.zkwz.spatialstudio.R.string.management_windows),
+    UPDATES(com.zkwz.spatialstudio.R.string.management_updates),
+    SETTINGS(com.zkwz.spatialstudio.R.string.management_settings)
 }
 
 data class ManagementRoute(val tab: ManagementTab = ManagementTab.HOME, val detailDesktopId: String? = null) {

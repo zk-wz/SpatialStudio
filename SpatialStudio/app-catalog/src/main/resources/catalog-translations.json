@@ -1,0 +1,86 @@
+{
+  "en": {
+    "org.xfce.mousepad.desktop": {
+      "name": "Mousepad Text Editor",
+      "summary": "Lightweight text editor",
+      "description": "Mousepad is a lightweight editor for plain text, notes and configuration files. It includes search, replace, automatic indentation and line wrapping."
+    },
+    "chromium.desktop": {
+      "name": "Chromium",
+      "summary": "Web browser",
+      "description": "Chromium is an open-source web browser with tabs and developer tools for browsing, searching and inspecting websites."
+    },
+    "firefox.desktop": {
+      "name": "Firefox",
+      "summary": "Web browser",
+      "description": "Firefox is Mozilla’s open-source browser with tabs, bookmarks and download management. Privacy tools, extensions and developer tools help you customize your browsing experience."
+    },
+    "thunar.desktop": {
+      "name": "Thunar File Manager",
+      "summary": "File manager",
+      "description": "Thunar lets you browse folders and organize local files. Copy, move and rename files, and open documents and pictures with their associated apps."
+    },
+    "gimp.desktop": {
+      "name": "GIMP",
+      "summary": "Image editing and drawing",
+      "description": "GIMP is an open-source image editor for retouching photos, drawing and compositing images. Crop, adjust colors and use layers to organize your work."
+    },
+    "mpv.desktop": {
+      "name": "mpv",
+      "summary": "Audio and video player",
+      "description": "mpv plays a wide range of video, audio and subtitle formats. Keyboard controls, configuration files and scripts let you customize playback."
+    },
+    "imv.desktop": {
+      "name": "imv",
+      "summary": "Lightweight image viewer",
+      "description": "imv displays common image formats including PNG, JPEG and WebP. Browse individual images or folders using keyboard shortcuts or timed slideshows.",
+      "usageInstructions": "Select an image in Thunar and choose imv with “Open With”, or run imv with the image path in a terminal."
+    },
+    "libreoffice-writer.desktop": {
+      "name": "LibreOffice Writer",
+      "summary": "Word processor",
+      "description": "Write notes, reports and documents with LibreOffice Writer. Organize content using styles, tables and pictures, lay out pages and export documents as PDF."
+    },
+    "libreoffice-calc.desktop": {
+      "name": "LibreOffice Calc",
+      "summary": "Spreadsheet editor",
+      "description": "Organize data with LibreOffice Calc. Use formulas and charts for budgets, lists, reports and data analysis."
+    },
+    "libreoffice-impress.desktop": {
+      "name": "LibreOffice Impress",
+      "summary": "Presentation editor",
+      "description": "Create slides with text, images and charts. Use layouts and templates for reports, lessons and presentations, and prepare speaker notes."
+    },
+    "qq.desktop": {
+      "name": "QQ",
+      "summary": "Messaging and social app",
+      "description": "QQ is Tencent’s messaging app for chatting with friends, group discussions and sharing files. The Linux version provides a desktop chat interface."
+    },
+    "vim.desktop": {
+      "name": "Vim",
+      "summary": "Terminal text editor",
+      "description": "Vim is a configurable text editor using editing modes and keyboard commands. Edit code, configuration files and plain text, and extend it with plugins.",
+      "usageInstructions": "Run vim in a terminal and specify the file to edit."
+    },
+    "spatialdesktop-terminal.desktop": {
+      "name": "Terminal",
+      "summary": "Command-line terminal",
+      "description": "A lightweight Linux command-line environment powered by foot. Run commands, view output and use terminal tools for file operations, scripts and development."
+    },
+    "com.microsoft.VSCode.desktop": {
+      "name": "Visual Studio Code",
+      "summary": "Code editor",
+      "description": "Edit code and use the integrated terminal for development."
+    },
+    "com.moonlight_stream.Moonlight.desktop": {
+      "name": "Moonlight",
+      "summary": "Game streaming client",
+      "description": "Connect to a compatible streaming host to stream games."
+    },
+    "org.remmina.Remmina.desktop": {
+      "name": "Remmina",
+      "summary": "Remote desktop client",
+      "description": "Connect to a remote desktop using a supported protocol."
+    }
+  }
+}

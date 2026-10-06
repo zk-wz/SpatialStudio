@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content.store
 
+import com.zkwz.spatialstudio.content.statusText
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
@@ -26,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -65,27 +67,29 @@ val StoreCardFill = ManagementSurface
 val StoreNavWidth = 144.dp
 private val CardShape = RoundedCornerShape(16.dp)
 
+@Composable
 fun categoryLabel(category: StoreCategory): String = when (category) {
-    StoreCategory.ALL -> "全部"
-    StoreCategory.OFFICE -> "办公"
-    StoreCategory.DEVELOPMENT -> "开发"
-    StoreCategory.GRAPHICS -> "图像"
-    StoreCategory.MEDIA -> "影音"
-    StoreCategory.TOOLS -> "工具"
-    StoreCategory.SOCIAL -> "社交"
+    StoreCategory.ALL -> stringResource(R.string.management_all)
+    StoreCategory.OFFICE -> stringResource(R.string.management_office)
+    StoreCategory.DEVELOPMENT -> stringResource(R.string.management_development)
+    StoreCategory.GRAPHICS -> stringResource(R.string.management_graphics)
+    StoreCategory.MEDIA -> stringResource(R.string.management_media)
+    StoreCategory.TOOLS -> stringResource(R.string.management_tools)
+    StoreCategory.SOCIAL -> stringResource(R.string.management_social)
 }
 
+@Composable
 fun actionLabel(item: StoreItemSnapshot): String = when {
-    !item.openFromCenter && item.installed -> "打开"
+    !item.openFromCenter && item.installed -> stringResource(R.string.management_open)
     item.disabledReason != null -> when (item.disabledReason) {
-        "incompatible" -> "不兼容"
-        "xwayland-required" -> "需要 XWayland"
-        "unsupported" -> "不支持"
-        else -> "不可用"
+        "incompatible" -> stringResource(R.string.management_incompatible)
+        "xwayland-required" -> stringResource(R.string.management_needs_xwayland)
+        "unsupported" -> stringResource(R.string.management_unsupported)
+        else -> stringResource(R.string.management_unavailable)
     }
-    item.action == StoreAction.OPEN -> "打开"
-    item.action == StoreAction.INSTALL -> "安装"
-    else -> "不可用"
+    item.action == StoreAction.OPEN -> stringResource(R.string.management_open)
+    item.action == StoreAction.INSTALL -> stringResource(R.string.management_install)
+    else -> stringResource(R.string.management_unavailable)
 }
 
 @Composable
@@ -197,18 +201,18 @@ fun StoreAppCard(
                     )
                 }
                 if (runningCount > 0) {
-                    Text("运行中 $runningCount", fontSize = 14.sp, color = StoreCaption)
+                    Text(stringResource(R.string.management_running_count, runningCount), fontSize = 14.sp, color = StoreCaption)
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.installed) {
-                Text("已安装", fontSize = 14.sp, color = StoreCaption)
+                Text(stringResource(R.string.management_installed), fontSize = 14.sp, color = StoreCaption)
             }
             Spacer(Modifier.weight(1f))
             if (!item.openFromCenter && !item.installed) {
-                ManagementButton(onClick = {}, enabled = false) { Text("打开") }
+                ManagementButton(onClick = {}, enabled = false) { Text(stringResource(R.string.management_open)) }
                 Spacer(Modifier.width(8.dp))
             }
             ManagementButton(
@@ -222,7 +226,7 @@ fun StoreAppCard(
                 enabled = enabled,
                 tone = ManagementButtonTone.PRIMARY,
             ) {
-                Text(if (starting) "正在启动…" else actionLabel(item))
+                Text(if (starting) stringResource(R.string.management_starting) else actionLabel(item))
             }
         }
     }
@@ -280,29 +284,32 @@ fun StoreStatusOverlay(state: StoreTxState, feedback: StoreLaunchFeedback?, cont
         Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CardShape)
             .background(Color(0xEDCBD3DC)).border(1.dp, ManagementOutline, CardShape)
             .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(feedback.message, fontSize = 14.sp, color = ManagementInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(statusText(feedback.message), fontSize = 14.sp, color = ManagementInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
 private fun StoreTxBar(state: StoreTxState, controller: StoreController, modifier: Modifier) {
+    val itemName = state.item?.let { item -> com.zkwz.spatialstudio.catalog.catalogDisplayText(
+        item.desktopId, "name", androidx.compose.ui.platform.LocalConfiguration.current.locales[0].toLanguageTag(), item.name)
+    } ?: stringResource(R.string.management_apps)
     val title = when (state.kind) {
-        StoreTxState.Kind.INSTALL -> "安装 ${state.item?.name ?: "应用"}"
-        StoreTxState.Kind.REMOVE -> "卸载 ${state.item?.name ?: "应用"}"
-        StoreTxState.Kind.SYSUPGRADE -> "系统更新"
-        StoreTxState.Kind.NONE -> "任务"
+        StoreTxState.Kind.INSTALL -> stringResource(R.string.management_install_app, itemName)
+        StoreTxState.Kind.REMOVE -> stringResource(R.string.management_remove_app, itemName)
+        StoreTxState.Kind.SYSUPGRADE -> stringResource(R.string.management_system_update)
+        StoreTxState.Kind.NONE -> stringResource(R.string.management_task)
     }
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CardShape)
         .background(Color(0xEDCBD3DC)).border(1.dp, ManagementOutline, CardShape)
         .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("$title · ${state.error ?: state.message}", modifier = Modifier.weight(1f), fontSize = 14.sp,
+        Text("$title · ${statusText(state.error ?: state.message)}", modifier = Modifier.weight(1f), fontSize = 14.sp,
             color = if (state.error == null) ManagementInk else Color(0xFF813A35),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (state.phase == "RecoveryRequired") ManagementButton(onClick = controller::checkTransaction,
-            enabled = !state.checkingRecovery) { Text(if (state.checkingRecovery) "正在检查…" else "检查状态") }
-        if (state.canCancel) ManagementButton(onClick = controller::cancelOrDismiss) { Text("取消") }
-        if (state.reindexFailed) ManagementButton(onClick = controller::retryReindex) { Text("重试刷新") }
+            enabled = !state.checkingRecovery) { Text(if (state.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status)) }
+        if (state.canCancel) ManagementButton(onClick = controller::cancelOrDismiss) { Text(stringResource(R.string.management_cancel)) }
+        if (state.reindexFailed) ManagementButton(onClick = controller::retryReindex) { Text(stringResource(R.string.management_retry_refresh)) }
     }
 }

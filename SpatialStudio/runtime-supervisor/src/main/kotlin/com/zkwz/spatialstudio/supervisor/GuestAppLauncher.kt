@@ -40,6 +40,7 @@ internal fun packageServiceCommand(): List<String> = listOf(
 
 class GuestAppLauncher(
     private val supervisor: RuntimeSupervisor,
+    private val languageEnvironment: suspend () -> Map<String, String> = { emptyMap() },
     private val fontEnvironment: suspend () -> Map<String, String> = { emptyMap() },
 ) {
 
@@ -158,7 +159,7 @@ class GuestAppLauncher(
                 )
             },
             launch = userLaunch@ {
-                val fonts = try { fontEnvironment() }
+                val fonts = try { fontEnvironment() + languageEnvironment() }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
                     StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,

@@ -741,7 +741,7 @@ scripts/smoke-device-linux.sh --configuration Release
 ## 应用版本配方与 imv 供给
 
 2026-10-06，PICO Swan / OS6.2.0 / Android16，Debug、targetSdk36、arm64-only。
-签名目录 `note-imv-direct-packages-20261006`；imv上游5.0.1，项目包5.0.1-3，已通过管理员验证。
+imv上游5.0.1，项目包5.0.1-3，已通过管理员验证；当前供给见[单应用合集](#单应用完整依赖合集安装)。
 APK安装保留应用数据、rootfs及home；当前管理页APK、构建与smoke结果见[管理页面](#spatialstudio管理页面)。
 应用展示display随APK生成，含简短描述、详情简介、独立版本与空说明；
 在线/离线消费同一本地配置，Vim本机版本读取通过。空使用说明不渲染标题或正文，头显目视与Release未验。
@@ -759,13 +759,8 @@ imv仅在鼠标分支使用`pow(1.04, -dy * 0.05)`，直接调用浮点缩放接
 编译工具：GCC16.1.0、Meson1.12.0、Ninja1.13.2、wayland-protocols1.49-1；冻结运行依赖
 由本机配置的验签快照提供，工具版本与补丁回执随包记录。
 
-真机按appId=imv、version=5.0.1-3请求签名主包直链；客户端安装/启动/卸载规则固定在APK。
-通过Wi-Fi的LAN HTTPS origin并验证Debug精确域CA/SAN，先下载261337字节DB及119字节签名，
-确认计划后仅下载imv主包及119字节签名；共享入口包已安装，实际四文件总计350919字节。
-验证前仅清理该包及DB的四个受管下载缓存，目录的版本安装请求增加1、独立文件服务
-发送350919字节。实际卸载→LAN重新下载→安装通过，16个辅助入口隐藏，
-其它已安装应用与内置终端保持。离线/缓存安装管理基线保持，实际取消/断线仍未验收。
-固定源切换必须正常停止会话后再安装，不能变更驻留native包服务的来源。
+客户端安装/启动/卸载规则固定在APK，当前按应用ID和精确版本下载唯一完整依赖合集；
+安装、缓存与来源切换证据见[单应用合集](#单应用完整依赖合集安装)。
 
 通过现有RuntimeProbeService结构化argv打开雪山JPEG，当前4032×2268图像在1600×900
 Surface有真实像素；截图SHA-256 `6962c8a84dcdc05814badcb0a8558d49084e4c6aa03557111f22754b081cffbc`。
@@ -1212,3 +1207,256 @@ scripts/smoke-device-linux.sh --configuration Release
 Debug↔Release签名冲突需要卸载重装，会清除app数据、rootfs和Linux home，须重新准备
 rootfs/overlay及应用。Release smoke仅断言无probe receiver、非DEBUGGABLE等静态项，
 不覆盖实际打开/安装/卸载、文件关联、空间位置、透明边缘、清晰度或头显交互。
+
+
+## 单应用完整依赖合集安装
+
+2026-10-07，PICO Swan / PICO OS 6.2.0 / Android 16/API36、arm64-only；Debug clientVersion 1.0.5。
+当前签名目录schema v4，每应用或套件一个含应用名/版本/内容修订的tar.gz，14个下载入口共12个合集。
+LibreOffice三个入口共用一个套件包，内置foot不下载。合集针对APK真实rootfs/overlay基线，包含主包、
+递归依赖、基线升级、GPU运行包、共享入口包以及签名DB；不是任意Linux发行版离线安装包。
+客户端整体size/SHA校验、安全平面USTAR解包与成员核验后，交固定file仓库的PackageService求解安装；
+提交前仅检查本地成员，无逐依赖网络回退。外部文件服务仅提供tar.gz，旧公开散包和旧目录已清理。
+共享入口包2.0.5-3；同版本字节变化的构建拒绝检查防止旧缓存与新签名冲突。
+切换来源须先停止旧会话/受管包服务；切换后仅清理旧release的受管repo/bundle缓存，不触及home和已安装文件。
+
+供给66项主机检查、当前工作区package-manager 72项、app 93项、runtime-supervisor 68项、
+模块边界及Debug构建通过；最终基础smoke 17.1秒通过，rootfs/overlay READY 20260815，覆盖安装保留数据。
+Debug实际imv单合集安装Completed，HTTPS文件服务只传输490729542字节；入口包2.0.5-3及16入口/实际图标检查通过。
+目录离线卸载与恢复目录后的缓存重装均Completed，文件服务累计字节前后均490729542，新增制品流量为0；其它入口及终端保留。
+当前来源vscode-cli-20261007；旧驻留包服务拒绝切换后，正常停止受管会话，再从已下载合集安装成功。
+设备已安装APK为838211572字节，SHA-256 `9ddc8378bf7731f686b692e85f8ad03c1244cb78df2407f0c8474e759eab9ce4`。
+完整合集安装证据、制品hash与服务传输字节见[应用中心验证](appcenter-direct-links-validation-20261004.md#安装与呈现证据)。
+当前应用审核不因运输格式变化重新授予GPU、功能矩阵或Release结果。
+
+复现：
+
+```bash
+python3 AppCenterServer/scripts/verify-bundles.py
+python3 AppCenterServer/scripts/service.py start
+python3 AppCenterServer/scripts/device.py
+scripts/install-linux.sh --configuration Debug
+scripts/smoke-device-linux.sh --configuration Debug
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.5.json --app imv --mode cycle
+```
+
+Release未安装或测试，GitCode公网URL导入及无USB公网下载尚未证明。Release由用户使用正式keystore：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+换签需卸载重装，会清除app数据、rootfs和Linux home；重新安装离线环境。
+当前测试来源与开发CA仅进入Debug，Release不继承；Release smoke仅做无probe receiver、非DEBUGGABLE等静态断言。
+脚本不覆盖头显安装进度、布局、清晰度、空间交互或实际应用功能；公网供给配置完成后才能另验Release安装链路。
+
+
+## 管理页语言与Guest系统语言
+
+> 验证：2026-10-07；PICO Swan / Android 16 / API 36 / PICO OS 6.2.0；Debug versionName=1.0，clientVersion=1.0.4，rootfs=20260815，glibc=2.43+r22+g8362e8ce10b2-2。
+
+管理页语言通过`app.language`选择zh/en，缺省跟随系统：所有zh脚本/地区归中文，其余语言归英文。Android默认资源为英文，`values-zh`保存中文；设置显示“跟随系统 / 中文 / English”，提交成功才发布新快照，未知schema只读、未知字段保留。独立Compose资源Context只覆盖管理页，不调用全局Locale更新，不重建Linux会话。目录展示文案以稳定desktopId和语言为键，刷新时重算，安装/启动/审核身份不随语言改变。英文搜索占位为`Search`。
+
+Linux GUI/终端每次启动从Application的系统配置独立读取语言；glibc localedef在受保护供给命令中按需生成UTF-8目录，成功后原子发布并复用。应用接收`LANG`、`LANGUAGE`和`LC_MESSAGES`，子进程继承；诊断及包服务保持C.UTF-8。中文保留CN/TW/HK/SG地域，脚本Hant缺地域时使用TW，Hans使用CN，其他语言以rootfs实际提供的源数据选择。未知源或生成失败记录`guest_locale_unavailable`，回退UTF-8与语言优先列表；这不证明对应应用已经安装翻译包。应用自行保存的语言偏好仍可能覆盖环境，已运行进程需重新打开。
+
+### 已验证
+
+- 主机覆盖zh、zh-CN/TW/HK、zh-Hant/Hans及非中文的缺省选择；偏好保存、写失败保留旧值、恢复系统与未知字段/语言；目录刷新中英转换不改变身份；locale编译复用、系统快照变化、失败不发布目录、Hant海外地区与Latin变体选择。176对中英资源的位置参数一致，442项全工程Debug/目录JVM检查、Android资源编译及模块边界通过。
+- 临时Debug入口检查真实附着Compose语义树：英文导航、首页欢迎、应用中心分类/卡片名称与简介、窗口页、更新页、设置语言选项可见；英文偏好重启保留，中英切换后显示对应文字。最终Search文本已在附着Compose树中读取；这不是排版像素或头显光学验收。
+- 系统`zh-Hans-CN`、管理页偏好`en`时，普通产品launcher启动的Python进程得到`LANG=zh_CN.UTF-8`、`LANGUAGE=zh_CN:zh`、`LC_MESSAGES=zh_CN.UTF-8`、倍率125%；`locale.setlocale(LC_ALL, "")`成功返回zh_CN.UTF-8。证明应用语言环境与管理页选择隔离，不由root/诊断路径代替。
+- 最终Debug覆盖安装保留app数据、rootfs和Linux home，基础smoke17.4秒通过：targetSdk36、arm64-only、Debug入口、rootfs READY及guest-base AppStream均通过；未执行完整GPU/窗口矩阵。临时Compose语言入口、源码、Guest验证脚本/输出和设备cache结果已清理，正式APK不含该入口；运行时生成的有效locale作为正常缓存保留。
+
+### 复现与未证明范围
+
+从仓库根目录使用项目内宿主状态和同一签名：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew :app:assembleDebug testDebugUnitTest :app-catalog:test checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Debug
+scripts/smoke-device-linux.sh --configuration Debug --quick
+```
+
+头显检查“设置→语言”：在中/英/跟随系统间切换，逐页检查导航、Search、分类、详情、文件设置、状态提示及按钮的单行/换行与点击；重开后确认偏好保留。将系统实际切为英文或繁体后，恢复跟随系统，检查管理页默认值，并重新打开支持该语言的Linux应用/终端。非中文/繁体默认策略与locale选择有主机证据，本轮没有更改设备系统语言；不同GUI工具包及应用翻译包的实际界面、终端派生子进程和头显排版仍待验。未修改已有应用的个人语言配置。
+
+Release未安装/运行，交由用户使用正式keystore：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.4.json assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug↔Release换签必须卸载重装，会清除app数据、rootfs和Linux home，需重新准备rootfs/overlay与应用。本轮使用匹配Debug签名覆盖，没有清数据。Release smoke仅断言无probe receiver、非DEBUGGABLE等静态项，不覆盖语言切换、Linux实际语言、空间排版、输入与头显目视。
+
+### 上游依据
+
+调研停止线是确认管理页能独立读取双语资源、偏好持久与Linux的可用UTF-8语言环境，不扩展为Android/PICO系统语言设置器。按2026-10-07读取的[Android Compose资源文档](https://developer.android.com/develop/ui/compose/resources)使用stringResource及位置参数；该页更新于2026-10-01，工程保持AGP8.13.2/Kotlin2.0.0及现有PICO依赖。[GNU gettext语言环境规则](https://www.gnu.org/software/gettext/manual/html_node/Locale-Environment-Variables)与[LANGUAGE优先列表](https://www.gnu.org/software/gettext/manual/html_node/The-LANGUAGE-variable)说明LANG/分类变量与消息语言列表的分工；locale是否可用由本轮目标rootfs实际编译和glibc加载独立证明。
+
+## GIMP 画布滚轮消费与配置边界
+
+2026-10-07：管理员报告GIMP新建画布后滚轮一格位移过大，其余已手测应用没有同等现象。
+本轮目标为区分平台事件单位、GIMP消费方式及可用配置，停止线为定位倍率来源和配置边界；
+没有修改APK、应用wrapper或个人配置，不扩大应用审核或共享输入Gate的通过范围。
+
+### 已核对事实
+
+目标Debug APK为versionName 1.0/versionCode 1、targetSdk 36、DEBUGGABLE；本轮读取设备ro.build.display.id为6.2.0。
+实际pacman数据库为GIMP 3.2.6-2与GTK3 1:3.24.52-1。
+当前Provider列出一个GIMP有效Surface（1711×1104），欢迎页PixelCopy成功。
+在已检查的截图坐标点击“创建”后，三次同目标抓图返回`pixel_copy_3`，没有取得可量化画布位移的截图；
+不把点击已投递或Surface有效写成画布已创建/出图通过。没有注入滚轮、关闭用户窗口、重装或清数据。
+临时窗口快照、截图、JSONL及按需读取的上游源码只保存在项目`tmp/`，不提交像素、窗口ID或机器标识。
+
+当前Kotlin `androidScrollToWayland()`将传统AXIS_V/HSCROLL乘以48并反向，非零结果不足16时抬到16；
+Rust `CoreState`给wheel同时发送连续axis和由`axis / 48 × 120`反算的v120，finger另走坐标缩放。
+本轮真实JSONL存在source=0x2002、historySize=0的ACTION_SCROLL，AXIS_VSCROLL包括-0.1、
+-0.44166666、-0.6333333、0.1与0.825，gesture距离轴均为0。
+这证明传统滚轮通道会收到分数增量，不能由这些事件独立推定物理一格的总输入。
+当前0.1经下限会变成16，反算v120为40，而保留原始0.1应为12；连续量和格数量都存在放大。
+
+### 上游结论与推断
+
+按2026-10-07读取的固定标签核对：
+
+- [GTK 3.24.52 Wayland输入](https://github.com/GNOME/gtk/blob/3.24.52/gdk/wayland/gdkdevice-wayland.c)：连续axis除以10后生成GDK平滑滚动；离散事件为兼容模拟事件。
+- [GIMP 3.2.6画布事件掩码](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/display/gimpcanvas.h)启用平滑滚动；[GTK事件过滤](https://github.com/GNOME/gtk/blob/3.24.52/gdk/gdkwindow.c)在接收者启用平滑滚动时丢弃模拟离散事件。因此默认画布路径不是同时消费两份事件而翻倍。
+- [GIMP画布消费入口](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/display/gimpdisplayshell-tool-events.c)无修饰键且控制器未接管时调用[gimp_scroll_adjustment_values](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/libgimpwidgets/gimpscrolledpreview.c)。Linux/Wayland平滑增量乘以`min(page_size/2, page_size^(2/3))`；native像素增量例外限于Quartz，不适用于本设备。
+
+因此假设单格AXIS_VSCROLL绝对值为1，则平台连续axis为48，GTK增量为4.8；画布可见高度为800逻辑像素时，
+公式位移约为`4.8 × 800^(2/3) = 414`逻辑像素，受边界钳制。该数字是源码估算，未作真机单格实测，
+不等于当前窗口的物理像素位移。小增量下限可额外放大高分辨率滚轮或同通道模拟滚轮的累计距离。
+
+GIMP画布确实自行计算步长，和按行/离散格处理的控件会表现不同；
+但[GTK标准ScrolledWindow](https://github.com/GNOME/gtk/blob/3.24.52/gtk/gtkscrolledwindow.c)也有同类page_size幂函数，
+不能宣称该公式仅GIMP使用，或其他全部应用都按同一种方式消费。
+其他应用手测正常不能排除共享axis连续值与格数换算的兼容问题。
+
+### 配置、运行参数与源码的边界
+
+[GIMP显示配置](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/config/gimpdisplayconfig.c)、
+[命令行选项](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/main.c)及当前默认gimprc中没有找到画布滚轮倍率设置。
+`drag-zoom-speed`调整拖动缩放，不调整普通滚轮平移。平台48倍与16下限也没有现成配置入口。
+
+GIMP提供[首选项→输入控制器→Main Mouse Wheel](https://docs.gimp.org/3.0/en/gimp-prefs-input-controllers.html)动作绑定。
+可将`scroll-up/down`绑定为`view-scroll-up/down`（横向对应left/right），绕过默认平移公式。
+[控制器](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/widgets/gimpcontrollerwheel.c)将绝对增量至少1的平滑事件转为一次动作，
+[视图动作](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/actions/view-commands.c)使用adjustment的step_increment。
+这是改变动作语义的小步绕行方案，不是倍率调节：小增量不会由控制器累计，未单独绑定的修饰键可落入无修饰键动作，
+可能接管Ctrl缩放/Shift横向滚动。配置应用及真机效果尚未验证，当前未写入用户配置或供给配方。
+
+若需保留默认平移、缩放和高分辨率滚轮行为，应优先审查共享输入单位及分数格数保留，
+用GIMP画布和其他工具包代表应用对照后再确定修正，不依据单应用现象直接改变全局倍率。
+目前没有证明必须给GIMP打源码补丁。
+
+### 复现与未证明范围
+
+```bash
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py preflight
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+# 仅在恰好一个有效目标时省略window-id；多窗使用上一步的精确ID。
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py collect
+```
+
+头显手测需在新建画布中心无修饰键滚动单格，记录缩放倍率、画布可见高度及实际位移；
+再比较侧栏/列表、Ctrl缩放和Shift横向滚动，分别检查普通滚轮与分数滚轮输入。
+本轮未取得画布前后像素对照、配置绕行效果及其他全部应用消费证据，也未运行完整smoke。
+Release没有安装/测试；由用户使用正式keystore构建、安装与smoke，命令见
+[语言验证的Release交接](#管理页语言与guest系统语言)。换签卸载会清除app数据/rootfs/Linux home，需要重新安装；
+Release smoke只断言无probe receiver、非DEBUGGABLE等静态项，不覆盖实体单格位移、修饰键、空间清晰度或头显体验。
+
+## 官方供给与其他应用分类
+
+当前规则：全部仅列官方可下载入口；未收录本地desktop只列其他应用，按精确desktopId及实际pacman包所有权判断收录，同包辅助入口不继承官方分类。内置终端保留首页/开发，不计入全部。Vim的专门展示/图标/动作策略已移除，原始desktop与终端命令保留。
+
+2026-10-07：最终Debug客户端1.0.5、targetSdk36、arm64，rootfs/overlay20260815，PICO OS6.2.0。主机Debug/JVM468项、Release JVM364项、服务端66项及模块边界通过；TODO133项与两个应用skill结构校验通过。Release JVM测试不证明Release APK或头显行为。
+
+设备实际catalogAvailable=true，全部14个官方可下载入口，其他应用仅vim.desktop；内置终端为BUILTIN/DEVELOPMENT且不进入全部。官方下载及内置入口实际图标解码/绘制核对通过，Vim消费上游desktop图标，不再使用APK专门图标。临时用户desktop命名Firefox并声明Office/Graphics/Development，扫描结果仍为LOCAL/OTHER，未进入全部；随后精确删除并刷新，其他应用恢复仅Vim。最终基础smoke16.5秒通过，未运行共享窗口/GPU完整矩阵；同签名覆盖安装DATA_RESET=false，rootfs与home保留。
+
+全部客户端版本清单核对：1.0.0/1.0.1各11个官方入口，1.0.2～1.0.5各14个，额外展示入口均只为平台内置终端；没有其它外部应用专门展示规则。生成器拒绝将无内置配方的本地入口添加为visibleEntries，且按精确desktopId及包身份消费分类、文案与动作策略；共包辅助入口不继承另一入口的审核或分类。构建审查将未匹配入口记为local-application；既有签名安装包与目录保持原字节，本轮未重新生成或发布Linux安装包。
+
+头显中英文分类布局、搜索、详情返回及点击操作仍待用户目视；不授予应用新审核状态。原始证据保留在项目tmp/appcenter-source及tmp/appcenter-device-20261007-010804，临时desktop、设备请求缓存、验证脚本与固定APK副本已清理。
+
+Debug复现：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleDebug test testDebugUnitTest checkModuleBoundaries --console=plain)
+bash scripts/install-linux.sh --configuration Debug
+python3 scripts/appcenter_device_gate.py --mode audit --selection AppCenterServer/apps/client-versions/1.0.5.json
+bash scripts/smoke-device-linux.sh
+```
+
+Release未安装：用户使用正式keystore配置后依次执行下列命令：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
+bash scripts/install-linux.sh --configuration Release --allow-data-reset
+bash scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug与Release换签需卸载重装，会清除应用数据/rootfs/home并重新准备环境；Release smoke只检查非DEBUGGABLE及无probe等静态边界，不覆盖佩戴头显查看全部/其他应用、中英文分类布局、搜索、详情返回与打开操作。
+
+## Remmina 连接 Windows 的协议与网络诊断
+
+2026-10-07，Swan B3110 / Android 16 / API 36 / PICO OS 6.2.0；Debug versionName 1.0、targetSdk 36、clientVersion 1.0.6，rootfs 20260815，Remmina 1:1.4.43-3，FreeRDP 2:3.32.1-1，libvncserver 0.9.15-1。本轮目标是解决本地RDP插件加载失败及“无法准备图形环境”的启动阻塞；成功证据是同一产品Guest内实际加载RDP/VNC、普通launcher启动和窗口像素，不以插件文件存在或编译选项代替运行可用。
+
+上游[Remmina RDP](https://remmina.org/remmina-rdp/)与[Remmina VNC](https://remmina.org/remmina-vnc/)是不同协议；Windows设置的远程桌面提供RDP，VNC需要远端另设服务。[Arch Linux ARM Remmina](https://archlinuxarm.org/packages/aarch64/remmina)把freerdp列为RDP可选依赖，原供给只安装libvncserver，导致rdp插件报libfreerdp-client3.so.3缺失。当前配方把freerdp和libvncserver纳入同一PackageService签名安装事务，应用名为Remmina，简介明确RDP/VNC；管理员确认与真实连接尚未完成，保持unverified。
+
+### 当前供给与真机结果
+
+- 版本锁固定FreeRDP 2:3.32.1-1、fuse3/fuse-common 3.18.3-1、sdl3_ttf 3.2.2-3、libcbor 0.14.0-1、libfido2 1.17.0-1、numactl 2.0.19-1的官方包与原始签名hash、架构/体积/许可证。新来源remmina-rdp-20261007保留原360个非入口包及其签名字节，只新增上述七包；共享入口包2.0.5-5与客户端1.0.6一致。未修改Mesa、GPU补丁、GPU_PROVISION_REV或私有驱动资产。
+- 服务端78项测试通过；Debug构建、目录/全工程JVM检查与模块边界通过；14个下载入口的12个完整依赖合集通过整包hash、清单/数据库一致性和内部成员核验。Remmina合集206个包、414个成员、544310677字节，SHA-256为e8652b8a0c8446e4845cc90b51f72baf0c87af10bd03a4b50443091265cf8b67。
+- 真机通过实际应用中心下载并安装Remmina与FreeRDP，事务Completed、入口重索引成功；受管来源、实际包版本、共享入口包及图标检查通过。同一单PRoot会话内remmina --full-version列出RDP/RDPF/RDPS，实际Running with libfreerdp 3.32.1，RDP plugin 1.4.43；VNC/VNCI 1.4.43同时保留。其它未供给协议/密钥环插件的缺库提示不作为RDP成功证据，也不声明支持这些能力；H.264 Yes仅为运行库功能声明，未验证实际远程解码。
+- 普通产品打开Thunar与Remmina均成功取得实际Surface像素。Thunar为800×646，SHA-256为5be162dbad65a979c56d87d2e5481bc6100cf68ec30847a29a2cb1db157f5375；Remmina为841×559，SHA-256为d83695f2cb28a7d1bf6af0201f54b23984af7740fd97693d25c2fcc1275d75a0。已查看PNG：标题、菜单、控件可见，Remmina快速连接协议显示RDP，没有全黑或错误裁边；PixelCopy只证明Android Surface像素，不代替头显最终合成。
+- 本轮同签名Debug覆盖未清app数据/rootfs/home；基础smoke16.3秒通过，检查targetSdk36、arm64-only、Debug入口、rootfs READY和guest-base元数据。没有重跑完整共享窗口/输入/性能矩阵。
+- 独立运行既有GPU Gate的gpu_suite：单Smithay/PRoot、供给marker及Mesa版本、Turnip/Zink资产、Vulkan与OpenGL实际Mesa 26.2.2、L1路径、确定性中心像素、正常关闭与窗口收敛全部通过。未运行window_suite，不能把该专项写成完整GPU/窗口矩阵通过；结束后重新普通打开Remmina供管理员检查。
+
+### 图形环境准备故障
+
+故障设备APK提前指向尚未完成发布的应用源，受管来源与私有GPU前缀未就绪；日志为gpu-provision/error、6003、pacman gpu packages failed，阻塞发生在驱动依赖准备阶段。先恢复已发布来源与GPU供给，再完成新来源签名发布、切换服务并安装匹配Debug；最新gpu-provision为ok，普通应用与Remmina已实际出图。该错误由提前切换来源触发，不能写成GPU驱动二进制损坏；固定原有包字节与实际GPU结果限定本轮修复范围。
+
+### 远端限制与复现
+
+2026-10-07 06:54 UTC，只读复查确认当前Windows局域网地址与WSL默认网关均可连接TCP 3389，并返回有效X.224 Connection Confirm和RDP_NEG_RSP，selectedProtocol=0x00000002（PROTOCOL_HYBRID/CredSSP），证明Windows已形成可响应RDP协商的服务。协议字段依据见[微软RDP协商响应](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-rdpbcgr/b2975bdc-6d56-49ee-9c57-f2ff3a0b6817)。原目标地址连接被拒绝，当前Windows地址由配置中的ipconfig只读查询确认；Remmina后续连接须使用当前局域网地址。WSL采用Python socket.create_connection发送RDP协商请求，未发送凭据、未进行认证或建立桌面会话；未读取Windows注册表、服务状态，也未修改配置或重启服务，不能据此确定监听恢复原因。
+
+2026-10-07，头显重新连接ADB后，Remmina session output报ERRCONNECT_CONNECT_FAILED、freerdp_tcp_default_connect及transport_connect；头显shell连接当前Windows TCP 3389超时，实际产品Guest同样在8.02秒超时，而WSL仍收到RDP协商响应。只读网络查询确认头显与Windows当时处于不同网段，Windows RDP TCP入站规则已启用、覆盖全部profile且RemoteIP=Any；管理员确认头显连错Wi-Fi。切换到与Windows相同网络后，头显shell TCP检查返回0，同一产品Guest连接成功并收到RDP_NEG_RSP，selectedProtocol=0x00000002。当前网络建连阻塞已解除；Remmina 1.4.43实际运行FreeRDP 3.32.1及VNC 1.4.43再次核对通过，未改客户端、Windows设置、防火墙或网络转发，未关闭用户窗口、未清除数据；临时Guest检查输出已清理。
+
+2026-10-07 07:18～07:21 UTC，按管理员要求在建立RDP连接时现场核验。实时枚举检测到Remmina连接窗口、有效Surface及visibility=2；临时PixelCopy核对到实际Windows桌面，Surface为1510×1179。为避免保留远程编辑器正文，完整PNG查看后立即删除，仅保留窗口/截图元信息与脱敏输入事件。当前连接记录包含61条native pointer接收样本、48条native key接收样本及68条pointer_button_detail；这些是限速日志样本，不是实体操作总次数。Android pointer_dispatch、中央pointer_button_route及native按钮按下/释放均关联同一稳定WindowId，grabbed_before/after在按下与释放后正常收敛。管理员在本次连接确认头显鼠标与键盘均可控制Windows，实际连接、远程画面及基础远程输入通过。
+
+管理员随后确认前次输入失效的共存条件：头显与Windows仍通过PICO互联保持连接时，Remmina菜单可操作，但鼠标和键盘无法操作RDP内的Windows画面；建立RDP连接后，原有PICO互联窗口全部消失，但互联连接仍保持，只有真正断开PICO互联后RDP键鼠才恢复。该开启/断开对照由管理员确认，Agent本轮已核验可用RDP会话与native输入到达，未独立重跑PICO互联共存矩阵；记录为PICO互联与RDP共存的输入兼容限制，不推断具体输入捕获、重定向或Windows会话机制。当前有效使用配置为先完全断开PICO互联，再建立Remmina RDP连接；不能以互联窗口消失判断已经断联。
+
+本轮未修改Remmina、Windows、焦点策略或产品输入实现；基础远程控制的可用配置由管理员确认，不能写成产品代码修复。07:21 UTC仅停止临时观察进程并清理观察脚本与临时上游源码，未切换Windows会话、断开RDP、关闭用户窗口或清除数据。
+
+2026-10-07按pico-spatial-sdk读取官方中文llms.txt，索引声明PICO OS 6.1语料、SDK升级文档覆盖6.0.0至6.1.9；[窗口生命周期与状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)区分可见与获得焦点。官方资料不代替OS6.2目标设备证据；本轮焦点范围以当前窗口快照与实际输入记录为准。PICO互联共存的底层输入阻断机制与Agent独立对照、完整快捷键/中文输入/滚轮矩阵、音频、帧率、H.264解码、持续连接、正式应用审核与Release仍待验，保持unverified。Windows地址与原始状态仅保存在忽略的tmp中；不读取、记录或保存凭据、按键正文与连接profile。
+
+Guest终端运行remmina --full-version检查协议与运行库版本；先完全断开PICO互联；应用中心打开Remmina后，在左上协议选择RDP，再使用远端实际监听地址和端口。启动VNC不能访问仅提供RDP的Windows电脑。原始版本、事务、窗口、像素与smoke证据位于忽略的tmp；临时Guest版本输出和本次设备cache结果已清理，Thunar测试窗按精确ID关闭，未关闭用户窗口。
+
+Release未构建、安装或运行；用户配置正式keystore后从仓库根目录执行：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.6.json assembleRelease --console=plain)
+bash scripts/install-linux.sh --configuration Release --allow-data-reset
+bash scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug与Release换签会清除app数据、rootfs和Linux home，安装后需重新准备离线环境。当前本地测试来源与CA仅进入Debug，Release远端供给配置另验；Release smoke只断言非DEBUGGABLE、无probe等静态边界，佩戴头显打开普通应用、选择RDP、连接远端、显示/输入/音频与持续串流仍需用户验收。

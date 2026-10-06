@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.R
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,25 +31,29 @@ import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 
-enum class SettingsSection(val group: String, val label: String) {
-    INTERFACE("常规", "文字大小"), FILES("文件", "本机文件访问"), VERSION("关于", "应用版本")
+enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
+    LANGUAGE(R.string.management_general, R.string.management_language),
+    INTERFACE(R.string.management_general, R.string.management_font_size),
+    FILES(R.string.management_files, R.string.management_file_access),
+    VERSION(R.string.management_about, R.string.management_version_title)
 }
 
-/** Product settings intentionally expose only the three supported user controls. */
+/** Management preferences and device file access. */
 @Composable
 fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.width(170.dp).verticalScroll(rememberScrollState())) {
             for (section in SettingsSection.entries) {
-                Text(section.group, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                if (section != SettingsSection.INTERFACE) Text(stringResource(section.groupResource), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(vertical = 12.dp))
-                ManagementChoice(section.label, selected == section, { onSelect(section) }, Modifier.fillMaxWidth())
+                ManagementChoice(stringResource(section.labelResource), selected == section, { onSelect(section) }, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
             }
         }
         key(selected) {
             Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState())) {
                 when (selected) {
+                    SettingsSection.LANGUAGE -> LanguageSetting(graph)
                     SettingsSection.INTERFACE -> FontSizeSetting(graph)
                     SettingsSection.FILES -> FileAccessSetting(graph)
                     SettingsSection.VERSION -> VersionSetting(graph)
@@ -65,23 +71,23 @@ private fun FontSizeSetting(graph: AppGraph) {
     val restartState by restart.snapshot.collectAsState()
     val enabled = preferences.ready && preferences.writable && !saving && !restartState.running
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("文字大小", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text("调整 Linux 应用的文字与界面比例，图标和控件同步缩放。默认使用中档（125%）。", fontSize = 16.sp, color = StoreCaption)
+        Text(stringResource(R.string.management_font_size), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.management_font_help), fontSize = 16.sp, color = StoreCaption)
         Spacer(Modifier.height(4.dp))
         Column(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (size in GuestFontSize.entries.reversed()) {
                 ManagementButton(enabled = enabled, modifier = Modifier.fillMaxWidth(),
                     tone = if (preferences.values.linuxFontSize == size) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
                     onClick = { graph.settings.saveLinuxFontSize(size) }) {
-                    Text("${size.label} · ${size.percent}%" + if (preferences.values.linuxFontSize == size) "（当前）" else "")
+                    Text("${stringResource(when (size) { GuestFontSize.SMALL -> R.string.management_size_small; GuestFontSize.MEDIUM -> R.string.management_size_medium; GuestFontSize.LARGE -> R.string.management_size_large })} · ${size.percent}%" + if (preferences.values.linuxFontSize == size) stringResource(R.string.management_current) else "")
                 }
             }
         }
-        Text("保存后重新启动应用生效；文档字号和系统输入法不受此设置影响。", fontSize = 15.sp, color = StoreCaption)
+        Text(stringResource(R.string.management_font_restart_help), fontSize = 15.sp, color = StoreCaption)
         Spacer(Modifier.height(4.dp))
-        ManagementButton(enabled = enabled, onClick = restart::request) { Text("重启应用") }
-        Text("重启会关闭当前所有应用，请先保存文件。", fontSize = 14.sp, color = StoreCaption)
-        preferences.message?.let { Text(it, fontSize = 14.sp, color = StoreCaption) }
+        ManagementButton(enabled = enabled, onClick = restart::request) { Text(stringResource(R.string.management_restart)) }
+        Text(stringResource(R.string.management_restart_help), fontSize = 14.sp, color = StoreCaption)
+        preferences.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
         if (restartState.phase == ApplicationRestartPhase.FAILED) {
             Text(restartMessage(restartState.result), fontSize = 14.sp, color = StoreCaption)
         }
@@ -89,46 +95,47 @@ private fun FontSizeSetting(graph: AppGraph) {
     if (restartState.phase == ApplicationRestartPhase.CONFIRMATION || restartState.running) {
         BasicAlertDialog(onDismissRequest = { if (!restartState.running) restart.cancel(restartState.request) }) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (restartState.running) "正在重启 SpatialStudio" else "重启 SpatialStudio", fontSize = 20.sp)
+                Text(if (restartState.running) stringResource(R.string.management_restarting) else stringResource(R.string.management_restart_title), fontSize = 20.sp)
                 if (!restartState.running) {
-                    Text("将关闭 Linux 应用、终端和媒体窗口。未保存的内容会丢失，请先保存文件。", fontSize = 15.sp)
-                    ManagementButton(onClick = { restart.confirmSaved(restartState.request) }) { Text("确认重启") }
-                    ManagementButton(onClick = { restart.cancel(restartState.request) }) { Text("取消") }
+                    Text(stringResource(R.string.management_restart_warning), fontSize = 15.sp)
+                    ManagementButton(onClick = { restart.confirmSaved(restartState.request) }) { Text(stringResource(R.string.management_restart_confirm)) }
+                    ManagementButton(onClick = { restart.cancel(restartState.request) }) { Text(stringResource(R.string.management_cancel)) }
                 }
             }
         }
     }
 }
 
+@Composable
 private fun restartMessage(result: ApplicationRestartResult?): String = when (result) {
-    ApplicationRestartResult.BUSY -> "当前有任务正在进行"
-    ApplicationRestartResult.SETTINGS_NOT_SAVED -> "设置保存失败"
-    ApplicationRestartResult.STOP_UNCONFIRMED -> "应用尚未完全退出"
-    else -> "重启失败，请重试"
+    ApplicationRestartResult.BUSY -> stringResource(R.string.management_busy)
+    ApplicationRestartResult.SETTINGS_NOT_SAVED -> stringResource(R.string.management_settings_unsaved)
+    ApplicationRestartResult.STOP_UNCONFIRMED -> stringResource(R.string.management_stop_unconfirmed)
+    else -> stringResource(R.string.management_restart_failed)
 }
 
 @Composable
 private fun FileAccessSetting(graph: AppGraph) {
     val access by graph.fileAccess.snapshot.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("本机文件访问", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text("允许 Linux 应用打开、保存和管理设备中的文档与媒体。", fontSize = 16.sp, color = StoreCaption)
-        Text("当前状态：" + if (access.granted) "已授权" else "未授权", fontSize = 16.sp)
+        Text(stringResource(R.string.management_file_access), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.management_file_help), fontSize = 16.sp, color = StoreCaption)
+        Text(stringResource(R.string.management_status_prefix) + if (access.granted) stringResource(R.string.management_granted) else stringResource(R.string.management_not_granted), fontSize = 16.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ManagementButton(onClick = graph.fileAccess::requestAccess) {
-                Text(if (access.granted) "管理授权" else "去授权")
+                Text(if (access.granted) stringResource(R.string.management_manage_access) else stringResource(R.string.management_allow_access))
             }
-            ManagementButton(onClick = graph.fileAccess::refresh) { Text("刷新状态") }
+            ManagementButton(onClick = graph.fileAccess::refresh) { Text(stringResource(R.string.management_refresh_status)) }
         }
         if (access.granted) {
             Spacer(Modifier.height(8.dp))
-            Text("文件位置", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("在 Linux 应用中使用以下路径访问设备文件：", fontSize = 15.sp, color = StoreCaption)
-            Text("内部共享存储：${AndroidFilesystem.SHARED}（文档、图片、下载等文件）", fontSize = 15.sp)
-            Text("设备文件系统：${AndroidFilesystem.ROOT}（对应设备的 / 目录）", fontSize = 15.sp)
-            Text("外接存储入口：${AndroidFilesystem.ROOT}/storage（连接存储设备后查找对应卷）", fontSize = 15.sp)
+            Text(stringResource(R.string.management_file_locations), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.management_file_paths_help), fontSize = 15.sp, color = StoreCaption)
+            Text(stringResource(R.string.management_shared_path, AndroidFilesystem.SHARED), fontSize = 15.sp)
+            Text(stringResource(R.string.management_root_path, AndroidFilesystem.ROOT), fontSize = 15.sp)
+            Text(stringResource(R.string.management_external_path, AndroidFilesystem.ROOT), fontSize = 15.sp)
         }
-        access.message?.let { Text(it, fontSize = 14.sp, color = StoreCaption) }
+        access.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
     }
 }
 
@@ -136,10 +143,33 @@ private fun FileAccessSetting(graph: AppGraph) {
 private fun VersionSetting(graph: AppGraph) {
     val store by graph.catalog.store.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("应用版本", fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text("SpatialStudio 是主程序版本；应用中心是应用列表与安装配置的版本。", fontSize = 16.sp, color = StoreCaption)
+        Text(stringResource(R.string.management_version_title), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.management_version_help), fontSize = 16.sp, color = StoreCaption)
         Spacer(Modifier.height(8.dp))
-        Text("SpatialStudio 版本：${BuildConfig.VERSION_NAME}", fontSize = 16.sp)
-        Text("应用中心版本：${store.clientVersion.ifBlank { "—" }}", fontSize = 16.sp)
+        Text(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME), fontSize = 16.sp)
+        Text(stringResource(R.string.management_center_version, store.clientVersion.ifBlank { "—" }), fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun LanguageSetting(graph: AppGraph) {
+    val saving by graph.settings.languageSaving.collectAsState()
+    val preferences by graph.settings.snapshot.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.management_language), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.management_language_help), fontSize = 16.sp, color = StoreCaption)
+        for (language in listOf(null, com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE,
+            com.zkwz.spatialstudio.settings.DisplayLanguage.ENGLISH)) {
+            ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
+                tone = if (preferences.values.displayLanguage == language) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { graph.settings.saveDisplayLanguage(language) }) {
+                Text(when (language) {
+                    null -> stringResource(R.string.management_follow_system)
+                    com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE -> "中文"
+                    com.zkwz.spatialstudio.settings.DisplayLanguage.ENGLISH -> "English"
+                })
+            }
+        }
+        preferences.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
     }
 }

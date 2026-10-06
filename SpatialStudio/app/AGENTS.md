@@ -2,7 +2,7 @@
 
 ## 责任
 主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、设置；
-应用中心只是管理页中的一个模块；设置只保留文字大小、本机文件访问和版本信息），
+应用中心只是管理页中的一个模块；设置包含语言、文字大小、键盘、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 `DefaultWindowContainer`入口由`mainApp`呈现ManagementPage；组合根AppGraph由
@@ -151,3 +151,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - 窗口管理显示经StoreController.showWindow转入window-host；请求拒绝使用底部自动收起反馈。
   反馈与启动任务共享最新request令牌，但不释放启动占用或事务所有权；迟到启动结果不能覆盖新反馈。
   Debug show-window只调用同一产品入口，返回原窗口/tag/generation/peer是否保留及Android窗口焦点；不证明头显空间位置。
+
+- 管理页显示语言通过Android资源与设置快照选择：所有zh地区/脚本默认中文，其余默认英文；显式选择持久保留，可恢复跟随系统。只在管理页提供本地化Context，不改变Application/系统Locale及Linux进程语言。固定状态消息在显示时解析资源，外部错误详情与用户窗口标题原样保留。
+
+- 设置“键盘”保存linux.softKeyboardOnClick，默认为false；关闭只抑制Linux窗口点击后的软键盘显示请求并设窗口隐藏策略，仍保留系统IME输入连接与光标锚点。Application经SpatialWindowHostProvider发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。

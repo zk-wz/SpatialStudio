@@ -85,7 +85,7 @@ class CatalogStore(
     }
 
     private fun refreshWithAccess(): CatalogSnapshot {
-        val builtin = listOf(builtinTerminal())
+        val builtin = listOf(builtinTerminal().let { it.copy(name = CatalogTranslations.text(it.desktopId, "name", locale(), it.name)) })
         val project = projectListing?.invoke()
             ?: ProjectListing(emptyList(), "未配置项目应用目录", "")
         val curated = loadCurated()
@@ -138,7 +138,14 @@ class CatalogStore(
                 (0 until rows.length()).map(rows::getString)
             }.orEmpty(),
         )
-        storeState.value = storeSnap
+        fun localize(item: StoreItemSnapshot) = item.copy(
+            name = CatalogTranslations.text(item.desktopId, "name", localeTag, item.name),
+            summary = CatalogTranslations.text(item.desktopId, "summary", localeTag, item.summary),
+            description = CatalogTranslations.text(item.desktopId, "description", localeTag, item.description),
+            usageInstructions = CatalogTranslations.text(item.desktopId, "usageInstructions", localeTag, item.usageInstructions),
+        )
+        storeState.value = storeSnap.copy(
+            discover = storeSnap.discover.map(::localize), installed = storeSnap.installed.map(::localize))
 
         val discover = curated.filter { c ->
             val storeItem = storeSnap.discover.firstOrNull { item ->
@@ -314,7 +321,9 @@ class CatalogStore(
         .filter { it.kind == IconKind.LOCAL || it.kind == IconKind.STOCK }
         .mapNotNull { DesktopIconResolver.resolve(rootfsDir(), homeDir(), it.fileName) }.firstOrNull()
 
-    private fun loadCurated(): List<AppEntry> = curatedEntries
+    private fun loadCurated(): List<AppEntry> = curatedEntries.map { entry ->
+        entry.copy(name = CatalogTranslations.text(entry.desktopId, "name", locale(), entry.name))
+    }
 
     private fun parseCurated(): List<AppEntry> {
         val json = runCatching { JSONObject(curatedJson()) }.getOrElse { return emptyList() }

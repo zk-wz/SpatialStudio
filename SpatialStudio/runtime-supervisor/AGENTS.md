@@ -1,4 +1,6 @@
 # :runtime-supervisor 模块约定
+
+- 普通GUI与终端在每次启动时读取Android系统Locale，与管理页app.language隔离；glibc localedef在受保护供给命令中按需生成UTF-8目录，成功后原子发布并复用，运行中进程保留启动快照。诊断/包服务保持C.UTF-8。无法生成时记录guest_locale_unavailable并使用UTF-8与LANGUAGE回退，不宣称应用缺失的翻译已补齐。
 ## 责任
 单一 PRoot 会话：状态机、spawn（argv 数组，绝不 sh -c）、控制 socket 客户端连接、guest 注册表、
 命令启停（LaunchOutcome，`launchCommand(argv, env, timeoutMs=60_000)`，**超时不杀进程

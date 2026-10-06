@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content.store
 
+import com.zkwz.spatialstudio.content.statusText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -72,7 +74,7 @@ fun AppCenter(
     }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.width(170.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StoreSearchField(query, onQueryChange, "搜索应用")
+            StoreSearchField(query, onQueryChange, stringResource(R.string.management_search_apps))
             Spacer(Modifier.height(8.dp))
             for (item in visibleStoreCategories) {
                 StoreCategoryItem(item, category == item) { onCategoryChange(item) }
@@ -83,14 +85,14 @@ fun AppCenter(
                 StoreLibrary.filter(snapshot, committed, category)
             }
             if (filtered.isEmpty()) {
-                Text("没有符合当前筛选的应用。", fontSize = 16.sp, color = StoreCaption)
+                Text(stringResource(R.string.management_no_matches), fontSize = 16.sp, color = StoreCaption)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (committed.isNotEmpty() || category != StoreCategory.ALL) {
                         ManagementButton(onClick = {
                             onQueryChange("")
                             onCategoryChange(StoreCategory.ALL)
-                        }) { Text("清除筛选") }
+                        }) { Text(stringResource(R.string.management_clear_filters)) }
                     }
                 }
             } else {
@@ -156,7 +158,7 @@ fun StoreDetailPage(
                             .padding(horizontal = 10.dp, vertical = 4.dp))
                 }
                 if (!item.openFromCenter && !item.installed) {
-                    ManagementButton(onClick = {}, enabled = false) { Text("打开") }
+                    ManagementButton(onClick = {}, enabled = false) { Text(stringResource(R.string.management_open)) }
                 }
                 ManagementButton(
                     onClick = {
@@ -169,23 +171,23 @@ fun StoreDetailPage(
                     enabled = item.action != com.zkwz.spatialstudio.catalog.StoreAction.NONE &&
                         item.disabledReason == null && !starting,
                     tone = ManagementButtonTone.PRIMARY,
-                ) { Text(if (starting) "正在启动…" else actionLabel(item)) }
+                ) { Text(if (starting) stringResource(R.string.management_starting) else actionLabel(item)) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(ManagementOutline))
-            if (item.description.isNotBlank()) DetailSection("简介", item.description.replace(Regex("<[^>]+>"), " ").trim())
-            if (item.usageInstructions.isNotBlank()) DetailSection("使用说明", item.usageInstructions)
+            if (item.description.isNotBlank()) DetailSection(stringResource(R.string.management_intro), item.description.replace(Regex("<[^>]+>"), " ").trim())
+            if (item.usageInstructions.isNotBlank()) DetailSection(stringResource(R.string.management_instructions), item.usageInstructions)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("详细信息", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ManagementInk)
-                DetailInfo("版本", item.version?.takeIf(String::isNotBlank) ?: "—")
-                DetailInfo("来源", item.packageNames.joinToString().ifEmpty { "本地入口" })
-                item.license?.takeIf(String::isNotBlank)?.let { DetailInfo("许可证", it) }
-                item.homepage?.takeIf(String::isNotBlank)?.let { DetailInfo("官网", it) }
+                Text(stringResource(R.string.management_details), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ManagementInk)
+                DetailInfo(stringResource(R.string.management_version), item.version?.takeIf(String::isNotBlank) ?: "—")
+                DetailInfo(stringResource(R.string.management_source), item.packageNames.joinToString().ifEmpty { stringResource(R.string.management_local_entry) })
+                item.license?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_license), it) }
+                item.homepage?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_website), it) }
             }
             if (item.installed && !protectedPkg && item.packageNames.isNotEmpty()) {
                 ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
-                    tone = ManagementButtonTone.DANGER) { Text("卸载") }
+                    tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
             } else if (protectedPkg) {
-                Text("内置应用", fontSize = 14.sp, color = StoreCaption)
+                Text(stringResource(R.string.management_builtin_app), fontSize = 14.sp, color = StoreCaption)
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -217,7 +219,7 @@ fun RunningPage(
     val active = remember(windows, installed) { runningWindowItems(windows, installed) }
     var forceConfirmation by remember { mutableStateOf<com.zkwz.spatialstudio.runtime.api.WindowId?>(null) }
     if (active.isEmpty()) {
-        Text("没有运行中的窗口", fontSize = 16.sp, color = StoreCaption)
+        Text(stringResource(R.string.management_no_windows), fontSize = 16.sp, color = StoreCaption)
         return
     }
     LazyColumn(Modifier.fillMaxSize()) {
@@ -227,9 +229,12 @@ fun RunningPage(
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(item.description, fontSize = 14.sp, color = StoreCaption)
+                        Text(item.description.split(" · ", limit = 3).let { parts ->
+                            statusText(parts[0]) + " · " + statusText(parts[1]) +
+                                parts.getOrNull(2)?.let { " · $it" }.orEmpty()
+                        }, fontSize = 14.sp, color = StoreCaption)
                     }
-                    ManagementButton(onClick = { graph.storeController.showWindow(item.windowId) }) { Text("显示窗口") }
+                    ManagementButton(onClick = { graph.storeController.showWindow(item.windowId) }) { Text(stringResource(R.string.management_show_window)) }
                     ManagementButton(
                         enabled = item.canClose,
                         onClick = {
@@ -239,19 +244,19 @@ fun RunningPage(
                                 else graph.windowHost.closeWindow(item.windowId)
                             }
                         },
-                    ) { Text("关闭") }
+                    ) { Text(stringResource(R.string.management_close)) }
                     if (item.contentSource == com.zkwz.spatialstudio.windowhost.WindowContentSource.LINUX) {
-                        ManagementButton(onClick = { forceConfirmation = item.windowId }) { Text("强制退出") }
+                        ManagementButton(onClick = { forceConfirmation = item.windowId }) { Text(stringResource(R.string.management_force_quit)) }
                     }
                 }
                 if (forceConfirmation == item.windowId) {
-                    Text("整个实例及其其它窗口将退出，未保存内容会丢失", fontSize = 14.sp)
+                    Text(stringResource(R.string.management_force_warning), fontSize = 14.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ManagementButton(onClick = {
                             forceConfirmation = null
                             graph.compositorHost.forceStopApplication(item.windowId)
-                        }) { Text("确认强制退出") }
-                        ManagementButton(onClick = { forceConfirmation = null }) { Text("取消") }
+                        }) { Text(stringResource(R.string.management_force_confirm)) }
+                        ManagementButton(onClick = { forceConfirmation = null }) { Text(stringResource(R.string.management_cancel)) }
                     }
                 }
             }

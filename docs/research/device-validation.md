@@ -11,10 +11,12 @@
 |[Phase 3](device-validation-phase3.md)|wl_shm、真实像素、方向和基本输入|
 |[Phase 4](device-validation-phase4.md)|Turnip/Zink L1、L2 阻断及性能限制|
 |[Phase 5](device-validation-phase5.md)|多窗口、parent/popup/subsurface、关闭与可见性|
-|[Phase 6](device-validation-phase6.md)|客户端1.0.4全部优先顺序、imv/Vim中心打开拒绝与文件选择对话框边界、管理页单击安装/按钮间距Debug验证、显示窗口无法调回视野的头显与系统日志对照、Firefox 157.0-1本地HTTPS安装与用户网页验收、版本配方/imv 5.0.1-3局域网安装与实图、离线终端及预装foot默认尺寸、窗口集成、输入、音频、媒体、本机文件授权/映射、媒体尺寸对照、测试集上传三种复制语义、Writer/Mousepad通用容器恢复及正常/强退交互验证、系统IME编辑/光标桥修复（16项自动检查，用户已确认Writer候选可见，完整矩阵开放）|
+|[Phase 6](device-validation-phase6.md)|管理页中英文/持久偏好与Guest系统语言隔离、英文Search占位验证，官方供给全部与本地其他应用分类、imv中心打开策略与文件选择对话框边界、管理页单击安装/按钮间距Debug验证、显示窗口无法调回视野的头显与系统日志对照、Firefox 157.0-1本地HTTPS安装与用户网页验收、版本配方/imv 5.0.1-3局域网安装与实图、离线终端及预装foot默认尺寸、窗口集成、输入、音频、媒体、本机文件授权/映射、媒体尺寸对照、测试集上传三种复制语义、Writer/Mousepad通用容器恢复及正常/强退交互验证、系统IME编辑/光标桥修复（16项自动检查，用户已确认Writer候选可见，完整矩阵开放）|
 |[Phase 6.1](device-validation-phase6.1.md)|固定来源、已安装目录和 PackageService v5|
 |[Phase 6.2](device-validation-phase6.2.md)|维护使用权、会话 v7 供给保护和恢复|
-|[应用中心](appcenter-direct-links-validation-20261004.md)|appId+version签名标准包直链、本地分离服务、十入口供给及安装管理、启动防重/内置图标、Chromium L0限制|
+|[应用中心](appcenter-direct-links-validation-20261004.md)|appId+version签名单应用完整依赖合集、本地分离服务、十四入口供给及安装管理、启动防重/内置图标、Chromium L0限制|
+
+应用中心只剩Firefox的来源失配、Debug构建准入及完整14入口恢复见[来源恢复](appcenter-source-repair-20261007.md)。
 
 ## Gate 状态
 
@@ -62,5 +64,11 @@ Linux/后台/媒体退出、主界面重建、125%保留及新窗口出图通过
 和基础smoke17.8秒通过。原文件复制后的头显复验待验；完整矩阵仍有UNKNOWN/status0
 进程退出/背景service限制，不能把本轮基础通过扩大为完整G3/G5。未清数据，Release未验。
 
-当前配方/版本选择、imv已确认版本的LAN安装/缓存循环与Surface像素见
-[Phase 6](device-validation-phase6.md#应用版本配方与-imv-供给)。管理员确认imv当前缩放可用，当前十个下载入口及内置foot通过验证；[当前版本验收](appcenter-direct-links-validation-20261004.md#当前应用验收)与自动设备/Release证据分开维护。
+当前配方/版本选择、imv已确认版本的单应用合集安装/缓存循环与Surface像素见
+[Phase 6](device-validation-phase6.md#应用版本配方与-imv-供给)。管理员确认imv当前缩放可用，当前十一个下载入口及内置foot由管理员确认；[当前版本验收](appcenter-direct-links-validation-20261004.md#当前应用验收)与自动设备/Release证据分开维护。
+
+GIMP 3.2.6-2画布滚轮的GTK3连续增量/步长、平台分数增量下限与配置绕行边界见
+[滚轮诊断](device-validation-phase6.md#gimp-画布滚轮消费与配置边界)。源码机制及实际输入已核对；
+画布位移、配置效果、共享回归及Release未证明，没有修改应用配置或审核状态。
+
+- Phase 6官方供给/其他应用分类：范围及命令见[分类验证](device-validation-phase6.md#官方供给与其他应用分类)。

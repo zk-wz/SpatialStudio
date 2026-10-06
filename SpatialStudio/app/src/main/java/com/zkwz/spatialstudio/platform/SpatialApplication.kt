@@ -146,12 +146,25 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     File(filesDir,"appcenter/high-water.json"),
                 )
             } else null
+            val settings = com.zkwz.spatialstudio.settings.SettingsRepository(
+                com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
+                appScope,
+                report = { reason -> StructuredLog.event(
+                    LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
+                    result = "error", fields = mapOf("reason" to reason),
+                ) },
+            )
             val catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
                 rootfsDir = {
                     RootfsPaths(File(filesDir, "linux"))
                         .rootfsDir(rootfsManager.installedVersion())
                 },
                 homeDir = { File(filesDir, "linux/home") },
+                locale = {
+                    val language = settings.snapshot.value.values.displayLanguage
+                        ?: com.zkwz.spatialstudio.settings.DisplayLanguage.forSystem(resources.configuration.locales[0])
+                    if (language == com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE) "zh_CN" else "en_US"
+                },
                 userConfigFile = { File(filesDir, "catalog-user.json") },
                 projectListing = {
                     val components = projectRepository?.applications.orEmpty().map { app ->
@@ -219,16 +232,15 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 readGpuProbe = { name -> readGpuProbeAsset(name) },
                 readMesaAsset = { readMesaAsset() },
             )
-            val settings = com.zkwz.spatialstudio.settings.SettingsRepository(
-                com.zkwz.spatialstudio.settings.AtomicSettingsStorage(File(filesDir, "settings-v1.json")),
-                appScope,
-                report = { reason -> StructuredLog.event(
-                    LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
-                    result = "error", fields = mapOf("reason" to reason),
-                ) },
-            )
             val fontConfiguration = com.zkwz.spatialstudio.supervisor.GuestFontConfiguration()
-            val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor) {
+            val guestLocale = com.zkwz.spatialstudio.supervisor.GuestLocaleConfiguration.create(supervisor,
+                rootfs = { RootfsPaths(File(filesDir, "linux")).rootfsDir(rootfsManager.installedVersion()) },
+                systemLocale = { resources.configuration.locales[0] },
+                onFallback = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL,
+                    Events.SETTINGS_STATE, result = "degraded", fields = mapOf("reason" to "guest_locale_unavailable")) },
+            )
+            val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
+                languageEnvironment = guestLocale::environment) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)
