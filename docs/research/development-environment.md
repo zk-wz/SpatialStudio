@@ -186,7 +186,7 @@ Linux adb 以配置的 host/port 访问。`adb.server_host="auto"` 时，当前�
 默认路由对应的 Windows 地址；该地址随 WSL 网络变化，不能硬编码。
 
 Windows 防火墙仅放行本机配置中的 adb 程序/端口，来源限定当前 WSL NAT 子网。
-配置说明见 [CONFIG-NOTE](../../CONFIG-NOTE.md)，不在文档登记机器路径或网络枚举结果。
+配置说明见 [本机配置指南](../../CONFIGURATION.md)，不在文档登记机器路径或网络枚举结果。
 
 ## 7. Release 与真机边界
 

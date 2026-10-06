@@ -1,97 +1,96 @@
 # SpatialStudio
 
-SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应用平台。Android/PICO 负责最终显示、输入与生命周期；单个 Arch Linux ARM PRoot 会话运行 Smithay/Wayland，每个 Linux `xdg_toplevel` 映射为 Shared Space 中独立的 PICO Planar WindowContainer。
+SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应用平台。Android/PICO 负责显示、输入和应用生命周期；Arch Linux ARM 在独立 PRoot 会话中运行，Smithay/Wayland 将 Linux 顶层窗口映射为空间中的独立平面窗口。
 
-当前仓库以 Debug 开发和真机 Gate 为主。Release 构建必须使用正式 keystore，并由用户按文档执行最终换装和目视验收；编译成功或本地模拟器出窗不能替代 PICO 真机证据。
+主窗口是 SpatialStudio 管理页，包含首页、应用中心、窗口管理、下载更新和设置。应用中心负责 Linux 应用的安装管理，下载更新目前是 OTA 占位。
 
-主窗口是SpatialStudio管理页，包含首页、应用中心、窗口管理、下载更新和设置。
-应用中心客户端只是其中的应用安装管理模块；设置保留文字大小、设备文件授权和版本信息。
+## 开发前必读
 
-## 当前主要能力
+1. **从项目根目录执行命令。** 使用 WSL2/Linux Bash，工具链放在项目内；Android Studio 和 PICO 编辑器都是可选工具。
+2. **本机差异只写入本机配置。** 设备序列号、工具路径和连接参数放在不提交的 `spatialstudio.local.toml` 中。访问设备统一通过 `scripts/adb-linux.sh`，不要把这些信息写进源码或公共文档。
+3. **下载、构建和临时文件留在项目内。** 临时文件放 `tmp/`，大文件缓存放 `downloads/`，宿主工具链放 `tools/`，平台上游源码放 `upstream/`；应用供给的构建文件放在各配方的 `workspace/` 中。
+4. **先读当前任务，再修改实现。** 当前工作见 [进展](docs/progress/progress.md)，任务和验收条件见对应阶段 TODO。新模块和关键技术改动先核对官方资料及已有真机证据。
+5. **区分构建成功和验证通过。** 主机测试、本地模拟器、Debug 真机、头显目视和 Release 验收各有范围，不能互相替代。GPU 是产品主路径，软件渲染只用于诊断。
+6. **Agent 验证 Debug，用户验收 Release。** Release 必须使用正式 keystore。换签卸载重装会清除应用数据、rootfs 和 Linux home；Debug 换签重置授权及 Release 交接要求见 [协作约定](AGENTS.md#4-验证分工)。
+7. **按模块测试和提交。** 一个可独立回顾的改动完成并通过相关检查后，立即本地提交；文档、产品代码和根协作约定按主题拆分。没有明确要求不 push。
 
-| 能力 | 当前实现 |
-|---|---|
-| 空间 Linux 多窗口 | 单 PRoot + 单 Smithay compositor；Linux 顶层窗口映射为独立 PICO 平面窗口，popup/subsurface 与 parent/dialog 按统一窗口模型处理 |
-| 图形路径 | guest Vulkan 使用 Mesa 26.2.2 Turnip/KGSL，OpenGL 使用 Zink→Turnip；当前真机主线为 L1 GPU copy，L2 dma-buf 导入在当前固件不可用 |
-| 窗口与输入同步 | 支持应用自主 resize、Host resize、透明边框/内容圆角、指针/键盘/滚轮输入、声明式 guest 返回与异步幂等关闭 |
-| Linux 应用 | 基础镜像离线提供 foot；签名项目目录提供 Mousepad testing 候选，其它应用逐款审核 |
-| 媒体播放 | 内置媒体后端：Debug 走 Host libmpv（优先 MediaCodec，否则 FFmpeg 软解，经 Android OpenGL/TextureView 出图）；Release 暂留 framework MediaPlayer，不打包 libmpv。guest `/usr/bin/mpv` 仍是独立 Linux 应用（gpu-next + Turnip/Vulkan → L1），不会被 Host 播放器接管 |
-| 输入法、剪贴板与音频 | Android IME 经 compositor text-input；文本剪贴板双向；guest PulseAudio 输出到 Android AudioTrack |
-| 测试与诊断 | Bash/Python 主机构建、安装、smoke、媒体 Gate、结构化 JSONL 与 Debug 真机探针 |
-| 本地 GUI 对照环境 | 从 Debug APK 导入同一 AArch64 rootfs/overlay，通过 QEMU user、PRoot、Weston 和 WSL X Server 运行；不证明 PICO/GPU 性能 |
-
-更完整的架构、阶段状态和真机证据分别见 [roadmap](docs/progress/roadmap.md)、[progress](docs/progress/progress.md) 和 [device validation index](docs/research/device-validation.md)。
-
-独立 [AppCenterServer](AppCenterServer/README.md) 已提供本地签名目录和 HTTPS 直链，
-客户端安装、列举、离线卸载与缓存重装通过 Debug 真机验证。终端随 APK 离线提供；
-Mousepad 为 testing 候选，完整功能审核、GitCode 与 stable 供给待完成。
-应用逐款任务见 [Phase 6.3](docs/progress/phases/phase-6.3.md)，维护规则见
-[TODO 格式](docs/progress/todo-format.md)。
+完整的开发、架构、安全和提交要求见 [AGENTS.md](AGENTS.md)。
 
 ## 首次配置
 
-所有命令从项目根目录的 WSL2/Linux Bash 执行。首次使用先复制并校验参考配置：
+复制参考配置，然后按 [本机配置指南](CONFIGURATION.md) 修改设备连接和工具路径：
 
 ```bash
 cp spatialstudio.local.example.toml spatialstudio.local.toml
+```
+
+修改后校验：
+
+```bash
 ./scripts/config-linux.sh validate
 ```
 
-字段说明、ADB 模式、本地 GUI 模拟器和主要配置案例见 [CONFIG-NOTE.md](CONFIG-NOTE.md)。
+## 构建与验证
 
-## 构建与真机入口
+参考配置包含本地应用中心。首次构建前，按 [应用中心搭建指南](APP-CENTER.md)从 GitCode 下载固定合集、生成本机公开信任与证书，再启动本地目录和 HTTPS 文件服务。默认客户端选择来自下载清单；显式选择其它版本时必须匹配本地发布，未发布或不匹配的来源会被 Debug 构建拒绝。
 
-准备项目内工具链并执行 Debug 总 Gate。
+### Ubuntu 宿主
 
-Ubuntu：
+**用途：** 准备项目内工具链，构建 Debug 并执行主机检查。
 
 ```bash
 ./scripts/bootstrap-ubuntu-linux.sh
 ./scripts/build-linux.sh --skip-bootstrap
 ```
 
-无参数的 `bootstrap-linux.sh` / `build-linux.sh` 仍走 Ubuntu；也可直接
-`./scripts/build-ubuntu-linux.sh`。
+**入口说明：** 无参数的 `bootstrap-linux.sh` 和 `build-linux.sh` 默认走 Ubuntu；也可直接使用 `./scripts/build-ubuntu-linux.sh`。
 
-Arch：
+### Arch 宿主
+
+**用途：** 准备项目内工具链，构建 Debug 并执行主机检查。
 
 ```bash
 ./scripts/bootstrap-arch-linux.sh
 ./scripts/build-linux.sh --skip-bootstrap
 ```
 
-或直接 `./scripts/build-arch-linux.sh`。
+**入口说明：** 也可直接使用 `./scripts/build-arch-linux.sh`。
 
-安装和基础 smoke：
+### Debug 真机
+
+**用途：** 安装 Debug，并检查 APK、ABI 及离线 rootfs/overlay。
 
 ```bash
 ./scripts/install-linux.sh --configuration Debug
 ./scripts/smoke-device-linux.sh
 ```
 
-`smoke-device-linux.sh` 默认验证 APK、ABI 与 rootfs/overlay；只有修改 compositor、窗口或 GPU 路径时才按阶段文档增加 `--full --quick`。Debug 与正式签名 Release 互换可能需要卸载重装，这会清除 app data、rootfs 和 Linux home。Release 的签名、换装与验收边界见 [development environment](docs/research/development-environment.md)。
+**验证范围：** 基础 smoke 不覆盖完整窗口和 GPU 行为。修改 compositor、窗口或 GPU 路径后，按阶段文档增加 `--full --quick` 等专项检查；Release 的签名、换装和验收步骤见 [开发环境说明](docs/research/development-environment.md)。
 
-为 Debug 真机安装当前应用中心候选（需先配置本地服务）：
+## 操作指南
 
-```bash
-./scripts/provision-test-apps-linux.sh device
-```
+| 指南 | 用途 |
+|---|---|
+| [CONFIGURATION.md](CONFIGURATION.md) | 本机配置、ADB 连接和本地显示环境 |
+| [APP-CENTER.md](APP-CENTER.md) | 应用中心规划与开发架构、GitCode 制品恢复和本地服务搭建 |
+| [TEST-CASES.md](TEST-CASES.md) | 测试素材维护、生成和上传 |
+| [DEVICE-APPS.md](DEVICE-APPS.md) | Debug 真机的主窗口、终端、播放器和 Linux 应用启动 |
+| [LOCAL-EMULATOR.md](LOCAL-EMULATOR.md) | 从 Debug APK 建立本地 Linux 图形对照环境并启动应用 |
 
-## NOTE 使用说明
+真机操作顺序：配置 → 构建并安装 Debug → 准备和上传测试集 → 安装需要的应用 → 打开应用或测试文件。本地操作顺序：配置 → 构建 Debug APK → 初始化模拟器 → 准备和上传测试集 → 安装并打开应用。
 
-- [NOTE.md](NOTE.md)：Debug 真机上的主窗口、终端、媒体播放器和各 Linux GUI 应用启动命令。执行前必须完成本机 config 和测试集初始化；额外应用须先有签名发布并实际安装。
-- [LOCAL-EMULATOR-NOTE.md](LOCAL-EMULATOR-NOTE.md)：从当前 Debug APK 建立本地 AArch64 GUI 对照环境，并从其它 WSL 终端启动 guest 应用。它不包含 Android/PICO 主窗口，也不能替代真机 Gate。
-- [TEST-CASES-NOTE.md](TEST-CASES-NOTE.md)：直接维护 Git 测试集、重建 `SpatialStudioTestCases/`，以及向 Debug 应用/本地模拟器整体、补缺或按路径上传。
+## 平台能力与边界
 
-建议顺序是：复制并校验 config → 初始化测试集 → 构建/安装 Debug → 安装项目候选 → 按对应 NOTE 执行应用或数据测试。
+| 能力 | 实现与范围 |
+|---|---|
+| 空间多窗口 | 单 PRoot 会话和单 Smithay 合成器承载多个 Linux 应用；顶层窗口独立显示，弹出窗口和子表面在父窗口内合成 |
+| 图形 | Vulkan 使用 Turnip/KGSL，OpenGL 使用 Zink→Turnip；当前真机主线为 L1 GPU copy，L2 dma-buf 导入在目标固件不可用 |
+| 窗口与输入 | 提供窗口缩放、透明边框、内容圆角、键鼠输入、声明式返回和异步幂等关闭；完整验收范围见阶段记录 |
+| 应用供给 | foot 随 APK 离线提供；其它应用由签名目录和独立 HTTPS 文件服务分发，版本与审核状态逐款维护 |
+| 媒体 | 内置播放器的 Debug 后端为 Host libmpv；Release 暂用 MediaPlayer，不打包 libmpv。Linux mpv 独立运行 |
+| 输入法、剪贴板与音频 | Android IME 通过 Wayland text-input 连接应用；文本剪贴板双向同步；Linux PulseAudio 输出到 Android AudioTrack |
+| 本地对照 | 从 Debug APK 导入 Linux 资产，通过 QEMU user、PRoot 和 Weston 运行，使用宿主 Wayland 或 X Server 显示；不证明 PICO 行为或真机 GPU 性能 |
 
-## Linux 应用返回契约
+Linux 应用的返回行为由能力声明决定。声明历史返回的应用收到 Linux 返回键；没有声明时由 Android/PICO 执行窗口级返回。不能因为画面没有变化就推断应用未处理返回并关闭窗口；完整规则见 [应用返回约定](AGENTS.md#53-linux-应用返回约定)。
 
-Wayland 输入事件没有“客户端已处理/未处理”的回执，因此 Host 不根据超时、窗口标题或画面变化猜测应用是否处理了返回。共享兼容能力放在 `SpatialStudio/app-catalog/src/main/resources/input-capabilities.json`；精选 catalog 可用 `backBehavior`，用户/系统 desktop entry 可用 `X-SpatialDesktop-BackBehavior` 显式覆盖。能力注册与应用是否进入精选目录无关，desktop/用户声明优先，全部缺失才使用默认策略：
-
-- `history-alt-left`：手柄 B/Android Back 转为一次 guest `Alt+Left`；Swan 会把同一实体输入先作为 `KEYCODE_BACK`、再作为 Android 平台 Back 投递，Host 会关联并消费后一段回调，不再关闭 PICO 窗口；
-- `history-browser-back`：转为标准 Linux Browser Back 键；用于 Chromium 等明确接收该语义的客户端；
-- 未声明或值无效：使用 `pico-system`，由 Android/PICO 执行窗口级返回；
-- 鼠标 Back 在应用声明返回能力时作为 Linux `BTN_SIDE` 交给应用，未声明时走同一 PICO 回退；Forward 始终作为 `BTN_EXTRA` 交给应用。未知按钮不再伪装成左键。
-
-该机制按能力值实现，Host 中没有 Thunar、Chromium 或工具包名称特判。一次 Swan 返回在整个进程范围内作为同一输入事务去重；即使默认策略关闭了当前 Activity，迟到的重复投递也不能继续穿透到后面的空间窗口。应用没有历史记录时，guest 历史策略可以无可见变化，但仍不能据此自动关闭窗口。
+架构见 [路线图](docs/progress/roadmap.md)，当前工作见 [进展](docs/progress/progress.md)，应用任务见 [Phase 6.3](docs/progress/phases/phase-6.3.md)，验证范围见 [真机验证索引](docs/research/device-validation.md)。应用供给服务见 [AppCenterServer](AppCenterServer/README.md)。

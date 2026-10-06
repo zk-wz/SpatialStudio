@@ -5,7 +5,7 @@ description: 维护 SpatialStudio 的 test-cases 测试素材、准备生成测�
 
 # SpatialStudio 测试集维护与使用
 
-使用仓库已有脚本完成素材准备和复制，具体操作见 [测试集说明](../../../TEST-CASES-NOTE.md)。
+使用仓库已有脚本完成素材准备和复制，具体操作见 [测试集说明](../../../TEST-CASES.md)。
 命令从仓库根目录的 WSL2/Linux Bash 执行；只处理本次请求指定的素材、目标和范围。
 
 ## 文件边界
@@ -54,7 +54,7 @@ description: 维护 SpatialStudio 的 test-cases 测试素材、准备生成测�
 
 `--dry-run` 只预览计划。设备预览不连接 ADB、不读取目标，候选数量不能当作实际缺少数量；
 实际复制失败不能当作上传完成。设备 `run-as` 仅支持 Debug，不因上传请求安装 Release。
-统一准备完成后，按 [设备启动说明](../../../NOTE.md) 或 [模拟器启动说明](../../../LOCAL-EMULATOR-NOTE.md)
+统一准备完成后，按 [设备启动说明](../../../DEVICE-APPS.md) 或 [模拟器启动说明](../../../LOCAL-EMULATOR.md)
 直接打开目标文件；无需每款应用重复上传。
 
 ## 校验与记录
