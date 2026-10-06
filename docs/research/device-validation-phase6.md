@@ -151,17 +151,19 @@ P6-003按管理员决定已完成当前阶段任务；逐款应用审核独立�
 
 ## 整体界面缩放与首窗尺寸上限
 
-2026-10-06：设置“常规 → 文字大小”提供大150%/中125%/小100%，统一放大
-文字、图标、按钮、侧栏和自然窗口。普通root首次呈现以应用管理中心默认主窗口
-880×600dp外沿为参考上限；Host读取LAUNCHER定义、运行时Spatial density及中央
-child frame，计算内容预算经启动JSON传递到Wayland，再由UiScale转为逻辑configure。
-当前density2、每侧12dp frame，外沿参考1760×1200px、内容预算1712×1152px。
+2026-10-07：设置“常规 → 文字大小”提供大150%/中125%/小100%，统一放大
+文字、图标、按钮、侧栏和自然窗口。普通root首窗外沿上限小880×600dp、
+中1100×750dp、大1320×900dp，管理主窗口仍为880×600dp。Host读取LAUNCHER
+小档基准、运行时Spatial density及中央child frame，经启动JSON传递小档内容预算与
+initialWindowTransparentEdgePx单侧frame；UiScale先放大外沿再扣除固定frame并
+转换为逻辑configure。当前density2、每侧12dp frame，三档外沿上限
+1760×1200/2200×1500/2640×1800px，内容预算1712×1152/2152×1452/2592×1752px。
 之后可以手动扩大；client min/max和固定窗口要求优先，不用限幅裁切固定对话框。
 基准是声明的默认尺寸，不跟随用户手动改大的主窗口。文档格式、系统IME和PICO外框
 独立；无倍率修订字段的旧MEDIUM150%迁为LARGE150%，旧EXTRA_LARGE也读取为大，
 新设置写入linux.uiScaleRevision=2，偏好保留未知字段。退出应用进程重开后消费设置。
 
-当前Debug APK SHA-256
+2026-10-06重启功能证据的Debug APK SHA-256
 `449d9d2799e7557e69da2d64bd221e62980938a4a53dac27b4ba797eb02130f0`。
 `assembleDebug testDebugUnitTest checkModuleBoundaries`通过：351项JVM无失败/错误/跳过；
 window-model 61项、StopBarrier 7项通过；窗口共同frame契约静态检查通过。APK包含并行
@@ -188,6 +190,96 @@ Automatic，本轮未引入SDK接口或改变空间摆放。实际推拉角视�
 头显在相同距离/朝向比较，Surface像素不能证明最终空间合成。资料见
 [PICO面板单位](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-design_基础_单位.md)。
 
+### 按字号放大的首窗上限
+
+2026-10-07，PICO Swan / Android16/API36 / OS6.2.0，clientVersion1.0.5、
+Spatial density2、单侧透明frame24px。最终Debug APK SHA-256
+`4facee95d9703ab94fa72b72751b2d03a65d01d3e9f1809f1c60368d0cd9f868`。
+`assembleDebug testDebugUnitTest :app-catalog:test checkModuleBoundaries`通过：
+447项JVM无失败/错误/跳过；window-model63项通过，覆盖三档外沿、frame开/关、
+不同density、自然比例及client最小/固定尺寸。APK包含工作区并行实现，不能将本轮范围
+扩大为那些功能的独立验收。首窗三档实测来自同实现的前序Debug
+`da32e5c0dce2c09f92f6f9586631fcfeff578e259c20313065fa172ed7a6aaf9`；
+最终APK另修复Activity重建时重新读取旧Intent初始尺寸的问题。
+
+公共launcher逐档启动独立foot，使用`--window-size-pixels=2400x1600`保证自然窗口
+触发首窗限幅；不修改用户foot配置。DebugProvider只读取当前有效Surface。
+
+|字号|外沿上限(dp)|内容上限(px)|实际内容(px)|实际外沿(px)|
+|---|---|---|---|---|
+|小100%|880×600|1712×1152|1712×1132|1760×1180|
+|中125%|1100×750|2152×1452|2151×1423|2199×1471|
+|大150%|1320×900|2592×1752|2592×1713|2640×1761|
+
+foot按字符网格取整，三档除以各自倍率后的布局空间均不小于小档。应用自然尺寸小于
+上限时不强制填满；这里只改变普通root首次configure建议，不重写xdg永久min/max。
+管理主窗口仍880×600dp。最终APK的小档foot手动请求3000×2000px后，真实Surface为
+3000×2000；Activity/Surface重建和同tag显示后仍为3000×2000，windowId与peer保留。
+重建读取Host按WindowId/generation保存的当前尺寸，实际Surface变化同步更新快照；
+不再回到旧Intent中的1712×1132首窗。PixelCopy检查3000×2000实际像素，终端标题、
+测试行、光标及四角正常；这不能证明PICO最终光学合成。
+测试只关闭本轮空白终端；三档与重建检查结束均恢复原MEDIUM125%偏好。
+证据位于`tmp/font-window-cap/`及`tmp/spatial-device-debug/20261007-014134-267168-capture/`。
+
+本轮因设备已换成Release，按根约定的Debug验证授权卸载并重装Debug，清除了app数据、
+rootfs和Linux home。rootfs/guest-base overlay已重装并验证READY20260815；Vulkan loader
+及GPU_PROVISION_REV8标记已恢复。旧home/设置备份未回写。GIMP3.2.6-2经现有签名合集
+重新安装，事务Completed、appInstalled=true。完整Debug回归186.3秒、51/54通过；Vulkan/Turnip与EGL/Zink
+均实际Mesa26.2.2/L1，EGL确定性中心像素、正常关闭无升级、限时窗口收敛三项失败，
+矩阵结束后当前Surface列表为空。方向/自主resize/多窗口/parent/popup/subsurface、
+强退进程退出和单次开闭循环均通过。不把尺寸专项扩大为完整GPU Gate或所有旧应用/
+个人文件已恢复。完整报告为`tmp/smoke-device-20261007-014146/report.md`。
+收尾时并行工作已覆盖为Debug `8fbb13b4df1a5eaa401d3d164f1462525f3654c9cdad6fa3e568b45d66e0a522`，
+静态确认包含新首窗预算字段与当前尺寸入口；上述完整回归和重建像素仅证明固定的
+`4facee95…`测试APK，不扩大为后续APK的独立验收。
+
+2026-10-07补查管理员“打开时仍为880×600dp”的反馈：设备安装包仍为上述
+`8fbb13b4…`，应用中心返回clientVersion1.0.6，检查时偏好为MEDIUM125%。
+未覆盖安装APK、未重启会话、未修改字号偏好，保留已有Remmina与Moonlight窗口。
+同一安装包上的实际GIMP3.2.6-2结果如下：
+
+|启动路径|实际倍率|Surface内容(px)|含透明frame的外沿(px/dp)|
+|---|---|---|---|
+|应用中心正式打开路径，使用当前中档偏好|1.25|2151×1219|2199×1267 / 1099.5×633.5|
+|公共launcher启动独立GIMP，进程环境显式指定150%|1.5|2592×1469|2640×1517 / 1320×758.5|
+
+两次均核对当前Surface、native的`window_ui_scale`与Host的`container_opened`，
+并查看PixelCopy：GIMP欢迎界面、工具栏、侧栏和四角正常。外沿宽度已随倍率放大，
+高度按自然窗口比例保留，未强制填满750/900dp上限。大档检查只证明新进程采用150%
+后的限幅链，不等于已复验用户在设置中选大并重启的操作；未新建或保存画布。
+两个本轮空白GIMP实例均正常关闭，原用户窗口和MEDIUM偏好保留。
+证据位于`tmp/window-cap-followup/`与本轮`tmp/spatial-device-debug/`。
+管理员随后明确确认“现在比例已经正常”；按当前实际使用确认记录，不推断前一次
+880×600dp反馈的根因，也不扩大为全部档位、画布工作流或所有应用验收。管理主窗口
+保持880×600dp，已启动进程的倍率不会随偏好热切换。Release未补验。
+
+复现构建、安装与完整Debug矩阵：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleDebug testDebugUnitTest :app-catalog:test checkModuleBoundaries --console=plain)
+bash scripts/install-linux.sh --configuration Debug
+bash scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1
+```
+
+此尺寸策略未构建、安装或运行Release；用户配置正式keystore后执行：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
+bash scripts/install-linux.sh --configuration Release --allow-data-reset
+bash scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug↔Release换签会卸载重装并清除app数据/rootfs/home，须重新准备离线环境和应用。
+Release smoke只核对targetSdk/ABI、无probe receiver、非DEBUGGABLE等静态项；不覆盖
+头显三档尺寸舒适度、GIMP侧栏/画布布局、实体拖动/远近清晰度或输入。GIMP新策略的
+画布实际布局仍需重开应用后目视；滚轮行为本轮没有修改。
+
 主窗口预算的foot证据来自前序Debug
 `82d53f7abe45379a0a82b4f03106985c70d034efff9696fd040cd8958eb91d5b`的200%倍率，
 公共launcher首窗Surface1712×1048，
@@ -199,11 +291,11 @@ Automatic，本轮未引入SDK接口或改变空间摆放。实际推拉角视�
 |---|---|---|---|---|---|
 |界面倍率|GuestFontSize及持久偏好|公共launcher环境快照→同UID Wayland peer，有界读取单字段|UiScale；Host请求尺寸/min/max；renderer树及popup/subsurface；pointer/finger轴逆变换；IME锚点正变换|root parent共用倍率，Surface重建保留，真正关闭清理|前序GTK/Thunar/Chromium像素及点击；当前foot125%|
 |高清buffer密度|当前会话最高需求向上取整1或2|wl_output整数scale与物理mode同步|GTK/Chromium原生buffer及Smithay采样|会话内只升不降，逻辑桌面1920×1080，分窗呈现比例独立|前序GTK bufferScale2；当前1.25尺寸正确；前序1.5和小档尺寸正确|
-|首窗上限|Host launcher默认dp、实际density和中央frame|启动JSON initialWindowMaxWidth/Height→第一次OpenContainerRequested→逻辑configure及物理Host请求|UiScale按自然比例限幅；应用布局；中央frame/圆角、Host实际Surface|预算不设永久max、不用于嵌入child；Surface恢复使用已存尺寸；后续resize不重套首窗策略|前序200% foot内容1712×1048/外沿1760×1096→resize2200×1400；frame开/关及density变更的主机预算测试|
+|首窗上限|Host小档默认dp、实际density与单侧frame；UiScale按字号放大外沿|启动JSON initialWindowMaxWidth/Height及initialWindowTransparentEdgePx→第一次OpenContainerRequested→逻辑configure及物理Host请求|UiScale按自然比例限幅；应用布局；中央frame/圆角、Host实际Surface|预算不设永久max、不用于嵌入child；Activity重建使用当前尺寸，Surface变化更新快照；后续resize不重套首窗策略|2026-10-07 foot三档尺寸及3000×2000 resize/重建/显示；frame开/关及density变更的主机预算测试|
 
 以下三档及应用对照像素来自2026-10-05先行Debug
 `f5dadd5f5d8cd3af25598ceb1e9964341117ddcda3e456fb978d768f07b9297b`，当时首窗内容
-预算1805×1026；只能证明倍率链，不能作为当前首窗尺寸。通用缩放机制保留，当前档位改为100/125/150%，预算如上。
+预算1805×1026；只能证明倍率链，不能作为当前首窗尺寸。通用缩放机制保留，当前档位改为100/125/150%；这些旧截图不能证明2026-10-07按字号放大的首窗上限。
 Writer1742×1026空白profile画面来自Debug
 `6ed80f2d2be130659c54cf73991e1944fc2ba0d60ce72d4c5d5c9e3f0a8114cf`；
 菜单来自Debug `21c100f1182cdba9d4ab6b44ba1f775c80a7f9b1517fecb883754918ea99aa46`：

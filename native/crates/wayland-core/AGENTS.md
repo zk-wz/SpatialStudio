@@ -123,7 +123,8 @@
 - app_id/标题通过同一 metadata upcall 发布，首个真实 buffer 打开容器后补发完整快照。250ms 合并必须保留尾更新，timer 刷新最终值并在关闭时清理；Smithay app_id_changed 不依赖后续 buffer commit。命名不改变 parent、presentation 或 close 所有权。
 
 - 普通启动携带SPATIAL_UI_SCALE_PERCENT三档快照。只从已验证同UID peer的有界environ读取该字段，不记录环境正文；按窗口保存倍率并随root parent继承，重建保留、真正关闭清理。缺元数据的既有诊断保持比例1且不套普通首窗限幅。会话曾请求的最高倍率向上取整为wl_output buffer密度，已开窗口保留各自呈现比例；geometry/min/max/树布局仍为逻辑单位，Host尺寸、renderer目标及IME锚点为物理像素。render、pointer、finger轴和DnD共用逆变换，wheel v120不随像素比例改变。
-- 普通root首个buffer按Host从launcher默认dp与中央frame计算、经启动JSON传入的内容像素预算限幅并发送client configure，不设置永久max，不用于parent嵌入窗口；客户端固定/最小尺寸优先。用户resize和client后续geometry不重复限幅。拒绝按app名特判或拉伸低密度旧图冒充清晰缩放；实际GTK/Thunar/Chromium像素及点击、popup、resize必须另验。
+- 输出密度必须在同UID连接接入后、该client绑定wl_output之前准备，不能等get_toplevel再提高初始密度；Qt的EGL Surface可能已经按旧buffer_scale初始化。映射/解除映射更新整棵surface树的output enter/leave，含同步subsurface及popup；销毁清理membership。探针在创建顶层角色之前读取initial_scale，可用PROBE_EXPECT_OUTPUT_SCALE断言，不能用后来的output.scale事件冒充初始值正确。
+- 普通root首个buffer按Host经启动JSON传入的小档内容像素预算及单侧frame限幅，先按窗口倍率放大外沿再扣除固定frame并发送client configure，不设置永久max，不用于parent嵌入窗口；客户端固定/最小尺寸优先。用户resize和client后续geometry不重复限幅。拒绝按app名特判或拉伸低密度旧图冒充清晰缩放；实际GTK/Thunar/Chromium像素及点击、popup、resize必须另验。
 
 - popup新建/reposition以实际root逻辑target约束，转换root/嵌入窗口和多级popup的parent geometry原点；交由Smithay按client声明的flip→slide→resize规则处理，不用1920×1080固定桌面范围或无条件裁切客户端菜单。
 

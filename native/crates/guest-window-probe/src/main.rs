@@ -19,7 +19,8 @@ use std::cell::Cell;
 use std::os::fd::{BorrowedFd, RawFd};
 use wayland_client::globals::registry_queue_init;
 use wayland_client::protocol::{
-    wl_buffer, wl_callback, wl_compositor, wl_pointer, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_buffer, wl_callback, wl_compositor, wl_output, wl_pointer, wl_seat, wl_shm, wl_shm_pool,
+    wl_surface,
 };
 use wayland_client::{Connection, Dispatch, Proxy as _, QueueHandle};
 use wayland_protocols::xdg::shell::client::{
@@ -151,6 +152,7 @@ struct AppState {
     sub2: Option<SubState>,
     geometry_changed: bool,
     closed_printed: bool,
+    output_scale: i32,
 }
 
 impl Drop for SubState {
@@ -551,11 +553,31 @@ impl Dispatch<wl_surface::WlSurface, WIndex> for AppState {
     fn event(
         _: &mut Self,
         _: &wl_surface::WlSurface,
-        _: wl_surface::Event,
-        _: &WIndex,
+        event: wl_surface::Event,
+        index: &WIndex,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+        match event {
+            wl_surface::Event::Enter { .. } => println!("probe:output:enter:{index:?}"),
+            wl_surface::Event::Leave { .. } => println!("probe:output:leave:{index:?}"),
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<wl_output::WlOutput, ()> for AppState {
+    fn event(
+        state: &mut Self,
+        _: &wl_output::WlOutput,
+        event: wl_output::Event,
+        _: &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let wl_output::Event::Scale { factor } = event {
+            state.output_scale = factor;
+        }
     }
 }
 
@@ -880,7 +902,17 @@ fn main() {
         sub2: None,
         geometry_changed: false,
         closed_printed: false,
+        output_scale: 1,
     };
+
+    let _output: wl_output::WlOutput = globals.bind(&qh, 2..=4, ()).unwrap();
+    event_queue.roundtrip(&mut state).unwrap();
+    println!("probe:output:initial_scale:{}", state.output_scale);
+    // This assertion precedes get_toplevel, catching a density change that
+    // otherwise arrives too late for EGL/toolkit Surface initialization.
+    if let Ok(expected) = std::env::var("PROBE_EXPECT_OUTPUT_SCALE") {
+        assert_eq!(expected.parse::<i32>().unwrap(), state.output_scale);
+    }
 
     // window setup per mode
     let win_a = AppState::new_win(

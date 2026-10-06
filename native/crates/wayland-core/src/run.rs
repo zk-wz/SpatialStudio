@@ -369,6 +369,9 @@ pub fn run(
                     continue; // drop the stream
                 }
                 let pid = peer_cred(&stream).map(|(pid, _)| pid);
+                // Same-UID credentials have been verified. Establish the initial
+                // output density before dispatching this client's registry bind.
+                state.prepare_client_output(pid.unwrap_or(0));
                 let process =
                     crate::peer_process::PeerProcess::from_socket(&stream, pid).map(Arc::new);
                 info!(name: "client_process_identity", pid, pidfd = process.is_some());

@@ -102,7 +102,8 @@ class LinuxContainerActivity : ComponentActivity() {
         picoWindowSizing = PicoWindowSizing(
             this,
             id,
-            bundleWindowSizing(bundle),
+            windowHost(this).currentLinuxWindowSizing(id, windowGeneration)
+                ?: bundleWindowSizing(bundle),
             transparentEdgePx,
         )
         lifecycle.addObserver(
@@ -183,6 +184,7 @@ class LinuxContainerActivity : ComponentActivity() {
                         windowId = id.raw,
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
+                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, width, height)
                     holder.surface?.let {
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(
                             id,
@@ -202,6 +204,7 @@ class LinuxContainerActivity : ComponentActivity() {
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
                     picoWindowSizing?.onSurfaceSize(width, height)
+                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, width, height)
                     if (width != lastSurfaceWidth || height != lastSurfaceHeight) {
                         lastSurfaceWidth = width
                         lastSurfaceHeight = height

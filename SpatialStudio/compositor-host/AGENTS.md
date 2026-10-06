@@ -1,6 +1,6 @@
 # compositor-host 模块约定
 
-- Compositor启动JSON传递Host按launcher默认dp、实际Spatial density及中央frame计算的initialWindowMaxWidth/Height内容预算；不得在该模块复制尺寸或Android全局密度。此预算只用于普通root首窗，不作为永久max。
+- Compositor启动JSON传递Host计算的initialWindowMaxWidth/Height小档内容预算及initialWindowTransparentEdgePx单侧边缘；Native按窗口倍率放大外沿后扣除固定frame。Host使用launcher默认dp及实际Spatial density；不得在该模块复制尺寸或Android全局密度。此预算只用于普通root首窗，不作为永久max。
 
 ## 责任
 - `CompositorNative`：JNI facade（类名 `com.zkwz.spatialstudio.compositor.CompositorNative`），

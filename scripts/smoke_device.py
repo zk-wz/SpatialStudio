@@ -444,12 +444,28 @@ class Gate:
         self.report.item("popup 父窗口映射", len(ids) == 1)
         if ids:
             window_id = ids[0]
+            baseline = self.readback(window_id)
+            popup_output = Cursor(lambda: session_output(self.adb))
+            popup_output.reset()
             self.native.reset()
             self.inject(window_id, 0, 100, 100)
             self.inject(window_id, 1, 100, 100, 272)
             self.inject(window_id, 2, 100, 100, 272)
             configured = self.wait_delta(self.native, r'"event":"popup_configured"', 10)
-            self.report.item("popup configure/commit", bool(configured and "frame_presented" in configured))
+            # Configure precedes the client's ack + buffer commit. The snapshot
+            # that first contains configure need not contain a presented frame.
+            committed = wait_until(
+                lambda: "probe:popup:mapped" in popup_output.delta(), 10,
+            )
+            popup_frame = self.readback(window_id) if configured and committed else ""
+            baseline_hash = re.search(r'"hash":([0-9]+)', baseline)
+            popup_hash = re.search(r'"hash":([0-9]+)', popup_frame)
+            self.report.item(
+                "popup configure/commit",
+                bool(configured and committed and baseline_hash and popup_hash
+                     and baseline_hash.group(1) != popup_hash.group(1)),
+                "配置、客户端提交及真实像素变化",
+            )
             self.inject(window_id, 0, 900, 900)
             self.inject(window_id, 1, 900, 900, 272)
             self.inject(window_id, 2, 900, 900, 272)

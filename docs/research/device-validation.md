@@ -57,11 +57,12 @@ Release 操作命令与数据影响见 [应用中心验证](appcenter-direct-lin
 重建/resize/restore与终端派生证据见[Phase 6](device-validation-phase6.md#空间窗口应用名称)。
 Debug专项18项及完整56项通过；导航栏目视、实际最小化和Release仍未证明。
 
-整体界面大150%/中125%/小100%、保存确认后立即重启及主窗口880×600dp首窗上限见
-[Phase 6](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。2026-10-06最终Debug
-351项JVM、61项window-model、7项StopBarrier及基础smoke18.2秒通过；真机取消/重复确认、
-Linux/后台/媒体退出、主界面重建、125%保留及新窗口出图通过。前序工具包倍率/手动resize
-证据保留；完整矩阵此前EGL/进程退出失败、头显弹窗/三档/远近及Release仍开放。
+整体界面大150%/中125%/小100%及保存确认后重启见[Phase 6](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
+首窗外沿上限小880×600dp、中1100×750dp、大1320×900dp及重建当前尺寸见
+[尺寸验证](device-validation-phase6.md#按字号放大的首窗上限)。447项JVM、63项window-model、
+Debug foot三档与3000×2000 resize/重建/显示/真实像素通过；完整矩阵51/54，EGL中心像素
+与关闭收敛三项失败。Debug换签清数据后rootfs/overlay、GPU与GIMP已恢复，旧home/设置
+未回写；当前clientVersion1.0.6安装包补查GIMP中档正式启动/150%独立进程外沿宽1099.5/1320dp及欢迎页像素通过，管理员确认当前比例正常；头显三档/远近、GIMP画布布局及此策略的Release仍未证明。
 
 复制文件后多窗口无法点击的两次真实ANR及统一剪贴板修复见
 [Phase 6](device-validation-phase6.md#文件剪贴板触发的-anr)。主线程coerceToText读URI触发

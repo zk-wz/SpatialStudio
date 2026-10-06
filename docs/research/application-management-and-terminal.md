@@ -110,10 +110,13 @@ StoreController在包维护互斥及supervisor停止准入内取得允许丢弃�
 每窗呈现倍率独立，客户端自行选择的低密度buffer按实际细节记录。
 GTK3及Chromium实际范围见[整体界面验证](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
 
-普通root首次呈现以应用管理中心默认主窗口880×600dp为外沿参考上限。Host从
-LAUNCHER定义和实际Spatial density计算像素，扣除中央透明frame，经启动JSON传递
-initialWindowMaxWidth/Height内容预算；不在Rust复制Android尺寸常量。当前density2、
-每侧12dp frame，对应外沿1760×1200px、内容1712×1152px；frame关闭时预算同步变化。
+普通root首次呈现的外沿上限以小档880×600dp为基准，中125%为1100×750dp，
+大150%为1320×900dp；管理主窗口仍为880×600dp。Host从LAUNCHER定义和实际
+Spatial density计算小档内容预算，经启动JSON传递initialWindowMaxWidth/Height及
+initialWindowTransparentEdgePx单侧frame；不在Rust复制Android尺寸常量。Native先按
+窗口倍率放大外沿，再扣除固定frame。当前density2、每侧12dp frame，对应三档外沿
+1760×1200/2200×1500/2640×1800px、内容1712×1152/2152×1452/2592×1752px；
+frame关闭时内容预算等于外沿上限。
 保留自然长宽比例并向应用发送configure，让内容重新布局。首窗上限不写成
 永久max；用户之后可手动放大，parent/modal继续现有嵌入契约。应用最小尺寸或固定窗口
 要求优先，超出参考上限时不裁掉控件，不擅自开放固定对话框resize。popup新建及
@@ -128,12 +131,12 @@ flip/slide/resize，不能沿用虚拟桌面固定范围。
 Spatial density、frame及WorldScale一致，在同一距离和朝向进行头显目视；Android Surface
 像素不能证明最终视角或距离补偿。真实推拉行为仍须当前固件头显验证，不能仅据资料认定。
 系统预装应用默认尺寸并不统一：浏览器1440×896dp、文件管理器960×600dp；只作对照，
-产品初始上限按用户指定的本项目主窗口。相关真机尺寸见[验证](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
+产品初始上限以用户指定的小档尺寸为基准，随中、大档倍率放大。相关真机尺寸见[验证](device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
 
 一手资料（2026-10-06，索引声明OS6.1、项目冻结BOM6.0.0、设备OS6.2）：
 [PICO面板单位与动态缩放](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-design_基础_单位.md)、
 [PICO窗口声明与WorldScale](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)、
-[PICO长度转换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间数学_长度单位转换.md)。本轮没有新增SDK调用。
+[PICO长度转换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间数学_长度单位转换.md)。2026-10-07复核[PICO运行时窗口尺寸](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_调整-windowcontainer-的尺寸与材质背景.md)：resizeCurrentWindowContainer参数为px，沿用既有接口；官方索引仍声明OS6.1，SDK页面当前6.1.9，项目BOM6.0.0未升级。
 
 一手资料（2026-10-05）：
 [GTK3.24.52 Wayland buffer密度](https://github.com/GNOME/gtk/blob/3.24.52/gdk/wayland/gdkwindow-wayland.c)、

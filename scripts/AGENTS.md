@@ -82,6 +82,7 @@
   `--full --quick --loop-count N`，覆盖 Smithay session、Vulkan/Turnip、EGL/Zink、
   L1 readback、方向、客户端自主 xdg geometry resize、多顶层、显式 parent 双 toplevel
   共用单 PICO container、popup、subsurface、正常关闭、显式实例强退和开闭循环。
+  popup必须等待配置及客户端ack后的buffer提交，再读回父窗验证hash相对未打开时变化；不能要求首次配置通知的日志快照已经含frame_presented。
   正常关闭使用 REQUEST_APPLICATION_CLOSE；强退必须没有正常 close 事件，并观察到
   force_process_signal 与 force_process_exited，不能只凭 client 断开声称进程已退出。
   GPU Gate 必须校验当前供给 marker 的修订/版本，并在每个探针本轮输出中匹配

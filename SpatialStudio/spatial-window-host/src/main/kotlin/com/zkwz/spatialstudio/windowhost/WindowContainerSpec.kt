@@ -225,7 +225,13 @@ val DEFAULT_LINUX_WINDOW_SIZING = LinuxWindowSizing(1920, 1080)
 fun expectedPx(widthDp: Int, heightDp: Int, density: Float): IntSize =
     IntSize(round(widthDp * density).toInt(), round(heightDp * density).toInt())
 
-/** Startup content budget: launcher default outer size minus the central child frame. */
+data class InitialLinuxWindowBudget(
+    val contentWidthPx: Int,
+    val contentHeightPx: Int,
+    val transparentEdgePx: Int,
+)
+
+/** Small-font startup budget; native scales the outer size and keeps this frame fixed. */
 fun initialLinuxWindowContentLimit(
     spatialDensity: Float,
     frame: ChildWindowFrameConfig = ChildWindowFrameConfig(),

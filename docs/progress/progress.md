@@ -7,6 +7,7 @@
 Phase 1～5 底座已完成；Phase 6、6.1、6.2、6.3 进行中。
 G3-A/G3-B 的 L1 路径通过基线验证，G4=L2 在目标设备链路不可用。
 完整输入/恢复、ARM 中断矩阵、性能及 Release/头显验收仍开放。
+当前真机为匹配已发布来源的Debug客户端1.0.5；应用中心14入口、imv/GIMP安装及rootfs/overlay已恢复。首窗尺寸与重建专项通过，完整GPU/窗口矩阵51/54，EGL像素与关闭三项失败；换签清数据与未回写的home/设置备份见[尺寸验证](../research/device-validation-phase6.md#按字号放大的首窗上限)。
 
 2026-10-07按用户明确要求完成1.0.5的Release构建、独立持久签名、安装与15.0秒静态smoke。
 该次Release换签已清除应用数据和Linux环境，home与设置已备份但未回写。
@@ -67,7 +68,7 @@ P6-016：设置 → 常规 → 键盘使用一句简短说明及显示/隐藏虚
 
 - P6.1-019：顶部目录状态提示删除、窗口操作间距与单击安装已装Debug；89项app单测、16.4秒基础smoke及imv安装循环通过，无清数据。显示窗口无法调回视野已由头显确认，当前调用只激活并保留原位置；需核对PICO Shared Space重新定位接口，页面/设置和Release待验。
 
-- P6-013：大150%/中125%/小100%，新增保存确认后“重启应用”；首窗仍以主窗口880×600dp外沿为预算。2026-10-06最终Debug已装，351项JVM、61项window-model、7项StopBarrier及基础smoke18.2秒通过；真机取消/重复确认、Linux/后台/媒体关闭、主界面重建、125%保留及新窗口出图通过。完整矩阵的EGL/进程退出问题未闭合、头显弹窗/三档/远近与Release开放，见[验证](../research/device-validation-phase6.md#整体界面缩放与首窗尺寸上限)。
+- P6-013：首窗外沿上限小880×600dp、中1100×750dp、大1320×900dp，管理主窗口仍880×600dp。447项JVM、63项window-model和Debug foot三档/3000×2000 resize/重建/显示/像素通过；完整矩阵51/54，EGL中心像素与关闭收敛三项失败。换签已清数据，rootfs/overlay、GPU及GIMP恢复，旧home/偏好未回写；当前安装包GIMP中档正式启动/150%独立进程外沿宽1099.5/1320dp、欢迎页像素通过，管理员确认当前比例正常；头显三档/远近、GIMP画布及Release开放，见[验证](../research/device-validation-phase6.md#按字号放大的首窗上限)。
 
 本地GUI在WSLg下默认改走Wayland，用户对照确认点击、跨窗与拖拽正常；三后端foot
 smoke通过。仍使用软件渲染，完整图形与冻结资产验收开放，见[宿主证据](../research/development-environment.md#本地-gui-输入验证)。

@@ -2175,6 +2175,7 @@ impl CoreState {
         // popup resources out of the active grab stack so the installed
         // keyboard/pointer grabs can converge on the next input event.
         self.popup_manager.cleanup();
+        self.output.cleanup();
         if self
             .popup_grab
             .as_ref()

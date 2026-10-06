@@ -62,8 +62,9 @@ SpatialStudio主窗口为管理页，首页占位、应用中心、窗口管理�
 Linux界面设置为小100%/中125%/大150%，兼容值EXTRA_LARGE读取为大；
 文字、图标、按钮、侧栏及自然窗口按统一倍率呈现。普通启动快照
 由同UID Wayland peer消费，逻辑geometry与Host物理像素显式转换；使用足够密度的client
-buffer，popup、输入与IME锚点复用同一变换。首窗以应用管理中心默认主窗口880×600dp为外沿参考上限；Host按运行时Spatial density
-扣除中央透明frame后，经启动JSON向Wayland传递内容预算，
+buffer，popup、输入与IME锚点复用同一变换。首窗外沿上限以小档880×600dp为基准，中125%为1100×750dp，大150%为1320×900dp。
+Host按运行时Spatial density传递小档内容预算及单侧透明frame；Wayland先按窗口倍率
+放大外沿上限，再扣除固定frame，保持各档可用逻辑布局空间。管理主窗口仍为880×600dp；
 之后仍允许手动放大，不把首窗上限当永久max；应用最小尺寸和固定窗口优先，异常超限可观测。
 不修改用户HOME、文档格式、Android密度、系统IME或PICO外框，不按应用名拉伸旧bitmap。
 文字大小页面提供独立重启按钮：保存成功且用户确认所有工作已保存后，在既有包/运行时维护互斥内

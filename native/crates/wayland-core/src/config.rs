@@ -15,12 +15,15 @@ pub struct CompositorConfig {
     /// Fixed window size (G1 baseline: 1920x1080).
     pub window_width: i32,
     pub window_height: i32,
-    /// Startup content budget computed by Host from launcher dp and the child frame.
+    /// Small-font startup content budget computed by Host from launcher dp and the child frame.
     /// Zero preserves natural sizing for callers without an explicit policy.
     #[serde(default)]
     pub initial_window_max_width: i32,
     #[serde(default)]
     pub initial_window_max_height: i32,
+    /// Fixed frame on each side. Scale the outer startup budget before subtracting it.
+    #[serde(default)]
+    pub initial_window_transparent_edge_px: i32,
     /// After a client disconnect, grace before the supervisor TERM/KILLs the
     /// associated launch (guest-init handles its own TERM->KILL ladder).
     #[serde(default = "default_close_process_grace_ms")]

@@ -89,9 +89,14 @@ class SpatialWindowHost(
         }
     }
 
-    fun initialLinuxContentLimit(): Pair<Int, Int> {
-        val limit = initialLinuxWindowContentLimit(spatialDensity, childWindowFrameConfig)
-        return limit.width to limit.height
+    fun initialLinuxWindowBudget(): InitialLinuxWindowBudget {
+        val density = spatialDensity
+        val contentLimit = initialLinuxWindowContentLimit(density, childWindowFrameConfig)
+        return InitialLinuxWindowBudget(
+            contentLimit.width,
+            contentLimit.height,
+            childWindowFrameConfig.edgePx(density),
+        )
     }
 
     init {
@@ -202,6 +207,10 @@ class SpatialWindowHost(
 
     internal fun ownsLinuxEndpoint(id: WindowId, generation: Int): Boolean =
         registry.windows.value[id]?.let { it.generation == generation } == true
+
+    /** Recreated Activities consume the latest content size, not the original Intent size. */
+    internal fun currentLinuxWindowSizing(id: WindowId, generation: Int): LinuxWindowSizing? =
+        linuxSizing[id]?.takeIf { ownsLinuxEndpoint(id, generation) }?.normalized()
 
     internal fun onLinuxSurfaceReady(id: WindowId, generation: Int, width: Int, height: Int) {
         if (!ownsLinuxEndpoint(id, generation)) return

@@ -43,17 +43,40 @@ impl UiScale {
         pixels / self.factor()
     }
 
+    /// Scale the small-font outer budget, then subtract the fixed Host frame.
+    pub fn initial_content_limit(
+        self,
+        small_content_limit: (i32, i32),
+        transparent_edge_px: i32,
+    ) -> (i32, i32) {
+        let frame = transparent_edge_px.max(0).saturating_mul(2);
+        let dimension = |value: i32| {
+            self.pixels(value.saturating_add(frame))
+                .saturating_sub(frame)
+                .max(1)
+        };
+        (
+            dimension(small_content_limit.0),
+            dimension(small_content_limit.1),
+        )
+    }
+
     /// Startup suggestion only. Never replaces the client's permanent min/max.
     pub fn initial_size(
         self,
         natural: (i32, i32),
         min: (i32, i32),
         max: (i32, i32),
-        content_limit: (i32, i32),
+        small_content_limit: (i32, i32),
+        transparent_edge_px: i32,
     ) -> (i32, i32) {
-        if content_limit.0 <= 0 || content_limit.1 <= 0 || (min.0 > 0 && min.1 > 0 && min == max) {
+        if small_content_limit.0 <= 0
+            || small_content_limit.1 <= 0
+            || (min.0 > 0 && min.1 > 0 && min == max)
+        {
             return natural;
         }
+        let content_limit = self.initial_content_limit(small_content_limit, transparent_edge_px);
         let limit_w = (content_limit.0 as f64 / self.factor()).floor() as i32;
         let limit_h = (content_limit.1 as f64 / self.factor()).floor() as i32;
         let ratio = (limit_w as f64 / natural.0.max(1) as f64)
@@ -103,30 +126,61 @@ mod tests {
     fn initial_cap_preserves_aspect_and_small_natural_windows() {
         let content_limit = (1712, 1152);
         assert_eq!(
-            UiScale::Large.initial_size((2400, 1600), (0, 0), (0, 0), (0, 0)),
+            UiScale::Large.initial_size((2400, 1600), (0, 0), (0, 0), (0, 0), 24),
             (2400, 1600)
         );
         for scale in [UiScale::Small, UiScale::Medium, UiScale::Large] {
-            let (w, h) = scale.initial_size((2400, 1600), (0, 0), (0, 0), content_limit);
-            assert!(scale.pixels(w) <= content_limit.0);
-            assert!(scale.pixels(h) <= content_limit.1);
+            let (w, h) = scale.initial_size((2400, 1600), (0, 0), (0, 0), content_limit, 24);
+            let scaled_limit = scale.initial_content_limit(content_limit, 24);
+            assert!(scale.pixels(w) <= scaled_limit.0);
+            assert!(scale.pixels(h) <= scaled_limit.1);
             assert!((w as f64 / h as f64 - 1.5).abs() < 0.005);
             assert_eq!(
-                scale.initial_size((320, 180), (0, 0), (0, 0), content_limit),
+                scale.initial_size((320, 180), (0, 0), (0, 0), content_limit, 24),
                 (320, 180)
             );
         }
     }
 
     #[test]
+    fn outer_startup_budget_scales_without_scaling_the_transparent_frame() {
+        for (scale, content, outer) in [
+            (UiScale::Small, (1712, 1152), (1760, 1200)),
+            (UiScale::Medium, (2152, 1452), (2200, 1500)),
+            (UiScale::Large, (2592, 1752), (2640, 1800)),
+        ] {
+            assert_eq!(scale.initial_content_limit((1712, 1152), 24), content);
+            assert_eq!((content.0 + 48, content.1 + 48), outer);
+            // Both disabled frame and a different Host density retain the policy.
+            assert_eq!(scale.initial_content_limit((1760, 1200), 0), outer);
+            assert_eq!(
+                scale.initial_content_limit((856, 576), 12),
+                (outer.0 / 2 - 24, outer.1 / 2 - 24)
+            );
+        }
+    }
+
+    #[test]
+    fn capped_windows_keep_the_small_font_layout_space_at_larger_scales() {
+        let natural = (2400, 1600);
+        let small = UiScale::Small.initial_size(natural, (0, 0), (0, 0), (1712, 1152), 24);
+        for scale in [UiScale::Medium, UiScale::Large] {
+            let target = scale.initial_size(natural, (0, 0), (0, 0), (1712, 1152), 24);
+            assert!(target.0 >= small.0 && target.1 >= small.1);
+            assert!(scale.pixels(target.0) >= scale.pixels(small.0));
+            assert!(scale.pixels(target.1) >= scale.pixels(small.1));
+        }
+    }
+
+    #[test]
     fn fixed_windows_and_client_minimum_are_not_illegally_shrunk() {
         assert_eq!(
-            UiScale::Large.initial_size((1600, 1000), (1600, 1000), (1600, 1000), (1712, 1152)),
+            UiScale::Large.initial_size((1600, 1000), (1600, 1000), (1600, 1000), (1712, 1152), 24),
             (1600, 1000)
         );
         assert_eq!(
-            UiScale::Large.initial_size((2400, 1600), (1400, 1000), (0, 0), (1712, 1152)),
-            (1400, 1000)
+            UiScale::Large.initial_size((2400, 1600), (1900, 1300), (0, 0), (1712, 1152), 24),
+            (1900, 1300)
         );
     }
 }

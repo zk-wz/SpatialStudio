@@ -154,6 +154,7 @@ impl CompositorHandler for CoreState {
                 d.buffer().is_some()
             })
             .unwrap_or(false);
+        self.update_surface_output(surface, has_buffer);
         // The initial configure intentionally carries 0x0 so the client can
         // choose its natural size. Only after its first buffer commit do we
         // create the matching PICO container and publish its resize bounds.
@@ -195,6 +196,7 @@ impl CompositorHandler for CoreState {
                             self.config.initial_window_max_width,
                             self.config.initial_window_max_height,
                         ),
+                        self.config.initial_window_transparent_edge_px,
                     )
                 } else {
                     (geometry.size.w, geometry.size.h)
@@ -378,6 +380,7 @@ impl CompositorHandler for CoreState {
     }
 
     fn destroyed(&mut self, surface: &WlSurface) {
+        self.update_surface_output(surface, false);
         let Some(window_id) = self.surface_to_window.remove(&surface.id()) else {
             // Client-side popup destruction only marks the Smithay resource
             // dead. cleanup() must run before PopupGrab::has_ended() observes

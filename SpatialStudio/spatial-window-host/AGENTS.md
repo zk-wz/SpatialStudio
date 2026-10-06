@@ -1,6 +1,6 @@
 # :spatial-window-host 模块约定
 
-- 普通Linux首窗以LAUNCHER默认880×600dp外沿为参考上限；Host使用当前Spatial density并扣除childWindowFrameConfig两侧透明边缘，把内容预算经compositor启动JSON传入Wayland。基准不是用户手动改大的launcher当前尺寸；不更改后续resize或client固定/最小约束。
+- 普通Linux首窗以小档880×600dp为基准，中125%/大150%的外沿上限分别为1100×750dp/1320×900dp；Host使用当前Spatial density，把小档内容预算及childWindowFrameConfig单侧透明边缘经compositor启动JSON传入Wayland。Native先等比放大外沿再扣除固定frame。基准不是用户手动改大的launcher当前尺寸；不更改后续resize或client固定/最小约束。Activity重建读取稳定WindowId与generation对应的最新内容尺寸，实际Surface变化同步保存；不得重新消费旧Intent中的首窗尺寸。
 
 ## 责任
 PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`SpatialWindowHost`）、

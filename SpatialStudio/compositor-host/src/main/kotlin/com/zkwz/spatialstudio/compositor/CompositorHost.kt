@@ -331,9 +331,13 @@ class CompositorHost(
                     started.set(false)
                     return@launch
                 }
-                val initialLimit = windowHost.initialLinuxContentLimit()
+                val initialBudget = windowHost.initialLinuxWindowBudget()
                 val result = CompositorNative.nativeStart(
-                    config.toJson(initialLimit.first, initialLimit.second), listener,
+                    config.toJson(
+                        initialBudget.contentWidthPx,
+                        initialBudget.contentHeightPx,
+                        initialBudget.transparentEdgePx,
+                    ), listener,
                 )
                 val ok = result?.contains("\"ok\":true") == true
                 if (ok) {
@@ -708,7 +712,11 @@ data class CompositorStartConfig(
     /** Frame-callback pacing for Visible windows in ms (Focused = 16). */
     val visiblePaceMs: Long = 16,
 ) {
-    fun toJson(initialWindowMaxWidth: Int = 0, initialWindowMaxHeight: Int = 0): String {
+    fun toJson(
+        initialWindowMaxWidth: Int = 0,
+        initialWindowMaxHeight: Int = 0,
+        initialWindowTransparentEdgePx: Int = 0,
+    ): String {
         val sb = StringBuilder()
         sb.append("{\"socketDir\":").append(jsonString(socketDir))
         sb.append(",\"xkbConfigRoot\":").append(
@@ -722,6 +730,7 @@ data class CompositorStartConfig(
         sb.append(",\"windowHeight\":").append(windowHeight)
         sb.append(",\"initialWindowMaxWidth\":").append(initialWindowMaxWidth)
         sb.append(",\"initialWindowMaxHeight\":").append(initialWindowMaxHeight)
+        sb.append(",\"initialWindowTransparentEdgePx\":").append(initialWindowTransparentEdgePx)
         sb.append(",\"closeProcessGraceMs\":").append(closeProcessGraceMs)
         sb.append(",\"rendererDrainTimeoutMs\":").append(rendererDrainTimeoutMs)
         sb.append("}")
