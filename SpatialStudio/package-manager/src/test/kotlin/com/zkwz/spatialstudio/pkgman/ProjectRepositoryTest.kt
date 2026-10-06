@@ -23,18 +23,50 @@ class ProjectRepositoryTest {
     private val mousepad get() = CandidateProfiles.all.single { it.packageName == "mousepad" }
     private fun packageRow(name: String, version: String, arch: String = "aarch64")=JSONObject()
         .put("name",name).put("version",version).put("architecture",arch).put("filename","$name-$version-$arch.pkg.tar.xz")
-    private fun body(): JSONObject {
+    private val bundleName = "mousepad-${mousepad.version}-test-aarch64.tar.gz"
+    private fun manifest(): JSONObject {
         val packages = JSONArray().put(packageRow("mousepad", mousepad.version))
             .put(packageRow(CandidateProfiles.entryPolicyPackage,CandidateProfiles.entryPolicyVersion,"any"))
         val files = JSONArray().put(file("spatial.db")).put(file("spatial.db.sig"))
         for(i in 0 until packages.length()) {
             val name=packages.getJSONObject(i).getString("filename");files.put(file(name)).put(file(name+".sig"))
         }
-        return JSONObject().put("schemaVersion",3).put("channel","testing").put("sequence",1)
-            .put("generatedAt",System.currentTimeMillis()/1000).put("expiresAt",System.currentTimeMillis()/1000+3600)
-            .put("releaseId","test-1").put("runtimeId","arch-arm-20260815-overlay-v1").put("architecture","aarch64")
-            .put("minimumApkVersion",1).put("rootfsAssetSha256","base").put("overlayAssetSha256","overlay")
-            .put("apps",JSONArray().put(application(mousepad))).put("packages",packages).put("files",files)
+        for(i in 0 until files.length()) files.getJSONObject(i).remove("url")
+        return JSONObject().put("schemaVersion",1).put("packageName","mousepad").put("version",mousepad.version)
+            .put("runtimeId","arch-arm-20260815-overlay-v1").put("architecture","aarch64")
+            .put("rootfsAssetSha256","base").put("overlayAssetSha256","overlay")
+            .put("repositorySha256",hash(byteArrayOf(42))).put("repositorySignatureSha256",hash(byteArrayOf(42)))
+            .put("packages",packages).put("files",files)
+    }
+    private fun body(): JSONObject = JSONObject().put("schemaVersion",4).put("channel","testing").put("sequence",1)
+        .put("generatedAt",System.currentTimeMillis()/1000).put("expiresAt",System.currentTimeMillis()/1000+3600)
+        .put("releaseId","test-1").put("runtimeId","arch-arm-20260815-overlay-v1").put("architecture","aarch64")
+        .put("minimumApkVersion",1).put("rootfsAssetSha256","base").put("overlayAssetSha256","overlay")
+        .put("repositorySha256",hash(byteArrayOf(42))).put("repositorySignatureSha256",hash(byteArrayOf(42)))
+        .put("apps",JSONArray().put(application(mousepad)))
+        .put("files",JSONArray().put(file(bundleName).put("packageName","mousepad").put("version",mousepad.version)))
+
+    private fun archive(manifest: JSONObject, change: (MutableList<Pair<String, ByteArray>>) -> Unit = {}): ByteArray {
+        val entries = mutableListOf("bundle.json" to manifest.toString().toByteArray())
+        val rows = manifest.getJSONArray("files")
+        for(i in 0 until rows.length()) entries += rows.getJSONObject(i).getString("filename") to byteArrayOf(42)
+        change(entries)
+        val result = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(result).use { gzip ->
+            for ((name, bytes) in entries) {
+                val h = ByteArray(512)
+                fun text(at: Int, value: String) { value.toByteArray().copyInto(h, at) }
+                text(0,name);text(100,"0000644\u0000");text(108,"0000000\u0000");text(116,"0000000\u0000")
+                text(124,bytes.size.toString(8).padStart(11,'0')+"\u0000");text(136,"00000000000\u0000")
+                for(i in 148..155) h[i]=32
+                h[156]='0'.code.toByte();text(257,"ustar\u0000");text(263,"00")
+                val checksum=h.sumOf { it.toInt() and 255 }
+                text(148,checksum.toString(8).padStart(6,'0')+"\u0000 ")
+                gzip.write(h);gzip.write(bytes);gzip.write(ByteArray((512-bytes.size%512)%512))
+            }
+            gzip.write(ByteArray(1024))
+        }
+        return result.toByteArray()
     }
     private fun repository(port: Int, directory: File): ProjectRepository = ProjectRepository(
         JSONObject().put("baseUrl","http://127.0.0.1:$port").put("releaseId","test-1")
@@ -60,8 +92,8 @@ class ProjectRepositoryTest {
         }
         rejected(body().apply { getJSONArray("files").getJSONObject(0).put("filename","../evil") })
         rejected(body().apply { getJSONArray("files").put(getJSONArray("files").getJSONObject(0)) })
-        rejected(body().apply { getJSONArray("packages").getJSONObject(1).put("version","wrong") })
-        val duplicate=bytes.toString(Charsets.UTF_8).replace("\"schemaVersion\":3","\"schemaVersion\":3,\"schemaVersion\":3").toByteArray()
+        rejected(body().apply { put("repositorySha256","wrong") })
+        val duplicate=bytes.toString(Charsets.UTF_8).replace("\"schemaVersion\":4","\"schemaVersion\":4,\"schemaVersion\":4").toByteArray()
         assertThrows(Exception::class.java){repo.verify(duplicate,signed(duplicate))}
     }
 
@@ -80,18 +112,17 @@ class ProjectRepositoryTest {
         }
     }
 
-    @Test fun applicationRequestBindsExactVersionAndDownloadsOnlyPlannedPackages()=withDirectory { dir ->
+    @Test fun applicationRequestDownloadsOneBundleThenPlansEntirelyLocally()=withDirectory { dir ->
         Fixture(dir).use { server ->
             val repo=server.repo();assertTrue(repo.prepare(dir,mousepad.appId,mousepad.version))
             assertEquals(listOf(mousepad.appId to mousepad.version),server.installRequests)
-            assertEquals(setOf("spatial.db","spatial.db.sig"),server.downloads.toSet())
-            repo.preparePackages(dir,plan("mousepad" to mousepad.version,CandidateProfiles.entryPolicyPackage to CandidateProfiles.entryPolicyVersion))
-            assertTrue(server.downloads.any { it.startsWith("mousepad-") })
-            assertFalse(server.downloads.any { it.startsWith("unrelated-") })
-            assertFalse(File(dir,repo.guestRepository.removePrefix("/")).listFiles()!!.any { it.name.endsWith(".zip") })
+            assertEquals(listOf(bundleName),server.downloads)
+            repo.validatePreparedPlan(dir,plan("mousepad" to mousepad.version,CandidateProfiles.entryPolicyPackage to CandidateProfiles.entryPolicyVersion))
+            assertEquals(listOf(bundleName),server.downloads)
             assertEquals(0,server.metadataPayloadRequests)
             assertThrows(Exception::class.java){repo.prepare(dir,mousepad.appId,"wrong-version")}
-            assertThrows(Exception::class.java){repo.preparePackages(dir,plan("mousepad" to "wrong-version"))}
+            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,plan("mousepad" to "wrong-version"))}
+            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,plan("unrelated" to "1-1"))}
         }
     }
 
@@ -106,17 +137,18 @@ class ProjectRepositoryTest {
         }
     }
 
-    @Test fun individualFileCacheRepairRangeResumeAndRollback()=withDirectory { dir ->
+    @Test fun bundleCacheRepairRangeResumeAndRollback()=withDirectory { dir ->
         Fixture(dir).use { server ->
             val repo=server.repo();val planned=plan("mousepad" to mousepad.version)
-            repo.prepare(dir,mousepad.appId,mousepad.version);repo.preparePackages(dir,planned)
+            repo.prepare(dir,mousepad.appId,mousepad.version);repo.validatePreparedPlan(dir,planned)
             val count=server.downloads.size
-            repo.prepare(dir,mousepad.appId,mousepad.version);repo.preparePackages(dir,planned);assertEquals(count,server.downloads.size)
+            repo.prepare(dir,mousepad.appId,mousepad.version);repo.validatePreparedPlan(dir,planned);assertEquals(count,server.downloads.size)
             val cache=File(dir,repo.guestRepository.removePrefix("/"));File(cache,"spatial.db").writeText("damaged")
-            repo.prepare(dir,mousepad.appId,mousepad.version);assertEquals(count+1,server.downloads.size)
-            val filename="mousepad-${mousepad.version}-aarch64.pkg.tar.xz"
-            File(cache,filename).delete();File(cache,filename+".part").writeBytes(server.payloads.getValue(filename).copyOfRange(0,40))
-            repo.preparePackages(dir,planned);assertEquals(40,server.resumeOffset)
+            repo.prepare(dir,mousepad.appId,mousepad.version);assertEquals(count,server.downloads.size)
+            assertArrayEquals(byteArrayOf(42),File(cache,"spatial.db").readBytes())
+            val bundles=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1")
+            File(bundles,bundleName).delete();File(bundles,bundleName+".part").writeBytes(server.payloads.getValue(bundleName).copyOfRange(0,40))
+            repo.prepare(dir,mousepad.appId,mousepad.version);assertEquals(40,server.resumeOffset)
             server.json.put("sequence",2);server.update();assertTrue(repo.refresh())
             server.json.put("sequence",1);server.update();assertFalse(repo.refresh())
         }
@@ -124,17 +156,65 @@ class ProjectRepositoryTest {
 
     @Test fun insecureRedirectChangedBytesCancellationAndUntrustedTlsFailClosed()=withDirectory { dir ->
         Fixture(dir).use { server ->
-            val repo=server.repo();repo.prepare(dir,mousepad.appId,mousepad.version)
             server.redirect="http://127.0.0.1:${server.metadata.localPort}/payload"
-            assertThrows(Exception::class.java){repo.preparePackages(dir,plan("mousepad" to mousepad.version))}
+            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version)}
             server.redirect=null
-            assertThrows(Exception::class.java){repo.preparePackages(dir,plan("mousepad" to mousepad.version)){true}}
-            val name="mousepad-${mousepad.version}-aarch64.pkg.tar.xz"
-            val saved=server.payloads.getValue(name);server.payloads[name]="changed bytes".toByteArray()
-            assertThrows(Exception::class.java){repo.preparePackages(dir,plan("mousepad" to mousepad.version))};server.payloads[name]=saved
+            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version,cancelled = {true})}
+            val saved=server.payloads.getValue(bundleName);server.payloads[bundleName]="changed bytes".toByteArray()
+            assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version)};server.payloads[bundleName]=saved
             HttpsURLConnection.setDefaultSSLSocketFactory(server.originalTls)
             assertThrows(Exception::class.java){server.repo().prepare(File(dir,"untrusted"),mousepad.appId,mousepad.version)}
         }
+    }
+
+    @Test fun extractionRejectsTraversalDuplicateMissingCorruptAndLinksBeforePublishing()=withDirectory { dir ->
+        val changes: List<(MutableList<Pair<String,ByteArray>>)->Unit> = listOf(
+            { it[1]="../escape" to byteArrayOf(42) },
+            { it += it[1] },
+            { it.removeAt(1) },
+            { it[1]=it[1].first to byteArrayOf(43) },
+            { it += "install.sh" to "unexpected".toByteArray() },
+        )
+        for ((index, change) in changes.withIndex()) {
+            Fixture(File(dir,"fixture$index").apply { mkdirs() }).use { server ->
+                val bytes=archive(manifest(),change);server.payloads[bundleName]=bytes
+                server.json.getJSONArray("files").getJSONObject(0).put("size",bytes.size).put("sha256",hash(bytes));server.update()
+                val root=File(dir,"root$index").apply { mkdirs() }
+                assertThrows(Exception::class.java){server.repo().prepare(root,mousepad.appId,mousepad.version)}
+                assertFalse(File(root,server.repo().guestRepository.removePrefix("/")).exists())
+                assertFalse(File(root,"usr/local/share/spatialdesktop/appcenter/bundles/test-1/unpacking").exists())
+            }
+        }
+        val bad=manifest().apply { getJSONArray("packages").getJSONObject(1).put("version","wrong") }
+        Fixture(File(dir,"bad-policy").apply { mkdirs() }).use { server ->
+            val bytes=archive(bad);server.payloads[bundleName]=bytes
+            server.json.getJSONArray("files").getJSONObject(0).put("size",bytes.size).put("sha256",hash(bytes));server.update()
+            assertThrows(Exception::class.java){server.repo().prepare(File(dir,"bad-root"),mousepad.appId,mousepad.version)}
+        }
+    }
+
+    @Test fun tarLinksExtensionsChecksumAndGzipCorruptionAreRejected()=withDirectory { dir ->
+        val original=archive(manifest())
+        val tar=java.util.zip.GZIPInputStream(original.inputStream()).readBytes()
+        val bodySize=manifest().toString().toByteArray().size
+        val second=512+((bodySize+511)/512)*512
+        for ((index,type) in listOf('2','1','x','5').withIndex()) {
+            val bad=tar.copyOf();bad[second+156]=type.code.toByte()
+            for(i in second+148..second+155)bad[i]=32
+            val sum=(second until second+512).sumOf { bad[it].toInt() and 255 }
+            (sum.toString(8).padStart(6,'0')+"\u0000 ").toByteArray().copyInto(bad,second+148)
+            val out=java.io.ByteArrayOutputStream();java.util.zip.GZIPOutputStream(out).use { it.write(bad) }
+            val file=File(dir,"type$index.tar.gz").apply { writeBytes(out.toByteArray()) }
+            assertThrows(Exception::class.java){ApplicationBundle.extract(file,File(dir,"stage$index"),{manifest()},{false},Long.MAX_VALUE)}
+            assertFalse(File(dir,"stage$index").exists())
+        }
+        val checksum=tar.copyOf().apply { this[second+148]='7'.code.toByte() }
+        val out=java.io.ByteArrayOutputStream();java.util.zip.GZIPOutputStream(out).use { it.write(checksum) }
+        val file=File(dir,"checksum.tar.gz").apply { writeBytes(out.toByteArray()) }
+        assertThrows(Exception::class.java){ApplicationBundle.extract(file,File(dir,"checksum-stage"),{manifest()},{false},Long.MAX_VALUE)}
+        val gzip=original.copyOf().apply { this[size-8]=(this[size-8].toInt() xor 1).toByte() }
+        file.writeBytes(gzip)
+        assertThrows(Exception::class.java){ApplicationBundle.extract(file,File(dir,"gzip-stage"),{manifest()},{false},Long.MAX_VALUE)}
     }
 
     private inner class Fixture(private val dir: File): AutoCloseable {
@@ -153,8 +233,6 @@ class ProjectRepositoryTest {
         var installMutation: (JSONObject)->Unit={}
         private val workers=mutableListOf<Thread>()
         init {
-            val extra=packageRow("unrelated","1-1");json.getJSONArray("packages").put(extra)
-            json.getJSONArray("files").put(file(extra.getString("filename"))).put(file(extra.getString("filename")+".sig"))
             val store=File(dir,"tls.p12")
             val process=ProcessBuilder(File(System.getProperty("java.home"),"bin/keytool").path,"-genkeypair","-alias","test",
                 "-keyalg","RSA","-keysize","2048","-dname","CN=localhost","-ext","SAN=IP:127.0.0.1","-validity","1",
@@ -166,11 +244,9 @@ class ProjectRepositoryTest {
             val context=javax.net.ssl.SSLContext.getInstance("TLS").apply { init(manager.keyManagers,trust.trustManagers,null) }
             files=context.serverSocketFactory.createServerSocket(0,16,java.net.InetAddress.getByName("127.0.0.1")) as javax.net.ssl.SSLServerSocket
             HttpsURLConnection.setDefaultSSLSocketFactory(context.socketFactory)
-            for(i in 0 until json.getJSONArray("files").length()) {
-                val row=json.getJSONArray("files").getJSONObject(i);val name=row.getString("filename")
-                val bytes=(name+" test payload ").repeat(20).toByteArray();payloads[name]=bytes
-                row.put("size",bytes.size).put("sha256",hash(bytes)).put("url","https://127.0.0.1:${files.localPort}/files/$name")
-            }
+            val bytes=archive(manifest());payloads[bundleName]=bytes
+            json.getJSONArray("files").getJSONObject(0).put("size",bytes.size).put("sha256",hash(bytes))
+                .put("url","https://127.0.0.1:${files.localPort}/files/$bundleName")
             update();serve(metadata,false);serve(files,true)
         }
         fun update(){current=json.toString().toByteArray();signature=signed(current)}
@@ -193,9 +269,9 @@ class ProjectRepositoryTest {
                             val pieces=path.substringAfter("/applications/").split('/')
                             val id=java.net.URLDecoder.decode(pieces[0],"UTF-8");val version=java.net.URLDecoder.decode(pieces[1],"UTF-8")
                             if(id!=mousepad.appId||version!=mousepad.version){response("404 Not Found",byteArrayOf());return@use}
-                            val filename="mousepad-${mousepad.version}-aarch64.pkg.tar.xz"
+                            val filename=bundleName
                             val row=(0 until json.getJSONArray("files").length()).map{json.getJSONArray("files").getJSONObject(it)}.single{it.getString("filename")==filename}
-                            val reply=JSONObject(row.toString()).put("schemaVersion",3).put("releaseId","test-1").put("catalogSha256",hash(current)).put("appId",id).put("version",version)
+                            val reply=JSONObject(row.toString()).put("schemaVersion",4).put("releaseId","test-1").put("catalogSha256",hash(current)).put("appId",id).put("version",version)
                             installMutation(reply);val b=reply.toString().toByteArray()
                             if(path.endsWith(".sig"))response("200 OK",signed(b)) else {installRequests+=id to version;response("200 OK",b)}
                         }

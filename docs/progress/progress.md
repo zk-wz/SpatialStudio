@@ -1,6 +1,6 @@
 # SpatialDesktop 当前进展
 
-> 更新：2026-10-06；完整任务状态见阶段 TODO。
+> 更新：2026-10-07；完整任务状态见阶段 TODO。
 
 ## 当前阶段
 
@@ -8,8 +8,13 @@ Phase 1～5 底座已完成；Phase 6、6.1、6.2、6.3 进行中。
 G3-A/G3-B 的 L1 路径通过基线验证，G4=L2 在目标设备链路不可用。
 完整输入/恢复、ARM 中断矩阵、性能及 Release/头显验收仍开放。
 
-应用中心使用本地目录服务分发签名元数据与HTTPS直链，独立文件服务保存标准包；
-目录回环使用USB reverse，文件通过LAN HTTPS下载。各款配方与版本清单统一生成
+2026-10-07按用户明确要求完成1.0.5的Release构建、独立持久签名、安装与15.0秒静态smoke。
+该次Release换签已清除应用数据和Linux环境，home与设置已备份但未回写。
+离线环境恢复、头显及应用功能未验；Release未接入本地测试应用中心，VS Code不能经该来源重装。
+证据及恢复边界见[Release验证](../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)。
+
+应用中心使用schema v4签名目录，每应用或套件只下载一个完整依赖tar.gz，校验解包后本地安装。
+当前14个下载入口共12个合集；LibreOffice三入口共用一个套件包，foot内置。独立HTTPS文件服务仅提供合集，目录和文件origin按配置使用USB reverse或LAN。各款配方与版本清单统一生成
 APK安装/启动规则及服务输入；展示文案、审核状态和全部列表顺序在客户端维护。
 当前十一个下载入口和内置foot由管理员确认，QQ 3.2.34-53644与Firefox 157.0-1均为verified，P6.3-023/011完成。
 Firefox的内容沙箱/sealing保护降低、Chromium L0/GPU失败及沙箱禁用作为已知限制记录。

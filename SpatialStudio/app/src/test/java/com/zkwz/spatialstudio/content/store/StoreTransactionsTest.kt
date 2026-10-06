@@ -303,6 +303,15 @@ class StoreTransactionsTest {
         }
     }
 
+    @Test fun cancellationDuringBundlePreparationFailureDoesNotCreatePlan() = withHarness { h ->
+        val resumed = CompletableDeferred<Unit>()
+        h.ready = { resumed.await(); error("bundle cancelled") }
+        h.plan(); h.controller.preparationProgress("Downloading", 1024 * 1024, 4 * 1024 * 1024)
+        assertTrue(h.state.message.contains("1 / 4 MiB"))
+        h.controller.cancelOrDismiss(); resumed.complete(Unit)
+        assertEquals("Cancelled", h.state.phase); assertEquals(0, h.plans); assertEquals(0, h.commits)
+    }
+
     @Test fun installDownloadsAutomaticallyBeforeCommit() = withHarness { h ->
         var downloads = 0
         h.download = { assertEquals(0, h.commits); downloads++ }

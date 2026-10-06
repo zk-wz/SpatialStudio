@@ -64,6 +64,14 @@ internal class StoreTransactions(
         }
     }
 
+    fun preparationProgress(phase: String, bytes: Long, total: Long) {
+        state.update { current ->
+            if (current.phase != "Planning" || current.cancelRequested) current
+            else current.copy(message = if (phase == "Unpacking") "正在解包并校验安装包…"
+                else "正在下载安装包 · ${bytes / (1024 * 1024)} / ${total / (1024 * 1024)} MiB")
+        }
+    }
+
     fun plan(kind: StoreTxState.Kind, item: StoreItemSnapshot?, op: suspend () -> PkgResult<PkgPlan>) {
         val old = state.value
         if (old.inFlight) return
@@ -73,7 +81,8 @@ internal class StoreTransactions(
         launchWork {
             try {
                 if (!ready()) {
-                    change(initial.requestToken) { it.copy(phase = "Failed", error = "无法准备包服务", message = "无法准备包服务") }
+                    change(initial.requestToken) { if (it.cancelRequested) it.copy(phase = "Cancelled", error = null, message = "已取消")
+                        else it.copy(phase = "Failed", error = "无法准备包服务", message = "无法准备包服务") }
                     return@launchWork
                 }
                 if (state.value.cancelRequested) {
@@ -94,8 +103,16 @@ internal class StoreTransactions(
                     is PkgResult.Err -> fail(initial.requestToken, result)
                 }
             } catch (e: CancellationException) { throw e
-            } catch (_: Exception) {
-                change(initial.requestToken) { it.copy(phase = "Failed", error = "无法创建计划", message = "无法创建计划") }
+            } catch (error: Exception) {
+                com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+                    com.zkwz.spatialstudio.diagnostics.LogLevel.ERROR,
+                    com.zkwz.spatialstudio.diagnostics.Component.APP_SHELL,
+                    com.zkwz.spatialstudio.diagnostics.Events.PACKAGE_TRANSACTION_FAILURE,
+                    result = "error", fields = mapOf("stage" to "planning",
+                        "exception" to error.javaClass.simpleName,
+                        "location" to (error.stackTrace.firstOrNull()?.let { "${it.className}:${it.lineNumber}" } ?: "unknown")))
+                change(initial.requestToken) { if (it.cancelRequested) it.copy(phase = "Cancelled", error = null, message = "已取消")
+                    else it.copy(phase = "Failed", error = "无法创建计划", message = "无法创建计划") }
             }
         }
     }

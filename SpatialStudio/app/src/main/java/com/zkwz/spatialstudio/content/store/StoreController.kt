@@ -94,7 +94,7 @@ class StoreController(
                 val repository = checkNotNull(projectRepository)
                 withContext(Dispatchers.IO) {
                     val use = checkNotNull(rootfs.tryAcquireUse())
-                    use.use { repository.preparePackages(checkNotNull(rootfs.liveRootfsDir()), plan) { tx.value.cancelRequested } }
+                    use.use { repository.validatePreparedPlan(checkNotNull(rootfs.liveRootfsDir()), plan) { tx.value.cancelRequested } }
                 }
             }
         },
@@ -332,7 +332,7 @@ class StoreController(
             val profile = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }?.let { item ->
                 com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
             }
-            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, profile?.version) } ?: false }
+            use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, profile?.version, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
         }
         if (!prepared) return false
         return provisioner.ensureProjectRepository(repository.guestRepository,repository.repositoryKey,repository.fingerprint)

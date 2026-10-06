@@ -314,6 +314,7 @@ class GuestProvisioner(
             // native sidecar using its old in-memory repository while changing the source.
             if (source.isFile && source.readText() != url &&
                 supervisor.guests.value.any { it.argv == packageServiceCommand() }) return@withRootfsUse false
+            ProjectDownloadCaches.retire(rootfsBase, guestPath.substringAfter("/repos/").substringBefore('/'))
             val marker = File(dir, "appcenter-trust")
             if (!marker.isFile || marker.readText() != fingerprint) {
                 File(dir, "appcenter-publisher.asc").writeBytes(publicKey)

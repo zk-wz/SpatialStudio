@@ -54,6 +54,7 @@ object Events {
     const val SESSION_START = "session_start"
     const val GUEST_CMD_LAUNCH = "guest_cmd_launch"
     const val GUEST_CMD_EXIT = "guest_cmd_exit"
+    const val PACKAGE_TRANSACTION_FAILURE = "package_transaction_failure"
     const val PACKAGE_TRANSACTION_PROBE = "package_transaction_probe"
     const val PROOT_ACCELERATOR = "proot_accelerator"
     const val SUPERVISOR_RECOVERY = "supervisor_recovery"
