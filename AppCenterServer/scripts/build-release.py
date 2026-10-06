@@ -80,12 +80,47 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
     return list(current.values()), pinned
 
 
+def repository_additions(rows, picks, original=None):
+    """追加官方包配方中锁定的依赖；拒绝改写已签快照中的版本或字节。"""
+    current = {row[1]: row for row in rows}
+    pinned = {}
+    files = {row['filename']: row for row in (original or {}).get('files', [])}
+    for directory, app, lock, _ in picks:
+        if lock['mode'] != 'repository':
+            continue
+        for dependency in lock.get('dependencies', []):
+            name = dependency['name']
+            expected = [dependency['source'].split('/')[-2], name,
+                        dependency['version'], dependency['filename']]
+            if name in current:
+                if current[name][1:] != expected[1:]:
+                    raise ValueError('仓库附加依赖与冻结输入版本不同')
+                if original and any(files.get(dependency['filename'] + suffix, {}).get('sha256') != dependency[field]
+                                    for suffix, field in [('', 'sha256'), ('.sig', 'signatureSha256')]):
+                    raise ValueError('仓库附加依赖与已签字节不同')
+            if name in pinned and pinned[name][0] != dependency:
+                raise ValueError('仓库配方锁定了冲突依赖')
+            current[name] = expected
+            source = directory / 'workspace' / lock['version'] / 'dependencies' / dependency['filename']
+            pinned[name] = (dependency, source)
+    return list(current.values()), pinned
+
+
+def validate_dependency_metadata(dependency, identity, size):
+    """仓库依赖核对完整元信息；旧厂商锁保留其原有字段契约。"""
+    if (('architecture' in dependency and identity['arch'] != [dependency['architecture']])
+            or ('size' in dependency and size != dependency['size'])
+            or ('license' in dependency and identity.get('license', []) != dependency['license'])):
+        raise ValueError('配方依赖的架构、大小或许可不匹配')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', help='实际受支持基线的 pacman local tar')
     parser.add_argument('--signing-key', help='仓库内被忽略的目录签名私钥')
     parser.add_argument('--gnupg-home', help='仓库内被忽略的 OpenPGP 签名目录')
     parser.add_argument('--selection', default='AppCenterServer/apps/client-versions/1.0.0.json')
+    parser.add_argument('--release-id', help='构建指定发布ID，不提前切换本机服务与APK来源配置')
     parser.add_argument('--prepare-inputs', action='store_true', help='只制作上游完整升级输入快照，不要求应用制品或发布直链')
     parser.add_argument('--from-release', help='复用已验签的同版本完整升级快照，不重新求解上游')
     parser.add_argument('--update-binary', action='append', default=[], metavar='PACKAGE',
@@ -122,7 +157,11 @@ def main():
             raise ValueError('生成制品内容改变')
         artifacts[app['packageName']] = (receipt, path)
         locks[app['packageName']] = lock
-    cfg = config.data['appcenter']
+    cfg = dict(config.data['appcenter'])
+    if args.release_id:
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}', args.release_id) or '..' in args.release_id:
+            raise ValueError('发布ID不合法')
+        cfg['release_id'] = args.release_id
     base = ROOT / 'downloads/appcenter/snapshots'
     release_id = cfg['release_id'] + ('-inputs' if args.prepare_inputs else '')
     release = base / 'releases' / release_id
@@ -192,9 +231,23 @@ def main():
         targets += sorted({p['name'] for _, _, lock, _ in picks if lock['mode'] == 'binary' for p in lock['dependencies']})
         subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'] + targets, check=True)
         rows = [line.split('|') for line in (work / 'solution.txt').read_text().splitlines() if line.count('|') == 3]
-    rows, pinned = binary_additions(rows, picks, artifacts, original if args.from_release else None,
-                                    args.update_binary)
+    # 扩充构建输入时保留已签厂商主包；显式主包升级在最终发布处理。
+    preserve_binary = args.prepare_inputs and args.from_release
+    if preserve_binary:
+        if args.update_binary:
+            raise ValueError('冻结输入不升级厂商包；请在最终发布显式升级')
+        pinned = {}
+    else:
+        rows, pinned = binary_additions(rows, picks, artifacts, original if args.from_release else None,
+                                        args.update_binary)
+    rows, repository_pins = repository_additions(rows, picks, original if args.from_release else None)
+    for name, pair in repository_pins.items():
+        if name in pinned and pinned[name][0] != pair[0]:
+            raise ValueError('应用配方锁定了冲突依赖')
+        pinned[name] = pair
     for profile in selected:
+        if preserve_binary and locks[profile['packageName']]['mode'] == 'binary':
+            continue
         if not any(row[1:3] == [profile['packageName'], locks[profile['packageName']]['package']['version']] for row in rows):
             raise ValueError(f"固定候选版本漂移：{profile['packageName']} {profile['version']}；新版须重新审核")
     staging = base / 'staging' / release_id
@@ -206,16 +259,24 @@ def main():
         if source_repo and name not in artifacts and name not in pinned and not {filename, filename + '.sig'}.issubset(signed_names): raise ValueError('包不在已签名成员表')
         source = (source_repo if source_repo else ROOT / 'downloads/appcenter/input') / filename
         custom = artifacts.get(name)
+        if preserve_binary and locks.get(name, {}).get('mode') == 'binary':
+            custom = None
         if custom:
             receipt, source = custom
             filename, version = receipt['filename'], receipt['packageVersion']
         elif name in pinned:
             dependency, source = pinned[name]
             signature = Path(str(source) + '.sig')
+            from build_app import download, package_identity
+            source.parent.mkdir(parents=True, exist_ok=True)
+            download(dict(url=dependency['source'], sha256=dependency['sha256']), source)
+            download(dict(url=dependency['source'] + '.sig', sha256=dependency['signatureSha256']), signature)
             if digest(source) != dependency['sha256'] or digest(signature) != dependency['signatureSha256']:
-                raise ValueError('厂商配方的冻结依赖字节改变')
+                raise ValueError('配方的冻结依赖字节改变')
             from recipes import verify_package
             verify_package(source, signature, config)
+            identity = package_identity(source, dependency['name'], dependency['version'])
+            validate_dependency_metadata(dependency, identity, source.stat().st_size)
         if source.name != filename: raise ValueError('危险文件名')
         if not source.is_file():
             url = f'https://mirrors.nju.edu.cn/archlinuxarm/aarch64/{upstream}/{filename}'
@@ -298,8 +359,12 @@ def main():
     applications = [dict({field: p[field] for field in application_fields}, validationStatus='candidate') for p in selected]
     if args.prepare_inputs:
         for p in applications:
-            p['version'] = locks[p['packageName']]['package']['version']
+            p['version'] = next(row['version'] for row in packages if row['name'] == p['packageName'])
     catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=release_id, runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=applications, files=files, packages=packages)
+    if preserve_binary:
+        from recipes import snapshot_preserves_inputs
+        if not snapshot_preserves_inputs(original, catalog):
+            raise ValueError('扩充输入不能改变已有包版本、架构或包/签名字节')
     body = staging / 'catalog.json'
     body.write_bytes(json.dumps(catalog, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
     subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(staging/'catalog.sig'), str(body)], check=True)

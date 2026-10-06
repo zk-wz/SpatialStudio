@@ -1,6 +1,7 @@
 # 直链分发工具
 
 - build-release.py 从 apps/client-versions 的指定客户端版本与应用制品生成完整升级仓库、单应用完整依赖tar.gz与应用版本签名直链；--prepare-inputs 只生成上游冻结输入，--baseline 求解或 --from-release 复用完整验签快照。
+- repository版本锁的dependencies可扩充官方运行包，固定来源/hash/签名与实际包身份；--prepare-inputs与--from-release并用时保留已有厂商主包，最终发布单独处理显式厂商升级，不改变其它冻结输入。
 - 应用下载/源码补丁/编译由 apps/<应用>/build.sh 完成；本目录不维护应用名单或补丁。客户端注册表与发布元数据从同一选择列表生成。
 - 快照在 downloads/appcenter/snapshots，对外合集在独立 packages/<release>/，仅包含tar.gz；目录服务 data_dir 只含元数据。发布 ID 和包版本不可覆盖。
 - init-local-files.py 根据下载 origin 创建 SAN 证书，--renew 后须重建 Debug；service.py 管理 catalog/files/all，完整本地部署运行catalog/files，独立目录部署使用--role catalog。

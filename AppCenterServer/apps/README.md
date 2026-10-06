@@ -31,6 +31,15 @@ Arch现成包使用 `repository`，厂商ARM64 Deb使用 `binary` 重封装并�
 与主包、共享入口包共同生成APK固定安装目标，完整递归依赖、GPU运行包、APK基线升级包和签名DB一并进入同一tar.gz；本地解包后在同一签名事务中安装，卸载目标仍为主包。
 任意源码压缩包或AppImage不能直接冒充安装包；缺少标准封装的软件需要先补足封装和依赖求解。
 
+版本锁可用`installExtraPackages`固定该配方版本的附加安装目标，覆盖app.json中的默认目标并同步生成管理声明；目标须来自已声明供给。维护新版本的可选组件时，旧版本仍固定自己的安装目标，不能让新配方改变已上传合集的客户端契约。
+
+repository版本锁可用`dependencies`追加现有冻结输入缺少的官方运行包，逐项固定name、version、architecture、filename、HTTPS source、size、license和包/签名SHA-256；不能改写已有包的版本或字节。扩充输入与最终发布均核对原包身份及上游签名，完整依赖闭包由实际libalpm求解验证。
+
+厂商Deb不执行维护脚本。需要补齐命令入口时，版本锁的`build.commandEntries`声明
+`path`（`usr/bin/<命令>`）、包内可执行`target`及其`sha256`；无`arguments`时生成相对链接，
+声明默认选项时生成保留argv的包装入口。已有payload不能被覆盖，用户显式选项优先，
+`--`后的文件参数不参与选项识别。入口由pacman随主包安装、升级与卸载，变更须提升包修订。
+
 ## 客户端版本清单
 
 每个 `client-versions/<客户端版本>.json` 是一份独立输入，`clientVersion` 与文件名一致。

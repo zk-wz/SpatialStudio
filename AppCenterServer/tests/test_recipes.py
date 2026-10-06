@@ -17,6 +17,27 @@ spec.loader.exec_module(source_check)
 
 
 class RecipeTest(unittest.TestCase):
+    def test_repository_dependency_locks_reject_unsafe_or_ambiguous_inputs(self):
+        path = self.root / 'remmina/versions/1:1.4.43-3-rdp1.json'
+        original = json.loads(path.read_text())
+        invalid = [('name', '../freerdp'), ('filename', '../package.pkg.tar.xz'),
+                   ('source', 'http://example.org/package.pkg.tar.xz'),
+                   ('source', 'https://example.org/wrong.pkg.tar.xz'),
+                   ('architecture', 'x86_64'), ('sha256', '0'), ('signatureSha256', '0'),
+                   ('size', True), ('size', 0), ('license', []), ('license', [''])]
+        for field, value in invalid:
+            with self.subTest(field=field, value=value):
+                changed = copy.deepcopy(original)
+                changed['dependencies'][0][field] = value
+                write(path, changed)
+                with self.assertRaises(ValueError):
+                    recipe('remmina', '1:1.4.43-3-rdp1', self.root)
+        changed = copy.deepcopy(original)
+        changed['dependencies'].append(changed['dependencies'][0])
+        write(path, changed)
+        with self.assertRaisesRegex(ValueError, '附加依赖'):
+            recipe('remmina', '1:1.4.43-3-rdp1', self.root)
+
     def test_center_open_policy_preserves_file_launcher_and_binary_inputs(self):
         path = APPS / 'client-versions/1.0.4.json'
         registry, catalog = client_documents(path)

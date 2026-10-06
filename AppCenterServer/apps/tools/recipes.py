@@ -124,6 +124,24 @@ def recipe(name, version, apps_root=APPS):
                 raise ValueError('包hash未锁定')
         if lock['mode'] == 'repository' and pkg['version'] != lock['packageVersion']:
             raise ValueError('仓库包版本不一致')
+    if lock['mode'] == 'repository':
+        dependencies = lock.get('dependencies', [])
+        if not isinstance(dependencies, list) or len(dependencies) > 128:
+            raise ValueError('仓库附加依赖必须为有界列表')
+        names = {app['packageName']}
+        for package in dependencies:
+            identifier(package['name'], r'[a-z0-9][a-z0-9_+.-]*')
+            identifier(package['version'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+            if (package['name'] in names or package['architecture'] not in ('aarch64', 'any')
+                    or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]*\.pkg\.tar\.xz', package['filename'])
+                    or '..' in package['filename'] or not package['source'].startswith('https://')
+                    or not package['source'].endswith('/' + package['filename'])
+                    or type(package['size']) is not int or not 0 < package['size'] <= 1024 * 1024 * 1024
+                    or not isinstance(package['license'], list) or not package['license']
+                    or any(not isinstance(value, str) or not value for value in package['license'])
+                    or any(not re.fullmatch(r'[a-f0-9]{64}', package[f]) for f in ('sha256', 'signatureSha256'))):
+                raise ValueError('仓库附加依赖身份、来源或hash无效')
+            names.add(package['name'])
     for patch in lock['patches']:
         p = inside(patch['file'], directory)
         if not p.is_file() or digest(p) != patch['sha256']:
