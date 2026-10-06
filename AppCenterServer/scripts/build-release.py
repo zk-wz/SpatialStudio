@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从版本选择列表和生成制品构建testing完整升级快照与标准包签名直链，不安装软件。"""
+"""从版本选择列表和生成制品构建testing完整升级快照与单应用完整依赖合集签名直链，不安装软件。"""
 import argparse
 import hashlib
 import importlib.util
@@ -294,8 +294,11 @@ def main():
     publisher = module_from_spec(spec); spec.loader.exec_module(publisher)
     storage = config.path_value('appcenter_files.data_dir') / cfg['release_id']
     metadata = config.path_value('appcenter.data_dir') / 'releases' / cfg['release_id']
+    from build_bundle import build as build_bundle, baseline_names
+    baseline = baseline_names()
+    bundles = [build_bundle(d, a, l, release, catalog, config, baseline) for d, a, l, _ in picks]
     result = publisher.publish(catalog, release / 'repo', key, metadata, storage,
-                               config.get('appcenter_files.device_base_url') + '/files/' + storage.name)
+                               config.get('appcenter_files.device_base_url') + '/files/' + storage.name, bundles=bundles)
     print(json.dumps(dict(releaseId=cfg['release_id'], packages=len(packages), packageFiles=len(result['files']),
                           catalogSha256=digest(metadata/'catalog.json')), indent=2))
 

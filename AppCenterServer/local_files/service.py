@@ -22,7 +22,7 @@ def file_table(folder):
         for path in release.iterdir():
             if path.is_symlink(): raise ValueError('本地安装包不得为符号链接')
             if not path.is_file() or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', path.name) or '..' in path.name: continue
-            if not path.name.endswith(('.pkg.tar.xz', '.pkg.tar.xz.sig', '.pkg.tar.zst', '.pkg.tar.zst.sig')) and path.name not in ('spatial.db', 'spatial.db.sig'): continue
+            if not path.name.endswith('.tar.gz'): continue
             with path.open('rb') as stream: sha = hashlib.file_digest(stream, 'sha256').hexdigest()
             files['/files/' + release.name + '/' + quote(path.name, safe='')] = (path, sha)
     if not files: raise ValueError('本地安装包文件夹为空')

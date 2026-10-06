@@ -38,20 +38,26 @@ def load_release(folder, public_key):
             out[key] = value
         return out
     catalog = json.loads(body.read_bytes(), object_pairs_hook=pairs)
-    if catalog['schemaVersion'] != 3 or catalog['channel'] != 'testing' or catalog['releaseId'] != folder.name or 'artifact' in catalog:
+    if catalog['schemaVersion'] != 4 or catalog['channel'] != 'testing' or catalog['releaseId'] != folder.name or 'artifact' in catalog:
         raise ValueError('发布不兼容')
+    expected = {'schemaVersion', 'channel', 'sequence', 'generatedAt', 'expiresAt', 'releaseId', 'runtimeId',
+                'architecture', 'minimumApkVersion', 'rootfsAssetSha256', 'overlayAssetSha256', 'apps', 'files',
+                'repositorySha256', 'repositorySignatureSha256'}
+    if set(catalog) != expected: raise ValueError('目录包含未知字段')
     names = set()
-    if not 2 <= len(catalog['files']) <= 2048: raise ValueError('包文件元信息超限')
+    if not 1 <= len(catalog['files']) <= 32: raise ValueError('包文件元信息超限')
     for entry in catalog['files']:
+        if set(entry) != {'packageName', 'version', 'filename', 'size', 'sha256', 'url'}: raise ValueError('合集字段不匹配')
         name = entry['filename']
-        if not NAME.fullmatch(name) or '..' in name or name in names: raise ValueError('文件名不安全/重复')
+        if not NAME.fullmatch(name) or '..' in name or name in names or not name.endswith('.tar.gz'): raise ValueError('文件名不安全/重复')
         names.add(name)
         url = urlsplit(entry['url'])
         if url.scheme != 'https' or not url.hostname or url.username or url.password or url.fragment or len(entry['url']) > 4096:
             raise ValueError('包直链必须为HTTPS，不能携带账号或fragment')
-        if type(entry['size']) is not int or not 1 <= entry['size'] <= 1024**3 or not re.fullmatch(r'[a-f0-9]{64}', entry['sha256']):
+        if type(entry['size']) is not int or not 1 <= entry['size'] <= 4 * 1024**3 or not re.fullmatch(r'[a-f0-9]{64}', entry['sha256']):
             raise ValueError('包文件元信息无效')
-    if not names.issuperset({'spatial.db', 'spatial.db.sig'}): raise ValueError('缺仓库 DB 声明')
+    for field in ('repositorySha256', 'repositorySignatureSha256'):
+        if not re.fullmatch(r'[a-f0-9]{64}', catalog[field]): raise ValueError('合集数据库hash无效')
     # 不访问任何安装包路径，也不通过 HTTP 代理直链。
     files = {}
     for route, path in [('catalog',body), ('catalog.sig',signature)]:
@@ -59,23 +65,23 @@ def load_release(folder, public_key):
         files[f"/v1/releases/{catalog['releaseId']}/{route}"] = value
         files[f'/v1/testing/{route}'] = value
     body_hash = digest(body)
-    if not 1 <= len(catalog['apps']) <= 32 or not 1 <= len(catalog['packages']) <= 1023:
-        raise ValueError('应用或包集合超限')
-    package_rows = {p['name']: p for p in catalog['packages']}
-    if len(package_rows) != len(catalog['packages']): raise ValueError('包身份重复')
-    member_rows = {p['filename']: p for p in catalog['files']}
+    if not 1 <= len(catalog['apps']) <= 32: raise ValueError('应用集合超限')
+    member_rows = {p['packageName']: p for p in catalog['files']}
+    if len(member_rows) != len(catalog['files']) or set(member_rows) != {a['packageName'] for a in catalog['apps']}:
+        raise ValueError('合集与应用集合不一致')
     identities = set()
     for app in catalog['apps']:
+        if set(app) != {'appId', 'desktopId', 'packageName', 'version', 'launchProfileId', 'validationStatus'} or app['validationStatus'] != 'candidate': raise ValueError('应用字段不匹配')
         app_id, version = app['appId'], app['version']
         if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', app_id) or not NAME.fullmatch(version) or '..' in version or app_id in identities:
             raise ValueError('应用身份/版本非法或重复')
         identities.add(app_id)
         location = folder / 'applications' / app_id / version
         response = verify_install(location, pem)
-        if response != dict(schemaVersion=3, releaseId=folder.name, catalogSha256=body_hash,
-                            appId=app_id, version=version, **member_rows[package_rows[app['packageName']]['filename']]):
+        if response != dict(schemaVersion=4, releaseId=folder.name, catalogSha256=body_hash,
+                            appId=app_id, **member_rows[app['packageName']]):
             raise ValueError('应用版本直链与目录不一致')
-        if package_rows[app['packageName']]['version'] != version: raise ValueError('应用包版本不一致')
+        if member_rows[app['packageName']]['version'] != version: raise ValueError('应用包版本不一致')
         route = '/v1/releases/' + folder.name + '/applications/' + quote(app_id, safe='') + '/' + quote(version, safe='') + '/install'
         files[route] = (location / 'install.json', digest(location / 'install.json'))
         files[route + '.sig'] = (location / 'install.sig', digest(location / 'install.sig'))

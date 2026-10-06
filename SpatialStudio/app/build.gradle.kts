@@ -508,16 +508,22 @@ configurations.all {
     }
 }
 
-// Local source and public trust are generated solely for explicitly configured Debug builds.
-val generateAppCenterDebugAssets by tasks.registering(Exec::class) {
+// Generated sources are registered with their producer so resource snapshots cannot race writes.
+abstract class GenerateAppCenterDebugAssetsTask : Exec() {
+    @get:org.gradle.api.tasks.OutputDirectory
+    abstract val resourceDirectory: org.gradle.api.file.DirectoryProperty
+    @get:org.gradle.api.tasks.OutputDirectory
+    abstract val assetDirectory: org.gradle.api.file.DirectoryProperty
+}
+
+val generateAppCenterDebugAssets by tasks.registering(GenerateAppCenterDebugAssetsTask::class) {
     dependsOn("fetchRootfs", "fetchGuestBase")
+    resourceDirectory.set(layout.buildDirectory.dir("generated/appcenter-res"))
+    assetDirectory.set(layout.buildDirectory.dir("generated/appcenter-assets"))
     commandLine("python3", rootProject.file("../AppCenterServer/scripts/generate-debug-assets.py"))
     outputs.upToDateWhen { false }
 }
-android.sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/appcenter-assets"))
-android.sourceSets["debug"].res.srcDir(layout.buildDirectory.dir("generated/appcenter-res"))
-tasks.configureEach {
-    if (name in setOf("mapDebugSourceSetPaths", "mergeDebugAssets", "mergeDebugResources")) {
-        dependsOn(generateAppCenterDebugAssets)
-    }
+androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
+    variant.sources.res?.addGeneratedSourceDirectory(generateAppCenterDebugAssets) { it.resourceDirectory }
+    variant.sources.assets?.addGeneratedSourceDirectory(generateAppCenterDebugAssets) { it.assetDirectory }
 }

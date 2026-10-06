@@ -202,7 +202,9 @@ def main():
                     digest(p) != cached['sha256'] or digest(Path(str(p) + '.sig')) != cached['signatureSha256']):
                 raise ValueError('已生成制品改变，不复用或覆盖')
             verify_package(p, Path(str(p) + '.sig'), config, project=lock['mode'] in ('source', 'binary'))
-            print('已校验并复用不可变应用制品')
+            from build_bundle import build_recipe as build_bundle
+            bundle = build_bundle(directory, app, lock, snapshot, catalog, config)
+            print(json.dumps(bundle, ensure_ascii=False))
             return
     if lock['mode'] != 'binary':
         basis = snapshot / 'repo' / row['filename']
@@ -239,7 +241,9 @@ def main():
         versionSha256=digest(directory / 'versions' / (args.version + '.json')),
         sourceSnapshotSha256=digest(snapshot / 'catalog.json'), validationStatus='candidate')
     write(work / 'artifact.json', artifact)
-    print(json.dumps(artifact, ensure_ascii=False))
+    from build_bundle import build_recipe as build_bundle
+    bundle = build_bundle(directory, app, lock, snapshot, catalog, config)
+    print(json.dumps(bundle, ensure_ascii=False))
 
 
 if __name__ == '__main__':

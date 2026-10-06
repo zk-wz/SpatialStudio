@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""签署应用版本直链与依赖元信息，逐文件发布标准安装包；不上传或代理包。"""
+"""签署应用版本直链与依赖元信息，发布单应用完整依赖压缩包；不上传或代理包。"""
 import argparse
 import copy
 import hashlib
@@ -45,52 +45,60 @@ def sign(body, folder, key, stem):
     return target
 
 
-def publish(catalog, repo, key, release, storage, base_url, links=None):
-    """目录只保存签名JSON；开发存储逐文件保留包、分离签名和DB。"""
+def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=None):
+    """签署单应用合集链接；文件宿主只保存tar.gz，不公开内部包或数据库。"""
     safe_url(base_url)
     if key.stat().st_mode & 0o077: raise ValueError('签名私钥必须为0600')
     if release.exists() or storage.exists(): raise ValueError('不可变目录或制品已存在，必须使用新release ID')
-    draft = copy.deepcopy(catalog)
-    draft.pop('artifact', None)
-    names = set()
-    for entry in draft['files']:
-        name = entry['filename']
-        if not NAME.fullmatch(name) or '..' in name or name in names: raise ValueError('包文件名非法/重复')
-        names.add(name)
-        source = repo / name
-        if source.is_symlink() or not source.is_file() or source.stat().st_size != entry['size'] or digest(source) != entry['sha256']:
-            raise ValueError('已签来源的文件发生变化')
-        entry['url'] = safe_url(links[name] if links is not None else base_url.rstrip('/') + '/' + quote(name, safe=''))
-    if links is not None and set(links) != names: raise ValueError('直链文件映射不完整或含未知成员')
+    if not bundles: raise ValueError('必须提供各应用完整依赖合集')
+    draft = {k: copy.deepcopy(v) for k, v in catalog.items() if k not in ('files', 'packages', 'artifact')}
+    draft['files'] = []
+    sources = {}
+    by_package = {}
+    db = {f['filename']: f for f in catalog['files']}
+    draft['repositorySha256'] = db['spatial.db']['sha256']
+    draft['repositorySignatureSha256'] = db['spatial.db.sig']['sha256']
+    for receipt in bundles:
+        name = receipt['filename']
+        if not NAME.fullmatch(name) or '..' in name or not name.endswith('.tar.gz') or name in sources:
+            raise ValueError('合集文件名非法/重复')
+        source = ROOT / receipt['path']
+        if not source.resolve().is_relative_to(ROOT) or source.is_symlink() or not source.is_file() or source.stat().st_size != receipt['size'] or digest(source) != receipt['sha256']:
+            raise ValueError('合集内容发生变化')
+        if any(receipt[k] != draft[k] for k in ('repositorySha256', 'repositorySignatureSha256')):
+            raise ValueError('合集仓库数据库不一致')
+        identity = receipt['packageName']
+        if identity in by_package: raise ValueError('应用合集身份重复')
+        by_package[identity] = receipt
+        sources[name] = source
+        draft['files'].append(dict(packageName=identity, version=receipt['version'], filename=name,
+                                   size=receipt['size'], sha256=receipt['sha256'],
+                                   url=safe_url(links[name] if links is not None else base_url.rstrip('/') + '/' + quote(name, safe=''))))
+    if links is not None and set(links) != set(sources): raise ValueError('直链映射不完整或含未知合集')
     now = int(time.time())
-    draft.update(schemaVersion=3, releaseId=release.name, sequence=max(now, catalog['sequence'] + 1),
+    draft.update(schemaVersion=4, releaseId=release.name, sequence=max(now, catalog['sequence'] + 1),
                  generatedAt=now, expiresAt=now + 30 * 86400)
     if not 1 <= len(draft['apps']) <= 32: raise ValueError('应用集合超限')
-    if len({p['name'] for p in draft['packages']}) != len(draft['packages']): raise ValueError('包身份重复')
+    if {a['packageName'] for a in draft['apps']} != set(by_package): raise ValueError('合集与应用集合不匹配')
     for app in draft['apps']: app.pop('name', None)
     metadata_part = release.parent / ('.' + release.name + '.staging')
     storage_part = storage.parent / ('.' + storage.name + '.staging')
     if metadata_part.exists() or storage_part.exists(): raise ValueError('发现未完成发布，先核查')
     try:
         storage_part.mkdir(parents=True)
-        for name in names:
-            shutil.copyfile(repo / name, storage_part / name)
+        for name, source in sources.items(): shutil.copyfile(source, storage_part / name)
         catalog_path = sign(draft, metadata_part, key, 'catalog')
         catalog_hash = digest(catalog_path)
-        packages = {p['name']: p for p in draft['packages']}
-        files = {p['filename']: p for p in draft['files']}
         identities = set()
         for app in draft['apps']:
             app_id, version = app['appId'], app['version']
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,127}', app_id) or not NAME.fullmatch(version) or '..' in version or app_id in identities:
                 raise ValueError('应用身份/版本非法或重复')
             identities.add(app_id)
-            package = packages[app['packageName']]
-            if package['version'] != version: raise ValueError('应用与包版本不一致')
-            row = files[package['filename']]
-            if not row['filename'].endswith(('.pkg.tar.xz', '.pkg.tar.zst')): raise ValueError('必须提供标准pacman安装包')
-            response = dict(schemaVersion=3, releaseId=release.name, catalogSha256=catalog_hash,
-                            appId=app_id, version=version, **row)
+            if by_package[app['packageName']]['version'] != version: raise ValueError('应用与合集版本不一致')
+            row = next(f for f in draft['files'] if f['packageName'] == app['packageName'])
+            response = dict(schemaVersion=4, releaseId=release.name, catalogSha256=catalog_hash,
+                            appId=app_id, **row)
             sign(response, metadata_part / 'applications' / app_id / version, key, 'install')
         storage_part.rename(storage)
         metadata_part.rename(release)
@@ -103,9 +111,10 @@ def publish(catalog, repo, key, release, storage, base_url, links=None):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--selection', required=True, help='匹配客户端版本清单')
     p.add_argument('--from-release', required=True, help='仓库内的已验签冻结快照')
     p.add_argument('--signing-key', required=True)
-    p.add_argument('--links', help='仓库内逐文件GitCode HTTPS直链JSON；不自动上传')
+    p.add_argument('--links', help='仓库内逐合集GitCode HTTPS直链JSON；不自动上传')
     args = p.parse_args()
     cfg = load_config()
     source, key = [(ROOT / path).resolve() for path in (args.from_release, args.signing_key)]
@@ -118,8 +127,13 @@ def main():
     catalog = verify_signed_source(source, cfg.path_value('appcenter.catalog_public_key'))
     release = cfg.path_value('appcenter.data_dir') / 'releases' / cfg.get('appcenter.release_id')
     storage = cfg.path_value('appcenter_files.data_dir') / release.name
+    sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
+    from recipes import selection
+    from build_bundle import build, baseline_names
+    baseline = baseline_names()
+    bundles = [build(d, a, l, source, catalog, cfg, baseline) for d, a, l, _ in selection(ROOT / args.selection)[1]]
     result = publish(catalog, source / 'repo', key, release, storage,
-                     cfg.get('appcenter_files.device_base_url') + '/files/' + release.name, links)
+                     cfg.get('appcenter_files.device_base_url') + '/files/' + release.name, links, bundles)
     print(json.dumps(dict(releaseId=release.name, packageFiles=len(result['files']), applications=len(result['apps']),
                           metadataBytes=(release / 'catalog.json').stat().st_size)))
 

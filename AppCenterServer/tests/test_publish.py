@@ -18,41 +18,44 @@ class PublishTest(unittest.TestCase):
         subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(self.key)],check=True,capture_output=True)
         self.release=self.work/'catalog/releases/test-links';self.storage=self.work/'packages/test-links'
         self.files=[]
+        self.bundle='imv-1-1-test-aarch64.tar.gz'
+        (self.repo/self.bundle).write_bytes(b'complete-bundle')
         for name in ['spatial.db','spatial.db.sig','imv-1-1-aarch64.pkg.tar.xz','imv-1-1-aarch64.pkg.tar.xz.sig']:
             data=b'signed-test-data';(self.repo/name).write_bytes(data)
             self.files.append(dict(filename=name,size=len(data),sha256=hashlib.sha256(data).hexdigest()))
         self.catalog=dict(schemaVersion=1,channel='testing',releaseId='input',sequence=1,files=self.files,
             apps=[dict(appId='imv',version='1-1',packageName='imv')],
             packages=[dict(name='imv',version='1-1',filename='imv-1-1-aarch64.pkg.tar.xz')])
+        self.bundles=[dict(packageName='imv',version='1-1',filename=self.bundle,path=str((self.repo/self.bundle).relative_to(ROOT)),size=15,sha256=hashlib.sha256(b'complete-bundle').hexdigest(),repositorySha256=self.files[0]['sha256'],repositorySignatureSha256=self.files[1]['sha256'])]
     def tearDown(self):self.temp.cleanup()
     def run_publish(self, url='https://gitcode.example/releases/test-links', links=None):
-        return publish.publish(self.catalog,self.repo,self.key,self.release,self.storage,url,links)
+        return publish.publish(self.catalog,self.repo,self.key,self.release,self.storage,url,links,self.bundles)
     def test_standard_packages_and_metadata_are_separate_and_immutable(self):
         result=self.run_publish()
-        self.assertEqual(result['schemaVersion'],3)
+        self.assertEqual(result['schemaVersion'],4)
         self.assertNotIn('artifact',result)
-        self.assertEqual(set(p.name for p in self.storage.iterdir()),{f['filename'] for f in self.files})
+        self.assertEqual(set(p.name for p in self.storage.iterdir()),{self.bundle})
         self.assertFalse(any(p.suffix=='.zip' for p in self.storage.iterdir()))
         for row in result['files']:
             self.assertEqual(row['sha256'],publish.digest(self.storage/row['filename']))
             self.assertTrue(row['url'].endswith(row['filename']))
         response=json.loads((self.release/'applications/imv/1-1/install.json').read_text())
         self.assertEqual((response['appId'],response['version']),('imv','1-1'))
-        self.assertEqual(response['filename'],'imv-1-1-aarch64.pkg.tar.xz')
+        self.assertEqual(response['filename'],self.bundle)
         self.assertEqual(response['catalogSha256'],publish.digest(self.release/'catalog.json'))
         self.assertFalse(any(p.suffix not in ('.json','.sig') for p in self.release.rglob('*') if p.is_file()))
         with self.assertRaises(ValueError):self.run_publish()
     def test_changed_signed_source_does_not_publish(self):
-        (self.repo/'spatial.db').write_bytes(b'changed')
+        (self.repo/self.bundle).write_bytes(b'changed')
         with self.assertRaises(ValueError):self.run_publish()
         self.assertFalse(self.release.exists());self.assertFalse(self.storage.exists())
     def test_source_symlink_and_insecure_link_rejected(self):
         for url in ['http://host/x','file:///x','https://user:pass@host/x']:
             with self.assertRaises(ValueError):self.run_publish(url)
-        (self.repo/'spatial.db').unlink();(self.repo/'spatial.db').symlink_to(self.key)
+        (self.repo/self.bundle).unlink();(self.repo/self.bundle).symlink_to(self.key)
         with self.assertRaises(ValueError):self.run_publish()
     def test_external_links_require_every_file_and_preserve_exact_urls(self):
-        links={r['filename']:'https://gitcode.example/attachments/'+str(i) for i,r in enumerate(self.files)}
+        links={r['filename']:'https://gitcode.example/attachments/'+str(i) for i,r in enumerate(self.bundles)}
         with self.assertRaises((ValueError,KeyError)):self.run_publish(links={})
         result=self.run_publish(links=links)
         self.assertEqual({r['filename']:r['url'] for r in result['files']},links)
