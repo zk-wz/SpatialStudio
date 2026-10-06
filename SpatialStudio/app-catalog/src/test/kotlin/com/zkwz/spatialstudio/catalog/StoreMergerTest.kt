@@ -16,6 +16,30 @@ class StoreMergerTest {
 
     private val generation = CatalogGeneration.EMPTY.copy(locale = "zh_CN")
 
+    @Test fun `local categories and names never grant supply membership`() {
+        val local = listOf(
+            launcher("vim", "vim.desktop", "Vim").copy(packageName = "vim", terminal = true, categories = listOf("Development")),
+            launcher("custom", "custom.desktop", "Firefox").copy(packageName = "custom", categories = listOf("Office")),
+        )
+        val snapshot = StoreMerger.merge(emptyList(), emptySet(), local, emptyList(), "zh_CN", generation)
+        assertTrue(snapshot.installed.all { it.source == StoreSource.LOCAL && it.storeCategory == StoreCategory.OTHER })
+        assertTrue(StoreLibrary.filter(snapshot, "", StoreCategory.ALL).isEmpty())
+        assertEquals(2, StoreLibrary.filter(snapshot, "", StoreCategory.OTHER).size)
+    }
+
+    @Test fun `exact supplied identity remains official offline but same package extras and foreign owners do not`() {
+        val supplied = launcher("editor", "editor.desktop", "Editor").copy(packageName = "editor", categories = listOf("Office"), validation = ValidationStatus.VERIFIED)
+        val extra = supplied.copy(desktopId = "editor-helper.desktop", validation = ValidationStatus.UNVERIFIED)
+        val foreign = supplied.copy(packageName = "foreign", validation = ValidationStatus.UNVERIFIED)
+        val offline = StoreMerger.merge(emptyList(), emptySet(), listOf(supplied, extra), listOf(supplied), "en_US", generation, catalogAvailable = false)
+        assertEquals(listOf("editor.desktop"), StoreLibrary.filter(offline, "", StoreCategory.ALL).map { it.desktopId })
+        assertEquals(listOf("editor-helper.desktop"), StoreLibrary.filter(offline, "", StoreCategory.OTHER).map { it.desktopId })
+        val unrelated = StoreMerger.merge(emptyList(), emptySet(), listOf(foreign), listOf(supplied), "en_US", generation).installed.single()
+        assertEquals(StoreSource.LOCAL, unrelated.source)
+        assertEquals(StoreCategory.OTHER, unrelated.storeCategory)
+        assertEquals(ValidationStatus.UNVERIFIED, unrelated.validation)
+    }
+
     @Test fun `center open policy preserves install verification and exact file launcher`() {
         val component = parseFixture().single { it.componentId == "org.xfce.mousepad" }
         val entry = launcher("org.xfce.mousepad", "org.xfce.mousepad.desktop", "Mousepad").copy(packageName = "mousepad")
@@ -67,13 +91,13 @@ class StoreMergerTest {
         val unknown = qq.copy(desktopId = "unknown.desktop", packageName = "unknown")
         val local = StoreMerger.merge(emptyList(), emptySet(), listOf(unknown), listOf(curated),
             "zh_CN", generation).installed.single()
-        assertEquals(StoreCategory.TOOLS, local.storeCategory)
+        assertEquals(StoreCategory.OTHER, local.storeCategory)
     }
 
-    @Test fun `local copy supplies summary version and optional usage even offline`() {
+    @Test fun `provided copy supplies summary version and optional usage even offline`() {
         val imv = launcher("imv", "imv.desktop", "imv").copy(packageName = "imv")
         val copy = StorePresentation("imv.desktop", "imv", "5.0.1-3", "轻量级图片查看器", "  第一行\n第二行  ", "  管理员的详细简介  ")
-        val snap = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), emptyList(), "zh_CN", generation,
+        val snap = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), listOf(imv), "zh_CN", generation,
             catalogAvailable = false, presentations = listOf(copy), installedVersions = mapOf("imv" to "5.0.1-4"))
         val card = snap.installed.single()
         assertEquals("轻量级图片查看器", card.summary)
@@ -82,7 +106,7 @@ class StoreMergerTest {
         assertEquals("第一行\n第二行", card.usageInstructions)
         assertEquals(StoreAction.OPEN, card.action)
         assertEquals(ValidationStatus.UNVERIFIED, card.validation)
-        val empty = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), emptyList(), "zh_CN", generation,
+        val empty = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), listOf(imv), "zh_CN", generation,
             presentations = listOf(copy.copy(usageInstructions = " \n "))).installed.single()
         assertEquals("", empty.usageInstructions)
     }
@@ -242,7 +266,7 @@ class StoreMergerTest {
     }
 
     @Test
-    fun `curated matches packageName then launchable not component id`() {
+    fun `curated requires both package and exact launchable identity`() {
         val components = parseFixture()
         val arm = loadArmNames()
         val curated = listOf(
@@ -305,7 +329,7 @@ class StoreMergerTest {
     fun `discover open uses installed alternative rather than missing first desktop`() {
         val component = parseFixture().first { it.componentId == "org.xfce.mousepad" }
             .copy(launchableDesktopIds = linkedSetOf("missing.desktop", "second.desktop"))
-        val entry = launcher("shared", "second.desktop", "Second")
+        val entry = launcher("shared", "second.desktop", "Second").copy(packageName = "mousepad")
         val store = StoreMerger.merge(listOf(component), loadArmNames(), listOf(entry),
             emptyList(), "zh_CN", generation)
         val card = store.discover.single()

@@ -20,10 +20,7 @@ build.sh和忽略workspace的.gitignore。一个包可提供多个入口，APK�
 每款下载、源码、sysroot、编译和产物进入自身workspace，Gradle只生成客户端资源。
 
 身份、许可、AArch64/any架构、包事务目标和图标须明确；可启动应用另声明backend、
-结构化argv和desktop规则。Vim、GCC、SSH、Make等终端工具归开发，以仅包管理条目
-生成安装/卸载能力，不生成打开能力或伪desktop/launch profile；安装状态读取实际包。
-预装工具也可管理，卸载仍受真实依赖和系统保护约束。现有schema不能表达时先登记扩展任务，
-不得用GUI配方字段伪装成已支持；接入边界见应用部署skill。
+结构化argv和desktop规则。Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 下载清单最多32入口；套件逐入口计数，包按包名合并。容量扩展使用独立任务。
 新应用初始unverified；指定版本与有效适配经管理员确认后才由客户端清单赋予verified。
 升级安装包或实质改变启动适配、相关runtime/依赖时重新确认受影响范围，展示文案不影响审核。
@@ -63,12 +60,11 @@ artifact及目录中的candidate字段属于当前供给协议；应用审核由
 
 ## 展示与应用专属说明
 
-可启动项display按desktopId提供summary、description、descriptionSources和usageInstructions，内置应用同样维护；仅包管理项的文案按其稳定管理身份关联，不赋予启动能力。
+供给应用的display按desktopId提供summary、description、descriptionSources和usageInstructions，平台内置应用同样维护；未知本地入口保持实际desktop文案。
 summary为简短功能；description根据上游资料归纳用途和主要能力，约60～140字，来源不进入客户端。
 详情顺序为简介、非空说明、含版本的信息和卸载；说明留空时不显示章节，保留管理员手写文案。
-无独立配方的本机入口可在entryPolicy.visibleEntries中填写display，只赋予展示数据。
-分类顺序为全部/办公/图像/影音/工具/社交/开发，终端归开发，即时通讯归社交。
-每个供给、内置及本机入口必须至少归属一个具体分类，全部不计入归属；未识别入口归工具。
+entryPolicy.visibleEntries只引用平台内置配方的展示入口，不能为本地外部应用提供官方展示规则。
+分类顺序为全部/办公/图像/影音/工具/社交/开发/其他应用。“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 核对发现和已安装列表的分类一致性，不允许应用只出现在全部。
 
 有源码补丁、专属启动/环境、特殊事务或套件约束才创建应用AGENTS.md，简写当前适配目的与边界，

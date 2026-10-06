@@ -124,7 +124,7 @@ class CatalogStoreTest {
         File(desc.parentFile, "files").writeText("%FILES%\nusr/share/applications/example.desktop\n")
         val home = tmp.newFolder("center-policy-home")
         val store = CatalogStore({ root }, { home }, { File(tmp.root, "center-policy-user.json") },
-            curatedJson = { """{"apps":[],"storeOpenPolicies":[{"desktopId":"example.desktop","packageName":"example","openFromCenter":false}]}""" })
+            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/example"]}],"storeOpenPolicies":[{"desktopId":"example.desktop","packageName":"example","openFromCenter":false}]}""" })
         val catalog = store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "example.desktop" }
         assertFalse(card.openFromCenter)
@@ -147,6 +147,24 @@ class CatalogStoreTest {
         assertEquals(BackBehavior.HISTORY_ALT_LEFT, store.backBehaviorForAppId("thunar"))
         assertEquals(BackBehavior.HISTORY_BROWSER_BACK, store.backBehaviorForAppId("chromium"))
         assertEquals(BackBehavior.PICO_SYSTEM, store.backBehaviorForAppId("unlisted-app"))
+    }
+
+    @Test fun `APK entry cannot overwrite a desktop owned by another package`() {
+        val root = tmp.newFolder("foreign-owner-root")
+        val apps = File(root, "usr/share/applications").apply { mkdirs() }
+        File(apps, "example.desktop").writeText("[Desktop Entry]\nType=Application\nName=User editor\nExec=/usr/bin/local-editor\nCategories=Office;\n")
+        val local = File(root, "var/lib/pacman/local/local-editor-1.0-1").apply { mkdirs() }
+        File(local, "desc").writeText("%NAME%\nlocal-editor\n\n%VERSION%\n1.0-1\n")
+        File(local, "files").writeText("%FILES%\nusr/share/applications/example.desktop\n")
+        val home = tmp.newFolder("foreign-owner-home")
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
+            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Official editor","execOverride":["/usr/bin/example"]}]}""" })
+        val snapshot = store.refresh()
+        val card = store.store.value.installed.single { it.desktopId == "example.desktop" }
+        assertEquals("User editor", card.name)
+        assertEquals(StoreSource.LOCAL, card.source)
+        assertEquals(StoreCategory.OTHER, card.storeCategory)
+        assertEquals(listOf("/usr/bin/local-editor"), snapshot.installed.single { it.desktopId == card.desktopId }.argv)
     }
 
     @Test

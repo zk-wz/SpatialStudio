@@ -227,18 +227,15 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
                 packageName=app['packageName'], version=lock['packageVersion']))
     for visible in body['entryPolicy']['visibleEntries']:
         directory = apps_root / visible['packageName']
-        if (directory / 'app.json').is_file() and read(directory / 'app.json')['builtin']:
-            _, app, lock = recipe(visible['packageName'], visible['version'], apps_root)
-            display = next(d for d in app['display'] if d['desktopId'] == visible['desktopId'])
-            presentations.append(dict(desktopId=display['desktopId'], summary=display['summary'],
-                description=display['description'], usageInstructions=display['usageInstructions'],
-                packageName=app['packageName'], version=lock['packageVersion']))
-        elif 'display' in visible:
-            display = visible['display']
-            validate_display(display)
-            presentations.append(dict(desktopId=visible['desktopId'], summary=display['summary'],
-                description=display['description'], usageInstructions=display['usageInstructions'],
-                packageName=visible['packageName'], version=visible['version']))
+        if not (directory / 'app.json').is_file() or not read(directory / 'app.json')['builtin']:
+            raise ValueError('额外展示入口必须来自平台内置配方；本地应用由客户端发现并归其他应用')
+        _, app, lock = recipe(visible['packageName'], visible['version'], apps_root)
+        if visible['desktopId'] not in {row['desktopId'] for row in app['display']}:
+            raise ValueError('额外展示入口不属于平台内置配方')
+        display = next(d for d in app['display'] if d['desktopId'] == visible['desktopId'])
+        presentations.append(dict(desktopId=display['desktopId'], summary=display['summary'],
+            description=display['description'], usageInstructions=display['usageInstructions'],
+            packageName=app['packageName'], version=lock['packageVersion']))
     order = body.get('recommendationOrder', [])
     if not isinstance(order, list) or len(order) > 64 or any(not isinstance(d, str) for d in order) or len(order) != len(set(order)):
         raise ValueError('推荐顺序必须是无重复的desktopId列表')

@@ -90,7 +90,7 @@ def audit_desktops(registry, packages, resource_dir=None):
                 elif fields.get('Type') != 'Application' or any(fields.get(k, '').lower() == 'true' for k in ('Hidden', 'NoDisplay')):
                     role, reason = 'upstream-hidden', '上游已声明隐藏或非应用'
                 else:
-                    raise ValueError('未审查的可见桌面入口: ' + desktop_id + ' (' + package.name + ')')
+                    role, reason = 'local-application', '未被官方供给收录；客户端归其他应用'
                 result.append(dict(desktopId=desktop_id, package=package.name, path=path, target=target,
                                    role=role, reason=reason, icon=fields.get('Icon', '')))
     return result

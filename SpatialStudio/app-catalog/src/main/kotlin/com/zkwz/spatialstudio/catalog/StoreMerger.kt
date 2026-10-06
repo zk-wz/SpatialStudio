@@ -4,7 +4,7 @@ package com.zkwz.spatialstudio.catalog
  * Merges AppStream components with ARM package names, installed launchers and
  * curated compatibility evidence into discover/installed store snapshots.
  *
- * Curated association is exact: packageName first, then launchable desktop-id.
+ * Curated association requires both packageName and launchable desktop-id.
  * Component IDs are not compared as desktop IDs. ARM membership never marks
  * an item verified.
  */
@@ -36,7 +36,9 @@ object StoreMerger {
             if (missingArm) continue
             val launchables = launchableIds(component)
             val desktopId = launchables.first()
-            val launcher = launchables.firstNotNullOfOrNull { launchersByDesktop[it] }
+            val launcher = launchables.firstNotNullOfOrNull { id ->
+                launchersByDesktop[id]?.takeIf { it.packageName in component.packageNames }
+            }
             val curatedHit = findCurated(curated, launchables, component.packageNames)
             discover += toDiscoverItem(
                 component = component,
@@ -50,9 +52,13 @@ object StoreMerger {
         val installed = ArrayList<StoreItemSnapshot>()
         for (launcher in launchers) {
             if (launcher.hidden || launcher.noDisplay) continue
-            val component = components.firstOrNull { launcher.desktopId in it.launchableDesktopIds }
+            val component = components.firstOrNull {
+                launcher.desktopId in launchableIds(it) && launcher.packageName in it.packageNames
+            }
             // Suite ownership does not give an unrelated entry another app's policy.
-            val curatedHit = curated.firstOrNull { it.desktopId == launcher.desktopId }
+            val curatedHit = curated.firstOrNull {
+                it.desktopId == launcher.desktopId && it.packageName != null && it.packageName == launcher.packageName
+            }
             installed += toInstalledItem(
                 launcher = launcher,
                 component = component,
@@ -64,9 +70,10 @@ object StoreMerger {
         val display = presentations.associateBy(StorePresentation::desktopId)
         val policies = openPolicies.associateBy(StoreOpenPolicy::desktopId)
         fun present(item: StoreItemSnapshot): StoreItemSnapshot {
-            val openFromCenter = policies[item.desktopId]?.takeIf { it.packageName in item.packageNames }
+            val managed = item.source != StoreSource.LOCAL
+            val openFromCenter = policies[item.desktopId]?.takeIf { managed && it.packageName in item.packageNames }
                 ?.openFromCenter ?: true
-            val copy = display[item.desktopId]?.takeIf { it.packageName in item.packageNames }
+            val copy = display[item.desktopId]?.takeIf { managed && it.packageName in item.packageNames }
             val actualVersion = if (item.installed) item.packageNames.mapNotNull(installedVersions::get).distinct().singleOrNull() else null
             val validation = if (item.installed && item.validation == ValidationStatus.VERIFIED &&
                 copy != null && actualVersion != copy.version &&
@@ -97,14 +104,9 @@ object StoreMerger {
         launchableDesktopIds: Set<String>,
         packageNames: Set<String>,
     ): AppEntry? {
-        if (packageNames.isNotEmpty()) {
-            curated.firstOrNull { entry ->
-                val pkg = entry.packageName ?: return@firstOrNull false
-                pkg in packageNames
-            }?.let { return it }
+        return curated.firstOrNull {
+            it.desktopId in launchableDesktopIds && it.packageName != null && it.packageName in packageNames
         }
-        if (launchableDesktopIds.isEmpty()) return null
-        return curated.firstOrNull { it.desktopId in launchableDesktopIds }
     }
 
     private fun toDiscoverItem(
@@ -155,6 +157,7 @@ object StoreMerger {
             generation = generation,
             localizedNames = names,
             keywords = keywords,
+            source = StoreSource.DOWNLOAD,
         )
     }
 
@@ -175,7 +178,12 @@ object StoreMerger {
             if (component != null) addAll(component.names.values.values)
         }
         val keywords = component?.keywordsByLang?.values?.flatten()?.toSet().orEmpty()
-        val categories = curated?.takeIf { it.packageName == launcher.packageName }?.categories?.takeIf { it.isNotEmpty() } ?: component?.categories ?: launcher.categories
+        val source = when {
+            launcher.source == AppSource.BUILTIN -> StoreSource.BUILTIN
+            curated != null || component != null -> StoreSource.DOWNLOAD
+            else -> StoreSource.LOCAL
+        }
+        val categories = curated?.categories?.takeIf { it.isNotEmpty() } ?: component?.categories ?: launcher.categories
         return StoreItemSnapshot(
             id = "launcher:${launcher.desktopId}",
             componentId = component?.componentId,
@@ -185,7 +193,7 @@ object StoreMerger {
             name = launcher.name,
             summary = component?.summaries?.resolve(locale)?.ifEmpty { launcher.comment } ?: launcher.comment,
             description = component?.descriptionHtml?.resolve(locale).orEmpty(),
-            storeCategory = StoreCategory.map(categories),
+            storeCategory = if (source == StoreSource.LOCAL) StoreCategory.OTHER else StoreCategory.map(categories),
             iconRefs = component?.iconRefs.orEmpty() + listOfNotNull(
                 launcher.icon.takeIf { it.isNotBlank() }?.let {
                     IconRef(if (it.startsWith("/")) IconKind.LOCAL else IconKind.STOCK, "", it, 0, 0)
@@ -204,6 +212,7 @@ object StoreMerger {
             generation = generation,
             localizedNames = names,
             keywords = keywords,
+            source = source,
         )
     }
 

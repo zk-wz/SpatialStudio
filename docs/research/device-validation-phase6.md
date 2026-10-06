@@ -744,7 +744,7 @@ scripts/smoke-device-linux.sh --configuration Release
 imv上游5.0.1，项目包5.0.1-3，已通过管理员验证；当前供给见[单应用合集](#单应用完整依赖合集安装)。
 APK安装保留应用数据、rootfs及home；当前管理页APK、构建与smoke结果见[管理页面](#spatialstudio管理页面)。
 应用展示display随APK生成，含简短描述、详情简介、独立版本与空说明；
-在线/离线消费同一本地配置，Vim本机版本读取通过。空使用说明不渲染标题或正文，头显目视与Release未验。
+在线/离线消费同一本地配置，本机包版本读取通过。空使用说明不渲染标题或正文，头显目视与Release未验。
 
 Gradle与服务器使用同一版本列表；当前配方、入口和冻结成员见
 [当前供给](appcenter-direct-links-validation-20261004.md#当前供给)。
@@ -796,7 +796,7 @@ Release未构建/安装：正式keystore构建、换签清数据、静态smoke�
 
 主窗口由ManagementPage呈现SpatialStudio标题和五标签，顶部为透明黑色加粗文字，
 以细下划线标明选中；AppCenter仅处理应用列表。左侧搜索及应用分类；
-分类为透明圆角图标条目，选中浅底深色；全部软件按版本清单排序并合并供给、内置和本机入口。
+分类为透明圆角图标条目，选中浅底深色；全部仅列官方可下载应用，内置终端归开发，本机未收录入口独立归其他应用。
 应用列表顶部不展示目录服务状态文案。卡片采用半透明中性底色；操作按钮为浅色圆角，保留SDK交互和禁用处理。
 详情左侧独立圆形返回，右侧顶行图标、名称/简短描述/分类与主操作；正文按简介、
 非空说明、含版本的详细信息和卸载排列。简介由本地配置生成，引用仅作编辑依据。
@@ -844,7 +844,7 @@ Release未构建/安装：正式keystore构建、换签清数据、静态smoke�
 
 Debug客户端1.0.0，发布目录`note-firefox-20261006`，入口规则包2.0.2-1。
 构建选择和本机配置在项目忽略目录。
-当前已安装十入口的summary/description/usage与APK生成字段一致，含Vim；空使用说明不渲染章节。
+官方及内置入口的summary/description/usage来自APK生成字段；空使用说明不渲染章节。
 全部列表顺序/分类与终端开发的11入口基线保持。完整矩阵当前失败范围见本节。
 这些证据不证明头显页面布局、物理按钮可达、底部自动隐藏视觉时序或实际保存流程；
 头显逐页操作和Release仍交用户验收。
@@ -1388,9 +1388,9 @@ make clean
 未清app数据/rootfs/home。Linux包与直链release保持vscode-moonlight-remmina-r2-20261006，
 本次只修改APK动作/展示配置，不重编Linux包或覆盖已发布签名。
 
-客户端storeOpenPolicies按desktopId及包身份独立控制中心打开能力，imv/Vim卡片与详情
+客户端storeOpenPolicies按desktopId及包身份独立控制中心打开能力，imv卡片与详情
 显示禁用的“打开”；未安装项同时保留安装操作。策略不更改图形应用文件关联、启动argv、
-窗口识别或审核状态。无desktop的仅包管理模型及GCC/Make/SSH等逐款供给仍未实现。
+窗口识别或审核状态。基础终端命令保留在系统环境，未收录有效desktop归其他应用。
 
 已验证：
 
@@ -1398,8 +1398,8 @@ make clean
   覆盖安装能力保留、离线策略、精确包身份、旧卡片拒绝及文件/窗口目录独立。
 - Debug基础smoke16.7秒通过；当前完整16入口及全部图标实际解码/绘制核对通过。
 - 真机实际libraryItems顺序以Thunar、Firefox开头，以QQ、Moonlight、Remmina结尾。
-  imv/Vim为openFromCenter=false、launchable=false、action=NONE；调用实际StoreController.open
-  均返回Rejected:ENTRY，未创建Linux窗口。原有六个C源码测试文件保留。
+  imv为openFromCenter=false、launchable=false、action=NONE；调用实际StoreController.open
+  返回Rejected:ENTRY，未创建Linux窗口。原有六个C源码测试文件保留。
 - 原imv desktop保留Exec=imv %F及image MIME声明，文件关联未修改。本轮没有重新运行
   Thunar图片点击流程，沿用此前imv实图验证范围。
 - 设备包及desktop枚举仅发现Thunar 4.20.10-1作为独立文件管理器，GTK3为1:3.24.52-1。

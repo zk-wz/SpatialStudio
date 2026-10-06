@@ -23,7 +23,7 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual(['thunar.desktop', 'firefox.desktop'], catalog['recommendationOrder'][:2])
         self.assertEqual(['qq.desktop', 'com.moonlight_stream.Moonlight.desktop', 'org.remmina.Remmina.desktop'],
                          catalog['recommendationOrder'][-3:])
-        self.assertEqual({'imv.desktop', 'vim.desktop'}, {p['desktopId'] for p in catalog['storeOpenPolicies']})
+        self.assertEqual({'imv.desktop'}, {p['desktopId'] for p in catalog['storeOpenPolicies']})
         self.assertTrue(all(p['openFromCenter'] is False for p in catalog['storeOpenPolicies']))
         self.assertEqual(['/usr/bin/imv'], next(a for a in catalog['apps'] if a['appId'] == 'imv')['execOverride'])
         self.assertEqual(client_documents(APPS / 'client-versions/1.0.3.json')[0]['apps'], registry['apps'])
@@ -50,13 +50,13 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual('1.0.0', catalog['clientVersion'])
         self.assertEqual('libreoffice-writer.desktop', catalog['recommendationOrder'][0])
         self.assertIn('spatialdesktop-terminal.desktop', catalog['recommendationOrder'])
-        self.assertIn('vim.desktop', catalog['recommendationOrder'])
+        self.assertNotIn('vim.desktop', catalog['recommendationOrder'])
         value = json.loads(self.path.read_text())
         value['apps'] = [row for row in value['apps'] if row['appId'] == 'imv']
         value['recommendationOrder'] = ['vim.desktop', 'imv.desktop']
         write(self.path, value)
         _, catalog = client_documents(self.path, self.root)
-        self.assertEqual(['vim.desktop', 'imv.desktop', 'spatialdesktop-terminal.desktop'], catalog['recommendationOrder'])
+        self.assertEqual(['imv.desktop', 'spatialdesktop-terminal.desktop'], catalog['recommendationOrder'])
         value['recommendationOrder'] = ['imv.desktop', 'imv.desktop']
         write(self.path, value)
         with self.assertRaisesRegex(ValueError, '推荐顺序'):
@@ -239,18 +239,22 @@ class RecipeTest(unittest.TestCase):
         write(path, app)
         with self.assertRaisesRegex(ValueError, '覆盖'): recipe('imv', '5.0.1', self.root)
 
-    def test_local_visible_display_does_not_grant_install_or_change_entry_package(self):
+    def test_local_visible_entry_is_rejected_and_all_versions_only_expose_builtin_extras(self):
+        for path in sorted((APPS / 'client-versions').glob('*.json')):
+            registry, catalog = client_documents(path)
+            self.assertEqual({'spatialdesktop-terminal.desktop'},
+                             {row['desktopId'] for row in registry['entryPolicy']['visibleEntries']})
+            managed = {row['desktopId'] for row in registry['apps']} | {'spatialdesktop-terminal.desktop'}
+            self.assertEqual(managed, {row['desktopId'] for row in catalog['presentations']})
+            self.assertEqual(managed, set(catalog['recommendationOrder']))
+            self.assertNotIn('vim.desktop', managed)
         manifest = json.loads(self.path.read_text())
-        before = client_documents(self.path, self.root)[0]
-        vim = next(row for row in manifest['entryPolicy']['visibleEntries'] if row['desktopId'] == 'vim.desktop')
-        vim['display']['description'] = '管理员填写的 Vim 简介'
+        manifest['entryPolicy']['visibleEntries'].append(dict(
+            desktopId='custom.desktop', iconResource='store_vim', reason='本地应用',
+            packageName='vim', version='9.2.1046-1'))
         write(self.path, manifest)
-        registry, catalog = client_documents(self.path, self.root)
-        self.assertEqual(before, registry)
-        row = next(row for row in catalog['presentations'] if row['desktopId'] == 'vim.desktop')
-        self.assertEqual('管理员填写的 Vim 简介', row['description'])
-        self.assertNotIn('descriptionSources', row)
-        self.assertFalse(any(row['appId'] == 'vim' for row in registry['apps']))
+        with self.assertRaisesRegex(ValueError, '额外展示入口'):
+            client_documents(self.path, self.root)
 
     def test_description_is_bounded_text_and_can_be_cleared(self):
         path = self.root / 'mousepad/app.json'

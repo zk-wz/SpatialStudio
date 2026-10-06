@@ -13,8 +13,8 @@
 
 ## 每款应用的接入与确认
 
-1. 固定来源、包版本/hash/签名/许可、runtime和release，只用aarch64/any；可启动项声明有效profile，Vim/GCC/SSH/Make等仅包管理项不声明打开动作。
-2. 新应用以unverified进入当前本地签名目录和HTTPS供给；图形项核对实际安装、入口及代表性内容，仅包管理项核对安装/卸载、禁用“打开”按钮和终端代表性命令。
+1. 固定来源、包版本/hash/签名/许可、runtime和release，只用aarch64/any；可启动项声明有效profile；基础终端命令保留在系统环境，不另建应用中心条目。
+2. 新应用以unverified进入当前本地签名目录和HTTPS供给；核对实际安装、入口及代表性内容。
    普通Guest复用既有Wayland链；共享模块或Host路径变更按所属任务执行对应回归。
 3. 管理员确认指定版本及有效适配可用、服务供给与客户端部署完成、证据和限制记录齐全后，
    标记verified并完成该应用TODO。下列功能列表是代表性工作流，结果按实际确认范围记录。
@@ -235,48 +235,8 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008
   - 验收：固定ARM64来源及签名包，完成服务和客户端供给，实际安装、入口与代表性内容检查；管理员确认指定版本及有效配置后完成审核。
-  - 进展：2026-10-06｜moonlight-qt 6.1.0-7与qt6-wayland已签名供给并通过Debug真实安装、版本/来源/图标审核；Computers主界面像素通过，启动自检未检测到硬解；待管理员确认，串流/性能/Release未证明。
-  - 证据：[应用配方](../../../AppCenterServer/apps/moonlight/app.json)；[安装与内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)
-
-- [ ] `P6.3-026` Remmina VNC 客户端：安装与应用供给
-  - 状态：进行中
-  - 优先级：P1
-  - 依赖：SRV-A2-008
-  - 验收：固定ARM64来源及签名包，完成服务和客户端供给，实际安装、入口与代表性内容检查；管理员确认指定版本及有效配置后完成审核。
-  - 进展：2026-10-06｜remmina 1:1.4.43-3与libvncserver已签名供给并通过Debug真实安装、版本/来源/图标审核；主界面及默认VNC协议像素通过；待管理员确认，远程连接/性能/Release未证明。
-  - 证据：[应用配方](../../../AppCenterServer/apps/remmina/app.json)；[安装与内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)
-
-- [ ] `P6.3-027` Vim：终端工具管理与供给
-  - 状态：待办
-  - 优先级：P1
-  - 依赖：P6.1-020、SRV-A2-010
-  - 验收：固定vim包来源/版本/签名，完成开发栏目仅包管理卡片；预装状态准确，安装/卸载/离线刷新显示禁用的“打开”按钮；终端编辑与保存按明确范围确认，供给与管理员确认完成后标记verified。
-  - 进展：2026-10-06｜Vim已有卡片显示禁用的“打开”，终端命令保留；仅包管理配方、安装管理与审核尚未实施。
-  - 证据：[终端工具设计](../../research/application-management-and-terminal.md#常用终端工具与开发示例)
-
-- [ ] `P6.3-028` GCC：终端工具管理与供给
-  - 状态：待办
-  - 优先级：P1
-  - 依赖：P6.1-020、SRV-A2-010
-  - 验收：固定gcc包来源/版本/签名，完成开发栏目仅包管理卡片；预装状态准确，安装/卸载/离线刷新显示禁用的“打开”按钮；C测试项目编译运行按明确范围确认，供给与管理员确认完成后标记verified。
-  - 进展：2026-10-06｜当前已有终端命令；仅包管理配方、客户端部署与审核尚未实施。
-  - 证据：[终端工具设计](../../research/application-management-and-terminal.md#常用终端工具与开发示例)
-
-- [ ] `P6.3-029` SSH客户端：终端工具管理与供给
-  - 状态：待办
-  - 优先级：P1
-  - 依赖：P6.1-020、SRV-A2-010
-  - 验收：固定openssh包来源/版本/签名，完成开发栏目仅包管理卡片；预装状态准确，安装/卸载/离线刷新显示禁用的“打开”按钮；ssh客户端版本与命令可用性，不启动sshd按明确范围确认，供给与管理员确认完成后标记verified。
-  - 进展：2026-10-06｜当前已有终端命令；仅包管理配方、客户端部署与审核尚未实施。
-  - 证据：[终端工具设计](../../research/application-management-and-terminal.md#常用终端工具与开发示例)
-
-- [ ] `P6.3-030` Make：终端工具管理与供给
-  - 状态：待办
-  - 优先级：P1
-  - 依赖：P6.1-020、SRV-A2-010
-  - 验收：固定make包来源/版本/签名，完成开发栏目仅包管理卡片；预装状态准确，安装/卸载/离线刷新显示禁用的“打开”按钮；C测试项目make构建与清理按明确范围确认，供给与管理员确认完成后标记verified。
-  - 进展：2026-10-06｜当前已有终端命令；仅包管理配方、客户端部署与审核尚未实施。
-  - 证据：[终端工具设计](../../research/application-management-and-terminal.md#常用终端工具与开发示例)
+  - 进展：2026-10-07｜Remmina 1:1.4.43-3-rdp1补齐FreeRDP 3.32.1与VNC，客户端1.0.6/共享入口包2.0.5-5匹配签名供给；Debug实际加载RDP/VNC及普通窗口像素通过，图形准备阻塞已恢复。头显误连Wi-Fi导致TCP超时，切换正确网络后头显及实际Guest的3389连接与RDP协商通过；Debug现场核验实际Windows画面、同窗native键鼠事件，管理员确认本次头显键鼠可操作Windows；管理员对照确认PICO互联保持连接时阻断RDP键鼠，完全断开后恢复；互联窗口消失不等于断联，当前RDP使用须先断开互联。底层机制、正式审核、性能与Release待验，保持unverified。
+  - 证据：[应用配方](../../../AppCenterServer/apps/remmina/app.json)；[安装与内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；[连接诊断](../../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)
 
 ## 退出条件
 

@@ -15,7 +15,6 @@ SVG转换为512×512 PNG，厂商512×512 PNG原样保留；颜色/比例保持�
 GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当前发行包没有品牌图标，
 其图片查看器图案与未知应用的通用图案由本项目绘制，使用 Android vector drawable，无字母占位。
 
-- Vim：官网公开 SVG，原 SVG 元数据声明 Vim License；固定源 SHA-256 见 sources.json，完整许可见 VIM-LICENSE.txt。
 
 - Firefox：Mozilla contributors，原 SVG 随未修改的官方包提供，代码许可 MPL 2.0；标志仅用于识别 Firefox，遵循 Mozilla 商标规范 https://www.mozilla.org/en-US/foundation/trademarks/policy/ ，不表示上游背书。
 

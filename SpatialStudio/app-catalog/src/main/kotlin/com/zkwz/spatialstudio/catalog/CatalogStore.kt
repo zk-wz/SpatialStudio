@@ -93,6 +93,8 @@ class CatalogStore(
         val user = loadUserEntries()
         val byId = LinkedHashMap<String, AppEntry>()
         for (e in discovered + curated + user + builtin) {
+            val local = byId[e.desktopId]
+            if (e.source == AppSource.CURATED && local != null && local.packageName != e.packageName) continue
             byId[e.desktopId] = e
         }
         val all = byId.values.toList()
@@ -138,7 +140,7 @@ class CatalogStore(
                 (0 until rows.length()).map(rows::getString)
             }.orEmpty(),
         )
-        fun localize(item: StoreItemSnapshot) = item.copy(
+        fun localize(item: StoreItemSnapshot) = if (item.source == StoreSource.LOCAL) item else item.copy(
             name = CatalogTranslations.text(item.desktopId, "name", localeTag, item.name),
             summary = CatalogTranslations.text(item.desktopId, "summary", localeTag, item.summary),
             description = CatalogTranslations.text(item.desktopId, "description", localeTag, item.description),

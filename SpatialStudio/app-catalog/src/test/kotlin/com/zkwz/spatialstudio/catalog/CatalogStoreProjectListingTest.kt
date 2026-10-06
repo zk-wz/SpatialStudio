@@ -85,6 +85,9 @@ class CatalogStoreProjectListingTest {
             Exec=/usr/local/bin/mousepad
             """.trimIndent(),
         )
+        val local = File(env.root, "var/lib/pacman/local/mousepad-0.7.0-1").apply { mkdirs() }
+        File(local, "desc").writeText("%NAME%\nmousepad\n\n%VERSION%\n0.7.0-1\n")
+        File(local, "files").writeText("%FILES%\nusr/share/applications/org.xfce.mousepad.desktop\n")
         store.refresh()
         val after = store.store.value.discover.single { it.componentId == "org.xfce.mousepad" }
         assertTrue(after.installed)

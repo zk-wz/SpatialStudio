@@ -151,6 +151,9 @@
 
 ## Device Gate 约定
 
+- appcenter_device_gate.py的audit按当前客户端清单核对全部=官方可下载入口、其他=未收录本地入口，要求来源与分类一致且两者互斥；内置终端保留开发。未知本地入口无需APK图标，使用实际desktop图标或通用图形，不能因缺图标删除用户入口。
+
+
 - Agent 日常只安装并验证 Debug。Release 由用户执行，脚本 Release 分支仅验证静态项。
 - PICO OS logcat 只可靠保留 INFO+；DEBUG 事件必须读取 app-private JSONL。
 - JSONL 是轮转文件；段内断言使用唯一 run/request ID 或末行 sentinel，禁止用固定字节

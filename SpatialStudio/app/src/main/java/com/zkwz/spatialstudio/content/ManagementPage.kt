@@ -73,7 +73,11 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                     ManagementTab.HOME -> HomePage(graph)
                     ManagementTab.APPS -> {
                         var retainedDetail by remember(route.detailDesktopId) { mutableStateOf<com.zkwz.spatialstudio.catalog.StoreItemSnapshot?>(null) }
-                        val detail = resolveManagementDetail(route.detailDesktopId, library, retainedDetail)
+                        val detailLibrary = library.filter {
+                            if (category == StoreCategory.OTHER) it.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL
+                            else it.source != com.zkwz.spatialstudio.catalog.StoreSource.LOCAL
+                        }
+                        val detail = resolveManagementDetail(route.detailDesktopId, detailLibrary, retainedDetail)
                         LaunchedEffect(detail) { if (detail != null) retainedDetail = detail }
                         if (route.detailDesktopId != null && detail == null) {
                             ManagementButton(onClick = navigator::back) { Text(stringResource(R.string.management_back_apps)) }

@@ -143,22 +143,6 @@
       ]
     },
     {
-      "name": "vim",
-      "source": "https://www.vim.org/images/vimlogo.svg",
-      "sourceSha256": "396c5c42bde05364ee563f0f97ae3f68b547018894167cedd53639dec90e5df2",
-      "license": "Vim",
-      "author": "Vim contributors",
-      "licensePackage": "vim-9.2.1046-1-aarch64.pkg.tar.xz",
-      "licensePackageSha256": "d827a48f6bc120a4d757988d6efea2cfca6c45efb40123d9d93f67ad4e0fcb3f",
-      "licenseMember": "usr/share/licenses/vim/license.txt",
-      "transformation": "SVG 原样保留，rsvg-convert 输出 512×512 PNG",
-      "dimensions": [
-        512,
-        512
-      ],
-      "pngSha256": "ab3208f25bb0e618b7cec9c44a31c535851b808f8a3ae46066fe8f7b2865dd23"
-    },
-    {
       "name": "firefox",
       "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/firefox-157.0-1-aarch64.pkg.tar.xz",
       "package": "firefox-157.0-1-aarch64.pkg.tar.xz",

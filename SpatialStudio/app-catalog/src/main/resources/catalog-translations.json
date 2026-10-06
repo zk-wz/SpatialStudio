@@ -56,12 +56,6 @@
       "summary": "Messaging and social app",
       "description": "QQ is Tencent’s messaging app for chatting with friends, group discussions and sharing files. The Linux version provides a desktop chat interface."
     },
-    "vim.desktop": {
-      "name": "Vim",
-      "summary": "Terminal text editor",
-      "description": "Vim is a configurable text editor using editing modes and keyboard commands. Edit code, configuration files and plain text, and extend it with plugins.",
-      "usageInstructions": "Run vim in a terminal and specify the file to edit."
-    },
     "spatialdesktop-terminal.desktop": {
       "name": "Terminal",
       "summary": "Command-line terminal",

@@ -113,6 +113,7 @@ private val visibleStoreCategories = listOf(
     StoreCategory.TOOLS,
     StoreCategory.SOCIAL,
     StoreCategory.DEVELOPMENT,
+    StoreCategory.OTHER,
 )
 
 @Composable
@@ -125,6 +126,7 @@ private fun StoreCategoryItem(category: StoreCategory, isSelected: Boolean, onCl
         StoreCategory.TOOLS -> R.drawable.store_category_tools
         StoreCategory.SOCIAL -> R.drawable.store_category_social
         StoreCategory.DEVELOPMENT -> R.drawable.store_category_development
+        StoreCategory.OTHER -> R.drawable.store_category_other
     }
     ManagementChoice(categoryLabel(category), isSelected, onClick, Modifier.fillMaxWidth(), icon)
 }

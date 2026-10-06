@@ -30,8 +30,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
   left the composition"）。诊断导出同样由 Application 级工具任务持有。
-- 应用中心仅包管理的终端工具卡片显示安装/卸载及实际包状态，显示禁用的“打开”按钮，不从卡片启动终端；
-  Vim/GCC/SSH/Make归开发。操作由条目管理能力决定，不因已安装或存在desktop默认变为打开。
+- Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。 “全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 - imv等需要文件参数的图形项按openFromCenter保留禁用的“打开”，未装时另保留安装按钮；
   卡片和详情一致，文件关联启动独立，不把文件选择对话框列为独立文件管理器。
 - 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
@@ -136,7 +135,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - 下载应用安装目标由 APK 固定注册表给出主包与共享入口包；共享入口包受卸载保护，应用删除不删除全局 NoDisplay 规则。
 
-- Debug icon_audit 核验完整 installedItems、实际资源解码/绘制与本地图标消费；不得仅用资源文件存在或少数隐藏 ID 当完整列表已验证。Vim 使用官网固定 hash 的512px图标，仍为未验证发现项。
+- Debug icon_audit 核验完整 installedItems、实际资源解码/绘制与本地图标消费；不得仅用资源文件存在或少数隐藏 ID 当完整列表已验证。未知本地入口不套用APK供给图标，使用实际desktop图标。
 
 - WindowNameController 在 IO 合并当前 Wayland peer、目录及显式启动名称；只读已知 peer 的 /proc stat/exe 并校验 starttime，不扫描进程树、只对受管PRoot loader读到argv[0]首个NUL，不读后续参数/环境。迟到识别以 windowId/app_id/title/pid 校验，关闭后不得复活；运行列表与系统 Task 消费同一显示名。
 

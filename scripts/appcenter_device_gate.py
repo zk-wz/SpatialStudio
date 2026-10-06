@@ -73,11 +73,21 @@ def main():
     value=invoke(adb,'refresh',output,app_id);require(value,catalogAvailable=True,terminalInstalled=True,terminalInstallable=False)
     def audit_icons(result):
         resources = {e['desktopId']: e['iconResource'] for e in profiles + registry['entryPolicy']['visibleEntries']}
+        downloads = {e['desktopId'] for e in profiles}
+        all_ids = set(result['allItems'])
+        other_ids = set(result['otherItems'])
+        if all_ids != downloads: raise DeviceError('全部列表与官方可下载入口不一致')
+        if all_ids & other_ids: raise DeviceError('其他应用混入全部列表')
+        for row in result['libraryItems']:
+            if row['source'] == 'LOCAL' and (row['category'] != 'OTHER' or row['desktopId'] not in other_ids):
+                raise DeviceError('本地入口没有独立归其他应用')
+            if row['source'] != 'LOCAL' and row['category'] == 'OTHER':
+                raise DeviceError('官方/内置入口错误归其他应用')
         actual = set(result['installedApps'])
         if hidden_ids & actual: raise DeviceError('完整列表仍含辅助/重复入口')
         for row in result['installedItems']:
-            if row['iconSource'] == 'generic': raise DeviceError('已安装卡片仍使用通用占位: '+row['desktopId'])
             expected = resources.get(row['desktopId'])
+            if expected and row['iconSource'] == 'generic': raise DeviceError('官方/内置卡片仍使用通用占位: '+row['desktopId'])
             if expected and (row.get('iconResource') != expected or row.get('iconDistinctPixels',0) <= 2):
                 raise DeviceError('APK 应用图标身份/实际绘制不符: '+row['desktopId'])
             if expected and expected != 'store_image' and (row['iconWidth'] < 512 or row['iconHeight'] < 512):
@@ -87,7 +97,7 @@ def main():
         supplied = set(e['desktopId'] for e in profiles + registry['entryPolicy']['visibleEntries'])
         if not supplied.issubset(set(e['desktopId'] for e in value['installedItems'])):
             raise DeviceError('当前设备供给主入口不完整')
-        print('PASS: 完整已安装列表与所有实际图标绘制/清晰度；未知用户应用不作白名单过滤。',flush=True)
+        print('PASS: 官方全部/本地其他分类互斥、完整已安装列表与实际图标；未知应用保持可发现。',flush=True)
         return
     if args.mode in ('open','open-twice'):
         require(value,appInstalled=True)
@@ -134,8 +144,9 @@ def main():
     desktop_policy=json.loads(adb.text(['shell','run-as',PACKAGE,'cat',root+'/usr/share/spatialdesktop/appcenter/desktop-policy.json']))
     supplied_ids={row['desktopId'] for row in desktop_policy['suppliedEntries']}
     visible_ids={row['desktopId'] for row in profiles + policy['visibleEntries']}
-    if any(row['desktopId'] in supplied_ids and row['desktopId'] not in visible_ids for row in value['installedItems']):
-        raise DeviceError('已签名供给中的非主入口泄漏到列表')
+    if any(row['desktopId'] in supplied_ids and row['desktopId'] not in visible_ids
+           and row['desktopId'] not in value['otherItems'] for row in value['installedItems']):
+        raise DeviceError('未收录入口混入官方分类')
     desc=adb.text(['shell','run-as',PACKAGE,'cat',root+'/var/lib/pacman/local/'+profile['packageName']+'-'+expected_version+'/desc'])
     if '%VERSION%\n'+expected_version+'\n' not in desc: raise DeviceError('实际安装版本不符')
     scope = '安装/列表刷新/离线卸载/缓存重装' if args.mode == 'cycle' else '项目候选已安装/实际来源与版本校验'

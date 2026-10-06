@@ -10,12 +10,10 @@
 首页提供简短介绍；尚未安装环境时可准备运行环境。应用中心客户端是应用供给和安装管理子模块，
 不承担主窗口导航、系统OTA或运行时诊断。
 
-应用中心采用左右布局：左侧搜索、全部、办公、图像、影音、工具、社交、开发；右侧卡片/详情。
-全部包含可供给应用、内置终端和本机已安装入口，按client-versions清单recommendationOrder
-排列；新入口未指定顺序时追加。分类不显示审核状态，终端归开发，即时通讯归社交。
-每个供给、内置和本机入口必须至少属于一个具体分类，全部不计入归属；未知分类归工具。
-APK清单与desktop身份匹配时，发现与已安装入口使用相同分类。
-版本与说明来自本地配置；已装状态按精确desktopId覆盖同入口下载卡，不合并共包的不同入口。
+应用中心采用左右布局：左侧搜索、全部、办公、图像、影音、工具、社交、开发、其他应用；右侧卡片/详情。“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+
+版本与说明来自官方配方；已装状态按精确desktopId及包身份覆盖同入口下载卡，不合并共包不同入口。未知本地应用不套用官方文案、图标或动作策略；本地desktop和用户覆盖保持可发现，Hidden/NoDisplay仍遵守上游语义。
+
 分类导航默认全部；条目为图标加文字的透明小圆角行，选中项显示浅色背景、深色文字和图标。
 卡片使用半透明中性底色，操作按钮使用浅色圆角。详情左侧为独立圆形返回栏，右侧顶行
 呈现图标、名称、简短描述、分类和主操作；正文依次为简介、非空使用说明、含版本的详细信息、卸载。
@@ -66,17 +64,7 @@ Firefox置前，办公和内容应用居中，QQ、Moonlight、Remmina置后。
 
 ## 常用终端工具与开发示例
 
-Vim、GCC、SSH、Make等终端shell工具应在应用中心开发栏目中作为仅包管理条目显示，
-提供安装和卸载，显示禁用的“打开”按钮；用户在终端或VS Code集成终端中自行使用命令。
-GCC对应gcc包，Make对应make，SSH对应openssh，Vim对应vim；状态和版本来自实际pacman
-元信息，不依赖desktop或launch profile，Vim的上游desktop也不授予打开动作。
-已经随rootfs/overlay安装的工具显示真实已装状态，不能只因预装而归为不可卸载builtin。
-卸载遵守完整依赖计划及底座保护，base-devel对gcc/make的依赖须显式处理并说明影响；
-安装OpenSSH不自动启动sshd，不删除home或用户配置。
-
-客户端1.0.4的storeOpenPolicies按desktopId与包身份限制应用中心直接打开，Vim已有卡片
-显示禁用的“打开”；GCC/Make/SSH没有独立管理卡片。无desktop的仅包管理类型、四款供给
-及真实安装/卸载事务仍待P6.1-020与逐款Phase6.3任务完成；不能把禁用按钮等同于全部管理能力。
+Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 
 2026-10-06核对固定rootfs与overlay的pacman元信息：官方rootfs含Vim 9.2.0849-1、
 OpenSSH 10.4p1-3及gcc-libs，但无gcc编译器、make、git或base-devel；
@@ -156,23 +144,11 @@ Spatial density、frame及WorldScale一致，在同一距离和朝向进行头�
 
 ## 应用与辅助入口
 
-软件包安装状态与应用可见性分别管理；依赖仍由 libalpm 正常安装和维护，不以安装原因
-隐藏全部依赖包，也不以供给支持名单限制本地发现。供给固定的共享包
-`spatialdesktop-app-entries 2.0.2-1`，随任一下载应用在同一事务中安装并受保护，
-应用卸载不移除共享规则。原始 ARM 应用包与签名不修改。
+软件包安装状态与应用可见性分别管理；依赖由libalpm正常维护，不以pacman安装原因推断官方收录。共享入口包由当前客户端版本清单固定版本，随下载应用安装并受保护，应用卸载不移除共享规则，原始ARM包与签名保持。
 
-共享包 `spatialdesktop-app-entries 2.0.2-1` 安装16个 `/usr/local/share/applications`
-同 ID 的 `NoDisplay=true` 入口和签名审查清单。默认主入口为十个下载入口、内置终端和
-独立 TUI 编辑器 Vim；Vim 保持未验证发现项。隐藏范围包含重复 Foot、Foot Client/Server、
-Avahi 三浏览器、lstopo、V4L2 两工具、Thunar 设置/批量重命名、关于 Xfce，及当前供给未开放的
-LibreOffice Base/Draw/Math/套件启动中心。Base/Draw 是真实应用，批量重命名也可独立运行；
-隐藏是当前平台主入口策略，不等于这些软件在通用 Linux 上无法运行。依赖及套件文件保留。
+共享包在/usr/local/share/applications提供明确辅助/重复入口的同ID NoDisplay覆盖。隐藏范围包含重复Foot、Avahi浏览器、lstopo、V4L2工具、Thunar设置/批量重命名、关于Xfce及未开放的LibreOffice入口，具体成员以清单为准；这些软件的依赖和套件文件保留。Vim没有专门显示或隐藏规则，其有效原始desktop作为本地应用归其他应用。
 
-发布构建扫描固定 rootfs、基础 overlay、完整上游依赖包中的所有 applications desktop，
-解析包内软链接；每项必须归为公开主入口、明确隐藏入口或上游已隐藏。未分类可见入口
-阻断发布；公开项必须有 APK 图标资源。审查结果随共享包签名，不能只审查列举的几个名称。
-这是供给审查，不是运行时白名单：未知本地程序仍按实际 desktop 发现，用户 home 同 ID
-文件可以覆盖默认规则。pacman 的安装原因仍仅表示包依赖关系，不决定应用卡片资格。
+发布构建扫描固定rootfs、基础overlay和全部上游依赖的applications desktop，解析包内软链接并记录角色：官方/内置主入口、明确隐藏辅助入口、上游隐藏入口、未收录本地应用。只有官方/内置主入口要求APK图标；未匹配的有效入口记录为local-application，不自动升为官方供给，也不要求为它添加名单。审查记录随共享入口包签名；再次生成包时审查数据变化必须提升entryPolicy.version，不覆盖已发布的同版本制品。本轮只更新客户端规则，既有签名安装包保持原字节。
 
 目录同时执行 `NoDisplay`、`Hidden`、当前 SpatialDesktop/PICO 的 `OnlyShowIn/NotShowIn`
 及扫描入口的 `TryExec` 存在/执行位；排除入口保留身份，防止低优先级文件重新露出。
@@ -183,8 +159,7 @@ APK 为全部供给主入口内置图标；未知本地 desktop 的 `Icon` 保�
 
 依据：[Desktop Entry 1.5 可见性、Icon、TryExec](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html)、
 [目录优先级](https://specifications.freedesktop.org/desktop-entry/latest/file-naming.html)、
-[Thunar 批量重命名](https://docs.xfce.org/xfce/thunar/bulk-renamer/start)、
-[Vim 官方标识](https://www.vim.org/logos.php)。本轮不提升未知应用的启动兼容或完整 XDG 实现状态。
+[Thunar 批量重命名](https://docs.xfce.org/xfce/thunar/bulk-renamer/start)。本轮不提升未知应用的启动兼容或完整 XDG 实现状态。
 
 ## 下载与包事务
 

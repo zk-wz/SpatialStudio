@@ -89,7 +89,7 @@ data class StoreComponent(
 )
 
 enum class StoreCategory {
-    ALL, OFFICE, DEVELOPMENT, GRAPHICS, MEDIA, TOOLS, SOCIAL;
+    ALL, OFFICE, DEVELOPMENT, GRAPHICS, MEDIA, TOOLS, SOCIAL, OTHER;
 
     companion object {
         private val TOKEN_TO_CATEGORY = mapOf(
@@ -157,6 +157,9 @@ data class CatalogGeneration(
 
 enum class StoreAction { OPEN, INSTALL, NONE }
 
+/** Supply membership is independent of installation method, category and review status. */
+enum class StoreSource { DOWNLOAD, BUILTIN, LOCAL }
+
 /** APK-owned center action; file associations and window identity remain independent. */
 data class StoreOpenPolicy(val desktopId: String, val packageName: String, val openFromCenter: Boolean)
 
@@ -197,6 +200,7 @@ data class StoreItemSnapshot(
     val version: String? = null,
     val usageInstructions: String = "",
     val openFromCenter: Boolean = true,
+    val source: StoreSource = StoreSource.LOCAL,
 )
 
 data class StoreCatalogSnapshot(

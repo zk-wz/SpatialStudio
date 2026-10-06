@@ -185,9 +185,12 @@ class DeviceDebugProvider : ContentProvider() {
                             .put("libraryItems", JSONArray(com.zkwz.spatialstudio.catalog.StoreLibrary.items(catalog).map { item ->
                                 JSONObject().put("desktopId", item.desktopId).put("id", item.id)
                                     .put("category", item.storeCategory.name).put("action", item.action.name)
+                                    .put("source", item.source.name)
                                     .put("installed", item.installed)
                                     .put("openFromCenter", item.openFromCenter).put("launchable", item.launchable)
                             }))
+                        body.put("allItems", JSONArray(com.zkwz.spatialstudio.catalog.StoreLibrary.filter(catalog, "", com.zkwz.spatialstudio.catalog.StoreCategory.ALL).map { it.desktopId }))
+                        body.put("otherItems", JSONArray(com.zkwz.spatialstudio.catalog.StoreLibrary.filter(catalog, "", com.zkwz.spatialstudio.catalog.StoreCategory.OTHER).map { it.desktopId }))
                         body.put("installedItems", JSONArray(catalog.installed.map { item ->
                             val row = JSONObject().put("appId",item.appId).put("desktopId",item.desktopId)
                                 .put("name",item.name).put("iconRefCount",item.iconRefs.size)
@@ -195,7 +198,8 @@ class DeviceDebugProvider : ContentProvider() {
                                 .put("usageInstructions", item.usageInstructions)
                             if (method == "app_center_icon_audit") {
                                 val resources = requireContext().resources
-                                val bundled = com.zkwz.spatialstudio.content.store.bundledStoreIcon(item.desktopId)
+                                val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null
+                                    else com.zkwz.spatialstudio.content.store.bundledStoreIcon(item.desktopId)
                                 if (bundled != null) {
                                     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                     android.graphics.BitmapFactory.decodeResource(resources,bundled,bounds)

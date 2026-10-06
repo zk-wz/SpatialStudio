@@ -10,7 +10,8 @@ internal object StoreLaunchResolver {
         if (!selection.installed || !selection.launchable || selection.action != StoreAction.OPEN) return null
         val current = (store.installed + store.discover).singleOrNull { it.id == selection.id }
             ?: return null
-        if (current.desktopId != selection.desktopId || !current.installed ||
+        if (current.desktopId != selection.desktopId || current.packageNames != selection.packageNames ||
+            current.source != selection.source || !current.installed ||
             !current.launchable || current.action != StoreAction.OPEN) return null
         val installed = store.installed.singleOrNull { it.desktopId == current.desktopId }
             ?: return null

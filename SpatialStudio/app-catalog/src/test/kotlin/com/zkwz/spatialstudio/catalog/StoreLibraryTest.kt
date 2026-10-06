@@ -7,12 +7,14 @@ class StoreLibraryTest {
     private val terminal = StoreMerger.merge(emptyList(), emptySet(), listOf(CatalogStore.builtinTerminal()), emptyList(),
         "zh_CN", CatalogGeneration.EMPTY).installed.single()
 
-    @Test fun recommendedOrderIncludesBuiltinAndUnknownInstalledAppsWithoutDuplicates() {
+    @Test fun downloadableAllAndOtherApplicationsStaySeparateEvenOffline() {
         val remote = terminal.copy(id = "as:writer", desktopId = "writer.desktop", name = "Writer", installed = false,
-            action = StoreAction.INSTALL, launchable = false, installable = true)
+            action = StoreAction.INSTALL, launchable = false, installable = true, source = StoreSource.DOWNLOAD,
+            storeCategory = StoreCategory.OFFICE)
         val installed = remote.copy(id = "launcher:writer", installed = true, action = StoreAction.OPEN,
             launchable = true, installable = false)
-        val local = terminal.copy(id = "launcher:local", desktopId = "local.desktop", name = "Local")
+        val local = terminal.copy(id = "launcher:local", desktopId = "local.desktop", name = "Local",
+            source = StoreSource.LOCAL, storeCategory = StoreCategory.OTHER)
         val snapshot = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(remote), installed = listOf(local, terminal, installed),
             recommendationOrder = listOf("writer.desktop", terminal.desktopId))
         val items = StoreLibrary.items(snapshot)
@@ -20,8 +22,22 @@ class StoreLibraryTest {
         assertEquals(StoreAction.OPEN, items.first().action)
         assertEquals(StoreCategory.DEVELOPMENT, items[1].storeCategory)
         assertEquals(items, StoreLibrary.items(snapshot.copy(catalogAvailable = false)))
-        assertEquals(items, StoreLibrary.filter(snapshot, "", StoreCategory.ALL))
+        assertEquals(listOf(installed), StoreLibrary.filter(snapshot, "", StoreCategory.ALL))
+        assertEquals(listOf(local), StoreLibrary.filter(snapshot, "", StoreCategory.OTHER))
+        assertEquals(listOf(terminal), StoreLibrary.filter(snapshot, "", StoreCategory.DEVELOPMENT))
+        assertTrue(StoreLibrary.filter(snapshot, "Local", StoreCategory.ALL).isEmpty())
+        assertEquals(listOf(local), StoreLibrary.filter(snapshot.copy(catalogAvailable = false), "Local", StoreCategory.OTHER))
         assertEquals(listOf(installed), StoreLibrary.filter(snapshot, "Writer", StoreCategory.ALL))
+    }
+
+    @Test fun localDesktopCollisionDoesNotReplaceTheDownloadableCard() {
+        val supplied = terminal.copy(desktopId = "editor.desktop", id = "as:editor", packageNames = setOf("editor"),
+            installed = false, source = StoreSource.DOWNLOAD, storeCategory = StoreCategory.OFFICE)
+        val local = supplied.copy(id = "launcher:editor.desktop", packageNames = setOf("other"),
+            installed = true, source = StoreSource.LOCAL, storeCategory = StoreCategory.OTHER)
+        val snapshot = StoreCatalogSnapshot.EMPTY.copy(discover = listOf(supplied), installed = listOf(local))
+        assertEquals(listOf(supplied), StoreLibrary.filter(snapshot, "", StoreCategory.ALL))
+        assertEquals(listOf(local), StoreLibrary.filter(snapshot, "", StoreCategory.OTHER))
     }
 
     @Test fun samePackageSuiteEntriesRemainDistinctAndAllAppsHaveAVisibleCategory() {

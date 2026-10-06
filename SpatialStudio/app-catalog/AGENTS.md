@@ -14,9 +14,7 @@
 
 ## 约定
 - `Exec` 结构化为 argv，禁止 `sh -c`、管道、重定向、未加引号的 shell 元字符
-- 仅包管理的Vim/GCC/SSH/Make等终端工具按稳定管理ID和真实包列举，归开发；已安装
-  不授予OPEN，不调用resolveInstalledLauncher，不依赖或伪造desktop。Vim上游desktop
-  合并到同一管理条目，不另露可打开卡片；安装状态/版本与卸载目标读取pacman元信息。
+- Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 - 可启动项的 `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
 - Chromium/Electron：GUI 启动经 `ChromiumLaunch` 注入 `--ozone-platform=wayland`、
   `--no-sandbox`、`--use-gl=angle`、`--use-angle=opengles`、`--disable-features=Vulkan`；
@@ -60,8 +58,6 @@
 - APK本地storeOpenPolicies独立于展示文案、文件关联和窗口身份，按desktopId及包身份限制
   应用中心直接打开；禁用项不授予OPEN，旧卡片刷新后也拒绝启动，仍可安装/卸载。
 
-- 应用中心是SpatialStudio管理页的子模块。StoreLibrary按精确desktopId合并供给和已装入口，
-  已装动作优先，不合并同包的不同入口；recommendationOrder定义全部列表顺序，未知本机入口追加。
-  空搜索保留全部列表顺序，有查询按相关性检索。分类为办公/图像/影音/工具/社交/开发，终端归开发，即时通讯归社交。
-  每个供给、内置及本机已安装入口必须至少有一个具体分类，ALL只汇总、不作为归属；
-  未识别入口归工具；已安装项优先使用身份匹配的APK分类策略。内部审核状态不作为用户筛选。clientVersion独立于服务发布ID供设置显示。
+- 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+
+- 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json按稳定desktopId和语言保存展示文案；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。

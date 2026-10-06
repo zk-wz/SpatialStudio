@@ -25,7 +25,7 @@ class DesktopPolicyTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'entryPolicy.version'):
                 policy.require_immutable_policy(current, previous)
 
-    def test_full_supply_audit_follows_aliases_and_rejects_new_dependency_entry(self):
+    def test_full_supply_audit_follows_aliases_and_keeps_unlisted_apps_as_local(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as folder:
             package = Path(folder) / 'dependency.pkg.tar.xz'
             def make(desktop_id):
@@ -41,8 +41,9 @@ class DesktopPolicyTest(unittest.TestCase):
             self.assertEqual('component', rows[0]['role'])
             self.assertEqual('usr/lib/suite/base.desktop', rows[0]['target'])
             make('new-dependency-tool.desktop')
-            with self.assertRaisesRegex(ValueError, '未审查'):
-                policy.audit_desktops(self.registry, [package])
+            rows = policy.audit_desktops(self.registry, [package])
+            self.assertEqual('local-application', rows[0]['role'])
+            self.assertFalse(any(e['desktopId'] == rows[0]['desktopId'] for e in self.registry['entryPolicy']['visibleEntries']))
 
     def test_visible_app_requires_a_real_apk_icon(self):
         with tempfile.TemporaryDirectory(dir=ROOT/'tmp') as folder:

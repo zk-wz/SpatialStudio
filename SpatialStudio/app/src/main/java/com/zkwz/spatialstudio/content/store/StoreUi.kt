@@ -76,6 +76,7 @@ fun categoryLabel(category: StoreCategory): String = when (category) {
     StoreCategory.MEDIA -> stringResource(R.string.management_media)
     StoreCategory.TOOLS -> stringResource(R.string.management_tools)
     StoreCategory.SOCIAL -> stringResource(R.string.management_social)
+    StoreCategory.OTHER -> stringResource(R.string.management_other_apps)
 }
 
 @Composable
@@ -110,12 +111,12 @@ fun StoreSearchField(
 
 /** Exact APK-owned desktop identities; never resolve a remote icon path to a resource. */
 internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
-    "spatialdesktop-terminal.desktop", "foot.desktop" -> R.drawable.store_foot
+    "spatialdesktop-terminal.desktop" -> R.drawable.store_foot
     "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
     "thunar.desktop" -> R.drawable.store_thunar
     "gimp.desktop" -> R.drawable.store_gimp
     "mpv.desktop" -> R.drawable.store_mpv
-    "imv.desktop", "imv-dir.desktop" -> R.drawable.store_image
+    "imv.desktop" -> R.drawable.store_image
     "libreoffice-writer.desktop" -> R.drawable.store_libreoffice_writer
     "libreoffice-calc.desktop" -> R.drawable.store_libreoffice_calc
     "libreoffice-impress.desktop" -> R.drawable.store_libreoffice_impress
@@ -125,7 +126,6 @@ internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "com.microsoft.VSCode.desktop" -> R.drawable.store_vscode
     "com.moonlight_stream.Moonlight.desktop" -> R.drawable.store_moonlight
     "org.remmina.Remmina.desktop" -> R.drawable.store_remmina
-    "vim.desktop" -> R.drawable.store_vim
     else -> null
 }
 
@@ -135,7 +135,7 @@ fun StoreAppIcon(
     controller: StoreController,
     sizeDp: Int = 64,
 ) {
-    val bundled = bundledStoreIcon(item.desktopId)
+    val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null else bundledStoreIcon(item.desktopId)
     val bitmap by produceState<Bitmap?>(initialValue = null, item.id, item.generation) {
         value = if (bundled != null) null else withContext(Dispatchers.IO) {
             val file = controller.resolveIconFile(item) ?: return@withContext null
