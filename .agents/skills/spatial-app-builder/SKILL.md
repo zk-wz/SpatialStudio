@@ -58,6 +58,12 @@ recommendationOrder优先文件管理器/主浏览器，低频社交与Moonlight
 artifact及目录中的candidate字段属于当前供给协议；应用审核由客户端validation独立维护。
 远端存储由用户明确安排，私钥与本机配置仅保留项目忽略目录；不自动上传或push。
 
+## 开发供给恢复
+
+当前GitCode链接只供开发机按AppCenterServer/bootstrap/gitcode-app.json下载固定合集。运行AppCenterServer/scripts/bootstrap-local.py生成本机目录信任、开发TLS和只含配置文件origin的本地签名目录；不将GitCode下载URL回填当前客户端，不部署远端目录。服务就绪后使用清单selection构建Debug，不能混用后来客户端或制品；完整流程见根目录[应用中心指南](../../../APP-CENTER.md)。
+
+配方版本锁的installExtraPackages固定该版本附加安装目标，生成客户端与构建合集共同消费；新配方维护不能改变已上传旧批次的安装目标。下载清单和脚本入Git，大包、缓存、生成的信任与私钥进入项目忽略目录。
+
 ## 展示与应用专属说明
 
 供给应用的display按desktopId提供summary、description、descriptionSources和usageInstructions，平台内置应用同样维护；未知本地入口保持实际desktop文案。

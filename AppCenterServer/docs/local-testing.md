@@ -3,6 +3,22 @@
 客户端与服务发布共同读取apps/client-versions/<客户端版本>.json，配方格式见
 [应用供给](../apps/README.md)。本地收录由目录服务与独立HTTPS文件服务共同提供。
 
+## 从GitCode恢复开发供给
+
+GitCode链接用于开发机下载完整合集，不作为当前客户端安装链接。代码仓库跟踪bootstrap/gitcode-app.json中的文件名、公开直链、固定size/hash、客户端选择与目录模板；大包、缓存、开发证书及私钥不入Git。包签名公开信任随Git分发，包内原签名保持。
+
+参考配置将本机目录公钥/私钥放在tmp/appcenter-keys，文件服务证书放在tmp/appcenter-files；脚本自动生成本机RSA-3072信任和开发TLS，无需原开发者的目录私钥或包签名私钥。准备三个appcenter配置组后：
+
+```bash
+python3 AppCenterServer/scripts/bootstrap-local.py
+python3 AppCenterServer/scripts/service.py start
+python3 AppCenterServer/scripts/service.py status
+```
+
+bootstrap-local.py依次下载、Range续传并核验每个完整合集，公开目录只放已校验的tar.gz。随后按配置的appcenter_files.device_base_url生成本地签名目录和逐应用安装响应，不把下载清单中的GitCode URL复制到运行目录。已有服务在新增发布后使用service.py restart重新加载；搭建脚本不自动切换服务。
+
+--offline仅使用完整缓存；--reuse-dir支持项目内已有完整合集。旧目录、URL或制品不匹配时须使用新release_id；过期目录也用新ID重新生成，完整缓存可复用。配置或来源不匹配时不覆盖已有制品、发布或公开信任。搭建完成后使用脚本输出的selection生成匹配客户端，默认Gradle选择读取该公共清单；有新客户端版本也不能混用旧上传批次。验证范围见[恢复记录](bootstrap-validation.md)。
+
 ## 配置与版本
 
 本机配置读取被Git忽略的spatialstudio.local.toml：
@@ -135,7 +151,7 @@ python3 -m unittest discover -s AppCenterServer/tests -v
 验证字段分别定义：客户端validation管理审核；制品及目录validationStatus=candidate为当前协议字段；
 channel=testing是当前分发配置。这些协议字段不撤销管理员确认，也不授予自动功能结果。
 
-## 可选远端存储
+## 后续正式文件分发
 
 用户明确安排远端文件宿主时，校验逐合集HTTPS URL、size/hash、Range及重定向，
 签署新release并更新匹配客户端。外部存储保持与目录服务分离，目录不代理包。

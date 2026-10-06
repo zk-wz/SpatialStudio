@@ -111,5 +111,9 @@
         "LGPL-2.1-only"
       ]
     }
+  ],
+  "installExtraPackages": [
+    "libvncserver",
+    "freerdp"
   ]
 }

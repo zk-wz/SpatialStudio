@@ -64,7 +64,15 @@ P6-016：设置 → 常规 → 键盘使用一句简短说明及显示/隐藏虚
 
 - 开发供给恢复已完成：Git跟踪12个GitCode合集直链/大小/hash及匹配1.0.5清单，脚本依次下载并生成本机签名目录/TLS，运行目录只含本地HTTPS链接；97项主机检查、真实下载及本地双服务验证通过，未改变真机或Release来源。流程见根目录[应用中心指南](../../APP-CENTER.md)。
 
-- P6.3-024/025/026：VS Code、Moonlight及Remmina VNC已签名部署并完成Debug安装/入口像素；C项目在VS Code集成终端编译运行通过。待管理员确认，Moonlight未检测到硬解，远程连接/串流与Release未证明，见[验证](../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)。
+- 应用中心来源失配已修复：Debug 1.0.5匹配已发布目录，完整14项恢复，无清数据；构建前校验发布及完整应用契约，拒绝未发布来源。详见[来源恢复](../research/appcenter-source-repair-20261007.md)。
+
+- P6-011：GIMP画布滚轮源码诊断确认GTK3平滑增量乘画布步长，平台48倍/16下限会放大；输入控制器可改小步动作但非倍率调节，尚未应用。真机分数输入已核对，画布PixelCopy无数据，位移/配置/共享回归待验，见[诊断](../research/device-validation-phase6.md#gimp-画布滚轮消费与配置边界)。
+
+- 单应用合集覆盖12款/套件、14个下载入口；当前上传目录为`downloads/appcenter/packages/remmina-rdp-20261007/`，匹配客户端1.0.6和共享入口包2.0.5-5，含VS Code 1.140.0-4与补齐RDP依赖的Remmina。12个合集完整核验、Debug实际签名安装/来源版本图标检查、16.3秒基础smoke和独立Turnip/Zink GPU专项通过；本轮覆盖未清数据。GitCode已上传的1.0.5批次用于开发机恢复本地HTTPS供给；1.0.6为独立的新批次，尚未纳入公共下载清单。当前客户端保持内网来源，公网客户端/Release供给仍待验。
+
+- P6.3-024：VS Code 1.140.0-4包内code命令与Wayland适配已通过Debug终端/项目树实图；匹配1.0.5的Release构建、正式签名安装和静态smoke通过，换签已清除数据并保留home/设置备份。Release应用中心来源、CLI功能及管理员确认仍开放，见[CLI](../research/device-validation-phase6.md#vs-code-终端命令入口)与[Release范围](../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)。
+- P6.3-026：Remmina已补齐FreeRDP 3.32.1官方依赖，clientVersion 1.0.6实际加载RDP/VNC，Remmina与Thunar普通启动像素通过；图形准备阻塞已恢复。头显误连Wi-Fi导致TCP超时，切换正确网络后头显及实际Guest的3389连接与RDP协商通过；Debug现场核验实际Windows画面与native键鼠事件，管理员确认本次头显键鼠可控制Windows；管理员对照确认PICO互联连接未断时RDP键鼠失效，须先完全断开互联；窗口消失不等于断联，底层机制与正式审核/性能/Release仍待验，保持unverified，见[连接诊断](../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)。
+- P6.3-025：Moonlight归工具，通用密度修复保留；启动闪白已由密集Surface采样复现，两项缓冲对照未解决，是否通用缺陷未定。按管理员要求停止实验并清理临时改动；闪白适配、硬解与串流/头显/Release仍待办，保持unverified，见[诊断](../research/device-validation-phase6.md#moonlight-启动闪屏与硬解诊断)。
 
 - P6.1-019：顶部目录状态提示删除、窗口操作间距与单击安装已装Debug；89项app单测、16.4秒基础smoke及imv安装循环通过，无清数据。显示窗口无法调回视野已由头显确认，当前调用只激活并保留原位置；需核对PICO Shared Space重新定位接口，页面/设置和Release待验。
 

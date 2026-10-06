@@ -50,8 +50,9 @@ class ProjectConfigTest(unittest.TestCase):
             ('http://127.0.0.1:14221','http://example.com:14221'),
             ('port = 14221','port = 70000'),
             ('downloads/appcenter/catalog','../../outside'),
-            ('mousepad-links-20261004','../outside'),
+            (load_config(EXAMPLE_CONFIG).get('appcenter.release_id'),'../outside'),
         ]:
+            self.assertIn(old, text)
             with self.subTest(new=new), self.assertRaises(ConfigError):
                 load_config(self.write_config(text.replace(old,new,1)))
 
@@ -79,7 +80,7 @@ class ProjectConfigTest(unittest.TestCase):
 
     def test_build_inputs_and_keys_must_stay_inside_project(self):
         text = EXAMPLE_CONFIG.read_text()
-        for old in ['downloads/appcenter/snapshots/releases/note-apps-catalog-20261004',
+        for old in [load_config(EXAMPLE_CONFIG).get('appcenter_build.source_release'),
                     'tmp/appcenter-keys/catalog-private.pem', 'tmp/appcenter-keys/gnupg']:
             with self.subTest(old=old), self.assertRaises(ConfigError):
                 load_config(self.write_config(text.replace(old, '../../outside', 1)))

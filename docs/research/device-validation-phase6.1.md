@@ -73,3 +73,12 @@ scripts/smoke-device-linux.sh --configuration Release
 换签卸载重装会清除应用数据、rootfs 与 Linux home，需要重新安装离线环境。
 Release smoke 主要断言 ABI/SDK、无 Debug probe、非 DEBUGGABLE；不覆盖头显画面、
 实际输入、编辑保存、音频同步和长稳。机器配置及原始日志只留项目忽略目录。
+
+## 应用中心来源失配恢复
+
+2026-10-07，OS6.2/Android16，Debug客户端1.0.5。未发布的remmina供给草稿被编入APK，
+签名目录请求失败，待安装列表为空，仅保留已装Firefox。使用已发布的vscode-cli-20261007及匹配清单，
+同签名覆盖恢复全部14入口，imv实际安装Completed且列表刷新成功；未清应用数据、rootfs或home。
+Debug构建新增已发布目录验签与完整身份/版本/profile/基线准入；76项主机检查、catalog单测和构建通过。
+最终smoke、APK hash、复现及Release用户命令见[来源恢复记录](appcenter-source-repair-20261007.md)。
+Release未验，本地Debug来源与开发CA不进入Release；头显列表和点击目视待用户复核。

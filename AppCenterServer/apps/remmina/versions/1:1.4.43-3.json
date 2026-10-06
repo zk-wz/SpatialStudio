@@ -16,5 +16,8 @@
     "size": 1107928,
     "signatureSha256": "2b8da31816ade9d4df31cab2c2d840f6803aae2bbdead3a0bfcb78ae01f587b4"
   },
-  "patches": []
+  "patches": [],
+  "installExtraPackages": [
+    "libvncserver"
+  ]
 }

@@ -28,12 +28,14 @@
 客户端版本清单的recommendationOrder可编辑推荐顺序，clientVersion作为应用中心版本。
 
 应用安装包存放在独立本地HTTPS服务，应用中心服务端提供签名链接与校验元数据。
+开发者可按Git跟踪的公开下载清单从GitCode恢复完整合集，在本机生成签名目录信任和开发TLS，再启动两个本地服务；客户端使用本机HTTPS链接。恢复流程见[本地操作](docs/local-testing.md)。
 管理员确认指定版本可用后完成当前应用中心收录；远端存储在用户安排时独立接入。
 
 主要目录：
 
 - `apps/`：应用配方、客户端版本清单和生成工具。
 - `scripts/`：安装包发布、签名及本地服务管理。
+- `bootstrap/`：开发供给恢复用的公开下载链接、hash及匹配目录模板。
 - `server/`：按应用与版本分发直链的只读服务。
 - `local_files/`：本地安装包 HTTPS 存储服务。
 - `docs/plan.md`：详细设计；`docs/local-testing.md`：本地操作；`docs/TODO.md`：功能任务。

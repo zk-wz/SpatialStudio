@@ -520,7 +520,8 @@ val generateAppCenterDebugAssets by tasks.registering(GenerateAppCenterDebugAsse
     dependsOn("fetchRootfs", "fetchGuestBase")
     resourceDirectory.set(layout.buildDirectory.dir("generated/appcenter-res"))
     assetDirectory.set(layout.buildDirectory.dir("generated/appcenter-assets"))
-    commandLine("python3", rootProject.file("../AppCenterServer/scripts/generate-debug-assets.py"))
+    commandLine("python3", rootProject.file("../AppCenterServer/scripts/generate-debug-assets.py"),
+        "--selection", rootProject.extra["appCenterSelection"])
     outputs.upToDateWhen { false }
 }
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->

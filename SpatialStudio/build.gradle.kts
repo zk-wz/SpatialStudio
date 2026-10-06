@@ -1,5 +1,6 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 import org.gradle.api.artifacts.ProjectDependency
+import groovy.json.JsonSlurper
 
 plugins {
     alias(libs.plugins.android.application) apply false
@@ -9,11 +10,18 @@ plugins {
     alias(libs.plugins.kotlin.compose) apply false
 }
 
+// The public bootstrap manifest owns the default development batch; explicit selections override it.
+val appCenterSelection = providers.gradleProperty("appCenterSelection").orElse(
+    providers.fileContents(layout.projectDirectory.file("../AppCenterServer/bootstrap/gitcode-app.json")).asText.map {
+        (JsonSlurper().parseText(it) as Map<*, *>)["selection"] as String
+    }
+)
+extra["appCenterSelection"] = appCenterSelection.get()
+
 // Software builds are separate; APK builds consume only checked-in recipe metadata.
 val generateAppCenterClient by tasks.registering(Exec::class) {
     val recipes = rootProject.file("../AppCenterServer/apps")
-    val selection = providers.gradleProperty("appCenterSelection")
-        .orElse("AppCenterServer/apps/client-versions/1.0.0.json")
+    val selection = appCenterSelection
     inputs.files(fileTree(recipes) { exclude("**/workspace/**", "**/__pycache__/**") })
     inputs.property("selection", selection)
     inputs.file(rootProject.file("../${selection.get()}"))

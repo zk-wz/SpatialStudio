@@ -155,6 +155,16 @@ def recipe(name, version, apps_root=APPS):
     if lock['mode'] == 'binary':
         from build_vendor import validate_lock
         validate_lock(lock)
+    if 'installExtraPackages' in lock:
+        extras = lock['installExtraPackages']
+        if (not isinstance(extras, list) or len(extras) > 16 or any(not isinstance(p, str) for p in extras)
+                or len(set(extras)) != len(extras) or any(p not in app['extraPackages'] for p in extras)
+                or app['packageName'] in extras or ENTRY_POLICY_PACKAGE in extras):
+            raise ValueError('版本锁附加运行包必须有界、唯一并来自已声明供给')
+        app['installExtraPackages'] = extras
+        targets = [app['packageName']] + extras + [ENTRY_POLICY_PACKAGE]
+        app['management']['installPackages'] = targets
+        app['management']['installArgv'] = ['pacman', '-Syu', '--'] + targets
     return directory, app, lock
 
 

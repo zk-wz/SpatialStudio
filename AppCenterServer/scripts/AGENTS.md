@@ -7,5 +7,6 @@
 - init-local-files.py 根据下载 origin 创建 SAN 证书，--renew 后须重建 Debug；service.py 管理 catalog/files/all，完整本地部署运行catalog/files，独立目录部署使用--role catalog。
 - device.py 通过统一 ADB 仅为回环 origin 建立真机 reverse，拒绝模拟器。LAN 下载不建 reverse。
 - generate-debug-assets.py 仅提供公开信任/配置和 Debug 指定下载域 CA；禁止私钥入 APK、TrustAll 或关闭 hostname 验证。
+- bootstrap-local.py 按Git跟踪的bootstrap清单依次取得并核验合集，生成本机信任、开发TLS和只含配置文件origin的本地签名目录；不上传制品、不部署远端服务、不将GitCode链接作为当前客户端链接。支持完整缓存复用和Range续传，下载失败不公开未校验文件。
 - 共享 spatialdesktop-app-entries 包只安装明确辅助入口的 NoDisplay 覆盖及供给审查/许可，不含脚本；由项目签名。源码重建包同样必须验签，官方依赖保持上游原包。
 - 完整扫描 base/overlay/全部依赖 desktop 与软链接；未知可见入口或缺图标阻断发布。输入可以包含未选中的已知应用，供给分类不授予其客户端启动兼容；用户本地应用不受该审查名单过滤。
