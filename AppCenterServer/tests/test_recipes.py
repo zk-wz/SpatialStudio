@@ -17,6 +17,25 @@ spec.loader.exec_module(source_check)
 
 
 class RecipeTest(unittest.TestCase):
+    def test_center_open_policy_preserves_file_launcher_and_binary_inputs(self):
+        path = APPS / 'client-versions/1.0.4.json'
+        registry, catalog = client_documents(path)
+        self.assertEqual(['thunar.desktop', 'firefox.desktop'], catalog['recommendationOrder'][:2])
+        self.assertEqual(['qq.desktop', 'com.moonlight_stream.Moonlight.desktop', 'org.remmina.Remmina.desktop'],
+                         catalog['recommendationOrder'][-3:])
+        self.assertEqual({'imv.desktop', 'vim.desktop'}, {p['desktopId'] for p in catalog['storeOpenPolicies']})
+        self.assertTrue(all(p['openFromCenter'] is False for p in catalog['storeOpenPolicies']))
+        self.assertEqual(['/usr/bin/imv'], next(a for a in catalog['apps'] if a['appId'] == 'imv')['execOverride'])
+        self.assertEqual(client_documents(APPS / 'client-versions/1.0.3.json')[0]['apps'], registry['apps'])
+        value = json.loads(path.read_text())
+        value['clientVersion'] = '1.0.0'
+        for invalid in [dict(desktopId='imv.desktop', packageName='vim', openFromCenter=False),
+                        dict(desktopId='imv.desktop', packageName='imv', openFromCenter='false')]:
+            value['storeOpenPolicies'] = [invalid]
+            write(self.path, value)
+            with self.assertRaisesRegex(ValueError, '打开策略'):
+                client_documents(self.path, self.root)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=ROOT / 'tmp', prefix='app-recipes-test.')
         self.root = Path(self.temp.name) / 'apps'
@@ -208,7 +227,8 @@ class RecipeTest(unittest.TestCase):
 
     def test_usage_placeholders_and_display_identity_are_required(self):
         _, catalog = client_documents(self.path, self.root)
-        self.assertTrue(all(row['summary'] and row['usageInstructions'] == '' for row in catalog['presentations']))
+        self.assertTrue(all(row['summary'] and isinstance(row['usageInstructions'], str) for row in catalog['presentations']))
+        self.assertEqual('', next(row for row in catalog['presentations'] if row['desktopId'] == 'org.xfce.mousepad.desktop')['usageInstructions'])
         path = self.root / 'imv/app.json'
         app = json.loads(path.read_text())
         del app['display'][0]['usageInstructions']

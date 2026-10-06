@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.catalog
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -110,6 +111,27 @@ class CatalogStoreTest {
         assertEquals(listOf("/usr/bin/example"), store.resolveInstalledLauncher(card)?.argv)
         assertTrue(desktop.delete())
         org.junit.Assert.assertNull(store.resolveInstalledLauncher(card))
+    }
+
+    @Test fun `APK policy blocks center opening while preserving file and window catalog entry`() {
+        val root = tmp.newFolder("center-policy-root")
+        val desktop = File(root, "usr/share/applications/example.desktop")
+        desktop.parentFile.mkdirs()
+        desktop.writeText("[Desktop Entry]\nType=Application\nName=Example\nExec=/usr/bin/example %F\n")
+        val desc = File(root, "var/lib/pacman/local/example-1.0-1/desc")
+        desc.parentFile.mkdirs()
+        desc.writeText("%NAME%\nexample\n\n%VERSION%\n1.0-1\n")
+        File(desc.parentFile, "files").writeText("%FILES%\nusr/share/applications/example.desktop\n")
+        val home = tmp.newFolder("center-policy-home")
+        val store = CatalogStore({ root }, { home }, { File(tmp.root, "center-policy-user.json") },
+            curatedJson = { """{"apps":[],"storeOpenPolicies":[{"desktopId":"example.desktop","packageName":"example","openFromCenter":false}]}""" })
+        val catalog = store.refresh()
+        val card = store.store.value.installed.single { it.desktopId == "example.desktop" }
+        assertFalse(card.openFromCenter)
+        assertEquals(StoreAction.NONE, card.action)
+        org.junit.Assert.assertNull(store.resolveInstalledLauncher(card.copy(launchable = true, action = StoreAction.OPEN)))
+        assertEquals(listOf("/usr/bin/example"), catalog.installed.single { it.desktopId == card.desktopId }.argv)
+        assertTrue(store.windowApplications.value.any { it.desktopId == card.desktopId })
     }
 
     @Test

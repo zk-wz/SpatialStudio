@@ -22,6 +22,7 @@ object StoreMerger {
         installedVersions: Map<String, String> = emptyMap(),
         clientVersion: String = "",
         recommendationOrder: List<String> = emptyList(),
+        openPolicies: List<StoreOpenPolicy> = emptyList(),
     ): StoreCatalogSnapshot {
         val launchersByDesktop = LinkedHashMap<String, AppEntry>()
         for (launcher in launchers) {
@@ -61,7 +62,10 @@ object StoreMerger {
             )
         }
         val display = presentations.associateBy(StorePresentation::desktopId)
+        val policies = openPolicies.associateBy(StoreOpenPolicy::desktopId)
         fun present(item: StoreItemSnapshot): StoreItemSnapshot {
+            val openFromCenter = policies[item.desktopId]?.takeIf { it.packageName in item.packageNames }
+                ?.openFromCenter ?: true
             val copy = display[item.desktopId]?.takeIf { it.packageName in item.packageNames }
             val actualVersion = if (item.installed) item.packageNames.mapNotNull(installedVersions::get).distinct().singleOrNull() else null
             val validation = if (item.installed && item.validation == ValidationStatus.VERIFIED &&
@@ -69,6 +73,9 @@ object StoreMerger {
                 curated.any { it.desktopId == item.desktopId && it.validation == ValidationStatus.VERIFIED }
             ) ValidationStatus.UNVERIFIED else item.validation
             return item.copy(summary = copy?.summary ?: item.summary,
+                openFromCenter = openFromCenter,
+                launchable = item.launchable && openFromCenter,
+                action = if (!openFromCenter && item.action == StoreAction.OPEN) StoreAction.NONE else item.action,
                 validation = validation,
                 description = copy?.description?.trim() ?: item.description,
                 version = actualVersion ?: copy?.version,

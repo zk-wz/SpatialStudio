@@ -157,6 +157,9 @@ data class CatalogGeneration(
 
 enum class StoreAction { OPEN, INSTALL, NONE }
 
+/** APK-owned center action; file associations and window identity remain independent. */
+data class StoreOpenPolicy(val desktopId: String, val packageName: String, val openFromCenter: Boolean)
+
 /** Build-time application copy, independent of online availability and launch policy. */
 data class StorePresentation(
     val desktopId: String,
@@ -193,6 +196,7 @@ data class StoreItemSnapshot(
     val keywords: Set<String> = emptySet(),
     val version: String? = null,
     val usageInstructions: String = "",
+    val openFromCenter: Boolean = true,
 )
 
 data class StoreCatalogSnapshot(

@@ -186,6 +186,7 @@ class DeviceDebugProvider : ContentProvider() {
                                 JSONObject().put("desktopId", item.desktopId).put("id", item.id)
                                     .put("category", item.storeCategory.name).put("action", item.action.name)
                                     .put("installed", item.installed)
+                                    .put("openFromCenter", item.openFromCenter).put("launchable", item.launchable)
                             }))
                         body.put("installedItems", JSONArray(catalog.installed.map { item ->
                             val row = JSONObject().put("appId",item.appId).put("desktopId",item.desktopId)

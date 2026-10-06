@@ -50,6 +50,7 @@ Debug应用及本地模拟器支持整体替换、仅按相对路径名称补缺
 
 ## 下一步
 
+- P6.1-020/P6.3-027～030：Vim/GCC/SSH/Make按仅包管理条目归开发，提供安装/卸载且显示禁用的“打开”按钮；规则已同步skill/AGENTS；Vim已有卡片禁用打开已接入，无desktop类型与逐款供给待实现。
 
 - P6.3-024/025/026：VS Code、Moonlight及Remmina VNC已签名部署并完成Debug安装/入口像素；C项目在VS Code集成终端编译运行通过。待管理员确认，Moonlight未检测到硬解，远程连接/串流与Release未证明，见[验证](../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)。
 

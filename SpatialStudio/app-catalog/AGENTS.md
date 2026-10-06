@@ -14,7 +14,10 @@
 
 ## 约定
 - `Exec` 结构化为 argv，禁止 `sh -c`、管道、重定向、未加引号的 shell 元字符
-- `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
+- 仅包管理的Vim/GCC/SSH/Make等终端工具按稳定管理ID和真实包列举，归开发；已安装
+  不授予OPEN，不调用resolveInstalledLauncher，不依赖或伪造desktop。Vim上游desktop
+  合并到同一管理条目，不另露可打开卡片；安装状态/版本与卸载目标读取pacman元信息。
+- 可启动项的 `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
 - Chromium/Electron：GUI 启动经 `ChromiumLaunch` 注入 `--ozone-platform=wayland`、
   `--no-sandbox`、`--use-gl=angle`、`--use-angle=opengles`、`--disable-features=Vulkan`；
   Chromium Wayland 使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认

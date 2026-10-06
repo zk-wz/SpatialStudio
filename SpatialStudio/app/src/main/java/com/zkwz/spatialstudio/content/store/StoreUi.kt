@@ -76,6 +76,7 @@ fun categoryLabel(category: StoreCategory): String = when (category) {
 }
 
 fun actionLabel(item: StoreItemSnapshot): String = when {
+    !item.openFromCenter && item.installed -> "打开"
     item.disabledReason != null -> when (item.disabledReason) {
         "incompatible" -> "不兼容"
         "xwayland-required" -> "需要 XWayland"
@@ -206,6 +207,10 @@ fun StoreAppCard(
                 Text("已安装", fontSize = 14.sp, color = StoreCaption)
             }
             Spacer(Modifier.weight(1f))
+            if (!item.openFromCenter && !item.installed) {
+                ManagementButton(onClick = {}, enabled = false) { Text("打开") }
+                Spacer(Modifier.width(8.dp))
+            }
             ManagementButton(
                 onClick = {
                     when (item.action) {

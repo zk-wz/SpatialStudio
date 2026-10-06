@@ -111,9 +111,13 @@ WSL NAT 通过限来源的 Windows 转发与防火墙访问，证书 SAN 必须�
 
 ## 终端工具供给
 
-开发机核对完整输入→生成不可变ZIP→将ZIP放入文件宿主（本轮本地，后续GitCode）→
-核对真实URL/size/hash/可匿名下载→签署目录→原子发布新元数据。改URL/版本都生成新
-签名发布，不覆盖旧release。目录服务仅持公钥，不保存发布私钥或文件宿主上传凭据。
+Vim、GCC、SSH、Make等shell工具作为开发栏目的仅包管理项，提供安装/卸载，显示禁用的“打开”按钮。
+管理身份与真实包关联，状态来自pacman；预装工具也按实际已装状态管理，不自动归为不可卸载builtin。
+GCC/Make/OpenSSH/Vim分别以gcc/make/openssh/vim包维护版本和签名；安装SSH包不启用sshd。
+仅包管理项不要求desktop、Exec或启动profile，也不从卡片打开终端；Vim的desktop不授予打开能力。
+安装和卸载仍使用完整依赖求解与统一保护，必须处理base-devel等元包对可选工具的依赖及卸载影响。
+图形应用原有启动策略独立保留。当前配方与生成schema仍绑定desktop/profile，该类型尚未实现，
+扩展任务见SRV-A2-010；不以伪造GUI入口或文档声明代替客户端支持。
 
 ## 客户端版本清单与资源生成
 

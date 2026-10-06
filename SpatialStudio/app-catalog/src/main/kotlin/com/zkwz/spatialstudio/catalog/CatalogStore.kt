@@ -39,6 +39,13 @@ class CatalogStore(
     private val inputCapabilities: Map<String, BackBehavior> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         parseInputCapabilities()
     }
+    private val storeOpenPolicies: List<StoreOpenPolicy> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        val rows = clientDocument.optJSONArray("storeOpenPolicies") ?: JSONArray()
+        (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            StoreOpenPolicy(row.getString("desktopId"), row.getString("packageName"), row.getBoolean("openFromCenter"))
+        }.also { check(it.map(StoreOpenPolicy::desktopId).distinct().size == it.size) }
+    }
 
     @Volatile
     var snapshot: CatalogSnapshot = CatalogSnapshot(emptyList(), emptyList(), 0)
@@ -124,6 +131,7 @@ class CatalogStore(
             catalogAvailable = catalogAvailable,
             catalogError = project.error,
             presentations = presentations,
+            openPolicies = storeOpenPolicies,
             installedVersions = installedPackageVersions(),
             clientVersion = clientDocument.optString("clientVersion"),
             recommendationOrder = clientDocument.optJSONArray("recommendationOrder")?.let { rows ->

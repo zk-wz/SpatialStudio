@@ -1,7 +1,8 @@
 # 应用共同契约
 
 本契约用于任何准备安装、收录或产品化的应用。先确定应用属于 guest Linux Wayland、未来
-rootless XWayland、Android Host 原生能力，还是仅测试/诊断软件，再应用相应条目。
+rootless XWayland、Android Host 原生能力、仅包管理的终端工具，还是仅测试/诊断软件，
+再应用相应条目。终端工具不适用GUI启动、空间窗口、输入和渲染矩阵。
 
 ## 1. 供给、来源与状态
 
@@ -19,6 +20,18 @@ rootless XWayland、Android Host 原生能力，还是仅测试/诊断软件，�
 自动矩阵、GPU/安全/性能与APK Release分别记录。AUR/yay属于高级终端边界。
 
 ## 2. 发现与启动
+
+Vim、GCC、SSH、Make等终端shell工具归开发，作为仅包管理项显示安装/卸载，显示禁用的“打开”按钮。
+身份按稳定管理ID与真实包关联，不依赖desktop、Exec或launch profile；预装项仍按实际
+pacman状态管理。Vim的上游desktop不授予打开能力，合并发现/已装列表时不产生另一张
+可打开卡片。仅包管理项不进入普通启动解析，也不以打开终端代替缺省动作。
+安装与卸载继续验签和依赖求解；SSH命令对应OpenSSH包，安装客户端不启动sshd。
+
+需要文件参数的imv等GUI应用保留文件关联启动，应用中心的“打开”按钮可见但禁用。
+APK本地storeOpenPolicies按desktopId与包身份控制中心动作；不能据此隐藏文件关联或窗口身份。
+未安装时禁用“打开”与安装操作同时显示，目录离线时保留同一打开策略。
+recommendationOrder将文件管理器/主浏览器置前、低频社交/远程串流和VNC工具置后。
+GTK/Electron等文件选择对话框不是独立文件管理器，无独立应用身份时不另建卡片。
 
 - `.desktop` 按 Desktop Entry 子集解析，`Exec` 转成 argv；拒绝路径穿越、超长字段、管道、
   重定向和未受控 shell 元字符。`Terminal=true` 使用受控终端 argv 包装。

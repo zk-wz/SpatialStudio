@@ -198,7 +198,7 @@ AppImage/Flatpak 不作为首版主线；具体高价值应用需要时另做兼
 |6|应用可用底座|输入/音频/窗口/当前 Debug 回归与通用性能仍开放|[Phase 6](phases/phase-6.md)|
 |6.1|固定来源包管理/启动|签名目录、完整计划、恢复、profile、首款服务闭环|[Phase 6.1](phases/phase-6.1.md)|
 |6.2|维护/退出/恢复|ARM 供给保护、正常保存关闭、安全停止、home 保留恢复|[Phase 6.2](phases/phase-6.2.md)|
-|6.3|逐款应用供给|22 款独立 TODO，先 P0/P1，再 P2；各版本独立验收|[Phase 6.3](phases/phase-6.3.md)|
+|6.3|逐款应用供给|30 款独立 TODO，先 P0/P1，再 P2；各版本独立验收|[Phase 6.3](phases/phase-6.3.md)|
 |7|可选 XWayland|高价值具体应用驱动，G6 才能称通过|[Phase 7](phases/phase-7.md)|
 |8|发布/升级/供应链|正式签名、版本、许可证/源码、恢复、用户 Release 反馈|[Phase 8](phases/phase-8.md)|
 |9|性能/长稳/持续应用|真实共存/热/输入/下载与发布验收，延期布局能力保留未证|[Phase 9](phases/phase-9.md)|

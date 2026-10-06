@@ -155,6 +155,9 @@ fun StoreDetailPage(
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(ManagementSurface)
                             .padding(horizontal = 10.dp, vertical = 4.dp))
                 }
+                if (!item.openFromCenter && !item.installed) {
+                    ManagementButton(onClick = {}, enabled = false) { Text("打开") }
+                }
                 ManagementButton(
                     onClick = {
                         when (item.action) {

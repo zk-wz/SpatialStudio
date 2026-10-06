@@ -66,7 +66,7 @@
     {
       "desktopId": "imv.desktop",
       "summary": "轻量级图片查看器",
-      "usageInstructions": "",
+      "usageInstructions": "在 Thunar 文件管理器中选择图片，通过“打开方式”选择 imv；也可在终端中运行 imv 并指定图片路径。",
       "description": "imv 是轻量的图片查看器，支持 PNG、JPEG、WebP 等常见格式。适合浏览单张图片或连续查看文件夹中的图片，可通过快捷键控制浏览，也支持按时间自动切换图片。",
       "descriptionSources": [
         "https://git.sr.ht/~exec64/imv/blob/v5.0.1/README.md"

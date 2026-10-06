@@ -30,7 +30,11 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
   left the composition"）。诊断导出同样由 Application 级工具任务持有。
-- 应用中心的页签、筛选、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
+- 应用中心仅包管理的终端工具卡片显示安装/卸载及实际包状态，显示禁用的“打开”按钮，不从卡片启动终端；
+  Vim/GCC/SSH/Make归开发。操作由条目管理能力决定，不因已安装或存在desktop默认变为打开。
+- imv等需要文件参数的图形项按openFromCenter保留禁用的“打开”，未装时另保留安装按钮；
+  卡片和详情一致，文件关联启动独立，不把文件选择对话框列为独立文件管理器。
+- 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
 - `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；安装与卸载成功
   准备后直接提交，不提供二次确认；包/窗口保护与服务事务所有权不得绕过。提交前取消必须

@@ -245,11 +245,24 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     for desktop in order:
         identifier(desktop, r'[A-Za-z0-9._-]+\.desktop')
     supported = {row['desktopId'] for row in clients} | {row['desktopId'] for row in body['entryPolicy']['visibleEntries']}
+    identities = {row['desktopId']: row['packageName'] for row in clients + body['entryPolicy']['visibleEntries']}
+    open_policies = body.get('storeOpenPolicies', [])
+    if not isinstance(open_policies, list) or len(open_policies) > 64:
+        raise ValueError('应用中心打开策略必须为有界列表')
+    seen = set()
+    for policy in open_policies:
+        if (not isinstance(policy, dict) or set(policy) != {'desktopId', 'packageName', 'openFromCenter'}
+                or type(policy['openFromCenter']) is not bool
+                or not isinstance(policy['desktopId'], str) or not isinstance(policy['packageName'], str)
+                or policy['desktopId'] in seen
+                or identities.get(policy['desktopId']) != policy['packageName']):
+            raise ValueError('应用中心打开策略必须绑定唯一入口及真实包身份')
+        seen.add(policy['desktopId'])
     order = [desktop for desktop in order if desktop in supported]
     order += [row['desktopId'] for row in clients + body['entryPolicy']['visibleEntries'] if row['desktopId'] not in order]
     return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body)), dict(
         schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, presentations=presentations,
-        recommendationOrder=order)
+        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies))
 
 
 

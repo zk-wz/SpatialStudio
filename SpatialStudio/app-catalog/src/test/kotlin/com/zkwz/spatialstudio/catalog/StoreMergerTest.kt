@@ -16,6 +16,35 @@ class StoreMergerTest {
 
     private val generation = CatalogGeneration.EMPTY.copy(locale = "zh_CN")
 
+    @Test fun `center open policy preserves install verification and exact file launcher`() {
+        val component = parseFixture().single { it.componentId == "org.xfce.mousepad" }
+        val entry = launcher("org.xfce.mousepad", "org.xfce.mousepad.desktop", "Mousepad").copy(packageName = "mousepad")
+        val policy = StoreOpenPolicy(entry.desktopId, "mousepad", false)
+        fun state(installed: Boolean, online: Boolean = true, policyValue: StoreOpenPolicy = policy) =
+            StoreMerger.merge(listOf(component), setOf("mousepad"), if (installed) listOf(entry) else emptyList(),
+                curatedMousepad(), "zh_CN", generation, catalogAvailable = online, openPolicies = listOf(policyValue))
+        val before = state(false).discover.single()
+        assertFalse(before.openFromCenter)
+        assertTrue(before.installable)
+        assertEquals(StoreAction.INSTALL, before.action)
+        val openSnapshot = state(true, policyValue = policy.copy(openFromCenter = true))
+        val stale = openSnapshot.installed.single()
+        for (online in listOf(true, false)) {
+            val current = state(true, online)
+            for (card in current.installed + current.discover) {
+                assertFalse(card.openFromCenter)
+                assertFalse(card.launchable)
+                assertEquals(StoreAction.NONE, card.action)
+                assertNull(card.disabledReason)
+                assertEquals(stale.validation, card.validation)
+            }
+            val catalog = CatalogSnapshot(listOf(entry), emptyList(), 1)
+            assertNull(StoreLaunchResolver.resolve(stale, current, catalog))
+            assertEquals(entry, catalog.installed.single())
+        }
+        assertTrue(state(true, policyValue = policy.copy(packageName = "unrelated")).installed.single().launchable)
+    }
+
     @Test fun `reviewed application keeps verification only for its installed package version`() {
         val imv = launcher("imv", "imv.desktop", "imv").copy(packageName = "imv")
         val reviewed = imv.copy(validation = ValidationStatus.VERIFIED)
