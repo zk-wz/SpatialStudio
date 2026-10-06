@@ -40,6 +40,9 @@ class VendorInputsTest(unittest.TestCase):
                                dict(filename=filename + '.sig', sha256='b' * 64)])
         with self.assertRaisesRegex(ValueError, '不可覆盖'):
             release.binary_additions(rows, [(self.directory, self.app, self.lock, ['qq'])], self.artifacts, original)
+        with self.assertRaisesRegex(ValueError, '不可覆盖'):
+            release.binary_additions(rows, [(self.directory, self.app, self.lock, ['qq'])],
+                                     self.artifacts, dict(files=[]))
 
     def test_unsafe_source_and_signature_hash_are_rejected(self):
         for mutation in ('source', 'path', 'signature'):
@@ -48,6 +51,34 @@ class VendorInputsTest(unittest.TestCase):
             elif mutation == 'path': lock['package']['filename'] = '../escape.pkg.tar.xz'
             else: lock['dependencies'][0]['signatureSha256'] = 'invalid'
             with self.assertRaises(ValueError): validate_lock(lock)
+
+    def test_explicit_vendor_revision_preserves_frozen_dependencies_and_old_rows(self):
+        rows = [['vendor', 'linuxqq', 'old-1', 'old.pkg.tar.xz'],
+                ['extra', 'nss', '3.130-1', 'nss.pkg.tar.xz']]
+        original = dict(files=[])
+        with self.assertRaisesRegex(ValueError, '版本漂移'):
+            release.binary_additions(rows, [(self.directory, self.app, self.lock, ['qq'])],
+                                     self.artifacts, original)
+        result, _ = release.binary_additions(rows, [(self.directory, self.app, self.lock, ['qq'])],
+                                            self.artifacts, original, ['linuxqq'])
+        self.assertEqual(['vendor', 'linuxqq', self.receipt['packageVersion'], self.receipt['filename']], result[0])
+        self.assertEqual(rows[1], result[1])
+        self.assertEqual('old-1', rows[0][2])
+        rows.append(['extra', 'gjs', 'wrong-version', self.lock['dependencies'][1]['filename']])
+        with self.assertRaisesRegex(ValueError, '冻结输入版本'):
+            release.binary_additions(rows, [(self.directory, self.app, self.lock, ['qq'])],
+                                     self.artifacts, original, ['linuxqq'])
+
+    def test_explicit_revision_rejects_same_version_or_filename_and_unused_updates(self):
+        for version, filename in [('old-1', self.receipt['filename']),
+                                  (self.receipt['packageVersion'], 'old.pkg.tar.xz')]:
+            with self.subTest(version=version, filename=filename):
+                with self.assertRaisesRegex(ValueError, '版本漂移'):
+                    release.binary_additions([['vendor', 'linuxqq', version, filename]],
+                        [(self.directory, self.app, self.lock, ['qq'])], self.artifacts, dict(files=[]), ['linuxqq'])
+        with self.assertRaisesRegex(ValueError, '显式厂商升级'):
+            release.binary_additions([], [(self.directory, self.app, self.lock, ['qq'])],
+                                     self.artifacts, dict(files=[]), ['unknown'])
 
 
 if __name__ == '__main__':

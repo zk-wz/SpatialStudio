@@ -219,8 +219,8 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008
   - 验收：固定ARM64来源及签名包，完成服务和客户端供给，实际安装、入口与代表性内容检查；管理员确认指定版本及有效配置后完成审核。
-  - 进展：2026-10-06｜code 1.140.0-2已签名供给并通过Debug真实安装、版本/来源/图标审核；C测试源码已上传，Open Folder项目树、源码与集成终端make/运行实际像素通过；待管理员确认，扩展/GPU/性能/Release未证。
-  - 证据：[应用配方](../../../AppCenterServer/apps/vscode/app.json)；[安装与内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)
+  - 进展：2026-10-07｜code 1.140.0-4包内CLI、Debug签名安装与终端/项目树实图通过；匹配1.0.5的Release构建、正式签名安装及15.0秒静态smoke通过。Release换签已清数据，home/设置备份保留，环境未恢复且未配置应用中心；待管理员确认，Release CLI/扩展/GPU/性能未证，前序C编译证据限定修订2。
+  - 证据：[应用配方](../../../AppCenterServer/apps/vscode/app.json)；[终端命令入口](../../research/device-validation-phase6.md#vs-code-终端命令入口)；[代表性内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；[Release安装与边界](../../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)
 
 - [ ] `P6.3-025` Moonlight：安装供给与启动闪白适配
   - 状态：进行中

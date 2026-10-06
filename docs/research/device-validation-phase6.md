@@ -1160,7 +1160,7 @@ Release smoke只断言无probe receiver、非DEBUGGABLE等静态项；不覆盖M
 
 |应用|版本与来源|当前适配|
 |---|---|---|
-|Visual Studio Code|微软官方ARM64 Deb 1.140.0-1790759479，封装为code 1.140.0-2|保留payload和许可，不执行Deb维护钩子；既有ChromiumLaunch提供Wayland/ANGLE与no-sandbox，Electron沙箱隔离降低|
+|Visual Studio Code|微软官方ARM64 Deb 1.140.0-1790759479，当前封装为code 1.140.0-4|保留payload和许可，不执行Deb维护钩子；包内CLI及既有ChromiumLaunch提供Wayland/ANGLE与no-sandbox，Electron沙箱隔离降低|
 |Moonlight|Arch Linux ARM签名moonlight-qt 6.1.0-7|qt6-wayland作为必需附加运行包随主包安装，沿用统一Wayland/音频/GPU环境|
 |Remmina VNC|Arch Linux ARM签名remmina 1:1.4.43-3|libvncserver随主包安装；只作为VNC客户端，不启动服务端|
 
@@ -1183,6 +1183,8 @@ qt6-wayland 6.11.2-1及libvncserver 0.9.15-1随主包实际安装，Qt平台插�
 Remmina VNC插件与libvncclient.so存在。53项供给测试、完整Gradle构建/单测、模块边界及
 最终Debug基础smoke15.8秒通过。三款仍unverified，待管理员确认指定版本及有效配置。
 
+以下代表性内容检查中的VS Code版本为1.140.0-2；当前修订4的安装及CLI项目树证据见[终端命令入口](#vs-code-终端命令入口)。
+
 代表性内容的PixelCopy证据：
 
 |应用与内容|实际Surface|截图SHA-256|
@@ -1202,14 +1204,14 @@ VS Code扩展安装/智能补全/调试、GPU路径及性能、完整共享窗�
 一次早期覆盖安装前置检查失败而命令继续执行，运行窗口曾中断；随后改为失败即停止，
 覆盖安装与换源均要求无Linux窗口且受管会话已停止，最终检查没有遗留测试窗口。
 
-Debug复现（在已准备相同版本供给与配置后）：
+Debug复现（匹配当前1.0.5供给与配置；前述代表性内容证据仍按实际版本记录）：
 
 ```bash
 python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/device.py
-python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.3.json --mode install --app vscode
-python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.3.json --mode install --app moonlight
-python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.3.json --mode install --app remmina
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.5.json --mode install --app vscode
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.5.json --mode install --app moonlight
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.5.json --mode install --app remmina
 ```
 
 Release未构建或安装，用户命令：
@@ -1218,7 +1220,7 @@ Release未构建或安装，用户命令：
 source tools/activate-host.sh
 source scripts/lib/linux-common.sh
 configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.3.json assembleRelease --console=plain)
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
 scripts/install-linux.sh --configuration Release --allow-data-reset
 scripts/smoke-device-linux.sh --configuration Release
 ```
@@ -1227,6 +1229,123 @@ scripts/smoke-device-linux.sh --configuration Release
 Linux home，需恢复rootfs/overlay和应用。Release smoke只断言无probe receiver及非
 DEBUGGABLE等静态项，不覆盖三个应用的实际功能、远程连接/串流、空间位置、透明边缘、
 清晰度或头显输入体验。
+
+## VS Code 终端命令入口
+
+2026-10-07，Swan / Android 16 / PICO OS 6.2.0，Debug、arm64、rootfs/overlay
+20260815。客户端清单为1.0.5，发布源为`vscode-cli-20261007`，实际包为
+`code 1.140.0-4`及`spatialdesktop-app-entries 2.0.5-3`。
+本轮独立保存并在安装后及CLI验证后核对设备APK SHA-256：
+`4276779bdeabaab79908f74bc11277eb65ee1a086ca0923dc9ea41e6f5e7264b`。
+
+微软Deb将命令链接创建放在postinst；当前重封装仅保留payload并不执行Deb维护脚本，
+因此旧包含`/usr/share/code/bin/code`却缺少`/usr/bin/code`。
+[上游CLI说明](https://code.visualstudio.com/docs/configure/command-line)规定Linux终端通过PATH使用`code`。
+修订包通过版本锁声明目标与hash，直接提供由pacman管理的`/usr/bin/code`包装入口，
+调用原厂CLI并带上现有ChromiumLaunch的Wayland/沙箱/ANGLE适配参数。
+用户显式同名选项优先，argv和`--`后的文件参数保持。无需修改shell配置。
+
+已验证：
+
+- 主机66项服务端测试通过，包括真实Deb重封装、安装包内容、PATH运行、argv/选项覆盖、
+  目标hash与路径拒绝、冻结依赖及同版本不可覆盖。Gradle `test testDebugUnitTest checkModuleBoundaries`
+  与Debug构建通过。2602个原厂payload文件的内容及mode保持，仅增加`usr/bin/code`；
+  相对前一部署发布，359个其它包及签名字节不变。
+- 全部12个完整依赖合集的成员、hash、gzip及统一签名数据库核验通过。
+  同签名Debug覆盖安装未清除应用数据，基础smoke16.5秒通过：arm64/targetSdk 36、
+  Debug探针、rootfs READY及离线底座；未执行完整GPU/窗口矩阵。
+- 已安装条目的install探针不执行升级，因此通过真实StoreController卸载旧主包、
+  重启会话切换发布源后安装新包，签名事务Completed。实际包版本、受管本地来源、
+  入口规则包、列表及图标检查通过。保留Linux home、测试项目和`.config/Code`。
+- 新建foot终端运行bash，普通用户UID=1000。`command -v code`输出`/usr/sbin/code`
+  （Arch的bin/sbin合并路径），`pacman -Qo /usr/bin/code`确认归属`code 1.140.0-4`。
+  `code --version`输出1.140.0、commit `07f806f999227108933c2e30515b26eecc1fda74`、arm64；
+  `code --help`输出使用说明。进入`~/SpatialStudioTestCases/development/c-hello`执行
+  `code .`退出0并创建新的VS Code窗口；这条bash子命令未经过Host的Chromium argv适配。
+- PixelCopy实图：foot 1588×973可见命令路径、包归属、版本及退出0；
+  VS Code 1500×1000可见c-hello项目树、include/src/Makefile/README和编辑器。
+  两张图均有实际内容、四边完整，没有全黑；不据此宣称头显合成或完整GPU Gate通过。
+  原厂CLI仍输出`/proc/version`权限提示和Chromium选项转交提示，本次命令及项目启动成功。
+- 已关闭本轮两个探针窗口并删除三份专属缓存脚本/日志，修订后的VS Code保留供用户使用。
+  原始证据仅留项目忽略目录`tmp/vscode-cli-fix/`与`tmp/spatial-device-debug/`。
+
+复验命令：
+
+```bash
+python3 -m unittest discover -s AppCenterServer/tests -v
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleDebug test testDebugUnitTest checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Debug
+scripts/smoke-device-linux.sh --configuration Debug
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.5.json --app vscode --mode install
+```
+
+已安装旧包时须从应用中心卸载后重装；切换发布源前关闭窗口并停止Linux会话。
+安装检查不会把已安装条目自动升级，也不能在活跃包服务中修改发布源。
+终端手测为`command -v code`、`code --version`、`code --help`、在目标目录执行`code .`。
+
+管理员对修订4的应用验收尚未确认，保持unverified；扩展、远程开发、完整GPU/性能、
+头显目视及Release中的应用功能未证明。Release安装与静态smoke见[Release构建与安装](#vs-code-修复版本的-release-构建与安装)。Release复现命令：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+Debug与Release签名冲突需卸载重装，会清除app数据、rootfs及Linux home，须先备份并重新安装环境。
+Release smoke只检查ABI/SDK、无Debug探针和非DEBUGGABLE等静态项；不会验证VS Code下载、
+终端命令、项目编辑或头显画面/输入，以上仍须用户在Release实际操作确认。
+
+## VS Code 修复版本的 Release 构建与安装
+
+2026-10-07，用户明确要求执行Release构建、安装和smoke。本轮使用已提交且通过Debug验证的
+`63f7cdd4c57a230ec26b8a41eac4cceb74ad22f6`建立独立worktree，未纳入工作区正在修改的
+输入/应用分类代码。选择清单为`AppCenterServer/apps/client-versions/1.0.5.json`，APK固定候选
+注册表锁定`code 1.140.0-4`。独立源码与构建目录已清理，签名APK及回执留项目忽略目录。
+
+已验证：
+
+- `assembleRelease checkModuleBoundaries`成功，Release构建包含原生组件、离线rootfs与guest-base，
+  使用既有`scripts/gen-keystore.sh`生成的项目持久RSA2048密钥签名；密钥/配置权限0600且被Git忽略。
+  `apksigner verify`成功，APK签名证书hash与该keystore导出公钥证书一致，未使用默认Android Debug签名。
+- Release APK SHA-256：`76edabbe0401d01696765ecc416cfe51d8acd988b5e13ecc59f057427de33f55`；
+  文件大小815133028字节。构建资产中存在离线底座与rootfs，候选版本与1.0.5清单一致。
+- 换签前在停止应用后完整备份Linux home和管理页设置，并实际遍历gzip/tar核验归档可读。
+  备份仅保存在忽略目录`tmp/vscode-release/linux-home-and-settings.tar.gz`，不提交个人数据。
+- Debug→Release签名冲突实际触发卸载后重装，清除应用数据、rootfs、已安装应用及Linux home。
+  安装后和smoke后均核对设备base APK hash与本轮签名制品一致。
+- Release静态smoke通过，耗时15.0秒：targetSdk 36、arm64-only、无RuntimeProbeReceiver、
+  DevProbeReceiver和BackgroundVideoBenchmarkService、非DEBUGGABLE。APK及实际设备均无DeviceDebugProvider。
+
+边界与恢复：
+
+当前真机为Release，Linux环境尚未重装，备份未回写。
+在管理页首页点击“准备应用运行环境”并确认可重新安装离线环境；rootfs READY、foot/yay、
+用户文件恢复及Release头显目视尚未验证。换签清除不会由静态smoke自动恢复。
+当前代码仅在Debug创建本地测试ProjectRepository并注入配置/开发CA，Release不包含该配置，
+因此当前Release不能通过本地测试应用中心重新安装VS Code；公网可信来源接入仍待实现。
+本轮没有验证Release的`code`命令、项目编辑、GPU/媒体、输入或空间窗口画面，
+前述Debug CLI实图证据不能替代这些功能验收，应用继续保持unverified。
+
+复现命令（使用记录的已提交源码版本及本地正式签名配置）：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
+当前keystore需保留以继续使用同一签名更新；缺少正式签名配置时安装入口拒绝回退到Debug签名。
+安装与smoke报告、签名校验、制品hash和备份回执均在`tmp/vscode-release/`。
 
 ## C源码测试项目与工具来源
 

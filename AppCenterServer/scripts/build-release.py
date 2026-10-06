@@ -32,11 +32,12 @@ def inside(value):
     return path
 
 
-def binary_additions(rows, picks, artifacts, original=None):
-    """仅追加锁定厂商包和官方依赖，不改已签快照的现有包/签名字节。"""
+def binary_additions(rows, picks, artifacts, original=None, updates=()):
+    """追加锁定厂商包；显式升级主包时保留冻结依赖与已发布字节。"""
     current = {row[1]: row for row in rows}
     pinned = {}
     files = {f['filename']: f for f in (original or {}).get('files', [])}
+    pending_updates = set(updates)
     for directory, app, lock, _ in picks:
         if lock['mode'] != 'binary':
             continue
@@ -44,9 +45,17 @@ def binary_additions(rows, picks, artifacts, original=None):
         receipt, _ = artifacts[name]
         if name in current:
             old = current[name]
+            updated = False
             if old[2:] != [receipt['packageVersion'], receipt['filename']]:
-                raise ValueError('厂商包版本漂移，须冻结新的受支持输入')
-            if original and any(files[receipt['filename'] + suffix]['sha256'] != receipt[field]
+                if (not original or name not in pending_updates or old[2] == receipt['packageVersion']
+                        or old[3] == receipt['filename']):
+                    raise ValueError('厂商包版本漂移，须冻结新的受支持输入或显式选择主包升级')
+                current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
+                pending_updates.remove(name)
+                updated = True
+            if original and any((not updated and receipt['filename'] + suffix not in files) or
+                                (receipt['filename'] + suffix in files and
+                                 files[receipt['filename'] + suffix]['sha256'] != receipt[field])
                                 for suffix, field in [('', 'sha256'), ('.sig', 'signatureSha256')]):
                 raise ValueError('不可覆盖已签厂商包或签名')
         else:
@@ -66,6 +75,8 @@ def binary_additions(rows, picks, artifacts, original=None):
             if dep_name in pinned and pinned[dep_name][0] != dependency:
                 raise ValueError('不同厂商配方锁定了冲突依赖')
             pinned[dep_name] = (dependency, source)
+    if pending_updates:
+        raise ValueError('显式厂商升级必须匹配已冻结且版本改变的所选主包')
     return list(current.values()), pinned
 
 
@@ -77,6 +88,8 @@ def main():
     parser.add_argument('--selection', default='AppCenterServer/apps/client-versions/1.0.0.json')
     parser.add_argument('--prepare-inputs', action='store_true', help='只制作上游完整升级输入快照，不要求应用制品或发布直链')
     parser.add_argument('--from-release', help='复用已验签的同版本完整升级快照，不重新求解上游')
+    parser.add_argument('--update-binary', action='append', default=[], metavar='PACKAGE',
+                        help='从已签输入升级所选厂商主包；版本/文件须改变，冻结依赖不可改变')
     args = parser.parse_args()
     if args.baseline and not args.prepare_inputs:
         raise ValueError('--baseline 仅用于 --prepare-inputs；先冻结输入，再生成应用和发布')
@@ -179,7 +192,8 @@ def main():
         targets += sorted({p['name'] for _, _, lock, _ in picks if lock['mode'] == 'binary' for p in lock['dependencies']})
         subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'] + targets, check=True)
         rows = [line.split('|') for line in (work / 'solution.txt').read_text().splitlines() if line.count('|') == 3]
-    rows, pinned = binary_additions(rows, picks, artifacts, original if args.from_release else None)
+    rows, pinned = binary_additions(rows, picks, artifacts, original if args.from_release else None,
+                                    args.update_binary)
     for profile in selected:
         if not any(row[1:3] == [profile['packageName'], locks[profile['packageName']]['package']['version']] for row in rows):
             raise ValueError(f"固定候选版本漂移：{profile['packageName']} {profile['version']}；新版须重新审核")

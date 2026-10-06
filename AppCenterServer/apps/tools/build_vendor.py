@@ -1,14 +1,74 @@
 """厂商ARM64 Deb转标准pacman包；保留payload，不执行厂商维护脚本。"""
 import io
+import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import tarfile
 
 from recipes import digest, verify_package
 
 
+def command_entries(lock):
+    links = lock['build'].get('commandEntries', [])
+    if not isinstance(links, list) or len(links) > 16:
+        raise ValueError('厂商命令入口必须为有界列表')
+    names = set()
+    for row in links:
+        if (not isinstance(row, dict) or not {'path', 'target', 'sha256'}.issubset(row)
+                or set(row) - {'path', 'target', 'sha256', 'arguments'}
+                or not isinstance(row['path'], str)
+                or not re.fullmatch(r'usr/bin/[A-Za-z0-9][A-Za-z0-9._+-]*', row['path'])
+                or row['path'] in names
+                or not isinstance(row['target'], str)
+                or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+', row['target'])
+                or any(part in ('.', '..') for part in Path(row['target']).parts)
+                or not isinstance(row['sha256'], str)
+                or not re.fullmatch(r'[a-f0-9]{64}', row['sha256'])):
+            raise ValueError('厂商命令入口路径、目标hash或身份无效')
+        arguments = row.get('arguments', [])
+        if (not isinstance(arguments, list) or len(arguments) > 16
+                or any(not isinstance(a, str) or not re.fullmatch(r'--[a-z][a-z0-9-]*(?:=[A-Za-z0-9._+-]+)?', a) for a in arguments)
+                or len({a.split('=', 1)[0] for a in arguments}) != len(arguments)):
+            raise ValueError('厂商命令默认参数必须为有界、无重复的选项')
+        names.add(row['path'])
+    return links
+
+
+def command_wrapper(row):
+    script = '#!/bin/sh\n'
+    for flag in reversed(row['arguments']):
+        key = flag.split('=', 1)[0]
+        script += ('found=\nfor argument in "$@"; do\n'
+                   '    [ "$argument" = -- ] && break\n'
+                   f'    case "$argument" in {key}|{key}=*) found=1; break ;; esac\n'
+                   'done\n'
+                   f'[ -n "$found" ] || set -- {shlex.quote(flag)} "$@"\n')
+    return script + f'exec {shlex.quote("/" + row["target"])} "$@"\n'
+
+
+def install_command_entries(stage, lock):
+    for row in command_entries(lock):
+        path, target = stage / row['path'], stage / row['target']
+        if (not target.resolve().is_relative_to(stage.resolve()) or target.is_symlink()
+                or not target.is_file() or not target.stat().st_mode & 0o111
+                or digest(target) != row['sha256']):
+            raise ValueError('厂商命令入口必须指向包内锁定的可执行文件')
+        if not path.parent.resolve().is_relative_to(stage.resolve()):
+            raise ValueError('厂商命令入口父目录越界')
+        if path.exists() or path.is_symlink():
+            raise ValueError('厂商命令入口不能覆盖payload已有文件')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not row.get('arguments'):
+            path.symlink_to(os.path.relpath(target, path.parent))
+        else:
+            path.write_text(command_wrapper(row))
+            path.chmod(0o755)
+
+
 def validate_lock(lock):
+    command_entries(lock)
     source = lock['source']
     if (source.get('format') != 'deb' or not source['url'].startswith('https://')
             or not re.fullmatch(r'[a-f0-9]{64}', source['sha256'])
@@ -76,6 +136,7 @@ def build(app, lock, work, config):
     if (header[:4] != b'\x7fELF' or int.from_bytes(header[18:20], 'little') != 183
             or digest(binary) != lock['build']['primaryBinarySha256']):
         raise ValueError('厂商主程序必须为锁定的AArch64 ELF')
+    install_command_entries(stage, lock)
     timestamp = lock['build']['buildDate']
     size = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file() and not p.is_symlink())
     metadata = dict(pkgname=[app['packageName']], pkgver=[lock['packageVersion']],
