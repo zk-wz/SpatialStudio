@@ -18,6 +18,11 @@ import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 
 private fun windowHost(activity: ComponentActivity): SpatialWindowHost =
@@ -43,6 +48,7 @@ class LinuxContainerActivity : ComponentActivity() {
     private var spatialFocused: Boolean? = null
     private var lastReportedSpatialState: SpatialFocusState? = null
     private var imeView: LinuxImeView? = null
+    private val imeSettingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var surfaceView: SurfaceView
     private var guestDragEndpoint: LinuxGuestDrag? = null
     private val pressedKeys = linkedSetOf<Int>()
@@ -177,7 +183,6 @@ class LinuxContainerActivity : ComponentActivity() {
                         windowId = id.raw,
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
-                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, width, height)
                     holder.surface?.let {
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(
                             id,
@@ -227,8 +232,20 @@ class LinuxContainerActivity : ComponentActivity() {
             }
         }, id.raw)
         imeView = ime
+        // Do not offer the keyboard before the durable preference has loaded.
+        ime.setSoftKeyboardOnClick(false)
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         sink()?.attachIme(id, ime)
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+        val provider = applicationContext as SpatialWindowHostProvider
+        imeSettingsScope.launch {
+            provider.linuxSoftKeyboardOnClick.collect { enabled ->
+                window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
+                    if (enabled) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+                    else android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+                ime.setSoftKeyboardOnClick(enabled)
+            }
+        }
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
         val root = android.widget.FrameLayout(this).apply {
@@ -823,6 +840,7 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        imeSettingsScope.cancel()
         guestDragEndpoint?.let { endpoint ->
             endpoint.detach()
             windowId?.let { windowHost(this).unregisterLinuxDragEndpoint(it, endpoint) }

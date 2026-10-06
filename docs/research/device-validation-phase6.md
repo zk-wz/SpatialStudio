@@ -440,6 +440,44 @@ rootfs/home，需重装离线环境。Release smoke 只检查无 probe、非 DEB
 PICO 中文官方索引当前声明 OS6.1，TextField 页未提供导出候选列表或嵌入候选 View 接口；
 其声明不证明目标 OS6.2 头显的物理键盘候选可见性。
 
+## Linux软键盘入口设置
+
+2026-10-07：设置“常规 → 键盘”提供“显示虚拟键盘入口”和“隐藏虚拟键盘入口”，缺省隐藏。说明为“点击应用窗口时是否显示虚拟键盘图标，使用物理键盘时建议选择隐藏。”已有保存选择保留；缺省和非法类型均回退隐藏。布尔偏好linux.softKeyboardOnClick通过Application级SettingsRepository原子保存，成功后即时发布给各LinuxContainerActivity；已有、新建及重建窗口消费同一偏好，加载前不主动显示。关闭时仍建立编辑焦点、InputConnection和text-input桥，仅停止点击/enable后的showSoftInput与WindowInsets显示请求，并使用SOFT_INPUT_STATE_ALWAYS_HIDDEN；不在每次点击时hide或restartInput，不修改默认IME及全局硬键盘设置。管理页搜索框等Host原生输入区不属于此Linux窗口开关的范围。
+
+资料访问2026-10-07：[PICO官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)当前声明6.1语料，项目BOM保持6.0.0，目标设备为Android16/API36、PICO OS6.2、arm64；[TextField页](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_textfield.md)提供keyboardOptions/keyboardActions，没有给出本项目可直接使用的键盘入口图标控制项。[Android焦点时软键盘显示](https://developer.android.com/reference/android/widget/TextView#setShowSoftInputOnFocus(boolean))与[显示请求](https://developer.android.com/reference/android/view/inputmethod/InputMethodManager#showSoftInput(android.view.View,%20int))支持将编辑连接与显示请求分开处理，不能据此直接证明PicoIME自定义图标或候选UI的头显效果。
+
+入口功能验证Debug APK SHA-256为37f35f6f2c51213641dc5e0e46127d6c584ef1dad120c06c85f24d4181a1a9ca，设备安装hash核对一致。同签名覆盖安装DATA_RESET=false，rootfs/overlay20260815 READY，home与应用数据保留；默认IME仍为com.bytedance.pico.inputmethod/.PicoIME，show_ime_with_hard_keyboard仍为0。当前设备已安装本轮Debug并选择隐藏入口；Release未构建/安装/验证。
+
+验证：370项Debug JVM及模块边界通过；新增持久化/非法类型回退/单飞/保存失败保持旧值检查通过。真机真实Android Editable/InputConnection检查19项通过，包括关闭入口后编辑器及组合/选区保留、切换后原连接继续使用、UTF-8光标、单次提交、旧连接隔离与密码禁学习；该测试使用未挂载View，不能证明实际系统候选UI。实际诊断foot窗口取得Android焦点，开关即时将softInputMode从48变为51，两种状态下editorActive/editorFocused/windowFocused均为true；Activity重建后Surface恢复且隐藏偏好、编辑器和焦点保持。重启进程后偏好false也保留，最终基础smoke17.4秒通过。
+
+完整Debug窗口/GPU矩阵为39/46通过、174.3秒；方向hash/像素、自主resize、双toplevel、parent、popup真实提交/像素/外点关闭、subsurface及两轮开闭通过，GPU供给修订/资产与vk/egl映射等7项失败。设备缺少完整GPU供给，不能把本轮写成完整G3/G5通过，也不能据此判定输入法改动导致GPU故障。固定最终APK新增的仅Debug窗口模式快照入口已单独核验，完整矩阵运行于相同产品实现的前一个Debug构建。验证期间另一次设备安装覆盖了APK，已重新安装固定本轮APK并核对hash，未用覆盖后的版本继承本轮结果。
+
+文案和默认策略更新Debug APK SHA-256为a8e67cad6b65bcea223387eef8f19f48fea73f516e86ccc9aa802cb4c0602815，设备安装hash核对一致；370项JVM、模块边界、19项真机输入连接及17.5秒基础smoke通过，无清数据。缺省/非法字段隐藏与已保存true保留由主机检查覆盖；本轮未重跑GPU完整矩阵；用户已测试当前设置并确认有效，采纳简短文案及默认隐藏策略。
+
+用户头显已确认“键盘图标不出现，中文候选框正常”，并在文案及默认策略更新后确认有效、采纳修改，证明当前设置及点击Linux应用与物理键盘中文输入场景达到需求。未证明：手柄/眼手专项、实际候选选择及物理键盘最终提交的单次性、点击组合态/切窗/resize恢复矩阵、没有物理键盘时的体验、头显设置排版和Release。头显验收时选择隐藏入口，点击Writer或终端编辑区，使用实体键盘切中文并输入未提交拼音，确认无键盘图标且候选可见；选择候选并确认只提交一次，重复点击和切窗后再次检查。恢复显示入口后核对能再次从图标唤起软键盘。P6-016按本轮实现、主机/Debug及用户头显确认完成；扩展矩阵和Release保持独立未证明项。
+
+Debug复现（设备选择通过本机配置，临时请求文件用后删除，不导出输入正文）：
+
+```bash
+scripts/smoke-device-linux.sh --configuration Debug --quick
+keyboard_request_id="keyboard-check-$(date +%s)"
+scripts/adb-linux.sh -s "$(python3 scripts/lib/project_config.py get device.serial)" shell content call --uri content://com.zkwz.spatialstudio.device-debug --method keyboard_settings --extra "request_id:s:$keyboard_request_id" --extra show_on_click:s:false
+sleep 1
+scripts/adb-linux.sh -s "$(python3 scripts/lib/project_config.py get device.serial)" shell run-as com.zkwz.spatialstudio cat "cache/device-debug/$keyboard_request_id.json"
+scripts/adb-linux.sh -s "$(python3 scripts/lib/project_config.py get device.serial)" shell run-as com.zkwz.spatialstudio rm -f "cache/device-debug/$keyboard_request_id.json"
+```
+
+Release由用户使用正式keystore执行以下命令；客户端选择须与已发布应用中心来源匹配。换签安装需先备份，--allow-data-reset允许卸载并清除app数据、rootfs/home及设置，之后需重新准备Linux环境。Release smoke仅断言targetSdk36、arm64、无Debug probe组件及非DEBUGGABLE，不断言键盘图标或候选UI；用户仍须佩戴头显完成上述观察。
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease checkModuleBoundaries --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release
+```
+
 ## 媒体自然尺寸的桌面对照环境
 
 2026-10-05：保留现有 Debug APK/rootfs/home 与用户窗口，未安装 APK、重置数据或修改

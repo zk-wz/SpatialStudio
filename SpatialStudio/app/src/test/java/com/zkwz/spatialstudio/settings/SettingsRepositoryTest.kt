@@ -10,6 +10,29 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
+    @Test fun keyboardPreferenceDefaultsSafelyAndPersistsWithOtherSettings() = runTest {
+        for (stored in listOf("", ",\"linux.softKeyboardOnClick\":\"false\"", ",\"linux.softKeyboardOnClick\":0")) {
+            assertFalse(SettingsCodec.decode("{\"schemaVersion\":1$stored}").values.linuxSoftKeyboardOnClick)
+        }
+        assertTrue(SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true}""").values.linuxSoftKeyboardOnClick)
+        val storage = MemoryStorage("""{"schemaVersion":1,"future":{"keep":true},"app.language":"en"}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val save = repo.saveLinuxSoftKeyboardOnClick(false)
+        assertTrue(repo.keyboardSaving.value)
+        assertFalse(repo.saveLinuxSoftKeyboardOnClick(true).await())
+        assertTrue(save.await())
+        assertFalse(repo.keyboardSaving.value)
+        assertFalse(repo.preferences().linuxSoftKeyboardOnClick)
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.SMALL))
+        val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertFalse(reopened.preferences().linuxSoftKeyboardOnClick)
+        assertEquals(DisplayLanguage.ENGLISH, reopened.preferences().displayLanguage)
+        assertTrue(JSONObject(storage.text!!).getJSONObject("future").getBoolean("keep"))
+        storage.failWrite = true
+        assertFalse(repo.saveLinuxSoftKeyboardOnClick(true).await())
+        assertFalse(repo.snapshot.value.values.linuxSoftKeyboardOnClick)
+        assertFalse(SettingsCodec.decode(storage.text).values.linuxSoftKeyboardOnClick)
+    }
     @Test fun legacy150PercentMediumBecomesLargeButNewMediumRemains125() {
         val old = """{"schemaVersion":1,"home.startPage":"INSTALLED","store.defaultCategory":"ALL","linux.fontSize":"MEDIUM"}"""
         assertEquals(GuestFontSize.LARGE, SettingsCodec.decode(old).values.linuxFontSize)

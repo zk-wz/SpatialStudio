@@ -38,6 +38,13 @@ internal object DebugImeConnectionTest {
         checks["utf8_cursor"] = cursor == 9
         connection.setSelection(2, 2)
         checks["selection_feedback"] = Selection.getSelectionStart(editable) == 2 && cursor == 4
+        editor.setSoftKeyboardOnClick(false)
+        editor.offerImeIfActive()
+        checks["hide_shortcut_preserves_editor"] = editor.onCheckIsTextEditor()
+        checks["hide_shortcut_preserves_composition"] = editable.length == 5 &&
+            BaseInputConnection.getComposingSpanStart(editable) == 0 && Selection.getSelectionStart(editable) == 2
+        editor.setSoftKeyboardOnClick(true)
+        checks["toggle_shortcut_keeps_connection"] = connection.setSelection(2, 2) && editable.length == 5
         val extracted = connection.getExtractedText(ExtractedTextRequest().apply { token = 7 }, InputConnection.GET_EXTRACTED_TEXT_MONITOR)
         checks["extracted_selection"] = extracted?.let { it.selectionStart == 2 && it.selectionEnd == 2 } == true
         connection.setComposingText("nihao", -1)
@@ -62,6 +69,7 @@ internal object DebugImeConnectionTest {
         editor.onImeDisable()
         checks["disabled_write_rejected"] = !fresh.setComposingText("stale", 1)
         editor.onImeEnable(8, 0)
+        editor.setSoftKeyboardOnClick(false)
         val passwordInfo = EditorInfo()
         val passwordConnection = checkNotNull(editor.onCreateInputConnection(passwordInfo))
         checks["password_no_learning"] = passwordInfo.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0

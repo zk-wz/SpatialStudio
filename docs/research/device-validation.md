@@ -48,6 +48,8 @@ C源码部署及GCC/Make真机编译见[开发示例](device-validation-phase6.m
 原窗口/代次/peer保留并获得Android焦点。显示改动完整矩阵55/56，popup configure/commit失败；
 头显系统最小化、空间位置、媒体显示及Release未证，见[管理页](device-validation-phase6.md#spatialstudio管理页面)。
 
+Linux软键盘入口设置的偏好/输入连接分离、19项Android连接检查、实际终端即时策略及Activity重建见[键盘设置](device-validation-phase6.md#linux软键盘入口设置)；Debug基础通过、无清数据，完整矩阵39/46且GPU供给相关7项失败，用户头显已确认图标隐藏且中文候选正常，并测试采纳简短文案及默认隐藏，候选选择/切窗/缩放扩展及Release待验。
+
 规划及完整任务状态在 [路线图](../progress/roadmap.md) 与阶段 TODO。
 Release 操作命令与数据影响见 [应用中心验证](appcenter-direct-links-validation-20261004.md)。
 

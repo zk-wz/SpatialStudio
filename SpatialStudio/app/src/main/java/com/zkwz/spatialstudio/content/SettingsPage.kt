@@ -34,6 +34,7 @@ import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
     LANGUAGE(R.string.management_general, R.string.management_language),
     INTERFACE(R.string.management_general, R.string.management_font_size),
+    KEYBOARD(R.string.management_general, R.string.management_keyboard),
     FILES(R.string.management_files, R.string.management_file_access),
     VERSION(R.string.management_about, R.string.management_version_title)
 }
@@ -43,9 +44,11 @@ enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
 fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(Modifier.width(170.dp).verticalScroll(rememberScrollState())) {
+            var previousGroup: Int? = null
             for (section in SettingsSection.entries) {
-                if (section != SettingsSection.INTERFACE) Text(stringResource(section.groupResource), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                if (section.groupResource != previousGroup) Text(stringResource(section.groupResource), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(vertical = 12.dp))
+                previousGroup = section.groupResource
                 ManagementChoice(stringResource(section.labelResource), selected == section, { onSelect(section) }, Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
             }
@@ -55,11 +58,30 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (Settings
                 when (selected) {
                     SettingsSection.LANGUAGE -> LanguageSetting(graph)
                     SettingsSection.INTERFACE -> FontSizeSetting(graph)
+                    SettingsSection.KEYBOARD -> KeyboardSetting(graph)
                     SettingsSection.FILES -> FileAccessSetting(graph)
                     SettingsSection.VERSION -> VersionSetting(graph)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun KeyboardSetting(graph: AppGraph) {
+    val preferences by graph.settings.snapshot.collectAsState()
+    val saving by graph.settings.keyboardSaving.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.management_keyboard), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.management_keyboard_help), fontSize = 16.sp, color = StoreCaption)
+        for (show in listOf(true, false)) {
+            ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
+                tone = if (preferences.values.linuxSoftKeyboardOnClick == show) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { graph.settings.saveLinuxSoftKeyboardOnClick(show) }) {
+                Text(stringResource(if (show) R.string.management_keyboard_show else R.string.management_keyboard_hide))
+            }
+        }
+        preferences.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
     }
 }
 

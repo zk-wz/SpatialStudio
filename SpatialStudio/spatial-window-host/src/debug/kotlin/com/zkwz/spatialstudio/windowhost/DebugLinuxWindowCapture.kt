@@ -28,6 +28,20 @@ data class DebugLinuxWindowTarget(
 
 /** Debug-only capture of the actual Linux SurfaceView pixels. */
 object DebugLinuxWindowCapture {
+    /** Main-thread snapshot, with no editor text or candidate contents. */
+    fun keyboardState(host: SpatialWindowHost): org.json.JSONArray = org.json.JSONArray().apply {
+        host.linuxSurfacesForDebug().forEach { (id, surface) ->
+            val activity = surface.context as? LinuxContainerActivity ?: return@forEach
+            val root = surface.parent as? android.view.ViewGroup ?: return@forEach
+            val editor = (0 until root.childCount).map { root.getChildAt(it) }
+                .filterIsInstance<LinuxImeView>().firstOrNull() ?: return@forEach
+            put(org.json.JSONObject().put("windowId", id.raw)
+                .put("softInputMode", activity.window.attributes.softInputMode)
+                .put("editorActive", editor.onCheckIsTextEditor())
+                .put("editorFocused", editor.hasFocus()).put("windowFocused", surface.hasWindowFocus()))
+        }
+    }
+
     fun recreateActivity(host: SpatialWindowHost, windowId: WindowId, completed: (Boolean) -> Unit): Boolean {
         val oldSurface = host.linuxSurfaceForDebug(windowId) ?: return false
         val activity = oldSurface.context as? LinuxContainerActivity ?: return false

@@ -36,6 +36,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 class SpatialApplication : Application(), SpatialWindowHostProvider {
 
@@ -49,6 +52,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
     override val surfaceSink: com.zkwz.spatialstudio.windowhost.LinuxSurfaceSink?
         get() = graph.compositorHost
+
+    override val linuxSoftKeyboardOnClick: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = graph.settings.snapshot.filter { it.ready }
+            .map { it.values.linuxSoftKeyboardOnClick }.distinctUntilChanged()
 
 
     override fun onCreate() {

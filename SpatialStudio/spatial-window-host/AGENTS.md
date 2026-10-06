@@ -91,9 +91,9 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   维护有界的当前组合区 Editable、UTF-16 选区与 batch/extracted 状态，不伪造 guest 文档上下文。
   光标矩形取 Wayland 已提交状态，经 root/embedded/popup/subsurface 原点及内容 buffer→View
   变换生成 CursorAnchorInfo；透明 frame 只由 View 全局矩阵计入一次，layout/resize 重新发布。
-  重复点击只请求显示，不重建有效连接；旧连接关闭/写入及旧 Activity detach 不得操作新连接。
+  重复点击按已加载的linux.softKeyboardOnClick偏好请求显示，不重建有效连接；旧连接关闭/写入及旧 Activity detach 不得操作新连接。
   未同步的 guest 周边文本重组合、代码点删除/自动纠正不假装支持；候选 UI 仍属于系统 IME。
-  点击窗口 `offerIme()` + text-input enable。
+  点击窗口 `offerIme()` + text-input enable；关闭软键盘入口仍建立编辑焦点和InputConnection，保留物理键盘IME及组合/选区/光标反馈，不按点击重复hide或restartInput。Activity消费Application偏好流并在销毁时取消，未加载前使用隐藏策略，现有/新建/重建窗口统一恢复。
   硬件键消费掉，避免 IME 与 Wayland 双写。scanCode=0 时用 `LinuxKeycodes` 映射（KEYCODE_A≠KEY_LEFTCTRL）。
   滚动：Android 14+ 触摸板 `AXIS_GESTURE_SCROLL_*_DISTANCE` 保留像素、反转
   finger travel 为 Wayland 内容滚动方向（含 historical samples）；设备若只有

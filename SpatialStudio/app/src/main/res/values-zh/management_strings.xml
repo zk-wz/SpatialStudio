@@ -100,4 +100,8 @@
     <string name="management_running_count">运行中 %1$d</string>
     <string name="management_install_app">安装 %1$s</string>
     <string name="management_remove_app">卸载 %1$s</string>
+    <string name="management_keyboard">键盘</string>
+    <string name="management_keyboard_help">点击应用窗口时是否显示虚拟键盘图标，使用物理键盘时建议选择隐藏。</string>
+    <string name="management_keyboard_show">显示虚拟键盘入口</string>
+    <string name="management_keyboard_hide">隐藏虚拟键盘入口</string>
 </resources>

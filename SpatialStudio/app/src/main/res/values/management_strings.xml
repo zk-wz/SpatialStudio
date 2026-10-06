@@ -100,4 +100,8 @@
     <string name="management_running_count">Running: %1$d</string>
     <string name="management_install_app">Install %1$s</string>
     <string name="management_remove_app">Uninstall %1$s</string>
+    <string name="management_keyboard">Keyboard</string>
+    <string name="management_keyboard_help">Choose whether to show the virtual keyboard icon when clicking an app window. Hide it when using a physical keyboard.</string>
+    <string name="management_keyboard_show">Show virtual keyboard shortcut</string>
+    <string name="management_keyboard_hide">Hide virtual keyboard shortcut</string>
 </resources>

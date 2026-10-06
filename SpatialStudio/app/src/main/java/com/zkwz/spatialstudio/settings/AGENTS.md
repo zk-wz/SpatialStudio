@@ -9,3 +9,5 @@
 - saveLinuxFontSize同步单飞，awaitFontSave等待提交完成并拒绝失败后的重启。
 - 管理页导航、应用搜索和分类只由SavedState保存，不作为持久设置。
 - 日志只写固定错误类别，不含文件正文或路径；主机覆盖持久化、并发和失败边界，真机及头显分别验收。
+
+- linux.softKeyboardOnClick为布尔值，缺省或非法类型按false读取；saveLinuxSoftKeyboardOnClick同步单飞、IO串行持久化，写入成功才发布，运行中Linux窗口即时消费，不要求重启。

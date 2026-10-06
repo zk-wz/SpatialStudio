@@ -10,4 +10,8 @@ interface SpatialWindowHostProvider {
     /** Surface + input sink for the Linux window (null = compositor absent). */
     val surfaceSink: LinuxSurfaceSink?
         get() = null
+
+    /** App-owned preference; never changes the system IME or keyboard settings. */
+    val linuxSoftKeyboardOnClick: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(false)
 }

@@ -31,6 +31,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
     private var connection: LinuxInputConnection? = null
     private var needsRestart = false
     private var cursor: ImeCursorGeometry? = null
+    private var softKeyboardOnClick = false
     private val imm get() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
 
     init {
@@ -99,6 +100,15 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
 
     fun offerImeIfActive() { if (active) offerIme() }
 
+    /** Keep the live editor/composition for hardware IME; only gate display requests. */
+    fun setSoftKeyboardOnClick(enabled: Boolean) {
+        if (softKeyboardOnClick == enabled) return
+        softKeyboardOnClick = enabled
+        if (hasWindowFocus()) {
+            if (enabled) offerImeIfActive() else hideIme()
+        }
+    }
+
     /** A tap can show the IME without destroying an in-progress composition. */
     fun offerIme() {
         if (!active) return
@@ -110,10 +120,13 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
                 needsRestart = false
                 imm.restartInput(this)
             }
-            windowInsetsController?.show(WindowInsets.Type.ime())
-            val requested = imm.showSoftInput(this, 0)
+            val requested = if (softKeyboardOnClick) {
+                windowInsetsController?.show(WindowInsets.Type.ime())
+                imm.showSoftInput(this, 0)
+            } else false
             StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE, windowId = windowId,
-                fields = mapOf("ime" to "show-request", "accepted" to requested.toString(), "windowFocus" to hasWindowFocus().toString()))
+                fields = mapOf("ime" to if (softKeyboardOnClick) "show-request" else "editor-ready",
+                    "accepted" to requested.toString(), "windowFocus" to hasWindowFocus().toString()))
         }
     }
 

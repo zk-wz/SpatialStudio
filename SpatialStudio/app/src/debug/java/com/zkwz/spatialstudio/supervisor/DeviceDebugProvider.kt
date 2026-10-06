@@ -69,6 +69,23 @@ class DeviceDebugProvider : ContentProvider() {
                     .put("restartResult", state.result?.name ?: "")
                     .put("percent", graph.settings.snapshot.value.values.linuxFontSize.percent))
             }
+            "keyboard_settings" -> {
+                val value = extras?.getString("show_on_click")?.let {
+                    when (it) { "true" -> true; "false" -> false; else -> error("invalid keyboard preference") }
+                }
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    val saved = value == null || graph.settings.saveLinuxSoftKeyboardOnClick(value).await()
+                    val preferences = graph.settings.preferences()
+                    val windows = kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                        DebugLinuxWindowCapture.keyboardState(graph.windowHost)
+                    }
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId)
+                        .put("result", if (saved) "ok" else "error")
+                        .put("showOnClick", preferences.linuxSoftKeyboardOnClick).put("windows", windows))
+                }
+            }
             "font_settings" -> {
                 val size = extras?.getString("font_size")?.let { value ->
                     GuestFontSize.entries.firstOrNull { it.name == value } ?: error("invalid font size")
