@@ -10,7 +10,7 @@ description: 为 SpatialStudio 接入图形应用或终端工具、修改启动�
 新增应用配方或目录、改变wrapper/启动环境、审核应用收录，以及修改共享窗口或Host呈现路径时使用。
 先读[应用共同契约](references/application-contract.md)；需要安排功能测试、共享模块回归或
 APK Release验收时，再按[验证范围](references/validation-matrix.md)选择适用项。
-应用包生成使用 `$spatial-app-builder`，状态更新使用 `$spatial-todo-maintenance`。
+应用包生成使用 `$spatial-app-builder`，每应用或套件只发布一个完整依赖tar.gz，客户端一次制品下载后安全解包安装；状态更新使用 `$spatial-todo-maintenance`。
 涉及新的PICO接口或行为时使用 `$pico-spatial-sdk`；采集Debug窗口/像素时使用 `$spatial-device-debug`。
 
 ## 状态与部署目标

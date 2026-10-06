@@ -15,7 +15,7 @@ rootless XWayland、Android Host 原生能力、仅包管理的终端工具，�
 |隔离|测试专用包、shim、probe 和文件不进入默认产品资产；产品 wrapper 必须可审查、可限定、可回退。|
 |供应链|随 APK 的二进制/源码固定版本、来源、hash 和许可证；动态安装由受控 PackageService 处理。|
 
-当前应用中心由本地目录服务与独立HTTPS文件服务提供签名直链，PackageService按实际计划安装。
+当前应用中心由本地目录服务与独立HTTPS文件服务提供签名直链，每应用或套件一个完整依赖tar.gz，客户端下载一个合集、校验并本地解包后，PackageService按实际计划安装；不提供主包/依赖/DB分离直链。
 审核记录注明包版本、runtime、profile与验证来源；管理员确认后完成当前服务和客户端收录。
 自动矩阵、GPU/安全/性能与APK Release分别记录。AUR/yay属于高级终端边界。
 

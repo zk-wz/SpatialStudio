@@ -1,4 +1,4 @@
 interface:
   display_name: "应用接入与收录"
   short_description: "审核应用来源与启动适配，按用户验收维护本地收录和独立验证范围"
-  default_prompt: "使用 $spatial-app-deployment 接入指定应用，记录适配与验证范围，并在用户确认后完成当前应用中心收录。"
+  default_prompt: "使用 $spatial-app-deployment 接入指定应用，按单应用完整依赖tar.gz供给契约记录适配与验证范围，并在用户确认后完成当前应用中心收录。"

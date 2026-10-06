@@ -11,7 +11,7 @@
 - appcenter_files：HTTPS文件监听、设备可达URL、目录、TLS证书与私钥。
 - appcenter_build：验签输入source_release、目录签名密钥与包签名目录。
 
-安装包、冻结输入及私钥仅进入项目忽略目录。元数据服务只读取已签JSON与公钥。
+完整依赖合集、内部标准包、冻结输入及私钥仅进入项目忽略目录。元数据服务只读取已签JSON与公钥。
 发布release_id及已签文件不可覆盖；源数据改变时使用新release，保留有效制品的原始来源回执。
 
 |身份|用途|维护方式|
@@ -53,7 +53,9 @@ python3 AppCenterServer/scripts/build-release.py --prepare-inputs \
   --selection AppCenterServer/apps/client-versions/<客户端版本>.json
 ```
 
-3. 将生成的<release>-inputs设为appcenter_build.source_release，生成选择清单中的应用制品：
+3. 将生成的<release>-inputs设为appcenter_build.source_release，生成选择清单中的应用内部标准包和完整依赖tar.gz合集：
+
+为现有应用补齐协议等可选运行组件时，可在repository版本锁中固定新增官方依赖，使用`--prepare-inputs --from-release <已签快照> --selection <客户端清单>`追加输入；已有包和签名字节保持。此方式不升级厂商主包；最终发布如包含已维护的新厂商主包，仍需显式`--update-binary <包名>`。
 
 ```bash
 AppCenterServer/apps/<应用>/build.sh <配方版本>
@@ -72,7 +74,7 @@ sourceSnapshotSha256；依赖改变需重新评估构建，同版本已发布包
 python3 AppCenterServer/scripts/init-local-files.py
 ```
 
-5. 各款回执及标准包就绪后签署新目录，逐文件发布包、DB及其签名：
+5. 内部标准包就绪后生成新的统一冻结数据库，重新封装每款完整依赖合集，再签署schema v4目录；HTTPS文件目录只发布tar.gz：
 
 ```bash
 python3 AppCenterServer/scripts/build-release.py \
@@ -101,13 +103,13 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 集成Gradle使用-PappCenterSelection=<仓库相对清单路径>生成资源；APK编译不下载或编译Linux软件。
 客户端来源绑定release与基线；换源前安全结束旧会话/受管包服务，保护中的写事务须等待明确收敛。
 
-8. 设备回环元数据使用统一ADB reverse：
+8. 配置为回环地址的目录和HTTPS文件服务使用统一ADB reverse：
 
 ```bash
 python3 AppCenterServer/scripts/device.py
 ```
 
-安装包直接访问LAN HTTPS存储，不建立包下载reverse。WSL NAT转发和防火墙按配置限制来源。
+目录和文件服务使用独立origin；配置为回环时分别建立USB reverse，配置为LAN时直接访问。LAN下WSL NAT转发和防火墙按配置限制来源。
 开发CA仅在Debug的精确下载域受信，TLS链、SAN和主机名校验保持；Release使用自身信任配置。
 
 ## 应用确认与检查
@@ -129,6 +131,33 @@ channel=testing是当前分发配置。这些协议字段不撤销管理员确�
 
 ## 可选远端存储
 
-用户明确安排远端文件宿主时，校验逐文件HTTPS URL、size/hash、Range及重定向，
+用户明确安排远端文件宿主时，校验逐合集HTTPS URL、size/hash、Range及重定向，
 签署新release并更新匹配客户端。外部存储保持与目录服务分离，目录不代理包。
-GitCode上传与公开链接验收是独立扩展任务，当前本地收录使用已有HTTPS文件服务。
+当前GitCode制品用于开发环境恢复；本地目录保持返回本地HTTPS链接。将公网文件源直接供客户端使用属于后续正式分发配置，不随开发恢复执行。
+
+## 制品检查与后续公网链接导入
+
+每款build.sh输出`workspace/<配方版本>/bundles/<应用名>-<包版本>-<内容修订>-aarch64.tar.gz`与
+`bundle-artifact.json`。内部`output/`标准包和`artifact.json`仅作构建输入，不能上传作为应用中心直链。
+发布目录`downloads/appcenter/packages/<release>/`只含选中应用的合集，不含分离pkg、sig或DB；
+合集内含`bundle.json`、签名DB、主包、相对固定APK基线的完整递归依赖、基线升级/GPU/入口包和包签名。
+清单中的套件入口共用一个合集；未审核应用的合集仍可生成，审核状态不变。
+
+公网映射JSON为`{ "<合集文件名>": "https://公开下载URL" }`，与本次发布合集集合准确一致。
+将本机release_id设置为新ID后，可从同一冻结快照按相同客户端清单重新签署新链接：
+
+```bash
+python3 AppCenterServer/scripts/publish-links.py \
+  --from-release downloads/appcenter/snapshots/releases/<冻结快照> \
+  --selection AppCenterServer/apps/client-versions/<客户端版本>.json \
+  --signing-key <项目内私钥路径> --links <项目内忽略目录的链接JSON>
+```
+
+导入前检查匿名访问、TLS、重定向、Range、size和完整hash；同版本相同内容修订不能覆盖不同字节。
+客户端仅支持schema v4，不保留逐依赖公网下载回退。
+
+完整制品核验（目录签名、每个合集size/hash、内部成员与gzip CRC、应用版本和统一DB）：
+
+```bash
+python3 AppCenterServer/scripts/verify-bundles.py
+```

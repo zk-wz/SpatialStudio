@@ -1,6 +1,6 @@
 # 应用中心直链服务设计
 
-> 更新：2026-10-06；协议 schema v3。任务唯一入口为 [TODO.md](TODO.md)。
+> 更新：2026-10-06；协议 schema v4。任务唯一入口为 [TODO.md](TODO.md)。
 
 ## 功能边界
 
@@ -19,81 +19,73 @@
 |---|---|---|
 |客户端|本地应用规则、版本请求、下载校验、安装/列举/卸载、启动|APK 固定注册表与用户私有缓存|
 |应用中心服务端|校验并分发应用版本直链及依赖元信息|签名 JSON 和公开验证密钥|
-|存储服务器|响应客户端 GET/HEAD/Range|标准安装包、分离签名、依赖数据库|
+|存储服务器|响应客户端 GET/HEAD/Range|每应用或套件一个完整依赖tar.gz|
 |开发机|审核来源、按需编译、冻结依赖、签名发布|各款 workspace 和忽略的构建快照|
 
-## 可直接安装的软件包
+## 单应用完整依赖安装合集
 
-应用本体采用 Arch Linux ARM aarch64/any 标准 pacman 包（`.pkg.tar.xz` 或 `.pkg.tar.zst`）。
-这些文件虽使用压缩编码，却本身就是包管理器可安装的制品；下载后交给统一 PackageService，
-无需客户端解出应用或编译源码。依赖采用同样格式，各自提供直链、签名、size 和 SHA-256。
+每个应用或套件只提供一个`<配方名>-<包版本>-<内容修订>-aarch64.tar.gz`。LibreOffice三个入口共用一个合集。
+内部保留Arch Linux ARM aarch64/any标准pacman包及原始签名，由固定PackageService负责安装和卸载；
+外层仅是运输格式，不携带安装脚本、argv或远端执行命令。
 
-发布工具基于实际 APK base/overlay 和完整受管基线使用 libalpm 求解、固定仓库 DB 与升级
-集合。客户端按实际安装计划取包，共享依赖已安装且无升级需求时不重复安装。
-完整系统升级与目标安装仍在同一事务中；禁止 partial upgrade、关闭签名或从任意外源补缺。
-准备计划所需的仓库数据库独立下载，库包仅在用户确认后下载。
+构建从APK真实rootfs/overlay包DB和验签冻结快照出发，使用libalpm求解完整升级、目标应用、
+附加运行组件、GPU运行包和共享入口包的递归依赖。APK已有且不在冻结输入中的底座包由固定
+基线满足；冻结输入中的基线升级包随每个合集提供。不是通用Linux离线安装包，必须匹配该APK资产。
+依赖保持统一版本，已安装且满足版本的包无需重复安装。
+同release所有合集内`spatial.db`和`spatial.db.sig`字节一致；数据库描述完整受支持集合，
+各合集只携带该应用及基线升级所需制品，客户端可合并已解包文件。
+实际计划缺少合集成员时拒绝提交，不能从镜像或另一个公网文件补缺。
+升级共享依赖或应用版本时，应重新冻结兼容输入并生成受影响的全部合集；不同设备自装版本须另行验收。
 
 ## 请求和签名协议
-
-客户端固定 release、runtime、应用身份和版本。请求路径中的应用与版本来自 APK 注册表：
 
 ```text
 GET /v1/releases/<release>/applications/<appId>/<version>/install
 GET /v1/releases/<release>/applications/<appId>/<version>/install.sig
 ```
 
-成功响应为以下签名 JSON；未知应用或版本返回 404：
+安装响应schemaVersion=4，包含releaseId、catalogSha256、appId、packageName、version和唯一合集的
+filename/url/size/sha256。未知应用或版本返回404。
+`catalog.json`只保存兼容基线、序列/有效期、应用身份、合集文件表，以及统一数据库和数据库签名的SHA-256；
+不包含依赖包公网URL。一个主包对应一行合集，同套件入口引用同一行。
+元数据准确字节以RSA-3072/SHA-256签署，签名384字节；安装响应必须与目录准确匹配。
+服务不提供名称、描述、启动或管理命令；这些数据固定在APK。
 
-```json
-{
-  "schemaVersion": 3,
-  "releaseId": "testing-release",
-  "catalogSha256": "目录准确字节的SHA-256",
-  "appId": "imv",
-  "version": "5.0.1-3",
-  "filename": "imv-5.0.1-3-aarch64.pkg.tar.xz",
-  "url": "https://存储服务器/files/testing-release/imv-5.0.1-3-aarch64.pkg.tar.xz",
-  "size": 89344,
-  "sha256": "安装包的SHA-256"
-}
-```
+目录最多1MiB、安装响应16KiB、合集表最多32项、单合集4GiB、全部合集64GiB；应用最多32下载入口。
+只接受schema v4；拒绝重复/未知字段、错runtime/资产/架构/版本、过期、旧序列和危险路径。
+下载链接只允许HTTPS及最多5次HTTPS重定向，不能指向目录origin，不转发认证或cookie、不降级HTTP。
+`.part`支持Range续传，完整size/SHA校验成功才解包；上传服务返回的临时上传URL不能用作下载URL。
 
-`catalog[.sig]` 提供固定依赖集合的包版本、文件直链、大小和 hash，以及兼容性/序列/有效期。
-客户端使用 APK 公钥核验 RSA-3072/SHA-256 准确字节签名，再核对安装响应与目录的
-appId/version/filename/URL/size/hash 一致。名称、描述、启动和管理命令不在服务响应中。
-应用列表最多32下载入口，套件逐入口计数、按包共享；协议channel当前为testing，
-制品及目录validationStatus固定candidate。客户端清单validation独立记录管理员的版本可用性确认。
-
-目录最多1MiB、安装响应16KiB、签名384字节、文件表2048项、单文件1GiB。拒绝重复字段、
-未知字段、错 runtime/资产/架构/版本、过期、旧序列和危险路径。
-只允许 HTTPS 直链及最多5次 HTTPS 重定向，拒绝降级、账号 URL 和 fragment；
-下载链接不能指向目录服务 origin，不转发认证或 cookie。文件缓存逐项复核 size/SHA，
-使用 `.part` Range 续传，校验成功才作为包仓库文件使用；包和 DB 继续 OpenPGP 验签。
+合集使用平面USTAR+gzip。首成员`bundle.json`最多1MiB，记录目标包版本、基线、统一DB hash、
+内部成员size/hash及包身份。最多2048个成员、解包总量4GiB，不允许目录、软/硬链接、特殊文件、
+重复成员、越界路径、扩展头、额外文件或缺失成员。先完整解包校验到隔离暂存目录，再合并本地仓库。
+内部pacman包和DB继续OpenPGP验签，不以外层hash替代包签名。
 
 ## 客户端安装流程
 
-1. 校验签名目录；向服务端发送目标 appId 和 version，核验对应直链响应。
-2. 从存储服务器读取仓库 DB/签名，绑定私有固定 file 仓库。
-3. libalpm 生成该设备的实际安装与完整升级计划，自动进入下载。
-4. 直接下载计划包含的主包、依赖或升级包及签名，逐文件核验。
-5. 统一包服务验签并提交事务，重新读取包所有权和 `.desktop`。使用 APK 本地策略启动。
+1. 校验签名目录和目标应用版本的安装响应。
+2. 下载唯一合集；已有合集缓存仍复核size/SHA，缺失或损坏可续传/重下。
+3. 安全解包并校验全部成员，修复本地成员可直接从已校验的合集恢复，无需网络取依赖。
+4. 绑定固定file仓库；libalpm生成完整升级及安装计划。提交前再次核验计划所需的本地包/签名。
+5. 包服务验签并提交，刷新实际包所有权和desktop；启动策略仍来自APK。
 
-已安装列举与卸载可离线，不删除 home 文档；运行中窗口先正常关闭。
-点击安装或卸载直接进入包服务计划和提交，无第二次确认；完成后重新读取安装状态，保留应用详情。下载失败不提交安装，
-取消下载后释放未提交计划；无法确认释放时保留计划供重试取消。
-正在运行的包服务保持源绑定不可变；切换 release 前须安全停止会话，不能强杀写事务或
-清数据绕过保护。真实低空间、中断恢复、完整取消矩阵与运行中切版仍须独立验收。
+单次下载指一个制品文件，元数据请求和断点续传不计为额外应用包。
+GPU首次供给复用已缓存合集，尚无缓存时选择固定目录首款合集，其中必须包含GPU和基线升级包。
+点击安装或卸载直接执行，无第二次确认；取消下载/解包不得提交，部分解包不得作为仓库发布。
+卸载和已装列表可离线，不删除home文档。运行中窗口先正常关闭。
+切换release前安全停止旧会话/包服务，不能强杀写事务或清数据绕过保护。
+低空间、中断恢复、多安装起点、头显和Android Release按独立范围验收。
 
 ## 文件系统与本地服务
 
 ```text
 apps/<应用>/                         # 配方、版本锁、补丁理由/检查、build.sh
-apps/<应用>/workspace/<版本>/        # 源码、sysroot、编译与标准包，忽略
+apps/<应用>/workspace/<版本>/        # 源码、sysroot、内部标准包和bundles/合集，忽略
 apps/client-versions/<版本>.json     # 本版本客户端和服务共用的应用及入口规则
 downloads/appcenter/catalog/releases/<release>/
   catalog.json / catalog.sig
   applications/<appId>/<version>/install.json / install.sig
-downloads/appcenter/packages/<release>/<文件名> # 本地存储，包/签名/DB
+downloads/appcenter/packages/<release>/<文件名> # 本地存储，仅完整依赖tar.gz
 downloads/appcenter/snapshots/        # 开发机验签构建输入
 tmp/appcenter-files/                 # TLS/进程文件，私钥不入 Git
 ```
@@ -104,7 +96,7 @@ tmp/appcenter-files/                 # TLS/进程文件，私钥不入 Git
 不需要appcenter_files配置、包目录、TLS或发布私钥。
 
 机器差异统一读取 gitignored `spatialstudio.local.toml`；真实 IP、端口和工具路径不写入 Git。
-本轮目录回环通过统一真机 USB reverse，安装包直接从开发机 LAN HTTPS 下载。
+本地目录与HTTPS文件服务使用独立origin，均可按配置走USB reverse或LAN。
 WSL NAT 通过限来源的 Windows 转发与防火墙访问，证书 SAN 必须匹配下载主机。
 开发 CA 仅在 Debug 指定精确域受信，保持 TLS 链/主机名验证，Release 不继承。
 命令见 [本地使用](local-testing.md)。
@@ -198,9 +190,9 @@ curated-catalog.json的presentations将文案与清单安装包版本一起编�
 完整依赖输入可以包含未选择的已知应用，但不会授权其客户端启动 profile；未知可见入口
 仍阻断发布。源码编译不进入 APK Gradle 任务。
 
-开发机验证标准包、依赖、许可证和签名后，逐文件放入本地存储并签署不可变元数据。
+开发机验证标准包、依赖、许可证和签名后，每应用封装完整依赖合集后放入本地存储并签署不可变元数据。
 管理员确认指定版本和有效适配可用后，更新客户端validation并完成当前本地收录。
-用户安排远端存储时核对匿名访问/TLS/Range/size/hash，以逐文件链接签署匹配的新release；
+用户安排远端存储时核对匿名访问/TLS/Range/size/hash，以逐合集链接签署匹配的新release；
 上传凭据仅用于受控发布环境。
 改 URL 或包内容须产生新签名发布；源补丁或编译参数变化也提升包修订号。
 

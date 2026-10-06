@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tarfile
 import time
-from desktop_policy import build_policy, audit_desktops
+from desktop_policy import build_policy, audit_desktops, require_immutable_policy
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -234,6 +234,11 @@ def main():
         ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'] + [repo / p['filename'] for p in packages],
                                 ROOT / 'SpatialStudio/app/src/main/res')
     policy_package = build_policy(registry, repo, entry_audit)
+    # A same-version policy must retain exactly the published bytes, including its audit.
+    prior = [p for p in original['packages'] if p['name'] == policy['packageName'] and p['version'] == policy['version']] if args.from_release else []
+    if prior:
+        previous = inside(args.from_release) / 'repo' / prior[0]['filename']
+        require_immutable_policy(policy_package, previous)
     print(f'完整桌面入口审查通过：{len(entry_audit)}项', flush=True)
     subprocess.run(['gpg', '--homedir', str(gpg), '--batch', '--yes', '--local-user', cfg['repository_fingerprint'],
                     '--detach-sign', '--output', str(policy_package) + '.sig', str(policy_package)], check=True)

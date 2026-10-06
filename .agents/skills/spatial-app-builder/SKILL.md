@@ -1,12 +1,14 @@
 ---
 name: spatial-app-builder
-description: 为 SpatialStudio 新增或维护应用供给配方、版本与源码补丁，生成标准包和匹配客户端清单，并发布到本地直链服务。适用于应用供给和构建维护，普通安装启动或排查使用对应流程。
+description: 为 SpatialStudio 新增或维护应用供给配方、版本与源码补丁，生成单应用完整依赖压缩包和匹配客户端清单，并发布到本地直链服务。适用于应用供给和构建维护，普通安装启动或排查使用对应流程。
 ---
 
 # 应用供给与构建
 
 读取[供给规范](../../../AppCenterServer/apps/README.md)、目标app.json、版本锁和客户端版本清单。
 接入及管理员确认使用 `$spatial-app-deployment`；进展使用 `$spatial-todo-maintenance`。
+对外每个应用或套件只提供一个带应用名、包版本和内容修订的`.tar.gz`，包含主包、完整递归依赖、GPU运行包、APK基线升级包、共享入口包、DB及签名；内部标准pacman包仅作构建输入，不提供逐文件下载。
+客户端先校验合集，再按清单安全解包到私有本地仓库，由固定PackageService求解与安装；合集不含安装命令或可执行安装脚本。
 完整部署顺序与维护操作表见[本地操作](../../../AppCenterServer/docs/local-testing.md)。
 
 ## 应用输入与构建
@@ -28,15 +30,15 @@ build.sh和忽略workspace的.gitignore。一个包可提供多个入口，APK�
 
 新版本沿用应用目录和版本化脚本。源码补丁先核对patches/README.md、相关上游代码与特征检查，
 再运行check-source.py和git apply --check。固定源码、补丁、工具及包hash；补丁或编译参数变化
-提升安装包修订号，已经发布的同版本字节与签名不可覆盖。
+提升安装包修订号，已经发布的同版本字节与签名不可覆盖。共享入口包包含审查数据，审查成员变化也必须提升entryPolicy.version，不能让同名缓存与新签名冲突。
 
 ## 制品与输入快照
 
 repository/source新包缺于冻结输入时，基于实际pacman安装基线运行build-release.py --prepare-inputs，
 将生成的<release>-inputs设为appcenter_build.source_release，再运行各款build.sh <配方版本>。
-binary新包先在受支持输入上运行build.sh，生成签名标准包及锁定依赖，再扩充验签快照；
+binary新包先在受支持输入上运行build.sh，生成签名标准包及锁定依赖，在签名构建仓库中封装单应用完整依赖合集，再扩充验签快照；
 不得改变现有包和签名字节。混合清单的prepare-inputs须先具备所选binary制品。
-核对artifact.json、包身份/版本/架构、签名/hash和实际二进制；源码模式附补丁及构建回执。
+核对内部artifact.json与对外bundle-artifact.json、合集清单、递归依赖、包身份/版本/架构、签名/hash和实际二进制；源码模式附补丁及构建回执。
 
 工具可复用已签制品：历史输入快照须验签且来源hash匹配，APK base/overlay、runtime、架构一致，
 全部原有应用/依赖的版本、文件与包/签名字节一致；允许增包及数据型共享入口规则包变化。
@@ -53,9 +55,9 @@ recommendationOrder优先文件管理器/主浏览器，低频社交与Moonlight
 生成安装注册表与本地启动目录；应用中心属于SpatialStudio管理页的安装管理子模块。
 应用描述、安装/卸载目标和启动命令固定在APK，服务端仅提供签名元数据与HTTPS直链。
 
-当前收录发布使用本地catalog与files两个服务进程。包/URL/成员表变化产生新release并签署，
-匹配客户端来源配置后构建APK；运行中的包服务安全停止后才切换来源。
-审核状态或展示文案更新只生成并部署客户端，包和签名目录保持有效。
+当前收录发布使用本地catalog与files两个服务进程。build-release.py先生成统一冻结DB，再按同一选择列表重新封装各合集并发布；单款build.sh可生成匹配自身签名构建仓库的完整候选合集，不能混用不同DB的候选合集发布同一release。合集/URL/成员表变化产生新release并签署，
+匹配客户端来源配置后构建APK；运行中的包服务安全停止后才切换release来源，同release合集数据库字节必须一致。
+审核状态或展示文案更新只生成并部署客户端，合集和签名目录保持有效。
 artifact及目录中的candidate字段属于当前供给协议；应用审核由客户端validation独立维护。
 远端存储由用户明确安排，私钥与本机配置仅保留项目忽略目录；不自动上传或push。
 

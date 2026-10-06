@@ -11,7 +11,7 @@ apps/
     AGENTS.md                       # 有专属改动时概述原因并链接细节；否则不创建
     launch.md                       # 复杂启动/套件契约需要时提供
     versions/<配方版本>.json          # 来源URL/hash、包版本、构建与补丁锁
-    build.sh <配方版本>               # 生成标准安装包和artifact.json
+    build.sh <配方版本>               # 生成具名版本tar.gz与bundle-artifact.json，标准pkg仅作内部输入
     check-source.py                 # 需要补丁时检查上游关键特征
     compile.sh                      # 源码编译命令
     patches/README.md               # 修改理由及上游替代条件
@@ -26,9 +26,9 @@ apps/
 - **源码编译**：固定源码版本与hash，确认补丁是否仍必要，在冻结依赖上编译并封装标准包。
 
 Arch现成包使用 `repository`，厂商ARM64 Deb使用 `binary` 重封装并锁定官方运行依赖，源码编译使用 `source`。内置应用使用 `builtin`，
-核对客户端离线资产，不进入下载名单。输出采用标准 pacman 包，安装和卸载由统一包服务执行。
+核对客户端离线资产，不进入下载名单。对外输出每应用或套件一个完整依赖tar.gz；内部保留标准pacman包和签名，客户端下载合集并安全解包后由统一包服务安装和卸载。
 配方 extraPackages 纳入冻结供给，installExtraPackages 从中声明必需的可选运行组件（如协议插件或 Qt Wayland backend），
-与主包、共享入口包共同生成 APK 固定安装目标，并在同一签名事务中安装；卸载目标仍为主包。
+与主包、共享入口包共同生成APK固定安装目标，完整递归依赖、GPU运行包、APK基线升级包和签名DB一并进入同一tar.gz；本地解包后在同一签名事务中安装，卸载目标仍为主包。
 任意源码压缩包或AppImage不能直接冒充安装包；缺少标准封装的软件需要先补足封装和依赖求解。
 
 ## 客户端版本清单
@@ -93,7 +93,7 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 
 构建必须明确运行架构、许可证、依赖/冲突、工具版本、包及补丁hash。
 构建失败不发布半成品；签名私钥仅在忽略的本机目录。
-生成标准包并核验后发布到本地HTTPS存储，服务端提供签名直链。管理员确认指定版本
+生成完整依赖合集并核验后发布到本地HTTPS存储，服务端提供签名直链。管理员确认指定版本
 和有效适配后更新客户端validation。生成与签名不授予应用功能结论；远端存储按用户明确安排接入。
 
 详细字段和操作见 [功能设计](../docs/plan.md) 与 [本地操作](../docs/local-testing.md)。

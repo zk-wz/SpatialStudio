@@ -149,3 +149,13 @@ SOFTWARE.
             info.size, info.mode, info.mtime = len(content), 0o644, policy['buildDate']
             archive.addfile(info, io.BytesIO(content))
     return package
+
+
+def require_immutable_policy(current, previous):
+    """同版本入口包必须复用字节，审查数据变化也需提升修订号。"""
+    import hashlib
+    def sha(path):
+        with path.open('rb') as stream:
+            return hashlib.file_digest(stream, 'sha256').digest()
+    if sha(current) != sha(previous):
+        raise ValueError('共享入口包内容变化必须提升entryPolicy.version，禁止覆盖同版本制品')

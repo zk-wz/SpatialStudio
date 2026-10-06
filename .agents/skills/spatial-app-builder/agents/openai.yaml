@@ -1,4 +1,4 @@
 interface:
   display_name: "应用供给与构建"
-  short_description: "维护应用配方和固定版本，生成标准安装包与客户端清单并发布本地直链"
-  default_prompt: "使用 $spatial-app-builder 为指定应用维护供给配方、版本和匹配客户端，并发布到当前本地应用中心。"
+  short_description: "维护应用配方和固定版本，生成单应用完整依赖压缩包与客户端清单并发布本地直链"
+  default_prompt: "使用 $spatial-app-builder 为指定应用维护供给配方与版本，生成带应用名和版本的完整依赖tar.gz及匹配客户端清单，再发布到当前本地应用中心。"

@@ -16,6 +16,15 @@ spec.loader.exec_module(policy)
 
 
 class DesktopPolicyTest(unittest.TestCase):
+    def test_same_version_policy_rejects_changed_bytes(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as folder:
+            current, previous = Path(folder) / 'current', Path(folder) / 'previous'
+            current.write_bytes(b'policy'); previous.write_bytes(b'policy')
+            policy.require_immutable_policy(current, previous)
+            current.write_bytes(b'changed audit')
+            with self.assertRaisesRegex(ValueError, 'entryPolicy.version'):
+                policy.require_immutable_policy(current, previous)
+
     def test_full_supply_audit_follows_aliases_and_rejects_new_dependency_entry(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as folder:
             package = Path(folder) / 'dependency.pkg.tar.xz'
