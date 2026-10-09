@@ -317,6 +317,7 @@ pub fn run(
         callbacks,
         config: config.clone(),
         pending_callbacks: HashMap::new(),
+        pending_renders: HashMap::new(),
         last_callback_tick: HashMap::new(),
         current_callback_tick: None,
         repeat: None,

@@ -361,6 +361,7 @@ impl CompositorHandler for CoreState {
                         self.ensure_keyboard_focus(&window_id);
                     }
                 }
+                Err(host_renderer::RenderError::FrameDeferred(_)) => {}
                 Err(e) => {
                     warn!(
                         name: "render_failed",

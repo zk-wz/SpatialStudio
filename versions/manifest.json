@@ -217,7 +217,7 @@
       ],
       "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
       "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
-      "artifactSha256": "214915bc3124507c42ed05ebfd456262b91a85b651e02008a329f4f0316b0a55",
+      "artifactSha256": "4b747e48173871883098469965ed9c02ccc1128e17d825371c07c20d23d6f65a",
       "patches": [
         {
           "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",
@@ -233,6 +233,26 @@
           "file": "upstream/patches/mesa/0003-kgsl-nonblocking-timestamp-poll.patch",
           "sha256": "5c971e645097b677577dc26e4910feb3b1a95bd5ffd71771def6e7e87ca6168b",
           "note": "候选：KGSL 零超时读取 retired timestamp，避免进入无限等待；正超时向上取整，并保留无限等待的饱和转换。尚待真机 A/B 与完整 Debug smoke。"
+        },
+        {
+          "file": "upstream/patches/mesa/0004-surfaceless-fdless-zink-kopper.patch",
+          "sha256": "5ab8f53cff73fac7afb8373f21947abd8cc8655af680c4413b065fcc222d6fcf",
+          "note": "Allow explicitly selected Zink to initialize fd-less surfaceless Kopper; the Vulkan ICD still selects the actual GPU."
+        },
+        {
+          "file": "upstream/patches/mesa/0005-kopper-present-semaphore-per-image.patch",
+          "sha256": "45ed16c8cb4155a1b53cc6d8e77dd002519a3613ad17ee1a5d6d574c8d4a27e2",
+          "note": "Kopper keeps one present semaphore per swapchain image; reacquire waits establish safe reuse instead of render timeline completion. Async callbacks and queue idle precede retirement. Revision 16 target Debug with mapped validation no longer reports the present VUID; normal shutdown and one full quick GPU/window regression pass."
+        },
+        {
+          "file": "upstream/patches/mesa/0006-sync-deferred-depth-stencil-clears.patch",
+          "sha256": "c2740d661273498ccd54fabe2f9e8efe31e129c1bfbabb9e9ef579a78be80319",
+          "note": "Assembled and deferred depth/stencil clears require writable attachment access in both TC and non-TC paths. Attachment barriers carry the combined READ/WRITE mask; splitting accesses lets the GENERAL path elide clear synchronization. Revision 16 target Debug with mapped validation reports no synchronization errors across 94 sampled frames before/after resize; one full quick GPU/window regression passes."
+        },
+        {
+          "file": "upstream/patches/mesa/0007-a840-use-gpu-blit-clears.patch",
+          "sha256": "004c18a7b6c66674ae95937d02c75ce6646b746498ed83607d4c1807e947d519",
+          "note": "Select existing GMEM/sysmem GPU blit clears for the identified Adreno 840 chip. Generic clears retain stale attachment contents in the target environment: default control has 32/94 corrupt samples, independent blit control and revision 16 product default both pass 94/94 samples including resize. Full quick GPU/window regression and original Moonlight modal headset retest pass. Graphics APIs and the real GPU path remain; internal GPU failure mechanism and performance impact are not established."
         }
       ],
       "guestPrefix": "/opt/spatial-gpu",

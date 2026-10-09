@@ -1,0 +1,35 @@
+--- a/src/gallium/drivers/zink/zink_context.c
++++ b/src/gallium/drivers/zink/zink_context.c
+@@ -3099,6 +3099,17 @@
+             !res->bind_count[0])
+          layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    }
++   /* Synchronize the assembled clear, including deferred clears that outlive
++    * their threaded-context metadata. This also covers non-TC rendering.
++    */
++   if (idx == PIPE_MAX_COLOR_BUFS &&
++       (zink_fb_clear_enabled(ctx, PIPE_MAX_COLOR_BUFS) ||
++        ctx->dynamic_fb.attachments[PIPE_MAX_COLOR_BUFS].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR ||
++        ctx->dynamic_fb.attachments[PIPE_MAX_COLOR_BUFS + 1].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR)) {
++      access |= VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
++      if (layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL)
++         layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
++   }
+    struct zink_screen *screen = zink_screen(ctx->base.screen);
+    if (screen->driver_workarounds.general_layout)
+       layout = VK_IMAGE_LAYOUT_GENERAL;
+@@ -3116,8 +3127,12 @@
+    else if (layout != VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT &&
+             i >= ctx->fb_state.nr_cbufs && screen->driver_workarounds.general_depth_layout)
+       layout = VK_IMAGE_LAYOUT_GENERAL;
+-   u_foreach_bit(a, access)
+-      screen->image_barrier(ctx, res, layout, BITFIELD_BIT(a), pipeline);
++   /* A layout transition must synchronize every attachment access together.
++    * Splitting READ then WRITE lets the GENERAL-layout memory-barrier path
++    * drop the second barrier for a new image, leaving clear writes outside
++    * the transition's destination access scope.
++    */
++   screen->image_barrier(ctx, res, layout, access, pipeline);
+    if (!(res->aspect & VK_IMAGE_ASPECT_COLOR_BIT))
+       ctx->zsbuf_readonly = res->layout == VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
+    zink_resource_disable_unordered(res, true);

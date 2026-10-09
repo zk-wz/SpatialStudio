@@ -5,8 +5,8 @@
   导入锚点）与 `EglBackend`（L0 wl_shm + L1 CPU mapper + L2 EGLImage 三路径，
   `RenderBackend` trait 是 Phase 5+ 的缝）。
 - 渲染规则（真机踩坑结论，勿回退）：
-  - **每帧全窗绘制**：damage 只限制纹理上传，绘制区永远是全窗（BufferQueue
-    不保留未损伤区域）。
+  - **每帧全窗绘制**：L0按其纹理历史限制上传，L1在建立每个缓冲的损伤历史前完整刷新已取得的图像；绘制区永远是全窗（BufferQueue不保留未损伤区域）。
+  - FBO绘制与FBO→EGL Surface的最终blit均先全窗透明clear；透明圆角/内容经alpha混合不能叠加旧swapchain像素。重复呈现静态窗口不得累积边缘alpha，真实Surface前后像素另验。
   - **shm 与 dmabuf 统一 `Transform::Flipped180`**（本机栈上下翻转修正）。
   - **`TreeRenderRequest.trees` 与 `assemble_elements` 都必须 top-first**：显式 transient
     child 树在 root 树前；每棵树内部 popup 在前、toplevel 树在后（`draw_render_elements`
@@ -53,7 +53,7 @@
   保留压紧回退。它仍是 CPU mmap + GL 上传，不是零拷贝。CPU dma-buf 与 wl_shm row order 相同，`import_memory` 的
   y-inverted 标记必须为 false；true 会在 element matrix 中把采样夹到第 0 行，真实
   图片表现为整窗竖条。
-  fence poll 上限 5ms；超时必须 hold 该 surface 上一张成功上传，禁止复用这个
+  fence poll上限5ms；超时且有同尺寸旧图时保留该surface上一张成功上传，无旧图时整帧延期，禁止复用这个
   `wl_buffer` slot 的旧像素（WSI 3–4 缓冲循环，slot cache 会看起来像退帧）。
   禁止在 compositor/input 共用线程阻塞 100ms 或读取 guest 尚未完成的 buffer。
 - **READBACK 唯一正确时机**：`request_readback` 一次性标志 + render() 内
@@ -74,3 +74,5 @@
   `#[cfg(test)]`（host 运行），真机经 `scripts/smoke-device-linux.sh --full --quick`。
 
 - TreeRenderRequest携带统一逻辑→物理scale，surface/subsurface/popup原点和draw_render_elements必须实际消费同一倍率；目标尺寸、content_rect及小圆角仍为物理像素。Wayland core负责输入逆变换和足够buffer密度，不在renderer按应用名改字体或对整张旧截图进行事后放大。scale1保留基线像素契约，1.5/2实际内容及重建必须设备验证。
+
+- L1必须先取得真实fence就绪，再检查缓存同步START/END结果；EINTR/EAGAIN在固定预算内重试，其余失败不读新像素。相同尺寸有last_good时保留上一幅图；首帧或新尺寸无可用旧图时整帧延期，不清空或呈现缺失元素的树。诊断记录稳定缓冲编号和实际返回值，不记录裸地址。

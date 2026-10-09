@@ -31,6 +31,8 @@ pub enum RenderError {
     EglInit(#[from] EglInitError),
     #[error("window {0} has no surface attached")]
     NoSurface(String),
+    #[error("frame deferred: {0}")]
+    FrameDeferred(&'static str),
     #[error("make_current failed: {0}")]
     MakeCurrent(String),
     #[error("dmabuf buffer access failed: {0}")]
@@ -403,6 +405,7 @@ impl RenderBackend for EglBackend {
                 egl_display,
                 native_fence_sync,
                 &mut stats,
+                &request.window_id.0,
             );
             let mut elements = Vec::new();
             for tree in &request.trees {
@@ -412,6 +415,12 @@ impl RenderBackend for EglBackend {
                     tree.content_origin,
                     request.scale,
                 ));
+            }
+            // Smithay omits elements whose import failed. Do not clear/blit
+            // that incomplete tree: retain the Android target's previous frame.
+            if let Some(reason) = wrapper.deferred() {
+                tracing::debug!(name: "frame_deferred", window_id = request.window_id.0, reason);
+                return Err(RenderError::FrameDeferred(reason));
             }
             let surface_geometry = if should_log_geometry {
                 elements
@@ -505,6 +514,12 @@ impl RenderBackend for EglBackend {
                 .egl
                 .renderer
                 .render(&mut gles_target, output_size, Transform::Normal)
+                .map_err(RenderError::Render)?;
+            // The FBO contains transparent corners and may contain other
+            // transparent content. Alpha blending must start from a cleared
+            // swapchain buffer, never its preserved/undefined previous pixels.
+            frame
+                .clear(Color32F::TRANSPARENT, &damage_phys)
                 .map_err(RenderError::Render)?;
             frame
                 .render_texture_at(

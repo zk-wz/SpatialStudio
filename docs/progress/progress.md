@@ -74,7 +74,7 @@ P6-016：设置 → 常规 → 键盘使用一句简短说明及显示/隐藏虚
 
 - P6.3-024：VS Code 1.140.0-4包内code命令与Wayland适配已通过Debug终端/项目树实图；匹配1.0.5的Release构建、正式签名安装和静态smoke通过，换签已清除数据并保留home/设置备份。Release应用中心来源、CLI功能及管理员确认仍开放，见[CLI](../research/device-validation-phase6.md#vs-code-终端命令入口)与[Release范围](../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)。
 - P6.3-026：Remmina已补齐FreeRDP 3.32.1官方依赖，clientVersion 1.0.6实际加载RDP/VNC，Remmina与Thunar普通启动像素通过；图形准备阻塞已恢复。头显误连Wi-Fi导致TCP超时，切换正确网络后头显及实际Guest的3389连接与RDP协商通过；Debug现场核验实际Windows画面与native键鼠事件，管理员确认本次头显键鼠可控制Windows；管理员对照确认PICO互联连接未断时RDP键鼠失效，须先完全断开互联；窗口消失不等于断联，底层机制与正式审核/性能/Release仍待验，保持unverified，见[连接诊断](../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)。
-- P6.3-025：Moonlight归工具，通用密度修复保留；启动闪白已由密集Surface采样复现，两项缓冲对照未解决，是否通用缺陷未定。按管理员要求停止实验并清理临时改动；闪白适配、硬解与串流/头显/Release仍待办，保持unverified，见[诊断](../research/device-validation-phase6.md#moonlight-启动闪屏与硬解诊断)。
+- P6.3-025：Moonlight6.1.0-9/Mesa rev16修正A840清屏分支，源帧94/94正常，完整GPU/窗口回归及原弹窗头显复验通过，既有公共修复保留；串流未配对及整体审核未完成，保持unverified，见[闪屏根因及验证](../research/device-validation-phase6.md#moonlight-手动添加计算机弹窗闪屏)。
 
 - P6.1-019：顶部目录状态提示删除、窗口操作间距与单击安装已装Debug；89项app单测、16.4秒基础smoke及imv安装循环通过，无清数据。显示窗口无法调回视野已由头显确认，当前调用只激活并保留原位置；需核对PICO Shared Space重新定位接口，页面/设置和Release待验。
 

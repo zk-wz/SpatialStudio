@@ -27,11 +27,16 @@ L1 必须等待 fence、正确 DMA_BUF_SYNC；buffer 复用后内容刷新，不
 READBACK 在绘制完成与 swap 之间进行。Turnip solid RGB(16,32,48) 中心像素和 path=L1
 通过；Zink EGL 同链通过。当前四角透明裁切不使用无圆角全帧 hash 当唯一断言。
 
-GPU_PROVISION_REV 为 rev-8，受控 GPG 生命周期与固定来源准备见
-[应用中心验证](appcenter-direct-links-validation-20261004.md)。完整 Debug 复验：
+当前Mesa26.2.2/GPU rev16保留0005呈现信号量和0006附件同步修复；0007限定已识别A840使用既有GMEM/sysmem GPU blit清屏。generic clear对照32/94异常，GPU blit对照及产品默认均94/94正常，实际验证层错误0。构建缓存按源码包、补丁、脚本及编译模式摘要失效，完整重建后真实堆分配恢复。最终Debug1.0.15一次完整quick GPU/窗口回归178.5秒全部断言通过，dataReset=false，原弹窗管理员确认不再频闪。
+
+### 呈现信号量复用
+
+2026-10-08在OS6.2.0的Qt Material独立用例中，已实际加载官方签名Vulkan验证层1.4.363.0-1，捕获10条VUID-vkQueueSubmit-pSignalSemaphores-00067。Kopper按screen->last_finished将呈现信号量归还共享池，但绘制timeline不保证呈现等待已结束。0005改为每张交换链图像持有独立呈现信号量，复用依赖同图像重新获取后的等待，异步呈现回调结束后才退休资源；退休使用已有未扩展WSI的QueueWaitIdle惯例，其理论限制不能等同呈现fence保证。依据[Khronos复用规则](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)。
+
+补丁及制品摘要以manifest为准，干净树两次应用、完整交叉编译与ELF检查通过。最终rev16回归覆盖Vulkan/Turnip与OpenGL/Zink实际版本及L1中心像素、方向、两轮全屏、自然缩放、双顶层/parent/popup/subsurface、正常及强制关闭和单轮开闭。独立材质缩放前后源读回正常，实际映射验证层并安装回调，无呈现信号量或附件清屏同步错误；GPU内部generic clear失效机制与性能差异尚未唯一证明。原应用及硬解边界见[Moonlight弹窗根因及验证](device-validation-phase6.md#moonlight-手动添加计算机弹窗闪屏)。完整Debug复验：
 
 ```bash
-scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 3
+scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1
 ```
 
 ## 性能与未证明

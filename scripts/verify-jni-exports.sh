@@ -13,6 +13,10 @@ declare -a specs=(
 )
 
 mapfile -t symbols < <("$readelf_bin" --dyn-syms --wide "$library" | awk '{print $NF}')
+declare -A exported_symbols=()
+for symbol in "${symbols[@]}"; do
+    [[ -n "$symbol" ]] && exported_symbols["$symbol"]=1
+done
 expected=0
 missing=()
 for spec in "${specs[@]}"; do
@@ -23,7 +27,7 @@ for spec in "${specs[@]}"; do
         [[ -n "$method" ]] || continue
         expected=$((expected + 1))
         symbol="$prefix$method"
-        if ! printf '%s\n' "${symbols[@]}" | grep -Fxq "$symbol"; then
+        if [[ -z "${exported_symbols[$symbol]:-}" ]]; then
             missing+=("$symbol")
         fi
     done < <(sed -nE 's/.*external[[:space:]]+fun[[:space:]]+(native[A-Za-z0-9_]+)[[:space:]]*\(.*/\1/p' "$source_file")

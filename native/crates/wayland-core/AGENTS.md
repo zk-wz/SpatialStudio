@@ -77,7 +77,7 @@
 - 已映射 toplevel 自主改变 `window_geometry` 尺寸时，经通用 compositor upcall 调整
   Host/PICO 容器；位置变化不触发 resize。若 geometry 等于当前 Surface target，或
   Host resize settle 尚未结束，则视为 configure 回流并抑制，禁止形成双向反馈环。
-- 每帧全窗绘制由 host-renderer 负责（damage 只限制上传）。
+- 每帧全窗绘制由host-renderer负责；L1在具备每个缓冲的损伤历史前完整刷新，不把surface级damage用于旧buffer-slot纹理。
 - 控制消息经有界 calloop Channel；Stop 幂等；启动超时清理 socket 退出。
 - **text-input-v3（Phase 6）**：`TextInputManagerState` + `set_compositor_input_method(true)`
   （Smithay 补丁 0002）。Android IME 经 ControlMsg ImePreedit/Commit/Delete 注入；
@@ -129,3 +129,5 @@
 - popup新建/reposition以实际root逻辑target约束，转换root/嵌入窗口和多级popup的parent geometry原点；交由Smithay按client声明的flip→slide→resize规则处理，不用1920×1080固定桌面范围或无条件裁切客户端菜单。
 
 - BeginSessionStop.discard_windows仅用于用户明确“所有工作已保存”的重启授权；默认false继续拒绝活跃角色。true只略过空角色前提，仍需取得同一StopBarrier令牌并成功暂停display source，迟到/失败回复恢复规则不变；不能用于正常close/Back或未知状态的自动强退。
+
+- renderer返回FrameDeferred时保留当前目标帧，经既有可见性与pacing定时器重试，最长1秒；成功、终态和超限均清除重试状态，延期不能标作已呈现。不得增加独立线程或强制唤醒隐藏窗口。

@@ -1,0 +1,14 @@
+--- a/src/freedreno/common/freedreno_devices.py
++++ b/src/freedreno/common/freedreno_devices.py
+@@ -1428,7 +1428,10 @@
+     ], A6xxGPUInfo(
+         CHIP.A8XX,
+         [a7xx_base, a7xx_gen3, a8xx_base, a8xx_gen2,
+-         GPUProps(shading_rate_matches_vk = True)],
++         GPUProps(shading_rate_matches_vk = True,
++                  # Generic clears can retain previous attachment contents.
++                  # Use the existing GMEM/sysmem GPU blit clear paths.
++                  has_generic_clear = False)],
+         num_ccu = 6,
+         num_slices = 3,
+         tile_align_w = 96,

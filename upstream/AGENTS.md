@@ -33,12 +33,12 @@
 - Mesa 补丁：0001 keep-kms-drm、0002 fd-less Zink Kopper；0003 KGSL 非阻塞
   timestamp poll 已重编并通过 Debug smoke，实际 A/B 支持保留，60 fps 性能 Gate
   仍未完成（Phase 4 §Z）。`VK_KHR_display` 候选仍未入库；
-  后续补丁使用下一个空闲编号，不要写进构建脚本。
+  0004 为显式 Zink 扩展 surfaceless 无 fd Kopper 后备路径；不强制软件渲染，不伪造 DRM 接口。0005按交换链图像持有呈现信号量，并在重新获取等待后复用。0006在最终附件准备处纳入延迟及最终清屏，以完整读写访问掩码生成屏障。0007仅对已识别A840芯片选择既有GMEM/sysmem GPU blit清屏，不按应用名称配置；内部失效机制及性能影响不能从有限像素采样推定。验证范围统一见对应真机分册。后续补丁使用下一个空闲编号，不要写进构建脚本。
 
 ## Mesa GPU 补丁
 
 Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补丁清单以
-`versions/manifest.json` 的 `mesa` 为准。应用入口是 `scripts/lib/apply-patch.sh`
+`versions/manifest.json` 的 `upstream.mesa` 为准。应用入口是 `scripts/lib/apply-patch.sh`
 （`apply_patches_dir` 按 `LC_ALL=C sort` 顺序、`-p1`、可幂等再打）。
 
 ### 是源码补丁 / 不是源码补丁
@@ -73,6 +73,8 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
 9. Debug 真机 `scripts/smoke-device-linux.sh --full --quick`，写回
    `docs/research/device-validation-phase4.md`。未重编、未上机不得把新补丁写成已验证。
 
+构建缓存以锁定源码包、补丁、构建脚本与编译模式摘要匹配；输入变化清理旧对象，成功编译后记录摘要。tarball重新解包会恢复旧头文件mtime，不能依靠Ninja时间戳判断撤回字段后的对象布局一致。
+
 ### 禁止
 
 - 在 `build-in-wsl.sh` 或其它脚本里 `sed` Mesa 源码；
@@ -89,5 +91,5 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
   enable/disable/leave/destroy 重置相关状态，不传递或记录文档正文。
   0004 为 GLES memory texture 增加显式 pixel stride，复用原有格式转换、纹理 fence
   与 GL 状态恢复，避免 L1 padded rows 每帧压紧复制；不是 Mesa 补丁，不上调 GPU_PROVISION_REV。
-- Mesa 26.2.2：补丁 0001–0003；0003 已做本轮 Debug 回归和 A/B，不继承为 Release Gate；
+- Mesa 26.2.2：补丁0001–0007；GPU修订及实际Debug验证范围见[Phase4](../docs/research/device-validation-phase4.md)与[应用原故障](../docs/research/device-validation-phase6.md#moonlight-手动添加计算机弹窗闪屏)，不继承为Release Gate；
   完整 URL、SHA-256 以 `versions/manifest.json` 为准。

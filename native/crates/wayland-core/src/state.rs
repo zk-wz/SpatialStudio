@@ -224,6 +224,8 @@ pub struct CoreState {
     pub callbacks: Arc<dyn CompositorCallbacks>,
     pub config: CompositorConfig,
     pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
+    /// Deferred imports retry on the existing timer even for static first frames.
+    pub(crate) pending_renders: HashMap<WindowId, Instant>,
     pub last_callback_tick: HashMap<WindowId, Instant>,
     /// Latest timer permission, also consumable by a commit arriving after
     /// that timer ran without a pending callback. One permission per window.
@@ -1071,6 +1073,7 @@ impl CoreState {
         let render_result = self.render_tree(window_id);
         match render_result {
             Ok(stats) => self.emit_buffer_path(window_id, &stats),
+            Err(RenderError::FrameDeferred(_)) => return,
             Err(e) => {
                 warn!(
                     name: "render_failed",
@@ -1160,7 +1163,21 @@ impl CoreState {
             content_corner_radius,
             scale: scale.factor(),
         };
-        backend.render_tree(&request)
+        let result = backend.render_tree(&request);
+        match &result {
+            Ok(_) => {
+                self.pending_renders.remove(&root_id);
+            }
+            Err(RenderError::FrameDeferred(_)) => {
+                self.pending_renders
+                    .entry(root_id)
+                    .or_insert_with(Instant::now);
+            }
+            Err(_) => {
+                self.pending_renders.remove(&root_id);
+            }
+        }
+        result
     }
 
     /// 1Hz-aggregated buffer_path evidence event (L0/L1/L2 + acquire mode).
@@ -1600,6 +1617,7 @@ impl CoreState {
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
         self.pending_callbacks.remove(window_id);
+        self.pending_renders.remove(window_id);
         self.last_callback_tick.remove(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
@@ -2171,6 +2189,21 @@ impl CoreState {
         // must advance even when no client data is inbound
         self.sweep_close_tickets();
         self.settle_resizes();
+        let deferred: Vec<_> = self
+            .pending_renders
+            .iter()
+            .map(|(window, since)| (window.clone(), *since))
+            .collect();
+        for (window, since) in deferred {
+            if !self.toplevels.contains_key(&window)
+                || tick.saturating_duration_since(since) >= Duration::from_secs(1)
+            {
+                self.pending_renders.remove(&window);
+                warn!(name: "render_retry_exhausted", window_id = window.0);
+            } else if self.callback_pace(&window).is_some() {
+                self.render_current(&window);
+            }
+        }
         // Smithay requires periodic popup cleanup. It moves client-destroyed
         // popup resources out of the active grab stack so the installed
         // keyboard/pointer grabs can converge on the next input event.

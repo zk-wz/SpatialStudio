@@ -1,2 +1,5 @@
 # 测试文档按原始字节保存，PDF xref 的空格属于文件格式。
 test-cases/**/*.pdf binary
+
+# Unified diff 的空白上下文行必须保留一个空格。
+upstream/patches/**/*.patch whitespace=-blank-at-eol

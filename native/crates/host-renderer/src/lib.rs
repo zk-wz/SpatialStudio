@@ -17,6 +17,7 @@ mod egl;
 mod fence;
 mod linear;
 mod readback;
+mod sync_wait;
 mod tree;
 mod window;
 pub use backend_impl::{DrainState, EglBackend, FrameStats, RenderBackend, RenderError};

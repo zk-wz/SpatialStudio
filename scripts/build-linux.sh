@@ -52,6 +52,7 @@ cargo +1.88.0 ndk --version | grep -q '^cargo-ndk 4\.1\.2$' || \
 )
 
 bash "$REPO_ROOT/scripts/test-window-close-linux.sh"
+bash "$REPO_ROOT/scripts/test-renderer-sync-linux.sh"
 
 # This production policy is dependency-free; test it even though the Android compositor crate
 # is excluded from the host workspace suite above.
