@@ -18,6 +18,8 @@
 
 应用中心只剩Firefox的来源失配、Debug构建准入及完整14入口恢复见[来源恢复](appcenter-source-repair-20261007.md)。
 
+2026-10-09的[VS Code终端字体诊断](device-validation-phase6.md#vs-code-集成终端字体诊断)：设备恢复34条上游Fontconfig规则后等宽匹配正确，用户实际确认终端错位已解决；离线生成检查通过，新底座资产和APK尚未重建部署。其它应用验证与GPU、安全范围不变。
+
 ## Gate 状态
 
 通用跨空间拖放已接入；鼠标系统前置实验、主机验证与未证明项见

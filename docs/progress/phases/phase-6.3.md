@@ -219,8 +219,13 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008
   - 验收：固定ARM64来源及签名包，完成服务和客户端供给，实际安装、入口与代表性内容检查；管理员确认指定版本及有效配置后完成审核。
-  - 进展：2026-10-07｜code 1.140.0-4包内CLI、Debug签名安装与终端/项目树实图通过；匹配1.0.5的Release构建、正式签名安装及15.0秒静态smoke通过。Release换签已清数据，home/设置备份保留，环境未恢复且未配置应用中心；待管理员确认，Release CLI/扩展/GPU/性能未证，前序C编译证据限定修订2。
+  - 进展：2026-10-09｜共享字体规则恢复后用户确认终端错位已解决；新底座资产部署及完整应用审核保持开放。
   - 证据：[应用配方](../../../AppCenterServer/apps/vscode/app.json)；[终端命令入口](../../research/device-validation-phase6.md#vs-code-终端命令入口)；[代表性内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；[Release安装与边界](../../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)
+  - 问题记录：
+
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-024-I05` | 已解决 | 2026-10-09 | 问题：终端字符错位；处理：恢复共享字体规则并补离线生成；验证：等宽匹配通过，用户确认原故障消失 | [字体诊断](../../research/device-validation-phase6.md#vs-code-集成终端字体诊断) |
 
 - [ ] `P6.3-025` Moonlight：安装供给与启动闪白适配
   - 状态：进行中

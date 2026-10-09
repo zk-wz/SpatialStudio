@@ -1821,3 +1821,23 @@ bash scripts/smoke-device-linux.sh --configuration Release
 ```
 
 Debug与Release换签会清除app数据、rootfs和Linux home，安装后需重新准备离线环境。当前本地测试来源与CA仅进入Debug，Release远端供给配置另验；Release smoke只断言非DEBUGGABLE、无probe等静态边界，佩戴头显打开普通应用、选择RDP、连接远端、显示/输入/音频与持续串流仍需用户验收。
+
+## VS Code 集成终端字体诊断
+
+2026-10-09用户在当前Debug环境确认，恢复共享Fontconfig默认规则后，VS Code集成终端的字符间距、重叠或符号错位问题已解决，`P6.3-024-I05`标已解决。设备安装code `1.140.0-7`、fontconfig `2:2.18.3-2`、ttf-dejavu `2.37+18+g9b5d1b2f-8`、wqy-microhei `0.2.0_beta-12`；此次确认限定终端字体，不补记完整应用审核、GPU、安全、性能或Release通过。终端独立字体设置的上游说明见[终端外观](https://code.visualstudio.com/docs/terminal/appearance)。
+
+根因是离线guest-base漏掉标准Fontconfig配置生成结果。正常GUI环境为UID1000、`LANG=zh_CN.UTF-8`，无FONTCONFIG环境覆盖及已发现的用户字体设置；修复前`/etc/fonts/conf.d`只有README，34条`/usr/share/fontconfig/conf.default`规则均未启用，`monospace`和`Droid Sans Mono`错误选择比例字体WenQuanYi Micro Hei。字体文件本身齐全，明确指定DejaVu Sans Mono得到spacing=100；实际Surface截图确认英文提示符字距异常。离线delta仅解开基线ALPM数据库，没有基线bash/sh，宿主x86无法在该ARM增量根目录执行安装后的规则hook，打包又未补齐其纯文件配置结果。Arch官方[文件清单](https://archlinux.org/packages/extra/x86_64/fontconfig/files/)和[ALPM hook语义](https://man.archlinux.org/man/alpm-hooks.5.en)与当前ARM签名包中的`40-fontconfig-config.hook`及脚本一致；未把其它hook或所有应用故障归因此项。
+
+设备调用原装`40-fontconfig-config`补齐34条缺失规则，未覆盖已有配置；普通UID1000复查后，`monospace`、`Droid Sans Mono`和`Liberation Mono`均匹配WenQuanYi Micro Hei Mono，显式DejaVu仍为spacing=100。离线构建脚本在安装完成后，以增量根目录为工作目录、guest相对路径为输入，在宿主运行同一上游纯Bash脚本，生成guest绝对符号链接并检查完整性；不执行ARM程序，不写应用字体特例，不调整字距或GPU参数。使用本地固定ARM签名包的配置执行生产脚本块，34条链接生成检查及Bash语法通过。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主 | 保持权限和GPU路径 | 字体读取与Surface正常，错误匹配发生在Guest |
+| PRoot | 不增加字体特判 | 默认规则可读取，缺失的是配置生成结果 |
+| Linux公共环境 | 在离线底座补齐上游规则生成 | 标准字体包提供conf.default及生成hook |
+| 共享平台 | 保持窗口缩放和输入路径 | 字距异常来自比例字体匹配 |
+| VS Code | 保持用户字体设置 | 标准规则恢复后用户确认原故障消失 |
+
+Agent复用了现有终端截图；一次自有profile窗口出图后共享会话报`guest control socket closed`，恢复后一次补测在普通launcher前置阶段报4008 `font_defaults_unavailable`，均未取得修复后的终端像素。该catch同时包含字体、语言及编解码环境，标签不证明具体字体异常；此次GUI结果以用户后续实际复验为准，不将Agent未完成的检查改写为通过。完整矩阵0次，已停止重复开窗，自有诊断脚本、结果和临时profile已清理，未主动终止用户窗口或清除用户数据。
+
+当前设备修复已验证；新的guest-base资产和APK尚未重建部署，后续新安装需按修正后的配方生成。Release不在本轮范围。

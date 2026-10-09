@@ -1,6 +1,6 @@
 # SpatialDesktop 当前进展
 
-> 更新：2026-10-07；完整任务状态见阶段 TODO。
+> 更新：2026-10-09；完整任务状态见阶段 TODO。
 
 ## 当前阶段
 
@@ -13,6 +13,8 @@ G3-A/G3-B 的 L1 路径通过基线验证，G4=L2 在目标设备链路不可用
 该次Release换签已清除应用数据和Linux环境，home与设置已备份但未回写。
 离线环境恢复、头显及应用功能未验；Release未接入本地测试应用中心，VS Code不能经该来源重装。
 证据及恢复边界见[Release验证](../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)。
+
+2026-10-09 VS Code终端错位已由共享Fontconfig规则恢复解决，用户实际复验确认；设备等宽匹配及离线生成检查通过，新底座资产和APK尚未重建部署，其它验证范围不变，见[字体诊断](../research/device-validation-phase6.md#vs-code-集成终端字体诊断)。
 
 应用中心使用schema v4签名目录，每应用或套件只下载一个完整依赖tar.gz，校验解包后本地安装。
 当前14个下载入口共12个合集；LibreOffice三入口共用一个套件包，foot内置。独立HTTPS文件服务仅提供合集，目录和文件origin按配置使用USB reverse或LAN。各款配方与版本清单统一生成

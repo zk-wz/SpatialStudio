@@ -99,6 +99,23 @@ pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" -Sy
 pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" \
   --noconfirm --noscriptlet --needed -S "${PACKAGES[@]}"
 
+# This delta contains no baseline shell and its packages are ARM binaries:
+# host pacman cannot execute their chroot hooks. Fontconfig's configuration
+# hook is pure Bash/file operations, so run the installed upstream script on
+# the host with guest-relative inputs. It emits guest-absolute symlinks for
+# the overlay; no guest executable, font alias or application override needed.
+(
+  cd "$ROOT"
+  [[ -f usr/share/libalpm/scripts/40-fontconfig-config ]]
+  defaults=(usr/share/fontconfig/conf.default/*.conf)
+  [[ -e "${defaults[0]}" ]]
+  printf '%s\n' "${defaults[@]}" | \
+    bash -e usr/share/libalpm/scripts/40-fontconfig-config "$ROOT/etc/fonts/conf.d"
+  for config in "${defaults[@]}"; do
+    [[ -L "etc/fonts/conf.d/${config##*/}" ]]
+  done
+)
+
 # foot default theme: Latin + CJK fallback, no DPI scaling (XR 1920x1080).
 mkdir -p "$ROOT/etc/xdg/foot"
 cat > "$ROOT/etc/xdg/foot/foot.ini" <<'EOF'
