@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """生成单款锁定应用；下载/源码/sysroot/编译/制品均在该应用workspace。"""
 import argparse
+import fcntl
 import io
 import json
 import os
@@ -130,11 +131,50 @@ def patched_source(directory, lock, work):
     return source
 
 
+def replace_tree(stage, work, name, product):
+    """安装完整构建资源树；拒绝越界路径/链接与特殊文件。"""
+    for value in (name, product):
+        if (not isinstance(value, str) or not value or Path(value).is_absolute()
+                or '..' in Path(value).parts):
+            raise ValueError('包资源树路径无效')
+    destination, source = stage / name, work / product
+    if (not destination.resolve().is_relative_to(stage.resolve())
+            or not source.resolve().is_relative_to(work.resolve())
+            or source.is_symlink() or not source.is_dir()):
+        raise ValueError('包资源树路径越界或缺失')
+    for path in source.rglob('*'):
+        if not path.resolve().is_relative_to(source.resolve()):
+            raise ValueError('包资源树链接越界')
+        if path.is_symlink():
+            if Path(os.readlink(path)).is_absolute() or not path.exists():
+                raise ValueError('包资源树包含绝对或失效链接')
+        elif not path.is_file() and not path.is_dir():
+            raise ValueError('包资源树包含特殊文件')
+        elif path.is_file():
+            with path.open('rb') as stream: header = stream.read(20)
+            if (header[:4] == b'\x7fELF' and
+                    (header[4:6] != b'\x02\x01' or int.from_bytes(header[18:20], 'little') != 183)):
+                raise ValueError('包资源树二进制必须为AArch64 ELF')
+    if destination.is_dir(): shutil.rmtree(destination)
+    elif destination.exists() or destination.is_symlink(): destination.unlink()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, destination, symlinks=True)
+
+
+def package_member(member):
+    """标准包的所有者元数据独立于开发机用户；不修改实际文件权限。"""
+    member.uid = member.gid = 0
+    member.uname = member.gname = 'root'
+    return member
+
+
 def pack(directory, lock, work, basis):
     stage = work / 'stage'
     if stage.exists(): shutil.rmtree(stage)
     stage.mkdir()
     with tarfile.open(basis) as t: t.extractall(stage, filter='data')
+    for name, product in lock['build'].get('replaceTree', {}).items():
+        replace_tree(stage, work, name, product)
     for name, product in lock['build']['replace'].items():
         p = stage / name
         if not p.resolve().is_relative_to(stage.resolve()): raise ValueError('包替换路径越界')
@@ -165,7 +205,7 @@ def pack(directory, lock, work, basis):
     part = package.with_name(package.name + '.part')
     with tarfile.open(part, 'w:xz') as t:
         for p in sorted(stage.rglob('*')):
-            t.add(p, arcname=str(p.relative_to(stage)), recursive=False)
+            t.add(p, arcname=str(p.relative_to(stage)), recursive=False, filter=package_member)
     part.replace(package)
     return package
 
@@ -178,6 +218,11 @@ def main():
     directory, app, lock = recipe(args.app, args.version)
     work = directory / 'workspace' / args.version
     work.mkdir(parents=True, exist_ok=True)
+    build_lock = (work / '.build.lock').open('a')
+    try:
+        fcntl.flock(build_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise ValueError('同一配方版本已有构建，拒绝并发改写源码与产物')
     config = build_config()
     snapshot, catalog = verified_snapshot(config)
     if lock['mode'] == 'builtin':
@@ -221,6 +266,8 @@ def main():
         from build_vendor import build
         package = build(app, lock, work, config)
     else:
+        write(work / 'basis.json', row)
+        (work / 'snapshot-path').write_text('/work/' + str(snapshot.relative_to(ROOT)) + '\n')
         patched_source(directory, lock, work)
         prepare_sysroot(work, snapshot, catalog)
         subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),

@@ -600,6 +600,44 @@ delegate_data_device!(CoreState);
 // ---------------------------------------------------------------------------
 // xdg shell handler
 // ---------------------------------------------------------------------------
+impl CoreState {
+    /// Fullscreen fills this toplevel's current content area. Each root has
+    /// its own spatial plane, so the shared virtual output is not a desktop
+    /// whose dimensions should replace the user's chosen window size.
+    fn configure_fullscreen(&mut self, surface: &ToplevelSurface, fullscreen: bool) {
+        let Some(window_id) = self.surface_to_window.get(&surface.wl_surface().id()) else {
+            return;
+        };
+        if !self.models.get(window_id).is_some_and(|model| {
+            matches!(
+                model.lifecycle(),
+                window_model::Lifecycle::Creating | window_model::Lifecycle::Active
+            )
+        }) {
+            return;
+        }
+        let size = self.window_sizes.get(window_id).copied();
+        surface.with_pending_state(|state| {
+            if fullscreen {
+                state.states.set(xdg_toplevel::State::Fullscreen);
+            } else {
+                state.states.unset(xdg_toplevel::State::Fullscreen);
+            }
+            if let Some(size) = size {
+                state.size = Some(size);
+            }
+        });
+        let serial = surface.send_configure();
+        info!(
+            name: "window_fullscreen_configure",
+            window_id = window_id.0,
+            fullscreen,
+            serial = u32::from(serial),
+        );
+        let _ = self.dh.flush_clients();
+    }
+}
+
 impl XdgShellHandler for CoreState {
     fn xdg_shell_state(&mut self) -> &mut XdgShellState {
         &mut self.xdg_state
@@ -725,6 +763,18 @@ impl XdgShellHandler for CoreState {
         self.sync_suspension(&window_id);
         surface.send_configure();
         info!(name: "toplevel_created", window_id = window_id.0, app_id = app_id,);
+    }
+
+    fn fullscreen_request(
+        &mut self,
+        surface: ToplevelSurface,
+        _output: Option<smithay::reexports::wayland_server::protocol::wl_output::WlOutput>,
+    ) {
+        self.configure_fullscreen(&surface, true);
+    }
+
+    fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+        self.configure_fullscreen(&surface, false);
     }
 
     fn parent_changed(&mut self, surface: ToplevelSurface) {

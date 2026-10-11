@@ -1,6 +1,7 @@
-# Chromium 启动适配
+# Chromium 特供版适配
 
-原包需要通过本地启动配置选择Wayland/Ozone和ANGLE；PRoot无法提供其namespace沙箱，
-因此启动参数需明确处理沙箱。保留原包二进制，不对Chromium源码打patch。
+应用中心唯一 Chromium 入口使用153.0.8010.36-2源码构建，名称为Chromium特供版；补丁、固定输入及构建步骤见[补丁说明](patches/README.md)。保留官方153.0.8010.36-1版本锁作为源码包装基包，不再向当前客户端提供原版卡片。
 
-参数及加载方式见 [启动说明](launch.md)，应用入口见 [配方](app.json)。
+使用原生Wayland、ANGLE/GLES及明确接受的`--no-sandbox`。当前UID没有可用user/PID namespace，浏览器内部沙箱关闭，Android UID/SELinux隔离保持。该支持边界不得写成完整浏览器隔离；不通过伪造DRM/GBM或驱动枚举宣称浏览器GPU合成。
+
+共享Host Codec桥负责真实Android硬件解码，浏览器媒体层负责消费v2协议、背压、EOS、seek/generation及CPU VideoFrame。软件Viz重采样采用有界资源池和真实格式/颜色/几何回退，不改变空间窗口架构。硬编码、通用VA-API/V4L2设备、零拷贝、稳定60fps及Release验收不属于本配方的完成声明。

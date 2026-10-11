@@ -1,0 +1,36 @@
+--- a/components/viz/service/display/software_renderer.cc
++++ b/components/viz/service/display/software_renderer.cc
+@@ -43,6 +43,7 @@
+ #include "third_party/skia/include/core/SkCanvas.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "third_party/skia/include/core/SkColorFilter.h"
++#include "third_party/skia/include/core/SkColorSpace.h"
+ #include "third_party/skia/include/core/SkImage.h"
+ #include "third_party/skia/include/core/SkImageFilter.h"
+ #include "third_party/skia/include/core/SkMaskFilter.h"
+@@ -274,7 +275,9 @@
+   if (!current_canvas_)
+     return;
+ 
+-  TRACE_EVENT0("viz", "SoftwareRenderer::DoDrawQuad");
++  TRACE_EVENT("viz", "SoftwareRenderer::DoDrawQuad",
++              "material", static_cast<int>(quad->material),
++              "width", quad->rect.width(), "height", quad->rect.height());
+   const bool should_apply_rounded_corner = ShouldApplyRoundedCorner(quad);
+   bool do_save =
+       draw_region || is_scissor_enabled_ || should_apply_rounded_corner;
+@@ -449,6 +452,14 @@
+   if (!lock.valid())
+     return;
+   const SkImage* image = lock.sk_image();
++  TRACE_EVENT("viz", "SoftwareRenderer::DrawTextureQuad",
++              "source_width", image->width(), "source_height", image->height(),
++              "source_type", static_cast<int>(image->colorType()),
++              "target_type", static_cast<int>(current_canvas_->imageInfo().colorType()),
++              "opaque", image->isOpaque(),
++              "same_color_space", SkColorSpace::Equals(image->colorSpace(), current_canvas_->imageInfo().colorSpace()),
++              "source_srgb", image->colorSpace() && image->colorSpace()->isSRGB(),
++              "target_srgb", current_canvas_->imageInfo().colorSpace() && current_canvas_->imageInfo().colorSpace()->isSRGB());
+   gfx::RectF uv_rect = quad->GetUnnormalizedTexCoords(
+       gfx::Size(image->width(), image->height()));
+   gfx::RectF visible_uv_rect = cc::MathUtil::ScaleRectProportional(

@@ -13,11 +13,11 @@ object ChromiumLaunch {
         "--ozone-platform=wayland",
         "--no-sandbox",
         "--disable-gpu-sandbox",
-        // Chromium 151's Wayland backend accepts ANGLE implementations, not
+        // Chromium 153's Wayland backend accepts ANGLE implementations, not
         // native EGL. OpenGLES makes ANGLE load the project Mesa EGL vendor;
         // the launcher then selects patched fd-less Zink/Kopper → Turnip.
         "--use-gl=angle",
-        "--use-angle=opengles",
+        "--use-angle=gles",
         "--disable-features=Vulkan",
         "--ignore-gpu-blocklist",
     )

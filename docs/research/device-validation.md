@@ -80,3 +80,35 @@ GIMP 3.2.6-2画布滚轮的GTK3连续增量/步长、平台分数增量下限与
 画布位移、配置效果、共享回归及Release未证明，没有修改应用配置或审核状态。
 
 - Phase 6官方供给/其他应用分类：范围及命令见[分类验证](device-validation-phase6.md#官方供给与其他应用分类)。
+
+Chromium哔哩哔哩全屏立即退出的共享合成器原因、通用协议修复、真实网页DOM/播放、1400×900缩放/Activity重建和PixelCopy证据见[网页全屏](device-validation-phase6.md#chromium-网页视频全屏立即退出)。当前Debug客户端1.0.6，同签名覆盖无清数据；头显和Release仍需独立验收。
+
+Chromium的官方包、无沙箱入口、共享ANGLE与浏览器窗口GPU边界见[启动与GPU实现](device-validation-phase6.md#chromium-启动配置与-gpu-实现)。用户确认全屏有效；当前 Debug 设备包为 Chromium 153.0.8010.36-1。本地1080p60 H.264 实测使用 FFmpegVideoDecoder，30秒解码约29.1帧每秒、丢102帧，浏览器窗口GPU与标准Linux硬解接口受限，见[本地视频与根因](device-validation-phase6.md#chromium-视频硬解接入条件)。
+
+当前播放器默认内置、正常入口与原生4K60软硬解对照见[Phase 6播放器验证](device-validation-phase6.md#spatialstudio播放器4k60软硬解对照与默认内置)；GPU输出更新率不等于头显光学帧率。
+
+Linux标准硬解首轮实施的真实Guest设备访问、V4L2初始化拒绝、私有4K帧交付及亮度参考见[Phase 6首轮实施](device-validation-phase6.md#linux标准硬解首轮实施与guest出帧)；物理V4L2设备受限的证据保持。[用户态队列与真实dma-buf消费](device-validation-phase6.md#用户态v4l2队列与真实dma-buf消费)证明Guest GPU出图；新增[普通libc与FFmpeg标准消费](device-validation-phase6.md#普通libc调用与ffmpeg标准后端硬解)证明原版FFmpeg诊断配置下硬解300帧，普通FD GPU检查60秒48.97fps未达4K60；完整设备/stateful、Chromium及编码仍未完成。
+
+[无root条件下的Chromium最小接入关口](device-validation-phase6.md#无root条件下的chromium最小接入关口)记录固定官方包的运行开关、stateful初始化合同及Linux MMAP分支；自编译无窗口检查四项不满足，当前NV12仍受浏览器GL格式条件限制，不要求root或扩大设备权限。
+
+[初始stateful硬解与SharedImage边界](device-validation-phase6.md#初始stateful硬解与sharedimage边界)记录零尺寸/SPS、真实首帧SOURCE_CHANGE、16输入槽及crop真机300帧，原版FFmpeg与实际GPU画面回归；Chromium的SharedImage注册条件不能通过单改RGB格式绕开。
+
+[同FD播放恢复与标准控制查询](device-validation-phase6.md#同fd播放恢复与标准控制查询)记录保留映射、在途停止后关键帧恢复420帧、两段软件参考一致及只读批量控制真机检查；无窗口，不代表完整seek或Chromium可用。
+
+[媒体FD替换与活动会话保留](device-validation-phase6.md#媒体fd替换与活动会话保留)记录dup2/dup3、满额及目标替换主机检查，实际硬解首帧后关闭源FD仍可播放/恢复420帧；只覆盖同进程libc，不代表跨进程或Chromium可用。
+
+[原版Chromium硬解实测与链接边界](device-validation-phase6.md#原版chromium硬解实测与链接边界)记录官方二进制一致、4K60仍用软件解码、DRM/EGL初始化失败及系统FFmpeg不能动态接管；未通过浏览器硬解或GPU Gate。
+
+[Chromium r9正常入口](device-validation-phase6.md#chromium正常入口放大修复与r9交付)记录真实QTI硬解、有界重采样及普通/全屏复验；[最新4K60对照](device-validation-phase6.md#最新r9与host播放器4k60软硬解复测)分别记录计数与CPU，未证明独立显示帧率优势；[商城供给](device-validation-phase6.md#chromium特供版商城供给与硬解完成)维护特供版签名事务与硬解完成范围。
+
+2026-10-11的[Chromium硬解分段诊断与性能修复](device-validation-phase6.md#chromium硬解分段诊断与性能修复)：定位IPC/逐帧分配与软件4K纹理缩放的独立成本，r8有界图像所有权池已编译，同帧PixelCopy PSNR50.37dB；空间隐藏会停止回执，最终对照固定Debug回执节奏；最终软硬解及渲染对照在对应分册维护，未完成浏览器GPU、长稳、头显或Release验收。
+
+- [Chromium B站实际视频播放诊断](device-validation-phase6.md#chromium-b站实际视频播放诊断)：1080P60同片段网页内/全屏对照；全屏CPU纹理放大瓶颈已由r9修复，持续60fps开放。
+
+- [Chromium正常入口放大修复与r9交付](device-validation-phase6.md#chromium正常入口放大修复与r9交付)：原用户配置、正常入口与全屏真实复验，放大回退消除，持续60fps未达。
+
+- [Chromium r9剩余帧率与延迟分析](device-validation-phase6.md#chromium-r9剩余帧率与延迟分析)：平均硬解出帧约60fps，CPU消费和调度尾延迟仍在；脚本回调不是头显FPS，后续优化需贯通PTS。
+
+Chromium剩余60帧差距与实际B站全屏路径的媒体/Viz/Wayland采样见[出帧延迟诊断](device-validation-phase6.md#chromium剩余出帧延迟诊断与r10采样)。
+
+默认r9 Chromium与自编译Host播放器的4K60软硬解对照、计数边界及停止修改范围见[最新复测](device-validation-phase6.md#最新r9与host播放器4k60软硬解复测)。

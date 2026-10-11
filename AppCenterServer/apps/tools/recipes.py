@@ -42,6 +42,7 @@ def write(path, value):
 def build_inputs_hash(app):
     inputs = copy.deepcopy(app)
     inputs.pop('display', None)
+    inputs.get('management', {}).pop('dataPolicy', None)
     return hashlib.sha256(json.dumps(inputs, sort_keys=True, ensure_ascii=False,
                                     separators=(',', ':')).encode()).hexdigest()
 

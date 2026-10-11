@@ -8,8 +8,8 @@
       "appId": "chromium",
       "desktopId": "chromium.desktop",
       "packageName": "chromium",
-      "launchProfileId": "chromium-wayland-v1",
-      "name": "Chromium 浏览器",
+      "launchProfileId": "chromium-spatial-codec-r9-v1",
+      "name": "Chromium特供版",
       "categories": [
         "Network",
         "WebBrowser"
@@ -24,8 +24,8 @@
       "appId": "chromium",
       "desktopId": "chromium.desktop",
       "packageName": "chromium",
-      "name": "Chromium 浏览器",
-      "comment": "原生Wayland浏览器；PRoot沙箱禁用，GPU未验收",
+      "name": "Chromium特供版",
+      "comment": "支持PICO Space Pro视频硬件解码",
       "icon": "chromium",
       "categories": [
         "Network",
@@ -34,7 +34,8 @@
       "backend": "native-wayland",
       "validation": "unverified",
       "execOverride": [
-        "/usr/bin/chromium"
+        "/usr/bin/chromium",
+        "--no-sandbox"
       ]
     }
   ],
@@ -58,16 +59,33 @@
       "-Rns",
       "--",
       "chromium"
-    ]
+    ],
+    "dataPolicy": {
+      "schemaVersion": 1,
+      "packageVersions": [
+        "153.0.8010.36-2"
+      ],
+      "homePaths": [
+        ".config/chromium-host-codec-r2",
+        ".cache/chromium-host-codec-r2"
+      ],
+      "processPaths": [
+        "usr/lib/chromium/",
+        "usr/bin/chromium"
+      ],
+      "evidence": [
+        "https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md"
+      ]
+    }
   },
-  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "adaptation": "基于Chromium153的Host MediaCodec视频解码与有界软件纹理重采样；原生Wayland/ANGLE，浏览器内部沙箱显式关闭，Android宿主隔离保持",
   "extraPackages": [],
   "display": [
     {
       "desktopId": "chromium.desktop",
       "summary": "网页浏览器",
       "usageInstructions": "",
-      "description": "Chromium 是开源网页浏览器，提供多标签网页浏览和日常上网功能。可以阅读网页、搜索资料，也包含面向开发者的网页调试工具，是 Chrome 等浏览器采用的开源项目。",
+      "description": "Chromium特供版提升了视频解码能力，支持使用PICO Space Pro的硬件解码能力。",
       "descriptionSources": [
         "https://www.chromium.org/Home/"
       ]

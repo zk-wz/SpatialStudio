@@ -3,3 +3,6 @@ test-cases/**/*.pdf binary
 
 # Unified diff 的空白上下文行必须保留一个空格。
 upstream/patches/**/*.patch whitespace=-blank-at-eol
+
+# Chromium 补丁保留 unified diff 的空白上下文。
+AppCenterServer/apps/chromium/patches/*.patch whitespace=-blank-at-eol

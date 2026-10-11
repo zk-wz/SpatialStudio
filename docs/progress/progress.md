@@ -96,3 +96,11 @@ smoke通过。仍使用软件渲染，完整图形与冻结资产验收开放，
 本地目录和HTTPS文件服务保留供应用使用；配置见
 [本地使用](../../AppCenterServer/docs/local-testing.md)。Release 交由用户使用正式 keystore，
 命令、换签数据清除和目视验收范围见 [验证说明](../research/appcenter-direct-links-validation-20261004.md)。
+
+Chromium硬解已完成：当前商城仅提供Chromium特供版153.0.8010.36-2，使用r9 Host v2后端、原登录profile与有界软件视频重采样。Debug1.0.18同签更新和商城签名事务完成；窗口仍软件呈现，内部沙箱受限，完整审核、长稳与头显最终合成开放，见[供给与硬解完成](../research/device-validation-phase6.md#chromium特供版商城供给与硬解完成)。
+
+- P6-019：标准FFmpeg真实硬解与Guest GPU证据保持，用户态V4L2仍为明确启用的局部适配；Chromium特供版通过专用源码后端完成硬解，不能据此宣布普通Linux设备、VA-API、跨进程FD或编码完善，见[标准适配边界](../research/linux-standard-video-decode-plan.md)。
+
+- P6.3-010-I05：已解决；r9源码补丁、编译与导入方法已进入商城配方，153.0.8010.36-2正常入口实际QTI硬解通过；4K60同版送合成软/硬52.63/52.41次每秒，Guest CPU约降低50.6%，独立显示FPS优势未证明，见[最新对照](../research/device-validation-phase6.md#最新r9与host播放器4k60软硬解复测)。
+
+2026-10-11按用户要求停止Chromium优化修改，仅复测默认r9同版4K60软硬解；送合成次数约52.63/52.41，Guest CPU约2.01/0.99核，未证明独立显示帧率优势。自编译Host播放器复测软/硬解GPU输出7.39/59.63次每秒，原生硬解收益保持；默认入口与登录资料保留，见[最新对照](../research/device-validation-phase6.md#最新r9与host播放器4k60软硬解复测)。

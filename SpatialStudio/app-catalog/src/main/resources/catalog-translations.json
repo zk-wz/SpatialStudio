@@ -6,9 +6,9 @@
       "description": "Mousepad is a lightweight editor for plain text, notes and configuration files. It includes search, replace, automatic indentation and line wrapping."
     },
     "chromium.desktop": {
-      "name": "Chromium",
+      "name": "Chromium Special Edition",
       "summary": "Web browser",
-      "description": "Chromium is an open-source web browser with tabs and developer tools for browsing, searching and inspecting websites."
+      "description": "Chromium Special Edition improves video decoding and supports PICO Space Pro hardware video decoding."
     },
     "firefox.desktop": {
       "name": "Firefox",

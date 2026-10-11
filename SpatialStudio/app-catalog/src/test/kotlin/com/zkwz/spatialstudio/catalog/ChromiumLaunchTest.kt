@@ -19,7 +19,7 @@ class ChromiumLaunchTest {
         assertTrue(out.contains("--ozone-platform=wayland"))
         assertTrue(out.contains("--no-sandbox"))
         assertTrue(out.contains("--use-gl=angle"))
-        assertTrue(out.contains("--use-angle=opengles"))
+        assertTrue(out.contains("--use-angle=gles"))
         assertTrue(out.contains("--disable-features=Vulkan"))
         assertFalse(out.contains("--in-process-gpu"))
         assertFalse(out.contains("--disable-dev-shm-usage"))

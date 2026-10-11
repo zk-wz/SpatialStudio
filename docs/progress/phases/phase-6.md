@@ -139,6 +139,14 @@
   - 进展：2026-10-07｜设置说明缩短为一句，按钮改为显示/隐藏虚拟键盘入口，缺省及非法类型回退隐藏、已有选择保留；偏好及即时窗口策略已实现；370项Debug JVM及模块边界通过，真实Android输入连接19项通过；真实终端开关即时生效、编辑焦点保留及Activity重建恢复通过，最终基础smoke17.5秒通过，无清数据；用户头显确认键盘图标不出现且中文候选正常，并测试采纳简短文案及默认隐藏，本条完成；完整矩阵39/46、GPU供给相关7项失败，候选选择/切窗/缩放扩展及Release独立待验。
   - 证据：[软键盘入口设置](../../research/device-validation-phase6.md#linux软键盘入口设置)
 
+- [ ] `P6-019` Host-backed Linux标准硬解适配的可行性与最小链路
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-002、P6-009
+  - 验收：核对固定官方包真实标准接口及合法设备/帧内存条件；单一Host到Guest探针取得真实帧、同步与性能证据，选择一条标准接口或明确具体受限条件，不用原生播放器成绩替代Guest验收。
+  - 进展：2026-10-11｜标准FFmpeg硬解/FD恢复与GPU证据保持；原版Chromium的DRM/EGL前置受限；r9专用源码后端已完成真实硬解，通用设备、跨进程FD及其它消费栈仍开放。
+  - 证据：[标准硬解规划](../../research/linux-standard-video-decode-plan.md)；[标准消费者与GPU证据](../../research/device-validation-phase6.md#普通libc调用与ffmpeg标准后端硬解)；[初始stateful与SharedImage](../../research/device-validation-phase6.md#初始stateful硬解与sharedimage边界)；[同FD恢复](../../research/device-validation-phase6.md#同fd播放恢复与标准控制查询)；[FD替换](../../research/device-validation-phase6.md#媒体fd替换与活动会话保留)；[原版Chromium实测](../../research/device-validation-phase6.md#原版chromium硬解实测与链接边界)
+
 ## 退出条件
 
-P6-001～P6-016 的验收全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。
+P6-001～P6-016 与 P6-019 的验收全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。
