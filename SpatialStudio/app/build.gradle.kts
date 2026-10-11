@@ -481,6 +481,7 @@ dependencies {
     implementation(project(":package-manager"))
     implementation(project(":benchmark-kit"))
     implementation(project(":media-bridge"))
+    implementation(project(":codec-bridge"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.jxl.coder) {
         exclude(group = "org.jetbrains.kotlin")

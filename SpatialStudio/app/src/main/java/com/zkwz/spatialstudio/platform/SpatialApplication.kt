@@ -36,11 +36,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 class SpatialApplication : Application(), SpatialWindowHostProvider {
+
+    private val codecBrokerDelegate = lazy {
+        com.zkwz.spatialstudio.codec.HostCodecBroker(Process.myUid()) { event, fields ->
+            StructuredLog.event(LogLevel.INFO, Component.RUNTIME_SUPERVISOR, event, fields = fields.mapValues { it.value.toString() })
+        }
+    }
+
+    private val codecBroker by codecBrokerDelegate
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -247,7 +256,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     Events.SETTINGS_STATE, result = "degraded", fields = mapOf("reason" to "guest_locale_unavailable")) },
             )
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
-                languageEnvironment = guestLocale::environment) {
+                languageEnvironment = guestLocale::environment,
+                codecEnvironment = { codecBroker.environment() }) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)
@@ -308,6 +318,15 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
             launch { mainApp(this, graph) }
+
+            appScope.launch {
+                supervisor.state.collect { state ->
+                    if (state != com.zkwz.spatialstudio.supervisor.SessionState.RUNNING &&
+                        state != com.zkwz.spatialstudio.supervisor.SessionState.STARTING && codecBrokerDelegate.isInitialized()) {
+                        codecBroker.close()
+                    }
+                }
+            }
 
             // 7. supervisor startup recovery on the app scope (suspend)
             appScope.launch { supervisor.onAppStartRecovery() }

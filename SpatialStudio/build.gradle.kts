@@ -42,7 +42,7 @@ val generateAppCenterClient by tasks.registering(Exec::class) {
 //   :diagnostics -> :runtime-supervisor-api
 //   :runtime-supervisor-api -> (none)
 val allowedModuleDeps = mapOf(
-    "app" to setOf("spatial-window-host", "diagnostics", "runtime-supervisor-api", "rootfs-manager", "runtime-supervisor", "compositor-host", "app-catalog", "package-manager", "benchmark-kit", "media-bridge"),
+    "app" to setOf("spatial-window-host", "diagnostics", "runtime-supervisor-api", "rootfs-manager", "runtime-supervisor", "compositor-host", "app-catalog", "package-manager", "benchmark-kit", "media-bridge", "codec-bridge"),
     "spatial-window-host" to setOf("diagnostics", "runtime-supervisor-api", "media-bridge"),
     "runtime-supervisor" to setOf("runtime-supervisor-api", "diagnostics", "rootfs-manager"),
     "rootfs-manager" to setOf("runtime-supervisor-api", "diagnostics"),
@@ -53,6 +53,7 @@ val allowedModuleDeps = mapOf(
     "package-manager" to setOf("runtime-supervisor-api", "diagnostics"),
     "benchmark-kit" to emptySet(),
     "media-bridge" to emptySet(),
+    "codec-bridge" to emptySet(),
 )
 
 tasks.register("checkModuleBoundaries") {

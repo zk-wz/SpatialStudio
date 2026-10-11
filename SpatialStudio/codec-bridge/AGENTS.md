@@ -1,0 +1,9 @@
+# codec-bridge 模块约定
+
+此模块为单PRoot中的Linux客户端提供受控Android MediaCodec硬件解码；app仅注入启动与日志，runtime-supervisor仅注入环境，不依赖本模块。它不负责PICO窗口、软件解码、用户文件或网络服务。协议与Guest源码后端共同版本化，所有长度、peer UID、codec类型、尺寸、像素位深与会话并发先校验，硬件属性及实际输出均须证明；不得隐藏失败或伪造硬解能力。
+
+首版仅支持8bit AVC/HEVC、YUV420图像输出，NDK原生收拢验证crop/rowStride/pixelStride与直接buffer边界，CPU帧复制明确可观测，不标为零拷贝；Moonlight仍使用既有GPU输出。每个连接独占codec和执行线程，断开、超时与失败必须释放codec和图像；固定有界工作池拒绝超额会话。服务在应用级组合根持有，只有Guest启动前延迟监听，隔离图像进程不得初始化；无需新PRoot会话或额外Linux窗口。
+
+真机验收包含Guest发送真实测试码流、Android硬件codec输出、Guest AVFrame与Moonlight真实自检及连续码流；枚举与编译不能代替出帧。Main10/HDR、AV1与跨应用全功能在独立验证前不宣称支持。
+
+v2为活动客户端提供显式连接续期，保留15秒空闲释放与固定两连接上限，不改codec队列；Host继续接受v1，新增消费者必须协商版本，不假定旧服务支持新操作。暂停与恢复以真实协议和应用行为复验。

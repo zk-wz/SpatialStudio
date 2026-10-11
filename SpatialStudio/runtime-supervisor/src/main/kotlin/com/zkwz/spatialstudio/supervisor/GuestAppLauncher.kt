@@ -41,6 +41,7 @@ internal fun packageServiceCommand(): List<String> = listOf(
 class GuestAppLauncher(
     private val supervisor: RuntimeSupervisor,
     private val languageEnvironment: suspend () -> Map<String, String> = { emptyMap() },
+    private val codecEnvironment: suspend () -> Map<String, String> = { emptyMap() },
     private val fontEnvironment: suspend () -> Map<String, String> = { emptyMap() },
 ) {
 
@@ -134,7 +135,7 @@ class GuestAppLauncher(
         if (argv.isEmpty()) return null
         return launchArgv(
             argv = argv,
-            env = waylandEnv + extraEnv,
+            env = waylandEnv + codecEnvironment() + extraEnv,
             uid = GuestIdentity.USER_UID,
             gid = GuestIdentity.USER_GID,
         )
@@ -159,7 +160,7 @@ class GuestAppLauncher(
                 )
             },
             launch = userLaunch@ {
-                val fonts = try { fontEnvironment() + languageEnvironment() }
+                val fonts = try { fontEnvironment() + languageEnvironment() + codecEnvironment() }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
                     StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
