@@ -1,0 +1,11 @@
+# V4L2 codec adapter
+
+该模块实现Host-backed用户态V4L2多平面队列合同，以版本化真实Host codec协议执行解码。它不创建内核设备、不代理无关ioctl、不修改Chromium或Host窗口，也不把memfd伪报为dma-buf；显式队列与libc诊断入口分开；没有完整内核/PRoot设备接入，调用边界须明确记录。应用只消费V4L2结构、队列和真实缓冲，Host身份、预算、错误和断连不得伪造。
+
+依赖Linux UAPI及libc，独立于Android/PICO和应用专属FFmpeg；测试客户端可用FFmpeg解析码流及EGL呈现，但不得把私有FFmpeg decoder当作V4L2消费者。内存有界；显式库单线程拥有，libc入口单worker管理协议，释放/重置须等待在途事务；失败后显式关闭；标准不支持项返回真实errno。CPU上传与Chromium要求的dma-buf导入分开判断。
+
+libc入口仅显式诊断配置，不进入Guest默认LD_PRELOAD或按应用名称启用；原生FFmpeg标准后端、自编译GPU消费者和Chromium完整兼容分别判断。直接系统调用及跨进程FD尚未支持，不能以eventfd载体伪造字符设备或编码能力。
+
+H264尺寸解析只支持单包完整Annex-B SPS、8bit 4:2:0逐行，按上游语义核对并有界拒绝异常；初始SOURCE_CHANGE必须由真实Host首帧触发，不能因解析到SPS、创建codec或固定素材尺寸就发成功事件。首帧存储独立于CAPTURE分配，INPUT停止时丢弃内部待交付帧。输出按Host真实crop收拢，不能把原编码padding伪报仍存在。
+
+同进程dup2/dup3必须由实际内核原子替换FD，成功后同步注册表；失败不移除目标，覆盖对象由引用计数及在途调用持有，最后引用后停止worker/释放Host。别名变更与fork串行，继承媒体FD继续拒绝消费；不得把同进程复制写成SCM_RIGHTS/exec或原始系统调用已支持。

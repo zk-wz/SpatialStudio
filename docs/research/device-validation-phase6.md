@@ -1767,3 +1767,188 @@ Debug与Release换签会清除app数据、rootfs和Linux home，安装后需重�
 Agent复用了现有终端截图；一次自有profile窗口出图后共享会话报`guest control socket closed`，恢复后一次补测在普通launcher前置阶段报4008 `font_defaults_unavailable`，均未取得修复后的终端像素。该catch同时包含字体、语言及编解码环境，标签不证明具体字体异常；此次GUI结果以用户后续实际复验为准，不将Agent未完成的检查改写为通过。完整矩阵0次，已停止重复开窗，自有诊断脚本、结果和临时profile已清理，未主动终止用户窗口或清除用户数据。
 
 当前设备修复已验证；新的guest-base资产和APK尚未重建部署，后续新安装需按修正后的配方生成。Release不在本轮范围。
+
+## Linux标准硬解首轮实施与Guest出帧
+
+2026-10-10按照P6-019实施最小探针，使用当前已安装Debug客户端1.0.17、单PRoot与原有codec-bridge v1，不换装APK、不修改Chromium或其它应用、不创建空间窗口，也不关闭用户窗口。采用临时AArch64 glibc C程序，经RuntimeProbeService结构化argv由真实Guest进程运行；工具链接现有Moonlight私有FFmpeg9.0.2及真实h264_spatial后端，属于私有协议功能验证，不是标准消费者验收或新通用驱动交付。
+
+程序在Android `untrusted_app` 域内运行，Guest逻辑UID1000不等于新增宿主权限。真实open结果为`/dev/cuse` ENOENT（2），`/dev/fuse`、`/dev/video0`及`/dev/dri/renderD128` EACCES（13）。run-as预查与真实Guest结果分别判断，最终结论以实际进程为准；不从单次errno推断内核未编译V4L2/FUSE，也不推断所有潜在虚拟设备方案不可能。
+
+相同探针使用FFmpeg9.0.2已有标准`h264_v4l2m2m`后端初始化固定H.264素材，返回`decoder_open=-13`、Permission denied，未成功配置解码器。它证明当前真实设备合同不能被该标准客户端直接消费，不证明整个Host-backed接口永远不可实现；对应官方Chromium还需要其已记录的GPU帧池/DRM导入合同。仅加入VA-API驱动不能服务关闭该后端的固定官方包。
+
+私有链路输入为[原生4K60素材](../../SpatialStudioTestCases/videos/bbb-resolution-fps/README.md)，SHA256 `c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6`。从30秒处向前seek到关键帧，丢弃30秒前输出，再预热300个视频帧，采集1800帧。真实Host事件为`c2.qti.avc.decoder.low_latency`、hardware=true、3840×2160、cpu_yuv_copy；最终连接释放事件2254帧包含关键帧预滚与预热，不能把其与采样1800帧相加。
+
+|指标|首轮功能样本|范围|
+|---|---:|---|
+|Guest采样交付帧|1800|真实I420 AVFrame，3840×2160|
+|采样墙钟|26.631066秒|预滚及300帧预热不计入|
+|解码与CPU交付吞吐|67.590235帧/秒|无播放限速、无GPU上传或显示|
+|PTS跨度|29.983333秒|1800帧，零相邻重复、零倒退|
+|GPU/头显呈现|未测试|不能继承原生播放器或共享GPU成绩|
+
+此为一个约30秒视频片段的功能/吞吐探针，非三样本standard基准，也未满足规划中60秒端到端GPU呈现验收。初筛曾包含关键帧预滚，结果300个采样帧/6.806713秒不能用于稳态比较；预热后样本按正确边界单独记录。热状态Severe（3）、电池温度45.0°C，不推断冷机或长稳性能。硬件帧已跨Bionic/glibc进入Linux，CPU复制并非必然无法达到60帧交付，但剩余GPU上传/格式转换和标准接口开销尚未计入。
+
+独立内容检查取得源码时间35秒、PTS2100000、timebase1/60000的一张3840×2160实际硬解亮度图；用固定FFmpeg7.0.2对相同源时刻`extractplanes=y`生成参考图。8294400个像素逐像素一致，亮度MAE=0、最大差=0、相关系数1.0；只证明该帧亮度平面，未核验色度、GPU画面或头显合成。单帧抓取输出的速率不属于性能样本，首次主机取回参数错误的无效抓帧记录保留，修正后仅补一个有效帧。
+
+本轮结论：第一关的当前真实V4L2设备及Chromium GPU合同受限；第二关证明私有CPU路径真实出帧及短片段交付吞吐，GPU呈现部分仍未通过；第三至第五关未实施，不将现有h264_spatial补丁称作通用Linux标准硬解。当前不安装未经验证的libva/V4L2/DRM替身，不创建设备节点、不改宿主保护、不降低素材规格，也不以复制共享内存冒充dma-buf。真正的平台设备兼容层与合法图像导入需要独立机制证据，不能由上述设备访问失败直接判定已实现或绝对不可行。
+
+原始结果、输出图像、构建日志和探针输入摘要位于不入库的`tmp/linux-codec-plan/`；复现类别为固定FFmpeg标准后端初始化、私有Host协议出帧和指定源时刻亮度对照，临时probe不是产品命令。自建Guest程序与抓帧已精确清理，Host连接均peer_closed正常释放，本地临时源码/程序及构建入口按停止线删除；4K源素材及既有应用不变。没有交付新标准驱动或改变应用审核状态，Android Release不在本轮范围。下一步边界见[标准硬解规划](linux-standard-video-decode-plan.md)。
+
+
+## 用户态V4L2队列与真实dma-buf消费
+
+2026-10-10在当前已安装Debug客户端1.0.17、Android 16/API36、PICO OS6.2.0上实施[用户态队列候选](../../native/v4l2-codec/README.md)，未换装APK、修改Chromium源码或安装包。单PRoot、单Smithay保持；测试使用自行编译的glibc Linux视频消费者，FFmpeg9.0.2只负责MP4解复用和h264_mp4toannexb，不使用h264_spatial或FFmpeg解码器。适配库直接连接真实codec-bridge v2，核验Host UID；主机mock合同检查通过，不能代替真机硬件证据。
+
+消费者以V4L2结构执行OUTPUT/CAPTURE多平面协商、MMAP、QBUF/DQBUF和STREAMON/OFF；目前经显式sv4l2调用调度，没有/dev/video设备或普通系统调用接入。真实解码器为c2.qti.avc.decoder.low_latency，输入为固定SHA256 c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6的3840×2160 H.264 60fps素材，源30秒起点。Host CPU I420经socket交付后复制并转换到NV12，不能称为零拷贝。
+
+当前真实Guest UID用O_RDWR打开/dev/dma_heap/system返回EACCES；O_RDONLY打开后DMA_HEAP_IOCTL_ALLOC请求O_RDWR缓冲成功，四个真实dma-buf可CPU映射。生产者使用DMA_BUF_IOCTL_SYNC写同步，VIDIOC_EXPBUF返回实际dma-buf FD；消费者按Chromium153队列导出的O_CLOEXEC方式取得FD，将NV12两色彩平面同FD/不同offset及pitch交给EGL_LINUX_DMA_BUF_EXT，再用external texture绘制。GPU fence等待完成后才重新QBUF，失败不回退CPU纹理上传。没有创建伪设备、memfd冒充dma-buf或改变宿主保护。该成功是Guest EGL图像导入，不改变既有Guest→Host L2/G4受限结论。
+
+|样本|交付帧|GPU交换|首交换后墙钟|GPU交换速率|源PTS跨度|
+|---|---:|---:|---:|---:|---:|
+|CPU纹理上传诊断30秒|1807|1804|29.890364秒|60.320444次/秒|30.050000秒|
+|真实dma-buf/EGL功能30秒，含抓帧|1688|1686|29.918098秒|56.320426次/秒|28.083333秒|
+|真实dma-buf/EGL最终60秒，无抓帧|3268|3265|59.995797秒|54.403811次/秒|54.400000秒|
+
+各组均零相邻重复及倒退PTS；输入提交包含关键帧预滚，不能与交付或交换数混用。交换计数在Wayland frame callback及GPU fence完成后增加，速率采用交换数减一除首交换后墙钟，既非完整解码吞吐也非头显光学帧率。最后样本提交3450个包，60秒墙钟仅推进54.4秒内容，功能可行但未达到实时4K60及规划至少59fps目标；不能当作源帧丢失率已通过。三组是不同边界的单功能样本，没有三样本交错统计，差值不能独自定位性能瓶颈。最终热状态Severe（3）、电池44.0°C，不证明冷机、长稳或其它PICO环境共存性能。
+
+图形路径为Zink→Turnip，真实GL_RENDERER为zink Vulkan1.4 Adreno840；EGL导入扩展存在且四张真实图像创建成功。30秒功能检查取得1920×1080 GPU首帧读回及2151×1210 Android Surface PixelCopy，均目视核对为正确视频内容、颜色正常；后者来自实际窗口而非仅Bundle/JNI传参。60秒最终检查省略GPU readback/PixelCopy，保留同一真实消费路径；不是头显目视验收。原始构建、帧、窗口及结果保存在不入库tmp/v4l2-codec与本轮tmp/spatial-device-debug抓帧目录。
+
+固定版本合同核对来源为[Chromium153 V4L2队列](https://github.com/chromium/chromium/blob/153.0.8010.36/media/gpu/v4l2/v4l2_queue.cc)、[Linux EXPBUF](https://docs.kernel.org/userspace-api/media/v4l/vidioc-expbuf.html)及[Linux6.12 dma-heap自测](https://github.com/torvalds/linux/blob/v6.12/tools/testing/selftests/dmabuf-heaps/dmabuf-heap.c)；官方结构及接口与上述UID上的实际结果分开判断。自行编译消费者使用相同队列与dma-buf/EGL消费形式，但未覆盖Chromium完整stateful状态机、GPU初始化或帧池路径，不能称为未修改的标准应用已经可用。
+
+此显式库样本尚未覆盖普通设备发现及open/ioctl/mmap/poll、跨进程FD、source-change、完整drain/flush/seek和分辨率变化；最新分队列释放、普通libc调用与标准FFmpeg证据见[后续标准消费检查](#普通libc调用与ffmpeg标准后端硬解)。导出FD访问模式合同仍未补齐。最终加入非有限范围颜色拒绝及资源清理后，补一个5秒受影响路径smoke：四个真实dma-buf/EGL图像创建，297次交换、零PTS重复/倒退且无错误；短smoke不用于替换60秒性能结果。候选源码及构建入口保留供下一步实现；所有测试连接正常关闭，测试窗口自然退出，设备临时消费者、库及抓帧精确清理，4K素材与既有应用保留。P6-019继续进行，Chromium审核与硬解状态不变，Android Release不在本轮范围。
+
+
+## 普通libc调用与FFmpeg标准后端硬解
+
+2026-10-10在现有Debug 1.0.17、Android 16/API36、PICO OS6.2.0上验证native/v4l2-codec的可选libc诊断入口。使用原有单PRoot/Smithay、官方Chromium153.0.8010.36-1与设备已安装的Arch FFmpeg 2:9.0.2-1；未改Chromium包、源码或启动配置，未换装APK。固定素材为既有BBB 3840×2160、60fps H.264，SHA256为c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6；本轮不新增素材或上架诊断程序，Android Release不在范围内。
+
+可选libspatial-v4l2-posix.so仅在SPATIAL_V4L2_DIAGNOSTIC=1与LD_PRELOAD同时设置时为/dev/video-spatialstudio-decoder提供open/ioctl/mmap/poll调用；未创建内核设备节点或更改Guest默认环境。真实/dev在当前UID下opendir返回EACCES，诊断目录视图仅枚举自身逻辑入口，不改变宿主权限。逻辑FD内核载体为eventfd，raw ioctl仍返回ENOTTY；该机制是有界兼容实验，不是完整V4L2驱动，也不能自动被Chromium的数字/dev/videoN扫描发现。
+
+本轮补齐独立OUTPUT/CAPTURE分配、REQBUFS(count=0)释放与新存储重分配、未知尺寸TRY_FMT的占位协商、带溢出检查的负PTS、STOP/drain及LAST/EPIPE、EOS订阅、五秒连接续期、同进程FD别名和混合poll。每open一个worker独占媒体IPC，socket收发与NV12转换期间释放队列锁，格式/释放/停止操作等待事务结束后再修改存储。fork前等待事务结束，子进程关闭继承的底层连接，对旧逻辑FD明确返回EOPNOTSUPP，须重新打开；本机mock另覆盖子进程重新打开后再次fork。未实现完整SOURCE_CHANGE、seek/分辨率变化、跨进程FD、raw系统调用或编码合同。
+
+|检查|实际结果|证明范围|
+|---|---|---|
+|自编译标准libavcodec消费者|使用未修改h264_v4l2m2m，源30..35秒取得300帧NV12；PTS30000000..34983333微秒，重复/倒退均0，drain到EOF|标准FFmpeg后端经普通libc调用消费真实硬解|
+|设备原版/usr/bin/ffmpeg|标准h264_v4l2m2m输出300帧，progress=end，单样本墙钟6.14秒|原版CLI可用；无GPU呈现，不作为4K60性能验收|
+|缓冲与连接持有|第一帧持有16秒哈希不变；子进程退出后父进程继续，最终300帧及EOF通过|超过Host十五秒空闲租期仍正常续期，未提前复用持有帧|
+|软件参考|源30秒首帧Y平面8294400像素与固定FFmpeg7.0.2软件参考逐字节相同，MAE=0、max=0|该素材亮度正确，不代表其它profile/色彩或所有帧|
+|普通FD→GPU→实际Surface|四张真实dma-buf经EXPBUF/EGL导入，Zink/Turnip显示；1920×1080 GPU首帧及2151×1210 Android PixelCopy画面均正常|实际窗口内容成立，不替代头显光学验收或Guest→Host L2/G4|
+|无抓帧60秒GPU检查|提交3121、交付2940、GPU交换2939；首交换后59.995159秒，48.970618fps，源时间推进48.966667秒；PTS重复/倒退均0|功能可行但低于实时4K60及至少59fps目标，未通过源丢失率Gate|
+
+Host记录真实c2.qti.avc.decoder.low_latency且hardware=true。路径仍含Host I420交付与CPU I420→NV12复制，再写入实际system dma-heap缓冲；不是零拷贝。锁等待优化后原版CLI累计callerWaitMs为0.384，60秒GPU为7.712，worker累计57041.768毫秒；这些是不同执行区间累计量，不能直接相加或当作GPU耗时。热状态Severe（3），未做冷机三样本、其它PICO窗口/高质量环境共存、长稳或编码测试。
+
+20秒画面检查包含PixelCopy及首帧读回，780次交换、39.19fps并出现约六秒停顿，仅作为功能取证；随后独立60秒禁用抓帧取得上表48.97fps。此前显式sv4l2消费者的54.40fps属于另一调用边界，不能把不同运行样本当作严格性能对照。GPU交换在Wayland回调及fence完成后计数，既不是码流包数，也不是头显光学帧率。成功的帧间PTS顺序不能独自证明源帧丢失率通过。
+
+初始诊断已定位并修正：目录枚举受限、FFmpeg零尺寸TRY_FMT初始化、seek预滚的负PTS及媒体IPC持锁等待。修正后的标准消费者、原版CLI、持帧/fork及GPU路径实际复验通过；对未支持的格式、控制和真实权限继续返回错误，不隐藏软件回退。完整标准设备/stateful/GPU前置条件缺口见[候选模块合同](../../native/v4l2-codec/README.md)与[标准硬解规划](linux-standard-video-decode-plan.md)。
+
+可复现入口为native/v4l2-codec/build-in-arch.sh与tests/run_device.py，命令见[构建与检查](../../native/v4l2-codec/README.md#构建与检查)。本机mock只证明队列/错误/生命周期合同，不证明硬件；真机standard --hold、stock、posix-gpu --surface和独立posix-gpu --seconds 60 --no-capture串行执行。原始日志与参考位于不入库tmp/v4l2-posix/device-final-source、device-stock-final、device-gpu-final、device-gpu-steady及对应帧比较文件；实际Surface位于本轮tmp/spatial-device-debug目录。测试连接和窗口已退出，设备临时库/消费者精确清理，既有素材、播放器和应用保留。
+
+固定接口来源为[Linux stateful解码器规范](https://docs.kernel.org/userspace-api/media/v4l/dev-decoder.html)、[Chromium153 V4L2设备发现](https://github.com/chromium/chromium/blob/153.0.8010.36/media/gpu/v4l2/v4l2_device.cc)及[FFmpeg上游V4L2后端](https://github.com/FFmpeg/FFmpeg/blob/n7.0.2/libavcodec/v4l2_m2m.c)，源码核对与目标设备结果分开。此阶段完成一个原版标准消费者的诊断接入，不代表GStreamer、原版Chromium、Linux编码或完整设备兼容已可用。P6-019与P6.3-010继续进行。
+
+
+## 无root条件下的Chromium最小接入关口
+
+2026-10-10按用户明确边界执行：单一SpatialStudio及其Guest、普通应用UID、无root、不改固件/内核/SELinux/设备权限、不改固定官方Chromium153.0.8010.36-1源码、包和启动契约。本轮先核对上游固定版本，再构建自编译无窗口消费者检查必要初始化接口；不安装APK、不运行Chromium或重复既有GPU/DRM拒绝检查，不把接口元数据检查当硬解性能或画面验收。当前Debug环境及上一节已验证FFmpeg硬解/GPU结果保持，Android Release不在范围内。
+
+固定官方配方use_v4l2_codec=true、use_vaapi=false；对应media/base/decoder.cc在仅编译V4L2时选择该后端。media_switches.cc的Linux硬解总开关实际名称为AcceleratedVideoDecoder，在没有USE_VAAPI时默认关闭；GPU媒体客户端在该开关关闭时返回Unknown，不因适配器存在就自动启用。此为固定源码与配方判断，未在本轮执行原版二进制验证feature有效值，也未改变当前配置。编译存在、运行开关和可初始化/可呈现是不同条件。
+
+V4L2Device与v4l2_utils枚举/dev/video0..255，按输入fourcc判断stateful：H264而非H264_SLICE可选择V4L2StatefulVideoDecoder。后者先S_FMT OUTPUT H264、width=height=0、sizeimage=4MiB（超过1080p），申请16个H.264输入槽并开启OUTPUT，再订阅SOURCE_CHANGE；驱动需从码流确定输出尺寸后通知。当前候选固定已知尺寸、四槽和EOS订阅只满足已验证FFmpeg用法，不满足这些初始化条件；不能把TRY_FMT零尺寸占位当作真正stateful初始化已实现。
+
+新增tests/consumer_preflight.c只调用普通open/ioctl/close，使用候选自己的逻辑路径，不冒充Chromium数字设备发现。经build-in-arch.sh编译、tests/run_device.py --mode preflight在现有Debug实际运行；六项中两项支持、四项不支持，程序正常完成并输出initContract=UNSUPPORTED、chromiumExecuted=0、gpuVerified=0、hardwareDecoded=0。原始日志位于不入库tmp/v4l2-posix/device-preflight/preflight.log，Host codec事件为空，未创建解码会话或视频窗口；临时消费者与库已精确清理。
+
+|必要初始化检查|实际结果|责任|
+|---|---|---|
+|M2M多平面/streaming及H264输入格式|支持|已有用户态队列合同|
+|SOURCE_CHANGE订阅|EINVAL|候选未实现，属于可在应用内补的软件语义|
+|零尺寸S_FMT OUTPUT|EINVAL|候选未实现码流驱动尺寸初始化，不能硬填素材尺寸|
+|H264输入16槽|申请16返回4，未满足客户端最低数量|候选资源模型需重新核定预算；不是设备要求root|
+|可见区域G_SELECTION/CROP|ENOTTY|候选未实现crop/selection及相应布局|
+|CAPTURE DMABUF导入（可选路径）|EINVAL|候选仅MMAP；不据此断言所有Chromium路径必需该模式|
+
+关键更正：Linux VideoDecoderPipeline::PickDecoderOutputFormat在V4L2未提供自定义allocator且有可直接呈现的输出格式时，可释放main_frame_pool并由解码器分配MMAP缓冲。故“Chromium总是必须先由GBM分配CAPTURE帧池”不成立；是否需要DMABUF导入取决于真实分支，不作为本轮强制扩展项。
+
+当前NV12仍有独立呈现阻断：GPU媒体客户端在GL路径仅当supports_nv12_gl_native_pixmap为真才把NV12纳入直接可呈现格式，否则仅列AR24/BGR4；当前适配器只输出NV12。Wayland的SupportsNativePixmaps/IsFormatSupportedForTexturing依赖GBM设备，MaybeCreateGbmDevice要求可用drm_render_node_fd；既有目标设备证据为该节点访问被拒、Chromium窗口GPU初始化失败并使用软件呈现。CreateNativePixmapFromHandle的无GBM分支可以包裹已有dma-buf，但不能由此推导NV12 GL能力或实际SharedImage呈现成立。自行播放器直接EGL导入绕开了Chromium的格式选择合同，因此其真实GPU画面不能代替此条件。
+
+本轮结论为当前NV12候选与固定官方包/现有启动契约尚不兼容，不宣称任何用户态方案绝对不可能。四项初始化缺口可以在SpatialStudio内实现，但仅补这些仍不能满足浏览器GPU格式条件；按第一关停止线，当前不扩展数字设备/syscall/跨进程FD中介、不以创建假设备、开启测试fake GBM或绕过保护取得成功。先有浏览器可呈现格式与真实GPU上下文的合法机制证据再推进Chromium专属必要合同；已经验证的FFmpeg标准诊断消费继续保留，不要求root或设备控制修改。GStreamer、VA-API、编码及更多格式不是此最小接入关口的必需任务。
+
+固定一手来源为[Linux后端选择](https://github.com/chromium/chromium/blob/153.0.8010.36/media/base/decoder.cc)、[运行开关](https://github.com/chromium/chromium/blob/153.0.8010.36/media/base/media_switches.cc)、[GPU媒体客户端](https://github.com/chromium/chromium/blob/153.0.8010.36/media/mojo/services/gpu_mojo_media_client_linux.cc)、[stateful初始化](https://github.com/chromium/chromium/blob/153.0.8010.36/media/gpu/v4l2/v4l2_stateful_video_decoder.cc)、[输出格式与MMAP分支](https://github.com/chromium/chromium/blob/153.0.8010.36/media/gpu/chromeos/video_decoder_pipeline.cc)、[Wayland格式支持](https://github.com/chromium/chromium/blob/153.0.8010.36/ui/ozone/platform/wayland/gpu/wayland_surface_factory.cc)及[GBM初始化](https://github.com/chromium/chromium/blob/153.0.8010.36/ui/ozone/platform/wayland/gpu/wayland_buffer_manager_gpu.cc)。下载至项目tmp/linux-codec-plan，contract-sources.json记录URL/SHA256；不复制上游源码入Git。stateful源码SHA256为b18de68f5f1fae37da5db74612fea17f6182db22046fa2e1fa9bdab1aefd0ac3，pipeline为0e43d78b9491354857f4beccddbbc30cfcd43544158d19ec62d3c3bc9914eae5，Wayland工厂为bfbfe57c74314fe66037860aa9618b35feb066aaf38c3d47e2964011d75ef4e8；源码合同与真机元数据、此前GPU事实及本轮未验证项分开记录。P6-019继续维护共享候选，Chromium硬解保持受限，应用审核不因本轮检查完成。
+
+
+## 初始stateful硬解与SharedImage边界
+
+2026-10-10～11在既有Debug 1.0.17、Android16/API36、PICO OS6.2.0及普通应用UID下继续实现公共V4L2候选；Chromium153.0.8010.36-1包、源码与启动配置未改，无root、不改系统权限/固件/内核、不换装APK，Android Release不在范围内。本轮数据流仍为Host真实MediaCodec→CPU I420→Guest NV12复制→实际dma-heap，GPU消费为既有Zink/Turnip→Wayland→Host Surface；没有新增零拷贝或Guest→Host L2/G4能力。
+
+首先核对固定版本SharedImage工厂：shared_image_factory.cc仅在Ozone运行属性supports_native_pixmaps为真时注册OzoneImageBackingFactory；ozone_platform_wayland.cc在GPU侧由WaylandSurfaceFactory::SupportsNativePixmaps设置此属性，后者仍要求可用GBM且不是软件GL。CreateNativePixmapFromHandle能够包装已存在dma-buf不等于对应工厂已注册；GLTextureImageBackingFactory只接受EMPTY_BUFFER等自身合同，不能自动消费NATIVE_PIXMAP。故在当前浏览器软件窗口/无可用GBM情况下，单把NV12改成AR24/BGR4不能证明解决原版Chromium消费，不再做无依据的格式试错。来源为[SharedImage工厂注册](https://github.com/chromium/chromium/blob/153.0.8010.36/gpu/command_buffer/service/shared_image/shared_image_factory.cc)、[Wayland运行属性](https://github.com/chromium/chromium/blob/153.0.8010.36/ui/ozone/platform/wayland/ozone_platform_wayland.cc)、[GL纹理工厂](https://github.com/chromium/chromium/blob/153.0.8010.36/gpu/command_buffer/service/shared_image/gl_texture_image_backing_factory.cc)与[Ozone图像导入](https://github.com/chromium/chromium/blob/153.0.8010.36/gpu/command_buffer/service/shared_image/ozone_image_backing_factory.cc)。这是固定源码合同与既有GPU证据的组合判断，未在本轮运行Chromium验证新路径。
+
+公共候选补齐上一关四项初始化缺口：OUTPUT允许H264 width=height=0，输入最多16槽、捕获最多8槽；有界解析单包内完整Annex-B SPS的8bit 4:2:0逐行可见尺寸以配置Host。真实首帧到达、长度/尺寸/色彩验证完成后，才设置CAPTURE格式并发布初始SOURCE_CHANGE；解析到SPS或创建codec不算事件成功。首帧独立存储，在消费者订阅事件、G_FMT/G_SELECTION及分配CAPTURE后交付，不因新映射覆盖而丢失。Host已经按真实Image crop收拢输出，Guest选择区域为实际紧密图像全幅；输入停止时丢弃内部待交付首帧。输出dma-heap只按请求的实际capture数量分配，输入虚拟映射上限64MiB、capture映射上限128MiB并保持资源有界。
+
+新增h264_dimensions.c不执行软件解码，按[固定Chromium H264解析语义](https://github.com/chromium/chromium/blob/153.0.8010.36/media/parsers/h264_parser.cc)与[Linux stateful初始化](https://docs.kernel.org/userspace-api/media/v4l/dev-decoder.html)核对宏块尺寸、4:2:0 crop、位深与逐行条件；未知/不支持的语法明确失败。跨包SPS、运行时分辨率变化、完整seek/flush恢复、其它色彩/profile、标准能力枚举及真实跨进程设备合同仍未完成。中途发现不同尺寸SPS返回ENOTSUP，不把旧帧布局冒充新配置。
+
+新增tests/stateful_consumer.c仅用FFmpeg解复用与Annex-B过滤；设备配置、队列、poll和事件全部为普通libc/V4L2调用。它不从MP4填写设备宽高，也不调用sv4l2或私有解码器。以16个零尺寸OUTPUT槽启动，等待真实SOURCE_CHANGE，读取3840×2160 NV12与可见区域，再配置6个CAPTURE槽、检查源30..35秒300帧及LAST。最终真机为300帧、PTS30000000..34983333微秒、重复/倒退0、初始事件1次、drain=1，最终交付复验墙钟3.841860秒；这是含预滚的无GPU功能样本，不作为显示帧率。Host实际c2.qti.avc.decoder.low_latency、hardware=true，交付456帧包含预滚，最终peer_closed。
+
+最终首帧Y平面8294400像素与固定FFmpeg7.0.2软件参考逐字节相同，MAE/max均0。原版设备/usr/bin/ffmpeg 2:9.0.2-1标准h264_v4l2m2m回归输出300帧、progress=end、无解码错误，CLI单样本墙钟3.92秒；不把CLI打印76fps当作GPU或光学帧率。既有普通POSIX混合poll、负PTS、FD别名、持有/续期、fork及释放重分配mock回归通过。独立构造SPS覆盖64×64、1920×1080裁切、3840×2160、4096×2160、拒绝高位深/隔行/非法尺寸/短输入及5000个有界随机输入，UBSan检查通过；这些主机结果不证明所有码流或真机1080p格式矩阵。
+
+受影响GPU路径只开一个15秒功能窗口，四张真实dma-buf/EGL图像正常，922次交换、PTS重复/倒退0，首交换后14.881785秒、61.887736次/秒。该样本包含GPU首帧读回及Android Surface PixelCopy，仅作为功能证据；2151×1210实际Surface画面为正常BBB树木/草地、颜色正常，SHA256为6b681672b83242b3e1e37c9d58c4d0b14cff0db2bb7c03a203ee5ae2e3d6200f。GPU首帧1920×1080，实际GL_RENDERER为zink Vulkan1.4 Adreno840。源内容推进15.35秒，播放器按消费能力尽快提交，不代表影音时钟/音画同步已验；不是头显目视验收。
+
+独立60秒无GPU读回/Surface抓帧样本完成3748次GPU交换，首交换后59.991631秒、62.458712次/秒，源内容推进62.45秒、相邻重复/倒退PTS均0；Host正常关闭，热状态Severe（3）。该单样本超过至少59次/秒阈值，但没有三样本、受控软硬解对照或影音时钟限速，不标记完整4K60性能验收通过，也不据此前48.97fps样本推断队列改动的独立收益。原始结果保存在不入库tmp/v4l2-posix/device-stateful-delivery、device-stateful-final、device-stock-stateful、device-gpu-stateful、device-gpu-stateful-steady，实际Surface位于本轮tmp/spatial-device-debug目录。无窗口硬解检查及两个GPU窗口串行完成，窗口自然关闭、最终窗口清单为空，临时消费者/库精确清理。构建与Debug入口见[候选模块](../../native/v4l2-codec/README.md)，新增stateful模式不进入应用供给或默认环境。原版Chromium硬解、设备/syscall/跨进程FD中介、SharedImage前置条件、长稳、头显与Release仍未通过，P6-019继续进行。
+
+
+## 同FD播放恢复与标准控制查询
+
+2026-10-11在既有Debug1.0.17、Android16/API36、PICO OS6.2.0普通应用UID下，以固定4K60 H.264素材验证公共适配器；没有root、权限/固件/内核改动、APK换装、Chromium修改或运行，Android Release不在范围内。设备与Host版本、CPU I420→NV12复制及诊断调用边界沿用上一节；本轮不创建视频窗口、不重复性能采样，也不把无窗口解码速度当GPU显示帧率。
+
+按照[Linux stateful Seek合同](https://docs.kernel.org/userspace-api/media/v4l/dev-decoder.html#seek)，自编译普通libc/V4L2消费者新增--restart：同一FD先播放30秒起120帧，在仍有输入/捕获背压的状态停止OUTPUT及CAPTURE，保留16个输入和6个捕获映射；确认旧队列DQBUF均EAGAIN，重新排队捕获缓冲并恢复两条队列，再从40秒前的关键帧开始解码。消费者没有重开设备、重新分配映射或调用私有解码API；两队列停止后候选关闭旧Host连接，恢复时创建新的真实codec会话。它不证明仅停止OUTPUT而保持CAPTURE、非关键帧恢复、分辨率变化或跨进程generation合同。
+
+候选新增VIDIOC_QUERYCTRL及VIDIOC_G_EXT_CTRLS，为已经实现的V4L2_CID_MIN_BUFFERS_FOR_CAPTURE提供统一只读整数值4；这是适配器固定队列要求，不是虚构Host硬件能力。支持当前值/默认值、用户控制类及单控制NEXT_CTRL枚举；批量读取先检查所有元素，失败不部分修改值，error_idx指出失败项。只读控制S_CTRL/S_EXT_CTRLS/TRY_EXT_CTRLS返回EACCES，未知项返回EINVAL，媒体request返回EACCES，批量上限128。未新增Host profile/level、尺寸范围或QUERY_EXT_CTRL能力声明。语义依据[扩展控制](https://docs.kernel.org/userspace-api/media/v4l/vidioc-g-ext-ctrls.html)与[控制枚举](https://docs.kernel.org/userspace-api/media/v4l/vidioc-queryctrl.html)；控制数组/指针仍属于显式libc诊断边界，不等于内核copy_from_user或全局设备实现。
+
+最终构建一次无窗口复验：第一段120帧，PTS30000000..31983333微秒，未drain；第二段300帧，PTS40000000..44983333微秒，drain=1。两段相邻重复/倒退均0，只有初始SOURCE_CHANGE一次，旧槽清空、第二段无前一30..35秒内容，sameFd=1、retainedMappings=1。真实硬解器两次均c2.qti.avc.decoder.low_latency；第一段墙钟2.357075秒、第二段2.614671秒，不作性能指标。控制查询值4、批量原子拒绝、只读写入拒绝及request拒绝在同一实际消费会话验证。
+
+第一段首帧与既有FFmpeg7.0.2的30秒软件参考一致；第二段首帧与项目Arch工具链FFmpeg n9.0.1的40秒软件参考一致。两张3840×2160 Y平面各8294400像素均逐字节相同，不声明色度/光学画面或新GPU Gate。显式队列主机mock、POSIX混合poll/FD别名/负PTS/续期/fork拒绝/重分配回归通过，新增控制检查覆盖批量错误、只读、默认值、NEXT_CTRL、过大数组及空指针；主机检查不证明硬件。
+
+原始日志、Host事件及两张PGM位于不入库tmp/v4l2-posix/device-stateful-restart-final，软件参考位于tmp/v4l2-posix/reference-40s.pgm；设备临时消费者和库已精确清理，两次Host会话均结束，没有新增测试窗口。命令见[模块指南](../../native/v4l2-codec/README.md)。完整seek/flush、跨包SPS、运行时格式切换、标准设备/跨进程中介仍未完成，原版Chromium继续受SharedImage/GPU前置条件限制，P6-019保持进行中。
+
+
+## 媒体FD替换与活动会话保留
+
+2026-10-11在既有Debug1.0.17、Android16/API36、PICO OS6.2.0普通应用UID下继续实现公共libc诊断候选；不使用root、不改系统权限/内核/固件、不换装APK、不改或运行Chromium，Android Release不在本轮范围。窗口预算为0，一次最终自编译标准消费者用例，复用4K60固定素材和此前软件参考，不重跑GPU性能或窗口矩阵。
+
+posix_diagnostic.c新增dup2/dup3媒体FD支持：由真实内核执行原子替换，注册表锁与fork_gate保护同进程别名发布；成功后增加源对象引用并移除目标旧引用，旧对象等待最后别名或在途调用完成后停止worker及释放Host连接。失败不修改注册表或目标；媒体→普通、媒体→媒体及普通→媒体均支持，普通FD路径继续实际内核行为。dup2同FD只验证存在、不改变CLOEXEC；dup3同FD/非O_CLOEXEC flag返回EINVAL，非法FD返回EBADF；新增别名需预留128项预算，满时返回EMFILE而保留目标，覆盖既有媒体别名不需要额外槽。dup/F_DUPFD/F_DUPFD_CLOEXEC同步到同一fork门，继承逻辑FD仍拒绝消费。合同核对[Linux v6.12原子FD替换实现](https://github.com/torvalds/linux/blob/v6.12/fs/file.c)；此来源不用于声称目标设备内核版本或raw syscall已被拦截。
+
+主机mock覆盖：普通FD被媒体别名替换、媒体对象被另一媒体替换并释放、普通FD覆盖媒体后不再执行虚拟ioctl、两种CLOEXEC行为、同FD、非法源/flag、128别名满额与既有别名覆盖、失败保留目标、关闭源后继续使用队列。原有混合poll、负PTS、续期、EOS/LAST、fork拒绝及释放/重分配仍通过；这些检查不声明硬件或完整多线程FD竞态覆盖。直接系统调用、SCM_RIGHTS、exec继承和epoll保持原有不支持边界。
+
+最终真机自编译stateful消费者在真实Host首帧到达并配置16个输入/6个捕获映射后，dup2到普通FD，关闭原描述符，再dup3到另一个尚未开codec的媒体对象并关闭中间FD。被覆盖对象释放有独立零调用计时摘要，实际Host解码会话继续；随后通过新FD取得源30秒起120帧，在途停止两队列并保留映射恢复至40秒段，取得300帧及LAST。输出dup2=1、dup3=1、sourceClosed=1、cloexec=1；两段PTS30000000..31983333及40000000..44983333微秒，相邻重复/倒退0，旧槽/旧段帧0、初始SOURCE_CHANGE一次。两次真实c2.qti.avc.decoder.low_latency均hardware=true，分别276/318帧包含预滚及背压，均peer_closed；别名替换没有额外创建硬解会话。
+
+两段3840×2160首帧Y平面各8294400像素，与既有30秒/40秒FFmpeg软件参考逐字节一致。墙钟3.611149及4.029248秒只保存功能样本，不作为GPU帧率或独立性能对照；没有新增GPU窗口、实际Surface或头显证据。源码通过AArch64构建（共享GPU探针头保留原有三处unused警告）、诊断库与主机客户端-Werror、Python/Bash检查及TODO校验。
+
+原始结果位于不入库tmp/v4l2-posix/device-aliases-final，含stateful.log、两张PGM、Host事件及热状态；设备临时消费者、库和产物已精确清理，Host会话均结束。复现入口为[模块指南](../../native/v4l2-codec/README.md)中的stateful --restart --aliases。本轮补齐同进程FD替换，仍是显式诊断入口；完整标准设备/跨进程中介、动态格式、完整seek与Chromium SharedImage/GPU前置条件继续开放，P6-019与P6.3-010未完成。
+
+
+## 原版Chromium硬解实测与链接边界
+
+2026-10-11在既有Debug1.0.17、Android16/API36、PICO OS6.2.0普通应用UID下直接核对官方Chromium153.0.8010.36-1；不使用root、不改权限/固件/内核、不换装APK或浏览器包，Android Release不在范围内。一次独立浏览器窗口，私有临时profile、本地固定4K60 H.264素材和CDP元数据采样；不重复此前标准消费者或GPU性能矩阵。
+
+设备实际/usr/lib/chromium/chromium为325782488字节，SHA256为8dee915b6acdd643cdb4198666c29c96e5ffec0ba39bd3338be3d49884eddf13，与版本锁官方安装包中同一文件完全一致；安装包SHA256为9ce0132a90ab76641e79a8fc07207fde472daab51a1a2702e982f96a35dcf228。ELF中可见V4L2StatefulVideoDecoder/V4L2VideoDecoder标识，仅证明包含标识，不能独自证明后端已运行；固定ALARM配方use_vaapi=false、use_v4l2_codec=true保持有效。
+
+独立诊断沿用原生Wayland、ANGLE/gles、disable-features=Vulkan和已接受no-sandbox，仅追加--enable-features=AcceleratedVideoDecoder,AcceleratedVideoDecodeLinuxGL请求硬解。不修改默认启动契约，不注入候选V4L2库；此检查定位GPU及平台解码选择前置条件，不是完整适配器接入测试。视频为既有bbb-source-2160p60.mp4，3840×2160、60fps、H.264 High；本地HTML静音自动播放并跳转30秒，素材SHA256为c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6。
+
+CDP Media报告kVideoDecoderName=FFmpegVideoDecoder、kIsPlatformVideoDecoder=false；SystemInfo报告video_decode=disabled_software、gpu_compositing=disabled_software、opengl=disabled_off，videoDecoding能力列表为空，GL实现(gl=none,angle=none)。浏览器日志实际出现Failed to initialize drm render node handle、EGL_NOT_INITIALIZED及Exiting GPU process due to errors during initialization。auxAttributes中的inProcessGpu=true是浏览器实际回退状态，本轮未设置in-process-gpu或single-process。请求硬解功能并未让原版浏览器使用硬件解码。
+
+12.009718秒采样期间视频时间31.832630→43.743481秒，totalVideoFrames增加715、droppedVideoFrames增加401，差值314约26.15次/秒；两次paused=false、error=null。该差值是浏览器视频质量计数中的未丢弃帧，不能当作实际GPU交换、光学显示或完整解码帧率。未取得本轮Android Surface PixelCopy或头显画面，不声明像素/GPU Gate；单样本也不是受控软硬解对照。
+
+实际ELF DT_NEEDED没有libavcodec/libavformat/libavutil/libffmpeg，目录未发现独立FFmpeg库，动态符号中没有avcodec/avformat/avutil公开入口。由此，替换Guest系统FFmpeg或预加载其公开avcodec接口不能改变该浏览器嵌入媒体栈。设备补充只读查询因Android拒绝后台启动RuntimeProbeService而未完成，已精确清理临时文件；随后在本地从同一官方包提取二进制，重新确认其SHA256与设备一致，用readelf核对全部动态符号。OpenH264仅有WelsCreateSVCEncoder/WelsDestroySVCEncoder两个未定义导入，没有WelsCreateDecoder；不能通过替换该编码器依赖为浏览器视频解码增加入口。提取文件检查后删除，不重复开窗。
+
+固定版本源码中FFmpegVideoDecoder按codec ID调用avcodec_find_decoder，并通过自身帧池及get_buffer2管理三平面输出；没有通用V4L2设备选择入口。Wayland DRM render-node初始化还调用drmGetVersion验证真实FD，不能仅把KGSL FD传给GBM作为等价DRM节点。MailboxVideoFrameConverter为DMABUF帧创建NativePixmap SharedImage；当前SharedImage注册前置条件与此前结论一致，没有通过换RGB或软件帧宣称原版V4L2硬解完成。
+
+进一步核对固定版本WaylandSurfaceFactory：CreateNativePixmapFromHandle确实有无GBM时包装真实dma-buf的局部分支，但SupportsNativePixmaps仍要求GetGbmDevice非空，并对软件GL明确返回false；SharedImageFactory据此决定是否注册OzoneImageBackingFactory。因此，单看dma-buf导入函数存在或让SwiftShader能显示窗口，都不足以证明平台硬解帧可以实际进入浏览器SharedImage路径。该源码核对没有新增真机GPU通过证据。
+
+官方核对：[WaylandSurfaceFactory](https://github.com/chromium/chromium/blob/153.0.8010.36/ui/ozone/platform/wayland/gpu/wayland_surface_factory.cc)、[SharedImageFactory](https://github.com/chromium/chromium/blob/153.0.8010.36/gpu/command_buffer/service/shared_image/shared_image_factory.cc)、[固定ALARM配方](https://github.com/archlinuxarm/PKGBUILDs/blob/3d45100a45e945ac14f0fbb0c6e67c5540f9e6c9/extra/chromium/PKGBUILD)、[FFmpegVideoDecoder](https://github.com/chromium/chromium/blob/153.0.8010.36/media/filters/ffmpeg_video_decoder.cc)、[DRM render-node初始化](https://github.com/chromium/chromium/blob/153.0.8010.36/ui/ozone/platform/wayland/common/drm_render_node_handle.cc)、[Mailbox帧转换](https://github.com/chromium/chromium/blob/153.0.8010.36/media/gpu/chromeos/mailbox_video_frame_converter.cc)。
+
+| 层级 | 当前建议及依据 |
+|---|---|
+| Host | 保留现有UID权限；GPU初始化失败，禁止改设备控制。 |
+| PRoot | 不伪造设备或成功；libc候选尚不能提供跨进程设备合同。 |
+| Linux公共环境 | 系统FFmpeg已有硬解证据；替换它不能接管浏览器媒体栈。 |
+| 共享平台 | 先寻找现有权限内真实NativePixmap/GPU路径，尚无完成证据。 |
+| 应用 | 保持官方包及默认启动，平台硬解本次未生效。 |
+
+原始installed.json、package-comparison.json、runtime-result.json、linkage.json及openh264-linkage.json保存在不入库tmp/chromium-standard-goal；浏览器正常退出、临时profile/HTML/设备脚本精确清理，最终Linux窗口清单为空。没有新产品代码或默认环境变更。P6-019与P6.3-010仍未完成；下一步须先解决合法GPU帧消费前置条件，继续补V4L2控制项或更换系统FFmpeg不能代替该证据。
