@@ -1,6 +1,5 @@
-# LibreOffice 套件与启动适配
+# LibreOffice 共包启动
 
-Writer、Calc、Impress共用一个安装包，卸载任一入口会移除整个套件。
-启动需要绕过oosplash的受限系统读取、选择GTK3/Wayland，并有限处理首次启动的退出码81。
+三个入口共用libreoffice-fresh，通过lowriter/localc/loimpress传递上游对应参数，选择GTK3/Wayland；包装执行原始`/usr/bin/libreoffice`，保留oosplash初始化及上游退出码处理。不得直接soffice.bin来绕过/proc检查，不替换Glycin沙箱。
 
-包装行为和共包约束见 [启动说明](launch.md)，各入口及包事务见 [配方](app.json)。
+入口、共包卸载边界见[启动说明](launch.md)及[配方](app.json)。

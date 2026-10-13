@@ -5,21 +5,18 @@ import java.util.Locale
 
 /**
  * Chromium/Electron under PRoot: Ozone defaults to X11 unless the session
- * looks like Wayland, and the setuid/user-namespace sandbox cannot work
- * (fake uid, ptrace). We inject ozone + --no-sandbox at GUI launch.
+ * looks like Wayland. Select the managed display backend without changing
+ * upstream sandbox enforcement or overriding driver blocklists.
  */
 object ChromiumLaunch {
     val FLAGS = listOf(
         "--ozone-platform=wayland",
-        "--no-sandbox",
-        "--disable-gpu-sandbox",
         // Chromium 153's Wayland backend accepts ANGLE implementations, not
         // native EGL. OpenGLES makes ANGLE load the project Mesa EGL vendor;
         // the launcher then selects patched fd-less Zink/Kopper → Turnip.
         "--use-gl=angle",
         "--use-angle=gles",
         "--disable-features=Vulkan",
-        "--ignore-gpu-blocklist",
     )
 
     private val KNOWN = setOf(

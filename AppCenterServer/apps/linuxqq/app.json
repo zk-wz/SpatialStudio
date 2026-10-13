@@ -8,7 +8,7 @@
       "appId": "qq",
       "desktopId": "qq.desktop",
       "packageName": "linuxqq",
-      "launchProfileId": "qq-wayland-v1",
+      "launchProfileId": "qq-wayland-v2",
       "name": "QQ",
       "categories": [
         "Network",
@@ -60,7 +60,7 @@
       "linuxqq"
     ]
   },
-  "adaptation": "保留腾讯ARM64二进制与桌面入口；ChromiumLaunch按同目录Electron标记注入当前Wayland/ANGLE与no-sandbox参数，沙箱隔离降低；不执行Deb维护钩子或用户目录清理脚本",
+  "adaptation": "保留腾讯ARM64 payload与桌面入口；共享Electron配置仅选择Wayland/ANGLE后端，不关闭沙箱、不忽略GPU黑名单；当前未确认无降级可用",
   "extraPackages": [],
   "display": [
     {

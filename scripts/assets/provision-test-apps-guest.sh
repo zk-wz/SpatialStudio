@@ -144,32 +144,11 @@ install_gui_compatibility() {
     fi
     chmod 0444 /etc/machine-id
 
-    cat >"$GUI_COMPAT_BIN/bwrap" <<'EOF'
-#!/usr/bin/env bash
-# SpatialStudio optional-app Glycin compatibility shim. Android/PRoot cannot
-# create Glycin 2.1's nested namespace. Never execute an arbitrary command.
-set -euo pipefail
-while (($#)); do
-    case "$1" in
-        /usr/lib/glycin-loaders/*|/usr/bin/true)
-            program=$1
-            shift
-            exec "$program" "$@"
-            ;;
-    esac
-    shift
-done
-echo "SpatialStudio Glycin shim rejected bwrap argv" >&2
-exit 126
-EOF
-    chmod 0755 "$GUI_COMPAT_BIN/bwrap"
-
     cat >/usr/local/bin/thunar <<'EOF'
 #!/usr/bin/env bash
 # Thunar needs a session bus for Xfconf. Keep it scoped to this optional app,
-# and expose only the allowlisted Glycin loader shim through PATH.
+# without replacing the package sandbox helper.
 set -euo pipefail
-export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
 export GDK_BACKEND="${GDK_BACKEND:-wayland}"
 exec dbus-run-session -- /usr/bin/thunar "$@"
 EOF
@@ -178,9 +157,8 @@ EOF
     cat >/usr/local/bin/mousepad <<'EOF'
 #!/usr/bin/env bash
 # Mousepad persists settings through dconf and GTK loads icons through Glycin.
-# Give it a scoped session bus and only the allowlisted loader shim in PATH.
+# Give it a scoped session bus and preserve the package sandbox helper.
 set -euo pipefail
-export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
 export GDK_BACKEND="${GDK_BACKEND:-wayland}"
 exec dbus-run-session -- /usr/bin/mousepad "$@"
 EOF
@@ -189,9 +167,8 @@ EOF
     cat >/usr/local/bin/gimp <<'EOF'
 #!/usr/bin/env bash
 # GIMP 3 owns a D-Bus GUI name and GTK/MyPaint resources load through Glycin.
-# Keep both compatibility requirements scoped to this optional application.
+# Keep the session bus scoped to this optional application.
 set -euo pipefail
-export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
 export GDK_BACKEND="${GDK_BACKEND:-wayland}"
 exec dbus-run-session -- /usr/bin/gimp "$@"
 EOF
@@ -202,7 +179,6 @@ EOF
 # SpatialStudio test-only LibreOffice launcher. It bypasses oosplash because
 # Android SELinux denies its /proc/version read, and retries soffice exit 81.
 set -u
-export PATH="/usr/local/lib/spatialstudio-gui-compat:${PATH:-/usr/local/bin:/usr/bin}"
 export GDK_BACKEND="${GDK_BACKEND:-wayland}"
 export SAL_USE_VCLPLUGIN="${SAL_USE_VCLPLUGIN:-gtk3}"
 case "${0##*/}" in
@@ -210,12 +186,7 @@ case "${0##*/}" in
     loimpress) set -- --impress "$@" ;;
     lowriter) set -- --writer "$@" ;;
 esac
-for attempt in 1 2; do
-    /usr/lib/libreoffice/program/soffice.bin "$@"
-    exit_code=$?
-    [[ $exit_code -eq 81 ]] || exit "$exit_code"
-done
-exit 81
+exec /usr/bin/libreoffice "$@"
 EOF
     chmod 0755 /usr/local/bin/libreoffice
     ln -sfn libreoffice /usr/local/bin/localc
@@ -233,8 +204,6 @@ EOF
         cat >/etc/chromium-flags.conf <<'EOF'
 # SpatialStudio-managed local emulator flags: functional software rendering only.
 --ozone-platform=wayland
---no-sandbox
---disable-gpu-sandbox
 --disable-gpu
 EOF
     if [[ -e /usr/local/bin/mpv ]]; then
@@ -262,7 +231,7 @@ ready() {
     [[ -x /usr/local/bin/localc ]] || return 1
     [[ -x /usr/local/bin/loimpress ]] || return 1
     [[ -x /usr/local/bin/lowriter ]] || return 1
-    [[ -x "$GUI_COMPAT_BIN/bwrap" ]] || return 1
+    [[ -x /usr/bin/bwrap ]] || return 1
     grep -Eq '^[0-9a-f]{32}$' /etc/machine-id || return 1
     return 0
 }

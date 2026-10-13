@@ -126,13 +126,24 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
     | `P6.3-010-I06` | 已解决 | 2026-10-11 | 问题：正常入口纹理放大回退严重卡顿；处理：r9补齐有界重采样；验证：原配置普通/全屏44.65/40.28次每秒，长稳待验 | [正常入口修复](../../research/device-validation-phase6.md#chromium正常入口放大修复与r9交付) |
     | `P6.3-010-I07` | 已解决 | 2026-10-11 | 问题：入口包同修订已有不同缓存；处理：改用2.0.5-12并重建不可变供给，保留签名校验；验证：签名事务Completed，版本与摘要一致 | [供给接入](../../research/device-validation-phase6.md#chromium特供版商城供给与硬解完成) |
 
-- [x] `P6.3-011` Firefox 浏览器：审核、测试与供给
-  - 状态：已完成
+- [ ] `P6.3-011` Firefox 浏览器：审核、测试与供给
+  - 状态：进行中
   - 优先级：P1
-  - 依赖：SRV-A2-008
-  - 验收：完成本阶段接入、部署与管理员确认；代表性功能：网页/中文输入、下载、媒体、WebGL、profile 保存、多窗与退出，明确沙箱及实际渲染路径。
-  - 进展：2026-10-06｜Firefox 157.0-1已在本地HTTPS应用中心部署，管理员确认当前版本及百度访问可用，validation=verified。内容沙箱与共享内存保护降低，GPU、自动矩阵和APK Release按实际范围独立记录。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[Firefox供给与验收](../../research/device-validation-phase6.md#firefox-供给与验收)
+  - 依赖：SRV-A2-008、P6-017
+  - 验收：完成供给、部署和当前配置确认；验证网页、输入、下载、媒体、WebGL、多窗和配置保存，保留内容保护与接收检查。
+  - 进展：2026-10-08｜最终Debug1.0.13及共享库8已显示157.0-2浏览器界面，旧图标断言消失；内容为空且子进程调用99被拒后退出，网页及媒体未通过。
+  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[Firefox供给与验收](../../research/device-validation-phase6.md#firefox-供给与验收)；[缺包状态修复](../../research/device-validation-phase6.md#firefox-缺包却显示已安装)；[HTML5提示诊断](../../research/device-validation-phase6.md#firefox-哔哩哔哩-html5-提示诊断)；[共享内存崩溃根因](../../research/device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
+
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-011-I01` | 已解决 | 2026-10-08 | 问题：缺包误报已安装，打开及卸载失败；处理：目录状态按实际包与入口核验；验证：卸载重装、启动像素及目录检查通过 | [验证证据](../../research/device-validation-phase6.md#firefox-缺包却显示已安装) |
+    | `P6.3-011-I02` | 待验证 | 2026-10-08 | 问题：共享内存后端不一致导致崩溃；处理：应用源码改用写入封印，保留接收检查；验证：保护检查及安装核验通过，网页待用户测 | [验证证据](../../research/device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界) |
+    | `P6.3-011-I03` | 待定位 | 2026-10-08 | 问题：浏览器子进程仍被真实陷阱终止；处理：区分自身与继承规则，不伪造成功；验证：最终启动调用99及信号31已证 | [验证证据](../../research/device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界) |
+    | `P6.3-011-I04` | 受限 | 2026-10-08 | 问题：沙箱警告涉及真实隔离能力不足；处理：需具备真实宿主隔离能力，保留内容保护；验证：当前用户的隔离调用被拒 | [验证证据](../../research/device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界) |
+    | `P6.3-011-I05` | 待验证 | 2026-10-08 | 问题：网页提示不支持HTML5播放；处理：先完成共享内存修复，再核对媒体路径；验证：诊断对照能播放，产品配置未验 | [验证证据](../../research/device-validation-phase6.md#firefox-哔哩哔哩-html5-提示诊断) |
+    | `P6.3-011-I06` | 已解决 | 2026-10-08 | 问题：卸载后供给连接再次不可用；处理：重建失效临时USB转发，保留签名校验；验证：目录恢复，157.0-2正常签名重装通过 | [部署证据](../../research/device-validation-phase6.md#交付制品与部署状态) |
+    | `P6.3-011-I07` | 已解决 | 2026-10-08 | 问题：公共图标解码隔离失败导致启动崩溃；处理：共享宿主隔离解码保留保护；验证：最终Debug显示浏览器，旧断言消失 | [部署证据](../../research/device-validation-phase6.md#交付制品与部署状态) |
 
 - [ ] `P6.3-012` Evince PDF 阅读：审核、测试与供给
   - 状态：待办

@@ -14,13 +14,15 @@ class ChromiumLaunchTest {
     val tmp = TemporaryFolder()
 
     @Test
-    fun `known chromium binary gets ozone and no-sandbox`() {
+    fun `known chromium binary gets display configuration without sandbox bypass`() {
         val out = ChromiumLaunch.adjust(listOf("/usr/bin/chromium", "https://example.com"))
         assertTrue(out.contains("--ozone-platform=wayland"))
-        assertTrue(out.contains("--no-sandbox"))
+        assertFalse(out.contains("--no-sandbox"))
         assertTrue(out.contains("--use-gl=angle"))
         assertTrue(out.contains("--use-angle=gles"))
         assertTrue(out.contains("--disable-features=Vulkan"))
+        assertFalse(out.contains("--disable-gpu-sandbox"))
+        assertFalse(out.contains("--ignore-gpu-blocklist"))
         assertFalse(out.contains("--in-process-gpu"))
         assertFalse(out.contains("--disable-dev-shm-usage"))
         assertEquals("/usr/bin/chromium", out[0])
@@ -33,7 +35,7 @@ class ChromiumLaunchTest {
         val out = ChromiumLaunch.adjust(inArgv)
         assertEquals(1, out.count { it == "--no-sandbox" })
         assertEquals(1, out.count { it == "--ozone-platform=wayland" })
-        assertTrue(out.contains("--disable-gpu-sandbox"))
+        assertFalse(out.contains("--disable-gpu-sandbox"))
     }
 
     @Test
@@ -60,7 +62,7 @@ class ChromiumLaunchTest {
         )
 
         assertTrue(out.contains("--use-gl=angle"))
-        assertTrue(out.contains("--no-sandbox"))
+        assertFalse(out.contains("--no-sandbox"))
     }
 
     @Test
@@ -69,7 +71,7 @@ class ChromiumLaunchTest {
             listOf("/usr/bin/chromium", "--ozone-platform=x11"),
         )
         assertFalse(out.contains("--ozone-platform=wayland"))
-        assertTrue(out.contains("--no-sandbox"))
+        assertFalse(out.contains("--no-sandbox"))
     }
 
     @Test
@@ -78,7 +80,7 @@ class ChromiumLaunchTest {
         assertEquals("/usr/bin/foot", out[0])
         assertEquals("--", out[1])
         assertEquals("chromium", out[2])
-        assertTrue(out.contains("--no-sandbox"))
+        assertFalse(out.contains("--no-sandbox"))
     }
 
     @Test
@@ -96,7 +98,7 @@ class ChromiumLaunchTest {
         File(appDir, "chrome-sandbox").writeText("")
         val argv = listOf("/opt/discord/Discord")
         assertTrue(ChromiumLaunch.looksLike(argv, root))
-        assertTrue(ChromiumLaunch.adjust(argv, root).contains("--no-sandbox"))
+        assertFalse(ChromiumLaunch.adjust(argv, root).contains("--no-sandbox"))
     }
 
     @Test

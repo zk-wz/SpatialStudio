@@ -1,0 +1,196 @@
+diff --git a/ipc/glue/SharedMemoryPlatform_posix.cpp b/ipc/glue/SharedMemoryPlatform_posix.cpp
+--- a/ipc/glue/SharedMemoryPlatform_posix.cpp
++++ b/ipc/glue/SharedMemoryPlatform_posix.cpp
+@@ -15,6 +15,7 @@
+ 
+ #ifdef XP_LINUX
+ #  include "base/linux_memfd_defs.h"
++#  include "MemfdReadOnly.h"
+ #endif
+ #ifdef MOZ_WIDGET_GTK
+ #  include "mozilla/WidgetUtilsGtk.h"
+@@ -82,8 +83,14 @@
+ static int DupReadOnly(int aFd) {
+   MOZ_DIAGNOSTIC_ASSERT(XRE_IsParentProcess() || XRE_IsGPUProcess());
+   std::string path = StringPrintf("/proc/self/fd/%d", aFd);
+-  // procfs opens probably won't EINTR, but checking for it can't hurt
+-  return HANDLE_EINTR(open(path.c_str(), O_RDONLY | O_CLOEXEC));
++  int rofd = HANDLE_EINTR(open(path.c_str(), O_RDONLY | O_CLOEXEC));
++  if (rofd >= 0) {
++    return rofd;
++  }
++  // The O_RDWR candidate remains private until Freeze has installed and
++  // verified mandatory write seals. Determine this from each descriptor's
++  // access mode, not process-global state inherited from the fork server.
++  return fcntl(aFd, F_DUPFD_CLOEXEC, 0);
+ }
+ 
+ #  elif defined(__FreeBSD__)
+@@ -179,6 +186,25 @@
+                     strerror(errno));
+         return Nothing();
+       }
++#  ifdef XP_LINUX
++      int access = fcntl(rofd.get(), F_GETFL);
++      if (access < 0) {
++        return Nothing();
++      }
++      if ((access & O_ACCMODE) != O_RDONLY) {
++        // Android SELinux can forbid procfs reopen while actual memfd seals
++        // work. Probe the write-seal contract on this disposable descriptor.
++        if (!(flags & MFD_ALLOW_SEALING) ||
++            !detail::SealMemfdReadOnly(fd.get())) {
++          MOZ_LOG_FMT(gSharedMemoryLog, LogLevel::Warning,
++                      "read-only memfd seals unavailable: {}", strerror(errno));
++          return Nothing();
++        }
++        MOZ_LOG_FMT(gSharedMemoryLog, LogLevel::Info,
++                    "memfd read-only reopen unavailable; using kernel write "
++                    "seals");
++      }
++#  endif
+     }
+     return Some(flags);
+   }();
+@@ -389,45 +415,61 @@
+ bool Platform::Freeze(FreezableHandle& aHandle) {
+ #ifdef USE_MEMFD_CREATE
+   if (MemfdCanSeal(HaveMemfd())) {
+-    // Seals are added to the file as defense-in-depth.  The primary
+-    // method of access control is creating a read-only fd (using
+-    // procfs in this case) and requiring that sandboxes processes not
+-    // have access to /proc/self/fd to regain write permission; this
+-    // is the same as with shm_open.
+-    //
+-    // Unfortunately, F_SEAL_WRITE is unreliable: if the process
+-    // forked while there was a writeable mapping, it will inherit a
+-    // copy of the mapping, which causes the seal to fail.
+-    //
+-    // (Also, in the future we may want to split this into separate
+-    // classes for mappings and shared memory handles, which would
+-    // complicate identifying the case where `F_SEAL_WRITE` would be
+-    // possible even in the absence of races with fork.)
+-    //
+-    // However, Linux 5.1 added F_SEAL_FUTURE_WRITE, which prevents
+-    // write operations afterwards, but existing writeable mappings
+-    // are unaffected (similar to ashmem protection semantics).
+-    //
+-    // The size should have already been sealed in CreateImpl, but
+-    // trying to add an already-set seal is harmless.
+-
+-    const int seals = F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL;
+-    int sealError = EINVAL;
++#  ifdef XP_LINUX
++    int access = fcntl(aHandle.mFrozenFile.get(), F_GETFL);
++    if (access < 0) {
++      return false;
++    }
++    if ((access & O_ACCMODE) != O_RDONLY) {
++      if (!detail::SealMemfdReadOnly(aHandle.mHandle.get())) {
++        MOZ_LOG_FMT(gSharedMemoryLog, LogLevel::Warning,
++                    "failed to enforce read-only memfd seals: {}",
++                    strerror(errno));
++        return false;
++      }
++    } else
++#  endif
++    {
++      // Seals are added to the file as defense-in-depth.  The primary
++      // method of access control is creating a read-only fd (using
++      // procfs in this case) and requiring that sandboxes processes not
++      // have access to /proc/self/fd to regain write permission; this
++      // is the same as with shm_open.
++      //
++      // Unfortunately, F_SEAL_WRITE is unreliable: if the process
++      // forked while there was a writeable mapping, it will inherit a
++      // copy of the mapping, which causes the seal to fail.
++      //
++      // (Also, in the future we may want to split this into separate
++      // classes for mappings and shared memory handles, which would
++      // complicate identifying the case where `F_SEAL_WRITE` would be
++      // possible even in the absence of races with fork.)
++      //
++      // However, Linux 5.1 added F_SEAL_FUTURE_WRITE, which prevents
++      // write operations afterwards, but existing writeable mappings
++      // are unaffected (similar to ashmem protection semantics).
++      //
++      // The size should have already been sealed in CreateImpl, but
++      // trying to add an already-set seal is harmless.
++
++      const int seals = F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL;
++      int sealError = EINVAL;
+ 
+ #  ifdef F_SEAL_FUTURE_WRITE
+-    sealError = fcntl(aHandle.mHandle.get(), F_ADD_SEALS,
+-                      seals | F_SEAL_FUTURE_WRITE) == 0
+-                    ? 0
+-                    : errno;
++      sealError = fcntl(aHandle.mHandle.get(), F_ADD_SEALS,
++                        seals | F_SEAL_FUTURE_WRITE) == 0
++                      ? 0
++                      : errno;
+ #  endif  // F_SEAL_FUTURE_WRITE
+-    if (sealError == EINVAL) {
+-      sealError =
+-          fcntl(aHandle.mHandle.get(), F_ADD_SEALS, seals) == 0 ? 0 : errno;
+-    }
+-    if (sealError != 0) {
+-      MOZ_LOG_FMT(gSharedMemoryLog, LogLevel::Warning,
+-                  "failed to seal memfd: {}", strerror(errno));
+-      return false;
++      if (sealError == EINVAL) {
++        sealError =
++            fcntl(aHandle.mHandle.get(), F_ADD_SEALS, seals) == 0 ? 0 : errno;
++      }
++      if (sealError != 0) {
++        MOZ_LOG_FMT(gSharedMemoryLog, LogLevel::Warning,
++                    "failed to seal memfd: {}", strerror(errno));
++        return false;
++      }
+     }
+   }
+ #else  // !USE_MEMFD_CREATE
+diff --git a/ipc/glue/MemfdReadOnly.h b/ipc/glue/MemfdReadOnly.h
+new file mode 100644
+--- /dev/null
++++ b/ipc/glue/MemfdReadOnly.h
+@@ -0,0 +1,39 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef mozilla_ipc_MemfdReadOnly_h
++#define mozilla_ipc_MemfdReadOnly_h
++
++#include <errno.h>
++#include <fcntl.h>
++
++namespace mozilla::ipc::shared_memory::detail {
++
++// An O_RDWR duplicate can be sent as read-only only after the kernel prevents
++// writes through every descriptor and every subsequently created shared map.
++// Existing mappings belong to the trusted producer, as with
++// FreezableMapping::FreezeWithMutableMapping. Do not fall back to size seals
++// alone: they don't make an O_RDWR descriptor read-only.
++inline bool SealMemfdReadOnly(int aFd) {
++#ifdef F_SEAL_FUTURE_WRITE
++  constexpr int kRequiredSeals =
++      F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_FUTURE_WRITE | F_SEAL_SEAL;
++  if (fcntl(aFd, F_ADD_SEALS, kRequiredSeals) != 0) {
++    return false;
++  }
++  int seals = fcntl(aFd, F_GET_SEALS);
++  if (seals < 0 || (seals & kRequiredSeals) != kRequiredSeals) {
++    errno = EOPNOTSUPP;
++    return false;
++  }
++  return true;
++#else
++  errno = EOPNOTSUPP;
++  return false;
++#endif
++}
++
++}  // namespace mozilla::ipc::shared_memory::detail
++
++#endif

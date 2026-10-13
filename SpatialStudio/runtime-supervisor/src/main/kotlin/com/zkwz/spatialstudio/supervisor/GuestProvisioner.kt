@@ -30,6 +30,7 @@ class GuestProvisioner(
     private val readTestClient: (name: String) -> ByteArray?,
     private val readGpuProbe: (name: String) -> ByteArray?,
     private val readMesaAsset: () -> ByteArray?,
+    private val prepareApplicationDefaults: (File) -> Unit = {},
 ) {
 
     private suspend fun withRootfsUse(writesPackages: Boolean = false, action: suspend () -> Boolean): Boolean {
@@ -327,7 +328,7 @@ class GuestProvisioner(
                 marker.writeText(fingerprint)
             }
             File(dir, "appcenter-pacman.conf").writeText(
-                "[options]\nArchitecture = aarch64\nSigLevel = Required\nDisableSandbox\nDisableDownloadTimeout\n" +
+                "[options]\nArchitecture = aarch64\nSigLevel = Required\nDisableDownloadTimeout\n" +
                     "[spatial]\nServer = file://$guestPath\n")
             File(rootfsBase,"etc/pacman.conf").writeText(File(dir,"appcenter-pacman.conf").readText())
             val tmp = File(dir,"appcenter-source.tmp");tmp.writeText(url)
@@ -388,6 +389,7 @@ class GuestProvisioner(
 
     /** Host-side writes only. App configs are owned by RootfsManager. */
     private fun stageHostFiles() {
+        prepareApplicationDefaults(rootfsBase)
         val binDir = File(rootfsBase, "usr/local/bin")
         binDir.mkdirs()
         for (name in listOf("guest-shm-client", "guest-window-probe", "package-service")) {
@@ -399,25 +401,27 @@ class GuestProvisioner(
         stageGuiCompat()
     }
 
-    /**
-     * GTK loads Adwaita SVG through Glycin, which execs `/usr/bin/bwrap`
-     * by absolute path. PRoot cannot `unshare`. The allowlist shim replaces
-     * that binary and only execs glycin loaders; wrappers still prepend PATH
-     * and give dconf a session bus plus a valid machine-id.
-     */
+    /** Keep the package's real sandbox helper. Legacy direct-exec shims are retired, never recreated. */
     private fun stageGuiCompat() {
         val compat = File(rootfsBase, "usr/local/lib/spatialstudio-gui-compat")
-        compat.mkdirs()
-        writeExec(File(compat, "bwrap"), GLYCIN_BWRAP_SHIM)
-        writeExec(File(rootfsBase, "usr/local/bin/bwrap"), GLYCIN_BWRAP_SHIM)
-        stagePackageShim(rootfsBase,"usr/bin/bwrap","bubblewrap",GLYCIN_BWRAP_SHIM,File(compat,"bwrap.real"))
+        val retired = retirePackageShim(rootfsBase, "usr/bin/bwrap", "bubblewrap", LEGACY_GLYCIN_BWRAP_SHIM, File(compat, "bwrap.real"))
+        removeExactShim(File(compat, "bwrap"), LEGACY_GLYCIN_BWRAP_SHIM)
+        removeExactShim(File(rootfsBase, "usr/local/bin/bwrap"), LEGACY_GLYCIN_BWRAP_SHIM)
+        if (retired == ShimRetirement.PackageRepairRequired) {
+            StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", fields = mapOf("target" to "gui-compat-retirement", "package" to "bubblewrap", "reason" to "installed-package-backup-mismatch"))
+        }
         stageAppWrapper("mousepad", "/usr/bin/mousepad")
         stageAppWrapper("thunar", "/usr/bin/thunar")
         stageAppWrapper("gimp", "/usr/bin/gimp")
         for (name in listOf("lowriter", "localc", "loimpress")) {
-            stageAppWrapper(name, "/usr/lib/libreoffice/program/soffice.bin", libreOfficeWrapper)
+            stageAppWrapper(name, "/usr/bin/libreoffice", libreOfficeWrapper)
         }
-        stageHookStub("usr/bin/mkinitcpio", MKINITCPIO_STUB)
+        val hook = retirePackageShim(rootfsBase, "usr/bin/mkinitcpio", "mkinitcpio", LEGACY_MKINITCPIO_STUB, File(compat, "mkinitcpio.real"), requireElf = false)
+        if (hook == ShimRetirement.PackageRepairRequired) {
+            StructuredLog.event(LogLevel.WARN, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                result = "error", fields = mapOf("target" to "hook-retirement", "package" to "mkinitcpio", "reason" to "installed-package-backup-mismatch"))
+        }
         ensureMachineId()
     }
 
@@ -431,16 +435,6 @@ class GuestProvisioner(
             return
         }
         writeExec(wrapper, body)
-    }
-
-    private fun stageHookStub(rel: String, body: String) {
-        val file = File(rootfsBase, rel)
-        if (!file.exists()) return
-        val backup = File(rootfsBase, "usr/local/lib/spatialstudio-gui-compat/${file.name}.real")
-        if (file.isFile && file.length() > 4096L && !backup.exists()) {
-            file.copyTo(backup, overwrite = false)
-        }
-        writeExec(file, body)
     }
 
     private fun ensureMachineId() {
@@ -471,11 +465,10 @@ class GuestProvisioner(
         file.writeText(body)
     }
 
-    // Bypass oosplash's Android-blocked /proc/version read; soffice's first-run exit 81 requests restart.
+    // Keep upstream oosplash startup and restart semantics; expose host access failures.
     private val libreOfficeWrapper: String get() = """
         |#!/usr/bin/env bash
         |set -u
-        |export PATH="/usr/local/lib/spatialstudio-gui-compat:${'$'}{PATH:-/usr/local/bin:/usr/bin}"
         |export GDK_BACKEND="${'$'}{GDK_BACKEND:-wayland}"
         |export SAL_USE_VCLPLUGIN="${'$'}{SAL_USE_VCLPLUGIN:-gtk3}"
         |case "${'$'}{0##*/}" in
@@ -483,18 +476,12 @@ class GuestProvisioner(
         |    localc) set -- --calc "${'$'}@" ;;
         |    loimpress) set -- --impress "${'$'}@" ;;
         |esac
-        |for attempt in 1 2; do
-        |    /usr/lib/libreoffice/program/soffice.bin "${'$'}@"
-        |    code=${'$'}?
-        |    [[ ${'$'}code == 81 ]] || exit "${'$'}code"
-        |done
-        |exit 81
+        |exec /usr/bin/libreoffice "${'$'}@"
         |""".trimMargin()
 
     private fun guiWrapper(binary: String): String = """
         |#!/usr/bin/env bash
         |set -euo pipefail
-        |export PATH="/usr/local/lib/spatialstudio-gui-compat:${'$'}{PATH:-/usr/local/bin:/usr/bin}"
         |export GDK_BACKEND="${'$'}{GDK_BACKEND:-wayland}"
         |exec dbus-run-session -- $binary "${'$'}@"
         |""".trimMargin()
@@ -528,7 +515,7 @@ class GuestProvisioner(
         /** Bump when the Mesa artifact or provision recipe changes: forces guest re-provision. */
         private const val GPU_PROVISION_REV = "gpu-rev-16-mesa-26.2.2-a840-gpu-blit-clears"
 
-        private val GLYCIN_BWRAP_SHIM = """
+        private val LEGACY_GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash
             |# PRoot cannot unshare. Skip bubblewrap flags and exec the loader.
             |set -euo pipefail
@@ -570,7 +557,7 @@ class GuestProvisioner(
             |exec "${'$'}{args[@]:cmd_idx}"
             |""".trimMargin()
 
-        private val MKINITCPIO_STUB = """
+        private val LEGACY_MKINITCPIO_STUB = """
             |#!/usr/bin/env bash
             |echo "SpatialStudio: mkinitcpio skipped in PRoot" >&2
             |exit 0

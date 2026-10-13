@@ -1,8 +1,5 @@
-# Firefox 启动适配
+# Firefox 启动
 
-PRoot中的共享内存sealing与内容进程字体访问存在兼容障碍；仅在Firefox的
-结构化argv设置MOZ_SHM_NO_SEALS=1和MOZ_DISABLE_CONTENT_SANDBOX=1以适配，
-见[配方](app.json)。不修改原包、不扩散到全局guest环境或其它应用。
+[配方](app.json)直接执行Firefox，不设置MOZ_DISABLE_CONTENT_SANDBOX或MOZ_SHM_NO_SEALS，不注入允许Utility外音频解码的偏好。默认保护保持；共享内存源码适配只允许使用真实内核能力，并按[补丁说明](patches/README.md)保持失败关闭与接收检查，底层不兼容保留错误。
 
-该配置降低内容进程隔离与共享内存保护，管理员确认该配置下的应用可用性；沙箱安全、GPU和Android Release各自记录。
-具体底层原因尚未证明；上游或PRoot修复后必须移除相应变量并重验。
+PRoot负责正确投递带编号的seccomp SIGSYS并恢复已吞掉陷阱的信号状态，namespace调用须保留真实失败和原始clone标志。进程启用了seccomp或网页能解码，均不能单独证明真实内核namespace隔离；当前新配置可用性、安全、GPU及Release分别确认。

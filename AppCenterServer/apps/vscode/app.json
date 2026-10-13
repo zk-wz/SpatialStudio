@@ -8,7 +8,7 @@
       "appId": "vscode",
       "desktopId": "com.microsoft.VSCode.desktop",
       "packageName": "code",
-      "launchProfileId": "vscode-wayland-v1",
+      "launchProfileId": "vscode-wayland-v3",
       "name": "Visual Studio Code",
       "categories": [
         "TextEditor",
@@ -36,7 +36,8 @@
       "backend": "native-wayland",
       "validation": "unverified",
       "execOverride": [
-        "/usr/share/code/code"
+        "/usr/share/code/code",
+        "--no-sandbox"
       ]
     }
   ],
@@ -60,9 +61,28 @@
       "-Rns",
       "--",
       "code"
-    ]
+    ],
+    "dataPolicy": {
+      "schemaVersion": 1,
+      "packageVersions": [
+        "1.140.0-6",
+        "1.140.0-7"
+      ],
+      "homePaths": [
+        ".config/Code",
+        ".vscode"
+      ],
+      "processPaths": [
+        "usr/share/code/",
+        "usr/bin/code"
+      ],
+      "evidence": [
+        "https://code.visualstudio.com/docs/setup/uninstall",
+        "https://code.visualstudio.com/docs/configure/command-line"
+      ]
+    }
   },
-  "adaptation": "微软ARM64 payload；沿用ChromiumLaunch的Wayland/ANGLE与no-sandbox，沙箱隔离降低，不运行Deb维护钩子",
+  "adaptation": "保留微软ARM64主程序；用户接受当前权限限制下关闭Electron内部沙箱，GUI与CLI保持Wayland/ANGLE一致；CLI用真实uname信息判断WSL，识别三项Chromium参数，不屏蔽未知参数或真实错误",
   "extraPackages": [],
   "display": [
     {
@@ -72,7 +92,7 @@
       "descriptionSources": [
         "https://code.visualstudio.com/docs"
       ],
-      "usageInstructions": "C 测试项目：/home/spatialdesktop/SpatialStudioTestCases/development/c-hello\n通过“文件 → 打开文件夹”打开该目录；在“终端 → 新建终端”中执行 make，再运行 ./build/hello。更多操作见项目 README.md。"
+      "usageInstructions": ""
     }
   ]
 }

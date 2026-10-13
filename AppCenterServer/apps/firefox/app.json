@@ -8,7 +8,7 @@
       "appId": "firefox",
       "desktopId": "firefox.desktop",
       "packageName": "firefox",
-      "launchProfileId": "firefox-wayland-v1",
+      "launchProfileId": "firefox-wayland-v2",
       "name": "Firefox 火狐浏览器",
       "categories": [
         "Network",
@@ -25,7 +25,7 @@
       "desktopId": "firefox.desktop",
       "packageName": "firefox",
       "name": "Firefox 火狐浏览器",
-      "comment": "PRoot兼容配置：关闭内容进程沙箱和共享内存sealing保护；GPU未验收",
+      "comment": "网页浏览、书签与下载管理",
       "icon": "firefox",
       "categories": [
         "Network",
@@ -34,9 +34,6 @@
       "backend": "native-wayland",
       "validation": "unverified",
       "execOverride": [
-        "/usr/bin/env",
-        "MOZ_SHM_NO_SEALS=1",
-        "MOZ_DISABLE_CONTENT_SANDBOX=1",
         "/usr/bin/firefox"
       ]
     }
@@ -61,9 +58,27 @@
       "-Rns",
       "--",
       "firefox"
-    ]
+    ],
+    "dataPolicy": {
+      "schemaVersion": 1,
+      "packageVersions": [
+        "157.0-2"
+      ],
+      "homePaths": [
+        ".config/mozilla/firefox",
+        ".mozilla/firefox",
+        ".cache/mozilla/firefox"
+      ],
+      "processPaths": [
+        "usr/lib/firefox/",
+        "usr/bin/firefox"
+      ],
+      "evidence": [
+        "https://github.com/mozilla-firefox/firefox/blob/main/toolkit/xre/nsXREDirProvider.cpp"
+      ]
+    }
   },
-  "adaptation": "仅Firefox结构化argv设置MOZ_SHM_NO_SEALS=1与MOZ_DISABLE_CONTENT_SANDBOX=1，保留上游二进制及其它沙箱默认值；具体版本可用性由客户端清单记录，内容进程隔离与共享内存保护降低，Release安全及GPU仍未证明",
+  "adaptation": "直接启动Firefox，保持默认内容沙箱、共享内存封印及Utility音频路由；源码修订在只读重开被拒绝时采用经内核验证的写入封印交付memfd，不放宽接收检查；namespace及完整安全范围分别评估",
   "extraPackages": [],
   "display": [
     {

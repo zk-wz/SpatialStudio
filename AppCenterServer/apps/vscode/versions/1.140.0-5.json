@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "version": "1.140.0-5",
+  "mode": "binary",
+  "packageVersion": "1.140.0-5",
+  "package": {
+    "name": "code",
+    "version": "1.140.0-5",
+    "architecture": "aarch64",
+    "filename": "code-1.140.0-5-aarch64.pkg.tar.xz",
+    "license": [
+      "LicenseRef-Microsoft-VSCode"
+    ]
+  },
+  "patches": [],
+  "source": {
+    "format": "deb",
+    "packageName": "code",
+    "architecture": "arm64",
+    "version": "1.140.0-1790759479",
+    "filename": "code_1.140.0-1790759479_arm64.deb",
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/07f806f999227108933c2e30515b26eecc1fda74/code_1.140.0-1790759479_arm64.deb",
+    "sha256": "e48fc67195d140081bf9363d34dabf07d348e3bf1e78380dfd6abb11e346a9c3"
+  },
+  "build": {
+    "buildDate": 1790759479,
+    "primaryBinary": "usr/share/code/code",
+    "primaryBinarySha256": "3000558521bd2a69d27f7635a2f7ab19496202ebe2c129ba06074fd760b38e3b",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "cairo",
+      "libcups",
+      "curl",
+      "dbus",
+      "expat",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libgcc",
+      "libx11",
+      "libxcb",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxkbcommon",
+      "libxkbfile",
+      "libxrandr",
+      "libglvnd",
+      "mesa",
+      "nspr",
+      "nss",
+      "pango",
+      "systemd-libs",
+      "xdg-utils",
+      "ca-certificates"
+    ],
+    "commandEntries": [
+      {
+        "path": "usr/bin/code",
+        "target": "usr/share/code/bin/code",
+        "sha256": "160a47a7a6a97c94b87eb614bc4f060d8d2252306a19122ee06159fff217c2e3",
+        "arguments": [
+          "--ozone-platform=wayland",
+          "--use-gl=angle",
+          "--use-angle=opengles",
+          "--disable-features=Vulkan"
+        ]
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "name": "libxkbfile",
+      "version": "1.2.0-1",
+      "filename": "libxkbfile-1.2.0-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libxkbfile-1.2.0-1-aarch64.pkg.tar.xz",
+      "sha256": "cb98c65dd555dc3bd7dfbeb2745966da3631be2ac218bcf234f73bdf6ea33deb",
+      "signatureSha256": "d9956ae271f5a2d477e3fc4b998e38228776d89008cedecad389558c59fec552"
+    }
+  ]
+}

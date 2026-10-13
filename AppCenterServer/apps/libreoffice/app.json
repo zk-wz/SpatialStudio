@@ -8,7 +8,7 @@
       "appId": "libreoffice-writer",
       "desktopId": "libreoffice-writer.desktop",
       "packageName": "libreoffice-fresh",
-      "launchProfileId": "libreoffice-writer-wayland-v1",
+      "launchProfileId": "libreoffice-writer-wayland-v2",
       "name": "LibreOffice Writer",
       "categories": [
         "Office",
@@ -22,7 +22,7 @@
       "appId": "libreoffice-calc",
       "desktopId": "libreoffice-calc.desktop",
       "packageName": "libreoffice-fresh",
-      "launchProfileId": "libreoffice-calc-wayland-v1",
+      "launchProfileId": "libreoffice-calc-wayland-v2",
       "name": "LibreOffice Calc",
       "categories": [
         "Office",
@@ -36,7 +36,7 @@
       "appId": "libreoffice-impress",
       "desktopId": "libreoffice-impress.desktop",
       "packageName": "libreoffice-fresh",
-      "launchProfileId": "libreoffice-impress-wayland-v1",
+      "launchProfileId": "libreoffice-impress-wayland-v2",
       "name": "LibreOffice Impress",
       "categories": [
         "Office",
@@ -120,9 +120,26 @@
       "-Rns",
       "--",
       "libreoffice-fresh"
-    ]
+    ],
+    "dataPolicy": {
+      "schemaVersion": 1,
+      "packageVersions": [
+        "26.8.0-2"
+      ],
+      "homePaths": [
+        ".config/libreoffice"
+      ],
+      "processPaths": [
+        "usr/lib/libreoffice/",
+        "usr/bin/libreoffice",
+        "usr/bin/soffice"
+      ],
+      "evidence": [
+        "https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html"
+      ]
+    }
   },
-  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "adaptation": "三个入口共用上游libreoffice启动器，选择GTK3/Wayland，保留上游初始化和重启语义；撤回soffice.bin直启与Glycin沙箱绕过，受限/proc及namespace问题待修复",
   "extraPackages": [
     "libreoffice-fresh-zh-cn",
     "ttf-carlito",
