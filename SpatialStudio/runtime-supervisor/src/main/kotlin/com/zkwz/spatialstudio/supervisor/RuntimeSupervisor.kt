@@ -107,6 +107,12 @@ class RuntimeSupervisor internal constructor(
     // ---- actor-confined mutable state (touched only on `dispatcher`) ------
     private var prootProc: Process? = null
     private var rootfsUse: AutoCloseable? = null
+    private val foregroundUse = SessionForegroundUse(
+        start = {
+            checkNotNull(context.startForegroundService(android.content.Intent(context, RuntimeForegroundService::class.java)))
+        },
+        stop = { context.stopService(android.content.Intent(context, RuntimeForegroundService::class.java)); Unit },
+    )
 
     internal fun tryAcquireProvisionUse(writesPackages: Boolean = false): AutoCloseable? {
         val operation = (if (writesPackages) maintenance.tryPackageProvision() else maintenance.tryUse())
@@ -132,6 +138,7 @@ class RuntimeSupervisor internal constructor(
             maintenance.sessionExited()
             rootfsUse?.close()
             rootfsUse = null
+            foregroundUse.releaseIfExited(observed)
         }
         return observed
     }
@@ -319,6 +326,12 @@ class RuntimeSupervisor internal constructor(
 
         val handshake = StartHandshake()
         helloDeferred = handshake.hello
+        try {
+            foregroundUse.acquire()
+        } catch (e: Exception) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "foreground_service_start_failed:${e.javaClass.simpleName}")
+            return null
+        }
         if (!spawnSession(rootfsDir)) {
             failSessionLocked(ErrorCode.SESSION_START_FAILED, "proot spawn failed")
             return null
