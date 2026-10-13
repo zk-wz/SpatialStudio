@@ -1,0 +1,3 @@
+# SpatialStudio 播放器配方
+
+此配方描述随APK默认提供的Host播放器；版本、展示和Host身份通过客户端builtinApps生成，不进入Linux下载选择、pacman安装/卸载、共享desktop规则包或服务签名合集。视频选择与播放由客户端Host模块承担，配方不提供伪造Exec。

@@ -12,6 +12,64 @@ class CatalogStoreTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @Test fun `host player is installed and launchable offline without a Linux executable`() {
+        val root = tmp.newFolder("host-root")
+        val home = tmp.newFolder("host-home")
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
+            curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.player","desktopId":"spatialstudio-player.desktop","packageName":"spatialstudio-player","backend":"host-media","name":"SpatialStudio 播放器"}]}""" },
+            projectListing = { ProjectListing(emptyList(), "offline", "") })
+        store.refresh()
+        val card = store.store.value.installed.single { it.desktopId == "spatialstudio-player.desktop" }
+        assertEquals(StoreSource.BUILTIN, card.source)
+        assertEquals(StoreCategory.MEDIA, card.storeCategory)
+        assertEquals(StoreAction.OPEN, card.action)
+        assertFalse(card.installable)
+        val entry = checkNotNull(store.resolveInstalledLauncher(card))
+        assertEquals(BackendPolicy.HOST_MEDIA, entry.backend)
+        assertTrue(entry.argv.isEmpty())
+    }
+
+    @Test fun `env launch override cannot keep a removed application installed`() {
+        val root = tmp.newFolder("env-launch-root")
+        val home = tmp.newFolder("env-launch-home")
+        File(root, "usr/bin/env").apply { parentFile.mkdirs(); writeText("env") }
+        val component = StoreComponent(
+            componentId = "example", origin = "test", metadataVersion = "1", type = "desktop-application",
+            names = LocalizedText(mapOf("" to "Example")), summaries = LocalizedText.EMPTY,
+            descriptionHtml = LocalizedText.EMPTY, categories = emptyList(), keywordsByLang = emptyMap(),
+            iconRefs = emptyList(), packageNames = setOf("example"),
+            launchableDesktopIds = setOf("example.desktop"), homepage = null, license = null,
+        )
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
+            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/env","EXAMPLE_OPTION=1","/usr/bin/example"]}]}""" },
+            projectListing = { ProjectListing(listOf(component), null, "test") })
+        store.refresh()
+        assertFalse(store.store.value.discover.single().installed)
+        assertEquals(StoreAction.INSTALL, store.store.value.discover.single().action)
+        assertTrue(store.snapshot.installed.none { it.appId == "example" })
+        assertTrue(store.windowApplications.value.none { it.appId == "example" })
+
+        val desktop = File(root, "usr/share/applications/example.desktop").apply {
+            parentFile.mkdirs()
+            writeText("[Desktop Entry]\nType=Application\nName=Example\nExec=/usr/bin/example\n")
+        }
+        val local = File(root, "var/lib/pacman/local/example-1.0-1").apply { mkdirs() }
+        File(local, "desc").writeText("%NAME%\nexample\n\n%VERSION%\n1.0-1\n")
+        File(local, "files").writeText("%FILES%\nusr/share/applications/example.desktop\n")
+        store.refresh()
+        val card = store.store.value.installed.single { it.appId == "example" }
+        assertEquals(StoreAction.OPEN, card.action)
+        assertEquals("/usr/bin/env", store.resolveInstalledLauncher(card)?.argv?.first())
+
+        assertTrue(desktop.delete())
+        assertTrue(local.deleteRecursively())
+        org.junit.Assert.assertNull(store.resolveInstalledLauncher(card))
+        assertFalse(store.store.value.discover.single().installed)
+        assertEquals(StoreAction.INSTALL, store.store.value.discover.single().action)
+        assertTrue(store.store.value.installed.none { it.appId == "example" })
+        assertTrue(File(root, "usr/bin/env").isFile)
+    }
+
     @Test fun `managed component entries stay hidden offline and user local apps remain discoverable`() {
         val root = tmp.newFolder("entry-policy-root")
         val home = tmp.newFolder("entry-policy-home")

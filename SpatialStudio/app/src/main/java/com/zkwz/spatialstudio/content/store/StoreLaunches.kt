@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 /** A command result is not a window association or proof of single-instance reuse. */
 sealed interface StoreLaunchResult {
     data class Rejected(val reason: Reason) : StoreLaunchResult
+    data class HostWindow(val windowId: com.zkwz.spatialstudio.runtime.api.WindowId) : StoreLaunchResult
     data class Command(val outcome: LaunchOutcome) : StoreLaunchResult
     enum class Reason { ENTRY, SESSION, PROVISION, KEYRING, GPU, MAINTENANCE, BUSY, UNAVAILABLE }
 }
@@ -95,6 +96,7 @@ internal fun StoreLaunchResult.message(): String = when (this) {
         StoreLaunchResult.Reason.GPU -> "无法准备图形环境，请重试"
         StoreLaunchResult.Reason.UNAVAILABLE -> "无法完成启动请求，请检查运行时状态后重试"
     }
+    is StoreLaunchResult.HostWindow -> "播放器窗口已打开"
     is StoreLaunchResult.Command -> when (val result = outcome) {
         is LaunchOutcome.TimedOut -> "启动请求已发送，请在运行中查看窗口"
         is LaunchOutcome.Completed -> if (result.exit.exitCode == 0 && result.exit.signal == null)

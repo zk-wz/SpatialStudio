@@ -48,6 +48,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("media_path")
     parser.add_argument("title", nargs="?", default=None)
+    parser.add_argument("--benchmark-decode", choices=("HARDWARE", "SOFTWARE"), help="Debug libmpv 对照；固定30秒起点，不允许引擎初始化回退")
     parser.add_argument("--serial", default="")
     parser.add_argument("--wait-for-device", type=int, default=None)
     parser.add_argument("--timeout", type=int, default=None)
@@ -92,11 +93,10 @@ def main() -> int:
     known_windows = {event["windowId"] for event in events if event.get("windowId")}
     title = args.title or args.media_path.rsplit("/", 1)[-1]
     adb.wake()
-    adb.start_service(
-        RUNTIME_SERVICE,
-        ACTION,
-        ["--es", "media_path", args.media_path, "--es", "title", title],
-    )
+    extras = ["--es", "media_path", args.media_path, "--es", "title", title]
+    if args.benchmark_decode:
+        extras += ["--es", "benchmark_decode", args.benchmark_decode]
+    adb.start_service(RUNTIME_SERVICE, ACTION, extras)
 
     def latest_state():
         result = None

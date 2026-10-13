@@ -85,7 +85,14 @@ class CatalogStore(
     }
 
     private fun refreshWithAccess(): CatalogSnapshot {
-        val builtin = listOf(builtinTerminal().let { it.copy(name = CatalogTranslations.text(it.desktopId, "name", locale(), it.name)) })
+        val hostRows = clientDocument.optJSONArray("builtinApps") ?: JSONArray()
+        val hostBuiltin = (0 until hostRows.length()).map { index ->
+            val row = hostRows.getJSONObject(index)
+            require(row.getString("desktopId") == "spatialstudio-player.desktop" && row.getString("packageName") == "spatialstudio-player" && row.getString("appId") == "com.zkwz.spatialstudio.player" && row.getString("backend") == "host-media")
+            builtinPlayer().copy(name = row.getString("name"))
+        }
+        require(hostBuiltin.size <= 1)
+        val builtin = (listOf(builtinTerminal()) + hostBuiltin).map { it.copy(name = CatalogTranslations.text(it.desktopId, "name", locale(), it.name)) }
         val project = projectListing?.invoke()
             ?: ProjectListing(emptyList(), "未配置项目应用目录", "")
         val curated = loadCurated()
@@ -207,7 +214,7 @@ class CatalogStore(
     }
 
     private fun desktopExists(entry: AppEntry): Boolean {
-        if (entry.source == AppSource.BUILTIN) return File(rootfsDir(), "usr/bin/foot").isFile
+        if (entry.source == AppSource.BUILTIN) return entry.backend == BackendPolicy.HOST_MEDIA || File(rootfsDir(), "usr/bin/foot").isFile
         val desktopFile = listOf(
             guestCatalogFile(rootfsDir(), "usr/share/applications/${entry.desktopId}"),
             guestCatalogFile(rootfsDir(), "usr/local/share/applications/${entry.desktopId}"),
@@ -422,6 +429,15 @@ class CatalogStore(
     }
 
     companion object {
+        fun builtinPlayer(): AppEntry = AppEntry(
+            appId = "com.zkwz.spatialstudio.player", desktopId = "spatialstudio-player.desktop",
+            source = AppSource.BUILTIN, name = "SpatialStudio 播放器", comment = "本地视频与硬件解码播放",
+            icon = "video-x-generic", argv = emptyList(), workingDir = null, env = emptyMap(), terminal = false,
+            backend = BackendPolicy.HOST_MEDIA, validation = ValidationStatus.UNVERIFIED,
+            multiInstance = true, backgroundAllowed = false, packageName = "spatialstudio-player",
+            categories = listOf("AudioVideo", "Player"), noDisplay = false, hidden = false, tryExec = null,
+        )
+
         fun builtinTerminal(): AppEntry = AppEntry(
             appId = "com.zkwz.spatialstudio.terminal",
             desktopId = "spatialdesktop-terminal.desktop",

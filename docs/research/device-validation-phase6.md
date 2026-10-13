@@ -2048,6 +2048,30 @@ Debug与Release换签会清除app数据、rootfs和Linux home，安装后需重�
 Agent复用了现有终端截图；一次自有profile窗口出图后共享会话报`guest control socket closed`，恢复后一次补测在普通launcher前置阶段报4008 `font_defaults_unavailable`，均未取得修复后的终端像素。该catch同时包含字体、语言及编解码环境，标签不证明具体字体异常；此次GUI结果以用户后续实际复验为准，不将Agent未完成的检查改写为通过。完整矩阵0次，已停止重复开窗，自有诊断脚本、结果和临时profile已清理，未主动终止用户窗口或清除用户数据。
 
 当前设备修复已验证；新的guest-base资产和APK尚未重建部署，后续新安装需按修正后的配方生成。Release不在本轮范围。
+## SpatialStudio播放器4K60软硬解对照与默认内置
+
+2026-10-10：目标设备PICO OS 6.2.0、Android 16/API 36，Debug客户端1.0.17同签名覆盖安装，未清除rootfs、home或应用数据；播放器1.0.0作为APK内置Host应用注册到应用中心“影音”，默认已安装，可离线直接打开，不依赖Linux可执行文件，也不伪造desktop Exec。下载项保持14入口/12合集；“全部”仍只汇总官方可下载入口。新播放器保持unverified，管理员确认和完整审核尚未完成。
+
+素材为Big Buck Bunny/Sunflower原生H.264 High 3840×2160、60/1 fps、634.533333秒，CC BY 3.0；相对路径`videos/bbb-resolution-fps/bbb-source-2160p60.mp4`，155471534字节，SHA256 `c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6`，已单文件上传到Debug Linux home测试集。来源、准备与复现见[素材说明](../../test-cases/videos/bbb-resolution-fps/README.md)。
+
+实验使用现有Host libmpv/OpenGL播放器，硬解设置`hwdec=mediacodec`并禁止静默软件解码回退，软件组设置`hwdec=no`；两组相同`vo=gpu`、`gpu-api=opengl`、`gpu-context=android`和BALANCED呈现配置，从源视频30秒处开始，预热5秒，采样约30秒，各3次，以硬/软、软/硬、硬/软顺序串行执行。保留现有用户窗口，最多一个实验窗口，关闭后间隔5秒；这是Host视频输出探针，不是Guest标准硬解适配器验收。
+
+|样本|硬解GPU输出更新fps|软件解码GPU输出更新fps|
+|---|---:|---:|
+|1|59.9821|7.9981|
+|2|60.0073|7.9998|
+|3|59.9914|7.9937|
+|中位数|59.9914|7.9981|
+
+两组实际`currentVo=gpu`，硬解`hwdecApi=mediacodec`，软件组为`no`，错误和意外回退均为0；系统codec记录观察到`c2.qti.avc.decoder`。六个样本的热状态均为Severe（3），电池温度45.0°C。此环境中GPU输出更新率中位数提高约7.50倍，证明设备原生硬解链路对本素材有明显收益；差异包含解码和帧交付/拷贝路径，不能解释为GPU计算性能提高7.50倍。
+
+指标使用单调时间内TextureView接收GPU输出的`surfaceUpdates`增量，不能等同独立视频帧、完整解码帧数或头显光学帧率。两组decoder/VO报告丢帧均为0，但软件组仅约8次更新/秒，故这些丢帧计数不能用于宣称完整60帧播放。未证明冷机性能、功耗、长时间稳定性、其它编码格式、全部PICO环境共存或头显最终合成。Chromium源码与启动契约未变，结果不证明Chromium或Guest VA-API/V4L2/DRM接口可获得60 fps，也不证明私有CPU帧桥能保持该性能。
+
+最终应用中心正常入口打开媒体库，实际点击选择该视频后播放，日志确认3840×2160、mediacodec与GPU输出，无错误/回退；正常入口约30秒区间为59.9944次更新/秒。暂停帧从实际TextureView抓取，参考帧相关系数0.999975、RGB MAE 0.318，视频画面有效；布局截图不包含TextureView内容，不能把其黑色占位当作真实黑帧。外框与内容角透明检查通过，未替代最终头显目视验收。选定媒体路径保存到Activity实例状态，最终构建通过、同签名覆盖安装并再次由应用中心选片播放，确认mediacodec/GPU和有效输出；实例状态恢复的完整动态矩阵未验。
+
+复现入口`python3 scripts/video_decode_ab.py --seconds 30 --samples 3`；本次原始证据保存在不入库的`tmp/video-decode-ab/run/`，正常入口与实际帧证据在同级目录。程序拒绝错误后端、静默回退、计数重置和采样期间Surface重建。实验窗口已精确关闭，设备临时抓帧已清理，4K素材保留供用户使用。构建复用与现有签名目录匹配的冻结guest-base资产，未部署另项Fontconfig新资产，构建后恢复该项已生成资产供后续任务使用；模块单测、窗口契约、模块边界和目录生成检查通过。Android Release不在本轮范围。
+
+接口语义参考[mpv官方手册](https://mpv.io/manual/stable/)及[Android MediaCodecInfo](https://developer.android.com/reference/android/media/MediaCodecInfo)，官方接口支持说明与上述目标设备运行事实分别判断。
 
 ## Linux标准硬解首轮实施与Guest出帧
 

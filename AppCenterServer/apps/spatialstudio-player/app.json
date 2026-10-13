@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "spatialstudio-player",
+  "packageName": "spatialstudio-player",
+  "builtin": true,
+  "client": [],
+  "launch": [],
+  "management": {
+    "installPackages": [],
+    "removePackages": []
+  },
+  "adaptation": "APK内置Host libmpv/MediaCodec播放器；由类型化Host入口打开本地媒体库，默认安装",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialstudio-player.desktop",
+      "summary": "本地视频与硬件解码播放",
+      "usageInstructions": "",
+      "description": "SpatialStudio 播放器在独立空间窗口播放本地视频，支持硬件解码、播放暂停、进度跳转、音量、速度和音轨选择。随 SpatialStudio 默认提供，从媒体列表选择视频后即可播放。",
+      "descriptionSources": [
+        "https://mpv.io/manual/stable/"
+      ]
+    }
+  ]
+}

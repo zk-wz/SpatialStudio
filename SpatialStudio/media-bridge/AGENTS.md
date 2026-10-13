@@ -32,3 +32,5 @@ Debug 验证 libmpv；Release 在新引擎真机 Gate 前保留 framework，不�
 - 日志不得包含媒体完整路径或内容，只允许稳定 mediaId、文件名、codec/尺寸/帧数。
 - 主机单测覆盖媒体扫描越界、扩展名、稳定 ID 与控制协议常量；真机通过
   `scripts/test-media-player-linux.sh` 验证硬解、音频、控制、Surface 重建和关闭。
+
+Debug诊断使用类型化MediaBenchmarkDecode固定硬解或软解，同一OpenGL输出；硬解禁止软件回退，两种模式禁止初始化换引擎。默认产品选项不受诊断覆盖影响，Surface重建保留模式；计数器未知使用-1，新增VO与decoder丢帧分别报告。

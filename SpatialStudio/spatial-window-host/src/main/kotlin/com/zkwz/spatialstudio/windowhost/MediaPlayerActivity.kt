@@ -28,6 +28,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -38,6 +39,7 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.media.HostMediaController
+import com.zkwz.spatialstudio.media.MediaBenchmarkDecode
 import com.zkwz.spatialstudio.media.HostMediaControllerFactory
 import com.zkwz.spatialstudio.media.MediaBridgeProtocol
 import com.zkwz.spatialstudio.media.MediaCommand
@@ -69,6 +71,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var rootView: FrameLayout? = null
     private var surfaceHost: AspectRatioSurfaceContainer? = null
     private var textureView: TextureView? = null
+    private val libraryButtons = mutableMapOf<String, Button>()
+    private var benchmarkDecode: MediaBenchmarkDecode? = null
     private var decoderSurface: Surface? = null
     private var userSeeking = false
     private var released = false
@@ -95,7 +99,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 lastMetrics = runCatching { local.metrics() }.getOrDefault(lastMetrics)
                 renderSnapshot(lastSnapshot)
                 metricsTick++
-                if (metricsTick % 10 == 0) logMetrics(lastMetrics, "periodic")
+                if (benchmarkDecode != null || metricsTick % 10 == 0) logMetrics(lastMetrics, "periodic")
             }
             if (!released) mainHandler.postDelayed(this, 1_000L)
         }
@@ -109,7 +113,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             return
         }
         val rawWindowId = data.getString(BUNDLE_KEY_WINDOW_ID)
-        val relativePath = data.getString(BUNDLE_KEY_MEDIA_PATH)
+        val restoredPath = savedInstanceState?.getString(BUNDLE_KEY_MEDIA_PATH)
+        val relativePath = restoredPath ?: data.getString(BUNDLE_KEY_MEDIA_PATH)
         if (rawWindowId.isNullOrBlank()) {
             finish()
             return
@@ -117,13 +122,14 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         val id = WindowId(rawWindowId)
         // Retain ownership before validation: rejected sources must also retire their registry row.
         windowId = id
-        if (relativePath.isNullOrBlank()) {
+        val library = restoredPath == null && data.getBoolean(BUNDLE_KEY_MEDIA_LIBRARY, false)
+        if (relativePath.isNullOrBlank() && !library) {
             finish()
             return
         }
         val homeRoot = File(filesDir, "linux/home").canonicalFile
-        val candidate = File(filesDir, relativePath).canonicalFile
-        if (!candidate.toPath().startsWith(homeRoot.toPath()) || !MediaLibrary.isSupportedFile(candidate)) {
+        val candidate = if (library) null else File(filesDir, checkNotNull(relativePath)).canonicalFile
+        if (candidate != null && (!candidate.toPath().startsWith(homeRoot.toPath()) || !MediaLibrary.isSupportedFile(candidate))) {
             StructuredLog.event(
                 LogLevel.ERROR,
                 Component.MEDIA_BRIDGE,
@@ -136,14 +142,15 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             return
         }
 
+        if (BuildConfig.DEBUG) benchmarkDecode = data.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) }
         transparentEdgePx = data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0).coerceAtLeast(0)
         contentCornerRadiusPx = data.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0).coerceAtLeast(0)
         sourceFile = candidate
-        mediaId = MediaLibrary.stableId(relativePath)
+        mediaId = relativePath?.let(MediaLibrary::stableId) ?: "library"
         host().registry.onContainerOpened(id)
         bindWindowLabel(host().registry, id)
         host().registerMediaControl(id, this)
-        setContentView(buildView(data.getString(BUNDLE_KEY_MEDIA_TITLE).orEmpty().ifBlank { candidate.name }))
+        setContentView(if (candidate == null) buildLibraryView() else buildView(data.getString(BUNDLE_KEY_MEDIA_TITLE).orEmpty().ifBlank { candidate.name }))
         resizePicoContainerForContent(
             data.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920),
             data.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080),
@@ -151,6 +158,67 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         )
         mainHandler.post(ticker)
     }
+
+    private fun buildLibraryView(): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 24, 32, 24)
+            setBackgroundColor(android.graphics.Color.BLACK)
+        }
+        val english = resources.configuration.locales[0].language != "zh"
+        val status = TextView(this).apply {
+            text = if (english) "Choose a local video…" else "选择本地视频…"
+            textSize = 22f
+            setTextColor(android.graphics.Color.WHITE)
+        }
+        column.addView(status)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
+        rootView = root
+        val clip = RoundedClipFrameLayout(this, contentCornerRadiusPx.toFloat()).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(ScrollView(this@MediaPlayerActivity).apply { addView(column) })
+        }
+        root.addView(clip, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
+            setMargins(transparentEdgePx, transparentEdgePx, transparentEdgePx, transparentEdgePx)
+        })
+        frameExecutor.execute {
+            val items = runCatching { MediaLibrary(filesDir, File(filesDir, "linux/home")).scan() }
+            mainHandler.post {
+                if (released || sourceFile != null) return@post
+                status.text = if (items.isFailure) {
+                    if (english) "Unable to read the media library" else "无法读取媒体列表"
+                } else if (items.getOrThrow().isEmpty()) {
+                    if (english) "No videos in Linux home" else "Linux 主目录中暂无视频"
+                } else if (english) "Choose a local video" else "选择本地视频"
+                items.getOrDefault(emptyList()).forEach { item ->
+                    column.addView(Button(this).apply {
+                        text = item.displayName
+                        libraryButtons[item.appFilesRelativePath] = this
+                        setOnClickListener {
+                            val source = File(filesDir, item.appFilesRelativePath).canonicalFile
+                            val home = File(filesDir, "linux/home").canonicalFile
+                            if (!source.toPath().startsWith(home.toPath()) || !MediaLibrary.isSupportedFile(source)) return@setOnClickListener
+                            libraryButtons.clear()
+                            sourceFile = source
+                            mediaId = item.mediaId
+                            setContentView(buildView(item.displayName))
+                        }
+                    })
+                }
+            }
+        }
+        return root
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        sourceFile?.let { outState.putString(BUNDLE_KEY_MEDIA_PATH, it.relativeTo(filesDir).invariantSeparatorsPath) }
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun selectLibraryMediaForDebug(relativePath: String): Boolean =
+        BuildConfig.DEBUG && !released && sourceFile == null && libraryButtons[relativePath]?.performClick() == true
 
     override fun execute(command: MediaCommand): MediaPlaybackSnapshot {
         check(Looper.myLooper() == Looper.getMainLooper()) { "media controls require main thread" }
@@ -483,7 +551,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         }
         val source = sourceFile ?: return
         controller = try {
-            HostMediaControllerFactory.create(this, source, surface) { snapshot ->
+            HostMediaControllerFactory.create(this, source, surface, benchmarkDecode) { snapshot ->
                 val previous = lastSnapshot
                 lastSnapshot = snapshot
                 renderSnapshot(snapshot)
@@ -632,6 +700,11 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "protocol" to MediaBridgeProtocol.VERSION.toString(),
                 "mediaId" to mediaId,
                 "reason" to reason,
+                "benchmarkDecode" to benchmarkDecode?.name.orEmpty(),
+                "decoderDrops" to metrics.decoderDrops.toString(),
+                "outputDrops" to metrics.outputDrops.toString(),
+                "currentVo" to metrics.currentVo,
+                "positionMs" to lastSnapshot.positionMs.toString(),
                 "frames" to metrics.framesPlayed.toString(),
                 // Texture updates are not decoder frames or PICO optical presentation.
                 "surfaceUpdates" to surfaceUpdates.toString(),

@@ -191,6 +191,7 @@ class DeviceDebugProvider : ContentProvider() {
                                 body.put("startingAfter", item.desktopId in controller.startingApps.value)
                                 body.put("launchResult",when(outcome) {
                                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Rejected -> "Rejected:${outcome.reason}"
+                                    is com.zkwz.spatialstudio.content.store.StoreLaunchResult.HostWindow -> "HostWindow:${outcome.windowId.raw}"
                                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Command -> "Command:${outcome.outcome.javaClass.simpleName}"
                                 })
                             }

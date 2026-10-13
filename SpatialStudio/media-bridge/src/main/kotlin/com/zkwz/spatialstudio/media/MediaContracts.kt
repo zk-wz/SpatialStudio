@@ -88,7 +88,12 @@ data class MediaPlaybackSnapshot(
     val error: String? = null,
 )
 
+enum class MediaBenchmarkDecode { HARDWARE, SOFTWARE }
+
 data class MediaPlaybackMetrics(
+    val decoderDrops: Long = -1,
+    val outputDrops: Long = -1,
+    val currentVo: String = "",
     val framesPlayed: Int = -1,
     val framesDropped: Int = -1,
     val playingMs: Long = -1,

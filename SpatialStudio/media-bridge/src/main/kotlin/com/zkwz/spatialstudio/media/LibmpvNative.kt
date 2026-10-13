@@ -43,6 +43,7 @@ internal class LibmpvMediaController(
     surface: Surface,
     private val initial: MediaPlaybackSnapshot,
     private val onSnapshot: (MediaPlaybackSnapshot) -> Unit,
+    private val benchmarkDecode: MediaBenchmarkDecode? = null,
 ) : HostMediaController {
     override val backend = MediaBackend.LIBMPV_ANDROID
     override val fallbackReason = ""
@@ -94,6 +95,11 @@ internal class LibmpvMediaController(
             handle = LibmpvNative.nativeCreate()
             if (handle == 0L) throw LibmpvInitializationException("libmpv-create-failed")
             LibmpvOptionPolicy.baseOptions.forEach { (name, value) -> requireOption(name, value) }
+            if (benchmarkDecode != null) {
+                requireOption("hwdec", if (benchmarkDecode == MediaBenchmarkDecode.HARDWARE) "mediacodec" else "no")
+                if (benchmarkDecode == MediaBenchmarkDecode.HARDWARE) requireOption("vd-lavc-software-fallback", "no")
+                requireOption("start", "30")
+            }
             LibmpvOptionPolicy.qualityOptions(qualityPreset).forEach { (name, value) -> requireOption(name, value) }
             requireOption("pause", "yes")
             requireOption("volume", (volume * 100.0).toString())
@@ -201,6 +207,9 @@ internal class LibmpvMediaController(
         val outputDrops = LibmpvNative.nativeGetLong(handle, "frame-drop-count")
         val avSyncSeconds = getDouble("avsync")
         return MediaPlaybackMetrics(
+            decoderDrops = decoderDrops.takeIf { it >= 0 } ?: -1,
+            outputDrops = outputDrops.takeIf { it >= 0 } ?: -1,
+            currentVo = LibmpvNative.nativeGetString(handle, "current-vo").orEmpty(),
             framesDropped = knownDropCount(decoderDrops, outputDrops),
             playingMs = currentPlayingMs(),
             errors = if (error == null) 0 else 1,
@@ -213,7 +222,7 @@ internal class LibmpvMediaController(
             hwdecApi = hwdec,
             playbackRestartObservedMs = firstFrameMs,
             avSyncDeltaMs = if (avSyncSeconds.isFinite()) avSyncSeconds * 1_000.0 else Double.NaN,
-            fallbackReason = if (hwdec == "no") "auto-selected-ffmpeg-software" else "",
+            fallbackReason = if (hwdec == "no" && benchmarkDecode == null) "auto-selected-ffmpeg-software" else "",
         )
     }
 

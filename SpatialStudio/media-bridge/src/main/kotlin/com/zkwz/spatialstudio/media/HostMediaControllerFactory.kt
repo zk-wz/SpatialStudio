@@ -12,8 +12,9 @@ object HostMediaControllerFactory {
         context: Context,
         source: File,
         surface: Surface,
+        benchmarkDecode: MediaBenchmarkDecode? = null,
         onSnapshot: (MediaPlaybackSnapshot) -> Unit,
-    ): HostMediaController = ThreadedMediaController(context.applicationContext, source, surface, onSnapshot)
+    ): HostMediaController = ThreadedMediaController(context.applicationContext, source, surface, benchmarkDecode, onSnapshot)
 }
 
 /** One owner Looper for file I/O, codec calls and teardown; UI reads immutable cached state. */
@@ -21,6 +22,7 @@ private class ThreadedMediaController(
     private val context: Context,
     private val source: File,
     surface: Surface,
+    private val benchmarkDecode: MediaBenchmarkDecode?,
     private val onSnapshot: (MediaPlaybackSnapshot) -> Unit,
 ) : HostMediaController {
     private val caller = Handler(checkNotNull(Looper.myLooper()))
@@ -52,6 +54,7 @@ private class ThreadedMediaController(
     }
 
     init {
+        require(benchmarkDecode == null || BuildConfig.DEBUG) { "benchmark requires Debug" }
         worker.post { create(surface) }
         worker.post(poll)
     }
@@ -59,14 +62,15 @@ private class ThreadedMediaController(
     private fun create(surface: Surface) {
         try {
             engine = try {
-                if (!BuildConfig.ENABLE_HOST_LIBMPV) framework(surface, "libmpv-device-gate-pending")
+                if (benchmarkDecode != null) LibmpvMediaController(context, source, surface, resume, ::publish, benchmarkDecode)
+                else if (!BuildConfig.ENABLE_HOST_LIBMPV) framework(surface, "libmpv-device-gate-pending")
                 else if (selectedBackend == MediaBackend.FRAMEWORK_MEDIAPLAYER) framework(surface, initializationFallback)
                 else LibmpvMediaController(context, source, surface, resume, ::publish)
             } catch (error: LinkageError) {
-                if (selectedBackend != null) throw error
+                if (selectedBackend != null || benchmarkDecode != null) throw error
                 framework(surface, "libmpv-load-${error.javaClass.simpleName}")
             } catch (error: LibmpvInitializationException) {
-                if (selectedBackend != null) throw error
+                if (selectedBackend != null || benchmarkDecode != null) throw error
                 framework(surface, error.reason)
             }
             selectedBackend = engine?.backend

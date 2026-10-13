@@ -282,6 +282,9 @@ class StoreController(
     private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
+        if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_MEDIA) {
+            return withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openMediaLibrary(entry.name)) }
+        }
         val builtin = entry.source == AppSource.BUILTIN
         return prepareAndLaunch(builtin) {
             if (builtin) launcher.launchTerminalResult()

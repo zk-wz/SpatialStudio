@@ -82,3 +82,18 @@ Host/Guest 是不同链路，不可将硬解 Host 成绩当成 Guest Mesa 提升
 不需要本素材时仅删除目标测试目录，不清空整个 Linux home。
 
 素材的像素、解码和播放器体验按对应验证记录判断，本数据集不证明性能 Gate。
+
+## SpatialStudio 播放器 4K60 软硬解对照
+
+固定输入使用上表的 `bbb-source-2160p60.mp4`，原生3840×2160、60/1 fps、H.264 High/yuv420p；不放大、不插帧、不转码，SHA-256为`c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6`。素材已存在时只校验并上传该文件，不重建或清空其它测试集。
+
+```bash
+./scripts/push-test-case-linux.sh device videos/bbb-resolution-fps/bbb-source-2160p60.mp4
+python3 scripts/video_decode_ab.py
+```
+
+对照要求已安装带诊断开关的Debug APK，使用同一Host libmpv0.41.0、OpenGL GPU输出、默认窗口和BALANCED质量，固定影片30秒起点、预热5秒、每模式三个30秒样本；第二组交换顺序。HARDWARE选择MediaCodec并禁止软件回退，SOFTWARE选择FFmpeg软件解码；两种模式都禁止初始化时回退到framework播放器。结果留在项目`tmp/video-decode-ab/`，保存逐秒原始事件、codec名称、热状态、JSON和Markdown汇总；未知解码总数与光学帧数记为null。
+
+主要比较指标是TextureView接收GPU输出的更新次数/单调时间，不能称为独立视频帧、解码总数或头显光学帧。mpv的VO/decoder丢帧计数分别记录，零计数不证明源60帧全部显示。Android宿主链路结果不自动授予Guest标准硬解接口或Chromium可用性。
+
+普通使用从应用中心“影音”打开默认内置的“SpatialStudio 播放器”，在媒体列表选择视频；列表扫描Linux主目录，保留相同空间窗口播放。播放器属于APK Host能力，无需下载Linux包；Linux mpv仍是独立应用。
