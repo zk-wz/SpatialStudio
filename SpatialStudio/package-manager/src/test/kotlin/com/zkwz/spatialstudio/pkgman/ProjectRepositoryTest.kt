@@ -24,15 +24,15 @@ class ProjectRepositoryTest {
     private fun packageRow(name: String, version: String, arch: String = "aarch64")=JSONObject()
         .put("name",name).put("version",version).put("architecture",arch).put("filename","$name-$version-$arch.pkg.tar.xz")
     private val bundleName = "mousepad-${mousepad.version}-test-aarch64.tar.gz"
-    private fun manifest(): JSONObject {
-        val packages = JSONArray().put(packageRow("mousepad", mousepad.version))
+    private fun manifest(profile: CandidateProfile = mousepad): JSONObject {
+        val packages = JSONArray().put(packageRow(profile.packageName, profile.version))
             .put(packageRow(CandidateProfiles.entryPolicyPackage,CandidateProfiles.entryPolicyVersion,"any"))
         val files = JSONArray().put(file("spatial.db")).put(file("spatial.db.sig"))
         for(i in 0 until packages.length()) {
             val name=packages.getJSONObject(i).getString("filename");files.put(file(name)).put(file(name+".sig"))
         }
         for(i in 0 until files.length()) files.getJSONObject(i).remove("url")
-        return JSONObject().put("schemaVersion",1).put("packageName","mousepad").put("version",mousepad.version)
+        return JSONObject().put("schemaVersion",1).put("packageName",profile.packageName).put("version",profile.version)
             .put("runtimeId","arch-arm-20260815-overlay-v1").put("architecture","aarch64")
             .put("rootfsAssetSha256","base").put("overlayAssetSha256","overlay")
             .put("repositorySha256",hash(byteArrayOf(42))).put("repositorySignatureSha256",hash(byteArrayOf(42)))
@@ -134,6 +134,28 @@ class ProjectRepositoryTest {
                 assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version)}
                 assertTrue(server.downloads.isEmpty())
             }
+        }
+    }
+
+    @Test fun fullUpgradeRevalidatesCachedOtherAppWithoutDownloadingOrWeakeningChecks()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val imv=CandidateProfiles.all.single { it.packageName == "imv" }; val name=server.addApplication(imv)
+            val repo=server.repo();val both=plan("mousepad" to mousepad.version,"imv" to imv.version)
+            repo.prepare(dir,mousepad.appId,mousepad.version)
+            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both)}
+            assertEquals(listOf(bundleName),server.downloads)
+            repo.prepare(dir,imv.appId,imv.version)
+            repo.validatePreparedPlan(dir,both)
+            assertEquals(listOf(bundleName,name),server.downloads)
+            val cache=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1/$bundleName")
+            val original=cache.readBytes();cache.writeText("damaged")
+            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both)}
+            cache.writeBytes(original)
+            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,plan("mousepad" to "wrong-version","imv" to imv.version))}
+            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both,cancelled={true})}
+            server.json.put("sequence",2);server.update();assertTrue(repo.refresh())
+            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both)}
+            assertEquals(listOf(bundleName,name),server.downloads)
         }
     }
 
@@ -250,6 +272,14 @@ class ProjectRepositoryTest {
             update();serve(metadata,false);serve(files,true)
         }
         fun update(){current=json.toString().toByteArray();signature=signed(current)}
+        fun addApplication(profile: CandidateProfile): String {
+            val name="${profile.packageName}-${profile.version}-test-aarch64.tar.gz"
+            val bytes=archive(manifest(profile));payloads[name]=bytes
+            json.getJSONArray("apps").put(application(profile))
+            json.getJSONArray("files").put(file(name,bytes).put("packageName",profile.packageName).put("version",profile.version)
+                .put("url","https://127.0.0.1:${files.localPort}/files/$name"))
+            update();return name
+        }
         fun repo()=repository(metadata.localPort,dir)
         private fun serve(server: ServerSocket, storage: Boolean) {
             workers += Thread {
@@ -268,9 +298,11 @@ class ProjectRepositoryTest {
                         !storage && path.contains("/applications/") -> {
                             val pieces=path.substringAfter("/applications/").split('/')
                             val id=java.net.URLDecoder.decode(pieces[0],"UTF-8");val version=java.net.URLDecoder.decode(pieces[1],"UTF-8")
-                            if(id!=mousepad.appId||version!=mousepad.version){response("404 Not Found",byteArrayOf());return@use}
-                            val filename=bundleName
-                            val row=(0 until json.getJSONArray("files").length()).map{json.getJSONArray("files").getJSONObject(it)}.single{it.getString("filename")==filename}
+                            val app=(0 until json.getJSONArray("apps").length()).map{json.getJSONArray("apps").getJSONObject(it)}
+                                .singleOrNull{it.getString("appId")==id && it.getString("version")==version}
+                            if(app==null){response("404 Not Found",byteArrayOf());return@use}
+                            val row=(0 until json.getJSONArray("files").length()).map{json.getJSONArray("files").getJSONObject(it)}
+                                .single{it.getString("packageName")==app.getString("packageName")}
                             val reply=JSONObject(row.toString()).put("schemaVersion",4).put("releaseId","test-1").put("catalogSha256",hash(current)).put("appId",id).put("version",version)
                             installMutation(reply);val b=reply.toString().toByteArray()
                             if(path.endsWith(".sig"))response("200 OK",signed(b)) else {installRequests+=id to version;response("200 OK",b)}

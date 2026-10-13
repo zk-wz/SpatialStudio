@@ -39,6 +39,7 @@ class ProjectRepository(
     private var verified: JSONObject? = null
     private var verifiedSha: String? = null
     private var preparedManifest: JSONObject? = null
+    private var preparedManifestCatalogSha: String? = null
 
     /** Caller owns IO dispatch and the rootfs/runtime lease. Failure never exposes external cards. */
     @Synchronized fun refresh(): Boolean {
@@ -70,9 +71,11 @@ class ProjectRepository(
             val tmp = File(stateFile.path + ".tmp")
             tmp.writeText(JSONObject().put("sequence",parsed.getLong("sequence")).put("sha256",hash).toString())
             check(tmp.renameTo(stateFile))
+            if (verifiedSha != hash) { preparedManifest = null; preparedManifestCatalogSha = null }
             verified = parsed; verifiedSha = hash; error = null; true
         } catch (_: Exception) {
             applications = emptyList(); verified = null; verifiedSha = null
+            preparedManifest = null; preparedManifestCatalogSha = null
             error = "项目应用中心不可用或签名/版本不匹配；已安装应用仍可使用"
             false
         }
@@ -128,6 +131,7 @@ class ProjectRepository(
     @Synchronized fun prepare(root: File, appId: String? = null, version: String? = null,
                               cancelled: () -> Boolean = { false }, progress: (String, Long, Long) -> Unit = { _, _, _ -> }): Boolean {
         preparedManifest = null
+        preparedManifestCatalogSha = null
         if (!refresh()) return false
         val catalog = checkNotNull(verified)
         val application = if (appId == null) {
@@ -151,6 +155,13 @@ class ProjectRepository(
         progress("Downloading", 0, integer(row, "size"))
         download(row, archive, deadline, cancelled) { done, total -> progress("Downloading", done, total) }
         progress("Unpacking", 0, 0)
+        preparedManifest = extractBundle(root, archive, catalog, application, cancelled, deadline)
+        preparedManifestCatalogSha = verifiedSha
+        return true
+    }
+
+    private fun extractBundle(root: File, archive: File, catalog: JSONObject, application: ProjectApplication,
+                              cancelled: () -> Boolean, deadline: Long): JSONObject {
         val staging = File(bundleCache(root), "unpacking")
         if (staging.exists()) check(staging.deleteRecursively())
         val manifest = ApplicationBundle.extract(archive, staging, { bytes -> validateManifest(bytes, catalog, application) }, cancelled, deadline)
@@ -165,20 +176,45 @@ class ProjectRepository(
                 if (target.isFile && target.length() == integer(member, "size") && sha(target) == member.getString("sha256")) continue
                 check(checkedFile(staging, name).renameTo(target))
             }
-            preparedManifest = manifest
         } finally { staging.deleteRecursively() }
-        return true
+        return manifest
     }
 
     /** Before commit, validate local plan members; there is no per-package network fallback. */
     @Synchronized fun validatePreparedPlan(root: File, plan: PkgPlan, cancelled: () -> Boolean = { false }) {
-        val manifest = checkNotNull(preparedManifest)
-        val rows = manifest.getJSONArray("packages")
-        val packages = (0 until rows.length()).associate { rows.getJSONObject(it).let { row -> row.getString("name") to row } }
-        val members = manifest.getJSONArray("files")
-        val files = (0 until members.length()).associate { members.getJSONObject(it).let { row -> row.getString("filename") to row } }
+        val catalog = checkNotNull(verified)
+        check(preparedManifestCatalogSha != null && preparedManifestCatalogSha == verifiedSha)
+        val packages = HashMap<String, JSONObject>()
+        val files = HashMap<String, JSONObject>()
+        fun merge(manifest: JSONObject) {
+            for (field in listOf("packages", "files")) {
+                val rows = manifest.getJSONArray(field)
+                val target = if (field == "packages") packages else files
+                val keys = if (field == "packages") listOf("name", "version", "architecture", "filename")
+                    else listOf("filename", "size", "sha256")
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i); val name = row.getString(keys.first())
+                    target[name]?.let { old -> require(keys.all { old.get(it) == row.get(it) }) }
+                    target[name] = row
+                }
+            }
+        }
+        merge(checkNotNull(preparedManifest))
+        val deadline = System.nanoTime() + 20L * 60 * 1_000_000_000
         val dir = repositoryDir(root)
         for (item in (plan.adds + plan.upgrades).distinctBy { it.name }) {
+            if (item.name !in packages) {
+                // A full sysupgrade can include another installed app. Only reuse its
+                // locally cached bundle bound to this signed catalog; no network fallback.
+                val application = checkNotNull(applications.firstOrNull {
+                    it.packageName == item.name && it.version == item.version
+                }) { "plan package missing from application bundles" }
+                val row = bundleRow(catalog, application.packageName)
+                val archive = checkedFile(bundleCache(root), row.getString("filename"))
+                check(!cancelled() && System.nanoTime() < deadline)
+                require(archive.isFile && archive.length() == integer(row, "size") && sha(archive) == row.getString("sha256"))
+                merge(extractBundle(root, archive, catalog, application, cancelled, deadline))
+            }
             val row = checkNotNull(packages[item.name]) { "plan package missing from application bundle" }
             require(item.version == row.getString("version"))
             for (name in listOf(row.getString("filename"), row.getString("filename") + ".sig")) {

@@ -240,6 +240,9 @@ class CatalogStore(
             File(homeDir(), ".local/share/applications/${entry.desktopId}"),
         ).any { it?.isFile == true }
         if (desktopFile) return true
+        // APK launch overrides may begin with env or a pre-staged wrapper.
+        // Those executables do not prove that the application's desktop is installed.
+        if (entry.source == AppSource.CURATED) return false
         fun guestBinary(path: String): File? {
             // Host-staged /usr/local/bin wrappers exist before the package is
             // installed; they must not mark curated cards as installed.

@@ -8,6 +8,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import org.json.JSONObject
 
 class CatalogStoreProjectListingTest {
     @get:Rule
@@ -164,6 +165,16 @@ class CatalogStoreProjectListingTest {
         fun store() = CatalogStore(
             rootfsDir = { root },
             homeDir = { home },
+            curatedJson = {
+                // Exercise review-state merging independently of the selected product release.
+                val document = JSONObject(javaClass.classLoader.getResourceAsStream("curated-catalog.json")!!.bufferedReader().use { it.readText() })
+                val entries = document.getJSONArray("apps")
+                for (i in 0 until entries.length()) {
+                    val entry = entries.getJSONObject(i)
+                    entry.put("validation", if (entry.getString("appId") in setOf("org.xfce.mousepad", "thunar", "gimp", "mpv")) "verified" else "unverified")
+                }
+                document.toString()
+            },
             userConfigFile = { File(tmp.root, "user-project.json") },
             projectListing = {
                 val components = AppStreamParser.parseDirectory(File(root, "usr/share/swcatalog/xml")).components

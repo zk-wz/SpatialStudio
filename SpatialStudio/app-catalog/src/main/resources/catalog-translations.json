@@ -33,8 +33,7 @@
     "imv.desktop": {
       "name": "imv",
       "summary": "Lightweight image viewer",
-      "description": "imv displays common image formats including PNG, JPEG and WebP. Browse individual images or folders using keyboard shortcuts or timed slideshows.",
-      "usageInstructions": "Select an image in Thunar and choose imv with “Open With”, or run imv with the image path in a terminal."
+      "description": "imv displays common image formats including PNG, JPEG and WebP. Browse individual images or folders using keyboard shortcuts or timed slideshows."
     },
     "libreoffice-writer.desktop": {
       "name": "LibreOffice Writer",
@@ -75,6 +74,11 @@
       "name": "Remmina",
       "summary": "RDP / VNC remote desktop client",
       "description": "Connect to remote computers using RDP or VNC. Choose RDP for Windows Remote Desktop; VNC requires a VNC server on the remote computer."
+    },
+    "spatialstudio-player.desktop": {
+      "name": "SpatialStudio Player",
+      "summary": "Local video and hardware decoding",
+      "description": "Play local videos in a spatial window with hardware decoding, playback controls, seeking, volume, speed and audio track selection. Included with SpatialStudio by default."
     }
   }
 }

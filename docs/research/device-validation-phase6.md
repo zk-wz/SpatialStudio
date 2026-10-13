@@ -1991,16 +1991,9 @@ python3 scripts/appcenter_device_gate.py --mode audit --selection AppCenterServe
 bash scripts/smoke-device-linux.sh
 ```
 
-Release未安装：用户使用正式keystore配置后依次执行下列命令：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source scripts/lib/linux-common.sh
-source tools/activate-host.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
-bash scripts/install-linux.sh --configuration Release --allow-data-reset
-bash scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 Debug与Release换签需卸载重装，会清除应用数据/rootfs/home并重新准备环境；Release smoke只检查非DEBUGGABLE及无probe等静态边界，不覆盖佩戴头显查看全部/其他应用、中英文分类布局、搜索、详情返回与打开操作。
 

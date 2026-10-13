@@ -17,8 +17,8 @@
 - Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 - 可启动项的 `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
 - Chromium/Electron：GUI 启动经 `ChromiumLaunch` 注入 `--ozone-platform=wayland`、
-  `--no-sandbox`、`--use-gl=angle`、`--use-angle=opengles`、`--disable-features=Vulkan`；
-  Chromium Wayland 使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认
+  `--use-gl=angle`、`--use-angle=gles`、`--disable-features=Vulkan`；
+  共享显示适配不注入沙箱关闭选项，不忽略GPU黑名单；配方及用户显式参数保持。Chromium Wayland 使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认
   `--in-process-gpu` / `--disable-dev-shm-usage`（前者扩大崩溃域，后者绕过现有 shm）。
   按 argv0 白名单或同目录 `chrome-sandbox` / `chrome_crashpad_handler` 识别；若
   distro launcher 已有 SpatialStudio-managed `/etc/*-flags.conf`，该文件是唯一
@@ -42,6 +42,7 @@
   只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。
 
 - 可安装范围仅由注入的 ProjectListing 决定；缺目录、离线或签名失败不读取外部元数据作为安装列表，仍扫描已安装 desktop。包所有权来自实际 pacman local files/desc。APK 兼容 manifest 提供启动策略及管理员确认的版本验证状态；未审核版本保持 UNVERIFIED，服务器不能授予验证状态。
+- APK精选入口必须有实际desktop才列为已安装；execOverride中的env或预置wrapper不能作为应用存在证据，卸载后须恢复安装动作并拒绝旧卡片启动。
 
 - LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装；验证状态逐入口读取客户端清单，卸载影响以同一 libreoffice-fresh 包完整计划为准。
 
@@ -61,3 +62,7 @@
 - 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 
 - 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json按稳定desktopId和语言保存展示文案；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。
+
+- applicationDataPolicies来自APK生成配置，能力必须同时匹配实际安装状态、DOWNLOAD归属、精确desktopId、唯一包身份和已核实包版本；名称、远端目录及审核状态不能推导清理范围，目录离线不丢固定身份。
+
+APK内置Host播放器通过客户端builtinApps显式注册为HOST_MEDIA，默认已安装并归影音，离线仍保留。Host入口没有Linux Exec/desktop文件，不交给Guest launcher；目录解析只承载身份与分类，打开由app层类型化路由。
