@@ -142,6 +142,33 @@ python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
 
 最终证据为tmp/gimp-parent-regression/final-result.json、build-result.json、installed-apk.json、default-adoption.json、final-dialog.png、final-cancel.png及20261009-122813-134019-collect。原故障在上述固定版本及默认配置下通过，I06标已解决，不补记整个应用审核或无关Gate通过。用户以后显式改回其它窗口策略时其个人配置仍优先；共享迟到关系支持保持。PixelCopy只证明实际Android Surface，不能证明PICO最终光学合成。
 
+## Chromium 网页视频全屏立即退出
+
+2026-10-07，PICO Swan、Android 16/API 36、PICO OS 6.2.0；Debug客户端1.0.6，Chromium 153.0.8010.36-1，Smithay 0.7（仓库锁定a166cf4c及已有补丁）。用户报告哔哩哔哩视频点击全屏立即回到普通网页。停止线为确认协议原因、修复同一空间平面的全屏状态、验证实际网页及共享窗口回归，不扩张GPU、硬解或PICO Full Space能力。
+
+官方依据为[Smithay XdgShellHandler](https://smithay.github.io/smithay/smithay/wayland/shell/xdg/trait.XdgShellHandler.html)及[上游实现](https://smithay.github.io/smithay/src/smithay/wayland/shell/xdg/mod.rs.html)。本地锁定版本的`XdgShellState::new`默认声明Fullscreen能力，而`fullscreen_request`默认仅调用`send_configure`、不设置Fullscreen，`unfullscreen_request`为空。本项目此前没有覆盖这两个回调，普通窗口状态回执与客户端全屏请求冲突；这是共享合成器的功能缺口，不能按网站或浏览器特判修复。
+
+通用处理现明确设置/清除Fullscreen并立即发送、flush configure；尺寸使用窗口现有逻辑内容区域，保留用户空间平面大小。resize、可见性及Surface重建沿用同一Smithay状态；进入/退出不创建新PRoot、合成器或PICO容器。`window_fullscreen_configure`只证明服务端回复，网页DOM与实际Surface像素另验。
+
+|检查|当前证据|
+|---|---|
+|构建与主机|Debug构建、370项现有JVM测试结果及模块边界通过；100项Rust主机workspace测试与fmt通过，含63项window-model。没有把Android compositor的主机排除项写为单测通过|
+|真实网页按钮|独立临时Chromium profile打开哔哩哔哩视频，按实际Surface截图确认全屏按钮位置，再经精确windowId注入点击；网页`document.fullscreenElement`进入全屏，后续独立复验连续16秒为真且播放时间推进|
+|进入/退出|同一真实网页两轮进入/退出及第三次进入，DOM状态均匹配；不只观察服务端日志|
+|缩放与重建|全屏中将内容Surface调至1400×900，重建Activity/Surface后仍为全屏；后续三次间隔采样共约36秒，视频时间18.8→30.8→42.8秒且未暂停|
+|真实像素|重建后PixelCopy为1400×900，视频占当前窗口内容区域、地址栏/标签栏/网页侧栏隐藏；Chromium既有不支持启动标记提示条仍可见。PixelCopy不证明最终头显合成或空间位置|
+|协议回归|`guest-window-probe fullscreen`每次重复两次相同请求；最终Debug完整矩阵64/64通过，184.5秒；含客户端实际接收/ack、重复请求、两轮进入/退出、Surface前后像素及尺寸严格一致、Turnip/Zink L1、parent/popup/subsurface和关闭两轮循环|
+
+全屏回归另发现透明边缘的重复呈现问题：1920×1080静态四象限探针重复两轮配置时，前后Surface尺寸和全部RGB通道一致，只有圆角16px范围内7个像素的alpha变化1～3；原生全帧hash和PNG签名因此变化。最终FBO→EGL Surface的blit此前没有透明clear，alpha混合沿用旧swapchain内容；修复为每次最终blit也全窗透明clear。依据[EGL 1.5 §3.10.1](https://registry.khronos.org/EGL/specs/eglspec.1.5.pdf)，未声明保留的swap后缓冲不能依赖旧内容；前后实际像素检查保留严格签名，不增加容差，也不修改原有方向/GPU断言。该边缘问题与缺失Fullscreen回执是两处独立缺陷，补齐最终blit透明clear后，PixelCopy前后差异为0像素，完整64项回归通过；最终回归结果见上表。
+
+本轮Debug同签名覆盖安装，无卸载、数据清除或rootfs重装。临时profile仅用于诊断，已关闭独立浏览器进程并删除profile；临时ADB forward已移除，调试端口随该进程关闭。截图、DOM状态样本及日志只留在忽略的`tmp/chromium-fullscreen/`和`tmp/spatial-device-debug/`，不提交页面正文或设备枚举。
+
+未证明：头显实体鼠标/手柄多次点击、持续长时间播放与最终PICO合成、其他网站/应用的全屏、Chromium GPU/硬解及Release。本轮不改Chromium已记录的L0/GPU/沙箱限制。
+
+
+
+Release smoke仅检查targetSdk、arm64、非DEBUGGABLE与无probe receiver等静态边界；用户仍须佩戴头显点击视频全屏，观察保持播放、退出、缩放及窗口重建。该Release流程本轮未运行。
+
 ## Firefox 缺包却显示已安装
 
 2026-10-07，PICO Swan、Android 16/API 36、PICO OS 6.2.0；Debug客户端1.0.6，供给Firefox 157.0-1。用户报告应用中心Firefox打不开且卸载报错。本轮停止线为核实实际安装状态、修复目录判断、恢复Firefox并完成一次卸载/重装和一次实际打开；完整窗口/GPU矩阵执行零次，最多同时一个Firefox窗口。
@@ -2373,62 +2400,6 @@ CDP Media报告kVideoDecoderName=FFmpegVideoDecoder、kIsPlatformVideoDecoder=fa
 
 原始installed.json、package-comparison.json、runtime-result.json、linkage.json及openh264-linkage.json保存在不入库tmp/chromium-standard-goal；浏览器正常退出、临时profile/HTML/设备脚本精确清理，最终Linux窗口清单为空。没有新产品代码或默认环境变更。P6-019与P6.3-010仍未完成；下一步须先解决合法GPU帧消费前置条件，继续补V4L2控制项或更换系统FFmpeg不能代替该证据。
 
-## Chromium 启动配置与 GPU 实现
-
-当前有效供给为Chromium特供版`153.0.8010.36-2`，默认r9，应用中心入口`chromium-spatial-codec-r9-v1`使用标准`/usr/bin/chromium --no-sandbox`包装器，保持原`chromium-host-codec-r2`登录profile；Debug1.0.18已通过签名事务更新。原官方`153.0.8010.36-1`仅作为软件解码基线，不再是当前商城版本。设备缺少普通UID可用的user/PID namespace，浏览器内部沙箱关闭；Android UID/SELinux隔离仍有效。硬解完成范围及标准包摘要见[商城交付](#chromium特供版商城供给与硬解完成)。
-
-受管启动参数为原生 Wayland、`--use-gl=angle`、`--use-angle=gles` 和 `--disable-features=Vulkan`。这些参数只选择浏览器的显示后端，不伪造 GPU 能力。Guest 的 Turnip/Zink L1 共享窗口路径已经可用，但浏览器多进程 Wayland 窗口 GPU 仍需要真实 GBM/DRM 设备和 GPU 侧 Wayland 连接；目标设备的 DRM render node 打开被拒，Mesa 设备枚举也没有可用 GBM 设备。因此浏览器 GPU 进程初始化失败，窗口使用软件呈现。共享窗口 GPU、浏览器窗口 GPU 和视频解码是三个独立能力，不能由其中一个能力推导另外两个。
-
-Chromium 153 的上游实现可参见 [Wayland 平台初始化](https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/ui/ozone/platform/wayland/ozone_platform_wayland.cc)、[Wayland SurfaceFactory](https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/ui/ozone/platform/wayland/gpu/wayland_surface_factory.cc) 与 [VA-API 封装](https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/media/gpu/vaapi/vaapi_wrapper.cc)。这条证据说明缺少的是标准设备和权限契约，单独修改 EGL 参数或 Chromium 启动开关不能补齐它。
-
-### Chromium 视频硬解接入条件
-
-目标设备 Host 侧的 Android MediaCodec 可以输出硬件 H.264，但原版 Chromium 在 Linux 上寻找的是 VA-API、V4L2 或 DRM/GBM 媒体路径。Guest 没有可用的 `/dev/video*`、DRM render node 和 VA display；PRoot 的 Guest UID 也不能把 Android MediaCodec API 直接变成 glibc 进程可见的 Linux 驱动。当前共享 Host MediaCodec 桥是私有 Unix socket、CPU I420 复制协议，只被已明确接入的消费者使用，不能通过 `--enable-accelerated-video-decode`、libva 配置或普通环境变量让官方 Chromium 使用。
-
-一次性 Debug 真机验证使用设备本地公开 H.264 High 1920×1080、60 fps 文件 `bbb-1080p60-60s.mp4`，通过应用中心正常入口在官方 Chromium 内打开；没有使用哔哩哔哩作为这次编解码测试。Surface 为 1141×1273，视频无错误，Chromium Media 事件报告 `FFmpegVideoDecoder`，`kIsPlatformVideoDecoder=false`。30 秒墙钟区间内解码计数为 874 帧，约 29.1 fps，丢帧 102；`requestVideoFrameCallback` 回调计数为 151，视频时间推进约 14.62 秒。源文件预期为 60 fps，因此软件路径未达到源帧率；回调数与解码计数属于不同统计边界，不能相加作为总帧数。该结果同时显示软件呈现/排队存在额外压力，但不能把所有丢帧单独归因于驱动。
-
-本地证据保存在忽略目录 `tmp/stock-chromium-local-test.json`；测试窗口、临时 profile、flags 和媒体副本均已清理。没有为了这次判断重复开设视频窗口，也没有再用网站码流推断设备硬解能力；网站编码会随内容协商变化，不能作为固定性能基准。
-
-|层级|当前结论|处理范围|
-|---|---|---|
-|宿主与权限|受限|Android MediaCodec 可用，但普通 Guest UID 没有 Linux VA-API/V4L2/DRM 设备合同；不伪造权限或设备节点|
-|PRoot|保持现状|不把 fake UID 或系统调用翻译当成硬解驱动，不吞掉真实拒绝|
-|Linux 公共环境|保持现状|Turnip/Zink 只负责图形，不承担视频解码队列；Mesa/ANGLE 参数不能替代媒体接口|
-|共享平台|可评估的平台任务|若要跨应用复用，应建设 Host-backed 的标准 VA-API/V4L2/DRM 适配器，定义缓冲、同步、重置、错误和权限语义后再验证真实出帧|
-|应用自身|原版可用但硬解受限|官方 Chromium 保持原包和 FFmpeg 软件回退；不在应用配方中加入专用解码源码|
-
-标准Host-backed适配器只有与消费者已编译的后端、设备发现和帧内存合同一致时才能复用；2026-10-10核对固定ALARM Chromium 153.0.8010.36-1配方，其关闭VA-API并启用V4L2，因此通用libva后端不能直接服务该官方包。此为官方构建资料结论，运行时后端可达性尚未新增真机验证，来源与分步决策见[标准硬解规划](linux-standard-video-decode-plan.md)。较轻量的 GStreamer/FFmpeg 插件只能覆盖明确支持插件选择的应用，Chromium 的媒体实现是嵌入式的，仍需标准接口被其探测并正确消费。已立项P6-019并完成接口规划，下一步先核对固定包设备/输出合同，再做单一Host-backed出帧探针；取得标准语义、合法GPU内存与真实60fps证据后再决定接入，不修改Mesa或编译Chromium来绕过前置条件。
-
-Android MediaCodec 的稳定接口范围见 [Android NDK stable APIs](https://developer.android.com/ndk/guides/stable_apis)；Linux VA-API 后端契约见 [libva `va_backend.h`](https://github.com/intel/libva/blob/master/va/va_backend.h)，GStreamer 插件能力声明见 [GStreamer element checklist](https://gstreamer.freedesktop.org/documentation/application-development/appendix/checklist-element.html)。这些资料支持“标准共享适配器可复用”的方向，但不证明当前设备已经具备该适配器。
-
-Android Release 不在本轮范围。
-
-
-## SpatialStudio播放器4K60软硬解对照与默认内置
-
-2026-10-10：目标设备PICO OS 6.2.0、Android 16/API 36，Debug客户端1.0.17同签名覆盖安装，未清除rootfs、home或应用数据；播放器1.0.0作为APK内置Host应用注册到应用中心“影音”，默认已安装，可离线直接打开，不依赖Linux可执行文件，也不伪造desktop Exec。下载项保持14入口/12合集；“全部”仍只汇总官方可下载入口。新播放器保持unverified，管理员确认和完整审核尚未完成。
-
-素材为Big Buck Bunny/Sunflower原生H.264 High 3840×2160、60/1 fps、634.533333秒，CC BY 3.0；相对路径`videos/bbb-resolution-fps/bbb-source-2160p60.mp4`，155471534字节，SHA256 `c2a51c74d405fd9e2dfbdbf1796156b520312b258a40190e1ed37e51a617cad6`，已单文件上传到Debug Linux home测试集。来源、准备与复现见[素材说明](../../test-cases/videos/bbb-resolution-fps/README.md)。
-
-实验使用现有Host libmpv/OpenGL播放器，硬解设置`hwdec=mediacodec`并禁止静默软件解码回退，软件组设置`hwdec=no`；两组相同`vo=gpu`、`gpu-api=opengl`、`gpu-context=android`和BALANCED呈现配置，从源视频30秒处开始，预热5秒，采样约30秒，各3次，以硬/软、软/硬、硬/软顺序串行执行。保留现有用户窗口，最多一个实验窗口，关闭后间隔5秒；这是Host视频输出探针，不是Guest标准硬解适配器验收。
-
-|样本|硬解GPU输出更新fps|软件解码GPU输出更新fps|
-|---|---:|---:|
-|1|59.9821|7.9981|
-|2|60.0073|7.9998|
-|3|59.9914|7.9937|
-|中位数|59.9914|7.9981|
-
-两组实际`currentVo=gpu`，硬解`hwdecApi=mediacodec`，软件组为`no`，错误和意外回退均为0；系统codec记录观察到`c2.qti.avc.decoder`。六个样本的热状态均为Severe（3），电池温度45.0°C。此环境中GPU输出更新率中位数提高约7.50倍，证明设备原生硬解链路对本素材有明显收益；差异包含解码和帧交付/拷贝路径，不能解释为GPU计算性能提高7.50倍。
-
-指标使用单调时间内TextureView接收GPU输出的`surfaceUpdates`增量，不能等同独立视频帧、完整解码帧数或头显光学帧率。两组decoder/VO报告丢帧均为0，但软件组仅约8次更新/秒，故这些丢帧计数不能用于宣称完整60帧播放。未证明冷机性能、功耗、长时间稳定性、其它编码格式、全部PICO环境共存或头显最终合成。Chromium源码与启动契约未变，结果不证明Chromium或Guest VA-API/V4L2/DRM接口可获得60 fps，也不证明私有CPU帧桥能保持该性能。
-
-最终应用中心正常入口打开媒体库，实际点击选择该视频后播放，日志确认3840×2160、mediacodec与GPU输出，无错误/回退；正常入口约30秒区间为59.9944次更新/秒。暂停帧从实际TextureView抓取，参考帧相关系数0.999975、RGB MAE 0.318，视频画面有效；布局截图不包含TextureView内容，不能把其黑色占位当作真实黑帧。外框与内容角透明检查通过，未替代最终头显目视验收。选定媒体路径保存到Activity实例状态，最终构建通过、同签名覆盖安装并再次由应用中心选片播放，确认mediacodec/GPU和有效输出；实例状态恢复的完整动态矩阵未验。
-
-复现入口`python3 scripts/video_decode_ab.py --seconds 30 --samples 3`；本次原始证据保存在不入库的`tmp/video-decode-ab/run/`，正常入口与实际帧证据在同级目录。程序拒绝错误后端、静默回退、计数重置和采样期间Surface重建。实验窗口已精确关闭，设备临时抓帧已清理，4K素材保留供用户使用。构建复用与现有签名目录匹配的冻结guest-base资产，未部署另项Fontconfig新资产，构建后恢复该项已生成资产供后续任务使用；模块单测、窗口契约、模块边界和目录生成检查通过。Android Release不在本轮范围。
-
-接口语义参考[mpv官方手册](https://mpv.io/manual/stable/)及[Android MediaCodecInfo](https://developer.android.com/reference/android/media/MediaCodecInfo)，官方接口支持说明与上述目标设备运行事实分别判断。
-
 
 ## Chromium Host硬解源码候选
 
@@ -2638,6 +2609,7 @@ Chromium软硬解都使用r9同一ELF、Wayland/ANGLE配置及SPATIAL_VIDEO_SOFT
 清理了独立chromium-host-codec.desktop及旧r2/r8/r9私有运行树，保留.config/chromium-host-codec-r2登录资料与标准包；测试HTML和自有窗口已删除。先前未控制可见性的4K对照记录已判无效并删除，不提交临时探针、原始测试产物、APK或本机参数。
 
 完成的是修改后Chromium的Host硬解消费及商城交付；共享桥不是通用Linux驱动，用户态V4L2局部能力独立维护，VA-API/跨进程设备/编码未完成。浏览器仍软件Viz与L0 wl_shm，CPU YUV复制不是零拷贝；持续60fps、完整媒体矩阵、GPU、长稳及头显最终合成仍开放，Android Release不在本轮范围。
+
 ## Chromium小红书视频卡顿待定位
 
 2026-10-12 r12（153.0.8010.36-4）全量编译、导出及标准包签名完成，完整商城供给和正常入口已验证。独立候选已在Debug真机复用原登录资料复测；恢复时现存会话为一个小红书标签页，不清数据、不修改设备权限。P6.3-010-I08保持待定位，短时指标与正常入口通过不替代头显体验、长稳及所有网页验收。

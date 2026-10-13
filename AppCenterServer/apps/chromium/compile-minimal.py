@@ -4,7 +4,8 @@ import argparse,hashlib,json,os,shutil,subprocess,sys,zipfile,urllib.request
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('version');p.add_argument('--jobs',type=int,default=24);a=p.parse_args();app=Path(__file__).resolve().parent;work=app/'workspace'/a.version;lock=json.loads((app/'versions'/f'{a.version}.json').read_text());source=work/'source'
 def sha(p):return hashlib.file_digest(p.open('rb'),'sha256').hexdigest()
-for row in (r for r in lock['patches'] if not r['file'].startswith('patches/0003-')):subprocess.run([sys.executable,str(app/'check-source.py'),str(source),'--patch',str(app/row['file'])],check=True)
+for row in lock['patches']:
+ subprocess.run([sys.executable,str(app/'check-source.py'),str(source),'--patch',str(app/row['file'])],check=True)
 for name,value in lock['build']['inputs'].items():
  if sha(app/name)!=value:raise SystemExit('构建输入漂移：'+name)
 # 官方发行源码已包含git依赖，补齐其DEPS指定的CIPD工具即可。
@@ -27,7 +28,7 @@ link=work/'src'
 if not link.exists():link.symlink_to('source',target_is_directory=True)
 subprocess.run([sys.executable,str(tools/'gclient.py'),'sync','--ignore-dep-type=git','--nohooks','--noprehooks','-j','6'],cwd=work,env=env,check=True)
 subprocess.run([sys.executable,str(tools/'gclient.py'),'runhooks'],cwd=work,env=env,check=True)
-out=source/'out/SpatialStudioArm64';out.mkdir(parents=True,exist_ok=True);shutil.copyfile(app/'args.gn',out/'args.gn')
+out=source/'out/SpatialStudioArm64Consumer';out.mkdir(parents=True,exist_ok=True);shutil.copyfile(app/'args-r12.gn',out/'args.gn')
 subprocess.run([str(source/'buildtools/linux64/gn'),'gen',str(out)],cwd=source,env=env,check=True)
 subprocess.run([str(source/'third_party/ninja/ninja'),'-C',str(out),'-j',str(a.jobs),'chrome'],cwd=source,env=env,check=True)
-subprocess.run([sys.executable,str(app/'import-runtime.py'),a.version,'--build-output',str(out),'--stage-only'],check=True)
+subprocess.run([sys.executable,str(app/'import-runtime-minimal.py'),a.version,'--build-output',str(out),'--stage-only'],check=True)

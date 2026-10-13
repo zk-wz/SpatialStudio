@@ -23,3 +23,7 @@ use_vaapi = false
 use_v4l2_codec = true
 treat_warnings_as_errors = false
 use_siso = false
+
+# User-facing Chromium configuration; runtime CHECKs and hardening remain.
+dcheck_always_on = false
+enable_expensive_dchecks = false

@@ -222,7 +222,7 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("granted", state.granted).put("feedback", state.message ?: ""))
                 }
             }
-            "app_center_refresh", "app_center_icon_audit", "app_center_install", "app_center_remove", "app_center_state", "app_center_open", "app_center_open_twice" -> {
+            "app_center_refresh", "app_center_icon_audit", "app_center_install", "app_center_update", "app_center_remove", "app_center_state", "app_center_open", "app_center_open_twice" -> {
                 val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId } ||
@@ -233,9 +233,18 @@ class DeviceDebugProvider : ContentProvider() {
                         val controller = graph.storeController
                         when (method) {
                             "app_center_refresh", "app_center_icon_audit" -> controller.refreshCatalogNow()
-                            "app_center_install" -> {
+                            "app_center_install", "app_center_update" -> {
                                 val item = graph.catalog.store.value.discover.single { it.appId == appId }
-                                controller.requestInstall(item)
+                                if (method == "app_center_update") {
+                                    require(graph.catalog.store.value.installed.any { it.desktopId == item.desktopId })
+                                    // Explicit Debug maintenance: use the same signed per-app plan/commit
+                                    // pipeline for an installed package. libalpm also upgrades installed
+                                    // dependencies; every added/upgraded member still requires its signed bundle.
+                                    controller.requestInstall(item.copy(action = com.zkwz.spatialstudio.catalog.StoreAction.INSTALL))
+                                } else {
+                                    require(item.action == com.zkwz.spatialstudio.catalog.StoreAction.INSTALL) { "Application is already installed; use app_center_update" }
+                                    controller.requestInstall(item)
+                                }
                                 withTimeout(1_200_000) { controller.tx.first { it.phase in setOf("Completed", "Failed", "RecoveryRequired", "Cancelled") } }
                             }
                             "app_center_remove" -> {

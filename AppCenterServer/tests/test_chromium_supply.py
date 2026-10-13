@@ -9,21 +9,21 @@ sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
 from recipes import client_documents, recipe
 
 class ChromiumSupplyTest(unittest.TestCase):
-    def test_single_verified_entry_and_r9_source_inputs(self):
-        registry, _ = client_documents(ROOT / 'AppCenterServer/apps/client-versions/chromium-codec-r9.json')
+    def test_single_minimal_entry_and_locked_source_inputs(self):
+        registry, _ = client_documents(ROOT / 'AppCenterServer/apps/client-versions/chromium-codec-minimal.json')
         self.assertEqual(1, len(registry['apps']))
         browser = registry['apps'][0]
-        self.assertEqual('153.0.8010.36-2', browser['version'])
+        self.assertEqual('153.0.8010.36-5', browser['version'])
         self.assertEqual('chromium-spatial-codec-r9-v1', browser['launchProfileId'])
         self.assertEqual('Chromium特供版', browser['name'])
-        directory, app, lock = recipe('chromium', '153.0.8010.36-2')
+        directory, app, lock = recipe('chromium', '153.0.8010.36-5')
         self.assertEqual('source', lock['mode'])
-        self.assertEqual(4, len(lock['patches']))
+        self.assertEqual(2, len(lock['patches']))
         self.assertFalse(any('0005' in p['file'] for p in lock['patches']))
         for name, expected in lock['build']['inputs'].items():
             self.assertEqual(expected, hashlib.sha256((directory / name).read_bytes()).hexdigest(), name)
-        launcher = (directory / 'chromium-launcher').read_text()
-        self.assertIn('SPATIAL_VIDEO_SOFTWARE_PRESCALE=1', launcher)
+        launcher = (directory / 'chromium-launcher-minimal').read_text()
+        self.assertNotIn('SPATIAL_VIDEO_SOFTWARE_PRESCALE', launcher)
         self.assertIn('/usr/lib/chromium/chrome', launcher)
         self.assertIn('/chromium-host-codec-r2', launcher)
         self.assertIn('PICO Space Pro', app['display'][0]['description'])

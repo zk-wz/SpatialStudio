@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "version": "153.0.8010.36-2",
+  "version": "153.0.8010.36-5",
   "mode": "source",
-  "packageVersion": "153.0.8010.36-2",
+  "packageVersion": "153.0.8010.36-5",
   "package": {
     "architecture": "aarch64",
     "filename": "chromium-153.0.8010.36-1-aarch64.pkg.tar.xz",
@@ -24,14 +24,6 @@
     {
       "file": "patches/0002-linux-decoder-sandbox-logging-include.patch",
       "sha256": "b4ff227fb7f0f98d7eeb3cfc68515957d865163c714e5b89fb8a97ba26daa570"
-    },
-    {
-      "file": "patches/0003-software-video-render-trace.patch",
-      "sha256": "733423eb6ced271283f653d05adec53b62e029ead23da8acda875bff07f0cb0e"
-    },
-    {
-      "file": "patches/0004-software-opaque-texture-prescale.patch",
-      "sha256": "51e71dc367eb1e1afe1a96fa458ad1d477fa8cf3cea1bf47566f1b4f06cf1fb0"
     }
   ],
   "source": {
@@ -40,34 +32,35 @@
     "sha256": "93a4424d2bc4f24bd04789c3518a2c07511662bfacb46cb416818712147cd2bc"
   },
   "build": {
-    "script": "compile.sh",
-    "scriptSha256": "41fb30563412a8157b0148b1cbe5e20a91fdbface727bd778d658e6d16723e56",
+    "script": "compile-minimal.sh",
+    "scriptSha256": "2eb8f19c4669cf7db7b080fcbae4d896aa5f61978622e272d8ad6d604cb4dc7d",
     "replace": {},
     "replaceTree": {
       "usr/lib/chromium": "runtime/chromium",
       "usr/bin": "runtime/bin"
     },
     "inputs": {
-      "compile.py": "7ebf00a50e1c855423b50b6c796052dbe2d016279a073ccc091f908acd60106b",
-      "import-runtime.py": "722df1d5335e561cff0b18ca5d53af009be04ad9e4312de4ce149c580d360feb",
       "check-source.py": "2f2788f6855541f960d4cb9aa6a81a7c034bb2ac4bbd5a4d01bdb93c061e2b6a",
-      "args.gn": "2a7d2799a841b88ba6d4b53efed30d7fbe4b9f0469cad0f2bc9dd81f2e4ed748",
-      "chromium-launcher": "43aa9d228eef1a26aaeb74cc3d827d7428f90c90046f270da127f625020ad6c2",
+      "chromium-launcher-minimal": "f774b3660e4e5e946714f79d33575c0c99b892b96d3780ede045cb853b9cf72a",
       "patches/check-source.py": "c80ed23446643631fb20c9093acd8ec7e8dd7439102e4ca68e72a6a31742df4b",
       "patches/check-sandbox-fix.py": "eb9476e66c69adb2f450691820fb624f66deaf94d80c9e98432dad89449251a0",
-      "patches/check-render-patches.py": "7b316d87769e89ccb709535288479c8acdd129a8b314852d2486e02935dd6875",
       "patches/source-lock.json": "2154eeb4aa06f906d2d3e0d65814f7669463bc7229ee26f7b304c026c65cf7ab",
-      "patches/render-trace-lock.json": "6bec72ef440a1d563d61721447b7e09d68d660c74747f4d206ee805bbc77a206",
-      "patches/prescale-lock.json": "88d8929f76a0e590bbd59d08ca3a0567d35ec7ffd937d3bf4cdd6e8e34362dc6"
+      "patches/sandbox-build-fix-lock.json": "a3177eecad463e92b931f3b886c4ce222a520eedc8c12e3fbc8b51ff36497bf7",
+      "compile-minimal.py": "60e7c4381ab03980c8fbd2a96d31bbd531931cf023d70c006a3087ace9511a82",
+      "import-runtime-minimal.py": "e997c9deded11bf7d0af411c6688587094b9f5ffb0cb4a78c463c599d99ce2ad",
+      "args-r12.gn": "c4cbc661fcfb85c2ec9164d7f8d45d299c46c6edcee74339e3f1f45fee90268e"
     },
     "depotTools": {
       "url": "https://storage.googleapis.com/chrome-infra/depot_tools.zip",
       "sha256": "2b600528c789508d22bda0600eb52842b0425f42c44641d947088e36a5d3b6c3"
     },
+    "sourceChecker": "check-source.py",
+    "importScript": "import-runtime-minimal.py",
+    "argsFile": "args-r12.gn",
     "validatedImport": {
-      "revision": "r9",
-      "sha256": "8c6290f9329da87b0c76a9dcd4c7fca7031a332ed12a0e0f81ebb1e3cfef428e",
-      "chromeSha256": "8bf47bfce23785bfac632669f0263e2d2bd2692a29e89e8dd038789f06ff6f2d"
+      "revision": "r13",
+      "sha256": "99298a5ad72095a271212db1abea721567154f598b544f0881b702ce503bdd58",
+      "chromeSha256": "49e8a3810fd40f7cc6469094cb1bd20d6f8e5eafd3e9aa6e04b038d11def5181"
     }
   }
 }

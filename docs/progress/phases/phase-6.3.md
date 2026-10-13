@@ -118,8 +118,8 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 优先级：P1
   - 依赖：SRV-A2-008
   - 验收：固定版本完成供给与管理员确认；按已接受的启动配置核对网页媒体，明确软件呈现及性能限制；平台GPU检查独立记录。
-  - 进展：2026-10-11｜Chromium硬解已完成；r9以153.0.8010.36-2签名供给并同签更新Debug1.0.18，商城仅保留特供版；正常入口4K60硬解及全屏复验通过，完整审核、持续60fps与长稳开放。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)、[网页全屏修复](../../research/device-validation-phase6.md#chromium-网页视频全屏立即退出)；[启动与GPU实现](../../research/device-validation-phase6.md#chromium-启动配置与-gpu-实现)
+  - 进展：2026-10-13｜最小硬解r13签名供给及Debug1.0.21商城更新完成，QTI/全屏复验通过，管理员接受体验；旧优化已清理，一次断连、完整能力与长稳独立维护。
+  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)、[网页全屏修复](../../research/device-validation-phase6.md#chromium-网页视频全屏立即退出)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)；[启动与GPU实现](../../research/device-validation-phase6.md#chromium-启动配置与-gpu-实现)
   - 问题记录：
 
     | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
@@ -127,9 +127,11 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
     | `P6.3-010-I01` | 已解决 | 2026-10-08 | 问题：网页视频全屏立即退出；处理：共享合成器修正全屏回执；验证：当前配置用户确认全屏有效 | [验证证据](../../research/device-validation-phase6.md#chromium-启动配置与-gpu-实现) |
     | `P6.3-010-I03` | 受限 | 2026-10-11 | 问题：GPU初始化缺少真实DRM/GBM路径；处理：先核对合法NativePixmap消费；验证：原版4K60试播DRM/EGL失败，软件合成 | [原版实测](../../research/device-validation-phase6.md#原版chromium硬解实测与链接边界) |
     | `P6.3-010-I04` | 已解决 | 2026-10-08 | 问题：共享图形参数错误导致后端为none；处理：统一修正命令行的ANGLE参数；验证：模块及真机受管参数通过，旧错误消失 | [根因与验证](../../research/device-validation-phase6.md#chromium-启动配置与-gpu-实现) |
-    | `P6.3-010-I05` | 已解决 | 2026-10-11 | 问题：官方浏览器无法消费Android硬解；处理：r9新增Host v2解码后端与CPU帧交付并签名供给；验证：商城入口4K60 QTI硬解与全屏通过，长稳开放 | [供给与运行](../../research/device-validation-phase6.md#chromium特供版商城供给与硬解完成) |
+    | `P6.3-010-I05` | 已解决 | 2026-10-13 | 问题：官方浏览器无法消费Android硬解；处理：r13仅保留Host v2解码接入并签名供给；验证：商城QTI硬解与全屏通过，首次启动异常另列 | [供给与运行](../../research/device-validation-phase6.md#chromium特供版商城供给与硬解完成) |
     | `P6.3-010-I06` | 已解决 | 2026-10-11 | 问题：正常入口纹理放大回退严重卡顿；处理：r9补齐有界重采样；验证：原配置普通/全屏44.65/40.28次每秒，长稳待验 | [正常入口修复](../../research/device-validation-phase6.md#chromium正常入口放大修复与r9交付) |
     | `P6.3-010-I07` | 已解决 | 2026-10-11 | 问题：入口包同修订已有不同缓存；处理：改用2.0.5-12并重建不可变供给，保留签名校验；验证：签名事务Completed，版本与摘要一致 | [供给接入](../../research/device-validation-phase6.md#chromium特供版商城供给与硬解完成) |
+    | `P6.3-010-I08` | 受限 | 2026-10-13 | 问题：小红书视频及整页点击卡顿；处理：用户接受动画体验，停止附加优化；验证：r13最小配置商城硬解出图通过，旧绘制补丁撤除 | [诊断范围](../../research/device-validation-phase6.md#chromium小红书视频卡顿待定位) |
+    | `P6.3-010-I09` | 待定位 | 2026-10-13 | 问题：首次自动播放一次硬解断连；处理：停止扩张，保留r12回退；验证：重播8925帧并正常释放，首次原因未明 | [最小修订](../../research/device-validation-phase6.md#chromium-最小硬解修订) |
 
 - [ ] `P6.3-011` Firefox 浏览器：审核、测试与供给
   - 状态：进行中

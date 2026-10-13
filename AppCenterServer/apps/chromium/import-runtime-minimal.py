@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""导入已锁定的 r9 构建产物，或收集本配方编译输出；生成标准签名 Arch 包。"""
+"""导入已锁定的新修订 构建产物，或收集本配方编译输出；生成标准签名 Arch 包。"""
 import argparse
 import fcntl
 import json
@@ -40,12 +40,12 @@ def main():
     if args.archive:
         origin = lock['build']['validatedImport']
         if digest(args.archive) != origin['sha256']:
-            raise ValueError('已验证 r9 归档 SHA-256 不符')
+            raise ValueError('已验证归档 SHA-256 不符')
         with tarfile.open(args.archive) as archive:
             archive.extractall(runtime, filter='data')
         if digest(tree / 'chrome') != origin['chromeSha256']:
-            raise ValueError('已验证 r9 ELF SHA-256 不符')
-        provenance = dict(kind='validated-r9-import', archiveSha256=origin['sha256'], chromeSha256=origin['chromeSha256'])
+            raise ValueError('已验证 ELF SHA-256 不符')
+        provenance = dict(kind='validated-import', revision=origin['revision'], archiveSha256=origin['sha256'], chromeSha256=origin['chromeSha256'])
     else:
         tree.mkdir()
         for name in MEMBERS:
@@ -64,9 +64,9 @@ def main():
     if header[:6] != b'\x7fELF\x02\x01' or int.from_bytes(header[18:20], 'little') != 183:
         raise ValueError('Chromium 必须为 AArch64 ELF')
     (runtime / 'bin').mkdir()
-    shutil.copy2(APP / 'chromium-launcher', runtime / 'bin/chromium')
+    shutil.copy2(APP / 'chromium-launcher-minimal', runtime / 'bin/chromium')
     (runtime / 'bin/chromium').chmod(0o755)
-    write(work / 'toolchain.json', dict(source=lock['source'], argsSha256=digest(APP / 'args.gn'), patches=lock['patches'], provenance=provenance))
+    write(work / 'toolchain.json', dict(source=lock['source'], argsSha256=digest(APP / lock['build'].get('argsFile', 'args.gn')), patches=lock['patches'], provenance=provenance))
     if args.stage_only:
         return
     config = build_config()

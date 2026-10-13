@@ -1,9 +1,0 @@
-{
-  "version": "153.0.8010.36",
-  "sourceUrl": "https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/components/viz/service/display/software_renderer.cc",
-  "sourceFile": "components/viz/service/display/software_renderer.cc",
-  "sourceSha256": "4514fa1829c0fef81841221188a4c723c7a8f47688dc074ff1a77dad21a5ab7a",
-  "patchFile": "0003-software-video-render-trace.patch",
-  "patchSha256": "733423eb6ced271283f653d05adec53b62e029ead23da8acda875bff07f0cb0e",
-  "appliedSha256": "94f27ecbf1d2d701434ecce011951861736997642be93892b78d78a5b4fbe345"
-}
