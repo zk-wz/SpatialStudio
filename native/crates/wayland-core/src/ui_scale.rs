@@ -1,9 +1,11 @@
 //! Consume only the bounded presentation preference from the verified same-UID Wayland peer.
-use crate::state::CoreState;
+use crate::state::{ClientState, CoreState};
 use runtime_ipc::WindowId;
 use smithay::output::{Mode, Scale};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::reexports::wayland_server::Resource;
 use smithay::wayland::compositor::{SurfaceData, TraversalAction};
+use smithay::wayland::fractional_scale::{with_fractional_scale, FractionalScaleHandler};
 use std::io::Read;
 use window_model::UiScale;
 
@@ -23,6 +25,18 @@ fn peer_scale(pid: u32) -> Option<UiScale> {
 }
 
 impl CoreState {
+    fn preferred_surface_scale(&self, surface: &WlSurface) -> UiScale {
+        if let Some(id) = self.owning_window(surface) {
+            return self.ui_scale(&id);
+        }
+        self.dh
+            .get_client(surface.id())
+            .ok()
+            .and_then(|client| client.get_data::<ClientState>().and_then(|state| state.pid))
+            .and_then(peer_scale)
+            .unwrap_or_default()
+    }
+
     pub(crate) fn update_surface_output(&self, surface: &WlSurface, mapped: bool) {
         fn is_mapped(states: &SurfaceData, parent_mapped: bool) -> bool {
             parent_mapped
@@ -33,6 +47,7 @@ impl CoreState {
         }
         // A synchronized child's state becomes current at its parent's commit.
         // Null/destroyed parents unmap descendants even if their buffers survive.
+        let scale = self.preferred_surface_scale(surface);
         smithay::wayland::compositor::with_surface_tree_upward(
             surface,
             mapped,
@@ -41,6 +56,9 @@ impl CoreState {
             },
             |child, states, parent_mapped| {
                 if is_mapped(states, *parent_mapped) {
+                    with_fractional_scale(states, |fractional| {
+                        fractional.set_preferred_scale(scale.factor());
+                    });
                     self.output.enter(child);
                 } else {
                     self.output.leave(child);
@@ -96,3 +114,16 @@ impl CoreState {
         }
     }
 }
+
+impl FractionalScaleHandler for CoreState {
+    fn new_fractional_scale(&mut self, surface: WlSurface) {
+        let scale = self.preferred_surface_scale(&surface);
+        smithay::wayland::compositor::with_states(&surface, |states| {
+            with_fractional_scale(states, |fractional| {
+                fractional.set_preferred_scale(scale.factor());
+            });
+        });
+    }
+}
+
+smithay::delegate_fractional_scale!(CoreState);

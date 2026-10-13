@@ -259,12 +259,12 @@ object LinuxKeycodes {
 
 /**
  * Android AXIS_VSCROLL: +up, one detent ≈ 1.0.
- * Wayland pointer axis: +down, surface pixels. 48 px ≈ three lines.
+ * Wayland pointer axis: +down, surface distance; use an 8-unit
+ * wheel policy and preserve fractional detents without a minimum-step clamp.
  */
 fun androidScrollToWayland(delta: Float): Float {
     if (delta == 0f) return 0f
-    val px = -delta * 48f
-    return if (abs(px) < 16f) 16f * -sign(delta) else px
+    return -delta * 8f
 }
 
 /** Wayland axis semantics after decoding an Android pointer event. */

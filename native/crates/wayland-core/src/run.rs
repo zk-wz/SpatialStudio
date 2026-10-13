@@ -265,11 +265,14 @@ pub fn run(
     );
     output.create_global::<CoreState>(&dh);
     let viewporter_state = smithay::wayland::viewporter::ViewporterState::new::<CoreState>(&dh);
+    let fractional_scale_state =
+        smithay::wayland::fractional_scale::FractionalScaleManagerState::new::<CoreState>(&dh);
     let output_manager_state =
         smithay::wayland::output::OutputManagerState::new_with_xdg_output::<CoreState>(&dh);
     info!(
         name: "wayland_globals",
         viewporter = true,
+        fractional_scale = true,
         xdg_output = true,
         xdg_dialog = true,
         output_w = config.window_width,
@@ -287,6 +290,7 @@ pub fn run(
         ),
         data_device_state: DataDeviceState::new::<CoreState>(&dh),
         viewporter_state,
+        fractional_scale_state,
         output_manager_state,
         seat_state,
         pointer,

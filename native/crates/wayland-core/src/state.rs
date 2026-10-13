@@ -169,6 +169,10 @@ pub struct CoreState {
     /// Held so the wp_viewporter global is not destroyed.
     #[allow(dead_code)]
     pub(crate) viewporter_state: smithay::wayland::viewporter::ViewporterState,
+    /// Fractional-aware clients may render at the actual presentation density.
+    #[allow(dead_code)]
+    pub(crate) fractional_scale_state:
+        smithay::wayland::fractional_scale::FractionalScaleManagerState,
     /// Held so the zxdg_output_manager_v1 global is not destroyed.
     #[allow(dead_code)]
     pub(crate) output_manager_state: smithay::wayland::output::OutputManagerState,
