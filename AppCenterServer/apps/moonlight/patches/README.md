@@ -1,0 +1,7 @@
+# Moonlight 硬件解码运行库
+
+固定Moonlight6.1.0官方包及FFmpeg9.0.2/libavcodec63 ABI，补丁只为FFmpeg增加h264_spatial与hevc_spatial硬件decoder。标准Linux VAAPI/V4L2/Vulkan后端无法调用Android MediaCodec；共享宿主服务承担真实硬解，FFmpeg源码后端通过版本化、有界本地协议接收YUV420帧，再由Moonlight既有GPU renderer输出。AV_CODEC_CAP_HARDWARE对应真实MediaCodec硬件实例与测试帧，不修改自检、弹窗、系统FFmpeg或GPU路由。
+
+私有运行库安装到usr/lib/spatialstudio-codec，只修改本包Moonlight ELF的RUNPATH；包内保留固定官方程序与资源并记录FFmpeg许可、补丁和工具链回执。系统及其它应用继续使用原FFmpeg。8bit AVC/HEVC是首轮验证范围；CPU YUV复制不是零拷贝，AV1、Main10/HDR和实际网络串流须按证据开放。服务未提供、协议不符或解码失败时后端明确失败，原软件回退与警告逻辑继续生效。
+
+构建前运行check-source.py，核对FFmpeg发行号、ABI、补丁正反向适用性与协议边界；源码或参数变化必须提升包修订并重新签名。实际可用性须由正式Debug客户端下的Guest帧校验及Moonlight自检证明，构建回执不能代替功能验收。

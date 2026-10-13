@@ -1,0 +1,292 @@
+diff --git a/configure b/configure
+index 374bd5c..51bb372 100755
+--- a/configure
++++ b/configure
+@@ -3631,6 +3631,8 @@ h264_amf_decoder_deps="amf"
+ h264_cuvid_decoder_deps="cuvid"
+ h264_cuvid_decoder_select="h264_mp4toannexb_bsf"
+ h264_d3d12va_encoder_select="cbs_h264 d3d12va_encode"
++h264_spatial_decoder_select="h264_mp4toannexb_bsf"
++hevc_spatial_decoder_select="hevc_mp4toannexb_bsf"
+ h264_mediacodec_decoder_deps="mediacodec"
+ h264_mediacodec_decoder_select="h264_mp4toannexb_bsf h264_parser"
+ h264_mediacodec_encoder_deps="mediacodec"
+diff --git a/libavcodec/Makefile b/libavcodec/Makefile
+index 95ba308..de4a2b0 100644
+--- a/libavcodec/Makefile
++++ b/libavcodec/Makefile
+@@ -1436,3 +1436,6 @@ $(SUBDIR)pcm.o: $(SUBDIR)pcm_tables.h
+ $(SUBDIR)qdm2.o: $(SUBDIR)qdm2_tables.h
+ $(SUBDIR)sinewin.o: $(SUBDIR)sinewin_tables.h
+ endif
++
++OBJS-$(CONFIG_H264_SPATIAL_DECODER) += spatial_mediacodec.o
++OBJS-$(CONFIG_HEVC_SPATIAL_DECODER) += spatial_mediacodec.o
+diff --git a/libavcodec/allcodecs.c b/libavcodec/allcodecs.c
+index 47eded2..c8ff9c3 100644
+--- a/libavcodec/allcodecs.c
++++ b/libavcodec/allcodecs.c
+@@ -32,6 +32,8 @@
+ #include "codec_id.h"
+ #include "codec_internal.h"
+ 
++extern const FFCodec ff_h264_spatial_decoder;
++extern const FFCodec ff_hevc_spatial_decoder;
+ extern const FFCodec ff_a64multi_encoder;
+ extern const FFCodec ff_a64multi5_encoder;
+ extern const FFCodec ff_aasc_decoder;
+diff --git a/libavcodec/spatial_mediacodec.c b/libavcodec/spatial_mediacodec.c
+new file mode 100644
+index 0000000..4d2773d
+--- /dev/null
++++ b/libavcodec/spatial_mediacodec.c
+@@ -0,0 +1,249 @@
++/*
++ * Android hardware decoding through SpatialStudio's bounded local codec service.
++ * LGPL-2.1-or-later; compressed input and YUV copyback, never a zero-copy backend.
++ */
++#include "config_components.h"
++
++#ifndef _GNU_SOURCE
++#define _GNU_SOURCE
++#endif
++#include <errno.h>
++#include <poll.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++#include <unistd.h>
++#include "libavutil/intreadwrite.h"
++#include "libavutil/imgutils.h"
++#include "libavutil/mem.h"
++#include "avcodec.h"
++#include "codec_internal.h"
++#include "decode.h"
++
++#define MAGIC 0x53434431
++#define VERSION 1
++#define MAX_PACKET (4 * 1024 * 1024)
++#define MAX_CSD (256 * 1024)
++#define OP_SUBMIT 1
++#define OP_RECEIVE 2
++#define OP_FLUSH 3
++#define OP_CLOSE 4
++#define OK 0
++#define AGAIN 2
++#define FRAME 3
++#define EOS 4
++
++typedef struct SpatialDecoder {
++    int fd;
++    int draining;
++    AVPacket *pending;
++    uint8_t *packed;
++    unsigned packed_capacity;
++} SpatialDecoder;
++
++static int transfer(int fd, void *buffer, size_t length, int writing)
++{
++    unsigned char *p = buffer;
++    while (length) {
++        struct pollfd pollfd = { .fd = fd, .events = writing ? POLLOUT : POLLIN };
++        int result;
++        do { result = poll(&pollfd, 1, 2000); } while (result < 0 && errno == EINTR);
++        if (result <= 0) return result == 0 ? AVERROR(ETIMEDOUT) : AVERROR(errno);
++        do {
++            result = writing ? send(fd, p, length, MSG_NOSIGNAL) : recv(fd, p, length, 0);
++        } while (result < 0 && errno == EINTR);
++        if (result <= 0) return result == 0 ? AVERROR(EPIPE) : AVERROR(errno);
++        p += result; length -= result;
++    }
++    return 0;
++}
++
++static int receive_status(SpatialDecoder *s)
++{
++    uint8_t response[4];
++    int result = transfer(s->fd, response, 4, 0);
++    if (result < 0) return result;
++    result = (int32_t)AV_RB32(response);
++    return result < 0 ? AVERROR_EXTERNAL : result;
++}
++
++static int spatial_close(AVCodecContext *avctx)
++{
++    SpatialDecoder *s = avctx->priv_data;
++    if (s->fd >= 0) { close(s->fd); s->fd = -1; }
++    av_packet_free(&s->pending);
++    av_freep(&s->packed);
++    s->packed_capacity = 0;
++    return 0;
++}
++
++static av_cold int spatial_init(AVCodecContext *avctx)
++{
++    SpatialDecoder *s = avctx->priv_data;
++    struct sockaddr_un address = { .sun_family = AF_UNIX };
++    uint8_t request[32], size[4];
++    char name[256];
++    const char *endpoint = getenv("SPATIAL_CODEC_SOCKET");
++    const char *uid_string = getenv("SPATIAL_CODEC_UID");
++    char *end = NULL;
++    unsigned long expected_uid = uid_string ? strtoul(uid_string, &end, 10) : 0;
++    int result, length, fps = 60;
++    s->fd = -1;
++    if (!uid_string || !*uid_string || !end || *end || expected_uid > UINT32_MAX || !endpoint || !(length = strlen(endpoint)) || length > sizeof(address.sun_path) - 2 ||
++        avctx->width < 64 || avctx->width > 4096 || avctx->height < 64 || avctx->height > 2160 ||
++        (avctx->width & 1) || (avctx->height & 1) || avctx->extradata_size > MAX_CSD)
++        return AVERROR(ENOSYS);
++    if (avctx->profile == AV_PROFILE_HEVC_MAIN_10 || avctx->bits_per_raw_sample > 8 ||
++        (avctx->pix_fmt != AV_PIX_FMT_NONE && avctx->pix_fmt != AV_PIX_FMT_YUV420P))
++        return AVERROR(ENOSYS);
++    s->pending = av_packet_alloc();
++    if (!s->pending) return AVERROR(ENOMEM);
++    s->fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    if (s->fd < 0) { result = AVERROR(errno); goto failure; }
++    memcpy(address.sun_path + 1, endpoint, length);
++    if (connect(s->fd, (struct sockaddr *)&address, offsetof(struct sockaddr_un, sun_path) + 1 + length) < 0) {
++        result = AVERROR(errno); goto failure;
++    }
++    struct ucred peer;
++    socklen_t peer_size = sizeof(peer);
++    if (getsockopt(s->fd, SOL_SOCKET, SO_PEERCRED, &peer, &peer_size) < 0 || peer_size != sizeof(peer) || peer.uid != expected_uid) {
++        result = AVERROR(EACCES); goto failure;
++    }
++    if (avctx->framerate.num > 0 && avctx->framerate.den > 0) fps = av_q2d(avctx->framerate) + 0.5;
++    // Annex-B packet filters inject parameter sets. Avoid passing AVCC/HVCC as Android csd-0.
++    AV_WB32(request, MAGIC); AV_WB32(request + 4, VERSION);
++    AV_WB32(request + 8, avctx->codec_id == AV_CODEC_ID_H264 ? 1 : 2);
++    AV_WB32(request + 12, avctx->width); AV_WB32(request + 16, avctx->height);
++    AV_WB32(request + 20, 8); AV_WB32(request + 24, fps); AV_WB32(request + 28, 0);
++    result = transfer(s->fd, request, sizeof(request), 1);
++    if (result < 0) goto failure;
++    result = receive_status(s);
++    if (result != OK) { if (result >= 0) result = AVERROR_EXTERNAL; goto failure; }
++    result = transfer(s->fd, size, sizeof(size), 0);
++    if (result < 0) goto failure;
++    length = AV_RB32(size);
++    if (length < 1 || length >= sizeof(name)) { result = AVERROR_INVALIDDATA; goto failure; }
++    result = transfer(s->fd, name, length, 0);
++    if (result < 0) goto failure;
++    name[length] = 0;
++    avctx->pix_fmt = AV_PIX_FMT_YUV420P;
++    av_log(avctx, AV_LOG_INFO, "Spatial MediaCodec hardware decoder: %s; CPU YUV copyback\n", name);
++    return 0;
++failure:
++    spatial_close(avctx);
++    return result;
++}
++
++static int read_frame(AVCodecContext *avctx, AVFrame *frame, unsigned wait_us)
++{
++    SpatialDecoder *s = avctx->priv_data;
++    uint8_t request[8], header[32];
++    int result, width, height, length;
++    AV_WB32(request, OP_RECEIVE); AV_WB32(request + 4, wait_us);
++    result = transfer(s->fd, request, sizeof(request), 1);
++    if (result < 0) return result;
++    result = receive_status(s);
++    if (result == AGAIN) return AVERROR(EAGAIN);
++    if (result == EOS) return AVERROR_EOF;
++    if (result != FRAME) return result < 0 ? result : AVERROR_INVALIDDATA;
++    result = transfer(s->fd, header, sizeof(header), 0);
++    if (result < 0) return result;
++    width = AV_RB32(header); height = AV_RB32(header + 4); length = AV_RB32(header + 28);
++    if (width < 64 || width > 4096 || height < 64 || height > 2160 || (width & 1) || (height & 1) || length != width * height * 3 / 2)
++        return AVERROR_INVALIDDATA;
++    frame->width = width; frame->height = height; frame->format = AV_PIX_FMT_YUV420P;
++    frame->pts = (int64_t)AV_RB64(header + 8);
++    // Protocol PTS is microseconds; preserve the caller's packet time base when declared.
++    if (avctx->pkt_timebase.num > 0 && avctx->pkt_timebase.den > 0)
++        frame->pts = av_rescale_q(frame->pts, AV_TIME_BASE_Q, avctx->pkt_timebase);
++    frame->color_range = AV_RB32(header + 16) == 1 ? AVCOL_RANGE_JPEG : AVCOL_RANGE_MPEG;
++    switch (AV_RB32(header + 20)) {
++        case 1: frame->colorspace = AVCOL_SPC_BT709; frame->color_primaries = AVCOL_PRI_BT709; break;
++        case 2: frame->colorspace = AVCOL_SPC_BT470BG; frame->color_primaries = AVCOL_PRI_BT470BG; break;
++        case 4: frame->colorspace = AVCOL_SPC_SMPTE170M; frame->color_primaries = AVCOL_PRI_SMPTE170M; break;
++        case 6: frame->colorspace = AVCOL_SPC_BT2020_NCL; frame->color_primaries = AVCOL_PRI_BT2020; break;
++    }
++    switch (AV_RB32(header + 24)) {
++        case 1: frame->color_trc = AVCOL_TRC_LINEAR; break;
++        case 3: frame->color_trc = AVCOL_TRC_BT709; break;
++        case 6: frame->color_trc = AVCOL_TRC_SMPTE2084; break;
++        case 7: frame->color_trc = AVCOL_TRC_ARIB_STD_B67; break;
++    }
++    result = av_frame_get_buffer(frame, 32);
++    if (result < 0) return result;
++    av_fast_malloc(&s->packed, &s->packed_capacity, length);
++    if (!s->packed) return AVERROR(ENOMEM);
++    result = transfer(s->fd, s->packed, length, 0);
++    if (result < 0) return result;
++    const uint8_t *source[4] = { s->packed, s->packed + width * height, s->packed + width * height * 5 / 4, NULL };
++    int strides[4] = { width, width / 2, width / 2, 0 };
++    av_image_copy(frame->data, frame->linesize, source, strides, AV_PIX_FMT_YUV420P, width, height);
++    result = ff_set_dimensions(avctx, width, height);
++    if (result < 0) return result;
++    avctx->color_range = frame->color_range; avctx->colorspace = frame->colorspace;
++    return 0;
++}
++
++static int spatial_receive(AVCodecContext *avctx, AVFrame *frame)
++{
++    SpatialDecoder *s = avctx->priv_data;
++    uint8_t header[16];
++    int result;
++    if (s->fd < 0) return AVERROR(EPIPE);
++    result = read_frame(avctx, frame, 0);
++    if (result != AVERROR(EAGAIN)) return result;
++    if (!s->pending->size && !s->draining) {
++        result = ff_decode_get_packet(avctx, s->pending);
++        if (result == AVERROR_EOF) s->draining = 1;
++        else if (result < 0) return result;
++    }
++    if (s->draining == 2) return read_frame(avctx, frame, 2000);
++    if (s->pending->size > MAX_PACKET) return AVERROR_INVALIDDATA;
++    AV_WB32(header, OP_SUBMIT); AV_WB32(header + 4, s->pending->size);
++    int64_t pts = s->pending->pts == AV_NOPTS_VALUE ? 0 : s->pending->pts;
++    if (avctx->pkt_timebase.num > 0 && avctx->pkt_timebase.den > 0)
++        pts = av_rescale_q(pts, avctx->pkt_timebase, AV_TIME_BASE_Q);
++    AV_WB64(header + 8, pts);
++    result = transfer(s->fd, header, sizeof(header), 1);
++    if (result < 0) return result;
++    result = transfer(s->fd, s->pending->data, s->pending->size, 1);
++    if (result < 0) return result;
++    result = receive_status(s);
++    if (result != OK && result != AGAIN) return result < 0 ? result : AVERROR_INVALIDDATA;
++    if (result == OK) {
++        av_packet_unref(s->pending);
++        if (s->draining) s->draining = 2;
++    }
++    return read_frame(avctx, frame, 2000);
++}
++
++static void spatial_flush(AVCodecContext *avctx)
++{
++    SpatialDecoder *s = avctx->priv_data;
++    uint8_t request[4];
++    AV_WB32(request, OP_FLUSH);
++    if (s->fd >= 0 && (transfer(s->fd, request, sizeof(request), 1) < 0 || receive_status(s) != OK)) {
++        close(s->fd); s->fd = -1;
++    }
++    av_packet_unref(s->pending); s->draining = 0;
++}
++
++static const enum AVPixelFormat formats[] = { AV_PIX_FMT_YUV420P, AV_PIX_FMT_NONE };
++#define SPATIAL_DECODER(short_name, long_name, codec_id, bsf) \
++const FFCodec ff_ ## short_name ## _spatial_decoder = { \
++    .p.name = #short_name "_spatial", \
++    CODEC_LONG_NAME(long_name " SpatialStudio MediaCodec hardware decoder (YUV copyback)"), \
++    .p.type = AVMEDIA_TYPE_VIDEO, .p.id = codec_id, \
++    .p.capabilities = AV_CODEC_CAP_DELAY | AV_CODEC_CAP_AVOID_PROBING | AV_CODEC_CAP_HARDWARE, \
++    .p.wrapper_name = "spatial_mediacodec", .priv_data_size = sizeof(SpatialDecoder), \
++    .init = spatial_init, .close = spatial_close, .flush = spatial_flush, \
++    FF_CODEC_RECEIVE_FRAME_CB(spatial_receive), \
++    .caps_internal = FF_CODEC_CAP_INIT_CLEANUP, .pix_fmts = formats, .bsfs = bsf, \
++};
++#if CONFIG_H264_SPATIAL_DECODER
++SPATIAL_DECODER(h264, "H.264", AV_CODEC_ID_H264, "h264_mp4toannexb")
++#endif
++#if CONFIG_HEVC_SPATIAL_DECODER
++SPATIAL_DECODER(hevc, "H.265", AV_CODEC_ID_HEVC, "hevc_mp4toannexb")
++#endif

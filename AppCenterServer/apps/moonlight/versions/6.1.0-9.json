@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "version": "6.1.0-9",
+  "mode": "source",
+  "packageVersion": "6.1.0-9",
+  "package": {
+    "name": "moonlight-qt",
+    "version": "6.1.0-7",
+    "architecture": "aarch64",
+    "filename": "moonlight-qt-6.1.0-7-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-3.0-or-later"
+    ],
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/moonlight-qt-6.1.0-7-aarch64.pkg.tar.xz",
+    "sha256": "d58befe5f2f111af733d5100fbe80e69b35c2df663bb6abbc3a42c5be995a05f",
+    "size": 986824,
+    "signatureSha256": "c1e15d89d0c97ec2cae129e7f2274133b4202dcee8a84c0d73fc15de8904a240"
+  },
+  "patches": [
+    {
+      "file": "patches/0001-ffmpeg-spatial-mediacodec.patch",
+      "sha256": "e01e9e6b62981d1e02172b67702cb6c24462519ae1bc30a68cea4d9d55775008"
+    }
+  ],
+  "source": {
+    "url": "https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz",
+    "filename": "ffmpeg-9.0.2.tar.xz",
+    "sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
+  },
+  "build": {
+    "script": "compile.sh",
+    "scriptSha256": "cb964e9a13de5d246fcc7b5fd422dd75854da73e141b61800fc9c3bbbbda4edd",
+    "replace": {
+      "usr/bin/moonlight": "moonlight"
+    },
+    "replaceTree": {
+      "usr/lib/spatialstudio-codec": "runtime"
+    }
+  }
+}

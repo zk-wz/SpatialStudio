@@ -60,7 +60,25 @@
       "-Rns",
       "--",
       "moonlight-qt"
-    ]
+    ],
+    "dataPolicy": {
+      "schemaVersion": 1,
+      "packageVersions": [
+        "6.1.0-9"
+      ],
+      "homePaths": [
+        ".config/Moonlight Game Streaming Project/Moonlight.conf",
+        ".cache/Moonlight Game Streaming Project/Moonlight"
+      ],
+      "processPaths": [
+        "usr/bin/moonlight",
+        "usr/lib/moonlight/"
+      ],
+      "evidence": [
+        "https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/main.cpp",
+        "https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/path.cpp"
+      ]
+    }
   },
   "adaptation": "官方签名包；附加运行包随主包在统一签名事务中安装",
   "extraPackages": [

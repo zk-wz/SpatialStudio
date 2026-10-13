@@ -1474,6 +1474,102 @@ Android Release未安装或运行；`run-as`上传只支持Debug，Release不开
 
 ## Moonlight 启动闪屏与硬解诊断
 
+### 当前设备启动与缩放日志
+
+升级前2026-10-08的moonlight-qt6.1.0-7日志记录刚打开约2～3秒及拖动缩放闪屏，固件build为20260929123621。以下UTC区间保留公共同步缺陷的直接证据；当前版本与原故障复验结果见[弹窗根因及验证](#moonlight-手动添加计算机弹窗闪屏)。
+
+| 范围 | 直接证据 | 判断边界 |
+|---|---|---|
+| 04:24:16.820～04:24:21.208的前次窗口 | Surface始终1608×791；258次L1 fence检查，46次未就绪并保留上一帧 | 启动时确有同步超时；没有反复重建Surface的证据 |
+| 当前窗口04:27:08.353起的前三秒 | 137次呈现，42次fence未就绪均保留上一帧 | 没有逐帧闪白像素与fence的对应关系 |
+| 04:27:28.843～04:27:31.600缩放段 | 127次呈现、116个新dma-buf；13次fence未就绪，7次保留上一帧、6次仍上传新纹理 | 同步缺口已落实到代码和执行路径；白帧因果尚未实验证明 |
+| 当前窗口稳定截图 | Surface1768×1064，硬解警告、灰色背景与控件完整可见 | 单张截图不覆盖启动或缩放瞬态 |
+
+升级前共享实现的具体缺口位于`native/crates/host-renderer/src/tree.rs`的L1导入：上一张完整纹理必须与新buffer尺寸一致，否则被过滤；fence等待5ms未就绪且没有匹配纹理时仍继续上传。缩放段在04:27:29.101、29.180、30.525、30.906、31.183、31.413出现这条路径，紧随其后的呈现均为`l1_allocations=1`，单帧耗时约24～38ms。`linear.rs`的`sync_start/sync_end`还忽略同步调用结果，现有日志不能判断这些调用是否成功。不能因为随后调用CPU缓存同步就认定GPU已完成；[Linux 6.6官方dma-buf契约](https://kernel.org/doc/html/v6.6/driver-api/dma-buf.html)明确区分缓存一致性与设备完成同步，调用者仍须等待buffer可读。本轮联网核对日期为2026-10-08。
+
+当前共享L1已修正首帧/新尺寸同步、缓存同步错误和纹理历史合同，具体实施与动态证据见[弹窗诊断](#moonlight-手动添加计算机弹窗闪屏)。升级前六次未就绪上传证明该合同缺口存在；这些公共修复单独不能消除源附件残留，当前A840清屏分支修复后的原弹窗已复验通过。
+
+升级前应用启动输出包含VAAPI初始化失败、VDPAU不支持Wayland、缺少Vulkan视频解码扩展及H.264最终选择yuv420p；这是硬解能力自检失败。[Moonlight 6.1.0自检实现](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/backend/systemproperties.cpp)在隐藏SDL测试窗口检查解码器后销毁它，[主界面实现](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/gui/main.qml)依据结果打开警告。日志中的多次渲染器初始化不能等同实际串流或Qt主窗反复换renderer；缩放时也会闪屏，不能将缺硬解认定为闪白根因。`guest_cmd_launch`的pending/TimedOut仅表示停止等待命令退出，窗口已正常映射；前次退出码0，未见该次Moonlight崩溃证据。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：不以硬解缺失解释主界面闪白 | 缩放也触发；Surface未反复销毁 |
+| PRoot | 待查：仅有真实同步调用差异时再修 | 本轮未取得PRoot误传证据 |
+| Linux公共环境 | 不改：保持当前签名依赖和GPU配置 | 自检错误不能证明公共包缺失 |
+| 共享平台 | 修复：新尺寸就绪与纹理保留合同 | 公共同步缺陷及最终模块回归分别有证据 |
+| 应用自身 | 不改：保持正常材质 | 当前源帧根因在芯片清屏分支，原弹窗已复验 |
+
+本轮证据在本机`tmp/spatial-device-debug/`，不入库。复核入口为`device_debug.py windows`、按实时windowId执行`capture`及`collect`；用上述UTC区间筛选events.jsonl与events-native.jsonl，并对照session-output.log。本节保留升级前日志证据，当前同步返回值与弹窗像素证据见下述诊断；启动/缩放与头显逐帧对应、Release仍未证明。
+
+### 当前设备硬解能力与接入条件
+
+2026-10-08按管理员要求分析硬解可行性。本轮只读取设备`dumpsys media.player`、复用前述启动输出与既有宿主媒体证据，并核对官方源码；不启动播放、不开关窗口、不重启会话、不安装APK，完整矩阵零次。设备仍为Swan/Android16、固件build `20260929123621`，Moonlight Linux包 `6.1.0-7`。结论为：宿主具备硬解能力与已有实际使用基线，当前Linux入口缺少调用宿主硬解的后端；不能将Linux警告解释为整台设备没有硬件解码器。
+
+| 格式 | 当前固件实际登记的非secure解码器 | 声明范围 | 实际验证边界 |
+|---|---|---|---|
+| H.264/AVC | `c2.qti.avc.decoder`及`.low_latency`变体 | vendor=1、software-only=0、hw-accelerated=1；Baseline/Main/High | 既有宿主AVC与1080p60解码基线保持；本轮未新解码 |
+| H.265/HEVC | `c2.qti.hevc.decoder`及`.low_latency`变体 | 同上；Main/Main10及HDR profile | 既有宿主HEVC播放基线保持；Moonlight/HDR串流未验 |
+| AV1 | `c2.qti.av1.decoder`及`.low_latency`变体 | 同上；Main8/Main10及HDR profile | 本轮仅枚举；实际解码及串流未验 |
+
+三类解码器均声明Surface输出，能力点包含1920×1080且高于60fps；因此1080p60的AVC/HEVC宿主接入具有依据。但能力点、厂商hardware属性及max-concurrent-instances均不等同实际帧率、并发保障或头显时延，不能直接承诺4K/高刷/HDR。已有实际宿主范围见[媒体与性能](#媒体与性能)，当前Debug libmpv与旧framework成绩仍分别维护。[Android MediaCodecInfo](https://developer.android.com/reference/android/media/MediaCodecInfo)也说明hardware属性由厂商提供；具体可用性仍须真实码流、实际codec与输出帧证明。
+
+低延迟变体的能力记录含`feature-low-latency=0`，此处不是运行时开关或“不支持”：[Android16能力解析](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/media/java/android/media/MediaCodecInfo.java)将存在的feature登记为supported，值大于0才登记required。[KEY_LOW_LATENCY](https://developer.android.com/reference/android/media/MediaFormat#KEY_LOW_LATENCY)是独立的解码配置请求；该请求能否生效及实际时延须配置返回值和码流验证，不能只按变体名称或能力字段验收。
+
+关于“警告前尝试硬解是否造成闪屏”：[Moonlight6.1.0的getDecoderInfo](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/streaming/session.cpp)会依次测试HEVC Main10、AV1 Main10、普通HEVC及H.264，并可能尝试软件HDR渲染；[自检入口](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/backend/systemproperties.cpp)在Wayland专用线程里创建隐藏SDL窗口并等待测试完成，[主界面](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/gui/main.qml)随后根据结果显示警告。[FFmpegVideoDecoder](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/streaming/video/ffmpeg.cpp)的test-only使用测试帧初始化并验证解码，不是远端串流。自检确实可能通过图形资源建立/销毁或GPU负载间接诱发呈现异常，但本轮没有取得自检区间与白帧的严格时序对应；警告尚未可见不表示自检仍在执行。升级前日志未成功调用Android解码器，缩放在自检完成后仍闪屏；当前桥自检已真实出帧并释放，持续频闪另由清屏分支修复及原弹窗复验证明，不能以获得硬解代替显示根因修复。
+
+升级前Linux入口的VAAPI初始化失败，VDPAU不支持当前Wayland路径，Turnip未提供所需Vulkan视频解码扩展，最终选择yuv420p。Android的QTI codec通过MediaCodec/Codec2体系访问，并非安装普通Linux驱动或强制硬解选项就能获得；PRoot的路径映射/fake UID不创建该接口。Android NDK的[libmediandk](https://developer.android.com/ndk/guides/stable_apis#media)及[FFmpeg MediaCodec后端](https://github.com/FFmpeg/FFmpeg/blob/n8.0/libavcodec/mediacodecdec.c)证明Android原生路径存在，不证明Arch glibc程序可以直接加载Android Bionic库或已经打通本项目跨域接口。
+
+| 路线 | 可行性判断 | 尚缺工作 |
+|---|---|---|
+| 保持现有Linux包，仅切选项/装依赖 | 当前证据不支持获得硬解 | 没有可用的宿主解码调用与帧输出契约 |
+| 为Linux入口接入宿主硬解桥 | 有依据，属于新增平台能力 | 压缩码流IPC、codec适配、输出Surface/窗口身份、音画与关闭恢复 |
+
+当前Linux应用通过独立`codec-bridge`接入通用MediaCodec后端，首版回传紧密YUV420而非RGBA，保留Guest GPU颜色转换与L1窗口呈现；此路线有CPU复制，是否满足帧率须实际连续输出验证。宿主Surface直接输出属于后续优化，`media-bridge`宿主播放器不冒充此协议。推荐最小目标为单路1080p60 SDR AVC/HEVC，验明实际QTI实例、连续输出、低延迟效果及空间缩放/重建后再扩张。串流协议、音频、输入、网络抖动和PICO最终呈现会影响端到端体验，不能以解码吞吐独自完成串流验收；不重启已闭死的Guest-owned L2路线。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：利用公开MediaCodec接口 | 当前固件登记三类QTI硬解，已有宿主基线 |
+| PRoot | 不改：不以虚拟身份或路径模拟解码接口 | Guest缺后端，不是已证调用转译错误 |
+| Linux公共环境 | 不改：不以安装通用驱动冒充宿主接入 | 现有VAAPI/Vulkan检测失败 |
+| 共享平台 | 修复：共享MediaCodec协议与有界原生帧复制 | 正式APK输出真实AVC/HEVC帧 |
+| 应用自身 | 修复：私有FFmpeg添加真实硬解后端 | 原程序不具备宿主跨域调用 |
+
+本轮官方资料读取日期2026-10-08。PICO中文索引工具访问失败，采用中国大陆英文索引，语料声明OS6.1；[视频概览](https://developer-cn.picoxr.com/llmstxt/document/spatial/en/spatial-sdk_video_video-overview.md)区分内置播放器与第三方Surface接入，不能证明当前OS6.2的码流性能，也不是现有Planar路径转ECS的决定。证据本地保存在`tmp/spatial-device-debug/`，不入库。当前共享桥与私有FFmpeg已通过正式Debug本机硬解及正常入口自检，硬解弹窗消失，保持unverified；AV1、Main10/HDR未开放，低延迟实际生效、Moonlight串流、高刷/共存、头显与Release仍未证明。管理员本轮已授权实施及必要验证，不重复无关完整矩阵。
+
+### Guest 硬解实测与实施边界
+
+2026-10-08，升级前Guest为FFmpeg n9.0.2/libavcodec63.1.102；固定H.264码流实测VAAPI无法创建设备、VDPAU无法打开X11 display、V4L2 M2M报Permission denied，Guest未见video或DRI节点。Vulkan缺少VK_KHR_video_decode_queue，命令exit0来自软件回退；系统FFmpeg未含可用MediaCodec后端。当前固件及运行架构不能向这些后端提供真实接口，停止该范围的兼容尝试，不以安装库、fake UID或放宽保护代替能力。
+
+宿主公开MediaCodec在同一APK真实UID下已输出AVC/HEVC实际测试帧，证明受控跨域接入可行。AV1的Moonlight测试帧在已检查配置下未出帧，不能据枚举宣称可用，也不能据此否定所有AV1码流；AV1和Main10/HDR不纳入当前产品支持范围。不另建Android版应用、直接Surface呈现或替代运行架构，本轮只完成已授权的8bit AVC/HEVC共享协议与正常入口复验。
+
+### Moonlight 硬解桥实施与验证
+
+2026-10-08按更新故障流程复核范围：宿主公开接口有真实硬解输出，Guest缺少跨域调用是具体机制，共享桥属于管理员明确授权且实机可行的本轮目标；不改固件、权限、PRoot隔离或窗口架构。闪白只保留证据和待定位状态，本轮执行一次无窗口协议/性能检查及一次正常入口开闭，最大一个测试窗口，完整矩阵零次；达到本机硬解与弹窗证据后停止。
+
+最终Debug客户端清单1.0.12，Moonlight标准包6.1.0-9，私有FFmpeg9.0.2/libavcodec63。APK SHA-256为575b169837eefc00420522f54ef4463a1cc34dcd5fa149cbfea5b0de10329067；同Debug签名覆盖安装，dataReset=false，未清应用数据、rootfs或Linux home。正常PackageService签名update为Completed、reindexFailed=false，实际安装版本6.1.0-9，既有已装入口及内置终端保留。目录签名、客户端身份及12合集/14入口统一数据库契约通过；本地开发USB转发仅改变配置端口，不改变TLS、签名或权限。
+
+[codec-bridge模块](../../SpatialStudio/codec-bridge/AGENTS.md)及[协议v1](../../SpatialStudio/codec-bridge/PROTOCOL.md)由启动器注入端点与真实UID；Host只选非secure硬件AVC/HEVC，双方校验peer UID，尺寸、长度、等待与双连接预算有界，断开、异常或会话停止释放codec。宿主Image由NDK函数按真实crop、rowStride、pixelStride和buffer边界收拢为I420，Guest复制进AVFrame，明确为cpu_yuv_copy；保留单PRoot、既有Guest GPU颜色转换与L1呈现，不宣称零拷贝。
+
+[FFmpeg源码补丁与构建](../../AppCenterServer/apps/moonlight/patches/README.md)固定来源/hash及工具链，附加库仅安装到usr/lib/spatialstudio-codec，本包ELF通过RUNPATH使用，不替换系统FFmpeg。Moonlight原程序、测试帧、自检和警告条件保留；原FFmpeg缺少Android公开接口的跨域消费者，PRoot不应虚构此接口。诊断工具匹配该私有库的源码、头文件和ABI，不将私有LD_LIBRARY_PATH注入其它系统应用。
+
+| 正式Debug检查 | 实际结果 | 证明边界 |
+|---|---|---|
+| AVC/HEVC测试帧 | 各输出1280×720 I420共1382400字节，与软件参考逐字节一致 | 真实解码与plane收拢正确，不等同网络串流 |
+| 1080p60素材，各120帧 | AVC 838.97ms、143.03fps；HEVC 826.57ms、145.18fps | 单次无窗口吞吐，不能承诺端到端60fps或头显延迟 |
+| flush、EOS、close | AVC/HEVC均在flush后出帧，PTS12345/23456正确，正常释放 | 当前协议基本生命周期通过 |
+| 不支持codec、10bit、越界尺寸、超长packet | 四项返回负状态并关闭 | 已检查的拒绝条件通过，非完整安全矩阵 |
+| 正常应用中心入口 | Moonlight选择hevc_spatial，实际c2.qti.hevc.decoder.low_latency输出1帧后释放 | 原应用自检通过，非单纯枚举 |
+| 实际Surface | 1608×791，计算机列表完整，无硬解缺失弹窗 | 自检完成后的PixelCopy，不覆盖全部启动瞬态 |
+| 管理员目视 | 本次启动没有闪屏 | 一次启动改善；拖动缩放、重复启动及闪白因果未证 |
+
+日志关键证据为07:18:33.045Z的guest_codec_open（hardware=true、HEVC、1280×720），07:18:33.165Z的guest_codec_close（frames=1、peer_closed）；session output记录Spatial MediaCodec hardware decoder及Chose SdlRenderer for codec hevc_spatial。原AV1/Main10尝试和VAAPI失败日志仍可能出现，随后8bit HEVC自检成功；不能将前面的不支持格式日志解释为全部硬解失败。[Moonlight6.1.0上游实现](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/streaming/video/ffmpeg.cpp)允许注册实际硬件FFmpeg decoder并以测试帧验证。本机证据保存在tmp/moonlight-codec-work及tmp/spatial-device-debug，不入Git。
+
+AVC/HEVC本机硬解与缺失弹窗问题已解决；应用仍为unverified，管理员尚未配对，网络串流、音画同步、实际低延迟效果、高刷/共存、AV1、Main10/HDR未验证或未开放。当前Debug版本的清屏根因、窗口回归及原弹窗头显复验见[弹窗根因及验证](#moonlight-手动添加计算机弹窗闪屏)，不能将本机硬解通过继承为网络串流验收。
+
+本轮自建Moonlight窗口、Guest临时协议/解码工具、码流与原始YUV、ART探针和候选临时库已精确清理；保留产品模块、签名包、最终Debug与脱敏结果。
+
+
+
 ### Moonlight 手动添加计算机弹窗闪屏
 
 2026-10-09最终Debug客户端1.0.15、Moonlight6.1.0-9、Qt6.11.2、Guest Mesa26.2.2/GPU rev16，Host为Android16/PICO OS6.2、Spatial BOM6.0.0。APK SHA-256为1fcd9ef28f61e96785ab4c09f4dc4cc258b7c9d0f6c4f302b5f6b7b208e3f78d；同Debug签名覆盖安装，dataReset=false，未清应用数据、rootfs或Linux home。APK、GPU供给标记及实际加载库摘要一致；最终正常应用中心入口的添加计算机弹窗已打开并获得焦点，管理员确认“不再频闪”。该故障在当前版本及配置下复验通过，应用保持unverified，串流尚未配对。
@@ -1490,7 +1586,7 @@ Android Release未安装或运行；`run-as`上传只支持Debug，Release不开
 | rev16产品默认路径 | 缩放前后94/94源帧均169，清屏后均48，实际验证层错误0，正常关闭 | 映射验证层且安装回调；没有进程芯片覆盖或替代ICD |
 | 最终完整quick回归 | 178.5秒、单轮开闭，全部脚本断言通过 | Vulkan/Turnip及OpenGL/Zink真实L1像素、方向、全屏、自然缩放、双顶层/parent/popup/subsurface、正常及强制关闭 |
 | 正常Moonlight原弹窗 | 正常入口实际出窗，添加弹窗Surface完整，底色169，管理员确认不再频闪 | 当前版本原触发操作通过；未扩大为全部头显场景 |
-| 当前本机硬解 | 03:01:09.617Z hardware=true，QTI HEVC解码；03:01:09.746Z输出1帧后正常释放，应用选择hevc_spatial | 真实本机自检，不是网络串流验收；AVC独立检查不属于本次闪屏提交范围 |
+| 当前本机硬解 | 03:01:09.617Z hardware=true，QTI HEVC解码；03:01:09.746Z输出1帧后正常释放，应用选择hevc_spatial | 真实本机自检，不是网络串流验收；AVC独立通过证据见下述链接 |
 
 既有共享同步、完整纹理刷新及透明输出修复保留。[内核dma-buf合同](https://docs.kernel.org/driver-api/dma-buf.html)要求先等待GPU完成，再以START/END包围CPU访问；错误和超时不能当成就绪。同步失败时保留同尺寸last_good，没有有效旧图的新尺寸整帧延期，最长1秒，不呈现缺失元素的树。[Smithay0.7.0损伤](https://github.com/Smithay/smithay/blob/v0.7.0/src/backend/renderer/utils/wayland.rs)相对于renderer上次看到的surface commit，而纹理缓存属于不同wl_buffer槽位；没有逐缓存图像的损伤历史时采用完整刷新，上传量可观测。这些公共合同修复单独不足以消除原频闪。
 
@@ -1508,7 +1604,17 @@ Android Release未安装或运行；`run-as`上传只支持Debug，Release不开
 
 当前正常入口回执为Command:TimedOut，表示前台程序未在命令等待预算内退出；实际成功运行依据真实窗口、Surface、peer及交互证据，而非回执。目标进程只加载默认/opt/spatial-gpu库和ICD，没有LD_PRELOAD、验证层、芯片覆盖或替代驱动。焦点使用管理页同一“显示窗口”产品路径核对。[PICO官方窗口状态文档](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)区分focused、onstage与sighted；2026-10-08官方索引声明OS6.1语料，设备OS6.2状态及最终体验以实测为准。
 
-本机硬解桥与应用后端是独立工作，不纳入本次显示修复的代码提交；当前启动HEVC自检真实出帧，不能由此认定网络串流通过。最终Debug原弹窗频闪已解决；实际网络串流、端到端60fps及共存、AV1、Main10/HDR和清屏实现的性能差异未验证。Release不在本轮范围。自有诊断窗口、Guest读回库、验证层副本、缓存/等待开关及RD副本已精确清理，正常Moonlight保留供用户使用；原始证据仅保存在本机忽略目录，不入Git。
+本机硬解缺失弹窗已解决，AVC/HEVC输出、拒绝条件和协议生命周期证据见[硬解桥验证](#moonlight-硬解桥实施与验证)。最终Debug原弹窗频闪已解决；实际网络串流、端到端60fps及共存、AV1、Main10/HDR和清屏实现的性能差异未验证。Release不在本轮范围。自有诊断窗口、Guest读回库、验证层副本、缓存/等待开关及RD副本已精确清理，正常Moonlight保留供用户使用；原始证据仅保存在本机忽略目录，不入Git。
+
+### 既有像素对照与硬解边界
+
+通用输出密度修复保持：在Wayland client身份校验后、insert/registry dispatch前初始化output密度，提交/销毁同步surface树的output enter/leave，不按应用名特判。修复前Qt首绑scale1、随后才更新scale2，buffer_scale未同步，实际主界面被裁切；修复后首绑scale2、buffer_scale2、逻辑geometry1286×633与完整Surface布局已真机证明。完整布局通过不等于闪屏解决，当前状态见[弹窗诊断](#moonlight-手动添加计算机弹窗闪屏)。
+
+升级前Moonlight6.1.0-7、Qt6.11.2与Mesa26.2.2的启动段密集PixelCopy取得以下证据：默认GPU180/180张、单项完整上传178/180张、单项Host blit透明clear179/180张均仍有背景169↔218或近白跳变；软件Qt177/180张在弹窗出现后保持169，未获头显确认。每轮180请求、缩略输出256×125、原Surface1608×791且没有resize。这排除了“末段稳定截图就证明启动无闪白”的说法，但没有证明具体责任层。软件路径未进入产品，也不计GPU Gate通过；当前完整刷新依据缓冲纹理历史合同、Host clear依据透明输出合同保留，各自修复范围与原频闪分开判断。
+
+VAAPI/VDPAU及Turnip Vulkan视频扩展的宿主限制保持；图形GPU出图不等于硬件视频解码。升级前入口未接入Host解码，当前AVC/HEVC实际硬件输出及缺失弹窗已解决，见[硬解桥验证](#moonlight-硬解桥实施与验证)。网络串流、音画同步与实际时延不由本机解码或弹窗消失推导。
+
+官方依据为[Wayland输出与surface合同](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_surface)、[Qt6.11.2 Wayland窗口实现](https://github.com/qt/qtbase/blob/v6.11.2/src/plugins/platforms/wayland/qwaylandwindow.cpp)、[Moonlight6.1.0主程序](https://github.com/moonlight-stream/moonlight-qt/blob/v6.1.0/app/main.cpp)及[EGL交换语义](https://github.com/KhronosGroup/EGL-Registry/blob/main/sdk/docs/man/eglSwapBuffers.xml)；这些合同不能独自证明当前频闪根因。当前Debug构建与未证明范围统一见上述弹窗诊断。
 
 ## VS Code、Moonlight 与 Remmina VNC 安装
 
@@ -1574,16 +1680,9 @@ python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client
 python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.5.json --mode install --app remmina
 ```
 
-Release未构建或安装，用户命令：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source tools/activate-host.sh
-source scripts/lib/linux-common.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 正式keystore必须存在；Debug与Release签名冲突需卸载后重装，会清除app数据、rootfs及
 Linux home，需恢复rootfs/overlay和应用。Release smoke只断言无probe receiver及非
