@@ -62,3 +62,5 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 - onWindowMetadataChanged 原子传输原生 app_id/标题快照，主线程更新稳定 WindowId；初始 peerPid 写入注册表。目录/进程名称解析属于 app 组合层，标题日志只记长度，不记录文档标题。
 
 - beginSessionStop的discardWindows默认false，普通停止继续要求无原生角色；只有ApplicationRestartWorkflow的一次性“已全部保存”确认可传true。在相同停止令牌下暂停派发/禁止启动，失败恢复原display source，真实会话退出后join并清理。不得把此授权传播给正常close、Back或休眠恢复。
+
+- onWindowPresentationChanged 只在 native 目标帧成功后到达；主线程按 revision 退役旧端点，释放其输入租约、Surface 与 IME，再调用 window-host 的显示退役接口。onWindowRequest 和 nativeSurfaceReady 透传 presentationRevision；旧端点退出不等于 nativeCloseWindow。

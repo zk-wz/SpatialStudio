@@ -1,6 +1,60 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
+## GIMP重装后的初始窗口尺寸
+
+2026-10-08，当前Debug1.0.14、GIMP3.2.6-2、MEDIUM125%。用户保留的小窗口实际Surface899×614，PixelCopy已查看，工具箱和面板正常但编辑区窄。设备系统/etc/gimp/3.0/sessionrc已经是1720×976，SHA-256为f8c51790c5ef5e70cf7a0a897a2982a789d0501df96d8be571176dd3aeba5e1f；实际HOME为/home/spatialdesktop，没有GIMP3_DIRECTORY或XDG_CONFIG_HOME覆盖，个人.config/GIMP/3.2/sessionrc仍保存单窗口719×454。卸载重装保留HOME，个人会话优先使小尺寸继续生效。不是当前APK遗漏系统默认，也不是PRoot或父子关系缺陷。
+
+GIMP3.2.6上游[系统sessionrc](https://raw.githubusercontent.com/GNOME/gimp/GIMP_3_2_6/etc/sessionrc)为单窗口800×600，2770字节，SHA-256为97fcaa1cdac0ef83feee4b4b1e8940e5c58a657d7c227c1e72acf056a652ff26；[session_init](https://raw.githubusercontent.com/GNOME/gimp/GIMP_3_2_6/app/gui/session.c)先读个人会话，不存在时读取系统默认；[官方窗口管理说明](https://docs.gimp.org/3.0/en/gimp-prefs-window-management.html)规定退出时保存位置和大小。访问日期2026-10-08。“全新配置首次启动”和“保留旧个人配置的卸载重装”必须分别判断，前者通过不能证明后者已恢复正常尺寸。
+
+客户端RootfsManager只采用摘要匹配的原厂系统配置，将单窗口默认改为1720×976，其余工具箱、面板和记忆行为保留；个人会话与定制系统配置不自动覆盖。采用原子文件发布，启动和包安装后的公共GUI准备调用，覆盖先开终端再装GIMP的情况。窗口模型仍按自然尺寸及用户字号统一缩放和限幅，没有GIMP名称特判。该默认实现的Debug1.0.13制品SHA-256为bbc326ba4137b3dfbb7a9c6d896738149e474bdf7e0d863706fbea312fab85a2，37项rootfs-manager检查和模块边界检查通过；无个人会话的新profile首启2150×1266、调整后重开1800×1000，验证证据在tmp/gimp-size-restore/。这项默认配置仍有效，不将其宣称为旧个人配置迁移。
+
+本次按用户要求修正实际已有尺寸：先保留个人sessionrc备份，再只把单窗口(size 719 454)改为(size 1720 976)，原子发布且保持文件权限，逐字节核对其余内容未变，包括左/右面板宽188/261和位置。同步经公共resize入口将原有GIMP窗口调整为2150×1266，使当前窗口尺寸与后续保存一致；用户窗口保持打开。此次没有产品代码或APK变更，没有删除个人配置、清数据、重装应用或修改其他应用设置。实际个人文件摘要由ed1f48026cf2405c87e0972c47ddfde0d521aef6da3eb48227a08a5c50d2ddbb变为00618b05f1c59adff00ad3d155c953d0e8d54f6dea5f87ce084ffc9d094484c5。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：宿主已支持目标尺寸 | 原窗口2150×1266实际出图 |
+| PRoot | 不改：没有调用或权限兼容错误 | 实际个人配置719×454被正常读取 |
+| Linux公共环境 | 不改：系统首次默认继续1720×976 | 当前系统文件及摘要确认已生效 |
+| 共享平台 | 不改：使用现有resize和统一缩放 | 原窗口与启动副本均正确显示 |
+| 应用自身 | 修复：按用户要求一次调整已保存的尺寸 | 个人会话覆盖默认，其余配置保持 |
+
+动态复验一轮：先查看原窗口放大后的PixelCopy；再将修正后的实际个人sessionrc原样复制到独立临时profile，通过上游支持的GIMP3_DIRECTORY及正常GuestAppLauncher打开唯一自有测试实例，不在启动后调整它。该实例一打开实际Surface即2150×1266，PixelCopy已查看，工具箱、面板及欢迎内容正常。测试实例正常关闭，临时profile清理；再次读取实际个人配置仍是修正后的完整内容，原用户窗口仍2150×1266且有效。本轮验证的是当前保留会话文件的启动尺寸，不宣称已关闭并重开用户原窗口，也不覆盖其它个人偏好的迁移或PICO最终光学合成。
+
+证据在tmp/gimp-current-size/result.json、windows.json、personal-sessionrc、system-sessionrc、resized-window.json、retained-start-window.json和final-windows.json；实际截图为tmp/spatial-device-debug/20261008-224451-231546-capture/（原窗口）、20261008-225101-890143-capture/（调整后的原窗口）、20261008-225146-601800-capture/（保留会话副本启动）。复查使用Debug窗口快照命令，再按实际返回的windowId调用同skill的capture；已有成功证据不重复开窗。此尺寸以当前125%字号档为准，其他字号沿用共享缩放，用户后续手动修改仍正常记忆。
+
+```bash
+python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+```
+
+本轮只验证Debug；Android Release不在本轮范围，默认不交接换装命令。
+
+## GIMP 新建图像对话框的迟到父子关系
+
+2026-10-09，PICO Swan、Android16/API36、PICO OS6.2.0，GIMP3.2.6-2、GTK3.24.52。本项只处理文件→新建的父子呈现；其它GIMP功能沿用管理员已确认范围，不新增图标或性能问题。本轮使用Debug，Android Release不在范围。
+
+共享层仍支持迟到的真实父关系。窗口模型分开保存协议parent_id与实际presentation_parent_id，以presentation_revision处理迁移；目标根合成帧成功后退役旧显示端点，不关闭Guest对象或启动窗口丢失恢复。2026-10-08的63项模型、64项Host窗口JVM及单轮设父/换父/清父、resize/recreate实际像素通过；GIMP新建表单迁入主窗及一次取消后主窗保持出图也通过。这证明收到父关系后的迁移有效，不能证明对话框从未独立显示。固定[Wayland协议](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/main/stable/xdg-shell/xdg-shell.xml)允许映射后修改父关系，共享支持不能撤回。
+
+本次核对设备libspatial_native.so与既有Debug构建摘要一致，已包含presentation_migrated实现；正常应用中心入口启动GIMP一次，按实际截图操作文件→新建，产生一个新建对话框。03:05:03.389 UTC创建，03:05:03.472独立容器打开，03:05:03.516映射；03:05:10.972才收到准确window_parent，03:05:10.975嵌入迁移完成，03:05:10.977旧容器退役。约7.5秒内合成器仍处理475帧，最大单帧27.846毫秒、相邻帧日志最大间隔111毫秒，没有render_failed；不是合成线程整体阻塞。2150×1266主Surface实际截图确认表单最终合入，实时Surface列表无独立新建对话框。原始证据在tmp/gimp-parent-regression/native-version.json、collect-created-dialog.txt指向的20261009-120507-428156-collect及20261009-120501-981898-capture。
+
+第二个原因是应用未在显示前声明已知关系。[GIMP3.2.6对话框工厂](https://raw.githubusercontent.com/GNOME/gimp/GIMP_3_2_6/app/widgets/gimpdialogfactory.c)持有调用方传入的父窗口，但Linux分支只有dock_window_hint为KEEP_ABOVE时才设置transient_for；[配置默认值](https://raw.githubusercontent.com/GNOME/gimp/GIMP_3_2_6/app/config/gimpguiconfig.c)是UTILITY。当前个人及系统gimprc均无显式覆盖，因此走漏报已知父关系的默认路径；新建构造函数本身未提前显示顶层。[GTK3.24.52 Wayland实现](https://raw.githubusercontent.com/GNOME/gtk/3.24.52/gdk/wayland/gdkwindow-wayland.c)先把无父GtkDialog登记为orphan，收到非对话框窗口的focused configure后才补其父关系，因此等待长度取决于实际焦点事件，而非固定超时。以上固定版本上游源码访问日期2026-10-09。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：支持真实父子合成及独立端点退役 | 关系收到后5毫秒内完成嵌入及退役 |
+| PRoot | 不改：未涉及调用、权限或路径失败 | 实际父关系正常通过Wayland到达 |
+| Linux公共环境 | 不改：保留GTK的无父对话框焦点补偿 | GIMP持有准确父窗口却未提前声明 |
+| 共享平台 | 不改：保留已生效的迟到父关系迁移 | 本次部署摘要及迁移时序均确认有效 |
+| 应用自身 | 修复：采用上游窗口策略使已知父关系提前声明 | 保持在上方策略调用transient_for |
+
+客户端RootfsManager对固定原厂系统etc/gimp/3.0/gimprc采用上游(dock-window-hint keep-above)默认选项，在GUI准备和会话启动持有本树使用权时原子发布。原包配置37763字节，SHA-256为e199a8c38fa877e6a0bea9e46d61ac8032740c287d7bbfc7cd8ea2bb7d217232；只采用完全匹配的普通文件，读取上限64KiB。定制系统配置和全部个人gimprc/sessionrc保持，个人偏好仍优先；既有系统sessionrc的首次尺寸配置独立保留。此选项也作用于GIMP浮动工具窗口的上层策略，不改变其它应用、隔离或PRoot，不用标题、PID、应用名称或等待时间猜测父关系，应用二进制保持上游。
+
+最终Debug客户端清单1.0.16、APK SHA-256为079e0c284c266cfd80c1561fe3ad210ed324e3ae53f2fc046fc38bbd41d47867，设备已安装制品摘要完全一致。同签名覆盖安装未清数据；rootfs-manager的42项测试通过，包含定制系统及个人配置保留。本项交付沿用已安装APK与已签分发来源匹配的guest-base摘要9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db，目录来源vscode-cli-clean-r7-20261008；底座、注册表、目录及合集匹配校验全部保留，未把尚无匹配供给的新生成底座混入此包，开发目录原生成文件完整保留。系统gimprc采用后摘要c36c6c9be20583299603b0e9540f6e6a9aa069cb5f146d83d5902d45c9672491，当前个人配置无窗口策略覆盖，原尺寸2150×1266保持。
+
+通过正常应用中心入口启动、按实际截图点击文件→新建，唯一新建对话框03:27:03.701747 UTC声明准确父WindowId，03:27:03.747首次映射，父声明提前约45毫秒；全程没有该子WindowId的container_opened，未经过独立显示或迟到迁移。主Surface的2150×1266实际截图已查看，表单直接显示在主窗中，实时Surface列表只有GIMP主窗及其它会话窗口。一次点击取消后03:27:59.503 Guest正常销毁子窗，主Surface继续有效并恢复编辑界面，实际截图已查看；随后正常关闭本轮自有GIMP，未关闭其它会话的Chromium窗口。本轮一次最小复现、一次有效新建复验；复验启动曾被同摘要APK再次覆盖安装中断，只恢复启动补齐操作，没有重复新建或全套矩阵。
+
+最终证据为tmp/gimp-parent-regression/final-result.json、build-result.json、installed-apk.json、default-adoption.json、final-dialog.png、final-cancel.png及20261009-122813-134019-collect。原故障在上述固定版本及默认配置下通过，I06标已解决，不补记整个应用审核或无关Gate通过。用户以后显式改回其它窗口策略时其个人配置仍优先；共享迟到关系支持保持。PixelCopy只证明实际Android Surface，不能证明PICO最终光学合成。
+
 
 ## 离线与应用供给
 
@@ -80,6 +134,24 @@ Back 由能力注册表/desktop 显式声明；Swan 重复投递按同一输入�
 Thunar Alt+Left、Chromium BrowserBack 与默认 GIMP 窗口回退有真机验证，实体鼠标侧键及
 最新 Release 尚未验收。键盘/剪贴板正文不入日志。
 
+## 系统关闭后恢复窗口的空间位置
+
+2026-10-09用户要求在PICO系统关闭未保存文档后，保存确认继续承载于关闭前的位置。GIMP3.2.6-2及当前窗口策略由管理员确认完成，当前客户端清单1.0.16标记verified，停止该应用专项测试；本项属于共享宿主恢复，不重新开放GIMP审核。
+
+当前SpatialWindowHost在非配置重建的Activity销毁后保存Linux窗口模型、尺寸和父子关系，发送正常关闭，700毫秒后为仍存活的Guest窗口创建新generation的PICO容器。WindowContainerRegistry同时变更容器tag；现有记录没有空间位姿字段，打开使用既有模板的初始放置。用户报告与该实现边界一致，空间位置是否可恢复尚待当前SDK及普通应用UID验证，不把Surface像素当空间位置证据。
+
+官方中文llms索引2026-10-09读取成功，语料声明PICO OS6.1；项目冻结Spatial BOM6.0.0，设备OS6.2.0。[窗口声明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)的placement只定义相对存活锚点的方向及偏移，新窗口朝向由系统决定；[打开关闭](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_打开或关闭-windowcontainer.md)的同名非空tag复用承接仍存在的窗口，不能单凭该说明推断销毁后会保存绝对位姿。项目冻结的 Spatial SDK 6.0.0 `WindowContainerProperties` 只提供 `beforeSettingPlacementConfiguration`，其 `PlacementConfiguration` 是锚点窗口、方向和偏移量；`SpatialContainerManager` 对外提供打开、按 tag 复用、恢复前台、关闭和尺寸调整，没有面向普通应用的绝对位姿读取或写回接口。设备实际加载的 `/system/framework/spatial-sdk-foundation.jar` 与项目 BOM 6.0.0一致；本轮只读检查未发现可用于保存/恢复关闭前空间位置的公开接口。官方文档也没有把销毁后同tag重开定义为位姿恢复，因此不能把 bundle 中自定义字段当作有效位置协议。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 受限：当前普通UID无位姿读写能力 | SDK公开接口只有锚点方向偏移 |
+| PRoot | 不改：窗口位置不在Guest协议内 | Wayland只传窗口内容和父关系 |
+| Linux公共环境 | 不改：应用不能提供PICO绝对位姿 | 恢复位置由宿主容器管理 |
+| 共享平台 | 待PICO提供接口后实现位置快照 | 当前恢复只保存尺寸和身份 |
+| 应用自身 | 不改：保存提示与文档恢复已正常 | 与GIMP或具体应用无关 |
+
+因此本问题当前不能通过合法的应用配置或共享层启发式解决；不写入伪造坐标，也不把关闭前屏幕像素、窗口尺寸或标题当空间位姿。保留现有恢复机制，窗口会在系统默认位置重建；已达到当前设备和SDK能力边界，停止本范围兼容尝试。若未来SDK提供容器位姿快照/恢复接口，再在P6-018中实现“关闭前读取→新generation打开时写回”，并对用户接受的空间定位语义做一次Debug真机复验。
+
 ## 容器关闭与未保存文档
 
 2026-10-05，PICO Swan / Android16 API36 / OS6.2.0，固件构建20260929123621，
@@ -136,7 +208,7 @@ python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture --wi
 正常交互从运行列表“请求关闭”或应用内关闭进入；系统X需在头显实际点击。仅用临时
 文档验证保存/不保存/取消、两级文件选择与等待、共享实例的一窗正常退出、明确强退及
 同会话首次重启。静态smoke不覆盖这些交互，也不证明空间位置或最终实体鼠标体验。
-Release由用户用正式keystore执行，命令与换签数据清除见[复验与Release](#复验与-release)。
+Android Release不在该验证范围，当前实验使用Debug。
 P6-003按管理员决定已完成当前阶段任务；逐款应用审核独立维护，本节不证明完整Office发布验收。
 
 资料于2026-10-05通过Linux HTTPS核对：PICO中文llms索引声明OS6.1语料；
@@ -853,16 +925,9 @@ scripts/smoke-device-linux.sh --configuration Debug --apk tmp/window-names/app-d
 头显最终导航栏名称/截断、实际系统最小化、Host媒体名称及Release尚未证明，P6-012继续开放。
 当前保留Mousepad、Thunar窗口供用户查看应用名与标题。
 
-正式keystore配置好后由用户运行，agent未安装Release：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source tools/activate-host.sh
-source scripts/lib/linux-common.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleRelease --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 换签安装需卸载重装，`--allow-data-reset`授权脚本处理签名冲突并清除应用数据/rootfs/home，
 之后重新安装离线环境。Release smoke仅做ABI/SDK、无Debug probe receiver、非DEBUGGABLE等

@@ -20,6 +20,7 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
         min_height: i32,
         max_width: i32,
         max_height: i32,
+        presentation_revision: u32,
     );
 
     /// An existing xdg_toplevel autonomously changed its visible window
@@ -48,6 +49,9 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// The client re-parented an existing toplevel (`xdg_toplevel.set_parent`).
     /// `parent_id` None = detached. Only sent on validated changes.
     fn on_window_parent_changed(&self, window_id: String, parent_id: Option<String>);
+
+    /// Destination frame is displayed; retire obsolete endpoints without closing the guest.
+    fn on_window_presentation_changed(&self, window_id: String, embedded: bool, revision: u32);
 
     /// Current app_id and title, coalesced at 250 ms with a trailing update.
     fn on_window_metadata_changed(&self, window_id: String, app_id: String, title: String);

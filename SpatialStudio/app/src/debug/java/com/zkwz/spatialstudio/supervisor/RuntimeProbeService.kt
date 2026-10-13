@@ -41,6 +41,7 @@ class RuntimeProbeService : Service() {
         const val ACTION_SET_MAX_WINDOWS = "com.zkwz.spatialstudio.action.service.SET_MAX_WINDOWS"
         const val ACTION_INPUT_INJECT = "com.zkwz.spatialstudio.action.service.INPUT_INJECT"
         const val ACTION_GPU_PROVISION = "com.zkwz.spatialstudio.action.service.GPU_PROVISION"
+        const val ACTION_SELECT_MEDIA_LIBRARY = "com.zkwz.spatialstudio.action.service.SELECT_MEDIA_LIBRARY"
         const val ACTION_OPEN_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.OPEN_MEDIA_PLAYER"
         const val ACTION_CONTROL_MEDIA_PLAYER = "com.zkwz.spatialstudio.action.service.CONTROL_MEDIA_PLAYER"
         const val ACTION_CAPTURE_MEDIA_FRAME = "com.zkwz.spatialstudio.action.service.CAPTURE_MEDIA_FRAME"
@@ -281,7 +282,17 @@ class RuntimeProbeService : Service() {
                     intent.getStringExtra("title"),
                     mediaPath,
                 )
-                lastMediaPlayerWindowId = graph.windowHost.openMediaPlayer(mediaPath, title)
+                val benchmark = intent.getStringExtra("benchmark_decode")?.let { raw ->
+                    com.zkwz.spatialstudio.media.MediaBenchmarkDecode.entries.firstOrNull { it.name == raw }
+                        ?: return@postToMain
+                }
+                lastMediaPlayerWindowId = graph.windowHost.openMediaPlayer(mediaPath, title, benchmark)
+            }
+
+            ACTION_SELECT_MEDIA_LIBRARY -> postToMain(startId) {
+                val id = mediaWindowId(intent) ?: return@postToMain
+                val path = RuntimeProbeMediaInput.mediaPath(intent.getStringExtra("media_path")) ?: return@postToMain
+                graph.windowHost.selectMediaLibraryFileForDebug(id, path)
             }
 
             ACTION_CONTROL_MEDIA_PLAYER -> postToMain(startId) {

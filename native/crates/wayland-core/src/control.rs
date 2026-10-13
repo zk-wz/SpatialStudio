@@ -16,6 +16,7 @@ pub enum ControlMsg {
         width: i32,
         height: i32,
         content_corner_radius: i32,
+        presentation_revision: u32,
     },
     /// The live PICO Surface changed size without being recreated.
     ResizeWindow {

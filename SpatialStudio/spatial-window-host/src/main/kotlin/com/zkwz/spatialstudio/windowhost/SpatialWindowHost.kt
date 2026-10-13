@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
+import com.zkwz.spatialstudio.media.MediaBenchmarkDecode
 import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
 import com.pico.spatial.core.container.SpatialContainerManager
@@ -122,6 +123,7 @@ class SpatialWindowHost(
         appId: String = "",
         backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
         peerPid: Int = 0,
+        presentationRevision: Int = 0,
     ): WindowId {
         linuxSizing[windowId] = sizing
         val spec = WindowContainerSpecs.LINUX_WINDOW
@@ -129,7 +131,7 @@ class SpatialWindowHost(
         val contentCornerRadiusPx = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
         val normalizedSizing = framedSizing.content
         val containerSizing = framedSizing.container
-        val tag = containerTag(sessionId.raw, windowId.raw)
+        val tag = containerTag(sessionId.raw, windowId.raw) + "/presentation-$presentationRevision"
         registry.onOpenRequested(
             windowId,
             WindowContentSource.LINUX,
@@ -137,6 +139,7 @@ class SpatialWindowHost(
             tag,
             parentId,
             backPolicy = backPolicy,
+            presentationRevision = presentationRevision,
         )
         if (appId.isNotEmpty()) registry.updateAppId(windowId, appId)
         registry.updatePeerPid(windowId, peerPid)
@@ -192,6 +195,7 @@ class SpatialWindowHost(
         return Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putInt(BUNDLE_KEY_WINDOW_GENERATION, generation)
+            putInt(BUNDLE_KEY_WINDOW_PRESENTATION_REVISION, registry.windows.value[id]?.presentationRevision ?: 0)
             putString(BUNDLE_KEY_PARENT_ID, parent)
             putInt(BUNDLE_KEY_WINDOW_WIDTH, content.width)
             putInt(BUNDLE_KEY_WINDOW_HEIGHT, content.height)
@@ -205,15 +209,15 @@ class SpatialWindowHost(
         }
     }
 
-    internal fun ownsLinuxEndpoint(id: WindowId, generation: Int): Boolean =
-        registry.windows.value[id]?.let { it.generation == generation } == true
+    internal fun ownsLinuxEndpoint(id: WindowId, generation: Int, revision: Int): Boolean =
+        registry.ownsEndpoint(id, generation, revision)
 
     /** Recreated Activities consume the latest content size, not the original Intent size. */
-    internal fun currentLinuxWindowSizing(id: WindowId, generation: Int): LinuxWindowSizing? =
-        linuxSizing[id]?.takeIf { ownsLinuxEndpoint(id, generation) }?.normalized()
+    internal fun currentLinuxWindowSizing(id: WindowId, generation: Int, revision: Int): LinuxWindowSizing? =
+        linuxSizing[id]?.takeIf { ownsLinuxEndpoint(id, generation, revision) }?.normalized()
 
-    internal fun onLinuxSurfaceReady(id: WindowId, generation: Int, width: Int, height: Int) {
-        if (!ownsLinuxEndpoint(id, generation)) return
+    internal fun onLinuxSurfaceReady(id: WindowId, generation: Int, revision: Int, width: Int, height: Int) {
+        if (!ownsLinuxEndpoint(id, generation, revision)) return
         linuxSizing[id]?.let { linuxSizing[id] = it.copy(width = width, height = height) }
         if (registry.onRecoveredSurface(id, generation)) {
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_recovered", windowId = id.raw,
@@ -222,9 +226,9 @@ class SpatialWindowHost(
     }
 
     /** A lost Android endpoint is not permission to destroy the Linux window or its parent model. */
-    internal fun onLinuxContainerDestroyed(id: WindowId, generation: Int) {
+    internal fun onLinuxContainerDestroyed(id: WindowId, generation: Int, revision: Int) {
         val record = registry.windows.value[id] ?: return
-        if (record.generation != generation) return
+        if (record.generation != generation || record.presentationRevision != revision) return
         if (record.state == WindowState.CLOSING) {
             registry.onContainerClosed(id)
             return
@@ -243,7 +247,7 @@ class SpatialWindowHost(
         // Ordinary clients usually destroy their toplevel before this timer, so no window flashes back.
         mainHandler.postDelayed({
             val current = registry.windows.value[id]
-            if (current?.generation != next.generation || !current.recovering || current.state == WindowState.CLOSING) return@postDelayed
+            if (current?.generation != next.generation || current.presentationRevision != next.presentationRevision || !current.recovering || current.state == WindowState.CLOSING) return@postDelayed
             launchRecovery(current)
         }, 700)
     }
@@ -257,7 +261,7 @@ class SpatialWindowHost(
                 linuxBundle(id, record.parentId, sizing, record.backPolicy, record.generation))
             mainHandler.postDelayed({
                 val pending = registry.windows.value[id]
-                if (pending?.generation == record.generation && pending.recovering) {
+                if (pending?.generation == record.generation && pending.presentationRevision == record.presentationRevision && pending.recovering) {
                     // Surface creation can wait for headset wake/foreground indefinitely.
                     // Missing display readiness is never permission to discard a document.
                     StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "container_recovery_waiting",
@@ -338,7 +342,13 @@ class SpatialWindowHost(
     }
 
     /** Opens a product host-decoded media window over a private app-files-relative source. */
-    fun openMediaPlayer(mediaPath: String, title: String): WindowId {
+    fun openMediaLibrary(title: String): WindowId = openMediaWindow(null, title, null)
+
+    fun openMediaPlayer(mediaPath: String, title: String, benchmarkDecode: MediaBenchmarkDecode? = null): WindowId =
+        openMediaWindow(mediaPath, title, benchmarkDecode)
+
+    private fun openMediaWindow(mediaPath: String?, title: String, benchmarkDecode: MediaBenchmarkDecode?): WindowId {
+        require(benchmarkDecode == null || BuildConfig.DEBUG)
         val windowId = Ids.newWindowId()
         val spec = WindowContainerSpecs.MEDIA_PLAYER
         val tag = containerTag(sessionId.raw, windowId.raw)
@@ -352,7 +362,9 @@ class SpatialWindowHost(
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, windowId.raw)
             putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
+            putBoolean(BUNDLE_KEY_MEDIA_LIBRARY, mediaPath == null)
             putString(BUNDLE_KEY_MEDIA_PATH, mediaPath)
+            benchmarkDecode?.let { putString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE, it.name) }
             putString(BUNDLE_KEY_MEDIA_TITLE, title.take(160))
             putInt(BUNDLE_KEY_WINDOW_WIDTH, contentSize.width)
             putInt(BUNDLE_KEY_WINDOW_HEIGHT, contentSize.height)
@@ -402,6 +414,9 @@ class SpatialWindowHost(
 
     fun controlMediaPlayer(windowId: WindowId, command: MediaCommand): MediaPlaybackSnapshot? =
         mediaControls[windowId]?.execute(command)
+
+    fun selectMediaLibraryFileForDebug(windowId: WindowId, relativePath: String): Boolean =
+        BuildConfig.DEBUG && mediaControls[windowId]?.selectLibraryMediaForDebug(relativePath) == true
 
     fun captureMediaFrame(windowId: WindowId, requestId: String): Boolean =
         mediaControls[windowId]?.captureFrame(requestId) ?: false
@@ -457,8 +472,36 @@ class SpatialWindowHost(
         }
     }
 
+    private val pendingRetirements = mutableMapOf<String, WindowRecord>()
+
+    /** Retire a displayed host endpoint after its guest tree has moved into its parent. */
+    fun retireLinuxWindow(windowId: WindowId, revision: Int): Boolean {
+        val record = registry.retireForEmbedding(windowId, revision) ?: return false
+        linuxSizing.remove(windowId)
+        windowBundles.remove(windowId)
+        recoveryNotLaunched.remove(windowId)
+        pendingRetirements[record.tag] = record
+        try {
+            SpatialContainerManager.closeWindowContainer(record.containerName, record.tag)
+            pendingRetirements.remove(record.tag)
+            StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_presentation_retired",
+                windowId = windowId.raw, fields = mapOf("revision" to revision.toString(), "tag" to record.tag))
+        } catch (e: Throwable) {
+            StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, "container_presentation_retire_failed",
+                windowId = windowId.raw, result = "error", errorCode = ErrorCode.CONTAINER_CLOSE_FAILED,
+                fields = mapOf("revision" to revision.toString(), "detail" to (e.message ?: "")))
+            throw e
+        }
+        return true
+    }
+
     /** Closes the window for [windowId]. Actual registry removal is activity-driven (onDestroy). */
     fun closeWindow(windowId: WindowId) {
+        // A real guest close also retries any prior SDK retirement failure for its exact tags.
+        pendingRetirements.values.filter { it.windowId == windowId }.toList().forEach { retired ->
+            SpatialContainerManager.closeWindowContainer(retired.containerName, retired.tag)
+            pendingRetirements.remove(retired.tag)
+        }
         val record = registry.windows.value[windowId]
         if (record == null) {
             StructuredLog.event(

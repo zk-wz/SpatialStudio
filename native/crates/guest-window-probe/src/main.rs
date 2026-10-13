@@ -3,7 +3,7 @@
 //! grab/dismiss and wl_subsurface z-order/damage against the host compositor.
 //!
 //! Usage: guest-window-probe <mode>
-//! Modes: orient | geometry | metadata | multi | parent | popup | subsurface
+//! Modes: orient | geometry | metadata | fullscreen | multi | parent | parent-late | popup | subsurface
 //! Exit codes: 0 = xdg close received (clean shutdown), 1 = bad usage,
 //!             2 = protocol/connection error.
 //!
@@ -61,7 +61,8 @@ const OFF_POPUP: usize = OFF_B + MAIN_BYTES;
 const OFF_SUB1: usize = OFF_POPUP + POPUP_BYTES;
 const OFF_SUB2A: usize = OFF_SUB1 + SUB1_BYTES;
 const OFF_SUB2B: usize = OFF_SUB2A + SUB2_BYTES;
-const POOL_SIZE: usize = OFF_SUB2B + SUB2_BYTES;
+const OFF_C: usize = OFF_SUB2B + SUB2_BYTES;
+const POOL_SIZE: usize = OFF_C + MAIN_BYTES;
 
 // colors (B,G,R,A byte order in memory)
 const QUAD_TL: [u8; 4] = [0x00, 0x00, 0xFF, 0xFF]; // red
@@ -85,8 +86,10 @@ enum Mode {
     Orient,
     Geometry,
     Metadata,
+    Fullscreen,
     Multi,
     Parent,
+    ParentLate,
     Popup,
     Subsurface,
 }
@@ -96,6 +99,7 @@ enum Mode {
 enum WIndex {
     WinA,
     WinB,
+    WinC,
     Popup,
     Sub1,
     Sub2,
@@ -146,6 +150,8 @@ struct AppState {
     pointer: Option<wl_pointer::WlPointer>,
     win_a: Option<WinState>,
     win_b: Option<WinState>,
+    win_c: Option<WinState>,
+    parent_step: u8,
     popup: Option<PopupState>,
     popup_created: bool,
     sub1: Option<SubState>,
@@ -153,6 +159,8 @@ struct AppState {
     geometry_changed: bool,
     closed_printed: bool,
     output_scale: i32,
+    fullscreen_requested: bool,
+    fullscreen_configured: bool,
 }
 
 impl Drop for SubState {
@@ -309,6 +317,7 @@ impl AppState {
         let win = match idx {
             WIndex::WinA => self.win_a.as_mut(),
             WIndex::WinB => self.win_b.as_mut(),
+            WIndex::WinC => self.win_c.as_mut(),
             _ => None,
         };
         let Some(win) = win else { return };
@@ -316,9 +325,12 @@ impl AppState {
             return;
         }
         let offset = win.buffer_offset;
-        let purple = self.mode == Mode::Multi && idx == WIndex::WinB;
+        let purple = matches!(self.mode, Mode::Multi | Mode::ParentLate) && idx == WIndex::WinB;
+        let child = self.mode == Mode::ParentLate && idx == WIndex::WinC;
         paint_region(offset, MAIN_BYTES, |s| {
-            if purple {
+            if child {
+                fill_solid(s, WIDTH, HEIGHT, [255, 200, 0, 255]);
+            } else if purple {
                 fill_solid(s, WIDTH, HEIGHT, WIN_B_COLOR);
             } else {
                 fill_quadrants(s, WIDTH, HEIGHT);
@@ -366,6 +378,9 @@ impl AppState {
             (Mode::Multi, WIndex::WinB) => println!("probe:multi:winB"),
             (Mode::Parent, WIndex::WinA) if b => println!("probe:parent:mapped"),
             (Mode::Parent, WIndex::WinB) if a => println!("probe:parent:mapped"),
+            (Mode::ParentLate, _) if a && b && self.win_c.as_ref().is_some_and(|w| w.painted) => {
+                println!("probe:parent-late:mapped")
+            }
             (Mode::Popup, WIndex::WinA) => println!("probe:popup:toplevel"),
             (Mode::Subsurface, WIndex::WinA) => println!("probe:subsurface:mapped"),
             _ => {}
@@ -376,12 +391,14 @@ impl AppState {
         let was_painted = match idx {
             WIndex::WinA => self.win_a.as_ref().map(|w| w.painted).unwrap_or(true),
             WIndex::WinB => self.win_b.as_ref().map(|w| w.painted).unwrap_or(true),
+            WIndex::WinC => self.win_c.as_ref().map(|w| w.painted).unwrap_or(true),
             _ => true,
         };
         self.paint_win(idx);
         let now_painted = match idx {
             WIndex::WinA => self.win_a.as_ref().map(|w| w.painted).unwrap_or(false),
             WIndex::WinB => self.win_b.as_ref().map(|w| w.painted).unwrap_or(false),
+            WIndex::WinC => self.win_c.as_ref().map(|w| w.painted).unwrap_or(false),
             _ => false,
         };
         self.on_win_painted(idx, !was_painted && now_painted);
@@ -390,6 +407,42 @@ impl AppState {
     /// wl_pointer press in popup mode: create + grab the popup with the press
     /// serial (the compositor INPUT_INJECT drives this deterministically).
     fn on_pointer_press(&mut self, serial: u32) {
+        if self.mode == Mode::ParentLate {
+            self.parent_step += 1;
+            if self.parent_step == 5 {
+                if let Some(child) = self.win_c.take() {
+                    child.toplevel.destroy();
+                    child.xdg_surface.destroy();
+                    child.surface.destroy();
+                }
+            } else if let Some(child) = &self.win_c {
+                let parent = match self.parent_step {
+                    1 | 4 => self.win_a.as_ref(),
+                    2 => self.win_b.as_ref(),
+                    _ => None,
+                };
+                child.toplevel.set_parent(parent.map(|w| &w.toplevel));
+                // Duplicate validated requests must neither reopen nor retire again.
+                child.toplevel.set_parent(parent.map(|w| &w.toplevel));
+            }
+            println!("probe:parent-late:step:{}", self.parent_step);
+            return;
+        }
+        if self.mode == Mode::Fullscreen {
+            self.fullscreen_requested = !self.fullscreen_requested;
+            if let Some(win) = &self.win_a {
+                // Duplicate requests must still produce the requested state.
+                for _ in 0..2 {
+                    if self.fullscreen_requested {
+                        win.toplevel.set_fullscreen(None);
+                    } else {
+                        win.toplevel.unset_fullscreen();
+                    }
+                }
+                println!("probe:fullscreen:requested:{}", self.fullscreen_requested);
+            }
+            return;
+        }
         if self.mode != Mode::Popup || self.popup.is_some() || self.popup_created {
             return;
         }
@@ -484,8 +537,10 @@ impl AppState {
             Mode::Orient => println!("probe:orient:closed"),
             Mode::Geometry => println!("probe:geometry:closed"),
             Mode::Metadata => println!("probe:metadata:closed"),
+            Mode::Fullscreen => println!("probe:fullscreen:closed"),
             Mode::Multi => println!("probe:multi:closed"),
             Mode::Parent => println!("probe:parent:closed"),
+            Mode::ParentLate => println!("probe:parent-late:closed"),
             Mode::Popup => println!("probe:popup:closed"),
             Mode::Subsurface => println!("probe:subsurface:closed"),
         }
@@ -619,6 +674,16 @@ impl Dispatch<xdg_surface::XdgSurface, WIndex> for AppState {
     ) {
         if let xdg_surface::Event::Configure { serial } = event {
             xdg_surface.ack_configure(serial);
+            if state.mode == Mode::Fullscreen && *idx == WIndex::WinA {
+                if let Some(win) = &state.win_a {
+                    // Publish only after the client received and acknowledged
+                    // the actual wire state, then redraw the configured frame.
+                    win.surface.attach(Some(&win.buffer), 0, 0);
+                    win.surface.damage_buffer(0, 0, WIDTH, HEIGHT);
+                    win.surface.commit();
+                    println!("probe:fullscreen:acked:{}", state.fullscreen_configured);
+                }
+            }
             if *idx == WIndex::Popup {
                 if let Some(popup) = state.popup.as_mut() {
                     popup.acked = true;
@@ -674,7 +739,15 @@ impl Dispatch<xdg_toplevel::XdgToplevel, WIndex> for AppState {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            xdg_toplevel::Event::Configure { .. } => state.on_toplevel_configure(*idx),
+            xdg_toplevel::Event::Configure { states, .. } => {
+                if state.mode == Mode::Fullscreen {
+                    state.fullscreen_configured = states.chunks_exact(4).any(|bytes| {
+                        u32::from_ne_bytes(bytes.try_into().unwrap())
+                            == xdg_toplevel::State::Fullscreen as u32
+                    });
+                }
+                state.on_toplevel_configure(*idx);
+            }
             xdg_toplevel::Event::Close => {
                 state.running = false;
                 state.print_closed();
@@ -818,7 +891,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 2 {
         eprintln!(
-            "usage: guest-window-probe <orient|geometry|metadata|multi|parent|popup|subsurface>"
+            "usage: guest-window-probe <orient|geometry|metadata|fullscreen|multi|parent|parent-late|popup|subsurface>"
         );
         std::process::exit(1);
     }
@@ -826,8 +899,10 @@ fn main() {
         "orient" => Mode::Orient,
         "geometry" => Mode::Geometry,
         "metadata" => Mode::Metadata,
+        "fullscreen" => Mode::Fullscreen,
         "multi" => Mode::Multi,
         "parent" => Mode::Parent,
+        "parent-late" => Mode::ParentLate,
         "popup" => Mode::Popup,
         "subsurface" => Mode::Subsurface,
         other => {
@@ -896,6 +971,8 @@ fn main() {
         pointer: None,
         win_a: None,
         win_b: None,
+        win_c: None,
+        parent_step: 0,
         popup: None,
         popup_created: false,
         sub1: None,
@@ -903,6 +980,8 @@ fn main() {
         geometry_changed: false,
         closed_printed: false,
         output_scale: 1,
+        fullscreen_requested: false,
+        fullscreen_configured: false,
     };
 
     let _output: wl_output::WlOutput = globals.bind(&qh, 2..=4, ()).unwrap();
@@ -936,7 +1015,7 @@ fn main() {
             .xdg_surface
             .set_window_geometry(160, 90, 1600, 900);
     }
-    if matches!(mode, Mode::Multi | Mode::Parent) {
+    if matches!(mode, Mode::Multi | Mode::Parent | Mode::ParentLate) {
         let win_b = AppState::new_win(
             &compositor,
             &wm_base,
@@ -954,7 +1033,20 @@ fn main() {
         }
         state.win_b = Some(win_b);
     }
-    if mode == Mode::Popup {
+    if mode == Mode::ParentLate {
+        let child = AppState::new_win(
+            &compositor,
+            &wm_base,
+            &state.pool,
+            &qh,
+            WIndex::WinC,
+            OFF_C,
+            "probe-win-c",
+        );
+        child.xdg_surface.set_window_geometry(0, 0, 300, 200);
+        state.win_c = Some(child);
+    }
+    if matches!(mode, Mode::Popup | Mode::Fullscreen | Mode::ParentLate) {
         let seat = match globals.bind::<wl_seat::WlSeat, _, _>(&qh, 1..=9, ()) {
             Ok(v) => v,
             Err(e) => {
@@ -1078,6 +1170,7 @@ fn main() {
     }
     drop(state.win_a);
     drop(state.win_b);
+    drop(state.win_c);
     drop(state.popup);
     drop(state.sub1);
     drop(state.sub2);
@@ -1089,8 +1182,10 @@ fn main() {
             Mode::Orient => "orient",
             Mode::Geometry => "geometry",
             Mode::Metadata => "metadata",
+            Mode::Fullscreen => "fullscreen",
             Mode::Multi => "multi",
             Mode::Parent => "parent",
+            Mode::ParentLate => "parent-late",
             Mode::Popup => "popup",
             Mode::Subsurface => "subsurface",
         }

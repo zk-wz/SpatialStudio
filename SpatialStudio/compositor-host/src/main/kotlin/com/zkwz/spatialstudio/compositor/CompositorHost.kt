@@ -98,6 +98,7 @@ class CompositorHost(
             minHeight: Int,
             maxWidth: Int,
             maxHeight: Int,
+            presentationRevision: Int,
         ) {
             mainHandler.post {
                 try {
@@ -116,6 +117,7 @@ class CompositorHost(
                         appId,
                         backPolicyLookup(appId),
                         peerPid = pid,
+                        presentationRevision = presentationRevision,
                     )
                     launchLookup(pid)?.let { launchId ->
                         CompositorNative.nativeSetLaunchId(windowId, launchId)
@@ -197,6 +199,30 @@ class CompositorHost(
                     windowId = windowId, result = "ok",
                     fields = mapOf("parentId" to (parentId ?: "")),
                 )
+            }
+        }
+
+        override fun onWindowPresentationChanged(windowId: String, embedded: Boolean, revision: Int) {
+            mainHandler.post {
+                if (embedded) {
+                    val id = WindowId(windowId)
+                    val record = windowHost.registry.windows.value[id]
+                    if (record != null && record.presentationRevision < revision) {
+                        releasePointerButtons(windowId, android.os.SystemClock.uptimeMillis())
+                        focusedWindows.remove(windowId)
+                        imeTargets[windowId]?.onImeDisable()
+                        pendingClientResizes.remove(windowId)
+                        onSurfaceGone(id)
+                        try {
+                            windowHost.retireLinuxWindow(id, revision)
+                        } catch (_: Exception) {
+                            // The host retains the exact failed retirement tag and logs the SDK error.
+                            return@post
+                        }
+                    }
+                }
+                StructuredLog.event(LogLevel.INFO, Component.NATIVE_BRIDGE, "window_presentation_changed",
+                    windowId = windowId, fields = mapOf("embedded" to embedded.toString(), "revision" to revision.toString()))
             }
         }
 
@@ -479,6 +505,7 @@ class CompositorHost(
             width,
             height,
             contentCornerRadiusPx,
+            windowHost.registry.windows.value[windowId]?.presentationRevision ?: return,
         )
         if (handle > 0) {
             surfaceHandles[windowId.raw] = handle

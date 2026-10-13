@@ -131,3 +131,9 @@ JVM 单测覆盖纯逻辑（spec→px、registry/generation/显式恢复/终态�
 - 显示既有窗口保留WindowId/tag/generation/guest peer；Linux重发当前尺寸、父关系和代次，媒体保留原始打开参数。
   打开参数仅在Host私有内存中复制，窗口关闭同步释放，不输出媒体路径。Boolean返回仅表示请求已发送，
   不证明焦点、位置或头显可见；关闭中/不存在窗口拒绝，失败恢复仍遵守显式generation重试。
+
+- 传统wheel通道保留分数格，不设最小步长下限；finger与wheel分别转换。当前试用8连续单位/格，native按8单位换算一格120的v120计数；两侧必须同步，不按GIMP/imv或窗口名乘补偿倍率。连续距离减小不保证使用格数的应用同步减速，实体手感仍需确认。
+
+- Linux 容器 Bundle 同时携带 presentationRevision 与 generation；Activity 的 Surface、输入、销毁及恢复回调均核对二者。显示迁移退役先移除旧端点所有权再按精确 tag 关闭 PICO 容器，不调用 registry.onClosed、不请求 Guest close、不启动容器恢复；新的显示版本使用不同 tag，拒绝旧 Activity 的迟到回调。SDK 退役失败保留精确 tag 并报告错误，真实 Guest close 再清理。
+
+Host播放器内置入口允许先打开媒体库，在有界后台扫描Linux home后由列表按钮选择视频，同一窗口承担播放。媒体库也消费中央透明frame/小圆角；无源状态不创建decoder Surface。Debug测试选择只触发已显示列表中的精确路径按钮，Release不提供Service入口，不能直接读取任意路径。

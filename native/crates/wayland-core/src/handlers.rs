@@ -211,6 +211,8 @@ impl CompositorHandler for CoreState {
                     );
                 }
                 let model = self.models.get(&window_id).expect("model still present");
+                self.host_presentation_revisions
+                    .insert(window_id.clone(), model.presentation_revision);
                 self.callbacks.on_window_request(
                     window_id.0.clone(),
                     model.app_id.clone(),
@@ -222,6 +224,7 @@ impl CompositorHandler for CoreState {
                     scale.pixels(min_size.h),
                     scale.pixels(max_size.w),
                     scale.pixels(max_size.h),
+                    model.presentation_revision,
                 );
                 self.publish_window_metadata(&window_id);
                 info!(
@@ -833,6 +836,9 @@ impl XdgShellHandler for CoreState {
             self.sync_suspension(&window_id);
             self.callbacks
                 .on_window_parent_changed(window_id.0.clone(), parent_id.map(|p| p.0.clone()));
+            self.presentation_attempts.remove(&window_id);
+            self.failed_presentation_revisions.remove(&window_id);
+            self.reconcile_presentation(&window_id);
         }
     }
 

@@ -318,6 +318,11 @@ pub fn run(
         config: config.clone(),
         pending_callbacks: HashMap::new(),
         pending_renders: HashMap::new(),
+        host_presentation_revisions: HashMap::new(),
+        active_surface_handles: HashMap::new(),
+        retired_target_drains: std::collections::HashSet::new(),
+        presentation_attempts: HashMap::new(),
+        failed_presentation_revisions: HashMap::new(),
         last_callback_tick: HashMap::new(),
         current_callback_tick: None,
         repeat: None,
@@ -425,6 +430,7 @@ pub fn run(
                 width,
                 height,
                 content_corner_radius,
+                presentation_revision,
             } => state.handle_surface_ready(
                 window_id,
                 surface,
@@ -432,6 +438,7 @@ pub fn run(
                 width,
                 height,
                 content_corner_radius,
+                presentation_revision,
             ),
             ControlMsg::ResizeWindow {
                 window_id,

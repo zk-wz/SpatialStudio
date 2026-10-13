@@ -12,8 +12,7 @@
     client-wide disconnect 的关闭事务。
 - 字段：windowId / launch_id(Option) / app_id / parent_id / title / visibility；
   `validate_parent` 拒绝 SelfParent/UnknownParent/ParentClosed/Cycle。
-- `PresentationMode::ParentEmbedded` 只能由精确 xdg parent 选择；未开始 presentation 前可
-  随 parent 变化，已开始后禁止异步迁移。embedded close 不得产生 host container close。
+- `PresentationMode::ParentEmbedded` 只能由精确 xdg parent 选择；`parent_id` 保存协议请求，`presentation_parent_id` 保存实际呈现归属，`presentation_revision` 标识显示版本。已映射窗口的设父、换父和解除父关系由 wayland-core 在目标帧成功后提交迁移；不得改变 Guest 生命周期、丢弃缓冲区或把旧容器退役当成 Guest close。embedded close 不得产生 host container close。
 - 事件（WindowEvent）只描述动作：OpenContainerRequested / Mapped / Remapped /
   CloseContainerRequested / Closed{by} / Failed{detail}。
 - CommitRateLimiter：600 commits/s 滑窗（`record(now)` 单调时间戳）。

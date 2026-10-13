@@ -35,6 +35,7 @@ object CompositorNative {
         width: Int,
         height: Int,
         contentCornerRadiusPx: Int,
+        presentationRevision: Int,
     ): Long
 
     /** Resizes the live native target and sends an xdg configure. */
@@ -112,6 +113,7 @@ object CompositorNative {
             minHeight: Int,
             maxWidth: Int,
             maxHeight: Int,
+            presentationRevision: Int,
         )
         fun onWindowResizeRequest(
             windowId: String,
@@ -123,6 +125,7 @@ object CompositorNative {
         fun onCloseEscalated(windowId: String, launchId: String?, stage: String)
         fun onFatal(errorCode: Int, detail: String)
         fun onWindowParentChanged(windowId: String, parentId: String?)
+        fun onWindowPresentationChanged(windowId: String, embedded: Boolean, revision: Int)
         fun onWindowMetadataChanged(windowId: String, appId: String, title: String)
         fun onWindowRejected(windowId: String, reason: String)
         fun onImeEnable(windowId: String, purpose: Int, hint: Int)

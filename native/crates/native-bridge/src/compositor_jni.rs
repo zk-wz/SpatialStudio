@@ -56,6 +56,7 @@ struct JniCompositorCallbacks {
     on_close_escalated: jni::objects::JMethodID,
     on_fatal: jni::objects::JMethodID,
     on_window_parent_changed: jni::objects::JMethodID,
+    on_window_presentation_changed: jni::objects::JMethodID,
     on_window_metadata_changed: jni::objects::JMethodID,
     on_window_rejected: jni::objects::JMethodID,
     on_ime_enable: jni::objects::JMethodID,
@@ -82,6 +83,7 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         min_height: i32,
         max_width: i32,
         max_height: i32,
+        presentation_revision: u32,
     ) {
         let _ = with_env(|env| {
             let wid = env.new_string(window_id)?;
@@ -106,6 +108,7 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 JValue::Int(min_height).as_jni(),
                 JValue::Int(max_width).as_jni(),
                 JValue::Int(max_height).as_jni(),
+                JValue::Int(presentation_revision as i32).as_jni(),
             ];
             unsafe {
                 env.call_method_unchecked(
@@ -233,6 +236,25 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_parent_changed,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+    fn on_window_presentation_changed(&self, window_id: String, embedded: bool, revision: u32) {
+        let _ = with_env(|env| {
+            let wid: JObject = env.new_string(window_id)?.into();
+            let args = [
+                JValue::Object(&wid).as_jni(),
+                JValue::Bool(u8::from(embedded)).as_jni(),
+                JValue::Int(revision as i32).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_presentation_changed,
                     ReturnType::Primitive(Primitive::Void),
                     &args,
                 )
@@ -463,7 +485,7 @@ fn load_methods(
         env.get_method_id(
             class,
             "onWindowRequest",
-            "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIII)V",
+            "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIIII)V",
         )
         .ok()?,
         env.get_method_id(class, "onWindowResizeRequest", "(Ljava/lang/String;IIZ)V")
@@ -574,6 +596,16 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_ime_enable,
         on_ime_disable,
         on_clipboard_text,
+        on_window_presentation_changed: match env.get_method_id(
+            &class,
+            "onWindowPresentationChanged",
+            "(Ljava/lang/String;ZI)V",
+        ) {
+            Ok(method) => method,
+            Err(_) => {
+                return to_jstring(&mut env, &err_json(5001, "presentation listener missing"))
+            }
+        },
         on_ime_cursor: match env.get_method_id(&class, "onImeCursor", "(Ljava/lang/String;IIIIII)V")
         {
             Ok(method) => method,
@@ -760,7 +792,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
 }
 
 /// nativeSurfaceReady(windowId: String, surface: Surface, width: Int, height: Int,
-/// contentCornerRadiusPx: Int): Long
+/// contentCornerRadiusPx: Int, presentationRevision: Int): Long
 /// Returns the SurfaceHandle (or 0 on failure).
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSurfaceReady(
@@ -771,6 +803,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     width: jint,
     height: jint,
     content_corner_radius: jint,
+    presentation_revision: jint,
 ) -> jlong {
     let Some(window_id) = parse_window_id(&mut env, &window_id) else {
         return 0;
@@ -788,6 +821,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
             width,
             height,
             content_corner_radius,
+            presentation_revision: presentation_revision as u32,
         });
         handle.0 as jlong
     } else {

@@ -137,6 +137,10 @@ pub struct ToplevelModel {
     pub launch_id: Option<String>,
     pub app_id: String,
     pub parent_id: Option<WindowId>,
+    /// Parent of the last successfully presented tree; may lag the protocol request.
+    pub presentation_parent_id: Option<WindowId>,
+    /// Monotonic parent request revision, also identifies newly opened host endpoints.
+    pub presentation_revision: u32,
     pub session_id: Option<String>,
     pub pid: u32,
     pub title: String,
@@ -176,6 +180,8 @@ impl ToplevelModel {
             window_id,
             launch_id: None,
             app_id,
+            presentation_parent_id: parent_id.clone(),
+            presentation_revision: 0,
             parent_id,
             session_id,
             pid,
@@ -336,18 +342,45 @@ impl ToplevelModel {
         };
         let role_changed = self.role != role;
         self.role = role;
-        // Before presentation starts, a precise parent change can still
-        // select the correct host path. Once requested, migration between an
-        // already-open PICO target and an embedded tree is intentionally not
-        // attempted asynchronously.
+        if changed {
+            self.presentation_revision = self
+                .presentation_revision
+                .checked_add(1)
+                .expect("presentation revision exhausted");
+        }
         if !self.container_requested {
-            self.presentation = if self.parent_id.is_some() {
-                PresentationMode::ParentEmbedded
-            } else {
-                PresentationMode::HostContainer
-            };
+            self.presentation = self.desired_presentation();
+            self.presentation_parent_id = self.parent_id.clone();
         }
         changed || role_changed
+    }
+
+    pub fn presentation_requested(&self) -> bool {
+        self.container_requested
+    }
+
+    pub fn desired_presentation(&self) -> PresentationMode {
+        if self.parent_id.is_some() {
+            PresentationMode::ParentEmbedded
+        } else {
+            PresentationMode::HostContainer
+        }
+    }
+
+    pub fn presentation_pending(&self) -> bool {
+        self.presentation != self.desired_presentation()
+            || self.presentation_parent_id != self.parent_id
+    }
+
+    /// Select the requested destination for a transactional draw. The compositor
+    /// restores the preceding model if drawing fails, and publishes only success.
+    /// This is a display migration, never a guest lifecycle/close transition.
+    pub fn apply_presentation(&mut self) {
+        self.presentation = self.desired_presentation();
+        self.presentation_parent_id = self.parent_id.clone();
+        self.surface_ready = true;
+        self.container_state = ContainerState::Open;
+        self.surface_detached = false;
     }
 
     /// Truncate to 128 chars and strip control characters. Returns true when
@@ -680,13 +713,35 @@ mod tests {
     }
 
     #[test]
-    fn premap_parent_change_switches_presentation_but_late_change_does_not_migrate() {
+    fn parent_requests_wait_for_successful_display_migration() {
         let mut m = model();
         assert!(m.set_parent(Some(WindowId("win-parent".into()))));
         assert_eq!(m.presentation, PresentationMode::ParentEmbedded);
         let _ = m.request_presentation();
         assert!(m.set_parent(None));
         assert_eq!(m.presentation, PresentationMode::ParentEmbedded);
+        assert!(m.presentation_pending());
+        let revision = m.presentation_revision;
+        assert!(!m.set_parent(None));
+        assert_eq!(m.presentation_revision, revision);
+        m.apply_presentation();
+        assert_eq!(m.presentation, PresentationMode::HostContainer);
+        assert!(!m.presentation_pending());
+        m.on_configure_acked();
+        m.on_buffer_committed();
+        m.mark_presented();
+        let lifecycle = m.lifecycle().clone();
+        m.set_parent(Some(WindowId("another-parent".into())));
+        m.apply_presentation();
+        assert!(m.presented() && m.has_buffer() && m.configure_acked());
+        assert_eq!(m.lifecycle(), &lifecycle);
+        m.set_parent(Some(WindowId("third-parent".into())));
+        assert_eq!(
+            m.presentation_parent_id,
+            Some(WindowId("another-parent".into()))
+        );
+        m.apply_presentation();
+        assert_eq!(m.presentation_parent_id, m.parent_id);
     }
 
     #[test]

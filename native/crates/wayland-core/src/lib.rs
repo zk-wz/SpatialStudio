@@ -18,6 +18,7 @@ mod handlers;
 mod input;
 mod metadata_updates;
 mod peer_process;
+mod presentation;
 mod run;
 mod state;
 mod stop_barrier;

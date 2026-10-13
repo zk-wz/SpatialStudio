@@ -27,6 +27,7 @@ data class WindowRecord(
     val nameSource: String = "fallback",
     val generation: Int = 0,
     val recovering: Boolean = false,
+    val presentationRevision: Int = 0,
 )
 
 /**
@@ -50,6 +51,7 @@ class WindowContainerRegistry {
         expectedPx: IntSize? = null,
         title: String? = null,
         backPolicy: LinuxBackPolicy = LinuxBackPolicy.PICO_SYSTEM,
+        presentationRevision: Int = 0,
     ) {
         _windows.update { m ->
             m + (windowId to WindowRecord(
@@ -62,6 +64,7 @@ class WindowContainerRegistry {
                 expectedPx,
                 title = title,
                 backPolicy = backPolicy,
+                presentationRevision = presentationRevision,
             ))
         }
     }
@@ -122,6 +125,19 @@ class WindowContainerRegistry {
         _windows.update { m -> m - windowId }
         onClosed?.invoke(windowId)
     }
+
+    /** Display-only retirement. Never reports a guest close; stale revisions cannot remove a new endpoint. */
+    fun retireForEmbedding(windowId: WindowId, revision: Int): WindowRecord? {
+        while (true) {
+            val current = _windows.value
+            val record = current[windowId] ?: return null
+            if (record.contentSource != WindowContentSource.LINUX || record.presentationRevision >= revision) return null
+            if (_windows.compareAndSet(current, current - windowId)) return record
+        }
+    }
+
+    fun ownsEndpoint(windowId: WindowId, generation: Int, revision: Int): Boolean =
+        _windows.value[windowId]?.let { it.generation == generation && it.presentationRevision == revision } == true
 
     /** Late app_id refresh (clients often set it after creation). */
     fun updateAppId(windowId: WindowId, appId: String) {

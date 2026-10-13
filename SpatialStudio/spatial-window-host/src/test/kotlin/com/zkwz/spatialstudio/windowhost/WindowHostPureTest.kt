@@ -11,6 +11,32 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 class WindowHostPureTest {
 
     @Test
+    fun presentationRetirementDoesNotCloseGuestOrRetireNewEndpoint() {
+        val registry = WindowContainerRegistry()
+        val id = WindowId("win-migration")
+        var closes = 0
+        registry.onClosed = { closes++ }
+        registry.onOpenRequested(id, WindowContentSource.LINUX, "linux-window", "old", "main",
+            presentationRevision = 0)
+        assertTrue(registry.ownsEndpoint(id, 0, 0))
+        assertNull(registry.retireForEmbedding(id, 0))
+        assertEquals("old", registry.retireForEmbedding(id, 1)?.tag)
+        assertEquals(0, closes)
+        assertFalse(registry.ownsEndpoint(id, 0, 0))
+        registry.onOpenRequested(id, WindowContentSource.LINUX, "linux-window", "new", "main",
+            presentationRevision = 2)
+        assertNull(registry.retireForEmbedding(id, 1))
+        assertNull(registry.retireForEmbedding(id, 2))
+        assertTrue(registry.ownsEndpoint(id, 0, 2))
+        assertFalse(registry.ownsEndpoint(id, 0, 0))
+        registry.beginRecovery(id, 0)
+        assertFalse(registry.ownsEndpoint(id, 0, 2))
+        assertTrue(registry.ownsEndpoint(id, 1, 2))
+        registry.onContainerClosed(id)
+        assertEquals(1, closes)
+    }
+
+    @Test
     fun expectedPxUsesSpatialDensity() {
         // Device spatial density 2.0 -> 960x540dp == 1920x1080px (G1 fact)
         val px = expectedPx(960, 540, 2.0f)
@@ -293,12 +319,20 @@ class WindowHostPureTest {
 
     @Test
     fun androidScrollConvertsToWaylandPixels() {
-        // Android +up → Wayland +down, at least one line.
+        // Android +up → Wayland +down; fractional events must sum to the same detent.
         val down = androidScrollToWayland(-1f)
-        assertTrue(down >= 16f)
+        assertEquals(8f, down)
         val up = androidScrollToWayland(1f)
-        assertTrue(up <= -16f)
+        assertEquals(-8f, up)
         assertEquals(0f, androidScrollToWayland(0f))
+    }
+
+    @Test
+    fun fractionalWheelEventsConserveTheDetentDistance() {
+        val samples = listOf(0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f)
+        assertEquals(androidScrollToWayland(1f), samples.sumOf { androidScrollToWayland(it).toDouble() }.toFloat(), 0.001f)
+        assertEquals(-0.8f, androidScrollToWayland(0.1f), 0.001f)
+        assertEquals(0.8f, androidScrollToWayland(-0.1f), 0.001f)
     }
 
     @Test
@@ -326,7 +360,7 @@ class WindowHostPureTest {
         assertEquals(PointerAxisSource.FINGER, picoOffset.source)
 
         val wheel = decodePointerAxis(-1f, 0f, 0f, 0f)!!
-        assertEquals(48f, wheel.vertical)
+        assertEquals(8f, wheel.vertical)
         assertEquals(PointerAxisSource.WHEEL, wheel.source)
         assertNull(decodePointerAxis(0f, 0f, 0f, 0f))
     }

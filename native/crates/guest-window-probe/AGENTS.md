@@ -20,3 +20,7 @@
 - 所有模式在get_toplevel之前绑定wl_output并报告`probe:output:initial_scale`；可用`PROBE_EXPECT_OUTPUT_SCALE`断言首批输出密度。surface的enter/leave按WIndex报告，用于独立核对主窗、popup与subsurface输出归属；不改变现有图案或像素断言。
 
 - metadata 模式在首次 configure/paint 后设置新的 app_id 并连续更新三个标题；窗口命名 Gate 必须观察最终标题，不能以首次 upcall 算通过。它只验证显示元数据，不能提升应用兼容等级。
+
+- fullscreen 模式每次左键切换全屏，重复发送两次相同请求；只有实际接收Wayland状态并ack后才输出`probe:fullscreen:acked:true/false`。共享smoke运行两轮进入/退出及像素检查，不能用服务端已发送configure日志代替客户端协议回执。
+
+- parent-late 用同一轮三个窗口（两个根与一个青色子窗口）在客户端已映射后由点击依次发送设父、换父、解除父关系、再次设父及销毁子窗口；每步重复相同 set_parent 检查幂等。配合实际 Surface 像素、拓扑与 Activity recreate 证明显示迁移，不能只看客户端已发送请求。

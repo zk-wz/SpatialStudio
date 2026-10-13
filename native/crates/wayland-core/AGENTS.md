@@ -1,7 +1,7 @@
 # wayland-core crate 约定
 
 - 责任：Smithay 0.7 协议与窗口策略（guest Wayland compositor 核心）：globals
-  （compositor/shm/xdg/seat/output/data_device 最小全局 + **wp_viewporter** +
+  （compositor/shm/xdg/seat/output/data_device 最小全局 + **wp_viewporter** + **wp_fractional_scale_manager_v1** +
   **zxdg_output_manager_v1** + **linux-dmabuf v3，能力驱动创建**）、XdgShellHandler、Seat/OutputHandler、DmabufHandler
   （L2→L1 importer 选择 + notifier 决策）、calloop 事件循环、windowId 路由输入、
   60Hz pacing（Visible 与 Focused 默认均为 16 ms，Hidden hold）、GPU capability report 落盘。
@@ -128,6 +128,10 @@
 
 - popup新建/reposition以实际root逻辑target约束，转换root/嵌入窗口和多级popup的parent geometry原点；交由Smithay按client声明的flip→slide→resize规则处理，不用1920×1080固定桌面范围或无条件裁切客户端菜单。
 
+- xdg_toplevel全屏请求必须明确设置/清除Fullscreen并发送configure；全屏填满该窗口当前逻辑内容尺寸，不把共享虚拟输出尺寸强加给独立空间平面。重复请求、resize/Surface重建及可见性configure保留状态；不按浏览器或网站特判，不切换PICO Full Space。
+
 - BeginSessionStop.discard_windows仅用于用户明确“所有工作已保存”的重启授权；默认false继续拒绝活跃角色。true只略过空角色前提，仍需取得同一StopBarrier令牌并成功暂停display source，迟到/失败回复恢复规则不变；不能用于正常close/Back或未知状态的自动强退。
 
 - renderer返回FrameDeferred时保留当前目标帧，经既有可见性与pacing定时器重试，最长1秒；成功、终态和超限均清除重试状态，延期不能标作已呈现。不得增加独立线程或强制唤醒隐藏窗口。
+
+- 已映射的精确 xdg parent 变化由 presentation 模块事务性迁移：先在目标根 Surface 出图，再提交实际父关系并通知 Host 退役旧端点；失败保留原路径，deferred 帧只在既有计时器内有限重试。旧 EGL target 的 fence 独立 drain，绝不关闭或释放仍存活的 Guest 窗口；SurfaceReady 核对显示版本，SurfaceGone 核对实际 handle。渲染、输入与 IME 使用已提交的 presentation_parent_id，而非待完成的协议请求。

@@ -43,6 +43,7 @@ class LinuxContainerActivity : ComponentActivity() {
 
     private var windowId: WindowId? = null
     private var windowGeneration = 0
+    private var windowPresentationRevision = 0
     private var containerStateObserver: Any? = null
     private var observable: com.pico.spatial.core.container.SpatialContainerStateObservable? = null
     private var spatialFocused: Boolean? = null
@@ -77,7 +78,8 @@ class LinuxContainerActivity : ComponentActivity() {
         }
         val id = WindowId(windowIdRaw)
         windowGeneration = bundle?.getInt(BUNDLE_KEY_WINDOW_GENERATION, 0) ?: 0
-        if (!windowHost(this).ownsLinuxEndpoint(id, windowGeneration)) {
+        windowPresentationRevision = bundle?.getInt(BUNDLE_KEY_WINDOW_PRESENTATION_REVISION, 0) ?: 0
+        if (!windowHost(this).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) {
             finish()
             return
         }
@@ -102,7 +104,7 @@ class LinuxContainerActivity : ComponentActivity() {
         picoWindowSizing = PicoWindowSizing(
             this,
             id,
-            windowHost(this).currentLinuxWindowSizing(id, windowGeneration)
+            windowHost(this).currentLinuxWindowSizing(id, windowGeneration, windowPresentationRevision)
                 ?: bundleWindowSizing(bundle),
             transparentEdgePx,
         )
@@ -173,7 +175,7 @@ class LinuxContainerActivity : ComponentActivity() {
             holder.setFormat(PixelFormat.TRANSLUCENT)
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
-                    if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration)) return
+                    if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
                     val frame = holder.surfaceFrame
                     val width = frame.width().coerceAtLeast(1)
                     val height = frame.height().coerceAtLeast(1)
@@ -184,7 +186,7 @@ class LinuxContainerActivity : ComponentActivity() {
                         windowId = id.raw,
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
-                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, width, height)
+                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, windowPresentationRevision, width, height)
                     holder.surface?.let {
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceReady(
                             id,
@@ -197,14 +199,14 @@ class LinuxContainerActivity : ComponentActivity() {
                 }
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                    if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration)) return
+                    if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
                     StructuredLog.event(
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_CHANGED,
                         windowId = id.raw,
                         fields = mapOf("width" to width.toString(), "height" to height.toString()),
                     )
                     picoWindowSizing?.onSurfaceSize(width, height)
-                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, width, height)
+                    windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, windowPresentationRevision, width, height)
                     if (width != lastSurfaceWidth || height != lastSurfaceHeight) {
                         lastSurfaceWidth = width
                         lastSurfaceHeight = height
@@ -217,7 +219,7 @@ class LinuxContainerActivity : ComponentActivity() {
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_DESTROYED,
                         windowId = id.raw,
                     )
-                    if (windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration))
+                    if (windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision))
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceGone(id)
                 }
             })
@@ -280,7 +282,7 @@ class LinuxContainerActivity : ComponentActivity() {
      * Sighted stays Visible; the compositor also paces Visible at 16 ms.
      */
     private fun recomputeVisibility(id: WindowId) {
-        if (!windowHost(this).ownsLinuxEndpoint(id, windowGeneration)) return
+        if (!windowHost(this).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
         val state = try {
             val s = observable?.currentState
             if (s == null) null else SpatialFocusState(
@@ -372,7 +374,7 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     private fun sink(): LinuxSurfaceSink? = windowId
-        ?.takeIf { windowHost(this).ownsLinuxEndpoint(it, windowGeneration) }
+        ?.takeIf { windowHost(this).ownsLinuxEndpoint(it, windowGeneration, windowPresentationRevision) }
         ?.let { surfaceSink(this) }
 
     private fun bufferXY(ev: MotionEvent, historyIndex: Int = -1): Pair<Float, Float> {
@@ -856,9 +858,9 @@ class LinuxContainerActivity : ComponentActivity() {
             if (::surfaceView.isInitialized) windowHost(this).unregisterLinuxSurface(id, surfaceView)
         }
         if (!isChangingConfigurations) windowId?.let { id ->
-            if (windowHost(this).ownsLinuxEndpoint(id, windowGeneration)) {
+            if (windowHost(this).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) {
                 sink()?.onSurfaceGone(id)
-                windowHost(this).onLinuxContainerDestroyed(id, windowGeneration)
+                windowHost(this).onLinuxContainerDestroyed(id, windowGeneration, windowPresentationRevision)
             }
         }
         val obs = observable

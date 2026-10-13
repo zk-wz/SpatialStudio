@@ -9,6 +9,7 @@ close escalation and the current Phase 6 overlay.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -33,7 +34,7 @@ from lib.device_common import (
     session_output,
     wait_until,
 )
-from lib.window_debug import debug_windows
+from lib.window_debug import debug_request, debug_windows
 
 
 SERVICE_ACTION = "com.zkwz.spatialstudio.action.service."
@@ -347,6 +348,27 @@ class Gate:
             extras += f" --ei button {button}"
         self.service("INPUT_INJECT", extras)
 
+    def surface_signature(self, window_id: str) -> tuple[int, int, str]:
+        targets = debug_windows(self.adb)
+        if not any(w["windowId"] == window_id and w["surfaceValid"] for w in targets):
+            raise DeviceError("全屏像素检查的目标Surface不可用")
+        result = debug_request(self.adb, "capture-window", window_id)
+        if result.get("result") != "ok" or result.get("windowId") != window_id:
+            raise DeviceError("全屏像素检查PixelCopy失败")
+        path = result.get("relativePath", "")
+        if not re.fullmatch(r"cache/window-captures/[a-zA-Z0-9-]+\.png", path):
+            raise DeviceError("全屏像素检查返回非法截图路径")
+        try:
+            png = self.adb.command(["exec-out", "run-as", PACKAGE, "cat", path], binary=True).stdout
+            if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+                raise DeviceError("全屏像素检查返回无效PNG")
+            evidence = REPO_ROOT / "tmp/fullscreen-pixels"
+            evidence.mkdir(parents=True, exist_ok=True)
+            (evidence / Path(path).name).write_bytes(png)
+            return result["width"], result["height"], hashlib.sha256(png).hexdigest()
+        finally:
+            self.adb.shell(f"run-as {PACKAGE} rm -f {path}", check=False)
+
     def window_suite(self, version: str, loop_count: int) -> None:
         self._stage_window_probe(version)
         self.service("SET_MAX_WINDOWS", "--ei max 8")
@@ -358,6 +380,25 @@ class Gate:
             self.report.item("窗口方向 hash", ORIENT_HASH in line)
             self.report.item("窗口方向像素", ORIENT_PIXEL in line)
             self.close(ids[0])
+
+        ids = self.launch_window_probe("fullscreen")
+        self.report.item("全屏协议探针映射", len(ids) == 1)
+        if ids:
+            window_id = ids[0]
+            baseline = self.surface_signature(window_id)
+            output = Cursor(lambda: session_output(self.adb))
+            for cycle in range(2):
+                for fullscreen in (True, False):
+                    output.reset()
+                    self.inject(window_id, 0, 400, 300)
+                    self.inject(window_id, 1, 400, 300)
+                    self.inject(window_id, 2, 400, 300)
+                    expected = str(fullscreen).lower()
+                    acked = self.wait_delta(output, f"probe:fullscreen:acked:{expected}", 10)
+                    self.report.item(f"全屏协议第{cycle + 1}轮状态 {expected} 已接收并ack", bool(acked))
+            final = self.surface_signature(window_id)
+            self.report.item("全屏切换前后Surface像素及尺寸一致", baseline == final)
+            self.close(window_id)
 
         ids = self.launch_window_probe("geometry")
         self.report.item("自主几何变化探针映射", len(ids) == 1)
@@ -544,12 +585,13 @@ def main() -> int:
             launcher=True,
             selected_apk=apk,
         )
-        report.note(f"签名冲突数据重置：{reset}")
+        report.note(f"本次smoke安装步骤发生签名冲突数据重置：{reset}（不代表此前install步骤未清数据）")
         time.sleep(8)
         package_dump = adb.package_dump()
         report.item("targetSdk 36", "targetSdk=36" in package_dump)
         report.item("arm64-only 安装", "primaryCpuAbi=arm64-v8a" in package_dump)
         if args.configuration == "Release":
+            report.note("验证范围：Release静态检查；未验证rootfs READY、应用中心下载来源、已装应用或Linux功能恢复。")
             report.item("Release 无 RuntimeProbeReceiver", "RuntimeProbeReceiver" not in package_dump)
             report.item("Release 无 DevProbeReceiver", "DevProbeReceiver" not in package_dump)
             report.item(

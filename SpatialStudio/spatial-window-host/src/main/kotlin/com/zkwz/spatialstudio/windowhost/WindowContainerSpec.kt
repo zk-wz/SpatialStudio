@@ -249,6 +249,7 @@ fun initialLinuxWindowContentLimit(
 /** Bundle keys passed through the framework's `pico_os_extra_data_bundle` extra. */
 const val BUNDLE_KEY_WINDOW_ID = "window_id"
 const val BUNDLE_KEY_WINDOW_GENERATION = "window_generation"
+const val BUNDLE_KEY_WINDOW_PRESENTATION_REVISION = "window_presentation_revision"
 const val BUNDLE_KEY_PARENT_ID = "parent_id"
 const val BUNDLE_KEY_WINDOW_WIDTH = "window_width"
 const val BUNDLE_KEY_WINDOW_HEIGHT = "window_height"
@@ -259,7 +260,9 @@ const val BUNDLE_KEY_WINDOW_MAX_HEIGHT = "window_max_height"
 const val BUNDLE_KEY_TRANSPARENT_EDGE_PX = "transparent_edge_px"
 const val BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX = "content_corner_radius_px"
 const val BUNDLE_KEY_BACK_POLICY = "back_policy"
+const val BUNDLE_KEY_MEDIA_LIBRARY = "media_library"
 const val BUNDLE_KEY_MEDIA_PATH = "media_path"
+const val BUNDLE_KEY_MEDIA_BENCHMARK_DECODE = "media_benchmark_decode"
 const val BUNDLE_KEY_MEDIA_TITLE = "media_title"
 
 /** Framework-internal Intent extra name carrying the openWindowContainer bundle. */

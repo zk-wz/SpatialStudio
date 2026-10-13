@@ -226,6 +226,11 @@ pub struct CoreState {
     pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
     /// Deferred imports retry on the existing timer even for static first frames.
     pub(crate) pending_renders: HashMap<WindowId, Instant>,
+    pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
+    pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
+    pub(crate) retired_target_drains: HashSet<WindowId>,
+    pub(crate) presentation_attempts: HashMap<WindowId, Instant>,
+    pub(crate) failed_presentation_revisions: HashMap<WindowId, u32>,
     pub last_callback_tick: HashMap<WindowId, Instant>,
     /// Latest timer permission, also consumable by a commit arriving after
     /// that timer ran without a pending callback. One permission per window.
@@ -317,7 +322,7 @@ impl CoreState {
             if model.presentation != PresentationMode::ParentEmbedded {
                 break;
             }
-            let Some(parent) = model.parent_id.clone() else {
+            let Some(parent) = model.presentation_parent_id.clone() else {
                 break;
             };
             current = parent;
@@ -382,7 +387,7 @@ impl CoreState {
         let Some(model) = self.models.get(window_id) else {
             return;
         };
-        let Some(parent_id) = model.parent_id.clone() else {
+        let Some(parent_id) = model.presentation_parent_id.clone() else {
             return;
         };
         let root_id = self.root_window_id(window_id);
@@ -778,6 +783,16 @@ impl CoreState {
         info!(name: "seat_focus", window_id = window_id.0, focused = true);
     }
     pub(crate) fn handle_input(&mut self, event: InputEvent) {
+        if self.is_embedded(event_window_id(&event))
+            && !matches!(
+                &event,
+                InputEvent::PointerButton { pressed: false, .. }
+                    | InputEvent::PointerFrame { .. }
+                    | InputEvent::Key { pressed: false, .. }
+            )
+        {
+            return;
+        }
         self.last_input_time_ms = match &event {
             InputEvent::PointerMotion { time_ms, .. }
             | InputEvent::PointerButton { time_ms, .. }
@@ -891,7 +906,9 @@ impl CoreState {
                         self.render_current(&target_window);
                     }
                 }
-                self.ensure_pointer_focus(&window_id, time_ms);
+                if !self.is_embedded(&window_id) {
+                    self.ensure_pointer_focus(&window_id, time_ms);
+                }
                 if pressed {
                     // popup grab dismissal: press outside the topmost popup
                     self.dismiss_popup_on_outside_press(
@@ -959,15 +976,14 @@ impl CoreState {
                 if vertical != 0.0 {
                     frame = frame.value(Axis::Vertical, vertical);
                     if source == crate::input::PointerAxisSource::Wheel {
-                        frame =
-                            frame.v120(Axis::Vertical, (vertical / 48.0 * 120.0).round() as i32);
+                        frame = frame.v120(Axis::Vertical, (vertical / 8.0 * 120.0).round() as i32);
                     }
                 }
                 if horizontal != 0.0 {
                     frame = frame.value(Axis::Horizontal, horizontal);
                     if source == crate::input::PointerAxisSource::Wheel {
-                        frame = frame
-                            .v120(Axis::Horizontal, (horizontal / 48.0 * 120.0).round() as i32);
+                        frame =
+                            frame.v120(Axis::Horizontal, (horizontal / 8.0 * 120.0).round() as i32);
                     }
                 }
                 pointer.axis(&mut *self, frame);
@@ -1022,6 +1038,9 @@ impl CoreState {
     }
 
     pub(crate) fn handle_focus(&mut self, window_id: WindowId, focused: bool) {
+        if self.is_embedded(&window_id) {
+            return;
+        }
         let keyboard = self.keyboard.clone();
         if focused {
             let root_id = self.root_window_id(&window_id);
@@ -1386,23 +1405,13 @@ impl CoreState {
         width: i32,
         height: i32,
         content_corner_radius: i32,
+        presentation_revision: u32,
     ) {
+        if self.host_presentation_revisions.get(&window_id) != Some(&presentation_revision) {
+            return;
+        }
         let width = width.max(1);
         let height = height.max(1);
-        self.window_corner_radii.insert(
-            window_id.clone(),
-            content_corner_radius.clamp(0, width.min(height) / 2),
-        );
-        self.physical_surface_sizes
-            .insert(window_id.clone(), (width, height));
-        let scale = self.ui_scale(&window_id);
-        let actual_size = Size::from((scale.logical(width), scale.logical(height)));
-        let size_changed =
-            self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
-        let map_event = self
-            .models
-            .get_mut(&window_id)
-            .and_then(|m| m.on_surface_ready());
         let Some(backend) = self.backend.as_mut() else {
             return;
         };
@@ -1427,7 +1436,29 @@ impl CoreState {
                 window_id = window_id.0,
                 detail = format!("{e}"),
             );
+            return;
         }
+        self.window_corner_radii.insert(
+            window_id.clone(),
+            content_corner_radius.clamp(0, width.min(height) / 2),
+        );
+        self.physical_surface_sizes
+            .insert(window_id.clone(), (width, height));
+        let scale = self.ui_scale(&window_id);
+        let actual_size = Size::from((scale.logical(width), scale.logical(height)));
+        let size_changed =
+            self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
+        self.active_surface_handles
+            .insert(window_id.clone(), handle);
+        self.failed_presentation_revisions.remove(&window_id);
+        if self.is_embedded(&window_id) {
+            self.reconcile_presentation(&window_id);
+            return;
+        }
+        let map_event = self
+            .models
+            .get_mut(&window_id)
+            .and_then(|m| m.on_surface_ready());
         if size_changed {
             self.send_resize_configure(&window_id, false);
             let _ = self.dh.flush_clients();
@@ -1452,7 +1483,7 @@ impl CoreState {
     }
 
     pub(crate) fn handle_window_resize(&mut self, window_id: WindowId, width: i32, height: i32) {
-        if !self.toplevels.contains_key(&window_id) {
+        if !self.toplevels.contains_key(&window_id) || self.is_embedded(&window_id) {
             return;
         }
         // The render target always follows the real PICO Surface. The xdg
@@ -1596,6 +1627,10 @@ impl CoreState {
             self.dismiss_window_popups(toplevel.wl_surface(), window_id);
         }
         self.models.remove(window_id);
+        self.host_presentation_revisions.remove(window_id);
+        self.presentation_attempts.remove(window_id);
+        self.failed_presentation_revisions.remove(window_id);
+        let retired_target_pending = self.retired_target_drains.remove(window_id);
         self.metadata_updates.forget(window_id);
         self.toplevels.remove(window_id);
         self.window_to_client.remove(window_id);
@@ -1622,7 +1657,10 @@ impl CoreState {
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
         }
-        let drained_buffers = match (was_embedded, self.backend.as_mut()) {
+        let drained_buffers = match (
+            was_embedded && !retired_target_pending,
+            self.backend.as_mut(),
+        ) {
             (true, _) => Some(Vec::new()),
             (false, Some(backend)) => {
                 backend.begin_window_close(window_id);
@@ -1666,8 +1704,16 @@ impl CoreState {
         window_id: WindowId,
         handle: host_renderer::SurfaceHandle,
     ) {
+        if self.active_surface_handles.get(&window_id) != Some(&handle) {
+            return;
+        }
+        self.active_surface_handles.remove(&window_id);
         if let Some(backend) = self.backend.as_mut() {
             backend.detach(&window_id, handle);
+        }
+        if self.is_embedded(&window_id) {
+            self.retired_target_drains.insert(window_id);
+            return;
         }
         let Some(model) = self.models.get_mut(&window_id) else {
             // model already removed (complete-now close): record the surface
@@ -2034,6 +2080,9 @@ impl CoreState {
     /// Host-reported visibility tier (PICO container state): drives the
     /// frame-callback pacing and render suppression.
     pub(crate) fn handle_visibility(&mut self, window_id: WindowId, level: u8) {
+        if self.is_embedded(&window_id) {
+            return;
+        }
         let lvl = match level {
             2 => VisibilityLevel::Focused,
             1 => VisibilityLevel::Visible,
@@ -2134,6 +2183,9 @@ impl CoreState {
                 parent_id = m.parent_id.clone().map(|p| p.0).unwrap_or_default(),
                 launch_id = m.launch_id.clone().unwrap_or_default(),
                 role = format!("{:?}", m.role),
+                presentation = format!("{:?}", m.presentation),
+                presentation_parent_id = m.presentation_parent_id.clone().map(|p| p.0).unwrap_or_default(),
+                presentation_revision = m.presentation_revision,
                 visibility = format!("{:?}", m.visibility),
                 presented = m.presented(),
                 session_id = m.session_id.clone().unwrap_or_default(),
@@ -2189,6 +2241,7 @@ impl CoreState {
         // must advance even when no client data is inbound
         self.sweep_close_tickets();
         self.settle_resizes();
+        self.reconcile_presentations();
         let deferred: Vec<_> = self
             .pending_renders
             .iter()
