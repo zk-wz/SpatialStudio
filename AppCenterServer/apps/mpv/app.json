@@ -59,7 +59,27 @@
       "-Rns",
       "--",
       "mpv"
-    ]
+    ],
+    "dataPolicy": {
+      "schemaVersion": 1,
+      "packageVersions": [
+        "1:0.41.0-6"
+      ],
+      "homePaths": [
+        ".config/mpv",
+        ".mpv",
+        ".cache/mpv",
+        ".local/state/mpv"
+      ],
+      "processPaths": [
+        "usr/bin/mpv"
+      ],
+      "evidence": [
+        "https://mpv.io/manual/stable/#files",
+        "https://github.com/mpv-player/mpv/blob/v0.41.0/osdep/path-unix.c",
+        "https://github.com/mpv-player/mpv/blob/v0.41.0/player/configfiles.c"
+      ]
+    }
   },
   "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
   "extraPackages": [],

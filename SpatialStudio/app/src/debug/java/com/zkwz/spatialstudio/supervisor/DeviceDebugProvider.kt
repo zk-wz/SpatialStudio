@@ -13,6 +13,7 @@ import android.os.SystemClock
 import com.zkwz.spatialstudio.platform.SpatialApplication
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.DebugLinuxWindowCapture
+import com.zkwz.spatialstudio.content.store.StoreTxState
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -31,6 +32,69 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "application_data_gate" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    val body = runCatching { ApplicationDataGate.run(app) }.getOrElse {
+                        JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName)
+                    }
+                    writeResultAsync(result, body.put("operation", method).put("requestId", requestId).put("schemaVersion", SCHEMA_VERSION))
+                }
+            }
+            "application_data_request", "application_data_cancel", "application_data_confirm", "application_data_state" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.Main.immediate) {
+                    val controller = graph.storeController
+                    val body = runCatching {
+                        if (method == "application_data_request") {
+                            val appId = requireNotNull(extras?.getString("app_id"))
+                            val item = graph.catalog.store.value.installed.single { it.appId == appId }
+                            val action = when (extras?.getString("action")) {
+                                "reset" -> com.zkwz.spatialstudio.content.store.ApplicationDataAction.RESET
+                                "remove-data" -> com.zkwz.spatialstudio.content.store.ApplicationDataAction.REMOVE_DATA
+                                else -> error("Unknown application data action")
+                            }
+                            controller.requestDataAction(item, action)
+                        } else if (method == "application_data_cancel") controller.applicationData.cancel(extras?.getLong("token") ?: 0)
+                        else if (method == "application_data_confirm") {
+                            controller.applicationData.confirm(extras?.getLong("token") ?: 0)
+                            withTimeout(180_000) { controller.tx.first { it.phase in StoreTxState.TERMINAL_PHASES } }
+                        }
+                        val pending = controller.applicationData.snapshot.value
+                        JSONObject().put("result", "ok").put("pending", pending != null).put("token", pending?.token ?: 0)
+                            .put("phase", controller.tx.value.phase).put("message", controller.tx.value.message)
+                            .put("error", controller.tx.value.error).put("dataCleanupFailed", controller.tx.value.dataCleanupFailed)
+                    }.getOrElse { JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName) }
+                    writeResultAsync(result, body.put("operation", method).put("requestId", requestId).put("schemaVersion", SCHEMA_VERSION))
+                }
+            }
+            "image_decoder_transport" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    val body = runCatching { ImageTransportGate.run(app, arg == "png") }.getOrElse {
+                        JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName)
+                    }
+                    writeResultAsync(result, body.put("operation", method).put("requestId", requestId).put("schemaVersion", SCHEMA_VERSION))
+                }
+            }
+            "image_decoder_failures" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    val body = runCatching { ImageFailureGate.run(app) }.getOrElse {
+                        JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName)
+                    }
+                    writeResultAsync(result, body.put("operation", method).put("requestId", requestId).put("schemaVersion", SCHEMA_VERSION))
+                }
+            }
+            "image_decoder_gate" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    val body = runCatching { ImageDecoderGate.run(app) }.getOrElse {
+                        JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName)
+                    }
+                    writeResultAsync(result, body.put("operation", method).put("requestId", requestId).put("schemaVersion", SCHEMA_VERSION))
+                }
+            }
             "show-window" -> {
                 val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
@@ -205,6 +269,7 @@ class DeviceDebugProvider : ContentProvider() {
                                     .put("category", item.storeCategory.name).put("action", item.action.name)
                                     .put("source", item.source.name)
                                     .put("installed", item.installed)
+                                    .put("dataActionsSupported", controller.dataPolicy(item) != null)
                                     .put("openFromCenter", item.openFromCenter).put("launchable", item.launchable)
                             }))
                         body.put("allItems", JSONArray(com.zkwz.spatialstudio.catalog.StoreLibrary.filter(catalog, "", com.zkwz.spatialstudio.catalog.StoreCategory.ALL).map { it.desktopId }))
@@ -214,6 +279,7 @@ class DeviceDebugProvider : ContentProvider() {
                                 .put("name",item.name).put("iconRefCount",item.iconRefs.size)
                                 .put("summary", item.summary).put("description", item.description).put("version", item.version ?: JSONObject.NULL)
                                 .put("usageInstructions", item.usageInstructions)
+                                .put("dataActionsSupported", controller.dataPolicy(item) != null)
                             if (method == "app_center_icon_audit") {
                                 val resources = requireContext().resources
                                 val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null

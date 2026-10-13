@@ -23,6 +23,7 @@ internal class StoreTransactions(
     private val snapshot: suspend () -> PkgResult<PkgTxSnapshot>,
     private val afterCommit: suspend () -> Unit,
     private val beforeCommit: suspend (PkgPlan) -> Unit = {},
+    private val afterDataCommit: suspend (StoreTxState) -> Unit = {},
 ) {
     private val serial = AtomicLong()
     private val state = MutableStateFlow(StoreTxState.EMPTY)
@@ -30,6 +31,24 @@ internal class StoreTransactions(
     private val admission = Any()
     private var maintenance = false
     private var workers = 0
+
+    fun reset(item: StoreItemSnapshot, action: suspend () -> Unit) {
+        val old = state.value
+        if (old.inFlight) return
+        val initial = StoreTxState(kind = StoreTxState.Kind.RESET, item = item, phase = "PostProcessing",
+            message = "正在重置应用…", requestToken = serial.incrementAndGet())
+        if (!admit(old, initial)) return
+        launchWork {
+            try {
+                action()
+                change(initial.requestToken) { it.copy(phase = "Completed", message = "应用已重置，下次打开使用初始配置") }
+            } catch (e: CancellationException) { throw e
+            } catch (error: Exception) {
+                dataFailure("reset-data", error)
+                change(initial.requestToken) { it.copy(phase = "Failed", error = "无法重置：请关闭应用及后台进程；检查数据路径与权限，部分数据可能已清除", message = "应用重置未完成") }
+            }
+        }
+    }
 
     /** Reject busy work immediately; never queue a delayed stop behind a package operation. */
     suspend fun <T : Any> withMaintenance(action: suspend () -> T): T? {
@@ -54,7 +73,7 @@ internal class StoreTransactions(
     }
 
     private fun admit(expected: StoreTxState, next: StoreTxState): Boolean = synchronized(admission) {
-        !maintenance && state.compareAndSet(expected, next)
+        !maintenance && workers == 0 && state.compareAndSet(expected, next)
     }
 
     fun reject(kind: StoreTxState.Kind, item: StoreItemSnapshot?, message: String) {
@@ -76,7 +95,7 @@ internal class StoreTransactions(
         val old = state.value
         if (old.inFlight) return
         val initial = StoreTxState(kind = kind, item = item, phase = "Planning",
-            message = if (kind == StoreTxState.Kind.REMOVE) "正在准备卸载…" else "正在解析依赖…", requestToken = serial.incrementAndGet())
+            message = if (kind.removesPackage) "正在准备卸载…" else "正在解析依赖…", requestToken = serial.incrementAndGet())
         if (!admit(old, initial)) return
         launchWork {
             try {
@@ -121,7 +140,7 @@ internal class StoreTransactions(
         val plan = current.plan ?: return
         if (current.phase != "ReadyToCommit" || current.cancelRequested) return
         if (!state.compareAndSet(current, current.copy(phase = "Downloading", commitSubmitted = false,
-                message = if (current.kind == StoreTxState.Kind.REMOVE) "正在卸载…" else "正在提交…", error = null))) return
+                message = if (current.kind.removesPackage) "正在卸载…" else "正在提交…", error = null))) return
         launchWork {
             try {
                 beforeCommit(plan)
@@ -149,8 +168,8 @@ internal class StoreTransactions(
                     change(current.requestToken) { latest ->
                         if (released is PkgResult.Ok && !released.value) latest.copy(
                             phase = if (cancelled) "Cancelled" else "Failed", plan = null,
-                            error = if (cancelled) null else "安装包下载或校验失败",
-                            message = if (cancelled) "已取消" else "安装包下载或校验失败")
+                            error = if (cancelled) null else if (latest.kind.removesPackage) "卸载准备失败，请关闭应用并核对安装版本" else "安装包下载或校验失败",
+                            message = if (cancelled) "已取消" else if (latest.kind.removesPackage) "卸载准备失败，请关闭应用并核对安装版本" else "安装包下载或校验失败")
                         else latest.copy(phase = "ReadyToCommit", cancelRequested = false,
                             error = "无法释放安装计划，请重试取消", message = "安装包下载未完成")
                     }
@@ -250,13 +269,24 @@ internal class StoreTransactions(
 
     private suspend fun reindex(token: Long) {
         change(token) { it.copy(phase = "Reindexing", plan = null, message = "包事务已完成，正在更新列表…") }
+        val current = state.value
+        if (current.kind == StoreTxState.Kind.REMOVE_DATA && !current.dataCleanupAttempted) {
+            change(token) { it.copy(dataCleanupAttempted = true, message = "卸载已完成，正在清除应用数据…") }
+            try { afterDataCommit(current) }
+            catch (e: CancellationException) { throw e }
+            catch (error: Exception) {
+                dataFailure("remove-data", error)
+                change(token) { it.copy(dataCleanupFailed = true) }
+            }
+        }
         try {
             afterCommit()
-            change(token) { it.copy(phase = "Completed", message = "已完成", error = null, reindexFailed = false) }
+            change(token) { it.copy(phase = "Completed", message = if (it.dataCleanupFailed) "卸载已完成，应用数据清理失败" else "已完成",
+                error = if (it.dataCleanupFailed) "请检查数据路径、后台进程和权限；部分数据可能已清除" else null, reindexFailed = false) }
         } catch (e: CancellationException) { throw e
         } catch (_: Exception) {
-            change(token) { it.copy(phase = "Completed", message = "包事务已完成，列表更新失败",
-                error = "请重试更新列表，无需重新安装", reindexFailed = true) }
+            change(token) { it.copy(phase = "Completed", message = if (it.dataCleanupFailed) "卸载已完成，数据清理和列表更新失败" else "包事务已完成，列表更新失败",
+                error = if (it.dataCleanupFailed) "请检查数据路径、后台进程和权限；重试列表不会重新清理数据" else "请重试更新列表，无需重新安装", reindexFailed = true) }
         }
     }
 
@@ -273,5 +303,14 @@ internal class StoreTransactions(
 
     private fun change(token: Long, transform: (StoreTxState) -> StoreTxState) {
         state.update { if (it.requestToken == token) transform(it) else it }
+    }
+
+    private fun dataFailure(stage: String, error: Exception) {
+        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+            com.zkwz.spatialstudio.diagnostics.LogLevel.ERROR,
+            com.zkwz.spatialstudio.diagnostics.Component.APP_SHELL,
+            com.zkwz.spatialstudio.diagnostics.Events.PACKAGE_TRANSACTION_FAILURE,
+            result = "error", fields = mapOf("stage" to stage, "exception" to error.javaClass.simpleName,
+                "location" to (error.stackTrace.firstOrNull()?.let { "${it.className}:${it.lineNumber}" } ?: "unknown")))
     }
 }

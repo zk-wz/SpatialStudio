@@ -300,6 +300,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 iconDecoder = StoreIconDecoder(),
                 projectRepository = projectRepository,
                 settingsSaved = settings::awaitFontSave,
+                homeDirectory = File(filesDir, "linux/home"),
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
                 homeDirectory = File(filesDir, "linux/home"),

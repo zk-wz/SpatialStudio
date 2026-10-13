@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +44,7 @@ import com.zkwz.spatialstudio.content.ManagementCaption
 import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.catalog.StoreCatalogSnapshot
 import com.zkwz.spatialstudio.catalog.StoreCategory
@@ -139,6 +141,14 @@ fun StoreDetailPage(
     onBack: () -> Unit,
 ) {
     val startingApps by controller.startingApps.collectAsState()
+    val dataRequest by controller.applicationData.snapshot.collectAsState()
+    val dataPolicy = controller.dataPolicy(item)
+    DisposableEffect(controller, item.desktopId) {
+        onDispose {
+            controller.applicationData.snapshot.value?.takeIf { it.item.desktopId == item.desktopId }
+                ?.let { controller.applicationData.cancel(it.token) }
+        }
+    }
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
     val protectedPkg = item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -186,12 +196,39 @@ fun StoreDetailPage(
                 item.homepage?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_website), it) }
             }
             if (item.installed && !protectedPkg && item.packageNames.isNotEmpty()) {
-                ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
-                    tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
+                        tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
+                    if (dataPolicy != null) {
+                        ManagementButton(onClick = { controller.requestDataAction(item, ApplicationDataAction.REMOVE_DATA) },
+                            enabled = !tx.inFlight, tone = ManagementButtonTone.DANGER) {
+                            Text(stringResource(R.string.management_uninstall_data))
+                        }
+                        ManagementButton(onClick = { controller.requestDataAction(item, ApplicationDataAction.RESET) },
+                            enabled = !tx.inFlight) { Text(stringResource(R.string.management_reset_app)) }
+                    }
+                }
             } else if (protectedPkg) {
                 Text(stringResource(R.string.management_builtin_app), fontSize = 14.sp, color = StoreCaption)
             }
             Spacer(Modifier.height(8.dp))
+        }
+    }
+    dataRequest?.takeIf { it.item.desktopId == item.desktopId }?.let { request ->
+        BasicAlertDialog(onDismissRequest = { controller.applicationData.cancel(request.token) }) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(if (request.action == ApplicationDataAction.RESET) R.string.management_reset_app
+                    else R.string.management_uninstall_data) + " · " + request.item.name, fontSize = 20.sp)
+                Text(stringResource(R.string.management_clear_data_warning), fontSize = 15.sp)
+                Text(stringResource(R.string.management_clear_data_scope), fontSize = 15.sp)
+                if (request.action == ApplicationDataAction.RESET) Text(stringResource(R.string.management_reset_app_help), fontSize = 15.sp)
+                if (dataPolicy != null && dataPolicy.desktopIds.size > 1) Text(stringResource(R.string.management_clear_data_suite), fontSize = 15.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    ManagementButton(onClick = { controller.applicationData.cancel(request.token) }) { Text(stringResource(R.string.management_cancel)) }
+                    ManagementButton(onClick = { controller.applicationData.confirm(request.token) }, enabled = !tx.inFlight,
+                        tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_clear_data_confirm)) }
+                }
+            }
         }
     }
 }

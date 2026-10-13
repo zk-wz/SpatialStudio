@@ -403,9 +403,11 @@ class RootfsManagerTest {
         assertTrue(group.contains("spatialdesktop:x:1000:"))
         assertTrue(group.contains("video:x:985:spatialdesktop"))
         val flags = File(paths.rootfsDir("20260815"), "etc/chromium-flags.conf").readText()
-        assertTrue(flags.contains("--no-sandbox"))
+        assertFalse(flags.contains("--no-sandbox"))
+        assertFalse(flags.contains("--disable-gpu-sandbox"))
+        assertFalse(flags.contains("--ignore-gpu-blocklist"))
         assertTrue(flags.contains("--use-gl=angle"))
-        assertTrue(flags.contains("--use-angle=opengles"))
+        assertTrue(flags.contains("--use-angle=gles"))
         assertFalse(flags.contains("--in-process-gpu"))
         assertTrue(flags.contains("SpatialStudio-managed"))
         assertFalse(File(paths.home, ".config/chromium-flags.conf").exists())
@@ -465,6 +467,22 @@ class RootfsManagerTest {
     @Test
     fun `identity defaults preserve user application configs`() {
         val root = File(tmp, "custom-root").apply { mkdirs() }
+        val gimp = File(root, "etc/gimp/3.0/sessionrc").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("(session-info \"toplevel\" (factory-entry \"gimp-single-image-window\") (size 800 600))\n")
+        }
+        val gimpUser = File(paths.home, ".config/GIMP/3.2/sessionrc").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("(session-info \"toplevel\" (factory-entry \"gimp-single-image-window\") (size 1200 900))\n")
+        }
+        val gimpOriginal = gimp.readText()
+        val gimpUserOriginal = gimpUser.readText()
+        val gimpConfig = File(root, "etc/gimp/3.0/gimprc").apply {
+            writeText("(dock-window-hint normal)\n")
+        }
+        val gimpUserConfig = File(paths.home, ".config/GIMP/3.2/gimprc").apply {
+            writeText("(dock-window-hint utility)\n")
+        }
         val foot = File(root, "etc/xdg/foot/foot.ini").apply {
             requireNotNull(parentFile).mkdirs()
             writeText("[main]\nfont=User Font:size=12\n")
@@ -485,6 +503,10 @@ class RootfsManagerTest {
 
         manager.ensureIdentityDefaults(root)
 
+        assertEquals(gimpOriginal, gimp.readText())
+        assertEquals(gimpUserOriginal, gimpUser.readText())
+        assertEquals("(dock-window-hint normal)\n", gimpConfig.readText())
+        assertEquals("(dock-window-hint utility)\n", gimpUserConfig.readText())
         assertEquals("[main]\nfont=User Font:size=12\n", foot.readText())
         assertEquals("profile=high-quality\n", mpv.readText())
         assertEquals("--user-data-dir=/tmp/custom\n", chromium.readText())

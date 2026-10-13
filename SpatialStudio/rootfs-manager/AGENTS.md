@@ -1,6 +1,6 @@
 # :rootfs-manager 模块约定
 ## 责任
-rootfs 校验（manifest）、原子安装/重装/取消、post-extract 供给（mirrorlist/locale/hosts/resolv.conf/版本文件/guest-init/passwd+group 持久 HOME 条目）+ **guest-base overlay**（foot/yay/fonts/git/base-devel/pulse，宿主侧解开，无会话无网络；按 overlay 内精确清单移除被升级包的旧 ALPM 本地数据库目录）、启动恢复、单 `RootfsSnapshot` StateFlow。布局唯一来源：`RootfsPaths`（<version>/rootfs + staging + backup-<version> + runtime + home）。`ensureIdentityDefaults(rootfsDir)`：/etc/shadow 默认 root 密码（仅替换出厂 `$y$`/锁定行，用户 `$6$`/`$5$`/`$1$` 不动）、/etc/pam.d/system-auth 密码行加 `sha512`、`/usr/local/bin/su` → `/sbin/guest-init` 符号链接；写入 Chromium ANGLE/OpenGLES flags、`foot.ini`（1280×800初始尺寸、scrollback；新安装及会话启动同步APK默认值，保留用户自有配置及HOME覆盖）、mpv `gpu-next` + Turnip Vulkan 配置（`hwdec=no` 记录 guest 无 VAAPI/v4l2/MediaCodec）；会话启动删除仍带 SpatialStudio-managed 标记的 `/usr/local/bin/mpv` 软件 WSI 包装器，用户自有文件不动；linux-dmabuf LINEAR 客户共用 host L1；把 spatialdesktop 加入 video/render 组（有 SpatialStudio-managed 标记才覆盖项目托管文件，用户自有文件不动）。Chromium flags 只以 rootfs `/etc` 为权威；启动时删除旧的 managed HOME 副本但保留用户自有配置，避免 launcher 重复读取同一 GL selector。与 provision 共用同一哈希常量 `DEFAULT_ROOT_PASSWD_HASH`。
+rootfs 校验（manifest）、原子安装/重装/取消、post-extract 供给（mirrorlist/locale/hosts/resolv.conf/版本文件/guest-init/passwd+group 持久 HOME 条目）+ **guest-base overlay**（foot/yay/fonts/git/base-devel/pulse，宿主侧解开，无会话无网络；按 overlay 内精确清单移除被升级包的旧 ALPM 本地数据库目录）、启动恢复、单 `RootfsSnapshot` StateFlow。布局唯一来源：`RootfsPaths`（<version>/rootfs + staging + backup-<version> + runtime + home）。`ensureIdentityDefaults(rootfsDir)`：/etc/shadow 默认 root 密码（仅替换出厂 `$y$`/锁定行，用户 `$6$`/`$5$`/`$1$` 不动）、/etc/pam.d/system-auth 密码行加 `sha512`、`/usr/local/bin/su` → `/sbin/guest-init` 符号链接；写入Chromium Wayland/ANGLE/OpenGLES显示配置，不关闭沙箱、不忽略GPU黑名单、`foot.ini`（1280×800初始尺寸、scrollback；新安装及会话启动同步APK默认值，保留用户自有配置及HOME覆盖）、mpv `gpu-next` + Turnip Vulkan 配置（`hwdec=no` 记录 guest 无 VAAPI/v4l2/MediaCodec）；会话启动删除仍带 SpatialStudio-managed 标记的 `/usr/local/bin/mpv` 软件 WSI 包装器，用户自有文件不动；linux-dmabuf LINEAR 客户共用 host L1；把 spatialdesktop 加入 video/render 组（有 SpatialStudio-managed 标记才覆盖项目托管文件，用户自有文件不动）。Chromium flags 只以 rootfs `/etc` 为权威；启动时删除旧的 managed HOME 副本但保留用户自有配置，避免 launcher 重复读取同一 GL selector。与 provision 共用同一哈希常量 `DEFAULT_ROOT_PASSWD_HASH`。
 ## 安装与恢复（不可回退）
 - install 单飞（独占凭证 + Mutex）；使用权被占用、并发安装或残留 INSTALLING → 4012 拒绝，不排队为迟到重装。
 - 切换 = staging→target **backup-swap**（旧版本先移 backup，失败回滚）；READY 落盘后才删 backup。
@@ -21,3 +21,9 @@ JVM 单测（FakeExtractor）：install 各失败路径、4012 单飞、backup-s
   失败不得先修改 snapshot/文件。共享凭证不表示只读；多个正常消费者仍按原模块锁协调。
 - ensureIdentityDefaults 为低层幂等供给函数，调用方必须已持有本树使用权或安装独占权。
   凭证不替代文件权限、跨进程锁、包事务写锁，也不证明停止/根文件系统重装的全部 UX Gate。
+
+- GIMP没有个人sessionrc的新配置首次单窗口默认尺寸在系统sessionrc中设置为1720×976；仅采用摘要匹配的GIMP3.2.6原厂配置，原子发布，个人sessionrc及定制系统配置不改。卸载重装应用保留HOME，不能据此认定个人配置已重置；用户要求修正已有尺寸时只调整该设置并实际复验。ensureApplicationDefaults在会话启动和安装后的GUI准备中持有本树使用权执行，首次配置归本模块，不向窗口模型添加应用名称或尺寸补偿。
+
+- ApplicationDataCleaner执行已核实HOME相对范围的删除，使用SecureDirectoryStream及NOFOLLOW_LINKS，先检查所有根和祖先，拒绝重定向根，目录内链接仅移除链接；不支持安全目录操作时失败，禁止回退为跟随路径递归删除。ApplicationDataProcesses检查当前真实Host UID下的目标程序与PRoot解释器进程；本模块不决定应用能力、不确认用户操作，不清共享设置库或作品。
+
+GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上游`(dock-window-hint keep-above)`默认选项，使对话框工厂在显示前声明已知父窗口；GTK的无父对话框焦点补偿不再承担正常新建流程。只原子调整系统默认，个人gimprc优先，定制系统配置保留；浮动工具窗口同属此上游策略。保持应用二进制及保护，共享平台继续处理真实协议与迟到关系，不按应用名称猜测父窗口。

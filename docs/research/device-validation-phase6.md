@@ -1,6 +1,29 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
+## 应用数据清除与重置
+
+2026-10-09，PICO Swan、Android16/API36、PICO OS6.2.0、rootfs20260815；最终同签名Debug客户端1.0.15覆盖安装，未清除Android应用数据、rootfs或Linux home。应用构建/部署skill及默认prompt已同步数据归属核实、确认与测试规则；14入口/12款软件逐款审计，8款固定版本策略覆盖10入口，Thunar、Mousepad、Remmina、QQ未启用，具体目录与理由见[应用数据记录](../../AppCenterServer/docs/application-data.md)。
+
+本功能依赖已验证的结构化事务基线及固定数据策略，复用现有P6.1-008包移除/索引实现；该任务的完整共享依赖变更回归仍按原范围开放，不因本功能通过而勾选。
+
+客户端使用APK固定的版本/desktopId/软件包身份及明确HOME相对路径，普通卸载保留数据；新增两项操作使用现有对话框组件和一次性确认，关闭详情取消待确认请求，过期或重复确认不执行。重置保留安装且不自动打开，LibreOffice三个入口共同生效。运行窗口、启动请求及真实Host UID后台进程检查在清理之前执行；共享文件系统实现使用SecureDirectoryStream及NOFOLLOW_LINKS，拒绝重定向根/祖先和共享数据库，内部软链接只解除链接。卸载成功才清数据，失败/未知不清理，清理失败单独报告，重索引不重复删除。
+
+| Debug验证 | 实际结果与范围 |
+|---|---|
+| 主机模块 | 目录80项、rootfs42项、app99项共221项通过；服务器122项通过，覆盖版本/身份/套件、共享路径及其子路径、链接、后台helper、取消/重复、失败和重索引 |
+| Android实际文件系统 | 自有app-cache夹具11项通过，8条策略逐一清除声明路径并保留自有文档；重定向根不删除任何目标、共享数据库拒绝及当前产品UID进程扫描通过 |
+| imv重置 | 自建配置经取消与过期确认保留；新确认后Completed，三个声明位置不存在，5.0.1-4安装保留；通过正常应用中心入口启动 |
+| 运行中拒绝 | 自有imv窗口存在时确认重置返回Failed，自建marker保留；仅关闭本轮窗口后继续 |
+| imv清除卸载 | 取消保留marker，新确认后包卸载Completed、三个声明位置不存在、dataCleanupFailed=false；正常签名安装流程恢复5.0.1-4 |
+| 普通卸载 | 另一次普通卸载/缓存重装中自建配置marker及文档正文保持，完成后精确删除自有夹具；不递归清理其他资料 |
+| 实际像素 | 恢复安装后经正常入口及imv原生IPC打开480×300自建图片，等待解码尺寸后实际查看1600×900 Surface：红、绿、蓝、黄四块正确，比例居中；两次顺序开窗，无完整矩阵 |
+| 恢复与清理 | 最终已安装应用及版本与本轮开始一致，GIMP个人sessionrc与先前已核实摘要一致；自有窗口、配置、文档及ADB staging清理完成，rootfs/home保留 |
+
+本地目录和HTTPS文件服务本轮发现未运行，已启动并通过两项healthz、统一USB reverse及客户端catalogAvailable核验；恢复安装使用同签名目录和已核实缓存。没有变更分发身份、包签名或放宽来源校验。设备操作通过scripts/adb-linux.sh，临时脚本和证据仅位于tmp/app-data-management/及tmp/spatial-device-debug/；可复用的Debug入口为application_data_gate及application_data_request/cancel/confirm/state，只允许现有受控Debug调用者。
+
+验证证明共享清理实现及代表性产品流程，不等于逐款登录后的全部资料实机重置，也不改变应用审核/GPU状态。PICO最终合成和头显中按钮布局/点击未作目视确认；APK Release不在本轮范围。
+
 ## 公共图像隔离实现与验证
 
 2026-10-08，PICO Swan、Android16/API36、PICO OS6.2.0、rootfs20260815。当前公共PNG/SVG后端在Android isolatedProcess内解析，GIMP3.2.6-2正常启动、图标及绘画已在真机观察，管理员确认正常使用。应用问题只保留[新建对话框父子关系](#gimp-新建图像对话框的迟到父子关系)。

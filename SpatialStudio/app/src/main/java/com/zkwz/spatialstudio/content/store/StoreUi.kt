@@ -115,6 +115,7 @@ internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
     "thunar.desktop" -> R.drawable.store_thunar
     "gimp.desktop" -> R.drawable.store_gimp
+    "spatialstudio-player.desktop" -> R.drawable.store_mpv
     "mpv.desktop" -> R.drawable.store_mpv
     "imv.desktop" -> R.drawable.store_image
     "libreoffice-writer.desktop" -> R.drawable.store_libreoffice_writer
@@ -296,7 +297,8 @@ private fun StoreTxBar(state: StoreTxState, controller: StoreController, modifie
     } ?: stringResource(R.string.management_apps)
     val title = when (state.kind) {
         StoreTxState.Kind.INSTALL -> stringResource(R.string.management_install_app, itemName)
-        StoreTxState.Kind.REMOVE -> stringResource(R.string.management_remove_app, itemName)
+        StoreTxState.Kind.REMOVE, StoreTxState.Kind.REMOVE_DATA -> stringResource(R.string.management_remove_app, itemName)
+        StoreTxState.Kind.RESET -> stringResource(R.string.management_reset_app) + " · " + itemName
         StoreTxState.Kind.SYSUPGRADE -> stringResource(R.string.management_system_update)
         StoreTxState.Kind.NONE -> stringResource(R.string.management_task)
     }

@@ -19,6 +19,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -52,6 +53,11 @@ class RootfsManager internal constructor(
         private val SAFE_LOCAL_DB_ENTRY = Regex("[A-Za-z0-9@._+:-]+")
         private val SAFE_SYNC_DB_BASENAME = Regex("[A-Za-z0-9@._+-]+")
         private val SYNC_DB_SUFFIXES = arrayOf(".db", ".db.sig", ".db.part", ".db.sig.part")
+        // GIMP_3_2_6/etc/sessionrc. Only this pristine upstream configuration is adopted.
+        private const val GIMP_FACTORY_SESSION_SHA256 =
+            "97fcaa1cdac0ef83feee4b4b1e8940e5c58a657d7c227c1e72acf056a652ff26"
+        private const val GIMP_FACTORY_CONFIG_SHA256 =
+            "e199a8c38fa877e6a0bea9e46d61ac8032740c287d7bbfc7cd8ea2bb7d217232"
 
         /** sha512crypt("root") - ALARM default root password (device-research F17). */
         const val DEFAULT_ROOT_PASSWD_HASH =
@@ -59,15 +65,11 @@ class RootfsManager internal constructor(
 
         private const val CHROMIUM_FLAGS_BODY =
             "# SpatialStudio-managed Chromium flags.\n" +
-                "# PRoot cannot host Chromium's setuid / user-namespace sandbox.\n" +
                 "# Chromium Wayland only permits ANGLE backends; ANGLE OpenGLES loads Mesa EGL/Zink.\n" +
                 "--ozone-platform=wayland\n" +
-                "--no-sandbox\n" +
-                "--disable-gpu-sandbox\n" +
                 "--use-gl=angle\n" +
-                "--use-angle=opengles\n" +
-                "--disable-features=Vulkan\n" +
-                "--ignore-gpu-blocklist\n"
+                "--use-angle=gles\n" +
+                "--disable-features=Vulkan\n"
 
         private const val FOOT_INI_BODY =
             "# SpatialStudio-managed\n" +
@@ -625,6 +627,7 @@ class RootfsManager internal constructor(
             .onFailure { logIdentityWarn("chromium-flags", it) }
         runCatching { ensureFootIni(rootfsDir) }
             .onFailure { logIdentityWarn("foot.ini", it) }
+        ensureApplicationDefaults(rootfsDir)
         runCatching { ensureMpvConf() }
             .onFailure { logIdentityWarn("mpv.conf", it) }
         runCatching { ensureMpvWrapper(rootfsDir) }
@@ -634,9 +637,9 @@ class RootfsManager internal constructor(
     }
 
     /**
-     * Arch chromium (and some Chrome wrappers) read these files. PRoot cannot
-     * provide Chromium's setuid/user-namespace sandbox, so --no-sandbox is
-     * required even from a terminal `chromium` invocation.
+     * Arch chromium and Chrome wrappers read the managed display configuration.
+     * Unsupported sandbox primitives remain upstream errors; provisioning does
+     * not turn off protection or override the GPU blocklist.
      */
     private fun ensureChromiumFlags(rootfsDir: File) {
         val body = CHROMIUM_FLAGS_BODY
@@ -657,6 +660,63 @@ class RootfsManager internal constructor(
             FOOT_INI_BODY,
             legacyBody = LEGACY_FOOT_INI_BODY,
         )
+    }
+
+    /** Called with this tree's use lease after installation and before GUI launch. */
+    fun ensureApplicationDefaults(rootfsDir: File) {
+        runCatching { ensureGimpSessionDefaults(rootfsDir) }
+            .onFailure { logIdentityWarn("gimp-session-default", it) }
+        runCatching { ensureGimpWindowDefaults(rootfsDir) }
+            .onFailure { logIdentityWarn("gimp-window-default", it) }
+    }
+
+    /** Upstream GIMP declares known dialog parents before mapping with this policy. */
+    private fun ensureGimpWindowDefaults(rootfsDir: File) {
+        val file = File(rootfsDir, "etc/gimp/3.0/gimprc")
+        if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) return
+        val bytes = file.inputStream().use { it.readNBytes(65537) }
+        if (bytes.size > 65536) return
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        if (hash != GIMP_FACTORY_CONFIG_SHA256) return
+        val updated = bytes.toString(Charsets.UTF_8) +
+            "\n# SpatialStudio dialog parenting default; personal gimprc takes precedence.\n" +
+            "(dock-window-hint keep-above)\n"
+        publishApplicationDefault(file, updated)
+    }
+
+    /** GIMP reads this only when no personal sessionrc exists; never edit the user's session. */
+    private fun ensureGimpSessionDefaults(rootfsDir: File) {
+        val file = File(rootfsDir, "etc/gimp/3.0/sessionrc")
+        if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) return
+        val bytes = file.inputStream().use { it.readNBytes(32769) }
+        if (bytes.size > 32768) return
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        if (hash != GIMP_FACTORY_SESSION_SHA256) return
+        val original = bytes.toString(Charsets.UTF_8)
+        val factorySize = """(factory-entry "gimp-single-image-window")
+    (position 0 0)
+    (size 800 600)"""
+        check(original.contains(factorySize))
+        val updated = "# SpatialStudio first-launch default; personal sessionrc takes precedence.\n" +
+            original.replace(factorySize, factorySize.replace("800 600", "1720 976"))
+        publishApplicationDefault(file, updated)
+    }
+
+    private fun publishApplicationDefault(file: File, updated: String) {
+        val temporary = Files.createTempFile(requireNotNull(file.parentFile).toPath(), ".spatialstudio-app-default-", ".tmp")
+        try {
+            Files.write(temporary, updated.toByteArray(Charsets.UTF_8))
+            check(temporary.toFile().setReadable(true, false))
+            try {
+                Files.move(temporary, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                Files.move(temporary, file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
     }
 
     private fun ensureMpvConf() {

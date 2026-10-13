@@ -57,6 +57,25 @@ class CatalogStore(
     /** Includes NoDisplay entries: launcher visibility is independent of window identity. */
     val windowApplications: StateFlow<List<AppEntry>> = windowEntries.asStateFlow()
 
+    private val dataPolicies: List<ApplicationDataPolicy> by lazy {
+        val rows = clientDocument.optJSONArray("applicationDataPolicies") ?: JSONArray()
+        check(rows.length() <= 32)
+        (0 until rows.length()).map { index ->
+            val row = rows.getJSONObject(index)
+            fun strings(name: String): List<String> = row.getJSONArray(name).let { a ->
+                check(a.length() <= 16)
+                (0 until a.length()).map(a::getString)
+            }
+            ApplicationDataPolicy(row.getString("packageName"), strings("packageVersions").toSet(),
+                strings("desktopIds").toSet(), strings("homePaths"), strings("processPaths"))
+        }.also { check(it.map { p -> p.packageName }.distinct().size == it.size) }
+    }
+
+    fun applicationDataPolicy(item: StoreItemSnapshot): ApplicationDataPolicy? =
+        dataPolicies.singleOrNull { it.matches(item) }
+
+    fun applicationDataPolicies(): List<ApplicationDataPolicy> = dataPolicies.toList()
+
     /** Refresh on an IO dispatcher; never resolve a card through appId aliases. */
     @Synchronized
     fun resolveInstalledLauncher(selection: StoreItemSnapshot): AppEntry? {

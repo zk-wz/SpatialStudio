@@ -8,7 +8,7 @@
       "appId": "org.xfce.mousepad",
       "desktopId": "org.xfce.mousepad.desktop",
       "packageName": "mousepad",
-      "launchProfileId": "mousepad-wayland-v1",
+      "launchProfileId": "mousepad-wayland-v2",
       "name": "Mousepad 文本编辑器",
       "categories": [
         "Office",
@@ -60,7 +60,7 @@
       "mousepad"
     ]
   },
-  "adaptation": "统一launcher提供受控环境；应用本体使用仓库包",
+  "adaptation": "原生Wayland与D-Bus会话；撤回共享Glycin/bwrap隔离绕过，新配置可用性待确认",
   "extraPackages": [],
   "display": [
     {

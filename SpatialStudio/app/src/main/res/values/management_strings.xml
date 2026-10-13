@@ -79,6 +79,13 @@
     <string name="management_license">License</string>
     <string name="management_website">Website</string>
     <string name="management_uninstall">Uninstall</string>
+    <string name="management_uninstall_data">Uninstall and clear app data</string>
+    <string name="management_reset_app">Reset app</string>
+    <string name="management_clear_data_warning">The app’s settings, cache, and personal data will be deleted. This cannot be undone.</string>
+    <string name="management_clear_data_scope">Only the app’s default data locations are cleared. Documents, pictures, downloads, and custom external data locations outside this scope are kept.</string>
+    <string name="management_reset_app_help">The app stays installed and returns to its initial state. Its next launch uses the default settings.</string>
+    <string name="management_clear_data_suite">This affects every app in the suite.</string>
+    <string name="management_clear_data_confirm">Confirm deletion of app data</string>
     <string name="management_builtin_app">Built-in app</string>
     <string name="management_no_windows">No running windows</string>
     <string name="management_show_window">Show window</string>
@@ -104,4 +111,14 @@
     <string name="management_keyboard_help">Choose whether to show the virtual keyboard icon when clicking an app window. Hide it when using a physical keyboard.</string>
     <string name="management_keyboard_show">Show virtual keyboard shortcut</string>
     <string name="management_keyboard_hide">Hide virtual keyboard shortcut</string>
+    <string name="status_resetting_application">Resetting application…</string>
+    <string name="status_application_reset">Application reset. The next launch will use initial settings.</string>
+    <string name="status_reset_failed_detail">Unable to reset. Close the application and background processes, then check data paths and permissions. Some data may already have been removed.</string>
+    <string name="status_reset_incomplete">Application reset incomplete</string>
+    <string name="status_remove_prepare_failed">Unable to prepare removal. Close the application and check the installed version.</string>
+    <string name="status_removing_application_data">Removal completed. Clearing application data…</string>
+    <string name="status_remove_data_failed">Removal completed, but application data could not be fully cleared.</string>
+    <string name="status_data_cleanup_failed_detail">Check data paths, background processes and permissions. Some data may already have been removed.</string>
+    <string name="status_data_and_reindex_failed">Removal completed, but data cleanup and list refresh failed.</string>
+    <string name="status_data_no_repeat">Check data paths, background processes and permissions. Refreshing the list will not retry data cleanup.</string>
 </resources>

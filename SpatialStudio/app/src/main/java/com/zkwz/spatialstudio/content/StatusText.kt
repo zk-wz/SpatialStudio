@@ -6,6 +6,17 @@ import com.zkwz.spatialstudio.R
 
 /** Localize existing fixed controller messages at presentation time, preserving external details. */
 private val statusResources = mapOf(
+    "正在重置应用…" to R.string.status_resetting_application,
+    "应用已重置，下次打开使用初始配置" to R.string.status_application_reset,
+    "无法重置：请关闭应用及后台进程；检查数据路径与权限，部分数据可能已清除" to R.string.status_reset_failed_detail,
+    "应用重置未完成" to R.string.status_reset_incomplete,
+    "卸载准备失败，请关闭应用并核对安装版本" to R.string.status_remove_prepare_failed,
+    "卸载已完成，正在清除应用数据…" to R.string.status_removing_application_data,
+    "卸载已完成，应用数据清理失败" to R.string.status_remove_data_failed,
+    "请检查数据路径、后台进程和权限；部分数据可能已清除" to R.string.status_data_cleanup_failed_detail,
+    "卸载已完成，数据清理和列表更新失败" to R.string.status_data_and_reindex_failed,
+    "请检查数据路径、后台进程和权限；重试列表不会重新清理数据" to R.string.status_data_no_repeat,
+
     "正在下载安装包" to R.string.status_downloading_package,
     "等待取消终态" to R.string.status_waiting_cancel,
     "已保存，重启应用后生效" to R.string.status_saved_restart,
