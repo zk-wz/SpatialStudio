@@ -31,10 +31,17 @@ fun Exec.linuxScript(
     )
 }
 
+val prepareUsvg = tasks.register<Exec>("prepareUsvg") {
+    workingDir = rootProject.file("..")
+    linuxScript("../scripts/prepare-usvg-linux.sh")
+    inputs.files(rootProject.file("../scripts/prepare-usvg-linux.sh"), rootProject.file("../scripts/lib/apply-patch.sh"), rootProject.file("../versions/manifest.json"), rootProject.file("../upstream/patches/usvg"))
+    outputs.dir(rootProject.file("../upstream/build/usvg-0.48.1"))
+}
+
 val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
     group = "build"
     description = "Cross-compiles native/crates/native-bridge to arm64-v8a via cargo-ndk"
-    dependsOn("buildXkbCommon")
+    dependsOn("buildXkbCommon", prepareUsvg)
     workingDir = rootProject.file("../native")
     val ndkHome = runCatching {
         androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath
@@ -58,6 +65,9 @@ val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
         rootProject.file("../upstream/smithay/src"),
         rootProject.file("../upstream/smithay/Cargo.toml"),
         rootProject.file("../upstream/patches/smithay"),
+        rootProject.file("../upstream/build/usvg-0.48.1/src"),
+        rootProject.file("../upstream/build/usvg-0.48.1/Cargo.toml"),
+        rootProject.file("../upstream/patches/usvg"),
         rootProject.file("../tools/xkbcommon-android/lib/libxkbcommon.so"),
     )
     outputs.file(spatialNativeSo)
@@ -82,6 +92,7 @@ val buildProotNative = tasks.register<Exec>("buildProotNative") {
 }
 
 val buildGuestInit = tasks.register<Exec>("buildGuestInit") {
+    dependsOn(prepareUsvg)
     group = "build"
     description = "Builds guest-init (static musl) with the Linux toolchain"
     workingDir = rootProject.file("..")
@@ -163,6 +174,7 @@ tasks.register<Copy>("syncXkbCommonJni") {
 }
 
 val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
+    dependsOn(prepareUsvg)
     group = "build"
     description = "Builds guest test clients (static musl) with the Linux toolchain"
     workingDir = rootProject.file("..")
@@ -481,6 +493,7 @@ dependencies {
     implementation(project(":package-manager"))
     implementation(project(":benchmark-kit"))
     implementation(project(":media-bridge"))
+    implementation(project(":image-decoder"))
     implementation(project(":codec-bridge"))
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.jxl.coder) {

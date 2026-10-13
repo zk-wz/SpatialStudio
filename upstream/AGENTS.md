@@ -21,6 +21,7 @@
   - `proot/`、`libandroid-shmem/`：`scripts/build-proot-linux.sh` 交叉编译。日常只装已有 APK 时不必重编。
   - `talloc-2.4.3/`：脚本下载 tarball（不是 submodule）。
 - **构建缓存**：`build/`（PRoot 中间产物，gitignored）。
+- SVG库usvg固定Crates.io归档和补丁hash，由`scripts/prepare-usvg-linux.sh`解包到`build/usvg-0.48.1`；Gradle原生构建与完整构建均先准备，直接Cargo检查也须先执行该脚本。补丁只在`patches/usvg/`维护，不修改Cargo注册表缓存；来源、许可证和hash见manifest。
 - **不是产品编译输入**：`foot-1.27.0/`；产品 foot 来自 guest-base overlay。
 - Mesa 源码在 `downloads/mesa/`（由 `scripts/build-mesa-linux.sh` 获取）；补丁在
   `patches/mesa/`。构建每次从锁定 tarball 解开再统一应用，细节见下方「Mesa GPU 补丁」。

@@ -42,6 +42,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 class SpatialApplication : Application(), SpatialWindowHostProvider {
+    val imageDecoder by lazy {
+        com.zkwz.spatialstudio.image.HostImageDecoder(this, HostImageDecodeService::class.java, NativeBridge::nativeImageValidate, report = { event, fields ->
+            StructuredLog.event(LogLevel.INFO, Component.RUNTIME_SUPERVISOR, event, fields = fields)
+        })
+    }
+    private var imageSocketBroker: com.zkwz.spatialstudio.image.ImageSocketBroker? = null
+
+    @Synchronized
+    fun startImageSocketBroker() {
+        if (imageSocketBroker == null) imageSocketBroker = com.zkwz.spatialstudio.image.ImageSocketBroker(File(filesDir, "linux/runtime/image-decode.sock"), imageDecoder)
+    }
 
     private val codecBrokerDelegate = lazy {
         com.zkwz.spatialstudio.codec.HostCodecBroker(Process.myUid()) { event, fields ->
@@ -69,6 +80,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
     override fun onCreate() {
         super.onCreate()
+        // Isolated decoders have no private files, PRoot or PICO lifecycle.
+        if (Process.isIsolated()) {
+            NativeBridge.nativeVersion()
+            return
+        }
 
         // 1. session identity
         val sessionId = Ids.newSessionId()
@@ -143,6 +159,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 overlayBytes = { guestBaseAssetBytes },
             )
             rootfsManager.onStartupRecovery()
+            try {
+                startImageSocketBroker()
+            } catch (failure: Exception) {
+                StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
+                    result = "error", fields = mapOf("scope" to "image-decoder-broker", "reason" to failure.javaClass.simpleName))
+            }
             StructuredLog.event(
                 LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
                 result = "ok", fields = mapOf(
@@ -247,6 +269,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 readTestClient = { name -> readGuestBinAsset(name) },
                 readGpuProbe = { name -> readGpuProbeAsset(name) },
                 readMesaAsset = { readMesaAsset() },
+                prepareApplicationDefaults = rootfsManager::ensureApplicationDefaults,
             )
             val fontConfiguration = com.zkwz.spatialstudio.supervisor.GuestFontConfiguration()
             val guestLocale = com.zkwz.spatialstudio.supervisor.GuestLocaleConfiguration.create(supervisor,

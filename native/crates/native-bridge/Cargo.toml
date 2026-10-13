@@ -19,3 +19,4 @@ tracing-subscriber = { version = "0.3", features = ["registry"] }
 tracing-android = "0.2"
 wayland-core = { path = "../wayland-core" }
 host-renderer = { path = "../host-renderer" }
+image-decoder = { path = "../image-decoder" }

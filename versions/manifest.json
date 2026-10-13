@@ -370,6 +370,19 @@
         "archlinux-appstream-data"
       ],
       "note": "WSL host-side pacman hooks fail (aarch64 ELF on x86); --noscriptlet. Overlay records exact superseded ALPM local database directories because tar cannot delete them. Never Syu on-device for product provisioning. Overlay ships archlinux-appstream-data 20260910-1 and does not ship pacman sync databases; PackageService force-refreshes the first on-device transaction."
+    },
+    "usvg": {
+      "version": "0.48.1",
+      "url": "https://static.crates.io/crates/usvg/usvg-0.48.1.crate",
+      "sha256": "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91",
+      "license": "Apache-2.0 OR MIT",
+      "patches": [
+        {
+          "file": "upstream/patches/usvg/0001-author-important-cascade.patch",
+          "sha256": "bc427647c02f775bfeb21e3ee5b3f74a60bbe7df0df6c4ffba5decab14cb3d3e",
+          "note": "\u4fdd\u6301\u540c\u4e00\u4f5c\u8005\u6765\u6e90\u4e0bimportant\u58f0\u660e\u7684\u7279\u5f02\u6027\u4e0e\u6e90\u7801\u987a\u5e8f"
+        }
+      ]
     }
   },
   "benchmarks": {

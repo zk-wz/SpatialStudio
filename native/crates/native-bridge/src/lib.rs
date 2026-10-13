@@ -14,6 +14,7 @@ use jni::JNIEnv;
 use serde_json::json;
 
 mod compositor_jni;
+mod image_jni;
 mod logging;
 /// Initializes the native tracing bridge: logcat (INFO+) + rolling JSONL.
 /// Idempotent. `minLevel`: "debug" | "info" (release passes "info").

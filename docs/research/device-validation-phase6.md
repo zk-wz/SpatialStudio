@@ -1,6 +1,52 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
+## 公共图像隔离实现与验证
+
+2026-10-08，PICO Swan、Android16/API36、PICO OS6.2.0、rootfs20260815。当前公共PNG/SVG后端在Android isolatedProcess内解析，GIMP3.2.6-2正常启动、图标及绘画已在真机观察，管理员确认正常使用。应用问题只保留[新建对话框父子关系](#gimp-新建图像对话框的迟到父子关系)。
+
+共享隔离边界独立维护：宿主未提供user/PID namespace，原生unshare user为EINVAL，mount/PID/network为EPERM，不能由PRoot虚拟身份补齐。当前PNG/SVG使用明确的Android隔离合同，原bubblewrap保留给其它格式；不替换bwrap、不选择NotSandboxed、不伪造封印或删除接收检查。这是当前平台实现和真实能力边界，不列为GIMP现存故障或额外兼容目标。
+
+上游依据：[Glycin2.1.5沙箱编排](https://raw.githubusercontent.com/GNOME/glycin/2.1.5/glycin/src/sandbox.rs)、[bubblewrap0.13.0](https://github.com/containers/bubblewrap/blob/v0.13.0/bubblewrap.c)、[Android真实隔离进程属性](https://developer.android.com/guide/topics/manifest/service-element#isolated)。
+
+### PRoot过滤语义与共享内存验证
+
+同源Android原生和Guest动作对照确认：原生ERRNO拒绝、TRAP(0)和TRAP(85)分发实际SIGSYS，KILL_PROCESS终止子进程；旧Guest在ERRNO、TRAP(0)及叠加规则下仍模拟创建共享对象，带标记TRAP和KILL则保留。具体缺陷是tracee/event.c把零si_errno作为宿主来源，sysvipc扩展随后模拟并写回成功；普通ptrace的SYSCALL_ENTER_START也可在内核过滤前产生副作用。RET_DATA不是来源身份，内核按动作优先级选择TRAP而非较弱ERRNO；不能强行改成errno来兼容。[Linux seccomp说明](https://docs.kernel.org/userspace-api/seccomp_filter.html)。
+
+PRoot0008让内核先对原始调用号、架构、参数和指令地址作决定，再执行公共模拟；拒绝路径不进入扩展。跟踪prctl/seccomp安装结果、fork/线程/exec及TSYNC；安装在途保守关闭零标记兼容，缺少安全中介的旧次序或NO_SECCOMP返回EOPNOTSUPP，不假成功、不使用用户态BPF解释器。无法判断来源的TRAP保留真实信号；这不产生namespace，也不承诺所有ALLOW可模拟。
+
+主机原生与PRoot各18项通过，覆盖两个安装入口、零/非零标记、叠加、条件参数、exec、TSYNC及listener；真正启动前继承的宿主TRAP也保持较强动作。ARM64产品会话18项均完成且无残留对象，普通Linux期望10/18通过；其余8项受Android外层TRAP影响，不能记绿。实际失败项调用194、tag=0、处理器1次、errno=EPERM且无创建副作用，符合内核优先级。当前已安装PRoot ELF SHA-256为c110d9baa9cc9bb0aae3d70555d8d49ae5532a6e701ac54ce4f7671e9752ed33。
+
+libandroid-shmem0001修复实际无界等待：原库在无权写入的/data/local/tmp反复创建key链接，PRoot阻塞等回复。修复改用已有可写临时目录、传播真实错误并限制竞争重试，恢复IPC_CREAT/EXCL及尺寸语义，避免持锁连接自身死锁。Android直接链接库的11项检查和产品会话18项完成，无卡死；不能将此共享库缺陷归因于过滤器或靠放宽规则解决。
+
+### 公共隔离解码与运行边界
+
+当前配置为Debug1.0.13、Glycin2.1.5-8和入口包2.0.5-8；本轮同签名覆盖保留rootfs/home。共享XML包含及CSS优先级修复后，GIMP3.2.6-2经正常应用中心入口打开，2151×1219实际Surface的工具箱和面板图标恢复；新建1920×1080画布及画笔操作出图，用户反馈基本使用正常。Thunar800×646工具栏图标恢复，进入Downloads并点击后退返回home通过。GIMP当前只保留新建对话框父子关系问题。
+
+当前候选图像解析只在真实Android isolatedProcess中执行，不初始化应用图、PRoot或空间窗口。Binder仅接受同应用真实UID，0600 SOCK_SEQPACKET端点校验真实SO_PEERCRED；不传路径或命令，输入输出必须有四项内核封印及准确长度、尺寸、步长。Host私有文件内容及元数据、网络/Unix、向父进程发信号和继承FD边界通过，服务缺失、崩溃、超时或合同拒绝失败关闭。实际身份与[bindIsolatedService实例规则](https://developer.android.com/reference/android/content/Context#bindIsolatedService(android.content.Intent,int,java.lang.String,java.util.concurrent.Executor,android.content.ServiceConnection))均由目标设备验证，不能当作原namespace机制完整等价。
+
+Guest代理是受原seccomp限制的单线程Tokio字节传输，避免实际触发TRAP的glibc set_robust_list调用99；此处没有单独区分每个拒绝过滤器的来源，不概括为内核缺少该调用。PRoot虚拟化Guest对端UID时，代理用内核对端PID的宿主procfs有效UID锚定实际身份，不用虚拟root或硬编码UID。Parent检查封印、RGBA8布局和确切长度后只读映射并复制到应用私有缓冲，保留上游转换；明确存在CPU复制，不宣称零拷贝。
+
+FD协议v1支持静态8位PNG、无外部文件/网络资源的SVG、RGBA8及有界缩放；不能表示的ICC/HDR/方向元数据、动画、16位PNG、裁剪和未实现包含操作明确拒绝。SVG增加UTF-8 base64 XML data URI的XInclude子集，仅parse=xml、完整根元素及嵌套包含，保留命名空间、外层CSS和内层SVG视口；不支持文件/网络引用、XPointer、fallback或文本包含，抑制xml:base/lang修正。累计原始及包含字节32MiB、展开结果32MiB、累计节点100000、包含深度8、最终XML深度128；输入/输出封印和工作进程保护保持。其它格式仍用原始loader和保护，缺宿主能力时失败关闭。依赖固定为png0.18.1、resvg/usvg0.48.1、roxmltree0.21.1、base640.23.1；usvg固定公开crate及通用作者CSS优先级补丁，由manifest和准备脚本管理，不编辑注册表缓存。
+
+Guest默认PNG/SVG像素已通过；Parent临时故障配置返回未封印FD或错误长度均拒绝，恢复签名代理后成功。该接收检查在库8中保持；临时故障配置结束后清理。原语和传输不能替代应用可用性。
+
+当前生命周期修复将隔离worker限定为至多32次请求、累计CPU达到1秒、空闲10秒或任何失败即回收。内核CPU软3秒/硬4秒和额外地址空间256MiB仅安装一次，不因复用提高或重置。代理等待D-Bus断开并设置父线程死亡信号；Glycin8在真实Guest独立配置中正常PNG/SVG后退出及父进程SIGKILL两项均确认无代理残留。GIMP纹理PNG、画笔SVG及Adwaita缺图SVG三种已安装图标实际加载成功且代理退出，这些是共享模块的定向验证；Debug1.0.13有界复用后的保护10项、传输6项及异常/生命周期10项均通过；33次真实PNG解码487ms，前32次同PID后回收，实际内核CPU3/4秒和地址空间硬限制不变，约5235ms超时、崩溃、空闲回收及恢复通过。以上26项为既有隔离与生命周期证据，本轮未重复全套；新包含操作继续受同一保护约束，不新建隔离架构。
+
+缺图机制落到GTK3.24.52的gtk_icon_info_load_symbolic_svg：它用XInclude data:text/xml包装原SVG并施加主题CSS，原实现忽略包含内容，等价包装在真实Guest返回透明成功；画笔原图72个非零alpha像素，旧包装为0。该包装由上游机制构造，未截取实际GIMP请求；本轮进一步通过真实gtk_icon_info_load_symbolic调用验证，避免把等价输入当成所有实际图标的直接证据。[GTK上游](https://raw.githubusercontent.com/GNOME/gtk/3.24.52/gtk/gtkicontheme.c)、[XML包含规则](https://www.w3.org/TR/xinclude/)。缺口归SpatialStudio共享解码实现，并非宿主缺少权限。按命名空间及数据字节展开后再交SVG库解析；同时修正usvg将同一作者来源的important规则错误反序的问题，不重排输入样式或按图标名特判。主机10项像素/预算检查通过；真机产品socket11项通过，含真实调色像素及封印、外部包含/DTD/损坏XML/过深嵌套拒绝和拒绝后恢复。
+
+真实Guest使用已安装的标准库8，通过GTK API加载画笔、橡皮和Adwaita后退三个符号图标，两套绿色/红色前景共6种结果均success、symbolic=true，分别72/91/62个非零alpha像素且每个可见像素颜色正确；stderr为空。画笔原图与等价包装均72个非零alpha像素，包装不再透明。临时程序只提供正常产品Wayland环境及明确测试颜色，不覆盖库、主题配置或保护；结果在tmp/glycin-device/xinclude-gtk-result.json。GIMP正常实际工具箱及Thunar工具栏截图补足真实消费者证据。
+
+供给修复包括共享入口包同名不同字节的防护：2.0.5-7仓库包与旧缓存SHA不同，Guest GPG认可仓库包，PackageService对旧缓存返回7004，拒绝正确；改用2.0.5-8并在构建检查全部已发布快照，未关闭签名或删除错误。候选真机复验另揭示嵌套crate补丁被上层Git工作区静默跳过，构建已改为独立Git根及正反检查，新增复现此目录情形的回归；未通过候选不作为正常安装或运行证据。
+
+正常签名Glycin8包SHA-256为51272886cdabc7db3674b88b832309945559fca87438f84ee18e8d9787f9a855；客户端1.0.13匹配目录SHA-256为553f0475e4ab141e1ede94c203cff2a7b36c93ddd784ee03b707e212c7eb7221。本轮Debug APK SHA-256为69bdb2c82e8b323c7023c4b91faa3dafea58148172c7e61b4cde8e0179fbb0a1，APK原生库经同一NDK strip后与当前产物一致，SHA-256为42695b0053b9c67abbc4133826a87c752db83c320342a06397c4dd78621a3a80；已安装库和代理摘要仍匹配修订8。构建及模块边界检查通过，新增解析主机10项、产品传输11项及GTK六种调色通过；原隔离/复用26项复用既有证据，本轮未重跑完整GPU/窗口矩阵。
+
+GIMP证据为tmp/spatial-device-debug/20261008-180701-153343-capture/的工具箱、180902新建对话框、180925画布、181027画笔及181032-454753-collect/的日志；Thunar证据为181417工具栏、181706目录及182154-541977-capture/后退采样。本轮GIMP、Thunar各正常打开一次，GIMP最多主窗与一个必要对话框；看到用户绘画后停止干预GIMP，不丢弃用户内容，18:11:35随后收到窗口关闭且启动包装退出码0。本轮创建的Thunar窗口及Guest临时程序结束后按自有路径清理，应用默认配置及正式供给保持；该共享实现不授予原namespace能力，APK Release未安装。
+
+Android Release未在该范围验证，当前实验使用Debug。
+
+
+
 ## GIMP重装后的初始窗口尺寸
 
 2026-10-08，当前Debug1.0.14、GIMP3.2.6-2、MEDIUM125%。用户保留的小窗口实际Surface899×614，PixelCopy已查看，工具箱和面板正常但编辑区窄。设备系统/etc/gimp/3.0/sessionrc已经是1720×976，SHA-256为f8c51790c5ef5e70cf7a0a897a2982a789d0501df96d8be571176dd3aeba5e1f；实际HOME为/home/spatialdesktop，没有GIMP3_DIRECTORY或XDG_CONFIG_HOME覆盖，个人.config/GIMP/3.2/sessionrc仍保存单窗口719×454。卸载重装保留HOME，个人会话优先使小尺寸继续生效。不是当前APK遗漏系统默认，也不是PRoot或父子关系缺陷。

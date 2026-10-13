@@ -16,6 +16,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.SpatialApp"
         tools:targetApi="31">
+        <service android:name=".platform.HostImageDecodeService" android:exported="false" android:isolatedProcess="true" android:process=":image_decode" />
 
         <activity
             android:name=".platform.LaunchActivity"

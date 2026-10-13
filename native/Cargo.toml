@@ -4,6 +4,7 @@ members = ["crates/*"]
 
 [patch.crates-io]
 smithay = { path = "../upstream/smithay" }
+usvg = { path = "../upstream/build/usvg-0.48.1" }
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

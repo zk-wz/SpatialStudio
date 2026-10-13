@@ -24,3 +24,7 @@
 - nativeBeginSessionStop 返回正的单调许可（-1 有角色、0 未知/忙），许可期间拒绝 nativeStart，即使 compositor 尚未创建。500 ms 超时也向原实例排队取消，不能丢失迟到许可。nativeFinishSessionStop 只消费匹配 token：未确认退出恢复原源，确认退出 join 旧 compositor、丢弃未分派请求后才开放新生命周期。恢复未确认返回失败，不声称已恢复。
 
 - nativeBeginSessionStop新增discardWindows布尔参数，默认为普通停止的false；true只来自保存确认后的应用重启，经ControlMsg传入StopBarrier，保留generation/token/取消回复约束。此变更不改guest控制协议或执行来源。
+
+- 图像JNI只处理有界封印FD；nativeImageDecode再次核对Android真实隔离身份，主进程不解析不可信图像。解析及像素合同归image-decoder，Binder/同UID协议、有界进程复用和超时归Android image-decoder模块；不在JNI中识别应用名或回退Guest解析。
+
+- 窗口显示迁移使用 onWindowRequest 的 presentationRevision、nativeSurfaceReady 的同版本参数及 onWindowPresentationChanged 回执；JNI 签名与 Kotlin/Rust 消费者同步维护。退役旧 Android 容器不发送 nativeCloseWindow，不能改变 Guest 角色生命周期。
