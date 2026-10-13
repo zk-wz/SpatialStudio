@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "glycin",
+  "packageName": "glycin",
+  "builtin": false,
+  "client": [],
+  "launch": [],
+  "display": [],
+  "extraPackages": [],
+  "management": {
+    "installPackages": [
+      "glycin",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "glycin"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "glycin",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "glycin"
+    ]
+  },
+  "adaptation": "共享Android隔离解码与有界FD代理；保留其它格式的原始沙箱"
+}

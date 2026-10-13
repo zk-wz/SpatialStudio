@@ -8,7 +8,7 @@
       "appId": "imv",
       "desktopId": "imv.desktop",
       "packageName": "imv",
-      "launchProfileId": "imv-wayland-v1",
+      "launchProfileId": "imv-wayland-v2",
       "name": "imv 图片查看器",
       "categories": [
         "Graphics",
@@ -58,15 +58,34 @@
       "-Rns",
       "--",
       "imv"
-    ]
+    ],
+    "dataPolicy": {
+      "schemaVersion": 1,
+      "packageVersions": [
+        "5.0.1-4"
+      ],
+      "homePaths": [
+        ".config/imv",
+        ".imv_config",
+        ".imv"
+      ],
+      "processPaths": [
+        "usr/bin/imv",
+        "usr/bin/imv-wayland",
+        "usr/bin/imv-x11"
+      ],
+      "evidence": [
+        "https://git.sr.ht/~exec64/imv/tree/v5.0.1/item/src/imv.c"
+      ]
+    }
   },
-  "adaptation": "仅鼠标滚轮缩放按0.05倍率以浮点计算；键盘/拖动/公共Host输入不修改",
+  "adaptation": "保留原版imv鼠标缩放算法，修订4不应用0.05倍率补丁；公共滚轮分数增量及连续量换算在平台输入层复核，不按应用补偿",
   "extraPackages": [],
   "display": [
     {
       "desktopId": "imv.desktop",
       "summary": "轻量级图片查看器",
-      "usageInstructions": "在 Thunar 文件管理器中选择图片，通过“打开方式”选择 imv；也可在终端中运行 imv 并指定图片路径。",
+      "usageInstructions": "",
       "description": "imv 是轻量的图片查看器，支持 PNG、JPEG、WebP 等常见格式。适合浏览单张图片或连续查看文件夹中的图片，可通过快捷键控制浏览，也支持按时间自动切换图片。",
       "descriptionSources": [
         "https://git.sr.ht/~exec64/imv/blob/v5.0.1/README.md"

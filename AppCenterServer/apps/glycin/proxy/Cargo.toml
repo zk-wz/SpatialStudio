@@ -1,0 +1,13 @@
+[package]
+name = "glycin-host-proxy"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MPL-2.0"
+
+[dependencies]
+glycin-utils = { version = "=4.1.0", default-features = false, features = ["tokio", "loader-utils"] }
+libc = "0.2.152"
+zbus = { version = "=5.14.0", default-features = false, features = ["tokio", "p2p"] }
+tokio = { version = "=1.50.0", features = ["rt", "net", "time"] }
+futures-util = { version = "=0.3.32", default-features = false, features = ["std"] }
