@@ -47,6 +47,12 @@ apply_patches_dir() {
         return 1
     fi
     mapfile -t sorted < <(printf '%s\n' "${patches[@]}" | LC_ALL=C sort)
+    # A later patch may change lines introduced by an earlier patch, making
+    # individual reverse checks fail. Verify the complete series in reverse
+    # order on private copies; never revert or reset the user's worktree.
+    if python3 "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-patch-series.py" "$target" "${sorted[@]}"; then
+        return 0
+    fi
     for patch in "${sorted[@]}"; do
         apply_patch_once "$target" "$patch"
     done

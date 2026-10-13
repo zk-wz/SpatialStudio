@@ -40,6 +40,7 @@ if [[ ! -f "$proot_src/src/GNUmakefile" || ! -f "$shmem_src/shmem.c" ]]; then
 fi
 
 apply_patches_dir "$proot_src" "$REPO_ROOT/upstream/patches/proot"
+apply_patches_dir "$shmem_src" "$REPO_ROOT/upstream/patches/libandroid-shmem"
 
 talloc_tgz="$DOWNLOADS_DIR/talloc/talloc-2.4.3.tar.gz"
 download_file "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz" "$talloc_tgz" \
@@ -105,8 +106,30 @@ fi
 
 proot_bin="$out_dir/libspatial_proot.so"
 loader_bin="$out_dir/libspatial_proot_loader.so"
-if [[ ! -f "$proot_bin" || "$proot_src/src/GNUmakefile" -nt "$proot_bin" ]]; then
-    find "$proot_src" -type f -name '*.o' -delete
+input_stamp="$out_dir/inputs.sha256"
+input_digest="$(python3 - "$REPO_ROOT" "$optimization" <<'PY'
+import hashlib
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+digest = hashlib.sha256(sys.argv[2].encode())
+inputs = [root / "scripts/build-proot-linux.sh", root / "versions/manifest.json",
+          root / "upstream/proot/src/GNUmakefile",
+          root / "upstream/build/lib/libtalloc.a", root / "upstream/build/lib/libandroid-shmem.a"]
+inputs.extend((root / "upstream/patches/proot").glob("*.patch"))
+inputs.extend(path for path in (root / "upstream/proot/src").rglob("*")
+              if path.is_file() and path.suffix in {".c", ".h", ".S", ".s"}
+              and path.name != "build.h")
+for path in sorted(inputs):
+    digest.update(str(path.relative_to(root)).encode() + b"\0")
+    digest.update(path.read_bytes())
+    digest.update(b"\0")
+print(digest.hexdigest())
+PY
+)"
+if [[ ! -f "$proot_bin" || ! -f "$loader_bin" || ! -f "$input_stamp" || "$(<"$input_stamp")" != "$input_digest" ]]; then
+    find "$proot_src" -type f \( -name '*.o' -o -name '*.d' \) -delete
     find "$proot_src/src" -maxdepth 1 -type f -name '.check_*' \
         \( -name '*.o' -o -name '*.res' -o ! -name '*.*' \) -delete
     rm -f "$proot_src/src/proot" "$proot_src/src/build.h" "$proot_src/src/loader/loader"
@@ -136,6 +159,7 @@ if [[ ! -f "$proot_bin" || "$proot_src/src/GNUmakefile" -nt "$proot_bin" ]]; the
         cp proot "$proot_bin"
         cp loader/loader "$loader_bin"
     )
+    printf '%s\n' "$input_digest" > "$input_stamp"
 fi
 
 proot_header="$($readelf_bin -h "$proot_bin")"

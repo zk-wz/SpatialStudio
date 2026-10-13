@@ -1,0 +1,320 @@
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+index 2fe81b0..cc38151 100644
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -87,6 +87,8 @@ void translate_syscall_exit(Tracee *tracee)
+ 	 */
+ 	syscall_number = get_sysnum(tracee, ORIGINAL);
+ 	syscall_result = peek_reg(tracee, CURRENT, SYSARG_RESULT);
++	if (syscall_number == PR_rt_sigaction && syscall_result == 0)
++		remember_sigsys_action(tracee);
+ 	switch (syscall_number) {
+ 	case PR_brk:
+ 		translate_brk_exit(tracee);
+diff --git a/src/syscall/seccomp.c b/src/syscall/seccomp.c
+index 2f8930e..88cc30e 100644
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -342,6 +342,7 @@ static FilteredSysnum proot_sysnums[] = {
+ 	{ PR_chroot,		0 },
+ 	{ PR_clone,		0 },
+ 	{ PR_clone3,		0 },
++	{ PR_rt_sigaction,	FILTER_SYSEXIT },
+ 	{ PR_close,		0 },
+ 	{ PR_connect,		0 },
+ 	{ PR_creat,		0 },
+diff --git a/src/tracee/event.c b/src/tracee/event.c
+index 4d75e1f..dce098a 100644
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -738,6 +738,8 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 		case SIGTRAP | PTRACE_EVENT_VFORK_DONE << 8:
+ 		case SIGTRAP | PTRACE_EVENT_EXEC  << 8:
+ 		case SIGTRAP | PTRACE_EVENT_EXIT  << 8:
++			if (signal == (SIGTRAP | PTRACE_EVENT_EXEC << 8))
++				forget_sigsys_action(tracee);
+ 			signal = 0;
+ 			if (tracee->last_restart_how) {
+ 				tracee->restart_how = tracee->last_restart_how;
+@@ -762,8 +764,48 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 
+ 		case SIGSYS: {
+ 			siginfo_t siginfo = {};
+-			ptrace(PTRACE_GETSIGINFO, tracee->pid, NULL, &siginfo);
++			if (ptrace(PTRACE_GETSIGINFO, tracee->pid, NULL, &siginfo) < 0)
++				break;
+ 			if (siginfo.si_code == SYS_SECCOMP) {
++				/* SECCOMP_RET_TRAP carries the filter's RET_DATA in
++				 * si_errno.  A tagged trap belongs to a userspace
++				 * dispatcher, not the untagged Android policy handled
++				 * by handle_seccomp_event().  Keep the signal, its
++				 * siginfo and the post-syscall instruction pointer:
++				 * the kernel did not execute this syscall and the
++				 * tracee's handler must supply its result.  An avoider
++				 * inserted by PRoot still belongs to our emulation. */
++				if (siginfo.si_errno != 0
++						&& !tracee->skip_next_seccomp_signal
++						&& siginfo.si_syscall != (int) SYSCALL_AVOIDER) {
++					/* With PTRACE_SYSCALL we may already have rewritten
++					 * the entry arguments/path/stack.  Restore the guest
++					 * view before the kernel builds the signal context,
++					 * including ARM's shared first-argument/result
++					 * register.  In the accelerated flow RET_TRAP takes
++					 * precedence over RET_TRACE: no entry snapshot exists
++					 * for this call and ORIGINAL must not be used. */
++					if (!IS_IN_SYSENTER(tracee)) {
++						if (fetch_regs(tracee) < 0)
++							break;
++						tracee->restore_original_regs = false;
++						poke_reg(tracee, SYSARG_NUM, peek_reg(tracee, ORIGINAL, SYSARG_NUM));
++						poke_reg(tracee, SYSARG_1, peek_reg(tracee, ORIGINAL, SYSARG_1));
++						poke_reg(tracee, SYSARG_2, peek_reg(tracee, ORIGINAL, SYSARG_2));
++						poke_reg(tracee, SYSARG_3, peek_reg(tracee, ORIGINAL, SYSARG_3));
++						poke_reg(tracee, SYSARG_4, peek_reg(tracee, ORIGINAL, SYSARG_4));
++						poke_reg(tracee, SYSARG_5, peek_reg(tracee, ORIGINAL, SYSARG_5));
++						poke_reg(tracee, SYSARG_6, peek_reg(tracee, ORIGINAL, SYSARG_6));
++						poke_reg(tracee, STACK_POINTER, peek_reg(tracee, ORIGINAL, STACK_POINTER));
++						push_specific_regs(tracee, false);
++						tracee->status = 0;
++						tracee->sysexit_pending = false;
++						tracee->seccomp_already_handled_enter = false;
++					}
++					delivered_sigsys(tracee);
++					VERBOSE(tracee, 4, "delivering tagged seccomp SIGSYS");
++					break;
++				}
+ 				/* Signal cannot happen when we're inside syscall,
+ 				 * tracee would have to exit from syscall first.
+ 				 * Execute exit handler now if seccomp triggered sysexit skip.  */
+@@ -803,7 +845,14 @@ int handle_tracee_event(Tracee *tracee, int tracee_status)
+ 				} else {
+ 					signal = handle_seccomp_event(tracee);
+ 				}
++				/* A forced, blocked SIGSYS resets the kernel disposition
++				 * and unblocks the signal even if ptrace suppresses it.
++				 * Undo that side effect only for traps consumed by PRoot. */
++				if (signal == 0 && restore_sigsys_after_host_trap(tracee,
++						(word_t) siginfo.si_call_addr) < 0)
++					note(tracee, WARNING, INTERNAL, "could not restore SIGSYS after host trap");
+ 			} else {
++				delivered_sigsys(tracee);
+ 				VERBOSE(tracee, 1, "non-seccomp SIGSYS");
+ 			}
+ 			break;
+diff --git a/src/tracee/seccomp.c b/src/tracee/seccomp.c
+index 66dfef3..29bbd06 100644
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -16,6 +16,10 @@
+ #include "tracee/mem.h"
+ #include "tracee/statx.h"
+ #include "path/path.h"
++#include <stdio.h>
++#include <sys/wait.h>
++#include <sched.h>
++#include <linux/ptrace.h>
+ 
+ static int handle_seccomp_event_common(Tracee *tracee);
+ 
+@@ -634,3 +638,153 @@ static int handle_seccomp_event_common(Tracee *tracee)
+ 
+ 	return 0;
+ }
++
++/* The raw Linux rt_sigaction ABI for native AArch64 and x86_64.
++ * It is deliberately separate from the tracer libc's struct sigaction. */
++struct sigsys_action {
++    uint64_t handler, flags, restorer, mask;
++};
++
++void forget_sigsys_action(Tracee *tracee)
++{
++    if (tracee->sigsys_action != NULL)
++        talloc_unlink(tracee, tracee->sigsys_action);
++    tracee->sigsys_action = NULL;
++}
++
++void remember_sigsys_action(Tracee *tracee)
++{
++#if defined(ARCH_ARM64) || defined(ARCH_X86_64)
++    if (is_32on64_mode(tracee) || peek_reg(tracee, ORIGINAL, SYSARG_1) != SIGSYS
++            || peek_reg(tracee, ORIGINAL, SYSARG_2) == 0)
++        return;
++    struct sigsys_action action;
++    if (read_data(tracee, &action, peek_reg(tracee, ORIGINAL, SYSARG_2), sizeof(action)) < 0)
++        return;
++    if (tracee->sigsys_action == NULL)
++        tracee->sigsys_action = talloc_zero(tracee, struct sigsys_action);
++    if (tracee->sigsys_action != NULL)
++        *tracee->sigsys_action = action;
++#else
++    (void) tracee;
++#endif
++}
++
++void inherit_sigsys_action(Tracee *child, const Tracee *parent, word_t flags)
++{
++    /* clone3 CLONE_CLEAR_SIGHAND resets caught dispositions. */
++    if (parent->sigsys_action == NULL || ((uint64_t) flags & UINT64_C(0x100000000)))
++        return;
++    child->sigsys_action = (flags & CLONE_SIGHAND)
++        ? talloc_reference(child, parent->sigsys_action)
++        : talloc_memdup(child, parent->sigsys_action, sizeof(*parent->sigsys_action));
++}
++
++void delivered_sigsys(Tracee *tracee)
++{
++    if (tracee->sigsys_action != NULL && (tracee->sigsys_action->flags & SA_RESETHAND))
++        tracee->sigsys_action->handler = 0;
++}
++
++int restore_sigsys_after_host_trap(Tracee *tracee, word_t post_syscall_ip)
++{
++#if defined(ARCH_ARM64) || defined(ARCH_X86_64)
++    const uint64_t signal_bit = UINT64_C(1) << (SIGSYS - 1);
++    struct sigsys_action *action = tracee->sigsys_action;
++    if (action == NULL || action->handler <= 1 || is_32on64_mode(tracee))
++        return 0;
++
++    /* force_sig_info_to_task() clears a caught disposition only when
++     * that forced signal was blocked. A still-caught handler needs no
++     * repair; explicit SIG_DFL/SA_RESETHAND/exec are tracked separately. */
++    char path[64], line[512];
++    snprintf(path, sizeof(path), "/proc/%d/status", tracee->pid);
++    FILE *status_file = fopen(path, "r");
++    if (status_file == NULL)
++        return -errno;
++    unsigned long long caught = 0;
++    bool found = false;
++    while (fgets(line, sizeof(line), status_file) != NULL) {
++        if (sscanf(line, "SigCgt: %llx", &caught) == 1) { found = true; break; }
++    }
++    fclose(status_file);
++    if (!found)
++        return -EIO;
++    if (caught & signal_bit)
++        return 0;
++
++    if (fetch_regs(tracee) < 0)
++        return -EIO;
++    struct user_regs_struct saved_regs = tracee->_regs[CURRENT];
++    const bool saved_restore = tracee->restore_original_regs;
++    uint64_t saved_mask;
++    if (ptrace(PTRACE_GETSIGMASK, tracee->pid, sizeof(saved_mask), &saved_mask) < 0)
++        return -errno;
++
++    /* Run one path-free, non-forking kernel call while preserving the
++     * caller's pending emulation/restart. Like the POKEDATA helper this
++     * owns only this stopped tracee; the main loop retains other events.
++     * Block asynchronous signals until its register checkpoint is back. */
++    uint64_t temporary_mask = ~(UINT64_C(1) << (SIGKILL - 1) | UINT64_C(1) << (SIGSTOP - 1));
++    int result = -EIO;
++    bool stopped = true, redeliver_stop = false;
++    tracee->restore_original_regs = false;
++    word_t payload = alloc_mem(tracee, sizeof(*action));
++    if (payload == 0 || write_data(tracee, payload, action, sizeof(*action)) < 0)
++        goto restore;
++    poke_reg(tracee, SYSARG_1, SIGSYS);
++    poke_reg(tracee, SYSARG_2, payload);
++    poke_reg(tracee, SYSARG_3, 0);
++    poke_reg(tracee, SYSARG_4, sizeof(saved_mask));
++    word_t syscall_number = detranslate_sysnum(get_abi(tracee), PR_rt_sigaction);
++    poke_reg(tracee, SYSTRAP_NUM, syscall_number);
++    poke_reg(tracee, INSTR_POINTER, post_syscall_ip - get_systrap_size(tracee));
++    if (push_specific_regs(tracee, false) < 0
++            || ptrace(PTRACE_SETSIGMASK, tracee->pid, sizeof(temporary_mask), &temporary_mask) < 0)
++        goto restore;
++    for (int stops = 0; stops < 8; stops++) {
++        if (ptrace(PTRACE_SYSCALL, tracee->pid, NULL, 0) < 0)
++            break;
++        stopped = false;
++        int wait_status;
++        pid_t waited;
++        do { waited = waitpid(tracee->pid, &wait_status, __WALL); } while (waited < 0 && errno == EINTR);
++        if (waited != tracee->pid || !WIFSTOPPED(wait_status))
++            break;
++        stopped = true;
++        int stop = (wait_status & 0xfff00) >> 8;
++        if (stop == SIGSTOP) { redeliver_stop = true; continue; }
++        if (stop == (SIGTRAP | PTRACE_EVENT_SECCOMP << 8))
++            continue;
++        if (stop != (SIGTRAP | 0x80))
++            break;
++        struct ptrace_syscall_info info = {0};
++        if (ptrace(PTRACE_GET_SYSCALL_INFO, tracee->pid, sizeof(info), &info) < 0)
++            break;
++        if (info.op == PTRACE_SYSCALL_INFO_EXIT) {
++            result = (int) info.exit.rval;
++            break;
++        }
++    }
++restore:
++    if (stopped) {
++        tracee->_regs[CURRENT] = saved_regs;
++        tracee->_regs_were_changed = true;
++        if (push_specific_regs(tracee, false) < 0)
++            result = -EIO;
++        /* The lost caught handler proves SIGSYS was blocked before
++         * the consumed host trap; reinstate that bit as well. */
++        uint64_t restored_mask = result == 0 ? saved_mask | signal_bit : saved_mask;
++        if (ptrace(PTRACE_SETSIGMASK, tracee->pid, sizeof(restored_mask), &restored_mask) < 0)
++            result = -EIO;
++    }
++    tracee->restore_original_regs = saved_restore;
++    if (redeliver_stop)
++        kill(tracee->pid, SIGSTOP);
++    return result;
++#else
++    (void) tracee;
++    (void) post_syscall_ip;
++    return 0;
++#endif
++}
+diff --git a/src/tracee/seccomp.h b/src/tracee/seccomp.h
+index 61d9c1c..7ca2cee 100644
+--- a/src/tracee/seccomp.h
++++ b/src/tracee/seccomp.h
+@@ -20,3 +20,9 @@ void restart_syscall_after_seccomp(Tracee* tracee);
+ void set_result_after_seccomp(Tracee *tracee, word_t result);
+ int handle_seccomp_event(Tracee* tracee);
+ void fix_and_restart_enosys_syscall(Tracee* tracee);
++
++void remember_sigsys_action(Tracee *tracee);
++void inherit_sigsys_action(Tracee *child, const Tracee *parent, word_t flags);
++void forget_sigsys_action(Tracee *tracee);
++void delivered_sigsys(Tracee *tracee);
++int restore_sigsys_after_host_trap(Tracee *tracee, word_t post_syscall_ip);
+diff --git a/src/tracee/tracee.c b/src/tracee/tracee.c
+index 447d723..c611261 100644
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -35,6 +35,7 @@
+ 
+ #include "tracee/tracee.h"
+ #include "tracee/reg.h"
++#include "tracee/seccomp.h"
+ #include "tracee/mem.h"
+ #include "path/binding.h"
+ #include "syscall/sysnum.h"
+@@ -437,6 +438,7 @@ int new_child(Tracee *parent, word_t clone_flags)
+ 	child->auxv_fd = parent->auxv_fd;
+ 	child->no_new_privs = parent->no_new_privs;
+ 	child->seen_execve = parent->seen_execve;
++	inherit_sigsys_action(child, parent, clone_flags);
+ #ifdef HAS_POKEDATA_WORKAROUND
+ 	child->pokedata_workaround_stub_addr = parent->pokedata_workaround_stub_addr;
+ #endif
+diff --git a/src/tracee/tracee.h b/src/tracee/tracee.h
+index 059e97b..5b4658b 100644
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -218,6 +218,9 @@ typedef struct tracee {
+ 	bool restore_original_regs;
+ 	bool restore_original_regs_after_seccomp_event;
+ 
++	/* Kernel SIGSYS disposition, shared only with CLONE_SIGHAND. */
++	struct sigsys_action *sigsys_action;
++
+ 	/* State for the special handling of SIGSTOP.  */
+ 	enum {
+ 		SIGSTOP_IGNORED = 0,  /* Ignore SIGSTOP (once the parent is known).  */

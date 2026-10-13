@@ -1,0 +1,310 @@
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -74,6 +74,7 @@
+ #include "tracee/mem.h"
+ #include "tracee/abi.h"
+ #include "tracee/event.h"
++#include "tracee/seccomp.h"
+ #include "path/path.h"
+ #include "path/canon.h"
+ #include "path/binding.h"
+@@ -1830,6 +1831,10 @@
+ 
+ 	word_t syscall_number;
+ 	bool special = false;
++
++	status = begin_guest_seccomp_install(tracee);
++	if (status < 0)
++		goto end;
+ 
+ 	status = notify_extensions(tracee, SYSCALL_ENTER_START, 0, 0);
+ 	if (status < 0)
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -60,6 +60,9 @@
+ 	word_t syscall_number;
+ 	word_t syscall_result;
+ 	int status;
++
++	/* Observe the actual kernel result before any extension rewrites it. */
++	finish_guest_seccomp_install(tracee, (long) peek_reg(tracee, CURRENT, SYSARG_RESULT));
+ 
+ 	status = notify_extensions(tracee, SYSCALL_EXIT_START, 0, 0);
+ 	if (status < 0) {
+--- a/src/syscall/seccomp.c
++++ b/src/syscall/seccomp.c
+@@ -395,7 +395,8 @@
+ 	{ PR_openat,		0 },
+ 	{ PR_openat2,		0 },
+ 	{ PR_pivot_root,	FILTER_SYSEXIT },
+-	{ PR_prctl, 		0 },
++	{ PR_prctl, 		FILTER_SYSEXIT },
++	{ PR_seccomp,		FILTER_SYSEXIT },
+ 	{ PR_prlimit64,		FILTER_SYSEXIT },
+ 	{ PR_ptrace,		FILTER_SYSEXIT },
+ 	{ PR_readlink,		FILTER_SYSEXIT },
+--- a/src/tracee/event.c
++++ b/src/tracee/event.c
+@@ -562,6 +562,24 @@
+ 			if (tracee->exe == NULL) {
+ 				tracee->restart_how = PTRACE_CONT;
+ 				return 0;
++			}
++
++			/* Since Linux 4.8, syscall-entry stops precede kernel filtering.
++			 * Do not translate or notify extensions until TRACE authorizes
++			 * the original call. A denied or untraced call has only an exit
++			 * stop and must retain the untouched kernel result. */
++			if (tracee->awaiting_seccomp) {
++				tracee->awaiting_seccomp = false;
++				tracee->sysexit_pending = false;
++				tracee->restart_how = PTRACE_CONT;
++				break;
++			}
++			if (tracee->kernel_policy_mediation
++					&& IS_IN_SYSENTER(tracee) && tracee->chain.syscalls == NULL
++					&& !tracee->restore_original_regs_after_seccomp_event) {
++				tracee->awaiting_seccomp = true;
++				tracee->restart_how = PTRACE_SYSCALL;
++				break;
+ 			}
+ 
+ 			switch (tracee->seccomp) {
+@@ -655,6 +673,8 @@
+ 		case SIGTRAP | PTRACE_EVENT_SECCOMP2 << 8:
+ 		case SIGTRAP | PTRACE_EVENT_SECCOMP << 8: {
+ 			unsigned long flags = 0;
++			bool deferred = tracee->awaiting_seccomp;
++			tracee->awaiting_seccomp = false;
+ 
+ 			signal = 0;
+ 
+@@ -662,6 +682,7 @@
+ 				tracee->seccomp = ENABLED;
+ 				seccomp_detected = true;
+ 				seccomp_after_ptrace_enter = !IS_IN_SYSENTER(tracee);
++				tracee->kernel_policy_mediation = seccomp_after_ptrace_enter;
+ 				VERBOSE(tracee, 1, "ptrace acceleration (seccomp mode 2, %s syscall order) enabled",
+ 						seccomp_after_ptrace_enter ? "new" : "old");
+ 			}
+@@ -685,8 +706,15 @@
+ 
+ 			/* Use the common ptrace flow if seccomp was
+ 			 * explicitely disabled for this tracee.  */
+-			if (tracee->seccomp != ENABLED)
++			if (tracee->seccomp != ENABLED) {
++				/* Disabling acceleration for ptrace emulation must not
++				 * disable policy-before-translation ordering. */
++				if (tracee->kernel_policy_mediation) {
++					tracee->restart_how = PTRACE_SYSCALL;
++					translate_syscall(tracee);
++				}
+ 				break;
++			}
+ 
+ 			status = ptrace(PTRACE_GETEVENTMSG, tracee->pid, NULL, &flags);
+ 			if (status < 0)
+@@ -694,7 +722,7 @@
+ 
+ 			/* Use the common ptrace flow when
+ 			 * sysexit has to be handled.  */
+-			if ((flags & FILTER_SYSEXIT) != 0 || sysexit_necessary) {
++			if ((flags & FILTER_SYSEXIT) != 0 || sysexit_necessary || deferred) {
+ 				if (seccomp_after_ptrace_enter) {
+ 					tracee->restart_how = PTRACE_SYSCALL;
+ 					translate_syscall(tracee);
+@@ -767,15 +795,18 @@
+ 			if (ptrace(PTRACE_GETSIGINFO, tracee->pid, NULL, &siginfo) < 0)
+ 				break;
+ 			if (siginfo.si_code == SYS_SECCOMP) {
+-				/* SECCOMP_RET_TRAP carries the filter's RET_DATA in
+-				 * si_errno.  A tagged trap belongs to a userspace
+-				 * dispatcher, not the untagged Android policy handled
+-				 * by handle_seccomp_event().  Keep the signal, its
+-				 * siginfo and the post-syscall instruction pointer:
+-				 * the kernel did not execute this syscall and the
+-				 * tracee's handler must supply its result.  An avoider
+-				 * inserted by PRoot still belongs to our emulation. */
+-				if (siginfo.si_errno != 0
++				if (guest_seccomp_may_apply(tracee)) {
++					uint64_t mask = 0;
++					ptrace(PTRACE_GETSIGMASK, tracee->pid, sizeof(mask), &mask);
++					note(tracee, WARNING, INTERNAL, "kernel seccomp denial: syscall=%d data=%d SIGSYS-blocked=%d",
++							siginfo.si_syscall, siginfo.si_errno, (int) ((mask >> (SIGSYS - 1)) & 1));
++				}
++				/* RET_DATA is not a filter identity. Once a guest policy
++				 * may exist, preserve every original TRAP, including zero
++				 * data: a host fallback must never consume a guest denial.
++				 * This conservatively disables ambiguous host compatibility
++				 * under guest filters, without replaying the denied call. */
++				if ((siginfo.si_errno != 0 || guest_seccomp_may_apply(tracee))
+ 						&& !tracee->skip_next_seccomp_signal
+ 						&& siginfo.si_syscall != (int) SYSCALL_AVOIDER) {
+ 					/* With PTRACE_SYSCALL we may already have rewritten
+@@ -803,7 +834,7 @@
+ 						tracee->seccomp_already_handled_enter = false;
+ 					}
+ 					delivered_sigsys(tracee);
+-					VERBOSE(tracee, 4, "delivering tagged seccomp SIGSYS");
++					VERBOSE(tracee, 4, "delivering policy seccomp SIGSYS");
+ 					break;
+ 				}
+ 				/* Signal cannot happen when we're inside syscall,
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -6,6 +6,9 @@
+ #include <string.h>    /* memset   */
+ #include <linux/net.h> /* SYS_SENDMMSG */
+ #include <assert.h>    /* assert(3), */
++#include <sys/prctl.h>
++#include <linux/seccomp.h>
++#include "tracee/event.h"
+ #include <time.h>      /* time(2), */
+ 
+ #include "extension/extension.h"
+@@ -783,3 +786,64 @@
+     return 0;
+ #endif
+ }
++
++/* Keep BPF evaluation in the kernel: no userspace copy can prove that a
++ * concurrently modified sock_fprog is the exact program the kernel installed.
++ * This ledger only controls the conservative host-SIGSYS compatibility path. */
++int begin_guest_seccomp_install(Tracee *tracee)
++{
++	Sysnum nr = get_sysnum(tracee, ORIGINAL);
++	word_t operation = peek_reg(tracee, ORIGINAL, SYSARG_1);
++	word_t flags = peek_reg(tracee, ORIGINAL, SYSARG_2);
++	bool via_seccomp = nr == PR_seccomp;
++	bool filter = via_seccomp ? operation == SECCOMP_SET_MODE_FILTER
++		: nr == PR_prctl && operation == PR_SET_SECCOMP
++			&& flags == SECCOMP_MODE_FILTER;
++	bool strict = via_seccomp ? operation == SECCOMP_SET_MODE_STRICT
++		: nr == PR_prctl && operation == PR_SET_SECCOMP
++			&& flags == SECCOMP_MODE_STRICT;
++
++	/* Before the first exec, this is the trusted PRoot child bootstrap. */
++	if (!tracee->seen_execve)
++		return 0;
++	if (!filter && !strict)
++		return 0;
++	/* Entry translation without a preceding kernel TRACE event is unsafe.
++	 * Strict mode has no TRACE mediation at all. Refuse, never fake success. */
++	if (strict || !tracee->kernel_policy_mediation)
++		return -EOPNOTSUPP;
++	tracee->seccomp_install_pending = true;
++	tracee->seccomp_install_tsync = via_seccomp && (flags & SECCOMP_FILTER_FLAG_TSYNC);
++	tracee->seccomp_install_listener = via_seccomp && (flags & SECCOMP_FILTER_FLAG_NEW_LISTENER);
++	tracee->seccomp_group->pending_installs++;
++	tracee->sysexit_pending = true;
++	tracee->restart_how = PTRACE_SYSCALL;
++	return 0;
++}
++
++void finish_guest_seccomp_install(Tracee *tracee, long result)
++{
++	Tracee *thread;
++	bool accepted;
++	if (!tracee->seccomp_install_pending)
++		return;
++	accepted = result == 0 || (result >= 0 && tracee->seccomp_install_listener);
++	/* A positive TSYNC result without NEW_LISTENER identifies the failing TID. */
++	if (accepted) {
++		tracee->guest_seccomp = true;
++		if (tracee->seccomp_install_tsync) {
++			LIST_FOREACH(thread, get_tracees_list_head(), link) {
++				if (thread->seccomp_group == tracee->seccomp_group)
++					thread->guest_seccomp = true;
++			}
++		}
++	}
++	assert(tracee->seccomp_group->pending_installs != 0);
++	tracee->seccomp_group->pending_installs--;
++	tracee->seccomp_install_pending = false;
++}
++
++bool guest_seccomp_may_apply(const Tracee *tracee)
++{
++	return tracee->guest_seccomp || tracee->seccomp_group->pending_installs != 0;
++}
+--- a/src/tracee/seccomp.h
++++ b/src/tracee/seccomp.h
+@@ -26,3 +26,7 @@
+ void forget_sigsys_action(Tracee *tracee);
+ void delivered_sigsys(Tracee *tracee);
+ int restore_sigsys_after_host_trap(Tracee *tracee, word_t post_syscall_ip);
++
++int begin_guest_seccomp_install(Tracee *tracee);
++void finish_guest_seccomp_install(Tracee *tracee, long result);
++bool guest_seccomp_may_apply(const Tracee *tracee);
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -196,7 +196,8 @@
+ 	tracee->fs = talloc_zero(tracee, FileSystemNameSpace);
+ 	tracee->heap = talloc_zero(tracee, Heap);
+ 	tracee->auxv_fd = -1;
+-	if (tracee->fs == NULL || tracee->heap == NULL)
++	tracee->seccomp_group = talloc_zero(tracee, struct seccomp_group);
++	if (tracee->fs == NULL || tracee->heap == NULL || tracee->seccomp_group == NULL)
+ 		goto no_mem;
+ 
+ 	return tracee;
+@@ -347,6 +348,7 @@
+  */
+ void terminate_tracee(Tracee *tracee)
+ {
++	finish_guest_seccomp_install(tracee, -EINTR);
+ 	tracee->terminated = true;
+ 
+ 	/* Case where the terminated tracee is marked
+@@ -433,12 +435,22 @@
+ 
+ 	child->verbose = parent->verbose;
+ 	child->seccomp = parent->seccomp;
++	child->kernel_policy_mediation = parent->kernel_policy_mediation;
+ 	child->sysexit_pending = parent->sysexit_pending;
+ 	child->execfn_addr = parent->execfn_addr;
+ 	child->auxv_fd = parent->auxv_fd;
+ 	child->no_new_privs = parent->no_new_privs;
+ 	child->seen_execve = parent->seen_execve;
+ 	inherit_sigsys_action(child, parent, clone_flags);
++	/* A fork during TSYNC has an uncertain policy snapshot: fail closed. */
++	child->guest_seccomp = parent->guest_seccomp
++		|| parent->seccomp_group->pending_installs != 0;
++	if (clone_flags & CLONE_THREAD) {
++		TALLOC_FREE(child->seccomp_group);
++		child->seccomp_group = talloc_reference(child, parent->seccomp_group);
++		if (child->seccomp_group == NULL)
++			return -ENOMEM;
++	}
+ #ifdef HAS_POKEDATA_WORKAROUND
+ 	child->pokedata_workaround_stub_addr = parent->pokedata_workaround_stub_addr;
+ #endif
+--- a/src/tracee/tracee.h
++++ b/src/tracee/tracee.h
+@@ -46,6 +46,9 @@
+ struct load_info;
+ struct extensions;
+ struct chained_syscalls;
++
++/* In-flight installs must block host-trap emulation throughout a thread group. */
++struct seccomp_group { unsigned int pending_installs; };
+ 
+ /* Information related to a file-system name-space.  */
+ typedef struct {
+@@ -221,6 +224,15 @@
+ 	/* Kernel SIGSYS disposition, shared only with CLONE_SIGHAND. */
+ 	struct sigsys_action *sigsys_action;
+ 
++	/* A TRACE event authorizes translation only after kernel policy checks. */
++	bool awaiting_seccomp;
++	bool kernel_policy_mediation;
++	bool guest_seccomp;
++	bool seccomp_install_pending;
++	bool seccomp_install_tsync;
++	bool seccomp_install_listener;
++	struct seccomp_group *seccomp_group;
++
+ 	/* State for the special handling of SIGSTOP.  */
+ 	enum {
+ 		SIGSTOP_IGNORED = 0,  /* Ignore SIGSTOP (once the parent is known).  */

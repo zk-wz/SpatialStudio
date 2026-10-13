@@ -29,7 +29,8 @@
 - 上游改动先在 submodule 工作区验证，再生成可独立应用的 `.patch`；禁止只改克隆而不更新 `patches/`。
 - Mesa 是锁定 tarball，不是 submodule。新 GPU 源码改动必须先落 `patches/mesa/000N-*.patch`，再改构建脚本。
 - 升级 submodule：checkout 新 commit，父仓库记录 gitlink，重跑构建与真机回归。升级 Mesa：先改 `versions/manifest.json` 的 URL/版本/tarball sha256，再对**新** vanilla tarball 重放或重做 `patches/mesa/`。
-- PRoot 补丁顺序：0001 process_vm、0002 外部优化参数、0003 Android string 声明、0004 shmem API 声明。
+- PRoot 补丁顺序：0001 process_vm、0002 外部优化参数、0003 Android string 声明、0004 shmem API 声明、0005 保留带 RET_DATA 编号的客户端 seccomp SIGSYS 分发，并恢复被 PRoot 吞掉的宿主陷阱改变的处理器与屏蔽状态。0005 按 Linux 原始 rt_sigaction ABI 跟踪成功设置信号处理器、fork/线程继承与 exec/reset；只修复已被吞掉且丢失处理器的陷阱，不取消过滤器或重执行被拒绝调用，保留无编号兼容与 PRoot avoider 分支。状态恢复仅覆盖原生 AArch64/x86_64，不能据此宣称全部沙箱兼容。0006撤回unshare/setns假成功和clone/clone3的namespace标志删改，保留真实内核结果；不授予宿主缺失的能力，mount/chroot路径虚拟化仍非安全隔离。0007撤回按JITCode:/opcache_lock/lib/apk/exec/名称强制memfd失败的特判，保留真实创建与封印结果；不伪造可执行映射或绕过宿主执行权限。
+- PRoot0008将原始调用交给内核过滤后才模拟，保留零标记客户端陷阱；无法安全中介时拒绝安装过滤器。宿主与客户端同为TRAP时不能判定来源，保守分发，不承诺所有允许调用仍可模拟。libandroid-shmem0001修复key路径、创建/查找和权限错误无限重试，使用现有PROOT_TMP_DIR/TMPDIR；补丁由同一PRoot构建入口应用。
 - Mesa 补丁：0001 keep-kms-drm、0002 fd-less Zink Kopper；0003 KGSL 非阻塞
   timestamp poll 已重编并通过 Debug smoke，实际 A/B 支持保留，60 fps 性能 Gate
   仍未完成（Phase 4 §Z）。`VK_KHR_display` 候选仍未入库；

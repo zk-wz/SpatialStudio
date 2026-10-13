@@ -30,7 +30,7 @@
   },
   "upstream": {
     "proot": {
-      "status": "device-validated",
+      "status": "debug-denial-validated-compatibility-limited",
       "source": "https://github.com/termux/proot",
       "version": "5.1.107.90-sd1",
       "tag": "v5.1.107.90",
@@ -54,13 +54,30 @@
         {
           "file": "upstream/patches/proot/0004-libandroid-shmem-declarations.patch",
           "sha256": "5f5f527bb88a9fbedf43db747ca7b1b691645c1269051f6613bb6eed12f5d60d"
+        },
+        {
+          "file": "upstream/patches/proot/0005-deliver-tagged-seccomp-sigsys.patch",
+          "sha256": "d5af4ea89014f558ea3a879952bfc484ba4cc5a7ab1115f2e6a4aa3af3cf7f73"
+        },
+        {
+          "file": "upstream/patches/proot/0006-preserve-real-namespace-results.patch",
+          "sha256": "7abaac0f6c3210225dae9c3a5a2631b44a5593bc5fc31084d9d9f5a021892bc5"
+        },
+        {
+          "file": "upstream/patches/proot/0007-preserve-memfd-kernel-results.patch",
+          "sha256": "9ae87c2edb3c2dd10bf1d3d11e7d365cca59b3280b3997195eaf416570c01b30"
+        },
+        {
+          "file": "upstream/patches/proot/0008-check-kernel-policy-before-emulation.patch",
+          "sha256": "f0f31969021ff3752984d92badacabebbedafa8c0e1ad313eba79a8f341593e0",
+          "note": "\u5185\u6838\u5148\u8fc7\u6ee4\u539f\u59cb\u8c03\u7528\uff0c\u4fdd\u7559\u96f6\u6807\u8bb0\u62d2\u7edd\uff1b\u65e0\u5b89\u5168\u4e2d\u4ecb\u65f6\u62d2\u7edd\u5b89\u88c5\u8fc7\u6ee4\u5668"
         }
       ],
       "artifacts": {
-        "libspatial_proot.so": "2d36867c5f02d7ba35e3b4e39bc7a3c4da10256126b36eb09484995f81cbdb3f",
-        "libspatial_proot_loader.so": "899f6d91e2819bd6412b427c21a316fd500ebc8d7437c90e612f57a93b7748b0"
+        "libspatial_proot.so": "c379fe508fc88dd0c2cf2b66b23d1413aad8577002f88c6cddd5ca669f9281c7",
+        "libspatial_proot_loader.so": "b47aa59668582d89e25b15bf06bd90db4ceef023251f6ef4ce45e1674644593e"
       },
-      "mainBuildId": "95d999dcc46689c2d85d02c7ad7a1df29355e609"
+      "mainBuildId": "4de510cf9d3f3d007b7b7e14a515fb45a2ead249"
     },
     "libandroidShmem": {
       "source": "https://github.com/termux/libandroid-shmem",
@@ -68,7 +85,14 @@
       "tag": "v0.7",
       "commit": "7f0bd7e25dbdd146265aff7c6a890029e374622d",
       "license": "BSD-3-Clause",
-      "linkage": "static"
+      "linkage": "static",
+      "patches": [
+        {
+          "file": "upstream/patches/libandroid-shmem/0001-bound-key-lookup-and-honor-create.patch",
+          "sha256": "d5500240f0b94ca2cd7e0ed4a0bb75bc92d55f71fd603616dc9485040c277842",
+          "note": "\u9075\u5b88key\u521b\u5efa\u4e0e\u67e5\u627e\u8bed\u4e49\uff0c\u4f7f\u7528\u8fd0\u884c\u65f6\u4e34\u65f6\u76ee\u5f55\u5e76\u8fd4\u56de\u6743\u9650\u9519\u8bef\uff0c\u907f\u514d\u65e0\u9650\u91cd\u8bd5"
+        }
+      ]
     },
     "talloc": {
       "source": "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz",
@@ -232,7 +256,7 @@
         {
           "file": "upstream/patches/mesa/0003-kgsl-nonblocking-timestamp-poll.patch",
           "sha256": "5c971e645097b677577dc26e4910feb3b1a95bd5ffd71771def6e7e87ca6168b",
-          "note": "候选：KGSL 零超时读取 retired timestamp，避免进入无限等待；正超时向上取整，并保留无限等待的饱和转换。尚待真机 A/B 与完整 Debug smoke。"
+          "note": "\u5019\u9009\uff1aKGSL \u96f6\u8d85\u65f6\u8bfb\u53d6 retired timestamp\uff0c\u907f\u514d\u8fdb\u5165\u65e0\u9650\u7b49\u5f85\uff1b\u6b63\u8d85\u65f6\u5411\u4e0a\u53d6\u6574\uff0c\u5e76\u4fdd\u7559\u65e0\u9650\u7b49\u5f85\u7684\u9971\u548c\u8f6c\u6362\u3002\u5c1a\u5f85\u771f\u673a A/B \u4e0e\u5b8c\u6574 Debug smoke\u3002"
         },
         {
           "file": "upstream/patches/mesa/0004-surfaceless-fdless-zink-kopper.patch",

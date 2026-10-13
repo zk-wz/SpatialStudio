@@ -1,0 +1,116 @@
+diff --git a/src/syscall/enter.c b/src/syscall/enter.c
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -2376,26 +2376,6 @@
+ 		status = translate_sysarg(tracee, SYSARG_1, REGULAR);
+ 		break;
+ 
+-	/* Pretend namespace syscalls succeed without doing anything;
+-	 * PRoot can't really create namespaces, and sandbox helpers
+-	 * like bubblewrap only check the return value.  Remember an
+-	 * unshared network namespace though: the tracee now expects to
+-	 * be able to configure "its" interfaces (see enter.c netlink
+-	 * helpers).  */
+-	case PR_unshare:
+-		if ((peek_reg(tracee, CURRENT, SYSARG_1) & CLONE_NEWNET) != 0)
+-			tracee->fake_netns = true;
+-		poke_reg(tracee, SYSARG_RESULT, 0);
+-		set_sysnum(tracee, PR_void);
+-		status = 0;
+-		break;
+-
+-	case PR_setns:
+-		poke_reg(tracee, SYSARG_RESULT, 0);
+-		set_sysnum(tracee, PR_void);
+-		status = 0;
+-		break;
+-
+ 	case PR_umount:
+ 	case PR_umount2:
+ 		apply_emulated_umount(tracee);
+@@ -2403,49 +2383,6 @@
+ 		set_sysnum(tracee, PR_void);
+ 		status = 0;
+ 		break;
+-
+-	/* Strip CLONE_NEW* flags from clone(2)/clone3(2) so the
+-	 * syscall doesn't fail with EPERM on kernels that disallow
+-	 * unprivileged namespace creation (typical on Android).  The
+-	 * fork/thread itself still proceeds normally and PRoot keeps
+-	 * tracking the child through PTRACE_EVENT_CLONE.  When the
+-	 * caller asked for CLONE_NEWNS, remember it on the tracee so
+-	 * the new child gets isolated bindings (otherwise emulated
+-	 * mount(2) calls in the child would leak into the parent); same
+-	 * for CLONE_NEWNET, so the child gets rtnetlink answers for the
+-	 * network namespace it believes it was given.  */
+-	case PR_clone: {
+-		word_t flags = peek_reg(tracee, CURRENT, SYSARG_1);
+-		if ((flags & CLONE_NS_MASK) != 0) {
+-			if ((flags & CLONE_NEWNS) != 0)
+-				tracee->clone_stripped_newns = true;
+-			if ((flags & CLONE_NEWNET) != 0)
+-				tracee->clone_stripped_newnet = true;
+-			poke_reg(tracee, SYSARG_1, flags & ~(word_t) CLONE_NS_MASK);
+-		}
+-		status = 0;
+-		break;
+-	}
+-
+-	case PR_clone3: {
+-		word_t args_addr = peek_reg(tracee, CURRENT, SYSARG_1);
+-		word_t flags;
+-
+-		if (args_addr != 0) {
+-			errno = 0;
+-			flags = peek_word(tracee, args_addr);
+-			if (errno == 0 && (flags & CLONE_NS_MASK) != 0) {
+-				if ((flags & CLONE_NEWNS) != 0)
+-					tracee->clone_stripped_newns = true;
+-				if ((flags & CLONE_NEWNET) != 0)
+-					tracee->clone_stripped_newnet = true;
+-				poke_word(tracee, args_addr,
+-					  flags & ~(word_t) CLONE_NS_MASK);
+-			}
+-		}
+-		status = 0;
+-		break;
+-	}
+ 
+ 	/* mount(2) and pivot_root(2) are emulated by translating them
+ 	 * into PRoot bindings (see emulate_mount/emulate_pivot_root)
+diff --git a/src/syscall/exit.c b/src/syscall/exit.c
+--- a/src/syscall/exit.c
++++ b/src/syscall/exit.c
+@@ -243,8 +243,6 @@
+ 	/* These syscalls are voided in enter.c; make sure the
+ 	 * tracee always sees a 0 return value even on kernels where
+ 	 * the SYSCALL_AVOIDER trick leaks -ENOSYS through.  */
+-	case PR_unshare:
+-	case PR_setns:
+ 	case PR_mount:
+ 	case PR_umount:
+ 	case PR_umount2:
+diff --git a/src/tracee/seccomp.c b/src/tracee/seccomp.c
+--- a/src/tracee/seccomp.c
++++ b/src/tracee/seccomp.c
+@@ -207,7 +207,7 @@
+ 		break;
+ 
+ 	/* The Android parent process commonly installs a seccomp
+-	 * filter that traps mount/umount/pivot_root/unshare/setns
++	 * filter that traps mount/umount/pivot_root
+ 	 * with SIGSYS.  Mirror what enter.c does for these: pretend
+ 	 * they succeeded and apply the mount/pivot_root binding
+ 	 * emulation so sandbox helpers like bubblewrap can proceed.  */
+@@ -224,11 +224,6 @@
+ 	case PR_umount:
+ 	case PR_umount2:
+ 		apply_emulated_umount(tracee);
+-		set_result_after_seccomp(tracee, 0);
+-		break;
+-
+-	case PR_unshare:
+-	case PR_setns:
+ 		set_result_after_seccomp(tracee, 0);
+ 		break;
+ 
