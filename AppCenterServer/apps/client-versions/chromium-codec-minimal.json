@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "clientVersion": "chromium-codec-minimal",
+  "channel": "testing",
+  "apps": [
+    {
+      "appId": "chromium",
+      "recipe": "chromium",
+      "version": "153.0.8010.36-5",
+      "validation": "verified"
+    }
+  ],
+  "entryPolicy": {
+    "packageName": "spatialdesktop-app-entries",
+    "version": "2.0.5-13",
+    "buildDate": 1791244800,
+    "entries": [],
+    "visibleEntries": [
+      {
+        "desktopId": "spatialdesktop-terminal.desktop",
+        "iconResource": "store_foot",
+        "reason": "平台内置终端主入口",
+        "packageName": "foot",
+        "version": "1.28.0-2"
+      }
+    ]
+  },
+  "recommendationOrder": [
+    "chromium.desktop",
+    "spatialdesktop-terminal.desktop"
+  ],
+  "storeOpenPolicies": []
+}

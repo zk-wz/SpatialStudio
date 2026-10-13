@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "clientVersion": "1.0.18",
+  "clientVersion": "1.0.15",
   "channel": "testing",
   "apps": [
     {
@@ -12,8 +12,8 @@
     {
       "appId": "chromium",
       "recipe": "chromium",
-      "version": "153.0.8010.36-2",
-      "validation": "verified"
+      "version": "153.0.8010.36-1",
+      "validation": "unverified"
     },
     {
       "appId": "firefox",
@@ -95,7 +95,7 @@
   ],
   "entryPolicy": {
     "packageName": "spatialdesktop-app-entries",
-    "version": "2.0.5-12",
+    "version": "2.0.5-10",
     "buildDate": 1791475200,
     "entries": [
       {
@@ -243,7 +243,6 @@
     "libreoffice-writer.desktop",
     "libreoffice-calc.desktop",
     "libreoffice-impress.desktop",
-    "spatialstudio-player.desktop",
     "mpv.desktop",
     "imv.desktop",
     "org.xfce.mousepad.desktop",
@@ -262,23 +261,6 @@
       "version": "2.1.5-8",
       "packageName": "glycin",
       "packageVersion": "2.1.5-8"
-    }
-  ],
-  "builtinApps": [
-    {
-      "recipe": "spatialstudio-player",
-      "version": "1.0.0",
-      "appId": "com.zkwz.spatialstudio.player",
-      "desktopId": "spatialstudio-player.desktop",
-      "packageName": "spatialstudio-player",
-      "name": "SpatialStudio 播放器",
-      "iconResource": "store_mpv",
-      "categories": [
-        "AudioVideo",
-        "Player"
-      ],
-      "backend": "host-media",
-      "validation": "unverified"
     }
   ]
 }

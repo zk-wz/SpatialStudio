@@ -254,11 +254,5 @@
     "com.moonlight_stream.Moonlight.desktop",
     "org.remmina.Remmina.desktop"
   ],
-  "storeOpenPolicies": [
-    {
-      "desktopId": "imv.desktop",
-      "packageName": "imv",
-      "openFromCenter": false
-    }
-  ]
+  "storeOpenPolicies": []
 }
