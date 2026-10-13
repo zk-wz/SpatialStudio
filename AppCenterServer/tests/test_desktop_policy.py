@@ -16,6 +16,24 @@ spec.loader.exec_module(policy)
 
 
 class DesktopPolicyTest(unittest.TestCase):
+    def test_policy_revision_checks_published_release_outside_input(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as folder:
+            root = Path(folder)
+            current = root / 'entries-1-any.pkg.tar.xz'
+            current.write_bytes(b'new audit')
+            release = root / 'releases' / 'later-published-release'
+            (release / 'repo').mkdir(parents=True)
+            (release / 'catalog.json').write_text('{}')
+            previous = release / 'repo' / current.name
+            previous.write_bytes(b'old audit')
+            with self.assertRaisesRegex(ValueError, 'entryPolicy.version'):
+                policy.require_published_policy_revision(current, root / 'releases')
+            previous.write_bytes(current.read_bytes())
+            policy.require_published_policy_revision(current, root / 'releases')
+            current = root / 'entries-2-any.pkg.tar.xz'
+            current.write_bytes(b'next revision')
+            policy.require_published_policy_revision(current, root / 'releases')
+
     def test_same_version_policy_rejects_changed_bytes(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as folder:
             current, previous = Path(folder) / 'current', Path(folder) / 'previous'

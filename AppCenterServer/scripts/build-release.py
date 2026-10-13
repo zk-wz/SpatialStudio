@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tarfile
 import time
-from desktop_policy import build_policy, audit_desktops, require_immutable_policy
+from desktop_policy import build_policy, audit_desktops, require_immutable_policy, require_published_policy_revision
 import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +30,28 @@ def inside(value):
     if not path.is_relative_to(ROOT):
         raise ValueError('构建输入必须位于仓库内')
     return path
+
+
+def validate_snapshot_profiles(selected, original, locks, updates=()):
+    """显式更新启动身份时仍锁定应用、desktop和包身份；不改变依赖校验。"""
+    pending = set(updates)
+    if len(pending) != len(updates):
+        raise ValueError('启动配置更新重复')
+    old = {row['appId']: row for row in original['apps']}
+    identity = ('appId', 'desktopId', 'packageName')
+    for row in selected:
+        previous = old.get(row['appId'])
+        if row['appId'] in pending:
+            if (previous is None or any(row[k] != previous[k] for k in identity)
+                    or row['launchProfileId'] == previous['launchProfileId']):
+                raise ValueError('启动配置更新须保持已冻结应用身份且改变profile')
+            pending.remove(row['appId'])
+        elif locks[row['packageName']]['mode'] != 'binary':
+            if (previous is None or any(row[k] != previous[k] for k in identity)
+                    or row['launchProfileId'] != previous['launchProfileId']):
+                raise ValueError('复用快照应用/版本集合不一致')
+    if pending:
+        raise ValueError('启动配置更新必须匹配所选且已冻结应用')
 
 
 def binary_additions(rows, picks, artifacts, original=None, updates=()):
@@ -125,6 +147,8 @@ def main():
     parser.add_argument('--from-release', help='复用已验签的同版本完整升级快照，不重新求解上游')
     parser.add_argument('--update-binary', action='append', default=[], metavar='PACKAGE',
                         help='从已签输入升级所选厂商主包；版本/文件须改变，冻结依赖不可改变')
+    parser.add_argument('--update-launch-profile', action='append', default=[], metavar='APP_ID',
+                        help='显式更新已冻结应用的启动profile；应用/desktop/包身份及依赖校验保持')
     args = parser.parse_args()
     if args.baseline and not args.prepare_inputs:
         raise ValueError('--baseline 仅用于 --prepare-inputs；先冻结输入，再生成应用和发布')
@@ -133,13 +157,15 @@ def main():
     args.gnupg_home = args.gnupg_home or config.get('appcenter_build.gnupg_home')
     if not args.baseline and not args.from_release:
         args.from_release = str(config.path_value('appcenter_build.source_release').relative_to(ROOT))
+    if args.update_launch_profile and not args.from_release:
+        raise ValueError('启动配置更新必须基于已签冻结快照')
     sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
     from recipes import client_documents, selection, read, supply_audit_registry, validate_entry_versions, artifact_matches_recipe, artifact_snapshot_compatible, inside as recipe_inside
     selection_path = recipe_inside(args.selection)
     registry = client_documents(selection_path)[0]
     picks = selection(selection_path)[1]
     selected = registry['apps']
-    targets = sorted({p['packageName'] for p in selected})
+    targets = sorted({app['packageName'] for _, app, _, _ in picks})
     targets += sorted({name for _, app, _, _ in picks for name in app['extraPackages']})
     artifacts = {}
     locks = {}
@@ -180,12 +206,7 @@ def main():
         original = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
         if any(not artifact_snapshot_compatible(receipt, config, original, digest(source / 'catalog.json')) for receipt, _ in artifacts.values()):
             raise ValueError('应用制品与发布的冻结依赖快照不同')
-        fields = ('appId', 'desktopId', 'packageName', 'launchProfileId')
-        expected_apps = {tuple(p[field] for field in fields) for p in selected}
-        binary_apps = {tuple(p[field] for field in fields) for p in selected
-                       if locks[p['packageName']]['mode'] == 'binary'}
-        if not (expected_apps - binary_apps).issubset({tuple(p[field] for field in fields) for p in original['apps']}):
-            raise ValueError('复用快照应用/版本集合不一致')
+        validate_snapshot_profiles(selected, original, locks, args.update_launch_profile)
         source_repo = source / 'repo'
         if source_repo.is_symlink(): raise ValueError('快照目录不能为软链接')
         manifests = (ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json', ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json')
@@ -309,6 +330,7 @@ def main():
         ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'] + [repo / p['filename'] for p in packages],
                                 ROOT / 'SpatialStudio/app/src/main/res')
     policy_package = build_policy(registry, repo, entry_audit)
+    require_published_policy_revision(policy_package, base / 'releases')
     # A same-version policy must retain exactly the published bytes, including its audit.
     prior = [p for p in original['packages'] if p['name'] == policy['packageName'] and p['version'] == policy['version']] if args.from_release else []
     if prior:
@@ -380,7 +402,7 @@ def main():
     metadata = config.path_value('appcenter.data_dir') / 'releases' / cfg['release_id']
     from build_bundle import build as build_bundle, baseline_names
     baseline = baseline_names()
-    bundles = [build_bundle(d, a, l, release, catalog, config, baseline) for d, a, l, _ in picks]
+    bundles = [build_bundle(d, a, l, release, catalog, config, baseline) for d, a, l, _ in picks if a['client']]
     result = publisher.publish(catalog, release / 'repo', key, metadata, storage,
                                config.get('appcenter_files.device_base_url') + '/files/' + storage.name, bundles=bundles)
     print(json.dumps(dict(releaseId=cfg['release_id'], packages=len(packages), packageFiles=len(result['files']),

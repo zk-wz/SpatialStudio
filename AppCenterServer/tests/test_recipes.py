@@ -17,6 +17,63 @@ spec.loader.exec_module(source_check)
 
 
 class RecipeTest(unittest.TestCase):
+    def test_host_builtin_has_no_download_or_linux_entry_policy(self):
+        before, _ = client_documents(APPS / 'client-versions/1.0.15.json')
+        registry, catalog = client_documents(APPS / 'client-versions/1.0.17.json')
+        self.assertEqual(before, registry)
+        self.assertEqual('host-media', catalog['builtinApps'][0]['backend'])
+        self.assertIn('spatialstudio-player.desktop', catalog['recommendationOrder'])
+        self.assertEqual('1.0.0', next(r for r in catalog['presentations'] if r['desktopId'] == 'spatialstudio-player.desktop')['version'])
+        value = json.loads((APPS / 'client-versions/1.0.17.json').read_text())
+        value['clientVersion'] = '1.0.0'
+        value['builtinApps'].append(copy.deepcopy(value['builtinApps'][0]))
+        write(self.path, value)
+        with self.assertRaisesRegex(ValueError, 'Host入口'):
+            client_documents(self.path, self.root)
+
+    def test_data_policy_is_version_bound_and_does_not_rebuild_packages(self):
+        registry, catalog = client_documents(APPS / 'client-versions/1.0.14.json')
+        policies = catalog['applicationDataPolicies']
+        self.assertEqual(7, len(policies))
+        self.assertFalse(any(p["packageName"] == "chromium" for p in policies))
+        self.assertFalse(any(p['packageName'] in ('thunar', 'mousepad', 'remmina', 'linuxqq') for p in policies))
+        office = next(p for p in policies if p['packageName'] == 'libreoffice-fresh')
+        self.assertEqual(3, len(office['desktopIds']))
+        code = next(p for p in policies if p['packageName'] == 'code')
+        self.assertEqual(['1.140.0-6', '1.140.0-7'], code['packageVersions'])
+        path = self.root / 'gimp/app.json'
+        app = json.loads(path.read_text())
+        expected = build_inputs_hash(app)
+        app['management'].pop('dataPolicy')
+        self.assertEqual(expected, build_inputs_hash(app))
+        path.write_text(json.dumps(app))
+        _, generated = client_documents(self.path, self.root)
+        self.assertFalse(any(p['packageName'] == 'gimp' for p in generated['applicationDataPolicies']))
+
+    def test_chromium_special_edition_keeps_verified_profile_and_single_entry(self):
+        registry, catalog = client_documents(APPS / 'client-versions/chromium-codec-minimal.json')
+        browser = [r for r in registry['apps'] if r['packageName'] == 'chromium']
+        self.assertEqual(1, len(browser))
+        self.assertEqual('153.0.8010.36-5', browser[0]['version'])
+        self.assertEqual('chromium-spatial-codec-r9-v1', browser[0]['launchProfileId'])
+        policy = next(p for p in catalog['applicationDataPolicies'] if p['packageName'] == 'chromium')
+        self.assertEqual(['153.0.8010.36-5'], policy['packageVersions'])
+        self.assertEqual(['.config/chromium-host-codec-r2', '.cache/chromium-host-codec-r2'], policy['homePaths'])
+        _, _, lock = recipe('chromium', '153.0.8010.36-5')
+        self.assertEqual('source', lock['mode'])
+        self.assertEqual(2, len(lock['patches']))
+        self.assertFalse(any('0005' in row['file'] for row in lock['patches']))
+
+    def test_unsafe_and_shared_data_paths_never_enter_the_apk(self):
+        path = self.root / 'gimp/app.json'
+        original = json.loads(path.read_text())
+        for unsafe in ('/home/spatialdesktop', '../other', '.config', '.config/dconf/user',
+                       '.cache/thumbnails', '.cache/thumbnails/normal', '.local/share/keyrings', '.local/share/keyrings/fixture', '.config/xfce4/xfconf', '.config/*', '.config/gimp/../other'):
+            app = copy.deepcopy(original)
+            app['management']['dataPolicy']['homePaths'] = [unsafe]
+            path.write_text(json.dumps(app))
+            with self.assertRaises(ValueError):
+                recipe('gimp', '3.2.6-2', self.root)
     def test_repository_dependency_locks_reject_unsafe_or_ambiguous_inputs(self):
         path = self.root / 'remmina/versions/1:1.4.43-3-rdp1.json'
         original = json.loads(path.read_text())
@@ -44,8 +101,7 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual(['thunar.desktop', 'firefox.desktop'], catalog['recommendationOrder'][:2])
         self.assertEqual(['qq.desktop', 'com.moonlight_stream.Moonlight.desktop', 'org.remmina.Remmina.desktop'],
                          catalog['recommendationOrder'][-3:])
-        self.assertEqual({'imv.desktop'}, {p['desktopId'] for p in catalog['storeOpenPolicies']})
-        self.assertTrue(all(p['openFromCenter'] is False for p in catalog['storeOpenPolicies']))
+        self.assertEqual([], catalog['storeOpenPolicies'])
         self.assertEqual(['/usr/bin/imv'], next(a for a in catalog['apps'] if a['appId'] == 'imv')['execOverride'])
         self.assertEqual(client_documents(APPS / 'client-versions/1.0.3.json')[0]['apps'], registry['apps'])
         value = json.loads(path.read_text())
@@ -65,6 +121,28 @@ class RecipeTest(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_runtime_recipe_has_no_card_and_is_selected_as_supply(self):
+        value = json.loads(self.path.read_text())
+        value['runtimeRecipes'] = [dict(recipe='glycin', version='2.1.5-6', packageName='glycin', packageVersion='2.1.5-6')]
+        write(self.path, value)
+        _, picks = selection(self.path, self.root)
+        runtime = next(row for row in picks if row[1]['id'] == 'glycin')
+        self.assertEqual([], runtime[3])
+        registry, catalog = client_documents(self.path, self.root)
+        self.assertNotIn('glycin', {row['packageName'] for row in registry['apps']})
+        self.assertNotIn('glycin', {row['packageName'] for row in catalog['apps']})
+
+    def test_runtime_recipe_rejects_identity_duplicates_and_application_entries(self):
+        original = json.loads(self.path.read_text())
+        runtime = dict(recipe='glycin', version='2.1.5-6', packageName='glycin', packageVersion='2.1.5-6')
+        invalid = [dict(runtime, packageName='other'), dict(runtime, packageVersion='2.1.5-2'),
+                   dict(recipe='imv', version='5.0.1', packageName='imv', packageVersion='5.0.1-4')]
+        for row in invalid:
+            value = dict(original, runtimeRecipes=[row]); write(self.path, value)
+            with self.subTest(row=row), self.assertRaises(ValueError): selection(self.path, self.root)
+        write(self.path, dict(original, runtimeRecipes=[runtime,runtime]))
+        with self.assertRaises(ValueError): selection(self.path, self.root)
 
     def test_client_version_and_recommendation_order_are_local_and_follow_selection(self):
         _, catalog = client_documents(self.path, self.root)
@@ -265,7 +343,7 @@ class RecipeTest(unittest.TestCase):
             registry, catalog = client_documents(path)
             self.assertEqual({'spatialdesktop-terminal.desktop'},
                              {row['desktopId'] for row in registry['entryPolicy']['visibleEntries']})
-            managed = {row['desktopId'] for row in registry['apps']} | {'spatialdesktop-terminal.desktop'}
+            managed = {row['desktopId'] for row in registry['apps']} | {'spatialdesktop-terminal.desktop'} | {row['desktopId'] for row in catalog.get('builtinApps', [])}
             self.assertEqual(managed, {row['desktopId'] for row in catalog['presentations']})
             self.assertEqual(managed, set(catalog['recommendationOrder']))
             self.assertNotIn('vim.desktop', managed)

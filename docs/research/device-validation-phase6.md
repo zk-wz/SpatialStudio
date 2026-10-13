@@ -47,6 +47,24 @@ Android Release未在该范围验证，当前实验使用Debug。
 
 
 
+## Debug应用中心固定发布路由恢复
+
+2026-10-08，用户报告应用不在分发服务中。本轮初始Debug应用中心返回catalogAvailable=false、discoverCount=0，USB目录和文件reverse均存在。GIMP尺寸修复交付APK固定glycin-owner-r8-20261008；目录服务已选择vscode-nosandbox-r6-20261008，实际HTTP检查旧固定catalog为404、新固定catalog为200，旧已签目录与12个合集仍在且可验签。服务入口只加载配置选中的单个发布，因此切换默认批次会撤销仍被客户端固定引用的路由；不是安装包被删除，也无需修改PRoot或应用启动配置。
+
+服务现在从同一公开信任下加载最多32个保留的已签发布，各自继续提供固定catalog及精确应用版本install路由；/v1/testing/别名才跟随当前配置。启动完整验签和元数据核对，坏签名、符号链接、超限及不存在的选定发布拒绝；未知ID或版本仍404。客户端的固定ID、签名、有效期、本地身份和HTTPS校验未变，不改用最新别名，不跨发布混合依赖。
+
+本轮未执行APK换装或数据清除。当前设备实际为Debug1.0.13，APK SHA-256为beda1242e8cd57c5108e1379399844241a53a08a2de42b878539ee1c1421785e，内置来源vscode-nosandbox-r6-20261008；GIMP修复APK与当前APK来源分别核对，不凭同名clientVersion推断为相同构建。只重启catalog进程，文件进程及USB映射保留。设备刷新恢复14个可下载入口，再经正常StoreController安装一次imv5.0.1-4：HTTPS实际传输491601700字节，签名事务Completed、appInstalled=true、reindexFailed=false，未打开应用测试窗口。旧、新两个发布各30个固定元数据路由及12个合集的HTTPS HEAD/大小/ETag通过，19项服务HTTP/签名/路径/切版测试通过。证据在tmp/appcenter-debug-repair/before.json、before-endpoints.json、installed-config.json、after-endpoints.json、installed.json、result.json及service-tests.log。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：设备网络映射及Debug访问能力正常 | 两个USB映射存在，刷新及真实下载通过 |
+| PRoot | 不改：错误发生在Host目录请求阶段 | 旧固定目录HTTP404，未进入Guest安装事务 |
+| Linux公共环境 | 不改：不重装rootfs或逐款补包 | 已签目录和完整合集仍保留 |
+| 共享平台 | 修复：保留已签版本的固定服务路由 | 单发布加载在切版时撤销旧固定路径 |
+| 应用自身 | 不改：保留原安装与启动契约 | imv正常签名安装完成，其他应用接口可访问 |
+
+当前所有开发、诊断及安装实验使用Debug和本地testing来源，9个项目skill及其默认prompt、根规范与脚本规范已同步；自动Release换装交接要求与未执行的交接模板已删除。已实际执行的历史Release事实保持原范围，Android Release不在本轮验证和授权范围。本次不证明各应用完整功能或头显最终显示；只验证目录、合集可访问及一次真实签名安装。
+
 ## GIMP重装后的初始窗口尺寸
 
 2026-10-08，当前Debug1.0.14、GIMP3.2.6-2、MEDIUM125%。用户保留的小窗口实际Surface899×614，PixelCopy已查看，工具箱和面板正常但编辑区窄。设备系统/etc/gimp/3.0/sessionrc已经是1720×976，SHA-256为f8c51790c5ef5e70cf7a0a897a2982a789d0501df96d8be571176dd3aeba5e1f；实际HOME为/home/spatialdesktop，没有GIMP3_DIRECTORY或XDG_CONFIG_HOME覆盖，个人.config/GIMP/3.2/sessionrc仍保存单窗口719×454。卸载重装保留HOME，个人会话优先使小尺寸继续生效。不是当前APK遗漏系统默认，也不是PRoot或父子关系缺陷。

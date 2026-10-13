@@ -16,6 +16,8 @@ from lib.project_config import load_config
 
 MAX_CATALOG = 1024 * 1024
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
+RELEASE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
+MAX_RELEASES = 32
 
 
 def digest(path):
@@ -97,10 +99,37 @@ def verify_install(folder, pem):
     return json.loads(body.read_bytes())
 
 
+def load_releases(folder, selected, public_key):
+    """Keep immutable release routes; only the testing alias follows selection."""
+    if not RELEASE_NAME.fullmatch(selected):
+        raise ValueError('发布ID不安全')
+    published = []
+    for entry in folder.iterdir():
+        if not RELEASE_NAME.fullmatch(entry.name):
+            continue
+        if entry.is_symlink():
+            raise ValueError('发布目录不得为符号链接')
+        if entry.is_dir():
+            published.append(entry)
+    if len(published) > MAX_RELEASES:
+        raise ValueError('保留发布数量超限')
+    current = folder / selected
+    if current not in published:
+        raise ValueError('选定发布不存在')
+    _, files = load_release(current, public_key)
+    for release in sorted(published):
+        if release == current:
+            continue
+        _, routes = load_release(release, public_key)
+        files.update((route, value) for route, value in routes.items()
+                     if route.startswith('/v1/releases/'))
+    return files
+
+
 def main():
     config = load_config()
     cfg = config.data['appcenter']
-    catalog, files = load_release(config.path_value('appcenter.data_dir') / 'releases' / cfg['release_id'], config.path_value('appcenter.catalog_public_key'))
+    files = load_releases(config.path_value('appcenter.data_dir') / 'releases', cfg['release_id'], config.path_value('appcenter.catalog_public_key'))
     Server((cfg['listen_host'], cfg['port']), files, 'catalog').serve_forever()
 
 

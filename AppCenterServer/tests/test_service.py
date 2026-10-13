@@ -42,7 +42,7 @@ class CatalogTest(unittest.TestCase):
         row=self.catalog['files'][0]
         response=dict(schemaVersion=4,releaseId=self.release.name,catalogSha256=service.digest(self.release/'catalog.json'),
                       appId='imv',**row)
-        folder=self.release/'applications/imv/1-1';folder.mkdir(parents=True,exist_ok=True)
+        folder=self.release/'applications/imv'/self.catalog['apps'][0]['version'];folder.mkdir(parents=True,exist_ok=True)
         (folder/'install.json').write_text(json.dumps(response))
         subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(folder/'install.sig'),str(folder/'install.json')],check=True)
     def tearDown(self):
@@ -107,6 +107,60 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.request(route+'.sig')[0],200)
         self.assertEqual(self.request(route.replace('/1-1/','/2-1/'))[0],404)
         self.assertEqual(self.request(route.replace('/imv/','/unknown/'))[0],404)
+
+    def add_release(self, name):
+        previous_release, previous_catalog = self.release, self.catalog
+        self.release = self.work / name
+        self.release.mkdir()
+        self.catalog = json.loads(json.dumps(previous_catalog))
+        self.catalog['releaseId'] = name
+        self.catalog['apps'][0]['version'] = '2-1'
+        self.catalog['files'][0]['version'] = '2-1'
+        self.catalog['files'][0]['filename'] = 'imv-2-1-test-aarch64.tar.gz'
+        try:
+            self.sign()
+        finally:
+            self.release, self.catalog = previous_release, previous_catalog
+        return self.work / name
+
+    def test_selected_alias_changes_without_removing_pinned_release_routes(self):
+        second = self.add_release('testing-next')
+        for selected in (second.name, self.release.name):
+            self.server.files = service.load_releases(self.work, selected, self.public)
+            self.assertEqual(json.loads(self.request('/v1/testing/catalog')[2])['releaseId'], selected)
+            for name, version in ((self.release.name, '1-1'), (second.name, '2-1')):
+                route = '/v1/releases/' + name
+                status, _, body = self.request(route + '/catalog')
+                self.assertEqual(status, 200)
+                self.assertEqual(json.loads(body)['releaseId'], name)
+                self.assertEqual(self.request(route + '/catalog.sig')[0], 200)
+                status, _, body = self.request(route + '/applications/imv/' + version + '/install')
+                self.assertEqual(status, 200)
+                self.assertEqual((json.loads(body)['releaseId'], json.loads(body)['version']), (name, version))
+                self.assertEqual(self.request(route + '/applications/imv/' + version + '/install.sig')[0], 200)
+                self.assertEqual(self.request(route + '/repo/spatial.db')[0], 404)
+            self.assertEqual(self.request('/v1/releases/unpublished/catalog')[0], 404)
+
+    def test_retained_release_still_requires_valid_signature(self):
+        second = self.add_release('testing-next')
+        (second / 'catalog.sig').write_bytes(b'wrong')
+        with self.assertRaises(ValueError):
+            service.load_releases(self.work, self.release.name, self.public)
+
+    def test_retained_symlink_and_unpublished_selection_rejected(self):
+        (self.work / 'testing-link').symlink_to(self.release, target_is_directory=True)
+        with self.assertRaises(ValueError):
+            service.load_releases(self.work, self.release.name, self.public)
+        (self.work / 'testing-link').unlink()
+        for selected in ('unpublished', '../testing-fixture'):
+            with self.assertRaises(ValueError):
+                service.load_releases(self.work, selected, self.public)
+
+    def test_retained_release_count_is_bounded_before_verification(self):
+        for index in range(service.MAX_RELEASES):
+            (self.work / ('extra-' + str(index))).mkdir()
+        with self.assertRaisesRegex(ValueError, '数量超限'):
+            service.load_releases(self.work, self.release.name, self.public)
 
 
 class HttpsFilesTest(unittest.TestCase):

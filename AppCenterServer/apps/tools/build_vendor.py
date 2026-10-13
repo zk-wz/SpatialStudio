@@ -1,5 +1,7 @@
 """厂商ARM64 Deb转标准pacman包；保留payload，不执行厂商维护脚本。"""
 import io
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -67,6 +69,53 @@ def install_command_entries(stage, lock):
             path.chmod(0o755)
 
 
+def apply_payload_patches(stage, lock, directory):
+    """仅应用配方锁定的文本修订；每个文件同时核对原始与结果hash。"""
+    pending = {}
+    for row in lock.get('patches', []):
+        patch = directory / row['file']
+        if (not patch.resolve().is_relative_to(directory.resolve()) or patch.is_symlink()
+                or patch.stat().st_size > 65536 or digest(patch) != row['sha256']):
+            raise ValueError('厂商文本补丁未锁定或越界')
+        document = json.loads(patch.read_text())
+        if (set(document) != {'schemaVersion', 'files'} or document['schemaVersion'] != 1
+                or not isinstance(document['files'], list) or not 0 < len(document['files']) <= 16):
+            raise ValueError('厂商文本补丁格式无效')
+        for entry in document['files']:
+            if (not isinstance(entry, dict)
+                    or set(entry) != {'path', 'beforeSha256', 'afterSha256', 'replacements'}
+                    or not isinstance(entry['path'], str)
+                    or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+', entry['path'])
+                    or any(part in ('.', '..') for part in Path(entry['path']).parts)
+                    or entry['path'] == lock['build']['primaryBinary']
+                    or any(not isinstance(entry[key], str) or not re.fullmatch(r'[a-f0-9]{64}', entry[key])
+                           for key in ('beforeSha256', 'afterSha256'))
+                    or not isinstance(entry['replacements'], list)
+                    or not 0 < len(entry['replacements']) <= 16):
+                raise ValueError('厂商文本补丁文件声明无效')
+            path = stage / entry['path']
+            if (path in pending or not path.resolve().is_relative_to(stage.resolve())
+                    or path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024 * 1024
+                    or digest(path) != entry['beforeSha256']):
+                raise ValueError('厂商文本补丁原文件漂移或越界')
+            content = path.read_text(encoding='utf-8')
+            if '\0' in content:
+                raise ValueError('厂商文本补丁不能修改二进制')
+            for replacement in entry['replacements']:
+                if (not isinstance(replacement, dict) or set(replacement) != {'old', 'new'}
+                        or any(not isinstance(replacement[key], str) or not 0 < len(replacement[key]) <= 32768
+                               for key in ('old', 'new'))
+                        or content.count(replacement['old']) != 1):
+                    raise ValueError('厂商文本补丁特征不是唯一匹配')
+                content = content.replace(replacement['old'], replacement['new'], 1)
+            data = content.encode('utf-8')
+            if hashlib.sha256(data).hexdigest() != entry['afterSha256']:
+                raise ValueError('厂商文本补丁结果hash不符')
+            pending[path] = data
+    for path, data in pending.items():
+        path.write_bytes(data)
+
+
 def validate_lock(lock):
     command_entries(lock)
     source = lock['source']
@@ -106,7 +155,7 @@ def dependency_files(work, lock, config):
     return folder
 
 
-def build(app, lock, work, config):
+def build(app, lock, work, config, directory=None):
     from build_app import download
     source = lock['source']
     archive = work / source['filename']
@@ -136,6 +185,7 @@ def build(app, lock, work, config):
     if (header[:4] != b'\x7fELF' or int.from_bytes(header[18:20], 'little') != 183
             or digest(binary) != lock['build']['primaryBinarySha256']):
         raise ValueError('厂商主程序必须为锁定的AArch64 ELF')
+    apply_payload_patches(stage, lock, directory or work.parent.parent)
     install_command_entries(stage, lock)
     timestamp = lock['build']['buildDate']
     size = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file() and not p.is_symlink())

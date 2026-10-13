@@ -146,6 +146,13 @@ def validate_data(data: dict[str, Any]) -> None:
         if "network" in windows:
             for key in ("ipconfig_executable", "netsh_executable"):
                 _require_text(data, "windows.network." + key)
+            if "loopback_relay_executable" in windows["network"]:
+                relay = _require_text(data, "windows.network.loopback_relay_executable")
+                if not _resolve_path(relay).is_relative_to(REPO_ROOT):
+                    _fail("windows.network.loopback_relay_executable 必须位于项目内")
+                control = _require_type(data, "windows.network.loopback_relay_control_port", int)
+                if control < 0 or control > 65535:
+                    _fail("windows.network.loopback_relay_control_port 必须为 0..65535，0表示自动端口")
     if "local_emulator" in data:
         _fail("配置项 local_emulator 已删除；import-apk 默认使用标准 Debug APK")
     if "appcenter" in data:

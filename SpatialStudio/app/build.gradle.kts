@@ -255,16 +255,24 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     )
 }
 buildGpuClients.configure { dependsOn(buildMesa) }
+val guestBaseSnapshot = providers.gradleProperty("guestBaseSnapshot").orElse("").get()
 val fetchGuestBase = tasks.register<Exec>("fetchGuestBase") {
     group = "build"
     description = "Builds the offline guest-base overlay with Linux tools"
     workingDir = rootProject.file("..")
-    linuxScript("../scripts/fetch-guest-base-linux.sh")
+    if (guestBaseSnapshot.isEmpty()) {
+        linuxScript("../scripts/fetch-guest-base-linux.sh")
+    } else {
+        linuxScript("../scripts/fetch-guest-base-linux.sh", "--snapshot", guestBaseSnapshot)
+        inputs.dir(rootProject.file("../$guestBaseSnapshot"))
+    }
+    inputs.property("guestBaseSnapshot", guestBaseSnapshot)
     inputs.files(
         rootProject.file("../scripts/fetch-guest-base-linux.sh"),
         rootProject.file("../scripts/guest-base/build-in-wsl.sh"),
     )
     outputs.file(file("guest-base-asset/guest-base.tar.zst"))
+    outputs.file(file("guest-base-asset/guest-base-manifest.json"))
 }
 fetchGuestBase.configure { dependsOn(fetchRootfs) }
 

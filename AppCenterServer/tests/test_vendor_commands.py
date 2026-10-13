@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -12,7 +13,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
-from build_vendor import build, command_wrapper, install_command_entries, validate_lock
+from build_vendor import apply_payload_patches, build, command_wrapper, install_command_entries, validate_lock
 from recipes import recipe
 
 
@@ -91,8 +92,55 @@ class VendorCommandsTest(unittest.TestCase):
     def test_vscode_cli_defaults_match_existing_gui_launch_contract(self):
         source = (ROOT / 'SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/ChromiumLaunch.kt').read_text()
         flags = source.split('val FLAGS = listOf(', 1)[1].split('\n    )', 1)[0]
-        _, _, lock = recipe('vscode', '1.140.0-4')
-        self.assertEqual(re.findall(r'"(--[^"]+)"', flags), lock['build']['commandEntries'][0]['arguments'])
+        _, app, lock = recipe('vscode', '1.140.0-7')
+        shared = re.findall(r'"(--[^"]+)"', flags)
+        scoped = app['launch'][0]['execOverride'][1:]
+        self.assertEqual(['--no-sandbox'], scoped)
+        self.assertNotIn('--no-sandbox', shared)
+        self.assertEqual(set(shared + scoped), set(lock['build']['commandEntries'][0]['arguments']))
+
+    def payload_patch(self, path='usr/share/code/bin/code', after=None):
+        data = self.target.read_bytes()
+        result = data.replace(b'fixture-cli', b'patched-cli')
+        document = dict(schemaVersion=1, files=[dict(
+            path=path, beforeSha256=hashlib.sha256(data).hexdigest(),
+            afterSha256=after or hashlib.sha256(result).hexdigest(),
+            replacements=[dict(old='fixture-cli', new='patched-cli')])])
+        patch = self.root / 'cli.json'
+        patch.write_text(json.dumps(document))
+        self.lock['patches'] = [dict(file=patch.name, sha256=hashlib.sha256(patch.read_bytes()).hexdigest())]
+        return result
+
+    def test_locked_text_patch_preserves_executable_and_rejects_reapplication(self):
+        expected = self.payload_patch()
+        apply_payload_patches(self.stage, self.lock, self.root)
+        self.assertEqual(expected, self.target.read_bytes())
+        self.assertEqual('patched-cli\n', subprocess.check_output([str(self.target)], text=True))
+        with self.assertRaisesRegex(ValueError, '漂移'):
+            apply_payload_patches(self.stage, self.lock, self.root)
+
+    def test_text_patch_rejects_drift_bad_result_and_escaping_targets_without_writing(self):
+        original = self.target.read_bytes()
+        self.payload_patch(after='0' * 64)
+        with self.assertRaisesRegex(ValueError, '结果hash'):
+            apply_payload_patches(self.stage, self.lock, self.root)
+        self.assertEqual(original, self.target.read_bytes())
+        self.payload_patch()
+        self.target.write_bytes(original + b'# changed\n')
+        with self.assertRaisesRegex(ValueError, '漂移'):
+            apply_payload_patches(self.stage, self.lock, self.root)
+        self.target.write_bytes(original)
+        outside = self.root / 'outside'; outside.write_bytes(original)
+        self.target.unlink(); self.target.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, '越界'):
+            apply_payload_patches(self.stage, self.lock, self.root)
+        self.assertEqual(original, outside.read_bytes())
+
+    def test_text_patch_rejects_primary_binary_and_parent_traversal(self):
+        for path in [self.lock['build']['primaryBinary'], 'usr/share/../outside']:
+            self.payload_patch(path=path)
+            with self.assertRaisesRegex(ValueError, '声明无效'):
+                apply_payload_patches(self.stage, self.lock, self.root)
 
     def test_missing_changed_or_nonexecutable_target_is_rejected(self):
         for mutation in ('missing', 'changed', 'mode'):

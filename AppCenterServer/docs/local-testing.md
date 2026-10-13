@@ -30,6 +30,10 @@ bootstrap-local.py依次下载、Range续传并核验每个完整合集，公开
 完整依赖合集、内部标准包、冻结输入及私钥仅进入项目忽略目录。元数据服务只读取已签JSON与公钥。
 发布release_id及已签文件不可覆盖；源数据改变时使用新release，保留有效制品的原始来源回执。
 
+目录服务启动时加载同一公开信任下最多32个已签发布，各自固定路由继续可用；release_id只决定/v1/testing/别名。新增批次并重启服务不使保留的旧客户端404；目录与对应HTTPS合集须共同保留，未知ID或版本仍拒绝。坏签名、符号链接或数量超限导致启动失败，先修正公开目录，不跳过验签。
+
+当前安装实验统一使用Debug APK与testing来源；releaseId是应用供给版本，不是Android Release。只有用户当轮明确要求才安排Android Release专项。
+
 新制品先用build-release.py的`--release-id <新ID>`构建并完成签名发布；目录与文件均就绪后才切换本机release_id并构建匹配APK，避免客户端提前指向尚不存在的发布源。
 
 |身份|用途|维护方式|
@@ -82,9 +86,13 @@ AppCenterServer/apps/<应用>/build.sh <配方版本>
 binary制品发布可直接扩充已验签输入快照，仅允许增加版本/hash已锁定的新包，
 不改变现有包与签名字节。
 
+共享入口包的审查或身份数据变化必须提升entryPolicy.version。构建入口同时对照所有已发布快照，不能仅对照较旧输入而复用已发布版本；否则设备同名缓存可能与新签名冲突。
+
 仅升级厂商主包、冻结依赖保持不变时，在发布命令中显式加`--update-binary <包名>`。
 所选配方和制品必须使用新包版本与新文件名；不能覆盖已签字节或改变冻结依赖。
 旧输入仍作为构建来源保存，发布目录使用新release ID。该选项不适用于依赖更新。
+
+启动profile改变但包及依赖不变时，对每个改变的入口显式传入`--update-launch-profile <appId>`。只允许已签快照中存在且appId、desktopId、packageName不变的入口；profile必须实际改变，未知、重复、未选择的入口或未显式指定的repository/source身份变化均拒绝。全部包/签名、base/overlay及依赖快照校验照常执行，新发布保留旧快照而不改写其签名内容。
 
 复用制品须核验其原输入快照签名和来源hash、相同APK base/overlay/runtime/架构、全部原有
 应用/依赖版本及包/签名字节一致；允许增包及数据型共享入口规则包变化。回执保留原
@@ -124,6 +132,7 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 输出package-manager/candidate-apps.json和app-catalog/curated-catalog.json。
 集成Gradle使用-PappCenterSelection=<仓库相对清单路径>生成资源；APK编译不下载或编译Linux软件。
 客户端来源绑定release与基线；换源前安全结束旧会话/受管包服务，保护中的写事务须等待明确收敛。
+固定供给使用原基线时，Android构建显式选择同一冻结guest-base输入；归档、原manifest及原配方保存在项目downloads/guest-base/frozen内，校验配方、rootfs及归档hash。新配方生成的缓存不能自动替换该基线，客户端与已签供给的一致性检查保持；升级基线须另行冻结匹配依赖并评估受影响制品。
 
 8. 配置为回环地址的目录和HTTPS文件服务使用统一ADB reverse：
 
@@ -131,7 +140,7 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 python3 AppCenterServer/scripts/device.py
 ```
 
-目录和文件服务使用独立origin；配置为回环时分别建立USB reverse，配置为LAN时直接访问。LAN下WSL NAT转发和防火墙按配置限制来源。
+目录和文件服务使用独立origin；配置为回环时分别建立USB reverse，配置为LAN时直接访问。LAN下WSL NAT转发和防火墙按配置限制来源。 Windows adb的reverse连接Windows回环，不能直接指向WSL；系统localhost转发不可用时，在本机配置windows.network.loopback_relay_executable为tools/appcenter-windows-relay/loopback.exe，并设置loopback_relay_control_port为0自动分配，或指定不与服务端口重叠的控制端口。device.py按需用项目内Zig构建并启动回环透传工具，将device_base_url中的设备端口映射到配置的服务端口，二者可以不同；服务须监听0.0.0.0，实际WSL地址从路由探测，不写入仓库。工具最多16连接、空闲30秒关闭，不读取HTTP正文或改变TLS；停止用python3 AppCenterServer/scripts/windows-loopback.py stop。
 开发CA仅在Debug的精确下载域受信，TLS链、SAN和主机名校验保持；Release使用自身信任配置。
 
 ## 应用确认与检查

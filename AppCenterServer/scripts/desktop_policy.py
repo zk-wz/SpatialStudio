@@ -159,3 +159,15 @@ def require_immutable_policy(current, previous):
             return hashlib.file_digest(stream, 'sha256').digest()
     if sha(current) != sha(previous):
         raise ValueError('共享入口包内容变化必须提升entryPolicy.version，禁止覆盖同版本制品')
+
+
+def require_published_policy_revision(current, releases):
+    """检查所有已发布快照，不能用较旧输入避开版本不可变约束。"""
+    if not releases.exists():
+        return
+    for release in releases.iterdir():
+        if release.is_symlink() or not release.is_dir() or not (release / 'catalog.json').is_file():
+            continue
+        previous = release / 'repo' / current.name
+        if previous.is_file():
+            require_immutable_policy(current, previous)

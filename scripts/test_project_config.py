@@ -100,6 +100,15 @@ class ProjectConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "local 或 windows"):
             load_config(self.write_config(text))
 
+    def test_loopback_relay_stays_in_project_and_requires_control_port(self):
+        original = EXAMPLE_CONFIG.read_text()
+        extra = '\nloopback_relay_executable = "tools/appcenter-windows-relay/loopback.exe"\nloopback_relay_control_port = 14223\n'
+        text = original.replace('[windows.network]', '[windows.network]'+extra)
+        load_config(self.write_config(text))
+        for bad in [text.replace('tools/appcenter-windows-relay/loopback.exe','../../outside.exe'),
+                    text.replace('loopback_relay_control_port = 14223','loopback_relay_control_port = -1')]:
+            with self.assertRaises(ConfigError): load_config(self.write_config(bad))
+
     def test_removed_policy_fields_are_not_in_reference_config(self) -> None:
         config = load_config(EXAMPLE_CONFIG)
         self.assertNotIn("windows_auto_start", config.data["adb"])

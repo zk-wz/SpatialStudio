@@ -13,7 +13,7 @@ import sys
 import tarfile
 import time
 import urllib.request
-from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash, artifact_snapshot_compatible
+from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash, artifact_snapshot_compatible, inside
 
 
 def fields(text):
@@ -123,11 +123,12 @@ def patched_source(directory, lock, work):
     children[0].rename(source)
     unpack.rmdir()
     subprocess.run(['git', '-C', str(source), 'init', '-q'], check=True)
+    checker = inside(lock['build'].get('sourceChecker', 'check-source.py'), directory)
     for patch in lock['patches']:
         p = directory / patch['file']
-        subprocess.run([sys.executable, str(directory / 'check-source.py'), str(source), '--patch', str(p)], check=True)
+        subprocess.run([sys.executable, str(checker), str(source), '--patch', str(p)], check=True)
         subprocess.run(['git', '-C', str(source), 'apply', str(p)], check=True)
-        subprocess.run([sys.executable, str(directory / 'check-source.py'), str(source), '--patch', str(p)], check=True)
+        subprocess.run([sys.executable, str(checker), str(source), '--patch', str(p)], check=True)
     return source
 
 
@@ -247,6 +248,9 @@ def main():
                     digest(p) != cached['sha256'] or digest(Path(str(p) + '.sig')) != cached['signatureSha256']):
                 raise ValueError('已生成制品改变，不复用或覆盖')
             verify_package(p, Path(str(p) + '.sig'), config, project=lock['mode'] in ('source', 'binary'))
+            if not app['client']:
+                print(json.dumps(cached, ensure_ascii=False))
+                return
             from build_bundle import build_recipe as build_bundle
             bundle = build_bundle(directory, app, lock, snapshot, catalog, config)
             print(json.dumps(bundle, ensure_ascii=False))
@@ -264,7 +268,7 @@ def main():
         shutil.copyfile(basis, package); shutil.copyfile(sig, Path(str(package) + '.sig'))
     elif lock['mode'] == 'binary':
         from build_vendor import build
-        package = build(app, lock, work, config)
+        package = build(app, lock, work, config, directory=directory)
     else:
         write(work / 'basis.json', row)
         (work / 'snapshot-path').write_text('/work/' + str(snapshot.relative_to(ROOT)) + '\n')
@@ -288,6 +292,9 @@ def main():
         versionSha256=digest(directory / 'versions' / (args.version + '.json')),
         sourceSnapshotSha256=digest(snapshot / 'catalog.json'), validationStatus='candidate')
     write(work / 'artifact.json', artifact)
+    if not app['client']:
+        print(json.dumps(artifact, ensure_ascii=False))
+        return
     from build_bundle import build_recipe as build_bundle
     bundle = build_bundle(directory, app, lock, snapshot, catalog, config)
     print(json.dumps(bundle, ensure_ascii=False))

@@ -8,6 +8,30 @@ manifest="$DOWNLOADS_DIR/guest-base/guest-base-manifest.json"
 asset_dir="$REPO_ROOT/SpatialStudio/app/guest-base-asset"
 rootfs_manifest="$REPO_ROOT/SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json"
 recipe="$REPO_ROOT/scripts/guest-base/build-in-wsl.sh"
+snapshot=""
+if (( $# > 0 )); then
+    [[ $# == 2 && "$1" == --snapshot ]] || die "usage: fetch-guest-base-linux.sh [--snapshot <project-relative frozen directory>]"
+    snapshot="$(python3 - "$REPO_ROOT" "$2" <<'PY'
+from pathlib import Path
+import sys
+root = Path(sys.argv[1]).resolve()
+value = Path(sys.argv[2])
+if value.is_absolute():
+    raise SystemExit('frozen guest-base path must be project-relative')
+folder = (root / value).resolve(strict=True)
+if not folder.is_relative_to(root / 'downloads/guest-base/frozen') or not folder.is_dir():
+    raise SystemExit('frozen guest-base must be in downloads/guest-base/frozen')
+for name in ('guest-base.tar.zst', 'guest-base-manifest.json', 'build-in-wsl.sh'):
+    path = folder / name
+    if path.is_symlink() or not path.is_file():
+        raise SystemExit('frozen guest-base member is missing or symlinked: ' + name)
+print(folder)
+PY
+)"
+    artifact="$snapshot/guest-base.tar.zst"
+    manifest="$snapshot/guest-base-manifest.json"
+    recipe="$snapshot/build-in-wsl.sh"
+fi
 if [[ ! -f "$rootfs_manifest" ]]; then
     bash "$REPO_ROOT/scripts/fetch-rootfs-linux.sh"
 fi
@@ -51,6 +75,7 @@ PY
 }
 
 if ! guest_base_is_current; then
+    [[ -z "$snapshot" ]] || die "frozen guest-base failed recipe/rootfs/package/hash checks; immutable inputs are not rebuilt"
     log "guest-base cache is stale; rebuilding against the current recipe and rootfs"
     bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/guest-base/build-in-wsl.sh
 fi

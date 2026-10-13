@@ -5,7 +5,7 @@
 - 应用下载/源码补丁/编译由 apps/<应用>/build.sh 完成；本目录不维护应用名单或补丁。客户端注册表与发布元数据从同一选择列表生成。
 - 快照在 downloads/appcenter/snapshots，对外合集在独立 packages/<release>/，仅包含tar.gz；目录服务 data_dir 只含元数据。发布 ID 和包版本不可覆盖。
 - init-local-files.py 根据下载 origin 创建 SAN 证书，--renew 后须重建 Debug；service.py 管理 catalog/files/all，完整本地部署运行catalog/files，独立目录部署使用--role catalog。
-- device.py 通过统一 ADB 仅为回环 origin 建立真机 reverse，拒绝模拟器。LAN 下载不建 reverse。
+- device.py 通过统一 ADB 仅为回环 origin 建立真机 reverse，拒绝模拟器。LAN 下载不建 reverse。 Windows adb跨WSL且系统localhost转发不可用时，按本机配置启动项目内Windows回环relay，双端口透传原HTTP/TLS；仅回环监听、有界连接，不修改防火墙、目录签名或TLS校验。
 - generate-debug-assets.py 仅提供公开信任/配置和 Debug 指定下载域 CA；禁止私钥入 APK、TrustAll 或关闭 hostname 验证。
 - bootstrap-local.py 按Git跟踪的bootstrap清单依次取得并核验合集，生成本机信任、开发TLS和只含配置文件origin的本地签名目录；不上传制品、不部署远端服务、不将GitCode链接作为当前客户端链接。支持完整缓存复用和Range续传，下载失败不公开未校验文件。
 - 共享 spatialdesktop-app-entries 包只安装明确辅助入口的 NoDisplay 覆盖及供给审查/许可，不含脚本；由项目签名。源码重建包同样必须验签，官方依赖保持上游原包。
