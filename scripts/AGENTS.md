@@ -27,6 +27,8 @@
 
 ## 构建入口
 
+- `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
+
 - `bootstrap-ubuntu-linux.sh`：Ubuntu WSL 宿主入口。host PRoot 重建时用
   `apt-get download libtalloc2`；并准备 Linux SDK 36、NDK 29、Rust/Zig、Meson/Ninja
   与 `tools/arch-host` 构建域。`bootstrap-linux.sh` 是 Ubuntu 兼容名。
@@ -47,6 +49,7 @@
   Arch pacman 数据库，禁止并发构建。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
   guest-base 缓存身份必须同时绑定配方 SHA 与 rootfs 资产 SHA；APK 构建 Gate 和默认
   Debug smoke 必须验证 AppStream 元数据，不能只因 foot/yay 存在就把旧 overlay 判为完整。
+- 固定供给的APK可显式传`-PguestBaseSnapshot=downloads/guest-base/frozen/<目录>`，由同一producer校验冻结配方、rootfs、包声明与实际归档hash；目录包含归档、原manifest及原配方，不重建或改写冻结输入。随后客户端来源Gate仍核对已签供给的真实基线hash，不能混入新版缓存或取消一致性检查。
 - PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
@@ -72,17 +75,24 @@
   另跑 package-request-test 的 65 项请求 schema 边界；test_package_requests.py 用固定
   seed 与 Python JSON parser 独立生成 4000 项语料，C 和 Android 原生都可消费同一文件。
 
+- `build-proot-linux.sh` 的缓存绑定 PRoot 源码、补丁、构建脚本、版本清单及静态依赖的内容摘要；缺少主程序或 loader、输入变化时重新编译，并清理旧 `.o/.d` 依赖，不能仅因二进制存在或 GNUmakefile 时间未变化跳过修复。
+- `test-proot-seccomp-linux.sh` 在项目 tmp 构建锁定源码及全部补丁，实测原生内核、PRoot 加速与普通 ptrace 三种路径下的 SIGSYS；检查原始参数、返回值/errno、重复调用、fork/线程、无 handler 与被屏蔽客户端陷阱的 SIGSYS 终止、无编号兼容、fake-root avoider，以及被吞掉的已屏蔽宿主陷阱后处理器与屏蔽状态恢复。客户端零标记陷阱必须保留，宿主陷阱夹具在PRoot启动前安装；内核拒绝不得提前创建SysV对象，覆盖过滤叠加、参数、exec及TSYNC。普通ptrace缺少安全中介时明确拒绝过滤器安装。同时核对setns无效FD不能成功、unshare/clone/clone3原始namespace标志与调用内存保持、宿主拒绝必须报失败；另核对普通、Qt JIT、PHP及apk名称的memfd均使用真实内核结果，封印后pwrite确实被拒绝。必须匹配父进程完成标记；不创建GUI，不替代ARM Debug真机验证。
+
+补丁系列幂等检查由lib/check-patch-series.py在项目tmp的独立副本逆序验证，处理后续补丁覆盖早期补丁的情况；不在实际工作区反向应用补丁。Android共享内存key检查使用scripts/tests/android-shmem-key.c，核对失败及时返回及真实创建/查找/删除，不创建窗口。
+
 ## 当前设备入口
 
 - `install-linux.sh --configuration Debug|Release [--allow-data-reset]`：安装并启动。
+  用户交接默认不附带`--allow-data-reset`，签名冲突时保留数据并停止；明确允许清除且有可用备份与恢复方案时才使用。Release不包含Debug本地应用中心配置，重装rootfs不恢复此前下载的应用；正式来源未接通时不能把Release静态smoke交接为应用功能验收。
   只有明确的签名冲突且显式允许时才卸载重装；其它失败必须保留数据。Release 强制
   `keystore/keystore.properties`。
 - `smoke-device-linux.sh [--allow-data-reset]`：默认只覆盖 APK/ABI 与 offline
   rootfs/overlay，不创建 Linux 测试窗口。只有触及 compositor/window/GPU 时才显式加
-  `--full --quick --loop-count N`，覆盖 Smithay session、Vulkan/Turnip、EGL/Zink、
+  `--full --quick --loop-count 1`，需要更多开闭轮数时按下方预算说明原因；覆盖 Smithay session、Vulkan/Turnip、EGL/Zink、
   L1 readback、方向、客户端自主 xdg geometry resize、多顶层、显式 parent 双 toplevel
   共用单 PICO container、popup、subsurface、正常关闭、显式实例强退和开闭循环。
   popup必须等待配置及客户端ack后的buffer提交，再读回父窗验证hash相对未打开时变化；不能要求首次配置通知的日志快照已经含frame_presented。
+  fullscreen协议探针运行两轮进入/退出，每次重复同一请求，必须核对客户端实际收到并ack的Fullscreen状态及切换前后PixelCopy Surface像素/尺寸，不能只匹配服务端configure日志。
   正常关闭使用 REQUEST_APPLICATION_CLOSE；强退必须没有正常 close 事件，并观察到
   force_process_signal 与 force_process_exited，不能只凭 client 断开声称进程已退出。
   GPU Gate 必须校验当前供给 marker 的修订/版本，并在每个探针本轮输出中匹配
@@ -155,7 +165,7 @@
 - appcenter_device_gate.py的audit按当前客户端清单核对全部=官方可下载入口、其他=未收录本地入口，要求来源与分类一致且两者互斥；内置终端保留开发。未知本地入口无需APK图标，使用实际desktop图标或通用图形，不能因缺图标删除用户入口。
 
 
-- Agent 日常只安装并验证 Debug。Release 由用户执行，脚本 Release 分支仅验证静态项。
+- 当前APK构建、安装、应用供给接入、smoke、benchmark和其他设备实验统一使用Debug及本地testing来源。只有用户当轮明确要求Android Release专项才进入对应分支；任务完成不自动附Release换装命令。目录releaseId和Guest优化构建不是Android Release，脚本Release分支只验证静态项。
 - PICO OS logcat 只可靠保留 INFO+；DEBUG 事件必须读取 app-private JSONL。
 - JSONL 是轮转文件；段内断言使用唯一 run/request ID 或末行 sentinel，禁止用固定字节
   offset 匹配旧事件。
@@ -173,6 +183,21 @@
   必须在启动 guest 前失败并提示上传命令与对应路径。
 
 `test-renderer-sync-linux.sh`链接生产同步实现，检查真实FD的超时、就绪、挂断及无效描述符，以及缓存同步瞬态重试和永久错误；Debug构建入口执行，不能替代GPU真机同步检查。
+
+### 真机验证次数与窗口预算
+
+- 应用故障先按根规范确定目标设备与运行架构的支持范围；只采集能区分具体底层错误和宿主能力限制的证据。已有证据明确缺少能力时标受限并结束该范围的实验，不把启动成功作为继续修改或开窗的强制目标；用户接受降级并改变配置后，仍须实际验证该配置的运行行为。
+- 完成主要程序、启动适配或公共运行路径的调整后，必须在最终交付的Debug版本上动态验证受影响行为。图形应用通过正常产品入口启动，确认进程未异常退出、实际Surface画面正确，并执行原故障对应操作；底层修复在目标设备检查真实调用、输出及相关保护合同。安装、签名、摘要、主机测试或孤立原语通过仅证明各自范围，不能据此报告应用可用、原故障已修复或设备Gate通过。
+- 开始前说明本次问题、受影响检查、预计完整矩阵执行次数、开闭轮数、最大同时测试窗口数和停止线。复用版本及配置匹配的已有证据；普通诊断默认一次最小复现、修复后一次针对性验证，不默认启动完整矩阵。日志已经定位的确定性失败无需为凑复现轮数再开窗；最终修复仍须实际复验。
+- 独立开窗用例串行执行：启动一个目标，等待就绪或明确失败，完成操作、状态/画面/日志判断及必要清理，再进入下一项。不得在两三秒内连续启动一系列独立测试窗口，不用固定短间隔批量弹窗；多窗口或父子窗口验证可创建用例必需的窗口，但须提前说明数量和用途。没有现有目标窗口时，按本轮预算创建必要测试窗口，不因减少开窗而省略动态验证。
+- 同一构建和配置下，确定性检查通过一次即可；达到成功证据后停止。失败先读本次日志、状态和像素定位原因，不靠重复运行碰运气。同一确定性失败不原样重跑；已确认的瞬态环境故障修正后最多补一次重试，仍失败则停止该项并报告。
+- 修改或修正前置条件后，只重测受影响项；出现新故障或新证据时，说明新增检查回答的问题并调整预算，继续最小诊断，不把默认轮数当作未验证即停止的硬上限。共享窗口、GPU、输入或生命周期变更需要相关矩阵时，先让针对性检查通过，再集中执行一次最终回归；最终回归失败先收敛失败项，只有修复影响已覆盖的共享链路时才补相关回归，不默认再次全量运行。
+- 普通开闭循环显式使用最小有效次数，默认一轮；完整 smoke 显式传 `--loop-count 1`，不沿用脚本默认值增加开窗。已有用例明确要求的两轮状态切换或重复请求仍须覆盖，但它们是一次用例内部的检查，不能据此重复整套矩阵。长稳、泄漏、幂等或压力测试确需更多轮数时，先说明轮数依据、窗口数量和停止线，不削弱既有必需断言。
+- 优先在同一个自有测试窗口内完成状态切换、采样和不同内容检查；顺序执行独立用例，及时关闭本轮自建窗口。只有多窗口、父子关系或共存验证才同时创建多个测试窗口，并限定为该用例必需的数量；不关闭或重建用户窗口来腾出测试环境。
+- 现有入口不能选择失败项时，使用最小独立 Debug 用例或可复用的诊断入口；若必须再跑完整矩阵，先说明入口限制、重跑将补充的证据及开窗影响。不能把入口粗粒度当作连续全量重跑的理由，也不能将局部通过写为完整矩阵通过。
+- 性能统计样本与功能开闭轮数分别安排。benchmark 的既有最低样本数保留，尽量在同一窗口/会话采样；只有测冷启动或重建时才按样本创建窗口。不把功能诊断当作性能测试扩大样本，也不重复跑无关分类或全套套件。
+- 用户指出频繁开窗或要求减少测试时，停止短时间批量开窗，调整节奏并删除重复、无关用例，保留本轮必要动态验证，不解释为禁止测试窗口。只有用户明确要求停止、暂停或禁止测试时，才停止指定范围；范围内的自有资源及已授权部署、文档继续收尾，不换名称继续被停止的实验。后续明确继续对应工作时，按当前任务重新安排必要验证。
+- “由用户手动测试”默认保留Agent的基础启动、实际画面和受影响功能验证，用户负责头显体验及约定验收；明确要求只安装、不运行测试时按该范围交付。设备不可用、用户明确停止或其他实际阻塞导致动态验证未完成时，报告“已构建/已安装，运行未验证”及具体阻塞；不得把静态成功写为可用。
 
 ## 不可回退的真机事实
 

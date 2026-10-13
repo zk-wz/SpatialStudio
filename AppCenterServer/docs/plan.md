@@ -51,6 +51,8 @@ filename/url/size/sha256。未知应用或版本返回404。
 元数据准确字节以RSA-3072/SHA-256签署，签名384字节；安装响应必须与目录准确匹配。
 服务不提供名称、描述、启动或管理命令；这些数据固定在APK。
 
+目录服务同时加载公开目录中最多32个不可变已签发布，各自保留/v1/releases/<releaseId>/catalog、catalog.sig及精确应用版本的install接口。配置release_id只选择/v1/testing/别名的目标，服务重启或切换默认发布不删除其它固定路由。启动逐份核验目录、签名和应用安装响应；未知发布404，符号链接、坏签名和超限拒绝启动。保留发布的清理须评估仍使用该ID的客户端，不能因新增应用批次自动移除旧发布。客户端继续校验固定ID、有效期和本地契约，不允许用别名混合或自动升级来源。
+
 目录最多1MiB、安装响应16KiB、合集表最多32项、单合集4GiB、全部合集64GiB；应用最多32下载入口。
 只接受schema v4；拒绝重复/未知字段、错runtime/资产/架构/版本、过期、旧序列和危险路径。
 下载链接只允许HTTPS及最多5次HTTPS重定向，不能指向目录origin，不转发认证或cookie、不降级HTTP。
@@ -147,8 +149,8 @@ storeOpenPolicies按desktopId及真实包身份保存openFromCenter，作为APK�
 GTK/Electron文件选择对话框不具备独立应用身份，不另建预装文件管理器条目。
 “全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 每款app.json以display数组逐desktopId保存summary、description和usageInstructions。summary为简短功能
-描述，供卡片和详情顶部使用；不加入测试状态、版本或等待验证提醒。usageInstructions为
-管理员可手动填写的纯文本，初始为空字符串；空白时详情不渲染章节标题或正文。
+描述，供卡片和详情顶部使用；不加入测试状态、版本或等待验证提醒。
+usageInstructions为纯文本，默认必须为空字符串；只有用户明确指定了该应用的说明内容时才按指定内容准备或修改文案及其翻译。接入、构建、测试、审核或部署不构成填写授权，不得自行把测试文件路径、测试步骤、启动方式或适配记录写成使用说明。保留用户已明确指定的文案，删除请求同步清理翻译；空白时详情不渲染章节标题或正文。
 description是参考官网或上游资料归纳的功能介绍，建议2～3句、约60～140字；
 descriptionSources保存编辑参考URL，只保留在配方中。详情先简介、再非空说明，
 最后是含版本的详细信息。修改这三个文本字段均只需重新生成客户端。
@@ -212,3 +214,7 @@ Python 实现使用[标准库 TLS](https://docs.python.org/3/library/ssl.html)�
 Debug 信任遵循[Android 域级网络信任](https://developer.android.com/privacy-and-security/security-config)。
 接口和生成工具的行为检查见本项目 `tests/`，本地操作见 [本地构建](local-testing.md)。
 包管理行为依据原生libalpm实现、主机检查和实际设备安装证据。
+
+## APK内置应用元数据
+
+客户端版本选择可声明有界`builtinApps`（最多8项），以builtin配方锁定名称、图标、类别、稳定appId/desktopId、Host后端和审核状态。生成结果进入客户端展示目录，不进入Linux安装注册表、entryPolicy或下载合集；Host媒体入口由客户端类型化分发，不生成虚假Exec。内置应用属于默认已安装，离线可用；审核状态仍按指定版本管理员确认维护，内置不等于verified。

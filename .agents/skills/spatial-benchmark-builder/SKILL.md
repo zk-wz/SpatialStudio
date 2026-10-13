@@ -5,12 +5,14 @@ description: 为 SpatialStudio 设计、新增或修改可复现的 Linux/PICO �
 
 # SpatialStudio 基准测试构建
 
+当前开发阶段，涉及APK的构建、安装、实验、诊断和回归统一使用Debug；本地testing目录、开发CA及调试入口只用于Debug。除用户当轮明确要求Android Release专项外，不构建、安装、运行Release smoke或在交付中附带Release换装命令。目录releaseId、软件包发布和Guest优化构建不等于Android Release。
+
 构建能回答明确性能问题、可复现、可审计且不会把模拟环境成绩冒充 PICO 真机事实的基准测试。保留当前项目的 portable guest suite 与 Android/PICO 产品级测试边界。
 
 ## 开始前
 
 1. 读取仓库根 `AGENTS.md`、`benchmarks/AGENTS.md`、`docs/research/performance-baseline-suite.md`，以及本次变更实际涉及的当前 phase/progress。不要通读无关研究。
-2. 写明一个具体问题、成功证据和停止线。未定义用户价值、指标或比较对象时，不要先选工具。
+2. 写明一个具体问题、成功证据和停止线。未定义用户价值、指标或比较对象时，不要先选工具。安排设备运行时先读[真机验证次数与窗口预算](../../../scripts/AGENTS.md#真机验证次数与窗口预算)，区分统计样本数、套件执行次数和窗口开闭次数，采用满足指标要求的最少轮数及窗口数。
 3. 查阅候选工具和 workload 的当前官方/上游一手资料，记录版本、URL、hash、许可证和访问日期。
 4. 若结论依赖 PICO OS 6、Spatial SDK、PICO Emulator、WindowContainer、Surface、KGSL、温度或设备生命周期，同时使用仓库内 `$pico-spatial-sdk`。官方文档只能证明声明的接口/语义；模拟器和 VM 不能证明真机性能。
 
@@ -64,7 +66,7 @@ description: 为 SpatialStudio 设计、新增或修改可复现的 Linux/PICO �
 ### 5. 形成证据并收尾
 
 - 保留环境身份、原始输出、TSV、CSV、Markdown 和验证状态；分别写明 `已验证`、`不可比较`、`未证明`。
-- 真机 standard profile 至少三个样本，并记录 suite/profile/源码、线程、I/O、分辨率、renderer/backend、其它 PICO 窗口共存情况和目视出图结果。
+- 真机 standard profile 至少三个样本，并记录 suite/profile/源码、线程、I/O、分辨率、renderer/backend、其它 PICO 窗口共存情况和目视出图结果。三个样本不要求重跑三套完整矩阵或重开三个窗口；优先复用会话/窗口，只有冷启动或重建指标才按样本开闭。失败先定位并只补无效样本，不重复已有效样本凑更多轮次。
 - 运行确定性检查器：
 
 ```bash
@@ -79,8 +81,8 @@ python3 .agents/skills/spatial-benchmark-builder/scripts/check-environment.py \
   --output <validation-directory>/environment.json
 ```
 
-- 新 target 依次运行 `run.sh list`、单 target、category、all smoke；再在 V2 执行相同命令。硬件相关 target 还要在真机执行完全相同的 guest 命令。
-- 更新本轮真实涉及的 research/phase/progress；按根 `AGENTS.md` 单主题本地提交，不提交结果、镜像、缓存、下载或凭据，不 push。
+- 新 target 依次运行 `run.sh list`、单 target、category、all smoke；再在 V2 执行相同命令。硬件相关 target 在真机执行同一 target 的 guest 命令；只有共享 runner、分类路由或共存行为变化才扩展相关 category/all，不能将 V0/V2 的套件检查顺序自动复制为多轮真机全套测试。
+- 更新本轮真实涉及的 research/phase/progress，完成相关检查；benchmark构建与证据同步不自动提交。只有用户明确要求整理工作时才使用[会话整理提交](../spatial-commit-organizer/SKILL.md)，不纳入结果、镜像、缓存、下载或凭据；未明确要求不push。
 
 ## 完成判定
 

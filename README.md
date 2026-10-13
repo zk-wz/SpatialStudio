@@ -11,8 +11,8 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 3. **下载、构建和临时文件留在项目内。** 临时文件放 `tmp/`，大文件缓存放 `downloads/`，宿主工具链放 `tools/`，平台上游源码放 `upstream/`；应用供给的构建文件放在各配方的 `workspace/` 中。
 4. **先读当前任务，再修改实现。** 当前工作见 [进展](docs/progress/progress.md)，任务和验收条件见对应阶段 TODO。新模块和关键技术改动先核对官方资料及已有真机证据。
 5. **区分构建成功和验证通过。** 主机测试、本地模拟器、Debug 真机、头显目视和 Release 验收各有范围，不能互相替代。GPU 是产品主路径，软件渲染只用于诊断。
-6. **Agent 验证 Debug，用户验收 Release。** Release 必须使用正式 keystore。换签卸载重装会清除应用数据、rootfs 和 Linux home；Debug 换签重置授权及 Release 交接要求见 [协作约定](AGENTS.md#4-验证分工)。
-7. **按模块测试和提交。** 一个可独立回顾的改动完成并通过相关检查后，立即本地提交；文档、产品代码和根协作约定按主题拆分。没有明确要求不 push。
+6. **当前开发和所有实验统一使用Debug。** 本地应用中心、开发CA和调试入口用于Debug；只有用户当轮明确要求才安排Android Release专项，不自动换装或附Release命令。签名和数据边界见[协作约定](AGENTS.md#4-验证分工)。
+7. **按模块验证，按要求整理提交。** 日常工作不自动 commit；用户明确要求整理工作时，使用[会话整理提交 skill](.agents/skills/spatial-commit-organizer/SKILL.md)，默认只纳入当前会话尚未提交的改动，同一目标通常合并为一个提交。只有明确要求整理全部修改时才纳入其他会话；没有明确要求不 push。
 
 完整的开发、架构、安全和提交要求见 [AGENTS.md](AGENTS.md)。
 

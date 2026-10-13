@@ -31,8 +31,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
   left the composition"）。诊断导出同样由 Application 级工具任务持有。
 - Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。 “全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
-- imv等需要文件参数的图形项按openFromCenter保留禁用的“打开”，未装时另保留安装按钮；
-  卡片和详情一致，文件关联启动独立，不把文件选择对话框列为独立文件管理器。
+- imv与普通图形应用一致，已安装且入口有效时允许中心“打开”，未安装时提供安装操作；卡片和详情一致，文件关联启动独立，不把文件选择对话框列为独立文件管理器。
 - 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
 - `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；安装与卸载成功
@@ -51,6 +50,8 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 ## 测试
 `:app:testDebugUnitTest` + `scripts/` 真机链路（smoke/recovery/bench）。
+
+- Debug `app_center_update`只更新精确匹配的已安装官方入口，经过StoreController原有单应用签名供给、计划、提交及恢复流程，不执行全系统升级；`app_center_install`对已安装入口明确报错，不能无事务等待终态。两者不证明应用功能通过，也不作为Release IPC。
 
 - StoreController 打开卡片时在 IO dispatcher 经 CatalogStore 重新解析已安装入口，
   失效/不可用显示错误；不得用 appId OR desktopId 首项匹配或执行未安装发现项。
@@ -154,3 +155,9 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - 管理页显示语言通过Android资源与设置快照选择：所有zh地区/脚本默认中文，其余默认英文；显式选择持久保留，可恢复跟随系统。只在管理页提供本地化Context，不改变Application/系统Locale及Linux进程语言。固定状态消息在显示时解析资源，外部错误详情与用户窗口标题原样保留。
 
 - 设置“键盘”保存linux.softKeyboardOnClick，默认为false；关闭只抑制Linux窗口点击后的软键盘显示请求并设窗口隐藏策略，仍保留系统IME输入连接与光标锚点。Application经SpatialWindowHostProvider发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
+
+- isolatedProcess图像服务在Application初始化入口提前返回，只加载原生库，不访问私有日志或初始化AppGraph、PRoot和PICO。app只注入解析与封印验证；传输及生命周期归image-decoder。DebugImageDecodeService及无窗口Gate只在debug源集；共享供给和实际保护通过前保持原Glycin启动。
+
+- app组合根延迟持有HostCodecBroker，GuestAppLauncher注入实际codec环境；STOPPING/STOPPED/FAILED时关闭所有codec连接，隔离图像进程不初始化服务。协议、硬件codec、YUV plane和线程预算归codec-bridge，app不以日志回执冒充解码或视频出图。
+
+- 数据管理仅消费catalog固定能力：详情页“卸载并清除应用数据”和“重置应用”必须经新鲜、单次确认，提示配置、缓存、个人资料会删除及套件影响；普通卸载继续直接执行并保留数据。确认后再次核对身份和停止状态，重置保留包、不自动打开；清除仅在明确卸载成功后执行一次，列表重试不重复删除，数据清理失败单独报告，不伪装全部成功。Debug数据Gate只使用自有缓存夹具和自有应用数据，不清用户资料。

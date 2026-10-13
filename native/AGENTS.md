@@ -6,6 +6,7 @@
 ## 约定
 - `rust-toolchain.toml`：1.88.0 + `aarch64-linux-android`；release：opt-level=3/lto=thin/codegen-units=1/panic=abort/strip。
 - 新 crate 必须入 workspace members 并登记；JNI 导出名与 Kotlin 全限定名严格对应；`Cargo.lock` 提交。
+- usvg使用固定归档及共享CSS补丁；独立Cargo操作前执行`bash scripts/prepare-usvg-linux.sh`，生成`upstream/build/usvg-0.48.1`。Gradle与完整构建已声明准备依赖，不编辑Cargo缓存。
 - host 单测必须保持跨平台；Unix 专用导入/实现用 `cfg(unix)` 明确隔离。
 - 质量门：`cargo fmt --all -- --check` + `cargo test --workspace` + cargo-ndk 4.1.2，
   统一由 `scripts/build-linux.sh` 执行。

@@ -1,4 +1,4 @@
 interface:
-  display_name: "应用接入与收录"
-  short_description: "审核应用来源与启动适配，按用户验收维护本地收录和独立验证范围"
-  default_prompt: "使用 $spatial-app-deployment 接入指定应用，按单应用完整依赖tar.gz供给契约记录适配与验证范围，并在用户确认后完成当前应用中心收录。"
+  display_name: "应用安装、验证与收录"
+  short_description: "依据实机支持范围定位应用根因，判断兼容可行性并记录实际验证结果"
+  default_prompt: "使用 $spatial-app-deployment 安装或验证指定应用，先确定实机支持范围和具体根因，再决定责任层修复、受限或已接受降级；修改后正常入口动态复验，按实际证据报告结果。涉及APK的构建、部署和设备实验统一使用Debug；仅用户当轮明确要求才进入Android Release专项，不自动交接Release换装命令。 逐款核实应用数据归属和清理方法，确认后才声明清除/重置能力；两项操作须删除提示确认，普通卸载保留数据，验证只使用自有资料。"

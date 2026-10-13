@@ -5,6 +5,8 @@ description: 维护 SpatialStudio 的 test-cases 测试素材、准备生成测�
 
 # SpatialStudio 测试集维护与使用
 
+当前开发阶段，涉及APK的构建、安装、实验、诊断和回归统一使用Debug；本地testing目录、开发CA及调试入口只用于Debug。除用户当轮明确要求Android Release专项外，不构建、安装、运行Release smoke或在交付中附带Release换装命令。目录releaseId、软件包发布和Guest优化构建不等于Android Release。
+
 使用仓库已有脚本完成素材准备和复制，具体操作见 [测试集说明](../../../TEST-CASES.md)。
 命令从仓库根目录的 WSL2/Linux Bash 执行；只处理本次请求指定的素材、目标和范围。
 
@@ -55,7 +57,7 @@ description: 维护 SpatialStudio 的 test-cases 测试素材、准备生成测�
 `--dry-run` 只预览计划。设备预览不连接 ADB、不读取目标，候选数量不能当作实际缺少数量；
 实际复制失败不能当作上传完成。设备 `run-as` 仅支持 Debug，不因上传请求安装 Release。
 统一准备完成后，按 [设备启动说明](../../../DEVICE-APPS.md) 或 [模拟器启动说明](../../../LOCAL-EMULATOR.md)
-直接打开目标文件；无需每款应用重复上传。
+在需要验证应用内容时打开目标文件；上传完成本身不要求打开图片/视频窗口或逐款应用补测。设备功能验证先读[真机验证次数与窗口预算](../../../scripts/AGENTS.md#真机验证次数与窗口预算)，无需每款应用重复上传。
 
 ## 校验与记录
 

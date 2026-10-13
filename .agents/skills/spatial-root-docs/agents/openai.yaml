@@ -1,4 +1,4 @@
 interface:
   display_name: "根目录文档维护"
   short_description: "维护根目录开发规范与操作指南，统一命名、单行命令和分项结构"
-  default_prompt: "使用 $spatial-root-docs 审阅或维护项目根目录文档，按本次授权处理格式、结构、命名及相关引用。"
+  default_prompt: "使用 $spatial-root-docs 审阅或维护项目根目录文档，按本次授权处理格式、结构、命名及相关引用。涉及APK的构建、部署和设备实验统一使用Debug；仅用户当轮明确要求才进入Android Release专项，不自动交接Release换装命令。"

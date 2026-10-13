@@ -5,6 +5,8 @@ description: 在 SpatialStudio Debug 真机上定位当前 Linux 空间窗口、
 
 # Spatial Device Debug
 
+当前开发阶段，涉及APK的构建、安装、实验、诊断和回归统一使用Debug；本地testing目录、开发CA及调试入口只用于Debug。除用户当轮明确要求Android Release专项外，不构建、安装、运行Release smoke或在交付中附带Release换装命令。目录releaseId、软件包发布和Guest优化构建不等于Android Release。
+
 ## 使用边界
 
 - 只操作项目包 `com.zkwz.spatialstudio` 的 Debug 构建，命令从仓库根目录运行。
@@ -14,6 +16,8 @@ description: 在 SpatialStudio Debug 真机上定位当前 Linux 空间窗口、
 - 不安装 Release、不关闭用户窗口、不清应用数据。安装或换装 Debug 仍遵守根 `AGENTS.md` 的真机规则。
 
 ## 标准流程
+
+进入设备流程前先读[真机验证次数与窗口预算](../../../scripts/AGENTS.md#真机验证次数与窗口预算)，说明本次检查、开窗节奏和停止线。优先复用目标现有窗口；没有有效目标且本轮需要验证启动时，按预算从正常产品入口创建必要窗口。独立用例逐项判断，不短时间批量开窗；减少次数不免除主要调整后的动态复验。截图、日志收集本身不要求新建探针窗口；失败先分析已有证据，只补受影响采样，不连续重跑完整矩阵。
 
 1. 运行预检并取得当前窗口快照：
 
@@ -34,8 +38,7 @@ description: 在 SpatialStudio Debug 真机上定位当前 Linux 空间窗口、
    只有验证目标窗口内控件交互、且 PICO 空间射线无法由 ADB 稳定命中时，才按刚取得的精确 `windowId` 注入一次 Debug 点击。坐标是截图对应的 Surface 像素，不含 PICO 透明外框；注入前必须先检查截图，禁止用它试探未知位置：
 
    ```bash
-   python3 .agents/skills/spatial-device-debug/scripts/device_debug.py click \
-     --window-id win-00000000-0000-0000-0000-000000000000 --x 320 --y 180
+   python3 .agents/skills/spatial-device-debug/scripts/device_debug.py click --window-id win-00000000-0000-0000-0000-000000000000 --x 320 --y 180
    ```
 
 4. 需要上下文时收集一次有界证据包：
@@ -45,6 +48,8 @@ description: 在 SpatialStudio Debug 真机上定位当前 Linux 空间窗口、
    ```
 
 5. 汇报时分开写：画面直接可见事实、日志/状态证据、推断、仍需头显目视确认的内容。
+
+确认目标应用故障后，在下一次修改、重试或本轮结束前按[问题模板](../../../docs/progress/todo-format.md#应用问题记录)更新进展；按[故障处理流程](../spatial-app-deployment/references/application-troubleshooting.md)依据真机能力与具体机制判断是否兼容，不从黑帧、标题或启动失败直接推导应用专属修复。已明确缺少宿主能力时记录受限并停止该范围的采样；实施修改后仍须动态复验，通过才标“已解决”。纯截图不扩大为应用安装或完整回归。
 
 截图和精确点击的控制入口、并发保护、输出结构和故障分流见 [references/window-capture.md](references/window-capture.md)。只有执行或排查这些操作时才读取该文件。
 

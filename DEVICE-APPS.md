@@ -8,6 +8,7 @@
 - 按 [README](README.md#构建与验证) 构建、安装 Debug，并完成 rootfs 安装。
 - 使用显式 `-s` 的 ADB 命令前，在本机配置中填写 `device.serial`；这些启动入口不适用于 Release。
 - foot 和宿主播放器由 APK 提供；其它应用必须先实际安装。本文命令不表示应用的全部功能已经验收，版本与审核状态见客户端版本清单和 [Phase 6.3](docs/progress/phases/phase-6.3.md)。
+- Agent执行安装尝试、功能验证或故障处理时使用[应用安装与验证skill](.agents/skills/spatial-app-deployment/SKILL.md)；先汇总证据并确定实机支持范围，按[统一问题格式](docs/progress/todo-format.md#应用问题记录)更新进展。能力范围内的缺陷在实际责任层修复，缺少宿主能力时记录受限；解决记录原位保留供审核，普通打开不触发额外测试。
 
 ## 公共准备
 

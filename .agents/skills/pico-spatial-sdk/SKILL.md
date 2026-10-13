@@ -5,6 +5,8 @@ description: 针对 SpatialStudio 中依赖 PICO OS 6 或 PICO Spatial SDK 的�
 
 # PICO OS 6 / Spatial SDK 官方资料学习
 
+当前开发阶段，涉及APK的构建、安装、实验、诊断和回归统一使用Debug；本地testing目录、开发CA及调试入口只用于Debug。除用户当轮明确要求Android Release专项外，不构建、安装、运行Release smoke或在交付中附带Release换装命令。目录releaseId、软件包发布和Guest优化构建不等于Android Release。
+
 以当前官方资料约束 PICO 相关决策，不把仓库摘要、旧 API 页面、模拟器现象或成功编译误当成目标设备事实。
 
 ## 适用边界

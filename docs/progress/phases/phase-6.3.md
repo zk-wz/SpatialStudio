@@ -1,9 +1,9 @@
 # Phase 6.3：逐款应用审核与分发
 
-> 更新：2026-10-07；TODO 格式版本：1
+> 更新：2026-10-08；TODO 格式版本：1；应用问题记录格式：1
 > 阶段状态：进行中
 
-十一个下载应用入口（含Firefox 157.0-1、QQ 5:3.2.34_53644-1）与内置foot终端已由管理员确认通过验证；状态绑定具体版本。应用使用本地HTTPS直链供给，其余应用按本清单逐款接入。
+旧配置的十一个下载入口及内置foot已有管理员确认；兼容复核后客户端1.0.7的保护恢复配置重新标unverified并开放受影响任务，旧确认不转授新启动契约。状态绑定具体版本与有效配置。应用使用本地HTTPS直链供给，其余应用按本清单逐款接入。
 
 ## 目标与边界
 
@@ -28,6 +28,8 @@
 套件 Writer/Calc/Impress 分开验收，但同一共享包只存一份，不能卸载一个入口就破坏其它入口。
 Blender 等新构建的可行性失败要附失败与下一实验，必要时延期或标不兼容，不伪造完成。
 
+应用故障及时写入当前条目的进展及[问题表](../todo-format.md#应用问题记录)，按[分层流程](../../../.agents/skills/spatial-app-deployment/references/application-troubleshooting.md)优先评估PRoot及共享底层修复。已解决问题原位保留摘要和证据供审核；共享验证复用，不用绕过保护完成验收。
+
 ## TODO List
 
 - [x] `P6.3-001` foot 终端：审核、测试与供给
@@ -38,53 +40,87 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 进展：2026-10-06｜foot 1.28.0-2由管理员确认已通过验证；默认内置，随APK供给，不需下载。
   - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)
 
-- [x] `P6.3-002` Mousepad 文本编辑器：审核、测试与供给
-  - 状态：已完成
+- [ ] `P6.3-002` Mousepad 文本编辑器：审核、测试与供给
+  - 状态：进行中
   - 优先级：P0
   - 依赖：SRV-A2-008
-  - 验收：完成本阶段接入、部署与管理员确认；代表性功能：UTF-8/中文打开、编辑、另存、取消关闭、保存重开与卸载。
-  - 进展：2026-10-06｜Mousepad 0.7.0-1由管理员确认已通过验证。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)
+  - 验收：完成供给、部署和当前配置确认；验证中文编辑、保存重开、取消关闭及卸载，保持必要隔离。
+  - 进展：2026-10-08｜公共绕过已撤回，运行前提保留；恢复隔离后的加载、编辑及当前配置确认待完成。
+  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
 
-- [x] `P6.3-003` Thunar 文件管理器：审核、测试与供给
-  - 状态：已完成
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-002-I01` | 待定位 | 2026-10-08 | 问题：图像加载依赖的隔离失败；处理：复用共享解码，超出合同标受限；验证：本入口当前配置未验 | [共享隔离](../../research/application-compatibility-audit.md#其余已测应用与共享配置) |
+
+- [ ] `P6.3-003` Thunar 文件管理器：审核、测试与供给
+  - 状态：进行中
   - 优先级：P1
-  - 依赖：SRV-A2-008
-  - 验收：完成本阶段接入、部署与管理员确认；代表性功能：目录遍历、新建/重命名/复制/删除测试文件、返回导航、文件打开、关闭。
-  - 进展：2026-10-06｜Thunar 4.20.10-1由管理员确认已通过验证。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)
+  - 依赖：SRV-A2-008、P6-017
+  - 验收：完成供给、部署和当前配置确认；验证导航、文件操作、关联打开及关闭，保持必要隔离。
+  - 进展：2026-10-08｜Debug1.0.13共享解析修复后正常出窗，工具栏图标恢复，进入Downloads及后退通过；完整文件操作与审核未完成。
+  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
+
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-003-I01` | 已解决 | 2026-10-08 | 问题：公共图标隔离失败导致启动崩溃；处理：共享隔离解码保留真实保护；验证：最终Debug出窗并打开Downloads目录 | [现场证据](../../research/device-validation-phase6.md#多应用启动失败的现场区分) |
+    | `P6.3-003-I02` | 已解决 | 2026-10-08 | 问题：共享解码未展开符号图标的XML包含；处理：共享解析补包含和样式优先级；验证：真实工具栏出图，点击后退有效 | [运行边界](../../research/device-validation-phase6.md#公共隔离解码与运行边界) |
+    | `P6.3-003-I03` | 待定位 | 2026-10-08 | 问题：运行期间有PNG请求被格式合同拒绝；处理：核对具体格式及调用来源；验证：三次码-15，图标及目录操作正常 | [现场证据](../../research/device-validation-phase6.md#多应用启动失败的现场区分) |
 
 - [x] `P6.3-004` GIMP 图像编辑：审核、测试与供给
   - 状态：已完成
   - 优先级：P1
   - 依赖：SRV-A2-008
-  - 验收：完成本阶段接入、部署与管理员确认；代表性功能：PNG 打开、画笔、XCF 保存重开、导出、Glycin wrapper、dialog 与关闭。
-  - 进展：2026-10-06｜GIMP 3.2.6-2由管理员确认已通过验证。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)
+  - 验收：完成当前供给和管理员确认；正确承接新建图像对话框的显式父子关系，映射后关系变化更新实际呈现，不按应用名称猜测。
+  - 进展：2026-10-09｜管理员确认GIMP3.2.6-2及当前默认窗口策略可用，供给与Debug部署完成，标记verified；结束本应用专项测试。
+  - 证据：[父子关系诊断](../../research/device-validation-phase6.md#gimp-新建图像对话框的迟到父子关系)
+  - 问题记录：
 
-- [x] `P6.3-005` LibreOffice Writer：审核、测试与供给
-  - 状态：已完成
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-004-I06` | 已解决 | 2026-10-09 | 问题：默认策略漏报父关系，先独立后合并；处理：采用上游保持在上方配置，显示前声明父关系；验证：Debug首次直接嵌入、取消后主窗保留通过 | [父子关系诊断](../../research/device-validation-phase6.md#gimp-新建图像对话框的迟到父子关系) |
+    | `P6.3-004-I07` | 已解决 | 2026-10-08 | 问题：重装保留小尺寸，覆盖新默认；处理：只修正个人窗口尺寸，保留其他配置；验证：Debug原窗口及会话副本首启均2150×1266 | [尺寸诊断](../../research/device-validation-phase6.md#gimp重装后的初始窗口尺寸) |
+
+- [ ] `P6.3-005` LibreOffice Writer：审核、测试与供给
+  - 状态：进行中
   - 优先级：P1
   - 依赖：SRV-A2-008
-  - 验收：完成本阶段接入、部署与管理员确认；代表性功能：中文文档编辑、ODT/DOCX 保存重开、导出 PDF、对话框和正常退出。
-  - 进展：2026-10-06｜LibreOffice Writer 26.8.0-2由管理员确认已通过验证。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)
+  - 验收：完成供给、部署和当前配置确认；保持原启动器及隔离，验证中文文档编辑、保存重开、导出和退出。
+  - 进展：2026-10-08｜原启动器仍因权限检查退出；套件启动根因在本条维护，图像隔离及文档功能待完成。
+  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
 
-- [x] `P6.3-006` LibreOffice Calc：审核、测试与供给
-  - 状态：已完成
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-005-I01` | 待定位 | 2026-10-08 | 问题：启动器将权限拒绝误判为未挂载；处理：核对PRoot路径语义，再评估应用检查修复；验证：原启动器版本查询退出失败 | [复核证据](../../research/application-compatibility-audit.md#底层对照与可解决性) |
+    | `P6.3-005-I02` | 待定位 | 2026-10-08 | 问题：图像加载的真实隔离失败；处理：核对宿主隔离条件，复用公共修复；验证：新配置办公功能未验 | [复核证据](../../research/application-compatibility-audit.md#底层对照与可解决性) |
+
+- [ ] `P6.3-006` LibreOffice Calc：审核、测试与供给
+  - 状态：进行中
   - 优先级：P1
   - 依赖：SRV-A2-008
-  - 验收：完成本阶段接入、部署与管理员确认；代表性功能：表格输入/公式、ODS/XLSX 保存重开、Format Cells、另存、resize 与关闭。
-  - 进展：2026-10-06｜LibreOffice Calc 26.8.0-2由管理员确认已通过验证。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)
+  - 验收：完成供给、部署和当前配置确认；复用套件根因处理，验证公式、保存重开、格式弹窗、缩放及退出。
+  - 进展：2026-10-08｜共用套件启动及隔离问题仍开放；复用Writer根因处理后确认本入口表格功能。
+  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
 
-- [x] `P6.3-007` LibreOffice Impress：审核、测试与供给
-  - 状态：已完成
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-006-I01` | 待定位 | 2026-10-08 | 问题：套件启动和图像加载失败；处理：复用Writer问题I01/I02的根因处理；验证：本入口表格工作流未验 | [复核证据](../../research/application-compatibility-audit.md#底层对照与可解决性) |
+
+- [ ] `P6.3-007` LibreOffice Impress：审核、测试与供给
+  - 状态：进行中
   - 优先级：P1
   - 依赖：SRV-A2-008
-  - 验收：完成本阶段接入、部署与管理员确认；代表性功能：PPTX/ODP 打开编辑保存、幻灯播放、菜单/弹窗、恢复与退出。
-  - 进展：2026-10-06｜LibreOffice Impress 26.8.0-2由管理员确认已通过验证。
-  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)
+  - 验收：完成供给、部署和当前配置确认；复用套件根因处理，验证幻灯编辑保存、播放、菜单弹窗及退出。
+  - 进展：2026-10-08｜共用套件启动及隔离问题仍开放；复用Writer根因处理后确认本入口幻灯功能。
+  - 证据：[当前应用验收](../../research/appcenter-direct-links-validation-20261004.md#当前应用验收)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
+
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-007-I01` | 待定位 | 2026-10-08 | 问题：套件启动和图像加载失败；处理：复用Writer问题I01/I02的根因处理；验证：本入口幻灯工作流未验 | [复核证据](../../research/application-compatibility-audit.md#底层对照与可解决性) |
 
 - [x] `P6.3-008` mpv 播放器：审核、测试与供给
   - 状态：已完成
@@ -240,26 +276,37 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 进展：2026-10-03｜当前 ARM 仓库未见 Blender 包，预留 1～2GB 是预算不是测量。构建在其它机器，不承诺 Wayland/GPU 兼容。
   - 证据：—
 
-- [x] `P6.3-023` QQ Linux：审核、验证与供给
-  - 状态：已完成
+- [ ] `P6.3-023` QQ Linux：审核、验证与供给
+  - 状态：进行中
   - 优先级：P1
   - 依赖：SRV-A2-008
-  - 验收：核验腾讯官方ARM64来源与AUR封装，完成签名标准包安装、依赖和文件完整性检查；指定版本及有效配置完成服务与客户端供给，并经管理员确认可用。聊天、文件与音视频按实际验证范围记录。
-  - 进展：2026-10-06｜完成：管理员确认QQ 3.2.34-53644可以启动使用；5:3.2.34_53644-1签名标准包已部署本地HTTPS，clientVersion 1.0.3为verified、profile qq-wayland-v1；真机QQ归社交、全部16入口均有具体分类，覆盖安装保留数据。
-  - 证据：[QQ安装验证](../../research/device-validation-phase6.md#qq-linux-安装验证)
+  - 验收：完成官方程序及依赖核验、供给、部署和当前配置确认；聊天、文件及音视频只按实际证据验收，保持原始保护。
+  - 进展：2026-10-08｜厂商程序及依赖保留，共享保护绕过已撤回；未安装且原始保护基线尚缺，新配置功能待确认。
+  - 证据：[QQ安装验证](../../research/device-validation-phase6.md#qq-linux-安装验证)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
+
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-023-I01` | 待验证 | 2026-10-08 | 问题：恢复原始保护后的可用性未确认；处理：先取得启动基线，再评估公共底层责任；验证：当前未安装，无独立安全基线 | [共享隔离](../../research/application-compatibility-audit.md#其余已测应用与共享配置) |
 
 - [ ] `P6.3-024` Visual Studio Code：安装与应用供给
   - 状态：进行中
   - 优先级：P1
   - 依赖：SRV-A2-008
-  - 验收：固定ARM64来源及签名包，完成服务和客户端供给，实际安装、入口与代表性内容检查；管理员确认指定版本及有效配置后完成审核。
-  - 进展：2026-10-09｜共享字体规则恢复后用户确认终端错位已解决；新底座资产部署及完整应用审核保持开放。
-  - 证据：[应用配方](../../../AppCenterServer/apps/vscode/app.json)；[终端命令入口](../../research/device-validation-phase6.md#vs-code-终端命令入口)；[代表性内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；[Release安装与边界](../../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)
+  - 验收：完成官方程序及依赖核验、供给、部署和当前配置确认；验证命令入口、项目树及终端；按用户接受的配置关闭Electron内部沙箱，保留宿主权限边界。
+  - 进展：2026-10-12｜当前视频未用Host硬解；用户确认停止视频后拖拽仍卡，GPU已禁用，优先定位界面绘制及共享链路。
+  - 证据：[应用配方](../../../AppCenterServer/apps/vscode/app.json)；[终端命令入口](../../research/device-validation-phase6.md#vs-code-终端命令入口)；[代表性内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；[当前配置与验证](../../research/device-validation-phase6.md#vs-code-关闭内部沙箱配置的部署与验证)；[Release安装与边界](../../research/device-validation-phase6.md#vs-code-修复版本的-release-构建与安装)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)；[批量性能适配调研](../../research/electron-performance-adaptation.md)
   - 问题记录：
 
     | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
     |---|---|---|---|---|
+    | `P6.3-024-I01` | 已解决 | 2026-10-08 | 问题：包内缺少终端命令入口；处理：包管理补齐原厂命令入口；验证：修订5入口与程序摘要核验通过 | [验证证据](../../research/device-validation-phase6.md#vs-code-终端命令入口) |
+    | `P6.3-024-I02` | 已解决 | 2026-10-08 | 问题：原沙箱初始化导致启动退出；处理：按用户接受配置关闭内部沙箱；验证：单窗启动、项目与终端实际运行通过 | [配置与验证](../../research/device-validation-phase6.md#vs-code-关闭内部沙箱配置的部署与验证) |
+    | `P6.3-024-I03` | 已解决 | 2026-10-09 | 问题：正常命令输出权限及参数提示；处理：使用真实uname并补三项CLI类型；验证：签名修订7正常输出空，未知参数仍提示 | [CLI验证](../../research/device-validation-phase6.md#vs-code-正常命令的额外提示) |
+    | `P6.3-024-I04` | 待验证 | 2026-10-09 | 问题：本轮图形画面未能采集；处理：保留当前版本并停止重复开窗；验证：两次出窗有记录，重启及串流场景无Surface | [现场范围](../../research/device-validation-phase6.md#vs-code-正常命令的额外提示) |
     | `P6.3-024-I05` | 已解决 | 2026-10-09 | 问题：终端字符错位；处理：恢复共享字体规则并补离线生成；验证：等宽匹配通过，用户确认原故障消失 | [字体诊断](../../research/device-validation-phase6.md#vs-code-集成终端字体诊断) |
+    | `P6.3-024-I06` | 待定位 | 2026-10-12 | 问题：启动慢，视频音画偶发卡顿；处理：共享运行层核对实际媒体库及硬解调用；验证：当前未用Host硬解，卡顿因果未证 | [现场监控](../../research/device-validation-phase6.md#vs-code-视频解码路径现场监控)；[性能调研](../../research/electron-performance-adaptation.md) |
+    | `P6.3-024-I07` | 待定位 | 2026-10-12 | 问题：停止视频后拖动分割线仍卡顿；处理：核对共享显示路径与布局重绘成本；验证：GPU已禁用，拖拽分段耗时未取得 | [现场监控](../../research/device-validation-phase6.md#vs-code-视频解码路径现场监控) |
 
 - [ ] `P6.3-025` Moonlight：安装供给与硬解接入
   - 状态：进行中
@@ -284,9 +331,32 @@ Blender 等新构建的可行性失败要附失败与下一实验，必要时延
   - 状态：进行中
   - 优先级：P1
   - 依赖：SRV-A2-008
-  - 验收：固定ARM64来源及签名包，完成服务和客户端供给，实际安装、入口与代表性内容检查；管理员确认指定版本及有效配置后完成审核。
-  - 进展：2026-10-07｜Remmina 1:1.4.43-3-rdp1补齐FreeRDP 3.32.1与VNC，客户端1.0.6/共享入口包2.0.5-5匹配签名供给；Debug实际加载RDP/VNC及普通窗口像素通过，图形准备阻塞已恢复。头显误连Wi-Fi导致TCP超时，切换正确网络后头显及实际Guest的3389连接与RDP协商通过；Debug现场核验实际Windows画面、同窗native键鼠事件，管理员确认本次头显键鼠可操作Windows；管理员对照确认PICO互联保持连接时阻断RDP键鼠，完全断开后恢复；互联窗口消失不等于断联，当前RDP使用须先断开互联。底层机制、正式审核、性能与Release待验，保持unverified。
-  - 证据：[应用配方](../../../AppCenterServer/apps/remmina/app.json)；[安装与内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；[连接诊断](../../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)
+  - 验收：完成供给、部署和当前配置确认；核对真实远程画面及键鼠，解决互联输入冲突，依赖加载不替代完整功能验收。
+  - 进展：2026-10-08｜依赖和网络问题已解决，已有画面及键鼠确认；互联连接时输入失效，底层机制及正式审核待完成。
+  - 证据：[应用配方](../../../AppCenterServer/apps/remmina/app.json)；[安装与内容](../../research/device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；[连接诊断](../../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)；[兼容根因复核](../../research/application-compatibility-audit.md#底层对照与可解决性)
+  - 问题记录：
+
+    | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
+    |---|---|---|---|---|
+    | `P6.3-026-I01` | 已解决 | 2026-10-08 | 问题：远程桌面插件依赖不全；处理：补齐真实插件依赖，匹配共享图形供给；验证：两类协议插件加载及窗口像素通过 | [验证证据](../../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断) |
+    | `P6.3-026-I02` | 已解决 | 2026-10-08 | 问题：头显连接错误网络导致超时；处理：修正宿主网络连接；验证：端口连接和协议协商通过 | [验证证据](../../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断) |
+    | `P6.3-026-I03` | 待定位 | 2026-10-08 | 问题：PICO互联连接时远程键鼠失效；处理：区分宿主焦点、共享输入与客户端责任；验证：断开互联可操作，底层机制仍未定 | [验证证据](../../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断) |
+
+- [x] `P6.3-027` 已测应用兼容改动与底层机制复核
+  - 状态：已完成
+  - 优先级：P0
+  - 依赖：—
+  - 验收：按GIMP、Chromium、QQ、LibreOffice三入口、VS Code顺序查初始错误与历史/当前代码，再覆盖其它已测入口；区别必要运行前提、真实底层修复与保护降级/假成功，暂时撤回后两类，并以最小证据确认当前宿主约束下能否底层解决。不可解决项明确失效能力及架构条件，不以另一个绕过完成。
+  - 进展：2026-10-07｜已核对五款重点及其余已测入口历史/当前代码，完成暂时回退并部署客户端1.0.7；PRoot namespace/memfd真实语义及ARM64最小对照通过，code5/imv4完整签名事务和文件核验通过。原保护失败及宿主权限边界已记录，不将当前UID不可用能力假装修复；未实现的功能/隔离/GPU及跨应用未缓存合集准备在原应用任务和P6.1-024继续维护。
+  - 证据：[兼容改动复核](../../research/application-compatibility-audit.md)
+
+- [ ] `P6.3-028` SpatialStudio播放器：默认内置与应用中心审核
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-009
+  - 验收：APK默认内置，应用中心影音可直接打开媒体库并选择本地视频；记录实际硬解与GPU输出证据和限制，管理员确认指定版本及有效配置后完成审核。
+  - 进展：2026-10-10｜播放器1.0.0随Debug客户端1.0.17默认内置，正常入口选片与真实视频帧通过；4K60软硬解各3样本，GPU输出更新中位数59.99/8.00fps。管理员确认、完整功能与长稳仍开放，保持unverified。
+  - 证据：[播放器配方](../../../AppCenterServer/apps/spatialstudio-player/app.json)；[4K60对照与部署](../../research/device-validation-phase6.md#spatialstudio播放器4k60软硬解对照与默认内置)
 
 ## 退出条件
 

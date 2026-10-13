@@ -1,6 +1,23 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+当前配置、构建、安装及后续实验统一使用Debug APK和本地testing来源；未获用户当轮明确要求，不进入Android Release专项或交接换装命令。已有用户明确安排且实际执行过的Release事实保持其原验证范围。
+
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
+
+## AVF可行性结论
+
+2026-10-12，PICO Swan、Android16/API36、PICO OS6.2.0，固件增量20260929123621。当前固件提供Gunyah且仅支持受保护VM；在保持现有固件、普通应用运行域和可信启动链的条件下，AVF暂不作为替代PRoot运行自定义Arch Linux的产品路线。重新评估须先取得固件认可的镜像签名或厂商提供的合法自定义客体启动支持。
+
+### AVF受保护虚拟机最小演示
+
+Debug真机已验证：独立应用通过开发管理权限导入受保护Microdroid，执行自行编译、由开发密钥签名的原生任务，完成vsock随机挑战响应并以退出码0结束，无需root或厂商为任务代码单独签名。这证明自有任务代码可在系统提供的客体中运行，不证明自定义内核、完整Linux、GPU或硬解可用。
+
+### AVF运行Arch Linux ARM内核
+
+官方linux-aarch64 7.2.9-1包的PGP签名及自有AVB封装本地核验通过，但真机pvmfw拒绝该AVB公钥，返回`Public key used to sign data rejected`并复位。阻断发生在Linux获得控制权之前，Arch内核本身的兼容性未验证；有效签名不等于启动固件信任该签名者。已达到当前范围的停止线，临时探针、镜像、密钥、APK及实例均已清理。
+
+接口与引导合同依据：[Android16 AVF API](https://android.googlesource.com/platform/packages/modules/Virtualization/+/refs/heads/android16-release/libs/framework-virtualization/README.md)、[pVM镜像签名](https://android.googlesource.com/platform/packages/modules/Virtualization/+/refs/heads/android16-release/guest/pvmfw/README.md)。上述Debug证据不替代Android Release验收，也不证明AVF在其它固件或受支持签名条件下普遍不可行。
+
 ## 应用数据清除与重置
 
 2026-10-09，PICO Swan、Android16/API36、PICO OS6.2.0、rootfs20260815；最终同签名Debug客户端1.0.15覆盖安装，未清除Android应用数据、rootfs或Linux home。应用构建/部署skill及默认prompt已同步数据归属核实、确认与测试规则；14入口/12款软件逐款审计，8款固定版本策略覆盖10入口，Thunar、Mousepad、Remmina、QQ未启用，具体目录与理由见[应用数据记录](../../AppCenterServer/docs/application-data.md)。
@@ -69,6 +86,26 @@ GIMP证据为tmp/spatial-device-debug/20261008-180701-153343-capture/的工具�
 Android Release未在该范围验证，当前实验使用Debug。
 
 
+
+## Release换签清数据与应用中心空列表
+
+2026-10-08，用户执行本会话交接的Release构建、带`--allow-data-reset`的安装及静态smoke；安装输出明确报告签名冲突卸载重装。Android删除同包私有数据，包含rootfs、Linux home、已装Linux应用、私有下载缓存及管理页设置。该选项确实允许此行为；默认交接附带该选项且正式来源尚未就绪，是本次交接缺陷，不是GIMP、PRoot或Gradle弃用警告导致的环境损坏。
+
+用户报告已重装Linux基础环境，但应用中心没有任何应用。本轮首次ADB只读检查确认安装为非DEBUGGABLE的Release；已存在目录和文件服务的USB reverse。随后检查期间设备被换装为Debug；最新APK摘要与已验证Debug产物一致，本轮未执行该换装。构建出的Release APK不含assets/appcenter/，Debug APK包含config.json及两个公开信任文件；app/build.gradle.kts仅为debug变体生成这些资产，SpatialApplication仅在BuildConfig.DEBUG为真时创建ProjectRepository。因此Release的下载目录为空，APK注册表本身不授予安装资格；重装rootfs/overlay只恢复基础环境，不能恢复已删除的应用。当前Debug日志确认rootfs20260815及guest-base达到READY。用户报告下载列表仍为空，本轮实际状态为catalogAvailable=false、discoverCount=0，USB reverse为空，本地目录和文件服务健康；用户明确USB一直连接。按本机配置运行AppCenterServer/scripts/device.py恢复两个USB转发后，调用同一StoreController刷新，catalogAvailable=true、catalogError=null、clientVersion=1.0.13及全部14个下载项恢复。再执行一次Mousepad正常安装流程，真实HTTPS文件服务发送约508MB合集、签名事务Completed、appInstalled=true、reindexFailed=false；实际包版本、封闭来源、卡片图标和14项分类检查通过。目录及下载安装现已恢复，此前home、全部旧应用及应用自身功能恢复仍未证明。
+
+用户smoke报告位于tmp/smoke-device-20261008-203742/report.md，只有APK/targetSdk/ABI及Release静态断言；其中数据重置False只指smoke再次覆盖安装同签名APK的这一步，不否定此前install已清除数据。脚本现明确报告此范围与重置所属步骤，安装入口也在执行前说明换签删除范围；交接默认安装命令不再附带清数据授权。
+
+已有tmp/vscode-release/linux-home-and-settings.tar.gz及backup-check.json，记录为此前10月7日换签准备的home/设置备份，不包含最新完整rootfs或后续修改。它不能承诺恢复本次清除前的数据；只能在明确目标环境和恢复路径后按备份实际内容恢复。未发现本次换签前的完整环境备份；已删除且未备份的内容目前无恢复证据。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：不同签名不能保留私有数据覆盖 | 安装报告签名冲突，明确执行卸载重装 |
+| PRoot | 不改：不是运行时语义错误 | Linux环境位于被Android卸载删除的私有目录 |
+| Linux公共环境 | 恢复：基础环境与应用、home分别处理 | rootfs/overlay不包含此前下载安装的应用 |
+| 共享平台 | 修复：恢复USB连接及目录，落实安全交接 | Debug转发丢失；Release来源尚未实现 |
+| 应用自身 | 不改：不逐款增加安装或启动绕过 | 下载列表为空发生在共享来源创建之前 |
+
+恢复原Debug本地应用中心需要Debug环境及匹配签名目录，签名再次切换仍会删除当前Release私有数据，不能作为无损恢复命令执行。保留当前Release则需接入固定签名来源和有效HTTPS信任，再同正式签名覆盖升级并验证目录、下载与安装；当前正式来源未实现，不通过移除Debug限制或继承开发CA绕过。最新设备为Debug，基础环境、14项下载目录和一次真实应用安装恢复已有直接证据；当前本地服务通过USB reverse访问，ADB服务重启或USB重连会清除临时映射，不能由线缆仍插着推断映射存在。出现该条件时重新运行AppCenterServer/scripts/device.py并刷新目录；不以重复换签或重装rootfs处理网络连接。原失败与恢复状态在tmp/appcenter-restore/before.json及refreshed.json，签名安装和图标/列表复验在tmp/appcenter-device-20261008-210530/。此次恢复无APK换装或数据清除，保留已装应用；完整用户数据恢复与正式供给仍开放。
 
 ## Debug应用中心固定发布路由恢复
 
@@ -141,6 +178,73 @@ python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
 通过正常应用中心入口启动、按实际截图点击文件→新建，唯一新建对话框03:27:03.701747 UTC声明准确父WindowId，03:27:03.747首次映射，父声明提前约45毫秒；全程没有该子WindowId的container_opened，未经过独立显示或迟到迁移。主Surface的2150×1266实际截图已查看，表单直接显示在主窗中，实时Surface列表只有GIMP主窗及其它会话窗口。一次点击取消后03:27:59.503 Guest正常销毁子窗，主Surface继续有效并恢复编辑界面，实际截图已查看；随后正常关闭本轮自有GIMP，未关闭其它会话的Chromium窗口。本轮一次最小复现、一次有效新建复验；复验启动曾被同摘要APK再次覆盖安装中断，只恢复启动补齐操作，没有重复新建或全套矩阵。
 
 最终证据为tmp/gimp-parent-regression/final-result.json、build-result.json、installed-apk.json、default-adoption.json、final-dialog.png、final-cancel.png及20261009-122813-134019-collect。原故障在上述固定版本及默认配置下通过，I06标已解决，不补记整个应用审核或无关Gate通过。用户以后显式改回其它窗口策略时其个人配置仍优先；共享迟到关系支持保持。PixelCopy只证明实际Android Surface，不能证明PICO最终光学合成。
+
+## 多应用启动失败的现场区分
+
+2026-10-08，最终Debug1.0.13、Glycin2.1.5-8、rootfs20260815，目标PICO Swan/API36。此前Thunar两次450/555ms后退出134、Firefox1.23秒后崩溃，首个致命链均为GTK主题图标经原bubblewrap提前退出并断言。当前共享签名库8正常安装且Parent/代理实际摘要匹配，独立正常入口串行验证：Thunar出窗并通过菜单打开Downloads，实际800×646 Surface目录变化正确，未重现旧致命链；本轮共享包含修复后的再次正常入口验证，工具栏图标恢复且后退有效；此运行段另有三次PNG kind=1、code=-15拒绝，未关联具体资源，不能据此猜测ICC或位深；缩略图D-Bus服务未安装的警告仍在，实际缩略图功能未验。未完成全部文件操作，不标完整应用可用。
+
+Firefox157.0-2正常入口创建1600×1215浏览器Surface，工具栏实际可见，原图标断言未重现；新标签内容为空且子进程反复signal31退出，PRoot报告调用99、data=0、SIGSYS-blocked=0，VideoBridge IPC异常关闭。调用99为arm64 set_robust_list；拒绝具体来源尚需区分浏览器自身与继承过滤器，不能仅凭该信号宣称缺少内核功能，不放宽过滤或假成功。该路径独立于图像加载和封印适配，网页/媒体未通过。达到失败证据阈值后关闭本次自有窗口，未继续点击播放或反复启动。
+
+VS Code修订5既有真实启动在setuid_sandbox_host.cc:166致命退出，约704ms、signal5；当前普通宿主UID、PRoot虚拟root和缺少user namespace不能满足真实SUID/root隔离。保留该保护配置的受限状态，解除条件为真实宿主隔离后端或用户明确接受限定降级，不自动改架构或追加关闭沙箱参数。图像修复不覆盖此问题。其余已测GTK消费者复用共享库与合同，但未逐款执行正常入口，不能把共享原语或上述应用结果推广为全部可用。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：原namespace/SUID隔离标受限 | 缺user/PID namespace，虚拟root无宿主权限 |
+| PRoot | 待查：Firefox调用99的真实拒绝来源 | 子进程signal31，未伪造成功或吞掉信号 |
+| Linux公共环境 | 修复：共享签名库8供给及代理退出 | 真实摘要匹配，三种安装图标及生命周期通过 |
+| 共享平台 | 修复：有界复用和内嵌XML解析及CSS优先级 | 既有26项、新增11项及两款真实图标通过 |
+| 应用自身 | 不改：不按应用关闭检查或切换主题 | Thunar/Firefox已越过旧图标断言，限制仍可见 |
+
+本次证据位于tmp/glycin-device/及tmp/spatial-device-debug/：GIMP新建画布和笔点Surface、原图/包含包装像素对照、最终Thunar目录切换Surface、Firefox空内容Surface与调用99日志。独立应用入口串行验证，完整窗口/GPU矩阵未重跑；本轮GIMP及Thunar完成符号图标复验。自有测试窗口及临时Guest库/配置、Parent故障配置与FIFO转发已清理，标准本地服务USB reverse保留；其它应用审核及APK Release分别维护。
+
+## 已测应用兼容改动复核与暂时回退
+
+2026-10-07～08，PICO Swan、Android16/API36、PICO OS6.2.0、固件20260929123621、rootfs20260815；Debug客户端1.0.7，供给compatibility-audit-20261007，共享入口包2.0.5-6。按用户要求复核GIMP、Chromium、QQ、LibreOffice、VS Code及其它已测入口的初始错误、历史改动和当前实现；[完整复核](application-compatibility-audit.md)保存逐款判断及上游链接。
+
+|范围|当前证据|
+|---|---|
+|撤回部署|真实bwrap恢复，SHA-256为3016d82c88481eeb15c1145ea82a591b11890faa6e957635b75bc148a1701e45，与当前包mtree匹配；compat/local direct-exec shim删除。浏览器默认关闭沙箱/忽略黑名单与Firefox content/sealing禁用撤回，LibreOffice恢复原始启动器，mkinitcpio exit0替代删除|
+|实际程序|PackageService完整签名事务Completed、reindexFailed=false；code1.140.0-5、imv5.0.1-4及共享入口包2.0.5-6实际安装。code CLI不存在no-sandbox/disable-gpu-sandbox/ignore-gpu-blocklist，保留Wayland配置。CLI SHA-256为9c554a9e5c8c81095d7cffec04a5ff4fbd7b0b2b1577f457d8a3e28eb0abee3b，imv-wayland为2afbe18f1c28864a677f1ee7c764e14925677e774144b34b24093a2b1867c1f2，均匹配已验签包payload；源代码锁不应用imv倍率补丁|
+|真实namespace|旧setns(-1)及unshare mount/net曾返回0，但对象不变且仍能访问原网络。0006撤回后setns无效FD为EBADF，unshare user为EINVAL，mount/PID/network为EPERM；ARM64五项namespace回归和七项SIGSYS回归通过，核对父进程完成标记|
+|真实memfd|0007撤回Qt/PHP/apk名称特判；ARM64四种名称均创建与封印成功，封印后pwrite被EPERM拒绝；普通及Qt名称共享RX mmap成功。内核能力存在，不能笼统写PRoot不支持封印；Firefox只读重开/父子判据问题见独立根因节|
+|LibreOffice原启动器|--version因/proc/version stat EACCES退出1。保留实际失败，不替换helper、不fake root权限或关闭保护|
+|共享供给校验|旧客户端仅检查一个合集，拒绝完整升级计划中的另一应用；只读原计划精确为code5、imv4和入口包6。修正后只重验同一签名目录下精确版本的已缓存合集，核对重叠成员/摘要，原PackageService完整事务通过；缺缓存/未知包/目录漂移仍拒绝，未实现未缓存跨应用合集自动准备，任务P6.1-024开放|
+|主机及构建|原生/PRoot加速/普通ptrace三路径的SIGSYS、namespace及memfd检查通过；包缓存校验包含缺缓存、损坏、版本错误、取消和目录漂移的Debug/Release单测通过。runtime迁移、目录/启动参数、窗口分数滚轮、app及模块边界检查通过；此处Release单测不代表Release真机安装|
+|数据与预算|三次成功Debug覆盖各对应不同源码改动（保护回退、memfd语义、共享供给校验），均同签名且未卸载或清数据。一次构建未沿用项目Debug签名导致安装被拒绝，修正环境后覆盖，不用卸载处理。完整窗口矩阵0次，图片测试应用0次；新增memfd后不重跑已通过的namespace/SIGSYS，最后只核验包文件|
+
+最终Debug APK SHA-256为b33bea34342122685628e910e2120f1f06fcfe1cdbee65edfdc33c505c18944a；PRoot0005/0006/0007原始构建SHA-256为338dc106def699cca0563357bdd81f914045fbfccbf7e899f984aaef4e8e1fee，BuildID为ed461a5462b78de74d04a7a151d8f54e741ede14。项目pacman配置实读不含DisableSandbox且签名Required。rootfs/home/现有应用数据保留，临时Guest探针及结果文件精确清理；脱敏结果在忽略的tmp/application-compatibility-audit/，不保存用户文件正文或凭据。
+
+未证明：恢复保护后的各款实际功能、QQ未安装情况下厂商其余代码、完整namespace与安全隔离、Chromium实际GPU、Firefox剩余SIGSYS/图形及封印后端保护等价、实体滚轮完整单位与v120微小输入、Moonlight闪白/硬解、Remmina互联阻断机制、长稳、头显与Release。受影响启动profile重新标unverified；旧配置人工确认不授予新配置通过。当前普通应用UID未获得namespace能力，PRoot路径/fake UID不能授予真实内核权限，0006仅如实反馈；确切内核配置或拒绝规则仍不能仅凭errno断定。
+
+Android Release未在该范围验证，当前实验使用Debug。
+
+
+
+## 应用使用说明清空
+
+2026-10-07，PICO Swan、Android 16/API 36、PICO OS 6.2.0；Debug客户端1.0.6，VS Code 1.140.0-4、imv 5.0.1-3。按用户要求清空这两个配方的usageInstructions，并删除imv英文说明；默认说明留空，仅在用户明确指定该应用的说明内容时准备文案及翻译。已有详情逻辑只在说明非空时显示章节，未改安装包版本、启动规则或应用审核状态。
+
+|检查|本次证据|
+|---|---|
+|主机|Debug构建、23项配方测试、78项目录测试、模块边界与skill/TODO校验通过；所有客户端版本生成的VS Code/imv说明为空|
+|APK|clientVersion=1.0.6，两个入口usageInstructions均为空，翻译资源无残留说明；沿用项目内Debug密钥，签名与16K对齐通过，重新签名前后所有非签名成员hash一致|
+|安装与数据|同签名覆盖安装成功，没有卸载或数据重置；rootfs/overlay 20260815为READY，AppStream元数据存在，未执行pacman -Syu|
+|实际目录|一次app_center_refresh回执catalogAvailable=true；已安装和发现列表中的com.microsoft.VSCode.desktop与imv.desktop均为usageInstructions=""，版本分别为1.140.0-4和5.0.1-3|
+|基础smoke|16.2秒通过，断言targetSdk 36、arm64-only、Debug probe及离线环境；完整GPU/窗口矩阵0次，Linux测试窗口0个|
+
+安装APK的SHA-256为1068e996c942b2f1f9aeb1962fa76f827c96834da991467678e7e3fd621b2fb5。构建、APK核验及脱敏目录字段保存在忽略的tmp/usage-instructions-install/；设备上的本次Provider结果文件已删除。Debug复现从仓库根目录执行：
+
+```bash
+source scripts/lib/linux-common.sh
+source tools/activate-host.sh
+configure_java_proxy
+(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.6.json assembleDebug :app-catalog:test checkModuleBoundaries --console=plain)
+bash scripts/smoke-device-linux.sh --configuration Debug --loop-count 1
+```
+
+本次未运行Release，也未佩戴头显检查中英文详情；用户仍需确认两款应用详情不再显示使用说明标题和正文。
+
+
 
 ## Chromium 网页视频全屏立即退出
 
@@ -381,8 +485,7 @@ python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
 参数依据为[foot官方配置](https://codeberg.org/dnkl/foot/raw/branch/master/doc/foot.ini.5.scd)，
 2026-10-05经Linux HTTPS核对；像素请求受output scaling和字符网格约束。
 未证明：头显物理大小/舒适度、所有用户字体/缩放组合、实际手动resize体验及当前Release。
-Release由用户按本文末尾正式keystore命令构建/换签安装，在程序中打开预装终端目视复核；
-静态Release smoke不会验证实际窗口尺寸、文字清晰度或授权/文件操作。
+当前实验使用Debug；实际窗口尺寸、文字清晰度及授权/文件操作仍需对应动态和头显证据。
 
 ## 窗口与输入
 
@@ -604,21 +707,13 @@ bash scripts/install-linux.sh --configuration Debug
 bash scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1
 ```
 
-此尺寸策略未构建、安装或运行Release；用户配置正式keystore后执行：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source scripts/lib/linux-common.sh
-source tools/activate-host.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
-bash scripts/install-linux.sh --configuration Release --allow-data-reset
-bash scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 Debug↔Release换签会卸载重装并清除app数据/rootfs/home，须重新准备离线环境和应用。
 Release smoke只核对targetSdk/ABI、无probe receiver、非DEBUGGABLE等静态项；不覆盖
-头显三档尺寸舒适度、GIMP侧栏/画布布局、实体拖动/远近清晰度或输入。GIMP新策略的
-画布实际布局仍需重开应用后目视；滚轮行为本轮没有修改。
+头显三档尺寸舒适度、实体拖动/远近清晰度或输入；这些属于平台尺寸策略的独立验收。
 
 主窗口预算的foot证据来自前序Debug
 `82d53f7abe45379a0a82b4f03106985c70d034efff9696fd040cd8958eb91d5b`的200%倍率，
@@ -724,8 +819,7 @@ scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 
 再保存全部工作并点“已全部保存，重启”，检查全部旧窗口退出、应用中心重开和设置保留。
 随后重新开Thunar、Writer、Chromium和终端：检查侧栏/图标/菜单
 同步变化、首次窗口不超过参考范围（client固定/最小尺寸除外），再手动扩大并检查点击。
-Release正式签名构建/安装/smoke命令、换签清数据及静态断言范围见
-[复验与Release](#复验与-release)；脚本不覆盖头显大小、清晰度、物理点击/拖动和IME观感。
+当前实验使用Debug；脚本不覆盖头显大小、清晰度、物理点击/拖动和IME观感。
 
 资料核对（2026-10-05）：[GTK3.24.52 Wayland窗口](https://github.com/GNOME/gtk/blob/3.24.52/gdk/wayland/gdkwindow-wayland.c)
 确认整数buffer scale与逻辑坐标分离；Chromium来源及机制见
@@ -775,8 +869,7 @@ Android进程UNKNOWN/status0、importance400，无ANR trace，完整矩阵保持
 
 当前设备clipboard查询没有取得原文件URI，不能把上述固定ClipData测试或PixelCopy
 冒称用户原文件复制后的实体输入回归；需要用户再次复制同一文件并在多应用窗口点击操作。
-Release未构建、安装或运行，正式签名命令与换签清数据/静态断言范围见
-[复验与Release](#复验与-release)。脚本不覆盖头显鼠标点击、跨窗焦点及系统剪贴板交互。
+Release未构建、安装或运行，当前实验使用Debug；脚本不覆盖头显鼠标点击、跨窗焦点及系统剪贴板交互。
 诊断证据保存在项目`tmp/anr-investigation/`及`tmp/spatial-device-debug/`，不提交原始系统
 ANR/日志/图像。Debug provider受现有DUMP和shell UID约束，Release无此入口。
 
@@ -860,9 +953,7 @@ scripts/launch-guest-app-linux.sh mousepad
 证据位于项目忽略目录 `tmp/ime-analysis/` 与本轮 `tmp/spatial-device-debug/`，只导出
 连接检查名称/布尔值、几何/焦点/长度；IME/键盘正文不入日志。输入检查 JSON、截图的
 设备副本已清理，测试编辑窗口留给用户；结束后正常关闭并选择不保存测试文字。
-Release 未构建/安装/测试，由用户按本文末尾正式 keystore 命令执行；换签会清 app 数据、
-rootfs/home，需重装离线环境。Release smoke 只检查无 probe、非 DEBUGGABLE 等静态项，
-不覆盖中文候选、键鼠、切窗、窗口缩放及头显目视。
+Release未构建、安装或测试，当前实验使用Debug；中文候选、键鼠、切窗、窗口缩放和头显目视需要独立动态证据。
 
 资料访问2026-10-05：[Android 候选 UI](https://developer.android.com/reference/android/inputmethodservice/InputMethodService)、
 [BaseInputConnection Android16](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/core/java/android/view/inputmethod/BaseInputConnection.java)、
@@ -899,16 +990,9 @@ scripts/adb-linux.sh -s "$(python3 scripts/lib/project_config.py get device.seri
 scripts/adb-linux.sh -s "$(python3 scripts/lib/project_config.py get device.serial)" shell run-as com.zkwz.spatialstudio rm -f "cache/device-debug/$keyboard_request_id.json"
 ```
 
-Release由用户使用正式keystore执行以下命令；客户端选择须与已发布应用中心来源匹配。换签安装需先备份，--allow-data-reset允许卸载并清除app数据、rootfs/home及设置，之后需重新准备Linux环境。Release smoke仅断言targetSdk36、arm64、无Debug probe组件及非DEBUGGABLE，不断言键盘图标或候选UI；用户仍须佩戴头显完成上述观察。
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source tools/activate-host.sh
-source scripts/lib/linux-common.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease checkModuleBoundaries --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 ## 媒体自然尺寸的桌面对照环境
 
@@ -1011,8 +1095,7 @@ provider、其它用户/工作资料、权限变化时已打开FD/正在写入�
 硬链接、当前Release。普通文件管理器若具有额外系统特权，其权限不会自动授予本APK。
 所有guest共享真实APK UID；本机映射不是应用间沙箱，也不能替代Android系统隔离。
 
-Release由用户按下方命令构建/换签安装/smoke，再在设置授权，在内置终端进入
-`/mnt/shared`及`/mnt/android`，以可丢弃文件验证读写、复制、移动、重命名、删除。
+当前Debug复验在设置授权后，于内置终端进入/mnt/shared及/mnt/android，以可丢弃文件验证读写、复制、移动、重命名和删除。
 Thunar可用性按管理员确认维护；当前本地来源仅在Debug提供，Android Release来源与交互分别待验。
 检查拒绝授权、授权返回、重启以及同签名更新后的状态；Release静态smoke不执行此文件Gate。
 
@@ -1097,7 +1180,7 @@ native→Host started upcall；Host未接受启动，随后validated=false正常
 
 Thunar→mpv、其它工具包、异步启动、实际窗口销毁/重建期间拖放、客户端图标最终空间反馈、
 手柄/手势和Release仍未证明；上述系统前置与单测不能替代产品数据传输验收。
-Release复验命令见下节，用户仍需同一鼠标实测及头显图标/命中确认。
+当前实验使用Debug，用户仍需同一鼠标实测及头显图标/命中确认。
 
 官方依据：[PICO拖放](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_拖放-ui-组件.md)
 与[Android View拖放](https://developer.android.com/develop/ui/views/touch-and-input/drag-drop/view)。
@@ -1116,16 +1199,9 @@ scripts/install-linux.sh --configuration Debug
 scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1
 ```
 
-Release 未对当前 APK 验收，由用户准备正式 `SpatialStudio/keystore/keystore.properties` 后执行：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source tools/activate-host.sh
-source scripts/lib/linux-common.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleRelease --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 换签卸载重装会清除应用数据、rootfs 与 Linux home，需要重新安装离线环境。
 Release smoke 主要断言 ABI/SDK、无 Debug probe、非 DEBUGGABLE；不覆盖头显画面、
@@ -1248,8 +1324,7 @@ scripts/launch-guest-app-linux.sh /usr/bin/imv <guest可读测试图片>
 
 应用源/编译/sysroot/包在 `AppCenterServer/apps/imv/workspace/5.0.1/`，APK在标准Debug输出，
 局域网配置与证书私钥只在项目忽略目录；目录/文件服务和已安装应用保留供使用。
-Release未构建/安装：正式keystore构建、换签清数据、静态smoke命令及不覆盖的头显项目见
-[Release用户验证](appcenter-direct-links-validation-20261004.md#release-用户验证)。
+Release未构建或安装，当前实验使用Debug。
 
 ## SpatialStudio管理页面
 
@@ -1296,8 +1371,7 @@ Release未构建/安装：正式keystore构建、换签清数据、静态smoke�
 当前官方WindowContainer打开/恢复文档及SDK6.0.0接口未提供与系统Dock等价的Shared Space
 重新定位调用；资料访问2026-10-06，当前更新说明为6.1.9，此结论不代表未来SDK或设备接口不可支持。
 未证明：头显页面/按钮布局与底部提示时序、媒体窗口显示专项及Release。
-完整GPU/窗口矩阵未在本轮重跑，popup限制归P6-011。Release未构建/安装，命令及换签数据
-影响见本文[复验与Release](#复验与-release)；静态smoke不证明头显空间位置或页面点击体验。
+完整GPU/窗口矩阵未在本轮重跑，popup限制归P6-011。Release未构建或安装，当前实验使用Debug；静态smoke不证明头显空间位置或页面点击体验。
 
 窗口管理与下载更新统一标题24sp、占位正文16sp；
 下载更新显示“待解锁”。设置左右两栏，左侧按常规/文件/关于显示分组与功能项，
@@ -1312,7 +1386,7 @@ Debug客户端1.0.0，发布目录`note-firefox-20261006`，入口规则包2.0.2
 这些证据不证明头显页面布局、物理按钮可达、底部自动隐藏视觉时序或实际保存流程；
 头显逐页操作和Release仍交用户验收。
 
-复现：按[构建/安装及Release命令](appcenter-direct-links-validation-20261004.md#复现与清理)生成
+复现：按[Debug构建与安装](appcenter-direct-links-validation-20261004.md#复现与清理)生成
 Debug并安装；运行`python3 scripts/appcenter_device_gate.py --app imv --mode cycle`核对直接卸载
 与缓存重装。打开SpatialStudio检查顶部和详情，卸载后核对停留原页/安装按钮、底部提示不挤布局
 及完成后自动隐藏；设置和窗口关闭用实体输入验收。编辑app.json的display后重编客户端可修改文案。
@@ -1440,8 +1514,7 @@ QQ实际GPU加速、共享窗口/输入完整矩阵、音视频、性能及长�
 这些范围在对应平台任务中维护，不改变当前版本的应用可用性确认。
 
 包状态复核可在高级终端执行`pacman -Q linuxqq`与`pacman -Qk linuxqq`。
-Android Release未安装或运行；正式签名、操作命令、换签数据影响与头显目视项见
-[Release用户验证](appcenter-direct-links-validation-20261004.md#release-用户验证)。
+Android Release未安装或运行，当前实验使用Debug。
 
 ## 测试集上传验证
 
@@ -1773,16 +1846,9 @@ python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client
 终端手测为`command -v code`、`code --version`、`code --help`、在目标目录执行`code .`。
 
 管理员对修订4的应用验收尚未确认，保持unverified；扩展、远程开发、完整GPU/性能、
-头显目视及Release中的应用功能未证明。Release安装与静态smoke见[Release构建与安装](#vs-code-修复版本的-release-构建与安装)。Release复现命令：
+头显目视及Release中的应用功能未证明。Release安装与静态smoke见[Release构建与安装](#vs-code-修复版本的-release-构建与安装)。
 
-```bash
-source tools/activate-host.sh
-source scripts/lib/linux-common.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 Debug与Release签名冲突需卸载重装，会清除app数据、rootfs及Linux home，须先备份并重新安装环境。
 Release smoke只检查ABI/SDK、无Debug探针和非DEBUGGABLE等静态项；不会验证VS Code下载、
@@ -1820,6 +1886,8 @@ Release smoke只检查ABI/SDK、无Debug探针和非DEBUGGABLE等静态项；不
 前述Debug CLI实图证据不能替代这些功能验收，应用继续保持unverified。
 
 复现命令（使用记录的已提交源码版本及本地正式签名配置）：
+
+以下命令仅在用户再次明确要求该历史Release专项时用于复现，当前Debug实验不执行。
 
 ```bash
 source tools/activate-host.sh
@@ -1910,16 +1978,9 @@ scripts/smoke-device-linux.sh --configuration Debug
 python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.4.json --mode audit --app imv
 ```
 
-Release由用户使用正式keystore：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source tools/activate-host.sh
-source scripts/lib/linux-common.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.4.json assembleRelease --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 Debug↔Release签名冲突需要卸载重装，会清除app数据、rootfs和Linux home，须重新准备
 rootfs/overlay及应用。Release smoke仅断言无probe receiver、非DEBUGGABLE等静态项，
@@ -1957,16 +2018,9 @@ scripts/smoke-device-linux.sh --configuration Debug
 python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.5.json --app imv --mode cycle
 ```
 
-Release未安装或测试，GitCode公网URL导入及无USB公网下载尚未证明。Release由用户使用正式keystore：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source tools/activate-host.sh
-source scripts/lib/linux-common.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.5.json assembleRelease --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 换签需卸载重装，会清除app数据、rootfs和Linux home；重新安装离线环境。
 当前测试来源与开发CA仅进入Debug，Release不继承；Release smoke仅做无probe receiver、非DEBUGGABLE等静态断言。
@@ -2003,95 +2057,15 @@ scripts/smoke-device-linux.sh --configuration Debug --quick
 
 头显检查“设置→语言”：在中/英/跟随系统间切换，逐页检查导航、Search、分类、详情、文件设置、状态提示及按钮的单行/换行与点击；重开后确认偏好保留。将系统实际切为英文或繁体后，恢复跟随系统，检查管理页默认值，并重新打开支持该语言的Linux应用/终端。非中文/繁体默认策略与locale选择有主机证据，本轮没有更改设备系统语言；不同GUI工具包及应用翻译包的实际界面、终端派生子进程和头显排版仍待验。未修改已有应用的个人语言配置。
 
-Release未安装/运行，交由用户使用正式keystore：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source scripts/lib/linux-common.sh
-source tools/activate-host.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.4.json assembleRelease --console=plain)
-scripts/install-linux.sh --configuration Release --allow-data-reset
-scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 Debug↔Release换签必须卸载重装，会清除app数据、rootfs和Linux home，需重新准备rootfs/overlay与应用。本轮使用匹配Debug签名覆盖，没有清数据。Release smoke仅断言无probe receiver、非DEBUGGABLE等静态项，不覆盖语言切换、Linux实际语言、空间排版、输入与头显目视。
 
 ### 上游依据
 
 调研停止线是确认管理页能独立读取双语资源、偏好持久与Linux的可用UTF-8语言环境，不扩展为Android/PICO系统语言设置器。按2026-10-07读取的[Android Compose资源文档](https://developer.android.com/develop/ui/compose/resources)使用stringResource及位置参数；该页更新于2026-10-01，工程保持AGP8.13.2/Kotlin2.0.0及现有PICO依赖。[GNU gettext语言环境规则](https://www.gnu.org/software/gettext/manual/html_node/Locale-Environment-Variables)与[LANGUAGE优先列表](https://www.gnu.org/software/gettext/manual/html_node/The-LANGUAGE-variable)说明LANG/分类变量与消息语言列表的分工；locale是否可用由本轮目标rootfs实际编译和glibc加载独立证明。
-
-## GIMP 画布滚轮消费与配置边界
-
-2026-10-07：管理员报告GIMP新建画布后滚轮一格位移过大，其余已手测应用没有同等现象。
-本轮目标为区分平台事件单位、GIMP消费方式及可用配置，停止线为定位倍率来源和配置边界；
-没有修改APK、应用wrapper或个人配置，不扩大应用审核或共享输入Gate的通过范围。
-
-### 已核对事实
-
-目标Debug APK为versionName 1.0/versionCode 1、targetSdk 36、DEBUGGABLE；本轮读取设备ro.build.display.id为6.2.0。
-实际pacman数据库为GIMP 3.2.6-2与GTK3 1:3.24.52-1。
-当前Provider列出一个GIMP有效Surface（1711×1104），欢迎页PixelCopy成功。
-在已检查的截图坐标点击“创建”后，三次同目标抓图返回`pixel_copy_3`，没有取得可量化画布位移的截图；
-不把点击已投递或Surface有效写成画布已创建/出图通过。没有注入滚轮、关闭用户窗口、重装或清数据。
-临时窗口快照、截图、JSONL及按需读取的上游源码只保存在项目`tmp/`，不提交像素、窗口ID或机器标识。
-
-当前Kotlin `androidScrollToWayland()`将传统AXIS_V/HSCROLL乘以48并反向，非零结果不足16时抬到16；
-Rust `CoreState`给wheel同时发送连续axis和由`axis / 48 × 120`反算的v120，finger另走坐标缩放。
-本轮真实JSONL存在source=0x2002、historySize=0的ACTION_SCROLL，AXIS_VSCROLL包括-0.1、
--0.44166666、-0.6333333、0.1与0.825，gesture距离轴均为0。
-这证明传统滚轮通道会收到分数增量，不能由这些事件独立推定物理一格的总输入。
-当前0.1经下限会变成16，反算v120为40，而保留原始0.1应为12；连续量和格数量都存在放大。
-
-### 上游结论与推断
-
-按2026-10-07读取的固定标签核对：
-
-- [GTK 3.24.52 Wayland输入](https://github.com/GNOME/gtk/blob/3.24.52/gdk/wayland/gdkdevice-wayland.c)：连续axis除以10后生成GDK平滑滚动；离散事件为兼容模拟事件。
-- [GIMP 3.2.6画布事件掩码](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/display/gimpcanvas.h)启用平滑滚动；[GTK事件过滤](https://github.com/GNOME/gtk/blob/3.24.52/gdk/gdkwindow.c)在接收者启用平滑滚动时丢弃模拟离散事件。因此默认画布路径不是同时消费两份事件而翻倍。
-- [GIMP画布消费入口](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/display/gimpdisplayshell-tool-events.c)无修饰键且控制器未接管时调用[gimp_scroll_adjustment_values](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/libgimpwidgets/gimpscrolledpreview.c)。Linux/Wayland平滑增量乘以`min(page_size/2, page_size^(2/3))`；native像素增量例外限于Quartz，不适用于本设备。
-
-因此假设单格AXIS_VSCROLL绝对值为1，则平台连续axis为48，GTK增量为4.8；画布可见高度为800逻辑像素时，
-公式位移约为`4.8 × 800^(2/3) = 414`逻辑像素，受边界钳制。该数字是源码估算，未作真机单格实测，
-不等于当前窗口的物理像素位移。小增量下限可额外放大高分辨率滚轮或同通道模拟滚轮的累计距离。
-
-GIMP画布确实自行计算步长，和按行/离散格处理的控件会表现不同；
-但[GTK标准ScrolledWindow](https://github.com/GNOME/gtk/blob/3.24.52/gtk/gtkscrolledwindow.c)也有同类page_size幂函数，
-不能宣称该公式仅GIMP使用，或其他全部应用都按同一种方式消费。
-其他应用手测正常不能排除共享axis连续值与格数换算的兼容问题。
-
-### 配置、运行参数与源码的边界
-
-[GIMP显示配置](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/config/gimpdisplayconfig.c)、
-[命令行选项](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/main.c)及当前默认gimprc中没有找到画布滚轮倍率设置。
-`drag-zoom-speed`调整拖动缩放，不调整普通滚轮平移。平台48倍与16下限也没有现成配置入口。
-
-GIMP提供[首选项→输入控制器→Main Mouse Wheel](https://docs.gimp.org/3.0/en/gimp-prefs-input-controllers.html)动作绑定。
-可将`scroll-up/down`绑定为`view-scroll-up/down`（横向对应left/right），绕过默认平移公式。
-[控制器](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/widgets/gimpcontrollerwheel.c)将绝对增量至少1的平滑事件转为一次动作，
-[视图动作](https://github.com/GNOME/gimp/blob/GIMP_3_2_6/app/actions/view-commands.c)使用adjustment的step_increment。
-这是改变动作语义的小步绕行方案，不是倍率调节：小增量不会由控制器累计，未单独绑定的修饰键可落入无修饰键动作，
-可能接管Ctrl缩放/Shift横向滚动。配置应用及真机效果尚未验证，当前未写入用户配置或供给配方。
-
-若需保留默认平移、缩放和高分辨率滚轮行为，应优先审查共享输入单位及分数格数保留，
-用GIMP画布和其他工具包代表应用对照后再确定修正，不依据单应用现象直接改变全局倍率。
-目前没有证明必须给GIMP打源码补丁。
-
-### 复现与未证明范围
-
-```bash
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py preflight
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
-# 仅在恰好一个有效目标时省略window-id；多窗使用上一步的精确ID。
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py collect
-```
-
-头显手测需在新建画布中心无修饰键滚动单格，记录缩放倍率、画布可见高度及实际位移；
-再比较侧栏/列表、Ctrl缩放和Shift横向滚动，分别检查普通滚轮与分数滚轮输入。
-本轮未取得画布前后像素对照、配置绕行效果及其他全部应用消费证据，也未运行完整smoke。
-Release没有安装/测试；由用户使用正式keystore构建、安装与smoke，命令见
-[语言验证的Release交接](#管理页语言与guest系统语言)。换签卸载会清除app数据/rootfs/Linux home，需要重新安装；
-Release smoke只断言无probe receiver、非DEBUGGABLE等静态项，不覆盖实体单格位移、修饰键、空间清晰度或头显体验。
 
 ## 官方供给与其他应用分类
 
@@ -2158,18 +2132,120 @@ Debug与Release换签需卸载重装，会清除应用数据/rootfs/home并重�
 
 Guest终端运行remmina --full-version检查协议与运行库版本；先完全断开PICO互联；应用中心打开Remmina后，在左上协议选择RDP，再使用远端实际监听地址和端口。启动VNC不能访问仅提供RDP的Windows电脑。原始版本、事务、窗口、像素与smoke证据位于忽略的tmp；临时Guest版本输出和本次设备cache结果已清理，Thunar测试窗按精确ID关闭，未关闭用户窗口。
 
-Release未构建、安装或运行；用户配置正式keystore后从仓库根目录执行：
+Android Release未在该范围验证，当前实验使用Debug。
 
-```bash
-source scripts/lib/linux-common.sh
-source tools/activate-host.sh
-configure_java_proxy
-(cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.6.json assembleRelease --console=plain)
-bash scripts/install-linux.sh --configuration Release --allow-data-reset
-bash scripts/smoke-device-linux.sh --configuration Release
-```
+
 
 Debug与Release换签会清除app数据、rootfs和Linux home，安装后需重新准备离线环境。当前本地测试来源与CA仅进入Debug，Release远端供给配置另验；Release smoke只断言非DEBUGGABLE、无probe等静态边界，佩戴头显打开普通应用、选择RDP、连接远端、显示/输入/音频与持续串流仍需用户验收。
+
+## Chromium 启动配置与 GPU 实现
+
+当前有效供给为Chromium特供版`153.0.8010.36-2`，默认r9，应用中心入口`chromium-spatial-codec-r9-v1`使用标准`/usr/bin/chromium --no-sandbox`包装器，保持原`chromium-host-codec-r2`登录profile；Debug1.0.18已通过签名事务更新。原官方`153.0.8010.36-1`仅作为软件解码基线，不再是当前商城版本。设备缺少普通UID可用的user/PID namespace，浏览器内部沙箱关闭；Android UID/SELinux隔离仍有效。硬解完成范围及标准包摘要见[商城交付](#chromium特供版商城供给与硬解完成)。
+
+受管启动参数为原生 Wayland、`--use-gl=angle`、`--use-angle=gles` 和 `--disable-features=Vulkan`。这些参数只选择浏览器的显示后端，不伪造 GPU 能力。Guest 的 Turnip/Zink L1 共享窗口路径已经可用，但浏览器多进程 Wayland 窗口 GPU 仍需要真实 GBM/DRM 设备和 GPU 侧 Wayland 连接；目标设备的 DRM render node 打开被拒，Mesa 设备枚举也没有可用 GBM 设备。因此浏览器 GPU 进程初始化失败，窗口使用软件呈现。共享窗口 GPU、浏览器窗口 GPU 和视频解码是三个独立能力，不能由其中一个能力推导另外两个。
+
+Chromium 153 的上游实现可参见 [Wayland 平台初始化](https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/ui/ozone/platform/wayland/ozone_platform_wayland.cc)、[Wayland SurfaceFactory](https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/ui/ozone/platform/wayland/gpu/wayland_surface_factory.cc) 与 [VA-API 封装](https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/media/gpu/vaapi/vaapi_wrapper.cc)。这条证据说明缺少的是标准设备和权限契约，单独修改 EGL 参数或 Chromium 启动开关不能补齐它。
+
+### Chromium 视频硬解接入条件
+
+目标设备 Host 侧的 Android MediaCodec 可以输出硬件 H.264，但原版 Chromium 在 Linux 上寻找的是 VA-API、V4L2 或 DRM/GBM 媒体路径。Guest 没有可用的 `/dev/video*`、DRM render node 和 VA display；PRoot 的 Guest UID 也不能把 Android MediaCodec API 直接变成 glibc 进程可见的 Linux 驱动。当前共享 Host MediaCodec 桥是私有 Unix socket、CPU I420 复制协议，只被已明确接入的消费者使用，不能通过 `--enable-accelerated-video-decode`、libva 配置或普通环境变量让官方 Chromium 使用。
+
+一次性 Debug 真机验证使用设备本地公开 H.264 High 1920×1080、60 fps 文件 `bbb-1080p60-60s.mp4`，通过应用中心正常入口在官方 Chromium 内打开；没有使用哔哩哔哩作为这次编解码测试。Surface 为 1141×1273，视频无错误，Chromium Media 事件报告 `FFmpegVideoDecoder`，`kIsPlatformVideoDecoder=false`。30 秒墙钟区间内解码计数为 874 帧，约 29.1 fps，丢帧 102；`requestVideoFrameCallback` 回调计数为 151，视频时间推进约 14.62 秒。源文件预期为 60 fps，因此软件路径未达到源帧率；回调数与解码计数属于不同统计边界，不能相加作为总帧数。该结果同时显示软件呈现/排队存在额外压力，但不能把所有丢帧单独归因于驱动。
+
+本地证据保存在忽略目录 `tmp/stock-chromium-local-test.json`；测试窗口、临时 profile、flags 和媒体副本均已清理。没有为了这次判断重复开设视频窗口，也没有再用网站码流推断设备硬解能力；网站编码会随内容协商变化，不能作为固定性能基准。
+
+|层级|当前结论|处理范围|
+|---|---|---|
+|宿主与权限|受限|Android MediaCodec 可用，但普通 Guest UID 没有 Linux VA-API/V4L2/DRM 设备合同；不伪造权限或设备节点|
+|PRoot|保持现状|不把 fake UID 或系统调用翻译当成硬解驱动，不吞掉真实拒绝|
+|Linux 公共环境|保持现状|Turnip/Zink 只负责图形，不承担视频解码队列；Mesa/ANGLE 参数不能替代媒体接口|
+|共享平台|可评估的平台任务|若要跨应用复用，应建设 Host-backed 的标准 VA-API/V4L2/DRM 适配器，定义缓冲、同步、重置、错误和权限语义后再验证真实出帧|
+|应用自身|原版可用但硬解受限|官方 Chromium 保持原包和 FFmpeg 软件回退；不在应用配方中加入专用解码源码|
+
+标准Host-backed适配器只有与消费者已编译的后端、设备发现和帧内存合同一致时才能复用；2026-10-10核对固定ALARM Chromium 153.0.8010.36-1配方，其关闭VA-API并启用V4L2，因此通用libva后端不能直接服务该官方包。此为官方构建资料结论，运行时后端可达性尚未新增真机验证，来源与分步决策见[标准硬解规划](linux-standard-video-decode-plan.md)。较轻量的 GStreamer/FFmpeg 插件只能覆盖明确支持插件选择的应用，Chromium 的媒体实现是嵌入式的，仍需标准接口被其探测并正确消费。已立项P6-019并完成接口规划，下一步先核对固定包设备/输出合同，再做单一Host-backed出帧探针；取得标准语义、合法GPU内存与真实60fps证据后再决定接入，不修改Mesa或编译Chromium来绕过前置条件。
+
+Android MediaCodec 的稳定接口范围见 [Android NDK stable APIs](https://developer.android.com/ndk/guides/stable_apis)；Linux VA-API 后端契约见 [libva `va_backend.h`](https://github.com/intel/libva/blob/master/va/va_backend.h)，GStreamer 插件能力声明见 [GStreamer element checklist](https://gstreamer.freedesktop.org/documentation/application-development/appendix/checklist-element.html)。这些资料支持“标准共享适配器可复用”的方向，但不证明当前设备已经具备该适配器。
+
+Android Release 不在本轮范围。
+
+## VS Code 关闭内部沙箱配置的部署与验证
+
+2026-10-08用户明确接受当前PRoot环境下为VS Code添加`--no-sandbox`，要求同步供给并标记可用。原故障为Electron的SUID沙箱初始化致命退出；宿主普通Android UID及缺失user namespace不能提供原隔离。该配置关闭Electron内部沙箱，未补齐宿主隔离能力；作用域是VS Code配方的GUI结构化入口与包内`/usr/bin/code`命令。Electron对该参数的含义见[官方sandbox说明](https://www.electronjs.org/docs/latest/tutorial/sandbox)。
+
+当前配方为code1.140.0-6，启动profile为vscode-wayland-v3，客户端清单为1.0.14，共享入口数据包为2.0.5-9，签名发布为vscode-nosandbox-r6-20261008。GUI及CLI均使用`--no-sandbox`与Wayland/ANGLE参数；CLI的ANGLE枚举同步为`gles`。微软主ELF摘要为3000558521bd2a69d27f7635a2f7ab19496202ebe2c129ba06074fd760b38e3b，原厂CLI脚本摘要为160a47a7a6a97c94b87eb614bc4f060d8d2252306a19122ee06159fff217c2e3，原程序及脚本保持。
+
+主机验证：7项命令包装检查及25项配方检查通过，实际新包中的命令参数与两项payload摘要核验通过。发布包含368包、12个完整依赖合集、14下载入口；相对glycin-owner-r8-20261008仅code及共享入口数据包改变，其余366包及签名字节保持。运行验证预算为一轮应用中心正常启动、同一窗口项目树及源码、集成终端编译运行；不执行完整共享矩阵。Debug客户端已同签名覆盖安装，未清数据；18.6秒基础smoke通过。实际应用中心事务Completed，安装code1.140.0-6及入口包2.0.5-9，目录与已安装身份匹配。正常“打开”创建一个1500×1000的VS Code窗口，欢迎页、项目树及main.c语法高亮实际Surface通过；CLI由虚拟普通UID1000执行，版本、帮助及复用同一窗口打开项目退出0。集成Bash中通过实际键鼠操作执行make run，生成AArch64 ELF并输出Hello, SpatialStudio!及19 + 23 = 42，进程与窗口持续存活。用户要求按该接受配置收录，当前清单validation=verified，P6.3-024完成。
+
+本地证据位于tmp/vscode-nosandbox，包含构建、发布、客户端生成、包内摘要和保留范围检查；临时功能素材限定为本轮创建的应用私有cache项目，验证结束后核对原素材摘要并精确清理；CLI脚本、帮助、设备日志及编译产物均删除。同一窗口已经出现用户扩展操作，保留当前VS Code窗口与扩展数据，未关闭或重开窗口。
+
+运行证据：应用中心安装结果在tmp/vscode-nosandbox/center-install-9bb29d7c.json，CLI结果在同目录cli-result.log，终端实际ELF检查在terminal-elf.json，APK安装摘要在apk-install.json。欢迎页Surface见tmp/spatial-device-debug/20261008-215327-022857-capture，项目树与源码见20261008-215751-835911-capture，终端编译及执行输出见20261008-220850-117544-capture。实际Android Surface像素与头显最终合成分别判断；扩展市场现场已显示内容，但未验证Remote-SSH连接、扩展调试、GPU性能、长稳或完整Electron内部隔离。
+
+自动按键验证须在一次ADB传输中连续提交同一按键的按下与释放；逐次跨WSL传输会拉长按住时间并触发重复输入。修正测试节奏后，同一终端的编译运行通过；没有为此修改产品键盘路径，也没有重开VS Code窗口。
+
+本轮未安装或验收Android Release。用户可在正式keystore已配置的项目Linux环境中执行以下交接命令；换签卸载会清除rootfs、Linux home、已装应用及设置，先按现有备份流程保存数据。Release不启用Debug本地应用中心来源，这些命令的静态smoke只断言targetSdk/ABI及无probe、非DEBUGGABLE，不能替代VS Code的Release来源准备、重新安装、实际功能或头显目视。
+
+```bash
+source tools/activate-host.sh
+(cd SpatialStudio && GRADLE_USER_HOME="$PWD/../tools/gradle-home" bash ./gradlew -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.14.json assembleRelease --console=plain)
+scripts/install-linux.sh --configuration Release --allow-data-reset
+scripts/smoke-device-linux.sh --configuration Release --loop-count 1
+```
+
+## VS Code 正常命令的额外提示
+
+用户报告Debug1.0.14、code1.140.0-6下运行`code .`显示`/proc/version`权限错误，以及use-gl、use-angle、disable-features未知参数提示。已直接核对锁定官方Deb中的shell入口与cli.js：前者只为检测WSL读取宿主受限文件，后者选项表缺少三项实际传给Chromium的字符串选项；正常GUI入口绕过CLI解析，因此不显示这组提示。权限拒绝不是PRoot文件翻译错误，CLI提示也不证明Electron拒绝了参数。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：使用真实uname信息代替受限文件 | 普通应用UID不能读取宿主内核版本文件 |
+| PRoot | 不改：不全局伪造内核版本或权限 | 此读取只服务于应用自身WSL检测 |
+| Linux公共环境 | 不改：包与依赖不缺失 | 原CLI已能启动、显示并运行终端 |
+| 共享平台 | 不改：保持既有显示参数及窗口路径 | 误报来自CLI参数表，不是GPU执行错误 |
+| 应用自身 | 修复：替代WSL信息来源并补齐选项类型 | 已定位两个具体CLI文本片段 |
+
+参数传递链为用户`code .`→受管`/usr/bin/code`补默认参数→微软shell脚本→Electron以ELECTRON_RUN_AS_NODE运行cli.js→CLI以原始argv启动Electron GUI→Chromium解释显示开关。use-gl=angle选择ANGLE，use-angle=gles选择其OpenGL ES后端，disable-features=Vulkan禁用Chromium的Vulkan功能；最后一项不关闭Guest Zink→Turnip底层Vulkan。
+
+候选code1.140.0-7仅对两个厂商文本文件作锁定修订：WSL检测改为`uname -r -v | grep -qi Microsoft`，保持确认、root保护和远程CLI流程；cli.js已知参数表补齐三个string选项，继续保留原始argv转发、未知参数及空值提示。补丁与原始/结果文件SHA256均锁定，主ELF保持3000558521bd2a69d27f7635a2f7ab19496202ebe2c129ba06074fd760b38e3b；不使用stderr过滤或全局/proc版本替身。
+
+2026-10-09主机10项厂商入口/补丁检查及25项配方检查通过。完整签名发布vscode-cli-clean-r7-20261008包含368包、12合集和14下载入口；相对修订6仅code及共享入口包变化，其余366包和签名字节保持。新包仅改变两项文本，其余2601个文件字节保持。设备Debug客户端1.0.15的数据已与清单匹配，本轮未重复安装APK或清数据；实际应用中心签名更新为Completed、reindexFailed=false，已安装code1.140.0-7及入口包2.0.5-10。安装期间观测过本地包文件缺失和无事务的遗留数据库锁；确认包服务Idle、无pacman进程且无恢复标记后仅清理该孤立锁，正常签名更新通过，未以该恢复宣称公共包管理缺陷已修。
+
+真实虚拟普通UID1000执行版本、帮助、code .和复用源码命令，均退出0；版本/帮助stderr为0，正常启动与源码命令stdout/stderr均为0字节。故意未知参数仍输出一条116字节提示。设备三个文件摘要与版本锁一致，WSL检查使用真实uname，原内核权限及三项未知参数提示已消失。原沙箱降级仍按用户此前接受的配置执行，未增加保护降级或显示开关。
+
+本轮完整矩阵0次，先执行一次CLI启动；进程重启打断画面采集后仅补一次源码窗口，不重复版本/帮助检查，最多同时一个VS Code测试窗口。两次均有1500×1000的原生与Host出窗请求，采集时当前进程均无Linux Surface；Android前台为PICO互联StreamingGameActivity，期间Host进程两次重启。当前证据不能确定重启与串流、并发诊断或应用自身的因果关系，不把无提示、进程或逻辑出窗当作实际画面通过。达到两次停止线后不再追加开窗，图形画面与头显复验待合适设备状态下完成；旧修订6的项目/集成终端证据仅适用于其记录范围。
+
+## 鼠标滚轮8单位与原版imv测试
+
+2026-10-09按用户要求把公共鼠标滚轮连续距离从48改为8，轴符号保持转换，分数格不设下限，触摸板分支独立。Native同步按8连续单位换算一格120的v120计数；这项调整不保证使用格数的应用同步减速，极小分数的整数舍入仍未解决。协议依据为[Wayland指针轴说明](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_pointer)；上游没有规定一格必须为8，该值是本次用户指定的试用策略。
+
+imv使用5.0.1-4、配方5.0.1-audit1，版本锁与构建回执的patches均为空。固定源码归档SHA-256为8949c1df4b933b1d324e02ce49f1834a4b73dd25fa8103579e0ed105149e080e；构建源码目录中的imv.c、viewport.c及wl_window.c与归档逐字节一致，未应用0.05鼠标缩放补偿。内部签名包SHA-256为29f01f9c16a57b3c29e4413dd2163fa122806f735e116b5b52f9cc25814c06b2；设备imv-wayland SHA-256为2afbe18f1c28864a677f1ee7c764e14925677e774144b34b24093a2b1867c1f2，与无补丁制品一致。无需生成新包或覆盖已发布字节。
+
+最终Debug客户端选择1.0.15，使用本地testing供给vscode-cli-clean-r7-20261008；APK SHA-256为5d7e16a0dbb795b92def3e5a520e32f544a6844a0d2a24e5111ba5ffd1194276，安装后再次核对一致。保留原有9个Host媒体库，APK中的媒体字节与冻结的现有产物一致。窗口模块64项测试、模块边界及Debug构建通过；全库Rust格式检查存在其它既有改动的格式差异，本轮两处轴换算按格式器建议调整。覆盖安装未清数据，最终22.1秒基础smoke通过，rootfs/overlay仍READY。无补丁imv经应用中心完整签名重装事务返回Completed、已安装且索引成功；棋盘渐变测试图已按单文件方式上传。
+
+动态验证未通过：当前应用中心空入口及显式测试图片启动均未取得有效图片Surface。最终Debug的显式图片启动已创建Wayland顶层，并收到Host的container_opened；45秒内当前Surface列表仍为空，未采集实际图片像素。清理时出现Android后台UID拒绝服务，测试脚本恢复前台后补一次检查，仍没有有效图片Surface；不能把后台拒绝、并行换装或启动的Command:TimedOut单独认定为图形故障根因。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 待查：区分后台限制与内容Activity未建Surface | 已创建容器，但当前Surface列表为空 |
+| PRoot | 不改：没有错误系统调用或权限拒绝证据 | Guest已连接Wayland并创建顶层 |
+| Linux公共环境 | 不改：保留无补丁签名包及原配置 | 实际二进制与原始构建摘要一致 |
+| 共享平台 | 待查：核对容器请求至Activity的当前链路 | 请求成功不能代替实际Surface |
+| 应用自身 | 不改：不恢复鼠标缩放补偿 | 公共滚轮参数已按请求修改 |
+
+达到本轮停止线后结束补测；普通文本滚动未执行，整格/分数缩放、实体鼠标手感及完整输入Gate仍未验证。imv保持unverified，未证明可用或图片问题已解决；头显与Release未验，Release不在本轮范围。
+
+本轮证据位于忽略的tmp/wheel8-imv/，包含独立测试APK、构建/安装回执、上游源码与字节码比对、当前窗口快照和启动日志。所有ADB调用经过scripts/adb-linux.sh；已对本轮两个测试顶层的精确WindowId请求正常关闭及显式强制停止，日志确认客户端断连，首个测试peer已退出；不处理其它任务的窗口。未使用的自有长文本夹具已按摘要核对后从设备与本地删除，保留已上传的标准棋盘测试图供后续测试。
+
+## VS Code 视频解码路径现场监控
+
+2026-10-12用户在已打开的VS Code内播放测试视频，报告整体流畅但画面和音频偶发卡顿。本轮只读监控现有窗口、进程、日志、库映射及Android媒体资源，不开测试窗口、不改变启动参数、不重启应用、不替换媒体库。设备固件20260929123621，已安装APK为DEBUGGABLE、targetSdk36；实际包数据库确认code1.140.0-7。当前VS Code窗口Surface1800×1125有效，窗口peer为5049，Host为13763；用户播放期间出现包含Media和VideoFrameCompo线程的媒体renderer10702。
+
+当前播放没有使用共享Android硬解桥，运行证据指向软件解码：媒体renderer10702和GPU进程5524实际映射libffmpeg.so的SHA256均为24cba20c9c2b0ed6ef059313a22f22ff912e1dacf19ef845d198d03fe0934888，与原厂供给库一致；当前会话s-5a9d67db-0107-41f0-8b6d-bcd6a4187e90没有guest_codec_open等codec事件。可读的Android媒体资源管理器快照没有上述进程、当前Host或项目包的codec资源；两个Guest进程分别有32/19个可读FD链接，均无video/DRM/KGSL设备。GPU进程曾加载libva，但加载库不等于成功建立硬解会话。没有直接取得Electron内嵌媒体的decoderName或视频codec属性，不将具体FFmpegVideoDecoder、VPx等名称写成已实测；不以CPU负载或画面流畅程度单独判断软硬解。
+
+同一播放区间，媒体renderer在30秒墙钟内累计47秒CPU时间；Host窗口实际走L0，30秒附近样本包含517次frame_presented，Host渲染P50/P95/最大为6.687/21.825/32.656毫秒。这是窗口提交和Host渲染耗时，包含视频及界面更新，不能称为视频独立帧率、解码吞吐或头显光学FPS；软件解码、页面软件绘制与音频偶发卡顿的具体因果仍待定位。当前应用没有现成远程媒体调试端口，本轮未为读取帧率重启或改造用户应用。
+
+用户进一步确认：视频暂停或关闭后拖动页面分割线仍卡顿，视频解码不是该故障的必要触发条件。当前主程序请求ANGLE/gles，但GPU进程5524实际参数包含--use-gl=disabled及--type=gpu-process，与本次启动EGL初始化失败、后续L0输出一致；普通窗口Host GPU呈现不能证明应用自身在GPU绘制。窗口受管scale=1.25、整数输出buffer_scale=2，未取得应用实际DPR，不将输出整数密度直接等同客户端绘制密度。固定VS Code源码的[Sash鼠标移动](https://github.com/microsoft/vscode/blob/07f806f999227108933c2e30515b26eecc1fda74/src/vs/base/browser/ui/sash/sash.ts)、[SplitView尺寸布局](https://github.com/microsoft/vscode/blob/07f806f999227108933c2e30515b26eecc1fda74/src/vs/base/browser/ui/splitview/splitview.ts)和[编辑器组布局](https://github.com/microsoft/vscode/blob/07f806f999227108933c2e30515b26eecc1fda74/src/vs/workbench/browser/parts/editor/editorGroupView.ts)说明拖动持续触发布局及编辑器更新；当前软件绘制是首要优化候选，但没有拖拽专属主线程/栅格化trace，尚不能认定唯一瓶颈或按名称修改输入。UTC11:42:21前60秒没有有效抓取态pointer_motion样本，13次窗口提交的Host P95约4.923毫秒不作为拖拽性能证据；输入排队、PRoot和应用布局责任仍待分段定位。优先评估[共享GPU候选](electron-performance-adaptation.md#候选一原厂-electron-的-wayland-egl-gpu-路径)，不把视频硬解或降低全局清晰度当作分割线修复。
+
+预检回读另发现较早一轮VS Code2322在UTC11:21:30.742939报告Fatal Wayland communication error，约13毫秒后共享会话报告guest control socket closed；随后恢复的当前Host和会话分别核对，不将旧故障归为本次持续播放崩溃。监控还记录到派生进程退出，未取得它们异常崩溃的证据；应用崩溃根因、音频缓冲及长稳未证。原始有界脱敏证据位于忽略目录tmp/spatial-device-debug/的electron-monitor样本、baseline-summary.json、decoder-evidence.json与splitter-evidence.json，不保存视频、文件正文、输入正文或原始命令行。监控进程只采集现存状态，Android Release不在范围。
 
 ## VS Code 集成终端字体诊断
 
@@ -2190,6 +2266,7 @@ Debug与Release换签会清除app数据、rootfs和Linux home，安装后需重�
 Agent复用了现有终端截图；一次自有profile窗口出图后共享会话报`guest control socket closed`，恢复后一次补测在普通launcher前置阶段报4008 `font_defaults_unavailable`，均未取得修复后的终端像素。该catch同时包含字体、语言及编解码环境，标签不证明具体字体异常；此次GUI结果以用户后续实际复验为准，不将Agent未完成的检查改写为通过。完整矩阵0次，已停止重复开窗，自有诊断脚本、结果和临时profile已清理，未主动终止用户窗口或清除用户数据。
 
 当前设备修复已验证；新的guest-base资产和APK尚未重建部署，后续新安装需按修正后的配方生成。Release不在本轮范围。
+
 ## SpatialStudio播放器4K60软硬解对照与默认内置
 
 2026-10-10：目标设备PICO OS 6.2.0、Android 16/API 36，Debug客户端1.0.17同签名覆盖安装，未清除rootfs、home或应用数据；播放器1.0.0作为APK内置Host应用注册到应用中心“影音”，默认已安装，可离线直接打开，不依赖Linux可执行文件，也不伪造desktop Exec。下载项保持14入口/12合集；“全部”仍只汇总官方可下载入口。新播放器保持unverified，管理员确认和完整审核尚未完成。

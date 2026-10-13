@@ -1,4 +1,4 @@
 interface:
   display_name: "SpatialStudio TODO 维护"
   short_description: "维护客户端与应用直链服务器的当前任务、最新进展、验收证据和执行依赖"
-  default_prompt: "使用 $spatial-todo-maintenance 按本次实施和验证结果更新对应 TODO、最新进展及当前下一步。"
+  default_prompt: "使用 $spatial-todo-maintenance 按实机支持范围和证据更新任务、应用问题与限制，删除取消的目标和过程；缺少能力标受限，修复复验通过才标已解决，保持固定字段和长度。涉及APK的构建、部署和设备实验统一使用Debug；仅用户当轮明确要求才进入Android Release专项，不自动交接Release换装命令。"

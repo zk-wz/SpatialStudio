@@ -19,8 +19,8 @@ app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖
 调用方不得自行编排或绕过；launch 带
 Turnip ICD + `XDG_SESSION_TYPE=wayland` + `MESA_LOADER_DRIVER_OVERRIDE=zink`
 （子进程继承；不设 `DISPLAY`）。Zink override 是 fd-less Kopper
-真机通过的产品入口，不能回退系统 Mesa/DRM。Chromium GUI 启动的 `--no-sandbox` 在
-`:app-catalog` `ChromiumLaunch`，不在本模块。launchGpuProbe 按
+真机通过的产品入口，不能回退系统 Mesa/DRM。Chromium GUI 的显示后端配置由
+`:app-catalog` `ChromiumLaunch`维护；共享显示适配不隐式关闭沙箱，用户明确接受的降级由限定作用域的结构化启动配置声明，不改变PRoot真实权限或系统调用结果。launchGpuProbe 按
 launch 存活单飞 + VK_DRIVER_FILES/__EGL_VENDOR_LIBRARY_FILENAMES 显式分派 + egl 探针与
 real-app 附 `MESA_LOADER_DRIVER_OVERRIDE=zink`（fd-less Kopper 入口；**禁用
 LIBGL_ALWAYS_SOFTWARE**——zink 会强制 CPU pdev 并失败），不设
@@ -115,7 +115,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
   不推断失败命令无副作用。异常和取消不得转为成功。
   marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方
-  当前 GPU_PROVISION_REV 为 rev-8；正常 ARM 准备已验证，异常子树/失联矩阵待验。
+  当前 GPU_PROVISION_REV 为 rev-9；正常 ARM 准备已验证，异常子树/失联矩阵待验。
 
 - maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
   inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和
@@ -138,7 +138,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - keyring 初始化/填充与 GPU pacman 通过 gpg-agent --homedir /etc/pacman.d/gnupg
   --daemon 携带结构化 argv；agent 原 PID exec 命令，保护监管者保留该命令的失败状态
   并等待 agent 收敛，不以后台 agent 的零退出覆盖命令结果。不嵌套额外 PRoot。
-  GPU 配方为 rev-8；正常 ARM GPG/GPU 准备已验证，原始 keyring 再升级和异常矩阵待验。
+  GPU 配方为 rev-9；正常 ARM GPG/GPU 准备已验证，原始 keyring 再升级和异常矩阵待验。
 
 - 项目仓库公钥只从 APK 提供，在受保护 provision 写租约下导入/本地信任。GPU 受管 pacman 总是使用 appcenter-pacman.conf，配置缺失应失败，不回退镜像；应用中心和 GPU 使用同一个固定文件仓库。
 
@@ -155,3 +155,13 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - 普通应用在运行时使用权内等待持久偏好，按三档传递SPATIAL_UI_SCALE_PERCENT启动快照，子进程继承；不注入GDK字体DPI或分档foot字号，防止与整体呈现重复放大，不修改rootfs/home或文档。该元数据只由同UID Wayland peer消费，诊断/root/包服务不注入；窗口、渲染及坐标变换仍由compositor负责。
 
 - 公共界面倍率档位为100/125/150%；SettingsRepository负责旧档位迁移。确认保存后的整应用重启仍通过stopSession维护准入与真实PRoot退出观察，不给保护中的供给/包事务添加强杀旁路。
+
+- GuestProvisioner不再替换bubblewrap；精确识别遗留shim，只恢复当前pacman mtree摘要匹配的ELF备份，缺少/旧版备份明确需要修复包。GTK wrapper只准备Wayland/D-Bus；LibreOffice交由原始启动器初始化，不直启soffice.bin掩盖/proc权限错误。
+
+GPU rev-9 包含 Mesa surfaceless 的显式 Zink 无 fd Kopper 修复；原始 namespace、seccomp、共享内存及浏览器保护检查保持真实语义。真机范围见 [Chromium 根因验证](../../docs/research/device-validation-phase6.md#chromium-原始沙箱与-gpu-根因处理)。
+
+- GuestAppLauncher为普通GUI/终端及明确诊断入口注入平台codec环境，子进程继承SPATIAL_CODEC_SOCKET；宿主服务实现归codec-bridge，由app组合根延迟启动。本模块不加载Bionic媒体库，不解析stdout充当codec协议，不为视频创建第二PRoot会话。
+
+- stageHostFiles通过注入的prepareApplicationDefaults调用RootfsManager，覆盖会话已启动后才安装应用的首次配置准备；配置内容不放在应用wrapper，执行时沿用本树供给使用权。
+
+- 单一Linux会话在spawn前申请specialUse前台服务，通知展示运行状态；仅真实进程确认不存在或退出后释放，FAILED和未知退出不提前释放。启动被Android拒绝则返回启动失败，不修改系统CPU策略、不自动重建PRoot；长期后台存活仍需真机验证。

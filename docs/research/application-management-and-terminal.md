@@ -57,10 +57,7 @@ VS Code的“打开文件夹”使用Electron原生文件/目录选择对话框�
 1:3.24.52-1，未安装xdg-desktop-portal或Nautilus/Nemo/Dolphin/PCManFM/Caja等其它文件管理器。
 该安装状态不证明所有后端行为，也不改变Thunar当前可下载/卸载的供给类型。
 
-imv 5.0.1的上游入口为`imv %F`，用于接收图片参数；应用中心显示禁用的“打开”，
-文件管理器的“打开方式”与终端指定图片路径仍可使用。独立打开策略不隐藏desktop关联
-或窗口身份，不修改imv可用性审核。全部顺序由recommendationOrder明确维护：Thunar与
-Firefox置前，办公和内容应用居中，QQ、Moonlight、Remmina置后。
+imv与普通应用使用同一打开流程，应用中心直接执行`/usr/bin/imv`；文件关联入口保留上游`imv %F`。全部顺序由recommendationOrder明确维护：Thunar与Firefox置前，办公和内容应用居中，QQ、Moonlight、Remmina置后。
 
 ## 常用终端工具与开发示例
 

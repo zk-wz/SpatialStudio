@@ -1,4 +1,4 @@
 interface:
   display_name: "Spatial Benchmark Builder"
   short_description: "构建并严格验证 SpatialStudio 可移植基准测试"
-  default_prompt: "使用 $spatial-benchmark-builder 为 SpatialStudio 新增并严格验证一个可复现的基准测试目标。"
+  default_prompt: "使用 $spatial-benchmark-builder 为 SpatialStudio 新增并严格验证一个可复现的基准测试目标。涉及APK的构建、部署和设备实验统一使用Debug；仅用户当轮明确要求才进入Android Release专项，不自动交接Release换装命令。"

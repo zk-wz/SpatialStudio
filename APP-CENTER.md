@@ -6,6 +6,8 @@
 
 ## 公共约定
 
+当前APK构建、安装及供给实验统一使用Debug；本地目录和开发CA不用于Android Release。目录中的releaseId标识不可变应用供给快照，不表示APK构建类型。只有用户当轮明确要求才安排Android Release专项，不在完成Debug任务后自动交接换装命令。
+
 - 每个应用或套件只对应一个带应用名、版本和内容修订的 `tar.gz`，其中包含主包、相对固定 APK 基线的完整依赖及升级包、GPU 运行包、共享入口规则、包数据库和签名。LibreOffice 三个入口共用一个套件包，内置终端不下载。
 - 客户端安装时先取得应用 ID 与版本对应的签名链接，下载一个合集，核对整体大小和 SHA-256，再安全解包、核对成员和包签名，最后用本地包服务安装。缺少成员时拒绝安装，不到外部镜像补下载。
 - 服务端提供应用身份、版本和下载信息；安装目标、启动命令、描述、顺序及管理员审核状态由 APK 内的客户端清单维护。服务端不下发安装脚本或启动命令。
@@ -105,6 +107,8 @@ python3 AppCenterServer/scripts/service.py status
 python3 AppCenterServer/scripts/service.py restart
 ```
 
+目录服务会验签并加载公开目录中最多32个不可变发布；切换本机release_id只改变/v1/testing/别名，仍保留发布的固定版本路由继续可用。APK继续访问自己的固定ID，目录与对应HTTPS合集共同保留；不通过改成“最新”或绕过版本校验恢复下载。
+
 `catalog` 和 `files` 均应显示 `ready=true`。目录进程只读取已签元数据与公钥；HTTPS 文件进程只提供合集，不需要目录私钥。搭建脚本不会自动切换正在运行的服务。
 
 ### 4. 构建并连接 Debug 客户端
@@ -142,3 +146,8 @@ python3 .agents/skills/spatial-todo-maintenance/scripts/check_todos.py
 ```
 
 完整制品核验只证明目录签名、固定制品和内部成员一致；服务就绪只证明本地进程可访问。当前批次的审核状态、应用限制和具体真机证据见 [应用中心验证](docs/research/appcenter-direct-links-validation-20261004.md)，新开发者搭建范围见 [开发供给恢复记录](AppCenterServer/docs/bootstrap-validation.md)。
+
+
+## 应用数据管理
+
+普通“卸载”保留个人数据。已核实清理方式的已安装应用另有“卸载并清除应用数据”和“重置应用”，两项均先提示配置、缓存、个人资料会删除，确认才执行。重置保留安装包，下次启动使用初始配置；默认目录之外的文档、图片、下载和自定义数据保留。套件共享配置会同时重置各入口，未核实应用不显示按钮。配方字段、逐款路径与未启用原因见[应用数据记录](AppCenterServer/docs/application-data.md)。

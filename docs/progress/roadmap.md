@@ -16,6 +16,8 @@
 
 ## 2. 产品与首个功能闭环
 
+AVF在当前固件与不修改可信启动链的条件下，暂不作为替代PRoot运行自定义Arch Linux的产品路线；能力和签名阻断见[AVF可行性结论](../research/device-validation-phase6.md#avf可行性结论)。
+
 在单 APK 内运行独立 Arch Linux ARM/PRoot/Smithay。Android/PICO 负责空间窗口、输入与
 最终显示，Linux 应用负责文档与用户空间；每个真实顶层窗口进入统一空间窗口模型。
 不启动完整桌面、systemd/Xorg，不为每个应用或窗口启动另一套 Linux 会话。
@@ -41,7 +43,7 @@ SpatialStudio主窗口为管理页，首页占位、应用中心、窗口管理�
 顶部为透明黑色加粗文字标签，以细下划线标明选中。
 应用中心仅为管理页的子模块：左侧搜索与全部/办公/图像/影音/工具/社交/开发/其他应用，右侧应用卡片。“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 
-全部列表优先Thunar文件管理器、Firefox浏览器，QQ、Moonlight、VNC等低频/进阶应用后置；imv等需要文件参数的GUI入口按独立打开策略显示禁用“打开”，保留文件关联与窗口身份。Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
+全部列表优先Thunar文件管理器、Firefox浏览器，QQ、Moonlight、VNC等低频/进阶应用后置；imv与普通GUI应用一致，允许中心直接打开并保留文件关联与窗口身份。Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 
 分类导航默认全部，透明小圆角条目配主题图标；选中项使用浅色背景及深色文字/图标。
 未收录本机入口独立归其他应用，内部审核状态不作为用户筛选。窗口管理列出全部活跃应用窗口，
@@ -62,7 +64,7 @@ SpatialStudio主窗口为管理页，首页占位、应用中心、窗口管理�
 Linux界面设置为小100%/中125%/大150%，兼容值EXTRA_LARGE读取为大；
 文字、图标、按钮、侧栏及自然窗口按统一倍率呈现。普通启动快照
 由同UID Wayland peer消费，逻辑geometry与Host物理像素显式转换；使用足够密度的client
-buffer，popup、输入与IME锚点复用同一变换。首窗外沿上限以小档880×600dp为基准，中125%为1100×750dp，大150%为1320×900dp。
+buffer，popup、输入与IME锚点复用同一变换。支持分数缩放的client通过wp_fractional_scale_v1及既有viewporter消费真实窗口倍率，避免把125%/150%固定渲染为整数200%；旧client继续使用整数高密度buffer，不修改其兼容路径。首窗外沿上限以小档880×600dp为基准，中125%为1100×750dp，大150%为1320×900dp。
 Host按运行时Spatial density传递小档内容预算及单侧透明frame；Wayland先按窗口倍率
 放大外沿上限，再扣除固定frame，保持各档可用逻辑布局空间。管理主窗口仍为880×600dp；
 之后仍允许手动放大，不把首窗上限当永久max；应用最小尺寸和固定窗口优先，异常超限可观测。
@@ -83,6 +85,10 @@ rootfs/home 保持独立。设置提供“所有文件访问”系统授权入�
 不复制或同步文件，不以 guest 假 root 绕过 DAC/SELinux。拒绝授权仍可使用 Linux 私有文件；
 受限目录返回实际权限错误，系统只读目录不承诺写入，USB/SAF-only provider 需分别验证。
 所有 guest 共享 APK 的真实 UID 和文件访问权限，该映射不是应用间的沙箱。
+
+Chromium应用中心入口显式使用`--no-sandbox`，当前固件未编译user/PID namespace。浏览器内部隔离关闭，Guest共享SpatialStudio宿主UID和授权文件范围，Android应用隔离仍有效；此配置由管理员接受，适用范围仅为Chromium。正常启动、GPU、网页媒体及全屏以最终Debug实机结果判断；其他应用的保护合同分别维护。
+
+共享图像解码隔离由P6-017维护：宿主缺少user/PID namespace时，不能用PRoot假成功或直接执行替代原隔离。采用新后端前须明确文件及元数据、网络/IPC、进程信号、继承FD和封印保护，验证原过滤器在PRoot内保持真实拒绝，模拟前检查应用原始过滤规则，不能从陷阱标记猜来源；原namespace路线在当前固件标受限并结束该范围尝试。已实施的Android隔离PNG/SVG候选仅维护明确合同及自身缺陷，不自动扩展格式或隔离架构，不增加Linux会话，不继承普通Guest文件权限。当前共享实现与保护证据见[隔离证据](../research/device-validation-phase6.md#公共图像隔离实现与验证)。
 依据为 2026-10-05 核对的 [Android 所有文件访问](https://developer.android.com/training/data-storage/manage-all-files)、
 [权限设置 Intent](https://developer.android.com/reference/android/provider/Settings#ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
 与 [PRoot 路径映射](https://proot-me.github.io/)；冻结 Termux PRoot commit 见版本清单。
@@ -122,6 +128,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |wayland-core / window-model|真实 toplevel/parent/popup 模型、合成与窗口语义|
 |buffer-bridge / host-renderer|L1 实际路径、格式/fence/damage/节流/错误可观测|
 |input-bridge|键鼠、焦点、IME、剪贴板及坐标变换|
+|codec-bridge|带peer UID及预算校验的Host MediaCodec硬解协议；Guest后端消费实际YUV输出，不负责窗口和软件解码|
 |xwayland-bridge|可选具体 X11 应用兼容，不污染 Wayland 主线|
 |diagnostics|限量脱敏日志、能力/版本/错误码与诊断|
 |AppCenterServer|离线签名直链发布、只读目录、元数据保留/撤回；独立HTTPS文件进程承担本地包供给|
@@ -130,7 +137,12 @@ Linux Vulkan 使用 Turnip KGSL，OpenGL 使用 Zink→Turnip；Host 使用 vend
 Surface。实际 L1 GPU copy 不能写零拷贝，软件 renderer 不能静默通过 GPU Gate。Mesa 补丁
 只经 upstream 补丁通道，变更资产 revision 并回归。默认 Linux buffer 为 1920×1080，
 窗口尊重应用自然尺寸、固定窗和自由 resize；所有内容消费者落实中央透明 frame/小圆角。
-不使用统一拉伸掩盖内容问题，popup/明确 parent 留在对应父容器。
+不使用统一拉伸掩盖内容问题，popup/明确 parent 留在对应父容器。合法父关系在映射后到达、更换或清除时，共享状态机须同步实际呈现及端点生命周期，不能只更新模型记录；迁移保留Linux对象和内容，旧Host端点退役不得触发应用关闭。
+
+Linux VAAPI/V4L2/Vulkan视频解码不能直接获得Android MediaCodec。平台通过共享本地codec协议接入宿主真实硬解，首轮验证8bit AVC/HEVC，Guest应用继续沿用GPU呈现；YUV帧复制明确可观测，不标零拷贝。AV1与Main10/HDR不纳入当前支持范围，远程串流保持未验证，不通过能力伪报、隐藏警告或修改宿主保护跑通。
+
+通用Linux硬解由P6-019分步评估：先核对固定官方Chromium的V4L2调用与GPU内存合同，再做Host到Guest单一真实出帧探针；候选为用户态VA-API后端或V4L2设备兼容，按证据选择一条。当前官方ALARM Chromium关闭VA-API，不能由安装libva驱动自动获益；设备、同步和真实buffer导入不可伪造。V4L2队列候选已通过可选libc诊断入口让原版FFmpeg标准后端出帧，普通FD与真实dma-buf/EGL消费通过功能检查；最新无抓帧60秒单样本62.46次GPU交换/秒，尚未通过影音时钟、三样本及共存性能验收。诊断入口不默认启用；公共初始stateful与真实首帧事件已通过独立标准消费；Chromium SharedImage工厂注册仍依赖当前受限的原生pixmap/GBM条件，单改RGB不能绕开，先要求合法GPU消费证据再扩展设备/FD中介。Linux V4L2在输出可直接呈现时允许解码器分配MMAP，不能统一要求GBM分配帧池；无root、不改固件/内核/SELinux/设备权限，编码未实现。Host原生4K60成绩不替代跨域性能或Chromium验收，原版4K60请求硬解实测仍为软件解码，DRM/EGL初始化失败；实际浏览器不能由系统FFmpeg动态替换接管。用户现已授权Chromium源码适配，仅解码；独立Host-backed VideoDecoder以CPU I420 VideoFrame绕过原版平台GPU导入合同，源码候选未完整编译/真机验证，当前官方供给与入口保持不变。应用专属后端不替代通用标准设备验收，见[标准硬解规划](../research/linux-standard-video-decode-plan.md)。
+
 
 稳定 appId/desktopId/launchId/processId/windowId 分开；不以日志、裸指针、PID 猜父子关系。
 生命周期与操作处理异步、重复、乱序、generation 失效；正常关闭允许保存/取消，强制停止
@@ -253,3 +265,7 @@ AppCenterServer/apps 为每包或套件维护版本化配方、源码/仓库锁�
 ### 单应用安装合集
 
 应用中心每个应用或套件只提供一个包含应用名、版本和内容修订的tar.gz，包含完整递归依赖、APK基线升级/GPU运行包、共享入口包、签名数据库及原始包签名。客户端校验一个下载制品并安全解包，再交固定本地file仓库与PackageService求解完整升级/安装。依赖不提供独立公网下载，不从镜像补缺；同release各合集使用同一数据库字节，套件入口共用缓存。
+
+### Linux会话宿主运行状态
+
+用户启动的单一Linux会话由runtime-supervisor在spawn前申请Android specialUse前台服务，提供可见运行通知，在确认实际进程退出后释放；拒绝启动明确失败，不绕过系统策略或自动创建第二会话。该机制处理已记录的后台子进程CPU过高导致宿主退出，与浏览器绘制性能分别验证；长时间存活与停止恢复尚未完成验收。
