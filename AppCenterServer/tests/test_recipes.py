@@ -17,6 +17,29 @@ spec.loader.exec_module(source_check)
 
 
 class RecipeTest(unittest.TestCase):
+    def test_compiled_store_metadata_matches_selected_download_identities(self):
+        registry, catalog = client_documents(APPS / 'client-versions/1.0.39.json')
+        expected = {r['desktopId']: r for r in registry['apps']}
+        self.assertEqual(set(expected), {r['desktopId'] for r in catalog['apps']})
+        for row in catalog['apps']:
+            client = expected[row['desktopId']]
+            for field in ('appId', 'packageName', 'homepage', 'license'):
+                self.assertEqual(client[field], row[field])
+        self.assertNotIn('spatialdesktop-terminal.desktop', expected)
+
+    def test_software_version_display_does_not_change_exact_install_version_or_build_inputs(self):
+        registry, catalog = client_documents(APPS / 'client-versions/1.0.29.json')
+        firefox = next(r for r in registry['apps'] if r['appId'] == 'firefox')
+        display = next(r for r in catalog['presentations'] if r['desktopId'] == 'firefox.desktop')
+        self.assertEqual('157.0.1-2', firefox['version'])
+        self.assertEqual('157.0.1-2', display['version'])
+        self.assertEqual('157.0.1', display['softwareVersions']['157.0.1-2'])
+        self.assertEqual('157.0', display['softwareVersions']['157.0-2'])
+        app = json.loads((APPS / 'firefox/app.json').read_text())
+        expected = build_inputs_hash(app)
+        app['display'][0]['softwareVersions'] = {'157.0.1-2': '157.0.1'}
+        self.assertEqual(expected, build_inputs_hash(app))
+
     def test_host_builtin_has_no_download_or_linux_entry_policy(self):
         before, _ = client_documents(APPS / 'client-versions/1.0.15.json')
         registry, catalog = client_documents(APPS / 'client-versions/1.0.17.json')
@@ -57,7 +80,7 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual('153.0.8010.36-5', browser[0]['version'])
         self.assertEqual('chromium-spatial-codec-r9-v1', browser[0]['launchProfileId'])
         policy = next(p for p in catalog['applicationDataPolicies'] if p['packageName'] == 'chromium')
-        self.assertEqual(['153.0.8010.36-5'], policy['packageVersions'])
+        self.assertIn('153.0.8010.36-5', policy['packageVersions'])
         self.assertEqual(['.config/chromium-host-codec-r2', '.cache/chromium-host-codec-r2'], policy['homePaths'])
         _, _, lock = recipe('chromium', '153.0.8010.36-5')
         self.assertEqual('source', lock['mode'])
@@ -311,11 +334,15 @@ class RecipeTest(unittest.TestCase):
         app['display'][0]['summary'] = '我编写的简介'
         app['display'][0]['usageInstructions'] = '第一行\n第二行'
         app['display'][0]['description'] = '管理员编辑的详细简介'
+        app['display'][0]['name'] = 'Mousepad'
+        app['display'][0]['communityClient'] = True
         write(path, app)
         _, catalog = client_documents(self.path, self.root)
         row = next(d for d in catalog['presentations'] if d['desktopId'] == 'org.xfce.mousepad.desktop')
         self.assertEqual('我编写的简介', row['summary'])
         self.assertEqual('管理员编辑的详细简介', row['description'])
+        self.assertEqual('Mousepad', row['name'])
+        self.assertTrue(row['communityClient'])
         self.assertNotIn('descriptionSources', row)
         self.assertEqual('第一行\n第二行', row['usageInstructions'])
         self.assertEqual('0.7.0-1', row['version'])
@@ -323,6 +350,18 @@ class RecipeTest(unittest.TestCase):
         self.assertTrue(any(d['desktopId'] == 'spatialdesktop-terminal.desktop' for d in catalog['presentations']))
         app['management']['removePackages'] = ['different-package']
         self.assertNotEqual(before, build_inputs_hash(app))
+
+    def test_display_copy_rejects_review_state_and_community_identity_in_intro(self):
+        path = self.root / 'mousepad/app.json'
+        app = json.loads(path.read_text())
+        app['display'][0]['description'] = '功能待用户确认。'
+        write(path, app)
+        with self.assertRaisesRegex(ValueError, '测试或审核状态'): recipe('mousepad', '0.7.0-1', self.root)
+        app['display'][0]['description'] = '社区提供的功能介绍。'
+        app['display'][0]['communityClient'] = True
+        app['display'][0]['summary'] = '非官方客户端'
+        write(path, app)
+        with self.assertRaisesRegex(ValueError, '仅在详情提示'): recipe('mousepad', '0.7.0-1', self.root)
 
     def test_usage_placeholders_and_display_identity_are_required(self):
         _, catalog = client_documents(self.path, self.root)

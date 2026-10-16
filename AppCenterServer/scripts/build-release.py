@@ -25,6 +25,55 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def artifact_in_signed_snapshot(receipt, catalog):
+    """An unchanged package may be reused from the verified source snapshot."""
+    packages = [row for row in catalog['packages']
+                if row['name'] == receipt['packageName']
+                and row['version'] == receipt['packageVersion']
+                and row['filename'] == receipt['filename']
+                and row['architecture'] == receipt['architecture']]
+    if len(packages) != 1:
+        return False
+    files = {row['filename']: row for row in catalog['files']}
+    package = files.get(receipt['filename'])
+    signature = files.get(receipt['filename'] + '.sig')
+    return (package is not None and signature is not None
+            and package['sha256'] == receipt['sha256']
+            and package['size'] == receipt['size']
+            and signature['sha256'] == receipt['signatureSha256'])
+
+
+def selected_package_available(rows, profile, lock):
+    """Accept a signed built revision or the pinned input for a source build."""
+    if profile['version'] != lock['packageVersion']:
+        return False
+    versions = {lock['packageVersion']}
+    if lock['mode'] == 'source':
+        versions.add(lock['package']['version'])
+        if lock.get('repackFrom'):
+            versions.add(lock['repackFrom']['version'])
+    return any(row[1] == profile['packageName'] and row[2] in versions for row in rows)
+
+
+def binary_update_baseline_compatible(receipt, config, current):
+    """Vendor payloads are not compiled against unrelated application packages."""
+    if receipt['mode'] != 'binary':
+        return False
+    spec = importlib.util.spec_from_file_location('binary_source_history', ROOT / 'AppCenterServer/scripts/publish-links.py')
+    publisher = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(publisher)
+    for folder in sorted(config.path_value('appcenter_build.source_release').parent.iterdir()):
+        body = folder / 'catalog.json'
+        if folder.is_symlink() or not folder.is_dir() or not body.is_file() or body.is_symlink():
+            continue
+        if digest(body) != receipt['sourceSnapshotSha256']:
+            continue
+        origin = publisher.verify_signed_source(folder, config.path_value('appcenter.catalog_public_key'))
+        return all(origin.get(field) == current.get(field) for field in
+                   ('rootfsAssetSha256', 'overlayAssetSha256', 'runtimeId', 'architecture'))
+    return False
+
+
 def inside(value):
     path = (ROOT / value).resolve()
     if not path.is_relative_to(ROOT):
@@ -47,6 +96,8 @@ def validate_snapshot_profiles(selected, original, locks, updates=()):
                 raise ValueError('启动配置更新须保持已冻结应用身份且改变profile')
             pending.remove(row['appId'])
         elif locks[row['packageName']]['mode'] != 'binary':
+            if previous is None and locks[row['packageName']].get('build', {}).get('newPackage'):
+                continue
             if (previous is None or any(row[k] != previous[k] for k in identity)
                     or row['launchProfileId'] != previous['launchProfileId']):
                 raise ValueError('复用快照应用/版本集合不一致')
@@ -55,13 +106,13 @@ def validate_snapshot_profiles(selected, original, locks, updates=()):
 
 
 def binary_additions(rows, picks, artifacts, original=None, updates=()):
-    """追加锁定厂商包；显式升级主包时保留冻结依赖与已发布字节。"""
+    """追加锁定厂商包或独立源码包；升级保留冻结依赖及已发布字节。"""
     current = {row[1]: row for row in rows}
     pinned = {}
     files = {f['filename']: f for f in (original or {}).get('files', [])}
     pending_updates = set(updates)
     for directory, app, lock, _ in picks:
-        if lock['mode'] != 'binary':
+        if lock['mode'] != 'binary' and not (lock['mode'] == 'source' and lock.get('build', {}).get('newPackage')):
             continue
         name = app['packageName']
         receipt, _ = artifacts[name]
@@ -82,7 +133,7 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
                 raise ValueError('不可覆盖已签厂商包或签名')
         else:
             current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
-        for dependency in lock['dependencies']:
+        for dependency in lock.get('dependencies', []):
             dep_name = dependency['name']
             expected = ['extra', dep_name, dependency['version'], dependency['filename']]
             if dep_name in current:
@@ -171,7 +222,8 @@ def main():
     locks = {}
     for directory, app, lock, _ in picks:
         locks[app['packageName']] = lock
-        if args.prepare_inputs and lock['mode'] != 'binary':
+        if (args.prepare_inputs and lock['mode'] != 'binary'
+                and not (lock['mode'] == 'source' and lock.get('build', {}).get('newPackage'))):
             continue
         receipt = read(directory / 'workspace' / lock['version'] / 'artifact.json')
         if not artifact_matches_recipe(receipt, directory, app) or receipt['versionSha256'] != digest(directory / 'versions' / (lock['version'] + '.json')):
@@ -204,7 +256,11 @@ def main():
         publisher = importlib.util.module_from_spec(spec); spec.loader.exec_module(publisher)
         source = inside(args.from_release)
         original = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
-        if any(not artifact_snapshot_compatible(receipt, config, original, digest(source / 'catalog.json')) for receipt, _ in artifacts.values()):
+        if any(not (artifact_snapshot_compatible(receipt, config, original, digest(source / 'catalog.json'))
+                    or artifact_in_signed_snapshot(receipt, original)
+                    or (receipt['packageName'] in args.update_binary and
+                        binary_update_baseline_compatible(receipt, config, original)))
+               for receipt, _ in artifacts.values()):
             raise ValueError('应用制品与发布的冻结依赖快照不同')
         validate_snapshot_profiles(selected, original, locks, args.update_launch_profile)
         source_repo = source / 'repo'
@@ -248,7 +304,8 @@ def main():
         if not (solve / 'ALPM_DB_VERSION').is_file(): raise ValueError('无实际 pacman 数据库版本')
         work = ROOT / 'tmp/appcenter-first'
         (work / 'pacman.conf').write_text('[options]\nArchitecture = aarch64\nSigLevel = Required DatabaseOptional\nDisableSandbox\nDisableDownloadTimeout\n' + ''.join(f'[{name}]\nServer = https://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo\n' for name in ('core','extra','alarm')))
-        targets = [name for name in targets if locks.get(name, {}).get('mode') != 'binary']
+        targets = [name for name in targets if locks.get(name, {}).get('mode') != 'binary'
+                   and not locks.get(name, {}).get('build', {}).get('newPackage')]
         targets += sorted({p['name'] for _, _, lock, _ in picks if lock['mode'] == 'binary' for p in lock['dependencies']})
         subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/snapshot-in-arch.sh'] + targets, check=True)
         rows = [line.split('|') for line in (work / 'solution.txt').read_text().splitlines() if line.count('|') == 3]
@@ -257,7 +314,8 @@ def main():
     if preserve_binary:
         if args.update_binary:
             raise ValueError('冻结输入不升级厂商包；请在最终发布显式升级')
-        pinned = {}
+        additions = [pick for pick in picks if pick[2].get('build', {}).get('newPackage')]
+        rows, pinned = binary_additions(rows, additions, artifacts, original)
     else:
         rows, pinned = binary_additions(rows, picks, artifacts, original if args.from_release else None,
                                         args.update_binary)
@@ -269,7 +327,7 @@ def main():
     for profile in selected:
         if preserve_binary and locks[profile['packageName']]['mode'] == 'binary':
             continue
-        if not any(row[1:3] == [profile['packageName'], locks[profile['packageName']]['package']['version']] for row in rows):
+        if not selected_package_available(rows, profile, locks[profile['packageName']]):
             raise ValueError(f"固定候选版本漂移：{profile['packageName']} {profile['version']}；新版须重新审核")
     staging = base / 'staging' / release_id
     if staging.exists(): raise ValueError('staging 已存在，先核查旧构建')

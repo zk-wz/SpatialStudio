@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>SpatialStudio 播放器图标提案</title>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="#237B91"/>
+  <path d="M156 364h222a18 18 0 0 0 18-18V176" fill="none" stroke="#A8D9E2" stroke-width="20" stroke-linecap="round"/>
+  <rect x="108" y="132" width="252" height="196" rx="26" fill="none" stroke="#FFFFFF" stroke-width="20"/>
+  <path d="M210 189a8 8 0 0 1 12-7l69 41a8 8 0 0 1 0 14l-69 41a8 8 0 0 1-12-7Z" fill="#FFFFFF"/>
+</svg>

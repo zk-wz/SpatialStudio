@@ -26,7 +26,8 @@ class ChromiumSupplyTest(unittest.TestCase):
         self.assertNotIn('SPATIAL_VIDEO_SOFTWARE_PRESCALE', launcher)
         self.assertIn('/usr/lib/chromium/chrome', launcher)
         self.assertIn('/chromium-host-codec-r2', launcher)
-        self.assertIn('PICO Space Pro', app['display'][0]['description'])
+        self.assertIn('Chromium', app['display'][0]['description'])
+        self.assertEqual('特供版提升了解码能力，支持硬件解码', app['display'][0]['notice'])
         self.assertEqual(['.config/chromium-host-codec-r2', '.cache/chromium-host-codec-r2'], app['management']['dataPolicy']['homePaths'])
 
 if __name__ == '__main__':

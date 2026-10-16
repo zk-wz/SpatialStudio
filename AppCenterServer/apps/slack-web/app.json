@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "slack-web",
+  "packageName": "slacky",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "slack-web",
+      "desktopId": "slacky.desktop",
+      "packageName": "slacky",
+      "launchProfileId": "slacky-wayland-unsandboxed-v1",
+      "name": "Slack",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "homepage": "https://github.com/andirsun/Slacky",
+      "license": "MIT",
+      "iconResource": "store_slacky"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "slack-web",
+      "desktopId": "slacky.desktop",
+      "packageName": "slacky",
+      "name": "Slack",
+      "comment": "团队消息与工作协作",
+      "icon": "slacky",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/opt/Slacky/slacky",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "slacky",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "slacky"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "slacky",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "slacky"
+    ]
+  },
+  "adaptation": "用户明确接受非官方ARM64 Electron客户端；保留社区发行资源树，只在APK固定启动profile关闭当前设备不可用的内部沙箱，沿用Wayland/ANGLE；不声称官方原版或已实现专用硬解",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "slacky.desktop",
+      "name": "Slack",
+      "communityClient": true,
+      "summary": "团队消息与工作协作",
+      "description": "Slack 将团队对话集中在工作区和频道中，支持私信、文件分享、搜索和消息通知，便于跟进项目进展与日常沟通。还可连接常用工作工具，在同一处查看相关消息与更新。",
+      "descriptionSources": [
+        "https://github.com/andirsun/Slacky"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1.0.0-2": "1.0.0"
+      }
+    }
+  ]
+}

@@ -8,7 +8,7 @@
       "appId": "qq",
       "desktopId": "qq.desktop",
       "packageName": "linuxqq",
-      "launchProfileId": "qq-wayland-v2",
+      "launchProfileId": "qq-wayland-unsandboxed-v4",
       "name": "QQ",
       "categories": [
         "Network",
@@ -34,7 +34,11 @@
       "backend": "native-wayland",
       "validation": "unverified",
       "execOverride": [
-        "/opt/QQ/qq"
+        "/opt/QQ/qq",
+        "--no-sandbox",
+        "--disable-gpu-sandbox",
+        "--use-angle=opengles",
+        "--ignore-gpu-blocklist"
       ]
     }
   ],
@@ -60,7 +64,7 @@
       "linuxqq"
     ]
   },
-  "adaptation": "保留腾讯ARM64 payload与桌面入口；共享Electron配置仅选择Wayland/ANGLE后端，不关闭沙箱、不忽略GPU黑名单；当前未确认无降级可用",
+  "adaptation": "目标Android普通UID无法提供QQ所需SUID或user/PID namespace沙箱；用户已明确接受仅QQ关闭Chromium/Electron内部沙箱。QQ专用入口采用真机出图的早期参数组合：--no-sandbox、--disable-gpu-sandbox、--use-angle=opengles和--ignore-gpu-blocklist；共享启动层补齐Wayland、ANGLE及禁用Vulkan参数。保留腾讯ARM64 payload与Android UID/SELinux边界，不改其它应用的保护配置。",
   "extraPackages": [],
   "display": [
     {
@@ -70,7 +74,12 @@
       "descriptionSources": [
         "https://im.qq.com/linuxqq/index.shtml"
       ],
-      "usageInstructions": ""
+      "usageInstructions": "",
+      "softwareVersions": {
+        "5:3.2.34_53644-1": "3.2.34-53644",
+        "5:3.2.34_53644-2": "3.2.34-53644",
+        "5:3.2.34_53644-3": "3.2.34-53644"
+      }
     }
   ]
 }

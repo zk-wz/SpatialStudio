@@ -63,7 +63,9 @@
     "dataPolicy": {
       "schemaVersion": 1,
       "packageVersions": [
-        "153.0.8010.36-5"
+        "153.0.8010.36-5",
+        "153.0.8010.36-6",
+        "153.0.8010.36-7"
       ],
       "homePaths": [
         ".config/chromium-host-codec-r2",
@@ -85,10 +87,16 @@
       "desktopId": "chromium.desktop",
       "summary": "网页浏览器",
       "usageInstructions": "",
-      "description": "Chromium特供版提升了视频解码能力，支持使用PICO Space Pro的硬件解码能力。",
+      "description": "Chromium 是开源网页浏览器，旨在提供安全、快速、稳定的网页浏览体验。可用于浏览网页、查找资料和使用在线应用。",
+      "notice": "特供版提升了解码能力，支持硬件解码",
       "descriptionSources": [
         "https://www.chromium.org/Home/"
-      ]
+      ],
+      "softwareVersions": {
+        "153.0.8010.36-5": "153.0.8010.36",
+        "153.0.8010.36-6": "153.0.8010.36",
+        "153.0.8010.36-7": "153.0.8010.36"
+      }
     }
   ]
 }

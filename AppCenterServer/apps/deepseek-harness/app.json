@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "id": "deepseek-harness",
+  "packageName": "deepseek-harness",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "deepseek-harness",
+      "desktopId": "deepseek-harness.desktop",
+      "packageName": "deepseek-harness",
+      "launchProfileId": "deepseek-harness-wayland-unsandboxed-v2",
+      "name": "DeepSeek Harness",
+      "categories": [
+        "Development"
+      ],
+      "homepage": "https://github.com/deepseek-ai/deepseek-harness",
+      "license": "MIT",
+      "iconResource": "store_deepseek_harness"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "deepseek-harness",
+      "desktopId": "deepseek-harness.desktop",
+      "packageName": "deepseek-harness",
+      "name": "DeepSeek Harness",
+      "categories": [
+        "Development"
+      ],
+      "comment": "An open-source agent harness",
+      "icon": "deepseek-harness",
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/deepseek-harness"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "deepseek-harness",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "deepseek-harness"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "deepseek-harness",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "deepseek-harness"
+    ]
+  },
+  "adaptation": "基于固定官方源码适配Linux ARM64，运行时使用真实资源目录；按用户默认规则仅关闭不可用的Electron图形沙箱，保留命令隔离；使用原生Wayland与ANGLE GLES",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "deepseek-harness.desktop",
+      "name": "DeepSeek Harness",
+      "summary": "开源智能体框架",
+      "description": "DeepSeek Harness 是 DeepSeek AI 开发的开源智能体框架。采用一切皆插件的架构，由 Cordis 驱动，支持通过插件扩展智能体能力，并在桌面界面中管理工作区、会话与开发任务。",
+      "descriptionSources": [
+        "https://github.com/deepseek-ai/deepseek-harness/blob/2fbf4359b82fb94c03dcce0b831660d87f12ea5c/README.md"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "0.2.1.alpha3-1": "0.2.1-alpha.3",
+        "0.2.1.alpha3-2": "0.2.1-alpha.3",
+        "0.2.1.alpha3-3": "0.2.1-alpha.3"
+      }
+    }
+  ]
+}

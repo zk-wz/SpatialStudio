@@ -8,7 +8,7 @@
       "appId": "firefox",
       "desktopId": "firefox.desktop",
       "packageName": "firefox",
-      "launchProfileId": "firefox-wayland-v2",
+      "launchProfileId": "firefox-wayland-unsandboxed-v3",
       "name": "Firefox 火狐浏览器",
       "categories": [
         "Network",
@@ -34,6 +34,12 @@
       "backend": "native-wayland",
       "validation": "unverified",
       "execOverride": [
+        "/usr/bin/env",
+        "MOZ_DISABLE_CONTENT_SANDBOX=1",
+        "MOZ_DISABLE_RDD_SANDBOX=1",
+        "MOZ_DISABLE_UTILITY_SANDBOX=1",
+        "MOZ_DISABLE_SOCKET_PROCESS_SANDBOX=1",
+        "MOZ_DISABLE_GMP_SANDBOX=1",
         "/usr/bin/firefox"
       ]
     }
@@ -62,7 +68,10 @@
     "dataPolicy": {
       "schemaVersion": 1,
       "packageVersions": [
-        "157.0-2"
+        "157.0-2",
+        "157.0.1-2",
+        "157.0.1-3",
+        "157.0.1-4"
       ],
       "homePaths": [
         ".config/mozilla/firefox",
@@ -78,7 +87,7 @@
       ]
     }
   },
-  "adaptation": "直接启动Firefox，保持默认内容沙箱、共享内存封印及Utility音频路由；源码修订在只读重开被拒绝时采用经内核验证的写入封印交付memfd，不放宽接收检查；namespace及完整安全范围分别评估",
+  "adaptation": "按用户接受配置关闭Firefox内部内容、RDD、Utility、Socket及GMP沙箱，仅限本入口及子进程；Android宿主隔离与共享内存封印、接收检查保持，不注入Utility外音频偏好，不宣称宿主namespace能力已补齐",
   "extraPackages": [],
   "display": [
     {
@@ -88,7 +97,14 @@
       "descriptionSources": [
         "https://www.firefox.com/en-US/features/"
       ],
-      "usageInstructions": ""
+      "usageInstructions": "",
+      "softwareVersions": {
+        "157.0-1": "157.0",
+        "157.0-2": "157.0",
+        "157.0.1-2": "157.0.1",
+        "157.0.1-3": "157.0.1",
+        "157.0.1-4": "157.0.1"
+      }
     }
   ]
 }

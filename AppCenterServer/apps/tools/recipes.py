@@ -59,6 +59,24 @@ def identifier(value, pattern=r'[a-z0-9][a-z0-9-]*'):
 
 
 def validate_display(row):
+    if 'name' in row and (not isinstance(row['name'], str) or not 1 <= len(row['name']) <= 160):
+        raise ValueError('应用展示名称不合法')
+    if 'communityClient' in row and type(row['communityClient']) is not bool:
+        raise ValueError('社区客户端标记必须为布尔值')
+    if not isinstance(row.get('notice', ''), str) or len(row.get('notice', '')) > 256:
+        raise ValueError('详情提示必须为有界纯文本')
+    versions = row.get('softwareVersions', {})
+    if not isinstance(versions, dict) or len(versions) > 32:
+        raise ValueError('软件版本映射必须为有界对象')
+    for package_version, software_version in versions.items():
+        identifier(package_version, r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+        identifier(software_version, r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+    copy = ' '.join(str(row.get(field, '')) for field in ('name', 'summary', 'description', 'notice')).lower()
+    if any(marker in copy for marker in ('待用户确认', '待用户验证', '待审核', '本测试供给',
+                                       'await review', 'testing supply')):
+        raise ValueError('应用展示文案不能包含测试或审核状态')
+    if row.get('communityClient') and any(marker in copy for marker in ('非官方', 'unofficial', 'slacky', 'vesktop')):
+        raise ValueError('社区客户端来源仅在详情提示中展示')
     if not isinstance(row['summary'], str) or not row['summary'].strip() or len(row['summary']) > 80:
         raise ValueError('应用简介必须为简短的功能描述')
     if not isinstance(row['description'], str) or len(row['description']) > 1024:
@@ -101,6 +119,30 @@ def validate_data_policy(app):
         raise ValueError('应用数据策略需要上游核实来源')
 
 
+def standalone_source(lock):
+    """Validate a new source package that has no upstream pacman template."""
+    spec = lock.get('build', {}).get('newPackage')
+    if spec is None:
+        return False
+    if (lock['mode'] != 'source' or not isinstance(spec, dict)
+            or set(spec) != {'description', 'url', 'depends'}
+            or lock.get('repackFrom') or lock['package']['version'] != lock['packageVersion']):
+        raise ValueError('独立源码包声明无效')
+    for value in [spec['description'], spec['url'], *lock['package']['license']]:
+        if not isinstance(value, str) or not value or len(value) > 512 or any(ord(c) < 32 for c in value):
+            raise ValueError('独立源码包元信息无效')
+    if not spec['url'].startswith('https://') or not lock['package']['license']:
+        raise ValueError('独立源码包来源或许可缺失')
+    dependencies = spec['depends']
+    if (not isinstance(dependencies, list) or len(dependencies) > 128
+            or any(not isinstance(v, str) or not re.fullmatch(r'[a-z0-9][a-z0-9_+.:<>=-]{0,127}', v)
+                   for v in dependencies)):
+        raise ValueError('独立源码包依赖无效')
+    if lock['build'].get('executor', 'arch') not in ('arch', 'linux-host'):
+        raise ValueError('源码构建执行域无效')
+    return True
+
+
 def recipe(name, version, apps_root=APPS):
     identifier(name)
     identifier(version, r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
@@ -111,6 +153,9 @@ def recipe(name, version, apps_root=APPS):
         raise ValueError('配方schema或身份不一致')
     identifier(app['packageName'])
     identifier(lock['packageVersion'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+    if ('packageCompressionPreset' in lock and
+            (type(lock['packageCompressionPreset']) is not int or not 0 <= lock['packageCompressionPreset'] <= 9)):
+        raise ValueError('安装包压缩级别必须为0至9整数')
     if lock['mode'] not in ('repository', 'source', 'binary', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
         raise ValueError('供给模式不一致')
     displays = app['display']
@@ -155,7 +200,7 @@ def recipe(name, version, apps_root=APPS):
         pkg = lock['package']
         if pkg['name'] != app['packageName'] or pkg['architecture'] not in ('aarch64', 'any'):
             raise ValueError('包身份或架构不一致')
-        for field in (() if lock['mode'] == 'binary' else ('sha256', 'signatureSha256')):
+        for field in (() if lock['mode'] == 'binary' or standalone_source(lock) else ('sha256', 'signatureSha256')):
             if not re.fullmatch(r'[a-f0-9]{64}', pkg[field]):
                 raise ValueError('包hash未锁定')
         if lock['mode'] == 'repository' and pkg['version'] != lock['packageVersion']:
@@ -188,6 +233,20 @@ def recipe(name, version, apps_root=APPS):
             raise ValueError('源码来源未锁定')
         if digest(inside(lock['build']['script'], directory)) != lock['build']['scriptSha256']:
             raise ValueError('编译脚本改变，需要维护版本锁与包修订')
+        locked_files = lock['build'].get('lockedFiles', [])
+        if not isinstance(locked_files, list) or len(locked_files) > 32:
+            raise ValueError('源码构建附加输入必须为有界列表')
+        for entry in locked_files:
+            if (not isinstance(entry, dict) or set(entry) != {'file', 'sha256'}
+                    or not re.fullmatch(r'[a-f0-9]{64}', entry['sha256'])
+                    or digest(inside(entry['file'], directory)) != entry['sha256']):
+                raise ValueError('源码构建附加输入改变，需要维护版本锁与包修订')
+    if 'browserDefaults' in lock:
+        policy = lock['browserDefaults']
+        if (not isinstance(policy, dict) or set(policy) != {'schemaVersion', 'scriptSha256'} or
+                type(policy['schemaVersion']) is not int or policy['schemaVersion'] != 1 or
+                not re.fullmatch(r'[a-f0-9]{64}', policy['scriptSha256'])):
+            raise ValueError('浏览器默认关联脚本未锁定')
     if lock['mode'] == 'binary':
         from build_vendor import validate_lock
         validate_lock(lock)
@@ -302,11 +361,15 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             launch = copy.deepcopy(next(a for a in app['launch'] if a['appId'] == name))
             pick = next(a for a in body['apps'] if a['appId'] == name)
             launch['validation'] = pick.get('validation', 'unverified')
+            launch['homepage'] = row['homepage']
+            launch['license'] = row['license']
             launches.append(launch)
             display = next(d for d in app['display'] if d['desktopId'] == row['desktopId'])
-            presentations.append(dict(desktopId=display['desktopId'], summary=display['summary'],
-                description=display['description'], usageInstructions=display['usageInstructions'],
-                packageName=app['packageName'], version=lock['packageVersion']))
+            presentations.append(dict(desktopId=display['desktopId'], name=display.get('name', ''),
+                communityClient=display.get('communityClient', False), summary=display['summary'],
+                description=display['description'], notice=display.get('notice', ''), usageInstructions=display['usageInstructions'],
+                packageName=app['packageName'], version=lock['packageVersion'],
+                softwareVersions=copy.deepcopy(display.get('softwareVersions', {}))))
     for visible in body['entryPolicy']['visibleEntries']:
         directory = apps_root / visible['packageName']
         if not (directory / 'app.json').is_file() or not read(directory / 'app.json')['builtin']:
@@ -315,8 +378,9 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         if visible['desktopId'] not in {row['desktopId'] for row in app['display']}:
             raise ValueError('额外展示入口不属于平台内置配方')
         display = next(d for d in app['display'] if d['desktopId'] == visible['desktopId'])
-        presentations.append(dict(desktopId=display['desktopId'], summary=display['summary'],
-            description=display['description'], usageInstructions=display['usageInstructions'],
+        presentations.append(dict(desktopId=display['desktopId'], name=display.get('name', ''),
+            communityClient=display.get('communityClient', False), summary=display['summary'],
+            description=display['description'], notice=display.get('notice', ''), usageInstructions=display['usageInstructions'],
             packageName=app['packageName'], version=lock['packageVersion']))
     # APK-owned Host apps have no Linux desktop/package or signed download transaction.
     builtins = body.get('builtinApps', [])
@@ -338,7 +402,8 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             raise ValueError('APK内置应用分类不合法')
         seen_builtins.add(desktop)
         display = next(d for d in app['display'] if d['desktopId'] == desktop)
-        presentations.append(dict(desktopId=desktop, summary=display['summary'], description=display['description'],
+        presentations.append(dict(desktopId=desktop, name=display.get('name', ''),
+            communityClient=display.get('communityClient', False), summary=display['summary'], description=display['description'], notice=display.get('notice', ''),
             usageInstructions=display['usageInstructions'], packageName=app['packageName'], version=lock['packageVersion']))
     order = body.get('recommendationOrder', [])
     if not isinstance(order, list) or len(order) > 64 or any(not isinstance(d, str) for d in order) or len(order) != len(set(order)):

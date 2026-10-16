@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-10-16",
+  "selection": "AppCenterServer/apps/client-versions/1.0.42.json",
+  "catalogSha256": "19474e0cbde1bb9a81f710ae6d1f408ccd7588e8ed29c17c72b30a220ff2851b",
+  "bundles": [
+    {
+      "packageName": "imv",
+      "version": "5.0.1-4",
+      "filename": "imv-5.0.1-4-9c5a2d39e1d769f8-aarch64.tar.gz",
+      "size": 491679575,
+      "sha256": "f7bae515f708c36383c6e2597ae8dfaaa62fc4615bb8e1205ee0b14fd43af685",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/imv-5.0.1-4-9c5a2d39e1d769f8-aarch64.tar.gz"
+    },
+    {
+      "packageName": "libreoffice-fresh",
+      "version": "26.8.0-3",
+      "filename": "libreoffice-26.8.0-3-55580cb3f57c967c-aarch64.tar.gz",
+      "size": 642221082,
+      "sha256": "b39b20c7555098ef5686e0492837048dab933db38e253697e5150600ea5b6973",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/libreoffice-26.8.0-3-55580cb3f57c967c-aarch64.tar.gz"
+    },
+    {
+      "packageName": "linuxqq",
+      "version": "5:3.2.34_53644-3",
+      "filename": "linuxqq-5_3.2.34_53644-3-629a06d48b2a4a03-aarch64.tar.gz",
+      "size": 745892026,
+      "sha256": "13837fa9f4d720ad1ace23cdd5fb352dde99f43ec26739bf23f511bfa2ed06db",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/linuxqq-5_3.2.34_53644-3-629a06d48b2a4a03-aarch64.tar.gz"
+    },
+    {
+      "packageName": "code",
+      "version": "1.140.0-7",
+      "filename": "vscode-1.140.0-7-78aa2ecddd417cc1-aarch64.tar.gz",
+      "size": 773587332,
+      "sha256": "d523f109db25253a7463b22e98f3e6f5851d59fa692c5c11867da2f66df7ca99",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/vscode-1.140.0-7-78aa2ecddd417cc1-aarch64.tar.gz"
+    },
+    {
+      "packageName": "moonlight-qt",
+      "version": "6.1.0-9",
+      "filename": "moonlight-6.1.0-9-dab559cb9a86af46-aarch64.tar.gz",
+      "size": 563163307,
+      "sha256": "e0ff94f48c04083dfdc40ca8ec3de0e548dab67fbc121ae60be0c53f301ec07f",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/moonlight-6.1.0-9-dab559cb9a86af46-aarch64.tar.gz"
+    },
+    {
+      "packageName": "remmina",
+      "version": "1:1.4.43-3",
+      "filename": "remmina-1_1.4.43-3-935bc3b33b07d2fd-aarch64.tar.gz",
+      "size": 545255125,
+      "sha256": "7b5c36edb970cdddf7ada076a8cdb0170d1cbe54768dca01bb2adcb562b4826e",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/remmina-1_1.4.43-3-935bc3b33b07d2fd-aarch64.tar.gz"
+    },
+    {
+      "packageName": "postman",
+      "version": "12.32.1-1",
+      "filename": "postman-12.32.1-1-c239963e8606630a-aarch64.tar.gz",
+      "size": 676537704,
+      "sha256": "dc42dd5969783ee8e7b189eed6670d73178b579d9150e7bf49e3f931de9ce0a9",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/postman-12.32.1-1-c239963e8606630a-aarch64.tar.gz"
+    },
+    {
+      "packageName": "obsidian",
+      "version": "1.14.4-1",
+      "filename": "obsidian-1.14.4-1-9b12bb1b451f45ae-aarch64.tar.gz",
+      "size": 615972863,
+      "sha256": "41d8e849d8f5065a1386c1267fc199c2e8ce964266159becae823e3a109792b2",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/obsidian-1.14.4-1-9b12bb1b451f45ae-aarch64.tar.gz"
+    },
+    {
+      "packageName": "vesktop",
+      "version": "1.6.7-2",
+      "filename": "vesktop-1.6.7-2-d4a1871710abf075-aarch64.tar.gz",
+      "size": 610870541,
+      "sha256": "549694ee3aaa62a4632716f811a1d8fe9d16be2afa6e9f783fc31a16f72133d0",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/vesktop-1.6.7-2-d4a1871710abf075-aarch64.tar.gz"
+    },
+    {
+      "packageName": "slacky",
+      "version": "1.0.0-2",
+      "filename": "slack-web-1.0.0-2-068ca01e4a1a28c7-aarch64.tar.gz",
+      "size": 603354863,
+      "sha256": "a02696460d4337719077b04452e2e58742d031ea541e1470a6092b42859695b6",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/slack-web-1.0.0-2-068ca01e4a1a28c7-aarch64.tar.gz"
+    },
+    {
+      "packageName": "wechat",
+      "version": "4.1.13.26-2",
+      "filename": "wechat-4.1.13.26-2-7d41c14af160f08e-aarch64.tar.gz",
+      "size": 771868382,
+      "sha256": "42cd3c919af4ff7a4f9ea302fc757e2cff9b7ef8ded217038eae826365948716",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/wechat-4.1.13.26-2-7d41c14af160f08e-aarch64.tar.gz"
+    },
+    {
+      "packageName": "chatgpt",
+      "version": "26.1007.71326-3",
+      "filename": "codex-26.1007.71326-3-009f4a96af9d5c47-aarch64.tar.gz",
+      "size": 1052519460,
+      "sha256": "c20daf18783d7f6e16b5019154511313593442cb4c9ddbcbf285e10ed422903c",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/codex-26.1007.71326-3-009f4a96af9d5c47-aarch64.tar.gz"
+    },
+    {
+      "packageName": "deepseek-harness",
+      "version": "0.2.1.alpha3-3",
+      "filename": "deepseek-harness-0.2.1.alpha3-3-0fbcd2dfd087c143-aarch64.tar.gz",
+      "size": 789682208,
+      "sha256": "2653cf880a99d54fc05d4ff6f8161e9dc71e4a22d949c17af8110d93fd03cfa5",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/deepseek-harness-0.2.1.alpha3-3-0fbcd2dfd087c143-aarch64.tar.gz"
+    }
+  ]
+}

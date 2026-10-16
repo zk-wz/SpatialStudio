@@ -17,10 +17,10 @@
 | 软件/入口 | 已核实默认数据位置（相对HOME） | 删除内容及边界 | 策略 |
 |---|---|---|---|
 | GIMP 3.2.6-2 | `.config/GIMP`、`.cache/gimp`；上游迁移识别的`.gimp-3.2`、`.gimp-3.0`及`.gimp-2.10/2.8/2.6/2.4/2.2/2.0`各独立目录 | 默认个人配置、会话尺寸、自定义资源、插件及独立缓存；保留范围外图片，清理旧式配置避免重新迁移。其他Flatpak/Snap安装及自定义外部资料不属于本供给范围 | 已配置 |
-| Chromium 153.0.8010.36-1/-3 | `.config/chromium`、`.cache/chromium` | 全部默认浏览器profile、书签、历史、cookies、扩展和缓存；下载文件保留 | 已配置 |
-| Firefox 157.0-2 | `.config/mozilla/firefox`、`.mozilla/firefox`、`.cache/mozilla/firefox` | 当前XDG与旧布局的profile、索引、书签、历史、登录资料、扩展及缓存；不删除整个mozilla目录 | 已配置 |
+| Chromium 153.0.8010.36-5/-6/-7 | `.config/chromium-host-codec-r2`、`.cache/chromium-host-codec-r2` | 全部默认浏览器profile、书签、历史、cookies、扩展和缓存；下载文件保留 | 已配置 |
+| Firefox 157.0-2、157.0.1-2/-3/-4 | `.config/mozilla/firefox`、`.mozilla/firefox`、`.cache/mozilla/firefox` | 当前XDG与旧布局的profile、索引、书签、历史、登录资料、扩展及缓存；不删除整个mozilla目录 | 已配置 |
 | VS Code 1.140.0-6/-7 | `.config/Code`、HOME直属`.vscode` | 个人设置、会话、恢复数据、扩展；工程目录及工程内`.vscode`不删除 | 已配置 |
-| LibreOffice Writer/Calc/Impress 26.8.0-2 | `.config/libreoffice` | 三个入口共用的个人设置、扩展、模板、恢复/备份资料；用户文档保留，重置共同生效 | 已配置，共套件 |
+| LibreOffice Writer/Calc/Impress 26.8.0-2、26.8.0-3 | `.config/libreoffice` | 三个入口共用的个人设置、扩展、模板、恢复/备份资料；用户文档保留，重置共同生效 | 已配置，共套件 |
 | mpv 1:0.41.0-6 | `.config/mpv`、`.mpv`、`.cache/mpv`、`.local/state/mpv` | 新旧个人配置、脚本、state中的watch_later/播放历史及缓存；系统托管默认及视频文件保留 | 已配置 |
 | imv 5.0.1-4 | `.config/imv`、`.imv_config`、`.imv` | 上游三处个人配置搜索位置；未发现应用专属持久图片数据库，图片文件保留 | 已配置 |
 | Moonlight 6.1.0-9 | `.config/Moonlight Game Streaming Project/Moonlight.conf`、`.cache/Moonlight Game Streaming Project/Moonlight` | QSettings中的偏好、主机与客户端身份，以及boxart/QML/兼容缓存；不改远端Sunshine资料，portable模式不属于本供给 | 已配置 |
@@ -49,3 +49,5 @@
 主机检查覆盖策略生成、套件范围、版本与身份匹配、非法/共享路径拒绝、清理边界、祖先及根软链接、目录内链接、确认取消/重复/过期、卸载失败/未知结果不清数据和重索引不重复删除。真机采用Debug，在自有临时数据上执行实际Android安全目录操作，再对代表性应用验证产品重置/清除流程和正常启动；不会为验证清空用户资料。结果和设备范围另行记录，不以这份路径核实表宣称全部应用已实机重置。
 
 2026-10-09当前策略的服务器122项检查通过；匹配客户端Debug版本已用实际Android目录夹具覆盖8条策略，并完成imv的取消/过期确认、重置、运行中拒绝、清除卸载与签名重装、普通卸载保留配置及文档、恢复后实际图片显示。测试只操作自建资料，未清空用户profile；这不授予未启用四款清理能力，也不表示逐款实际账号资料全部重置通过。
+
+2026-10-15，Chromium153.0.8010.36-6/-7与Firefox157.0.1-3/-4仅调整默认浏览器安装后策略；逐文件核验主程序与既有配置路径相关payload不变，沿用前修订已核实的清理范围并扩展精确包版本匹配，不清共享mimeapps.list或默认浏览器选择。

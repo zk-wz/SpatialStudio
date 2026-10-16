@@ -78,7 +78,10 @@
         "https://remmina.org/remmina-rdp/",
         "https://remmina.org/remmina-vnc/"
       ],
-      "usageInstructions": ""
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1:1.4.43-3": "1.4.43"
+      }
     }
   ],
   "installExtraPackages": [

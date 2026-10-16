@@ -1,0 +1,312 @@
+{
+  "schemaVersion": 1,
+  "clientVersion": "1.0.27",
+  "channel": "testing",
+  "apps": [
+    {
+      "appId": "org.xfce.mousepad",
+      "recipe": "mousepad",
+      "version": "0.7.0-1",
+      "validation": "unverified"
+    },
+    {
+      "appId": "chromium",
+      "recipe": "chromium",
+      "version": "153.0.8010.36-5",
+      "validation": "verified"
+    },
+    {
+      "appId": "firefox",
+      "recipe": "firefox",
+      "version": "157.0-2",
+      "validation": "unverified"
+    },
+    {
+      "appId": "thunar",
+      "recipe": "thunar",
+      "version": "4.20.10-1",
+      "validation": "unverified"
+    },
+    {
+      "appId": "gimp",
+      "recipe": "gimp",
+      "version": "3.2.6-2",
+      "validation": "unverified"
+    },
+    {
+      "appId": "mpv",
+      "recipe": "mpv",
+      "version": "1:0.41.0-6",
+      "validation": "verified"
+    },
+    {
+      "appId": "imv",
+      "recipe": "imv",
+      "version": "5.0.1-4",
+      "recipeVersion": "5.0.1-audit1",
+      "validation": "unverified"
+    },
+    {
+      "appId": "libreoffice-writer",
+      "recipe": "libreoffice",
+      "version": "26.8.0-2",
+      "validation": "unverified"
+    },
+    {
+      "appId": "libreoffice-calc",
+      "recipe": "libreoffice",
+      "version": "26.8.0-2",
+      "validation": "unverified"
+    },
+    {
+      "appId": "libreoffice-impress",
+      "recipe": "libreoffice",
+      "version": "26.8.0-2",
+      "validation": "unverified"
+    },
+    {
+      "appId": "qq",
+      "recipe": "linuxqq",
+      "version": "5:3.2.34_53644-2",
+      "recipeVersion": "3.2.34-53644-2",
+      "validation": "unverified"
+    },
+    {
+      "appId": "vscode",
+      "recipe": "vscode",
+      "version": "1.140.0-7",
+      "recipeVersion": "1.140.0-7",
+      "validation": "verified"
+    },
+    {
+      "appId": "moonlight",
+      "recipe": "moonlight",
+      "version": "6.1.0-9",
+      "recipeVersion": "6.1.0-9",
+      "validation": "unverified"
+    },
+    {
+      "appId": "remmina",
+      "recipe": "remmina",
+      "version": "1:1.4.43-3",
+      "recipeVersion": "1:1.4.43-3-rdp1",
+      "validation": "unverified"
+    },
+    {
+      "appId": "postman",
+      "recipe": "postman",
+      "version": "12.32.1-1",
+      "validation": "unverified"
+    },
+    {
+      "appId": "obsidian",
+      "recipe": "obsidian",
+      "version": "1.14.4-1",
+      "validation": "unverified"
+    },
+    {
+      "appId": "vesktop",
+      "recipe": "vesktop",
+      "version": "1.6.7-2",
+      "validation": "unverified"
+    },
+    {
+      "appId": "slack-web",
+      "recipe": "slack-web",
+      "version": "1.0.0-2",
+      "validation": "unverified"
+    }
+  ],
+  "entryPolicy": {
+    "packageName": "spatialdesktop-app-entries",
+    "version": "1.0.27-1",
+    "buildDate": 1791475200,
+    "entries": [
+      {
+        "desktopId": "foot-server.desktop",
+        "name": "Foot Server",
+        "exec": "foot --server",
+        "reason": "后台终端服务，不是独立窗口入口",
+        "packageName": "foot",
+        "version": "1.28.0-2"
+      },
+      {
+        "desktopId": "footclient.desktop",
+        "name": "Foot Client",
+        "exec": "footclient",
+        "reason": "需要已运行的 Foot Server；平台使用内置独立终端",
+        "packageName": "foot",
+        "version": "1.28.0-2"
+      },
+      {
+        "desktopId": "avahi-discover.desktop",
+        "name": "Avahi Zeroconf Browser",
+        "exec": "/usr/bin/avahi-discover",
+        "reason": "当前平台未提供 Avahi 服务发现会话",
+        "packageName": "avahi",
+        "version": "1:0.9rc5-1"
+      },
+      {
+        "desktopId": "bssh.desktop",
+        "name": "Avahi SSH Server Browser",
+        "exec": "/usr/bin/bssh",
+        "reason": "当前平台未提供 Avahi 服务发现会话",
+        "packageName": "avahi",
+        "version": "1:0.9rc5-1"
+      },
+      {
+        "desktopId": "bvnc.desktop",
+        "name": "Avahi VNC Server Browser",
+        "exec": "/usr/bin/bvnc",
+        "reason": "当前平台未提供 Avahi 服务发现会话",
+        "packageName": "avahi",
+        "version": "1:0.9rc5-1"
+      },
+      {
+        "desktopId": "foot.desktop",
+        "name": "Foot",
+        "exec": "foot",
+        "reason": "与平台内置终端重复，终端只保留一个主入口",
+        "packageName": "foot",
+        "version": "1.28.0-2"
+      },
+      {
+        "desktopId": "libreoffice-base.desktop",
+        "name": "LibreOffice Base",
+        "exec": "libreoffice --base",
+        "reason": "当前套件供给仅公开 Writer/Calc/Impress；Base 尚无平台功能审核",
+        "packageName": "libreoffice-fresh",
+        "version": "26.8.0-2"
+      },
+      {
+        "desktopId": "libreoffice-draw.desktop",
+        "name": "LibreOffice Draw",
+        "exec": "libreoffice --draw",
+        "reason": "当前套件供给仅公开 Writer/Calc/Impress；Draw 尚无平台功能审核",
+        "packageName": "libreoffice-fresh",
+        "version": "26.8.0-2"
+      },
+      {
+        "desktopId": "libreoffice-math.desktop",
+        "name": "LibreOffice Math",
+        "exec": "libreoffice --math",
+        "reason": "公式编辑作为文档内功能，不单列应用卡片",
+        "packageName": "libreoffice-fresh",
+        "version": "26.8.0-2"
+      },
+      {
+        "desktopId": "libreoffice-startcenter.desktop",
+        "name": "LibreOffice",
+        "exec": "libreoffice",
+        "reason": "套件启动中心与 Writer/Calc/Impress 主入口重复",
+        "packageName": "libreoffice-fresh",
+        "version": "26.8.0-2"
+      },
+      {
+        "desktopId": "lstopo.desktop",
+        "name": "Hardware Locality lstopo",
+        "exec": "lstopo",
+        "reason": "hwloc 依赖附带的硬件拓扑诊断工具",
+        "packageName": "hwloc",
+        "version": "2.14.0-1"
+      },
+      {
+        "desktopId": "qv4l2.desktop",
+        "name": "Qt V4L2 test Utility",
+        "exec": "qv4l2",
+        "reason": "依赖附带的 Linux V4L2 诊断；平台不提供该设备接口",
+        "packageName": "v4l-utils",
+        "version": "1.32.0-2"
+      },
+      {
+        "desktopId": "qvidcap.desktop",
+        "name": "Qt V4L2 video capture utility",
+        "exec": "qvidcap",
+        "reason": "依赖附带的 Linux V4L2 采集；平台不提供该设备接口",
+        "packageName": "v4l-utils",
+        "version": "1.32.0-2"
+      },
+      {
+        "desktopId": "thunar-bulk-rename.desktop",
+        "name": "Thunar Bulk Rename",
+        "exec": "thunar --bulk-rename",
+        "reason": "文件管理器子功能，由 Thunar 内部访问，不单列卡片",
+        "packageName": "thunar",
+        "version": "4.20.10-1"
+      },
+      {
+        "desktopId": "thunar-settings.desktop",
+        "name": "Thunar Preferences",
+        "exec": "thunar-settings",
+        "reason": "文件管理器设置，由 Thunar 内部访问，不单列卡片",
+        "packageName": "thunar",
+        "version": "4.20.10-1"
+      },
+      {
+        "desktopId": "xfce4-about.desktop",
+        "name": "About Xfce",
+        "exec": "xfce4-about",
+        "reason": "Xfce 桌面关于工具，当前会话不是 Xfce",
+        "packageName": "libxfce4ui",
+        "version": "4.20.2-1"
+      }
+    ],
+    "visibleEntries": [
+      {
+        "desktopId": "spatialdesktop-terminal.desktop",
+        "iconResource": "store_foot",
+        "reason": "平台内置终端主入口",
+        "packageName": "foot",
+        "version": "1.28.0-2"
+      }
+    ]
+  },
+  "recommendationOrder": [
+    "thunar.desktop",
+    "firefox.desktop",
+    "libreoffice-writer.desktop",
+    "libreoffice-calc.desktop",
+    "libreoffice-impress.desktop",
+    "spatialstudio-player.desktop",
+    "mpv.desktop",
+    "imv.desktop",
+    "org.xfce.mousepad.desktop",
+    "chromium.desktop",
+    "gimp.desktop",
+    "spatialdesktop-terminal.desktop",
+    "com.microsoft.VSCode.desktop",
+    "postman.desktop",
+    "obsidian.desktop",
+    "qq.desktop",
+    "vesktop.desktop",
+    "slacky.desktop",
+    "com.moonlight_stream.Moonlight.desktop",
+    "org.remmina.Remmina.desktop"
+  ],
+  "storeOpenPolicies": [],
+  "runtimeRecipes": [
+    {
+      "recipe": "glycin",
+      "version": "2.1.5-8",
+      "packageName": "glycin",
+      "packageVersion": "2.1.5-8"
+    }
+  ],
+  "builtinApps": [
+    {
+      "recipe": "spatialstudio-player",
+      "version": "1.0.0",
+      "appId": "com.zkwz.spatialstudio.player",
+      "desktopId": "spatialstudio-player.desktop",
+      "packageName": "spatialstudio-player",
+      "name": "SpatialStudio 播放器",
+      "iconResource": "store_spatialstudio_player",
+      "categories": [
+        "AudioVideo",
+        "Player"
+      ],
+      "backend": "host-media",
+      "validation": "unverified"
+    }
+  ]
+}

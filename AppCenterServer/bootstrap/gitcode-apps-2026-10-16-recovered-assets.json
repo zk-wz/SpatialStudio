@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-10-16",
+  "selection": "AppCenterServer/apps/client-versions/1.0.42.json",
+  "catalogSha256": "19474e0cbde1bb9a81f710ae6d1f408ccd7588e8ed29c17c72b30a220ff2851b",
+  "bundles": [
+    {
+      "packageName": "mousepad",
+      "version": "0.7.0-1",
+      "filename": "mousepad-0.7.0-1-22beea11f99f6911-aarch64.tar.gz",
+      "size": 507862580,
+      "sha256": "e7aaacc28c95b926ac3ca220094328f866d929efc9343b5c0756fda3e786a51b",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/mousepad-0.7.0-1-22beea11f99f6911-aarch64.tar.gz"
+    },
+    {
+      "packageName": "chromium",
+      "version": "153.0.8010.36-7",
+      "filename": "chromium-153.0.8010.36-7-80a218f31ecf78be-aarch64.tar.gz",
+      "size": 683442608,
+      "sha256": "0178f9883e30e75d98259361069e4cad9e40e27208d3f2e3b9fbb26fdd3c8a94",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/chromium-153.0.8010.36-7-80a218f31ecf78be-aarch64.tar.gz"
+    },
+    {
+      "packageName": "firefox",
+      "version": "157.0.1-4",
+      "filename": "firefox-157.0.1-4-0b3a7482fb7fe7b8-aarch64.tar.gz",
+      "size": 633978197,
+      "sha256": "9f23cda6f96fec1584c3f3a2a97fcbeb775a1267d3ab0b0bb4fb8b6d8468ed1d",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/firefox-157.0.1-4-0b3a7482fb7fe7b8-aarch64.tar.gz"
+    },
+    {
+      "packageName": "thunar",
+      "version": "4.20.10-1",
+      "filename": "thunar-4.20.10-1-4c1f2ca3388a1061-aarch64.tar.gz",
+      "size": 509833095,
+      "sha256": "6d2b78ae85fd7635d5205f26eed5da3782ed4c1c814b66d7950c5683c198a9e8",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/thunar-4.20.10-1-4c1f2ca3388a1061-aarch64.tar.gz"
+    },
+    {
+      "packageName": "gimp",
+      "version": "3.2.6-2",
+      "filename": "gimp-3.2.6-2-2a030a2b85140a07-aarch64.tar.gz",
+      "size": 582286620,
+      "sha256": "98d17902c8888c32a40135a85f2dbfb678ca04773ec49b0ab6de8d8802cf90dd",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/gimp-3.2.6-2-2a030a2b85140a07-aarch64.tar.gz"
+    },
+    {
+      "packageName": "mpv",
+      "version": "1:0.41.0-6",
+      "filename": "mpv-1_0.41.0-6-2b0d55afc5d981ed-aarch64.tar.gz",
+      "size": 523313974,
+      "sha256": "5d01edf1cb11033cfd0a0f36f704975b87a7fa49424f58c3551a05653460cc3b",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-10-16/mpv-1_0.41.0-6-2b0d55afc5d981ed-aarch64.tar.gz"
+    }
+  ]
+}

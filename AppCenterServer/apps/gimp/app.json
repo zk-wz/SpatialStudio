@@ -99,7 +99,10 @@
       "description": "GIMP 是开源图像编辑工具，用于照片修整、图像合成和绘图。可以对画面进行裁剪、色彩调整和局部编辑，结合图层组织复杂作品，适合处理照片和制作图片素材。",
       "descriptionSources": [
         "https://www.gimp.org/about/"
-      ]
+      ],
+      "softwareVersions": {
+        "3.2.6-2": "3.2.6"
+      }
     }
   ]
 }

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """验签当前目录，核对每个公开合集及其内部成员；不安装应用或修改制品。"""
+import argparse
 import json
 from pathlib import Path
 import sys
@@ -11,13 +12,17 @@ sys.path.insert(0, str(ROOT / 'AppCenterServer/server'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
 from lib.project_config import load_config
 from service import load_release
-from recipes import digest
+from recipes import digest, identifier
 from build_bundle import verify
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--release-id', help='核验指定已发布目录，供切换本机来源前检查')
+    args = parser.parse_args()
     config = load_config()
-    release = config.get('appcenter.release_id')
+    release = args.release_id or config.get('appcenter.release_id')
+    identifier(release, r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
     catalog, _ = load_release(config.path_value('appcenter.data_dir') / 'releases' / release,
                               config.path_value('appcenter.catalog_public_key'))
     directory = config.path_value('appcenter_files.data_dir') / release

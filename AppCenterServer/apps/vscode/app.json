@@ -92,7 +92,10 @@
       "descriptionSources": [
         "https://code.visualstudio.com/docs"
       ],
-      "usageInstructions": ""
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1.140.0-7": "1.140.0"
+      }
     }
   ]
 }

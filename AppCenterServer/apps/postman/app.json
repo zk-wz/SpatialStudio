@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "id": "postman",
+  "packageName": "postman",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "postman",
+      "desktopId": "postman.desktop",
+      "packageName": "postman",
+      "launchProfileId": "postman-wayland-unsandboxed-v1",
+      "name": "Postman",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "homepage": "https://www.postman.com/",
+      "license": "LicenseRef-Postman",
+      "iconResource": "store_postman"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "postman",
+      "desktopId": "postman.desktop",
+      "packageName": "postman",
+      "name": "Postman",
+      "comment": "Postman 是 API 开发与测试工具",
+      "icon": "postman",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/lib/postman/app/postman",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "postman",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "postman"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "postman",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "postman"
+    ]
+  },
+  "adaptation": "保留官方ARM64资源树；当前设备缺少Linux内部沙箱要求的namespace和真实setuid权限，按用户授权仅对本配方关闭内部沙箱；使用原生Wayland/ANGLE，未改应用源码，Android宿主UID与SELinux隔离保持",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "postman.desktop",
+      "summary": "API 开发与请求测试",
+      "description": "Postman 是 API 开发与测试工具，可以发送 HTTP 请求、查看响应、整理请求集合并编写自动化测试。通过工作区协作和同步功能，方便团队设计、调试与维护 API。",
+      "descriptionSources": [
+        "https://www.postman.com/downloads/"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "12.32.1-1": "12.32.1"
+      }
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
@@ -92,7 +93,8 @@ class SourcePayloadTest(unittest.TestCase):
             archive.addfile(member, io.BytesIO(info))
         lock = dict(version='1-2', packageVersion='1-2', source={}, patches=[],
                     build=dict(replace={}, replaceTree={'usr/lib/browser': 'product'}))
-        result = pack(self.root / 'browser', lock, self.work, basis)
+        with patch('build_app.recipe', return_value=(self.root / 'browser', {'client': []}, lock)):
+            result = pack(self.root / 'browser', lock, self.work, basis)
         with tarfile.open(result) as archive:
             self.assertTrue(all((m.uid, m.gid, m.uname, m.gname) == (0, 0, 'root', 'root')
                                 for m in archive.getmembers()))

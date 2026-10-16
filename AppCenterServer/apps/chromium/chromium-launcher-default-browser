@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 同一Host硬解启动契约；保留已部署的用户配置，所有参数结构化传递。
+set -euo pipefail
+export CHROME_DESKTOP=chromium.desktop
+exec /usr/lib/chromium/chrome --no-sandbox --ozone-platform=wayland --use-gl=angle --use-angle=gles --disable-features=Vulkan --user-data-dir="${XDG_CONFIG_HOME:-$HOME/.config}/chromium-host-codec-r2" --no-first-run --no-default-browser-check "$@"

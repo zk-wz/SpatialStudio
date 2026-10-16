@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "id": "obsidian",
+  "packageName": "obsidian",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "obsidian",
+      "desktopId": "obsidian.desktop",
+      "packageName": "obsidian",
+      "launchProfileId": "obsidian-wayland-unsandboxed-v1",
+      "name": "Obsidian",
+      "categories": [
+        "Office",
+        "Utility"
+      ],
+      "homepage": "https://obsidian.md/",
+      "license": "LicenseRef-Obsidian",
+      "iconResource": "store_obsidian"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "obsidian",
+      "desktopId": "obsidian.desktop",
+      "packageName": "obsidian",
+      "name": "Obsidian",
+      "comment": "Obsidian 是基于本地 Markdown 文件的笔记与知识管理工具",
+      "icon": "obsidian",
+      "categories": [
+        "Office",
+        "Utility"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/lib/obsidian/obsidian",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "obsidian",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "obsidian"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "obsidian",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "obsidian"
+    ]
+  },
+  "adaptation": "保留官方ARM64资源树；当前设备缺少Linux内部沙箱要求的namespace和真实setuid权限，按用户授权仅对本配方关闭内部沙箱；使用原生Wayland/ANGLE，未改应用源码，Android宿主UID与SELinux隔离保持",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "obsidian.desktop",
+      "summary": "本地 Markdown 笔记与知识管理",
+      "description": "Obsidian 使用本地 Markdown 文件保存笔记，支持双向链接、关系图谱和画布，方便整理资料与构建个人知识库。主题和插件可按需要扩展编辑与浏览体验。",
+      "descriptionSources": [
+        "https://obsidian.md/download"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1.14.4-1": "1.14.4"
+      }
+    }
+  ]
+}

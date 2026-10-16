@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "version": "26.1007.71326-3",
+  "mode": "binary",
+  "packageVersion": "26.1007.71326-3",
+  "package": {
+    "name": "chatgpt",
+    "version": "26.1007.71326-3",
+    "architecture": "aarch64",
+    "filename": "chatgpt-26.1007.71326-3-aarch64.pkg.tar.xz",
+    "license": [
+      "LicenseRef-OpenAI-Proprietary"
+    ]
+  },
+  "patches": [],
+  "source": {
+    "format": "deb",
+    "packageName": "chatgpt",
+    "architecture": "arm64",
+    "version": "26.1007.71326",
+    "filename": "chatgpt_26.1007.71326_arm64.deb",
+    "url": "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_arm64.deb",
+    "sha256": "d9fbd854a1522edb2b53c755a3ea5ecfa67b3f8c035313405b50967242efba0a"
+  },
+  "build": {
+    "buildDate": 1791965460,
+    "primaryBinary": "usr/lib/chatgpt/ChatGPT",
+    "primaryBinarySha256": "cfa7b84d1225f6a1af097987eefda62f8e8d4bf1dc459a04c0c631a2c0f0a88e",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "cairo",
+      "dbus",
+      "expat",
+      "gdk-pixbuf2",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libcups",
+      "libdrm",
+      "gcc-libs",
+      "libglvnd",
+      "libnotify",
+      "libsecret",
+      "libusb",
+      "libx11",
+      "libxcb",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxkbcommon",
+      "libxrandr",
+      "mesa",
+      "nspr",
+      "nss",
+      "openssl",
+      "pango",
+      "systemd-libs",
+      "tpm2-tss",
+      "xdg-utils",
+      "xz"
+    ],
+    "commandEntries": []
+  },
+  "dependencies": [
+    {
+      "name": "libusb",
+      "version": "1.0.30-1",
+      "architecture": "aarch64",
+      "filename": "libusb-1.0.30-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/core/libusb-1.0.30-1-aarch64.pkg.tar.xz",
+      "sha256": "111d33e208469750439bbb7b472554784a39a6ee3948632b719fd715a1c5836d",
+      "signatureSha256": "f05eb204d0bef60002c63767eda84a47bff278b59c60654d8390996b56775e39",
+      "size": 74064,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    }
+  ]
+}

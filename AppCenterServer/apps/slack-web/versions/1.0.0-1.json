@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "version": "1.0.0-1",
+  "mode": "binary",
+  "packageVersion": "1.0.0-1",
+  "package": {
+    "name": "slacky",
+    "version": "1.0.0-1",
+    "architecture": "aarch64",
+    "filename": "slacky-1.0.0-1-aarch64.pkg.tar.xz",
+    "license": [
+      "MIT"
+    ]
+  },
+  "patches": [],
+  "source": {
+    "format": "deb",
+    "packageName": "slacky",
+    "architecture": "arm64",
+    "version": "1.0.0-39",
+    "filename": "slacky_1.0.0_arm64.deb",
+    "url": "https://github.com/andirsun/Slacky/releases/download/v1.0.0/slacky_1.0.0_arm64.deb",
+    "sha256": "a217f4522f313bd49b07e575da7932ca62f8a36ad3df7113bdbb1633d13ed363"
+  },
+  "build": {
+    "buildDate": 1791864000,
+    "primaryBinary": "opt/Slacky/slacky",
+    "primaryBinarySha256": "b9b099dccab0842633525d8099baf8555ebcc4c208685cd962370eeba832ef65",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "cairo",
+      "libcups",
+      "curl",
+      "dbus",
+      "expat",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libgcc",
+      "libx11",
+      "libxcb",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxkbcommon",
+      "libxkbfile",
+      "libxrandr",
+      "libglvnd",
+      "mesa",
+      "nspr",
+      "nss",
+      "pango",
+      "systemd-libs",
+      "xdg-utils",
+      "ca-certificates",
+      "libnotify",
+      "libxss",
+      "libxtst",
+      "libsecret",
+      "util-linux-libs",
+      "gcc-libs"
+    ],
+    "commandEntries": []
+  },
+  "dependencies": []
+}

@@ -1,0 +1,33 @@
+--- a/desktop/unx/source/start.c
++++ b/desktop/unx/source/start.c
+@@ -15,6 +15,10 @@
+ #include <stdlib.h>
+ #include <sys/types.h>
+ #include <sys/stat.h>
++#ifdef LINUX
++#include <sys/vfs.h>
++#include <linux/magic.h>
++#endif
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <fcntl.h>
+@@ -555,10 +559,15 @@
+ static void system_checks(void)
+ {
+ #ifdef LINUX
+-    struct stat buf;
+-
+-    /* check proc is mounted - lots of things fail otherwise */
+-    if (stat("/proc/version", &buf) != 0)
++    struct statfs buf;
++
++    /* Check the filesystem, not a node restricted by the host's access policy. */
++    if (statfs("/proc", &buf) != 0)
++    {
++        fprintf(stderr, "ERROR: cannot inspect /proc: %s\n", strerror(errno));
++        exit(1);
++    }
++    if (buf.f_type != PROC_SUPER_MAGIC)
+     {
+         fprintf(stderr, "ERROR: /proc not mounted - LibreOffice is unlikely to work well if at all\n");
+         exit(1);

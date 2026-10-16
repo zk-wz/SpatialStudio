@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "version": "153.0.8010.36-6",
+  "mode": "source",
+  "packageVersion": "153.0.8010.36-6",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "chromium-153.0.8010.36-1-aarch64.pkg.tar.xz",
+    "license": [
+      "BSD-3-Clause"
+    ],
+    "name": "chromium",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/chromium-153.0.8010.36-1-aarch64.pkg.tar.xz",
+    "version": "153.0.8010.36-1",
+    "sha256": "9ce0132a90ab76641e79a8fc07207fde472daab51a1a2702e982f96a35dcf228",
+    "size": 125597632,
+    "signatureSha256": "fdf4b91b886d64f8c18870086c091b505d355a2ae7e52a500c44f9cd96d3e844"
+  },
+  "patches": [
+    {
+      "file": "patches/0001-host-backed-cpu-video-decoder.patch",
+      "sha256": "bda67611a89e94551f55e9465270b877f90c4dd8d50989066cb4b9dcc1077440"
+    },
+    {
+      "file": "patches/0002-linux-decoder-sandbox-logging-include.patch",
+      "sha256": "b4ff227fb7f0f98d7eeb3cfc68515957d865163c714e5b89fb8a97ba26daa570"
+    }
+  ],
+  "source": {
+    "url": "https://storage.googleapis.com/chromium-browser-official/chromium-153.0.8010.36.tar.xz",
+    "filename": "chromium-153.0.8010.36.tar.xz",
+    "sha256": "93a4424d2bc4f24bd04789c3518a2c07511662bfacb46cb416818712147cd2bc"
+  },
+  "build": {
+    "script": "compile-minimal.sh",
+    "scriptSha256": "2eb8f19c4669cf7db7b080fcbae4d896aa5f61978622e272d8ad6d604cb4dc7d",
+    "replace": {},
+    "replaceTree": {
+      "usr/lib/chromium": "runtime/chromium",
+      "usr/bin": "runtime/bin"
+    },
+    "inputs": {
+      "check-source.py": "2f2788f6855541f960d4cb9aa6a81a7c034bb2ac4bbd5a4d01bdb93c061e2b6a",
+      "chromium-launcher-minimal": "f774b3660e4e5e946714f79d33575c0c99b892b96d3780ede045cb853b9cf72a",
+      "patches/check-source.py": "c80ed23446643631fb20c9093acd8ec7e8dd7439102e4ca68e72a6a31742df4b",
+      "patches/check-sandbox-fix.py": "eb9476e66c69adb2f450691820fb624f66deaf94d80c9e98432dad89449251a0",
+      "patches/source-lock.json": "2154eeb4aa06f906d2d3e0d65814f7669463bc7229ee26f7b304c026c65cf7ab",
+      "patches/sandbox-build-fix-lock.json": "a3177eecad463e92b931f3b886c4ce222a520eedc8c12e3fbc8b51ff36497bf7",
+      "compile-minimal.py": "60e7c4381ab03980c8fbd2a96d31bbd531931cf023d70c006a3087ace9511a82",
+      "import-runtime-minimal.py": "e997c9deded11bf7d0af411c6688587094b9f5ffb0cb4a78c463c599d99ce2ad",
+      "args-r12.gn": "c4cbc661fcfb85c2ec9164d7f8d45d299c46c6edcee74339e3f1f45fee90268e"
+    },
+    "depotTools": {
+      "url": "https://storage.googleapis.com/chrome-infra/depot_tools.zip",
+      "sha256": "2b600528c789508d22bda0600eb52842b0425f42c44641d947088e36a5d3b6c3"
+    },
+    "sourceChecker": "check-source.py",
+    "importScript": "import-runtime-minimal.py",
+    "argsFile": "args-r12.gn",
+    "validatedImport": {
+      "revision": "r13",
+      "sha256": "99298a5ad72095a271212db1abea721567154f598b544f0881b702ce503bdd58",
+      "chromeSha256": "49e8a3810fd40f7cc6469094cb1bd20d6f8e5eafd3e9aa6e04b038d11def5181"
+    }
+  },
+  "browserDefaults": {
+    "schemaVersion": 1,
+    "scriptSha256": "881b34e8e13737797846741b823cc9ba79285a3656e399f85be44d2b8f67724b"
+  },
+  "repackFrom": {
+    "version": "153.0.8010.36-5",
+    "sha256": "015c0c529e54f7e4fa86d57783dca40e2e6fed61c658dc995958d606c20f84e5",
+    "signatureSha256": "ae8b6de91264ab71b1ce9bc6bccc9ec9d95266cdab6cb4e75da17c8b5790a48c"
+  },
+  "packageFiles": {
+    "usr/bin/chromium": {
+      "file": "chromium-launcher-default-browser",
+      "sha256": "21ab915ecf83d826d9339046d021602478fdb50908f202ef11f1d34851d5027b"
+    }
+  }
+}

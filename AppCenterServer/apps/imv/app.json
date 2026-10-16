@@ -89,7 +89,10 @@
       "description": "imv 是轻量的图片查看器，支持 PNG、JPEG、WebP 等常见格式。适合浏览单张图片或连续查看文件夹中的图片，可通过快捷键控制浏览，也支持按时间自动切换图片。",
       "descriptionSources": [
         "https://git.sr.ht/~exec64/imv/blob/v5.0.1/README.md"
-      ]
+      ],
+      "softwareVersions": {
+        "5.0.1-4": "5.0.1"
+      }
     }
   ]
 }

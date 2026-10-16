@@ -173,6 +173,50 @@
         512,
         512
       ]
+    },
+    {
+      "name": "wechat",
+      "source": "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_arm64.deb",
+      "package": "wechat_4.1.13.26_arm64.deb",
+      "packageSha256": "374732eda88a6f3a7e4eb315e64e5fac73ef17923d504d242964f19ed1b80c75",
+      "member": "usr/share/icons/hicolor/512x512/apps/wechat.png",
+      "sourceSha256": "cfe2d26bdea25d218794e96b6e05eec5173311313f5e472bb23fd46384001a9d",
+      "license": "LicenseRef-WeChat",
+      "author": "Tencent",
+      "transformation": "厂商512×512 PNG原样保留",
+      "pngSha256": "cfe2d26bdea25d218794e96b6e05eec5173311313f5e472bb23fd46384001a9d",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "codex",
+      "source": "https://persistent.oaistatic.com/codex-app-prod/linux/deb/latest/chatgpt_arm64.deb",
+      "package": "chatgpt_26.1007.71326_arm64.deb",
+      "packageSha256": "d9fbd854a1522edb2b53c755a3ea5ecfa67b3f8c035313405b50967242efba0a",
+      "member": "usr/share/pixmaps/chatgpt.png",
+      "sourceSha256": "cfe031774dd6aabdceca35338f329bc4844592767d043b7b4a56d8fb097dffd0",
+      "license": "LicenseRef-OpenAI-Proprietary; OpenAI trademarks",
+      "author": "OpenAI",
+      "transformation": "厂商PNG等比例缩放至512×512",
+      "pngSha256": "1ff91ad6f119757c94191e6d3ed883b47eac8f9c577dabc324d9bbbe2a918443",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "DeepSeek Harness",
+      "source": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/2fbf4359b82fb94c03dcce0b831660d87f12ea5c/apps/desktop/resources/icon.png",
+      "license": "MIT；DeepSeek商标仅用于应用识别",
+      "sourceSha256": "982c2859568d83d2576110a527c545f04641f4008bdb2cfeb6758f333c0fb07a",
+      "pngSha256": "bb7d1ec81950818a97965c54dc83b996a9e2f39b32daba17d90a439d338c29c2",
+      "dimensions": [
+        512,
+        512
+      ],
+      "transformation": "官方1104×1104 PNG等比例缩放至512×512"
     }
   ],
   "localVectors": [
@@ -186,6 +230,18 @@
       "name": "generic application",
       "source": "项目原创 store_generic.xml",
       "license": "项目许可证"
+    },
+    {
+      "name": "SpatialStudio player",
+      "source": "spatialstudio-player.svg",
+      "license": "项目许可证",
+      "sourceSha256": "ac979b52ed93f2809c83c17c5c1826bc7ba607c101a1655f86b9557f6c97e0bc",
+      "pngSha256": "20429971548d6245a9b77c6d89c4666b1c0c4ee91b881e585d5b80674078bf9c",
+      "dimensions": [
+        512,
+        512
+      ],
+      "transformation": "原创SVG，经管理员审核；rsvg-convert输出512×512 PNG"
     }
   ]
 }

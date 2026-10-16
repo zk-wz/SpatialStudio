@@ -51,3 +51,10 @@ tls_private_key = "tmp/appcenter-files/private/server.key"
 source_release = "downloads/appcenter/snapshots/releases/gitcode-app-dev-inputs"
 catalog_signing_key = "tmp/appcenter-keys/catalog-private.pem"
 gnupg_home = "tmp/appcenter-keys/gnupg"
+
+# GitCode上传与授权检查；PAT内容只保存在被Git忽略的0600文件中，不在本配置内填写。
+# 无真实令牌的模板见AppCenterServer/bootstrap/gitcode-token.example；维护流程见APP-CENTER.md。
+[gitcode]
+owner = "CookedMelon"
+repo = "SpatialStudioApp"
+token_file = "tmp/gitcode/token"

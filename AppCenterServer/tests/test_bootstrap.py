@@ -7,6 +7,7 @@ from pathlib import Path
 import tempfile
 import subprocess
 import unittest
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location('bootstrap_local', ROOT / 'AppCenterServer/scripts/bootstrap-local.py')
@@ -115,8 +116,9 @@ class BootstrapTest(unittest.TestCase):
         folder = self.work / 'catalog/releases/local-test'
         self.assertTrue(bootstrap.publish_catalog(catalog, folder, key, public))
         value, routes = bootstrap.load_release(folder, public)
-        self.assertEqual(len(value['apps']), 14)
-        self.assertIn('/v1/releases/local-test/applications/imv/5.0.1-3/install', routes)
+        self.assertEqual(value['apps'], body['catalog']['apps'])
+        for app in body['catalog']['apps']:
+            self.assertIn(f'/v1/releases/local-test/applications/{quote(app["appId"], safe="")}/{quote(app["version"], safe="")}/install', routes)
         self.assertFalse(bootstrap.publish_catalog(catalog, folder, key, public))
         changed = bootstrap.local_catalog(body, 'local-test', 'https://127.0.0.1:9999')
         with self.assertRaises(ValueError): bootstrap.publish_catalog(changed, folder, key, public)

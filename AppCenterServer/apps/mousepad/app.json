@@ -70,7 +70,10 @@
       "description": "Mousepad 是轻量的文本编辑器，适合快速查看和修改纯文本文件。界面简单，提供查找、替换、自动缩进和换行设置，可用于记录文字、整理笔记和编辑配置文件。",
       "descriptionSources": [
         "https://docs.xfce.org/apps/mousepad/start"
-      ]
+      ],
+      "softwareVersions": {
+        "0.7.0-1": "0.7.0"
+      }
     }
   ]
 }

@@ -68,6 +68,33 @@ class VendorCommandsTest(unittest.TestCase):
         lock['build']['commandEntries'] *= 2
         with self.assertRaises(ValueError): validate_lock(lock)
 
+    def test_opt_payload_command_is_relative_and_runs_without_vendor_hooks(self):
+        target = self.stage / 'opt/vendor/app'
+        target.parent.mkdir(parents=True)
+        target.write_bytes(self.target.read_bytes())
+        target.chmod(0o755)
+        self.lock['build']['commandEntries'] = [dict(
+            path='usr/bin/vendor', target='opt/vendor/app',
+            sha256=hashlib.sha256(target.read_bytes()).hexdigest())]
+        validate_lock(self.lock)
+        install_command_entries(self.stage, self.lock)
+        command = self.stage / 'usr/bin/vendor'
+        self.assertEqual('../../opt/vendor/app', os.readlink(command))
+        self.assertEqual('fixture-cli\n', subprocess.check_output([str(command)], text=True))
+        target.unlink()
+        target.symlink_to(self.target)
+        command.unlink()
+        with self.assertRaisesRegex(ValueError, '包内锁定'):
+            install_command_entries(self.stage, self.lock)
+
+    def test_opt_command_rejects_traversal_and_nonpayload_roots(self):
+        for target in ('opt/vendor/../../outside', 'opt/../outside',
+                       '/opt/vendor/app', 'tmp/vendor/app', 'home/vendor/app'):
+            with self.subTest(target=target):
+                self.lock['build']['commandEntries'][0]['target'] = target
+                with self.assertRaises(ValueError):
+                    validate_lock(self.lock)
+
     def test_wrapper_preserves_arguments_overrides_and_option_terminator(self):
         self.target.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
         row = dict(target=str(self.target).lstrip('/'),

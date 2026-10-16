@@ -177,6 +177,14 @@ def validate_data(data: dict[str, Any]) -> None:
         for key in ("source_release", "catalog_signing_key", "gnupg_home"):
             if not _resolve_path(_require_text(data, "appcenter_build." + key)).is_relative_to(REPO_ROOT):
                 _fail("appcenter_build路径必须留在仓库内")
+    if "gitcode" in data:
+        if not isinstance(data["gitcode"], dict) or set(data["gitcode"]) != {"owner", "repo", "token_file"}:
+            _fail("gitcode 仅支持 owner/repo/token_file")
+        for key in ("owner", "repo"):
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", _require_text(data, "gitcode." + key)):
+                _fail("gitcode." + key + " 不合法")
+        if not _resolve_path(_require_text(data, "gitcode.token_file")).is_relative_to(REPO_ROOT):
+            _fail("gitcode.token_file 必须位于项目内")
     if "appcenter_files" in data:
         for key in ("listen_host", "device_base_url", "data_dir", "tls_certificate", "tls_private_key"):
             _require_text(data, "appcenter_files." + key)

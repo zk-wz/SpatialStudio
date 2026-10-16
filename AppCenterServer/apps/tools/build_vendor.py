@@ -1,9 +1,11 @@
-"""厂商ARM64 Deb转标准pacman包；保留payload，不执行厂商维护脚本。"""
+"""厂商ARM64 Deb或固定tar.gz转标准pacman包；不执行厂商安装程序。"""
+import copy
 import io
 import hashlib
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import subprocess
@@ -24,7 +26,7 @@ def command_entries(lock):
                 or not re.fullmatch(r'usr/bin/[A-Za-z0-9][A-Za-z0-9._+-]*', row['path'])
                 or row['path'] in names
                 or not isinstance(row['target'], str)
-                or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+', row['target'])
+                or not re.fullmatch(r'(?:usr|opt)/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+', row['target'])
                 or any(part in ('.', '..') for part in Path(row['target']).parts)
                 or not isinstance(row['sha256'], str)
                 or not re.fullmatch(r'[a-f0-9]{64}', row['sha256'])):
@@ -119,11 +121,20 @@ def apply_payload_patches(stage, lock, directory):
 def validate_lock(lock):
     command_entries(lock)
     source = lock['source']
-    if (source.get('format') != 'deb' or not source['url'].startswith('https://')
+    if (source.get('format') not in ('deb', 'tar.gz') or not source['url'].startswith('https://')
             or not re.fullmatch(r'[a-f0-9]{64}', source['sha256'])
             or Path(source['filename']).name != source['filename']
             or source['architecture'] != 'arm64'):
-        raise ValueError('厂商二进制来源必须锁定HTTPS、hash和ARM64 Deb身份')
+        raise ValueError('厂商二进制来源必须锁定HTTPS、hash和ARM64身份')
+    if source['format'] == 'tar.gz':
+        root = source.get('archiveRoot', '')
+        target = lock['build'].get('installDirectory', '')
+        if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]*', root)
+                or not re.fullmatch(r'usr/lib/[a-z0-9][a-z0-9-]*', target)):
+            raise ValueError('厂商归档根及安装目录必须固定且不越界')
+        desktop = lock['build'].get('desktopId', '')
+        if not re.fullmatch(r'[A-Za-z0-9._-]+\.desktop', desktop):
+            raise ValueError('厂商归档必须提供固定desktop身份')
     if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]*\.pkg\.tar\.xz', lock['package']['filename'])
             or '..' in lock['package']['filename']
             or lock['package']['version'] != lock['packageVersion']
@@ -155,28 +166,84 @@ def dependency_files(work, lock, config):
     return folder
 
 
+def extract_vendor_tar(archive, stage, source, build):
+    """只映射锁定归档根，拒绝越界、重复、特殊文件和跨根链接。"""
+    root, target = source['archiveRoot'], build['installDirectory']
+    seen = set()
+    with tarfile.open(archive, 'r:gz') as tar:
+        for member in tar:
+            name = member.name.removeprefix('./').rstrip('/')
+            if name == root and member.isdir():
+                continue
+            if (not name.startswith(root + '/')
+                    or any(part in ('', '.', '..') for part in name.split('/'))):
+                raise ValueError('厂商归档成员不属于锁定根')
+            relative = name[len(root) + 1:]
+            if not relative or relative in seen:
+                raise ValueError('厂商归档成员重复或为空')
+            seen.add(relative)
+            if not (member.isdir() or member.isfile() or member.issym()):
+                raise ValueError('厂商归档包含不支持的成员类型')
+            if member.issym():
+                link = posixpath.normpath(posixpath.join(posixpath.dirname(relative), member.linkname))
+                if member.linkname.startswith('/') or link == '..' or link.startswith('../'):
+                    raise ValueError('厂商归档链接越界')
+            mapped = copy.copy(member)
+            mapped.name = target + '/' + relative
+            destination = stage / mapped.name
+            if any(parent.is_symlink() for parent in destination.parents if parent != stage):
+                raise ValueError('厂商归档不能通过目录链接写入')
+            tar.extract(mapped, stage, filter='data')
+
+
+def install_vendor_desktop(stage, app, lock):
+    desktop = lock['build']['desktopId']
+    rows = [row for row in app['client'] if row['desktopId'] == desktop]
+    commands = command_entries(lock)
+    if len(rows) != 1 or len(commands) != 1:
+        raise ValueError('厂商归档desktop必须绑定唯一应用及包内命令')
+    row = rows[0]
+    for value in [row['name'], row['homepage'], *row['categories']]:
+        if any(ord(c) < 32 for c in value):
+            raise ValueError('厂商desktop字段含控制字符')
+    path = stage / 'usr/share/applications' / desktop
+    if path.exists() or path.is_symlink():
+        raise ValueError('不能覆盖厂商desktop文件')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[Desktop Entry]\nType=Application\n'
+                    f'Name={row["name"]}\nExec=/{commands[0]["path"]} %U\n'
+                    f'Icon={app["packageName"]}\nTerminal=false\n'
+                    f'Categories={";".join(row["categories"])};\n' +
+                    ('MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;\n'
+                     if 'WebBrowser' in row['categories'] else ''))
+
+
 def build(app, lock, work, config, directory=None):
     from build_app import download
     source = lock['source']
     archive = work / source['filename']
     download(source, archive)
-    identity = subprocess.check_output(['dpkg-deb', '--field', str(archive),
-                                        'Package', 'Version', 'Architecture'], text=True)
-    fields = dict(line.split(': ', 1) for line in identity.strip().splitlines())
-    if fields != dict(Package=source['packageName'], Version=source['version'], Architecture='arm64'):
-        raise ValueError('厂商Deb实际身份与锁不符')
+    if source['format'] == 'deb':
+        identity = subprocess.check_output(['dpkg-deb', '--field', str(archive),
+                                            'Package', 'Version', 'Architecture'], text=True)
+        fields = dict(line.split(': ', 1) for line in identity.strip().splitlines())
+        if fields != dict(Package=source['packageName'], Version=source['version'], Architecture='arm64'):
+            raise ValueError('厂商Deb实际身份与锁不符')
     stage = work / 'stage'
     if stage.exists():
         raise ValueError('厂商包暂存已存在，核查后清理，不覆盖产物')
     stage.mkdir()
-    proc = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', str(archive)], stdout=subprocess.PIPE)
-    try:
-        with tarfile.open(fileobj=proc.stdout, mode='r|') as tar:
-            tar.extractall(stage, filter='data')
-    finally:
-        proc.stdout.close()
-        if proc.wait() != 0:
-            raise ValueError('厂商payload解包失败')
+    if source['format'] == 'tar.gz':
+        extract_vendor_tar(archive, stage, source, lock['build'])
+    else:
+        proc = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', str(archive)], stdout=subprocess.PIPE)
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode='r|') as tar:
+                tar.extractall(stage, filter='data')
+        finally:
+            proc.stdout.close()
+            if proc.wait() != 0:
+                raise ValueError('厂商payload解包失败')
     binary = stage / lock['build']['primaryBinary']
     if not binary.resolve().is_relative_to(stage.resolve()):
         raise ValueError('厂商主程序路径越界')
@@ -187,13 +254,18 @@ def build(app, lock, work, config, directory=None):
         raise ValueError('厂商主程序必须为锁定的AArch64 ELF')
     apply_payload_patches(stage, lock, directory or work.parent.parent)
     install_command_entries(stage, lock)
+    if source['format'] == 'tar.gz':
+        install_vendor_desktop(stage, app, lock)
+    from browser_defaults import stage_defaults
+    stage_defaults(stage, app, lock)
     timestamp = lock['build']['buildDate']
     size = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file() and not p.is_symlink())
     metadata = dict(pkgname=[app['packageName']], pkgver=[lock['packageVersion']],
                     pkgdesc=[app['client'][0]['name']], url=[app['client'][0]['homepage']],
                     builddate=[str(timestamp)], packager=['SpatialDesktop application recipes'],
                     size=[str(size)], arch=['aarch64'], license=lock['package']['license'],
-                    depend=lock['build']['depends'])
+                    depend=list(dict.fromkeys(lock['build']['depends'] +
+                        (['xdg-utils', 'util-linux'] if any('WebBrowser' in row['categories'] for row in app['client']) else []))))
     content = ''.join(f'{key} = {value}\n' for key, values in metadata.items() for value in values).encode()
     output = work / 'output'
     output.mkdir(exist_ok=True)

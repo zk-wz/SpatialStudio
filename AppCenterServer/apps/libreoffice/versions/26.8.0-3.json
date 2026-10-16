@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "version": "26.8.0-3",
+  "mode": "source",
+  "packageVersion": "26.8.0-3",
+  "package": {
+    "architecture": "aarch64",
+    "filename": "libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+    "license": [
+      "MPL-2.0",
+      "LGPL-3.0-or-later"
+    ],
+    "name": "libreoffice-fresh",
+    "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libreoffice-fresh-26.8.0-2-aarch64.pkg.tar.xz",
+    "version": "26.8.0-2",
+    "sha256": "ff2589e80e37ef6b05be4992ec06c35f7559dd4c914ee068c210784c86c9a516",
+    "size": 144275616,
+    "signatureSha256": "11c4bacfa96677d18a7d109fdb037263027c3e52d9703ce3beffc03078c0bf6a"
+  },
+  "patches": [
+    {
+      "file": "patches/0001-check-proc-filesystem.patch",
+      "sha256": "f178422ac50e4c4d286cf7b2dad652dd168898196557f3fc07df2fbe8cdeee0a"
+    }
+  ],
+  "source": {
+    "url": "https://download.documentfoundation.org/libreoffice/src/26.8.0/libreoffice-26.8.0.3.tar.xz",
+    "filename": "libreoffice-26.8.0.3.tar.xz",
+    "sha256": "42116e256933aa575974e420ffa04f7cd7096f4b7ca5d0907ddeaf2a07f68f94"
+  },
+  "build": {
+    "script": "compile.sh",
+    "scriptSha256": "971a5d100ea640178d0c2b852e09cd8aa90e20e2ffe7b8b237cfdcc48bc85eca",
+    "sourceChecker": "check-source.py",
+    "compilerPackage": "aarch64-linux-gnu-gcc 16.1.0-1",
+    "replace": {
+      "usr/lib/libreoffice/program/oosplash": "build/oosplash"
+    },
+    "sourceCheckerSha256": "7f49fa013e132833b6c7f695933b1db55f731cdf1cafeb633116010cd8a3f9c3",
+    "startupCheckSha256": "56376cb6701d6a1770d653e26ac48c681b8ca360fc026bf7495eb65fc792d049"
+  }
+}

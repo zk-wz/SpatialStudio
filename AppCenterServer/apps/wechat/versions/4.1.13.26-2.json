@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "version": "4.1.13.26-2",
+  "mode": "binary",
+  "packageVersion": "4.1.13.26-2",
+  "package": {
+    "name": "wechat",
+    "version": "4.1.13.26-2",
+    "architecture": "aarch64",
+    "filename": "wechat-4.1.13.26-2-aarch64.pkg.tar.xz",
+    "license": [
+      "LicenseRef-WeChat"
+    ]
+  },
+  "patches": [],
+  "source": {
+    "format": "deb",
+    "packageName": "wechat",
+    "architecture": "arm64",
+    "version": "4.1.13.26",
+    "filename": "wechat_4.1.13.26_arm64.deb",
+    "url": "https://dldir1v6.qq.com/weixin/Universal/Linux/WeChatLinux_arm64.deb",
+    "sha256": "374732eda88a6f3a7e4eb315e64e5fac73ef17923d504d242964f19ed1b80c75"
+  },
+  "build": {
+    "buildDate": 1791936000,
+    "primaryBinary": "opt/wechat/wechat",
+    "primaryBinarySha256": "71e22a172018bf250b7b70493382bf55024727144eb7f13cf9b312cdf02e5bbc",
+    "depends": [
+      "glibc",
+      "glib2",
+      "gcc-libs",
+      "systemd-libs",
+      "dbus",
+      "fontconfig",
+      "nss",
+      "zlib",
+      "wayland",
+      "libxkbcommon",
+      "alsa-lib",
+      "libpulse",
+      "libglvnd",
+      "gtk3",
+      "at-spi2-core",
+      "wqy-microhei"
+    ],
+    "commandEntries": [
+      {
+        "path": "usr/bin/wechat",
+        "target": "opt/wechat/wechat",
+        "sha256": "71e22a172018bf250b7b70493382bf55024727144eb7f13cf9b312cdf02e5bbc"
+      }
+    ]
+  },
+  "dependencies": []
+}

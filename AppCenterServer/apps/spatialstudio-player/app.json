@@ -14,9 +14,9 @@
   "display": [
     {
       "desktopId": "spatialstudio-player.desktop",
-      "summary": "本地视频与硬件解码播放",
+      "summary": "SpatialStudio 默认播放工具",
       "usageInstructions": "",
-      "description": "SpatialStudio 播放器在独立空间窗口播放本地视频，支持硬件解码、播放暂停、进度跳转、音量、速度和音轨选择。随 SpatialStudio 默认提供，从媒体列表选择视频后即可播放。",
+      "description": "SpatialStudio 默认的视频播放工具，用于浏览和播放本地视频。",
       "descriptionSources": [
         "https://mpv.io/manual/stable/"
       ]

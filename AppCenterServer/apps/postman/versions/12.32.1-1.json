@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "version": "12.32.1-1",
+  "mode": "binary",
+  "packageVersion": "12.32.1-1",
+  "package": {
+    "name": "postman",
+    "version": "12.32.1-1",
+    "architecture": "aarch64",
+    "filename": "postman-12.32.1-1-aarch64.pkg.tar.xz",
+    "license": [
+      "LicenseRef-Postman"
+    ]
+  },
+  "patches": [],
+  "source": {
+    "format": "tar.gz",
+    "packageName": "postman",
+    "architecture": "arm64",
+    "version": "12.32.1",
+    "filename": "postman-12.32.1-arm64.tar.gz",
+    "url": "https://dl.pstmn.io/download/version/12.32.1/linux_arm64",
+    "sha256": "2baec5ada976250d7cc0dba218cac70fd55c219b0dae7f385779f0bdf22c96ab",
+    "archiveRoot": "Postman"
+  },
+  "build": {
+    "buildDate": 1791864000,
+    "primaryBinary": "usr/lib/postman/app/postman",
+    "primaryBinarySha256": "53cd8eb4d8a272faae36fdea7dae2cdf1451c569a6607619508f6d7991307a8a",
+    "installDirectory": "usr/lib/postman",
+    "desktopId": "postman.desktop",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "cairo",
+      "libcups",
+      "curl",
+      "dbus",
+      "expat",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libgcc",
+      "libx11",
+      "libxcb",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxkbcommon",
+      "libxkbfile",
+      "libxrandr",
+      "libglvnd",
+      "mesa",
+      "nspr",
+      "nss",
+      "pango",
+      "systemd-libs",
+      "xdg-utils",
+      "ca-certificates",
+      "libsecret",
+      "gcc-libs"
+    ],
+    "commandEntries": [
+      {
+        "path": "usr/bin/postman",
+        "target": "usr/lib/postman/app/postman",
+        "sha256": "53cd8eb4d8a272faae36fdea7dae2cdf1451c569a6607619508f6d7991307a8a",
+        "arguments": [
+          "--no-sandbox",
+          "--ozone-platform=wayland",
+          "--use-gl=angle",
+          "--use-angle=gles",
+          "--disable-features=Vulkan"
+        ]
+      }
+    ]
+  },
+  "dependencies": []
+}

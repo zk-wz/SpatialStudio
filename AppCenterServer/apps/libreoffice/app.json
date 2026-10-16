@@ -124,7 +124,8 @@
     "dataPolicy": {
       "schemaVersion": 1,
       "packageVersions": [
-        "26.8.0-2"
+        "26.8.0-2",
+        "26.8.0-3"
       ],
       "homePaths": [
         ".config/libreoffice"
@@ -139,7 +140,7 @@
       ]
     }
   },
-  "adaptation": "三个入口共用上游libreoffice启动器，选择GTK3/Wayland，保留上游初始化和重启语义；撤回soffice.bin直启与Glycin沙箱绕过，受限/proc及namespace问题待修复",
+  "adaptation": "三个入口共用GTK3/Wayland及原始启动器；只修正procfs挂载判断，保留初始化、单实例与重启语义，图像配置按实际供给维护",
   "extraPackages": [
     "libreoffice-fresh-zh-cn",
     "ttf-carlito",
@@ -155,7 +156,11 @@
       "descriptionSources": [
         "https://www.libreoffice.org/",
         "https://help.libreoffice.org/latest/en-US/text/swriter/main0503.html"
-      ]
+      ],
+      "softwareVersions": {
+        "26.8.0-2": "26.8.0",
+        "26.8.0-3": "26.8.0"
+      }
     },
     {
       "desktopId": "libreoffice-calc.desktop",
@@ -165,7 +170,11 @@
       "descriptionSources": [
         "https://www.libreoffice.org/",
         "https://help.libreoffice.org/latest/en-US/text/scalc/main0503.html"
-      ]
+      ],
+      "softwareVersions": {
+        "26.8.0-2": "26.8.0",
+        "26.8.0-3": "26.8.0"
+      }
     },
     {
       "desktopId": "libreoffice-impress.desktop",
@@ -175,7 +184,11 @@
       "descriptionSources": [
         "https://www.libreoffice.org/",
         "https://help.libreoffice.org/latest/en-US/text/simpress/main0503.html"
-      ]
+      ],
+      "softwareVersions": {
+        "26.8.0-2": "26.8.0",
+        "26.8.0-3": "26.8.0"
+      }
     }
   ]
 }

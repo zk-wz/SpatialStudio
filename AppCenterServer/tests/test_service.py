@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 def module(name, path):
@@ -155,6 +156,19 @@ class CatalogTest(unittest.TestCase):
         for selected in ('unpublished', '../testing-fixture'):
             with self.assertRaises(ValueError):
                 service.load_releases(self.work, selected, self.public)
+
+    def test_full_retained_release_capacity_keeps_fixed_routes(self):
+        for index in range(service.MAX_RELEASES - 1):
+            (self.work / ('extra-' + str(index))).mkdir()
+        def loaded(folder, public_key):
+            route = '/v1/releases/' + folder.name + '/catalog'
+            entry = (folder / 'catalog.json', 'hash')
+            return {}, {route: entry, '/v1/testing/catalog': entry}
+        with patch.object(service, 'load_release', side_effect=loaded) as verify:
+            routes = service.load_releases(self.work, self.release.name, self.public)
+        self.assertEqual(verify.call_count, service.MAX_RELEASES)
+        self.assertEqual(len(routes), service.MAX_RELEASES + 1)
+        self.assertEqual(routes['/v1/testing/catalog'][0].parent, self.release)
 
     def test_retained_release_count_is_bounded_before_verification(self):
         for index in range(service.MAX_RELEASES):

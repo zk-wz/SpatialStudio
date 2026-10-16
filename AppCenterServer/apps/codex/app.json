@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "id": "codex",
+  "packageName": "chatgpt",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "codex",
+      "desktopId": "chatgpt.desktop",
+      "packageName": "chatgpt",
+      "launchProfileId": "chatgpt-wayland-unsandboxed-v1",
+      "name": "ChatGPT",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "homepage": "https://learn.chatgpt.com/docs/linux/linux-app",
+      "license": "LicenseRef-OpenAI-Proprietary",
+      "iconResource": "store_codex"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "codex",
+      "desktopId": "chatgpt.desktop",
+      "packageName": "chatgpt",
+      "name": "ChatGPT",
+      "comment": "OpenAI 桌面助手与 Codex 编程工作区",
+      "icon": "chatgpt",
+      "categories": [
+        "Development",
+        "Utility"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/lib/chatgpt/ChatGPT",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "chatgpt",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "chatgpt"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "chatgpt",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "chatgpt"
+    ]
+  },
+  "adaptation": "2026-10-15用户明确接受仅关闭本应用Electron图形沙箱；保留官方ARM64 payload与命令链接，使用原生Wayland/ANGLE GLES；Android宿主UID与SELinux边界保持，Codex本地命令沙箱保持原配置，隔离命令能力仍待定位",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "chatgpt.desktop",
+      "summary": "桌面 AI 助手与 Codex 编程工作区",
+      "description": "ChatGPT 桌面应用集成 Codex 图形工作区，可围绕本地项目与文件组织对话，协助阅读代码、修改项目、执行开发任务并检查变更。通过 ChatGPT 账号登录，在桌面界面中管理项目和编程工作。",
+      "descriptionSources": [
+        "https://learn.chatgpt.com/docs/linux/linux-app",
+        "https://learn.chatgpt.com/docs/app"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "26.1007.71326-2": "26.1007.71326",
+        "26.1007.71326-3": "26.1007.71326"
+      },
+      "name": "ChatGPT"
+    }
+  ]
+}

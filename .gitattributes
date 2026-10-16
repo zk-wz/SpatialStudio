@@ -6,3 +6,6 @@ upstream/patches/**/*.patch whitespace=-blank-at-eol
 
 # Chromium 补丁保留 unified diff 的空白上下文。
 AppCenterServer/apps/chromium/patches/*.patch whitespace=-blank-at-eol
+
+# DeepSeek补丁保留已锁定的unified diff空白上下文。
+AppCenterServer/apps/deepseek-harness/patches/*.patch whitespace=-blank-at-eol

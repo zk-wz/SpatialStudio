@@ -17,7 +17,7 @@ from lib.project_config import load_config
 MAX_CATALOG = 1024 * 1024
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
 RELEASE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
-MAX_RELEASES = 32
+MAX_RELEASES = 64
 
 
 def digest(path):

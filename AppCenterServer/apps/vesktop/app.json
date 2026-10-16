@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "vesktop",
+  "packageName": "vesktop",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "vesktop",
+      "desktopId": "vesktop.desktop",
+      "packageName": "vesktop",
+      "launchProfileId": "vesktop-wayland-unsandboxed-v1",
+      "name": "Discord",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "homepage": "https://github.com/Vencord/Vesktop",
+      "license": "GPL-3.0-only",
+      "iconResource": "store_vesktop"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "vesktop",
+      "desktopId": "vesktop.desktop",
+      "packageName": "vesktop",
+      "name": "Discord",
+      "comment": "语音、聊天与社区交流",
+      "icon": "vesktop",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/opt/Vesktop/vesktop",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "vesktop",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "vesktop"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "vesktop",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "vesktop"
+    ]
+  },
+  "adaptation": "用户明确接受非官方ARM64 Electron客户端；保留社区发行资源树，只在APK固定启动profile关闭当前设备不可用的内部沙箱，沿用Wayland/ANGLE；不声称官方原版或已实现专用硬解",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "vesktop.desktop",
+      "name": "Discord",
+      "communityClient": true,
+      "summary": "语音、聊天与社区交流",
+      "description": "Discord 汇集好友、群组和社区交流，可以使用文字频道、语音频道和私信保持联系，也支持分享图片、文件与屏幕。通过服务器和频道组织不同话题，方便一起聊天、协作或游玩。",
+      "descriptionSources": [
+        "https://github.com/Vencord/Vesktop"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1.6.7-2": "1.6.7"
+      }
+    }
+  ]
+}

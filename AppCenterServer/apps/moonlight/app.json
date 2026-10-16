@@ -92,7 +92,10 @@
       "descriptionSources": [
         "https://github.com/moonlight-stream/moonlight-qt"
       ],
-      "usageInstructions": ""
+      "usageInstructions": "",
+      "softwareVersions": {
+        "6.1.0-9": "6.1.0"
+      }
     }
   ],
   "installExtraPackages": [

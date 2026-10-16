@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.1.alpha3-2",
+  "mode": "source",
+  "packageVersion": "0.2.1.alpha3-2",
+  "packageCompressionPreset": 1,
+  "package": {
+    "name": "deepseek-harness",
+    "version": "0.2.1.alpha3-2",
+    "architecture": "aarch64",
+    "filename": "deepseek-harness-0.2.1.alpha3-2-aarch64.pkg.tar.xz",
+    "license": [
+      "MIT",
+      "BSD-3-Clause"
+    ]
+  },
+  "source": {
+    "version": "0.2.1-alpha.3",
+    "commit": "2fbf4359b82fb94c03dcce0b831660d87f12ea5c",
+    "filename": "deepseek-harness-2fbf4359b82fb94c03dcce0b831660d87f12ea5c.tar.gz",
+    "url": "https://codeload.github.com/deepseek-ai/deepseek-harness/tar.gz/2fbf4359b82fb94c03dcce0b831660d87f12ea5c",
+    "sha256": "d49ceb4ad0dcc52993ab3edddff37922326c84049c568c95b814ed6e4545a13b"
+  },
+  "patches": [
+    {
+      "file": "patches/linux-desktop-runtime-v2.patch",
+      "sha256": "24515507951294f375a408c352654d48d878f6f4c34ddda154947a17e708a087"
+    }
+  ],
+  "build": {
+    "script": "compile-v2.sh",
+    "scriptSha256": "b055bce9dfe5b237dcff353a3ba422ba7e957bdf9599ab0aab66ffe8a06906ff",
+    "sourceChecker": "check-source.py",
+    "executor": "linux-host",
+    "newPackage": {
+      "description": "An open-source agent harness",
+      "url": "https://github.com/deepseek-ai/deepseek-harness",
+      "depends": [
+        "alsa-lib",
+        "at-spi2-core",
+        "cairo",
+        "libcups",
+        "curl",
+        "dbus",
+        "expat",
+        "glib2",
+        "glibc",
+        "gtk3",
+        "libgcc",
+        "libx11",
+        "libxcb",
+        "libxcomposite",
+        "libxdamage",
+        "libxext",
+        "libxfixes",
+        "libxkbcommon",
+        "libxkbfile",
+        "libxrandr",
+        "libglvnd",
+        "mesa",
+        "nspr",
+        "nss",
+        "pango",
+        "systemd-libs",
+        "xdg-utils",
+        "ca-certificates",
+        "fontconfig",
+        "gcc-libs"
+      ]
+    },
+    "replace": {},
+    "replaceTree": {
+      "usr/lib/deepseek-harness": "build/app",
+      "usr/share/applications": "build/applications",
+      "usr/share/icons/hicolor/512x512/apps": "build/icons",
+      "usr/share/licenses/deepseek-harness": "build/licenses",
+      "usr/bin": "build/bin"
+    },
+    "lockedFiles": [
+      {
+        "file": "compile-v2.py",
+        "sha256": "c77b2cb4279deba2005b9cc75011aabca3a9219a06513c9c0c7696daec57c937"
+      },
+      {
+        "file": "check-source.py",
+        "sha256": "9a51505ac42598cdf5fbc5d258b9b0daa085df189f6c33e9c5f23d6b952080ff"
+      },
+      {
+        "file": "locks/build-inputs.json",
+        "sha256": "083f38cec09af3772111479d42f3b6d5a9f076f052b738b10cb05ff0f4fdeac9"
+      },
+      {
+        "file": "locks/runtime-pnpm.yaml",
+        "sha256": "06d5b70478babeb13841153a7fcea92ca507d2e2566b006c79d89eb38ec6816d"
+      },
+      {
+        "file": "store-icon.png",
+        "sha256": "bb7d1ec81950818a97965c54dc83b996a9e2f39b32daba17d90a439d338c29c2"
+      }
+    ],
+    "guiArguments": [
+      "--no-sandbox",
+      "--ozone-platform=wayland",
+      "--use-gl=angle",
+      "--use-angle=gles",
+      "--disable-features=Vulkan"
+    ]
+  },
+  "dependencies": []
+}

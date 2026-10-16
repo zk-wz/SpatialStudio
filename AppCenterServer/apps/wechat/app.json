@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "wechat",
+  "packageName": "wechat",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "wechat",
+      "desktopId": "wechat.desktop",
+      "packageName": "wechat",
+      "launchProfileId": "wechat-qt-wayland-v1",
+      "name": "微信",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "homepage": "https://linux.weixin.qq.com/",
+      "license": "LicenseRef-WeChat",
+      "iconResource": "store_wechat"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "wechat",
+      "desktopId": "wechat.desktop",
+      "packageName": "wechat",
+      "name": "微信",
+      "comment": "即时通讯与文件分享",
+      "icon": "wechat",
+      "categories": [
+        "Network",
+        "InstantMessaging"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/wechat",
+        "-platform",
+        "wayland"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "wechat",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "wechat"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "wechat",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "wechat"
+    ]
+  },
+  "adaptation": "官方ARM64主程序内置Qt 5.15.14及Wayland实现；使用原生Wayland，不沿用QQ的Electron参数，不添加关闭内部沙箱或忽略GPU黑名单的选项。Deb维护钩子原本创建/usr/bin/wechat，封装工具以锁定主程序hash生成相对链接，不执行厂商钩子、不修改厂商payload。登录后的内置浏览器、音视频及其实际隔离与GPU能力单独验证。 使用既有文泉驿微黑满足CJK字体需求，不额外引入Noto字体包。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "wechat.desktop",
+      "summary": "即时通讯与文件分享",
+      "description": "微信是腾讯提供的即时通讯工具，支持与好友聊天、参与群聊和分享文件。Linux 版提供桌面聊天界面，可与手机上的微信配合使用，方便在桌面环境中保持联系和处理交流中的文件。",
+      "descriptionSources": [
+        "https://linux.weixin.qq.com/"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "4.1.13.26-2": "4.1.13.26"
+      }
+    }
+  ]
+}

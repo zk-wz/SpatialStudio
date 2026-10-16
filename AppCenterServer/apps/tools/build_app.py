@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """生成单款锁定应用；下载/源码/sysroot/编译/制品均在该应用workspace。"""
 import argparse
+import copy
 import fcntl
 import io
 import json
@@ -13,7 +14,7 @@ import sys
 import tarfile
 import time
 import urllib.request
-from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash, artifact_snapshot_compatible, inside
+from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash, artifact_snapshot_compatible, inside, identifier, standalone_source
 
 
 def fields(text):
@@ -169,14 +170,47 @@ def package_member(member):
     return member
 
 
-def pack(directory, lock, work, basis):
+def extract_guest_package(archive, stage):
+    """Extract safely in host storage, then preserve guest-absolute link payloads."""
+    absolute_links = {}
+
+    def guest_filter(member, destination):
+        candidate = copy.copy(member)
+        if candidate.issym() and candidate.linkname.startswith('/'):
+            target = candidate.linkname.lstrip('/')
+            if '..' in Path(target).parts:
+                raise ValueError('包内Guest软链接目标越界')
+            candidate.linkname = posixpath.relpath(target or '.', posixpath.dirname(candidate.name) or '.')
+            absolute_links[candidate.name] = member.linkname
+        return tarfile.data_filter(candidate, destination)
+
+    archive.extractall(stage, filter=guest_filter)
+    # Restore leaves before directory links; never follow a restored host-absolute parent.
+    for name in sorted(absolute_links, key=lambda name: len(Path(name).parts), reverse=True):
+        path = stage / name
+        if not path.parent.resolve().is_relative_to(stage.resolve()) or not path.is_symlink():
+            raise ValueError('包内Guest软链接恢复边界改变')
+        path.unlink()
+        path.symlink_to(absolute_links[name])
+
+
+def pack(directory, lock, work, basis, *, reuse_payload=False):
     stage = work / 'stage'
     if stage.exists(): shutil.rmtree(stage)
     stage.mkdir()
-    with tarfile.open(basis) as t: t.extractall(stage, filter='data')
-    for name, product in lock['build'].get('replaceTree', {}).items():
+    if basis is None:
+        if not standalone_source(lock):
+            raise ValueError('缺少源码包基准')
+        spec, row = lock['build']['newPackage'], lock['package']
+        metadata = {'pkgname': [row['name']], 'pkgver': [lock['packageVersion']],
+                    'pkgdesc': [spec['description']], 'url': [spec['url']],
+                    'arch': [row['architecture']], 'license': row['license'], 'depend': spec['depends']}
+        (stage / '.PKGINFO').write_text(''.join(f'{k} = {v}\n' for k, vs in metadata.items() for v in vs))
+    else:
+        with tarfile.open(basis) as t: extract_guest_package(t, stage)
+    for name, product in ({} if reuse_payload else lock['build'].get('replaceTree', {})).items():
         replace_tree(stage, work, name, product)
-    for name, product in lock['build']['replace'].items():
+    for name, product in ({} if reuse_payload else lock['build']['replace']).items():
         p = stage / name
         if not p.resolve().is_relative_to(stage.resolve()): raise ValueError('包替换路径越界')
         binary = work / product
@@ -185,10 +219,26 @@ def pack(directory, lock, work, basis):
             raise ValueError('应用二进制必须为AArch64 ELF')
         shutil.copyfile(binary, p); p.chmod(0o755)
     info = fields((stage / '.PKGINFO').read_text())
+    for name, source in lock.get('packageFiles', {}).items():
+        target = stage / name
+        if (not name.startswith('usr/') or '..' in Path(name).parts or
+                target.is_symlink() or not target.parent.resolve().is_relative_to(stage.resolve())):
+            raise ValueError('包安装策略文件路径越界')
+        original = inside(source['file'], directory)
+        if digest(original) != source['sha256']:
+            raise ValueError('包安装策略文件hash改变')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(original, target)
+        target.chmod(0o755)
+    from browser_defaults import stage_defaults
+    _, app, _ = recipe(directory.name, lock['version'])
+    stage_defaults(stage, app, lock)
+    if any('WebBrowser' in row['categories'] for row in app['client']):
+        info['depend'] = list(dict.fromkeys(info.get('depend', []) + ['xdg-utils', 'util-linux']))
     info['pkgver'] = [lock['packageVersion']]
     info['packager'] = ['SpatialDesktop application recipes']
     info['builddate'] = [str(int(time.time()))]
-    info['size'] = [str(sum(p.stat().st_size for p in stage.rglob('*') if p.is_file() and not p.name.startswith('.')))]
+    info['size'] = [str(sum(p.stat().st_size for p in stage.rglob('*') if not p.is_symlink() and p.is_file() and not p.name.startswith('.')))]
     (stage / '.PKGINFO').write_text(''.join(f'{k} = {v}\n' for k, vs in info.items() for v in vs))
     for name in ['.MTREE', '.BUILDINFO']:
         p = stage / name
@@ -197,6 +247,7 @@ def pack(directory, lock, work, basis):
     write(stage / 'usr/share' / directory.name / 'spatialdesktop-build.json', dict(
         schemaVersion=1, upstreamVersion=lock['version'], packageVersion=lock['packageVersion'],
         source=lock['source'], patches=lock['patches'], build=lock['build'],
+        browserDefaults=lock.get('browserDefaults'), repackFrom=lock.get('repackFrom'),
         toolchain=json.loads((work / 'toolchain.json').read_text())))
     output = work / 'output'
     output.mkdir(exist_ok=True)
@@ -204,7 +255,7 @@ def pack(directory, lock, work, basis):
     if package.exists():
         raise ValueError('包版本已生成，不能覆盖；请提升包修订或核查构建回执')
     part = package.with_name(package.name + '.part')
-    with tarfile.open(part, 'w:xz') as t:
+    with tarfile.open(part, 'w:xz', preset=lock.get('packageCompressionPreset', 6)) as t:
         for p in sorted(stage.rglob('*')):
             t.add(p, arcname=str(p.relative_to(stage)), recursive=False, filter=package_member)
     part.replace(package)
@@ -255,7 +306,8 @@ def main():
             bundle = build_bundle(directory, app, lock, snapshot, catalog, config)
             print(json.dumps(bundle, ensure_ascii=False))
             return
-    if lock['mode'] != 'binary':
+    basis = None
+    if lock['mode'] != 'binary' and not lock.get('repackFrom') and not standalone_source(lock):
         basis = snapshot / 'repo' / row['filename']
         sig = Path(str(basis) + '.sig')
         if digest(basis) != row['sha256'] or digest(sig) != row['signatureSha256']:
@@ -263,19 +315,50 @@ def main():
         verify_package(basis, sig, config)
         package_identity(basis, app['packageName'], row['version'])
     if lock['mode'] == 'repository':
+        if any('WebBrowser' in row['categories'] for row in app['client']):
+            raise ValueError('浏览器需要重封装安装后策略，不能直接分发未适配的仓库包')
         out = work / 'output'; out.mkdir(exist_ok=True)
         package = out / basis.name
         shutil.copyfile(basis, package); shutil.copyfile(sig, Path(str(package) + '.sig'))
     elif lock['mode'] == 'binary':
         from build_vendor import build
         package = build(app, lock, work, config, directory=directory)
+    elif lock.get('repackFrom'):
+        origin = lock['repackFrom']
+        identifier(origin['version'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+        previous_lock = json.loads((directory / 'versions' / (origin['version'] + '.json')).read_text())
+        if previous_lock['version'] != origin['version']:
+            raise ValueError('重封装前修订身份改变')
+        if (lock['mode'] != 'source' or lock['packageVersion'] == previous_lock['packageVersion'] or
+                any(lock[key] != previous_lock[key] for key in ('mode', 'package', 'source', 'patches', 'build')) or
+                not lock.get('browserDefaults')):
+            raise ValueError('安装策略重封装只能复用未改变的源码、补丁、编译配置及原始包')
+        previous_work = directory / 'workspace' / origin['version']
+        previous = json.loads((previous_work / 'artifact.json').read_text())
+        previous_package = inside(previous['path'])
+        if (not previous_package.is_relative_to(previous_work.resolve()) or
+                previous.get('versionSha256') != digest(directory / 'versions' / (origin['version'] + '.json')) or
+                digest(previous_package) != origin['sha256'] or
+                digest(Path(str(previous_package) + '.sig')) != origin['signatureSha256']):
+            raise ValueError('安装策略重封装的已签输入改变')
+        package_identity(previous_package, app['packageName'], previous_lock['packageVersion'])
+        verify_package(previous_package, Path(str(previous_package) + '.sig'), config, project=True)
+        shutil.copyfile(previous_work / 'toolchain.json', work / 'toolchain.json')
+        package = pack(directory, lock, work, previous_package, reuse_payload=True)
     else:
         write(work / 'basis.json', row)
         (work / 'snapshot-path').write_text('/work/' + str(snapshot.relative_to(ROOT)) + '\n')
         patched_source(directory, lock, work)
-        prepare_sysroot(work, snapshot, catalog)
-        subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
-                        str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
+        if standalone_source(lock) and lock['build'].get('executor') == 'linux-host':
+            # A fixed virtual project path also stabilizes upstream CSS module hashes.
+            subprocess.run([str(ROOT / 'tools/host-proot/usr/bin/proot'), '-r', '/',
+                            '-b', str(ROOT) + ':/work', '-w', '/work', '/bin/bash',
+                            '/work/' + str((directory / lock['build']['script']).relative_to(ROOT)),
+                            args.version], cwd=ROOT, check=True)
+        else:
+            prepare_sysroot(work, snapshot, catalog)
+            subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
+                            str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
         package = pack(directory, lock, work, basis)
     if lock['mode'] in ('source', 'binary'):
         subprocess.run(['gpg', '--homedir', str(config.path_value('appcenter_build.gnupg_home')),

@@ -21,6 +21,27 @@ bootstrap-local.py依次下载、Range续传并核验每个完整合集，公开
 
 ## 配置与版本
 
+### 按需上传 GitCode 日期批次
+
+GitCode 附件上传由开发者显式调用，不跟随应用构建、管理员确认或本地目录发布自动运行。先用 `build-release.py` 生成并核验与所选客户端清单匹配的本地签名目录及完整合集；上传是存储操作，不改变应用的管理员审核状态。GitCode [PAT](https://docs.gitcode.com/docs/help/home/user_center/security_management/user_pat/)需由有目标仓库写权限的账户创建；仅授予仓库所需权限并设置有效期。把令牌内容写入项目忽略的 `tmp/gitcode/token`，权限设为 `0600`，在不提交的 `spatialstudio.local.toml` 添加与示例配置相同的 `[gitcode]` 表；不要在命令行、URL清单或日志中写令牌。
+
+公开配置格式见 `spatialstudio.local.example.toml`，不含真实PAT的文件模板为[gitcode-token.example](../bootstrap/gitcode-token.example)。令牌轮换只替换本机 `token_file` 指向的文件；仓库变更修改本机 `[gitcode].owner/repo`。以下命令只读取成员权限，输出角色和Tag创建权限，不创建Release；实际附件写入能力以授权的首批上传结果为准。
+
+```bash
+python3 AppCenterServer/scripts/upload-gitcode.py --check-auth
+```
+
+工具使用 GitCode 官方[创建Release](https://docs.gitcode.com/docs/apis/post-api-v-5-repos-owner-repo-releases/)、[获取附件上传地址](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-releases-tag-upload-url/)和[按Tag查询Release](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-releases-tags-tag/)接口。API优先通过Authorization头传PAT；个别要求查询参数的部署仅在401或上传地址接口400时退回官方文档指定参数，脚本不会输出该请求URL。上传地址为临时PUT地址，只把Release返回的 `browser_download_url` 写入清单。
+
+```bash
+python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/apps/client-versions/<客户端版本>.json --previous AppCenterServer/bootstrap/gitcode-app.json --package <包身份> --dry-run
+python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/apps/client-versions/<客户端版本>.json --previous AppCenterServer/bootstrap/gitcode-app.json --package <包身份>
+```
+
+默认Tag为 `apps-YYYY-MM-DD`，标题为调用当天日期；同日另发一批用 `--tag apps-YYYY-MM-DD-2`。`--package` 可重复指定本批包身份；不指定时上传当前签名发布缺少直链的全部合集。多个旧完整清单或 `gitcode-<tag>-assets.json` 附件记录可重复传 `--previous`；工具只复用包身份、版本、文件名、大小和SHA-256全相同的公开附件。每批输出独立附件记录；当前签名发布的全部合集都已有直链时，才同时输出 `gitcode-<tag>.json` 完整恢复清单，供 `bootstrap-local.py --manifest <完整清单>` 快速搭建本地服务。共享数据库变化可能改变全部合集哈希，此时只上传部分应用无法生成完整恢复清单。旧批次与其直链保留，当前Debug客户端的运行目录和HTTPS来源不随上传切换。中断后原命令加 `--resume`，工具会匿名完整下载并核对该Tag已有附件的大小与SHA-256后继续，不覆盖同名附件或清单。
+
+GitCode现有附件的匿名HEAD可能返回401，因此工具用匿名单字节Range请求核对新附件公开可读及总大小；恢复时最多并行下载三份已有附件，按8 MiB分段读取并逐段校验Content-Range、总大小和实际长度，最终核对完整SHA-256；临时CDN地址仅在内存中复用，429/503按Retry-After有界等待，本地合集仍检查内部成员，所有已有附件通过后才继续写入。只有新的公开清单完成后才用于搭建；上传成功本身不授予应用审核，也不代表Android Release或头显验收。
+
 本机配置读取被Git忽略的spatialstudio.local.toml：
 
 - appcenter：目录监听、设备元数据URL、release_id、data_dir和公开验证密钥。
@@ -30,7 +51,7 @@ bootstrap-local.py依次下载、Range续传并核验每个完整合集，公开
 完整依赖合集、内部标准包、冻结输入及私钥仅进入项目忽略目录。元数据服务只读取已签JSON与公钥。
 发布release_id及已签文件不可覆盖；源数据改变时使用新release，保留有效制品的原始来源回执。
 
-目录服务启动时加载同一公开信任下最多32个已签发布，各自固定路由继续可用；release_id只决定/v1/testing/别名。新增批次并重启服务不使保留的旧客户端404；目录与对应HTTPS合集须共同保留，未知ID或版本仍拒绝。坏签名、符号链接或数量超限导致启动失败，先修正公开目录，不跳过验签。
+目录服务启动时加载同一公开信任下最多64个已签发布，各自固定路由继续可用；release_id只决定/v1/testing/别名。新增批次并重启服务不使保留的旧客户端404；目录与对应HTTPS合集须共同保留，未知ID或版本仍拒绝。坏签名、符号链接或数量超限导致启动失败，先修正公开目录，不跳过验签。
 
 当前安装实验统一使用Debug APK与testing来源；releaseId是应用供给版本，不是Android Release。只有用户当轮明确要求才安排Android Release专项。
 
@@ -65,7 +86,7 @@ bootstrap-local.py依次下载、Range续传并核验每个完整合集，公开
 以下命令从集成仓库根目录执行，参数与机器信息使用本机配置。
 
 1. 维护app.json、版本锁及客户端清单，核对来源、签名、许可、架构、图标与desktop规则。
-2. binary模式先在受支持输入上运行该款build.sh，生成签名标准包及锁定官方依赖。
+2. binary模式及声明newPackage的独立源码包先在受支持输入上运行该款build.sh，生成签名标准包及锁定官方依赖。
    repository/source新包不在冻结输入时，配置新的release_id，以实际受支持安装基线冻结依赖；
    混合清单的binary制品须已就绪：
 
@@ -91,6 +112,8 @@ binary制品发布可直接扩充已验签输入快照，仅允许增加版本/h
 仅升级厂商主包、冻结依赖保持不变时，在发布命令中显式加`--update-binary <包名>`。
 所选配方和制品必须使用新包版本与新文件名；不能覆盖已签字节或改变冻结依赖。
 旧输入仍作为构建来源保存，发布目录使用新release ID。该选项不适用于依赖更新。
+
+显式update-binary的厂商包不依赖其它应用的源码编译输出：其构建来源必须能追溯到已签快照，并保持相同APK base/overlay/runtime/架构；发布仍逐项核对配方锁定依赖的版本、包与签名字节。源码应用继续要求原构建输入兼容，不能套用厂商包的规则；源码模式可从锁定上游基包或已签适配包生成发布，最终身份始终为packageVersion。
 
 启动profile改变但包及依赖不变时，对每个改变的入口显式传入`--update-launch-profile <appId>`。只允许已签快照中存在且appId、desktopId、packageName不变的入口；profile必须实际改变，未知、重复、未选择的入口或未显式指定的repository/source身份变化均拒绝。全部包/签名、base/overlay及依赖快照校验照常执行，新发布保留旧快照而不改写其签名内容。
 
@@ -191,4 +214,7 @@ python3 AppCenterServer/scripts/publish-links.py \
 
 ```bash
 python3 AppCenterServer/scripts/verify-bundles.py
+python3 AppCenterServer/scripts/verify-bundles.py --release-id <新发布ID>
 ```
+
+切换本机来源前，可用--release-id核验指定已发布目录。

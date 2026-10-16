@@ -1,0 +1,19 @@
+--- a/lib/sender.js
++++ b/lib/sender.js
+@@ -153,7 +153,7 @@
+       target.writeUIntBE(dataLength, 4, 6);
+     }
+ 
+-    if (!options.mask) return [target, data];
++    if (!options.mask) return dataLength === 0 ? [target] : [target, data];
+ 
+     target[1] |= 0x80;
+     target[offset - 4] = mask[0];
+@@ -161,6 +161,7 @@
+     target[offset - 2] = mask[2];
+     target[offset - 1] = mask[3];
+ 
++    if (dataLength === 0) return [target];
+     if (skipMasking) return [target, data];
+ 
+     if (merge) {

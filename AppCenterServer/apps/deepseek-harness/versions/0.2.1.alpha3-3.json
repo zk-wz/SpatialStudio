@@ -1,0 +1,122 @@
+{
+  "schemaVersion": 1,
+  "version": "0.2.1.alpha3-3",
+  "mode": "source",
+  "packageVersion": "0.2.1.alpha3-3",
+  "packageCompressionPreset": 1,
+  "package": {
+    "name": "deepseek-harness",
+    "version": "0.2.1.alpha3-3",
+    "architecture": "aarch64",
+    "filename": "deepseek-harness-0.2.1.alpha3-3-aarch64.pkg.tar.xz",
+    "license": [
+      "MIT",
+      "BSD-3-Clause"
+    ]
+  },
+  "source": {
+    "version": "0.2.1-alpha.3",
+    "commit": "2fbf4359b82fb94c03dcce0b831660d87f12ea5c",
+    "filename": "deepseek-harness-2fbf4359b82fb94c03dcce0b831660d87f12ea5c.tar.gz",
+    "url": "https://codeload.github.com/deepseek-ai/deepseek-harness/tar.gz/2fbf4359b82fb94c03dcce0b831660d87f12ea5c",
+    "sha256": "d49ceb4ad0dcc52993ab3edddff37922326c84049c568c95b814ed6e4545a13b"
+  },
+  "patches": [
+    {
+      "file": "patches/linux-desktop-runtime-v2.patch",
+      "sha256": "24515507951294f375a408c352654d48d878f6f4c34ddda154947a17e708a087"
+    }
+  ],
+  "build": {
+    "script": "compile-v3.sh",
+    "scriptSha256": "c2dd3b7ba30bc6e5be292579da0c499526011d6e6f142e2dc1794c9d07e7844a",
+    "sourceChecker": "check-source.py",
+    "executor": "linux-host",
+    "newPackage": {
+      "description": "An open-source agent harness",
+      "url": "https://github.com/deepseek-ai/deepseek-harness",
+      "depends": [
+        "alsa-lib",
+        "at-spi2-core",
+        "cairo",
+        "libcups",
+        "curl",
+        "dbus",
+        "expat",
+        "glib2",
+        "glibc",
+        "gtk3",
+        "libgcc",
+        "libx11",
+        "libxcb",
+        "libxcomposite",
+        "libxdamage",
+        "libxext",
+        "libxfixes",
+        "libxkbcommon",
+        "libxkbfile",
+        "libxrandr",
+        "libglvnd",
+        "mesa",
+        "nspr",
+        "nss",
+        "pango",
+        "systemd-libs",
+        "xdg-utils",
+        "ca-certificates",
+        "fontconfig",
+        "gcc-libs"
+      ]
+    },
+    "replace": {},
+    "replaceTree": {
+      "usr/lib/deepseek-harness": "build/app",
+      "usr/share/applications": "build/applications",
+      "usr/share/icons/hicolor/512x512/apps": "build/icons",
+      "usr/share/licenses/deepseek-harness": "build/licenses",
+      "usr/bin": "build/bin"
+    },
+    "lockedFiles": [
+      {
+        "file": "compile-v3.py",
+        "sha256": "993829c8c216ff18331eef31fb4ea387484ed82350361b38cef891c22f916d13"
+      },
+      {
+        "file": "check-source.py",
+        "sha256": "9a51505ac42598cdf5fbc5d258b9b0daa085df189f6c33e9c5f23d6b952080ff"
+      },
+      {
+        "file": "locks/build-inputs.json",
+        "sha256": "083f38cec09af3772111479d42f3b6d5a9f076f052b738b10cb05ff0f4fdeac9"
+      },
+      {
+        "file": "locks/runtime-pnpm.yaml",
+        "sha256": "06d5b70478babeb13841153a7fcea92ca507d2e2566b006c79d89eb38ec6816d"
+      },
+      {
+        "file": "store-icon.png",
+        "sha256": "bb7d1ec81950818a97965c54dc83b996a9e2f39b32daba17d90a439d338c29c2"
+      },
+      {
+        "file": "apply-ws-patch.py",
+        "sha256": "6ff63c643fd06b5ac95bce2201c4f9d743b14df08985edb6a9a0bcd2e49a5c71"
+      },
+      {
+        "file": "patches/ws-8.22.0-empty-frame.patch",
+        "sha256": "0ce712aca9d12c42514c791aaedb465d8f4b3984f8caac0a3d2af3d5619f2c97"
+      },
+      {
+        "file": "test-ws-empty-frame.cjs",
+        "sha256": "f5cb60496cb9c54c2d0071c728fea10e16ff58f5eda88a2c2808a8a088e04741"
+      }
+    ],
+    "guiArguments": [
+      "--no-sandbox",
+      "--ozone-platform=wayland",
+      "--use-gl=angle",
+      "--use-angle=gles",
+      "--disable-features=Vulkan"
+    ]
+  },
+  "dependencies": []
+}

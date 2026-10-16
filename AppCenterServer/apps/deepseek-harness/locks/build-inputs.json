@@ -1,0 +1,39 @@
+{
+  "node": {
+    "filename": "node-v24.21.0-linux-x64.tar.gz",
+    "url": "https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.gz",
+    "sha256": "6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff"
+  },
+  "pnpm": {
+    "filename": "pnpm-11.28.5.tgz",
+    "url": "https://registry.npmjs.org/pnpm/-/pnpm-11.28.5.tgz",
+    "sha256": "1ef4e447a68713656064f3f174c0f44719960a043a3fe2299169d08cf1dbf8ee"
+  },
+  "hostLibraries": [
+    {
+      "filename": "libnspr4_4.38.2-1ubuntu1_amd64.deb",
+      "url": "https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/n/nspr/libnspr4_4.38.2-1ubuntu1_amd64.deb",
+      "sha256": "2f28284b35765aaccad1785ab017425e1ca378c395256331f9c662d04335d43f"
+    },
+    {
+      "filename": "libnss3_3.120-1ubuntu2.1_amd64.deb",
+      "url": "https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/n/nss/libnss3_3.120-1ubuntu2.1_amd64.deb",
+      "sha256": "27ae6a8dbc2b8b750731c9098abb8750c5d584c79c5a024316d0b3c9bb50971c"
+    },
+    {
+      "filename": "libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb",
+      "url": "https://mirrors.tuna.tsinghua.edu.cn/ubuntu/pool/main/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb",
+      "sha256": "96e20cf5c9095ef54ba46fccffea5c01cf2de17a1012c5683a67e43504a6d726"
+    }
+  ],
+  "electronX64": {
+    "filename": "electron-v44.7.0-linux-x64.zip",
+    "url": "https://github.com/electron/electron/releases/download/v44.7.0/electron-v44.7.0-linux-x64.zip",
+    "sha256": "3ae7d5bdad61c664486c6ab61361dd084d064c8c08af8d13a687096e18ce555a"
+  },
+  "electronArm64": {
+    "filename": "electron-v44.7.0-linux-arm64.zip",
+    "url": "https://github.com/electron/electron/releases/download/v44.7.0/electron-v44.7.0-linux-arm64.zip",
+    "sha256": "9cd736d1f5873839553c3fa6c8c5e57635ec4a399cc2d32e79c82a02d9cd2258"
+  }
+}

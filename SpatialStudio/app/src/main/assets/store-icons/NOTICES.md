@@ -19,3 +19,11 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 - Firefox：Mozilla contributors，原 SVG 随未修改的官方包提供，代码许可 MPL 2.0；标志仅用于识别 Firefox，遵循 Mozilla 商标规范 https://www.mozilla.org/en-US/foundation/trademarks/policy/ ，不表示上游背书。
 
 - QQ：Tencent，图标来自锁定的官方ARM64包，512×512 PNG原样保留，仅用于识别QQ；专有软件LicenseRef-QQ，来源及hash见sources.json。
+
+- SpatialStudio播放器：项目原创SVG，蓝绿色底、播放键及两层窗口轮廓；2026-10-14管理员审核通过，按项目许可证分发，SVG源与512×512 PNG摘要见sources.json。
+
+- 微信：Tencent，图标来自锁定的官方ARM64 Deb，512×512 PNG原样保留，仅用于识别微信；专有软件LicenseRef-WeChat，来源及hash见sources.json。
+
+- ChatGPT / Codex：OpenAI，图标来自锁定的官方ARM64 Deb，1024×1024 PNG等比例缩放至512×512，仅用于应用识别；专有软件LicenseRef-OpenAI-Proprietary及OpenAI商标，来源及hash见sources.json。
+
+- DeepSeek Harness：图标来自固定官方源码，1104×1104 PNG等比例缩放至512×512；源码MIT，DeepSeek商标仅用于应用识别，来源及摘要见sources.json。
