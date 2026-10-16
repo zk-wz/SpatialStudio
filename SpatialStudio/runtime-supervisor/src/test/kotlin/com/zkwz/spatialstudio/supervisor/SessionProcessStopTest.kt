@@ -83,4 +83,38 @@ class SessionProcessStopTest {
             process.destroyForcibly()
         }
     }
+
+    @Test fun exitWatcherRunsWithoutWaitingForControlSocketEof() = runTest {
+        val process = FakeProcess({ testScheduler.currentTime < 500 })
+        var exit: Int? = null
+        val watcher = launch { watchSessionProcess(process) { exit = it } }
+        advanceTimeBy(499)
+        assertNull(exit)
+        advanceUntilIdle()
+        assertEquals(0, exit)
+        assertEquals(0, process.kills)
+        assertTrue(watcher.isCompleted)
+    }
+
+    @Test fun exitWatcherKeepsUnknownObservationAndCanBeCancelled() = runTest {
+        val process = FakeProcess({ throw IllegalStateException("unknown") })
+        var notified = false
+        val watcher = launch { watchSessionProcess(process) { notified = true } }
+        advanceTimeBy(1000)
+        watcher.cancelAndJoin()
+        assertFalse(notified)
+        assertEquals(0, process.kills)
+    }
+
+    @Test(timeout = 5000) fun watchesRealProcessWhileDescendantHoldsOutputOpen(): Unit = runBlocking {
+        val process = ProcessBuilder("/bin/sh", "-c", "sleep 1 & exit 7").start()
+        try {
+            var exit: Int? = null
+            withTimeout(2000) { watchSessionProcess(process) { exit = it } }
+            assertEquals(7, exit)
+        } finally {
+            process.destroyForcibly()
+            process.inputStream.close()
+        }
+    }
 }

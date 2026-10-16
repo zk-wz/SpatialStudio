@@ -106,6 +106,7 @@ class RuntimeSupervisor internal constructor(
 
     // ---- actor-confined mutable state (touched only on `dispatcher`) ------
     private var prootProc: Process? = null
+    private var processWatchJob: Job? = null
     private var rootfsUse: AutoCloseable? = null
     private val foregroundUse = SessionForegroundUse(
         start = {
@@ -450,6 +451,18 @@ class RuntimeSupervisor internal constructor(
             )
             drainSessionOutput(proc.inputStream)
             startControlLoop(proc)
+            processWatchJob?.cancel()
+            processWatchJob = scope.launch(dispatcher) {
+                watchSessionProcess(proc) { exitCode ->
+                    // A late exit from an older session must not affect its replacement.
+                    if (prootProc === proc) {
+                        releaseRootfsIfExited()
+                        if (machine.state == SessionState.STARTING || machine.state == SessionState.RUNNING) {
+                            failSessionLocked(ErrorCode.SESSION_START_FAILED, "PRoot process exited (exitCode=$exitCode)")
+                        }
+                    }
+                }
+            }
             true
         } catch (e: Exception) {
             StructuredLog.event(
@@ -916,6 +929,8 @@ class RuntimeSupervisor internal constructor(
         controlJob?.cancel()
         controlJob = null
         closeSocketLocked()
+        processWatchJob?.cancel()
+        processWatchJob = null
         prootProc = null
         releaseRootfsIfExited()
         helloDeferred = null

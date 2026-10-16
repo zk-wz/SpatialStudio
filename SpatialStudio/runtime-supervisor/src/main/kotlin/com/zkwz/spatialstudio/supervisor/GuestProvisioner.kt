@@ -427,10 +427,9 @@ class GuestProvisioner(
 
     /** Only wrap packages that actually shipped a real binary. */
     private fun stageAppWrapper(name: String, guestBinary: String, body: String = guiWrapper(guestBinary)) {
-        val real = File(rootfsBase, guestBinary.removePrefix("/"))
+        val real = guestProgramFile(rootfsBase, guestBinary)
         val wrapper = File(rootfsBase, "usr/local/bin/$name")
-        val realOk = real.isFile && real.length() > 4096L
-        if (!realOk) {
+        if (real == null) {
             if (wrapper.isFile && wrapper.length() < 4096L) wrapper.delete()
             return
         }

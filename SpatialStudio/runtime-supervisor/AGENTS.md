@@ -115,7 +115,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
   不推断失败命令无副作用。异常和取消不得转为成功。
   marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方
-  当前 GPU_PROVISION_REV 为 rev-9；正常 ARM 准备已验证，异常子树/失联矩阵待验。
+  当前 GPU_PROVISION_REV 为 rev-16；正常 ARM 准备已验证，异常子树/失联矩阵待验。
 
 - maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
   inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和
@@ -148,7 +148,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 
 - 换到新签名release的file仓库需没有旧受管PackageService驻留；运行中换源拒绝，不能让native旧内存仓库与新配置混用。切版前重启应用/会话，不清rootfs/home；旧包服务停止后删除appcenter/repos和bundles下非当前release的受管下载缓存，拒绝链接/危险目录。
 
-- LibreOffice wrapper 只在真实 soffice.bin 安装后写入，固定 gtk3/Wayland 并跳过 Android 阻断的 oosplash /proc/version 读取；仅退出 81 重试一次，正常错误不吞掉。卸载后清自身 wrapper，不假装应用仍存在；不得进入全局渲染或环境特判。
+- 应用wrapper的真实入口按Guest根目录解析绝对/相对软链接，支持PRoot指向本rootfs的link2symlink目标；拒绝越界、循环、缺失及不可执行目标，不用脚本体积判断是否安装。LibreOffice固定GTK3/Wayland并执行原启动器，初始化与重启由原启动链承担；卸载后清自身wrapper，不假装应用仍存在。
 
 - GuestAppLauncher.applicationNames 只保存实际 launchId 对应的 Host 展示名，启动结果/guest 注册身份分别判断；不新增 guest IPC 字段，不把命名关联提升为关闭所有权。新启动清理已退出的名称记录。
 
@@ -165,3 +165,5 @@ GPU rev-9 包含 Mesa surfaceless 的显式 Zink 无 fd Kopper 修复；原始 n
 - stageHostFiles通过注入的prepareApplicationDefaults调用RootfsManager，覆盖会话已启动后才安装应用的首次配置准备；配置内容不放在应用wrapper，执行时沿用本树供给使用权。
 
 - 单一Linux会话在spawn前申请specialUse前台服务，通知展示运行状态；仅真实进程确认不存在或退出后释放，FAILED和未知退出不提前释放。启动被Android拒绝则返回启动失败，不修改系统CPU策略、不自动重建PRoot；长期后台存活仍需真机验证。
+
+- PRoot退出观察独立于控制socket及输出EOF；只确认退出才将活跃会话标FAILED并结算待处理启动，未知观察不释放使用权，旧进程观察不影响替换会话。Android phantom-process数量限制不能由前台服务或启动串行化豁免，设备级资源上限不由产品自动更改。
