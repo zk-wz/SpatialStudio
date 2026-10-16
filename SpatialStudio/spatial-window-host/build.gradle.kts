@@ -29,6 +29,7 @@ dependencies {
     implementation(libs.core)
     implementation(libs.platform)
     implementation(libs.foundation)
+    implementation(libs.design)
     implementation(project(":diagnostics"))
     implementation(project(":runtime-supervisor-api"))
     implementation(project(":media-bridge"))

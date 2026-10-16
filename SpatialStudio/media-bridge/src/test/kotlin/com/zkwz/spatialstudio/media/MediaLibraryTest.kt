@@ -41,7 +41,7 @@ class MediaLibraryTest {
 
     @Test
     fun protocolVersionAndControlBoundsRemainExplicit() {
-        assertEquals(2, MediaBridgeProtocol.VERSION)
+        assertEquals(3, MediaBridgeProtocol.VERSION)
         assertEquals(42L, (MediaCommand.SeekTo(42L)).positionMs)
         assertEquals(0.5f, (MediaCommand.SetVolume(0.5f)).volume)
         assertEquals(1.5f, (MediaCommand.SetSpeed(1.5f)).speed)

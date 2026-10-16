@@ -111,6 +111,9 @@ class FrameworkMediaController(
             is MediaCommand.SetSpeed -> setSpeed(command.speed)
             is MediaCommand.SetQualityPreset -> commandError = "quality-unsupported-by-framework"
             is MediaCommand.SelectAudioTrack -> selectTrack(command.trackId, MediaTrackType.AUDIO)
+            is MediaCommand.SetDecoderMode -> commandError = "decoder-selection-unsupported-by-framework"
+            is MediaCommand.SetAudioDelay -> commandError = "audio-delay-unsupported-by-framework"
+            is MediaCommand.SetSubtitlesEnabled,
             is MediaCommand.SelectSubtitleTrack,
             is MediaCommand.AddExternalSubtitle -> commandError = "subtitles-unsupported-by-framework"
             MediaCommand.Close -> Unit

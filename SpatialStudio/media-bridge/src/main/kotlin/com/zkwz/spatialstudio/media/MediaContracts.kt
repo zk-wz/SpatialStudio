@@ -1,7 +1,7 @@
 package com.zkwz.spatialstudio.media
 
 object MediaBridgeProtocol {
-    const val VERSION = 2
+    const val VERSION = 3
 }
 
 enum class MediaBackend {
@@ -27,6 +27,8 @@ enum class MediaQualityPreset {
     QUALITY,
 }
 
+enum class MediaDecoderMode { AUTO, HARDWARE, SOFTWARE }
+
 enum class MediaTrackType {
     AUDIO,
     SUBTITLE,
@@ -37,6 +39,8 @@ data class MediaCapabilities(
     val quality: Boolean = false,
     val audioTracks: Boolean = false,
     val subtitles: Boolean = false,
+    val decoderSelection: Boolean = false,
+    val audioDelay: Boolean = false,
 )
 
 data class MediaTrack(
@@ -64,6 +68,9 @@ sealed interface MediaCommand {
     data class SetVolume(val volume: Float) : MediaCommand
     data class SetSpeed(val speed: Float) : MediaCommand
     data class SetQualityPreset(val preset: MediaQualityPreset) : MediaCommand
+    data class SetDecoderMode(val mode: MediaDecoderMode) : MediaCommand
+    data class SetAudioDelay(val offsetMs: Long) : MediaCommand
+    data class SetSubtitlesEnabled(val enabled: Boolean) : MediaCommand
     data class SelectAudioTrack(val trackId: Int) : MediaCommand
     data class SelectSubtitleTrack(val trackId: Int?) : MediaCommand
     data class AddExternalSubtitle(val appFilesRelativePath: String) : MediaCommand
@@ -79,6 +86,9 @@ data class MediaPlaybackSnapshot(
     val volume: Float = 1f,
     val speed: Float = 1f,
     val qualityPreset: MediaQualityPreset = MediaQualityPreset.BALANCED,
+    val decoderMode: MediaDecoderMode = MediaDecoderMode.AUTO,
+    val audioDelayMs: Long = 0,
+    val subtitlesEnabled: Boolean = true,
     val tracks: List<MediaTrack> = emptyList(),
     val externalSubtitles: List<String> = emptyList(),
     val capabilities: MediaCapabilities = MediaCapabilities(),

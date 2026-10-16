@@ -24,14 +24,16 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.PopupMenu
-import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import com.pico.spatial.ui.platform.stub.delegate.SpatialActivityDelegate
+import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
+import com.zkwz.spatialstudio.media.MediaBrowser
+import com.zkwz.spatialstudio.media.MediaBrowserEntry
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.container.SpatialContainerManager
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -61,17 +63,19 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var controller: HostMediaController? = null
     private var windowId: WindowId? = null
-    private var sourceFile: File? = null
+    private var sourceFile: File? by mutableStateOf(null)
+    private val spatialDelegate: SpatialActivityDelegate by spatialActivityDelegate()
+    private var uiSnapshot by mutableStateOf(MediaPlaybackSnapshot(MediaPlaybackState.IDLE))
+    private var uiMetrics by mutableStateOf(MediaPlaybackMetrics())
+    private var switchingSource = false
+    private var restoredPlayback = MediaPlaybackSnapshot(MediaPlaybackState.PREPARING)
     private var mediaId = ""
     private var lastSnapshot = MediaPlaybackSnapshot(MediaPlaybackState.IDLE)
     private var lastMetrics = MediaPlaybackMetrics()
-    private var playButton: Button? = null
-    private var seekBar: SeekBar? = null
-    private var statusText: TextView? = null
     private var rootView: FrameLayout? = null
     private var surfaceHost: AspectRatioSurfaceContainer? = null
     private var textureView: TextureView? = null
-    private val libraryButtons = mutableMapOf<String, Button>()
+    private var libraryActions: Map<String, () -> Unit> = emptyMap()
     private var benchmarkDecode: MediaBenchmarkDecode? = null
     private var decoderSurface: Surface? = null
     private var userSeeking = false
@@ -145,12 +149,31 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         if (BuildConfig.DEBUG) benchmarkDecode = data.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) }
         transparentEdgePx = data.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, 0).coerceAtLeast(0)
         contentCornerRadiusPx = data.getInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, 0).coerceAtLeast(0)
+        if (savedInstanceState != null) {
+            restoredPlayback = MediaPlaybackSnapshot(
+                state = if (savedInstanceState.getBoolean("player-paused")) MediaPlaybackState.PAUSED else MediaPlaybackState.PREPARING,
+                positionMs = savedInstanceState.getLong("player-position"),
+                speed = savedInstanceState.getFloat("player-speed", 1f),
+                volume = savedInstanceState.getFloat("player-volume", 1f),
+                qualityPreset = savedInstanceState.getString("player-quality")?.let { runCatching { MediaQualityPreset.valueOf(it) }.getOrNull() } ?: MediaQualityPreset.BALANCED,
+                decoderMode = savedInstanceState.getString("player-decoder")?.let { runCatching { com.zkwz.spatialstudio.media.MediaDecoderMode.valueOf(it) }.getOrNull() } ?: com.zkwz.spatialstudio.media.MediaDecoderMode.AUTO,
+                audioDelayMs = savedInstanceState.getLong("player-audio-delay"),
+                subtitlesEnabled = savedInstanceState.getBoolean("player-subtitles", true),
+                externalSubtitles = savedInstanceState.getStringArrayList("player-external-subtitles").orEmpty(),
+                tracks = listOfNotNull(
+                    savedInstanceState.getInt("player-audio-track", -1).takeIf { it >= 0 }?.let { com.zkwz.spatialstudio.media.MediaTrack(it, MediaTrackType.AUDIO, selected = true) },
+                    savedInstanceState.getInt("player-subtitle-track", -1).takeIf { it >= 0 }?.let { com.zkwz.spatialstudio.media.MediaTrack(it, MediaTrackType.SUBTITLE, selected = true) },
+                ),
+            )
+        }
         sourceFile = candidate
         mediaId = relativePath?.let(MediaLibrary::stableId) ?: "library"
         host().registry.onContainerOpened(id)
         bindWindowLabel(host().registry, id)
         host().registerMediaControl(id, this)
-        setContentView(if (candidate == null) buildLibraryView() else buildView(data.getString(BUNDLE_KEY_MEDIA_TITLE).orEmpty().ifBlank { candidate.name }))
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.decorView.setBackgroundColor(Color.TRANSPARENT)
+        spatialDelegate.setSpatialContent()
         resizePicoContainerForContent(
             data.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920),
             data.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080),
@@ -159,66 +182,77 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         mainHandler.post(ticker)
     }
 
-    private fun buildLibraryView(): View {
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(32, 24, 32, 24)
-            setBackgroundColor(android.graphics.Color.BLACK)
-        }
-        val english = resources.configuration.locales[0].language != "zh"
-        val status = TextView(this).apply {
-            text = if (english) "Choose a local video…" else "选择本地视频…"
-            textSize = 22f
-            setTextColor(android.graphics.Color.WHITE)
-        }
-        column.addView(status)
-        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window.decorView.setBackgroundColor(Color.TRANSPARENT)
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.TRANSPARENT) }
-        rootView = root
-        val clip = RoundedClipFrameLayout(this, contentCornerRadiusPx.toFloat()).apply {
-            setBackgroundColor(Color.BLACK)
-            addView(ScrollView(this@MediaPlayerActivity).apply { addView(column) })
-        }
-        root.addView(clip, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT).apply {
-            setMargins(transparentEdgePx, transparentEdgePx, transparentEdgePx, transparentEdgePx)
-        })
+    @Composable
+    internal fun PlayerContent() {
+        MediaPlayerContent(filesDir, sourceFile, uiSnapshot,
+            videoView = { buildView(sourceFile?.name.orEmpty()) },
+            chooseFile = ::selectFile,
+            command = { execute(it) },
+            visibleFiles = { libraryActions = it },
+            edgePx = transparentEdgePx, cornerPx = contentCornerRadiusPx,
+        )
+    }
+
+    private fun selectFile(entry: MediaBrowserEntry, subtitle: Boolean) {
+        if (released || switchingSource) return
         frameExecutor.execute {
-            val items = runCatching { MediaLibrary(filesDir, File(filesDir, "linux/home")).scan() }
+            val file = runCatching {
+                MediaBrowser(filesDir, File(filesDir, "linux/home")).resolve(entry.relativePath).also {
+                    require(if (subtitle) MediaBrowser.isSubtitle(it) else MediaLibrary.isSupportedFile(it))
+                }
+            }.getOrNull()
             mainHandler.post {
-                if (released || sourceFile != null) return@post
-                status.text = if (items.isFailure) {
-                    if (english) "Unable to read the media library" else "无法读取媒体列表"
-                } else if (items.getOrThrow().isEmpty()) {
-                    if (english) "No videos in Linux home" else "Linux 主目录中暂无视频"
-                } else if (english) "Choose a local video" else "选择本地视频"
-                items.getOrDefault(emptyList()).forEach { item ->
-                    column.addView(Button(this).apply {
-                        text = item.displayName
-                        libraryButtons[item.appFilesRelativePath] = this
-                        setOnClickListener {
-                            val source = File(filesDir, item.appFilesRelativePath).canonicalFile
-                            val home = File(filesDir, "linux/home").canonicalFile
-                            if (!source.toPath().startsWith(home.toPath()) || !MediaLibrary.isSupportedFile(source)) return@setOnClickListener
-                            libraryButtons.clear()
-                            sourceFile = source
-                            mediaId = item.mediaId
-                            setContentView(buildView(item.displayName))
+                if (released || file == null) return@post
+                if (subtitle) {
+                    execute(MediaCommand.AddExternalSubtitle(entry.relativePath))
+                    execute(MediaCommand.SetSubtitlesEnabled(true))
+                } else {
+                    switchingSource = true
+                    val previous = controller
+                    val start = {
+                        if (!released) {
+                            controller = null
+                            restoredPlayback = MediaPlaybackSnapshot(MediaPlaybackState.PREPARING)
+                            lastSnapshot = MediaPlaybackSnapshot(MediaPlaybackState.PREPARING)
+                            uiSnapshot = lastSnapshot
+                            lastMetrics = MediaPlaybackMetrics()
+                            uiMetrics = lastMetrics
+                            sourceFile = file
+                            mediaId = MediaLibrary.stableId(entry.relativePath)
+                            configuredSurfaceBufferSize = IntSize.Zero
+                            surfaceUpdates = 0
+                            firstSurfaceUpdateMs = -1
+                            lastSurfaceUpdateMs = -1
+                            switchingSource = false
+                            textureView?.surfaceTexture?.takeIf { textureView?.isAvailable == true }?.let(::attachSurface)
                         }
-                    })
+                        Unit
+                    }
+                    if (previous == null) start() else previous.release { start() }
                 }
             }
         }
-        return root
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        sourceFile?.let { outState.putString(BUNDLE_KEY_MEDIA_PATH, it.relativeTo(filesDir).invariantSeparatorsPath) }
+        val playback = controller?.snapshot() ?: lastSnapshot
+        outState.putLong("player-position", playback.positionMs)
+        outState.putBoolean("player-paused", playback.state in setOf(MediaPlaybackState.PAUSED, MediaPlaybackState.COMPLETED))
+        outState.putFloat("player-speed", playback.speed)
+        outState.putFloat("player-volume", playback.volume)
+        outState.putString("player-quality", playback.qualityPreset.name)
+        outState.putString("player-decoder", playback.decoderMode.name)
+        outState.putLong("player-audio-delay", playback.audioDelayMs)
+        outState.putBoolean("player-subtitles", playback.subtitlesEnabled)
+        outState.putStringArrayList("player-external-subtitles", ArrayList(playback.externalSubtitles))
+        outState.putInt("player-audio-track", playback.tracks.firstOrNull { it.type == MediaTrackType.AUDIO && it.selected }?.id ?: -1)
+        outState.putInt("player-subtitle-track", playback.tracks.firstOrNull { it.type == MediaTrackType.SUBTITLE && it.selected }?.id ?: -1)
+        sourceFile?.let { outState.putString(BUNDLE_KEY_MEDIA_PATH, it.canonicalFile.relativeTo(filesDir.canonicalFile).invariantSeparatorsPath) }
         super.onSaveInstanceState(outState)
     }
 
     override fun selectLibraryMediaForDebug(relativePath: String): Boolean =
-        BuildConfig.DEBUG && !released && sourceFile == null && libraryButtons[relativePath]?.performClick() == true
+        BuildConfig.DEBUG && !released && libraryActions[relativePath]?.let { it(); true } == true
 
     override fun execute(command: MediaCommand): MediaPlaybackSnapshot {
         check(Looper.myLooper() == Looper.getMainLooper()) { "media controls require main thread" }
@@ -472,57 +506,6 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
         )
 
-        val controls = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            setBackgroundColor(0xCC101010.toInt())
-        }
-        val titleView = TextView(this).apply {
-            text = title.take(80)
-            setTextColor(Color.WHITE)
-            maxLines = 1
-        }
-        controls.addView(titleView, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        playButton = Button(this).apply {
-            text = "暂停"
-            setOnClickListener {
-                execute(if (lastSnapshot.state == MediaPlaybackState.PLAYING) MediaCommand.Pause else MediaCommand.Play)
-            }
-        }.also { controls.addView(it, LinearLayout.LayoutParams(dp(72), ViewGroup.LayoutParams.WRAP_CONTENT)) }
-
-        seekBar = SeekBar(this).apply {
-            max = 1_000
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) = Unit
-                override fun onStartTrackingTouch(seekBar: SeekBar?) { userSeeking = true }
-                override fun onStopTrackingTouch(seekBar: SeekBar?) {
-                    userSeeking = false
-                    val target = lastSnapshot.durationMs * (seekBar?.progress ?: 0) / 1_000L
-                    execute(MediaCommand.SeekTo(target))
-                }
-            })
-        }.also { controls.addView(it, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)) }
-
-        statusText = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-        }.also { controls.addView(it, LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT)) }
-
-        controls.addView(Button(this).apply {
-            text = "更多"
-            setOnClickListener { showPlaybackOptions(this) }
-        }, LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT))
-        controls.addView(Button(this).apply {
-            text = "关闭"
-            setOnClickListener { execute(MediaCommand.Close) }
-        }, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        content.addView(
-            controls,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(76), Gravity.BOTTOM),
-        )
         root.addView(
             content,
             FrameLayout.LayoutParams(
@@ -550,8 +533,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             return
         }
         val source = sourceFile ?: return
+        oldSurface?.release()
         controller = try {
-            HostMediaControllerFactory.create(this, source, surface, benchmarkDecode) { snapshot ->
+            HostMediaControllerFactory.create(this, source, surface, benchmarkDecode, restoredPlayback) { snapshot ->
                 val previous = lastSnapshot
                 lastSnapshot = snapshot
                 renderSnapshot(snapshot)
@@ -560,6 +544,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                     previous.backend != snapshot.backend || previous.commandError != snapshot.commandError ||
                     previous.volume != snapshot.volume || previous.speed != snapshot.speed ||
                     previous.qualityPreset != snapshot.qualityPreset || previous.tracks != snapshot.tracks ||
+                    previous.decoderMode != snapshot.decoderMode || previous.audioDelayMs != snapshot.audioDelayMs ||
+                    previous.subtitlesEnabled != snapshot.subtitlesEnabled ||
                     (snapshot.state == MediaPlaybackState.PAUSED && previous.positionMs != snapshot.positionMs)
                 ) logSnapshot(snapshot)
             }
@@ -578,63 +564,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             configuredSurfaceBufferSize = requested
             logSurfaceLifecycle("buffer_configured", "", snapshot, "ok")
         }
-        playButton?.text = if (snapshot.state == MediaPlaybackState.PLAYING) "暂停" else "播放"
-        playButton?.isEnabled = snapshot.state in setOf(MediaPlaybackState.PLAYING, MediaPlaybackState.PAUSED, MediaPlaybackState.COMPLETED)
-        seekBar?.isEnabled = snapshot.durationMs > 0 && snapshot.state != MediaPlaybackState.ERROR
-        if (!userSeeking && snapshot.durationMs > 0) {
-            seekBar?.progress = (snapshot.positionMs * 1_000L / snapshot.durationMs).toInt().coerceIn(0, 1_000)
-        }
-        val engine = when (lastMetrics.backend) {
-            com.zkwz.spatialstudio.media.MediaBackend.LIBMPV_ANDROID -> "mpv"
-            com.zkwz.spatialstudio.media.MediaBackend.FRAMEWORK_MEDIAPLAYER -> "系统"
-        }
-        val decode = when (lastMetrics.decodePath) {
-            MediaDecodePath.MEDIACODEC -> "MediaCodec"
-            MediaDecodePath.FFMPEG_SOFTWARE -> "软解"
-            MediaDecodePath.UNKNOWN -> ""
-        }
-        statusText?.text = when {
-            snapshot.state == MediaPlaybackState.ERROR -> "无法播放此文件\n详细原因已记录"
-            snapshot.commandError != null -> "该操作不可用\n详细原因已记录"
-            else -> "${formatTime(snapshot.positionMs)}/${formatTime(snapshot.durationMs)} · $engine${if (decode.isEmpty()) "" else "/$decode"}"
-        }
-    }
-
-    private fun showPlaybackOptions(anchor: View) {
-        val snapshot = lastSnapshot
-        val popup = PopupMenu(this, anchor)
-        fun add(label: String, command: MediaCommand) {
-            popup.menu.add(label).setOnMenuItemClickListener { execute(command); true }
-        }
-        add("音量 −", MediaCommand.SetVolume(snapshot.volume - 0.1f))
-        add("音量 +", MediaCommand.SetVolume(snapshot.volume + 0.1f))
-        if (snapshot.capabilities.speed) {
-            listOf(0.5f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
-                add("${if (snapshot.speed == speed) "✓ " else ""}${speed}x", MediaCommand.SetSpeed(speed))
-            }
-        }
-        if (snapshot.capabilities.quality) {
-            listOf("流畅", "均衡", "画质").zip(MediaQualityPreset.entries).forEach { (label, preset) ->
-                add("${if (snapshot.qualityPreset == preset) "✓ " else ""}$label", MediaCommand.SetQualityPreset(preset))
-            }
-        }
-        snapshot.tracks.forEach { track ->
-            val audio = track.type == MediaTrackType.AUDIO
-            if ((audio && snapshot.capabilities.audioTracks) || (!audio && snapshot.capabilities.subtitles)) {
-                val label = "${if (track.selected) "✓ " else ""}${if (audio) "音轨" else "字幕"} ${track.id} ${track.language} ${track.title}"
-                add(label, if (audio) MediaCommand.SelectAudioTrack(track.id) else MediaCommand.SelectSubtitleTrack(track.id))
-            }
-        }
-        if (snapshot.capabilities.subtitles) {
-            add("关闭字幕", MediaCommand.SelectSubtitleTrack(null))
-            sourceFile?.let { source ->
-                listOf("srt", "ass", "vtt").forEach { extension ->
-                    val sibling = File(source.parentFile, "${source.nameWithoutExtension}.$extension")
-                    add("载入同名 .$extension 字幕", MediaCommand.AddExternalSubtitle(sibling.relativeTo(filesDir).invariantSeparatorsPath))
-                }
-            }
-        }
-        popup.show()
+        uiSnapshot = snapshot
+        uiMetrics = lastMetrics
     }
 
     private fun logSnapshot(snapshot: MediaPlaybackSnapshot) {
@@ -657,6 +588,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
                 "volume" to String.format(Locale.US, "%.2f", snapshot.volume),
                 "speed" to String.format(Locale.US, "%.2f", snapshot.speed),
                 "qualityPreset" to snapshot.qualityPreset.name,
+                "decoderMode" to snapshot.decoderMode.name,
+                "audioDelayMs" to snapshot.audioDelayMs.toString(),
+                "subtitlesEnabled" to snapshot.subtitlesEnabled.toString(),
                 "audioTracks" to snapshot.tracks.count { it.type == MediaTrackType.AUDIO }.toString(),
                 "subtitleTracks" to snapshot.tracks.count { it.type == MediaTrackType.SUBTITLE }.toString(),
                 "backend" to snapshot.backend?.name.orEmpty(),

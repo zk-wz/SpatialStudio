@@ -137,3 +137,5 @@ JVM 单测覆盖纯逻辑（spec→px、registry/generation/显式恢复/终态�
 - Linux 容器 Bundle 同时携带 presentationRevision 与 generation；Activity 的 Surface、输入、销毁及恢复回调均核对二者。显示迁移退役先移除旧端点所有权再按精确 tag 关闭 PICO 容器，不调用 registry.onClosed、不请求 Guest close、不启动容器恢复；新的显示版本使用不同 tag，拒绝旧 Activity 的迟到回调。SDK 退役失败保留精确 tag 并报告错误，真实 Guest close 再清理。
 
 - LinuxLoadingView 在内容区域绘制无文字旋转动画；WindowRecord.contentReady 默认 false，Surface 丢失/重建时复位，只有匹配 generation/revision 的真实帧回执才能置 true 并隐藏动画。同窗自然尺寸更新同步 PicoWindowSizing 和最新内容尺寸；不以 OPEN、固定延时或假 buffer 冒充内容就绪。Debug 默认 PixelCopy 仍抓 Linux Surface，capture-window-ui 显式抓 Android Window UI，两者分别标记来源，均不代表头显最终合成。
+
+Host播放器通过SpatialActivityDelegate与容器DSL承载Spatial UI，文件选择和播放设置复用同一个官方SpatialPopup，固定360×400dp、物理右侧外凸24dp，下沿位于实测底栏高度加12dp间距上方；初始选片与播放使用同一定位器，主窗口缩放不改变面板尺寸及右侧距离。禁止恢复强制等高的Subwindow或另建重复侧窗。文件浏览逐目录有界读取Linux home，默认隐藏点文件/目录、显式开关显示，禁止符号链接越界；路径统一canonical后计算相对路径。无源状态不创建decoder Surface，常驻底栏且画面点击不隐藏；视频仍走原TextureView/GPU输出及中央透明frame/小圆角。进度条按绝对指针坐标定位，空白按下直接定位、越界保持端点，不能用累计delta替代。固定面板内容可滚动，主窗口缩小时允许面板向上延伸以保持底栏可用；底栏自身仅定义上方圆角，但整个底栏必须按共同edgePx/cornerPx裁在主窗口内容小圆角内，不得以直角填满透明frame或覆盖窗口下角；浮窗仍在独立弹层，不受该裁切限制。浮窗与控件共用深色配色及显式内容色。Debug测试选择只触发当前目录已显示的精确按钮；抓图注明PixelCopy、View树或Texture来源，均不代表头显最终合成。

@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
 import com.pico.spatial.ui.foundation.dsl.Form
 import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
 import com.pico.spatial.ui.foundation.dsl.WindowContainer
@@ -32,6 +33,8 @@ fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
         resizeType = ContainerResizeType.ContentMinSize,
         enableMaterialBackground = false,
         targetActivity = MediaPlayerActivity::class.java,
-    ) {}
+    ) {
+        (LocalContext.current as MediaPlayerActivity).PlayerContent()
+    }
 
 }

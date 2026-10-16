@@ -13,8 +13,9 @@ object HostMediaControllerFactory {
         source: File,
         surface: Surface,
         benchmarkDecode: MediaBenchmarkDecode? = null,
+        initial: MediaPlaybackSnapshot = MediaPlaybackSnapshot(MediaPlaybackState.PREPARING),
         onSnapshot: (MediaPlaybackSnapshot) -> Unit,
-    ): HostMediaController = ThreadedMediaController(context.applicationContext, source, surface, benchmarkDecode, onSnapshot)
+    ): HostMediaController = ThreadedMediaController(context.applicationContext, source, surface, benchmarkDecode, initial, onSnapshot)
 }
 
 /** One owner Looper for file I/O, codec calls and teardown; UI reads immutable cached state. */
@@ -23,13 +24,15 @@ private class ThreadedMediaController(
     private val source: File,
     surface: Surface,
     private val benchmarkDecode: MediaBenchmarkDecode?,
+    initial: MediaPlaybackSnapshot,
     private val onSnapshot: (MediaPlaybackSnapshot) -> Unit,
 ) : HostMediaController {
     private val caller = Handler(checkNotNull(Looper.myLooper()))
     private val thread = HandlerThread("host-media-owner").apply { start() }
     private val worker = Handler(thread.looper)
     private var engine: HostMediaController? = null
-    private var resume = MediaPlaybackSnapshot(MediaPlaybackState.PREPARING)
+    private var activeSurface: Surface? = surface
+    private var resume = initial
     @Volatile private var cached = resume
     @Volatile private var cachedMetrics = MediaPlaybackMetrics()
     private var closed = false
@@ -98,7 +101,21 @@ private class ThreadedMediaController(
         worker.post {
             val local = engine
             if (local != null) {
-                runCatching { publish(local.execute(command)) }.onFailure {
+                runCatching {
+                    if (command is MediaCommand.SetDecoderMode && local.snapshot().capabilities.decoderSelection && benchmarkDecode == null) {
+                        val saved = local.snapshot()
+                        if (saved.decoderMode != command.mode) {
+                            // Changing Android MediaCodec in place can drop mpv's video chain.
+                            // Reopen on the same Surface after the old producer has stopped.
+                            engine = null
+                            detaching = true
+                            try { cachedMetrics = local.release() } finally { detaching = false }
+                            resume = saved.withDeferred(command)
+                            publish(resume)
+                            activeSurface?.let(::create)
+                        }
+                    } else publish(local.execute(command))
+                }.onFailure {
                     publish(resume.copy(commandError = "control-${it.javaClass.simpleName}"))
                 }
             } else {
@@ -115,6 +132,7 @@ private class ThreadedMediaController(
             return
         }
         worker.post {
+            activeSurface = surface
             // Android EGL reads wid only at VO creation. Stop the old producer before
             // returning ownership; restore the same logical session on the new Surface.
             val old = engine
@@ -169,5 +187,8 @@ internal fun MediaPlaybackSnapshot.withDeferred(command: MediaCommand): MediaPla
     is MediaCommand.SetVolume -> if (command.volume.isFinite()) copy(volume = command.volume.coerceIn(0f, 1f)) else this
     is MediaCommand.SetSpeed -> if (command.speed.isFinite()) copy(speed = command.speed.coerceIn(0.25f, 4f)) else this
     is MediaCommand.SetQualityPreset -> copy(qualityPreset = command.preset)
+    is MediaCommand.SetDecoderMode -> copy(decoderMode = command.mode)
+    is MediaCommand.SetAudioDelay -> copy(audioDelayMs = command.offsetMs.coerceIn(-10_000, 10_000))
+    is MediaCommand.SetSubtitlesEnabled -> copy(subtitlesEnabled = command.enabled)
     else -> this
 }

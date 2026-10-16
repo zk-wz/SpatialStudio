@@ -54,6 +54,7 @@ internal class LibmpvMediaController(
     private val sourceDescriptor: ParcelFileDescriptor
     private val subtitleDescriptors = mutableListOf<ParcelFileDescriptor>()
     private val externalSubtitles = mutableListOf<String>()
+    private val externalTrackIds = mutableMapOf<String, Int>()
     private val audioManager = context.getSystemService(AudioManager::class.java)
     private val audioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -73,6 +74,9 @@ internal class LibmpvMediaController(
     private var volume = initial.volume
     private var speed = initial.speed
     private var qualityPreset = initial.qualityPreset
+    private var decoderMode = initial.decoderMode
+    private var audioDelayMs = initial.audioDelayMs
+    private var subtitlesEnabled = initial.subtitlesEnabled
     private var commandError: String? = null
     private var resumeAfterFocusGain = false
     private var loadStartedAtMs = SystemClock.elapsedRealtime()
@@ -95,6 +99,10 @@ internal class LibmpvMediaController(
             handle = LibmpvNative.nativeCreate()
             if (handle == 0L) throw LibmpvInitializationException("libmpv-create-failed")
             LibmpvOptionPolicy.baseOptions.forEach { (name, value) -> requireOption(name, value) }
+            requireOption("hwdec", if (decoderMode == MediaDecoderMode.SOFTWARE) "no" else "mediacodec")
+            requireOption("vd-lavc-software-fallback", if (decoderMode == MediaDecoderMode.HARDWARE) "no" else "yes")
+            requireOption("audio-delay", (audioDelayMs / 1000.0).toString())
+            requireOption("sub-visibility", if (subtitlesEnabled) "yes" else "no")
             if (benchmarkDecode != null) {
                 requireOption("hwdec", if (benchmarkDecode == MediaBenchmarkDecode.HARDWARE) "mediacodec" else "no")
                 if (benchmarkDecode == MediaBenchmarkDecode.HARDWARE) requireOption("vd-lavc-software-fallback", "no")
@@ -144,6 +152,17 @@ internal class LibmpvMediaController(
                 setDouble("speed", speed.toDouble())
             }
             is MediaCommand.SetQualityPreset -> applyQuality(command.preset)
+            // The owner restarts the session with its saved state for decoder changes.
+            is MediaCommand.SetDecoderMode -> commandError = if (benchmarkDecode != null) "decode-mode-locked" else "decode-mode-requires-session-reload"
+            is MediaCommand.SetAudioDelay -> {
+                val value = command.offsetMs.coerceIn(-10_000, 10_000)
+                setDouble("audio-delay", value / 1000.0)
+                if (commandError == null) audioDelayMs = value
+            }
+            is MediaCommand.SetSubtitlesEnabled -> {
+                setFlag("sub-visibility", command.enabled)
+                if (commandError == null) subtitlesEnabled = command.enabled
+            }
             is MediaCommand.SelectAudioTrack -> setString("aid", command.trackId.toString())
             is MediaCommand.SelectSubtitleTrack -> setString("sid", command.trackId?.toString() ?: "no")
             is MediaCommand.AddExternalSubtitle -> addExternalSubtitle(command.appFilesRelativePath)
@@ -191,9 +210,12 @@ internal class LibmpvMediaController(
             volume = volume,
             speed = speed,
             qualityPreset = qualityPreset,
+            decoderMode = decoderMode,
+            audioDelayMs = getDouble("audio-delay").takeIf { it.isFinite() }?.times(1000)?.roundToLong() ?: audioDelayMs,
+            subtitlesEnabled = LibmpvNative.nativeGetFlag(handle, "sub-visibility") == 1,
             tracks = readTracks(),
             externalSubtitles = externalSubtitles.toList(),
-            capabilities = MediaCapabilities(speed = true, quality = true, audioTracks = true, subtitles = true),
+            capabilities = MediaCapabilities(speed = true, quality = true, audioTracks = true, subtitles = true, decoderSelection = benchmarkDecode == null, audioDelay = true),
             backend = backend,
             commandError = commandError,
             error = error,
@@ -222,7 +244,7 @@ internal class LibmpvMediaController(
             hwdecApi = hwdec,
             playbackRestartObservedMs = firstFrameMs,
             avSyncDeltaMs = if (avSyncSeconds.isFinite()) avSyncSeconds * 1_000.0 else Double.NaN,
-            fallbackReason = if (hwdec == "no" && benchmarkDecode == null) "auto-selected-ffmpeg-software" else "",
+            fallbackReason = if (hwdec == "no" && benchmarkDecode == null && decoderMode == MediaDecoderMode.AUTO) "auto-selected-ffmpeg-software" else "",
         )
     }
 
@@ -253,7 +275,11 @@ internal class LibmpvMediaController(
                     MPV_EVENT_FILE_LOADED -> {
                         fileLoaded = true
                         completed = false
-                        initial.externalSubtitles.forEach(::addExternalSubtitle)
+                        val restore = initial.externalSubtitles
+                        if (restore.isEmpty() && initial.tracks.none { it.type == MediaTrackType.SUBTITLE }) {
+                            MediaBrowser(appFilesRoot, File(appFilesRoot, "linux/home")).matchingSubtitle(source)
+                                ?.let { addExternalSubtitle(it.relativePath) }
+                        } else restore.forEach(::addExternalSubtitle)
                         initial.tracks.firstOrNull { it.type == MediaTrackType.AUDIO && it.selected }
                             ?.let { setString("aid", it.id.toString()) }
                         if (initial.tracks.any { it.type == MediaTrackType.SUBTITLE }) {
@@ -310,12 +336,12 @@ internal class LibmpvMediaController(
 
     private fun applyQuality(preset: MediaQualityPreset) {
         LibmpvOptionPolicy.qualityOptions(preset).forEach { (name, value) -> setString(name, value) }
-        qualityPreset = preset
+        if (commandError == null) qualityPreset = preset
     }
 
     private fun addExternalSubtitle(relativePath: String) {
-        if (relativePath in externalSubtitles) return
-        if (externalSubtitles.size >= 8) {
+        externalTrackIds[relativePath]?.let { setString("sid", it.toString()); return }
+        if (externalSubtitles.size >= 32) {
             commandError = "external-subtitle-limit"
             return
         }
@@ -329,7 +355,7 @@ internal class LibmpvMediaController(
         val descriptor = ParcelFileDescriptor.open(candidate, ParcelFileDescriptor.MODE_READ_ONLY)
         val result = LibmpvNative.nativeCommand(
             handle,
-            arrayOf("sub-add", "fd://${descriptor.fd}", "select"),
+            arrayOf("sub-add", "fd://${descriptor.fd}", "select", candidate.name),
         )
         if (result < 0) {
             descriptor.close()
@@ -337,6 +363,7 @@ internal class LibmpvMediaController(
         } else {
             subtitleDescriptors += descriptor
             externalSubtitles += relativePath
+            getLong("sid").takeIf { it in 0..Int.MAX_VALUE }?.let { externalTrackIds[relativePath] = it.toInt() }
         }
     }
 
@@ -355,7 +382,7 @@ internal class LibmpvMediaController(
                     MediaTrack(
                         id = id,
                         type = type,
-                        title = LibmpvNative.nativeGetString(handle, "track-list/$index/title").orEmpty().take(120),
+                        title = LibmpvNative.nativeGetString(handle, "track-list/$index/title").orEmpty().take(512),
                         language = LibmpvNative.nativeGetString(handle, "track-list/$index/lang").orEmpty().take(16),
                         selected = LibmpvNative.nativeGetFlag(handle, "track-list/$index/selected") == 1,
                     ),

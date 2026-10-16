@@ -44,6 +44,15 @@ class RuntimeProbeMediaInputTest {
     }
 
     @Test
+    fun decoderAndAudioOffsetUseBoundedTypedCommands() {
+        assertEquals(MediaCommand.SetDecoderMode(com.zkwz.spatialstudio.media.MediaDecoderMode.SOFTWARE),
+            RuntimeProbeMediaInput.command("decoder", 0, 1f, decoder = "software"))
+        assertNull(RuntimeProbeMediaInput.command("decoder", 0, 1f, decoder = "raw-option"))
+        assertEquals(MediaCommand.SetAudioDelay(-500), RuntimeProbeMediaInput.command("audio-delay", 0, 1f, audioDelayMs = -500))
+        assertNull(RuntimeProbeMediaInput.command("audio-delay", 0, 1f, audioDelayMs = Long.MAX_VALUE))
+    }
+
+    @Test
     fun advancedControlsRejectRawOptionsAndUnsafeSubtitlePaths() {
         assertEquals(MediaCommand.SetSpeed(1.5f), RuntimeProbeMediaInput.command("speed", 0, 1f, speed = 1.5f))
         assertNull(RuntimeProbeMediaInput.command("speed", 0, 1f, speed = Float.NaN))

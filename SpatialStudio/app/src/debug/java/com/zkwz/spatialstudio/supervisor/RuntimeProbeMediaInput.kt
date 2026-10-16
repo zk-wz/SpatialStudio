@@ -39,6 +39,9 @@ internal object RuntimeProbeMediaInput {
         quality: String? = null,
         trackId: Int = -1,
         subtitlePath: String? = null,
+        decoder: String? = null,
+        audioDelayMs: Long = 0,
+        subtitlesEnabled: Boolean = true,
     ): MediaCommand? = when (name) {
         "play" -> MediaCommand.Play
         "pause" -> MediaCommand.Pause
@@ -47,6 +50,9 @@ internal object RuntimeProbeMediaInput {
         "speed" -> speed.takeIf { it.isFinite() && it in 0.25f..4f }?.let(MediaCommand::SetSpeed)
         "quality" -> MediaQualityPreset.entries.firstOrNull { it.name.equals(quality, ignoreCase = true) }
             ?.let(MediaCommand::SetQualityPreset)
+        "decoder" -> com.zkwz.spatialstudio.media.MediaDecoderMode.entries.firstOrNull { it.name.equals(decoder, ignoreCase = true) }?.let(MediaCommand::SetDecoderMode)
+        "audio-delay" -> audioDelayMs.takeIf { it in -10_000..10_000 }?.let(MediaCommand::SetAudioDelay)
+        "subtitles-enabled" -> MediaCommand.SetSubtitlesEnabled(subtitlesEnabled)
         "audio-track" -> trackId.takeIf { it >= 0 }?.let(MediaCommand::SelectAudioTrack)
         "subtitle-track" -> if (trackId >= -1) MediaCommand.SelectSubtitleTrack(trackId.takeIf { it >= 0 }) else null
         "external-subtitle" -> mediaPath(subtitlePath)?.takeIf {

@@ -34,3 +34,5 @@ Debug 验证 libmpv；Release 在新引擎真机 Gate 前保留 framework，不�
   `scripts/test-media-player-linux.sh` 验证硬解、音频、控制、Surface 重建和关闭。
 
 Debug诊断使用类型化MediaBenchmarkDecode固定硬解或软解，同一OpenGL输出；硬解禁止软件回退，两种模式禁止初始化换引擎。默认产品选项不受诊断覆盖影响，Surface重建保留模式；计数器未知使用-1，新增VO与decoder丢帧分别报告。
+
+控制协议v3包含解码模式、音频偏移与字幕开关，能力依实际backend报告；UI不得注入任意mpv属性。渲染质量使用省电/标准/高质量预设，解码请求与实际decodePath分别报告。字幕默认开启并按视频同目录、同名优先加载；外部字幕仅通过有界文件浏览、无符号链接的授权相对路径载入。Surface恢复保留位置、暂停、音量、倍速、质量、解码、音轨和字幕状态。

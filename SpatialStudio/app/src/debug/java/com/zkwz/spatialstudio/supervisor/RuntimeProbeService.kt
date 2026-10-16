@@ -305,6 +305,9 @@ class RuntimeProbeService : Service() {
                     quality = intent.getStringExtra("quality"),
                     trackId = intent.getIntExtra("track_id", -1),
                     subtitlePath = intent.getStringExtra("subtitle_path"),
+                    decoder = intent.getStringExtra("decoder"),
+                    audioDelayMs = intent.getLongExtra("audio_delay_ms", 0),
+                    subtitlesEnabled = intent.getBooleanExtra("subtitles_enabled", true),
                 ) ?: return@postToMain
                 graph.windowHost.controlMediaPlayer(id, command)
                 if (command == MediaCommand.Close && !intent.hasExtra("window_id")) {
