@@ -46,9 +46,10 @@ RUNTIME_SERVICE = f"{PACKAGE}/.supervisor.RuntimeProbeService"
 GPU_PROVISION_TIMEOUT_SECONDS = 1_800
 # Full-frame hashes from 2026-08 assumed opaque corners. Content rounded
 # corners now punch pixel_00 to transparent, so G3 asserts the interior
-# solid and the orient Gate freezes the post-cutout hash.
+# solid and the orient Gate freezes the antialiased, premultiplied corner hash
+# (1920x1080, 16px radius; device-verified 2026-10-15).
 SOLID_PIXEL = '"pixel_center":"Some([16, 32, 48, 255])"'
-ORIENT_HASH = "13130542287972177165"
+ORIENT_HASH = "15729397130852663693"
 ORIENT_PIXEL = '"pixel_center":"Some([0, 0, 255, 255])"'
 
 

@@ -21,7 +21,11 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
         max_width: i32,
         max_height: i32,
         presentation_revision: u32,
+        preparing: bool,
     );
+
+    /// Successful output swap for this exact Android endpoint, never a buffer arrival.
+    fn on_window_frame_submitted(&self, window_id: String, handle: u64, revision: u32);
 
     /// An existing xdg_toplevel autonomously changed its visible window
     /// geometry. The host should resize the matching PICO container; this is

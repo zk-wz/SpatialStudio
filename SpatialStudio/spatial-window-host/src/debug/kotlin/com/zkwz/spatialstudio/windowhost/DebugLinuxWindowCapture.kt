@@ -24,6 +24,7 @@ data class DebugLinuxWindowTarget(
     val displayLabel: String,
     val nameSource: String,
     val peerPid: Int,
+    val contentReady: Boolean,
 )
 
 /** Debug-only capture of the actual Linux SurfaceView pixels. */
@@ -79,6 +80,7 @@ object DebugLinuxWindowCapture {
                 displayLabel = record?.displayLabel().orEmpty(),
                 nameSource = record?.nameSource.orEmpty(),
                 peerPid = record?.peerPid ?: 0,
+                contentReady = record?.contentReady ?: false,
             )
         }.sortedWith(compareBy({ it.title.lowercase() }, { it.windowId }))
     }
@@ -88,6 +90,7 @@ object DebugLinuxWindowCapture {
         host: SpatialWindowHost,
         windowId: WindowId,
         requestId: String,
+        captureUi: Boolean = false,
         onComplete: (File?) -> Unit,
     ): Boolean {
         val surface = host.linuxSurfaceForDebug(windowId) ?: return false
@@ -95,15 +98,12 @@ object DebugLinuxWindowCapture {
         val height = surface.height
         if (width <= 0 || height <= 0 || !surface.holder.surface.isValid) return false
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        PixelCopy.request(
-            surface,
-            bitmap,
-            { result ->
+        val callback = PixelCopy.OnPixelCopyFinishedListener { result ->
                 if (result != PixelCopy.SUCCESS) {
                     bitmap.recycle()
-                    log(windowId, requestId, width, height, "pixel_copy_$result", null)
+                    log(windowId, requestId, width, height, "pixel_copy_$result", null, captureUi)
                     onComplete(null)
-                    return@request
+                    return@OnPixelCopyFinishedListener
                 }
                 Thread({
                     val safeId = requestId.replace(Regex("[^A-Za-z0-9._-]"), "_").take(96)
@@ -124,12 +124,18 @@ object DebugLinuxWindowCapture {
                         height,
                         if (saved == null) "save_failed" else "ok",
                         saved,
+                        captureUi,
                     )
                     Handler(Looper.getMainLooper()).post { onComplete(saved) }
                 }, "linux-window-capture").start()
-            },
-            Handler(Looper.getMainLooper()),
-        )
+            }
+        if (captureUi) {
+            val activity = surface.context as? LinuxContainerActivity ?: return false
+            val location = IntArray(2)
+            surface.getLocationInWindow(location)
+            PixelCopy.request(activity.window, android.graphics.Rect(location[0], location[1],
+                location[0] + width, location[1] + height), bitmap, callback, Handler(Looper.getMainLooper()))
+        } else PixelCopy.request(surface, bitmap, callback, Handler(Looper.getMainLooper()))
         return true
     }
 
@@ -140,6 +146,7 @@ object DebugLinuxWindowCapture {
         height: Int,
         result: String,
         output: File?,
+        captureUi: Boolean,
     ) {
         StructuredLog.event(
             if (output != null) LogLevel.INFO else LogLevel.WARN,
@@ -148,7 +155,7 @@ object DebugLinuxWindowCapture {
             windowId = windowId.raw,
             result = result,
             fields = mapOf(
-                "capture" to "surface_png",
+                "capture" to if (captureUi) "android_window_ui_png" else "surface_png",
                 "requestId" to requestId.take(96),
                 "size" to "${width}x$height",
                 "relativePath" to (output?.let { "cache/window-captures/${it.name}" } ?: ""),

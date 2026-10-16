@@ -136,4 +136,4 @@ JVM 单测覆盖纯逻辑（spec→px、registry/generation/显式恢复/终态�
 
 - Linux 容器 Bundle 同时携带 presentationRevision 与 generation；Activity 的 Surface、输入、销毁及恢复回调均核对二者。显示迁移退役先移除旧端点所有权再按精确 tag 关闭 PICO 容器，不调用 registry.onClosed、不请求 Guest close、不启动容器恢复；新的显示版本使用不同 tag，拒绝旧 Activity 的迟到回调。SDK 退役失败保留精确 tag 并报告错误，真实 Guest close 再清理。
 
-Host播放器内置入口允许先打开媒体库，在有界后台扫描Linux home后由列表按钮选择视频，同一窗口承担播放。媒体库也消费中央透明frame/小圆角；无源状态不创建decoder Surface。Debug测试选择只触发已显示列表中的精确路径按钮，Release不提供Service入口，不能直接读取任意路径。
+- LinuxLoadingView 在内容区域绘制无文字旋转动画；WindowRecord.contentReady 默认 false，Surface 丢失/重建时复位，只有匹配 generation/revision 的真实帧回执才能置 true 并隐藏动画。同窗自然尺寸更新同步 PicoWindowSizing 和最新内容尺寸；不以 OPEN、固定延时或假 buffer 冒充内容就绪。Debug 默认 PixelCopy 仍抓 Linux Surface，capture-window-ui 显式抓 Android Window UI，两者分别标记来源，均不代表头显最终合成。

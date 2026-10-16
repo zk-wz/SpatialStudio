@@ -28,6 +28,7 @@ data class WindowRecord(
     val generation: Int = 0,
     val recovering: Boolean = false,
     val presentationRevision: Int = 0,
+    val contentReady: Boolean = false,
 )
 
 /**
@@ -86,7 +87,8 @@ class WindowContainerRegistry {
             if (r.contentSource != WindowContentSource.LINUX || r.generation != generation ||
                 r.state == WindowState.CLOSING || (r.recovering && !explicitRetry)) return null
             val next = r.copy(generation = generation + 1, state = WindowState.OPENING,
-                tag = r.tag.substringBefore("/generation-") + "/generation-${generation + 1}", recovering = true)
+                tag = r.tag.substringBefore("/generation-") + "/generation-${generation + 1}", recovering = true,
+                contentReady = false)
             if (_windows.compareAndSet(m, m + (windowId to next))) return next
         }
     }
@@ -138,6 +140,16 @@ class WindowContainerRegistry {
 
     fun ownsEndpoint(windowId: WindowId, generation: Int, revision: Int): Boolean =
         _windows.value[windowId]?.let { it.generation == generation && it.presentationRevision == revision } == true
+
+    fun setContentReady(windowId: WindowId, generation: Int, revision: Int, ready: Boolean) {
+        _windows.update { current ->
+            val record = current[windowId] ?: return@update current
+            if (record.contentSource != WindowContentSource.LINUX || record.generation != generation ||
+                record.presentationRevision != revision || record.state == WindowState.CLOSING ||
+                record.contentReady == ready) return@update current
+            current + (windowId to record.copy(contentReady = ready))
+        }
+    }
 
     /** Late app_id refresh (clients often set it after creation). */
     fun updateAppId(windowId: WindowId, appId: String) {

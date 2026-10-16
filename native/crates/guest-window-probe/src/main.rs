@@ -3,7 +3,7 @@
 //! grab/dismiss and wl_subsurface z-order/damage against the host compositor.
 //!
 //! Usage: guest-window-probe <mode>
-//! Modes: orient | geometry | metadata | fullscreen | multi | parent | parent-late | popup | subsurface
+//! Modes: orient | loading | loading-exit | geometry | metadata | fullscreen | multi | parent | parent-late | popup | subsurface
 //! Exit codes: 0 = xdg close received (clean shutdown), 1 = bad usage,
 //!             2 = protocol/connection error.
 //!
@@ -84,6 +84,8 @@ thread_local! {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Mode {
     Orient,
+    Loading,
+    LoadingExit,
     Geometry,
     Metadata,
     Fullscreen,
@@ -141,6 +143,7 @@ struct SubState {
 struct AppState {
     mode: Mode,
     running: bool,
+    paint_after: std::time::Instant,
     qh: QueueHandle<AppState>,
     compositor: wl_compositor::WlCompositor,
     shm: wl_shm::WlShm,
@@ -388,6 +391,11 @@ impl AppState {
     }
 
     fn on_toplevel_configure(&mut self, idx: WIndex) {
+        if matches!(self.mode, Mode::Loading | Mode::LoadingExit)
+            && std::time::Instant::now() < self.paint_after
+        {
+            return;
+        }
         let was_painted = match idx {
             WIndex::WinA => self.win_a.as_ref().map(|w| w.painted).unwrap_or(true),
             WIndex::WinB => self.win_b.as_ref().map(|w| w.painted).unwrap_or(true),
@@ -535,6 +543,7 @@ impl AppState {
         self.closed_printed = true;
         match self.mode {
             Mode::Orient => println!("probe:orient:closed"),
+            Mode::Loading | Mode::LoadingExit => println!("probe:loading:closed"),
             Mode::Geometry => println!("probe:geometry:closed"),
             Mode::Metadata => println!("probe:metadata:closed"),
             Mode::Fullscreen => println!("probe:fullscreen:closed"),
@@ -897,6 +906,8 @@ fn main() {
     }
     let mode = match args[1].as_str() {
         "orient" => Mode::Orient,
+        "loading" => Mode::Loading,
+        "loading-exit" => Mode::LoadingExit,
         "geometry" => Mode::Geometry,
         "metadata" => Mode::Metadata,
         "fullscreen" => Mode::Fullscreen,
@@ -962,6 +973,7 @@ fn main() {
     let mut state = AppState {
         mode,
         running: true,
+        paint_after: std::time::Instant::now() + std::time::Duration::from_secs(10),
         qh: qh.clone(),
         compositor: compositor.clone(),
         shm,
@@ -1154,7 +1166,36 @@ fn main() {
     }
 
     while state.running {
-        if let Err(e) = event_queue.blocking_dispatch(&mut state) {
+        if matches!(mode, Mode::Loading | Mode::LoadingExit) {
+            event_queue
+                .dispatch_pending(&mut state)
+                .expect("dispatch pending");
+            if std::time::Instant::now() >= state.paint_after {
+                if mode == Mode::LoadingExit {
+                    if let Some(window) = state.win_a.take() {
+                        window.toplevel.destroy();
+                        window.xdg_surface.destroy();
+                        window.surface.destroy();
+                    }
+                    state.running = false;
+                    continue;
+                }
+                state.on_toplevel_configure(WIndex::WinA);
+            }
+            conn.flush().expect("flush");
+            if let Some(guard) = event_queue.prepare_read() {
+                use std::os::fd::AsRawFd;
+                let mut poll = libc::pollfd {
+                    fd: guard.connection_fd().as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // Bounded test-client delay, never a product window-opening timer.
+                if unsafe { libc::poll(&mut poll, 1, 20) } > 0 {
+                    guard.read().expect("read events");
+                }
+            }
+        } else if let Err(e) = event_queue.blocking_dispatch(&mut state) {
             eprintln!("guest-window-probe: dispatch failed: {e}");
             std::process::exit(2);
         }
@@ -1180,6 +1221,8 @@ fn main() {
         "probe:{}:exit",
         match mode {
             Mode::Orient => "orient",
+            Mode::Loading => "loading",
+            Mode::LoadingExit => "loading-exit",
             Mode::Geometry => "geometry",
             Mode::Metadata => "metadata",
             Mode::Fullscreen => "fullscreen",

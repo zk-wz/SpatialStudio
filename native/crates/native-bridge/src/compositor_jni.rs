@@ -51,6 +51,7 @@ where
 struct JniCompositorCallbacks {
     listener: GlobalRef,
     on_window_request: jni::objects::JMethodID,
+    on_window_frame_submitted: jni::objects::JMethodID,
     on_window_resize_request: jni::objects::JMethodID,
     on_window_close: jni::objects::JMethodID,
     on_close_escalated: jni::objects::JMethodID,
@@ -84,6 +85,7 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         max_width: i32,
         max_height: i32,
         presentation_revision: u32,
+        preparing: bool,
     ) {
         let _ = with_env(|env| {
             let wid = env.new_string(window_id)?;
@@ -109,11 +111,32 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 JValue::Int(max_width).as_jni(),
                 JValue::Int(max_height).as_jni(),
                 JValue::Int(presentation_revision as i32).as_jni(),
+                JValue::Bool(preparing as u8).as_jni(),
             ];
             unsafe {
                 env.call_method_unchecked(
                     &self.listener,
                     self.on_window_request,
+                    ReturnType::Primitive(Primitive::Void),
+                    &args,
+                )
+                .map(|_| ())
+            }
+        });
+    }
+
+    fn on_window_frame_submitted(&self, window_id: String, handle: u64, revision: u32) {
+        let _ = with_env(|env| {
+            let wid: JObject = env.new_string(window_id)?.into();
+            let args = [
+                JValue::Object(&wid).as_jni(),
+                JValue::Long(handle as i64).as_jni(),
+                JValue::Int(revision as i32).as_jni(),
+            ];
+            unsafe {
+                env.call_method_unchecked(
+                    &self.listener,
+                    self.on_window_frame_submitted,
                     ReturnType::Primitive(Primitive::Void),
                     &args,
                 )
@@ -485,7 +508,7 @@ fn load_methods(
         env.get_method_id(
             class,
             "onWindowRequest",
-            "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIIII)V",
+            "(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;IIIIIIIZ)V",
         )
         .ok()?,
         env.get_method_id(class, "onWindowResizeRequest", "(Ljava/lang/String;IIZ)V")
@@ -586,6 +609,14 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let callbacks = Arc::new(JniCompositorCallbacks {
         listener: global_listener,
         on_window_request,
+        on_window_frame_submitted: match env.get_method_id(
+            &class,
+            "onWindowFrameSubmitted",
+            "(Ljava/lang/String;JI)V",
+        ) {
+            Ok(method) => method,
+            Err(_) => return to_jstring(&mut env, &err_json(5001, "frame listener missing")),
+        },
         on_window_resize_request,
         on_window_close,
         on_close_escalated,

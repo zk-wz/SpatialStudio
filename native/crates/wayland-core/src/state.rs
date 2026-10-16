@@ -232,6 +232,7 @@ pub struct CoreState {
     pub(crate) pending_renders: HashMap<WindowId, Instant>,
     pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
     pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
+    pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32)>,
     pub(crate) retired_target_drains: HashSet<WindowId>,
     pub(crate) presentation_attempts: HashMap<WindowId, Instant>,
     pub(crate) failed_presentation_revisions: HashMap<WindowId, u32>,
@@ -1114,6 +1115,24 @@ impl CoreState {
     /// the parent's Android Surface arrived.
     pub(crate) fn mark_group_presented(&mut self, window_id: &WindowId) {
         let root_id = self.root_window_id(window_id);
+        let real_content = self.models.get(&root_id).is_some_and(|model| {
+            model.has_buffer()
+                && model.configure_acked()
+                && (model.presented() || model.is_mappable())
+        });
+        if real_content {
+            if let (Some(handle), Some(revision)) = (
+                self.active_surface_handles.get(&root_id).copied(),
+                self.host_presentation_revisions.get(&root_id).copied(),
+            ) {
+                if self.submitted_surface_handles.get(&root_id) != Some(&(handle, revision)) {
+                    self.submitted_surface_handles
+                        .insert(root_id.clone(), (handle, revision));
+                    self.callbacks
+                        .on_window_frame_submitted(root_id.0.clone(), handle.0, revision);
+                }
+            }
+        }
         let mut ids = self.embedded_children_top_first(&root_id);
         ids.push(root_id);
         for id in ids {
@@ -1450,8 +1469,11 @@ impl CoreState {
             .insert(window_id.clone(), (width, height));
         let scale = self.ui_scale(&window_id);
         let actual_size = Size::from((scale.logical(width), scale.logical(height)));
-        let size_changed =
-            self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
+        let has_buffer = self.models.get(&window_id).is_some_and(|m| m.has_buffer());
+        // Loading Surface creation must not configure a provisional size into
+        // the client before it has chosen its own natural geometry.
+        let size_changed = has_buffer
+            && self.window_sizes.insert(window_id.clone(), actual_size) != Some(actual_size);
         self.active_surface_handles
             .insert(window_id.clone(), handle);
         self.failed_presentation_revisions.remove(&window_id);
@@ -1494,11 +1516,36 @@ impl CoreState {
         // configure is constrained separately in send_resize_configure: a
         // fixed client below PICO's planar floor must keep its declared size
         // while the extra host pixels remain transparent.
-        self.physical_surface_sizes
-            .insert(window_id.clone(), (width.max(1), height.max(1)));
+        let target_size = (width.max(1), height.max(1));
+        let target_changed = self
+            .physical_surface_sizes
+            .insert(window_id.clone(), target_size)
+            != Some(target_size);
+        // A desired logical size may already equal the new Surface size even
+        // while EGL still holds the provisional loading target. Resize the
+        // real target independently of configure feedback suppression.
+        if target_changed {
+            if let Some(backend) = self.backend.as_mut() {
+                if let Err(error) = backend.resize(&window_id, target_size.0, target_size.1) {
+                    warn!(name: "surface_resize_failed", window_id = window_id.0,
+                        detail = format!("{error}"));
+                    return;
+                }
+            }
+        }
+        if !self
+            .models
+            .get(&window_id)
+            .is_some_and(|model| model.has_buffer())
+        {
+            return;
+        }
         let scale = self.ui_scale(&window_id);
         let size = Size::from((scale.logical(width.max(1)), scale.logical(height.max(1))));
         if self.window_sizes.get(&window_id) == Some(&size) {
+            if target_changed {
+                self.render_current(&window_id);
+            }
             return;
         }
         self.window_sizes.insert(window_id.clone(), size);
@@ -1524,16 +1571,6 @@ impl CoreState {
             };
             let location = self.clamp_embedded_location(&window_id, child_size, location);
             self.embedded_positions.insert(child_id, location);
-        }
-        if let Some(backend) = self.backend.as_mut() {
-            if let Err(error) = backend.resize(&window_id, width.max(1), height.max(1)) {
-                warn!(
-                    name: "surface_resize_failed",
-                    window_id = window_id.0,
-                    detail = format!("{error}"),
-                );
-                return;
-            }
         }
         let now = Instant::now();
         self.resize_settle_deadlines.insert(
@@ -1632,6 +1669,7 @@ impl CoreState {
         }
         self.models.remove(window_id);
         self.host_presentation_revisions.remove(window_id);
+        self.submitted_surface_handles.remove(window_id);
         self.presentation_attempts.remove(window_id);
         self.failed_presentation_revisions.remove(window_id);
         let retired_target_pending = self.retired_target_drains.remove(window_id);

@@ -105,7 +105,7 @@ class LinuxContainerActivity : ComponentActivity() {
             this,
             id,
             windowHost(this).currentLinuxWindowSizing(id, windowGeneration, windowPresentationRevision)
-                ?: bundleWindowSizing(bundle),
+                ?: LinuxWindowSizingState(bundleWindowSizing(bundle)),
             transparentEdgePx,
         )
         lifecycle.addObserver(
@@ -176,6 +176,7 @@ class LinuxContainerActivity : ComponentActivity() {
             holder.addCallback(object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
                     if (!windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return
+                    windowHost(this@LinuxContainerActivity).onLinuxSurfacePreparing(id, windowGeneration, windowPresentationRevision)
                     val frame = holder.surfaceFrame
                     val width = frame.width().coerceAtLeast(1)
                     val height = frame.height().coerceAtLeast(1)
@@ -219,8 +220,10 @@ class LinuxContainerActivity : ComponentActivity() {
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_DESTROYED,
                         windowId = id.raw,
                     )
-                    if (windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision))
+                    if (windowHost(this@LinuxContainerActivity).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) {
+                        windowHost(this@LinuxContainerActivity).onLinuxSurfacePreparing(id, windowGeneration, windowPresentationRevision)
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceGone(id)
+                    }
                 }
             })
         }
@@ -269,6 +272,21 @@ class LinuxContainerActivity : ComponentActivity() {
         ).apply {
             setMargins(transparentEdgePx, transparentEdgePx, transparentEdgePx, transparentEdgePx)
         })
+        val loading = LinuxLoadingView(this, contentCornerRadiusPx)
+        root.addView(loading, android.widget.FrameLayout.LayoutParams(match))
+        imeSettingsScope.launch {
+            windowHost(this@LinuxContainerActivity).registry.windows.collect { windows ->
+                val record = windows[id] ?: return@collect
+                if (record.generation != windowGeneration || record.presentationRevision != windowPresentationRevision) return@collect
+                val next = if (record.contentReady) android.view.View.GONE else android.view.View.VISIBLE
+                if (loading.visibility != next) {
+                    loading.visibility = next
+                    StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "window_loading", windowId = id.raw,
+                        fields = mapOf("visible" to (next == android.view.View.VISIBLE).toString(),
+                            "generation" to windowGeneration.toString(), "revision" to windowPresentationRevision.toString()))
+                }
+            }
+        }
         setContentView(root)
         guestDragEndpoint = LinuxGuestDrag(id, root, surfaceView, {
             (lastSurfaceWidth.takeIf { it > 0 } ?: surfaceView.width) to

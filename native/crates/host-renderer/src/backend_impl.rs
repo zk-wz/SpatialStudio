@@ -9,17 +9,18 @@ use crate::egl::EglInitError;
 use crate::linear;
 use crate::readback;
 use crate::tree::{
-    self, full_damage, rounded_corner_cutouts, L1ImportRenderer, L1TextureCache, TreeRenderRequest,
-    TreeUploadStats,
+    self, full_damage, L1ImportRenderer, L1TextureCache, TreeRenderRequest, TreeUploadStats,
 };
 use crate::window::{SurfaceHandle, TargetError, WindowTarget};
 use buffer_bridge::{BufferPath, FormatInfo};
 use runtime_ipc::WindowId;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::gles::{GlesError, GlesTexture};
+use smithay::backend::renderer::gles::{
+    GlesError, GlesTexProgram, GlesTexture, Uniform, UniformName, UniformType,
+};
 use smithay::backend::renderer::{
-    Bind as _, Color32F, Frame as _, ImportDma, ImportMem, Renderer as _,
+    Bind as _, Color32F, Frame as _, ImportDma, ImportMem, Renderer as _, Texture as _,
 };
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::{Point, Size, Transform};
@@ -159,6 +160,8 @@ pub struct EglBackend {
     /// per-window render target FBO (the tree pass draws here; the blit pass
     /// copies it to the window surface with the proven Flipped180 transform)
     fbo: HashMap<WindowId, GlesTexture>,
+    /// Shared antialiased content mask, applied once during the final GPU blit.
+    rounded_blit: GlesTexProgram,
     /// L1 dmabuf texture-allocation cache (bounded, keyed by global ObjectId).
     /// Reused swapchain buffers update the cached texture every presentation.
     l1_cache: L1TextureCache,
@@ -199,7 +202,15 @@ impl EglBackend {
     /// Bootstrap the backend. Emits the `egl_init` event on success (the
     /// Phase 3 device gate).
     pub fn init(readback_enabled: bool) -> Result<Self, RenderError> {
-        let egl = crate::egl::init()?;
+        let mut egl = crate::egl::init()?;
+        let rounded_blit = egl.renderer.compile_custom_texture_shader(
+            include_str!("rounded_blit.frag"),
+            &[
+                UniformName::new("content_rect", UniformType::_4f),
+                UniformName::new("corner_radius", UniformType::_1f),
+                UniformName::new("target_height", UniformType::_1f),
+            ],
+        )?;
         let l2_formats = egl
             .dmabuf_texture_formats()
             .iter()
@@ -211,6 +222,7 @@ impl EglBackend {
             readback_enabled,
             last_sync: HashMap::new(),
             fbo: HashMap::new(),
+            rounded_blit,
             l1_cache: L1TextureCache::new(),
             l1_geometry_logged: HashSet::new(),
             l2_formats,
@@ -361,9 +373,15 @@ impl RenderBackend for EglBackend {
         }
         let previous_sync_us = t0.elapsed().as_micros() as u64;
 
-        // Per-window FBO, created lazily (needs a current EGL context: the
-        // pbuffer anchor provides one without touching the window surface).
-        if !self.fbo.contains_key(request.window_id) {
+        // Surface reattachment can change dimensions without going through
+        // resize(). Match the cached attachment to the actual render request,
+        // including the transition from a loading Surface to natural size.
+        let texture_size = Size::from((request.width, request.height));
+        let cached_size = self
+            .fbo
+            .get(request.window_id)
+            .map(|texture| texture.size());
+        if cached_size != Some(texture_size) {
             self.egl
                 .make_pbuffer_current()
                 .map_err(|e| RenderError::MakeCurrent(format!("{e}")))?;
@@ -371,14 +389,13 @@ impl RenderBackend for EglBackend {
             let tex = self
                 .egl
                 .renderer
-                .import_memory(
-                    &zeroed,
-                    Fourcc::Argb8888,
-                    Size::from((request.width, request.height)),
-                    false,
-                )
+                .import_memory(&zeroed, Fourcc::Argb8888, texture_size, false)
                 .map_err(RenderError::Import)?;
             self.fbo.insert(request.window_id.clone(), tex);
+            tracing::info!(name: "render_fbo_allocated", window_id = request.window_id.0,
+                width = request.width, height = request.height,
+                previous_width = cached_size.map_or(0, |size| size.w),
+                previous_height = cached_size.map_or(0, |size| size.h));
         }
 
         let output_size = Size::from((request.width, request.height));
@@ -459,11 +476,6 @@ impl RenderBackend for EglBackend {
                 &damage_phys,
             )
             .map_err(RenderError::Render)?;
-            let corner_cutouts =
-                rounded_corner_cutouts(request.content_rect, request.content_corner_radius);
-            frame
-                .clear(Color32F::TRANSPARENT, &corner_cutouts)
-                .map_err(RenderError::Render)?;
             let _ = frame.finish();
             draw_ms += t_draw.elapsed().as_millis() as u64;
             drop(elements);
@@ -521,6 +533,25 @@ impl RenderBackend for EglBackend {
             frame
                 .clear(Color32F::TRANSPARENT, &damage_phys)
                 .map_err(RenderError::Render)?;
+            if request.content_corner_radius > 0 {
+                let rect = request.content_rect;
+                frame.override_default_tex_program(
+                    self.rounded_blit.clone(),
+                    vec![
+                        Uniform::new(
+                            "content_rect",
+                            [
+                                rect.loc.x as f32,
+                                rect.loc.y as f32,
+                                rect.size.w.max(0) as f32,
+                                rect.size.h.max(0) as f32,
+                            ],
+                        ),
+                        Uniform::new("corner_radius", request.content_corner_radius as f32),
+                        Uniform::new("target_height", request.height as f32),
+                    ],
+                );
+            }
             frame
                 .render_texture_at(
                     &fbo_tex,

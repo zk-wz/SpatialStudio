@@ -1,0 +1,51 @@
+package com.zkwz.spatialstudio.windowhost
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class LinuxWindowSizingStateTest {
+    private val recoveryParent = LinuxWindowSizing(805, 295, 805, 295, 805, 295)
+
+    @Test fun lateSurfaceAndNaturalUpdatesKeepRecoveryDialogBoundsUntilExplicitRestore() {
+        val state = LinuxWindowSizingState(recoveryParent)
+        state.requestResize(923, 543, true)
+        state.onSurfaceSize(805, 360) // old size arrives after the expansion request
+        state.updateNatural(recoveryParent) // repeated window metadata
+        val active = state.effective.withTransparentEdge(24)
+        assertEquals(923, active.content.minWidth)
+        assertEquals(923, active.content.maxWidth)
+        assertEquals(543, active.content.minHeight)
+        assertEquals(543, active.content.maxHeight)
+        assertEquals(971, active.container.width)
+        assertEquals(591, active.container.height)
+
+        state.requestResize(805, 360, true) // compositor removed the last overflowing child
+        assertEquals(805, state.effective.maxWidth)
+        assertEquals(360, state.effective.maxHeight)
+    }
+
+    @Test fun ordinaryResizeCannotCancelActiveChildContainmentOrExceedNaturalBounds() {
+        val state = LinuxWindowSizingState(recoveryParent)
+        state.requestResize(923, 543, true)
+        state.requestResize(1400, 900, false)
+        assertEquals(923, state.effective.width)
+        assertEquals(543, state.effective.height)
+        state.requestResize(805, 360, true)
+        state.requestResize(1400, 900, false)
+        assertEquals(805, state.effective.width)
+        assertEquals(360, state.effective.height)
+    }
+
+    @Test fun resizableWindowRetainsItsNaturalRangeAfterChildCloses() {
+        val state = LinuxWindowSizingState(LinuxWindowSizing(800, 600, 640, 360, 1000, 900))
+        state.requestResize(1200, 700, true)
+        state.onSurfaceSize(800, 600)
+        assertEquals(1200, state.effective.width)
+        assertEquals(1200, state.effective.maxWidth)
+        assertEquals(640, state.effective.minWidth)
+        assertEquals(900, state.effective.maxHeight)
+        state.requestResize(800, 600, true)
+        assertEquals(800, state.effective.width)
+        assertEquals(1000, state.effective.maxWidth)
+    }
+}

@@ -19,6 +19,7 @@
   - 透明 frame 仍由 Android SurfaceView 四边 margin 提供；renderer 只按
     `content_rect` 对实际 xdg geometry 做四向对称的小圆角 alpha cutout，不得改成
     整个 Surface/PICO 外框的大圆角，也不得只处理上角。
+  - 内容圆角在最终GPU blit中按物理像素计算连续覆盖率，预乘RGB与alpha一起衰减；禁止恢复整像素scanline清除，或仅改alpha造成暗边。圆角仅作用于content_rect内的四角，保留外部popup/transient；radius为0走原矩形路径，resize/recreate使用当前geometry，重复绘制不得累积alpha。
   - popup 的 surface origin 必须使用 Smithay `Window::render_elements` 同一公式：
     `toplevel_geometry.loc + popup_offset - popup.geometry.loc`，再叠加 content origin；
     禁止直接把 `PopupManager` offset 当作 wl_surface origin。

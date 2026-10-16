@@ -28,3 +28,5 @@
 - 图像JNI只处理有界封印FD；nativeImageDecode再次核对Android真实隔离身份，主进程不解析不可信图像。解析及像素合同归image-decoder，Binder/同UID协议、有界进程复用和超时归Android image-decoder模块；不在JNI中识别应用名或回退Guest解析。
 
 - 窗口显示迁移使用 onWindowRequest 的 presentationRevision、nativeSurfaceReady 的同版本参数及 onWindowPresentationChanged 回执；JNI 签名与 Kotlin/Rust 消费者同步维护。退役旧 Android 容器不发送 nativeCloseWindow，不能改变 Guest 角色生命周期。
+
+- onWindowRequest 透传 preparing，onWindowFrameSubmitted 独立传递稳定 WindowId、不透明 SurfaceHandle 与 presentationRevision；只桥接真实内容交换回执，不读取日志或设延时推断完成。签名与 CompositorListener 同步维护。

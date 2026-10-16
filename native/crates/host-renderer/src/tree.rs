@@ -526,53 +526,6 @@ pub fn full_damage(width: i32, height: i32) -> Vec<Rectangle<i32, smithay::utils
     vec![Rectangle::from_size(Size::from((width, height)))]
 }
 
-/// Transparent scanline cutouts outside a rounded rectangle. Rows are
-/// mirrored across all four corners so square client decoration cannot make
-/// only the bottom corners differ from the top corners.
-pub fn rounded_corner_cutouts(
-    content_rect: Rectangle<i32, Physical>,
-    radius: i32,
-) -> Vec<Rectangle<i32, Physical>> {
-    let width = content_rect.size.w.max(0);
-    let height = content_rect.size.h.max(0);
-    let radius = radius.clamp(0, width.min(height) / 2);
-    if radius == 0 {
-        return Vec::new();
-    }
-    let radius_f = f64::from(radius);
-    let mut cutouts = Vec::with_capacity(radius as usize * 4);
-    for y in 0..radius {
-        let dy = radius_f - (f64::from(y) + 0.5);
-        let boundary = radius_f - (radius_f * radius_f - dy * dy).max(0.0).sqrt();
-        // Clear pixels whose centers are outside the circle.
-        let clear_width = (boundary - 0.5).ceil().max(0.0) as i32;
-        if clear_width == 0 {
-            continue;
-        }
-        let top_y = content_rect.loc.y + y;
-        let bottom_y = content_rect.loc.y + height - 1 - y;
-        let left_x = content_rect.loc.x;
-        let right_x = content_rect.loc.x + width - clear_width;
-        cutouts.push(Rectangle::new(
-            (left_x, top_y).into(),
-            (clear_width, 1).into(),
-        ));
-        cutouts.push(Rectangle::new(
-            (right_x, top_y).into(),
-            (clear_width, 1).into(),
-        ));
-        cutouts.push(Rectangle::new(
-            (left_x, bottom_y).into(),
-            (clear_width, 1).into(),
-        ));
-        cutouts.push(Rectangle::new(
-            (right_x, bottom_y).into(),
-            (clear_width, 1).into(),
-        ));
-    }
-    cutouts
-}
-
 /// One toplevel tree in a host target. Entries are supplied in top-first
 /// stacking order so transient children cover their parent exactly like a
 /// desktop compositor.
@@ -617,7 +570,7 @@ pub fn toplevel_buffer_path(
 
 #[cfg(test)]
 mod tests {
-    use super::{l1_on_fence_timeout, popup_surface_offset, rounded_corner_cutouts, L1FenceMiss};
+    use super::{l1_on_fence_timeout, popup_surface_offset, L1FenceMiss};
     use smithay::utils::{Logical, Point};
 
     #[test]
@@ -636,27 +589,5 @@ mod tests {
             popup_surface_offset(toplevel_geometry, configured_popup, popup_geometry),
             Point::from((99, 77)),
         );
-    }
-
-    #[test]
-    fn zero_radius_preserves_legacy_rectangle() {
-        assert!(rounded_corner_cutouts(((0, 0), (100, 80)).into(), 0).is_empty());
-    }
-
-    #[test]
-    fn rounded_cutouts_are_four_way_symmetric_and_in_bounds() {
-        let cutouts = rounded_corner_cutouts(((10, 15), (100, 80)).into(), 20);
-        assert_eq!(cutouts.len() % 4, 0);
-        assert_eq!(cutouts[0].loc.x, 10);
-        assert_eq!(cutouts[0].loc.y, 15);
-        assert_eq!(cutouts[0].size.w, 16);
-        assert_eq!(cutouts[1].loc.x, 94);
-        assert_eq!(cutouts[2].loc.y, 94);
-        assert_eq!(cutouts[3].loc.x, 94);
-        for rect in cutouts {
-            assert!(rect.loc.x >= 10 && rect.loc.y >= 15);
-            assert!(rect.loc.x + rect.size.w <= 110);
-            assert!(rect.loc.y + rect.size.h <= 95);
-        }
     }
 }

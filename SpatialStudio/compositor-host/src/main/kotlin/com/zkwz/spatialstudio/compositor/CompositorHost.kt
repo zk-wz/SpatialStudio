@@ -99,26 +99,24 @@ class CompositorHost(
             maxWidth: Int,
             maxHeight: Int,
             presentationRevision: Int,
+            preparing: Boolean,
         ) {
             mainHandler.post {
                 try {
                     val parent = parentId ?: PARENT_ID_MAIN
-                    windowHost.openLinuxWindow(
-                        WindowId(windowId),
-                        parent,
-                        LinuxWindowSizing(
-                            width,
-                            height,
-                            minWidth,
-                            minHeight,
-                            maxWidth,
-                            maxHeight,
-                        ),
-                        appId,
-                        backPolicyLookup(appId),
-                        peerPid = pid,
-                        presentationRevision = presentationRevision,
-                    )
+                    val sizing = LinuxWindowSizing(width, height, minWidth, minHeight, maxWidth, maxHeight)
+                    val id = WindowId(windowId)
+                    val current = windowHost.registry.windows.value[id]
+                    if (current != null && current.presentationRevision == presentationRevision) {
+                        if (!preparing) {
+                            windowHost.updateLinuxWindowSizing(id, sizing, presentationRevision)
+                            pendingClientResizes[windowId] = ClientResizeRequest(width, height, false)
+                            dispatchPendingClientResize(windowId)
+                        }
+                    } else {
+                        windowHost.openLinuxWindow(id, parent, sizing, appId, backPolicyLookup(appId),
+                            peerPid = pid, presentationRevision = presentationRevision)
+                    }
                     launchLookup(pid)?.let { launchId ->
                         CompositorNative.nativeSetLaunchId(windowId, launchId)
                     }
@@ -145,6 +143,13 @@ class CompositorHost(
             }
         }
 
+        override fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int) {
+            mainHandler.post {
+                if (surfaceHandles[windowId] != surfaceHandle) return@post
+                windowHost.onLinuxFrameSubmitted(WindowId(windowId), presentationRevision)
+            }
+        }
+
         override fun onWindowResizeRequest(
             windowId: String,
             width: Int,
@@ -152,14 +157,18 @@ class CompositorHost(
             transientOverflow: Boolean,
         ) {
             if (width <= 0 || height <= 0) return
-            pendingClientResizes[windowId] =
-                ClientResizeRequest(width, height, transientOverflow)
-            mainHandler.post { dispatchPendingClientResize(windowId) }
+            // Serialize with the initial natural-size request: a later client
+            // geometry commit must win even before the loading Surface exists.
+            mainHandler.post {
+                pendingClientResizes[windowId] =
+                    ClientResizeRequest(width, height, transientOverflow)
+                dispatchPendingClientResize(windowId)
+            }
         }
 
         override fun onWindowClose(windowId: String) {
-            pendingClientResizes.remove(windowId)
             mainHandler.post {
+                pendingClientResizes.remove(windowId)
                 try {
                     windowHost.closeWindow(WindowId(windowId))
                 } catch (e: Exception) {

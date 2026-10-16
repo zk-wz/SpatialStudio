@@ -138,7 +138,7 @@ impl CompositorHandler for CoreState {
             .get(&window_id)
             .map(|m| m.visibility == window_model::VisibilityLevel::Hidden)
             .unwrap_or(false);
-        if hidden {
+        if hidden && self.models.get(&window_id).is_some_and(|m| m.presented()) {
             let frame_callbacks = smithay::wayland::compositor::with_states(surface, |data| {
                 let mut guard = data.cached_state.get::<SurfaceAttributes>();
                 let attrs = guard.current();
@@ -155,9 +155,50 @@ impl CompositorHandler for CoreState {
             })
             .unwrap_or(false);
         self.update_surface_output(surface, has_buffer);
+        // The initial empty commit has published parent/metadata. Prepare only
+        // independent windows now; embedded dialogs never get a loading container.
+        if !has_buffer && self.surface_to_window.contains_key(&surface.id()) {
+            self.refresh_app_id(&window_id);
+            let request = self
+                .models
+                .get_mut(&window_id)
+                .and_then(|m| m.request_presentation());
+            if request == Some(WindowEvent::OpenContainerRequested) {
+                let scale = self.ui_scale(&window_id);
+                let size = scale.initial_size(
+                    (self.config.window_width, self.config.window_height),
+                    (0, 0),
+                    (0, 0),
+                    (
+                        self.config.initial_window_max_width,
+                        self.config.initial_window_max_height,
+                    ),
+                    self.config.initial_window_transparent_edge_px,
+                );
+                let model = &self.models[&window_id];
+                self.host_presentation_revisions
+                    .insert(window_id.clone(), model.presentation_revision);
+                self.callbacks.on_window_request(
+                    window_id.0.clone(),
+                    model.app_id.clone(),
+                    model.pid,
+                    model.parent_id.clone().map(|p| p.0),
+                    scale.pixels(size.0),
+                    scale.pixels(size.1),
+                    0,
+                    0,
+                    0,
+                    0,
+                    model.presentation_revision,
+                    true,
+                );
+                self.publish_window_metadata(&window_id);
+                info!(name: "window_loading_requested", window_id = window_id.0);
+            }
+        }
         // The initial configure intentionally carries 0x0 so the client can
-        // choose its natural size. Only after its first buffer commit do we
-        // create the matching PICO container and publish its resize bounds.
+        // choose its natural size. Its first buffer reconciles the loading
+        // container's geometry and publishes the client's real resize bounds.
         if has_buffer && self.surface_to_window.contains_key(&surface.id()) {
             self.refresh_app_id(&window_id);
             let natural_size =
@@ -185,7 +226,12 @@ impl CompositorHandler for CoreState {
                 .models
                 .get_mut(&window_id)
                 .and_then(|model| model.request_presentation());
-            if request == Some(WindowEvent::OpenContainerRequested) {
+            if request == Some(WindowEvent::OpenContainerRequested)
+                || (previous_geometry.is_none()
+                    && self.models[&window_id].presentation
+                        == window_model::PresentationMode::HostContainer
+                    && self.models[&window_id].parent_id.is_none())
+            {
                 let scale = self.ui_scale(&window_id);
                 let target = if self.window_ui_scales.contains_key(&window_id) {
                     scale.initial_size(
@@ -225,6 +271,7 @@ impl CompositorHandler for CoreState {
                     scale.pixels(max_size.w),
                     scale.pixels(max_size.h),
                     model.presentation_revision,
+                    false,
                 );
                 self.publish_window_metadata(&window_id);
                 info!(

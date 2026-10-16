@@ -120,7 +120,9 @@
 
 - StopBarrier 保留待恢复的取消许可；enable 失败后由既有 timer 至多每 250 ms 重试，恢复成功前不清 token/不接纳新许可。只重试事件源恢复，绝不重发 Shutdown、应用 close 或自动过期仍被持有的许可。旧 token 不能发起/取消新许可的恢复。该生产状态机不依赖 Android/calloop，可直接用固定 rustc --test 做故障注入。
 
-- app_id/标题通过同一 metadata upcall 发布，首个真实 buffer 打开容器后补发完整快照。250ms 合并必须保留尾更新，timer 刷新最终值并在关闭时清理；Smithay app_id_changed 不依赖后续 buffer commit。命名不改变 parent、presentation 或 close 所有权。
+- app_id/标题通过同一 metadata upcall 发布，首次请求容器时补发完整快照。250ms 合并必须保留尾更新，timer 刷新最终值并在关闭时清理；Smithay app_id_changed 不依赖后续 buffer commit。命名不改变 parent、presentation 或 close 所有权。
+
+- 真实 root toplevel 首个空 commit 以 on_window_request(preparing=true) 请求旋转占位；已声明 parent 的 child 仍嵌入，不开独立占位。初次 configure 保留客户自然尺寸，首 buffer 用同一 WindowId/revision 更新容器尺寸与约束；临时 Surface 不反向强加尺寸。物理目标变化必须独立 resize renderer，不能被逻辑尺寸相等短路。只有真实内容成功交换后才按 SurfaceHandle/revision 发 on_window_frame_submitted，清屏、读回及定时器不能替代首帧回执；Surface 重建重新确认。
 
 - 普通启动携带SPATIAL_UI_SCALE_PERCENT三档快照。只从已验证同UID peer的有界environ读取该字段，不记录环境正文；按窗口保存倍率并随root parent继承，重建保留、真正关闭清理。缺元数据的既有诊断保持比例1且不套普通首窗限幅。会话曾请求的最高倍率向上取整为wl_output buffer密度，已开窗口保留各自呈现比例；geometry/min/max/树布局仍为逻辑单位，Host尺寸、renderer目标及IME锚点为物理像素。render、pointer、finger轴和DnD共用逆变换，wheel v120不随像素比例改变。
 - 输出密度必须在同UID连接接入后、该client绑定wl_output之前准备，不能等get_toplevel再提高初始密度；Qt的EGL Surface可能已经按旧buffer_scale初始化。映射/解除映射更新整棵surface树的output enter/leave，含同步subsurface及popup；销毁清理membership。探针在创建顶层角色之前读取initial_scale，可用PROBE_EXPECT_OUTPUT_SCALE断言，不能用后来的output.scale事件冒充初始值正确。

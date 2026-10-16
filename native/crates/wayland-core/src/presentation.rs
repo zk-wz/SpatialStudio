@@ -85,6 +85,7 @@ impl CoreState {
                 scale.pixels(max.w),
                 scale.pixels(max.h),
                 revision,
+                false,
             );
             self.publish_window_metadata(id);
             return;

@@ -44,7 +44,7 @@ class SpatialWindowHost(
     private val linuxSurfaces = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<SurfaceView>>()
     private val linuxDragEndpoints = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<LinuxDragEndpoint>>()
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val linuxSizing = mutableMapOf<WindowId, LinuxWindowSizing>()
+    private val linuxSizing = mutableMapOf<WindowId, LinuxWindowSizingState>()
     private val windowBundles = mutableMapOf<WindowId, Bundle>()
     private val recoveryNotLaunched = mutableSetOf<WindowId>()
     @Volatile
@@ -125,7 +125,7 @@ class SpatialWindowHost(
         peerPid: Int = 0,
         presentationRevision: Int = 0,
     ): WindowId {
-        linuxSizing[windowId] = sizing
+        linuxSizing[windowId] = LinuxWindowSizingState(sizing)
         val spec = WindowContainerSpecs.LINUX_WINDOW
         val framedSizing = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
         val contentCornerRadiusPx = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
@@ -213,12 +213,28 @@ class SpatialWindowHost(
         registry.ownsEndpoint(id, generation, revision)
 
     /** Recreated Activities consume the latest content size, not the original Intent size. */
-    internal fun currentLinuxWindowSizing(id: WindowId, generation: Int, revision: Int): LinuxWindowSizing? =
-        linuxSizing[id]?.takeIf { ownsLinuxEndpoint(id, generation, revision) }?.normalized()
+    internal fun currentLinuxWindowSizing(id: WindowId, generation: Int, revision: Int): LinuxWindowSizingState? =
+        linuxSizing[id]?.takeIf { ownsLinuxEndpoint(id, generation, revision) }
+
+    fun updateLinuxWindowSizing(id: WindowId, sizing: LinuxWindowSizing, revision: Int) {
+        if (registry.windows.value[id]?.presentationRevision != revision) return
+        val normalized = sizing.normalized()
+        linuxSizing[id]?.updateNatural(normalized)
+        PicoWindowSizing.updateSizing(id)
+    }
+
+    fun onLinuxFrameSubmitted(id: WindowId, revision: Int) {
+        val record = registry.windows.value[id] ?: return
+        registry.setContentReady(id, record.generation, revision, true)
+    }
+
+    internal fun onLinuxSurfacePreparing(id: WindowId, generation: Int, revision: Int) {
+        registry.setContentReady(id, generation, revision, false)
+    }
 
     internal fun onLinuxSurfaceReady(id: WindowId, generation: Int, revision: Int, width: Int, height: Int) {
         if (!ownsLinuxEndpoint(id, generation, revision)) return
-        linuxSizing[id]?.let { linuxSizing[id] = it.copy(width = width, height = height) }
+        linuxSizing[id]?.onSurfaceSize(width, height)
         if (registry.onRecoveredSurface(id, generation)) {
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, "container_recovered", windowId = id.raw,
                 fields = mapOf("generation" to generation.toString()))
@@ -255,7 +271,7 @@ class SpatialWindowHost(
     private fun launchRecovery(record: WindowRecord): Boolean {
         val id = record.windowId
         return try {
-            val sizing = linuxSizing[id] ?: error("missing Linux sizing")
+            val sizing = linuxSizing[id]?.effective ?: error("missing Linux sizing")
             recoveryNotLaunched.remove(id)
             openTaggedContainer(id, record.containerName, record.tag,
                 linuxBundle(id, record.parentId, sizing, record.backPolicy, record.generation))
@@ -288,7 +304,7 @@ class SpatialWindowHost(
         height: Int,
         transientOverflow: Boolean = false,
     ): Boolean {
-        linuxSizing[windowId]?.let { linuxSizing[windowId] = it.copy(width = width, height = height) }
+        linuxSizing[windowId]?.requestResize(width, height, transientOverflow)
         return PicoWindowSizing.requestResize(windowId, width, height, transientOverflow)
     }
 
@@ -451,7 +467,7 @@ class SpatialWindowHost(
         }
         return try {
             val bundle = if (record.contentSource == WindowContentSource.LINUX) {
-                linuxBundle(windowId, record.parentId, linuxSizing[windowId] ?: error("missing Linux sizing"),
+                linuxBundle(windowId, record.parentId, linuxSizing[windowId]?.effective ?: error("missing Linux sizing"),
                     record.backPolicy, record.generation)
             } else Bundle(windowBundles[windowId] ?: error("missing media window data"))
             openTaggedContainer(windowId, record.containerName, record.tag, bundle)

@@ -324,6 +324,7 @@ pub fn run(
         pending_renders: HashMap::new(),
         host_presentation_revisions: HashMap::new(),
         active_surface_handles: HashMap::new(),
+        submitted_surface_handles: HashMap::new(),
         retired_target_drains: std::collections::HashSet::new(),
         presentation_attempts: HashMap::new(),
         failed_presentation_revisions: HashMap::new(),
