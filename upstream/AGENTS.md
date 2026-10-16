@@ -35,7 +35,7 @@
 - Mesa 补丁：0001 keep-kms-drm、0002 fd-less Zink Kopper；0003 KGSL 非阻塞
   timestamp poll 已重编并通过 Debug smoke，实际 A/B 支持保留，60 fps 性能 Gate
   仍未完成（Phase 4 §Z）。`VK_KHR_display` 候选仍未入库；
-  0004 为显式 Zink 扩展 surfaceless 无 fd Kopper 后备路径；不强制软件渲染，不伪造 DRM 接口。0005按交换链图像持有呈现信号量，并在重新获取等待后复用。0006在最终附件准备处纳入延迟及最终清屏，以完整读写访问掩码生成屏障。0007仅对已识别A840芯片选择既有GMEM/sysmem GPU blit清屏，不按应用名称配置；内部失效机制及性能影响不能从有限像素采样推定。验证范围统一见对应真机分册。后续补丁使用下一个空闲编号，不要写进构建脚本。
+  0004 为显式 Zink 扩展 surfaceless 无 fd Kopper 后备路径；不强制软件渲染，不伪造 DRM 接口。0005按交换链图像持有呈现信号量，并在重新获取等待后复用。0006在最终附件准备处纳入延迟及最终清屏，以完整读写访问掩码生成屏障。0007仅对已识别A840芯片选择既有GMEM/sysmem GPU blit清屏，不按应用名称配置；内部失效机制及性能影响不能从有限像素采样推定。0008在A8xx静态初始化及分块恢复前导中显式关闭未使用的整帧GMEM存回模式，避免存回布局状态未建立；产品验证范围见对应真机分册。后续补丁使用下一个空闲编号，不要写进构建脚本。
 
 ## Mesa GPU 补丁
 
@@ -93,5 +93,5 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
   enable/disable/leave/destroy 重置相关状态，不传递或记录文档正文。
   0004 为 GLES memory texture 增加显式 pixel stride，复用原有格式转换、纹理 fence
   与 GL 状态恢复，避免 L1 padded rows 每帧压紧复制；不是 Mesa 补丁，不上调 GPU_PROVISION_REV。
-- Mesa 26.2.2：补丁0001–0007；GPU修订及实际Debug验证范围见[Phase4](../docs/research/device-validation-phase4.md)与[应用原故障](../docs/research/device-validation-phase6.md#moonlight-手动添加计算机弹窗闪屏)，不继承为Release Gate；
+- Mesa 26.2.2：补丁0001–0008；GPU修订及实际Debug验证范围见[Phase4](../docs/research/device-validation-phase4.md)、[微信存回模式定位](../docs/research/device-validation-phase6.md#a8xx-gmem存回模式默认值遗漏的因果对照)及[清屏原故障](../docs/research/device-validation-phase6.md#moonlight-手动添加计算机弹窗闪屏)，不继承为Release Gate；
   完整 URL、SHA-256 以 `versions/manifest.json` 为准。

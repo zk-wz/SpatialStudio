@@ -1,0 +1,23 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -2115,6 +2115,20 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
+ {
+    const struct tu_physical_device *phys_dev = dev->physical_device;
+ 
++   /* Diagnostic only: Turnip does not use full-frame GMEM storage. Test
++    * whether explicitly restoring its disabled state prevents a stale
++    * resolve layout when other contexts use this mode.
++    */
++   const char *resolve_defaults = getenv("SPATIAL_DIAG_RESOLVE_DEFAULTS");
++   if (CHIP >= A8XX && resolve_defaults) {
++      if (strcmp(resolve_defaults, "nop") == 0) {
++         tu_cs_emit_pkt7(cs, CP_NOP, 1);
++         tu_cs_emit(cs, 0);
++      } else {
++         tu_cs_emit_regs(cs, RB_RESOLVE_GMEM_BUFFER_CNTL(CHIP));
++      }
++   }
++
+    if (CHIP == A7XX) {
+       /* On A7XX, RB_CCU_CNTL was broken into two registers, RB_CCU_CNTL which has
+        * static properties that can be set once, this requires a WFI to take effect.

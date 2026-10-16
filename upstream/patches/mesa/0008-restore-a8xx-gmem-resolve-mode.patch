@@ -1,0 +1,17 @@
+--- a/src/freedreno/vulkan/tu_cmd_buffer.cc
++++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
+@@ -2113,6 +2113,14 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
+ {
+    const struct tu_physical_device *phys_dev = dev->physical_device;
+ 
++   /* Turnip uses tiled GMEM stores and does not configure the full-frame
++    * resolve dimensions. Restore the disabled full-frame mode both at
++    * command buffer start and in the bin preamble after preemption.
++    */
++   if (CHIP >= A8XX) {
++      tu_cs_emit_regs(cs, RB_RESOLVE_GMEM_BUFFER_CNTL(CHIP));
++   }
++
+    if (CHIP == A7XX) {
+       /* On A7XX, RB_CCU_CNTL was broken into two registers, RB_CCU_CNTL which has
+        * static properties that can be set once, this requires a WFI to take effect.

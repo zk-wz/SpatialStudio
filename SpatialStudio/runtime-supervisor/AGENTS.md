@@ -115,7 +115,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
   进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
   不推断失败命令无副作用。异常和取消不得转为成功。
   marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方
-  当前 GPU_PROVISION_REV 为 rev-16；正常 ARM 准备已验证，异常子树/失联矩阵待验。
+  当前 GPU_PROVISION_REV 为 rev-17，新增A8xx存回模式状态恢复；最终Debug公共GPU/窗口回归62项与独立花屏用例72帧通过，用户确认原公众号花屏解决，异常子树/失联矩阵待验。
 
 - maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
   inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和

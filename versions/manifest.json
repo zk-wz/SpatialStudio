@@ -241,7 +241,7 @@
       ],
       "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
       "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
-      "artifactSha256": "4b747e48173871883098469965ed9c02ccc1128e17d825371c07c20d23d6f65a",
+      "artifactSha256": "ec20e954b95daa8b6011ec268e290216916f8abb589e92755accf7829aa7c80d",
       "patches": [
         {
           "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",
@@ -277,6 +277,11 @@
           "file": "upstream/patches/mesa/0007-a840-use-gpu-blit-clears.patch",
           "sha256": "004c18a7b6c66674ae95937d02c75ce6646b746498ed83607d4c1807e947d519",
           "note": "Select existing GMEM/sysmem GPU blit clears for the identified Adreno 840 chip. Generic clears retain stale attachment contents in the target environment: default control has 32/94 corrupt samples, independent blit control and revision 16 product default both pass 94/94 samples including resize. Full quick GPU/window regression and original Moonlight modal headset retest pass. Graphics APIs and the real GPU path remain; internal GPU failure mechanism and performance impact are not established."
+        },
+        {
+          "file": "upstream/patches/mesa/0008-restore-a8xx-gmem-resolve-mode.patch",
+          "sha256": "163d60cc94597e2f4912c14d0a246ef74a4f2f2fc5d517753a9dc2f5dce4cb4b",
+          "note": "Restore disabled full-frame GMEM resolve mode during A8xx static initialization and bin restore. The driver does not configure full-frame resolve dimensions. Target causal controls identify this omission. Revision 17 product passes full quick GPU/window regression and 72 full-image independent frames; the user confirms the original WeChat corruption is resolved. No application-specific path or software rendering fallback."
         }
       ],
       "guestPrefix": "/opt/spatial-gpu",

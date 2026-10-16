@@ -512,7 +512,7 @@ class GuestProvisioner(
 
     companion object {
         /** Bump when the Mesa artifact or provision recipe changes: forces guest re-provision. */
-        private const val GPU_PROVISION_REV = "gpu-rev-16-mesa-26.2.2-a840-gpu-blit-clears"
+        private const val GPU_PROVISION_REV = "gpu-rev-17-mesa-26.2.2-a8xx-gmem-resolve-mode"
 
         private val LEGACY_GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash
