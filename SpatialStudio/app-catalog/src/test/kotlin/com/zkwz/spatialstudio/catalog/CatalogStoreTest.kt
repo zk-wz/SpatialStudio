@@ -16,8 +16,7 @@ class CatalogStoreTest {
         val root = tmp.newFolder("host-root")
         val home = tmp.newFolder("host-home")
         val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
-            curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.player","desktopId":"spatialstudio-player.desktop","packageName":"spatialstudio-player","backend":"host-media","name":"SpatialStudio 播放器"}]}""" },
-            projectListing = { ProjectListing(emptyList(), "offline", "") })
+            curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.player","desktopId":"spatialstudio-player.desktop","packageName":"spatialstudio-player","backend":"host-media","name":"SpatialStudio 播放器"}]}""" })
         store.refresh()
         val card = store.store.value.installed.single { it.desktopId == "spatialstudio-player.desktop" }
         assertEquals(StoreSource.BUILTIN, card.source)
@@ -33,16 +32,8 @@ class CatalogStoreTest {
         val root = tmp.newFolder("env-launch-root")
         val home = tmp.newFolder("env-launch-home")
         File(root, "usr/bin/env").apply { parentFile.mkdirs(); writeText("env") }
-        val component = StoreComponent(
-            componentId = "example", origin = "test", metadataVersion = "1", type = "desktop-application",
-            names = LocalizedText(mapOf("" to "Example")), summaries = LocalizedText.EMPTY,
-            descriptionHtml = LocalizedText.EMPTY, categories = emptyList(), keywordsByLang = emptyMap(),
-            iconRefs = emptyList(), packageNames = setOf("example"),
-            launchableDesktopIds = setOf("example.desktop"), homepage = null, license = null,
-        )
         val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
-            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/env","EXAMPLE_OPTION=1","/usr/bin/example"]}]}""" },
-            projectListing = { ProjectListing(listOf(component), null, "test") })
+            curatedJson = { """{"apps":[{"appId":"example","desktopId":"example.desktop","packageName":"example","name":"Example","execOverride":["/usr/bin/env","EXAMPLE_OPTION=1","/usr/bin/example"]}]}""" })
         store.refresh()
         assertFalse(store.store.value.discover.single().installed)
         assertEquals(StoreAction.INSTALL, store.store.value.discover.single().action)
@@ -86,7 +77,7 @@ class CatalogStoreTest {
         File(db, "desc").writeText("%NAME%\navahi\n\n%VERSION%\n1\n\n%REASON%\n1\n")
         File(db, "files").writeText("%FILES%\nusr/share/applications/bssh.desktop\n")
         val store = CatalogStore({ root }, { home }, { File(tmp.root, "entry-policy-user.json") },
-            curatedJson = { "{\"apps\":[]}" }, projectListing = { ProjectListing(emptyList(), "offline", "test") })
+            curatedJson = { "{\"apps\":[]}" })
         store.refresh()
         assertTrue(store.store.value.installed.none { it.desktopId == "bssh.desktop" })
         assertEquals("Avahi Browser", store.windowApplications.value.single { it.desktopId == "bssh.desktop" }.name)
@@ -110,7 +101,7 @@ class CatalogStoreTest {
         File(db,"desc").writeText("%NAME%\nviewer\n\n%VERSION%\n1\n")
         File(db,"files").writeText("%FILES%\nusr/share/applications/viewer.desktop\n")
         val store=CatalogStore({root},{home},{File(tmp.root,"project-user.json")},
-            curatedJson={"{\"apps\":[]}"}, projectListing={ProjectListing(emptyList(),"offline","test")})
+            curatedJson={"{\"apps\":[]}"})
         store.refresh()
         assertTrue(store.store.value.discover.isEmpty())
         val terminal=store.store.value.installed.single { it.appId=="com.zkwz.spatialstudio.terminal" }
@@ -118,7 +109,7 @@ class CatalogStoreTest {
         assertEquals(StoreAction.OPEN,terminal.action);assertEquals(ValidationStatus.VERIFIED,terminal.validation)
         assertEquals(setOf("foot"),terminal.packageNames)
         assertEquals(setOf("viewer"),store.store.value.installed.single { it.desktopId=="viewer.desktop" }.packageNames)
-        assertTrue(!store.store.value.catalogAvailable)
+        assertTrue(store.store.value.catalogAvailable)
     }
 
     @Test fun `rootfs change clears old cards even when refresh cannot acquire access`() {

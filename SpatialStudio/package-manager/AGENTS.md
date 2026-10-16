@@ -50,10 +50,10 @@ Android 连接先用 inputStream getter 创建 FD，再把 SO_TIMEOUT 设为剩�
 该选项同时设置内核接收/发送超时，连接重试与 sleep 不续期。androidTest 的真实
 AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或整个调用硬耗时 Gate。
 
-- ProjectRepository 独立负责有界签名分发元数据和可续传私有文件缓存；不提供远端 argv，也不依赖 catalog。testing 入口由 app 仅在显式 Debug 配置中创建。签名/版本/运行时/序列号错误清空可安装项，缓存复用仍校验 size/SHA。
+- ProjectRepository 独立负责有界签名分发元数据和可续传私有文件缓存；不提供远端 argv，也不依赖 catalog。testing 入口由 app 仅在显式 Debug 配置中创建。签名/版本/运行时/序列号错误撤销本次下载授权，不能影响APK固定展示列表，缓存复用仍校验size/SHA。连接异常以固定类型上报，避免混同签名/版本校验失败。
 
 - schema v4按appId+version返回单应用完整依赖tar.gz的HTTPS直链/size/SHA；客户端直接下载，拒绝目录origin作为包宿主。最多5次HTTPS重定向，不转发认证信息、不降级HTTP。
-- 只下载一个完整依赖tar.gz，整体校验后按平面USTAR清单安全解包，内部包/签名/DB逐项复核后交固定file仓库；提交前逐项检查完整计划；其它应用主包升级只能复核同一已验签目录中的精确版本及已缓存合集，并核对重叠包/成员一致性。缺少对应缓存、未知包、版本/摘要错误或目录漂移均拒绝提交，不保留逐包网络回退。拒绝扩展头、链接、重复/未知/越界成员及解包超限。
+- 每款应用只提供一个完整依赖tar.gz；目标合集整体校验后按平面USTAR清单安全解包，内部包/签名/DB逐项复核后交固定file仓库。提交前逐项检查完整计划；完整升级计划若包含其它已安装应用的新版主包，先复用同一已验签目录的有效缓存，缺失时按该应用签名安装回执下载其完整合集，核对重叠包/成员一致性后再提交。未知包、版本/摘要错误或目录漂移均拒绝提交，不保留逐包网络回退。拒绝扩展头、链接、重复/未知/越界成员及解包超限。
 - 本地开发证书只通过Debug指定下载域网络配置提供；禁止TrustAll、hostname bypass或Release继承测试信任。
 - testing只接受由apps/client-versions清单经Gradle生成的APK candidate-apps.json中的入口身份、精确版本与desktop/profile；允许LibreOffice三入口共包，禁止重复appId/desktopId。服务不能下发启动参数或为新版授予兼容，版本漂移即失败。用户展示文案由catalog消费本地生成配置，不在包元数据中拼接测试状态。
 

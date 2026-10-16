@@ -17,6 +17,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StoreTransactionsTest {
+    @Test fun connectionFailureIsVisibleAndDoesNotCreateOrCommitAPlan() = withHarness { h ->
+        h.ready = { throw com.zkwz.spatialstudio.pkgman.ProjectRepositoryConnectionException() }
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { error("must not plan after connection failure") }
+        assertEquals("Failed", h.state.phase)
+        assertEquals("服务连接失败，请检查网络连接后重试", h.state.error)
+        assertEquals(h.state.error, h.state.message)
+        assertEquals(0, h.commits)
+        h.controller.dismiss()
+        h.ready = { true }
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Ok(plan("retry")) }
+        assertEquals("Completed", h.state.phase)
+    }
+
+    @Test fun metadataFailureRetainsItsOwnFeedback() = withHarness { h ->
+        h.ready = { throw StorePreparationException("应用中心下载信息校验失败") }
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { error("invalid metadata cannot plan") }
+        assertEquals("应用中心下载信息校验失败", h.state.error)
+        assertEquals(0, h.commits)
+    }
+
     @Test fun dataRemovalClearsOnlyAfterConfirmedCommitAndNeverOnIndexRetry() = withHarness { h ->
         val reply = CompletableDeferred<PkgResult<Unit>>()
         h.commitResult = { reply.await() }

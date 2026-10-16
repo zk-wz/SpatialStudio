@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+internal class StorePreparationException(val feedback: String) : RuntimeException()
+
 /** Application-owned transaction state; no Activity, Surface or guest execution policy. */
 internal class StoreTransactions(
     private val scope: CoroutineScope,
@@ -131,7 +133,10 @@ internal class StoreTransactions(
                         "exception" to error.javaClass.simpleName,
                         "location" to (error.stackTrace.firstOrNull()?.let { "${it.className}:${it.lineNumber}" } ?: "unknown")))
                 change(initial.requestToken) { if (it.cancelRequested) it.copy(phase = "Cancelled", error = null, message = "已取消")
-                    else it.copy(phase = "Failed", error = "无法创建计划", message = "无法创建计划") }
+                    else {
+                        val feedback = preparationFeedback(error) ?: "无法创建计划"
+                        it.copy(phase = "Failed", error = feedback, message = feedback)
+                    } }
             }
         }
     }
@@ -159,7 +164,7 @@ internal class StoreTransactions(
                     is PkgResult.Err -> fail(current.requestToken, result)
                 }
             } catch (e: CancellationException) { throw e
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 if (!state.value.commitSubmitted) {
                     val cancelled = state.value.cancelRequested
                     val released = try { cancel(plan.tx)
@@ -168,8 +173,8 @@ internal class StoreTransactions(
                     change(current.requestToken) { latest ->
                         if (released is PkgResult.Ok && !released.value) latest.copy(
                             phase = if (cancelled) "Cancelled" else "Failed", plan = null,
-                            error = if (cancelled) null else if (latest.kind.removesPackage) "卸载准备失败，请关闭应用并核对安装版本" else "安装包下载或校验失败",
-                            message = if (cancelled) "已取消" else if (latest.kind.removesPackage) "卸载准备失败，请关闭应用并核对安装版本" else "安装包下载或校验失败")
+                            error = if (cancelled) null else if (latest.kind.removesPackage) "卸载准备失败，请关闭应用并核对安装版本" else preparationFeedback(failure) ?: "安装包下载或校验失败",
+                            message = if (cancelled) "已取消" else if (latest.kind.removesPackage) "卸载准备失败，请关闭应用并核对安装版本" else preparationFeedback(failure) ?: "安装包下载或校验失败")
                         else latest.copy(phase = "ReadyToCommit", cancelRequested = false,
                             error = "无法释放安装计划，请重试取消", message = "安装包下载未完成")
                     }
@@ -313,4 +318,10 @@ internal class StoreTransactions(
             result = "error", fields = mapOf("stage" to stage, "exception" to error.javaClass.simpleName,
                 "location" to (error.stackTrace.firstOrNull()?.let { "${it.className}:${it.lineNumber}" } ?: "unknown")))
     }
+}
+
+private fun preparationFeedback(error: Exception): String? = when (error) {
+    is StorePreparationException -> error.feedback
+    is com.zkwz.spatialstudio.pkgman.ProjectRepositoryConnectionException -> "服务连接失败，请检查网络连接后重试"
+    else -> null
 }

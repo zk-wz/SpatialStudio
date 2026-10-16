@@ -96,12 +96,13 @@ class StoreMergerTest {
 
     @Test fun `provided copy supplies summary version and optional usage even offline`() {
         val imv = launcher("imv", "imv.desktop", "imv").copy(packageName = "imv")
-        val copy = StorePresentation("imv.desktop", "imv", "5.0.1-3", "轻量级图片查看器", "  第一行\n第二行  ", "  管理员的详细简介  ")
+        val copy = StorePresentation("imv.desktop", "imv", "5.0.1-3", "轻量级图片查看器", "  第一行\n第二行  ", "  管理员的详细简介  ", notice = "  独立详情提示  ")
         val snap = StoreMerger.merge(emptyList(), emptySet(), listOf(imv), listOf(imv), "zh_CN", generation,
             catalogAvailable = false, presentations = listOf(copy), installedVersions = mapOf("imv" to "5.0.1-4"))
         val card = snap.installed.single()
         assertEquals("轻量级图片查看器", card.summary)
         assertEquals("管理员的详细简介", card.description)
+        assertEquals("独立详情提示", card.notice)
         assertEquals("5.0.1-4", card.version)
         assertEquals("第一行\n第二行", card.usageInstructions)
         assertEquals(StoreAction.OPEN, card.action)
@@ -111,13 +112,28 @@ class StoreMergerTest {
         assertEquals("", empty.usageInstructions)
     }
 
+    @Test fun `software version follows exact installed package without changing transaction identity`() {
+        val browser = launcher("firefox", "firefox.desktop", "Firefox").copy(packageName = "firefox")
+        val presentation = StorePresentation("firefox.desktop", "firefox", "157.0.1-2", "浏览器", "",
+            softwareVersions = mapOf("157.0-2" to "157.0", "157.0.1-2" to "157.0.1"))
+        fun installed(version: String, entry: AppEntry = browser) = StoreMerger.merge(emptyList(), emptySet(),
+            listOf(entry), listOf(browser), "zh_CN", generation, presentations = listOf(presentation),
+            installedVersions = mapOf(entry.packageName!! to version)).installed.single()
+        assertEquals("157.0-2", installed("157.0-2").version)
+        assertEquals("157.0", installed("157.0-2").softwareVersion)
+        assertEquals("157.0.1", installed("157.0.1-2").softwareVersion)
+        assertNull(installed("158.0-1").softwareVersion)
+        assertNull(installed("157.0-2", browser.copy(packageName = "other")).softwareVersion)
+    }
+
     @Test fun `presentation requires matching desktop and package and also applies to discovery`() {
         val component = parseFixture().single { it.componentId == "org.xfce.mousepad" }
-        val copy = StorePresentation("org.xfce.mousepad.desktop", "mousepad", "0.7.0-1", "手写简介", "", "管理员编辑的功能介绍")
+        val copy = StorePresentation("org.xfce.mousepad.desktop", "mousepad", "0.7.0-1", "手写简介", "", "管理员编辑的功能介绍", notice = "独立详情提示")
         val snap = StoreMerger.merge(listOf(component), setOf("mousepad"), emptyList(), curatedMousepad(), "zh_CN", generation,
             presentations = listOf(copy))
         assertEquals("手写简介", snap.discover.single().summary)
         assertEquals("管理员编辑的功能介绍", snap.discover.single().description)
+        assertEquals("独立详情提示", snap.discover.single().notice)
         assertEquals("0.7.0-1", snap.discover.single().version)
         val unrelated = launcher("other", "org.xfce.mousepad.desktop", "Other").copy(packageName = "other")
         val other = StoreMerger.merge(emptyList(), emptySet(), listOf(unrelated), emptyList(), "zh_CN", generation,
@@ -125,9 +141,24 @@ class StoreMergerTest {
         assertNull(other.version)
         assertNotEquals("管理员编辑的功能介绍", other.description)
         assertEquals("", other.usageInstructions)
+        assertEquals("", other.notice)
         val local = StoreMerger.merge(emptyList(), emptySet(), listOf(unrelated), emptyList(), "zh_CN", generation,
             installedVersions = mapOf("other" to "1.0-1")).installed.single()
         assertEquals("1.0-1", local.version)
+    }
+
+    @Test fun `community notice and public name belong only to matching supplied entry`() {
+        val launcher = launcher("vesktop", "vesktop.desktop", "Vesktop").copy(packageName = "vesktop")
+        val copy = StorePresentation("vesktop.desktop", "vesktop", "1.6.7-2", "语音与聊天", "",
+            "社区交流", name = "Discord", communityClient = true)
+        val supplied = StoreMerger.merge(emptyList(), emptySet(), listOf(launcher), listOf(launcher),
+            "zh_CN", generation, presentations = listOf(copy)).installed.single()
+        assertEquals("Discord", supplied.name)
+        assertTrue(supplied.communityClient)
+        val unrelated = StoreMerger.merge(emptyList(), emptySet(), listOf(launcher.copy(packageName = "other")),
+            emptyList(), "zh_CN", generation, presentations = listOf(copy)).installed.single()
+        assertEquals("Vesktop", unrelated.name)
+        assertFalse(unrelated.communityClient)
     }
 
     @Test fun `suite extra entry does not borrow another desktops verified policy`() {

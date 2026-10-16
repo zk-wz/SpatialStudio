@@ -8,7 +8,8 @@
     "chromium.desktop": {
       "name": "Chromium Special Edition",
       "summary": "Web browser",
-      "description": "Chromium Special Edition improves video decoding and supports PICO Space Pro hardware video decoding."
+      "description": "Chromium is an open-source web browser designed for safe, fast and stable browsing. Use it to browse websites, find information and work with online apps.",
+      "notice": "Special edition with enhanced decoding and hardware decoding support."
     },
     "firefox.desktop": {
       "name": "Firefox",
@@ -77,8 +78,43 @@
     },
     "spatialstudio-player.desktop": {
       "name": "SpatialStudio Player",
-      "summary": "Local video and hardware decoding",
-      "description": "Play local videos in a spatial window with hardware decoding, playback controls, seeking, volume, speed and audio track selection. Included with SpatialStudio by default."
+      "summary": "SpatialStudio's default player",
+      "description": "SpatialStudio's default video player for browsing and playing local videos."
+    },
+    "postman.desktop": {
+      "name": "Postman",
+      "summary": "API development and request testing",
+      "description": "Postman helps design, debug and test APIs. Send HTTP requests, inspect responses, organize collections and create automated tests. Workspaces and sync make it easier to collaborate on API projects."
+    },
+    "obsidian.desktop": {
+      "name": "Obsidian",
+      "summary": "Local Markdown notes and knowledge management",
+      "description": "Obsidian stores notes as local Markdown files and connects ideas with backlinks, graphs and canvases. Themes and plugins let you shape the editing and reading experience around your own knowledge base."
+    },
+    "vesktop.desktop": {
+      "name": "Discord",
+      "summary": "Voice, chat and communities",
+      "description": "Discord brings friends and communities together through text channels, voice channels and direct messages. Share images, files and your screen, and organize conversations by server and topic."
+    },
+    "slacky.desktop": {
+      "name": "Slack",
+      "summary": "Team messaging and collaboration",
+      "description": "Slack keeps team conversations in workspaces and channels. Use direct messages, file sharing, search and notifications to follow projects and daily work, with integrations that bring updates from other tools into one place."
+    },
+    "wechat.desktop": {
+      "name": "WeChat",
+      "summary": "Messaging and file sharing",
+      "description": "WeChat is Tencent’s messaging app for chatting with friends, group conversations and sharing files. The Linux version provides a desktop interface that works alongside WeChat on your phone."
+    },
+    "chatgpt.desktop": {
+      "name": "ChatGPT",
+      "summary": "Desktop AI assistant and Codex workspace",
+      "description": "ChatGPT brings Codex to a desktop workspace for local projects and files. Organize conversations, explore code, make project changes and review development work after signing in with your ChatGPT account."
+    },
+    "deepseek-harness.desktop": {
+      "name": "DeepSeek Harness",
+      "summary": "An open-source agent harness",
+      "description": "DeepSeek Harness is an open-source agent harness developed by DeepSeek AI. It uses an everything-is-a-plugin architecture powered by Cordis, with a desktop workspace for sessions, development tasks and plugin management."
     }
   }
 }

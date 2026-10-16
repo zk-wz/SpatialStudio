@@ -207,24 +207,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     if (language == com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE) "zh_CN" else "en_US"
                 },
                 userConfigFile = { File(filesDir, "catalog-user.json") },
-                projectListing = {
-                    val components = projectRepository?.applications.orEmpty().map { app ->
-                        val profile = app.profile
-                        com.zkwz.spatialstudio.catalog.StoreComponent(
-                            componentId = app.appId, origin = "spatial-testing", metadataVersion = "1", type = "desktop-application",
-                            names = com.zkwz.spatialstudio.catalog.LocalizedText(mapOf("" to app.name)),
-                            summaries = com.zkwz.spatialstudio.catalog.LocalizedText.EMPTY,
-                            descriptionHtml = com.zkwz.spatialstudio.catalog.LocalizedText.EMPTY,
-                            categories = profile.categories,
-                            keywordsByLang = emptyMap(), iconRefs = emptyList(),
-                            packageNames = setOf(app.packageName), launchableDesktopIds = setOf(app.desktopId),
-                            homepage = profile.homepage,
-                            license = profile.license,
-                        )
-                    }
-                    com.zkwz.spatialstudio.catalog.ProjectListing(components,
-                        if (projectRepository != null) projectRepository.error else "本构建未配置项目应用中心", projectRepository?.releaseId.orEmpty())
-                },
                 acquireRootfsUse = rootfsManager::tryAcquireUse,
             )
 

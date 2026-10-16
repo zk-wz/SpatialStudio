@@ -37,11 +37,11 @@
 
 - refresh（含 resolveInstalledLauncher 的刷新）通过注入 acquireRootfsUse 持有整个扫描
   期间的 rootfs 使用权；app 必须注入实际 RootfsManager，独占维护期间拒绝读取。
-- refreshAfterRootfsChange 先清旧 installed/discover 快照并递增 generation，再刷新；
+- refreshAfterRootfsChange先清旧本地安装状态并递增generation，保留APK静态官方条目再刷新；
   失败保持空目录与待刷新说明，不能将被替换系统树上的旧卡片当仍已安装。
   只刷新目录，不执行安装/包事务，不依赖 :rootfs-manager 的具体类型。
 
-- 可安装范围仅由注入的 ProjectListing 决定；缺目录、离线或签名失败不读取外部元数据作为安装列表，仍扫描已安装 desktop。包所有权来自实际 pacman local files/desc。APK 兼容 manifest 提供启动策略及管理员确认的版本验证状态；未审核版本保持 UNVERIFIED，服务器不能授予验证状态。
+- 官方应用列表由编译进APK的客户端清单固定提供，浏览、搜索、分类和本地扫描不访问服务器；缺来源配置、离线或签名失败均不隐藏官方条目，未安装项保留安装动作。实际下载仅在点击安装后验证签名发布与精确版本，不以静态展示授予下载信任。包所有权来自实际pacman local files/desc；未知本地desktop动态归其他应用。APK兼容manifest提供启动策略及管理员确认的版本验证状态；未审核版本保持UNVERIFIED，服务器不能授予验证状态。
 - APK精选入口必须有实际desktop才列为已安装；execOverride中的env或预置wrapper不能作为应用存在证据，卸载后须恢复安装动作并拒绝旧卡片启动。
 
 - LibreOffice Writer/Calc/Impress 的 APK 启动策略只指向本地 lowriter/localc/loimpress wrapper，实际 desktop/包存在才列为已安装；验证状态逐入口读取客户端清单，卸载影响以同一 libreoffice-fresh 包完整计划为准。
@@ -55,11 +55,12 @@
 - windowApplications 独立于商店可见列表，含有效 NoDisplay 条目，用于运行窗口命名；Hidden/已撤销 rootfs 不保留身份。窗口识别按 app_id/desktopId 或唯一 Exec/TryExec basename，歧义不任选，不能据名称推导关闭或输入能力。
 
 - curated-catalog.json由AppCenterServer/apps/client-versions指定版本配方在Gradle构建中生成；本模块消费本地启动策略与presentations，不手写第二份名单，不从服务端接收argv。
-- presentations按精确desktopId及包身份提供简短summary、详细description、版本和usageInstructions；发现与已安装共用，目录离线时也保留本地文案。展示配置不改变验证状态或启动/安装资格。
+- presentations按精确desktopId及包身份提供简短summary、详细description、可选notice（详情红字提示）、版本和usageInstructions；发现与已安装共用，目录离线时也保留本地文案。notice为空时不显示，语言翻译使用同一身份，不能授予硬件或兼容能力。展示配置不改变验证状态或启动/安装资格。
+- 软件版本展示由presentations.softwareVersions按实际精确包版本映射，未知版本保留原值；StoreItemSnapshot.version始终保留包事务身份，softwareVersion只供UI展示。客户端clientVersion不用于应用版本，社区客户端使用真实上游客户端版本。
 - APK本地storeOpenPolicies独立于展示文案、文件关联和窗口身份，按desktopId及包身份限制
   应用中心直接打开；禁用项不授予OPEN，旧卡片刷新后也拒绝启动，仍可安装/卸载。
 
-- 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+- 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 
 - 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json按稳定desktopId和语言保存展示文案；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。
 

@@ -238,7 +238,6 @@ class StoreController(
     fun refreshCatalog() { scope.launch { runCatching { refreshCatalogNow() } } }
 
     suspend fun refreshCatalogNow() = withContext(Dispatchers.IO) {
-        projectRepository?.refresh()
         catalog.refresh()
     }
 
@@ -247,7 +246,7 @@ class StoreController(
 
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
-        if (projectRepository?.applications?.none { it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName) } != false) {
+        if (com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.none { it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName) }) {
             transactions.reject(StoreTxState.Kind.INSTALL,item,"应用不在当前项目分发目录中")
             return
         }
@@ -382,7 +381,7 @@ class StoreController(
     }
 
     private suspend fun prepareProjectRepository(): Boolean {
-        val repository = projectRepository ?: return false
+        val repository = projectRepository ?: throw StorePreparationException("服务连接失败，请检查网络连接后重试")
         val prepared = withContext(Dispatchers.IO) {
             val use = rootfs.tryAcquireUse() ?: return@withContext false
             val profile = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }?.let { item ->
@@ -390,7 +389,7 @@ class StoreController(
             }
             use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, profile?.version, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
         }
-        if (!prepared) return false
+        if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
         return provisioner.ensureProjectRepository(repository.guestRepository,repository.repositoryKey,repository.fingerprint)
     }
 

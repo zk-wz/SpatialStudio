@@ -9,11 +9,9 @@ import java.io.File
 
 /**
  * Merges builtin terminal + curated APK manifest + scanned .desktop files
- * with the signed project listing projected by the caller.
+ * with the build-time application manifest. Browsing never contacts a server.
  * Pure JVM: callers inject rootfs/home/user-config paths.
  */
-data class ProjectListing(val components: List<StoreComponent>, val error: String?, val releaseId: String)
-
 class CatalogStore(
     private val rootfsDir: () -> File,
     private val homeDir: () -> File,
@@ -21,7 +19,6 @@ class CatalogStore(
     private val curatedJson: () -> String = { readClasspathCurated() },
     private val inputCapabilitiesJson: () -> String = { readClasspathInputCapabilities() },
     private val locale: () -> String = { "zh_CN" },
-    private val projectListing: (() -> ProjectListing)? = null,
     private val acquireRootfsUse: () -> AutoCloseable? = { AutoCloseable {} },
 ) {
     private val clientDocument by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { JSONObject(curatedJson()) }
@@ -33,7 +30,11 @@ class CatalogStore(
         (0 until rows.length()).map { index ->
             val row = rows.getJSONObject(index)
             StorePresentation(row.getString("desktopId"), row.getString("packageName"), row.getString("version"),
-                row.getString("summary"), row.getString("usageInstructions"), row.optString("description"))
+                row.getString("summary"), row.getString("usageInstructions"), row.optString("description"),
+                row.optString("name"), row.optBoolean("communityClient", false),
+                row.optJSONObject("softwareVersions")?.let { versions ->
+                    versions.keys().asSequence().associateWith { versions.getString(it) }
+                }.orEmpty(), notice = row.optString("notice"))
         }.also { check(it.map(StorePresentation::desktopId).distinct().size == it.size) }
     }
     private val inputCapabilities: Map<String, BackBehavior> by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -51,7 +52,7 @@ class CatalogStore(
     var snapshot: CatalogSnapshot = CatalogSnapshot(emptyList(), emptyList(), 0)
         private set
 
-    private val storeState = MutableStateFlow(StoreCatalogSnapshot.EMPTY)
+    private val storeState = MutableStateFlow(compiledStore(CatalogGeneration.EMPTY))
     val store: StateFlow<StoreCatalogSnapshot> = storeState.asStateFlow()
     private val windowEntries = MutableStateFlow<List<AppEntry>>(emptyList())
     /** Includes NoDisplay entries: launcher visibility is independent of window identity. */
@@ -96,24 +97,17 @@ class CatalogStore(
         val nextGeneration = snapshot.generation + 1
         snapshot = CatalogSnapshot(emptyList(), emptyList(), nextGeneration)
         windowEntries.value = emptyList()
-        storeState.value = StoreCatalogSnapshot.EMPTY.copy(
-            generation = storeState.value.generation.copy(localDbGeneration = nextGeneration, desktopGeneration = nextGeneration),
+        storeState.value = compiledStore(
+            storeState.value.generation.copy(localDbGeneration = nextGeneration, desktopGeneration = nextGeneration),
+        ).copy(
             catalogError = "Linux 环境已变更，应用目录等待刷新",
         )
         return refresh()
     }
 
     private fun refreshWithAccess(): CatalogSnapshot {
-        val hostRows = clientDocument.optJSONArray("builtinApps") ?: JSONArray()
-        val hostBuiltin = (0 until hostRows.length()).map { index ->
-            val row = hostRows.getJSONObject(index)
-            require(row.getString("desktopId") == "spatialstudio-player.desktop" && row.getString("packageName") == "spatialstudio-player" && row.getString("appId") == "com.zkwz.spatialstudio.player" && row.getString("backend") == "host-media")
-            builtinPlayer().copy(name = row.getString("name"))
-        }
-        require(hostBuiltin.size <= 1)
+        val hostBuiltin = hostBuiltins()
         val builtin = (listOf(builtinTerminal()) + hostBuiltin).map { it.copy(name = CatalogTranslations.text(it.desktopId, "name", locale(), it.name)) }
-        val project = projectListing?.invoke()
-            ?: ProjectListing(emptyList(), "未配置项目应用目录", "")
         val curated = loadCurated()
         val discovered = scanDesktops()
         val user = loadUserEntries()
@@ -138,42 +132,17 @@ class CatalogStore(
                 )
         }
         val localeTag = locale()
-        val armNames = project.components.flatMap { it.packageNames }.toSet()
         val generation = CatalogGeneration(
             rootfsVersion = rootfsDir().name,
-            metadataHash = project.releaseId,
+            metadataHash = clientDocument.optString("clientVersion"),
             localDbGeneration = snapshot.generation + 1,
             syncIndexGeneration = 0L,
             desktopGeneration = snapshot.generation + 1,
             locale = localeTag,
             compatibilityVersion = "2",
         )
-        val catalogAvailable = project.error == null
-        val storeSnap = StoreMerger.merge(
-            components = project.components,
-            armNames = armNames,
-            launchers = installed,
-            curated = curated,
-            locale = localeTag,
-            generation = generation,
-            catalogAvailable = catalogAvailable,
-            catalogError = project.error,
-            presentations = presentations,
-            openPolicies = storeOpenPolicies,
-            installedVersions = installedPackageVersions(),
-            clientVersion = clientDocument.optString("clientVersion"),
-            recommendationOrder = clientDocument.optJSONArray("recommendationOrder")?.let { rows ->
-                (0 until rows.length()).map(rows::getString)
-            }.orEmpty(),
-        )
-        fun localize(item: StoreItemSnapshot) = if (item.source == StoreSource.LOCAL) item else item.copy(
-            name = CatalogTranslations.text(item.desktopId, "name", localeTag, item.name),
-            summary = CatalogTranslations.text(item.desktopId, "summary", localeTag, item.summary),
-            description = CatalogTranslations.text(item.desktopId, "description", localeTag, item.description),
-            usageInstructions = CatalogTranslations.text(item.desktopId, "usageInstructions", localeTag, item.usageInstructions),
-        )
-        storeState.value = storeSnap.copy(
-            discover = storeSnap.discover.map(::localize), installed = storeSnap.installed.map(::localize))
+        val storeSnap = compiledStore(generation, installed, installedPackageVersions())
+        storeState.value = storeSnap
 
         val discover = curated.filter { c ->
             val storeItem = storeSnap.discover.firstOrNull { item ->
@@ -193,6 +162,70 @@ class CatalogStore(
         )
         snapshot = next
         return next
+    }
+
+    private fun hostBuiltins(): List<AppEntry> {
+        val hostRows = clientDocument.optJSONArray("builtinApps") ?: JSONArray()
+        return (0 until hostRows.length()).map { index ->
+            val row = hostRows.getJSONObject(index)
+            require(row.getString("desktopId") == "spatialstudio-player.desktop" && row.getString("packageName") == "spatialstudio-player" && row.getString("appId") == "com.zkwz.spatialstudio.player" && row.getString("backend") == "host-media")
+            builtinPlayer().copy(name = row.getString("name"))
+        }
+            .also { require(it.size <= 1) }
+    }
+
+    /** APK membership and copy are available before any filesystem scan or server access. */
+    private fun compiledStore(
+        generation: CatalogGeneration,
+        launchers: List<AppEntry>? = null,
+        versions: Map<String, String> = emptyMap(),
+    ): StoreCatalogSnapshot {
+        val curated = loadCurated()
+        val localeTag = locale()
+        val hostBuiltin = hostBuiltins()
+        val components = curated.map { entry ->
+            val row = clientDocument.getJSONArray("apps").let { rows ->
+                (0 until rows.length()).map(rows::getJSONObject).single { it.getString("desktopId") == entry.desktopId }
+            }
+            StoreComponent(
+                componentId = entry.appId, origin = "spatial-apk", metadataVersion = "1", type = "desktop-application",
+                names = LocalizedText(mapOf("" to entry.name)), summaries = LocalizedText(mapOf("" to entry.comment)),
+                descriptionHtml = LocalizedText.EMPTY, categories = entry.categories,
+                keywordsByLang = emptyMap(), iconRefs = emptyList(), packageNames = setOfNotNull(entry.packageName),
+                launchableDesktopIds = setOf(entry.desktopId),
+                homepage = row.optString("homepage").takeIf(String::isNotBlank),
+                license = row.optString("license").takeIf(String::isNotBlank),
+            )
+        }
+        val armNames = components.flatMap { it.packageNames }.toSet()
+        val storeSnap = StoreMerger.merge(
+            components = components,
+            armNames = armNames,
+            launchers = launchers ?: hostBuiltin,
+            curated = curated,
+            locale = localeTag,
+            generation = generation,
+            catalogAvailable = true,
+            catalogError = null,
+            presentations = presentations,
+            openPolicies = storeOpenPolicies,
+            bundledStoreDesktopIds = hostBuiltin.map { it.desktopId }.toSet(),
+            installedVersions = versions,
+            clientVersion = clientDocument.optString("clientVersion"),
+            recommendationOrder = clientDocument.optJSONArray("recommendationOrder")?.let { rows ->
+                (0 until rows.length()).map(rows::getString)
+            }.orEmpty(),
+        )
+        fun localize(item: StoreItemSnapshot) = if (item.source == StoreSource.LOCAL) item else item.copy(
+            name = CatalogTranslations.text(item.desktopId, "name", localeTag, item.name),
+            summary = CatalogTranslations.text(item.desktopId, "summary", localeTag, item.summary),
+            description = CatalogTranslations.text(item.desktopId, "description", localeTag, item.description),
+            usageInstructions = CatalogTranslations.text(item.desktopId, "usageInstructions", localeTag, item.usageInstructions),
+            notice = CatalogTranslations.text(item.desktopId, "notice", localeTag, item.notice),
+        )
+        return storeSnap.copy(
+            discover = storeSnap.discover.map(::localize), installed = storeSnap.installed.map(::localize))
+
     }
 
     fun addUserEntry(entry: AppEntry): AppEntry {
@@ -453,7 +486,7 @@ class CatalogStore(
     companion object {
         fun builtinPlayer(): AppEntry = AppEntry(
             appId = "com.zkwz.spatialstudio.player", desktopId = "spatialstudio-player.desktop",
-            source = AppSource.BUILTIN, name = "SpatialStudio 播放器", comment = "本地视频与硬件解码播放",
+            source = AppSource.BUILTIN, name = "SpatialStudio 播放器", comment = "SpatialStudio 默认播放工具",
             icon = "video-x-generic", argv = emptyList(), workingDir = null, env = emptyMap(), terminal = false,
             backend = BackendPolicy.HOST_MEDIA, validation = ValidationStatus.UNVERIFIED,
             multiInstance = true, backgroundAllowed = false, packageName = "spatialstudio-player",

@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.SearchField
 import com.zkwz.spatialstudio.content.ManagementButton
+import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
 import com.zkwz.spatialstudio.content.ManagementChoice
 import com.zkwz.spatialstudio.content.ManagementBackButton
@@ -105,7 +106,8 @@ fun StoreSearchField(
         onValueChange = onValueChange,
         onSearch = onValueChange,
         modifier = modifier.fillMaxWidth(),
-        placeholder = { Text(placeholder, fontSize = 16.sp, color = StoreCaption) },
+        placeholder = { Text(placeholder, fontSize = 16.sp, color = StoreCaption,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
     )
 }
 
@@ -115,7 +117,7 @@ internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
     "thunar.desktop" -> R.drawable.store_thunar
     "gimp.desktop" -> R.drawable.store_gimp
-    "spatialstudio-player.desktop" -> R.drawable.store_mpv
+    "spatialstudio-player.desktop" -> R.drawable.store_spatialstudio_player
     "mpv.desktop" -> R.drawable.store_mpv
     "imv.desktop" -> R.drawable.store_image
     "libreoffice-writer.desktop" -> R.drawable.store_libreoffice_writer
@@ -124,9 +126,16 @@ internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "chromium.desktop" -> R.drawable.store_chromium
     "firefox.desktop" -> R.drawable.store_firefox
     "qq.desktop" -> R.drawable.store_qq
+    "wechat.desktop" -> R.drawable.store_wechat
     "com.microsoft.VSCode.desktop" -> R.drawable.store_vscode
+    "chatgpt.desktop" -> R.drawable.store_codex
+    "deepseek-harness.desktop" -> R.drawable.store_deepseek_harness
     "com.moonlight_stream.Moonlight.desktop" -> R.drawable.store_moonlight
     "org.remmina.Remmina.desktop" -> R.drawable.store_remmina
+    "postman.desktop" -> R.drawable.store_postman
+    "obsidian.desktop" -> R.drawable.store_obsidian
+    "vesktop.desktop" -> R.drawable.store_vesktop
+    "slacky.desktop" -> R.drawable.store_slacky
     else -> null
 }
 
@@ -246,8 +255,8 @@ fun StoreAppGrid(
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            modifier = Modifier.fillMaxSize().managementScrollbar(gridState, columns),
+            contentPadding = PaddingValues(end = 12.dp, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

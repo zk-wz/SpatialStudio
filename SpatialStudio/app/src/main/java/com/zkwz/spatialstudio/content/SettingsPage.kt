@@ -42,8 +42,9 @@ enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
 /** Management preferences and device file access. */
 @Composable
 fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
+    val navigationScroll = rememberScrollState()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.width(170.dp).verticalScroll(rememberScrollState())) {
+        Column(Modifier.width(170.dp).managementScrollbar(navigationScroll).verticalScroll(navigationScroll).padding(end = 8.dp)) {
             var previousGroup: Int? = null
             for (section in SettingsSection.entries) {
                 if (section.groupResource != previousGroup) Text(stringResource(section.groupResource), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
@@ -54,7 +55,8 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (Settings
             }
         }
         key(selected) {
-            Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState())) {
+            val contentScroll = rememberScrollState()
+            Column(Modifier.weight(1f).fillMaxSize().managementScrollbar(contentScroll).verticalScroll(contentScroll).padding(end = 12.dp)) {
                 when (selected) {
                     SettingsSection.LANGUAGE -> LanguageSetting(graph)
                     SettingsSection.INTERFACE -> FontSizeSetting(graph)

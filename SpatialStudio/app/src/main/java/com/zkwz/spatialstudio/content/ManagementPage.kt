@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.content
 
 import com.zkwz.spatialstudio.R
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
@@ -59,13 +60,16 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
             Text("SpatialStudio", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val tabScroll = rememberScrollState()
+                Row(Modifier.weight(1f).managementScrollbar(tabScroll, horizontal = true).horizontalScroll(tabScroll).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (tab in ManagementTab.entries.filter { it != ManagementTab.SETTINGS }) {
                         ManagementTopTab(stringResource(tab.labelResource), tab == route.tab, { navigator.select(tab) })
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                ManagementTopTab(stringResource(R.string.management_settings), route.tab == ManagementTab.SETTINGS, { navigator.select(ManagementTab.SETTINGS) })
+                Box(Modifier.padding(bottom = 8.dp)) {
+                    ManagementTopTab(stringResource(R.string.management_settings), route.tab == ManagementTab.SETTINGS, { navigator.select(ManagementTab.SETTINGS) })
+                }
             }
             Spacer(Modifier.height(16.dp))
             Column(Modifier.weight(1f).fillMaxWidth()) {
@@ -90,11 +94,15 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                         Spacer(Modifier.height(16.dp))
                         RunningPage(graph, windows.values, store.installed)
                     }
-                    ManagementTab.UPDATES -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        ManagementSectionHeading(stringResource(R.string.management_updates))
-                        Text(stringResource(R.string.management_locked), fontSize = 16.sp, color = StoreCaption)
+                    ManagementTab.UPDATES -> {
+                        val scroll = rememberScrollState()
+                        Column(Modifier.fillMaxSize().managementScrollbar(scroll).verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            ManagementSectionHeading(stringResource(R.string.management_updates))
+                            Text(stringResource(R.string.management_locked), fontSize = 16.sp, color = StoreCaption)
+                        }
                     }
                     ManagementTab.SETTINGS -> if (preferences.ready) SettingsPage(graph, settingsSection, { settingsSection = it }) else Text(stringResource(R.string.management_loading_settings))
+                    ManagementTab.ADVANCED -> AdvancedPage()
                 }
             }
         }
@@ -108,7 +116,8 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
 private fun HomePage(graph: AppGraph) {
     val rootfs by graph.rootfsManager.snapshot.collectAsState()
     val install by graph.tools.rootfsInstall.snapshot.collectAsState()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val scroll = rememberScrollState()
+    Column(Modifier.fillMaxSize().managementScrollbar(scroll).verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.management_welcome), fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(stringResource(R.string.management_home_intro), fontSize = 18.sp, color = StoreCaption)
         Text(stringResource(R.string.management_home_help), fontSize = 16.sp, color = StoreCaption)

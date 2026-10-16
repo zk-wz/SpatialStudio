@@ -79,6 +79,14 @@ class ProjectRepositoryTest {
     private fun plan(vararg pairs: Pair<String,String>)=PkgPlan("tx",1,"hash",
         pairs.map { (name, version)->PkgInfo(name,version,"",false) },emptyList(),emptyList(),0,0)
 
+    @Test fun unavailableServerReportsConnectionFailure()=withDirectory { dir ->
+        val port=ServerSocket(0).use { it.localPort }
+        val repo=repository(port,dir)
+        assertFalse(repo.refresh())
+        assertEquals("服务连接失败，请检查网络连接后重试",repo.error)
+        assertTrue(repo.applications.isEmpty())
+    }
+
     @Test fun signatureRuntimeExpiryUnsafePathsAndPolicyFailClosed()=withDirectory { dir ->
         val repo=repository(9,dir);val bytes=body().toString().toByteArray();repo.verify(bytes,signed(bytes))
         assertThrows(Exception::class.java){repo.verify(bytes,signed(bytes+1))}
@@ -137,25 +145,29 @@ class ProjectRepositoryTest {
         }
     }
 
-    @Test fun fullUpgradeRevalidatesCachedOtherAppWithoutDownloadingOrWeakeningChecks()=withDirectory { dir ->
+    @Test fun fullUpgradeFetchesOtherSignedAppAndRepairsCacheBeforeCommit()=withDirectory { dir ->
         Fixture(dir).use { server ->
             val imv=CandidateProfiles.all.single { it.packageName == "imv" }; val name=server.addApplication(imv)
             val repo=server.repo();val both=plan("mousepad" to mousepad.version,"imv" to imv.version)
             repo.prepare(dir,mousepad.appId,mousepad.version)
-            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both)}
-            assertEquals(listOf(bundleName),server.downloads)
+            repo.validatePreparedPlan(dir,both)
+            assertEquals(listOf(bundleName,name),server.downloads)
+            assertTrue(server.installRequests.contains(imv.appId to imv.version))
             repo.prepare(dir,imv.appId,imv.version)
             repo.validatePreparedPlan(dir,both)
             assertEquals(listOf(bundleName,name),server.downloads)
             val cache=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1/$bundleName")
-            val original=cache.readBytes();cache.writeText("damaged")
+            cache.writeText("damaged")
+            server.installMutation={it.put("sha256","0".repeat(64))}
             assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both)}
-            cache.writeBytes(original)
+            server.installMutation={}
+            repo.validatePreparedPlan(dir,both)
+            assertEquals(listOf(bundleName,name,bundleName),server.downloads)
             assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,plan("mousepad" to "wrong-version","imv" to imv.version))}
             assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both,cancelled={true})}
             server.json.put("sequence",2);server.update();assertTrue(repo.refresh())
             assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both)}
-            assertEquals(listOf(bundleName,name),server.downloads)
+            assertEquals(listOf(bundleName,name,bundleName),server.downloads)
         }
     }
 

@@ -23,6 +23,7 @@ object StoreMerger {
         clientVersion: String = "",
         recommendationOrder: List<String> = emptyList(),
         openPolicies: List<StoreOpenPolicy> = emptyList(),
+        bundledStoreDesktopIds: Set<String> = emptySet(),
     ): StoreCatalogSnapshot {
         val launchersByDesktop = LinkedHashMap<String, AppEntry>()
         for (launcher in launchers) {
@@ -65,6 +66,7 @@ object StoreMerger {
                 curated = curatedHit,
                 locale = locale,
                 generation = generation,
+                bundledStoreDesktopIds = bundledStoreDesktopIds,
             )
         }
         val display = presentations.associateBy(StorePresentation::desktopId)
@@ -75,17 +77,22 @@ object StoreMerger {
                 ?.openFromCenter ?: true
             val copy = display[item.desktopId]?.takeIf { managed && it.packageName in item.packageNames }
             val actualVersion = if (item.installed) item.packageNames.mapNotNull(installedVersions::get).distinct().singleOrNull() else null
+            val packageVersion = actualVersion ?: copy?.version
             val validation = if (item.installed && item.validation == ValidationStatus.VERIFIED &&
                 copy != null && actualVersion != copy.version &&
                 curated.any { it.desktopId == item.desktopId && it.validation == ValidationStatus.VERIFIED }
             ) ValidationStatus.UNVERIFIED else item.validation
-            return item.copy(summary = copy?.summary ?: item.summary,
+            return item.copy(name = copy?.name?.takeIf(String::isNotBlank) ?: item.name,
+                summary = copy?.summary ?: item.summary,
                 openFromCenter = openFromCenter,
                 launchable = item.launchable && openFromCenter,
                 action = if (!openFromCenter && item.action == StoreAction.OPEN) StoreAction.NONE else item.action,
                 validation = validation,
                 description = copy?.description?.trim() ?: item.description,
-                version = actualVersion ?: copy?.version,
+                communityClient = copy?.communityClient ?: false,
+                notice = copy?.notice?.trim().orEmpty(),
+                version = packageVersion,
+                softwareVersion = packageVersion?.let { copy?.softwareVersions?.get(it) },
                 usageInstructions = copy?.usageInstructions?.trim().orEmpty())
         }
         return StoreCatalogSnapshot(
@@ -167,6 +174,7 @@ object StoreMerger {
         curated: AppEntry?,
         locale: String,
         generation: CatalogGeneration,
+        bundledStoreDesktopIds: Set<String>,
     ): StoreItemSnapshot {
         val validation = curated?.validation ?: launcher.validation
         val backend = curated?.backend ?: launcher.backend
@@ -213,6 +221,7 @@ object StoreMerger {
             localizedNames = names,
             keywords = keywords,
             source = source,
+            bundledStoreEntry = source == StoreSource.BUILTIN && launcher.desktopId in bundledStoreDesktopIds,
         )
     }
 

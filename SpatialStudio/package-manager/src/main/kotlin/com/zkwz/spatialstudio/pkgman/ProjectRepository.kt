@@ -11,6 +11,8 @@ import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.nio.charset.CodingErrorAction
 
+class ProjectRepositoryConnectionException : java.io.IOException()
+
 /** Signed distribution metadata; launch commands deliberately do not belong to this contract. */
 data class ProjectApplication(
     val appId: String, val desktopId: String, val name: String,
@@ -73,10 +75,11 @@ class ProjectRepository(
             check(tmp.renameTo(stateFile))
             if (verifiedSha != hash) { preparedManifest = null; preparedManifestCatalogSha = null }
             verified = parsed; verifiedSha = hash; error = null; true
-        } catch (_: Exception) {
+        } catch (failure: Exception) {
             applications = emptyList(); verified = null; verifiedSha = null
             preparedManifest = null; preparedManifestCatalogSha = null
-            error = "项目应用中心不可用或签名/版本不匹配；已安装应用仍可使用"
+            error = if (failure is ProjectRepositoryConnectionException) "服务连接失败，请检查网络连接后重试"
+                else "应用中心下载信息校验失败"
             false
         }
     }
@@ -141,6 +144,18 @@ class ProjectRepository(
                 ?: applications.first()
         } else applications.single { it.appId == appId && it.version == version }
         val row = bundleRow(catalog, application.packageName)
+        val response = signedInstallRow(application, row)
+        val deadline = System.nanoTime() + 20L * 60 * 1_000_000_000
+        val archive = checkedFile(bundleCache(root), row.getString("filename"))
+        progress("Downloading", 0, integer(row, "size"))
+        download(response, archive, deadline, cancelled) { done, total -> progress("Downloading", done, total) }
+        progress("Unpacking", 0, 0)
+        preparedManifest = extractBundle(root, archive, catalog, application, cancelled, deadline)
+        preparedManifestCatalogSha = verifiedSha
+        return true
+    }
+
+    private fun signedInstallRow(application: ProjectApplication, row: JSONObject): JSONObject {
         val encodedId = URLEncoder.encode(application.appId, "UTF-8")
         val encodedVersion = URLEncoder.encode(application.version, "UTF-8")
         val path = "/v1/releases/$releaseId/applications/$encodedId/$encodedVersion/install"
@@ -150,14 +165,7 @@ class ProjectRepository(
             response.getString("catalogSha256") == verifiedSha && response.getString("appId") == application.appId)
         require(listOf("packageName", "version", "filename", "url", "sha256").all { response.getString(it) == row.getString(it) } &&
             integer(response, "size") == integer(row, "size"))
-        val deadline = System.nanoTime() + 20L * 60 * 1_000_000_000
-        val archive = checkedFile(bundleCache(root), row.getString("filename"))
-        progress("Downloading", 0, integer(row, "size"))
-        download(row, archive, deadline, cancelled) { done, total -> progress("Downloading", done, total) }
-        progress("Unpacking", 0, 0)
-        preparedManifest = extractBundle(root, archive, catalog, application, cancelled, deadline)
-        preparedManifestCatalogSha = verifiedSha
-        return true
+        return response
     }
 
     private fun extractBundle(root: File, archive: File, catalog: JSONObject, application: ProjectApplication,
@@ -180,7 +188,7 @@ class ProjectRepository(
         return manifest
     }
 
-    /** Before commit, validate local plan members; there is no per-package network fallback. */
+    /** Before commit, prepare every package selected by a full upgrade using signed application bundles. */
     @Synchronized fun validatePreparedPlan(root: File, plan: PkgPlan, cancelled: () -> Boolean = { false }) {
         val catalog = checkNotNull(verified)
         check(preparedManifestCatalogSha != null && preparedManifestCatalogSha == verifiedSha)
@@ -204,15 +212,18 @@ class ProjectRepository(
         val dir = repositoryDir(root)
         for (item in (plan.adds + plan.upgrades).distinctBy { it.name }) {
             if (item.name !in packages) {
-                // A full sysupgrade can include another installed app. Only reuse its
-                // locally cached bundle bound to this signed catalog; no network fallback.
+                // A full sysupgrade can include another installed app. Fetch its signed
+                // bundle before committing so the package service never needs network access.
                 val application = checkNotNull(applications.firstOrNull {
                     it.packageName == item.name && it.version == item.version
                 }) { "plan package missing from application bundles" }
                 val row = bundleRow(catalog, application.packageName)
                 val archive = checkedFile(bundleCache(root), row.getString("filename"))
                 check(!cancelled() && System.nanoTime() < deadline)
-                require(archive.isFile && archive.length() == integer(row, "size") && sha(archive) == row.getString("sha256"))
+                if (!archive.isFile || archive.length() != integer(row, "size") || sha(archive) != row.getString("sha256")) {
+                    val response = signedInstallRow(application, row)
+                    download(response, archive, deadline, cancelled)
+                }
                 merge(extractBundle(root, archive, catalog, application, cancelled, deadline))
             }
             val row = checkNotNull(packages[item.name]) { "plan package missing from application bundle" }
@@ -320,7 +331,10 @@ class ProjectRepository(
         for (attempt in 0..5) {
             val connection = connection(uri)
             if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
-            val code = try { connection.responseCode } catch (e: Exception) { connection.disconnect(); throw e }
+            val code = try { connection.responseCode } catch (_: java.io.IOException) {
+                connection.disconnect(); throw ProjectRepositoryConnectionException()
+            }
+            if (code == 404 || code >= 500) { connection.disconnect(); throw ProjectRepositoryConnectionException() }
             if (code !in setOf(301,302,303,307,308)) return connection
             val location = connection.getHeaderField("Location")
             connection.disconnect()
@@ -350,7 +364,7 @@ class ProjectRepository(
                     val buffer = ByteArray(256*1024)
                     while (true) {
                         check(System.nanoTime() < deadline && !cancelled())
-                        val n = input.read(buffer); if (n < 0) break
+                        val n = try { input.read(buffer) } catch (_: java.io.IOException) { throw ProjectRepositoryConnectionException() }; if (n < 0) break
                         count += n; require(count <= size); output.write(buffer, 0, n); progress(count, size)
                     }
                     output.fd.sync()
@@ -368,7 +382,7 @@ class ProjectRepository(
     private fun fetch(path: String, limit: Int): ByteArray {
         val connection=open(path)
         try {
-            require(connection.responseCode == 200)
+            if (connection.responseCode != 200) throw ProjectRepositoryConnectionException()
             return connection.inputStream.use { input ->
                 val result=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192)
                 while (true) {
@@ -377,6 +391,8 @@ class ProjectRepository(
                 }
                 result.toByteArray()
             }
+        } catch (_: java.io.IOException) {
+            throw ProjectRepositoryConnectionException()
         } finally { connection.disconnect() }
     }
     private fun integer(value: JSONObject, key: String): Long {

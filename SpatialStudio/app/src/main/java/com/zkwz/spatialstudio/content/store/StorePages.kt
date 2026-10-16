@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.content.store
 import com.zkwz.spatialstudio.content.statusText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.layout.Arrangement
@@ -34,8 +35,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.width
 import com.zkwz.spatialstudio.content.ManagementButton
+import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
 import com.zkwz.spatialstudio.content.ManagementChoice
 import com.zkwz.spatialstudio.content.ManagementBackButton
@@ -74,8 +77,9 @@ fun AppCenter(
             committed = query
         }
     }
+    val categoryScroll = rememberScrollState()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.width(170.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.width(210.dp).managementScrollbar(categoryScroll).verticalScroll(categoryScroll).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StoreSearchField(query, onQueryChange, stringResource(R.string.management_search_apps))
             Spacer(Modifier.height(8.dp))
             for (item in visibleStoreCategories) {
@@ -151,11 +155,12 @@ fun StoreDetailPage(
     }
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
     val protectedPkg = item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
+    val detailScroll = rememberScrollState()
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         Column(Modifier.width(64.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
             ManagementBackButton(onBack)
         }
-        Column(Modifier.weight(1f).fillMaxSize().verticalScroll(rememberScrollState()),
+        Column(Modifier.weight(1f).fillMaxSize().managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -186,11 +191,19 @@ fun StoreDetailPage(
                 ) { Text(if (starting) stringResource(R.string.management_starting) else actionLabel(item)) }
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(ManagementOutline))
-            if (item.description.isNotBlank()) DetailSection(stringResource(R.string.management_intro), item.description.replace(Regex("<[^>]+>"), " ").trim())
+            if (item.description.isNotBlank() || item.communityClient || item.notice.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (item.description.isNotBlank()) DetailSection(stringResource(R.string.management_intro),
+                        item.description.replace(Regex("<[^>]+>"), " ").trim())
+                    if (item.communityClient) StoreDetailNotice(stringResource(R.string.management_community_client))
+                    if (item.notice.isNotBlank()) StoreDetailNotice(item.notice)
+                }
+            }
             if (item.usageInstructions.isNotBlank()) DetailSection(stringResource(R.string.management_instructions), item.usageInstructions)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.management_details), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ManagementInk)
-                DetailInfo(stringResource(R.string.management_version), item.version?.takeIf(String::isNotBlank) ?: "—")
+                DetailInfo(stringResource(R.string.management_version),
+                    (item.softwareVersion ?: item.version)?.takeIf(String::isNotBlank) ?: "—")
                 DetailInfo(stringResource(R.string.management_source), item.packageNames.joinToString().ifEmpty { stringResource(R.string.management_local_entry) })
                 item.license?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_license), it) }
                 item.homepage?.takeIf(String::isNotBlank)?.let { DetailInfo(stringResource(R.string.management_website), it) }
@@ -234,6 +247,11 @@ fun StoreDetailPage(
 }
 
 @Composable
+private fun StoreDetailNotice(text: String) {
+    Text(text, fontSize = 14.sp, color = Color(0xFF925D60))
+}
+
+@Composable
 private fun DetailSection(title: String, body: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ManagementInk)
@@ -261,7 +279,8 @@ fun RunningPage(
         Text(stringResource(R.string.management_no_windows), fontSize = 16.sp, color = StoreCaption)
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
+    val listState = rememberLazyListState()
+    LazyColumn(Modifier.fillMaxSize().managementScrollbar(listState).padding(end = 12.dp), state = listState) {
         items(active, key = { it.windowId.raw }) { item ->
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),

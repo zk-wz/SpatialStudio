@@ -32,6 +32,19 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "media_ui_windows", "media_ui_capture", "media_ui_tap", "media_ui_hover", "media_ui_select", "media_ui_drag" -> {
+                PlayerWindowDebug.run(method, extras, result) { body ->
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId))
+                }
+            }
+            "management_capture", "management_tap", "management_swipe" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                ManagementWindowDebug.run(app, method, extras, result) { body ->
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId))
+                }
+            }
             "application_data_gate" -> {
                 val app = requireContext().applicationContext as SpatialApplication
                 app.graph.appScope.launch(Dispatchers.IO) {
@@ -287,7 +300,8 @@ class DeviceDebugProvider : ContentProvider() {
                             val row = JSONObject().put("appId",item.appId).put("desktopId",item.desktopId)
                                 .put("name",item.name).put("iconRefCount",item.iconRefs.size)
                                 .put("summary", item.summary).put("description", item.description).put("version", item.version ?: JSONObject.NULL)
-                                .put("usageInstructions", item.usageInstructions)
+                                .put("softwareVersion", item.softwareVersion ?: JSONObject.NULL)
+                                .put("usageInstructions", item.usageInstructions).put("notice", item.notice)
                                 .put("dataActionsSupported", controller.dataPolicy(item) != null)
                             if (method == "app_center_icon_audit") {
                                 val resources = requireContext().resources
@@ -319,6 +333,7 @@ class DeviceDebugProvider : ContentProvider() {
                         body.put("discoverItems", JSONArray(catalog.discover.map { item ->
                             JSONObject().put("appId", item.appId).put("desktopId", item.desktopId)
                                 .put("summary", item.summary).put("description", item.description).put("version", item.version ?: JSONObject.NULL)
+                                .put("softwareVersion", item.softwareVersion ?: JSONObject.NULL)
                                 .put("usageInstructions", item.usageInstructions)
                         }))
                         body.put("result","ok").put("phase",state.phase).put("error",state.error)
@@ -396,9 +411,9 @@ class DeviceDebugProvider : ContentProvider() {
                     if (!DebugLinuxWindowCapture.recreateActivity(app.graph.windowHost, id, completed)) completed(false)
                 }
             }
-            METHOD_CAPTURE_WINDOW -> {
+            METHOD_CAPTURE_WINDOW, "capture-window-ui" -> {
                 val windowId = requireWindowId(extras?.getString(EXTRA_WINDOW_ID))
-                captureWindow(requestId, windowId, result)
+                captureWindow(requestId, windowId, result, method == "capture-window-ui")
             }
             METHOD_CLICK_WINDOW -> {
                 val windowId = requireWindowId(extras?.getString(EXTRA_WINDOW_ID))
@@ -444,7 +459,8 @@ class DeviceDebugProvider : ContentProvider() {
                                         .put("surfaceValid", window.surfaceValid)
                                         .put("displayLabel", window.displayLabel)
                                         .put("nameSource", window.nameSource)
-                                        .put("peerPid", window.peerPid),
+                                        .put("peerPid", window.peerPid)
+                                        .put("contentReady", window.contentReady),
                                 )
                             }
                         },
@@ -453,7 +469,7 @@ class DeviceDebugProvider : ContentProvider() {
         }
     }
 
-    private fun captureWindow(requestId: String, windowId: String, result: File) {
+    private fun captureWindow(requestId: String, windowId: String, result: File, captureUi: Boolean = false) {
         Handler(Looper.getMainLooper()).post {
             val app = requireContext().applicationContext as SpatialApplication
             val target = DebugLinuxWindowCapture.targets(app.graph.windowHost)
@@ -473,7 +489,7 @@ class DeviceDebugProvider : ContentProvider() {
                 app.graph.windowHost,
                 WindowId(windowId),
                 requestId,
-            ) { output ->
+                onComplete = { output ->
                 if (output == null) {
                     writeErrorAsync(
                         result,
@@ -494,10 +510,12 @@ class DeviceDebugProvider : ContentProvider() {
                             .put("windowId", windowId)
                             .put("width", target.width)
                             .put("height", target.height)
+                            .put("captureSource", if (captureUi) "android-window-ui" else "linux-surface")
                             .put("relativePath", relativePath(output)),
                     )
                 }
-            }
+                }, captureUi = captureUi,
+            )
             if (!started) {
                 writeErrorAsync(
                     result,

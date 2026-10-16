@@ -14,6 +14,7 @@ enum class ManagementTab(val labelResource: Int) {
     APPS(com.zkwz.spatialstudio.R.string.management_apps),
     WINDOWS(com.zkwz.spatialstudio.R.string.management_windows),
     UPDATES(com.zkwz.spatialstudio.R.string.management_updates),
+    ADVANCED(com.zkwz.spatialstudio.R.string.management_advanced),
     SETTINGS(com.zkwz.spatialstudio.R.string.management_settings)
 }
 

@@ -6,6 +6,8 @@ import com.zkwz.spatialstudio.R
 
 /** Localize existing fixed controller messages at presentation time, preserving external details. */
 private val statusResources = mapOf(
+    "服务连接失败，请检查网络连接后重试" to R.string.status_store_connection_failed,
+    "应用中心下载信息校验失败" to R.string.status_store_metadata_failed,
     "正在重置应用…" to R.string.status_resetting_application,
     "应用已重置，下次打开使用初始配置" to R.string.status_application_reset,
     "无法重置：请关闭应用及后台进程；检查数据路径与权限，部分数据可能已清除" to R.string.status_reset_failed_detail,

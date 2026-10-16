@@ -7,6 +7,20 @@ class StoreLibraryTest {
     private val terminal = StoreMerger.merge(emptyList(), emptySet(), listOf(CatalogStore.builtinTerminal()), emptyList(),
         "zh_CN", CatalogGeneration.EMPTY).installed.single()
 
+    @Test fun registeredBundledPlayerAppearsInAllOfflineWithoutTerminalOrLocalApps() {
+        val player = CatalogStore.builtinPlayer()
+        val local = player.copy(source = AppSource.DISCOVERED, desktopId = "local-player.desktop", packageName = "local-player")
+        val snapshot = StoreMerger.merge(emptyList(), emptySet(), listOf(player, CatalogStore.builtinTerminal(), local),
+            emptyList(), "zh_CN", CatalogGeneration.EMPTY, catalogAvailable = false,
+            bundledStoreDesktopIds = setOf(player.desktopId))
+        val all = StoreLibrary.filter(snapshot, "", StoreCategory.ALL)
+        assertEquals(listOf(player.desktopId), all.map { it.desktopId })
+        assertEquals(StoreSource.BUILTIN, all.single().source)
+        assertEquals(StoreAction.OPEN, all.single().action)
+        assertEquals(listOf(player.desktopId), StoreLibrary.filter(snapshot, "", StoreCategory.MEDIA).map { it.desktopId })
+        assertEquals(listOf(local.desktopId), StoreLibrary.filter(snapshot, "", StoreCategory.OTHER).map { it.desktopId })
+    }
+
     @Test fun downloadableAllAndOtherApplicationsStaySeparateEvenOffline() {
         val remote = terminal.copy(id = "as:writer", desktopId = "writer.desktop", name = "Writer", installed = false,
             action = StoreAction.INSTALL, launchable = false, installable = true, source = StoreSource.DOWNLOAD,

@@ -54,7 +54,7 @@ def main():
     options, _ = p.parse_known_args()
     sys.path.insert(0, str(REPO_ROOT / 'AppCenterServer/apps/tools'))
     from recipes import client_documents, inside
-    registry = client_documents(inside(options.selection))[0]
+    registry, curated = client_documents(inside(options.selection))
     profiles = registry['apps']
     hidden_ids = {entry['desktopId'].removesuffix('.desktop') for entry in registry['entryPolicy']['entries']}
     choices = {('mousepad' if profile['appId'] == 'org.xfce.mousepad' else profile['appId']): profile for profile in profiles}
@@ -72,11 +72,12 @@ def main():
     print('证据目录：'+str(output.relative_to(REPO_ROOT)),flush=True)
     value=invoke(adb,'refresh',output,app_id);require(value,catalogAvailable=True,terminalInstalled=True,terminalInstallable=False)
     def audit_icons(result):
-        resources = {e['desktopId']: e['iconResource'] for e in profiles + registry['entryPolicy']['visibleEntries']}
-        downloads = {e['desktopId'] for e in profiles}
+        bundled = curated.get('builtinApps', [])
+        resources = {e['desktopId']: e['iconResource'] for e in profiles + bundled + registry['entryPolicy']['visibleEntries']}
+        official = {e['desktopId'] for e in profiles + bundled}
         all_ids = set(result['allItems'])
         other_ids = set(result['otherItems'])
-        if all_ids != downloads: raise DeviceError('全部列表与官方可下载入口不一致')
+        if all_ids != official: raise DeviceError('全部列表与官方可下载及内置应用入口不一致')
         if all_ids & other_ids: raise DeviceError('其他应用混入全部列表')
         for row in result['libraryItems']:
             if row['source'] == 'LOCAL' and (row['category'] != 'OTHER' or row['desktopId'] not in other_ids):
@@ -86,12 +87,14 @@ def main():
         actual = set(result['installedApps'])
         if hidden_ids & actual: raise DeviceError('完整列表仍含辅助/重复入口')
         for row in result['installedItems']:
+            if args.mode != 'audit' and row['desktopId'] != profile['desktopId']:
+                continue
             expected = resources.get(row['desktopId'])
             if expected and row['iconSource'] == 'generic': raise DeviceError('官方/内置卡片仍使用通用占位: '+row['desktopId'])
             if expected and (row.get('iconResource') != expected or row.get('iconDistinctPixels',0) <= 2):
                 raise DeviceError('APK 应用图标身份/实际绘制不符: '+row['desktopId'])
             if expected and expected != 'store_image' and (row['iconWidth'] < 512 or row['iconHeight'] < 512):
-                raise DeviceError('APK 应用图标源清晰度不足')
+                raise DeviceError('APK 应用图标源清晰度不足: '+row['desktopId'])
     if args.mode == 'audit':
         value=invoke(adb,'icon_audit',output,app_id); audit_icons(value)
         supplied = set(e['desktopId'] for e in profiles + registry['entryPolicy']['visibleEntries'])
@@ -124,7 +127,9 @@ def main():
             removed=transaction(adb,output,'remove',app_id)
             require(removed,appInstalled=False);preserve(removed);shared(removed,False)
             offline=invoke(adb,'refresh',output,app_id)
-            require(offline,catalogAvailable=False,appInstalled=False,terminalInstalled=True,terminalInstallable=False)
+            require(offline,catalogAvailable=True,appInstalled=False,terminalInstalled=True,terminalInstallable=False)
+            if {row["desktopId"] for row in offline["discoverItems"]} != {p["desktopId"] for p in profiles}:
+                raise DeviceError("离线时APK固定下载列表发生变化")
             preserve(offline)
         finally: server('start')
         online=invoke(adb,'refresh',output,app_id);require(online,catalogAvailable=True)

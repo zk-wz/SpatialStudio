@@ -6,7 +6,7 @@ object StoreLibrary {
         val all = items(snapshot)
         val searched = if (query.isBlank()) all else StoreQuery.filter(all, query)
         return searched.filter {
-            if (category == StoreCategory.ALL) it.source == StoreSource.DOWNLOAD else it.storeCategory == category
+            if (category == StoreCategory.ALL) it.includedInAll else it.storeCategory == category
         }
     }
 

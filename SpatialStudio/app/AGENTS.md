@@ -1,7 +1,7 @@
 # :app（app-shell）模块约定
 
 ## 责任
-主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、设置；
+主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、高级、设置；
 应用中心只是管理页中的一个模块；设置包含语言、文字大小、键盘、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
@@ -62,7 +62,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - 管理页由组合持有ManagementNavigator；首页为新建默认页，五个标签明确分开。
   AppCenter只呈现搜索、分类与应用卡片，详情由管理页承载；切页清详情，返回详情只回应用列表；安装状态变化按desktopId更新详情，不退出页面。
-  离线卸载时仅保留描述快照，不保留已失效的启动/卸载资格。
+  离线卸载后保留APK固定条目、文案与安装动作，不保留已失效的启动/卸载资格。
   Saver v3仅保存标签与详情desktopId，不存目录/事务，不使用全局单例。
 
 - StoreController.open 返回每次独立的 Deferred<StoreLaunchResult>，准备失败与命令结果
@@ -126,7 +126,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - Debug直链测试的CA/XML资源由公开本地证书生成，只信任配置的精确HTTPS下载域；Release不合并该资源或testing配置。安装包从签名artifact HTTPS链接直接下载，目录服务不代理。
 - Debug app_center_* 可显式选择 APK candidate-apps.json 中的应用入口，仍调用实际 StoreController；分类/许可证来自本地策略，summary、description、version和usageInstructions与实际目录快照一起输出供设备核对。
 - 管理页统一消费ManagementStyle的半透明中性卡片、浅色操作按钮和一致字体；
-  顶部为透明文字标签，全部黑色加粗、选中细下划线；侧栏仍为透明行及浅色选中背景。
+  顶部为透明文字标签，全部黑色加粗、选中细下划线；侧栏仍为透明行及浅色选中背景。所有管理页的可滚动内容、侧栏、网格/运行列表和顶部横向导航统一使用ManagementScrollbar：4dp圆角滑块，随位置变化，停止后淡出，不溢出时隐藏，不捕获输入。
   应用列表顶部不展示目录服务状态文案；安装资格继续由目录快照决定。
   侧栏选中项用浅底深色，无箭头前缀。详情左侧独立圆形返回栏，右侧顶行图标与等高的
   名称/summary/分类标签、右端主操作；正文顺序为简介、非空说明、含版本的详细信息、卸载。
@@ -153,6 +153,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   Debug show-window只调用同一产品入口，返回原窗口/tag/generation/peer是否保留及Android窗口焦点；不证明头显空间位置。
 
 - 管理页显示语言通过Android资源与设置快照选择：所有zh地区/脚本默认中文，其余默认英文；显式选择持久保留，可恢复跟随系统。只在管理页提供本地化Context，不改变Application/系统Locale及Linux进程语言。固定状态消息在显示时解析资源，外部错误详情与用户窗口标题原样保留。
+- 高级页仅提供架构、编号能力/限制、Guest root操作与联系说明，中英文资源统一维护；邮箱和仓库地址未确定时显示占位文字，不生成虚假链接。页面可滚动，不启动会话、不执行命令或改变用户身份。
 
 - 设置“键盘”保存linux.softKeyboardOnClick，默认为false；关闭只抑制Linux窗口点击后的软键盘显示请求并设窗口隐藏策略，仍保留系统IME输入连接与光标锚点。Application经SpatialWindowHostProvider发布已加载偏好，现有窗口即时消费，新建/重建窗口先等加载；不修改系统输入法或全局键盘设置。Debug keyboard_settings输出偏好和窗口模式/编辑焦点，不输出输入正文或候选内容。
 
@@ -161,3 +162,5 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - app组合根延迟持有HostCodecBroker，GuestAppLauncher注入实际codec环境；STOPPING/STOPPED/FAILED时关闭所有codec连接，隔离图像进程不初始化服务。协议、硬件codec、YUV plane和线程预算归codec-bridge，app不以日志回执冒充解码或视频出图。
 
 - 数据管理仅消费catalog固定能力：详情页“卸载并清除应用数据”和“重置应用”必须经新鲜、单次确认，提示配置、缓存、个人资料会删除及套件影响；普通卸载继续直接执行并保留数据。确认后再次核对身份和停止状态，重置保留包、不自动打开；清除仅在明确卸载成功后执行一次，列表重试不重复删除，数据清理失败单独报告，不伪装全部成功。Debug数据Gate只使用自有缓存夹具和自有应用数据，不清用户资料。
+
+应用中心浏览与刷新只读取APK固定官方列表及本地安装入口，不预先探测目录服务。点击安装后才准备签名下载来源，网络或服务不可达显示“服务连接失败”，签名/版本不匹配显示下载信息校验失败；两者均不移除卡片，也不能进入包提交。

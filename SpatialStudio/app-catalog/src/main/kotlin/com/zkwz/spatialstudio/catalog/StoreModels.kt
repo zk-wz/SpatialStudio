@@ -171,6 +171,10 @@ data class StorePresentation(
     val summary: String,
     val usageInstructions: String,
     val description: String = "",
+    val name: String = "",
+    val communityClient: Boolean = false,
+    val softwareVersions: Map<String, String> = emptyMap(),
+    val notice: String = "",
 )
 
 data class StoreItemSnapshot(
@@ -201,7 +205,14 @@ data class StoreItemSnapshot(
     val usageInstructions: String = "",
     val openFromCenter: Boolean = true,
     val source: StoreSource = StoreSource.LOCAL,
-)
+    val communityClient: Boolean = false,
+    val softwareVersion: String? = null,
+    val bundledStoreEntry: Boolean = false,
+    val notice: String = "",
+) {
+    val includedInAll: Boolean get() = source == StoreSource.DOWNLOAD ||
+        (source == StoreSource.BUILTIN && bundledStoreEntry)
+}
 
 data class StoreCatalogSnapshot(
     val generation: CatalogGeneration,
