@@ -1,6 +1,6 @@
 # Phase 6：可用 Linux 应用功能底座
 
-> 更新：2026-10-12；TODO 格式版本：1
+> 更新：2026-10-15；TODO 格式版本：1
 > 阶段状态：进行中
 
 ## 目标与边界
@@ -16,8 +16,8 @@
   - 优先级：P0
   - 依赖：P5-004
   - 验收：APK 自带 foot/字体，基础 rootfs+overlay READY，开终端无需联网安装。
-  - 进展：2026-10-05｜离线rootfs/overlay READY，foot/字体可用；1280×800初始尺寸写入APK受管配置，支持已装rootfs会话启动更新且保留用户覆盖；主机37项及Debug基础smoke通过，产品终端Surface实测1270×778（字符网格取整），头显舒适度/Release开放，终端无需网络。
-  - 证据：[Phase 6 真机验证](../../research/device-validation-phase6.md)
+  - 进展：2026-10-16｜初始共享字体新增中日韩与扩展符号两款，50项Debug检查及已有环境自动补齐、摘要和联合字形覆盖通过；Emoji保留，微信原昵称待登录复验，全字符及头显体验未覆盖。
+  - 证据：[初始字体扩展](../../research/device-validation-phase6.md#扩展初始中文与符号字体供给)；[Emoji自动供给](../../research/device-validation-phase6.md#共享emoji字体自动供给与复验)
 
 - [x] `P6-002` 统一结构化 launcher 和共享环境
   - 状态：已完成
@@ -63,9 +63,9 @@
   - 状态：进行中
   - 优先级：P0
   - 依赖：P6-002
-  - 验收：自然尺寸/固定对话框/resize/输入逆变换/中央透明 frame 与小圆角覆盖全部消费者和 Surface 重建。
-  - 进展：2026-10-07｜共享合成器全屏声明与默认普通configure回执冲突已修复；Chromium哔哩哔哩真实DOM进入/退出两轮、全屏缩放1400×900、Activity/Surface重建及约36秒持续播放通过，保留当前空间平面尺寸。既有媒体自然比例/parent证据保持；2026-10-08共享状态机已修复映射后父关系呈现迁移，63项模型/64项窗口JVM及Debug单轮设父/换父/清父、resize/recreate像素和GIMP实际新建/取消通过；精确几何/imv、头显与Release开放。
-  - 证据：[真机验证索引](../../research/device-validation.md)
+  - 验收：自然尺寸/固定对话框/resize/输入逆变换/中央透明 frame 与小圆角覆盖全部消费者和 Surface 重建；真实窗口首个空提交后显示无文字旋转占位，真实首帧后同窗切换，覆盖失败关闭、父子关系与重建。
+  - 进展：2026-10-15｜旋转占位/首帧、resize排序、双窗与parent迁移等范围保持；Debug1.0.37已将共享Linux圆角改为GPU连续覆盖率，实际四角11档alpha、方向/原色、重复呈现及正常终端resize/recreate通过，未清数据。最小平面几何裁剪、头显与Release开放。
+  - 证据：[圆角抗锯齿](../../research/device-validation-phase6.md#linux内容圆角抗锯齿)、[旋转占位验证](../../research/device-validation-phase6.md#linux窗口旋转占位与首帧切换)
 
 - [ ] `P6-008` 通用 GPU 等待与呈现改善
   - 状态：进行中
@@ -96,7 +96,7 @@
   - 优先级：P0
   - 依赖：P6-002
   - 验收：对用户授权范围内的最新 APK 跑完整 Debug G0/G3/G5 与离线终端回归，记录实际版本及失败。
-  - 进展：2026-10-07｜Chromium网页视频全屏缺失Fullscreen回执已通用修复，最终blit补透明clear消除圆角7像素alpha积累；100项Rust主机与370项JVM结果、模块边界及最终Debug完整64/64回归通过，184.5秒，含两轮全屏客户端ack/像素、Turnip/Zink L1、popup及关闭循环，无清数据。真实网页两轮进退、1400×900全屏缩放/Activity重建和约36秒持续播放通过；用户指出重复探针影响头显使用，本轮已停止新增窗口和补测。文件剪贴板实体复验、头显/Release仍开放。
+  - 进展：2026-10-16｜共享宿主保留临时子窗边界，Debug清单1.0.42保留数据安装，72项窗口单测及完整62/62真机回归通过，182.7秒、开闭一轮；用户确认恢复弹窗点击正常。覆盖Turnip/Zink L1、全屏、几何、parent、popup及关闭，头显其它范围、文件剪贴板实体复验与Release仍开放。
   - 证据：[Phase 6 真机验证](../../research/device-validation-phase6.md)
 
 - [ ] `P6-012` 空间窗口应用名称识别
@@ -163,6 +163,14 @@
   - 进展：2026-10-11｜标准FFmpeg硬解/FD恢复与GPU证据保持；原版Chromium的DRM/EGL前置受限；r9专用源码后端已完成真实硬解，通用设备、跨进程FD及其它消费栈仍开放。
   - 证据：[标准硬解规划](../../research/linux-standard-video-decode-plan.md)；[标准消费者与GPU证据](../../research/device-validation-phase6.md#普通libc调用与ffmpeg标准后端硬解)；[初始stateful与SharedImage](../../research/device-validation-phase6.md#初始stateful硬解与sharedimage边界)；[同FD恢复](../../research/device-validation-phase6.md#同fd播放恢复与标准控制查询)；[FD替换](../../research/device-validation-phase6.md#媒体fd替换与活动会话保留)；[原版Chromium实测](../../research/device-validation-phase6.md#原版chromium硬解实测与链接边界)
 
+- [ ] `P6-020` 内置播放器Spatial UI与媒体设置
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-009
+  - 验收：文件选择与更多共用固定360×400dp深色浮窗，右侧外凸24dp且下沿避让底栏，缩放不改尺寸与距离；默认隐藏点文件；底栏自身仅上方圆角且整体按主窗口小圆角裁切，无源常驻、播放渐隐及点击切换，绝对进度条越界及空白起拖正确；三页设置含倍速/渲染质量/解码、默认同名字幕/同目录下拉/长名悬停/其它目录、音轨/偏移；最终Debug真实播放与重建及头显体验通过。
+  - 进展：2026-10-16｜Debug1.0.42保留数据部署，69项本轮主机检查、初始/播放/缩小状态底栏下角透明区通过；固定浮窗与控制恢复保持，头显及完整像素Gate开放。
+  - 证据：[控制与解码验证](../../research/device-validation-phase6.md#播放器spatial-ui与绝对定位进度条)；[固定深色浮窗](../../research/device-validation-phase6.md#播放器固定深色浮窗与初始控制栏)；[底栏边界裁切](../../research/device-validation-phase6.md#播放器底栏继承主窗口小圆角裁切)
+
 ## 退出条件
 
-P6-001～P6-019 的验收全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。
+P6-001～P6-020 的验收全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。

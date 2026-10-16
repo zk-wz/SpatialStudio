@@ -27,7 +27,9 @@ L1 必须等待 fence、正确 DMA_BUF_SYNC；buffer 复用后内容刷新，不
 READBACK 在绘制完成与 swap 之间进行。Turnip solid RGB(16,32,48) 中心像素和 path=L1
 通过；Zink EGL 同链通过。当前四角透明裁切不使用无圆角全帧 hash 当唯一断言。
 
-当前Mesa26.2.2/GPU rev16保留0005呈现信号量和0006附件同步修复；0007限定已识别A840使用既有GMEM/sysmem GPU blit清屏。generic clear对照32/94异常，GPU blit对照及产品默认均94/94正常，实际验证层错误0。构建缓存按源码包、补丁、脚本及编译模式摘要失效，完整重建后真实堆分配恢复。最终Debug1.0.15一次完整quick GPU/窗口回归178.5秒全部断言通过，dataReset=false，原弹窗管理员确认不再频闪。
+此前Mesa26.2.2/GPU rev16保留0005呈现信号量和0006附件同步修复；0007限定已识别A840使用既有GMEM/sysmem GPU blit清屏。generic clear对照32/94异常，GPU blit对照及产品默认均94/94正常，实际验证层错误0。构建缓存按源码包、补丁、脚本及编译模式摘要失效，完整重建后真实堆分配恢复。最终Debug1.0.15一次完整quick GPU/窗口回归178.5秒全部断言通过，dataReset=false，原弹窗管理员确认不再频闪。
+
+2026-10-16修订17新增0008，在A8xx静态初始化与分块上下文恢复时显式关闭未使用的整帧GMEM存回模式，诊断因果证据及微信对应关系见[存回模式遗漏定位](device-validation-phase6.md#a8xx-gmem存回模式默认值遗漏的因果对照)。完整Mesa制品及ELF检查通过，最终Debug完成一次完整quick公共GPU/窗口回归，62项断言全部通过、192.4秒、dataReset=false；随后独立花屏用例72帧全图正确、GL错误0。上述结论来自修订17实际设备驱动；用户随后确认原公众号花屏已解决，原场景通过来源与Agent独立取证分别记录，详见[产品修复与复验](device-validation-phase6.md#公共驱动修复与修订17复验)。
 
 ### 呈现信号量复用
 

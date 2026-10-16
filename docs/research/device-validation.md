@@ -3,7 +3,29 @@
 > 当前目标：PICO Swan B3110、Android 16/API 36、arm64-only，PICO OS 6.2.0。
 > 各分册注明实际证据固件、软件版本与范围；当前 Debug 与 Release 验收分开。
 
+2026-10-16的[LibreOffice恢复弹窗诊断](device-validation-phase6.md#libreoffice恢复弹窗裁切与输入诊断)：实际恢复界面被迟到交互回调恢复旧边界而裁切，精确点击可更新复选框。共享宿主已修复临时尺寸状态，72项窗口单测及Debug构建通过；保留数据安装后扩展尺寸保持，用户确认恢复弹窗点击正常，完整Debug回归62/62通过，原故障已解决；完整办公审核开放。
+
+2026-10-16的[播放器底栏边界裁切](device-validation-phase6.md#播放器底栏继承主窗口小圆角裁切)：Debug1.0.42保留数据部署，底栏自身只定义上方圆角，整体继承主窗口内容边界与小圆角。69项本轮检查、初始/播放/缩小下角透明区及实际视频帧通过；[固定深色浮窗](device-validation-phase6.md#播放器固定深色浮窗与初始控制栏)与前序控制保持，头显、悬停及完整像素Gate开放。
+
+2026-10-16的[应用中心静态清单与按需下载](device-validation-phase6.md#应用中心静态清单与按需下载)：Debug1.0.39将21个官方应用及内置播放器固定编入APK，未知本地入口动态扫描；浏览零服务器请求，离线冷启动与卸载后仍保留条目，点击安装后明确反馈连接失败，恢复后Postman签名重装成功。289项主机检查及模块边界通过，用户数据保留；应用审核、头显及Release范围保持。此前[供给连接恢复](device-validation-phase6.md#postman卸载后的目录与下载连接恢复)仅说明旧版环境故障。
+
+2026-10-15的[Discord表情诊断](device-validation-phase6.md#discord部分表情显示为空框)与[共享Emoji自动供给](device-validation-phase6.md#共享emoji字体自动供给与复验)：缺字来自Linux字体覆盖缺口；固定Noto Color Emoji2.051随APK供给，新环境初始化和已有环境会话启动自动补齐。132项主机检查、Debug保留数据升级及Vesktop1.6.7-2正常入口实际像素通过，原空框恢复彩色表情；未改图形链路及标准字体规则，头显最终合成未验。
+
+2026-10-15的[高级说明页与管理窗口统一滚动条](device-validation-phase6.md#高级说明页与管理窗口统一滚动条)：新增PRoot架构、编号能力/限制、Guest root和联系占位说明；所有管理页面的可滚动区域及顶部横向导航共用位置滑块。Debug1.0.38保留数据部署，99项app JVM、基础smoke与中文页面/网格/分类侧栏的实际滚动淡出通过；最终APK与同轮前版的画面范围分开记录，英文运行、列表/横向溢出及头显体验未验。
+
+2026-10-15的[Linux内容圆角抗锯齿](device-validation-phase6.md#linux内容圆角抗锯齿)：Debug清单1.0.37以最终GPU blit连续覆盖率替换整像素裁切，保留12dp透明frame与8dp半径。实际四角11档alpha、四象限颜色、重复呈现及正常终端resize/recreate通过；未清数据，头显最终观感与Release未验。
+
+2026-10-15的[Linux窗口旋转占位](device-validation-phase6.md#linux窗口旋转占位与首帧切换)：Debug已实现首个空提交后的无文字动画及真实首帧同窗切换，当前共享诊断Debug的自然尺寸、提前退出、重建、父关系迁移及Chromium入口通过；自主resize请求排序已修正。方向与全屏保留前版证据，小几何裁剪仍待核对。占位不缩短应用初始化，不代表完整窗口Gate或头显验收。
+
+2026-10-14的[Chromium普通简介与红字提示](device-validation-phase6.md#chromium普通简介与独立红字提示)：Debug清单1.0.32的简介改为普通浏览器介绍，独立红字使用用户原句，并复用Slack提示组件；目录文本和两款详情的实际窗口像素通过，未清数据或启动Linux应用。
+
+2026-10-14的[搜索单行与播放器文案](device-validation-phase6.md#应用中心搜索单行与播放器文案)：Debug清单1.0.30的搜索占位文字完整一行，播放器卡片及详情改为默认播放工具的用途描述；实际管理窗口像素和目录文本通过，未清数据。
+
+2026-10-14的[应用中心全部列表、滚动条与SVG图标](device-validation-phase6.md#应用中心全部列表滚动条与播放器svg图标)：最终Debug清单1.0.29的全部含18个下载入口及内置播放器，自装程序独立归其他应用；审核后的SVG图标、列表/分类/详情滑块和列表静止淡出取得实际窗口像素证据，未清数据，头显体验待确认。
+
 当前固件下AVF的已验证能力与自定义Linux启动边界见[AVF可行性结论](device-validation-phase6.md#avf可行性结论)。
+
+2026-10-14的[LibreOffice启动修复](device-validation-phase6.md#libreoffice启动链与历史配置复核)已修复Guest绝对软链接核验及启动器proc挂载误判；26.8.0-3签名升级和Debug1.0.30/1.0.32正常三入口通过，图标、模板及代表性保存操作已取证。当前共享隔离解码可用，无需恢复旧全局bwrap绕过；完整办公审核及头显验收仍开放。
 
 2026-10-12的[VS Code视频解码现场监控](device-validation-phase6.md#vs-code-视频解码路径现场监控)确认原厂媒体库映射、当前会话无Host硬解调用及Android codec资源，运行证据指向软件解码；用户报告整体流畅但音画偶发卡顿，具体decoderName、视频独立帧率及卡顿因果未取得，不改变应用审核状态。
 
@@ -34,7 +56,7 @@ VS Code/imv使用说明清空及Debug客户端1.0.6覆盖安装见[说明清空�
 
 Firefox缺包后被env错误判为已安装、启动失败与卸载7007的通用目录修复见[缺包状态修复](device-validation-phase6.md#firefox-缺包却显示已安装)；Debug 1.0.6一次卸载/重装及一次实际打开通过，无清数据，本次头显与Release待验。
 
-Firefox哔哩哔哩“不支持HTML5”的[媒体信号修复](device-validation-phase6.md#firefox-哔哩哔哩-html5-提示诊断)与[共享内存根因](device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界)分别记录：原只读重开被拒导致父/子判据不一致，封印适配及157.0-2签名包、实际文件核验完成；等级6沙箱下的临时因果干预曾播放21.73秒/652帧，不能替代产品结果。当前Debug1.0.13及共享库8正常入口已越过图标断言并出窗，子进程调用99被拒后信号31退出，新标签内容为空，当前不可用。临时USB FIFO已清理，恢复标准开发转发。网页/媒体、SIGSYS拒绝来源、完整隔离、声音/GPU、头显和Release仍未完成。
+Firefox哔哩哔哩“不支持HTML5”的[媒体信号修复](device-validation-phase6.md#firefox-哔哩哔哩-html5-提示诊断)与[共享内存根因](device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界)分别记录：原只读重开被拒导致父/子判据不一致，封印适配及157.0-2签名包、实际文件核验完成；等级6沙箱下的临时因果干预曾播放21.73秒/652帧，不能替代产品结果。此前Debug1.0.13及共享库8正常入口已越过图标断言并出窗，子进程调用99被拒后信号31退出。当前Debug1.0.22按用户接受范围关闭Firefox内部沙箱，网页、H.264实播和正常关闭已通过，实测软解；详见[当前配置验证](device-validation-phase6.md#firefox关闭内部沙箱配置与视频解码验证)。临时USB FIFO已清理，恢复标准开发转发；真实完整隔离、声音/GPU、头显和Release仍未完成。
 
 当前Debug应用中心14入口恢复，已签固定路由并存；旧新发布各12合集接口、19项服务检查与一次imv真实HTTPS下载安装通过，本轮未换装或清数据，见[来源恢复](device-validation-phase6.md#debug应用中心固定发布路由恢复)。后续实验统一Debug，不自动交接Release。
 
@@ -62,7 +84,7 @@ GIMP3.2.6-2当前由管理员确认正常使用，Debug1.0.13共享解析的主�
 
 应用可用性确认及实际检查范围见[应用中心验收](appcenter-direct-links-validation-20261004.md)。
 Firefox配置、profile证据与清理见[Firefox](device-validation-phase6.md#firefox-供给与验收)。
-QQ 3.2.34-53644 ARM64安装及管理员可用性确认见[QQ](device-validation-phase6.md#qq-linux-安装验证)；verified、本地HTTPS供给与社交分类，GPU/安全及APK Release范围独立记录。
+QQ 3.2.34-53644修订3在Debug客户端1.0.28以获用户接受的QQ专用无沙箱入口完成签名更新和登录窗口出图，原始SUID沙箱秒退已解决，见[QQ](device-validation-phase6.md#qq-linux-安装验证)；审核仍为unverified，登录后功能、GPU/安全及APK Release范围独立记录。
 
 VS Code、Moonlight、Remmina三款签名安装、入口及代表性内容范围见[三款应用](device-validation-phase6.md#vs-codemoonlight-与-remmina-vnc-安装)；clientVersion 1.0.3，仍为unverified。
 Remmina 1:1.4.43-3-rdp1、FreeRDP 3.32.1与clientVersion 1.0.6的Debug签名安装、实际RDP/VNC加载、普通窗口像素及图形准备恢复见[Remmina连接诊断](device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)；头显误连Wi-Fi导致TCP超时，切换正确网络后头显及实际Guest的3389连接与RDP协商通过；Debug现场核验实际Windows画面与native键鼠事件，管理员确认本次头显键鼠可控制Windows；管理员对照确认PICO互联保持连接时RDP键鼠失效，完全断开后恢复；互联窗口消失不等于断联，底层机制与正式审核/性能/Release仍待验。
@@ -145,3 +167,26 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 小红书视频及整页点击卡顿为新反馈，已采到浏览器子进程主线程高CPU，具体标签归属及脚本/布局根因未确认；见[待定位范围](device-validation-phase6.md#chromium小红书视频卡顿待定位)。
 
 [Chromium最小硬解r13](device-validation-phase6.md#chromium-最小硬解修订)：只保留Host解码器和必要编译修复，Debug商城与实际QTI/全屏验证完成；附加绘制/动画诊断已清理，首次启动一次断连未定位，回退制品保留。
+
+2026-10-13的[Chromium与VS Code并发启动](device-validation-phase6.md#chromium与vs-code并发启动失效)已从现场确认Android数量清退PRoot，默认上限32；用户接受设备上限256，最终Debug双应用启动、菜单及正常关闭通过，数据保留；共享独立退出检测真机与79项单测通过，默认配置限制、完整恢复及长稳独立维护。
+
+2026-10-13的[Firefox标签崩溃诊断](device-validation-phase6.md#firefox当前标签崩溃与继承过滤冲突)：当前Debug1.0.21与157.0-2仍发生调用99、信号31；同UID三项无窗口对照确认自身允许策略下仍有继承零标记拒绝，安全分流兼容方法待评估。随后按用户接受范围完成[Firefox内部沙箱关闭与解码验证](device-validation-phase6.md#firefox关闭内部沙箱配置与视频解码验证)：Debug1.0.22网页、H.264实际画面和正常关闭通过，FFmpeg RDD的hw=false，实测为软解；封印保持、数据未清，完整审核与头显待验。
+
+用户保留Firefox窗口报告新网页无法联网；[同窗网络诊断](device-validation-phase6.md#firefox现有窗口新网页连接停滞)确认旧进程中Guest HTTPS和Firefox DNS成功，但浏览器新请求停滞。设备后续更新并重启至Debug1.0.25，新Firefox进程成功加载同一HTTPS页面；旧会话进入恢复页面，原故障原因仍待定位。
+
+2026-10-14的[Firefox157.0.1供给与软件版本展示](device-validation-phase6.md#firefox15701供给与软件版本展示)已完成官方源码适配包、签名本地供给及Debug客户端1.0.29部署，18入口的软件版本与精确包版本分别记录。141项服务器、83项目录与99项app单测及16合集核验通过；真机签名升级、实际157.0.1版本、目录展示值、正常入口百度HTTPS实图与正常关闭通过。新版媒体、详情头显目视及完整审核未验。
+
+2026-10-14的[Chromium启动耗时分段诊断](device-validation-phase6.md#chromium启动耗时分段诊断)使用Debug客户端1.0.29和153.0.8010.36-5；音频首次启动前置等常驻命令退出3秒，浏览器命令至首次图像提交约5秒，首次图像到Host首帧约0.19秒。窗口按真实图像提交事件打开，未发现首次开窗定时延迟；Linux默认处理器为Chromium，xdg-open新进程首帧约5.4秒、同窗转交约3.15秒，直接调用对照约2秒；实际网页像素及清理通过。完整冷/热统计、用户原链接和初始化内部归因未验。
+
+- [Electron四款新应用接入与来源边界](device-validation-phase6.md#electron新应用接入)：Postman、Obsidian官方ARM64与Discord/Vesktop、Slack/Slacky社区包已在Debug1.0.25安装；正式商店文案与图标接入、两款社区包共升级和正常入口出图通过，账号与完整功能由用户验收。
+
+2026-10-16的[微信部署验证](device-validation-phase6.md#微信-linux-部署验证)：[Turnip A8xx存回模式默认值遗漏](device-validation-phase6.md#a8xx-gmem存回模式默认值遗漏的因果对照)已转公共Mesa补丁与GPU修订17，最终Debug公共GPU/窗口62项和独立用例72帧通过，用户确认原公众号花屏解决，详见[产品复验](device-validation-phase6.md#公共驱动修复与修订17复验)。[初始字体扩展](device-validation-phase6.md#扩展初始中文与符号字体供给)新增中日韩与扩展符号两款，50项Debug检查及真机自动补齐、联合字形覆盖通过；保留数据覆盖安装，原昵称等待手机登录后视觉复验。主窗另一问题及审核开放，Android Release不在本轮范围。
+
+2026-10-14补充[普通Arch桌面与空间窗口启动时序对照](device-validation-phase6.md#普通arch桌面与空间窗口启动时序对照)：上游Wayland协议、KWin与Sway都在首buffer满足后映射应用内容；SpatialStudio额外串行创建PICO/Android承载与Surface，前次整段约0.18～0.19秒。仅机制对照，无同硬件原生Arch时延或净成本证据；未新增设备实验或实现改动。
+
+
+2026-10-15的[Codex官方桌面兼容核验](device-validation-phase6.md#codex官方桌面应用兼容核验)：官方ARM64包26.1007.71326修订2已签名供给并部署Debug，按用户接受配置仅关闭本应用图形沙箱，正常登录画面通过。登录未跳转已通过当前用户默认浏览器配置修复并复验；认证服务返回地区不支持，登录、命令隔离及管理员审核开放，未清用户数据。
+
+2026-10-15的[浏览器默认关联](device-validation-phase6.md#浏览器安装后的默认关联与设置页切换)：Chromium7、Firefox4及Debug1.0.35已部署；安装钩子明确桌面用户名，修复同UID误选原始账户。真实签名升级、空配置及已有选择保留通过；Firefox设置页与Chromium原生设默认动作成功，Chromium按钮目视开放，未清用户数据。
+
+- 2026-10-15：[DeepSeek Harness空帧修复](device-validation-phase6.md#空websocket帧发送修复与复验)：修订3及Debug1.0.38完成签名升级，数据保留；两份依赖修复后60秒58次心跳应答、零断开，实际状态区域通过，命令权限及审核仍开放。

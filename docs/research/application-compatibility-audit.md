@@ -14,7 +14,7 @@
 |共享PNG/SVG隔离解码|修具体生命周期及本次授权的解析缺口|签名库8、既有26项及本轮11项；原权限保护保持|
 |GTK符号图标|共享解析责任，补有界包含和CSS优先级|真实GTK六种调色、GIMP/Thunar图标及对应操作通过|
 |Thunar与Firefox旧图标断言|共享责任已修并完成正常入口复验|目录导航及浏览器界面已证；Firefox调用99失败独立待定位|
-|LibreOffice原启动器检查|具体检查语义仍可研究，图像隔离不自动扩展|/proc/version拒绝被当作未挂载；未实施跳过或新架构|
+|LibreOffice原启动器检查|公共Guest路径与应用挂载检查均已根因修复|26.8.0-3签名升级，Debug正常三入口和实际图标通过|
 |VS Code原SUID/user隔离|原能力受限；用户接受的关闭内部沙箱配置保持|旧修订6项目/终端通过；当前Debug1.0.15修订7正常CLI提示已解决，图形复验开放，见[当前范围](device-validation-phase6.md#vs-code-正常命令的额外提示)|
 |Chromium|维持用户已接受的限定关闭内部沙箱配置|其GPU/硬解限制独立记录，不推广至其它浏览器或Electron|
 |QQ、Mousepad及未复验GTK消费者|不假定与某个已知失败相同，不自动开窗补测|无当前版本完整证据时保留待定位或待验证|
@@ -28,7 +28,7 @@
 |GIMP|当前3.2.6-2使用公共Wayland/D-Bus和库8隔离后端，上游应用二进制保持|当前正常使用由管理员确认；父关系已提供，呈现迁移由共享窗口层承担|共享窗口呈现迁移已修复并通过实际新建/取消复验，详见[实际父子关系](device-validation-phase6.md#gimp-新建图像对话框的迟到父子关系)|
 |Chromium|应用中心使用原生Wayland、ANGLE/gles与显式no-sandbox；共享全屏和Mesa修复保持|内部隔离关闭；现有多进程窗口GPU所需GBM/DRM受限，浏览器未接入宿主硬解|启动契约chromium-wayland-unsandboxed-v3，包153.0.8010.36-1；Debug1.0.12基本播放通过，用户确认全屏有效；软件呈现及卡顿限制保持|
 |QQ|官方ARM64 payload保留，借Electron sibling marker复用ChromiumLaunch参数|复用了沙箱降级，缺少独立无降级对照；不能认为QQ从未改源码就没有绕过|已查93ba2a7与厂商包来源/ELF；未发现独立无降级初次失败日志，继承的保护关闭已撤回|
-|LibreOffice三入口|绕过oosplash的/proc/version读取，直接soffice.bin，GTK3/Wayland；最多处理一次退出81重启|系统信息读取与上游启动协议需查源码；不能把有限重启或后端选择直接定性为假成功；共享Glycin绕过同时影响套件|已查24b4cfc及26.8上游；恢复原始启动链；真机/proc/version stat返回EACCES，原启动器--version退出1|
+|LibreOffice三入口|旧包装直启soffice.bin、GTK3/Wayland及退出81重试；旧Glycin绕过也影响套件|当前供给检查按宿主根解释Guest绝对软链接而删除包装器；原启动器另把节点EACCES误判为未挂载|2026-10-14两层修复已部署，正常三入口及图标通过；共享隔离解码可用，无需旧全局绕过，办公范围见[启动链复核](device-validation-phase6.md#libreoffice启动链与历史配置复核)|
 |VS Code|GUI继承Electron沙箱/GL参数；修订4的包内code CLI也注入相同参数|补齐pacman管理的命令入口与沙箱降级是两种不同改动；必须核对包内CLI而非只改Host默认值|修订7保持用户接受的内部沙箱关闭及原主ELF，仅以锁定文本修正WSL信息来源和CLI参数类型；正常CLI提示已解决，当前图形复验开放|
 |Firefox|内容沙箱/sealing禁用；Utility外音频临时偏好已撤回，PRoot SIGSYS两处修复并真机通过|SIGSYS修复有机制及回归证据；共享内存只读重开与父/子能力判据不一致已定位，完整隔离仍未成立；关闭保护不是源码修复|原始启动argv已恢复；SIGSYS真实修复保留，最新157.0-2与库8已显示浏览器，子进程调用99及信号31失败，网页/GPU未通过|
 |Mousepad/Thunar|GTK Wayland/D-Bus wrapper；共享bwrap被替换|受全局Glycin隔离绕过影响，不仅GIMP；原程序未改不能证明安全未降级|共享绕过已撤回；Thunar正常目录导航及符号图标恢复已证；Mousepad未复验，两款仍unverified|
@@ -51,7 +51,7 @@ GIMP3.2.6-2保持上游二进制，通过公共Wayland与D-Bus入口启动；PNG
 |GIMP|当前3.2.6-2；库8公共后端|上游二进制、标准Wayland/D-Bus和有界隔离解析|管理员确认当前正常使用，父子关系由共享窗口层修复并通过Debug实际复验|
 |Chromium|应用中心使用原生Wayland、ANGLE/gles与显式no-sandbox；共享全屏和Mesa修复保持|内部隔离关闭；现有多进程窗口GPU所需GBM/DRM受限，浏览器未接入宿主硬解|启动契约chromium-wayland-unsandboxed-v3，包153.0.8010.36-1；Debug1.0.12基本播放通过，用户确认全屏有效；软件呈现及卡顿限制保持|
 |QQ|93ba2a7，3.2.34-53644|厂商ARM64 Deb封装、完整依赖和ELF hash核验通过；初次没有独立无降级对照日志，不能虚构曾遇到的特定崩溃；直接继承Electron无沙箱配置|保留厂商程序与包依赖，移除共享默认安全绕过，新profile待确认。当前设备没有该包，不为重复测试安装QQ或接触帐号|
-|LibreOffice Writer/Calc/Impress|24b4cfc保存26.2.5.2预检；当前26.8.0-2|oosplash对/proc/version的stat返回EACCES而退出1；直接soffice.bin能够打印版本。Glycin失败导致GTK断言/exit 134，临时bwrap shim降级。后续popup、跨窗release和断连清理修复属于共享协议/生命周期|恢复原始libreoffice/oosplash调用，不手工直启soffice.bin或重复初始化。上游81是正常重启语义，交还原启动器。Android权限不能由PRoot授予；正确上游替代可检查/proc本身的procfs类型，而非假造/proc/version或删除所有检查|
+|LibreOffice Writer/Calc/Impress|24b4cfc保存26.2.5.2预检；当前26.8.0-3|旧直启避开oosplash误判，旧Glycin绕过避开GTK断言。当前公共路径和上游检查已修复，Glycin8共享PNG/SVG隔离后端及实际图标、模板缩略图通过|保留原启动链与正常重启语义，无需用户传参。用户接受此前必需的沙箱关闭，但本次未恢复旧全局绕过；办公及审核范围见启动修复记录|
 |VS Code|f803246修订2，64dd511修订4|微软payload未改；GUI共用无沙箱配置。终端code缺失来自Deb postinst未在Arch执行，补齐包管入口正确；修订4又把关闭沙箱/忽略黑名单固化进CLI，是额外绕过。原厂脚本/proc/version警告是WSL检测grep失败，不等于CLI致命错误|当前修订7保持原主ELF、包管入口与argv，CLI文本补丁锁定前后hash；用户接受的--no-sandbox保持，正常CLI零额外输出已证，当前图形复验开放，原宿主隔离仍受限|
 
 Chromium使用原生Wayland、ANGLE/gles与显式no-sandbox入口，内部隔离关闭。[Wayland SurfaceFactory](https://raw.githubusercontent.com/chromium/chromium/153.0.8010.36/ui/ozone/platform/wayland/gpu/wayland_surface_factory.cc)规定图形后端及浏览器Vulkan约束；共享参数、Mesa无fd初始化和浏览器能力边界见[启动与GPU实现](device-validation-phase6.md#chromium-启动配置与-gpu-实现)，实际浏览器GPU以运行证据判断。
@@ -90,7 +90,7 @@ Evince、Okular、Inkscape、Krita、Audacity、Geany、Kate、File Roller及Ble
 |---|---|---|
 |真实namespace|撤回假成功后setns(-1)返回EBADF；unshare user返回EINVAL，mount/PID/network返回EPERM，内核namespace对象保持原样|当前普通Android应用UID未获得所需隔离。PRoot修正能如实反馈，不能授予内核权限；完整bubblewrap原生隔离需要具备真实namespace能力的运行域；当前内核未编译user/PID namespace，其它namespace拒绝规则尚未逐项证明|
 |GIMP/Glycin|库8及共享解析已部署，符号图标、画布和绘画通过，管理员确认正常使用|共享窗口层已修复迟到父关系的实际呈现，Debug新建/取消复验通过，I06已解决|
-|LibreOffice|/proc/version stat返回EACCES，原始--version退出1并报/proc未挂载|上游检查把不可访问metadata误等同未挂载，可研究检查/proc的procfs类型并保留真实启动器初始化；这属于检查语义纠正，不能补足Glycin所需namespace。尚未实施源码补丁，不伪造/proc/version|
+|LibreOffice|同UID宿主和Guest均拒绝/proc/version，statfs(/proc)均返回真实procfs；原始--version及--nologo对照均退出1，直接主程序版本查询成功|应用可修挂载检查语义，公共平台可修导致三入口缺失的Guest绝对软链接检查；不需要在PRoot伪造权限，也不是仅靠普通启动参数解决。两处修复已实施并经正常三入口验证，图标与模板加载通过；办公及审核范围见[分层依据](device-validation-phase6.md#libreoffice启动链与历史配置复核)|
 |memfd/sealing及Qt|普通及JITCode:/opcache_lock/lib/apk/exec/名称四项均创建真实memfd、添加封印成功且写入被EPERM拒绝；普通和Qt名称RX共享映射均成功|原先按名称强制EACCES在当前设备没有能力依据，0007撤回。单个对象能力通过不证明全部JIT、全部Qt功能或Firefox跨进程共享内存协议正确|
 |Firefox共享内存|memfd创建及封印存在；只读/proc/self/fd重开失败与父/子后端判据不一致见[独立根因记录](device-validation-phase6.md#firefox-共享内存崩溃根因与沙箱边界)|可研究统一可信父进程选择与传递后端，以及不依赖只读重开的封印方案；临时ENOSYS因果干预不是产品修复。0005信号修复保留，默认关闭content/sealing撤回；完整保护与残余SIGSYS仍开放|
 |公共滚轮/imv|撤回应用0.05补偿，修订4实际安装；Host删除16单位下限，分数守恒主机检查通过|已部署8单位/格试用Debug，v120同步保持格数；imv实际图片Surface、实体手感及微小输入量化仍待验；不能把局部守恒写成所有单位正确或实体滚轮完成。Wayland连续距离不由协议规定为固定10，Weston15的10单位参考策略见[上游实现](https://raw.githubusercontent.com/wayland-mirror/weston/15.0/libweston/libinput-device.c)|

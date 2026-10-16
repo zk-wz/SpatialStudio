@@ -1,12 +1,34 @@
 # SpatialDesktop 当前进展
 
-> 更新：2026-10-13；完整任务状态见阶段 TODO。
+2026-10-16，GitCode日期批次已发布当前19个应用合集（7新增、7版本更新、5合集更新，约11.48 GiB），默认恢复直链匹配1.0.42，旧批次保留；运行目录及HTTPS来源保持。整体Debug构建及主机审核通过，改动按目标分组整理；详见[发布核对](../../AppCenterServer/docs/gitcode-release-audit-20261016.md)及[审核记录](../research/pre-push-review-20261016.md)。
+
+2026-10-16，内置播放器Debug1.0.42保留数据部署，底栏自身不加下方圆角，但整体按主窗口共享小圆角裁切；69项本轮主机检查、初始/播放/缩小状态下角透明区及实际播放通过。固定深色浮窗与控制恢复保持，头显、完整像素Gate和应用审核开放，见[底栏边界修复](../research/device-validation-phase6.md#播放器底栏继承主窗口小圆角裁切)。
+
+2026-10-16，应用中心官方应用已改为APK静态清单，用户自装入口动态扫描；浏览不联网，点击安装才请求签名供给，连接失败明确反馈。Debug1.0.39保留数据部署，21个下载入口及内置播放器离线冷启动、Postman卸载卡片保留和恢复重装通过；289项主机检查及模块边界通过，见[静态清单与按需下载](../research/device-validation-phase6.md#应用中心静态清单与按需下载)。
+
+2026-10-15，ChatGPT官方ARM64桌面应用26.1007.71326修订3与Debug客户端1.0.36已部署，名称修正、实际签名升级及数据保留通过；修订3仅包元信息变化，原修订2登录画面证据与用户接受的图形配置保持，认证地区限制、命令隔离及审核仍开放，见[兼容核验](../research/device-validation-phase6.md#codex官方桌面应用兼容核验)。
+
+> 更新：2026-10-16；完整任务状态见阶段 TODO。
+
+浏览器安装后默认关联已随Chromium153.0.8010.36-7、Firefox157.0.1-4及Debug1.0.35部署，供给为browser-defaults-20261015-r2；缺省初始化、保留选择及正确桌面身份通过，Firefox设置页与Chromium原生改选成功，Chromium按钮目视开放，见[默认浏览器](../research/device-validation-phase6.md#浏览器安装后的默认关联与设置页切换)。
+
+DeepSeek Harness官方0.2.1-alpha.3修订3及Debug1.0.38已签名升级，供给为deepseek-harness-20261015-r3（376包/19合集/21下载入口）。两份捆绑依赖的空帧写入已修复，主页面60秒58次心跳应答且零断开，临时观察器已清理；保留关闭图形沙箱的既有参数，命令权限和管理员审核仍开放，见[真机记录](../research/device-validation-phase6.md#空websocket帧发送修复与复验)。
 
 ## 当前阶段
 
-当前构建、部署及所有设备实验统一使用Debug和本地testing供给，默认不安排或交接Android Release。服务切版撤销旧固定发布路由已修复，保留已签路由并存；Debug14入口与imv实际HTTPS下载/签名安装通过，本轮未换装APK或清数据，见[固定来源恢复](../research/device-validation-phase6.md#debug应用中心固定发布路由恢复)。
+共享Emoji字体已随APK离线供给，新rootfs初始化和已有环境会话启动自动补齐；Debug保留数据升级、132项主机检查及Discord正常入口复验通过，原空框恢复彩色表情。现有字体与标准回退规则保持，见[自动供给与复验](../research/device-validation-phase6.md#共享emoji字体自动供给与复验)。
 
-当前Debug客户端1.0.17已同签覆盖安装，保留现有数据；SpatialStudio播放器默认内置并进入应用中心影音，正常入口选片和实际画面通过。原生4K60硬/软解各3样本的GPU输出更新中位数59.99/8.00fps，约7.50倍；管理员审核、长稳及头显最终合成开放，不推导Chromium标准硬解可用，见[播放器对照](../research/device-validation-phase6.md#spatialstudio播放器4k60软硬解对照与默认内置)。
+主窗口已新增“高级”说明页，按审核文案分段介绍PRoot架构、能力/限制、Guest root与联系占位，配套中英文资源；所有页面滚动区域统一接入位置滑块及淡出样式。Debug1.0.38保留数据部署，99项app JVM、基础smoke及中文内容/网格/分类侧栏滚动像素通过；同轮APK画面范围、英文运行与头显未验项见[高级与滚动条验证](../research/device-validation-phase6.md#高级说明页与管理窗口统一滚动条)。
+
+Linux内容圆角已由整像素阶梯裁切改为GPU亚像素抗锯齿，保留12dp透明留边与8dp半径；Debug1.0.37保留数据覆盖安装，四角11档alpha、方向/颜色、重复呈现及终端resize/recreate通过。头显最终观感待确认，见[圆角验证](../research/device-validation-phase6.md#linux内容圆角抗锯齿)。
+
+无文字旋转占位已实现并包含在设备当前Debug中，真实窗口首个空提交后出现，实际内容成功交换后同窗切换；自然尺寸、提前退出、重建及当前版Chromium正常入口通过。resize排序已修正，双窗、父关系迁移与菜单回归通过；不同APK证据分开记录，最小平面几何裁剪及头显体验开放，启动耗时本身未优化，见[旋转占位](../research/device-validation-phase6.md#linux窗口旋转占位与首帧切换)。
+
+2026-10-14，当次应用中心20项全部包含19个下载入口及内置播放器，自装程序只归其他应用；Chromium普通简介下方独立红字使用用户原句，Debug清单1.0.32已覆盖安装，Chromium与Slack的实际详情画面通过，未清数据，见[简介与红字](../research/device-validation-phase6.md#chromium普通简介与独立红字提示)。搜索占位文字强制单行、播放器默认播放工具文案、审核通过的SVG图标及滚动条保持，见[搜索与文案](../research/device-validation-phase6.md#应用中心搜索单行与播放器文案)和[列表与滚动条](../research/device-validation-phase6.md#应用中心全部列表滚动条与播放器svg图标)，头显体验待确认。
+
+当前构建、部署及所有设备实验统一使用Debug和本地testing供给，默认不安排或交接Android Release。服务切版撤销旧固定发布路由已修复，保留已签路由并存；应用中心现使用deepseek-harness-20261015-r3签名供给，Debug客户端1.0.38已同签名覆盖安装且未清数据；此前1.0.25的Electron应用范围保持，见[Electron应用验证](../research/device-validation-phase6.md#electron新应用接入)。
+
+SpatialStudio播放器默认内置并进入应用中心全部与影音，现使用用户审核通过的原创SVG图标；正常入口选片和实际画面通过。原生4K60硬/软解各3样本的GPU输出更新中位数59.99/8.00fps，约7.50倍；管理员审核、长稳及头显最终合成开放，不推导Chromium标准硬解可用，见[播放器对照](../research/device-validation-phase6.md#spatialstudio播放器4k60软硬解对照与默认内置)。
 
 Phase 1～5 底座已完成；Phase 6、6.1、6.2、6.3 进行中。
 G3-A/G3-B 的 L1 路径通过基线验证，G4=L2 在目标设备链路不可用。
@@ -24,7 +46,7 @@ G3-A/G3-B 的 L1 路径通过基线验证，G4=L2 在目标设备链路不可用
 2026-10-09 VS Code终端错位已由共享Fontconfig规则恢复解决，用户实际复验确认；设备等宽匹配及离线生成检查通过，新底座资产和APK尚未重建部署，其它验证范围不变，见[字体诊断](../research/device-validation-phase6.md#vs-code-集成终端字体诊断)。
 
 应用中心使用schema v4签名目录，每应用或套件只下载一个完整依赖tar.gz，校验解包后本地安装。
-当前14个下载入口共12个合集；LibreOffice三入口共用一个套件包，foot内置。独立HTTPS文件服务仅提供合集，目录和文件origin按配置使用USB reverse或LAN。各款配方与版本清单统一生成
+当前21个下载入口共19个合集；LibreOffice三入口共用一个套件包，foot内置。独立HTTPS文件服务仅提供合集，目录和文件origin按配置使用USB reverse或LAN。各款配方与版本清单统一生成
 APK安装/启动规则及服务输入；展示文案、审核状态和全部列表顺序在客户端维护。
 应用使用说明默认留空，仅在用户明确指定该应用的说明内容时准备文案及其翻译；VS Code与imv说明及imv英文说明已删除并覆盖安装Debug客户端1.0.6。78项目录测试、实际已安装/发现字段清空及16.2秒基础smoke通过，无清数据、无Linux测试窗口；头显中英文详情及本次Release待验，见[说明清空验证](../research/device-validation-phase6.md#应用使用说明清空)。
 旧配置的管理员确认作为指定版本/启动契约证据；客户端1.0.7已撤回共享bwrap、Firefox保护关闭、LibreOffice直启和imv倍率，受影响任务重新开放，新profile不继承旧verified。foot/mpv既有范围保留；完整安全隔离、Chromium GPU及其他受影响应用的功能仍未完成。
@@ -33,7 +55,7 @@ APK安装/启动规则及服务输入；展示文案、审核状态和全部列�
 当前版本及安装/网页证据见[应用中心验证](../research/appcenter-direct-links-validation-20261004.md)。
 
 SpatialStudio管理页已包含首页、应用中心、窗口管理、下载更新、设置；应用中心只是安装管理子模块。
-“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 顶部透明黑色加粗标签以细下划线标明选中；分类默认全部，透明圆角图标条目、选中浅底深色。
 卡片/按钮协调浅色；详情返回栏及简介/说明/信息/卸载分层。卸载直接执行并保留详情，
 底部单行覆盖提示在完成后自动隐藏；真机imv离线卸载/单次点击缓存重装通过，安装无需二次确认。
@@ -78,6 +100,12 @@ P6.1-025：应用中心已增加有确认的“卸载并清除应用数据”和
 
 ## 下一步
 
+- P6.3-010-I11：Chromium启动采样发现音频前置等待常驻命令退出3秒，浏览器命令至首图约5秒；首图后宿主首帧约0.19秒，开窗由图像提交事件触发。Linux链接新进程首帧约5.4秒、已运行同窗转交约3.15秒，直接调用对照约2秒。普通Arch Wayland同样等首buffer，额外宿主承载约0.18～0.19秒整段，并非原生对照净差。服务就绪等待与重复准备优先优化，尚未修改，见[桌面对照](../research/device-validation-phase6.md#普通arch桌面与空间窗口启动时序对照)及[启动分段诊断](../research/device-validation-phase6.md#chromium启动耗时分段诊断)。
+
+- P6.3-005/006/007：LibreOffice公共路径与启动器检查已修复，26.8.0-3签名升级、Debug正常三入口、图标及代表性保存通过；保存重开、公式与幻灯播放通过，管理员与头显确认待完成，见[启动修复](../research/device-validation-phase6.md#libreoffice启动链与历史配置复核)。
+
+- P6.3-010-I10/024-I08：系统因默认32子进程上限清退PRoot；用户接受调至256，最终Debug双应用启动、交互和正常关闭通过，数据保留。共享退出检测真机及79项单测通过，见[并发启动](../research/device-validation-phase6.md#chromium与vs-code并发启动失效)。
+
 - P6.3-024-I06：用户确认VS Code视频整体流畅但音画偶发卡顿；现场原厂媒体库映射、Host硬解调用及Android codec资源核对指向软件解码，具体卡顿因果未证，见[现场监控](../research/device-validation-phase6.md#vs-code-视频解码路径现场监控)；共享GPU及按ABI媒体库适配仍为候选，见[批量适配调研](../research/electron-performance-adaptation.md)。
 
 - P6-019：标准FFmpeg真实硬解与Guest GPU证据保持，用户态V4L2仍为明确启用的局部适配；Chromium特供版通过专用源码后端完成硬解，不能据此宣布普通Linux设备、VA-API、跨进程FD或编码完善，见[标准适配边界](../research/linux-standard-video-decode-plan.md)。
@@ -90,20 +118,23 @@ P6.1-025：应用中心已增加有确认的“卸载并清除应用数据”和
 
 - P6.3-027：已完成已测入口历史/当前兼容代码复核及暂时回退；PRoot如实反馈namespace和memfd，ARM64最小对照通过，code5/imv4实际签名升级与摘要核验通过。当前宿主namespace能力不足，原始保护失败保留；详见[复核清单](../research/application-compatibility-audit.md)。
 
-- P6.1-024：完整升级计划已能复核同签名目录中的其它已缓存应用合集，原PackageService事务通过；缺缓存仍拒绝，未缓存跨应用合集的准备/取消策略待设计。
+- P6.1-024：当前代码已支持完整升级计划缺失的跨应用签名合集下载及缓存修复，主机检查通过；既有Debug事务证据仅覆盖缓存复核，未缓存分支及取消仍待针对性验证。
 
-- P6.3-011：157.0-2封印适配及签名文件已核验；最终Debug越过公共图标断言并显示浏览器，页面为空且子进程调用99、信号31持续失败，拒绝来源待定位。未放宽保护；网页、媒体及完整隔离仍开放，见[当前部署](../research/device-validation-phase6.md#交付制品与部署状态)。
+- P6.3-011-I09已解决：Firefox157.0.1-2及Debug客户端1.0.29已安装，应用中心返回软件版本157.0.1；正常入口百度HTTPS实图、点击及正常关闭通过，未清浏览资料。新版媒体与完整审核未验，旧157.0-2的H.264软解证据不代替新版实播，见[版本与供给](../research/device-validation-phase6.md#firefox15701供给与软件版本展示)。
+- P6.3-011-I08：用户原Firefox窗口新HTTPS请求停滞；同UID Guest curl返回200且Firefox DNS成功，具体失败原因未定位。设备后续更新并重启至Debug1.0.25，新Firefox进程同页加载成功；旧会话进入恢复页面，见[网络诊断](../research/device-validation-phase6.md#firefox现有窗口新网页连接停滞)。
 
 - P6-007/011：Chromium哔哩哔哩视频全屏回执缺失已修复，透明blit补clear消除圆角alpha积累；Debug 1.0.6完整64/64矩阵、实际网页进退/全屏缩放/重建及约36秒播放通过，无清数据。对应共享修复保留，用户确认当前全屏有效；其余头显及Release待验，见[网页全屏](../research/device-validation-phase6.md#chromium-网页视频全屏立即退出)。
 
 - P6.3-010-I05：已解决；r9源码补丁、编译与导入方法已进入商城配方，153.0.8010.36-2正常入口实际QTI硬解通过；4K60同版送合成软/硬52.63/52.41次每秒，Guest CPU约降低50.6%，独立显示FPS优势未证明，见[最新对照](../research/device-validation-phase6.md#最新r9与host播放器4k60软硬解复测)。
 
-- 开发供给恢复已完成：Git跟踪12个GitCode合集直链/大小/hash及匹配1.0.5清单，脚本依次下载并生成本机签名目录/TLS，运行目录只含本地HTTPS链接；97项主机检查、真实下载及本地双服务验证通过，未改变真机或Release来源。流程见根目录[应用中心指南](../../APP-CENTER.md)。
+- 开发供给恢复已完成：Git跟踪19个GitCode合集直链/大小/hash及匹配1.0.42清单，旧1.0.5清单与批次保留，脚本依次下载并生成本机签名目录/TLS，运行目录只含本地HTTPS链接；97项主机检查、真实下载及本地双服务验证通过，未改变真机或Release来源。流程见根目录[应用中心指南](../../APP-CENTER.md)。
 
 - 应用中心来源失配已修复：Debug 1.0.5匹配已发布目录，完整14项恢复，无清数据；构建前校验发布及完整应用契约，拒绝未发布来源。详见[来源恢复](../research/appcenter-source-repair-20261007.md)。
 
 
-- 当前本地供给为compatibility-audit-20261007，匹配客户端1.0.7、共享入口包2.0.5-6、code5/imv4及新启动profile，12合集/14下载入口；新配置仍待功能确认。Remmina-RDP的1.0.6冻结输入作为复用来源，其既有安装/GPU证据不扩大为当前兼容配置通过。GitCode已上传的1.0.5用于恢复开发机本地供给；1.0.6与1.0.7尚未纳入公共下载清单，公网客户端/Release供给仍待验。
+- 当前本地供给为deepseek-harness-20261015-r3，匹配客户端1.0.42、19合集及21下载入口；各应用审核按Phase 6.3独立维护，公网客户端及正式APK供给仍待验。
+
+- P6.3-005：LibreOffice恢复弹窗被迟到交互回调缩回旧边界，实际按钮裁切；精确点击证明应用仍处理输入。共享临时尺寸状态已修复并保留数据安装，用户确认恢复弹窗点击正常；72项窗口单测及完整Debug62/62通过，完整办公审核开放，见[恢复弹窗诊断](../research/device-validation-phase6.md#libreoffice恢复弹窗裁切与输入诊断)。
 
 - P6.3-024：用户接受的沙箱关闭配置及收录身份保持；code1.140.0-7、客户端1.0.15和入口包2.0.5-10已签名部署，未清数据。真实CLI正常输出空、未知参数仍提示；两次逻辑出窗未取得Surface画面，停止追加测试，图形复验开放。旧修订6项目/终端范围与当前CLI结果分别保留，见[CLI与设备范围](../research/device-validation-phase6.md#vs-code-正常命令的额外提示)。
 - P6.3-026：Remmina已补齐FreeRDP 3.32.1官方依赖，clientVersion 1.0.6实际加载RDP/VNC，Remmina与Thunar普通启动像素通过；图形准备阻塞已恢复。头显误连Wi-Fi导致TCP超时，切换正确网络后头显及实际Guest的3389连接与RDP协商通过；Debug现场核验实际Windows画面与native键鼠事件，管理员确认本次头显键鼠可控制Windows；管理员对照确认PICO互联连接未断时RDP键鼠失效，须先完全断开互联；窗口消失不等于断联，底层机制与正式审核/性能/Release仍待验，保持unverified，见[连接诊断](../research/device-validation-phase6.md#remmina-连接-windows-的协议与网络诊断)。
@@ -134,3 +165,8 @@ smoke通过。仍使用软件渲染，完整图形与冻结资产验收开放，
 B站正常入口纹理放大回退已由r9修复，用户确认小屏/全屏流畅；r10仅补媒体trace，实际B站播放器全屏短采样确认软件绘制P95约26ms与调度尾延迟，解码吞吐仍约60帧；默认恢复r9并保留登录资料，持续60帧、供给与长稳开放，见[出帧延迟诊断](../research/device-validation-phase6.md#chromium剩余出帧延迟诊断与r10采样)。
 
 2026-10-11按用户要求停止Chromium优化修改，仅复测默认r9同版4K60软硬解；送合成次数约52.63/52.41，Guest CPU约2.01/0.99核，未证明独立显示帧率优势。自编译Host播放器复测软/硬解GPU输出7.39/59.63次每秒，原生硬解收益保持；默认入口与登录资料保留，见[最新对照](../research/device-validation-phase6.md#最新r9与host播放器4k60软硬解复测)。
+
+2026-10-13：四款Electron供给已更新至Debug客户端1.0.25，商店名称、正式简介、图标及Discord/Slack社区客户端提示已接入；两款社区包共升级通过，正常入口均有实际画面。SpatialStudio播放器换用独立原创图标；账号及完整功能验收仍开放，见[Electron应用验证](../research/device-validation-phase6.md#electron新应用接入)。
+QQ 3.2.34-53644修订3已在Debug客户端1.0.28通过签名更新；仅QQ恢复获用户接受的无沙箱与早期图形参数，应用中心正常入口显示实际登录窗，原秒退已解决。登录后功能与管理员确认待验，审核保持unverified；当前宿主仍不支持其原始内部沙箱，见[QQ验证](../research/device-validation-phase6.md#qq-linux-安装验证)。
+
+2026-10-16：微信4.1.13.26-2已在应用中心社交分类，用户确认GPU修订17公众号花屏解决，见[产品复验](../research/device-validation-phase6.md#公共驱动修复与修订17复验)。共享初始字体新增中日韩与扩展符号两款，Debug保留数据部署，50项检查及真机自动补齐、联合字形覆盖通过，见[字体供给](../research/device-validation-phase6.md#扩展初始中文与符号字体供给)；微信原昵称待手机登录后复验，主窗另一问题及应用审核开放。

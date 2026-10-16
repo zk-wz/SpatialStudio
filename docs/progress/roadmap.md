@@ -39,9 +39,13 @@ GitCode Release当前只作为开发机恢复安装包的公共来源，直链/�
 包与 DB 签名保留，安装/启动/卸载与说明固定在客户端。目录和文件使用独立origin，按配置走USB reverse或LAN；
 本地 CA 仅 Debug 指定下载域受信，guest 只读已校验 file 缓存。APK 注册表由版本选择列表
 生成并固定身份/版本/profile，LibreOffice 三入口共包。切版须重启当前会话。
-SpatialStudio主窗口为管理页，首页占位、应用中心、窗口管理、下载更新四标签，设置位于最右；
-顶部为透明黑色加粗文字标签，以细下划线标明选中。
-应用中心仅为管理页的子模块：左侧搜索与全部/办公/图像/影音/工具/社交/开发/其他应用，右侧应用卡片。“全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+SpatialStudio主窗口为管理页，包含首页、应用中心、窗口管理、下载更新、高级，设置位于最右；高级页介绍PRoot架构、编号能力与限制、Guest root操作及联系渠道，未配置的邮箱和仓库链接显示占位文字；
+顶部为透明黑色加粗文字标签，以细下划线标明选中；主窗口所有可滚动内容区与导航共用位置滑块样式，滚动时显示、停止后淡出，内容未溢出时隐藏。
+官方应用列表由APK编译清单固定展示，浏览和刷新不访问服务器；用户自装应用动态扫描。点击安装后才请求并验证签名供给，连接失败保留卡片并显示服务连接失败，签名和版本校验仍为实际下载安装前提。
+
+内置Host播放器保持独立GPU视频路径，通过SpatialActivityDelegate承载Spatial UI；文件浏览和画面/字幕/声音设置共用一个固定360×400dp官方SpatialPopup，锚定底栏上方12dp并始终向物理右侧外凸24dp；初始与播放使用同一几何，缩放只重算位置。默认隐藏点文件，绝对定位进度条支持空白起拖和越界保持，深色半透明底栏自身仅定义上方圆角，整体按共享内容边界和小圆角裁切，无源时常驻、播放时渐隐；浮窗使用同一色系，内容可滚动。控制协议v3携带解码、字幕开关与音频偏移，解码切换由同一owner线程停旧建新并恢复会话；实际解码指标、Android纹理帧和头显合成分别验收，见P6-020。
+
+应用中心仅为管理页的子模块：左侧搜索与全部/办公/图像/影音/工具/社交/开发/其他应用，右侧应用卡片。“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 
 全部列表优先Thunar文件管理器、Firefox浏览器，QQ、Moonlight、VNC等低频/进阶应用后置；imv与普通GUI应用一致，允许中心直接打开并保留文件关联与窗口身份。Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 
@@ -88,6 +92,8 @@ rootfs/home 保持独立。设置提供“所有文件访问”系统授权入�
 
 Chromium应用中心入口显式使用`--no-sandbox`，当前固件未编译user/PID namespace。浏览器内部隔离关闭，Guest共享SpatialStudio宿主UID和授权文件范围，Android应用隔离仍有效；此配置由管理员接受，适用范围仅为Chromium。正常启动、GPU、网页媒体及全屏以最终Debug实机结果判断；其他应用的保护合同分别维护。
 
+Firefox157.0-2按用户接受配置仅在专属入口关闭内容、RDD、Utility、Socket及GMP内部沙箱，保留Android宿主隔离、共享内存封印和接收检查；该产品降级不授予真实namespace能力，网页可用性、视频实际解码类型与安全/GPU范围独立验证，见[Firefox配置](../research/device-validation-phase6.md#firefox关闭内部沙箱配置与视频解码验证)。
+
 共享图像解码隔离由P6-017维护：宿主缺少user/PID namespace时，不能用PRoot假成功或直接执行替代原隔离。采用新后端前须明确文件及元数据、网络/IPC、进程信号、继承FD和封印保护，验证原过滤器在PRoot内保持真实拒绝，模拟前检查应用原始过滤规则，不能从陷阱标记猜来源；原namespace路线在当前固件标受限并结束该范围尝试。已实施的Android隔离PNG/SVG候选仅维护明确合同及自身缺陷，不自动扩展格式或隔离架构，不增加Linux会话，不继承普通Guest文件权限。当前共享实现与保护证据见[隔离证据](../research/device-validation-phase6.md#公共图像隔离实现与验证)。
 依据为 2026-10-05 核对的 [Android 所有文件访问](https://developer.android.com/training/data-storage/manage-all-files)、
 [权限设置 Intent](https://developer.android.com/reference/android/provider/Settings#ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
@@ -121,7 +127,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 |模块|责任|
 |---|---|
 |app-shell|调用已有操作入口、持有用户任务/确认，不执行 shell/包事务|
-|app-catalog|应用身份、已安装 desktop/包关系、签名目录投影；正式可安装范围以项目发布为准|
+|app-catalog|APK固定官方应用列表及已安装desktop/包关系；用户自装入口动态扫描，安装时才请求签名供给|
 |package-manager / guest PackageService|libalpm 求解/下载/验签/提交/卸载，tx/锁/恢复，版本化 IPC|
 |runtime-supervisor / rootfs-manager|单会话、结构化启动、供给使用权、原子基线安装/恢复|
 |spatial-window-host|PICO 容器与 Surface/input 生命周期；稳定 WindowId 与 generation|
@@ -136,7 +142,7 @@ Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blend
 Linux Vulkan 使用 Turnip KGSL，OpenGL 使用 Zink→Turnip；Host 使用 vendor GPU 输出 PICO
 Surface。实际 L1 GPU copy 不能写零拷贝，软件 renderer 不能静默通过 GPU Gate。Mesa 补丁
 只经 upstream 补丁通道，变更资产 revision 并回归。默认 Linux buffer 为 1920×1080，
-窗口尊重应用自然尺寸、固定窗和自由 resize；所有内容消费者落实中央透明 frame/小圆角。
+窗口尊重应用自然尺寸、固定窗和自由 resize；所有内容消费者落实中央透明 frame/小圆角。真实root首个空提交可显示无文字旋转占位，真实首帧按Surface端点及显示代次确认后同窗切换；占位不伪造Guest映射，不改变自然尺寸与明确parent语义。
 不使用统一拉伸掩盖内容问题，popup/明确 parent 留在对应父容器。合法父关系在映射后到达、更换或清除时，共享状态机须同步实际呈现及端点生命周期，不能只更新模型记录；迁移保留Linux对象和内容，旧Host端点退役不得触发应用关闭。
 
 Linux VAAPI/V4L2/Vulkan视频解码不能直接获得Android MediaCodec。平台通过共享本地codec协议接入宿主真实硬解，首轮验证8bit AVC/HEVC，Guest应用继续沿用GPU呈现；YUV帧复制明确可观测，不标零拷贝。AV1与Main10/HDR不纳入当前支持范围，远程串流保持未验证，不通过能力伪报、隐藏警告或修改宿主保护跑通。
@@ -269,3 +275,5 @@ AppCenterServer/apps 为每包或套件维护版本化配方、源码/仓库锁�
 ### Linux会话宿主运行状态
 
 用户启动的单一Linux会话由runtime-supervisor在spawn前申请Android specialUse前台服务，提供可见运行通知，在确认实际进程退出后释放；拒绝启动明确失败，不绕过系统策略或自动创建第二会话。该机制处理已记录的后台子进程CPU过高导致宿主退出，与浏览器绘制性能分别验证；长时间存活与停止恢复尚未完成验收。
+
+单会话内的多进程应用仍受Android phantom-process全设备数量限制，前台服务不豁免；当前固件默认32可清退PRoot并留下失效窗口。用户已接受设备级上限256作为本轮双应用复验配置，APK不自行改变系统参数；运行层独立观察PRoot退出并报告失败，默认配置、完整恢复与后台长稳各自验收，见[并发启动证据](../research/device-validation-phase6.md#chromium与vs-code并发启动失效)。

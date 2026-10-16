@@ -29,6 +29,8 @@
 
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
 
+- `fetch-shared-fonts-linux.sh`：按`scripts/fonts/noto-color-emoji.json`、`noto-sans-cjk-sc.json`及`noto-sans-symbols2.json`固定来源、大小、SHA-256和许可，生成APK共享字体资源；Gradle preBuild自动执行。缓存或下载字节不匹配不得进入APK；字体与独立许可由rootfs-manager在初始化及已有会话启动时离线供给，不修改冻结guest-base、应用合集或用户字体优先级。
+
 - `bootstrap-ubuntu-linux.sh`：Ubuntu WSL 宿主入口。host PRoot 重建时用
   `apt-get download libtalloc2`；并准备 Linux SDK 36、NDK 29、Rust/Zig、Meson/Ninja
   与 `tools/arch-host` 构建域。`bootstrap-linux.sh` 是 Ubuntu 兼容名。
@@ -204,10 +206,7 @@
 - G3-A Vulkan/Turnip 与 G3-B EGL/Zink 走 L1；L2 dma-buf 在当前固件关闭。
 - 默认 Linux buffer 为 1920×1080。内容圆角会把 framebuffer 四角打成透明，
   G3 固色断言中心像素 RGB(16,32,48)，不再使用旧全帧 hash
-  `3300064823994729253`。方向探针保留参考 `13130542287972177165`；
-  当前2026-10-05读回 `1701418549612244941` 不匹配，完整 smoke 仍失败，不得宣称全绿。
-  pixel_00 透明、pixel_center 蓝及独立四象限 Surface 截图正确；截图仅7个圆角边界
-  像素与理想参考不同，不能据此直接替换 GL hash。核实范围见 device-validation-phase6.md。
+  `3300064823994729253`。2026-10-15共享GPU圆角改为连续覆盖率后，1920×1080、16px半径方向探针参考为`15729397130852663693`；实际四象限、四角11档alpha、预乘颜色及重复呈现均已核验。不得把旧整像素裁切的hash用于新圆角，也不得仅因hash变化更新参考；须先验证实际像素。旧失败及本次专项范围见device-validation-phase6.md，不推导完整smoke通过。
 - popup 合成保持 top-first；多顶层共享同一 client 故障域，关闭状态机必须覆盖正常关闭
   和 stubborn client 的 `client_disconnect → term_sent`。
 - 正式 HEVC 播放器使用 QTI Codec2 + Android audio；guest mpv L0 只作兼容/诊断路径，
@@ -253,3 +252,5 @@
 - window_names_gate.py --display-only只创建两个自有foot窗口，调用产品显示入口检查Android焦点、
   原tag/generation/peer复用、无新增窗口与失效/已关闭窗口拒绝；仅清理本轮窗口。
   不执行名称夹具/目录刷新，不把Android焦点写为头显系统最小化或空间位置验收。
+
+管理窗口Debug截图及滚动检查使用DeviceDebugProvider的management_capture、management_tap和management_swipe，通过scripts/adb-linux.sh调用；只取当前绑定的管理Activity，不选择Linux窗口。先以PixelCopy截图确认坐标，再注入一次对应点击或滑动，结果位于app cache/device-debug；拉回本轮证据后精确清理JSON/PNG，不作为头显最终合成或实体手感证据。
