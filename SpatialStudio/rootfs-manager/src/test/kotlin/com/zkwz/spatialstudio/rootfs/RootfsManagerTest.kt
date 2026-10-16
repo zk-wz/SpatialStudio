@@ -88,6 +88,28 @@ class RootfsManagerTest {
         File(dest, "sbin").mkdirs()
     }
 
+    @Test fun `fresh rootfs provisions shared fonts before ready`() = runBlocking {
+        var fontCalls = 0
+        manager = RootfsManager(
+            paths, extractor,
+            guestInitSource = File(tmp, "guest-init.bin"),
+            openAsset = { 42 }, assetStartOffset = { 0L }, closeAssetFd = {},
+            availableBytes = { available }, ioDispatcher = UnconfinedTestDispatcher(),
+            prepareSharedFonts = { root ->
+                assertEquals(RootfsState.INSTALLING, manager.currentState())
+                File(root, "shared-font-fixture").writeText("font")
+                fontCalls++
+            },
+        )
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        assertTrue(manager.install(manifest()).ok)
+        assertEquals(1, fontCalls)
+        assertEquals("font", File(paths.rootfsDir("20260815"), "shared-font-fixture").readText())
+    }
+
     @Test fun `active user rejects forced install before any asset or state write`() = runBlocking {
         val lease = manager.tryAcquireUse()!!
         try {

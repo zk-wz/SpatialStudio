@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "family": "Noto Sans Symbols 2",
+  "version": "2.008",
+  "commit": "7b6724ac7ececc713e9ba93af309f7520c9a80a3",
+  "license": "OFL-1.1",
+  "files": [
+    {
+      "name": "NotoSansSymbols2-Regular.ttf",
+      "bytes": 1233128,
+      "sha256": "7d5fb73b7ca67a6798101741f5d280a3d016a56a197afcd4199dbb57b4b82a21",
+      "url": "https://raw.githubusercontent.com/google/fonts/7b6724ac7ececc713e9ba93af309f7520c9a80a3/ofl/notosanssymbols2/NotoSansSymbols2-Regular.ttf"
+    },
+    {
+      "name": "OFL-NotoSansSymbols2.txt",
+      "bytes": 4383,
+      "sha256": "b118dd41337806a5d4797052c77caf3bd096aed783e5eb21b4d11154351e1ac0",
+      "url": "https://raw.githubusercontent.com/google/fonts/7b6724ac7ececc713e9ba93af309f7520c9a80a3/ofl/notosanssymbols2/OFL.txt"
+    }
+  ]
+}

@@ -39,6 +39,7 @@ SpatialStudio/app/xkb-asset/
 SpatialStudio/app/guest-bin-asset/
 SpatialStudio/app/mesa-asset/
 SpatialStudio/app/guest-base-asset/
+SpatialStudio/app/shared-fonts-asset/
 
 # --- 下载缓存 / 宿主工具链：内容不上传，AGENTS.md 与 .gitignore 上传 ---
 downloads/*

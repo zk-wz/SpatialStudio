@@ -16,6 +16,8 @@ rootfs 校验（manifest）、原子安装/重装/取消、post-extract 供给�
 ## 测试
 JVM 单测（FakeExtractor）：install 各失败路径、4012 单飞、backup-swap 回滚、prev/backup 恢复、snapshot 更新、manifest 正反例。
 
+共享字体包含Noto Color Emoji、Noto Sans CJK SC及Noto Sans Symbols 2，通过APK固定资源供给，由SharedFontProvisioner在新rootfs安装及每次会话启动前校验并原子写入`usr/local/share/fonts/spatialstudio/`，已有环境不重装也可补齐；各字体随包保留独立许可，拒绝链接重定向和摘要不匹配，不改包管理器拥有的字体、用户字体及标准回退规则。下载发生在构建阶段，设备初始化离线完成；供给失败不得报告安装或会话成功。
+
 - RootfsManager 是本进程 rootfs 使用权的唯一拥有者：tryAcquireUse 返回可幂等关闭的
   使用凭证；会话/Host 供给保持凭证至使用结束。安装与 startup recovery 必须先独占，
   失败不得先修改 snapshot/文件。共享凭证不表示只读；多个正常消费者仍按原模块锁协调。

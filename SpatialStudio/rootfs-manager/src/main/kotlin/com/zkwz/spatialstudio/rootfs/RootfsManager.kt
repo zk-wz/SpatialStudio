@@ -40,6 +40,7 @@ class RootfsManager internal constructor(
     private val openOverlayAsset: () -> Int = { -1 },
     private val overlayAssetStartOffset: () -> Long = { 0L },
     private val overlayBytes: () -> Long = { 0L },
+    private val prepareSharedFonts: (File) -> Unit = {},
 ) {
     companion object {
         const val STATE_SCHEMA_VERSION = 1
@@ -115,12 +116,13 @@ class RootfsManager internal constructor(
             openOverlayAsset: () -> Int = { -1 },
             overlayAssetStartOffset: () -> Long = { 0L },
             overlayBytes: () -> Long = { 0L },
+            prepareSharedFonts: (File) -> Unit = {},
         ): RootfsManager {
             paths.ensureDirs()
             return RootfsManager(
                 paths, extractor, guestInitSource, openAsset, assetStartOffset,
                 closeAssetFd, availableBytes, ioDispatcher, moveDir,
-                openOverlayAsset, overlayAssetStartOffset, overlayBytes,
+                openOverlayAsset, overlayAssetStartOffset, overlayBytes, prepareSharedFonts,
             )
         }
 
@@ -591,6 +593,7 @@ class RootfsManager internal constructor(
             group.appendText("spatialdesktop:x:1000:\n")
         }
 
+        ensureSharedFonts(paths.staging)
         ensureIdentityDefaults(paths.staging)
 
 
@@ -602,6 +605,9 @@ class RootfsManager internal constructor(
         Files.copy(guestInitSource.toPath(), guestInit.toPath(), StandardCopyOption.REPLACE_EXISTING)
         guestInit.setExecutable(true, false)
     }
+
+    /** Shared APK fonts are required at install and before starting an existing session. */
+    fun ensureSharedFonts(rootfsDir: File) = prepareSharedFonts(rootfsDir)
 
     /**
      * Idempotent identity/password file provisioning (host-side, no guest

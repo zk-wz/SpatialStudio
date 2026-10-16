@@ -157,6 +157,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 openOverlayAsset = { openGuestBaseAssetFd() },
                 overlayAssetStartOffset = { guestBaseAssetStartOffset },
                 overlayBytes = { guestBaseAssetBytes },
+                prepareSharedFonts = com.zkwz.spatialstudio.rootfs.SharedFontProvisioner { name ->
+                    assets.open("shared-fonts/$name")
+                }::ensureInstalled,
             )
             rootfsManager.onStartupRecovery()
             try {

@@ -239,6 +239,21 @@ val fetchXkbData = tasks.register<Exec>("fetchXkbData") {
     outputs.file(file("xkb-asset/xkb.tar.zst"))
 }
 
+val fetchSharedFonts = tasks.register<Exec>("fetchSharedFonts") {
+    group = "build"
+    description = "Fetches pinned and verified shared Linux font assets"
+    workingDir = rootProject.file("..")
+    linuxScript("../scripts/fetch-shared-fonts-linux.sh")
+    inputs.files(
+        rootProject.file("../scripts/fetch-shared-fonts-linux.sh"),
+        rootProject.file("../scripts/fonts/prepare.py"),
+        rootProject.file("../scripts/fonts/noto-color-emoji.json"),
+        rootProject.file("../scripts/fonts/noto-sans-cjk-sc.json"),
+        rootProject.file("../scripts/fonts/noto-sans-symbols2.json"),
+    )
+    outputs.dir(file("shared-fonts-asset/shared-fonts"))
+}
+
 val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     group = "build"
     description = "Cross-builds the GPU probe clients with the Linux toolchain"
@@ -333,6 +348,7 @@ tasks.named("preBuild") {
         buildGpuClients,
         fetchRootfs,
         fetchXkbData,
+        fetchSharedFonts,
         fetchGuestBase,
         buildPackageService,
     )
@@ -465,6 +481,7 @@ android {
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
     sourceSets["main"].assets.srcDir(file("mesa-asset"))
     sourceSets["main"].assets.srcDir(file("guest-base-asset"))
+    sourceSets["main"].assets.srcDir(file("shared-fonts-asset"))
     sourceSets["main"].assets.srcDir(rootProject.file("../benchmarks/assets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11

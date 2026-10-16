@@ -321,6 +321,12 @@ class RuntimeSupervisor internal constructor(
             failSessionLocked(ErrorCode.SESSION_START_FAILED, "cannot prepare Android filesystem entry")
             return null
         }
+        try {
+            rootfs.ensureSharedFonts(rootfsDir)
+        } catch (failure: Exception) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "shared_font_provision_failed:${failure.javaClass.simpleName}")
+            return null
+        }
         rootfs.ensureIdentityDefaults(rootfsDir)
         cleanupSocketFile()
 
