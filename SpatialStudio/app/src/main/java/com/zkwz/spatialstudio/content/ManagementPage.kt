@@ -1,20 +1,34 @@
 package com.zkwz.spatialstudio.content
 
 import com.zkwz.spatialstudio.R
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButton
+import com.pico.spatial.ui.design.IconButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.windows.TabBar
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.window.Augment
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
+import com.pico.spatial.ui.platform.ViewPoint
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreLibrary
 import com.zkwz.spatialstudio.content.store.*
@@ -38,6 +52,26 @@ fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberMan
     ) { ManagementContent(graph, navigator) }
 }
 
+private val ManagementTab.tabLabelResource: Int
+    get() = when (this) {
+        ManagementTab.HOME -> R.string.management_tab_home
+        ManagementTab.APPS -> R.string.management_tab_apps
+        ManagementTab.WINDOWS -> R.string.management_tab_windows
+        ManagementTab.UPDATES -> R.string.management_tab_updates
+        ManagementTab.ADVANCED -> R.string.management_tab_advanced
+        ManagementTab.SETTINGS -> R.string.management_tab_settings
+    }
+
+private val ManagementTab.iconResource: Int
+    get() = when (this) {
+        ManagementTab.HOME -> R.drawable.ic_tab_home
+        ManagementTab.APPS -> R.drawable.ic_tab_apps
+        ManagementTab.WINDOWS -> R.drawable.ic_tab_windows
+        ManagementTab.UPDATES -> R.drawable.ic_tab_updates
+        ManagementTab.ADVANCED -> R.drawable.ic_tab_advanced
+        ManagementTab.SETTINGS -> R.drawable.ic_tab_settings
+    }
+
 @Composable
 private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
     val preferences by graph.settings.snapshot.collectAsState()
@@ -53,26 +87,46 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
     val grid = rememberLazyGridState()
     val route = navigator.route
     val library = remember(store) { StoreLibrary.items(store) }
+    val listVisible = route.tab == ManagementTab.APPS && route.detailDesktopId == null
+    var refreshTick by remember { mutableIntStateOf(0) }
+    val refreshRotation by animateFloatAsState(
+        targetValue = refreshTick * 360f,
+        animationSpec = tween(durationMillis = 600),
+        label = "refresh-rotation",
+    )
     LaunchedEffect(rootfs.state, rootfs.version, preferences.ready, preferences.values.displayLanguage, androidx.compose.ui.platform.LocalConfiguration.current.locales[0]) { controller.refreshCatalog() }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
-            Text("SpatialStudio", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val tabScroll = rememberScrollState()
-                Row(Modifier.weight(1f).managementScrollbar(tabScroll, horizontal = true).horizontalScroll(tabScroll).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (tab in ManagementTab.entries.filter { it != ManagementTab.SETTINGS }) {
-                        ManagementTopTab(stringResource(tab.labelResource), tab == route.tab, { navigator.select(tab) })
+                Text(stringResource(route.tab.tabLabelResource), fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                if (listVisible) {
+                    Spacer(Modifier.weight(1f))
+                    Box(Modifier.width(360.dp)) {
+                        StoreSearchField(query, { query = it.take(80) }, stringResource(R.string.management_search_apps))
                     }
-                }
-                Spacer(Modifier.width(12.dp))
-                Box(Modifier.padding(bottom = 8.dp)) {
-                    ManagementTopTab(stringResource(R.string.management_settings), route.tab == ManagementTab.SETTINGS, { navigator.select(ManagementTab.SETTINGS) })
+                    Spacer(Modifier.width(8.dp))
+                    IconButton(
+                        onClick = {
+                            refreshTick += 1
+                            controller.refreshCatalog()
+                        },
+                        modifier = Modifier.size(44.dp),
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = PicoTheme.colorScheme.fillTertiary,
+                            contentColor = PicoTheme.colorScheme.labelPrimary,
+                        ),
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_refresh),
+                            contentDescription = stringResource(R.string.management_refresh),
+                            modifier = Modifier.size(20.dp).rotate(refreshRotation),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
-            Column(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (route.tab) {
                     ManagementTab.HOME -> HomePage(graph)
                     ManagementTab.APPS -> {
@@ -84,20 +138,17 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                         val detail = resolveManagementDetail(route.detailDesktopId, detailLibrary, retainedDetail)
                         LaunchedEffect(detail) { if (detail != null) retainedDetail = detail }
                         if (route.detailDesktopId != null && detail == null) {
-                            ManagementButton(onClick = navigator::back) { Text(stringResource(R.string.management_back_apps)) }
-                            Text(stringResource(R.string.management_app_changed), fontSize = 16.sp)
-                        } else if (detail != null) StoreDetailPage(detail, controller, tx, navigator::back)
-                        else AppCenter(store, controller, category, { category = it }, query, { query = it.take(80) }, { navigator.showDetail(it.desktopId) }, grid)
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(stringResource(R.string.management_app_changed), fontSize = 16.sp)
+                                ManagementButton(onClick = navigator::back) { Text(stringResource(R.string.management_back_apps)) }
+                            }
+                        } else if (detail != null) StoreDetailPage(detail, controller, tx)
+                        else AppCenter(store, controller, category, { category = it }, query, { navigator.showDetail(it.desktopId) }, grid)
                     }
-                    ManagementTab.WINDOWS -> Column(Modifier.fillMaxSize()) {
-                        ManagementSectionHeading(stringResource(R.string.management_windows))
-                        Spacer(Modifier.height(16.dp))
-                        RunningPage(graph, windows.values, store.installed)
-                    }
+                    ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
                     ManagementTab.UPDATES -> {
                         val scroll = rememberScrollState()
                         Column(Modifier.fillMaxSize().managementScrollbar(scroll).verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                            ManagementSectionHeading(stringResource(R.string.management_updates))
                             Text(stringResource(R.string.management_locked), fontSize = 16.sp, color = StoreCaption)
                         }
                     }
@@ -106,9 +157,56 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                 }
             }
         }
-        // Overlay notifications never take space from the selected page.
+        // Transient store feedback stays in the main window, above the ornament toolbar.
         StoreStatusOverlay(tx, feedback, controller,
             Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp, vertical = 16.dp))
+        ManagementTabBar(route.tab) { navigator.select(it) }
+        if (listVisible) {
+            Augment(
+                anchor = NormalizedPoint3D.Left,
+                alignment = AugmentContentAlignment.CenterRight,
+                offset = DpOffset3D(x = (-16).dp, y = 0.dp, z = 0.dp),
+                cornerRadius = 20.dp,
+                enableMaterialBackground = true,
+            ) { StoreCategoryPanel(category, { category = it }) }
+        }
+        if (route.detailDesktopId != null) {
+            Augment(
+                anchor = NormalizedPoint3D.TopLeft,
+                alignment = AugmentContentAlignment.BottomLeft,
+                offset = DpOffset3D(x = 8.dp, y = (-16).dp, z = 0.dp),
+                cornerRadius = 24.dp,
+                enableMaterialBackground = true,
+            ) {
+                IconButton(
+                    onClick = navigator::back,
+                    modifier = Modifier.size(48.dp),
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = Color.Transparent, // design-style: fixed-figma-color transparent
+                        contentColor = PicoTheme.colorScheme.labelPrimary,
+                    ),
+                ) {
+                    Icon(painterResource(R.drawable.management_back),
+                        contentDescription = stringResource(R.string.management_back_apps),
+                        modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+    }
+}
+
+/** Global module navigation lives outside the main window as a TabBar ornament. */
+@Composable
+private fun ManagementTabBar(selected: ManagementTab, onSelect: (ManagementTab) -> Unit) {
+    TabBar(followViewpoints = setOf(ViewPoint.Front, ViewPoint.Left)) {
+        for (tab in ManagementTab.entries) {
+            item(
+                selected = tab == selected,
+                onClick = { onSelect(tab) },
+                mainContent = { Icon(painterResource(tab.iconResource), contentDescription = null, modifier = Modifier.size(24.dp)) },
+                supportContent = { Text(stringResource(tab.tabLabelResource), fontSize = 12.sp, lineHeight = 14.sp, maxLines = 1) },
+            )
+        }
     }
 }
 

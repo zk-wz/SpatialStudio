@@ -49,10 +49,8 @@ import com.pico.spatial.ui.design.SearchField
 import com.zkwz.spatialstudio.content.ManagementButton
 import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
-import com.zkwz.spatialstudio.content.ManagementChoice
-import com.zkwz.spatialstudio.content.ManagementBackButton
-import com.zkwz.spatialstudio.content.ManagementInk
 import com.zkwz.spatialstudio.content.ManagementCaption
+import com.zkwz.spatialstudio.content.ManagementInk
 import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
 import com.pico.spatial.ui.design.Text
@@ -65,6 +63,8 @@ import kotlinx.coroutines.withContext
 
 val StoreCaption = ManagementCaption
 val StoreCardFill = ManagementSurface
+private val StatusSurface = Color(0xEDCBD3DC) // design-style: fixed-figma-color legacy-status-surface
+private val StatusErrorInk = Color(0xFF813A35) // design-style: fixed-figma-color legacy-status-error
 val StoreNavWidth = 144.dp
 private val CardShape = RoundedCornerShape(16.dp)
 
@@ -192,7 +192,6 @@ fun StoreAppCard(
         modifier
             .clip(CardShape)
             .background(StoreCardFill)
-            .border(1.dp, ManagementOutline, CardShape)
             .clickable(onClick = onOpenDetail)
             .padding(16.dp),
     ) {
@@ -200,7 +199,7 @@ fun StoreAppCard(
             StoreAppIcon(item, controller)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (item.summary.isNotBlank()) {
                     Text(
                         item.summary,
@@ -213,9 +212,18 @@ fun StoreAppCard(
                 if (runningCount > 0) {
                     Text(stringResource(R.string.management_running_count, runningCount), fontSize = 14.sp, color = StoreCaption)
                 }
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(categoryLabel(item.storeCategory), fontSize = 13.sp, color = StoreCaption)
+                    val version = item.softwareVersion ?: item.version
+                    if (!version.isNullOrBlank()) {
+                        Text("·", fontSize = 13.sp, color = StoreCaption)
+                        Text(version, fontSize = 13.sp, color = StoreCaption)
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.installed) {
                 Text(stringResource(R.string.management_installed), fontSize = 14.sp, color = StoreCaption)
@@ -251,7 +259,11 @@ fun StoreAppGrid(
     gridState: LazyGridState = rememberLazyGridState(),
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = if (maxWidth < 560.dp) 1 else 2
+        val columns = when {
+            maxWidth < 520.dp -> 1
+            maxWidth < 780.dp -> 2
+            else -> 3
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -292,7 +304,7 @@ fun StoreStatusOverlay(state: StoreTxState, feedback: StoreLaunchFeedback?, cont
         StoreTxBar(state, controller, modifier)
     } else if (feedback != null) {
         Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CardShape)
-            .background(Color(0xEDCBD3DC)).border(1.dp, ManagementOutline, CardShape)
+            .background(StatusSurface)
             .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(statusText(feedback.message), fontSize = 14.sp, color = ManagementInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -312,11 +324,11 @@ private fun StoreTxBar(state: StoreTxState, controller: StoreController, modifie
         StoreTxState.Kind.NONE -> stringResource(R.string.management_task)
     }
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CardShape)
-        .background(Color(0xEDCBD3DC)).border(1.dp, ManagementOutline, CardShape)
+        .background(StatusSurface)
         .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("$title · ${statusText(state.error ?: state.message)}", modifier = Modifier.weight(1f), fontSize = 14.sp,
-            color = if (state.error == null) ManagementInk else Color(0xFF813A35),
+            color = if (state.error == null) ManagementInk else StatusErrorInk,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (state.phase == "RecoveryRequired") ManagementButton(onClick = controller::checkTransaction,
             enabled = !state.checkingRecovery) { Text(if (state.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status)) }

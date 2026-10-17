@@ -1,5 +1,7 @@
 # SpatialDesktop 当前进展
 
+2026-10-17，管理页按PICO窗口模型重构：窗口外TabBar（默认图标、hover展开标签）、左侧无标题分类Augment、左上返回Augment、标题行搜索+旋转刷新按钮；设置页改为SegmentControl，应用卡片补充分类/版本并改为三列；Debug在PICO Emulator 6.1实际画面确认首页、应用中心、设置与详情，app JVM、模块边界与design-style校验通过，见[P6.1-019](phases/phase-6.1.md)与[窗口化导航](../research/device-validation-phase6.md#pico-emulator-61-管理页窗口化导航)。TabBar hover动画、头显交互、英文运行、列表溢出与Release未验证。
+
 2026-10-17，UI优化分支已完成全局宿主环境迁移及 PICO SDK 6.1.9 升级，版本目录、版本清单与诊断常量一致；补齐全局 sense/tracking 缓存，删除 6.0.0 制品、描述符和专属转换缓存后，离线 Debug 编译、模块测试、依赖解析、JNI 与签名检查通过，见 [P1-005/P1-006](phases/phase-1.md) 与[环境证据](../research/development-environment.md)。ADB 无在线设备，SDK 运行和画面未验证；Ubuntu 未实测，不改变现有应用或真机验收状态。
 
 2026-10-16，GitCode日期批次已发布当前19个应用合集（7新增、7版本更新、5合集更新，约11.48 GiB），默认恢复直链匹配1.0.42，旧批次保留；运行目录及HTTPS来源保持。整体Debug构建及主机审核通过，改动按目标分组整理；详见[发布核对](../../AppCenterServer/docs/gitcode-release-audit-20261016.md)及[审核记录](../research/pre-push-review-20261016.md)。

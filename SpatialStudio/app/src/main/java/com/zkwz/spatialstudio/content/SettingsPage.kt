@@ -22,6 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.SegmentControl
+import com.pico.spatial.ui.design.SegmentControlDefaults
+import com.pico.spatial.ui.design.SegmentItem
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.content.store.StoreCaption
@@ -42,16 +46,20 @@ enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
 /** Management preferences and device file access. */
 @Composable
 fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
-    val navigationScroll = rememberScrollState()
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.width(170.dp).managementScrollbar(navigationScroll).verticalScroll(navigationScroll).padding(end = 8.dp)) {
-            var previousGroup: Int? = null
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        SegmentControl {
             for (section in SettingsSection.entries) {
-                if (section.groupResource != previousGroup) Text(stringResource(section.groupResource), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(vertical = 12.dp))
-                previousGroup = section.groupResource
-                ManagementChoice(stringResource(section.labelResource), selected == section, { onSelect(section) }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
+                SegmentItem(
+                    selected = selected == section,
+                    onClick = { onSelect(section) },
+                    title = { Text(stringResource(section.labelResource)) },
+                    colors = SegmentControlDefaults.colors(
+                        PicoTheme.colorScheme.fillTertiary,
+                        PicoTheme.colorScheme.labelSecondary,
+                        PicoTheme.colorScheme.fillPrimary,
+                        PicoTheme.colorScheme.labelPrimaryLight,
+                    ),
+                )
             }
         }
         key(selected) {

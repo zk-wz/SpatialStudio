@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,13 +41,17 @@ import androidx.compose.foundation.layout.width
 import com.zkwz.spatialstudio.content.ManagementButton
 import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
-import com.zkwz.spatialstudio.content.ManagementChoice
-import com.zkwz.spatialstudio.content.ManagementBackButton
 import com.zkwz.spatialstudio.content.ManagementInk
 import com.zkwz.spatialstudio.content.ManagementCaption
 import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import androidx.compose.ui.res.painterResource
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.SideNavigation
+import com.pico.spatial.ui.design.SideNavigationItem
 import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.catalog.StoreCatalogSnapshot
@@ -64,7 +69,6 @@ fun AppCenter(
     category: StoreCategory,
     onCategoryChange: (StoreCategory) -> Unit,
     query: String,
-    onQueryChange: (String) -> Unit,
     onOpenDetail: (StoreItemSnapshot) -> Unit,
     gridState: LazyGridState,
 ) {
@@ -77,36 +81,42 @@ fun AppCenter(
             committed = query
         }
     }
-    val categoryScroll = rememberScrollState()
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Column(Modifier.width(210.dp).managementScrollbar(categoryScroll).verticalScroll(categoryScroll).padding(end = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            StoreSearchField(query, onQueryChange, stringResource(R.string.management_search_apps))
-            Spacer(Modifier.height(8.dp))
-            for (item in visibleStoreCategories) {
-                StoreCategoryItem(item, category == item) { onCategoryChange(item) }
-            }
+    val filtered = remember(snapshot, category, committed) {
+        StoreLibrary.filter(snapshot, committed, category)
+    }
+    if (filtered.isEmpty()) {
+        Text(stringResource(R.string.management_no_matches), fontSize = 16.sp, color = StoreCaption)
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            StoreAppGrid(filtered, controller, onOpenDetail = onOpenDetail, gridState = gridState)
         }
-        Column(Modifier.weight(1f).fillMaxSize()) {
-            val filtered = remember(snapshot, category, committed) {
-                StoreLibrary.filter(snapshot, committed, category)
-            }
-            if (filtered.isEmpty()) {
-                Text(stringResource(R.string.management_no_matches), fontSize = 16.sp, color = StoreCaption)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (committed.isNotEmpty() || category != StoreCategory.ALL) {
-                        ManagementButton(onClick = {
-                            onQueryChange("")
-                            onCategoryChange(StoreCategory.ALL)
-                        }) { Text(stringResource(R.string.management_clear_filters)) }
-                    }
-                }
-            } else {
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    StoreAppGrid(filtered, controller, onOpenDetail = onOpenDetail, gridState = gridState)
-                }
-            }
+    }
+}
 
+/** Category navigation hosted in a window-attached Augment beside App Center. */
+@Composable
+fun StoreCategoryPanel(
+    category: StoreCategory,
+    onCategoryChange: (StoreCategory) -> Unit,
+) {
+    Column(Modifier.width(130.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SideNavigation(
+            Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 6.dp, bottom = 8.dp),
+        ) {
+            for (item in visibleStoreCategories) {
+                SideNavigationItem(
+                    selected = category == item,
+                    modifier = Modifier.width(104.dp).spatialHoverEffect().clickable { onCategoryChange(item) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    leading = {
+                        Image(painterResource(categoryIcon(item)), contentDescription = null,
+                            modifier = Modifier.size(20.dp))
+                    },
+                ) {
+                    Text(categoryLabel(item), maxLines = 1)
+                }
+            }
         }
     }
 }
@@ -122,19 +132,15 @@ private val visibleStoreCategories = listOf(
     StoreCategory.OTHER,
 )
 
-@Composable
-private fun StoreCategoryItem(category: StoreCategory, isSelected: Boolean, onClick: () -> Unit) {
-    val icon = when (category) {
-        StoreCategory.ALL -> R.drawable.store_category_all
-        StoreCategory.OFFICE -> R.drawable.store_category_office
-        StoreCategory.GRAPHICS -> R.drawable.store_category_graphics
-        StoreCategory.MEDIA -> R.drawable.store_category_media
-        StoreCategory.TOOLS -> R.drawable.store_category_tools
-        StoreCategory.SOCIAL -> R.drawable.store_category_social
-        StoreCategory.DEVELOPMENT -> R.drawable.store_category_development
-        StoreCategory.OTHER -> R.drawable.store_category_other
-    }
-    ManagementChoice(categoryLabel(category), isSelected, onClick, Modifier.fillMaxWidth(), icon)
+private fun categoryIcon(category: StoreCategory): Int = when (category) {
+    StoreCategory.ALL -> R.drawable.store_category_all
+    StoreCategory.OFFICE -> R.drawable.store_category_office
+    StoreCategory.GRAPHICS -> R.drawable.store_category_graphics
+    StoreCategory.MEDIA -> R.drawable.store_category_media
+    StoreCategory.TOOLS -> R.drawable.store_category_tools
+    StoreCategory.SOCIAL -> R.drawable.store_category_social
+    StoreCategory.DEVELOPMENT -> R.drawable.store_category_development
+    StoreCategory.OTHER -> R.drawable.store_category_other
 }
 
 @Composable
@@ -142,7 +148,6 @@ fun StoreDetailPage(
     item: StoreItemSnapshot,
     controller: StoreController,
     tx: StoreTxState,
-    onBack: () -> Unit,
 ) {
     val startingApps by controller.startingApps.collectAsState()
     val dataRequest by controller.applicationData.snapshot.collectAsState()
@@ -156,13 +161,9 @@ fun StoreDetailPage(
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
     val protectedPkg = item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     val detailScroll = rememberScrollState()
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-        Column(Modifier.width(64.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            ManagementBackButton(onBack)
-        }
-        Column(Modifier.weight(1f).fillMaxSize().managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+    Column(Modifier.fillMaxSize().managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 StoreAppIcon(item, controller, sizeDp = 120)
                 Column(Modifier.weight(1f).height(120.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -225,7 +226,6 @@ fun StoreDetailPage(
                 Text(stringResource(R.string.management_builtin_app), fontSize = 14.sp, color = StoreCaption)
             }
             Spacer(Modifier.height(8.dp))
-        }
     }
     dataRequest?.takeIf { it.item.desktopId == item.desktopId }?.let { request ->
         BasicAlertDialog(onDismissRequest = { controller.applicationData.cancel(request.token) }) {
@@ -246,9 +246,11 @@ fun StoreDetailPage(
     }
 }
 
+private val NoticeInk = Color(0xFF925D60) // design-style: fixed-figma-color legacy-notice-ink
+
 @Composable
 private fun StoreDetailNotice(text: String) {
-    Text(text, fontSize = 14.sp, color = Color(0xFF925D60))
+    Text(text, fontSize = 14.sp, color = NoticeInk)
 }
 
 @Composable

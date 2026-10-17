@@ -1,8 +1,5 @@
 package com.zkwz.spatialstudio.content
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -29,25 +26,13 @@ import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.R
 
 /** One palette for the management window; PICO retains interaction and disabled-state handling. */
-val ManagementInk = Color(0xFF243548)
-val ManagementCaption = Color(0xFF536171)
-val ManagementSurface = Color(0x203E4E60)
-val ManagementOutline = Color(0x243E4E60)
-val ManagementSelected = Color(0xBFD5E2EF)
+val ManagementInk = Color(0xFF243548) // design-style: fixed-figma-color management-ink
+val ManagementCaption = Color(0xFF536171) // design-style: fixed-figma-color management-caption
+val ManagementSurface = Color(0x203E4E60) // design-style: fixed-figma-color management-surface
+val ManagementOutline = Color(0x243E4E60) // design-style: fixed-figma-color management-outline
+val ManagementSelected = Color(0xBFD5E2EF) // design-style: fixed-figma-color management-selected
 
 enum class ManagementButtonTone { SECONDARY, PRIMARY, DANGER }
-
-@Composable
-fun ManagementTopTab(label: String, isSelected: Boolean, onClick: () -> Unit) {
-    Column(Modifier.clickable(role = Role.Tab, onClick = onClick)
-        .semantics { selected = isSelected }.padding(horizontal = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color(0xFF171717),
-            modifier = Modifier.padding(top = 10.dp, bottom = 12.dp))
-        Box(Modifier.width(28.dp).height(2.dp).clip(RoundedCornerShape(1.dp))
-            .background(if (isSelected) ManagementInk else Color.Transparent))
-    }
-}
 
 @Composable
 fun ManagementButton(
@@ -60,50 +45,19 @@ fun ManagementButton(
     val fill = when (tone) {
         ManagementButtonTone.PRIMARY -> ManagementSelected
         ManagementButtonTone.SECONDARY -> ManagementSurface
-        ManagementButtonTone.DANGER -> Color(0x24AD514C)
+        ManagementButtonTone.DANGER -> Color(0x24AD514C) // design-style: fixed-figma-color danger-surface
     }
-    val ink = if (tone == ManagementButtonTone.DANGER) Color(0xFF813A35) else ManagementInk
+    val ink = if (tone == ManagementButtonTone.DANGER) Color(0xFF813A35) else ManagementInk // design-style: fixed-figma-color danger-ink
+    val colors = when (tone) {
+        ManagementButtonTone.PRIMARY -> ButtonDefaults.buttonColors()
+        ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)
+        ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)
+    }
     Button(onClick = onClick, modifier = modifier.heightIn(min = 42.dp), enabled = enabled,
         size = ButtonDefaults.Small, shape = RoundedCornerShape(10.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink),
+        colors = colors,
     ) {
         ProvideTextStyle(LocalTextStyle.current.copy(fontSize = 16.sp)) { content() }
-    }
-}
-
-@Composable
-fun ManagementChoice(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: Int? = null,
-) {
-    val ink = if (isSelected) ManagementInk else ManagementCaption
-    Row(modifier.heightIn(min = 46.dp).clip(RoundedCornerShape(8.dp))
-        .background(if (isSelected) ManagementSelected else Color.Transparent)
-        .clickable(role = Role.Tab, onClick = onClick)
-        .semantics { selected = isSelected }
-        .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (icon != null) Image(painterResource(icon), contentDescription = null,
-            modifier = Modifier.size(22.dp), colorFilter = ColorFilter.tint(ink))
-        Text(label, fontSize = 17.sp, color = ink,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal)
-    }
-}
-
-@Composable
-fun ManagementBackButton(onClick: () -> Unit) {
-    val description = androidx.compose.ui.res.stringResource(R.string.management_back_apps)
-    Box(Modifier.size(48.dp).clip(CircleShape).background(ManagementSurface)
-        .border(1.dp, ManagementOutline, CircleShape)
-        .clickable(role = Role.Button, onClick = onClick)
-        .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
-        Image(painterResource(R.drawable.management_back), contentDescription = null,
-            modifier = Modifier.size(24.dp), colorFilter = ColorFilter.tint(ManagementInk))
     }
 }
 
