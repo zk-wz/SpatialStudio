@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_welcome_title">欢迎来到 SpatialStudio</string>
+    <string name="onboarding_welcome_subtitle">把 Linux 应用带进你的空间</string>
+    <string name="onboarding_welcome_note">在你点击“开始”之前，不会准备运行环境；它只会在点击后写入本机。</string>
+    <string name="onboarding_start">开始</string>
+    <string name="onboarding_preparing">正在准备运行环境</string>
+    <string name="onboarding_ready">运行环境已就绪</string>
+    <string name="onboarding_page_apps_title">应用，就在你的空间里</string>
+    <string name="onboarding_page_apps_body">Linux 应用会以空间窗口打开，可以移动和缩放，与周围环境并存。</string>
+    <string name="onboarding_page_files_title">文件，与 Android 互通</string>
+    <string name="onboarding_page_files_body">通过共享文件夹直接读写手机文件，也可以让 Linux 应用打开手机里的文档。</string>
+    <string name="onboarding_page_runtime_title">一次准备，随时使用</string>
+    <string name="onboarding_page_runtime_body">首次启动会在本机准备运行环境；之后打开即可直接进入应用。</string>
+    <string name="onboarding_continue">继续</string>
+    <string name="onboarding_finish">完成</string>
+    <string name="onboarding_final_done_title">一切就绪</string>
+    <string name="onboarding_final_done_body">引导已经完成，运行环境也已准备好。</string>
+    <string name="onboarding_final_wait_title">正在准备运行环境</string>
+    <string name="onboarding_final_wait_body">首次启动可能需要一点时间。</string>
+    <string name="onboarding_final_ready_body">运行环境已准备完毕。</string>
+    <string name="onboarding_start_using">开始使用 SpatialStudio</string>
+    <string name="onboarding_failed">运行环境准备失败。</string>
+    <string name="onboarding_retry">重试</string>
+    <string name="onboarding_page_indicator">%1$d / %2$d</string>
+</resources>

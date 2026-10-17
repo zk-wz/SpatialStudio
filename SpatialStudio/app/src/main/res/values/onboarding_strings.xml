@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_welcome_title">Welcome to SpatialStudio</string>
+    <string name="onboarding_welcome_subtitle">Bring Linux apps into your space.</string>
+    <string name="onboarding_welcome_note">The runtime is prepared only after you tap Start; nothing is unpacked before that.</string>
+    <string name="onboarding_start">Start</string>
+    <string name="onboarding_preparing">Preparing the runtime</string>
+    <string name="onboarding_ready">Runtime ready</string>
+    <string name="onboarding_page_apps_title">Apps live in your space</string>
+    <string name="onboarding_page_apps_body">Linux apps open as spatial windows. Move and resize them, and keep them alongside the world around you.</string>
+    <string name="onboarding_page_files_title">Files connect to Android</string>
+    <string name="onboarding_page_files_body">Use the shared folder to read and write Android files directly, and open Android documents in your Linux apps.</string>
+    <string name="onboarding_page_runtime_title">Prepared once, ready after</string>
+    <string name="onboarding_page_runtime_body">The runtime is prepared locally on first launch. After that, open SpatialStudio and go straight to your apps.</string>
+    <string name="onboarding_continue">Continue</string>
+    <string name="onboarding_finish">Finish</string>
+    <string name="onboarding_final_done_title">You are all set</string>
+    <string name="onboarding_final_done_body">The tour is complete and the runtime is ready.</string>
+    <string name="onboarding_final_wait_title">Preparing the runtime</string>
+    <string name="onboarding_final_wait_body">This can take a moment on first launch.</string>
+    <string name="onboarding_final_ready_body">The runtime is ready.</string>
+    <string name="onboarding_start_using">Start using SpatialStudio</string>
+    <string name="onboarding_failed">The runtime could not be prepared.</string>
+    <string name="onboarding_retry">Retry</string>
+    <string name="onboarding_page_indicator">%1$d / %2$d</string>
+</resources>

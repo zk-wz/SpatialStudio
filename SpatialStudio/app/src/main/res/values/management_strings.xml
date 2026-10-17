@@ -154,4 +154,14 @@
     <string name="status_data_no_repeat">Check data paths, background processes and permissions. Refreshing the list will not retry data cleanup.</string>
     <string name="status_store_connection_failed">Service connection failed. Check your network and try again.</string>
     <string name="status_store_metadata_failed">App download information could not be verified.</string>
+    <string name="management_recent_apps">Recent apps</string>
+    <string name="management_recent_files">Recent files</string>
+    <string name="management_no_recent_apps">No recent apps yet</string>
+    <string name="management_no_recent_files">No recent files yet</string>
+    <string name="management_home_runtime_pending">Preparing the runtime</string>
+    <string name="management_home_runtime_failed">The runtime is not ready</string>
+    <string name="management_onboarding">Onboarding</string>
+    <string name="management_onboarding_help">Replay the first-run tour to preview its layout and transitions.</string>
+    <string name="management_replay_onboarding">Replay onboarding</string>
+    <string name="management_replay_onboarding_help">Only resets the tour marker. Apps, settings and the runtime are kept.</string>
 </resources>

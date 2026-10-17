@@ -38,6 +38,7 @@ import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
     LANGUAGE(R.string.management_general, R.string.management_language),
     INTERFACE(R.string.management_general, R.string.management_font_size),
+    ONBOARDING(R.string.management_general, R.string.management_onboarding),
     KEYBOARD(R.string.management_general, R.string.management_keyboard),
     FILES(R.string.management_files, R.string.management_file_access),
     VERSION(R.string.management_about, R.string.management_version_title)
@@ -68,12 +69,26 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (Settings
                 when (selected) {
                     SettingsSection.LANGUAGE -> LanguageSetting(graph)
                     SettingsSection.INTERFACE -> FontSizeSetting(graph)
+                    SettingsSection.ONBOARDING -> OnboardingSetting(graph)
                     SettingsSection.KEYBOARD -> KeyboardSetting(graph)
                     SettingsSection.FILES -> FileAccessSetting(graph)
                     SettingsSection.VERSION -> VersionSetting(graph)
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun OnboardingSetting(graph: AppGraph) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.management_onboarding), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.management_onboarding_help), fontSize = 16.sp, color = StoreCaption)
+        ManagementButton(onClick = { graph.onboarding.reset() }) {
+            Text(stringResource(R.string.management_replay_onboarding), fontSize = 16.sp)
+        }
+        Text(stringResource(R.string.management_replay_onboarding_help), fontSize = 14.sp, color = StoreCaption)
     }
 }
 

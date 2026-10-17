@@ -3675,6 +3675,16 @@ APK SHA-256为`1a1818d4c4f888dd39724a0d9e156932f63f9edc3eabd749d67dc7e583710993`
 
 收尾：初始、播放默认尺寸和缩小状态各检查84个下角弧线外安全采样点，最大alpha均为0；弧线内底栏保留，未通过整体隐藏控件消除越界。自建窗口已关闭，设备自有测试视频及调试图像回执已清理，用户资料保留；TODO与差异检查通过，本轮未提交或push。
 
+## 首次引导与首页最近使用（PICO Emulator 6.1）
+
+2026-10-17，按用户要求实现首次引导和首页最近使用，验证环境仍为 PICO Emulator 6.1.0 bundle（x86_64、API 36），Debug APK 同签名安装；用户当前没有真机，本节只记录模拟器证据。首次启动关闭默认管理窗口，打开一个关闭材质背景、标题栏自动隐藏的非默认 WindowContainer `onboarding-ui` 作为文字层；不做 Stage、skybox、IBL 或压暗，文字和按钮直接叠在环境上，没有面板底色或标题栏。未接入手势、眼动或任何校准/权限。
+
+引导为欢迎页、三段说明页和完成页。欢迎页点击“开始”之前不会启动 rootfs 安装；点击后才开始解压运行环境，并在底部以正文大小显示转圈和“正在准备运行环境”。转圈文字从上方下沉到底部，随后进入说明页；说明页分三页展示应用、文件互通和一次准备，每页点击“继续”前进。环境在引导途中完成时，底部只显示小号绿色对勾和“运行环境已就绪”，不播放音效；走完引导时环境已就绪，在完成页显示对勾、“一切就绪”和“开始使用”，此时播放一次 `SpatialSoundEffect.StateSuccess`；走完引导但环境未完成时，转圈从底部移到屏幕中央并放大，完成后在中央显示绿色圆圈对勾和音效。环境失败时显示重试。
+
+完成“开始使用”后关闭 Stage 并重新打开 `launcher` 窗口进入管理页；设置页新增“引导”分段和“重新播放引导”按钮，只把引导标记写为未完成并重新打开 Stage，不删除应用、设置或 rootfs，用于重复预览；`files/onboarding-completed` 写入后，force-stop 再启动直接进入管理页，不再显示引导。首页只保留“最近应用”和“最近文件”两个区块，整页 LazyColumn 可滚动；应用为小胶囊（20dp 图标+名称，最多 8 个），文件行显示图标、文件名、目录和相对时间。最近应用只记录用户在应用中心或首页手动打开的成功启动，最多 8 条；最近文件只解析 Guest 的 `~/.local/share/recently-used.xbel`，限定 `/home/spatialdesktop` 与 `/mnt/shared`，过滤隐藏目录、日志/临时/配置文件，最多 8 条，不扫描文件系统、不监听变化。模拟器中写入一条 foot 最近应用和一条 Documents PDF 记录后，胶囊与文件行均正确显示；空数据时显示对应空状态。
+
+`verify-design-style.sh` PASS、`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`checkModuleBoundaries` 通过；模拟器画面确认欢迎页、说明页、底部状态、完成页、最终对勾和首页；文字直接叠在模拟器房间上，无面板底色、无压暗、无 Stage。唤醒/推进通过 ADB TAB/DPAD_CENTER 完成，未注入空间射线。未验证：真机/头显上的实际叠加观感、系统成功音的实际音量、首页文件点击的 `xdg-open` 路径、真实应用启动后的最近应用落盘、英文界面、TabBar hover、关闭默认窗口后画面底部出现的小蓝图标（疑似系统最小化/最近窗口标识）以及 Release。设置页“引导”分段与“重新播放引导”按钮已显示；模拟器空间输入无法直接点中按钮，重播通过将引导标记写回未完成后重启验证，按钮调用同一 reset。探针结论：Stage 默认面板的 Compose 内容不渲染；AttachmentPanel 的 ViewLink 带默认浅色面片，清除 ComposeView 背景无效；最终改用 `enableMaterialBackground=false`、`CaptionBarType.AutomaticHide` 的 WindowContainer，文字层无底色和标题栏。临时探针代码已移除，未进入最终 APK；截图与 seed 文件已清理，未提交。
+
 ## PICO Emulator 6.1 管理页窗口化导航
 
 2026-10-17用户要求管理页按PICO窗口模型重构并根据实际画面迭代。六个模块由窗口外TabBar（默认仅图标，hover展开标签，supportContent；图标固定24dp、文字固定字号/行高）；六个官方分类由窗口外左侧无标题Augment（130dp，SideNavigation内容）常驻展示，左侧12dp/右侧6dp内边距，条目104dp并加spatialHoverEffect，标签默认可见；刷新按钮位于应用中心标题行搜索框右侧，使用等宽描边圆形箭头并在点击时旋转600ms；刷新按钮容器使用fillTertiary（与搜索框同级底色），安装等主按钮使用SpatialUI默认主色，设置SegmentControl选中项使用fillPrimary/labelPrimaryLight；详情返回为窗口上方左对齐的圆形IconButton Augment（透明容器，透出Augment玻璃），不再占用左上缩放角；应用中心搜索并入窗口标题行；底部Toolbar移除；应用卡片补充分类与版本并改为三列；“其他应用”分类标签缩短为“其他”。官方Subwindow宽度固定360dp且高度随主窗，无法满足“更窄、常驻、无标题”的要求，因此分类面板改用Augment。

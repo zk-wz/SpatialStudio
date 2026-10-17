@@ -165,6 +165,14 @@
   - 进展：2026-10-17｜管理页导航改为窗口外 TabBar（默认图标、hover 展开标签）、左侧无标题分类 Augment（130dp，条目104dp，hover高亮）、标题行合并搜索与刷新按钮（点击旋转动效）、左上返回 Augment，设置页改为 SegmentControl，卡片补充分类/版本并改为三列；app 编译、JVM 测试、模块边界与 design-style 校验通过。PICO Emulator 6.1 实际画面确认首页、应用中心（左侧分类、三列卡片、标题行刷新）、设置页 SegmentControl 及详情左上返回；adbd screencap 不含空间窗口，视觉核对使用宿主窗口捕获。TabBar hover 动画、英文运行、列表/横向溢出、头显交互与 Release 仍开放。
   - 证据：[高级与公共滚动条](../../research/device-validation-phase6.md#高级说明页与管理窗口统一滚动条)；[管理页验证](../../research/device-validation-phase6.md#spatialstudio管理页面)；[窗口化导航](../../research/device-validation-phase6.md#pico-emulator-61-管理页窗口化导航)；[全部与滚动条](../../research/device-validation-phase6.md#应用中心全部列表滚动条与播放器svg图标)
 
+- [ ] `P6.1-027` 首次引导与首页最近使用
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6.1-019
+  - 验收：首次启动不显示管理窗口，文字通过关闭材质背景和自动隐藏标题栏的 WindowContainer 直接叠加环境，不做 Stage 或压暗；欢迎页点击“开始”前不准备环境，点击后才开始；三段说明页、底部准备状态、完成页中央转圈/绿色对勾/成功音效按状态切换；引导只出现一次，设置页可重新播放且不删除运行环境；首页只显示可滚动的最近应用胶囊和最近文件行，最近应用只记录手动成功启动，最近文件只读 XBEL 并过滤日志/临时/隐藏路径，不扫描、不监听；真机/头显观感与 Release 另验。
+  - 进展：2026-10-17｜实现无面板底色的 WindowContainer 引导文字层、环境状态机、一次性标记和首页最近应用/文件；未接入手势或眼动。PICO Emulator 6.1 实际画面确认欢迎、说明、底部状态、完成与首页；rootfs 准备在点击“开始”后启动，完成页按就绪状态切换，重启跳过引导；设置页“重新播放引导”入口已接入，并通过写回引导标记验证重播；按钮点击未由模拟器空间输入触发。app 编译、JVM、模块边界与 design-style 通过；真机/头显、音效、文件点击及关闭窗口后小蓝图标仍开放；Stage 默认面板与 AttachmentPanel 探针已归档并移除。
+  - 证据：[首次引导与最近使用](../../research/device-validation-phase6.md#首次引导与首页最近使用pico-emulator-61)
+
 - [x] `P6.1-021` 单应用合集下载与本地解包安装
   - 状态：已完成
   - 优先级：P0
