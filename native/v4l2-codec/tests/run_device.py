@@ -45,7 +45,7 @@ def main():
   lines=[l for l in part.splitlines() if l.startswith(('STATEFUL_','PREFLIGHT_','STANDARD_','STOCK_','VIDEO_','SPATIAL_V4L2_','[h264_v4l2m2m','frame=','progress='))]
   if a.surface and not captured and any(l.startswith('VIDEO_PROGRESS') for l in lines):
    import subprocess
-   helper=ROOT/'.agents/skills/spatial-device-debug/scripts/device_debug.py'
+   helper=ROOT/'scripts/device_debug.py'
    windows=subprocess.run([sys.executable,str(helper),'windows'],capture_output=True,text=True,timeout=20)
    (out/'surface-windows.log').write_text(windows.stdout+windows.stderr)
    value=json.JSONDecoder().raw_decode(windows.stdout)[0];targets=[w for w in value['windows'] if w.get('appId')=='spatialdesktop.gpuprobe']

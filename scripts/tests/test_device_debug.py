@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-SCRIPT = Path(__file__).with_name("device_debug.py")
+SCRIPT = Path(__file__).resolve().parents[1] / "device_debug.py"
 SPEC = importlib.util.spec_from_file_location("device_debug", SCRIPT)
 assert SPEC and SPEC.loader
 device_debug = importlib.util.module_from_spec(SPEC)

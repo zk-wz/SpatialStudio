@@ -98,7 +98,7 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest
 
 ### GitCode 批次维护
 
-新增应用或升级后，需要构建并上传指定合集时调用 [`$spatial-app-builder`](.agents/skills/spatial-app-builder/SKILL.md)，说明匹配的客户端清单、本批包名和日期Tag；应用功能审核使用 `$spatial-app-deployment`。上传前可用 `python3 AppCenterServer/scripts/upload-gitcode.py --check-auth` 检查授权，具体批量上传命令见[本地供给操作](AppCenterServer/docs/local-testing.md#按需上传-gitcode-日期批次)。
+新增应用或升级后，需要构建并上传指定合集时按 [AppCenterServer 协作约定](AppCenterServer/AGENTS.md)执行，说明匹配的客户端清单、本批包名和日期Tag；应用功能审核按[根协作约定](AGENTS.md#72-应用接入与部署)执行。上传前可用 `python3 AppCenterServer/scripts/upload-gitcode.py --check-auth` 检查授权，具体批量上传命令见[本地供给操作](AppCenterServer/docs/local-testing.md#按需上传-gitcode-日期批次)。
 
 | 维护文件 | 修改内容 |
 |---|---|

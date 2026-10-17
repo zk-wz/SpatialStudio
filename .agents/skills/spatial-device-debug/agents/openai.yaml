@@ -1,4 +1,0 @@
-interface:
-  display_name: "Spatial Device Debug"
-  short_description: "诊断 SpatialStudio 真机窗口并抓取实际 Surface 画面"
-  default_prompt: "使用 $spatial-device-debug 按预算采集目标应用的实际状态、画面和日志，依据实机支持范围定位具体机制；缺少能力标受限，修改后动态复验，不从单个现象强行兼容。涉及APK的构建、部署和设备实验统一使用Debug；仅用户当轮明确要求才进入Android Release专项，不自动交接Release换装命令。"

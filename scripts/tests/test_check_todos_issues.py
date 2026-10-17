@@ -13,7 +13,7 @@ SPEC.loader.exec_module(CHECKER)
 
 class ApplicationIssueValidationTest(unittest.TestCase):
     def setUp(self):
-        project = SCRIPT.parents[4]
+        project = SCRIPT.parents[1]
         (project / "tmp").mkdir(exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(prefix="todo-check-", dir=project / "tmp")
         self.addCleanup(self.temp.cleanup)

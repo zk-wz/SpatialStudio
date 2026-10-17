@@ -54,8 +54,8 @@ source tools/activate-host.sh
 configure_java_proxy
 (cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleDebug :spatial-window-host:testDebugUnitTest checkModuleBoundaries -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.37.json -PguestBaseSnapshot=downloads/guest-base/frozen/9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db --console=plain)
 bash scripts/install-linux.sh --configuration Debug
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture --window-id <刚列出的目标windowId>
+python3 scripts/device_debug.py windows
+python3 scripts/device_debug.py capture --window-id <刚列出的目标windowId>
 ```
 
 ## AVF可行性结论
@@ -262,7 +262,7 @@ GIMP3.2.6上游[系统sessionrc](https://raw.githubusercontent.com/GNOME/gimp/GI
 证据在tmp/gimp-current-size/result.json、windows.json、personal-sessionrc、system-sessionrc、resized-window.json、retained-start-window.json和final-windows.json；实际截图为tmp/spatial-device-debug/20261008-224451-231546-capture/（原窗口）、20261008-225101-890143-capture/（调整后的原窗口）、20261008-225146-601800-capture/（保留会话副本启动）。复查使用Debug窗口快照命令，再按实际返回的windowId调用同skill的capture；已有成功证据不重复开窗。此尺寸以当前125%字号档为准，其他字号沿用共享缩放，用户后续手动修改仍正常记忆。
 
 ```bash
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+python3 scripts/device_debug.py windows
 ```
 
 本轮只验证Debug；Android Release不在本轮范围，默认不交接换装命令。
@@ -592,7 +592,7 @@ configure_java_proxy
 scripts/install-linux.sh --configuration Debug
 scripts/smoke-device-linux.sh --configuration Debug
 scripts/adb-linux.sh shell am startservice -n com.zkwz.spatialstudio/.supervisor.RuntimeProbeService -a com.zkwz.spatialstudio.action.service.LAUNCH_TERMINAL
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+python3 scripts/device_debug.py windows
 # 基于刚列出的目标windowId执行capture；不要使用历史ID。
 ```
 
@@ -686,8 +686,8 @@ API36/arm64与Debug入口。测试程序临时文件/隔离Office profile在验�
 scripts/build-linux.sh --skip-bootstrap
 scripts/install-linux.sh --configuration Debug
 scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 2
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture --window-id <本轮临时文档窗口ID>
+python3 scripts/device_debug.py windows
+python3 scripts/device_debug.py capture --window-id <本轮临时文档窗口ID>
 ```
 
 正常交互从运行列表“请求关闭”或应用内关闭进入；系统X需在头显实际点击。仅用临时
@@ -1302,7 +1302,7 @@ Thunar→mpv、其它工具包、异步启动、实际窗口销毁/重建期间�
 
 ## 复验与 Release
 
-Debug 真机入口（拖放实现验证同时遵守[应用共同契约](../../.agents/skills/spatial-app-deployment/SKILL.md)）：
+Debug 真机入口（拖放实现验证同时遵守[应用接入规则](../../AGENTS.md#72-应用接入与部署)）：
 
 ```bash
 source tools/activate-host.sh
@@ -1703,7 +1703,7 @@ Android Release未安装或运行；`run-as`上传只支持Debug，Release不开
 | 共享平台 | 修复：新尺寸就绪与纹理保留合同 | 公共同步缺陷及最终模块回归分别有证据 |
 | 应用自身 | 不改：保持正常材质 | 当前源帧根因在芯片清屏分支，原弹窗已复验 |
 
-本轮证据在本机`tmp/spatial-device-debug/`，不入库。复核入口为`device_debug.py windows`、按实时windowId执行`capture`及`collect`；用上述UTC区间筛选events.jsonl与events-native.jsonl，并对照session-output.log。本节保留升级前日志证据，当前同步返回值与弹窗像素证据见下述诊断；启动/缩放与头显逐帧对应、Release仍未证明。
+本轮证据在本机`tmp/spatial-device-debug/`，不入库。复核入口为`scripts/device_debug.py windows`、按实时windowId执行`capture`及`collect`；用上述UTC区间筛选events.jsonl与events-native.jsonl，并对照session-output.log。本节保留升级前日志证据，当前同步返回值与弹窗像素证据见下述诊断；启动/缩放与头显逐帧对应、Release仍未证明。
 
 ### 当前设备硬解能力与接入条件
 

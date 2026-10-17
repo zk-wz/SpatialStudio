@@ -1,7 +1,10 @@
 """真实临时 Markdown 语料验证状态、证据和跨项目依赖，不固定计划措辞。"""
+import sys
 from pathlib import Path
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from check_todos import check
 

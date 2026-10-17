@@ -84,7 +84,7 @@ Debug基础smoke及实际Surface1270×778（字符网格取整）通过，头显
 测试集改为Git直接追踪分类小文件及大文件直连，生成目录为`SpatialStudioTestCases/`。
 Debug应用及本地模拟器支持整体替换、仅按相对路径名称补缺及指定路径替换，
 模拟器使用持久home独立副本；主机、Debug复制和两端文件访问/修改独立性通过，P6-014完成。
-维护与准备使用仓库skill [`spatial-test-cases`](../../.agents/skills/spatial-test-cases/SKILL.md)。
+维护与准备见 [TEST-CASES.md](../../TEST-CASES.md)。
 6个完整素材大小/hash核对通过；629MB WebM本轮未重新完整下载，其余5个通过直连下载。
 
 管理页已支持中文/英文及跟随系统，所有zh默认中文，其余英文；选择即时生效并持久保存，应用中心名称/简介和固定状态提示同步切换。英文搜索占位为Search。Linux每次启动独立使用系统语言；Debug实测管理页英文时Guest仍为zh_CN.UTF-8，glibc加载通过。主机与最终基础smoke通过，无清数据；系统实际切为英文/繁体的真机扩展、其他应用自身语言包、头显和Release开放，见[语言验证](../research/device-validation-phase6.md#管理页语言与guest系统语言)。
@@ -116,7 +116,7 @@ P6.1-025：应用中心已增加有确认的“卸载并清除应用数据”和
 
 - P6.3-004/P6-017：共享解析补齐有界XML包含及CSS优先级，Debug1.0.13保留数据部署；主机10项、真机产品传输11项及真实GTK六种调色通过，GIMP/Thunar实际图标与对应操作通过。管理员确认GIMP3.2.6-2及当前配置全部处理完成，标记verified并结束应用专项；共享窗口层的晚到父关系迁移有效；2026-10-09定位到GIMP默认策略漏报已知父关系，采用上游配置在显示前声明，Debug1.0.16首次直接嵌入与取消后主窗保留通过；既有通用设父/换父/清父与resize/recreate像素通过，见[父子关系修复](../research/device-validation-phase6.md#gimp-新建图像对话框的迟到父子关系)。系统首次默认已生效；重装保留的小尺寸已按用户要求修正，Debug1.0.14原窗口及保留会话副本首启均2150×1266，其余配置保持，见[尺寸验证](../research/device-validation-phase6.md#gimp重装后的初始窗口尺寸)。
 
-- 应用安装与验证使用[问题记录格式](todo-format.md#应用问题记录)和[逐款TODO](phases/phase-6.3.md)；按[故障处理流程](../../.agents/skills/spatial-app-deployment/references/application-troubleshooting.md)先确定真机支持范围与具体根因，再判断责任层修复、能力受限或已接受降级，不以启动成功强行扩展兼容。取消目标和过程删除，当前限制保留；实施修改后实际复验，通过后原位保留解决摘要。规范更新不触发设备补测。
+- 应用安装与验证使用[问题记录格式](todo-format.md#应用问题记录)和[逐款TODO](phases/phase-6.3.md)；按[故障处理流程](../../AGENTS.md#32-开始编码前的调研)先确定真机支持范围与具体根因，再判断责任层修复、能力受限或已接受降级，不以启动成功强行扩展兼容。取消目标和过程删除，当前限制保留；实施修改后实际复验，通过后原位保留解决摘要。规范更新不触发设备补测。
 
 - P6.3-027：已完成已测入口历史/当前兼容代码复核及暂时回退；PRoot如实反馈namespace和memfd，ARM64最小对照通过，code5/imv4实际签名升级与摘要核验通过。当前宿主namespace能力不足，原始保护失败保留；详见[复核清单](../research/application-compatibility-audit.md)。
 
