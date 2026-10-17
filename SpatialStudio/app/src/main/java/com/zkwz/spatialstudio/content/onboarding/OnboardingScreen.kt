@@ -1,8 +1,14 @@
 package com.zkwz.spatialstudio.content.onboarding
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -130,10 +136,25 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                         .padding(top = statusTop),
                 )
                 step in 1..PAGE_COUNT -> {
-                    ExplanationPage(
-                        page = step,
-                        onNext = { step = if (step == PAGE_COUNT) FINAL else step + 1 },
-                    )
+                    AnimatedContent(
+                        targetState = step,
+                        transitionSpec = {
+                            (slideInHorizontally(
+                                animationSpec = tween(420, easing = FastOutSlowInEasing),
+                            ) { width -> width } + fadeIn(tween(220)))
+                                .togetherWith(
+                                    slideOutHorizontally(
+                                        animationSpec = tween(420, easing = FastOutSlowInEasing),
+                                    ) { width -> -width } + fadeOut(tween(180)),
+                                )
+                        },
+                        label = "onboarding-page-slide",
+                    ) { page ->
+                        ExplanationPage(
+                            page = page,
+                            onNext = { step = if (page == PAGE_COUNT) FINAL else page + 1 },
+                        )
+                    }
                     StatusRow(
                         ready = ready,
                         failed = failed,
