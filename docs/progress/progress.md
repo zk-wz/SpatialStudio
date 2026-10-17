@@ -1,6 +1,6 @@
 # SpatialDesktop 当前进展
 
-2026-10-17，首次引导与首页最近使用已实现：首次启动关闭管理窗口，改用关闭材质背景和自动隐藏标题栏的 WindowContainer 作为文字层，直接叠加环境；欢迎页点击“开始”后才准备环境，三段说明页右进左出滑动、底部状态保持、完成页转圈/对勾/成功音效按状态切换，完成标记使重启直接进入管理页，设置页可重新播放引导且不删除运行环境。首页改为可滚动的最近应用胶囊与最近文件行，最近应用只记录手动成功启动，最近文件只读 XBEL 并过滤日志/临时/隐藏路径。PICO Emulator 6.1 画面、编译/JVM/模块边界/design-style 通过；真机/头显可听音量、文件点击及关闭窗口后小蓝图标开放，见 [P6.1-027](phases/phase-6.1.md) 与[首次引导与最近使用](../research/device-validation-phase6.md#首次引导与首页最近使用pico-emulator-61)。
+2026-10-17，首次引导与首页最近使用已实现：首次启动关闭管理窗口，改用关闭材质背景和自动隐藏标题栏的 WindowContainer 作为文字层，直接叠加环境；欢迎页点击“开始”后才准备环境，三段说明页右进左出滑动、底部状态保持、完成页转圈/对勾/成功音效按状态切换，完成标记使重启直接进入管理页，设置页可重新播放引导且不删除运行环境；管理页安装/启动/事务反馈改用官方 Snackbar。首页改为可滚动的最近应用胶囊与最近文件行，最近应用只记录手动成功启动，最近文件只读 XBEL 并过滤日志/临时/隐藏路径。PICO Emulator 6.1 画面、编译/JVM/模块边界/design-style 通过；真机/头显可听音量、文件点击及关闭窗口后小蓝图标开放，见 [P6.1-027](phases/phase-6.1.md) 与[首次引导与最近使用](../research/device-validation-phase6.md#首次引导与首页最近使用pico-emulator-61)。
 
 2026-10-17，管理页按PICO窗口模型重构：窗口外TabBar（默认图标、hover展开标签）、左侧无标题分类Augment、左上返回Augment、标题行搜索+旋转刷新按钮；设置页改为SegmentControl，应用卡片补充分类/版本并改为三列；Debug在PICO Emulator 6.1实际画面确认首页、应用中心、设置与详情，app JVM、模块边界与design-style校验通过，见[P6.1-019](phases/phase-6.1.md)与[窗口化导航](../research/device-validation-phase6.md#pico-emulator-61-管理页窗口化导航)。TabBar hover动画、头显交互、英文运行、列表溢出与Release未验证。
 

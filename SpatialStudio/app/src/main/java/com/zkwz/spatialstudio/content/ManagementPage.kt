@@ -33,6 +33,7 @@ import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.windows.SnackbarHost
 import com.pico.spatial.ui.design.windows.TabBar
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
@@ -170,8 +171,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
             }
         }
         // Transient store feedback stays in the main window, above the ornament toolbar.
-        StoreStatusOverlay(tx, feedback, controller,
-            Modifier.align(Alignment.BottomCenter).padding(horizontal = 24.dp, vertical = 16.dp))
+        StoreSnackbar(tx, feedback, controller)
         ManagementTabBar(route.tab) { navigator.select(it) }
         if (listVisible) {
             Augment(
