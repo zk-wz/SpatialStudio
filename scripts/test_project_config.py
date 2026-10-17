@@ -10,13 +10,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-from lib.project_config import ConfigError, load_config  # noqa: E402
+from lib.project_config import ConfigError, load_config, toolchain_values  # noqa: E402
 from lib.emulator_gui import parent_wayland_socket, select_backend  # noqa: E402
 
 
@@ -43,6 +44,42 @@ class ProjectConfigTest(unittest.TestCase):
         path = self.work_dir / "spatialstudio.local.toml"
         path.write_text(text, encoding="utf-8")
         return path
+
+    def test_toolchain_selects_newest_complete_ndk_numerically(self) -> None:
+        sdk = self.work_dir / "sdk"
+        for version in ("9.0.1", "30.0.2", "30.0.10", "999.0.0"):
+            ndk = sdk / "ndk" / version
+            ndk.mkdir(parents=True)
+            if version != "999.0.0":
+                (ndk / "source.properties").write_text(f"Pkg.Revision={version}\n")
+        with patch.dict(os.environ, {"ANDROID_HOME": str(sdk)}, clear=True):
+            values = toolchain_values(None)
+        self.assertEqual(values[1], sdk / "ndk/30.0.10")
+
+    def test_toolchain_config_overrides_inherited_sdk_and_ndk(self) -> None:
+        sdk = self.work_dir / "sdk"
+        sdk.mkdir()
+        ndk = self.work_dir / "separate-ndk"
+        ndk.mkdir()
+        (ndk / "source.properties").write_text("Pkg.Revision=30.0.1\n")
+        text = EXAMPLE_CONFIG.read_text() + (
+            f'\n[toolchain]\nandroid_sdk = "{sdk}"\nandroid_ndk = "{ndk}"\n'
+        )
+        with patch.dict(os.environ, {"ANDROID_HOME": "/missing", "ANDROID_NDK_HOME": "/missing"}, clear=True):
+            values = toolchain_values(load_config(self.write_config(text)))
+        self.assertEqual(values[:2], (sdk, ndk))
+
+    def test_toolchain_rejects_explicit_incomplete_ndk_without_falling_back(self) -> None:
+        sdk = self.work_dir / "sdk"
+        sdk.mkdir()
+        with patch.dict(os.environ, {"ANDROID_HOME": str(sdk), "ANDROID_NDK_HOME": str(sdk)}, clear=True):
+            with self.assertRaisesRegex(ConfigError, "source.properties"):
+                toolchain_values(None)
+
+    def test_toolchain_rejects_unknown_configuration_keys(self) -> None:
+        text = EXAMPLE_CONFIG.read_text() + '\n[toolchain]\nandroid_skd = "/missing"\n'
+        with self.assertRaisesRegex(ConfigError, "toolchain 仅支持"):
+            load_config(self.write_config(text))
 
     def test_appcenter_rejects_remote_http_unsafe_paths_and_invalid_port(self):
         text = EXAMPLE_CONFIG.read_text()
@@ -72,11 +109,6 @@ class ProjectConfigTest(unittest.TestCase):
         text = EXAMPLE_CONFIG.read_text().split('[appcenter_files]')[0]
         config = load_config(self.write_config(text))
         self.assertNotIn('appcenter_files', config.data)
-
-    def test_reference_config_is_valid(self) -> None:
-        config = load_config(EXAMPLE_CONFIG)
-        self.assertEqual(config.get("schema_version"), 1)
-        self.assertEqual(config.get("adb.mode"), "windows")
 
     def test_build_inputs_and_keys_must_stay_inside_project(self):
         text = EXAMPLE_CONFIG.read_text()
@@ -108,12 +140,6 @@ class ProjectConfigTest(unittest.TestCase):
         for bad in [text.replace('tools/appcenter-windows-relay/loopback.exe','../../outside.exe'),
                     text.replace('loopback_relay_control_port = 14223','loopback_relay_control_port = -1')]:
             with self.assertRaises(ConfigError): load_config(self.write_config(bad))
-
-    def test_removed_policy_fields_are_not_in_reference_config(self) -> None:
-        config = load_config(EXAMPLE_CONFIG)
-        self.assertNotIn("windows_auto_start", config.data["adb"])
-        self.assertNotIn("windows_restart_if_unreachable", config.data["adb"])
-        self.assertNotIn("local_emulator", config.data)
 
     def test_removed_policy_field_is_rejected(self) -> None:
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8").replace(
@@ -208,7 +234,7 @@ class ProjectConfigTest(unittest.TestCase):
         text = EXAMPLE_CONFIG.read_text(encoding="utf-8")
         text = text.replace('mode = "windows"', 'mode = "local"', 1)
         text = text.replace(
-            'linux_executable = "tools/android-sdk/platform-tools/adb"',
+            'linux_executable = "~/Android/Sdk/platform-tools/adb"',
             f'linux_executable = "{fake_adb}"',
             1,
         )

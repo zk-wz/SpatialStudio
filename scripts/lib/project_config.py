@@ -8,6 +8,8 @@ import json
 import os
 import re
 import sys
+import shutil
+import subprocess
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -114,6 +116,13 @@ def validate_data(data: dict[str, Any]) -> None:
     if _require_type(data, "schema_version", int) != 1:
         _fail("仅支持 schema_version = 1")
 
+    if "toolchain" in data:
+        keys = {"android_sdk", "android_ndk", "java_home", "gradle_user_home"}
+        if not isinstance(data["toolchain"], dict) or set(data["toolchain"]) - keys:
+            _fail("toolchain 仅支持 android_sdk/android_ndk/java_home/gradle_user_home")
+        for key in data["toolchain"]:
+            _require_text(data, "toolchain." + key)
+
     serial = _require_text(data, "device.serial", allow_empty=True)
     if serial and re.search(r"\s", serial):
         _fail("device.serial 不能包含空白字符")
@@ -208,6 +217,57 @@ def validate_data(data: dict[str, Any]) -> None:
     _require_positive_int(data, "timeouts.media_open_seconds", maximum=3600)
 
 
+def toolchain_values(config: ProjectConfig | None) -> tuple[Path, Path, Path, Path]:
+    """Resolve host installations without installing or copying toolchains."""
+    settings = config.data.get("toolchain", {}) if config else {}
+
+    def configured(key: str, *variables: str) -> Path | None:
+        value = settings.get(key)
+        if not value:
+            value = next((os.environ[name] for name in variables if os.environ.get(name)), None)
+        return _resolve_path(value) if value else None
+
+    sdk = configured("android_sdk", "ANDROID_HOME", "ANDROID_SDK_ROOT")
+    if sdk is None:
+        if shutil.which("android"):
+            try:
+                result = subprocess.run(
+                    ["android", "info", "sdk"], check=True, capture_output=True,
+                    text=True, timeout=15,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                _fail(f"Android CLI 无法解析全局 SDK：{error}；请配置 toolchain.android_sdk")
+            sdk = _resolve_path(result.stdout.strip())
+        else:
+            sdk = Path.home() / "Android/Sdk"
+    if not sdk.is_dir():
+        _fail(f"Android SDK 不存在：{sdk}；请配置 toolchain.android_sdk")
+
+    ndk = configured("android_ndk", "ANDROID_NDK_HOME", "ANDROID_NDK_ROOT")
+    if ndk is None:
+        candidates = [
+            path for path in (sdk / "ndk").glob("*")
+            if re.fullmatch(r"\d+(?:\.\d+)*", path.name)
+            and (path / "source.properties").is_file()
+        ]
+        if not candidates:
+            _fail(f"全局 SDK 未安装 NDK：{sdk}/ndk；请配置 toolchain.android_ndk")
+        ndk = max(candidates, key=lambda path: tuple(map(int, path.name.split("."))))
+    if not (ndk / "source.properties").is_file():
+        _fail(f"Android NDK 缺少 source.properties：{ndk}")
+
+    java = configured("java_home", "JAVA_HOME")
+    if java is None:
+        javac = shutil.which("javac")
+        if not javac:
+            _fail("全局 JDK 缺少 javac；请配置 toolchain.java_home")
+        java = Path(javac).resolve().parents[1]
+    if not all((java / "bin" / tool).is_file() for tool in ("java", "javac")):
+        _fail(f"JDK 缺少 java/javac：{java}")
+    gradle = configured("gradle_user_home", "GRADLE_USER_HOME") or Path.home() / ".gradle"
+    return sdk, ndk, java, gradle
+
+
 def _format_scalar(value: Any) -> str:
     if type(value) is bool:
         return "true" if value else "false"
@@ -263,8 +323,17 @@ def main(argv: list[str] | None = None) -> int:
     subparsers.add_parser("show", help="输出规范化 JSON（不含额外隐式值）")
     subparsers.add_parser("adb-values", help=argparse.SUPPRESS)
     subparsers.add_parser("xserver-values", help=argparse.SUPPRESS)
+    subparsers.add_parser("toolchain-values", help="解析全局 Android/JDK/Gradle 路径；本机配置可选")
     args = parser.parse_args(argv)
     try:
+        if args.command == "toolchain-values":
+            path = config_path(args.config)
+            config = load_config(path) if path.is_file() else None
+            if not path.is_file() and (args.config or os.environ.get(CONFIG_ENV)):
+                config = load_config(path)
+            for value in toolchain_values(config):
+                print(value)
+            return 0
         config = load_config(args.config)
         if args.command == "validate":
             print(f"CONFIG OK: {config.path}")

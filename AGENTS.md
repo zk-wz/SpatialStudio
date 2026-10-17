@@ -4,7 +4,7 @@
 
 ## 核心规范
 
-1. 在项目根目录使用 WSL2/Linux Bash，工具链、下载和生成文件留在项目内。
+1. 在项目根目录使用 WSL2/Linux Bash，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
 2. 本机参数只写入不提交的 `spatialstudio.local.toml`，设备操作统一经过 `scripts/adb-linux.sh`。
 3. 改代码前先读当前进展和所属阶段任务；关键技术改动先核对官方资料与已有真机证据。
 4. 保持单 PRoot 会话、单 Smithay 合成器和 GPU 主路径。
@@ -43,9 +43,9 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 ### 2.2 命令行环境
 
-- 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，使用项目内 Linux SDK/NDK、JDK、Gradle、Rust、Zig 和 Mesa/Arch 构建域；入口见 [README](README.md)。
-- Android licenses 由项目内 command-line tools 管理；Gradle 资产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
-- 脚本从 `spatialstudio.local.toml` 读取本机参数，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口，也不得用散落环境变量绕过配置。
+- 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，复用全局 Android CLI/SDK/NDK、JDK、Gradle/PICO 制品缓存、Rust/Cargo 与可用的 Meson/Ninja/Zig；Arch 额外复用全局交叉编译器和 pacman，Ubuntu 使用项目内受控 Arch 构建域。项目专用 PRoot、ARM sysroot 和交叉库留在项目内，目标包事务不得修改宿主包数据库或密钥环。两发行版统一使用 `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`；入口见 [README](README.md)。
+- Android SDK 与 licenses 由宿主全局工具管理，项目 bootstrap 不安装第二份 SDK/CLI；Gradle 资产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
+- 本机覆盖项从 `spatialstudio.local.toml` 读取，标准工具链环境变量与 PATH 用于全局自动发现，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口；业务配置不得使用散落环境变量绕过 schema。
 - 设备入口使用 `scripts/adb-linux.sh` 和 Linux adb 客户端；WSL2 NAT 下可按配置启动 Windows adb USB 服务，防火墙仅放行当前 WSL NAT 子网。
 - 正式入口禁止调用 Windows PowerShell 或 `cmd.exe`。本地模拟器可按配置启动 Windows X Server；引入其它 Windows 工具前先扩展并校验配置 schema。
 - 后台脚本使用绝对工具路径或自行探测，不依赖交互终端的 PATH。
@@ -56,13 +56,13 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 |---|---|
 | 临时验证文件 | `tmp/`；及时清理不再使用的日志、探针和脚本 |
 | 大文件下载 | `downloads/`；不提交下载内容 |
-| 宿主工具链 | `tools/`；不提交工具产物 |
+| 项目专用工具与构建域 | `tools/`；全局工具不复制进项目，不提交工具产物 |
 | 平台上游源码 | `upstream/`；Smithay、PRoot、libandroid-shmem 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
 | 应用构建文件 | `AppCenterServer/apps/<应用或套件>/workspace/`；下载、源码、sysroot、编译与产物均留在该目录，不提交 |
 | Android/PICO 工程 | `SpatialStudio/` |
 | 项目文档 | `docs/` 全量提交；根目录保留入口、核心规范和操作指南 |
 
-- 除用户明确要求外，下载和生成文件不得放到项目外；脚本中的项目路径使用相对路径。
+- 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
 - 入库的上游内容必须使用固定 URL/hash、submodule 或补丁流程；调研记录公开链接和独立结论，不复制项目外本机文件作为输入或证据。
 - PRoot、Mesa、Smithay、rootfs 和第三方依赖锁定版本、commit/hash，记录许可证，保持可复现构建。

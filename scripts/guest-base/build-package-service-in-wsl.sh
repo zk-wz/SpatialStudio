@@ -4,35 +4,44 @@
 set -euo pipefail
 
 REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+source "$REPO/scripts/lib/arch-build-common.sh"
 SRC="$REPO/native/package-service/package-service.c"
 OUT_DIR="$REPO/tools/package-service"
-BUILD_DIR="/opt/sd-build/package-service"
-SYSROOT="/opt/sd-arm-sysroot"
-ARM_CONF="/tmp/archarm-pacman.conf"
+BUILD_DIR="$BUILD_ROOT/package-service"
 
 NATIVE=0
 [[ "$(uname -m)" == "aarch64" ]] && NATIVE=1
 
 mkdir -p "$BUILD_DIR" "$OUT_DIR"
 
-for _ in $(seq 1 60); do
-  [[ -f /var/lib/pacman/db.lck ]] || break
-  sleep 2
-done
+if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
+  for _ in $(seq 1 60); do
+    [[ -f /var/lib/pacman/db.lck ]] || break
+    sleep 2
+  done
+fi
 
 if [[ $NATIVE == 0 ]]; then
-  pacman -S --needed --noconfirm aarch64-linux-gnu-gcc || true
+  if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
+    pacman -S --needed --noconfirm aarch64-linux-gnu-gcc
+  fi
+  command -v aarch64-linux-gnu-gcc >/dev/null || {
+    echo "FATAL: aarch64-linux-gnu-gcc is required on the build host" >&2
+    exit 2
+  }
   [[ -d "$SYSROOT/usr/include" ]] || {
     echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa-linux.sh first)" >&2
     exit 2
   }
-  if [[ ! -f "$ARM_CONF" ]]; then
-    cat > "$ARM_CONF" <<EOF
+  mkdir -p "$ARM_DB" "$ARM_CACHE" "$(dirname "$ARM_CONF")"
+  cat > "$ARM_CONF" <<EOF
 [options]
 Architecture = aarch64
-DBPath = /opt/sd-arm-db/
-CacheDir = /var/cache/pacman/pkg
-SigLevel = Optional TrustAll
+DBPath = $ARM_DB/
+CacheDir = $ARM_CACHE
+SigLevel = Required DatabaseOptional
+DownloadUser = root
+DisableSandbox
 [core]
 Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
 [extra]
@@ -40,8 +49,8 @@ Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
 [alarm]
 Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
 EOF
-  fi
-  pacman --config "$ARM_CONF" -r "$SYSROOT" -S --needed --noconfirm pacman libarchive curl openssl
+  arch_pacman --config "$ARM_CONF" -r "$SYSROOT" --noscriptlet \
+    -Sy --needed --noconfirm pacman libarchive curl openssl
   CC="aarch64-linux-gnu-gcc"
   CFLAGS=(-O2 -std=c11 -Wall -Wextra -I"$SYSROOT/usr/include" -Wl,-rpath-link,"$SYSROOT/usr/lib")
   LIBS=(
@@ -52,7 +61,9 @@ EOF
     "$SYSROOT/usr/lib/libcrypto.so"
   )
 else
-  pacman -S --needed --noconfirm base-devel pacman
+  if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
+    pacman -S --needed --noconfirm base-devel pacman
+  fi
   CC="gcc"
   CFLAGS=(-O2 -std=c11 -Wall -Wextra)
   LIBS=(-lalpm)

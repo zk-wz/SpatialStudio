@@ -1,51 +1,47 @@
 # Shared WSL/Linux host bootstrap steps. Callers must already source
 # scripts/lib/linux-common.sh and have set -euo pipefail.
 
-ANDROID_CLI_REV="16111833"
-ANDROID_CLI_SHA256="0877a1d048fe4a24efe2eff536ca4223f7adeb58648bb81909d33c446918cfa8"
 ZIG_VERSION="0.16.0"
 ZIG_SHA256="70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
 ARCH_BOOTSTRAP_SHA256="9600cef264af08899eff8f8b9bb2dd141c748a0038b651256d335e489a8dd2f6"
 ARCH_HOST_SNAPSHOT="2026/08/20"
 ARCH_ARM_KEY_SHA256="6ce771e853f04a38a5b533cb33e61f877b9b06b58b6db051eb8a15d737a2332f"
+# Keep x86_64 loader text and rodata close on current Binutils, including probes.
+HOST_PROOT_LOADER_LDFLAGS='-static -nostdlib -Wl,--build-id=none,--section-start=.text=0x600000000000,--section-start=.rodata=0x600000001000,--rosegment,-z,noexecstack'
 
-bootstrap_prepare_android_sdk() {
-    android_zip="$DOWNLOADS_DIR/android/commandlinetools-linux-${ANDROID_CLI_REV}_latest.zip"
-    download_file \
-        "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CLI_REV}_latest.zip" \
-        "$android_zip" "$ANDROID_CLI_SHA256"
-    if [[ ! -x "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]]; then
-        stage="$DOWNLOADS_DIR/android/cmdline-tools-stage"
-        rm -rf "$stage"
-        mkdir -p "$stage" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
-        unzip -q "$android_zip" -d "$stage"
-        cp -a "$stage/cmdline-tools/." "$ANDROID_SDK_ROOT/cmdline-tools/latest/"
+bootstrap_validate_android_sdk() {
+    [[ -n "${ANDROID_SDK_ROOT:-}" && -d "$ANDROID_SDK_ROOT" ]] || \
+        die "configure an existing global Android SDK with ANDROID_SDK_ROOT or [toolchain].android_sdk"
+
+    local missing=()
+    local aapt2 found_build_tools=0
+    [[ -f "$ANDROID_SDK_ROOT/platforms/android-36/android.jar" ]] || \
+        missing+=("platforms/android-36")
+    for aapt2 in "$ANDROID_SDK_ROOT"/build-tools/*/aapt2; do
+        if [[ -x "$aapt2" ]]; then
+            found_build_tools=1
+            break
+        fi
+    done
+    if (( found_build_tools == 0 )); then
+        missing+=("build-tools/36.1.0")
     fi
-
-    android_cli="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/android"
-    # Keep the self-extracting CLI and its analytics state under the repository.
-    # Explicitly remove the legacy variable because current AGP rejects having it
-    # set alongside ANDROID_USER_HOME.
-    env -u ANDROID_SDK_HOME ANDROID_USER_HOME="$ANDROID_USER_HOME" \
-        "$android_cli" --no-metrics --sdk="$ANDROID_SDK_ROOT" sdk install \
-        "platform-tools" \
-        "platforms/android-36" \
-        "build-tools/35.0.0" \
-        "build-tools/36.0.0" \
-        "ndk/29.0.13599879"
+    if [[ ! -f "$ANDROID_NDK_HOME/source.properties" || \
+          ! -x "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+        missing+=("ndk/29.0.13599879")
+    fi
+    if (( ${#missing[@]} )); then
+        local package
+        for package in "${missing[@]}"; do
+            log "Missing global Android SDK package: $package"
+            log "Install with: android --sdk=\"$ANDROID_SDK_ROOT\" sdk install \"$package\""
+        done
+        die "install the missing global SDK packages (or configure an existing global NDK with [toolchain].android_ndk)"
+    fi
     write_local_properties
 }
 
 bootstrap_prepare_rust() {
-    mkdir -p "$CARGO_HOME" "$RUSTUP_HOME"
-    mkdir -p "$CARGO_HOME/bin"
-    if [[ ! -x "$CARGO_HOME/bin/rustup" ]]; then
-        rustup_source="$(command -v rustup)"
-        cp "$rustup_source" "$CARGO_HOME/bin/rustup"
-    fi
-    for proxy in cargo rustc rustdoc rustfmt cargo-fmt clippy-driver cargo-clippy; do
-        ln -sfn rustup "$CARGO_HOME/bin/$proxy"
-    done
     if ! rustup toolchain list | grep -q '^1\.88\.0-'; then
         rustup toolchain install 1.88.0 --profile minimal
     fi
@@ -58,37 +54,37 @@ bootstrap_prepare_rust() {
         rustup component add --toolchain 1.88.0 rustfmt
     fi
 
-    if ! cargo +1.88.0 ndk --version 2>/dev/null | grep -q '^cargo-ndk 4\.1\.2$'; then
-        cargo +1.88.0 install cargo-ndk --version 4.1.2 --locked --force
+    if ! command -v cargo-ndk >/dev/null 2>&1; then
+        cargo +1.88.0 install cargo-ndk --version 4.1.2 --locked
     fi
-    if ! "$CARGO_HOME/bin/cargo-zigbuild" --version 2>/dev/null | grep -q 'cargo-zigbuild 0.23.0'; then
-        cargo +1.88.0 install cargo-zigbuild --version 0.23.0 --locked --force
+    if ! command -v cargo-zigbuild >/dev/null 2>&1; then
+        cargo +1.88.0 install cargo-zigbuild --version 0.23.0 --locked
     fi
 }
 
-bootstrap_prepare_zig_and_meson() {
-    zig_tar="$DOWNLOADS_DIR/tools/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
-    download_file "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" "$zig_tar" "$ZIG_SHA256"
-    if [[ ! -x "$ZIG_DIR/zig" ]]; then
-        zig_stage="$DOWNLOADS_DIR/tools/zig-linux-stage"
-        rm -rf "$zig_stage" "$ZIG_DIR"
-        mkdir -p "$zig_stage" "$ZIG_DIR"
-        tar -xf "$zig_tar" -C "$zig_stage"
-        cp -a "$zig_stage/zig-x86_64-linux-$ZIG_VERSION/." "$ZIG_DIR/"
-    fi
+bootstrap_prepare_zig() {
+    command -v zig >/dev/null 2>&1 && return 0
 
-    if [[ ! -x "$MESON_VENV/bin/meson" ]]; then
-        python3 -m venv "$MESON_VENV"
-        "$MESON_VENV/bin/pip" install 'meson==1.8.3' 'ninja==1.13.0'
+    local zig_tar="$DOWNLOADS_DIR/tools/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
+    download_file "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" "$zig_tar" "$ZIG_SHA256"
+    local zig_home="${XDG_DATA_HOME:-$HOME/.local/share}/zig/$ZIG_VERSION"
+    if [[ ! -x "$zig_home/zig" ]]; then
+        local zig_stage="$DOWNLOADS_DIR/tools/zig-linux-stage"
+        rm -rf "$zig_stage"
+        mkdir -p "$zig_stage" "$zig_home"
+        tar -xf "$zig_tar" -C "$zig_stage"
+        cp -a "$zig_stage/zig-x86_64-linux-$ZIG_VERSION/." "$zig_home/"
     fi
+    mkdir -p "$ZIG_DIR"
+    ln -s "$zig_home/zig" "$ZIG_DIR/zig"
 }
 
 bootstrap_prepare_arch_build_domain() {
     arch_tar="$DOWNLOADS_DIR/arch-host/archlinux-bootstrap-x86_64.tar.zst"
-    download_file \
-        "https://archive.archlinux.org/iso/2026.08.01/archlinux-bootstrap-2026.08.01-x86_64.tar.zst" \
-        "$arch_tar" "$ARCH_BOOTSTRAP_SHA256"
-    if [[ ! -x "$TOOLS_DIR/arch-host/usr/bin/pacman" ]]; then
+    if ! command -v pacman >/dev/null 2>&1 && [[ ! -x "$TOOLS_DIR/arch-host/usr/bin/pacman" ]]; then
+        download_file \
+            "https://archive.archlinux.org/iso/2026.08.01/archlinux-bootstrap-2026.08.01-x86_64.tar.zst" \
+            "$arch_tar" "$ARCH_BOOTSTRAP_SHA256"
         mkdir -p "$TOOLS_DIR/arch-host"
         # The archive contains a read-only generated CA hash directory before its
         # entries. Skip it and bind the WSL host CA directory in run-arch-linux.sh.
@@ -97,30 +93,31 @@ bootstrap_prepare_arch_build_domain() {
             -xf "$arch_tar" -C "$TOOLS_DIR/arch-host"
     fi
 
-    # Pin the x86_64 build host so rolling Arch updates cannot silently change the
-    # compiler/scanner versions. The ARM package repository remains signature-
-    # checked by the existing Mesa sysroot recipe.
-    cat > "$TOOLS_DIR/arch-host/etc/pacman.d/mirrorlist" <<EOF
+    if ! command -v pacman >/dev/null 2>&1; then
+        # Pin only the isolated x86_64 host; Arch reuses its global tools.
+        cat > "$TOOLS_DIR/arch-host/etc/pacman.d/mirrorlist" <<EOF
 Server = https://archive.archlinux.org/repos/$ARCH_HOST_SNAPSHOT/\$repo/os/\$arch
 EOF
-    pacman_conf="$TOOLS_DIR/arch-host/etc/pacman.conf"
-    sed -i \
-        -e 's/^ParallelDownloads = .*/ParallelDownloads = 2/' \
-        -e 's/^DownloadUser = .*/DownloadUser = root/' \
-        "$pacman_conf"
-    # These are [options] directives. Appending after the final repository section
-    # leaves pacman's downloader sandbox enabled and prevents it from reading the
-    # WSL-bound CA bundle under PRoot. Delete old misplaced lines before inserting.
-    sed -i \
-        -e '/^DisableSandbox$/d' \
-        -e '/^DisableDownloadTimeout$/d' \
-        -e '/^DownloadUser = /a DisableSandbox\
-DisableDownloadTimeout' \
-        "$pacman_conf"
+        pacman_conf="$TOOLS_DIR/arch-host/etc/pacman.conf"
+        sed -i \
+            -e 's/^ParallelDownloads = .*/ParallelDownloads = 2/' \
+            -e 's/^DownloadUser = .*/DownloadUser = root/' \
+            "$pacman_conf"
+        # Keep downloader sandbox directives inside [options] under PRoot.
+        sed -i \
+            -e '/^DisableSandbox$/d' \
+            -e '/^DisableDownloadTimeout$/d' \
+            -e '/^DownloadUser = /a DisableSandbox' \
+            "$pacman_conf"
+    fi
 
     # GnuPG agent sockets cannot be created reliably from inside an unprivileged
     # host PRoot. Initialize the disposable host pacman keyring with WSL's GnuPG;
     # package verification inside Arch still uses SigLevel=Required.
+    keyring_source="$TOOLS_DIR/arch-host/usr/share/pacman/keyrings"
+    if command -v pacman >/dev/null 2>&1; then
+        keyring_source=/usr/share/pacman/keyrings
+    fi
     key_dir="$TOOLS_DIR/arch-host/etc/pacman.d/gnupg"
     if ! gpg --homedir "$key_dir" --batch --list-secret-keys >/dev/null 2>&1; then
         rm -rf "$key_dir"
@@ -130,15 +127,15 @@ DisableDownloadTimeout' \
             'SpatialStudio Host Pacman Key <build@spatialstudio.invalid>' \
             rsa2048 sign 0 >/dev/null 2>&1
         gpg --homedir "$key_dir" --batch --import \
-            "$TOOLS_DIR/arch-host/usr/share/pacman/keyrings/archlinux.gpg" \
+            "$keyring_source/archlinux.gpg" \
             >/dev/null 2>&1
         while IFS=: read -r key_id _; do
             [[ -n "$key_id" && "${key_id:0:1}" != '#' ]] || continue
             gpg --homedir "$key_dir" --batch --yes --pinentry-mode loopback \
                 --passphrase '' --quick-lsign-key "$key_id" >/dev/null 2>&1
-        done < "$TOOLS_DIR/arch-host/usr/share/pacman/keyrings/archlinux-trusted"
+        done < "$keyring_source/archlinux-trusted"
         gpg --homedir "$key_dir" --batch --import-ownertrust \
-            "$TOOLS_DIR/arch-host/usr/share/pacman/keyrings/archlinux-trusted" \
+            "$keyring_source/archlinux-trusted" \
             >/dev/null 2>&1
 
         arm_key="$DOWNLOADS_DIR/arch-host/archlinuxarm.gpg"

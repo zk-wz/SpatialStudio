@@ -1,5 +1,7 @@
 # SpatialDesktop 当前进展
 
+2026-10-17，UI优化分支已完成全局宿主环境迁移及 PICO SDK 6.1.9 升级，版本目录、版本清单与诊断常量一致；补齐全局 sense/tracking 缓存，删除 6.0.0 制品、描述符和专属转换缓存后，离线 Debug 编译、模块测试、依赖解析、JNI 与签名检查通过，见 [P1-005/P1-006](phases/phase-1.md) 与[环境证据](../research/development-environment.md)。ADB 无在线设备，SDK 运行和画面未验证；Ubuntu 未实测，不改变现有应用或真机验收状态。
+
 2026-10-16，GitCode日期批次已发布当前19个应用合集（7新增、7版本更新、5合集更新，约11.48 GiB），默认恢复直链匹配1.0.42，旧批次保留；运行目录及HTTPS来源保持。整体Debug构建及主机审核通过，改动按目标分组整理；详见[发布核对](../../AppCenterServer/docs/gitcode-release-audit-20261016.md)及[审核记录](../research/pre-push-review-20261016.md)。
 
 2026-10-16，内置播放器Debug1.0.42保留数据部署，底栏自身不加下方圆角，但整体按主窗口共享小圆角裁切；69项本轮主机检查、初始/播放/缩小状态下角透明区及实际播放通过。固定深色浮窗与控制恢复保持，头显、完整像素Gate和应用审核开放，见[底栏边界修复](../research/device-validation-phase6.md#播放器底栏继承主窗口小圆角裁切)。
@@ -8,7 +10,7 @@
 
 2026-10-15，ChatGPT官方ARM64桌面应用26.1007.71326修订3与Debug客户端1.0.36已部署，名称修正、实际签名升级及数据保留通过；修订3仅包元信息变化，原修订2登录画面证据与用户接受的图形配置保持，认证地区限制、命令隔离及审核仍开放，见[兼容核验](../research/device-validation-phase6.md#codex官方桌面应用兼容核验)。
 
-> 更新：2026-10-16；完整任务状态见阶段 TODO。
+> 更新：2026-10-17；完整任务状态见阶段 TODO。
 
 浏览器安装后默认关联已随Chromium153.0.8010.36-7、Firefox157.0.1-4及Debug1.0.35部署，供给为browser-defaults-20261015-r2；缺省初始化、保留选择及正确桌面身份通过，Firefox设置页与Chromium原生改选成功，Chromium按钮目视开放，见[默认浏览器](../research/device-validation-phase6.md#浏览器安装后的默认关联与设置页切换)。
 

@@ -8,7 +8,7 @@ sysroot="/work/$1"
 ffmpeg="/work/$2"
 out="/work/$3"
 [[ "$out" == /work/tmp/* || "$out" == /work/tools/* ]] || exit 2
-llvm=/work/tools/android-sdk/ndk/29.0.13599879/toolchains/llvm/prebuilt/linux-x86_64/bin
+llvm="${ANDROID_NDK_HOME:?run through scripts/run-arch-linux.sh}/toolchains/llvm/prebuilt/linux-x86_64/bin"
 [[ -f "$sysroot/usr/include/linux/videodev2.h" && -f "$ffmpeg/usr/include/libavformat/avformat.h" ]] || exit 2
 mkdir -p "$out"
 gcc_dir=$(dirname "$(find /usr/lib/gcc/aarch64-linux-gnu -name crtbeginS.o -print -quit)")

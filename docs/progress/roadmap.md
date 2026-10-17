@@ -210,7 +210,7 @@ AppImage/Flatpak 不作为首版主线；具体高价值应用需要时另做兼
 
 |阶段|主题|状态/退出重点|唯一 TODO|
 |---|---|---|---|
-|1|工程/日志|底座完成，新增功能按后续阶段执行|[Phase 1](phases/phase-1.md)|
+|1|工程/日志|既有底座完成；全局宿主维护与 SDK 6.1.9 的 Debug 编译/缓存清理通过，设备运行独立验收|[Phase 1](phases/phase-1.md)|
 |2|PRoot/rootfs|底座完成，恢复扩展单独验收|[Phase 2](phases/phase-2.md)|
 |3|Wayland/Surface|出图正确性完成|[Phase 3](phases/phase-3.md)|
 |4|GPU/L1|G3 正确性完成，L2 阻断保留|[Phase 4](phases/phase-4.md)|

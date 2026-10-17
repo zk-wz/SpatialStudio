@@ -25,11 +25,7 @@ WSL/Linux Bash 管线构建；Android Studio 2025.1.x 仅作可选 IDE/PICO 插�
 - 禁止任何模块反向依赖 `:app`（`gradlew checkModuleBoundaries` 强制）。
 - 新增依赖必须经 `gradle/libs.versions.toml`；版本冻结指针 = repo 根 `versions/manifest.json`。
 - `keystore/`、`keystore.properties`、`local.properties` 是本机 gitignored 资产，不得提交、不得写死路径。
-- 完整 Debug Gate：`./scripts/build-linux.sh`；工具已就绪时可传
-  `--skip-bootstrap`。Arch WSL 用 `./scripts/build-arch-linux.sh`，不要无参数跑
-  `build-linux.sh`（会进 Ubuntu bootstrap）。单独运行 Gradle 时使用
-  `cd SpatialStudio && ./gradlew <task>`；常用任务为
-  `assembleDebug test testDebugUnitTest checkModuleBoundaries`。
+- 完整 Debug Gate：`./scripts/build-linux.sh`；Arch 与 Ubuntu 共用同一 bootstrap，工具已就绪时可传 `--skip-bootstrap`。单独运行 Gradle 前从仓库根加载 `scripts/lib/linux-common.sh`，使用全局 SDK/NDK、Java 与 Gradle/PICO 缓存，再执行 `bash SpatialStudio/gradlew -p SpatialStudio <task>`；常用任务为 `assembleDebug test testDebugUnitTest checkModuleBoundaries`。
 
 ## 模块级文档
 

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
-source "$TOOLS_DIR/activate-host.sh"
 guest_test_with_proot=false
 if (($#)); then
     [[ $# == 1 && $1 == --with-host-proot ]] || die "usage: test-guest-init-linux.sh [--with-host-proot]"

@@ -6,7 +6,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 ## 开发前必读
 
-- 从项目根目录的 WSL2/Linux Bash 执行命令，工具链、下载和生成文件留在项目内。
+- 从项目根目录的 WSL2/Linux Bash 执行命令，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
 - 本机参数写入不提交的 `spatialstudio.local.toml`，设备操作统一使用 `scripts/adb-linux.sh`。
 - 当前开发与实验使用 Debug。改代码前先读[当前进展](docs/progress/progress.md)和所属阶段任务，完成后验证受影响模块。
 - Git 提交由用户明确要求整理工作时触发；完整协作要求见 [AGENTS.md](AGENTS.md)。
@@ -17,18 +17,10 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 ## 构建与验证
 
-先按宿主系统准备工具链，以下两种方式选一种。
-
-### Ubuntu 宿主
+Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、Java、Gradle/PICO 依赖缓存、Rust 与可用的宿主工具；路径选择见[本机配置](CONFIGURATION.md)。
 
 ```bash
-./scripts/bootstrap-ubuntu-linux.sh
-```
-
-### Arch 宿主
-
-```bash
-./scripts/bootstrap-arch-linux.sh
+./scripts/bootstrap-linux.sh
 ```
 
 ### 构建 Debug APK
