@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.dsl.DefaultWindowContainer
@@ -17,6 +20,8 @@ import com.pico.spatial.ui.foundation.dsl.WindowContainer
 import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
 import com.pico.spatial.ui.platform.resize.CaptionBarType
 import com.pico.spatial.ui.foundation.dsl.SpatialAppScope
+import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
+import com.pico.spatial.ui.platform.SpatialAudioEffectPlayer
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.zkwz.spatialstudio.content.ManagementPage
 import com.zkwz.spatialstudio.content.onboarding.OnboardingPage
@@ -40,7 +45,30 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
             defaultCaptionBarType = CaptionBarType.AutomaticHide
         },
     ) {
-        PicoTheme { OnboardingPage(graph, onboarding) }
+        // SpatialUI does not inject its audio provider into a custom WindowContainer;
+        // provide the SDK implementation so StateSuccess is not a silent no-op.
+        val context = LocalContext.current
+        val audioPlayer = remember(context) {
+            runCatching {
+                val type = Class.forName("com.pico.spatial.ui.platform.SpatialAudioEffectPlayerImpl")
+                type.getConstructor(Long::class.javaPrimitiveType, android.content.Context::class.java)
+                    .newInstance(0L, context) as SpatialAudioEffectPlayer
+            }.getOrNull()
+        }
+        DisposableEffect(audioPlayer) {
+            onDispose {
+                runCatching {
+                    audioPlayer?.javaClass?.getMethod("cancel\$platform_release")?.invoke(audioPlayer)
+                }
+            }
+        }
+        if (audioPlayer != null) {
+            CompositionLocalProvider(LocalAudioEffectPlayer provides audioPlayer) {
+                PicoTheme { OnboardingPage(graph, onboarding) }
+            }
+        } else {
+            PicoTheme { OnboardingPage(graph, onboarding) }
+        }
     }
 
     DefaultWindowContainer {
