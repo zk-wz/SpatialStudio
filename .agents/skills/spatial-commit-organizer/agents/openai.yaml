@@ -1,6 +1,0 @@
-interface:
-  display_name: "会话整理提交"
-  short_description: "按用户明确指令整理会话改动、按目标划分提交，并保护其他会话内容"
-  default_prompt: "使用 $spatial-commit-organizer 整理当前会话尚未提交的工作，按目标合并或拆分后本地提交，并报告排除项。涉及APK的构建、部署和设备实验统一使用Debug；仅用户当轮明确要求才进入Android Release专项，不自动交接Release换装命令。"
-policy:
-  allow_implicit_invocation: false

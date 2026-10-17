@@ -9,8 +9,9 @@
 set -euo pipefail
 
 REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+source "$REPO/scripts/lib/arch-build-common.sh"
 CACHE="$REPO/downloads/guest-base"
-WORK="/opt/sd-build/guest-base"
+WORK="$BUILD_ROOT/guest-base"
 ROOT="$WORK/root"
 CONF="$WORK/pacman.conf"
 EMPTY_HOOKS="$WORK/empty-hooks"
@@ -64,7 +65,6 @@ CheckSpace
 HoldPkg = pacman glibc
 DownloadUser = root
 DisableSandbox
-DisableDownloadTimeout
 HookDir = $EMPTY_HOOKS
 [core]
 Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
@@ -86,17 +86,11 @@ Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
 Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
 EOF
 
-# Host pacman (x86_64) talking to an aarch64 root: need the aarch64-aware
-# config. The WSL distro pacman is x86_64; --config + -r is how the Mesa
-# sysroot is populated.
-for _ in $(seq 1 60); do
-  [[ -f /var/lib/pacman/db.lck ]] || break
-  sleep 2
-done
+# All transactions target the overlay; the shared helper keeps target package
+# trust and logs in the project rather than touching the host pacman state.
+arch_pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" -Sy
 
-pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" -Sy
-
-pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" \
+arch_pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" \
   --noconfirm --noscriptlet --needed -S "${PACKAGES[@]}"
 
 # This delta contains no baseline shell and its packages are ARM binaries:
@@ -146,7 +140,7 @@ fi
 mkdir -p "$ROOT/usr/local/share/spatialdesktop"
 # ARM sync package names for the store offline filter. Must run before the
 # sync databases are deleted from the overlay root.
-pacman --config "$CONF" -r "$ROOT" -Sql | LC_ALL=C sort -u \
+arch_pacman --config "$CONF" -r "$ROOT" -Sql | LC_ALL=C sort -u \
   > "$ROOT/usr/local/share/spatialdesktop/arm-sync-names-v1.txt"
 # Product overlay must not ship pacman sync databases: their filenames go
 # stale and later on-device transactions 404. Keep the local database.

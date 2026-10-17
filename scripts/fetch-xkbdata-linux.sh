@@ -18,9 +18,10 @@ printf '623a88fe63c6aefe3621bdfd5ba72764  %s\n' "$tarball" | md5sum -c - >/dev/n
 if [[ ! -f "$src_dir/meson.build" ]]; then
     tar -xf "$tarball" -C "$cache_dir"
 fi
-meson_bin="$MESON_VENV/bin/meson"
-ninja_bin="$MESON_VENV/bin/ninja"
-[[ -x "$meson_bin" && -x "$ninja_bin" ]] || die "Meson venv missing; run scripts/bootstrap-linux.sh"
+require_command meson
+require_command ninja
+meson_bin="$(command -v meson)"
+ninja_bin="$(command -v ninja)"
 if [[ ! -f "$xkb_root/rules/evdev" ]]; then
     rm -rf "$build_dir" "$stage"
     "$meson_bin" setup "$build_dir" "$src_dir"

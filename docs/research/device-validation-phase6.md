@@ -54,8 +54,8 @@ source tools/activate-host.sh
 configure_java_proxy
 (cd SpatialStudio && GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash ./gradlew assembleDebug :spatial-window-host:testDebugUnitTest checkModuleBoundaries -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.37.json -PguestBaseSnapshot=downloads/guest-base/frozen/9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db --console=plain)
 bash scripts/install-linux.sh --configuration Debug
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture --window-id <刚列出的目标windowId>
+python3 scripts/device_debug.py windows
+python3 scripts/device_debug.py capture --window-id <刚列出的目标windowId>
 ```
 
 ## AVF可行性结论
@@ -262,7 +262,7 @@ GIMP3.2.6上游[系统sessionrc](https://raw.githubusercontent.com/GNOME/gimp/GI
 证据在tmp/gimp-current-size/result.json、windows.json、personal-sessionrc、system-sessionrc、resized-window.json、retained-start-window.json和final-windows.json；实际截图为tmp/spatial-device-debug/20261008-224451-231546-capture/（原窗口）、20261008-225101-890143-capture/（调整后的原窗口）、20261008-225146-601800-capture/（保留会话副本启动）。复查使用Debug窗口快照命令，再按实际返回的windowId调用同skill的capture；已有成功证据不重复开窗。此尺寸以当前125%字号档为准，其他字号沿用共享缩放，用户后续手动修改仍正常记忆。
 
 ```bash
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+python3 scripts/device_debug.py windows
 ```
 
 本轮只验证Debug；Android Release不在本轮范围，默认不交接换装命令。
@@ -592,7 +592,7 @@ configure_java_proxy
 scripts/install-linux.sh --configuration Debug
 scripts/smoke-device-linux.sh --configuration Debug
 scripts/adb-linux.sh shell am startservice -n com.zkwz.spatialstudio/.supervisor.RuntimeProbeService -a com.zkwz.spatialstudio.action.service.LAUNCH_TERMINAL
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
+python3 scripts/device_debug.py windows
 # 基于刚列出的目标windowId执行capture；不要使用历史ID。
 ```
 
@@ -686,8 +686,8 @@ API36/arm64与Debug入口。测试程序临时文件/隔离Office profile在验�
 scripts/build-linux.sh --skip-bootstrap
 scripts/install-linux.sh --configuration Debug
 scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 2
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py windows
-python3 .agents/skills/spatial-device-debug/scripts/device_debug.py capture --window-id <本轮临时文档窗口ID>
+python3 scripts/device_debug.py windows
+python3 scripts/device_debug.py capture --window-id <本轮临时文档窗口ID>
 ```
 
 正常交互从运行列表“请求关闭”或应用内关闭进入；系统X需在头显实际点击。仅用临时
@@ -1302,7 +1302,7 @@ Thunar→mpv、其它工具包、异步启动、实际窗口销毁/重建期间�
 
 ## 复验与 Release
 
-Debug 真机入口（拖放实现验证同时遵守[应用共同契约](../../.agents/skills/spatial-app-deployment/SKILL.md)）：
+Debug 真机入口（拖放实现验证同时遵守[应用接入规则](../../AGENTS.md#72-应用接入与部署)）：
 
 ```bash
 source tools/activate-host.sh
@@ -1703,7 +1703,7 @@ Android Release未安装或运行；`run-as`上传只支持Debug，Release不开
 | 共享平台 | 修复：新尺寸就绪与纹理保留合同 | 公共同步缺陷及最终模块回归分别有证据 |
 | 应用自身 | 不改：保持正常材质 | 当前源帧根因在芯片清屏分支，原弹窗已复验 |
 
-本轮证据在本机`tmp/spatial-device-debug/`，不入库。复核入口为`device_debug.py windows`、按实时windowId执行`capture`及`collect`；用上述UTC区间筛选events.jsonl与events-native.jsonl，并对照session-output.log。本节保留升级前日志证据，当前同步返回值与弹窗像素证据见下述诊断；启动/缩放与头显逐帧对应、Release仍未证明。
+本轮证据在本机`tmp/spatial-device-debug/`，不入库。复核入口为`scripts/device_debug.py windows`、按实时windowId执行`capture`及`collect`；用上述UTC区间筛选events.jsonl与events-native.jsonl，并对照session-output.log。本节保留升级前日志证据，当前同步返回值与弹窗像素证据见下述诊断；启动/缩放与头显逐帧对应、Release仍未证明。
 
 ### 当前设备硬解能力与接入条件
 
@@ -3674,3 +3674,27 @@ APK SHA-256为`1a1818d4c4f888dd39724a0d9e156932f63f9edc3eabd749d67dc7e583710993`
 本轮最大一个自有播放器及其选片浮窗。首个初始页取证窗口随后已退役，精确root查询为空，未向其他窗口投递输入；无新崩溃记录，仅另开一次窗口完成播放与缩小范围。此像素修复证明Android控件不再填充内容圆角外区域，不能扩大为头显最终光学验收；此前浮窗空间触达、悬停与完整媒体像素Gate的未证明项保持，Android Release不在本轮范围。
 
 收尾：初始、播放默认尺寸和缩小状态各检查84个下角弧线外安全采样点，最大alpha均为0；弧线内底栏保留，未通过整体隐藏控件消除越界。自建窗口已关闭，设备自有测试视频及调试图像回执已清理，用户资料保留；TODO与差异检查通过，本轮未提交或push。
+
+## 管理页底部反馈改为官方 Snackbar
+
+2026-10-17，安装、启动和事务结果的底部提示从自定义 Row/圆角底改为官方 `SnackbarHost`/`LocalSnackbarHostState`：进度使用 leading `CircularProgressIndicator`，结果使用默认 Snackbar 玻璃底和系统动画，取消/检查/重试作为 trailing action。PICO Emulator 6.1 实际画面确认启动失败提示显示在管理窗口底部、无自定义深色条；安装进行中的进度 Snackbar 与真实取消操作仍需在下一轮实际安装中复核。`assembleDebug`、JVM、模块边界与 design-style 校验通过。
+
+## 首次引导与首页最近使用（PICO Emulator 6.1）
+
+2026-10-17，按用户要求实现首次引导和首页最近使用，验证环境仍为 PICO Emulator 6.1.0 bundle（x86_64、API 36），Debug APK 同签名安装；用户当前没有真机，本节只记录模拟器证据。首次启动关闭默认管理窗口，打开一个关闭材质背景、标题栏自动隐藏的非默认 WindowContainer `onboarding-ui` 作为文字层；不做 Stage、skybox、IBL 或压暗，文字和按钮直接叠在环境上，没有面板底色或标题栏。未接入手势、眼动或任何校准/权限。
+
+引导为欢迎页、三段说明页和完成页。欢迎页点击“开始”之前不会启动 rootfs 安装；点击后才开始解压运行环境，并在底部以正文大小显示转圈和“正在准备运行环境”。转圈文字从上方下沉到底部，随后进入说明页；说明页分三页展示应用、文件互通和一次准备，每页点击“继续”前进；翻页时旧页向左滑出、新页从右侧滑入，底部准备状态保持不动。环境在引导途中完成时，底部只显示小号绿色对勾和“运行环境已就绪”，不播放音效；走完引导时环境已就绪，在完成页显示对勾、“一切就绪”和“开始使用”，此时播放一次 `SpatialSoundEffect.StateSuccess`；走完引导但环境未完成时，转圈从底部移到屏幕中央并放大，完成后在中央显示绿色圆圈对勾和音效。环境失败时显示重试。
+
+完成“开始使用”后关闭 Stage 并重新打开 `launcher` 窗口进入管理页；设置页新增“引导”分段和“重新播放引导”按钮，只把引导标记写为未完成并重新打开 Stage，不删除应用、设置或 rootfs，用于重复预览；`files/onboarding-completed` 写入后，force-stop 再启动直接进入管理页，不再显示引导。首页只保留“最近应用”和“最近文件”两个区块，整页 LazyColumn 可滚动；应用为小胶囊（20dp 图标+名称，最多 8 个），文件行显示图标、文件名、目录和相对时间。最近应用只记录用户在应用中心或首页手动打开的成功启动，最多 8 条；最近文件只解析 Guest 的 `~/.local/share/recently-used.xbel`，限定 `/home/spatialdesktop` 与 `/mnt/shared`，过滤隐藏目录、日志/临时/配置文件，最多 8 条，不扫描文件系统、不监听变化。模拟器中写入一条 foot 最近应用和一条 Documents PDF 记录后，胶囊与文件行均正确显示；空数据时显示对应空状态。
+
+`verify-design-style.sh` PASS、`:app:compileDebugKotlin`、`:app:testDebugUnitTest`、`checkModuleBoundaries` 通过；模拟器画面确认欢迎页、说明页、底部状态、完成页、最终对勾和首页；文字直接叠在模拟器房间上，无面板底色、无压暗、无 Stage。唤醒/推进通过 ADB TAB/DPAD_CENTER 完成，未注入空间射线。未验证：真机/头显上的实际叠加观感、系统成功音的实际音量、首页文件点击的 `xdg-open` 路径、真实应用启动后的最近应用落盘、英文界面、TabBar hover、关闭默认窗口后画面底部出现的小蓝图标（疑似系统最小化/最近窗口标识）以及 Release。完成页音效最初没有声音：原因不是模拟器静音，而是自定义 WindowContainer 没有注入 `LocalAudioEffectPlayer`，默认的 `InvalidSpatialAudioEffectPlayer` 只打印 “None SpatialAudioEffectPlayer provider”。改为在 WindowContainer 内注入 SDK 的 `SpatialAudioEffectPlayerImpl` 后，logcat 确认实际类为 `SpatialAudioEffectPlayerImpl`，不再走空实现；模拟器上仍无法确认实际可听音量。设置页“引导”分段与“重新播放引导”按钮已显示；模拟器空间输入无法直接点中按钮，重播通过将引导标记写回未完成后重启验证，按钮调用同一 reset。探针结论：Stage 默认面板的 Compose 内容不渲染；AttachmentPanel 的 ViewLink 带默认浅色面片，清除 ComposeView 背景无效；最终改用 `enableMaterialBackground=false`、`CaptionBarType.AutomaticHide` 的 WindowContainer，文字层无底色和标题栏。临时探针代码已移除，未进入最终 APK；截图与 seed 文件已清理，未提交。
+
+## PICO Emulator 6.1 管理页窗口化导航
+
+2026-10-17用户要求管理页按PICO窗口模型重构并根据实际画面迭代。六个模块由窗口外TabBar（默认仅图标，hover展开标签，supportContent；图标固定24dp、文字固定字号/行高）；六个官方分类由窗口外左侧无标题Augment（130dp，SideNavigation内容）常驻展示，左侧12dp/右侧6dp内边距，条目104dp并加spatialHoverEffect，标签默认可见；刷新按钮位于应用中心标题行搜索框右侧，使用等宽描边圆形箭头并在点击时旋转600ms；刷新按钮容器使用fillTertiary（与搜索框同级底色），安装等主按钮使用SpatialUI默认主色，设置SegmentControl选中项使用fillPrimary/labelPrimaryLight；详情返回为窗口上方左对齐的圆形IconButton Augment（透明容器，透出Augment玻璃），不再占用左上缩放角；应用中心搜索并入窗口标题行；底部Toolbar移除；应用卡片补充分类与版本并改为三列；“其他应用”分类标签缩短为“其他”。官方Subwindow宽度固定360dp且高度随主窗，无法满足“更窄、常驻、无标题”的要求，因此分类面板改用Augment。
+
+验证环境为PICO Emulator 6.1.0 bundle（x86_64、API 36），Debug APK同签名安装。`adb exec-out screencap`仅得到空间背景，不含空间合成窗口；视觉核对使用宿主窗口PrintWindow捕获：应用中心确认左侧分类Augment（无标题）、标题行搜索与刷新、三列卡片；详情页确认左上返回Augment；设置页确认顶部SegmentControl与单列内容。TabBar仍使用supportContent的hover展开；模拟器内未能稳定取得展开过程画面，拉伸问题保留待真机复核。临时默认页/详情探针只用于对应截图，随后恢复首页默认。
+
+`verify-design-style.sh`（app源码，传入5个app自有颜色）无错误；`:app:assembleDebug`、`:app:testDebugUnitTest`与`checkModuleBoundaries`通过。TabBar悬停展开动画、头显射线/近场交互、英文界面、列表/横向溢出与Release均未验证，不能由模拟器画面扩大为真机或头显验收。
+
+截图与浏览器依赖沙箱只保留在项目忽略的`tmp/`，未提交。

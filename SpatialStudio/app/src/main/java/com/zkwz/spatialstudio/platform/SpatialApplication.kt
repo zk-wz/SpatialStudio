@@ -272,6 +272,16 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
                 File(filesDir, "linux/runtime/package.sock")
             }
+            val recentApps = com.zkwz.spatialstudio.content.onboarding.RecentAppsStore(
+                File(filesDir, "recent-apps.json"), appScope,
+            )
+            val recentFiles = com.zkwz.spatialstudio.content.onboarding.RecentFilesStore(
+                home = File(filesDir, "linux/home"),
+                external = android.os.Environment.getExternalStorageDirectory(),
+            )
+            val onboarding = com.zkwz.spatialstudio.content.onboarding.OnboardingStore(
+                File(filesDir, "onboarding-completed"),
+            )
             val storeController = StoreController(
                 catalog = catalog,
                 packages = packageClient,
@@ -286,6 +296,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 projectRepository = projectRepository,
                 settingsSaved = settings::awaitFontSave,
                 homeDirectory = File(filesDir, "linux/home"),
+                recentApps = recentApps,
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
                 homeDirectory = File(filesDir, "linux/home"),
@@ -296,6 +307,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
                 fileAccess = com.zkwz.spatialstudio.storage.createFileAccess(this),
+                recentApps = recentApps,
+                recentFiles = recentFiles,
+                onboarding = onboarding,
                 settings = settings,
                 provisioner = provisioner,
                 launcher = launcher,
@@ -326,7 +340,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
 
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
-            launch { mainApp(this, graph) }
+            launch { mainApp(this, graph, onboarding) }
 
             appScope.launch {
                 supervisor.state.collect { state ->

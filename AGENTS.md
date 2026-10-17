@@ -2,9 +2,11 @@
 
 本文件规定开发、验证和提交要求。首次参与先读核心规范，再按任务查阅对应章节；操作入口见 [README](README.md)。
 
+> **环境迁移（临时）**：在新机器或新 WSL 环境首次参与前，必须先完整执行 [MIGRATION.md](MIGRATION.md)。迁移并验证通过后删除该文件和本引用；不要带着迁移文档进入后续开发。
+
 ## 核心规范
 
-1. 在项目根目录使用 WSL2/Linux Bash，工具链、下载和生成文件留在项目内。
+1. 在项目根目录使用 WSL2/Linux Bash，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
 2. 本机参数只写入不提交的 `spatialstudio.local.toml`，设备操作统一经过 `scripts/adb-linux.sh`。
 3. 改代码前先读当前进展和所属阶段任务；关键技术改动先核对官方资料与已有真机证据。
 4. 保持单 PRoot 会话、单 Smithay 合成器和 GPU 主路径。
@@ -43,9 +45,9 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 ### 2.2 命令行环境
 
-- 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，使用项目内 Linux SDK/NDK、JDK、Gradle、Rust、Zig 和 Mesa/Arch 构建域；入口见 [README](README.md)。
-- Android licenses 由项目内 command-line tools 管理；Gradle 资产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
-- 脚本从 `spatialstudio.local.toml` 读取本机参数，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口，也不得用散落环境变量绕过配置。
+- 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，复用全局 Android CLI/SDK/NDK、JDK、Gradle/PICO 制品缓存、Rust/Cargo 与可用的 Meson/Ninja/Zig；Arch 额外复用全局交叉编译器和 pacman，Ubuntu 使用项目内受控 Arch 构建域。项目专用 PRoot、ARM sysroot 和交叉库留在项目内，目标包事务不得修改宿主包数据库或密钥环。两发行版统一使用 `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`；入口见 [README](README.md)。
+- Android SDK 与 licenses 由宿主全局工具管理，项目 bootstrap 不安装第二份 SDK/CLI；Gradle 资产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
+- 本机覆盖项从 `spatialstudio.local.toml` 读取，标准工具链环境变量与 PATH 用于全局自动发现，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口；业务配置不得使用散落环境变量绕过 schema。
 - 设备入口使用 `scripts/adb-linux.sh` 和 Linux adb 客户端；WSL2 NAT 下可按配置启动 Windows adb USB 服务，防火墙仅放行当前 WSL NAT 子网。
 - 正式入口禁止调用 Windows PowerShell 或 `cmd.exe`。本地模拟器可按配置启动 Windows X Server；引入其它 Windows 工具前先扩展并校验配置 schema。
 - 后台脚本使用绝对工具路径或自行探测，不依赖交互终端的 PATH。
@@ -56,13 +58,13 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 |---|---|
 | 临时验证文件 | `tmp/`；及时清理不再使用的日志、探针和脚本 |
 | 大文件下载 | `downloads/`；不提交下载内容 |
-| 宿主工具链 | `tools/`；不提交工具产物 |
+| 项目专用工具与构建域 | `tools/`；全局工具不复制进项目，不提交工具产物 |
 | 平台上游源码 | `upstream/`；Smithay、PRoot、libandroid-shmem 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
 | 应用构建文件 | `AppCenterServer/apps/<应用或套件>/workspace/`；下载、源码、sysroot、编译与产物均留在该目录，不提交 |
 | Android/PICO 工程 | `SpatialStudio/` |
 | 项目文档 | `docs/` 全量提交；根目录保留入口、核心规范和操作指南 |
 
-- 除用户明确要求外，下载和生成文件不得放到项目外；脚本中的项目路径使用相对路径。
+- 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
 - 入库的上游内容必须使用固定 URL/hash、submodule 或补丁流程；调研记录公开链接和独立结论，不复制项目外本机文件作为输入或证据。
 - PRoot、Mesa、Smithay、rootfs 和第三方依赖锁定版本、commit/hash，记录许可证，保持可复现构建。
@@ -99,7 +101,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 - 宿主缺少真实权限、隔离或硬件接口时标“受限”，证据足够后停止该范围的兼容尝试，不自动扩展为固件、虚拟机或替代架构任务。禁止以跳过保护、吞错误、伪造成功、应用倍率补偿或软件路径冒充能力修复；根因明确且用户已接受具体影响的降级仅限已接受版本、配置和能力，不全局关闭其它保护。
 - 临时因果干预使用独立诊断配置，声明影响、预算和停止线，结束后精确清理，不进入产品默认值。复验原故障通过才标“已解决”，原位保留修复摘要和证据；未验标“待验证”，能力缺失仍标“受限”。单项解决不自动完成应用审核。
 
-分层记录和操作流程见[故障处理流程](.agents/skills/spatial-app-deployment/references/application-troubleshooting.md)。
+分层记录和操作流程按本节要求执行。
 
 ### 3.3 规划与实验不一致时
 
@@ -188,29 +190,29 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 - `.desktop Exec` 结构化解析为 argv，不将未知字符串交给 `sh -c`。
 - Release 不默认暴露 SSH/VNC/X11 TCP/调试 Activity；IPC 校验 peer UID、长度、FD 和协议版本。
 
-## 7. 专项工作与项目 skill
+## 7. 专项工作与 skill
 
-按任务读取对应 `SKILL.md` 和必要引用，不因普通打开应用或无关操作扩张专项流程。新建或实质修改 skill 时使用 `$skill-creator`，同步引用、UI 元数据和触发规范，不纳入初始化占位内容。
+按任务加载宿主提供的对应 skill 和必要引用，不因普通打开应用或无关操作扩张专项流程。新建或实质修改 skill 时使用宿主提供的 `skill-creator`，同步引用、UI 元数据和触发规范，不纳入初始化占位内容。
 
 ### 7.1 PICO 官方资料
 
-涉及 PICO OS 6、Spatial SDK、WindowContainer/Stage、空间模式、Spatial UI、生命周期、焦点、Plugin/Editor/Emulator 或 SDK 兼容时，使用 [pico-spatial-sdk](.agents/skills/pico-spatial-sdk/SKILL.md)。联网读取官方中文 llms.txt 与直接相关页面，核对语料版本和真机证据；网络失败按 skill 有界回退并注明未证明项，不整套复制动态语料。
+涉及 PICO OS 6、Spatial SDK、WindowContainer/Stage、空间模式、Spatial UI、生命周期、焦点、Plugin/Editor/Emulator 或 SDK 兼容时，使用宿主提供的 PICO Spatial skill（如 `spatial-sdk-guideline`、`pico-cli`）。联网读取官方中文 llms.txt 与直接相关页面，核对语料版本和真机证据；网络失败按 skill 有界回退并注明未证明项，不整套复制动态语料。
 
 ### 7.2 应用接入与部署
 
-安装尝试、功能验证、故障处理、新增配方或目录、启动适配和审核收录使用 [spatial-app-deployment](.agents/skills/spatial-app-deployment/SKILL.md)。普通打开、纯截图和素材准备不触发完整接入流程。
+安装尝试、功能验证、故障处理、新增配方或目录、启动适配和审核收录按本节与[应用中心指南](APP-CENTER.md)执行。普通打开、纯截图和素材准备不触发完整接入流程。
 
 分别记录审核状态、Guest/Host 实现、分发配置和 APK 类型。管理员确认指定版本及适配、完成客户端与服务供给后，才标 `verified` 并勾选应用 TODO；自动矩阵、GPU、安全、性能与 APK 发布独立维护。当前供给使用本地目录和独立 HTTPS 服务，动态验证按第 4 节执行。
 
 ### 7.3 阶段 TODO 维护
 
-实施、验证、回归、阻塞或规划调整使用 [spatial-todo-maintenance](.agents/skills/spatial-todo-maintenance/SKILL.md)，格式见 [TODO 规范](docs/progress/todo-format.md)。客户端唯一清单为 `docs/progress/phases/phase-*.md`，逐款应用供给只在 Phase 6.3 定义；服务任务位于 `AppCenterServer/docs/TODO.md`，设计位于同目录 `plan.md`。
+实施、验证、回归、阻塞或规划调整按 [TODO 规范](docs/progress/todo-format.md)维护。客户端唯一清单为 `docs/progress/phases/phase-*.md`，逐款应用供给只在 Phase 6.3 定义；服务任务位于 `AppCenterServer/docs/TODO.md`，设计位于同目录 `plan.md`。
 
-客户端通过稳定 ID 引用服务任务，服务项目不指定客户端阶段。进展只保留最近日期、当前结果与剩余工作；取消任务直接删除并修正依赖，已解决应用问题原位保留摘要和证据。同步精简 progress，并运行 skill 的 TODO 校验脚本。
+客户端通过稳定 ID 引用服务任务，服务项目不指定客户端阶段。进展只保留最近日期、当前结果与剩余工作；取消任务直接删除并修正依赖，已解决应用问题原位保留摘要和证据。同步精简 progress，并运行 `python3 scripts/check_todos.py`。
 
 ### 7.4 应用构建
 
-新增配方、维护版本/补丁、生成安装包与客户端清单使用 [spatial-app-builder](.agents/skills/spatial-app-builder/SKILL.md)。配方位于 `AppCenterServer/apps/<应用或套件>/`，`client-versions/<客户端版本>.json` 同时供客户端注册表和分发工具使用。
+新增配方、维护版本/补丁、生成安装包与客户端清单按 [AppCenterServer 协作约定](AppCenterServer/AGENTS.md)执行。配方位于 `AppCenterServer/apps/<应用或套件>/`，`client-versions/<客户端版本>.json` 同时供客户端注册表和分发工具使用。
 
 每个应用或套件对外只提供一个带名称、版本与内容修订的 tar.gz，包含相对固定 APK 基线的完整依赖、基线升级/GPU/入口包、签名数据库和原始包签名。客户端安全解包后由固定 PackageService 本地安装；内部 pkg 不单独提供直链。
 
@@ -218,17 +220,17 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 ### 7.5 测试集维护与使用
 
-素材维护、重建和上传使用 [spatial-test-cases](.agents/skills/spatial-test-cases/SKILL.md)，操作说明统一见 [TEST-CASES.md](TEST-CASES.md)，不新增归档流程；只启动已准备好的应用不触发。
+素材维护、重建和上传按 [TEST-CASES.md](TEST-CASES.md)执行，不新增归档流程；只启动已准备好的应用不触发。
 
 ### 7.6 根目录文档维护
 
-根目录规范、指南、命名和引用维护使用 [spatial-root-docs](.agents/skills/spatial-root-docs/SKILL.md)。只要求审阅时不改文件；授权修改后完成正文、引用与静态检查。纯文档维护不触发设备操作或改变验收状态。
+根目录规范、指南、命名和引用维护按本节约定执行。只要求审阅时不改文件；授权修改后完成正文、引用与静态检查。纯文档维护不触发设备操作或改变验收状态。
 
 ## 8. 提交与文档同步
 
 ### 8.1 本地 Git 提交
 
-用户在会话内明确要求整理工作时，使用 [spatial-commit-organizer](.agents/skills/spatial-commit-organizer/SKILL.md)核对范围、分组、检查并提交；开发、验证或文档修改不自动触发提交。
+用户在会话内明确要求整理工作时，按本节规则核对范围、分组、检查并提交；开发、验证或文档修改不自动触发提交。
 
 改文件前确认工作区与暂存区状态，记录本会话改动归属。默认仅提交当前会话尚未提交的改动；用户明确要求整理全部修改时才纳入其它会话。未明确要求不 push。
 

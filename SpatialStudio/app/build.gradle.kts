@@ -13,6 +13,11 @@ plugins {
 val nativeTargetDir = rootProject.file("../native/target")
 val spatialNativeSo =
     nativeTargetDir.resolve("aarch64-linux-android/release/libspatial_native.so")
+val selectedNdkHome = rootProject.extra["selectedNdkHome"] as File
+val selectedNdkProperties = selectedNdkHome.resolve("source.properties")
+if (!selectedNdkProperties.isFile) {
+    throw GradleException("Selected Android NDK is missing source.properties: $selectedNdkHome")
+}
 val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
 val childWindowTransparentEdgeDp =
     providers.gradleProperty("spatialChildWindowTransparentEdgeDp").orElse("12").get()
@@ -43,16 +48,22 @@ val cargoBuildNative = tasks.register<Exec>("cargoBuildNative") {
     description = "Cross-compiles native/crates/native-bridge to arm64-v8a via cargo-ndk"
     dependsOn("buildXkbCommon", prepareUsvg)
     workingDir = rootProject.file("../native")
-    val ndkHome = runCatching {
-        androidComponents.sdkComponents.ndkDirectory.get().asFile.absolutePath
-    }.getOrElse {
-        val props = Properties()
-        val f = rootProject.file("local.properties")
-        if (f.exists()) props.load(FileInputStream(f))
-        val sdk = props.getProperty("sdk.dir") ?: error("sdk.dir missing in local.properties")
-        "$sdk/ndk/29.0.13599879"
+    environment("ANDROID_NDK_HOME", selectedNdkHome.absolutePath)
+    inputs.file(selectedNdkProperties)
+    inputs.property("ndkHome", selectedNdkHome.absolutePath)
+    val ndkStamp = nativeTargetDir.resolve("aarch64-linux-android/.spatial-ndk")
+    val ndkIdentity = selectedNdkHome.absolutePath + "\n" + selectedNdkProperties.readText()
+    doFirst {
+        // Cargo does not track in-place NDK updates. Invalidate only the Android
+        // target on toolchain changes, not every incremental Gradle build.
+        if (!ndkStamp.isFile || ndkStamp.readText() != ndkIdentity) {
+            delete(nativeTargetDir.resolve("aarch64-linux-android"))
+        }
     }
-    environment("ANDROID_NDK_HOME", ndkHome)
+    doLast {
+        ndkStamp.parentFile.mkdirs()
+        ndkStamp.writeText(ndkIdentity)
+    }
     environment("CARGO_TARGET_DIR", nativeTargetDir.absolutePath)
     commandLine("cargo", "ndk", "-t", "arm64-v8a", "-P", "35", "build", "--release",
         "--manifest-path", "crates/native-bridge/Cargo.toml")
@@ -139,10 +150,9 @@ val buildLibmpvAndroid = tasks.register<Exec>("buildLibmpvAndroid") {
     group = "build"
     description = "Cross-builds the Host libmpv MediaCodec/FFmpeg engine for arm64-v8a"
     workingDir = rootProject.file("..")
-    linuxScript("../scripts/run-arch-linux.sh", "scripts/build-libmpv-android-linux.sh")
+    linuxScript("../scripts/build-libmpv-android-linux.sh")
     inputs.files(
         rootProject.file("../scripts/build-libmpv-android-linux.sh"),
-        rootProject.file("../scripts/run-arch-linux.sh"),
         rootProject.file("../scripts/lib/linux-common.sh"),
         rootProject.file("../versions/manifest.json"),
         project(":media-bridge").file("src/main/cpp/spatial_media_jni.cpp"),
@@ -199,6 +209,15 @@ val buildGuestClient = tasks.register<Exec>("buildGuestClient") {
         file("guest-bin-asset/guest-bin/guest-window-probe"),
     )
 }
+// Shell builders and AGP must use the same explicitly selected host NDK.
+tasks.withType<Exec>().configureEach {
+    environment("ANDROID_NDK_HOME", selectedNdkHome.absolutePath)
+    if (name in setOf("buildProotNative", "buildXkbCommon", "buildLibmpvAndroid")) {
+        inputs.file(selectedNdkProperties)
+        inputs.property("ndkHome", selectedNdkHome.absolutePath)
+    }
+}
+
 
 val buildMesa = tasks.register<Exec>("buildMesa") {
     group = "build"
@@ -208,6 +227,8 @@ val buildMesa = tasks.register<Exec>("buildMesa") {
     inputs.files(
         rootProject.file("../scripts/build-mesa-linux.sh"),
         rootProject.file("../scripts/mesa/build-in-wsl.sh"),
+        rootProject.file("../scripts/run-arch-linux.sh"),
+        rootProject.file("../scripts/lib/arch-build-common.sh"),
         rootProject.file("../versions/manifest.json"),
     )
     outputs.file(file("mesa-asset/gpu-mesa.tar.zst"))
@@ -262,6 +283,8 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     inputs.files(
         rootProject.file("../scripts/build-gpuclients-linux.sh"),
         rootProject.file("../scripts/mesa/build-gpuclients-in-wsl.sh"),
+        rootProject.file("../scripts/run-arch-linux.sh"),
+        rootProject.file("../scripts/lib/arch-build-common.sh"),
         rootProject.file("../native/gpu-probes"),
     )
     outputs.files(
@@ -285,6 +308,8 @@ val fetchGuestBase = tasks.register<Exec>("fetchGuestBase") {
     inputs.files(
         rootProject.file("../scripts/fetch-guest-base-linux.sh"),
         rootProject.file("../scripts/guest-base/build-in-wsl.sh"),
+        rootProject.file("../scripts/run-arch-linux.sh"),
+        rootProject.file("../scripts/lib/arch-build-common.sh"),
     )
     outputs.file(file("guest-base-asset/guest-base.tar.zst"))
     outputs.file(file("guest-base-asset/guest-base-manifest.json"))
@@ -299,6 +324,8 @@ val buildPackageService = tasks.register<Exec>("buildPackageService") {
     inputs.files(
         rootProject.file("../scripts/build-package-service-linux.sh"),
         rootProject.file("../scripts/guest-base/build-package-service-in-wsl.sh"),
+        rootProject.file("../scripts/run-arch-linux.sh"),
+        rootProject.file("../scripts/lib/arch-build-common.sh"),
         rootProject.file("../native/package-service"),
     )
     outputs.files(
@@ -416,7 +443,6 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 android {
     namespace = "com.zkwz.spatialstudio"
     compileSdk = 36
-    ndkVersion = "29.0.13599879"
 
     defaultConfig {
         applicationId = "com.zkwz.spatialstudio"
@@ -427,7 +453,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
-        buildConfigField("String", "PICO_BOM_VERSION", "\"6.0.0\"")
+        buildConfigField("String", "PICO_BOM_VERSION", "\"${libs.versions.spatialBom.get()}\"")
         buildConfigField("int", "CHILD_WINDOW_TRANSPARENT_EDGE_DP", childWindowTransparentEdgeDp.toString())
     }
 

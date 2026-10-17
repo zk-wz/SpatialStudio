@@ -33,6 +33,28 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 | `timeouts.*` | 设备连接、应用开窗和媒体播放的等待时间，通常保留默认值 |
 | `gitcode.owner` / `gitcode.repo` / `gitcode.token_file` | GitCode批次上传的目标仓库与项目内令牌文件路径；真实PAT保存在被Git忽略的0600文件中，操作见[应用中心指南](APP-CENTER.md#gitcode-批次维护) |
 
+## 全局编译工具链
+
+Arch 与 Ubuntu 统一执行 `./scripts/bootstrap-linux.sh`。Android SDK 按可选 `toolchain.android_sdk`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`android info sdk` 的顺序解析；没有 Android CLI 时尝试 `~/Android/Sdk`。NDK 优先使用可选 `toolchain.android_ndk` 或标准 NDK 环境变量，否则选 SDK 内最高数字版本的完整安装。JDK 使用可选 `toolchain.java_home`、`JAVA_HOME` 或 PATH 中 `javac` 所属安装。
+
+默认复用 `~/.gradle` 中的 Wrapper、Android/PICO Maven 制品，以及全局 Rust/Cargo、Meson/Ninja 和 Zig；已有 `GRADLE_USER_HOME`、`CARGO_HOME`、`RUSTUP_HOME` 保持有效。项目不安装 Android/PICO CLI 或局部 skill，不改全局 skill 配置。缺失 Zig 时将锁定版本安装到用户数据目录，并通过 `~/.local/bin/zig` 共享。Arch 复用全局交叉编译器和 pacman；Ubuntu 使用项目内固定 Arch 构建域。带补丁的 PRoot、签名目标包的独立 keyring/sysroot 与构建产物仍留在项目内。
+
+需要覆盖自动发现时，在不提交的 `spatialstudio.local.toml` 添加所需字段；未覆盖的字段保持自动发现：
+
+```toml
+[toolchain]
+android_sdk = "~/Android/Sdk"
+gradle_user_home = "~/.gradle"
+```
+
+SDK 必须已安装 Platform 36、可用 Build Tools 和 NDK；缺包提示使用全局 `android sdk install` 补齐，不创建项目 SDK。初始化生成被忽略的 `SpatialStudio/local.properties`，记录所选 SDK/NDK。单独运行 Gradle 前，先加载环境：
+
+```bash
+source scripts/lib/linux-common.sh
+configure_java_proxy
+bash SpatialStudio/gradlew -p SpatialStudio assembleDebug
+```
+
 ## ADB 连接
 
 按 USB 所在环境选择一份配置片段，路径替换为本机工具路径。
@@ -44,7 +66,7 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 ```toml
 [adb]
 mode = "windows"
-linux_executable = "tools/android-sdk/platform-tools/adb"
+linux_executable = "~/Android/Sdk/platform-tools/adb"
 windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"
 server_host = "auto"
 server_port = 5037
@@ -59,7 +81,7 @@ server_port = 5037
 ```toml
 [adb]
 mode = "local"
-linux_executable = "tools/android-sdk/platform-tools/adb"
+linux_executable = "~/Android/Sdk/platform-tools/adb"
 server_port = 5037
 ```
 

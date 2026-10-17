@@ -28,7 +28,7 @@
 套件 Writer/Calc/Impress 分开验收，但同一共享包只存一份，不能卸载一个入口就破坏其它入口。
 Blender 等新构建的可行性失败要附失败与下一实验，必要时延期或标不兼容，不伪造完成。
 
-应用故障及时写入当前条目的进展及[问题表](../todo-format.md#应用问题记录)，按[分层流程](../../../.agents/skills/spatial-app-deployment/references/application-troubleshooting.md)优先评估PRoot及共享底层修复。已解决问题原位保留摘要和证据供审核；共享验证复用，不用绕过保护完成验收。
+应用故障及时写入当前条目的进展及[问题表](../todo-format.md#应用问题记录)，按[分层流程](../../../AGENTS.md#32-开始编码前的调研)优先评估PRoot及共享底层修复。已解决问题原位保留摘要和证据供审核；共享验证复用，不用绕过保护完成验收。
 
 ## TODO List
 

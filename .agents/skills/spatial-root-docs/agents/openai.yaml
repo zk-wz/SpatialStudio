@@ -1,4 +1,0 @@
-interface:
-  display_name: "根目录文档维护"
-  short_description: "编写和维护根目录规范与操作指南，突出执行步骤，精简重复说明和多余结构"
-  default_prompt: "使用 $spatial-root-docs 编写或维护根目录文档，使内容独立可读、步骤清楚、说明简洁，核对命令与引用。"

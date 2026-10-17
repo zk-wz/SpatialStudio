@@ -13,7 +13,7 @@ static void rpc(int expected) {
  close(fds[0]);close(fds[1]);assert(access(alpm_option_get_lockfile(handle),F_OK)!=0);cases++;
 }
 int main(int argc,char**argv){
- assert(argc==3);alpm_errno_t error;handle=alpm_initialize(argv[1],argv[2],&error);assert(handle);
+ assert(argc==4);alpm_errno_t error;handle=alpm_initialize(argv[1],argv[2],&error);assert(handle);
  snprintf(base,sizeof(base),"%slocal/sample-1.0-1",argv[2]);snprintf(desc,sizeof(desc),"%s/desc",base);
  assert(!database_state_take(argv[2],&observed_database));
  /* Startup already corrupt; then restore and revalidate. */
@@ -46,7 +46,7 @@ int main(int argc,char**argv){
  char version_file[4096];snprintf(version_file,sizeof(version_file),"%slocal/ALPM_DB_VERSION",argv[2]);
  assert(!unlink(version_file));rpc(0);assert(access(version_file,F_OK)!=0);
  f=fopen(version_file,"w");assert(f&&fputs("9\n",f)>=0&&!fclose(f));rpc(1);
- /* Scan production writer files in the host DB under the real ALPM lock. */
- alpm_handle_t*host=alpm_initialize("/","/var/lib/pacman/",&error);assert(host&&!alpm_trans_init(host,0));assert(local_database_integrity(host));alpm_trans_release(host);alpm_release(host);
+ /* Lock a private snapshot of production writer metadata, never the global DB. */
+ alpm_handle_t*host=alpm_initialize("/",argv[3],&error);assert(host&&!alpm_trans_init(host,0));assert(local_database_integrity(host));alpm_trans_release(host);alpm_release(host);
  database_state_free(&observed_database);alpm_release(handle);printf("local integrity: %d production RPC cases and host writer PASS\n",cases);return 0;
 }

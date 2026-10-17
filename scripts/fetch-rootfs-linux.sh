@@ -15,13 +15,13 @@ stats="$cache_dir/transcode-20260815.json"
 asset_partial="$asset.partial"
 stats_partial="$stats.partial"
 
-download_file "$source_url" "$source_tar" "$source_sha"
 mkdir -p "$asset_dir"
 asset_sha=""
 if [[ -f "$asset" ]]; then
     asset_sha="$(sha256sum "$asset" | awk '{print $1}')"
 fi
 if [[ ! -f "$stats" || "$asset_sha" != "$asset_sha_expected" ]]; then
+    download_file "$source_url" "$source_tar" "$source_sha"
     rm -f "$asset_partial" "$stats_partial"
     cargo +1.88.0 run --release --quiet \
         --manifest-path "$REPO_ROOT/native/crates/rootfs-transcode/Cargo.toml" -- \

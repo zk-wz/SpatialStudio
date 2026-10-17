@@ -2,28 +2,21 @@
 
 ## 默认环境
 
-- 所有构建、安装、smoke、bench 和设备操作均从 WSL2/Linux Bash 发起。Ubuntu 与
-  Arch 各有独立的 **WSL 宿主**入口，不得在同一脚本里探测或混用发行版；发行版差异
-  不得泄漏进 Android/guest 产物。
+- 所有构建、安装、smoke、bench 和设备操作均从 WSL2/Linux Bash 发起；Arch 与 Ubuntu 共用 `bootstrap-linux.sh` 和 `build-linux.sh`，不保留发行版包装入口，也不向产物泄漏宿主发行版差异。
 - 正式入口不得调用 `powershell.exe`、`pwsh.exe`、`cmd.exe` 或使用 Windows 路径转换。
 - 所有本机差异只写入被 Git 忽略的根目录 `spatialstudio.local.toml`；首次使用从
   `spatialstudio.local.example.toml` 复制。脚本只通过 `lib/project_config.py` 读取并校验
   TOML，禁止 `source` 配置、重新引入散落的 `SPATIAL_*` 路径/端口环境变量或在正式入口
   硬编码 `/mnt/*`、Windows 工具位置和设备序列号。
-- `adb.mode=local` 时由项目内 Linux adb 直接持有传输；`adb.mode=windows` 时设备 USB
+- `adb.mode=local` 时由配置指定的全局 Linux adb 直接持有传输；`adb.mode=windows` 时设备 USB
   归 Windows，`scripts/adb-linux.sh` 自动启动 Windows adb 无界面 daemon，Linux
   client 再通过配置的 host/port 访问。`server_host=auto` 才解析 WSL 默认路由。Windows
   防火墙只允许 WSL NAT 子网访问配置端口，不得向任意远端开放。
 - Windows X Server 是本地模拟器唯一另一项可执行 Windows 工具。只有
   `windows.xserver.auto_start=true` 时 `xserver-linux.sh` 才能直接执行配置中的程序和参数；
   其它 Windows 工具必须先扩展配置 schema、校验与文档，禁止绕过配置直接调用。
-- 后台环境的 PATH 不可信；入口先加载 `tools/activate-host.sh`，Python 公共层优先解析
-  `scripts/adb-linux.sh`，禁止绕过包装器复制 Windows host/端口探测。
-- Android CLI 必须 `--no-metrics`；CLI 与 Gradle 都只继承项目内
-  `ANDROID_USER_HOME`，并显式清除 AGP 已拒绝与其并存的 legacy
-  `ANDROID_SDK_HOME`。Java preferences、XDG/Kotlin/Zig 状态固定在
-  `tools/host-state/`；`TMPDIR` 固定为项目 `tmp/`。不得在用户 home 或系统 `/tmp`
-  生成 `.android`、`.java`、`.kotlin`、JVM PerfData 或通用构建缓存。
+- 编译脚本统一加载 `lib/linux-common.sh`，按本机可选 `[toolchain]`、标准全局环境变量和工具自身发现机制解析 Android SDK/NDK、Java 与 Gradle 用户目录；不依赖 `tools/activate-host.sh`。Python 设备公共层仍优先解析 `scripts/adb-linux.sh`。
+- 复用全局 Gradle/PICO、Rust/Cargo、Android、Java 与 XDG 缓存，不重定向 user.home、ANDROID_USER_HOME 或全局 skill。`TMPDIR` 与临时验证产物固定在项目 `tmp/`；缺失 Zig 时将锁定版本安装到用户数据目录并通过 `~/.local/bin/zig` 共享。
 
 ## 构建入口
 
@@ -31,42 +24,27 @@
 
 - `fetch-shared-fonts-linux.sh`：按`scripts/fonts/noto-color-emoji.json`、`noto-sans-cjk-sc.json`及`noto-sans-symbols2.json`固定来源、大小、SHA-256和许可，生成APK共享字体资源；Gradle preBuild自动执行。缓存或下载字节不匹配不得进入APK；字体与独立许可由rootfs-manager在初始化及已有会话启动时离线供给，不修改冻结guest-base、应用合集或用户字体优先级。
 
-- `bootstrap-ubuntu-linux.sh`：Ubuntu WSL 宿主入口。host PRoot 重建时用
-  `apt-get download libtalloc2`；并准备 Linux SDK 36、NDK 29、Rust/Zig、Meson/Ninja
-  与 `tools/arch-host` 构建域。`bootstrap-linux.sh` 是 Ubuntu 兼容名。
-- `bootstrap-arch-linux.sh`：Arch WSL 宿主入口。host PRoot/talloc 从锁定源码构建到
-  `tools/host-proot/`，并固定 loader `.text`/`.rodata`；同样准备 Linux SDK/NDK、
-  Rust/Zig、Meson 与 `tools/arch-host` 构建域。
-- `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先跑 Ubuntu
-  bootstrap。执行 Rust fmt/test、Gradle clean/assemble/test/模块边界、arm64-only、
-  16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs
-  的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
-  Arch 用 `build-arch-linux.sh`。
+- `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。带补丁的 host PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
+- `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先执行统一 bootstrap，使用全局 Gradle/PICO 缓存增量构建，保留 Rust fmt/test、Gradle assemble/test/模块边界、arm64-only、16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs 的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
   `test-window-close-linux.sh` 链接生产 peer_process.rs，实测 Unix socket 子进程 pidfd 身份、
   信号与退出；SO_PEERPIDFD 不可用必须报失败，不能把未运行的身份检查算通过。
-- `run-arch-linux.sh`：只进入项目内 Arch 构建域，不是 WSL Arch 宿主入口。
-- Host libmpv 的 Gradle 任务也通过 `run-arch-linux.sh` 调用
-  `build-libmpv-android-linux.sh`，不依赖 Ubuntu 系统安装 autotools/ninja。
-- Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、guest-base、PackageService 共用
-  Arch pacman 数据库，禁止并发构建。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
+- `run-arch-linux.sh`：有全局 pacman 时直接复用 Arch 宿主工具，否则进入固定 Arch 构建域；由 launcher 内部设置构建模式，不作为本机配置入口。ARM 目标依赖统一经 `lib/arch-build-common.sh`，使用项目 keyring、数据库、缓存与 sysroot，不写宿主包状态。
+- Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
+- Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、GPU probes、guest-base、PackageService 的共享目标包数据库禁止并发写入。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
   guest-base 缓存身份必须同时绑定配方 SHA 与 rootfs 资产 SHA；APK 构建 Gate 和默认
   Debug smoke 必须验证 AppStream 元数据，不能只因 foot/yay 存在就把旧 overlay 判为完整。
 - 固定供给的APK可显式传`-PguestBaseSnapshot=downloads/guest-base/frozen/<目录>`，由同一producer校验冻结配方、rootfs、包声明与实际归档hash；目录包含归档、原manifest及原配方，不重建或改写冻结输入。随后客户端来源Gate仍核对已签供给的真实基线hash，不能混入新版缓存或取消一致性检查。
 - PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
-- `test-package-pages-linux.sh` 在项目 Arch 构建域链接真实 libalpm、运行生产 C 输出；
-  同时校验宿主 libalpm 实际生成的 files 元数据，并覆盖损坏 framing、合法空文件、
-  backup-only、缓存 count 漂移及行长度/合法控制字节；不替代 ARM PRoot 元数据 Gate。
+- `test-package-pages-linux.sh` 在选定的 Arch 全局宿主或隔离域链接真实 libalpm、运行生产 C 输出；同时校验宿主 libalpm 实际生成的 files 元数据，并覆盖损坏 framing、合法空文件、backup-only、缓存 count 漂移及行长度/合法控制字节，不替代 ARM PRoot 元数据 Gate。
   database-state-test 通过真实文件变动及 libalpm 验证缓存重载、旧分页/计划/提交拒绝、
   配置保留、并发 reader lock、外部锁保留及非读取 peer 超时后的锁释放；真实 libalpm
   空计划按 no-op 完成，验证丢响应/重载后的终态保留，不下载、安装或删除实际包。
   2000 包合成数据库仅位于项目 tmp，验证 list/search 分页、中文与快照漂移，以及
   2000 项升级、各 1000 项安装/卸载计划的真实 libalpm 准备与快照输出（不 commit），
   以及 1000 条转义路径的详情分页、reply 字节边界和整数类型范围。
-  request-service-test 还验证生产 socket 分发与共享输入预算；编译在 Arch 构建域，
-  执行用非 fake-root PRoot，以保留真实 SO_PEERCRED。verify 必须检查测试完成标记，
-  不能只凭 PRoot wrapper 返回 0（fork 子进程可能掩盖父进程断言失败）。
+  request-service-test 还验证生产 socket 分发与共享输入预算；编译与执行使用同一宿主 libalpm，Arch 直接运行，Ubuntu 用非 fake-root PRoot，以保留真实 SO_PEERCRED。verify 必须检查测试完成标记，不能只凭 PRoot wrapper 返回 0（fork 子进程可能掩盖父进程断言失败）。
   请求 schema 状态回归另有 16 项完成标记，坏输入不得改变确认 tx/计划/phase/event fd。
   desc 23 项 framing 与 local integrity 34 条 RPC 完成标记同样必需；prepare 先删除本轮
   reports，不能从上次结果假绿。覆盖 startup 损坏/重载/恢复、特殊文件、目录-cache
