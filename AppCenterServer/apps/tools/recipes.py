@@ -138,7 +138,7 @@ def standalone_source(lock):
             or any(not isinstance(v, str) or not re.fullmatch(r'[a-z0-9][a-z0-9_+.:<>=-]{0,127}', v)
                    for v in dependencies)):
         raise ValueError('独立源码包依赖无效')
-    if lock['build'].get('executor', 'arch') not in ('arch', 'linux-host'):
+    if lock['build'].get('executor', 'arch') not in ('arch', 'arch-native', 'linux-host'):
         raise ValueError('源码构建执行域无效')
     return True
 
@@ -288,6 +288,8 @@ def entry_policy(body):
         identities.add(desktop)
         identifier(row['packageName'])
         identifier(row['version'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
+        if type(row.get('manualOnly', False)) is not bool or row.get('manualOnly', False) and row in policy['visibleEntries']:
+            raise ValueError('仅隐藏入口可声明命令行手动供给')
     result = {key: policy[key] for key in ('packageName', 'version', 'buildDate')}
     result['entries'] = [{key: row[key] for key in ('desktopId', 'name', 'exec', 'reason')} for row in policy['entries']]
     result['visibleEntries'] = [{key: row[key] for key in ('desktopId', 'iconResource', 'reason')} for row in policy['visibleEntries']]
@@ -438,15 +440,17 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
 
 def supply_audit_registry(path=DEFAULT_SELECTION, apps_root=APPS, package_names=None):
     """完整输入可包含未选中的已知应用；入口显示规则取选定客户端版本。"""
+    body = client_manifest(path)
+    manual_hidden = {row['desktopId'] for row in body['entryPolicy']['entries'] if row.get('manualOnly', False)}
     clients = []
     for file in sorted(apps_root.glob('*/app.json')):
         app = read(file)
         if package_names is None or app['packageName'] in package_names:
-            clients.extend(app['client'])
+            clients.extend(row for row in app['client'] if row['desktopId'] not in manual_hidden)
     ids = [row['desktopId'] for row in clients]
     if len(ids) != len(set(ids)):
         raise ValueError('供给desktop身份重复')
-    return dict(apps=clients, entryPolicy=entry_policy(client_manifest(path)))
+    return dict(apps=clients, entryPolicy=entry_policy(body))
 
 
 def validate_entry_versions(path, packages, apps_root=APPS):
@@ -458,7 +462,7 @@ def validate_entry_versions(path, packages, apps_root=APPS):
         expected = versions.get(row['packageName'])
         if expected is None:
             _, app, lock = recipe(row['packageName'], row['version'], apps_root)
-            if not app['builtin']:
+            if not app['builtin'] and not row.get('manualOnly', False):
                 raise ValueError('入口软件包不在冻结输入中')
             expected = lock['packageVersion']
         if row['version'] != expected:

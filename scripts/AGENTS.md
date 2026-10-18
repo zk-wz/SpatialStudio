@@ -45,6 +45,7 @@
   `test-window-close-linux.sh` 链接生产 peer_process.rs，实测 Unix socket 子进程 pidfd 身份、
   信号与退出；SO_PEERPIDFD 不可用必须报失败，不能把未运行的身份检查算通过。
 - `run-arch-linux.sh`：只进入项目内 Arch 构建域，不是 WSL Arch 宿主入口。
+- `run-arch-native-linux.sh`：在支持用户/挂载命名空间的Linux开发机原生执行同一项目Arch工具链，保持真实UID和固定`/work`，启动构建代码前清除全部命名空间能力。挂载随进程树退出回收，宿主不支持时明确失败；该入口只用于开发机构建，目标设备仍使用单PRoot会话。
 - Host libmpv 的 Gradle 任务也通过 `run-arch-linux.sh` 调用
   `build-libmpv-android-linux.sh`，不依赖 Ubuntu 系统安装 autotools/ninja。
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、guest-base、PackageService 共用

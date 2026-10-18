@@ -51,6 +51,40 @@ python3 scripts/appcenter_device_gate.py --app chromium --mode install
 
 `provision-test-apps-linux.sh device` 默认安装 Mousepad。Writer、Calc、Impress 共用一个套件，安装一次出现三个入口，卸载任一项会移除整个套件。
 
+### Blender命令行候选
+
+Blender已从应用中心正式下架，手动安装后也不会出现在应用中心或“其他应用”。已证实Blender5.2.2-1加载牛油果工程后可能触发平台级GPU恢复并结束SpatialStudio、OpenXR及其它GPU进程；SpatialStudio无法将影响限制在Blender，以下命令只保留给明确接受该风险的开发者，不能作为兼容或隔离验证。先启动一次当前应用中心以准备签名信任，再构建固定候选并上传完整合集：
+
+```bash
+AppCenterServer/apps/blender/build.sh 5.2.2-1
+export BLENDER_BUNDLE='AppCenterServer/apps/blender/workspace/5.2.2-1/bundles/blender-5.2.2-1-f0327927dbf9f742-aarch64.tar.gz'
+test "$(sha256sum "$BLENDER_BUNDLE" | cut -d' ' -f1)" = '864c399b570ad9561ea71b8d6b8e21d4576115ee0dbb26d1fb16c47ec29fa41c'
+"$ADB" -s "$SERIAL" push "$BLENDER_BUNDLE" /sdcard/Download/
+```
+
+在SpatialStudio内置终端中安装；`su -`进入的是现有单PRoot会话的root身份，不会创建第二个会话：
+
+```bash
+su -
+install -d -m 700 /var/tmp/blender-manual-repo
+tar -xzf /mnt/shared/Download/blender-5.2.2-1-f0327927dbf9f742-aarch64.tar.gz -C /var/tmp/blender-manual-repo
+printf '%s\n' '[options]' 'Architecture = aarch64' 'SigLevel = Required' 'DisableDownloadTimeout' '[spatial]' 'Server = file:///var/tmp/blender-manual-repo' > /var/tmp/blender-manual-pacman.conf
+pacman --config /var/tmp/blender-manual-pacman.conf -Syu --needed --noconfirm blender
+```
+
+卸载仍在内置终端中执行：
+
+```bash
+su -
+pacman -Rns --noconfirm blender
+```
+
+仅在明确接受设备空间栈可能被GPU恢复重启时，从项目根目录显式启动；不要把该命令加入自动测试或启动项：
+
+```bash
+./scripts/launch-guest-app-linux.sh /usr/lib/blender/blender --gpu-backend opengl
+```
+
 ## 主窗口与运行时
 
 启动 SpatialStudio 管理页：

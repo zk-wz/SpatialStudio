@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "version": "5.2.2-1",
+  "mode": "source",
+  "packageVersion": "5.2.2-1",
+  "packageCompressionPreset": 1,
+  "package": {
+    "name": "blender",
+    "version": "5.2.2-1",
+    "architecture": "aarch64",
+    "filename": "blender-5.2.2-1-aarch64.pkg.tar.xz",
+    "license": [
+      "GPL-3.0-or-later"
+    ]
+  },
+  "source": {
+    "version": "5.2.2",
+    "url": "https://github.com/blender/blender/archive/refs/tags/v5.2.2.tar.gz",
+    "filename": "blender-v5.2.2.tar.gz",
+    "sha256": "3358b9e1600785b93e0ff0daac750a712a5cc7c49d15b8ffc30c51a80fdcf1f8"
+  },
+  "patches": [
+    {
+      "file": "patches/cross-build-tools.patch",
+      "sha256": "a4a778f1fa8f2b78ac0e84d3b2f8dbc12a34f533a75b74c8e6af60b6dfcada38"
+    }
+  ],
+  "build": {
+    "script": "compile.sh",
+    "scriptSha256": "95e5928261cfdf0da7c266d14d8308a5f767e6cb472e52f6c25e29377a067132",
+    "sourceChecker": "check-source.py",
+    "newPackage": {
+      "description": "A fully integrated 3D graphics creation suite",
+      "url": "https://www.blender.org/",
+      "depends": [
+        "glibc",
+        "gcc-libs",
+        "libglvnd",
+        "mesa",
+        "libxkbcommon",
+        "wayland",
+        "dbus",
+        "fontconfig",
+        "zlib",
+        "zstd",
+        "libffi",
+        "openssl",
+        "xz",
+        "bzip2",
+        "jack2",
+        "libpulse",
+        "libpipewire",
+        "alsa-lib"
+      ]
+    },
+    "replace": {},
+    "replaceTree": {
+      "usr": "install/usr"
+    },
+    "lockedFiles": [
+      {
+        "file": "prepare-build.py",
+        "sha256": "d8ec6c03c763dab69d1207981c83553bb4cdc1d722f78656b7f8a2ec38caee09"
+      },
+      {
+        "file": "prepare-install.py",
+        "sha256": "ef65e61ad99288e679784d36870cc7d5ee2cb3599804ccd32f584181241e4565"
+      },
+      {
+        "file": "check-source.py",
+        "sha256": "8a22a48114253a02d73c47f869ca6314cb37b6d225eadbe296d07d6201da8493"
+      },
+      {
+        "file": "locks/build-inputs.json",
+        "sha256": "56ae023637ad60a7e9f9e757af31b5fd27d66f1668a1fd6f2f76d864bed5c1a2"
+      },
+      {
+        "file": "locks/libraries-lfs.json",
+        "sha256": "0f3818c9ec47698c90a793a77ff8013d03ea5bc4f91dc7f24203fa2ace1a659b"
+      },
+      {
+        "file": "locks/source-lfs.json",
+        "sha256": "e634c9adc0b9adadaa7740063939098f64d06421ebb77296f68cd958743f2e24"
+      },
+      {
+        "file": "locks/patch-checks.json",
+        "sha256": "4709db7d934ba6430e642bd4928cde332d0b36f32ab1b9b5374749a07e731849"
+      }
+    ],
+    "executor": "arch-native"
+  }
+}

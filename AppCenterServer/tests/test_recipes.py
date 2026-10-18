@@ -437,6 +437,26 @@ class RecipeTest(unittest.TestCase):
         write(self.path, value)
         with self.assertRaises(KeyError): client_documents(self.path, self.root)
 
+    def test_manual_only_hidden_entry_does_not_require_official_supply(self):
+        value = json.loads(self.path.read_text())
+        value['entryPolicy']['entries'].append(dict(
+            desktopId='manual.desktop', name='Manual', exec='manual', reason='仅命令行使用',
+            packageName='mousepad', version='0.7.0-1', manualOnly=True))
+        write(self.path, value)
+        rows = value['entryPolicy']['entries'] + value['entryPolicy']['visibleEntries']
+        packages = [dict(name=row['packageName'], version=row['version']) for row in rows
+                    if row['packageName'] not in ('foot', 'mousepad')]
+        validate_entry_versions(self.path, packages, self.root)
+        value['entryPolicy']['entries'][-1]['manualOnly'] = False
+        write(self.path, value)
+        with self.assertRaisesRegex(ValueError, '不在冻结输入中'):
+            validate_entry_versions(self.path, packages, self.root)
+        value['entryPolicy']['entries'][-1].update(
+            desktopId='org.xfce.mousepad.desktop', manualOnly=True)
+        write(self.path, value)
+        audit = supply_audit_registry(self.path, self.root, package_names={'mousepad'})
+        self.assertEqual([], audit['apps'])
+
     def source(self):
         root = Path(self.temp.name) / 'source'
         (root / 'src').mkdir(parents=True)

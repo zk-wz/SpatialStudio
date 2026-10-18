@@ -30,6 +30,14 @@ configure_java_proxy
 bash scripts/install-linux.sh --configuration Debug
 ```
 
+## Blender应用中心下架与普通运行路径恢复
+
+2026-10-18，按最终处置撤销全部用户态GPU早停实现和产品设计。`GuestAppLauncher`恢复普通环境合并，不再过滤或识别`TU_KGSL_HANGCHECK_MS`；对应测试、Mesa修订18补丁、制品清单及构建期临时防护均不存在，GPU供给保持rev17。静态检索确认SpatialStudio、scripts、upstream及版本清单没有该实验符号；未增加其它GPU进度监控、自动归因或按判断关闭Guest应用的替代实现。
+
+客户端清单1.0.45基于已提交的1.0.42正式基线，官方应用列表、推荐顺序和展示资源均不含Blender；`blender.desktop`仅作为`manualOnly`隐藏入口进入共享策略，使手动安装不回落到“其他应用”。`no-blender-20261018-r1`由不含Blender的冻结基线生成，完整desktop审查46项通过；最终包含376个包、19个合集、21个下载应用，总大小12,323,325,725字节，目录SHA-256为`59400ecf6a0c6f5f94b25b7b62501b18666f509747a5a97e74f43a548914c672`，统一合集核验通过且没有Blender合集。Blender配方和已签完整合集独立保留，只供文档中的显式命令行安装、卸载与启动。
+
+匹配Debug构建生成21个应用入口，app、app-catalog测试及模块边界随362个Gradle任务通过；APK SHA-256为`bc4d56fd065c84044c263b12f04fc98879b47a956bf66c8390b5cfc78b956e65`。同签名覆盖安装到目标真机，没有清除rootfs、Linux home或已装应用；Debug只读状态报告`clientVersion=1.0.45`、“全部”22项、“其他应用”4项、已安装6项，完整JSON中没有`blender`。本轮没有启动任何Guest图形应用、Blender、GPU探针或重放，不构成厂商问题修复或GPU安全验证；Android Release不在范围。
+
 ## Linux内容圆角抗锯齿
 
 2026-10-15，PICO Swan、Android16/API36、PICO OS6.2.0；Debug客户端清单1.0.37，供给deepseek-harness-20261015-r2，APK SHA-256为`77f02349d2e5462f8db46df625dd654184b3b8c3ee8ff4f57c6be0e28c35735c`。同签名覆盖安装、未清数据，沿用与签名供给匹配的冻结guest-base `9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db`，未变更应用包、首窗比例、透明frame或圆角半径。

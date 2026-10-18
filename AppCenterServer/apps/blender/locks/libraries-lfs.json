@@ -1,0 +1,2482 @@
+[
+  {
+    "oid": "82e1d45ae6a217aa18d43b4b4776bf715db050eee4ec3023f7c8ac780565d565",
+    "size": 136324,
+    "path": "spnav/lib/libspnav.a"
+  },
+  {
+    "oid": "0f0b1f1ecefc6138f2aabc52bb3d9bef21805a3484cd024ccd2c817639327db6",
+    "size": 482448,
+    "path": "openjph/lib/libopenjph.so.0.25"
+  },
+  {
+    "oid": "0f0b1f1ecefc6138f2aabc52bb3d9bef21805a3484cd024ccd2c817639327db6",
+    "size": 482448,
+    "path": "openjph/lib/libopenjph.so"
+  },
+  {
+    "oid": "0f0b1f1ecefc6138f2aabc52bb3d9bef21805a3484cd024ccd2c817639327db6",
+    "size": 482448,
+    "path": "openjph/lib/libopenjph.so.0.25.2"
+  },
+  {
+    "oid": "1f5553946f054d48e3f67328f6699245f9e52f524510c9986be118eaf4f6a0ea",
+    "size": 1119512,
+    "path": "haru/lib/libhpdf.a"
+  },
+  {
+    "oid": "767fe7546b5f3a61941f7009b488040416de805cfa5fde9962ae45ab0f8668f2",
+    "size": 2852960,
+    "path": "sdl/lib/libSDL3.so"
+  },
+  {
+    "oid": "767fe7546b5f3a61941f7009b488040416de805cfa5fde9962ae45ab0f8668f2",
+    "size": 2852960,
+    "path": "sdl/lib/libSDL3.so.0.4.2"
+  },
+  {
+    "oid": "767fe7546b5f3a61941f7009b488040416de805cfa5fde9962ae45ab0f8668f2",
+    "size": 2852960,
+    "path": "sdl/lib/libSDL3.so.0"
+  },
+  {
+    "oid": "680f6df4892d81704a118ac8dea1eb652317f37b5df6547424aaa47263190b87",
+    "size": 169398,
+    "path": "potrace/lib/libpotrace.a"
+  },
+  {
+    "oid": "f70aebf8aba6450d6908645251114eef5e0000e9b5d72575914a11ef70085d8a",
+    "size": 983018,
+    "path": "freetype/lib/libfreetype.a"
+  },
+  {
+    "oid": "e61e47ae4772476397cd5c9fdc508a1ce3736dcda8855980a665d541996ba4d3",
+    "size": 596848,
+    "path": "jpeg/lib/libjpeg.a"
+  },
+  {
+    "oid": "85a467ffb64922ca66a7bf7cde6112a596d5f468dea5aa0172d1e99d823b80e8",
+    "size": 2291882,
+    "path": "epoxy/lib/libepoxy.a"
+  },
+  {
+    "oid": "2fdde7f9f3d312de04f28d673b26461da915bd4bc1cca931c1177924b4ac79ac",
+    "size": 8981742,
+    "path": "manifold/lib/libmanifold.a"
+  },
+  {
+    "oid": "b5129a3f1ebfea00533bd7fda0e67e37489486cea3d16b8b6a58400b656c5797",
+    "size": 920424,
+    "path": "opensubdiv/lib/libosdGPU.so"
+  },
+  {
+    "oid": "b5129a3f1ebfea00533bd7fda0e67e37489486cea3d16b8b6a58400b656c5797",
+    "size": 920424,
+    "path": "opensubdiv/lib/libosdGPU.so.3.7.0"
+  },
+  {
+    "oid": "77890478a676d14ccc2b907d2a94b92820ab6d20bf59b6d7b93ce6b5440a1f52",
+    "size": 859576,
+    "path": "opensubdiv/lib/libosdCPU.so.3.7.0"
+  },
+  {
+    "oid": "77890478a676d14ccc2b907d2a94b92820ab6d20bf59b6d7b93ce6b5440a1f52",
+    "size": 859576,
+    "path": "opensubdiv/lib/libosdCPU.so"
+  },
+  {
+    "oid": "35005148c0bda0198f6d742b032bc380159f33b066441a82c24f05f22f61c90c",
+    "size": 5881084,
+    "path": "ffmpeg/lib/libaom.a"
+  },
+  {
+    "oid": "d729aeec84c147d8c598807287f0a735dd82ca3b59bd79b1dc9b6bac5d5a6bc2",
+    "size": 151162,
+    "path": "ffmpeg/lib/libswresample.a"
+  },
+  {
+    "oid": "f89ccc5a2906b207fb351735d8767b110aa6b37dbb96b3823496a1bb6174f52e",
+    "size": 21003176,
+    "path": "ffmpeg/lib/libavcodec.a"
+  },
+  {
+    "oid": "c62da5608f7ce1260fa59b43eb35f49e128c4978c3bd15920d4e8c1f0a2dda11",
+    "size": 127144,
+    "path": "ffmpeg/lib/libtheoradec.a"
+  },
+  {
+    "oid": "de84fb077626e049eee1d68140577c9df1846101b1bb638e5ded032698a3cf63",
+    "size": 594922,
+    "path": "ffmpeg/lib/libmp3lame.a"
+  },
+  {
+    "oid": "bf7355103eec6ae1b20441fc65b58da7607795771ee5cdc18922fcee2b17c3a0",
+    "size": 5618456,
+    "path": "ffmpeg/lib/libavformat.a"
+  },
+  {
+    "oid": "cc4d98288d0fcb71baff8dba8f08cc1c0ccc0cddf3c8e1b9ca037ff5e6787c41",
+    "size": 1190984,
+    "path": "ffmpeg/lib/libavutil.a"
+  },
+  {
+    "oid": "13706c34b04d060f0aa9f53ab9a83984b44e685a7e8b6bd611547fb306579f2d",
+    "size": 1549328,
+    "path": "ffmpeg/lib/libswscale.a"
+  },
+  {
+    "oid": "d19a2c14dc8779eda7569d63bb9ed414b29ae2b3a6634dbb7c9de7290a0251ce",
+    "size": 2202654,
+    "path": "ffmpeg/lib/libvpx.a"
+  },
+  {
+    "oid": "7a5d5ed853d5f099295e0c23822aa9d43ff35b9485d47e1eae147888aaeb4c18",
+    "size": 14234844,
+    "path": "ffmpeg/lib/libx265.a"
+  },
+  {
+    "oid": "f929a78ab5566b22a2d8a15f059f0a965e879a7549f6a0dbd3e9e50cbdd579bd",
+    "size": 98480,
+    "path": "ffmpeg/lib/libavdevice.a"
+  },
+  {
+    "oid": "c1740d04a3a8c8562a8900b3ece52d35d2ff7b7757f190d893b0696b0e124a02",
+    "size": 2276778,
+    "path": "ffmpeg/lib/libx264.a"
+  },
+  {
+    "oid": "2e49524536ec98dde547884e79b3e471505773e80ce293732aa8f7abadaadc55",
+    "size": 891734,
+    "path": "ffmpeg/lib/libopus.a"
+  },
+  {
+    "oid": "d3bbb421c83180a2e2249059e064cf25f7e8f9cb05d3d52f2783a33b298c78d6",
+    "size": 355472,
+    "path": "ffmpeg/lib/libtheora.a"
+  },
+  {
+    "oid": "dfbbdf58b4648d6f8842761863b05a742172043215c1dfc2bb6dbba8e1309696",
+    "size": 270738,
+    "path": "ffmpeg/lib/libtheoraenc.a"
+  },
+  {
+    "oid": "22d5298e20e51bdf36bc385a5496f2df087da6c578e174f2b087e4913141a43d",
+    "size": 32156,
+    "path": "ffmpeg/lib/libvorbisfile.a"
+  },
+  {
+    "oid": "5601defa44102afb8cf225035abf228348bd787f3897c017b12bd0a1d6f00096",
+    "size": 7135760,
+    "path": "ffmpeg/lib/libavfilter.a"
+  },
+  {
+    "oid": "e5e4d3b15eff0d5aaca23e7c5392e136c83655d89ad2496ec9e300d35d7ebdf3",
+    "size": 763710,
+    "path": "ffmpeg/lib/libvorbisenc.a"
+  },
+  {
+    "oid": "ba8554de720e43a08ced97fb4980973cb98a00b537887ff966020cd7bcbaa41b",
+    "size": 32402,
+    "path": "ffmpeg/lib/libogg.a"
+  },
+  {
+    "oid": "101174c44f4def2978466a8986174141427b01e3a4ec2127f3efe5f8a5d80a39",
+    "size": 216694,
+    "path": "ffmpeg/lib/libvorbis.a"
+  },
+  {
+    "oid": "f40bbb8702a1ac84ecd2b118570847a5363eb1a5d0c385b4b911146a26f3583d",
+    "size": 267136,
+    "path": "openexr/lib/libOpenEXRUtil.so.33"
+  },
+  {
+    "oid": "067382801b596a65a54d73b9d71fd5cbc84ae38a5e9242f88b64cf6927da3c9b",
+    "size": 199288,
+    "path": "openexr/lib/libIlmThread.so.33.3.4.10"
+  },
+  {
+    "oid": "6e2ad56d672d42b3503efb2df8f1c7b765df079daee4030e24257388422444cb",
+    "size": 463896,
+    "path": "openexr/lib/libOpenEXRCore.so.33"
+  },
+  {
+    "oid": "1f1994769a8a198ef40fe67101378141e72e92d0b7f18c2193ecdfd4381c6dcf",
+    "size": 660360,
+    "path": "openexr/lib/libIex.so.33.3.4.10"
+  },
+  {
+    "oid": "78e32649693fc8722eb7463dbf8805eec9078f146abe88733f40b1a54b6f0ddd",
+    "size": 1258024,
+    "path": "openexr/lib/libOpenEXR.so.33"
+  },
+  {
+    "oid": "067382801b596a65a54d73b9d71fd5cbc84ae38a5e9242f88b64cf6927da3c9b",
+    "size": 199288,
+    "path": "openexr/lib/libIlmThread.so.33"
+  },
+  {
+    "oid": "f40bbb8702a1ac84ecd2b118570847a5363eb1a5d0c385b4b911146a26f3583d",
+    "size": 267136,
+    "path": "openexr/lib/libOpenEXRUtil.so.33.3.4.10"
+  },
+  {
+    "oid": "78e32649693fc8722eb7463dbf8805eec9078f146abe88733f40b1a54b6f0ddd",
+    "size": 1258024,
+    "path": "openexr/lib/libOpenEXR.so"
+  },
+  {
+    "oid": "067382801b596a65a54d73b9d71fd5cbc84ae38a5e9242f88b64cf6927da3c9b",
+    "size": 199288,
+    "path": "openexr/lib/libIlmThread.so"
+  },
+  {
+    "oid": "1f1994769a8a198ef40fe67101378141e72e92d0b7f18c2193ecdfd4381c6dcf",
+    "size": 660360,
+    "path": "openexr/lib/libIex.so"
+  },
+  {
+    "oid": "6e2ad56d672d42b3503efb2df8f1c7b765df079daee4030e24257388422444cb",
+    "size": 463896,
+    "path": "openexr/lib/libOpenEXRCore.so"
+  },
+  {
+    "oid": "f40bbb8702a1ac84ecd2b118570847a5363eb1a5d0c385b4b911146a26f3583d",
+    "size": 267136,
+    "path": "openexr/lib/libOpenEXRUtil.so"
+  },
+  {
+    "oid": "6e2ad56d672d42b3503efb2df8f1c7b765df079daee4030e24257388422444cb",
+    "size": 463896,
+    "path": "openexr/lib/libOpenEXRCore.so.33.3.4.10"
+  },
+  {
+    "oid": "1f1994769a8a198ef40fe67101378141e72e92d0b7f18c2193ecdfd4381c6dcf",
+    "size": 660360,
+    "path": "openexr/lib/libIex.so.33"
+  },
+  {
+    "oid": "78e32649693fc8722eb7463dbf8805eec9078f146abe88733f40b1a54b6f0ddd",
+    "size": 1258024,
+    "path": "openexr/lib/libOpenEXR.so.33.3.4.10"
+  },
+  {
+    "oid": "13b0c973c7e9c4a4b0422e9168937886cd617f6d1abd958b4474f96473d7316e",
+    "size": 1676266,
+    "path": "gmp/lib/libgmp.a"
+  },
+  {
+    "oid": "f72ca0bb0c06fc150c44589edf918b1ce6da4efe16c45ac648410e666ccc3c5b",
+    "size": 156608,
+    "path": "gmp/lib/libgmpxx.a"
+  },
+  {
+    "oid": "220efe2ae63b62e9e812819967b91d979f4b674e67fca39103a350c727e182c7",
+    "size": 220212,
+    "path": "fmt/lib/libfmt.a"
+  },
+  {
+    "oid": "0f835ba1e5e9fe5f06266ac1e30c4e535b1978fc1d3c87398cae0bc7f157f87a",
+    "size": 40847064,
+    "path": "python/bin/python3.13"
+  },
+  {
+    "oid": "847b8cf47a5924b88f17e0fbdfc0ca304c878d58b99c8cf9953f4f929d492069",
+    "size": 79616538,
+    "path": "python/lib/libpython3.13.a"
+  },
+  {
+    "oid": "7f13eeb5dca39d05e24b9eb069c6dcb2748633822d67288a8bf8b7e21cdddf55",
+    "size": 57746,
+    "path": "python/lib/python3.13/idlelib/Icons/idle.ico"
+  },
+  {
+    "oid": "797cd05f1964d57c4c6c248ac7f7ea6a38019ada32a9ab7e6c28d060f87b03de",
+    "size": 2036,
+    "path": "python/lib/python3.13/idlelib/Icons/idle_32.png"
+  },
+  {
+    "oid": "78fb3fb0ec11f61bc6cf0947f3c3923aa18e1c6513684058ed0fa01ac858143e",
+    "size": 1031,
+    "path": "python/lib/python3.13/idlelib/Icons/idle_16.png"
+  },
+  {
+    "oid": "9a59e2abf1840156e9db8f85a38822fd56ab79a139eb95ec86f1fba1bb87326b",
+    "size": 125,
+    "path": "python/lib/python3.13/idlelib/Icons/openfolder.gif"
+  },
+  {
+    "oid": "a09f433197c8870b12bb7859cc4c3fe2068908cb1ddbd4880ab0f6fee91b6c23",
+    "size": 3977,
+    "path": "python/lib/python3.13/idlelib/Icons/idle_48.png"
+  },
+  {
+    "oid": "37484901eb40eefa846308e1da3ff6f240ea98f769a2afc3cf4fdba00327ecbe",
+    "size": 1388,
+    "path": "python/lib/python3.13/idlelib/Icons/idle_48.gif"
+  },
+  {
+    "oid": "fe70991cfccd1267922e94d91e02e9a58d2d29fd3382a2f4975280b9023cb7b9",
+    "size": 1019,
+    "path": "python/lib/python3.13/idlelib/Icons/idle_32.gif"
+  },
+  {
+    "oid": "efa5aa1d1e3439ab85425bd2aa3a25b9e6c21309e672690cfb32219e1eb7a7f3",
+    "size": 75,
+    "path": "python/lib/python3.13/idlelib/Icons/minusnode.gif"
+  },
+  {
+    "oid": "7f16cb2e322891dbd9101302c09ffda0c2a3a72d053bb8c0927d507414c59cad",
+    "size": 72,
+    "path": "python/lib/python3.13/idlelib/Icons/tk.gif"
+  },
+  {
+    "oid": "158c31382f8e5b41fded0c2aa9cc66a382928b003cdd8b5b0518836ad9c89377",
+    "size": 380,
+    "path": "python/lib/python3.13/idlelib/Icons/python.gif"
+  },
+  {
+    "oid": "fe3af292b38660a8a58b1a8b4fa4240aa190602e7e9a700ea0536b3181fc968e",
+    "size": 634,
+    "path": "python/lib/python3.13/idlelib/Icons/idle_16.gif"
+  },
+  {
+    "oid": "a6f573efc06f2b2edce284c5758bd94344114547eb4c5e26baa8453eeaa91cf1",
+    "size": 31216,
+    "path": "python/lib/python3.13/idlelib/Icons/idle_256.png"
+  },
+  {
+    "oid": "7c98d566a13fd599d1c11a375f387fef69b6c595c4f18c5d88c188a860be0e55",
+    "size": 120,
+    "path": "python/lib/python3.13/idlelib/Icons/folder.gif"
+  },
+  {
+    "oid": "6ace9e90a2bcb16d06c4d78837137f2c14bc26b3bd9f24b7b6afeadb689bdafb",
+    "size": 78,
+    "path": "python/lib/python3.13/idlelib/Icons/plusnode.gif"
+  },
+  {
+    "oid": "13e01ef13e1336b73cdce24333eecda4db364e13d4fae02563e3971169f2db6a",
+    "size": 265576,
+    "path": "python/lib/python3.13/lib-dynload/_statistics.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "e28518f4573c483fa356a7e9fd40f5fe17daa4682c97db9648e7deb8235e7d2f",
+    "size": 266168,
+    "path": "python/lib/python3.13/lib-dynload/_codecs_iso2022.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "a9e25624840437150630baa96145add1c044f802d1f2c35210eb783120bc57aa",
+    "size": 266456,
+    "path": "python/lib/python3.13/lib-dynload/_sha1.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "4550becf6fba56d2db54b1842ed369600681a765f1af82c804843dec9b9ac13b",
+    "size": 331464,
+    "path": "python/lib/python3.13/lib-dynload/_codecs_tw.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "a6e2a8821bb9ceaf87a753f20c99d8a95444f694d14e84a21c69ac8a5fa1e1fb",
+    "size": 268552,
+    "path": "python/lib/python3.13/lib-dynload/math.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "8bb8c6254c38918595278a675198f0711a2956cb27682d5e72cb7f01f959c7b3",
+    "size": 266464,
+    "path": "python/lib/python3.13/lib-dynload/_md5.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ce270719f67502f2a96f219f8c3470026d35587d908539fd9bd66e993415d8bf",
+    "size": 462600,
+    "path": "python/lib/python3.13/lib-dynload/_codecs_jp.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "7ac8c48170d30afd8914915f2714a3e8d39953469e46ceb4ca31508758737792",
+    "size": 266648,
+    "path": "python/lib/python3.13/lib-dynload/resource.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "cbb3951bfe9caccfb38a8a70f7ab1b04b58ce1d7cf7e7f7b64694c9a25507e2f",
+    "size": 267912,
+    "path": "python/lib/python3.13/lib-dynload/_zoneinfo.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "bc28ec07bd71a7895bba24cc545b2cbe9342e009c2a02e30cb64fe148a9e5705",
+    "size": 399376,
+    "path": "python/lib/python3.13/lib-dynload/_lzma.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "cbab1e0b850d03ad44b0fd70637e4c129921a81cce700dc3b354f4967744a5a6",
+    "size": 266376,
+    "path": "python/lib/python3.13/lib-dynload/_sha2.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "9d71c573791113bdabb66479b80ee4debdb9e5ff89284214b73ea7ebdddd70c5",
+    "size": 270840,
+    "path": "python/lib/python3.13/lib-dynload/_socket.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "9a2cbfef72fad14dfbf17f214de3743df1d01e36043a805420482a949ef247e3",
+    "size": 267224,
+    "path": "python/lib/python3.13/lib-dynload/_curses_panel.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "64293f79d6a335fc580254b5cd3fb9a717e1dae6407e123e814011fad3c2ad68",
+    "size": 400048,
+    "path": "python/lib/python3.13/lib-dynload/pyexpat.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "f0341e9323424dcaff94fb910cc9b1d02a1bb25b96ea1afe98439d1610e5208b",
+    "size": 266672,
+    "path": "python/lib/python3.13/lib-dynload/_blake2.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "7f09f6042395f06041d02e8a5bb699d4fd8020142245965bd44f3086ce6a42d3",
+    "size": 598168,
+    "path": "python/lib/python3.13/lib-dynload/_decimal.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ab8f3e31cf097dd0b50f6472b82e4a0b4a78aded21e9be9aed29c11f3003d860",
+    "size": 267216,
+    "path": "python/lib/python3.13/lib-dynload/zlib.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "f71bee45d81685c02614f5ffb755e3dd6216c929dc2e1090f29a86f79fa33ace",
+    "size": 266432,
+    "path": "python/lib/python3.13/lib-dynload/cmath.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "e8298200a6fd8678e3e3e2e5a009f040823088538c6d3c18add7a7a600e8977e",
+    "size": 269064,
+    "path": "python/lib/python3.13/lib-dynload/_interpreters.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "6c505ee9417747089e90e6c9f462db81e9ed4406c7f7d16fd8d79002c1d19bdb",
+    "size": 267264,
+    "path": "python/lib/python3.13/lib-dynload/_multiprocessing.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "0a9e39d7ef504239d2a51f550c8dda94aafa943f44129f574dd7d31f75b59324",
+    "size": 266816,
+    "path": "python/lib/python3.13/lib-dynload/binascii.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "555c35f1a0f0f1f1fdb19f1e387e1591eb3dc9ec04be11e8f5f4a4ffd286bf48",
+    "size": 267688,
+    "path": "python/lib/python3.13/lib-dynload/_csv.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "7511f362f879caab63060d58d617231199364ed07195608cdb139989aad1f646",
+    "size": 266680,
+    "path": "python/lib/python3.13/lib-dynload/_sha3.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "da15b363b6f21c9c5b905bdc4aa9118f91abe4e76dea3ce44dcde6224090d096",
+    "size": 266312,
+    "path": "python/lib/python3.13/lib-dynload/_bisect.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "1df7a5bcc5daca0bb734ffca4dbb2a582517108a34732723dee5e15ee86c8e13",
+    "size": 266528,
+    "path": "python/lib/python3.13/lib-dynload/_opcode.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "632d86e04c4740556a2007747f3f8acda2f93e255c644daa6c6edda66e973541",
+    "size": 265424,
+    "path": "python/lib/python3.13/lib-dynload/_contextvars.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "4e4fe5fae6a7e17bf51239f7513188ed5a0842d990c7c90b24a5f4a9ca34057e",
+    "size": 2113992,
+    "path": "python/lib/python3.13/lib-dynload/_sqlite3.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "dccb0cd371cdbf6349a18db5885890b361013006194be0eb174aa8406c5ee9aa",
+    "size": 8371056,
+    "path": "python/lib/python3.13/lib-dynload/_ssl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "b0b8b680ccc661fc0396bca2889ba2f9c3d8247c54806e6a85f6674c6a87417d",
+    "size": 269584,
+    "path": "python/lib/python3.13/lib-dynload/_asyncio.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "11123248b63bb6651641dd03b0be059d8396a831b698dcf171cda83f7a01cb57",
+    "size": 269632,
+    "path": "python/lib/python3.13/lib-dynload/array.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "fc843711c276542a2f814e38b6e01826b8fee16796150960ad6816f9c1b7b2d9",
+    "size": 335648,
+    "path": "python/lib/python3.13/lib-dynload/_datetime.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "382c1a2338ef2826f480785b93029c3adcc326011947e270cefc7d5c61cba022",
+    "size": 338008,
+    "path": "python/lib/python3.13/lib-dynload/_pickle.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "45672148e6704f118537cafa58d29428724c3950e6ab5172ce50b8e2bbbd0383",
+    "size": 268552,
+    "path": "python/lib/python3.13/lib-dynload/_interpchannels.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "c50c5bc74adf0e0575f54dc8b2ca10d00c698337d111ff08652a10093ee0faf1",
+    "size": 267920,
+    "path": "python/lib/python3.13/lib-dynload/select.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "bf795a466cff0a2254e51817ffc7a1f576ad07a9edbb9cbbdeab7776fe963d69",
+    "size": 267240,
+    "path": "python/lib/python3.13/lib-dynload/_lsprof.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "9942c3b8811c80c5566b8519d00d163a61d23e0edc7d9a185e8071f1d28891ed",
+    "size": 266544,
+    "path": "python/lib/python3.13/lib-dynload/_queue.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "eb3ddc99a6a6ffb558ad1e98af82910c508ae30795fd4295a2bbed9bda6d13f0",
+    "size": 267576,
+    "path": "python/lib/python3.13/lib-dynload/_interpqueues.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "b942acdb8fbf9133cb58cc83bcb1982aad9cd1f0e8058446a6b715d8da25daeb",
+    "size": 265376,
+    "path": "python/lib/python3.13/lib-dynload/_uuid.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "fcdc560b6e896f57dcefbc714bf17c33c1c488545a74b8431896ed1330d5c1dd",
+    "size": 273592,
+    "path": "python/lib/python3.13/lib-dynload/_curses.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ce8e8676dee76f3a78edd4eb7215d64ea2b5b583f6e1c7a8e4cb97f47ae41852",
+    "size": 266336,
+    "path": "python/lib/python3.13/lib-dynload/fcntl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "63e2dd18dcd7daeaab71035cd9e181ee0708e0fabf15b1b44640b4428634f76a",
+    "size": 267896,
+    "path": "python/lib/python3.13/lib-dynload/_posixsubprocess.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "12f7ab6ac5f4e8fc7d0bf7a4ad4cf982eb7f3813d4945f28098422282edb60c2",
+    "size": 331464,
+    "path": "python/lib/python3.13/lib-dynload/_codecs_kr.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "5fd4ecefa8b7ba9be425b10c86997e394324744d9bfaef78d6548f41d1318f93",
+    "size": 266616,
+    "path": "python/lib/python3.13/lib-dynload/_bz2.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "87839a64c4209be3f5d7273201abf04f9187391d85984f1b0a056e25c16a2e55",
+    "size": 268872,
+    "path": "python/lib/python3.13/lib-dynload/_multibytecodec.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "fe123513ebf0524919af66b2e97089feff7f68031c76bb8c15f545bb7bfba076",
+    "size": 6653336,
+    "path": "python/lib/python3.13/lib-dynload/_hashlib.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "3c1811402bb97c96a087bd5888e6e758edce3bfc9342f738580918df9b8b5bac",
+    "size": 265704,
+    "path": "python/lib/python3.13/lib-dynload/_heapq.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "cc1ead18cbe587171739afe66df00d61640db549ef3fcd4550303f20854492df",
+    "size": 331464,
+    "path": "python/lib/python3.13/lib-dynload/_codecs_cn.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "80094c5fad777561b7cf6aa8c54e101c38b49fa8dd57935ba2f03345852cfeb9",
+    "size": 266824,
+    "path": "python/lib/python3.13/lib-dynload/_random.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "6625c6c2f05cdd858a7162783e09ebae9ec50b7f44cf7c03d8aeec8a6f47254e",
+    "size": 265912,
+    "path": "python/lib/python3.13/lib-dynload/_posixshmem.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "618a2b62edc8b3899f53a5d281faecf850841360513528814080b613369558e0",
+    "size": 267720,
+    "path": "python/lib/python3.13/lib-dynload/mmap.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "fbf4a8d83a9e3de40f21211d731d7c5f7abed4492c55ac89a9af7821bf268e22",
+    "size": 400448,
+    "path": "python/lib/python3.13/lib-dynload/_ctypes.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "80f7165d1d066810d8ac15785b61231373935e8f1bc798cf823baf8638182c7b",
+    "size": 268016,
+    "path": "python/lib/python3.13/lib-dynload/_json.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "564b0791868bf68b6a7ff8e9e37b99073d9264127f5fd8442d95e4acd5df0270",
+    "size": 268664,
+    "path": "python/lib/python3.13/lib-dynload/_struct.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ab0d8d6231058a9a5bf9b9159ebf8be5d882a27114d7c2595fb60eaba9f35a7d",
+    "size": 270248,
+    "path": "python/lib/python3.13/lib-dynload/_elementtree.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "2ab0be3886be5343fd704bcb92b973298d230c7217485f5013c296322b8daf42",
+    "size": 922416,
+    "path": "python/lib/python3.13/lib-dynload/unicodedata.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ab8bd0d74e6796efc8906993fad6934c8331a53d1da5384617458cb8d828ba3a",
+    "size": 397240,
+    "path": "python/lib/python3.13/lib-dynload/_codecs_hk.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ef8d6b2d9709002440ffba7b474e94253184ca4b953b088d62f71d076fa87544",
+    "size": 266544,
+    "path": "python/lib/python3.13/lib-dynload/grp.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "cddc92ef1580b4c138891a1c04a09ac00c32147010f99085f94b76b9aaee87d0",
+    "size": 266856,
+    "path": "python/lib/python3.13/lib-dynload/termios.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "8af4187afd17722d85783952c919a41536b95592d81d27a3a2f195e6fa98faf7",
+    "size": 266336,
+    "path": "python/lib/python3.13/lib-dynload/syslog.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "847b8cf47a5924b88f17e0fbdfc0ca304c878d58b99c8cf9953f4f929d492069",
+    "size": 79616538,
+    "path": "python/lib/python3.13/config-3.13-aarch64-linux-gnu/libpython3.13.a"
+  },
+  {
+    "oid": "35bde999d8b8e47782972941e4568cd8c4cf335067a4c69b64fd1c413bf8054f",
+    "size": 4704,
+    "path": "python/lib/python3.13/config-3.13-aarch64-linux-gnu/python.o"
+  },
+  {
+    "oid": "5ae0d7dcfd0d27a1d115db0adccb811512c730c19d271d10ca21b8ffd3e5701a",
+    "size": 5054752,
+    "path": "python/lib/python3.13/site-packages/openvdb.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "3daf62c487fd632e912e58db4cf504826ad0c11cd8b32cebc65e0a4ab1c0dfb1",
+    "size": 424,
+    "path": "python/lib/python3.13/site-packages/docutils/writers/latex2e/titlingpage.tex"
+  },
+  {
+    "oid": "38a75d4008d44785f1e3a68589d35e468a45de502606b454bb4cca5168235178",
+    "size": 675,
+    "path": "python/lib/python3.13/site-packages/docutils/writers/latex2e/xelatex.tex"
+  },
+  {
+    "oid": "25c6899eb766284f6fab001397d7521ceb271a78c5d9d2d7e2fb22bbb92f5842",
+    "size": 422,
+    "path": "python/lib/python3.13/site-packages/docutils/writers/latex2e/default.tex"
+  },
+  {
+    "oid": "6a6a51897636dafb49db650f32feb59a63ee6c93c8b5dad2925f4c48039fb694",
+    "size": 480,
+    "path": "python/lib/python3.13/site-packages/docutils/writers/latex2e/titlepage.tex"
+  },
+  {
+    "oid": "bbb3de5707629e6a60a0c238cd477b28f07f0066982fda953fa6fcec39073a4a",
+    "size": 14336,
+    "path": "python/lib/python3.13/site-packages/setuptools/cli-64.exe"
+  },
+  {
+    "oid": "3471b6140eadc6412277dbbefe3fef8c345a0f1a59776086b80a3618c3a83e3b",
+    "size": 14336,
+    "path": "python/lib/python3.13/site-packages/setuptools/gui-64.exe"
+  },
+  {
+    "oid": "b9a7d08da880dfac8bcf548eba4b06fb59b6f09b17d33148a0f6618328926c61",
+    "size": 13824,
+    "path": "python/lib/python3.13/site-packages/setuptools/cli-arm64.exe"
+  },
+  {
+    "oid": "85dae1e95d77845f2cb59bcac3d4afe74bbe4c91a9bcc5bf4a71cd43104dbe7c",
+    "size": 11776,
+    "path": "python/lib/python3.13/site-packages/setuptools/gui.exe"
+  },
+  {
+    "oid": "85dae1e95d77845f2cb59bcac3d4afe74bbe4c91a9bcc5bf4a71cd43104dbe7c",
+    "size": 11776,
+    "path": "python/lib/python3.13/site-packages/setuptools/gui-32.exe"
+  },
+  {
+    "oid": "e694f4743405c8b5926ff457db6fe7f1a12dec7c16a9c3864784d3f4e07ae097",
+    "size": 13824,
+    "path": "python/lib/python3.13/site-packages/setuptools/gui-arm64.exe"
+  },
+  {
+    "oid": "32acc1bc543116cbe2cff10cb867772df2f254ff2634c870aef0b46c4b696fdb",
+    "size": 11776,
+    "path": "python/lib/python3.13/site-packages/setuptools/cli-32.exe"
+  },
+  {
+    "oid": "32acc1bc543116cbe2cff10cb867772df2f254ff2634c870aef0b46c4b696fdb",
+    "size": 11776,
+    "path": "python/lib/python3.13/site-packages/setuptools/cli.exe"
+  },
+  {
+    "oid": "f96e68a3bb0bad91b08b033747ce2165cfa9f215e4c82f8601973685d6f5b203",
+    "size": 269608,
+    "path": "python/lib/python3.13/site-packages/Cython/StringIOTree.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "2f6b2456cb9c9990aec76825434a15757cd848d5ba1f5e120539ab405e7df58e",
+    "size": 468816,
+    "path": "python/lib/python3.13/site-packages/Cython/Utils.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "74c4658c62b17ca210955ce57920b9302e9aec7d4d77a5676b58670cf09eb39e",
+    "size": 270088,
+    "path": "python/lib/python3.13/site-packages/Cython/Runtime/refnanny.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "b575cfc44cfb79a07d79fbb3941f00195c46d1c8a1d58ea214240ef1def63a21",
+    "size": 665032,
+    "path": "python/lib/python3.13/site-packages/Cython/Tempita/_tempita.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "2f10b65eb81ae021328e126cb2aeb09ac9ea8fffcab56b566a2602b01a01513c",
+    "size": 599624,
+    "path": "python/lib/python3.13/site-packages/Cython/Compiler/FusedNode.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "5f76b653d0ac16ccfdcca7e5ab0109fc5376c0ac0565b8260a59f2bfaca1f112",
+    "size": 403336,
+    "path": "python/lib/python3.13/site-packages/Cython/Compiler/Scanning.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "131c03d36ef2fd7071896d1aa21b9aa5397c23a8f99158b5d6fa47b63b60674a",
+    "size": 468088,
+    "path": "python/lib/python3.13/site-packages/Cython/Compiler/Visitor.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "2975edba431aba9347273a661997f9196f66326ad905a77fcb560008ae3a2e8b",
+    "size": 1190864,
+    "path": "python/lib/python3.13/site-packages/Cython/Compiler/Code.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "403f67bd147d6b059b7971f85319d2d1bfa44c880a399b5b726048f196c18a46",
+    "size": 731056,
+    "path": "python/lib/python3.13/site-packages/Cython/Compiler/FlowControl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "d3f59735e913354b8678b7582eccda1b8cee34e46c80ea4cf97977a8fbe1b37e",
+    "size": 1189832,
+    "path": "python/lib/python3.13/site-packages/Cython/Compiler/Parsing.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "28ef2432f34ccdfc871c3aed8b036c4b8f3bdf9f2eccbf47c6813ccc6e0985f8",
+    "size": 336384,
+    "path": "python/lib/python3.13/site-packages/Cython/Plex/DFA.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "d735e34fdd04e78258c8bdeb06cdd4d40f027924ff76205e0d1e44ad84e19857",
+    "size": 336168,
+    "path": "python/lib/python3.13/site-packages/Cython/Plex/Transitions.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "d1bc99d8710e390a821a826e36eca34b74594d4f5993656595840ebd07c87d2d",
+    "size": 337112,
+    "path": "python/lib/python3.13/site-packages/Cython/Plex/Machines.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "7dbff4d1dc8769a40bb9a64a9ae365724daf66c9a353940a709d5e1522e9327c",
+    "size": 270888,
+    "path": "python/lib/python3.13/site-packages/Cython/Plex/Scanners.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "8b83c7f4e8643fcdc87922204d6bf14fe7fbb618847d10648219b3d395cc74ea",
+    "size": 269392,
+    "path": "python/lib/python3.13/site-packages/Cython/Plex/Actions.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "377e4fae30663dc1d02a4cf55280d5245b87a718cb7b00c27c2a1c7d151287d8",
+    "size": 265192,
+    "path": "python/lib/python3.13/site-packages/pxr/GeomUtil/_geomUtil.so"
+  },
+  {
+    "oid": "047d7cf8719c6c6a0ae5e599de3c2db2defc811efd9980d5405cb20671216579",
+    "size": 728960,
+    "path": "python/lib/python3.13/site-packages/pxr/Ar/_ar.so"
+  },
+  {
+    "oid": "9f565eeea72502e741a785246160aaa0c1e99864439839c9cb4f5141261bd71a",
+    "size": 265656,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdProc/_usdProc.so"
+  },
+  {
+    "oid": "70062a924f0fb44e6a91a6c852ee34616e24fd3b9609eaa33d9f8a24b7680739",
+    "size": 397672,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdMedia/_usdMedia.so"
+  },
+  {
+    "oid": "897a50a22916bfdd0b3638ab92018442f20acdce02503bd4226c714f13dd1f72",
+    "size": 661640,
+    "path": "python/lib/python3.13/site-packages/pxr/Plug/_plug.so"
+  },
+  {
+    "oid": "df033eeb27026f4980e1f9be73ac91b792c3ca2427929795cbe73481ad16f432",
+    "size": 1654408,
+    "path": "python/lib/python3.13/site-packages/pxr/Pcp/_pcp.so"
+  },
+  {
+    "oid": "08f184562fd13bd0ddb63b547aea5c2f88368f3b0a9e70ff66a62dbac0aef805",
+    "size": 334296,
+    "path": "python/lib/python3.13/site-packages/pxr/Glf/_glf.so"
+  },
+  {
+    "oid": "ea2f702086f91349d4ced410f3a71ddef98f419f90b23c40d1e8c204af80c47f",
+    "size": 11158936,
+    "path": "python/lib/python3.13/site-packages/pxr/Sdf/_sdf.so"
+  },
+  {
+    "oid": "7f0566e67103e91c867f441b815d0fd0d11bd75eeb437b6b66ba74993e04ec38",
+    "size": 199176,
+    "path": "python/lib/python3.13/site-packages/pxr/Work/_work.so"
+  },
+  {
+    "oid": "5b029157db05f5d1b328b85d954143397268af5d882ca43b6f8a7fa9f6a961f5",
+    "size": 14844928,
+    "path": "python/lib/python3.13/site-packages/pxr/Vt/_vt.so"
+  },
+  {
+    "oid": "e999d3b20cc0a5c977fbb25b25e5b190f5becbc205accf19d84b2f9850e276ce",
+    "size": 464952,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdRi/_usdRi.so"
+  },
+  {
+    "oid": "9a187c2c6dca3555c0f9b7d4dc10000ec2f92111e620628cac95f1fd5c6c6c70",
+    "size": 599064,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdImagingGL/_usdImagingGL.so"
+  },
+  {
+    "oid": "3e865d47dd919b2973fd37b18a3dd0b4e58d0816cf1e2c278679f55470f8844f",
+    "size": 4886856,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdPhysics/_usdPhysics.so"
+  },
+  {
+    "oid": "0f12c95f3b2cfe35ec691a0b6447eb695a4e8a73617066c8c24d50a1ebd3414d",
+    "size": 1324736,
+    "path": "python/lib/python3.13/site-packages/pxr/Sdr/_sdr.so"
+  },
+  {
+    "oid": "eb3bca1123862158ba7b03b6dc6b16d86f4f5d15b0985d3b053df3abc7530913",
+    "size": 5361296,
+    "path": "python/lib/python3.13/site-packages/pxr/Usd/_usd.so"
+  },
+  {
+    "oid": "08eb01d43d701a9103b466804cbabdac51d826667cc9250181d0669fefe21d57",
+    "size": 728568,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdUI/_usdUI.so"
+  },
+  {
+    "oid": "b47461d8558464c982abbcd63dbf00f9ccb31a6013bebdf80ca83e8520caf774",
+    "size": 266072,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdAppUtils/_usdAppUtils.so"
+  },
+  {
+    "oid": "aada1e1da070bf6abf1292596c4c960684d6893885af759e4e3d2d8734fc87c0",
+    "size": 1855312,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdShade/_usdShade.so"
+  },
+  {
+    "oid": "da31046c521008efb726c045a7fa0a5d4022a8f9a8d5ec31c156a692f211c9d1",
+    "size": 3173408,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdGeom/_usdGeom.so"
+  },
+  {
+    "oid": "3b2e69a6ad27ec7350127a99fad9b6bef564ab559a366a49968dd19fdc7f45aa",
+    "size": 1588704,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdLux/_usdLux.so"
+  },
+  {
+    "oid": "6a07c60f847b64738350bcd90e333eb328ec588c06618daaeb5e93b533d40c9e",
+    "size": 7542016,
+    "path": "python/lib/python3.13/site-packages/pxr/Gf/_gf.so"
+  },
+  {
+    "oid": "1ab1cf36c5e290675a3330037eb5437b63d92c82824dcc4078554ee634c1182e",
+    "size": 793376,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdValidation/_usdValidation.so"
+  },
+  {
+    "oid": "476913bc661724fb61cf6ec2e7f14f653334d6883d3bd1925a3bba6abb72c199",
+    "size": 265992,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdHydra/_usdHydra.so"
+  },
+  {
+    "oid": "8a5d7f131fc2495d6ecabd5af981cc3fe206a6d582a5eb458dbd56165046c858",
+    "size": 927664,
+    "path": "python/lib/python3.13/site-packages/pxr/Ts/_ts.so"
+  },
+  {
+    "oid": "74701b1e86b4b28610ed7a5d3641e3516327edca486212a8efa4391107052e17",
+    "size": 1979192,
+    "path": "python/lib/python3.13/site-packages/pxr/Tf/_tf.so"
+  },
+  {
+    "oid": "d33d2bb5779b2e3d61c7a0bf0948c521a12eb9037229cbb00feaddeff5649bdb",
+    "size": 1190680,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdVol/_usdVol.so"
+  },
+  {
+    "oid": "7f08fc91c5416cea4cfe869e83e535e6d8a8a0dfab04f643cb4b960777cf2de4",
+    "size": 398416,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdRender/_usdRender.so"
+  },
+  {
+    "oid": "c7f54a1889111b66b9b32d6fc23c50c10af9b8cf6266942bad1374388626f0a0",
+    "size": 530240,
+    "path": "python/lib/python3.13/site-packages/pxr/Trace/_trace.so"
+  },
+  {
+    "oid": "d76e66d66438eb26c67169b4447be7db79b2e535ce8b8faa36bf548319f83d48",
+    "size": 266392,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdSemantics/_usdSemantics.so"
+  },
+  {
+    "oid": "16b163d3ae2d69306176b936830c307c4ce1bce882716230dcf5e3c6398b9ebf",
+    "size": 266552,
+    "path": "python/lib/python3.13/site-packages/pxr/CameraUtil/_cameraUtil.so"
+  },
+  {
+    "oid": "6981fb8e19a6855c433c1672b5463aad51d8c8c4db82355605fe9185735b7fd2",
+    "size": 266056,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdMtlx/_usdMtlx.so"
+  },
+  {
+    "oid": "bd41212b6f7d4155fac49c5657138e366ce52ca89560655caf705e02fcc7c155",
+    "size": 199808,
+    "path": "python/lib/python3.13/site-packages/pxr/Kind/_kind.so"
+  },
+  {
+    "oid": "e2c9cfd5e359cd8fc8b40610773eee69b75565252ae0da3286fde0d7598d2145",
+    "size": 1520368,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdSkel/_usdSkel.so"
+  },
+  {
+    "oid": "8f6714b862d711cfa8c5105ff65f6f91cac4b4df4fd9c280da5e385855e303e2",
+    "size": 793016,
+    "path": "python/lib/python3.13/site-packages/pxr/UsdUtils/_usdUtils.so"
+  },
+  {
+    "oid": "a6604c8e33f720f1a970bb1d9f045660cd4130e24bee877957be008dd1d1de1a",
+    "size": 464472,
+    "path": "python/lib/python3.13/site-packages/pxr/PxOsd/_pxOsd.so"
+  },
+  {
+    "oid": "934cb8bb4d274b3550d7e07a8e8b012dc0871f08fc9c22b9a0747b7051b32a9e",
+    "size": 4411016,
+    "path": "python/lib/python3.13/site-packages/PyOpenColorIO/PyOpenColorIO.so"
+  },
+  {
+    "oid": "55bb6c3ce7f8e6cb76d025abd440b3e1fb69766931c9207f104a73dbefa5d734",
+    "size": 1842536,
+    "path": "python/lib/python3.13/site-packages/OpenImageIO/OpenImageIO.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "a88857fefd1486e3b51f49a8fe985719aa9480b8660fd00ec5fccb47ea401099",
+    "size": 465776,
+    "path": "python/lib/python3.13/site-packages/numpy/random/_bounded_integers.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "4f8235a87921d1cbb28a572dff9d94be6f44f6e377055dd44c1e235e318429ab",
+    "size": 402944,
+    "path": "python/lib/python3.13/site-packages/numpy/random/_common.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "1217cf53b897e7c7de2e9c4869e0e03d90bf19b42323022b9eed137e8f18eced",
+    "size": 336176,
+    "path": "python/lib/python3.13/site-packages/numpy/random/_mt19937.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "2f2dda4e7eb05fac85cc34bf7139b70590e6c801d8e26f6d403f2f69c1d490bd",
+    "size": 861992,
+    "path": "python/lib/python3.13/site-packages/numpy/random/mtrand.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "756b25ed98fb3139b8649fffda6bd632b6aede4128f9f0630887fa5383dd2d72",
+    "size": 336208,
+    "path": "python/lib/python3.13/site-packages/numpy/random/_pcg64.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "efe82d3675c60df345616771285b3f61c7d59b6e7f84eb5882279c642d695a44",
+    "size": 991856,
+    "path": "python/lib/python3.13/site-packages/numpy/random/_generator.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ee8de9121b926b2b4a4f08fbb8b62a8cd5c2c433a8ecc50f4f1aba17c8c74176",
+    "size": 337664,
+    "path": "python/lib/python3.13/site-packages/numpy/random/bit_generator.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "cdb7742e61385d7244ae0ed8f827a6addfa1f02853dfdfd1c8c77313c499bd4d",
+    "size": 270072,
+    "path": "python/lib/python3.13/site-packages/numpy/random/_sfc64.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "dbe94d4fcf4f3b299151398a26ecc6c9c56d03043a21d22926f723569128fddf",
+    "size": 270784,
+    "path": "python/lib/python3.13/site-packages/numpy/random/_philox.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "6df6603d1bc53c9425b2770b7d9c85d748144c7471ba668f7d6425548be258cb",
+    "size": 63534,
+    "path": "python/lib/python3.13/site-packages/numpy/random/lib/libnpyrandom.a"
+  },
+  {
+    "oid": "2ff97e2a49ba25d332eb20cf9b2be52d03516d3d00c279e860f21c08205faa25",
+    "size": 661784,
+    "path": "python/lib/python3.13/site-packages/numpy/fft/_pocketfft_umath.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "9461222e08faf1d47cbc822a4e07931e3c9814ea03d9ab3d3124148c4d489ac2",
+    "size": 265704,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/_struct_ufunc_tests.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "6e72c1561e4ee0092f61a0b46054738c1c3dfda165f94516ccb9a333d6575c99",
+    "size": 265624,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/_operand_flag_tests.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "f018fc3bcb22aefc33c565ba37ef367ae49dae88a35fe2799e72800c34945d35",
+    "size": 267608,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/_umath_tests.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ff0e263c0367df0d3ca04867ee430f83c6c3e5fc12b5b77f4765dfb865234969",
+    "size": 529832,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/_simd.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "731f0481e2386207ff9057e505ce63d1738597979d9f6ee36f7ecb35c770097e",
+    "size": 272336,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/_multiarray_tests.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "171cb6fb27d15a55e38c36f2757669ee6c7ce448f137e63c5d2e1cb3d0201b73",
+    "size": 5069088,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/_multiarray_umath.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "130ca3d5f74843911d5b51f4a0e6a75bf0aa2854f589c197f0376f776b8fb99a",
+    "size": 266816,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/_rational_tests.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "26afe0e38f595fbbe96bc902ec87869ba0e0beb48da19c095b0a644db33043c2",
+    "size": 54712,
+    "path": "python/lib/python3.13/site-packages/numpy/_core/lib/libnpymath.a"
+  },
+  {
+    "oid": "99efce959f42043af22f82f4e68e6e840023a2bfa84fa7bd840fa2da02b5d0de",
+    "size": 1708600,
+    "path": "python/lib/python3.13/site-packages/numpy/linalg/lapack_lite.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "566a7f04b6502447e520a5b696260e4c101eaa3eaad7ee84b8465a2b357f76d0",
+    "size": 1842848,
+    "path": "python/lib/python3.13/site-packages/numpy/linalg/_umath_linalg.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "65e2e6c95fd4061b829ff352a7c78a1562d95378420bc76b31d7c655295ef5f3",
+    "size": 331864,
+    "path": "python/lib/python3.13/site-packages/oslquery/oslquery.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "6a8d701e5735efa104987766eec9ca41e320e46b3e7ec3cf45c5902a75189ea7",
+    "size": 1840360,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXCore.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "d5e68da16a77a4fdce8397f4207c520e6af033da222ec111fa90a60aeae55d14",
+    "size": 725104,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXRender.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "988ad3b907a6e34b556185fe491aba933f03307727d408aecd6f37e9d62bfbd0",
+    "size": 266104,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXGenMdl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "fc8172d1356726b4c08e11ddf09a97015b4b43f20ad5c737b205c8bc9c8ee241",
+    "size": 331720,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXRenderOsl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "bca91846230373ffdb00e1d1d824c8ed7e463095e5870f060732cbb7a1056bf0",
+    "size": 529224,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXRenderGlsl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "30cd1c04b0bf7d2d148a0b588637c9f6854ba7ed1c194c8f68d2a1655815c8f1",
+    "size": 266104,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXGenOsl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "93ed62ec4c30d4e49885dc87fd564a3f214dc45225339a0fd28b03c755580db6",
+    "size": 266144,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXGenMsl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "d1f003089b05c663d737b9a3ead2d8c9c65b4cd314c758834e8ead3c54a18360",
+    "size": 331704,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXGenGlsl.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "04dda9c27a10ae1a20f9d1da13e9b26d6ef7de3e8021dc606a5301b028ee8495",
+    "size": 725128,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXGenShader.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "4e86d54328f534a387a1bd4a28e3ac32fd6ba34cb8b997f9e2b13a45bb386201",
+    "size": 462936,
+    "path": "python/lib/python3.13/site-packages/MaterialX/PyMaterialXFormat.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "49910ec4cfc2d8a1b14c8400ebc35ea40cfde97f1711bb687b23724b0484279f",
+    "size": 872568,
+    "path": "python/lib/python3.13/site-packages/zstandard/backend_c.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "ebc4c06b7d95e74e315419ee7e88e1d0f71e9e9477538c00a93a9ff8c66a6cfc",
+    "size": 182784,
+    "path": "python/lib/python3.13/site-packages/pip/_vendor/distlib/t64-arm.exe"
+  },
+  {
+    "oid": "7a319ffaba23a017d7b1e18ba726ba6c54c53d6446db55f92af53c279894f8ad",
+    "size": 101888,
+    "path": "python/lib/python3.13/site-packages/pip/_vendor/distlib/w64.exe"
+  },
+  {
+    "oid": "6b4195e640a85ac32eb6f9628822a622057df1e459df7c17a12f97aeabc9415b",
+    "size": 97792,
+    "path": "python/lib/python3.13/site-packages/pip/_vendor/distlib/t32.exe"
+  },
+  {
+    "oid": "c5dc9884a8f458371550e09bd396e5418bf375820a31b9899f6499bf391c7b2e",
+    "size": 168448,
+    "path": "python/lib/python3.13/site-packages/pip/_vendor/distlib/w64-arm.exe"
+  },
+  {
+    "oid": "47872cc77f8e18cf642f868f23340a468e537e64521d9a3a416c8b84384d064b",
+    "size": 91648,
+    "path": "python/lib/python3.13/site-packages/pip/_vendor/distlib/w32.exe"
+  },
+  {
+    "oid": "81a618f21cb87db9076134e70388b6e9cb7c2106739011b6a51772d22cae06b7",
+    "size": 108032,
+    "path": "python/lib/python3.13/site-packages/pip/_vendor/distlib/t64.exe"
+  },
+  {
+    "oid": "bdb1b08f4274833d62c1aa29e20907365a2ceb950410df15fc9521bad440122b",
+    "size": 1787723,
+    "path": "python/lib/python3.13/ensurepip/_bundled/pip-26.0.1-py3-none-any.whl"
+  },
+  {
+    "oid": "482a5fc0ccbbe5e94003c9fad0e88589a2248a8c8c2c5fca6ed321090b5fa6dd",
+    "size": 333608,
+    "path": "meshoptimizer/lib/libmeshoptimizer.so"
+  },
+  {
+    "oid": "d1b20816129759bb0929feea16d75a0d836c515637d6896a81e730e26ec01089",
+    "size": 877384,
+    "path": "alembic/bin/abctree"
+  },
+  {
+    "oid": "55a74a18971deda7303e0f5f688609b453befb3e2d01213c3e8adb494b189408",
+    "size": 1261768,
+    "path": "alembic/bin/abcechobounds"
+  },
+  {
+    "oid": "5a593eafda5299fcfc993a2ffb89285442b545e8a702a5100252c99156e1c17d",
+    "size": 948152,
+    "path": "alembic/bin/abcls"
+  },
+  {
+    "oid": "92a2dfb483e9d63238327d24e04f5bd461c0b8aa4d3870b875f7d950053e85b3",
+    "size": 875144,
+    "path": "alembic/bin/abcecho"
+  },
+  {
+    "oid": "4ee6e419c88eb45cc9c88de850156417a15de88855bfc4e682deaf09b587e453",
+    "size": 2054464,
+    "path": "alembic/bin/abcstitcher"
+  },
+  {
+    "oid": "28253610e4a81c9d60cbcfb06e6c11f12674b2a52a1fae054debc1829ceff275",
+    "size": 957120,
+    "path": "alembic/bin/abcdiff"
+  },
+  {
+    "oid": "e3fecdf73b12f7c2584dde945371deed48c26c82ce9a0744819babffed8d9f5e",
+    "size": 6608578,
+    "path": "alembic/lib/libAlembic.a"
+  },
+  {
+    "oid": "5cd1df5010e25f0806d1fac60be9dcc50e2ef856d814d95e9155560c2be973bc",
+    "size": 29156,
+    "path": "webp/lib/libsharpyuv.a"
+  },
+  {
+    "oid": "73a8ae7ca1371e36a6c7a5656fd7afb5ddc3fa5b012ae20a129f248cf042c0ad",
+    "size": 637192,
+    "path": "webp/lib/libwebp.a"
+  },
+  {
+    "oid": "c3f546172d86d8cd9d5e7a69e2dedb3a2efe7e01ece6c1ddedd0e49a04e3c284",
+    "size": 15466,
+    "path": "webp/lib/libwebpdemux.a"
+  },
+  {
+    "oid": "b9ab93f8ac73edead6d86f5c607dd4d05472fc029f7122960b15579f506ad560",
+    "size": 312576,
+    "path": "webp/lib/libwebpdecoder.a"
+  },
+  {
+    "oid": "cdc9f458e5d6fb4c68a89e4c147489a86627b87d17f400006ea85b9e25ebc754",
+    "size": 51000,
+    "path": "webp/lib/libwebpmux.a"
+  },
+  {
+    "oid": "b55f854e7b99426968c290e8f7c96e02daaf9d70f554a8918fef1ac279b54361",
+    "size": 157050,
+    "path": "fribidi/lib/libfribidi.a"
+  },
+  {
+    "oid": "e371481731f53d86040c925ff516e78a7cc66fb3f3b4c2e022ee6cb9b7211ce2",
+    "size": 2794744,
+    "path": "harfbuzz/lib/libharfbuzz-subset.a"
+  },
+  {
+    "oid": "ccf57646c80e8cf3213adb02edb96443df376fe68390ffe461c870b57af5f78a",
+    "size": 2701624,
+    "path": "harfbuzz/lib/libharfbuzz.a"
+  },
+  {
+    "oid": "725738ea82f96cf31d42b2f98836e1adc157f6681eaa7cb01f5ef1c8c6b830c6",
+    "size": 6434992,
+    "path": "opencolorio/lib/libOpenColorIO.so.2.5"
+  },
+  {
+    "oid": "725738ea82f96cf31d42b2f98836e1adc157f6681eaa7cb01f5ef1c8c6b830c6",
+    "size": 6434992,
+    "path": "opencolorio/lib/libOpenColorIO.so.2.5.0"
+  },
+  {
+    "oid": "725738ea82f96cf31d42b2f98836e1adc157f6681eaa7cb01f5ef1c8c6b830c6",
+    "size": 6434992,
+    "path": "opencolorio/lib/libOpenColorIO.so"
+  },
+  {
+    "oid": "2398cfd11ab0ba55a584c2434511a076ea8ca4f5e80054d064bf122cba70bafd",
+    "size": 4411016,
+    "path": "opencolorio/lib/python3.13/site-packages/PyOpenColorIO/PyOpenColorIO.so"
+  },
+  {
+    "oid": "7179aa877a1f5396b99f07ad357c3f8cf21d49ea94c160b37d7ffd0c08e754d6",
+    "size": 460976,
+    "path": "imath/lib/libImath.so.30.3.2.2"
+  },
+  {
+    "oid": "7179aa877a1f5396b99f07ad357c3f8cf21d49ea94c160b37d7ffd0c08e754d6",
+    "size": 460976,
+    "path": "imath/lib/libImath.so"
+  },
+  {
+    "oid": "7179aa877a1f5396b99f07ad357c3f8cf21d49ea94c160b37d7ffd0c08e754d6",
+    "size": 460976,
+    "path": "imath/lib/libImath.so.30"
+  },
+  {
+    "oid": "9611847da4cb8fdeb073230f722e9ee5906e724f0fdf864d3da4e3f0c44bacd9",
+    "size": 54022336,
+    "path": "openvdb/lib/libopenvdb.so.13.0.0"
+  },
+  {
+    "oid": "9611847da4cb8fdeb073230f722e9ee5906e724f0fdf864d3da4e3f0c44bacd9",
+    "size": 54022336,
+    "path": "openvdb/lib/libopenvdb.so"
+  },
+  {
+    "oid": "9611847da4cb8fdeb073230f722e9ee5906e724f0fdf864d3da4e3f0c44bacd9",
+    "size": 54022336,
+    "path": "openvdb/lib/libopenvdb.so.13.0"
+  },
+  {
+    "oid": "4d7d00d90b202bf85e729c2da365708044434ca6b6c496b1355f2c30f760de7e",
+    "size": 74267256,
+    "path": "usd/lib/libusd_ms.so"
+  },
+  {
+    "oid": "b7f29695ce58ae27c5124f09f0a254b6326bfd51c6b615b1dd9fbae796800d00",
+    "size": 2253151,
+    "path": "usd/lib/usd/hdx/resources/textures/StinsonBeach.tex"
+  },
+  {
+    "oid": "4897697c757edc524dc9b7bcc692e8e05a7f02dbede3e30d2291dc0831dece17",
+    "size": 1463672,
+    "path": "usd/lib/usd/hdx/resources/textures/StinsonBeach.hdr"
+  },
+  {
+    "oid": "16e067f64e1f157326aa23ec45db2550f3c372b322b4075166173148e3047cd0",
+    "size": 109,
+    "path": "usd/lib/usd/hdSt/resources/textures/fallbackBlackDomeLight.png"
+  },
+  {
+    "oid": "184dcb1dd3c0153f9b8f13ab2c1dc18e78419abf037f179b59c6eca425b8f085",
+    "size": 517920,
+    "path": "openjpeg/lib/libopenjp2.a"
+  },
+  {
+    "oid": "a1088056c5ade69688a7178655cb281fa8c2994125b3733faae32a6bc3dd052b",
+    "size": 708398,
+    "path": "zstd/lib/libzstd.a"
+  },
+  {
+    "oid": "373ac933a42f96c5ddd89c09ab9e6c2375779f6e5de866223f34d65b57ca7a89",
+    "size": 524774,
+    "path": "sndfile/lib/libFLAC.a"
+  },
+  {
+    "oid": "e6deabb2a00e342e832d71ad965d4d5efd05b3964c73433ca39af24d7883397b",
+    "size": 914834,
+    "path": "sndfile/lib/libsndfile.a"
+  },
+  {
+    "oid": "e739cfbeddb951cf221942cf6e080247aaa622bc5a9740112acfbd9ca8e694a3",
+    "size": 2035318,
+    "path": "xml2/lib/libxml2.a"
+  },
+  {
+    "oid": "6afdf82a61126d799e32134a2cb2fa1efff6b07e9da8f05da44fb70e75b5fbb4",
+    "size": 282070,
+    "path": "pugixml/lib/libpugixml.a"
+  },
+  {
+    "oid": "b70524a3e3e719c6665865e7d7cac3ddaeecca3338ab0d1ffb36aa37c2833508",
+    "size": 4361666,
+    "path": "openpgl/lib/libopenpgl.a"
+  },
+  {
+    "oid": "a87e5efcc96fa6c12def565eaa9663c9d2894510dabd74b270b1ffdca8903b59",
+    "size": 331736,
+    "path": "wayland/lib64/libwayland-client.so.0.24.0"
+  },
+  {
+    "oid": "c42ebcb53161bed4a61c6af0fbb1b45d4085756312f90ef8a40dfa473948d436",
+    "size": 211880,
+    "path": "wayland/lib64/libwayland-cursor.so.0"
+  },
+  {
+    "oid": "a87e5efcc96fa6c12def565eaa9663c9d2894510dabd74b270b1ffdca8903b59",
+    "size": 331736,
+    "path": "wayland/lib64/libwayland-client.so.0"
+  },
+  {
+    "oid": "b59532b111beaac84e3e378c6d2a9047f90ff98c34607b0bb2bfbeeb6a57932a",
+    "size": 331992,
+    "path": "wayland/lib64/libwayland-server.so.0.24.0"
+  },
+  {
+    "oid": "b59532b111beaac84e3e378c6d2a9047f90ff98c34607b0bb2bfbeeb6a57932a",
+    "size": 331992,
+    "path": "wayland/lib64/libwayland-server.so"
+  },
+  {
+    "oid": "a87e5efcc96fa6c12def565eaa9663c9d2894510dabd74b270b1ffdca8903b59",
+    "size": 331736,
+    "path": "wayland/lib64/libwayland-client.so"
+  },
+  {
+    "oid": "bff83f4009f2d6adb36df982a222f0bba252fbd3832fee52a83a63921008223b",
+    "size": 198608,
+    "path": "wayland/lib64/libwayland-egl.so.1"
+  },
+  {
+    "oid": "c42ebcb53161bed4a61c6af0fbb1b45d4085756312f90ef8a40dfa473948d436",
+    "size": 211880,
+    "path": "wayland/lib64/libwayland-cursor.so.0.24.0"
+  },
+  {
+    "oid": "b59532b111beaac84e3e378c6d2a9047f90ff98c34607b0bb2bfbeeb6a57932a",
+    "size": 331992,
+    "path": "wayland/lib64/libwayland-server.so.0"
+  },
+  {
+    "oid": "bff83f4009f2d6adb36df982a222f0bba252fbd3832fee52a83a63921008223b",
+    "size": 198608,
+    "path": "wayland/lib64/libwayland-egl.so.1.24.0"
+  },
+  {
+    "oid": "c42ebcb53161bed4a61c6af0fbb1b45d4085756312f90ef8a40dfa473948d436",
+    "size": 211880,
+    "path": "wayland/lib64/libwayland-cursor.so"
+  },
+  {
+    "oid": "bff83f4009f2d6adb36df982a222f0bba252fbd3832fee52a83a63921008223b",
+    "size": 198608,
+    "path": "wayland/lib64/libwayland-egl.so"
+  },
+  {
+    "oid": "31cd0cd0684ac3180efb1e7891f990ec24f41868d36b34b25be336a49f21872f",
+    "size": 1533952,
+    "path": "wayland/bin/wayland-scanner"
+  },
+  {
+    "oid": "9cf0df57daf435717a29fd03116b820db602bde4974ce4817c667c36ba214aa3",
+    "size": 660864,
+    "path": "materialx/lib/libMaterialXRender.so"
+  },
+  {
+    "oid": "c37995d39e787abb82d5c783e10443ada041b03262bb177bde7fdb4405c6d8e4",
+    "size": 1257256,
+    "path": "materialx/lib/libMaterialXCore.so.1.39.4"
+  },
+  {
+    "oid": "c7a774814e734ffe1f4ba420ef48662f2bac90091630449884652ebd6db00bce",
+    "size": 397256,
+    "path": "materialx/lib/libMaterialXGenMsl.so.1"
+  },
+  {
+    "oid": "f826a3750c3eb85fed404efc5141e164da0af577797b727ad74c56745715c40e",
+    "size": 861760,
+    "path": "materialx/lib/libMaterialXGenShader.so"
+  },
+  {
+    "oid": "4b2b45fb3ade014e55f070d2403e64566c78b82ddf6058cbcfa589741225503d",
+    "size": 528632,
+    "path": "materialx/lib/libMaterialXRenderGlsl.so"
+  },
+  {
+    "oid": "9cf0df57daf435717a29fd03116b820db602bde4974ce4817c667c36ba214aa3",
+    "size": 660864,
+    "path": "materialx/lib/libMaterialXRender.so.1.39.4"
+  },
+  {
+    "oid": "daf82a607e050e888da3b4959f6c5369a92009fb058cbc05a7bc313efcc60979",
+    "size": 199632,
+    "path": "materialx/lib/libMaterialXRenderOsl.so.1.39.4"
+  },
+  {
+    "oid": "4b2b45fb3ade014e55f070d2403e64566c78b82ddf6058cbcfa589741225503d",
+    "size": 528632,
+    "path": "materialx/lib/libMaterialXRenderGlsl.so.1"
+  },
+  {
+    "oid": "127a58cb089947c1b2555c981d2dc70c9d12e784d17b53794034a02c5b771487",
+    "size": 396992,
+    "path": "materialx/lib/libMaterialXFormat.so.1"
+  },
+  {
+    "oid": "4b2b45fb3ade014e55f070d2403e64566c78b82ddf6058cbcfa589741225503d",
+    "size": 528632,
+    "path": "materialx/lib/libMaterialXRenderGlsl.so.1.39.4"
+  },
+  {
+    "oid": "0839587378d2bf110bed911efc6289f80725c7c3bf389c0c652ae34f0886478e",
+    "size": 398312,
+    "path": "materialx/lib/libMaterialXGenMdl.so"
+  },
+  {
+    "oid": "ee63782d8a7687afc2519144ba38eb10e74a4ed7362914ee8899d8616af2eb45",
+    "size": 265848,
+    "path": "materialx/lib/libMaterialXGenOsl.so.1"
+  },
+  {
+    "oid": "ee63782d8a7687afc2519144ba38eb10e74a4ed7362914ee8899d8616af2eb45",
+    "size": 265848,
+    "path": "materialx/lib/libMaterialXGenOsl.so.1.39.4"
+  },
+  {
+    "oid": "21cdd09cf7209848f61eb29d03205a5d894f145c52a5da3be8db1776387bc676",
+    "size": 198960,
+    "path": "materialx/lib/libMaterialXRenderHw.so"
+  },
+  {
+    "oid": "c7a774814e734ffe1f4ba420ef48662f2bac90091630449884652ebd6db00bce",
+    "size": 397256,
+    "path": "materialx/lib/libMaterialXGenMsl.so"
+  },
+  {
+    "oid": "21cdd09cf7209848f61eb29d03205a5d894f145c52a5da3be8db1776387bc676",
+    "size": 198960,
+    "path": "materialx/lib/libMaterialXRenderHw.so.1.39.4"
+  },
+  {
+    "oid": "f826a3750c3eb85fed404efc5141e164da0af577797b727ad74c56745715c40e",
+    "size": 861760,
+    "path": "materialx/lib/libMaterialXGenShader.so.1.39.4"
+  },
+  {
+    "oid": "17eceea3709612c5c400ab97515767243ceb27daf57b47e0abd3bfea14993682",
+    "size": 397448,
+    "path": "materialx/lib/libMaterialXGenGlsl.so"
+  },
+  {
+    "oid": "9cf0df57daf435717a29fd03116b820db602bde4974ce4817c667c36ba214aa3",
+    "size": 660864,
+    "path": "materialx/lib/libMaterialXRender.so.1"
+  },
+  {
+    "oid": "0839587378d2bf110bed911efc6289f80725c7c3bf389c0c652ae34f0886478e",
+    "size": 398312,
+    "path": "materialx/lib/libMaterialXGenMdl.so.1"
+  },
+  {
+    "oid": "0839587378d2bf110bed911efc6289f80725c7c3bf389c0c652ae34f0886478e",
+    "size": 398312,
+    "path": "materialx/lib/libMaterialXGenMdl.so.1.39.4"
+  },
+  {
+    "oid": "c37995d39e787abb82d5c783e10443ada041b03262bb177bde7fdb4405c6d8e4",
+    "size": 1257256,
+    "path": "materialx/lib/libMaterialXCore.so.1"
+  },
+  {
+    "oid": "daf82a607e050e888da3b4959f6c5369a92009fb058cbc05a7bc313efcc60979",
+    "size": 199632,
+    "path": "materialx/lib/libMaterialXRenderOsl.so.1"
+  },
+  {
+    "oid": "127a58cb089947c1b2555c981d2dc70c9d12e784d17b53794034a02c5b771487",
+    "size": 396992,
+    "path": "materialx/lib/libMaterialXFormat.so"
+  },
+  {
+    "oid": "127a58cb089947c1b2555c981d2dc70c9d12e784d17b53794034a02c5b771487",
+    "size": 396992,
+    "path": "materialx/lib/libMaterialXFormat.so.1.39.4"
+  },
+  {
+    "oid": "c37995d39e787abb82d5c783e10443ada041b03262bb177bde7fdb4405c6d8e4",
+    "size": 1257256,
+    "path": "materialx/lib/libMaterialXCore.so"
+  },
+  {
+    "oid": "c7a774814e734ffe1f4ba420ef48662f2bac90091630449884652ebd6db00bce",
+    "size": 397256,
+    "path": "materialx/lib/libMaterialXGenMsl.so.1.39.4"
+  },
+  {
+    "oid": "21cdd09cf7209848f61eb29d03205a5d894f145c52a5da3be8db1776387bc676",
+    "size": 198960,
+    "path": "materialx/lib/libMaterialXRenderHw.so.1"
+  },
+  {
+    "oid": "daf82a607e050e888da3b4959f6c5369a92009fb058cbc05a7bc313efcc60979",
+    "size": 199632,
+    "path": "materialx/lib/libMaterialXRenderOsl.so"
+  },
+  {
+    "oid": "ee63782d8a7687afc2519144ba38eb10e74a4ed7362914ee8899d8616af2eb45",
+    "size": 265848,
+    "path": "materialx/lib/libMaterialXGenOsl.so"
+  },
+  {
+    "oid": "17eceea3709612c5c400ab97515767243ceb27daf57b47e0abd3bfea14993682",
+    "size": 397448,
+    "path": "materialx/lib/libMaterialXGenGlsl.so.1"
+  },
+  {
+    "oid": "f826a3750c3eb85fed404efc5141e164da0af577797b727ad74c56745715c40e",
+    "size": 861760,
+    "path": "materialx/lib/libMaterialXGenShader.so.1"
+  },
+  {
+    "oid": "17eceea3709612c5c400ab97515767243ceb27daf57b47e0abd3bfea14993682",
+    "size": 397448,
+    "path": "materialx/lib/libMaterialXGenGlsl.so.1.39.4"
+  },
+  {
+    "oid": "24806e7ea93081f9d4974abd5bb18920c7af93cd000c40cd9231bbf4c40e57d0",
+    "size": 5215504,
+    "path": "ceres/lib/libceres.so.2.3.0"
+  },
+  {
+    "oid": "24806e7ea93081f9d4974abd5bb18920c7af93cd000c40cd9231bbf4c40e57d0",
+    "size": 5215504,
+    "path": "ceres/lib/libceres.so"
+  },
+  {
+    "oid": "24806e7ea93081f9d4974abd5bb18920c7af93cd000c40cd9231bbf4c40e57d0",
+    "size": 5215504,
+    "path": "ceres/lib/libceres.so.4"
+  },
+  {
+    "oid": "67cc1d881fc89391a5ba6491c88efaf8cff4808760fe70284f6fa3077fdb077a",
+    "size": 1019436,
+    "path": "rubberband/lib/librubberband.a"
+  },
+  {
+    "oid": "026790a0403a0146ff774aea1875a822e143a386c112d3cabaa081328036f6ea",
+    "size": 57018,
+    "path": "fftw3/lib/libfftw3_threads.a"
+  },
+  {
+    "oid": "e3278467c1ddcb1a2ca343713ac5e2b0540e7c28843a1dd9815e248969a65fee",
+    "size": 2517882,
+    "path": "fftw3/lib/libfftw3f.a"
+  },
+  {
+    "oid": "e95a4d5b9a2a84dc21b3047f89f1bf21b2c0a867d6fc95b909a366ce8b0e27ec",
+    "size": 57150,
+    "path": "fftw3/lib/libfftw3f_threads.a"
+  },
+  {
+    "oid": "e5aba461fb73f0a57b1630c56234df23e4c44251ada800a7a925bd474a597707",
+    "size": 2577278,
+    "path": "fftw3/lib/libfftw3.a"
+  },
+  {
+    "oid": "274afaa54dc279dbf36fb4f3bfef22c1c92b4d876864fb8f1ab07574f3392cdc",
+    "size": 115028,
+    "path": "zlib/lib/libz.a"
+  },
+  {
+    "oid": "274afaa54dc279dbf36fb4f3bfef22c1c92b4d876864fb8f1ab07574f3392cdc",
+    "size": 115028,
+    "path": "zlib/lib/libz_pic.a"
+  },
+  {
+    "oid": "03eea71a173d3d2f1626a36cf81065371b63124fce5eeff969e447336cff4288",
+    "size": 6687416,
+    "path": "embree/lib/libembree4.so"
+  },
+  {
+    "oid": "03eea71a173d3d2f1626a36cf81065371b63124fce5eeff969e447336cff4288",
+    "size": 6687416,
+    "path": "embree/lib/libembree4.so.4"
+  },
+  {
+    "oid": "0095212a5d1d645276891f39a4c5dd43b25f492e397645db0fc2956580f2e008",
+    "size": 327408,
+    "path": "png/lib/libpng.a"
+  },
+  {
+    "oid": "0095212a5d1d645276891f39a4c5dd43b25f492e397645db0fc2956580f2e008",
+    "size": 327408,
+    "path": "png/lib/libpng16.a"
+  },
+  {
+    "oid": "e21b499814b6e80821a2dbae064b69c0c2d81568eec285e7fd1234f9d00fbbb4",
+    "size": 2097502,
+    "path": "openal/lib/libopenal.a"
+  },
+  {
+    "oid": "071ec01e6fd6b08fe1943547255317b2e12d1a3ca09c1bbd43cdb145691e3ca2",
+    "size": 5080,
+    "path": "abseil/lib/libabsl_random_seed_gen_exception.a"
+  },
+  {
+    "oid": "2d250fd7b6f870afad92de531a131b29a02bc95b1583d0cf4e887bbf33d42344",
+    "size": 15774,
+    "path": "abseil/lib/libabsl_hashtablez_sampler.a"
+  },
+  {
+    "oid": "8040331a9b0477266b7614df078c189a2521dad31655fd050aaf21f2ddc73c68",
+    "size": 3082,
+    "path": "abseil/lib/libabsl_spinlock_wait.a"
+  },
+  {
+    "oid": "b8f318e143a7615b7fd19a13093c67d1ec67439a114eb37b188f1e603ca56d98",
+    "size": 56096,
+    "path": "abseil/lib/libabsl_flags_reflection.a"
+  },
+  {
+    "oid": "3ffb26a22d97b6c38ab10362ad02acbfd160e12f202bfed0cdd869f977bc77d3",
+    "size": 12476,
+    "path": "abseil/lib/libabsl_cordz_handle.a"
+  },
+  {
+    "oid": "16e74375de81dc99b47b3faa033700d84103e15c855cbbfd07702bc164574649",
+    "size": 7824,
+    "path": "abseil/lib/libabsl_flags_program_name.a"
+  },
+  {
+    "oid": "883406a59e1bea3073937e693fdf00e8235ca1f185133d59d30b9fc102e336f8",
+    "size": 6518,
+    "path": "abseil/lib/libabsl_flags_usage.a"
+  },
+  {
+    "oid": "e1fa08d98c70f6cad1184d891f05f4acc0684c351d1b09f62cdd136d29ea691a",
+    "size": 29140,
+    "path": "abseil/lib/libabsl_log_flags.a"
+  },
+  {
+    "oid": "4faca381033abacff7561b34368e266fd479e2fc6d7400388a2bf2f954ad69c8",
+    "size": 7572,
+    "path": "abseil/lib/libabsl_raw_logging_internal.a"
+  },
+  {
+    "oid": "e584f0c9b8a34a88d155e61b3127ad9043e28ca0d2c0633fd0252c4d42b5ff80",
+    "size": 1624,
+    "path": "abseil/lib/libabsl_log_internal_nullguard.a"
+  },
+  {
+    "oid": "39d5893da8c699f36631902ae190b9b7a3f59012a8c950f96d8160662139ee87",
+    "size": 2078,
+    "path": "abseil/lib/libabsl_crc_cpu_detect.a"
+  },
+  {
+    "oid": "9d687a54310073a01f68be17cf7f247b9b6d3dbf3f42eb2406de5354e1e9fefe",
+    "size": 48350,
+    "path": "abseil/lib/libabsl_flags_internal.a"
+  },
+  {
+    "oid": "85811a38091ba1b718ba013aaad4e9ba90aece2765519b653dae31ab73e1079c",
+    "size": 28720,
+    "path": "abseil/lib/libabsl_symbolize.a"
+  },
+  {
+    "oid": "f2158cc67ef1df84d3b19fa7685bef3e3c434d31927aeb2c77126b04b7a00133",
+    "size": 49652,
+    "path": "abseil/lib/libabsl_status.a"
+  },
+  {
+    "oid": "d64fa3ab0f15dbdb3e485dd47d1260b3423c7945363c47cc600db3322da97e42",
+    "size": 16762,
+    "path": "abseil/lib/libabsl_stacktrace.a"
+  },
+  {
+    "oid": "796e0de3a520dd05895a86699c5b1ffa92e07db9361d7570895016c7f98c6320",
+    "size": 1912,
+    "path": "abseil/lib/libabsl_log_initialize.a"
+  },
+  {
+    "oid": "d02cb2ef23f99ce2e083255bfa0606c2503d1b6ff1c7af62940f7f8aa4a62841",
+    "size": 1794,
+    "path": "abseil/lib/libabsl_random_internal_randen_hwaes.a"
+  },
+  {
+    "oid": "623417bc1dd697378e33a8f9921aa306b3f1ee890b17c1f55d74842dd1c3ae88",
+    "size": 18708,
+    "path": "abseil/lib/libabsl_crc_internal.a"
+  },
+  {
+    "oid": "62ff2c8e61b49f0dd99866079c5ea7d859e8bf1a736befa1ec00274e98068675",
+    "size": 4288,
+    "path": "abseil/lib/libabsl_cordz_functions.a"
+  },
+  {
+    "oid": "561983c8933e85f480ba417bc497c4571f63d9db2c9538f29a1c8b1baa7aca8d",
+    "size": 10026,
+    "path": "abseil/lib/libabsl_random_distributions.a"
+  },
+  {
+    "oid": "bb6ef904b16d9d4f46dfcd959d181565a4ec6554e0c7e142e5fb46e31dee0cb5",
+    "size": 3146,
+    "path": "abseil/lib/libabsl_random_internal_randen_hwaes_impl.a"
+  },
+  {
+    "oid": "2597c758ef76f3d32d8d8da95a697675d25d0c41994fc11c73bb0af515610638",
+    "size": 25502,
+    "path": "abseil/lib/libabsl_debugging_internal.a"
+  },
+  {
+    "oid": "eb86b82485b1b9052c878737da8934b6b41fa985fde1e15059017660925744d3",
+    "size": 2468,
+    "path": "abseil/lib/libabsl_log_internal_fnmatch.a"
+  },
+  {
+    "oid": "67e784a634fdaac0f259244743947fd7edbbd57eddefa944cd604ffd92fbbd7a",
+    "size": 24928,
+    "path": "abseil/lib/libabsl_vlog_config_internal.a"
+  },
+  {
+    "oid": "fd6c85673e62421eeaa5a0d4f5e6c9ce3a58bcff05160054c2121d02136082cc",
+    "size": 25810,
+    "path": "abseil/lib/libabsl_crc_cord_state.a"
+  },
+  {
+    "oid": "850525c22e91a52ea2cb06f450608ea8e536a88317859e2e5d9e185b29c79966",
+    "size": 72976,
+    "path": "abseil/lib/libabsl_cord_internal.a"
+  },
+  {
+    "oid": "3d8cf50b3384219ccf849b0bdb7e840ea3733195b2d137e9ab45a7855952ab26",
+    "size": 215932,
+    "path": "abseil/lib/libabsl_strings.a"
+  },
+  {
+    "oid": "ae9122b4cbc7c670544006cfbec8b78c05b0a4c2c14a1dc695a1fbc1b9eb4b63",
+    "size": 108020,
+    "path": "abseil/lib/libabsl_cord.a"
+  },
+  {
+    "oid": "1a1cb7285b33eb0e573c222bc3b5f92d42575bd2737a0b7cdfda4ee26acad25a",
+    "size": 15340,
+    "path": "abseil/lib/libabsl_statusor.a"
+  },
+  {
+    "oid": "01c0e0e4835b8c66482e88441e8d75e84845ce000560da9d24df887fcefeb8a2",
+    "size": 4556,
+    "path": "abseil/lib/libabsl_city.a"
+  },
+  {
+    "oid": "215ffb298f63b30e549c0c32197a399d6b5e7bc9adc879b44145442640c43210",
+    "size": 5220,
+    "path": "abseil/lib/libabsl_periodic_sampler.a"
+  },
+  {
+    "oid": "68dd441bae115c9cc149b4d2ae3b588a6cf99467305fff28b4fca025219ae40b",
+    "size": 3508,
+    "path": "abseil/lib/libabsl_log_sink.a"
+  },
+  {
+    "oid": "fec2684d0c07e8e7db553f8d7a0592e2c4ee63808fe2edc456ae18909a8e9d8a",
+    "size": 11452,
+    "path": "abseil/lib/libabsl_failure_signal_handler.a"
+  },
+  {
+    "oid": "5cff3be201e7469614de7dec286f4aec8d35d35128b9ec5910aedb815ab314e9",
+    "size": 27202,
+    "path": "abseil/lib/libabsl_flags_config.a"
+  },
+  {
+    "oid": "d2a93f9138bd33818e3b7b2330ef66b453d2f1c1973fe92e4ba6f1f1c3de63a4",
+    "size": 2798,
+    "path": "abseil/lib/libabsl_log_internal_conditions.a"
+  },
+  {
+    "oid": "2fe68771dabc36a031003fe3a11aa861507def58f70d2616cb1ea0587de230e8",
+    "size": 17942,
+    "path": "abseil/lib/libabsl_strings_internal.a"
+  },
+  {
+    "oid": "0d0458021ec0915b65916f3eef280edd65ef8233c450e335fd43c58029e6710d",
+    "size": 5132,
+    "path": "abseil/lib/libabsl_random_internal_seed_material.a"
+  },
+  {
+    "oid": "34e5cdbb07fa18c0822e8a77e5a31bdfa40f887981aff31140ddb4c1c1c9485e",
+    "size": 35298,
+    "path": "abseil/lib/libabsl_log_internal_check_op.a"
+  },
+  {
+    "oid": "3980e0087b87503f6935965799813c8bd97b21f72606dbd18fd67ff1c003c790",
+    "size": 68894,
+    "path": "abseil/lib/libabsl_log_internal_message.a"
+  },
+  {
+    "oid": "cbc5b8b33b02eb4a890386ffb40ddf75c3225563beebbf516bced10029502ac4",
+    "size": 23804,
+    "path": "abseil/lib/libabsl_civil_time.a"
+  },
+  {
+    "oid": "6fe88133aa8ca3c16f55143c1aa80a593507c27dcb4f43af251fdd79f45f3a75",
+    "size": 1922,
+    "path": "abseil/lib/libabsl_tracing_internal.a"
+  },
+  {
+    "oid": "9d5adaa9b68af99f4d4823208805178fb91b960629a20617b34c2332affca6e3",
+    "size": 6458,
+    "path": "abseil/lib/libabsl_log_internal_globals.a"
+  },
+  {
+    "oid": "aa9a67d6a2edc557c13709de1a668448b3b6a47cad7c6bbf3c92e5c05c1b9427",
+    "size": 2488,
+    "path": "abseil/lib/libabsl_log_internal_structured_proto.a"
+  },
+  {
+    "oid": "51c8247bc55cee16c77eb2b3a302dcfb450e203c844cdf6ba1a33fc6ca571bb6",
+    "size": 21748,
+    "path": "abseil/lib/libabsl_random_internal_distribution_test_util.a"
+  },
+  {
+    "oid": "0359dc4794a1e732797ab83e326aed48a5181145de1dff0459e23308c7e62ea1",
+    "size": 1836,
+    "path": "abseil/lib/libabsl_poison.a"
+  },
+  {
+    "oid": "775947a7488d4430c9569348cb81e4533cee0ed022357481c2cecf546fa88a94",
+    "size": 3256,
+    "path": "abseil/lib/libabsl_decode_rust_punycode.a"
+  },
+  {
+    "oid": "db121735dacbfc45a75c82bc91258150a050d2cb67bd9b3892b7472c3b13dd91",
+    "size": 102982,
+    "path": "abseil/lib/libabsl_time.a"
+  },
+  {
+    "oid": "52cdbce7b3063ec663d179c38abfb0afe8b1ce77e3ccf589a044d4c28fb17c8e",
+    "size": 47776,
+    "path": "abseil/lib/libabsl_flags_marshalling.a"
+  },
+  {
+    "oid": "07534387328694fadac092baaa163d3b6343c4f99cc8792f759ea1425ad4da99",
+    "size": 1154,
+    "path": "abseil/lib/libabsl_string_view.a"
+  },
+  {
+    "oid": "144a47825b87744bc86ce635ae6d5dd6a2d471969a9757f6dadfe21c09bf8e5d",
+    "size": 39048,
+    "path": "abseil/lib/libabsl_raw_hash_set.a"
+  },
+  {
+    "oid": "bcc0aac6eb9c98adc35d110ce6fac3ba3e9be002330f4ece499490e6ed0ae607",
+    "size": 2004,
+    "path": "abseil/lib/libabsl_utf8_for_code_point.a"
+  },
+  {
+    "oid": "0f6e5d967524a982d2904376da011d770d4d4becb6fbbcb416650e60065b6561",
+    "size": 99420,
+    "path": "abseil/lib/libabsl_synchronization.a"
+  },
+  {
+    "oid": "2f9846bc6cf1a40c25fc177dac3da249d9f9c7a21f90d9346efcabf3d00eed93",
+    "size": 16306,
+    "path": "abseil/lib/libabsl_log_internal_log_sink_set.a"
+  },
+  {
+    "oid": "0dbcf4ce3426600839e3a76b87053586d57c2712f5b4882104e28cb1f6329676",
+    "size": 4388,
+    "path": "abseil/lib/libabsl_flags_commandlineflag.a"
+  },
+  {
+    "oid": "0d6d71855e9a20b86bd4a824c075b8a3fd991ff4d517cb3f7a7b5011a271dc00",
+    "size": 16766,
+    "path": "abseil/lib/libabsl_log_globals.a"
+  },
+  {
+    "oid": "8d4276533add6fe99fd02e031cfd7881c51e29b4bd55fc3804a3788ac13e5cff",
+    "size": 16858,
+    "path": "abseil/lib/libabsl_log_entry.a"
+  },
+  {
+    "oid": "0d08b18b49533d5d106507288309de1fbb625b6128d20cd0d01d8142675eb8d0",
+    "size": 159016,
+    "path": "abseil/lib/libabsl_str_format_internal.a"
+  },
+  {
+    "oid": "d75f8d3140177a28b0df2e04e03cecb7553f05254dae53879e719fb414e86705",
+    "size": 16562,
+    "path": "abseil/lib/libabsl_cordz_info.a"
+  },
+  {
+    "oid": "0b771bdc99693f0f3816c640e2c374cd603c93b152f83deead26b1f69ba78afd",
+    "size": 6484,
+    "path": "abseil/lib/libabsl_random_internal_entropy_pool.a"
+  },
+  {
+    "oid": "4177ae4cf67d79269fbc4e8c7ef0504e9c921f783698cf2f5d5bae5388e187da",
+    "size": 3950,
+    "path": "abseil/lib/libabsl_flags_commandlineflag_internal.a"
+  },
+  {
+    "oid": "252279d9d89143ae6211b8dac09144116ece7dbb6e68631b03509efe9805094a",
+    "size": 63926,
+    "path": "abseil/lib/libabsl_profile_builder.a"
+  },
+  {
+    "oid": "6c6fee09a6ec95da7a16c0dc719aaf569113754fe0e4f12beae333c172e269ab",
+    "size": 3856,
+    "path": "abseil/lib/libabsl_flags_private_handle_accessor.a"
+  },
+  {
+    "oid": "b4472f17130acce7f7c38fcbfdbe865d389365713409850a0b71625f64b3f299",
+    "size": 5158,
+    "path": "abseil/lib/libabsl_hash.a"
+  },
+  {
+    "oid": "35bb05f737de803f94f0de5a08f2d7de517a8e7b1744083af332569adce6ea55",
+    "size": 21916,
+    "path": "abseil/lib/libabsl_malloc_internal.a"
+  },
+  {
+    "oid": "b6907f40040e845338fd5c3a476922375c94673933d91d54df30d07a7182831d",
+    "size": 7260,
+    "path": "abseil/lib/libabsl_log_internal_format.a"
+  },
+  {
+    "oid": "a396ec83990646be4b287e411630388b28cfb153dade30373d3e9bfbdf4deb9d",
+    "size": 16552,
+    "path": "abseil/lib/libabsl_throw_delegate.a"
+  },
+  {
+    "oid": "fc86a655cac4e01b4b86b8c1e5e304121c1677aea777e0e059319406b709d0e3",
+    "size": 6224,
+    "path": "abseil/lib/libabsl_examine_stack.a"
+  },
+  {
+    "oid": "79ac86cc2c800332a7f949b28c187257f1084b6303b75a4f9428a0405fa207f9",
+    "size": 23106,
+    "path": "abseil/lib/libabsl_graphcycles_internal.a"
+  },
+  {
+    "oid": "d9058af512e81587d6d418d0e9adcf1d686bf4b5f4580cf637cfc3993be6726e",
+    "size": 25798,
+    "path": "abseil/lib/libabsl_crc32c.a"
+  },
+  {
+    "oid": "eab6dccfeba4e8a600281f687bc4f9d946ddf0b6989827053dc200e2aca1e58a",
+    "size": 61416,
+    "path": "abseil/lib/libabsl_demangle_internal.a"
+  },
+  {
+    "oid": "685b5301507e54b3ac0c3e099d0243cff4750a34d2d288232abea45c6929a7de",
+    "size": 4614,
+    "path": "abseil/lib/libabsl_random_seed_sequences.a"
+  },
+  {
+    "oid": "59447d77c48f34f9e22d2da541e0e352b0e4a7681465d2920842fa15639f8aea",
+    "size": 4652,
+    "path": "abseil/lib/libabsl_die_if_null.a"
+  },
+  {
+    "oid": "4b9999e06f3df3cab484f5ddc6ce9f47758cecdd24f638358120a0b8b99c55d7",
+    "size": 187804,
+    "path": "abseil/lib/libabsl_time_zone.a"
+  },
+  {
+    "oid": "c3f1c27d5267dd6e670d0af7c0a8e7d07e4c809e940637ecf7989bb0c4bbc78d",
+    "size": 5808,
+    "path": "abseil/lib/libabsl_log_internal_proto.a"
+  },
+  {
+    "oid": "6e450d551b1840fefc95a02dc3ab726d3a5918dfc8ab12d6f88bad67f3ba7a1b",
+    "size": 5936,
+    "path": "abseil/lib/libabsl_random_internal_platform.a"
+  },
+  {
+    "oid": "2c16fb67dc2652c5f9693002d5a079d8fe31c077d902e4c00f8f00e62ab0be16",
+    "size": 19944,
+    "path": "abseil/lib/libabsl_base.a"
+  },
+  {
+    "oid": "1a2655870234261a994b64d659db111dafa9061fbe83eaa1c3c0ae74c11c3bfa",
+    "size": 60570,
+    "path": "abseil/lib/libabsl_flags_usage_internal.a"
+  },
+  {
+    "oid": "bfdbb7c8ec00bc0d5fb5602e84c37f5be578618c4b846965637a0795a9f742ff",
+    "size": 3798,
+    "path": "abseil/lib/libabsl_cordz_sample_token.a"
+  },
+  {
+    "oid": "c39e9d2a175ad036ab90aa299865aa0142e0b976388564f95bc89e2645c18f22",
+    "size": 20862,
+    "path": "abseil/lib/libabsl_int128.a"
+  },
+  {
+    "oid": "07cb3646b806c8d2e09f4b69b1784721d067e44a398abf33e5222460e78df9c4",
+    "size": 8018,
+    "path": "abseil/lib/libabsl_kernel_timeout_internal.a"
+  },
+  {
+    "oid": "f9f21e17f1e555166523b1637a2f1cd7c246709eb122cd3ce5510568827169a0",
+    "size": 4968,
+    "path": "abseil/lib/libabsl_strerror.a"
+  },
+  {
+    "oid": "59b07ef4a66d6fd9459f1519c582f4fdea38a5dca726eed823e9d6a2fc17ec5d",
+    "size": 2762,
+    "path": "abseil/lib/libabsl_leak_check.a"
+  },
+  {
+    "oid": "6a1ceaf4cf691f2029824788128129973ca540470e11f1a0cb303b0f03847850",
+    "size": 3690,
+    "path": "abseil/lib/libabsl_random_internal_randen.a"
+  },
+  {
+    "oid": "cc46ca8fc2f55e1cd3043cb0eb6b4acf49654fa13341b8d686d48d4f135d6e9e",
+    "size": 88230,
+    "path": "abseil/lib/libabsl_flags_parse.a"
+  },
+  {
+    "oid": "c7c91cdf3931972499adf629920c07667548059d5c7f50628916c2b06d2bff20",
+    "size": 16470,
+    "path": "abseil/lib/libabsl_demangle_rust.a"
+  },
+  {
+    "oid": "6cfae98403961a581c22f08cb709ad946f93583821889e2326644b60569f2395",
+    "size": 5544,
+    "path": "abseil/lib/libabsl_scoped_set_env.a"
+  },
+  {
+    "oid": "fe2c94e7bf8a34a931adf4c93551fef1b0224001a1ce498633d60fd7eda71b67",
+    "size": 38014,
+    "path": "abseil/lib/libabsl_hashtable_profiler.a"
+  },
+  {
+    "oid": "e3ef311a815f1a3b3a606a27e7b2bdeebe03e0f6fae51464c63950a062f8ed48",
+    "size": 3610,
+    "path": "abseil/lib/libabsl_log_severity.a"
+  },
+  {
+    "oid": "c596ef7504c7e6faf06808d831775e7f7147050dafc511161259514537d04281",
+    "size": 2954,
+    "path": "abseil/lib/libabsl_exponential_biased.a"
+  },
+  {
+    "oid": "8cc457ef2f893011dfa73a9c5d5cbdb33bc3df8a15d4cb0010e8964cf5efebb7",
+    "size": 7832,
+    "path": "abseil/lib/libabsl_random_internal_randen_slow.a"
+  },
+  {
+    "oid": "9594277ea7b1cadfa1fe3b1a79ac07f1b6f40b055254a616f5c3aae56116278c",
+    "size": 211120,
+    "path": "wayland_weston/bin/weston"
+  },
+  {
+    "oid": "1487cfa5fcbec895fe0059579535a910910b721fb1cc52d0bf1bfa253917e8a3",
+    "size": 217368,
+    "path": "wayland_weston/bin/weston-screenshooter"
+  },
+  {
+    "oid": "bb586a09123b0a92da2f576f83593027b9449ad362fc49f08c5c55fe1dc77e09",
+    "size": 825,
+    "path": "wayland_weston/share/weston/pattern.png"
+  },
+  {
+    "oid": "10f50d466a1337ad14ab20564030f66f9daf612b9c4a8279322a50408a623819",
+    "size": 30955,
+    "path": "wayland_weston/share/weston/icon_ivi_clickdot.png"
+  },
+  {
+    "oid": "5799be3d8b3db21f241f93215d017e8cba962af32c93ecf2b1c77113353e0027",
+    "size": 79,
+    "path": "wayland_weston/share/weston/sign_minimize.png"
+  },
+  {
+    "oid": "1fb55097b9a4943273f5430f6490d9fbb143fc58bdb3b5fda4c921979efc417e",
+    "size": 27761,
+    "path": "wayland_weston/share/weston/panel.png"
+  },
+  {
+    "oid": "67151c09060ce244cda1ff95e6ad950202a4479d52f9816200e8ebcd41aa53ba",
+    "size": 765,
+    "path": "wayland_weston/share/weston/terminal.png"
+  },
+  {
+    "oid": "8fe2b3f512b2032b4e1e9e0a811bdad641771cbddff88aa9e404ae2c3bf0348e",
+    "size": 24569,
+    "path": "wayland_weston/share/weston/icon_ivi_smoke.png"
+  },
+  {
+    "oid": "f70b74441e31b02582c7a410594b4ee2d30fadbe4d2a5aebbcc2c5a7c801543a",
+    "size": 85,
+    "path": "wayland_weston/share/weston/sign_maximize.png"
+  },
+  {
+    "oid": "305c5d729176fcf620c79e9b5577b14dc0bf9bf1ff28a915b6b37464c7ddd51f",
+    "size": 135501,
+    "path": "wayland_weston/share/weston/background.png"
+  },
+  {
+    "oid": "d51de69ed8ddd88638b2f385b7aa10f0fcc3f1c291c4e1aafa6d054aebb253cb",
+    "size": 3152,
+    "path": "wayland_weston/share/weston/fullscreen.png"
+  },
+  {
+    "oid": "7029d32a2ed92429860503c9eb25287d6041a846e6b0ef866db66820bd7b14d0",
+    "size": 5148,
+    "path": "wayland_weston/share/weston/tiling.png"
+  },
+  {
+    "oid": "c0fb2e5f96e6088d016f3fd401f55b5f5bc301222cc8a4db3aa2e887c2b98898",
+    "size": 20214,
+    "path": "wayland_weston/share/weston/icon_ivi_flower.png"
+  },
+  {
+    "oid": "f6edfa9bd90db9c53c9480b98448a8db977484c377beb236c3a400f1d286cc39",
+    "size": 1585,
+    "path": "wayland_weston/share/weston/border.png"
+  },
+  {
+    "oid": "cba8821f3a005f9d8a4668093bec286e09a4f70dbd75d7c83cd84ef0d674f863",
+    "size": 3630,
+    "path": "wayland_weston/share/weston/sidebyside.png"
+  },
+  {
+    "oid": "67de372688cba1b1823d00c15fc8801a9b12e3c0b26684bfb44fb49e5588d4a4",
+    "size": 4234,
+    "path": "wayland_weston/share/weston/home.png"
+  },
+  {
+    "oid": "4c6b45baeaae9eb8cee224a4cc93c9ca5eb2a78c5cae76d151ea6491566d174f",
+    "size": 8688,
+    "path": "wayland_weston/share/weston/icon_ivi_simple-egl.png"
+  },
+  {
+    "oid": "daeb6394534ec396c1a97199d4a50992b134c0d7ccc5086f7d196053868f6d27",
+    "size": 4596,
+    "path": "wayland_weston/share/weston/wayland.png"
+  },
+  {
+    "oid": "af2f2702c736d30c18c43de5515324a9440c1a77579efa74e0c061b77210d56e",
+    "size": 525,
+    "path": "wayland_weston/share/weston/icon_terminal.png"
+  },
+  {
+    "oid": "98a6f1a818ddea0a88ac0f7a98f3c26da2d40d4004bce1400b640b3000d307b2",
+    "size": 737,
+    "path": "wayland_weston/share/weston/icon_editor.png"
+  },
+  {
+    "oid": "6f0aab41a7dd5253fb2eb8c0bc12d7112c1bff5076dcd900ea311e749c198978",
+    "size": 4553,
+    "path": "wayland_weston/share/weston/random.png"
+  },
+  {
+    "oid": "05206a51018b3f89674f6d5598cc1620fa1384907f4aeae2abee7160f77e56ca",
+    "size": 104,
+    "path": "wayland_weston/share/weston/sign_close.png"
+  },
+  {
+    "oid": "b4af34151304df07b58d7491a89dc939674b4059441fdd30fd203d11d2da6bfd",
+    "size": 1160,
+    "path": "wayland_weston/share/weston/icon_flower.png"
+  },
+  {
+    "oid": "46bcd847fce7a6406124f0c29229f0239a2bf4d888811dc530c17ae9ff9067c2",
+    "size": 86,
+    "path": "wayland_weston/share/weston/icon_window.png"
+  },
+  {
+    "oid": "f7ee87691b0f7eac0eb2efc37fbc4a3e7046fbde3b09c7cfc1d79b446b1a7830",
+    "size": 39650,
+    "path": "wayland_weston/share/weston/icon_ivi_simple-shm.png"
+  },
+  {
+    "oid": "fe59e09e6e64661203ec9e6df2a4a683f8084479a890bf11f7c3fda2cd8e3dc5",
+    "size": 597504,
+    "path": "wayland_weston/lib/libweston-14.so.0.0.2"
+  },
+  {
+    "oid": "fe59e09e6e64661203ec9e6df2a4a683f8084479a890bf11f7c3fda2cd8e3dc5",
+    "size": 597504,
+    "path": "wayland_weston/lib/libweston-14.so.0"
+  },
+  {
+    "oid": "fe59e09e6e64661203ec9e6df2a4a683f8084479a890bf11f7c3fda2cd8e3dc5",
+    "size": 597504,
+    "path": "wayland_weston/lib/libweston-14.so"
+  },
+  {
+    "oid": "63ed1bbb1bea1c8d89080d9114441d8974e3781a3eb2bc5011f39872f614d1b0",
+    "size": 199896,
+    "path": "wayland_weston/lib/libweston-14/headless-backend.so"
+  },
+  {
+    "oid": "d535a63a623eac486d67c98da2ee0d28d43be2fbd4fdffb023aaa8abf783618c",
+    "size": 200920,
+    "path": "wayland_weston/lib/libweston-14/gl-renderer.so"
+  },
+  {
+    "oid": "f48b5dd614045d98ae431e2d151dd6a78a99d8bdf23cf03bfa5a7f870705e01d",
+    "size": 200176,
+    "path": "wayland_weston/lib/libweston-14/x11-backend.so"
+  },
+  {
+    "oid": "74f52c0e714572edda880c0fea4f1cace3817d22f32d9aebeb3858537f8e7a21",
+    "size": 200912,
+    "path": "wayland_weston/lib/libweston-14/wayland-backend.so"
+  },
+  {
+    "oid": "72af0c4bf7b1d7d3b41dcc4741a6171042dca0a09258ce4a3b6bce8400457bd5",
+    "size": 201104,
+    "path": "wayland_weston/lib/weston/libexec_weston.so"
+  },
+  {
+    "oid": "72af0c4bf7b1d7d3b41dcc4741a6171042dca0a09258ce4a3b6bce8400457bd5",
+    "size": 201104,
+    "path": "wayland_weston/lib/weston/libexec_weston.so.0.0.0"
+  },
+  {
+    "oid": "57ea79a0e1ed2a028ff096bba5c2e799a6b1d7a0fabb1502df94e8321c47323d",
+    "size": 200288,
+    "path": "wayland_weston/lib/weston/desktop-shell.so"
+  },
+  {
+    "oid": "72af0c4bf7b1d7d3b41dcc4741a6171042dca0a09258ce4a3b6bce8400457bd5",
+    "size": 201104,
+    "path": "wayland_weston/lib/weston/libexec_weston.so.0"
+  },
+  {
+    "oid": "20ca8fdbef4e7bd44bfc54da7cf8127539e1accf16e1c26d24bb45c33e0c444e",
+    "size": 320192,
+    "path": "wayland_weston/libexec/weston-keyboard"
+  },
+  {
+    "oid": "3baf166babe03a652ba443d10ca13bfaad4b02dade39e531f7c74d8cce6099bc",
+    "size": 321920,
+    "path": "wayland_weston/libexec/weston-desktop-shell"
+  },
+  {
+    "oid": "215a141948f7935859da12bd9e1530794f17922eb1f9bb162f0ec1991b2bd1a4",
+    "size": 266312,
+    "path": "tbb/lib/libtbbmalloc.so.2"
+  },
+  {
+    "oid": "ef6e81f75e085bf73ca75771ad0c37c3a7bf8e192b6eeb8e88198e7681ef70fe",
+    "size": 266208,
+    "path": "tbb/lib/libtbbmalloc_proxy.so.2"
+  },
+  {
+    "oid": "98cb0c38b8e7abc0e3c8216ffa56ba486fae4e5e9d3cdc129ef2d912fba8faff",
+    "size": 341112,
+    "path": "tbb/lib/libtbb.so"
+  },
+  {
+    "oid": "98cb0c38b8e7abc0e3c8216ffa56ba486fae4e5e9d3cdc129ef2d912fba8faff",
+    "size": 341112,
+    "path": "tbb/lib/libtbb.so.12"
+  },
+  {
+    "oid": "215a141948f7935859da12bd9e1530794f17922eb1f9bb162f0ec1991b2bd1a4",
+    "size": 266312,
+    "path": "tbb/lib/libtbbmalloc.so"
+  },
+  {
+    "oid": "215a141948f7935859da12bd9e1530794f17922eb1f9bb162f0ec1991b2bd1a4",
+    "size": 266312,
+    "path": "tbb/lib/libtbbmalloc.so.2.17"
+  },
+  {
+    "oid": "98cb0c38b8e7abc0e3c8216ffa56ba486fae4e5e9d3cdc129ef2d912fba8faff",
+    "size": 341112,
+    "path": "tbb/lib/libtbb.so.12.17"
+  },
+  {
+    "oid": "ef6e81f75e085bf73ca75771ad0c37c3a7bf8e192b6eeb8e88198e7681ef70fe",
+    "size": 266208,
+    "path": "tbb/lib/libtbbmalloc_proxy.so.2.17"
+  },
+  {
+    "oid": "ef6e81f75e085bf73ca75771ad0c37c3a7bf8e192b6eeb8e88198e7681ef70fe",
+    "size": 266208,
+    "path": "tbb/lib/libtbbmalloc_proxy.so"
+  },
+  {
+    "oid": "5286c7da708ea1c376c217d65963a7945b654a156c58bd93a0336aac3bea201f",
+    "size": 624348,
+    "path": "thorvg/lib/libthorvg-1.a"
+  },
+  {
+    "oid": "9d43537398bd6fce004b580824547b5f7aa8f5ce22905785e27adcb314b0f0c7",
+    "size": 135500,
+    "path": "brotli/lib/libbrotlicommon-static.a"
+  },
+  {
+    "oid": "ba0f7feaae20a9018b30e316dcca3fa2e77c70cf583cea4402eeacad8cb97331",
+    "size": 48048,
+    "path": "brotli/lib/libbrotlidec-static.a"
+  },
+  {
+    "oid": "cb924a129863370e44157989f4a398c86cb6f82159ae44b170a085193a229eb4",
+    "size": 613472,
+    "path": "brotli/lib/libbrotlienc-static.a"
+  },
+  {
+    "oid": "952c0c071a49d1e451a5f462f905c536d37f6dddba7f0c115a00714252bd1a66",
+    "size": 1309710,
+    "path": "xr_openxr_sdk/lib/libopenxr_loader.a"
+  },
+  {
+    "oid": "8a2f5bec44a8eb4e3505ba0ec02108e32e4504cdfe136ff197b9ea168caaf679",
+    "size": 797400,
+    "path": "xr_openxr_sdk/lib/libopenxr_loader.so.1.1.53"
+  },
+  {
+    "oid": "addd24a6207b7e1c0b9f5df51e70c7cd0b557dbb3749a0f660130e318d49aabe",
+    "size": 1582440,
+    "path": "openimageio/bin/oiiotool"
+  },
+  {
+    "oid": "45ced3b5a258c5ee7d496daadc43d0fa880a0603afa37f95771a29b0066b3e47",
+    "size": 330336,
+    "path": "openimageio/bin/igrep"
+  },
+  {
+    "oid": "dfc6881843c0d9db06fc64ac672f57ee709165aaa70ff447a32ee25f902afd63",
+    "size": 312600,
+    "path": "openimageio/bin/iconvert"
+  },
+  {
+    "oid": "1d8a1045547f4d8a453ab3c14506e0f96b46958755a3a2d3b64e95b2f2476b40",
+    "size": 311640,
+    "path": "openimageio/bin/maketx"
+  },
+  {
+    "oid": "f6ccc46f9465fefb2aedfbc8dc454a5aa64b132e41b1cc39bdd8a73e1c016993",
+    "size": 412344,
+    "path": "openimageio/bin/iinfo"
+  },
+  {
+    "oid": "28b908eb2cf6705f5e2d938bde8e4aaf427bb02db191d5d92f3a6c9d64edf2a6",
+    "size": 311656,
+    "path": "openimageio/bin/idiff"
+  },
+  {
+    "oid": "1589d1f70f2ed612007a9a4828a5ce8324fd283c616ef252945f3e8c96f3f242",
+    "size": 14592688,
+    "path": "openimageio/lib/libOpenImageIO.so"
+  },
+  {
+    "oid": "e781423fb54feecab11a014d2541f2692580c70fc6928ba3cc7324fc419f95db",
+    "size": 1056608,
+    "path": "openimageio/lib/libOpenImageIO_Util.so.3.1"
+  },
+  {
+    "oid": "e781423fb54feecab11a014d2541f2692580c70fc6928ba3cc7324fc419f95db",
+    "size": 1056608,
+    "path": "openimageio/lib/libOpenImageIO_Util.so.3.1.13"
+  },
+  {
+    "oid": "1589d1f70f2ed612007a9a4828a5ce8324fd283c616ef252945f3e8c96f3f242",
+    "size": 14592688,
+    "path": "openimageio/lib/libOpenImageIO.so.3.1.13"
+  },
+  {
+    "oid": "e781423fb54feecab11a014d2541f2692580c70fc6928ba3cc7324fc419f95db",
+    "size": 1056608,
+    "path": "openimageio/lib/libOpenImageIO_Util.so"
+  },
+  {
+    "oid": "1589d1f70f2ed612007a9a4828a5ce8324fd283c616ef252945f3e8c96f3f242",
+    "size": 14592688,
+    "path": "openimageio/lib/libOpenImageIO.so.3.1"
+  },
+  {
+    "oid": "65ab4fcff8d79ce81b455e7d71e011f7f9c72645875814c19783561b17792683",
+    "size": 1842536,
+    "path": "openimageio/lib/python3.13/site-packages/OpenImageIO/OpenImageIO.cpython-313-aarch64-linux-gnu.so"
+  },
+  {
+    "oid": "a799f31801bf7644c6979d084c0ddbda8122635ec073cbcd4bc207ce02e51c48",
+    "size": 448638,
+    "path": "tracy/lib/libTracyClient.a"
+  },
+  {
+    "oid": "24aca9757e8d46fefef66b7f068cc90603ce40033d84302f27a3deb6712e0215",
+    "size": 2096472,
+    "path": "draco/lib/libdraco.so.9"
+  },
+  {
+    "oid": "752342e3adad2359b74446545dd5d0918574dce9378558caa1f7fa363fb2e61b",
+    "size": 3757144,
+    "path": "draco/lib/libdraco.a"
+  },
+  {
+    "oid": "24aca9757e8d46fefef66b7f068cc90603ce40033d84302f27a3deb6712e0215",
+    "size": 2096472,
+    "path": "draco/lib/libdraco.so.9.0.0"
+  },
+  {
+    "oid": "24aca9757e8d46fefef66b7f068cc90603ce40033d84302f27a3deb6712e0215",
+    "size": 2096472,
+    "path": "draco/lib/libdraco.so"
+  }
+]

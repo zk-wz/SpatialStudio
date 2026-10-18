@@ -3,6 +3,8 @@
 > 当前目标：PICO Swan B3110、Android 16/API 36、arm64-only，PICO OS 6.2.0。
 > 各分册注明实际证据固件、软件版本与范围；当前 Debug 与 Release 验收分开。
 
+2026-10-18的[Blender应用中心下架](device-validation-phase6.md#blender应用中心下架与普通运行路径恢复)：1.0.45与无Blender testing供给通过统一核验和Debug构建；覆盖安装后应用中心状态为1.0.45，完整导出无Blender。验证没有启动Guest图形应用或触发GPU故障路径。
+
 2026-10-16的[LibreOffice恢复弹窗诊断](device-validation-phase6.md#libreoffice恢复弹窗裁切与输入诊断)：实际恢复界面被迟到交互回调恢复旧边界而裁切，精确点击可更新复选框。共享宿主已修复临时尺寸状态，72项窗口单测及Debug构建通过；保留数据安装后扩展尺寸保持，用户确认恢复弹窗点击正常，完整Debug回归62/62通过，原故障已解决；完整办公审核开放。
 
 2026-10-16的[播放器底栏边界裁切](device-validation-phase6.md#播放器底栏继承主窗口小圆角裁切)：Debug1.0.42保留数据部署，底栏自身只定义上方圆角，整体继承主窗口内容边界与小圆角。69项本轮检查、初始/播放/缩小下角透明区及实际视频帧通过；[固定深色浮窗](device-validation-phase6.md#播放器固定深色浮窗与初始控制栏)与前序控制保持，头显、悬停及完整像素Gate开放。

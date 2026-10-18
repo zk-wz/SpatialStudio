@@ -1,0 +1,1797 @@
+[
+  {
+    "oid": "7efca456dfd439a2218082d4293bd109892ba53c064064dc4d019bdb024f6422",
+    "size": 182524,
+    "path": "release/datafiles/DejaVuSans-Lite.sfd.bz2"
+  },
+  {
+    "oid": "1335899143c7e77bcb0f6e3680fd99078c0af481a1238e4ed7d4eb1ddd7dd353",
+    "size": 121384,
+    "path": "release/datafiles/startup.blend"
+  },
+  {
+    "oid": "74254f8b518df67f262a5f884dcb6da109924e5f6ec0540714553f8dd5d3ab53",
+    "size": 1022039,
+    "path": "release/datafiles/splash.png"
+  },
+  {
+    "oid": "de7feab80a8906b22f3d94cb8e6730e1339f0bd725a04d7838f406d3cd348bc3",
+    "size": 1126319,
+    "path": "release/datafiles/preview_grease_pencil.blend"
+  },
+  {
+    "oid": "703261170a8bc0d73f7c4a5563c9b3243db2befce8bf1e4a480936baec50b92f",
+    "size": 1412458,
+    "path": "release/datafiles/preview.blend"
+  },
+  {
+    "oid": "cb51de38e482ee974c0c76b9689e16aad04bad16e226fed2f30c842d15ff3a3d",
+    "size": 480,
+    "path": "release/datafiles/colormanagement/icc/srgb_p3d65_display.icc"
+  },
+  {
+    "oid": "4d10744483b3448daceacc880566b004cd90aa0ca535f651c8c88ba61646c965",
+    "size": 596,
+    "path": "release/datafiles/colormanagement/icc/g24_rec709_display.icc"
+  },
+  {
+    "oid": "b03c9218e82ab12fc4fcac7f5a0fb10ff53ebc7ad8387ae68a6d8cf5d4dfbaa3",
+    "size": 464,
+    "path": "release/datafiles/colormanagement/icc/g24_rec2020_display.icc"
+  },
+  {
+    "oid": "58ac463ea778e9b70692971dd4ba9071363a03aba77043894162b1ad6c051da7",
+    "size": 464,
+    "path": "release/datafiles/colormanagement/icc/g26_xyzd65_display.icc"
+  },
+  {
+    "oid": "1bc4cb37ee64d304b4ebf0803a75872d218c05b4dca7442aeeb3b5cd667dca49",
+    "size": 2870795,
+    "path": "release/datafiles/icons_blend/toolbar.blend"
+  },
+  {
+    "oid": "f2d423aa4f46c903ab70982343ec0298e6c7683980c002ad843d00847d49d1ec",
+    "size": 54070,
+    "path": "release/datafiles/studiolights/matcap/check_rim_dark.exr"
+  },
+  {
+    "oid": "0e480f93f18e88603b555a8a8b16a7149178ed1cb842e5513a77636397183366",
+    "size": 102872,
+    "path": "release/datafiles/studiolights/matcap/hard_surface_red.exr"
+  },
+  {
+    "oid": "8bc9f3974c3003d02f24b91d3f0cbbd8a1c40faca7ec3d0f0e4164704004807c",
+    "size": 121208,
+    "path": "release/datafiles/studiolights/matcap/fullmetal.exr"
+  },
+  {
+    "oid": "ef4896291fe4d34e3beb1b26f6b1eacee10f996388958092ec88a457ec754618",
+    "size": 36896,
+    "path": "release/datafiles/studiolights/matcap/basic_dark.exr"
+  },
+  {
+    "oid": "efc053eda7ad67b8ff1046efbd97939e794c18f3c228dd98dc22f2064b4dfbcc",
+    "size": 58884,
+    "path": "release/datafiles/studiolights/matcap/hard_surface_grey.exr"
+  },
+  {
+    "oid": "5c08e6385b84e49037fb72a441073a469f8a3332b9a9de6aed92703f5e280b96",
+    "size": 72207,
+    "path": "release/datafiles/studiolights/matcap/pearl.exr"
+  },
+  {
+    "oid": "40086db175648e9256fa9fe75d710b9bdc78b5bd6a78b7e527b1fde54193e1b4",
+    "size": 54248,
+    "path": "release/datafiles/studiolights/matcap/basic_bright.exr"
+  },
+  {
+    "oid": "942f1368655800fb16a99ca423d4af5e6476b2f577f53bf2486719a008413baf",
+    "size": 172531,
+    "path": "release/datafiles/studiolights/matcap/check_reflection_vertical.exr"
+  },
+  {
+    "oid": "7266ec195b78964248bbd526c8895036ef7cda0e099b62bac67ab860d1ecf34c",
+    "size": 47801,
+    "path": "release/datafiles/studiolights/matcap/basic_grey.exr"
+  },
+  {
+    "oid": "6f67937b9a212c7e98e888a5e36b7823263ba581e2e00bcbac44813f6e27f162",
+    "size": 35044,
+    "path": "release/datafiles/studiolights/matcap/toon_light.exr"
+  },
+  {
+    "oid": "f35b3b175f5526fbece6aa16ee7278f787b6eef86b79e4deb45ca67e0f0f97a6",
+    "size": 50917,
+    "path": "release/datafiles/studiolights/matcap/clay_green.exr"
+  },
+  {
+    "oid": "f31d8d6282d5d0051bba1683479d54f6b977671665a2f5deb63ce3233f7e19a6",
+    "size": 49457,
+    "path": "release/datafiles/studiolights/matcap/brush_thumbnail_preview.exr"
+  },
+  {
+    "oid": "e5423d61327ec43d5100c1995c5c6460cd7233376f1c02142366c7191db926ef",
+    "size": 73875,
+    "path": "release/datafiles/studiolights/matcap/ceramic_dark.exr"
+  },
+  {
+    "oid": "270f3aac15c471a3dc5a30ea5656fe29d55d608808bbcd0965bc1cc506a12ee5",
+    "size": 81355,
+    "path": "release/datafiles/studiolights/matcap/resin.exr"
+  },
+  {
+    "oid": "a67d3d22fd811d09ac4ed1d33a7b1b8e6c982fdbadb405068d33b014ab1891f7",
+    "size": 74500,
+    "path": "release/datafiles/studiolights/matcap/ceramic_lightbulb.exr"
+  },
+  {
+    "oid": "9242d1eb83b9c27ce8ee9f2ddcb06e74d94ab7ddccdd578d4e7f8c170e4048c6",
+    "size": 87477,
+    "path": "release/datafiles/studiolights/matcap/check_normal+y.exr"
+  },
+  {
+    "oid": "099947ff59d80135268f42f8f19058093fc734ae1a5c95e2c27691f82294a382",
+    "size": 63791,
+    "path": "release/datafiles/studiolights/matcap/clay_studio.exr"
+  },
+  {
+    "oid": "a712cfa9d728ff7fea5e8c43cb84f080b941b68f229aacfd6c869b08047928ac",
+    "size": 90142,
+    "path": "release/datafiles/studiolights/matcap/metal_carpaint.exr"
+  },
+  {
+    "oid": "eeba5fa1e80a735efe90defd9ca6f2a22af7ff302810a44756a7b337a01543e5",
+    "size": 65682,
+    "path": "release/datafiles/studiolights/matcap/check_rim_light.exr"
+  },
+  {
+    "oid": "ab2f06971cca555e8d3d86ee6fa9ddceeab21b8dd7b50423c521f6c87bf671c2",
+    "size": 57812,
+    "path": "release/datafiles/studiolights/matcap/clay_brown.exr"
+  },
+  {
+    "oid": "8e783b6d6e7f277563b54add1083f58bfff0de6722f38cb32464e15feade3b6a",
+    "size": 77595,
+    "path": "release/datafiles/studiolights/matcap/check_gradient.exr"
+  },
+  {
+    "oid": "d11e4fc69d1559ea76a4d54131ca3c86ef201dd2cc4df28a6c735278736f96d5",
+    "size": 39725,
+    "path": "release/datafiles/studiolights/matcap/metal_bronze.exr"
+  },
+  {
+    "oid": "4596e70ba9351907a93048c70660fdefca159a91ccdedc01d6fde3753ddf8c1e",
+    "size": 50527,
+    "path": "release/datafiles/studiolights/matcap/basic_side.exr"
+  },
+  {
+    "oid": "cf786425d7e2989c89f5e9c67080f1504b71b22d434a6939a501bda992003a25",
+    "size": 57592,
+    "path": "release/datafiles/studiolights/matcap/toon_dark.exr"
+  },
+  {
+    "oid": "a91122d8e2aa0bdc17165e4a72ccaca991d5554d3a8afebce6e3fc35881df159",
+    "size": 58983,
+    "path": "release/datafiles/studiolights/matcap/clay_warm.exr"
+  },
+  {
+    "oid": "f7f15db965868fb1fa79f1b78996b6ec8dd0f17009383c873833a02f0eca6f05",
+    "size": 287341,
+    "path": "release/datafiles/studiolights/matcap/check_reflection_horizontal.exr"
+  },
+  {
+    "oid": "ff3e9c647952c9f5bedf33a82c91e4751b844b2e0f53dab29d4b01656ebe9722",
+    "size": 144643,
+    "path": "release/datafiles/studiolights/matcap/red_wax.exr"
+  },
+  {
+    "oid": "bdf2298244affa0f85509380fd130ac6d4dfaa3c856df065998f7f4c1a93dc0d",
+    "size": 552641,
+    "path": "release/datafiles/studiolights/world/forest.exr"
+  },
+  {
+    "oid": "6690b47725965531559380121e6878373eb599655e35fefd109a4bd0911366f3",
+    "size": 255126,
+    "path": "release/datafiles/studiolights/world/courtyard.exr"
+  },
+  {
+    "oid": "9e42abcd2fa3231e5c2485ca6dd64800534d157b7194ab7fe9cc3bf5a56d0256",
+    "size": 204863,
+    "path": "release/datafiles/studiolights/world/city.exr"
+  },
+  {
+    "oid": "3bcafdda4f2d7b9759cc1d73004d34d721a274c29b1a0947be88a602dbac426b",
+    "size": 171164,
+    "path": "release/datafiles/studiolights/world/sunset.exr"
+  },
+  {
+    "oid": "c36c7fd390b2cdf8693360cf3662cb1d710c95fa799d9f822f42997167839b56",
+    "size": 98015,
+    "path": "release/datafiles/studiolights/world/studio.exr"
+  },
+  {
+    "oid": "17480af5547465d160f7307c92585cf30820ca563f87f066395decbad8ac32a4",
+    "size": 139959,
+    "path": "release/datafiles/studiolights/world/night.exr"
+  },
+  {
+    "oid": "e945ff5c1ddd7a3aaf05e9fb5c3bc9cb93c5518414febd44ed2c394e013f0cbd",
+    "size": 189416,
+    "path": "release/datafiles/studiolights/world/interior.exr"
+  },
+  {
+    "oid": "6a1180126e4db7d01f134c5430ea43c1b263ab1a12faf58a444d9ce9c03f3a84",
+    "size": 251877,
+    "path": "release/datafiles/studiolights/world/sunrise.exr"
+  },
+  {
+    "oid": "55d9b56988868c4b42a1cfaf2884d0c7455131dda5d9c40b6f3473ae686b1a6c",
+    "size": 2276,
+    "path": "release/datafiles/icons/brush.paint_texture.fill.dat"
+  },
+  {
+    "oid": "83e183f21e2714f71eb5678c4f364ccb678f0e202beaebd915bbdc5a3404a0dd",
+    "size": 8252,
+    "path": "release/datafiles/icons/ops.mesh.primitive_torus_add_gizmo.dat"
+  },
+  {
+    "oid": "30b87385452a3b06fa70970180f788182ee3397b9f098b7869c9886af0351c01",
+    "size": 962,
+    "path": "release/datafiles/icons/ops.paint.eyedropper_add.dat"
+  },
+  {
+    "oid": "efd93373edf9dee26467c4e7fb292ec0125f01682929e1e8d4521f5902484f1d",
+    "size": 296,
+    "path": "release/datafiles/icons/ops.transform.vertex_random.dat"
+  },
+  {
+    "oid": "d9fcd517fdc3ac01765901f870679f446953ba55ee62c3ce1b2b7541217a0cea",
+    "size": 2564,
+    "path": "release/datafiles/icons/ops.generic.select_circle.dat"
+  },
+  {
+    "oid": "b253b1179f0ac9923ee4dfc44b5defaaa1d78d940cac96438ec40d600343f8ff",
+    "size": 566,
+    "path": "release/datafiles/icons/ops.mesh.primitive_grid_add_gizmo.dat"
+  },
+  {
+    "oid": "c498c6de6c684956a40b3ee7520552c1808fce02b8779e88b80d9bac25fb39da",
+    "size": 224,
+    "path": "release/datafiles/icons/ops.mesh.extrude_region_shrink_fatten.dat"
+  },
+  {
+    "oid": "9cbd0e1dae1c053fe0f09ba527c5b4a5eb7d9041a446390de146ca1f78ac4c0c",
+    "size": 296,
+    "path": "release/datafiles/icons/ops.mesh.vertices_smooth.dat"
+  },
+  {
+    "oid": "2a87dc4a0f2bbbb1f9f8062cf71a1bdad02568bbd6772c125dd7201c9b0bd1c2",
+    "size": 2060,
+    "path": "release/datafiles/icons/ops.curves.sculpt_delete.dat"
+  },
+  {
+    "oid": "25bcdb44f86822eaa63ece6d99318b38c1df4b9cb81be966e0c253e941496c6a",
+    "size": 2402,
+    "path": "release/datafiles/icons/ops.generic.select_lasso.dat"
+  },
+  {
+    "oid": "4b5f9d158a881606f64064b0bf7776fb5cbe3a6f0b30800631ea5c6244d9197e",
+    "size": 1574,
+    "path": "release/datafiles/icons/brush.generic.dat"
+  },
+  {
+    "oid": "66c008cd73458cfcad9bb22902de1cbc155512eecdf243aa6c58a22484826163",
+    "size": 1412,
+    "path": "release/datafiles/icons/ops.sculpt.line_mask.dat"
+  },
+  {
+    "oid": "d492288780d646277d2774674dc2bfa1e24221b6937fddd1869fba7bb41ee4f9",
+    "size": 5426,
+    "path": "release/datafiles/icons/ops.gpencil.extrude_move.dat"
+  },
+  {
+    "oid": "965fe7283e234a4baa6f9a5aa4d18e1e82a0f45e7311411eb7f1fb4e26fc4dcb",
+    "size": 3176,
+    "path": "release/datafiles/icons/ops.gpencil.sculpt_clone.dat"
+  },
+  {
+    "oid": "456f7472b40983dbbaec7496a9b9f0479640648876e386fac19c2f97fccd5b6c",
+    "size": 5822,
+    "path": "release/datafiles/icons/ops.transform.tilt.dat"
+  },
+  {
+    "oid": "fad345643f6c3edc6b6c5dc6b773581376a4238adb3013366056ef06576ee9a6",
+    "size": 224,
+    "path": "release/datafiles/icons/ops.transform.translate.dat"
+  },
+  {
+    "oid": "cdf5c0b9a80a9ba692855b2f5bee4472290abef2357633cb27687cc237f5926c",
+    "size": 3032,
+    "path": "release/datafiles/icons/ops.curves.sculpt_density.dat"
+  },
+  {
+    "oid": "636424b98543a8abc8de3b625b0a864d75cd82bad9301220df22206136400cc7",
+    "size": 1538,
+    "path": "release/datafiles/icons/ops.paint.weight_sample_group.dat"
+  },
+  {
+    "oid": "62eae3218ba0524bd143422afb59f9494b917378209c9924437747387c796cf8",
+    "size": 296,
+    "path": "release/datafiles/icons/ops.mesh.extrude_faces_move.dat"
+  },
+  {
+    "oid": "c9a1d8ebbff4fba4c8f1fc7f97faf350d804bf78e6370bf8a52fd9183aeb2715",
+    "size": 854,
+    "path": "release/datafiles/icons/ops.gpencil.draw.poly.dat"
+  },
+  {
+    "oid": "127196c1adc3b5140cd6caca2b21f77c37ce75c89495f56f3b223c54b3fd76ea",
+    "size": 1790,
+    "path": "release/datafiles/icons/ops.generic.select_paint.dat"
+  },
+  {
+    "oid": "14c210a4c15342ba2ef8e4da8200f957a7a8c290d7b5d06180c15cc2d6e3e479",
+    "size": 4436,
+    "path": "release/datafiles/icons/ops.sculpt.polyline_face_set.dat"
+  },
+  {
+    "oid": "b343696858d818a9a25262bebf552b16614c630a16b27e3b69e8f4c47211fb85",
+    "size": 1250,
+    "path": "release/datafiles/icons/ops.armature.extrude.dat"
+  },
+  {
+    "oid": "a12f0aacf4088e0bbc4411cca9d44b58decba8ad4da9952bb022c755840632d2",
+    "size": 3230,
+    "path": "release/datafiles/icons/ops.gpencil.edit_mirror.dat"
+  },
+  {
+    "oid": "863b6fe4f5b0c41f5c9a1a8e37bd49e1ebb06026ac56a4bb0d79bcd288425d4a",
+    "size": 980,
+    "path": "release/datafiles/icons/ops.mesh.primitive_cube_add_gizmo.dat"
+  },
+  {
+    "oid": "18491cf431f2e6c39e751564e5a86acbe694a023f6e390b50c5cb77da448aa1a",
+    "size": 1502,
+    "path": "release/datafiles/icons/ops.armature.extrude.cursor.dat"
+  },
+  {
+    "oid": "d4b2f6c792b12926cf03cddd9b9b6d2166c7e37fed22d48ce7503ef3a1f75e7e",
+    "size": 3284,
+    "path": "release/datafiles/icons/ops.gpencil.sculpt_average.dat"
+  },
+  {
+    "oid": "41c5642ecba5f36ae4c7186984e1c02b6eca6eb6a31e371e52d0685fb00aa21d",
+    "size": 206,
+    "path": "release/datafiles/icons/ops.transform.shear.dat"
+  },
+  {
+    "oid": "0476def2be9046e2cc7cf5beb1966c5c325a24c35b08be0f41e201c697856858",
+    "size": 3266,
+    "path": "release/datafiles/icons/brush.sculpt.mask.dat"
+  },
+  {
+    "oid": "f0f5e10b2e76f1fbddd299c192f7ce7707b6bbded552b3979d1735b90d75bd71",
+    "size": 1736,
+    "path": "release/datafiles/icons/ops.transform.bone_envelope.dat"
+  },
+  {
+    "oid": "681f49a553863ac96a3876c6e15b8ae33ad702d3847ca80147ec9d56f1379fbe",
+    "size": 1538,
+    "path": "release/datafiles/icons/ops.mesh.spin.dat"
+  },
+  {
+    "oid": "c7a7ad328b9a7d4010af05d0e8c7a74423fe92861dfcb8e40b751fdbb1ecb948",
+    "size": 1412,
+    "path": "release/datafiles/icons/ops.gpencil.draw.eraser.dat"
+  },
+  {
+    "oid": "1d64974550ba2c64dabcd446803307b658aac78b3a73ec284a90f91822eb3383",
+    "size": 2132,
+    "path": "release/datafiles/icons/ops.curves.sculpt_add.dat"
+  },
+  {
+    "oid": "e5a560ed1f5ba78fa8909efec0f2f3aed4033e81e3d9472fcaa41fef63a00f3b",
+    "size": 1700,
+    "path": "release/datafiles/icons/brush.paint_texture.smear.dat"
+  },
+  {
+    "oid": "fa225076aba95166e89eb2c6b2d875a5726bec0d7333c73c9e9f567bb2b7c9ba",
+    "size": 3284,
+    "path": "release/datafiles/icons/ops.sculpt.lasso_face_set.dat"
+  },
+  {
+    "oid": "ee2de3eb373bc4bbcf8d8aa6ae192c08d6a09c67bdaf4d9f4e5dda7613b365a2",
+    "size": 3950,
+    "path": "release/datafiles/icons/ops.sequencer.retime.dat"
+  },
+  {
+    "oid": "e5a560ed1f5ba78fa8909efec0f2f3aed4033e81e3d9472fcaa41fef63a00f3b",
+    "size": 1700,
+    "path": "release/datafiles/icons/brush.paint_vertex.smear.dat"
+  },
+  {
+    "oid": "12c0dff9843824aa3e82d68cebe67f7fcdc4ddb40b80f7cafcf978b2bbcaa555",
+    "size": 2384,
+    "path": "release/datafiles/icons/ops.pose.push.dat"
+  },
+  {
+    "oid": "89449222a8e763697b33dbc0479e392a6580be4086465f8f79ab9f05dcb2a7b3",
+    "size": 3104,
+    "path": "release/datafiles/icons/brush.sculpt.displacement_eraser.dat"
+  },
+  {
+    "oid": "72332769d6e1060cb6f068d18d1cbdb0d1b8977073f8a1b6011f2678557ef96b",
+    "size": 1682,
+    "path": "release/datafiles/icons/ops.pose.breakdowner.dat"
+  },
+  {
+    "oid": "eb8572b4837645a62f714e13b12d80351a5418c9b729089b4f2dc297b1106d4d",
+    "size": 2402,
+    "path": "release/datafiles/icons/ops.curve.draw.dat"
+  },
+  {
+    "oid": "a06f9541ef8f0f4e4eb1e06999cf26be3721a9edf4a6e9f8c19c70db85cfc127",
+    "size": 1304,
+    "path": "release/datafiles/icons/brush.paint_vertex.blur.dat"
+  },
+  {
+    "oid": "083e37ee8ae80ba9f35108d3d28be54d4d6362408da97e0c30c36658a85fd8b7",
+    "size": 1412,
+    "path": "release/datafiles/icons/ops.curve.vertex_random.dat"
+  },
+  {
+    "oid": "2d89df3c3e696da0da3fdbee89e65d808a6340b955e89ebf6e43ab5312a0c7c5",
+    "size": 1142,
+    "path": "release/datafiles/icons/ops.sculpt.border_face_set.dat"
+  },
+  {
+    "oid": "d4b2f6c792b12926cf03cddd9b9b6d2166c7e37fed22d48ce7503ef3a1f75e7e",
+    "size": 3284,
+    "path": "release/datafiles/icons/brush.paint_vertex.average.dat"
+  },
+  {
+    "oid": "0e058974b029d99484341f82253fdc4e68b3fc4a001e092b749478dbca52f349",
+    "size": 2132,
+    "path": "release/datafiles/icons/ops.gpencil.transform_fill.dat"
+  },
+  {
+    "oid": "77847ef7ea89060326c62d032a9e6de1aa0a599621c2e288a3eeff48c02abc87",
+    "size": 1106,
+    "path": "release/datafiles/icons/ops.transform.vert_slide.dat"
+  },
+  {
+    "oid": "2d03e0cd2eb28f8f47466b16273f234cd2549d52e20b241893e68e3289ac09f7",
+    "size": 1844,
+    "path": "release/datafiles/icons/ops.curve.extrude_cursor.dat"
+  },
+  {
+    "oid": "58ae0011d9c4a03100e8f5573169c67213d7d0583234c9d9d16238ffdec91832",
+    "size": 1016,
+    "path": "release/datafiles/icons/ops.sculpt.line_project.dat"
+  },
+  {
+    "oid": "63a593ec0aaf5df19df1dfa0d219fd7b568bd989320840fc913d70d3a6f4e002",
+    "size": 710,
+    "path": "release/datafiles/icons/ops.mesh.loopcut_slide.dat"
+  },
+  {
+    "oid": "0cf7f85ac1657862c7b91b6e5da3fd71c4ca85b4c2cf8749692f40aa756ae59a",
+    "size": 1232,
+    "path": "release/datafiles/icons/ops.transform.tosphere.dat"
+  },
+  {
+    "oid": "8417a96ae76089c2abef139935f6174c498867d53c3247a72b48c6ba7a49853d",
+    "size": 1376,
+    "path": "release/datafiles/icons/ops.armature.extrude_move.dat"
+  },
+  {
+    "oid": "c0b3db9821368c5177c0fc7e723001f1dca0568949ec53833451cb41414bebc8",
+    "size": 278,
+    "path": "release/datafiles/icons/ops.transform.resize.dat"
+  },
+  {
+    "oid": "70eea74ecff30c781b797aba494c12d5e2bd62326998bc1ffb78327723005d6f",
+    "size": 1736,
+    "path": "release/datafiles/icons/ops.sculpt.box_trim.dat"
+  },
+  {
+    "oid": "5c073cd4091e313c9bf5b27d0ea36f59de262707b890dc34de72ae7c34fb45e2",
+    "size": 1052,
+    "path": "release/datafiles/icons/ops.transform.bone_size.dat"
+  },
+  {
+    "oid": "11487a34115e894cc370f0f932d8dbab7d72ddd66d3404a9df0c79cc153f3cfa",
+    "size": 332,
+    "path": "release/datafiles/icons/ops.gpencil.primitive_box.dat"
+  },
+  {
+    "oid": "962b086de9b0eb9750c78caa9a208802f5b1000b55fd136eee38241acd25919d",
+    "size": 350,
+    "path": "release/datafiles/icons/ops.mesh.extrude_region_move.dat"
+  },
+  {
+    "oid": "1acac49448d27d3bcadc996eacb62c9452a83a349e08899660bf52a36259a82a",
+    "size": 4202,
+    "path": "release/datafiles/icons/ops.curve.dupli_extrude_cursor.dat"
+  },
+  {
+    "oid": "c6e239cfb6ddfb1ec8a3dfc0fa69cf73680f1831bfe2dc870bacc2a184de853d",
+    "size": 152,
+    "path": "release/datafiles/icons/ops.gpencil.edit_to_sphere.dat"
+  },
+  {
+    "oid": "0bb3199539b0e7d0e41d44efeb56e9c2a515fb644ad8b73a2d02ebb592ad4b79",
+    "size": 1376,
+    "path": "release/datafiles/icons/ops.sequencer.blade.dat"
+  },
+  {
+    "oid": "bf1c34055267f658b4443ecedc6f8a1ef113fc001267a0dd2af7a57e3bff1227",
+    "size": 1736,
+    "path": "release/datafiles/icons/brush.particle.length.dat"
+  },
+  {
+    "oid": "4de5fba0f1c0860a1ee0a004e750555e189dc3a4f45767b9a6582274135fe6a8",
+    "size": 1466,
+    "path": "release/datafiles/icons/ops.curve.radius.dat"
+  },
+  {
+    "oid": "607cc2140e83179f4afa53ffcd37005926091d0b6db77237719a81d65e2ee6e4",
+    "size": 800,
+    "path": "release/datafiles/icons/ops.transform.edge_slide.dat"
+  },
+  {
+    "oid": "d73a3c6f1223399ff68be37afb64f302b287409e7aa64afb4e26653d4aa97d50",
+    "size": 962,
+    "path": "release/datafiles/icons/ops.mesh.offset_edge_loops_slide.dat"
+  },
+  {
+    "oid": "bd69d5008200039b7030d4dd13e71cd76c1a716fc96fd71fc34b1d4722f1a56c",
+    "size": 764,
+    "path": "release/datafiles/icons/brush.paint_texture.clone.dat"
+  },
+  {
+    "oid": "4d27a1e765bd231ec01899c6df11f60608b3a23566e3a0d4de3ca87af18d3859",
+    "size": 1394,
+    "path": "release/datafiles/icons/ops.pose.relax.dat"
+  },
+  {
+    "oid": "e499d12ec53d16a2eb7b7496bca522c954f92f9983831777da8676305171ccdc",
+    "size": 2816,
+    "path": "release/datafiles/icons/ops.sculpt.lasso_trim.dat"
+  },
+  {
+    "oid": "1d64974550ba2c64dabcd446803307b658aac78b3a73ec284a90f91822eb3383",
+    "size": 2132,
+    "path": "release/datafiles/icons/brush.particle.add.dat"
+  },
+  {
+    "oid": "f16b79b0e9bff04a23e7e8b634de603b7ef66670c6ddee1616542c82bd90bb53",
+    "size": 1952,
+    "path": "release/datafiles/icons/brush.draw.dat"
+  },
+  {
+    "oid": "55d9b56988868c4b42a1cfaf2884d0c7455131dda5d9c40b6f3473ae686b1a6c",
+    "size": 2276,
+    "path": "release/datafiles/icons/ops.paint.weight_fill.dat"
+  },
+  {
+    "oid": "f5419a017c0b1680508cee88f5cb75f81d40f2bd0baf0719a92cc2746d41feeb",
+    "size": 944,
+    "path": "release/datafiles/icons/ops.mesh.rip.dat"
+  },
+  {
+    "oid": "d4b2f6c792b12926cf03cddd9b9b6d2166c7e37fed22d48ce7503ef3a1f75e7e",
+    "size": 3284,
+    "path": "release/datafiles/icons/brush.paint_weight.average.dat"
+  },
+  {
+    "oid": "c4d097357a95179ca7562afb99f755aee73159faadfb8d28ce69b99dcd844018",
+    "size": 3374,
+    "path": "release/datafiles/icons/ops.curve.pen.dat"
+  },
+  {
+    "oid": "34e81d183975e6912c450e1049d6162105dd2040b217e3d2c9ebb5485b9cb6f0",
+    "size": 728,
+    "path": "release/datafiles/icons/ops.gpencil.draw.line.dat"
+  },
+  {
+    "oid": "15cd7f2f4e89ed392bc7d3b9175c4429067f87f8064b8312db679b360c176b65",
+    "size": 2240,
+    "path": "release/datafiles/icons/ops.sculpt.lasso_hide.dat"
+  },
+  {
+    "oid": "4af58556ee21b6819ba69187dbb5e54b84d630f3fce2f1410f15dfaa8c002b48",
+    "size": 4400,
+    "path": "release/datafiles/icons/ops.sculpt.polyline_mask.dat"
+  },
+  {
+    "oid": "90d1b7134b2226b8daada0bb14f98cec505c3d586b0278e6637bcfee1992f881",
+    "size": 1844,
+    "path": "release/datafiles/icons/ops.paint.vertex_color_fill.dat"
+  },
+  {
+    "oid": "6f3d23abf20de6d3fbd86dba62f5a485230ba88551ee9768e8df0c1c5554ee3e",
+    "size": 1718,
+    "path": "release/datafiles/icons/brush.particle.puff.dat"
+  },
+  {
+    "oid": "5632ac4cb9c572b4403162ceb15d4dc2d601e4f9e4b63a3c0cc34f062e3abf2a",
+    "size": 3014,
+    "path": "release/datafiles/icons/none.dat"
+  },
+  {
+    "oid": "471656f05b501ba784ff69ab3b9c3240a1f37b316c154dc118887a149b37c78d",
+    "size": 3968,
+    "path": "release/datafiles/icons/brush.uv_sculpt.pinch.dat"
+  },
+  {
+    "oid": "bbb4980d5bd6af99bcf5e558c919a2eca23d63dcc366f542bb8911e688ff379b",
+    "size": 476,
+    "path": "release/datafiles/icons/brush.paint_texture.mask.dat"
+  },
+  {
+    "oid": "a06f9541ef8f0f4e4eb1e06999cf26be3721a9edf4a6e9f8c19c70db85cfc127",
+    "size": 1304,
+    "path": "release/datafiles/icons/ops.gpencil.sculpt_blur.dat"
+  },
+  {
+    "oid": "8c5cf9b3dff149cecb682d39849e9c758de6726deca850858600f111bf2767b7",
+    "size": 3266,
+    "path": "release/datafiles/icons/brush.sculpt.draw_face_sets.dat"
+  },
+  {
+    "oid": "c4b91ab4190297a377ac73d9c79c0d2359d1753eec85cfd873470c23d41fd900",
+    "size": 4472,
+    "path": "release/datafiles/icons/brush.particle.comb.dat"
+  },
+  {
+    "oid": "6604dd2bb6d193f4c9259a905b112578e32e9786ae57089bc1aa8bf3c7e78b5e",
+    "size": 1826,
+    "path": "release/datafiles/icons/ops.sculpt.line_trim.dat"
+  },
+  {
+    "oid": "d2cbf25ed93ca242769a82e2414e406b963017b6d97aa705552785b1ce3b8f7f",
+    "size": 3716,
+    "path": "release/datafiles/icons/ops.sculpt.polyline_trim.dat"
+  },
+  {
+    "oid": "03c491ce6e2aa1b22af8a78ac82db45e01d081bb15a6ddcdd2addb807d0a4dbc",
+    "size": 1934,
+    "path": "release/datafiles/icons/brush.sculpt.dat"
+  },
+  {
+    "oid": "7a7cdaa99b48ca8556bb16d7511f627d06ca6f36cb4462ec36405fd67f26a4fa",
+    "size": 2060,
+    "path": "release/datafiles/icons/ops.sculpt.mesh_filter.dat"
+  },
+  {
+    "oid": "fd46634964fdd1b9d604b77d860cbf935d8c1666827397e05d82fcd9ef6b1bbb",
+    "size": 1034,
+    "path": "release/datafiles/icons/ops.sculpt.line_hide.dat"
+  },
+  {
+    "oid": "22a9bcf107bc051100c8e635d4380c90024a166779f21845eaf858caa114e5e7",
+    "size": 1340,
+    "path": "release/datafiles/icons/ops.gpencil.primitive_circle.dat"
+  },
+  {
+    "oid": "e5af15135066f995859038ddc0c16843d7aab525bed2eb3ad90595180fd6d6c9",
+    "size": 1646,
+    "path": "release/datafiles/icons/ops.armature.bone.roll.dat"
+  },
+  {
+    "oid": "4de5fba0f1c0860a1ee0a004e750555e189dc3a4f45767b9a6582274135fe6a8",
+    "size": 1466,
+    "path": "release/datafiles/icons/ops.gpencil.radius.dat"
+  },
+  {
+    "oid": "1b8c0946caf311192c37276f20d17215c9940aa83d3cd3519c124aeab4dd998d",
+    "size": 3716,
+    "path": "release/datafiles/icons/ops.sculpt.mask_by_color.dat"
+  },
+  {
+    "oid": "a0e107b39c8962389dbe84991393c91f9d9937bb7952ca2b49343686996a6486",
+    "size": 728,
+    "path": "release/datafiles/icons/ops.transform.push_pull.dat"
+  },
+  {
+    "oid": "0e73a9a204c1d9e2727d1b3d6ee796bf5199a6de4def80f644b782460e15d462",
+    "size": 440,
+    "path": "release/datafiles/icons/ops.gpencil.primitive_line.dat"
+  },
+  {
+    "oid": "8fec9a897bb43f07ec691f0aaffcc9943884250cf2d98f44db68872fc9e95e20",
+    "size": 1520,
+    "path": "release/datafiles/icons/ops.mesh.knife_tool.dat"
+  },
+  {
+    "oid": "12ef3053acfd5a97d553a9e002adfa779fdf91c7f437afea1f504e11ef5b1953",
+    "size": 1574,
+    "path": "release/datafiles/icons/brush.sculpt.paint.dat"
+  },
+  {
+    "oid": "a19c16225085ac1fcb8da5a2994499e3e573a1fd8b1adbecc02be103ce3bbe15",
+    "size": 5480,
+    "path": "release/datafiles/icons/brush.sculpt.simplify.dat"
+  },
+  {
+    "oid": "7f80bdf27d5fe8d5225031e2a72ef35388709ce132379b7a81da6de422c99510",
+    "size": 7208,
+    "path": "release/datafiles/icons/brush.uv_sculpt.relax.dat"
+  },
+  {
+    "oid": "7d09dd54067918e1acd3a530309b02e4d7a081da3c56ba8af1431205ce9c0193",
+    "size": 5570,
+    "path": "release/datafiles/icons/ops.sculpt.cloth_filter.dat"
+  },
+  {
+    "oid": "4cd037ce44b6bacd683bac1ff309f9de5f247924dced9ea166a1ff097ddeec48",
+    "size": 1142,
+    "path": "release/datafiles/icons/ops.transform.shrink_fatten.dat"
+  },
+  {
+    "oid": "1460a1e0da4f17a168012940464b707c7cbe074d7a47fa2c7f6fe1d20ca19d12",
+    "size": 1502,
+    "path": "release/datafiles/icons/ops.paint.weight_sample.dat"
+  },
+  {
+    "oid": "62d81b0f5c74b07654fbd74adcee09e40bdb536ec7889a37c37e954565a67a17",
+    "size": 1700,
+    "path": "release/datafiles/icons/brush.paint_weight.smear.dat"
+  },
+  {
+    "oid": "b06e366c76f1c218cb219d1a995ced1617ce1579d9c55136b0b4f49d69c24a97",
+    "size": 746,
+    "path": "release/datafiles/icons/brush.particle.smooth.dat"
+  },
+  {
+    "oid": "427cadfbf933eec90c1ef67e2d9b3a2f8438a7a899a331c745787b8151cd5abd",
+    "size": 5372,
+    "path": "release/datafiles/icons/ops.mesh.primitive_cylinder_add_gizmo.dat"
+  },
+  {
+    "oid": "0dc1239bcd378b710e67e63241d9c0e3066d7e01c1031f9a248232543681ccce",
+    "size": 4598,
+    "path": "release/datafiles/icons/ops.mesh.polybuild_hover.dat"
+  },
+  {
+    "oid": "0914ddefbda5b12bfcaa2285f5b4a5ac9d4b21d7c1041a8d8cfa29b5de55e8f0",
+    "size": 6236,
+    "path": "release/datafiles/icons/ops.mesh.primitive_sphere_add_gizmo.dat"
+  },
+  {
+    "oid": "386ca440fbf2f4bb7d39b33fa543bb291a0c2f8a4c40b79ac4e64172235b77e2",
+    "size": 2942,
+    "path": "release/datafiles/icons/brush.paint_vertex.replace.dat"
+  },
+  {
+    "oid": "62d81b0f5c74b07654fbd74adcee09e40bdb536ec7889a37c37e954565a67a17",
+    "size": 1700,
+    "path": "release/datafiles/icons/ops.gpencil.sculpt_smear.dat"
+  },
+  {
+    "oid": "c729938f088f015b66fae7dfde3e0a2f18dee4c790b74354e1f4e372bdc03441",
+    "size": 3050,
+    "path": "release/datafiles/icons/ops.sequencer.slip.dat"
+  },
+  {
+    "oid": "3f09dda7752731609385ee216288cc0ed416a0ee174efa34117130dd53fd7900",
+    "size": 296,
+    "path": "release/datafiles/icons/ops.generic.select.dat"
+  },
+  {
+    "oid": "0ce05f984c1d7b92356ab889fde3bc868fbb1018e37ab60c6d03b97397d32404",
+    "size": 1196,
+    "path": "release/datafiles/icons/ops.gpencil.primitive_curve.dat"
+  },
+  {
+    "oid": "eb295216341138029716c499b35005379b4e9297a1a7f35b5d13a852bd031111",
+    "size": 2168,
+    "path": "release/datafiles/icons/ops.generic.cursor.dat"
+  },
+  {
+    "oid": "693099c7084aaaed1c6e069097267c0294a8a845eba54e80209c1f6edda383e4",
+    "size": 2456,
+    "path": "release/datafiles/icons/brush.particle.cut.dat"
+  },
+  {
+    "oid": "397b60f9a6921263768b47ab1806d7f1935da2867fc97849e484df797e663aca",
+    "size": 1664,
+    "path": "release/datafiles/icons/ops.transform.rotate.dat"
+  },
+  {
+    "oid": "f1d61be13918e222f2c41e74bffee0dcb196ae0ed25eb2481e0d8beaa273e4d8",
+    "size": 944,
+    "path": "release/datafiles/icons/ops.sculpt.border_mask.dat"
+  },
+  {
+    "oid": "2f06e4b63fd0ce9b27ce96482f84440d5c6ce587911296a1c9f4b72260d8a9be",
+    "size": 1142,
+    "path": "release/datafiles/icons/ops.gpencil.primitive_arc.dat"
+  },
+  {
+    "oid": "33423bd93aa73e02d6cfd0fee443fe6d5a105b4c730b7ddf011c59f32dacde90",
+    "size": 1052,
+    "path": "release/datafiles/icons/brush.gpencil_draw.erase.dat"
+  },
+  {
+    "oid": "740070114a6f55ac9ac99f9d22fd7012ae785006e1a44e33bfc64c74cde040a7",
+    "size": 422,
+    "path": "release/datafiles/icons/ops.mesh.bevel.dat"
+  },
+  {
+    "oid": "4fe94dc2b1418ab7c52f859724bc85cf4aa566a5b6e8702fe51549a26f07329f",
+    "size": 3176,
+    "path": "release/datafiles/icons/brush.uv_sculpt.grab.dat"
+  },
+  {
+    "oid": "02de52ec4a5b3178c7306d1127f774310a18fc30a35eecaa88a01836c3a512dd",
+    "size": 2456,
+    "path": "release/datafiles/icons/ops.transform.resize.cage.dat"
+  },
+  {
+    "oid": "60f6a55f7ca242ac3d39db4f300521003f00e837c11d7d469553e00aef289a6c",
+    "size": 584,
+    "path": "release/datafiles/icons/ops.mesh.inset.dat"
+  },
+  {
+    "oid": "a06f9541ef8f0f4e4eb1e06999cf26be3721a9edf4a6e9f8c19c70db85cfc127",
+    "size": 1304,
+    "path": "release/datafiles/icons/brush.paint_weight.blur.dat"
+  },
+  {
+    "oid": "55d9b56988868c4b42a1cfaf2884d0c7455131dda5d9c40b6f3473ae686b1a6c",
+    "size": 2276,
+    "path": "release/datafiles/icons/brush.gpencil_draw.fill.dat"
+  },
+  {
+    "oid": "d071717a9bfe74e3737979ac8619f051d1658a56b8b9d28e1a2d1dc9500e08ef",
+    "size": 674,
+    "path": "release/datafiles/icons/ops.gpencil.primitive_polyline.dat"
+  },
+  {
+    "oid": "c45737094488f6ec549587b22b0897549279fd4f0f4ed06be7e4bbe428819f0e",
+    "size": 1700,
+    "path": "release/datafiles/icons/ops.transform.transform.dat"
+  },
+  {
+    "oid": "a074c36806c99a2cfcee781c9c3d1be1393e20a1cc87de71e96f8fc9f862ed07",
+    "size": 1232,
+    "path": "release/datafiles/icons/ops.paint.weight_gradient.dat"
+  },
+  {
+    "oid": "9e89a90f1b287b5431c5e9fc2d9705e4db0d2badfa9545646ba68124dc861646",
+    "size": 746,
+    "path": "release/datafiles/icons/ops.mesh.dupli_extrude_cursor.dat"
+  },
+  {
+    "oid": "4ce939fa079cae558980ed3338e4a4577ee7fa6f26d6ee9b1ee21bae2d749320",
+    "size": 494,
+    "path": "release/datafiles/icons/ops.mesh.bisect.dat"
+  },
+  {
+    "oid": "f7e23ffe7c5b872b558b3e31973ddfacaa1c97fbc723cf8943f875bd7b79db4c",
+    "size": 1754,
+    "path": "release/datafiles/icons/ops.curve.extrude_move.dat"
+  },
+  {
+    "oid": "0f367f0e7dfe7c8545e0beb432a18c10ebad8f42fe83851f5e1e11626417f6d8",
+    "size": 1700,
+    "path": "release/datafiles/icons/ops.sculpt.color_filter.dat"
+  },
+  {
+    "oid": "7da57dfd654cc9bb102ab1a737a49bf345252264fe4c14dcc01b27a847478699",
+    "size": 2312,
+    "path": "release/datafiles/icons/ops.generic.select_box.dat"
+  },
+  {
+    "oid": "9e1c260fde74e56a5016135a86ac24496aa72fd53cc3fe8d01a79a4555acc0db",
+    "size": 1664,
+    "path": "release/datafiles/icons/ops.gpencil.edit_bend.dat"
+  },
+  {
+    "oid": "0c5c53e9972ce4c1bff0f14601a8905dea3a962fa2e7b3ae2f5bc3cb10a50ea8",
+    "size": 1574,
+    "path": "release/datafiles/icons/ops.armature.extrude_cursor.dat"
+  },
+  {
+    "oid": "065961069698bc5d07f10852e9c18a2c35823c93f457f82135f7df2ea61716aa",
+    "size": 1700,
+    "path": "release/datafiles/icons/ops.sculpt.face_set_edit.dat"
+  },
+  {
+    "oid": "5dd6e4bd02dc779204b2e71d305c331b93ff074f49c400a1067c6a2a04f0b66f",
+    "size": 1538,
+    "path": "release/datafiles/icons/ops.gpencil.draw.dat"
+  },
+  {
+    "oid": "9151471ac435103e4c936e6e72634d6bde97aed0d5979ca76b419324eb455dd9",
+    "size": 3968,
+    "path": "release/datafiles/icons/brush.sculpt.displacement_smear.dat"
+  },
+  {
+    "oid": "a06f9541ef8f0f4e4eb1e06999cf26be3721a9edf4a6e9f8c19c70db85cfc127",
+    "size": 1304,
+    "path": "release/datafiles/icons/brush.paint_texture.soften.dat"
+  },
+  {
+    "oid": "446b2365d244dc61fce95d6dd2aaacf98971f5978d3c40a6f932ddb1c648ed70",
+    "size": 2978,
+    "path": "release/datafiles/icons/ops.sculpt.lasso_mask.dat"
+  },
+  {
+    "oid": "40fda788211766626759199dadcd57ad82c9f491cdc8e3a6db55a94702d01353",
+    "size": 1790,
+    "path": "release/datafiles/icons/ops.sculpt.line_face_set.dat"
+  },
+  {
+    "oid": "a9e18582116dcae54b54ee96ea94325e2dafc753a30539d35964ce63b1281b7b",
+    "size": 2078,
+    "path": "release/datafiles/icons/ops.node.links_mute.dat"
+  },
+  {
+    "oid": "c3cc4544b73d8546460457fe157cb079a77af16bfbb27f84d2360772fcb99570",
+    "size": 1772,
+    "path": "release/datafiles/icons/ops.view3d.ruler.dat"
+  },
+  {
+    "oid": "fe4b22e81e2d7439c7131de00c6df9b0710741ab072f9ede4f3f8b96a86015ba",
+    "size": 2924,
+    "path": "release/datafiles/icons/brush.particle.weight.dat"
+  },
+  {
+    "oid": "f3c642e2fe94aea781d13e7132917ffa00bbdb4dd5fb305b6278fcc98bf3dead",
+    "size": 3050,
+    "path": "release/datafiles/icons/ops.node.add_reroute.dat"
+  },
+  {
+    "oid": "3a74a6d883783b4b9b9ae920c504b6ac0b23a8921b906e1441d45a69575404a5",
+    "size": 1916,
+    "path": "release/datafiles/icons/ops.gpencil.stroke_trim.dat"
+  },
+  {
+    "oid": "e9bc33ceeb716a28e88f9a8b18352f609f60d7c697b26671498f633af48ea78e",
+    "size": 2132,
+    "path": "release/datafiles/icons/ops.mesh.primitive_cone_add_gizmo.dat"
+  },
+  {
+    "oid": "1ca17a6ce5ba416875f5fde2c26b1c55951141a80503008081d4f650311dd841",
+    "size": 1286,
+    "path": "release/datafiles/icons/ops.gpencil.edit_shear.dat"
+  },
+  {
+    "oid": "f8823c5e4f9de2199a08fe63fd45efc66078a6aff4bcb5cb4f7332e3f6606435",
+    "size": 890,
+    "path": "release/datafiles/icons/ops.mesh.rip_edge.dat"
+  },
+  {
+    "oid": "453bad97a0db3fc7ac87d54d11044d9f1a38919dfda586a833c203c3c85a7c54",
+    "size": 494,
+    "path": "release/datafiles/icons/ops.mesh.extrude_manifold.dat"
+  },
+  {
+    "oid": "22d6fabf47a38045be87f5df104c3f791562bbb94af41820d0621d8cc5910647",
+    "size": 1628,
+    "path": "release/datafiles/icons/ops.node.links_cut.dat"
+  },
+  {
+    "oid": "955dc13406c6dc5b6c30c8370188f369f74926a599a417a1d13b9f7964e546fb",
+    "size": 620,
+    "path": "release/datafiles/icons/ops.sculpt.border_hide.dat"
+  },
+  {
+    "oid": "3a6f7de7ab4a4a21e4faa63988d9c070c1de6028b52dc917f21344177fa408a2",
+    "size": 3626,
+    "path": "release/datafiles/icons/ops.sculpt.polyline_hide.dat"
+  },
+  {
+    "oid": "74d7a99b6f0406db4399b0f16c05186a374902a0c7a24b1e38d82e66edbc14af",
+    "size": 143624,
+    "path": "release/darwin/background.tif"
+  },
+  {
+    "oid": "33e48793f1c77d972688b420db258c22373f2bc392b2a5f022440fd86ee630db",
+    "size": 229520,
+    "path": "release/darwin/Blender.app/Contents/Resources/blender_icon_legacy.icns"
+  },
+  {
+    "oid": "66808c9894ca88622fec106be2fa714c6788ae751fc38f31ff87dcdc49cd5019",
+    "size": 311747,
+    "path": "release/darwin/Blender.app/Contents/Resources/Blender_Legacy_Document_Icon.icns"
+  },
+  {
+    "oid": "3aab6eb5b37ffbc5f968e68b81481a883b12021c1f0d1a6e114c7e88cc0d5f34",
+    "size": 1695816,
+    "path": "release/darwin/Blender.app/Contents/Resources/Assets.car"
+  },
+  {
+    "oid": "796cd38f0350d7846d32f06a154745b38a06600d45c51bd251b0657252904966",
+    "size": 220950,
+    "path": "release/darwin/buildbot/background.tif"
+  },
+  {
+    "oid": "0f1ae47af692e072b8c328e05441c222ee400c6ce34f39474aa7713fa51d4123",
+    "size": 6039,
+    "path": "release/windows/msix/Assets/StoreLogo.scale-400.png"
+  },
+  {
+    "oid": "63e16ce66747381ae0ab94dfb0e863966256563bbdd20a76a7fdab05bea20c08",
+    "size": 9669,
+    "path": "release/windows/msix/Assets/Wide310x150Logo.scale-150.png"
+  },
+  {
+    "oid": "e0dc537264d9ccde09ef042b5dfd846a6ef252c4e6218438d49a32c300e30e34",
+    "size": 604,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-lightunplated_targetsize-16.png"
+  },
+  {
+    "oid": "b3a443ecc60c25c6e7310bf41fc4227754e5e8f3bb9fb074a547bb85677dee49",
+    "size": 8027,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-lightunplated_targetsize-256.png"
+  },
+  {
+    "oid": "1df64221f58fe9b41b11ec9fa034ee6153766c6f6e7686e1bc669e969ec90518",
+    "size": 6420,
+    "path": "release/windows/msix/Assets/Square150x150Logo.scale-150.png"
+  },
+  {
+    "oid": "30932de9ab304c7b68e342a077432579fd1ea130fd03aa5be1269a7617dd67e1",
+    "size": 7746,
+    "path": "release/windows/msix/Assets/Wide310x150Logo.scale-125.png"
+  },
+  {
+    "oid": "71e61942f7d921272c9bda3edb7db822c77f5b77e2eaa675e2e67cadb2b9c6c8",
+    "size": 21762,
+    "path": "release/windows/msix/Assets/Square310x310Logo.scale-200.png"
+  },
+  {
+    "oid": "896830140811f0be48f71282b2c3c9503133b2a15bf6be8f78b7db749aca5e43",
+    "size": 2855,
+    "path": "release/windows/msix/Assets/Square44x44Logo.scale-200.png"
+  },
+  {
+    "oid": "060b7c56de84e5580e40f1a9b1e2c149d70b973f85f8730796c064412fabbede",
+    "size": 918,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-lightunplated_targetsize-24.png"
+  },
+  {
+    "oid": "e4790cd232e3607f7f43216d6394d55e77e5a82b472d1314d702d16cf7193f57",
+    "size": 1170,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-lightunplated_targetsize-32.png"
+  },
+  {
+    "oid": "e0dc537264d9ccde09ef042b5dfd846a6ef252c4e6218438d49a32c300e30e34",
+    "size": 604,
+    "path": "release/windows/msix/Assets/Square44x44Logo.targetsize-16.png"
+  },
+  {
+    "oid": "5f44f6674315b99623336acf6328ec95c2789189ed06de84655c20ae6ec87409",
+    "size": 13722,
+    "path": "release/windows/msix/Assets/Wide310x150Logo.scale-200.png"
+  },
+  {
+    "oid": "e0dc537264d9ccde09ef042b5dfd846a6ef252c4e6218438d49a32c300e30e34",
+    "size": 604,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-unplated_targetsize-16.png"
+  },
+  {
+    "oid": "66aceee64f8cd8152784fd93bf7925ce6e3d04fb0c627dc47229a5e80aea42e5",
+    "size": 5894,
+    "path": "release/windows/msix/Assets/Wide310x150Logo.scale-100.png"
+  },
+  {
+    "oid": "93a6b28dfa54d902455d673cc2bb1ba4846966587c4c846ab405f1cb217c34ea",
+    "size": 2210,
+    "path": "release/windows/msix/Assets/Square44x44Logo.scale-150.png"
+  },
+  {
+    "oid": "be6eb01ba1fdf9e5910277c602e7c6be51d3eb4062e07a2257e637ca19658590",
+    "size": 9068,
+    "path": "release/windows/msix/Assets/Square150x150Logo.scale-200.png"
+  },
+  {
+    "oid": "f52fed22061f213dd30958e51327ded33b7a8b9ed44e092abb19876b4f8da917",
+    "size": 15097,
+    "path": "release/windows/msix/Assets/Square310x310Logo.scale-150.png"
+  },
+  {
+    "oid": "4b4a617388abb087d47149a2990c9ee204ac177d652ba87575f7dad2794f93c0",
+    "size": 1708,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-unplated_targetsize-48.png"
+  },
+  {
+    "oid": "e4790cd232e3607f7f43216d6394d55e77e5a82b472d1314d702d16cf7193f57",
+    "size": 1170,
+    "path": "release/windows/msix/Assets/Square44x44Logo.targetsize-32.png"
+  },
+  {
+    "oid": "1d4f330cb5c98f890f97fcae5bde08ed28295fbe2e6422ce58174f69b3db7efd",
+    "size": 20957,
+    "path": "release/windows/msix/Assets/Square150x150Logo.scale-400.png"
+  },
+  {
+    "oid": "0ce43c89526ab6645cb919dde06f7098706f3ad50bd7f1d190580447060900ac",
+    "size": 3446,
+    "path": "release/windows/msix/Assets/Square71x71Logo.scale-125.png"
+  },
+  {
+    "oid": "e0f89d7435e940537b3914fa19c1fe1c2ce4fd04411b46a9f6d36ecafe44f465",
+    "size": 52027,
+    "path": "release/windows/msix/Assets/Square310x310Logo.scale-400.png"
+  },
+  {
+    "oid": "b3a443ecc60c25c6e7310bf41fc4227754e5e8f3bb9fb074a547bb85677dee49",
+    "size": 8027,
+    "path": "release/windows/msix/Assets/Square44x44Logo.targetsize-256.png"
+  },
+  {
+    "oid": "b3a443ecc60c25c6e7310bf41fc4227754e5e8f3bb9fb074a547bb85677dee49",
+    "size": 8027,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-unplated_targetsize-256.png"
+  },
+  {
+    "oid": "060b7c56de84e5580e40f1a9b1e2c149d70b973f85f8730796c064412fabbede",
+    "size": 918,
+    "path": "release/windows/msix/Assets/Square44x44Logo.targetsize-24_altform-unplated.png"
+  },
+  {
+    "oid": "1527da2ecaecc9c92f78b1bd8555df135fd6ef6919f430fe0c36bec8a99a7801",
+    "size": 5629,
+    "path": "release/windows/msix/Assets/Square71x71Logo.scale-200.png"
+  },
+  {
+    "oid": "2f6ab01eb5ffe3026cb9e097f9902169008262bd7c500dfd669899e5fdbd6be1",
+    "size": 1774,
+    "path": "release/windows/msix/Assets/StoreLogo.scale-100.png"
+  },
+  {
+    "oid": "e3c2fbbd54bef2acf20e7ba420ad402698f86f353cc01f46af35ec0ce265a0d6",
+    "size": 4072,
+    "path": "release/windows/msix/Assets/Square150x150Logo.scale-100.png"
+  },
+  {
+    "oid": "9e9d0c078e5d4a83b046901d67bcabc800696090ccc5240f57409102752ed6da",
+    "size": 3227,
+    "path": "release/windows/msix/Assets/StoreLogo.scale-200.png"
+  },
+  {
+    "oid": "f03e0e66bf7c3fe64d809c1f4766e6eedddea46c4d13edff9da53c32b27e5702",
+    "size": 4212,
+    "path": "release/windows/msix/Assets/Square71x71Logo.scale-150.png"
+  },
+  {
+    "oid": "37dfefb8b01d6b825669a595cab4e739f88775aa2425ec00807363280c5a5a12",
+    "size": 2786,
+    "path": "release/windows/msix/Assets/Square71x71Logo.scale-100.png"
+  },
+  {
+    "oid": "610fb8214603318b4fdd06d52627efdb509349e019ba01620a3d1012b1f98085",
+    "size": 5230,
+    "path": "release/windows/msix/Assets/Square150x150Logo.scale-125.png"
+  },
+  {
+    "oid": "390af08c26dfb97284820c2461f6f23ccf9117d921a0fc8e9965eb4cedc559e5",
+    "size": 2168,
+    "path": "release/windows/msix/Assets/StoreLogo.scale-125.png"
+  },
+  {
+    "oid": "7be04740984a557979ba6a22dc02088cebe3784335e543d4f37935ea05eb920c",
+    "size": 32933,
+    "path": "release/windows/msix/Assets/Wide310x150Logo.scale-400.png"
+  },
+  {
+    "oid": "060b7c56de84e5580e40f1a9b1e2c149d70b973f85f8730796c064412fabbede",
+    "size": 918,
+    "path": "release/windows/msix/Assets/Square44x44Logo.targetsize-24.png"
+  },
+  {
+    "oid": "bee82e3f647ee5d0ac12441a1a13d8b63fa0c91a1d51ca78c79144ceae6228e9",
+    "size": 9463,
+    "path": "release/windows/msix/Assets/Square310x310Logo.scale-100.png"
+  },
+  {
+    "oid": "28045caf97950436b7cda84375ee34acf5cfca3e9845dc27e97b9839c40dbdcc",
+    "size": 1581,
+    "path": "release/windows/msix/Assets/Square44x44Logo.scale-100.png"
+  },
+  {
+    "oid": "4b4a617388abb087d47149a2990c9ee204ac177d652ba87575f7dad2794f93c0",
+    "size": 1708,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-lightunplated_targetsize-48.png"
+  },
+  {
+    "oid": "e4790cd232e3607f7f43216d6394d55e77e5a82b472d1314d702d16cf7193f57",
+    "size": 1170,
+    "path": "release/windows/msix/Assets/Square44x44Logo.altform-unplated_targetsize-32.png"
+  },
+  {
+    "oid": "876fe4053d2006185998b688f360d4178cf12acdf1e120c3008b57d3fa73d9c0",
+    "size": 1886,
+    "path": "release/windows/msix/Assets/Square44x44Logo.scale-125.png"
+  },
+  {
+    "oid": "99ae4588b17380474c15bbafc49d99bbf3368deaf5ee11342470f95d9d2ecafb",
+    "size": 5296,
+    "path": "release/windows/msix/Assets/Square44x44Logo.scale-400.png"
+  },
+  {
+    "oid": "8c8e6d880ad4896f92b540ebc531921def7380f29f92ab089d3f9db2c3d7e9f2",
+    "size": 2503,
+    "path": "release/windows/msix/Assets/StoreLogo.scale-150.png"
+  },
+  {
+    "oid": "0fc2bc7515145b4eb9623ed57e582c32341d1d22b9f9a3f5dbf55bd7994cd773",
+    "size": 12429,
+    "path": "release/windows/msix/Assets/Square71x71Logo.scale-400.png"
+  },
+  {
+    "oid": "4b4a617388abb087d47149a2990c9ee204ac177d652ba87575f7dad2794f93c0",
+    "size": 1708,
+    "path": "release/windows/msix/Assets/Square44x44Logo.targetsize-48.png"
+  },
+  {
+    "oid": "f562a9f2be9de6c602760bd2bd8f14094e56c581a853c362e98bfbb056ed29de",
+    "size": 12142,
+    "path": "release/windows/msix/Assets/Square310x310Logo.scale-125.png"
+  },
+  {
+    "oid": "e6ffbfee0f3b6b50f37323d757f2e066c2c8191bee0c99c77384c7e8061647f9",
+    "size": 4236,
+    "path": "release/windows/msix/Assets/contrast-white/StoreLogo.scale-400.png"
+  },
+  {
+    "oid": "66ae781fc48d6b898d3b4b36f1f501a5604acb6d61691b0112748bbb9381dfd8",
+    "size": 3953,
+    "path": "release/windows/msix/Assets/contrast-white/Wide310x150Logo.scale-150.png"
+  },
+  {
+    "oid": "429e6ba99ad9403114e7da95ec82ce98f9fb1b1cda350c761ecdfe8a171e9b95",
+    "size": 404,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-lightunplated_targetsize-16.png"
+  },
+  {
+    "oid": "6f9a183d00ce3fea0be831e7405ead6f89576e3337385de845f15a168c75910d",
+    "size": 5734,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-lightunplated_targetsize-256.png"
+  },
+  {
+    "oid": "239abe360160aca9100bfb348bc829f7db5eaa76187ed99781f6b4586adae01a",
+    "size": 2711,
+    "path": "release/windows/msix/Assets/contrast-white/Square150x150Logo.scale-150.png"
+  },
+  {
+    "oid": "321d762b784a0b6e8eaf98c93e429b9c8cbfaac79d95df3c8e752f1c94b633a6",
+    "size": 3263,
+    "path": "release/windows/msix/Assets/contrast-white/Wide310x150Logo.scale-125.png"
+  },
+  {
+    "oid": "8153e8a72704d8d285b4f6464a4e5dded43c8a5ce6262b47113907047e7980cf",
+    "size": 8441,
+    "path": "release/windows/msix/Assets/contrast-white/Square310x310Logo.scale-200.png"
+  },
+  {
+    "oid": "e81403a6ecd35c81ab5a1957e8d8b89f2a71230a7d55d2535753601e448c3490",
+    "size": 1911,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.scale-200.png"
+  },
+  {
+    "oid": "6809027f49e598a5f77182078130a9341a7251681d19d3beb21d21e66dafe1c9",
+    "size": 583,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-lightunplated_targetsize-24.png"
+  },
+  {
+    "oid": "39cf2e37d613c61b829721ac478d7c19773798721f326e04fc357f88a74139e7",
+    "size": 743,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-lightunplated_targetsize-32.png"
+  },
+  {
+    "oid": "429e6ba99ad9403114e7da95ec82ce98f9fb1b1cda350c761ecdfe8a171e9b95",
+    "size": 404,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.targetsize-16.png"
+  },
+  {
+    "oid": "5bed1478c87a2c4cc260c768b1708734eba09aeb65605a7860840a116027a0cc",
+    "size": 5535,
+    "path": "release/windows/msix/Assets/contrast-white/Wide310x150Logo.scale-200.png"
+  },
+  {
+    "oid": "429e6ba99ad9403114e7da95ec82ce98f9fb1b1cda350c761ecdfe8a171e9b95",
+    "size": 404,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-unplated_targetsize-16.png"
+  },
+  {
+    "oid": "8b23ed1194148dd5f7e74341797dc60fc095a09e823e03ecde957a559e8b46a8",
+    "size": 2581,
+    "path": "release/windows/msix/Assets/contrast-white/Wide310x150Logo.scale-100.png"
+  },
+  {
+    "oid": "c26953fc887ee52576dc95b83490a7e0a9c4e56332b5ea81bb3f99ff7d516d35",
+    "size": 1482,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.scale-150.png"
+  },
+  {
+    "oid": "c4de05fe154de5e08821e8421a84474b50d500e5cdefc0ef19c26b0c4e014813",
+    "size": 3742,
+    "path": "release/windows/msix/Assets/contrast-white/Square150x150Logo.scale-200.png"
+  },
+  {
+    "oid": "ec6c71dd537ee3af1a1f7e9e637d66d2923a2856a7e8cbd30e3bb83145f53e89",
+    "size": 5923,
+    "path": "release/windows/msix/Assets/contrast-white/Square310x310Logo.scale-150.png"
+  },
+  {
+    "oid": "89b52240f7deb885c4a246ed1090bbb676be498f8f6530d59b78908ecd80b10a",
+    "size": 1105,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-unplated_targetsize-48.png"
+  },
+  {
+    "oid": "39cf2e37d613c61b829721ac478d7c19773798721f326e04fc357f88a74139e7",
+    "size": 743,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.targetsize-32.png"
+  },
+  {
+    "oid": "7c2eeb0dcf8c71ea7a2aa0b1259850fbf0999573e13eaf8e17b43ebbaf6cfe87",
+    "size": 8083,
+    "path": "release/windows/msix/Assets/contrast-white/Square150x150Logo.scale-400.png"
+  },
+  {
+    "oid": "e041136ad744c81102975601b0eb5c1bf41dc5004b712391d1a0d23bf70510e4",
+    "size": 1531,
+    "path": "release/windows/msix/Assets/contrast-white/Square71x71Logo.scale-125.png"
+  },
+  {
+    "oid": "11babcb4c5c7f417555f309026ff286fa1cd11797b516a5d03b7214d95165f15",
+    "size": 20646,
+    "path": "release/windows/msix/Assets/contrast-white/Square310x310Logo.scale-400.png"
+  },
+  {
+    "oid": "6f9a183d00ce3fea0be831e7405ead6f89576e3337385de845f15a168c75910d",
+    "size": 5734,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.targetsize-256.png"
+  },
+  {
+    "oid": "6f9a183d00ce3fea0be831e7405ead6f89576e3337385de845f15a168c75910d",
+    "size": 5734,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-unplated_targetsize-256.png"
+  },
+  {
+    "oid": "6809027f49e598a5f77182078130a9341a7251681d19d3beb21d21e66dafe1c9",
+    "size": 583,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.targetsize-24_altform-unplated.png"
+  },
+  {
+    "oid": "07184e66065d0a748eee3ca81ce4a6197b799cf969ef41ce400a6b4819938288",
+    "size": 2386,
+    "path": "release/windows/msix/Assets/contrast-white/Square71x71Logo.scale-200.png"
+  },
+  {
+    "oid": "000bdc352ee94a3bb451a71a75018c044b04d1e4d60adc513f9831c74c1142dc",
+    "size": 1166,
+    "path": "release/windows/msix/Assets/contrast-white/StoreLogo.scale-100.png"
+  },
+  {
+    "oid": "ebab93866646bf53869345f3e054e12808bbec99cf46ea34eb78bb0aa8e8109d",
+    "size": 1833,
+    "path": "release/windows/msix/Assets/contrast-white/Square150x150Logo.scale-100.png"
+  },
+  {
+    "oid": "6136a427ac4dec6feb027242b83e7c79e5cffa16196a0d8259a6b6ca7d3322d8",
+    "size": 2171,
+    "path": "release/windows/msix/Assets/contrast-white/StoreLogo.scale-200.png"
+  },
+  {
+    "oid": "0482e5cd1b8107179d24c9dabbff81cd370c5044d8ecbd4756d101acf23608cb",
+    "size": 1846,
+    "path": "release/windows/msix/Assets/contrast-white/Square71x71Logo.scale-150.png"
+  },
+  {
+    "oid": "a463b76b139a233909b898e694aa95c90ae70884d45b442dc805518ba6b18c48",
+    "size": 1239,
+    "path": "release/windows/msix/Assets/contrast-white/Square71x71Logo.scale-100.png"
+  },
+  {
+    "oid": "7f30e943cd94d5ff8f51c326367174c76607a5971dd63be1dc31a01f52e8d860",
+    "size": 2276,
+    "path": "release/windows/msix/Assets/contrast-white/Square150x150Logo.scale-125.png"
+  },
+  {
+    "oid": "d7394dc092eb5b30fbe3a12f67272119f0d2fc22f7d853704ce34e96b082e22e",
+    "size": 1419,
+    "path": "release/windows/msix/Assets/contrast-white/StoreLogo.scale-125.png"
+  },
+  {
+    "oid": "63983a4b4d462a16561fbe8f7a120aeba9f2704b646446a319ffab976208e167",
+    "size": 12371,
+    "path": "release/windows/msix/Assets/contrast-white/Wide310x150Logo.scale-400.png"
+  },
+  {
+    "oid": "6809027f49e598a5f77182078130a9341a7251681d19d3beb21d21e66dafe1c9",
+    "size": 583,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.targetsize-24.png"
+  },
+  {
+    "oid": "a7733e0aacaa80d78ab1678680dbca55fca2353c8a60f37933d16139a873c1fe",
+    "size": 3853,
+    "path": "release/windows/msix/Assets/contrast-white/Square310x310Logo.scale-100.png"
+  },
+  {
+    "oid": "fb48bfae6ca717280eb19c2e247752b0e050c60df5d34a1279c1203b03831683",
+    "size": 1033,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.scale-100.png"
+  },
+  {
+    "oid": "89b52240f7deb885c4a246ed1090bbb676be498f8f6530d59b78908ecd80b10a",
+    "size": 1105,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-lightunplated_targetsize-48.png"
+  },
+  {
+    "oid": "39cf2e37d613c61b829721ac478d7c19773798721f326e04fc357f88a74139e7",
+    "size": 743,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.altform-unplated_targetsize-32.png"
+  },
+  {
+    "oid": "a20d71310569e4266a2a2b7fb4e7cbf939f05d4ae75ef1b66f003826879cbb28",
+    "size": 1250,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.scale-125.png"
+  },
+  {
+    "oid": "a238a96b4f3e8d0e5d32af43ef959ecc700c8709b5e622ae91a40ee158469c47",
+    "size": 3712,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.scale-400.png"
+  },
+  {
+    "oid": "ceb54e9e2b3588809973916f686b6e81031996d83b3edb80728649272a3d0b6f",
+    "size": 1649,
+    "path": "release/windows/msix/Assets/contrast-white/StoreLogo.scale-150.png"
+  },
+  {
+    "oid": "ca3eba8ed758b2d9e0fcfced99ce9acc8e873af8fa1a4388c86b94ff41f8521a",
+    "size": 4913,
+    "path": "release/windows/msix/Assets/contrast-white/Square71x71Logo.scale-400.png"
+  },
+  {
+    "oid": "89b52240f7deb885c4a246ed1090bbb676be498f8f6530d59b78908ecd80b10a",
+    "size": 1105,
+    "path": "release/windows/msix/Assets/contrast-white/Square44x44Logo.targetsize-48.png"
+  },
+  {
+    "oid": "7ad6f919a583038e595b484aa3dc6591fcfc89bf62627e12038bdb437542e404",
+    "size": 4778,
+    "path": "release/windows/msix/Assets/contrast-white/Square310x310Logo.scale-125.png"
+  },
+  {
+    "oid": "536c944c8ba7183ff58a4343f4f7872260f7d2dc167d6e1bda85f17a7e205bd0",
+    "size": 4236,
+    "path": "release/windows/msix/Assets/contrast-black/StoreLogo.scale-400.png"
+  },
+  {
+    "oid": "e1754efe4d16a5bc6f89ae9bb5ad3d273450c7c86093eaa806a1c86df6e3c784",
+    "size": 14185,
+    "path": "release/windows/msix/Assets/contrast-black/Wide310x150Logo.scale-150.png"
+  },
+  {
+    "oid": "ba2d024a1a49c98e91865f62967a2bff6858734711a56f0081f3ef95bd6c482e",
+    "size": 404,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-lightunplated_targetsize-16.png"
+  },
+  {
+    "oid": "38e8dfd4bbf409d46c8b4a6a2c54e3a66939c3d793bb21a0f6e927d1362d6222",
+    "size": 5734,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-lightunplated_targetsize-256.png"
+  },
+  {
+    "oid": "793510c48b07cd76198cf0cf8c185236561bcc87d21698552dde4ad1ed387d8e",
+    "size": 6501,
+    "path": "release/windows/msix/Assets/contrast-black/Square150x150Logo.scale-150.png"
+  },
+  {
+    "oid": "ba789f9c0b058b44f60f18d68e34eba11c9a1007d70be1de644751b2cebd811b",
+    "size": 11382,
+    "path": "release/windows/msix/Assets/contrast-black/Wide310x150Logo.scale-125.png"
+  },
+  {
+    "oid": "62da82560a338e93a9b4787f59bf74e01c8f0423b76e2d8a9d882f50cd91a517",
+    "size": 9228,
+    "path": "release/windows/msix/Assets/contrast-black/Square310x310Logo.scale-200.png"
+  },
+  {
+    "oid": "dbfdf7addf78aeeb0b0b41c567bf59ddf5f46e7a3b266977eaf1deef43fd423c",
+    "size": 1911,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.scale-200.png"
+  },
+  {
+    "oid": "c5141eaa4db50c9338f54c0ca62ce1a16ac9338306ce2f296c2b34ade7fbd631",
+    "size": 582,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-lightunplated_targetsize-24.png"
+  },
+  {
+    "oid": "ba33a1d600536da4976ae8f73ee2d69ba096601e41813529045c2a3179b4bc3b",
+    "size": 744,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-lightunplated_targetsize-32.png"
+  },
+  {
+    "oid": "ba2d024a1a49c98e91865f62967a2bff6858734711a56f0081f3ef95bd6c482e",
+    "size": 404,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.targetsize-16.png"
+  },
+  {
+    "oid": "ac40f13591cc2e4b58162531fdd0ce3a29cead08ea998a4d3fcf22634b27b08d",
+    "size": 20111,
+    "path": "release/windows/msix/Assets/contrast-black/Wide310x150Logo.scale-200.png"
+  },
+  {
+    "oid": "ba2d024a1a49c98e91865f62967a2bff6858734711a56f0081f3ef95bd6c482e",
+    "size": 404,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-unplated_targetsize-16.png"
+  },
+  {
+    "oid": "d82805aa400ea136bf47403120baac495b7495c6e68184d47f51affbc6ba2e69",
+    "size": 8745,
+    "path": "release/windows/msix/Assets/contrast-black/Wide310x150Logo.scale-100.png"
+  },
+  {
+    "oid": "18d3624c4352621c1391b4d155fa1873337a8491fd8203e5284add1fe9399da4",
+    "size": 1481,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.scale-150.png"
+  },
+  {
+    "oid": "51a243859cd990d7ccf9b055796f937e9c6b767514209cb841d7683b80b87009",
+    "size": 9172,
+    "path": "release/windows/msix/Assets/contrast-black/Square150x150Logo.scale-200.png"
+  },
+  {
+    "oid": "8baf5c41f62412b43ea259dc929f28b07b0999627d36976732ddc7bc5acca576",
+    "size": 6586,
+    "path": "release/windows/msix/Assets/contrast-black/Square310x310Logo.scale-150.png"
+  },
+  {
+    "oid": "ac2b4e3cc408e55c9d326285310f3026c5d0736359d47d3dcc22261fe5840a54",
+    "size": 1107,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-unplated_targetsize-48.png"
+  },
+  {
+    "oid": "ba33a1d600536da4976ae8f73ee2d69ba096601e41813529045c2a3179b4bc3b",
+    "size": 744,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.targetsize-32.png"
+  },
+  {
+    "oid": "4d2fcc68306740b3e8335387d7f16deeaf0f42241a84f7f8e9c829484b45e7df",
+    "size": 21142,
+    "path": "release/windows/msix/Assets/contrast-black/Square150x150Logo.scale-400.png"
+  },
+  {
+    "oid": "c74ae1ebf21aa7b4a480eb002e75ac5e519a72ec0e2bc0d6c08424f1454456af",
+    "size": 1722,
+    "path": "release/windows/msix/Assets/contrast-black/Square71x71Logo.scale-125.png"
+  },
+  {
+    "oid": "b6634ce3bb406ee7b194629ea5691e83441190960370d3251b595b96f7a95cd0",
+    "size": 22953,
+    "path": "release/windows/msix/Assets/contrast-black/Square310x310Logo.scale-400.png"
+  },
+  {
+    "oid": "38e8dfd4bbf409d46c8b4a6a2c54e3a66939c3d793bb21a0f6e927d1362d6222",
+    "size": 5734,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.targetsize-256.png"
+  },
+  {
+    "oid": "38e8dfd4bbf409d46c8b4a6a2c54e3a66939c3d793bb21a0f6e927d1362d6222",
+    "size": 5734,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-unplated_targetsize-256.png"
+  },
+  {
+    "oid": "c5141eaa4db50c9338f54c0ca62ce1a16ac9338306ce2f296c2b34ade7fbd631",
+    "size": 582,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.targetsize-24_altform-unplated.png"
+  },
+  {
+    "oid": "3942093dc02f623af2c93b2049454b490772fb7d6b80fe561c6ac9f7270a316f",
+    "size": 2668,
+    "path": "release/windows/msix/Assets/contrast-black/Square71x71Logo.scale-200.png"
+  },
+  {
+    "oid": "06590ad077289f5515eab5338f00ca6492d5aab800a9ac748d6c9a26dd7c1b60",
+    "size": 1166,
+    "path": "release/windows/msix/Assets/contrast-black/StoreLogo.scale-100.png"
+  },
+  {
+    "oid": "ec0e969de12d14080e98083bee6e6a18cef3673e4798b8200d531e2db356bcc8",
+    "size": 4140,
+    "path": "release/windows/msix/Assets/contrast-black/Square150x150Logo.scale-100.png"
+  },
+  {
+    "oid": "01afb194b44f69d84e1cf86f795e47e752ed0b9a264943ff84ad3acb45e2e1f9",
+    "size": 2172,
+    "path": "release/windows/msix/Assets/contrast-black/StoreLogo.scale-200.png"
+  },
+  {
+    "oid": "fd5f8a1a925d0724b51a45afed32e632d01aaf67e2f94ffe0fbb17ee27beb82f",
+    "size": 2066,
+    "path": "release/windows/msix/Assets/contrast-black/Square71x71Logo.scale-150.png"
+  },
+  {
+    "oid": "4c19da9896269c4c7be0d0f94cebe34f6b5093132c3c5a6193674b60db4ad8da",
+    "size": 1387,
+    "path": "release/windows/msix/Assets/contrast-black/Square71x71Logo.scale-100.png"
+  },
+  {
+    "oid": "49656176c7cea2e70a6c77ba6df505c34e74c8253dc70b732b10768bcf53d751",
+    "size": 5288,
+    "path": "release/windows/msix/Assets/contrast-black/Square150x150Logo.scale-125.png"
+  },
+  {
+    "oid": "88db31a6401c96c754caf11e9afee61a761186eb4a05dc95fa02e3050d1f97e5",
+    "size": 1421,
+    "path": "release/windows/msix/Assets/contrast-black/StoreLogo.scale-125.png"
+  },
+  {
+    "oid": "562e9ff7283c5cc16e9ff3a0bbedd1026e9b45d3ba71b6273f6f6bde9e057ff8",
+    "size": 47594,
+    "path": "release/windows/msix/Assets/contrast-black/Wide310x150Logo.scale-400.png"
+  },
+  {
+    "oid": "c5141eaa4db50c9338f54c0ca62ce1a16ac9338306ce2f296c2b34ade7fbd631",
+    "size": 582,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.targetsize-24.png"
+  },
+  {
+    "oid": "ec1444fcabffb9e20244912f6a5919b5169a88ffba6156cc13c2b8207aaf9f32",
+    "size": 4218,
+    "path": "release/windows/msix/Assets/contrast-black/Square310x310Logo.scale-100.png"
+  },
+  {
+    "oid": "6db998a3bfe4527da840b7ef77073c0812fb15e1b596a652ab9ea9b2cd356932",
+    "size": 1033,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.scale-100.png"
+  },
+  {
+    "oid": "ac2b4e3cc408e55c9d326285310f3026c5d0736359d47d3dcc22261fe5840a54",
+    "size": 1107,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-lightunplated_targetsize-48.png"
+  },
+  {
+    "oid": "ba33a1d600536da4976ae8f73ee2d69ba096601e41813529045c2a3179b4bc3b",
+    "size": 744,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.altform-unplated_targetsize-32.png"
+  },
+  {
+    "oid": "d2b9206dc0876ca3704b36c759c8c9c18c07865dc640b733adaf759264656f61",
+    "size": 1250,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.scale-125.png"
+  },
+  {
+    "oid": "6ab7c06df6464334511979107312239e6e19027d96e2ec5fd786b0e5fae0f63d",
+    "size": 3712,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.scale-400.png"
+  },
+  {
+    "oid": "118ac5dc5915e67be3e8ce75683ad724df5b6ef75293f55fac48c8d6fe9d1191",
+    "size": 1649,
+    "path": "release/windows/msix/Assets/contrast-black/StoreLogo.scale-150.png"
+  },
+  {
+    "oid": "9c79cad39321dcdb6e5a96319c908bb835b421c9d28050b4be6729289c5f3ba5",
+    "size": 5381,
+    "path": "release/windows/msix/Assets/contrast-black/Square71x71Logo.scale-400.png"
+  },
+  {
+    "oid": "ac2b4e3cc408e55c9d326285310f3026c5d0736359d47d3dcc22261fe5840a54",
+    "size": 1107,
+    "path": "release/windows/msix/Assets/contrast-black/Square44x44Logo.targetsize-48.png"
+  },
+  {
+    "oid": "731600c900ddac53fcac3119bde96d5e3fe2562e33bbe66bd947af0993c0a10c",
+    "size": 5309,
+    "path": "release/windows/msix/Assets/contrast-black/Square310x310Logo.scale-125.png"
+  },
+  {
+    "oid": "0672c0fb8fbebb4dadf208a7ec0b9997ef7e816b68f1633d12e9f7e7ac2fea00",
+    "size": 85978,
+    "path": "release/windows/installer_wix/WIX_UI_BANNER.bmp"
+  },
+  {
+    "oid": "9c2fe7303a61eeab9078d0f91abeb3f146c68a5b1b340bb30aca6d63bda0f8f6",
+    "size": 120911,
+    "path": "release/windows/installer_wix/WIX_UI_DIALOG.png"
+  },
+  {
+    "oid": "2ec397d77d2feec13c738a4b8fdf23f9e7e663c61554986618ec9c44ca6c1cbd",
+    "size": 1328328,
+    "path": "assets/nodes/compositing_nodes_essentials.blend"
+  },
+  {
+    "oid": "a2e6b4013abfc3b9355927e33b2ae5af2182dc079e820041124652a75ce7b100",
+    "size": 307332,
+    "path": "assets/nodes/geometry_nodes_dynamics_assets.blend"
+  },
+  {
+    "oid": "4592ec2a51b1adbd87467812979ddebb09f6606a49aa75549fdd2b40b7ffac86",
+    "size": 696907,
+    "path": "assets/nodes/geometry_nodes_essentials.blend"
+  },
+  {
+    "oid": "b69d8bd8975b9db7f89693f8f19dd7fcb241f5a3786d2edfb0a243e91c1109bb",
+    "size": 2488396,
+    "path": "assets/nodes/procedural_hair_node_assets.blend"
+  },
+  {
+    "oid": "91cb8cada033daab6c6fbb8aef4767782cf75be867a0c2f38ced742160f38a39",
+    "size": 84028,
+    "path": "assets/nodes/principal_components.blend"
+  },
+  {
+    "oid": "ffdaf64a4777233f6e47799bad17825a6c1e07c500eb1d9d0c23997f745327ee",
+    "size": 84063,
+    "path": "assets/nodes/shading_nodes_essentials.blend"
+  },
+  {
+    "oid": "6c57caeaaa1f16e175783a2fbcbabf8772e108414edca92cad52bcc8019110f8",
+    "size": 972168,
+    "path": "assets/brushes/essentials_brushes-mesh_texture.blend"
+  },
+  {
+    "oid": "235631a858c91b5cdaf70240ce0ed15bff11ef4474767e983d169a1bbf4723f6",
+    "size": 357873,
+    "path": "assets/brushes/essentials_brushes-gp_sculpt.blend"
+  },
+  {
+    "oid": "67b141b9f15b0709f954fcd5e1d846deb95f5da8615ae70f0adcfacb3025d87f",
+    "size": 404988,
+    "path": "assets/brushes/essentials_brushes-mesh_weight.blend"
+  },
+  {
+    "oid": "de873a20947e1fb7f19675b0f0c79dcdb9d58a75e5193aa2606f8ce0cc0b15f1",
+    "size": 827070,
+    "path": "assets/brushes/essentials_brushes-curve_sculpt.blend"
+  },
+  {
+    "oid": "ee1e9eee2cb898c3e95dbe2c059a51d4a5ec863a0d9bbd8ea1beb7d6a20bed06",
+    "size": 245965,
+    "path": "assets/brushes/essentials_brushes-gp_vertex.blend"
+  },
+  {
+    "oid": "7b4b5d973f1bc4a06f7553afc96c7cb0bd9a0c17921cd65903b40395eccd3300",
+    "size": 600678,
+    "path": "assets/brushes/essentials_brushes-mesh_vertex.blend"
+  },
+  {
+    "oid": "0596dce9286b824c31af67197b96e83a0c4a42ce2dbb36f40dfc8ecab3fe9f06",
+    "size": 497193,
+    "path": "assets/brushes/essentials_brushes-gp_draw.blend"
+  },
+  {
+    "oid": "f8b15126658f5a4ac455b0826a7eeae026576ed7c2ac45562d8880383fbf03bf",
+    "size": 2715184,
+    "path": "assets/brushes/essentials_brushes-mesh_sculpt.blend"
+  },
+  {
+    "oid": "ec19a0cbca6a8413c45a25994a3db0ce1c7c8bd002d1968069dc1b558ce8500e",
+    "size": 196914,
+    "path": "assets/brushes/essentials_brushes-gp_weight.blend"
+  },
+  {
+    "oid": "f877d42562e190571949624302b403d673deb8580f63ec3e4f816f4a3f690190",
+    "size": 111491,
+    "path": "scripts/startup/bl_app_templates_system/Storyboarding/startup.blend"
+  },
+  {
+    "oid": "48c4cc4f5785c6aafcab751f7558251c51c45a2cac7687dfbbbf39d339e3b3b2",
+    "size": 106329,
+    "path": "scripts/startup/bl_app_templates_system/2D_Animation/startup.blend"
+  },
+  {
+    "oid": "14e86cc9ad323a333edf12bc3f55ed455bc9881188d61e3d90514bb01da86991",
+    "size": 92143,
+    "path": "scripts/startup/bl_app_templates_system/Video_Editing/startup.blend"
+  },
+  {
+    "oid": "740f8e2a86f1afafa274171f7727373cc66fb6de6cdda4d1458789a62c797005",
+    "size": 93140,
+    "path": "scripts/startup/bl_app_templates_system/VFX/startup.blend"
+  },
+  {
+    "oid": "143f538b5b9006b112483cf19f168d5e89dc759b5b531f97d7fd521576ec658a",
+    "size": 93977,
+    "path": "scripts/startup/bl_app_templates_system/Sculpting/startup.blend"
+  }
+]

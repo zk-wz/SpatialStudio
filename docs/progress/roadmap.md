@@ -104,8 +104,7 @@ Firefox157.0-2按用户接受配置仅在专属入口关闭内容、RDD、Utilit
 撤销广泛访问不等于取消 APK 自身的文件权限；任务归 P6-005。
 
 首批应用：foot、Mousepad、Thunar、GIMP、LibreOffice Writer/Calc/Impress、mpv、imv、
-Chromium、Evince、Geany、File Roller。其它常用应用逐款排队，Blender 先证明 ARM 构建和
-实际 GPU/backend。应用可用性由管理员确认具体版本；自动设备矩阵、性能和正式Release发布Gate分别维护。首批功能可先交付，完整阶段及发布Gate不能因此自动标完成。
+Chromium、Evince、Geany、File Roller。其它常用应用逐款排队；Blender因已证平台级GPU恢复风险从应用中心下架，不进入官方可下载入口或本地应用列表，只保留有明确风险提示的命令行安装、卸载和启动方法，等待Turnip/KGSL/固件或PICO平台修复后重新审核。应用可用性由管理员确认具体版本；自动设备矩阵、性能和正式Release发布Gate分别维护。首批功能可先交付，完整阶段及发布Gate不能因此自动标完成。
 
 ## 3. 已完成底座与真实限制
 
@@ -143,6 +142,7 @@ Linux Vulkan 使用 Turnip KGSL，OpenGL 使用 Zink→Turnip；Host 使用 vend
 Surface。实际 L1 GPU copy 不能写零拷贝，软件 renderer 不能静默通过 GPU Gate。Mesa 补丁
 只经 upstream 补丁通道，变更资产 revision 并回归。默认 Linux buffer 为 1920×1080，
 窗口尊重应用自然尺寸、固定窗和自由 resize；所有内容消费者落实中央透明 frame/小圆角。真实root首个空提交可显示无文字旋转占位，真实首帧按Surface端点及显示代次确认后同窗切换；占位不伪造Guest映射，不改变自然尺寸与明确parent语义。
+Guest GPU工作可能触发普通应用UID无法隔离的平台级GPU恢复。修订18的用户态退休监控虽能结束责任launch，实际Blender入口仍发生GMU抢占故障和平台全局恢复，因此该补丁、制品、环境过滤和产品设计全部撤销。SpatialStudio不再监控Guest GPU进度、判断应用卡死或据此关闭应用；真正的隔离等待Turnip/KGSL/固件或PICO平台提供可验证的抢占安全点、按上下文复位或独立GPU故障域。
 不使用统一拉伸掩盖内容问题，popup/明确 parent 留在对应父容器。合法父关系在映射后到达、更换或清除时，共享状态机须同步实际呈现及端点生命周期，不能只更新模型记录；迁移保留Linux对象和内容，旧Host端点退役不得触发应用关闭。
 
 Linux VAAPI/V4L2/Vulkan视频解码不能直接获得Android MediaCodec。平台通过共享本地codec协议接入宿主真实硬解，首轮验证8bit AVC/HEVC，Guest应用继续沿用GPU呈现；YUV帧复制明确可观测，不标零拷贝。AV1与Main10/HDR不纳入当前支持范围，远程串流保持未验证，不通过能力伪报、隐藏警告或修改宿主保护跑通。

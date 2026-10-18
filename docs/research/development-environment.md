@@ -105,6 +105,8 @@ Gradle 的资产生产任务固定调用仓库内 Bash 脚本；SDK、NDK、JDK�
 工具链统一放在项目内 `tools/` 与 `downloads/`。项目内 Arch 只作构建域，
 无需注册或维护额外的 WSL 发行版。
 
+独立源码应用可显式选择`arch-native`构建：`scripts/run-arch-native-linux.sh`通过开发机临时用户与挂载命名空间，把同一项目Arch构建域和仓库映射到固定`/work`，保持真实UID，清除全部能力后运行构建脚本；挂载随进程树退出回收。入口要求`unshare`支持`--map-current-user`和`--keep-caps`，不满足时明确失败，其语义见[util-linux手册](https://man7.org/linux/man-pages/man1/unshare.1.html)。真实UID、空能力、路径、参数、失败码与退出清理已由主机集成检查覆盖；目标Android应用仍使用原有单PRoot会话。
+
 本地 AArch64 GUI 入口额外要求宿主提供无特权 user namespace 与 `bwrap`。当前已验证
 Bubblewrap 0.11.1；它只为项目内 Arch Weston 建立临时 mount namespace，不修改 guest
 镜像。Weston 版本和包/二进制 SHA 固定在 `versions/manifest.json`，通过

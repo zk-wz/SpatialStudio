@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "blender",
+  "packageName": "blender",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "blender",
+      "desktopId": "blender.desktop",
+      "packageName": "blender",
+      "launchProfileId": "blender-wayland-opengl-v1",
+      "name": "Blender",
+      "categories": [
+        "Graphics",
+        "3DGraphics"
+      ],
+      "homepage": "https://www.blender.org/",
+      "license": "GPL-3.0-or-later",
+      "iconResource": "store_blender"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "blender",
+      "desktopId": "blender.desktop",
+      "packageName": "blender",
+      "name": "Blender",
+      "comment": "3D建模、动画与渲染",
+      "icon": "blender",
+      "categories": [
+        "Graphics",
+        "3DGraphics"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/lib/blender/blender",
+        "--gpu-backend",
+        "opengl"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "blender",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "blender"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "blender",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "blender"
+    ]
+  },
+  "adaptation": "官方源码ARM64构建，独立便携依赖；原生Wayland与OpenGL视口，CPU Cycles；交叉编译补丁仅处理构建工具执行域",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "blender.desktop",
+      "summary": "3D建模、动画与渲染工具",
+      "description": "Blender 是开源的三维创作工具，集建模、雕刻、材质、动画、渲染和合成于一体。可以创建角色与场景、制作动画和视觉效果，并通过节点编辑器组织材质与程序化几何，适合三维设计和内容创作。",
+      "descriptionSources": [
+        "https://www.blender.org/features/"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "5.2.2-1": "5.2.2"
+      }
+    }
+  ]
+}

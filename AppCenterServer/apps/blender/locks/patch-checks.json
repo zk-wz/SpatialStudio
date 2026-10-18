@@ -1,0 +1,18 @@
+{
+  "build_files/cmake/platform/platform_unix.cmake": {
+    "before": "648aba184e115fba70b57538a636da1906eb140545f03698d493081641244a3a",
+    "after": "a52ec10a2b8e7ed496d7354faab7e232d396b95b705a8c59271991f43982dc83"
+  },
+  "build_files/cmake/macros.cmake": {
+    "before": "6db47bf905e3ac30a083be02249304cda6cbe986cbc3dd291fb6812b47fd1a60",
+    "after": "27b05e5790873a34d10e67958aa9ca2f656ba207003b7d9aca2c0627dbd9b930"
+  },
+  "source/blender/makesdna/intern/CMakeLists.txt": {
+    "before": "be9727ebc10455e22d6090e0acfa14cdc0e74e3cd353652c389636ae08f3de0e",
+    "after": "7777ddd9a38bf483520c55428ba439bd891e6c4fe56006098e63251e72b9c1d9"
+  },
+  "source/blender/makesrna/intern/CMakeLists.txt": {
+    "before": "90cc69786883fd5b9b24c512f2491e481716fed6f9bcbaee7d161ac0b1d7c7e9",
+    "after": "3f45cfb7b28ef038cbaef317088878049ca6939223e9ab5e300ae23db900bd61"
+  }
+}

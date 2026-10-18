@@ -1,0 +1,79 @@
+--- a/build_files/cmake/platform/platform_unix.cmake
++++ b/build_files/cmake/platform/platform_unix.cmake
+@@ -789,7 +789,9 @@
+   set_and_warn_library_found("xkbcommon" xkbcommon_FOUND WITH_GHOST_WAYLAND)
+ 
+   if(WITH_GHOST_WAYLAND)
+-    if(DEFINED LIBDIR)
++    if(CMAKE_CROSSCOMPILING)
++      find_program(WAYLAND_SCANNER NAMES wayland-scanner REQUIRED NO_CMAKE_FIND_ROOT_PATH)
++    elseif(DEFINED LIBDIR)
+       set(WAYLAND_SCANNER "${LIBDIR}/wayland/bin/wayland-scanner")
+       if(NOT (EXISTS "${WAYLAND_SCANNER}"))
+         message(FATAL_ERROR "${WAYLAND_SCANNER} is missing!")
+--- a/build_files/cmake/macros.cmake
++++ b/build_files/cmake/macros.cmake
+@@ -1115,7 +1115,7 @@
+ 
+   add_custom_command(
+     OUTPUT ${file_to}
+-    COMMAND "$<TARGET_FILE:datatoc>" ${file_from} ${file_to} ${symbol_name_override}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:datatoc>" ${file_from} ${file_to} ${symbol_name_override}
+     DEPENDS ${file_from} datatoc)
+ 
+   set_source_files_properties(${file_to} PROPERTIES GENERATED TRUE)
+@@ -1139,7 +1139,7 @@
+ 
+   add_custom_command(
+     OUTPUT  ${_file_to}
+-    COMMAND "$<TARGET_FILE:datatoc>" ${_file_from} ${_file_to}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:datatoc>" ${_file_from} ${_file_to}
+     DEPENDS ${_file_from} datatoc)
+ 
+   set_source_files_properties(${_file_to} PROPERTIES GENERATED TRUE)
+@@ -1176,12 +1176,12 @@
+   add_custom_command(
+     OUTPUT  ${_file_tmp} ${_file_meta} ${_file_info} ${_file_dep}
+     DEPFILE ${_file_dep}
+-    COMMAND "$<TARGET_FILE:shader_tool>" ${_file_from} ${_file_tmp} ${_file_meta} ${_file_info} ${_file_dep} ${_inc_list}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:shader_tool>" ${_file_from} ${_file_tmp} ${_file_meta} ${_file_info} ${_file_dep} ${_inc_list}
+     DEPENDS ${_file_from} shader_tool)
+ 
+   add_custom_command(
+     OUTPUT  ${_file_to}
+-    COMMAND "$<TARGET_FILE:datatoc>" ${_file_tmp} ${_file_to}
++    COMMAND ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:datatoc>" ${_file_tmp} ${_file_to}
+     DEPENDS ${_file_tmp} datatoc)
+ 
+   set_source_files_properties(${_file_tmp} PROPERTIES GENERATED TRUE)
+@@ -1214,7 +1214,7 @@
+     make_directory ${_file_to_path}
+ 
+     COMMAND ${CMAKE_COMMAND} -E
+-    env ${PLATFORM_ENV_BUILD} "$<TARGET_FILE:msgfmt>" ${_file_from} ${_file_to}
++    env ${PLATFORM_ENV_BUILD} ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:msgfmt>" ${_file_from} ${_file_to}
+ 
+     DEPENDS msgfmt ${_file_from})
+ 
+--- a/source/blender/makesdna/intern/CMakeLists.txt
++++ b/source/blender/makesdna/intern/CMakeLists.txt
+@@ -106,7 +106,7 @@
+     ${CMAKE_CURRENT_BINARY_DIR}/dna_verify.cc
+   COMMAND
+     ${CMAKE_COMMAND} -E env ${PLATFORM_ENV_BUILD}
+-    "$<TARGET_FILE:makesdna>"
++    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:makesdna>"
+     ${CMAKE_CURRENT_BINARY_DIR}/dna.cc
+     ${CMAKE_CURRENT_BINARY_DIR}/dna_type_offsets.h
+     ${CMAKE_CURRENT_BINARY_DIR}/dna_verify.cc
+--- a/source/blender/makesrna/intern/CMakeLists.txt
++++ b/source/blender/makesrna/intern/CMakeLists.txt
+@@ -423,7 +423,7 @@
+   OUTPUT ${GENSRC}
+   COMMAND
+     ${CMAKE_COMMAND} -E env ${PLATFORM_ENV_BUILD}
+-    "$<TARGET_FILE:makesrna>" ${CMAKE_SOURCE_DIR}/source/blender/makesdna/ ${CMAKE_CURRENT_BINARY_DIR}/ ${CMAKE_CURRENT_BINARY_DIR}/../
++    ${CMAKE_CROSSCOMPILING_EMULATOR} "$<TARGET_FILE:makesrna>" ${CMAKE_SOURCE_DIR}/source/blender/makesdna/ ${CMAKE_CURRENT_BINARY_DIR}/ ${CMAKE_CURRENT_BINARY_DIR}/../
+   DEPENDS makesrna
+ )
+ 

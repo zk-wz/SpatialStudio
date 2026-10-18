@@ -357,7 +357,8 @@ def main():
                             args.version], cwd=ROOT, check=True)
         else:
             prepare_sysroot(work, snapshot, catalog)
-            subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
+            runner = 'run-arch-native-linux.sh' if standalone_source(lock) and lock['build'].get('executor') == 'arch-native' else 'run-arch-linux.sh'
+            subprocess.run([str(ROOT / 'scripts' / runner),
                             str((directory / lock['build']['script']).relative_to(ROOT)), args.version], check=True)
         package = pack(directory, lock, work, basis)
     if lock['mode'] in ('source', 'binary'):
