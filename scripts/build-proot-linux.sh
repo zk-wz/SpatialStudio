@@ -48,6 +48,15 @@ download_file "https://www.samba.org/ftp/talloc/talloc-2.4.3.tar.gz" "$talloc_tg
 if [[ ! -f "$talloc_src/buildtools/bin/waf" ]]; then
     tar -xzf "$talloc_tgz" -C "$REPO_ROOT/upstream"
 fi
+require_file "$ANDROID_NDK_HOME/source.properties"
+ndk_stamp="$build_dir/.proot-ndk"
+ndk_identity="$(printf '%s\n' "$ANDROID_NDK_HOME"; cat "$ANDROID_NDK_HOME/source.properties")"
+if [[ ! -f "$ndk_stamp" ]] || [[ "$(<"$ndk_stamp")" != "$ndk_identity" ]]; then
+    # Waf, make and the static dependency archives do not track NDK upgrades.
+    rm -f "$lib_dir/libandroid-shmem.a" "$lib_dir/shmem.o" "$lib_dir/libtalloc.a"
+    rm -rf "$talloc_src/bin" "$build_dir"/proot-*-linux
+    mkdir -p "$out_dir"
+fi
 
 shmem_a="$lib_dir/libandroid-shmem.a"
 if [[ ! -f "$shmem_a" || "$shmem_src/shmem.c" -nt "$shmem_a" ]]; then
@@ -170,3 +179,4 @@ grep -q 'Machine:.*AArch64' <<<"$loader_header" || die "loader is not AArch64"
 cp "$proot_bin" "$jni_out/libspatial_proot.so"
 cp "$loader_bin" "$jni_out/libspatial_proot_loader.so"
 log "build-proot OK: $optimization"
+printf '%s\n' "$ndk_identity" > "$ndk_stamp"

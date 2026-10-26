@@ -45,17 +45,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pico.spatial.ui.design.Button
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.SearchField
 import com.zkwz.spatialstudio.content.ManagementButton
 import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
-import com.zkwz.spatialstudio.content.ManagementChoice
-import com.zkwz.spatialstudio.content.ManagementBackButton
-import com.zkwz.spatialstudio.content.ManagementInk
 import com.zkwz.spatialstudio.content.ManagementCaption
+import com.zkwz.spatialstudio.content.ManagementInk
 import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.windows.LocalSnackbarHostState
+import com.pico.spatial.ui.design.windows.SnackbarDuration
 import com.zkwz.spatialstudio.catalog.StoreAction
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
@@ -192,7 +195,6 @@ fun StoreAppCard(
         modifier
             .clip(CardShape)
             .background(StoreCardFill)
-            .border(1.dp, ManagementOutline, CardShape)
             .clickable(onClick = onOpenDetail)
             .padding(16.dp),
     ) {
@@ -200,7 +202,7 @@ fun StoreAppCard(
             StoreAppIcon(item, controller)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (item.summary.isNotBlank()) {
                     Text(
                         item.summary,
@@ -213,9 +215,18 @@ fun StoreAppCard(
                 if (runningCount > 0) {
                     Text(stringResource(R.string.management_running_count, runningCount), fontSize = 14.sp, color = StoreCaption)
                 }
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(categoryLabel(item.storeCategory), fontSize = 13.sp, color = StoreCaption)
+                    val version = item.softwareVersion ?: item.version
+                    if (!version.isNullOrBlank()) {
+                        Text("·", fontSize = 13.sp, color = StoreCaption)
+                        Text(version, fontSize = 13.sp, color = StoreCaption)
+                    }
+                }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.installed) {
                 Text(stringResource(R.string.management_installed), fontSize = 14.sp, color = StoreCaption)
@@ -251,7 +262,11 @@ fun StoreAppGrid(
     gridState: LazyGridState = rememberLazyGridState(),
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = if (maxWidth < 560.dp) 1 else 2
+        val columns = when {
+            maxWidth < 520.dp -> 1
+            maxWidth < 780.dp -> 2
+            else -> 3
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             state = gridState,
@@ -275,7 +290,8 @@ fun StoreAppGrid(
 
 /** Timers affect presentation only; active package and launch work stays Application-owned. */
 @Composable
-fun StoreStatusOverlay(state: StoreTxState, feedback: StoreLaunchFeedback?, controller: StoreController, modifier: Modifier = Modifier) {
+fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controller: StoreController) {
+    val host = LocalSnackbarHostState.current
     LaunchedEffect(feedback?.request, feedback?.running) {
         if (feedback != null && !feedback.running) {
             delay(3500)
@@ -288,39 +304,69 @@ fun StoreStatusOverlay(state: StoreTxState, feedback: StoreLaunchFeedback?, cont
             if (controller.tx.value.requestToken == state.requestToken && controller.tx.value.phase == state.phase) controller.dismiss()
         }
     }
-    if (state.inFlight || (state.kind != StoreTxState.Kind.NONE && feedback == null)) {
-        StoreTxBar(state, controller, modifier)
-    } else if (feedback != null) {
-        Row(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(CardShape)
-            .background(Color(0xEDCBD3DC)).border(1.dp, ManagementOutline, CardShape)
-            .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(statusText(feedback.message), fontSize = 14.sp, color = ManagementInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    LaunchedEffect(
+        state.requestToken, state.phase, state.message, state.error,
+        state.checkingRecovery, state.reindexFailed,
+        feedback?.request, feedback?.running, feedback?.message,
+    ) {
+        when {
+            state.inFlight -> {
+                host.dismiss()
+                host.show(
+                    message = { Text(transactionTitle(state), fontSize = 15.sp) },
+                    description = { Text(statusText(state.error ?: state.message), fontSize = 13.sp) },
+                    leadingIcon = { CircularProgressIndicator() },
+                    trailingActions = {
+                        if (state.phase == "RecoveryRequired") {
+                            Button(onClick = { this.performAction(); controller.checkTransaction() },
+                                enabled = !state.checkingRecovery, size = ButtonDefaults.Small) {
+                                Text(if (state.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status))
+                            }
+                        }
+                        if (state.canCancel) {
+                            Button(onClick = { this.performAction(); controller.cancelOrDismiss() },
+                                size = ButtonDefaults.Small) { Text(stringResource(R.string.management_cancel)) }
+                        }
+                        if (state.reindexFailed) {
+                            Button(onClick = { this.performAction(); controller.retryReindex() },
+                                size = ButtonDefaults.Small) { Text(stringResource(R.string.management_retry_refresh)) }
+                        }
+                    },
+                    duration = SnackbarDuration.custom(10 * 60 * 1000L),
+                )
+            }
+            feedback != null -> {
+                host.dismiss()
+                host.show(
+                    message = { Text(statusText(feedback.message), fontSize = 15.sp) },
+                    leadingIcon = if (feedback.running) {
+                        { CircularProgressIndicator() }
+                    } else null,
+                    duration = if (feedback.running) SnackbarDuration.custom(10 * 60 * 1000L) else SnackbarDuration.Default,
+                )
+            }
+            state.kind != StoreTxState.Kind.NONE && state.phase in StoreTxState.TERMINAL_PHASES -> {
+                host.dismiss()
+                host.show(
+                    message = { Text(transactionTitle(state), fontSize = 15.sp) },
+                    description = { Text(statusText(state.error ?: state.message), fontSize = 13.sp) },
+                    duration = SnackbarDuration.Default,
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun StoreTxBar(state: StoreTxState, controller: StoreController, modifier: Modifier) {
+private fun transactionTitle(state: StoreTxState): String {
     val itemName = state.item?.let { item -> com.zkwz.spatialstudio.catalog.catalogDisplayText(
         item.desktopId, "name", androidx.compose.ui.platform.LocalConfiguration.current.locales[0].toLanguageTag(), item.name)
     } ?: stringResource(R.string.management_apps)
-    val title = when (state.kind) {
+    return when (state.kind) {
         StoreTxState.Kind.INSTALL -> stringResource(R.string.management_install_app, itemName)
         StoreTxState.Kind.REMOVE, StoreTxState.Kind.REMOVE_DATA -> stringResource(R.string.management_remove_app, itemName)
         StoreTxState.Kind.RESET -> stringResource(R.string.management_reset_app) + " · " + itemName
         StoreTxState.Kind.SYSUPGRADE -> stringResource(R.string.management_system_update)
         StoreTxState.Kind.NONE -> stringResource(R.string.management_task)
-    }
-    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(CardShape)
-        .background(Color(0xEDCBD3DC)).border(1.dp, ManagementOutline, CardShape)
-        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("$title · ${statusText(state.error ?: state.message)}", modifier = Modifier.weight(1f), fontSize = 14.sp,
-            color = if (state.error == null) ManagementInk else Color(0xFF813A35),
-            maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (state.phase == "RecoveryRequired") ManagementButton(onClick = controller::checkTransaction,
-            enabled = !state.checkingRecovery) { Text(if (state.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status)) }
-        if (state.canCancel) ManagementButton(onClick = controller::cancelOrDismiss) { Text(stringResource(R.string.management_cancel)) }
-        if (state.reindexFailed) ManagementButton(onClick = controller::retryReindex) { Text(stringResource(R.string.management_retry_refresh)) }
     }
 }

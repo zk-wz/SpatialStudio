@@ -22,18 +22,7 @@ readonly JOBS="${SPATIAL_BUILD_JOBS:-$(nproc)}"
 require_file "$MANIFEST"
 require_file "$JNI_SOURCE"
 require_file "$ANDROID_NDK_HOME/source.properties"
-# The project Arch domain is disposable and may initially contain only the
-# Mesa toolchain. Install missing host prerequisites as one full transaction.
-required_commands=(curl ninja pkg-config make autoconf automake libtoolize python3 tar flock git)
-if [[ "${REPO_DIR:-}" == /work ]]; then
-    missing_prerequisite=0
-    for command in "${required_commands[@]}"; do
-        command -v "$command" >/dev/null 2>&1 || missing_prerequisite=1
-    done
-    if (( missing_prerequisite )); then
-        pacman -Syu --needed --noconfirm base-devel git ninja pkgconf python curl util-linux
-    fi
-fi
+required_commands=(curl meson ninja pkg-config make autoconf automake libtoolize python3 tar flock git)
 for command in "${required_commands[@]}"; do
     require_command "$command"
 done
@@ -128,7 +117,6 @@ build_autotools() {
 }
 
 readonly -a SOURCES=(
-    "meson:meson-1.11.0.tar.gz"
     "gperf:gperf-3.3.tar.gz"
     "libplacebo:libplacebo-7.360.1.tar.gz"
     "glad:glad-73db193f.tar.gz"
@@ -149,15 +137,17 @@ readonly -a SOURCES=(
 for entry in "${SOURCES[@]}"; do
     component="${entry%%:*}"
     archive="${entry#*:}"
+    if [[ "$component" == gperf ]] && command -v gperf >/dev/null 2>&1; then
+        continue
+    fi
     fetch_source "$component" "$archive"
     extract_source "$component" "$archive"
 done
 
-readonly -a MESON=(python3 "$BUILD_ROOT/src/meson/meson.py")
-"${MESON[@]}" --version | grep -qx '1\.11\.0' || die "project Meson 1.11.0 unavailable"
+readonly -a MESON=(meson)
 
-# Content hashes only: invocation via an absolute vs relative script path is identical.
-build_id="$(sha256sum "$0" "$MANIFEST" "$ANDROID_NDK_HOME/source.properties" | awk '{print $1}' | sha256sum | awk '{print $1}')"
+# Include global Meson identity without depending on the invocation path.
+build_id="$({ sha256sum "$0" "$MANIFEST" "$ANDROID_NDK_HOME/source.properties" | awk '{print $1}'; meson --version; } | sha256sum | awk '{print $1}')"
 if [[ ! -f "$BUILD_ROOT/.spatial-build-id" ]] || \
     [[ "$(<"$BUILD_ROOT/.spatial-build-id")" != "$build_id" ]]; then
     rm -rf "$BUILD_ROOT/build" "$PREFIX_DIR" "$OUTPUT_DIR" "$HOST_TOOLS_DIR"
@@ -165,17 +155,19 @@ if [[ ! -f "$BUILD_ROOT/.spatial-build-id" ]] || \
     printf '%s\n' "$build_id" > "$BUILD_ROOT/.spatial-build-id"
 fi
 
-if [[ ! -x "$HOST_TOOLS_DIR/bin/gperf" ]]; then
-    rm -rf "$BUILD_ROOT/build/gperf-host"
-    mkdir -p "$BUILD_ROOT/build/gperf-host" "$HOST_TOOLS_DIR"
-    (
-        cd "$BUILD_ROOT/build/gperf-host"
-        "$BUILD_ROOT/src/gperf/configure" --prefix="$HOST_TOOLS_DIR"
-    )
-    make -C "$BUILD_ROOT/build/gperf-host" -j"$JOBS"
-    make -C "$BUILD_ROOT/build/gperf-host" install
+if ! command -v gperf >/dev/null 2>&1; then
+    if [[ ! -x "$HOST_TOOLS_DIR/bin/gperf" ]]; then
+        rm -rf "$BUILD_ROOT/build/gperf-host"
+        mkdir -p "$BUILD_ROOT/build/gperf-host" "$HOST_TOOLS_DIR"
+        (
+            cd "$BUILD_ROOT/build/gperf-host"
+            "$BUILD_ROOT/src/gperf/configure" --prefix="$HOST_TOOLS_DIR"
+        )
+        make -C "$BUILD_ROOT/build/gperf-host" -j"$JOBS"
+        make -C "$BUILD_ROOT/build/gperf-host" install
+    fi
+    export PATH="$HOST_TOOLS_DIR/bin:$PATH"
 fi
-export PATH="$HOST_TOOLS_DIR/bin:$PATH"
 
 mkdir -p "$BUILD_ROOT/build" "$PREFIX_DIR" "$OUTPUT_DIR"
 [[ -e "$PREFIX_DIR/usr" ]] || ln -s . "$PREFIX_DIR/usr"

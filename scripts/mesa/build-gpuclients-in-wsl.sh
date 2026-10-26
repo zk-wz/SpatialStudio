@@ -7,31 +7,27 @@
 set -euo pipefail
 
 REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+source "$REPO/scripts/lib/arch-build-common.sh"
 SRC_DIR="$REPO/native/gpu-probes"
 OUT_DIR="$REPO/tools/gpu-probes"
-BUILD_DIR="/opt/sd-build/gpu-probes"
-SYSROOT="/opt/sd-arm-sysroot"
-ARM_CONF="/tmp/archarm-pacman.conf"
+BUILD_DIR="$BUILD_ROOT/gpu-probes"
 
 NATIVE=0
 [[ "$(uname -m)" == "aarch64" ]] && NATIVE=1
 
-# The Mesa build may be running in the same distro (gradle chains both):
-# wait out its pacman lock instead of failing the probe build.
-for _ in $(seq 1 120); do
-  [[ -f /var/lib/pacman/db.lck ]] || break
-  sleep 5
+# Only the isolated fallback provisions a separate host toolchain.
+if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
+  pacman -Syu --noconfirm
+fi
+for tool in wayland-scanner gcc; do
+  command -v "$tool" >/dev/null || { echo "FATAL: missing host tool: $tool" >&2; exit 2; }
 done
 
-pacman -Syu --noconfirm || {
-  pacman-key --init
-  pacman-key --populate archlinux
-  pacman -Syu --noconfirm
-}
-
 if [[ $NATIVE == 0 ]]; then
-  # Host tools: cross gcc + wayland-scanner + protocol XMLs.
-  pacman -S --needed --noconfirm aarch64-linux-gnu-gcc wayland wayland-protocols
+  if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
+    pacman -S --needed --noconfirm aarch64-linux-gnu-gcc wayland wayland-protocols
+  fi
+  command -v aarch64-linux-gnu-gcc >/dev/null || { echo "FATAL: missing global aarch64-linux-gnu-gcc" >&2; exit 2; }
 
   # Sysroot must exist (Mesa build ran first). Fail fast if not.
   [[ -d "$SYSROOT/usr/include" ]] || {
@@ -43,8 +39,8 @@ if [[ $NATIVE == 0 ]]; then
     cat > "$ARM_CONF" <<EOF
 [options]
 Architecture = aarch64
-DBPath = /opt/sd-arm-db/
-CacheDir = /var/cache/pacman/pkg
+DBPath = $ARM_DB/
+CacheDir = $ARM_CACHE
 SigLevel = Required DatabaseOptional
 CheckSpace
 
@@ -75,7 +71,7 @@ EOF
   fi
   # Probe link-time deps: vulkan loader, glvnd EGL/GLESv2 dispatchers, GLES
   # headers (mesa package), wayland-client libs.
-  pacman --config "$ARM_CONF" -r "$SYSROOT" -S --needed --noconfirm \
+  arch_pacman --config "$ARM_CONF" --root "$SYSROOT" -S --needed --noconfirm --noscriptlet \
     vulkan-icd-loader libglvnd mesa wayland wayland-protocols libffi
   CC="aarch64-linux-gnu-gcc"
   EXTRA=(-I"$SYSROOT/usr/include")
@@ -85,14 +81,17 @@ EOF
   WAYLAND_LIB="$SYSROOT/usr/lib/libwayland-client.so"
   WAYLAND_EGL_LIB="$SYSROOT/usr/lib/libwayland-egl.so"
 else
-  pacman -S --needed --noconfirm \
-    base-devel wayland wayland-protocols vulkan-icd-loader libglvnd mesa libffi
+  if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
+    pacman -S --needed --noconfirm \
+      base-devel wayland wayland-protocols vulkan-icd-loader libglvnd mesa libffi
+  fi
   CC="gcc"
   EXTRA=()
   VK_LIB="-lvulkan"
   EGL_LIB="-lEGL"
   GLES_LIB="-lGLESv2"
   WAYLAND_EGL_LIB="-lwayland-egl"
+  WAYLAND_LIB="-lwayland-client"
 fi
 
 mkdir -p "$BUILD_DIR" "$OUT_DIR"

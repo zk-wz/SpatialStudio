@@ -5,7 +5,7 @@
 客户端任务只定义在 `docs/progress/phases/phase-*.md`，服务器任务只定义在
 `AppCenterServer/docs/TODO.md`。应用供给逐款定义在 Phase 6.3。
 `roadmap.md` 描述范围和依赖，`progress.md` 只写当前阶段、结果和下一步。
-维护流程见 [项目 skill](../../.agents/skills/spatial-todo-maintenance/SKILL.md)。
+维护流程见本节与[根协作约定](../../AGENTS.md#73-阶段-todo-维护)。
 
 ## 文档与条目
 
@@ -79,7 +79,7 @@ P0 为阻断/最小链路，P1 为近期常用，P2 为扩展。
 
 禁止写过程流水、重复背景、名词清单和“继续深入推进闭环”等空话。验收写完成条件，进展写当前结果，问题表写单项状态，三处不复制同一段说明；超长内容移入证据，保留关键失败和限制。
 
-修复建议按[分层流程](../../.agents/skills/spatial-app-deployment/references/application-troubleshooting.md#从底层逐级评估)写在证据文档，优先评估PRoot和共享底层。达到停止线后停止无关排查，已有证据迁移不补造未执行的分层实验。
+修复建议按[分层流程](../../AGENTS.md#32-开始编码前的调研)写在证据文档，优先评估PRoot和共享底层。达到停止线后停止无关排查，已有证据迁移不补造未执行的分层实验。
 
 已解决问题原位保留编号、解决摘要、日期和证据，作为审核归档，不另建清单或每日记录。再次发生时复用编号重新开放，证据标明适用版本；失效假设仍直接替换。问题已解决不自动完成应用任务或赋予verified，也不补记其它Gate通过。
 
@@ -90,10 +90,10 @@ P0 为阻断/最小链路，P1 为近期常用，P2 为扩展。
 ## 更新与校验
 
 先更新实际证据，再编辑任务、必要的设计/退出条件和精简 progress，完成校验；日常维护不自动提交。
-只更新本轮涉及的文件。用户明确要求整理工作时使用[会话整理提交 skill](../../.agents/skills/spatial-commit-organizer/SKILL.md)，同一目标的会话成果统一整理，不按每次进展更新分别提交，也不为文档自身提交号反复提交。
+只更新本轮涉及的文件。用户明确要求整理工作时按[本地 Git 提交](../../AGENTS.md#81-本地-git-提交)执行，同一目标的会话成果统一整理，不按每次进展更新分别提交，也不为文档自身提交号反复提交。
 
 ```bash
-python3 .agents/skills/spatial-todo-maintenance/scripts/check_todos.py
+python3 scripts/check_todos.py
 ```
 
 检查ID、字段、状态/勾选、证据链接和依赖；应用问题还检查编号、表头、状态、日期、摘要长度及已解决证据。脚本不能替代根因判断、语言审阅、证据真实性及头显验收。

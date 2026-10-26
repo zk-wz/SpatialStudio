@@ -3,10 +3,6 @@
 
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
-if [[ -f "$TOOLS_DIR/activate-host.sh" ]]; then
-    # shellcheck disable=SC1091
-    source "$TOOLS_DIR/activate-host.sh"
-fi
 
 skip_bootstrap=0
 if [[ "${1:-}" == "--skip-bootstrap" ]]; then
@@ -25,7 +21,6 @@ bash "$REPO_ROOT/scripts/prepare-usvg-linux.sh"
 python3 "$REPO_ROOT/scripts/test_project_config.py"
 python3 "$REPO_ROOT/scripts/test_push_test_cases.py"
 python3 "$REPO_ROOT/scripts/test_media_player_gate.py"
-python3 "$REPO_ROOT/scripts/test_linux_host_bootstrap.py"
 python3 "$REPO_ROOT/scripts/test_mesa_upgrade.py"
 bash "$REPO_ROOT/scripts/test-package-identity-linux.sh"
 bash "$REPO_ROOT/scripts/test-package-requests-linux.sh"
@@ -33,14 +28,11 @@ bash "$REPO_ROOT/scripts/test-guest-init-linux.sh"
 bash "$REPO_ROOT/scripts/test-proot-seccomp-linux.sh"
 
 require_file "$ANDROID_SDK_ROOT/platforms/android-36/android.jar"
-require_file "$ANDROID_SDK_ROOT/build-tools/35.0.0/aapt2"
 require_file "$ANDROID_NDK_HOME/source.properties"
 require_command cargo-ndk
 require_command cargo-zigbuild
-cargo +1.88.0 ndk --version | grep -q '^cargo-ndk 4\.1\.2$' || \
-    die "cargo-ndk must be 4.1.2"
-"$CARGO_HOME/bin/cargo-zigbuild" --version | grep -q '^cargo-zigbuild 0\.23\.0$' || \
-    die "cargo-zigbuild must be 0.23.0"
+cargo +1.88.0 ndk --version
+cargo-zigbuild --version
 
 (
     cd "$REPO_ROOT/native"
@@ -63,12 +55,10 @@ rustc +1.88.0 --edition=2021 --test "$REPO_ROOT/native/crates/wayland-core/src/s
     -o "$REPO_ROOT/tmp/stop-barrier-tests/host"
 "$REPO_ROOT/tmp/stop-barrier-tests/host"
 
-gradle_home="$TOOLS_DIR/gradle-home"
-mkdir -p "$gradle_home"
 (
     cd "$REPO_ROOT/SpatialStudio"
-    GRADLE_USER_HOME="$gradle_home" bash ./gradlew \
-        clean assembleDebug test testDebugUnitTest checkModuleBoundaries \
+    bash ./gradlew \
+        assembleDebug testDebugUnitTest :app-catalog:test :runtime-supervisor-api:test :benchmark-kit:test checkModuleBoundaries \
         --console=plain
 )
 

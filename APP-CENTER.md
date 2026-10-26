@@ -81,10 +81,9 @@ python3 AppCenterServer/scripts/device.py
 若已签供给固定的 `overlayAssetSha256` 与当前 guest-base 配方不同，须使用同摘要的冻结底座，不能重建后继续混用旧合集。冻结目录位于 `downloads/guest-base/frozen/<overlayAssetSha256>/`，必须包含原 `guest-base.tar.zst`、`guest-base-manifest.json` 与 `build-in-wsl.sh`；这些平台产物需从匹配的既有构建备份恢复，应用合集不包含完整底座。具备该目录后，以上构建命令改为：
 
 ```bash
-source tools/activate-host.sh
 source scripts/lib/linux-common.sh
 configure_java_proxy
-GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest checkModuleBoundaries -PguestBaseSnapshot="downloads/guest-base/frozen/<overlayAssetSha256>" --console=plain
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest checkModuleBoundaries -PguestBaseSnapshot="downloads/guest-base/frozen/<overlayAssetSha256>" --console=plain
 ```
 
 完成后按[真机应用指南](DEVICE-APPS.md)打开管理页，从应用中心安装应用。若设备现有 APK 与 Debug 签名不同，卸载换装会清除应用数据、rootfs 和 Linux home，需要先备份并重新安装环境。
@@ -99,7 +98,7 @@ GRADLE_USER_HOME="$TOOLS_DIR/gradle-home" bash SpatialStudio/gradlew -p SpatialS
 
 ### GitCode 批次维护
 
-新增应用或升级后，需要构建并上传指定合集时调用 [`$spatial-app-builder`](.agents/skills/spatial-app-builder/SKILL.md)，说明匹配的客户端清单、本批包名和日期Tag；应用功能审核使用 `$spatial-app-deployment`。上传前可用 `python3 AppCenterServer/scripts/upload-gitcode.py --check-auth` 检查授权，具体批量上传命令见[本地供给操作](AppCenterServer/docs/local-testing.md#按需上传-gitcode-日期批次)。
+新增应用或升级后，需要构建并上传指定合集时按 [AppCenterServer 协作约定](AppCenterServer/AGENTS.md)执行，说明匹配的客户端清单、本批包名和日期Tag；应用功能审核按[根协作约定](AGENTS.md#72-应用接入与部署)执行。上传前可用 `python3 AppCenterServer/scripts/upload-gitcode.py --check-auth` 检查授权，具体批量上传命令见[本地供给操作](AppCenterServer/docs/local-testing.md#按需上传-gitcode-日期批次)。
 
 | 维护文件 | 修改内容 |
 |---|---|

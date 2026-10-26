@@ -6,6 +6,13 @@
     <string name="management_updates">下载更新</string>
     <string name="management_settings">设置</string>
     <string name="management_advanced">高级</string>
+    <string name="management_tab_home">首页</string>
+    <string name="management_tab_apps">应用</string>
+    <string name="management_tab_windows">窗口</string>
+    <string name="management_tab_updates">更新</string>
+    <string name="management_tab_advanced">高级</string>
+    <string name="management_tab_settings">设置</string>
+    <string name="management_refresh">刷新</string>
     <string name="management_advanced_intro">本页面介绍 SpatialStudio 的基本架构、主要能力与限制，供希望进一步了解和使用 Linux 环境的进阶用户参考。</string>
     <string name="management_advanced_architecture">运行架构</string>
     <string name="management_advanced_architecture_body">SpatialStudio 通过 PRoot 在 Android 上运行 Arch Linux ARM，Linux 图形应用通过 Wayland 显示为空间窗口，无需获取头显系统的 root 权限。</string>
@@ -76,7 +83,7 @@
     <string name="management_media">影音</string>
     <string name="management_tools">工具</string>
     <string name="management_social">社交</string>
-    <string name="management_other_apps">其他应用</string>
+    <string name="management_other_apps">其他</string>
     <string name="management_open">打开</string>
     <string name="management_incompatible">不兼容</string>
     <string name="management_needs_xwayland">需要 XWayland</string>
@@ -147,4 +154,14 @@
     <string name="status_data_no_repeat">请检查数据路径、后台进程和权限；重试列表不会重新清理数据</string>
     <string name="status_store_connection_failed">服务连接失败，请检查网络连接后重试</string>
     <string name="status_store_metadata_failed">应用中心下载信息校验失败</string>
+    <string name="management_recent_apps">最近应用</string>
+    <string name="management_recent_files">最近文件</string>
+    <string name="management_no_recent_apps">还没有最近使用</string>
+    <string name="management_no_recent_files">最近没有打开的文件</string>
+    <string name="management_home_runtime_pending">正在准备运行环境</string>
+    <string name="management_home_runtime_failed">运行环境尚未就绪</string>
+    <string name="management_onboarding">引导</string>
+    <string name="management_onboarding_help">重新播放首次引导，用于预览布局和过渡效果。</string>
+    <string name="management_replay_onboarding">重新播放引导</string>
+    <string name="management_replay_onboarding_help">只重置引导标记，不会删除应用、设置或运行环境。</string>
 </resources>

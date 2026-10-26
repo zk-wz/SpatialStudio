@@ -1,11 +1,18 @@
 schema_version = 1
 
+# 可选：覆盖全局工具自动发现；省略时使用 Android CLI、JAVA_HOME/PATH 和 ~/.gradle。
+# [toolchain]
+# android_sdk = "~/Android/Sdk"
+# android_ndk = "~/Android/Sdk/ndk/30.0.16248370"
+# java_home = "/usr/lib/jvm/default"
+# gradle_user_home = "~/.gradle"
+
 [device]
 serial = ""
 
 [adb]
 mode = "windows"
-linux_executable = "tools/android-sdk/platform-tools/adb"
+linux_executable = "~/Android/Sdk/platform-tools/adb"
 windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"
 server_host = "auto"
 server_port = 5037

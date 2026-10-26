@@ -34,6 +34,9 @@ class AppGraph(
     val tools: com.zkwz.spatialstudio.content.tools.RuntimeTools,
     val settings: com.zkwz.spatialstudio.settings.SettingsRepository,
     val fileAccess: com.zkwz.spatialstudio.storage.FileAccessController,
+    val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore,
+    val recentFiles: com.zkwz.spatialstudio.content.onboarding.RecentFilesStore,
+    val onboarding: com.zkwz.spatialstudio.content.onboarding.OnboardingStore,
     /** App-lifetime scope for UI-triggered long tasks (provision/launch):
      *  survives navigation and composition disposal (Compose
      *  rememberCoroutineScope 会在页面离开组合时取消——release 验收实测

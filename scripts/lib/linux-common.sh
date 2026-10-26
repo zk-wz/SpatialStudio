@@ -5,27 +5,33 @@ REPO_ROOT="$(cd "$SCRIPT_LIB_DIR/../.." && pwd)"
 
 TOOLS_DIR="$REPO_ROOT/tools"
 DOWNLOADS_DIR="$REPO_ROOT/downloads"
-ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$TOOLS_DIR/android-sdk}"
-ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_SDK_ROOT/ndk/29.0.13599879}"
-CARGO_HOME="${CARGO_HOME:-$TOOLS_DIR/cargo-home}"
-RUSTUP_HOME="${RUSTUP_HOME:-$TOOLS_DIR/rustup-home}"
+# Host installations and caches remain shared with other projects. The isolated
+# Arch build domain receives only the Android paths explicitly bound by its launcher.
+if [[ "${REPO_DIR:-}" != /work ]]; then
+    toolchain_values="$(python3 "$SCRIPT_LIB_DIR/project_config.py" toolchain-values)" || return "$?"
+    mapfile -t toolchain_paths <<< "$toolchain_values"
+    ANDROID_HOME="${toolchain_paths[0]}"
+    ANDROID_SDK_ROOT="$ANDROID_HOME"
+    ANDROID_NDK_HOME="${toolchain_paths[1]}"
+    JAVA_HOME="${toolchain_paths[2]}"
+    GRADLE_USER_HOME="${toolchain_paths[3]}"
+    export ANDROID_HOME JAVA_HOME GRADLE_USER_HOME
+    export PATH="$JAVA_HOME/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH"
+    unset toolchain_values toolchain_paths
+fi
+CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$REPO_ROOT/native/target}"
-ZIG_DIR="$TOOLS_DIR/zig-linux"
-MESON_VENV="$TOOLS_DIR/meson-venv-linux"
-HOST_STATE_DIR="$TOOLS_DIR/host-state"
-ANDROID_USER_HOME="$HOST_STATE_DIR/android"
-XDG_CACHE_HOME="$HOST_STATE_DIR/cache"
-XDG_CONFIG_HOME="$HOST_STATE_DIR/config"
-XDG_DATA_HOME="$HOST_STATE_DIR/data"
-ZIG_GLOBAL_CACHE_DIR="$HOST_STATE_DIR/zig-cache"
+if command -v zig >/dev/null 2>&1; then
+    ZIG_DIR="$(dirname "$(command -v zig)")"
+else
+    ZIG_DIR="$HOME/.local/bin"
+fi
 TMPDIR="$REPO_ROOT/tmp"
 
 export REPO_ROOT TOOLS_DIR DOWNLOADS_DIR ANDROID_SDK_ROOT ANDROID_NDK_HOME
-export CARGO_HOME RUSTUP_HOME CARGO_TARGET_DIR
-export HOST_STATE_DIR ANDROID_USER_HOME
-export XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME ZIG_GLOBAL_CACHE_DIR
-export TMPDIR
-export PATH="$CARGO_HOME/bin:$ZIG_DIR:$MESON_VENV/bin:$ANDROID_SDK_ROOT/platform-tools:$PATH"
+export CARGO_HOME RUSTUP_HOME CARGO_TARGET_DIR ZIG_DIR TMPDIR
+export PATH="$CARGO_HOME/bin:$ZIG_DIR:$PATH"
 
 log() {
     printf '[linux-build] %s\n' "$*"
@@ -65,20 +71,9 @@ download_file() {
 }
 
 configure_java_proxy() {
-    local java_state_opts
-    mkdir -p \
-        "$ANDROID_USER_HOME" \
-        "$XDG_CACHE_HOME" \
-        "$XDG_CONFIG_HOME" \
-        "$XDG_DATA_HOME" \
-        "$ZIG_GLOBAL_CACHE_DIR" \
-        "$HOST_STATE_DIR/java-home" \
-        "$HOST_STATE_DIR/java-user-prefs" \
-        "$HOST_STATE_DIR/java-system-prefs" \
-        "$TMPDIR"
-    java_state_opts="-XX:-UsePerfData -XX:+PerfDisableSharedMem -Duser.home=$HOST_STATE_DIR/java-home -Djava.io.tmpdir=$TMPDIR -Djava.util.prefs.userRoot=$HOST_STATE_DIR/java-user-prefs -Djava.util.prefs.systemRoot=$HOST_STATE_DIR/java-system-prefs"
-    if [[ " ${JAVA_TOOL_OPTIONS:-} " != *" -Djava.util.prefs.userRoot="* ]]; then
-        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} $java_state_opts"
+    mkdir -p "$TMPDIR"
+    if [[ " ${JAVA_TOOL_OPTIONS:-} " != *" -Djava.io.tmpdir="* ]]; then
+        export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.io.tmpdir=$TMPDIR"
     fi
     local proxy="${https_proxy:-${HTTPS_PROXY:-}}"
     [[ -n "$proxy" ]] || return 0
@@ -93,7 +88,7 @@ configure_java_proxy() {
 
 write_local_properties() {
     local props="$REPO_ROOT/SpatialStudio/local.properties"
-    printf 'sdk.dir=%s\n' "$ANDROID_SDK_ROOT" > "$props"
+    printf 'sdk.dir=%s\nspatial.ndk.path=%s\n' "$ANDROID_SDK_ROOT" "$ANDROID_NDK_HOME" > "$props"
 }
 
 ndk_bin() {

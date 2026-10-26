@@ -1,5 +1,11 @@
 # SpatialDesktop 当前进展
 
+2026-10-17，首次引导与首页最近使用已实现：首次启动关闭管理窗口，改用关闭材质背景和自动隐藏标题栏的 WindowContainer 作为文字层，直接叠加环境；欢迎页点击“开始”后才准备环境，三段说明页右进左出滑动、底部状态保持、完成页转圈/对勾/成功音效按状态切换，完成标记使重启直接进入管理页，设置页可重新播放引导且不删除运行环境；管理页安装/启动/事务反馈改用官方 Snackbar。首页改为可滚动的最近应用胶囊与最近文件行，最近应用只记录手动成功启动，最近文件只读 XBEL 并过滤日志/临时/隐藏路径。PICO Emulator 6.1 画面、编译/JVM/模块边界/design-style 通过；真机/头显可听音量、文件点击及关闭窗口后小蓝图标开放，见 [P6.1-027](phases/phase-6.1.md) 与[首次引导与最近使用](../research/device-validation-phase6.md#首次引导与首页最近使用pico-emulator-61)。
+
+2026-10-17，管理页按PICO窗口模型重构：窗口外TabBar（默认图标、hover展开标签）、左侧无标题分类Augment、左上返回Augment、标题行搜索+旋转刷新按钮；设置页改为SegmentControl，应用卡片补充分类/版本并改为三列；Debug在PICO Emulator 6.1实际画面确认首页、应用中心、设置与详情，app JVM、模块边界与design-style校验通过，见[P6.1-019](phases/phase-6.1.md)与[窗口化导航](../research/device-validation-phase6.md#pico-emulator-61-管理页窗口化导航)。TabBar hover动画、头显交互、英文运行、列表溢出与Release未验证。
+
+2026-10-17，UI优化分支已完成全局宿主环境迁移及 PICO SDK 6.1.9 升级，版本目录、版本清单与诊断常量一致；补齐全局 sense/tracking 缓存，删除 6.0.0 制品、描述符和专属转换缓存后，离线 Debug 编译、模块测试、依赖解析、JNI 与签名检查通过，见 [P1-005/P1-006](phases/phase-1.md) 与[环境证据](../research/development-environment.md)。ADB 无在线设备，SDK 运行和画面未验证；Ubuntu 未实测，不改变现有应用或真机验收状态。
+
 2026-10-16，GitCode日期批次已发布当前19个应用合集（7新增、7版本更新、5合集更新，约11.48 GiB），默认恢复直链匹配1.0.42，旧批次保留；运行目录及HTTPS来源保持。整体Debug构建及主机审核通过，改动按目标分组整理；详见[发布核对](../../AppCenterServer/docs/gitcode-release-audit-20261016.md)及[审核记录](../research/pre-push-review-20261016.md)。
 
 2026-10-18，用户从正常入口打开Blender牛油果工程推翻了应用级早停结论：4秒KGSL退休监控结束Blender进程组后，GMU抢占故障、context unregister失败和平台全局GPU恢复仍然发生。修订18源码、制品、配置、运行器环境过滤及后续看门狗设计已全部撤销，恢复普通rev17启动路径；SpatialStudio不再判断或关闭疑似GPU卡死应用。客户端1.0.45和`no-blender-20261018-r1`已从应用中心及本地列表下架Blender，合集核验、Debug构建和真机静态目录检查通过，只保留命令行操作文档并等待厂商隔离能力，见[下架验证](../research/device-validation-phase6.md#blender应用中心下架与普通运行路径恢复)及[构建与故障记录](../../AppCenterServer/docs/blender-validation.md)。
@@ -84,7 +90,7 @@ Debug基础smoke及实际Surface1270×778（字符网格取整）通过，头显
 测试集改为Git直接追踪分类小文件及大文件直连，生成目录为`SpatialStudioTestCases/`。
 Debug应用及本地模拟器支持整体替换、仅按相对路径名称补缺及指定路径替换，
 模拟器使用持久home独立副本；主机、Debug复制和两端文件访问/修改独立性通过，P6-014完成。
-维护与准备使用仓库skill [`spatial-test-cases`](../../.agents/skills/spatial-test-cases/SKILL.md)。
+维护与准备见 [TEST-CASES.md](../../TEST-CASES.md)。
 6个完整素材大小/hash核对通过；629MB WebM本轮未重新完整下载，其余5个通过直连下载。
 
 管理页已支持中文/英文及跟随系统，所有zh默认中文，其余英文；选择即时生效并持久保存，应用中心名称/简介和固定状态提示同步切换。英文搜索占位为Search。Linux每次启动独立使用系统语言；Debug实测管理页英文时Guest仍为zh_CN.UTF-8，glibc加载通过。主机与最终基础smoke通过，无清数据；系统实际切为英文/繁体的真机扩展、其他应用自身语言包、头显和Release开放，见[语言验证](../research/device-validation-phase6.md#管理页语言与guest系统语言)。
@@ -116,7 +122,7 @@ P6.1-025：应用中心已增加有确认的“卸载并清除应用数据”和
 
 - P6.3-004/P6-017：共享解析补齐有界XML包含及CSS优先级，Debug1.0.13保留数据部署；主机10项、真机产品传输11项及真实GTK六种调色通过，GIMP/Thunar实际图标与对应操作通过。管理员确认GIMP3.2.6-2及当前配置全部处理完成，标记verified并结束应用专项；共享窗口层的晚到父关系迁移有效；2026-10-09定位到GIMP默认策略漏报已知父关系，采用上游配置在显示前声明，Debug1.0.16首次直接嵌入与取消后主窗保留通过；既有通用设父/换父/清父与resize/recreate像素通过，见[父子关系修复](../research/device-validation-phase6.md#gimp-新建图像对话框的迟到父子关系)。系统首次默认已生效；重装保留的小尺寸已按用户要求修正，Debug1.0.14原窗口及保留会话副本首启均2150×1266，其余配置保持，见[尺寸验证](../research/device-validation-phase6.md#gimp重装后的初始窗口尺寸)。
 
-- 应用安装与验证使用[问题记录格式](todo-format.md#应用问题记录)和[逐款TODO](phases/phase-6.3.md)；按[故障处理流程](../../.agents/skills/spatial-app-deployment/references/application-troubleshooting.md)先确定真机支持范围与具体根因，再判断责任层修复、能力受限或已接受降级，不以启动成功强行扩展兼容。取消目标和过程删除，当前限制保留；实施修改后实际复验，通过后原位保留解决摘要。规范更新不触发设备补测。
+- 应用安装与验证使用[问题记录格式](todo-format.md#应用问题记录)和[逐款TODO](phases/phase-6.3.md)；按[故障处理流程](../../AGENTS.md#32-开始编码前的调研)先确定真机支持范围与具体根因，再判断责任层修复、能力受限或已接受降级，不以启动成功强行扩展兼容。取消目标和过程删除，当前限制保留；实施修改后实际复验，通过后原位保留解决摘要。规范更新不触发设备补测。
 
 - P6.3-027：已完成已测入口历史/当前兼容代码复核及暂时回退；PRoot如实反馈namespace和memfd，ARM64最小对照通过，code5/imv4实际签名升级与摘要核验通过。当前宿主namespace能力不足，原始保护失败保留；详见[复核清单](../research/application-compatibility-audit.md)。
 

@@ -4,11 +4,13 @@
 #   - x86_64 host (WSL2 archlinux): cross-compile with aarch64-linux-gnu-gcc
 #     against an Arch Linux ARM aarch64 package sysroot.
 #   - aarch64 host (docker archlinux:latest fallback): native build.
-# All repo writes go through REPO_DIR; the Linux wrapper binds the repository
-# at /work and sets it explicitly.
+# All repo writes go through REPO_DIR, either the absolute host repository
+# path or /work in the isolated Arch fallback.
 set -euo pipefail
 
 REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
+# shellcheck source=../lib/arch-build-common.sh
+source "$REPO/scripts/lib/arch-build-common.sh"
 # shellcheck source=../lib/apply-patch.sh
 source "$REPO/scripts/lib/apply-patch.sh"
 MESA_VERSION="26.2.2"
@@ -17,12 +19,10 @@ MESA_SHA256="eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216"
 TARBALL="$REPO/downloads/mesa/mesa-$MESA_VERSION.tar.xz"
 OUT_DIR="$REPO/downloads/mesa-artifacts"
 OUT_TAR="$OUT_DIR/gpu-mesa.tar.zst"
-BUILD_ROOT="/opt/sd-build"
+BUILD_ROOT="$BUILD_ROOT/mesa"
 MESA_SRC="$BUILD_ROOT/mesa-$MESA_VERSION"
 MESA_BUILD="$BUILD_ROOT/mesa-build-$MESA_VERSION"
-STAGE="/tmp/mesa-stage"
-SYSROOT="/opt/sd-arm-sysroot"
-ARM_DB="/opt/sd-arm-db"
+STAGE="$BUILD_ROOT/stage"
 
 if [[ ! -f "$TARBALL" ]]; then
   echo "FATAL: source tarball missing: $TARBALL" >&2
@@ -34,33 +34,47 @@ echo "$MESA_SHA256  $TARBALL" | sha256sum -c - || exit 2
 NATIVE=0
 [[ "$(uname -m)" == "aarch64" ]] && NATIVE=1
 
-# --- host toolchain (full -Syu first: a partial upgrade broke python's glibc) ---
-pacman -Syu --noconfirm || {
-  pacman-key --init
-  pacman-key --populate archlinux
-  pacman -Syu --noconfirm
-}
-if [[ $NATIVE == 1 ]]; then
-  pacman -S --needed --noconfirm \
-    base-devel meson ninja python python-packaging python-mako python-pyyaml \
-    glslang libarchive zstd wayland wayland-protocols libdrm expat zlib libffi \
-    vulkan-headers libxml2 libglvnd patchelf
+# 全局宿主只检查并复用现有工具；仅隔离 Arch 安装宿主构建依赖。
+if [[ ${SPATIAL_BUILD_DOMAIN:-arch} == host ]]; then
+  HOST_TOOLS=(meson ninja bison flex python3 glslangValidator pkg-config tar zstd patchelf readelf curl sha256sum pacman)
+  if [[ $NATIVE == 1 ]]; then
+    HOST_TOOLS+=(cc c++ ar strip)
+  else
+    HOST_TOOLS+=(aarch64-linux-gnu-gcc aarch64-linux-gnu-g++ aarch64-linux-gnu-ar aarch64-linux-gnu-strip)
+  fi
+  for tool in "${HOST_TOOLS[@]}"; do
+    command -v "$tool" >/dev/null || { echo "FATAL: global host tool missing: $tool" >&2; exit 2; }
+  done
+  python3 -c 'import mako, yaml, packaging'
 else
-  pacman -S --needed --noconfirm \
-    base-devel meson ninja bison flex python python-packaging python-mako \
-    python-pyyaml glslang pkg-config aarch64-linux-gnu-gcc libarchive zstd wayland patchelf
+  # A partial upgrade can break the isolated Python/glibc pair.
+  pacman -Syu --noconfirm || {
+    pacman-key --init
+    pacman-key --populate archlinux
+    pacman -Syu --noconfirm
+  }
+  if [[ $NATIVE == 1 ]]; then
+    pacman -S --needed --noconfirm \
+      base-devel meson ninja python python-packaging python-mako python-pyyaml \
+      glslang libarchive zstd wayland wayland-protocols libdrm expat zlib libffi \
+      vulkan-headers libxml2 libglvnd patchelf
+  else
+    pacman -S --needed --noconfirm \
+      base-devel meson ninja bison flex python python-packaging python-mako \
+      python-pyyaml glslang pkg-config aarch64-linux-gnu-gcc libarchive zstd wayland patchelf
+  fi
 fi
 
 # --- Arch Linux ARM sysroot (cross mode only) --------------------------------
 if [[ $NATIVE == 0 ]]; then
-  mkdir -p "$SYSROOT" "$ARM_DB"
+  mkdir -p "$SYSROOT" "$ARM_DB" "$ARM_CACHE" "$(dirname "$ARM_CONF")"
   # Arch Linux ARM mirrors: CN mirrors mirror archlinuxarm.org; official last.
   # pacman.conf needs a literal $repo for pacman to expand -> \$repo below.
-  cat > /tmp/archarm-pacman.conf <<EOF
+  cat > "$ARM_CONF" <<EOF
 [options]
 Architecture = aarch64
 DBPath = $ARM_DB/
-CacheDir = /var/cache/pacman/pkg
+CacheDir = $ARM_CACHE
 SigLevel = Required DatabaseOptional
 CheckSpace
 
@@ -88,31 +102,16 @@ Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
 Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
 Server = http://mirror.archlinuxarm.org/aarch64/\$repo
 EOF
-  # Order matters (device-proven recipe): db sync first, then keyring, then deps.
-  pacman --config /tmp/archarm-pacman.conf -Sy
-  # ARM key bootstrap: the host keyring does not trust the Arch Linux ARM
-  # builder keys yet, and the keyring package is signed by exactly those keys
-  # (chicken-and-egg). Import the official ARM keyring file first and locally
-  # sign it; SigLevel stays Required for every package from here on.
-  curl -fsSL https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/master/core/archlinuxarm-keyring/archlinuxarm.gpg \
-    -o /tmp/archlinuxarm.gpg
-  # The project-local PRoot bootstrap imports and locally signs this key with
-  # the WSL host GnuPG. AF_UNIX agent sockets cannot be created reliably from
-  # inside an unprivileged host PRoot, so only use pacman-key as a fallback on
-  # native Arch/WSL installations where the key is not already available.
-  if ! pacman-key --list-keys "Arch Linux ARM Build System" >/dev/null 2>&1; then
-    pacman-key --add /tmp/archlinuxarm.gpg
-    pacman-key --lsign-key "Arch Linux ARM Build System"
-  fi
-  # Scriptlets of ARM packages exec aarch64 binaries (Exec format error on an
-  # x86_64 host); file extraction has already happened by then, so tolerate
-  # the nonzero exit and verify the files below instead.
-  pacman --config /tmp/archarm-pacman.conf -r "$SYSROOT" -S --noconfirm archlinuxarm-keyring || true
-  pacman --config /tmp/archarm-pacman.conf -r "$SYSROOT" -S --needed --noconfirm \
-    wayland wayland-protocols libdrm expat zstd libffi zlib vulkan-headers glslang \
-    libxml2 libglvnd || true
-  # Real verification (execv hook noise is not a build failure, missing
-  # headers/libs are).
+  # Bootstrap has already imported and locally trusted ARM signing keys into
+  # the project keyring. Do not invoke a GnuPG agent inside PRoot or touch the
+  # global host keyring. Even database sync explicitly targets this sysroot.
+  arch_pacman --config "$ARM_CONF" --root "$SYSROOT" -Sy
+  # ARM install scriptlets cannot run on x86_64. Skip them explicitly instead
+  # of hiding transaction failures (including failed signature verification).
+  arch_pacman --config "$ARM_CONF" --root "$SYSROOT" -S --needed --noconfirm --noscriptlet \
+    archlinuxarm-keyring wayland wayland-protocols libdrm expat zstd libffi zlib \
+    vulkan-headers glslang libxml2 libglvnd
+  # Verify that the target headers and libraries were extracted.
   for probe in \
     "$SYSROOT/usr/include/wayland-client.h" \
     "$SYSROOT/usr/lib/libwayland-client.so" \
@@ -166,21 +165,21 @@ if [[ $NATIVE == 0 ]]; then
   # x86_64 host .pc paths into a cross build (Termux-pollution lesson).
   cat > "$BUILD_ROOT/pkg-config-arm" <<EOF
 #!/bin/sh
-PKG_CONFIG_SYSROOT_DIR=$SYSROOT \\
-PKG_CONFIG_LIBDIR=$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig \\
-exec /usr/bin/pkg-config "\$@"
+PKG_CONFIG_SYSROOT_DIR='$SYSROOT' \\
+PKG_CONFIG_LIBDIR='$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig' \\
+exec '$(command -v pkg-config)' "\$@"
 EOF
   chmod +x "$BUILD_ROOT/pkg-config-arm"
   # No --sysroot flag: Arch's aarch64-linux-gnu-gcc already targets
   # /usr/aarch64-linux-gnu for glibc; extra deps come via pkg-config
   # cflags/libs (sysroot-prefixed by the wrapper above).
-  cat > /tmp/mesa-cross.ini <<'EOF'
+  cat > "$BUILD_ROOT/mesa-cross.ini" <<EOF
 [binaries]
 c = 'aarch64-linux-gnu-gcc'
 cpp = 'aarch64-linux-gnu-g++'
 ar = 'aarch64-linux-gnu-ar'
 strip = 'aarch64-linux-gnu-strip'
-pkgconfig = '/opt/sd-build/pkg-config-arm'
+pkgconfig = '$BUILD_ROOT/pkg-config-arm'
 
 [host_machine]
 system = 'linux'
@@ -194,17 +193,17 @@ needs_exe_wrapper = true
 [built-in options]
 buildtype = 'release'
 strip = true
-# $ORIGIN rpath: libgallium/libEGL_mesa co-located in /opt/spatial-gpu/lib,
+# \$ORIGIN rpath: libgallium/libEGL_mesa co-located in /opt/spatial-gpu/lib,
 # no LD_LIBRARY_PATH in the guest.
-c_link_args = ['-Wl,-rpath,$ORIGIN']
+c_link_args = ['-Wl,-rpath,\$ORIGIN']
 EOF
-  MESON_SETUP_EXTRA=(--cross-file /tmp/mesa-cross.ini)
+  MESON_SETUP_EXTRA=(--cross-file "$BUILD_ROOT/mesa-cross.ini")
 else
-  cat > /tmp/mesa-native.ini <<'EOF'
+  cat > "$BUILD_ROOT/mesa-native.ini" <<'EOF'
 [built-in options]
 c_link_args = ['-Wl,-rpath,$ORIGIN']
 EOF
-  MESON_SETUP_EXTRA=(--native-file /tmp/mesa-native.ini)
+  MESON_SETUP_EXTRA=(--native-file "$BUILD_ROOT/mesa-native.ini")
 fi
 
 RECONF=()

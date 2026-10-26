@@ -8,10 +8,6 @@ SpatialStudio/runtime-supervisor-api/bin/
 native/target/
 tmp/
 .omp/
-.agents/*
-!.agents/skills/
-!.agents/skills/**
-skills-lock.json
 *.log
 Thumbs.db
 .DS_Store

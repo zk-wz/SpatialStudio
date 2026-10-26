@@ -22,6 +22,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.design.SegmentControl
+import com.pico.spatial.ui.design.SegmentControlDefaults
+import com.pico.spatial.ui.design.SegmentItem
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.content.store.StoreCaption
@@ -34,6 +38,7 @@ import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
 enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
     LANGUAGE(R.string.management_general, R.string.management_language),
     INTERFACE(R.string.management_general, R.string.management_font_size),
+    ONBOARDING(R.string.management_general, R.string.management_onboarding),
     KEYBOARD(R.string.management_general, R.string.management_keyboard),
     FILES(R.string.management_files, R.string.management_file_access),
     VERSION(R.string.management_about, R.string.management_version_title)
@@ -42,16 +47,20 @@ enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
 /** Management preferences and device file access. */
 @Composable
 fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
-    val navigationScroll = rememberScrollState()
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column(Modifier.width(170.dp).managementScrollbar(navigationScroll).verticalScroll(navigationScroll).padding(end = 8.dp)) {
-            var previousGroup: Int? = null
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        SegmentControl {
             for (section in SettingsSection.entries) {
-                if (section.groupResource != previousGroup) Text(stringResource(section.groupResource), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(vertical = 12.dp))
-                previousGroup = section.groupResource
-                ManagementChoice(stringResource(section.labelResource), selected == section, { onSelect(section) }, Modifier.fillMaxWidth())
-                Spacer(Modifier.height(12.dp))
+                SegmentItem(
+                    selected = selected == section,
+                    onClick = { onSelect(section) },
+                    title = { Text(stringResource(section.labelResource)) },
+                    colors = SegmentControlDefaults.colors(
+                        PicoTheme.colorScheme.fillTertiary,
+                        PicoTheme.colorScheme.labelSecondary,
+                        PicoTheme.colorScheme.fillPrimary,
+                        PicoTheme.colorScheme.labelPrimaryLight,
+                    ),
+                )
             }
         }
         key(selected) {
@@ -60,12 +69,26 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (Settings
                 when (selected) {
                     SettingsSection.LANGUAGE -> LanguageSetting(graph)
                     SettingsSection.INTERFACE -> FontSizeSetting(graph)
+                    SettingsSection.ONBOARDING -> OnboardingSetting(graph)
                     SettingsSection.KEYBOARD -> KeyboardSetting(graph)
                     SettingsSection.FILES -> FileAccessSetting(graph)
                     SettingsSection.VERSION -> VersionSetting(graph)
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun OnboardingSetting(graph: AppGraph) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.management_onboarding), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.management_onboarding_help), fontSize = 16.sp, color = StoreCaption)
+        ManagementButton(onClick = { graph.onboarding.reset() }) {
+            Text(stringResource(R.string.management_replay_onboarding), fontSize = 16.sp)
+        }
+        Text(stringResource(R.string.management_replay_onboarding_help), fontSize = 14.sp, color = StoreCaption)
     }
 }
 

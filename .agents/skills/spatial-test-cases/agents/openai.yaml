@@ -1,4 +1,0 @@
-interface:
-  display_name: "测试集维护与上传"
-  short_description: "维护 Git 测试素材并重建测试集，向 Debug 设备与本地模拟器按范围复制"
-  default_prompt: "使用 $spatial-test-cases 维护或准备指定测试素材，并按本次需要同步到 Debug 应用或本地模拟器。涉及APK的构建、部署和设备实验统一使用Debug；仅用户当轮明确要求才进入Android Release专项，不自动交接Release换装命令。"

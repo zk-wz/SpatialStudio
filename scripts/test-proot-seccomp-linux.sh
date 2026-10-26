@@ -2,9 +2,7 @@
 # Exercise the patched tracer against real kernel SIGSYS delivery, without GUI.
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
-if [[ -f "$TOOLS_DIR/activate-host.sh" ]]; then
-    source "$TOOLS_DIR/activate-host.sh"
-fi
+source "$SCRIPT_LIB_DIR/bootstrap-linux-common.sh"
 require_command gcc
 require_command make
 suite_selection=all
@@ -23,13 +21,10 @@ git -C "$REPO_ROOT/upstream/proot" archive HEAD | tar -x -C "$case_dir/source"
 apply_patches_dir "$case_dir/source" "$REPO_ROOT/upstream/patches/proot"
 apply_patches_dir "$case_dir/source" "$REPO_ROOT/upstream/patches/proot"
 talloc_include="$REPO_ROOT/upstream/talloc-2.4.3"
-talloc_lib="$TOOLS_DIR/host-proot/usr/lib/x86_64-linux-gnu"
+talloc_lib="$TOOLS_DIR/host-proot/usr/lib/spatialdesktop"
 talloc_link='-l:libtalloc.so.2'
-if [[ ! -f "$talloc_lib/libtalloc.so.2" ]]; then
-    talloc_lib="$TOOLS_DIR/host-proot/usr/lib/spatialdesktop"
-fi
 [[ -f "$talloc_lib/libtalloc.so.2" ]] || die "host PRoot talloc runtime missing; run the host bootstrap first"
-make -C "$case_dir/source/src" -j"$(nproc)" CC=gcc LD=gcc GIT=true "CPPFLAGS=-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DSYS_SECCOMP=SYS_SECCOMP -I. -I$case_dir/source/src -I$talloc_include" CFLAGS='-O2 -DNDEBUG -Wall -Wextra' "LDFLAGS=-L$talloc_lib -Wl,-rpath,$talloc_lib -Wl,--no-as-needed $talloc_link" proot > "$case_dir/build.log" 2>&1 || { cat "$case_dir/build.log"; exit 1; }
+make -C "$case_dir/source/src" -j"$(nproc)" CC=gcc LD=gcc GIT=true "CPPFLAGS=-D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -DSYS_SECCOMP=SYS_SECCOMP -I. -I$case_dir/source/src -I$talloc_include" CFLAGS='-O2 -DNDEBUG -Wall -Wextra' "LDFLAGS=-L$talloc_lib -Wl,-rpath,$talloc_lib -Wl,--no-as-needed $talloc_link" "LOADER_LDFLAGS=$HOST_PROOT_LOADER_LDFLAGS" proot > "$case_dir/build.log" 2>&1 || { cat "$case_dir/build.log"; exit 1; }
 gcc -O2 -Wall -Wextra -pthread "$REPO_ROOT/scripts/tests/proot-seccomp-signal.c" -o "$case_dir/signal-test"
 gcc -O2 -Wall -Wextra "$REPO_ROOT/scripts/tests/proot-namespace-results.c" -o "$case_dir/namespace-test"
 gcc -O2 -Wall -Wextra "$REPO_ROOT/scripts/tests/proot-memfd-results.c" -o "$case_dir/memfd-test"

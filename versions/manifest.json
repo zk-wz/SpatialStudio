@@ -9,13 +9,13 @@
     "targetSdk": 36,
     "minSdk": 35,
     "jdk": "Linux JDK 21",
-    "ndk": "29.0.13599879",
+    "ndkSelection": "global-side-by-side",
     "abi": [
       "arm64-v8a"
     ]
   },
   "pico": {
-    "spatialSdkBom": "6.0.0"
+    "spatialSdkBom": "6.1.9"
   },
   "rust": {
     "toolchain": "1.88.0",
@@ -117,12 +117,6 @@
         "no Lua/JavaScript/cplugins/network"
       ],
       "sources": {
-        "meson": {
-          "version": "1.11.0",
-          "url": "https://files.pythonhosted.org/packages/source/m/meson/meson-1.11.0.tar.gz",
-          "sha256": "dffdd0915ceb028541fe3bed77d63ba35e78514591c043736b450d62634eeb31",
-          "license": "Apache-2.0 (build tool only)"
-        },
         "gperf": {
           "version": "3.3",
           "url": "https://ftp.gnu.org/gnu/gperf/gperf-3.3.tar.gz",

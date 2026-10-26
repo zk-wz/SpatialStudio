@@ -89,6 +89,7 @@ class StoreController(
     private val projectRepository: com.zkwz.spatialstudio.pkgman.ProjectRepository? = null,
     private val settingsSaved: suspend () -> Boolean = { true },
     private val homeDirectory: File? = null,
+    private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
 ) {
     private val transactions = StoreTransactions(
         scope = scope,
@@ -244,6 +245,14 @@ class StoreController(
     fun open(item: StoreItemSnapshot): Deferred<StoreLaunchResult> =
         submitLaunch(item.desktopId) { openSuspend(item) }
 
+    /** Opens a user-visible path through the guest's default handler; used by Home recents. */
+    fun openGuestPath(guestPath: String): Deferred<StoreLaunchResult> =
+        submitLaunch("path:$guestPath") {
+            prepareAndLaunch(builtin = false) {
+                launcher.launchAppResult(listOf("xdg-open", guestPath))
+            }
+        }
+
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return
         if (com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.none { it.appId == item.appId && it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName) }) {
@@ -335,14 +344,21 @@ class StoreController(
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
         if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_MEDIA) {
-            return withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openMediaLibrary(entry.name)) }
+            val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openMediaLibrary(entry.name)) }
+            recentApps?.record(item.desktopId)
+            return result
         }
         val builtin = entry.source == AppSource.BUILTIN
-        return prepareAndLaunch(builtin) {
+        val result = prepareAndLaunch(builtin) {
             if (builtin) launcher.launchTerminalResult()
             else launcher.launchAppResult(ChromiumLaunch.adjust(entry.argv, rootfs.liveRootfsDir()), entry.env,
                 com.zkwz.spatialstudio.supervisor.GuestApplicationName(entry.appId, entry.name, entry.terminal))
         }
+        if (result is StoreLaunchResult.Command &&
+            result.outcome !is LaunchOutcome.Failed && result.outcome !is LaunchOutcome.NotRunning) {
+            recentApps?.record(item.desktopId)
+        }
+        return result
     }
 
     private suspend fun prepareAndLaunch(

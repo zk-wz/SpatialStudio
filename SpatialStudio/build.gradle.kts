@@ -1,6 +1,7 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
 import org.gradle.api.artifacts.ProjectDependency
 import groovy.json.JsonSlurper
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application) apply false
@@ -8,6 +9,44 @@ plugins {
     alias(libs.plugins.kotlin.android) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.compose) apply false
+}
+
+// Use the installed global Build Tools rather than letting AGP provision its
+// historical default alongside a newer complete installation.
+val localSdkProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.isFile) file.inputStream().use { load(it) }
+}
+val selectedSdkHome = providers.environmentVariable("ANDROID_HOME").orNull
+    ?: providers.environmentVariable("ANDROID_SDK_ROOT").orNull
+    ?: localSdkProperties.getProperty("sdk.dir")
+    ?: throw GradleException("Android SDK not selected; run scripts/bootstrap-linux.sh")
+val selectedBuildTools = File(selectedSdkHome, "build-tools").listFiles()
+    ?.filter { it.name.matches(Regex("\\d+\\.\\d+\\.\\d+")) && it.resolve("aapt2").isFile }
+    ?.maxWithOrNull(compareBy<File> { it.name.substringBefore('.').toInt() }
+        .thenBy { it.name.split('.')[1].toInt() }
+        .thenBy { it.name.substringAfterLast('.').toInt() })
+    ?.name
+    ?: throw GradleException("No complete Build Tools installation in $selectedSdkHome")
+val selectedNdkHome = file(
+    providers.environmentVariable("ANDROID_NDK_HOME").orNull
+        ?: localSdkProperties.getProperty("spatial.ndk.path")
+        ?: throw GradleException("Android NDK not selected; run scripts/bootstrap-linux.sh"),
+).canonicalFile
+val selectedNdkVersion = Properties().apply {
+    selectedNdkHome.resolve("source.properties").inputStream().use { load(it) }
+}.getProperty("Pkg.Revision")
+extra["selectedNdkHome"] = selectedNdkHome
+subprojects {
+    for (plugin in listOf("com.android.application", "com.android.library")) {
+        plugins.withId(plugin) {
+            extensions.configure<com.android.build.gradle.BaseExtension> {
+                buildToolsVersion = selectedBuildTools
+                ndkPath = selectedNdkHome.absolutePath
+                ndkVersion = selectedNdkVersion
+            }
+        }
+    }
 }
 
 // The public bootstrap manifest owns the default development batch; explicit selections override it.
