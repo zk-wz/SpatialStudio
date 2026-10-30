@@ -1,0 +1,123 @@
+--- a/src/tracee/statx.c
++++ b/src/tracee/statx.c
+@@ -11,10 +11,50 @@
+ 	struct stat stat_buf = {};
+ 	bool do_fstat = false;
+ 
++	/* A completed native call is authoritative. In particular, retrying a
++	 * denied or invalid call with stat() can turn a kernel error into success. */
++	if (!from_sigsys) {
++		int result = (int) peek_reg(tracee, CURRENT, SYSARG_RESULT);
++		if (result != 0)
++			return result;
++
++		int status = read_data(tracee, &state.statx_buf,
++			peek_reg(tracee, ORIGINAL, SYSARG_5), sizeof(struct statx));
++		if (status < 0)
++			return status;
++
++		/* Directories cannot be faked hard links. Their identity fields
++		 * still go through the extension callbacks, without a second
++		 * pathname/FD lookup after the kernel has already queried them. */
++		if ((state.statx_buf.stx_mask & STATX_TYPE)
++				&& S_ISDIR(state.statx_buf.stx_mode))
++			goto extensions;
++
++		/* Enter already translated this pathname. Only link2symlink
++		 * needs it now; do not canonicalize it again. A concurrent close
++		 * or rename must not invalidate a successful kernel result. */
++		status = read_string(tracee, state.host_path,
++			peek_reg(tracee, MODIFIED, SYSARG_2), PATH_MAX);
++		if (status == 1) {
++			if (readlink_proc_pid_fd(tracee->pid,
++					peek_reg(tracee, ORIGINAL, SYSARG_1), state.host_path) < 0)
++				state.host_path[0] = '\0';
++		} else if (status <= 0 || status >= PATH_MAX) {
++			state.host_path[0] = '\0';
++		}
++		goto extensions;
++	}
++
+ 	/* Read arguments and translate path */
+ 	word_t flags = peek_reg(tracee, regVersion, SYSARG_3);
+ 	bool do_lstat = ((flags & AT_SYMLINK_NOFOLLOW) != 0);
+ 	word_t mask = peek_reg(tracee, regVersion, SYSARG_4);
++	/* The explicit SIGSYS compatibility path must retain statx's input
++	 * validation instead of silently accepting flags ignored by stat(). */
++	if ((flags & ~(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_STATX_SYNC_TYPE))
++			|| (flags & AT_STATX_SYNC_TYPE) == AT_STATX_SYNC_TYPE
++			|| (mask & 0x80000000U))
++		return -EINVAL;
+ 	int status = read_string(tracee, guest_path, peek_reg(tracee, regVersion, SYSARG_2), PATH_MAX);
+ 	if (status < 0) {
+ 		return status;
+@@ -28,8 +68,12 @@
+ 		if ((flags & AT_EMPTY_PATH) == 0) {
+ 			return -ENOENT;
+ 		}
+-		status = readlink_proc_pid_fd(tracee->pid, dirfd, state.host_path);
+-		do_fstat = true;
++		if ((int) dirfd == AT_FDCWD) {
++			status = translate_path(tracee, state.host_path, AT_FDCWD, ".", true);
++		} else {
++			status = readlink_proc_pid_fd(tracee->pid, dirfd, state.host_path);
++			do_fstat = true;
++		}
+ 	} else {
+ 		if (status >= PATH_MAX) {
+ 			return -ENAMETOOLONG;
+@@ -40,7 +84,7 @@
+ 		return status;
+ 	}
+ 
+-	if (from_sigsys || peek_reg(tracee, CURRENT, SYSARG_RESULT) != 0) {
++	{
+ 		/* Call [l]stat() on translated path */
+ 		if (do_fstat) {
+ 			char link[32] = {}; /* 32 > sizeof("/proc//cwd") + sizeof(#ULONG_MAX) */
+@@ -70,8 +114,7 @@
+ 				STATX_CTIME |
+ 				STATX_INO |
+ 				STATX_SIZE |
+-				STATX_BLOCKS |
+-				STATX_BTIME
++				STATX_BLOCKS
+ 			)
+ 		);
+ 		state.statx_buf.stx_blksize = stat_buf.st_blksize;
+@@ -108,20 +151,14 @@
+ 		if (mask & STATX_BLOCKS) {
+ 			state.statx_buf.stx_blocks = stat_buf.st_blocks;
+ 		}
+-		if (mask & STATX_BTIME) {
+-			// stat() doesn't expose this, take ctime
+-			state.statx_buf.stx_btime.tv_sec = stat_buf.st_ctim.tv_sec;
+-			state.statx_buf.stx_btime.tv_nsec = stat_buf.st_ctim.tv_nsec;
+-		}
++		state.statx_buf.stx_dev_major = major(stat_buf.st_dev);
++		state.statx_buf.stx_dev_minor = minor(stat_buf.st_dev);
+ 		state.statx_buf.stx_rdev_major = major(stat_buf.st_rdev);
+ 		state.statx_buf.stx_rdev_minor = minor(stat_buf.st_rdev);
+ 		state.updated_stats = true;
+-	} else {
+-		status = read_data(tracee, &state.statx_buf, peek_reg(tracee, ORIGINAL, SYSARG_5), sizeof(struct statx));
+-		if (status < 0) {
+-			return status;
+-		}
+ 	}
++
++extensions:
+ 
+ 	/* Notify extensions */
+ 	status = notify_extensions(tracee, STATX_SYSCALL, (intptr_t) &state, 0);
+--- a/src/tracee/statx.h
++++ b/src/tracee/statx.h
+@@ -11,7 +11,7 @@
+  * for STATX_SYSCALL event
+  */
+ struct statx_syscall_state {
+-	/* Host path to statx()'d file */
++	/* Host path used by link2symlink; empty for native directory results. */
+ 	char host_path[PATH_MAX];
+ 
+ 	/* This is statx structure that will be returned

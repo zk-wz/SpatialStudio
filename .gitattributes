@@ -1,8 +1,8 @@
 # 测试文档按原始字节保存，PDF xref 的空格属于文件格式。
 test-cases/**/*.pdf binary
 
-# Unified diff 的空白上下文行必须保留一个空格。
-upstream/patches/**/*.patch whitespace=-blank-at-eol
+# Unified diff 保留空白上下文及上下文标记后的上游 Tab 缩进。
+upstream/patches/**/*.patch whitespace=-blank-at-eol,-space-before-tab
 
 # Chromium 补丁保留 unified diff 的空白上下文。
 AppCenterServer/apps/chromium/patches/*.patch whitespace=-blank-at-eol

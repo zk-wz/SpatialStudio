@@ -1,0 +1,31 @@
+--- a/src/tracee/tracee.c
++++ b/src/tracee/tracee.c
+@@ -48,6 +48,7 @@
+ #include "compat.h"
+ 
+ static Tracees tracees;
++static bool terminated_tracees_pending;
+ 
+ 
+ /**
+@@ -350,6 +351,7 @@
+ {
+ 	finish_guest_seccomp_install(tracee, -EINTR);
+ 	tracee->terminated = true;
++	terminated_tracees_pending = true;
+ 
+ 	/* Case where the terminated tracee is marked
+ 	   to kill all tracees on exit.
+@@ -366,6 +368,12 @@
+ void free_terminated_tracees()
+ {
+ 	Tracee *next;
++
++	if (!terminated_tracees_pending)
++		return;
++
++	/* Destructors may terminate more tracees while this pass runs. */
++	terminated_tracees_pending = false;
+ 
+ 	/* Items can't be deleted when using LIST_FOREACH.  */
+ 	next = tracees.lh_first;

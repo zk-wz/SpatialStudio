@@ -1,0 +1,280 @@
+--- a/src/extension/extension.h
++++ b/src/extension/extension.h
+@@ -51,8 +51,10 @@
+ 
+ 	/* The canonicalization succeed: "(char *) data1" is the
+ 	 * translated path from the host point-of-view.  It can be
+-	 * substituted by the extension.  If the extension returns <
+-	 * 0, then PRoot reports this errno as-is.  */
++	 * substituted by the extension. data2 is normally NULL; an
++	 * FdLeafLookup gives an FD-anchored lookup for a retained leaf.
++	 * Such a query may return > 0 to require the complete translation.
++	 * If the extension returns < 0, PRoot reports this errno. */
+ 	TRANSLATED_PATH,
+ 
+ 	/* The tracee enters a syscall, and PRoot hasn't do anything
+@@ -156,7 +158,19 @@
+ 	 * differently than the tracee does, as link2symlink does for the
+ 	 * files it hides in the l2s directory.  */
+ 	READLINK_PROC_FD,
++
++	/* Query whether a single-component O_PATH|O_NOFOLLOW openat may
++	 * retain its directory FD and relative pathname after the usual
++	 * final-path notifications. Every extension must explicitly return
++	 * 1; an unhandled query keeps the complete path translation. */
++	FD_LEAF_OPEN,
+ } ExtensionEvent;
++
++/* Stack-owned context, valid only during TRANSLATED_PATH notification. */
++typedef struct {
++	const char *logical_path;
++	const char *lookup_path;
++} FdLeafLookup;
+ 
+ #define CLONE_RECONF ((word_t) -1)
+ 
+--- a/src/extension/fake_id0/fake_id0.c
++++ b/src/extension/fake_id0/fake_id0.c
+@@ -1203,6 +1203,16 @@
+ int fake_id0_callback(Extension *extension, ExtensionEvent event, intptr_t data1, intptr_t data2)
+ {
+ 	switch (event) {
++	case FD_LEAF_OPEN: {
++#ifdef USERLAND
++		return 0;
++#else
++		Config *config = talloc_get_type_abort(extension->config, Config);
++		/* Fake root still needs its full permission-override walk. */
++		return config->euid != 0;
++#endif
++	}
++
+ 	case INITIALIZATION: {
+ 		const char *uid_string = (const char *) data1;
+ 		const char *gid_string;
+--- a/src/extension/link2symlink/link2symlink.c
++++ b/src/extension/link2symlink/link2symlink.c
+@@ -158,12 +158,14 @@
+  * host path -- refers to.  This function returns -errno if @link is
+  * not a faked hard link or if it is a broken one, otherwise 0.
+  */
+-static int resolve_faked_hard_link(const char link[PATH_MAX], char final[PATH_MAX])
++static int resolve_faked_hard_link_checked(const char link[PATH_MAX], char final[PATH_MAX], bool *recognized)
+ {
+ 	char intermediate[PATH_MAX];
+ 	const char *name;
+ 	int status;
+ 
++	if (recognized != NULL)
++		*recognized = false;
+ 	status = my_readlink(link, intermediate);
+ 	if (status < 0)
+ 		return status;
+@@ -176,7 +178,14 @@
+ 	if (strncmp(name, PREFIX, strlen(PREFIX)) != 0)
+ 		return -EINVAL;
+ 
++	if (recognized != NULL)
++		*recognized = true;
+ 	return my_readlink(intermediate, final);
++}
++
++static int resolve_faked_hard_link(const char link[PATH_MAX], char final[PATH_MAX])
++{
++	return resolve_faked_hard_link_checked(link, final, NULL);
+ }
+ 
+ /**
+@@ -764,7 +773,7 @@
+  * When @translated_path is a faked hard-link, replace it with the
+  * point it (internally) points to.
+  */
+-static void translated_path(Extension *extension, char translated_path[PATH_MAX])
++static int translated_path(Extension *extension, char translated_path[PATH_MAX], const FdLeafLookup *lookup)
+ {
+ 	Tracee *tracee = TRACEE(extension);
+ 	char final[PATH_MAX];
+@@ -778,11 +787,11 @@
+ 	    || sysnum == PR_rename
+ 	    || sysnum == PR_renameat
+ 	    || sysnum == PR_renameat2) {
+-		return;
++		return 0;
+ 	}
+ 
+ 	if (should_skip_file_access_due_to_f2fs_bug(tracee, translated_path))
+-		return;
++		return 0;
+ 
+ 	/* The canonicalization dereferenced the faked hard links this
+ 	 * path was made of, including its last component when this
+@@ -790,11 +799,25 @@
+ 	if (is_open_syscall(sysnum))
+ 		remember_opened_link(extension, translated_path);
+ 
+-	if (resolve_faked_hard_link(translated_path, final) < 0)
+-		return;
++	bool fd_lookup = lookup != NULL && strcmp(translated_path, lookup->logical_path) == 0;
++	bool recognized = false;
++	int result = resolve_faked_hard_link_checked(translated_path, final, &recognized);
++	/* The usual logical pathname is cheaper than procfs traversal. Only
++	 * fall back to the live FD when that name can no longer be inspected;
++	 * EINVAL is the expected result for a normal non-symlink leaf. */
++	if (fd_lookup && result == -1 && errno != EINVAL)
++		result = resolve_faked_hard_link_checked(lookup->lookup_path, final, &recognized);
++	if (result < 0) {
++		/* Inspect the leaf through its FD when ancestor search rights
++		 * were revoked. An unresolved hidden hard-link chain must
++		 * never leak as an ordinary backing symlink descriptor. */
++		if (fd_lookup && (recognized || (result == -1 && errno != EINVAL && errno != ENOENT)))
++			return 1;
++		return 0;
++	}
+ 
+ 	strcpy(translated_path, final);
+-	return;
++	return 0;
+ }
+ 
+ /**
+@@ -911,6 +934,9 @@
+ 	int status;
+ 
+ 	switch (event) {
++	case FD_LEAF_OPEN:
++		return 1;
++
+ 	case INITIALIZATION: {
+ 		/* List of syscalls handled by this extensions.  */
+ 		static FilteredSysnum filtered_sysnums[] = {
+@@ -1102,8 +1128,7 @@
+ 	}
+ 
+ 	case TRANSLATED_PATH:
+-		translated_path(extension, (char *) data1);
+-		return 0;
++		return translated_path(extension, (char *)data1, (const FdLeafLookup *)data2);
+ 
+ 	case STATX_SYSCALL:
+ 		link2symlink_handle_statx((struct statx_syscall_state *) data1);
+--- a/src/extension/mountinfo/mountinfo.c
++++ b/src/extension/mountinfo/mountinfo.c
+@@ -192,6 +192,9 @@
+         intptr_t data1 UNUSED, intptr_t data2 UNUSED)
+ {
+     switch (event) {
++	case FD_LEAF_OPEN:
++		return 1;
++
+     case TRANSLATED_PATH:
+ 	{
+ 		Tracee *tracee = TRACEE(extension);
+--- a/src/extension/sysvipc/sysvipc.c
++++ b/src/extension/sysvipc/sysvipc.c
+@@ -158,6 +158,9 @@
+ int sysvipc_callback(Extension *extension, ExtensionEvent event, intptr_t data1, intptr_t data2)
+ {
+ 	switch (event) {
++	case FD_LEAF_OPEN:
++		return 1;
++
+ 	case INITIALIZATION:
+ 	{
+ 		Tracee *tracee = TRACEE(extension);
+--- a/src/syscall/enter.c
++++ b/src/syscall/enter.c
+@@ -1807,6 +1807,76 @@
+ 	if (!is_proc_userns_file(host_path))
+ 		return;
+ 	(void) set_sysarg_path(tracee, "/dev/null", reg);
++}
++
++/* Return 1 when the native directory-relative operation was retained (or
++ * redirected by a final-path extension), 0 for the complete translation,
++ * and -errno for a genuine extension/memory failure. No metadata is cached.
++ * The kernel still performs the original operation and supplies its result. */
++static int __attribute__((noinline, cold)) try_fd_leaf_open(Tracee *tracee, int dirfd, const char *leaf, int flags)
++{
++	Extension *extension;
++	char host_base[PATH_MAX], guest_base[PATH_MAX];
++	char host_leaf[PATH_MAX], native_leaf[PATH_MAX];
++	int status;
++
++	if (dirfd == AT_FDCWD || leaf[0] == '\0' || strchr(leaf, '/') != NULL
++			|| strcmp(leaf, ".") == 0 || strcmp(leaf, "..") == 0
++			|| (flags & (O_PATH | O_NOFOLLOW)) != (O_PATH | O_NOFOLLOW)
++			|| (flags & ~(O_PATH | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC | O_NOCTTY)) != 0
++			|| tracee->glue_type != 0)
++		return 0;
++
++	if (tracee->extensions != NULL) {
++		LIST_FOREACH(extension, tracee->extensions, link)
++			if (extension->callback(extension, FD_LEAF_OPEN, 0, 0) != 1)
++				return 0;
++	}
++
++	status = readlink_proc_pid_fd(tracee->pid, dirfd, host_base);
++	if (status < 0 || host_base[0] != '/')
++		return 0;
++	strcpy(guest_base, host_base);
++	if (detranslate_path(tracee, guest_base, NULL) < 0)
++		return 0;
++	status = join_paths(2, native_leaf, host_base, leaf);
++	if (status < 0)
++		return 0;
++
++	status = notify_extensions(tracee, GUEST_PATH, (intptr_t)guest_base, (intptr_t)leaf);
++	if (status != 0)
++		return status < 0 ? status : 0;
++	status = join_paths(2, host_leaf, guest_base, leaf);
++	if (status < 0 || substitute_binding(tracee, GUEST, host_leaf) < 0
++			|| strcmp(host_leaf, native_leaf) != 0)
++		return 0;
++
++	/* Keep the existing special-file routing in the complete path. */
++	if (is_proc_userns_file(host_leaf))
++		return 0;
++	status = notify_extensions(tracee, HOST_PATH, (intptr_t)host_leaf, true);
++	if (status < 0)
++		return status;
++	{
++		char anchor[PATH_MAX];
++		int length = snprintf(anchor, sizeof(anchor), "/proc/%d/fd/%d/%s",
++				tracee->pid, dirfd, leaf);
++		if (length < 0 || (size_t)length >= sizeof(anchor))
++			return 0;
++		FdLeafLookup lookup = { native_leaf, anchor };
++		status = notify_extensions(tracee, TRANSLATED_PATH,
++				(intptr_t)host_leaf, (intptr_t)&lookup);
++		if (status != 0)
++			return status < 0 ? status : 0;
++	}
++
++	/* link2symlink and mountinfo may still redirect the actual target. */
++	if (strcmp(host_leaf, native_leaf) != 0) {
++		status = set_sysarg_path(tracee, host_leaf, SYSARG_2);
++		if (status < 0)
++			return status;
++	}
++	return 1;
+ }
+ 
+ /**
+@@ -2560,6 +2630,17 @@
+ 			status = translate_path2(tracee, dirfd, path, SYSARG_2, SYMLINK);
+ 		else
+ 			status = translate_path2(tracee, dirfd, path, SYSARG_2, REGULAR);
++		/* A directory FD remains valid after ancestor search rights or
++		 * names change. Recover only these translation failures; keep
++		 * the normal path and its cost unchanged. */
++		if (syscall_number == PR_openat
++				&& (status == -EACCES || status == -ENOENT || status == -ENOTDIR)) {
++			int recovered = try_fd_leaf_open(tracee, dirfd, path, flags);
++			if (recovered > 0)
++				status = 0;
++			else if (recovered < 0)
++				status = recovered;
++		}
+ 		if (status >= 0)
+ 			maybe_redirect_userns_file(tracee, SYSARG_2);
+ 		break;

@@ -70,14 +70,34 @@
         {
           "file": "upstream/patches/proot/0008-check-kernel-policy-before-emulation.patch",
           "sha256": "f0f31969021ff3752984d92badacabebbedafa8c0e1ad313eba79a8f341593e0",
-          "note": "\u5185\u6838\u5148\u8fc7\u6ee4\u539f\u59cb\u8c03\u7528\uff0c\u4fdd\u7559\u96f6\u6807\u8bb0\u62d2\u7edd\uff1b\u65e0\u5b89\u5168\u4e2d\u4ecb\u65f6\u62d2\u7edd\u5b89\u88c5\u8fc7\u6ee4\u5668"
+          "note": "内核先过滤原始调用，保留零标记拒绝；无安全中介时拒绝安装过滤器"
+        },
+        {
+          "file": "upstream/patches/proot/0009-preserve-native-statx-results.patch",
+          "sha256": "09644edd57a4123f13a050ee9c6d00fa689e348ac6cd575b56e6acd61b10156f",
+          "note": "保留statx内核错误，成功目录不重复反查路径，SIGSYS兼容不伪造出生时间"
+        },
+        {
+          "file": "upstream/patches/proot/0010-preserve-nofollow-dirfd-leaf.patch",
+          "sha256": "b3b38e6ff33483e498ab6d40fb88d1a4c0470c8ad7b28aad077ea0cb95537386",
+          "note": "完整翻译因祖先路径失败时恢复合法NOFOLLOW目录FD叶项调用，保留真实权限与扩展；无默认通用快路径"
+        },
+        {
+          "file": "upstream/patches/proot/0011-skip-idle-terminated-tracee-sweeps.patch",
+          "sha256": "0b271bfd47c35829bee9bb2616df0175cf482abb1a20104d4c398a4ff6e15013",
+          "note": "仅在有tracee标记退出后执行安全点回收遍历；清理前复位待回收标志，保留析构回调重新触发及Guest ptrace僵尸通知。无退出事件时避免逐系统调用扫描全部线程；不改变应用、调度优先级或内核结果。"
+        },
+        {
+          "file": "upstream/patches/proot/0012-preserve-real-netlink-results.patch",
+          "sha256": "91a66327a4540a93b95d40a2c3f2eddd405832f04a9c570152eeeede9b78695b",
+          "note": "撤除NETLINK_ROUTE替换Unix套接字、合成接口与成功ACK，保留原始socket/消息及内核权限结果，避免地址枚举在假套接字永久阻塞。"
         }
       ],
       "artifacts": {
-        "libspatial_proot.so": "c379fe508fc88dd0c2cf2b66b23d1413aad8577002f88c6cddd5ca669f9281c7",
+        "libspatial_proot.so": "9ca2dece8ef804204dc6c9476c17a2fe7a12e2c77ac5a5550f0ecf8da6f7a159",
         "libspatial_proot_loader.so": "b47aa59668582d89e25b15bf06bd90db4ceef023251f6ef4ce45e1674644593e"
       },
-      "mainBuildId": "4de510cf9d3f3d007b7b7e14a515fb45a2ead249"
+      "mainBuildId": "efe382445497bab69cfc1f8691e92bacd88e8588"
     },
     "libandroidShmem": {
       "source": "https://github.com/termux/libandroid-shmem",
@@ -90,7 +110,7 @@
         {
           "file": "upstream/patches/libandroid-shmem/0001-bound-key-lookup-and-honor-create.patch",
           "sha256": "d5500240f0b94ca2cd7e0ed4a0bb75bc92d55f71fd603616dc9485040c277842",
-          "note": "\u9075\u5b88key\u521b\u5efa\u4e0e\u67e5\u627e\u8bed\u4e49\uff0c\u4f7f\u7528\u8fd0\u884c\u65f6\u4e34\u65f6\u76ee\u5f55\u5e76\u8fd4\u56de\u6743\u9650\u9519\u8bef\uff0c\u907f\u514d\u65e0\u9650\u91cd\u8bd5"
+          "note": "遵守key创建与查找语义，使用运行时临时目录并返回权限错误，避免无限重试"
         }
       ]
     },
@@ -250,7 +270,7 @@
         {
           "file": "upstream/patches/mesa/0003-kgsl-nonblocking-timestamp-poll.patch",
           "sha256": "5c971e645097b677577dc26e4910feb3b1a95bd5ffd71771def6e7e87ca6168b",
-          "note": "\u5019\u9009\uff1aKGSL \u96f6\u8d85\u65f6\u8bfb\u53d6 retired timestamp\uff0c\u907f\u514d\u8fdb\u5165\u65e0\u9650\u7b49\u5f85\uff1b\u6b63\u8d85\u65f6\u5411\u4e0a\u53d6\u6574\uff0c\u5e76\u4fdd\u7559\u65e0\u9650\u7b49\u5f85\u7684\u9971\u548c\u8f6c\u6362\u3002\u5c1a\u5f85\u771f\u673a A/B \u4e0e\u5b8c\u6574 Debug smoke\u3002"
+          "note": "候选：KGSL 零超时读取 retired timestamp，避免进入无限等待；正超时向上取整，并保留无限等待的饱和转换。尚待真机 A/B 与完整 Debug smoke。"
         },
         {
           "file": "upstream/patches/mesa/0004-surfaceless-fdless-zink-kopper.patch",
@@ -379,7 +399,7 @@
         {
           "file": "upstream/patches/usvg/0001-author-important-cascade.patch",
           "sha256": "bc427647c02f775bfeb21e3ee5b3f74a60bbe7df0df6c4ffba5decab14cb3d3e",
-          "note": "\u4fdd\u6301\u540c\u4e00\u4f5c\u8005\u6765\u6e90\u4e0bimportant\u58f0\u660e\u7684\u7279\u5f02\u6027\u4e0e\u6e90\u7801\u987a\u5e8f"
+          "note": "保持同一作者来源下important声明的特异性与源码顺序"
         }
       ]
     }
@@ -416,7 +436,7 @@
         "url": "https://ziglang.org/download/0.16.0/zig-x86_64-linux-0.16.0.tar.xz",
         "sha256": "70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
       },
-      "meson": "1.8.3",
+      "meson": "1.11.0",
       "ninja": "1.13.0",
       "archBootstrap": {
         "version": "2026.08.01",
