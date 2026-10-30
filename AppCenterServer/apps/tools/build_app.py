@@ -232,6 +232,8 @@ def pack(directory, lock, work, basis, *, reuse_payload=False):
         target.chmod(0o755)
     from browser_defaults import stage_defaults
     _, app, _ = recipe(directory.name, lock['version'])
+    from gecko_window_context import stage_integration
+    stage_integration(stage, lock)
     stage_defaults(stage, app, lock)
     if any('WebBrowser' in row['categories'] for row in app['client']):
         info['depend'] = list(dict.fromkeys(info.get('depend', []) + ['xdg-utils', 'util-linux']))
@@ -248,6 +250,7 @@ def pack(directory, lock, work, basis, *, reuse_payload=False):
         schemaVersion=1, upstreamVersion=lock['version'], packageVersion=lock['packageVersion'],
         source=lock['source'], patches=lock['patches'], build=lock['build'],
         browserDefaults=lock.get('browserDefaults'), repackFrom=lock.get('repackFrom'),
+        geckoWindowContext=lock.get('geckoWindowContext'),
         toolchain=json.loads((work / 'toolchain.json').read_text())))
     output = work / 'output'
     output.mkdir(exist_ok=True)

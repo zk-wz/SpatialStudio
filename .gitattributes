@@ -12,3 +12,6 @@ AppCenterServer/apps/deepseek-harness/patches/*.patch whitespace=-blank-at-eol
 
 # Blender补丁保留unified diff的空白上下文。
 AppCenterServer/apps/blender/patches/*.patch whitespace=-blank-at-eol,-blank-at-eof
+
+# Zotero 归档补丁保留末尾空白上下文，不能改写已锁定补丁字节。
+AppCenterServer/apps/zotero/patches/*.patch whitespace=-blank-at-eol,-blank-at-eof

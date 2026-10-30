@@ -1,0 +1,107 @@
+{
+  "schemaVersion": 1,
+  "version": "10.0.7-2",
+  "mode": "binary",
+  "packageVersion": "10.0.7-2",
+  "package": {
+    "name": "zotero",
+    "version": "10.0.7-2",
+    "architecture": "aarch64",
+    "filename": "zotero-10.0.7-2-aarch64.pkg.tar.xz",
+    "license": [
+      "AGPL-3.0-or-later"
+    ]
+  },
+  "patches": [
+    {
+      "file": "patches/0003-runtime-build-identity.json",
+      "sha256": "188950194f826c0cdfee7b45d1f0ad35b23a0622154cb291d88b883f68552ebe"
+    }
+  ],
+  "source": {
+    "format": "tar.xz",
+    "packageName": "zotero",
+    "architecture": "arm64",
+    "version": "10.0.7",
+    "filename": "Zotero-10.0.7_linux-arm64.tar.xz",
+    "url": "https://download.zotero.org/client/release/10.0.7/Zotero-10.0.7_linux-arm64.tar.xz",
+    "sha256": "0f43d7c46008b11322dfe3ee9198ac4e1cedc383414b6e6c1c6bc0fd14e2145e",
+    "archiveRoot": "Zotero_linux-arm64"
+  },
+  "build": {
+    "buildDate": 1793345731,
+    "primaryBinary": "usr/lib/zotero/zotero-bin",
+    "primaryBinarySha256": "28578378e39c02135826f4e693924ce4b18132e5c4ffae15f94c69413ec5b4e8",
+    "installDirectory": "usr/lib/zotero",
+    "desktopId": "zotero.desktop",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "bash",
+      "cairo",
+      "dbus",
+      "dbus-glib",
+      "fontconfig",
+      "freetype2",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libgcc",
+      "gcc-libs",
+      "libx11",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxrandr",
+      "libxt",
+      "libxkbcommon",
+      "libglvnd",
+      "mesa",
+      "nspr",
+      "nss",
+      "pango",
+      "wayland",
+      "xdg-utils"
+    ],
+    "commandEntries": [
+      {
+        "path": "usr/bin/zotero",
+        "target": "usr/lib/zotero/zotero",
+        "sha256": "49a6f4b50321bbb608dbfbe55c156c11fe91d719e015e5272231567aa041df83"
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "name": "dbus-glib",
+      "version": "0.116-1",
+      "architecture": "aarch64",
+      "filename": "dbus-glib-0.116-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/dbus-glib-0.116-1-aarch64.pkg.tar.xz",
+      "sha256": "1518e4d53c4c7710d5d52f887575c937039f6fe62bdbde4c1402f8e83f118dcf",
+      "signatureSha256": "fd15e338ad2b1f58653fe8a08977501845d9213242605bcb88b477b87f76e47e",
+      "size": 124696,
+      "license": [
+        "AFL-2.1 OR GPL-2.0-or-later"
+      ]
+    }
+  ],
+  "geckoPolicies": {
+    "schemaVersion": 1,
+    "path": "usr/lib/zotero/distribution/policies.json",
+    "policies": {
+      "DisableAppUpdate": true
+    },
+    "sha256": "e977c3d690224dd727d8761d2c0a66ba41bfd02ae0fd7850c4545d06b5a8e63c"
+  },
+  "geckoWindowContext": {
+    "schemaVersion": 1,
+    "path": "usr/lib/zotero/app/omni.ja",
+    "beforeSha256": "d66db21fe8ea8db70a21540b51fe2a8fbbedf5bb237951aa9a332670f73fd5bb",
+    "afterSha256": "49d8fcec4f44245b9e93713ed366ba8c3f62073aec8ee6d17df5e4e41d8120bd",
+    "bootstrapBeforeSha256": "2d5a475bd0f9cd8f2e6c8a2ec6eb036bdffcabe4487549adf831823afb7f49f1",
+    "bootstrapAfterSha256": "ef612f6f186d2bcaefee7811c14a4916f06f8dd1bda5e4f5c7eb8be6b8afce65",
+    "moduleSha256": "03f09afb31ba48066c7d374e8eb205d3b5867e4a39df355b654cc282251e4124"
+  }
+}

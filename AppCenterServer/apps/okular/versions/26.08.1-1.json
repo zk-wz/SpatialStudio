@@ -1,0 +1,1726 @@
+{
+  "schemaVersion": 1,
+  "version": "26.08.1-1",
+  "mode": "repository",
+  "packageVersion": "26.08.1-1",
+  "package": {
+    "name": "okular",
+    "version": "26.08.1-1",
+    "architecture": "aarch64",
+    "filename": "okular-26.08.1-1-aarch64.pkg.tar.xz",
+    "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/okular-26.08.1-1-aarch64.pkg.tar.xz",
+    "sha256": "a93a86353ebb43416701f546d834e8545e9ca3f1485324c03b82c17805a6b460",
+    "signatureSha256": "c3b2a9e67d8c86281ae38ef8802b0f7e21c0d6d44ccf8a676df42b0a199a84da",
+    "size": 7020776,
+    "license": [
+      "GPL-2.0-or-later",
+      "LGPL-2.0-or-later"
+    ]
+  },
+  "patches": [],
+  "dependencies": [
+    {
+      "name": "threadweaver",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "threadweaver-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/threadweaver-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "30b7b7c51896c4ee9327c11c6db2759e08455cd7b4edfd7a3c7328cf9163a7e0",
+      "signatureSha256": "dfeb94151d7a8b269ba4fe51f3704a6227013ec2c51ca4b3e68304f6e1592c1a",
+      "size": 76872,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "qt6-speech",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-speech-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-speech-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "3b92082f4fdf8547ae360c3cb1672aeb62099b6c05e448be01a03a85acf20342",
+      "signatureSha256": "679fcfe14db82db51e6c06b9b2f2e01fb8706871d901dc674e922fd3daddc32e",
+      "size": 133280,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "qt6-multimedia",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-multimedia-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-multimedia-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "f1289f90afcf7bb96a69a4e0364c7420c9e9331e98ed3ae92afa9e4282403d8b",
+      "signatureSha256": "e7ba3188d92224bd0865f9f82e37bc73944f0337efa1c929ff12a637efb2981f",
+      "size": 1212180,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "qt6-multimedia-ffmpeg",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-multimedia-ffmpeg-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-multimedia-ffmpeg-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "043a8c0cd6b4180914140f4d77400ba5d95a65553977aa5d6672045b65049bf4",
+      "signatureSha256": "cfa15d49bed2a794e38aaea79d510c000702630f9afb13abd6126cd5d080d1c7",
+      "size": 469564,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "pipewire",
+      "version": "1:1.6.9-1",
+      "architecture": "aarch64",
+      "filename": "pipewire-1:1.6.9-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/packages/p/pipewire/pipewire-1:1.6.9-1-aarch64.pkg.tar.xz",
+      "sha256": "d711f2ba44cf9be3800b168f1d68d7791e2838c2bbefde26deff56a26eaccae2",
+      "signatureSha256": "128286cc9966ac4fb0152d53af7e5b304b693c097d4becb3cef76ccd58c640b1",
+      "size": 264148,
+      "license": [
+        "MIT",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "purpose",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "purpose-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/purpose-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "34b63d088c5762723e60ff63be0121ad912e567d283f6c187c268e3fcd6cf149",
+      "signatureSha256": "864fed15cbcb89a7670a599edb8d7cb1b822472bf5e5054e13a5014d08ea9305",
+      "size": 427448,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "libaccounts-qt",
+      "version": "1.17-2",
+      "architecture": "aarch64",
+      "filename": "libaccounts-qt-1.17-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libaccounts-qt-1.17-2-aarch64.pkg.tar.xz",
+      "sha256": "ebbb2216919b592d9fc8e7bbcedb18d51f92482456988c1e0169de98490f8aa5",
+      "signatureSha256": "5e9de7046ad5229df33049ffd007cae7ad8b8d4d1af48bb73d46c665e7a05287",
+      "size": 53000,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libaccounts-glib",
+      "version": "1.27-3",
+      "architecture": "aarch64",
+      "filename": "libaccounts-glib-1.27-3-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libaccounts-glib-1.27-3-aarch64.pkg.tar.xz",
+      "sha256": "8c1fb06db578aeba056d8713c2bceb123f8b2c2b83b8925e9c8c98761cfeae15",
+      "signatureSha256": "5dcc34c8bf3d5bb59072328bc784aa151857918b2c6b366c9a547b10efab908f",
+      "size": 115112,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "kservice",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kservice-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kservice-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "5fca171c9460165491b8fe8aa0e8df2e6346fdf783eb2d2522816d624db2939e",
+      "signatureSha256": "526a8dcd45ac387877069ed198d6b2e32030d7524f4d8b3fbc5ff8180a27e20a",
+      "size": 232628,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "ki18n",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "ki18n-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/ki18n-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "a717e89e78026a62de16b6cee9a7e9384bc6c7b98d9f649e5c7a88fba5b499cf",
+      "signatureSha256": "925dbe2b7a2c9b1e5a547b9ee5118fea91e8893d2f3932a1018a477bbebaa353",
+      "size": 1511468,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kcoreaddons",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kcoreaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kcoreaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "a7577ec19df7d2263dc9b0aa541078c90e5af91261769c232481db2061e6d1c3",
+      "signatureSha256": "e837cda12f0d128496733cec687011b2fb43ba305ca37f7c08aa0f9750755f1c",
+      "size": 677688,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kconfig",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kconfig-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kconfig-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "4a4d57cd8a9c2a201e77eda09e62226522837d82995605b788e5ec252e94eb4a",
+      "signatureSha256": "480a69bd9eda29c8070d67896ecd1f3d6f76a5a669027188d91924b9dd5a2dee",
+      "size": 487460,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "knotifications",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "knotifications-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/knotifications-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "9952c4ec76bffa43539d034b1c566e6ae52038e44f863cc048d511e97f35d874",
+      "signatureSha256": "67eefcb32306d73f3cef586d59597d201d1764ca25c2fe3b6600df6789607dc2",
+      "size": 141660,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "libcanberra",
+      "version": "1:0.30+r2+gc0620e4-6",
+      "architecture": "aarch64",
+      "filename": "libcanberra-1:0.30+r2+gc0620e4-6-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libcanberra-1:0.30+r2+gc0620e4-6-aarch64.pkg.tar.xz",
+      "sha256": "7ffd54a1466c6b8d9feba119c4dbb2fc87d7b1bf6f15ea10f2dd57e15c679839",
+      "signatureSha256": "97933b1f8a5beb0dad0a6d5de124a923d5b04d28a50519cb7795c9a12b250964",
+      "size": 78964,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "sound-theme-freedesktop",
+      "version": "0.8-6",
+      "architecture": "any",
+      "filename": "sound-theme-freedesktop-0.8-6-any.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/sound-theme-freedesktop-0.8-6-any.pkg.tar.xz",
+      "sha256": "00e9d7c2aa6c5346066abc350c91a1b8b6c0a0d57a6fd825d9916198fdea92c8",
+      "signatureSha256": "7dfa9bdee08f531e399189e7e0c099e0d2ce54be4b13969169e2609e1de51dd2",
+      "size": 377020,
+      "license": [
+        "GPL-2.0-only",
+        "GPL-2.0-or-later",
+        "LGPL-2.0-or-later",
+        "CC-BY-SA-3.0",
+        "CC-BY-3.0",
+        "CC-BY-4.0"
+      ]
+    },
+    {
+      "name": "kitemmodels",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kitemmodels-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kitemmodels-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "daa0040c00cdf14224d2ad38f59847dff2d301cb875c1bd9f8f3141f3d1d88a3",
+      "signatureSha256": "5e1e9733dd0d7ad94d580c237526c34dd6e3fedebf3d9db078f10db50fca755a",
+      "size": 148124,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kirigami",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kirigami-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kirigami-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "44c1df0f91851cee34ea7d6d23fafd2a85cc16e37a44c255bcbbe2684a3aef63",
+      "signatureSha256": "145ae07513d75b8b6127594de5daa2672e6848f443f10bd17985030c9ccea97b",
+      "size": 1166232,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kio",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kio-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kio-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "edf55ec3d5dbd45b28411de648df3f6f963c2a8906d193dcc4efa293b2d7b02b",
+      "signatureSha256": "ae8d128b1b4dc07e8e37f941a8cce9aeea0be1689aacba98553b126feae01fec",
+      "size": 3643252,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "solid",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "solid-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/solid-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "b59e6b76e9fc8725ad7a2dd7be679041700b547cc9f00ffbb0cf555831f1d071",
+      "signatureSha256": "e45f27265fe37e1fcb3cd4d8badf333b80c9b120333067136a91bc522666ff29",
+      "size": 460180,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "upower",
+      "version": "1.91.4-1",
+      "architecture": "aarch64",
+      "filename": "upower-1.91.4-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/upower-1.91.4-1-aarch64.pkg.tar.xz",
+      "sha256": "cec61b74763010ffca27745e2773827b07a89f7c9b79e9d128855e5263c5af69",
+      "signatureSha256": "b769e4b0aa0765ed96f04f5dc623568290411d6f54e433987e74cddc6922151e",
+      "size": 162096,
+      "license": [
+        "GPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "libplist",
+      "version": "2.7.0-3",
+      "architecture": "aarch64",
+      "filename": "libplist-2.7.0-3-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libplist-2.7.0-3-aarch64.pkg.tar.xz",
+      "sha256": "d7dad53d8d174bdd6556dc6d8e60f3b49b2ee8749e39aef2642f6400bf1929a9",
+      "signatureSha256": "221305d6d168c9832fa416000d8997b293d18646bc7e61f59dbc92972549774a",
+      "size": 146200,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libimobiledevice",
+      "version": "1.4.0-2",
+      "architecture": "aarch64",
+      "filename": "libimobiledevice-1.4.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libimobiledevice-1.4.0-2-aarch64.pkg.tar.xz",
+      "sha256": "d3430b5f125168a47de50519905d9d203195f4fc4beb79268549f1b7447adff2",
+      "signatureSha256": "936b6b9ed688e0da61cee10a33d68b4a302caad4218436f06d18be3e8f40a5e4",
+      "size": 630616,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libusbmuxd",
+      "version": "2.1.1-2",
+      "architecture": "aarch64",
+      "filename": "libusbmuxd-2.1.1-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libusbmuxd-2.1.1-2-aarch64.pkg.tar.xz",
+      "sha256": "58573294f2f250cd230f383897a9d41cd6cf3b48fda601f9af14455c4eae6d65",
+      "signatureSha256": "0b0232b58599677a4620e3a537d7dac48f0b4c498a9274d12e37ed41d24bf00d",
+      "size": 27392,
+      "license": [
+        "GPL-2.0-or-later AND LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libimobiledevice-glue",
+      "version": "1.3.2-1",
+      "architecture": "aarch64",
+      "filename": "libimobiledevice-glue-1.3.2-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libimobiledevice-glue-1.3.2-1-aarch64.pkg.tar.xz",
+      "sha256": "5f03793e06638133338af1d4358355625e2133bcfe9ef8070d62a8413d3fc054",
+      "signatureSha256": "8b7d9a1f2348a38aab03b962e64ed64d28a9f10e4bbd034e8ec28ee448bf3b4c",
+      "size": 35000,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libtatsu",
+      "version": "1.0.5-1",
+      "architecture": "aarch64",
+      "filename": "libtatsu-1.0.5-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libtatsu-1.0.5-1-aarch64.pkg.tar.xz",
+      "sha256": "48ad83e9ccb9df49d50731342b4823a8ef106a009cb2406ea2f653b231465c26",
+      "signatureSha256": "12f9fcf2fcc680ebd3cf329fe59b285fc46f3688ae3fbb6c76c4ae48002663d8",
+      "size": 17988,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "udisks2",
+      "version": "2.11.2-1",
+      "architecture": "aarch64",
+      "filename": "udisks2-2.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/udisks2-2.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "5b8b98acd55ceadbbed31813c90c8aa8c6773b32b2c52142888d09c81df94252",
+      "signatureSha256": "1ed0e1e0038e5719e687946bd72e214c08096d8c8e8767d93fdce3c3923d8739",
+      "size": 726396,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev-swap",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-swap-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-swap-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "9ff8297c040f57655b1c435af794224ac30cfefec50ef2a01ad2c734933a1c88",
+      "signatureSha256": "ba0c559ec0539a852c1f4ccbd5efbdbd7b570822a4b23b77d8702bf7fcc7e75d",
+      "size": 10988,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "199ae6e22c55d1c621ccbdf175d59a7c1933b16b00c77203d854570836d23a59",
+      "signatureSha256": "4c452cb6dafb3c29510fc23de3e3f6a9d50c11205d6d6bf28679f4adad0dc5c0",
+      "size": 257396,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev-smart",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-smart-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-smart-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "5c2534e5e986054e915b2dd64fa3aab9373d573c5a453e4def7ac71fb37a34a1",
+      "signatureSha256": "c5ccd273e1e43f45bc0c48a764b079341d3115cdf2b97a3ab12f6368eac17a13",
+      "size": 26292,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libatasmart",
+      "version": "0.19-8",
+      "architecture": "aarch64",
+      "filename": "libatasmart-0.19-8-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libatasmart-0.19-8-aarch64.pkg.tar.xz",
+      "sha256": "0c66ed04a747d3baf281f00b2b341e1d41624422509203666fe961326ef4039d",
+      "signatureSha256": "4fb7bb5a06e32ae52ae6af42e4d72841c421adc5205e672d3e7228e9040500a6",
+      "size": 28316,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev-part",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-part-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-part-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "6795401e58344230a74f0982564d2d822362aad65b48fe7486213730c368d0b6",
+      "signatureSha256": "de91a36a760e9dd4f6206aacbbbf4e67765891dff7f8e17ce015cc1cae39acaa",
+      "size": 17584,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev-nvme",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-nvme-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-nvme-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "75ac46abf9bbeb332faae5f2b0647807b72510bc40035a08db347b467b1d8ae4",
+      "signatureSha256": "56f26ca5a3d74cee983fbfeeae17065493ad6840b96d6b5887f3d7e4d607e2cf",
+      "size": 26688,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libnvme",
+      "version": "1.16.2-2",
+      "architecture": "aarch64",
+      "filename": "libnvme-1.16.2-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libnvme-1.16.2-2-aarch64.pkg.tar.xz",
+      "sha256": "564e3bec1adb6d370d7f44b86e75db981cb64ebccdf9b708b0fa44f9f2d4f77c",
+      "signatureSha256": "6d728fe971fdcc09b53f1c589d4ac48128230dc01eec6439b8b52481555c3bb2",
+      "size": 284860,
+      "license": [
+        "LGPL-2.1-only"
+      ]
+    },
+    {
+      "name": "libblockdev-loop",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-loop-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-loop-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "89761362aca9110443d274b9be600d67fc298627892fb895cbbfcbc8c1fc7e35",
+      "signatureSha256": "e8d36f53010f7623d8ffc1dcb1b70dd5e5f90bc9418efd5ae35ae9f9e1602921",
+      "size": 8944,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev-mdraid",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-mdraid-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-mdraid-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "110ae16f67194e4ef5d4f4495465c55713a70b4adb5e5ac342cae7853b39ec83",
+      "signatureSha256": "9557d472ce4361cb82fc045e5b1fc7effef5b9274e4da1fb62e92a3daf184500",
+      "size": 16012,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "mdadm",
+      "version": "4.6-2",
+      "architecture": "aarch64",
+      "filename": "mdadm-4.6-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/core/mdadm-4.6-2-aarch64.pkg.tar.xz",
+      "sha256": "a165c0279e845c03b7b20fcf67d88050d770c2ab15754b0a48728f3631f7f43e",
+      "signatureSha256": "fb329b3ede756755fa83ddef444ffcd218c4a35e83dc8e6d21e4f84163228d9c",
+      "size": 382972,
+      "license": [
+        "GPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "libbytesize",
+      "version": "2.12-3",
+      "architecture": "aarch64",
+      "filename": "libbytesize-2.12-3-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libbytesize-2.12-3-aarch64.pkg.tar.xz",
+      "sha256": "33178b35d92c0398c30c51f866c3d5ef585cc9fecc54eb8e2f4a7d85fcb08b67",
+      "signatureSha256": "f3a75e796b481b01c553ac0e1901b2114034c37d98a78142d1fb645c3236cced",
+      "size": 23864,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev-fs",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-fs-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-fs-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "b9fe4f2aa2f1d13cfd5b4f6e58706cca8ad2811b66223a45c6797a4bfcd6b964",
+      "signatureSha256": "dc25a97db9bd6e8bdb47eb5cba77d01e488f43bd844eca2b55ce1543b3391332",
+      "size": 41520,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "parted",
+      "version": "3.7-1",
+      "architecture": "aarch64",
+      "filename": "parted-3.7-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/parted-3.7-1-aarch64.pkg.tar.xz",
+      "sha256": "8168e03b992080c00e3e5d48e886a393e71679d1f7cac300aa0048422c45516f",
+      "signatureSha256": "bd25e5d94007d7f14833bad9593d64013b261cdcf728a8f9e1182ecc71f3f006",
+      "size": 519880,
+      "license": [
+        "GPL-3.0-or-later"
+      ]
+    },
+    {
+      "name": "libblockdev-crypto",
+      "version": "3.5.0-2",
+      "architecture": "aarch64",
+      "filename": "libblockdev-crypto-3.5.0-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libblockdev-crypto-3.5.0-2-aarch64.pkg.tar.xz",
+      "sha256": "531d6003ed1ada001dbe2ab2b97dacf8cb879bac51ff2ad7e1cb6b470c65ee6a",
+      "signatureSha256": "e8ed12ff8ddc78dc9af4bb76a4609dbb1c2cf14e54b48456fdd6d0bdb8277e73",
+      "size": 24268,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "volume_key",
+      "version": "0.3.12-12",
+      "architecture": "aarch64",
+      "filename": "volume_key-0.3.12-12-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/volume_key-0.3.12-12-aarch64.pkg.tar.xz",
+      "sha256": "0effd7c5a0b829498e8f8c0e45f238fb01338e29dd7880e52e2ccb423d8cb642",
+      "signatureSha256": "9957ae8b68788e2008d947f04d29111eae88bc3f82fe681dc56a00fededd7eef",
+      "size": 123192,
+      "license": [
+        "GPL2"
+      ]
+    },
+    {
+      "name": "media-player-info",
+      "version": "26-1",
+      "architecture": "any",
+      "filename": "media-player-info-26-1-any.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/media-player-info-26-1-any.pkg.tar.xz",
+      "sha256": "cda4dc89ecc58ed637ce067d14863a6aff1cc52f64e1dcdd427514d27e401270",
+      "signatureSha256": "c98b636fcd5e59a9e757e31f26bea92857483aaf3c859ba176e7155b3f7eed8d",
+      "size": 33376,
+      "license": [
+        "BSD-3-Clause"
+      ]
+    },
+    {
+      "name": "kwindowsystem",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kwindowsystem-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kwindowsystem-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "50c4a96d68e85c2d50c7a1bf603ca0c5bba8db792d47448fc533f1d3f66a6f5d",
+      "signatureSha256": "464d64aebd6877a6e8c10e989ef61660f406c0ff667c59f356f2528c6f0bf902",
+      "size": 241740,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kwidgetsaddons",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kwidgetsaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kwidgetsaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "107c6a349b9d08ffd78c8e73f5be7fd57d9d71884a026c3109c1a2e92cd284dd",
+      "signatureSha256": "cc3f8ea585b9872b597510c9b924d4dae9550bf1ef8f330d51b43e58ce47761a",
+      "size": 3780652,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kwallet",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kwallet-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kwallet-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "71dc366f9b262f4a34f7d624179948e39ef590708648fca01429f9138f24ee44",
+      "signatureSha256": "7ae4538b3fe09cebaed0118437f79b7ca8e6547c087484556d61f849ccbf2cee",
+      "size": 531996,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "qca-qt6",
+      "version": "2.3.12-1",
+      "architecture": "aarch64",
+      "filename": "qca-qt6-2.3.12-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/qca-qt6-2.3.12-1-aarch64.pkg.tar.xz",
+      "sha256": "ba31bdbc778ce1b1e4de3a0d63358e00e4818e7ac6d74906fb732832e259428d",
+      "signatureSha256": "42742cce8b08347a4526cebd90f7aaadf66b4938845da2e0a84ef213e5c527c1",
+      "size": 792852,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "qt6-5compat",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-5compat-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-5compat-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "a3441adbe560fb83e51bdc133d52c010d5a8e4c8311552d3cf17f50ece1c1124",
+      "signatureSha256": "376665e7e453144437a623c734951a3e134d0ffac6cdd8d56d2d0a864c99bf48",
+      "size": 479004,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "qt6-shadertools",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-shadertools-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-shadertools-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "a88e6a8d54af51e65a692a3782dc8436a50c206410a9248c147305e2049fdba8",
+      "signatureSha256": "48a0153f0be5054897ee850952b1e1a24b59e9e434003db26eeab4c0626e8cff",
+      "size": 1581060,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "kdbusaddons",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kdbusaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kdbusaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "9a83275d2361f1f21162fdccfb66e748badf5022d661a0ba31b387c9149d97f1",
+      "signatureSha256": "851b0a9ee35aef45eb7f07c5d2727750cbaa99cf9ae3effb26848753bbc9988d",
+      "size": 71900,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kcrash",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kcrash-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kcrash-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "d657cf1c084c4da3bb957c6630fc2c8c1ab8b5c30cd56e1eda0add694e53d208",
+      "signatureSha256": "db2f0ac73dd5932d8be44cb29688b6c57a6bdde2617aacf3b2e8036ecfa4fbd9",
+      "size": 29044,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kcolorscheme",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kcolorscheme-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kcolorscheme-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "f4474f635877c7cba6b45c94d05e7e1591954c24c593655f7248e5eba4a32b65",
+      "signatureSha256": "2bc1f2a03ff9bdf057171d2ca94cb0025aa62aa03750f23e680834417562e36e",
+      "size": 51948,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kguiaddons",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kguiaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kguiaddons-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "0fa115fbdd3a1feba3dde06f57162f0869677fdcff95176cd0614810ef5f6b78",
+      "signatureSha256": "c3370c99b2e72e784e7fe0a54bd4c98cef2d163d82245b78107dfc9f42ef2ba0",
+      "size": 210156,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kjobwidgets",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kjobwidgets-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kjobwidgets-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "82b7b2073a4496637b10a1d7bf8c3c2019e90644f2b5ac1180cfa4dd1bce23b2",
+      "signatureSha256": "0ce3fdd22d45b0149acc63e4fcd41ea59aaddcbdd4a25dfca6349260d0181a90",
+      "size": 175312,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kitemviews",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kitemviews-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kitemviews-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "44a16ccd2ff05ac75e497b1d8c25448281d8c3148e8f0ce42c4efa477475ed79",
+      "signatureSha256": "62d6dec6699488b26393c36bca00cd86b605b5fa1c86403aea3a4d0e7327e4ea",
+      "size": 121892,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kiconthemes",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kiconthemes-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kiconthemes-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "dbb5905bdf4863d98d35f0e49cf4a598db5d4d18e0b7449095cb65b10ba1a7d5",
+      "signatureSha256": "1ee73d9b616c053239532825065e4bd005bf927e5bca0f24e71fe41af336b7bf",
+      "size": 161796,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "karchive",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "karchive-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/karchive-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "e9068dd4d63a9c5b26e872a20ea2e5a56e68328f42371cb2fb44b384398931f9",
+      "signatureSha256": "509cc73c8e217494c8473121befb62afd1efbd5af14dc61965a6f3b6b113091d",
+      "size": 182992,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "breeze-icons",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "breeze-icons-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/breeze-icons-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "4bae4689032501156687a227024e56554820747644953c67fc8d2e2b6b0b045a",
+      "signatureSha256": "1d947856a8af79f6c078d96bd89fb0e3bb8bb868c5169f2bf06a4ec318ed7783",
+      "size": 11248116,
+      "license": [
+        "LGPL-3.0-or-later",
+        "LGPL-2.1-only"
+      ]
+    },
+    {
+      "name": "kcompletion",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kcompletion-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kcompletion-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "72115bcc7de66301e8eb8dabb97dd14f3fb9db47aecfdd877b878c388ce21ebf",
+      "signatureSha256": "ff94c6b51eef483a73d0d39d2686c1d89fa2f78693b9b57eaf3f7cfc9895be66",
+      "size": 125272,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kcodecs",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kcodecs-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kcodecs-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "6a2fbe172b303dd97a427931def8fa225afbd2da82547ce075ee49cd5f3e9d7d",
+      "signatureSha256": "977678003c0db2ce9f0753293e0c21af6284950c919234a50b77f7fd7627ad25",
+      "size": 192856,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kbookmarks",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kbookmarks-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kbookmarks-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "5a61e18a45b4dcf5c4ef70732d9c09df46dccdb26e597ddd691dc148ff8ebd57",
+      "signatureSha256": "8bf48e31c11d9efae28b42ff3f48db0dc29c078bf36452184ee33fa57562d98a",
+      "size": 121148,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kcmutils",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kcmutils-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kcmutils-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "7b26a52124ab2e45024f2ea9998ee93760953d69f687e916d9faa84d572b7f56",
+      "signatureSha256": "10eff6e42b17f99763388c1eeb3770b129683a0aa13b762ae5cbf0449982c5d6",
+      "size": 288612,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kxmlgui",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kxmlgui-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kxmlgui-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "07d9bfa95125695c843e036381335f064c62102e5b7c94274c9042f142fb1232",
+      "signatureSha256": "760939a7de0d971fd30b1e8049cc4eea85e3cc29da0fd3f7265fba7d652190e4",
+      "size": 767388,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kglobalaccel",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kglobalaccel-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kglobalaccel-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "761458fc3de37e1c80d31938b4925ea086e30e4b3da989561665454e00577868",
+      "signatureSha256": "019e146e38de550b010dd3a4707d32b967c3477ebb58c17dd136f566c2a7200d",
+      "size": 93108,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kconfigwidgets",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kconfigwidgets-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kconfigwidgets-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "99be668e40c27bbc4a6dc9970f5aa9b633dfeb6394e1fb45010f0ac687734766",
+      "signatureSha256": "578e3e504be9bb2db6e74251e0cbd8efce3e075a9fe5d7cd6c6c99d62fd4a06b",
+      "size": 333632,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kaccounts-integration",
+      "version": "26.08.1-1",
+      "architecture": "aarch64",
+      "filename": "kaccounts-integration-26.08.1-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kaccounts-integration-26.08.1-1-aarch64.pkg.tar.xz",
+      "sha256": "7db8b2d2a7227e1f105e69ad82ada1f6dcf9bb5cec882d1145a57836ad49988d",
+      "signatureSha256": "9beb90ea6284e8da012a3de63f6ff133fb542c32d45910d0ecd45432aa51b786",
+      "size": 143104,
+      "license": [
+        "GPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "signond",
+      "version": "8.61-3",
+      "architecture": "aarch64",
+      "filename": "signond-8.61-3-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/signond-8.61-3-aarch64.pkg.tar.xz",
+      "sha256": "cabb6570d92284e049ffbea90a6513c6250e247f0f28f4f5f67b30c03f9e28fb",
+      "signatureSha256": "ea87175376bc7e724d8332a0901257001458efdcaa0d58fdf003cdde5ee32113",
+      "size": 375468,
+      "license": [
+        "LGPL"
+      ]
+    },
+    {
+      "name": "signon-ui",
+      "version": "0.17+20231016-4",
+      "architecture": "aarch64",
+      "filename": "signon-ui-0.17+20231016-4-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/signon-ui-0.17+20231016-4-aarch64.pkg.tar.xz",
+      "sha256": "3b8c417a5251f6d6093f561d103aad114ec46a1b707a589a9985aa5185124d2b",
+      "signatureSha256": "aed33c00080299451aef035131a52835f0e1fc31cc58f821315b4c301ce46573",
+      "size": 103296,
+      "license": [
+        "GPL-3.0-only"
+      ]
+    },
+    {
+      "name": "qt6-webengine",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-webengine-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-webengine-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "f0442a79bacb667e86f0e9e5946b2151fe888d11b871df75be05fce74d0a66e5",
+      "signatureSha256": "c5e142c4f0b3e5657bfd7a92b1f9a481710556cf45595435ed32d858b4236d12",
+      "size": 85218636,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "re2",
+      "version": "2:2025.11.05-6",
+      "architecture": "aarch64",
+      "filename": "re2-2:2025.11.05-6-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/re2-2:2025.11.05-6-aarch64.pkg.tar.xz",
+      "sha256": "3b970a665b28815a94bd3695646e7dc42af77b78eb7370c4fea59cfedbb2395c",
+      "signatureSha256": "0f2ba44d069e7e9df738c212a3f8da82882c049ff69200d7d4684f73d6852e83",
+      "size": 194992,
+      "license": [
+        "BSD-3-Clause"
+      ]
+    },
+    {
+      "name": "benchmark",
+      "version": "1.9.5-2",
+      "architecture": "aarch64",
+      "filename": "benchmark-1.9.5-2-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/benchmark-1.9.5-2-aarch64.pkg.tar.xz",
+      "sha256": "710ab192abd501f2783bfb665377d0c3324a7619763a8b2afda0d69bc8798b96",
+      "signatureSha256": "19836d4c54a9eba85ba1dfccfb843b218b93d7b92a1d5f189e5aa2272965aecb",
+      "size": 222384,
+      "license": [
+        "Apache-2.0"
+      ]
+    },
+    {
+      "name": "qt6-webchannel",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-webchannel-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-webchannel-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "068b73e0663073046efbc741ed84eed5d2f8d3647e443ba0d42e87e38ddc40ce",
+      "signatureSha256": "164ca05fa9dbc69eab1f399cf3bb52addc6ed18bf3df1624672682f50e069bd7",
+      "size": 126432,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "qt6-positioning",
+      "version": "6.11.2-1",
+      "architecture": "aarch64",
+      "filename": "qt6-positioning-6.11.2-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/qt6-positioning-6.11.2-1-aarch64.pkg.tar.xz",
+      "sha256": "13472b62cc692587d879f56092dcb78993620ededbfa005950fc6a5484d55d0d",
+      "signatureSha256": "32336e2fa0d7fe2f05104caa85b4a5403869b109f3dde25ae6e6843c65aecbaf",
+      "size": 375208,
+      "license": [
+        "GPL-3.0-only",
+        "LGPL-3.0-only",
+        "LicenseRef-Qt-Commercial",
+        "Qt-GPL-exception-1.0"
+      ]
+    },
+    {
+      "name": "signon-plugin-oauth2",
+      "version": "0.25-4",
+      "architecture": "aarch64",
+      "filename": "signon-plugin-oauth2-0.25-4-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/signon-plugin-oauth2-0.25-4-aarch64.pkg.tar.xz",
+      "sha256": "cc8b2138cf40c684abffaa005ca509fcceabf5122a645500f78d5f9611039d15",
+      "signatureSha256": "845ccb71df59951a5893946ec783c56585bf3beb32a08fe9a46131b3a1eae11e",
+      "size": 75276,
+      "license": [
+        "LGPL"
+      ]
+    },
+    {
+      "name": "signon-kwallet-extension",
+      "version": "26.08.1-1",
+      "architecture": "aarch64",
+      "filename": "signon-kwallet-extension-26.08.1-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/signon-kwallet-extension-26.08.1-1-aarch64.pkg.tar.xz",
+      "sha256": "c4d53ac7e3af1668eb7cbafbaf367c834b7e65bd69e7de3113fe8fd9bfcafb3a",
+      "signatureSha256": "d2265b43a1b2bf3e6a0ce959ed7bd3581f310855694b60982d087a419760755c",
+      "size": 13984,
+      "license": [
+        "LGPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "poppler-qt6",
+      "version": "26.08.0-1",
+      "architecture": "aarch64",
+      "filename": "poppler-qt6-26.08.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/poppler-qt6-26.08.0-1-aarch64.pkg.tar.xz",
+      "sha256": "5eb848edb977e3d63b8ecf223830c6af6a191e254bd79920a8d47d0f28aa88dd",
+      "signatureSha256": "eacdf0a47a478276c00dcd6afa26ab6bf8ba3b5c0800cd98efcb64bc922d55c3",
+      "size": 237100,
+      "license": [
+        "GPL-2.0-only",
+        "GPL-3.0-or-later",
+        "LGPL-2.0-or-later",
+        "LGPL-2.1-or-later",
+        "MIT",
+        "HPND-sell-variant"
+      ]
+    },
+    {
+      "name": "phonon-qt6",
+      "version": "4.12.0-6",
+      "architecture": "aarch64",
+      "filename": "phonon-qt6-4.12.0-6-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/phonon-qt6-4.12.0-6-aarch64.pkg.tar.xz",
+      "sha256": "19093588289aa31a61c92798f7568a8ff50122d22b2541ebffc811fc1903a9a8",
+      "signatureSha256": "1657945c9d79b8a36ec3f5f0e867e7720200839abb2c69f44e6ca44e7ac5bbda",
+      "size": 396544,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "phonon-qt6-vlc",
+      "version": "0.12.0-6",
+      "architecture": "aarch64",
+      "filename": "phonon-qt6-vlc-0.12.0-6-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/phonon-qt6-vlc-0.12.0-6-aarch64.pkg.tar.xz",
+      "sha256": "4bc6c5b14726cfaa15dc39ee758d32fb80d7cc50e7ae4c55fdffe9c125ab35b1",
+      "signatureSha256": "5e8696b9c029b03b12d65c76f95806f8bfb41010b6e2da66357ddaab8d6f0043",
+      "size": 123064,
+      "license": [
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugins-base",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugins-base-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugins-base-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "56d8e792fe1cdb9f765ea61abffed4fd7e8a0c0799a673c9d8f46d03dc0130dd",
+      "signatureSha256": "c91051db4b8e94b57ecdc3d47015a6186d3a563d64379cac61c884b8996aed6f",
+      "size": 1987292,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-xml",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-xml-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-xml-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "16fe0ed8c69fbef0f23f7aac4a7313e11756be84de17de1aecaf69f41e31f737",
+      "signatureSha256": "2df78fc4ff705eb6e7a84503bfd7970f9293b3c4a8af0964cc20d8ef864b2f67",
+      "size": 8088,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libvlc",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "libvlc-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/libvlc-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "d7db4906d173ecb8c8cd421bcb914020cab04424dae30c55c9cd6850446079d9",
+      "signatureSha256": "817261132308f3f80e230b1476964b3ff18740e70c28754b02b9f2bb2912e450",
+      "size": 665028,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-vpx",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-vpx-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-vpx-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "499ff2578b53fa43c15941e4253dae86cc0fdf24c089f2e37098fa1037980779",
+      "signatureSha256": "e23fc4cd429662554d308a7877ae5d0737c4199f43ff85ef5f06829d2cc81454",
+      "size": 10568,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-vorbis",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-vorbis-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-vorbis-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "b8c362b44681e98e0d17c34f26e110ddc76f5ad3dd76a959d596995a4f769c4e",
+      "signatureSha256": "54d6d60cfda00b1dd5f96b5116d878ed92ef02334ccba787c5bbd137bb5e9566",
+      "size": 15800,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-twolame",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-twolame-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-twolame-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "28ae5456168d8635c5bad2f90a3593f6450f1d24cc3a43c86b3bb6c8f16c8030",
+      "signatureSha256": "2cd2f6bf1401741cb417c1db36e406c09362a85fbe94c588be84511182765058",
+      "size": 9912,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "twolame",
+      "version": "0.4.0-4",
+      "architecture": "aarch64",
+      "filename": "twolame-0.4.0-4-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/twolame-0.4.0-4-aarch64.pkg.tar.xz",
+      "sha256": "db9230d94c8677035632da0e98f3d20897e97adac61d78999b581ef8190bf949",
+      "signatureSha256": "605d892ce8a519e68055d3860400eada218123c904339c0d45b00c3ed87f715e",
+      "size": 79684,
+      "license": [
+        "LGPL2.1"
+      ]
+    },
+    {
+      "name": "vlc-plugin-theora",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-theora-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-theora-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "2e07c12e75f5674b1b7b348146e0ea29f6d12b345742a50727be0873da690c5b",
+      "signatureSha256": "acdb17bc235e2d31da42461de6e566903e641c2c68a2b1cea132b2e4250674e9",
+      "size": 14316,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-tag",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-tag-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-tag-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "9880265275cd73c692847356a33da2898b44b73dd7968e25cf5e9f972e7d0ce5",
+      "signatureSha256": "91a6a4f24b5f75725563d0757f16bfd4b50f9245c842c08496202346fdf0efbe",
+      "size": 37652,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "taglib",
+      "version": "2.3.2-1",
+      "architecture": "aarch64",
+      "filename": "taglib-2.3.2-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/taglib-2.3.2-1-aarch64.pkg.tar.xz",
+      "sha256": "923bbf78d57a2d724565055b425b3dba576bd7f5835e60377ecdf14d286ed430",
+      "signatureSha256": "e12530f0e4e0c2578ea39d44e2ba00b1001ce64e73c727e66b02bbe3bc56d809",
+      "size": 511372,
+      "license": [
+        "LGPL-2.1-only",
+        "MPL-1.1"
+      ]
+    },
+    {
+      "name": "vlc-plugin-speex",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-speex-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-speex-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "df49198b27b89261816efc75711c34c7b9c7c4233c02ea1a5777bfe9b7d0468c",
+      "signatureSha256": "d4834e5902d3a697fdb08ebe554db1d2c28c17e0bfc05368add7f244f60bbaed",
+      "size": 16160,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-shout",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-shout-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-shout-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "c00a5fe3a3c52ca024d9c7419e06aed7ea6ee333f7f04cf52ab861fd51a2586c",
+      "signatureSha256": "711c23c3bfebdcc8903fd61b2ffba08220cf6f9453e5549529247a1e7e686218",
+      "size": 10564,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libshout",
+      "version": "1:2.4.6-5",
+      "architecture": "aarch64",
+      "filename": "libshout-1:2.4.6-5-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libshout-1:2.4.6-5-aarch64.pkg.tar.xz",
+      "sha256": "4a3ca9096e6f311a36828798f85318fcac4a020385fc3c733b3b1157d953fb33",
+      "signatureSha256": "5325e60aa6ef8e5f6f993a15865cbe0391934a8b85e6a3b9de5ac66d15949a98",
+      "size": 66664,
+      "license": [
+        "LGPL"
+      ]
+    },
+    {
+      "name": "vlc-plugin-png",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-png-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-png-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "5524966ca8e3ab60c8583c124f03f6f7d18b1552485563dc0499f7878a4e68bf",
+      "signatureSha256": "27fa1c8875ea01f145ce702c29b158c994fc8d52f09f468cfb3410bb62da37c7",
+      "size": 9536,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-opus",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-opus-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-opus-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "02b5837be5e558c5bb0774faf059c576c53e272fe4ccd8f470059fe846641f95",
+      "signatureSha256": "ff2839e4256d0868a1280b1e9a7dd50202555874b9cd6dca5ce008d10dff561b",
+      "size": 15260,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-ogg",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-ogg-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-ogg-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "8a6117b000a51c448460e095a1a65801c2c0b717342f60b62f6b5f4200cda374",
+      "signatureSha256": "59502f2bd52528be3a4edfe6582511389091d2e603bd263bac1222c259b9894e",
+      "size": 59820,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-mpg123",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-mpg123-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-mpg123-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "797a9fcf8c5e438bed0550e99de8e41f4f56de9ef014bcb17eb679888221b8e6",
+      "signatureSha256": "eda74a782b4eedc6b130887e39cff841a8ecde2c6ac258ca95f9852eefc09ac5",
+      "size": 9592,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-matroska",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-matroska-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-matroska-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "d5feecbac81a85892750ed617166e0857574054c7bee4ef8badbb8af9dfcbfbf",
+      "signatureSha256": "b5f535c7547ba9f3cf886458164508faffacca7bed3938a2118f75b423f56c1f",
+      "size": 183792,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libmatroska",
+      "version": "1.7.2-2",
+      "architecture": "aarch64",
+      "filename": "libmatroska-1.7.2-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libmatroska-1.7.2-2-aarch64.pkg.tar.xz",
+      "sha256": "4a26a6b9fd1163157e5deaa290336c66161858c5c26d562a4bd4deb6b2dcee9e",
+      "signatureSha256": "c5aae99738df41caf0dad36fbd988bf3224be1b6b5f867576915be68829e424c",
+      "size": 115516,
+      "license": [
+        "LGPL2.1"
+      ]
+    },
+    {
+      "name": "libebml",
+      "version": "1.4.7-1",
+      "architecture": "aarch64",
+      "filename": "libebml-1.4.7-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libebml-1.4.7-1-aarch64.pkg.tar.xz",
+      "sha256": "3159b80221938eddf99dd0aab731861e0064d51131ab04fbdfbe4109586a4d30",
+      "signatureSha256": "85e2be289b3d1e9f43598fdcef7516782751274178ce7b78401e34aed8dfa1c5",
+      "size": 67960,
+      "license": [
+        "LGPL-2.1-only"
+      ]
+    },
+    {
+      "name": "vlc-plugin-journal",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-journal-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-journal-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "71ef89b8e13944616edc0efa2f2ba1f35f6b5f4720ce2beb898a7bfd244307a3",
+      "signatureSha256": "736a7e4cabe42c7f66ea7ab14754aeaa624f539c64bafd7caf68b55cd42e696d",
+      "size": 7628,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-jpeg",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-jpeg-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-jpeg-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "7b63dec33ec7a256789673d72c1ad8b762ef2ab3467f14026de27f6fe372a4ef",
+      "signatureSha256": "a90fc71d399d294452d52f57ac00c07c1956b52617163aae7f5748fccba2397b",
+      "size": 11884,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-inflate",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-inflate-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-inflate-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "8bf29b7f896d6f42ee06c046e49604ac84f0825fad8b3f6f5e7ffe518eab9b1e",
+      "signatureSha256": "ec58338d2da90f973e4a875807eaa17c4a00eb93fda32932ea31e4d7d73359c6",
+      "size": 8244,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-gnutls",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-gnutls-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-gnutls-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "d4319a4086e4ee6567cfcff82e29b567cd246e14cb65a6fcb3b2db9cf945daae",
+      "signatureSha256": "47e81e189ba22073502e7e3059f91df3e743791db5add61f0cc5531cde6a071a",
+      "size": 13956,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-flac",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-flac-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-flac-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "06a35b6444b59f45b15efb6f7d028ac6a47a1e028f031bf48aa1995a0c3c0fb5",
+      "signatureSha256": "c37edcf4e43f62dea20052f3d1b47752053b6689901c68a0873f632123b84b3e",
+      "size": 11776,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-faad2",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-faad2-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-faad2-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "7b88d0c4cb63b4bde22e7cc9efc6c8e5c65a446e304b78d3c30637260c016a2f",
+      "signatureSha256": "d5e0f09a819eeef05a9bd06e22c19512b867a52156dc21a3d6c817ab369b797d",
+      "size": 14008,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "faad2",
+      "version": "2.11.3-1",
+      "architecture": "aarch64",
+      "filename": "faad2-2.11.3-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/faad2-2.11.3-1-aarch64.pkg.tar.xz",
+      "sha256": "b7aeabac59c7e3ff271f4d7b826478a0a71854228dd337e473a7dc549886eeae",
+      "signatureSha256": "99fcb48f70962590294c78fc0b6352b5083207c4c5a50fc0c97590ca1e2c67d5",
+      "size": 181024,
+      "license": [
+        "GPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-dbus-screensaver",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-dbus-screensaver-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-dbus-screensaver-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "a273ef63be305068ce3e3c8779151a9b3e39113abecb24cf961460eed8c8f1fb",
+      "signatureSha256": "39857e1e2d7ba79941c5a21ef7cddd386ea3983c61fd8af9cfc20b23597c8be7",
+      "size": 8492,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-dbus",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-dbus-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-dbus-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "d8223a1ddc1b13bd9c368a63a326176d020439d706f018e28f16f725f9cb45d6",
+      "signatureSha256": "6494d18e9efb7340fca64e47cbe2f3b4ca33b7b58e5dee84031ed066a186e6c3",
+      "size": 37780,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-dav1d",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-dav1d-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-dav1d-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "6d9b3a9c063d601211f3d18e0ec55d46a878667dff697db34950aec358862f47",
+      "signatureSha256": "079785c95b1f117c75c572f7bf249f8a3e8a251af9f729c24451898f8e6227cb",
+      "size": 9340,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-archive",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-archive-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-archive-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "916e8c8fc6c4fce94fec864dd61270cdf787773619a86fccecac6b1e31897fe6",
+      "signatureSha256": "e48c60cfb64ae7280201313712420fa095abe4f61757aca7171bfeac45f0e595",
+      "size": 11468,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-a52dec",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-a52dec-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-a52dec-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "12ff21b0bc493f4f2553594042c95fac626736b9596d87e001393372279b341c",
+      "signatureSha256": "681429d092501a6db3669e84b41e96757b9d7928d106d28ca73e6e91d852c74f",
+      "size": 9096,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "a52dec",
+      "version": "0.8.0-3",
+      "architecture": "aarch64",
+      "filename": "a52dec-0.8.0-3-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/a52dec-0.8.0-3-aarch64.pkg.tar.xz",
+      "sha256": "22241fc7f47ed38b706fc3341ed596170a847423df02d01702b7b4fef4faa608",
+      "signatureSha256": "9a84dc4adff76a060bc9195d116d9547ec06e7735e222a3b85d175affa44c0a2",
+      "size": 41888,
+      "license": [
+        "GPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "vlc-plugin-alsa",
+      "version": "3.0.23_2-16",
+      "architecture": "aarch64",
+      "filename": "vlc-plugin-alsa-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/vlc-plugin-alsa-3.0.23_2-16-aarch64.pkg.tar.xz",
+      "sha256": "0bf677ab407bc62e972f6ba75a92df6e7af65263860b5a081ec4220af66f8cf3",
+      "signatureSha256": "4966a5c1040342214a490045c5d7c54f01ca1441ccf1535139cab4b45247a9c1",
+      "size": 18496,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ]
+    },
+    {
+      "name": "libspectre",
+      "version": "0.2.12-2",
+      "architecture": "aarch64",
+      "filename": "libspectre-0.2.12-2-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libspectre-0.2.12-2-aarch64.pkg.tar.xz",
+      "sha256": "008855c484fee576f32c9678c0e8939ed1861698461a6d6e1c799bb769825cf8",
+      "signatureSha256": "13cb75763a6b3818e0d027bab98eef8150de5a59a04151a17e624fe797a68bfd",
+      "size": 29488,
+      "license": [
+        "GPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "ghostscript",
+      "version": "10.08.0-1",
+      "architecture": "aarch64",
+      "filename": "ghostscript-10.08.0-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/ghostscript-10.08.0-1-aarch64.pkg.tar.xz",
+      "sha256": "6683a30410e8b6e32d1d6fb43013fa17117b4092ec32cae04a2ca0bbfc2a9008",
+      "signatureSha256": "093525f064dcb0a69096d9bb3f605f6a499540e519bc4f1fe0faf8fcd26bcd82",
+      "size": 20363900,
+      "license": [
+        "AGPL-3.0-or-later"
+      ]
+    },
+    {
+      "name": "libidn",
+      "version": "1.44-1",
+      "architecture": "aarch64",
+      "filename": "libidn-1.44-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libidn-1.44-1-aarch64.pkg.tar.xz",
+      "sha256": "f5c4dcea4f294108c173ff4054f498e6d5729d06695a88c6c65be1184a67be9f",
+      "signatureSha256": "8df77e381c78890ed0f61c2af100266d99d8264211b87ad932361ca4c9b28ca1",
+      "size": 296072,
+      "license": [
+        "GPL3",
+        "LGPL"
+      ]
+    },
+    {
+      "name": "ijs",
+      "version": "0.35-7",
+      "architecture": "aarch64",
+      "filename": "ijs-0.35-7-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/ijs-0.35-7-aarch64.pkg.tar.xz",
+      "sha256": "47d59b1255b7dd72ccf3997f669295c9d3b8f89170d0056807c5b1ecb2f235f1",
+      "signatureSha256": "04440a4a8c0135c24f13db5c2822102b21f4a22d0d4c7d284418a2f1104e0987",
+      "size": 51736,
+      "license": [
+        "AGPL-3.0-or-later"
+      ]
+    },
+    {
+      "name": "libpaper",
+      "version": "2.2.8-1",
+      "architecture": "aarch64",
+      "filename": "libpaper-2.2.8-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libpaper-2.2.8-1-aarch64.pkg.tar.xz",
+      "sha256": "b5ef8ad6e73e2667365a45fe947ef11099553cd8fc456ba55ae85e6cc79d1438",
+      "signatureSha256": "eee883f935d049dc1167171c158f5cc2b1520bae0bb7e7ae23db22faca89c4cc",
+      "size": 49912,
+      "license": [
+        "LGPL-2.1-or-later",
+        "LicenseRef-Public-Domain",
+        "GPL-3.0-or-later",
+        "LGPL-2.0-or-later",
+        "FSFAP",
+        "MIT"
+      ]
+    },
+    {
+      "name": "jbig2dec",
+      "version": "0.20-1",
+      "architecture": "aarch64",
+      "filename": "jbig2dec-0.20-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/jbig2dec-0.20-1-aarch64.pkg.tar.xz",
+      "sha256": "394cb9671936db5e1cf8f6e43294e66c82952b8677a8c4537527877606aef29f",
+      "signatureSha256": "c8c1f566ad7405b225a14440e2918d14f206bb08540b929943267f0283b4a0da",
+      "size": 56496,
+      "license": [
+        "GPL3"
+      ]
+    },
+    {
+      "name": "libkexiv2",
+      "version": "26.08.1-1",
+      "architecture": "aarch64",
+      "filename": "libkexiv2-26.08.1-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/libkexiv2-26.08.1-1-aarch64.pkg.tar.xz",
+      "sha256": "20ab1eb9e567c9862d88071ba1981d4d2b21c5c92506e5891044b37cfc6767a9",
+      "signatureSha256": "d4d5b95408cd31ba017de9c269b94469c589669fa5342678493d40ca8f0af8f3",
+      "size": 140380,
+      "license": [
+        "GPL-2.0-or-later",
+        "LGPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "ktextwidgets",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "ktextwidgets-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/ktextwidgets-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "0db674ddf98260d9a92ce75a9d584aae36ffb859b9e95ce2a9188ee08749f014",
+      "signatureSha256": "0ed02efb64c5f24f3a7ba99ad03567157f1fa1e7cac42a150da4eedc320af0df",
+      "size": 282416,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "sonnet",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "sonnet-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/sonnet-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "27659c13a2b4276daace2c398db9cbb6062546eff525cec9f62438737b55c96d",
+      "signatureSha256": "1df906a38796ab1b2fa953b0dc109d20f9bc37df4290e5ba37bdd8122af85050",
+      "size": 375604,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "kparts",
+      "version": "6.30.0-1",
+      "architecture": "aarch64",
+      "filename": "kparts-6.30.0-1-aarch64.pkg.tar.xz",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/kparts-6.30.0-1-aarch64.pkg.tar.xz",
+      "sha256": "6c38c947b9543eff20326d21c97dd833332d18f362c30b4663bc129431666c97",
+      "signatureSha256": "b47ec556a65303cfeb9fa3e4ad9fdf34aee30aa1ca3ce4fe136fc90951827886",
+      "size": 168356,
+      "license": [
+        "LGPL-2.0-only",
+        "LGPL-3.0-only"
+      ]
+    },
+    {
+      "name": "djvulibre",
+      "version": "3.5.30.1-1",
+      "architecture": "aarch64",
+      "filename": "djvulibre-3.5.30.1-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/djvulibre-3.5.30.1-1-aarch64.pkg.tar.xz",
+      "sha256": "5bb7dca21f2e99bcc239f6c9dfcf98b313c887a38277d15f69a7944542bbe452",
+      "signatureSha256": "c128a30d836597c58656a163cba8f49f9e9f6c51d1113631b8da67da5aadbf55",
+      "size": 979388,
+      "license": [
+        "GPL-2.0-or-later"
+      ]
+    },
+    {
+      "name": "discount",
+      "version": "3.0.2.0-1",
+      "architecture": "aarch64",
+      "filename": "discount-3.0.2.0-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/discount-3.0.2.0-1-aarch64.pkg.tar.xz",
+      "sha256": "105461b2427ce5a9d7c48972c9aefef12fe6286182001534eb873dcf420c9c0f",
+      "signatureSha256": "2e4afd9ee0696a2b196251aabee29947534a60114268a927513b3a2aba2e6af1",
+      "size": 78068,
+      "license": [
+        "BSD-3-Clause"
+      ]
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""厂商ARM64 Deb或固定tar.gz转标准pacman包；不执行厂商安装程序。"""
+"""厂商ARM64 Deb或固定tar.gz/tar.xz转标准pacman包；不执行厂商安装程序。"""
 import copy
 import io
 import hashlib
@@ -10,6 +10,7 @@ import re
 import shlex
 import subprocess
 import tarfile
+import zipfile
 
 from recipes import digest, verify_package
 
@@ -71,6 +72,65 @@ def install_command_entries(stage, lock):
             path.chmod(0o755)
 
 
+def patch_zip_text(data, entry):
+    """Patch locked UTF-8 resources inside a ZIP without extracting any member."""
+    if (set(entry) != {'path', 'beforeSha256', 'afterSha256', 'members'}
+            or not isinstance(entry['members'], list) or not 0 < len(entry['members']) <= 16):
+        raise ValueError('厂商ZIP补丁声明无效')
+    replacements = {}
+    for member in entry['members']:
+        if (not isinstance(member, dict)
+                or set(member) != {'path', 'beforeSha256', 'afterSha256', 'replacements'}
+                or not isinstance(member['path'], str)
+                or not re.fullmatch(r'(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+', member['path'])
+                or any(p in ('.', '..') for p in Path(member['path']).parts)
+                or member['path'] in replacements
+                or any(not isinstance(member[k], str) or not re.fullmatch(r'[a-f0-9]{64}', member[k])
+                       for k in ('beforeSha256', 'afterSha256'))
+                or not isinstance(member['replacements'], list)
+                or not 0 < len(member['replacements']) <= 16):
+            raise ValueError('厂商ZIP成员声明无效')
+        replacements[member['path']] = member
+    output = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source:
+        entries = source.infolist()
+        names = [info.filename for info in entries]
+        if (len(entries) > 16384 or len(set(names)) != len(names)
+                or sum(info.file_size for info in entries) > 256 * 1024 * 1024
+                or any(info.file_size > 64 * 1024 * 1024 or info.flag_bits & 1
+                       or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                       or info.filename.startswith('/') or '\\' in info.filename
+                       or any(p in ('.', '..') for p in info.filename.rstrip('/').split('/'))
+                       for info in entries)
+                or not replacements.keys() <= set(names)):
+            raise ValueError('厂商ZIP成员重复、越界、缺失或超过预算')
+        with zipfile.ZipFile(output, 'w') as target:
+            target.comment = source.comment
+            for info in entries:
+                content = source.read(info)
+                member = replacements.get(info.filename)
+                if member is not None:
+                    if (len(content) > 16 * 1024 * 1024
+                            or hashlib.sha256(content).hexdigest() != member['beforeSha256']):
+                        raise ValueError('厂商ZIP文本原文件漂移')
+                    text = content.decode('utf-8')
+                    if '\0' in text:
+                        raise ValueError('厂商ZIP补丁不能修改二进制')
+                    for replacement in member['replacements']:
+                        if (not isinstance(replacement, dict) or set(replacement) != {'old', 'new'}
+                                or any(not isinstance(replacement[k], str)
+                                       or not 0 < len(replacement[k]) <= 32768 for k in ('old', 'new'))
+                                or text.count(replacement['old']) != 1):
+                            raise ValueError('厂商ZIP文本补丁特征不是唯一匹配')
+                        text = text.replace(replacement['old'], replacement['new'], 1)
+                    content = text.encode('utf-8')
+                    if hashlib.sha256(content).hexdigest() != member['afterSha256']:
+                        raise ValueError('厂商ZIP文本补丁结果hash不符')
+                target.writestr(copy.copy(info), content, compress_type=info.compress_type,
+                                compresslevel=9 if info.compress_type == zipfile.ZIP_DEFLATED else None)
+    return output.getvalue()
+
+
 def apply_payload_patches(stage, lock, directory):
     """仅应用配方锁定的文本修订；每个文件同时核对原始与结果hash。"""
     pending = {}
@@ -80,8 +140,14 @@ def apply_payload_patches(stage, lock, directory):
                 or patch.stat().st_size > 65536 or digest(patch) != row['sha256']):
             raise ValueError('厂商文本补丁未锁定或越界')
         document = json.loads(patch.read_text())
-        if (set(document) != {'schemaVersion', 'files'} or document['schemaVersion'] != 1
-                or not isinstance(document['files'], list) or not 0 < len(document['files']) <= 16):
+        is_zip_schema = document.get('schemaVersion') == 2
+        if (set(document) != ({'schemaVersion', 'files', 'archives'} if is_zip_schema
+                              else {'schemaVersion', 'files'})
+                or document['schemaVersion'] not in (1, 2)
+                or not isinstance(document['files'], list) or len(document['files']) > 16
+                or (not is_zip_schema and not document['files'])
+                or (is_zip_schema and (not isinstance(document['archives'], list)
+                                      or not 0 < len(document['archives']) <= 4))):
             raise ValueError('厂商文本补丁格式无效')
         for entry in document['files']:
             if (not isinstance(entry, dict)
@@ -114,19 +180,40 @@ def apply_payload_patches(stage, lock, directory):
             if hashlib.sha256(data).hexdigest() != entry['afterSha256']:
                 raise ValueError('厂商文本补丁结果hash不符')
             pending[path] = data
+        for entry in document.get('archives', []):
+            if (not isinstance(entry, dict)
+                    or set(entry) != {'path', 'beforeSha256', 'afterSha256', 'members'}
+                    or not isinstance(entry['path'], str)
+                    or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+\.(?:ja|zip|jar)', entry['path'])
+                    or any(p in ('.', '..') for p in Path(entry['path']).parts)
+                    or entry['path'] == lock['build']['primaryBinary']
+                    or any(not isinstance(entry[k], str) or not re.fullmatch(r'[a-f0-9]{64}', entry[k])
+                           for k in ('beforeSha256', 'afterSha256'))):
+                raise ValueError('厂商ZIP补丁文件声明无效')
+            path = stage / entry['path']
+            if (path in pending or not path.resolve().is_relative_to(stage.resolve())
+                    or path.is_symlink() or not path.is_file() or path.stat().st_size > 128 * 1024 * 1024
+                    or digest(path) != entry['beforeSha256']):
+                raise ValueError('厂商ZIP补丁原文件漂移或越界')
+            data = patch_zip_text(path.read_bytes(), entry)
+            if hashlib.sha256(data).hexdigest() != entry['afterSha256']:
+                raise ValueError('厂商ZIP补丁结果hash不符')
+            pending[path] = data
     for path, data in pending.items():
         path.write_bytes(data)
 
 
 def validate_lock(lock):
+    from user_defaults import validate_defaults
+    validate_defaults(lock)
     command_entries(lock)
     source = lock['source']
-    if (source.get('format') not in ('deb', 'tar.gz') or not source['url'].startswith('https://')
+    if (source.get('format') not in ('deb', 'tar.gz', 'tar.xz') or not source['url'].startswith('https://')
             or not re.fullmatch(r'[a-f0-9]{64}', source['sha256'])
             or Path(source['filename']).name != source['filename']
             or source['architecture'] != 'arm64'):
         raise ValueError('厂商二进制来源必须锁定HTTPS、hash和ARM64身份')
-    if source['format'] == 'tar.gz':
+    if source['format'] in ('tar.gz', 'tar.xz'):
         root = source.get('archiveRoot', '')
         target = lock['build'].get('installDirectory', '')
         if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]*', root)
@@ -170,7 +257,7 @@ def extract_vendor_tar(archive, stage, source, build):
     """只映射锁定归档根，拒绝越界、重复、特殊文件和跨根链接。"""
     root, target = source['archiveRoot'], build['installDirectory']
     seen = set()
-    with tarfile.open(archive, 'r:gz') as tar:
+    with tarfile.open(archive, 'r:gz' if source['format'] == 'tar.gz' else 'r:xz') as tar:
         for member in tar:
             name = member.name.removeprefix('./').rstrip('/')
             if name == root and member.isdir():
@@ -233,7 +320,7 @@ def build(app, lock, work, config, directory=None):
     if stage.exists():
         raise ValueError('厂商包暂存已存在，核查后清理，不覆盖产物')
     stage.mkdir()
-    if source['format'] == 'tar.gz':
+    if source['format'] in ('tar.gz', 'tar.xz'):
         extract_vendor_tar(archive, stage, source, lock['build'])
     else:
         proc = subprocess.Popen(['dpkg-deb', '--fsys-tarfile', str(archive)], stdout=subprocess.PIPE)
@@ -253,11 +340,17 @@ def build(app, lock, work, config, directory=None):
             or digest(binary) != lock['build']['primaryBinarySha256']):
         raise ValueError('厂商主程序必须为锁定的AArch64 ELF')
     apply_payload_patches(stage, lock, directory or work.parent.parent)
+    from gecko_window_context import stage_integration
+    stage_integration(stage, lock)
+    from gecko_policies import stage_policies
+    stage_policies(stage, lock)
     install_command_entries(stage, lock)
-    if source['format'] == 'tar.gz':
+    if source['format'] in ('tar.gz', 'tar.xz'):
         install_vendor_desktop(stage, app, lock)
     from browser_defaults import stage_defaults
     stage_defaults(stage, app, lock)
+    from user_defaults import stage_defaults as stage_user_defaults
+    stage_user_defaults(stage, app, lock)
     timestamp = lock['build']['buildDate']
     size = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file() and not p.is_symlink())
     metadata = dict(pkgname=[app['packageName']], pkgver=[lock['packageVersion']],

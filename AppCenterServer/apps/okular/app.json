@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "id": "okular",
+  "packageName": "okular",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "okular",
+      "desktopId": "org.kde.okular.desktop",
+      "packageName": "okular",
+      "launchProfileId": "okular-wayland-v1",
+      "name": "Okular",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "homepage": "https://apps.kde.org/okular/",
+      "license": "GPL-2.0-or-later AND LGPL-2.0-or-later",
+      "iconResource": "store_okular"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "okular",
+      "desktopId": "org.kde.okular.desktop",
+      "packageName": "okular",
+      "name": "Okular",
+      "comment": "文档阅读、批注与表单",
+      "icon": "okular",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/env",
+        "QT_QPA_PLATFORM=wayland",
+        "/usr/bin/okular"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "okular",
+      "qt6-wayland",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "okular"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "okular",
+      "qt6-wayland",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "okular"
+    ]
+  },
+  "adaptation": "保留官方ARM64二进制与包签名，使用共享原生Wayland会话；不修改阅读或文档保护。",
+  "extraPackages": [
+    "qt6-wayland"
+  ],
+  "display": [
+    {
+      "desktopId": "org.kde.okular.desktop",
+      "summary": "文档阅读、批注与表单",
+      "description": "Okular 是 KDE 的多格式文档阅读器，支持 PDF、DjVu、EPUB 等格式。提供目录、缩略图、文本选择、书签和批注，可用于阅读资料、填写 PDF 表单及保存阅读标记。",
+      "descriptionSources": [
+        "https://apps.kde.org/okular/"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "26.08.1-1": "26.08.1"
+      }
+    }
+  ],
+  "installExtraPackages": [
+    "qt6-wayland"
+  ]
+}

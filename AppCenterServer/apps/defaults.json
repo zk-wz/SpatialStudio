@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "selection": "AppCenterServer/apps/client-versions/1.0.56.json",
+  "guestBaseSnapshotSha256": "9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db"
+}

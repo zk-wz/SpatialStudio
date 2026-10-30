@@ -27,7 +27,7 @@ apps/
 - **现成包加启动配置**：不改变二进制，配方中声明启动参数、环境和必要的受控包装。
 - **源码编译**：固定源码版本与hash，确认补丁是否仍必要，在冻结依赖上编译并封装标准包。
 
-Arch现成包使用 `repository`，厂商ARM64 Deb或固定tar.gz使用 `binary` 重封装并锁定官方运行依赖，源码编译使用 `source`。内置应用使用 `builtin`，
+Arch现成包使用 `repository`，厂商ARM64 Deb或固定tar.gz/tar.xz使用 `binary` 重封装并锁定官方运行依赖，源码编译使用 `source`。内置应用使用 `builtin`，
 核对客户端离线资产，不进入下载名单。对外输出每应用或套件一个完整依赖tar.gz；内部保留标准pacman包和签名，客户端下载合集并安全解包后由统一包服务安装和卸载。
 配方 extraPackages 纳入冻结供给，installExtraPackages 从中声明必需的可选运行组件（如协议插件或 Qt Wayland backend），
 与主包、共享入口包共同生成APK固定安装目标，完整递归依赖、GPU运行包、APK基线升级包和签名DB一并进入同一tar.gz；本地解包后在同一签名事务中安装，卸载目标仍为主包。
@@ -39,14 +39,14 @@ Arch现成包使用 `repository`，厂商ARM64 Deb或固定tar.gz使用 `binary`
 
 版本锁可用`installExtraPackages`固定该配方版本的附加安装目标，覆盖app.json中的默认目标并同步生成管理声明；目标须来自已声明供给。维护新版本的可选组件时，旧版本仍固定自己的安装目标，不能让新配方改变已上传合集的客户端契约。
 
-repository版本锁可用`dependencies`追加现有冻结输入缺少的官方运行包，逐项固定name、version、architecture、filename、HTTPS source、size、license和包/签名SHA-256；不能改写已有包的版本或字节。扩充输入与最终发布均核对原包身份及上游签名，完整依赖闭包由实际libalpm求解验证。
+新repository应用可从版本锁中的`package`追加官方主包，版本锁可用`dependencies`追加现有冻结输入缺少的官方运行包，逐项固定name、version、architecture、filename、HTTPS source、size、license和包/签名SHA-256；不能改写已有包的版本或字节。扩充输入与最终发布均核对原包身份及上游签名，完整依赖闭包由实际libalpm求解验证。
 
 厂商Deb不执行维护脚本。需要补齐命令入口时，版本锁的`build.commandEntries`声明
 `path`（`usr/bin/<命令>`）、包内可执行`target`及其`sha256`；无`arguments`时生成相对链接，
 声明默认选项时生成保留argv的包装入口。已有payload不能被覆盖，用户显式选项优先，
 `--`后的文件参数不参与选项识别。入口由pacman随主包安装、升级与卸载，变更须提升包修订。
 
-厂商tar.gz使用`source.format=tar.gz`、`archiveRoot`及`build.installDirectory=usr/lib/<包名>`固定资源树映射，`build.desktopId`绑定唯一客户端入口和包内命令。核验归档及主AArch64 ELF摘要，拒绝其它根、重复成员、越界路径、目录链接写入、外部链接及特殊文件；不执行AppImage、安装器或下载脚本，原厂资源树与原生模块保持。安装依赖及签名事务与Deb供给相同，原生模块的架构和运行限制由应用验证记录说明。
+厂商tar.gz/tar.xz使用对应的`source.format`、`archiveRoot`及`build.installDirectory=usr/lib/<包名>`固定资源树映射，`build.desktopId`绑定唯一客户端入口和包内命令。核验归档及主AArch64 ELF摘要，拒绝其它根、重复成员、越界路径、目录链接写入、外部链接及特殊文件；不执行AppImage、安装器或下载脚本，原厂资源树与原生模块保持。安装依赖及签名事务与Deb供给相同，原生模块的架构和运行限制由应用验证记录说明。
 
 binary模式的必要CLI文本修订使用版本锁`patches`引用JSON精确补丁，包含schemaVersion=1及files列表；每个文件声明path、beforeSha256、afterSha256和唯一old/new片段。构建器核验全部目标后写入，拒绝主ELF、二进制、越界、重复与漂移；补丁理由和适用检查随配方维护，其余payload保持，修订须提升包版本。
 
@@ -129,7 +129,7 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 
 生成配置用于SpatialStudio管理页中的应用中心子模块，主窗口导航与OTA不由本项目实现。
 clientVersion供设置显示应用中心版本。recommendationOrder只维护供给及平台内置入口顺序。
-“全部”汇总应用中心官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+“全部”汇总应用中心官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 
 
 ## 应用个人数据能力

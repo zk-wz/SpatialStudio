@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "id": "typora",
+  "packageName": "typora",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "typora",
+      "desktopId": "typora.desktop",
+      "packageName": "typora",
+      "launchProfileId": "typora-wayland-unsandboxed-v1",
+      "name": "Typora",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "homepage": "https://typora.io/",
+      "license": "LicenseRef-Typora",
+      "iconResource": "store_typora"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "typora",
+      "desktopId": "typora.desktop",
+      "packageName": "typora",
+      "name": "Typora",
+      "comment": "Markdown 编辑与实时预览",
+      "icon": "typora",
+      "categories": [
+        "Office",
+        "WordProcessor"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/share/typora/Typora",
+        "--no-sandbox",
+        "--ozone-platform=wayland",
+        "--use-gl=angle",
+        "--use-angle=gles",
+        "--disable-features=Vulkan"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "typora",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "typora"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "typora",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "typora"
+    ]
+  },
+  "adaptation": "保留官方ARM64 Deb全部payload及原始desktop；复用共享原生Wayland/ANGLE启动链，按既有宿主沙箱限制及用户授权仅对本应用关闭内部沙箱；不修改授权、试用和激活逻辑",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "typora.desktop",
+      "summary": "Markdown 编辑与实时预览",
+      "description": "Typora 将 Markdown 编辑与实时预览结合，支持表格、代码块、数学公式、图表、大纲及主题，适合撰写和阅读本地文档。官方提供试用，长期使用需要购买并激活许可证；Linux 延长试用不保证永久免费或免激活提示。",
+      "descriptionSources": [
+        "https://typora.io/",
+        "https://support.typora.io/purchase/"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1.14.9-1": "1.14.9"
+      }
+    }
+  ]
+}

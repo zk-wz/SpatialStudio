@@ -1,0 +1,11 @@
+--- a/chrome/content/zotero/xpcom/utilities_internal.js
++++ b/chrome/content/zotero/xpcom/utilities_internal.js
+@@ -1878,7 +1878,7 @@
+     let args = [
+     'chrome://zotero/content/preferences/preferences.xhtml',
+     'zotero-prefs',
+-    'chrome,titlebar,centerscreen,resizable=yes',
++    'chrome,titlebar,centerscreen,resizable=yes,dependent',
+     io];
+ 
+ 

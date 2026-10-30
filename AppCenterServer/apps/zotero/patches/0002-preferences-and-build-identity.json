@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "files": [
+    {
+      "path": "usr/lib/zotero/app/application.ini",
+      "beforeSha256": "93bb25eefae46d382f139318442c16a63121a1d1661d9e54238560f7f9a6e28e",
+      "afterSha256": "19d44637d09d256fb0e1db704ee04ed4b78c8cce19a8c68b73c3239df757de91",
+      "replacements": [
+        {
+          "old": "BuildID=20261029202059",
+          "new": "BuildID=20261030054256"
+        }
+      ]
+    }
+  ],
+  "archives": [
+    {
+      "path": "usr/lib/zotero/app/omni.ja",
+      "beforeSha256": "d66db21fe8ea8db70a21540b51fe2a8fbbedf5bb237951aa9a332670f73fd5bb",
+      "afterSha256": "e87066237ca062c52a5d99668a2b31bb57cda98bfd47b4a5b820634be9b2f79c",
+      "members": [
+        {
+          "path": "chrome/content/zotero/xpcom/utilities_internal.js",
+          "beforeSha256": "70a43855a1c9aa5a51c87b40b72d6e0752827118d20ef3e6b4f4c209de069ff4",
+          "afterSha256": "89bed046e9a16c7a96bc017ce2292f4a09d9cfc292dcdab4fd7c2de35b704a26",
+          "replacements": [
+            {
+              "old": "'chrome,titlebar,centerscreen,resizable=yes',",
+              "new": "'chrome,titlebar,centerscreen,resizable=yes,dependent',"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

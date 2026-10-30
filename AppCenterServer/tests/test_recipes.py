@@ -17,6 +17,35 @@ spec.loader.exec_module(source_check)
 
 
 class RecipeTest(unittest.TestCase):
+    def test_default_build_selection_provides_initial_apps_and_all_file_roles(self):
+        defaults = json.loads((APPS / 'defaults.json').read_text())
+        self.assertEqual(1, defaults['schemaVersion'])
+        self.assertRegex(defaults['guestBaseSnapshotSha256'], r'^[a-f0-9]{64}$')
+        path = ROOT / defaults['selection']
+        self.assertEqual(APPS / 'client-versions', path.parent)
+        selected = json.loads(path.read_text())
+        self.assertEqual({'firefox', 'imv', 'org.xfce.mousepad'}, set(selected['initialApps']))
+        self.assertRegex(selected['initialAppsSnapshotSha256'], r'^[a-f0-9]{64}$')
+        registry, _ = client_documents(path)
+        self.assertEqual({'imv.desktop', 'spatialstudio-player.desktop', 'org.xfce.mousepad.desktop', 'spatialstudio-files.desktop', 'firefox.desktop'},
+                         {r['desktopId'] for r in registry['desktopIntegration']['handlers']})
+
+        _, catalog = client_documents(path)
+        files = next(r for r in catalog['builtinApps'] if r['desktopId'] == 'spatialstudio-files.desktop')
+        self.assertEqual('host-files', files['backend'])
+        self.assertEqual('spatialstudio-files.desktop', catalog['recommendationOrder'][0])
+        self.assertNotIn('spatialstudio-files', {r['packageName'] for r in registry['apps']})
+
+    def test_standard_desktop_environments_come_from_the_same_launch_contract(self):
+        registry, catalog = client_documents(APPS / 'client-versions/1.0.46.json')
+        row = next(r for r in registry['desktopIntegration']['environments'] if r['desktopId'] == 'firefox.desktop')
+        launcher = next(r for r in catalog['apps'] if r['desktopId'] == row['desktopId'])
+        assignments = dict(value.split('=', 1) for value in launcher['execOverride'][1:] if '=' in value)
+        self.assertEqual(assignments, row['environment'])
+        self.assertEqual(next(r['version'] for r in registry['apps'] if r['desktopId'] == row['desktopId']), row['version'])
+        self.assertEqual({'imv.desktop', 'spatialstudio-player.desktop', 'org.xfce.mousepad.desktop', 'thunar.desktop', 'firefox.desktop'},
+                         {r['desktopId'] for r in registry['desktopIntegration']['handlers']})
+
     def test_compiled_store_metadata_matches_selected_download_identities(self):
         registry, catalog = client_documents(APPS / 'client-versions/1.0.39.json')
         expected = {r['desktopId']: r for r in registry['apps']}

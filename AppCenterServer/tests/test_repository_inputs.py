@@ -70,6 +70,15 @@ class RepositoryInputsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '冲突依赖'):
             release.repository_additions([], [self.pick, other])
 
+    def test_two_new_applications_share_added_dependencies_with_original_signatures(self):
+        app = dict(self.app, packageName='another-app')
+        lock = copy.deepcopy(self.lock)
+        lock['package'] = dict(lock['package'], name='another-app', filename='another-app.pkg.tar.xz')
+        other = (self.directory, app, lock, ['another-app'])
+        result, pins = release.repository_additions([], [self.pick, other], dict(files=[]))
+        self.assertEqual(len(result), len({row[1] for row in result}))
+        self.assertEqual(self.dependency, pins[self.dependency['name']][0])
+
     def test_existing_recipes_remain_compatible_without_dependency_locks(self):
         lock = copy.deepcopy(self.lock)
         lock.pop('dependencies')
@@ -77,3 +86,16 @@ class RepositoryInputsTest(unittest.TestCase):
         result, pins = release.repository_additions(rows, [(self.directory, self.app, lock, ['remmina'])])
         self.assertEqual(rows, result)
         self.assertEqual({}, pins)
+
+    def test_new_repository_application_adds_locked_primary_and_preserves_inputs(self):
+        rows = [['core', 'unrelated', '1-1', 'unrelated.pkg.tar.xz']]
+        result, pins = release.repository_additions(rows, [self.pick], dict(files=[]))
+        primary = self.lock['package']
+        self.assertEqual(rows[0], result[0])
+        self.assertEqual(primary, pins[self.app['packageName']][0])
+        self.assertEqual(1, len([r for r in result if r[1] == self.app['packageName']]))
+        profile = dict(appId='new', desktopId='new.desktop', packageName=self.app['packageName'], launchProfileId='wayland-v1')
+        release.validate_snapshot_profiles([profile], dict(apps=[]), {self.app['packageName']: self.lock})
+        with self.assertRaises(ValueError):
+            release.validate_snapshot_profiles([profile], dict(apps=[dict(profile, desktopId='old.desktop')]),
+                                               {self.app['packageName']: self.lock})

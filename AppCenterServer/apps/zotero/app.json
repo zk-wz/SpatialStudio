@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "id": "zotero",
+  "packageName": "zotero",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "zotero",
+      "desktopId": "zotero.desktop",
+      "packageName": "zotero",
+      "launchProfileId": "zotero-wayland-v1",
+      "name": "Zotero",
+      "categories": [
+        "Office",
+        "Education"
+      ],
+      "homepage": "https://www.zotero.org/",
+      "license": "AGPL-3.0-or-later",
+      "iconResource": "store_zotero"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "zotero",
+      "desktopId": "zotero.desktop",
+      "packageName": "zotero",
+      "name": "Zotero",
+      "comment": "文献管理与PDF阅读批注",
+      "icon": "/usr/lib/zotero/icons/icon128.png",
+      "categories": [
+        "Office",
+        "Education"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/zotero"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "zotero",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "zotero"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "zotero",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "zotero"
+    ]
+  },
+  "adaptation": "共享Gecko窗口创建集成使用显式dialog角色与真实界面命令所属窗口声明父关系，独立主窗保持原行为；原版应用界面脚本保持，程序更新由应用中心管理。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "zotero.desktop",
+      "summary": "文献管理与 PDF 阅读批注",
+      "description": "Zotero 是开源的研究资料管理工具，可整理文献、附件、标签和笔记，并内置 PDF 阅读与批注功能。支持搜索资料、管理引用与参考文献，云同步和浏览器采集需要另行配置相应服务或扩展。",
+      "descriptionSources": [
+        "https://www.zotero.org/",
+        "https://www.zotero.org/support/pdf_reader"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "10.0.6-1": "10.0.6",
+        "10.0.6-2": "10.0.6",
+        "10.0.7-1": "10.0.7",
+        "10.0.7-2": "10.0.7",
+        "10.0.7-3": "10.0.7"
+      }
+    }
+  ]
+}

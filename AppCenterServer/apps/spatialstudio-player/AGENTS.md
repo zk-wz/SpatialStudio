@@ -1,3 +1,5 @@
 # SpatialStudio 播放器配方
 
-此配方描述随APK默认提供的Host播放器；版本、展示和Host身份通过客户端builtinApps生成，不进入Linux下载选择、pacman安装/卸载、共享desktop规则包或服务签名合集。视频选择与播放由客户端Host模块承担，配方不提供伪造Exec。
+此配方描述随APK默认提供的Host播放器；版本、展示和Host身份通过客户端builtinApps生成，不进入Linux下载选择、pacman安装/卸载、共享desktop规则包或服务签名合集。视频选择与播放由客户端Host模块承担，配方不提供伪造Exec。Linux侧标准desktop/MIME入口及真实Guest到Host启动桥由客户端环境供给，不因此增加Linux下载包或pacman身份。
+
+默认文件处理器在客户端版本清单声明video/角色，只接管播放器desktop当前明确声明且产品接收的MP4/M4V/MKV/WebM/MOV；不能因默认播放器需求自动宣称其它容器已支持。

@@ -55,9 +55,9 @@ def selected_package_available(rows, profile, lock):
     return any(row[1] == profile['packageName'] and row[2] in versions for row in rows)
 
 
-def binary_update_baseline_compatible(receipt, config, current):
-    """Vendor payloads are not compiled against unrelated application packages."""
-    if receipt['mode'] != 'binary':
+def prebuilt_baseline_compatible(receipt, config, current):
+    """Unmodified upstream payloads are not compiled against the input snapshot."""
+    if receipt['mode'] not in ('binary', 'repository'):
         return False
     spec = importlib.util.spec_from_file_location('binary_source_history', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = importlib.util.module_from_spec(spec)
@@ -96,7 +96,8 @@ def validate_snapshot_profiles(selected, original, locks, updates=()):
                 raise ValueError('启动配置更新须保持已冻结应用身份且改变profile')
             pending.remove(row['appId'])
         elif locks[row['packageName']]['mode'] != 'binary':
-            if previous is None and locks[row['packageName']].get('build', {}).get('newPackage'):
+            if previous is None and (locks[row['packageName']].get('build', {}).get('newPackage')
+                                     or locks[row['packageName']]['mode'] == 'repository'):
                 continue
             if (previous is None or any(row[k] != previous[k] for k in identity)
                     or row['launchProfileId'] != previous['launchProfileId']):
@@ -156,21 +157,26 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
 def repository_additions(rows, picks, original=None):
     """追加官方包配方中锁定的依赖；拒绝改写已签快照中的版本或字节。"""
     current = {row[1]: row for row in rows}
+    existing_names = ({p['name'] for p in original['packages']}
+                      if original is not None and 'packages' in original else set(current))
     pinned = {}
     files = {row['filename']: row for row in (original or {}).get('files', [])}
     for directory, app, lock, _ in picks:
         if lock['mode'] != 'repository':
             continue
-        for dependency in lock.get('dependencies', []):
+        additions = list(lock.get('dependencies', []))
+        if original is not None and app['packageName'] not in current:
+            additions.insert(0, lock['package'])
+        for dependency in additions:
             name = dependency['name']
             expected = [dependency['source'].split('/')[-2], name,
                         dependency['version'], dependency['filename']]
             if name in current:
                 if current[name][1:] != expected[1:]:
                     raise ValueError('仓库附加依赖与冻结输入版本不同')
-                if original and any(files.get(dependency['filename'] + suffix, {}).get('sha256') != dependency[field]
+                if original and name in existing_names and any(files.get(dependency['filename'] + suffix, {}).get('sha256') != dependency[field]
                                     for suffix, field in [('', 'sha256'), ('.sig', 'signatureSha256')]):
-                    raise ValueError('仓库附加依赖与已签字节不同')
+                    raise ValueError('仓库附加依赖与已签字节不同: ' + name)
             if name in pinned and pinned[name][0] != dependency:
                 raise ValueError('仓库配方锁定了冲突依赖')
             current[name] = expected
@@ -258,8 +264,9 @@ def main():
         original = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
         if any(not (artifact_snapshot_compatible(receipt, config, original, digest(source / 'catalog.json'))
                     or artifact_in_signed_snapshot(receipt, original)
-                    or (receipt['packageName'] in args.update_binary and
-                        binary_update_baseline_compatible(receipt, config, original)))
+                    or ((receipt['mode'] == 'repository' or receipt['packageName'] in args.update_binary
+                         or not any(p['name'] == receipt['packageName'] for p in original['packages'])) and
+                        prebuilt_baseline_compatible(receipt, config, original)))
                for receipt, _ in artifacts.values()):
             raise ValueError('应用制品与发布的冻结依赖快照不同')
         validate_snapshot_profiles(selected, original, locks, args.update_launch_profile)
@@ -311,10 +318,12 @@ def main():
         rows = [line.split('|') for line in (work / 'solution.txt').read_text().splitlines() if line.count('|') == 3]
     # 扩充构建输入时保留已签厂商主包；显式主包升级在最终发布处理。
     preserve_binary = args.prepare_inputs and args.from_release
+    preserved_binary_names = {p['name'] for p in original['packages']} if preserve_binary else set()
     if preserve_binary:
         if args.update_binary:
             raise ValueError('冻结输入不升级厂商包；请在最终发布显式升级')
-        additions = [pick for pick in picks if pick[2].get('build', {}).get('newPackage')]
+        additions = [pick for pick in picks if pick[2].get('build', {}).get('newPackage')
+                     or (pick[2]['mode'] == 'binary' and pick[1]['packageName'] not in preserved_binary_names)]
         rows, pinned = binary_additions(rows, additions, artifacts, original)
     else:
         rows, pinned = binary_additions(rows, picks, artifacts, original if args.from_release else None,
@@ -338,7 +347,7 @@ def main():
         if source_repo and name not in artifacts and name not in pinned and not {filename, filename + '.sig'}.issubset(signed_names): raise ValueError('包不在已签名成员表')
         source = (source_repo if source_repo else ROOT / 'downloads/appcenter/input') / filename
         custom = artifacts.get(name)
-        if preserve_binary and locks.get(name, {}).get('mode') == 'binary':
+        if name in preserved_binary_names and locks.get(name, {}).get('mode') == 'binary':
             custom = None
         if custom:
             receipt, source = custom
@@ -381,7 +390,15 @@ def main():
                 fields.setdefault(k, []).append(v)
         if fields.get('pkgname') != [name] or fields.get('pkgver') != [version] or fields.get('arch') not in [['aarch64'], ['any']]:
             raise ValueError('包元信息与求解不一致')
-        packages.append(dict(name=name, version=version, filename=filename, architecture=fields['arch'][0], source=custom[0]['source'] if custom else f'https://mirrors.nju.edu.cn/archlinuxarm/aarch64/{upstream}/{filename}', license=fields.get('license', [])))
+        if custom:
+            origin = custom[0]['source']
+        elif name in pinned:
+            origin = pinned[name][0]['source']
+        elif source_repo:
+            origin = next(p['source'] for p in original['packages'] if p['name'] == name)
+        else:
+            origin = f'https://mirrors.nju.edu.cn/archlinuxarm/aarch64/{upstream}/{filename}'
+        packages.append(dict(name=name, version=version, filename=filename, architecture=fields['arch'][0], source=origin, license=fields.get('license', [])))
     policy = registry['entryPolicy']
     validate_entry_versions(selection_path, packages)
     entry_audit = audit_desktops(supply_audit_registry(selection_path, package_names={p['name'] for p in packages}), [ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst',
@@ -399,7 +416,7 @@ def main():
                     '--detach-sign', '--output', str(policy_package) + '.sig', str(policy_package)], check=True)
     packages.append(dict(name=policy['packageName'], version=policy['version'], filename=policy_package.name,
                          architecture='any', source='project:' + str(selection_path.relative_to(ROOT)), license=['MIT']))
-    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), str(gpg.relative_to(ROOT)), cfg['repository_fingerprint'], *[name for name in artifacts if locks[name]['mode'] in ('source', 'binary')]], check=True)
+    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), str(gpg.relative_to(ROOT)), cfg['repository_fingerprint'], *[name for name in locks if locks[name]['mode'] in ('source', 'binary')]], check=True)
     # 比对 repo-add 的实际元信息，不只信任手写的外层目录。
     expected = {pkg['name']: pkg for pkg in packages}
     found = set()

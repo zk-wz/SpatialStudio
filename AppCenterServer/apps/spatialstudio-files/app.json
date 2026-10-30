@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "spatialstudio-files",
+  "packageName": "spatialstudio-files",
+  "builtin": true,
+  "client": [],
+  "launch": [],
+  "management": {
+    "installPackages": [],
+    "removePackages": []
+  },
+  "adaptation": "APK内置共享文件管理器；文件选择、截图保存和独立管理共用文件组件，无Linux下载包",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialstudio-files.desktop",
+      "summary": "浏览和管理本地文件",
+      "usageInstructions": "",
+      "description": "浏览Linux主目录和共享存储，创建文件夹、复制、移动、重命名和删除文件，并用默认应用打开文件。",
+      "descriptionSources": []
+    }
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "version": "10.0.6-2",
+  "mode": "binary",
+  "packageVersion": "10.0.6-2",
+  "package": {
+    "name": "zotero",
+    "version": "10.0.6-2",
+    "architecture": "aarch64",
+    "filename": "zotero-10.0.6-2-aarch64.pkg.tar.xz",
+    "license": [
+      "AGPL-3.0-or-later"
+    ]
+  },
+  "patches": [
+    {
+      "file": "patches/0001-preferences-declared-parent.json",
+      "sha256": "b8948e1630a79091904efb8f02d12f0e784109063bac7300a60f26aea08dcf6b"
+    }
+  ],
+  "source": {
+    "format": "tar.xz",
+    "packageName": "zotero",
+    "architecture": "arm64",
+    "version": "10.0.6",
+    "filename": "Zotero-10.0.6_linux-arm64.tar.xz",
+    "url": "https://download.zotero.org/client/release/10.0.6/Zotero-10.0.6_linux-arm64.tar.xz",
+    "sha256": "0df2782926a70d2744286640262c9d3e81725bc68182c0d752d855a2b620ea60",
+    "archiveRoot": "Zotero_linux-arm64"
+  },
+  "build": {
+    "buildDate": 1791388800,
+    "primaryBinary": "usr/lib/zotero/zotero-bin",
+    "primaryBinarySha256": "28578378e39c02135826f4e693924ce4b18132e5c4ffae15f94c69413ec5b4e8",
+    "installDirectory": "usr/lib/zotero",
+    "desktopId": "zotero.desktop",
+    "depends": [
+      "alsa-lib",
+      "at-spi2-core",
+      "bash",
+      "cairo",
+      "dbus",
+      "dbus-glib",
+      "fontconfig",
+      "freetype2",
+      "glib2",
+      "glibc",
+      "gtk3",
+      "libgcc",
+      "gcc-libs",
+      "libx11",
+      "libxcomposite",
+      "libxdamage",
+      "libxext",
+      "libxfixes",
+      "libxrandr",
+      "libxt",
+      "libxkbcommon",
+      "libglvnd",
+      "mesa",
+      "nspr",
+      "nss",
+      "pango",
+      "wayland",
+      "xdg-utils"
+    ],
+    "commandEntries": [
+      {
+        "path": "usr/bin/zotero",
+        "target": "usr/lib/zotero/zotero",
+        "sha256": "49a6f4b50321bbb608dbfbe55c156c11fe91d719e015e5272231567aa041df83"
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "name": "dbus-glib",
+      "version": "0.116-1",
+      "architecture": "aarch64",
+      "filename": "dbus-glib-0.116-1-aarch64.pkg.tar.xz",
+      "source": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/dbus-glib-0.116-1-aarch64.pkg.tar.xz",
+      "sha256": "1518e4d53c4c7710d5d52f887575c937039f6fe62bdbde4c1402f8e83f118dcf",
+      "signatureSha256": "fd15e338ad2b1f58653fe8a08977501845d9213242605bcb88b477b87f76e47e",
+      "size": 124696,
+      "license": [
+        "AFL-2.1 OR GPL-2.0-or-later"
+      ]
+    }
+  ]
+}

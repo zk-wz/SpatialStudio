@@ -54,6 +54,26 @@ class VendorTarTest(unittest.TestCase):
                 extract_vendor_tar(self.archive(members), self.stage,
                                    self.lock['source'], self.lock['build'])
 
+    def test_xz_archive_preserves_mapping_and_rejects_external_link(self):
+        prefix = self.lock['source']['archiveRoot']
+        source = dict(self.lock['source'], format='tar.xz')
+        lock = copy.deepcopy(self.lock)
+        lock['source'] = source
+        validate_lock(lock)
+        for link in ('obsidian', '/etc/passwd'):
+            with self.subTest(link=link):
+                path = self.root / 'payload.tar.xz'
+                with tarfile.open(path, 'w:xz') as tar:
+                    row = tarfile.TarInfo(prefix + '/alias')
+                    row.type, row.linkname = tarfile.SYMTYPE, link
+                    tar.addfile(row)
+                if link.startswith('/'):
+                    with self.assertRaises(ValueError):
+                        extract_vendor_tar(path, self.stage, source, lock['build'])
+                else:
+                    extract_vendor_tar(path, self.stage, source, lock['build'])
+                    self.assertEqual(link, (self.stage / 'usr/lib/obsidian/alias').readlink().as_posix())
+
     def test_rejects_unfixed_install_root_and_desktop(self):
         for field, value in [('installDirectory', 'usr/lib/../outside'),
                              ('desktopId', '../obsidian.desktop')]:

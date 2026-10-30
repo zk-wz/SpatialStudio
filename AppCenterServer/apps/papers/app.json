@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "papers",
+  "packageName": "papers",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "papers",
+      "desktopId": "org.gnome.Papers.desktop",
+      "packageName": "papers",
+      "launchProfileId": "papers-wayland-v1",
+      "name": "Papers",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "homepage": "https://apps.gnome.org/Papers/",
+      "license": "GPL-2.0-or-later",
+      "iconResource": "store_papers"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "papers",
+      "desktopId": "org.gnome.Papers.desktop",
+      "packageName": "papers",
+      "name": "Papers",
+      "comment": "现代文档阅读与批注",
+      "icon": "org.gnome.Papers",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/papers"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "papers",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "papers"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "papers",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "papers"
+    ]
+  },
+  "adaptation": "保留官方ARM64二进制与包签名，使用共享原生Wayland会话；不修改阅读或文档保护。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "org.gnome.Papers.desktop",
+      "summary": "现代文档阅读与批注",
+      "description": "Papers 是 GNOME 的现代文档阅读器，支持 PDF、DjVu、TIFF 和漫画归档。通过简洁界面提供文本搜索、缩略图导航、缩放和批注，适合阅读电子文档。",
+      "descriptionSources": [
+        "https://apps.gnome.org/Papers/"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "50.3-1": "50.3"
+      }
+    }
+  ]
+}

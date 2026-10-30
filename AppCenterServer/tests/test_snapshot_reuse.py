@@ -165,12 +165,13 @@ class SnapshotReuseTest(unittest.TestCase):
             receipt = dict(mode='binary', sourceSnapshotSha256=digest(origin / 'catalog.json'))
             current = snapshot()
             current['packages'][0]['version'] = 'different-app-output'
-            self.assertTrue(release.binary_update_baseline_compatible(receipt, Config(), current))
-            self.assertFalse(release.binary_update_baseline_compatible(dict(receipt, mode='source'), Config(), current))
-            self.assertFalse(release.binary_update_baseline_compatible(receipt, Config(), dict(current, architecture='other')))
+            self.assertTrue(release.prebuilt_baseline_compatible(receipt, Config(), current))
+            self.assertTrue(release.prebuilt_baseline_compatible(dict(receipt, mode='repository'), Config(), current))
+            self.assertFalse(release.prebuilt_baseline_compatible(dict(receipt, mode='source'), Config(), current))
+            self.assertFalse(release.prebuilt_baseline_compatible(receipt, Config(), dict(current, architecture='other')))
             (origin / 'catalog.sig').write_bytes(b'invalid')
             with self.assertRaises(subprocess.CalledProcessError):
-                release.binary_update_baseline_compatible(receipt, Config(), current)
+                release.prebuilt_baseline_compatible(receipt, Config(), current)
 
 
 if __name__ == '__main__':

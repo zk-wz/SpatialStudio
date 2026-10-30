@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "id": "evince",
+  "packageName": "evince",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "evince",
+      "desktopId": "org.gnome.Evince.desktop",
+      "packageName": "evince",
+      "launchProfileId": "evince-wayland-v1",
+      "name": "Evince",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "homepage": "https://help.gnome.org/evince/",
+      "license": "GPL-2.0-or-later",
+      "iconResource": "store_evince"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "evince",
+      "desktopId": "org.gnome.Evince.desktop",
+      "packageName": "evince",
+      "name": "Evince",
+      "comment": "PDF 阅读与批注",
+      "icon": "org.gnome.Evince",
+      "categories": [
+        "Office",
+        "Viewer"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/evince"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "evince",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "evince"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "evince",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "evince"
+    ]
+  },
+  "adaptation": "保留官方ARM64二进制与包签名，使用共享原生Wayland会话；不修改阅读或文档保护。",
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "org.gnome.Evince.desktop",
+      "summary": "PDF 阅读与批注",
+      "description": "Evince 是 GNOME 的文档阅读器，支持 PDF、PostScript、DjVu 等格式。提供文本搜索、目录导航、缩放、书签与 PDF 批注，适合日常阅读和查阅资料。",
+      "descriptionSources": [
+        "https://help.gnome.org/evince/"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "1:48.4-1": "48.4"
+      }
+    }
+  ]
+}

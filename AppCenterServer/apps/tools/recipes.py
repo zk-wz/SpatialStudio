@@ -247,6 +247,9 @@ def recipe(name, version, apps_root=APPS):
                 type(policy['schemaVersion']) is not int or policy['schemaVersion'] != 1 or
                 not re.fullmatch(r'[a-f0-9]{64}', policy['scriptSha256'])):
             raise ValueError('浏览器默认关联脚本未锁定')
+    if 'geckoWindowContext' in lock:
+        from gecko_window_context import validate_declaration
+        validate_declaration(lock)
     if lock['mode'] == 'binary':
         from build_vendor import validate_lock
         validate_lock(lock)
@@ -344,6 +347,11 @@ def selection(path=DEFAULT_SELECTION, apps_root=APPS):
         grouped[app['id']] = (directory, app, lock, [])
     if not 1 <= len(identities) <= 32:
         raise ValueError('应用入口数量必须为1～32')
+    initial = body.get('initialApps', [])
+    if (not isinstance(initial, list) or len(initial) > 16 or
+            any(not isinstance(app_id, str) for app_id in initial) or
+            len(set(initial)) != len(initial) or not set(initial).issubset(identities)):
+        raise ValueError('默认安装应用必须绑定清单中唯一的正式应用身份')
     return body, list(grouped.values())
 
 
@@ -393,7 +401,9 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         _, app, lock = recipe(visible['recipe'], visible['version'], apps_root)
         desktop = identifier(visible['desktopId'], r'[A-Za-z0-9._-]+\.desktop')
         if (not app['builtin'] or app['packageName'] != visible['packageName']
-                or desktop in seen_builtins or visible['backend'] != 'host-media'
+                or desktop in seen_builtins or (visible['backend'], visible['recipe'], visible['appId'], desktop) not in {
+                    ('host-media', 'spatialstudio-player', 'com.zkwz.spatialstudio.player', 'spatialstudio-player.desktop'),
+                    ('host-files', 'spatialstudio-files', 'com.zkwz.spatialstudio.files', 'spatialstudio-files.desktop')}
                 or visible.get('validation', 'unverified') not in ('unverified', 'verified')):
             raise ValueError('APK内置Host入口身份或后端不合法')
         identifier(visible['appId'], r'[A-Za-z0-9._-]+')
@@ -432,7 +442,32 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
            for owner, a in owners for other, b in owners):
         raise ValueError('不同应用数据策略覆盖同一目录')
     order += [row['desktopId'] for row in clients + body['entryPolicy']['visibleEntries'] if row['desktopId'] not in order]
-    return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body)), dict(
+    environments = []
+    for launch in launches:
+        argv = launch['execOverride']
+        if argv[0] != '/usr/bin/env':
+            continue
+        environment = {}
+        for argument in argv[1:]:
+            if '=' not in argument:
+                break
+            key, value = argument.split('=', 1)
+            if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', key) or key in environment:
+                raise ValueError('desktop启动环境必须为唯一的变量赋值')
+            environment[key] = value
+        if environment:
+            client = next(row for row in clients if row['desktopId'] == launch['desktopId'])
+            environments.append(dict(desktopId=client['desktopId'], packageName=client['packageName'],
+                                     version=client['version'], environment=environment))
+    handlers = body.get('defaultHandlers', [])
+    if (not isinstance(handlers, list) or len(handlers) > 16 or
+            any(set(row) != {'desktopId', 'mimePrefixes'} or row['desktopId'] not in supported or
+                not isinstance(row['mimePrefixes'], list) or not 1 <= len(row['mimePrefixes']) <= 16 or
+                any(not isinstance(mime, str) or not re.fullmatch(r'[a-z0-9][a-z0-9.+-]*/[a-z0-9.+-]*', mime)
+                    for mime in row['mimePrefixes']) for row in handlers)):
+        raise ValueError('默认文件处理器必须绑定正式desktop身份和MIME类别')
+    integration = dict(schemaVersion=1, environments=environments, handlers=handlers)
+    return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body), desktopIntegration=integration), dict(
         schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, builtinApps=copy.deepcopy(builtins), presentations=presentations,
         recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies), applicationDataPolicies=data_policies)
 
