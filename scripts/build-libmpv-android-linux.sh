@@ -329,8 +329,8 @@ for library in "$OUTPUT_DIR.tmp"/*.so; do
 done
 
 for library in "$OUTPUT_DIR.tmp"/*.so; do
-    "$NDK_BIN/llvm-readelf" -h "$library" | grep -q 'Machine:.*AArch64' || \
-        die "not AArch64: $library"
+    elf_header="$("$NDK_BIN/llvm-readelf" -h "$library")"
+    grep -q 'Machine:.*AArch64' <<< "$elf_header" || die "not AArch64: $library"
     while IFS= read -r load; do
         [[ "$load" =~ 0x4000[[:space:]]*$ ]] || die "LOAD alignment != 0x4000: $library: $load"
     done < <("$NDK_BIN/llvm-readelf" -l "$library" | grep -E '^[[:space:]]*LOAD')

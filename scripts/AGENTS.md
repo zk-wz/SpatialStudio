@@ -12,6 +12,7 @@
   归 Windows，`scripts/adb-linux.sh` 自动启动 Windows adb 无界面 daemon，Linux
   client 再通过配置的 host/port 访问。`server_host=auto` 才解析 WSL 默认路由。Windows
   防火墙只允许 WSL NAT 子网访问配置端口，不得向任意远端开放。
+  Windows冷启动首次最多等待8秒，启动/停止及连通轮询共用12秒恢复截止时间，须小于设备发现调用方15秒预算；慢启动不能被旧2秒超时截断，Windows服务仍使用配置端口。已有服务不可达时按剩余预算恢复，耗尽后明确失败。
 - Windows X Server 是本地模拟器唯一另一项可执行 Windows 工具。只有
   `windows.xserver.auto_start=true` 时 `xserver-linux.sh` 才能直接执行配置中的程序和参数；
   其它 Windows 工具必须先扩展配置 schema、校验与文档，禁止绕过配置直接调用。
@@ -34,7 +35,7 @@
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、GPU probes、guest-base、PackageService 的共享目标包数据库禁止并发写入。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
   guest-base 缓存身份必须同时绑定配方 SHA 与 rootfs 资产 SHA；APK 构建 Gate 和默认
   Debug smoke 必须验证 AppStream 元数据，不能只因 foot/yay 存在就把旧 overlay 判为完整。
-- 固定供给的APK可显式传`-PguestBaseSnapshot=downloads/guest-base/frozen/<目录>`，由同一producer校验冻结配方、rootfs、包声明与实际归档hash；目录包含归档、原manifest及原配方，不重建或改写冻结输入。随后客户端来源Gate仍核对已签供给的真实基线hash，不能混入新版缓存或取消一致性检查。
+- 默认APK清单及guest-base摘要由`AppCenterServer/apps/defaults.json`共同锁定；固定供给的APK可显式传`-PappCenterSelection`与`-PguestBaseSnapshot=downloads/guest-base/frozen/<目录>`，由同一producer校验冻结配方、rootfs、包声明与实际归档hash；目录包含归档、原manifest及原配方，不重建或改写冻结输入。随后客户端来源Gate仍核对已签供给的真实基线hash，不能混入新版缓存或取消一致性检查。
 - PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
@@ -57,36 +58,22 @@
   seed 与 Python JSON parser 独立生成 4000 项语料，C 和 Android 原生都可消费同一文件。
 
 - `build-proot-linux.sh` 的缓存绑定 PRoot 源码、补丁、构建脚本、版本清单及静态依赖的内容摘要；缺少主程序或 loader、输入变化时重新编译，并清理旧 `.o/.d` 依赖，不能仅因二进制存在或 GNUmakefile 时间未变化跳过修复。
-- `test-proot-seccomp-linux.sh` 在项目 tmp 构建锁定源码及全部补丁，实测原生内核、PRoot 加速与普通 ptrace 三种路径下的 SIGSYS；检查原始参数、返回值/errno、重复调用、fork/线程、无 handler 与被屏蔽客户端陷阱的 SIGSYS 终止、无编号兼容、fake-root avoider，以及被吞掉的已屏蔽宿主陷阱后处理器与屏蔽状态恢复。客户端零标记陷阱必须保留，宿主陷阱夹具在PRoot启动前安装；内核拒绝不得提前创建SysV对象，覆盖过滤叠加、参数、exec及TSYNC。普通ptrace缺少安全中介时明确拒绝过滤器安装。同时核对setns无效FD不能成功、unshare/clone/clone3原始namespace标志与调用内存保持、宿主拒绝必须报失败；另核对普通、Qt JIT、PHP及apk名称的memfd均使用真实内核结果，封印后pwrite确实被拒绝。必须匹配父进程完成标记；不创建GUI，不替代ARM Debug真机验证。
+- `test-proot-seccomp-linux.sh` 在项目 tmp 构建锁定源码及全部补丁，实测原生内核、PRoot 加速与普通 ptrace 三种路径下的 SIGSYS；检查原始参数、返回值/errno、重复调用、fork/线程、无 handler 与被屏蔽客户端陷阱的 SIGSYS 终止、无编号兼容、fake-root avoider，以及被吞掉的已屏蔽宿主陷阱后处理器与屏蔽状态恢复。客户端零标记陷阱必须保留，宿主陷阱夹具在PRoot启动前安装；内核拒绝不得提前创建SysV对象，覆盖过滤叠加、参数、exec及TSYNC。普通ptrace缺少安全中介时明确拒绝过滤器安装。同时核对setns无效FD不能成功、unshare/clone/clone3原始namespace标志与调用内存保持、宿主拒绝必须报失败；另核对普通、Qt JIT、PHP及apk名称的memfd均使用真实内核结果，封印后pwrite确实被拒绝。新增statx回归核对非法参数/保留mask错误、目录FD及AT_FDCWD空路径、硬/软链接、删除后FD、虚拟UID及seccomp拒绝；宿主陷阱兼容不伪造出生时间。必须匹配父进程完成标记；不创建GUI，不替代ARM Debug真机验证。
+
+PRoot netlink回归在外层安装真实seccomp ERRNO策略，分别拒绝AF_NETLINK创建及只读RTM_GETADDR发送；原生、加速与普通ptrace均须保持EACCES、实际AF_NETLINK描述符、空接收队列及普通Unix socket，禁止替换协议、生成成功ACK或打印接口/地址正文。该检查纳入test-proot-seccomp-linux.sh，不创建GUI，不替代目标设备的应用关闭复验。
 
 补丁系列幂等检查由lib/check-patch-series.py在项目tmp的独立副本逆序验证，处理后续补丁覆盖早期补丁的情况；不在实际工作区反向应用补丁。Android共享内存key检查使用scripts/tests/android-shmem-key.c，核对失败及时返回及真实创建/查找/删除，不创建窗口。
 
 ## 当前设备入口
 
+- Debug management_resize只选择已绑定管理主面板，经:spatial-window-host的PICO适配器请求物理像素尺寸；回执只证明调用完成，必须读取management_windows并查看management_capture核对实际边界、列数及布局，不操作Linux或媒体窗口。
+
+- `smoke-device-linux.sh --configuration Debug`：只读已安装APK摘要、ABI、持久化rootfs状态及foot/yay/AppStream文件；不安装、不启动应用或会话、不创建/关闭窗口、不注入输入、不运行供给事务。缺少环境或版本不匹配时报告失败，保留当前状态。`--full`只增加GPU marker/资产检查，不能证明实际渲染；兼容旧`--skip-install`、`--quick`和`--loop-count`参数，均不能恢复批量开窗。
+
 - `install-linux.sh --configuration Debug|Release [--allow-data-reset]`：安装并启动。
   用户交接默认不附带`--allow-data-reset`，签名冲突时保留数据并停止；明确允许清除且有可用备份与恢复方案时才使用。Release不包含Debug本地应用中心配置，重装rootfs不恢复此前下载的应用；正式来源未接通时不能把Release静态smoke交接为应用功能验收。
   只有明确的签名冲突且显式允许时才卸载重装；其它失败必须保留数据。Release 强制
   `keystore/keystore.properties`。
-- `smoke-device-linux.sh [--allow-data-reset]`：默认只覆盖 APK/ABI 与 offline
-  rootfs/overlay，不创建 Linux 测试窗口。只有触及 compositor/window/GPU 时才显式加
-  `--full --quick --loop-count 1`，需要更多开闭轮数时按下方预算说明原因；覆盖 Smithay session、Vulkan/Turnip、EGL/Zink、
-  L1 readback、方向、客户端自主 xdg geometry resize、多顶层、显式 parent 双 toplevel
-  共用单 PICO container、popup、subsurface、正常关闭、显式实例强退和开闭循环。
-  popup必须等待配置及客户端ack后的buffer提交，再读回父窗验证hash相对未打开时变化；不能要求首次配置通知的日志快照已经含frame_presented。
-  fullscreen协议探针运行两轮进入/退出，每次重复同一请求，必须核对客户端实际收到并ack的Fullscreen状态及切换前后PixelCopy Surface像素/尺寸，不能只匹配服务端configure日志。
-  正常关闭使用 REQUEST_APPLICATION_CLOSE；强退必须没有正常 close 事件，并观察到
-  force_process_signal 与 force_process_exited，不能只凭 client 断开声称进程已退出。
-  GPU Gate 必须校验当前供给 marker 的修订/版本，并在每个探针本轮输出中匹配
-  manifest 的 Mesa 精确版本及 Turnip/Zink 身份；历史 session 输出不能代替本轮证据。
-  新 rootfs 的完整签名 GPU 供给可能先执行 rolling upgrade；smoke 必须等待 product
-  pacman + Mesa 解包时限内的明确完成事件，禁止用几分钟的固定短超时造成事务仍在运行时
-  就启动探针的假失败与并发访问。
-  完整 smoke 的 runtime/guest、读回、关窗、窗口上限、输入和 GPU 供给都走显式 Debug
-  `RuntimeProbeService`；OS6.2 已见这些广播被 mBroadcastConsumerDeferApply 延迟。
-  广播返回不能当作交付；其它独立同步故障注入仍可使用 debug receiver，但必须验证实际回执。
-  安装后的前台启动必须显式启动 `LaunchActivity`；不得用 `monkey` 代替，因为 Swan
-  可能只接收 LAUNCHER 事件却未真正恢复应用，随后 Android 16 会拒绝 Debug Service。
-  `--configuration Release` 只做无 debug receiver、非 DEBUGGABLE 等静态断言。
 - `test-media-player-linux.sh [--skip-build] [--validate-only] [--source-profile hevc|avc]`：正式
   播放器产品 Gate，覆盖控制、音频、实际 TextureView 帧/reference、透明外缘/四角、
   动态画面、Surface 重建、Linux checker 共存、稳态帧率/丢帧与清理。Gate 不得为测试媒体
@@ -150,9 +137,7 @@
 - PICO OS logcat 只可靠保留 INFO+；DEBUG 事件必须读取 app-private JSONL。
 - JSONL 是轮转文件；段内断言使用唯一 run/request ID 或末行 sentinel，禁止用固定字节
   offset 匹配旧事件。
-- 同一时刻只能有一个 smoke/bench 占用设备。会弹出多个空间窗口的矩阵必须显式
-  `--full`；确定性失败要 fail-fast，长循环必须显式
-  指定，报告写入项目内 `tmp/`。
+- 常规回归只读运行，报告写入项目内`tmp/`；禁止批量创建图片、色块、方向、父子、多窗口、popup/subsurface或关闭循环探针。不得换脚本名称或参数绕过；动态验证只针对当前改动和具体故障，使用所需最少窗口，优先复用已有自有窗口。
 - 签名冲突卸载会删除 app data、rootfs 和 Linux home；恢复后必须再次验证 rootfs READY
   以及 foot/yay overlay。
 - 自动媒体 Gate 的输入固定 URL 和 SHA-256，下载只进入 `downloads/video/`；设备临时
@@ -169,13 +154,13 @@
 
 - 应用故障先按根规范确定目标设备与运行架构的支持范围；只采集能区分具体底层错误和宿主能力限制的证据。已有证据明确缺少能力时标受限并结束该范围的实验，不把启动成功作为继续修改或开窗的强制目标；用户接受降级并改变配置后，仍须实际验证该配置的运行行为。
 - 完成主要程序、启动适配或公共运行路径的调整后，必须在最终交付的Debug版本上动态验证受影响行为。图形应用通过正常产品入口启动，确认进程未异常退出、实际Surface画面正确，并执行原故障对应操作；底层修复在目标设备检查真实调用、输出及相关保护合同。安装、签名、摘要、主机测试或孤立原语通过仅证明各自范围，不能据此报告应用可用、原故障已修复或设备Gate通过。
-- 开始前说明本次问题、受影响检查、预计完整矩阵执行次数、开闭轮数、最大同时测试窗口数和停止线。复用版本及配置匹配的已有证据；普通诊断默认一次最小复现、修复后一次针对性验证，不默认启动完整矩阵。日志已经定位的确定性失败无需为凑复现轮数再开窗；最终修复仍须实际复验。
+- 开始前说明本次问题、受影响检查、必要开窗数量及停止线；常规回归没有开窗步骤。复用版本及配置匹配的已有证据；普通诊断默认一次最小复现、修复后一次针对性验证，不默认启动完整矩阵。日志已经定位的确定性失败无需为凑复现轮数再开窗；最终修复仍须实际复验。
 - 独立开窗用例串行执行：启动一个目标，等待就绪或明确失败，完成操作、状态/画面/日志判断及必要清理，再进入下一项。不得在两三秒内连续启动一系列独立测试窗口，不用固定短间隔批量弹窗；多窗口或父子窗口验证可创建用例必需的窗口，但须提前说明数量和用途。没有现有目标窗口时，按本轮预算创建必要测试窗口，不因减少开窗而省略动态验证。
 - 同一构建和配置下，确定性检查通过一次即可；达到成功证据后停止。失败先读本次日志、状态和像素定位原因，不靠重复运行碰运气。同一确定性失败不原样重跑；已确认的瞬态环境故障修正后最多补一次重试，仍失败则停止该项并报告。
-- 修改或修正前置条件后，只重测受影响项；出现新故障或新证据时，说明新增检查回答的问题并调整预算，继续最小诊断，不把默认轮数当作未验证即停止的硬上限。共享窗口、GPU、输入或生命周期变更需要相关矩阵时，先让针对性检查通过，再集中执行一次最终回归；最终回归失败先收敛失败项，只有修复影响已覆盖的共享链路时才补相关回归，不默认再次全量运行。
-- 普通开闭循环显式使用最小有效次数，默认一轮；完整 smoke 显式传 `--loop-count 1`，不沿用脚本默认值增加开窗。已有用例明确要求的两轮状态切换或重复请求仍须覆盖，但它们是一次用例内部的检查，不能据此重复整套矩阵。长稳、泄漏、幂等或压力测试确需更多轮数时，先说明轮数依据、窗口数量和停止线，不削弱既有必需断言。
+- 修改或修正前置条件后，只重测受影响项；出现新故障或新证据时，说明新增检查回答的问题并调整预算，继续最小诊断，不把默认轮数当作未验证即停止的硬上限。共享窗口、GPU、输入或生命周期变更也只执行受影响的最小专项，不附加批量图形矩阵；通过后停止该场景。
+- 常规回归不运行开闭循环或图形矩阵。特定问题确需重复状态切换时，仅覆盖该问题，使用最小次数并说明停止线；长稳、泄漏或压力测试只在用户明确要求对应专项时执行。
 - 优先在同一个自有测试窗口内完成状态切换、采样和不同内容检查；顺序执行独立用例，及时关闭本轮自建窗口。只有多窗口、父子关系或共存验证才同时创建多个测试窗口，并限定为该用例必需的数量；不关闭或重建用户窗口来腾出测试环境。
-- 现有入口不能选择失败项时，使用最小独立 Debug 用例或可复用的诊断入口；若必须再跑完整矩阵，先说明入口限制、重跑将补充的证据及开窗影响。不能把入口粗粒度当作连续全量重跑的理由，也不能将局部通过写为完整矩阵通过。
+- 现有入口不能选择失败项时，使用最小独立Debug用例或先拆出该项，不能因入口粗粒度启动整套开窗矩阵。局部通过只记录局部证据。
 - 性能统计样本与功能开闭轮数分别安排。benchmark 的既有最低样本数保留，尽量在同一窗口/会话采样；只有测冷启动或重建时才按样本创建窗口。不把功能诊断当作性能测试扩大样本，也不重复跑无关分类或全套套件。
 - 用户指出频繁开窗或要求减少测试时，停止短时间批量开窗，调整节奏并删除重复、无关用例，保留本轮必要动态验证，不解释为禁止测试窗口。只有用户明确要求停止、暂停或禁止测试时，才停止指定范围；范围内的自有资源及已授权部署、文档继续收尾，不换名称继续被停止的实验。后续明确继续对应工作时，按当前任务重新安排必要验证。
 - “由用户手动测试”默认保留Agent的基础启动、实际画面和受影响功能验证，用户负责头显体验及约定验收；明确要求只安装、不运行测试时按该范围交付。设备不可用、用户明确停止或其他实际阻塞导致动态验证未完成时，报告“已构建/已安装，运行未验证”及具体阻塞；不得把静态成功写为可用。
@@ -224,12 +209,28 @@
 
 - appcenter_device_gate.py 的 audit/cycle 核验完整已安装列表、供给审查清单、每张实际图标绘制和512px源；用户未知入口仍可被发现，不以 NOTE 白名单过滤运行时列表。
 
-- window_names_gate.py 只接受真机 Debug，通过当前 Provider 检查本地/NoDisplay 命名、peer 可执行文件、连续更新尾值、独立 Task、Activity 重建/resize/同tag显示复用、应用中心及终端派生窗口。只清理本轮明确选择的测试窗口/文件；不停止既有用户会话。smoke 的 GPU 窗口识别读取当前 Provider，不解析标题正文日志。Task label 证据不代替 PICO 导航栏头显目视。
+- window_names_gate.py仅用于明确的窗口命名专项，不纳入常规回归；检查当前Provider的稳定身份，不解析标题正文日志，只清理本轮明确选择的窗口/文件，不停止用户会话。Task label证据不代替PICO导航栏头显目视。
 
-- Debug完整smoke通过LAUNCH_ARGV的diagnostic=true走既有诊断launcher，不读取用户界面档位或普通首窗限幅；普通应用验证不传该字段，必须消费实际持久偏好/启动快照。该参数只存在Debug Service，不能按应用名识别探针或改变产品窗口约束。
+- 普通应用动态验证必须消费实际持久偏好/启动快照；明确的独立诊断用例才可通过Debug Service的diagnostic=true使用诊断launcher，不能按应用名识别或改变产品窗口约束。常规smoke不调用此入口。
 
 - window_names_gate.py --display-only只创建两个自有foot窗口，调用产品显示入口检查Android焦点、
   原tag/generation/peer复用、无新增窗口与失效/已关闭窗口拒绝；仅清理本轮窗口。
   不执行名称夹具/目录刷新，不把Android焦点写为头显系统最小化或空间位置验收。
 
 管理窗口Debug截图及滚动检查使用DeviceDebugProvider的management_capture、management_tap和management_swipe，通过scripts/adb-linux.sh调用；只取当前绑定的管理Activity，不选择Linux窗口。先以PixelCopy截图确认坐标，再注入一次对应点击或滑动，结果位于app cache/device-debug；拉回本轮证据后精确清理JSON/PNG，不作为头显最终合成或实体手感证据。
+
+PRoot目录FD回归使用bash scripts/test-proot-seccomp-linux.sh --suite dirfd，覆盖普通用户FD错误恢复、虚拟root旧路径、ptrace、文件/目录绑定及真实拒绝；root撤销祖先权限后的隐藏硬链接类型差异仍属已知旧缺陷，不纳入新增非root断言。
+
+### PRoot系统调用耗时对照
+
+使用当前Debug的python3 scripts/proot_syscall_cost_gate.py执行一次原生、既有单PRoot和最小ptrace对照；需要已准备的Arch ARM sysroot，保持原应用，不新建Linux窗口。入口核对真实UID、SELinux、CPU范围、nice、cpu/cpuset组及结果，任一不同即拒绝耗时判断，不自动重跑。微基准成功不代替原故障操作；设备权限错误保留，不能据单次差值发布性能修复。探针与子进程结束后清理夹具，不改会话亲和性或系统保护。
+
+默认应用仓库由`AppCenterServer/scripts/initial-apps.py`从匹配客户端和APK基线的已签合集冻结到`downloads/initial-apps/<清单SHA>/`；构建只消费版本清单锁定快照，不修改guest-base冻结物。Debug允许testing快照，Android Release必须拒绝testing；流程见[默认软件供给](../AppCenterServer/docs/initial-apps-validation.md)。
+
+PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite lifecycle`，在原生、加速及纯ptrace三种模式分别检查50项线程、fork、信号退出、exec及Guest ptrace通知；完整保护回归入口保持不变，真机须运行最终Debug内的相同ARM用例，不能由主机结果代替。
+
+`initialization_gate.py`只接受`-PinitializationGate=true`生成的独立Debug APK，从ABSENT经正式RootfsInstallWorkflow完成冷初始化；拒绝正常包、Release和已存在的验证安装。cleanup仅卸载有本轮创建记录的`.initialization`包，不能清正常应用数据。验证沿用单会话/单合成器的每个运行时实例和既有IPC，不另造Guest安装命令；素材通过标准上传入口的受限`--package`传入。
+
+截图专项Debug入口位于DeviceDebugProvider与DebugScreenshot：screenshot-snap-fixture验证固定嵌套矩形，window-screenshot-input的select-fixture把同一原窗截图和连续拖拽作为一次手势，screenshot-action按实际按钮坐标分发，screenshot-state只返回尺寸/阶段/控件位置，screenshot-pin-capture用PixelCopy取自有贴图窗口；screenshot-tooltip-capture取当前Editor的原生提示根，screenshot-action的hover-/leave-注入鼠标悬停、hint-调用实际按钮长按以集中核对定位与层级，不能把长按结果写为实体鼠标验证；text-point-fixture要求已选择文字工具后注入图像落点，text-reopen-fixture点当前文字中心，finish-text-fixture发送Enter，rotate-text-fixture按实际手柄坐标执行原子旋转。文字夹具固定为SpatialStudio，不接受任意正文；screenshot-state的save只含保存阶段/原生根尺寸/层级与控件坐标，save-dialog-*按保存窗真实坐标操作，save-path-fixture与save-name-fixture只创建本轮唯一目录和固定PNG名，不接受用户路径正文；PNG仅进入本轮私有cache和tmp，完成后精确清理，不代表实体键鼠或头显最终合成。
+
+侧栏采用系统原生hover统一鼠标/手柄/目光后，Debug side_panel_transition明确返回system_native_not_observable，side_panel_hover不伪造系统悬停；hand_protection_click的direct仅验证业务回调，不证明原生命中或动画禁点。设备可核对单个附属根的固定最大画布、控制项与真实IME状态，动态裁切/位移/alpha、隐藏区域命中、动画期间按下到位后松开及反向过程必须通过真实系统输入和最终空间画面验证。一个自有空播放器复用，不批量打开媒体；不记录目光坐标或输入正文到产品日志。

@@ -74,7 +74,7 @@ def main():
     def audit_icons(result):
         bundled = curated.get('builtinApps', [])
         resources = {e['desktopId']: e['iconResource'] for e in profiles + bundled + registry['entryPolicy']['visibleEntries']}
-        official = {e['desktopId'] for e in profiles + bundled}
+        official = {e['desktopId'] for e in profiles + bundled + registry['entryPolicy']['visibleEntries']}
         all_ids = set(result['allItems'])
         other_ids = set(result['otherItems'])
         if all_ids != official: raise DeviceError('全部列表与官方可下载及内置应用入口不一致')

@@ -8,6 +8,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -36,6 +38,10 @@ class ProjectConfigTest(unittest.TestCase):
             prefix="project-config-test.", dir=REPO_ROOT / "tmp"
         )
         self.work_dir = Path(self.temp_dir.name)
+        self.java_home = self.work_dir / "jdk"
+        (self.java_home / "bin").mkdir(parents=True)
+        for tool in ("java", "javac"):
+            (self.java_home / "bin" / tool).touch()
 
     def tearDown(self) -> None:
         self.temp_dir.cleanup()
@@ -52,7 +58,7 @@ class ProjectConfigTest(unittest.TestCase):
             ndk.mkdir(parents=True)
             if version != "999.0.0":
                 (ndk / "source.properties").write_text(f"Pkg.Revision={version}\n")
-        with patch.dict(os.environ, {"ANDROID_HOME": str(sdk)}, clear=True):
+        with patch.dict(os.environ, {"ANDROID_HOME": str(sdk), "JAVA_HOME": str(self.java_home)}, clear=True):
             values = toolchain_values(None)
         self.assertEqual(values[1], sdk / "ndk/30.0.10")
 
@@ -65,7 +71,7 @@ class ProjectConfigTest(unittest.TestCase):
         text = EXAMPLE_CONFIG.read_text() + (
             f'\n[toolchain]\nandroid_sdk = "{sdk}"\nandroid_ndk = "{ndk}"\n'
         )
-        with patch.dict(os.environ, {"ANDROID_HOME": "/missing", "ANDROID_NDK_HOME": "/missing"}, clear=True):
+        with patch.dict(os.environ, {"ANDROID_HOME": "/missing", "ANDROID_NDK_HOME": "/missing", "JAVA_HOME": str(self.java_home)}, clear=True):
             values = toolchain_values(load_config(self.write_config(text)))
         self.assertEqual(values[:2], (sdk, ndk))
 
@@ -224,6 +230,56 @@ class ProjectConfigTest(unittest.TestCase):
             "cp spatialstudio.local.example.toml spatialstudio.local.toml",
             result.stderr,
         )
+
+    def test_windows_adb_cold_start_can_take_more_than_two_seconds(self) -> None:
+        ready = self.work_dir / "daemon-ready"
+        fake_windows = self.work_dir / "windows-adb"
+        fake_windows.write_text(
+            f"#!{sys.executable}\nimport sys,time\nfrom pathlib import Path\n"
+            f"if 'start-server' in sys.argv:\n time.sleep(3)\n Path({str(ready)!r}).touch()\n",
+            encoding="utf-8",
+        )
+        fake_windows.chmod(0o755)
+        fake_linux = self.work_dir / "linux-adb"
+        fake_linux.write_text("#!/usr/bin/env bash\nprintf '%s\\n' \"$*\"\n", encoding="utf-8")
+        fake_linux.chmod(0o755)
+        stop = threading.Event()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind(("127.0.0.1", 0))
+            port = server.getsockname()[1]
+            def serve() -> None:
+                while not ready.exists():
+                    if stop.wait(0.01):
+                        return
+                server.listen()
+                server.settimeout(0.1)
+                while not stop.is_set():
+                    try:
+                        client, _ = server.accept()
+                        client.close()
+                    except socket.timeout:
+                        pass
+            thread = threading.Thread(target=serve)
+            thread.start()
+            try:
+                text = EXAMPLE_CONFIG.read_text().replace(
+                    'linux_executable = "~/Android/Sdk/platform-tools/adb"', f'linux_executable = "{fake_linux}"', 1
+                ).replace('windows_executable = "/mnt/c/Tools/platform-tools/adb.exe"',
+                          f'windows_executable = "{fake_windows}"', 1)
+                text = text.replace('server_host = "auto"', 'server_host = "127.0.0.1"', 1)
+                text = text.replace('server_port = 5037', f'server_port = {port}', 1)
+                config_path = self.write_config(text)
+                start = time.monotonic()
+                result = subprocess.run([str(ADB_WRAPPER), "devices"],
+                    env={**os.environ, "SPATIALSTUDIO_CONFIG_PATH": str(config_path)},
+                    text=True, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), f"-H 127.0.0.1 -P {port} devices")
+                self.assertGreaterEqual(time.monotonic() - start, 3)
+                self.assertLess(time.monotonic() - start, 15)
+            finally:
+                stop.set()
+                thread.join(timeout=1)
 
     def test_local_adb_mode_uses_configured_linux_client_and_port(self) -> None:
         fake_adb = self.work_dir / "fake-adb"

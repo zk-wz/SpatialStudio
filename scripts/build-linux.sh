@@ -21,6 +21,7 @@ bash "$REPO_ROOT/scripts/prepare-usvg-linux.sh"
 python3 "$REPO_ROOT/scripts/test_project_config.py"
 python3 "$REPO_ROOT/scripts/test_push_test_cases.py"
 python3 "$REPO_ROOT/scripts/test_media_player_gate.py"
+python3 "$REPO_ROOT/scripts/test_smoke_ownership.py"
 python3 "$REPO_ROOT/scripts/test_mesa_upgrade.py"
 bash "$REPO_ROOT/scripts/test-package-identity-linux.sh"
 bash "$REPO_ROOT/scripts/test-package-requests-linux.sh"
@@ -46,6 +47,8 @@ cargo-zigbuild --version
 )
 
 bash "$REPO_ROOT/scripts/test-window-close-linux.sh"
+bash "$REPO_ROOT/scripts/test-clipboard-linux.sh"
+bash "$REPO_ROOT/scripts/test-primary-selection-linux.sh"
 bash "$REPO_ROOT/scripts/test-renderer-sync-linux.sh"
 
 # This production policy is dependency-free; test it even though the Android compositor crate

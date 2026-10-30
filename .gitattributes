@@ -18,3 +18,4 @@ AppCenterServer/apps/zotero/patches/*.patch whitespace=-blank-at-eol,-blank-at-e
 
 # 第三方许可证保持上游原文，不修剪其空白。
 SpatialStudio/spatial-window-host/src/main/assets/screenshot-licenses/*.txt whitespace=-blank-at-eol,-blank-at-eof
+test-cases/**/LICENSE-*.txt whitespace=-blank-at-eol,-blank-at-eof

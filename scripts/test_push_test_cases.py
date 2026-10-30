@@ -17,6 +17,12 @@ import push_test_cases as cases
 
 
 class CopyTest(unittest.TestCase):
+    def test_unknown_device_package_and_local_package_override_are_rejected(self):
+        with self.assertRaises(ValueError):
+            cases.sync("device", "diff", ".", package="org.example.unknown", dry_run=True)
+        with self.assertRaises(ValueError):
+            cases.sync("local", "diff", ".", package=cases.PACKAGE + ".initialization", dry_run=True)
+
     def setUp(self):
         self.work = tempfile.TemporaryDirectory(dir=cases.REPO_ROOT / "tmp")
         self.addCleanup(self.work.cleanup)
@@ -148,12 +154,12 @@ class CopyTest(unittest.TestCase):
         for name in ["all", "diff"]:
             with patch.object(sys, "argv", ["push", "local", "SpatialStudioTestCases/" + name]), patch.object(cases, "sync") as copy:
                 cases.main()
-                copy.assert_called_once_with("local", "replace", name, dry_run=False)
+                copy.assert_called_once_with("local", "replace", name, dry_run=False, package=cases.PACKAGE)
 
     def test_cli_defaults_to_name_only_diff(self):
         with patch.object(sys, "argv", ["push", "device"]), patch.object(cases, "sync") as copy:
             cases.main()
-            copy.assert_called_once_with("device", "diff", ".", dry_run=False)
+            copy.assert_called_once_with("device", "diff", ".", dry_run=False, package=cases.PACKAGE)
 
     def test_init_rebuilds_tree_and_checks_remote_download(self):
         project = self.base / "project"

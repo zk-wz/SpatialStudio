@@ -323,9 +323,26 @@ provision_emulator_identity() {
         "SPATIALDESKTOP_SOURCE_URL=$(manifest_value upstream.rootfs.url)" \
         > "$ROOTFS_STAGING/etc/spatialdesktop-release"
     write_proot_pacman_config "$ROOTFS_STAGING"
-    python3 - "$ROOTFS_STAGING/etc/shadow" "$ROOTFS_STAGING/etc/pam.d/system-auth" <<'PY'
+    python3 - "$ROOTFS_STAGING/etc/shadow" "$ROOTFS_STAGING/etc/pam.d/system-auth" "$ROOTFS_STAGING/etc/passwd" <<'PY'
 import pathlib
 import sys
+
+# Match RootfsManager: upstream UID 1000 lookups may resolve to alarm.
+passwd = pathlib.Path(sys.argv[3])
+if passwd.is_symlink() or not passwd.is_file():
+    raise RuntimeError("invalid passwd file")
+original = passwd.read_text()
+lines = original.split("\n")
+for index, line in enumerate(lines):
+    fields = line.split(":")
+    if fields[0] in {"alarm", "spatialdesktop"}:
+        if len(fields) != 7:
+            raise RuntimeError("invalid persistent-home passwd entry")
+        fields[5] = "/home/spatialdesktop"
+        lines[index] = ":".join(fields)
+updated = "\n".join(lines)
+if updated != original:
+    passwd.write_text(updated)
 
 shadow = pathlib.Path(sys.argv[1])
 default_hash = "$6$8EzC3MLlZB49TRza$qpobSIITPVQr4JhGVzNeRzi.OZVozlH/u/We3LnFLJ70cqrRWf80K86077hecDzfsSP.C3q4x3tyPPDx0kH1s1"

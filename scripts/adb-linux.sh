@@ -66,14 +66,19 @@ if [[ -z "$TIMEOUT_BIN" ]]; then
 fi
 
 server_reachable() {
-  "$TIMEOUT_BIN" 0.5 "$BASH" -c \
+  "$TIMEOUT_BIN" 0.2 "$BASH" -c \
     'exec 3<>"/dev/tcp/$1/$2"' spatial-adb-probe "$ADB_HOST" "$ADB_PORT" \
     2>/dev/null
 }
 
+ADB_RECOVERY_DEADLINE=0
+
 wait_for_server() {
   local attempt
-  for ((attempt = 0; attempt < 30; attempt++)); do
+  for ((attempt = 0; attempt < 4; attempt++)); do
+    if ((ADB_RECOVERY_DEADLINE > 0 && SECONDS >= ADB_RECOVERY_DEADLINE)); then
+      return 1
+    fi
     if server_reachable; then
       return 0
     fi
@@ -82,16 +87,32 @@ wait_for_server() {
   return 1
 }
 
+# Give a cold Windows daemon time to start, while bounding all recovery together.
+run_windows_adb() {
+  local requested_seconds="$1"
+  shift
+  local remaining_seconds=$((ADB_RECOVERY_DEADLINE - SECONDS))
+  if ((remaining_seconds <= 0)); then
+    return 1
+  fi
+  if ((requested_seconds < remaining_seconds)); then
+    remaining_seconds="$requested_seconds"
+  fi
+  "$TIMEOUT_BIN" --kill-after=0.2s "${remaining_seconds}s" "$WINDOWS_ADB" "$@" >/dev/null 2>&1
+}
+
 # NAT 下 Windows localhost 不会映射到 WSL。Windows adb 持有 USB，项目内 Linux adb
 # 只作 client，并通过默认网关对应的 Windows host 地址访问 smart socket。
 if ! server_reachable; then
   if [[ -x "$WINDOWS_ADB" ]]; then
-    "$WINDOWS_ADB" -a start-server >/dev/null
+    ADB_RECOVERY_DEADLINE=$((SECONDS + 12))
+    # Cold startup can exceed two seconds; all retries share a twelve-second budget.
+    run_windows_adb 8 -a -P "$ADB_PORT" start-server || true
     if ! wait_for_server; then
       # 普通 start-server 不会改变一个已存在的 loopback-only server；只在该 server
       # 对当前 WSL 不可达时重启为 NAT 可达监听。
-      "$WINDOWS_ADB" kill-server >/dev/null 2>&1 || true
-      "$WINDOWS_ADB" -a start-server >/dev/null
+      run_windows_adb 1 -P "$ADB_PORT" kill-server || true
+      run_windows_adb 8 -a -P "$ADB_PORT" start-server || true
       wait_for_server || true
     fi
   fi

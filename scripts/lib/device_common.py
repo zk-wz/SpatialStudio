@@ -218,9 +218,9 @@ class Adb:
         # foreground application before it starts runtime services.
         self.start_app()
 
-    def pull_private(self, remote: str, local: Path) -> None:
+    def pull_private(self, remote: str, local: Path, *, package: str = PACKAGE) -> None:
         result = self.command(
-            ["exec-out", "run-as", PACKAGE, "cat", remote],
+            ["exec-out", "run-as", package, "cat", remote],
             binary=True,
             timeout=120,
         )
@@ -254,17 +254,17 @@ def install_and_launch(
     return reset
 
 
-def rotating_log(adb: Adb, prefix: str, oldest: int = 4) -> str:
+def rotating_log(adb: Adb, prefix: str, oldest: int = 4, *, package: str = PACKAGE) -> str:
     names = " ".join(
         f"files/logs/{prefix}-{index}.jsonl" for index in range(oldest, -1, -1)
     )
     return adb.shell(
-        f"run-as {PACKAGE} sh -c 'cat {names} 2>/dev/null'", check=False, timeout=90
+        f"run-as {package} sh -c 'cat {names} 2>/dev/null'", check=False, timeout=90
     )
 
 
-def kotlin_log(adb: Adb) -> str:
-    return rotating_log(adb, "events", 4)
+def kotlin_log(adb: Adb, *, package: str = PACKAGE) -> str:
+    return rotating_log(adb, "events", 4, package=package)
 
 
 def native_log(adb: Adb) -> str:

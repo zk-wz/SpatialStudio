@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "architecture": "aarch64",
+  "packages": [
+    {
+      "name": "fcitx5",
+      "version": "5.1.23-1",
+      "filename": "fcitx5-5.1.23-1-aarch64.pkg.tar.xz",
+      "sha256": "193ed425324cc6fa52a8a718aee9f3060b9d45b36312693e42507fd028510bf8",
+      "signature": "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmq1v7QACgkQdxk/FSvb5qbGpw/+N48q68mrY7M6F4lYzrUS39hblHyDVNEJuBseebGU+xh9v3+5gzM3WEKsmasT49Ki5MIo2zRZ7VBb1LpzGRcnbwqmTHy6lI9i6h/2yhHSwVy6qc0b+HjyxEeKMelzkA1FfyzRmhKs5B65PjQKovfjzrX1q5f/3ZmSiJOAAgScj2668ZFRPh0xRt+BsNgEcnKPOoMzS01AtEAkLF6UoZu3ai4vIJyVmjAljKNVsDFCyl1tEcWuiIjyhMeEaIRTUW8xWHQFCzQ3Jh1U5kiC84aSA33aPs/SQklcVdn7l1ukK0KmLwaQ/0bl8niQytjEoQ7q//kNKgd04ZAJAwPUtSjIomndMnqkyselRtgfBWQibCsCjODMV97OQQmeBdpBrCegBzRjF7xBuHc9eEYCLDyW8wF31li2uwLzOhmLNRKOBEhPvaXhzesoFhf+C0/CtKUomS9cOzAI6yapYb8M9ZkJVKajrnp18LzVmXSbRlQs2pD4Je7ZNEhRolceBrRFjgJW+z8nVxsr5cBiTTuRPiHRZfOrKhaGIXpctWp0rU2ow6d5KQSXmehh49flcOW3VSnFKrdQXHYLGvJRxWaPps/sTM8xIji9nuB3fMiznew1AyThM9DI5FdbG1TGeIa9PvVb6DjaqU0fBSPjAUI1G7iUhrUlG5nhKvPKW508wGBTB8E=",
+      "licenses": [
+        "LGPL-2.1-or-later",
+        "Unicode-DFS-2016"
+      ],
+      "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/fcitx5-5.1.23-1-aarch64.pkg.tar.xz",
+      "source": "https://github.com/fcitx/fcitx5/tree/5.1.23"
+    },
+    {
+      "name": "fcitx5-chinese-addons",
+      "version": "5.1.15-2",
+      "filename": "fcitx5-chinese-addons-5.1.15-2-aarch64.pkg.tar.xz",
+      "sha256": "a186eb547f8c9c30d2ec902f7d3d79758d8ddefeab16bac099095c980ec785cf",
+      "signature": "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmrQvSQACgkQdxk/FSvb5qbHnQ//cDO4bMe/WXonjvWU0ltWZgB+QO/wrAGxR88yEqsMm4FR1x/3+VmojH3L9yutAanz3y/CrQ8rjAKXqVf1XQm6gVaSBZNGZaQWVvnfd/ROjxANl5V8bfyHw02Ca08BNHqeQEQY/EEbnTd/9/kx9kjSw9TaSwO2nfbbT8FSWA5SpPOLl8ABuKhoQMqIKshPQ/XIh9lgnMdyjBXPXgHXZa3wkYEZbW1PmwRZym8Z8Xw+3FxJqGHPgZ4IzOg0V1/OBQlzxrzABILLQ4PUiicVUvPX3O6Uvu3wQVD6dP6SV8rmOzkbln9KXACIdUgtYOPKYZJC6IsABPGDp7ozSzi6niDG0HrQWJgS3JLikvbpp7yL1IKpN7EAx78aztmeKSmXTEsvXjkQ3wXPE9xw0mWbve0ZJYCYtcn4ExzHJIRRc7NkVCVNPujgoYp2M4bvtpPai8Gw4gCGW20w8fsLZR7Ec+5+Un5I9tPRQtohEOMFq0axYnQDtcldcxc3spwWxH31TcOQFXrGqnrXAJV50I5eRnWHRafbpsgG7oqKzoVjUGQKZGd5bBxAuD9a6kGLOXRgco0vkbNEgV7zunj9Q8+t+v99kgNRZvLcGJxNUmfccgbQ6lqwZwvVL6bUcxfsitvaLkA4a+vQ5BDvQ7HJnBHa2NgWrux+4+MuAOXwRl26vrua4bg=",
+      "licenses": [
+        "GPL-2.0-or-later"
+      ],
+      "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/fcitx5-chinese-addons-5.1.15-2-aarch64.pkg.tar.xz",
+      "source": "https://github.com/fcitx/fcitx5-chinese-addons/tree/5.1.15"
+    },
+    {
+      "name": "libime",
+      "version": "1.1.17-1",
+      "filename": "libime-1.1.17-1-aarch64.pkg.tar.xz",
+      "sha256": "5770a7a215f7586a1ab2f71d35c6c2af0051e9b181e0268e682f5417d19cd497",
+      "signature": "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmq1wKkACgkQdxk/FSvb5qbgAQ/9E1rjNA3vIWtT0loo8VJBMm22eYpLM1XqsOpHVy0eoQwaBxUDVVaW8f0CUZ3YZQ8dux7TvLam93nRCoj6MwmvbiMKlp7x9k+P2r4Ff7d8rAE6l5mOtLnjOmGLvi1APiYUDsneNOspELHHn3VKh+hsBEXJd5D+9ChPSHVy8D38r5ORlPl93PmVRqq8pmeHF6jMY534J8C38snjHQPeziVpnAMISkUjSxgnI2JJ5bZP0yCIAUkV+eNofXFZd/LvxFh8epu7Sh9dcKFBMpytUg+wD1BobEbS6RLFRJtI9XmEaINCh5nczXdX5liFhVbMINbpqoeERhyDT2zzbm2H9hwXSTK7lOa/E+WqUx+bRSYmYOy/ePk7d94DJwDnGq7W/BEpJ7xf0srCyr9CU+q0OpylTMUEPC3Ut0YwsbWFeLtG0jV6Tmn43Vag3zWnRMPIJyyK9NGwZTLTxZzycTHFEFvc9S86am75bSaPPbibDvqYU7p6zvGS40QPK3zq5N2LuNfZP2tJNW442QBSODM3+MZgnWHcA/gifaWCw4qWExunDYJ48x9ul7KeyCX+Li3Tl8NMF3PbOUA6ZNLa2Ee/qLLU7TUPETMkmtV6GHxy4mkO070XFUKQ9K0VOW0YfIQ3mAi0IS29ZJmXllsYeZ+OZaLJIv1dUtVOddRl8Ex+i8FI5Xo=",
+      "licenses": [
+        "LGPL-2.1-or-later",
+        "BSD-3-Clause",
+        "MIT"
+      ],
+      "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/libime-1.1.17-1-aarch64.pkg.tar.xz",
+      "source": "https://github.com/fcitx/libime/tree/1.1.17"
+    },
+    {
+      "name": "python-gobject",
+      "version": "3.58.1-1",
+      "filename": "python-gobject-3.58.1-1-aarch64.pkg.tar.xz",
+      "sha256": "49b8991906522d676aafc7588c6a1760dfe5b2316e3c4168ac8a62ea01bf7d1f",
+      "signature": "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmrJgfUACgkQdxk/FSvb5qbKQg/8DP3V2IPMsTYeVmPm8YkR62XZ+DbX1Ydpc19gHBCBSEBrEELLTgkZcWzdqZy9+WEzp7RNEtCcaOj/jWcAhqnqNHvbZZsrhzsjwTBKjv2vDTFLZvSN/MeAKyP70KL6XwlUEicTizGBLwdW157RGy15fXMno8WkEDdGxrsgYg0SCPksyf8JFXUtHIqhdZjt8ydSi0dn7enXIRTnYwZ5BDTUjGbxE2wE3Y/ycfQKzqOgFAyw31s4TPhb/zJhfXn6oa+cNsac+w/B3A34sny8C8eVGONHLy5rkvBwi1lA0LBApFjsU5YxrI25AST3MeefWLosftG2/Xn65lgPszQZULcZ1yCiAq8z7J5m0K/4E5gh/mRXQ3yvLmTyIbDT5na9WliNBE7LZFJ4p4buiaFVyWCOkqw/DB4AFCYVR5N0EyP0ygp3LC96wY5XrbuYDtFemEjTqKzxe2rY18GYU1isRLD4UrgBtADE1MMfeFG/FrnwasdmoCmZlUC92c2Ul5whb0Unk4FeH7FKjDOSVppycdK8Zx2+9t2ZaXbt/7lSkfknHZA75ni9dLSPclA5D3BY1GYvM9sEt94tErlqUv5aIC8uTJUCeeJwZ5AnGo1luVaa4P9OjQh/VayE4ybe2+qEvRCo69eBSZK0EgQCrxIWFyJKna3OGCpavN441xy2kk1NDDU=",
+      "licenses": [
+        "LGPL-2.1-or-later"
+      ],
+      "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/python-gobject-3.58.1-1-aarch64.pkg.tar.xz",
+      "source": "https://pygobject.gnome.org/"
+    }
+  ]
+}

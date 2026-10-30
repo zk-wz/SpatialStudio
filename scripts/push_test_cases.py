@@ -83,14 +83,16 @@ def operation_script(home: str, archive: str, stage: str, mode: str, selection: 
     return "\n".join(lines) + "\n"
 
 
-def device_script(adb: Adb, script: str, *, binary: bool = False):
-    command = shlex.join(["run-as", PACKAGE, "sh", "-c", script])
+def device_script(adb: Adb, script: str, *, binary: bool = False, package: str = PACKAGE):
+    command = shlex.join(["run-as", package, "sh", "-c", script])
     result = adb.command(["shell", "-T", command], binary=binary, timeout=300)
     return result.stdout
 
 
 def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
-         local_home: Path = LOCAL_HOME, dry_run: bool = False) -> int:
+         local_home: Path = LOCAL_HOME, dry_run: bool = False, package: str = PACKAGE) -> int:
+    if package not in (PACKAGE, PACKAGE + ".initialization") or (target == "local" and package != PACKAGE):
+        raise ValueError("只允许正式Debug应用或独立初始化验证应用；本地模拟器不接受package覆盖。")
     paths = entries(root, selection)
     home = str(local_home) if target == "local" else "files/linux/home"
     adb = None
@@ -101,9 +103,9 @@ def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
                     for p in (local_home / TREE_NAME).rglob("*")}
     elif not dry_run:
         adb = Adb.connect()
-        device_script(adb, f"test -d {shlex.quote(home)}")
+        device_script(adb, f"test -d {shlex.quote(home)}", package=package)
         output = device_script(adb, f"if [ -d {home}/{TREE_NAME} ]; then "
-                               f"cd {home}/{TREE_NAME}; find . -print0; fi", binary=True)
+                               f"cd {home}/{TREE_NAME}; find . -print0; fi", binary=True, package=package)
         existing = {os.fsdecode(name).removeprefix("./") for name in output.split(b"\0") if name}
     else:
         existing = set()
@@ -133,7 +135,7 @@ def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
             try:
                 adb.command(["push", str(archive), remote + ".tar"], timeout=600)
                 adb.command(["push", str(script_path), remote + ".sh"])
-                device_script(adb, f"sh {shlex.quote(remote + '.sh')}")
+                device_script(adb, f"sh {shlex.quote(remote + '.sh')}", package=package)
             finally:
                 adb.shell(f"rm -f {remote}.tar {remote}.sh", check=False)
     print("复制完成。")
@@ -145,6 +147,8 @@ def main() -> None:
     parser.add_argument("target", choices=["device", "local"], help="Debug 应用或本地模拟器")
     parser.add_argument("action", nargs="?", default="diff", help="all、diff 或测试集内要替换的相对路径")
     parser.add_argument("--dry-run", action="store_true", help="只显示计划，不复制")
+    parser.add_argument("--package", choices=(PACKAGE, PACKAGE + ".initialization"), default=PACKAGE,
+                        help="device目标的Debug安装标识，默认正常应用")
     args = parser.parse_args()
     action = args.action
     mode = action if action in ("all", "diff") else "replace"
@@ -153,7 +157,7 @@ def main() -> None:
     if mode == "replace" and str(PurePosixPath(action)) == ".":
         parser.error("整体替换请使用 all。")
     try:
-        sync(args.target, mode, "." if mode in ("all", "diff") else str(PurePosixPath(action)), dry_run=args.dry_run)
+        sync(args.target, mode, "." if mode in ("all", "diff") else str(PurePosixPath(action)), dry_run=args.dry_run, package=args.package)
     except (ValueError, DeviceError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"测试集复制失败：{error}\n")
 
