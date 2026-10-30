@@ -2,6 +2,7 @@
 use std::io::Cursor;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod png_exif;
 mod xinclude;
 
 pub const MAX_INPUT: usize = 32 * 1024 * 1024;
@@ -48,7 +49,7 @@ pub fn decode(
     }
     match kind {
         1 => {
-            let frame = png_frame(bytes)?;
+            let frame = png_frame(bytes, true)?;
             match scale {
                 Some((width, height)) => scale_frame(frame, width, height),
                 None => Ok(frame),
@@ -59,8 +60,10 @@ pub fn decode(
     }
 }
 
-fn png_frame(bytes: &[u8]) -> Result<Frame, Error> {
-    let mut decoder = png::Decoder::new(Cursor::new(bytes));
+fn png_frame(bytes: &[u8], allow_exif: bool) -> Result<Frame, Error> {
+    let mut options = png::DecodeOptions::default();
+    options.set_skip_ancillary_crc_failures(false);
+    let mut decoder = png::Decoder::new_with_options(Cursor::new(bytes), options);
     decoder.set_limits(png::Limits { bytes: MAX_OUTPUT });
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(|_| Error::InvalidImage)?;
@@ -68,11 +71,11 @@ fn png_frame(bytes: &[u8]) -> Result<Frame, Error> {
     if reader.info().bit_depth == png::BitDepth::Sixteen {
         return Err(Error::Unsupported);
     }
-    // Wire v1 carries sRGB RGBA8. Reject color/orientation metadata it cannot preserve.
+    // Wire v1 carries sRGB RGBA8. Exif orientation is applied below; unknown
+    // color transforms remain rejected rather than relabelled as sRGB.
     let info = reader.info();
     if info.icc_profile.is_some()
         || info.coding_independent_code_points.is_some()
-        || info.exif_metadata.is_some()
         || (info.srgb.is_none()
             && (info.source_chromaticities.is_some()
                 || info
@@ -110,11 +113,22 @@ fn png_frame(bytes: &[u8]) -> Result<Frame, Error> {
     if rgba.len() != byte_length(info.width, info.height)? {
         return Err(Error::InvalidImage);
     }
-    Ok(Frame {
-        width: info.width,
-        height: info.height,
-        rgba,
-    })
+    drop(decoded);
+    // eXIf may follow IDAT. Finish parsing and CRC validation before inspecting it.
+    reader.finish().map_err(|_| Error::InvalidImage)?;
+    let orientation = match reader.info().exif_metadata.as_deref() {
+        Some(_) if !allow_exif => return Err(Error::Unsupported),
+        Some(exif) => png_exif::orientation(exif)?,
+        None => 1,
+    };
+    png_exif::orient(
+        Frame {
+            width: info.width,
+            height: info.height,
+            rgba,
+        },
+        orientation,
+    )
 }
 
 fn scale_frame(frame: Frame, width: u32, height: u32) -> Result<Frame, Error> {
@@ -207,7 +221,7 @@ fn svg_frame(bytes: &[u8], scale: Option<(u32, u32)>, fonts: &[&[u8]]) -> Result
     let rejected_data = &unsupported_data;
     options.image_href_resolver.resolve_data = Box::new(move |mime, data, options| {
         // Apply the same PNG size/buffer limits to embedded raster images.
-        if (mime != "image/png" && mime != "text/plain") || png_frame(&data).is_err() {
+        if (mime != "image/png" && mime != "text/plain") || png_frame(&data, false).is_err() {
             rejected_data.store(true, Ordering::Relaxed);
             return None;
         }
@@ -263,6 +277,68 @@ mod tests {
         assert_eq!((frame.width, frame.height), (2, 1));
         assert_eq!(frame.rgba, [255, 0, 0, 255, 0, 128, 255, 64]);
         assert!(decode(&bytes[..25], 1, None, &[]).is_err());
+    }
+
+    #[test]
+    fn png_exif_before_and_after_idat_rotates_then_scales() {
+        use std::borrow::Cow;
+        for after_idat in [false, true] {
+            for little in [false, true] {
+                let exif = png_exif::tests::exif(6, little);
+                let mut bytes = Vec::new();
+                let mut info = png::Info::with_size(2, 1);
+                info.color_type = png::ColorType::Rgba;
+                info.bit_depth = png::BitDepth::Eight;
+                if !after_idat {
+                    info.exif_metadata = Some(Cow::Borrowed(&exif));
+                }
+                {
+                    let mut writer = png::Encoder::with_info(&mut bytes, info)
+                        .unwrap()
+                        .write_header()
+                        .unwrap();
+                    writer
+                        .write_image_data(&[255, 0, 0, 255, 0, 255, 0, 128])
+                        .unwrap();
+                    if after_idat {
+                        writer.write_chunk(png::chunk::eXIf, &exif).unwrap();
+                    }
+                    writer.finish().unwrap();
+                }
+                let frame = decode(&bytes, 1, None, &[]).unwrap();
+                assert_eq!((frame.width, frame.height), (1, 2));
+                assert_eq!(frame.rgba, [255, 0, 0, 255, 0, 255, 0, 128]);
+                let frame = decode(&bytes, 1, Some((3, 6)), &[]).unwrap();
+                assert_eq!((frame.width, frame.height, frame.rgba.len()), (3, 6, 72));
+                assert!(matches!(png_frame(&bytes, false), Err(Error::Unsupported)));
+            }
+        }
+    }
+
+    #[test]
+    fn png_exif_bad_crc_and_invalid_orientation_are_rejected() {
+        use std::borrow::Cow;
+        let exif = png_exif::tests::exif(9, true);
+        let mut bytes = Vec::new();
+        let mut info = png::Info::with_size(1, 1);
+        info.color_type = png::ColorType::Rgba;
+        info.bit_depth = png::BitDepth::Eight;
+        info.exif_metadata = Some(Cow::Borrowed(&exif));
+        {
+            let mut writer = png::Encoder::with_info(&mut bytes, info)
+                .unwrap()
+                .write_header()
+                .unwrap();
+            writer.write_image_data(&[1, 2, 3, 255]).unwrap();
+            writer.finish().unwrap();
+        }
+        assert!(matches!(
+            decode(&bytes, 1, None, &[]),
+            Err(Error::InvalidImage)
+        ));
+        let at = bytes.windows(4).position(|p| p == b"eXIf").unwrap();
+        bytes[at + 4 + 18] = 1; // Valid orientation but deliberately stale chunk CRC.
+        assert!(decode(&bytes, 1, None, &[]).is_err());
     }
 
     #[test]

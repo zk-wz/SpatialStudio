@@ -10,7 +10,8 @@ import android.os.Parcelable
 import android.os.Process
 
 object ImageProtocol {
-    const val VERSION = 1
+    const val VERSION = 1 // Guest socket framing remains v1.
+    const val BINDER_VERSION = 2 // Structured status in the isolated decoder reply.
     const val MAGIC = 0x53494d47
     const val DESCRIPTOR = "com.zkwz.spatialstudio.image.v1"
     const val DECODE = IBinder.FIRST_CALL_TRANSACTION
@@ -30,12 +31,12 @@ abstract class IsolatedImageService : Service() {
             if (code != ImageProtocol.DECODE && code != ImageProtocol.USAGE) return super.onTransact(code, data, reply, flags)
             check(Binder.getCallingUid() == applicationInfo.uid) { "decoder caller rejected" }
             data.enforceInterface(ImageProtocol.DESCRIPTOR)
-            check(data.readInt() == ImageProtocol.VERSION) { "decoder version rejected" }
+            check(data.readInt() == ImageProtocol.BINDER_VERSION) { "decoder version rejected" }
             if (code == ImageProtocol.USAGE) {
                 check(data.dataAvail() == 0) { "decoder trailing usage data" }
                 val target = checkNotNull(reply)
                 target.writeNoException()
-                target.writeInt(ImageProtocol.VERSION)
+                target.writeInt(ImageProtocol.BINDER_VERSION)
                 target.writeInt(Process.myPid())
                 target.writeLong(Process.getElapsedCpuTime())
                 return true
@@ -48,11 +49,21 @@ abstract class IsolatedImageService : Service() {
                 check(data.dataAvail() == 0) { "decoder trailing data" }
                 val result = decode(it.fd, kind, width, height)
                 check(result != null && result.size == 5) { "decoder invalid result" }
-                check(result[0] == 0L && result[1] in 0..Int.MAX_VALUE.toLong()) { "decoder failed code=${result[0]}" }
+                if (result[0] != 0L) {
+                    check(result[0] in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong())
+                    checkNotNull(reply).apply {
+                        writeNoException()
+                        writeInt(ImageProtocol.BINDER_VERSION)
+                        writeInt(result[0].toInt())
+                    }
+                    return true
+                }
+                check(result[1] in 0..Int.MAX_VALUE.toLong()) { "decoder invalid output FD" }
                 ParcelFileDescriptor.adoptFd(result[1].toInt()).use { output ->
                     val target = checkNotNull(reply)
                     target.writeNoException()
-                    target.writeInt(ImageProtocol.VERSION)
+                    target.writeInt(ImageProtocol.BINDER_VERSION)
+                    target.writeInt(0)
                     for (index in 2..4) target.writeInt(result[index].toInt())
                     target.writeTypedObject(output, Parcelable.PARCELABLE_WRITE_RETURN_VALUE)
                 }

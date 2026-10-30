@@ -9,7 +9,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use jni::objects::{GlobalRef, JObject, JString, JValue};
+use jni::objects::{GlobalRef, JByteArray, JObject, JString, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{jboolean, jdouble, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -1254,6 +1254,38 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
+/// Bounded request/reply, IO thread only; never hold COMPOSITOR while awaiting guest IO.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeReadPrimarySelection(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+) -> jstring {
+    let Ok(id) = env.get_string(&window_id) else {
+        return std::ptr::null_mut();
+    };
+    let window_id = WindowId(id.into());
+    let (reply, receive) = std::sync::mpsc::channel();
+    {
+        let lock = compositor_lock().lock().unwrap();
+        let Some(compositor) = lock.as_ref() else {
+            return std::ptr::null_mut();
+        };
+        compositor.send(ControlMsg::ReadPrimarySelection { window_id, reply });
+    }
+    match receive
+        .recv_timeout(std::time::Duration::from_millis(2000))
+        .ok()
+        .flatten()
+    {
+        Some(text) => env
+            .new_string(text)
+            .map(|s| s.into_raw())
+            .unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeClipboardSet(
     mut env: JNIEnv,
@@ -1267,6 +1299,27 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     let lock = compositor_lock().lock().unwrap();
     if let Some(compositor) = lock.as_ref() {
         compositor.send(ControlMsg::ClipboardSet { text });
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeClipboardSetImage(
+    env: JNIEnv,
+    _this: JObject,
+    png: JByteArray,
+) {
+    let Ok(length) = env.get_array_length(&png) else {
+        return;
+    };
+    if !(8..=16 * 1024 * 1024).contains(&length) {
+        return;
+    }
+    let Ok(png) = env.convert_byte_array(&png) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::ClipboardSetImage { png });
     }
 }
 

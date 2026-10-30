@@ -117,9 +117,18 @@ pub enum ControlMsg {
         before: u32,
         after: u32,
     },
-    /// Android clipboard → Wayland (text only).
+    /// Android clipboard → Wayland (bounded inline text).
     ClipboardSet {
         text: String,
+    },
+    /// Explicit host window screenshot → Wayland. Never logged as content.
+    ClipboardSetImage {
+        png: Vec<u8>,
+    },
+    /// Explicit selection translation. Read PRIMARY only for the exact owning window.
+    ReadPrimarySelection {
+        window_id: WindowId,
+        reply: std::sync::mpsc::Sender<Option<String>>,
     },
     /// Shut the compositor down.
     Stop,

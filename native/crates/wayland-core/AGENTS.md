@@ -28,7 +28,8 @@
   Wayland client 的关闭票据（LibreOffice 等多 toplevel 客户端会被一并杀死）。
 - closing 窗口的 commit：新 buffer 未消费立即 release（DEBUG
   `closing_commit_released`）、frame cb 立即 done、不进 current_buffers、
-  不 render；commit 频率仍受 rate limiter。
+  不 render；提交过快不产生协议错误或断开客户端。
+- 每客户端一秒600次提交仅触发呈现合并：完整处理协议状态与缓冲生命周期，超额重绘按root目标去重并由pacing timer呈现最新状态，隐藏时保留最新状态、Surface恢复后重呈现；不得丢帧回调、丢最后一次提交、堆积逐提交缓冲或按应用名称放行。原有协议校验与显式强制退出保持独立。
 
 - **dmabuf 全局**：v3 legacy 全局（`create_global`，format/modifier 事件），
   格式集 = import_formats（L2）∪ cpu_mappable_formats（L1）。当前使用已验证的
@@ -76,7 +77,7 @@
   跟随居中对话框而不是 PICO 最小 Surface 边界。
 - 已映射 toplevel 自主改变 `window_geometry` 尺寸时，经通用 compositor upcall 调整
   Host/PICO 容器；位置变化不触发 resize。若 geometry 等于当前 Surface target，或
-  Host resize settle 尚未结束，则视为 configure 回流并抑制，禁止形成双向反馈环。
+  Host resize settle 尚未结束，或当前提交的configure序号早于最后一次resize configure，则视为回流并抑制，禁止形成双向反馈环。序号读取Smithay实际commit后的current_serial，不能只看ack或固定毫秒超时；序号按32位回绕比较，关闭清理每窗跟踪。
 - 每帧全窗绘制由host-renderer负责；L1在具备每个缓冲的损伤历史前完整刷新，不把surface级damage用于旧buffer-slot纹理。
 - 控制消息经有界 calloop Channel；Stop 幂等；启动超时清理 socket 退出。
 - **text-input-v3（Phase 6）**：`TextInputManagerState` + `set_compositor_input_method(true)`
@@ -137,3 +138,9 @@
 - renderer返回FrameDeferred时保留当前目标帧，经既有可见性与pacing定时器重试，最长1秒；成功、终态和超限均清除重试状态，延期不能标作已呈现。不得增加独立线程或强制唤醒隐藏窗口。
 
 - 已映射的精确 xdg parent 变化由 presentation 模块事务性迁移：先在目标根 Surface 出图，再提交实际父关系并通知 Host 退役旧端点；失败保留原路径，deferred 帧只在既有计时器内有限重试。旧 EGL target 的 fence 独立 drain，绝不关闭或释放仍存活的 Guest 窗口；SurfaceReady 核对显示版本，SurfaceGone 核对实际 handle。渲染、输入与 IME 使用已提交的 presentation_parent_id，而非待完成的协议请求。
+
+- 宿主剪贴板offer保存不可变数据快照；支持有界文本与image/png。发送管道不阻塞合成器，所有offer共享4个传输名额、每次最多5秒，PNG上限16MiB；错误关闭本次FD，不伪造发送成功，不记录正文。主机回归入口为scripts/test-clipboard-linux.sh。
+
+PointerAxis的Finger双轴零值表示显式结束/取消，转换为两轴axis_stop并由调用方单独frame；Wheel零值不发送axis_stop，非零Finger仍只发送连续距离，不合成v120或触屏能力。
+
+- xdg_toplevel Activated只随真实seat focus同步，popup/subsurface解析到所属toplevel；创建时不预设激活，失焦须清除，visibility/resize不得重发陈旧激活状态。SeatHandler.focus_changed持有keyboard锁，只使用回调传入的surface，不回读keyboard.current_focus。

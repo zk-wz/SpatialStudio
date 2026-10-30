@@ -8,7 +8,7 @@
 
 use std::time::Instant;
 
-use runtime_ipc::{ErrorCode, WindowId};
+use runtime_ipc::WindowId;
 use smithay::backend::allocator::Buffer as _;
 use smithay::delegate_compositor;
 use smithay::delegate_data_device;
@@ -40,7 +40,7 @@ use smithay::wayland::selection::SelectionHandler;
 use smithay::wayland::shell::xdg::dialog::{XdgDialogHandler, XdgDialogState};
 use smithay::wayland::shell::xdg::{
     Configure, PopupSurface, PositionerState, ShellClient, SurfaceCachedState, ToplevelSurface,
-    XdgShellHandler, XdgShellState,
+    XdgShellHandler, XdgShellState, XdgToplevelSurfaceData,
 };
 use smithay::wayland::shm::{ShmHandler, ShmState};
 
@@ -92,18 +92,21 @@ impl CompositorHandler for CoreState {
                 None => return,
             },
         };
+        let mut throttle_render = false;
         if let Ok(client) = self.dh.get_client(surface.id()) {
             if let Some(cs) = client.get_data::<ClientState>() {
                 match cs.limiter.lock().record(Instant::now()) {
-                    RateVerdict::Violation => {
-                        warn!(
-                            name: "client_protocol_error",
-                            window_id = window_id.0,
-                            error_code = ErrorCode::COMPOSITOR_CLIENT_PROTOCOL_ERROR.0,
-                            detail = "commit rate exceeded",
-                        );
-                        surface.post_error(0u32, "commit rate exceeded");
-                        return;
+                    RateVerdict::Throttled { report } => {
+                        throttle_render = true;
+                        if report {
+                            warn!(
+                                name: "client_commit_throttled",
+                                window_id = window_id.0,
+                                pid = cs.pid,
+                                limit_per_second = window_model::CommitRateLimiter::MAX_COMMITS_PER_SECOND,
+                                action = "coalesce_render",
+                            );
+                        }
                     }
                     RateVerdict::Ok => {}
                 }
@@ -209,7 +212,7 @@ impl CompositorHandler for CoreState {
                 .unwrap_or_else(|| {
                     Size::from((self.config.window_width, self.config.window_height))
                 });
-            let (geometry, min_size, max_size) =
+            let (geometry, min_size, max_size, committed_serial) =
                 smithay::wayland::compositor::with_states(surface, |states| {
                     let mut guard = states.cached_state.get::<SurfaceCachedState>();
                     let current = guard.current();
@@ -219,9 +222,33 @@ impl CompositorHandler for CoreState {
                             .unwrap_or_else(|| Rectangle::<i32, Logical>::from_size(natural_size)),
                         current.min_size,
                         current.max_size,
+                        states
+                            .data_map
+                            .get::<XdgToplevelSurfaceData>()
+                            .and_then(|data| data.lock().unwrap().current_serial)
+                            .map(u32::from),
                     )
                 });
             let previous_geometry = self.window_geometries.insert(window_id.clone(), geometry);
+            let stale_resize_response = self
+                .resize_feedback
+                .entry(window_id.clone())
+                .or_default()
+                .is_stale_response(committed_serial);
+            if stale_resize_response
+                && previous_geometry.is_some_and(|previous| previous.size != geometry.size)
+                && !self.resize_settle_deadlines.contains_key(&window_id)
+            {
+                info!(
+                    name: "stale_resize_geometry_ignored",
+                    window_id = window_id.0,
+                    committed_serial,
+                    width = geometry.size.w,
+                    height = geometry.size.h,
+                    target_width = self.window_sizes.get(&window_id).map(|size| size.w),
+                    target_height = self.window_sizes.get(&window_id).map(|size| size.h),
+                );
+            }
             let request = self
                 .models
                 .get_mut(&window_id)
@@ -307,7 +334,7 @@ impl CompositorHandler for CoreState {
                 self.window_sizes
                     .get(&window_id)
                     .map(|value| (value.w, value.h)),
-                self.resize_settle_deadlines.contains_key(&window_id),
+                stale_resize_response || self.resize_settle_deadlines.contains_key(&window_id),
             ) {
                 self.callbacks.on_window_resize_request(
                     window_id.0.clone(),
@@ -326,6 +353,7 @@ impl CompositorHandler for CoreState {
                     target_height = self.window_sizes.get(&window_id).map(|size| size.h),
                     buffer_width = natural_size.w,
                     buffer_height = natural_size.h,
+                    committed_serial,
                 );
             }
         }
@@ -399,7 +427,13 @@ impl CompositorHandler for CoreState {
             || (presented && surface_ok && (damage_nonempty || commit_changed))
             || (is_popup && has_buffer && presented && surface_ok);
 
-        if should_render {
+        if should_render && throttle_render && presented {
+            // Keep every committed state and callback. Smithay owns the latest
+            // buffers and releases superseded ones; retain only one dirty root,
+            // never a queue of buffers or full frames per incoming commit.
+            let root = self.root_window_id(&window_id);
+            self.coalesced_renders.insert(root);
+        } else if should_render {
             // render the TOPLEVEL surface tree (popups + subsurfaces attach
             // to the toplevel, never to the committing sub-surface)
             let render_result = self.render_tree(&window_id);
@@ -420,7 +454,10 @@ impl CompositorHandler for CoreState {
                     );
                 }
             }
-            // record the rendered commit (new-buffer damage consumed)
+        }
+        if should_render {
+            // Record consumed damage for both immediate and scheduled work.
+            // The dirty root retains the final state until the timer presents it.
             let _ = smithay::backend::renderer::utils::with_renderer_surface_state(surface, |d| {
                 self.rendered_commits
                     .insert(surface.id(), d.current_commit());
@@ -564,7 +601,7 @@ fn pick_clipboard_mime(mimes: &[String]) -> Option<String> {
 }
 
 impl SelectionHandler for CoreState {
-    type SelectionUserData = ();
+    type SelectionUserData = crate::clipboard::ClipboardOffer;
 
     fn new_selection(
         &mut self,
@@ -573,6 +610,14 @@ impl SelectionHandler for CoreState {
         _seat: Seat<Self>,
     ) {
         if ty != smithay::wayland::selection::SelectionTarget::Clipboard {
+            if ty == smithay::wayland::selection::SelectionTarget::Primary {
+                let owner = self
+                    .seat
+                    .get_keyboard()
+                    .and_then(|keyboard| keyboard.current_focus())
+                    .and_then(|surface| self.owning_window(&surface));
+                self.primary_selection = owner.zip(source);
+            }
             return;
         }
         self.pending_clipboard = None;
@@ -601,21 +646,12 @@ impl SelectionHandler for CoreState {
         mime_type: String,
         fd: std::os::unix::io::OwnedFd,
         _seat: Seat<Self>,
-        _user_data: &Self::SelectionUserData,
+        user_data: &Self::SelectionUserData,
     ) {
         if ty != smithay::wayland::selection::SelectionTarget::Clipboard {
             return;
         }
-        if let Some(text) = &self.android_clipboard {
-            info!(
-                name: "clipboard_send",
-                mime = mime_type.as_str(),
-                bytes = text.len() as u32
-            );
-            use std::io::Write;
-            let mut f = std::fs::File::from(fd);
-            let _ = f.write_all(text.as_bytes());
-        }
+        user_data.send(&mime_type, fd);
     }
 }
 
@@ -646,6 +682,15 @@ impl ClientDndGrabHandler for CoreState {
 impl ServerDndGrabHandler for CoreState {}
 
 delegate_data_device!(CoreState);
+
+impl smithay::wayland::selection::primary_selection::PrimarySelectionHandler for CoreState {
+    fn primary_selection_state(
+        &self,
+    ) -> &smithay::wayland::selection::primary_selection::PrimarySelectionState {
+        &self.primary_selection_state
+    }
+}
+smithay::delegate_primary_selection!(CoreState);
 
 // ---------------------------------------------------------------------------
 // xdg shell handler
@@ -808,7 +853,6 @@ impl XdgShellHandler for CoreState {
         // natural size. The first committed buffer drives container creation.
         surface.with_pending_state(|s| {
             s.size = None;
-            s.states.set(xdg_toplevel::State::Activated);
         });
         self.sync_suspension(&window_id);
         surface.send_configure();
@@ -880,6 +924,11 @@ impl XdgShellHandler for CoreState {
             .map(|m| m.set_parent(parent_id.clone()))
             .unwrap_or(false);
         if changed {
+            info!(
+                name: "toplevel_parent_changed",
+                window_id = window_id.0,
+                parent_id = parent_id.as_ref().map(|parent| parent.0.as_str()),
+            );
             self.sync_suspension(&window_id);
             self.callbacks
                 .on_window_parent_changed(window_id.0.clone(), parent_id.map(|p| p.0.clone()));
@@ -1156,11 +1205,19 @@ impl SeatHandler for CoreState {
     }
 
     fn focus_changed(&mut self, seat: &Seat<Self>, focused: Option<&WlSurface>) {
+        // The keyboard lock is held by Smithay here. Use the supplied surface,
+        // never query keyboard.current_focus() from this callback.
+        self.sync_toplevel_activation(focused);
         // wl_data_device selection offers are scoped to the seat's focused
         // client. Without this, Android clipboard text is stored but never
         // offered to foot/Chromium, so Ctrl+V has nothing to request.
         let clipboard_client = focused.and_then(|surface| self.dh.get_client(surface.id()).ok());
-        set_data_device_focus::<CoreState>(&self.dh, seat, clipboard_client);
+        set_data_device_focus::<CoreState>(&self.dh, seat, clipboard_client.clone());
+        smithay::wayland::selection::primary_selection::set_primary_focus::<CoreState>(
+            &self.dh,
+            seat,
+            clipboard_client,
+        );
         match focused {
             Some(s) => {
                 if let Some(window) = self.surface_to_window.get(&s.id()) {

@@ -38,3 +38,5 @@ host 单测：protocol v7/golden、launch 身份序列化、exec_helpers（PATH/
   ECHILD、登记子进程与保护监管者均已回收才自然结束失败会话；有普通应用仍等待，
   不强杀。Host 仍需观察实际 Process 退出才能释放使用权。__WALL 覆盖非 SIGCHLD clone。
 - --with-host-proot 可用项目已有宿主 PRoot 复验同一矩阵，不能继承为 ARM 设备 Gate。
+
+以`spatial-host-open`名称执行同一静态ELF时分派Host应用启动CLI：独立argv与可选本地file URI，真实路径及普通文件检查后发送有界v1请求，校验响应版本/请求ID并真实返回失败。不执行shell，不改变会话控制v7，不打印请求或文件路径；协议见[Host启动v1](../../../protocol/host-open/v1.md)。

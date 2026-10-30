@@ -10,6 +10,7 @@
 //! via the [`CompositorCallbacks`] trait and the control channel).
 
 mod callbacks;
+mod clipboard;
 mod close;
 mod config;
 mod control;
@@ -19,7 +20,9 @@ mod input;
 mod metadata_updates;
 mod peer_process;
 mod presentation;
+mod primary_selection;
 mod run;
+mod selection_transfer;
 mod state;
 mod stop_barrier;
 mod ui_scale;

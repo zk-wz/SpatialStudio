@@ -10,6 +10,8 @@
 //! Usage: guest-init <control-socket-path>
 
 mod exec_helpers;
+#[cfg(unix)]
+mod host_open;
 mod protected_tree;
 mod protocol;
 
@@ -871,6 +873,17 @@ mod unix_main {
 fn main() {
     #[cfg(unix)]
     {
+        if std::env::args_os()
+            .next()
+            .and_then(|a| std::path::Path::new(&a).file_name().map(|n| n.to_owned()))
+            .is_some_and(|n| n == "spatial-host-open")
+        {
+            if let Err(reason) = host_open::run() {
+                eprintln!("spatial-host-open: {reason}");
+                std::process::exit(1);
+            }
+            return;
+        }
         let invoked_as_su = std::env::args_os()
             .next()
             .and_then(|a| {

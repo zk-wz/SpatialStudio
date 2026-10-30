@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
 }
+dependencies { testImplementation(libs.junit) }
 android {
     namespace = "com.zkwz.spatialstudio.image"
     compileSdk = 36

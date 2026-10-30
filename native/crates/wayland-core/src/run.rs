@@ -289,6 +289,10 @@ pub fn run(
             &dh,
         ),
         data_device_state: DataDeviceState::new::<CoreState>(&dh),
+        primary_selection_state:
+            smithay::wayland::selection::primary_selection::PrimarySelectionState::new::<CoreState>(
+                &dh,
+            ),
         viewporter_state,
         fractional_scale_state,
         output_manager_state,
@@ -318,10 +322,12 @@ pub fn run(
         embedded_recenter_pending: std::collections::HashSet::new(),
         last_resize_configure: HashMap::new(),
         resize_settle_deadlines: HashMap::new(),
+        resize_feedback: HashMap::new(),
         callbacks,
         config: config.clone(),
         pending_callbacks: HashMap::new(),
         pending_renders: HashMap::new(),
+        coalesced_renders: std::collections::HashSet::new(),
         host_presentation_revisions: HashMap::new(),
         active_surface_handles: HashMap::new(),
         submitted_surface_handles: HashMap::new(),
@@ -351,8 +357,9 @@ pub fn run(
         last_ime_config: (0, 0),
         last_ime_cursor: None,
         last_ime_generation: 0,
-        android_clipboard: None,
+        clipboard_transfers: Arc::default(),
         pending_clipboard: None,
+        primary_selection: None,
         client_drag: None,
         last_input_time_ms: 0,
         pressed_pointer_buttons: std::collections::HashSet::new(),
@@ -539,6 +546,10 @@ pub fn run(
             ControlMsg::ImeCommit { text } => state.handle_ime_commit(text),
             ControlMsg::ImeDelete { before, after } => state.handle_ime_delete(before, after),
             ControlMsg::ClipboardSet { text } => state.handle_clipboard_set(text),
+            ControlMsg::ClipboardSetImage { png } => state.handle_clipboard_image(png),
+            ControlMsg::ReadPrimarySelection { window_id, reply } => {
+                state.read_primary_selection(window_id, reply)
+            }
             ControlMsg::Stop => {
                 state.fatal = Some((ErrorCode::OK.0, "stopped".into()));
             }

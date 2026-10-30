@@ -3,7 +3,7 @@
 //! grab/dismiss and wl_subsurface z-order/damage against the host compositor.
 //!
 //! Usage: guest-window-probe <mode>
-//! Modes: orient | loading | loading-exit | geometry | metadata | fullscreen | multi | parent | parent-late | popup | subsurface
+//! Modes: orient | loading | loading-exit | geometry | metadata | fullscreen | multi | parent | parent-late | popup | subsurface | commit-burst
 //! Exit codes: 0 = xdg close received (clean shutdown), 1 = bad usage,
 //!             2 = protocol/connection error.
 //!
@@ -94,6 +94,7 @@ enum Mode {
     ParentLate,
     Popup,
     Subsurface,
+    CommitBurst,
 }
 
 /// Per-window user data for surfaces/buffers.
@@ -111,6 +112,8 @@ enum WIndex {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum CbTag {
     Sub2Anim,
+    CommitBurst,
+    CommitRecovery,
 }
 
 struct WinState {
@@ -164,6 +167,8 @@ struct AppState {
     output_scale: i32,
     fullscreen_requested: bool,
     fullscreen_configured: bool,
+    burst_started: bool,
+    burst_callbacks: usize,
 }
 
 impl Drop for SubState {
@@ -356,6 +361,7 @@ impl AppState {
         let b = self.win_b.as_ref().is_some_and(|w| w.painted);
         match (self.mode, idx) {
             (Mode::Orient, WIndex::WinA) => println!("probe:orient:mapped"),
+            (Mode::CommitBurst, WIndex::WinA) => println!("probe:commit-burst:ready"),
             (Mode::Geometry, WIndex::WinA) => {
                 println!("probe:geometry:mapped:1600x900");
                 if !self.geometry_changed {
@@ -415,6 +421,42 @@ impl AppState {
     /// wl_pointer press in popup mode: create + grab the popup with the press
     /// serial (the compositor INPUT_INJECT drives this deterministically).
     fn on_pointer_press(&mut self, serial: u32) {
+        if self.mode == Mode::CommitBurst {
+            let Some(win) = &self.win_a else { return };
+            if self.burst_started {
+                win.surface.frame(&self.qh, CbTag::CommitRecovery);
+                win.surface.commit();
+                println!("probe:commit-burst:recovery-requested");
+                return;
+            }
+            self.burst_started = true;
+            // Valid frame-only commits: the old compositor disconnected this
+            // client before the marker buffer could ever become visible.
+            for _ in 0..1200 {
+                win.surface.frame(&self.qh, CbTag::CommitBurst);
+                win.surface.commit();
+            }
+            // A different pool region avoids modifying a buffer still in use.
+            paint_region(OFF_B, MAIN_BYTES, |s| {
+                fill_solid(s, WIDTH, HEIGHT, SUB2_COLOR);
+            });
+            let marker = self.pool.create_buffer(
+                OFF_B as i32,
+                WIDTH,
+                HEIGHT,
+                MAIN_STRIDE,
+                wl_shm::Format::Argb8888,
+                &self.qh,
+                WIndex::WinB,
+            );
+            win.surface.attach(Some(&marker), 0, 0);
+            win.surface.damage_buffer(0, 0, WIDTH, HEIGHT);
+            win.surface.frame(&self.qh, CbTag::CommitBurst);
+            win.surface.commit();
+            self.win_a.as_mut().expect("window still present").buffer = marker;
+            println!("probe:commit-burst:sent:1201");
+            return;
+        }
         if self.mode == Mode::ParentLate {
             self.parent_step += 1;
             if self.parent_step == 5 {
@@ -552,6 +594,7 @@ impl AppState {
             Mode::ParentLate => println!("probe:parent-late:closed"),
             Mode::Popup => println!("probe:popup:closed"),
             Mode::Subsurface => println!("probe:subsurface:closed"),
+            Mode::CommitBurst => println!("probe:commit-burst:closed"),
         }
     }
 }
@@ -749,6 +792,13 @@ impl Dispatch<xdg_toplevel::XdgToplevel, WIndex> for AppState {
     ) {
         match event {
             xdg_toplevel::Event::Configure { states, .. } => {
+                if state.mode == Mode::Multi {
+                    let activated = states.chunks_exact(4).any(|bytes| {
+                        u32::from_ne_bytes(bytes.try_into().unwrap())
+                            == xdg_toplevel::State::Activated as u32
+                    });
+                    println!("probe:activation:{idx:?}:{activated}");
+                }
                 if state.mode == Mode::Fullscreen {
                     state.fullscreen_configured = states.chunks_exact(4).any(|bytes| {
                         u32::from_ne_bytes(bytes.try_into().unwrap())
@@ -857,6 +907,13 @@ impl Dispatch<wl_callback::WlCallback, CbTag> for AppState {
     ) {
         match tag {
             CbTag::Sub2Anim => state.sub2_anim_step(),
+            CbTag::CommitBurst => {
+                state.burst_callbacks += 1;
+                if state.burst_callbacks == 1201 {
+                    println!("probe:commit-burst:callbacks:1201");
+                }
+            }
+            CbTag::CommitRecovery => println!("probe:commit-burst:recovered"),
         }
     }
 }
@@ -900,7 +957,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() != 2 {
         eprintln!(
-            "usage: guest-window-probe <orient|geometry|metadata|fullscreen|multi|parent|parent-late|popup|subsurface>"
+            "usage: guest-window-probe <orient|geometry|metadata|fullscreen|multi|parent|parent-late|popup|subsurface|commit-burst>"
         );
         std::process::exit(1);
     }
@@ -916,6 +973,7 @@ fn main() {
         "parent-late" => Mode::ParentLate,
         "popup" => Mode::Popup,
         "subsurface" => Mode::Subsurface,
+        "commit-burst" => Mode::CommitBurst,
         other => {
             eprintln!("guest-window-probe: unknown mode {other}");
             std::process::exit(1);
@@ -994,6 +1052,8 @@ fn main() {
         output_scale: 1,
         fullscreen_requested: false,
         fullscreen_configured: false,
+        burst_started: false,
+        burst_callbacks: 0,
     };
 
     let _output: wl_output::WlOutput = globals.bind(&qh, 2..=4, ()).unwrap();
@@ -1058,7 +1118,10 @@ fn main() {
         child.xdg_surface.set_window_geometry(0, 0, 300, 200);
         state.win_c = Some(child);
     }
-    if matches!(mode, Mode::Popup | Mode::Fullscreen | Mode::ParentLate) {
+    if matches!(
+        mode,
+        Mode::Popup | Mode::Fullscreen | Mode::ParentLate | Mode::CommitBurst
+    ) {
         let seat = match globals.bind::<wl_seat::WlSeat, _, _>(&qh, 1..=9, ()) {
             Ok(v) => v,
             Err(e) => {
@@ -1231,6 +1294,7 @@ fn main() {
             Mode::ParentLate => "parent-late",
             Mode::Popup => "popup",
             Mode::Subsurface => "subsurface",
+            Mode::CommitBurst => "commit-burst",
         }
     );
 }

@@ -21,8 +21,10 @@ use std::collections::HashMap;
 use runtime_ipc::WindowId;
 
 mod frame_pacing;
+mod resize_feedback;
 mod ui_scale;
 pub use frame_pacing::{callback_due, next_pacing_tick};
+pub use resize_feedback::ResizeFeedback;
 pub use ui_scale::UiScale;
 
 /// Return an autonomous client resize only when an already-mapped toplevel
@@ -1078,8 +1080,8 @@ mod tests {
     }
 }
 
-/// Sliding-window commit counter: enforces the per-client commit rate ceiling
-/// (protocol violation above it) without any I/O or timing dependencies.
+/// Bounded sliding-window counter for per-client presentation throttling.
+/// A burst is a scheduling decision, never a Wayland protocol violation.
 /// `record` is called once per `wl_surface.commit` with the current monotonic
 /// timestamp; timestamps must be non-decreasing.
 #[derive(Debug, Clone)]
@@ -1089,15 +1091,17 @@ pub struct CommitRateLimiter {
     /// window length
     window: Duration,
     /// timestamps of recent commits (ring buffer)
-    recent: Vec<Instant>,
+    recent: std::collections::VecDeque<Instant>,
+    last_report: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RateVerdict {
     /// within limits
     Ok,
-    /// hard violation: drop the client (protocol error)
-    Violation,
+    /// Keep protocol state and callbacks; coalesce rendering on the pacing timer.
+    /// `report` permits at most one diagnostic event per second per client.
+    Throttled { report: bool },
 }
 
 impl CommitRateLimiter {
@@ -1108,20 +1112,35 @@ impl CommitRateLimiter {
         CommitRateLimiter {
             max_per_window: Self::MAX_COMMITS_PER_SECOND,
             window: Self::WINDOW,
-            recent: Vec::with_capacity(Self::MAX_COMMITS_PER_SECOND + 1),
+            recent: std::collections::VecDeque::with_capacity(Self::MAX_COMMITS_PER_SECOND + 1),
+            last_report: None,
         }
     }
 
     pub fn record(&mut self, now: Instant) -> RateVerdict {
         // drop timestamps older than the window (they are in order)
-        let cutoff = now.checked_sub(self.window);
-        if let Some(c) = cutoff {
-            let first_keep = self.recent.partition_point(|&t| t < c);
-            self.recent.drain(..first_keep);
+        while self
+            .recent
+            .front()
+            .is_some_and(|&t| now.saturating_duration_since(t) > self.window)
+        {
+            self.recent.pop_front();
         }
-        self.recent.push(now);
+        // Retain only the newest ceiling + 1 timestamps. Keeping the newest
+        // records preserves overload detection and recovery under sustained
+        // bursts without allocating one entry per incoming commit.
+        if self.recent.len() == self.max_per_window + 1 {
+            self.recent.pop_front();
+        }
+        self.recent.push_back(now);
         if self.recent.len() > self.max_per_window {
-            RateVerdict::Violation
+            let report = self
+                .last_report
+                .is_none_or(|last| now.saturating_duration_since(last) >= self.window);
+            if report {
+                self.last_report = Some(now);
+            }
+            RateVerdict::Throttled { report }
         } else {
             RateVerdict::Ok
         }
@@ -1129,6 +1148,7 @@ impl CommitRateLimiter {
 
     pub fn reset(&mut self) {
         self.recent.clear();
+        self.last_report = None;
     }
 }
 
@@ -1357,7 +1377,7 @@ mod rate_tests {
     }
 
     #[test]
-    fn over_limit_violates() {
+    fn over_limit_throttles_without_a_protocol_error() {
         let mut l = CommitRateLimiter::new();
         let base = Instant::now();
         for i in 0..=CommitRateLimiter::MAX_COMMITS_PER_SECOND {
@@ -1365,7 +1385,7 @@ mod rate_tests {
             if i < CommitRateLimiter::MAX_COMMITS_PER_SECOND {
                 assert_eq!(v, RateVerdict::Ok);
             } else {
-                assert_eq!(v, RateVerdict::Violation);
+                assert_eq!(v, RateVerdict::Throttled { report: true });
             }
         }
     }
@@ -1407,5 +1427,37 @@ mod rate_tests {
         }
         l.reset();
         assert_eq!(l.record(base), RateVerdict::Ok);
+    }
+
+    #[test]
+    fn sustained_burst_has_bounded_memory_and_recovers_after_quiet() {
+        let mut l = CommitRateLimiter::new();
+        let base = Instant::now();
+        let mut reports = 0;
+        for i in 0..100_000 {
+            if let RateVerdict::Throttled { report } = l.record(base + Duration::from_micros(i)) {
+                reports += usize::from(report);
+            }
+            assert!(l.recent.len() <= CommitRateLimiter::MAX_COMMITS_PER_SECOND + 1);
+        }
+        assert_eq!(reports, 1);
+        assert_eq!(l.record(base + Duration::from_secs(2)), RateVerdict::Ok);
+    }
+
+    #[test]
+    fn overload_reports_are_paced_while_throttling_continues() {
+        let mut l = CommitRateLimiter::new();
+        let base = Instant::now();
+        let mut reports = 0;
+        for i in 0..3000 {
+            let verdict = l.record(base + Duration::from_millis(i));
+            if i >= 600 {
+                assert!(matches!(verdict, RateVerdict::Throttled { .. }));
+            }
+            if verdict == (RateVerdict::Throttled { report: true }) {
+                reports += 1;
+            }
+        }
+        assert_eq!(reports, 3);
     }
 }

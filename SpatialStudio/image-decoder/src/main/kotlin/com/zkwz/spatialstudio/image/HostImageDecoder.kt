@@ -8,6 +8,8 @@ import android.os.IBinder
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.system.Os
+import java.security.MessageDigest
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
@@ -16,6 +18,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+
+class ImageDecodeException(val code: Int) : IllegalStateException("image decode rejected code=$code")
 
 data class DecodedImage(val fd: ParcelFileDescriptor, val width: Int, val height: Int, val stride: Int) : AutoCloseable {
     override fun close() = fd.close()
@@ -43,6 +47,36 @@ class HostImageDecoder(
     private var worker: Worker? = null
     private var idle: ScheduledFuture<*>? = null
     private var closed = false
+    private val rejections = ImageRejectionCache()
+
+    /** Opaque digests only; the Debug shell provider may inspect these on demand. */
+    @Synchronized
+    fun rejectionSnapshot(): List<Map<String, String>> = rejections.snapshot().map {
+        mapOf("sha256" to it.key.sha256, "kind" to it.key.kind.toString(),
+            "width" to it.key.width.toString(), "height" to it.key.height.toString(),
+            "code" to it.code.toString(), "hits" to it.hits.toString())
+    }
+
+    private fun requestKey(input: ParcelFileDescriptor, length: Int, kind: Int, width: Int, height: Int): ImageRejectionCache.Key {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(minOf(length, 64 * 1024))
+        var offset = 0
+        while (offset < length) {
+            // pread preserves the borrowed FD's offset. Native validation has
+            // already checked the input size and all four immutable seals.
+            val count = Os.pread(input.fileDescriptor, buffer, 0, minOf(buffer.size, length - offset), offset.toLong())
+            check(count > 0) { "decoder input shortened" }
+            digest.update(buffer, 0, count)
+            offset += count
+        }
+        val alphabet = "0123456789abcdef"
+        val hex = CharArray(64)
+        digest.digest().forEachIndexed { index, value ->
+            hex[index * 2] = alphabet[(value.toInt() and 255) ushr 4]
+            hex[index * 2 + 1] = alphabet[value.toInt() and 15]
+        }
+        return ImageRejectionCache.Key(String(hex), kind, width, height)
+    }
 
     private fun release(reason: String) {
         idle?.cancel(false)
@@ -73,9 +107,15 @@ class HostImageDecoder(
     @Synchronized
     fun decode(input: ParcelFileDescriptor, kind: Int, width: Int = 0, height: Int = 0): DecodedImage {
         check(!closed) { "decoder closed" }
-        check(validate(input.fd, 0, 0, 0) > 0) { "decoder input rejected" }
+        val inputLength = validate(input.fd, 0, 0, 0)
+        check(inputLength in 1..(32 * 1024 * 1024)) { "decoder input rejected" }
         check(kind == 1 || kind == 2) { "decoder format rejected" }
         check((width == 0 && height == 0) || (width in 1..8192 && height in 1..8192)) { "decoder size rejected" }
+        val key = requestKey(input, inputLength, kind, width, height)
+        rejections.find(key)?.let {
+            if (it.hits == 1L) report("image_rejection_cached", mapOf("kind" to kind.toString(), "code" to it.code.toString()))
+            throw ImageDecodeException(it.code)
+        }
         idle?.cancel(false)
         val executor = Executors.newSingleThreadExecutor()
         val abandoned = AtomicBoolean()
@@ -94,14 +134,19 @@ class HostImageDecoder(
                 val reply = Parcel.obtain()
                 try {
                     data.writeInterfaceToken(ImageProtocol.DESCRIPTOR)
-                    data.writeInt(ImageProtocol.VERSION)
+                    data.writeInt(ImageProtocol.BINDER_VERSION)
                     data.writeInt(kind)
                     data.writeInt(width)
                     data.writeInt(height)
                     data.writeTypedObject(transferInput, 0)
                     check(endpoint.transact(ImageProtocol.DECODE, data, reply, 0)) { "decoder transaction rejected" }
                     reply.readException()
-                    check(reply.readInt() == ImageProtocol.VERSION) { "decoder reply version rejected" }
+                    check(reply.readInt() == ImageProtocol.BINDER_VERSION) { "decoder reply version rejected" }
+                    val status = reply.readInt()
+                    if (status != 0) {
+                        check(reply.dataAvail() == 0 && !reply.hasFileDescriptors()) { "decoder failure framing rejected" }
+                        throw ImageDecodeException(status)
+                    }
                     val actualWidth = reply.readInt()
                     val actualHeight = reply.readInt()
                     val stride = reply.readInt()
@@ -114,10 +159,10 @@ class HostImageDecoder(
                         // This is a recycle hint only; the native hard limits remain authoritative.
                         val usage = Parcel.obtain(); val usageReply = Parcel.obtain()
                         try {
-                            usage.writeInterfaceToken(ImageProtocol.DESCRIPTOR); usage.writeInt(ImageProtocol.VERSION)
+                            usage.writeInterfaceToken(ImageProtocol.DESCRIPTOR); usage.writeInt(ImageProtocol.BINDER_VERSION)
                             check(endpoint.transact(ImageProtocol.USAGE, usage, usageReply, 0)) { "decoder usage rejected" }
                             usageReply.readException()
-                            check(usageReply.readInt() == ImageProtocol.VERSION && usageReply.readInt() > 0) { "decoder usage invalid" }
+                            check(usageReply.readInt() == ImageProtocol.BINDER_VERSION && usageReply.readInt() > 0) { "decoder usage invalid" }
                             lease.cpuMs = usageReply.readLong()
                             check(lease.cpuMs >= 0 && usageReply.dataAvail() == 0) { "decoder usage invalid" }
                         } finally { usage.recycle(); usageReply.recycle() }
@@ -134,8 +179,9 @@ class HostImageDecoder(
             return image
         } catch (failure: Exception) {
             val cause = failure.cause ?: failure
-            val code = Regex("decoder failed code=(-?[0-9]+)").find(cause.message.orEmpty())?.groupValues?.get(1).orEmpty()
-            report("image_decode_failed", mapOf("kind" to kind.toString(), "elapsedMs" to (SystemClock.elapsedRealtime() - begin).toString(), "code" to code, "error" to cause.javaClass.simpleName))
+            val code = (cause as? ImageDecodeException)?.code
+            if (code != null) rejections.record(key, code)
+            report("image_decode_failed", mapOf("kind" to kind.toString(), "elapsedMs" to (SystemClock.elapsedRealtime() - begin).toString(), "code" to (code?.toString() ?: ""), "error" to cause.javaClass.simpleName))
             release("failure")
             throw failure
         } finally {
@@ -146,5 +192,5 @@ class HostImageDecoder(
     }
 
     @Synchronized
-    override fun close() { if (!closed) { closed = true; release("close") } }
+    override fun close() { if (!closed) { closed = true; rejections.clear(); release("close") } }
 }

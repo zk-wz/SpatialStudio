@@ -163,6 +163,8 @@ pub struct CoreState {
     /// minimal wl_data_device_manager (foot requires the global at startup;
     /// clipboard backend itself is Phase 6)
     pub data_device_state: DataDeviceState,
+    pub primary_selection_state:
+        smithay::wayland::selection::primary_selection::PrimarySelectionState,
     pub xdg_state: XdgShellState,
     pub(crate) stop_barrier: crate::stop_barrier::StopBarrier,
     pub xdg_dialog_state: smithay::wayland::shell::xdg::dialog::XdgDialogState,
@@ -225,11 +227,14 @@ pub struct CoreState {
     pub(crate) embedded_recenter_pending: HashSet<WindowId>,
     pub(crate) last_resize_configure: HashMap<WindowId, Instant>,
     pub(crate) resize_settle_deadlines: HashMap<WindowId, Instant>,
+    pub(crate) resize_feedback: HashMap<WindowId, window_model::ResizeFeedback>,
     pub callbacks: Arc<dyn CompositorCallbacks>,
     pub config: CompositorConfig,
     pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
     /// Deferred imports retry on the existing timer even for static first frames.
     pub(crate) pending_renders: HashMap<WindowId, Instant>,
+    /// Overloaded clients keep their newest surface state; one dirty root per target.
+    pub(crate) coalesced_renders: HashSet<WindowId>,
     pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
     pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
     pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32)>,
@@ -279,8 +284,9 @@ pub struct CoreState {
     pub(crate) last_ime_config: (u32, u32),
     pub(crate) last_ime_cursor: Option<[i32; 6]>,
     pub(crate) last_ime_generation: u64,
-    pub(crate) android_clipboard: Option<String>,
+    pub(crate) clipboard_transfers: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) pending_clipboard: Option<PendingClipboard>,
+    pub(crate) primary_selection: Option<(WindowId, smithay::wayland::selection::SelectionSource)>,
     pub(crate) client_drag: Option<crate::dnd::ClientDrag>,
     pub(crate) last_input_time_ms: u32,
     pub(crate) pressed_pointer_buttons: std::collections::HashSet<u32>,
@@ -978,6 +984,14 @@ impl CoreState {
                     (vertical, horizontal)
                 };
                 let mut frame = AxisFrame::new(time_ms).source(axis_source);
+                // A zero finger batch is the host's explicit gesture end/cancel.
+                // wl_pointer requires axis_stop on release; wheel zero remains a no-op.
+                if source == crate::input::PointerAxisSource::Finger
+                    && vertical == 0.0
+                    && horizontal == 0.0
+                {
+                    frame = frame.stop(Axis::Vertical).stop(Axis::Horizontal);
+                }
                 if vertical != 0.0 {
                     frame = frame.value(Axis::Vertical, vertical);
                     if source == crate::input::PointerAxisSource::Wheel {
@@ -1040,6 +1054,33 @@ impl CoreState {
                 }
             }
         }
+    }
+
+    /// Keep xdg activation tied to the actual seat owner, including popup and
+    /// subsurface focus. An unrelated visibility/resize configure must never
+    /// replay a stale Activated state to a client.
+    pub(crate) fn sync_toplevel_activation(&mut self, focused: Option<&WlSurface>) {
+        use smithay::reexports::wayland_protocols::xdg::shell::server::xdg_toplevel::State;
+        let owner = focused.and_then(|surface| self.owning_window(surface));
+        for (id, toplevel) in &self.toplevels {
+            let activated = owner.as_ref() == Some(id);
+            let changed = toplevel.with_pending_state(|state| {
+                let changed = state.states.contains(State::Activated) != activated;
+                if activated {
+                    state.states.set(State::Activated);
+                } else {
+                    state.states.unset(State::Activated);
+                }
+                changed
+            });
+            if changed {
+                if toplevel.is_initial_configure_sent() {
+                    toplevel.send_pending_configure();
+                }
+                info!(name: "toplevel_activation_changed", window_id = id.0, activated);
+            }
+        }
+        let _ = self.dh.flush_clients();
     }
 
     pub(crate) fn handle_focus(&mut self, window_id: WindowId, focused: bool) {
@@ -1209,6 +1250,7 @@ impl CoreState {
         match &result {
             Ok(_) => {
                 self.pending_renders.remove(&root_id);
+                self.coalesced_renders.remove(&root_id);
             }
             Err(RenderError::FrameDeferred(_)) => {
                 self.pending_renders
@@ -1623,6 +1665,10 @@ impl CoreState {
             }
         });
         let serial = toplevel.send_configure();
+        self.resize_feedback
+            .entry(window_id.clone())
+            .or_default()
+            .configured(u32::from(serial));
         info!(
             name: "window_resize_configure",
             window_id = window_id.0,
@@ -1693,8 +1739,10 @@ impl CoreState {
         }
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
+        self.resize_feedback.remove(window_id);
         self.pending_callbacks.remove(window_id);
         self.pending_renders.remove(window_id);
+        self.coalesced_renders.remove(window_id);
         self.last_callback_tick.remove(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
@@ -2284,6 +2332,19 @@ impl CoreState {
         self.sweep_close_tickets();
         self.settle_resizes();
         self.reconcile_presentations();
+        let coalesced: Vec<_> = self.coalesced_renders.iter().cloned().collect();
+        for window in coalesced {
+            let Some(model) = self.models.get(&window) else {
+                self.coalesced_renders.remove(&window);
+                continue;
+            };
+            // Hidden targets retain the newest state until visible; detached
+            // targets are re-presented by SurfaceReady. Never spin on NoSurface.
+            if model.surface_ready() && self.callback_pace(&window).is_some() {
+                self.coalesced_renders.remove(&window);
+                self.render_current(&window);
+            }
+        }
         let deferred: Vec<_> = self
             .pending_renders
             .iter()
@@ -2501,18 +2562,22 @@ impl CoreState {
 
     pub(crate) fn handle_clipboard_set(&mut self, text: String) {
         use smithay::wayland::selection::data_device::set_data_device_selection;
+        self.pending_clipboard = None;
         info!(name: "clipboard_set", mime = "text/plain", bytes = text.len() as u32);
-        self.android_clipboard = Some(text);
-        set_data_device_selection::<CoreState>(
-            &self.dh,
-            &self.seat,
-            vec![
-                "text/plain;charset=utf-8".into(),
-                "text/plain".into(),
-                "UTF8_STRING".into(),
-            ],
-            (),
-        );
+        let offer = crate::clipboard::ClipboardOffer::text(text, self.clipboard_transfers.clone());
+        set_data_device_selection::<CoreState>(&self.dh, &self.seat, offer.mimes(), offer);
+    }
+
+    pub(crate) fn handle_clipboard_image(&mut self, png: Vec<u8>) {
+        use smithay::wayland::selection::data_device::set_data_device_selection;
+        let Some(offer) =
+            crate::clipboard::ClipboardOffer::png(png, self.clipboard_transfers.clone())
+        else {
+            return;
+        };
+        self.pending_clipboard = None;
+        info!(name: "clipboard_set", mime = "image/png");
+        set_data_device_selection::<CoreState>(&self.dh, &self.seat, offer.mimes(), offer);
     }
 
     fn poll_clipboard(&mut self) {
