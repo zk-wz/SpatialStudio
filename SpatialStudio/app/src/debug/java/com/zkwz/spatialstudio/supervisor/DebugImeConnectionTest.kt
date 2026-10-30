@@ -76,6 +76,58 @@ internal object DebugImeConnectionTest {
         checks["large_commit_not_cached"] = passwordConnection.commitText("x".repeat(8192), 1) &&
             lastLength == 8192 && checkNotNull((passwordConnection as BaseInputConnection).editable).isEmpty()
         editor.onImeDisable()
+        val pcEvents = mutableListOf<Pair<Int, Boolean>>()
+        val pcEditor = LinuxImeView(context, object : LinuxImeSink {
+            override fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int) {}
+            override fun imeCommit(text: String) {}
+            override fun imeDelete(before: Int, after: Int) {}
+            override fun imeKey(scanCode: Int, pressed: Boolean): Boolean { pcEvents.add(scanCode to pressed); return true }
+        })
+        pcEditor.setKeyboardMode(com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL)
+        val noText = checkNotNull(pcEditor.onCreateInputConnection(EditorInfo()))
+        checks["pc_without_text_focus"] = pcEditor.onCheckIsTextEditor() &&
+            noText.performPrivateCommand("keyCodeCommand", android.os.Bundle().apply { putInt("keyCode", 112); putInt("keyEvent", 0) })
+        pcEditor.onImeEnable(0, 0)
+        pcEditor.onImeDisable()
+        checks["pc_text_disable_keeps_raw_connection"] = noText.performPrivateCommand("keyCodeCommand",
+            android.os.Bundle().apply { putInt("keyCode", 112); putInt("keyEvent", 1) })
+        pcEvents.clear()
+        pcEditor.onImeEnable(0, 0)
+        val pcInfo = EditorInfo()
+        val pc = checkNotNull(pcEditor.onCreateInputConnection(pcInfo))
+        fun command(target: InputConnection, code: Int, event: Int, action: String = "keyCodeCommand"): Boolean =
+            target.performPrivateCommand(action, android.os.Bundle().apply { putInt("keyCode", code); putInt("keyEvent", event) })
+        checks["pc_editor_contract"] = pcInfo.inputType == 26 && pcInfo.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0
+        checks["pc_ctrl_f1_chord"] = command(pc, 17, 0) && command(pc, 112, 0) && command(pc, 112, 1) && command(pc, 17, 1) &&
+            pcEvents == listOf(29 to true, 59 to true, 59 to false, 29 to false)
+        val beforeMalformed = pcEvents.size
+        checks["pc_malformed_rejected"] = !command(pc, 112, 2) && !command(pc, 99999, 0) && !command(pc, 112, 0, "unknown") &&
+            !pc.performPrivateCommand("keyCodeCommand", android.os.Bundle().apply { putString("keyCode", "112"); putInt("keyEvent", 0) }) && pcEvents.size == beforeMalformed
+        command(pc, 17, 0); command(pc, 17, 0)
+        checks["pc_duplicate_press_suppressed"] = pcEvents.size == beforeMalformed + 1
+        val replacement = checkNotNull(pcEditor.onCreateInputConnection(EditorInfo()))
+        checks["pc_replacement_releases_modifier"] = pcEvents.last() == (29 to false)
+        command(replacement, 17, 0)
+        val beforeOld = pcEvents.size
+        pc.closeConnection()
+        checks["pc_stale_connection_isolated"] = !command(pc, 112, 0) && !command(pc, 17, 1) && pcEvents.size == beforeOld
+        pcEditor.onWindowFocusChanged(false)
+        checks["pc_focus_loss_releases_and_rejects_late"] = pcEvents.last() == (29 to false) && !command(replacement, 112, 0)
+        val focused = checkNotNull(pcEditor.onCreateInputConnection(EditorInfo()))
+        command(focused, 17, 0)
+        pcEditor.setKeyboardMode(com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.STANDARD)
+        checks["pc_mode_switch_releases_and_rejects_old"] = pcEvents.last() == (29 to false) && !command(focused, 112, 0)
+        val normalInfo = EditorInfo()
+        val normal = checkNotNull(pcEditor.onCreateInputConnection(normalInfo))
+        checks["pc_normal_mode_rejects_protocol"] = normalInfo.inputType != 26 && !command(normal, 112, 0)
+        pcEditor.onImeDisable()
+        checks["pc_disabled_connection_rejected"] = !command(normal, 112, 0)
+        pcEditor.setKeyboardMode(com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL)
+        val detached = checkNotNull(pcEditor.onCreateInputConnection(EditorInfo()))
+        command(detached, 17, 0)
+        pcEditor.disposeEditor()
+        checks["pc_dispose_releases_and_rejects"] = pcEvents.last() == (29 to false) && !command(detached, 112, 0) &&
+            !pcEditor.onCheckIsTextEditor() && pcEditor.onCreateInputConnection(EditorInfo()) == null
         return JSONObject().put("result", if (checks.values.all { it }) "ok" else "failed")
             .put("checks", JSONArray(checks.map { (name, passed) -> JSONObject().put("name", name).put("passed", passed) }))
     }

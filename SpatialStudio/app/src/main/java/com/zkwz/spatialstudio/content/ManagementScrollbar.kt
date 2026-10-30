@@ -3,7 +3,7 @@ package com.zkwz.spatialstudio.content
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -28,16 +28,16 @@ internal fun Modifier.managementScrollbar(state: ScrollState, horizontal: Boolea
 }
 
 @Composable
-internal fun Modifier.managementScrollbar(state: LazyGridState, columns: Int): Modifier = managementScrollbar(state.isScrollInProgress) { height ->
+internal fun Modifier.managementScrollbar(state: LazyStaggeredGridState, columns: Int): Modifier = managementScrollbar(state.isScrollInProgress) { height ->
     val layout = state.layoutInfo
-    val rows = layout.visibleItemsInfo.groupBy { it.index / columns }
-    val average = rows.values.map { row -> row.maxOf { it.size.height } }.average().toFloat()
+    val visible = layout.visibleItemsInfo
+    if (visible.isEmpty() || !state.canScrollBackward && !state.canScrollForward) return@managementScrollbar 1f to 0f
+    val average = visible.map { it.size.height }.average().toFloat()
     val stride = average + layout.mainAxisItemSpacing
-    val totalRows = (layout.totalItemsCount + columns - 1) / columns
-    val content = totalRows * stride - layout.mainAxisItemSpacing + layout.beforeContentPadding + layout.afterContentPadding
-    val position = state.firstVisibleItemIndex / columns * stride + state.firstVisibleItemScrollOffset
-    if (rows.isEmpty() || content <= height) 1f to 0f
-    else (height / content) to when {
+    val content = (layout.totalItemsCount.toFloat() / columns * stride - layout.mainAxisItemSpacing + layout.beforeContentPadding + layout.afterContentPadding).coerceAtLeast(height + 1f)
+    // Staggered lanes advance independently; estimate progress from actual item offsets.
+    val position = visible.map { it.index.toFloat() / columns * stride - it.offset.y }.average().toFloat()
+    (height / content) to when {
         !state.canScrollBackward -> 0f
         !state.canScrollForward -> 1f
         else -> (position / (content - height)).coerceIn(0f, 1f)

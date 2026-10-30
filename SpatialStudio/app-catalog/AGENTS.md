@@ -60,10 +60,12 @@
 - APK本地storeOpenPolicies独立于展示文案、文件关联和窗口身份，按desktopId及包身份限制
   应用中心直接打开；禁用项不授予OPEN，旧卡片刷新后也拒绝启动，仍可安装/卸载。
 
-- 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+- 应用中心是SpatialStudio管理页的子模块。StoreLibrary保留供给、内置与本地入口来源；按精确desktopId及包身份合并已装动作，不合并共包不同入口。recommendationOrder只配置官方及内置入口顺序，本地应用按名称排序。“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 
 - 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json按稳定desktopId和语言保存展示文案；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。
 
 - applicationDataPolicies来自APK生成配置，能力必须同时匹配实际安装状态、DOWNLOAD归属、精确desktopId、唯一包身份和已核实包版本；名称、远端目录及审核状态不能推导清理范围，目录离线不丢固定身份。
 
-APK内置Host播放器通过客户端builtinApps显式注册为HOST_MEDIA，默认已安装并归影音，离线仍保留。Host入口没有Linux Exec/desktop文件，不交给Guest launcher；目录解析只承载身份与分类，打开由app层类型化路由。
+APK内置Host播放器与文件管理器通过客户端builtinApps显式注册为HOST_MEDIA及HOST_FILES，默认已安装并分别归影音和工具，离线仍保留。Host入口没有Linux Exec/desktop文件，不交给Guest launcher；目录解析只承载身份与分类，打开由app层类型化路由。
+
+文件管理基础组件与其它BUILTIN卡片只提供打开，不展示卸载；操作层同时按来源和保留包身份拒绝移除。打开方式候选独立于商店可下载名单，只读取实际可见的已安装desktop及APK标准Host入口，选择时重新扫描精确desktopId，不能把UI提供的argv或文件路径当启动授权。

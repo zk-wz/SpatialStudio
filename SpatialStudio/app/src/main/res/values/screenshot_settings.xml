@@ -1,0 +1,13 @@
+<resources>
+    <string name="management_features">Features</string>
+    <string name="screenshot_settings_title">Screenshot and pin</string>
+    <string name="screenshot_settings_enabled">Enable screenshots</string>
+    <string name="screenshot_settings_capture">Screenshot</string>
+    <string name="screenshot_settings_pin">Pin image</string>
+    <string name="screenshot_settings_close_all">Close all pins</string>
+    <string name="screenshot_settings_unassigned">Not assigned</string>
+    <string name="screenshot_settings_remove">Remove</string>
+    <string name="screenshot_settings_press">Press a key or key combination</string>
+    <string name="screenshot_settings_conflict">This shortcut is already assigned</string>
+    <string name="screenshot_settings_apply">Apply</string>
+</resources>

@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +39,12 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.width
 import com.zkwz.spatialstudio.content.ManagementButton
+import com.zkwz.spatialstudio.content.ManagementBody
+import com.zkwz.spatialstudio.content.ManagementControlText
+import com.zkwz.spatialstudio.content.ManagementSectionHeading
+import com.zkwz.spatialstudio.content.ManagementSubheading
+import com.zkwz.spatialstudio.content.ManagementTypography
+import com.zkwz.spatialstudio.content.ManagementNavigationPanel
 import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
 import com.zkwz.spatialstudio.content.ManagementInk
@@ -47,7 +53,6 @@ import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import androidx.compose.ui.res.painterResource
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.SideNavigation
@@ -70,7 +75,8 @@ fun AppCenter(
     onCategoryChange: (StoreCategory) -> Unit,
     query: String,
     onOpenDetail: (StoreItemSnapshot) -> Unit,
-    gridState: LazyGridState,
+    gridState: LazyStaggeredGridState,
+    installedOnly: Boolean = false,
 ) {
     var committed by remember { mutableStateOf(query) }
     LaunchedEffect(query) {
@@ -81,11 +87,11 @@ fun AppCenter(
             committed = query
         }
     }
-    val filtered = remember(snapshot, category, committed) {
-        StoreLibrary.filter(snapshot, committed, category)
+    val filtered = remember(snapshot, category, committed, installedOnly) {
+        StoreLibrary.filter(snapshot, committed, category).filter { !installedOnly || it.installed }
     }
     if (filtered.isEmpty()) {
-        Text(stringResource(R.string.management_no_matches), fontSize = 16.sp, color = StoreCaption)
+        ManagementBody(stringResource(R.string.management_no_matches))
     } else {
         Box(Modifier.fillMaxSize()) {
             StoreAppGrid(filtered, controller, onOpenDetail = onOpenDetail, gridState = gridState)
@@ -99,26 +105,8 @@ fun StoreCategoryPanel(
     category: StoreCategory,
     onCategoryChange: (StoreCategory) -> Unit,
 ) {
-    Column(Modifier.width(130.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SideNavigation(
-            Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 6.dp, bottom = 8.dp),
-        ) {
-            for (item in visibleStoreCategories) {
-                SideNavigationItem(
-                    selected = category == item,
-                    modifier = Modifier.width(104.dp).spatialHoverEffect().clickable { onCategoryChange(item) },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                    leading = {
-                        Image(painterResource(categoryIcon(item)), contentDescription = null,
-                            modifier = Modifier.size(20.dp))
-                    },
-                ) {
-                    Text(categoryLabel(item), maxLines = 1)
-                }
-            }
-        }
-    }
+    ManagementNavigationPanel(visibleStoreCategories, category, onCategoryChange,
+        icon = ::categoryIcon, label = { categoryLabel(it) })
 }
 
 private val visibleStoreCategories = listOf(
@@ -159,7 +147,7 @@ fun StoreDetailPage(
         }
     }
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
-    val protectedPkg = item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
+    val protectedPkg = item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN || item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     val detailScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -167,11 +155,11 @@ fun StoreDetailPage(
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 StoreAppIcon(item, controller, sizeDp = 120)
                 Column(Modifier.weight(1f).height(120.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Text(item.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = ManagementInk,
+                    Text(item.name, style = ManagementTypography.Heading,
                         maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    if (item.summary.isNotBlank()) Text(item.summary, fontSize = 16.sp, color = StoreCaption,
+                    if (item.summary.isNotBlank()) ManagementBody(item.summary,
                         maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    Text(categoryLabel(item.storeCategory), fontSize = 13.sp, color = ManagementInk,
+                    ManagementBody(categoryLabel(item.storeCategory),
                         modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(ManagementSurface)
                             .padding(horizontal = 10.dp, vertical = 4.dp))
                 }
@@ -202,7 +190,7 @@ fun StoreDetailPage(
             }
             if (item.usageInstructions.isNotBlank()) DetailSection(stringResource(R.string.management_instructions), item.usageInstructions)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.management_details), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ManagementInk)
+                ManagementSubheading(stringResource(R.string.management_details))
                 DetailInfo(stringResource(R.string.management_version),
                     (item.softwareVersion ?: item.version)?.takeIf(String::isNotBlank) ?: "—")
                 DetailInfo(stringResource(R.string.management_source), item.packageNames.joinToString().ifEmpty { stringResource(R.string.management_local_entry) })
@@ -223,19 +211,20 @@ fun StoreDetailPage(
                     }
                 }
             } else if (protectedPkg) {
-                Text(stringResource(R.string.management_builtin_app), fontSize = 14.sp, color = StoreCaption)
+                ManagementBody(stringResource(R.string.management_builtin_app))
             }
             Spacer(Modifier.height(8.dp))
     }
     dataRequest?.takeIf { it.item.desktopId == item.desktopId }?.let { request ->
         BasicAlertDialog(onDismissRequest = { controller.applicationData.cancel(request.token) }) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(if (request.action == ApplicationDataAction.RESET) R.string.management_reset_app
-                    else R.string.management_uninstall_data) + " · " + request.item.name, fontSize = 20.sp)
-                Text(stringResource(R.string.management_clear_data_warning), fontSize = 15.sp)
-                Text(stringResource(R.string.management_clear_data_scope), fontSize = 15.sp)
-                if (request.action == ApplicationDataAction.RESET) Text(stringResource(R.string.management_reset_app_help), fontSize = 15.sp)
-                if (dataPolicy != null && dataPolicy.desktopIds.size > 1) Text(stringResource(R.string.management_clear_data_suite), fontSize = 15.sp)
+                ManagementSectionHeading(stringResource(if (request.action == ApplicationDataAction.RESET) R.string.management_reset_app
+                    else R.string.management_uninstall))
+                ManagementBody(request.item.name)
+                ManagementBody(stringResource(R.string.management_clear_data_warning))
+                ManagementBody(stringResource(R.string.management_clear_data_scope))
+                if (request.action == ApplicationDataAction.RESET) ManagementBody(stringResource(R.string.management_reset_app_help))
+                if (dataPolicy != null && dataPolicy.desktopIds.size > 1) ManagementBody(stringResource(R.string.management_clear_data_suite))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ManagementButton(onClick = { controller.applicationData.cancel(request.token) }) { Text(stringResource(R.string.management_cancel)) }
                     ManagementButton(onClick = { controller.applicationData.confirm(request.token) }, enabled = !tx.inFlight,
@@ -256,16 +245,16 @@ private fun StoreDetailNotice(text: String) {
 @Composable
 private fun DetailSection(title: String, body: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = ManagementInk)
-        Text(body, fontSize = 16.sp, lineHeight = 26.sp, color = StoreCaption)
+        ManagementSubheading(title)
+        ManagementBody(body)
     }
 }
 
 @Composable
 private fun DetailInfo(label: String, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(label, modifier = Modifier.width(64.dp), fontSize = 15.sp, color = StoreCaption)
-        Text(value, modifier = Modifier.weight(1f), fontSize = 15.sp, color = ManagementInk)
+        ManagementBody(label, modifier = Modifier.width(64.dp))
+        ManagementBody(value, modifier = Modifier.weight(1f))
     }
 }
 
@@ -278,7 +267,7 @@ fun RunningPage(
     val active = remember(windows, installed) { runningWindowItems(windows, installed) }
     var forceConfirmation by remember { mutableStateOf<com.zkwz.spatialstudio.runtime.api.WindowId?>(null) }
     if (active.isEmpty()) {
-        Text(stringResource(R.string.management_no_windows), fontSize = 16.sp, color = StoreCaption)
+        ManagementBody(stringResource(R.string.management_no_windows))
         return
     }
     val listState = rememberLazyListState()
@@ -288,11 +277,11 @@ fun RunningPage(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                        Text(item.description.split(" · ", limit = 3).let { parts ->
+                        ManagementSubheading(item.name)
+                        ManagementBody(item.description.split(" · ", limit = 3).let { parts ->
                             statusText(parts[0]) + " · " + statusText(parts[1]) +
                                 parts.getOrNull(2)?.let { " · $it" }.orEmpty()
-                        }, fontSize = 14.sp, color = StoreCaption)
+                        })
                     }
                     ManagementButton(onClick = { graph.storeController.showWindow(item.windowId) }) { Text(stringResource(R.string.management_show_window)) }
                     ManagementButton(
@@ -310,7 +299,7 @@ fun RunningPage(
                     }
                 }
                 if (forceConfirmation == item.windowId) {
-                    Text(stringResource(R.string.management_force_warning), fontSize = 14.sp)
+                    ManagementBody(stringResource(R.string.management_force_warning))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         ManagementButton(onClick = {
                             forceConfirmation = null

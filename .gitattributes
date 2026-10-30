@@ -15,3 +15,6 @@ AppCenterServer/apps/blender/patches/*.patch whitespace=-blank-at-eol,-blank-at-
 
 # Zotero 归档补丁保留末尾空白上下文，不能改写已锁定补丁字节。
 AppCenterServer/apps/zotero/patches/*.patch whitespace=-blank-at-eol,-blank-at-eof
+
+# 第三方许可证保持上游原文，不修剪其空白。
+SpatialStudio/spatial-window-host/src/main/assets/screenshot-licenses/*.txt whitespace=-blank-at-eol,-blank-at-eof

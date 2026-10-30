@@ -153,6 +153,10 @@ class RuntimeSupervisor internal constructor(
     private var guestOut: OutputStream? = null
     private var controlJob: Job? = null
     private var sessionId: String = ""
+
+    internal suspend fun runningSessionIdentity(): String? = gate.withLock {
+        withContext(dispatcher) { sessionId.takeIf { machine.state == SessionState.RUNNING } }
+    }
     private var helloDeferred: CompletableDeferred<Unit>? = null
 
     /** Flag written from UI before start; read only at spawn time. */
@@ -211,15 +215,17 @@ class RuntimeSupervisor internal constructor(
      * FR-005/强停收敛: any pre-restart session is stale (pids do not survive
      * process death). Clean socket artifacts and converge to STOPPED.
      */
-    suspend fun onAppStartRecovery() = withContext(dispatcher) {
-        val persisted = loadPersistedState()
-        if (persisted == SessionState.RUNNING || persisted == SessionState.STARTING || persisted == SessionState.STOPPING) {
-            machine.onStopped()
+    suspend fun onAppStartRecovery() = withContext(dispatcher) { recoverStartupLocked() }
+
+    private fun recoverStartupLocked() {
+        if (machine.startupRecoveryComplete) return
+        val stale = machine.recoverStartup(hasOwnedProcess = prootProc != null)
+        if (stale != null) {
             cleanupSocketFile()
             StructuredLog.event(
                 LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.SUPERVISOR_RECOVERY,
                 result = "ok", errorCode = ErrorCode.SUPERVISOR_STALE_STATE_RECOVERED,
-                fields = mapOf("prevState" to persisted.name),
+                fields = mapOf("prevState" to stale.name),
             )
         }
         stateFlow.value = machine.state
@@ -252,6 +258,7 @@ class RuntimeSupervisor internal constructor(
 
     /** State checks + PRoot spawn; runs on the actor thread. */
     private fun prepareStartLocked(): StartHandshake? {
+        recoverStartupLocked()
         val oldProcessUnresolved = prootProc?.let { runCatching { it.isAlive }.getOrDefault(true) } ?: false
         if (!machine.onStartRequest(previousProcessAlive = oldProcessUnresolved)) {
             stateFlow.value = machine.state
@@ -296,6 +303,10 @@ class RuntimeSupervisor internal constructor(
         File(paths.runtime, "devshm").mkdirs()
         File(paths.runtime, "sysfs-selinux").mkdirs()
         File(paths.runtime, "package.sock").delete()
+        if (!cleanupStaleSessionBus(paths.runtime)) {
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "stale session bus cleanup failed")
+            return null
+        }
         if (!cleanupStalePulseRuntime(paths.runtime)) {
             failSessionLocked(ErrorCode.SESSION_START_FAILED, "stale Pulse runtime cleanup failed")
             return null
@@ -323,12 +334,13 @@ class RuntimeSupervisor internal constructor(
             return null
         }
         try {
-            rootfs.ensureSharedFonts(rootfsDir)
+            rootfs.ensureFontEnvironment(rootfsDir)
+            rootfs.ensureHostApplications(rootfsDir)
+            rootfs.ensureIdentityDefaults(rootfsDir)
         } catch (failure: Exception) {
-            failSessionLocked(ErrorCode.SESSION_START_FAILED, "shared_font_provision_failed:${failure.javaClass.simpleName}")
+            failSessionLocked(ErrorCode.SESSION_START_FAILED, "guest_environment_provision_failed:${failure.javaClass.simpleName}")
             return null
         }
-        rootfs.ensureIdentityDefaults(rootfsDir)
         cleanupSocketFile()
 
         val handshake = StartHandshake()

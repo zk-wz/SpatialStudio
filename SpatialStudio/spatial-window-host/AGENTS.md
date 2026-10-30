@@ -1,6 +1,10 @@
 # :spatial-window-host 模块约定
 
+内置翻译属于源窗附属Augment，首页和管理页不挂载翻译或拦截其快捷键，仅内容窗可呼出。初次贴右边且等高，CenterLeft锚点保持垂直居中；拖柄通过公开DialogWindowProvider取得所属Window.Callback，仅在本面板右下角接管完整原生触摸，退役/根脱离时恢复仍属于自己的委托，不改DecorView层级，避免Compose重排中断触摸；转换稳定父窗坐标、垂直位移加倍改变高度，合并更新并等待实际尺寸硬件帧提交，不创建WindowContainer或Guest会话；语言/请求状态由每源Activity的TranslationViewModel持有。四项快捷键与截图共同录入隔离、按下/释放去重；框选复用WindowScreenshot的PixelCopy与选区路径，Alt+3只识字且三服务默认折叠，手动展开才请求对应服务，Alt+4再翻译；Enter提交、Ctrl+Enter换行，输入/服务卡片左下角仅放朗读和复制图标，朗读在换文本、后台与退役时释放音频资源，取消/销毁释放图像并拒绝迟到结果。PRIMARY只在明确操作时按WindowId读取，不用旧剪贴板或模拟Ctrl+C冒充划词。
+
 - 普通Linux首窗以小档880×600dp为基准，中125%/大150%的外沿上限分别为1100×750dp/1320×900dp；Host使用当前Spatial density，把小档内容预算及childWindowFrameConfig单侧透明边缘经compositor启动JSON传入Wayland。Native先等比放大外沿再扣除固定frame。基准不是用户手动改大的launcher当前尺寸；不更改后续resize或client固定/最小约束。Activity重建读取稳定WindowId与generation对应的最新内容尺寸，实际Surface变化同步保存；不得重新消费旧Intent中的首窗尺寸。
+
+管理主面板的默认尺寸为880×600dp，边界为780×480～1920×1080dp，使用ContentSize配合主容器内容的windowConstraints；这些边界不改变普通Linux应用的首窗预算。
 
 ## 责任
 PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`SpatialWindowHost`）、
@@ -92,7 +96,7 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   光标矩形取 Wayland 已提交状态，经 root/embedded/popup/subsurface 原点及内容 buffer→View
   变换生成 CursorAnchorInfo；透明 frame 只由 View 全局矩阵计入一次，layout/resize 重新发布。
   重复点击按已加载的linux.softKeyboardOnClick偏好请求显示，不重建有效连接；旧连接关闭/写入及旧 Activity detach 不得操作新连接。
-  未同步的 guest 周边文本重组合、代码点删除/自动纠正不假装支持；候选 UI 仍属于系统 IME。
+  未同步的 guest 周边文本重组合、代码点删除/自动纠正不假装支持；选择系统输入法时候选 UI 由系统 IME承担，选择内置输入法时由下述Host候选层承担。
   点击窗口 `offerIme()` + text-input enable；关闭软键盘入口仍建立编辑焦点和InputConnection，保留物理键盘IME及组合/选区/光标反馈，不按点击重复hide或restartInput。Activity消费Application偏好流并在销毁时取消，未加载前使用隐藏策略，现有/新建/重建窗口统一恢复。
   硬件键消费掉，避免 IME 与 Wayland 双写。scanCode=0 时用 `LinuxKeycodes` 映射（KEYCODE_A≠KEY_LEFTCTRL）。
   滚动：Android 14+ 触摸板 `AXIS_GESTURE_SCROLL_*_DISTANCE` 保留像素、反转
@@ -107,9 +111,10 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
   丢弃 release（press/release 可能跨 PICO WindowContainer 到达）。
 
 ## 测试
-JVM 单测覆盖纯逻辑（spec→px、registry/generation/显式恢复/终态竞态、tag、bundle 键、窗口约束归一化）；需要验证容器/Activity
-改动时显式运行 `scripts/smoke-device-linux.sh --full`（density=2.0、
-960×540dp→1920×1080px 事实基线）。
+
+全功能键盘仅复用经PicoPcKeyboardSupport核验的系统PicoIME私有PC协议：inputType精确26、keyCodeCommand中的Windows VK独立映射到Linux evdev，不将PC键码交给Android映射。校验当前选中/启用IME、API及已真机验证的完整APK指纹，未知实现拒绝；首次哈希在IO线程有界运行，缓存仅覆盖不可变系统APK身份，选择与启用状态每次重查。切换协议先提交当前组合并退役旧连接；当前连接且窗口有焦点才接收按下，失焦/键盘关闭/端点销毁/模式切换释放PC键，旧连接回调拒绝。物理键和PC键分别持有、按并集合投递，释放一种来源不能释放另一来源仍按住的键；日志不写私有回调正文或键码。
+
+JVM单测覆盖纯逻辑（spec/px、registry/generation、显式恢复、竞态、tag、bundle键、约束和按钮/指针定位）。smoke全部模式仅只读，不能替代容器或Activity实际行为；按本轮最小窗口预算验证受影响动作，不默认运行开窗矩阵。
 媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判、动态 hash 与外缘/四角 alpha；
 实际 TextureView 像素、reference 一致性、四角、destroy/create 后续播仍由
 `scripts/test-media-player-linux.sh` 真机断言。
@@ -138,4 +143,31 @@ JVM 单测覆盖纯逻辑（spec→px、registry/generation/显式恢复/终态�
 
 - LinuxLoadingView 在内容区域绘制无文字旋转动画；WindowRecord.contentReady 默认 false，Surface 丢失/重建时复位，只有匹配 generation/revision 的真实帧回执才能置 true 并隐藏动画。同窗自然尺寸更新同步 PicoWindowSizing 和最新内容尺寸；不以 OPEN、固定延时或假 buffer 冒充内容就绪。Debug 默认 PixelCopy 仍抓 Linux Surface，capture-window-ui 显式抓 Android Window UI，两者分别标记来源，均不代表头显最终合成。
 
-Host播放器通过SpatialActivityDelegate与容器DSL承载Spatial UI，文件选择和播放设置复用同一个官方SpatialPopup，固定360×400dp、物理右侧外凸24dp，下沿位于实测底栏高度加12dp间距上方；初始选片与播放使用同一定位器，主窗口缩放不改变面板尺寸及右侧距离。禁止恢复强制等高的Subwindow或另建重复侧窗。文件浏览逐目录有界读取Linux home，默认隐藏点文件/目录、显式开关显示，禁止符号链接越界；路径统一canonical后计算相对路径。无源状态不创建decoder Surface，常驻底栏且画面点击不隐藏；视频仍走原TextureView/GPU输出及中央透明frame/小圆角。进度条按绝对指针坐标定位，空白按下直接定位、越界保持端点，不能用累计delta替代。固定面板内容可滚动，主窗口缩小时允许面板向上延伸以保持底栏可用；底栏自身仅定义上方圆角，但整个底栏必须按共同edgePx/cornerPx裁在主窗口内容小圆角内，不得以直角填满透明frame或覆盖窗口下角；浮窗仍在独立弹层，不受该裁切限制。浮窗与控件共用深色配色及显式内容色。Debug测试选择只触发当前目录已显示的精确按钮；抓图注明PixelCopy、View树或Texture来源，均不代表头显最终合成。
+Host播放器通过SpatialActivityDelegate与容器DSL承载Spatial UI，播放设置沿用固定360×400dp的官方SpatialPopup和原底栏定位器。文件选择、字幕选择与截图保存统一调用FileManagerPanel及FileManagerSubwindow，使用公开SpatialPopup固定360×480dp、SDK默认空间层级、无系统材质、不裁到小父窗；独立FileManagerActivity在file-manager Planar容器复用同一Panel，身份为HOST_FILES。目录及操作由:file-manager承担，不再维护独立媒体/截图目录扫描；截图只保留PNG目标策略，播放器只保留媒体选择适配。独立文件窗口默认600×560dp，尺寸只从统一Spec传给注册器；单击选中、显式双击激活、未消费空白点击清选。右键/长按使用原生Menu且只列可用操作，打开方式用指针锚定的280×360dp原生SpatialPopup紧凑菜单，图标由组合根复用应用中心解析，所有打开按精确安装desktopId由组合根校验。路径、目录、常驻BasicScrollIndicator及导航行共用；显示隐藏文件和快捷访问由Provider注入统一SettingsRepository并在成功持久化后发布，写入在IO执行。无源状态不创建decoder Surface，常驻底栏且画面点击不隐藏；视频仍走原TextureView/GPU输出及中央透明frame/小圆角。进度条按绝对指针坐标定位，空白按下直接定位、越界保持端点，不能用累计delta替代。固定面板内容可滚动，主窗口缩小时允许面板向上延伸以保持底栏可用；底栏自身仅定义上方圆角，但整个底栏必须按共同edgePx/cornerPx裁在主窗口内容小圆角内，不得以直角填满透明frame或覆盖窗口下角；浮窗仍在独立弹层，不受该裁切限制。播放设置与控制条保留既有深色配色；文件浏览共用截图工具栏的浅色风格。Debug测试选择只触发当前目录已显示的精确按钮；抓图注明PixelCopy、View树或Texture来源，均不代表头显最终合成。
+
+- 当前窗截图由WindowScreenshot承担：默认F1捕获当前Surface或宿主Window，在原Activity内冻结框选和编辑；OpenCV只对显式捕获帧做有界矩形识别，PhotoEditor负责画笔/形状/文字/撤销重做，固定版本及许可证在版本清单和APK资源中。完整冻结帧与标注共用原始像素坐标，裁切只作为可调整视口；四角和四边中点八个手柄及细边线在标注后仍生效，手柄方块命中半宽4dp、细边线1dp，不能使用大范围隐形热区；选区工具下内部空白继续移动整个选区，文字拖动和双击复制保留。Activity事件先减去root在Window内的真实偏移，再减内容边界，显示与命中必须共用原始像素坐标；调整不能重建PhotoEditor或删除标注。工具使用浅色圆角图标按钮和有界粗细档位，无常驻说明行；文字使用四角缩放和上方圆形手柄连续旋转，不使用固定角度/倍率按钮，文本拖动、变换与编辑纳入同一撤销/重做历史。导出只裁最终选区，不能改变原始选区像素；没有滤镜入口，复用PhotoEditor的公开View绘制树直接绘入选区尺寸Bitmap，不先生成整窗中间位图。PNG在worker直接写入有界文件，不能在UI线程压缩或虚报完成。尺寸提示由同一ScreenshotSizeBadge覆盖吸附预览、拖拽和编辑，不能只在SelectionView画文字；以截图原始像素宽×高显示，左端对齐选区左沿、尺寸框下沿与选区上沿保持16dp间隔，留出蓝色选框和角点手柄，允许越过父窗，黑色70%不透明度/白字/0dp圆角并关闭SDK材质底。尺寸浮层使用NOT_FOCUSABLE/NOT_TOUCHABLE/继承安全策略，不抢焦点或截获拖拽；按精确overlay所有者绑定弱根引用，取消/尺寸变化/销毁与控制栏一同退役，不写入导出PNG。截图模式整窗吸附候选不得清除灰色遮罩；选区图像空白处双击直接复制，首击从框选进入编辑时仍须识别第二击，导出等待实际布局完成，不能吞掉手柄/文字拖动或将遮罩写入PNG。框选时失焦取消；进入编辑后视为未保存稿，焦点切换保留，resize/销毁及Esc/右键仍取消。主键触摸与generic鼠标事件合并为一次手势，失焦清除按下状态。键鼠和平台Back均不得泄漏给Guest；截图、Linux与宿主窗口共用SpatialWindowHost持有的BackInputCoordinator，关闭贴图后的迟到平台回调也必须去重。复制使用私有cache与窄FileProvider URI，显式保存复用共用FileManagerSubwindow及FileManagerPanel，仅在原Activity内以公开SDK SpatialPopup显示，使用SDK默认空间层级，不手动指定Level3；固定360×480dp、按编辑工具栏保存按钮右上角定位，允许越过小父窗边界，不能改回受父窗裁切的普通Dialog。控制器可能在Activity构造阶段建立，读取filesDir、存储或创建浏览器必须延后到Context附着后；禁止通过CreateDocument/startActivity启动系统文件管理器或创建额外WindowContainer。用户可浏览Linux home和已挂载共享存储，设置PNG文件名，取消保留编辑稿，同名文件必须先确认替换；目录及文件名分别校验，canonical根约束拒绝符号链接越界/文件名改目录，写入前复核权限，不申请额外系统权限。编码与面板交互并行，ViewModel只持有应用Context和独立缓存；写入在目标目录暂存后替换，未接受请求清理、已接受写入不依赖源Activity对象，路径/文件名不进入诊断。保存、取消和Back/Esc均须保留原窗口及Surface，按整个进程的BackInputCoordinator去重。复制/保存完成通过独立、不可触摸且不抢焦点的短暂SDK提示显示，同一窗口新消息替换旧消息，不进入系统Toast队列；不得在焦点/监听回调中读取外部剪贴板URI或记录图像/标注正文。显式F3贴图才可有界读取PNG URI或inline文字，PNG经Application注入的共享隔离解码器，禁止以主进程解析替代保护。
+
+- 截图贴图使用独立screenshot-pin容器及HOST_IMAGE来源，文件和WindowId由SpatialWindowHost持有；不创建Guest进程或重复Linux会话，不以媒体来源冒充。单次PNG最多16MiB/2000万像素，最多16张且合计6400万像素；源窗关闭不删除贴图，Activity配置重建保留同一身份及源文件，关闭精确清理本图。图片按比例显示，不提供底部工具栏/透明度滑块，Ctrl+C直接复制并提示、Ctrl+S保存、Esc关闭，滚轮/双指缩放限制在初始显示的25%～100%，缩小后可恢复但不得继续放大，零垂直轴不改变缩放，状态恢复也遵守上限；缩放不改原始PNG，复制后的Android URI须独立于贴图文件寿命。
+
+
+- 两指触控板滚动可能以SOURCE_MOUSE、TOOL_TYPE_FINGER、pointerCount=1且CLASSIFICATION_TWO_FINGER_SWIPE经dispatchTouchEvent投递，DOWN/UP没有轴也属于同一手势。按分类/明确滚动轴优先路由并固定起始目标，不合成BTN_LEFT；像素滚动距离与Wayland内容方向同号，比例手指位移轴才反向，历史时间/轴逐项保留。
+
+- 触控板速度由Application注入linuxTouchpadScrollPercent流，默认100%，范围10%～200%、步长10%；Activity在主线程消费，按样本在坐标换算后缩放finger双轴连续距离，覆盖像素与旧比例轴，保留方向/历史/锚点且wheel不变。销毁时取消设置订阅，无输入观察器。
+
+Host播放器的来源校验、选片/字幕目录和Activity恢复共用media-bridge的MediaSourceAccess，接受Linux home及实际可读的已挂载共享存储。源仍以相对filesDir的类型字段传递，不能因为出现`..`就跳过授权根核验；PICO层不解析Guest路径或desktop，Guest映射由app组合层负责。
+
+全功能键盘与防误触、滚动共用WindowSideControls的单一紧凑官方附属窗口，始终保持48dp键盘图标；真实IME连接/可见后变蓝，未打开时点击打开，蓝色时再次点击关闭；外部关闭同样恢复白色图标，不再缩点。关闭由窗口所有者隐藏IME、取消待执行的打开请求并释放修饰键，不清空编辑焦点或伪造未展开状态。附属窗口不夺取编辑焦点，点击非焦点窗仍显式restore既有tag并等待真实焦点，超时不误投。SpatialActivityDelegate只承载原SurfaceView与编辑器，不将GPU内容改为Compose或另建Guest会话。Guest text-input disable保留FULL原始按键连接，Activity销毁独立退役连接。
+
+中文候选由ChineseInputController按内置输入法偏好、实际编辑焦点及epoch串行处理，系统输入法及英文选项直通；隐藏入口与全功能模式可选择内置输入法，显示普通入口仅允许PICO系统输入法；内置模式接收的ASCII提交经同一引擎处理，真实引擎提交不回送过滤器。Ctrl＋空格的中英文状态跨编辑区保留，候选文字/面板按50%～200%偏好缩放；候选SpatialPopup不获得编辑焦点，锚点使用LinuxImeView的真实CursorAnchor同源变换，候选位于光标下沿再向下8dp并允许超出父窗，不向上翻转。旧编辑区/窗口/模式响应必须丢弃，已转发原始修饰键在焦点变化前配对释放；日志不得输出拼音、候选或提交文字。
+
+WindowSideControls仅绑定业务及一个官方Augment，明确使用WindowSizeBehaviors.Adaptive。收起时真实附属根只有24×40dp，指针移入后扩为64dp宽/按钮自然高度；左边和纵向中心固定，使收起矩形完全包含在展开矩形内。箭头固定24×40dp且与功能区独立动画，展开先80ms淡出箭头、提交全透明小帧，再扩大真实窗口并等全透明大帧提交，功能区220ms展开；收回全程箭头透明，220ms隐藏功能区、提交全透明大帧后缩窗，等全透明小帧提交后120ms淡入箭头。不预留常驻最大画布、不逐帧改变系统窗口。收回期间不能因Enter/Move反向展开，尺寸切换两侧都由实际大小的硬件frame-commit回执衔接，不能用withFrameNanos或固定延时冒充提交；按精确根和取消/销毁解除OnDraw与commit回调。缩窗后忽略单独Enter、静止和旧移动事件，仅新的真实鼠标移动到箭头可重开。实际布局到位且动画结束后才挂载按钮点击层、原生hover Trigger和对应圆环；移出立即移除，早按晚放不得触发。圆环仅使用按钮独立原生组，180ms渐显/94%→100%缩放、1.5dp白/蓝描边无填充；无整栏原生组、提示和被动目光监听。原生spatialHoverEffect状态不能回调应用，不能用其裁切冒充真实缩窗；被动目光不承担布局展开。隐藏AndroidView仅标记所属根、实际展开/禁点状态及精确键盘端点，退出精确解除；Android注入仅证明应用输入/根布局，不能冒充系统圆环或最终光学证据。
+
+Host播放器的全功能键盘使用真实AndroidView编辑端点，路径框以HostPcEditText保留原生选区及编辑动作，非编辑区域使用无文字端点；窗口内当前编辑焦点优先，侧边按钮不抢焦点。Windows VK转换Android KeyEvent，不能直接复用Linux evdev值；连接替换/失焦/退出/关闭释放修饰键并隔离旧连接。仅实际持有连接且IME可见才显示蓝色图标，showSoftInput成功或Compose平台会话启动不构成已建立连接的证据。新增端点不得改变媒体Surface/GPU路径或另建Guest会话。
+
+截图快捷键从Provider读取已提交的ScreenshotPreferences，默认F1/F3/Shift+F3，精确匹配四种语义修饰键；按下与释放共同消费，录入快捷键时暂停产品快捷键。默认主窗仅在bindLauncherContext安装按键委托以支持贴图/关闭贴图，不创建WindowScreenshot；默认和自定义捕获键均拒绝，退出仅恢复仍属于自己的委托，不覆盖后装回调。编辑控制用与播放器文件选择同类的SpatialPopup独立承载，工具栏固定492dp宽，按钮36dp、图标20dp，单排48dp高、展开属性后88dp高；左端固定在选区左沿向左48dp处（36dp按钮宽再加12dp），由此向右展开，不随选区宽度居中，不限制左右边界，也不按父窗宽度压缩；窄窗须在SpatialPopup自身设置requiredSize，内部AndroidView填满浮层，以覆盖SDK外层的父窗sizeIn限制；不能只放大内部子View而留下窄DecorView。纵向取选区下沿加8dp，clippingEnabled=false允许越过父窗左右和底边，不折回图片内；沿用SDK默认前景层级，不额外拉大景深。按钮悬停提示禁用Android tooltipText，使用与控制栏同级的独立SpatialPopup，不嵌套增加深度；单个Editor仅保留一个延迟提示，按按钮真实Window坐标居中上移4dp，允许越过父窗左右且requiredSize设置在Popup自身。提示必须NOT_FOCUSABLE/NOT_TOUCHABLE，移开、切换按钮、点击、失焦、导出及取消/销毁时精确退役，不截获图片操作。控制浮层不抢键盘焦点；文字工具在选区点击处创建原Activity内的EditText，Enter或点击画面空白确认，不向控制栏插入输入行或改变其位置/尺寸。已有文字原位输入保留缩放/旋转，输入控件只属于Editor而不进入PhotoEditor导出树；提交后由PhotoEditor承载文字与撤销历史。浮层键盘事件经精确Editor所有者转发，退役面板不能操作后续编辑稿，取消/resize/源窗销毁必须同时销毁浮层。
+
+拖动滚动由Application注入DragScrollPreferences，偏好未就绪前不可用；提供功能默认true、启动默认false、记忆默认false。使用registry真实稳定appId初始恢复一次，SavedState/当前用户选择优先，迟到appId可补初始状态；记忆仅保存主动选择，不将失焦、关闭全局功能或销毁产生的false写回应用记录。鼠标主键、眼手和手柄接触共用延迟轻点/拖动转finger轴及双通道去重，触控板滚动证据优先、滚轮保留，次键镜像不伪造主键。motion/axis独立frame，历史坐标/时间成对，结束/取消发双零finger停止；失焦/resize/切换/销毁取消并吞尾事件，旧端点不触碰新端点。
+
+文件选择子窗的尺寸和定位由调用方显式传入FileManagerSubwindow，播放器使用固定360×400dp及右下角文件按钮锚点，截图保存使用固定360×480dp及保存按钮右上角锚点；不能恢复统一居中或按父窗缩小弹窗。ScreenshotEditor的工具栏属于SDK子窗，按钮位置须转换为父窗坐标。FileManagerActivity复用WindowScreenshot完整输入/销毁流程；HostDragScroll与Linux窗口读取同一偏好，文件管理器、播放器的右侧入口及实际列表拖动不可省略。
+
+文件菜单以真实按下点的父窗像素坐标定位；空白区必须是可长按/右击的列表项，按测量行高补足自然剩余空间且至少96dp，不让scrollable吞掉长按。新建文件夹、新建空文件、刷新和多选使用直接工具栏入口；多选行显示圆形标记，底部仅一个SDK SpatialPopup前景浮窗承载图标操作及红色删除，高度60%叠入内容底边以内，不抢焦点；所有共用文件弹窗由FileManagerPopup保留到退场动画完成，动画只变换内容。常见文件后缀显示完整大写文字，无后缀或未知留空；新建/副本图标使用同族居中矢量资源。批量删除冻结确认范围，部分失败如实报计数，不把部分移动报成全部成功。

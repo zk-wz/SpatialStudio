@@ -85,6 +85,33 @@ class CatalogStore(
         return StoreLaunchResolver.resolve(selection, storeState.value, current)
     }
 
+    /** Actual installed desktop files, including user entries and APK-backed standard entries. */
+    @Synchronized
+    fun fileApplications(): List<InstalledFileApplication> {
+        val lease = checkNotNull(acquireRootfsUse()) { "rootfs maintenance in progress" }
+        return lease.use {
+            val installed = refreshWithAccess().installed
+            installed.filter { !it.hidden && !it.noDisplay && !it.terminal && it.backend !in setOf(BackendPolicy.UNSUPPORTED, BackendPolicy.XWAYLAND_REQUIRED, BackendPolicy.HOST_FILES) }
+                .mapNotNull { entry ->
+                    val id = entry.desktopId
+                    if (!id.endsWith(".desktop") || id.any { it == '/' || it == '\\' || it.isISOControl() }) return@mapNotNull null
+                    val candidates = listOf(
+                        File(homeDir(), ".local/share/applications/$id") to "/home/spatialdesktop/.local/share/applications/$id",
+                        guestCatalogFile(rootfsDir(), "usr/local/share/spatialstudio/host-apps/applications/$id") to "/usr/local/share/spatialstudio/host-apps/applications/$id",
+                        guestCatalogFile(rootfsDir(), "usr/local/share/applications/$id") to "/usr/local/share/applications/$id",
+                        guestCatalogFile(rootfsDir(), "usr/share/applications/$id") to "/usr/share/applications/$id",
+                    )
+                    val selected = candidates.firstOrNull { (file, _) -> file != null && file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath()) } ?: return@mapNotNull null
+                    val file = checkNotNull(selected.first)
+                    if (selected.second.startsWith("/home/") && !file.canonicalFile.toPath().startsWith(homeDir().canonicalFile.toPath())) return@mapNotNull null
+                    if (file.length() > DesktopEntryParser.MAX_FILE_CHARS) return@mapNotNull null
+                    val parsed = DesktopEntryParser.parse(id, file.readText(), locale()) ?: return@mapNotNull null
+                    if (parsed.hidden || parsed.noDisplay || parsed.terminal) return@mapNotNull null
+                    InstalledFileApplication(id, entry.name, selected.second)
+                }.distinctBy { it.desktopId }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+        }
+    }
+
     @Synchronized
     fun refresh(): CatalogSnapshot {
         val lease = checkNotNull(acquireRootfsUse()) { "rootfs maintenance in progress" }
@@ -168,10 +195,14 @@ class CatalogStore(
         val hostRows = clientDocument.optJSONArray("builtinApps") ?: JSONArray()
         return (0 until hostRows.length()).map { index ->
             val row = hostRows.getJSONObject(index)
-            require(row.getString("desktopId") == "spatialstudio-player.desktop" && row.getString("packageName") == "spatialstudio-player" && row.getString("appId") == "com.zkwz.spatialstudio.player" && row.getString("backend") == "host-media")
-            builtinPlayer().copy(name = row.getString("name"))
-        }
-            .also { require(it.size <= 1) }
+            val expected = when (row.getString("backend")) {
+                "host-media" -> builtinPlayer()
+                "host-files" -> builtinFiles()
+                else -> error("unknown Host application backend")
+            }
+            require(row.getString("desktopId") == expected.desktopId && row.getString("packageName") == expected.packageName && row.getString("appId") == expected.appId)
+            expected.copy(name = row.getString("name"))
+        }.also { entries -> require(entries.size <= 2 && entries.map { it.desktopId }.distinct().size == entries.size) }
     }
 
     /** APK membership and copy are available before any filesystem scan or server access. */
@@ -209,7 +240,6 @@ class CatalogStore(
             catalogError = null,
             presentations = presentations,
             openPolicies = storeOpenPolicies,
-            bundledStoreDesktopIds = hostBuiltin.map { it.desktopId }.toSet(),
             installedVersions = versions,
             clientVersion = clientDocument.optString("clientVersion"),
             recommendationOrder = clientDocument.optJSONArray("recommendationOrder")?.let { rows ->
@@ -266,7 +296,7 @@ class CatalogStore(
     }
 
     private fun desktopExists(entry: AppEntry): Boolean {
-        if (entry.source == AppSource.BUILTIN) return entry.backend == BackendPolicy.HOST_MEDIA || File(rootfsDir(), "usr/bin/foot").isFile
+        if (entry.source == AppSource.BUILTIN) return entry.backend in setOf(BackendPolicy.HOST_MEDIA, BackendPolicy.HOST_FILES) || File(rootfsDir(), "usr/bin/foot").isFile
         val desktopFile = listOf(
             guestCatalogFile(rootfsDir(), "usr/share/applications/${entry.desktopId}"),
             guestCatalogFile(rootfsDir(), "usr/local/share/applications/${entry.desktopId}"),
@@ -484,6 +514,15 @@ class CatalogStore(
     }
 
     companion object {
+        fun builtinFiles(): AppEntry = AppEntry(
+            appId = "com.zkwz.spatialstudio.files", desktopId = "spatialstudio-files.desktop",
+            source = AppSource.BUILTIN, name = "文件管理器", comment = "浏览和管理本地文件",
+            icon = "system-file-manager", argv = emptyList(), workingDir = null, env = emptyMap(), terminal = false,
+            backend = BackendPolicy.HOST_FILES, validation = ValidationStatus.UNVERIFIED,
+            multiInstance = true, backgroundAllowed = false, packageName = "spatialstudio-files",
+            categories = listOf("System", "FileManager"), noDisplay = false, hidden = false, tryExec = null,
+        )
+
         fun builtinPlayer(): AppEntry = AppEntry(
             appId = "com.zkwz.spatialstudio.player", desktopId = "spatialstudio-player.desktop",
             source = AppSource.BUILTIN, name = "SpatialStudio 播放器", comment = "SpatialStudio 默认播放工具",
@@ -532,3 +571,6 @@ class CatalogStore(
 
     }
 }
+
+/** Stable ID and the exact guest desktop path; no caller-supplied commands. */
+data class InstalledFileApplication(val desktopId: String, val name: String, val guestDesktopPath: String)

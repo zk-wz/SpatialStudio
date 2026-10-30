@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="status_saved_restart">已保存，重启应用后生效</string>
     <string name="status_unsupported_schema">设置格式不受支持</string>
     <string name="status_font_fallback">已使用默认界面大小</string>
     <string name="status_read_failed">无法读取设置，请重试</string>
-    <string name="status_saved">已保存</string>
     <string name="status_save_failed">保存失败，偏好未更改，请重试</string>
     <string name="status_access_unknown">无法确认文件访问权限，请重试检查</string>
     <string name="status_access_page_failed">无法打开系统文件授权页面，请在系统设置中检查本应用的所有文件访问权限</string>
@@ -77,4 +75,5 @@
     <string name="status_terminal">终端</string>
     <string name="status_downloading_package">正在下载安装包</string>
     <string name="status_waiting_cancel">等待取消终态</string>
+    <string name="status_screenshot_pin">截图贴图</string>
 </resources>

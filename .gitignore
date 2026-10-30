@@ -50,3 +50,6 @@ __pycache__/
 
 # --- 重建后的本地测试集不上传；test-cases/ 直接由 Git 追踪 ---
 /SpatialStudioTestCases/
+
+# Fixed private Linux input method component
+SpatialStudio/app/guest-ime-asset/

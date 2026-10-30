@@ -143,4 +143,6 @@ object CompositorNative {
     external fun nativeImeCommit(text: String)
     external fun nativeImeDelete(before: Int, after: Int)
     external fun nativeClipboardSet(text: String)
+    external fun nativeReadPrimarySelection(windowId: String): String?
+    external fun nativeClipboardSetImage(png: ByteArray)
 }

@@ -67,7 +67,7 @@ private val OnboardingSuccess = Color(0xFF35C76B) // design-style: fixed-figma-c
 fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     val rootfs by graph.rootfsManager.snapshot.collectAsState()
     val install by graph.tools.rootfsInstall.snapshot.collectAsState()
-    val ready = rootfs.state == RootfsState.READY
+    val ready = rootfs.state == RootfsState.READY && install.phase == RootfsInstallPhase.SUCCEEDED
     var step by remember { mutableIntStateOf(WELCOME) }
     var started by remember { mutableStateOf(false) }
     val sink = remember { Animatable(0f) }
@@ -80,7 +80,12 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
         started = true
         if (ready) return
         val workflow = graph.tools.rootfsInstall
+        if (rootfs.state == RootfsState.READY) {
+            workflow.prepareExisting()
+            return
+        }
         when (workflow.snapshot.value.phase) {
+            RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
             RootfsInstallPhase.IDLE, RootfsInstallPhase.FAILED,
             RootfsInstallPhase.CANCELLED, RootfsInstallPhase.SUCCEEDED -> {
                 workflow.request()
@@ -93,6 +98,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     fun retry() {
         val workflow = graph.tools.rootfsInstall
         when (workflow.snapshot.value.phase) {
+            RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
             RootfsInstallPhase.REFRESH_FAILED -> workflow.retryRefresh()
             RootfsInstallPhase.FAILED, RootfsInstallPhase.CANCELLED -> {
                 workflow.request()
@@ -120,6 +126,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     val failed = started && !ready && (
         install.phase == RootfsInstallPhase.FAILED ||
             install.phase == RootfsInstallPhase.CANCELLED ||
+            install.phase == RootfsInstallPhase.PREPARE_FAILED ||
             install.phase == RootfsInstallPhase.REFRESH_FAILED
         )
 

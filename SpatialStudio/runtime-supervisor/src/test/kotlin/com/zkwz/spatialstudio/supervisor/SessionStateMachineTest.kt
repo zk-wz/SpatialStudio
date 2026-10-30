@@ -7,6 +7,43 @@ import org.junit.Test
 
 class SessionStateMachineTest {
 
+    @Test fun `stale startup converges before the first new session starts`() {
+        for (stale in listOf(SessionState.RUNNING, SessionState.STARTING, SessionState.STOPPING)) {
+            val m = SessionStateMachine(stale)
+            assertEquals(stale, m.recoverStartup(hasOwnedProcess = false))
+            assertEquals(SessionState.STOPPED, m.state)
+            assertTrue(m.onStartRequest())
+            m.onSessionStarted()
+            assertEquals(null, m.recoverStartup(hasOwnedProcess = false))
+            assertEquals(SessionState.RUNNING, m.state)
+        }
+    }
+
+    @Test fun `late recovery preserves a newly owned handshake and running session`() {
+        for (running in listOf(false, true)) {
+            val m = SessionStateMachine()
+            assertTrue(m.onStartRequest())
+            if (running) m.onSessionStarted()
+            val expected = m.state
+            assertEquals(null, m.recoverStartup(hasOwnedProcess = true))
+            assertEquals(expected, m.state)
+            assertEquals(null, m.recoverStartup(hasOwnedProcess = false))
+            assertEquals(expected, m.state)
+        }
+    }
+
+    @Test fun `inactive startup does not consume a later session as stale`() {
+        for (initial in listOf(SessionState.STOPPED, SessionState.FAILED)) {
+            val m = SessionStateMachine(initial)
+            assertEquals(null, m.recoverStartup(hasOwnedProcess = false))
+            assertEquals(initial, m.state)
+            assertTrue(m.onStartRequest())
+            m.onSessionStarted()
+            assertEquals(null, m.recoverStartup(hasOwnedProcess = false))
+            assertEquals(SessionState.RUNNING, m.state)
+        }
+    }
+
     @Test fun `failed session must not replace a process whose exit is unconfirmed`() {
         val m = SessionStateMachine(SessionState.FAILED)
         assertFalse(m.onStartRequest(previousProcessAlive = true))

@@ -25,6 +25,8 @@ android {
 }
 
 dependencies {
+    api(project(":file-manager"))
+    api(project(":translation"))
     implementation(platform(libs.spatial.bom))
     implementation(libs.core)
     implementation(libs.platform)
@@ -35,5 +37,9 @@ dependencies {
     implementation(project(":media-bridge"))
     implementation(libs.androidx.appcompat)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.photoeditor)
+    implementation(libs.opencv)
     testImplementation(libs.junit)
+    testImplementation(libs.orgjson)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

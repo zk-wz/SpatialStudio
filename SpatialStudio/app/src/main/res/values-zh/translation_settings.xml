@@ -1,0 +1,13 @@
+<resources>
+    <string name="translation_settings_title">翻译</string>
+    <string name="translation_settings_enabled">启用翻译功能</string>
+    <string name="translation_settings_selection">划词翻译</string>
+    <string name="translation_settings_input">输入翻译</string>
+    <string name="translation_settings_ocr">识别文字</string>
+    <string name="translation_settings_screenshot">截图翻译</string>
+    <string name="translation_settings_key">DeepSeek API Key</string>
+    <string name="translation_settings_key_verify">校验</string>
+    <string name="translation_settings_key_checking">校验中…</string>
+    <string name="translation_settings_key_error">校验失败，请检查 Key 或网络。</string>
+    <string name="translation_settings_services">翻译服务</string>
+</resources>

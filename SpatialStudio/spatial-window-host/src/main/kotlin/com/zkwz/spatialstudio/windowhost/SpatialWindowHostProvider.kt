@@ -5,7 +5,31 @@ package com.zkwz.spatialstudio.windowhost
  * composition-root graph directly. Implemented by `SpatialApplication`.
  */
 interface SpatialWindowHostProvider {
+    val translationPreferences: com.zkwz.spatialstudio.translation.TranslationPreferences get() = com.zkwz.spatialstudio.translation.TranslationPreferences()
+    val translationSettings: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.translation.TranslationPreferences>
+        get() = kotlinx.coroutines.flow.flowOf(translationPreferences)
+    val translationService: com.zkwz.spatialstudio.translation.TranslationService? get() = null
+
+    val screenshotPreferences: ScreenshotPreferences get() = ScreenshotPreferences()
+
+    /** Explicit image paste only; the app supplies its shared isolated decoder. */
+    fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? = null
+
+    /** Open a file through the user's normal desktop association. The path is the shared browser namespace. */
+    fun openManagedFile(path: String, complete: (Boolean) -> Unit) { complete(false) }
+
+    val fileBrowserPreferences: kotlinx.coroutines.flow.Flow<FileBrowserPreferences>
+        get() = kotlinx.coroutines.flow.flowOf(FileBrowserPreferences())
+    fun saveFileBrowserHidden(value: Boolean, complete: (Boolean) -> Unit) { complete(false) }
+    fun editFileQuickAccess(path: String, add: Boolean, complete: (Boolean) -> Unit) { complete(false) }
+    fun managedFileApplications(complete: (List<FileOpenApplication>?) -> Unit) { complete(null) }
+    fun openManagedFileWith(path: String, desktopId: String, complete: (Boolean) -> Unit) { complete(false) }
+
     val windowHost: SpatialWindowHost
+
+    val chineseInput: ChineseInputController? get() = null
+    val linuxInputMethod: kotlinx.coroutines.flow.Flow<LinuxInputMethod>
+        get() = kotlinx.coroutines.flow.flowOf(LinuxInputMethod.SYSTEM)
 
     /** Surface + input sink for the Linux window (null = compositor absent). */
     val surfaceSink: LinuxSurfaceSink?
@@ -14,4 +38,25 @@ interface SpatialWindowHostProvider {
     /** App-owned preference; never changes the system IME or keyboard settings. */
     val linuxSoftKeyboardOnClick: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(false)
+
+    val linuxKeyboardMode: kotlinx.coroutines.flow.Flow<LinuxKeyboardMode>
+        get() = kotlinx.coroutines.flow.flowOf(LinuxKeyboardMode.HIDDEN)
+
+    val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(false)
+
+    val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(false)
+
+    /** Feature availability; each content window still owns its active scroll mode. */
+    val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(true)
+
+    val dragScrollPreferences: kotlinx.coroutines.flow.Flow<DragScrollPreferences>
+        get() = kotlinx.coroutines.flow.flowOf(DragScrollPreferences())
+
+    fun rememberApplicationDragScrollMode(appId: String, enabled: Boolean) {}
+
+    val linuxTouchpadScrollPercent: kotlinx.coroutines.flow.Flow<Int>
+        get() = kotlinx.coroutines.flow.flowOf(TouchpadScrollSpeed.DEFAULT)
 }

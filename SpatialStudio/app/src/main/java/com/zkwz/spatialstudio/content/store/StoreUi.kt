@@ -20,11 +20,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.res.stringResource
@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +51,8 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.SearchField
 import com.zkwz.spatialstudio.content.ManagementButton
+import com.zkwz.spatialstudio.content.ManagementBody
+import com.zkwz.spatialstudio.content.ManagementTypography
 import com.zkwz.spatialstudio.content.managementScrollbar
 import com.zkwz.spatialstudio.content.ManagementButtonTone
 import com.zkwz.spatialstudio.content.ManagementCaption
@@ -57,6 +60,10 @@ import com.zkwz.spatialstudio.content.ManagementInk
 import com.zkwz.spatialstudio.content.ManagementSurface
 import com.zkwz.spatialstudio.content.ManagementOutline
 import com.pico.spatial.ui.design.Text
+import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
+import com.pico.spatial.ui.foundation.hover.spring
 import com.pico.spatial.ui.design.windows.LocalSnackbarHostState
 import com.pico.spatial.ui.design.windows.SnackbarDuration
 import com.zkwz.spatialstudio.catalog.StoreAction
@@ -65,6 +72,7 @@ import com.zkwz.spatialstudio.catalog.StoreItemSnapshot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.ceil
 
 val StoreCaption = ManagementCaption
 val StoreCardFill = ManagementSurface
@@ -118,6 +126,7 @@ fun StoreSearchField(
 internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "spatialdesktop-terminal.desktop" -> R.drawable.store_foot
     "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
+    "spatialstudio-files.desktop" -> R.drawable.store_spatialstudio_files
     "thunar.desktop" -> R.drawable.store_thunar
     "gimp.desktop" -> R.drawable.store_gimp
     "spatialstudio-player.desktop" -> R.drawable.store_spatialstudio_player
@@ -137,6 +146,12 @@ internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "org.remmina.Remmina.desktop" -> R.drawable.store_remmina
     "postman.desktop" -> R.drawable.store_postman
     "obsidian.desktop" -> R.drawable.store_obsidian
+    "typora.desktop" -> R.drawable.store_typora
+    "tabby.desktop" -> R.drawable.store_tabby
+    "org.gnome.Evince.desktop" -> R.drawable.store_evince
+    "org.kde.okular.desktop" -> R.drawable.store_okular
+    "org.gnome.Papers.desktop" -> R.drawable.store_papers
+    "zotero.desktop" -> R.drawable.store_zotero
     "vesktop.desktop" -> R.drawable.store_vesktop
     "slacky.desktop" -> R.drawable.store_slacky
     else -> null
@@ -147,6 +162,7 @@ fun StoreAppIcon(
     item: StoreItemSnapshot,
     controller: StoreController,
     sizeDp: Int = 64,
+    modifier: Modifier = Modifier,
 ) {
     val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null else bundledStoreIcon(item.desktopId)
     val bitmap by produceState<Bitmap?>(initialValue = null, item.id, item.generation) {
@@ -156,7 +172,7 @@ fun StoreAppIcon(
         }
     }
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(sizeDp.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(Color.Transparent),
@@ -191,37 +207,49 @@ fun StoreAppCard(
     val startingApps by controller.startingApps.collectAsState()
     val starting = item.action == StoreAction.OPEN && item.desktopId in startingApps
     val enabled = item.action != StoreAction.NONE && item.disabledReason == null && !starting
+    val hoverGroup = remember(item.id) { SpatialHoverEffectGroup.obtain() }
     Column(
         modifier
+            .spatialHoverEffectGroup(hoverGroup)
+            .spatialHoverEffect { context ->
+                animation(spring(dampingRatio = 0.65f, stiffness = 400f)) {
+                    scale(if (context.isActive) 1.015f else 1f)
+                    offset(x = 0.dp, y = if (context.isActive) (-2).dp else 0.dp)
+                }
+            }
             .clip(CardShape)
             .background(StoreCardFill)
             .clickable(onClick = onOpenDetail)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
-            StoreAppIcon(item, controller)
+            StoreAppIcon(item, controller, modifier = Modifier.spatialHoverEffect { context ->
+                // The inherited card group lifts the icon even when hovering text or actions.
+                animation(spring(dampingRatio = 0.6f, stiffness = 400f)) {
+                    scale(if (context.isActive) 1.06f else 1f)
+                    offset(x = 0.dp, y = if (context.isActive) (-4).dp else 0.dp)
+                }
+            })
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(item.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(item.name, style = ManagementTypography.Subheading, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (item.summary.isNotBlank()) {
-                    Text(
+                    ManagementBody(
                         item.summary,
-                        fontSize = 14.sp,
-                        color = StoreCaption,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (runningCount > 0) {
-                    Text(stringResource(R.string.management_running_count, runningCount), fontSize = 14.sp, color = StoreCaption)
+                    ManagementBody(stringResource(R.string.management_running_count, runningCount))
                 }
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(categoryLabel(item.storeCategory), fontSize = 13.sp, color = StoreCaption)
+                    ManagementBody(categoryLabel(item.storeCategory))
                     val version = item.softwareVersion ?: item.version
                     if (!version.isNullOrBlank()) {
-                        Text("·", fontSize = 13.sp, color = StoreCaption)
-                        Text(version, fontSize = 13.sp, color = StoreCaption)
+                        ManagementBody("·")
+                        ManagementBody(version)
                     }
                 }
             }
@@ -229,7 +257,7 @@ fun StoreAppCard(
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (item.installed) {
-                Text(stringResource(R.string.management_installed), fontSize = 14.sp, color = StoreCaption)
+                ManagementBody(stringResource(R.string.management_installed))
             }
             Spacer(Modifier.weight(1f))
             if (!item.openFromCenter && !item.installed) {
@@ -259,21 +287,21 @@ fun StoreAppGrid(
     controller: StoreController,
     runningCounts: Map<String, Int> = emptyMap(),
     onOpenDetail: (StoreItemSnapshot) -> Unit,
-    gridState: LazyGridState = rememberLazyGridState(),
+    gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val columns = when {
-            maxWidth < 520.dp -> 1
-            maxWidth < 780.dp -> 2
-            else -> 3
-        }
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
+        val maxCardWidth = 360.dp
+        val spacing = 16.dp
+        val endPadding = 12.dp
+        // Add a lane before cards exceed their maximum width; each lane stays equal-width.
+        val columns = ceil((maxWidth - endPadding + spacing) / (maxCardWidth + spacing)).toInt().coerceAtLeast(1)
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(columns),
             state = gridState,
             modifier = Modifier.fillMaxSize().managementScrollbar(gridState, columns),
-            contentPadding = PaddingValues(end = 12.dp, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(end = endPadding, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalItemSpacing = spacing,
         ) {
             items(items, key = { it.id }) { item ->
                 StoreAppCard(

@@ -17,6 +17,7 @@ object CandidateProfiles {
     val entryPolicyPackage: String get() = body.getJSONObject("entryPolicy").getString("packageName")
     val entryPolicyVersion: String get() = body.getJSONObject("entryPolicy").getString("version")
     val entryPolicyFilename: String get() = "$entryPolicyPackage-$entryPolicyVersion-any.pkg.tar.xz"
+    val desktopIntegration: String get() = body.getJSONObject("desktopIntegration").toString()
 
     fun installationPackages(profile: CandidateProfile): List<String> =
         listOf(profile.packageName) + profile.extraPackages + entryPolicyPackage

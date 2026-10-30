@@ -303,38 +303,80 @@ class GuestProvisioner(
         )
     }
 
-    /** Only APK-pinned public trust is imported. Download/staging is outside this write lease. */
-    suspend fun ensureProjectRepository(guestPath: String, publicKey: ByteArray, fingerprint: String): Boolean =
+    /** Initial preparation is a real offline ALPM transaction, once per rootfs selection. */
+    suspend fun ensureInitialApplications(apps: com.zkwz.spatialstudio.rootfs.InitialApplications): Boolean =
         withRootfsUse(writesPackages = true) {
-            require(guestPath.matches(Regex("/usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))
-            require(fingerprint.matches(Regex("[A-F0-9]{40}")))
-            val dir = File(rootfsBase, "etc/spatialdesktop"); dir.mkdirs()
-            val source = File(dir, "appcenter-source")
-            val url = "file://$guestPath\n"
-            // A new signed release may switch after app/session restart. Never leave a live
-            // native sidecar using its old in-memory repository while changing the source.
-            if (source.isFile && source.readText() != url &&
-                supervisor.guests.value.any { it.argv == packageServiceCommand() }) return@withRootfsUse false
-            ProjectDownloadCaches.retire(rootfsBase, guestPath.substringAfter("/repos/").substringBefore('/'))
-            val marker = File(dir, "appcenter-trust")
-            if (!marker.isFile || marker.readText() != fingerprint) {
-                File(dir, "appcenter-publisher.asc").writeBytes(publicKey)
-                val added = runManagedPackageCommand(listOf(
-                    "/usr/bin/pacman-key", "--add", "/etc/spatialdesktop/appcenter-publisher.asc"), timeoutMs=180_000)
-                if (!exitedOk(added)) return@withRootfsUse false
-                val signed = runManagedPackageCommand(listOf(
-                    "/usr/bin/pacman-key", "--lsign-key", fingerprint), timeoutMs=180_000)
-                if (!exitedOk(signed)) return@withRootfsUse false
-                marker.writeText(fingerprint)
+            if (apps.isComplete(rootfsBase)) return@withRootfsUse ensureProvisionedWithLease()
+            // Do not change databases behind a live sidecar's in-memory ALPM handle.
+            if (supervisor.guests.value.any { it.argv == packageServiceCommand() }) return@withRootfsUse false
+            if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession()) return@withRootfsUse false
+            val missing = mutableListOf<String>()
+            val targets = apps.targetsToPrepare(rootfsBase)
+            for (target in targets) {
+                val query = supervisor.launchProvisionCommand(listOf("/usr/bin/pacman", "-T", target), 30_000)
+                val exit = (query as? LaunchOutcome.Completed)?.exit?.exitCode ?: return@withRootfsUse false
+                when (exit) {
+                    0 -> Unit // Preserve installed versions newer than the offline snapshot.
+                    127 -> missing += target
+                    else -> return@withRootfsUse false
+                }
             }
-            File(dir, "appcenter-pacman.conf").writeText(
-                "[options]\nArchitecture = aarch64\nSigLevel = Required\nDisableDownloadTimeout\n" +
-                    "[spatial]\nServer = file://$guestPath\n")
-            File(rootfsBase,"etc/pacman.conf").writeText(File(dir,"appcenter-pacman.conf").readText())
-            val tmp = File(dir,"appcenter-source.tmp");tmp.writeText(url)
-            check(tmp.renameTo(source))
+            if (missing.isNotEmpty() || !isGpuReady()) {
+                apps.stage(rootfsBase)
+                if (!ensureKeyring()) return@withRootfsUse false
+                if (!ensureProjectRepositoryLocked(apps.guestRepository, apps.key(), apps.fingerprint)) return@withRootfsUse false
+            }
+            if (missing.isNotEmpty()) {
+                val installed = runManagedPackageCommand(listOf("/usr/bin/pacman", "-Syu", "--needed",
+                    "--noconfirm", "--noprogressbar") + missing, 900_000)
+                if (!exitedOk(installed)) return@withRootfsUse false
+                for (target in targets) {
+                    if (!exitedOk(supervisor.launchProvisionCommand(listOf("/usr/bin/pacman", "-T", target), 30_000)))
+                        return@withRootfsUse false
+                }
+            }
+            if (!ensureGpuProvisionedLocked()) return@withRootfsUse false
+            // Complete the same shared launch preparation used by normal application opens.
+            // Package/desktop presence alone does not create the managed GUI launchers.
+            if (!ensureProvisionedWithLease()) return@withRootfsUse false
+            apps.complete(rootfsBase)
             true
         }
+
+    /** Only APK-pinned public trust is imported. Download/staging is outside this write lease. */
+    suspend fun ensureProjectRepository(guestPath: String, publicKey: ByteArray, fingerprint: String): Boolean =
+        withRootfsUse(writesPackages = true) { ensureProjectRepositoryLocked(guestPath, publicKey, fingerprint) }
+
+    private suspend fun ensureProjectRepositoryLocked(guestPath: String, publicKey: ByteArray, fingerprint: String): Boolean {
+        require(guestPath.matches(Regex("/usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))
+        require(fingerprint.matches(Regex("[A-F0-9]{40}")))
+        val dir = File(rootfsBase, "etc/spatialdesktop"); dir.mkdirs()
+        val source = File(dir, "appcenter-source")
+        val url = "file://$guestPath\n"
+        // A new signed release may switch after app/session restart. Never leave a live
+        // native sidecar using its old in-memory repository while changing the source.
+        if (source.isFile && source.readText() != url &&
+            supervisor.guests.value.any { it.argv == packageServiceCommand() }) return false
+        ProjectDownloadCaches.retire(rootfsBase, guestPath.substringAfter("/repos/").substringBefore('/'))
+        val marker = File(dir, "appcenter-trust")
+        if (!marker.isFile || marker.readText() != fingerprint) {
+            File(dir, "appcenter-publisher.asc").writeBytes(publicKey)
+            val added = runManagedPackageCommand(listOf(
+                "/usr/bin/pacman-key", "--add", "/etc/spatialdesktop/appcenter-publisher.asc"), timeoutMs=180_000)
+            if (!exitedOk(added)) return false
+            val signed = runManagedPackageCommand(listOf(
+                "/usr/bin/pacman-key", "--lsign-key", fingerprint), timeoutMs=180_000)
+            if (!exitedOk(signed)) return false
+            marker.writeText(fingerprint)
+        }
+        File(dir, "appcenter-pacman.conf").writeText(
+            "[options]\nArchitecture = aarch64\nSigLevel = Required\nDisableDownloadTimeout\n" +
+                "[spatial]\nServer = file://$guestPath\n")
+        File(rootfsBase,"etc/pacman.conf").writeText(File(dir,"appcenter-pacman.conf").readText())
+        val tmp = File(dir,"appcenter-source.tmp");tmp.writeText(url)
+        check(tmp.renameTo(source))
+        return true
+    }
 
 
     /** Initializes a missing keyring locally, without upgrading or changing foot state. */
@@ -482,7 +524,7 @@ class GuestProvisioner(
         |#!/usr/bin/env bash
         |set -euo pipefail
         |export GDK_BACKEND="${'$'}{GDK_BACKEND:-wayland}"
-        |exec dbus-run-session -- $binary "${'$'}@"
+        |exec $binary "${'$'}@"
         |""".trimMargin()
 
     private fun exitedOk(outcome: LaunchOutcome): Boolean {

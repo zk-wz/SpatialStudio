@@ -10,6 +10,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.SurfaceView
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.zkwz.spatialstudio.media.MediaBenchmarkDecode
 import com.zkwz.spatialstudio.media.MediaCommand
 import com.zkwz.spatialstudio.media.MediaPlaybackSnapshot
@@ -23,6 +25,9 @@ import com.zkwz.spatialstudio.runtime.api.Ids
 import com.zkwz.spatialstudio.runtime.api.SessionId
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -40,6 +45,17 @@ class SpatialWindowHost(
     private val sessionId: SessionId,
     private val childWindowFrameConfig: ChildWindowFrameConfig = ChildWindowFrameConfig(),
 ) {
+    /** One app-owned Back correlation state shared by every content Activity, including screenshots. */
+    internal val backInputCoordinator = BackInputCoordinator()
+    private val screenshotPinActivities = mutableMapOf<WindowId, WeakReference<ScreenshotPinActivity>>()
+    private val screenshotPinPixels = mutableMapOf<WindowId, Long>()
+    private val screenshotPins = mutableMapOf<WindowId, java.io.File>()
+    internal val screenshotShortcutPresses = ScreenshotShortcutPresses()
+    internal val translationShortcutPresses = ScreenshotShortcutPresses()
+    var recordingScreenshotShortcut = false
+    private var pastingScreenshot = false
+    private val screenshotScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val pinCleanup = java.util.concurrent.Executors.newSingleThreadExecutor()
     private val mediaControls = java.util.concurrent.ConcurrentHashMap<WindowId, MediaWindowEndpoint>()
     private val linuxSurfaces = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<SurfaceView>>()
     private val linuxDragEndpoints = java.util.concurrent.ConcurrentHashMap<WindowId, WeakReference<LinuxDragEndpoint>>()
@@ -59,7 +75,20 @@ class SpatialWindowHost(
         val activity = current as? Activity ?: return AutoCloseable {}
         launcherActivity = WeakReference(activity)
         launcherRestart?.let { (previous, ready) -> if (previous !== activity) ready.complete(Unit) }
-        return AutoCloseable { if (launcherActivity?.get() === activity) launcherActivity = null }
+        // The management window can paste/close pins, but must never capture itself.
+        val shortcuts = ScreenshotShortcutKeys(activity)
+        val previous = activity.window.callback
+        val binding = object : android.view.Window.Callback by previous {
+            override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                return shortcuts.key(event) || previous.dispatchKeyEvent(event)
+            }
+
+        }
+        activity.window.callback = binding
+        return AutoCloseable {
+            if (activity.window.callback === binding) activity.window.callback = previous
+            if (launcherActivity?.get() === activity) launcherActivity = null
+        }
     }
 
     /** Called after observed runtime exit/compositor cleanup. No process kill or delayed alarm. */
@@ -104,6 +133,8 @@ class SpatialWindowHost(
         // host-side container closes (user button / close API / open failure)
         // reach the compositor so the model can enter Closing and converge
         registry.onClosed = { windowId ->
+            screenshotPinPixels.remove(windowId)
+            screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
             linuxSizing.remove(windowId)
             windowBundles.remove(windowId)
             recoveryNotLaunched.remove(windowId)
@@ -357,6 +388,110 @@ class SpatialWindowHost(
         }
     }
 
+    internal fun bindScreenshotPin(id: WindowId, activity: ScreenshotPinActivity) { screenshotPinActivities[id] = WeakReference(activity) }
+    internal fun unbindScreenshotPin(id: WindowId, activity: ScreenshotPinActivity): Boolean {
+        if (screenshotPinActivities[id]?.get() !== activity) return false
+        screenshotPinActivities.remove(id)
+        return true
+    }
+    internal fun pinActivityForDebug(id: WindowId): ScreenshotPinActivity? = if (BuildConfig.DEBUG) screenshotPinActivities[id]?.get() else null
+
+    /** Takes ownership only after the container open succeeds. No guest process/session is created. */
+    internal fun openScreenshotPin(file: java.io.File, width: Int, height: Int): WindowId {
+        check(screenshotPins.size < 16 && screenshotPinPixels.values.sum() + width.toLong() * height <= 64_000_000L) { "pin_limit" }
+        require(file.parentFile == java.io.File(context.cacheDir, "screenshot-pins"))
+        require(width > 0 && height > 0 && width.toLong() * height <= WindowScreenshot.MAX_PIXELS)
+        val id = Ids.newWindowId()
+        val spec = WindowContainerSpecs.SCREENSHOT_PIN
+        val tag = containerTag(sessionId.raw, id.raw)
+        val edge = childWindowFrameConfig.edgePx(spatialDensity)
+        val radius = childWindowFrameConfig.contentCornerRadiusPx(spatialDensity)
+        val size = LinuxWindowSizing(width, height).withTransparentEdge(edge).container
+        val bundle = Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID, id.raw)
+            putString("screenshot-token", file.name)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH, size.width)
+            putInt(BUNDLE_KEY_WINDOW_HEIGHT, size.height)
+            putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, edge)
+            putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, radius)
+        }
+        registry.onOpenRequested(id, WindowContentSource.HOST_IMAGE, spec.containerName, tag, PARENT_ID_MAIN,
+            title = context.getString(R.string.screenshot_pin_title))
+        screenshotPins[id] = file
+        screenshotPinPixels[id] = width.toLong() * height
+        try {
+            openTaggedContainer(id, spec.containerName, tag, bundle)
+            registry.onContainerOpened(id)
+        } catch (e: Exception) {
+            screenshotPins.remove(id)
+            screenshotPinPixels.remove(id)
+            registry.onContainerClosed(id)
+            throw e
+        }
+        // Bound abandoned process-death files, while keeping every currently owned pin.
+        val owned = screenshotPins.values.map { it.name }.toSet()
+        pinCleanup.execute {
+            file.parentFile?.listFiles()?.filter { it.isFile && it.name !in owned }
+                ?.sortedByDescending { it.lastModified() }?.drop(16)?.forEach { it.delete() }
+        }
+        return id
+    }
+
+    fun closeAllScreenshotPins() {
+        registry.windows.value.values.filter { it.contentSource == WindowContentSource.HOST_IMAGE && it.state != WindowState.CLOSED && it.state != WindowState.CLOSING }
+            .map { it.windowId }.forEach(::closeWindow)
+    }
+
+    internal fun pinClipboard(activity: Activity) {
+        if (pastingScreenshot) return
+        pastingScreenshot = true
+        screenshotScope.launch {
+            var bitmap: android.graphics.Bitmap? = null
+            var file: java.io.File? = null
+            try {
+                bitmap = readScreenshotClipboard(activity)
+                if (bitmap == null) {
+                    android.widget.Toast.makeText(activity, R.string.screenshot_clipboard_empty, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    file = writeScreenshotPinFile(context, bitmap)
+                    openScreenshotPin(file, bitmap.width, bitmap.height)
+                    file = null
+                }
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(activity, R.string.screenshot_failed, android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                bitmap?.recycle()
+                file?.let { unused -> pinCleanup.execute { unused.delete() } }
+                pastingScreenshot = false
+            }
+        }
+    }
+
+    internal fun screenshotPinFile(id: WindowId, token: String): java.io.File? =
+        screenshotPins[id]?.takeIf { it.name == token }
+
+    fun openFileManager(directory: String = "/home/spatialdesktop", title: String = "文件管理器"): WindowId {
+        val id = Ids.newWindowId()
+        val spec = WindowContainerSpecs.FILE_MANAGER
+        val tag = containerTag(sessionId.raw, id.raw)
+        registry.onOpenRequested(id, WindowContentSource.HOST_FILES, spec.containerName, tag, PARENT_ID_MAIN, title = title.take(160))
+        val bundle = Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID, id.raw)
+            putString(BUNDLE_KEY_PARENT_ID, PARENT_ID_MAIN)
+            putString(BUNDLE_KEY_FILE_DIRECTORY, directory)
+            putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, childWindowFrameConfig.edgePx(spatialDensity))
+            putInt(BUNDLE_KEY_CONTENT_CORNER_RADIUS_PX, childWindowFrameConfig.contentCornerRadiusPx(spatialDensity))
+        }
+        try { openTaggedContainer(id, spec.containerName, tag, bundle); registry.onContainerOpened(id) }
+        catch (failure: Throwable) { onHostWindowDestroyed(id); throw failure }
+        return id
+    }
+
+    internal fun onHostWindowDestroyed(id: WindowId) {
+        windowBundles.remove(id)
+        registry.onContainerClosed(id)
+    }
+
     /** Opens a product host-decoded media window over a private app-files-relative source. */
     fun openMediaLibrary(title: String): WindowId = openMediaWindow(null, title, null)
 
@@ -436,6 +571,9 @@ class SpatialWindowHost(
 
     fun captureMediaFrame(windowId: WindowId, requestId: String): Boolean =
         mediaControls[windowId]?.captureFrame(requestId) ?: false
+
+    internal fun mediaActivityForDebug(windowId: WindowId): MediaPlayerActivity? =
+        if (BuildConfig.DEBUG) mediaControls[windowId] as? MediaPlayerActivity else null
 
     fun recreateMediaSurface(windowId: WindowId, requestId: String): Boolean =
         mediaControls[windowId]?.recreateSurface(requestId) ?: false
@@ -568,6 +706,8 @@ class SpatialWindowHost(
             WindowContainerSpecs.LAUNCHER,
             WindowContainerSpecs.LINUX_WINDOW,
             WindowContainerSpecs.MEDIA_PLAYER,
+            WindowContainerSpecs.FILE_MANAGER,
+            WindowContainerSpecs.SCREENSHOT_PIN,
         )) {
             val px = expectedPx(spec.widthDp, spec.heightDp, density)
             val edgeDp = if (spec == WindowContainerSpecs.LAUNCHER) {

@@ -26,4 +26,12 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 
 - ChatGPT / Codex：OpenAI，图标来自锁定的官方ARM64 Deb，1024×1024 PNG等比例缩放至512×512，仅用于应用识别；专有软件LicenseRef-OpenAI-Proprietary及OpenAI商标，来源及hash见sources.json。
 
-- DeepSeek Harness：图标来自固定官方源码，1104×1104 PNG等比例缩放至512×512；源码MIT，DeepSeek商标仅用于应用识别，来源及摘要见sources.json。
+- DeepSeek Harness：图标来自固定官方源码的Windows圆角版，1024×1024 PNG原样保留并等比例缩放至512×512用于商店；源码MIT，DeepSeek商标仅用于应用识别，来源及摘要见sources.json。
+
+- Typora：图标来自锁定的官方ARM64 Deb，512×512 PNG原样保留，仅用于应用识别；专有软件LicenseRef-Typora，来源及摘要见sources.json。
+
+- Tabby：Tabby Developers，MIT许可；图标来自锁定的官方ARM64 Deb，512×512 PNG原样保留，来源及摘要见sources.json，完整版权与许可见LICENSE-Tabby.txt。
+
+- Evince、Papers：图标来自锁定的GNOME官方签名包，原SVG及512×512转换摘要见sources.json，按相应GPL-2.0-or-later分发。
+- Okular：图标来自锁定的KDE Breeze Icons官方签名包，原SVG及512×512转换摘要见sources.json，按包内LGPL-3.0-or-later与LGPL-2.1-only许可分发，许可全文随APK保留。
+- Zotero：512×512图标来自官方品牌页并原样保留，依据https://www.zotero.org/support/brand用于识别该应用；Zotero商标归Corporation for Digital Scholarship，不表示上游背书。

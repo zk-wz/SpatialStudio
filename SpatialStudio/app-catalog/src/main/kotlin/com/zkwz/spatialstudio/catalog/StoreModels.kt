@@ -207,11 +207,9 @@ data class StoreItemSnapshot(
     val source: StoreSource = StoreSource.LOCAL,
     val communityClient: Boolean = false,
     val softwareVersion: String? = null,
-    val bundledStoreEntry: Boolean = false,
     val notice: String = "",
 ) {
-    val includedInAll: Boolean get() = source == StoreSource.DOWNLOAD ||
-        (source == StoreSource.BUILTIN && bundledStoreEntry)
+    val includedInAll: Boolean get() = source == StoreSource.DOWNLOAD || source == StoreSource.BUILTIN
 }
 
 data class StoreCatalogSnapshot(

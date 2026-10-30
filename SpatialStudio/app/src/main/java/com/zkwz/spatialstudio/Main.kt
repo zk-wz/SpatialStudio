@@ -28,6 +28,7 @@ import com.zkwz.spatialstudio.content.onboarding.OnboardingPage
 import com.zkwz.spatialstudio.content.onboarding.OnboardingStore
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.registerSpatialContainers
+import com.zkwz.spatialstudio.windowhost.WindowContainerSpecs
 
 fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore) = with(scope) {
     // Register non-default containers (linux-window) via the PICO DSL.
@@ -79,7 +80,14 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
         }
         val completed by onboarding.completed.collectAsState()
         if (completed) {
-            PicoTheme { ManagementPage(graph) }
+            Box(Modifier.windowConstraints(
+                minWidth = WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP.dp,
+                maxWidth = WindowContainerSpecs.LAUNCHER_MAX_WIDTH_DP.dp,
+                minHeight = WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP.dp,
+                maxHeight = WindowContainerSpecs.LAUNCHER_MAX_HEIGHT_DP.dp,
+            ).fillMaxSize()) {
+                PicoTheme { ManagementPage(graph) }
+            }
         } else {
             OnboardingLauncher()
         }

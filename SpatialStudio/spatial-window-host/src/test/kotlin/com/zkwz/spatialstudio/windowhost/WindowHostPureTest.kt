@@ -336,15 +336,15 @@ class WindowHostPureTest {
     }
 
     @Test
-    fun touchpadGestureConvertsFingerTravelToContentDirection() {
+    fun touchpadPixelScrollKeepsContentDirectionAndOffsetInvertsFingerTravel() {
         val delta = decodePointerAxis(
             wheelVertical = 1f,
             wheelHorizontal = 0f,
             gestureVertical = 7.5f,
             gestureHorizontal = -2f,
         )!!
-        assertEquals(-7.5f, delta.vertical)
-        assertEquals(2f, delta.horizontal)
+        assertEquals(7.5f, delta.vertical)
+        assertEquals(-2f, delta.horizontal)
         assertEquals(PointerAxisSource.FINGER, delta.source)
 
         val picoOffset = decodePointerAxis(

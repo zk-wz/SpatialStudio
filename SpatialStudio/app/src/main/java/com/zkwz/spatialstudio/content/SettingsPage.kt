@@ -1,6 +1,13 @@
 package com.zkwz.spatialstudio.content
 
 import com.zkwz.spatialstudio.R
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,63 +24,64 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
+import com.zkwz.spatialstudio.windowhost.InputMethodSettings
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.SegmentControl
-import com.pico.spatial.ui.design.SegmentControlDefaults
-import com.pico.spatial.ui.design.SegmentItem
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
-import com.zkwz.spatialstudio.content.store.StoreCaption
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartPhase
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartResult
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import com.zkwz.spatialstudio.supervisor.AndroidFilesystem
+import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
+import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
 
-enum class SettingsSection(val groupResource: Int, val labelResource: Int) {
-    LANGUAGE(R.string.management_general, R.string.management_language),
-    INTERFACE(R.string.management_general, R.string.management_font_size),
-    ONBOARDING(R.string.management_general, R.string.management_onboarding),
-    KEYBOARD(R.string.management_general, R.string.management_keyboard),
-    FILES(R.string.management_files, R.string.management_file_access),
-    VERSION(R.string.management_about, R.string.management_version_title)
+enum class SettingsSection(val iconResource: Int, val labelResource: Int) {
+    GENERAL(R.drawable.ic_settings_language, R.string.management_general),
+    ONBOARDING(R.drawable.ic_settings_guide, R.string.management_onboarding),
+    FEATURES(R.drawable.ic_settings_features, R.string.management_features),
+    KEYBOARD(R.drawable.ic_settings_input, R.string.management_input),
+    FILES(R.drawable.ic_settings_files, R.string.management_files),
+    VERSION(R.drawable.ic_settings_version, R.string.management_about)
 }
 
-/** Management preferences and device file access. */
+/** Settings uses exactly the same compact panel as App Center. */
 @Composable
-fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        SegmentControl {
-            for (section in SettingsSection.entries) {
-                SegmentItem(
-                    selected = selected == section,
-                    onClick = { onSelect(section) },
-                    title = { Text(stringResource(section.labelResource)) },
-                    colors = SegmentControlDefaults.colors(
-                        PicoTheme.colorScheme.fillTertiary,
-                        PicoTheme.colorScheme.labelSecondary,
-                        PicoTheme.colorScheme.fillPrimary,
-                        PicoTheme.colorScheme.labelPrimaryLight,
-                    ),
-                )
-            }
-        }
-        key(selected) {
+fun SettingsNavigationPanel(selected: SettingsSection, onSelect: (SettingsSection) -> Unit) {
+    ManagementNavigationPanel(SettingsSection.entries, selected, onSelect,
+        icon = { it.iconResource }, label = { stringResource(it.labelResource) })
+}
+
+/** The page contains only the selected preference; the external navigation never consumes its width. */
+@Composable
+fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
+    val preferences by graph.settings.snapshot.collectAsState()
+    AnimatedContent(targetState = selected, modifier = Modifier.fillMaxSize(), label = "settings-section",
+        transitionSpec = {
+            (fadeIn(tween(180)) + slideInHorizontally(tween(180)) { it / 20 }) togetherWith
+                (fadeOut(tween(120)) + slideOutHorizontally(tween(120)) { -it / 20 })
+        }) { section ->
+        key(section) {
             val contentScroll = rememberScrollState()
-            Column(Modifier.weight(1f).fillMaxSize().managementScrollbar(contentScroll).verticalScroll(contentScroll).padding(end = 12.dp)) {
-                when (selected) {
-                    SettingsSection.LANGUAGE -> LanguageSetting(graph)
-                    SettingsSection.INTERFACE -> FontSizeSetting(graph)
+            Column(Modifier.fillMaxSize().managementScrollbar(contentScroll).verticalScroll(contentScroll).padding(end = 12.dp)) {
+                when (section) {
+                    SettingsSection.GENERAL -> GeneralSetting(graph)
                     SettingsSection.ONBOARDING -> OnboardingSetting(graph)
+                    SettingsSection.FEATURES -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        DragScrollSetting(graph)
+                        ScreenshotSetting(graph)
+                        TranslationSetting(graph)
+                    }
                     SettingsSection.KEYBOARD -> KeyboardSetting(graph)
                     SettingsSection.FILES -> FileAccessSetting(graph)
                     SettingsSection.VERSION -> VersionSetting(graph)
                 }
+                preferences.message?.let { ManagementBody(statusText(it)) }
             }
         }
     }
@@ -81,14 +89,48 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection, onSelect: (Settings
 
 
 @Composable
+private fun DragScrollSetting(graph: AppGraph) {
+    val preferences by graph.settings.snapshot.collectAsState()
+    val saving by graph.settings.dragScrollSaving.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        ManagementSectionHeading(stringResource(R.string.drag_scroll_settings_title))
+        val enabled = preferences.ready && preferences.writable && !saving
+        DragScrollOption(stringResource(R.string.drag_scroll_settings_enabled), preferences.values.windowDragScroll, enabled) {
+            graph.settings.saveWindowDragScroll(it)
+        }
+        DragScrollOption(stringResource(R.string.drag_scroll_settings_default), preferences.values.windowDragScrollDefaultEnabled,
+            enabled && preferences.values.windowDragScroll) { graph.settings.saveWindowDragScrollDefaultEnabled(it) }
+        DragScrollOption(stringResource(R.string.drag_scroll_settings_remember), preferences.values.windowDragScrollRememberApplications,
+            enabled && preferences.values.windowDragScroll) { graph.settings.saveWindowDragScrollRememberApplications(it) }
+        ManagementBody(stringResource(R.string.drag_scroll_settings_description))
+    }
+}
+
+@Composable
+private fun DragScrollOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ManagementBody(label)
+        com.pico.spatial.ui.design.Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun GeneralSetting(graph: AppGraph) {
+    Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+        LanguageSetting(graph)
+        FontSizeSetting(graph)
+    }
+}
+
+@Composable
 private fun OnboardingSetting(graph: AppGraph) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.management_onboarding), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.management_onboarding_help), fontSize = 16.sp, color = StoreCaption)
+        ManagementSectionHeading(stringResource(R.string.management_onboarding))
+        ManagementBody(stringResource(R.string.management_onboarding_help))
         ManagementButton(onClick = { graph.onboarding.reset() }) {
-            Text(stringResource(R.string.management_replay_onboarding), fontSize = 16.sp)
+            Text(stringResource(R.string.management_replay_onboarding))
         }
-        Text(stringResource(R.string.management_replay_onboarding_help), fontSize = 14.sp, color = StoreCaption)
+        ManagementBody(stringResource(R.string.management_replay_onboarding_help))
     }
 }
 
@@ -96,17 +138,112 @@ private fun OnboardingSetting(graph: AppGraph) {
 private fun KeyboardSetting(graph: AppGraph) {
     val preferences by graph.settings.snapshot.collectAsState()
     val saving by graph.settings.keyboardSaving.collectAsState()
+    val unsupported by graph.settings.keyboardUnsupported.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.management_keyboard), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.management_keyboard_help), fontSize = 16.sp, color = StoreCaption)
-        for (show in listOf(true, false)) {
+        ManagementSectionHeading(stringResource(R.string.management_keyboard))
+        for (mode in LinuxKeyboardMode.entries) {
             ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
-                tone = if (preferences.values.linuxSoftKeyboardOnClick == show) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                onClick = { graph.settings.saveLinuxSoftKeyboardOnClick(show) }) {
-                Text(stringResource(if (show) R.string.management_keyboard_show else R.string.management_keyboard_hide))
+                tone = if (preferences.values.linuxKeyboardMode == mode) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { graph.settings.saveLinuxKeyboardMode(mode) }) {
+                Text(stringResource(when (mode) {
+                    LinuxKeyboardMode.STANDARD -> R.string.management_keyboard_show
+                    LinuxKeyboardMode.FULL -> R.string.management_keyboard_full
+                    LinuxKeyboardMode.HIDDEN -> R.string.management_keyboard_hide
+                }))
             }
         }
-        preferences.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
+        Spacer(Modifier.height(12.dp))
+        InputMethodSetting(graph, preferences, saving)
+        Spacer(Modifier.height(12.dp))
+        TouchpadSetting(graph, preferences)
+        Spacer(Modifier.height(12.dp))
+        val handSaving by graph.settings.handProtectionSaving.collectAsState()
+        ManagementSectionHeading(stringResource(R.string.management_protection))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            ManagementBody(stringResource(R.string.management_hand_protection))
+            com.pico.spatial.ui.design.Switch(checked = preferences.values.windowHandProtection,
+                enabled = preferences.ready && preferences.writable && !handSaving,
+                onCheckedChange = { graph.settings.saveWindowHandProtection(it) })
+        }
+        if (preferences.values.windowHandProtection) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                ManagementBody(stringResource(R.string.management_hand_default_locked))
+                com.pico.spatial.ui.design.Switch(checked = preferences.values.windowHandProtectionDefaultLocked,
+                    enabled = preferences.ready && preferences.writable && !handSaving,
+                    onCheckedChange = { graph.settings.saveWindowHandProtectionDefaultLocked(it) })
+            }
+        }
+    }
+    if (unsupported) {
+        BasicAlertDialog(onDismissRequest = graph.settings::dismissKeyboardUnsupported) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ManagementBody(stringResource(R.string.management_keyboard_unsupported))
+                ManagementButton(onClick = graph.settings::dismissKeyboardUnsupported) { Text(stringResource(R.string.management_close)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InputMethodSetting(graph: AppGraph, preferences: com.zkwz.spatialstudio.settings.SettingsSnapshot, saving: Boolean) {
+    val input = graph.compositorHost.chineseInput
+    val methods = input?.availableMethods?.collectAsState()?.value ?: listOf(InputMethodSettings.pinyin)
+    val values = preferences.values
+    val enabled = preferences.ready && preferences.writable && !saving
+    LaunchedEffect(input) { input?.refreshMethods() }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ManagementSectionHeading(stringResource(R.string.management_input_method))
+        ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.SYSTEM),
+            tone = if (values.linuxInputMethod == LinuxInputMethod.SYSTEM) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+            onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.SYSTEM) }) {
+            Text(stringResource(R.string.management_input_system))
+        }
+        for (method in methods) {
+            val name = if (method.id == InputMethodSettings.DEFAULT_BUILTIN) stringResource(R.string.management_input_pinyin) else method.name
+            ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.BUILTIN),
+                tone = if (values.linuxInputMethod == LinuxInputMethod.BUILTIN && values.linuxBuiltinInputMethod == method.id) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+                onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.BUILTIN, method.id) }) {
+                Text(stringResource(R.string.management_input_builtin, name))
+            }
+        }
+        ManagementButton(enabled = enabled && InputMethodSettings.isAllowed(values.linuxKeyboardMode, LinuxInputMethod.ENGLISH),
+            tone = if (values.linuxInputMethod == LinuxInputMethod.ENGLISH) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
+            onClick = { graph.settings.saveLinuxInputMethod(LinuxInputMethod.ENGLISH) }) {
+            Text(stringResource(R.string.management_input_english))
+        }
+        if (values.linuxKeyboardMode == LinuxKeyboardMode.FULL) ManagementBody(stringResource(R.string.management_input_full_help))
+        if (values.linuxInputMethod == LinuxInputMethod.BUILTIN) {
+            val scaleSaving by graph.settings.inputScaleSaving.collectAsState()
+            ManagementSubheading(stringResource(R.string.management_input_size_title))
+            PercentageAdjustment(values.linuxInputMethodScalePercent, 50, 200, 100,
+                enabled && !scaleSaving, stringResource(R.string.management_input_smaller), stringResource(R.string.management_input_larger)) {
+                graph.settings.saveLinuxInputMethodScalePercent(it)
+            }
+            ManagementBody(stringResource(R.string.management_input_toggle_tip))
+        }
+    }
+}
+
+@Composable
+private fun TouchpadSetting(graph: AppGraph, preferences: com.zkwz.spatialstudio.settings.SettingsSnapshot) {
+    val saving by graph.settings.touchpadSaving.collectAsState()
+    ManagementSectionHeading(stringResource(R.string.management_touchpad))
+    ManagementSubheading(stringResource(R.string.management_touchpad_scroll))
+    PercentageAdjustment(preferences.values.linuxTouchpadScrollPercent, TouchpadScrollSpeed.MIN, TouchpadScrollSpeed.MAX,
+        TouchpadScrollSpeed.DEFAULT, preferences.ready && preferences.writable && !saving,
+        stringResource(R.string.management_scroll_slower), stringResource(R.string.management_scroll_faster)) {
+        graph.settings.saveLinuxTouchpadScrollPercent(it)
+    }
+}
+
+@Composable
+private fun PercentageAdjustment(value: Int, minimum: Int, maximum: Int, default: Int, enabled: Boolean,
+    decrease: String, increase: String, save: (Int) -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        ManagementButton(enabled = enabled && value > minimum, onClick = { save((value - 10).coerceAtLeast(minimum)) }) { Text(decrease) }
+        ManagementSubheading(stringResource(R.string.management_scroll_percent, value))
+        ManagementButton(enabled = enabled && value < maximum, onClick = { save((value + 10).coerceAtMost(maximum)) }) { Text(increase) }
+        ManagementButton(enabled = enabled && value != default, onClick = { save(default) }) { Text(stringResource(R.string.management_reset_default)) }
     }
 }
 
@@ -118,33 +255,31 @@ private fun FontSizeSetting(graph: AppGraph) {
     val restartState by restart.snapshot.collectAsState()
     val enabled = preferences.ready && preferences.writable && !saving && !restartState.running
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(stringResource(R.string.management_font_size), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.management_font_help), fontSize = 16.sp, color = StoreCaption)
+        ManagementSectionHeading(stringResource(R.string.management_font_size))
+        ManagementBody(stringResource(R.string.management_font_help))
         Spacer(Modifier.height(4.dp))
         Column(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             for (size in GuestFontSize.entries.reversed()) {
                 ManagementButton(enabled = enabled, modifier = Modifier.fillMaxWidth(),
                     tone = if (preferences.values.linuxFontSize == size) ManagementButtonTone.PRIMARY else ManagementButtonTone.SECONDARY,
-                    onClick = { graph.settings.saveLinuxFontSize(size) }) {
+                    onClick = { if (preferences.values.linuxFontSize != size) graph.settings.saveLinuxFontSize(size) }) {
                     Text("${stringResource(when (size) { GuestFontSize.SMALL -> R.string.management_size_small; GuestFontSize.MEDIUM -> R.string.management_size_medium; GuestFontSize.LARGE -> R.string.management_size_large })} · ${size.percent}%" + if (preferences.values.linuxFontSize == size) stringResource(R.string.management_current) else "")
                 }
             }
         }
-        Text(stringResource(R.string.management_font_restart_help), fontSize = 15.sp, color = StoreCaption)
         Spacer(Modifier.height(4.dp))
         ManagementButton(enabled = enabled, onClick = restart::request) { Text(stringResource(R.string.management_restart)) }
-        Text(stringResource(R.string.management_restart_help), fontSize = 14.sp, color = StoreCaption)
-        preferences.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
+        ManagementBody(stringResource(R.string.management_restart_help))
         if (restartState.phase == ApplicationRestartPhase.FAILED) {
-            Text(restartMessage(restartState.result), fontSize = 14.sp, color = StoreCaption)
+            ManagementBody(restartMessage(restartState.result))
         }
     }
     if (restartState.phase == ApplicationRestartPhase.CONFIRMATION || restartState.running) {
         BasicAlertDialog(onDismissRequest = { if (!restartState.running) restart.cancel(restartState.request) }) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (restartState.running) stringResource(R.string.management_restarting) else stringResource(R.string.management_restart_title), fontSize = 20.sp)
+                ManagementSubheading(if (restartState.running) stringResource(R.string.management_restarting) else stringResource(R.string.management_restart_title))
                 if (!restartState.running) {
-                    Text(stringResource(R.string.management_restart_warning), fontSize = 15.sp)
+                    ManagementBody(stringResource(R.string.management_restart_warning))
                     ManagementButton(onClick = { restart.confirmSaved(restartState.request) }) { Text(stringResource(R.string.management_restart_confirm)) }
                     ManagementButton(onClick = { restart.cancel(restartState.request) }) { Text(stringResource(R.string.management_cancel)) }
                 }
@@ -165,9 +300,9 @@ private fun restartMessage(result: ApplicationRestartResult?): String = when (re
 private fun FileAccessSetting(graph: AppGraph) {
     val access by graph.fileAccess.snapshot.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.management_file_access), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.management_file_help), fontSize = 16.sp, color = StoreCaption)
-        Text(stringResource(R.string.management_status_prefix) + if (access.granted) stringResource(R.string.management_granted) else stringResource(R.string.management_not_granted), fontSize = 16.sp)
+        ManagementSectionHeading(stringResource(R.string.management_file_access))
+        ManagementBody(stringResource(R.string.management_file_help))
+        ManagementBody(stringResource(R.string.management_status_prefix) + if (access.granted) stringResource(R.string.management_granted) else stringResource(R.string.management_not_granted))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ManagementButton(onClick = graph.fileAccess::requestAccess) {
                 Text(if (access.granted) stringResource(R.string.management_manage_access) else stringResource(R.string.management_allow_access))
@@ -176,13 +311,13 @@ private fun FileAccessSetting(graph: AppGraph) {
         }
         if (access.granted) {
             Spacer(Modifier.height(8.dp))
-            Text(stringResource(R.string.management_file_locations), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text(stringResource(R.string.management_file_paths_help), fontSize = 15.sp, color = StoreCaption)
-            Text(stringResource(R.string.management_shared_path, AndroidFilesystem.SHARED), fontSize = 15.sp)
-            Text(stringResource(R.string.management_root_path, AndroidFilesystem.ROOT), fontSize = 15.sp)
-            Text(stringResource(R.string.management_external_path, AndroidFilesystem.ROOT), fontSize = 15.sp)
+            ManagementSubheading(stringResource(R.string.management_file_locations))
+            ManagementBody(stringResource(R.string.management_file_paths_help))
+            ManagementBody(stringResource(R.string.management_shared_path, AndroidFilesystem.SHARED))
+            ManagementBody(stringResource(R.string.management_root_path, AndroidFilesystem.ROOT))
+            ManagementBody(stringResource(R.string.management_external_path, AndroidFilesystem.ROOT))
         }
-        access.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
+        access.message?.let { ManagementBody(statusText(it)) }
     }
 }
 
@@ -190,11 +325,11 @@ private fun FileAccessSetting(graph: AppGraph) {
 private fun VersionSetting(graph: AppGraph) {
     val store by graph.catalog.store.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.management_version_title), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.management_version_help), fontSize = 16.sp, color = StoreCaption)
+        ManagementSectionHeading(stringResource(R.string.management_version_title))
+        ManagementBody(stringResource(R.string.management_version_help))
         Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME), fontSize = 16.sp)
-        Text(stringResource(R.string.management_center_version, store.clientVersion.ifBlank { "—" }), fontSize = 16.sp)
+        ManagementBody(stringResource(R.string.management_app_version, BuildConfig.VERSION_NAME))
+        ManagementBody(stringResource(R.string.management_center_version, store.clientVersion.ifBlank { "—" }))
     }
 }
 
@@ -203,8 +338,8 @@ private fun LanguageSetting(graph: AppGraph) {
     val saving by graph.settings.languageSaving.collectAsState()
     val preferences by graph.settings.snapshot.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.management_language), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.management_language_help), fontSize = 16.sp, color = StoreCaption)
+        ManagementSectionHeading(stringResource(R.string.management_language))
+        ManagementBody(stringResource(R.string.management_language_help))
         for (language in listOf(null, com.zkwz.spatialstudio.settings.DisplayLanguage.CHINESE,
             com.zkwz.spatialstudio.settings.DisplayLanguage.ENGLISH)) {
             ManagementButton(enabled = preferences.ready && preferences.writable && !saving,
@@ -217,6 +352,5 @@ private fun LanguageSetting(graph: AppGraph) {
                 })
             }
         }
-        preferences.message?.let { Text(statusText(it), fontSize = 14.sp, color = StoreCaption) }
     }
 }

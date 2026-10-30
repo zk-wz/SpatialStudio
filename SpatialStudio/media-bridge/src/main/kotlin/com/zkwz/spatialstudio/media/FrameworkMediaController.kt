@@ -23,7 +23,6 @@ class FrameworkMediaController(
     private val onSnapshot: (MediaPlaybackSnapshot) -> Unit,
 ) : HostMediaController {
     override val backend = MediaBackend.FRAMEWORK_MEDIAPLAYER
-    private val appFilesRoot = context.filesDir.canonicalFile
     private val ownerLooper = Looper.myLooper()
         ?: error("FrameworkMediaController requires a Looper thread")
     private val audioManager = context.getSystemService(AudioManager::class.java)
@@ -51,9 +50,7 @@ class FrameworkMediaController(
 
     init {
         require(source.isFile) { "media source missing" }
-        require(source.canonicalFile.toPath().startsWith(File(appFilesRoot, "linux/home").canonicalFile.toPath())) {
-            "media source outside Linux home"
-        }
+        androidMediaSources(context).validate(source)
         val mediaPlayer = MediaPlayer()
         player = mediaPlayer
         try {

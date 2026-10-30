@@ -47,6 +47,32 @@ class GuestAppLauncher(
 
     private val packageServiceMutex = Mutex()
     private val audioSidecarMutex = Mutex()
+    private val sessionBus = GuestSessionBus(
+        sessionIdentity = supervisor::runningSessionIdentity,
+        registeredDaemon = {
+            supervisor.guests.value.singleOrNull { it.argv == sessionBusCommand() }
+        },
+        start = {
+            launchArgvResult(
+                sessionBusCommand(), mapOf("XDG_RUNTIME_DIR" to "/run/spatialdesktop"),
+                GuestIdentity.USER_UID, GuestIdentity.USER_GID,
+            )
+        },
+        ping = {
+            val outcome = supervisor.launchCommand(
+                argv = listOf(
+                    "/usr/bin/timeout", "--kill-after=1s", "2s",
+                    "/usr/bin/dbus-send", "--session", "--type=method_call", "--print-reply",
+                    "--reply-timeout=1000", "--dest=org.freedesktop.DBus", "/",
+                    "org.freedesktop.DBus.Peer.Ping",
+                ),
+                env = mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
+                uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = 5_000,
+            )
+            if (outcome is LaunchOutcome.TimedOut) supervisor.stopLaunch(outcome.launchId)
+            outcome is LaunchOutcome.Completed && outcome.exit.exitCode == 0 && outcome.exit.signal == null
+        },
+    )
     private val names = MutableStateFlow<Map<LaunchId, GuestApplicationName>>(emptyMap())
     val applicationNames: StateFlow<Map<LaunchId, GuestApplicationName>> = names.asStateFlow()
 
@@ -61,6 +87,8 @@ class GuestAppLauncher(
         "WAYLAND_DISPLAY" to "wayland-0",
         "XDG_RUNTIME_DIR" to "/run/spatialdesktop",
         "XDG_SESSION_TYPE" to "wayland",
+        "DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS,
+        "XDG_DATA_DIRS" to "${com.zkwz.spatialstudio.rootfs.HostApplications.DATA_DIRECTORY}:/usr/local/share:/usr/share",
         "PULSE_SERVER" to "unix:/run/spatialdesktop/pulse.sock",
         "GDK_BACKEND" to "wayland",
         "QT_QPA_PLATFORM" to "wayland",
@@ -160,6 +188,12 @@ class GuestAppLauncher(
                 )
             },
             launch = userLaunch@ {
+                if (!sessionBus.ensureReady()) {
+                    StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.GUEST_CMD_LAUNCH,
+                        result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
+                        fields = mapOf("reason" to "session_bus_unavailable"))
+                    return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "session_bus_unavailable")
+                }
                 val fonts = try { fontEnvironment() + languageEnvironment() + codecEnvironment() }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
@@ -170,7 +204,7 @@ class GuestAppLauncher(
                 }
                 launchArgvResult(
                     argv = argv,
-                    env = waylandEnv + fonts + extraEnv,
+                    env = waylandEnv + fonts + extraEnv + mapOf("DBUS_SESSION_BUS_ADDRESS" to SESSION_BUS_ADDRESS),
                     uid = GuestIdentity.USER_UID,
                     gid = GuestIdentity.USER_GID,
                 )

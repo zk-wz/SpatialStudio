@@ -65,3 +65,5 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 - beginSessionStop的discardWindows默认false，普通停止继续要求无原生角色；只有ApplicationRestartWorkflow的一次性“已全部保存”确认可传true。在相同停止令牌下暂停派发/禁止启动，失败恢复原display source，真实会话退出后join并清理。不得把此授权传播给正常close、Back或休眠恢复。
 
 - onWindowPresentationChanged 只在 native 目标帧成功后到达；主线程按 revision 退役旧端点，释放其输入租约、Surface 与 IME，再调用 window-host 的显示退役接口。onWindowRequest 和 nativeSurfaceReady 透传 presentationRevision；旧端点退出不等于 nativeCloseWindow。
+
+- 宿主截图经clipboardSetImage/nativeClipboardSetImage传递至单一合成器，PNG上限16MiB；不转为文字或按应用名称路由。实际图片消费与Android URI授权各自验证，不把剪贴板入队当作应用粘贴成功。

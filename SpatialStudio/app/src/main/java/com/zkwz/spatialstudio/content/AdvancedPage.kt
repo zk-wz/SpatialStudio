@@ -31,8 +31,7 @@ fun AdvancedPage() {
         verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            ManagementSectionHeading(stringResource(R.string.management_advanced))
-            Text(stringResource(R.string.management_advanced_intro), fontSize = 18.sp, color = ManagementCaption)
+            ManagementBody(stringResource(R.string.management_advanced_intro))
         }
         AdvancedSection(R.string.management_advanced_architecture) {
             AdvancedParagraph(R.string.management_advanced_architecture_body)
@@ -51,7 +50,7 @@ fun AdvancedPage() {
         AdvancedSection(R.string.management_advanced_root) {
             AdvancedParagraph(R.string.management_advanced_root_intro)
             Box(Modifier.fillMaxWidth().background(ManagementSurface, RoundedCornerShape(8.dp)).padding(16.dp)) {
-                Text("su -", fontFamily = FontFamily.Monospace, fontSize = 18.sp, color = ManagementInk)
+                ManagementBody("su -", fontFamily = FontFamily.Monospace)
             }
             AdvancedParagraph(R.string.management_advanced_root_password)
             AdvancedParagraph(R.string.management_advanced_root_commands)
@@ -76,13 +75,13 @@ private fun AdvancedSection(@StringRes title: Int, content: @Composable () -> Un
 
 @Composable
 private fun AdvancedParagraph(@StringRes text: Int) {
-    Text(stringResource(text), fontSize = 17.sp, color = ManagementInk)
+    ManagementBody(stringResource(text))
 }
 
 @Composable
 private fun AdvancedNumberedItem(number: Int, @StringRes text: Int) {
     Row(Modifier.fillMaxWidth()) {
-        Text("$number.", modifier = Modifier.width(28.dp), fontSize = 17.sp, color = ManagementInk)
-        Text(stringResource(text), modifier = Modifier.weight(1f), fontSize = 17.sp, color = ManagementInk)
+        ManagementBody("$number.", modifier = Modifier.width(28.dp))
+        ManagementBody(stringResource(text), modifier = Modifier.weight(1f))
     }
 }

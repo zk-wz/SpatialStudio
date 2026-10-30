@@ -1,0 +1,8 @@
+<resources>
+    <item name="window_side_panel" type="id" />
+    <string name="side_controls_title">Window tools</string>
+    <string name="side_control_lock_hint">Accidental touch protection</string>
+    <string name="side_control_scroll_hint">Enable drag to scroll</string>
+    <string name="side_control_keyboard_hint">Open full keyboard</string>
+    <string name="side_control_keyboard_close_hint">Close full keyboard</string>
+</resources>

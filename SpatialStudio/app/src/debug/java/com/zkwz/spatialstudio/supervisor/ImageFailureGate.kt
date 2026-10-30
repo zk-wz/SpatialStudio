@@ -68,9 +68,9 @@ object ImageFailureGate {
             report = { event, fields -> if (event == "image_worker_released") released.add(fields) }) { endpoint ->
             val request = Parcel.obtain(); val reply = Parcel.obtain()
             try {
-                request.writeInterfaceToken(ImageProtocol.DESCRIPTOR); request.writeInt(ImageProtocol.VERSION)
+                request.writeInterfaceToken(ImageProtocol.DESCRIPTOR); request.writeInt(ImageProtocol.BINDER_VERSION)
                 check(endpoint.transact(ImageProtocol.USAGE, request, reply, 0)); reply.readException()
-                check(reply.readInt() == ImageProtocol.VERSION)
+                check(reply.readInt() == ImageProtocol.BINDER_VERSION)
                 pids.add(reply.readInt()); reply.readLong(); check(reply.dataAvail() == 0)
             } finally { request.recycle(); reply.recycle() }
         }
@@ -95,9 +95,9 @@ object ImageFailureGate {
             val idleDecoder = HostImageDecoder(app, DebugImageDecodeService::class.java, NativeBridge::nativeImageValidate) { endpoint ->
                 val request = Parcel.obtain(); val reply = Parcel.obtain()
                 try {
-                    request.writeInterfaceToken(ImageProtocol.DESCRIPTOR); request.writeInt(ImageProtocol.VERSION)
+                    request.writeInterfaceToken(ImageProtocol.DESCRIPTOR); request.writeInt(ImageProtocol.BINDER_VERSION)
                     check(endpoint.transact(ImageProtocol.USAGE, request, reply, 0)); reply.readException()
-                    check(reply.readInt() == ImageProtocol.VERSION); idlePid = reply.readInt()
+                    check(reply.readInt() == ImageProtocol.BINDER_VERSION); idlePid = reply.readInt()
                 } finally { request.recycle(); reply.recycle() }
             }
             idleDecoder.use { instance ->

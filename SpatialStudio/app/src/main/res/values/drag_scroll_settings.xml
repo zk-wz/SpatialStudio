@@ -1,0 +1,7 @@
+<resources>
+    <string name="drag_scroll_settings_title">Drag to scroll</string>
+    <string name="drag_scroll_settings_enabled">Provide drag to scroll</string>
+    <string name="drag_scroll_settings_default">Start applications in scroll mode</string>
+    <string name="drag_scroll_settings_remember">Remember scroll mode per application</string>
+    <string name="drag_scroll_settings_description">Scroll by dragging with hands, controllers or a mouse. Remembered application choices take priority.</string>
+</resources>

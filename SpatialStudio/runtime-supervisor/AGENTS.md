@@ -1,6 +1,7 @@
 # :runtime-supervisor 模块约定
 
 - 普通GUI与终端在每次启动时读取Android系统Locale，与管理页app.language隔离；glibc localedef在受保护供给命令中按需生成UTF-8目录，成功后原子发布并复用，运行中进程保留启动快照。诊断/包服务保持C.UTF-8。无法生成时记录guest_locale_unavailable并使用UTF-8与LANGUAGE回退，不宣称应用缺失的翻译已补齐。
+- 会话启动在已有rootfs使用权内调用`rootfs.ensureFontEnvironment`，离线补齐共享字体及旧底座遗漏的Fontconfig默认规则；共享字体及Host入口供给失败返回`guest_environment_provision_failed`，不得启动PRoot后再冒称环境完整。规则与一次性升级策略归rootfs-manager，启动器不按应用设置字体或字距。
 ## 责任
 单一 PRoot 会话：状态机、spawn（argv 数组，绝不 sh -c）、控制 socket 客户端连接、guest 注册表、
 命令启停（LaunchOutcome，`launchCommand(argv, env, timeoutMs=60_000)`，**超时不杀进程
@@ -29,6 +30,8 @@ LD_LIBRARY_PATH）。
 Pulse 运行态属于单次 PRoot session：新 session 必须删除 `runtime/pulse.sock` 与
 `runtime/pulse/pid`，daemon 使用 `--use-pid-file=no`，禁止让旧 PID/socket 使 Chromium
 静默回退到不可用的 ALSA。
+
+普通GUI与终端共用受监管的UID1000会话D-Bus，地址固定于本次runtime；独立应用启动及其子进程继承同一地址，GTK wrapper不另建私有总线。启动准入同时核对真实Started登记和有界认证Ping，未知或取消的创建不重发第二个daemon；失败明确返回session_bus_unavailable，不靠删用户profile锁、另建profile或关闭保护恢复单实例调用。只有确认旧PRoot退出后才清理平台自己的session-bus.sock；非预期目录拒绝删除，进程退出后的恢复由新会话承担。daemon激活日志可能包含登录argv，不能写入Guest输出，状态和失败通过监督结果与Ping记录。
 ## 并发模型（不可回退）
 单 actor 线程（`IO.limitedParallelism(1)`）+ `Mutex` 门；socket 阻塞读在独立 IO 协程，消息经
 Channel 交 actor。严格握手：连接后 5s 内 hello 且 **v==7** 才 ack/RUNNING；v 不匹配 → err 4011 +
@@ -156,7 +159,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 
 - 公共界面倍率档位为100/125/150%；SettingsRepository负责旧档位迁移。确认保存后的整应用重启仍通过stopSession维护准入与真实PRoot退出观察，不给保护中的供给/包事务添加强杀旁路。
 
-- GuestProvisioner不再替换bubblewrap；精确识别遗留shim，只恢复当前pacman mtree摘要匹配的ELF备份，缺少/旧版备份明确需要修复包。GTK wrapper只准备Wayland/D-Bus；LibreOffice交由原始启动器初始化，不直启soffice.bin掩盖/proc权限错误。
+- GuestProvisioner不再替换bubblewrap；精确识别遗留shim，只恢复当前pacman mtree摘要匹配的ELF备份，缺少/旧版备份明确需要修复包。GTK wrapper保留Wayland并继承公共会话D-Bus；LibreOffice交由原始启动器初始化，不直启soffice.bin掩盖/proc权限错误。
 
 GPU rev-9 包含 Mesa surfaceless 的显式 Zink 无 fd Kopper 修复；原始 namespace、seccomp、共享内存及浏览器保护检查保持真实语义。真机范围见 [Chromium 根因验证](../../docs/research/device-validation-phase6.md#chromium-原始沙箱与-gpu-根因处理)。
 
@@ -167,3 +170,13 @@ GPU rev-9 包含 Mesa surfaceless 的显式 Zink 无 fd Kopper 修复；原始 n
 - 单一Linux会话在spawn前申请specialUse前台服务，通知展示运行状态；仅真实进程确认不存在或退出后释放，FAILED和未知退出不提前释放。启动被Android拒绝则返回启动失败，不修改系统CPU策略、不自动重建PRoot；长期后台存活仍需真机验证。
 
 - PRoot退出观察独立于控制socket及输出EOF；只确认退出才将活跃会话标FAILED并结算待处理启动，未知观察不释放使用权，旧进程观察不影响替换会话。Android phantom-process数量限制不能由前台服务或启动串行化豁免，设备级资源上限不由产品自动更改。
+
+HostOpenBroker拥有独立v1应用启动套接字，验证真实Android UID、8KiB帧、读取总预算及无FD，向组合层交付类型化请求；不自行解释文件绑定或操作PICO窗口。统一Guest环境将客户端Host应用数据目录加入XDG_DATA_DIRS，保留系统目录及用户覆盖；协议见[Host启动v1](../../protocol/host-open/v1.md)，不得将accepted当作实际播放成功。
+
+初始应用准备由GuestProvisioner持包写入租约复用固定file仓库、keyring及完整签名Syu；先用pacman -T核对最低版本，仅显式安装缺失目标以保留较新版本，GPU离线供给成功后才完成。活跃PackageService拒绝初始数据库写入；超时命令沿用现有维护准入，不抢删锁、不回退公网源。
+
+初始应用事务及GPU供给之后，必须完成ensureProvisioned公共启动准备再写初始完成标记；真实desktop和已安装记录不能替代受控启动器。已完成的环境再次准备也执行该幂等公共步骤，以补齐旧版遗漏，同时保持用户主动卸载选择。
+
+启动恢复在actor内于首次启动前执行且每进程只处理一次；已有当前进程持有的PRoot句柄时不清理会话或控制socket，迟到回调不得将新RUNNING/STARTING状态当成旧持久化残留。
+
+GuestImeSession持有单个同UID有界v1输入连接，在现有PRoot以普通Guest UID启动固定Fcitx侧车。APK固定组件只放独立runtime前缀并按清单逐文件验hash，不覆盖系统lib/配置或伪造ALPM安装；插件、词库及局部LD环境只作用于该输入引擎。候选、按键和提交只通过长度受限IPC传输，不使用stdout或日志作为协议。

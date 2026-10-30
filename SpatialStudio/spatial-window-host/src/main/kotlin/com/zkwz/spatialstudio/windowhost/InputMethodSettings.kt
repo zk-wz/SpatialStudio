@@ -1,0 +1,19 @@
+package com.zkwz.spatialstudio.windowhost
+
+enum class LinuxInputMethod(val wireValue: String) { SYSTEM("system"), BUILTIN("builtin"), ENGLISH("english") }
+
+data class BuiltinInputMethod(val id: String, val name: String, val engine: String)
+
+object InputMethodSettings {
+    const val DEFAULT_BUILTIN = "fcitx5:pinyin"
+    const val DEFAULT_SCALE = 100
+    val pinyin = BuiltinInputMethod(DEFAULT_BUILTIN, "Fcitx5 拼音", "pinyin")
+    fun effectiveMethod(keyboard: LinuxKeyboardMode, requested: LinuxInputMethod): LinuxInputMethod = when {
+        keyboard == LinuxKeyboardMode.STANDARD -> LinuxInputMethod.SYSTEM
+        keyboard == LinuxKeyboardMode.FULL && requested == LinuxInputMethod.SYSTEM -> LinuxInputMethod.BUILTIN
+        else -> requested
+    }
+    fun isAllowed(keyboard: LinuxKeyboardMode, method: LinuxInputMethod) = effectiveMethod(keyboard, method) == method
+    fun validId(id: String) = id.matches(Regex("fcitx5:[A-Za-z0-9_-]{1,80}"))
+    fun validScale(value: Int) = value in 50..200 && value % 10 == 0
+}

@@ -42,7 +42,7 @@ interface LinuxSurfaceSink {
     /** Linux evdev BTN_* code, including side/extra navigation buttons. */
     fun onPointerButton(windowId: WindowId, button: Int, pressed: Boolean, timeMs: Long)
 
-    /** Wayland scroll deltas in surface pixels, preserving wheel/finger source. */
+    /** Wayland scroll deltas in surface pixels; FINGER with both deltas zero ends the gesture. */
     fun onPointerAxis(
         windowId: WindowId,
         vertical: Float,
@@ -75,8 +75,13 @@ interface LinuxSurfaceSink {
     fun detachIme(windowId: WindowId, target: LinuxImeTarget)
     fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int)
     fun imeCommit(text: String)
+    fun imeCommitDirect(text: String) = imeCommit(text)
     fun imeDelete(before: Int, after: Int)
     fun clipboardSet(text: String)
+    /** Explicit PRIMARY read for this window, without replacing the user's clipboard. */
+    suspend fun selectedText(windowId: WindowId): String? = null
+    /** Bounded PNG from the host's explicit window screenshot action. */
+    fun clipboardSetImage(png: ByteArray) {}
 }
 
 /** Wayland text-input enable/disable, without surrounding text. */

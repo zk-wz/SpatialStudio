@@ -19,6 +19,17 @@ data class WindowContainerSpec(
 )
 
 object WindowContainerSpecs {
+    // Management grid: 48dp outer padding + 12dp scrollbar + n*360dp + (n-1)*16dp.
+    // The exact upper widths for two/five columns are 796/1924dp; round inward.
+    const val LAUNCHER_MIN_WIDTH_DP = 780
+    const val LAUNCHER_MAX_WIDTH_DP = 1920
+    const val LAUNCHER_MIN_HEIGHT_DP = 480
+    const val LAUNCHER_MAX_HEIGHT_DP = 1080
+    val SCREENSHOT_PIN = WindowContainerSpec(
+        containerName = "screenshot-pin", widthDp = 640, heightDp = 400,
+        materialBackground = false, captionBarAutoHide = true,
+        resizeType = ContainerResizeType.ContentMinSize,
+    )
     /** Default container: declared in AndroidManifest.xml meta-data (id `launcher`). */
     val LAUNCHER = WindowContainerSpec(
         containerName = "launcher",
@@ -26,7 +37,7 @@ object WindowContainerSpecs {
         heightDp = 600,
         materialBackground = true,
         captionBarAutoHide = false,
-        resizeType = ContainerResizeType.ContentMinSize,
+        resizeType = ContainerResizeType.ContentSize,
     )
 
     /** Placeholder Linux content window: no guest process in Phase 1. */
@@ -36,6 +47,12 @@ object WindowContainerSpecs {
         heightDp = 540,
         materialBackground = false,
         captionBarAutoHide = false,
+        resizeType = ContainerResizeType.ContentMinSize,
+    )
+
+    val FILE_MANAGER = WindowContainerSpec(
+        containerName = "file-manager", widthDp = 600, heightDp = 560,
+        materialBackground = false, captionBarAutoHide = false,
         resizeType = ContainerResizeType.ContentMinSize,
     )
 
@@ -273,3 +290,5 @@ const val PARENT_ID_MAIN = "main"
 
 /** Container tag format: `wl-<sessionId>-<windowId>` (protocol/control-schema/v1.md). */
 fun containerTag(sessionIdRaw: String, windowIdRaw: String): String = "wl-$sessionIdRaw-$windowIdRaw"
+
+const val BUNDLE_KEY_FILE_DIRECTORY = "file_directory"

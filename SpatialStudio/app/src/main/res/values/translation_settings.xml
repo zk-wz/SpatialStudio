@@ -1,0 +1,13 @@
+<resources>
+    <string name="translation_settings_title">Translation</string>
+    <string name="translation_settings_enabled">Enable translation</string>
+    <string name="translation_settings_selection">Selection translation</string>
+    <string name="translation_settings_input">Input translation</string>
+    <string name="translation_settings_ocr">Recognize text</string>
+    <string name="translation_settings_screenshot">Screenshot translation</string>
+    <string name="translation_settings_key">DeepSeek API key</string>
+    <string name="translation_settings_key_verify">Verify</string>
+    <string name="translation_settings_key_checking">Verifying…</string>
+    <string name="translation_settings_key_error">Verification failed. Check your key or connection.</string>
+    <string name="translation_settings_services">Translation services</string>
+</resources>

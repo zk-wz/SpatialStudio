@@ -1,0 +1,4 @@
+<resources>
+    <string name="enable_drag_scroll">开启滑动滚动</string>
+    <string name="disable_drag_scroll">关闭滑动滚动</string>
+</resources>

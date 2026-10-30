@@ -9,7 +9,11 @@ WSL/Linux Bash 管线构建；Android Studio 2025.1.x 仅作可选 IDE/PICO 插�
 
 ```
 :app → :spatial-window-host, :diagnostics, :runtime-supervisor-api, :rootfs-manager, :runtime-supervisor, :compositor-host, :app-catalog, :package-manager
-:spatial-window-host → :diagnostics, :runtime-supervisor-api, PICO core/platform/ui.foundation
+:spatial-window-host → :file-manager, :media-bridge, :diagnostics, :runtime-supervisor-api, PICO core/platform/ui.foundation
+:media-bridge → :file-manager
+:file-manager → （无项目依赖，共用文件逻辑）
+:spatial-window-host → :translation
+:translation → （无项目依赖，翻译服务、本地OCR和加密凭据）
 :compositor-host → :spatial-window-host, :diagnostics, :runtime-supervisor-api
 :app-catalog → :runtime-supervisor-api
 :package-manager → :runtime-supervisor-api, :diagnostics

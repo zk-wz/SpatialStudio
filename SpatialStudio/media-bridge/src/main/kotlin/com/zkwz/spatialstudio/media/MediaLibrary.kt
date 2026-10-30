@@ -49,7 +49,7 @@ class MediaLibrary(
     }
 
     companion object {
-        private val EXTENSIONS = setOf("mp4", "m4v", "mkv", "webm", "mov")
+        val EXTENSIONS = setOf("mp4", "m4v", "mkv", "webm", "mov")
 
         fun isSupportedFile(file: File): Boolean =
             file.isFile && file.extension.lowercase() in EXTENSIONS

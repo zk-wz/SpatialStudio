@@ -2,6 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <activity android:name="com.zkwz.spatialstudio.windowhost.FileManagerActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+        <activity android:name="com.zkwz.spatialstudio.windowhost.ScreenshotPinActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.screenshots"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/screenshot_paths" />
+        </provider>
         <activity
             android:name="com.zkwz.spatialstudio.windowhost.LinuxContainerActivity"
             android:exported="false"

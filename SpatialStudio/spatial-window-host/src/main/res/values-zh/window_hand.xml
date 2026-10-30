@@ -1,0 +1,4 @@
+<resources>
+    <string name="lock_window_hand">开启防误触</string>
+    <string name="unlock_window_hand">关闭防误触</string>
+</resources>

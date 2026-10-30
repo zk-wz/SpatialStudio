@@ -1,10 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="status_saved_restart">Saved. Restart the app to apply.</string>
     <string name="status_unsupported_schema">Unsupported settings format</string>
     <string name="status_font_fallback">Using the default interface size</string>
     <string name="status_read_failed">Could not read settings. Try again.</string>
-    <string name="status_saved">Saved</string>
     <string name="status_save_failed">Could not save. Preferences are unchanged. Try again.</string>
     <string name="status_access_unknown">Could not check file access. Try again.</string>
     <string name="status_access_page_failed">Could not open file access settings. Check this app’s all-files access in system settings.</string>
@@ -77,4 +75,5 @@
     <string name="status_terminal">Terminal</string>
     <string name="status_downloading_package">Downloading package</string>
     <string name="status_waiting_cancel">Waiting for cancellation</string>
+    <string name="status_screenshot_pin">Screenshot pin</string>
 </resources>

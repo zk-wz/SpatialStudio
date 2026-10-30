@@ -17,7 +17,12 @@ fun WindowRecord.displayLabel(): String {
     val name = cleanWindowLabel(applicationName)
     val detail = cleanWindowLabel(title)
     if (name.isEmpty()) return detail.ifEmpty {
-        if (contentSource == WindowContentSource.HOST_MEDIA) "内置媒体" else "Linux 应用"
+        when (contentSource) {
+            WindowContentSource.HOST_FILES -> "文件管理器"
+            WindowContentSource.HOST_MEDIA -> "内置媒体"
+            WindowContentSource.HOST_IMAGE -> "截图贴图"
+            WindowContentSource.LINUX -> "Linux 应用"
+        }
     }
     return if (detail.isEmpty() || detail.equals(name, ignoreCase = true)) name
     else "${name.take(48)} · $detail".take(120)

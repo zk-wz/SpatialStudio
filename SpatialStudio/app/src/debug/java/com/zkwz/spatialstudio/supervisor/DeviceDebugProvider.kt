@@ -32,13 +32,91 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
-            "media_ui_windows", "media_ui_capture", "media_ui_tap", "media_ui_hover", "media_ui_select", "media_ui_drag" -> {
+            "session_recovery_probe" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    val supervisor = app.graph.supervisor
+                    val before = supervisor.state.value
+                    val guests = supervisor.guests.value.size
+                    supervisor.onAppStartRecovery()
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("beforeState", before.name).put("afterState", supervisor.state.value.name)
+                        .put("guestsBefore", guests).put("guestsAfter", supervisor.guests.value.size))
+                }
+            }
+            "environment_preparation_state", "environment_preparation_retry", "environment_initialization_start" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    if (method == "environment_preparation_retry") graph.tools.rootfsInstall.prepareExisting()
+                    if (method == "environment_initialization_start") {
+                        // A cold-install gate must never authorize replacing an existing environment.
+                        val workflow = graph.tools.rootfsInstall
+                        if (graph.rootfsManager.currentState() != com.zkwz.spatialstudio.rootfs.RootfsState.ABSENT ||
+                            workflow.snapshot.value.phase != com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.IDLE) {
+                            writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                                .put("operation", method).put("requestId", requestId).put("result", "rejected")
+                                .put("reason", "environment_not_empty"))
+                            return@launch
+                        }
+                        workflow.request()
+                        workflow.confirm(workflow.snapshot.value.request)
+                    }
+                    val state = graph.tools.rootfsInstall.snapshot.value
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("phase", state.phase.name).put("running", state.running)
+                        .put("rootfsState", graph.rootfsManager.currentState().name)
+                        .put("sessionState", graph.supervisor.state.value.name))
+                }
+            }
+            "syscall_cost", "syscall_cost_ptrace" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    val body = runCatching {
+                        val executable = File(app.applicationInfo.nativeLibraryDir, "libspatial_syscall_cost.so")
+                        val command = if (method == "syscall_cost_ptrace") listOf(executable.absolutePath, "--ptrace") else listOf(executable.absolutePath)
+                        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+                        try {
+                            check(process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) { "benchmark timeout" }
+                            val output = process.inputStream.bufferedReader().readText()
+                            check(process.exitValue() == 0 && output.length < 16384) { "benchmark failed" }
+                            JSONObject(output).put("result", "ok")
+                        } finally { if (process.isAlive) process.destroyForcibly() }
+                    }.getOrElse { JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName) }
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId))
+                }
+            }
+            "image_decoder_rejections" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                app.graph.appScope.launch(Dispatchers.IO) {
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("rejections", JSONArray(app.imageDecoder.rejectionSnapshot().map { JSONObject(it) })))
+                }
+            }
+            "file_browser_quick_access" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                val path = requireNotNull(extras?.getString("path"))
+                val add = requireNotNull(extras.getString("add")).also { require(it in setOf("true", "false")) } == "true"
+                app.editFileQuickAccess(path, add) { saved ->
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method)
+                        .put("requestId", requestId).put("result", if (saved) "ok" else "failed"))
+                }
+            }
+            "files_ui_windows", "files_ui_state", "files_ui_capture", "files_ui_tap", "files_ui_input", "files_ui_key" -> {
+                FileManagerWindowDebug.run(method, extras, result) { body ->
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId))
+                }
+            }
+            "media_ui_windows", "media_ui_capture", "media_ui_tap", "media_ui_hover", "media_ui_select", "media_ui_drag", "media_ui_path_input" -> {
                 PlayerWindowDebug.run(method, extras, result) { body ->
                     writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION)
                         .put("operation", method).put("requestId", requestId))
                 }
             }
-            "management_capture", "management_tap", "management_swipe" -> {
+            "management_windows", "management_capture", "management_tap", "management_swipe", "management_key", "management_settings", "management_home", "management_resize" -> {
                 val app = requireContext().applicationContext as SpatialApplication
                 ManagementWindowDebug.run(app, method, extras, result) { body ->
                     writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION)
@@ -146,13 +224,219 @@ class DeviceDebugProvider : ContentProvider() {
                     .put("restartResult", state.result?.name ?: "")
                     .put("percent", graph.settings.snapshot.value.values.linuxFontSize.percent))
             }
+            "touchpad_settings" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    val preferences = graph.settings.preferences()
+                    val windows = kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                        DebugLinuxWindowCapture.touchpadState(graph.windowHost)
+                    }
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("percent", preferences.linuxTouchpadScrollPercent).put("windows", windows))
+                }
+            }
+            "touchpad-scroll" -> {
+                val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                val x = extras?.getFloat(EXTRA_X, 0f) ?: 0f
+                val y = extras?.getFloat(EXTRA_Y, 0f) ?: 0f
+                val distance = extras?.getFloat("distance", 0f) ?: 0f
+                require(distance.isFinite() && kotlin.math.abs(distance) <= 1000f)
+                Handler(Looper.getMainLooper()).post {
+                    val graph = (requireContext().applicationContext as SpatialApplication).graph
+                    val accepted = DebugLinuxWindowCapture.touchpadScroll(graph.windowHost, id, x, y, distance)
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId)
+                        .put("result", if (accepted) "ok" else "target_unavailable"))
+                }
+            }
+            "input_method_settings" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                val selectedMethod = extras?.getString("mode")?.let { value ->
+                    com.zkwz.spatialstudio.windowhost.LinuxInputMethod.entries.first { it.wireValue == value }
+                }
+                val builtin = extras?.getString("builtin") ?: com.zkwz.spatialstudio.windowhost.InputMethodSettings.DEFAULT_BUILTIN
+                val scale = if (extras?.containsKey("scale_percent") == true) extras.getInt("scale_percent") else null
+                graph.appScope.launch(Dispatchers.IO) {
+                    var saved = true
+                    if (selectedMethod != null) saved = graph.settings.saveLinuxInputMethod(selectedMethod, builtin).await()
+                    if (scale != null) saved = graph.settings.saveLinuxInputMethodScalePercent(scale).await() && saved
+                    val preferences = graph.settings.preferences()
+                    val output = JSONObject().put("schemaVersion", SCHEMA_VERSION).put("requestId",requestId).put("operation",method)
+                        .put("result",if(saved) "ok" else "rejected")
+                        .put("mode",preferences.linuxInputMethod.wireValue).put("builtin",preferences.linuxBuiltinInputMethod)
+                        .put("scalePercent",preferences.linuxInputMethodScalePercent)
+                        .put("systemSelectable",com.zkwz.spatialstudio.windowhost.InputMethodSettings.isAllowed(preferences.linuxKeyboardMode,com.zkwz.spatialstudio.windowhost.LinuxInputMethod.SYSTEM))
+                        .put("builtinSelectable",com.zkwz.spatialstudio.windowhost.InputMethodSettings.isAllowed(preferences.linuxKeyboardMode,com.zkwz.spatialstudio.windowhost.LinuxInputMethod.BUILTIN))
+                        .put("englishSelectable",com.zkwz.spatialstudio.windowhost.InputMethodSettings.isAllowed(preferences.linuxKeyboardMode,com.zkwz.spatialstudio.windowhost.LinuxInputMethod.ENGLISH))
+                    writeResultAsync(result,output)
+                }
+            }
+            "chinese_ime_type_test", "chinese_ime_commit_test", "chinese_ime_state", "chinese_ime_choose_first", "chinese_ime_toggle", "capture-chinese-ime" -> {
+                val id = WindowId(requireWindowId(extras?.getString("window_id")))
+                Handler(Looper.getMainLooper()).post {
+                    val host = (requireContext().applicationContext as SpatialApplication).graph.windowHost
+                    val output = when (method) {
+                        "chinese_ime_state" -> DebugLinuxWindowCapture.chineseState(host, id).put("result", "ok")
+                        "capture-chinese-ime" -> DebugLinuxWindowCapture.captureChineseCandidate(requireContext(), host, id, requestId)
+                        else -> {
+                            val accepted = when(method) {
+                                "chinese_ime_type_test" -> DebugLinuxWindowCapture.typeChineseFixture(host,id)
+                                "chinese_ime_commit_test" -> DebugLinuxWindowCapture.commitChineseFixture(host,id)
+                                "chinese_ime_toggle" -> DebugLinuxWindowCapture.toggleChineseLanguage(host,id)
+                                else -> DebugLinuxWindowCapture.selectFirstChineseCandidate(host,id)
+                            }
+                            JSONObject().put("result", if (accepted) "ok" else "target_unavailable")
+                        }
+                    }
+                    writeResultAsync(result, output.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId))
+                }
+            }
+            "keyboard_control_test", "keyboard_shortcut_click", "keyboard_shortcut_close" -> {
+                val id = WindowId(requireNotNull(extras?.getString("window_id")))
+                Handler(Looper.getMainLooper()).post {
+                    val graph = (requireContext().applicationContext as SpatialApplication).graph
+                    val accepted = when (method) {
+                        "keyboard_shortcut_click" -> DebugLinuxWindowCapture.openPcKeyboard(graph.windowHost, id)
+                        "keyboard_shortcut_close" -> DebugLinuxWindowCapture.hidePcKeyboard(graph.windowHost, id)
+                        else -> DebugLinuxWindowCapture.pcKeyboardControls(graph.windowHost, id)
+                    }
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId)
+                        .put("result", if (accepted) "ok" else "target_unavailable"))
+                }
+            }
+            "host_pc_editor_test" -> {
+                Handler(Looper.getMainLooper()).post {
+                    com.zkwz.spatialstudio.windowhost.DebugHandProtection.testHostEditor(requireNotNull(extras).getInt("root_id")) { body ->
+                        writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId))
+                    }
+                }
+            }
+            "drag_scroll_settings" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    fun boolean(key: String): Boolean? = extras?.getString(key)?.let { require(it == "true" || it == "false"); it == "true" }
+                    boolean("provided")?.let { check(graph.settings.saveWindowDragScroll(it).await()) }
+                    boolean("default_enabled")?.let { check(graph.settings.saveWindowDragScrollDefaultEnabled(it).await()) }
+                    boolean("remember")?.let { check(graph.settings.saveWindowDragScrollRememberApplications(it).await()) }
+                    extras?.getString("forget_app")?.let { check(graph.settings.forgetApplicationDragScrollMode(it).await()) }
+                    if (extras?.getString("reload") == "true") graph.settings.reload()
+                    val values = graph.settings.preferences()
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method)
+                        .put("requestId", requestId).put("result", "ok").put("enabled", values.windowDragScroll)
+                        .put("defaultEnabled", values.windowDragScrollDefaultEnabled)
+                        .put("rememberApplications", values.windowDragScrollRememberApplications)
+                        .put("applicationModes", JSONObject(values.windowDragScrollApplicationModes)))
+                }
+            }
+            "side_panel_capture" -> {
+                Handler(Looper.getMainLooper()).post {
+                    val body = com.zkwz.spatialstudio.windowhost.DebugHandProtection.capturePanel(requireContext(),
+                        requireNotNull(extras).getInt("root_id"), requestId)
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId))
+                }
+            }
+            "drag_scroll_gesture" -> {
+                val data = requireNotNull(extras)
+                val x = requireNotNull(data.getString("x")).toFloat()
+                val y = requireNotNull(data.getString("y")).toFloat()
+                val dx = (data.getString("dx") ?: "0").toFloat()
+                val dy = (data.getString("dy") ?: "0").toFloat()
+                require(listOf(x, y, dx, dy).all { it.isFinite() && kotlin.math.abs(it) <= 8192f })
+                Handler(Looper.getMainLooper()).post {
+                    val accepted = com.zkwz.spatialstudio.windowhost.DebugDragScroll.gesture(data.getString("window_id") ?: "",
+                        data.getString("source") ?: "", x, y, dx, dy, data.getString("cancel") == "true")
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method)
+                        .put("requestId", requestId).put("result", if (accepted) "ok" else "target_unavailable"))
+                }
+            }
+            "side_panel_transition" -> {
+                Handler(Looper.getMainLooper()).post {
+                    com.zkwz.spatialstudio.windowhost.DebugHandProtection.tracePanel(requireNotNull(extras).getInt("root_id")) { body ->
+                        writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId))
+                    }
+                }
+            }
+            "hand_protection_test", "hand_protection_state", "hand_protection_click", "hand_protection_pointer", "side_panel_hover", "host_pc_key", "host_pc_focus_path", "host_pc_close" -> {
+                Handler(Looper.getMainLooper()).post {
+                    val body = when (method) {
+                        "side_panel_hover" -> JSONObject().put("result", if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.hoverPanel(
+                            requireNotNull(extras).getInt("root_id"), extras.getString("action") ?: "move",
+                            extras.getString("x")?.toFloatOrNull() ?: 0f, extras.getString("y")?.toFloatOrNull() ?: 0f)) "ok" else "unavailable")
+                        "hand_protection_test" -> com.zkwz.spatialstudio.windowhost.DebugHandProtection.test()
+                        "host_pc_focus_path" -> JSONObject().put("result",
+                            if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.focusHostPath(requireNotNull(extras).getString("window_id") ?: "")) "ok" else "unavailable")
+                        "host_pc_close" -> JSONObject().put("result",
+                            if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.closeHostKeyboard(requireNotNull(extras).getInt("root_id"))) "ok" else "unavailable")
+                        "host_pc_key" -> JSONObject().put("result",
+                            if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.hostPcKey(requireNotNull(extras).getInt("root_id"),
+                                extras.getInt("vk"), extras.getInt("kind"))) "ok" else "rejected")
+                        "hand_protection_pointer" -> JSONObject().put("result",
+                            if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.pointer(requireNotNull(extras).getInt("root_id"),
+                                extras.getString("source") ?: "")) "ok" else "target_unavailable")
+                        "hand_protection_click" -> JSONObject().put("result",
+                            if (com.zkwz.spatialstudio.windowhost.DebugHandProtection.click(requireNotNull(extras).getInt("root_id"), extras.getString("button") == "keyboard", extras.getString("button") == "scroll", extras.getString("button") == "handle", extras.getString("direct") == "true", extras.getString("mouse") == "true")) "ok" else "target_unavailable")
+                        else -> JSONObject().put("result", "ok")
+                    }
+                    body.put("windows", com.zkwz.spatialstudio.windowhost.DebugHandProtection.states())
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId))
+                }
+            }
+            "translation_ui" -> {
+                val app = requireContext().applicationContext as SpatialApplication
+                val id = WindowId(checkNotNull(extras?.getString("window_id")))
+                val operation = extras?.getString("action") ?: "state"
+                Handler(Looper.getMainLooper()).post {
+                    val body = runCatching { com.zkwz.spatialstudio.windowhost.DebugTranslation.run(app.graph.windowHost, id, operation, result.parentFile!!, requestId) }
+                        .getOrElse { JSONObject().put("result", "error").put("reason", it.javaClass.simpleName) }
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION).put("operation", method).put("requestId", requestId))
+                }
+            }
+            "screenshot_settings" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                val enabled = extras?.getString("enabled")?.let { require(it in setOf("true", "false")); it == "true" }
+                val reset = extras?.getString("reset") == "true"
+                val action = extras?.getString("action")?.let { com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.valueOf(it) }
+                val binding = extras?.getString("binding")
+                val chord = binding?.takeIf { it.isNotEmpty() }?.let { checkNotNull(com.zkwz.spatialstudio.windowhost.ScreenshotShortcut.parse(it.replace(',', ':'))) }
+                graph.appScope.launch(Dispatchers.IO) {
+                    val saved = (enabled == null || graph.settings.saveScreenshotEnabled(enabled).await()) &&
+                        (!reset || graph.settings.resetScreenshotShortcuts().await()) &&
+                        (action == null || graph.settings.saveScreenshotShortcut(action,chord).await())
+                    val value = graph.settings.preferences().screenshot
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method)
+                        .put("requestId", requestId).put("result", if(saved) "ok" else "error")
+                        .put("enabled",value.enabled).put("capture",value.capture?.wireValue ?: JSONObject.NULL)
+                        .put("pin",value.pin?.wireValue ?: JSONObject.NULL).put("closeAll",value.closeAll?.wireValue ?: JSONObject.NULL))
+                }
+            }
+            "hand_protection_settings" -> {
+                val enabled = extras?.getString("enabled")?.let { when (it) {
+                    "true" -> true; "false" -> false; else -> error("invalid protection preference")
+                } }
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    val defaultLocked = extras?.getString("default_locked")?.let { when (it) { "true" -> true; "false" -> false; else -> error("invalid default lock") } }
+                    val saved = (enabled == null || graph.settings.saveWindowHandProtection(enabled).await()) &&
+                        (defaultLocked == null || graph.settings.saveWindowHandProtectionDefaultLocked(defaultLocked).await())
+                    val prefs = graph.settings.preferences()
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION).put("operation", method)
+                        .put("requestId", requestId).put("result", if (saved) "ok" else "error").put("enabled", prefs.windowHandProtection).put("defaultLocked", prefs.windowHandProtectionDefaultLocked))
+                }
+            }
             "keyboard_settings" -> {
+                val mode = extras?.getString("mode")?.let { value ->
+                    com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.entries.firstOrNull { it.wireValue == value }
+                        ?: error("invalid keyboard mode")
+                }
                 val value = extras?.getString("show_on_click")?.let {
                     when (it) { "true" -> true; "false" -> false; else -> error("invalid keyboard preference") }
                 }
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 graph.appScope.launch(Dispatchers.IO) {
-                    val saved = value == null || graph.settings.saveLinuxSoftKeyboardOnClick(value).await()
+                    val saved = if (mode != null) graph.settings.saveLinuxKeyboardMode(mode).await()
+                        else value == null || graph.settings.saveLinuxSoftKeyboardOnClick(value).await()
                     val preferences = graph.settings.preferences()
                     val windows = kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
                         DebugLinuxWindowCapture.keyboardState(graph.windowHost)
@@ -160,7 +444,9 @@ class DeviceDebugProvider : ContentProvider() {
                     writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
                         .put("operation", method).put("requestId", requestId)
                         .put("result", if (saved) "ok" else "error")
-                        .put("showOnClick", preferences.linuxSoftKeyboardOnClick).put("windows", windows))
+                        .put("showOnClick", preferences.linuxSoftKeyboardOnClick)
+                        .put("mode", preferences.linuxKeyboardMode.wireValue)
+                        .put("unsupported", graph.settings.keyboardUnsupported.value).put("windows", windows))
                 }
             }
             "font_settings" -> {
@@ -409,6 +695,59 @@ class DeviceDebugProvider : ContentProvider() {
                             .put("surfaceRecreated", ready))
                     }
                     if (!DebugLinuxWindowCapture.recreateActivity(app.graph.windowHost, id, completed)) completed(false)
+                }
+            }
+            "screenshot-pin-capture", "screenshot-size-capture", "screenshot-tooltip-capture" -> {
+                val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                Handler(Looper.getMainLooper()).post {
+                    val app = requireContext().applicationContext as SpatialApplication
+                    val done: (JSONObject) -> Unit = { body ->
+                        writeResultAsync(result, body.put("requestId", requestId).put("schemaVersion", SCHEMA_VERSION))
+                    }
+                    when (method) {
+                        "screenshot-pin-capture" -> com.zkwz.spatialstudio.windowhost.DebugScreenshot.capturePin(app, app.graph.windowHost, id, requestId, done)
+                        "screenshot-size-capture" -> com.zkwz.spatialstudio.windowhost.DebugScreenshot.captureSizeBadge(app, app.graph.windowHost, id, requestId, done)
+                        else -> com.zkwz.spatialstudio.windowhost.DebugScreenshot.captureTooltip(app, app.graph.windowHost, id, requestId, done)
+                    }
+                }
+            }
+            "screenshot-state", "screenshot-action", "screenshot-snap-fixture" -> {
+                val action = extras?.getString("input").orEmpty()
+                val id = if (method == "screenshot-snap-fixture") null else WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                Handler(Looper.getMainLooper()).post {
+                    val host = (requireContext().applicationContext as SpatialApplication).graph.windowHost
+                    val data = when (method) {
+                        "screenshot-state" -> com.zkwz.spatialstudio.windowhost.DebugScreenshot.state(host, checkNotNull(id))
+                        "screenshot-action" -> JSONObject().put("requested", com.zkwz.spatialstudio.windowhost.DebugScreenshot.action(host, checkNotNull(id), action))
+                            .put("state",com.zkwz.spatialstudio.windowhost.DebugScreenshot.state(host, checkNotNull(id)))
+                        else -> com.zkwz.spatialstudio.windowhost.DebugScreenshot.snapFixture()
+                    }
+                    writeResultAsync(result, data.put("schemaVersion", SCHEMA_VERSION).put("requestId", requestId).put("result", "ok"))
+                }
+            }
+            "screenshot-back-pair" -> {
+                val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                val target = WindowId(requireWindowId(extras?.getString("return_window") ?: id.raw))
+                Handler(Looper.getMainLooper()).post {
+                    val host = (requireContext().applicationContext as SpatialApplication).graph.windowHost
+                    DebugLinuxWindowCapture.screenshotBackPair(host, id, target) { delivered ->
+                        writeResultAsync(result, JSONObject().put("requestId", requestId).put("result", "ok").put("delivered", delivered))
+                    }
+                }
+            }
+            "window-screenshot-input" -> {
+                val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                val operation = extras?.getString("input") ?: "start"
+                require(operation in setOf("start", "cancel", "enter", "down", "move", "up", "hover", "drag-fixture", "preview-drag-fixture", "annotation-fixture", "tap-fixture", "select-fixture", "left-edge-fixture", "double-tap-fixture", "pin-wheel-up", "pin-wheel-down", "pin-wheel-horizontal", "back", "platform-back", "f1", "f3", "shift-f3", "ctrl-c", "ctrl-s"))
+                val x = extras?.getFloat(EXTRA_X, 0f) ?: 0f
+                val y = extras?.getFloat(EXTRA_Y, 0f) ?: 0f
+                Handler(Looper.getMainLooper()).post {
+                    val graph = (requireContext().applicationContext as SpatialApplication).graph
+                    val accepted = DebugLinuxWindowCapture.screenshotInput(graph.windowHost, id, operation, x, y)
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("requestId", requestId).put("operation", method)
+                        .put("result", if (accepted) "ok" else "target_unavailable")
+                        .put("active", com.zkwz.spatialstudio.windowhost.DebugScreenshot.state(graph.windowHost, id).optBoolean("active")))
                 }
             }
             METHOD_CAPTURE_WINDOW, "capture-window-ui" -> {

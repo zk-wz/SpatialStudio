@@ -115,6 +115,11 @@
       "name": "DeepSeek Harness",
       "summary": "An open-source agent harness",
       "description": "DeepSeek Harness is an open-source agent harness developed by DeepSeek AI. It uses an everything-is-a-plugin architecture powered by Cordis, with a desktop workspace for sessions, development tasks and plugin management."
+    },
+    "spatialstudio-files.desktop": {
+      "name": "File Manager",
+      "summary": "Browse and manage local files",
+      "description": "Browse Linux home and shared storage, create folders, copy, move, rename and delete files, and open them with their default apps."
     }
   }
 }

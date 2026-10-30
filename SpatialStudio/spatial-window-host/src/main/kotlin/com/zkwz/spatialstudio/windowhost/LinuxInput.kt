@@ -279,13 +279,29 @@ data class PointerAxisDelta(
     val source: PointerAxisSource,
 )
 
+/** User preference for finger scrolling; wheel detents retain their own policy. */
+object TouchpadScrollSpeed {
+    const val DEFAULT = 100
+    const val MIN = 10
+    const val MAX = 200
+    const val STEP = 10
+    fun isValid(percent: Int) = percent in MIN..MAX && percent % STEP == 0
+}
+
+fun PointerAxisDelta.withTouchpadSpeed(percent: Int): PointerAxisDelta {
+    if (source != PointerAxisSource.FINGER) return this
+    val factor = (if (TouchpadScrollSpeed.isValid(percent)) percent else TouchpadScrollSpeed.DEFAULT) / 100f
+    return copy(vertical = vertical * factor, horizontal = horizontal * factor)
+}
+
 /**
  * Prefer Android 14+'s touchpad scroll-distance axes when present. They report
- * finger travel in display pixels. Some Android devices (including PICO Swan)
+ * content scroll distance in display pixels, with the same sign as Wayland.
+ * Some Android devices
  * expose only the older gesture-offset axes, whose values are proportions of
  * the touchpad dimensions; scale those to the guest buffer as a fallback.
- * Wayland reports content scroll direction, so both gesture forms are
- * inverted. Legacy wheel axes are detents and need scale and sign conversion.
+ * Gesture offsets describe finger travel and need inversion. Legacy wheel
+ * axes are detents and need scale and sign conversion.
  * Keeping this policy pure makes it testable without an Android MotionEvent.
  */
 fun decodePointerAxis(
@@ -300,8 +316,8 @@ fun decodePointerAxis(
 ): PointerAxisDelta? {
     if (gestureVertical != 0f || gestureHorizontal != 0f) {
         return PointerAxisDelta(
-            vertical = -gestureVertical,
-            horizontal = -gestureHorizontal,
+            vertical = gestureVertical,
+            horizontal = gestureHorizontal,
             source = PointerAxisSource.FINGER,
         )
     }
@@ -318,6 +334,30 @@ fun decodePointerAxis(
         horizontal = androidScrollToWayland(wheelHorizontal),
         source = PointerAxisSource.WHEEL,
     )
+}
+
+/** Keeps a classified scroll's target fixed, including zero-axis DOWN/UP/CANCEL. */
+internal class TouchpadScrollTracker {
+    private data class Gesture(val deviceId: Int, val downTime: Long, val anchor: Pair<Float, Float>)
+    private var gesture: Gesture? = null
+
+    fun update(
+        deviceId: Int,
+        downTime: Long,
+        starts: Boolean,
+        ends: Boolean,
+        scrollEvidence: Boolean,
+        position: Pair<Float, Float>,
+    ): Pair<Float, Float>? {
+        if (starts) gesture = null
+        val matching = gesture?.takeIf { it.deviceId == deviceId && it.downTime == downTime }
+        if (scrollEvidence && matching == null) gesture = Gesture(deviceId, downTime, position)
+        val active = gesture?.takeIf { it.deviceId == deviceId && it.downTime == downTime }
+        if (ends && active != null) gesture = null
+        return active?.anchor
+    }
+
+    fun reset() { gesture = null }
 }
 
 const val BUFFER_WIDTH = 1920f

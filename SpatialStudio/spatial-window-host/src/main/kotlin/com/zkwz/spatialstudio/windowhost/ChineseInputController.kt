@@ -1,0 +1,216 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+internal data class ChineseCandidate(val label: String, val text: String)
+internal data class ChineseCandidatePanel(
+    val windowId: String = "", val epoch: Long = 0,
+    val preedit: String = "", val candidates: List<ChineseCandidate> = emptyList(),
+    val selected: Int = -1, val previous: Boolean = false, val next: Boolean = false,
+)
+
+/** Main-thread input ownership, with serialized engine IO. Text and candidate data are never logged. */
+class ChineseInputController(
+    scope: CoroutineScope,
+    private val exchange: suspend (JSONObject) -> JSONObject,
+    private val forward: (WindowId, Int, Boolean, Long) -> Unit,
+    private val preedit: (String, Int, Int) -> Unit,
+    private val commit: (String) -> Unit,
+    private val reportFailure: () -> Unit,
+    private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+    private val now: () -> Long = android.os.SystemClock::uptimeMillis,
+    private val canDiscover: () -> Boolean = { true },
+) {
+    private val state = MutableStateFlow(ChineseCandidatePanel())
+    internal val panel = state.asStateFlow()
+    private var full = false
+    private var inputMethod = LinuxInputMethod.SYSTEM
+    private var builtin = InputMethodSettings.DEFAULT_BUILTIN
+    private var chinese = true
+    private val languageState = MutableStateFlow(true)
+    val chineseEnabled = languageState.asStateFlow()
+    private val scaleState = MutableStateFlow(InputMethodSettings.DEFAULT_SCALE)
+    val scalePercent = scaleState.asStateFlow()
+    private val methodsState = MutableStateFlow(listOf(InputMethodSettings.pinyin))
+    val availableMethods = methodsState.asStateFlow()
+    private var focused: String? = null
+    private var editor: String? = null
+    private var password = false
+    private var epoch = 0L
+    private var sessionUsed = false
+    private val held = mutableSetOf<Int>()
+    private val forwarded = mutableSetOf<Int>()
+    private data class Work(val window: String, val epoch: Long, val request: JSONObject,
+        val scan: Int = 0, val pressed: Boolean = false, val time: Long = 0, val text: String? = null)
+    private val queue = Channel<Work>(256)
+    private val scopeForRefresh = scope
+
+    init {
+        scope.launch(ioDispatcher) {
+            for (work in queue) {
+                try {
+                    val reply = exchange(work.request)
+                    withContext(Dispatchers.Main.immediate) { apply(work, reply) }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (_: Exception) {
+                    withContext(Dispatchers.Main.immediate) {
+                        if (work.epoch == epoch) {
+                            state.value = ChineseCandidatePanel()
+                            if (work.scan > 0) raw(work)
+                            reportFailure()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun setFullKeyboard(enabled: Boolean) {
+        if (full != enabled) { reset(); full = enabled }
+        if (enabled && inputMethod == LinuxInputMethod.SYSTEM) inputMethod = LinuxInputMethod.BUILTIN
+    }
+    fun configure(method: LinuxInputMethod, id: String, scale: Int) {
+        val effective = if (full && method == LinuxInputMethod.SYSTEM) LinuxInputMethod.BUILTIN else method
+        if (inputMethod != effective || builtin != id) {
+            reset(); inputMethod = effective; builtin = id; chinese = effective != LinuxInputMethod.ENGLISH; languageState.value = chinese
+        }
+        if (InputMethodSettings.validScale(scale)) scaleState.value = scale
+    }
+    fun refreshMethods() {
+        if (!canDiscover()) return
+        scopeForRefresh.launch(Dispatchers.IO) {
+            try {
+                val result = exchange(JSONObject().put("v",1).put("op","methods"))
+                val entries = result.getJSONArray("methods")
+                require(entries.length() <= 64)
+                val discovered = (0 until entries.length()).map { i ->
+                    val item = entries.getJSONObject(i)
+                    BuiltinInputMethod(item.getString("id"), item.getString("name"), item.getString("engine")).also {
+                        require(InputMethodSettings.validId(it.id) && it.name.length <= 160 && it.id == "fcitx5:" + it.engine)
+                    }
+                }
+                methodsState.value = (listOf(InputMethodSettings.pinyin) + discovered).distinctBy { it.id }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { /* The packaged engine remains selectable before the guest session starts. */ }
+        }
+    }
+    fun onFocus(windowId: String, enabled: Boolean) {
+        if (enabled && focused != windowId) { reset(); focused = windowId }
+        else if (!enabled && focused == windowId) { reset(); focused = null }
+    }
+    fun onEditor(windowId: String, enabled: Boolean, purpose: Int = 0) {
+        if (enabled) {
+            reset()
+            editor = windowId; password = purpose == 8 || purpose == 9
+        } else if (editor == windowId) { reset(); editor = null }
+    }
+    private fun active(window: String) = inputMethod == LinuxInputMethod.BUILTIN && focused == window && editor == window && !password
+
+    /** True takes responsibility for both delivery and paired releases, never blocks the UI thread. */
+    fun filterKey(window: WindowId, scan: Int, pressed: Boolean, time: Long): Boolean {
+        if (!active(window.raw)) return false
+        sessionUsed = true
+        val mask = ChineseKeymap.modifiers(held)
+        val sym = ChineseKeymap.symbol(scan, mask)
+        if (pressed) held.add(scan) else held.remove(scan)
+        val request = base(window.raw).put("op", "key").put("scan", scan).put("sym", sym)
+            .put("state", mask).put("pressed", pressed).put("time", time)
+        if (!queue.trySend(Work(window.raw, epoch, request, scan, pressed, time)).isSuccess) {
+            reset(); reportFailure()
+        }
+        return true
+    }
+
+    fun filterCommit(window: String, text: String): Boolean {
+        if (!active(window) || text.isEmpty() || text.any { it.code !in 32..126 && it != '\n' && it != '\t' } || text.length > 256) return false
+        sessionUsed = true
+        for (character in text) {
+            val sym = when(character) { '\n' -> 0xff0d; '\t' -> 0xff09; else -> character.code }
+            val scan = (1..127).firstOrNull { ChineseKeymap.symbol(it, 0) == sym || ChineseKeymap.symbol(it, 1) == sym } ?: return false
+            for (pressed in listOf(true, false)) {
+                val request = base(window).put("op","key").put("scan",scan).put("sym",sym).put("state",0)
+                    .put("pressed",pressed).put("time",now())
+                if (!queue.trySend(Work(window,epoch,request,text = if (pressed) character.toString() else null)).isSuccess) { reset();reportFailure();return true }
+            }
+        }
+        return true
+    }
+
+    internal fun select(expected: ChineseCandidatePanel, index: Int) = action(expected, "select", index)
+    internal fun page(expected: ChineseCandidatePanel, next: Boolean) = action(expected, if (next) "next" else "previous", 0)
+    private fun action(expected: ChineseCandidatePanel, operation: String, index: Int) {
+        if (expected.epoch != epoch || expected != state.value || !active(expected.windowId)) return
+        if (operation == "select" && index !in expected.candidates.indices) return
+        queue.trySend(Work(expected.windowId, epoch, base(expected.windowId).put("op", operation).put("index", index)))
+    }
+    private fun base(window: String) = JSONObject().put("v", 1).put("window", window).put("epoch", epoch)
+        .put("chinese", chinese).put("engine", builtin.removePrefix("fcitx5:"))
+    private fun raw(work: Work) {
+        if (work.pressed) {
+            if (forwarded.add(work.scan)) forward(WindowId(work.window), work.scan, true, work.time)
+        } else if (forwarded.remove(work.scan)) forward(WindowId(work.window), work.scan, false, work.time)
+    }
+    private fun apply(work: Work, reply: JSONObject) {
+        if (work.epoch != epoch || !active(work.window)) return
+        require(reply.getInt("v") == 1)
+        if (reply.has("chinese")) { chinese = reply.getBoolean("chinese"); languageState.value = chinese }
+        val appPreedit = reply.getString("preedit")
+        val display = reply.optString("display", appPreedit).ifEmpty { appPreedit }
+        require(appPreedit.length <= 4096 && display.length <= 4096)
+        val entries = reply.getJSONArray("candidates")
+        require(entries.length() <= 32)
+        val candidates = (0 until entries.length()).map { i ->
+            val c = entries.getJSONObject(i)
+            ChineseCandidate(c.getString("label"), c.getString("text")).also { require(it.label.length <= 32 && it.text.length <= 1024) }
+        }
+        val commits = reply.getJSONArray("commits")
+        require(commits.length() <= 16)
+        val texts = (0 until commits.length()).map { commits.getString(it).also { text -> require(text.length <= 8192) } }
+        if (texts.isNotEmpty()) preedit("", 0, 0)
+        texts.forEach(commit)
+        val cursor = reply.getInt("cursor").coerceIn(0, appPreedit.toByteArray(Charsets.UTF_8).size)
+        preedit(appPreedit, cursor, cursor)
+        state.value = ChineseCandidatePanel(work.window, epoch, display, candidates, reply.getInt("index"),
+            reply.getBoolean("previous"), reply.getBoolean("next"))
+        if (work.scan > 0 && (!work.pressed || !reply.getBoolean("handled"))) raw(work)
+        if (work.text != null && !reply.getBoolean("handled")) commit(work.text)
+    }
+    private fun reset() {
+        val old = focused
+        if (state.value.preedit.isNotEmpty()) preedit("", 0, 0)
+        // Release raw keys before the compositor changes focus. Late replies cannot refocus the old window.
+        if (old != null) forwarded.toList().asReversed().forEach { forward(WindowId(old), it, false, now()) }
+        forwarded.clear(); held.clear(); epoch++
+        state.value = ChineseCandidatePanel()
+        if (sessionUsed) queue.trySend(Work("", epoch, JSONObject().put("v", 1).put("op", "reset")))
+    }
+}
+
+/** Fcitx receives XKB keysyms, not Android keycodes or Windows VK. The seat layout is US. */
+internal object ChineseKeymap {
+    private val letters = mapOf(16 to 'q',17 to 'w',18 to 'e',19 to 'r',20 to 't',21 to 'y',22 to 'u',23 to 'i',24 to 'o',25 to 'p',
+        30 to 'a',31 to 's',32 to 'd',33 to 'f',34 to 'g',35 to 'h',36 to 'j',37 to 'k',38 to 'l',
+        44 to 'z',45 to 'x',46 to 'c',47 to 'v',48 to 'b',49 to 'n',50 to 'm')
+    fun modifiers(held: Set<Int>): Int = (if (42 in held || 54 in held) 1 else 0) or
+        (if (29 in held || 97 in held) 4 else 0) or (if (56 in held || 100 in held) 8 else 0) or
+        (if (125 in held || 126 in held) 64 else 0)
+    fun symbol(scan: Int, mask: Int): Int {
+        val shift = mask and 1 != 0
+        letters[scan]?.let { return (if (shift) it.uppercaseChar() else it).code }
+        if (scan in 2..11) return (if (shift) "!@#$%^&*()" else "1234567890")[scan - 2].code
+        val pair = when (scan) {12 -> "-_";13 -> "=+";26 -> "[{";27 -> "]}";39 -> ";:";40 -> "'\"";41 -> "`~";43 -> "\\|";51 -> ",<";52 -> ".>";53 -> "/?";else -> null}
+        if (pair != null) return pair[if (shift) 1 else 0].code
+        return when(scan) {1 -> 0xff1b;14 -> 0xff08;15 -> 0xff09;28,96 -> 0xff0d;29 -> 0xffe3;97 -> 0xffe4;
+            42 -> 0xffe1;54 -> 0xffe2;56 -> 0xffe9;100 -> 0xffea;57 -> 32;58 -> 0xffe5;
+            102 -> 0xff50;103 -> 0xff52;104 -> 0xff55;105 -> 0xff51;106 -> 0xff53;107 -> 0xff57;108 -> 0xff54;109 -> 0xff56;110 -> 0xff63;111 -> 0xffff;
+            in 59..68 -> 0xffbe + scan - 59;87 -> 0xffc8;88 -> 0xffc9;125 -> 0xffeb;126 -> 0xffec;else -> 0}
+    }
+}

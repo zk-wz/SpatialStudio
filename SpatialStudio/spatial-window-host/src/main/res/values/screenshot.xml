@@ -1,0 +1,32 @@
+<resources>
+    <string name="screenshot_failed">Screenshot operation failed. Please try again.</string>
+    <string name="screenshot_snap_unavailable">Automatic region detection is unavailable. You can still drag to select.</string>
+    <string name="screenshot_brush">Pen</string>
+    <string name="screenshot_rectangle">Rectangle</string>
+    <string name="screenshot_oval">Ellipse</string>
+    <string name="screenshot_line">Line</string>
+    <string name="screenshot_arrow">Arrow</string>
+    <string name="screenshot_text">Text</string>
+    <string name="screenshot_undo">Undo</string>
+    <string name="screenshot_redo">Redo</string>
+    <string name="screenshot_color">Color %1$d</string>
+    <string name="screenshot_stroke">Stroke width</string>
+    <string name="screenshot_copy">Copy</string>
+    <string name="screenshot_save">Save</string>
+    <string name="screenshot_pin">Pin</string>
+    <string name="screenshot_cancel">Cancel</string>
+    <string name="screenshot_text_hint">Annotation text</string>
+    <string name="screenshot_add_text">Apply</string>
+    <string name="screenshot_copied">Image copied</string>
+    <string name="screenshot_saved">Image saved</string>
+    <string name="screenshot_pin_title">Screenshot pin</string>
+    <string name="screenshot_zoom_in">Zoom +</string>
+    <string name="screenshot_zoom_out">Zoom −</string>
+    <string name="screenshot_reset_zoom">Fit</string>
+    <string name="screenshot_opacity">Image opacity</string>
+    <string name="screenshot_close_pin">Close</string>
+    <string name="screenshot_clipboard_empty">No supported image or text in clipboard</string>
+    <string name="screenshot_select_tool">Selection</string>
+    <string name="screenshot_thinner">Thinner</string>
+    <string name="screenshot_thicker">Thicker</string>
+</resources>

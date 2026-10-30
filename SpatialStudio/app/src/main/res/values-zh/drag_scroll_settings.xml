@@ -1,0 +1,7 @@
+<resources>
+    <string name="drag_scroll_settings_title">拖动滚动</string>
+    <string name="drag_scroll_settings_enabled">提供拖动滚动功能</string>
+    <string name="drag_scroll_settings_default">应用启动时默认开启滚动</string>
+    <string name="drag_scroll_settings_remember">记住各应用的滚动状态</string>
+    <string name="drag_scroll_settings_description">支持眼手、手柄和鼠标拖动滚动；有应用记录时优先恢复上次选择。</string>
+</resources>

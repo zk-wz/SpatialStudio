@@ -1,3 +1,5 @@
+@file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
+
 package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.Color
@@ -10,6 +12,15 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.viewinterop.AndroidView
+import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -33,11 +44,9 @@ private fun surfaceSink(activity: ComponentActivity): LinuxSurfaceSink? =
     (activity.applicationContext as? SpatialWindowHostProvider)?.surfaceSink
 
 /**
- * Linux content window activity: an actual-container-size SurfaceView (G1-verified
- * pattern: plain ComponentActivity + SurfaceView, NOT SpatialStubActivity).
- *
- * Phase 3: surface lifecycle + input events are forwarded to the
- * [LinuxSurfaceSink] (compositor); the activity itself stays PICO-free logic.
+ * Linux content SurfaceView and input endpoint, hosted by the Spatial UI delegate
+ * so the full-keyboard entry can live in a window-owned external Augment.
+ * Surface pixels and input still use the same [LinuxSurfaceSink].
  */
 class LinuxContainerActivity : ComponentActivity() {
 
@@ -49,12 +58,42 @@ class LinuxContainerActivity : ComponentActivity() {
     private var spatialFocused: Boolean? = null
     private var lastReportedSpatialState: SpatialFocusState? = null
     private var imeView: LinuxImeView? = null
+    private val spatialDelegate by spatialActivityDelegate()
+    internal val screenshotSave = ScreenshotSave(this)
+    private lateinit var contentRoot: android.widget.FrameLayout
+    internal var fullKeyboardShortcut: FullKeyboardShortcut? = null
+        private set
+    private var keyboardMode by mutableStateOf(LinuxKeyboardMode.HIDDEN)
+    private var keyboardExpanded by mutableStateOf(false)
+    internal var chineseCandidateRoot: android.view.View? = null
+        private set
+    internal var firstChineseCandidateBounds: android.graphics.RectF? = null
+        private set
+    private var pendingKeyboardOpen = false
+    private var keyboardOpenDeadline = 0L
     private val imeSettingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var surfaceView: SurfaceView
+    private val backInputCoordinator get() = windowHost(this).backInputCoordinator
+    private var screenshot: WindowScreenshot? by mutableStateOf(null)
+    internal fun screenshotControllerForDebug(): WindowScreenshot? = if (BuildConfig.DEBUG) screenshot else null
     private var guestDragEndpoint: LinuxGuestDrag? = null
     private val pressedKeys = linkedSetOf<Int>()
+    private val pcPressedKeys = linkedSetOf<Int>()
     private val pressedPointerButtons = linkedSetOf<Int>()
     private var touchLeftPressed = false
+    internal var dragScrollEnabled by mutableStateOf(false)
+        private set
+    internal var dragScrollAvailable by mutableStateOf(false)
+        private set
+    private val dragScroll = DragScrollGesture()
+    private var dragScrollPreferences = DragScrollPreferences()
+    private var dragScrollPreferencesReady = false
+    private var dragScrollStartupAppId: String? = null
+    private var dragScrollRestored = false
+    private var dragScrollUserChosen = false
+    private val spatialContacts = linkedMapOf<DragScrollGesture.Channel, DragScrollGesture.Stream>()
+    private val touchpadScroll = TouchpadScrollTracker()
+    private var touchpadScrollPercent = TouchpadScrollSpeed.DEFAULT
     private var picoWindowSizing: PicoWindowSizing? = null
     private var lastSurfaceWidth = 0
     private var lastSurfaceHeight = 0
@@ -89,8 +128,12 @@ class LinuxContainerActivity : ComponentActivity() {
             ?.coerceAtLeast(0) ?: 0
         backPolicy = LinuxBackPolicy.fromWireValue(bundle?.getString(BUNDLE_KEY_BACK_POLICY))
         windowId = id
+        dragScrollEnabled = savedInstanceState?.getString("scrollWindowId") == id.raw &&
+            savedInstanceState.getBoolean("dragScrollEnabled", false)
+        dragScrollRestored = savedInstanceState?.getString("scrollWindowId") == id.raw
         platformBackCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (screenshot?.platformBack() == true) return
                 dispatchPlatformBack()
             }
         }
@@ -209,6 +252,7 @@ class LinuxContainerActivity : ComponentActivity() {
                     picoWindowSizing?.onSurfaceSize(width, height)
                     windowHost(this@LinuxContainerActivity).onLinuxSurfaceReady(id, windowGeneration, windowPresentationRevision, width, height)
                     if (width != lastSurfaceWidth || height != lastSurfaceHeight) {
+                        cancelDragScroll()
                         lastSurfaceWidth = width
                         lastSurfaceHeight = height
                         surfaceSink(this@LinuxContainerActivity)?.onSurfaceSizeChanged(id, width, height)
@@ -216,6 +260,7 @@ class LinuxContainerActivity : ComponentActivity() {
                 }
 
                 override fun surfaceDestroyed(holder: SurfaceHolder) {
+                    cancelDragScroll()
                     StructuredLog.event(
                         LogLevel.INFO, Component.WINDOW_HOST, Events.SURFACE_DESTROYED,
                         windowId = id.raw,
@@ -235,8 +280,21 @@ class LinuxContainerActivity : ComponentActivity() {
             override fun imeCommit(text: String) {
                 surfaceSink(this@LinuxContainerActivity)?.imeCommit(text)
             }
+            override fun imeCommitFinal(text: String) {
+                surfaceSink(this@LinuxContainerActivity)?.imeCommitDirect(text)
+            }
             override fun imeDelete(before: Int, after: Int) {
                 surfaceSink(this@LinuxContainerActivity)?.imeDelete(before, after)
+            }
+            override fun imeKey(scanCode: Int, pressed: Boolean): Boolean {
+                if (pressed && (!hasWindowFocus() || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) return false
+                val current = sink() ?: return false
+                val target = windowId ?: return false
+                val wasDown = scanCode in pressedKeys || scanCode in pcPressedKeys
+                if (pressed) pcPressedKeys.add(scanCode) else pcPressedKeys.remove(scanCode)
+                val isDown = scanCode in pressedKeys || scanCode in pcPressedKeys
+                if (wasDown != isDown) current.onKey(target, scanCode, isDown, android.os.SystemClock.uptimeMillis())
+                return true
             }
         }, id.raw)
         imeView = ime
@@ -247,11 +305,27 @@ class LinuxContainerActivity : ComponentActivity() {
         sink()?.attachIme(id, ime)
         val provider = applicationContext as SpatialWindowHostProvider
         imeSettingsScope.launch {
-            provider.linuxSoftKeyboardOnClick.collect { enabled ->
+            provider.dragScrollPreferences.collect { preferences ->
+                dragScrollPreferences = preferences
+                dragScrollPreferencesReady = true
+                dragScrollAvailable = preferences.provided
+                if (!preferences.provided) updateDragScrollMode(false)
+                applyDragScrollStartupMode()
+            }
+        }
+        imeSettingsScope.launch {
+            provider.linuxTouchpadScrollPercent.collect { touchpadScrollPercent = it }
+        }
+        imeSettingsScope.launch { provider.linuxInputMethod.collect { ime.setInputMethodMode(it) } }
+        imeSettingsScope.launch {
+            provider.linuxKeyboardMode.collect { mode ->
                 window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or
-                    if (enabled) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+                    if (mode == LinuxKeyboardMode.STANDARD) android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
                     else android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
-                ime.setSoftKeyboardOnClick(enabled)
+                pendingKeyboardOpen = false
+                if (mode != LinuxKeyboardMode.FULL) keyboardExpanded = false
+                keyboardMode = mode
+                ime.setKeyboardMode(mode)
             }
         }
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -274,10 +348,14 @@ class LinuxContainerActivity : ComponentActivity() {
         })
         val loading = LinuxLoadingView(this, contentCornerRadiusPx)
         root.addView(loading, android.widget.FrameLayout.LayoutParams(match))
+        ime.onKeyboardVisibilityChanged = { visible ->
+            keyboardExpanded = visible && keyboardMode == LinuxKeyboardMode.FULL
+        }
         imeSettingsScope.launch {
             windowHost(this@LinuxContainerActivity).registry.windows.collect { windows ->
                 val record = windows[id] ?: return@collect
                 if (record.generation != windowGeneration || record.presentationRevision != windowPresentationRevision) return@collect
+                applyDragScrollStartupMode()
                 val next = if (record.contentReady) android.view.View.GONE else android.view.View.VISIBLE
                 if (loading.visibility != next) {
                     loading.visibility = next
@@ -287,11 +365,80 @@ class LinuxContainerActivity : ComponentActivity() {
                 }
             }
         }
-        setContentView(root)
+        contentRoot = root
+        spatialDelegate.setSpatialContent()
+        screenshot = WindowScreenshot(this, id, root,
+            contentBounds = { android.graphics.Rect(surfaceView.left, surfaceView.top, surfaceView.right, surfaceView.bottom) },
+            cornerRadiusPx = contentCornerRadiusPx,
+            linuxSurface = surfaceView,
+            beforeCapture = { releasePressedInput(id) },
+            backInputCoordinator = backInputCoordinator,
+            saveDialog = screenshotSave,
+            copyToGuest = { sink()?.clipboardSetImage(it) })
         guestDragEndpoint = LinuxGuestDrag(id, root, surfaceView, {
             (lastSurfaceWidth.takeIf { it > 0 } ?: surfaceView.width) to
                 (lastSurfaceHeight.takeIf { it > 0 } ?: surfaceView.height)
         }, ::sink).also { windowHost(this).registerLinuxDragEndpoint(id, it) }
+    }
+
+    @Composable
+    internal fun LinuxContent() {
+        var handLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            AndroidView(factory = { contentRoot }, modifier = Modifier.fillMaxSize().handProtectedContent())
+            screenshot?.ControlsPanel()
+            screenshotSave.notice.Content()
+            ScreenshotSavePanel(screenshotSave)
+            val protection by (applicationContext as SpatialWindowHostProvider).windowHandProtection.collectAsState<Boolean, Boolean?>(null)
+            val defaultLocked by (applicationContext as SpatialWindowHostProvider).windowHandProtectionDefaultLocked.collectAsState<Boolean, Boolean?>(null)
+            WindowSideControls(protection, keyboardMode == LinuxKeyboardMode.FULL, keyboardExpanded, ::openFullKeyboard,
+                onCloseKeyboard = ::closeFullKeyboard,
+                onKeyboardAttach = { fullKeyboardShortcut = it as FullKeyboardShortcut },
+                onKeyboardDetach = { if (fullKeyboardShortcut === it) fullKeyboardShortcut = null },
+                windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
+                scrollEnabled = if (dragScrollAvailable) dragScrollEnabled else null,
+                onScrollChanged = { enabled ->
+                    if (dragScrollAvailable) {
+                        dragScrollUserChosen = true
+                        updateDragScrollMode(enabled)
+                        rememberDragScrollChoice()
+                    }
+                })
+            val input = (applicationContext as SpatialWindowHostProvider).chineseInput
+            if (input != null) {
+                val panel by input.panel.collectAsState()
+                val scale by input.scalePercent.collectAsState()
+                val cursor = imeView?.candidateCursor
+                if (panel.windowId == windowId?.raw && cursor != null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())) {
+                    ChineseCandidatePopup(panel, cursor, input, scale,
+                        attach = { chineseCandidateRoot = it },
+                        detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
+                        firstCandidateBounds = { firstChineseCandidateBounds = it })
+                }
+            }
+        }
+        }
+    }
+
+    private fun openFullKeyboard() {
+        if (keyboardMode != LinuxKeyboardMode.FULL || isFinishing || isDestroyed) return
+        if (hasWindowFocus()) {
+            imeView?.openFullKeyboard()
+        } else {
+            // The clicked window owns the keyboard. Wait for real focus, never send to a stale seat.
+            pendingKeyboardOpen = true
+            keyboardOpenDeadline = android.os.SystemClock.uptimeMillis() + 5_000
+            val id = windowId
+            if (id == null || !windowHost(this).restoreWindow(id)) pendingKeyboardOpen = false
+        }
+    }
+
+    private fun closeFullKeyboard() {
+        pendingKeyboardOpen = false
+        keyboardOpenDeadline = 0L
+        imeView?.releasePcKeys()
+        imeView?.hideIme()
     }
 
     /**
@@ -336,7 +483,7 @@ class LinuxContainerActivity : ComponentActivity() {
         val focused = state?.focused
         if (focused != null && focused != spatialFocused) {
             spatialFocused = focused
-            if (!focused) releasePressedInput(id)
+            if (!focused) { screenshot?.focusLost(); releasePressedInput(id) }
             sink()?.onFocus(id, focused)
         }
         sink()?.onVisibility(id, state?.visibility ?: 1)
@@ -371,6 +518,7 @@ class LinuxContainerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) screenshot?.focusLost()
         val id = windowId ?: return
         StructuredLog.event(
             LogLevel.DEBUG, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE,
@@ -385,6 +533,11 @@ class LinuxContainerActivity : ComponentActivity() {
             picoWindowSizing?.onContainerInteractive()
             sink()?.onFocus(id, true)
             offerAndroidClipboard()
+            if (pendingKeyboardOpen) {
+                pendingKeyboardOpen = false
+                if (android.os.SystemClock.uptimeMillis() <= keyboardOpenDeadline) imeView?.openFullKeyboard()
+                else imeView?.offerImeIfActive()
+            } else imeView?.offerImeIfActive()
         } else {
             releasePressedInput(id)
             sink()?.onFocus(id, false)
@@ -422,73 +575,47 @@ class LinuxContainerActivity : ComponentActivity() {
         )
     }
 
-    /**
-     * Debug-only pointer trace for physical drag diagnosis. StructuredLog's
-     * build-type level gate drops this in release; hover-only motion is skipped
-     * so an idle mouse cannot flood the rolling JSONL.
-     */
-    private fun tracePointerDispatch(
-        id: WindowId,
-        ev: MotionEvent,
-        bufferX: Float,
-        bufferY: Float,
-        path: String,
-    ) {
-        if (ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE && ev.buttonState == 0) return
-        val loc = IntArray(2)
-        val viewWidth: Int
-        val viewHeight: Int
-        if (::surfaceView.isInitialized) {
-            surfaceView.getLocationInWindow(loc)
-            viewWidth = surfaceView.width
-            viewHeight = surfaceView.height
-        } else {
-            viewWidth = 0
-            viewHeight = 0
-        }
-        StructuredLog.event(
-            LogLevel.DEBUG,
-            Component.WINDOW_HOST,
-            Events.POINTER_DISPATCH,
-            windowId = id.raw,
-            fields = mapOf(
-                "path" to path,
-                "action" to MotionEvent.actionToString(ev.actionMasked),
-                "actionButton" to ev.actionButton.toString(),
-                "buttonState" to ev.buttonState.toString(),
-                "eventTime" to ev.eventTime.toString(),
-                "downTime" to ev.downTime.toString(),
-                "eventX" to ev.x.toString(),
-                "eventY" to ev.y.toString(),
-                "surfaceX" to (ev.x - loc[0]).toString(),
-                "surfaceY" to (ev.y - loc[1]).toString(),
-                "bufferX" to bufferX.toString(),
-                "bufferY" to bufferY.toString(),
-                "viewWidth" to viewWidth.toString(),
-                "viewHeight" to viewHeight.toString(),
-                "historySize" to ev.historySize.toString(),
-                "deviceId" to ev.deviceId.toString(),
-                "source" to "0x${ev.source.toString(16)}",
-                "axisVScroll" to ev.getAxisValue(MotionEvent.AXIS_VSCROLL).toString(),
-                "axisHScroll" to ev.getAxisValue(MotionEvent.AXIS_HSCROLL).toString(),
-                "gestureScrollY" to ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE).toString(),
-                "gestureScrollX" to ev.getAxisValue(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE).toString(),
-            ),
-        )
-    }
-
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (screenshot?.motion(ev) == true) return true
         val id = windowId ?: return super.dispatchTouchEvent(ev)
         val sink = sink() ?: return super.dispatchTouchEvent(ev)
+        val t = ev.eventTime
+        val (x, y) = bufferXY(ev)
+        // Swan forwards a two-finger scroll as SOURCE_MOUSE + TOOL_TYPE_FINGER
+        // through dispatchTouchEvent, including DOWN before any axis value.
+        // Classification identifies the stream even when pointerCount is one.
+        val scrollAnchor = touchpadScroll.update(
+            ev.deviceId, ev.downTime,
+            starts = ev.actionMasked == MotionEvent.ACTION_DOWN,
+            ends = ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL,
+            scrollEvidence = ev.classification == MotionEvent.CLASSIFICATION_TWO_FINGER_SWIPE ||
+                (-1 until ev.historySize).any { pointerAxis(ev, it) != null },
+            position = x to y,
+        )
+        if (scrollAnchor != null) {
+            if (touchLeftPressed && ev.buttonState and MotionEvent.BUTTON_PRIMARY == 0) {
+                forwardPointerButton(sink, id, LinuxEvdev.BTN_LEFT, false, t)
+                touchLeftPressed = false
+                sink.onPointerFrame(id, t)
+            }
+            if (ev.actionMasked != MotionEvent.ACTION_CANCEL) forwardAxis(sink, id, ev, scrollAnchor)
+            return true
+        }
         // Android may mirror touchpad finger contact through the touch path
         // while delivering its real motion/buttons/scroll through generic
         // motion. Treating that contact as BTN_LEFT turns every two-finger
         // scroll into a drag-selection. Physical touchpad clicks still arrive
         // as ACTION_BUTTON_* below.
         if (ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHPAD)) return true
-        val t = ev.eventTime
-        val (x, y) = bufferXY(ev)
-        tracePointerDispatch(id, ev, x, y, "touch")
+        // Mouse secondary contact is mirrored here as DOWN/UP as well as generic BUTTON_*.
+        // Keep it on the generic path rather than turning a context click into a primary drag.
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && ev.isFromSource(android.view.InputDevice.SOURCE_MOUSE) &&
+            ev.buttonState != 0 && ev.buttonState and MotionEvent.BUTTON_PRIMARY == 0) {
+            dragScroll.discard(scrollStream(ev, DragScrollGesture.Channel.TOUCH))
+            return true
+        }
+        if (handleDragScroll(ev, DragScrollGesture.Channel.TOUCH, sink, id)) return true
+        trackSpatialContact(ev, DragScrollGesture.Channel.TOUCH)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 sink.onPointerMotion(id, x, y, t)
@@ -521,6 +648,7 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (screenshot?.motion(ev) == true) return true
         if (
             ev.actionButton == MotionEvent.BUTTON_BACK &&
             backPolicy == LinuxBackPolicy.PICO_SYSTEM &&
@@ -540,7 +668,12 @@ class LinuxContainerActivity : ComponentActivity() {
         val sink = sink() ?: return super.dispatchGenericMotionEvent(ev)
         val t = ev.eventTime
         val (x, y) = bufferXY(ev)
-        tracePointerDispatch(id, ev, x, y, "generic")
+        if ((ev.actionMasked == MotionEvent.ACTION_BUTTON_PRESS || ev.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) &&
+            ev.actionButton == MotionEvent.BUTTON_PRIMARY || ev.actionMasked == MotionEvent.ACTION_MOVE ||
+            ev.actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
+            if (handleDragScroll(ev, DragScrollGesture.Channel.BUTTON, sink, id)) return true
+            trackSpatialContact(ev, DragScrollGesture.Channel.BUTTON)
+        }
         val handled = when (ev.actionMasked) {
             MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
                 sink.onPointerMotion(id, x, y, t)
@@ -591,12 +724,153 @@ class LinuxContainerActivity : ComponentActivity() {
         return if (handled) true else super.dispatchGenericMotionEvent(ev)
     }
 
-    private fun forwardAxis(sink: LinuxSurfaceSink, id: WindowId, ev: MotionEvent): Boolean {
+    private fun forwardAxis(
+        sink: LinuxSurfaceSink, id: WindowId, ev: MotionEvent, anchor: Pair<Float, Float>? = null,
+    ): Boolean {
         var forwarded = false
         for (historyIndex in 0 until ev.historySize) {
-            forwarded = forwardAxisSample(sink, id, ev, historyIndex) || forwarded
+            forwarded = forwardAxisSample(sink, id, ev, historyIndex, anchor) || forwarded
         }
-        return forwardAxisSample(sink, id, ev, -1) || forwarded
+        return forwardAxisSample(sink, id, ev, -1, anchor) || forwarded
+    }
+
+    private fun isSpatialContact(ev: MotionEvent): Boolean {
+        val kind = try { HandInputPolicy.rawKind(ev, 0) }
+            catch (_: ReflectiveOperationException) { null }
+            catch (_: RuntimeException) { null }
+            catch (_: LinkageError) { null }
+        return isDragScrollSource(kind,
+            touchFinger = ev.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN) && ev.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER,
+            controller = ev.isFromSource(android.view.InputDevice.SOURCE_GAMEPAD) || ev.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK),
+            mouse = ev.isFromSource(android.view.InputDevice.SOURCE_MOUSE) &&
+                (ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE || ev.buttonState and MotionEvent.BUTTON_PRIMARY != 0))
+    }
+
+    private fun scrollStream(ev: MotionEvent, channel: DragScrollGesture.Channel) =
+        DragScrollGesture.Stream(ev.deviceId, channel, ev.downTime)
+
+    private fun trackSpatialContact(ev: MotionEvent, channel: DragScrollGesture.Channel) {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_BUTTON_PRESS ->
+                if (isSpatialContact(ev)) spatialContacts[channel] = scrollStream(ev, channel)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_BUTTON_RELEASE -> spatialContacts.remove(channel)
+        }
+    }
+
+    private fun handleDragScroll(ev: MotionEvent, channel: DragScrollGesture.Channel, sink: LinuxSurfaceSink, id: WindowId): Boolean {
+        val stream = scrollStream(ev, channel)
+        val starts = ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_BUTTON_PRESS
+        if (!dragScroll.owns(stream) && !(dragScrollAvailable && dragScrollEnabled && starts && isSpatialContact(ev))) return false
+        if (starts && (!dragScrollAvailable || !dragScrollEnabled)) return true
+        val (x, y) = bufferXY(ev)
+        val t = ev.eventTime
+        if (starts) {
+            val scale = maxOf(lastSurfaceWidth.toFloat() / surfaceView.width.coerceAtLeast(1),
+                lastSurfaceHeight.toFloat() / surfaceView.height.coerceAtLeast(1)).coerceAtLeast(.01f)
+            val slop = android.view.ViewConfiguration.get(this).scaledTouchSlop * scale
+            emitDragScroll(dragScroll.begin(stream, x, y, slop), sink, id, t)
+        } else if (ev.actionMasked == MotionEvent.ACTION_CANCEL || ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+            emitDragScroll(dragScroll.cancel(), sink, id, t)
+        } else {
+            for (index in 0 until ev.historySize) {
+                val (hx, hy) = bufferXY(ev, index)
+                emitDragScroll(dragScroll.move(stream, hx, hy), sink, id, ev.getHistoricalEventTime(index))
+            }
+            val outputs = if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_BUTTON_RELEASE) {
+                dragScroll.end(stream, x, y)
+            } else dragScroll.move(stream, x, y)
+            emitDragScroll(outputs, sink, id, t)
+        }
+        return true
+    }
+
+    private fun emitDragScroll(outputs: List<DragScrollGesture.Output>, sink: LinuxSurfaceSink, id: WindowId, t: Long) {
+        outputs.forEach { output -> when (output) {
+            is DragScrollGesture.Output.Click -> {
+                sink.onPointerMotion(id, output.x, output.y, t)
+                forwardPointerButton(sink, id, LinuxEvdev.BTN_LEFT, true, t)
+                sink.onPointerFrame(id, t)
+                forwardPointerButton(sink, id, LinuxEvdev.BTN_LEFT, false, t)
+                sink.onPointerFrame(id, t)
+                imeView?.offerImeIfActive()
+            }
+            is DragScrollGesture.Output.Scroll -> dispatchPointerAxisAt(
+                motion = { sink.onPointerMotion(id, output.x, output.y, t) },
+                axis = { sink.onPointerAxis(id, output.vertical, output.horizontal, PointerAxisSource.FINGER, t) },
+                frame = { sink.onPointerFrame(id, t) })
+            DragScrollGesture.Output.Stop -> {
+                sink.onPointerAxis(id, 0f, 0f, PointerAxisSource.FINGER, t)
+                sink.onPointerFrame(id, t)
+            }
+        } }
+    }
+
+    private fun cancelDragScroll() {
+        val outputs = dragScroll.cancel()
+        spatialContacts.values.forEach(dragScroll::discard)
+        spatialContacts.clear()
+        val id = windowId ?: return
+        val sink = sink() ?: return
+        emitDragScroll(outputs, sink, id, android.os.SystemClock.uptimeMillis())
+    }
+
+    private fun updateDragScrollMode(enabled: Boolean) {
+        if (enabled && !dragScrollAvailable) return
+        if (dragScrollEnabled == enabled) return
+        val spatialPressed = spatialContacts.isNotEmpty()
+        cancelDragScroll()
+        if (spatialPressed) windowId?.let { id -> sink()?.let { sink ->
+            forwardPointerButton(sink, id, LinuxEvdev.BTN_LEFT, false, android.os.SystemClock.uptimeMillis())
+            sink.onPointerFrame(id, android.os.SystemClock.uptimeMillis())
+            touchLeftPressed = false
+        } }
+        dragScrollEnabled = enabled
+    }
+
+    private fun dragScrollAppId(): String? = windowId?.let { windowHost(this).registry.windows.value[it]?.appId }
+        ?.takeIf(DragScrollPreferences::validAppId)
+
+    private fun applyDragScrollStartupMode() {
+        if (!dragScrollPreferencesReady) return
+        val appId = dragScrollAppId() ?: return
+        if (dragScrollStartupAppId == appId) return
+        dragScrollStartupAppId = appId
+        if (!dragScrollRestored && !dragScrollUserChosen) updateDragScrollMode(dragScrollPreferences.initialMode(appId))
+        if (dragScrollUserChosen) rememberDragScrollChoice()
+    }
+
+    private fun rememberDragScrollChoice() {
+        if (!dragScrollPreferences.rememberApplications) return
+        val appId = dragScrollAppId() ?: return
+        (applicationContext as SpatialWindowHostProvider).rememberApplicationDragScrollMode(appId, dragScrollEnabled)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putString("scrollWindowId", windowId?.raw)
+        outState.putBoolean("dragScrollEnabled", dragScrollEnabled)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun pointerAxis(ev: MotionEvent, historyIndex: Int): PointerAxisDelta? {
+        fun axis(axis: Int): Float = if (historyIndex >= 0) {
+            ev.getHistoricalAxisValue(axis, historyIndex)
+        } else {
+            ev.getAxisValue(axis)
+        }
+        return decodePointerAxis(
+            wheelVertical = axis(MotionEvent.AXIS_VSCROLL),
+            wheelHorizontal = axis(MotionEvent.AXIS_HSCROLL),
+            gestureVertical = axis(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE) *
+                lastSurfaceHeight.coerceAtLeast(1).toFloat() / surfaceView.height.coerceAtLeast(1),
+            gestureHorizontal = axis(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE) *
+                lastSurfaceWidth.coerceAtLeast(1).toFloat() / surfaceView.width.coerceAtLeast(1),
+            // Legacy proportional finger-travel axes remain a fallback;
+            // the current keyboard's PICO virtual stream uses distance axes.
+            gestureOffsetVertical = axis(MotionEvent.AXIS_GESTURE_Y_OFFSET),
+            gestureOffsetHorizontal = axis(MotionEvent.AXIS_GESTURE_X_OFFSET),
+            bufferWidth = lastSurfaceWidth.coerceAtLeast(1).toFloat(),
+            bufferHeight = lastSurfaceHeight.coerceAtLeast(1).toFloat(),
+        )
     }
 
     private fun forwardAxisSample(
@@ -604,30 +878,15 @@ class LinuxContainerActivity : ComponentActivity() {
         id: WindowId,
         ev: MotionEvent,
         historyIndex: Int,
+        anchor: Pair<Float, Float>?,
     ): Boolean {
-        fun axis(axis: Int): Float = if (historyIndex >= 0) {
-            ev.getHistoricalAxisValue(axis, historyIndex)
-        } else {
-            ev.getAxisValue(axis)
-        }
-        val delta = decodePointerAxis(
-            wheelVertical = axis(MotionEvent.AXIS_VSCROLL),
-            wheelHorizontal = axis(MotionEvent.AXIS_HSCROLL),
-            gestureVertical = axis(MotionEvent.AXIS_GESTURE_SCROLL_Y_DISTANCE),
-            gestureHorizontal = axis(MotionEvent.AXIS_GESTURE_SCROLL_X_DISTANCE),
-            // Swan's station_touchpad advertises only the proportional
-            // offset axes (48/49), not the pixel-distance axes (50/51).
-            gestureOffsetVertical = axis(MotionEvent.AXIS_GESTURE_Y_OFFSET),
-            gestureOffsetHorizontal = axis(MotionEvent.AXIS_GESTURE_X_OFFSET),
-            bufferWidth = lastSurfaceWidth.coerceAtLeast(1).toFloat(),
-            bufferHeight = lastSurfaceHeight.coerceAtLeast(1).toFloat(),
-        ) ?: return false
+        val delta = pointerAxis(ev, historyIndex)?.withTouchpadSpeed(touchpadScrollPercent) ?: return false
         val t = if (historyIndex >= 0) ev.getHistoricalEventTime(historyIndex) else ev.eventTime
-        val (x, y) = bufferXY(ev, historyIndex)
+        val (x, y) = anchor ?: bufferXY(ev, historyIndex)
         // Some Android touchpad stacks omit SOURCE_TOUCHPAD on the mirrored
         // contact event. A gesture axis is conclusive evidence of scrolling,
         // so release only our synthetic touch BTN_LEFT before forwarding it.
-        if (touchLeftPressed) {
+        if (touchLeftPressed && ev.buttonState and MotionEvent.BUTTON_PRIMARY == 0) {
             forwardPointerButton(sink, id, LinuxEvdev.BTN_LEFT, false, t)
             touchLeftPressed = false
         }
@@ -666,6 +925,7 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        if (screenshot?.key(ev) == true) return true
         if (ev.keyCode == LinuxKeycodes.KEYCODE_BACK) {
             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {
                 val now = android.os.SystemClock.uptimeMillis()
@@ -808,8 +1068,10 @@ class LinuxContainerActivity : ComponentActivity() {
         pressed: Boolean,
         t: Long,
     ) {
-        val changed = if (pressed) pressedKeys.add(scan) else pressedKeys.remove(scan)
-        if (changed) sink.onKey(id, scan, pressed, t)
+        val wasDown = scan in pressedKeys || scan in pcPressedKeys
+        if (pressed) pressedKeys.add(scan) else pressedKeys.remove(scan)
+        val isDown = scan in pressedKeys || scan in pcPressedKeys
+        if (wasDown != isDown) sink.onKey(id, scan, isDown, t)
     }
 
     private fun injectChord(
@@ -848,21 +1110,29 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     private fun releasePressedInput(id: WindowId) {
+        cancelDragScroll()
+        imeView?.releasePcKeys()
         val sink = sink() ?: return
         val t = android.os.SystemClock.uptimeMillis()
         pressedKeys.toList().asReversed().forEach { sink.onKey(id, it, false, t) }
         pressedKeys.clear()
         if (pressedPointerButtons.isNotEmpty()) {
             pressedPointerButtons.toList().asReversed().forEach {
-                sink.onPointerButton(id, it, false, t)
+                forwardPointerButton(sink, id, it, false, t)
             }
             sink.onPointerFrame(id, t)
             pressedPointerButtons.clear()
         }
         touchLeftPressed = false
+        touchpadScroll.reset()
     }
 
     override fun onDestroy() {
+        cancelDragScroll()
+        screenshot?.destroy()
+        screenshot = null
+        pendingKeyboardOpen = false
+        imeView?.disposeEditor()
         imeSettingsScope.cancel()
         guestDragEndpoint?.let { endpoint ->
             endpoint.detach()
@@ -901,7 +1171,6 @@ class LinuxContainerActivity : ComponentActivity() {
 
     companion object {
         /** Process-wide because one Swan Back can outlive the focused Activity. */
-        private val backInputCoordinator = BackInputCoordinator()
     }
 }
 

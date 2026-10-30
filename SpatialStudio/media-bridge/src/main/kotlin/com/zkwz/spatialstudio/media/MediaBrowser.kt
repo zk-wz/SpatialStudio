@@ -7,11 +7,11 @@ import java.nio.file.LinkOption
 /** One bounded directory at a time; no guest shell, recursive search or symlink traversal. */
 data class MediaBrowserEntry(val relativePath: String, val name: String, val directory: Boolean)
 
-class MediaBrowser(appFilesRoot: File, mediaRoot: File) {
+class MediaBrowser(appFilesRoot: File, mediaRoot: File, allowedRoots: List<File> = listOf(appFilesRoot)) {
     private val files = appFilesRoot.canonicalFile
     private val root = mediaRoot.canonicalFile
     val rootPath: String = root.relativeTo(files).invariantSeparatorsPath
-    init { require(root.toPath().startsWith(files.toPath())) }
+    init { require(allowedRoots.any { root.toPath().startsWith(it.canonicalFile.toPath()) }) }
 
     fun resolve(relative: String): File {
         require(!File(relative).isAbsolute)

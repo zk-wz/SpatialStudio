@@ -2,7 +2,7 @@
 
 ## 责任
 主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、高级、设置；
-应用中心只是管理页中的一个模块；设置包含语言、文字大小、键盘、本机文件访问和版本信息），
+应用中心只是管理页中的一个模块；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
 目录快照来自 `CatalogStore.store`；图标优先消费 APK 固定 512px drawable，本地未知应用的 desktop Icon 由 catalog 有界查找、`StoreIconDecoder` 异步解码 JXL/PNG）、
 `DefaultWindowContainer`入口由`mainApp`呈现ManagementPage；组合根AppGraph由
@@ -30,10 +30,12 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - **UI 长任务必须走 `graph.appScope`，禁止 `rememberCoroutineScope()`**（页面
   离开组合即取消——release 验收实测中断 GPU provision："rememberCoroutineScope
   left the composition"）。诊断导出同样由 Application 级工具任务持有。
-- Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。 “全部”只汇总应用中心官方可下载入口；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，不计入“全部”。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+- Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。 “全部”汇总应用中心官方可下载入口及平台内置应用；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
 - imv与普通图形应用一致，已安装且入口有效时允许中心“打开”，未安装时提供安装操作；卡片和详情一致，文件关联启动独立，不把文件选择对话框列为独立文件管理器。
 - 管理页的标签、应用分类、查询与详情导航使用 `rememberSaveable`；Activity 重建不得把用户
   上下文静默重置，事务状态仍以 Application 级 `StoreController.tx` 为唯一来源。
+- 管理主面板默认880×600dp，最小780×480dp、最大1920×1080dp，默认容器使用ContentSize并在其内容根节点声明windowConstraints；应用中心两列至五列，标题右侧“已安装”、固定240dp搜索框及刷新整体靠右，剩余空白放在标题后，不拉伸搜索框。
+- 应用中心搜索框左侧“已安装”使用标准Switch，与当前分类/搜索叠加并按真实installed字段过滤；状态由Application级StoreController仅在内存保存，切页与Activity重建保留，新Application默认关闭，不写偏好或SavedState。输入设置“默认上锁”与“防误触模式”使用相同文字加Switch行，保存继续经过SettingsRepository。
 - `StoreTransactions` 持有异步事务状态并按本次 requestToken 忽略迟到回调；安装与卸载成功
   准备后直接提交，不提供二次确认；包/窗口保护与服务事务所有权不得绕过。提交前取消必须
   通知服务，解析期取消保留所有权到计划返回。计划准备完成后先下载实际所需的标准包，下载取消
@@ -55,6 +57,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 - StoreController 打开卡片时在 IO dispatcher 经 CatalogStore 重新解析已安装入口，
   失效/不可用显示错误；不得用 appId OR desktopId 首项匹配或执行未安装发现项。
+- 首页最近文件统一经StoreController.openGuestPath调用GIO默认应用解析，遵循现有MIME与标准desktop配置；不按扩展名写死应用，不以浏览器回退替代类型识别或打开失败。最近文件卡片固定500dp宽（默认内容区约3/5），使用统一浅色背景、细边框和小圆角，点击范围与卡片一致，窗口缩放不拉伸卡片；文件名保持单行并省略中间文本。
 
 - 运行中列表经 runningWindowItems 展示类型化来源与 OPENING/OPEN/CLOSING，只有
   OPEN 可点关闭；Host 媒体不匹配 pacman 应用名称或计入 Linux 卡片运行数。列表按
@@ -72,14 +75,11 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   同一 desktopId 在提交时同步占用启动资格；发现、已安装与详情共享 startingApps，
   完成、失败或取消后恢复按钮，收起提示或切页不解除占用。不同入口可以独立启动。
 
-- SettingsRepository 为 Application 级注入服务；SettingsPage 只呈现文字大小、本机文件访问
+- SettingsRepository 为 Application 级注入服务；SettingsPage 呈现语言、界面大小、首次引导、输入、本机文件访问
   和版本信息。文字大小默认为“中”，文件访问状态来自 `FileAccessController`，不能以本地
   保存的授权布尔值代替系统状态。Linux 环境、诊断、基准和恢复仍由内部服务维护，不作为
   管理页设置入口。
-- 设置采用左右两栏，左侧按常规/文件/关于区分分组标题与功能项，右侧只显示选中项；
-  选中状态在管理页持有并保存。文字大小右侧大150%、中125%、小100%各占一行，
-  重启按钮独立置于下方。文案保留用途、生效条件和必要操作提示；文件路径逐项说明
-  对应设备位置，不用裸路径代替说明，不添加泛化权限声明。
+- 设置与应用中心共用同一个ManagementNavigationPanel及左侧Augment：130dp宽、内容自然高度、相同内边距/选中样式/悬停反馈，不使用等高Subwindow。设置导航仅通用、引导、输入、文件、关于五项；通用合并语言和文字大小，正文保留分组并使用短距淡入/滑动，离页收起、返回保留选择。文字大小三档各占一行，重启按钮置于下方。固定中文页面、分组、导航及弹窗标题最多四字，应用名称保留完整身份。
 
 - Linux界面大小在既有设置提供大150%/中125%/小100%，linux.fontSize存储键和旧值兼容保留；公共launcher消费快照及子进程继承。Debug font_settings操作同一Repository，非Release IPC。统一Wayland呈现整体缩放并按应用管理中心默认主窗口参考首窗限幅；头显/工具包验收以实际证据为准，不用设置值冒称像素已通过。
 
@@ -164,3 +164,21 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - 数据管理仅消费catalog固定能力：详情页“卸载并清除应用数据”和“重置应用”必须经新鲜、单次确认，提示配置、缓存、个人资料会删除及套件影响；普通卸载继续直接执行并保留数据。确认后再次核对身份和停止状态，重置保留包、不自动打开；清除仅在明确卸载成功后执行一次，列表重试不重复删除，数据清理失败单独报告，不伪装全部成功。Debug数据Gate只使用自有缓存夹具和自有应用数据，不清用户资料。
 
 应用中心浏览与刷新只读取APK固定官方列表及本地安装入口，不预先探测目录服务。点击安装后才准备签名下载来源，网络或服务不可达显示“服务连接失败”，签名/版本不匹配显示下载信息校验失败；两者均不移除卡片，也不能进入包提交。
+
+- 设置的“输入”沿用KEYBOARD导航身份，包含软键盘及触控板滚动速度；减慢/加快每次10%、范围10%～200%，默认/恢复100%。状态来自SettingsRepository，写入成功立即用于所有Linux窗口，不要求重启；保存中、只读及边界禁用相应按钮。中英文资源一起维护。
+
+- Debug syscall_cost/syscall_cost_ptrace只执行固定、有界的只读微基准，用于相同UID/SELinux/调度上下文下比较原生、PRoot与最小追踪机制；无任意命令/路径参数。探针自身限制CPU范围，禁止修改宿主/产品会话，固定30秒结束，无默认监听；结果不代表应用响应已修复。
+
+首次初始化Gate通过Debug专用`initializationGate`构建属性增加独立安装后缀和明确标签，Linux资产及生产初始化流程相同；Release变体禁止该模式。Debug的environment_initialization_start只允许ABSENT且工作流IDLE的空环境，拒绝替换已有树；不得为通过测试在Gate分支预置软件、默认关联或启动脚本。
+
+- Debug session_recovery_probe仅供shell验证启动恢复幂等性：调用现有恢复入口并返回状态与Guest数量，不接受任意命令，不记录参数或正文；不得清理当前会话socket或重建进程，Release不含该入口。
+
+Debug的media_ui_path_input仅对精确播放器WindowId/rootId中已聚焦、IME_ACTION_GO的路径编辑器操作真实InputConnection；输入有界且不输出正文，可选择提交编辑动作或保留给可见前往按钮点击，不修改目录状态、不承担产品路径解析或绕过来源校验。
+
+- Application组合GuestImeSession与ChineseInputController，按已加载输入法/键盘/候选大小偏好统一配置；侧车真实提交直接送Native，避免重新进入ASCII过滤。输入法设置默认PICO系统、具名内置引擎或英文直通，full与system互斥在SettingsRepository原子执行，UI不修改系统IME。Debug固定拼音/切换/选词用例只操作明确的自有目标窗，状态输出限数量/几何/布尔值，不采集输入正文。
+
+- 主管理窗口的正文统一使用ManagementTypography.Body与ManagementBody（16sp/24sp行高、ManagementCaption灰色）；页面最高级标题为32sp/40sp行高、纯黑加粗，六页共用同一固定56dp高度的标题栏与24dp左边距，首页也显示页面标题，高级页不重复标题；分组标题24sp/32sp，小标题18sp/26sp，由公共组件承担；高级页的运行架构、主要能力、主要限制、Guest root与联系分组均使用与设置子页相同的分组标题组件。按钮/导航标签保留组件自身选中和禁用颜色，不从正文继承固定色。输入页分为键盘、输入法、触控板；候选大小和Ctrl＋空格Tips仅内置输入法显示，候选与滚动速度共用减小/数值/增大/恢复默认的点击控件，不附重复说明。保存成功无常驻消息，实际文字大小变更通过无重放事件显示一次短暂重启提示，失败保留错误反馈。
+
+- Debug管理页导航仅在自身Compose View上绑定可保存导航器的弱引用与设置选页回调，按绑定所有权清理；shell入口选择正式页面后继续以真实触摸/按键测试设置。Release同名绑定为空实现，不含Debug资源ID或入口；不得用静态单例保存UI导航。
+
+文件管理调试仅放debug源集，按稳定WindowId及当前原生根选择指针、输入和几何取证；file_browser_quick_access仅按精确路径调用正式设置事务，用于自有夹具清理或已授权恢复，不按共享快捷列表的位置删除或回滚整份偏好，不读取文件正文，不纳入只读smoke默认调用。

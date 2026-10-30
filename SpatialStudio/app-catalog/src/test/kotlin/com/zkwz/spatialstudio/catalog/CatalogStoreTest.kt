@@ -9,8 +9,40 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class CatalogStoreTest {
+    @Test fun `file applications require real visible desktops and refresh after uninstall`() {
+        val root = tmp.newFolder("file-choices-root"); val home = tmp.newFolder("file-choices-home")
+        fun desktop(relative: String, name: String, extra: String = ""): File = File(root, relative).apply {
+            parentFile.mkdirs(); writeText("[Desktop Entry]\nType=Application\nName=$name\nExec=/usr/bin/editor %F\n$extra")
+        }
+        val real = desktop("usr/share/applications/editor.desktop", "Editor")
+        desktop("usr/share/applications/hidden.desktop", "Hidden", "NoDisplay=true\n")
+        desktop("usr/share/applications/terminal.desktop", "Terminal", "Terminal=true\n")
+        val user = File(home, ".local/share/applications/user.desktop").apply { parentFile.mkdirs(); writeText("[Desktop Entry]\nType=Application\nName=User Editor\nExec=/usr/bin/editor %f\n") }
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, curatedJson = { """{"apps":[]}""" })
+        val choices = store.fileApplications()
+        assertEquals(listOf("editor.desktop", "user.desktop"), choices.map { it.desktopId })
+        assertEquals("/home/spatialdesktop/.local/share/applications/user.desktop", choices.last().guestDesktopPath)
+        assertEquals("/usr/share/applications/editor.desktop", choices.first().guestDesktopPath)
+        real.delete(); user.delete()
+        assertTrue(store.fileApplications().isEmpty())
+    }
+
     @get:Rule
     val tmp = TemporaryFolder()
+
+    @Test fun `built in file manager opens offline and belongs to tools without a guest executable`() {
+        val root = tmp.newFolder("files-root")
+        val home = tmp.newFolder("files-home")
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") },
+            curatedJson = { """{"apps":[],"builtinApps":[{"appId":"com.zkwz.spatialstudio.files","desktopId":"spatialstudio-files.desktop","packageName":"spatialstudio-files","backend":"host-files","name":"文件管理器"}]}""" })
+        store.refresh()
+        val card = store.store.value.installed.single { it.desktopId == "spatialstudio-files.desktop" }
+        assertEquals(StoreSource.BUILTIN, card.source)
+        assertEquals(StoreCategory.TOOLS, card.storeCategory)
+        assertEquals(StoreAction.OPEN, card.action)
+        assertFalse(card.installable)
+        assertEquals(BackendPolicy.HOST_FILES, checkNotNull(store.resolveInstalledLauncher(card)).backend)
+    }
 
     @Test fun `host player is installed and launchable offline without a Linux executable`() {
         val root = tmp.newFolder("host-root")

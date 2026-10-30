@@ -19,6 +19,23 @@ if (!selectedNdkProperties.isFile) {
     throw GradleException("Selected Android NDK is missing source.properties: $selectedNdkHome")
 }
 val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
+val initializationGate = providers.gradleProperty("initializationGate").orElse("false").get().let {
+    it.toBooleanStrictOrNull() ?: throw GradleException("initializationGate must be true or false")
+}
+// Debug-only bounded raw-syscall benchmark; never packaged in Release.
+val syscallCostJniDir = layout.buildDirectory.dir("syscallCostJni")
+val buildSyscallCost by tasks.registering(Exec::class) {
+    val output = syscallCostJniDir.get().file("arm64-v8a/libspatial_syscall_cost.so").asFile
+    val source = rootProject.file("../scripts/tests/proot-syscall-cost.c")
+    val compiler = selectedNdkHome.resolve("toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang")
+    inputs.files(source, selectedNdkProperties)
+    inputs.property("ndkHome", selectedNdkHome.absolutePath)
+    outputs.file(output)
+    doFirst { output.parentFile.mkdirs() }
+    commandLine(compiler.absolutePath, "-O2", "-Wall", "-Wextra", "-Werror", "-fPIE", "-pie", source.absolutePath, "-o", output.absolutePath)
+}
+tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(buildSyscallCost) }
+
 val childWindowTransparentEdgeDp =
     providers.gradleProperty("spatialChildWindowTransparentEdgeDp").orElse("12").get()
         .toIntOrNull()
@@ -35,6 +52,14 @@ fun Exec.linuxScript(
         *args,
     )
 }
+
+val prepareGuestIme by tasks.registering(Exec::class) {
+    workingDir = rootProject.file("..")
+    commandLine("python3", "scripts/guest-ime/prepare.py")
+    inputs.dir(rootProject.file("../scripts/guest-ime"))
+    outputs.dir(file("guest-ime-asset/chinese-ime"))
+}
+tasks.named("preBuild") { dependsOn(prepareGuestIme) }
 
 val prepareUsvg = tasks.register<Exec>("prepareUsvg") {
     workingDir = rootProject.file("..")
@@ -293,7 +318,7 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     )
 }
 buildGpuClients.configure { dependsOn(buildMesa) }
-val guestBaseSnapshot = providers.gradleProperty("guestBaseSnapshot").orElse("").get()
+val guestBaseSnapshot = providers.gradleProperty("guestBaseSnapshot").orElse(rootProject.extra["guestBaseSnapshot"].toString()).get()
 val fetchGuestBase = tasks.register<Exec>("fetchGuestBase") {
     group = "build"
     description = "Builds the offline guest-base overlay with Linux tools"
@@ -450,6 +475,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+        manifestPlaceholders["applicationLabel"] = "@string/app_name"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters.add("arm64-v8a") }
@@ -470,6 +496,14 @@ android {
         }
     }
     buildTypes {
+        getByName("debug") {
+            if (initializationGate) {
+                applicationIdSuffix = ".initialization"
+                versionNameSuffix = "-initialization-gate"
+                resValue("string", "initialization_gate_label", "SpatialStudio 初始化验证")
+                manifestPlaceholders["applicationLabel"] = "@string/initialization_gate_label"
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
@@ -487,12 +521,15 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Project JNI inputs precede dependency AARs: use the selected NDK runtime shared with libmpv.
+            pickFirsts += "**/libc++_shared.so"
         }
     }
     sourceSets["main"].jniLibs.srcDir(nativeBinariesDir)
     sourceSets["main"].jniLibs.srcDir(rustJniDir)
     // New-engine promotion is gated on Debug device evidence. Release retains framework.
     sourceSets["debug"].jniLibs.srcDir(mediaJniDir)
+    sourceSets["debug"].jniLibs.srcDir(syscallCostJniDir)
     sourceSets["debug"].assets.srcDir(mediaNoticesDir)
 
     androidResources {
@@ -508,6 +545,7 @@ android {
     sourceSets["main"].assets.srcDir(file("mesa-asset"))
     sourceSets["main"].assets.srcDir(file("guest-base-asset"))
     sourceSets["main"].assets.srcDir(file("shared-fonts-asset"))
+    sourceSets["main"].assets.srcDir(file("guest-ime-asset"))
     sourceSets["main"].assets.srcDir(rootProject.file("../benchmarks/assets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -519,6 +557,16 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+}
+
+tasks.matching { it.name == "mergeDebugNativeLibs" }.configureEach {
+    doLast {
+        val selected = mediaJniDir.get().file("arm64-v8a/libc++_shared.so").asFile
+        val merged = layout.buildDirectory.file("intermediates/merged_native_libs/debug/mergeDebugNativeLibs/out/lib/arm64-v8a/libc++_shared.so").get().asFile
+        check(selected.isFile && merged.isFile && selected.readBytes().contentEquals(merged.readBytes())) {
+            "OpenCV and Host media must share the selected NDK libc++ runtime"
+        }
     }
 }
 
@@ -592,4 +640,28 @@ val generateAppCenterDebugAssets by tasks.registering(GenerateAppCenterDebugAsse
 androidComponents.onVariants(androidComponents.selector().withBuildType("debug")) { variant ->
     variant.sources.res?.addGeneratedSourceDirectory(generateAppCenterDebugAssets) { it.resourceDirectory }
     variant.sources.assets?.addGeneratedSourceDirectory(generateAppCenterDebugAssets) { it.assetDirectory }
+}
+androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
+    if (initializationGate) it.enable = false
+}
+
+// Initial desktop applications use a separately frozen signed offline repository;
+// the rootfs/guest-base baseline used by all application bundles stays unchanged.
+abstract class GenerateInitialAppsTask : Exec() {
+    @get:org.gradle.api.tasks.OutputDirectory
+    abstract val assetDirectory: org.gradle.api.file.DirectoryProperty
+}
+
+androidComponents.onVariants { variant ->
+    val initialApps = tasks.register<GenerateInitialAppsTask>("generate${variant.name.replaceFirstChar { it.uppercaseChar() }}InitialApps") {
+        dependsOn("fetchGuestBase")
+        assetDirectory.set(layout.buildDirectory.dir("generated/initial-apps-${variant.name}"))
+        val arguments = mutableListOf("python3", rootProject.file("../AppCenterServer/scripts/initial-apps.py").path,
+            "--selection", rootProject.extra["appCenterSelection"].toString(), "--output",
+            "SpatialStudio/app/build/generated/initial-apps-${variant.name}/initial-apps")
+        if (variant.buildType == "release") arguments.add("--release")
+        commandLine(arguments)
+        outputs.upToDateWhen { false }
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(initialApps) { it.assetDirectory }
 }

@@ -208,15 +208,112 @@
     },
     {
       "name": "DeepSeek Harness",
-      "source": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/2fbf4359b82fb94c03dcce0b831660d87f12ea5c/apps/desktop/resources/icon.png",
+      "source": "https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/2fbf4359b82fb94c03dcce0b831660d87f12ea5c/apps/desktop/resources/icon-windows.png",
       "license": "MIT；DeepSeek商标仅用于应用识别",
-      "sourceSha256": "982c2859568d83d2576110a527c545f04641f4008bdb2cfeb6758f333c0fb07a",
-      "pngSha256": "bb7d1ec81950818a97965c54dc83b996a9e2f39b32daba17d90a439d338c29c2",
+      "sourceSha256": "12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972",
+      "pngSha256": "f6f48f1e28a1bc0fde00fc04a861115c0492d6204be11c8666cc17b3bf2d955e",
       "dimensions": [
         512,
         512
       ],
-      "transformation": "官方1104×1104 PNG等比例缩放至512×512"
+      "transformation": "官方Windows圆角版1024×1024 PNG原样保留于deepseek-harness-windows.png，Lanczos等比例缩放至512×512用于商店"
+    },
+    {
+      "name": "Typora",
+      "source": "https://downloads.typora.io/linux/typora_1.14.9_arm64.deb",
+      "package": "typora_1.14.9_arm64.deb",
+      "packageSha256": "4574902b011f7d371680547f3f4e1427f7b8d66af6e9819c182d9bc8dc86002c",
+      "member": "usr/share/typora/resources/assets/icon/icon_512x512.png",
+      "sourceSha256": "0d54bc6d4e471caa887a74da88afc1d424cdca97769f3f4c5fc0c05be76a781c",
+      "license": "LicenseRef-Typora",
+      "author": "Typora / Qiyun (Shanghai) Technology Ltd.",
+      "transformation": "厂商512×512 PNG原样保留，仅用于应用识别",
+      "pngSha256": "0d54bc6d4e471caa887a74da88afc1d424cdca97769f3f4c5fc0c05be76a781c",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "tabby",
+      "source": "https://github.com/Eugeny/tabby/releases/download/v1.0.238/tabby-1.0.238-linux-arm64.deb",
+      "package": "tabby-1.0.238-linux-arm64.deb",
+      "packageSha256": "a79e381455b8e1d9f4e253aa342323e2eb4d33ea204e7ec2d51dcd9dc7a137d0",
+      "member": "usr/share/icons/hicolor/512x512/apps/tabby.png",
+      "sourceSha256": "28055562b649cadf0c626fbf87387a9f62b713311a4317750469e9932aab6ccc",
+      "license": "MIT",
+      "author": "Tabby Developers",
+      "transformation": "官方512×512 PNG原样保留",
+      "pngSha256": "28055562b649cadf0c626fbf87387a9f62b713311a4317750469e9932aab6ccc",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "zotero",
+      "source": "https://www.zotero.org/support/_media/logo/zotero_512x512x32.png",
+      "sourceSha256": "83668c039474e48dec9bbfbe5c6c45ce31538f33a8125a4554d36ac5bc434e99",
+      "pngSha256": "83668c039474e48dec9bbfbe5c6c45ce31538f33a8125a4554d36ac5bc434e99",
+      "license": "LicenseRef-Zotero-Artwork",
+      "author": "Corporation for Digital Scholarship / Zotero contributors",
+      "transformation": "官方512×512 PNG原样保留，仅用于识别Zotero；品牌使用依据https://www.zotero.org/support/brand",
+      "dimensions": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "evince",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/evince-1:48.4-1-aarch64.pkg.tar.xz",
+      "package": "evince-1:48.4-1-aarch64.pkg.tar.xz",
+      "packageSha256": "dceac4f7fca4bdde91fb58028c2949c24acf7c155b7b471b482548b68f92d009",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.gnome.Evince.svg",
+      "sourceSha256": "0d2596135d3b2de4c32cd332f325faabe68c36912886ba2804d27c5b09b624c3",
+      "license": "GPL-2.0-or-later",
+      "author": "GNOME contributors",
+      "transformation": "SVG原样保留，rsvg-convert输出512×512 PNG",
+      "dimensions": [
+        512,
+        512
+      ],
+      "pngSha256": "64eaf941763469b5a32a8359f9a527523f0b2661cd834aeb16d9f2c522b3d054"
+    },
+    {
+      "name": "okular",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/breeze-icons-6.30.0-1-aarch64.pkg.tar.xz",
+      "package": "breeze-icons-6.30.0-1-aarch64.pkg.tar.xz",
+      "packageSha256": "4bae4689032501156687a227024e56554820747644953c67fc8d2e2b6b0b045a",
+      "member": "usr/share/icons/breeze/apps/48/okular.svg",
+      "sourceSha256": "f049e5ddc1e7843ad55ae60f1873da793a8d6de2649fa37bd4c6a7a6288d3ff6",
+      "license": "LGPL-3.0-or-later AND LGPL-2.1-only",
+      "author": "KDE contributors",
+      "transformation": "SVG原样保留，rsvg-convert输出512×512 PNG",
+      "dimensions": [
+        512,
+        512
+      ],
+      "pngSha256": "a61a146206c3d9df70fe6e3c946673c2c5963c0575ae245b6deae258ad37ba38",
+      "licenseSources": [
+        "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/core/licenses-20240728-1-any.pkg.tar.xz"
+      ],
+      "licensePackageSha256": "a5c4e6248f2b733a5def2ea84c885a8a6a538406bacd1ebd0fd241e37cf0b56b"
+    },
+    {
+      "name": "papers",
+      "source": "https://pkgmirror.sametimetomorrow.net/aarch64/repos/2026/09/21/extra/papers-50.3-1-aarch64.pkg.tar.xz",
+      "package": "papers-50.3-1-aarch64.pkg.tar.xz",
+      "packageSha256": "489fbff28dddd493d4c77794d627a356da6acc9bfac1afbf9e333d480f2b6e11",
+      "member": "usr/share/icons/hicolor/scalable/apps/org.gnome.Papers.svg",
+      "sourceSha256": "8262ba8f8e9e588270146e50a393117d06766b8c18d663ce2db1b0c1a4c28575",
+      "license": "GPL-2.0-or-later",
+      "author": "GNOME contributors",
+      "transformation": "SVG原样保留，rsvg-convert输出512×512 PNG",
+      "dimensions": [
+        512,
+        512
+      ],
+      "pngSha256": "6e382b3c45d2abcfd2fa0d4c85f834b18dd2b821bb5f0550ca002df48ed5b942"
     }
   ],
   "localVectors": [

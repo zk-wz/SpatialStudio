@@ -42,12 +42,95 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 class SpatialApplication : Application(), SpatialWindowHostProvider {
+    override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }
+    override val translationPreferences get() = graph.settings.snapshot.value.values.translation
+    override val translationSettings get() = graph.settings.snapshot.filter { it.ready }.map { it.values.translation }.distinctUntilChanged()
+    override val fileBrowserPreferences: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.FileBrowserPreferences>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.fileBrowser }.distinctUntilChanged()
+
+    override fun saveFileBrowserHidden(value: Boolean, complete: (Boolean) -> Unit) {
+        graph.appScope.launch { complete(graph.settings.saveFileBrowserHidden(value).await()) }
+    }
+    override fun editFileQuickAccess(path: String, add: Boolean, complete: (Boolean) -> Unit) {
+        graph.appScope.launch(Dispatchers.IO) {
+            val success = runCatching {
+                val repository = com.zkwz.spatialstudio.windowhost.androidFileRepository(this@SpatialApplication)
+                val key = if (add) repository.pathFor(repository.directory(path)) else path
+                graph.settings.editFileQuickAccess(key, add).await()
+            }.getOrDefault(false)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { complete(success) }
+        }
+    }
+    override fun managedFileApplications(complete: (List<com.zkwz.spatialstudio.windowhost.FileOpenApplication>?) -> Unit) {
+        graph.appScope.launch(Dispatchers.IO) {
+            val choices = runCatching {
+                val applications = graph.catalog.fileApplications()
+                val installed = graph.catalog.store.value.installed.associateBy { it.desktopId }
+                applications.map { application ->
+                    val item = installed[application.desktopId]
+                    val file = item?.let(graph.storeController::resolveIconFile)
+                    val localIcon = if (file != null && item != null) graph.storeController.iconDecoder.decodeFile(file,
+                        "open-with:${graph.storeController.iconCacheKey(item,file)}:96", 96) else null
+                    val bundled = if (item != null && item.source != com.zkwz.spatialstudio.catalog.StoreSource.LOCAL)
+                        com.zkwz.spatialstudio.content.store.bundledStoreIcon(application.desktopId) else null
+                    val realIcon = localIcon ?: bundled?.let(::renderFileApplicationIcon)
+                    com.zkwz.spatialstudio.windowhost.FileOpenApplication(application.desktopId, application.name,
+                        realIcon ?: renderFileApplicationIcon(com.zkwz.spatialstudio.R.drawable.store_generic), realIcon == null)
+                }
+            }.getOrNull()
+            kotlinx.coroutines.withContext(Dispatchers.Main) { complete(choices) }
+        }
+    }
+    private fun renderFileApplicationIcon(resourceId: Int): android.graphics.Bitmap? = runCatching {
+        val drawable = requireNotNull(androidx.core.content.res.ResourcesCompat.getDrawable(resources, resourceId, null))
+        val bitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+        val width = drawable.intrinsicWidth.coerceAtLeast(1)
+        val height = drawable.intrinsicHeight.coerceAtLeast(1)
+        val scale = minOf(96f / width, 96f / height)
+        val actualWidth = (width * scale).toInt().coerceAtLeast(1)
+        val actualHeight = (height * scale).toInt().coerceAtLeast(1)
+        val left = (96 - actualWidth) / 2; val top = (96 - actualHeight) / 2
+        drawable.setBounds(left, top, left + actualWidth, top + actualHeight)
+        drawable.draw(android.graphics.Canvas(bitmap))
+        bitmap
+    }.getOrNull()
+    override fun openManagedFileWith(path: String, desktopId: String, complete: (Boolean) -> Unit) = openManagedFile(path, desktopId, complete)
+    override fun openManagedFile(path: String, complete: (Boolean) -> Unit) {
+        openManagedFile(path, null, complete)
+    }
+
+    private fun openManagedFile(path: String, desktopId: String?, complete: (Boolean) -> Unit) {
+        if (!::graph.isInitialized) { complete(false); return }
+        graph.appScope.launch(Dispatchers.IO) {
+            val opened = runCatching {
+                val repository = com.zkwz.spatialstudio.windowhost.androidFileRepository(this@SpatialApplication)
+                val file = repository.resolve(path)
+                require(file.isFile && file.canRead())
+                val guest = if (path == repository.homePath || path.startsWith(repository.homePath + "/")) path else "/mnt/android" + file.path
+                when (val result = graph.storeController.openGuestPath(guest, desktopId).await()) {
+                    is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Rejected -> false
+                    is com.zkwz.spatialstudio.content.store.StoreLaunchResult.HostWindow -> true
+                    is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Command -> when (val outcome = result.outcome) {
+                        is com.zkwz.spatialstudio.supervisor.LaunchOutcome.Completed -> outcome.exit.exitCode == 0 && outcome.exit.signal == null
+                        is com.zkwz.spatialstudio.supervisor.LaunchOutcome.TimedOut -> true
+                        else -> false
+                    }
+                }
+            }.getOrDefault(false)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { complete(opened) }
+        }
+    }
+
     val imageDecoder by lazy {
         com.zkwz.spatialstudio.image.HostImageDecoder(this, HostImageDecodeService::class.java, NativeBridge::nativeImageValidate, report = { event, fields ->
             StructuredLog.event(LogLevel.INFO, Component.RUNTIME_SUPERVISOR, event, fields = fields)
         })
     }
     private var imageSocketBroker: com.zkwz.spatialstudio.image.ImageSocketBroker? = null
+    override var chineseInput: com.zkwz.spatialstudio.windowhost.ChineseInputController? = null
+        private set
+
+    private var hostOpenBroker: com.zkwz.spatialstudio.supervisor.HostOpenBroker? = null
 
     @Synchronized
     fun startImageSocketBroker() {
@@ -67,15 +150,69 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
     lateinit var graph: AppGraph
         private set
 
+    override val screenshotPreferences: com.zkwz.spatialstudio.windowhost.ScreenshotPreferences
+        get() = graph.settings.snapshot.value.let { if (it.ready) it.values.screenshot else com.zkwz.spatialstudio.windowhost.ScreenshotPreferences(enabled = false) }
+
+    override fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? {
+        if (bytes.size !in 8..(16 * 1024 * 1024) || !bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119,80,78,71,13,10,26,10))) return null
+        return android.os.ParcelFileDescriptor.adoptFd(NativeBridge.nativeImageCreateInput(bytes)).use { encoded ->
+            imageDecoder.decode(encoded, 1).use { decoded ->
+                check(decoded.width.toLong() * decoded.height <= 20_000_000L)
+                val pixels = ByteArray(decoded.stride * decoded.height)
+                var offset = 0
+                while (offset < pixels.size) {
+                    val count = android.system.Os.pread(decoded.fd.fileDescriptor, pixels, offset, pixels.size - offset, offset.toLong())
+                    check(count > 0); offset += count
+                }
+                android.graphics.Bitmap.createBitmap(decoded.width, decoded.height, android.graphics.Bitmap.Config.ARGB_8888).also { bitmap ->
+                    check(bitmap.rowBytes == decoded.stride)
+                    bitmap.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(pixels))
+                }
+            }
+        }
+    }
+
     override val windowHost: SpatialWindowHost
         get() = graph.windowHost
 
     override val surfaceSink: com.zkwz.spatialstudio.windowhost.LinuxSurfaceSink?
         get() = graph.compositorHost
 
+    override val linuxInputMethod: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxInputMethod>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.linuxInputMethod }.distinctUntilChanged()
+
     override val linuxSoftKeyboardOnClick: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }
             .map { it.values.linuxSoftKeyboardOnClick }.distinctUntilChanged()
+
+    private val pcKeyboardSupport by lazy { com.zkwz.spatialstudio.windowhost.PicoPcKeyboardSupport(this) }
+
+    override val linuxKeyboardMode: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.linuxKeyboardMode }.distinctUntilChanged()
+            .map { mode ->
+                if (mode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && !pcKeyboardSupport.isAvailable())
+                    com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN else mode
+            }
+
+    override val windowHandProtectionDefaultLocked: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtectionDefaultLocked }.distinctUntilChanged()
+
+    override val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtection }.distinctUntilChanged()
+
+    override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowDragScroll }.distinctUntilChanged()
+
+    override val dragScrollPreferences: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.DragScrollPreferences>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.dragScroll }.distinctUntilChanged()
+
+    override fun rememberApplicationDragScrollMode(appId: String, enabled: Boolean) {
+        graph.settings.saveApplicationDragScrollMode(appId, enabled)
+    }
+
+    override val linuxTouchpadScrollPercent: kotlinx.coroutines.flow.Flow<Int>
+        get() = graph.settings.snapshot.filter { it.ready }
+            .map { it.values.linuxTouchpadScrollPercent }.distinctUntilChanged()
 
 
     override fun onCreate() {
@@ -160,6 +297,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 prepareSharedFonts = com.zkwz.spatialstudio.rootfs.SharedFontProvisioner { name ->
                     assets.open("shared-fonts/$name")
                 }::ensureInstalled,
+                prepareDesktopIntegration = { root ->
+                    com.zkwz.spatialstudio.rootfs.HostApplications.ensureInstalled(root)
+                    com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(root,
+                        com.zkwz.spatialstudio.pkgman.CandidateProfiles.desktopIntegration)
+                },
             )
             rootfsManager.onStartupRecovery()
             try {
@@ -194,6 +336,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
                     result = "error", fields = mapOf("reason" to reason),
                 ) },
+                checkFullKeyboard = pcKeyboardSupport::isAvailable,
             )
             val catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
                 rootfsDir = {
@@ -268,6 +411,22 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 codecEnvironment = { codecBroker.environment() }) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
+            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), assets::open, supervisor)
+            chineseInput = com.zkwz.spatialstudio.windowhost.ChineseInputController(appScope, guestIme::exchange,
+                forward = { id, scan, pressed, time ->
+                    com.zkwz.spatialstudio.compositor.CompositorNative.nativeKey(id.raw, scan, pressed, time.toInt())
+                },
+                preedit = compositorHost::imePreedit, commit = { com.zkwz.spatialstudio.compositor.CompositorNative.nativeImeCommit(it) },
+                reportFailure = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
+                    result = "degraded", fields = mapOf("reason" to "chinese_input_unavailable")) },
+                canDiscover = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING })
+            compositorHost.chineseInput = chineseInput
+            appScope.launch(Dispatchers.Main.immediate) {
+                settings.snapshot.filter { it.ready }.map { it.values }.distinctUntilChanged().collect { preferences ->
+                    chineseInput?.setFullKeyboard(preferences.linuxKeyboardMode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && pcKeyboardSupport.isAvailable())
+                    chineseInput?.configure(preferences.linuxInputMethod, preferences.linuxBuiltinInputMethod, preferences.linuxInputMethodScalePercent)
+                }
+            }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)
             val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
                 File(filesDir, "linux/runtime/package.sock")
@@ -334,19 +493,56 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                         rootfsManager.install(manifest, force = true)
                     },
                     refreshAfterInstall = { catalog.refreshAfterRootfsChange() },
+                    prepareApplications = {
+                        val manifest = assets.open("initial-apps/manifest.json").use { it.readBytes() }
+                        if (org.json.JSONObject(manifest.toString(Charsets.UTF_8)).optBoolean("enabled", true)) {
+                            val initialApps = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name -> assets.open("initial-apps/$name") }
+                            check(provisioner.ensureInitialApplications(initialApps))
+                        }
+                    },
                 ),
                 appScope = appScope,
             )
 
 
+            hostOpenBroker = com.zkwz.spatialstudio.supervisor.HostOpenBroker(File(filesDir, "linux/runtime/host-open.sock"), open = { request ->
+                when (request.application) {
+                    "com.zkwz.spatialstudio.player" -> {
+                        val sources = com.zkwz.spatialstudio.media.androidMediaSources(this)
+                        val source = request.file?.let { guestMediaSource(it, sources) }
+                        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5000) { kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            if (source == null) windowHost.openMediaLibrary("SpatialStudio播放器").raw
+                            else windowHost.openMediaPlayer(sources.relative(source), source.name).raw
+                        } } }
+                    }
+                    "com.zkwz.spatialstudio.files" -> {
+                        val files = com.zkwz.spatialstudio.windowhost.androidFileRepository(this)
+                        val path = request.file?.let { value ->
+                            val translated = if (value.startsWith("/mnt/android/")) value.removePrefix("/mnt/android") else value
+                            files.normalize(translated).also { require(it == translated); files.directory(it) }
+                        } ?: files.homePath
+                        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(5000) { kotlinx.coroutines.withContext(Dispatchers.Main) {
+                            windowHost.openFileManager(path).raw
+                        } } }
+                    }
+                    else -> throw IllegalArgumentException("unknown Host application")
+                }
+            }, report = { event, fields ->
+                StructuredLog.event(LogLevel.INFO, Component.RUNTIME_SUPERVISOR, event, fields = fields)
+            })
+
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
+            if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY && onboarding.completed.value) {
+                graph.tools.rootfsInstall.prepareExisting()
+            }
             launch { mainApp(this, graph, onboarding) }
 
             appScope.launch {
                 supervisor.state.collect { state ->
                     if (state != com.zkwz.spatialstudio.supervisor.SessionState.RUNNING &&
-                        state != com.zkwz.spatialstudio.supervisor.SessionState.STARTING && codecBrokerDelegate.isInitialized()) {
-                        codecBroker.close()
+                        state != com.zkwz.spatialstudio.supervisor.SessionState.STARTING) {
+                        guestIme.disconnect()
+                        if (codecBrokerDelegate.isInitialized()) codecBroker.close()
                     }
                 }
             }

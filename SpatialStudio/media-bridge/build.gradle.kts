@@ -30,5 +30,6 @@ android {
 }
 
 dependencies {
+    implementation(project(":file-manager"))
     testImplementation(libs.junit)
 }

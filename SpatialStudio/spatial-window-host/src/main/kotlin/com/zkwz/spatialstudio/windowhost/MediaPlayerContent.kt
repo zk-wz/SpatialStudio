@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,6 +27,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import com.pico.spatial.ui.design.*
@@ -61,15 +67,19 @@ internal fun MediaPlayerContent(
 ) {
     val english = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language != "zh"
     fun label(zh: String, en: String) = if (english) en else zh
-    val browser = remember(filesRoot) { MediaBrowser(filesRoot, File(filesRoot, "linux/home")) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val sourceAccess = remember(filesRoot) { com.zkwz.spatialstudio.media.androidMediaSources(context) }
+    val mediaRoot = source?.let(sourceAccess::rootFor) ?: sourceAccess.homeRoot
+    val browser = remember(filesRoot, mediaRoot) { sourceAccess.browser(source) }
+    val fileBrowser = remember(sourceAccess) { MediaFileBrowser(sourceAccess) }
     var panel by rememberSaveable { mutableStateOf(PlayerPanel.NONE) }
     var tab by rememberSaveable { mutableStateOf(PlayerSettingsTab.PICTURE) }
     var subtitlesOnly by rememberSaveable { mutableStateOf(false) }
-    var showHidden by rememberSaveable { mutableStateOf(false) }
-    var directory by rememberSaveable { mutableStateOf(browser.rootPath) }
+    var directory by rememberSaveable { mutableStateOf(fileBrowser.homePath) }
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var interaction by remember { mutableLongStateOf(0L) }
     var chromeHeightPx by remember { mutableIntStateOf(0) }
+    var fileButtonBounds by remember { mutableStateOf<IntRect?>(null) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val contentEdge = with(density) { edgePx.toDp() }
     val contentShape = RoundedCornerShape(with(density) { cornerPx.toDp() })
@@ -92,7 +102,7 @@ internal fun MediaPlayerContent(
     fun openFiles(subtitles: Boolean) {
         touched()
         subtitlesOnly = subtitles
-        directory = source?.parentFile?.canonicalFile?.relativeTo(filesRoot.canonicalFile)?.invariantSeparatorsPath ?: browser.rootPath
+        directory = source?.parentFile?.let(fileBrowser::pathFor) ?: fileBrowser.homePath
         panel = PlayerPanel.FILES
     }
     LaunchedEffect(interaction, canHide, controlsVisible) {
@@ -105,7 +115,7 @@ internal fun MediaPlayerContent(
     }
     PicoTheme(colorScheme = PicoTheme.colorScheme.copy(labelPrimary = Color.White, labelSecondary = PlayerSecondaryText, labelTertiary = PlayerSecondaryText)) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        Box(Modifier.fillMaxSize().handProtectedContent().pointerInput(Unit) {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -136,7 +146,8 @@ internal fun MediaPlayerContent(
                             enabled = snapshot.state in setOf(MediaPlaybackState.PLAYING, MediaPlaybackState.PAUSED, MediaPlaybackState.COMPLETED),
                             onClick = { send(if (snapshot.state == MediaPlaybackState.PLAYING) MediaCommand.Pause else MediaCommand.Play) })
                         Text(source?.name.orEmpty(), Modifier.weight(1f), color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        PlayerIconButton(PlayerSymbol.FOLDER, label("选择文件", "Choose file"), selected = panel == PlayerPanel.FILES, onClick = { openFiles(false) })
+                        PlayerIconButton(PlayerSymbol.FOLDER, label("选择文件", "Choose file"), selected = panel == PlayerPanel.FILES,
+                            modifier = Modifier.onGloballyPositioned { fileButtonBounds = it.boundsInWindow().roundToIntRect() }, onClick = { openFiles(false) })
                         PlayerIconButton(PlayerSymbol.MORE, label("更多", "More"), selected = panel == PlayerPanel.SETTINGS,
                             onClick = { touched(); panel = if (panel == PlayerPanel.SETTINGS) PlayerPanel.NONE else PlayerPanel.SETTINGS })
                     }
@@ -156,24 +167,45 @@ internal fun MediaPlayerContent(
                 }
             }
             }
-            if (panel != PlayerPanel.NONE) {
+            run {
+                val filePosition = fileButtonBounds?.let { anchor ->
+                    // The controls after this button occupy 40dp + 8dp, then 12dp bar padding.
+                    FileManagerPopupPosition(anchor, with(density) { (PLAYER_PANEL_OUTSET + chromeInset + 60.dp).roundToPx() },
+                        with(density) { PLAYER_PANEL_GAP.roundToPx() })
+                } ?: panelPosition
+                FileManagerSubwindow(onDismiss = { touched(); panel = if (subtitlesOnly) PlayerPanel.SETTINGS else PlayerPanel.NONE },
+                    size = DpSize(PLAYER_PANEL_WIDTH, PLAYER_PANEL_HEIGHT), visible = panel == PlayerPanel.FILES, position = filePosition) {
+                    FileManagerPanel(fileBrowser.repository,
+                        FileBrowserRequest(if (subtitlesOnly) label("选择字幕", "Choose subtitle") else label("选择视频", "Choose video"),
+                            extensions = if (subtitlesOnly) MediaBrowser.SUBTITLE_EXTENSIONS.toSet() else MediaLibrary.EXTENSIONS),
+                        directory = directory, navigate = { directory = it },
+                        close = { touched(); panel = if (subtitlesOnly) PlayerPanel.SETTINGS else PlayerPanel.NONE },
+                        visibleEntries = { entries -> visibleFiles(entries.associate { entry ->
+                            (if (entry.directory) entry.path else fileBrowser.repository.relativeTransport(entry.path, sourceAccess.filesRoot)) to {
+                                if (entry.directory) directory = entry.path
+                                else {
+                                    chooseFile(fileBrowser.selection(entry.path, subtitlesOnly), subtitlesOnly)
+                                    if (subtitlesOnly) { tab = PlayerSettingsTab.SUBTITLES; panel = PlayerPanel.SETTINGS } else panel = PlayerPanel.NONE
+                                    touched()
+                                }
+                            }
+                        }) },
+                        choose = { entry ->
+                            chooseFile(fileBrowser.selection(entry.path, subtitlesOnly), subtitlesOnly)
+                            if (subtitlesOnly) { tab = PlayerSettingsTab.SUBTITLES; panel = PlayerPanel.SETTINGS } else panel = PlayerPanel.NONE
+                            touched()
+                        })
+                }
+            }
+            if (panel == PlayerPanel.SETTINGS) {
                 SpatialPopup(onDismissRequest = { touched(); panel = PlayerPanel.NONE },
                     modifier = Modifier.requiredSize(PLAYER_PANEL_WIDTH, PLAYER_PANEL_HEIGHT),
                     popupPositionProvider = panelPosition, cornerRadius = 16.dp,
                     defaultMinWidth = PLAYER_PANEL_WIDTH, defaultMinHeight = PLAYER_PANEL_HEIGHT,
                     properties = PopupProperties(focusable = false, dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false)) {
-                if (panel == PlayerPanel.FILES) {
-                    PlayerFileBrowser(browser, directory, subtitlesOnly, english, showHidden,
-                        setShowHidden = { showHidden = it },
-                        navigate = { directory = it }, close = { touched(); panel = if (subtitlesOnly) PlayerPanel.SETTINGS else PlayerPanel.NONE },
-                        visibleFiles = visibleFiles,
-                        choose = { entry ->
-                            chooseFile(entry, subtitlesOnly)
-                            if (subtitlesOnly) { tab = PlayerSettingsTab.SUBTITLES; panel = PlayerPanel.SETTINGS } else panel = PlayerPanel.NONE
-                            touched()
-                        })
-                } else {
-                    Column(Modifier.fillMaxSize().background(PlayerPanelBackground).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                HostPcKeyboardAnchor()
+                    val settingsScroll = rememberScrollState()
+                    Column(Modifier.fillMaxSize().handProtectedContent().background(PlayerPanelBackground).hostDragScroll(settingsScroll).verticalScroll(settingsScroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(label("播放设置", "Playback settings"), Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                             PlayerIconButton(PlayerSymbol.CLOSE, label("关闭", "Close"), onClick = { touched(); panel = PlayerPanel.NONE })
@@ -242,61 +274,9 @@ internal fun MediaPlayerContent(
                             Text(label("选择其他字幕", "Choose another subtitle"))
                         }
                     }
-                }
             }
             }
         }
-        }
-    }
-}
-
-@Composable
-private fun PlayerFileBrowser(browser: MediaBrowser, directory: String, subtitles: Boolean, english: Boolean, showHidden: Boolean,
-    setShowHidden: (Boolean) -> Unit,
-    navigate: (String) -> Unit, close: () -> Unit, visibleFiles: (Map<String, () -> Unit>) -> Unit, choose: (MediaBrowserEntry) -> Unit) {
-    val listing by produceState<Result<List<MediaBrowserEntry>>?>(null, directory, subtitles, showHidden) {
-        value = null
-        value = withContext(Dispatchers.IO) { runCatching { browser.list(directory, subtitles, showHidden = showHidden) } }
-    }
-    val currentListing = listing
-    val entries = currentListing?.getOrNull().orEmpty()
-    DisposableEffect(currentListing, directory, subtitles, showHidden) {
-        visibleFiles(entries.associate { entry ->
-            entry.relativePath to { if (entry.directory) navigate(entry.relativePath) else choose(entry) }
-        })
-        onDispose { visibleFiles(emptyMap()) }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().background(PlayerPanelBackground)) {
-        val listHeight = (maxHeight - 200.dp).coerceAtLeast(96.dp)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (subtitles) { if (english) "Choose subtitle" else "选择字幕" } else if (english) "Choose video" else "选择视频",
-                    Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                PlayerIconButton(PlayerSymbol.CLOSE, if (english) "Close" else "关闭", onClick = close)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PlayerIconButton(PlayerSymbol.UP, if (english) "Parent folder" else "上级文件夹", enabled = directory != browser.rootPath, onClick = { navigate(File(directory).parent ?: browser.rootPath) })
-                Text(if (directory == browser.rootPath) { if (english) "Home" else "主目录" } else directory.removePrefix(browser.rootPath + "/"), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (english) "Show hidden files" else "显示隐藏文件", Modifier.weight(1f), fontSize = 14.sp)
-                Switch(checked = showHidden, onCheckedChange = setShowHidden)
-            }
-            when {
-                currentListing == null -> Text(if (english) "Loading…" else "正在读取…")
-                currentListing.isFailure -> Text(if (english) "Unable to open this folder" else "无法打开此文件夹")
-                entries.isEmpty() -> Text(if (english) "No matching files" else "没有可选文件")
-                else -> LazyColumn(Modifier.fillMaxWidth().height(listHeight), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(entries, key = { it.relativePath }) { entry ->
-                        PlayerButton(onClick = { if (entry.directory) navigate(entry.relativePath) else choose(entry) }, modifier = Modifier.fillMaxWidth()) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PlayerGlyph(if (entry.directory) PlayerSymbol.FOLDER else PlayerSymbol.VIDEO, PlayerSecondaryText)
-                                PlayerOverflowLabel(entry.name, Modifier.weight(1f))
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -321,7 +301,7 @@ private fun PlayerChoice(label: String, selected: String, enabled: Boolean, choi
 }
 
 @Composable
-private fun PlayerOverflowLabel(label: String, modifier: Modifier = Modifier) {
+internal fun PlayerOverflowLabel(label: String, modifier: Modifier = Modifier) {
     var truncated by remember(label) { mutableStateOf(false) }
     Text(label, modifier.then(if (truncated) Modifier.tooltip(text = label) else Modifier), maxLines = 1,
         overflow = TextOverflow.Ellipsis, onTextLayout = { truncated = it.hasVisualOverflow })

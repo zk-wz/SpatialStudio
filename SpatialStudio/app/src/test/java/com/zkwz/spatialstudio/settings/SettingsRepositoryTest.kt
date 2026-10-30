@@ -1,6 +1,10 @@
 package com.zkwz.spatialstudio.settings
 
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
+import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
+import com.zkwz.spatialstudio.windowhost.LinuxInputMethod
+import com.zkwz.spatialstudio.windowhost.InputMethodSettings
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.*
@@ -10,6 +14,370 @@ import org.junit.Test
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SettingsRepositoryTest {
+    @Test fun fileBrowserChoicesSurviveReopenAndPreserveUnknownFields() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertTrue(repo.saveFileBrowserHidden(true).await())
+        assertTrue(repo.editFileQuickAccess("/home/spatialdesktop/Documents", true).await())
+        assertTrue(repo.editFileQuickAccess("/mnt/shared/Download", true).await())
+        assertTrue(repo.editFileQuickAccess("/home/spatialdesktop/Documents", true).await())
+        val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertTrue(reopened.preferences().fileBrowser.showHidden)
+        assertEquals(listOf("/home/spatialdesktop/Documents", "/mnt/shared/Download"), reopened.preferences().fileBrowser.quickAccess)
+        assertTrue(reopened.editFileQuickAccess("/home/spatialdesktop/Documents", false).await())
+        assertEquals(listOf("/mnt/shared/Download"), reopened.preferences().fileBrowser.quickAccess)
+        assertEquals(17, JSONObject(storage.text!!).getInt("future"))
+        storage.failWrite = true
+        assertFalse(reopened.saveFileBrowserHidden(false).await())
+        assertTrue(reopened.preferences().fileBrowser.showHidden)
+        assertFalse(reopened.editFileQuickAccess("../untrusted", true).await())
+        assertFalse(reopened.editFileQuickAccess("/home/../untrusted", true).await())
+    }
+
+    @Test fun applicationScrollModesPersistIndependentlyAndHonorTheRememberSwitch() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertFalse(repo.saveApplicationDragScrollMode("org.example.app", true).await())
+        assertTrue(repo.saveWindowDragScrollDefaultEnabled(true).await())
+        assertTrue(repo.saveWindowDragScrollRememberApplications(true).await())
+        assertTrue(repo.saveApplicationDragScrollMode("org.example.app", false).await())
+        assertTrue(repo.saveApplicationDragScrollMode("org.example.other", true).await())
+        val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences()
+        assertFalse(reopened.dragScroll.initialMode("org.example.app"))
+        assertTrue(reopened.dragScroll.initialMode("org.example.other"))
+        assertTrue(reopened.dragScroll.initialMode("org.example.fresh"))
+        assertEquals(17, JSONObject(storage.text!!).getInt("future"))
+        assertTrue(repo.saveWindowDragScrollRememberApplications(false).await())
+        assertFalse(repo.saveApplicationDragScrollMode("org.example.other", false).await())
+        assertTrue(repo.preferences().windowDragScrollApplicationModes.getValue("org.example.other"))
+        assertTrue(repo.forgetApplicationDragScrollMode("org.example.other").await())
+        assertFalse("org.example.other" in repo.preferences().windowDragScrollApplicationModes)
+        assertTrue("org.example.app" in repo.preferences().windowDragScrollApplicationModes)
+    }
+
+    @Test fun rapidModeChangesCannotPersistAnOlderChoiceAndFailedWritesKeepPreviousRecords() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertTrue(repo.saveWindowDragScrollRememberApplications(true).await())
+        val first = repo.saveApplicationDragScrollMode("org.example.app", true)
+        val last = repo.saveApplicationDragScrollMode("org.example.app", false)
+        first.await(); last.await()
+        assertFalse(repo.preferences().windowDragScrollApplicationModes.getValue("org.example.app"))
+        val before = storage.text
+        storage.failWrite = true
+        assertFalse(repo.saveApplicationDragScrollMode("org.example.app", true).await())
+        assertEquals(before, storage.text)
+        assertFalse(repo.preferences().windowDragScrollApplicationModes.getValue("org.example.app"))
+        assertFalse(repo.saveApplicationDragScrollMode("../file", true).await())
+    }
+
+    @Test fun dragScrollProvisionDefaultsOnAndModeDefaultsOffWithoutChangingOtherSettings() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val before = repo.preferences()
+        assertTrue(before.windowDragScroll)
+        assertFalse(before.windowDragScrollDefaultEnabled)
+        assertFalse(before.windowDragScrollRememberApplications)
+        assertEquals(0, storage.writes)
+        assertTrue(repo.saveWindowDragScroll(true).await())
+        assertEquals(before.copy(windowDragScroll = true), repo.preferences())
+        assertEquals(17, JSONObject(storage.text!!).getInt("future"))
+        assertTrue(SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences().windowDragScroll)
+        assertTrue(repo.saveWindowDragScroll(false).await())
+        repo.reload()
+        assertFalse(repo.preferences().windowDragScroll)
+        for (value in listOf("\"true\"", "1", "null", "[]")) {
+            assertTrue(SettingsCodec.decode("""{"schemaVersion":1,"window.dragScroll":$value}""").values.windowDragScroll)
+        }
+    }
+
+    @Test fun dragScrollWriteFailureAndOverlappingSavesDoNotPublishAnUnsavedValue() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        repo.preferences()
+        val pending = repo.saveWindowDragScroll(true)
+        assertFalse(repo.saveWindowDragScroll(false).await())
+        assertTrue(pending.await())
+        val saved = storage.text
+        storage.failWrite = true
+        assertFalse(repo.saveWindowDragScroll(false).await())
+        assertTrue(repo.preferences().windowDragScroll)
+        assertEquals(saved, storage.text)
+        assertFalse(repo.dragScrollSaving.value)
+    }
+
+    @Test fun screenshotsDefaultOnAndClearedBindingsSurviveReload() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertEquals(com.zkwz.spatialstudio.windowhost.ScreenshotPreferences(), repo.preferences().screenshot)
+        assertTrue(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE, null).await())
+        repo.reload()
+        assertNull(repo.preferences().screenshot.capture)
+        assertTrue(repo.saveScreenshotEnabled(false).await())
+        assertTrue(repo.resetScreenshotShortcuts().await())
+        repo.reload()
+        assertEquals(com.zkwz.spatialstudio.windowhost.ScreenshotPreferences(enabled = false), repo.preferences().screenshot)
+    }
+    @Test fun shortcutConflictsAndWriteFailuresPreserveBindingsAndUnknownFields() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertFalse(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE, com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(133)).await())
+        assertEquals(0, storage.writes)
+        assertTrue(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE, com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(29, 6)).await())
+        assertEquals(17, JSONObject(storage.text!!).getInt("future"))
+        val before = storage.text
+        storage.failWrite = true
+        assertFalse(repo.resetScreenshotShortcuts().await())
+        assertEquals(before,storage.text)
+        repo.reload()
+        assertEquals(com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(29,6),repo.preferences().screenshot.capture)
+    }
+
+    @Test fun defaultLockIsSeparatePersistentAndDoesNotEnableProtection() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertFalse(repo.preferences().windowHandProtectionDefaultLocked)
+        assertTrue(repo.saveWindowHandProtectionDefaultLocked(true).await())
+        assertFalse(repo.preferences().windowHandProtection)
+        assertTrue(repo.preferences().windowHandProtectionDefaultLocked)
+        assertTrue(repo.saveWindowHandProtection(true).await())
+        assertTrue(repo.saveWindowHandProtection(false).await())
+        repo.reload()
+        assertTrue(repo.preferences().windowHandProtectionDefaultLocked)
+        storage.failWrite = true
+        assertFalse(repo.saveWindowHandProtectionDefaultLocked(false).await())
+        assertTrue(repo.preferences().windowHandProtectionDefaultLocked)
+    }
+
+    @Test fun handProtectionIsOptInIndependentAndSurvivesReload() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertFalse(repo.preferences().windowHandProtection)
+        assertTrue(repo.saveWindowHandProtection(true).await())
+        assertTrue(JSONObject(storage.text!!).getBoolean("window.handProtection"))
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.STANDARD).await())
+        assertTrue(repo.preferences().windowHandProtection)
+        repo.reload()
+        assertTrue(repo.preferences().windowHandProtection)
+        storage.failWrite = true
+        val before = storage.text
+        assertFalse(repo.saveWindowHandProtection(false).await())
+        assertTrue(repo.preferences().windowHandProtection)
+        assertEquals(before, storage.text)
+        assertFalse(SettingsCodec.decode("""{"schemaVersion":1,"window.handProtection":"true"}""").values.windowHandProtection)
+    }
+
+    @Test fun successfulSettingsStayQuietAndOnlyActualFontChangesEmitTransientNotice() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        repo.preferences()
+        var notices = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { repo.fontSizeChanges.collect { notices++ } }
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.MEDIUM))
+        assertEquals(0, notices)
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.SMALL))
+        assertEquals(1, notices)
+        assertNull(repo.snapshot.value.message)
+        assertTrue(repo.saveLinuxTouchpadScrollPercent(110).await())
+        assertTrue(repo.saveDisplayLanguage(DisplayLanguage.ENGLISH).await())
+        assertEquals(1, notices)
+        assertNull(repo.snapshot.value.message)
+        storage.failWrite = true
+        assertFalse(repo.setLinuxFontSize(GuestFontSize.LARGE))
+        assertEquals(1, notices)
+        assertNotNull(repo.snapshot.value.message)
+        storage.failWrite = false
+        assertTrue(repo.setLinuxFontSize(GuestFontSize.LARGE))
+        assertEquals(2, notices)
+        assertNull(repo.snapshot.value.message)
+        repo.reload()
+        assertEquals(2, notices)
+        assertTrue(repo.fontSizeChanges.replayCache.isEmpty())
+    }
+
+    @Test fun standardKeyboardLoadsOnlySystemInputWithoutRewritingOldPreferences() = runTest {
+        for (method in listOf("builtin", "english")) {
+            val storage = MemoryStorage("""{"schemaVersion":1,"linux.keyboardMode":"standard","linux.inputMethod":"$method","linux.builtinInputMethod":"fcitx5:rime"}""")
+            val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+            assertEquals(LinuxInputMethod.SYSTEM, repo.preferences().linuxInputMethod)
+            assertEquals("fcitx5:rime", repo.preferences().linuxBuiltinInputMethod)
+            assertEquals(0, storage.writes)
+        }
+        assertEquals(LinuxInputMethod.SYSTEM, SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true,"linux.inputMethod":"builtin"}""").values.linuxInputMethod)
+    }
+
+    @Test fun standardKeyboardSwitchIsAtomicAndOtherMethodsCannotBeSelected() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.BUILTIN, "fcitx5:rime").await())
+        val writes = storage.writes
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.STANDARD).await())
+        assertEquals(writes + 1, storage.writes)
+        assertEquals("system", JSONObject(storage.text!!).getString("linux.inputMethod"))
+        assertEquals(LinuxInputMethod.SYSTEM, repo.preferences().linuxInputMethod)
+        assertEquals("fcitx5:rime", repo.preferences().linuxBuiltinInputMethod)
+        val before = storage.text
+        assertFalse(repo.saveLinuxInputMethod(LinuxInputMethod.BUILTIN).await())
+        assertFalse(repo.saveLinuxInputMethod(LinuxInputMethod.ENGLISH).await())
+        assertEquals(before, storage.text)
+        assertEquals(writes + 1, storage.writes)
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.HIDDEN).await())
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.BUILTIN).await())
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.ENGLISH).await())
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.SYSTEM).await())
+    }
+
+    @Test fun failedStandardKeyboardSavePreservesThePreviousKeyboardAndInputMethod() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.BUILTIN).await())
+        val before = storage.text
+        storage.failWrite = true
+        assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.STANDARD).await())
+        assertEquals(before, storage.text)
+        assertEquals(LinuxKeyboardMode.HIDDEN, repo.preferences().linuxKeyboardMode)
+        assertEquals(LinuxInputMethod.BUILTIN, repo.preferences().linuxInputMethod)
+    }
+
+    @Test fun inputMethodDefaultsToSystemAndLegacyFullKeyboardUsesBuiltin() {
+        assertEquals(LinuxInputMethod.SYSTEM, SettingsCodec.decode(null).values.linuxInputMethod)
+        assertEquals(LinuxInputMethod.SYSTEM, SettingsCodec.decode("""{"schemaVersion":1}""").values.linuxInputMethod)
+        assertEquals(LinuxInputMethod.BUILTIN, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full"}""").values.linuxInputMethod)
+        assertEquals(LinuxInputMethod.BUILTIN, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"system"}""").values.linuxInputMethod)
+        assertEquals(LinuxInputMethod.ENGLISH, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full","linux.inputMethod":"english"}""").values.linuxInputMethod)
+    }
+
+    @Test fun fullKeyboardAndBuiltinSelectionAreOneAtomicWrite() = runTest {
+        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),checkFullKeyboard={true})
+        assertEquals(LinuxInputMethod.SYSTEM,repo.preferences().linuxInputMethod)
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
+        assertEquals(LinuxInputMethod.BUILTIN,repo.preferences().linuxInputMethod)
+        assertEquals(1,storage.writes)
+        val before=storage.text
+        assertFalse(repo.saveLinuxInputMethod(LinuxInputMethod.SYSTEM).await());assertEquals(before,storage.text)
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.ENGLISH).await())
+        assertEquals(LinuxInputMethod.ENGLISH,SettingsCodec.decode(storage.text).values.linuxInputMethod)
+    }
+
+    @Test fun failedKeyboardCheckDoesNotSwitchTheInputMethod() = runTest {
+        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),checkFullKeyboard={false})
+        assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
+        assertEquals(LinuxInputMethod.SYSTEM,repo.preferences().linuxInputMethod);assertEquals(0,storage.writes)
+    }
+
+    @Test fun builtinIdentitiesAndCandidateSizeRoundTripWithoutWritingInvalidValues() = runTest {
+        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler))
+        assertTrue(repo.saveLinuxInputMethod(LinuxInputMethod.BUILTIN,"fcitx5:rime").await())
+        assertTrue(repo.saveLinuxInputMethodScalePercent(140).await())
+        val loaded=SettingsCodec.decode(storage.text).values
+        assertEquals("fcitx5:rime",loaded.linuxBuiltinInputMethod);assertEquals(140,loaded.linuxInputMethodScalePercent)
+        val before=storage.text
+        assertFalse(repo.saveLinuxInputMethod(LinuxInputMethod.BUILTIN,"../outside").await())
+        assertFalse(repo.saveLinuxInputMethodScalePercent(145).await());assertEquals(before,storage.text)
+        storage.failWrite=true;assertFalse(repo.saveLinuxInputMethodScalePercent(180).await())
+        assertEquals(140,repo.preferences().linuxInputMethodScalePercent)
+        assertEquals(InputMethodSettings.DEFAULT_SCALE,SettingsCodec.decode("""{"schemaVersion":1,"linux.inputMethodScalePercent":999}""").values.linuxInputMethodScalePercent)
+    }
+
+    @Test fun fullKeyboardIsCheckedBeforeAnyPreferenceIsChanged() = runTest {
+        val storage = MemoryStorage()
+        val gate = CompletableDeferred<Boolean>()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), checkFullKeyboard = { gate.await() })
+        assertTrue(repo.saveLinuxSoftKeyboardOnClick(true).await())
+        val before = storage.text
+        val switching = repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL)
+        runCurrent()
+        assertTrue(repo.keyboardSaving.value)
+        assertEquals(LinuxKeyboardMode.STANDARD, repo.snapshot.value.values.linuxKeyboardMode)
+        assertEquals(before, storage.text)
+        assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.HIDDEN).await())
+        gate.complete(false)
+        assertFalse(switching.await())
+        assertEquals(before, storage.text)
+        assertEquals(LinuxKeyboardMode.STANDARD, repo.snapshot.value.values.linuxKeyboardMode)
+        assertTrue(repo.keyboardUnsupported.value)
+        assertFalse(repo.keyboardSaving.value)
+        repo.dismissKeyboardUnsupported()
+        assertFalse(repo.keyboardUnsupported.value)
+    }
+
+    @Test fun fullKeyboardPersistsOnlyAfterSuccessfulCheckAndWrite() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"future":{"keep":true}}""")
+        var checks = 0
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), checkFullKeyboard = { checks++; true })
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
+        assertEquals(1, checks)
+        assertEquals(LinuxKeyboardMode.FULL, SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences().linuxKeyboardMode)
+        assertTrue(JSONObject(storage.text!!).getJSONObject("future").getBoolean("keep"))
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.HIDDEN).await())
+        storage.failWrite = true
+        assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
+        assertEquals(LinuxKeyboardMode.HIDDEN, repo.snapshot.value.values.linuxKeyboardMode)
+        assertEquals(LinuxKeyboardMode.HIDDEN, SettingsCodec.decode(storage.text).values.linuxKeyboardMode)
+        assertFalse(repo.keyboardUnsupported.value)
+        assertEquals(2, checks)
+    }
+
+    @Test fun failedOrMissingProtocolCannotBeSelectedAndOrdinaryModesDoNotProbe() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), checkFullKeyboard = { error("unavailable") })
+        assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
+        assertEquals(0, storage.writes)
+        assertTrue(repo.keyboardUnsupported.value)
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.STANDARD).await())
+        assertFalse(repo.keyboardUnsupported.value)
+        assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.HIDDEN).await())
+    }
+
+    @Test fun legacyKeyboardChoicesMigrateAndInvalidNewModeFailsClosed() {
+        assertEquals(LinuxKeyboardMode.STANDARD, SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true}""").values.linuxKeyboardMode)
+        for (value in listOf("null", "true", "26", "\"unknown\"")) {
+            assertEquals(LinuxKeyboardMode.HIDDEN, SettingsCodec.decode("""{"schemaVersion":1,"linux.softKeyboardOnClick":true,"linux.keyboardMode":$value}""").values.linuxKeyboardMode)
+        }
+        assertEquals(LinuxKeyboardMode.FULL, SettingsCodec.decode("""{"schemaVersion":1,"linux.keyboardMode":"full"}""").values.linuxKeyboardMode)
+    }
+
+    @Test fun touchpadSpeedDefaultsAndRejectsInvalidStoredTypesAndRanges() {
+        for (stored in listOf("null", "true", "\"70\"", "70.5", "0", "9", "75", "210", "999999999999")) {
+            assertEquals(100, SettingsCodec.decode("""{"schemaVersion":1,"linux.touchpadScrollPercent":$stored}""").values.linuxTouchpadScrollPercent)
+        }
+        for (percent in listOf(10, 70, 100, 200)) {
+            assertEquals(percent, SettingsCodec.decode("""{"schemaVersion":1,"linux.touchpadScrollPercent":$percent}""").values.linuxTouchpadScrollPercent)
+        }
+    }
+
+    @Test fun touchpadSpeedSerializesWithOtherPreferencesAndSurvivesReopen() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"future":{"keep":true},"app.language":"en"}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val save = repo.saveLinuxTouchpadScrollPercent(70)
+        assertTrue(repo.touchpadSaving.value)
+        assertFalse(repo.saveLinuxTouchpadScrollPercent(60).await())
+        val keyboard = repo.saveLinuxSoftKeyboardOnClick(true)
+        assertTrue(save.await()); assertTrue(keyboard.await())
+        assertFalse(repo.touchpadSaving.value)
+        val reopened = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences()
+        assertEquals(70, reopened.linuxTouchpadScrollPercent)
+        assertTrue(reopened.linuxSoftKeyboardOnClick)
+        assertEquals(DisplayLanguage.ENGLISH, reopened.displayLanguage)
+        assertTrue(JSONObject(storage.text!!).getJSONObject("future").getBoolean("keep"))
+    }
+
+    @Test fun failedOrInvalidTouchpadSaveDoesNotChangePublishedOrDurableValue() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        assertTrue(repo.saveLinuxTouchpadScrollPercent(70).await())
+        val before = storage.text
+        storage.failWrite = true
+        assertFalse(repo.saveLinuxTouchpadScrollPercent(60).await())
+        assertEquals(70, repo.snapshot.value.values.linuxTouchpadScrollPercent)
+        for (percent in listOf(0, 75, 210)) assertFalse(repo.saveLinuxTouchpadScrollPercent(percent).await())
+        assertEquals(before, storage.text)
+        assertFalse(repo.touchpadSaving.value)
+        storage.failWrite = false
+        assertTrue(repo.saveLinuxTouchpadScrollPercent(100).await())
+        assertEquals(100, SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences().linuxTouchpadScrollPercent)
+    }
+
     @Test fun keyboardPreferenceDefaultsSafelyAndPersistsWithOtherSettings() = runTest {
         for (stored in listOf("", ",\"linux.softKeyboardOnClick\":\"false\"", ",\"linux.softKeyboardOnClick\":0")) {
             assertFalse(SettingsCodec.decode("{\"schemaVersion\":1$stored}").values.linuxSoftKeyboardOnClick)
@@ -99,6 +467,41 @@ class SettingsRepositoryTest {
         storage.failWrite = false
         assertTrue(repo.setLinuxFontSize(GuestFontSize.LARGE))
         assertEquals(GuestFontSize.LARGE, SettingsCodec.decode(storage.text).values.linuxFontSize)
+    }
+
+    @Test fun translationPreferencesRoundTripAndRejectScreenshotConflicts() = runTest {
+        val storage = MemoryStorage()
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val selection = com.zkwz.spatialstudio.translation.TranslationAction.SELECTION
+        val input = com.zkwz.spatialstudio.translation.TranslationAction.INPUT
+        val google = com.zkwz.spatialstudio.translation.TranslationProvider.GOOGLE
+        assertEquals(com.zkwz.spatialstudio.translation.TranslationPreferences(), repo.preferences().translation)
+        assertFalse(repo.saveTranslationShortcut(input, com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(131)).await())
+        assertFalse(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE,
+            com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(8, 4)).await())
+        assertTrue(repo.saveTranslationShortcut(selection, null).await())
+        assertTrue(repo.saveTranslationProvider(google, false).await())
+        assertTrue(repo.saveTranslationEnabled(false).await())
+        val decoded = SettingsCodec.decode(storage.text).values.translation
+        assertNull(decoded.binding(selection))
+        assertFalse(google in decoded.providers)
+        assertFalse(decoded.enabled)
+        val before = storage.text
+        storage.failWrite = true
+        assertFalse(repo.resetTranslationShortcuts().await())
+        assertEquals(before, storage.text)
+        assertNull(repo.preferences().translation.binding(selection))
+        assertFalse(JSONObject(storage.text!!).keys().asSequence().any { it.contains("key", true) && it.startsWith("translation.") })
+    }
+
+    @Test fun addingTranslationPreservesExistingScreenshotChordsWithoutWritingOnRead() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"screenshot.capture":"8:4"}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val value = repo.preferences()
+        assertEquals(com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(8,4), value.screenshot.capture)
+        assertNull(value.translation.binding(com.zkwz.spatialstudio.translation.TranslationAction.SELECTION))
+        assertEquals("9:4", value.translation.binding(com.zkwz.spatialstudio.translation.TranslationAction.INPUT))
+        assertEquals(0, storage.writes)
     }
 
     private class MemoryStorage(var text: String? = null) : SettingsStorage {

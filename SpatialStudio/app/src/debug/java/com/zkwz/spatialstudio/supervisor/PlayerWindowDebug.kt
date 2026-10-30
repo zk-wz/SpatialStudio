@@ -15,6 +15,8 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import com.zkwz.spatialstudio.windowhost.MediaPlayerActivity
 import com.zkwz.spatialstudio.windowhost.BUNDLE_KEY_WINDOW_ID
@@ -92,6 +94,25 @@ internal object PlayerWindowDebug {
                         }, 120)
                     }
                     step(0)
+                } else if (method == "media_ui_path_input") {
+                    val path = requireNotNull(extras.getString("path"))
+                    require(path.length in 1..4096 && path.none { it == '\u0000' || it == '\n' || it == '\r' })
+                    val editor = checkNotNull(view.findFocus())
+                    val info = EditorInfo()
+                    val connection = checkNotNull(editor.onCreateInputConnection(info))
+                    check(info.imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_GO)
+                    val length = checkNotNull(connection.getExtractedText(ExtractedTextRequest(), 0)).text.length
+                    check(length <= 4096)
+                    connection.beginBatchEdit()
+                    try {
+                        check(connection.finishComposingText())
+                        check(connection.setSelection(0, length))
+                        check(connection.commitText(path, 1))
+                    } finally { connection.endBatchEdit() }
+                    // The editor action is optional so the actual visible Go button can also be tested.
+                    val submit = extras.getString("submit") == "true"
+                    if (submit) check(connection.performEditorAction(EditorInfo.IME_ACTION_GO))
+                    complete(body.put("result", "ok").put("submitted", submit))
                 } else if (method == "media_ui_select") {
                     val path = requireNotNull(extras.getString("media_path"))
                     val selected = checkNotNull(activity(view)).selectLibraryMediaForDebug(path)

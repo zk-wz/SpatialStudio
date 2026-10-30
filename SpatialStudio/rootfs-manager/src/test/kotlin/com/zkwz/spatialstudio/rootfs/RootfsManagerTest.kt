@@ -86,6 +86,10 @@ class RootfsManagerTest {
     private fun provisionDirs(dest: File) {
         File(dest, "etc/pacman.d").mkdirs()
         File(dest, "sbin").mkdirs()
+        File(dest, "etc/fonts/conf.d").mkdirs()
+        File(dest, "usr/share/fontconfig/conf.avail").mkdirs()
+        File(dest, "usr/share/fontconfig/conf.default").mkdirs()
+        File(dest, "usr/share/fontconfig/conf.default/60-latin.conf").writeText("<fontconfig/>")
     }
 
     @Test fun `fresh rootfs provisions shared fonts before ready`() = runBlocking {
@@ -97,6 +101,7 @@ class RootfsManagerTest {
             availableBytes = { available }, ioDispatcher = UnconfinedTestDispatcher(),
             prepareSharedFonts = { root ->
                 assertEquals(RootfsState.INSTALLING, manager.currentState())
+                assertTrue(File(root, FontconfigDefaults.MARKER).isFile)
                 File(root, "shared-font-fixture").writeText("font")
                 fontCalls++
             },
@@ -108,6 +113,20 @@ class RootfsManagerTest {
         assertTrue(manager.install(manifest()).ok)
         assertEquals(1, fontCalls)
         assertEquals("font", File(paths.rootfsDir("20260815"), "shared-font-fixture").readText())
+        assertTrue(Files.isSymbolicLink(File(paths.rootfsDir("20260815"), "etc/fonts/conf.d/60-latin.conf").toPath()))
+        assertTrue(File(paths.rootfsDir("20260815"), FontconfigDefaults.MARKER).isFile)
+        assertTrue(File(paths.rootfsDir("20260815"), HostApplications.DATA_DIRECTORY.removePrefix("/") + "/applications/spatialstudio-player.desktop").isFile)
+    }
+
+    @Test fun `missing fontconfig sources fail installation before ready`() = runBlocking {
+        extractor.behavior = { dest, _ ->
+            provisionDirs(dest)
+            File(dest, "usr/share/fontconfig/conf.default/60-latin.conf").delete()
+            ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
+        }
+        val outcome = manager.install(manifest())
+        assertFalse(outcome.ok)
+        assertFalse(manager.currentState() == RootfsState.READY)
     }
 
     @Test fun `active user rejects forced install before any asset or state write`() = runBlocking {
@@ -413,7 +432,7 @@ class RootfsManagerTest {
     fun `provision adds persistent home user entries`() = runBlocking {
         extractor.behavior = { dest, _ ->
             provisionDirs(dest)
-            File(dest, "etc/passwd").writeText("root:x:0:0::/root:/bin/bash\n")
+            File(dest, "etc/passwd").writeText("root:x:0:0::/root:/bin/bash\nalarm:x:1000:1000::/home/alarm:/bin/bash\n")
             File(dest, "etc/group").writeText("root:x:0:\nvideo:x:985:\nrender:x:989:\n")
             ExtractResult(ok = true, errorCode = null, canceled = false, wroteBytes = 10, entryCount = 3, problems = emptyList())
         }
@@ -422,6 +441,8 @@ class RootfsManagerTest {
         val passwd = File(paths.rootfsDir("20260815"), "etc/passwd").readText()
         val group = File(paths.rootfsDir("20260815"), "etc/group").readText()
         assertTrue(passwd.contains("spatialdesktop:x:1000:1000::/home/spatialdesktop:/bin/bash"))
+        assertTrue(passwd.contains("alarm:x:1000:1000::/home/spatialdesktop:/bin/bash"))
+        assertFalse(passwd.contains("/home/alarm"))
         assertTrue(group.contains("spatialdesktop:x:1000:"))
         assertTrue(group.contains("video:x:985:spatialdesktop"))
         val flags = File(paths.rootfsDir("20260815"), "etc/chromium-flags.conf").readText()
@@ -442,6 +463,55 @@ class RootfsManagerTest {
         assertTrue(mpvConf.contains("gpu-context=waylandvk"))
         val mpvWrapper = File(paths.rootfsDir("20260815"), "usr/local/bin/mpv")
         assertFalse(mpvWrapper.exists())
+    }
+
+    @Test
+    fun `identity defaults align installed passwd homes without changing other identity fields or data`() {
+        val root = File(tmp, "installed-home-root").apply { mkdirs() }
+        val passwd = File(root, "etc/passwd").apply {
+            parentFile.mkdirs()
+            writeText(
+                "root:x:0:0::/root:/bin/bash\n" +
+                    "alarm:x:1000:1000:Arch Linux ARM:/home/alarm:/bin/zsh\n" +
+                    "spatialdesktop:x:1000:1000:Desktop:/home/old-desktop:/bin/bash\n" +
+                    "other:x:1001:1001::/home/other:/bin/bash",
+            )
+        }
+        val permissions = Files.getPosixFilePermissions(passwd.toPath())
+        val persistent = File(paths.home, "keep").apply { writeText("persistent") }
+        val legacy = File(root, "home/alarm/keep").apply {
+            parentFile.mkdirs()
+            writeText("legacy")
+        }
+
+        manager.ensureIdentityDefaults(root)
+
+        val expected = "root:x:0:0::/root:/bin/bash\n" +
+            "alarm:x:1000:1000:Arch Linux ARM:/home/spatialdesktop:/bin/zsh\n" +
+            "spatialdesktop:x:1000:1000:Desktop:/home/spatialdesktop:/bin/bash\n" +
+            "other:x:1001:1001::/home/other:/bin/bash"
+        assertEquals(expected, passwd.readText())
+        assertEquals(permissions, Files.getPosixFilePermissions(passwd.toPath()))
+        val fileKey = Files.readAttributes(passwd.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).fileKey()
+        manager.ensureIdentityDefaults(root)
+        assertEquals(expected, passwd.readText())
+        assertEquals(fileKey, Files.readAttributes(passwd.toPath(), java.nio.file.attribute.BasicFileAttributes::class.java).fileKey())
+        assertEquals("persistent", persistent.readText())
+        assertEquals("legacy", legacy.readText())
+    }
+
+    @Test
+    fun `identity defaults reject redirected or malformed passwd without modifying it`() {
+        val root = File(tmp, "invalid-home-root").apply { mkdirs() }
+        val passwd = File(root, "etc/passwd").apply { parentFile.mkdirs() }
+        val target = File(tmp, "external-passwd").apply { writeText("alarm:x:1000:1000::/home/alarm:/bin/bash\n") }
+        Files.createSymbolicLink(passwd.toPath(), target.toPath())
+        assertTrue(runCatching { manager.ensureIdentityDefaults(root) }.isFailure)
+        assertEquals("alarm:x:1000:1000::/home/alarm:/bin/bash\n", target.readText())
+        Files.delete(passwd.toPath())
+        passwd.writeText("alarm:x:1000\n")
+        assertTrue(runCatching { manager.ensureIdentityDefaults(root) }.isFailure)
+        assertEquals("alarm:x:1000\n", passwd.readText())
     }
 
     @Test

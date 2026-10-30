@@ -66,6 +66,43 @@ object ImageDecoderGate {
                     checkCase("png-pixels-and-sealed-output") {
                         pixels(png, 1, 0, 0).contentEquals(byteArrayOf(-1, 0, 0, -1, 0, -1, 0, -128))
                     }
+                    checkCase("png-exif-eight-orientations-real-isolated-pixels") {
+                        (1..8).all { orientation ->
+                            input(pngWithExif(png, orientation)).use { encoded ->
+                                decoder.decode(encoded, 1).use { image ->
+                                    val result = ByteArray(8)
+                                    check(Os.pread(image.fd.fileDescriptor, result, 0, 8, 0) == 8)
+                                    val reversed = orientation in listOf(2, 3, 7, 8)
+                                    val expected = if (reversed) byteArrayOf(0,-1,0,-128,-1,0,0,-1) else byteArrayOf(-1,0,0,-1,0,-1,0,-128)
+                                    image.width == (if (orientation >= 5) 1 else 2) &&
+                                        image.height == (if (orientation >= 5) 2 else 1) && result.contentEquals(expected)
+                                }
+                            }
+                        }
+                    }
+                    checkCase("cached-parser-rejection-keeps-code-seals-offset-and-request-key") {
+                        var connections = 0
+                        HostImageDecoder(app, DebugImageDecodeService::class.java, NativeBridge::nativeImageValidate,
+                            onConnected = { connections++ }).use { instance ->
+                            input(pngWithExif(png, 9)).use { encoded ->
+                                Os.lseek(encoded.fileDescriptor, 7, OsConstants.SEEK_SET)
+                                fun rejected(width: Int = 0, height: Int = 0): Int? {
+                                    val error = runCatching { instance.decode(encoded, 1, width, height).close() }.exceptionOrNull()
+                                    return ((error?.cause ?: error) as? com.zkwz.spatialstudio.image.ImageDecodeException)?.code
+                                }
+                                val first = rejected()
+                                val second = rejected()
+                                val oneWorker = connections == 1
+                                val cacheHit = instance.rejectionSnapshot().single()["hits"] == "1"
+                                val offset = Os.lseek(encoded.fileDescriptor, 0, OsConstants.SEEK_CUR) == 7L
+                                val third = rejected(3, 3)
+                                val differentOutput = connections == 2 && instance.rejectionSnapshot().size == 2
+                                val unsealedRejected = runCatching { instance.decode(privateFd, 1).close() }.isFailure
+                                input(png).use { valid -> instance.decode(valid, 1).use { check(it.width == 2 && it.height == 1) } }
+                                first == -14 && second == -14 && third == -14 && oneWorker && cacheHit && offset && differentOutput && unsealedRejected
+                            }
+                        }
+                    }
                     checkCase("svg-pixels-and-scaling") {
                         val result = pixels(svg, 2, 4, 4)
                         result.size == 64 && result.toList().chunked(4).all { it == listOf<Byte>(-1, 0, 0, -1) }
@@ -106,4 +143,17 @@ object ImageDecoderGate {
         val failed = (0 until checks.length()).count { !checks.getJSONObject(it).getBoolean("ok") }
         return JSONObject().put("checks", checks).put("failed", failed).put("protection", protection).put("reusedProtection", reusedProtection).put("result", if (failed == 0) "ok" else "failed")
     }
+    /** Owned 2x1 fixture; no external image body is embedded in diagnostics. */
+    private fun pngWithExif(png: ByteArray, orientation: Int): ByteArray {
+        val exif = java.nio.ByteBuffer.allocate(26).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .put('I'.code.toByte()).put('I'.code.toByte()).putShort(42.toShort()).putInt(8)
+            .putShort(1.toShort()).putShort(0x112.toShort()).putShort(3.toShort()).putInt(1)
+            .putShort(orientation.toShort()).putShort(0.toShort()).putInt(0).array()
+        val type = byteArrayOf(101, 88, 73, 102)
+        val crc = java.util.zip.CRC32().apply { update(type); update(exif) }.value.toInt()
+        val chunk = java.nio.ByteBuffer.allocate(12 + exif.size).order(java.nio.ByteOrder.BIG_ENDIAN)
+            .putInt(exif.size).put(type).put(exif).putInt(crc).array()
+        return png.copyOfRange(0, 33) + chunk + png.copyOfRange(33, png.size)
+    }
+
 }

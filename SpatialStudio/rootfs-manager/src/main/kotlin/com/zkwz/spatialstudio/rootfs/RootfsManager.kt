@@ -41,6 +41,7 @@ class RootfsManager internal constructor(
     private val overlayAssetStartOffset: () -> Long = { 0L },
     private val overlayBytes: () -> Long = { 0L },
     private val prepareSharedFonts: (File) -> Unit = {},
+    private val prepareDesktopIntegration: (File) -> Unit = {},
 ) {
     companion object {
         const val STATE_SCHEMA_VERSION = 1
@@ -117,12 +118,13 @@ class RootfsManager internal constructor(
             overlayAssetStartOffset: () -> Long = { 0L },
             overlayBytes: () -> Long = { 0L },
             prepareSharedFonts: (File) -> Unit = {},
+            prepareDesktopIntegration: (File) -> Unit = {},
         ): RootfsManager {
             paths.ensureDirs()
             return RootfsManager(
                 paths, extractor, guestInitSource, openAsset, assetStartOffset,
                 closeAssetFd, availableBytes, ioDispatcher, moveDir,
-                openOverlayAsset, overlayAssetStartOffset, overlayBytes, prepareSharedFonts,
+                openOverlayAsset, overlayAssetStartOffset, overlayBytes, prepareSharedFonts, prepareDesktopIntegration,
             )
         }
 
@@ -593,7 +595,7 @@ class RootfsManager internal constructor(
             group.appendText("spatialdesktop:x:1000:\n")
         }
 
-        ensureSharedFonts(paths.staging)
+        ensureFontEnvironment(paths.staging)
         ensureIdentityDefaults(paths.staging)
 
 
@@ -604,25 +606,34 @@ class RootfsManager internal constructor(
         guestInit.parentFile?.mkdirs()
         Files.copy(guestInitSource.toPath(), guestInit.toPath(), StandardCopyOption.REPLACE_EXISTING)
         guestInit.setExecutable(true, false)
+        ensureHostApplications(paths.staging)
     }
 
-    /** Shared APK fonts are required at install and before starting an existing session. */
-    fun ensureSharedFonts(rootfsDir: File) = prepareSharedFonts(rootfsDir)
+    fun ensureHostApplications(rootfsDir: File) = HostApplications.ensureInstalled(rootfsDir)
+
+    /** Offline font files and the package's standard rules precede READY/session startup. */
+    fun ensureFontEnvironment(rootfsDir: File) {
+        FontconfigDefaults.ensureInstalled(rootfsDir)
+        prepareSharedFonts(rootfsDir)
+    }
 
     /**
      * Idempotent identity/password file provisioning (host-side, no guest
      * execution). Runs at provision time and again at every session start so
      * already-installed rootfs images pick it up without a reinstall.
+     * - /etc/passwd: alarm and spatialdesktop share the bound persistent HOME;
+     *   the upstream alarm entry is also returned by UID-based lookups.
      * - /etc/shadow: the ALARM factory random yescrypt hash or a locked root
      *   entry is replaced with the default root password ("root"); a user-set
      *   $6$/$5$/$1$ hash is never touched.
      * - /etc/pam.d/system-auth: pins pam_unix password hashing to sha512 so
      *   `passwd root` keeps writing $6$ (guest-init su only verifies $6$/$5$/$1$).
      * - /usr/local/bin/su: symlink to /sbin/guest-init (argv[0] su dispatch).
-     * Failures log WARN and never block install/session (files simply stay
-     * as-is; su may be unavailable until fixed).
+     * HOME provisioning failures block install/session rather than starting
+     * with inconsistent identity paths. Other defaults log WARN on failure.
      */
     fun ensureIdentityDefaults(rootfsDir: File) {
+        ensurePasswdHome(File(rootfsDir, "etc/passwd"))
         runCatching { ensureShadowRootPassword(File(rootfsDir, "etc/shadow")) }
             .onFailure { logIdentityWarn("shadow", it) }
         runCatching { ensurePamSha512(File(rootfsDir, "etc/pam.d/system-auth")) }
@@ -640,6 +651,32 @@ class RootfsManager internal constructor(
             .onFailure { logIdentityWarn("mpv wrapper", it) }
         runCatching { ensureUserInDeviceGroups(rootfsDir) }
             .onFailure { logIdentityWarn("device groups", it) }
+    }
+
+    /** Keep login shells, ~alarm and getpwuid(1000) aligned with the PRoot HOME bind. */
+    private fun ensurePasswdHome(passwd: File) {
+        if (!Files.exists(passwd.toPath(), LinkOption.NOFOLLOW_LINKS)) return
+        check(Files.isRegularFile(passwd.toPath(), LinkOption.NOFOLLOW_LINKS)) { "invalid passwd file" }
+        val original = passwd.readText()
+        val updated = original.split('\n').joinToString("\n") { line ->
+            if (line.substringBefore(':') !in setOf("alarm", "spatialdesktop")) {
+                line
+            } else {
+                val fields = line.split(':').toMutableList()
+                check(fields.size == 7) { "invalid persistent-home passwd entry" }
+                fields[5] = "/home/spatialdesktop"
+                fields.joinToString(":")
+            }
+        }
+        if (updated == original) return
+        val temporary = Files.createTempFile(passwd.parentFile.toPath(), ".spatialstudio-passwd-", ".tmp")
+        try {
+            Files.copy(passwd.toPath(), temporary, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+            Files.write(temporary, updated.toByteArray(Charsets.UTF_8))
+            Files.move(temporary, passwd.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
     }
 
     /**
@@ -670,6 +707,7 @@ class RootfsManager internal constructor(
 
     /** Called with this tree's use lease after installation and before GUI launch. */
     fun ensureApplicationDefaults(rootfsDir: File) {
+        prepareDesktopIntegration(rootfsDir)
         runCatching { ensureGimpSessionDefaults(rootfsDir) }
             .onFailure { logIdentityWarn("gimp-session-default", it) }
         runCatching { ensureGimpWindowDefaults(rootfsDir) }

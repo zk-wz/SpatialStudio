@@ -28,6 +28,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -125,6 +127,11 @@ class StoreController(
         },
     )
     val tx: StateFlow<StoreTxState> = transactions.tx
+    // Browsing preference lasts for this Application instance and is never persisted or saved in an Activity.
+    private val installedOnlyState = MutableStateFlow(false)
+    val installedOnly: StateFlow<Boolean> = installedOnlyState.asStateFlow()
+    fun setInstalledOnly(value: Boolean) { installedOnlyState.value = value }
+
     val applicationData = ApplicationDataConfirmation { request ->
         if (request.action == ApplicationDataAction.REMOVE_DATA) requestRemove(request.item, clearData = true)
         else transactions.reset(request.item) { clearApplicationData(request.item) }
@@ -246,10 +253,16 @@ class StoreController(
         submitLaunch(item.desktopId) { openSuspend(item) }
 
     /** Opens a user-visible path through the guest's default handler; used by Home recents. */
-    fun openGuestPath(guestPath: String): Deferred<StoreLaunchResult> =
+    fun openGuestPath(guestPath: String, desktopId: String? = null): Deferred<StoreLaunchResult> =
         submitLaunch("path:$guestPath") {
             prepareAndLaunch(builtin = false) {
-                launcher.launchAppResult(listOf("xdg-open", guestPath))
+                // Use the same MIME/desktop resolver as Thunar. xdg-open's generic
+                // fallback can launch a browser when its external file probe fails.
+                val desktop = desktopId?.let { id -> withContext(Dispatchers.IO) { catalog.fileApplications().singleOrNull { it.desktopId == id } }
+                    ?: throw IllegalArgumentException("selected application is no longer installed") }
+                val argv = if (desktop == null) listOf("/usr/bin/gio", "open", "--", guestPath)
+                    else listOf("/usr/bin/gio", "launch", "--", desktop.guestDesktopPath, guestPath)
+                launcher.launchAppResult(argv)
             }
         }
 
@@ -279,7 +292,7 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.REMOVE,item,"请先关闭该应用的所有窗口")
             return
         }
-        if (item.packageNames.any { it in PROTECTED_PACKAGES }) {
+        if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN || item.packageNames.any { it in PROTECTED_PACKAGES }) {
             transactions.reject(StoreTxState.Kind.REMOVE, item, "系统组件不能卸载")
             return
         }
@@ -343,6 +356,11 @@ class StoreController(
     private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
+        if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_FILES) {
+            val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openFileManager(title = entry.name)) }
+            recentApps?.record(item.desktopId)
+            return result
+        }
         if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_MEDIA) {
             val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openMediaLibrary(entry.name)) }
             recentApps?.record(item.desktopId)
@@ -412,6 +430,7 @@ class StoreController(
     companion object {
         val PROTECTED_PACKAGES = setOf(
             com.zkwz.spatialstudio.pkgman.CandidateProfiles.entryPolicyPackage,
+            "spatialstudio-files",
             "pacman",
             "glibc",
             "filesystem",

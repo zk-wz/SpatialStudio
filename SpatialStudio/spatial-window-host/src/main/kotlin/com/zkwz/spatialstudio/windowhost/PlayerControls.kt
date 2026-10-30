@@ -23,7 +23,7 @@ internal val PlayerChromeBackground = Color(0x80151B24)
 internal val PlayerPanelBackground = Color(0xF2151B24)
 internal val PlayerSecondaryText = Color(0xFFB7C2D1)
 
-internal enum class PlayerSymbol { PLAY, PAUSE, FOLDER, MORE, CLOSE, UP, VIDEO }
+internal enum class PlayerSymbol { PLAY, PAUSE, FOLDER, MORE, CLOSE, UP, VIDEO, HOME, GO }
 
 @Composable
 internal fun PlayerButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
@@ -34,9 +34,9 @@ internal fun PlayerButton(onClick: () -> Unit, modifier: Modifier = Modifier, en
 
 @Composable
 internal fun PlayerIconButton(symbol: PlayerSymbol, description: String, enabled: Boolean = true, selected: Boolean = false,
-    dark: Boolean = true, onClick: () -> Unit) {
+    dark: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val foreground = if (dark) Color.White else Color(0xFF293341)
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(40.dp).tooltip(text = description).semantics { contentDescription = description },
+    IconButton(onClick = onClick, enabled = enabled, modifier = modifier.size(40.dp).tooltip(text = description).semantics { contentDescription = description },
         size = ButtonDefaults.Small, shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(containerColor = if (selected) Color(0x40FFFFFF) else Color.Transparent, contentColor = foreground)) {
         PlayerGlyph(symbol, foreground.copy(alpha = if (enabled) 1f else .35f))
@@ -55,6 +55,8 @@ internal fun PlayerGlyph(symbol: PlayerSymbol, color: Color) {
             PlayerSymbol.MORE -> listOf(5f, 12f, 19f).forEach { drawCircle(color, 1.7f*u, point(it, 12f)) }
             PlayerSymbol.CLOSE -> { line(6f, 6f, 18f, 18f); line(18f, 6f, 6f, 18f) }
             PlayerSymbol.UP -> { line(12f, 19f, 12f, 5f); line(6f, 11f, 12f, 5f); line(18f, 11f, 12f, 5f) }
+            PlayerSymbol.HOME -> { line(3f, 11f, 12f, 3f); line(12f, 3f, 21f, 11f); line(6f, 9f, 6f, 21f); line(6f, 21f, 18f, 21f); line(18f, 21f, 18f, 9f); line(10f, 21f, 10f, 14f); line(10f, 14f, 14f, 14f); line(14f, 14f, 14f, 21f) }
+            PlayerSymbol.GO -> { line(4f, 12f, 20f, 12f); line(14f, 6f, 20f, 12f); line(20f, 12f, 14f, 18f) }
             PlayerSymbol.FOLDER -> drawPath(Path().apply { moveTo(3*u, 7*u); lineTo(3*u, 5*u); lineTo(10*u, 5*u); lineTo(12*u, 8*u); lineTo(21*u, 8*u); lineTo(21*u, 19*u); lineTo(3*u, 19*u); close() }, color, style = Stroke(1.7f*u, cap = StrokeCap.Round))
             PlayerSymbol.VIDEO -> { drawRoundRect(color, point(3f, 5f), Size(18*u, 14*u), androidx.compose.ui.geometry.CornerRadius(2*u), style = Stroke(1.7f*u)); drawPath(Path().apply { moveTo(10*u, 8*u); lineTo(16*u, 12*u); lineTo(10*u, 16*u); close() }, color) }
         }

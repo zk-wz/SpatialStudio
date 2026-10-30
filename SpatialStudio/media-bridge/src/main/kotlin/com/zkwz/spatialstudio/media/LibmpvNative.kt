@@ -38,7 +38,7 @@ internal object LibmpvNative {
 }
 
 internal class LibmpvMediaController(
-    context: Context,
+    private val context: Context,
     private val source: File,
     surface: Surface,
     private val initial: MediaPlaybackSnapshot,
@@ -50,7 +50,6 @@ internal class LibmpvMediaController(
 
     private val ownerLooper = Looper.myLooper() ?: error("LibmpvMediaController requires a Looper thread")
     private val mainHandler = Handler(ownerLooper)
-    private val appFilesRoot = context.filesDir.canonicalFile
     private val sourceDescriptor: ParcelFileDescriptor
     private val subtitleDescriptors = mutableListOf<ParcelFileDescriptor>()
     private val externalSubtitles = mutableListOf<String>()
@@ -87,9 +86,7 @@ internal class LibmpvMediaController(
 
     init {
         require(source.isFile) { "media source missing" }
-        require(source.canonicalFile.toPath().startsWith(File(appFilesRoot, "linux/home").canonicalFile.toPath())) {
-            "media source outside Linux home"
-        }
+        androidMediaSources(context).validate(source)
         sourceDescriptor = ParcelFileDescriptor.open(source, ParcelFileDescriptor.MODE_READ_ONLY)
         try {
             val fontConfig = ensureFontConfig(context)
@@ -277,7 +274,7 @@ internal class LibmpvMediaController(
                         completed = false
                         val restore = initial.externalSubtitles
                         if (restore.isEmpty() && initial.tracks.none { it.type == MediaTrackType.SUBTITLE }) {
-                            MediaBrowser(appFilesRoot, File(appFilesRoot, "linux/home")).matchingSubtitle(source)
+                            androidMediaSources(context).browser(source).matchingSubtitle(source)
                                 ?.let { addExternalSubtitle(it.relativePath) }
                         } else restore.forEach(::addExternalSubtitle)
                         initial.tracks.firstOrNull { it.type == MediaTrackType.AUDIO && it.selected }
@@ -345,10 +342,8 @@ internal class LibmpvMediaController(
             commandError = "external-subtitle-limit"
             return
         }
-        val candidate = runCatching { File(appFilesRoot, relativePath).canonicalFile }.getOrNull()
-        if (candidate == null || !candidate.isFile || !candidate.toPath().startsWith(File(appFilesRoot, "linux/home").canonicalFile.toPath()) ||
-            candidate.extension.lowercase() !in SUBTITLE_EXTENSIONS
-        ) {
+        val candidate = runCatching { androidMediaSources(context).resolve(relativePath, subtitle = true) }.getOrNull()
+        if (candidate == null) {
             commandError = "external-subtitle-rejected"
             return
         }

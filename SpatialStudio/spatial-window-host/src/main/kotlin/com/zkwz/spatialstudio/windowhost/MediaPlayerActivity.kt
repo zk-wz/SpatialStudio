@@ -26,6 +26,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -34,6 +35,7 @@ import com.pico.spatial.ui.platform.stub.delegate.SpatialActivityDelegate
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import com.zkwz.spatialstudio.media.MediaBrowser
 import com.zkwz.spatialstudio.media.MediaBrowserEntry
+import com.zkwz.spatialstudio.media.androidMediaSources
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.container.SpatialContainerManager
 import com.zkwz.spatialstudio.diagnostics.Component
@@ -62,9 +64,11 @@ import java.util.concurrent.Executors
 class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var controller: HostMediaController? = null
+    internal var hostKeyboard: HostPcKeyboardController? = null
     private var windowId: WindowId? = null
     private var sourceFile: File? by mutableStateOf(null)
     private val spatialDelegate: SpatialActivityDelegate by spatialActivityDelegate()
+    internal val screenshotSave = ScreenshotSave(this)
     private var uiSnapshot by mutableStateOf(MediaPlaybackSnapshot(MediaPlaybackState.IDLE))
     private var uiMetrics by mutableStateOf(MediaPlaybackMetrics())
     private var switchingSource = false
@@ -73,6 +77,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private var lastSnapshot = MediaPlaybackSnapshot(MediaPlaybackState.IDLE)
     private var lastMetrics = MediaPlaybackMetrics()
     private var rootView: FrameLayout? = null
+    private var screenshot: WindowScreenshot? by mutableStateOf(null)
+    internal fun screenshotControllerForDebug(): WindowScreenshot? = if (BuildConfig.DEBUG) screenshot else null
     private var surfaceHost: AspectRatioSurfaceContainer? = null
     private var textureView: TextureView? = null
     private var libraryActions: Map<String, () -> Unit> = emptyMap()
@@ -98,6 +104,7 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     private val ticker = object : Runnable {
         override fun run() {
             if (released) return
+            hostKeyboard?.syncVisibility()
             controller?.let { local ->
                 lastSnapshot = runCatching { local.snapshot() }.getOrDefault(lastSnapshot)
                 lastMetrics = runCatching { local.metrics() }.getOrDefault(lastMetrics)
@@ -131,9 +138,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             finish()
             return
         }
-        val homeRoot = File(filesDir, "linux/home").canonicalFile
-        val candidate = if (library) null else File(filesDir, checkNotNull(relativePath)).canonicalFile
-        if (candidate != null && (!candidate.toPath().startsWith(homeRoot.toPath()) || !MediaLibrary.isSupportedFile(candidate))) {
+        val candidate = if (library) null else runCatching { androidMediaSources(this).resolve(checkNotNull(relativePath)) }.getOrNull()
+        if (!library && candidate == null) {
             StructuredLog.event(
                 LogLevel.ERROR,
                 Component.MEDIA_BRIDGE,
@@ -174,6 +180,14 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.decorView.setBackgroundColor(Color.TRANSPARENT)
         spatialDelegate.setSpatialContent()
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (screenshot?.platformBack() == true) return
+                if (host().backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis())) {
+                    windowId?.let(host()::closeWindow)
+                }
+            }
+        })
         resizePicoContainerForContent(
             data.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1920),
             data.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 1080),
@@ -184,6 +198,26 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
 
     @Composable
     internal fun PlayerContent() {
+        val protection by (applicationContext as SpatialWindowHostProvider).windowHandProtection.collectAsState<Boolean, Boolean?>(null)
+        val defaultLocked by (applicationContext as SpatialWindowHostProvider).windowHandProtectionDefaultLocked.collectAsState<Boolean, Boolean?>(null)
+        var handLocked by androidx.compose.runtime.remember { mutableStateOf(false) }
+        val keyboardMode by (applicationContext as SpatialWindowHostProvider).linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
+        val dragScroll = rememberHostDragScrollMode(windowId?.raw.orEmpty(), "com.zkwz.spatialstudio.player")
+        val normalSoftInputMode = androidx.compose.runtime.remember { window.attributes.softInputMode }
+        androidx.compose.runtime.LaunchedEffect(keyboardMode) {
+            window.setSoftInputMode(if (keyboardMode == LinuxKeyboardMode.FULL)
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING or android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                else normalSoftInputMode)
+        }
+        val keyboard = androidx.compose.runtime.remember { HostPcKeyboardController(restoreWindow = { windowId?.let { (applicationContext as SpatialWindowHostProvider).windowHost.restoreWindow(it) } }, nonEditingKey = ::handleHostPcKey) }
+        androidx.compose.runtime.DisposableEffect(keyboard) { hostKeyboard = keyboard; onDispose { if (hostKeyboard === keyboard) hostKeyboard = null } }
+        WindowSideControls(protection, keyboardMode == LinuxKeyboardMode.FULL, keyboard.expanded, keyboard::open,
+            onCloseKeyboard = keyboard::close,
+            onKeyboardAttach = { keyboard.shortcut = it }, onKeyboardDetach = { if (keyboard.shortcut === it) keyboard.shortcut = null },
+            windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
+            scrollEnabled = dragScroll.enabled.takeIf { dragScroll.available }, onScrollChanged = dragScroll.change)
+        HostPcKeyboardContent(keyboard, keyboardMode == LinuxKeyboardMode.FULL) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll.enabled) {
         MediaPlayerContent(filesDir, sourceFile, uiSnapshot,
             videoView = { buildView(sourceFile?.name.orEmpty()) },
             chooseFile = ::selectFile,
@@ -191,15 +225,31 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             visibleFiles = { libraryActions = it },
             edgePx = transparentEdgePx, cornerPx = contentCornerRadiusPx,
         )
+        screenshot?.ControlsPanel()
+            screenshotSave.notice.Content()
+            ScreenshotSavePanel(screenshotSave)
+        }
+        }
+    }
+
+    private fun handleHostPcKey(event: android.view.KeyEvent) {
+        if (screenshotController()?.key(event) == true) return
+        if (event.action != android.view.KeyEvent.ACTION_DOWN) return
+        when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_SPACE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                if (uiSnapshot.state == MediaPlaybackState.PLAYING) execute(MediaCommand.Pause)
+                else if (uiSnapshot.state in setOf(MediaPlaybackState.PAUSED, MediaPlaybackState.COMPLETED)) execute(MediaCommand.Play)
+            }
+            android.view.KeyEvent.KEYCODE_DPAD_LEFT -> if (uiSnapshot.durationMs > 0) execute(MediaCommand.SeekTo((uiSnapshot.positionMs - 5000).coerceAtLeast(0)))
+            android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> if (uiSnapshot.durationMs > 0) execute(MediaCommand.SeekTo((uiSnapshot.positionMs + 5000).coerceAtMost(uiSnapshot.durationMs)))
+        }
     }
 
     private fun selectFile(entry: MediaBrowserEntry, subtitle: Boolean) {
         if (released || switchingSource) return
         frameExecutor.execute {
             val file = runCatching {
-                MediaBrowser(filesDir, File(filesDir, "linux/home")).resolve(entry.relativePath).also {
-                    require(if (subtitle) MediaBrowser.isSubtitle(it) else MediaLibrary.isSupportedFile(it))
-                }
+                androidMediaSources(this).resolve(entry.relativePath, subtitle)
             }.getOrNull()
             mainHandler.post {
                 if (released || file == null) return@post
@@ -405,7 +455,78 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
         }.getOrDefault(false)
     }
 
+    private fun screenshotController(): WindowScreenshot? {
+        screenshot?.let { return it }
+        val id = windowId ?: return null
+        val root = findViewById<FrameLayout>(android.R.id.content) ?: return null
+        return WindowScreenshot(this, id, root,
+            contentBounds = { android.graphics.Rect(transparentEdgePx, transparentEdgePx,
+                root.width - transparentEdgePx, root.height - transparentEdgePx) },
+            cornerRadiusPx = contentCornerRadiusPx,
+            backInputCoordinator = host().backInputCoordinator,
+            saveDialog = screenshotSave,
+            completeCapture = ::completeScreenshotCapture,
+            copyToGuest = { (applicationContext as? SpatialWindowHostProvider)?.surfaceSink?.clipboardSetImage(it) }
+        ).also { screenshot = it }
+    }
+
+    /** Window PixelCopy carries Compose chrome; TextureView owns the separately produced video pixels. */
+    private fun completeScreenshotCapture(target: Bitmap, area: android.graphics.Rect): Boolean {
+        val canvas = Canvas(target)
+        if (contentCornerRadiusPx > 0) canvas.clipPath(Path().apply {
+            addRoundRect(0f, 0f, target.width.toFloat(), target.height.toFloat(), contentCornerRadiusPx.toFloat(),
+                contentCornerRadiusPx.toFloat(), Path.Direction.CW)
+        })
+        val underneath = android.graphics.Paint().apply {
+            xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_OVER)
+            isFilterBitmap = false
+        }
+        if (sourceFile != null) {
+            val video = textureView ?: return false
+            if (!video.isAvailable || decoderSurface?.isValid != true || surfaceUpdates == 0L ||
+                video.width <= 0 || video.height <= 0 || video.width.toLong() * video.height > WindowScreenshot.MAX_PIXELS) return false
+            val actual = video.getBitmap(video.width, video.height) ?: return false
+            try {
+                val location = IntArray(2).also(video::getLocationInWindow)
+                val content = findViewById<FrameLayout>(android.R.id.content)
+                val origin = IntArray(2).also(content::getLocationInWindow)
+                val left = location[0] - origin[0] - area.left
+                val top = location[1] - origin[1] - area.top
+                canvas.drawBitmap(actual, null, android.graphics.Rect(left, top, left + video.width, top + video.height), underneath)
+            } finally { actual.recycle() }
+        }
+        // The product's content background and aspect-ratio letterbox are black; leave the outer frame out.
+        underneath.color = Color.BLACK
+        canvas.drawRect(0f, 0f, target.width.toFloat(), target.height.toFloat(), underneath)
+        return true
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (screenshotController()?.key(event) == true) return true
+        if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                host().backInputCoordinator.claimKeyDelivery(event.eventTime, android.os.SystemClock.uptimeMillis())) {
+                windowId?.let(host()::closeWindow)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean =
+        if (screenshotController()?.motion(event) == true) true else super.dispatchTouchEvent(event)
+
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean =
+        if (screenshotController()?.motion(event) == true) true else super.dispatchGenericMotionEvent(event)
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) screenshot?.focusLost()
+    }
+
     override fun onDestroy() {
+        screenshot?.destroy()
+        screenshot = null
         if (!released) {
             released = true
             mainHandler.removeCallbacks(ticker)

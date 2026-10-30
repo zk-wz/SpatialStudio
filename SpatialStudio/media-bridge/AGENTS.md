@@ -12,8 +12,8 @@ Debug 验证 libmpv；Release 在新引擎真机 Gate 前保留 framework，不�
 
 - 不注册或操作 PICO WindowContainer；容器与 Surface generation 属于
   `:spatial-window-host`。
-- 不执行 guest shell、不解析 `.desktop`、不读取 rootfs 系统树；媒体发现只允许
-  调用方指定的 Linux home，且不得跟随符号链接越界。
+- 不执行 guest shell、不解析 `.desktop`、不读取 rootfs 系统树；媒体库扫描只允许
+  调用方指定的 Linux home；明确打开的媒体及字幕还可来自系统已挂载共享存储，统一由MediaSourceAccess按根及实际可读权限验证，目录浏览不得跟随符号链接越界。
 - 不持有 Activity/全局静态播放器；每个实例必须显式 `release()`。
 
 ## 约定与测试
@@ -36,3 +36,7 @@ Debug 验证 libmpv；Release 在新引擎真机 Gate 前保留 framework，不�
 Debug诊断使用类型化MediaBenchmarkDecode固定硬解或软解，同一OpenGL输出；硬解禁止软件回退，两种模式禁止初始化换引擎。默认产品选项不受诊断覆盖影响，Surface重建保留模式；计数器未知使用-1，新增VO与decoder丢帧分别报告。
 
 控制协议v3包含解码模式、音频偏移与字幕开关，能力依实际backend报告；UI不得注入任意mpv属性。渲染质量使用省电/标准/高质量预设，解码请求与实际decodePath分别报告。字幕默认开启并按视频同目录、同名优先加载；外部字幕仅通过有界文件浏览、无符号链接的授权相对路径载入。Surface恢复保留位置、暂停、音量、倍速、质量、解码、音轨和字幕状态。
+
+Guest文件关联与原媒体库入口共用MediaSourceAccess及两种引擎的实际只读FD打开；共享存储根来自Android StorageManager/Environment，不因目录存在而提升权限，不支持网络URI或任意Host私有路径。选中文件的浏览/字幕/保存恢复使用同一来源根，失败不得复制回home或偷偷切换引擎；共享存储与home须分别真机复验。
+
+MediaFileBrowser将导航命名空间与实际授权根分离：`/`只列可访问来源的入口及祖先，主目录使用`/home/spatialdesktop`，共享存储兼容`/mnt/shared`、`/sdcard`及系统已挂载路径。目录由:file-manager的FileRepository统一有界读取并拒绝符号链接；导航至祖先不授予根文件系统或其它Host私有目录读取权，文件选择最终统一交给MediaSourceAccess验证，不能以打开前的来源根限制下一次选择。

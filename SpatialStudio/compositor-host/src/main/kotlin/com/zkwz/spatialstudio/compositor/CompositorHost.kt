@@ -61,6 +61,8 @@ class CompositorHost(
     private val backPolicyLookup: (String) -> LinuxBackPolicy = { LinuxBackPolicy.PICO_SYSTEM },
 ) : LinuxSurfaceSink {
 
+    var chineseInput: com.zkwz.spatialstudio.windowhost.ChineseInputController? = null
+
     private data class ClientResizeRequest(
         val width: Int,
         val height: Int,
@@ -275,6 +277,7 @@ class CompositorHost(
             mainHandler.post {
                 val bounds = currentIme?.takeIf { it.windowId == windowId }?.cursor
                 currentIme = ImeState(windowId, purpose, hint, bounds)
+                chineseInput?.onEditor(windowId, true, purpose)
                 imeTargets[windowId]?.onImeEnable(purpose, hint)
             }
         }
@@ -282,6 +285,7 @@ class CompositorHost(
         override fun onImeDisable(windowId: String) {
             mainHandler.post {
                 if (currentIme?.windowId == windowId) currentIme = null
+                chineseInput?.onEditor(windowId, false)
                 imeTargets[windowId]?.onImeDisable()
             }
         }
@@ -636,10 +640,12 @@ class CompositorHost(
     }
 
     override fun onKey(windowId: WindowId, scanCode: Int, pressed: Boolean, timeMs: Long) {
+        if (chineseInput?.filterKey(windowId, scanCode, pressed, timeMs) == true) return
         CompositorNative.nativeKey(windowId.raw, scanCode, pressed, timeMs.toInt())
     }
 
     override fun onFocus(windowId: WindowId, focused: Boolean) {
+        chineseInput?.onFocus(windowId.raw, focused)
         if (focused) {
             focusedWindows.add(windowId.raw)
         } else {
@@ -697,6 +703,7 @@ class CompositorHost(
     }
 
     private fun clearImeState() {
+        currentIme?.let { chineseInput?.onEditor(it.windowId, false) }
         currentIme = null
         imeTargets.values.forEach { it.onImeDisable() }
     }
@@ -710,8 +717,11 @@ class CompositorHost(
     }
 
     override fun imeCommit(text: String) {
+        currentIme?.let { if (chineseInput?.filterCommit(it.windowId, text) == true) return }
         CompositorNative.nativeImeCommit(text)
     }
+
+    override fun imeCommitDirect(text: String) { CompositorNative.nativeImeCommit(text) }
 
     override fun imeDelete(before: Int, after: Int) {
         CompositorNative.nativeImeDelete(before, after)
@@ -719,6 +729,14 @@ class CompositorHost(
 
     override fun clipboardSet(text: String) {
         CompositorNative.nativeClipboardSet(text)
+    }
+
+    override suspend fun selectedText(windowId: WindowId): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        CompositorNative.nativeReadPrimarySelection(windowId.raw)
+    }
+
+    override fun clipboardSetImage(png: ByteArray) {
+        CompositorNative.nativeClipboardSetImage(png)
     }
 
     /** Debug/diagnostics: dump the compositor's window topology. */

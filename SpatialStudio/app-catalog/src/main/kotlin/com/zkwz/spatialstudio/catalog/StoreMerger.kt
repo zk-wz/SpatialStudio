@@ -23,7 +23,6 @@ object StoreMerger {
         clientVersion: String = "",
         recommendationOrder: List<String> = emptyList(),
         openPolicies: List<StoreOpenPolicy> = emptyList(),
-        bundledStoreDesktopIds: Set<String> = emptySet(),
     ): StoreCatalogSnapshot {
         val launchersByDesktop = LinkedHashMap<String, AppEntry>()
         for (launcher in launchers) {
@@ -66,7 +65,6 @@ object StoreMerger {
                 curated = curatedHit,
                 locale = locale,
                 generation = generation,
-                bundledStoreDesktopIds = bundledStoreDesktopIds,
             )
         }
         val display = presentations.associateBy(StorePresentation::desktopId)
@@ -174,7 +172,6 @@ object StoreMerger {
         curated: AppEntry?,
         locale: String,
         generation: CatalogGeneration,
-        bundledStoreDesktopIds: Set<String>,
     ): StoreItemSnapshot {
         val validation = curated?.validation ?: launcher.validation
         val backend = curated?.backend ?: launcher.backend
@@ -221,7 +218,6 @@ object StoreMerger {
             localizedNames = names,
             keywords = keywords,
             source = source,
-            bundledStoreEntry = source == StoreSource.BUILTIN && launcher.desktopId in bundledStoreDesktopIds,
         )
     }
 

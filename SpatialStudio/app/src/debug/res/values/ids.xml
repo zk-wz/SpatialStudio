@@ -1,0 +1,4 @@
+<resources>
+    <item name="debug_management_navigator" type="id" />
+    <item name="debug_settings_section" type="id" />
+</resources>

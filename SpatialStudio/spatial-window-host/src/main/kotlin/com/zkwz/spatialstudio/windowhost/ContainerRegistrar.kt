@@ -15,6 +15,24 @@ import com.pico.spatial.ui.platform.resize.ContainerResizeType
 @Suppress("UNUSED_PARAMETER")
 fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
     WindowContainer(
+        id = WindowContainerSpecs.FILE_MANAGER.containerName,
+        form = Form.Planar,
+        defaultSize = WindowContainerSize(WindowContainerSpecs.FILE_MANAGER.widthDp.dp, WindowContainerSpecs.FILE_MANAGER.heightDp.dp),
+        resizeType = ContainerResizeType.ContentMinSize,
+        enableMaterialBackground = false,
+        targetActivity = FileManagerActivity::class.java,
+    ) { (LocalContext.current as FileManagerActivity).FilesContent() }
+    WindowContainer(
+        id = WindowContainerSpecs.SCREENSHOT_PIN.containerName,
+        form = Form.Planar,
+        defaultSize = WindowContainerSize(640.dp, 400.dp),
+        resizeType = ContainerResizeType.ContentMinSize,
+        enableMaterialBackground = false,
+        targetActivity = ScreenshotPinActivity::class.java,
+    ) {
+        (LocalContext.current as ScreenshotPinActivity).PinContent()
+    }
+    WindowContainer(
         id = WindowContainerSpecs.LINUX_WINDOW.containerName,
         form = Form.Planar,
         defaultSize = WindowContainerSize(960.dp, 540.dp),
@@ -22,8 +40,7 @@ fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
         enableMaterialBackground = false,
         targetActivity = LinuxContainerActivity::class.java,
     ) {
-        // Content intentionally unused: the custom Activity manages its own
-        // SurfaceView (G1-verified pattern on device).
+        (LocalContext.current as LinuxContainerActivity).LinuxContent()
     }
 
     WindowContainer(

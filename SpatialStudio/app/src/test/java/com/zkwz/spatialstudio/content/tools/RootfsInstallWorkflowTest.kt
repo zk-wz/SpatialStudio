@@ -11,6 +11,29 @@ import org.junit.Test
 class RootfsInstallWorkflowTest {
     private val ok = InstallOutcome(true, null, false, null)
 
+    @Test fun preparationFailureRetriesWithoutReextractingRootfs() = runTest {
+        var installs = 0; var prepares = 0; var refreshes = 0
+        val flow = RootfsInstallWorkflow(this, { installs++; ok }, { refreshes++ },
+            StandardTestDispatcher(testScheduler), prepare = { prepares++; if (prepares == 1) error("not ready") })
+        flow.request(); flow.confirm(flow.snapshot.value.request); runCurrent()
+        assertEquals(RootfsInstallPhase.PREPARE_FAILED, flow.snapshot.value.phase)
+        assertEquals(0, refreshes)
+        flow.request(); flow.retryRefresh(); runCurrent()
+        assertEquals(1, prepares)
+        repeat(5) { flow.prepareExisting() }; runCurrent()
+        assertEquals(RootfsInstallPhase.SUCCEEDED, flow.snapshot.value.phase)
+        assertEquals(1, installs); assertEquals(2, prepares); assertEquals(1, refreshes)
+    }
+
+    @Test fun existingRootfsCompletesDefaultsWithoutInstallAuthorization() = runTest {
+        val calls = mutableListOf<String>()
+        val flow = RootfsInstallWorkflow(this, { error("must preserve rootfs") }, { calls += "refresh" },
+            StandardTestDispatcher(testScheduler), prepare = { calls += "prepare" })
+        repeat(5) { flow.prepareExisting() }; runCurrent()
+        assertEquals(listOf("prepare", "refresh"), calls)
+        assertEquals(RootfsInstallPhase.SUCCEEDED, flow.snapshot.value.phase)
+    }
+
     @Test fun confirmationCancellationAndStaleEventsNeverInstall() = runTest {
         var installs = 0
         val flow = RootfsInstallWorkflow(this, { installs++; ok }, {}, StandardTestDispatcher(testScheduler))

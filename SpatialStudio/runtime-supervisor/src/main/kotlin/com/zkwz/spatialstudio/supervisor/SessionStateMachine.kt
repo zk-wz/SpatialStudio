@@ -20,6 +20,23 @@ class SessionStateMachine(initial: SessionState = SessionState.STOPPED) {
     var state: SessionState = initial
         private set
 
+    var startupRecoveryComplete: Boolean = false
+        private set
+
+    /** Recovery is process-local and must never clear a newly owned session. */
+    fun recoverStartup(hasOwnedProcess: Boolean): SessionState? {
+        if (startupRecoveryComplete) return null
+        startupRecoveryComplete = true
+        if (hasOwnedProcess) return null
+        return when (val previous = state) {
+            SessionState.RUNNING, SessionState.STARTING, SessionState.STOPPING -> {
+                state = SessionState.STOPPED
+                previous
+            }
+            else -> null
+        }
+    }
+
     /** STOPPED/FAILED -> STARTING (returns true); anything else rejected. */
     fun onStartRequest(previousProcessAlive: Boolean = false): Boolean = if (previousProcessAlive) false else when (state) {
         SessionState.STOPPED, SessionState.FAILED -> {
