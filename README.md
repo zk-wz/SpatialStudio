@@ -13,7 +13,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 ## 首次配置
 
-按[本机配置指南](CONFIGURATION.md)创建 `spatialstudio.local.toml`，配置设备连接。
+按[本机配置指南](CONFIGURATION.md)创建 `spatialstudio.local.toml`，配置设备连接；PICO CLI 和 Agent 插件按[专项安装步骤](CONFIGURATION.md#pico-cli-与-agent-插件)单独准备。
 
 ## 构建与验证
 
@@ -33,14 +33,14 @@ Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、
 
 ### Debug 真机
 
-连接头显后安装 APK，并检查离线 rootfs/overlay：
+连接头显后安装APK；smoke只读取现有APK与rootfs/overlay状态，不安装、启动应用或弹出测试窗口：
 
 ```bash
 ./scripts/install-linux.sh --configuration Debug
 ./scripts/smoke-device-linux.sh
 ```
 
-应用启动见[真机应用指南](DEVICE-APPS.md)。窗口、GPU 等专项验证按所属阶段任务执行。
+应用启动及[截图、编辑与空间贴图](DEVICE-APPS.md#截图编辑与空间贴图)见真机应用指南。窗口、GPU 等专项验证按所属阶段任务执行。
 
 ## 操作指南
 

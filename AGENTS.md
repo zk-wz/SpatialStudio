@@ -120,6 +120,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 ### 4.1 Debug 由 Agent 验证
 
+- 常规smoke/回归只读检查，禁止批量弹出图片、色块及窗口协议探针，不因公共模块修改附加整套开窗矩阵；只对当前改动执行必要的最小动态验证，优先复用自有窗口，达到证据后立即停止，不换脚本或参数绕过。
 - 测试前先读[真机验证次数与窗口预算](scripts/AGENTS.md#真机验证次数与窗口预算)，确定范围、轮数、开窗节奏和停止线；独立用例逐项取证，不在两三秒内连续弹出一系列窗口。
 - 主要程序、启动适配或公共运行路径修改后，必须在最终交付的 Debug 版本验证受影响路径。图形应用检查正常入口、实际画面和原故障操作，底层改动检查真实设备行为；失败时按根因继续修复或标受限。
 - GPU、PICO 窗口/Surface、SELinux/执行边界、PRoot、生命周期、性能与热等设备结论必须来自目标真机。编译、安装、签名、枚举、出窗、孤立原语、模拟器或社区案例均不能替代实际运行和产品 Gate。
@@ -171,9 +172,10 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 ### 5.4 应用中心
 
+- 文件浏览由APK内置共享组件提供，截图保存、播放器选片/字幕及独立文件管理器共用浅色工具栏风格和授权路径；系统应用通过依附调用方的SDK空间子窗调用，不另开Guest文件管理器。内置文件管理器为默认目录入口，Thunar仅保留可选下载，不再预装；已有安装与用户明确关联保留。
 - 主窗口包含首页、应用中心、窗口管理、下载更新、高级和设置。应用中心负责安装管理，下载更新为 OTA 占位，环绕编辑器不在当前范围。
 - Vim、GCC、SSH、Make 等终端命令由 rootfs/guest-base 提供，用户在终端管理，不建立应用中心下载、展示、分类、图标或禁用打开规则。
-- “全部”汇总所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；分类依据精确 desktopId 和真实包身份。内置终端归开发，在首页可打开，不计入“全部”。
+- “全部”汇总所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；分类依据精确 desktopId 和真实包身份。内置终端归开发，在首页可打开，并列于“全部”末尾。
 - 未收录的有效本地 desktop entry 只归“其他应用”，按实际入口启动，不借用同包其它入口的分类或审核；来源不按名称、安装方式或是否预装推断，目录离线时保持 APK 收录身份。
 - imv 允许中心直接打开并保留文件关联；中心打开策略与文件/窗口身份独立配置。列表优先文件管理器和主浏览器，低频社交与远程工具靠后；文件选择对话框不单独建立应用卡片。
 - 数据清理仅对已核实版本、归属和清理方法的应用启用。普通卸载保留数据；“卸载并清除应用数据”和“重置应用”须用户确认删除配置、缓存和个人资料，重置保留安装包。只清 APK 配方固定范围，不清共享设置、用户文档或自定义外部目录；套件说明共同影响，依据见[应用数据记录](AppCenterServer/docs/application-data.md)。
@@ -260,3 +262,15 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 - 仅保留会影响选择、执行或结果的说明。覆盖、删除和重置后果紧邻命令，用一句话说清；不在各处重复验收声明和无关实现细节。
 - 每条 Bash 命令完整写在一行，禁止行尾反斜杠续行；独立命令各占一行，不用分号拼接。
 - 每个正文段落或列表项写在一行，不手工折行；不同主题分段，标题、表格和代码块保留语法换行。标题层级体现父子关系，标题与正文、正文与列表间留空行，链接使用相对路径。
+
+<!-- pico-cli:plugin-context:pico-spatial-agentic-tools:start -->
+## Plugin Context
+
+Also read `./PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md` for PICO Spatial plugin guidance.
+<!-- pico-cli:plugin-context:pico-spatial-agentic-tools:end -->
+
+<!-- pico-cli:plugin-context:pico-general-agentic-tools:start -->
+## Plugin Context
+
+Also read `./PICO-GENERAL-AGENTIC-TOOLS.AGENTS.md` for PICO Spatial plugin guidance.
+<!-- pico-cli:plugin-context:pico-general-agentic-tools:end -->

@@ -55,3 +55,9 @@
 需要长期保留的素材按上方维护规则加入 `test-cases/`，再生成并上传。设备或模拟器中的编辑不会回写本地目录，需要保留时先取回文件。
 
 上传后按[真机应用指南](DEVICE-APPS.md)或[本地模拟器指南](LOCAL-EMULATOR.md)打开文件。
+
+独立首次初始化验证使用相同上传入口，明确指定该Debug安装标识；默认仍为正常应用，其他package会被拒绝：
+
+```bash
+./scripts/push-test-case-linux.sh device images/checker-gradient.png --package com.zkwz.spatialstudio.initialization
+```

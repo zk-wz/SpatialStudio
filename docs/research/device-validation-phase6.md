@@ -4,6 +4,892 @@
 
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
 
+## 翻译面板样式与缩放修订
+
+2026-10-31，沿用Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9及1.0.56 Debug。按用户Pot参考图重做白底/浅灰圆角输入与结果卡片，删除面板键盘入口和翻译按钮；输入Enter提交、Ctrl+Enter换行，服务标题仅品牌图标与名称，可收为单行，输入和输出左下角均为朗读/复制图标。首页及全部管理页撤除翻译挂载和快捷键，仅内容窗口支持；设置保留普通Key标签、标准TextField与校验按钮，成功验证后显示首四位/八星号/末四位，不提供长说明、常驻未配置提示或移除按钮。
+
+已取得的设备证据：一个自有内置文件窗口内，实际EditText的Enter取得DeepSeek和Bing译文；Ctrl+Enter令长度11→12、实际行数1→2且不发翻译请求。Google仍为当前网络NETWORK。Bing网页语音返回MP3并进入MediaPlayer真实playing状态，再次停止后active/playing均false，未证明头显听感。Alt+3真实框选识出16个中英字符，含图片、ocrOnly=true、expanded和results均为空；真实点击Bing栏仅该服务展开/返回，DS与Google没有结果，点击收起正常。服务卡片及输入/朗读/复制图标实图已检查。
+
+Key专项两项Android测试真实执行、非跳过：原有加密文件逐字节保留，既有Key脱敏回填与离开/重入一致；固定无效测试Key被拒绝且不替换原Key。首页Alt+2不再打开附属编辑器的专项通过。上述结果来自终版输入回调改动之前的Debug，相关业务代码保持；不能据此声称终版全部设备验证通过。
+
+缩放诊断发现Compose拖拽在首次窗口重排后不再消费后续MOVE。DirectDecor原生端点原型曾取得800×1120→820×1160→860×1200→900×1240→860×1200的连续实际尺寸，停住三次MOVE保持900×1240、父窗尺寸不变；但它的退出用例触发SDK getParentDepthMeasureSpec的AttachInfo异常。AndroidView原型仍有重排中断/尺寸反馈，均未作为交付验证通过。终版改为公开AndroidX DialogWindowProvider的所属Window.Callback，只接管本面板右下角开始的完整触摸流；没有新增DecorView子View，退役/根脱离时精确恢复仍属于自己的委托。锚点为CenterLeft/(1,0.5,0)，固定父窗中心坐标按两倍垂直位移改变高度，合并目标并等待实际尺寸硬件frame-commit。
+
+用户指出反复呼出/关闭干扰使用后，已停止自动开关窗口，不再部署或发起动态用例。终版只完成Debug构建、模块边界、translation9/窗口167/app131项JVM全部通过；面板样式检查0错误/1项生命周期建议，Key页0错误/4项建议。终版Window.Callback的连续放大/缩小/停指、居中光学效果、面板/父窗关闭以及完整设置操作仍待设备复验；当前设备保留此前AndroidView原型，不能把本地最终APK写为已安装；测试APK与本轮临时图片、冻结安装副本已清理，未触碰用户参考图。安装期间一次流式传输超时，改为不可变临时APK及非流式覆盖成功，应用数据和原Key保留；不推断设备随后启动过程的原因。Android Release不在本轮范围，既有G0～G6及其它应用审核状态不变。
+
+## 内置翻译与可调整的右侧附属面板
+
+2026-10-30，目标固件ro.build.display.id=6.2.0、Android16/API36、arm64，SDK BOM6.1.9、客户端1.0.56 Debug，本地testing供给不变。新增translation模块及源窗附属Augment，设计、服务来源、模型许可及边界见[内置翻译](translation.md)。常规回归不附加开窗矩阵；先用一个自有内置文件窗口，修正首次高度计算后关闭并复建同一场景一次，再串行使用一个独立foot终端验证PRIMARY。只显式清理本轮自有窗口，安装保留rootfs、Linux home与设置；结束时Linux窗口计数0，测试夹具、临时图片及Android测试APK已清理。
+
+构建通过完整scripts/build-linux.sh --skip-bootstrap、模块边界与38项JNI导出断言；最终相关JVM为app131、窗口161、translation5项全部通过，其中新增10项覆盖语言方向、分段响应、Bing会话解析、独立服务失败、旧响应隔离、关闭/禁用、快捷键往返/冲突及旧截图绑定优先。生产PRIMARY读取的3项真实管道测试覆盖分段UTF-8/EOF、非法编码/64KiB上限及1.5秒超时。样式检查0错误、3项collectAsState生命周期建议（含原共享文件面板），没有替换PicoTheme原生ColorScheme。
+
+最终翻译窗口代码真机证据：通过正常应用中心打开内置文件管理器，Alt+2按键链显示独立SDK附属根；父根1200×1120像素，初始翻译根800×1120，首次高度包含父窗透明frame。真实右下角触摸拖拽使偏好452.343×587.343dp、实际附属根905×1175像素，父窗不变。初版按截图内容区计算得到1072像素，已修正并以1120像素复验，不沿用初版高度证据。像素画面已确认输入、自动检测↔自动检测、三服务顺序、复制入口和右下拖柄，头显右侧贴合与层距仍待目视。
+
+固定中英测试文字经真实EditText及Ctrl+Enter提交，Bing英文→中文、中文→英文实际返回且像素可见；未配置DeepSeek显示KEY_REQUIRED。Google主机POST成功，但目标设备当前网络请求最终为NETWORK，独立显示连接失败且不影响Bing；每个请求总时限35秒，未改变设备网络或配置代理，不推断具体网络阻断原因。
+
+Alt+3/Alt+4经生产WindowScreenshot的PixelCopy与拖拽选区处理，在同一源窗的临时中英文字夹具上分别完成识字、识字后翻译。两个入口均显示选区图片，实际识别出16个字符，包含预期中英文字；仅识字模式ocrOnly=true、服务结果集合为空；截图翻译模式ocrOnly=false并取得Bing结果，DeepSeek缺Key及Google网络错误独立保留。关闭面板后visible=false、image=null、结果清空，随后移除源窗夹具。
+
+PRIMARY验证使用正常GuestAppLauncher.launchApp的结构化argv启动foot --hold和固定printf内容，不经shell或诊断GPU路径；真实Surface画面确认后，拖选11字符并经Alt+1读取到对应当前窗口选区，Bing返回成功。新增zwp_primary_selection_device_manager_v1只在用户显式调用时读取文本，不模拟复制键或写剪贴板。foot在随后点击空白处仍保留该PRIMARY声明，不能把点击空白当作选区已清除的证据；只承诺按应用实际声明的PRIMARY读取，不根据画面猜测。其它应用是否提供PRIMARY及密码字段保护的实际交互范围未覆盖。
+
+DeepSeek凭据的Android专项以临时非真实Key验证AndroidKeyStore AES/GCM、磁盘文件不含明文、跨实例可读和精确删除，1项通过；已有Key会跳过并保留，测试不发送网络请求。另1项Android专项从正常启动的管理Activity真实Window.Callback派发Alt+2，确认附属编辑器实际出现、根高度与父窗一致，并以Esc精确移除；没有通过产品截图捕获管理页面。两个Android用例分别通过，临时测试APK随后卸载。设置页实图确认翻译位于截图下方及四项默认Alt绑定。未提供真实Key，不证明DeepSeek账户鉴权、余额或真实译文。设置迁移只在内存避让既有截图快捷键，加载不写盘；实体快捷键录入、实际Key录入、媒体/贴图窗口完整交互及头显验收仍开放。Android Release不在本轮范围。
+
+
+## 首页最近文件固定宽度卡片
+
+2026-10-29，按用户最终要求将首页最近文件改为固定500dp宽卡片，窗口缩放不改变宽度。默认主面板880dp，扣除左右各24dp及滚动条末端12dp后内容宽820dp，3/5为492dp，取整数500dp。卡片使用ManagementSurface背景、ManagementOutline的1dp细边框、10dp圆角和12dp横向/10dp纵向内边距；clickable与该卡片共用同一尺寸和裁切边界，右侧剩余空白不接入打开操作。
+
+文件名单行使用TextOverflow.MiddleEllipsis，保留首尾；目录及时间仍为末尾省略，不截断真实guestPath，不改变既有GIO默认应用打开流程。依据[Android官方TextOverflow合同](https://developer.android.com/reference/kotlin/androidx/compose/ui/text/style/TextOverflow)，中间省略在Android只支持单行或maxLines=1，当前实现显式使用maxLines=1；复用现有Compose依赖，无新增包。当前实际条目均能在500dp内显示，本轮未构造超长个人文件名或改写XBEL，因此中间省略的实现检查与实际超长文件头显观感分别记录。
+
+Debug构建、124项app JVM测试及模块边界通过，同签覆盖安装保留应用数据、rootfs与home。复用主面板正常首页，仅查看当前文件卡片，没有点击文件、打开私人文件或新增Linux/媒体测试窗口，完整矩阵0次。目标设备Spatial density2.0，实际PixelCopy在默认1760×1200px、最小1560×960px和最大3840×2160px下，卡片左右边界均为x=48～1048px，含边框宽1000px，即500dp；三种尺寸背景和边界均已目视。默认尺寸下在首张卡片外x=1300、y=655点击一次，前后PNG字节一致、Linux窗口集合不变、无新增Linux窗口。随后保留首页并恢复默认880×600dp。
+
+本次实际采样设备APK SHA-256为0ab137ac6c42386ba09d4aee588a44ede440df0953f7d9c9415b76fe014f4f2e；收尾本地标准输出APK摘要为e366da6f247f7a948e753154967375cdd968b43829f24f4afb5e271c47877f44，二者不一致，未将后者计为本轮已验证产物或为追平摘要再次覆盖设备。尺寸JSON、卡片外点击布尔结果及构建记录保留在忽略目录tmp/recent-file-cards；包含文件名的临时首页截图与设备截图缓存已精确清理，未保留文件正文或改写最近记录。G0～G6、其它应用审核及引导验收保持原范围，Android Release未构建、安装或验证。
+
+## 主面板尺寸边界与搜索控件右对齐
+
+2026-10-29，用户报告放大主面板后搜索框随剩余空间无限拉长，并要求搜索及“已安装”整体靠右、最窄两列与最宽五列应用。原布局给搜索容器weight(1f)，筛选紧跟标题；现将weight留白移到标题之后，筛选、固定240dp搜索框及刷新保持原顺序并靠右，搜索不随窗口拉伸。
+
+计算沿用现有等宽瀑布流：卡片最大360dp、列间距16dp、管理页左右各24dp及滚动条末端12dp，n列最大窗口宽为48＋12＋360n＋16(n－1)。两列上界796dp、五列上界1924dp，向内取整为最小780dp与最大1920dp，对应卡片352dp与359.2dp；默认880dp为三列。高度取480～1080dp，默认880×600dp保持。边界集中于WindowContainerSpecs，主容器ContentSize与DefaultWindowContainer根节点windowConstraints共同约束实际窗口，不影响普通Linux首窗或非主面板窗口。
+
+本会话无可用PICO专项skill；通过HTTPS读取[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及[声明WindowContainer](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)，核对当前BOM6.1.9：windowConstraints是容器scope成员扩展，ContentMinSize仅采纳最小值，ContentSize才同时采纳最大值。实现使用公开scope接口，没有增加低层边界重试或独立窗口管理器。
+
+Debug构建、模块边界及236项JVM检查通过（app124、spatial-window-host112，零失败/错误/跳过），同签覆盖安装未清应用数据、rootfs或home。真机PICO OS6.2.0、Android16/API36、Spatial density2.0：默认1760×1200px三列、最小1560×960px两列、最大3840×2160px五列的实际PixelCopy均已查看，筛选与固定搜索框靠右。最大窗请求4200×2400px后仍为3840×2160px；在同一新主面板Activity中，最小窗请求1400×800px后仍为1560×960px，证明上下界生效。中间曾被并行切页/缩放和主面板重建打断的采样未当作最小窗证据，仅补齐受影响检查，没有要求用户停止使用头显。
+
+检查仅复用主面板，经既有Debug management_tap/capture及新增shell限定management_resize调用同一PICO尺寸API，没有新建Linux或媒体测试窗口，没有运行完整窗口/GPU矩阵。结束恢复默认880×600dp并显示应用中心；设备与本地APK SHA-256均为6b4e160e9dc232fd1996af2b2b0099ff7034afdf3b3d19742f67f305257ae03b。设备截图缓存精确清理，忽略目录保留脱敏尺寸JSON、实际PNG和构建记录；头显拖动手感与光学观感仍由用户确认，G0～G6及其它应用审核状态不变，本轮不含Android Release。
+
+## 应用中心已安装筛选与默认上锁开关
+
+2026-10-29，应用中心标题栏在搜索框左侧增加标准PICO Switch“已安装”，在分类和搜索之后按StoreItemSnapshot.installed过滤，不按可启动性、包名或来源推断安装状态。StoreController仅用Application内存StateFlow保存，切页及Activity重建保留，新Application默认false，不进入SettingsRepository或SavedState。设置→输入→防误触的“默认上锁”从选中按钮改为与“防误触模式”相同的文字加Switch行，仍通过原Repository保存。
+
+本会话未提供PICO专项skill，已读取[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及[Switch API](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_switch.md)，复用BOM6.1.9的checked/onCheckedChange/enabled合同。Debug assemble、122项app JVM测试和模块边界通过；并发构建期间曾出现DEX转换目录删除失败，旧安装产物另有SpatialWindowHost类缺失启动崩溃，最终产物已核验该类定义并实际正常启动，保留数据覆盖安装且未清rootfs/home。
+
+真机1760×1200px管理主窗实图确认开关位于搜索左侧：关闭时包含未安装的LibreOffice三入口，开启后这些卡片隐藏，已安装的Thunar、Firefox、Evince等保留；切到首页再返回仍为开启且保持筛选。设置输入页实际显示两个同款Switch，点击“默认上锁”后Repository返回true，再点恢复原false，防误触原true保持；没有更改键盘模式、滚动速度或候选设置。检查使用既有Debug management_capture/tap/swipe与hand_protection_settings入口，截图后精确清理设备缓存，不新开Linux应用，不运行完整矩阵。最终本地与设备APK SHA-256均为`2997175ebb550aa00efca264ae6011aee5b215d4318396bb76e737066260162b`，clientVersion为1.0.51；测试结束恢复“已安装”为关闭。
+
+当前还有两个运行窗口，按窗口保护约定未强制关闭或重启应用；新进程恢复未选中和Activity重建保留仅完成实现检查，未作本轮真机复验，头显观感仍待用户确认。G0～G6整体状态不变，Android Release不在本轮范围；有效供给仍为既有Debug本地testing配置。本次经用户明确授权暂缓环境迁移，不删除迁移文档或修改工具链配置。
+
+## 第三方应用打开浏览器的统一环境入口
+
+2026-10-29，用户报告微信公众号文章选择系统默认浏览器后Firefox标签崩溃，并质疑新应用反复绕过既有修复。首次只读检查保留原微信、文章、Firefox及Zotero窗口：Firefox主进程的父进程确为`xdg-open`，再上层为微信文章辅助程序；实际调用为`/usr/sbin/xdg-open`，不能仅靠PATH前置的新包装入口覆盖。微信、Firefox和Zotero都已继承同一个会话总线地址，本次不是此前缺少共同D-Bus的浏览器复用故障。
+
+当前Firefox157.0.1-4主进程没有五项有效MOZ_DISABLE配置，却有五个变量名带开头双引号、值带结尾双引号的错误环境项。APK生成的标准desktop将环境放在带引号的`env`参数中，GIO按Desktop Entry规范解析时正常；设备xdg-utils1.2.1-2的generic分支却用shell空白切分Exec，不去除这些引号，导致同一desktop在该路径失效。已有公共desktop覆盖因此不等于所有调用方都实际获得了适配；首页GIO修复仅覆盖首页，Codex默认浏览器选择与Zotero会话总线修复各自处理了其它机制，不能继承为本问题通过。
+
+修复位于共享DesktopIntegration的目标程序环境入口：将清单拥有的环境移到版本绑定的可执行启动器，所有主Exec和Action只引用该启动器并保留原argv及占位符；既有GIO和绝对路径xdg-open均消费同一目标配置，不按来源应用名称加例外，不改变用户默认浏览器、Firefox资料、包载荷或保护范围。空调用返回64，不输出环境；真实子程序失败原样返回，参数不交给eval，环境中的空格、单双引号、反斜杠、百分号、美元及反引号保持字面值。包卸载、版本不匹配或清单移除时撤销自身desktop及启动器，拒绝链接重定向和非托管同名文件。该合同覆盖标准desktop启动，不能将同UID程序直接执行其它绝对二进制声称为已强制拦截。
+
+依据[Desktop Exec规范](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)，实现应在传参前撤销引号；设备原`xdg-open`的SHA-256为7d759d54f0d4ce1beeb34ee62c587985b5042374e8de237b0dcb8cd47aa698cf，实际generic分支与该行为存在差异。本轮直接读取设备已安装脚本核对版本，不把在线主干行为代替目标版本；[xdg-open手册](https://man.archlinux.org/man/xdg-open.1.en)亦明确调用结果依赖底层打开器，[GIO启动文档](https://docs.gtk.org/gio/method.AppInfo.launch_uris.html)说明启动回执不能证明被启动程序持续正常运行。
+
+主机78项rootfs测试与模块边界通过，其中9项DesktopIntegration测试覆盖主入口/Action、generic真实exec、字面值、真实失败、空调用、过期撤销及重定向/冲突拒绝。Debug构建成功，APK SHA-256为8cc97d2fdd1317ae23c1ec2b13c141e3386d886c929d658fe3b31067de59bf15，使用当前客户端1.0.51及既有testing供给同签覆盖，dataReset=false；设备APK摘要一致，rootfs/home目录身份与用户mimeapps.list摘要保持。
+
+最终Debug在现有单PRoot中以普通uid1000做一次无窗对照，隔离的临时XDG目录使用同一个固定探针URI与替身目标程序，不写HOME关联、不打开浏览器、不读取文章/聊天或登录链接。原带引号env的desktop经设备`/usr/sbin/xdg-open`得到0项有效及5项畸形环境；新desktop引用实际产品Firefox启动器，经同一xdg-open及GIO分别得到5项有效、0项畸形，URI逐字一致，两侧opener均返回0。这同时证明旧回执0不能代表目标环境正确。
+
+正常应用中心入口重新打开微信；通过原绝对`/usr/sbin/xdg-open`打开公开普通网页补充真实程序检查，只创建一个自有Firefox窗口。实际主进程及子进程五项有效配置齐全、畸形项为0，继承共同会话总线；PixelCopy的2151×1286实际画面显示完整Example Domain网页，非Tab crash reporter，保留既有内部沙箱降级提示，没有增加或隐藏保护选项。图像SHA-256为a8a7a5e8c6b66d947afd259e512534f3f43833b5af1dc83bd3d28b1698a0bed1；公开页在原profile中恢复了已有同站标签，未清除浏览器状态。已请求用户在微信文章中执行原菜单操作，本轮尚未收到该操作结果，不能将公开网页通过写成公众号原故障已解决；两条应用问题均为待验证。
+
+本轮Guest临时XDG目录、替身脚本及主机提取的desktop/xdg脚本已清理，原用户终端和微信保留，未运行完整矩阵、媒体、Cloudflare登录或应用审核。Android Release及G0～G6不在本轮范围；后续只需原文章菜单一次复验，不重复泛用矩阵。
+
+### 调用方旧修复审计与切换默认浏览器回归
+
+2026-10-29，用户要求核对Codex、Zotero此前的浏览器修复是否仍有调用方特判，并验证切换浏览器不重新丢失公共合同。核对两款当前配方、版本锁、共享封装器、rootfs及runtime代码：Codex修订3、Zotero修订1均无浏览器调用源码补丁，没有BROWSER覆盖、按调用方选择Firefox/Chromium或调用方专用xdg-open包装；共享运行代码中的相关名称仅出现在应用图标映射。Codex当时修正的是用户的标准默认关联，并未写进配方形成Chromium强制策略；Zotero的重复调用问题由普通GUI与终端统一共享会话总线处理，旧GTK私有总线已从产品wrapper移除。AppCenterServer协作说明中仍写“独立D-Bus会话”的失效文字已同步为共享会话。
+
+Firefox的既定内部沙箱配置、Chromium的Wayland/ANGLE及既定内部沙箱参数分别属于目标浏览器自身的运行合同，不是Codex、Zotero或微信的打开浏览器特判；本轮不扩大或删除已验证的目标程序运行条件。WebBrowser安装初始化使用同一公共脚本，只补缺并保留有效选择与专用协议；DesktopIntegration也不按浏览器名称选择，消费相同清单中的环境和目标身份。
+
+本轮预算为Debug原安装版本上的Firefox、Chromium各一次冷启动及同窗第二次链接转交，完整矩阵零次，两款串行且最多一个浏览器测试窗口。临时修改普通用户三项标准默认关联，测试后按原字节、权限与SHA精确恢复；不清profile，不提交账号、不测试人机挑战，不触碰其它专用协议。首次夹具将同时出现的其它专项testprobe误计为额外浏览器窗口而停止，默认关联已恢复；这是检查范围错误，不是浏览器失败。修正为按真实浏览器身份筛选后，复用已创建的同一Firefox窗口继续，不重跑冷启动、不操作其它专项窗口。
+
+当前默认HTTP/HTTPS/HTML均为firefox.desktop；真实uid1000无BROWSER覆盖，已接入共享会话总线。设备Codex主ELF、Zotero主ELF及启动脚本、原xdg-open逐项SHA与固定输入一致，未发现任何调用方专用本地命令包装。Firefox经原绝对xdg-open冷启动及第二次转交保持相同窗口/peer，真实2151×1286画面为公开网页，正常关闭。Chromium三项默认切换与xdg解析均正确，第二次调用返回0并保持同一窗口/peer；1712×963截图却全部RGBA=0，不能通过实际网页Gate。该截图SHA-256为c24b5bbbb72b565adc7c514ebf5441269bc78154a54514708e5e6ab4ef784767。正常关闭测试窗并按原字节、权限、SHA恢复默认关联，Guest临时目录已删除。
+
+时序核对见Chromium主窗映射约1.6秒后出现gcr-prompter，主窗在提示窗取得焦点时转tier0、sighted=false，随后没有新的frame_presented；未取得崩溃或配置引号失效证据，不能将全透明直接归为同一浏览器启动故障，也不能仅凭进程名确定密钥环提示的具体操作。本轮据此仅追加一次正常应用中心Chromium启动，最多主窗和其必需提示窗两个，查看提示后停止，不追加参数、不关闭密钥存储保护、不输入或记录口令；该对照用于区分来源路径和目标应用交互条件。
+
+正常应用中心入口同样出现“Choose password for new keyring”，要求用户为Default Keyring创建并确认密码；两输入框当时均为空，提示窗879×360，已查看后删除图片。该对照证实当前Chromium画面检查还需完成普通密钥环初始化，并非只有跨应用路径才失败。已请用户在头显自行设置，密码不得发给Agent；不自动设空密码、不改password-store、不取消保护或另建无资料profile作为修复。主窗及提示窗临时保留供用户完成初始化，原默认Firefox已恢复，后续只在同一窗口确认实页，不继续开窗。当前记录为路由与同实例转交通过、Chromium实页待验，Codex/Zotero原登录按钮及账号认证均未在本轮复验。
+
+本轮设备APK SHA-256为752263f77d3207c30ccbdd5c13b153731ffe05c4275ddbd5b6882eda8199988b，当前客户端1.0.51、Firefox157.0.1-4及Chromium153.0.8010.36-7，未构建、换装或清数据。已删除Guest夹具与临时默认关联备份；应用中心正常入口不依赖本轮临时配置。源代码审计没有发现可删除的调用方浏览器分支，因此本轮没有为声称“清理”而撤回共同会话总线、公共XDG入口或目标浏览器必要运行条件；只清理失效的私有总线说明，并把既有问题记录修正为当前公共责任。Android Release、G0～G6及应用审核结论不变。
+
+## 应用中心本地服务与设备连接恢复
+
+2026-10-29，用户从应用中心安装微信时提示未连接服务器。首次检查目录与HTTPS文件服务均未就绪，两份PID记录对应进程均不存在，目标设备已连接但ADB reverse列表为空。当前Debug使用开发机本地供给，APK编译清单可离线显示，不能据此判断安装服务在线；本轮先恢复既有服务和端口映射，不修改应用、信任或签名，不清数据、不换装APK。
+
+诊断与验证预算为一次前置状态检查、恢复后一次微信安装路径检查，完整矩阵零次，最多复用一个管理窗口、不新开Linux应用窗口；原故障通过或出现新的确定性错误即停止同配置重试。目标设备固件6.2.0，现有Debug客户端清单1.0.51，供给为`pdf-readers-20261028-r1`，微信4.1.13.26-2；客户端开始检查为未安装。
+
+恢复执行`python3 AppCenterServer/scripts/service.py start`及`python3 AppCenterServer/scripts/device.py`，后者按既有配置恢复Windows回环透传与双端口reverse，不改防火墙、TLS、目录或包签名。目录服务很快就绪，文件服务需逐个校验84个保留合集、合计约51.1GiB，超过启动脚本45次轮询的等待窗口；脚本报未就绪时，文件进程仍正常计算SHA-256，未重复启动或绕过校验，随后两项health均返回`ready=true`。首次PID记录不能证明进程何时或为何退出，不能把WSL重启写成本轮已查明原因；开发机环境重启和USB/ADB断开均需分别恢复服务或映射。
+
+通过现有Debug的`app_center_install`调用相同StoreController安装路径，仅提交一次微信安装请求。目录服务记录一次安装链接请求，HTTPS服务发送785515412字节，与签名清单的微信完整合集大小一致；客户端最终返回`phase=Completed`、`appInstalled=true`、`error=null`及`catalogError=null`，原安装连接失败已复验解决。探针结果文件已精确删除，服务与设备连接保留供用户使用；rootfs、home及既有应用数据未清除，未打开微信或读取聊天内容，微信其它功能与管理员审核不因本轮安装通过而完成。Android Release不在本轮范围，既有G0～G6不变；恢复入口见[应用中心指南](../../APP-CENTER.md#检查与维护)。
+
+## 普通用户HOME与账户数据库统一
+
+2026-10-29，P6-032；用户报告普通用户显示为alarm，环境HOME为`/home/spatialdesktop`，而账户数据库仍指向`/home/alarm`。固定20260815官方Arch Linux ARM归档实际包含`alarm:x:1000:1000::/home/alarm:/bin/bash`，安装器另追加同UID/GID的spatialdesktop条目；因此环境变量与UID查询会给出不同HOME。依据[passwd字段定义](https://man7.org/linux/man-pages/man5/passwd.5.html)及[getpwuid接口](https://man7.org/linux/man-pages/man3/getpwuid.3.html)，修复归rootfs身份供给，不改用户名、UID/GID、登录shell或PRoot绑定。
+
+RootfsManager在安装READY前及已有环境每次新会话启动时，只将alarm与spatialdesktop条目的第六字段统一为`/home/spatialdesktop`；按原权限原子发布，已一致则不重写，畸形条目或链接拒绝继续，不吞失败。本地模拟器从APK导入的独立初始化流程同步相同字段规则。持久HOME和旧`home/alarm`文件均保留，不建立旧路径别名、不自动搬移或覆盖内容；官方归档的三个shell初始文件仍在原目录，但没有旧HOME字符串，也不再由账户记录选择该目录。
+
+已搜索项目源码、脚本、文档及配方工具，并流式扫描rootfs与guest-base归档全部普通文件内容：修改前源码没有`/home/alarm`硬编码；官方rootfs仅`etc/passwd`含该字符串，guest-base没有引用。运行时HOME、工作目录、PRoot绑定、测试素材和应用供给原已使用`/home/spatialdesktop`，无需替换；`[alarm]`软件仓库名及alarm系统函数不是目录引用。冻结rootfs及overlay内容、hash保持不变，修正由解包后供给承担；未扫描不可达设备内的用户自建配置，不能声称这些文件均无旧路径。
+
+主机验证：`source scripts/lib/linux-common.sh`、`configure_java_proxy`后执行`bash SpatialStudio/gradlew -p SpatialStudio :rootfs-manager:testDebugUnitTest :runtime-supervisor:testDebugUnitTest checkModuleBoundaries --console=plain`，75项rootfs和90项supervisor测试及模块边界通过；覆盖含出厂alarm的新安装、已有双账户升级、无末尾换行、其它字段/用户/权限和文件保留、幂等不换inode、链接与畸形条目拒绝。`bash -n scripts/benchmark-emulator-linux.sh`通过，抽取实际初始化Python代码，以官方passwd运行后核验两账户、其它字段、重复执行不重写和错误输入拒绝通过；没有重置或运行用户模拟器。
+
+`bash scripts/build-linux.sh --skip-bootstrap`完整Debug构建及后置Gate通过，产物为`SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`。目标真机入口`bash scripts/adb-linux.sh devices`失败，配置的ADB服务不可达；未安装、未启动会话、未清除数据或创建空间窗口。后续仅需一次新安装/升级身份检查，核验普通用户`$HOME`、`getent passwd alarm`、`getent passwd spatialdesktop`、`getent passwd 1000`及Bash的`~alarm`/`~spatialdesktop`和实际持久目录一致；如需终端画面检查最多一个自有窗口一轮，不跑完整矩阵，达到证据即停止。当前运行未验证，G0～G6状态不变，Android Release不在本轮范围。
+
+## 应用窗口防误触与侧边控件
+
+2026-10-29，P6-031；目标PICO OS6.2.0、Android16/API36、arm64，BOM6.1.9及Spatial UI1.2.5。当前实现仅在Linux应用和Host播放器显示右侧控件，SpatialStudio管理面板不显示锁。设置→输入提供“防误触”分组、“防误触模式”开关；开启后显示“默认上锁”选择按钮，只决定随后创建的应用窗口，不改变既有窗口。两项偏好均默认false，单飞、串行AtomicFile提交成功才发布，失败保持原值和文件；关闭总开关解除所有既有锁定。
+
+锁在键盘上方、间距12dp，按钮组居中，仅一项时独立居中。两个按钮分别使用独立圆形Augment，避免一个长容器让悬停区覆盖两个按钮；增加/移除采用淡入淡出及缩放，偏移220ms过渡。未锁为48dp圆按钮，锁定且无悬停时显示白色10dp圆点；眼动或鼠标悬停后平滑放大为48dp闭锁图标，移开缩回，点击解锁。锁使用稳定48dp圆形交互位，组布局预留展开尺寸，避免悬停时移位、目标变动或覆盖相邻键盘；全功能键盘实际展开后入口仍缩为10dp，关闭恢复。不能以显示请求成功冒充真实展开。
+
+一手资料为[交互方式的切换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-design_输入与交互_交互方式的切换.md)、[自定义空间交互事件](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_自定义空间交互事件.md)、[Augment](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_空间窗口类_augment.md)及[空间悬停](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_内容布局与呈现_为-2d-内容添加空间效果_空间悬停.md)，结合锁定SDK制品和目标framework核对；中文索引声明OS6.1，不代替OS6.2实测。本机没有可用PICO skill，网页访问失败后从同一官方HTTPS站点有界直读。系统播放器com.picoxr.videoplayer3.1.0、versionCode1035239818、APK SHA-256为8f930fb3758806fe98e006d8a6e6827648e7d1776d43bdb2624c050b3d9a3932；只读确认PlaybackLockButton/LockButtonAugment用应用自有isLocked状态决定播放区手势行为，没有据此宣称存在公开通用窗口锁定SDK。
+
+用户指出此前白点可点击但注视和鼠标均不展开，原因是只改了布局尺寸，没有提交展开效果。当前采用官方SpatialHoverEffectGroup为白点及闭锁图标共享独立悬停状态，spatialHoverEffect同时控制缩放和透明度；稳定圆形点击层保留交互，图标层不单独接管点击，键盘不加入锁的悬停组。官方空间悬停文档明确由系统在客户端外评估且支持所有交互器，因此不使用眼动回调或采样来驱动界面。最新Debug已保留数据安装，侧边真实触摸分发验证点击解锁及再次上锁通过；眼动/鼠标实际展开和移开收回仍待用户头显确认，客户端截图不能证明系统执行的悬停效果。
+
+内容点击在Activity的Window.Callback中过滤，先于LinuxSurfaceSink、截图与宿主UI分派。通过SDK的getSpacePointerInfo读取原始interactionKindExtra枚举名，包含OS6.2新增而Spatial UI1.2.5转换会丢失的HAND_RAY_SELECT/HOVER；HAND_/HMD_/HEAD_/GAZE_按眼手处理，GAZE_HANDLE_、HANDLE_、POINTER_继续放行。无空间标记时仅触屏finger归手，SOURCE_MOUSE触控板finger保留；不能将SOURCE_MOUSE或POKE一概归手。反射仅读取原始枚举，不记录输入正文、视线或空间样本。
+
+空间悬停由系统在应用外处理，单纯拦截点击不能消除高亮；当前对主内容及其弹层应用官方disableSpatialHoverEffect(locked)，锁定时同时关闭内容区空间悬停效果。弹层在指针Initial阶段额外消费眼手事件；侧边锁点和键盘入口不加此修饰，保留交互。这是关闭内容区空间悬停效果，不是全局关闭设备眼动追踪；头显最终高亮是否完全消失仍待目视确认。
+
+锁定仅取消已送达手势并配对释放手势按钮，残留UP消费至结束，不释放鼠标拖拽或键盘修饰键。状态按稳定WindowId和SavedState保存，首次等待两个偏好加载后采用默认状态，不能由初始false覆盖重建值；默认开关改变不重新锁定现有窗口。销毁恢复原Window.Callback并清理事件，侧边Augment保留自己的回调以便解锁。
+
+既有Debug设备验证：217项JVM、模块边界及构建通过，APK SHA-256为c7348cb916440faa3f225f838ff03c33f4275ed0726afbb32a6ad2bdd604d9d5，同签覆盖且dataReset=false。11项真实Android MotionEvent/Window.Callback检查通过，包含原字段可读、禁用直通、锁定取消、迟到抬起、手势中途解锁、鼠标/触控板/手柄来源放行及鼠标拖拽保持。正常GuestAppLauncher启动的自有foot固定计数夹具证明未锁三类来源累计3/3；侧边真实触摸锁定后，手指保持3/3、鼠标4/4、手柄来源5/5；重建保留锁定，关闭功能恢复手指。夹具只保存计数，不记录文字或坐标，已精确关闭并删除Guest夹具和结果。手柄来源注入不等于实体XR手柄验收，旧布局结果不冒充新独立Augment的完整回归。
+
+后续Debug已在目标设备观察到播放器持有真实HostPcInputView输入连接，full=true、connection=true、原生View及Window均实际聚焦，固定F1私有协议按下/释放被接收；两个控件具有独立root，density2下锁为96×96px、键盘真实展开后为20×20px。初次尝试只创建Compose平台会话，出现键盘已显示但工厂未产生输入连接，已改用真实AndroidView编辑端点。当前路径栏使用HostPcEditText保留原生编辑、选区及Go动作；非编辑区域由独立原生端点接收控制键，Space暂停/继续、方向键前后5秒，Windows VK先转换Android命名空间；失焦、连接替换、模式关闭配对释放并拒绝旧连接，不复用Linux evdev值。
+
+最终Debug SHA-256为858ac174aa2390a09dface33fd4e3a441bc147b80ae1ef75e445726376839163，219项JVM（app122、window-host97）、模块边界及assembleDebug通过。2026-10-29部署曾因Windows ADB冷启动被项目包装器旧2秒上限截断而失败；延长首次启动等待后设备正常枚举。脚本已改为首次最多8秒、全部恢复共用12秒截止时间，低于发现调用15秒预算，22项配置/路由测试通过，包含真实3秒延迟启动回归；未修改防火墙或本机连接配置。
+
+该制品经项目设备入口同签覆盖安装，dataReset=false，设备APK摘要与本地完全一致，rootfs/home及应用数据未清除。正常应用中心入口只创建一个自有Host播放器，临时将“默认上锁”设为true，创建后实际locked=true，随即恢复用户原false且既有窗口仍锁定；通过真实Augment DecorView→Compose点击分发解除锁定，再次点击恢复锁定。两个侧边root独立，density2下锁的稳定交互位96×96px，键盘入口96×96px；锁点可见尺寸由系统空间效果控制，不能以Native View尺寸冒充最终可见尺寸。管理面板没有锁的回调或入口，11项真实Android输入过滤检查通过，主播放器PixelCopy画面正常，截图私有缓存已精确删除。测试播放器保留为锁定供用户观察，键盘full、防误触开启及默认上锁false保持。
+
+眼动/鼠标悬停展开闭锁图标、移开缩回、内容高亮消失和按钮动画仍待用户头显确认；此前修复的路径栏Ctrl+A/字符/删除及旧连接、原生播放快捷键尚未完成本版专项动态验证，不因本次锁控件检查而标通过。新版未运行完整应用/GPU/媒体矩阵，历史P6-028的62/62及用户键位结果保持原版本范围，G0～G6整体和Android Release不在本轮范围。后续仅在同一自有窗口检查受影响行为，不关闭用户窗口，不记录路径正文、视线、候选或按键正文。真机复现使用Debug的hand_protection_test/state/settings/click/pointer、host_pc_focus_path/editor_test/key/close及既有键盘/媒体入口；只读系统APK、DEX、framework和反汇编均已清理。
+
+
+## PICO互联的系统全功能键盘调研
+
+2026-10-28，目标设备PICO OS6.2.0、Android16/API36、arm64；项目BOM为6.1.9。本轮仅调研及一次独立Debug探针，不修改、构建或换装SpatialStudio，不改变现有键盘偏好，不运行完整矩阵或Android Release。普通UID探针targetSdk36，无系统签名、特权权限或共享UID；共一个测试窗口、一次显示请求，用户随后点击系统键盘图标及按键，取得回调后停止并卸载探针，产品数据未清除。
+
+结论：互联20.6.0（com.picovr.picostreamassistant，versionCode2006000000）的远程桌面全功能键盘由系统PicoIME1.2.8提供，并非互联自行绘制。公开Spatial SDK6.1.9文档及core/platform/foundation/design源码制品未找到PC布局选择接口；当前固件实际使用Android输入连接承载的PICO私有约定，不能将本轮结果扩大为跨固件稳定SDK合同。[官方TextField](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_textfield.md)提供常规keyboardOptions/keyboardActions；[官方键盘追踪](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_环境感知（混合现实）_pico-键盘追踪.md)针对实体键盘和触摸板，不提供此虚拟键盘。官方中文索引声明OS6.1语料；本机无匹配项目选择器和可调用的PICO知识库MCP，本轮结合官方在线文档、准确版本制品和OS6.2真机核验。
+
+从目标设备只读提取APK，PICOConnect SHA-256为780306a42a07413ccd9999ee5d030d4e2dec8e0afb75cc746ddb1311a97e543e，PicoIME为5ad0bb3781361bf11ec7252185721235e281210ba6d8f9c7c140548c1f800a91。用Android apkanalyzer/dexdump定位调用，不保存输入文字、组合文字、周边正文或完整系统日志；本轮临时APK、DEX和反汇编文件在结论落档后清理。
+
+| 环节 | 当前版本代码证据 |
+|---|---|
+| 显示键盘 | 互联RemoteDisplayPageKt调用z3.d.a，获取InputMethodManager并调用showSoftInput(view,0)，隐藏也调用同一Android管理器 |
+| 选择PC布局 | RemoteDisplayPageKt.v0为Mac设置inputType=25（0x19），其它平台设置26（0x1a）；InteractiveView.onCreateInputConnection原样写入EditorInfo |
+| 系统选择布局 | PicoIME的com.android.inputmethod.latin.utils.h.e/y识别精确值25/26；KeyboardStyle切为PC_MAC/PC_WIN，标签分别为PcKeyboardForMac/PcKeyboardForWin |
+| 返回按键 | PicoIME的PcKeyboardEventHandler经InputConnection.performPrivateCommand发送action=keyCodeCommand，Bundle带keyCode、keyName、keyEvent；keyEvent=0为按下、1为释放 |
+| 互联接收 | RemoteDisplayPageKt的BaseInputConnection重写performPrivateCommand，将PC键码及按下/释放状态转成远端InputDeviceEvent |
+
+Android公开的[performPrivateCommand](https://developer.android.com/reference/android/view/inputmethod/InputConnection#performPrivateCommand(java.lang.String,%20android.os.Bundle))提供应用与输入法的私有通信载体，并不定义上述PICO协议或PC键码含义。Windows布局的键码是PC命名空间，例如F1=112；Android的112是Forward Delete、F1是131，不能直接交给当前LinuxKeycodes的Android键码转换。接入需独立映射Windows PC键码到Linux evdev，并维护修饰键、按下/释放配对、失焦和旧连接隔离。
+
+独立Debug探针使用inputType=26，真实Android输入连接建立，showSoftInput返回true。初次采样mInputShown=false，单凭显示请求成功不足以证明键盘已展开；用户随后点击后，探针实际收到keyCodeCommand、keyCode/keyEvent字段，以及至少一组控制键的完整按下/释放。回调只记录字段存在性、控制键布尔分类和down状态，不记录具体输入正文。后置采样时输入法已隐藏，无键盘Surface；没有取得展开时像素或与互联并列的头显画面对照，不把后置隐藏状态写成呼出失败，也不补记像素验证通过。真实回调证明普通APK可进入当前系统PC键盘路径，不是仅设置字段或静态反汇编推断。
+
+调研时的SpatialStudio仅设置标准文本/数字/密码类型，尚未承接PC私有回调；接入不能只把输入类型改为26，还需补PC键码桥接及连接生命周期处理。原调研不扩大P6-004/P6-016的既有完成范围，后续产品实施与证据见下一节。
+
+## 系统全功能键盘接入与静默检查
+
+2026-10-29补充故障：用户报告所有滚轮变为Ctrl＋滚轮缩放，发生范围尚待区分头显Linux、头显其它应用与Windows。当前Debug APK SHA-256为f251fcdd8b889344d13227badda60e38d470db5ed58e892dcc65b9cf119f224a；只读Android输入状态采样的20个设备、全局或近期修饰字段均未报告左右Ctrl按下。该结果不能代表Guest的Smithay键盘状态，也不能代表Windows状态。当前键盘模式为full，尚未取得Guest修饰状态；未注入释放事件、重启应用或修改输入实现。静态检查显示物理按键路径会同步修饰状态，滚轮路径不进行同类同步；这是可能保留既有状态的路径，不能单独证明松开事件丢失。下一步先确认故障范围，再核对左右Ctrl按下/松开后的原滚轮行为；本问题待定位，历史配对释放检查不替代本次原故障验证。
+
+2026-10-28，按用户要求实施P6-028，沿用PICO OS6.2.0、Android16/API36、BOM6.1.9与系统PicoIME1.2.8。设置在“隐藏虚拟键盘入口”下增加“使用全功能键盘”，普通显示和隐藏选择保留；新linux.keyboardMode保存hidden/standard/full，旧布尔偏好无损迁移，未知模式回退隐藏。保存单飞，检查与磁盘操作在Application级IO任务执行；先检查、再写入、写入成功才发布。失败显示“当前功能不支持”，原偏好及持久文件保持。运行窗口消费同一模式流，进入/退出PC协议先完成当前组合、释放PC键并退役旧连接；显示/隐藏标准入口不重复重建组合连接。
+
+静默检查采用已验证实现的保守识别：当前选中且启用的PicoIME、Android API、系统应用标记、准确版本与完整APK SHA-256须匹配上一节真机实现，不打开键盘、不注入按键、不更换输入法。未知实现即使版本号相同也拒绝，不能用包存在性冒充兼容；已验证系统APK的不可变文件身份可缓存，当前选择和启用状态每次重查，首次哈希最多8秒。持久full在新进程重新检查，无法确认时运行窗口先隐藏软键盘入口，保留已存选择和标准物理IME连接，不向未知输入法发送私有类型。
+
+全功能模式使用应用窗口右侧外部圆按钮发起系统键盘显示请求，EditorInfo使用精确26并关闭个性化学习；LinuxInputConnection只接受当前连接的keyCodeCommand和整数keyCode/keyEvent，拒绝未知动作、键码、事件及旧连接。Windows VK单独映射Linux evdev，包括字母、数字、标点、导航、F1～F12、数字区、Ctrl/Shift/Alt/Meta等；按下/释放不经过Android键码解释。Activity按稳定窗口和代次投递当前焦点应用，物理键与PC键分别持有、合并投递；失焦、连接替换、模式切换和关闭释放PC键，重复按下幂等。不记录具体按键、私有Bundle正文或输入文字。
+
+相关JVM194项（app112、spatial-window-host82）、模块边界、Debug构建通过；负向单测覆盖静默检查等待期间不写入、不支持与异常不切换并置弹窗状态、保存失败保留原值、旧布尔迁移、无效新值隐藏。初版Debug的真实Android输入连接29项通过，包括PC合同、Ctrl/F1、无效协议、重复按下、连接替换释放、旧连接隔离、失焦及模式切换；这类未挂载View检查不代替头显键盘和真实Linux输入。
+
+Debug同签覆盖安装未清数据；真实静默核验与full保存成功，首次包含ADB请求的耗时约1.97秒。完整Debug smoke使用--full --quick --loop-count 1，62/62通过、195.8秒，无数据重置。终端端到端用例只保存F1、Ctrl+A、上方向键是否到达的布尔结果；首次验证窗被后续APK覆盖安装打断，未取得输入结果，不能归因为键盘失败。核对当前设备与最新工作区Debug SHA-256一致后，仅补一次独立终端，真实1588×976 Surface像素已查看，最终输入及设置入口头显结果待补。Android Release未构建、安装或验证，原rootfs/home与应用数据保留。
+
+用户随后操作设置与测试终端，确认弹出全功能布局；Guest结果F1、Ctrl+A、上方向键三项均为true，证明实际系统键盘经Host私有协议到当前焦点Linux程序的链路通过。同时用户报告点击窗口即直接展开，没有先点击键盘图标，入口行为不符合需求；本问题独立开放，不能因按键链路通过而标记P6-028完成。设置按钮按用户修正改为“使用全功能键盘”，位于“隐藏虚拟键盘入口”下方；该自动展开问题由下面的常驻外部按钮方案替换原入口，并独立复验。
+
+用户进一步调整为所有Linux应用均可主动打开全功能键盘，不再要求文本编辑焦点。当前实现通过SpatialActivityDelegate承载原SurfaceView和透明编辑器，用公开Augment作为右侧外部附属控件：右侧中心锚点、16dp间距、不获取编辑焦点，48dp圆形键盘按钮与展开后10dp圆点参考系统播放器3.1.0的锁控件尺寸；没有复制系统播放器实现。原Surface、GPU输出、WindowId和PRoot会话不变；实际IME可见回调控制缩点，不能以showSoftInput返回值冒充展开。FULL维持原始按键连接，Guest text-input disable不再关闭该连接，退出全功能模式或Activity销毁仍释放并退役。
+
+依据为[官方Augment接口](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_空间窗口类_augment.md)、[官方附属控件设计](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-design_基础_组件_action-&-menu_augment.md)及锁定6.1.9的foundation/platform官方源码制品。系统PicoIME当前对精确PC输入类型强制完整布局，不能依赖showSoftInput标志获得普通小入口；外部按钮由应用维护，键盘及按键生成仍由系统负责。新Augment动态验证与旧版62/62、旧版用户按键结果分别记录，不能互相替代。
+
+新方案的Debug构建、模块边界及194项JVM通过，实际Android输入连接32项通过，新增无Guest文本焦点、text-input disable保留原始按键连接、端点销毁释放并拒绝旧连接检查。目标设备density2.0：非文本四色窗口Guest text-input未启用时外部按钮仍可见，默认96×96px且系统键盘隐藏；经Augment实际DecorView→Compose→Android View触摸分发打开系统PC键盘后缩为20×20px，WindowInsets.Type.ime()真实可见回调驱动状态，调用公开隐藏接口后恢复96×96px。HIDDEN移除按钮并撤销无文本时的编辑端点，重新选择FULL通过静默检查后重建入口，未自动展开。
+
+独立“Keyboard verification”终端经正常GuestAppLauncher/foot/Python入口运行，真实窗口触摸入口成功；对当前产品InputConnection发送固定F1、Ctrl+A、↑控制序列，Guest三项结果均为true，仅保存布尔标记，随后关闭键盘并观察入口恢复。该用例证明新外部入口与当前焦点Linux收键链路；真实PicoIME产生控制键已由前述用户操作独立证明。没有把固定控制注入写成用户再次手动输入。另一次补测在显示后约1.6秒发生空间/Android失焦，固定按键被拒绝，日志证明失焦发生在拒绝之前；这是焦点隔离的有效行为，没有修改焦点保护以绕过。随后只补缺失的Activity重建用例：WindowId保留、Surface实际换代、新按钮仍96px，真实触摸可展开至20px且关闭恢复；不依赖Guest文本焦点。最终同一Debug的共享窗口/GPU回归62/62通过、188.3秒（--full --quick --loop-count 1），包含真实GPU路径、实际像素、全屏、尺寸、父子、多顶层、popup/subsurface及正常/强制关闭；本轮没有数据重置。
+
+最终设备APK SHA-256与本轮独立Debug制品一致：327d5434db450e12f03df20270534efeafec5488d0ab4438585a6ee357b21c87，当前偏好仍为full且协议可用。正常rootfs/home及已安装应用保留；自有测试窗口、Guest固定控制脚本与布尔结果、提取的系统APK/DEX/反汇编及临时Debug副本已清理。按钮空间位置、圆形观感与用户手动关闭动作的头显体验待确认，自动状态/触摸/像素不能替代这一范围；Android Release不在本轮范围。
+
+复验使用最终Debug的设置→输入→“使用全功能键盘”，在任意Linux应用的非编辑区域查看右侧入口，点击打开后关闭键盘观察恢复；另以真实Android连接检查和窗口回归核对共享行为：
+
+```bash
+bash SpatialStudio/gradlew -p SpatialStudio assembleDebug :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries --console=plain
+./scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1
+```
+
+当前限制：PICO私有协议不具备官方跨版本承诺，未知APK默认拒绝；PC模式的密码无学习和空周边文本已覆盖连接合同，完整中文候选/实体键盘组合、所有PC布局键位和长时切窗仍未验。真实不兼容固件的系统交互未执行，负向设置事务由自动测试覆盖，不把测试桩失败路径写成该固件实测。
+
+## 设置紧凑侧栏与键盘联动
+
+2026-10-28，设置与应用中心共用ManagementNavigationPanel以及同一个左侧Augment，130dp宽、按内容自然高度，行宽104dp、图标20dp、内边距及选中/悬停反馈一致。设置导航为通用、引导、输入、文件、关于；通用合并语言和文字大小，正文短距淡入/滑动切换，离开收起、返回保留选择。固定中文页面、分组、导航及弹窗标题检查35项，均不超过四字；文件访问、候选大小、管理权限等已缩短，动态应用名不截断。
+
+本会话无可用PICO专项skill，已按有界回退通过HTTPS读取[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)、[Augment](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_空间窗口类_augment.md)与[SideNavigation](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_sidenavigation.md)，并核对锁定BOM6.1.9制品；在线语料声明OS6.1，实际目标为OS6.2.0/Android16/API36。设置入口复用已验证应用中心的左侧锚点、16dp间距和20dp圆角，不另建Linux会话或容器。
+
+真机管理窗口为1760×1200px，应用中心侧栏260×904px、设置侧栏260×592px，即设置130×296dp；两页切换实际复用同一附属视图根并按条目数缩高。实际点击输入/关于改变正文，回首页侧栏消失，返回设置保持关于，最终停在通用；PixelCopy确认通用同时包含语言和文字大小，顶部SegmentControl已移除。附属视图截图为View树来源，主窗为PixelCopy，均不扩大为头显最终光学合成或实体悬停审核。
+
+键盘和输入法共用InputMethodSettings策略，UI禁用、保存拒绝和旧配置读取一致，切换键盘与输入法写入同一事务，失败保留原值；读取旧standard+内置/英文归一化为系统且不自动写文件。
+
+| 键盘选项 | 可选输入法 | 切换处理 |
+|---|---|---|
+| 显示虚拟键盘入口 | 仅系统 | 原内置或英文自动转系统，两者禁用 |
+| 隐藏虚拟键盘入口 | 系统、内置、英文 | 保留当前选择 |
+| 使用全功能键盘 | 内置、英文 | 原系统转内置，系统禁用，显式英文保留 |
+
+新增3项事务/旧配置/失败回退检查，本轮app120与window-host93共213项JVM、Debug构建和模块边界通过。最终Debug在设备实际验证内置→普通入口、英文→普通入口均成为system-only，内置/英文保存请求被拒绝且原值不变；全功能默认内置且拒绝系统，隐藏入口三项均可选。测试结束恢复原standard/system、候选大小100%，未改字体中档125%。同签覆盖安装未清数据，设备base.apk与本地产物SHA-256一致：dc1f7d28a59ebebe4393cba16d8056ca4d230c71ada0235c83c7cc677d1f7024。未重复完整窗口矩阵，未执行Release；实体悬停和头显观感由用户确认。
+
+## 设置层级与主窗口正文样式
+
+2026-10-28，用户要求管理窗口统一标题位置、文字层级与灰色正文，简化设置说明和成功反馈；后续指出原修改仍遗漏最高级标题，明确要求页面标题纯黑加粗且大于子页标题。本轮统一六个页面的最高级标题栏：同一24dp窗口内边距、56dp固定行高，标题32sp/40sp行高、纯黑Bold；首页也显示“首页”，高级页去掉重复“高级”。应用列表搜索与详情状态均不改变标题栏高度或左侧位置。
+
+ManagementTypography、ManagementBody、ManagementSectionHeading和ManagementSubheading集中定义分组24sp/32sp行高、小标题18sp/26sp、正文16sp/24sp及统一ManagementCaption灰色，覆盖首页、应用中心/详情、窗口管理、下载更新、设置和高级。按钮与导航标签保留组件的选中/禁用色，不继承正文固定颜色；错误/危险操作保留原语义。截图的透明背景不包含系统毛玻璃材质，不把PNG显示背景当成头显实际底色。高级页的运行架构、主要能力、主要限制、Guest root与联系均归分组层级，直接复用设置子页的ManagementSectionHeading（24sp半粗体），不再使用18sp小标题。
+
+输入页依次为键盘、输入法、触控板，触控板下以“滚动速度”为小标题。候选大小与滚动速度共用减小/数值/增大/恢复默认行；候选每次10%、50%～200%，滚动每次10%、10%～200%。候选大小和Ctrl＋空格Tips仅选择内置输入法时渲染，选择系统或英文时整段移除；删除键盘长说明、候选大小解释与重复的触控板说明，保留全功能禁选系统的简短原因。
+
+SettingsRepository成功提交只发布新偏好并清除旧错误，不保存“已保存”消息；实际文字大小变化通过无重放事件短暂提示“重启应用后生效”，重复点击当前值、加载和失败不提示，失败仍保留错误。新增JVM覆盖实际值变化、重复保存、普通设置静默、失败不发成功事件和加载不重放；本轮app117与window-host93共210项通过，Debug构建和模块边界通过，同签覆盖安装未清数据。
+
+真实管理窗口已观察字号大档切换成功、出现304×112px临时通知层并自行移除，随后恢复中档125%；不把已消失通知层的晚到抓图错误当成产品失败。输入页实际点击全功能后偏好为full/builtin且systemSelectable=false。最终标题版在设备实际窗口截图确认纯黑标题像素，首页标题字形边界为(52,75)～(170,132)px；六页共用固定标题栏是当前实现合同，不把单页截图扩大为六页头显审核。最终Debug与设备base.apk的SHA-256一致：7109a3079f06a5613c01320aa9043fe814e26b224243558d9e6e5a08bf67658f，保留rootfs/home及偏好；最终32项Android输入连接检查通过。
+
+高级分组修正版仅调整公共标题组件调用，Debug构建及模块边界通过，同签保留数据安装；设备实际打开高级页，截图确认运行架构/主要能力/主要限制使用同一24sp分组样式，正文保持公共16sp灰色。设备base.apk与本地产物SHA-256一致：f46838b771b9b8a659104992a2432583e1b1d49aad1e404eae15f1113c62d39a。本次纯标题样式修改未重复单测或窗口矩阵。
+
+验证期间管理页多次被切到其它页面，已暂停坐标点击并请求一分钟操作窗口，未将候选按钮/条件隐藏/滚动调节记为实际交互通过。候选专项的Mousepad先出现恢复提示，选择恢复保留既有资料后，指定空白测试文档已就绪且有真实光标，但Android窗口焦点始终不在该测试窗；没有绕过焦点保护注入文字，因此本轮8dp候选间距尚无新的运行几何证据。源码已从16dp改为8dp，原输入引擎证据保留，头显按钮交互、六页观感及新间距仍开放。未重复完整窗口矩阵；Android Release不在本轮范围。
+
+## 全功能键盘中文候选浮层
+
+2026-10-28，用户要求真实中文候选附属于聚焦应用、跟随真实光标，点击选词不夺取编辑焦点；已确认紧凑版相对位置和内容正确；用户反馈32px下移偏低，要求适当上移并保留光标下方间距。当前采用光标下沿再向下8dp（目标density2时16px），保持水平跟随，不在底边翻至光标上方，允许外延。空间z浮起由SDK固定SpatialPopup层承担，不把二维下移宣称为自定义z距离。目标为OS6.2.0、Android16/API36、BOM6.1.9及Debug，保持单PRoot/Smithay。
+
+采用固定官方Arch Linux ARM Fcitx5 5.1.23-1、fcitx5-chinese-addons 5.1.15-2、libime 1.1.17-1与python-gobject 3.58.1-1，精确源/hash/签名/许可在scripts/guest-ime/packages.json；原始ARM签名逐项经项目可信ALARM keyring验证。APK只携带实际核心、D-Bus前端、拼音/标点插件、词库模型和私有Gio绑定，放在独立组件前缀，通过子进程局部环境指定路径，不覆盖Guest系统库或修改pacman数据库。一个受监管的普通Guest UID侧车复用现有PRoot，不启动额外桌面或合成器。
+
+输入框架使用Fcitx公开D-Bus输入上下文与ClientSideInputPanel，候选由真实引擎生成；Host串行处理组合、候选及提交。按稳定WindowId和编辑epoch隔离，切窗/换编辑区先释放已转发的原始修饰键并使旧回调失效；正文不输出日志。候选SpatialPopup不抢焦点，锚点与CursorAnchorInfo共享Wayland cursor rectangle→View变换。拼音提示为空时回退客户端preedit，显式行高及按光标像素确定的字号避免Spatial主题把面板撑大，完整候选行可横向滚动。
+
+一手依据为[官方SpatialPopup](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_空间窗口类_spatialpopup.md)、[Fcitx D-Bus输入上下文](https://github.com/fcitx/fcitx5-qt/blob/master/qt5/dbusaddons/interfaces/org.fcitx.Fcitx.InputContext1.xml)、[ClientSideInputPanel](https://github.com/fcitx/fcitx5/blob/master/src/lib/fcitx-utils/capabilityflags.h)、[固定5.1.23控制接口](https://github.com/fcitx/fcitx5/blob/5.1.23/src/modules/dbus/dbusmodule.cpp)与[中英文切换语义](https://github.com/fcitx/fcitx5/blob/5.1.23/src/lib/fcitx/instance.cpp)。在线Spatial语料声明OS6.1，实际编译核对锁定6.1.9制品，显示效果以目标真机为准。
+
+正常应用中心入口的Mousepad已通过实际PICO全功能键盘连接生成7个候选，真实触摸首项后实际Surface出现已提交中文、候选关闭且焦点保持。用户反馈首版848×208px位置/内容/大小错误后，紧凑版521×62px完整候选行经头显确认相对位置和内容正确。上一版拼音提示版测得587×89px，光标左28、上113、下138px，弹层偏移(28,170)px，证明下移间距32px；这些为Android popup几何与View截图，不扩大为最终光学观感结论。
+
+PRoot虚拟化同会话peer UID，Guest root探针被严格UID检查拒绝，最终Host原生LocalSocket与Guest服务均核对真实Android UID后可正常通信。原始Gio缺失通过固定验签私有绑定解决；keyboard静态插件声明、拼音拆字/扩展词典与公开/org/freedesktop/portal/inputmethod入口已补齐。
+
+本轮新增输入法选择：默认系统输入法（PICO）、内置输入法（Fcitx5 拼音）、英文输入法。内置项由已安装Fcitx引擎的稳定ID和实际名称发现，不固定为单个条目；其它框架接入不在当前实现中。选择全功能键盘时禁止系统输入法，原为系统时同事务默认内置；保留用户显式英文选择。失败事务不发布新偏好。候选大小通过缩小/放大/恢复默认调整50%～200%、步长10%，默认100%，即时缩放内置候选文字和面板。
+
+内置输入法由真实引擎处理Ctrl＋空格切换中英文，Host保存返回状态跨焦点恢复，英文选项直接投递原始输入。普通软键盘的ASCII提交也可交给内置引擎；引擎生成的中文直接送Wayland，不再进入过滤器。诊断发现早期配置只剩拼音、缺keyboard-us回退项，因此State报告英文而仍产生拼音候选；现已在新建上下文前确保keyboard-us位于组首并保留选定引擎，修复既有配置而非强制每次Activate。
+
+上一轮Debug构建、模块边界及299项相关JVM检查（app116、window-host93、runtime90）通过；同签覆盖安装未清数据，设备base.apk与本地产物SHA-256一致：ce38de92a87f3e162d961bf9833522311e7048e7da73381413c316e27f15e81a。最终版本在独立Mousepad测试文档验证：真实候选点击提交中文；Ctrl＋空格转英文后固定字母直接上屏、无候选；Activity重建及重新聚焦后继续保持英文，再切回可重新产生7候选；独立英文选项直通，普通键盘commitText经内置引擎生成候选并可选词。候选100%实测587×89px，140%为831×125px，二者下沿间距均为32px，恢复100%后即时回到原尺寸。普通键盘可选系统输入法，切全功能后原子转内置且拒绝系统选项；非法0%拒绝并保留100%。最终32项真实Android InputConnection检查全部通过，保留全功能/内置/100%及真实候选供头显观察。
+
+此前候选共享窗口路径的完整smoke为62/62通过，本轮仅执行受影响输入专项，不将旧矩阵冒充新版全量结果。测试窗口通过正常GuestAppLauncher的Mousepad独立实例打开固定空白测试文档，未修改用户文档；启动短暂空窗会被最终文档窗替换，验证必须等目标文档窗稳定后再操作。其它已安装引擎的实际扩展安装、设置页按钮的头显交互及最新16px间距的遮挡改善尚待验证；Android Release不在本轮范围。
+
+## 应用中心侧栏悬停与等宽瀑布流
+
+2026-10-26，应用中心保留PICO Spatial SDK BOM6.1.9的原生SideNavigationItem与TabBar。分类即时弹性悬停已由用户确认可见；TabBar公开入口没有悬停时长参数，按用户要求保留原生等待时长，不复制SDK组件或修改全局动画token。
+
+已读取[PICO中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)、[空间悬停](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_内容布局与呈现_为-2d-内容添加空间效果_空间悬停.md)与[SideNavigation](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_sidenavigation.md)，访问日期2026-10-26；索引声明OS6.1语料，不能据此认定OS6.2实际观感。本会话无可用PICO专项skill，直接核对官方文档与锁定6.1.9制品公开API。
+
+分类通过SDK的spatialHoverEffect与spring即时缩放到104%、上移2dp，退出后恢复。卡片按稳定条目ID分别持有SpatialHoverEffectGroup，卡片整体缩放到101.5%、上移2dp；图标响应同一卡片的悬停组，额外缩放到106%、上移4dp，使图标比文字和按钮浮得更高。进入无额外等待，退出回到原位；不影响布局占位或安装/打开操作。
+
+列表使用Compose原生LazyVerticalStaggeredGrid；卡片最大布局宽度360dp，保留16dp横纵间距及12dp右侧滚动条预留，按可用宽度向上取整列数，不再限定三列。各列等宽、纵向独立衔接，维持自然卡片高度；1280dp网格可用宽度为四列、1673.5dp为五列，属于布局公式核对，并非真机多宽度画面验收。共享滚动条消费瀑布流可见条目位置，首尾位置由真实可滚动状态约束。布局依据为[Android Compose瀑布流文档](https://developer.android.com/develop/ui/compose/lists#lazy-staggered-grid)。
+
+最终Debug构建、105项app JVM测试、模块边界与本轮代码差异空白检查通过，应用清单1.0.47及既有冻结guest-base供给保持。默认构建证书与设备不一致时，使用已有匹配Debug证书重新签名，706项非签名ZIP成员摘要前后一致；未卸载、未清数据。最终APK SHA-256为fb6db5593d70bf1b00fea01447316178bb62a0586329dc881835e55a38846451，设备安装摘要一致，rootfs与home目录inode/修改时间保持，原rootfs READY状态保留。此前不含卡片分层动效和宽度上限的安装版取得2026×1224及3347×1542应用列表画面，显示不同高度卡片列内衔接；不将其作为最终增列或动效验收。
+
+针对性检查只使用现有管理窗口，不创建Linux测试应用，不跑完整应用矩阵；安装与启动不替代目标功能验收。尝试通过受限Debug语义入口切换窗口外TabBar，返回tab_control_unavailable；补查同token的Android窗口仍无法识别后停止，临时导航扩展已删除，未通过任意坐标点击绕过。最终版已安装启动；实际宽屏增列、卡片/图标分层悬停及移出恢复仍待头显确认。分类悬停的用户确认不扩展为卡片验收；G0～G6及应用审核状态不变，Android Release不在本轮范围。
+
+复现构建：
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+bash SpatialStudio/gradlew -p SpatialStudio -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.47.json -PguestBaseSnapshot=downloads/guest-base/frozen/9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db :app:assembleDebug :app:testDebugUnitTest checkModuleBoundaries --offline --console=plain
+```
+
+## 共享PNG拒绝缓存与元数据支持修复
+
+2026-10-26，用户确认当前问题已解决；确认范围为本节PNG拒绝与根目录缩放额外等待，不据此补记尺寸回流原场景或应用完整审核。
+
+2026-10-26，用户明确要求统一实施，不按应用、目录或标题特判。范围为共享image-decoder隔离解析及Host失败处理；通过有界内容摘要关联实际输入后补齐PNG元数据语义，不移除隔离、FD封印、输出/CPU/内存限制或未知颜色/动画保护。失败缓存命中仍显式返回同一拒绝，不伪造解码成功。
+
+Host输入通过既有封印/32MiB校验后，以不移动FD偏移的pread计算SHA-256，连同kind和输出尺寸组成键；最多32项LRU，只记录确定性的无效图像、不支持特征、禁止外部资源三类拒绝，超时、进程死亡、绑定、预算、封印及未知错误仍重试原路径。隔离进程Binder协议独立使用v2正式状态字段，Guest socket维持v1；不从日志或异常文本推断控制状态。错误摘要仅经shell受限Debug入口按需读取，不写图像正文或输入路径。
+
+预算：诊断摘要Debug一次、最终修复Debug一次；每次同签覆盖安装保留数据。原故障在单个正常文件管理器窗口复验，无窗口PNG/SVG隔离、封印、错误和像素Gate独立执行，不跑完整GPU/窗口矩阵；达到资源关联及原故障证据后停止，不扩展为其它应用专项审核。最终Debug已完成下述主机与真机针对性复验，完整GPU/窗口矩阵和Android Release均不在本轮范围。
+
+实际请求摘要已确认：Adwaita16×16软链接角标PNG为`8abb9f80da3ad9951a1c4be95b1ecd53e163fffa133ccbb2a28aa14f6bf8dd16`，首页位置PNG为`f0bfd45a7129a8951fc33d3cde06c03fa247cc2927d6cbcca4f090dfcc29d7d3`；两者在诊断修订均返回Unsupported，前者随后命中拒绝缓存5次。资源指纹来自真实请求，经公开系统图标哈希关联，未把图像正文纳入日志或Git。
+
+依照[PNG第三版eXIf规范](https://www.w3.org/TR/png-3/#eXIf)实现有界TIFF解析：支持II/MM字节序、主图八种Orientation，先实际变换RGBA和alpha再缩放；支持不含方向且声明sRGB的Exif子目录元数据。最多1MiB元数据、16个目录、4096个字段，检查偏移、长度、循环和主图方向；读取IDAT后的eXIf并严格校验附属块CRC。ICC/cICP、未知颜色转换、16位、APNG及SVG内嵌Exif PNG仍拒绝，不把忽略元数据当作支持。固定png0.18.1及现有依赖未升级，未新增第三方解析库或放宽原进程预算。
+
+最终Debug沿用SDK6.1.9、客户端清单1.0.47与现有冻结Guest基线，同签覆盖安装，rootfs/home保留；本地与设备APK SHA-256一致，为`b84d14af4bb51ff0ce896b85a3505abcd2f41a1870d9dd2c79608788b581a451`。17项Rust图像测试、3项拒绝缓存JVM测试、102项app JVM测试、模块边界及Debug构建通过。真机无窗口Gate共33项通过：12项解析/像素/隔离与缓存检查、11项socket传输/包含与拒绝恢复、10项崩溃/超时/复用回收检查；其中覆盖八方向实际隔离进程像素、封印、pread不移动借入FD偏移、缓存按尺寸区分、损坏后恢复、32次请求回收及10秒空闲退出，超时约5307ms明确失败并退出。保护未降级。
+
+最终版本从正常应用中心入口创建一轮Thunar4.20.10-1，原home位置图标及根目录/bin、/lib、/sbin三个软链接角标均显示真实图像。根目录同窗1472×967→1280×800缩放一次，复用相同只读/proc采样每5ms、6秒：1170个ppoll样本、7个running、1个readlinkat，没有futex样本，主线程3个10ms tick、PRoot1个tick。修复前相同操作三段389/338/342ms的futex等待未再出现；从本次正常应用窗口创建至最终检查没有image_decode_failed，生产拒绝缓存没有PNG条目，也未新增拒绝项，排除仅由缓存隐藏原失败的解释。宿主尺寸请求至Surface仍约129ms，此次未把普通空间窗口响应延迟或头显主观流畅性宣称为零。
+
+原故障PNG拒绝及相关根目录额外等待按I03/I05标已解决；尺寸回流I04的头显原操作、整体Thunar审核及其它性能问题独立保持开放。输入监听未恢复；临时只读采样器、设备侧采样/捕获/请求结果精确清理，保留当前根目录窗口供用户体验。证据原件位于忽略目录`tmp/shared-png-fix/`，复现使用既有shell受限`image_decoder_gate`、`image_decoder_transport`、`image_decoder_failures`及按需`image_decoder_rejections`，不设常驻输入或图像监听。
+
+## Thunar根目录缩放延迟与权限排查
+
+2026-10-26，用户报告同一Thunar在根目录/缩放需要等待零点几秒，在/tmp等目录不明显；本次目标为区分权限拒绝/重试、同步元数据调用与界面布局/绘制耗时，保持原Android权限、PRoot与应用配置，不读取目录内文件正文。当前Debug及Thunar4.20.10-1沿用既有已安装供给；根目录问题不先按名称或权限假设改应用。
+
+已完成最小普通Guest UID1000检查：对根目录项及/tmp执行stat、GIO权限/挂载点属性查询，对已标记挂载点执行Thunar图标角标路径使用的g_file_find_enclosing_mount，并对/与/tmp查询文件系统容量。20个路径合计约25.19毫秒；每次stat约0.07～0.48毫秒，属性约0.30～0.67毫秒，挂载点查找约1.72～2.53毫秒；/与/tmp文件系统信息约0.19/0.25毫秒，均成功，没有权限错误。该结果证明这批元数据操作没有单次零点几秒阻塞，不能替代Thunar实际主线程调用轨迹，也不证明Android/sys目录可读或应用没有其它访问。
+
+已读取[官方4.20.10源码](https://archive.xfce.org/src/xfce/thunar/4.20/thunar-4.20.10.tar.bz2)，归档SHA-256为a5a32b51028dc821155e44cdec025fe70398bae193c619ae6ba8b1babf6f49f1：图标绘制读取缓存权限信息，挂载点角标会同步查找所属挂载；状态栏文件夹信息走任务。该版本GitHub镜像最高4.20.9，未将其它版本当作当前源码。原窗口已经被PRoot跟踪，未附加第二个ptrace跟踪器；使用run-as身份读取现有进程的/proc syscall/stat，每5毫秒采样一次、每组6秒，只记录系统调用编号、状态及CPU计数，不记录参数或正文。
+
+
+同一存活窗口在/tmp与/下均从1472×967缩至1280×800，各一组；/tmp主线程CPU约3个10ms tick，PRoot约2 tick，约1150个样本为ppoll，无长futex等待；根目录CPU与PRoot用量相同，但有三段futex等待，分别约389、338、342毫秒。根目录这三段结束时，Host恰好分别记录kind=1 PNG的image_decode_failed，elapsedMs=379、336、339，code=-15，随后释放工作进程，requests=0、cpuMs=0。/tmp同期没有相应三段等待。两个目录缩放后宿主首个呈现分别约24.7/8.9毫秒，因此根目录额外等待没有表现为更重的Host绘制；可见性在样本后段切换过，数据只用于阻塞归因，不作为纯性能基准。
+
+当前证据把根目录延迟定位到共享PNG解码拒绝及逐次重建隔离工作进程，而不是本次检查的目录权限/文件系统元数据调用；-15来自image_decoder::Error::Unsupported，修复前PNG解析会拒绝16位、动画、ICC/cICP/Exif及未承诺的色彩元数据，不是EACCES。每次失败都释放工作进程，使重绘再次遇到同一不可解码资源时重复付出约0.3～0.4秒的绑定/解码失败等待。后续真实请求摘要已关联到软链接角标，公共Exif修复与原场景复验见上节。
+
+只读检查发现系统Adwaita/16x16/emblems/emblem-symbolic-link.png含sRGB与eXIf，8位RGBA、16×16，SHA-256为8abb9f80da3ad9951a1c4be95b1ecd53e163fffa133ccbb2a28aa14f6bf8dd16；IFD0只有Exif子目录指针，没有Orientation。Thunar上游绘制软链接时加载该类角标，根目录含/bin、/lib、/sbin三个软链接；后续通过正式拒绝状态与内容摘要确认实际资源。首次有界FD元数据观察未获得指纹，未扩大为读取未知文件正文；最终实施保持隔离、封印、资源预算和颜色/方向语义。
+
+初次只读排查未改权限、应用配置或产品代码，也未重装APK、新建Linux窗口或恢复输入监听；临时探针均已清理。后续实施与最终Debug复验见上节，不能将PNG问题I03及根目录额外等待I05的解决扩展为尺寸回流、全部卡顿或完整Thunar审核完成。
+
+## Thunar窗口宽高反复变化
+
+2026-10-26第二次现场：用户再次维持异常并报告操作明显卡顿；只读日志再次确认640×1080与728×1086交替，逻辑512×864与582×869，尺寸请求到Surface约0.12～0.14秒，结束configure约120毫秒后发出，反向geometry提交晚约0.57秒。代码当前只在resize_settle_deadlines存在或geometry等于当前目标时阻止回流，没有将响应提交关联到已发送的resize configure序号；这是待验证的迟到响应误判缺口。已实现按实际提交configure序号识别迟到响应的公共修复，保留客户端真正自主resize；现场原协议序号未被记录，最终因果与头显原场景仍需复验。卡顿与不断重建尺寸的关联已观察到，输入延迟的独立成因未证明。
+
+2026-10-26，用户报告当前Thunar窗口宽高持续变化。沿用移除输入监听后的Debug与既有单PRoot/Smithay；本次只读观察当前存活窗口及已有结构化日志，没有注入输入、关闭/重建窗口、安装APK或重新加入监听，新增窗口及完整矩阵均为0。
+
+已确认真实Surface尺寸变化：一段2026-10-26T05:25:17.551658Z～05:25:47.305247Z的29.75秒记录包含31次Surface尺寸回调，初段有若干过渡尺寸，后段在640×1140和839×886之间交替，各出现8次。最后12次回调均交替这两个尺寸，间隔约0.8～1.2秒；每次存在client_geometry_resize_requested、Host resize_requested、实际Surface变化及新的Wayland configure。对应逻辑尺寸为512×912与671×709，倍率为125%；Host外沿再加两侧各24px透明frame。这证明尺寸协商链路反复触发，不能只凭事件名断定Thunar自主请求是最初原因。
+
+采样过程首个快照703×1144，随后640×1140、839×886；后续6个快照及05:26:51Z末次查询均为839×886且Surface有效。最后实际Surface变化发生在05:25:47Z，因此本次记录同时包含异常片段及随后暂时稳定，不能写成整个观察期持续变化或已经修复。需要进一步区分客户端迟到geometry提交、Host/Wayland configure回流和此前交互触发；与触控板滚动修复的因果关系未证明。首次采样仅观察并记录，未修改产品代码，后续修复范围见下；Android Release不在范围。
+
+
+修复采用项目固定Smithay0.7.0/a166cf4c的XdgToplevelSurfaceData.current_serial（实际成功commit对应的配置），每次发送resize configure保存序号。已提交配置早于最新resize时，不把geometry差异再次发送给Host；最新/更新序号的真实客户端自主resize、现有min/max与物理目标刷新保持。32位序号回绕、迟到/重复旧响应、结束resize取代中间响应、后续激活配置及正常自主geometry均有生产纯模型回归。依据为[固定Smithay源码](https://github.com/Smithay/smithay/blob/a166cf4c/src/wayland/shell/xdg/mod.rs)及[xdg-shell协议](https://raw.githubusercontent.com/wayland-mirror/wayland-protocols/main/stable/xdg-shell/xdg-shell.xml)的ack/commit关联；freedesktop官方站本次访问被Anubis拒绝，未更改上游。
+
+Debug修复版SHA-256为4a800fa0943b67c0a970d724323b6281ba4b1290ac9e46f006371106a09439ff，设备base.apk一致；同签覆盖安装保留数据，SDK6.1.9、1.0.47清单、本地testing来源及冻结overlay保持。70项window-model、78项Host窗口JVM、Rust格式及模块边界通过。一次独立geometry探针真实调整到1920×1080，恰好一次自主尺寸请求，正常关闭无升级；随后从正常应用中心入口重开Thunar，串行请求640×1080、728×1086、1100×700，末次之后7次实际Surface采样均1100×700且有效，PixelCopy文件列表与工具栏完整。该轮没有自主尺寸反向请求，也没有触发迟到序号拒绝日志，因此只证明正常路径和定向缩放稳定，尚不能独自证明原迟到分支已在真机命中或实体卡顿消失。
+
+本次完整矩阵0次、自主geometry探针1个且已关闭，之后保留重开的Thunar供用户原场景复验，最多同时1个测试窗口。没有恢复输入监听或操作正文记录；暂不把操作迟缓全部归因于尺寸循环，等待头显原缩放与点击/滚动确认。
+
+## 蓝牙触控板滚动诊断
+
+2026-10-26，按用户要求在设置的“输入”（原KEYBOARD导航身份）加入触控板滚动速度减慢/加快/恢复默认按钮，中英文显示当前百分比，范围10%～200%、步长10%，默认100%。SettingsRepository沿用schemaVersion1，以linux.touchpadScrollPercent整数存储，旧配置不改写、非法类型/越界/非步长值按100读取；单飞及Mutex串行提交，保存失败不发布新倍率，保留未知字段和其它偏好。Application通过Provider Flow注入每个存活LinuxContainerActivity，在主线程缩放finger双轴连续距离，覆盖历史样本与旧比例轴，wheel/点击/拖动及锚点不变。没有输入监听器、额外Linux会话或应用特判。
+
+主机105项app、79项window-host JVM及模块边界/Debug构建通过，覆盖设置并发、重开、非法值、失败保持和finger/wheel换算。最终真机预算：一次单Linux窗口与既有管理页配合验证按钮和实际滚动，完整窗口/GPU矩阵0次；只对必要Debug诊断入口修订后补覆盖安装，不清数据。PICO外部设置导航无法通过宿主窗口像素/Compose树访问，需用户先打开输入页面，再由现有shell受限管理页入口实际点击按钮；产品没有新增PICO接口或依赖，官方中文llms索引本次网络读取失败，复用6.1.9既有ManagementButton及SegmentControl。最终Debug已同签覆盖安装、保留rootfs/home，设备与本地APK SHA-256一致：fb6db5593d70bf1b00fea01447316178bb62a0586329dc881835e55a38846451。设置快照及一个正常应用中心入口打开的Linux窗口均实际读取到默认100%，有效Surface画面已确认。首次应用启动在目录尚未就绪时被拒绝；目录就绪后一次重试出窗，不以此故障修改输入代码。外部设置导航在普通Window截图及Compose树均不可达，已请求用户在头显打开“设置→输入”；当前页面按钮、非默认值实时应用和实际滚动距离尚未真机验证，保持待验证。默认100%未改，不以安装、字段值或主机测试代替页面/滚动验证；无完整矩阵或Release结论。shell受限touchpad_settings仅按需读取应用/窗口已应用百分比，touchpad-scroll仅为有界单次合成滚动，无输入样本监听。设备端自有请求与捕获文件已精确清理，测试原件仅在忽略目录tmp/touchpad-speed，普通文件管理器窗口保留供后续复验。
+
+2026-10-26，用户确认触控板滑动问题已解决，同时反馈速度偏快。当前设备使用像素距离轴，Host仅按Surface/View尺寸换算，Native再换算Linux逻辑坐标，独立速度倍率等效1.0；尚无用户可调入口。传统滚轮的8单位/格不用于该触控板路径。本轮只核对参数并记录反馈，未改速度、重装或恢复监听；单击/按住拖动/滚轮扩展验收仍按原范围保持。
+
+2026-10-26，用户报告蓝牙键盘触控板上下滑动在Linux应用中成为长按鼠标拖动。设备为PICO Swan、Android16/API36、PICO OS6.2.0，当前Debug及Spatial SDK BOM6.1.9；按用户本轮确认暂缓开发环境迁移，沿用既有可构建工具。不涉及Android Release。
+
+原故障已定位：Android原生调试区用户确认可滚动，记录302条原始事件和702次Android滚动位置变化，位置最终为2869；同一EK810蓝牙键盘经过PICO虚拟设备投递为SOURCE_MOUSE、TOOL_TYPE_FINGER、classification=3（TWO_FINGER_SWIPE）、buttonState=0、pointerCount=1。双指滚动的DOWN没有轴值，MOVE携带AXIS_GESTURE_SCROLL_Y_DISTANCE及历史采样，UP/CANCEL可以没有轴值。正的滚动距离对应Android内容视口向下，与Wayland同号；合成触摸坐标向上移动，不能当作真实鼠标拖动位置。
+
+用户随后在Thunar正常窗口复现拖拽，采集到10次classification=3的DOWN及72次MOVE；其中一组DOWN的eventTime=12046386，下一条实际转发为button=272、pressed=true，同一轮没有任何轴转发。既有代码在dispatchTouchEvent中只排除SOURCE_TOUCHPAD，直接把DOWN/MOVE翻译为BTN_LEFT及鼠标移动；手势解码只在dispatchGenericMotionEvent中调用，因此遗漏触摸分支中的已分类滚动。该证据确认公共Host输入路径的根因，不需要Thunar专属规则。
+
+修复在触摸分支优先识别明确的两指滚动分类或滚动轴，并按deviceId/downTime追踪完整手势，轴为空的开始/结束也不会生成左键；滚动目标固定在手势开始位置，逐项转发历史时间与轴，motion/frame和axis/frame仍分开发送。Android像素滚动距离直接采用内容方向并换算为当前buffer单位；旧比例手指位移轴保持反向换算，普通鼠标滚轮保持刻度策略。实体点击/拖动与其它设备事件不继承滚动状态，失焦清理状态。用户随后确认滚动修复起效，同时报告明显卡顿；点击/拖动与鼠标滚轮扩展范围未单独确认，卡顿是否由监听造成尚未证明。最终修复版Debug SHA-256为258a1b561f49f56dee23382e66a0f916eebb5366b176738cc237e8f93c6d57ac，设备base.apk逐字节摘要相同；同签覆盖安装未卸载或清数据，Thunar经正常应用中心入口重新打开并取得800×646有效Surface与文件系统实际像素。该入口命令回执为TimedOut，但实际进程及画面已确认，不将命令回执单独作为启动结果。当前固件incremental为20261022070807，系统显示版本6.2.0。
+
+官方依据：[Android MotionEvent](https://developer.android.com/reference/android/view/MotionEvent)定义CLASSIFICATION_TWO_FINGER_SWIPE、滚动距离轴及历史采样；[InputDevice](https://developer.android.com/reference/android/view/InputDevice)明确触控板事件通常仅携带SOURCE_MOUSE，不能仅凭来源区分点击与手势。2026-10-26读取[PICO中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)与[窗口声明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)，语料声明OS6.1；本轮会话未提供PICO专项skill，窗口沿用项目已有Planar自定义Activity注册方式，不从语料推导OS6.2实际输入行为。
+
+诊断阶段曾使用独立Android原生滚动区和有界Debug监听，在主线程采集原始事件并记录实际转发；1920×1200实际PixelCopy与实体事件采集通过。诊断版SHA-256为ceec11948aa0caa895aa24ea84053e5e545ad7289b358fd1dd6c04118053fe72，含监听的修复版构建、429项Android JVM测试（含4项手势状态回归）及模块边界通过；均匹配现有1.0.47清单、tabby-profile-20261026-r1本地testing与冻结overlay，不替换应用包。
+
+按用户要求移除监听后自行体验，已删除本轮调试Activity、容器、Provider入口、全部原始/转发观察回调，以及LinuxContainerActivity逐事件指针诊断日志；保留两指手势识别、固定滚动目标、历史采样、方向和坐标换算修复。监听具有逐事件轴枚举、JSON序列化及界面刷新开销，但未做性能归因或量化对照。无监听Debug构建、78项窗口模块JVM测试、模块边界、TODO与差异检查通过；最终DEX无诊断Activity、监听器与调试Provider方法字符串。APK SHA-256为2c643791fb45339657bb7257166fa42d7d0def0ab7c81d77a551572a37f9bfb7，设备base.apk摘要一致，同签覆盖安装并启动管理页，未卸载或清数据。本轮没有自动操作Linux窗口或进行输入/性能复测，流畅性由用户体验，不能把监听移除或主机检查写为性能通过。
+
+本轮预算：完整窗口矩阵0次、独立调试窗口最多1个；先一次实体手势复现，定位后一次针对性复验，独立应用用例按就绪/操作/取证/清理串行进行。达到证据阈值即停止；不得以注入模拟替代蓝牙触控板原故障复验。
+
+## Tabby安装默认配置的真实事务
+
+2026-10-28，用户明确要求将serial黑名单追加放入安装包，并已保存关闭原Tabby。新修订1.0.238-5仅增加声明式用户默认配置、固定助手和libalpm安装/升级后钩子，不改官方程序、JavaScript或原生依赖文件；硬件串口功能默认关闭，本地终端及SSH保留。具体供给与策略见[安装默认配置](../../AppCenterServer/docs/tabby-validation.md#修订5的安装默认配置)，不是PRoot过滤或伪造设备结果。
+
+正常Debug客户端1.0.50、签名供给tabby-defaults-20261028-r1已通过真实应用中心update安装，事务Completed且reindexFailed=false。APK SHA-256为b7a5a0f2bf6829037a95865c90d54f5fc6a718ee5d719bfda355dccc65a876b7，签署前后1155项非签名成员一致，沿用现有Debug证书。原rootfs/home目录inode、主程序与三份JS摘要保持；实际包版本1.0.238-5、共享入口1.0.50-1、python-yaml6.0.3-2及libyaml0.2.5-3核对，安装助手hash与版本锁一致。
+
+没有手工追加当前配置。真实PostTransaction动作后，原config.yaml的serial黑名单恰好一项，其它黑名单与非目标配置指纹保持，一次性标记由应用UID拥有；只在忽略目录保留整体指纹和布尔断言，不导出配置/凭据正文。普通Guest UID1000进一步使用已安装生产助手，在独立临时HOME验证新配置、合并、私有权限及用户重新启用后的保留，共9项全通过；临时文件已精确清理。主机8项配置、20项厂商、35项配方及3项共享浏览器检查通过，浏览器另7项因环境跳过，不作为ARM证据。
+
+正常应用中心入口打开同一原配置，单个2085×1350 Tabby窗口Focused、Surface有效且contentReady，启动观察未发现udevadm；修正后的被动观察按实际进程名归一化并持续覆盖后续按钮操作。用户真实“＋/配置与连接”回执待验，P6.3-039-I05仍开放，P6-026的公共性能研究不因应用默认功能取舍而完成；完整应用审核、GPU、硬件串口与Android Release不在本轮范围。证据保留于忽略目录tmp/tabby-enumeration-origin，未提交或push。
+
+## 启动恢复误清理新建会话
+
+2026-10-27，性能诊断后的环境准备出现PREPARE_FAILED，应用中心返回Rejected:SESSION。新增只读核对确认，连续多轮日志顺序为session_state starting→RUNNING→supervisor_recovery(prevState=RUNNING)，之后模型报告STOPPED而实际PRoot仍被当前进程持有。InitialApplications的清单与主机测试通过，平台完成标记尚未产生；没有删除标记或伪造准备成功，也未修改应用包。
+
+根因在SpatialApplication新增自动准备与异步onAppStartRecovery并发：前者可以先启动Linux，后者重新读取已经被新会话覆盖的持久化状态，误当成旧进程遗留，执行onStopped及控制socket清理。接着startSession因已有进程而拒绝重建，会话模型、进程和socket不一致，阻塞环境准备和新应用启动。该竞态有真机顺序与代码共同证据，不能用它代替独立确认的19秒udev查询成本。
+
+修复由RuntimeSupervisor及状态机承担：actor在首次prepareStartLocked前执行启动恢复；恢复在当前进程中仅处理一次，已拥有进程时不清理；异步迟到的启动回调不再重读新会话的状态文件。JVM覆盖三种旧活动状态、当前STARTING/RUNNING句柄、重复回调及STOPPED/FAILED启动；模块回归已通过。Debug增加shell受限session_recovery_probe用于最终实机验证重复回调不会改变状态、控制socket或PRoot，Release不含该入口。
+
+最终正常Debug已同签保留数据安装，APK SHA-256为b5949afa53bdebf2ab5ff919e3e0f8f80aa2b8f7d17900f7c6cb7bf98fe77804，签署前后1155项非签名成员一致；环境准备SUCCEEDED、rootfs READY，应用中心正常打开官方Tabby，单个2085×1350窗口Focused、Surface有效且contentReady。两次迟到恢复均保持RUNNING，Guest数不变，同一PRoot PID和控制socket inode；rootfs/home目录inode及官方Tabby主程序、三份JS摘要均保持。90项runtime-supervisor JVM及最终普通Guest的50项ARM生命周期通过，P6-027完成。
+
+最终PRoot源码与全部登记补丁1～11匹配，完整ELF SHA-256仍为358ed1b6640871b06e94acb7620bf1cbed2fbaa3f2d6a8c64c608b65862dad57，实际运行ELF与APK匹配；所有本轮信号、等待、性能提示、采样和固定地址gate已移除，未携带实验预加载库。无其它udevadm时，最终原命令仍19.938秒、退出1、相同343条错误，原卡顿P6-026/I05独立开放；不能用此启动修复或出窗宣称查询提速。设备专有探针与结果已精确清理，取证材料在忽略目录tmp/proot-sysfs-accelerator/final；Android Release不在本轮范围。
+
+## 设备枚举调用数量来源
+
+2026-10-27，用户要求先解释为何新建标签涉及约54万次追踪，继续保持官方Tabby1.0.238-1及最终正常Debug不变。需区分三个量：此前542283次恢复/停点来自独立原命令的一轮目标进程，不是直接测得一次按钮的总量；应用静态调用链、独立命令调用来源与真实单击创建的扫描次数分别取证，不将前两者替代第三者。
+
+核对原官方payload摘要后，只读确认顶部加号的ButtonProvider.click调用TerminalService.openTab()，未传profile时getDefaultProfile()先等待ProfilesService.getProfiles()；其默认includeBuiltin=true，通过Promise.all等待所有启用的provider。串口provider等待SerialService.listPorts()，bindings-cpp11.0.3的linuxList执行原命令udevadm info -e，随后在输出解析中筛选串口；getProfiles本身没有请求合并或结果缓存。该流程解释新建默认终端为何带入全设备查询，但静态代码不能证明当前实体点击仅执行一次处理器，也不能推断每次设置操作都会触发扫描。应用包、配置、依赖和交互保持原样。
+
+官方[systemd v262枚举实现](https://github.com/systemd/systemd/blob/v262/src/libsystemd/sd-device/device-enumerator.c)扫描/sys/bus与/sys/class，创建设备并补充父设备；[sd-device实现](https://github.com/systemd/systemd/blob/v262/src/libsystemd/sd-device/sd-device.c)为设备路径、父对象及uevent属性进行路径核实；[chase实现](https://github.com/systemd/systemd/blob/v262/src/basic/chase.c)在需要返回规范路径时逐段打开O_PATH FD、调用statx并处理链接/父目录，多个设备会重复走共同祖先。[xstatx_full实现](https://github.com/systemd/systemd/blob/v262/src/basic/stat-util.c)一次调用statx，失败即返回负错误，没有在此处进行超时重试。上述资料通过官方固定tag下载到项目tmp核对；浏览工具缓存失败未作内容证据。
+
+在现有单会话、普通Guest下进行两次独立只读诊断，无新GUI、APK覆盖或产品代码修改。第一轮仅给独立udevadm子命令设置自有计数库，statx透传原参数/结果/errno；FD目标只在内存分类与哈希计数，不保存路径、枚举正文或输入。125155次statx全部为空路径FD查询，mask均20745，约11211个不同目标、4207个目标被重复访问，最大单目标20020次；其中/sys为20020次、/为16315次、/sys/devices为16310次。全部调用来自已安装libsystemd-shared-262-1.so的xstatx_full。与前样本125125次的微小差异不据此判断回归，设备树可能动态变化；5065次EACCES及原343条错误分类保留。为获取分类额外逐次读取FD链接，35.668秒含显著探针成本，不能作为产品耗时或提速对照。
+
+第二轮只采样每128次statx的调用栈，不读取FD链接；共125155次调用、978个样本。设备初始路径解析383个、父设备查找281个、uevent/子系统读取313个、配置路径1个，均经过chaseat→xstatx_full。此轮22.573秒、退出1、相同343条错误；抽样不是精确分项总数。结合前轮PRoot停点，openat入口125656、statx入口/出口250250、close入口125561共501467次，占542283次约92.47%，其余主要为faccessat与readlinkat。数量主要由设备枚举的逐段路径解析及共同祖先重复访问产生，目前没有证据将它归因于PRoot异常重放循环或固定超时重试。
+
+真实单击关联的初版进程观察无效：目标Android的ps把不可读命令行回退为带方括号的进程名，旧逻辑仅匹配udevadm而漏掉[udevadm]；不得将旧结果当作没有查询。用户在旧窗口结束后回复已新建，未取得这次单击对应的扫描次数。现已归一化名称并与6个Tabby进程的/proc/comm校准，再启动一个已知独立udevadm诊断子进程、3秒后只结束该自有子进程，采样成功捕获相同PID、info/-e参数和无Tabby的父链。修正观察仅记录数字PID、祖先角色、已知参数及调度计数，等待实体单击；已知诊断PID必须从按钮计数排除。独立诊断结束后清理专有缓存，不向正常Tabby注入库。后续仍须确认一次实体操作创建几轮查询，保留应用原字节，再决定公共运行时修复；本轮只定位调用数量来源，不将当前约20秒卡顿或P6-026/I05标为解决。Android Release、串口权限及完整图形审核不在范围内，详细计数与工具仅留在忽略目录tmp/tabby-enumeration-origin。
+
+## 串口发现功能取舍与适配可行性
+
+2026-10-27，用户进一步要求评估重查询的用途、修改应用包或SpatialStudio按应用跳过是否可行。本轮范围是方案分析，没有更改应用包、用户配置、系统库或运行时过滤，既有卡顿仍开放；此前禁止擅改应用的约束不据此扩展为已批准任一功能损失。
+
+固定官方[串口provider](https://github.com/Eugeny/tabby/blob/v1.0.238/tabby-serial/src/profiles.ts)的getBuiltinProfiles把listPorts结果转换为自动发现的串口连接卡片；串口配置页和未指定端口的串口连接亦可调用listPorts。本地终端和SSH不消费这些硬件枚举结果，默认配置获取却通过所有启用provider间接等待它。禁用这项发现不会消除PRoot固有成本，而是让普通终端/SSH路径不再发起不相关扫描；即时响应仍须实际按钮测量，不从微基准推算承诺。
+
+原版[插件管理组件](https://github.com/Eugeny/tabby/blob/v1.0.238/tabby-plugin-manager/src/components/pluginsSettingsTab.component.ts)提供disablePlugin，将plugin.name加入pluginBlacklist、保存并要求重启；FORCE_ENABLE只含核心、设置、Electron/Web及插件管理器，不含tabby-serial。插件解析将tabby-前缀剥离，serial是对应标识；core.enabledServices依同一黑名单排除provider。因而无需串口时可通过原版设置→插件禁用serial，保留本地终端与SSH模块，代价是Tabby串口连接功能不可用；此结论来自已校验官方payload与固定tag代码，尚未在用户配置中应用或完成此项按钮复验。
+
+需要保留串口时，应用侧可评估两类补丁：一是把扫描移到明确进入串口选择/刷新时，普通新建终端及通用配置列表不等待硬件枚举，明确调整自动发现卡片出现的时机；二是让串口发现只查询tty子系统，保留真实udev和原解析器，并验证其接受的端口类别、属性、热插拔和权限结果。[udevadm官方语义](https://www.freedesktop.org/software/systemd/man/latest/udevadm.html)支持export-db的subsystem-match；此前目标设备独立tty限定命令约0.619秒属于可行性证据，不代表当前原包已修复或实体串口可用。只优化本地getDefaultProfile仍不能解决通用配置选择器等待，不能作为两处原故障的完整方案。
+
+SpatialStudio层面可以设计显式、可撤销且按稳定应用/版本身份匹配的兼容配置，通过应用已有开关禁用不需要的串口功能；当前尚无该项产品配置。直接按进程名截断statx或全设备查询无法识别应用的功能意图，会影响同进程其它文件操作或其终端中用户手动发起的同名命令；拒绝执行仍需明确功能状态和真实错误，不能伪造成功或设备列表。应用层配置能表达串口功能取舍，比系统调用层猜测更精确；本轮未增加特判、默认禁用或应用修订，后续取舍须对应本地/SSH与串口的独立实际验证。
+
+## PRoot高频停点与调度复核
+
+2026-10-27，继续排查官方Tabby1.0.238-1“配置与连接”长等待，单PRoot/Smithay，未修改应用、udevadm、依赖或交互。目标内核实测为6.12.58-android16-6-maybe-dirty-4k；同族[AOSP android16-6.12等待实现](https://android.googlesource.com/kernel/common/+/refs/heads/android16-6.12/kernel/exit.c)区分按PID的直接查找与全局孩子/ptrace任务遍历，但源码结构不能单独证明目标固件的具体耗时占比。
+
+新增按PID、调用种类及入口/出口的1/128 CPU采样，保留次数、数字PID、公开系统调用名称与CPU，不记录参数、路径或内容。原命令18.903秒、退出1、同343行权限错误；目标约542283次恢复、542279次寄存器读取，其中openat入口125656次、close入口125561次、statx入口/出口各125125次、faccessat入口10919次、readlinkat入口/出口各9023次。采样估计openat翻译1.981秒、close处理0.470秒（内含管道检查0.368秒）、statx入口0.298/出口0.375秒、恢复3.206秒及寄存器读取0.538秒。函数成本有嵌套且采样/频率影响估计，不能直接相加或作为稳定性能结论；管道检查不是整个长等待的主因。
+
+无其它udevadm时，nice=0与仅诊断期间将PRoot/查询调至-4分别26.612/26.206秒，结果和错误类别相同，未取得明显收益并恢复原值。另一次26.737秒查询的子进程CPU7.354秒、运行队列等待3.842秒；PRoot主线程同期CPU14.812秒、运行队列等待3.403秒。两者运行队列等待可能重叠，PRoot计数也包括同时期其它Guest任务，不能相加为目标净开销；证据仍支持实际执行成本主导，不能将全部墙钟解释为某个固定超时。
+
+独立亲和性对照仅固定PRoot至允许CPU之一需29.337秒，两者同核18.208秒；均退出1且343行错误，精确恢复原掩码。没有证明全局绑核是安全默认值，也不能忽略其它Linux工作负载。实际Host所有线程与PRoot均为foreground、允许CPU0～3、uclamp 0～1024；尝试扩大PRoot掩码至online范围后有效掩码仍为0～3，受系统范围约束，随后恢复。对PRoot性能下限512的诊断请求返回EPERM，未修改系统策略；[内核uclamp文档](https://docs.kernel.org/scheduler/sched-util-clamp.html)描述机制，不代表本UID有设置权。
+
+用户确认持续佩戴且窗口可见后，前后PICO均报告Visible，原命令仍19.002秒、相同343行错误；查询CPU5.205秒，PRoot同期CPU11.650秒，Host/PRoot的foreground组和CPU0～3一致。此前后台样本的较长耗时不能直接用作前台性能基准，本次没有发现Host已提升而PRoot遗漏的证据；源码与计数也不能把旧0～3的受控微基准限制误当作未受控的CPU分配事实。
+
+为验证全局waitpid扫描是否值得优化，独立诊断候选通过SIGCHLD提示按PID读取状态，并按毫秒级预算清扫合并信号遗漏的待处理状态，空闲时不周期唤醒；未改变Guest信号或内核拒绝。完整主机保护回归及三种模式各50项生命周期通过，新增32休眠线程、8个同步退出子进程、并发系统调用与64轮IPC的115项公平性夹具亦通过。真机原查询仍21.973秒；等待函数抽样CPU约5.841微秒，相较此前3.770微秒没有取得净收益，候选已撤回且不登记产品补丁。日志恰好滚动过，计数依据按顺序过滤合并三份会话日志，不能将当前文件缺失的全局行当作零调用。
+
+Android performance_hint服务存在。首次性能提示探针过早发送SIGPWR，导致诊断PRoot退出158，该次作废；加相同PID的处理器就绪回执后补测一次，公开NDK API成功创建/关闭自身主线程会话，preferredUpdateRate为16666666ns。修复下述独立启动竞态并待默认环境准备成功后，关闭/开启/关闭对照分别21.320/21.444/22.138秒，均退出1、相同343条错误、无其它查询；有效频率和uclamp未见提升。三次窗口可见状态不同，不能作严格统计基准；至少没有观察到提速，不据会话创建或2122次成功报告宣称收益，候选撤回。会话关闭、nice/亲和性恢复，所有信号、采样与提示代码已从产品源码撤回。
+
+独立FD查询原型进一步验证减少停点的因果效果：只在独立诊断udevadm子进程使用自有实验库，未向Tabby注入库，未改应用、系统库或查询参数。仅对已打开sysfs FD的AT_EMPTY_PATH statx调用，从固定诊断stub执行原生调用，并保留虚拟身份处理；PRoot仅该stub的statx不请求追踪，其它宿主/客户端内核过滤器仍由内核裁决，设计依据见[seccomp过滤叠加语义](https://docs.kernel.org/userspace-api/seccomp_filter.html)与[statx FD查询](https://man7.org/linux/man-pages/man2/statx.2.html)。独立ARM夹具9项通过，包括字段逐字节比较、非法flags/mask/FD以及客户端按FD参数拒绝和保留数据的SIGSYS；2000次查询普通0.131867秒、4000次主动切换，实验路径0.009127秒、零主动切换。
+
+同一诊断版本的完整原命令观察/加速各一轮分别19.400/13.374秒，约31%下降；总statx均125125次、适用108803次、成功120061次、EACCES5064次、目录116101次，退出1及343条权限错误分类完全一致。这是单轮因果可行性证据，不是稳定产品收益或原按钮复验，仍有约13秒成本；固定地址stub和libc包装尚未形成正式共享ABI，未覆盖所有扩展、绑定与IP相关客户端策略，故不登记产品补丁或默认LD_PRELOAD。实验库仅在子命令独立环境生效，结束后子命令退出、设备专有缓存删除，过滤器诊断改动已撤回，最终正常Debug保留既有补丁1～11及会话恢复修复。
+
+原卡顿与应用审核继续开放；当前诊断仅收敛成本与候选，不写为修复完成。正常Debug中的CPU采样、实验等待与提示代码已清理，最终复核见启动恢复修复，调用数量来源见上一节；材料位于忽略目录tmp/proot-syscall-profile，完整GPU/窗口矩阵和Android Release仍不在本轮范围。
+
+## PRoot逐进程计数与退出对象回收优化
+
+2026-10-27，继续定位原Tabby“配置与连接”及新建标签长等待，保持官方1.0.238-1主程序、三份公开JS和依赖不变。当前锁定termux/proot v5.1.107.90；依据[PRoot官方机制说明](https://proot-me.github.io/)和现有三方对照，继续在共享运行环境分解CPU，而非改变应用设备发现、交互或权限结果。预算为同一窗口内逐进程采样、一个候选对照及最终无计数Debug复核；未启动额外诊断GUI或完整GPU/窗口矩阵。
+
+临时计数仅在SIGURG起止窗口启用，以约1/128抽样的CLOCK_THREAD_CPUTIME_ID测量回收、PID查找、事件处理、翻译、恢复和waitpid。每行只含数字PID、次数、CPU与固定角色白名单；角色来自tracee->exe，未记录真实路径、命令正文、输入或终端内容。含子调用的事件处理/翻译不能相加，抽样时钟及频率变化也会影响估计，不能视为精确CPU账单。外部/proc/PID/exe指向Guest loader，不能用它识别实际Guest程序；该识别方法未用于结论。
+
+未改回收逻辑的两次原命令分别23.705/23.195秒后退出1，均为相同343行脱敏权限错误。目标进程每次约542285个事件；会话分别1266351/1203280个事件，另有同属udev白名单组的进程产生约50万次、或合计约58万次事件。该组包括udevadm/systemd-udevd；数字证明存在大量并发udev负载，不据此推定各个后台进程的完整参数或来源。第二次所谓稳态前的1.5秒样本仍有88973个事件，实际并不空闲，因此不能将整会话CPU当作目标查询净开销，也不能用这两次差值计算修复收益。
+
+发现的确定冗余位于free_terminated_tracees：无论是否有退出对象，每个事件后都遍历所有tracee。扫描前后约86～89个对象时，回收检查平均抽样CPU约1.26～1.52微秒，按事件数估计会话累计约1.51～1.92秒。补丁0011仅在terminate_tracee置位后才执行原安全点回收，并在遍历前清除标志，确保析构回调产生的新退出会重新触发；对象析构、Guest ptrace僵尸通知、内核结果与调度优先级保持。标记写入只发生在主事件处理路径，不从信号处理器修改，不引入缓存、忙轮询或应用名称特判。
+
+带采样候选在约113～119个对象时，回收检查平均约0.587微秒，649361个事件估计累计0.381秒，证明此热路径避免了逐事件全表遍历。目标查询仍20.971秒、退出1、343行错误，约542283个目标事件；会话并发负载少于前两次，查询子进程CPU也变化，故不能将墙钟差值归因于补丁或宣称原卡顿解决。后续白名单参数观察只保留info/-e/--debug标记，当时仅目标查询仍存活；未扩大为读取用户命令或连接配置。
+
+完整主机保护回归通过，包含SIGSYS、namespace、memfd、statx、目录FD与宿主/客户端过滤语义；新生命周期夹具在原生、加速与纯ptrace分别50项通过，覆盖线程、fork、信号退出、exec和Guest ptrace退出通知。初版停止后由父进程发送信号的夹具在旧版本也不符合假设，未作为本补丁回归或修复证据；信号退出现以子进程自行SIGKILL独立检查，不把该诊断变化宣称为另一个产品问题解决。
+
+最终无计数Debug已同签覆盖安装，保留rootfs/home；APK SHA-256为0cac06f7f8c6039132e4cd45b46074b7ca84154559c6a0ded1faaddb8e792354，1155项非签名成员在签署前后相同。正式PRoot完整ELF SHA-256为358ed1b6640871b06e94acb7620bf1cbed2fbaa3f2d6a8c64c608b65862dad57、Build ID为19641398795ceacc2e58ae52061c39dd213adfa7；设备实际运行ELF与APK内剥离产物摘要一致。主机源码与全部登记补丁一致，临时头文件、CPU计时、SIGURG切换与PROOT_COST/PROOT_TIMING字符串已从有效源码和APK移除；设备临时入口、脚本、二进制与结果目录精确清理，未更改亲和性、nice、cgroup、权限或Tabby包。
+
+最终普通Guest UID1000运行相同ARM生命周期夹具，50项全部通过。应用中心正常入口启动官方Tabby后，等待已有udevadm进程全部结束约39.51秒，再执行一次原命令；查询前后其它udevadm数均为0，仍22.158秒后退出1、相同343行权限错误，子进程CPU为用户0.520/系统6.824秒。这个结果排除了持续并发udevadm是唯一原因，但不证明剩余每个事件已最优；原长等待仍未解决，不能把回收检查提速或窗口contentReady当作原操作通过。
+
+进一步核对停点来源：当前核心open/openat默认只需入口，兼容旧内核的kompat扩展不是产品启动参数；不能靠删除它的退出请求解决当前问题。close入口用于auxv描述符生命周期追踪，statx退出用于真实字段及虚拟身份/硬链接处理；直接删停点会破坏已有语义，未据此改过滤器、绕过保护或伪造返回。这次只交付已验证的回收冗余修复，安全减少主要系统调用成本仍待进一步实现与原按钮复验。
+
+最终设备Tabby主程序和三份公开JS摘要全部与原官方载荷匹配，单个2085×1350窗口Surface有效、contentReady；结束时不可见，未声称本轮完成头显按钮体验。诊断材料仅保留忽略目录tmp/proot-process-cost；原卡顿及应用审核保持开放，完整GPU/窗口矩阵与Android Release不在本轮范围。
+
+## PRoot目录FD单叶项原生打开
+
+2026-10-27，保持原版Tabby1.0.238-1及清单1.0.46，继续排查设备发现长等待。一次独立只读观察只在诊断udevadm --debug info -e进程转发open/open64/openat/openat64，捕获108884次目录FD相对打开，全部带O_PATH、其中8760次带O_DIRECTORY；1/128的FD基路径深度采样只保留数字。仍为相同343行脱敏权限错误；观察增加了元数据查询，不当成无观察性能样本，未向Tabby加载库或改动调用。
+
+实际确认一项PRoot实现缺陷：它把相对FD路径重新展开，从根检查祖先，祖先搜索权限撤销时错误地阻止仍合法的目录FD操作。按[openat契约](https://man7.org/linux/man-pages/man2/openat.2.html)和[路径解析规则](https://man7.org/linux/man-pages/man7/path_resolution.7.html)，内核应从传入FD开始。旧目标Debug的14项检查失败1项，正是已打开目录FD下普通文件的合法打开；不是缺少内核权限，也不应靠改应用处理。
+
+有效补丁0010-preserve-nofollow-dirfd-leaf.patch仅在完整翻译报EACCES、ENOENT或ENOTDIR时，尝试恢复严格限定的非root、单叶项、O_PATH与O_NOFOLLOW目录FD调用。所有扩展必须显式允许，并检查当前绑定仍指向同一原生目标；未知扩展、点/点点、多级/跟随路径、绑定重定向及既有特殊文件路由继续使用完整翻译。没有通用默认快路径、元数据缓存、应用名称特判或结果替换；成功恢复后仍由内核执行真实openat并返回结果。恢复函数标记cold/noinline，正常翻译成功时不进入。
+
+HOST_PATH/TRANSLATED_PATH及硬链接/挂载信息重定向保留；普通路径无法检查时，硬链接检查才借助/proc中的当前目录FD锚定路径。隐藏硬链接链已识别却无法解析时退回原完整算法，不能泄漏为普通软链接FD。回调上下文只在一次同步通知内有效，不跨关闭、进程或FD复用保存。虚拟root保持原算法；root与隐藏硬链接同时遇到祖先权限撤销的旧类型差异未修复，root模式不纳入该新增非root断言，不能据本补丁宣称全部FD错误语义闭合。
+
+曾试验把该路径作为常规优化，但未证实净收益，已撤回这一默认用法。两次原命令基线22.100/21.665秒，候选各版仍约19.9～24.1秒并保留相同343行权限错误；查询子进程CPU虽从约7.5秒降至约4.5～5.0秒，带/proc查询版本的PRoot整体CPU增量约18～20秒。不同窗口未控制频率、温度及其它Guest活动，不能量化成本转移或稳定回退比例；足够明确的是没有证明能消除长等待，因此不把它发布为性能修复。
+
+新增主机59项覆盖原生、加速、普通ptrace、虚拟root回退、文件/目录绑定、软硬链接、坏FD、非目录FD、点与多级路径及真实EACCES/ENOSYS；原有信号、namespace、memfd、客户端/宿主策略与61项statx回归均通过。最终收窄版目标Debug15项全通过，旧14项中祖先路径失败消失；原命令仍需20.417秒后退出1，保留343行相同权限错误，查询子进程CPU4.675秒、整个PRoot的CPU增量19.15秒。PRoot计数包含同会话其它Guest活动，不能与该子进程直接求和作为目标命令净开销，也不作相对基线的统计提速结论。P6-024仅闭合已证实的FD语义修复，原卡顿I05继续开放，不重复要求用户确认已知长等待。
+
+构建还遇到既有媒体脚本的ELF管道校验误判：真实AArch64文件被报成架构错误；保留llvm-readelf入口别名的40次对照中旧管道4次退出74，新完整读取header后匹配成功，架构与对齐断言保留，最终Debug构建通过。早期解析工具symlink后改变argv0的20次对照无效，已作废，不用于结论。媒体源码、配置与应用包未改，这项构建修复不算运行时性能收益。
+
+交付Debug APK SHA-256为93f255ac204a556994df5b98cd6ea828d12f8fc9280dad112b963cae81a987ca，既有证书签署前后707份非签名成员保持，保留数据覆盖成功；106项app、82项目录及模块边界通过。PRoot未剥离产物SHA-256为a3b2807d9c05221ec76e9c5c386019b7d6f80e27569245d57459413dee906769，BuildId为77c070844db41c9c89796fae2052cb71c9103436；设备实际运行ELF与APK内剥离产物摘要一致，单PRoot已核对。补丁SHA-256为b3b38e6ff33483e498ab6d40fb88d1a4c0470c8ad7b28aad077ea0cb95537386。原Tabby主程序及三份JS再次逐项匹配官方，正常入口唯一2085×1350窗口contentReady；不据此升级GPU或完整应用审核结论。
+
+本轮为必要候选及交付版逐次覆盖Debug并从正常入口恢复原Tabby，最多一个正常应用窗口，没有诊断GUI或短时批量开窗；保留单PRoot/Smithay、rootfs、home和用户配置。设备观察库与LD_PRELOAD仅属独立诊断进程，结束后精确清理。完整GPU/窗口矩阵、长稳功耗及Android Release未安排。
+
+## Tabby文件查询的原生与最小追踪对照
+
+2026-10-27，按用户要求实施同一真机、真实应用UID及SELinux域下的耗时判断，保持官方Tabby1.0.238-1及原签名供给，未修改应用、依赖或交互。新增Debug专用syscall_cost/syscall_cost_ptrace入口与scripts/proot_syscall_cost_gate.py，将同一C源码分别编为Android与静态Linux AArch64程序，通过原单PRoot会话运行Guest版本；最小追踪器只是一个有界对照程序，不建立第二个PRoot会话。所有循环仅执行固定只读系统调用，不输出文件正文、查询路径或用户输入；临时CPU范围限制只作用于独立探针进程，其退出后结束，不修改宿主、PRoot或其它Guest的亲和性。
+
+首样实际UID/SELinux相同，但CPU范围不同；补齐范围控制后又发现短时top-app与foreground差异，这两组均没有作为有效耗时倍率。最终入口逐项核对真实UID、SELinux、允许CPU、nice、cpu/cpuset分组及全部成功/错误结果，任一不一致即失败，不自动重跑。最终三个对照均为相同top-app组、nice0及相同四个允许CPU；这只是一个诊断窗口内的因果对照，未控制温度/频率，也未覆盖长稳或其它应用共存，不作为统计性能Gate。
+
+最小追踪器只在openat/close进入时停止，在statx进入/退出时停止，读取寄存器及成功statx缓冲区后原样恢复执行，不翻译路径、不替换返回值、不关闭保护。最终每项20000次的结果如下；最小追踪器共140008个停点，循环外的8个停点属于探针自己的元数据读取。
+
+| 调用 | 原生秒 | 最小ptrace秒 | PRoot秒 | 最小/PRoot主动切换数 |
+|---|---:|---:|---:|---:|
+| getpid | 0.0042 | 0.0066 | 0.0058 | 0/0 |
+| openat目录→statx空路径FD→close | 0.0489 | 2.6110 | 3.1670 | 80000/80000 |
+| 同一已打开目录FD的statx | 0.0098 | 1.2274 | 1.3352 | 40000/40000 |
+| 打开受限uevent，原样返回EACCES | 0.1406 | 0.7900 | 1.6999 | 20000/20000 |
+
+前一有效窗口的目录组合为原生0.0396秒、最小追踪2.1254秒、PRoot2.2277秒；单FD查询为0.0074/1.0193/0.9714秒。跨窗口变动说明不能把单次PRoot与最小追踪差值当成稳定可优化比例；两个窗口都支持大量停顿/唤醒是高频目录FD查询的主要额外成本。getpid不被过滤，未出现相应停顿，不能据此认定seccomp加速整体失效。受限读取在三个版本都为20000次真实EACCES，权限错误与耗时分别成立。ptrace机制依据[Linux官方手册](https://man7.org/linux/man-pages/man2/ptrace.2.html)，statx空路径FD依据[statx契约](https://man7.org/linux/man-pages/man2/statx.2.html)。本轮未取得完整原版udevadm的无PRoot基线，不能把该微基准倍率直接乘成原扫描的净额外时间。
+
+额外候选仅尝试在完整翻译及扩展通知之后，对字节完全相同的路径省去栈复制与寄存器改写；主机完整安全/语义回归通过。但真实原命令基线25.513秒、候选24.847秒，同为343行权限错误，子进程CPU6.859/7.039秒、PRoot13.56/13.82秒，没有支持有效CPU收益。微基准也未显示一致改善，候选已从有效源码、补丁目录及设备PRoot撤回，诊断差异只留忽略目录。不以这不到一秒的单次差值宣称优化成功。
+
+当前保留的产品PRoot仍为补丁0001～0009，未剥离构建产物SHA-256为87b7a932c0ad5f8830fdb2ab912e29316f003f5039892cb83b78a42e75e756cc；APK内经AGP剥离后的SHA-256为875ed8f210b3f87aef48b8af6b5145f49e86dcb06a3a42ee6bf89dbfc10611e9，两者BuildId同为bac5c3b9252cf2d1a8f5498950206a88a38fbcf9。最终Debug APK SHA-256为06630d89258f330cdd53ba59556daac460f9f784111b521b04145e9ee62662fc，既有Debug证书及707份非签名成员核对、保留数据覆盖安装、105项app/82项目录测试和模块边界通过。新增诊断程序只进入Debug，固定命令、固定次数、30秒子进程上限，只允许shell显式调用；没有默认监控、事件监听或运行时采样开销。
+
+复现入口为python3 scripts/proot_syscall_cost_gate.py，执行一次三方对照，无Linux图形窗口；结果写入忽略的tmp/proot-syscall-cost目录，设备夹具与本地临时源码/二进制在finally清理。最终统一入口已通过，原Tabby主程序与三份JS在候选扫描后仍逐项匹配官方；数据、权限及签名供给保持，Android Release未安排。
+
+收尾从应用中心正常打开原版Tabby，观察到唯一2085×1350窗口及contentReady；主程序与三份JS再次全部匹配官方。没有注入用户窗口、记录SSH正文或重设配置；这只证明正常入口与内容就绪，不代表原长等待消失。
+
+结论：此前statx语义缺陷已修复，但尚未找到能消除原长等待的新增实现修复；大量设备扫描调用被ptrace机制放大的证据已经成立。性能责任仍由SpatialStudio共享运行环境继续跟踪，不能把全部开销直接判为额外超时、Host可见性错误或Tabby代码问题；进一步优化须证明能安全减少追踪/翻译成本，并通过原操作复验。原卡顿及应用审核仍开放，不把本轮测量完成写成问题已解决。
+
+## PRoot statx结果保留与重复路径查询修复
+
+2026-10-27，继续核对高频调用后确认了PRoot实现缺陷，而非只停留在架构耗时判断：固定源码的handle_statx_syscall在普通statx返回任意错误后再次执行stat/lstat，能把非法flags或保留mask的EINVAL改成成功；成功目录的FD查询也在内核完成后重新解析路径，AT_FDCWD加空路径会被错误反查为FD并报EBADF。目标设备原版16项契约检查实际失败4项，涵盖路径非法flags、保留mask、目录相对非法flags和空路径当前目录。补充原生Linux对照确认，带AT_EMPTY_PATH的非法flags可能被内核FD快速路径忽略，不能套用相同EINVAL断言；有效失败用例使用非空路径，早先FD空路径观测不作为独立缺陷证明。
+
+修复由SpatialStudio所用PRoot统一承担，补丁0009-preserve-native-statx-results.patch固定SHA-256为09644edd57a4123f13a050ee9c6d00fa689e348ac6cd575b56e6acd61b10156f。已完成的普通statx内核错误直接保留，不再用另一个查询替代；成功结果保留真实字段，目录仍经过虚拟UID/GID回调，但不再为link2symlink反查路径，普通文件使用进入阶段已翻译的路径并保留硬链接计数。显式SIGSYS兼容路径独立保留，校验非法参数、支持AT_FDCWD空路径，stat无法提供的出生时间不再以ctime伪造，设备号依据真实stat数据填写。真实权限、内核seccomp和既有保护不改变，不按应用名称特判。依据为[statx手册](https://man7.org/linux/man-pages/man2/statx.2.html)的真实返回值、错误和有效字段契约。
+
+主机完整PRoot回归通过：原生、加速、普通ptrace的信号、namespace、memfd及策略检查，继承宿主策略与TRAP优先级均通过；新增statx用例在原生/加速各16项、ptrace14项、宿主陷阱兼容15项，共61项通过，覆盖虚拟身份、错误保留、目录FD、当前目录空路径、软硬链接和删除后FD。测试失败日志现在在清理前输出，避免set-e直接删掉唯一失败证据。ARM64同一生产契约程序在最终设备从16项中4项失败变为16项全通过，seccomp EACCES/ENOSYS仍真实拒绝；宿主陷阱降级字段检查来自主机，不冒称已在ARM陷阱环境覆盖。
+
+清单1.0.46的Debug构建、105项app、82项目录和模块边界通过；既有证书签署前后706份非签名成员保持，最终APK SHA-256为8cd15c2e916d1e59b67739ac1cc6e900c3e29eb826bbdc499af55dfdad574cf5。保留数据覆盖与16.7秒基础smoke通过，未重装rootfs/home。PRoot主程序SHA-256为87b7a932c0ad5f8830fdb2ab912e29316f003f5039892cb83b78a42e75e756cc，BuildId为bac5c3b9252cf2d1a8f5498950206a88a38fbcf9；loader字节保持，完整版本锁见manifest。此次版本清单变化触发了既有宿主媒体依赖的重建，没有修改其源码/配置，不据此补记播放器Gate。
+
+原始设备扫描没有取得明显提速：最终无计数udevadm --debug info -e仍需23.705秒后退出1，查询子进程CPU7.037秒、PRoot13.12秒，仍为相同343行脱敏权限错误；与此前19.720秒基线并非频率/温度受控的统计A/B，不将差值当成修复收益或稳定回退。该结果证明不能将本次语义修复等同于原卡顿修复。原Tabby1.0.238-1主程序和三份JS在最终设备再次逐项与官方DEB一致，应用包、依赖库及交互行为未改。
+
+为区分剩余调用数量，额外一次独立原命令只读观察仅在该诊断进程加载计数库，原样转发statx返回和errno，不注入Tabby、不记录路径或输入正文。总125113次statx全部使用空路径FD，120049成功、5064次EACCES；成功对象为116089目录、251普通文件、3709软链接。该调用以21.898秒和原343行错误结束，不作为无观察器性能样本。此证据说明主要对象确为大量目录FD，而非统计误把其它查询算进来；对应目录反查已移除，仍需承担系统调用停点和其它打开/关闭成本，不能凭一个函数修复宣称全部开销消失。
+
+一次独立同核因果对照只在无Linux窗口时，将当前PRoot与诊断命令放在同一允许CPU，原查询15.704秒后仍权限失败；在finally恢复两者原亲和性并核对成功。它表明调度位置影响耗时，但不是受控长稳统计，不把全局绑核写入产品默认值或作为修复。run-as域的亲和性查询被拒绝，实际同UID应用域内的普通sched API检查与对照成功，未提升权限或改变CPU/cgroup系统策略。
+
+最终从应用中心正常打开一个原版Tabby，实际2085×1350 Surface/contentReady及PixelCopy通过；窗口自然可见和隐藏采样时，Android宿主与PRoot均处于相同foreground组、相同允许CPU集合，尚无宿主已提升而PRoot遗漏的调度证据。没有强制Visible、重启用户窗口或向隐藏窗口注入操作；用户随后确认在头显点击“配置与连接”仍需长时间等待，原故障复验未通过，完整UI与持续体验不提升。此次底层契约修复由P6-023记录，Tabby卡顿I05及审核继续开放，硬件枚举权限、GPU和Android Release范围保持。
+
+Android标准性能提示服务检查显示支持会话、首选报告间隔约16.67毫秒；仅查询能力，没有创建会话或上报工作耗时。[官方NDK契约](https://developer.android.com/ndk/reference/group/a-performance-hint)要求目标线程属于调用进程的线程组，并以有真实周期和实际耗时的工作为主要模型。不能在Host直接给PRoot子进程传TID并宣称有效，也不能为非周期扫描伪造帧工作报告；若后续评估原生进程内接入，仍须独立验证会话创建、真实工作边界、系统效果和热/功耗，本轮不实施这一未证明优化。
+
+设备端诊断脚本、静态测试程序、只读计数库及对应结果目录均精确清理；没有LD_PRELOAD、观察库、CPU亲和性变更、输入/图像监听或计数信号遗留。全程保留单PRoot与单Smithay，期间无额外诊断GUI窗口；唯一正常Tabby窗口保留供用户体验，不恢复已撤回的应用补丁。
+
+## Tabby原始设备查询的实际耗时分解
+
+2026-10-27，按用户要求判断超时是否属于SpatialStudio实现问题，保留官方Tabby1.0.238-1、客户端清单1.0.46及tabby-original-20261027-r1本地签名供给。全程无新GUI窗口，单PRoot/Smithay；诊断不修改应用、udevadm、设备列表、权限或保护参数。先做一个空闲计数窗口，再做原命令基线和计数对照，最后撤销计数并复核一次；不是完整应用或GPU/窗口矩阵。
+
+目标普通Guest UID1000执行udevadm --debug info -e，stdout丢弃，stderr只记录脱敏类别和计数。无计数基线19.720秒后退出1，查询子进程用户/系统CPU为0.590/6.368秒，PRoot累计CPU增加12.67秒；开始/结束使用同一存活PID和设备100Hz进程时钟，PRoot计数范围包含短时Python诊断启动及收尾，因此不是逐PID精确归因。空闲1.5秒对照没有Guest翻译、路径或内存传递调用，说明本次未被其它Guest活动明显污染。两个进程的CPU总量接近墙钟耗时，证据支持CPU/系统调用处理主导，而非等待一个固定20秒计时器；子进程CPU不能当成无PRoot的原生执行时间。
+
+临时计数对照19.738秒后同样退出1，查询子进程CPU为6.985秒、PRoot为12.76秒。计数只测函数总耗时与调用次数，不记录路径、文件正文、寄存器或用户输入。计数器均为包含子调用的累计墙钟，不能把下表相加；会话范围包含探针启动，非udevadm逐PID计数。该对照与基线仅差约18毫秒，但不是多轮统计性能结论。
+
+| 项目 | 次数 | 累计秒 | 判断 |
+|---|---:|---:|---|
+| 主循环waitpid | 543422 | 11.572 | 含Guest执行、停止/唤醒和调度等待，不能当成额外超时或全算PRoot CPU |
+| translate_syscall | 532481 | 5.828 | 包含路径、寄存器和内存传递，是主要处理链 |
+| translate_path | 145968 | 2.413 | 属于上述翻译链，包含规范化与FD反查 |
+| canonicalize | 146226 | 1.522 | 包含逐分量检查，不能再与父项相加 |
+| substitute_binding_stat | 521336 | 1.375 | 路径分量与映射检查 |
+| readlink_proc_pid_fd | 249163 | 0.781 | FD实际路径反查 |
+| handle_statx_syscall | 125113 | 0.921 | 大量FD元数据请求的处理，包含内存操作 |
+| read_string/read_data/write_data | 824455 | 1.057 | 跨进程内存传递总计，包含在其它父项中 |
+| ptrace写入stub回退 | 0 | 0 | 未触发，不能归因为该回退 |
+| F2FS访问检查 | 667298 | 0.040 | 本次不是长等待来源 |
+| shadow pipe回收 | 543422 | 0.034 | 本次不是长等待来源 |
+| seccomp SIGSYS处理入口 | 10921 | 0.028 | 本次不是20秒的单点处理耗时，不改变保护策略 |
+
+[Linux ptrace手册](https://man7.org/linux/man-pages/man2/ptrace.2.html)定义的停止、寄存器/内存处理和恢复机制，与当前固定PRoot的event/translate_syscall路径及计数吻合。实际宿主/sys访问失败另由上一节343行脱敏权限拒绝证据支持：250次uevent、74次目标、16次目录、2次扫描子项与最终扫描失败。失败原因与耗时必须分别判断：宿主未授予完整设备枚举权限，而当前扫描产生大量需要PRoot中介的调用；不能以改应用查询范围、提前弹框、延长Host等待或伪造空设备表作为底层修复。
+
+责任判断：约64%的实测两进程CPU时间消耗在SpatialStudio采用的PRoot层，故产品性能调查属于共享运行环境/PRoot，而非Tabby包修改。这次基线计数未定位具体实现缺陷，F2FS/pipe也不是主要耗时；后续独立契约检查已确认并修复statx错误保留和冗余查询，见上节。整体扫描仍慢，尚未确认固定超时逻辑缺陷；性能优化空间与宿主能力限制分别保持，原卡顿仍开放。
+
+设备系统simpleperf因perf_harden权限拒绝、debuggerd因非root拒绝，未改系统设置；直接原生glibc loader的最小版本查询未成功，未取得同UID/同域无PRoot的udevadm基线，因此不能把PRoot CPU数值写成相对原生的净额外时延。改用独立临时计数补丁，仅在显式SIGURG窗口启用，全部源码/产物和设备版本在收尾恢复；临时补丁、头文件和计时信号逻辑已从有效源码及APK删除，诊断材料仅留项目忽略目录。
+
+最终Debug APK SHA-256恢复为c4f0ba6ec31b0efce2d6ee73f2cf86ea79a725efd94f199fa7b15a55cca5cb3c，与诊断前逐字节相同；现有证书覆盖、706份签署前后非签名成员及16.2秒基础smoke通过，原rootfs/home保留。最终无计数查询19.939秒后退出1，子进程CPU为7.012秒，仍为同一343行权限错误；设备官方主程序和三份JS摘要再次全部匹配，Linux窗口数0。设备临时脚本、结果目录及上传入口精确删除；没有调试转发、计数监听、SSH或系统保护设置变更遗留。未修改应用包或提交推测性修复，Android Release未安排。
+
+## Tabby应用补丁撤回与平台排查
+
+2026-10-27，用户明确要求不得修改应用安装包。已撤回三份应用JS补丁及其清单，恢复原tabby-terminal1.0.238-1程序；Debug清单1.0.46保留数据覆盖，真实签名update的Completed/reindexFailed=false及原始主程序、三份JS摘要校验通过。分发只更新签名元数据为tabby-original-20261027-r1，引用原合集字节，防回退与签名校验保持。下文修订2～4的结果属于已撤回的应用层尝试，不能作为SpatialStudio底层故障已解决的证据。
+
+同一普通Guest UID1000执行原udevadm info -e的有界debug采样，19.988秒后退出1；脱敏错误计数显示250次uevent、74次目标和16次目录访问被拒绝，最终扫描Permission denied。子进程用户/系统CPU为0.449/4.571秒，PRoot观察区间累计CPU约增加16秒，11次采样反复见statx与ptrace停点；其它会话活动未隔离，不能把全部PRoot耗时归给该命令。当前确认原扫描失败和处理成本，尚未证明具体可修复的慢路径。
+
+RuntimeSupervisor原样绑定宿主/sys；Android侧同UID的run-as读取已知uevent同样失败，但runas_app域与实际应用进程域不同，不将该对照单独视为确切SELinux归因。访问能力受限与PRoot性能必须分开处理，不通过隐藏设备表、吞错误或改应用行为验收。本轮无新增GUI窗口，临时脚本及结果采样在项目忽略目录，设备夹具已清理；GPU、硬件串口、完整应用审核及Android Release未提升。有效版本、签名和复现入口见[平台排查](../../AppCenterServer/docs/tabby-validation.md#应用补丁撤回与平台排查)。
+
+## Tabby默认配置等待修复与间歇失灵
+
+2026-10-26，目标设备与本分册Debug基线相同。Tabby1.0.238-1顶部加号的固定长等待已定位：官方TerminalService.getDefaultProfile调用全量ProfilesService.getProfiles，串口provider以bindings-cpp11.0.3运行udevadm info -e；同一Guest的有界计时为22.619秒后失败，丢弃全部枚举正文。独立固定Visible对照仍需23.99秒创建shell，临时pin已撤销并取得回执，自建空白标签及其shell已关闭。不能将该等待归因于隐藏暂停或L0绘制耗时；固定官方[默认配置源码](https://raw.githubusercontent.com/Eugeny/tabby/v1.0.238/tabby-local/src/services/terminal.service.ts)和[全量发现源码](https://raw.githubusercontent.com/Eugeny/tabby/v1.0.238/tabby-core/src/services/profiles.service.ts)支持上述调用链。
+
+1.0.238-2只让已保存配置和启用local provider中的精确默认ID直接返回；其它动态配置与失效ID保留原发现/回退，串口能力与SSH保护保持。公开JS文本补丁按完整前后hash及唯一片段应用，通用厂商构建器扩展支持opt内同等约束的文本文件；官方主ELF、原生模块及app.asar字节保持。6项生产模块选择回归、173项服务检查（7项环境跳过）、82+102项JVM、模块边界与Debug构建通过。
+
+本轮Debug APK SHA-256为337c6488b911c353c10d01f80ce14f3bfb0f83e1c8358dde2612b233f0e638fc，客户端清单1.0.47、来源tabby-profile-20261026-r1、冻结overlay及SDK6.1.9保持。正常关闭旧Tabby后同签覆盖安装，基础smoke16.3秒通过；应用中心真实更新Completed、实际版本/来源/图标审计与设备JS摘要通过，rootfs/home和用户资料保留。详细包/合集摘要及层级依据见[供给与诊断](../../AppCenterServer/docs/tabby-validation.md#修订2部署与剩余间歇问题)。
+
+用户第一次真实加号松开到新shell出生约106毫秒，按设备uptime与100Hz进程时钟关联，非光学显示时延；采集器误将此前聚焦点击合并出的1481毫秒已剔除。用户随后更正为设置及多次新建/关闭后再次失灵，当前整体问题未解决。剩余现场有配置选择器模态框，取消后截图从3标签跳到10标签并出现多份shell；原故障是否由弹窗、可见性/回调或其它输入状态造成尚未证明，不因取消或短暂恢复判通过。按过期布局坐标的检查不计入新建结果。
+
+UTC04:39:40，系统明确记录另一次PACKAGE UPDATED，宿主被覆盖安装结束；随后快照无Linux窗口，不能继续使用旧窗口取证。新装APK SHA-256为ceec11948aa0caa895aa24ea84053e5e545ad7289b358fd1dd6c04118053fe72，与本轮产物不同。保留现有新构建，等待协调安装并固定环境后复现剩余序列；没有追加重启、回滚或新窗口，也未跑完整GPU/窗口矩阵或修订2 SSH/头显完整验收。当前应用仍unverified，P6.3-039-I05保持处理中，Android Release不在范围内。
+
+### 配置与连接限定串口枚举
+
+2026-10-26，用户明确剩余卡顿发生在新建旁的“配置与连接”。在同一宿主和已安装Tabby1.0.238-2中，以独立临时空配置创建一个诊断实例，普通用户配置保持；仅loopback CDP及有界事件/方法耗时，不采集终端、连接配置或设备枚举正文。先固定Visible完成设置与两轮新建/关闭，默认配置仍约25毫秒取得；随后同一实际按钮在原串口查询下，pointerup至selector.show为22792.2毫秒，串口provider耗时22790.4毫秒。仅对诊断实例的udevadm调用追加--subsystem-match=tty后，相同按钮为678.3毫秒；同UID独立命令618.7毫秒、退出0、无stderr。干预撤销、可见性pin撤销回执、诊断实例正常关闭及临时profile/ADB forward/截图清理通过。
+
+当前udevadm为systemd262，匹配供给原已固定systemd262-1；[官方文档](https://www.freedesktop.org/software/systemd/man/latest/udevadm.html)定义export-db的子系统过滤自255提供。bindings-cpp11.0.3原解析器只识别tty和rfcomm串口，[Linux RFCOMM实现](https://github.com/torvalds/linux/blob/v6.12/net/bluetooth/rfcomm/tty.c)同样注册tty设备；不需要扫描无关子系统，该过滤能缩短应用调用，但不足以排除宿主权限或PRoot性能问题；该应用补丁现已撤回。修订3只改变公开linux-list.js的一行查询参数，保留原设备解析、错误、其它provider、SSH与图形路径。11项锁定模块、174项供给工具检查（7项按环境跳过）通过，1534份程序文件对比仅该依赖JS变化；最终签名供给、Debug安装和原操作复验进行中，完整GPU/窗口矩阵、实体串口和管理员审核不在此对照结论内。详见[构建与原按钮证据](../../AppCenterServer/docs/tabby-validation.md#配置与连接的全设备枚举等待)。
+
+### 修订3部署及及时响应反馈
+
+2026-10-27，tabby-serial-20261026-r1及清单1.0.48已完成380包/20合集/22入口供给；最终Debug APK SHA-256为31bdf4f48f95f0914b28aa853439e759bba658e5bf0bcdd34f53e77010869c92，706个非签名成员在匹配既有Debug证书重签时摘要保持。Debug构建、105项app及82项目录JVM和模块边界通过；同签保留数据安装、16.7秒基础smoke、真实app_center_update的Completed/reindexFailed=false通过。实际主ELF、默认配置及串口查询JS均与版本锁一致，正常入口取得1431×1080实际Surface；目标已有安装/来源/版本与图标校验通过。全目录audit的所有应用均已安装前提不满足，未扩大范围或把该断言记为通过。Android Release未安排。
+
+用户确认修订3没有之前的严重卡顿，但响应仍不够及时；原选择框即使串口发现已缩至约0.7秒，仍等待发现完成才显示。修订4调整为同步展示真实已保存/最近配置、手动连接和Loading状态，再补齐真实发现；取消不等待，迟到结果不能更新新请求，搜索和选中项保留。20项锁定生产模块回归和175项供给工具检查（7项环境跳过）通过；相对修订3的1534份程序文件只有tabby-core公开JS变化，原/native模块保持。精确文本构建器另修复CRLF字节保留，15项边界检查通过。修订4供给、部署及定向按钮复验已完成，头显持续体验待确认，见下节和[选择框及时响应](../../AppCenterServer/docs/tabby-validation.md#选择框及时响应)。
+
+
+### 修订4最终部署与按钮复验
+
+2026-10-27，Tabby1.0.238-4与清单1.0.49的本地完整签名供给、HTTPS目录和真实应用中心update完成，保留数据。Debug最终APK SHA-256为6e4cbd1824fe61797a41ec3e2c4e23d67da30c9f26f5e07a1839d0a69f2d4187，基础smoke17.3秒及目标版本/来源/图标通过；设备主程序和三份公开JS与锁定产物一致。20项生产JS、175项供给工具（7项环境跳过）、105项app、82项目录及模块边界通过。
+
+一个独立配置诊断窗口直接加载最终设备代码，自然visibility=1，无pin；实际按钮pointerup到选择器调用2.2毫秒、初始选项处理23.1毫秒，已知配置立即可用，发现约865毫秒后补齐。实际Surface标题画面和Escape取消通过；第二轮选择隔离本地配置后9.6毫秒进入启动，早于约1.14秒的发现完成，frontend/session就绪。只记录时序和布尔状态，不记录输入正文或连接配置；这些数值不是最终头显光学时延或长稳统计。
+
+自有诊断窗口、独立profile和唯一ADB forward均精确清理，随后通过正常应用中心入口恢复原配置，实际2085×1350 Surface及顶部标签画面就绪；该时刻visibility=0，未向隐藏用户窗口注入操作。用户头显持续体验仍待确认，I05保持待验证，应用unverified；GPU、硬件串口、当前修订SSH完整回归及管理员审核未提升，Android Release不在范围内。完整制品、操作和清理说明见[最终部署](../../AppCenterServer/docs/tabby-validation.md#修订4最终部署与按钮复验)。
+
+## 合并版Debug构建与真机覆盖安装
+
+2026-10-26，合并提交cc63c54及本地未提交改动共同构建，PICO Swan B3110、Android16/API36、PICO OS6.2.0；APK为Debug、versionName=1.0、versionCode=1、targetSdk36、arm64-v8a，PICO Spatial SDK BOM6.1.9。应用中心仍使用客户端清单1.0.46、tabby-20261022-r1本地testing供给和SHA-256为9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db的匹配冻结overlay，不将清单版本当作APK版本。本轮未构建或安装Android Release。
+
+Ubuntu本机构建沿用既有项目工具及经schema校验的本机配置，未完成或宣称全局工具链/插件迁移；具体兼容准备见[开发环境](development-environment.md#ubuntu合并版构建兼容验证)。远程新增的两项SDK/NDK选择测试清空环境后隐式依赖系统javac，已在测试setUp创建独立JDK目录并显式传入JAVA_HOME，21项配置测试通过，不修改产品JDK解析语义。重建宿主PRoot/talloc、迁移已有ARM sysroot及数据库到新约定位置，并补齐项目内autotools、Meson1.11.2后继续编译；目标包更新曾输出ARM hook的SIGILL，未把这些hook当作宿主运行通过，后续交叉编译与检查正常完成。
+
+主机结果：Rust格式与工作区测试、18项生产Guest生命周期、PRoot seccomp、窗口关闭、4项有界剪贴板、7项renderer同步及7项stop barrier通过；Debug assemble、529项JVM测试和模块边界通过。后置生产libalpm分页/缓存/事务检查、19项实际Mesa等待函数边界、37项JNI声明/导出、AArch64、16KiB LOAD对齐及APK离线资产检查通过。前置与Android/后置部分在同一源码和匹配输入下分段执行，未重复已通过的前置套件。
+
+最终APK SHA-256为933cf70c8fbe680ec3b4ed5d57cdc4ab7a452cadb94965ea89400c86c1660f3c，大小863563542字节。复用设备既有Debug证书签署，706个非签名ZIP成员逐项SHA-256保持；设备base.apk的SHA-256与本机最终产物一致。经统一ADB执行一次基础smoke并覆盖安装，16.0秒完成，dataReset=false；未卸载、清数据或重装rootfs，rootfs与home目录身份保持。targetSdk、arm64-only、Debug探针、rootfs20260815 READY、foot/yay/AppStream离线组件及无设备pacman -Syu检查通过。
+
+当前PID的Logcat确认SpatialSDK Version Name为6.1.9，onboarding-ui收到visible=true、focus=true，所属SpatialStubActivity处于resumed并reportedDrawn；本次采样无FATAL EXCEPTION、UnsatisfiedLinkError或NoClassDefFoundError。引导完成标记仍不存在，未自动点击或越过首次引导。实际引导像素、完整流程/音效、新管理页交互与头显观感待用户体验；本轮未新建Linux测试窗口、未跑GPU/窗口矩阵，不继承旧版完整Gate、应用审核或性能结果。本地目录与HTTPS文件服务已启动，USB反向端口按本机配置恢复。
+
+```bash
+bash scripts/smoke-device-linux.sh --configuration Debug
+```
+
+## foot终端提交限流导致退出
+
+2026-10-23，PICO Swan / Android16/API36 / PICO OS6.2.0，固件build为20261013025840；设备APK为Debug、versionName=1.0、versionCode=1、targetSdk36，未用应用中心清单版本代替APK版本。已安装foot与foot-terminfo均为1.28.0-2，rootfs目录为20260815。用户报告终端闪退后启动被动监控，由用户触发一次故障；初始监控未创建、关闭或重建用户窗口，后续温和限流修复及安装范围见下文。本轮不涉及Android Release。
+
+通过Debug当前窗口快照确认目标为内置终端，peer PID12425；持续采集应用JSONL、native JSONL、supervisor session stderr、相关Logcat及每5秒一次的同UID进程状态，不采集终端PTY、屏幕正文或按键正文。ADB最初查询超时，随后包装器启动服务成功，预检和四条日志流确认生效后才通知用户触发；不能把初次超时当作USB未连接的证据。
+
+本次退出链路使用UTC时间，避免设备Logcat与开发机时区差异：
+
+| 时间 | 直接证据 |
+|---|---|
+| 07:45:56.311 | 目标Host Surface销毁，native随后记录surface_detached；提交仍继续 |
+| 07:46:11.213 | native发出client_protocol_error，错误码5004，detail为commit rate exceeded |
+| 07:46:11.219 | 同一PID的client_disconnected明确记录wl_surface对象27的ProtocolError |
+| 07:46:11.259 | supervisor记录目标guest_cmd_exit，exitCode=230；session stderr报Wayland Protocol error |
+| 07:46:11.303 | Host关闭目标空间容器；同一宿主、PRoot与guest-init继续存活，另一foot及其SSH进程仍在运行 |
+
+直接终止原因已确认：故障版本的合成器提交限流触发协议错误，断开该终端的Wayland连接，随后终端退出。退出后的Hangup属于后续日志，不能据此归因为SSH断联。旧策略把该客户端已归属窗口的toplevel、popup和subsurface提交合并计数，滑动一秒窗口超过600次即post_error；不是按显示帧数计数，也不是会话累计次数。原始监控没有逐次提交、surface构成或限流计数快照，尚未证明具体突发来源，也不能仅凭先前Surface销毁断定其造成提交突发。用户补充触发场景为持续输出或滚动终端。
+
+[Wayland官方协议](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_surface)将frame回调定义为绘制与提交时机提示，wl_display.error为致命错误；600次阈值来自本项目自身策略，不能把合法提交突发当作协议错误。当前[commit处理](../../native/crates/wayland-core/src/handlers.rs)保留完整协议状态及Smithay缓冲管理，已呈现窗口的超额重绘仅按根目标去重，由现有pacing timer读取最新surface树；首帧、关闭、隐藏、恢复及真实协议校验继续各走原有路径，帧回调仍完整归并并按节奏返回。[CommitRateLimiter](../../native/crates/window-model/src/lib.rs)最多保留601个最新时间戳，每客户端限流诊断至多每秒一次，提交频率下降后自动恢复；不按应用名称放行，不再为超额提交发送post_error。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：保留当前运行架构 | 宿主与Linux主会话在目标退出后继续运行 |
+| PRoot | 不改：本次证据不支持修改调用或信号语义 | Wayland协议错误与客户端退出有直接关联 |
+| Linux公共环境 | 不改：不调整SSH或终端环境 | 另一终端及SSH继续存活，Hangup出现在错误之后 |
+| 共享平台 | 修复：超额重绘合并到调度帧，保留连接 | 1201次提交、完整回调及最终像素通过 |
+| 应用自身 | 不改：保留原版终端 | 合法提交突发不应被归为致命协议错误 |
+
+采集入口为device_debug.py的preflight、windows与collect，以及经scripts/adb-linux.sh运行的被动日志流和进程快照；原始材料保留在本地tmp/spatial-device-debug/，不作为提交内容。达到一次复现的停止线后已停止监控并清理本轮诊断tail进程。随后用户要求改用温和策略并明确授权安装；覆盖安装会重启宿主及中断既有终端和SSH，不把初始监控的保留窗口范围当作后续安装事实。
+
+修复版Debug使用客户端清单1.0.46、tabby-20261022-r1本地testing供给及匹配的冻结overlay，SHA-256为9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db。默认资产及默认清单与该供给不匹配时构建按合同拒绝，显式选择匹配冻结输入后assembleDebug、全部JVM测试及模块边界通过，共948项JVM与65项window-model测试；后者覆盖十万次突发的内存上限、诊断频率和静默后恢复。复用原安装证书对应的既有Debug密钥重新签署，非签名APK业务成员摘要逐项保持。最终APK与设备base.apk的SHA-256均为4acfa6acadb7eb52e776f5a954f8972aa5c47741abdae960ab527e02ffdb0d46，未卸载、清除数据或重装rootfs，普通终端启动与已有环境仍可用。
+
+定向验证逐项执行，最多一个自有测试窗口：
+
+- 新增guest-window-probe的commit-burst模式，在实际Surface就绪后点击发送1200个合法frame-only提交，再用独立缓冲提交最后一帧及回调，总计1201次；native明确记录client_commit_throttled、action=coalesce_render，未发生该客户端协议错误或断连，1201个回调全部返回。2151×1210的实际PixelCopy画面从四象限变为完整青色，最终PNG SHA-256为184b2db1fcd13bfc40f519a402f84164e27c2402e3211691d313f058ef32c4a5；稍后再次点击收到recovered回调，探针正常关闭。运行前按既有smoke流程将APK内同摘要探针部署到已有rootfs，避免旧探针缺少新模式。
+- 通过正常launchTerminal入口启动foot，执行30秒合成持续输出，期间滚动，结束后Ctrl+C。六次进程采样均存活，2148×1200实际画面可见输出、终止标记及恢复的shell提示符，PNG SHA-256为1228c7bc0e38a5cae4b41fe8884eeb24669f67f0e620453d930207a2ef50c6e8；该窗口没有client_protocol_error，随后正常关闭。此场景未触发新限流诊断，超额分支由前一项独立证明；不把30秒合成输出等同于长时SSH或头显体验验收。
+
+共享GPU与窗口回归未通过。复用当前安装包，未重复安装；rootfs、单PRoot、Smithay socket及Mesa rev17资产检查通过，但新探针没有获得有效Surface，Vulkan、EGL、方向和全屏映射检查失败，233.8秒后中止，未到后续完整窗口和开闭循环验证。日志有container_opened及container_size_requested，缺少surface_attached/toplevel_mapped；旧入口的失败重试累计了未映射申请，随后出现window_cap_reached。期间没有对应client_commit_throttled或client_protocol_error，不能将前置失败写成GPU、像素或新限流分支通过，也尚未证明具体宿主原因。
+
+按本轮自有WindowId逐项停止9个探针，进程确认退出；恢复管理Activity前台后仅补一次方向探针准备检查，取得有效Surface，但该目标同时有window_cap_reached，随后准备关闭检查缺少正常收敛证据。补测立即停止，未再次执行整套矩阵；恢复前台不足以证明前次失败根因已解决。确认同UID只剩宿主、PRoot、guest-init和PulseAudio后，重启宿主清理本轮残留准入状态，保留持久数据。此问题保留在P6-011共享回归范围，不计为终端限流修复验收。
+
+修复状态与终端完整审核分开，P6.3-001保持开放，长时SSH输出及管理员当前版本体验待确认；本轮不安排Android Release，不扩大既有G0～G6通过范围。原始专项材料及报告保留在本地tmp/commit-throttle-fix/，不提交。
+
+## Tabby ARM64安装与SSH自检
+
+2026-10-22，PICO Swan / Android16/API36 / PICO OS6.2.0；Debug客户端1.0.46、targetSdk36、rootfs20260815、runtimeId为arch-arm-20260815-overlay-v1。官方Tabby1.0.238 ARM64重封装为tabby-terminal1.0.238-1，应用中心开发分类可见，validation保持unverified；来源、许可、启动参数和完整签名供给见[供给记录](../../AppCenterServer/docs/tabby-validation.md)。本轮不涉及Android Release，G0～G6状态不变。
+
+统一供给为tabby-20261022-r1，380包、20完整合集及22下载入口。服务器172项检查通过、7项环境跳过，客户端82项目录测试、102项app测试及模块边界通过；首次APK签名冲突被拒后，复用与设备匹配的既有Debug密钥重新签署，全部非签名业务成员摘要保持，最终覆盖安装成功，未卸载、清除数据或重装rootfs。
+
+通过实际应用中心安装请求完成HTTPS单合集下载及签名事务，最终Completed；目录来源、实际版本、512×512 APK图标和本地列表审计通过。设备主ELF SHA-256为1632f6728c74ab8cf81eadee8965e0c1fb806eda7d42ed10bbf1eec2adc08eef，与官方包一致。正常入口产生1000×750原生Wayland窗口，欢迎页、中文控件、四边及本地shell提示符实际可见；Command:TimedOut只表示命令持续运行，不替代画面证据。
+
+第一次正常启动核对界面，自检配置从未挂载目录移到实际独立home后，再进行一次定向正常入口启动；最多一个Tabby窗口，内部使用本地终端和SSH两个标签页。SSH主机指纹与受控服务公钥摘要一致，保留主机校验并用临时Ed25519密钥认证成功，终端输入由服务端返回预期标记。逐键慢速调试注入触发重复，改为同一ADB请求内快速按下/释放后收发通过，未修改产品输入。实际终端PixelCopy PNG为1000×750，SHA-256为9ad3d4cd505208ae005c0e106d5939b2dd1e73357afef6eef060c343d08cd426；此证据不证明头显最终合成或实体键鼠。
+
+ANGLE系统EGL显示初始化失败并退出GPU进程，frame_presented明确为L0；本轮没有添加软件渲染参数，不能通过GPU Gate。glasstron可选窗口特效初始化访问不存在的X11显示并报错，普通窗口与SSH仍通过；不扩展X11架构或伪造显示。SFTP、端口转发、密码/密钥环保存、实体输入、IME、性能长稳及管理员头显体验未验。
+
+临时转发在等待主机确认时因30秒空闲限制中断，修正测试前提后同窗重连通过；所有自检窗口、连接配置、主机信任、设备与开发机密钥、SSH服务及专用ADB reverse已清理，标准应用中心目录/HTTPS服务和USB转发保持。用户其它配置、rootfs和Linux home保持，应用审核仍需管理员确认当前版本。
+
+复查当前安装与正常入口：
+
+```bash
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.46.json --mode install --app tabby
+python3 scripts/appcenter_device_gate.py --selection AppCenterServer/apps/client-versions/1.0.46.json --mode open --app tabby
+```
+
+
+### Tabby顶部加号与隐藏暂停诊断
+
+2026-10-22，沿用Debug1.0.46与Tabby1.0.238-1，用户报告顶部“＋”卡顿；复用现有窗口，没有新开空间窗口、重装或清数据。初始界面为模板选择弹层，Escape可取消；设置页点加号创建本地shell。随后本地终端点加号、再点设置标签，截图持续相同，宿主已完整投递按下/释放，进程存活；不能由futex等待或静止画面认定线程死锁。
+
+同窗当时visibility=0，宿主为focused=false、onstage=true、sighted=false，公共合成器对隐藏窗口暂停帧回调并发送Suspended。通过既有Debug入口短暂固定Visible，未增加点击，先前新增标签和设置页一起可见；PNG SHA-256为ddd43da0c877bfc2d4f2af648b1d2c899ad38221c78210b8a63abaf14eb01af1。固定在finally中精确撤销，后续正常可见状态画面亦显示结果；两个自建本地测试标签随后正常关闭，恢复原有标签与设置页，用户连接和配置保留。本对照只能解释此次Debug静止画面，正常头显可见状态下的原操作仍需同步证据，用户报告保持待定位，未修改产品代码、应用包或GPU默认配置。
+
+本次访问[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及[容器生命周期和状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)，访问日期2026-10-22，索引声明PICO OS6.1语料，项目使用SDK BOM6.0.0与设备OS6.2.0。官方分别定义焦点、完整可见及部分可见；文档不能独自证明本固件瞬时状态及其与用户卡顿的因果关系。详细分层建议见[应用运行记录](../../AppCenterServer/docs/tabby-validation.md#顶部标签按钮卡顿)，G0～G6及应用审核未提升。
+
+## Blender参考模型素材部署
+
+2026-10-17，按用户要求下载Khronos官方样例库固定提交`edc7c9e67c639d230715049ee31f9a96a6babbbe`中的BoxVertexColors、Avocado和BarramundiFish，均为CC0-1.0，分别含12、682及3864个三角形。来源、作者、许可、原始大小及SHA-256见[素材说明](../../test-cases/models/blender-reference/README.md)和[锁定来源](../../test-cases/models/blender-reference/sources.json)。原始GLB全部自包含，Box小文件纳入Git，其余大文件登记.remote-files，完整数据仅留生成目录。
+
+使用已构建的Blender5.2.2 LTS在开发机QEMU后台导入，保留原始GLB，额外生成同名.blend；派生文件使用父对象居中缩放，添加相机和区域光并设置材质预览。3个工程保存重开成功，各1个网格；牛油果与鱼均检查3张贴图内嵌，方块使用顶点颜色。生成脚本拒绝覆盖已有工程，不执行下载模型中的脚本。
+
+按测试集指南运行`./scripts/push-test-case-linux.sh device diff`补充缺失路径，保留同名文件和目标独有内容，不重新初始化或整体替换测试集。真机的`/home/spatialdesktop/SpatialStudioTestCases/models/blender-reference/`共12个素材和说明文件、43,150,697字节，逐文件SHA-256与本地一致；设备副本位于现有Debug应用私有Linux home。QQ及其它用户窗口未关闭，没有重装APK。该结果只证明模型准备和复制，不代表真机Blender运行或GPU材质显示已通过。
+
+## Blender供给与客户端更新准备
+
+2026-10-17，PICO Swan、PICO OS6.2.0、Android16/API36。Blender5.2.2-1 ARM64签名包已发布至本地testing批次`blender-20261017-r1`，匹配Debug客户端清单1.0.44及冻结guest-base `9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db`。APK固定入口为`/usr/lib/blender/blender --gpu-backend opengl`，应用审核保持unverified；来源、构建和合集身份见[供给核验](../../AppCenterServer/docs/blender-validation.md)。
+
+用户授权更新后，通过既有重启确认流程安全结束原会话，正式观测确认窗口归零；同签名覆盖安装Debug并保留数据，刷新USB转发。准备APK的SHA-256为`fe11ec4a45436b520e348f6b7d75db800fc07c7cd282e1c971e136871e59c611`，102项app Debug单测与模块边界通过。随后并行更新的设备APK与项目内产物SHA-256均为`24ca0759b29ef57b59cdf951a347b0f0e455cfbeaa26a5db530b7bd96e8f85eb`；上述主机检查不能代替其他会话变更的回归。
+
+首次安装下载完整合集并进入Committing，期间被另一轮APK覆盖更新终止，Android记录为PACKAGE UPDATED。包服务日志只有入口包1.0.43-1升级至1.0.44-1，没有事务完成记录；随后安装计划返回7002，不能按成功处理或原样反复重试。现场残留空db.lck；确认原宿主进程已退出，唯一PRoot和包服务均晚于锁创建，且无其他包管理写进程后，按[Arch官方说明](https://wiki.archlinux.org/title/Pacman#%22Failed_to_init_transaction_(unable_to_lock_database)%22_error)核对文件身份并改名隔离，不删除活动事务锁，不结束后来打开的QQ。
+
+隔离旧锁后，完整性检查返回7007：本地blender-5.2.2-1目录缺少desc及files。已保存本地元数据备份，在开发机只读副本上复用产品完整性检查及真实libalpm，确认其余543个包有效，且没有其他包拥有候选的5个专属路径。恢复时持有独占的临时维护锁，将未完成条目及本次已解包文件精确移到隔离目录；随后释放自身维护锁，通过正常PackageService完整签名事务重装成功。没有重建伪造元数据、覆盖文件冲突、关闭检查或修改用户home。安装确认后删除本轮隔离的旧文件及陈旧锁，元数据备份仅留项目忽略目录。
+
+实际应用中心返回Completed、reindexFailed=false、appInstalled=true，版本5.2.2-1、软件版本5.2.2，全部及图像分类均显示打开，未归其他应用；使用说明为空，不提供未经核实的数据清除功能。宿主后续重启后仍识别已安装，原7002与中断残留问题已解决。
+
+经正常应用中心入口启动一次，命令等待返回TimedOut，但真实窗口继续运行并显示Blender5.2.2 LTS界面，Surface为2151×1210；没有因等待超时重启或重开应用。现有窗口随后读入测试集Avocado.blend，PixelCopy可见牛油果选中轮廓及Compiling EEVEE engine shaders，部分界面文字和侧栏缺绘，不能据此认定最终材质画面正确。未注入编辑、另开测试窗口或覆盖当前工程。下一次采样时宿主已退出并重启，Android记录EXIT_SELF、状态0，当前无有效Surface；退出链已由后续系统GPU超时记录补足，见下节；具体缺绘及卡住的GPU命令仍待定位，不原样重跑。
+
+后续真机查询已确认实际OpenGL/Zink/Turnip硬件后端，见下节；完整材质显示、建模、保存重开及渲染仍未通过，主机生成工程的成功不能替代这些结果。构建范围为原生Wayland/OpenGL与CPU Cycles，未提供CUDA、OptiX、HIP、oneAPI、OSL或OIDN。管理员审核和头显体验开放，G0～G6保持既有状态；Android Release不在本轮范围。
+
+## Blender牛油果点击退出与GPU路径诊断
+
+2026-10-18，PICO Swan、Android16/API36、PICO OS6.2.0，Spatial SDK BOM6.0.0，沿用Debug客户端清单1.0.44、APK SHA-256 `24ca0759b29ef57b59cdf951a347b0f0e455cfbeaa26a5db530b7bd96e8f85eb`及Blender5.2.2-1。牛油果工程SHA-256仍为`2c7bccf65a1980a2d93027789d7694717c0ac57d60ce0bd4a8c281802dba8f91`，与上传时一致，包含1个网格、682个三角形和3张内嵌贴图。本轮没有重新构建APK、改应用配方或更换GPU制品。
+
+用户补充的触发条件为静置加载不退出，鼠标点击窗口后多个应用进程一起被结束。前一轮静置诊断未再次触发，系统历史证据已独立确认两批GPU超时和多进程退出；后续经用户授权完成一次同步采集，结果见本节末。之前只查看SpatialStudio的EXIT_SELF记录不能解释完整原因，不能再把它单独理解为用户正常关闭或Blender仅自身退出。
+
+系统DropBox的GPU_NO_RETIRE记录归属于KGSL，以下均明确记录kill_attempted=1、kill_success=1及exit_confirmed=1。表中时间是设备本地UTC+8的归档时间，可能晚于退出通知，不用归档先后推导精确GPU命令顺序。
+
+|时间（2026-10-17）|进程|记录|
+|---|---|---|
+|16:48:34|Blender，PID28301，与首轮窗口peer一致|GPU_NO_RETIRE|
+|16:48:47|PICO Spatial Runtime|GPU_NO_RETIRE|
+|16:49:00|PICO OpenXR Runtime|GPU_NO_RETIRE|
+|16:53:09|Blender，PID31858，与第二轮窗口peer一致|GPU_NO_RETIRE|
+|16:53:21|PICO OpenXR Runtime|GPU_NO_RETIRE|
+|16:53:34|PICO Spatial Runtime|GPU_NO_RETIRE|
+
+Android退出记录还显示空间环境、桌面及其它系统服务在同一时段退出，包含系统请求结束与信号9；与用户所述多应用退出相符。直接故障类别已定位为GPU命令未完成及系统恢复波及其它GPU客户端，不是仅凭窗口消失推断应用崩溃。具体哪条命令、着色器或同步导致卡住仍未确定，不能仅从NO_RETIRE归因于Blender、Zink、Turnip或固件中的某一方，也不能据此宣称宿主没有硬件能力。
+
+在无现存Linux窗口时，经正常应用中心入口创建一次自有Blender窗口。启动前先等客户端安装索引就绪；首次索引未就绪的请求未创建窗口，不计为图形重跑。通过同窗Python控制台的独立诊断脚本读取GPU信息，再以load_ui=True、use_scripts=False加载固定牛油果工程，不修改工程或用户首选项。实际查询结果如下，映射中同时存在libgallium-26.2.2及libvulkan_freedreno；不是llvmpipe或softpipe。
+
+|项目|真机结果|
+|---|---|
+|Blender|5.2.2 LTS|
+|GPU backend|OPENGL|
+|Renderer|zink Vulkan 1.4(Adreno (TM) 840 (MESA_TURNIP))|
+|OpenGL version|4.6 (Core Profile) Mesa 26.2.2|
+|Vendor|Mesa|
+|当前场景引擎|BLENDER_EEVEE|
+|工程读取|约0.036秒返回，后续GPU工作异步进行|
+
+静置诊断的18个应用内采样覆盖加载后5～175秒，报告始终为同一硬件后端，宿主和Blender存活；外部48个采样覆盖启动及加载约289秒。Blender常驻内存峰值约618MiB，系统可用内存最低约1413MiB，没有本轮低内存退出记录；内核压力接口和dmesg被权限拒绝，未取得GPU专用内存或历史故障瞬时压力。该数据不支持本轮单纯CPU/RAM过载，但不能替代历史点击瞬间的负载证据，也不能排除某GPU任务过长。
+
+实际2151×1210 Surface可见牛油果选中轮廓和Compiling EEVEE engine shaders；后续静置截图逐字节相同，最终材质画面未取得。定时采样仍响应，不能把这段静置状态写为进程崩溃；编译提示本身也不证明CPU持续繁忙。对应窗口记录448个L1呈现及1个初始L0事件，桥接中包含cpu_mmap；L1含CPU同步与上传开销，不是零拷贝，也不能把该桥接CPU工作等同为Guest软件光栅化。短fence轮询有ready及timeout，timeout本身不足以作为GPU挂起根因。
+
+代码与一手资料区分：当前[Blender固定源码的EEVEE入口](https://github.com/blender/blender/blob/v5.2.2/source/blender/draw/engines/eevee/eevee_instance.cc)在必要着色器未就绪时显示编译提示；[着色器实现](https://github.com/blender/blender/blob/v5.2.2/source/blender/gpu/intern/gpu_shader.cc)有异步编译与完成同步。[Mesa Zink说明](https://docs.mesa3d.org/drivers/zink.html)证明其以Vulkan实现OpenGL，不证明某条工作负载在当前A840上正确。CPU Cycles与EEVEE、视口是不同路径，本工程使用EEVEE，不能以未构建CUDA等Cycles后端判断整个程序在软件渲染；切换原生Vulkan或增加Cycles后端都尚无修复依据。
+
+PICO官方资料访问日期2026-10-18，[中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)声明覆盖PICO OS6.1；[容器生命周期与状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_管理-windowcontainer-的生命周期和状态.md)及[性能与调试总览](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_性能与调试_总览.md)不提供当前6.2固件GPU恢复策略的保证。多应用退出的依据来自上述本机系统记录，不从普通焦点回调文档推导。
+
+|层级|建议|依据|
+|---|---|---|
+|宿主限制|待查：有权限的设备维护方导出GPU快照|两轮均生成快照，普通ADB读取被权限拒绝|
+|PRoot|不改：不伪造调用或信号结果|当前没有PRoot调用错误与GPU卡住的因果证据|
+|Linux公共环境|不改：保留现有硬件驱动及包完整性保护|实际renderer为Adreno840，工程读取成功|
+|共享平台|待查：定位未完成批次内部指令及同步|实时记录无外部等待，GPU完成序号停在上一批|
+|应用自身|待查：关联视口选择阶段与批次内操作|点击后批次含绘制与计算，尚不能指定故障指令|
+
+前一轮历史取证达到故障类别的证据阈值后撤销了危险单击计划，通过精确windowId停止唯一自有诊断进程，确认窗口数归零、宿主PID未变；该轮前后DropBox均为9条GPU_NO_RETIRE，没有静置诊断PID。设备临时脚本、定时采样输出及本地临时探针源码已清理，忽略目录保留日志和Surface证据，原工程及用户配置未改。Blender问题保持未解决，管理员审核、完整GPU Gate和Android Release均未授予通过。
+
+随后用户明确授权一次新的同步诊断，并约定由用户操作触发。沿用上述Debug和Guest版本，经正常应用中心入口只创建一个Blender进程；空间端初始未产生Surface，通过同一窗口的显示操作恢复，确认windowId、generation、peer与tag均未变化，没有再次启动Guest。实际2151×1210 Surface显示默认场景和启动页，原有Avocado.blend在最近文件中。本轮不注入点击或按键，不改工程、首选项、GPU保护及产品配置。
+
+持续采集在通知用户操作前就绪：外部ADB流记录系统图形与输入分发状态、进程退出事件，轮询应用Kotlin/native JSONL、相关session输出、Blender进程状态与系统可用内存，保留GPU_NO_RETIRE与宿主退出历史基线。用户随后确认已触发，并补充最后点击在三维视图的模型或空白处；本轮仅发生一次系统故障，没有Agent注入输入、重新启动Guest或修改图形配置。原始证据与SHA-256清单仅在忽略目录`tmp/spatial-device-debug/blender-click-20261018/`。
+
+下表统一使用设备logcat的UTC时间（2026-10-17；设备本地时间加8小时），不混用开发机采样时钟或DropBox归档时间。事后校时显示设备比开发机快约9.8秒，无法把开发机采样时间直接当作同一秒的设备事件。
+
+|设备UTC时间|直接证据|
+|---|---|
+|15:50:58.525～58.622|最后一次左键按下、松开，Host去重后Guest各收到一次|
+|15:50:58.573|采集到的最后一次L1呈现；不代表新GPU工作已经完成|
+|15:51:07.232|Spatial报告渲染冻结，最后渲染时间不再前进|
+|15:51:08.648～08.652|stabd因GPU_NO_RETIRE向Blender、OpenXR和Spatial发送SIGKILL|
+|15:51:08.650|KGSL记录Blender上下文连续10000ms无进展，同时GMU报告Preemption Fault|
+|15:51:08.914～09.431|SpatialStudio先记录IPC断开，随后宿主进程退出|
+
+内核记录明确指向Blender上下文：提交timestamp=2235、sop=2235、eop=2234，说明该提交已经开始而未记录完成；同时GPU busy=99%、频率902MHz、inflight=29。紧邻日志为Adreno gen8 GMU的抢占故障，随后其它空间GPU上下文也无进展；两者是同一故障窗口的事实，尚不能确定哪个先造成另一个，也不能把busy=99%单独解释为正常高负载。系统恢复服务明确发出信号9，解释了多个应用同时退出；不是依据单个EXIT_SELF记录作判断。
+
+故障前91个宿主/Blender同存活采样中，系统可用内存最低约1.11GiB；末6个采样仍约2.84～2.91GiB，Blender常驻内存峰值约658MiB，后段有约256MiB换出。没有把缓存或VmSize当作实际常驻内存；这些数据不支持本次因内存耗尽而批量退出，明确退出原因来自GPU恢复信号，仍不能排除过长或错误的GPU任务。最后一次点击按下和松开均只向Guest投递一次，不支持该次被重复投递，但不据此授予完整输入矩阵通过。
+
+DropBox从9条增至13条，新增Blender及相关系统GPU进程记录；进程事件独立确认同秒多进程退出。系统持久化了约7MB的KGSL快照，普通ADB读取持久文件及sysfs快照均被权限拒绝，devcoredump临时data已不存在；未取得快照内容或具体着色器、GPU指令，不能宣称指令级根因已定位。Android自动恢复宿主Activity的进程重建来自系统日志，Agent没有重开Blender。外部采集在旧宿主退出后继续约75秒，结束后确认Blender进程已不存在。
+
+静态核对固定Mesa26.2.2官方源码与[Turnip调试说明](https://docs.mesa3d.org/drivers/freedreno.html#gpu-hang-debugging)：KGSL队列创建使用默认上下文类别及抢占样式，故日志ctx_type=unknown不表示软件渲染；是否需要不同提交或抢占契约仍待验证。官方文档列出preempt_optimize，但该版本的tu_autotune仅在可直接选择性能计数器时支持此项，KGSL设置is_perf_cntr_selectable=false，因此不能把该环境变量当作当前可用修复。官方RD采集入口也不能直接套用DRM/MSM前提；KGSL路径的具体捕获能力须单独核实。优先方向是视口选择/重绘提交、Zink/Turnip同步及KGSL抢占兼容，尚无依据修改Blender为“开启硬件渲染”、关闭系统恢复或加入软件回退；产品补丁及原故障复验均未完成。
+
+### 独立实时采集链准备
+
+2026-10-18，继续实施GPU故障定位，沿用Debug1.0.44、Blender5.2.2-1及Mesa26.2.2/gpu-rev-17。新增[scripts/gpu-trace](../../scripts/gpu-trace/README.md)作为独立诊断工具，使用固定Mesa归档头文件、项目ARM sysroot及glibc工具链构建，不修改Blender二进制、Mesa源码或制品、APK、应用中心清单和正常启动配置；依赖的[Khronos Loader接口](https://github.com/KhronosGroup/Vulkan-Loader/blob/main/docs/LoaderLayerInterface.md)已核对，实际采用接口版本2。没有安装隐式层，诊断环境只随本次Guest进程生效。
+
+采集库串联Vulkan命令缓冲区编号、部分绘制/查询/屏障计数、提交与等待开始/结束，以及KGSL上下文、提交timestamp、同步依赖和现有查询的完成进度；同线程嵌套编号把Vulkan提交关联到KGSL。Blender脚本仅添加视口CPU阶段与硬件后端心跳，不执行操作器、注入输入、改首选项或读取工程正文。每类JSONL最多3个约4MiB轮转文件；同步写入及CPU回调会扰动时序，未覆盖的API不能当作零工作量，没有命令、着色器或纹理正文，仍不能仅凭这些元数据确定具体GPU指令。
+
+主机检查通过参数及返回值透传、错误码保持、不可读ioctl参数、未支持入口返回NULL、命令关联、私有输出拒绝和三文件轮转；ARM Guest无GPU自检确认PRoot中可读取同进程参数。首次正常启动因诊断层接口协商错误而只取得KGSL数据，已修正接口版本与全局函数查询，先用无GPU命令的实例/枚举探针核实实际加载，再精确停止唯一自建默认场景窗口并启动最终采集版本。该次补验针对诊断工具自身，不是再次复现牛油果；原始快照及系统GPU保护保持。
+
+最终真机Blender进程同时记录vulkan_instance及vulkan_device；正常启动的32次Vulkan提交全部关联到KGSL，全部argReadable=1且提交返回成功，原有进度查询与等待可见。定时心跳持续报告OPENGL、Zink/Turnip/Adreno840及BLENDER_EEVEE，实际1920×1080 Surface显示默认立方体、相机与灯，非黑帧；只验证Android Surface像素，不代替头显最终合成。诊断入口沿用单PRoot、单Smithay与用户身份，但绕过普通应用音频启动约束；原故障Surface为2151×1210，不能以当前默认场景和几何下未失败推定问题已修复。
+
+用户明确授权新增一次手动触发后，重新确认相同Blender进程、有效Surface及外部采集在线；该次触发及后续取证现已完成，结果见下节。原始证据仅在忽略目录`tmp/spatial-device-debug/gpu-trace-20261017163952/`，诊断库不进入应用供给。
+
+### 实时采集定位到未完成提交
+
+2026-10-18本地时间，沿用上述Debug、Blender及GPU版本；用户在原窗口加载牛油果并手动触发，Agent未注入点击或按键。下表统一使用设备UTC日期2026-10-17，不与开发机接收时间混排；开发机时钟约慢9.8秒，资源记录同时保留设备时间。诊断窗口初始Surface为1920×1080，原先无进程内采集的故障为2151×1210；本轮复现说明故障也能在当前诊断配置出现，不代表所有尺寸或正常商店入口已验证。
+
+|设备UTC|证据|
+|---|---|
+|17:01:27.046|Blender加载完成标记，场景为BLENDER_EEVEE|
+|17:02:50.645|KGSL序号1961提交；之后的完成查询证明该批已完成|
+|17:02:52.857／52.954|故障前最后一次左键按下／松开，Guest各接收一次|
+|17:02:52.962|Vulkan提交29370与KGSL上下文72、序号1962关联，两个接口均返回成功|
+|17:02:52.963～17:03:02.968|已有完成查询持续返回1961，未到1962|
+|17:03:02.968|内核报告该上下文10000ms无进展，同时GMU抢占故障；系统恢复结束Blender及空间运行时|
+
+外部采集完整保留1962组Vulkan和KGSL提交开始／结束，全部成功、全部可读参数且逐组关联，无无效JSON行。最后提交的Vulkan调用耗时约0.211ms；这只证明提交接口返回，不证明GPU完成。其后上下文72的98,667次已有完成查询均成功返回retired=1961，覆盖约10秒；内核同时给出submitted=1962、sop=1962、eop=1961，支持新批次已经开始而没有完成。GPU busy=99%、频率902MHz、inflight=27，仍不能单靠忙碌率区分过长任务与死锁。上一批完成排除了“所有提交都未执行”的解释。
+
+最后提交的元数据如下；命令缓冲区编号由诊断层生成，计数只覆盖已拦截入口，不代表完整GPU工作量。
+
+|批次内对象|绘制|计算分派|屏障|图像读回／查询|
+|---|---|---|---|---|
+|命令缓冲区29295，先提交|0|0|6|0／0|
+|命令缓冲区29294，后提交|1|3|41|0／0|
+
+提交的两个Vulkan批次等待信号量均为0，第二批只发出1个信号；KGSL同步依赖数也为0，因此降低了本次提交等待外部信号未到的可能性。内部屏障、命令处理器等待、着色器行为、资源依赖及抢占问题仍未排除。上一条已完成的1961也记录1次绘制和3次计算，不能凭相同数量指定哪个调用有错，或宣称任务负载很轻；当前没有每条命令的顺序、分派规模、管线编号或GPU执行位置。
+
+固定Blender源码的[选择结果读取](https://github.com/blender/blender/blob/v5.2.2/source/blender/draw/engines/select/select_instance.hh)包含存储屏障、异步读回与读取；选择片元通过32位原子操作写选择结果。结合三维视图点击，选择路径是后续关联重点，但现有元数据尚未直接映射到该函数或某个着色器。下一步诊断目标是为最后批次补充有序API元数据和受限的静态阶段标记，区分绘制、3次计算及屏障，再按实际责任修复Blender或Zink/Turnip；在取得该证据前不增加全局flush、修改抢占策略或关闭保护。若需要GPU指令级快照，应由具备权限的设备维护方导出，本轮普通ADB读取约7MB的新快照仍被拒绝，不继续重复尝试同一权限边界。
+
+故障前最后资源采样为17:02:59.337，宿主和Blender均在，系统MemAvailable为2,818,064KiB，约2.69GiB。该轮没有独立采集Blender常驻内存峰值，不能套用前轮658MiB；明确退出链仍为GPU恢复而非内存耗尽。DropBox从13条增至17条GPU_NO_RETIRE；宿主进程由Android自动重建，Agent未重开Blender。外部采集在旧宿主退出后继续约75秒完成，之后确认无Blender进程，逐字节核对设备残留GPU及视口日志与开发机副本一致，再精确删除两次自建诊断缓存目录；原工程、用户配置和共享环境保留。
+
+忽略目录内保留`capture-verification.json`、`key-gpu-evidence.jsonl`、`last-submit.json`、`cleanup-verification.json`及原始系统／进程／资源／轮转日志，SHA-256清单用于后续复核。新增的一次故障授权已使用，不自动扩展触发次数。当前定位到未完成提交及其命令缓冲区，尚未定位具体指令或确认责任层；产品修复、原故障修复复验、完整GPU Gate及Android Release均未完成，应用保持unverified。
+
+### 自动捕获与无窗口重放
+
+2026-10-18，用户要求先处理GPU提交超时，并获取可脱离Blender重放的工作负载，避免每次人工打开工程与点击。新增[scripts/gpu-replay](../../scripts/gpu-replay/README.md)，使用固定GFXReconstruct SDK1.4.363.0、commit `4401228c791b11fb7ea15b93795cbd1e938307c0`，依赖commit、工具来源和许可见`inputs.json`；项目glibc ARM64工具链已完成捕获层、重放、结构检查和转换工具构建。没有更新APK、Blender、Mesa制品或默认启动配置，仍为Debug1.0.44及原硬件路径。
+
+该诊断与仅记录元数据的gpu-trace分开：按用户获取重放样本的明确要求，GFXReconstruct保存固定CC0牛油果工程所需的Vulkan调用、着色器和资源状态；只对自建Blender进程启用，不记录其它应用或用户作品。样本保存在权限受限且被Git忽略的目录，不上传。采用page_guard跟踪CPU映射更新，会改变内存映射及执行时序；捕获结果必须实际验证，不能推定与未插桩现场完全等价。默认逐包flush降低故障时丢失尾部的风险，不延长GPU超时或关闭系统恢复。
+
+首轮自动流程启动时直接打开固定工程，确认1920×1080真实Surface后，以一次性控制文件调用三维视图选择操作器，不经过Host输入、不保存原工程。选择完成约48ms并正常退出；实际Surface可见牛油果及明显材质噪点，不能授予材质正确或应用审核通过。捕获为42,260,595字节、65帧，SHA-256 `1e7b53f8f44adc8234badff6b91aca1f765c47281f064d7039c8bda72d43b4ce`；结构检查返回0，包含119个图形管线、43个计算管线及88次设备内存分配。原始证据在忽略目录`tmp/spatial-device-debug/gpu-replay-20261017174343/`。
+
+同设备独立gfxrecon-replay进程以offscreen交换链重放65帧，约3.06秒完成，不启动Blender或创建Linux窗口，宿主未退出；捕获及重放各记录247次KGSL实际提交。重放保留真实fence查询，不跳过失败调用或移除不支持特性；offscreen适配和pipeline cache数据计数调整仍须在判断等价性时考虑，末尾记录1个管线对象未销毁警告。该结果证明可重放链路，不是原超时已修复或故障样本已取得。
+
+原故障是在已打开默认场景的进程中再加载工程，且末两次点击相隔约2.3秒；首轮启动即加载工程的自动样本不完全覆盖该顺序。当前准备reload场景，在同一窗口先加载工程，再按现场间隔自动执行两次选择，单轮上限180秒、每文件3GiB，失败不自动重试。首轮正常退出按Blender默认行为写了Guest临时恢复文件，原工程及首选项未保存；后续诊断将TMPDIR隔离到本轮私有缓存。具体超时指令和产品修复仍待证据，不以正常样本替代故障复现。
+
+### 无窗口重放定位到同一GPU抢占故障
+
+2026-10-18，沿用Debug1.0.44、Blender5.2.2-1及Mesa26.2.2/gpu-rev-17，在`reload`场景完成第二次自动捕获和同设备独立重放；原始证据仅在忽略目录`tmp/spatial-device-debug/gpu-replay-20261017174804/`。捕获为54帧、50,129,090字节，SHA-256 `9b87482c99a82aba9ec21cafad52a0ecfe61a44fcd9af5a0c61478813af0cce8`；GFXReconstruct 1.0.5-unknown(4401228)，Vulkan1.4.363。Blender实际渲染器为Zink Vulkan1.4 Adreno840 MESA_TURNIP，场景为BLENDER_EEVEE牛油果，1920×1080。
+
+|设备UTC|证据|
+|---|---|
+|17:49:27|捕获开始；17:51:27.477 Spatial报告渲染冻结|
+|17:51:28.369|GMU记录`Preemption Fault`，KGSL记录Blender ctx75 ts197、`Fault id:2`，status `00FE5707/00FC1306/00FC1346/00880004`；持久化约7MB快照|
+|17:51:28|捕获中最后一条`vkQueueSubmit`（capture index 191391，命令缓冲区454/453）返回`VK_ERROR_DEVICE_LOST`；其后3次present均返回同一错误|
+|17:53:25.398|独立`gfxrecon-replay --swapchain offscreen`重放最后一条KGSL提交ts197进入队列|
+|17:53:35.416|内核`hwsched stuck watchdog`记录ctx75 ts197、`no_progress=10008ms`、`sop=197/eop=196`、`count=1`、`busy=99%`、`gpu_fault=0x0`；同时GMU抢占故障，status与捕获完全相同|
+|17:53:35.415～36.575|stabd按`GPU_NO_RETIRE`结束gfxrecon、OpenXR、Spatial运行时和透视服务；SpatialStudio宿主pid789退出并由Android重建为pid16236|
+
+捕获与重放使用不同进程、不同交换链和826/902MHz两档频率，仍在同一提交序号和同一组GPU状态寄存器上失败；这排除了宿主窗口、Surface、Blender界面路径及随机/热因素。重放日志进一步显示只有Turnip上下文为`sop=197/eop=196`且`gpu_fault=0x0`，OpenXR、Spatial运行时和透视服务均为`sop=eop`、`gpu_fault=0x2`，属于同一GPU被占用后的连带无进展；多进程退出来自PICO的GPU恢复策略，不是内核panic或设备重启，日志中的up时间与boot目录均未重置。
+
+最后一条提交等待信号量为0，不含外部时间线等待；其两个命令缓冲区包含3次1×1×1计算分派和19次小规模绘制（顶点数16/3/6/20/24/26/10/1812等），没有超大draw。捕获时该提交本身返回`VK_ERROR_DEVICE_LOST`，重放时同一ts197进入队列后永不退休，因此触发点在GPU执行或抢占路径，而不在Host侧。3次计算分派与此前点击现场的提交特征一致，选择/读回路径仍需作为重点关联；具体是Turnip命令流的抢占安全点、Zink/Turnip同步，还是A840固件抢占实现，现有证据仍不能唯一确定，逐指令/着色器结论需要GPU快照或驱动侧分析。
+
+设备内核为5.10.162-00573-g41a79e63154（2026-09-29构建），使用厂商KGSL；普通ADB读取`/data/vendor/gpu_snapshot`和sysfs快照均被拒绝，devcoredump临时数据已不存在，因此未取得IB/寄存器内容。公开的A8xx/A840 drm/msm抢占支持在2026年才提交并同样设置10秒抢占watchdog，但本设备为厂商KGSL，不能直接套用该实现；Turnip的KGSL后端仍以默认上下文类别提交，是否需要显式抢占契约尚未证明。下一步是把`commands.gfxr`及本页时间线交给Mesa/Turnip或设备维护方，并可用`TU_DEBUG=sysmem`做一次GMEM/系统内存对照；该对照会再次触发GPU恢复，须用户另行授权。产品、APK、Mesa制品和系统恢复配置均未修改，原故障未修复，Blender审核保持unverified。
+
+### 真机与x86_64模拟器重放对照
+
+2026-10-18，用户要求在同一捕获上分别对真机和Windows启动的PICO模拟器重放。真机沿用`gpu-replay-20261017174804`的捕获与工具，经Debug `RuntimeProbeService`的`LAUNCH_ARGV`诊断路径启动；证据在忽略目录`tmp/spatial-device-debug/replay-confirm-20261018051518/`。远端`emulator-5554`为`swan_x86_64`/`pico_spaceos_emulator_x86_64`，Android16/API36，`ro.hardware.egl=emulation`、`ro.hardware.vulkan=ranchu`，无`/dev/kgsl-3d0`与`/dev/dri`；其`20260815` Guest rootfs无`/opt/spatial-gpu`和GPU供给标记，`/usr/lib`也没有Vulkan loader/ICD。
+
+|目标|结果|
+|---|---|
+|真机PB3310PGL7140011B|重放进程`gfxrecon-replay`运行约10秒；内核`hwsched stuck watchdog ctx=71 ts=197 no_progress=10004ms busy=99% gpu_fault=0x0 sop=197/eop=196`，GMU `Preemption Fault`，status仍为`00FE5707/00FC1306/00FC1346/00880004`，`Fault id:2`；stabd按`GPU_NO_RETIRE`结束gfxrecon、Spatial运行时、透视服务、QQ与OpenXR，宿主pid10371退出并由Android重建为pid1095。|
+|模拟器emulator-5554|同一`commands.gfxr`（SHA-256一致）和`gfxrecon-replay`已暂存并由同一`LAUNCH_ARGV`诊断入口请求；Guest会话在Houdini下启动失败`code=4006 hello timeout after 5000ms`，随后`guest_cmd_launch code=4008 outcome=NotRunning`，未生成`replay.stdout`，没有任何GPU提交。|
+
+真机第二次重放把上下文号从75变为71，但提交timestamp、`sop/eop`、10秒阈值、GMU抢占故障和四个status寄存器与首次完全一致，说明故障指纹与上下文编号无关。模拟器宿主侧的合成器实际渲染器为`Android Emulator OpenGL ES Translator Adreno (TM) 740 (ANGLE (NVIDIA GeForce RTX 5090 D v2)))`，`wayland_core::run`明确报告`kgsl_opened=false kgsl_chip_id=0`；因此模拟器既没有真实Adreno 840，也没有厂商KGSL，且ARM64 Guest在x86_64 Houdini下连会话握手都未完成。该结果只能证明模拟器不能执行同一Turnip/KGSL路径，不能反证捕获命令流安全或故障与GPU无关。模拟器暂存缓存已按精确路径删除；产品、APK、Mesa制品和系统恢复配置未改，原故障未修复，Blender审核仍为unverified。后续同类GPU故障测试只安排真机重放，模拟器不作为验证目标，除非明确只需要宿主UI检查。另：2026-10-18用一个不依赖SpatialStudio/Blender/Turnip的最小Android APK（仅GLES 3.2长计算着色器）在真机复现了同一类`GPU_NO_RETIRE`：约10秒后stabd杀死PoC及OpenXR、Spatial运行时、systemui、QQ等，空间栈重启；该Activity被系统作为top-activity重建后可再次触发，force-stop/卸载后停止。最小制品与源码仅在忽略目录`tmp/gpu-dos-poc/`，不提交、不分发；这证明该DoS类别不限于Turnip路径，安全影响与修复需按平台级本地DoS另行评估。
+
+## Guest KGSL应用级早停实验失败
+
+2026-10-18，曾针对确定性未退休提交实现通用实验候选，不按Blender名称、窗口、画面变化或工作量特征判断。实验Mesa补丁仅在显式设置`TU_KGSL_HANGCHECK_MS`时启用；每个Turnip KGSL队列在成功提交后由CPU线程读取该上下文真实`KGSL_TIMESTAMP_RETIRED`，连续无进展到阈值后记录context、submitted、retired并向当前launch独立进程组发送`SIGKILL`。该机制能观察退休进度和结束进程，但不能撤回已经提交的命令，也没有KGSL按上下文复位能力。
+
+锁定Mesa26.2.2从干净归档应用0001～0009补丁并完成1317个目标的ARM64交叉编译；GPU制品SHA-256为`6b11189241dec876fdcaa8f6ca125e6e7fb00e73e04b45141d344378dbf6c0dc`，补丁SHA-256为`81d9074ef24264188c431e6d69d3c69e244fafe901a2616b78065db7fcd975fd`，GPU修订为`gpu-rev-18-mesa-26.2.2-kgsl-hangcheck`。19项源码等待边界、3项Mesa升级一致性、runtime-supervisor 86项及app 102项Debug JVM测试、模块边界和完整Debug构建当时通过；这些只证明实现和普通窗口没有立即失败，不证明GPU故障已被隔离。
+
+第一次危险复验使用固定reload capture，ctx78的ts197停在retired196后约4.10秒记录`submitted=197 retired=196 no_progress_ms=4000 action=kill_launch`，重放进程退出且短观察窗内宿主进程与DropBox计数未变。当时据此写出的“没有新的GMU抢占故障、该路径已受控”结论是错误的：后续检查持久化内核日志发现UTC07:41:20仍出现GMU `Preemption Fault`并归因到同一gfxrecon ctx78 ts197。进程退出、15秒内DropBox未增加和宿主PID暂时不变不足以证明GPU恢复路径没有启动；offscreen重放也不能替代实际Blender交互入口。原始证据保存在忽略目录`tmp/spatial-device-debug/gpu-replay-20261018074026/`，不提交或上传。
+
+用户随后通过正常应用入口手动打开牛油果工程，给出了决定性反证。UTC07:48:49启动的`launch-cf9fa8f9-b887-45c2-9818-938490d0023f`运行`/usr/lib/blender/blender --gpu-backend opengl`，Blender pid11533加载工程后，保护在ctx78上记录`submitted=58 retired=57 no_progress_ms=4000 action=kill_launch`，证明环境变量确实到达实际Blender且进程组结束逻辑被执行；约到UTC07:49:11，内核仍记录10秒无进展、GMU `Preemption Fault`和`Ack aborted for context unregister seq: 1598 ctx:78 ts:58 fault:0x2`，责任仍归因`blender[11533]`。随后SpatialStudio pid27916退出并由pid27918重建，DropBox新增OpenXR、Spatial Runtime、透视服务和QQ的GPU_NO_RETIRE处置记录；系统没有内核重启，但PICO空间栈和共享GPU上下文被平台恢复波及。只读取证保存在忽略目录`tmp/spatial-device-debug/20261018-165013-505072-collect/`。
+
+该结果证明4秒用户态早停不能把此故障限制在单个应用：命令在早停前已经使GPU/固件进入无法由进程退出恢复的状态，连context unregister确认都失败。PRoot的独立进程组和`SIGKILL`按预期工作，因此这不是“PRoot没杀掉应用”；普通应用UID也没有公开的按上下文GPU复位接口。失败的rev18 Mesa补丁、制品清单、产品配置、运行器环境过滤和后续看门狗设计均已撤销，GPU供给恢复普通rev17路径；SpatialStudio不再观察GPU退休进度、判断应用卡死或据此关闭Guest应用。
+
+撤销后的Debug APK曾使用客户端清单1.0.44与冻结guest-base `9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db`完成构建，APK SHA-256为`3f4dfd68666f809d5d77d0ca7f46d2cbd057d8ab49efa16fce9fc6b415330503`；工程资产和APK内嵌Mesa均为rev17锁定SHA-256 `ec20e954b95daa8b6011ec268e290216916f8abb589e92755accf7829aa7c80d`。设备原安装与该Debug签名不一致，按授权卸载重装，SpatialStudio应用数据、rootfs、Linux home、已装Linux应用与设置因此被清除；从设备回读的base.apk与本地APK SHA-256一致，随后默认smoke `20261018-172126`在不创建Linux/GPU测试窗口的范围内验证targetSdk36、arm64-only、rootfs READY和guest-base AppStream overlay，报告位于忽略目录`tmp/smoke-device-20261018-172126/report.md`。该smoke只证明当时恢复了rev17基础环境，不证明Blender安全，也没有重新执行已用完预算的危险故障操作。
+
+PICO官方中文资料访问于2026-10-18，[索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)声明PICO OS6.1语料；[性能与调试总览](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_性能与调试_总览.md)、[常见性能瓶颈](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_性能与调试_排查常见性能瓶颈与问题.md)和[空间容器与空间状态](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_了解空间容器-&-空间状态.md)描述多任务资源调度、帧率/负载排查及容器模型，但没有公开普通应用可调用的单GPU上下文复位或隔离接口。目标设备为OS6.2.0，不能用6.1公开语料证明6.2内部没有未公开能力；当前可实现边界仍以普通UID权限和真机系统记录为准。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不实现用户态GPU看门狗或按判断关闭应用 | 普通UID无按上下文复位接口，Host退出不能保证KGSL context注销 |
+| PRoot | 独立进程组继续用于生命周期，不承担GPU恢复 | `setpgid`与`SIGKILL`已生效，但context unregister仍失败 |
+| Linux公共环境 | 完全撤销修订18及运行器过滤，恢复普通rev17 | 退休监控不能阻止已提交命令卡死GPU |
+| 共享平台 | 请求驱动/固件提供可抢占边界、按上下文恢复或故障隔离 | 实际Blender与原生Android PoC都能触发全局恢复 |
+| 应用自身 | Blender从应用中心及本地应用列表下架，仅保留命令行操作 | 当前产品无法保证打开该工程不波及设备空间栈 |
+
+不再自动或手动复验该危险故障。实际Blender原故障操作失败，应用级爆炸半径没有受控；Android Release不在本轮范围。后续等待Turnip/KGSL/固件或PICO平台提供并经真机证明的按上下文抢占/复位隔离，SpatialStudio侧不继续设计用户态早停方案。
+
 ## 高级说明页与管理窗口统一滚动条
 
 2026-10-15，PICO Swan、Android16/API36、PICO OS6.2.0，Debug应用中心清单1.0.38，沿用deepseek-harness-20261015-r3与冻结guest-base `9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db`。最终APK SHA-256为`42d49fb0671be426acf8189c327441854857a7354e6325aa7d98c5675263ac2a`，同签名覆盖安装且未清数据；不修改应用包、Guest身份、PRoot启动或已有GPU路径。
@@ -2361,23 +3247,19 @@ imv使用5.0.1-4、配方5.0.1-audit1，版本锁与构建回执的patches均为
 
 ## VS Code 集成终端字体诊断
 
-2026-10-09用户在当前Debug环境确认，恢复共享Fontconfig默认规则后，VS Code集成终端的字符间距、重叠或符号错位问题已解决，`P6.3-024-I05`标已解决。设备安装code `1.140.0-7`、fontconfig `2:2.18.3-2`、ttf-dejavu `2.37+18+g9b5d1b2f-8`、wqy-microhei `0.2.0_beta-12`；此次确认限定终端字体，不补记完整应用审核、GPU、安全、性能或Release通过。终端独立字体设置的上游说明见[终端外观](https://code.visualstudio.com/docs/terminal/appearance)。
+2026-10-27用户报告宽体字复现并要求修正安装流程及补装当前环境。最终Debug（客户端清单1.0.46）、PICO OS6.2.0/Android16/API36、rootfs20260815已完成一次性Fontconfig标准规则迁移，34条链接及目标全部有效；普通UID1000的中英文匹配、实际字宽及VS Code1.140.0-7集成终端画面通过，`P6.3-024-I05`恢复已解决。APK SHA-256为`f6a04def6a567dbf716ca45ff6a940f202039d81af408aede970aa81e4007f38`，同签覆盖安装，dataReset=false；rootfs状态（含原安装时间）及rootfs/home目录inode前后一致。
 
-根因是离线guest-base漏掉标准Fontconfig配置生成结果。正常GUI环境为UID1000、`LANG=zh_CN.UTF-8`，无FONTCONFIG环境覆盖及已发现的用户字体设置；修复前`/etc/fonts/conf.d`只有README，34条`/usr/share/fontconfig/conf.default`规则均未启用，`monospace`和`Droid Sans Mono`错误选择比例字体WenQuanYi Micro Hei。字体文件本身齐全，明确指定DejaVu Sans Mono得到spacing=100；实际Surface截图确认英文提示符字距异常。离线delta仅解开基线ALPM数据库，没有基线bash/sh，宿主x86无法在该ARM增量根目录执行安装后的规则hook，打包又未补齐其纯文件配置结果。Arch官方[文件清单](https://archlinux.org/packages/extra/x86_64/fontconfig/files/)和[ALPM hook语义](https://man.archlinux.org/man/alpm-hooks.5.en)与当前ARM签名包中的`40-fontconfig-config.hook`及脚本一致；未把其它hook或所有应用故障归因此项。
+根因是当前仍使用SHA-256为`9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db`的旧冻结guest-base，归档的`etc/fonts/conf.d`只有README。10月9日已修设备及离线构建脚本，但冻结输入未包含此项调整，重新安装会复现；未取得VS Code主动删除规则的证据。此次修复前fontconfig2:2.18.3-2、DejaVu2.37+18+g9b5d1b2f-8、文泉驿0.2.0_beta-12的字体文件齐全，`zh_CN.UTF-8`的`monospace`及`Droid Sans Mono`误选比例字体Noto Sans CJK SC，C/en_US环境回退Adwaita Mono；显式DejaVu及Liberation等宽字体正常。
 
-设备调用原装`40-fontconfig-config`补齐34条缺失规则，未覆盖已有配置；普通UID1000复查后，`monospace`、`Droid Sans Mono`和`Liberation Mono`均匹配WenQuanYi Micro Hei Mono，显式DejaVu仍为spacing=100。离线构建脚本在安装完成后，以增量根目录为工作目录、guest相对路径为输入，在宿主运行同一上游纯Bash脚本，生成guest绝对符号链接并检查完整性；不执行ARM程序，不写应用字体特例，不调整字距或GPU参数。使用本地固定ARM签名包的配置执行生产脚本块，34条链接生成检查及Bash语法通过。
+rootfs-manager新增`FontconfigDefaults`，在新安装READY前和已有环境会话启动前，由`ensureFontEnvironment`补齐包hook原本应生成的链接。从已安装的`usr/share/fontconfig/conf.default`读取清单，验证源、guest绝对/相对链接和祖先目录后，只创建缺少的`/etc/fonts/conf.d/<名称>`→`/usr/share/fontconfig/conf.default/<名称>`；已有规则、用户覆盖及禁用链接均保留。完成后原子写入`etc/fonts/.spatialstudio-defaults-v1`，之后不因用户主动删除某规则而重新启用。源缺失、目录重定向或标记无效则安装/启动失败，不吞错误。此项补偿属于离线环境初始化，后续包更新继续由正常hook管理，不改冻结归档及hash，不增加应用字体特例。机制对照设备已安装包的`40-fontconfig-config`及[Fontconfig配置手册](https://man.archlinux.org/man/fonts-conf.5.en)。
 
-| 层级 | 建议 | 依据 |
-|---|---|---|
-| 宿主 | 保持权限和GPU路径 | 字体读取与Surface正常，错误匹配发生在Guest |
-| PRoot | 不增加字体特判 | 默认规则可读取，缺失的是配置生成结果 |
-| Linux公共环境 | 在离线底座补齐上游规则生成 | 标准字体包提供conf.default及生成hook |
-| 共享平台 | 保持窗口缩放和输入路径 | 字距异常来自比例字体匹配 |
-| VS Code | 保持用户字体设置 | 标准规则恢复后用户确认原故障消失 |
+rootfs-manager59项、runtime-supervisor84项JVM测试及模块边界、Debug构建通过。新增覆盖旧布局补齐、已有guest绝对链接、保留自定义和禁用规则、完成后不重启用户禁用项、中断续补、源缺失/逃逸/目录重定向/标记链接拒绝，以及新安装READY前供给和失败阻断。新rootfs路径由实际RootfsManager安装状态机的假提取器测试覆盖；本轮没有清数据重新安装真机rootfs。
 
-Agent复用了现有终端截图；一次自有profile窗口出图后共享会话报`guest control socket closed`，恢复后一次补测在普通launcher前置阶段报4008 `font_defaults_unavailable`，均未取得修复后的终端像素。该catch同时包含字体、语言及编解码环境，标签不证明具体字体异常；此次GUI结果以用户后续实际复验为准，不将Agent未完成的检查改写为通过。完整矩阵0次，已停止重复开窗，自有诊断脚本、结果和临时profile已清理，未主动终止用户窗口或清除用户数据。
+最终Debug在已有rootfs首次启动时自动生成34条规则，无手动推字体或执行fc-cache。C.UTF-8及en_US.UTF-8的`monospace`/`Droid Sans Mono`返回DejaVu Sans Mono，zh_CN.UTF-8返回文泉驿等宽微米黑。文泉驿该匹配的`spacing`字段为空，故不依赖该字段单独判等宽；通过FreeType在16px测量i/W/M/0/9，三种语言及三种字体请求的九组结果均为10px，原比例字体对照有不同字宽。默认终端字体设置下，独立VS Code测试profile实际输出的i/W/数字列尾对齐、中文正常，1500×1000 Surface截图SHA-256为`a8b7a9de492f3ab262d5a281d4a51592b26ab124474cf8f17d42d9109d0cb606`；未指定fontFamily、调整letterSpacing或更改用户现有profile来掩盖问题。原用户profile的现场设置及最终头显观感未单独验收，不扩大到应用整体、GPU或性能通过。
 
-当前设备修复已验证；新的guest-base资产和APK尚未重建部署，后续新安装需按修正后的配方生成。Release不在本轮范围。
+本轮完整矩阵0次，测试开闭1轮，同时测试窗口最多1个。安装后直接启动后台Service被Android拒绝，先从正常宿主入口进入前台后完成验证；初次仅按spacing元数据的诊断断言不适用文泉驿，改为实际glyph advance后通过；测试profile首启登录引导拦截快捷键，检查Surface后在同一窗口关闭引导，集成终端正常。测试窗口已正常关闭，自有profile、设备暂存和探针脚本已清理。忽略目录`tmp/vscode-font-20261027/`保留构建日志、before/after状态、`verified.json`、`gui-result.json`及`terminal.png`脱敏证据；不保存用户输入或文件正文。Android Release不在本轮范围。
+
+10月9日的前次诊断也曾确认34条标准规则缺失，普通中文环境把monospace错误匹配到比例字体文泉驿微黑；设备调用原装hook补齐后，用户确认终端错位消失。离线delta只有基线ALPM数据库、没有ARM shell，宿主x86无法执行chroot安装hook；当时在构建脚本中补运行上游纯Bash规则生成步骤，未重建冻结资产。此历史修复范围不能替代上述当前Debug初始化及升级复验。
 
 ## SpatialStudio播放器4K60软硬解对照与默认内置
 
@@ -3457,6 +4339,53 @@ Chromium最终通过应用中心正常打开，真实app_id为chromium-browser�
 
 本轮最小原配置启动及命令隔离检查各一次，按接受配置正常入口启动一次，登录修复后单次点击复验，复用用户现有Codex和Chromium窗口，未运行完整矩阵或关闭用户窗口。临时原程序、诊断目录与传输文件按精确路径清理；固定来源、构建回执及脱敏证据保留在忽略的应用workspace和项目tmp。登录完成、本地项目修改、命令隔离、GPU、头显与管理员审核仍未验证，Android Release不在本轮范围；不扩大为关闭Codex命令保护。
 
+## ChatGPT启动加载耗时分段诊断
+
+2026-10-27，用户报告打开ChatGPT加载过久。本轮在PICO Swan、Android16/API36、固件增量20261022070807上读取既有Debug日志，并通过应用中心产品入口单次启动已安装的26.1007.71326-3；客户端目录版本1.0.49，profile为`chatgpt-wayland-unsandboxed-v1`。沿用既有单PRoot/Smithay会话及用户已接受的图形配置，未换装APK、升级包、修改代理、清理应用数据或改变保护。本轮不含Android Release、完整窗口/GPU矩阵或应用审核。
+
+### 本轮启动时间线
+
+以下时间为UTC，计时从实际`guest_cmd_launch`开始；不同进程内的启动计时起点不同，不能把应用内部span直接等同于用户点击至可用时间。
+
+| 时间 | 距命令启动 | 证据与含义 |
+|---|---|---|
+| 02:56:46.283 | 0秒 | 实际启动官方主程序 |
+| 02:56:49.287 | 3.00秒 | Debug命令观察返回TimedOut，子进程继续运行；不代表应用启动失败 |
+| 02:56:54.362 | 8.08秒 | 官方窗口ready-to-show与Host的container_opened一致 |
+| 02:56:55.493 | 9.21秒 | 本地stdio后端初始化成功，握手152毫秒 |
+| 02:56:55.796 | 9.51秒 | 官方Host启动关键阶段完成，内部startupElapsedMs=3350 |
+| 02:57:02.498 | 16.22秒 | 主窗口账号查询成功 |
+| 02:57:04.537 | 18.25秒 | durable远端WebSocket报ETIMEDOUT，初始化前关闭并安排重试 |
+| 02:57:07.443 | 21.16秒 | 应用内部app_start为13306.2毫秒，backgroundDurationMs=0 |
+| 02:57:08.388 | 22.10秒 | 重试后的远端初始化成功，握手318毫秒 |
+| 02:57:08.802 | 22.52秒 | 主窗口路由挂载，renderer内部计时14968毫秒 |
+
+约启动56秒后单次PixelCopy确认1718×1249的已登录主界面，未操作对话或发送输入；截图仅用于判断界面状态，随后删除，不留存个人列表。该检查证明此时已显示主界面，不把路由挂载或截图时刻写成精确首次可交互时间。本轮没有复现持续数分钟的启动，实际点击至可用仍需头显体验确认。
+
+### 既有长等待与持续失败
+
+设备保留的2026-10-26日志中，15:39:43.507启动、15:39:52.135创建窗口，本地后端15:39:51.740已握手成功。随后出现workspace routing unavailable、远端WebSocket超时/重置及重连；主窗口账号查询直到15:42:33.100才报告成功，15:42:43.767出现renderer挂载169611毫秒，15:43:02.441记录app_start=189650毫秒。同一条span的backgroundDurationMs=144575，Host期间也记录失焦及sighted=false；因此约190秒不能全部归因于网络，也不能从后台计时独自断言PRoot或渲染线程被冻结。
+
+另一次16:06:57启动、16:06:58.326出窗后，16:07:51.839的主窗口账号查询明确失败：failureType=accounts_request_failed、accountsHttpStatus=0，16:08:09.270才恢复成功。同一进程日志共有37条远端open_timeout关闭事件，并出现ETIMEDOUT、ECONNRESET、会话目录同步超时及遥测10秒超时；这是分布在整个保留区间的计数，不是单次启动的重试数。网络初始化和后台状态均与长等待相伴，但具体代理、DNS、TLS、远端服务或后台调度的责任比例尚未隔离。
+
+本轮首次远端失败后约4秒完成重试，本地主程序、stdio后端和同一窗口均继续运行，说明启动耗时存在波动，不能把历史故障视为已经修复。当前会话已显示登录后的主界面，不重演2026-10-15的地区拒绝，也不据此验收登录流程、命令隔离或应用功能。
+
+另有两个独立问题：`primary_runtime_update_poll_failed`持续返回`Failed to download primary runtime manifest (404 )`，已证明对应资源请求失败，未证明是版本过期、服务发布缺项或启动的关键阻塞；02:56:48.714～02:56:49.373的三个GPU子进程因EGL_NOT_INITIALIZED退出，出窗后真实frame_presented为L0并有CPU frame_upload。GPU初始化失败和软件路径已确认，其启动耗时占比尚未测定，不能把软件呈现写成GPU Gate通过。
+
+### 分层判断与后续范围
+
+| 层级 | 当前判断与建议 | 依据与未证明项 |
+|---|---|---|
+| 宿主限制 | 保持现有权限与网络配置，先对照前台可见状态及目标连接 | 原窗口能出图；失焦/可见性变化不能单独证明系统挂起 |
+| PRoot | 暂无依据修改公共会话或伪造能力 | 实际主程序及本地stdio后端初始化成功，未取得异常系统调用证据 |
+| Linux公共环境 | 后续核对应用实际继承的网络路径及共享EGL初始化 | 远端超时与EGL失败均存在，尚未定位具体环境项 |
+| 共享平台 | 保留当前窗口生命周期与真实L0报告 | 约8秒出窗；现有证据不足以将后续数分钟等待归因于窗口创建 |
+| 应用自身 | 继续核对账号初始化依赖、远端重连及运行时清单404 | 原厂日志直接记录失败；不通过跳过账号检查、关闭命令保护或吞错误缩短等待 |
+
+官方[Linux桌面说明](https://learn.chatgpt.com/docs/linux/linux-app)仍将原生Wayland标为实验支持；该说明不能解释本次网络错误，也不替代真机时间线。停止线为取得一次当前入口、实际画面及能区分本地启动与联网等待的证据；本轮已达到，未重复开窗或扩展为完整性能测试。后续若复现，应在同一前台窗口同步核对账号请求、远端握手与后台时间，先区分网络等待和调度影响，再决定修复层级。
+
+复现入口为当前Debug的`DeviceDebugProvider.app_center_open`、app_id=codex；按唯一request_id读取回执，以windowId关联Host事件，再对照`~/.local/state/codex/logs/YYYY/MM/DD/`的原厂日志。只提取时间、事件、错误码和时长，不导出账号标识、URL参数、对话或配置正文。单次截图及本轮Provider回执精确清理，正常请求关闭本轮测试窗口，保留用户已有会话和窗口。P6.3-034-I04重新开放，清单404及GPU失败分别单列；本轮仅诊断，尚未修复。
+
 ## 浏览器安装后的默认关联与设置页切换
 
 2026-10-15，PICO Swan、Android16/API36，固件增量20261013025840、Arch Linux ARM20260815，保持单PRoot与Smithay。用户要求当前及未来浏览器安装包自带缺省默认浏览器初始化，并允许浏览器设置页重新选择。当前最终供给Chromium153.0.8010.36-7、Firefox157.0.1-4、客户端1.0.35；供给、输入锁及规则见[安装后策略](../../AppCenterServer/docs/browser-defaults-validation.md)。两款主ELF与既有版本一致，未扩大既有内部沙箱降级。
@@ -3683,6 +4612,99 @@ APK SHA-256为`1a1818d4c4f888dd39724a0d9e156932f63f9edc3eabd749d67dc7e583710993`
 
 收尾：初始、播放默认尺寸和缩小状态各检查84个下角弧线外安全采样点，最大alpha均为0；弧线内底栏保留，未通过整体隐藏控件消除越界。自建窗口已关闭，设备自有测试视频及调试图像回执已清理，用户资料保留；TODO与差异检查通过，本轮未提交或push。
 
+## Typora ARM64安装与试用核验
+
+2026-10-17，PICO Swan B3110、Android 16/API36、PICO OS6.2.0，使用Debug客户端1.0.43及typora-20261017-r1本地testing供给。用户明确接受试用后付费；官方来源、许可及完整合集见[供给核对](../../AppCenterServer/docs/typora-validation.md)，本轮不购买、激活或重置试用，不安排Android Release，G0～G6原状态保持。
+
+### 来源、部署与主机检查
+
+官方ARM64 Deb为typora1.14.9-1，包SHA-256与官方仓库索引一致；415个原厂普通文件及软链接在重封装后逐项保持。服务器运行169项检查，7项跳过，其余通过；app-catalog82项、app102项及模块边界通过。功能检查所用Debug APK SHA-256为ee9b8514a22b76dc794b81e945bd2b58b367b7c9b7cf894e56ed1ac687df06b2；补齐图标出处后同版Debug APK SHA-256为f7bc1cc885340f884fe01fefba2d258e7a571a6a20911d156ec278cd85ff5019。两次均同签名覆盖安装，未卸载或清数据，原rootfs/overlay保持READY；最终版Typora注册表与前次功能配置字节一致，实际商店刷新及512×512图标解码通过，未重复图形启动。
+
+统一供给包含377个签名包、20个完整合集和22个下载入口；共享入口包为1.0.43-1。目录及独立HTTPS文件服务均就绪；文件进程启动时校验保留批次，等待结束后再安装，未跳过验签或完整性检查。应用中心实际下载、签名事务Completed、版本/来源/图标检查通过；已安装主ELF SHA-256为69bea39dea90541a262433311dc449b255303347f0f734dd77dc4bab4ae04fd8，与官方一致。
+
+### 正常入口与功能范围
+
+只启动一次Typora实例，正常应用中心入口的Command:TimedOut表示启动命令仍存活，初次快照早于内容就绪。同一进程随后出现1000×875编辑器，中文菜单、文本及底栏可见；未重复启动或修改程序。保存对话框和许可窗口按顺序操作，最多同时两个窗口。
+
+在自有空白文档中输入受控ASCII文本，通过原生保存对话框保存到Guest临时目录；实际4字节文件与输入一致，SHA-256为9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08。编辑器像素SHA-256为28a5e8d4c9c68fb9f12b285e77e7ccf104933001fc516d4791d83f9d9e355e1f；保存对话框实际1539×1186，文件名修改及保存按钮有效。此范围不包含中文IME、复杂Markdown、导出、文件重开及长稳审核。
+
+底栏实际显示“未激活”，点击后出现640×473官方许可窗口，明确显示“激活Typora”“购买”“以后再说”“输入序列号”；许可窗口像素SHA-256为06349ff805606a7a1d2a8f7f81aacdb75eb0a30ea162ed191e3f61ea78fefb42。未输入凭据或许可证，点击“以后再说”返回。该版本可在未激活状态编辑保存，但不满足完全不显示激活提示的要求，不能推导永久免费或无限试用。
+
+### 图形限制与审核
+
+本次保持原生Wayland及既有ANGLE参数，仅按用户既有授权关闭应用内部沙箱，未追加关闭GPU或强制软件渲染参数。实际ANGLE初始化报告无法取得系统EGL显示，GPU进程退出；本窗口frame_presented为L0软件呈现。图形加速原因仍待定位，不能把L0当成L1、GPU Gate或兼容修复通过；未修改公共GPU、PRoot或窗口路径。
+
+应用已安装并加入本地测试商店，validation保持unverified；管理员对该版本及配置的可用性确认、GPU路径、头显最终合成与完整功能审核仍开放。测试编辑器、保存和许可窗口均正常关闭，最终快照无Linux Surface；自有临时文档、输入脚本及重复解包已精确清理，应用配置与试用状态保留。
+
+```bash
+python3 scripts/appcenter_device_gate.py --mode install --selection AppCenterServer/apps/client-versions/1.0.43.json --app typora
+python3 scripts/appcenter_device_gate.py --mode open --selection AppCenterServer/apps/client-versions/1.0.43.json --app typora
+```
+
+## QQ截图快捷键与后端诊断
+
+2026-10-17，目标固件与前节相同，Debug1.0.43、QQ3.2.34-53644修订3、入口qq-wayland-unsandboxed-v4；沿用用户已接受的沙箱与图形参数，QQ原厂程序、启动配置与供给包保持；本轮Android共享截图实现见下节，不安排Android Release。用户修正观察：透明窗口可能是QQ退出后的残留，并未确认属于截图窗口。当前只能记录Ctrl+Alt+A未得到有效截图，以及曾见透明框；截图入口是否触发、QQ是否异常退出、透明框归属与退出因果关系均待确认。不能由透明框判定截图取像失败。
+
+复用用户现有QQ窗口，直接PixelCopy已取得1200×800正常主面板；更多菜单没有截图入口，未打开聊天或发送内容。一次定向Wayland Ctrl+Alt+A投递未出现新Surface，这条路径绕过Android实体键盘处理，不能否定用户对实体快捷键的确认。早期对退役或未就绪Surface取得的全透明PNG不作为截图窗口空白证据；尚未取得透明框的对应Surface与像素，也未将其与截图入口关联。末次快照已无Linux窗口，未重新启动用户QQ，也未关闭或清理其窗口和资料。
+
+本轮仅补查既有日志与当前窗口快照，没有新建窗口、重新启动QQ或投递输入。日志UTC07:06:54.497及07:07:07.152，两次normal_close_requested后，同一个QQ主窗口分别在约0.74秒内完成container_lost/recovered；恢复附近出现host-renderer的NoSurface错误。该错误指Android宿主输出Surface尚未挂接，不能解释成QQ截图后端返回了空图。UTC07:07:11.243记录force_process_signal TERM与强制关闭升级，约1.11秒后确认进程退出，07:07:12.584完成toplevel_closed，07:07:12.585宿主Activity销毁；当前Debug快照没有Linux窗口。关闭重建时间关系支持将透明框归属纳入排查，但未证明头显中见到的框对应哪一个窗口，也不能证明Ctrl+Alt+A造成退出。
+
+另一QQ会话UTC07:01:46.480的guest_cmd_exit记录exitCode=0、signal为空，但treeExited=false，不能扩展为整个进程树正常退出，也不能仅因QQ窗口消失认定崩溃。上述两条退出路径均未关联到截图请求。下一轮应在QQ正常显示时仅执行一次实体Ctrl+Alt+A，保留窗口，比较输入前后进程、Wayland新建窗口及宿主重建记录；不能把定向Wayland注入代替实体快捷键链路验证。
+
+官方包major.node的SHA-256为faaf321436fa0a33b11816d4282f7a8a82155e357888d7b4f3d052fb7eef6dbb，包含向org.gnome.Shell.Screenshot及org.kde.KWin发送桌面截图请求的命令。静态字符串只证明该版本包含这些后端，尚不能证明本次选择哪一分支。当前Wayland主线没有桌面截图portal、screencopy或image-copy-capture实现；存在公共取像能力缺口，但尚未取得本次QQ调用的服务名、错误返回及同一会话总线证据，问题保持待定位。
+
+[GNOME官方接口](https://github.com/GNOME/gnome-shell/blob/main/data/dbus-interfaces/org.gnome.Shell.Screenshot.xml)将Screenshot定义为整屏PNG捕获；[XDG Screenshot官方接口](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Screenshot.html)定义交互请求及结果URI。不能把当前一个应用窗口冒充完整桌面，也不能仅按QQ窗口标题猜测父关系并嵌入截图浮窗。此轮未改PICO窗口策略，PICO中文在线资料访问失败，不由此新增空间叠加能力结论。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 待查：区分应用像素与整个空间取像范围 | 正常QQ的Surface可读取；整空间捕获未证明 |
+| PRoot | 不改：暂不修改系统调用或权限反馈 | 尚无本次截图操作失败的调用证据 |
+| Linux公共环境 | 待查：确认同一会话实际截图服务与错误 | QQ包内含GNOME及KDE截图请求 |
+| 共享平台 | 待查：确定取像协议及窗口覆盖合同 | 退出残留及截图接口需要分别核对 |
+| 应用自身 | 不改：不按标题归并窗口或补偿背景 | 未证明问题属于QQ自身实现 |
+
+现有退出与窗口关闭证据已取得；截图触发若经下一次定时操作证实，再检查实际截图请求与失败返回，不重复完整功能矩阵。若证实目标协议在当前架构缺失，记录具体限制并停止原样重试，按共享截图能力范围安排实现。共享宿主截图已进入实现与复验，见下节；QQ原生截图的触发与兼容仍未确认，两者分别维护。QQ审核保持unverified，G0～G6状态不变，临时QQ像素副本已清理。
+
+## 当前应用原窗框选截图与PNG剪贴板
+
+2026-10-17，按用户既定Ctrl+Alt+A实现共享宿主截图；QQ原生截图服务的触发与兼容状态独立记录，不以宿主能力冒充QQ原生功能修复。固定依赖沿用Android API36 PixelCopy、ClipData与AndroidX FileProvider，及项目固定Smithay0.7.0数据选择接口，没有增加桌面、PRoot会话或新空间窗口。官方依据为[PixelCopy](https://developer.android.com/reference/android/view/PixelCopy)及[复制粘贴](https://developer.android.com/develop/ui/views/touch-and-input/copy-paste)。
+
+WindowScreenshot在当前Activity内容范围捕获真实Surface/Window，冻结后在原树内添加按内容圆角裁切的遮罩与选区；鼠标松开以原始帧裁切PNG，不包含遮罩或操作提示。Esc、右键、失焦、尺寸变化或销毁取消；进入前释放Guest已按下输入，选区期间消费输入，保护透明frame及窗口身份。Linux应用与内置播放器均接入，外部Android应用及整个PICO空间不在捕获范围。
+
+PNG编码与文件写入离开主线程，上限16MiB、最多2000万源像素；私有cache最多保留最近8张，以仅覆盖screenshots目录的FileProvider URI提供Android图像剪贴板。Wayland使用image/png不可变offer快照，文本与图片按请求MIME发送，所有offer共享最多4个后台写入、每次5秒超时；取消或失败关闭本次FD，不阻塞合成器，不记录像素或剪贴板正文。原有外部URI不读取与64KiB文字桥约束保持。
+
+主机验证：窗口模块74项、合成器宿主9项检查、模块边界和窗口契约通过；有界传输4项覆盖512KiB数据、停滞读端超时、旧offer快照、MIME拒绝及并发上限。JNI37个声明与导出匹配，Debug构建通过。最终APK SHA-256为24ca0759b29ef57b59cdf951a347b0f0e455cfbeaa26a5db530b7bd96e8f85eb，使用当前blender-20261017-r1供给、客户端1.0.44及匹配冻结overlay；同签名覆盖安装保留rootfs、Linux home与应用资料，无Android Release。
+
+已取得QQ正常入口1200×800主面板的原窗遮罩与蓝色选区实际Window像素；没有额外截图顶层，QQ进程与同一窗口保持。选区生成350×250 PNG、2239字节，SHA-256为3362b454b83699164669aeba6d264fe403cd4a4c699c7b12471cbcbc6a735297；只选取无聊天正文的主面板右侧。该次通过Debug向Activity分发组合键与拖拽，验证产品处理路径，不能替代实体键盘与头显最终光学验收。最终版正常入口复验取得相同PNG；另一GTK应用经标准image/png原始选择读取350×250、2239字节，SHA-256及全部字节与宿主PNG一致。Android剪贴板元数据确认单个URI项、无内联文字，原文字桥不误读该图片；其6项URI/文字契约检查通过。Esc取消后可再次进入并完成框选，QQ同一主窗口与进程保持。实体键鼠、QQ聊天框实际粘贴及Android跨应用粘贴仍由对应体验确认，不补写通过。
+
+GTK验证程序的高层request_image触发既有gly-loader保护边界，不能据此认定剪贴板没有PNG；未关闭其保护，改用标准image/png原始选择读取核验传输，解码器兼容属于P6-017范围。内置播放器经正常应用中心入口创建，首次空视频区取得600×300纯黑PNG；后续两次在窗口不可见及请求恢复后均报告宿主Surface不可用，未取得控件或视频实图，不将空区域当作完整播放器截图通过，播放器路径保持待验证。此处没有新增PICO接口或窗口策略，也不推断固件缺少截图能力。独立验证窗口串行操作、最多QQ与一个探针/播放器共存；GTK与播放器自有窗口、Guest临时脚本/结果及本地QQ完整像素已精确清理，QQ留作用户体验验证，私有图片剪贴板缓存按产品有界保留。QQ原生截图审核、G0～G6及Release状态保持。
+
+收尾快照仅保留原QQ稳定窗口与进程，当前visibility=0、Surface无效且contentReady=false；一次正常显示请求保留同一身份，但未取得恢复后的实图，不据此判定QQ退出或截图功能失败，也不补写窗口恢复通过。有效截图与跨应用传输证据来自此前该最终Debug版的活动Surface，头显重新聚焦后的实体操作仍待体验确认。
+
+## QQ关闭后的透明窗口诊断
+
+2026-10-17，Debug1.0.44及QQ3.2.34-53644修订3，沿用现有入口与图形配置。用户明确报告关闭QQ后出现透明框；本轮仅复用现场只读取证，没有重启、再关闭QQ或安装APK，没有触碰另一会话的Blender安装恢复及包管理锁。
+
+当前快照确认透明框属于本轮已有QQ主窗口：稳定WindowId与Wayland peer进程均未改变，进程comm仍为qq；宿主记录OPEN、Surface有效且contentReady=true，appId从QQ变为空。PixelCopy实际1200×800、PNG SHA-256为57f3cec2cbfd64a86ebecfbee5dbd85870cb5ef5baedf02927edd4c5f2c6472c，全部960000像素alpha为0。因此不是QQ进程已退出后遗留一张旧画面，也没有证据把它归为截图窗口。
+
+UTC08:39:49.769/49.851有原窗口鼠标按钮事件，49.876元数据appId变空并完成最后一次呈现，之后仍保留同一窗口；此处无toplevel_closed、client_disconnected、normal_close_requested、container_lost或container_recovered事件。此前多次Surface销毁/再创建都保持同一generation=0，属于不同时间的宿主Surface可用性变化。本次不能归因为700ms容器恢复自动重开；直接可见故障是应用内容已不可见，空间窗口未撤下。
+
+代码检查确认共享处理缺口：handlers.rs在Smithay更新实际buffer状态后，仅当has_buffer=true调用on_buffer_committed；false分支没有解除映射事件。已呈现且隐藏时还会在更新该事实前提前返回。ToplevelModel没有buffer移除入口，has_buffer只会置true；因此应用撤下内容后，模型和Host仍可能保持已映射、内容就绪及OPEN。renderer对空内容树清为透明，与现场像素一致。该缺口不依赖QQ名称、截图快捷键、GPU参数或PRoot权限。
+
+项目固定[Smithay0.7.0官方源码](https://raw.githubusercontent.com/Smithay/smithay/v0.7.0/src/wayland/shell/xdg/mod.rs)明确：顶层附加NULL buffer是解除映射，解除映射后不应显示，重新映射需要初始configure流程。本次尚未记录QQ实际NULL attach/commit或当前renderer buffer快照，故“关闭到后台后解除映射”是与直接证据和缺口一致的主要机制判断，不能把用户是否设置关闭到托盘、NULL提交细节或QQ异常退出写成已证明事实。
+
+PICO中国大陆中文及全球中文、中国大陆英文索引访问失败，全球英文索引成功，语料声明PICO OS6.1；目标设备仍为OS6.2.0、工程BOM6.0.0。英文窗口生命周期及开闭页面未取得可读正文，本轮只复用固定本地实现与真机事件，不新增PICO接口或权限能力结论。索引为https://developer.picoxr.com/llmstxt/document/spatial/en/llms.txt。
+
+| 层级 | 建议 | 依据 |
+|---|---|---|
+| 宿主限制 | 不改：无须增加权限或终止QQ进程 | 当前普通UID已能读取全透明Surface |
+| PRoot | 不改：保留现有进程与会话 | QQ进程存活，无退出或系统调用失败证据 |
+| Linux公共环境 | 待查：仅核对应用实际隐藏提交 | 托盘配置与NULL提交尚未直接取证 |
+| 共享平台 | 修复：补齐解除映射与空间呈现撤下 | 模型只记录buffer存在，不处理移除 |
+| 应用自身 | 不改：不按QQ名称强退或特判隐藏 | 解除映射属于公共窗口协议语义 |
+
+修复范围应为公共map/unmap状态与宿主呈现生命周期：协议确认解除映射时撤下空间呈现，保留仍存活的Guest角色和进程；再次映射正常重建呈现，旧回调不得触发错误恢复；保留真正取消关闭、未保存对话框及父子窗口行为。不能以透明像素、标题或等待时间猜测应用选择，也不能把所有关闭一律强退。P6-003因新增未覆盖场景重新开放，既有保存与取消验证保持；本轮按用户要求只分析，未修改产品运行代码、未构建或安装，问题未标已解决，QQ审核及G0～G6保持。原始PNG已在分析后精确删除，仅保留元信息与结论。
+
 ## 管理页底部反馈改为官方 Snackbar
 
 2026-10-17，安装、启动和事务结果的底部提示从自定义 Row/圆角底改为官方 `SnackbarHost`/`LocalSnackbarHostState`：进度使用 leading `CircularProgressIndicator`，结果使用默认 Snackbar 玻璃底和系统动画，取消/检查/重试作为 trailing action。PICO Emulator 6.1 实际画面确认启动失败提示显示在管理窗口底部、无自定义深色条；安装进行中的进度 Snackbar 与真实取消操作仍需在下一轮实际安装中复核。`assembleDebug`、JVM、模块边界与 design-style 校验通过。
@@ -3706,3 +4728,796 @@ APK SHA-256为`1a1818d4c4f888dd39724a0d9e156932f63f9edc3eabd749d67dc7e583710993`
 `verify-design-style.sh`（app源码，传入5个app自有颜色）无错误；`:app:assembleDebug`、`:app:testDebugUnitTest`与`checkModuleBoundaries`通过。TabBar悬停展开动画、头显射线/近场交互、英文界面、列表/横向溢出与Release均未验证，不能由模拟器画面扩大为真机或头显验收。
 
 截图与浏览器依赖沙箱只保留在项目忽略的`tmp/`，未提交。
+
+## VS Code Remote SSH扩展签名校验失败
+
+2026-10-27，用户报告打开SSH入口时自动安装扩展失败。设备为PICO Swan、Android16/API36，固件增量20261022070807、rootfs20260815、Debug APK、code1.140.0-7；设备日志为UTC2026-10-26、当地2026-10-27。保留原窗口、rootfs、home与用户设置，没有构建或换装APK，Android Release不在本轮范围。
+
+原sharedprocess.log显示Remote SSH0.128.0、SSH配置编辑0.87.0和Remote Explorer0.5.0均取得Manifest并进入安装，随后签名校验返回`UnknownError`、`Internal Code: 137`、`Executed: true`，持续约44～185ms；renderer报告`SignatureVerificationInternal`。故障发生在扩展签名校验阶段，未进入SSH连接或远端Server安装。
+
+在既有单PRoot会话经Debug RuntimeProbeService执行原厂校验器，帮助命令也返回137，stderr明确为`GC heap initialization failed with error 0x8007000E`与`Failed to create CoreCLR`。仅为该进程设置`DOTNET_GCHeapHardLimit=10000000`后，帮助命令进入正常参数处理并返回3；随后对上述三个缓存扩展及各自原签名逐项执行verify，全部返回0。对独立副本修改一个字节后，原厂verify返回30并拒绝该副本。该因果对照确认校验器.NET GC初始化配置触发本次失败；未追踪失败mmap，不能认定物理内存耗尽或进程被系统杀死。
+
+微软[同码问题记录](https://github.com/microsoft/vscode/issues/249427)确认此错误可来自GC初始化失败；[GC配置文档](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#heap-hard-limit)说明该变量按十六进制解释，为进程初始化时生效的GC堆及簿记提交上限，本次值为256MiB。宿主权限和PRoot没有修改，公共Guest环境没有设置全局.NET限制；目前证据支持先对该校验工具作局部运行配置适配，无需修改签名判定或伪造/proc信息。正式供给尚未加入此适配，不能把本次安装恢复推导为普通GUI安装和后续更新已经修复。
+
+本次通过原厂CLI安装Remote SSH，变量只存在于该CLI及其子进程，不写入shell配置、用户设置、全局启动器或产品默认值。安装命令退出0，cli.log逐项记录三个扩展的`Success`、`Internal Code: 0`、`Executed: true`及`Extension installed successfully`，扩展注册清单和安装目录均存在且版本正确。未关闭扩展签名验证；CLI依照[固定版本安装路径](https://github.com/microsoft/vscode/blob/07f806f999227108933c2e30515b26eecc1fda74/src/vs/code/node/cliProcessMain.ts)调用原扩展管理服务。
+
+复现类别为当前Debug的正常SSH入口安装；以下为Guest命令类别，原厂校验工具位于`/usr/share/code/resources/app/node_modules.asar.unpacked/@vscode/vsce-sign/bin/vsce-sign`。校验对照只操作自有临时目录及既有公开扩展缓存，CLI使用当前用户的Code配置与扩展目录。
+
+```bash
+/usr/share/code/resources/app/node_modules.asar.unpacked/@vscode/vsce-sign/bin/vsce-sign --help
+env DOTNET_GCHeapHardLimit=10000000 /usr/share/code/resources/app/node_modules.asar.unpacked/@vscode/vsce-sign/bin/vsce-sign verify --package <扩展包> --signaturearchive <原签名归档>
+env DOTNET_GCHeapHardLimit=10000000 /usr/bin/code --user-data-dir=/home/spatialdesktop/.config/Code --install-extension ms-vscode-remote.remote-ssh@0.128.0
+```
+
+诊断结束后删除自有临时副本、探针输出与下载的诊断归档，保留已安装扩展。实际远端SSH连接和扩展激活未验证；若运行中的窗口尚未识别扩展，先保存工作再重启VS Code。原故障的当前扩展安装已恢复，普通GUI安装/更新的正式适配仍开放，应用审核与其它Gate不变。
+
+本机构建前置检查执行`./scripts/build-linux.sh --skip-bootstrap`，配置及早期检查通过后因缺少全局Zig停止；`pico-cli knowledge list`和`graphify --version`均为command not found。迁移未通过，保留MIGRATION.md及引用；本轮未清理已有构建缓存或开展客户端代码修改。
+
+## 内置播放器的Linux文件关联
+
+2026-10-27用户报告Thunar“打开方式”无法发现内置播放器，并要求覆盖Linux home及头显共享存储。根因是播放器仅注册在APK应用中心，Guest既无标准desktop/MIME入口，也无真实Host启动桥；原播放器的Activity、浏览器和引擎还只接受Linux home。现已补齐通用XDG注册及独立Guest→Host文件启动协议，`P6.3-028-I08`标已解决；应用整体审核、其它媒体格式/控制、头显体验与Release范围保持开放。
+
+客户端rootfs-manager在安装READY前及已有会话启动前，由HostApplications供给`/usr/local/share/spatialstudio/host-apps/applications/spatialstudio-player.desktop`及同源mimeinfo.cache。该独立XDG数据目录加入统一Guest的XDG_DATA_DIRS，保留系统目录和标准用户覆盖；不写mimeapps.list、不覆盖pacman应用缓存，不修改Thunar。声明MP4/M4V/MKV/WebM/MOV五类MIME，Exec使用真实`spatial-host-open com.zkwz.spatialstudio.player %f`；helper是guest-init静态ELF的独立argv[0]模式，普通UID1000运行，不依赖额外解释器或伪造Linux安装包。正常desktop-file-utils重建本目录缓存后即使没有托管注释，后续会话仍可按声明重新生成；缓存属于可重建产物，desktop和启动器仍拒绝链接重定向或未知同名文件。
+
+独立[Host启动协议v1](../../protocol/host-open/v1.md)使用私有0600 Unix socket，Host校验实际Android peer UID、8KiB帧、UTF-8、版本和读取总预算，拒绝意外FD；只激活APK注册的播放器，不接受任意命令或Intent。CLI通过独立argv及本地file URI接收文件，真实canonicalize后发请求；Host只翻译已知home/Android/共享存储绑定，再经MediaSourceAccess验证根、格式与实际可读权限。Activity、两种引擎、选片/字幕浏览与恢复共用同一来源策略，扩展为Linux home及Android系统已挂载共享存储；不复制视频、不提升权限或静默换引擎。accepted只表示窗口请求被接收，实际播放另取证。依据为[Desktop Entry的Exec规范](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)、[MIME关联规范](https://specifications.freedesktop.org/mime-apps/latest/associations.html)、[StorageVolume目录API](https://developer.android.com/reference/android/os/storage/StorageVolume#getDirectory())及[Android所有文件访问边界](https://developer.android.com/training/data-storage/manage-all-files)。
+
+主机350项JVM（rootfs62、runtime87、media16、window-host79、app106）、19项Rust、18项guest-init真实进程生命周期测试，模块边界及Debug构建通过。覆盖注册/缓存一致性、正常缓存重建、用户默认文件保留、目录重定向和未知启动器拒绝、home/共享路径与字幕浏览、越界/重定向home拒绝、帧长度/UTF-8/版本及包含中文、空格和shell特殊字符的路径。新rootfs由实际安装状态机假提取器覆盖，本轮未清数据重装真机rootfs。
+
+目标PICO OS6.2.0、Android16/API36、rootfs20260815；客户端清单1.0.46，最终Debug APK SHA-256为`d55bb588b7c8e5a3e5aa7c8d4dfc3e30d60dc67740f76682a0e92f2c20bc9146`。本轮冻结独立APK并匹配设备原Debug签名后同签覆盖安装，未卸载、dataReset=false；rootfs状态（含安装时间）、home/rootfs目录inode及原用户mimeapps.list摘要保持。最终文件为忽略目录`tmp/host-player-association/final-debug.apk`，不依赖共享构建输出路径后续变化。
+
+普通Guest UID1000的GIO查询确认五类MIME均列出播放器；Thunar实际右键菜单显示“用SpatialStudio播放器打开”。测试使用独立XDG配置/数据/缓存目录，不改变用户默认打开方式。已准备的30秒1920×1080 H.264测试片SHA-256为badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6，按既有测试集入口补充上传，在home及共享Movies下各建一份自有夹具，文件名含中文、空格、`$`、`;`及字面`%f`。首版home及最终版共享存储均由Thunar菜单实际启动原Host播放器，进入PLAYING、LIBMPV_ANDROID且无初始化回退；独立mediaId证明共享来源未误开home副本。实际TextureView帧与同时间参考帧比对均通过，home相关系数0.999885，共享0.999899，不把窗口存在或IPC回执当作播放通过。媒体来源逻辑在缓存兼容修订中未改变；其它容器/codec的实际播放及最终头显光学合成未在本轮扩张验证。
+
+最终Debug另在UID1000执行五项无窗口IPC反例：未知版本、未知应用、授权根外文件、超长帧和意外FD均被拒绝。正常MIME缓存再生成兼容由单测覆盖；本轮没有为此再重复开视频窗口。完整媒体/性能矩阵0次，初版与最终版各一个Thunar测试窗口，home与共享各一个实际播放窗口，最大同时两个自有窗口；共享首次输入前Surface不可用且随后ADB通道中断，该次未激活播放器，不记为产品文件打开失败。Windows ADB服务请求一度超时，入口补有界恢复且使用配置端口；恢复后设备列表曾为空，经用户重新建立USB连接/授权后继续，不把该过程归为播放器崩溃。
+
+收尾精确关闭自有播放器和Thunar，清除自有home/共享Movies夹具、Thunar测试配置、设备探针及PNG；run-as域删除共享目录被拒绝，改由普通Guest的实际应用运行路径完成清理，没有更改权限。原用户视频、Linux home、rootfs、默认关联及标准测试集源保留。脱敏证据位于`tmp/host-player-association/`的prepare-result、home/shared-playback、negative-result、cleanup-result和菜单/真实帧图片；过期APK副本与临时脚本清理，最终APK独立保留。本轮没有Android Release构建或运行，不提交、不push。
+
+
+## 初始环境默认软件与旧环境补装
+
+2026-10-27，用户要求环境准备后默认具备Thunar、Firefox、imv、Mousepad以及原生播放器。播放器已具备上一节的标准desktop/MIME和实际Host桥；其余四款由客户端1.0.46声明精确包版本，使用原有适配与签名包，不添加按窗口标题或应用现象判断的兼容规则。
+
+APK另带去重的222包/446成员离线仓库，保持原rootfs及guest-base冻结基线。首次准备先完成基础树，再以包写租约执行真实pacman最低版本检查、完整签名Syu及GPU供给，最后检查desktop并刷新目录。已有READY环境补缺不重新提取rootfs，完成记录按desktop保存；较新版本、个人资料和主动卸载选择保留，未来默认名单增加应用也不重新安装已主动卸载项。首次欢迎页仍须点击开始，不能据rootfs READY提前显示整体成功。
+
+主机262项相关JVM、45项供给/配方检查及模块边界通过，最终Debug已构建；空APK基线254包的四软件组合计划为219包，全部位于固定快照，证明离线依赖闭包，不代表ARM实际提交或图形运行。资产核对逐一验证446个成员，固定快照与供给说明见[默认软件供给](../../AppCenterServer/docs/initial-apps-validation.md)。pacman依赖/脚本语义依据[官方手册](https://man.archlinux.org/man/pacman.8.en)，标准desktop/MIME仍按[默认应用规范](https://specifications.freedesktop.org/mime-apps/latest/default.html)处理，不覆盖既有用户关联。
+
+既有环境已通过真实签名事务补齐imv及Mousepad，并保留Tabby、rootfs/home和个人MIME配置；具体文件入口复验见下节。首次准备链另用独立Debug私有目录从空白安装验证，最终结果见[全新初始化](#全新初始化的默认程序验证)，没有清除原应用数据或要求用户关闭Tabby。本轮未安排Android Release。
+
+
+## Firefox文件关联入口绕过启动环境
+
+2026-10-27，用户报告当前Firefox“Tab crash reporter”窗口，怀疑点击JPG触发，同时图片/视频默认打开方式落到Firefox。本轮先处理此问题；没有重启SpatialStudio或PRoot，没有换装APK、清除Firefox profile、崩溃记录或会话恢复资料，也未关闭用户Tabby。
+
+当前失败窗口确为Firefox157.0.1-4；其主进程环境没有APK精选入口已声明的五项MOZ_DISABLE_*配置，原厂`firefox.desktop`的主入口和三个Action均直接执行`/usr/lib/firefox/firefox`。同段日志反复出现`syscall=99 data=0 SIGSYS-blocked=0`；这是已定位的宿主继承过滤冲突重新暴露于未带既有配置的文件启动路径，不是本轮取得的新minidump栈，也不将所有Firefox崩溃归为此因。原先的配置只在应用中心execOverride生效；Thunar/GIO遵循标准desktop，绕过了该入口。
+
+改为从同一版本清单的结构化启动环境生成标准desktop覆盖：绑定真实包名/精确版本和原始desktop，保留本地化字段、MIME和文件占位符，主入口及全部Action统一带声明环境，D-Bus激活不能绕过配置。目录复用现有APK管理的XDG数据路径；不改pacman包载荷或用户desktop，不向整个Linux会话导出Firefox配置。安装前、会话准备和包事务后更新；包卸载或版本不匹配时只撤销自身覆盖。依据[Desktop Exec规范](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)及[Firefox157沙箱入口](https://raw.githubusercontent.com/mozilla-firefox/firefox/FIREFOX_157_0_RELEASE/security/sandbox/linux/Sandbox.cpp)，沿用用户已接受的Firefox内部沙箱范围，不新增共享内存或宿主权限降级。
+
+原用户mimeapps.list仅明确配置网页、部分协议，没有图片/视频项；imv和Mousepad尚未安装。Firefox原厂desktop声明JPEG/PNG/WebP、WebM/Ogg等多类媒体能力，缺省时桌面系统会选择已安装的候选，并非用户配置中把所有媒体显式写为Firefox。MP4不在该Firefox文件的声明中，因此不能由“全都”推断所有具体MIME都已实测选到Firefox。新增清单级defaultHandlers，从目标desktop实际MimeType推导图片→imv、受支持视频→内置播放器、文本→Mousepad、目录→Thunar、网页→Firefox；系统`/etc/xdg/mimeapps.list`仅补缺，用户及系统已有明确选择优先，不按扩展名冒充解码能力。当前播放器仍声明MP4/M4V/MKV/WebM/MOV，其他容器没有扩大支持结论。标准优先级见[MIME默认应用规范](https://specifications.freedesktop.org/mime-apps/latest/default.html)。
+
+已通过现有Debug StoreController执行imv5.0.1-4及Mousepad0.7.0-1的真实签名安装，随后以本轮生产JVM模块、同一APK生成策略和设备实际包元数据生成并补充标准配置。补配中曾把缺失文件读取的错误输出误作原配置，导致GIO忽略格式错误文件；已仅移除该次引入的错误行，校验配置格式并复验，同时加入拒绝畸形系统配置的回归。仅以`xdg-mime`输出判断会漏掉此问题：两者对错误和配置位置的行为不同，最终以GIO和真实Thunar操作共同取证。
+
+正常关闭原崩溃窗口后，标准GIO desktop入口创建的新Firefox主进程实际带齐五项既有配置，4032×2268测试JPEG加载完成，Surface截图显示完整雪山图，不再是崩溃页。首次误用尚未上传的测试路径只显示找不到文件页，按测试集指南补传后在同一窗口刷新并取得实图，没有清profile。随后在Thunar选中该JPG并激活，默认启动imv并显示同一图，未打开Firefox；调试按键回执延迟曾造成同次激活额外创建图片窗，已按本轮精确窗口与测试文件清理，没有据此重复应用矩阵。
+
+视频同一Thunar窗口的菜单显示“用SpatialStudio播放器打开”，激活后对应30秒1080p60样片真实完成播放，记录为LIBMPV_ANDROID、MEDIACODEC、ANDROID_OPENGL_SURFACE，1746次Surface更新、playingMs30190、errors0、droppedFrames0；播放器窗口随后已关闭，未为截图重复创建，未新增该轮视频像素或完整媒体Gate结论。最终GIO与xdg-mime的JPEG/PNG、MP4/WebM默认一致，文本为Mousepad、目录为Thunar，用户Firefox网页默认保留。
+
+源码与安装代码已同步，当前环境通过真实包事务与生产模块生成的配置生效，用户MIME配置SHA保持；本节记录热补配置和原故障操作，未替换正在使用的正常APK。此前宿主缺少bison的构建阻塞已在后续授权安装中解除，完整Debug构建、最终空白安装及正常文件入口结果见[全新初始化验证](#全新初始化的默认程序验证)。测试窗、临时查询脚本和视频链接已清理，官方JPG素材保留。没有Android Release验证。
+
+## 全新初始化的默认程序验证
+
+2026-10-27，用户要求确认首次准备即可获得正确软件和默认文件入口。目标为PICO Swan、Android16/API36、PICO OS6.2.0、Arch Linux ARM20260815、客户端清单1.0.46，使用Debug及本地testing供给；本轮没有Android Release。已按授权补齐宿主bison/autotools/flex及Python venv，将用户级Meson更新至1.11.0，完整Debug原生产物与APK构建成功，相关342项JVM和模块边界通过。
+
+为保留用户正在使用的Tabby及原rootfs/home，使用Debug专用applicationId后缀`.initialization`建立独立Android UID、私有目录和窗口；每个安装仍为单PRoot、单Smithay。该验证入口只允许ABSENT/IDLE触发正式RootfsInstallWorkflow的request/confirm，不预放软件包数据库、完成标记、HOME配置或包装脚本；安装失败保留现场，不自动重装。该方法依据[Android构建变体说明](https://developer.android.com/build/build-variants)，验证包不进入Release，清理入口拒绝普通应用、无本轮所有权或已清理记录。
+
+普通无参数Debug构建现在读取`AppCenterServer/apps/defaults.json`，共同锁定当前客户端清单和guest-base摘要，避免沿用历史公开下载批次1.0.42而遗漏新初始化策略。最终普通APK SHA-256为`42e7ae95770f42d2c2f028de7e42786bab69f2b40ff4121bd73460de8e5d8bfd`，独立验证APK为`f77b3d1b8f881bf2734475426e0390e43e1ca4007ad7b63c07ca1b2fa0e5db96`；两者574个assets/native条目逐项摘要完全一致。该记录绑定已冻结产物，不以共享构建输出后来发生的变化替代证据。
+
+首次空白实验暴露了旧环境热补无法发现的问题：包安装和MIME查询虽然成功，但Thunar与Mousepad所依赖的公共启动脚本尚未准备。已把既有ensureProvisionedWithLease公共环境准备纳入初始软件完成标记之前；已有完成环境也先校验该公共准备。修复复用共享GTK/D-Bus/Wayland供给，不添加按应用现象判断的新规则。修正后卸载自有验证安装，从新的ABSENT/IDLE再次走完整流程；最终产物因共享PRoot更新补一轮同样检查，未重复无关GPU或完整应用矩阵。
+
+最终空白环境依次经过INSTALLING、PREPARING、REFRESHING并达到SUCCEEDED；签名离线仓库真实完成完整pacman事务，随后GPU、公共启动脚本、desktop覆盖和MIME准备完成。没有手动补包、复制旧HOME或在查询前修正默认项。Thunar4.20.10-1、Firefox157.0.1-4、imv5.0.1-4、Mousepad0.7.0-1均可执行，foot1.28.0-2、初始软件/GPU完成标记和34条Fontconfig规则亦存在。
+
+| 类型 | xdg-mime与普通Guest GIO实际默认 |
+|---|---|
+| JPEG、PNG、WebP | imv.desktop |
+| MP4、M4V、MKV、WebM、MOV | spatialstudio-player.desktop |
+| text/plain | org.xfce.mousepad.desktop |
+| inode/directory | thunar.desktop |
+| HTML、HTTP、HTTPS | firefox.desktop |
+
+以上13项两套查询全部一致；仅设置目标desktop真实声明的MIME，HOME及系统已有明确选择仍优先。通过初始化并不把所有文件扩展名、codec或应用整体审核自动标为通过。
+
+实际文件用标准测试集上传入口提供，逐项通过`/usr/bin/gio open <测试路径>`打开，测试未指定目标应用argv或单独注入启动环境。按文件夹、JPEG、UTF-8文本、本地HTML和MP4串行开窗，取得实际Surface图像：Thunar显示文件列表，imv显示4032×2268雪山图，Mousepad显示中英文文本，Firefox显示测试网页且主进程带齐五项既有启动配置，未出现崩溃页；内置播放器进入PLAYING，暂停后实际Texture帧与同时间参考内容核对通过，亮度相关系数0.999955。每项完成后关闭自有窗口，不以出窗、IPC回执或MIME查询替代图像和播放证据。共享存储路径沿用前节已核实桥接，本轮冷初始化实际视频来自Linux home。
+
+真实完整事务包含冻结官方基线的kernel/firmware依赖，mkinitcpio的post-transaction钩子在Android普通应用UID下报告/sys访问受限；没有屏蔽钩子、替换程序或伪造成功。包事务返回及桌面应用检查通过不代表PRoot可以控制宿主内核或执行裸机启动；[ALPM钩子手册](https://man.archlinux.org/man/alpm-hooks.5.en)说明事务钩子的执行语义。本轮结论限于已测桌面环境准备和默认入口，不新增裸机、systemd、硬件权限或完整GPU/媒体Gate结论。
+
+复现先构建专用Debug，再从不存在该验证包的设备执行以下入口；prepare只负责真实空白准备，之后逐项检查上表默认和实际内容。测试素材仍使用既有上传流程，不增加归档方式。
+
+```bash
+bash SpatialStudio/gradlew -p SpatialStudio -PinitializationGate=true :app:assembleDebug --console=plain
+python3 scripts/initialization_gate.py prepare --apk SpatialStudio/app/build/outputs/apk/debug/app-debug.apk
+python3 scripts/initialization_gate.py state
+./scripts/push-test-case-linux.sh device images/checker-gradient.png --package com.zkwz.spatialstudio.initialization
+python3 scripts/initialization_gate.py cleanup
+```
+
+最终仅卸载本轮自有验证包，原应用、Tabby窗口、rootfs/home目录身份和用户mimeapps.list摘要均保留；正常应用没有被本轮替换或重启。新普通Debug已构建并冻结，初始化结论来自其同资产独立安装；当前用户环境的既有补包/文件关联修复保持。凭据没有写入代码、日志或配置。初始化、默认查询、实际图像及清理证据留在被忽略的本轮目录；宿主检查另有47项供给/配方、17项验证隔离/上传安全检查通过，应用管理员审核、头显光学体验及Android Release不在本轮范围。
+
+## 全部列表加入内置终端并安装新Debug
+
+2026-10-28，按用户最新要求，“全部”同时包含官方可下载应用与平台内置播放器、终端；终端排在列表末尾，仍归开发且保留首页入口。此前按单独标记排除终端的条件已移除，使用已有BUILTIN来源统一纳入，顺序由当前客户端1.0.46的recommendationOrder配置；未收录的本地程序仍只归其他应用，终端没有新增下载、卸载或应用数据清理能力。
+
+相关280项JVM、35项配方检查、模块边界与Debug构建通过。使用包含当前启动恢复修复及默认环境准备的源码构建并冻结APK，SHA-256为`240bc7e11b2b7cef03bc5adb76febc27c6ac56a85f9fc2589d575b73b98e5586`；目标仍为PICO Swan、Android16/API36、PICO OS6.2.0、rootfs20260815及本地testing来源。本轮同签覆盖安装dataReset=false，设备base.apk摘要与冻结产物一致，没有卸载应用或重新提取rootfs。
+
+实际CatalogStore刷新后，供给和内置全部共24项，末项为spatialdesktop-terminal.desktop；该项实际为BUILTIN、DEVELOPMENT、OPEN、launchable=true、installed=true，且不进入其他应用。通过应用中心相同StoreController.open路径启动一个新终端，真实窗口contentReady且Surface图像显示正常Shell提示符；长驻命令回执为Command:TimedOut，不把回执本身当作成功或失败，实际画面与窗口状态独立确认。随后精确关闭本轮测试窗口，未运行完整GPU/窗口矩阵或新增应用功能审核。管理页PixelCopy确认首页终端入口仍在；应用中心的外置PICO导航及列表末项头显目视体验不由本次目录状态检查代替。
+
+覆盖安装前后rootfs/home目录inode及用户mimeapps.list摘要相同，个人资料保留。覆盖后的生产自动准备达到SUCCEEDED、rootfs READY；13项GIO/xdg默认关联再次全部通过，Firefox/imv/Mousepad/Thunar/foot实际程序、初始软件与GPU标记及34条Fontconfig规则均存在，未手工补配置。本轮没有Android Release、公开供给上传或Git提交。
+
+## DeepSeek Harness商店圆角图标
+
+2026-10-28，用户报告商店图标为直角。原APK素材来自固定官方源码的`apps/desktop/resources/icon.png`，白色底板本身无圆角；现改用同一commit的[官方Windows圆角版](https://raw.githubusercontent.com/deepseek-ai/deepseek-harness/2fbf4359b82fb94c03dcce0b831660d87f12ea5c/apps/desktop/resources/icon-windows.png)。原1024×1024透明PNG随APK原样保留，商店drawable以Lanczos等比例缩放至512×512；原始SHA-256为`12064ff340e65872715cb18e56cfa9d3afe294fed98c81807d39e230a030d972`，输出为`f6f48f1e28a1bc0fde00fc04a861115c0492d6204be11c8666cc17b3bf2d955e`，来源及许可同步到sources.json和NOTICES.md。仅改APK商店素材，不变更已锁定的Linux应用包及签名供给。
+
+主机执行`:app:assembleDebug :app:testDebugUnitTest checkModuleBoundaries`通过，112项app JVM测试无失败；最终APK实际打包的drawable为512×512，四角透明、白色底板圆角像素检查通过。按默认1.0.50客户端清单构建，Android包versionName仍为1.0，Debug APK SHA-256为`a269129601548bba56b0068f59d8b87706c1a49cc433fcbadba92b7c2b7c1833`。使用`./scripts/install-linux.sh --configuration Debug`同签覆盖安装到PICO OS6.2.0，设备APK摘要与本地相同；未卸载、未清数据，rootfs及Linux home目录inode前后一致。
+
+验证预算为一次既有管理窗口检查、零Linux窗口、零完整矩阵。Debug目录检查成功，DeepSeek商店条目存在；当前为未安装下载项，现有icon_audit只绘制已安装项，因此未把该调用算作DeepSeek图标实际绘制通过。管理页PixelCopy成功但停在首页，窗口外PICO导航不在截图及现有调试入口可达范围，已请用户切到应用中心；DeepSeek卡片实际像素及头显圆角观感待验证。应用审核、命令隔离限制及G0～G6状态保持，Android Release不在本轮范围。设备端本轮请求JSON和捕获PNG已精确删除。
+
+## 首页最近文件的默认打开路径
+
+2026-10-28，用户报告首页点击最近图片和视频均启动Firefox，且窗口为标签崩溃状态。目标为PICO Swan、Android16/API36、PICO OS6.2.0、默认客户端清单1.0.50，沿用单PRoot/Smithay。实际软件为glib2 2.88.3-1、xdg-utils1.2.1-2、file5.48-1，诊断及交付均使用Debug，没有Android Release。
+
+真机按MIME查询的默认关联正确：JPEG/PNG→imv、MP4/WebM及Matroska别名→内置播放器、文本→Mousepad、目录→Thunar；GIO和xdg-mime一致。首页使用xdg-open，当前无完整桌面环境，进入generic分支；其xdg-mime文件类型查询调用file，后者对实际可读的近期JPEG/MKV输出非MIME的no read permission文字且退出0，因此无法选中默认desktop，随后按浏览器候选直接启动Firefox。当前Firefox主进程确实没有五项已声明MOZ_DISABLE_*环境；该路径绕开既有desktop覆盖，重新暴露已知运行域限制。本轮没有取得新minidump栈，不把所有Firefox崩溃归为同一原因。
+
+权限最小对照没有读取或记录文件正文：Guest uid1000的实际open成功，os.access与GIO均确认可读，包含home内600权限及共享存储文件；不能将file输出当作真实UID缺少文件权限。file自身启用沙箱时失败，单次独立`file -S --brief --dereference --mime-type`对照返回image/jpeg。依据[file5.48源码](https://raw.githubusercontent.com/file/file/FILE5_48/src/file.c)，该选项影响其沙箱路径；本轮只定位到此组合，不声称已区分Landlock、seccomp和PRoot的具体调用边界，未修改file、PRoot、权限或产品保护。此对照仅诊断一次，达到因果阈值即停止，没有把-S写入产品默认值。
+
+修复位于首页共享打开入口StoreController.openGuestPath，改用独立argv执行`/usr/bin/gio open -- <guestPath>`，沿用原有GUI准备、启动反馈与准入。GIO是已有glib依赖，使用标准MIME/desktop机制，未新增依赖、完整桌面或后台服务；它遵循用户默认选择和已有desktop环境，不按文件扩展名指定程序，也不以浏览器回退冒充成功。依据为[GIO默认应用API](https://docs.gtk.org/gio/type_func.AppInfo.launch_default_for_uri.html)、[GIO命令行实现](https://github.com/GNOME/glib/blob/main/gio/gio-tool-open.c)和[Desktop Exec规范](https://specifications.freedesktop.org/desktop-entry/latest/exec-variables.html)。没有修改个人默认关联、Firefox profile或签名软件包；第三方自行调用原xdg-open的file沙箱限制仍未修复，不扩大为整个Linux环境的兼容通过。
+
+`:app:assembleDebug :app:testDebugUnitTest checkModuleBoundaries`通过，使用`./scripts/install-linux.sh --configuration Debug`同签覆盖安装，未卸载或清数据。已验证设备包SHA-256为`53384ec9c0fd47a530f8dfaa3d5cffcb2389918ac37330da35468c208ad56af8`，设备实际DEX包含修复入口，DeepSeek圆角商店素材保持。共享构建输出随后发生变化，不作为本轮已验证制品；设备实际包另保留在忽略目录的verified-debug.apk。rootfs及Linux home目录inode保持，用户主MIME配置SHA-256仍为`7e8c8513728bde16a5f9bd0010844c55f6ec356cabf9c45454fe880e39e397c7`。
+
+验证预算为图片和视频各一次首页实际点击，串行执行、同时最多一个测试内容窗口，完整矩阵0次。先对既有管理页PixelCopy确定坐标，点击最近文件中的公开雪山JPEG，实际创建imv窗口，1600×900 Surface截图显示完整图片，随后通过正常关闭入口结束；再点击首页原有共享存储MKV，实际进入内置播放器PLAYING，2560×1440 HEVC、LIBMPV_ANDROID/MEDIACODEC/ANDROID_OPENGL_SURFACE，播放40206ms、964次Surface更新、errors0、droppedFrames0。未创建Firefox窗口，实播结束后媒体根与Linux窗口均为空。
+
+视频帧抓取第一次在播放中被既有入口以requires_paused_valid_surface拒绝；按要求暂停前窗口已结束，未重复打开视频，因此本轮不声称取得独立视频像素截图，也不推导完整媒体、性能或头显Gate通过。播放状态、持续Surface更新和原首页选择行为与图片实图分别记录。自有Guest诊断脚本、结果、设备端PixelCopy文件和包含用户文件名的首页临时截图均已精确清理，未写入最近文件、默认程序或用户视频；脱敏诊断及公开图片证据留在忽略目录tmp/recent-file-defaults。P6.1-027其余引导与头显范围、各应用审核及G0～G6状态保持。
+
+## 播放器文件选择器的路径栏与根目录导航
+
+2026-10-28，用户要求文件选择路径可编辑、长路径前省略、右侧主目录按钮，并允许从主目录向上直到根目录。原MediaBrowser把单个来源的授权根同时用作导航根，UI据此禁用上级按钮；初始无源窗口因此困在Linux home。现新增MediaFileBrowser分离导航命名空间与实际来源授权，`/`列出home、mnt、sdcard和storage等来源入口及祖先，主目录为`/home/spatialdesktop`；兼容`~`、相对路径、`/mnt/shared`、`/sdcard`、`/storage/self/primary`和Android已挂载共享存储路径。目录读取仍逐层有界、拒绝符号链接，未开放rootfs系统树或其它Host私有目录。
+
+路径栏使用标准BasicTextField，单行、关闭自动纠正，点击可编辑完整值，回车或字段右侧前往箭头提交；非编辑态使用StartEllipsis，保留末尾，文本宽度受权重约束，不挤走最右侧主目录图标按钮。主目录按钮清除未提交草稿并返回home，上级按钮仅在`/`禁用；不存在或不属于可用来源的路径显示无法打开此文件夹，旧列表及选择回调清空，可直接返回主目录。选片弹层允许焦点供标准输入连接使用；目录名及输入正文不进入日志。文件和字幕选择最终统一走MediaSourceAccess.resolve，不再被上一次来源的browser锁住，解码器和来源权限策略保持。
+
+资料核对使用[Android Compose输入文档](https://developer.android.com/develop/ui/compose/text/user-input)及[InputConnection接口](https://developer.android.com/reference/android/view/inputmethod/InputConnection)，当前Compose1.10.4、PICO SDK6.1.9。宿主未提供PICO专项skill，官方中文llms索引及TextField页本次访问失败；复用已验证SpatialPopup/按钮和标准Compose输入，不据文档推导PICO系统软键盘或头显最终合成通过。Debug补充media_ui_path_input，只允许ADB shell对精确播放器WindowId/rootId中已聚焦、IME_ACTION_GO的真实编辑器执行有界InputConnection替换，可调用实际编辑动作或留给可见前往按钮；不直接修改产品目录状态、跳过来源校验或输出输入正文。最初全局键盘注入受到其它当前编辑目标干扰，不能算作路径输入通过；最终以窗口绑定的真实连接和实际按钮共同取证。
+
+主机19项media-bridge、87项window-host单测、app单测、模块边界及Debug构建通过；新增3项导航回归覆盖home到根、共享存储别名与跨来源选择、相对路径、无效位置、隐藏项、字幕及符号链接拒绝。使用同签Debug覆盖部署，不卸载或清数据。完整检查包SHA-256为`67c3b0bee1151dbb3c0b320728975bf11a597f48c9771946abe14f67f12c5d95`；设备随后被更新为`e238b6fc8986b6e4845b2b469bc9f6702b2a9a0d6a38a2b7820a040dc095cd35`，APKAnalyzer核对导航、来源校验、播放器内容、控件及Activity五类反编译代码逐字节相同，并在该实际安装包补做路径输入、根目录和主目录界面检查。两个包及脱敏对照留在忽略目录tmp/player-file-picker，不把共享构建输出后来变化作为已测包。收尾时另一部署再次换包为`9d4ecdbe1e336c6c2324ede0ad541bc9692f220fc86a27c2470bee3f801a82d7`，本轮没有反复覆盖该包或重复验收；以上设备成绩严格绑定已列明版本，最新并行部署包不自动继承。
+
+最终同一播放器内确认：home的上级按钮可进入`/home`，再进入`/`后禁用；主目录按钮从根和错误路径返回home；输入`/mnt/shared`实际列出共享目录，输入`/sdcard/Movies/<自有夹具>`后，既有可见前往按钮和编辑动作均可跳转；长路径截图显示前省略且完整保留末尾path-tail-visible-20261028。错误路径只显示无法打开此文件夹，不复用旧文件列表。720×800选片浮窗与1968×1128主窗使用既有同一定位器，未新增内容窗口或Surface路径。
+
+跨来源选片从初始home窗口出发，在共享目录列表实际点击sample.mp4，进入LIBMPV_ANDROID的PLAYING并显示1920×1080元数据。样片复用既有测试集的30秒Big Buck Bunny，SHA-256为`badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6`；暂停后TextureView实际帧为正确片头，参考相关系数0.999976、RGB MAE0.881，referencePass=true。帧探针整体结果仍为error：整窗内部采样alpha为0，contentInteriorOpaque/contentPass=false；独立主窗PixelCopy未含视频区域内容，具体采样/合成原因未定位，新增I10独立保留，不把解码帧匹配或选片成功扩张为完整媒体、窗口透明度或头显Gate通过。
+
+开发修订及设备后续更新共使用四个串行自有播放器窗口，最大同时一个，最终完整检查在单窗内完成，未运行完整矩阵或追加开闭压力循环。公开样片与字幕仅复制到本轮唯一home/共享Movies夹具，结束后由同一普通Guest路径精确删除，两处清理均确认成功；原测试集、个人媒体、默认关联、rootfs/home和输入偏好保留。自有播放器关闭，设备端请求JSON、PNG、诊断脚本及夹具已清理；原始设备序列号、私有路径和输入正文未进入永久记录。P6.3-028-I09标已解决，应用审核、完整媒体与头显体验保持开放，Android Release不在本轮范围，G0～G6状态不变。
+
+## PDF阅读器与Zotero接入
+
+2026-10-28，PICO Swan、PICO OS6.2.0、Android16/API36，Debug客户端清单1.0.51与本地HTTPS供给pdf-readers-20261028-r1。四款经应用中心真实下载、签名安装和精确版本/512×512图标审计；固定来源、许可、完整依赖与服务核验见[供给记录](../../AppCenterServer/docs/pdf-readers-validation.md)。审核均保持unverified，管理员尚未确认，不勾选逐款应用TODO。
+
+| 应用与包版本 | 本轮实际通过 | 剩余范围 |
+|---|---|---|
+| Evince 1:48.4-1 | 正常入口及文件选择、嵌入与无嵌入中文、搜索定位第二页、翻页、缩放、文本批注另存与正常关闭 | 双文档关闭旧窗后的输入现象待定位，管理员确认开放 |
+| Okular 26.08.1-1 | 正常入口及Qt文件对话框、中英文三页PDF、搜索跳页、缩放、读取Evince保存的批注与正常关闭 | 自身新增批注保存及管理员确认未验 |
+| Papers 50.3-1 | 正常入口出窗，标准文件参数入口显示中英文三页PDF、缩略图、文本搜索及缩放，阅读窗口正常关闭 | 文件选择器路径输入/关闭待定位，自身批注保存及管理员确认未验 |
+| Zotero 10.0.6-1 | 正常入口资料库、实际文件对话框导入PDF、内置阅读器中英文、搜索跳页、翻页、缩放、创建批注及附件/批注数据库落盘 | 备注完整文字保存因换包中断；账号、同步、采集、引用及管理员确认未验 |
+
+测试预算按应用串行，基本操作各一轮；Evince字体样本对照和Papers文件入口对照短时各有两个自有窗口，随后精确清理，没有完整GPU/窗口矩阵或压力循环。已有其它终端窗口未操作。操作使用正常应用中心打开、标准desktop文件参数入口，以及当前Debug已有的定向键鼠、PixelCopy、正常关闭/精确强退探针。不会把出窗、签名安装或渲染器名称推导成GPU、性能或头显体验通过，G0～G6状态不变，Android Release不在本轮范围。
+
+Debug总构建、模块边界及21.0秒基础smoke通过，同签覆盖部署未卸载或清数据；本轮部署APK SHA-256为8aff55422c16d27ad7b071450c6398e4597ef1e65ecaa97a39fd97014f1e12df，设备摘要一致，home/rootfs目录身份及当时原始测试PDF摘要保持。Evince与Okular结果绑定该包。Papers测试期间宿主重建且设备APK变为107d3bbe6030c3f325531b24bd62acb681917e8c01cb0f70fcfb4ddb1879ac90，应用目录、供给配置和PRoot载荷与当前构建对应字节一致；其后Papers文件入口与Zotero阅读绑定该后续包。Zotero备注输入期间宿主再次重建，设备APK为c7348cb916440faa3f225f838ff03c33f4275ed0726afbb32a6ad2bdd604d9d5，未覆盖后续部署或把被中断步骤记为通过；最新包不自动继承前两包完整动态成绩。
+
+阅读素材位于[test-cases/pdf](../../test-cases/pdf/README.md)，包含嵌入Noto CJK子集的三页Cairo PDF及无嵌入STSong-Light/UniGB-UCS2-H样本，搜索标记为READER-AUDIT-1～3。初次手工样本的Type0 DescendantFonts和CID FontDescriptor误指向其它对象，独立渲染亦错误；修正为实际对象12和11后，原无嵌入样本在Evince正常显示中文，未修改产品字体、沙箱或渲染器。错误临时副本已删除，正确正式样本按测试集入口上传。
+
+Evince单窗创建PDF-AUDIT文本批注，通过真实另存对话框保存，落盘3092字节、SHA-256为5ea03736649c85d998d62f8e00729f266d8c088bece80489345425880365c90c；Annots、Text类型与UTF-16标记均存在，Okular可读取该批注。双文档对照关闭旧窗后，剩余进程/Surface仍有效而画面未响应输入，同时出现GTK未realize事件警告；根因未定，后续新建单窗全部操作通过不覆盖该现象，保留P6.3-012-I02。
+
+Papers文件选择器中定向路径输入只保留部分字符，取消及正常关闭未及时移除该对话窗口；在后续包上仍有此现象，不能单归因于第一次换包。标准`gio launch /usr/share/applications/org.gnome.Papers.desktop <PDF>`可实际阅读同一文档；对话窗口最终通过既有精确强退入口清理，阅读窗口正常关闭。日志有无会话D-Bus警告，但没有足够证据建立根因；没有新增关闭保护或替代渲染配置。一次临时可见性固定请求因宿主重建返回target_unavailable，已明确撤销，不作为因果结论，保留P6.3-040-I01。
+
+Zotero保留官方ARM64程序和原始启动脚本，没有新增沙箱关闭选项；实际导入公开自建PDF并在第三页创建文本便笺。换包后通过同一Guest的只读SQLite查询确认精确测试附件1条、对应批注1条，完整PDF-AUDIT备注标记未保存，故只确认批注对象落盘。未复制资料库或记录文件正文，未登录账号及安装浏览器扩展；保留明确命名的自建PDF示例条目供后续体验，不清除整个profile。只读核验脚本/结果、设备端抓图及临时可见性配置均精确清理，脱敏结果与公开素材画面留在项目忽略目录。
+
+收尾在后续安装包重新读取四款实际pacman版本，并从产品目录审计结果确认全部为OFFICE/DOWNLOAD、installed=true、OPEN，四份APK图标均为512×512且非占位。完整audit命令的全供给已安装断言未过，原因是设备没有安装所有既有应用，不作为本轮四款失败；四款定向断言单独通过。当前只剩其它工作创建的终端窗口，自有阅读器窗口均已结束；本地目录和文件服务ready。
+
+## Zotero网页登录的Cloudflare验证失败
+
+2026-10-28，用户报告Zotero10.0.6-1登录调用Firefox后，zotero.org登录页的Cloudflare验证长时间等待并失败；只保留域名与路径，不保存用户提供的会话参数。该范围此前没有登录通过证据，资料库与PDF阅读成绩不代表账号可用。
+
+当前Debug APK摘要为c7348cb916440faa3f225f838ff03c33f4275ed0726afbb32a6ad2bdd604d9d5，设备保留Zotero及文件管理器窗口，没有现存Firefox顶层窗口。先核对固定官方程序中的登录实现、Firefox配置及普通Guest网络；完整矩阵0次，必要时一次公开无会话登录页观察，最大一个自建浏览器窗口，不操作人机挑战、不提交账号。原因未定前不修改保护、用户代理、默认浏览器或用户profile。
+
+固定10.0.6官方程序的preferences_account.js明确调用startLoginSession，使用系统默认浏览器打开服务器给出的loginURL，并通过订阅和轮询取得结果；轮询等待上限10分钟，旧会话不适合反复重用。[Zotero新版官方说明](https://www.zotero.org/blog/zotero-9/)亦说明改为浏览器登录。当前跳出Firefox本身符合上游流程，不作为启动错误。
+
+用户补充关闭头显代理后Firefox仍认证失败；同一普通Guest只读检查中，www.zotero.org/login与challenges.cloudflare.com主域均成功解析、TLS验证并返回HTTP200，耗时约1.23和0.71秒。该检查没有执行挑战JavaScript，不能证明挑战子请求、浏览器指纹、服务端判定或最终登录通过。现存Firefox主进程及内容进程具备五项既定入口环境，近期有界日志计数没有发现沙箱失败、Firefox崩溃、DNS、连接重置或TLS错误，不能据此排除没有输出到该日志的浏览器网络异常。
+
+只检查Firefox少量明确的隐私/网络配置项与扩展元数据，没有记录完整profile、浏览历史、Cookie、口令、账号或登录URL。发现五个内置扩展与一个New Tab扩展，没有确证拦截扩展为根因；没有清除用户数据、修改默认浏览器或增加保护关闭项。[Cloudflare官方排障](https://developers.cloudflare.com/cloudflare-challenges/troubleshooting/challenge-solve-issues/)将网络、配置、扩展与误判列为可能原因，不支持只凭PRoot或一次超时判因。
+
+按单窗预算通过已有标准desktop入口打开Chromium的公开无会话登录页，留给用户手动对照人机验证，未自动操作挑战、提交账号或复用先前会话。Firefox与Zotero原窗口保留，诊断脚本和Guest结果已清理；错误码及另一浏览器对照结果待用户反馈，根因和修复状态保持待定位，PDF阅读成绩不覆盖网页登录范围。
+
+### 认证现场采集与关闭后的运行中提示
+
+2026-10-28用户要求在认证中记录日志，随后报告关闭Firefox、从Zotero再次发起时出现already running but is not responding。采集仅保留UTC、脱敏错误枚举、进程计数和窗口状态，不保存浏览器协议日志、Cookie、登录会话或页面正文。当前轮APK为a7691ee4abf6abc94c42a34c36b1ba77550a1806e10dade06100ce1d95e9525b，与上一轮不同，不能混用包版本动态成绩。
+
+13:23:42 UTC首次采样见Firefox PID965、Zotero PID714，窗口可见且Surface有效；13:23:57 Firefox元数据尚存在但进程stat已不可读；13:24:11后相关窗口全部移除。随后同Guest未发现Firefox/Zotero进程，已有.parentlock通过真实fcntl(F_GETLK)检查为未占用，无锁属主PID。该文件存在本身不代表锁冲突，未删除锁、未强退未知进程或清除profile；既往输出中的通用NS_ERROR_FAILURE没有充分时序和调用栈，不能判为本次Cloudflare根因。准备一次正常入口启动复验，不操作人机挑战。
+
+13:26:56 UTC，一次标准Firefox desktop入口打开无会话公开登录页，产生PID4950、94线程且可见/内容就绪的窗口；下一次采样窗口已移除，是否由用户手动关闭待确认，未标为崩溃或修复通过。旧窗结构化事件有正常container_close_request和container_closed，不能据此解释新窗口。后续采样时没有活跃浏览器窗口；持续记录设10分钟硬上限，不追加开窗或改动用户配置。尚未取得Cloudflare明确错误码或浏览器网络请求级证据，普通应用日志不能替代该层诊断。
+
+### 精确报错对应的Turnstile错误族
+
+2026-10-29，用户确认当前Zotero网页登录仍失败，完整提示为“Security check failed. Please try refreshing or using a different browser.”。上一轮有界采集已于2026-10-28 13:33:38 UTC完成600秒、40次状态采样，只取得一条通用NS_ERROR_FAILURE，没有Cloudflare数字错误码；采集结束不代表认证恢复。
+
+直接核对当前公开登录页引用的[官方captcha回调脚本](https://www.zotero.org/static/js/captcha-callbacks.1777573333.js)，3831字节，SHA-256为4d952af95953240f4ee0ded528e1cb9c1418a685efa5aed41f5e7ebdd4a065f0。turnstileErrorMessage按Math.floor(Number(code)/1000)分类，该完整文案只对应300和600两族；验证脚本未加载、超时和浏览器不支持均使用其它提示。结合用户文案，可将当前现象缩小到Turnstile挑战执行/校验失败，仍不能从通用文案得出具体数字码、服务端判定原因或确认PRoot/Firefox为根因。
+
+[Cloudflare错误码说明](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/)与[错误回调](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/)支持该分类。当前Zotero错误回调没有消费返回真值，按官方契约浏览器控制台应进一步输出原始警告码；未取得同回合控制台数字码，不把普通logcat、基础HTTP200或脚本源码检查当作原故障通过。
+
+当前ADB检查失败，无法继续读取头显上Firefox的控制台或执行新的动态对照。已询问同头显同网络下Chromium的实际结果：另一浏览器通过才继续收敛Firefox特有路径，两者均失败则继续核对共同网络/设备及站点判定；这些是待执行的诊断分支，尚未形成结果。保持用户profile、默认浏览器与既有保护配置，不采用伪装用户代理、屏蔽验证或伪造成功作为修复，应用审核及登录状态仍未通过。
+
+
+### Cloudflare具体错误码与独立资料目录对照
+
+2026-10-29继续分析认证，当前设备Debug APK SHA-256为`f251fcdd8b889344d13227badda60e38d470db5ed58e892dcc65b9cf119f224a`，实际PRoot剥离后摘要仍为`86fc5d1f2523657fde2316ffdd374c135badaec396871d9a2647a8ced0f2334b`，前述会话复用/真实netlink修复保持。用户原Firefox25182和Zotero24331窗口不关闭；新建自有诊断窗口串行，完整矩阵0次，不提交账户、不操作挑战、不修改默认浏览器或用户profile。
+
+首轮独立Firefox资料目录只开启`devtools.console.stdout.content`，公开Zotero登录页观察90秒没有数字码，仅取得WebGL日志计数；正常关闭、退出0、临时目录清理通过。此日志入口只覆盖console API，不能据此宣布挑战成功或排除未打印的页面异常。随后查固定Firefox157.0.1源码，在独立诊断进程启用`MOZ_LOG=PageMessages:5`捕获nsConsoleService页面异常，stdout/stderr只经内存白名单过滤，未落原始日志、URL、Cookie、token、账户或输入正文，也未启用WebDriver/远程自动化。
+
+Cloudflare官方[兼容性检查页](https://debug.challenges.cloudflare.com/)在同一设备与网络中约63.9秒回调错误`300010`，临时资料目录同样失败；实际页面显示Privacy Tool Interference Detected及Graphics Information Appears Fake。直接核对官方检查页的detectWebGLSpoofing源码，其可疑字符串列表包含Mesa，该函数片段SHA-256为`663d2803501d80adebd35a0b28c54a62d9d3e5ff775bed7be9688525cef3a70b`。这是检查页对图形字符串的启发式判断，不能单独证明本环境伪装了GPU，或认定该字符串就是生产挑战拒绝的完整原因；不修改身份、伪造GPU信息或屏蔽校验。
+
+同一普通Firefox实例先读取本地公开能力探针，再通过原Firefox profile远程转交公开Zotero登录页：navigator.webdriver=false，安全上下文、Wasm验证/真实导出执行、SubtleCrypto摘要和重复Canvas读取均通过；WebGL1/2均能创建、getError=0。实际WebGL公开信息为vendor Mesa、renderer Adreno (TM) 650, or similar，不能把这个Gecko公开值当作物理GPU型号或据此改写既有A840证据。固定源码SanitizeRenderer.cpp会将600及以上Adreno归并为650，webgl.sanitize-unmasked-renderer默认true；这是Gecko原有信息归并，未在本轮关闭，也未以图形字符串替换作为认证修复。随后Zotero原站页面异常在约17.4秒明确报告`600010`，原网址转交返回0，正常关闭退出0，未触发强退或遗留自有子进程。基础浏览器能力存在，缺少JS/Wasm/WebGL或用户旧资料目录损坏均不能作为已证根因；同机Chromium153.0.8010.36-7以原包装器、独立XDG配置及仅输出日志的参数对照，未启用自动化或改变保护；本地能力页能执行，但WebGL1/2未建成。随后公开登录页长期处于加载，同时出现系统gcr-prompter密钥环窗口；已请求用户自行完成设置或解锁，不输入或记录密码、不改password-store、不把取消保护作为修复。该对照暂不能判断Cloudflare通过与否，已按预算正常关闭临时Chromium，退出0、无强退，临时profile与自有子进程清理通过；用户原Firefox/Zotero窗口保持。密钥环仍需用户在正常使用时完成，未把无回复当作同意或已完成。
+
+Android当前默认网络精确解析为WIFI、未标VPN，非全量dumpsys中任意VPN字样推断；全局HTTP代理两项未配置，设备时钟相对开发机约快17.3秒（往返约0.29秒）；未修改网络或时间，尚不能由此排除独立VPN或站点出口策略。官方[错误码说明](https://developers.cloudflare.com/turnstile/troubleshooting/client-side-errors/error-codes/)将300/600列为通用挑战失败，不能从末尾数字自行推断封禁理由；官方[排障说明](https://developers.cloudflare.com/cloudflare-challenges/troubleshooting/challenge-solve-issues/)亦明确PAT401及特定测试子域DNS失败可能正常。本轮未将这些现象单独判为根因，验证码保护与原问题状态保持。
+
+头显自带浏览器com.picoxr.browser在同一网络打开官方检查页，用户反馈检查通过；已有WebLayer调试接口的只读检查取得navigator.webdriver=false、Turnstile隐藏响应非空，但检查页仍有Turnstile Failed Despite Passing All Checks的失败卡片，不能据单项状态写成全部诊断成功。读取只返回布尔值及固定提示，不读取凭据内容、不启用自动化或修改页面；新建ADB forward在finally精确移除。Android VR页面未暴露uiautomator树，未抓取整个头显画面或其它应用内容。
+
+随后在同一原生浏览器打开不带会话的Zotero公开登录页，只读DOM显示登录表单存在、Turnstile响应为空、按钮disabled=true、captcha-feedback为Security check failed对应文案；不读取表单值。原生浏览器亦未完成原站验证，因此此前仅据检查页把范围收窄到Linux浏览器的判断已修正；当前仍需区分共同网络/站点判定与两种浏览器环境的影响，不能宣布Firefox专有根因或提供已验证的原生浏览器登录替代方案。用户明确暂不处理密钥环，不继续该项配置。
+
+原生浏览器先确认表单无输入后，采集一次父页刷新75.2秒：Zotero主文档和9项静态资源、Turnstile api.js及已覆盖挑战资源均返回200，原站仍有安全失败反馈、响应为空、按钮禁用。再补齐相关iframe的只读Network/Runtime观察85.5秒，取得原生浏览器的300010、3个子框架及25条脱敏事件；可见响应均200，5项ERR_ABORTED伴随挑战框架替换，未以此单独认定网络根因；没有获得完整worker内部验证流的覆盖，不能将部分200写成所有挑战网络正常。只记录来源类别、状态/错误枚举、缓存标志和Ray ID，不记录完整URL、请求/响应正文、headers、Cookie或凭据。所有ADB forward按本次端口精确清理；只读调试也可能影响挑战时序，因此后续网络对照要求在调试连接断开后由用户手动刷新，不把诊断配置的失败扩大为所有普通使用场景。
+
+官方检查服务api/check本轮服务器时间相对开发机约快17.0秒，头显相对开发机约快17.3秒，二者基本对齐；没有修改时钟。CloudflareRayID已保存在忽略目录的脱敏结果中，可供用户后续向站点支持提供，但Agent未主动发送反馈或消息。用户按手机热点、VPN/代理保持关闭及自带浏览器手动刷新Zotero公开登录页完成对照，随后明确更正为热点下最终成功，只是页面加载和验证都等待很久；先前“热点下仍失败”不作为最终结果。该结果来自用户头显目视，未记录精确时长；说明当前环境能够完成挑战，网络出口或连接质量可能参与，但没有原网等长等待、切回复验及完整验证流证据，不能宣布原网络被封或所有延迟均由网络导致。已暂停进一步认证开窗，按用户随后报告优先检查Ctrl状态异常。
+
+Zotero10.0.6-1固定程序preferences_account.js的客户端会话等待上限为10分钟，旧等待须先取消再发起新的登录会话；热点下浏览器验证通过不自动等于原Firefox入口、账号关联或同步已通过。浏览器与Zotero间通过服务端订阅/轮询完成关联，账号输入及最终确认仍由用户完成，不调整该上限或记录会话链接。本轮没有产品代码改动、换装APK、清用户资料或新增保护降级，Android Release不在范围。收尾最初两窗的稳定ID已不在，但同一Firefox/Zotero应用有新PID与窗口；Agent没有对用户两窗发出关闭或重启指令，变化原因未核对，不以此推断数据清理。
+
+
+
+### 重复登录的浏览器复用路径
+
+2026-10-29用户明确优先解决首次登录能打开Firefox、再次登录提示already running but is not responding，Cloudflare验证暂缓。当前尚未取得该重复操作的进程、配置锁与D-Bus同回合对照，不能把早先进程退出后的空闲锁推导为本次没有活跃持锁者。
+
+固定Firefox源码的toolkit/components/remote/nsRemoteService.cpp在GTK/DBus构建中选用nsDBusRemoteClient，后者在G_BUS_TYPE_SESSION上调用已有profile实例的OpenURL；初次启动可独立完成，后续远程请求失败才可能继续走真实profile锁冲突。既有[2026-10-13真机记录](#firefox关闭内部沙箱配置与视频解码验证)已经观察到辅助命令未接入同一D-Bus会话时出现相同锁定对话框。这证明一种可复现机制，不自动证明当前用户触发属于同一原因。
+
+故障版本的公共GuestAppLauncher没有为普通GUI/终端提供会话DBUS_SESSION_BUS_ADDRESS，Thunar、Mousepad、GIMP的旧wrapper各自使用dbus-run-session；Zotero和Firefox入口保留原程序。缺少总线或继承不同私有总线因此按下节真实远程服务与profile锁对照核验；当前产品已由同一Guest会话管理共享总线，GTK wrapper不另建私有总线，不给每次Firefox创建独立profile、删锁或强退仍在使用的实例。最终产品普通网址复用及切换默认浏览器的范围见[调用方旧修复审计](#调用方旧修复审计与切换默认浏览器回归)，原登录按钮与Cloudflare成绩仍独立维护。
+
+当前项目ADB入口的配置目标与本地回环目标均未连通Windows ADB服务器，已执行原入口有界恢复并询问用户实际确认连接的入口。设备证据恢复前不把上述代码核对标为已解决，也不据此实施未经设备对照的全局启动行为变更。
+
+### 普通网址复现与同总线对照
+
+2026-10-29项目ADB恢复后，目标Debug APK为858ac174aa2390a09dface33fd4e3a441bc147b80ae1ef75e445726376839163，测试在原PRoot与实际Firefox profile进行。初始无Firefox进程，fcntl配置锁未占用，旧兼容锁链接指向已退出PID；没有删锁。正常应用中心打开Zotero后，其进程20233没有DBUS_SESSION_BUS_ADDRESS。
+
+使用同一标准GIO/desktop HTTP入口打开公开普通网址：第一次创建Firefox主程序20925，真实文件锁和兼容锁都归该进程，主程序/内容进程均无会话总线；第二次调用创建另一个主程序21637及921×360错误对话框，PixelCopy实图与用户报告的already running but is not responding完全相同，原锁继续归20925。两次调用没有使用登录会话或提交账号，因此故障可独立于Cloudflare复现。
+
+正常关闭自建错误框及首个浏览器，确认进程已退、锁空闲后，在同一PRoot、同一profile通过既有dbus-run-session创建独立诊断总线；真实ListNames回应成功。第一调用的Firefox25044在该总线上注册org.mozilla.firefox远程服务，第二次调用返回0，仍为同一主程序/持锁PID、同一窗口和总线身份，没有新增错误框；真实远程服务继续存在。该对照支持缺少共同会话D-Bus导致重复打开无法转交已有实例，修复应在公共启动环境承担。
+
+本机Snap Firefox157.0的临时headless对照两侧都出现提示，未隔离出总线影响，不作为设备结论；临时profile和进程已清理。目标独立对照有时间上限，后续PixelCopy返回target_unavailable，故未补写该独立对照第二网址的像素导航通过；仅保留真实同进程/总线服务及错误框消失证据。公共修复现已部署，产品普通网址同实例与实页结果见[调用方旧修复审计](#调用方旧修复审计与切换默认浏览器回归)，不能继承为Zotero原登录按钮或账号认证通过。
+
+
+### Zotero原登录入口的共享总线复验
+
+2026-10-29，在Debug修复APK `7d55c7be90c2fb6e30bf08ff532a143177f2e19bd7dd5bb54958d2a179e0c091`上，Zotero31832与Firefox1168均继承固定`unix:path=/run/spatialdesktop/session-bus.sock`，单一受监督dbus-daemon31796提供真实认证Ping与远程服务。通过Zotero设置的Account/Login第一次打开Firefox，取消等待后再次点击Login，仍为同一Firefox进程与窗口；只采D-Bus消息头的独立计数取得一次`org.mozilla.firefox.OpenURL`真实调用，未采消息正文、登录URL或账户内容。该结果证明原按钮重复调用可转交已有实例，不能据此宣称Cloudflare挑战或账号登录成功。
+
+公共修复由GuestAppLauncher在普通GUI/终端启动前确保单一UID1000会话总线，确认监督注册身份及真实Ping；取消或未知交付不创建第二个daemon，失败明确返回`session_bus_unavailable`。只在旧PRoot确认退出后清理本会话固定socket；GTK wrapper继承共同总线，Fcitx专用总线保持原用途。没有删除Firefox profile锁、创建用户资料替代品、按Zotero特判或增加保护关闭项。daemon启用`--syslog-only`，避免D-Bus激活argv将登录链接写入Guest stdout。
+
+98项runtime JVM测试含8项新增会话总线并发、取消、身份变化与清理边界检查，Debug完整构建与后置Gate通过。原修复版本基本smoke通过，同签覆盖前后rootfs/home目录身份保持；后续共同环境版本`8cc97d2fdd1317ae23c1ec2b13c141e3386d886c929d658fe3b31067de59bf15`从实际APK核对控制器、启动地址、清理与GTK wrapper，执行一轮既有GPU/窗口回归55项通过、0失败，未重装或重启用户窗口。其它并行专项随后部署的新APK不自动继承这次动态验证，Android Release不在本轮范围。
+
+### Firefox认证页关闭后的退出阻塞
+
+同一轮随后发现另一种真实故障：收到正常关闭请求并移除窗口后，Firefox主程序仍可能存活几十秒，期间真实profile文件锁保持占用；公开普通网页曾在1.023秒自然退出，因此不能把所有关窗均判为进程未退出。用户继续使用头显，后续只对Agent创建的独立临时诊断profile及自有窗口进行退出取证，不修改用户资料或要求暂停使用。
+
+隔离诊断窗口win-74f71dce-3cfe-427d-a356-d8fe617895aa的正常关闭在native事件中依次取得normal_close_requested、toplevel_closed和close_ticket_closed，进程仍存活超过31秒。另一次公开Zotero登录页诊断，主程序4324在正常关窗后停留于futex等待，退出阶段仅取得quit-application已完成及后续blocker注册日志，最终88.189秒以SIGSEGV退出；没有强制结束主程序。最后一条TrackingDBService注册日志不证明它是阻塞来源。该第二问题仍在定位，不能因共享总线复用通过就宣布“关闭后立即重开”已解决。
+
+临时诊断只启用AsyncShutdown日志并白名单保留内部阶段、blocker名、PID/起始时间和统计；没有保存原始stdout或页面数据。后续采样器经FIFO在内存解析，只输出脱敏调用栈；首轮FIFO读取不完整导致采样数据不可用，不计为调用栈证据。诊断profile在自有主程序和子进程退出后精确清理，用户正在使用的浏览器不强退。
+
+
+第四轮有界采样取得主线程与Socket Thread各最后500个一致样本；原始采样JSON只经FIFO在内存解析，没有写盘。主线程在`nsObserverService::NotifyObservers profile-change-net-teardown`内等待`nsHttpConnectionMgr::Shutdown`。Socket Thread反解固定157.0.1-2同载荷ELF符号后，栈为`stun_getaddrs_filtered → nr_stun_get_addrs → NrIceCtx::GetStunAddrs → StunAddrsRequestParent`；其真实接收syscall207在Unix socket136上阻塞，flags为02、无O_NONBLOCK，内核wchan为`__skb_wait_for_more_packets`。Firefox需要PF_NETLINK/SOCK_RAW/NETLINK_ROUTE，却实际取得Unix socket；正常关闭请求无法使网络线程处理已排队的关闭事件，最终看门狗保存采样后以SIGSEGV退出。
+
+固定PRoot上游原实现会先探测网络配置写权限，失败即把所有NETLINK_ROUTE替换为AF_UNIX/SOCK_DGRAM，合成接口、地址与成功ACK；假回复耗尽后让recv进入始终空的Unix接收队列。Firefox固定源码的STUN枚举使用RTM_GETADDR及NLM_F_ROOT，而不是原生桌面前提下可假定成功的操作。此处问题由PRoot承担，修复0012完整撤除替换、合成与相关FD记账，保留真实内核返回，不修改Firefox/WebRTC保护、用户profile、关闭时限或Cloudflare判断。宿主无权执行的网络操作仍为受限，不能把错误吞掉或伪造空接口当作成功。协议依据见[Linux netlink](https://man7.org/linux/man-pages/man7/netlink.7.html)，Android平台权限约束参见[Android16应用策略](https://android.googlesource.com/platform/system/sepolicy/+/android16-release/private/app_neverallows.te)，实际支持范围仍须以本机普通UID结果为准。
+
+主机新增外层真实seccomp ERRNO策略，在原生/PRoot加速/普通ptrace三条路径分别拒绝netlink创建与只读发送，21项断言通过；实际描述符保持AF_NETLINK、EACCES不转成功、接收不生成回复、其它Unix socket可创建。原有完整PRoot回归通过，最终部署及原故障复验见下文。
+
+
+最终Debug1.0.51 APK SHA-256为`6a51a578be2fdc2e19fc9b74aaf40753874ba60623ca03d3819d81c61895e78b`，同签覆盖、dataReset=false，设备摘要一致，rootfs20260815与home目录inode均保持。固定PRoot主制品SHA-256为`9ca2dece8ef804204dc6c9476c17a2fe7a12e2c77ac5a5550f0ecf8da6f7a159`、Build ID为`efe382445497bab69cfc1f8691e92bacd88e8588`；APK按AGP剥离符号后的SHA-256为`86fc5d1f2523657fde2316ffdd374c135badaec396871d9a2647a8ced0f2334b`，与固定制品经同一llvm-strip处理逐字节相同。实际DEX再次核对公共总线控制器、继承地址、会话清理和GTK wrapper，未因其它并行专项丢失修复。
+
+最终版本普通UID1000最小RTM_GETADDR请求在0.1499秒取得真实AF_NETLINK描述符（SO_DOMAIN=16）、发送24字节并接收7条RTM_NEWADDR消息，不保存接口名、地址或数据正文。此固件支持该只读请求，旧实现因配置写权限探针而替换全部NETLINK_ROUTE的判断不成立；不能据此推断普通UID取得CAP_NET_ADMIN或任意网络配置权限。Firefox157.0.1-4及Zotero10.0.6-1均保持原包，无Firefox源码/偏好修改。
+
+正常应用中心启动Zotero28334，经Edit末项Settings进入Account/Login，Firefox29364建立原profile持锁实例。取消等待后再次点击Login，消息头计数取得1次真实OpenURL，仍为同一主程序与窗口，没有新错误框。收到正常关闭请求后，观察到normal_close_requested、toplevel_closed、close_ticket_closed，0.85秒内原PID消失、真实锁释放，无force_process_signal；随即通过同一原按钮重新打开Firefox31573，真实锁归新PID，窗口及内容就绪，没有already running对话框。之后标准GIO公开网页转交同一新实例，2151×1286 PixelCopy显示完整Example Domain页；该图不含会话登录URL，既有内部沙箱提示保持，不据此宣称Cloudflare认证成功。设置页一次早期截图全透明，未作为画面成功证据。
+
+624项JVM、Rust及PRoot主机检查、Debug构建与模块边界通过；构建脚本执行期间被其它专项增补前部行，已运行的Bash在Gradle成功后发生文件读偏移并报st command not found，未修改正确的现有脚本。使用当前脚本的固定后置部分单独补齐libalpm页/锁/事务检查、19项实际Mesa源码边界、37项JNI导出、ABI/16K/资产断言并通过，没有重复整套主机测试或把中断当完整脚本退出成功。最终同一安装版本完成一轮共享GPU/窗口回归，56项通过、0失败、254.1秒，覆盖单PRoot/Smithay、Turnip/Zink L1与实际像素、全屏/resize、双顶层/parent、popup/subsurface、强退与单轮关闭收敛，结束再次核对APK摘要一致；测试及应用自有窗口均已正常收尾。只故障注入用例包含预定强退，不将其归于实际Firefox关闭。Android Release、Cloudflare账号认证与四款应用管理员审核不在该通过范围。
+
+## 原窗截图编辑与独立空间贴图
+
+2026-10-29，在当前原窗截图上增加Snipaste核心操作：Ctrl+Alt+A冻结当前内容，OpenCV识别矩形候选，悬停预选、滚轮选择包含区域或拖拽框选；松开后进入PhotoEditor，支持画笔、矩形、椭圆、直线、箭头、文字、颜色、粗细与撤销重做，再复制、保存或生成独立空间贴图。当前仅识别可见矩形边界，不宣称获取任意Linux工具包的控件树，也不截取其它Android应用或整个PICO空间。
+
+目标设备为PICO Swan、Android16/API36、PICO OS6.2.0，固件指纹Pico/swan/swan:16/BQ2A.260122.002-BP2A.250705.008/20261022070807:user/release-keys；工程BOM6.1.9，沿用既有单PRoot、单Smithay及L1显示主路径。本轮使用Debug及既有本地testing供给，截图编辑/贴图及63项共享回归版本APK SHA-256为752263f77d3207c30ccbdd5c13b153731ffe05c4275ddbd5b6882eda8199988b；播放器取像修正版在本节下文单独记录。最终截图/播放器取像、Back及鼠标去重版Debug APK SHA-256为f251fcdd8b889344d13227badda60e38d470db5ed58e892dcc65b9cf119f224a，覆盖安装没有卸载或重建rootfs/home，设备与本地APK摘要完全一致，rootfs20260815保持READY；Android Release不在本轮范围。
+
+开源复用固定为[PhotoEditor3.0.2](https://github.com/burhanrashid52/PhotoEditor/tree/v.3.0.2)与[OpenCV4.12.0](https://github.com/opencv/opencv/tree/4.12.0)。PhotoEditor提供实际绘制、文字、图层撤销重做及位图导出；捕获、工具栏、剪贴板、保存、空间窗口和生命周期由Host适配。没有安装额外Linux桌面或截图应用。两个Maven AAR的URL/hash/许可锁定在versions/manifest.json，MIT、Apache及OpenCV第三方许可随APK的screenshot-licenses资源分发。上游PhotoEditor AAR约148KB，OpenCV AAR中的arm64原生库约23.47MB、压缩约9.34MB；Android最终仍只打包arm64。OpenCV在显式截图后才加载，分析最长边1024像素的样本，最多检查4096个轮廓并保留256个区域加整窗；不连续观察屏幕，不引入常驻抓屏服务或新显示renderer。
+
+官方依据包括[PhotoEditor构建与接口](https://github.com/burhanrashid52/PhotoEditor/tree/v.3.0.2)、[OpenCV Android接入](https://docs.opencv.org/4.12.0/d5/df8/tutorial_dev_with_OCV_on_Android.html)、[轮廓层级](https://docs.opencv.org/4.12.0/d9/d8b/tutorial_py_contours_hierarchy.html)、[Android PixelCopy](https://developer.android.com/reference/android/view/PixelCopy)及[MediaStore](https://developer.android.com/training/data-storage/shared/media)。PICO中文索引与直接相关页面未取得可读正文，英文索引声明OS6.1；本轮复用固定SDK中已验证的Planar声明、Activity委托及带tag开闭路径，新增贴图能力以本次目标真机事实为准，不由网络失败推断系统能力。
+
+编辑视图按原始选区像素布局，显示空间不足时只应用View显示变换；导出不包含遮罩、工具栏或缩放后分辨率。PhotoEditor的透明裁边选项会裁掉末行/末列，适配层显式禁用该裁边，保留原始RGBA尺寸。截图编码、轮廓分析、文件和MediaStore写入离开主线程；单次PNG最多16MiB、源帧最多2000万像素。复制使用最近8张私有缓存与窄FileProvider URI，并同步Wayland image/png；显式保存通过IS_PENDING事务写入共享Pictures/SpatialStudio，失败删除本次未完成行，不申请新的全盘权限。
+
+框选失焦、尺寸变化、销毁及Esc/右键会取消；选区已进入编辑时视为未保存稿，PICO注视或IME导致的焦点切换保留内容，窗口尺寸变化或销毁仍结束本次编辑。源码既有失焦即取消在用户继续使用头显时中断了最初两次复验，未将这些中断记为通过；最终按连续手势进入编辑后，标注及输出完成。输入仅分发到本次编辑View树，Guest按键在捕获前释放；主键触摸与generic鼠标事件去重为单次完整手势，失焦或取消时清除按下状态；三项序列测试覆盖重复、非主键与取消恢复。Android Back由应用级BackInputCoordinator去重，取消截图后或关闭贴图后不把同一次平台回调传给底层应用。
+
+贴图使用独立screenshot-pin容器、HOST_IMAGE来源、稳定WindowId与Host文件所有权。原始PNG独立于源应用窗口，显示按比例fit，支持窗口移动/resize、图片缩放、透明度、复制和保存；最多16张且合计6400万源像素。Activity配置重建恢复原WindowId、文件、缩放与透明度，迟到旧端点不能注销新端点。关闭精确清理本图，进程退出后不承诺恢复贴图；已显式保存的文件不随关闭删除。贴图复制另建剪贴板缓存，不能把即将删除的贴图文件URI交给Android剪贴板。
+
+主机验证：完整Debug构建管线、627项JVM测试、模块边界、窗口/剪贴板/PRoot/renderer与后置JNI检查通过；最终鼠标事件去重与Back修正后，101项窗口与122项app测试及完整Debug管线再次通过。一次并行Gradle检查污染了增量DEX产物，初始APK缺少实际宿主类；隔离该缓存后串行重建，确认DEX含类定义并完成后续真机验证。OpenCV与媒体共享选定NDK的libc++，合并任务逐字节检查实际选入库，避免依赖顺序静默换掉媒体运行时。
+
+真机专项通过：固定800×600嵌套矩形正确识别内外区域及整窗，候选数量受限；正常应用中心终端入口完成600×400框选，矩形绘制、撤销和重做后的PNG包含6068个红色标注像素，全部选区尺寸保持。另一张600×400 PNG含箭头与固定SpatialStudio文字，实际通过MediaStore写入共享目录并读取验证；没有将截图工具栏写进图像。矩形结果SHA-256为ee7fd8d10338a094b712cc709c313831b23f465beae7bbdee50d71669b3c249d。
+
+同一源窗口创建600×400独立贴图，缩放125%、透明度50%及Activity重建后的值均保留；688×448宿主Window的PixelCopy取得真实箭头图像，外缘alpha0、内容中心alpha127。关闭源终端后贴图继续存在并可复制，关闭贴图后复制缓存仍逐字节可读。独立GTK客户端随后通过标准GdkClipboard image/png原始流读取600×400 PNG，4654字节，SHA-256为15f8f32979b87acc221c38ccec8f155805769bf12fc7a8223fd59ddc6e6e62fd；未绕过共享图片解码器保护或宣称所有应用高层粘贴均已审核。
+
+截图编辑/贴图版本执行一次完整共享回归，63项断言通过，覆盖Turnip/Zink L1与实际驱动、方向/全屏像素、自然尺寸变化、双顶层、parent嵌入、popup、subsurface、强制退出与一轮关闭收敛。使用下列命令校验已安装APK摘要后跳过重装，保留用户正在使用的窗口；本轮未重复矩阵。
+
+```bash
+./scripts/smoke-device-linux.sh --configuration Debug --skip-install --full --quick --loop-count 1
+```
+
+播放器专项先从正常应用中心打开空播放器，再通过实际选择文件按钮、路径编辑/Go与可见列表选择既有公开Big Buck Bunny样片。第一版框选虽导出600×400 PNG，但RGBA全零，不记通过；视频位于独立TextureView，单独Window PixelCopy不能证明取得视频。修正版以原窗口像素保留控件，再通过既有TextureView.getBitmap读取实际视频帧，按真实窗口位置补在控件下方，保留黑边及内容小圆角；未有真实Surface更新或取像失败时明确失败，不生成空帧冒充成功。
+
+修正版同一正常文件入口确认LIBMPV_ANDROID、1920×1080播放，定位公开片段后取得600×400真实视频截图，184043字节、4736种RGBA值、非空alpha，SHA-256为b0e1daa7619ec85123e7403ee47c8740a692331c88547097e2ee8fb04ed02de5。该变更只补截图读像，未替换播放、GPU或窗口模型；完整共享矩阵未重复，修正版针对播放器及Linux截图路径复验。共享smoke另补--skip-install摘要断言与探针所有权过滤：仅操作新增且实际appId为固定测试探针的根窗口及其明确嵌入子窗口，排除历史事件和用户应用；3项身份边界测试纳入主机总入口。
+
+最终安装版本再次验证自有foot窗口的600×400标注PNG及6068个红色像素，截图Back按键与平台回调只取消编辑，源窗仍OPEN；贴图Back关闭后，将同一次平台回调投向源Linux窗口也保持源窗OPEN。同版播放器也通过Back按键/平台回调取消截图且保留播放器，随后重新框选取得600×400实帧PNG，185596字节、4881种RGBA值，SHA-256为986ca7022c3b14459fdd4eb644ad4cd1efa789e96960cf9da2674e493d64253a，人工查看为公开样片云层画面。所有测试窗口按记录的稳定ID关闭，没有遍历关闭用户应用。共享存储的本轮导出样图在读取字节验证后，按准确名称和MediaStore行ID删除；已知设备端PixelCopy捕获文件逐项删除，既有公开视频及用户文件保留。
+
+实体键鼠手感、头显世界位置/光学观感、更多真实工具包控件吸附覆盖及QQ原生截图仍独立待验；不把本次图像边界识别、宿主像素或63项回归扩展为所有G0～G6与应用审核通过。
+
+## 截图选区持续调整、精简贴图与快捷键设置
+
+2026-10-29，用户反馈首次框选后及标注后都不能调整选框、常驻说明和贴图工具栏冗余、粗细滑块难操作、重做缺少反馈、文字不能调整大小或角度；要求默认F1截图、F3贴图、Shift+F3关闭全部贴图，以及设置→功能中的默认开启总开关、快捷键设置/删除/恢复默认。上述属于宿主交互与编辑模型，不归因于Guest应用或GPU；原P6-021范围按本节更新，头显观感仍单独确认。
+
+实现保留整张冻结帧和同一PhotoEditor实例，裁切成为独立视口：蓝色选框四角及四边中点共八个手柄始终可调，选区工具可拖动范围，缩小再扩大不丢原始像素和标注。手柄重叠时选最近点，移动与边界约束由纯函数覆盖；导出时在整帧标注完成后裁最终选区。工具栏改用与管理页一致的中性浅色、深色图标与圆角，按选区定位且限制宽度，删除常驻说明；粗细改为有数值的加减档位。文字在选区中心创建，按用户补充要求直接在画面中拖动文本框四角缩放、上方圆形手柄连续旋转，不用固定角度/倍率按钮；文本本身可拖动，长按再次编辑文字，变换纳入撤销/重做；撤销与重做按有效历史启用，空历史明确变灰。
+
+贴图保留图片与系统窗口操作，移除底部工具栏和透明度滑块；Ctrl+C直接复制并短暂提示“图片已复制”，Ctrl+S保存，Esc关闭，鼠标滚轮/双指缩放保留。编辑稿F3输出当前选区和标注，无编辑稿时F3显式读取剪贴板PNG或inline文字生成贴图；PNG URI只在该显式操作中有界读取，使用Application注入的既有HostImageDecoder隔离解码、密封输入/输出与同一保护，不在焦点回调读取文件，也不扩大为JPEG/WebP支持。关闭所有贴图只匹配正式HOST_IMAGE来源，不改变源应用窗口与用户文件。
+
+ScreenshotPreferences经SettingsRepository原有单飞、Mutex和AtomicFile事务提交，缺省绑定为F1/F3/Shift+F3，显式null表示删除，保存成功立即生效，冲突拒绝且保留旧值；恢复默认在一次事务恢复三项快捷键并保留总开关。功能页复用Management控件，实际按键录入期间暂停产品快捷键，不记录按键正文。快捷键的修饰键精确匹配，跨窗口按下/释放由SpatialWindowHost持有同一状态，避免F3创建贴图后的抬键泄漏；主窗口通过既有bindLauncherContext委托Window.Callback并在解绑时校验所有权。
+
+一手资料复核固定[PhotoEditor3.0.2](https://github.com/burhanrashid52/PhotoEditor/tree/v.3.0.2)的GraphicManager、DrawingView和Text实现，编辑/历史继续使用该MIT组件，未更换依赖或修改上游源码；显式读取图片剪贴板遵循[Android复制粘贴契约](https://developer.android.com/develop/ui/views/touch-and-input/copy-paste)，PNG保护沿用既有共享解码证据。没有新增PICO容器、Surface路径或Guest会话，空间主路径和SDK版本保持。
+
+验证安排为自有foot编辑、播放器及设置页三个专项，独立用例串行，批量贴图同时最多两张，最终执行一次共享窗口矩阵。设备与固件、SDK及单PRoot/Smithay/L1主路径保持前节基线；仅Android Debug，覆盖安装没有清除数据。完整Debug管线、640项JVM测试（窗口112、app124）、模块边界与37项JNI导出通过；本轮专项及完整回归的Debug APK SHA-256为e366da6f247f7a948e753154967375cdd968b43829f24f4afb5e271c47877f44，验证时设备与本地产物完全一致，rootfs20260815保持READY。
+
+最终编辑专项取得740×500选区：四角/四边中点的纯几何与小选区命中覆盖通过；真机在标注前拖左上角、标注后拖右下角扩大，选区外恢复的像素与原帧一致。矩形红色像素3036→撤销0→重做3036；粗细加减按钮通过。文字在画面中拖角缩放到1.299998倍、拖上方圆点连续旋转至37.50001度，撤销旋转恢复0度、重做恢复原角度，原位蓝色文本框及手柄的实际Window像素确认；导出不含选框、手柄和工具栏。F3生成740×500独立贴图，Ctrl+C输出同尺寸PNG且按钮数始终0，Esc关闭贴图。此前同实现的剪贴板F3和两张贴图Shift+F3关闭已通过；最终版再次成功从PNG剪贴板创建贴图，但第二次触发时Android明确记录UID失焦拒绝读取，保留该系统限制，不用后台权限或缓存冒充当前剪贴板。
+
+同一最终版本正常应用中心进入LIBMPV_ANDROID、1920×1080公开样片播放；列表IO未完成和路径框失焦的尝试不算文件选择通过。截图专项随后使用既有Debug服务固定同一已授权视频来源，按Window实际蓝色边框定位右边中点，将600×400扩大为660×400。正在输入的文字无需先点添加，F3直接提交并生成贴图；从贴图Ctrl+C读取真实PNG206124字节、5545种RGBA值及文字标注，SHA-256为46a98b6a1b45343285d585481d2336fac371e78b9056ce81c00228f4005fd851。此项证明截图/编辑/输出路径，不扩大为播放器选片UI或完整媒体Gate。
+
+设置通过正式保存导航器进入“功能”，Window PixelCopy确认总开关、截图F1、贴图F3、关闭所有贴图Shift+F3、各行删除和末尾恢复默认；检查图仅以统一浅色底呈现，原PNG不包含系统毛玻璃，不能替代头显光学合成。实际点截图快捷键，弹窗接收原生F2按键并显示F2，点确定后持久值为132:0；实际删除后为null，实际恢复默认同时恢复131:0/133:0/133:1；实际关闭再开启开关通过。最终保持开启和三项默认值。Debug导航只绑定自身View上的弱引用/回调，继续经过真实UI触摸和按键，不替换产品设置状态。
+
+最终同版执行一轮共享窗口回归，63项通过、0失败、261.1秒，包含GPU/驱动、全屏/resize像素、双顶层、parent、popup、subsurface、强退和一轮正常开闭收敛；仅操作正式探针身份的新窗口，测试自有窗口按稳定ID精确关闭。原始临时截图与探针源码清理，不保留意外进入自有终端的输入正文；固定公开样片、用户文件、配置和其它窗口保留。实体键鼠手感、PICO世界中的最终光学观感及QQ原生入口仍独立待验；没有Android Release或应用管理员审核结论。
+
+
+交接核对时，另一项同工作区任务已将本地和设备更新为02c4c7b34df0779874610c1e64e71a789f5b87a0f1047110249081449bc7b620；保留该更新，不反向覆盖。当前APK的DEX类定义及带实现方法确认仍包含ScreenshotEditor的拖拽/文本手柄/导出、连续文字变换、快捷键匹配与贴图Ctrl+C/Esc实现，设置仍为开启及F1/F3/Shift+F3；窗口模块编译产物与本轮验证时保持同一构建时间。该项是组件和设置核对，本会话没有对后来更新的包再次执行整套回归；上述640项与63项结果严格归属于本轮验证版本。
+
+## 眼手与手柄滑动滚动
+
+2026-10-29，用户报告Linux应用中眼手捏合移动或手柄长按扳机移动变成鼠标拖选文字。代码事实为LinuxContainerActivity将DOWN/MOVE/UP转为BTN_LEFT及pointer motion，足以解释该语义；原实体来源和最终手感仍须独立验证。用户比较方案后明确选择“滑动滚动”，优先解决拖选，不要求本轮提供真实触屏事件。
+
+问题与停止线：确定空间拖动的输入类型、增加独立按窗按钮，并以真实应用滚动及不误选文字取证；不改应用、不升级SDK、不增加多点触控或平板桌面。固定Spatial BOM6.1.9，项目知识选择6.1，官方知识包6.1.2；使用PICO Spatial skill及匹配知识包，当前会话未提供PICO知识MCP工具。在线中文llms和直接页面未取得有效正文，按有界回退停止，不将新固件输入行为标为已证明。
+
+一手依据：[Wayland核心输入协议](https://wayland.freedesktop.org/docs/html/apa.html#protocol-spec-wl_touch)区分pointer button/motion、axis和touch，finger滚动结束发送axis_stop。[GTK3.24 ScrolledWindow](https://docs.gtk.org/gtk3/class.ScrolledWindow.html)支持触屏拖动与惯性滚动；[Qt触屏事件](https://doc.qt.io/qt-6/qtouchevent.html)要求控件接受触屏且默认可能转为鼠标事件，[QScroller](https://doc.qt.io/qt-6/qscroller.html)须应用接入。因此不能假定所有桌面应用都有可外部切换的平板模式。本轮采用Host连续滚动兼容路径，名称为“滑动滚动”。[Android手势移动规范](https://developer.android.com/develop/ui/views/touch-and-input/gestures/movement)的touch slop用于区分轻点抖动与拖动；匹配PICO知识包的体感交互说明捏合移动为拖动，不代表Linux会自动收到滚动。
+
+当前产品使用“拖动滚动”名称，提供功能缺省开启、启动滚动缺省关闭、应用记忆缺省关闭，入口与鼠标扩展见[统一窗口工具](#鼠标拖动与统一窗口工具)。轻点松手发一次点击，超过系统移动阈值后只发起点锚定的finger连续双轴距离，保留历史时间与双通道去重。失焦、尺寸变化、切换、取消及销毁停止滚动且不补点击，保留尾事件令牌。Finger双零经既有JNI转为axis_stop，不声明wl_touch；滚轮与触控板保留原路径，使用文本拖选、滑块和拖放时关闭本模式。以下650项与653项均为各自首版APK的证据，不证明新收纳组件或最新空间交互通过。
+
+加入总开关前的Debug1.0.51保留数据安装至Swan PICO OS6.2.0/Android16/API36，设备与本地APK SHA-256均为02c4c7b34df0779874610c1e64e71a789f5b87a0f1047110249081449bc7b620。完整Debug构建、650项JVM（窗口122项，含10项新增专项）、模块边界、Rust及后置Gate通过；基础smoke13.9秒通过，rootfs/overlay20260815保持READY，无数据重置，未运行图片/视频或完整GPU窗口矩阵。
+
+定向真机使用原Mousepad程序、正常Guest启动链及独立XDG测试配置。默认关闭和原拖选、实际按钮切换通过；恢复显示后，眼手来源合成拖动使文本滚动且无选区。另8项全部通过：手柄来源合成拖动改变114620个内容像素且无选区；鼠标拖选保留109599个选区像素；取消手势不变更选区；轻点清为0个选区像素；关闭模式恢复眼手拖选；真实Surface/Activity重建；重建保持开启；三个独立圆控件均96×96px（density2下48dp）。11项真实Android MotionEvent/Window.Callback保护回归通过，未改保护偏好。合成输入证明Android→Host→Wayland→实际GTK应用链，不代替实体眼手/扳机手感、其它工具包或头显光学合成验收。
+
+取证与清理：普通配置首窗出现既有会话恢复询问，未选择恢复或丢弃，精确结束本轮独立进程后改用隔离配置；顺序共启动两次，最多一个自有窗口。初轮截图停留在未聚焦/不可见时的旧Surface画面，已通过正常“显示窗口”入口恢复并读取实际像素，未调整产品可见性策略。最后仅丢弃本轮临时文档改动，关闭自有窗口，删除测试文件、独立配置及设备抓图缓存；保留用户原恢复数据、rootfs、home与应用配置。另一个会话同时维护截图任务，保留其代码和证据范围；本任务功能未提交，迁移指南清理按独立要求提交。
+
+待验：用户实体眼手/手柄的滚动方向、速度及空间按钮观感，真实物理鼠标/触控板并用、其它工具包及长期使用。应用自行解释滚动距离与惯性，不宣称固定一比一拖动或原生多点触屏；不扩张G0～G6、应用审核或Release成绩。
+
+### 设置功能总开关
+
+window.dragScroll控制功能可用性与入口，沿现有单飞、Mutex与AtomicFile保存，写入失败不发布，未知字段保留；Application只在偏好就绪后发布，LinuxActivity未加载前不可用。关闭取消现有手势、退出滚动并隐藏按钮，重新启用只恢复入口。设置就绪前或隐藏入口时，旧SavedState也不能提前开启输入转换。用户随后明确拆分三项设置，当前缺省值为true/false/false，记忆仅记录主动选择，以稳定appId恢复且优先于启动默认，详见[最新验证](#鼠标拖动与统一窗口工具)。下列653项和默认关闭操作为11ebd994版证据，不能视为当前缺省配置。
+
+完整Debug构建、653项JVM（app126、窗口123）、模块边界及后置Gate通过；新增设置测试覆盖默认/非法值、持久化、未知字段、单飞和保存失败。最终Debug保留数据安装，设备与本地APK SHA-256一致，为11ebd99456f650c1e4b0f94009df3852c801c8f1598a7e7bfa48b6b6cde2033e。真机仅正常启动一个自有终端窗口，沿真实功能页Switch和窗口侧边按钮完成10项检查：缺省关闭且无按钮、功能页开启即时显示、磁盘重载保持开启、窗口切换可用、开启状态与窗口模式重建恢复、关闭隐藏按钮并退出已开启模式、重载保持关闭、重新开启不恢复旧模式、关闭状态重建不出现入口、交付状态保持关闭；另校验安装摘要一致。
+
+实际设置页PixelCopy确认中文标题“滑动滚动”、开关“启用滑动滚动”和简短按钮说明，开启与关闭状态均取证；不以宿主Window图替代PICO毛玻璃或光学合成。测试只关闭本轮终端，临时截图及设备缓存已清理；总开关最终关闭，截图、键盘和防误触偏好保留。前节650项JVM及原手势/基础smoke成绩仍归其明确APK，本轮不重复图片/视频或完整GPU矩阵；实体手感、头显观感及Release范围保持前节边界。
+
+## 主页面排除截图与选区下方独立工具浮层
+
+2026-10-29，用户要求主页面排除截图，并将编辑控制栏放到选区下方的SDK独立浮层，略高于目标图层，避免大选区时控制栏遮挡图片；随后明确组件应与内置播放器文件选择相同，不必名为Subwindow。问题和停止线为：默认/自定义截图键不能捕获管理页，Linux及播放器编辑工具始终跟随选区下沿且可越过父窗，文字、历史和关闭路径保持可用；不扩展任意PICO应用截图，不重复演示图片/视频和完整共享矩阵。
+
+固定Spatial BOM6.1.9与项目知识选择6.1，使用spatial-sdk-guideline及现有窗口证据；当前会话没有可用PICO知识MCP。官方中文llms未取得有效正文，按有界回退使用官方精确版本API和本地同版制品核对。[Subwindow6.1.9](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design.windows/-subwindow.html)仅提供左右侧栏；[SpatialPopup6.1.9](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design.windows/-spatial-popup.html)支持相对锚点定位并使用固定空间前景偏移，正是现有播放器文件选择的组件。本轮复用该组件和SDK默认层级，不声称另设了可调景深或已经证明头显中的最终层距。
+
+管理窗bindLauncherContext只保留贴图/关闭贴图的按键委托，不创建WindowScreenshot；捕获动作按调用方能力过滤，默认和自定义绑定均拒绝，录入快捷键仍走原暂停机制。Linux和播放器通过Compose状态持有编辑稿，工具与文字输入移至独立SpatialPopup；位置使用同一父窗口像素坐标，锚定选区下沿加8dp，clippingEnabled=false，选区触底时不翻转到图像上方。浮层按工具/文字行调整高度，非文字时不抢键盘焦点；文字输入使用自身窗口令牌管理IME，按精确编辑稿所有者路由按键，取消、resize及源窗销毁同时退役浮层，不改变单PRoot/Smithay或GPU读像路径。
+
+完整Debug构建、模块边界及后置37项JNI检查通过；最终增量构建再次通过126项窗口和126项app JVM测试。新增纯函数覆盖整窗选区下方越界、选区扩大跟随、窄窗宽度及文字行向下增长；快捷键测试覆盖无捕获能力时默认/自定义排除。最终Debug保留数据覆盖安装，本地和设备APK SHA-256均为8cc5ef1941bd2846ab0f591c551d17dfe7046e75e4aae659ae78eb7d8c7ce63c，应用数据未清除。前节640项/63项共享矩阵保持各自APK范围，本轮没有重复完整矩阵或播放演示素材。
+
+真机主页面通过正式设置导航进入功能页，默认F1及临时自定义F2均未产生SelectionView或ScreenshotEditor，随后恢复原快捷键。自有空白foot通过正常Guest启动链取得600×400编辑稿，工具栏1192×112px，实际原生根与源窗不同，位置(104,520)等于预期；矩形工具扩展后1192×208px。拖蓝色左上/右下手柄扩大为2148×1200整帧，浮层位置更新为(24,1240)，实际WindowManager坐标与预期相同，已超出源图下沿。源窗口实际PixelCopy人工查看保留选框和矩形标注，控制栏没有嵌入图像；排除选框边缘后的下部内容区域浅色控制像素为0。
+
+随后只从正常应用中心打开一个空播放器，不加载图片或视频；同类浮层独立根、实际(80,496)与预期位置一致。点击浮层按钮完成矩形、撤销后重做可用、重做后历史恢复；打开文字行后高度112→224px且锚点不变，固定文字经实际输入框与添加按钮进入画面。Esc取消后编辑稿结束，原生浮层rootId也从已附着根集合消失，源播放器保留，随后仅关闭本轮播放器。
+
+诊断中首次检查因Debug工具仍反射旧screenshot字段而触发NoSuchFieldException，已改为带Debug门控的类型化访问，并在上述最终版复验；没有将这次崩溃记为通过。另一次编辑在检查前被复制结束，未记为浮层完成证据；后续不再主动show-window，以减少和用户并行使用输入相互影响。像素检查初版把选框底边手柄的100个白色内部像素计入工具栏，实际位置均位于最后5行；改为排除边框后在同一已保存图像复核为0，没有重开窗口重跑已通过的整帧用例。
+
+所有本轮自有源窗口按稳定ID关闭，源窗口PixelCopy缓存和临时探针/图像逐项清理；原有用户窗口和文件保留。最终设置保持开启及F1/F3/Shift+F3，恢复前后值一致。实体键鼠、头显中具体层距/触达观感、QQ原生截图入口和Android Release不在本轮通过范围；G0～G6及应用审核不扩大。
+
+## 鼠标拖动与统一窗口工具
+
+2026-10-29，用户要求鼠标主键拖动也进入滚动模式，原锁/滚动/键盘合并成边缘箭头收纳的紧凑附属窗口，目光/光标悬停展开、移出收回并有动画，按钮实际开启统一蓝底，单按钮停留提示。设置明确为提供功能默认开启、启动默认滚动默认关闭、按应用记忆默认关闭；记忆优先于默认值，未知应用使用默认值。
+
+固定BOM6.1.9及6.1知识线不变。PICO官方知识包说明Subwindow模板固定360dp且匹配主窗高度，6.1.9制品检查确认它调用AugmentImpl并使用MatchContainerHeight；本轮使用同一公开Augment底层机制构造88dp紧凑附属窗口，不复制360dp模板。系统SpatialHoverEffectGroup与clipShape/spring驱动折叠24×40dp箭头和展开，退出延迟150ms，各按钮系统tooltip提供停留提示；不在客户端采集视线。中文在线llms与页面未取得有效正文，按已有匹配官方包与固定制品回退，不扩大官网或固件事实。
+
+主机设置与窗口检查通过。真机首轮确认三个按钮共享一个176×352px附属窗口及三项提示；向未展开的内容按钮做分开的合成点击未改变状态，鼠标仍拖选、应用记录未产生，不能算滚动/记忆通过。收纳裁切运行在系统进程，普通Android合成事件不携带系统空间悬停命中状态；分开的点击也会超过箭头点击的短时展开。后续区分真实View功能回调验证与系统空间命中验证，不以布局、提示或编译成功替代二者。另补点击展开状态的显式Compose读取，确保状态变更重新发布系统效果。
+
+2026-10-29用户头显实测反馈：深色工具栏不符合主体白色、略透明的产品样式，目光移入出现反复展开/收回，鼠标悬停一个按钮时三个提示同时显示。前述布局/功能回调不构成这三项验收通过。现有所有节点使用默认TriggerAndResponder组且组状态传入tooltip，说明存在提示广播；裁切动画与命中状态相互影响及150ms退出缓冲不足为抖动候选，未凭代码推断具体固件时序。先停止当前空播放器检查并关闭该自有窗口，修正同一公共收纳组件后最小复验。
+
+修正使用同组单向Trigger按钮与Responder面板：按钮只向面板传递保持展开，不接收其它按钮的悬停状态，tooltip仅按自身悬停触发。小箭头移为动画裁切以外的固定兄弟节点，取消箭头旋转，避免展开改变自身命中区域；进入延迟180ms，离开延迟700ms，临界阻尼弹簧避免回弹。面板改为约86%白色透明度和浅描边，普通按钮为低透明中性色底/深色图标，实际激活仍统一蓝底白图标。修正前用户报告的抖动与提示联动保持待复验，不能由参数或构建直接标为解决。
+
+功能与状态验证分开记录：样式修正前同一Debug沿真实Mousepad程序和隔离测试配置完成13项检查，包括单附属窗/三提示文案、实际滚动与锁定按钮回调、蓝底像素、配对鼠标事件滚动无选区、Linux真实全功能键盘蓝底、关闭重开以稳定appId恢复true、显式false落盘及退出模式恢复36188个选区像素；开启滚动改变75268个内容像素且选区为0。另一个自有终端完成5项：无记录应用采用启动默认true、关闭提供功能即时退出且隐藏滚动按钮、重新提供不重置当前窗、Activity重建保持关闭且仅一个附属窗、启动默认恢复false。这些按钮检查显式通过真实View.performClick只证明产品回调，不算系统空间命中通过。
+
+空播放器从普通应用中心打开，仅一个176×240px的双按钮附属窗，防误触蓝底和解锁通过；键盘点击后系统窗口焦点始终false，实际IME连接未建立、图标未变蓝，正常显示请求仍未取得焦点，因此不计Host键盘通过、不伪造expanded或绕过焦点保护。用户反馈后关闭本轮空播放器，未加载图片/视频。
+
+修正版完整编译、模块边界及最终258项相关JVM（app128、窗口130）通过；所有模块现有662项JVM结果均无失败，未重复完整GPU窗口矩阵。保留数据安装Debug至Swan PICO OS6.2.0/Android16/API36，设备和本地APK SHA-256均为1d83fc2d66ed358ef8b44d2a5c7cdd4e7af9796a5a7bc54252b04115f7d5dc72。最终单个自有Mousepad窗口7项检查全部通过：一个三按钮附属窗、半透明白色面板与深色普通图标的真实像素、配对鼠标拖动改变101345个内容像素且选区0、锁/滚动双蓝底、实际Linux全功能键盘蓝底、退出后关闭模式。附属窗176×352px，实际开启的两个按钮取得12728个蓝色像素；面板图像明确是Android View绘制、尚未经过系统hover裁切的像素，不能替代空间展开、收回、提示和光学合成证据。
+
+交付设置为提供功能true、启动滚动false、应用记忆false；精确移除本轮Mousepad测试记录，保留其它应用记录及未知设置，防误触和键盘偏好未改。自有窗口串行关闭，清理测试文本、隔离XDG配置及设备抓图，未清除rootfs/home或打开演示图片/视频。已向用户提供一次修正版头显复验入口，尚未取得修正后的实体反馈：反复开合、单提示及空间白色透明观感保持待验证，不能声称已解决。Android Release、其它工具包、完整矩阵及G0～G6不在本轮通过范围。
+
+### 输入来源与透明按钮的再次修正
+
+2026-10-29用户实测继续报告：使用键鼠时眼睛仍触发展开；展开后残留箭头及其占位；高亮出现长方形区域；静止按钮仍有底色。以上为原故障未解决的新事实，上一版7项只证明其明确像素/回调范围，不能证明当前产品要求。修正目标为键鼠/手柄操作不接受目光展开，只有眼手路径启用系统空间悬停；展开仅保留均匀排列的功能图标，普通按钮底色透明，自绘圆形悬停反馈而不使用矩形默认高亮。固定Spatial BOM6.1.9与知识线6.1保持；匹配官方知识包的输入方式切换说明系统自动切换，但本轮未找到匹配SDK中可用的全局模式订阅，不能把最后输入来源宣称为系统模式查询。
+
+## 截图模式灰色反馈、双击复制与贴图缩放上限
+
+2026-10-29，用户反馈F1后整窗没有变灰、框选后缺少双击快速复制，并要求贴图滚轮不能继续放大；进一步确认允许缩小后恢复至初始大小。问题属于Host截图交互：原SelectionView虽先绘制半透明黑色遮罩，却会把整窗吸附候选的完整原图重新绘制，遮罩被全部覆盖；原编辑输入没有双击输出，贴图zoom上限为8。停止线为同一空白源窗实际遮罩像素、直接双击吸附/标注后双击的PNG、贴图原生滚轮上限及恢复通过，不运行演示素材或完整GPU窗口矩阵。
+
+整窗候选保留灰色遮罩与蓝色轮廓，局部候选及拖拽区域仍可高亮。WindowScreenshot在既有触摸/generic去重后的单一事件流使用Android GestureDetector，首击从框选转入编辑仍保留双击识别；第二击释放时复制，拖动、取消和失焦清除候选，文字和选框手柄保留自身操作。官方[OnDoubleTapListener契约](https://developer.android.com/reference/android/view/GestureDetector.OnDoubleTapListener)明确onDoubleTap发生于第二次按下，而onDoubleTapEvent包含其后续移动/释放，本轮依该语义避免按下即输出。最早一次直接双击专项因编辑器首轮布局尚未完成而没有输出，不计通过；修复后导出先等待真实布局完成并post到布局栈结束，期间busy防止重复，关闭后的回调由disposed拒绝。
+
+贴图滚轮和双指zoom统一限制在0.25～1.0，正向滚轮可恢复但最高为初始显示大小；水平或零垂直轴不改变缩放，重建读取的旧值与非有限值也有界归一。初始显示大小是相对当前窗口fit的100%，系统窗口resize保留原有适配行为，缩放不修改PNG像素，不引入额外工具栏或确认框。
+
+专项Debug构建、模块边界与262项相关JVM测试通过（窗口134、app128，均0失败）；保留数据覆盖安装，该轮专项APK SHA-256为3191a978a24775ffa498aa9022cb8d6ea8b6b67c42fc4c1daacb99a5cff55425。仅Android Debug，本轮不重复完整共享矩阵；前节63项及浮层测试保持其原APK证据范围。
+
+最终真机只用一个正常Guest启动链的自有空白foot和一张由其编辑稿生成的贴图。源Surface与截图模式Window PixelCopy同坐标像素RGB(36,36,36)→(16,16,16)，证明整窗候选变暗；编辑后的选区外同点保持(16,16,16)。F1后直接双击吸附窗口生成2148×1200 PNG，像素恢复源亮度，SHA-256为4c5616f85e12f43e18062bfdef157d01d155ce71a2d518bacdb855efff8b2348；600×400框选加矩形后双击输出包含3036个红色标注像素，非标注点与原Surface逐像素一致，SHA-256为6a39acef8d3ff2ac9a38b881fed1ad2aa8b8643c66517324c91d8f73e1af836f。源窗结构化日志恰有两次copied及各自尺寸，输出未包含灰色遮罩、蓝框或浮层。
+
+同版600×400贴图初始zoom1，实际Activity原生鼠标滚轮事件向上仍为1，向下为0.9090909，水平事件保持不变；Activity重建后保持0.9090909，向上恢复1，再继续向上仍为1。以上走实际ImageView的generic motion分发，不直接修改zoom。测试只关闭精确稳定ID的自有源窗和贴图，没有操作用户贴图或关闭全部窗口；本轮临时PixelCopy及本地探针/图像逐项清理，当前测试PNG复制缓存按原产品寿命保留以维持有效剪贴板URI，设置未改动。实体双击手感和头显合成观感仍由用户确认，不扩大G0～G6、QQ原生入口、应用审核或Release结论。
+
+收尾时同工作区另一会话更新窗口侧栏并换装Debug，当前设备与本地APK为ad20581d817d223a0a81936c60e198affff9fd492b076e564da6b10375d629e4。等待其定向窗口脚本结束后，额外只开一个自有空白foot及其贴图，复验当前包的整窗RGB36→16遮罩、F1直接双击的2148×1200原亮度PNG、贴图滚轮1→0.9090909→1且向上不超1；全部通过，检查前后安装摘要一致，PNG SHA-256为dc188d2dc257dfa530deb094d59795dcd55a2da20dacfb29673d3b3c8f6570ef。两窗及捕获缓存均按本轮ID精确清理；标注3036像素与Activity重建的详细检查仍归前述3191版本，不把补测扩展为完整矩阵或其它会话的侧栏验收。
+
+用户在本轮继续确认三个提示仍同时出现，不能将早先单向组改动记为解决；并指出86%白色遮罩仍像实心。最终改为View级Material.Thin和约16%白色调，普通图标背景完全透明，折叠只显示透明底箭头。匹配spatial-ui-ability的background-material说明，Thin仅用于View层，Augment整窗仍不设置材质，以免折叠后残留整块背景。键鼠路径移除按钮全部共享悬停组与原生tooltipText注册，改为一个宿主可观测的SpatialPopup提示槽，停留700ms只显示当前按钮，切换时替换；没有三份提示实例。眼手路径提示使用同一个GraphicsLayer发布Standalone组行为与SpatialTooltipInfo，避免仅在外层套Trigger仍继承面板Responder；该组行为与私有序列化符号以固定6.1.9制品核对并编译，实际系统目光表现保持待验。
+
+中间版实际鼠标悬停已观察到三个按钮依次各有一个匹配的提示根，原“三个说明同出”在该指针路径没有复现；但像素比较发现第一按钮旧的Android isHovered/Ripple状态残留，和当前键盘按钮同时出现底色，不能记为圆形反馈全部通过。最终将鼠标命中、提示和底色统一由侧栏根的一个当前目标驱动，纯圆形命中排除矩形四角及按钮间隙；不再依赖各AndroidView残留hover状态，并将Ripple限定为按下态、关闭View自动焦点高亮和状态动画。几何命中新增主机覆盖，原空间悬停仍独立待验。
+
+眼手分支进一步移除祖先Responder下的额外高亮子层，将圆形裁切、Standalone组行为、Highlight及SpatialTooltipInfo放在同一个按钮graphicsLayer，避免提示隔离后仍留下组联动高亮；指针分支不使用这些系统效果。一次最终像素检查取到已随真实指针移出而折叠的基线，未将其记为透明度或隐藏箭头失败的产品结论；验证前置修正为每次基线先显式移入并确认展开，不重复开窗碰运气。
+
+最终Debug完整编译、264项相关JVM（app128、窗口136）及模块边界通过；保留数据安装，设备与本地APK SHA-256均为cab677f3cb6b4a832195552d54ae6ad0fd19f1a346ebcee80be37d081d526ab9。最终单个自有Mousepad窗口13项通过：128×352px单胶囊、三按钮同列等间距、浅白色调实际alpha41/255且非实心填充、展开无箭头、逐个悬停时唯一提示根及对应文案、变化像素仅在当前圆形内、移出后折叠并销毁提示、折叠背景透明、隐藏按钮区域不展开、正常进入事件序列再次展开、经真实附属窗事件派发切换滚动、内容鼠标事件恢复指针路径、静置不自动抢回眼手。没有用View.performClick替代这次按钮派发。最初只发一个Enter的再进入合成检查未展开，补齐Enter/Move序列后在最终包通过；不能以该协议补齐声称已证明所有实体指针或眼手行为。薄玻璃由系统渲染，View抓图只证明alpha/布局，实际透明观感及原生眼手单提示/圆形高亮待头显复验，系统全局模式切换订阅未实现，键鼠切回眼手需一次明确捏合。未重复完整GPU矩阵或Android Release。
+
+收尾只关闭自有窗口，未清除rootfs/home，三项滚动偏好及应用记录与本轮开始一致（true/false/false）。本轮因连续产品反馈与实际高亮残留修正共串行打开五次自有文本窗口，最多一个，不打开演示图片/视频；一个中间窗口在后续观察时已关闭，不将该中断记为提示通过。最终关闭曾被未保存编辑拦住，未读取正文；发送取消确认/保存键序列后窗口已关闭，但文件摘要仍等于生成模板，不能确认编辑已落盘。隔离配置中保留了两份自动恢复快照，因此完整复制到Linux home的`~/.cache/spatialstudio-sidebar-recovery-20261029/`并核对两份快照复制摘要一致，原文件和隔离配置也保留；不以强退或删除快照完成清理。临时主机脚本/PNG/SDK检查副本及未编辑的设备上传文件清理，验证元数据和构建日志留在忽略的tmp目录；代码未提交。
+
+
+## 截图浮层左端锚定与精确拖拽命中
+
+2026-10-29，用户要求截图工具浮层不受目标窗口左右边界与宽度限制，进一步明确左端固定在选区左沿再向左突出约一个多按钮，之后向右展开；另反馈蓝色选框的可交互范围明显超出可见图形，确认保留内部拖动整个选框，只收紧边线与手柄的命中范围。停止线为窄窗原生浮层尺寸、固定左端、越界按钮及实际蓝边/命中同坐标验证，不扩展完整GPU或媒体矩阵。
+
+ScreenshotPanelPlacement取消frameWidth依赖与横坐标coerceIn，左端为内容原点加crop.left减56dp（44dp按钮宽再加12dp），选区宽度变化不会重新居中；浮层按自身工具排布宽596dp、纵向仍为选区下沿加8dp，左右与下边缘均可越出父窗。固定Spatial BOM6.1.9，同版制品确认SpatialPopup外层会追加以父窗大小为上限的sizeIn；仅扩大内部AndroidView时，640px内容窗的原生根仍只有688px，按钮会被裁掉，此状态未记通过。最终按播放器文件选择已有的SDK用法，在SpatialPopup自身设置requiredSize，内部AndroidView.fillMaxSize，保持clippingEnabled=false与原SDK层级/生命周期；没有新增WindowContainer、手动接管Window或修改SDK源码。[Compose约束与requiredSize](https://developer.android.com/develop/ui/compose/layouts/constraints-modifiers)说明普通尺寸受父约束影响、requiredSize可指定确切尺寸，本轮核对同版SDK的modifier顺序后实施。
+
+选框手柄按可见方块命中，半宽4dp；边线只在1dp范围命中，覆盖手柄之间的真实细边。最近手柄优先使小选区的八个点仍可区分；框外临近空白不调整大小，内部临近边框但未命中线/手柄时仍移动整个选区。文字缩放/旋转手柄热区同步收紧到6dp。WindowScreenshot的Activity事件先减root.getLocationInWindow，再减内容边界，修正内容居中偏移时显示与鼠标坐标不一致；归一化去重、失焦取消、双击输出和文字拖动保持原责任。
+
+Debug构建、模块边界与窗口模块138项JVM测试通过，0失败；新增/更新几何回归覆盖左右越界、窄窗不压缩、左端不随选区宽度改变、细边命中和可见手柄外的空白拒绝。最终Debug APK SHA-256为7b1a95f967542621227f29c51c54dda76014032d7f034d80c35406c37761dc88，保留数据覆盖安装，定向检查前后安装摘要一致。前节截图/贴图及共享63项回归保持其原APK范围，本轮未运行演示素材、完整共享矩阵或Android Release。
+
+最终真机使用一个正常Guest启动链的自有空白foot，缩到640×400内容区域。200×200选区左沿为30px，源内容Window原点为24px；浮层实际原生根1192×112px，左端-58px、上沿320px，左端与选区实际左沿相差112px=56dp，左右均越过窄父窗。原生Window属性宽也为1192px，非仅绘制超宽子控件；将选区右沿230→250使宽200→220，浮层左端仍为-58px。
+
+实际Window PixelCopy中(30,130)蓝边为RGBA(52,140,242,255)，框外(12,180)为灰色(16,16,16,255)，框内(44,180)为原亮度(36,36,36,255)。从框外临近边线和角点拖动，选区不变；从框内靠边处拖6px，选区左端30→36而宽保持200；居中拖20×10，整体平移且尺寸不变。拖实际细左边和左上手柄分别把宽200→190、宽高200→190，再反向恢复，实际可见蓝边与合成指针位置一致。
+
+越过父窗右沿的文字添加按钮经原生弹层触摸分发成功，输入固定SpatialStudio后进入画面；Esc结束编辑且原生浮层rootId从附着根集合移除。之后同窗重新框选，双击仍输出560×320 PNG，SHA-256为b4d4b682aacce33c7fa232b89bf4a83a9633961316f66edeb21aa4c03bf1134a；没有将命中收紧扩大为取消内部移动或更改复制规则。最终只关闭本轮稳定ID的自有窗口，捕获缓存及本地临时源码/制品逐项清理，当前测试复制PNG按原产品缓存寿命保留以维持有效URI，用户文件、窗口和设置保留。
+
+诊断中的框选失焦取消、会话启动前置未就绪、原尺寸上限和坐标偏移均未记为通过；修正后只重验受影响范围，所有轮次最多一个自有源窗并在同窗复用宽/窄状态。用户后续确认保留内部移动已反映在最终代码和上述真机证据中。头显实体指针手感、最终光学层距、QQ原生入口与Release仍独立待验，不扩大G0～G6或应用审核。
+
+交接核对时，另一并行工作已将设备和本地Debug更新为7b1a95f967542621227f29c51c54dda76014032d7f034d80c35406c37761dc88，未反向覆盖该包。APK内DEX确认仍包含0x29FFFFFF、Material.Thin、同层Standalone/Highlight/tooltip、setPointerHovered与唯一SidePointerHint；本轮侧栏源码未在该包生成后再改。随后仅从正常应用中心打开一个空播放器，在该当前包完成6项复核：鼠标展开单收纳窗、薄白色调alpha、无箭头列、锁/键盘逐项唯一匹配提示、移出隐藏提示并收回；自有空播放器已关闭，未加载媒体。前述13项仍严格归cab677版，当前7b1a版不冒记重复完整矩阵；原生眼手和玻璃光学观感继续待验。
+
+## 侧栏单窗口基础重写
+
+2026-10-30用户明确要求收起时真实附属窗口仅覆盖箭头，移入后才放大，避免遮挡相邻应用；展开区域必须包含箭头区域，左侧移出不能因碰到另一块箭头区域重新展开；按钮和悬停圆环只允许在完全展开后交互/出现。先前固定最大画布加原生裁切版虽曾收到基础展开确认，随后被本轮反馈否定尺寸、左出重开及隐藏圆环，不能继续视为满足当前要求。旧版应用注入、源码分组和历史成绩不继承为本版通过。
+
+按spatial-sdk-guideline检查项目Spatial BOM6.1.9（SpatialStudio/gradle/libs.versions.toml），联网读取[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)、[Augment说明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_空间窗口类_augment.md)、[同版Augment API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.window/-augment.html)及[同版空间悬停API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.hover/spatial-hover-effect.html)。Augment支持Adaptive内容尺寸；标准Subwindow保持父窗高度，不适合此紧凑入口。原生hover在系统进程执行，应用不能观察其状态，裁切声明不能改成应用可消费的真实布局回调。项目没有.pico-env.json；全局知识库6.1与BOM主次版本相同，仅作为检索线索，以同版公开API及编译核对为准。根doctor仍有已知Linux Primer误报，加载项目工具链后的knowledge doctor实际SUCCESS，MCP查询已返回Adaptive/hover相关索引；没有修改SDK或另装工具链。
+
+当前保留同一个透明、不抢焦点的Augment，明确WindowSizeBehaviors.Adaptive：收起真实24×40dp，指针移入立即扩为64dp宽和自然高度（每按钮48dp、间距8dp、上下各8dp）。CenterLeft配合主窗右侧中点锚点保持左边和纵向中心不变，收起矩形完整包含在展开矩形内。真实窗口仅在展开开始、收回结束各改一次尺寸，内部以220ms非弹簧动画完成箭头左移淡出、按钮从左淡入和反向收回，不逐帧重配系统窗口，也不保留常驻最大画布。内容超出收起裁切时明确按左侧居中放置，不使用requiredSize的隐式水平居中偏移。
+
+按钮交互同时要求真实内容已测量为展开大小、动画值为1且动画已结束；条件不满足时，Compose树中没有按钮点击层、原生hover Trigger或圆环。退出立即移除它们，收回动画结束才缩小窗口；进入动画前按下、到位后松开也不能触发。每个按钮只使用自己的原生Trigger/Responder组，整栏不再有祖先原生hover组；圆环180ms渐显和94%→100%缩放、1.5dp白/蓝描边，无填充和提示。布局展开依据实际指针事件，被动目光不触发真实尺寸变化；没有读取目光或通过隐藏View alpha推导系统状态。真实IME端点继续按原所有者附着/解除。
+
+目标为PICO Swan、固件build 6.2.0；最终Debug构建、269项JVM（app128、窗口141，0失败）、模块边界及本轮三个相关源文件的样式检查通过。第一次样式调用只扫描面板文件，缺少外层PicoTheme及共享色值；全模块扫描又包含无关现存错误，均不记通过。按实际组合扫描NativeWindowSidePanel、WindowSideControls和SideControlShortcut后为0错误/0警告，普通白色#FFFFFF和激活蓝色#409CFF保持既有应用色值，未覆盖PicoTheme原生ColorScheme。APK SHA-256为7b800ed361fb023de69e5ac8322833ff97d843f131399628cd8890aa52c465b7，保留数据安装并核对设备安装摘要；使用现有testing供给和默认客户端selection，没有修改供给。Android Release不在本轮。
+
+本轮不运行完整矩阵，不截图；正常应用中心入口仅打开一个自有空播放器，不加载用户媒体或文件。最终Debug对这个根执行side_panel_transition，经真实Android鼠标hover/press分发和异步根布局采样取得10项通过：收起48×80px即24×40dp、收起禁点、窗口先扩为128×240px再启用按钮、完全展开才ready、早按晚放不触发、到位后鼠标点击实际切换锁、恢复原锁状态、退出立即禁点、收回后真实恢复48×80px、左侧外部移动不重开。展开及收回过程中只观测到小/大两种实际根尺寸；圆环是否创建由同一ready条件控制，但Android根采样不能证明系统进程里的圆环观感。专项后只关闭本轮自有播放器，未清数据或更改键盘偏好。实体鼠标连续移入/移出、最终相邻应用遮挡和独立原生圆环动画仍待头显确认，不扩大G0～G6或应用审核。
+
+复现使用项目Debug构建/安装入口；通过hand_protection_state取本轮自有窗口的唯一sidePanels.rootId，再调用side_panel_transition并检查10项checks和samples中的真实width/height。该入口只生成鼠标事件并采样根布局，不是空间光标注入、被动目光或最终光学取证；不得将direct业务回调、隐藏View或原生圆环不可观察状态写成目视通过。
+
+### 侧栏透明底、移出防反弹与键盘开关
+
+2026-10-30当前要求为透明底、小尺寸收起、正常移出不反弹，键盘蓝色按钮再次点击即可关闭。用户实际反馈移出后功能区会闪现；原测试只覆盖外部坐标移动，没有覆盖收回期间或缩窗后重新进入事件。源码确认旧入口在收回时仍将大窗口范围内任意Enter/Move改成展开目标，能反向驱动同一个动画；这属于应用交互控制缺口，不将原10项结果扩大为完整动画通过。透明背景保持，未增加系统材质、填充或新空间窗口。
+
+新增SidePanelHoverGate：收回期间不接受重新展开；收起布局到位后忽略单独Enter、静止及旧时间的移动，仅新的实际鼠标移动到箭头可重开。悬停历史按同一左边/纵向中心锚点比较位置，窗口从48×80px改为128×240px不会被当成鼠标移动。首轮门控专项的前12项通过，但再次移入没有打开，故没有将该版记为完成；恢复入口改为比较连续悬停样本，补充中心锚点在尺寸变化时的坐标不变及真实水平/垂直移动测试。收回结束先留出完全隐藏的绘制帧，再缩小实际根，避免缩窗与最后一帧隐藏争用同一帧。按钮/圆环仍只在展开完全到位后挂载，真实小尺寸和业务状态约定保留。
+
+键盘按钮由统一WindowSideControls通过rememberUpdatedState读取最新实际expanded状态选择打开/关闭，由LinuxContainerActivity及HostPcKeyboardController各自执行所属窗口的IME操作。Linux取消待焦点恢复的打开请求、释放PC修饰键，hideIme递增请求epoch使旧post不能重新show；Host取消showRequested及截止时间、释放修饰键，再通过当前编辑端点隐藏IME。Linux在show请求后又建立连接的时序已从日志观察到，按[Android官方可见性前提](https://developer.android.com/develop/ui/views/touch-and-input/keyboard-input/visibility)，仅为尚未完成的显式打开在连接就绪后补一次show；关闭、失焦及旧连接均会退役这次请求。两条关闭路径均保留编辑焦点及全功能模式，不自行把状态改成未打开；实际WindowInsets/连接状态继续决定蓝白图标，辅助描述随状态切换为打开/关闭。
+
+目标PICO Swan、固件6.2.0、Spatial BOM6.1.9、Debug；构建、窗口模块150项JVM（新增9项）、模块边界及相关三文件样式检查0错误/0警告。最终APK SHA-256=c68d391b1323bc67b83b6a63491f71eb31aa12cadfb12df9ee31e57e4c86adaa，保留数据安装；采用现有testing供给及默认selection，没有修改发布配置。未运行完整矩阵、截图或Android Release。
+
+最终正常应用中心入口的自有空播放器通过13项侧栏专项：包括原10项、收回中注入Enter/Move不反向、缩窗后Enter与静止Move不重开、再次实际移动到箭头能够打开。此证据为真实Android事件分发及异步根布局采样，不能冒充实体空间鼠标或最终光学动画。相同窗口另通过7项Host键盘检查：真实全功能连接/蓝色状态、蓝色按钮关闭并恢复白色、无延迟重新打开、白色按钮可重开、外部关闭恢复白色及小根保留；关闭后真实编辑端点仍聚焦且连接存活。Linux自有foot通过8项：正常入口/有效内容Surface、白色按钮打开/变蓝、真实IME可见且连接存在、蓝色按钮关闭/保留编辑焦点及全功能模式、无延迟重开、白色重开、外部关闭同步和小根保留。首轮窗口焦点晚于打开等待期限，随后发现连接就绪时序和关闭点击取证缺口，均未计通过；最终补齐实时回调与合成事件的屏幕/窗口坐标，实际完成上述复验，不将各个改动单独扩大成已隔离的因果证明。
+
+两个正常入口串行复核，单个自有窗口内完成开关状态，不加载媒体或用户文件；结束后只关闭本轮自有窗口，键盘偏好保持full，未清应用数据。13项侧栏与两条键盘专项不替代实体鼠标连续操作、最终光学动画、相邻应用遮挡或原生圆环观感；这些仍待头显确认，不扩大G0～G6或应用审核。
+
+### 侧栏箭头与缩窗帧提交
+
+2026-10-30用户再次指出移出工具栏时箭头会突然放大弹动。前版c68d391b1323bc67b83b6a63491f71eb31aa12cadfb12df9ee31e57e4c86adaa的13项事件/根布局专项仍只证明各自范围，不能把视觉问题记为已解决。源码确认箭头使用alpha=1-progress，功能区收回到progress=0时箭头已完全可见，真实根却仍为大尺寸；此前withFrameNanos等待只隐藏了功能区，没有隔离箭头或取得缓冲提交回执。用户现象与窗口尺寸/画面交接错配相符，但未取得最终光学帧，不将PICO缓冲缩放机制记为已隔离的根因。
+
+保持同一个Adaptive Augment、透明底及固定左边/纵向中心。箭头独立使用固定24×40dp和单独alpha/水平位移动画，不执行scale。展开先80ms淡出箭头，提交全透明小尺寸帧后扩窗；实际大根布局及透明大帧提交后，功能区220ms展开，到位后才挂载按钮/圆环。收回保持箭头透明，功能区220ms隐藏后等透明大帧提交，再恢复24×40dp真实根；透明小帧提交后才120ms淡入箭头。尺寸变化期间两个区域均透明，不将可见箭头带过大小窗口交接；小尺寸、按键禁点、重新移入及键盘开关保留。
+
+依据[Android公开frame-commit API](https://developer.android.com/reference/android/view/ViewTreeObserver#registerFrameCommitCallback(java.lang.Runnable))，提交回调在内容已绘制并进入swap chain后触发；它不保证最终显示已经发生。SidePanelFrameCommit在精确附属根的匹配实际宽高绘制中注册回调，硬件端点不可用或根退出则取消等待，未退回软件显示路径。取消和detach经缓存的所属UI Handler移除OnDraw/commit/attach监听，避免已脱离View的post队列延后清理；旧回执不能推进新窗口。withFrameNanos仅用于让Compose应用透明状态，不冒充提交完成，也不添加固定延时或截图取证。该API自Android29提供，与本项目Android36/Spatial BOM6.1.9兼容并已编译、真机调用。
+
+最终Debug APK SHA-256=3ee244a52d5a97a75b4a0b9ff4660fac6a8602f1376a35f0956d161aabc50527，保留数据安装，设备安装摘要一致；窗口模块150项JVM、模块边界和相关三文件样式检查0错误/0警告。正常应用中心入口的一个自有空播放器完成18项专项（前13项加5项帧交接检查），81个异步样本只出现48×80px与128×240px两种真实根；两次开合收到8次实际硬件帧提交回执，hardwareAccelerated=true。新增检查覆盖扩窗前箭头已透明、大帧提交后才启用按钮、缩窗前透明帧已提交、小帧提交后才显示箭头，以及所有样本中箭头alpha>0时根均为48×80px。按钮早按晚放拒绝、到位点击、收回重入防反向及新移动重开仍通过；只关闭自有窗口，未加载媒体/用户文件或清应用数据。
+
+本轮未运行完整矩阵、截图或Android Release。以上是目标设备Android绘制提交、应用alpha与根布局证据，不等于最终PICO空间合成或头显光学像素；箭头放大弹动、相邻遮挡和独立原生圆环的最终观感仍需用户实际确认，不扩大G0～G6或原应用审核。键盘业务未在本轮修改，其先前Linux8项/Host7项开关证据按原版本范围保留。
+
+## 截图尺寸提示覆盖吸附、拖拽与编辑
+
+2026-10-29，用户反馈只有整窗选中预览能看到尺寸，要求任意大小、手动框选过程中及自动吸附预览均显示；样式为选区左上方的独立SDK浮层、半透明黑底白字与直角。原实现只在SelectionView.onDraw绘制宽×高，确认后切换ScreenshotEditor便没有尺寸组件；不是只允许整窗尺寸，而是缺少跨状态的共享显示。停止线为整窗/局部吸附、拖拽/编辑尺寸更新、真实浮层样式、无焦点/输入干扰和输出不包含该浮层。
+
+固定Spatial BOM6.1.9，复用既有SpatialPopup；[官方同版API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design.windows/-spatial-popup.html)支持cornerRadius与disableMaterialBackground，样式设置为0dp圆角、关闭材质底、RGBA黑色alpha179及白色13sp文字。文本实测宽度加内边距决定独立根尺寸，requiredSize设置在SpatialPopup外层，允许越过父窗边界。锚点为内容Window原点加选区左沿，上方留4dp间距，不按父窗翻转或只对整窗生效。PopupProperties明确NOT_FOCUSABLE、NOT_TOUCHABLE、LAYOUT_NO_LIMITS并继承安全策略，不建立新的Guest会话或WindowContainer。
+
+吸附候选area改为Compose可观察状态，编辑继续读同一可观察crop；两种状态共用ScreenshotSizeBadge与原始像素坐标，移除旧Canvas内文字。弱根引用按精确overlay所有者附着/解除，旧所有者不能覆盖后续截图；取消、尺寸变化和销毁与编辑控制栏共同结束。Debug仅新增所属窗口的尺寸根元数据与原生Window PixelCopy，不暴露文件或输入正文，Release不包含该检查入口。
+
+Debug构建、模块边界及268项相关JVM测试通过（窗口140、app128，0失败）；定位测试覆盖整窗上方负坐标、任意非零原点及内容大小变化时左端/底沿不漂移。最终Debug保留数据安装，APK SHA-256为1f682c49178b029ee7978b477374463bc55b71c9adafdc8b82bbbd848485ce61，以下两段专项在同一安装摘要完成，检查前后版本一致；没有Android Release或完整共享矩阵结论。
+
+首段正常Guest启动链的自有foot只绘制固定ANSI色块，不打开图片/视频。实际OpenCV候选含421×170内框、844×395外框及2148×1200整窗；整窗和局部自动吸附的独立尺寸根均显示，内框位置(299,232)与选区原点/上方间距相符。手动拖动尚未释放时显示600×400，原生PixelCopy为145×50，四角均RGBA(0,0,0,179)，429个白色高不透明度像素；确认后编辑阶段的浮层图像逐像素保持一致。原生flags同时具有NOT_TOUCHABLE和NOT_FOCUSABLE，选择阶段没有因显示尺寸浮层而取消。
+
+首轮跨多次ADB调用调整尺寸时，实际选区为664×400、左上(153,122)，未达到预设660×460的固定手势断言，因此没有将该手势记通过；当时尺寸根的数值与锚点仍与实际选区一致，不据此推断输入干扰的具体来源。后续只复验尺寸变更、输出和清理：另一自有空白foot以一次主线程事件序列把600×400调整为24×24。尺寸浮层从145×50缩为117×50，锚点(680,422)对应选区(656,456)加内容原点(24,24)并上移高度与4dp间距；四角仍alpha179，白色像素284，证明真实文字与宽度同步更新，而非只修改状态字段。
+
+通过实际复制按钮输出24×24 PNG，SHA-256为f5e45507a9d7811691ed57e12ad7d7975d0b78c06a6c2de6b97865c5c9a04cee，RGBA逐像素等于原始Surface对应裁切，尺寸提示和控制栏未写入图像。输出后两者的原生rootId均从附着根集合消失，源窗继续存在，随后仅按各自稳定ID关闭本轮窗口。捕获缓存与临时脚本清理，当前复制PNG按既有缓存寿命保留以维持有效URI，原用户文件、应用与设置保留。头显实体操作/最终光学观感、QQ原生入口、G0～G6和应用审核不扩大。
+
+## 截图提示气泡层级、越界与画面内文字输入
+
+2026-10-29，用户要求编辑按钮的悬停提示高于截图选框、只使用必要的前景层距，并跟随越界按钮而不夹在父窗内；随后要求文字直接在选区落点输入，不能向工具栏插入输入行。目标为PICO Swan、PICO OS6.2.0、Android16，保持单PRoot/Smithay，仅使用Debug；停止线为左右提示定位及真实原生层级、输入与确认时工具栏稳定、已有文字变换保留和PNG输出。
+
+固定Spatial BOM6.1.9，按[官方SpatialPopup API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design.windows/-spatial-popup.html)复用既有SDK空间浮层。移除Android tooltipText，以Editor所有的单一延迟悬停状态驱动工具栏的同级SpatialPopup，未嵌套浮层或增加z偏移。提示按按钮真实Window坐标水平居中、上方留4dp，requiredSize放在Popup自身，不使用父窗宽度夹紧；NOT_FOCUSABLE/NOT_TOUCHABLE/LAYOUT_NO_LIMITS及继承安全策略保留。按钮切换、点击、失焦、导出及销毁清理提示。原生ISpaceWindowAttributes.getSpaceLayerDepth实测源窗为0、工具栏与提示均为32；这是固件的层级数值，不将其解释为32dp或固定米数，最终光学层距仍由头显体验确认。
+
+文字按钮只选择文字工具，在选区点击后直接向原ScreenshotEditor添加EditText，工具栏不再包含文字输入行，始终不抢键盘焦点。Enter或点击图像空白提交，导出也提交当前输入；已有文字原位输入时保留缩放与旋转，临时隐藏旧文字避免重复绘制，确认后恢复。输入控件不进入PhotoEditor导出树，最终文字继续交给PhotoEditor和原撤销历史；输入与确认使用相同字形起点，不重建截图或标注。
+
+Debug构建、模块边界及270项相关JVM通过（窗口142、app128，0失败），最终APK SHA-256为0decbdec25bdc853250bdf668560f7e11b09aa8a231164a2d38f09a416d108ca，保留数据安装。首轮后台直接启动Linux被ForegroundServiceStartNotAllowedException拒绝，改用正常前台入口后启动成功；测试夹具的跨窗鼠标事件补齐raw/window坐标关系，文字夹具移除同一主线程内重复点击文字工具造成的延迟空稿提交。未把这些夹具失败解释为用户操作或产品通过；文字测试另一次等待错误地要求已移除控件仍有宽度，按实际状态修正后只补导出路径，已通过项目未重复。
+
+同一最终摘要的640×400自有空白foot中，84×50原生提示左侧x=-74、右侧x=742，均在父窗之外并保持按钮锚点，白色字形像素228；旧Android tooltipText计数为0。切换目标只保留当前提示，点击后旧提示根从附着集合消失，编辑稿保留。最终定位检查使用实际按钮长按触发同一提示，前一Debug摘要另有鼠标悬停延迟显示及移开销毁证据；不将长按检查写成最终实体鼠标悬停验收。
+
+文字在图像点(200,180)出现440×72原生输入框，工具栏始终为(-88,440)、1192×208，图像内输入有1756个红色字形像素；Enter确认前后的红色字形位置逐像素重合，交并比1.0。通过真实旋转手柄的一次原子手势转至90°，原位再次编辑、确认后仍为单个文字对象且保持90°与工具栏位置。补验复制输出640×320 PNG，1754个红色字形像素，SHA-256为4cb604359c87140d225b69f67da49c719b53b37dc5ef74c6465b6da246023e09；输出后编辑器、提示和尺寸根均不再报告附着。各段只串行打开自有空白窗口，未打开图片/视频，结束按稳定ID关闭本轮窗口并精确清理原生抓图缓存；复制PNG按既有URI寿命保留。
+
+临时测试脚本与SDK反编译缓存清理，产品与文档未提交。实体键鼠/IME手感、头显最终层距、QQ原生入口、完整共享矩阵、G0～G6及Android Release不在本轮通过范围。
+
+## 截图导出响应与空间另存为
+
+2026-10-30，用户反馈复制/保存完成提示慢，要求选择目录及文件名，并明确保存面板应使用与内置播放器文件选择同类的SDK空间浮层，显示在编辑控制栏前方。目标为PICO Swan、PICO OS6.2.0、Android16/API36、Spatial BOM6.1.9；保持单PRoot/Smithay与GPU路径，只构建Debug。停止线为原窗存活、真实PNG、取消保留稿、同名替换确认、贴图共用及原生层级/尺寸，不重复完整共享矩阵。
+
+导出沿用PhotoEditor公开View树直接绘入最终选区尺寸Bitmap，保留原始像素和标注，移除整窗中间Bitmap；现有界面没有滤镜入口。PNG在worker直接写入有界文件，复制时才读取字节。完成消息改为独立、不可触摸且不抢焦点的短暂SDK提示，同一窗口替换旧消息，避免系统Toast队列。基线摘要fdba6de06ba93c2a743085ca1a0080e20ce6e1a11124267c3d7c9ebe964cbb36的自有空白窗中，600×400复制39ms、2148×1200复制216ms，未复现数秒等待；改进摘要8365b66832ac0d6f1679a1b47aa7d04a34484391706ac386374629a60cf2fe35分别130/253ms，裁切绘制10→1ms、17→12ms，整窗完成后68ms提示附着。样本不足以证明总耗时下降，不将这些数字视为用户原场景性能修复。
+
+保存现复用播放器路径栏、目录行、按钮及深色浮窗样式，在原Activity内选择Linux主目录或实际已挂载共享存储及PNG文件名；不启动系统文件管理器、不另建WindowContainer。准备PNG与用户选择并行，后台写入前重查授权根、目录及目标，拒绝文件名改目录和符号链接越界；目标目录内暂存后原子替换，同名先明确确认。取消保留编辑稿，已接受的写入仅持有应用Context与缓存，不依赖源Activity对象；路径/文件名不进入诊断。贴图Ctrl+S复用同一控制器，原始PNG保持不变。4项新增文件浏览单测覆盖真实home/共享、越界、符号链接及既有PNG不被提前改写。
+
+用户报告的打开应用即闪退确为本轮新增回归。故障Debug摘要8535e9e9bde0a490a20879239f242d19110cc6b9079bad3dbaa51d29b2643e89的crash buffer显示LinuxContainerActivity与MediaPlayerActivity在构造ScreenshotSave时，经ScreenshotSaveBrowser读取filesDir，Context尚未attach而抛NPE，导致宿主进程退出。责任在共享截图控制器初始化，已将浏览器改为lazy，初始路径为不访问Context的逻辑路径；没有按应用名绕过。修复摘要9facc233cad6ffed71f4f59a9a6b611851cdef98c38223d00ea4b7d65186b500已通过正常应用中心空播放器、Linux应用和贴图实际打开，原窗口关闭问题不能归因为用户操作。早先系统DocumentsUI方案已经移除。
+
+该修复摘要还通过实际保存面板的路径/文件名输入、Esc取消保留标注、同名提示取消不改文件及确认替换、贴图保存PNG逐像素一致。自有600×400红框PNG有3036个红色像素，SHA-256为6a39acef8d3ff2ac9a38b881fed1ad2aa8b8643c66517324c91d8f73e1af836f；源Surface及测试前已有窗口全程保持。保存浮层960×880，但当时与控制栏同为原生深度32，随后按用户要求提高。
+
+[官方同版SpatialPopup API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design.windows/-spatial-popup.html)提供固定空间前景浮窗，未暴露层级参数；核对固定6.1.9制品的实现，设计层SpatialPopup使用foundation的SpatialDialogAsPopup及Level23，而BasicAlertDialog使用Level3。普通BasicAlertDialog虽得到深度64，在688×448小贴图上原生根被父窗裁成688×448、按钮不可见，该方案未记通过且未保留。最终直接复用SDK同一SpatialDialogAsPopup机制并指定Level3、原popup动画/材质与no-limits属性，内容固定480×440dp，不追加z位移。internal API依赖固定SDK版本与本模块既有可见性约定，升级必须重验。层级32/64是固件数值，不解释成dp或固定物理距离；本轮未取得可用知识图谱查询，依据同版API、制品与真机事实。
+
+最终Debug摘要45eb45954967bd56da93aebb4560bf8d695945527369afb73389c2ccd693ca34，270项相关JVM（窗口142、app128）、模块边界和新增保存面板样式检查通过；同签覆盖安装，未卸载或清除rootfs/home。最终仅一轮自有空白foot与其贴图专项，检查前后设备APK摘要一致：控制栏原生深度32、保存窗64；普通源窗和688×448小贴图的保存根均960×880，完整按钮可交互；两者实际保存的600×400红框PNG字节相同，摘要同上。贴图保存后继续存活，Esc仅取消保存、保留贴图；源Surface及所有测试前已有窗口全程保持。该轮没有打开演示图片/视频，结束只关闭自建源窗/贴图、删除自建保存目录和临时验证工具。
+
+原窗口闪退、保存路由及最终层级/小窗尺寸的原故障已复验；用户原有复杂内容下的等待、实体键鼠/IME体验和头显最终层距仍待体验确认。未重跑完整共享矩阵，G0～G6、应用审核及Android Release不扩大。
+
+
+## Zotero PDF滚动性能诊断
+
+2026-10-30，用户报告Zotero内置PDF阅读器经手柄或侧边拖动滚动明显卡顿；当时包数据库记录10.0.6-1，但没有同步核对运行资源，后续发现内置更新可令程序版本与包记录分离，因此该性能采样不绑定为官方10.0.6的版本结论。本轮为PICO Swan、PICO OS6.2.0、Android16/API36、工程BOM6.1.9及6.1语料线；两轮有效采样的Debug APK SHA-256均为c286d20a4763b932fa9be58976ad3bde323abccb3ac35114f64900cb31b15248。复用同一进程、同一PDF和单PRoot/Smithay，不重启应用、不换装APK、不清数据、不改profile、保护配置或默认渲染器，Android Release不在范围。
+
+问题与停止线：区分应用产帧CPU、PRoot停点、宿主处理及PICO合成等待；完整矩阵0次、自建应用窗口0个。第一次采样没有恢复目标前台，虽接收输入但没有实际PDF出帧，只作为无效复现记录，不用于卡顿归因。通过现有正常restore入口恢复同一窗口后，手柄等价拖动已实际产生持续新帧，随后只做原尺寸与缩小尺寸各一次30秒对照；首轮工具配置缺少write_into_file时尚未发送手势，补齐后执行，没有将工具失败当作应用故障。两个有效用例各10段固定拖动，经既有Debug drag_scroll_gesture从Activity输入路径发送，每段8步、间隔60ms；面积对照的位移随窗口尺寸调整，不改产品输入倍率。
+
+| 同轨迹统计 | 原窗口2059×1350 | 实际缩小1159×730 |
+|---|---:|---:|
+| 轨迹时长 | 29.977秒 | 29.977秒 |
+| 轨迹内frame_presented数 | 333 | 876 |
+| 连续相邻帧区间样本数 | 330 | 873 |
+| 出帧间隔中位/P95 | 80/87ms | 25/37ms |
+| 区间内Renderer CPU运行中位/P95 | 76.286/80.895ms | 22.521/27.805ms |
+| 区间内SwComposite CPU运行中位 | 10.930ms | 2.723ms |
+| 区间内Renderer等待CPU中位/P95 | 3.138/5.655ms | 0.979/2.247ms |
+| 区间内Renderer ptrace停止中位/P95 | 0.052/0.165ms | 0.091/0.719ms |
+| 宿主收到帧后的处理中位/P95 | 6.857/10.109ms | 2.883/3.876ms |
+| 实际Buffer路径 | 全部L0 | 全部L0 |
+
+相邻帧区间按实际frame_presented的毫秒墙钟，经同轨迹REALTIME/BOOTTIME快照映射至纳秒时轴，与thread_state取交集；只统计0～200ms的连续区间，排除两个手势间的静止长间隔，不把整个30秒帧数直接换算为连续滚动帧率。线程及阶段可流水并行，上表各项不能相加为一帧总延迟。原尺寸内容更新的典型间隔约等于12.5次/秒，缩小后约40次/秒；这不是头显显示刷新率或到光子的延迟。像素量降至30.44%，Renderer实际CPU运行降至29.52%，出帧间隔降至31.25%；软件合成与宿主成本同时下降。请求1029×675时客户端约束实际落在1159×730，按真实尺寸比较，结束已核实恢复2059×1350。
+
+原尺寸轨迹中，Zotero Renderer线程2380/utid893实际运行21.1045秒、Runnable合计1.0293秒、ptrace停止25.08ms；PRoot主线程运行1.1406秒，Zotero主线程实际运行2.7213秒，Android主线程仅57.12ms。Renderer单次Runnable最大1.910ms，区间耗时主要是实际运行，未见长时间等CPU或ptrace停止主导；这不等于无PRoot净成本为零。缩小后PRoot CPU总量升至1.5202秒而内容间隔显著下降，也不支持把原问题主要归于停点数量。Host、PRoot和Guest当时均在top-app、允许CPU0～5；未改变亲和性或调度组，CPU0～5缺少有效频率轨迹，不作温度/降频排除。
+
+宿主Rust合成线程为2203/utid36，原尺寸eglSwapBuffers平均约0.12ms、最大5.21ms；关键线程仅4次零时长异步Binder记录，没有已观测的同步Binder阻塞。Runtime Eng-Render的markSubmitFrame有2157个间隔，平均13.889ms、最大19.485ms，不能解释Zotero内容80ms的典型间隔；没有把其它应用的SpatialFrameCallback当成Zotero帧。未观测到与该绘制链建立依赖的GC/STW/reclaim或音频异常，不从缺少未插桩Gecko数据推导这些机制在所有场景均不存在。
+
+当前最强结论是应用侧CPU像素绘制吞吐主导卡顿，软件WebRender为最符合证据的具体路径。两侧均实际L0，Zotero存在SwComposite，主进程映射没有EGL、GL、Vulkan或Mesa驱动，唯一相关DSO为libxul；Socket子进程亦未加载图形驱动。进程正常继承MOZ_ENABLE_WAYLAND=1、GDK_BACKEND=wayland、MESA_LOADER_DRIVER_OVERRIDE=zink，没有LIBGL_ALWAYS_SOFTWARE等强制软件覆盖，用户图形偏好白名单亦未发现覆盖。不能仅凭Zink环境已设置就认为Zotero用了GPU，也不能据此认定Zotero在正常硬件加速Linux上天生同样慢；软件回退的具体触发条件、内部最热函数及现有权限下是否可恢复硬件后端仍未证明。
+
+调研依据为当前官方ARM64包application.ini声明的Gecko140范围、[Gecko ESR140 RenderCompositor选择逻辑](https://raw.githubusercontent.com/mozilla/gecko-dev/esr140/gfx/webrender_bindings/RenderCompositor.cpp)、[SWGL实现](https://raw.githubusercontent.com/mozilla/gecko-dev/esr140/gfx/webrender_bindings/RenderCompositorSWGL.cpp)、[Perfetto调度取证](https://perfetto.dev/docs/data-sources/cpu-scheduling)及[官方PICO瓶颈排查](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_性能与调试_排查常见性能瓶颈与问题.md)。官方中文llms.txt及相关页已通过HTTPS核对，其“先确保窗口焦点、区分应用与空间引擎”的要求用于采样前提，不将官方一般机制冒充当前GPU故障证据。
+
+工具与证据边界：PICO CLI0.6.1/Profiler0.2.1环境检查报告未配置PICO_HOME、未识别全局SDK、Plugin/Editor/Emulator未配置及Trace Processor缺失；项目ADB仍可用，未运行安装SDK或环境repair。仅在项目工具目录取得官方固定Perfetto v53.0二进制并校验SHA-256 ad41bda12a862bc6ad560d3bc99d9381c34a28bd5fec8e9a94f6fb1d1380ad60，所有设备命令经过scripts/adb-linux.sh。自动Spatial诊断缺少OpenXRClientSpatialDetailFrameTime表，因此正常SQL经pico-cli现有会话查询，并单独记录现场PID/TID与手工probe；CLI整数纳秒字段存在截断，已用SQL CAST为TEXT读取后校对边界，没有使用截断值。FrameTimeline有190条解析提示，相关指标未使用；未见ftrace overrun/lost，末尾未flush提示保留。raw_syscalls未出现在实际轨迹中，不编造调用编号分布；此前真机simpleperf受perf_harden限制的事实已复用，未更改系统保护。PerformanceKB未暴露，不宣称知识库交叉核验或完整Spatial/GPU结论。
+
+两轮有效轨迹SHA-256、命令与脱敏计时、SQL结果、三主题分析、路由状态及HTML报告保留在项目忽略的诊断目录；原尺寸轨迹SHA-256为9f7635b146c5345e392972b7cf242b4ea21e70d5e059ac3c6111df7a497f313d，缩小轨迹为1653dcc20d5c21e7511078bf70c1f1b7768ea6e11f30b66f8e643cb15e737438。临时查看图及设备截图缓存已精确删除，未保留PDF正文、资料库、账户或输入正文；原用户窗口与数据保持。下一项有判别力的测量是通过Zotero公开开发工具只读取得GfxInfo的compositor/features/decisionLog，以区分默认软件策略、驱动识别或实际初始化失败，再决定由共享图形环境还是应用自身承担修复。本轮未实施产品性能修复，问题保持待定位，不改变G0～G6或应用审核状态。
+
+
+## Zotero设置窗父关系迟到
+
+2026-10-30，用户报告Zotero经编辑→设置先独立显示（原包记录10.0.6-1，运行资源版本边界见后续更新漂移记录），约几十秒后才合入主窗。最初诊断复用已有Debug原故障日志；用户随后授权修复，本节后续记录实施、供给与原入口复验。设备与上一节相同，应用审核及Android Release范围不变。
+
+| 原故障事件 | UTC时间 | 含义 |
+|---|---|---|
+| 设置顶层创建 | 04:18:40.329 | 新建xdg_toplevel |
+| 独立容器已打开 | 04:18:40.347 | 此时尚无协议父关系 |
+| 设置窗映射 | 04:18:40.396 | 已独立呈现 |
+| 主窗变为不可见 | 04:19:10.341907～.342 | PICO状态回调触发visibility与suspension更新 |
+| 父关系到达/子窗定位 | 04:19:10.344～.345 | 准确父WindowId第一次出现 |
+| 父内迁移完成 | 04:19:10.348 | presentation_migrated，embedded=true |
+| 独立容器退役 | 04:19:10.3526 | 没有销毁Guest窗口 |
+| 原独立Activity销毁 | 04:19:10.6994 | 宿主端点正常退役完成 |
+
+已验证事实：映射至父关系约29.95秒，父关系收到后约4毫秒完成迁移、约8毫秒发出独立容器退役。不能把这30秒描述成宿主合并算法耗时，也不能把该现象归入前节CPU滚动绘制瓶颈。当前共享策略只有精确xdg_toplevel.set_parent才允许父内合成；缺少关系时独立显示符合现有合同，不能用PID、appId、标题、时间或尺寸猜父窗口。
+
+固定官方10.0.6 ARM64包app/omni.ja的utilities_internal.js中，openPreferences已持有mainWindow并调用mainWindow.openDialog，但features只有chrome,titlebar,centerscreen,resizable=yes，未声明dependent。platform.ini将运行时固定为Gecko140.17.0、SourceStamp bd396a1cf6b78bbba84520688be5dc9118e6bf4f。[该提交的nsAppShellService.cpp](https://hg.mozilla.org/releases/mozilla-esr140/raw-file/bd396a1cf6b78bbba84520688be5dc9118e6bf4f/xpfe/appshell/nsAppShellService.cpp)仅当CHROME_DEPENDENT存在时把调用方作为原生父窗口；[AppWindow.cpp](https://hg.mozilla.org/releases/mozilla-esr140/raw-file/bd396a1cf6b78bbba84520688be5dc9118e6bf4f/xpfe/appshell/AppWindow.cpp)再把父widget交给[nsWindow.cpp](https://hg.mozilla.org/releases/mozilla-esr140/raw-file/bd396a1cf6b78bbba84520688be5dc9118e6bf4f/widget/gtk/nsWindow.cpp)，GTK Dialog有父widget时才设置transient_for。因此JavaScript有opener不等于Wayland已声明父关系；这是创建阶段未取得预期归属的明确源码依据。
+
+[GTK3.24.52的Wayland实现](https://raw.githubusercontent.com/GNOME/gtk/3.24.52/gdk/wayland/gdkwindow-wayland.c)把无transient的dialog登记为orphan，之后收到非dialog窗口的focused configure才调用update_dialogs补父关系；并非在此处存在固定30秒的合并计时器。下载的当前原始源码确有该分支，SHA-256为57510d508c3871ed00d88f21d235640418630444c31a75dbe2e69f804392ec92；同URL的网页解析缓存未包含该分支，结论采用实际HTTPS原始文件及固定版本，不采用过期网页解析内容。
+
+另发现当前共享实现的激活状态合同缺口：new_toplevel给每个窗口初始设置Activated，SeatHandler.focus_changed只同步剪贴板焦点和日志，handle_focus/ensure_keyboard_focus亦未同步设置或清除各顶层的Activated；sync_suspension后续发送configure时保留旧值。上述原故障恰在主窗隐藏、发送suspension配置后约3毫秒出现父关系，符合GTK把旧Activated当作新focused配置后补关系的机制。但本轮未补采原始configure状态或做受控因果干预，这段“为何恰在30秒后触发”的责任链仍标为源码与时序支持的推断，不将它写成已完成真机因果证明。
+
+| 层级 | 当前判断与后续动作 | 依据/边界 |
+|---|---|---|
+| 宿主限制 | 已有精确父关系迁移能力，不增加猜测合并 | 收到关系后数毫秒完成 |
+| PRoot | 没有本故障路径/权限/停点失败依据，不按应用绕过 | 协议父关系最终正常到达 |
+| Linux公共环境 | 保留GTK既有语义，不全局把无父dialog强挂到任意窗口 | orphan补关系依赖focused configure |
+| 共享平台 | 已实现Activated随真实焦点同步，客户端实际configure通过下述回归 | 原实现固定初始Activated；原现场协议状态未独立取证 |
+| 应用自身 | 由持有准确mainWindow的创建者提前声明依附关系 | 原openPreferences没有dependent，不由合成器猜父关系 |
+
+修复必须分别验证两件事：共享层激活状态正确，且设置窗在首次映射前声明准确父窗口。只修旧Activated可能消除错误触发而仍保留独立设置窗；只改应用flags则不能替代共享激活合同修复。应采用一个有界Debug设置窗原入口复验，证明没有独立container_opened、首次映射前已有准确父关系，以及正常关闭设置不影响原主窗。本轮实现与复验状态按下述记录更新；仅源码或构建通过不能标解决。
+
+脱敏原时序保留于忽略的诊断目录；固定Gecko三个源码文件均由上述SourceStamp原始链接读取，其SHA-256依次为7c36681dd48d1b3c81e46d8a9c60e69b8cf9e4b6f710c3539a278fd997e59304、0874c9e0e3fcaf266f1a0f06fbc30d0cb20bcdedacb396b37b34bcf8074a5163、3cb28cc448c62d4a738d3395d7248781a60fbafc11389d775d3258e7cb312d93。没有记录设置内容、账号或PDF正文；用户后续自行调整的主窗尺寸保持，不用前节采样尺寸覆盖新的用户状态。
+
+2026-10-30修复首轮复验：Debug已同步真实键盘焦点的Activated，并经签名应用中心安装10.0.6-2；设备文件hash确认omni.ja已含dependent。05:29:26.776 UTC设置顶层仍无父创建，16毫秒后打开独立容器，未出现parent事件；该轮未通过，不标已解决。随后一次-purgecaches诊断同样独立显示，但后续核对发现原生更新器已把程序资源改成10.0.7：application.ini的Version=10.0.7、BuildID=20261029202059，omni.ja=d66db21fe8ea8db70a21540b51fe2a8fbbedf5bb237951aa9a332670f73fd5bb，与官方10.0.7归档一致，而pacman仍记录10.0.6-2；因此安装前hash不能证明这两轮打开设置时仍在运行修补资源，不能把结果作为缓存或dependent补丁失效的证据。后续临时元数据探针在写入前因原文件hash不符拒绝，未改设备资源。当前转为官方10.0.7-1锁定供给，并由Gecko包级策略把程序更新交给应用中心，另使用真实适配构建BuildID使已有10.0.7缓存自然失效。
+
+当前修复实现：共享SeatHandler.focus_changed按回调携带的真实surface解析顶层，设置新焦点Activated并清除其它顶层，只在变化时发configure；初始顶层不伪报Activated，回调内不重取Smithay键盘锁。Zotero10.0.7-1在准确openDialog调用上增加dependent，App BuildID=20261030054256使已有资源缓存自然失效；Gecko原生DisableAppUpdate策略只交接程序更新给签名应用中心，保留同步、扩展及其它保护。版本选择提升为1.0.53，旧发布不覆盖。7497个ZIP成员仅目标JS正文变化，主程序与Gecko二进制保持官方；194项供给检查通过（7项环境跳过），更新策略路径与覆盖/链接边界另4项通过。最终Debug原入口与动态复验见下；软件路径、滚动及完整审核独立维护。
+
+最终Debug原入口复验：已同签覆盖安装并经正常应用中心将Zotero与入口包更新为10.0.7-1/1.0.53-1。首次菜单级自动点击未命中设置，第二次菜单级键盘序列又被PICO失焦销毁popup中断，两次均没有设置顶层创建；改为同一菜单内原子发送Up/Enter后，首个实际设置顶层在06:12:51.141 UTC创建并于同一毫秒收到准确主窗父关系，06:12:51.175首次映射，父声明早于映射34毫秒；独立container_opened为0。Surface像素捕获已确认父内设置常规页，临时截图随即删除；使用设置自身Ctrl+W关闭后，仅设置顶层关闭，主窗及1085×1350尺寸保留。运行前后omni.ja、App BuildID、主ELF和更新策略摘要一致；home与文献数据库inode均保留，未卸载或清数据。随后最终共享动态回归66项全部通过，详见下述记录。
+
+最终交付Debug APK SHA-256=1690fafc0df364aaf9203a0a2f55a90b9b1a95fba2814a6aa6c72e402199578c，清单1.0.53，实际签名供给zotero-parent-20261030-r2；Zotero合集639023268字节、SHA-256=1be3ff24b0d5bcb16bb201e5cc0df75064e9b03587f08272f8c1b4381909b329。完整build-linux Debug Gate及673项JVM通过，24个签名合集校验通过；最终一次共享回归使用`scripts/smoke-device-linux.sh --configuration Debug --apk tmp/zotero-fix/final-debug.apk --skip-install --full --quick --loop-count 1`，261.8秒、66项全部通过。新增三项直接读取客户端xdg configure：双窗初始均未激活；分别点击WinA/WinB后仅该窗Activated，另一窗状态清除。Vulkan/Turnip及OpenGL/Zink实际Mesa26.2.2 L1、确定像素、全屏两次状态切换、方向、自主resize无循环、父内单容器、popup/subsurface和正常/强制关闭均通过；末尾再核对安装APK摘要相同，自建探针窗口剩余0，原Zotero主窗保留。
+
+本问题标已解决，P6.3-041-I04滚动与软件路径问题仍开放；旧30秒触发链的具体GTK因果仍保留源码与原时序支持的推断边界。共享既有Gate只在本轮覆盖范围回归，不据此扩大G0～G6、完整应用审核、实体手柄或头显最终体验。Android Release不在本轮范围，没有卸载、清理rootfs/home或修改账号保护。
+
+## Zotero辅助窗口归属复查
+
+2026-10-30，用户确认工具→插件仍作为独立空间窗口显示；此前设置入口通过及66项共享回归仅证明对应覆盖，不能当作统一辅助窗口问题已解决。当前先记录用户现场失败，不关闭用户窗口或重复开窗。固定10.0.7资源显示，该菜单调用Zotero.openInViewer，后者统一调用nsIWindowWatcher.openWindow(null, basicViewer.xhtml, null, chrome,dialog=yes,resizable,centerscreen,menubar,scrollbars, arg)，显式没有父窗口；已安装的设置入口dependent补丁不影响此路径。插件管理器并未实现提前准确父声明，不能把该失败归于用户操作或继续标统一归属已解决。
+
+归属边界已由用户确认：主动新建的主窗口保持独立，设置、插件等明确辅助窗口合入准确父窗。共享Host已有显式父关系合成能力；PRoot没有对应失败依据。GTK最小探针能取得dialog角色，但Gecko分派时gtk_get_current_event为空，不能据此还原来源，已停止此路径并移除临时模块；没有用活动窗口、焦点、PID或时序补猜。责任放在仍持有创建上下文的Gecko运行时。
+
+当前实现为apps/tools/gecko/SpatialWindowContext.sys.mjs共享模块，由厂商与源码构建共用的hash锁定集成器加载。仅对同时声明CHROME_OPENAS_CHROME和CHROME_OPENAS_DIALOG的窗口补CHROME_DEPENDENT；已有父对象优先，缺父时只能使用仍在分派的可信chrome事件所属窗口，经docShell.treeOwner取得原生nsIWebBrowserChrome。事件结束即失效，有界弱引用不保存输入正文；dialog=no主窗、原生取消、异常和模态性保持。Zotero10.0.7-3撤销此前菜单补丁，全部业务界面脚本与官方相同，仅公共启动入口与共享模块变化；App BuildID更新使旧缓存自然失效，包级受管更新策略保留。
+
+主机验证已通过13项运行时边界、5项归档集成及全部200项供给检查（7项环境跳过）。隔离profile原型已证明插件/设置在首映前20/16毫秒声明父，第二主窗独立且其辅助窗归第二主窗；原型使用独立临时数据，后续设备宿主变动结束进程，不能替代最终供给正常profile验收。当前生产模块固定SHA-256=3d1bb5a3ebac0db58a8baa8dc62b152e310890f26f4afad478531b491e4f5951；签名发布及最终Debug原入口验证已完成，当前结果见本节末尾。
+
+适用边界：这是可复用的固定Gecko运行时集成，当前由Zotero供给启用，不是自动修复所有工具包。无类型、无显式父且无有效同步事件来源的窗口仍不可推断归属；未声称任意异步窗口或所有Linux应用已解决。接口与固定版本依据见[集成说明](../../AppCenterServer/apps/zotero/patches/README.md)。
+
+2026-10-30最终生产模块首轮复验失败：冻结Debug d8138087e78d7a6af7b8ba916c3a17cb0a101de60114940f8e8ac5122530004b及签名供给已构建，隔离资源确认使用03f09模块；Tools→Plugins实际创建独立容器，没有父关系事件。未将该包升级原用户环境，未记解决。原型与生产模块的差异集中于事件监听生命周期，正在最小取证，不覆盖已发布版本。
+
+最小生命周期探针已直接确认生产模块失败原因：Gecko依次发installed、主窗create、domwindowopened，然后发生unload closed=false；监听因此在原界面就绪前被删除，后续插件创建contexts=0。修复使用nsIWindowWatcher标准domwindowclosed通知退役监听，不在初始文档unload清理；新增初始导航与实际关窗两项回归，13项运行时边界及200项供给检查通过（7项环境跳过）。固定nsIWindowWatcher.idl明确通知主题为domwindowopened/domwindowclosed。
+
+修正模块3d1bb5a3ebac0db58a8baa8dc62b152e310890f26f4afad478531b491e4f5951在相同冻结Debug的隔离资源复验通过：插件/设置/第二主窗辅助在首映前30/19/6毫秒声明准确父关系，独立容器均0；第二主窗自身有独立容器，辅助归第二主窗而非第一个。中立辅助窗实际父Surface像素已确认，临时图像立即删除；普通退出后自有诊断窗口0。此模块转入不可变新包10.0.7-3、清单1.0.55及gecko-window-context-20261030-r2，原用户profile最终复验结果见本节末尾。
+
+独立阅读器边界另核对官方10.0.7资源：ReaderWindow使用window.open(reader.xhtml,空名,chrome,resizable)，openMainWindow明确dialog=no；固定SourceStamp的nsWindowWatcher::CalculateChromeFlagsForSystemCaller只在显式dialog或对话框API默认语义下设置OPENAS_DIALOG，普通window.open不会仅因chrome变为辅助窗。源码链接见上述集成说明，取回nsWindowWatcher.cpp SHA-256=bb04061871f9bcdf072579fa1fdf4ef5a4b34e4b9c0247278775f3ab35163656。该核对不替代最终正常入口与头显体验。
+
+最终供给已发布为gecko-window-context-20261030-r2，清单1.0.55、Zotero10.0.7-3与入口包1.0.55-1；24个完整合集、26个入口验签与全部内容校验通过，537个包仅Zotero及入口包变化，rootfs与冻结overlay摘要保持。Zotero合集639024141字节，SHA-256=7c1df66402313e93027cd5b5b9037723a8c406aa9dcc20d7f5bb1a2f6b41571f。正常应用中心refresh/update完成，实际omni.ja=817b09ee35533dbefd0fb563f25ec17be16e2ca4a4c8fbccebd104d89ac7d71a、App BuildID=20261030080328、主ELF与更新策略均和固定供给一致；没有通过调试服务替换原用户程序资源。
+
+本轮构建Debug SHA-256=810fae42d12ed9feba5cad832500b3d356c25f8db4c5e9eda1d481fe2171a725，完整build-linux Gate及682项JVM无失败；其24个DEX和合成器二进制与修正模块隔离用例对应宿主完全相同。设备随后被另一轮Debug换装、原进程结束；最终原菜单验证采用当时实际安装的Debug 3ee244a52d5a97a75b4a0b9ff4660fac6a8602f1376a35f0956d161aabc50527，已冻结副本并核对DEBUGGABLE、清单选择10.0.7-3、合成器SHA-256=59d545f1d3706ab07ec6054baf2a87bf99c63e62fd8860d926183eca817d1ace与已验证版本一致。本轮没有把810f的全部JVM或旧66项矩阵写成对3ee重新执行；最终实际运行结论仅覆盖下述原入口与资源/数据检查。
+
+在正常用户profile经应用中心启动后，原工具→插件实际顶层于09:05:37.982 UTC创建并同毫秒声明准确父关系，09:05:38.007首次映射，提前25毫秒；独立container_opened为0。原编辑→设置实际顶层于09:11:52.015 UTC创建并同毫秒声明父关系，09:11:52.059首次映射，提前44毫秒；独立container_opened为0。两次均捕获父Surface实际像素，分别确认Plugins Manager及设置常规页在原主窗内，临时图像随即在设备和本地删除。两次使用各自Ctrl+W正常关闭，仅对应辅助顶层关闭，原主窗及Surface持续存活，未强制退出用户应用或关闭其它应用窗口。
+
+菜单自动化曾在初始化及popup未就绪时没有创建目标顶层，没有把这些输入未命中记成产品通过或父关系失败；最终用原菜单键盘导航，并在打开编辑菜单后给popup就绪时间，完成实际设置创建。该等待仅在临时验证脚本中，不进入产品父归属逻辑、超时或应用倍率。原主窗从1085px被插件撑宽至1250px，关闭后原生先请求恢复868逻辑宽，最终配置/geometry为927逻辑宽、Host1159px；本轮确认存活与正确归属，不宣称原像素宽度完全恢复，不强行覆盖用户当前尺寸。独立主窗与第二主窗辅助归属仍引用前述同一修正模块的隔离用例，不冒充本次正常profile新建了两个文献主窗。
+
+原菜单验证结束再次核对当前安装APK、程序归档、INI、原ELF与更新策略摘要均相同，home与文献数据库inode保留。GTK临时模块、隔离应用/资源/profile/数据及诊断文件已清理，自有诊断窗口为0；当前真实文献主窗保留。P6.3-041-I05/I06在上述窗口归属范围标已解决；滚动L0/CPU绘制、完整应用与管理员审核、头显体验及任意未声明/异步窗口均未由此判为通过。Android Release不在本轮范围。
+
+
+## 共享文件管理组件与默认文件管理器
+
+2026-10-30，按用户要求将截图另存为、播放器选视频/字幕及默认文件管理器合并为APK内置公共能力；视觉沿用截图工具栏的浅色表面和深色文字。实现及接入说明见[共享组件](shared-file-manager.md)。固定Spatial BOM6.1.9，目标Swan为OS6.2.0、Android16/API36、arm64；目录客户端1.0.56，文件管理器内置版本1.0.0，仍为unverified，Android Release不在本轮范围。
+
+问题与停止线为：两种原文件选择不再各自维护目录访问和界面，公共子窗实际可操作、取消保留原窗口、保存真实PNG；内置入口能浏览和管理文件并按标准默认应用打开，新的初始环境没有Thunar而有内置目录处理器。独立用例串行，最多两个本轮自有内容窗口；随后启动的一轮公共矩阵因连续图形窗口打扰用户而被明确停止，未宣告该矩阵通过；按用户要求移除常规回归中的批量开窗，不以改名或调整参数继续执行。
+
+调研读取官方中文[llms索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)，语料声明OS6.1；同版[Subwindow API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design.windows/-subwindow.html)明确其高度随父窗，不能作为小贴图中的固定保存面板。公共FileManagerSubwindow复用原已验证的SpatialDialogAsPopup/Level3，固定540×480dp、无窗口材质并允许越过父窗；独立应用使用file-manager Planar容器，实际默认1600×1120像素，透明边缘及小圆角保留。共享组件的PicoTheme不覆盖原生ColorScheme。
+
+工具预检为CLI0.6.1、插件0.6.1、SDK6.1.9、知识6.1，Emulator/Editor未配置；doctor仍报告Linux PICO_HOME及Android SDK未识别，项目既有全局工具链、Gradle及ADB包装器实际可用。未修改SDK、插件配置或安装另一套工具链。
+
+FileRepository统一Linux home与已授权共享卷的虚拟路径、目录列表、类型/隐藏过滤及文件操作；MediaFileBrowser只转换媒体选择，ScreenshotSaveBrowser只补PNG目标策略。新增HOST_FILES、标准desktop/MIME注册与真实Guest到Host目录启动桥；初始快照只选择Firefox、imv和Mousepad，212包/426成员中不含Thunar。旧安装与用户明确默认选择保留，仅迁移自身托管的精确Thunar目录默认。
+
+最终相关JVM共469项、原生Host启动协议2项、配方35项及离线快照4项通过；完整Linux Debug构建Gate和模块边界通过，同签保留数据部署。没有卸载正常应用、重装其rootfs或清空Linux home。正常内置入口取得浅色实际画面；实际创建目录、复制字节一致、重命名、同home移动、删除确认取消及文件/目录删除通过。确认期间下层浏览与打开动作禁用，目标由不可变请求固定，原来源文件保留。
+
+移动初测在同home返回失败且未删除源文件；官方[Android16实现](https://android.googlesource.com/platform/libcore/+/refs/heads/android16-release/ojluni/src/main/java/sun/nio/fs/UnixFileSystemProvider.java)证明getFileStore统一抛SecurityException，不是内核缺少移动能力。已改为[SecureDirectoryStream原子移动](https://android.googlesource.com/platform/libcore/+/refs/heads/android16-release/ojluni/src/main/java/sun/nio/fs/UnixSecureDirectoryStream.java)，最终Debug实际移动与重命名通过。删除也使用不跟随链接的目录句柄；跨文件系统移动明确失败并保留源文件，不伪报完成。
+
+默认文本打开从内置文件管理器执行原GIO链，实际Mousepad显示本轮sample.txt；测试曾因先前部署中断的本轮moved.txt缓存出现正常恢复提示，选择恢复保留数据后确认目标内容，随后只丢弃该已核实的临时稿并正常关闭。未改Mousepad默认、保护或用户文档。共享存储根取得真实目录画面；run-as域直接访问sdcard被拒绝不作为应用能力结论，媒体验证使用shell准备临时公共素材，再由实际应用UID打开。
+
+播放器从正常内置入口，经新浅色面板分别选择home及共享存储视频，实际解码内容与同时间点reference匹配。首个开场白底帧的content启发式未过但reference已匹配，改用15秒实际场景后两项均通过；未以该开场帧宣布解码失败。字幕面板只列external.srt，选择后实际设置显示该外部字幕；实际Android Back关闭文件子窗并保留播放器。完整媒体性能、头显光学合成及旧整窗alpha问题不因此完成。
+
+截图保存的共享面板实际1080×960像素，取消保留编辑稿、重新打开、写入600×400真实PNG、同名确认替换及原子替换均通过。关闭与迟到detach按实际根身份解绑，重复取消不撤销已接受写入。小贴图中的公共保存窗也实际为1080×960像素，全部按钮位于该独立根内，实际写出600×400 PNG并保持原图尺寸，贴图及播放器均已正常关闭。第三次框选在窗口交接中按原规则因失焦取消，随后使用既有select-fixture完成实际框选与贴图验证，未更改失焦策略；媒体的show-window.focused诊断只检查Linux/贴图，不能用其false值判断播放器真实焦点。未验证部分不继承旧版本结论。
+
+全新环境使用本轮独立Debug包名，保留设备既有的初始化验证安装及正常应用；ABSENT/IDLE起经正式签名包事务到SUCCEEDED，三款可执行程序齐备、Thunar程序及已安装身份均不存在、内置文件管理器有已安装身份。系统目录默认精确指向spatialstudio-files.desktop，真实GIO打开主目录后取得1600×1120浅色文件窗口，并通过共享UI真实新建目录、关闭及根退役。结束仅卸载本轮独立验证包，正常应用与原验证包均保留。
+
+复现命令类别为普通Debug构建/同签安装、app_center_open、files_ui_*真实按钮及InputConnection、media_ui_*选择/画面、RuntimeProbeService媒体命令/实际帧、screenshot-action及window-screenshot-input；JSON回执和PNG仅在本轮忽略的tmp目录，均不代表PICO最终头显光学合成。临时文件、捕获缓存和本轮窗口结束时精确清理；不操作用户其它窗口，不记录正文或凭据。
+
+组件开发P6.1-029按上述实际范围完成，操作说明见[真机应用指南](../../DEVICE-APPS.md#内置文件管理器与文件选择)；应用管理员审核、头显观感、跨存储移动及播放器既有alpha问题各自保留原范围，不扩大通过结论。收尾仅核对既有证据和文档，没有重复已通过的开窗用例。
+
+## 常规回归取消批量图形窗口
+
+2026-10-30，用户明确要求回归脚本不再连续弹出图片窗口。本轮共享矩阵在subsurface用例创建前中止，实时Linux窗口快照为空；不继续未完成用例，不以局部证据宣告整套通过。此前实际文件管理器、播放器及截图保存专项证据保留。
+
+smoke_device.py已删除GPU图形、方向、全屏、几何、多窗口、父子、popup/subsurface及开闭循环的执行代码；所有模式只读取安装摘要、ABI、持久化rootfs状态和已有文件。--full只增加静态GPU供给检查，旧--loop-count/--quick/--skip-install不能恢复开窗；缺少环境明确失败，不执行安装、启动、输入、会话准备或供给。主机严格只读替身覆盖默认、旧完整参数、环境缺失、摘要不符及拒绝清数据，相关11项检查通过。
+
+最终正常Debug在Swan OS6.2.0/API36上执行旧命令形态`bash scripts/smoke-device-linux.sh --configuration Debug --full --quick --loop-count 1`，只读12项全部通过、6.8秒；APK摘要匹配，rootfs、overlay及GPU供给静态文件齐备，未创建窗口、启动应用或执行Guest命令。此结果不代表GPU动态渲染或头显体验通过。
+
+## 文件管理器的桌面交互、打开方式与快捷访问
+
+2026-10-30，用户指出文件管理器缺少滚动条和打开方式、按钮密集、宽度/边距不适、隐藏开关无记忆及快捷访问缺失；随后要求宽度从400dp增加一半至600dp，以及真正的双击打开、空白取消选择、隐藏开关与导航同排。组件开发按此重新打开，最终仍使用Spatial BOM6.1.9及客户端1.0.56，Swan OS6.2.0/API36/arm64；内置组件保持unverified，Android Release不在本轮范围。
+
+最终独立窗口600×560dp，实际1200×1120像素；DSL从统一Spec读取尺寸，已修正注册处遗留800dp常量，避免只有配置数字变化。主窗口实际像素确认12dp统一内容边距、透明上级图标、小路径前往箭头、无应用内关闭大按钮、四项导航/显示隐藏文件同排及右侧常驻滚动条。滚动条采用公开BasicScrollIndicator；默认两侧6dp内边距会挤掉12dp区域，已显式设置横向2dp、纵向4dp并核对真实显示。
+
+原生菜单使用公开Menu，打开方式使用公开Subwindow，宽360dp并跟随父窗高度；共用选择和保存使用公开SpatialPopup，360×480dp、实际720×960像素，SDK自行处理空间层级，移除旧SpatialDialogAsPopup/手动Level3。官方中文索引经HTTP回退读取，并核对固定6.1.9的API页面，链接见[组件接口](shared-file-manager.md)；没有为本轮变更升级SDK或依据未确认的全局知识选择器推导兼容性。滚动状态工厂的Compose实验性标注已显式opt-in，未引入ExperimentalSpatialApi。
+
+完整Linux Debug管线、最终增量构建、模块边界及相关471项JVM通过；样式校验0错误、1条既有collectAsState生命周期建议。最终APK SHA-256为c27125a19b9a7b0561d68222c7106abd2b53ee411cf3b36dba76b5dd4df899fb，同签覆盖安装且未清数据；只读smoke确认设备摘要一致、12项通过、6.0秒，不启动应用或创建窗口。
+
+最终原生输入专项11项通过：1200×1120实际窗口；单击只选中不进入；空白取消目录和文件选择；80ms间隔的真实双击手势进入目录及用Mousepad打开临时文本；右键弹出菜单；从14个真实安装入口生成打开方式列表；720×1120的原生侧窗；实际选择Mousepad再次打开文本；完成后自有窗口退役。长按与右键共用同一菜单生成器，本轮较早的长按实际弹窗也通过。不可用操作不进入菜单，底部只在选中文件夹时提供加入快捷访问；新建、粘贴和刷新位于目录菜单。
+
+快捷访问实际添加、持久保存、只按文件夹名称列出及右侧叉号移除通过，移除没有切换当前目录或删除目录。显示隐藏文件实际写入统一设置，覆盖安装后新窗口恢复开启并列出隐藏目录；关闭后列表过滤更新。设置主机测试同时覆盖跨仓库重建、去重/删除、非法路径、保存失败不发布及未知字段保留。该存储与回调在最后双击/布局修订中未改变。打开方式只接受固定desktopId，点击时再次扫描精确已安装入口，经原GIO公共启动路径处理，不修改默认关联。
+
+最终另用一个空播放器复用窗口检查共用面板：正常选择文件的720×960子窗及关闭保留播放器通过；实际截图进入编辑，公共保存窗尺寸、取消保留稿、重新打开及600×400 PNG落盘通过。父窗和子窗串行检查，最大两个自有内容窗口，没有批量图片/色块矩阵、压力循环或重复媒体性能测试。测试中未获Android前台/键盘焦点时的请求被正常拒绝；通过正常Launcher恢复前台并复用请求窗口后完成相关操作，未修改焦点或前台服务保护。
+
+应用中心的基础组件卡片按BUILTIN来源隐藏卸载入口，操作层同时按来源及保留包身份拒绝卸载；没有对真实用户软件执行卸载试验。正常rootfs/home、默认关联和其它应用数据保留。临时目录、PNG及本轮窗口精确清理，结束时本轮文件/播放器/Linux测试窗口均为空；设置恢复原始关闭状态且测试快捷记录已移除。主窗PixelCopy用于布局和滚动条，SDK原生菜单的View树黑图不作像素通过证据；整体头显光学观感和管理员应用审核保持开放，G0～G6不扩大通过范围。
+
+
+## 截图工具栏适度缩小
+
+2026-10-30，用户反馈当前截图功能偏大，要求适度缩小。范围限定为原窗截图编辑工具栏，沿用现有Planar窗口及SpatialPopup；不改变选区原始像素坐标、标注字号、框选手柄、截图分辨率、贴图尺寸或共享保存面板。目标PICO Swan、PICO OS6.2.0、Android16/API36、Spatial BOM6.1.9，只构建Debug。停止线为最终工具栏完整显示、真实按钮操作及原窗保留，预算一次专项、一个自有空白播放器窗口，不运行批量开窗或完整矩阵。
+
+宽度596→544dp（缩小8.7%），按钮44→40dp（缩小9.1%），图标及颜色圆点24→22，行高48→44dp；单排56→52dp、双排104→96dp，粗细文字保留14sp。布局与浮层定位共同消费ScreenshotToolbarSize，左端仍按一个按钮加12dp向外突出，随按钮改为52dp，选区下方8dp间隔保持；按钮padding同步10→9dp，保证22dp图标完整显示。[官方6.1.9 SpatialPopup API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/design/com.pico.spatial.ui.design.windows/-spatial-popup.html)确认固定尺寸及最小尺寸参数，复用已有越界浮层真机证据；中文llms.txt请求返回网站HTML而非语料，未作为版本事实来源。本轮不新增SDK机制或依赖。
+
+主机验证使用既有全局工具链加载脚本，执行`:spatial-window-host:testDebugUnitTest :app:assembleDebug checkModuleBoundaries`，154项测试零失败/跳过，构建及模块边界通过；更新已有定位测试的尺寸断言，没有新增只复写实现的测试。通用插件doctor报告CLI/插件0.6.1、知识库6.1、Node24.20.0/npm11.19.0；其默认环境未识别全局Android SDK且PICO_HOME未配置，没有修复或升级工具链。实际构建和设备操作使用项目授权入口，不执行会绕过adb-linux.sh并额外安装启动的插件通用验证器，未宣告其完整工作流Gate通过。
+
+已通过项目入口同签覆盖安装且未清除rootfs/home。专项结束后设备APK SHA-256为1e88681ff55a9f5fd800170b2525d7d6a2e228401e307d608ae7e1bf2db1c8c3；并行任务也在构建部署，测试前未固定设备摘要，因此不把脚本结束时读取的本地包摘要作为已测设备版本。真机从正常应用中心入口打开一个自有空白播放器，600×400原始选区保持；单排实际原生根1088×104px、双排1088×192px（density2），位置与期望一致，所有主操作及粗细控件完整，实际按钮间距80px。View树抓图人工核对两排图标、圆点和文字无裁切；该抓图不是头显最终合成证据。通过实际按钮选择矩形、绘制、撤销、重做及取消，取消只结束截图并保留源窗；15项检查全部通过，已有窗口ID保留，结束精确关闭自建播放器并清理设备抓图/请求缓存。
+
+交接时保留并行任务部署的新Debug APK，摘要f11aff2cc7d877ce8ee31f457b95316a24964e9087e90a32f9f95c8a90a54e36。从设备拉取并核对实际DEX，ScreenshotToolbarSize及布局消费者仍为40dp按钮、44dp行高、544dp宽和52dp偏移，图标构造仍使用22dp；本轮不对后来更新的整个APK补记动态回归通过。未重测图像导出、贴图和保存路径，沿用各自原范围记录；头显下的最终大小与可点击手感待用户体验确认，G0～G6、应用审核和Android Release不扩大。
+
+## 文件管理器指针菜单与多选
+
+2026-10-30，PICO Swan / Android16 / PICO OS6.2.0，Spatial SDK BOM6.1.9；最终Debug APK SHA-256为`35a79be91d99cfe337a7eace907a01f1e01285e89de558abb16b2242a2e458d2`，保留rootfs、Linux home和既有安装部署。170项相关JVM（文件访问9、窗口161）、模块边界和构建通过；文件组件样式检查0错误、1项既有collectAsState警告；最终安装摘要匹配的12项只读smoke通过、4.8秒。Release不在本轮范围。
+
+主窗实际1200×1120，背景像素为RGB221/225/229；普通文件不再从名称或未知后缀截取字母标记。长路径实测前省略从0开始、省略162字符，末尾目录可见；非编辑显示与完整编辑内容独立。输入框的SDK Highlight注册到完整圆角外框，左右内边距包含在同一范围，内部编辑视图取消重复悬停；最终系统悬停观感仍待头显确认。
+
+文件与多选、共用选择专项在Debug `5643c3d9…`上通过；最终版补齐返回状态收拢后，单独复验实际Esc先退出多选、清空选择且保留当前目录和窗口，再次Esc才进入父目录，底部子窗同步关闭；自有窗口与空文件夹具精确清理。后续只重测受影响动作与安装摘要，不重复批量文件操作。
+
+顶部直接显示多选、新建文件夹、新建文件和刷新，省略号入口移除。空白右键实际菜单左上角为860/880，长按为900/950；文件行右键菜单跟随550/522等实际按下点，不再固定到行左边。空白长按改用列表内真实命中区域，行高测量后补齐自然剩余空间且至少96dp；短目录无多余滚动，长列表到底保留可操作空白，底部750/1000右键菜单通过。新建目录、创建0字节文件及刷新外部创建项目通过。探针EditorAction回执曾返回false，未认定回车创建通过；最终均以真实确认按钮完成取证。
+
+多选实际显示圆钮和右移后的文件名，顶部变为普通“完成／全选”；选择29项时仅一个424×112的底部SDK Augment子窗，调用方以父窗底部中点及TopCenter对齐表达位置，不按项目创建窗口。四个图标操作分别为创建副本、拷贝、剪切和红色删除；零选择隐藏该子窗。两个副本的命名和正文相符、原件保留，29项全选及完成清选通过；两文件拷贝到目标目录并保留源，剪切到另一个目录并移除源通过。删除确认冻结的路径精确对应两个自有测试文件，真实确认后目录为空，部分失败计数和保留失败选择由模型实现，未把批量操作声明为原子事务。
+
+共用面板最终调用复验：播放器父窗1968×1128，选择子窗720×800，左上角1296/104，右沿超出父窗48像素；关闭选择后播放器保留。此前同一定位实现的缩放专项在Debug `c4805f59…`上验证父窗1328×768时子窗仍720×800、左上角656/-256，相对右下角按钮偏移不变。文件管理器截图快捷键实际进入600×400编辑，保存子窗720×960，以保存按钮边界812/508/892/588定位到892/-468，符合右上方及16像素间隔；取消保存保留编辑，关闭截图保留文件窗。文件管理器和播放器右侧滚动按钮实际切换与恢复通过，文件列表鼠标拖动有前后实图。
+
+菜单采用比灰色主窗更亮的独立表面，打开方式侧窗沿用一致标题、边距、圆角及零额外间隔。SDK弹窗根的PixelCopy返回代码3，未将软件黑图或主窗截图冒充子窗真实像素；子窗已取得几何和实际操作证据，最终空间位置、菜单观感及系统悬停保留头显验收。主窗、多选和底部留白的真实Window PixelCopy及结构化回执保留在本轮`tmp/files-multi-device/`，按钮锚点证据在`tmp/files-anchor-device/`。
+
+仅按必要UI场景串行验证，没有运行批量图形矩阵、图片应用开闭循环或压力测试。早期误用仅枚举Linux窗口的探针，额外打开一个自有文件窗，已精确关闭；后续按模块根和稳定WindowId选择目标，版本修复后只复验受影响项。最终自有文件窗与播放器均关闭，临时测试目录在逐项核对文件名和正文后清理，不清用户新增或修改的文件。
+
+验证快捷访问删除时误点了用户新添加的一条快捷记录，未删除任何文件或目录；该记录的恢复等待用户提供目录信息。后续测试清理改为shell门控的精确路径设置事务，仅移除已知自有测试快捷记录，不按共享列表的位置清理或回滚整份用户偏好。管理员应用审核继续开放。
+
+
+## 截图工具栏再次缩小与尺寸提示上移
+
+2026-10-31，用户体验上轮544dp工具栏后仍认为偏大，且左上像素提示遮住截图框，要求继续缩小并上移。沿用原Planar窗口、SDK SpatialPopup、单PRoot/Smithay和GPU路径；本轮只调整截图工具栏与共享尺寸提示的几何，不新增SDK机制或依赖，复用同版6.1.9官方API及既有浮层证据。
+
+工具栏544→492dp（再缩小9.6%），按钮40→36dp、图标及颜色圆点22→20，行高44→40dp；单排52→48dp、双排96→88dp，按钮padding9→8dp、粗细标签52→48dp宽，粗细文字仍为14sp。左端按按钮加12dp保持外伸，52→48dp。尺寸提示由共享screenshotSizeBadgePlacement统一定位，尺寸框下沿到选区上沿的间隔4→16dp，整体上移12dp，避开蓝框与角点手柄；吸附、拖拽和编辑共用此规则，保留左端对齐、越界显示、13sp字及不可触摸/不抢焦点属性。选区坐标、导出像素及标注字号保持原值，提示没有进入图片。
+
+主机执行`:spatial-window-host:testDebugUnitTest :app:assembleDebug checkModuleBoundaries`，167项窗口JVM零失败/跳过，构建与模块边界通过；更新既有定位测试并覆盖尺寸提示高度变化后仍保留32px间隔。最终Debug APK SHA-256为060cc3cc92f3956f826a5b758bb97d0f8d24dec1cf669ba0501008dee606ea62，先冻结本轮APK快照再经项目ADB包装入口同签覆盖安装，未卸载或清除rootfs/home；专项前后设备摘要均与快照一致。目标PICO Swan、PICO OS6.2.0、Android16/API36、Spatial BOM6.1.9，Android Release不在本轮范围。
+
+预算原为一个自有播放器窗口。首轮已记录selecting后受到一次右键输入，实际结果cancel_pointer，没有取得工具栏证据；已关闭该测试窗，保留取消语义，按瞬态干扰仅补一次。两个自建窗口串行且均已关闭，没有运行图形矩阵、压力或开闭循环。补测从正常应用中心入口进入同一截图编辑路径，600×400原始选区保持，单排真实根984×96px、双排984×176px，按钮间距72px；尺寸提示下沿与选框上沿实际相隔32px（density2，即16dp），左端仍对齐选区，NOT_FOCUSABLE/NOT_TOUCHABLE生效。View树抓图人工核对单排、双排及尺寸提示，图标、文字和圆点完整，绘制/撤销/重做及取消正常；取消退役尺寸提示并保留源窗，18项检查通过，设备抓图和请求缓存精确清理。
+
+真机本轮验证尺寸提示的编辑状态；拖拽等待因首轮右键取消没有取得动态证据，共享定位函数及既有测试不能替代该状态的独立动态证明。图像导出、贴图、共享保存路径未重测，沿用原记录。View树像素和原生窗口坐标不能替代头显最终合成，用户所见遮挡及最终按钮手感仍待体验确认；本轮不扩大G0～G6或应用审核。
+
+
+## 文件管理图标与前景操作浮窗
+
+2026-10-31，PICO Swan / Android16 / PICO OS6.2.0，Spatial SDK BOM6.1.9。修订新建文件、创建副本的同族24×24居中矢量图标；多选操作条改为底部前景浮窗，打开方式改为紧凑菜单并显示实际应用图标；补充完整常见后缀标识。沿用单PRoot、单Smithay和GPU主路径，没有更改SDK、默认文件关联或Guest启动机制。官方中文llms/API本轮网络读取失败，复用同版已安装公开API引用与既有真机窗口证据，未引入新的隐藏生产SDK调用。
+
+最终Debug APK SHA-256为`eb57b0195939435c34b7b4ca1562e36acc860d5cff41dc2c8ddac7d7a3520a4f`，通过项目安装入口同签覆盖部署，保留rootfs、Linux home、既有安装及用户偏好；最终只读smoke摘要匹配，5.0秒通过。Gradle的`:app:assembleDebug :file-manager:testDebugUnitTest :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries`通过，310项JVM（文件12、窗口167、app131）无失败或跳过；文件组件样式检查0错误、1项既有collectAsState警告。Android Release不在本轮范围，未运行完整Linux总Gate或图形矩阵。
+
+主窗实际1200×1120，真实Window PixelCopy检查新建文件图标与其它工具栏图标垂直对齐；文件标识使用完整大写后缀，白名单覆盖581个单后缀和10个复合后缀，含文档、媒体、归档、代码、配置、字体、三维/CAD、数据和机器学习模型。实际GLB、MP4、PNG、TXT、PDF显示后缀，`.viminfo`、`.bash_history`、未知后缀和README留空，未更改隐藏文件偏好；JVM覆盖大小写、TAR.GZ、D.TS和长后缀不截断。其余后缀由明确白名单和纯函数测试支持，未逐项创建581个文件或打开对应应用。
+
+多选条通过公开SpatialPopup呈现，424×112px，左上角388/1029；主窗可见底边1096，因此67px即59.8%高度在主内容内。实际空间depth父窗0、操作条32，使用SDK前景层级；非模态、不抢焦点，直接再次点击父窗同一行可清空选择并关闭操作条。创建副本图标真实点击产生自有空文件副本，零选择退役子窗，Esc退出多选正常。定位单测同时覆盖父窗尺寸变化、RTL和只读单按钮宽度；本轮设备未重复缩放主窗，不能将该单测写为新的真机resize证据。
+
+打开方式由原全高侧窗改为280×360dp即560×720px菜单，以本次真实右键点500/606作为左上角，空间depth32，关闭保留文件窗。列表仍来自当前安装desktop扫描；图标复用应用中心主题/AppStream文件解析和解码缓存，目标96px，实际位图96或128px，再按24dp显示；可信收录应用可回退内置品牌图标，缺少可读取图标才使用通用图标。真机识别14个应用，14项均取得实际图标、通用回退0。未点击选择任何应用，精确desktopId的实际打开沿用此前已通过证据；本轮不宣称所有外部主题格式均已验证。
+
+文件管理共用FileManagerPopup保留原生根直到退出完成，菜单、管理对话框、打开方式、多选条及视频/保存选择采用统一淡入、轻弹缩放和上移，退出淡出缩退；只变换内容，不逐帧调整窗口尺寸/定位。每项采集24个Choreographer状态样本，新建文件、多选条、打开方式和截图保存均观察到进入、稳定及退出状态，退出后根已移除，最终尺寸保持稳定。状态和几何证明动画生命周期，不能替代头显所见的流畅度或最终合成像素。
+
+文件窗内原截图流程进入600×400编辑；保存子窗720×960，保存按钮父窗边界740/508/812/580，实际位置812/-468，仍符合按钮右上方和16px间隔。取消保存保留编辑稿，退场后根移除，随后取消截图保留文件窗。另以一个空播放器串行检查共用选择：未打开时没有720×800原生根，点击文件按钮后出现720×800、1296/104的面板，关闭后播放器保留；未播放媒体或启动图片应用。SDK弹窗PixelCopy此前返回ERROR_SOURCE_NO_DATA(3)，本轮没有用黑图或父窗截图冒充弹窗像素，应用图标记录为实际位图与布局证据，弹窗最终光学样式仍待用户确认。
+
+测试复用自有文件窗口完成操作，另一个空播放器用例在文件窗关闭后执行；没有批量弹图、重复开闭循环或快捷访问删除测试。截图检查脚本两次等待使用错误状态键导致超时，读取实际状态后继续同一弹窗并取消，未重复创建该弹窗；原生点击和上述有效结果分别取证，超时不计通过。自有测试窗口全部关闭，精确核对文件名、普通空文件类型及大小后移除自有目录，没有修改用户快捷记录。上轮误删的快捷记录仍等待用户目录信息才能恢复，管理员应用审核及最终空间悬停/光学体验继续开放。小型JSON、主窗PNG与日志保留在本轮`tmp/files-toolbar-polish/`，临时验证脚本已清理。

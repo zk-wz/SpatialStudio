@@ -69,7 +69,7 @@ python3 AppCenterServer/scripts/service.py restart
 
 ### 4. 构建并连接 Debug 客户端
 
-默认构建使用下载清单中的 `selection`，与刚恢复的本地供给匹配。连接头显后执行：
+默认构建读取[当前构建输入](AppCenterServer/apps/defaults.json)，锁定客户端清单及冻结guest-base；包含默认软件、APK内置入口和文件关联策略。公开下载清单仍恢复其自身声明的历史批次，不能据恢复成功推断其与当前源码默认清单匹配；构建当前版本须先准备匹配的[本地供给](AppCenterServer/docs/local-testing.md)和[初始软件快照](AppCenterServer/docs/initial-apps-validation.md)。连接头显后执行：
 
 ```bash
 ./scripts/build-linux.sh --skip-bootstrap
@@ -78,12 +78,12 @@ python3 AppCenterServer/scripts/device.py
 ./scripts/smoke-device-linux.sh --configuration Debug
 ```
 
-若已签供给固定的 `overlayAssetSha256` 与当前 guest-base 配方不同，须使用同摘要的冻结底座，不能重建后继续混用旧合集。冻结目录位于 `downloads/guest-base/frozen/<overlayAssetSha256>/`，必须包含原 `guest-base.tar.zst`、`guest-base-manifest.json` 与 `build-in-wsl.sh`；这些平台产物需从匹配的既有构建备份恢复，应用合集不包含完整底座。具备该目录后，以上构建命令改为：
+已签供给固定的 `overlayAssetSha256` 必须与guest-base一致，不能重建后继续混用旧合集。默认冻结目录为 `downloads/guest-base/frozen/<guestBaseSnapshotSha256>/`，必须包含原 `guest-base.tar.zst`、`guest-base-manifest.json` 与 `build-in-wsl.sh`；这些平台产物需从匹配的既有构建备份恢复，应用合集不包含完整底座。显式构建历史清单时，同时选择该清单及匹配底座：
 
 ```bash
 source scripts/lib/linux-common.sh
 configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest checkModuleBoundaries -PguestBaseSnapshot="downloads/guest-base/frozen/<overlayAssetSha256>" --console=plain
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest checkModuleBoundaries -PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json" -PguestBaseSnapshot="downloads/guest-base/frozen/<overlayAssetSha256>" --console=plain
 ```
 
 完成后按[真机应用指南](DEVICE-APPS.md)打开管理页，从应用中心安装应用。若设备现有 APK 与 Debug 签名不同，卸载换装会清除应用数据、rootfs 和 Linux home，需要先备份并重新安装环境。
@@ -110,6 +110,16 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest
 新清单用 `bootstrap-local.py --manifest <完整清单>` 恢复本地服务。保留已有批次，合集的数据库和资产基线须一致；部分附件记录不能直接用于完整搭建。
 
 ## 检查与维护
+
+Debug客户端能浏览应用列表但安装提示未连接服务器时，先恢复开发机服务，再恢复设备连接；WSL或开发机重启后服务需重新启动，USB/ADB断开后反向端口需重新建立：
+
+```bash
+python3 AppCenterServer/scripts/service.py start
+python3 AppCenterServer/scripts/device.py
+python3 AppCenterServer/scripts/service.py status
+```
+
+确认目录和文件服务均为`ready=true`后重试安装。文件服务启动会校验所有保留合集，大量安装包可能超过启动脚本的等待时间；若进程仍在校验，等待完成后检查状态，不反复重启或跳过校验。
 
 修改服务代码或制品后，按需执行：
 

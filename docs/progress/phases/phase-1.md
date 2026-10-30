@@ -1,6 +1,6 @@
 # Phase 1：工程、模块与日志基线
 
-> 更新：2026-10-17；TODO 格式版本：1
+> 更新：2026-10-30；TODO 格式版本：1
 > 阶段状态：已完成
 
 既有工程基础验收保持完成；全局宿主维护与 SDK 6.1.9 升级已完成 Debug 构建及主机回归，运行与头显验收仍独立记录。
@@ -50,7 +50,7 @@
   - 优先级：P1
   - 依赖：P1-001
   - 验收：Arch/Ubuntu 共用入口；复用全局 SDK/NDK、Java、Gradle/PICO 与可用工具；完整 Debug 构建和相关测试通过。
-  - 进展：2026-10-17｜全局环境、Mesa/libmpv/Android 原生编译及完整 Debug 总 Gate 通过；Arch 复用全局工具，Ubuntu 隔离路径保留但未实测。重复工具、下载与临时缓存已清理，真机/Release 不在本轮范围。
+  - 进展：2026-10-30｜既有完整Debug构建基线保留；CLI0.6.1补齐全局Codex插件、Trace Processor及知识库MCP依赖，插件与实际MCP检查通过；Linux内置预检仍受限，重启后Host加载待确认，本轮无设备或Release验证。
   - 证据：[开发环境](../../research/development-environment.md)
 
 - [x] `P1-006` 升级 PICO Spatial SDK 至 6.1.9
@@ -58,8 +58,8 @@
   - 优先级：P1
   - 依赖：P1-005
   - 验收：BOM、诊断版本和版本清单一致；优先复用全局缓存完成 Debug 编译与相关回归；精确删除上轮 PICO 6.0.0 制品、描述符和派生转换缓存，保留 6.1.9；运行验证单独记录。
-  - 进展：2026-10-17｜6.1.9 Debug 编译/模块测试通过，补齐 sense/tracking 缺失缓存；删除 6.0.0 制品/描述符/专属转换缓存后离线复验通过，保留 6.1.9 校验和不变。ADB 无设备，运行未验证。
-  - 证据：[开发环境](../../research/development-environment.md)
+  - 进展：2026-10-26｜合并版6.1.9 Debug编译、529项JVM及后置检查通过；PICO同签覆盖保留数据，当前进程SDK版本、引导容器可见/焦点及基础smoke通过。既有6.0.0缓存清理证据保持；实际引导画面/完整流程、头显与Release未验。
+  - 证据：[开发环境](../../research/development-environment.md)；[合并版验证](../../research/device-validation-phase6.md#合并版debug构建与真机覆盖安装)
 
 ## 退出条件
 

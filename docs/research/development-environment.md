@@ -1,6 +1,35 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前约定：2026-10-17。WSL2/Linux Bash 使用全局宿主工具和共享用户缓存；产品源码、项目专用构建域、下载及产物留在仓库内。
+> 当前约定：2026-10-31。WSL2/Linux Bash 使用全局宿主工具和共享用户缓存；产品源码、项目专用构建域、下载及产物留在仓库内。
+
+## 当前修改整理的主机验证
+
+2026-10-31，按默认清单1.0.56、冻结底座和PICO SDK6.1.9检查当前修改，仅执行主机构建与测试，未安装APK、启动设备服务或新增窗口。Debug APK与Debug设备测试APK构建、726项JVM、模块边界、38个JNI导出、AArch64/16KiB ELF、APK单ABI与关键资产检查通过；设备测试APK只编译打包，未运行。
+
+统一构建入口的原生段通过Rust格式检查、148项Rust测试（另1项忽略）、PRoot保护回归、guest-init生命周期、窗口关闭、剪贴板/PRIMARY及渲染同步检查。首次Gradle生成Debug资源因本机开发CA文件缺失停止；从既有Debug生成资源恢复同一公开CA后，单独完成Gradle和后置检查，没有重建信任、变更本机配置或换装设备。TLS私钥仍缺失，文件服务重新启动前须按[本地供给准备](../../AppCenterServer/docs/local-testing.md)恢复匹配私钥；本次未启动或重配服务。
+
+应用供给200项测试无失败（7项跳过），默认软件资产4项、脚本54项、公共脚本辅助30项和GPU重放控制3项通过；实际libalpm分页、事务及元数据检查通过。26个已登记上游补丁的SHA-256一致，libandroid-shmem工作区精确等于已有0001补丁，不创建子模块提交。191项TODO、改动文档本地链接和Python/JSON/Bash语法检查通过。
+
+GPU trace/replay原构建脚本仍引用迁移前的`/opt/sd-arm-sysroot`，按正式入口无法链接；现从`REPO_DIR`或CMake工具链所在目录定位`tools/arch-arm-sysroot`。replay使用`cmake --fresh`重新解析依赖位置，清除旧位置的查找缓存并复用编译产物；GPU trace的ARM64与主机编译、返回值透传、私有输出及轮转检查通过。GPU replay显式层及replay/info/convert四项ARM64产物完整构建通过；未做设备捕获、GPU重放或应用故障复验，不改变既有GPU_NO_RETIRE结论。
+
+主机检查分段完成，不把首次中断的整条构建命令标为一次成功，也不补写真机、头显、应用审核或Android Release通过。翻译连续缩放终版的部署与原故障复验仍按[对应记录](device-validation-phase6.md#翻译面板样式与缩放修订)保持开放。
+
+## Ubuntu合并版构建兼容验证
+
+2026-10-26，按本次用户要求继续使用既有项目内工具，以本机TOML的toolchain覆盖项选择SDK/NDK29、JDK21与Gradle缓存；Rust/Cargo、Zig及Python构建工具沿用项目内既有安装。此结果只证明合并版可在该配置构建，不证明全局环境、PICO CLI/知识库/插件已完成验证。
+
+新版脚本要求的宿主PRoot/talloc已重建；已有tools/arch-host/opt/sd-arm-sysroot与sd-arm-db迁至tools/arch-arm-sysroot和tools/arch-arm-db，未重新构建或替换Mesa产品制品。autoconf2.72、automake1.18.1、libtool2.5.4及相关开发文件仅从Ubuntu包解压到项目tools/host-prereqs，未安装系统包；Fontconfig固定源码要求Meson至少1.11.0，项目Python环境实际使用1.11.2，下载和摘要留在本地忽略目录。SDK选择测试使用独立JDK夹具，不依赖宿主默认javac路径。
+
+合并版验证使用被忽略的既有工具环境及显式清单/底座；当时默认构建由`AppCenterServer/apps/defaults.json`共同选择1.0.46和匹配冻结overlay；当前默认值以该文件为准。以下为当时的显式验证命令，只覆盖Android编译/JVM/模块边界，完整原生与后置检查仍按统一构建入口执行。
+
+```bash
+source tools/activate-host.sh
+source scripts/lib/linux-common.sh
+configure_java_proxy
+bash SpatialStudio/gradlew -p SpatialStudio -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.46.json -PguestBaseSnapshot=downloads/guest-base/frozen/9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db assembleDebug testDebugUnitTest :app-catalog:test :runtime-supervisor-api:test :benchmark-kit:test checkModuleBoundaries --console=plain
+```
+
+Debug编译、529项JVM、模块边界及原生/资产后置检查通过，真机覆盖安装和实际验证范围见[合并版验证](device-validation-phase6.md#合并版debug构建与真机覆盖安装)。
 
 ## 1. 工具与缓存边界
 
@@ -129,6 +158,8 @@ AArch64 foot 连上 compositor 并正常退出；X11 smoke 不证明其鼠标问
 [安装 NDK](https://developer.android.com/studio/projects/install-ndk)、
 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)。
 
+初始桌面软件通过独立的固定签名离线仓库提供，包含Thunar、Firefox、imv及Mousepad，内置播放器由APK注册Linux入口。该仓库保持既有rootfs/guest-base基线，Guest内真实包事务及GPU供给完成后才报告准备成功；已有环境按入口一次性补缺，保留较新安装版本、个人资料和后续主动卸载选择。构建快照操作见[默认软件供给](../../AppCenterServer/docs/initial-apps-validation.md)。
+
 ## 6. IDE 与真机工具
 
 当前工具分工：
@@ -201,3 +232,23 @@ Arch 不再下载第二套宿主 bootstrap；Ubuntu 已初始化的固定构建�
 - 删除旧缓存后，再次使用 `--offline` 执行 Debug assemble、各模块测试、模块边界和 `:app:dependencies --configuration debugRuntimeClasspath`，返回 `BUILD SUCCESSFUL`（406 个任务，5 个执行、401 个命中增量）；依赖报告中 BOM 及其约束的已用组件均解析为 6.1.9，没有回退 6.0.0，底层 Spatial UI 基础依赖保留 SDK POM 选择的独立版本。生成的诊断常量为 6.1.9，最终 Debug APK 的 v2 签名验证通过，36 个 JNI 导出检查通过。APK 仍位于 `SpatialStudio/app/build/outputs/apk/debug/app-debug.apk`。
 - 全局知识库记录仍为 6.1，workspace 为 `6.1/agent-vault/spatial`，不创建项目级 skill 或知识库副本。CLI 0.6.0 的 doctor 已识别项目 SDK 6.1.9 与知识库 6.1，但仍报告 PICO_HOME 未配置、Android SDK 未安装；加载已存在的全局路径后该诊断仍未通过，未执行 setup/自动安装第二份 SDK，未执行依赖该预检的 knowledge pull、MCP 切换或 graph_stats，不把 CLI 状态登记当作 Gradle 工具链失败。
 - Editor/Emulator 未被 CLI 检测到，按项目可选工具约定不自动下载安装。`scripts/adb-linux.sh devices -l` 无在线设备；本轮未安装或运行 APK，未验证容器生命周期、Popup 实际画面或 SDK 默认色域变化，未新增真机、头显、应用审核或 Release 验收结论。
+
+2026-10-27，按用户授权通过Ubuntu包管理器补齐bison、m4、autoconf、automake、libtool、flex及python3-venv；Meson升级为用户级1.11.0，满足锁定Fontconfig2.18.2的最低版本，Ninja沿用用户级1.13.0。工具复用全局用户目录，项目源码及交叉产物仍在仓库内；凭据未写入文件。此前缺少bison的构建阻塞已解除，Debug完整原生产物和APK构建通过，342项相关JVM与模块边界通过。默认构建无需额外指定清单或底座参数，固定输入见`AppCenterServer/apps/defaults.json`；这不代表MIGRATION.md全部迁移项目完成。真机空白初始化和实际文件入口见[默认环境验证](device-validation-phase6.md#全新初始化的默认程序验证)。
+
+Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8秒，启动、停止与轮询共用12秒截止时间，保持在设备发现15秒预算内。2026-10-29发现旧2秒启动限制造成服务尚未启动完成即被截断；延长启动等待后目标设备恢复枚举，同签Debug部署成功，未改防火墙或本机连接配置。配置回归22项通过，包含真实3秒延迟启动及Linux客户端路由。
+
+## 11. PICO CLI 与插件补充安装
+
+2026-10-30，按用户要求补齐现有 PICO CLI 环境。公开版 CLI 0.6.1、Node.js 24.20.0 和 npm 11.19.0 已存在；`pico-cli update --check --format json` 实时确认最新公开版同为0.6.1，未重装 CLI。安装入口与日常维护统一见[本机配置指南](../../CONFIGURATION.md#pico-cli-与-agent-插件)，官方依据为[安装初始化指南](https://developer.picoxr.com/document/pico-cli/quickstart-common/)与[配置说明](https://developer.picoxr.com/document/pico-cli/config/)。官方中文 Spatial llms.txt 已联网读取；中文 CLI 页面未能经网页工具读取，安装语法以本机0.6.1帮助和官方英文资料交叉核对。
+
+执行 `pico-cli plugin install --scope global --agent-tool codex --platform spatial --project . --yes --format json`，安装登记 pico-spatial-agentic-tools 0.6.1 和 pico-general-agentic-tools 0.1.1；返回 SUCCESS、restartRequired=true。安装器生成项目 context 和 AGENTS 引用，本机生成文件加入本地 Git exclude，不提交插件副本。原项目 `.pico-env.json` 只有知识库版本、平台和 workspace 三个字段，且与全局完全一致；备份后移除该旧指针，避免遮蔽全局 Codex 登记，不改变知识库版本或创建项目插件副本。
+
+后置 `pico-cli plugin doctor --scope global --agent-tool codex --platform spatial --format json` 返回 SUCCESS、PLUGIN_HEALTHY，两款插件均与远端版本一致；`pico-cli project context doctor --agent-tool codex --format json` 返回 SUCCESS。根 doctor 在远端目录尚未刷新时一度返回 PLUGIN_UPDATE_UNKNOWN，随后独立插件检查已完成远端比对；这是本地资源与安装登记通过，不代表当前 Codex 会话已重新加载，须完全退出并重开后确认 skills/MCP。
+
+加载 `scripts/lib/linux-common.sh` 后，性能检查实际找到已有 SDK 的 adb，仅缺 Trace Processor。执行 `pico-cli perf doctor install --tool tps` 安装工具默认的 Perfetto v49.0 Trace Processor，随后 `pico-cli perf doctor check` 全部必需依赖通过；未安装第二份 SDK 或 adb，未改设备属性，设备相关可选检查显示未连接。本轮不改变已有专项记录中独立使用的 Perfetto v53.0，也不推导性能或设备 Gate 通过。
+
+知识库6.1图数据和 graphify-vault 0.6.1 已存在，但原环境缺 `mcp`，服务启动实际报 `No module named 'mcp'`。按已安装包的 MCP extra 定义执行 `uv tool install 'graphify-vault[mcp]==0.6.1'`，保留 graphify 版本，补齐 MCP 1.30.0 等依赖。通过 `pico-cli knowledge server` 和直接 graphify 分别完成 MCP initialize、tools/list，均列出 query_graph、graph_stats、switch_workspace；再以已安装插件的 `npx --no-install @picoxr/pico-cli knowledge:server` 入口完成 initialize 和 graph_stats，返回7549节点、128201边、414社区，无协议错误或 isError。探测进程已清理，未调用知识内容查询。实际知识库6.1与项目BOM6.1.9的版本线一致，未更新业务SDK。
+
+根 doctor 仍返回 FAILED：PICO_HOME、Android SDK 为 error，JAVA_HOME 为 warn，knowledge doctor 因前置检查跳过数据验证。已核对全局 PICO 配置和现有 SDK 的 Platform36、Build Tools、NDK clang、JDK 均存在；即使显式加载有效的 PICO_HOME、SDK与JDK，错误不变。直接调用该发行包内置 Primer 0.0.2-alpha.6 的 `env doctor --format json`，实际返回 `messages: ["Unsupported operating system: linux"]`，工具状态字段均为否或空；这是0.6.1内置检查器的Linux支持限制，不能据此把现有SDK认定为未安装，也不能把根doctor写成通过。未执行 doctor --fix、伪造状态或修改上游检查器。
+
+根 doctor 六项概览为 CLI `0.6.1 (public)`、Plugin `pico-spatial-agentic-tools@0.6.1`、SDK `no-project`、PICO development knowledge `6.1`、Emulator/Editor 均未安装；额外 Profiling Tool 为0.2.1。`no-project` 只针对当前仓库根目录，唯一Gradle工程位于 `SpatialStudio/`，其声明仍为6.1.9。Emulator、Editor和Android Studio保持项目可选工具范围；本轮未构建、安装或运行Android APK，无新增真机、头显或Release结论。剩余事项为重启后的Host加载确认，以及上游Linux检查器修复后的根doctor复验。
