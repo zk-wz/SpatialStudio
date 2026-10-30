@@ -402,6 +402,30 @@
           "note": "保持同一作者来源下important声明的特异性与源码顺序"
         }
       ]
+    },
+    "photoEditor": {
+      "version": "3.0.2",
+      "source": "https://github.com/burhanrashid52/PhotoEditor/tree/v.3.0.2",
+      "artifact": "https://repo.maven.apache.org/maven2/com/burhanrashid52/photoeditor/3.0.2/photoeditor-3.0.2.aar",
+      "sha256": "ab5f57363e3c38729b067c342dcbe1e56f60ed7d3c3f05f02fe45f392a49fbb3",
+      "license": "MIT",
+      "use": "Host screenshot annotation, text, shapes and undo/redo"
+    },
+    "mlkitTextChinese": {
+      "version": "16.0.1",
+      "artifact": "https://dl.google.com/dl/android/maven2/com/google/mlkit/text-recognition-chinese/16.0.1/text-recognition-chinese-16.0.1.aar",
+      "sha256": "cb81f8036a6410e036cff88350ee8548e5258ff6f9e2ffbc7455defa7f672dbe",
+      "license": "ML Kit Terms of Service",
+      "licenseUrl": "https://developers.google.com/ml-kit/terms",
+      "use": "Bundled Chinese and Latin OCR for explicit region translation; no GMS model download"
+    },
+    "opencvAndroid": {
+      "version": "4.12.0",
+      "source": "https://github.com/opencv/opencv/tree/4.12.0",
+      "artifact": "https://repo.maven.apache.org/maven2/org/opencv/opencv/4.12.0/opencv-4.12.0.aar",
+      "sha256": "f71846a313388d9da667a59be1e921669fcf792d1ba264b3898253ca789bc3f0",
+      "license": "Apache-2.0",
+      "use": "One bounded image-contour analysis per explicit screenshot; arm64-v8a only"
     }
   },
   "benchmarks": {

@@ -13,6 +13,9 @@ jxlCoder = "2.2.0"
 woodstox = "6.5.1"
 stax2Api = "4.2.2"
 staxApi = "1.0-2"
+photoeditor = "3.0.2"
+opencv = "4.12.0"
+mlkitText = "16.0.1"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -37,6 +40,9 @@ orgjson = { group = "org.json", name = "json", version = "20240303" }
 stax-api = { group = "javax.xml.stream", name = "stax-api", version.ref = "staxApi" }
 stax2-api = { group = "org.codehaus.woodstox", name = "stax2-api", version.ref = "stax2Api" }
 woodstox-core = { group = "com.fasterxml.woodstox", name = "woodstox-core", version.ref = "woodstox" }
+photoeditor = { group = "com.burhanrashid52", name = "photoeditor", version.ref = "photoeditor" }
+opencv = { group = "org.opencv", name = "opencv", version.ref = "opencv" }
+mlkit-text-chinese = { group = "com.google.mlkit", name = "text-recognition-chinese", version.ref = "mlkitText" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
