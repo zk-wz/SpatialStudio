@@ -38,7 +38,7 @@
         "--no-sandbox",
         "--ozone-platform=wayland",
         "--use-gl=angle",
-        "--use-angle=gles",
+        "--use-angle=vulkan",
         "--disable-features=Vulkan"
       ]
     }
@@ -78,7 +78,8 @@
       "usageInstructions": "",
       "softwareVersions": {
         "1.0.238-1": "1.0.238",
-        "1.0.238-5": "1.0.238"
+        "1.0.238-5": "1.0.238",
+        "1.0.238-6": "1.0.238"
       }
     }
   ]

@@ -6,6 +6,14 @@
 
 2026-10-27，客户端进一步修复共享PRoot将合法目录FD误转成祖先路径失败的问题；最终Debug保留数据覆盖、15项ARM契约与原主程序/三份JS摘要通过。常规快路径没有证明净收益，已撤回，只保留错误恢复；原始设备查询仍约20.4秒并返回真实权限错误，原卡顿和审核继续开放，应用供给未新增修订。
 
+## ANGLE后端修复与供给边界
+
+2026-10-31，已部署Debug客户端1.0.56修正Tabby的APK启动参数为use-angle=vulkan；普通应用中心入口实际取得1414×959首帧，GPU进程加载Turnip而非禁用GPU后备，原生最小化及同身份恢复后设置按钮点击有实际画面响应。官方1.0.238-5主程序及用户配置保持；传输仍L0，不据此通过L1导入、性能或完整应用审核。
+
+根因为Chromium150.0.7871.250的[Wayland GBM构建](https://raw.githubusercontent.com/chromium/chromium/150.0.7871.250/ui/ozone/platform/wayland/gpu/wayland_gl_egl_utility.cc)向ANGLE传入GBM空显示；OpenGLES后端在当前KGSL环境初始化失败，精确参数无窗口对照重现，改ANGLE Vulkan初始化成功。当前APK采用既有Wayland及既定no-sandbox范围修正后端，未修改官方ELF/JS、SSH保护、用户配置或缓存。
+
+候选1.0.238-6、[desktop补丁](../apps/tabby/patches/desktop-wayland-vulkan-license.json)、命令参数及1.0.57清单已准备，35项配方及13项厂商命令检查通过；主包已生成但签名时报No secret key，本机配置的项目OpenPGP签名目录不存在，故未发布或安装新Linux包，未切换默认清单、服务或公钥。当前已签1.0.238-5的包内desktop与/usr/bin/tabby仍有gles，APK正常入口修复不能代表它们已经更新。恢复原签名能力后再完成新包/profile/目录发布与原CLI实际复验；禁止覆盖已签旧版本或跳过签名验证。VSCode等历史锁定CLI亦按各自版本保持，不能由共享默认变化推定其已迁移。
+
 ## 修订5的安装默认配置
 
 2026-10-28，用户明确要求将serial黑名单追加做进安装包。1.0.238-5保留官方ARM64主ELF、核心/本地JS及bindings-cpp原文件摘要；新增包内userDefaults策略、共享Python配置助手与libalpm PostTransaction安装/升级钩子。依据[libalpm hooks](https://man.archlinux.org/man/alpm-hooks.5.en)，仅事务完成后触发；runuser切换普通用户，追加原版pluginBlacklist的serial，默认关闭硬件串口，保留本地终端与SSH功能。

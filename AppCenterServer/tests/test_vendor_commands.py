@@ -116,7 +116,7 @@ class VendorCommandsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, '默认参数'):
                     validate_lock(lock)
 
-    def test_vscode_cli_defaults_match_existing_gui_launch_contract(self):
+    def test_frozen_vscode_cli_preserves_scoped_protection_and_versioned_backend(self):
         source = (ROOT / 'SpatialStudio/app-catalog/src/main/kotlin/com/zkwz/spatialstudio/catalog/ChromiumLaunch.kt').read_text()
         flags = source.split('val FLAGS = listOf(', 1)[1].split('\n    )', 1)[0]
         _, app, lock = recipe('vscode', '1.140.0-7')
@@ -124,7 +124,20 @@ class VendorCommandsTest(unittest.TestCase):
         scoped = app['launch'][0]['execOverride'][1:]
         self.assertEqual(['--no-sandbox'], scoped)
         self.assertNotIn('--no-sandbox', shared)
-        self.assertEqual(set(shared + scoped), set(lock['build']['commandEntries'][0]['arguments']))
+        # A shared default update must not mutate an already signed version.
+        # This released CLI retains GLES until a new package revision is signed.
+        frozen = lock['build']['commandEntries'][0]['arguments']
+        self.assertIn('--use-angle=gles', frozen)
+        without_backend = lambda flags: {f for f in flags if not f.startswith('--use-angle=')}
+        self.assertEqual(without_backend(shared + scoped), without_backend(frozen))
+
+    def test_tabby_candidate_cli_matches_corrected_gui_backend(self):
+        _, app, lock = recipe('tabby', '1.0.238-6')
+        gui = app['launch'][0]['execOverride'][1:]
+        cli = lock['build']['commandEntries'][0]['arguments']
+        self.assertEqual(gui, cli)
+        self.assertIn('--use-angle=vulkan', cli)
+        self.assertNotIn('--disable-gpu', cli)
 
     def payload_patch(self, path='usr/share/code/bin/code', after=None):
         data = self.target.read_bytes()
