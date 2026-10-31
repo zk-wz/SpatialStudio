@@ -1,6 +1,6 @@
 # Phase 6：可用 Linux 应用功能底座
 
-> 更新：2026-10-31；TODO 格式版本：1
+> 更新：2026-11-01；TODO 格式版本：1
 > 阶段状态：进行中
 
 ## 目标与边界
@@ -280,10 +280,32 @@
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-004、P6-021
-  - 验收：四组可配置快捷键、仅内容窗的右侧等高/垂直居中连续拖拽面板、Pot式折叠卡片与朗读/复制、Enter提交/Ctrl+Enter换行、当前选区与框选OCR/按需展开翻译、中英互译、三服务选择、Key校验/脱敏安全保存及取消/销毁隔离在最终Debug真机通过。
-  - 进展：2026-10-31｜界面、OCR单服务展开、Key脱敏/保留及DS/Bing/朗读已有局部真机证据；首页支持已撤除。307项JVM与最终Debug通过，终版Window.Callback未再部署/复验；连续缩放、退出、设置完整操作和头显开放，Google当前网络不可达。
-  - 证据：[翻译验证](../../research/device-validation-phase6.md#翻译面板样式与缩放修订)；[实现边界](../../research/translation.md)
+  - 验收：四组可配置快捷键、仅内容窗的右侧紧凑/垂直居中连续拖拽面板、折角与不遮挡的右缘开关按钮、默认折叠卡片/右侧滚动条/圆角高亮、主面板顶部留白内左分离/右关闭且无按钮专用subwindow及主体无透明扩展、主体内缩放绘制/命中/输入且无独立缩放子窗、以源窗竖直中点上下对称稳定缩放、分离使用系统默认摆放、源应用再次快捷键只复用自己的附属面板或新建自身附属面板、不搜索或修改独立窗及独立会话存活、Alt+2未开则开/已开则关，Alt+1/3/4复用保留尺寸与居中、退出后原生子窗实际脱离才恢复箭头且不需额外点击、朗读/复制、Enter提交/Ctrl+Enter换行、当前选区与框选OCR/按需展开翻译、自动及20种语言、可配置默认方向（缺省中英互译）、三服务选择、Key只做最大输入限制/脱敏安全保存、仅翻译鉴权、设置锚定下拉点外关闭、首帧后滑入及卡片/结果/预览收展动画、图片显式粘贴立即识字/Enter才翻译、识别中及空结果不翻译、空结果显示“未识别到文字”、预览可清除、缩放期真实卸载正文/编辑器/顶部按键/角标/hover及工具栏、单叶纯色面板随真实尺寸变化、最终尺寸帧后重建渐显并恢复工具栏、主窗点击/原生Window失焦取消光标与待请求及取消/销毁隔离在最终Debug真机通过。
+  - 进展：2026-11-01｜最大宽度900→450dp，拖动公式、ViewModel保存及独立窗口SDK约束统一用translationMaxWidthDp，默认320dp和高度边界保持。20°折角、纯色真实卸载/最终帧恢复和官方Adaptive保留；用户确认0°同样跳动，对照结束，原故障未解决。626项相关JVM及Debug构建/模块边界等检查通过，主Debug已保留数据安装且摘要一致；未动态测试或开窗。
+  - 证据：[宽度减半及全项目整理](../../research/device-validation-phase6.md#翻译最大宽度减半与全项目待上传改动整理)；[结束对照并恢复20°](../../research/device-validation-phase6.md#平面对照结束与恢复20度折角)；[0度平面对照](../../research/device-validation-phase6.md#翻译0度平面对照)；[官方Adaptive纯色与UI卸载](../../research/device-validation-phase6.md#官方adaptive缩放期纯色与真实ui卸载)；[官方Adaptive内容尺寸](../../research/device-validation-phase6.md#翻译恢复官方adaptive内容尺寸路径)；[目标布局与绘制门控](../../research/device-validation-phase6.md#翻译瞬间越界的目标布局与绘制门控)；[左缘固定与证据边界](../../research/device-validation-phase6.md#翻译左缘固定要求与定位证据边界)；[原生尺寸统一提交](../../research/device-validation-phase6.md#翻译原生窗口尺寸统一提交)；[横向快速缩放串行提交](../../research/device-validation-phase6.md#翻译横向快速缩放的串行提交)；[恢复完整UI实时缩放](../../research/device-validation-phase6.md#翻译恢复完整ui实时缩放)；[横向左缘原点修订](../../research/device-validation-phase6.md#翻译左边缘横向缩放原点一致性)；[纵向停鼠反馈修正](../../research/device-validation-phase6.md#翻译纵向停鼠持续增高的边缘约束修正)；[固定输入平面与松手提交（已被用户否决）](../../research/device-validation-phase6.md#翻译缩放固定输入平面与松手提交)；[始终垂直居中](../../research/device-validation-phase6.md#翻译面板缩放始终垂直居中)；[独立窗快捷键与光标](../../research/device-validation-phase6.md#独立翻译窗口四项快捷键与输入焦点)；[再次呼出与默认摆放](../../research/device-validation-phase6.md#翻译分离后再次呼出与恢复默认摆放)；[分离初始摆放](../../research/device-validation-phase6.md#翻译分离窗口相对源窗右侧摆放)；[顶部左右按钮及聚焦失败](../../research/device-validation-phase6.md#翻译主面板顶部左右按钮)；[独立按钮条与移除扩展](../../research/device-validation-phase6.md#翻译右上按钮条独立抬高与移除透明扩展)；[主体内缩放](../../research/device-validation-phase6.md#翻译右下缩放输入并入主体)；[顶边齐平](../../research/device-validation-phase6.md#翻译右上凸出区域顶边齐平)；[主体透明扩展与内嵌按键](../../research/device-validation-phase6.md#翻译主体扩展透明区与内嵌按键)；[复用/按键/语言](../../research/device-validation-phase6.md#翻译快捷键复用贴边按键与语言默认值)；[缩放反馈与控件修正](../../research/device-validation-phase6.md#翻译面板缩放反馈与紧凑控件修正)；[紧凑与独立窗口](../../research/device-validation-phase6.md#紧凑翻译面板外置按钮与独立窗口)；[折角与侧栏验证](../../research/device-validation-phase6.md#翻译面板折角与侧栏跟随)；[原样式与服务验证](../../research/device-validation-phase6.md#翻译面板样式与缩放修订)；[实现边界](../../research/translation.md)
+
+
+
+
+
+
+
+- [ ] `P6-035` 原生最小化转接系统窗口
+  - 状态：进行中
+  - 优先级：P0
+  - 依赖：P6-007
+  - 验收：应用原生最小化只收起对应PICO窗口，保留Guest、文档和尺寸；系统及管理页恢复后实际画面与输入正常，其它独立窗口不受影响，乱序/失效请求不能操作新端点。
+  - 进展：2026-10-31｜共享请求已接到系统任务后台，最终Debug的GTK及普通Tabby隐藏/同身份恢复/输入实图通过；ANGLE后端错误已修复，头显与其它窗口矩阵开放。
+  - 证据：[最小化与首帧诊断](../../research/device-validation-phase6.md#原生最小化转接系统窗口)
+
+- [ ] `P6-036` 凭据密钥环初始化与自动解锁
+  - 状态：进行中
+  - 优先级：P0
+  - 依赖：P6-002
+  - 验收：默认离线环境在应用首次访问前创建独立加密密钥环，宿主保护随机密钥并跨会话自动解锁；旧凭据保留、迁移失败不切换默认，不设空密码或记录秘密。
+  - 进展：2026-11-01｜105项JVM、真实Keystore及16项凭据设备检查通过，空保险箱准备恢复和用户旧凭据迁移通过；最终原Zotero复开被并行仪器测试中断，按用户要求交手动确认。
+  - 证据：[凭据密钥环](../../research/credential-keyring.md)
 
 ## 退出条件
 
-P6-001～P6-034 的验收全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。
+P6-001～P6-036 的验收全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。

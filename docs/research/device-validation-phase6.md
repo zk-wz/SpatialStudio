@@ -4,6 +4,377 @@
 
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
 
+## Thunar首选终端关联
+
+2026-11-01，PICO Swan（型号B3110、系统build6.2.0、Android16/API36），Debug与本地testing，rootfs20260815、Thunar4.20.10-1、exo4.20.0-2、foot1.28.0-2。实际原菜单验证及收尾时的已装APK SHA-256为7aba500ff6f1b878315a2cbecdb68d6263bd838a9ce5c4114f5634f366d248ae，冻结副本单独保存；验证期间另一会话也在构建/部署，不能用随后变化的构建目录APK替代该已装版本。Android Release不在本轮范围，G0～G6、其它功能及应用整体审核不扩展。
+
+用户在Thunar右键文件夹选择“在此处打开终端”，报无法启动TerminalEmulator的首选应用。只读核查确认foot和exo-open真实存在，xfce4-terminal、xfce4-mime-helper、系统及HOME的helpers.rc和foot helper均不存在。对照[Thunar4.20默认菜单](https://github.com/xfce-mirror/thunar/blob/thunar-4.20.0/plugins/thunar-uca/uca.xml.in)与[exo4.20源码](https://github.com/xfce-mirror/exo/blob/exo-4.20.0/exo/exo-execute.c)，此精简环境走exo直接读取HOME配置、查找终端程序的路径；原配置没有候选终端。证据支持公共桌面默认值缺失，无需修改宿主权限、PRoot、合成器或Thunar程序。
+
+公共TerminalDefaults已接入RootfsManager的安装、已有环境恢复及应用准备，在独立的usr/local/share注册foot标准Xfce helper，并只补系统及HOME缺失的TerminalEmulator=foot。名称同时匹配真实二进制和helper ID，不修改上游包，不为Thunar另写固定命令；系统/用户已有选择、其它首选项、自定义helper和原文件权限保留，拒绝链接重定向与过大配置。只补系统配置不能满足当前exo路径，HOME补缺原因及后续完整Xfce兼容见[桌面集成](phase6-desktop-integration.md#首选终端)。
+
+主机87项rootfs-manager Debug单测、Debug构建和模块边界通过，其中新增7项检查覆盖重复准备、已有选择、其它配置、空值、自定义helper及重定向/大小拒绝。覆盖安装后没有手工补配置，设备自动生成系统/HOME关联与helper；rootfs和持久HOME的目录inode前后保持，无卸载或清数据。
+
+最初验证请求被另一组仪器测试的安装及start/finish instrumentation进程重建打断，另一次服务请求被Android后台启动规则拒绝，均未取得菜单操作结果，不记为产品故障复现。按用户要求等待几分钟，确认无活动仪器测试后，通过正常GUI启动路径打开一个自有Thunar窗口；实际Surface显示测试文件夹，右键选中含中文和空格的子目录，菜单中点击原Open Terminal Here。由该菜单创建的foot实际Surface正常，终端内输入pwd并回车，画面显示当前目录准确等于所选路径；无原首选应用错误，不以窗口枚举或标题代替工作目录验证。额外读取内核proc children接口返回不存在，未据此推断终端失败或继续扩展诊断，最终工作目录依据实际pwd画面。
+
+达到停止线后使用正常Ctrl+D和Ctrl+Q关闭本轮终端与Thunar，收尾Linux窗口0；仅用rmdir移除本轮空测试目录和精确清理自有Debug请求/截图，没有关闭其它应用或改变用户首选项。原始菜单与终端Surface、实际窗口元数据、安装/收尾摘要保存在项目忽略的本轮证据目录；临时上游源码及诊断脚本收尾清理。P6.3-003-I06标已解决，完整Thunar操作与头显体验仍按原任务验收。
+
+## 翻译面板缩放始终垂直居中
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Debug及本地testing。最终已装APK SHA-256为83a9538047eac907ce7d08cb68b737b0678dffeeaaf47d4c2d03e0d5ec3fd8eb，与本轮冻结安装副本一致；覆盖安装保留应用数据、rootfs和Linux home。Android Release不在本轮范围，G0～G6和应用审核不扩展。
+
+用户指出放大时顶边不动，要求翻译面板竖直方向始终居中主窗口。原因是此前为规避坐标反馈，首次DOWN保存topDp并固定左上角，把“初始居中”错误地替代了“所有尺寸始终居中”。现删除topDp及pinTop状态与消费者，使用同版公开Augment的CenterLeft、源窗锚点(1,0.5,0)及零offsetY；上、下边缘随高度对称变化，工具栏Y恒为0，X/Z继续跟随折入20°的主体右缘外8dp。关闭/分离、输入和右下缩放仍在同一个附属主窗口，未新增输入子窗或透明扩展。
+
+居中缩放时，右下角向下移动d使高度增加2d；宽度仍按水平位移一比一。DOWN读取实际已显示尺寸，MOVE按对应已显示高度换算相对固定中点的坐标。每次尺寸更新等待真实目标宽高及硬件frame-commit，期间不再计算下一尺寸，之后拒绝早于该提交时刻的排队旧事件；超时停止当前手势的尺寸计算，继续消费到UP，不将超时当成帧已就绪。该门控保留同窗完整触摸流，避免简单恢复旧高度反馈公式；对应原故障机制与边界见[缩放分析](translation.md#缩放抽搐的原因与修复)。
+
+主机验证：窗口181项JVM均无失败、错误或跳过；Debug、androidTest和模块边界构建通过，TranslationPanel样式0错误/0警告。更新中心坐标/静止指针回归与侧栏中点断言，内容替换仍保留手动宽高和语言；没有为居中改变独立翻译窗口的系统摆放或缩放。
+
+真机目标用例为TranslationResizeDeviceTest.resizingCommitsEachSizeAndHoldingPointerCannotOscillate，参数translationChecks=center，只使用一个自有文件源窗及其附属翻译面板，不分离、不创建Guest窗口或开窗矩阵。首轮7.352秒在测试选窗前置条件超时，未进入缩放阶段：SDK附属根的LifecycleOwner不是Activity，新增的精确所有者筛选没有解析ContextWrapper。修正测试按生命周期/Context共同确定自有根，产品代码未因该测试问题增加全局选窗或跳过断言；最终4.422秒、OK(1 test)。
+
+| 实际面板像素尺寸 | 验证结果 |
+| --- | --- |
+| 初始640×896 | 实际SpaceWindowAttributes为anchor=[1,0.5,0]、alignment=[0,0.5]、offset=[0,0,0] |
+| 微移642×900 | 等待真实硬件帧；注入旧时间戳、旧局部高度的MOVE没有回退尺寸，三次固定父坐标停住均保持相同尺寸 |
+| 放大720×996 | 原面板/按钮/缩放根保持，源窗高度不变，原生锚点/对齐/零偏移保持 |
+| 缩小630×880 | 松手后仍保持中点对齐，工具栏Y=0；随后Alt+2清空输入且同一窗口、尺寸和居中配置保持 |
+
+检查最终630×880的自有View图，正文、顶部两键及主体内缩放线标布局保持。该图不是PICO最终光学合成；原生实际参数、尺寸和硬件提交证明SDK居中路径，合成触摸与旧事件用例不扩大为实体鼠标/射线全部时序或最终头显手感。测试结束只请求关闭自有源窗、恢复临时语言默认，清理自有测试文件及冻结APK，保留tmp/translation-centered-*脱敏结果和几何日志。
+
+## 系统Dock召回窗口的实际路径与权限
+
+2026-10-31，目标只读复核为PICO Swan、ro.build.display.id=6.2.0、Android16/API36；项目BOM6.1.9保持。本轮不构建/安装APK、不启动或关闭窗口、不模拟点击、不改系统设置、权限或调试属性，窗口预算0；Android Release、G0～G6和应用审核不在本轮范围。问题是查明系统导航栏召回已运行应用与SDK复用开窗为何不同，成功证据为当前固件的调用链、选项传递和服务端权限边界；最终空间重算条件单独区分。
+
+只读读取当前SystemUI及相关系统JAR，在项目tmp内作定向DEX检查。SystemUI为com.picoxr.systemui、versionName=1.6.17、versionCode=1035919219；导航栏Dock属于此组件，不是单凭Launcher包名判断。仅保存独立事实和校验摘要，不把系统APK/JAR、反编译源码或机器枚举入Git。
+
+| 当前文件 | SHA-256 |
+| --- | --- |
+| SystemUI APK | b5166107216629a1bae9f9645ebb1389bf01906098b896fb7f03584ce947e5fc |
+| pico-ext-framework.jar | 37ba0238235440fb42720930bf938d18d74d19c65e0266f0deb443220010e6d7 |
+| pico-ext-services.jar | 31e96f9d8860a0b19aca3efc99863708109a1648a0c30ab9aefcfd8b51bdfb40 |
+| services.jar | d3b5128eb638eeffa545668408711ffbae236b7a753bbb09d5ee3ad9c2773c87 |
+
+已确认的调用链：DockViewModel在应用有既存容器时，从运行容器信息选中实例，读取其taskInfo.taskId，创建ActivityOptions.makeBasic，使用android.app.SpaceActivityOptions.setCallerTaskId写入Dock自己的Activity任务ID，再调用android.app.SpaceActivityManager.startActivityFromRecents(targetTaskId, options)。长按菜单打开指定容器共用此入口。没有既存容器或该调用失败时才回退普通启动Intent；因此不能把新启动分支的enter_from=click_dock当作已运行窗口召回的通用开关。当前APK混淆后的关键定位分别为ci.l0（应用打开）、ci.m0（指定容器打开）、ch.e.f（容器调起）；仅作本文件hash范围内的查找线索。
+
+系统扩展SpaceActivityManager把options.toBundle传给ActivityTaskManager的startActivityFromRecents Binder入口。当前services.jar的ActivityTaskManagerService.startActivityFromRecents在操作任务之前强制检查android.permission.START_TASKS_FROM_RECENTS；当前设备dumpsys package permissions报告该权限保护级别为signature|privileged|recents。只读UID分类确认SystemUI运行在系统UID，SpatialStudio为普通应用UID，项目没有该权限授予；普通APK添加uses-permission不会自动得到此授权。本轮没有尝试调用受保护入口、申请系统角色或绕过权限，不能声称已获得普通UID调用的运行成功或拒绝回执。
+
+2026-10-31按用户“普通应用可用才实施”的条件继续确认实际权限：先由dumpsys package -h发现正式check-permission入口，再执行下列只读查询。SpatialStudio的START_TASKS_FROM_RECENTS返回-1（PERMISSION_DENIED），同一包的INTERNET正对照返回0（PERMISSION_GRANTED），证明查询链有效；包状态为普通应用、非SYSTEM/PRIVILEGED且没有该权限授予。Android16[权限定义](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/res/AndroidManifest.xml)也标为signature|privileged|recents及隐藏SystemApi；缺少平台签名、受信任特权安装或系统Recents身份时，普通用户安装APK不能通过uses-permission或运行时弹窗取得。条件不成立，不改Manifest、不实现该系统调用，不为权限查询重装/启动应用或创建窗口，结果保留tmp/dock-permission-check.json。
+
+```bash
+./scripts/adb-linux.sh shell dumpsys package check-permission android.permission.START_TASKS_FROM_RECENTS com.zkwz.spatialstudio 0
+./scripts/adb-linux.sh shell dumpsys package check-permission android.permission.INTERNET com.zkwz.spatialstudio 0
+```
+
+SystemUI/Launcher的包级check-permission也返回-1；不能把此包级授予结果解释为系统UID不能调用。前述Dock路径与系统UID身份已独立核实；包权限授予、Binder调用者身份检查和Recents特殊授权属于不同判断。本轮不使用shell权限身份冒充应用调用结果，不以adb查询成功声称普通APK能调用受保护入口。
+
+服务端任务恢复路径在moveTaskToFrontLocked前调用扩展updateContainerCaller。SpaceActivityTaskSupervisorImpl读取选项内callerTaskId，找到真实调用任务，再由SpaceTaskImpl/SpatialContainer.updateCaller将其转成callerContainerId与callerPkg，随容器信息传递。因此Dock路径确实附带调用来源，区别于仅凭目标ID及tag复用开窗。定向方法中已确认上述操作；ActivityTaskSupervisor的常规反编译未完整重建复杂控制流，补用simple模式核对调用顺序，不以错误输出的伪方法体作运行证据。
+
+本轮日志缓冲区没有匹配的RecalcTransform/NormalContainerRecenterNeeded点击事件，未要求用户重新点击；实际移动差异仍引用[既有管理页对照](#spatialstudio管理页面)：Dock触发RecalcTransform=true、NormalContainerRecenterNeeded=true，普通任务调前保留原坐标。当前静态结果证明调用及权限不同，没有证明callerTaskId是重算的唯一条件，也没有定位最终引擎的全部视野/遮挡/距离判断。需精确对应一次操作时，可围绕用户对同一既存窗口的一次Dock点击采集DockViewModel、ContainerMgr、任务调前、callerContainerId/callerPkg及重算标志，并比较窗口身份、尺寸和实际空间位置；没有新证据时不重跑普通调前变体或开窗矩阵。
+
+当前停止线已达到：Dock使用受保护的系统任务恢复入口，当前普通APK不能直接套用，Shared Space公开召回能力仍受限。公开SDK边界及后续所需PICO支持见[桌面集成调研](phase6-desktop-integration.md#shared-space窗口召回视野的sdk边界)。结束清理本轮系统APK/JAR、临时源码及工具下载，保留脱敏调查摘要；系统与产品运行状态没有更改。
+
+## 独立翻译窗口四项快捷键与输入焦点
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Debug及本地testing。专项实际运行APK SHA-256为2547e255e1b51ab3262e35a4c515e076f132c8b9255c0d4640bd2b857a9a397a，设备base.apk与当前构建一致；覆盖安装保留应用数据、rootfs和Linux home。Android Release不在本轮范围，G0～G6和应用审核不扩展。
+
+用户反馈分离后四项快捷键不能正常工作。代码确认独立Activity只创建无capture回调的TranslationWindow，Alt+3/4被明确拒绝；输入编辑器也没有显式快捷键焦点请求，仅唤回容器不能证明光标进入编辑器。独立窗现复用WindowScreenshot的PixelCopy、框选、触摸和生命周期，直接在现有独立窗显示截图控件，不挂载第二个翻译面板。Alt+2、读取完实际选区及确认裁图后生成一次输入焦点请求，原生编辑器等真实窗口获焦点且可见后requestFocus并放置末尾光标；输入、服务结果和布局变化不会重复抢焦点，退役清理监听。独立窗截自身内容时先保留原画面，确认裁图后才替换正文；截图中的Escape/Back优先取消截图。
+
+主机验证为窗口181项、app134项、translation10项JVM，均无失败或跳过；Debug、androidTest及模块边界构建通过，TranslationPanel样式0错误/0警告。新增状态回归覆盖显式操作焦点序号、读取/框选期间不抢焦点、编辑/缩放不重复请求和关闭重开。
+
+真机只使用一个自有文件源窗及其分离窗，不创建Guest应用或图形矩阵。TranslationDetachedShortcutsDeviceTest目标方法4.816秒、OK(1 test)：实际原生选区的非空文字由源窗Alt+1填入原独立窗，编辑器hasFocus/hasWindowFocus均为true，直接派发普通字母成功进入编辑器；源窗和独立窗Alt+2均清空原输入并保留光标。源窗Alt+3/4、独立窗Alt+1/3/4都执行实际动作；四次截图均经过PixelCopy、真实拖选及本地OCR，识别出固定夹具文字，Alt+3保持ocrOnly=true，Alt+4为false。同一独立DecorView、稳定ID及单个新增独立窗保持，源窗没有新附属面板。
+
+初次测试把普通字母的两个按键边沿也断言为必须handled，而Android正常编辑不要求两个边沿都返回true，导致测试失败；修正测试为断言真实输入结果，产品代码未因该测试失败增加吞键。测试临时关闭在线服务并在finally恢复原提供商、快捷键和总开关，因此本轮不证明在线译文、全部服务或账户鉴权；Linux PRIMARY生产路径未修改，已有Linux证据保持其版本范围，本轮实际非空选区来自Host原生夹具。源窗再次获得系统焦点的旧前置超时场景、真实实体键盘和头显空间遮挡/最小化仍不由本专项替代。测试结束只关闭自有窗口，清理固定夹具和本轮冻结APK，保留tmp/translation-shortcuts-*脱敏日志。
+
+## Tabby普通启动失败的分层诊断
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK6.1.9，Debug客户端1.0.56与本地testing供给；Tabby实际包为1.0.238-5，官方主ELF SHA-256为1632f6728c74ab8cf81eadee8965e0c1fb806eda7d42ed10bbf1eec2adc08eef，与固定制品一致，内含Electron43.7.0、Chromium150.0.7871.250。结论：SpatialStudio选择的ANGLE OpenGLES启动后端不适配本机无DRM的KGSL环境，造成首帧之前初始化失败；不是最小化状态损坏或Tabby业务配置问题。修复APK后普通应用中心入口已通过，包内旧desktop/CLI的签名更新仍阻塞，不能合并宣称所有入口修复。
+
+失败现场为configure_acked=true、surface_ready=true、has_buffer=false、presented=false、lifecycle=Creating；早期两次GPU子进程均报Failed to get system egl display和EGL_NOT_INITIALIZED，最终存活的是use-gl=disabled后备进程。宿主持续显示加载占位，是尚未收到客户端内容buffer，不能用显示/恢复窗口请求补造首帧。
+
+按Chromium150.0.7871.250的[DEPS](https://raw.githubusercontent.com/chromium/chromium/150.0.7871.250/DEPS)核对ANGLE commit c5bf49e78850a5335a8fa2a7bfb53b559fbfc927；其[FunctionsEGL](https://raw.githubusercontent.com/google/angle/c5bf49e78850a5335a8fa2a7bfb53b559fbfc927/src/libANGLE/renderer/gl/egl/FunctionsEGL.cpp)在系统display初始化失败后返回上述错误。Chromium的[WaylandGLEGLUtility](https://raw.githubusercontent.com/chromium/chromium/150.0.7871.250/ui/ozone/platform/wayland/gpu/wayland_gl_egl_utility.cc)在WAYLAND_GBM构建中直接添加EGL_PLATFORM_ANGLE_NATIVE_PLATFORM_TYPE_ANGLE=EGL_PLATFORM_GBM_KHR；本设备无可用DRM render node，现有主路径是Turnip/KGSL。
+
+临时LD_PRELOAD诊断只记录库身份、受控环境字段、display类型及真实返回码，保留errno，不额外消费EGL错误；宿主和ARM透传检查先通过。实际GPU进程使用ANGLE OpenGLES0x320E、native platform GBM0x31D7、空native display，managed EGL vendor、Turnip ICD及zink环境均存在，系统libEGL.so.1和项目libEGL_mesa.so确已加载；ANGLE eglInitialize返回false，调用方取得0x3001。此前默认/显式surfaceless对照成功并不覆盖这个参数组合，不能据其否定平台启动适配缺陷。
+
+无窗口精确对照在同一Guest普通用户环境下使用官方包内ANGLE：GBM空显示失败0x3001，surfaceless、默认display及ANGLE Vulkan均初始化EGL1.5成功。每个子命令12秒预算，不创建toplevel或伪造GBM设备。随后仅改变后端为ANGLE Vulkan的诊断实例交出1414×959首帧，真实GPU进程加载libvulkan_freedreno.so，无use-gl=disabled或disable-gpu，支持修正共享启动配置；未改应用JS、串口黑名单、图形缓存、设备权限或沙箱范围。
+
+产品修复将ChromiumLaunch默认和RootfsManager托管/etc配置改为use-angle=vulkan，同时修正Tabby的APK execOverride中显式遗留的gles。disable-features=Vulkan继续限制Chromium独立的原生Vulkan/Skia路径，不是关闭ANGLE Vulkan。显式用户参数及用户自有配置保留，managed旧配置在会话启动时幂等升级；新增回归覆盖该迁移与用户配置保留。Tabby包内desktop及/usr/bin/tabby仍属于已签1.0.238-5，未直接改写包文件；候选1.0.238-6及1.0.57清单已准备，但项目包签名目录缺失，签名/发布/CLI复验未完成，默认客户端仍1.0.56。
+
+最终冻结Debug APK SHA-256为ae6aa7095dd7dec5eabda0543fdefb1b551c45f113e79d01af3fcf5349d76a2e，ZIP全量校验、覆盖安装及设备摘要一致，保留rootfs、home与原配置。实际app_center_open经StoreController普通入口启动，Tabby交出1414×959内容帧；Command:TimedOut只表示长驻命令等待超时，功能结论来自真实buffer、PixelCopy及后续输入。最终GPU进程使用use-angle=vulkan，映射libvulkan_freedreno.so，无禁用GPU参数、无诊断预加载库或软件ICD。传输仍为wl_shm/L0，不能将GPU渲染成功写成L1导入、零拷贝、性能或完整GPU Gate通过。
+
+在该正常实例点击真实Tabby原生“−”后，Activity RESUMED→CREATED、可见性2→0，管理页显示入口恢复同WindowId/tag/generation/peer及同一taskId，尺寸保持；恢复后点击设置按钮，实际工具栏像素变化及设置hover提示通过，仅保留右上260×90控件裁图，不保存终端正文。所有临时诊断库、脚本与设备缓存已清理，普通Tabby实例保留供用户使用，其它会话和Zotero窗口未关闭。85项catalog及80项rootfs Debug JVM、Debug构建、模块边界及35项配方检查通过；厂商命令初轮12项有1项发现VSCode冻结CLI仍为gles；将回归改为分别核对已签旧版本的固定后端及新Tabby候选的GUI/CLI一致性，13项通过。旧CLI行为和待更新事实保持，不以测试调整宣称其已修复。Android Release、完整应用审核和其它窗口矩阵不在本轮范围。
+
+## Zotero密钥环解锁提示识别
+
+2026-10-31，用户报告每次打开Zotero都要求密码，并询问是否与包签名密钥相同。只读检查既有窗口确认Zotero与独立gcr-prompter同时存在，提示框640×360；仅检查顶部150像素，实际标题为Unlock Keyring、说明为Authentication required，未捕获密码输入区域、未输入密码或点击对话框。它是Linux凭据密钥环解锁界面，与开发机缺少的OpenPGP包签名文件无关，亦不能据此认定为Zotero账户密码。
+
+该次只读识别没有确定请求方和解锁生命周期；未读取密钥环条目/秘密、未删密钥环、未设空密码或关闭凭据保护。后续定位与修复以[自动解锁复验](#凭据密钥环初始化与自动解锁)为准。
+
+## 凭据密钥环初始化与自动解锁
+
+2026-11-01，PICO Swan、Android16/API36、固件6.2.0、Spatial SDK BOM6.1.9、客户端清单1.0.56；本轮使用Debug与本地testing，Android Release不在范围内，G0～G6和应用整体审核不变。[设计及接口](credential-keyring.md)记录固定GNOME Keyring51.1、GCR3.41.2与libsecret0.21.8.2依据；APK离线私有组件约1.1MiB，不修改冻结底座或包数据库。
+
+原故障在共享总线上取证：默认密钥环Locked=true，正常应用中心启动Zotero后捕获Unlock(default)和Prompt(空窗口标识)，请求连接的真实PID与新Zotero窗口peer一致。监听仅匹配解锁与提示方法，没有监听秘密读写或捕获密码输入；独立提示窗来自gcr-prompter。GNOME原接口可接收父窗口标识，但此次调用为空，不能按应用名或当前焦点猜父关系。PRoot共享D-Bus未接入登录解锁，关闭提示不会使保险箱解锁；本轮没有证明旧版本每次重锁的所有可能机制。
+
+实现由Host在noBackupFilesDir封存每次安装独立的随机密钥，Android Keystore执行AES256/GCM，固定SKR1同UID连接交付内存密钥；Guest经libsecret加密会话创建/解锁本机保险箱。初始化正式准备、会话RUNNING及普通GUI使用同一入口，密钥不在镜像、argv、环境、日志或Guest明文文件中。旧默认锁定时明确返回LEGACY_LOCKED并保持默认；正常解锁后复制并核验条目、检查源变化，再切换默认，原保险箱保留。
+
+105项runtime-supervisor JVM（含4项版本/状态/截断/密钥记录边界）、4项初始化脚本安全检查、Debug构建与模块边界通过。独立测试UID的真实Keystore检查通过：重建对象可恢复同一密钥，96字节封存记录不含明文随机密钥，篡改密文和丢失Keystore密钥均失败且保留原密文；首轮测试运行器缺失未执行，补齐依赖后实际运行通过。
+
+独立Debug验证安装从ABSENT执行正式rootfs和初始应用事务，未覆盖既有验证安装或用户环境。初轮PREPARE_FAILED暴露创建调用的完整D-Bus接口名错误，并核对libsecret在默认别名缺失时返回NULL的语义；两处修正后，只重置本轮尚无凭据的空保险箱并升级验证APK，正式prepareExisting进入SUCCEEDED且实际READY，不重跑无关大包事务。该范围证明修正后的空保险箱创建与初始化准备恢复，不将初轮记为一次性冷初始化通过。
+
+`python3 scripts/keyring_device_gate.py --id initialization.credentials`在同一独立验证安装通过16项无图形窗口检查：标准libsecret写入/读取固定假凭据，锁定旧保险箱时不切默认，解锁假旧保险箱后迁移及读回，原有受管凭据保留，实际强停并重启本轮验证会话后自动解锁，两类凭据继续可读，源加密保险箱保留，无gcr-prompter窗口，固定假凭据清理通过。未枚举或输出用户秘密；验证安装与Keystore测试包已卸载，既有验证安装保持。
+
+最终正式包名Debug APK SHA-256为3f77a8493b62b5570d019d4829403ca79ceb1c3df5e50f31943964100dce356a，覆盖安装保留原rootfs、HOME与配置。部署后原默认真实返回LEGACY_LOCKED，正常Zotero入口再次产生原解锁框；用户在头显完成最后一次旧密码解锁后，实际返回READY且提示窗消失，新旧两份加密保险箱均保留。最终版本重建会话也记录credential_keyring_ready。旧环境复开验证期间，同包被并行覆盖安装并多次因start/finished instrumentation强停；最终APK的Zotero已走真实启动命令，但首帧观察被并行仪器测试中断，原应用无提示复开尚未闭合，不把独立假凭据检查冒充原故障已解决。已有环境的后台检查不再主动新开会话，首次安装复用原准备会话，后续实际会话和GUI启动仍强制准备。用户随后要求交手动验证，本轮不再追加开窗；交接目视操作为正常关闭重开Zotero及重启Linux会话后再次打开，确认均无密钥环提示。
+
+## 原生最小化转接系统窗口
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9、客户端清单1.0.56，使用Android Debug及既有本地testing供给；未清应用数据、rootfs、Linux home或Tabby配置，Android Release不在本轮范围，G0～G6及应用审核状态不变。
+
+用户报告应用原生最小化后窗口残留且无法点击，随后明确为Tabby，并报告后续打开持续加载。共享合成器原先未覆盖Smithay的minimize_request，标准xdg_toplevel.set_minimized被默认忽略；这确认了协议桥缺口，不能独自证明Tabby后续加载故障的根因。临时GTK标准标题栏旧版对照中，“−”按钮未收起PICO窗口；Mousepad空白窗口只有关闭按钮，未作为原故障复现证据，两者均无私人内容。
+
+实现通过wayland-core→native-bridge→CompositorListener→CompositorHost→SpatialWindowHost传输已提交显示根的WindowId及presentationRevision，回到同一主线程队列核对仍存活的Linux端点；嵌入对话框归实际父根，其它独立窗口保持各自身份。Shared Space使用对应独立任务根Activity的moveTaskToBack(false)，不缩小Guest geometry/buffer、不发close、不销毁Guest；生命周期和容器真实回调负责失焦、Surface与渲染节流，恢复复用原非空tag。未知WindowId、关闭中、恢复中、旧显示版本及失效Activity拒绝；最小化返回值只代表系统请求结果，不提前伪造隐藏状态。
+
+官方[6.1.9最小化API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/platform/com.pico.spatial.ui.platform.containers/minimize-window-container.html)要求已有Stage，固定SDK实现亦检查该条件；不能用于本项目Shared Space。Android[任务后台接口](https://developer.android.com/reference/android/app/Activity#moveTaskToBack(boolean))保留任务内Activity顺序；[Wayland协议](https://raw.githubusercontent.com/wayland-mirror/wayland-protocols/main/stable/xdg-shell/xdg-shell.xml)将set_minimized交给合成器，客户端没有对应的unset_minimized请求。中文llms.txt入口本次返回HTML，直接相关中文Markdown和6.1.9 API已核对；未复制动态语料。宿主最近任务列表不能稳定枚举每个PICO独立任务，最初加入的appTasks查找已移除，保留精确端点和isTaskRoot校验。
+
+最终固定Debug APK SHA-256为b038ba14bf6b799a2c240e0707960faf9c5786a752d2ebc350efb9a55ba6f72d，覆盖安装保留数据。GTK真实“−”按钮经实际Wayland请求成功触发系统后台：目标Activity由RESUMED进入CREATED，可见性2→0，未退出；管理页显示入口恢复原WindowId/tag/generation/peer及同一Android任务，尺寸800×509不变，真实Surface已重新创建。恢复后点击固定测试按钮，客户端回执及PixelCopy实际图像均确认文字变为Restored input works；旧显示版本及未知WindowId拒绝。早期检查被另一instrumentation结束时的系统进程重启打断，未计为功能通过；后续按用户要求间隔两分钟再补受影响项，不操作其它会话或运行整套开窗矩阵。临时GTK源码、标记及自有窗口已清理。
+
+Tabby原位及普通入口诊断中，Host记录OPEN但contentReady=false，Android Window截图为宿主旋转占位，Guest Surface截图全透明；“显示窗口”请求复用原端点并取得真实焦点，仍未取得内容帧。新增无标题正文的原生拓扑事实确认configure_acked=true、surface_ready=true、has_buffer=false、presented=false、lifecycle=Creating、visibility=Focused。原串口serial黑名单仍存在，窗口配置的保存尺寸有效且无minimized字段；官方固定版本只保存边界及maximized，尚无依据重置配置或归因于最小化持久状态。最小化桥不能自行补造客户端尚未提交的内容帧。
+
+限定诊断只在当前Tabby1.0.238-5的普通参数后追加一次--disable-gpu，保留原profile与全部保护配置，实际很快取得1414×959内容帧；在该诊断实例的真实Tabby“−”按钮验证系统隐藏及同WindowId/tag/generation/peer恢复后继续有内容帧。仅截取右上窗口控件，未保存终端正文。该结果说明首帧等待与图形启动路径相关，不证明GPU驱动的具体失败点，也不把软件模式作为GPU Gate通过或自动写入产品默认值。
+
+为区分图形缓存与图形执行路径，停止诊断实例后，将GPUCache、DawnGraphiteCache、DawnWebGPUCache原目录原位移至本轮私有备份，保持其它配置不动；普通入口在30秒观察内仍无首帧。停止该实例后删除本轮新缓存并精确移回三个原目录，备份目录已移除，原配置未改。官方构建未开放--inspect本机端口，限定调试未取得应用内部状态；对应实例已结束，临时ADB forward已移除。普通入口已按上节修正ANGLE后端并复验，未将软件设置写入默认值；I02与I06的已解决结论来自最终普通入口，包内CLI更新及审核独立开放。
+
+主机完整scripts/build-linux.sh --skip-bootstrap已通过（含Rust/JVM、Debug、模块边界、JNI导出、包分页与19项Mesa等待边界），相关窗口/合成器182项JVM通过。后续移除不可靠任务枚举及补充无标题正文的原生拓扑事实后，相关Debug构建、格式与模块检查通过；固定副本经ZIP全量校验，规避共享APK被并发重写时的一次安装解析失败，失败时未清数据。最终冻结APK与设备base.apk摘要一致，专项后crash buffer为空；最终普通Tabby实例的原生按钮收起/同身份恢复/设置点击也已通过，见上节；系统自身最小化/恢复入口的佩戴体验、嵌入子窗及其它应用完整矩阵仍未证明。
+
+## 翻译分离后再次呼出与恢复默认摆放
+
+2026-10-31，沿用PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9、客户端目录1.0.56及本地testing。最终Debug APK SHA-256为831b765def9343b137202300110c0173758fc79994c6fa038b19a795f3ef6fbc，覆盖安装保留应用数据、rootfs和Linux home，专项前后设备base.apk与冻结包一致。Android Release不在范围内，G0～G6及应用审核状态不变。
+
+用户报告源应用Alt+2→分离后，再按Alt+2无法呼出；并明确反馈相对右侧摆放仍不准确，要求评估鼠标定位，可靠性不足则恢复原行为。代码发现独立窗复用后的显现受Activity.hasWindowFocus门控，Android焦点为true时完全跳过SDK调前请求，这不能作为空间可见/遮挡的可靠判断；另补强源模型缓存的归属不变量，已经迁移到独立WindowId或已关闭的ViewModel不能被误判为源窗的可见附属面板。当前每次明确快捷键选中独立翻译窗，都按原名称/非空tag发一次restoreWindow，不循环重试、不重建或重新设置尺寸；源窗仍按既有附属→独立→新附属优先级响应。多个独立窗选择最近激活/显式唤回者，不再按可能滞后的Activity焦点标志排序。
+
+对照同版[Placement工厂](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-placement/-companion/index.html)、[Orientation](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-placement/-orientation/index.html)与中文窗口声明，当前公开入口仅提供相对窗口四向/间距且系统决定朝向，没有可验证的鼠标世界点任意位置创建参数。Host局部XY没有世界深度；Stage/Entity变换不能代替Shared Space Planar窗创建。结论限定本项目当前版本和公开API，不以未测的量化精度声称系统全局不具备该能力。按用户明确选择删除Placement.right、动态放置尺寸回调、单飞交接与锚点缓存/诊断类，translation容器不配置placement，恢复系统默认初始摆放；继续保留原有尺寸传递和首次创建resize。
+
+通过`:app:assembleDebug :app:assembleDebugAndroidTest :spatial-window-host:testDebugUnitTest checkModuleBoundaries`，窗口174项JVM无失败/跳过（删除旧放置两项，新增源缓存迁移/关闭归属回归）；Registrar与Panel样式0错误/0警告。首轮编译发现旧Debug诊断字段仍引用已删除函数，已清理引用后重建通过，没有跳过来源或模块检查。
+
+真机只运行现有目标方法的`-e translationChecks reuse`分支一次，3.313秒、OK(1 test)，仅一个自有文件源窗及分离产生的一个独立窗；不重复缩放和原source Activity获焦点前置用例。
+
+| 操作 | 最终Debug证据 |
+|---|---|
+| 源应用Alt+2→分离 | 真实左上按钮坐标触摸分离，独立窗保留原草稿 |
+| 分离后再次Alt+2（两次） | 每次先写入有区别的固定草稿，再从同一个源Activity投递Alt+2；独立输入清空，Activity/DecorView/WindowId及实际宽高不变；源窗没有创建重复附属面板 |
+| 显式显现请求 | 目标稳定WindowId对应的container_restore_request精确两条，均result=requested、mode=reuse-tag，证明每次快捷键均实际走SDK调前路径，未被Android焦点条件吞掉 |
+| 独立窗关闭后再次Alt+2 | Escape关闭独立窗并等到Activity销毁；原源Activity再次Alt+2，重新出现自身附属翻译、关闭/分离标记同主根，Host已无旧独立记录 |
+| 默认摆放 | Registrar无自定义placement，放置交接/锚点类及Debug字段已删除；未增加鼠标坐标推算或Stage调用 |
+
+结束仅关闭自有窗口、恢复临时语言默认值、清理测试APK、远端图片、冻结安装副本和临时官方文档；保留脱敏结果及这两条显现事件。上述证据证明本次按键处理、显式SDK请求和重新附属呼出，不将其扩大为系统UI占焦点时保证强制抢焦点、物理键盘全部输入场景或世界坐标精确摆放；上轮source Activity重新获焦点前置超时没有直接重跑，仍按其原证据范围记录。
+
+## 翻译分离窗口相对源窗右侧摆放
+
+2026-10-31，沿用PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9、客户端目录1.0.56及本地testing。最终Debug APK SHA-256为793ea04b7bf391ce035f230b285cbaf9b0f8b9482e8213bb0262b90743295c71，覆盖安装保留应用数据、rootfs和Linux home，设备base.apk在专项前后与冻结包一致。Android Release不在范围内，G0～G6及应用审核状态不变。
+
+用户要求独立窗尽量出现在原附属翻译面板所在区域。已核对同版[WindowContainer.placement](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-window-container.html)、[Placement.right](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-placement/-companion/index.html)、[ContainerProperties.defaultSize](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.dsl/-container-properties/index.html)及[中文声明文档](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-windowcontainer_声明-windowcontainer.md)。公开接口支持相对源WindowContainer在四个方向及dp间距摆放；独立窗朝向仍由系统决定，没有该接口下的任意XYZ/旋转继承，故不承诺与20°子窗逐像素或全姿态重合。
+
+分离现采用源窗稳定WindowId→登记containerName/实例tag→PlacementContext.containers精确匹配，返回Placement.right(anchor,0.dp)，不选可能已变化的临时focused容器。只在首次创建消费一次单飞交接，失败/绑定/关闭按目标ID清理；复用已有tag不重放位置。动态ContainerProperties先提供实际含frame尺寸再摆放，避免按固定默认宽高初始化后又调整；源窗缺失会记录not_applied并退回系统默认，不把未应用记成功。产品SDK调用仍只在SpatialWindowHost适配器，未使用Stage或私有坐标接口。
+
+首次完整构建被并行Tabby启动契约v1/v2与签名供给不一致阻止，保持来源校验且未修改对方工作；模块先独立编译/测试。对方恢复当前1.0.56一致契约后，正常入口重新构建通过：`:app:assembleDebug :app:assembleDebugAndroidTest :spatial-window-host:testDebugUnitTest checkModuleBoundaries`。窗口175项JVM无失败/跳过，新增两项覆盖创建单飞/一次性消费、读取初始请求不消费、迟到旧目标不能清除新目标；Registrar与实际渲染Body合并样式检查0错误/0警告。未重复其它模块全套测试。
+
+真机只运行现有方法的`-e translationChecks placement`分支一次，3.293秒、OK(1 test)，一个自有file-manager源窗及其分离翻译窗，不重跑缩放或上轮未闭合的焦点回归。结果如下：
+
+| 检查 | 最终Debug证据 |
+|---|---|
+| 实际SDK放置回调 | translation_detach_placement为INFO/requested，sourceWindowId与本次确切源窗相同，side=right、offsetDp=0；未出现not_applied |
+| 源实例归属 | 分离Activity按稳定目标ID读取Host诊断状态，其placementAnchorWindowId等于源窗ID，不依赖日志解析驱动产品行为 |
+| 内容和生命周期 | 左上真实按钮坐标触摸分离成功，草稿原样保留；显式关闭源窗后独立窗未销毁、原生编辑器仍显示原草稿；Escape关闭独立窗正常 |
+| 保留UI约定 | 顶部左分离/右关闭、32dp正文避让、两键/输入/缩放同主窗及无右侧扩展的初始化断言继续通过，分离窗没有自定义顶部按钮 |
+
+该证据证明目标固件实际执行SDK回调并收到正确源实例及右侧零间距配置，独立窗真实显示和源窗关闭隔离通过；没有捕获两个窗口的世界坐标或最终头显光学图，不能据此认定绝对世界位置误差、20°折角或手动改高后的垂直位置完全保持。最终摆放仍受系统朝向/布局与透明frame影响，原源窗口再聚焦回归仍按上一分册记录未闭合，没有用本次成功覆盖它。
+
+结束关闭仅本轮自有窗口、恢复临时默认语言、卸载测试APK并清理远端图片、冻结安装副本及本轮临时SDK符号检查产物；保留脱敏构建/测试与放置事件。没有卸载主应用或修改用户窗口、AppCenter签名供给及全局PICO配置。
+
+## 翻译主面板顶部左右按钮
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Android Debug versionName=1.0/versionCode=1、客户端目录1.0.56及本地testing不变。最终Debug APK SHA-256为bd4273425f771807ab32909513cd619ae826c6b042d5e42729a0524855e6a009，覆盖安装保留应用数据、rootfs和Linux home，两项专项前后设备base.apk与冻结包摘要一致。Android Release不在范围内，G0～G6及应用审核状态不变。
+
+按用户新要求移除右上按钮专用Augment，在主面板内部增加32dp固定顶部留白，分离位于左上、关闭位于右上；每个按钮24dp，左右距边8dp、上下4dp，无额外底板。正文和滚动区域下移32dp，按钮不滚动；关闭、分离、输入框及右下缩放均在同一个主SDK窗口内完成布局和硬件画面提交，消除按钮窗口独立更新导致的错位。主体默认仍320dp宽、高为源窗80%，完整圆角且没有右侧透明扩展，侧栏位置不变；独立翻译窗口仍无自定义顶部两键。
+
+通过`:app:assembleDebug :app:assembleDebugAndroidTest checkModuleBoundaries`，TranslationPanel样式0错误/0警告。本轮仅布局与窗口结构变动，未重复上轮315项JVM；更新现有设备用例，直接断言同窗身份、顶部坐标、正文避让和缩放时右侧按钮随宽度更新。
+
+首轮目标方法11.342秒，在source Activity重新取得焦点的既有回归前置条件处超时（restoreWindow已发出同tag请求），整项结果为失败，不能记全部通过。超时之前以下改动范围已逐项通过：
+
+| 检查 | 首轮结果 |
+|---|---|
+| 同窗与布局 | 关闭、分离、输入和缩放标记均为同一个640×896px SDK根；源Activity没有56×112按键窗或45×45缩放窗 |
+| 顶部位置 | 分离中心(40,32)px、关闭中心(600,32)px，符合左右8dp边距/24dp按钮/上下4dp；输入原生View位于64px顶部区域以下 |
+| 缩放同步 | 微移2/2px为642×898，停住三次保持；放大80/50为720×946，缩小−10/−8为630×888。每次同时断言关闭中心X=主窗宽−40px及两键仍同主窗，等待真实硬件frame-commit；主窗offset固定(0,−448,0)px，UP不重居中，正文/草稿保持 |
+| 分离 | 左上按钮实际坐标触摸成功，独立窗保留草稿且没有额外顶部按键或缩放附属根 |
+| 聚焦回归 | 调前源窗后未在6秒内获得预期Activity焦点；本轮未闭合，未修改聚焦产品逻辑或自动反复抢焦点 |
+
+随后只补验本次布局涉及的两个按钮：同一个既有方法增加`-e translationChecks controls`分支，跳过已通过的缩放和已记录失败的后续聚焦回归；实际点击右上关闭后断言面板退役，再呼出一次以验证左上分离，最后Escape关闭独立窗。3.516秒、OK(1 test)。这是必要的两键功能验证，不把此结果用于覆盖首轮失败或声称聚焦已恢复；没有开窗矩阵、压力循环或额外Guest应用。首轮各用一个自有源窗及其分离窗，补验也仅使用同样必要窗口。
+
+已检查最终630×888px主窗View图：顶部左分离/右关闭、正文留白协调，右下缩放直接在主体；无按钮浮窗或右侧透明列。焦点诊断期间观察到其它Tabby窗口创建及焦点变化，当前系统UI也曾持有焦点，但不足以证明超时原因，故保留聚焦回归待定位，不归因于本次布局或外部操作。原聚焦历史证据仍只对应其旧APK范围。
+
+结束关闭本轮自有窗口、恢复临时语言默认值，清理测试APK、远端/本地图片与冻结APK，保留脱敏测试日志和结果。已验证本次布局、两键点击和同窗缩放；源窗口再聚焦、头显最终光学/射线及完整语言服务仍未闭合。
+
+## 翻译右上按钮条独立抬高与移除透明扩展
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Android Debug versionName=1.0/versionCode=1、客户端目录1.0.56及本地testing不变。最终Debug APK SHA-256为db7fff799d919fa80e432769b329ed364dbde7c64b29640ad0f3ea61fec0caee，覆盖安装保留应用数据、rootfs与Linux home，专项前后设备base.apk摘要一致。Android Release不在范围内，G0～G6及应用审核状态不变。
+
+按用户调整后的要求，把右上关闭/分离从主窗提取为一个独立28×56dp Augment，四角8dp，内部两按钮仍各24dp且上下排列、白底深色；不创建两枚分开的圆片。按钮条沿主体旋转平面的朝观察者法线抬高4dp、左缘向主体内叠6dp，顶边上移4dp，保持20°朝向；采用同版公开Augment.offset/rotation3D，关闭玻璃且focusable=false，设置见[当前实现](translation.md#紧凑布局外部按钮与分离)。主面板恢复完整10dp圆角，实际宽度等于主体宽度，彻底移除右侧27dp透明扩展；缩放绘制/热区/输入仍全部留在主面板，左上固定及一比一缩放逻辑保持。独立翻译窗口仍不额外挂载两键。
+
+通过`:app:assembleDebug :app:assembleDebugAndroidTest checkModuleBoundaries`，TranslationPanel样式0错误/0警告。本轮为布局和SDK窗口结构调整，未重复上轮315项JVM；使用现有目标Android用例核对窗口身份、真实像素/尺寸与系统3D偏移、按钮点击和受影响的缩放/分离路径。
+
+只运行一次TranslationResizeDeviceTest目标方法，8.005秒、OK(1 test)，一个自有文件源窗及其分离窗，无图形矩阵或开关循环。
+
+| 检查 | 最终Debug结果 |
+|---|---|
+| 主窗无透明扩展 | 初始SDK根640×896px，等于320dp主体宽；中部最右像素为白色，右上角恢复圆角透明裁切，实际主窗View图确认完整圆角矩形 |
+| 独立按钮窗口 | 关闭/分离标记同属另一个56×112px根，与输入根不同；实际按钮条View图已检查 |
+| 空间偏移 | 主窗offset=(0,−448,0)px，按钮条=(587,−456,222)px；符合X=2[(320−6)cos20°−4sin20°]、Y=−448−8、Z=2[(320−6)sin20°+4cos20°]的像素量化，朝观察者法线分量为4dp且上移4dp |
+| 箭头位置 | 仍为offset=(616,0,224)px，按主体右缘外8dp定位，未受按钮窗或移除扩展影响 |
+| 主体内缩放 | 输入框/缩放同一个主根，源Activity无45×45px独立缩放根；微移2/2px为642×898，停住三次保持，放大80/50为720×946，缩小−10/−8为630×888，真实硬件frame-commit及固定主窗offset通过，松手不重居中 |
+| 按键与会话 | 缩放后按按钮根内实际图标坐标触摸分离成功，独立翻译窗无动作附属根；附属优先、尺寸复用、遮挡后聚焦和空选区静默继续通过 |
+
+测试结束关闭仅自有窗口、恢复临时语言默认值、清理测试APK、远端/本地图片与冻结安装副本，保留脱敏日志。窗口尺寸、身份和系统偏移已证明，最终头显层次感/遮挡及空间射线手感仍需实际体验；本轮未扩大网络服务、性能或完整设置验收范围。
+
+## 翻译右下缩放输入并入主体
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Android Debug versionName=1.0/versionCode=1、客户端目录1.0.56及本地testing不变。最终Debug APK SHA-256为a940208f202a6b1761808d4cec4daa45c20568a3631f6c23ff03ca68f90e0f8a，覆盖安装保留应用数据、rootfs和Linux home，专项前后设备base.apk摘要一致。Android Release不在范围内，G0～G6及应用审核状态不变。
+
+用户明确要求右下缩放不再属于另一个subwindow。本轮已删除TranslationResizeHandle及其独立Augment：缩放绘制、22.4dp命中节点、输入框和右上两键均属于唯一主翻译Augment。通过主SDK Window.Callback仅捕获从主体角落实际boundsInWindow开始的手势，不再创建透明输入窗；非角落手势仍交给原委托。与同版官方Augment的公开TopLeft/offset及Android MotionEvent.getX/Y视图局部坐标契约对照，首次DOWN将当前顶边锁存到会话topDp，后续固定主窗左上角，宽高按位移一比一改变，UP不再重新居中；尺寸变化不再改变接收事件的局部原点。原因及正式接口链接见[当前缩放分析](translation.md#缩放抽搐的原因与修复)。
+
+默认面板仍居中、向使用者折入20°；用户手动调整后保留固定顶边和宽高，替换内容/配置重建不复位，真正关闭才重置。侧栏X/Z继续按主体右缘外8dp定位，Y跟随手动调整后的主体中心。27dp透明扩展及顶边齐平的右上两键保持同窗，独立翻译窗仍由系统窗口控制缩放。
+
+通过`:app:assembleDebug :app:assembleDebugAndroidTest :translation:testDebugUnitTest :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries`，translation10项、窗口173项、app132项，共315项JVM无失败/跳过。回归覆盖一比一缩放、固定输入原点、侧栏纵向中心和快捷键保留topDp、关闭清理topDp；TranslationPanel及WindowSideControls样式0错误/0警告。
+
+真机只运行一次既有TranslationResizeDeviceTest目标方法，6.329秒、OK(1 test)，使用一个自有文件源窗及其分离翻译窗，未增加图形矩阵或开关循环。输入、关闭、分离和缩放标记得到同一个WindowInspector根，源Activity没有45×45px独立根；角落热区实际44.8×44.8px。初始外窗694×896px，主体640px、右侧透明扩展54px，实际侧栏初始offset=(616,0,224)px不变。
+
+| 操作 | 主面板外窗实际px | 主窗offset与输入归属 |
+|---|---|---|
+| 微移dx=2、dy=2 | 696×898 | (0,−448,0)px，同一主窗口 |
+| 同坐标停住三次 | 始终696×898 | 主窗offset不变 |
+| 放大dx=80、dy=50 | 774×946 | 主窗offset不变 |
+| 缩小dx=−10、dy=−8 | 684×888 | 主窗offset不变 |
+| 松手 | 保持684×888 | 主窗offset仍不变，不重新居中 |
+
+每项等待真实目标外窗尺寸及硬件frame-commit，编辑器持续显示且草稿不变，原父窗高度不变；最终实际View图已检查，缩放线标直接位于白色主体右下角。两键顶边连续、下方扩展透明、空选区静默、触摸分离、尺寸复用、附属优先及独立窗聚焦同一用例继续通过。结束仅关闭自有窗口、恢复临时语言默认值，清理测试APK、远端/本地图片与冻结安装副本，保留脱敏日志。证据证明主体内输入和固定原点，不扩大为全部头显实鼠/射线光学手感、网络服务或性能验收。
+
+## 翻译右上凸出区域顶边齐平
+
+2026-10-31，沿用PICO Swan、Android16/API36、PICO OS6.2.0、SDK BOM6.1.9、客户端目录1.0.56及本地testing。最终Debug APK SHA-256为1a8e983a22b4012ddcf57100764697601f1295685ea946527fd706ed3de7a605，覆盖安装保留应用数据、rootfs和Linux home，真机专项前后base.apk摘要一致。Android Release不在本轮范围，G0～G6及应用审核状态不变。
+
+按用户明确要求删除两键区域的10dp顶部偏移，将凸出区域顶边与主面板顶边对齐；同时把附属主体相接处的右上角改为平直，避免原主体圆角在顶边连接处留下凹口。外侧圆角、独立窗口原圆角、27dp透明扩展和侧栏8dp位置不变。
+
+`:app:assembleDebug :app:assembleDebugAndroidTest checkModuleBoundaries`通过，TranslationPanel样式0错误/0警告。仅运行一个既有Android目标方法，参数`-e translationChecks routing`跳过已通过的缩放注入；一个自有源窗及其分离窗，4.938秒、OK(1 test)。同一个SDK根的顶部y=0、主体/按钮连接两侧均为白色，右侧窄条从y=112px（56dp）起逐像素透明；实际694×896px View图确认凸出区域与主体齐平且没有凹口。按钮坐标触摸分离、实际箭头原offset、空选区静默及窗口复用/聚焦继续通过，不重跑服务网络或缩放矩阵。
+
+结束关闭本轮自有窗口、恢复临时语言默认值、移除测试APK、远端/本地图片及冻结APK副本；用户数据保留。证据为产品实际View像素与系统位置，头显最终光学/射线范围沿既有未证明项，不将其扩大为全部体验验收。
+
+## 翻译主体扩展透明区与内嵌按键
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Android Debug versionName=1.0/versionCode=1、客户端目录1.0.56及本地testing供给不变。最终冻结APK SHA-256为55d085e39a115fc405a8c37cb9237ec4c07fcca1f6616e7d986d77c10151626a，覆盖安装后与设备base.apk一致；保留应用数据、rootfs及Linux home，没有卸载主应用。Android Release不在范围内，G0～G6及应用审核状态不变。
+
+用户要求删除无选区提示，并将右上两个按钮从独立Augment改为主翻译子窗的一部分。现已删除中英文提示资源和NO_SELECTION错误类型；划词没有有效内容时保留空输入，仍显示所选翻译目标，既不设置错误，也不发送翻译请求。主翻译Augment实际外宽为主体宽+27dp，默认347dp；320dp主体内容及边距不变，28×56dp两键区域与主体重叠1dp，距顶边10dp，按钮下方的右侧窄条完全透明。按钮不再创建独立SDK窗口，主Augment关闭玻璃及系统圆角，主体和按钮各自在同一透明画布绘制白色圆角，共用旋转与帧更新。
+
+侧栏定位继续只用会话中的主体宽度及8dp间距，不包含27dp扩展；右下缩放图形仍位于主体边缘，固定透明输入面保持45×45px。硬件frame-commit目标改为包含27dp扩展的实际SDK尺寸，避免因尺寸不匹配等待超时。重新读取官方中文llms索引（声明OS6.1）及同版[Augment接口](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.window/-augment.html)，采用其公开Adaptive尺寸、关闭玻璃和cornerRadius参数，未引入私有输入区域API；目标固件结果如下。
+
+通过`:app:assembleDebug :app:assembleDebugAndroidTest :translation:testDebugUnitTest :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries`，translation10项、窗口173项、app132项，共315项JVM无失败/跳过；TranslationPanel样式检查0错误/0警告。更新空选区静默回归和实际共享根、透明像素、箭头偏移检查，没有增加镜像实现的测试。
+
+本轮只运行一次TranslationResizeDeviceTest.resizingCommitsEachSizeAndHoldingPointerCannotOscillate，5.312秒、OK(1 test)，用一个自有文件源窗及其分离得到的一个独立翻译窗；没有开闭循环或图形矩阵。
+
+| 检查 | 最终Debug结果 |
+|---|---|
+| 共用窗口 | 输入框、关闭、分离三个标记返回同一个实际SDK根；初始外宽694px、主体640px，仅扩54px |
+| 透明与接缝 | 初始图中按钮下方y≥132px、x在最右54px范围逐像素alpha=0，主体/按钮相接两侧均为白色；实际主窗684×880px图已检查，呈右上凸出两键、下方透明的轮廓 |
+| 箭头位置 | WindowManager实际offset=(616,0,224)px，与原320dp主体+8dp经20°旋转的位置一致；不按347dp外宽计算，没有将箭头移远 |
+| 缩放与帧提交 | 微移2/2px外窗696×900；固定坐标三次保持；放大80/50为774×996；缩小−10/−8为684×880。45×45px输入根尺寸及系统offset全程不变，真实硬件frame-commit及正文持续显示通过 |
+| 按键与复用 | 从主体内按钮坐标触摸分离正常，独立窗不再带两键；重复Alt+2保留根/尺寸，附属优先、独立复用和遮挡后聚焦继续通过 |
+| 空选区 | Alt+1清空旧内容但failure为null，界面不再出现无选区提示；语言和尺寸保留 |
+
+结束仅关闭本轮自有窗口、恢复临时语言默认值，清理测试APK、远端与本地图片及冻结安装副本，保留脱敏日志。上述像素与系统位置证明主体合成及箭头间距，未替代头显最终光学/空间射线命中验收；最小化后唤回、长结果滚动和全部语言服务仍按既有未证明范围维护。
+
+## 翻译快捷键复用、贴边按键与语言默认值
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Android Debug versionName=1.0/versionCode=1、客户端目录1.0.56、本地testing供给不变。首轮冻结APK SHA-256为fad8b40a1758061311426f3fa94ba650098472adb2d6d64b83a9c95283041eaf，覆盖安装保留应用数据、rootfs与Linux home。收尾时共享工程的另一次改动更新了构建产物及设备包，本轮保留该更新；最终设备base.apk与当前构建均为841798d38f12055663ab729e35a41a8994058279bd3033641e8ec6f1796057c6，补测前后摘要一致。Android Release不在范围内，G0～G6及应用审核状态不变。
+
+用户指出重复快捷键会清空整份UI状态并重置尺寸，要求优先当前附属翻译、其次已有独立翻译、最后新附属翻译；独立窗被遮挡或缩小后需要显现。本轮把创建窗口与替换翻译内容分开：清空旧输入/图像/结果并取消旧任务，保持已开会话可见、尺寸和语言选择；独立窗显现复用原id/tag的正式restore路径，不产生新的WindowId或resize调用。划词读取后、框选完成后才请求聚焦，迟到图片核对实际会话归属。官方中文打开/关闭WindowContainer页面明确非空tag为复用/调回前台，当前语料OS6.1，版本与目标设备边界见[实现依据](translation.md#快捷键复用与语言默认值)。
+
+缩放线标已直接绘制于主体右下角，原固定输入Augment保持透明，完全不画圆片；冻结位置/尺寸和硬件frame-commit逻辑沿用。关闭与分离改为一个28×56dp白底圆角贴边矩形，内部两个24dp按钮上下排列，关闭在上；距主体顶边10dp并重叠主体1dp，颜色与主体一致，独立窗口仍无额外关闭按钮。语言下拉与设置默认方向提供自动及20种语言，缺省两项自动（中英互译）；服务代码、DeepSeek目标及朗读voice随选择变化，未扩大中文/拉丁OCR能力。
+
+通过`:app:assembleDebug :app:assembleDebugAndroidTest :translation:testDebugUnitTest :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries`；translation10项、窗口173项、app132项，共315项JVM无失败/跳过。新增用例覆盖尺寸/语言保留、选区先读后显现、旧任务取消、语言code/方向/DeepSeek指令、默认值兼容/原子保存失败。样式校验0错误、3条既有设置collectAsState生命周期建议，不引入Material控件。
+
+真机范围为一个自有文件源窗和分离产生的一个独立翻译窗；三项串行专项均使用同一个目标Android测试方法，未运行图形矩阵或开关循环。首轮完整缩放与复用5.568秒、OK(1 test)；发现尚需实际转移焦点证据后，仅补聚焦路径4.871秒、OK(1 test)，通过`-e translationChecks routing`跳过已通过的缩放注入，不重复该范围。随后发现安装包被共享工作更新，仅在最终841798d3包补一次相同routing检查5.458秒、OK(1 test)且前后包摘要不变，没有覆盖安装回旧包；缩放微移数值证据来自首轮fad8b40a包，最终包的透明输入、贴边按键、尺寸保留及遮挡后聚焦均重新通过。
+
+| 检查 | 最终Debug证据 |
+|---|---|
+| 固定输入与缩放 | 输入根45×45px、系统offset在DOWN→UP不变；微移2/2px为642×900，固定坐标三次停住保持同尺寸，放大80/50为720×996，缩小−10/−8为630×880；每项真实硬件frame-commit，输入和草稿持续显示 |
+| 主体标记与贴边按键 | 主体630×880px实际View图右下可见线标，卡片左/上/右各16px；输入根整图alpha逐像素均为0；两键共享同一个56×112px根，实际按钮坐标触摸分离通过，独立窗无额外附属动作根 |
+| 当前附属复用 | Alt+2清空旧草稿，原主面板根对象和630×880px尺寸保持；未重新挂载 |
+| 独立窗复用与聚焦 | 分离保留草稿；主动将源窗调前并断言源窗有焦点、独立窗无焦点，再从源窗触发Alt+2，原独立Activity/DecorView/WindowId和尺寸保持，草稿清空且实际hasWindowFocus变true |
+| 附属优先 | 独立窗已有草稿时，通过源窗工具栏真实业务回调建立自身附属翻译，Alt+2只清空该附属输入，独立草稿保持；此处不作为空间射线命中证据 |
+| 划词复用 | 没有有效源选区时Alt+1清空原独立草稿并给出NO_SELECTION，尺寸/语言保持；有效选区填充及过期取消由本轮JVM和既有PRIMARY专项覆盖，本轮未重跑Linux选区 |
+| 默认语言 | 临时保存ja→fr，新附属图实际显示日语/法语，分离及多次复用保持；finally恢复原默认。设置codec/失败不发布由JVM覆盖，未逐一点击所有语言菜单或联网验证所有语言 |
+
+测试结束关闭仅本轮自有源窗和独立窗，恢复默认方向，卸载本轮测试APK并清理远端/本地图片、冻结APK与临时脚本；保留脱敏结果和几何日志。实际最小化后的唤回、原头显鼠标/射线及系统hover最终形状、贴边矩形空间接缝、所有语言网页服务/voice与完整设置交互仍待验；已证明被遮挡后的真实焦点恢复，不将其扩大为全部头显体验或网络服务通过。
+
+## 翻译面板缩放反馈与紧凑控件修正
+
+2026-10-31，沿用PICO Swan、Android16/API36、PICO OS6.2.0、SDK BOM6.1.9、客户端目录1.0.56及本地testing。最终Android Debug APK SHA-256为7add493a198d8ca5f15370ba85e25db8412aea0df46bd2bf8a21aa082e1b139f，已与设备base.apk一致性核对，覆盖安装保留应用数据、rootfs及Linux home；没有卸载主应用。Android Release不在本轮范围，G0～G6及应用审核状态不变。
+
+用户报告微移或长按时缩放抽搐，要求恢复左右语言按钮各自高亮、消除过大的右边距、缩小并贴近附属按钮、独立窗去掉额外关闭。代码检查定位到旧输入换算读入正在变化的主面板root.height：事件与布局不同步时，固定坐标可导致H_next=C−H_current的两点回跳。此前合成输入每次按最新布局修正坐标，未覆盖该不同步条件；本轮没有用户原始射线事件的逐帧记录，不能认定这是唯一可能原因。确定性反馈项、数值例子和Android官方坐标契约见[实现分析](translation.md#缩放抽搐的原因与修复)。
+
+修复将22.4dp圆形拖柄放入独立Augment。DOWN冻结该输入窗相对源窗的位置和真实尺寸，MOVE只用固定局部坐标计算主面板目标，UP/CANCEL后才跟随新右下角；尺寸合并与硬件frame-commit保留，面板内容持续显示，没有加入拖动期间隐藏UI的降级。独立窗口的尺寸边界通过正式WindowContainerScope.windowConstraints下发，与300～900dp宽/240～1200dp高的内容限制及透明frame一致，删除额外Compose sizeIn层。
+
+样式同步改为：附属关闭/分离24×24dp、距顶边2dp、白底深色图标，关闭系统玻璃；独立窗口不再挂载额外关闭按钮，保留系统窗口关闭和Back/Escape。语言栏左右各自使用独立圆角hover，输入整卡仍按原生组高亮；内容左/上/右统一10个内容dp，滚动条只覆盖既有右侧留白，不额外占一列。
+
+通过`:app:assembleDebug :app:assembleDebugAndroidTest :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries`，窗口171项/app131项JVM全部通过；样式检查0错误/0警告。只执行一个目标Android用例TranslationResizeDeviceTest.resizingCommitsEachSizeAndHoldingPointerCannotOscillate，4.177秒、OK(1 test)、无跳过；没有附加开关循环或图形矩阵。自有file-manager源窗通过已注册Host入口打开，Alt+2呼出后以实际Mouse MotionEvent投递固定拖柄，分离再产生一个独立翻译窗；结束清理全部自有源窗/附属窗/独立窗和测试APK，没有关闭用户窗口。
+
+| 操作 | 主面板实际尺寸px | 拖柄实际尺寸/系统位置 |
+|---|---|---|
+| 起点 | 640×896 | 45×45，记录初始WindowManager offset |
+| 微移dx=2、dy=2px | 642×900 | 45×45，offset与起点完全相同 |
+| 同坐标停住再投递3次 | 四次观测均为642×900 | 45×45，offset每次相同 |
+| 放大dx=80、dy=50px | 720×996 | 45×45，offset相同 |
+| 缩小dx=−10、dy=−8px | 630×880 | 45×45，offset相同；UP后才解除冻结 |
+
+每项等待实际尺寸并取得真实硬件frame-commit，父窗高度不变，编辑器一直isShown且草稿一致；实际主面板View图已检查，630×880px抓图中卡片左/上/右白边均为16px。两枚附属按钮实际宽48px，新分离按钮触摸正常；独立窗口没有关闭/分离/拖柄附属根，保留原草稿，Escape正常关闭。当前证据证明移除了代码尺寸自反馈且真机注入的微移、停住和双向缩放稳定；原头显实鼠/射线的全过程、原生hover最终形状、外部按键光学配色及大段结果下的滚动体验仍待用户复验，不扩大为全部抖动或性能问题已解决。临时图片、设备缓存、冻结安装副本和测试脚本均已清理，保留脱敏构建/测试结果。
+
+## 紧凑翻译面板、外置按钮与独立窗口
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9，Android Debug versionName=1.0/versionCode=1，客户端目录1.0.56及本地testing供给未变。最终冻结APK SHA-256为c90a15eb21cb3075b3ab758df4244fe1dae8aaa45cb176f48cdde1846347938f，已与设备base.apk核对一致；覆盖安装保留应用数据、rootfs和Linux home，没有卸载或换签。Android Release不在本轮范围，G0～G6及其它应用审核状态不变。
+
+用户报告滚动条侵入卡片且太短、输入/语言/拖柄高亮形状不协调、侧栏翻译按钮再次点击不能关闭，并要求默认缩小、服务默认折叠、右上外置关闭与分离。现将默认面板改为320dp宽/源窗80%高，内容尺寸、字体和图标同步缩至原80%；三服务首次均折叠，实际提交后展开结果。滚动条独占右侧20个内容dp的留白，使用原生scrollingMarkSize至少72个内容dp且随视口加长；输入整卡及语言栏用原生Trigger/Responder统一圆角高亮，服务标题先裁圆角，拖柄hover/命中同为22.4dp圆形。侧栏翻译按钮明确开/关切换，Alt+2仍执行输入翻译。实现与版本化官方接口见[翻译设计](translation.md#紧凑布局外部按钮与分离)。
+
+关闭与分离各为32×32dp的独立SDK Augment，位于面板右上方，不占内容区；分离通过新的translation Planar容器/TranslationActivity及HOST_TRANSLATION身份接管同一ViewModelStore。输入、图像、已得结果及进行中请求不经Bundle复制或重发；源窗关闭不会释放独立会话。成功打开后解除源Activity引用，失败同步迁回，独立窗关闭清理会话；旧源Activity退役不能释放新端点。窗口管理支持该来源，未新增应用中心卡片或Guest会话。
+
+主机通过`:app:assembleDebug :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries`：窗口171项、app131项，共302项JVM，无失败/跳过；样式检查0错误/0警告。新增用例覆盖工具栏开/关、初始320dp/默认折叠、整store转移保留进行中请求、关闭源窗隔离、旧端点释放拒绝及独立会话取消。
+
+真机范围限定为一个文件源窗及分离产生的一个独立翻译窗，附属翻译和两枚按键为必要SDK小窗。首次专项在工具栏第二次悬停时，合成Move被Compose归为Enter，命中既有“缩窗后必须新移动”门控，检查在分离前停止并清理；未改产品门控，按真实新移动补齐注入后只补一次针对性验证。最终经应用中心正常打开文件管理器，逐项得到：
+
+| 检查 | 最终Debug结果 |
+|---|---|
+| 初始尺寸与折叠 | 源窗1200×1120px，附属翻译640×896px，对应320×448dp；三服务expanded为空，实际View图显示三条收起标题 |
+| 右上独立按键 | 两个64×64px独立窗口，系统材质为1、20°/Y负轴，顶部offset.y=−464px；内容面板材质为0、20°/左缘，侧栏offset=(616,0,224)px |
+| 侧栏开/关 | 实际按钮坐标触摸第一次打开，真实新移动重新进入后第二次点击关闭，visible/attached均false；随后用Alt+2打开供分离 |
+| 分离保留内容 | 输入固定19字符测试草稿，不发网络请求；实际分离按钮触摸后，源窗附属面板退役，独立窗沿用原草稿与折叠状态 |
+| 独立存活与输入 | 独立主窗688×944px，含24px透明边框，内容320×448dp；关闭源窗后独立编辑器仍可接收23字符固定草稿 |
+| 独立关闭 | 实际外置关闭按钮触摸后Activity退役、独立记录移除；本轮全部源窗/附属窗均清理，无用户窗口关闭 |
+
+已检查紧凑附属面板及独立窗口的实际View画面，临时图片与设备抓图缓存已清理。该范围没有重新验证三家网络、OCR或朗读，也没有在此次专项证明溢出内容下滚动条的实际滑块、原生系统高亮或最终光学合成；滚动条右侧布局/长度与高亮组/圆角已按官方接口实现，最终头显协调感、真实射线拖柄和连续缩放仍待验，不能由普通View抓图推导通过。
+
+## 翻译面板折角与侧栏跟随
+
+2026-10-31，PICO Swan、Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9；实际Android Debug versionName=1.0/versionCode=1，客户端目录仍为1.0.56、本地testing供给未变。最终APK SHA-256为702bb393185769adb2ecf2f95d4f6d99f3264133a2f62580dba41dfbb236eb73，已与设备base.apk核对一致。覆盖安装保留应用数据、rootfs、Linux home和Key，没有换签或卸载；Android Release不在本轮范围，既有G0～G6状态不变。
+
+翻译Augment通过公开rotation3D绕左边缘向使用者折入20°；侧栏从同一源Activity的可见性和实时宽度计算X/Z偏移并采用相同朝向。用户报告初版仍复用原窗口12dp内嵌距离、箭头被不透明面板遮挡，现改为沿面板右缘向外8dp；关闭翻译后恢复原窗口−12dp/0深度。侧栏新增翻译工具，复用Alt+2的TranslationAction.INPUT，打开时高亮；总开关关闭时隐藏入口，点击继续检查总开关及快捷键录入隔离。Host窗口点击时才创建原有控制器，不要求先按快捷键；最多四项工具共用原生hover与点击就绪门控。实现及固定版本的官方接口、图标许可见[翻译设计](translation.md)。
+
+最终通过`:app:assembleDebug :spatial-window-host:testDebugUnitTest checkModuleBoundaries`，168项窗口JVM全部通过，样式检查0错误/0警告；几何用例覆盖20°方向、右侧8dp间距、关闭复位、增宽后的空间距离及四项工具尺寸。本次动态验证使用三个串行自有源窗：初版折角一次；新增按钮首次检查发现Host控制器延迟创建、入口缺失，在呼出前停止并修复；最终版本一次针对性复验。未做反复开关或其它图形矩阵，全部自有源窗及附属窗均已清理，未关闭用户窗口。
+
+最终复验经正常应用中心StoreController打开一个内置文件窗口，以实际侧栏hover/就绪和按钮坐标投递Android触摸，翻译面板从隐藏变为已附着；工具active从false变为true。只增宽一次、Escape关闭一次，再关闭源窗；关闭后active=false。`dumpsys window windows`读取系统已提交的SpaceWindowAttributes，density=2时得到：
+
+| 状态 | 翻译实际尺寸px | 翻译旋转 | 侧栏系统offset px与旋转 |
+|---|---|---|---|
+| 点击翻译工具打开 | 800×1120 | angle=20、rotAxis=(0,−1,0)、rotPivot=(0,0.5) | (767,0,279)，同为20°/左边缘 |
+| 拖柄增宽后 | 916×1252 | 仍为20°/左边缘 | (876,0,319)，仍为20°/左边缘 |
+| Escape关闭后 | 已退役 | 无 | (−24,0,0)，0° |
+
+源窗保持1200×1120；翻译状态从400dp宽变为458×626dp，侧栏箭头真实48×80px窗口跟随。初版实际View画面已检查白底/卡片、品牌图标及拖柄，临时图片与设备抓图缓存已删除；最终侧栏PixelCopy未取得有效图片，不补记图标像素或最终光学验证。系统属性和Android注入不能替代Shared Space最终光学合成：8dp是否彻底消除头显遮挡、20°舒适度、真实射线命中/拖动、连续放大/缩小/停指仍待用户确认。不从一次增宽推导原连续缩放故障已解决，完整翻译网络、总开关动态交互和其它Host窗口仍未重验。
+
 ## 翻译面板样式与缩放修订
 
 2026-10-31，沿用Android16/API36、PICO OS6.2.0、Spatial SDK BOM6.1.9及1.0.56 Debug。按用户Pot参考图重做白底/浅灰圆角输入与结果卡片，删除面板键盘入口和翻译按钮；输入Enter提交、Ctrl+Enter换行，服务标题仅品牌图标与名称，可收为单行，输入和输出左下角均为朗读/复制图标。首页及全部管理页撤除翻译挂载和快捷键，仅内容窗口支持；设置保留普通Key标签、标准TextField与校验按钮，成功验证后显示首四位/八星号/末四位，不提供长说明、常驻未配置提示或移除按钮。
@@ -14,7 +385,7 @@ Key专项两项Android测试真实执行、非跳过：原有加密文件逐字�
 
 缩放诊断发现Compose拖拽在首次窗口重排后不再消费后续MOVE。DirectDecor原生端点原型曾取得800×1120→820×1160→860×1200→900×1240→860×1200的连续实际尺寸，停住三次MOVE保持900×1240、父窗尺寸不变；但它的退出用例触发SDK getParentDepthMeasureSpec的AttachInfo异常。AndroidView原型仍有重排中断/尺寸反馈，均未作为交付验证通过。终版改为公开AndroidX DialogWindowProvider的所属Window.Callback，只接管本面板右下角开始的完整触摸流；没有新增DecorView子View，退役/根脱离时精确恢复仍属于自己的委托。锚点为CenterLeft/(1,0.5,0)，固定父窗中心坐标按两倍垂直位移改变高度，合并目标并等待实际尺寸硬件frame-commit。
 
-用户指出反复呼出/关闭干扰使用后，已停止自动开关窗口，不再部署或发起动态用例。终版只完成Debug构建、模块边界、translation9/窗口167/app131项JVM全部通过；面板样式检查0错误/1项生命周期建议，Key页0错误/4项建议。终版Window.Callback的连续放大/缩小/停指、居中光学效果、面板/父窗关闭以及完整设置操作仍待设备复验；当前设备保留此前AndroidView原型，不能把本地最终APK写为已安装；测试APK与本轮临时图片、冻结安装副本已清理，未触碰用户参考图。安装期间一次流式传输超时，改为不可变临时APK及非流式覆盖成功，应用数据和原Key保留；不推断设备随后启动过程的原因。Android Release不在本轮范围，既有G0～G6及其它应用审核状态不变。
+此前样式修订因用户指出反复呼出/关闭干扰使用而停止动态用例，307项JVM及Debug构建通过；当前Window.Callback实现已随上节折角修订部署，并取得一次实际增宽证据，连续放大/缩小/停指、居中光学效果、面板/父窗关闭及完整设置操作仍未闭合。不能把局部增宽写成连续缩放已修复。测试APK与旧临时图片、冻结安装副本已清理，未触碰用户参考图；旧安装期间一次流式传输超时后，非流式覆盖成功，应用数据和原Key保留。Android Release不在本轮范围，既有G0～G6及其它应用审核状态不变。
 
 ## 内置翻译与可调整的右侧附属面板
 
@@ -5521,3 +5892,335 @@ smoke_device.py已删除GPU图形、方向、全屏、几何、多窗口、父�
 文件窗内原截图流程进入600×400编辑；保存子窗720×960，保存按钮父窗边界740/508/812/580，实际位置812/-468，仍符合按钮右上方和16px间隔。取消保存保留编辑稿，退场后根移除，随后取消截图保留文件窗。另以一个空播放器串行检查共用选择：未打开时没有720×800原生根，点击文件按钮后出现720×800、1296/104的面板，关闭后播放器保留；未播放媒体或启动图片应用。SDK弹窗PixelCopy此前返回ERROR_SOURCE_NO_DATA(3)，本轮没有用黑图或父窗截图冒充弹窗像素，应用图标记录为实际位图与布局证据，弹窗最终光学样式仍待用户确认。
 
 测试复用自有文件窗口完成操作，另一个空播放器用例在文件窗关闭后执行；没有批量弹图、重复开闭循环或快捷访问删除测试。截图检查脚本两次等待使用错误状态键导致超时，读取实际状态后继续同一弹窗并取消，未重复创建该弹窗；原生点击和上述有效结果分别取证，超时不计通过。自有测试窗口全部关闭，精确核对文件名、普通空文件类型及大小后移除自有目录，没有修改用户快捷记录。上轮误删的快捷记录仍等待用户目录信息才能恢复，管理员应用审核及最终空间悬停/光学体验继续开放。小型JSON、主窗PNG与日志保留在本轮`tmp/files-toolbar-polish/`，临时验证脚本已清理。
+
+
+## 文件夹打开方式、重名复制与路径编辑
+
+2026-11-01，PICO Swan / Android16 / PICO OS6.2.0，Spatial SDK BOM6.1.9，targetSdk36、arm64、Debug及本地testing。三个问题分别来自目录菜单与Host打开路由排除目录、共享复制层直接拒绝重名、路径栏展示覆盖层及聚焦跳尾。目录与文件共用已安装desktop扫描和精确入口重查；复制层按Copy后缀及编号独占复制，不合并覆盖目录，剪切冲突保持明确失败。路径栏改为固定文件夹图标、常驻单行编辑器和固定前往按钮，取消展示覆盖层与聚焦改选区，失焦保留草稿。
+
+早轮Debug已通过实际目录右键打开方式、14个真实应用候选及Firefox显示自有目录和example.txt的Surface实图；同窗粘贴生成folder - Copy及folder - Copy (2)，粘贴到已有同名目录也独立创建副本。核对五个自有空文件、原目录及目标existing.txt保留，随后精确删除夹具和关闭两个自有窗口，没有修改用户快捷访问。相关14项文件JVM通过。此后用户新增路径问题，早轮结果不代替最终路径专项。
+
+路径首次点击的两个落点在中间Debug通过，但首次拖选仍停在按下点。根因边界：展示层与聚焦跳尾已删除；Android16的Editor.prepareCursorControllers依据宿主WindowManager类型决定是否创建选区控制器，原生鼠标拖选依赖该控制器；这是解释差异的机制依据，本轮没有读取设备私有控制器状态来证明具体分支。路径专用编辑器在首按请求保留整个鼠标手势，先委托原生选择；原生没有产生选区时使用公开getOffsetForPosition、setSelection与bringPointIntoView补齐选区，触摸和正常输入连接保持原协议，失焦/取消/销毁清理鼠标锚点。未读取隐藏Editor字段或修改窗口类型。官方依据：[Android16 Editor](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/widget/Editor.java)、[TextView坐标与选区接口](https://developer.android.com/reference/android/widget/TextView)。PICO中文llms/API本轮网络不可达，复用已冻结BOM及已有公开菜单/Planar证据，没有新增SDK调用。
+
+用户要求先完成静态工作、最后集中测试后，停止分散安装。最终代码、测试用例、共享组件及模块合同同步后统一构建；最终Debug的两个首击落点、正反向首次拖选、地址控件宽度不跳变、长路径滚动后首击及Enter导航均通过，真机Instrumentation为1项组合用例、3.235秒；通过后不再改产品代码。Android Release、完整Linux总Gate、外接卷、实体键鼠及头显最终光学体验不在本轮已证明范围。
+
+
+工具验证边界：PICO CLI为0.6.1(public)，插件pico-spatial-agentic-tools@0.6.1，Doctor概览SDK为no-project、知识6.1、Emulator与Editor未安装；项目实际BOM6.1.9与知识主次版本匹配。Doctor因未配置PICO_HOME及其SDK探测失败，未修复或安装第二份工具链；项目自有全局工具发现、Linux构建与adb入口可用。插件整体验证在独立库模块的root_match停止，不能据此改造组合根；定向样式检查0错误、1项既有collectAsState警告，完整插件流水线不记通过。两次早轮只读smoke因构建目录产物与安装摘要不一致在第一道断言停止，不记为运行故障或通过；最终集中验证使用固定APK快照断言版本。
+
+
+最终APK固定快照SHA-256为`2aff507c8a05cf7d9cfc9426ede23cbb8faf8d5be0e6d1a6b3b203677c4c718b`，经项目公共安装入口同签覆盖，未清数据、rootfs、Linux home或快捷访问。`:file-manager:testDebugUnitTest :spatial-window-host:testDebugUnitTest :app:testDebugUnitTest checkModuleBoundaries :app:assembleDebug :app:assembleDebugAndroidTest`通过，321项JVM（14/175/132）零失败/错误/跳过；定向样式0错误、1项既有生命周期收集警告，TODO检查通过。固定快照的只读smoke为10项通过、4.5秒，摘要与设备一致。
+
+最终界面检查另用一个正常应用中心入口的自有文件窗：1200×1120主窗PixelCopy确认地址栏左文件夹图标、可见原生路径和固定右箭头；目录菜单进入打开方式并加载14项真实应用，Esc取消保留原窗；实际菜单复制后在同目录粘贴生成folder - Copy，完成1项/失败0项。没有再启动Firefox或重复编号矩阵；早轮实际外部目录打开和编号、最终JVM边界与本轮菜单粘贴分别取证。自有三个空文件的源/目标保护及精确清理通过，自建文件窗关闭；没有修改用户快捷访问。SDK浮窗PixelCopy未取得有效像素，不使用父窗画面冒充菜单像素；最终路径专项的可选原生抓图也未产出，图像证据来自随后正常入口主窗PixelCopy。证据保留于本轮`tmp/files-path-check/final/`，临时脚本和重复APK清理；实体键鼠、头显最终观感及管理员应用审核保持开放。
+
+## 翻译本窗快捷键设置图片粘贴与失焦
+
+2026-11-01，目标沿用本册Swan/Android16/PICO OS6.2.0，PICO BOM6.1.9；仅Debug，本地testing，Android Release及头显光学体验不在本轮。新增要求为快捷键只操作当前应用附属会话、锚定语言下拉与Key延后鉴权、显式图片粘贴后Enter识字翻译、点击主窗/切换窗口停掉光标及完整UI过渡；取消跨窗独立翻译复用要求。
+
+静态：translation10项及spatial-window-host175项JVM、最终Debug/AndroidTest构建、模块边界、设计样式（0错误/0警告）、TODO与diff检查通过。Key编辑仅限长并串行加密保存，隐藏DeepSeek字段不取消保存；不发起/models预校验，真实翻译检查空值/请求头安全及实际服务鉴权。PNG复用封印FD/隔离解码，不在主进程解析；其它格式仅接受提供者输出PNG转换。
+
+中间Debug `b43e6a510d084b334f78c26be9392dc5d94cfb29a6742b74466820ca92e1ba06` 的本窗路由、源主窗点击取消光标、布局后不抢回、原生失焦通知、图片预览等待Enter、本地OCR及源/独立窗自身四项快捷键通过；其中原生失焦通知由应用输入注入，不能代表实体跨窗点击。设置2项通过脱敏预览、重进、DeepSeek开关显隐保留密文、两个语言下拉外部关闭。
+
+统一Debug `c8f29ab00ea6def40c03ca3d5f2e445f9f3b414a8cff461bc5ba573e73985df5` 保留数据安装后4项检查中设置2项通过；动画加载至长结果高度断言失败，源主窗点击/调整布局后再次Alt+2恢复光标超时。安装前后摘要一致，未被其它安装打断；不将这两项记为完成。此前逐帧检查已确认完整面板从负640px经多个中间位置至0，卡片展开也有中间尺寸；早期遍历所有视图的采样过慢及一次并行包更新中断均不计通过。
+
+针对失败的静态修正：卡片容器使用animateContentSize，采样改为实际绘制bounds，避免把内部内容目标高度当作显示高度；原生失焦仅取消当时请求，明确主窗点击另行阻止未挂载端点的旧操作，新快捷键解除阻止，避免重排失焦污染下一次显式请求。用户要求先完成静态、等待几分钟再集中验证；随后 `1c67890a2f664b7a36ff587cc1205282de9fabd2814a2ae0a3d492433978b9f7` 的两项定向复验仍失败（卡片展开显示边界断言、Alt+2再聚焦），前后安装摘要一致，保留失败，不以构建通过覆盖。用户随后明确只做静态排查修复，设备操作停止。
+
+
+## 文件管理器实时路径输入、目录读取与默认关联
+
+2026-11-01，用户实际反馈证明旧路径专项只检查松手后的选区，不能证明拖动中高亮实时呈现；P6.3-042-I13重新开放，不以旧轮321项JVM或松手后选区断言继续标为修复。用户同时报告目录读取提示闪烁、未知类型留空、默认应用缺少标记/设置、已安装imv遗漏以及VS Code打开文件/目录无响应。按先静态全部完成、最后集中安装验证执行；中途仅针对实际失败修正实现和测试入口，最终证据以下述固定Debug快照为准。
+
+静态责任已确认：路径栏曾混用AndroidView与手写选区补偿，已撤回并改为标准Foundation BasicTextField及TextFieldValue，同一组件处理文本、选择与绘制；PC键盘通过公开InterceptPlatformTextInput包装原InputConnection，不引入第二份隐藏文本模型。读取状态原先立即替换列表为提示，现保留不可变旧列表与视口、禁用旧条目交互，持续两秒才显示读取提示；完成或导航取消会退役计时器。无后缀和未知类型统一显示FILE。三项虚拟时间单测覆盖快速读取、慢读取阈值及旧请求退役。
+
+文件处理器查询与启动菜单可见性已分离：NoDisplay且声明有效MIME的desktop可参加打开方式，保留Hidden、OnlyShowIn/NotShowIn、TryExec、真实文件与后端校验；没有按imv名称加白名单。旧打开路径只执行gio launch，客户端中心另使用已接受的execOverride，两者静态确实不一致；现由目录层提供统一结构化文件启动计划，已配置入口复用相同argv及环境、独立追加路径，普通本地desktop保留GIO标准占位符处理。原GIO请求未保留可归因的Guest错误输出，不能补写具体退出码；统一链路后的文件及目录原操作已取得完整界面，确认本轮行为恢复。
+
+默认关联通过已有UID1000会话调用GIO查询实际standard::content-type与默认，GIO设置用户级MIME默认后读回确认；响应以私有、有界v1元数据原子发布，不解析session日志，也不记录文件正文。默认应用在现有安装列表置顶并标注，文件菜单新增设置默认入口，选择应用于同类型文件，单次打开不改默认。规范依据：[NoDisplay与Hidden](https://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html)、[XDG默认关联](https://specifications.freedesktop.org/mime-apps/latest/default.html)、[GIO命令](https://docs.gtk.org/gio/tool-gio.html)。PICO中文llms/API本轮网络不可达，API签名依据已安装冻结SDK公开类；未升级SDK或复制SDK制品入库。
+
+最终Debug SHA-256为`79f24c1f41575312dd34932493b67087e9cfc12242b36ef13120b02295de1170`，目录清单1.0.56、数据保留。515项相关JVM、模块边界、Debug主包/测试包构建通过；样式检查0错误、1项既有collectAsState生命周期建议。三项真机instrumentation合计35.725秒全部通过，未执行批量窗口矩阵。中途有外部并发安装导致PACKAGE UPDATED终止instrumentation，已识别为版本干扰，没有将其记录为功能通过或产品崩溃。
+
+路径专项使用同一自有文件窗口：两个首次点击定位随实际位置变化，正反两个方向在ACTION_MOVE且按钮尚未释放时检查非空选区、对比Window PixelCopy的实际变化；最终实图为浅灰输入底及蓝色选区，没有SDK TextField的黑色聚焦底。SDK6.1.9 TextField试用时在有效FULL模式复现拖选断言失败，因此改用公开Foundation BasicTextField，而非新增指针补偿；外框仍使用SpatialUI Highlight。PC连接校验按Provider实际有效模式执行，不以保存的FULL偏好推定当前模式可用，不更改输入法或键盘设置；不扩大为PC私有协议专项Gate。空后缀README与unknown.obscure实际均显示FILE，子目录往返导航通过；两秒阈值和取消竞态另由三项虚拟时间测试精确覆盖。
+
+关联专项通过实际菜单Provider核对imv.desktop存在、已有默认置顶；仅在自有诊断XDG_CONFIG_HOME中把自有文本文件类型依次设置为VS Code和Mousepad，并各自查询读回，最后删除隔离配置，没有更改用户MIME默认。设置入口和默认标签的UI接线有静态检查，本轮没有改用户默认来做额外菜单点击。
+
+打开方式专项由正式openManagedFileWith入口串行请求自有note.txt及child目录，等待VS Code窗口标题包含精确目标并有有效实际Surface后抓图，文件页有note.txt标签与空编辑器，目录页的Explorer显示child，逐张目视确认。早先仅等待contentReady抓到空框架，未将那两张首帧判为成功；最终目标标题和完整内容证据保留于项目忽略目录tmp/files-expanded-final。每个窗口用本轮新建的稳定WindowId正常关闭后再开下一项。
+
+最终固定快照只读smoke核对安装SHA、targetSdk36、arm64、Debug入口及持久化rootfs/guest-base；自有空文件/目录、隔离关联配置及设备像素缓存已精确清理，用户文件、默认应用、rootfs与Linux home保留。Release、头显最终光学体验及应用管理员审核均未在本轮验收，G0～G6和其它阶段范围保持。
+
+### 翻译退出箭头与文件输入样式的静态修复
+
+用户新增报告：翻译关闭后箭头部分遮挡，点击才恢复；Alt+2应作为打开/关闭开关；文件管理器地址栏高亮不完整，文字右键复制粘贴菜单不统一。静态定位到面板退出快照只在SideEffect被动清理、箭头按visible过早回位，以及侧栏位移后仍保留旧悬停状态；新增持续退出观察、原生退场禁触摸、attach/layout/detach占位和位移后的帧提交/悬停复位。地址栏以整条圆角表面响应悬停，路径及文件名文字菜单共用FileManagerMenu。
+
+本轮按用户明确要求只完成代码、JVM、Debug及AndroidTest编译、模块边界、样式、TODO和diff检查；未安装或运行新设备测试，头显仍是前版。此前两项失败及完整服务/实体体验未变为通过；最新Alt+2语义已改，后续设备用例同步为关闭/重开并核对实际detach后箭头占位释放。
+
+### 并行修订的安装与验证边界
+
+2026-11-01，同日并行修订曾按用户要求保留数据安装Debug `cf594b45…`，安装及base.apk摘要一致，当时没有开展其新增功能验证。随后本节文件管理专项以最终`79f24c1f…`快照交付，包含退出占位/箭头、Alt+2开关及文字菜单的静态改动，文件管理路径与关联检查范围见上；翻译退出/箭头、Alt+2及文字菜单各条目没有追加动态复验，先前相应失败和头显体验仍待验证。应用数据、rootfs和Linux home保留，Android Release不在范围。
+
+## 翻译缩放固定输入平面与松手提交
+
+后续状态：用户已明确否决固定原生窗/松手才改变大小的交互；以下仅为旧APK验证事实，当前实现与交接见[实时纯色缩放](#翻译实时纯色缩放与图片识别交接)。
+
+2026-11-01，用户在最新安装版再次实测右下拖拽抽搐，旧时间戳/单帧门控不能视为原故障已解决。目标为同本册Swan/Android16/PICO OS6.2.0，BOM6.1.9；本轮仅Debug，Android Release不在范围。未找到能证明当前Planar子窗几何、射线局部坐标与应用buffer同步的公开事务接口；SDK文档明确SpatialPointerInfo为视图坐标，不能仅改用通用拖拽回调即宣称问题消失。
+
+实现选择固定按下至松手阶段的原生子窗及输入平面，MOVE只更新目标尺寸，不读变化中的root.height。内容保持原布局及快照并停止绘制，显示白色主体、目标尺寸提示与原角标；UP取最后位置一次提交最终尺寸，先确认目标空白硬件帧再恢复最新内容/确认内容帧；CANCEL不提交，超时如实记录并按实际几何恢复。单一Augment、主体内角标、20°折角与CenterLeft竖直居中保留，未新增输入窗/透明最大画布/产品GPU回读。交互明确为“拖动预览、松手生效”，不等同于实时原生缩放已解决。
+
+静态：translation10项及spatial-window-host183项JVM、Debug和AndroidTest、模块边界通过，样式0错误/0警告，TODO/diff通过。最终Debug SHA-256为`c819b01011dde2befdf86bc2498aae4cdbf6aafedbcd73969e0e3debdb0dcd8d`，通过项目ADB入口install -r保留数据安装，安装前后主APK/测试APK摘要与冻结产物一致，没有并行安装覆盖；未清除应用数据、rootfs或Linux home。
+
+定向设备用例使用一个自有文件源窗及其附属面板，translationChecks=center，3.693秒/1项通过：按下后实际原生宽高固定；四个画面采样位置为白色，内容不随MOVE拉伸；微移/保持/大幅预览均不改变原生窗大小；UP故意使用不同于最后MOVE的位置，最终宽度=初始−10px、高度=初始−16px，原文本/同一编辑器及SDK中点参数保留；再预览后CANCEL不改变尺寸。结束关闭自建窗口并恢复默认语言配置，清理自有缓存图；未追加其它窗口矩阵或重复服务验证。
+
+范围：这是目标真机的应用输入注入、实际布局、应用取像与硬件帧提交证据；没有实体鼠标或射线光学手感验收，用户对松手生效的交互取舍仍待确认。后续筛选logcat的辅助读取15秒超时，未据此宣称无帧超时事件，也未重装或重跑测试。此前动画/再聚焦失败仍按原范围开放。
+
+## 文件管理对话框、剪贴交互与GIO缓存
+
+2026-11-01，按用户要求将打开方式、创建、重命名及删除改为居中持久对话框，失去焦点或点击其它窗口不取消；统一16dp内边距、12dp间距及右下操作按钮，打开方式420×360dp、命名与删除宽360dp且按内容确定高度。移除独立设置默认菜单，在打开方式左下提供复选项，确认后由GIO设置、读回，再打开；单击只选择，双击直接打开。未选应用、只读目录及其它条件不符时保留禁用条目，不隐藏动作。
+
+重复入口已由本地固定Okular26.08.1-1包核实：15个格式desktop注册中多项使用相同本地化名称、图标和Exec=okular %U，NoDisplay=true及MIME类型声明不同；这属于格式入口注册，不是运行中的查看器创建重复进程。合并严格比较原始Exec及字段码、真实argv/环境、工作目录、D-Bus/窗口身份和名称/图标；同名不同参数、用户入口和依赖自身desktopId的启动方式不合并。默认的精确desktopId优先保留，启动仍逐项重新授权，不按Okular名称加规则。
+
+原加载链每次创建shell及多条gio命令，还会重新扫描和解码全部图标。现用34KiB的APK固定原生GIO元数据进程，在已有PRoot普通UID1000中复用GAppInfo/GAppInfoMonitor、实际content-type和默认查询，断连退出；Host有界v1连接与双方真实Android UID校验，不读日志或文件正文。目录及位图按变更缓存，GIO变更generation同时退役Host目录缓存，真正启动强制重新核验。参考[Thunar应用选择模型](https://github.com/xfce-mirror/thunar/blob/master/thunar/thunar-chooser-model.c)与[GIO查询](https://docs.gtk.org/gio/type_func.AppInfo.get_all.html)、[AppInfoMonitor](https://docs.gtk.org/gio/class.AppInfoMonitor.html)；这些API在目标GLib2.88.3可用，不升级Guest基线或另打包GLib。
+
+主机原生测试链接生产C源码与真实宿主GIO，隔离XDG目录后完成两次默认设置/读回、外部desktop新增触发缓存失效、真实UID拒绝和断连退出；十次缓存查询合计1.5ms，只代表主机，不作为真机时延结论。521项相关JVM及模块边界通过，样式0错误、1项既有建议。动态范围与用户停止要求以下述交接为准。
+
+本轮原生GIO查询、菜单Provider中的imv候选/默认排序，以及隔离XDG_CONFIG_HOME中的VS Code/Mousepad默认设置与读回已在真机通过；没有更改用户默认。查询日志只包含操作、结果和耗时，不包含路径、正文或凭据。进程连接首次查询记录210ms，已建立连接的查询记录70ms；这不代表整个打开方式弹窗的端到端加载时间，列表首开/再次打开的完整计时尚未取得。
+
+文件交互已取得同轮Debug局部证据：Ctrl+C/V实际同目录复制且保留源，Ctrl+X/V实际移到自有目标目录并退役剪贴状态；剪切45%半透明有实际主窗口PixelCopy。多选复制/剪切后退出，以及双项副本完成后退出均通过；插入与删除的行位置分别取得564→606→637→645→647→648、648→606→580→568→565→564等中间帧。复制提示已从UI移除。只使用自有空文件及目录，失败检查未补记为通过。
+
+最终保留数据安装的Debug SHA-256为`7456e0bd96ad0ea4d192bdba394ab9636946fa4850bd43a00b850f64f8314418`，安装及收尾只读摘要一致，没有清除rootfs或Linux home。最终按内容高度的删除框实测720×266px，命名框的右下取消/确认及其失焦切换后仍保留通过；布局截图来源为真实View树，主列表截图来源为Window PixelCopy。本次SDK弹窗根的PixelCopy返回ERROR_SOURCE_NO_DATA，不能据此推断整个固件的捕获能力，也不把View树截图写成最终光学合成证据。
+
+验证期间发生其它部署覆盖快照，已核对摘要并等待后重试；后续快照的检查前后摘要保持一致。发现元数据启动误走普通应用音频/密钥环链路后，已改用固定元数据侧车，只在新建连接时准备文件环境；另修正Android LocalSocket.isClosed不受支持的调用。部分界面检查还曾被测试入口、取图来源和空只读目录的等待条件中断；记录仅按实际到达的操作计算，没有宣称整项动态用例通过。
+
+用户明确要求停止继续动态验证并改由其手动确认；已停止，不再打开测试窗口。打开方式的居中/失焦保留、单击后打开/双击、勾选默认后的联合打开，禁用菜单视觉及最终头显动效留给用户确认，不追加动态用例或完整矩阵。自有文件夹已清理，设备缓存截图/证明文件已移到项目忽略目录tmp/files-dialog-final并移除设备副本；Release、管理员审核、其它应用及G0～G6不在本轮新增结论中。
+
+## 翻译实时纯色缩放与图片识别交接
+
+2026-11-01，目标沿用Swan/Android16/PICO OS6.2.0、BOM6.1.9；仅Debug。用户明确否决固定原生窗/松手才生效，并要求只做静态检查与安装、交手动确认；本轮未运行仪器测试、未主动打开窗口，未安装测试APK，Android Release不在范围。
+
+实现：拖动期冻结正文布局并停止绘制，纯白实际子窗随MOVE改变大小，保留主体内原缩放线标；以事件自身getRawY避免新root.height与旧事件混算，保持源窗竖直居中及20°折角。松手包含最终坐标，确认最终空白帧后布局透明内容并240ms渐显，CANCEL回到按下尺寸。图片粘贴立即进行本地OCR且不翻译，Enter才翻译文字，识别中的Enter忽略；空结果显示“未识别到文字”，Enter不发请求、不覆盖提示；移除回车识别提示，预览右上增加清除按钮，保留已识别文字并隔离取消后的迟到识别结果。
+
+静态：translation 10项及spatial-window-host 183项JVM通过，Debug及AndroidTest编译、模块边界通过；样式0错误/0警告，TODO和diff检查通过。最终Debug SHA-256为`7456e0bd96ad0ea4d192bdba394ab9636946fa4850bd43a00b850f64f8314418`，通过项目ADB包装入口install -r安装成功，并核对已安装base.apk摘要一致；保留应用数据、rootfs及Linux home。只安装主APK一次，没有启动应用、调用instrumentation或运行smoke。
+
+待用户手动确认：纯色面板实时大小与停住时稳定性、松手渐显、预览清除、图片自动识字后回车翻译及无文字时阻止提交。上述为实现与静态/安装事实，未将实体鼠标抽搐标为已解决；此前其它动画及再聚焦失败仍按原范围开放。
+
+## 翻译拖动期卸载正文与图片清除按钮
+
+2026-11-01，用户复报纯白版本仍然抽搐，要求只静态分析/修复并安装，动态体验自行确认。静态发现上一版TranslationPanelBody仍无条件保留，drawWithContent不调用drawContent加alpha=0只屏蔽绘制，原生编辑器、卡片、动画和hover节点未移除；MOVE仍调用model.resize，发布完整UiState到源窗。上述为代码确认的额外开销，不据此宣称它们是空间抖动的唯一原因。
+
+修复为DRAGGING/SETTLING时以条件分支真正卸载正文整棵组合树，仅保留纯白实际子窗及原缩放线标，原生编辑器销毁、内容动画和hover随正文退役；MOVE只更新子窗内部目标，松手才写ViewModel宽高，源窗竖直中点与20°折角不变。滚动及选区偏移保存在UI外层，文字/结果保留在原会话；最终尺寸空白帧确认后重新挂载正文、等待挂载与内容帧后240ms渐显；已有图片/错误重建不再重新展开。清除图片改24dp圆形、Header灰底#DDDDDD区别于输入卡片#EEEEEE，深色叉号。
+
+静态：窗口模块183项JVM、Debug构建、现有AndroidTest编译及模块边界通过，样式0错误/0警告，TODO及diff检查通过；现有设备用例更新为检查拖动时无原生编辑器及顶部按键，但未执行。最终Debug SHA-256为`72fbce40a3ebb5ac909e4629f73095a94ae5f376d54357031e29495a59b4cb32`，install -r一次成功，已安装base.apk摘要一致，保留应用数据、rootfs及Linux home。本轮未安装测试APK、未运行仪器测试或smoke、未主动开窗，Android Release不在范围。
+
+待用户手动确认：纯白面板拖动/停住是否仍抽搐、松手渐显及滚动/选区保持、圆形清除按钮可见性。原实体鼠标缩放问题仍待验收，未标已解决。
+
+## 文件管理粘贴定位与软链接交接
+
+2026-11-01，按用户明确要求仅静态分析、Debug构建和安装，未启动应用、未运行仪器测试或动态功能验证。普通文件菜单移除加入快捷访问；粘贴按实际目的路径高亮全部成功项，刷新后仅在首个新增条目不完全可见时滚动定位；软链接显示名称、括号目标及链接图标，显式打开解析授权内目标，循环、断链或越界如实失败。写入和递归修改仍不跟随链接。
+
+Debug构建与模块边界、TODO及diff静态检查通过；主APK经项目ADB包装器保留数据安装一次，安装摘要与本地固定产物一致：`3034cae2fcef6f2ebec3af57da551b7318f0618feb9ac81c7f16814b8163cf67`。未卸载、未清除rootfs或Linux home，未主动开窗；体验交用户手动确认，问题I27～I29保持处理中，Release及应用审核不在本轮范围。
+
+## 文件管理短暂提示与链接自身删除
+
+2026-11-01，用户复报操作提示常驻、删除SpatialStudioTestCases/temp软链接失败及进入链接后路径被替换。静态定位：上一版只新增链接显示与打开，删除入口和递归预检仍拒绝符号链接；导航回调直接使用解析后的路径。本轮反馈改用既有SDK提示气泡，约1.8秒自动消失，新消息替换旧消息，不抢焦点或接收触摸，长文本有界换行；操作错误不再常驻列表或打开方式对话框。
+
+删除以授权内真实父目录定位末级条目，NOFOLLOW_LINKS属性与安全目录流只移除链接本身；递归删除把链接当叶子，不遍历目标，断链与越界链接亦可仅移除链接。列表与导航保留逻辑路径，进入链接和子目录后不改写为目标路径，返回上级沿逻辑父目录；真实IO仍逐段检查授权目标，复制移动不跟随末级链接，粘贴返回逻辑目的路径保持高亮。
+
+仅静态审查、Debug构建、模块边界、TODO及diff检查；更新了自有夹具测试源码但未运行。通过项目ADB包装器保留数据安装一次，已安装base.apk与固定主APK摘要一致：`1b6867a98ec2d3b17e6e7971c25777b0465da32fcc0d83d420cbf8bdb85afcd3`。未启动应用、未执行用户链接删除、未运行动态测试、仪器测试或smoke，rootfs与Linux home保留；I30～I32交用户手动确认，Release与G0～G6不新增结论。
+
+## 翻译缩放期卸载工具栏与准备门控
+
+2026-11-01，用户确认卸载正文后仍抽搐，要求继续静态降低subwindow开销，缩放时隐藏旁边功能框、确认大小后再显示，动态验证由用户执行。本轮同Swan/Android16/PICO OS6.2.0、BOM6.1.9，仅Debug，不运行仪器测试或开窗。
+
+静态确认原链路为翻译主体OnLayout→TranslationPanelLifecycle发布每次实际宽度→工具栏placementKey变化→NativeWindowSidePanel重启重定位、箭头动画及帧提交等待。这是确定的额外开销；没有实测证据将其标为抽搐根因。现缩放开始按精确主根发布resizing，WindowSideControls条件移除整个工具栏Augment与NativeWindowSidePanel，保留防误触/锁定业务状态，缩放期间冻结对外宽度通知，主窗layout仅内部保留最新实际尺寸，不再逐次触发工具栏跟随。
+
+新增PREPARING：原生手势先保留最新目标，不修改尺寸；等待正文退出组合、编辑器/顶部按键从真实View树移除、工具栏原生根实际detach及初始尺寸白色硬件帧提交后，才回放最新目标并开始实时改尺寸。提前UP/CANCEL也等待同一准备结果，最终位置不丢。准备失败恢复并记录stage=prepare，不在未经确认的情况下开始改尺寸。松手最终几何/正文重建/渐显及内容帧完成后才发布最终宽度并重建工具栏；取消/关闭/配置重建按精确端点清理，旧token不能提前显现新一次缩放的工具栏。
+
+窗口模块186项JVM、Debug构建、现有AndroidTest编译及模块边界通过；新增测试覆盖宽度通知冻结/最终发布、多原生工具栏根detach及旧缩放token隔离。样式0错误/0警告，TODO/diff通过。官方中文llms索引本次读取失败，使用同版[Augment 6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.window/-augment.html)及现有原生attach/detach约定核对，不改SDK版本或全局知识环境。
+
+最终Debug SHA-256为`25bc5ca729cbbf6d8dac41c811df33f430b99c814ec587de1049a6d82d8a4190`，经项目ADB包装install -r一次成功，核对已安装base.apk摘要一致；未清除应用数据、rootfs及Linux home，未安装测试APK、未调用instrumentation或smoke、未主动开窗，Android Release不在本轮。缩放真实稳定性、准备阶段延迟、工具栏退役/恢复与最终光学体验交用户手动确认，原抽搐未标已解决。
+
+## 文件管理目录切换条目重叠
+
+2026-11-01，用户保留逐层进入/mnt/shared/Download与返回上级后的叠画现场，并明确只有文件列表条目重叠。仅只读枚举现有文件窗、读取模型及对主窗口做一次PixelCopy：当前目录正确、busy=false、failed=false、无对话框，一个1200×1120主窗口及一个48×80侧栏；窗口自身像素快照当时未捕获叠影。通过项目ADB包装器取得一次1920×1080空间FOV，当前视野未包含文件窗，不能证明空间合成没有叠画；未切换目录或注入输入重现。主机证据在tmp/files-double-ui，设备自有缓存副本已精确移除。
+
+静态定位到所有目录共用同一LazyColumn与animateItem状态，目录整体替换也作为批量增删处理。增加快照listingPath，等待读取时保留旧快照及所属目录，提交新目录时整体替换列表组合、释放旧条目动画层；同目录内增删动效继续保留，并对列表视口显式裁剪。此为列表叠画的针对性修订，不能由正常单帧快照证明是现场唯一根因。
+
+Debug构建、模块边界、TODO与diff静态检查通过；未运行单测或仪器测试。现场取证后按既有只安装约定保留数据安装主Debug一次，已安装base.apk与固定产物SHA-256一致：`ab3cc560df898cdefd933468f4f848f747f8885d7a1a0e53402f5b1b491d0f01`。未主动启动应用、未追加目录切换动态复验，由用户手动确认；I33保持处理中，Release及G0～G6不新增结论。
+
+## 文件管理Delete删除快捷键
+
+2026-11-01，文件管理器的物理键盘与既有全功能键盘非编辑事件共用fileShortcut，无修饰Delete（KEYCODE_FORWARD_DEL）首次按下复用request(delete)，单项、多选及粘贴后高亮项均进入现有确认框；不直接执行删除。忙碌、已有对话框、只读与无选择由原入口拒绝；路径与文件名编辑器保留文字删除，重复按下与抬键不再发起确认。
+
+静态审查、Debug构建、模块边界、TODO及diff检查通过；经项目ADB包装器保留数据安装主Debug一次并核对已安装base.apk，SHA-256为`6a1ad40a328e6bcf64a97b2073812e61eece2fca548c66f0437aea8d1984492d`。按用户既有要求未启动应用、未注入删除或运行动态测试，rootfs和Linux home保留；I34交用户手动确认，Release不在本轮范围。
+
+## 翻译白屏最小绘制与SDK缩放方案核对
+
+2026-11-01，用户复报卸载正文/工具栏后仍抖，并指出角标始终存在，要求关注实际开销并核对SDK方案。本轮仅静态审查/构建/安装，目标仍Swan/Android16/PICO OS6.2.0、BOM6.1.9，Android Release和动态验证均不在范围。
+
+修复：拖动白屏分支现为单个Spacer叶节点加一次drawRoundRect，不再创建子布局、角标、两层裁切、内容graphicsLayer、hover或Compose指针循环；正常态角标仅负责起始命中，完整MOVE/UP由已捕获的主Window.Callback继续接收。原生目标按实际像素量化，postOnAnimation每显示帧最多提交一次最新尺寸，UP直接计算最终目标并取消排队预览；正文/工具栏卸载与准备帧门控沿用，最终内容恢复后重建。
+
+SDK核对：实际com.pico.spatial.ui:foundation:6.1.9的DialogLayout按内容测量并调用Window.setLayout，DialogWrapper确为Gravity.CENTER；Compose fork 1.2.5并非该类所属制品，研究说明已纠正。公开Augment Adaptive支持内容尺寸驱动，故requiredSize使用路径有SDK依据；但右下自绘拖柄、Window.Callback及坐标换算是应用实现，不能称为系统原生缩放。resizeCurrentWindowContainer针对所属主容器，不能直接拿来缩放Augment；设计Subwindow强制父窗高度也不符合当前独立宽高要求。通用detectSpatialDragGesture仍使用当前/上一view位置差，不提供连续子窗resize与输入映射同步保证，未盲目替换。
+
+此前Gravity.CENTER推导rawY为空间不变坐标的结论撤回：Android raw坐标属于显示，不等于PICO世界或不变输入平面，SDK position3D亦明确为view坐标。尺寸接口路径合规不能证明当前自定义手势稳定；原生窗口测量、Surface尺寸调整及空间输入映射的成本/同步仍存在，不能用白屏证明总开销最小或原抖动已解决。官方依据及具体边界见[翻译实现说明](translation.md#缩放抽搐的原因与修复)。中文llms读取失败，按同版公开API和本地实际制品有界核对，未查询版本失配的全局知识图谱或修改全局环境。
+
+Debug及现有AndroidTest编译、模块边界、样式0错误/0警告、TODO及diff检查通过；本轮未重复JVM或设备测试。最终Debug SHA-256为`6a1ad40a328e6bcf64a97b2073812e61eece2fca548c66f0437aea8d1984492d`，经项目ADB包装install -r一次成功且已安装base.apk摘要一致；保留应用数据、rootfs及Linux home。未安装测试APK、未调用instrumentation/smoke或主动开窗。实体鼠标缩放、像素量化/帧合并响应和系统侧实际开销仍待用户手动确认，抽搐保持待验证。
+
+## 翻译纵向停鼠持续增高的边缘约束修正
+
+2026-11-01，用户补充实际现象为上下拖动时鼠标停止后窗口仍不断增高，水平正常。此为用户真机反馈，尚无该批真实MotionEvent坐标记录；不能用先前白屏或JVM成功覆盖。仍为Swan/Android16/PICO OS6.2.0、BOM6.1.9，Debug，本轮按要求仅静态/本地检查及安装，无动态验证或主动开窗。
+
+静态建立可复现机制：旧H_next=H0+2(y−y0)，若投递坐标包含居中顶边上移，y=y0+d+(H_n−H0)/2，则H_next=H_n+2d；物理鼠标停在仅下移2px的位置，每次窗口重定位产生的事件仍继续加4px。水平左边固定，没有相同的纵向原点反馈。该模型与现象一致，但不声称已记录证明所有PICO事件的具体变换。
+
+修复将新宽高直接约束为事件localX/localY加按下时固定rightInset/bottomInset，移除rawY及显式两倍Y差，不读取当前root.height；不是把最新尺寸与鼠标位移反复相加。SDK CenterLeft/offsetY=0继续保持竖直居中，顶边移动自然进入后续局部样本，新边缘约束的自身反馈系数为1/2，固定鼠标时收敛。正文与工具栏卸载、单叶节点/一次drawRoundRect、准备帧门控、像素量化/每帧最多一次目标、UP最后坐标及取消/恢复渐显均保留。
+
+本地回归实际执行：模拟物理位移2px后停住，旧规则20次事件使高度560→640，新规则32次后稳定564；另覆盖−100/−2/+50/+200px、整数像素误差≤1px及最后12次事件尺寸不变，宽度保持。窗口模块188项JVM、Debug构建、现有AndroidTest编译及模块边界通过，TODO/diff通过。现有设备用例已更新为模拟固定物理点下的局部原点变化，未运行；没有额外设备开窗、instrumentation或smoke。
+
+最终Debug SHA-256为`d44ce955a33c9c6ee9f3384f40df6dfa74e195fbc8985f358b313daf5dd42eef`，项目ADB包装install -r一次成功，已安装base.apk摘要一致；保留数据、rootfs及Linux home，未安装测试APK、未主动启动应用。真实鼠标纵向停住、双向连续拖动及松手几何仍交用户确认，原故障保持待验证；Android Release不在本轮。公式与证据边界见[缩放机制](translation.md#缩放抽搐的原因与修复)。
+
+## 翻译左边缘横向缩放原点一致性
+
+2026-11-01，用户在d44ce955a33c9c6ee9f3384f40df6dfa74e195fbc8985f358b313daf5dd42eef版本确认纵向终于不再抖动；新增横向问题经文字确认是翻译面板左边缘反复抽动，非侧边工具栏或源应用侧栏。此为用户真机验收反馈，纵向底边间距公式保留，横向仍未验收。
+
+本轮静态核对BOM6.1.9实际制品：DialogWrapper只在构造时将Android重力设为CENTER；PICO平台的AugmentPositionProvider返回二维零偏移，空间anchor/alignment通过独立属性配置。当前空间CenterLeft固定左边缘，但原生水平CENTER仍有随宽度改变二维原点的因素。不能直接断言它就是空间左缘抽动根因；也不能声称重复去掉纵向乘二能解决横向，因为横向已使用固定右间距。
+
+定向修复仅对翻译主SDK对话窗，在DialogWindowProvider绑定后调用公开Window.setGravity，将水平位设为物理LEFT并清除相对方向位，保留CENTER_VERTICAL及其它重力位；空间anchor=(1,.5,0)、CenterLeft、offsetY=0及20°Left旋转不变。设置一次，不在MOVE改位置或追加宽度补偿；退出仅在该gravity仍归当前绑定时恢复原值，不影响源Activity/工具栏或独立翻译窗。依据见[Android Window.setGravity](https://developer.android.com/reference/android/view/Window#setGravity(int))及[Augment 6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.window/-augment.html)。中文llms读取失败，沿用同版公开页面与实际SDK制品核对，不使用失配的全局知识环境。
+
+窗口模块190项JVM、Debug及现有AndroidTest编译、模块边界通过；新增覆盖水平原点/竖直及其它gravity位保留、RTL物理左侧、幂等和固定原点下横向重复事件，已有纵向反馈回归继续通过。设备用例仅补充原生LEFT断言并编译，未执行；样式0错误/0警告，TODO/diff通过。
+
+最终Debug SHA-256为`e107f8ef4af1993612ba1369a676dd14b1fc7d9312b91c54d7ca7e699f7d62f0`，项目ADB包装install -r一次成功，核对已安装base.apk摘要一致；保留应用数据、rootfs及Linux home。本轮按用户要求未动态验证、未主动开窗/启动应用，未安装测试APK、未运行instrumentation或smoke，Android Release不在范围。待用户确认横向左缘稳定性及整体位置，原左缘抽动未标已解决；用户已确认的纵向结果不因本次静态推断改写。
+
+## 翻译恢复完整UI实时缩放
+
+2026-11-01，用户确认主要问题来自此前坐标计算，并要求恢复缩放期间全部UI，取消白屏。沿用用户已确认有效的纵向事件局部Y+固定底间距公式，横向固定右间距及Android物理LEFT/CENTER_VERTICAL、空间CenterLeft/offsetY=0/20°折角保留；不回退到rawY、显式两倍Y差或混读当前root.height。
+
+实现已删除白屏、正文卸载/冻结、PREPARING/RESTORING、白色帧/工具栏detach等待和松手后重建渐显。TranslationPanelBody无条件保持同一组合位置，原生编辑器、图片、服务卡片/结果、顶部两键、滚动条及缩放线标始终显示并实时布局；MOVE像素量化并每帧最多更新一次局部尺寸，UP只保存最终宽高及等待真实内容帧，CANCEL回到按下尺寸。既有面板入退场、卡片收展/结果/图片动画保留，移除缩放专用透明度资源及准备状态。
+
+工具栏整个Augment持续挂载，实际主体OnLayout实时发布宽度，缩小时不被旧请求宽度卡住；resizing仅保持工具栏当前显隐终态并暂停hover切换/按钮点击，不逐像素重启位置变化的隐藏/显示动画。结束恢复普通交互，普通翻译关闭仍按实际主子窗detach释放占位，不影响先前箭头关闭修复。删除已无用途的工具栏原生detach跟踪/接口传递和冻结通知用例，生命周期回归改为验证实时宽度及缩小跟随。
+
+静态/本地：窗口模块189项JVM、Debug构建、现有AndroidTest编译及模块边界通过，样式0错误/0警告，TODO/diff通过；现有设备用例改为断言拖动时编辑器/顶部控件/缩放标记持续挂载及松手保持同一编辑器，但未执行。过程中一次AndroidTest编译因旧透明度资源引用失败，修正对应旧用例后最终构建通过，未安装失败产物。官方同版Augment Adaptive与现有真实占位/帧提交路径复用，不改SDK版本；中文llms本次仍不可读。
+
+最终Debug SHA-256为`597ec4dc470233968db2ff305ef6dd1c238998314a186b13bd94519a425a7caa`，项目ADB包装install -r一次成功，已安装base.apk摘要一致；保留应用数据、rootfs及Linux home。按用户要求未运行动态验证、instrumentation或smoke，未安装测试APK、未主动开窗/启动应用，Android Release不在范围。完整UI下的连续双向缩放、工具栏跟随及光学手感由用户手动确认，未把静态成功等同于真机验收。
+
+## 文件管理多选矢量图标修订
+
+2026-11-01，按用户要求替换多选入口与行前选择标记。入口采用双行列表勾选线标；行前使用18×18可见轮廓的圆角方形，未选为空框、选中为实心与真实透明勾形，画布24×24，统一2dp线宽。原始SVG在design-assets/icons，Android VectorDrawable保留相同路径，由SpatialUI Icon着色；入口显示22dp、行标记20dp。整行仍负责Checkbox语义、hover和选择，不创建新的交互控件或修改多选流程。
+
+SVG/XML路径一致性与24×24视口静态检查、Debug构建、模块边界、TODO和diff检查通过；仅通过项目ADB包装器保留数据安装主Debug一次并核对已安装base.apk，SHA-256为`496ed972d30e5df2d89489ffa33d1d3a15e1c74c9c7c0858a6b342aa4d21af22`。未运行动态测试或主动打开窗口，rootfs与Linux home保留；I35交用户手动确认，Release不在范围。
+
+## 翻译横向快速缩放的串行提交
+
+2026-11-01，用户在完整UI版597ec4dc470233968db2ff305ef6dd1c238998314a186b13bd94519a425a7caa确认横向仍反复抽动，鼠标移动越快越明显；此前原生水平LEFT设置未解决该原故障。纵向公式修复和完整UI要求保持。此为用户真机反馈，未采集本批实时输入/空间合成时序；本轮按要求只静态/本地检查及安装，无动态测试或主动开窗，目标及Debug/Release边界沿用本册。
+
+静态：宽度公式W=x_event+(W0−x0)没有读取当前W_n或重复累加当前宽度，未发现与旧两倍Y差相同的代数自反馈。原路径只限制postOnAnimation每帧发布一次目标，直到UP才等实际尺寸帧，因此上一几何尚在布局/渲染时即可覆盖下一目标；快速移动时新旧宽度差更大，这是明确的应用侧时序缺口，尚未证明它就是PICO左缘抽动根因。
+
+改为TranslationResizeQueue单消费者/单个在途几何：每次目标写入子窗后，等待实际根宽高与硬件frame-commit才提交下一个，期间继续计算输入但只保留最新待提交目标；UP/CANCEL标记终止且拒绝晚到预览覆盖最终位置。保持固定右/底间距、原生LEFT/竖直居中/空间折角以及完整正文/工具栏持续显示；没有缩放倍率补偿、白屏或内容重建。resize没有透明视觉准备，直接观察尺寸帧，普通工具栏透明转场保留原有预热帧默认行为。帧失败清掉旧手势等待项、按实际布局恢复并消费旧触摸尾部，之后新手势可用。
+
+按MotionEvent.eventTimeNanos拒绝比已接受样本更早的事件，等时间戳样本允许，未按上一提交时刻粗暴忽略全部移动。模块192项JVM、Debug及现有AndroidTest编译、模块边界通过；新增测试覆盖延迟首帧/快速多目标/最大在途为1/保留最新UP、晚预览拒绝、失败退役与新手势、时间戳倒序不撤销较新尺寸，纵向回归继续通过。样式0错误/0警告、TODO/diff通过。Android帧回执只证明应用缓冲提交，并非PICO空间变换或输入映射的原子事务，未据此宣称真实坐标已同步或原故障已解决。
+
+最终Debug SHA-256为`496ed972d30e5df2d89489ffa33d1d3a15e1c74c9c7c0858a6b342aa4d21af22`，项目ADB包装install -r一次成功，已安装base.apk摘要一致；保留应用数据、rootfs及Linux home。未安装测试APK、未运行instrumentation/smoke或主动启动应用/开窗，Android Release不在本轮；快速双向横拖、左缘稳定性和响应延迟交用户手动确认。
+
+## 文件管理多选取消文案
+
+2026-11-01，多选顶部的“完成/Done”改为“取消/Cancel”，复用原退出并清空选择回调。Debug编译及TODO/diff静态检查通过，项目ADB包装器保留数据安装主Debug一次，已安装摘要与固定APK一致：`f176f136d0fa5ce39ff03ff782d844175b1d2cfc4781e2ee85456fb9133e6b98`；未启动应用或运行动态测试，Release不在范围。
+
+
+## 翻译原生窗口尺寸统一提交
+
+2026-11-01，用户确认串行提交版496ed972横向仍抽，要求重审SDK契约及长宽提交机制。本轮按用户要求仅静态分析、本地测试、构建和安装；没有启动应用、开窗或运行设备测试。目标设备、Debug和Release边界沿用本册；纵向已获用户确认的固定边缘公式及完整UI实时显示保持。
+
+核对BOM6.1.9及实际foundation/platform/design制品：公开[Augment](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.window/-augment.html)只有内容自适应或匹配父轴模式，没有专用固定像素resize(width,height)。同版DialogLayout.internalOnLayout按测量调用Window.setLayout，不超过Context.resources.configuration屏幕dp换算像素时选WRAP_CONTENT，否则选精确像素；该类属于foundation6.1.9，不能误归为Compose fork1.2.5。SpatialPopup仍使用同一SpatialDialogAsPopup/DialogLayout，替换组件名不会替换提交链。resizeCurrentWindowContainer作用于主容器，不用于本附属窗；设计Subwindow强制父高也不满足自由宽高。中文llms索引本轮不可读，已以同版官方API及本地实际依赖交叉核对，不据此声称厂商已保证自绘连续resize。
+
+旧链路为“Compose requiredSize→SDK测量及自动尺寸模式→原生窗口”；串行化入口仍不能消除尺寸由内容反推。现以TranslationWindowSizeOwner作为本子窗唯一像素宽高来源：目标先记录，再通过公开[Window.setLayout](https://developer.android.com/reference/android/view/Window#setLayout(int,%20int))提交完整宽高，Compose只按相同目标排版；本子窗Window.Callback.onWindowAttributesChanged将SDK后续WRAP_CONTENT/MATCH_PARENT或旧测量尺寸归一到目标，空间锚点/朝向/层级/焦点/材质及flags全部透传。默认父窗高度变化、配置重建及超时恢复走同一路径，相同目标不重复提交，退出精确释放并拒绝迟到请求。未修改SDK私有实现、未新建窗口、未操作源Activity的尺寸；完整UI、固定抓取间距、原生LEFT及单在途/最新目标队列保留。
+
+这是在SDK对话窗上使用公开Android接口的应用侧适配，不是PICO新增的官方固定尺寸API。自动尺寸模式及内容反推是静态确认的机制差异，尚无真机时序证据证明其为横向抽动唯一根因；Android硬件frame-commit也不等同于PICO空间/输入映射原子事务。不得将本地通过写为原故障解决。
+
+窗口模块195项JVM通过（0失败/错误/跳过），新增测试覆盖同步属性回调前已有目标、自动模式/旧测量归一、重复目标不提交及释放后拒绝迟到更新；Debug构建、现有AndroidTest编译、模块边界通过，样式0错误/0警告，TODO/diff检查通过。设备用例新增原生attrs宽高等于实际根尺寸的断言，仅编译未执行。
+
+固定Debug为tmp/translation-native-size-owner-debug.apk，SHA-256为`79e5a8b935c9423ab3da85aa13e68d7146aaa753cde896c9fa83e760d90a81d3`；通过项目ADB包装install -r一次成功，已安装base.apk摘要一致。保留应用数据、rootfs及Linux home；未安装测试APK、未运行instrumentation/smoke或启动应用，Android Release不在范围。快速双向横拖、左缘稳定性、停鼠及居中交用户手动确认，未追加动态验证。
+
+
+## 翻译左缘固定要求与定位证据边界
+
+2026-11-01，用户确认原生尺寸owner版79e5a8b935c9423ab3da85aa13e68d7146aaa753cde896c9fa83e760d90a81d3仍横向抽动，要求实际左边缘严格不动。该原故障保持未解决；纵向停鼠增长已获用户确认的事实不改。本轮只有静态SDK核对及文档修正，没有修改运行代码、构建或重复安装，没有启动应用/开窗/动态测试，原Debug安装保持，Release不在范围。
+
+纠正此前推断：foundation6.1.9 DialogWrapper构造的Gravity.CENTER随后会被AugmentDefaults.AugmentWindowParamsModifier覆盖为START|TOP（8388659）；不能只看构造器就认定Augment由Android水平居中造成左缘移动。因此之前原生LEFT修订不具有已证明的根因依据，用户也已证明该修改未解决问题。
+
+当前公开Augment契约将alignment归一化点对齐到源窗anchor；产品实参anchor=(1,.5,0)、alignment=(0,.5)、offset.x=0及rotation pivot.x=0均未随宽度变化，PICO分支二维position provider恒为0。应用声明的左边约束固定，并不证明空间渲染的实际左缘稳定；现有本地公式、attrs和Android硬件frame-commit不能替代该空间证据。公开API核对尚未找到保证实际左边界并原子提交size/pose的事务，不能承诺应用侧已完全控制每个空间帧，也不能据此断言故障属于SDK。
+
+停止线：不继续无依据地叠加X补偿、改倍率或重复部署相同机制。后续需要同一次用户真实横拖中的内容左缘、原生窗口几何和空间位置证据，以确定是内容在窗内移动、原生帧不一致还是空间姿态移动；当前静态证据不能区分这三者。用户禁止Agent动态验证的边界继续有效，不为此自行开窗或录制。
+
+
+## 翻译瞬间越界的目标布局与绘制门控
+
+2026-11-01，用户补充左右拖动时整个内容及subwindow会瞬间越过左侧约束、向两侧跳动后恢复，产生闪烁抽动。此为用户真实操作反馈；既有原生尺寸owner版79e5a8b9未解决原故障，不能继承本地成功作为空间稳定证据。本轮仍仅静态/本地验证、Debug构建及保留数据安装；不启动应用、开窗、录制或运行动态测试，设备和Release边界沿用本册。
+
+静态确认：旧实现在发布Compose目标前先调用Window.setLayout，且LaunchedEffect也立即写入原生目标，允许原生几何先变、内容下一次排版才跟上的错配阶段。官方[Compose尺寸说明](https://developer.android.com/develop/ui/compose/modifiers#size)还明确requiredSize可违反父约束，框架默认将不服从约束的子节点居中；原根只有requiredSize，没有明确的溢出左对齐。这两处均是代码/接口契约可确认的缺口，与用户描述一致，但尚未证明它们是PICO空间抽动的唯一原因。
+
+改为先准备目标布局，再提交原生尺寸：TranslationWindowSizeOwner.prepare只记录待布局目标，期间SDK属性回调继续归一为已提交尺寸；Compose外层wrapContentSize(AbsoluteAlignment.TopLeft,unbounded=true)后requiredSize，固定物理左上排版而不随父约束临时居中。onGloballyPositioned直接记录完整正文的实际像素宽高及positionInWindow；本子窗公开[OnPreDrawListener](https://developer.android.com/reference/android/view/ViewTreeObserver.OnPreDrawListener)只在记录等于目标且左上原点=(0,0)时调用Window.setLayout提交宽高，并取消本次绘制等待下一次原生布局。下一次正文、原生根与目标尺寸全部相同且原点为0才允许绘制；错配帧不提交，上一完整内容缓冲继续保留。完整UI/编辑器/图片/卡片/按键/角标/工具栏仍常驻，手势公式、左折角及源窗竖直居中不变，没有白屏、透明隐藏、偏移倍率补偿或新的输入窗口。
+
+初始化与超时恢复可立即重置已提交尺寸并清除待布局目标，关闭/原生detach精确移除OnPreDraw、清空记录和拒绝旧请求。手动及默认父窗尺寸变化均经prepare，同一时刻仍只有一个在途尺寸；只有实际目标硬件帧完成才处理最新待提交目标。Android取消绘制及帧回执的公开契约不等于PICO空间姿态/输入映射与缓冲的原子事务，不能据此保证真实光学左缘已完全不动。
+
+窗口模块199项JVM通过（0失败/错误/跳过），新增测试覆盖新内容/旧原生根及旧内容/新原生根拒绘、目标布局就绪前不改原生几何、正文左右越界及顶部偏移拒绝、快速大小交错、取消/恢复/退役与待布局目标替换；Debug构建、现有AndroidTest编译及模块边界通过。设备用例追加正文零原点、正文与原生宽高一致断言，仅编译未执行；样式0错误/0警告、TODO/diff通过。实际拖动中瞬间越界、左缘稳定性及响应延迟交用户手动确认，原故障保持待验证。
+
+固定Debug为tmp/translation-layout-first-debug.apk，SHA-256为`7b1e6f079a77387e87d4ed55006b85374b0cb7df2f3b3c3085275b667fd705bd`；项目ADB包装install -r一次返回Success，保留应用数据、rootfs及Linux home。安装后的只读摘要核对脚本先因包装器shell返回字符串的处理错误中止；修正后ADB已离线，已安装base.apk摘要尚未核对，没有重复安装或尝试重启/修复设备连接。未安装测试APK、未运行instrumentation/smoke或启动应用，Android Release不在本轮；最终运行及空间效果未验证。
+
+
+## 翻译恢复官方Adaptive内容尺寸路径
+
+2026-11-01，用户确认绘制门控版7b1e6f07无改善，且瞬间超宽时内容有横向拉伸；明确拒绝固定底层大画布，要求保持真实原生窗口随拖动变化，并要求使用官方Adaptive。当前SDK BOM6.1.9及设备基线不变，本轮只静态/本地验证、Debug构建和安装，不运行动态测试、启动应用或主动开窗，Release不在范围。
+
+按同版官方[Augment契约及内容尺寸示例](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.window/-augment.html)实施单一内容驱动：WindowSizeBehaviors.Adaptive下，根Box通过Modifier.size(panelSize.width.dp,panelSize.height.dp)声明状态宽高，Compose在SDK约束内测量，SDK负责原生窗口宽高与空间摆放。应用删除Window.setLayout、LayoutParams宽高回写拦截、TranslationWindowSizeOwner、OnPreDraw取消绘制和自定义原生gravity覆盖，也不再使用requiredSize强制溢出或wrapContentSize无界测量；SDK允许的WRAP_CONTENT/精确测量值均原样保留。默认父窗高度、配置恢复、拖动和超时恢复都只改变内容状态，不创建固定透明画布或单独输入窗。
+
+保留固定右/底抓取间距公式、像素量化/事件时间去重、每帧最新目标以及串行内容更新；队列只更新Compose状态并观察实际宽高/硬件帧，不接管或阻断SDK布局和绘制。空间anchor=(1,.5,0)、CenterLeft、offset=0及左折入20°保持；完整正文/编辑器/图片/按键/角标与工具栏常驻，按实际尺寸重排和跟随。Window.Callback仅消费从主体右下角开始的完整触摸流，关闭禁触摸逻辑保留，不写原生几何。
+
+本地窗口模块191项JVM通过（0失败/错误/跳过），删除8项仅针对已移除owner/原生gravity覆盖的测试；有效纵向/横向公式、事件排序及队列测试继续通过。Debug构建、现有AndroidTest编译、模块边界、样式0错误/0警告、TODO与diff检查通过；设备用例改为接受SDK原有START|TOP和Adaptive的WRAP_CONTENT/精确宽高，只编译未执行。静态检索确认翻译代码无Window.setLayout、宽高属性拦截、setGravity或OnPreDraw阻断。早期Adaptive使用经历不等于当前有效公式下纯官方路径已通过真机验收，当前横向抽动/瞬时拉伸及头显观感仍待用户手动确认。
+
+固定Debug为tmp/translation-sdk-adaptive-debug.apk，SHA-256为`f1ed35e36e74bcef8f5d3ad33cb413dbc683a1e39d3f4ee7dea1a594e9b97af8`；通过项目ADB包装install -r一次返回Success，已安装base.apk摘要一致，保留应用数据、rootfs与Linux home。未安装测试APK、未运行instrumentation/smoke或启动应用/开窗，Android Release不在本轮；运行及空间稳定性未验证，交用户手动确认。
+
+
+## 官方Adaptive缩放期纯色与真实UI卸载
+
+2026-11-01，用户确认缓慢拖动仍会明显左缘抽动，明确停止尺寸限速任务（该任务尚未加入代码），要求缩放期卸载所有内容UI、改为随真实尺寸变化的纯色面板，最终尺寸确定后才恢复；同时要求分析横纵差异。本轮仅静态/本地验证、Debug构建及安装，无动态测试或主动启动应用/开窗，目标设备/SDK与Release边界沿用本册。
+
+TranslationPanel在resizePreview存在时不组合整个TranslationPanelBody，因此原生EditText、顶部关闭/分离、图片预览、服务卡片、滚动、角落缩放标记及其AndroidView/hover全部退役；只有一个Spacer叶节点，Modifier.size声明当前宽高、一次drawRoundRect绘制白色10dp圆角。没有覆盖白层、保留正文alpha=0或drawWithContent跳过绘制；底层Augment/Window.Callback及最少尺寸状态仍保留，以继续接收已捕获触摸并让真实原生窗口经官方Adaptive缩放。首次目标尺寸写入前等待空组合的SideEffect及原尺寸纯色硬件帧；准备超时如实恢复并消费手势尾部，不抛出未处理异常或强行继续。
+
+WindowSideControls在resizing期间直接退出，整个工具栏Augment、NativeWindowSidePanel及原生hover/按钮从组合销毁；TranslationPanelLifecycle仍记录实际宽度，但缩放和恢复期不逐次发布宽度，避免隐藏工具栏触发源窗重组。UP/CANCEL最终尺寸纯色硬件帧提交后才清除预览、重建正文，白色底继续保留，等待重建内容首帧后240ms渐显；完成后解除缩放标志、一次发布最终实际宽度并重建工具栏。编辑器会重新创建，文字/图片/结果由原ViewModel保留，滚动与选区对象位于条件分支之外，旧光标/IME/朗读随UI释放，重建不再次主动聚焦。关闭/销毁仍清理缩放/恢复与真实占位，不回退手动原生setLayout/宽高拦截、额外输入窗或固定大透明画布。
+
+横纵差异：当前竖向固定源窗中点，顶部/底部各随高度变化一半；横向固定左侧中点，只有右边扩展。绕左边折入20°时，宽W的几何中心相对左锚点为(Wcos20°/2,0,Wsin20°/2)，故改宽同时改变中心X及Z，而改高保持中心不动。若中心采用W_new、画面范围采用W_old，可推得瞬时左缘误差ΔX=(W_new−W_old)cos20°/2、ΔZ=(W_new−W_old)sin20°/2。这是与用户“竖向稳定、横向左缘瞬时越界且UI拉伸”相符的几何推断，尚无真实空间帧证据证明SDK实际混用尺寸，不标为已定位根因；应用固定的anchor/alignment/rotation pivot不变，不加入宽度相关X补偿。
+
+窗口模块191项JVM通过（0失败/错误/跳过），生命周期测试改为验证缩放冻结对外宽度、结束发布最终实际值，既有手势公式/事件排序/单在途队列继续通过；Debug构建、AndroidTest编译、模块边界、TODO/diff及样式0错误/0警告通过。设备用例改为断言缩放期旧编辑器detach、无输入/顶部控件/角标AndroidView及无SidePanelHandle，最终帧后恢复新编辑器并保留文字，仍同一原生子窗；仅编译未执行。实际UI树/原生工具栏detach时序、纯色跟手尺寸、恢复渐显及横向左缘效果交用户手动确认，本轮不采集动态证据，原故障未标解决。
+
+固定Debug为tmp/translation-sdk-empty-resize-debug.apk，SHA-256为`9df427e7fe84bdf39396a010ce4c20addf0424717805a9f96947dbeb89a0565d`；项目ADB包装install -r一次成功，已安装base.apk摘要一致，保留应用数据、rootfs与Linux home。未安装测试APK、未运行instrumentation/smoke或启动应用/开窗，Android Release不在本轮；真实UI卸载和空间效果未动态验证，交用户手动确认。
+
+
+## 翻译0度平面对照
+
+用户最终反馈：0°平面同样存在左缘跳动，该对照已结束；按用户要求恢复20°、保留拖拽纯色，不再安排此类测试，恢复记录见下节。
+
+2026-11-01，用户确认9df427e7纯色真实卸载版的左缘仍跳，要求去掉当前20°折角并由用户再次测试。本轮对照问题仅为“去除旋转及折后景深变化是否影响左缘跳动”；预算一次主Debug安装，不启动应用、开窗或动态测试，用户比较后结束本轮对照；Release不在范围，不据此修改产品长期验收结论。
+
+模块build.gradle.kts添加Debug专属TRANSLATION_FOLD_DEGREES=0，默认角度配置20仍独立保留；共享translationFoldDegrees读取该生成常量。0°主Augment显式传rotation3D=null，侧边工具栏的folded=false、rotation3D=null、X=主体实际宽度+8dp、Y=0/Z=0，避免主面板平面但工具栏仍使用20°投影或景深。生成的Debug BuildConfig静态核对为0f；未改SDK BOM6.1.9、Adaptive内容尺寸、左侧中点锚定/垂直居中、有效手势公式、纯色单叶/真实UI与工具栏卸载、最终帧恢复渐显及宽高边界。
+
+窗口模块191项JVM通过（0失败/错误/跳过），既有侧栏测试覆盖0°时右缘X=W+8/Z=0/无旋转标记，同时保留20°配置的已有数值断言；Debug构建、AndroidTest编译、模块边界、样式0错误/0警告及TODO/diff检查通过。设备测试中的角度预期改读当前配置，只编译未执行；普通纯色拖动及左缘空间效果由用户手动确认，未标原问题解决。
+
+固定Debug为tmp/translation-flat-panel-debug.apk，SHA-256为`21ba106a2b9cabc6e5859955fbeec1ed24ede1ec4175bb277743b90b9851cd36`；项目ADB包装install -r一次成功，已安装base.apk摘要一致，保留应用数据、rootfs与Linux home。未安装测试APK、未运行instrumentation/smoke或启动应用/开窗，Android Release不在本轮；0°实际画面及左缘稳定性待用户手动确认。
+
+
+## 平面对照结束与恢复20度折角
+
+2026-11-01，用户确认0°平面对照21ba106a仍有同样的左缘跳动，要求不再安排此类测试、恢复20°折角，拖拽变白继续保留。该反馈支持折角不是故障出现的必要条件，不能再将20°旋转当作已证根因；原横向跳动仍未解决，不改变已确认的纵向公式结果。
+
+已清理模块build.gradle.kts的临时Debug角度配置及相关0°分支/预期，translationFoldDegrees恢复20f；主Augment恢复Rotation3D(20f,-Y,Left)，侧栏恢复相同朝向及(W+8)cos20°/(W+8)sin20°右缘偏移。拖动期真实卸载正文/输入框/控件/角标/hover及工具栏Augment、单叶纯色随真实尺寸变化、最终纯色尺寸帧后重建渐显/恢复工具栏、官方Adaptive及有效手势公式均保留。
+
+本轮只执行Debug构建、模块边界及TODO/diff静态检查，全部通过；没有新增或运行对照、单元测试、Android instrumentation/smoke、应用启动或开窗。只安装主Debug并保留应用数据，Release不在本轮，不要求用户再做角度对照。
+
+固定Debug为tmp/translation-fold-restored-debug.apk，SHA-256为`d61d2c482e1c1d49dfff61cc8e395d35eac6e1e51d9db8cc6ae6c2340f40ed64`；项目ADB包装install -r一次成功，已安装base.apk摘要一致，保留应用数据、rootfs及Linux home。已删除临时0°对照APK，保留其摘要与安装日志；未安装测试APK、未运行动态验证或启动应用。
+
+
+## 翻译最大宽度减半与全项目待上传改动整理
+
+2026-11-01，按用户要求将翻译可拖动最大宽度从900dp减为450dp。TranslationResizeSession、TranslationViewModel.resize和独立窗口的SDK windowConstraints共用translationMaxWidthDp=450f；默认320dp、最小300dp及高度240～1200dp保持，图片预览900像素采样上限不属于窗口宽度限制。20°折角、官方Adaptive、拖动期纯色真实卸载及最终帧恢复保持；原左缘跳动仍未解决，不因宽度限制标已通过。
+
+用户同时要求整理并推送整个项目所有尚未上传代码，范围覆盖其他会话及未推送提交。核对时主分支与origin/master无领先/落后提交，主仓库共有162个待整理文件；upstream/libandroid-shmem工作树与已跟踪的0001补丁逐字节一致，沿用仓库补丁流程，不向上游子模块另建提交。新增内容已检查无私钥、API Key字面值、本机绝对路径或带凭据URL；不纳入缓存、下载、APK、用户数据或本机配置。
+
+全项目整理的当前内容包括：翻译面板/独立会话/本窗快捷键、语言与Key设置、剪贴板图片本地OCR和输入失焦；文件管理统一菜单/对话框/多选/路径编辑/链接处理及GIO默认关联缓存；Host凭据加密封存、共享GNOME密钥环自动解锁及保留旧保险箱迁移；默认终端关联、共享ANGLE Vulkan启动；Wayland最小化经JNI转接Android任务及诊断脱敏；Tabby候选修订6/1.0.57清单与许可记录。Tabby签名发布仍受原OpenPGP密钥缺失限制，提交代码不表示已发布制品或完成应用审核。
+
+626项JVM测试、126项Rust主机测试通过；Rust按仓库构建入口排除Android平台专属crate，有1项既有忽略项。Rust格式、13项厂商命令测试、4项初始化脚本测试、Debug构建、App及runtime-supervisor设备测试代码编译、模块边界、TODO/diff检查通过。没有运行设备测试、smoke、角度对照或启动应用/开窗，Release不在本轮；交付仅主Debug安装及代码整理，已有各模块设备证据不扩大为本轮动态通过。
+
+固定Debug为tmp/translation-width-450-debug.apk，SHA-256为`09162584bf56f439d74827c8cdf83ca90e6a27299a1a2fb8b84da898da1d7b33`；项目ADB包装install -r一次成功，已安装base.apk摘要一致，保留应用数据、rootfs与Linux home。未安装测试APK、未运行动态验证或启动应用；最大450dp的头显体验未在本轮取证，原横向故障不标解决。

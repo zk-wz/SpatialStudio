@@ -162,8 +162,8 @@
   - 优先级：P1
   - 依赖：P6.1-018
   - 验收：首页/应用中心/窗口管理/下载更新/高级/设置六个模块由窗口外 TabBar 切换，高级页按已审核文案说明PRoot架构、逐条编号能力/限制、Guest root及联系渠道，占位邮箱/仓库地址分行并可滚动；主面板默认880×600dp，可调范围780×480～1920×1080dp，应用网格最窄两列、最宽五列；应用中心标题行合并搜索、刷新与网格，“已安装”Switch、固定240dp搜索框及刷新整体靠右，按真实安装状态与分类/搜索叠加过滤，Application内存保留、切页/Activity重建不丢，新启动恢复关闭；六个官方分类由窗口外左侧 Augment 常驻展示，全部与其他，全部包含所有官方可下载项及内置播放器，本地应用只在其他中出现，官方及内置顺序可配置，内置终端归开发；所有管理页可滚动内容区、网格/运行列表使用统一位置滑块，停止后淡出，未溢出时隐藏；分类默认全部，透明小圆角图标条目、选中浅底深色文字/图标，无前缀箭头；窗口操作保留12dp间距，显示窗口每次点击均请求显示且应等同系统导航栏调回视野；正常关闭与强退确认沿用统一链；OTA显示待解锁；设置分类与应用中心共用左侧130dp紧凑Augment和同一SideNavigation组件，自然高度，通用合并语言与文字大小，其余为引导/输入/文件/关于，固定中文标题最多四字，选中及悬停样式一致，离开设置收起、返回保留选择，正文短距淡入滑动并保持单列；通用（语言/文字大小）/引导/输入/文件/关于条目；输入含软键盘和即时保存的触控板滚动速度减慢/加快/恢复默认，“默认上锁”与“防误触模式”同为文字加Switch行；文字大小默认中，大150%/中125%/小100%纵向各占一行，重启单独置于下方；系统授权后逐行标注路径和设备位置，两个版本独立；文案保留用途与生效条件。卡片与操作按钮用协调浅色样式；窗口外左上角圆形返回 Augment，简介/说明/信息/卸载按序显示；应用列表顶部不展示目录服务状态文案；安装单次点击直接执行；卸载直接执行并保留详情，提示在底部单行覆盖且结果自动隐藏；六页共用固定56dp高度标题栏及24dp左边距，页面标题纯黑32sp加粗，分组24sp、小标题18sp，正文灰色16sp/24sp行高；设置成功不常驻提示，实际文字大小变更仅短暂提示重启生效。删除无入口的设置页面/导航/偏好和工具包装，切页保留包事务；主机、Debug与头显页面操作通过。
-  - 进展：2026-10-29｜筛选与固定240dp搜索框已整体靠右；主面板780×480～1920×1080dp边界、两列/五列实图及越界拒绝通过，恢复默认880×600dp。236项JVM、Debug构建和模块边界通过，同签保留数据；头显观感开放。
-  - 证据：[主面板边界与右对齐](../../research/device-validation-phase6.md#主面板尺寸边界与搜索控件右对齐)；[已安装筛选与默认上锁开关](../../research/device-validation-phase6.md#应用中心已安装筛选与默认上锁开关)；[紧凑侧栏与联动](../../research/device-validation-phase6.md#设置紧凑侧栏与键盘联动)；[设置与正文统一](../../research/device-validation-phase6.md#设置层级与主窗口正文样式)；[侧栏与瀑布流](../../research/device-validation-phase6.md#应用中心侧栏悬停与等宽瀑布流)；[高级与公共滚动条](../../research/device-validation-phase6.md#高级说明页与管理窗口统一滚动条)；[管理页验证](../../research/device-validation-phase6.md#spatialstudio管理页面)；[窗口化导航](../../research/device-validation-phase6.md#pico-emulator-61-管理页窗口化导航)；[全部与滚动条](../../research/device-validation-phase6.md#应用中心全部列表滚动条与播放器svg图标)
+  - 进展：2026-10-31｜Dock实际走带callerTaskId的startActivityFromRecents；设备权限查询确认本应用START_TASKS_FROM_RECENTS=-1、INTERNET正对照=0，普通APK不满足系统/Recents授权，条件不成立未接入该方案。公开视野召回受限；管理页既有Debug结果保持，头显观感开放。
+  - 证据：[Dock实际路径与权限](../../research/device-validation-phase6.md#系统dock召回窗口的实际路径与权限)；[召回视野SDK边界](../../research/phase6-desktop-integration.md#shared-space窗口召回视野的sdk边界)；[主面板边界与右对齐](../../research/device-validation-phase6.md#主面板尺寸边界与搜索控件右对齐)；[已安装筛选与默认上锁开关](../../research/device-validation-phase6.md#应用中心已安装筛选与默认上锁开关)；[紧凑侧栏与联动](../../research/device-validation-phase6.md#设置紧凑侧栏与键盘联动)；[设置与正文统一](../../research/device-validation-phase6.md#设置层级与主窗口正文样式)；[侧栏与瀑布流](../../research/device-validation-phase6.md#应用中心侧栏悬停与等宽瀑布流)；[高级与公共滚动条](../../research/device-validation-phase6.md#高级说明页与管理窗口统一滚动条)；[管理页验证](../../research/device-validation-phase6.md#spatialstudio管理页面)；[窗口化导航](../../research/device-validation-phase6.md#pico-emulator-61-管理页窗口化导航)；[全部与滚动条](../../research/device-validation-phase6.md#应用中心全部列表滚动条与播放器svg图标)
 
 - [ ] `P6.1-027` 首次引导与首页最近使用
   - 状态：进行中
@@ -230,14 +230,13 @@
   - 进展：2026-10-30｜清单1.0.56及不含Thunar的签名离线快照已生成；独立Debug空白环境正式准备到SUCCEEDED，三款程序与内置身份、无Thunar、目录默认及GIO实际打开/新建目录通过，既有正常应用和原验证安装保留。
   - 证据：[共享组件](../../research/shared-file-manager.md)；[默认软件供给](../../../AppCenterServer/docs/initial-apps-validation.md)
 
-- [x] `P6.1-029` 共用文件浏览与内置文件管理器
-  - 状态：已完成
+- [ ] `P6.1-029` 共用文件浏览与内置文件管理器
+  - 状态：进行中
   - 优先级：P1
   - 依赖：P6.1-028
   - 验收：截图保存与播放器选片/字幕调用同一浅色文件组件及依附原窗的SDK空间子窗，独立文件管理器复用相同组件；路径、隐藏文件、类型筛选、创建/复制/移动/重命名/删除确认及默认打开有Debug实际证据，保留数据并说明边界。
-  - 进展：2026-10-30｜共享面板支持尺寸/按钮定位、灰色指针菜单、直接创建/刷新、多选及底部操作子窗；170项相关JVM、最终Debug真实文件批量操作与共用选择通过，12项只读smoke通过；头显和应用审核独立开放。
+  - 进展：2026-11-01｜文件交互与对话框修订已保留数据安装Debug，局部证据保留；用户要求停止追加动态检查，剩余由用户手动确认。
   - 证据：[组件接口](../../research/shared-file-manager.md)；[最终Debug验证](../../research/device-validation-phase6.md#文件管理器指针菜单与多选)
-
 ## 退出条件
 
 P6.1-001～P6.1-019、P6.1-021～P6.1-029 全部完成，至少一款固定签名直链应用及真实事务故障矩阵闭合；SpatialStudio管理页和应用中心子模块的页面操作通过。新服务来源的Release在Phase8由用户完成。
