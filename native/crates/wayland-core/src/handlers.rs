@@ -867,6 +867,22 @@ impl XdgShellHandler for CoreState {
         self.configure_fullscreen(&surface, true);
     }
 
+    fn minimize_request(&mut self, surface: ToplevelSurface) {
+        let Some(id) = self.surface_to_window.get(&surface.wl_surface().id()) else {
+            return;
+        };
+        // An embedded dialog shares its committed presentation root's PICO target.
+        let root = self.root_window_id(id);
+        let Some(model) = self.models.get(&root) else {
+            return;
+        };
+        if !matches!(model.lifecycle(), window_model::Lifecycle::Active) {
+            return;
+        }
+        self.callbacks
+            .on_window_minimize_request(root.0.clone(), model.presentation_revision);
+    }
+
     fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
         self.configure_fullscreen(&surface, false);
     }

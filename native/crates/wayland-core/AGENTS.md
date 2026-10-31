@@ -6,6 +6,7 @@
   （L2→L1 importer 选择 + notifier 决策）、calloop 事件循环、windowId 路由输入、
   60Hz pacing（Visible 与 Focused 默认均为 16 ms，Hidden hold）、GPU capability report 落盘。
 - 禁止 PICO/Android 依赖；JNI 只经 native-bridge。
+- xdg_toplevel.set_minimized经minimize_request解析当前已提交显示根，以WindowId/presentationRevision回调Host；不缩小geometry、不解除映射、不发送close。终态请求忽略，嵌入对话框最小化其实际所属根，其它独立窗口不受影响。
 - 状态模型来自 `window-model`；本 crate 持有 `current_buffers`（重呈现）。
   surface/commit 路由键必须用 Wayland `ObjectId`；`protocol_id()` 是 client-local，
   多 client 会碰撞，禁止用裸数字做全局 map key。

@@ -17,8 +17,8 @@
 - Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 - 可启动项的 `Terminal=true` 包成 `foot -- cmd args`（受控 argv，不是 shell）
 - Chromium/Electron：GUI 启动经 `ChromiumLaunch` 注入 `--ozone-platform=wayland`、
-  `--use-gl=angle`、`--use-angle=gles`、`--disable-features=Vulkan`；
-  共享显示适配不注入沙箱关闭选项，不忽略GPU黑名单；配方及用户显式参数保持。Chromium Wayland 使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认
+  `--use-gl=angle`、`--use-angle=vulkan`、`--disable-features=Vulkan`；
+  共享显示适配不注入沙箱关闭选项，不忽略GPU黑名单；配方及用户显式参数保持。ANGLE Vulkan直接使用Turnip/KGSL，避免OpenGLES后端的GBM空显示初始化失败；独立的Chromium原生Vulkan/Skia仍关闭。Chromium Wayland使用上述ANGLE配置，不允许 native `--use-gl=egl`。禁止默认
   `--in-process-gpu` / `--disable-dev-shm-usage`（前者扩大崩溃域，后者绕过现有 shm）。
   按 argv0 白名单或同目录 `chrome-sandbox` / `chrome_crashpad_handler` 识别；若
   distro launcher 已有 SpatialStudio-managed `/etc/*-flags.conf`，该文件是唯一
@@ -68,4 +68,6 @@
 
 APK内置Host播放器与文件管理器通过客户端builtinApps显式注册为HOST_MEDIA及HOST_FILES，默认已安装并分别归影音和工具，离线仍保留。Host入口没有Linux Exec/desktop文件，不交给Guest launcher；目录解析只承载身份与分类，打开由app层类型化路由。
 
-文件管理基础组件与其它BUILTIN卡片只提供打开，不展示卸载；操作层同时按来源和保留包身份拒绝移除。打开方式候选独立于商店可下载名单，只读取实际可见的已安装desktop及APK标准Host入口，选择时重新扫描精确desktopId，不能把UI提供的argv或文件路径当启动授权。
+文件管理基础组件与其它BUILTIN卡片只提供打开，不展示卸载；操作层同时按来源和保留包身份拒绝移除。打开方式候选独立于商店可下载名单，只读取实际有效的已安装desktop及APK标准Host入口，选择时重新扫描精确desktopId，不能把UI提供的argv或文件路径当启动授权。
+
+文件处理器与启动菜单可见性分离：NoDisplay但声明有效MIME的处理器保留，Hidden、OnlyShowIn/NotShowIn及TryExec拒绝仍有效。已安装处理器的结构化文件启动计划复用APK现有execOverride，文件或目录作为独立argv追加；未有覆盖的本地desktop交由标准GIO处理占位符。UI只接收稳定desktopId，默认关联排序不改变安装或启动授权。

@@ -2269,7 +2269,7 @@ impl CoreState {
                 name: "topology_dump",
                 window_id = m.window_id.0,
                 app_id = %m.app_id,
-                title = %m.title,
+                title_len = m.title.chars().count(),
                 parent_id = m.parent_id.clone().map(|p| p.0).unwrap_or_default(),
                 launch_id = m.launch_id.clone().unwrap_or_default(),
                 role = format!("{:?}", m.role),
@@ -2278,6 +2278,10 @@ impl CoreState {
                 presentation_revision = m.presentation_revision,
                 visibility = format!("{:?}", m.visibility),
                 presented = m.presented(),
+                has_buffer = m.has_buffer(),
+                configure_acked = m.configure_acked(),
+                surface_ready = m.surface_ready(),
+                lifecycle = format!("{:?}", m.lifecycle()),
                 session_id = m.session_id.clone().unwrap_or_default(),
             );
         }

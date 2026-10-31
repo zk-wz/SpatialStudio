@@ -7,21 +7,43 @@ import android.widget.TextView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStoreOwner
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.translation.*
 
 /** Shares the screenshot's exact window boundary and keyboard press ownership. */
 internal class TranslationWindow(
     private val activity: Activity,
+    private val sourceWindowId: WindowId,
     private val windowId: WindowId? = null,
+    val inputController: TranslationInputController = TranslationInputController(),
     private val capture: (((Bitmap) -> Unit) -> Unit)? = null,
 ) {
     private val provider get() = activity.applicationContext as SpatialWindowHostProvider
-    private val model by lazy { ViewModelProvider(activity as ViewModelStoreOwner, TranslationViewModel.Factory(provider))[TranslationViewModel::class.java] }
+    private var modelRef by mutableStateOf<TranslationViewModel?>(null)
+    private val model get(): TranslationViewModel {
+        val sessions = provider.windowHost.translationSessions
+        return modelRef?.takeIf { sessions.owns(sourceWindowId, it) }
+            ?: sessions.model(sourceWindowId, this).also { modelRef = it }
+    }
+    val state get() = model.state
+    private val presentation = TranslationPanelLifecycle()
+    val sidebarState get() = presentation.state
     private var initialized = false
     private var dismissedKey: Int? = null
+    fun openInput() {
+        if (provider.translationPreferences.enabled && !provider.windowHost.recordingScreenshotShortcut) {
+            initialized = true
+            inputController.allowFocus()
+            model.togglePanel()
+        }
+    }
     fun key(event: KeyEvent): Boolean {
         val host = provider.windowHost
         if (event.keyCode == dismissedKey) {
@@ -45,9 +67,12 @@ internal class TranslationWindow(
         return true
     }
     fun invoke(action: TranslationAction) {
+        inputController.allowFocus()
         initialized = true
+        val host = provider.windowHost
+        val target = model
         when (action) {
-            TranslationAction.INPUT -> model.open()
+            TranslationAction.INPUT -> target.togglePanel()
             TranslationAction.SELECTION -> {
                 val focused = activity.currentFocus as? TextView
                 val local = focused?.let { view ->
@@ -61,11 +86,18 @@ internal class TranslationWindow(
                     val end = maxOf(view.selectionStart, view.selectionEnd)
                     if (start >= 0 && end > start && end <= view.text.length) view.text.subSequence(start, end).toString() else null
                 }
-                model.selection { local ?: windowId?.let { provider.surfaceSink?.selectedText(it) } }
+                target.selection { local ?: windowId?.let { provider.surfaceSink?.selectedText(it) } }
             }
             TranslationAction.OCR, TranslationAction.SCREENSHOT -> {
-                model.close()
-                capture?.invoke { image -> model.image(image, action == TranslationAction.OCR) }
+                // Capturing this independent window must freeze its current content before replacing it.
+                if (activity !is TranslationActivity) target.prepareCapture(action == TranslationAction.OCR)
+                capture?.invoke { image ->
+                    if (host.translationSessions.owns(sourceWindowId, target)) {
+                        // Confirming a crop is a new explicit operation after pointer focus left the panel.
+                        inputController.allowFocus()
+                        target.image(image, action == TranslationAction.OCR)
+                    } else image.recycle()
+                }
             }
         }
     }
@@ -76,13 +108,34 @@ internal class TranslationWindow(
     }
     @Composable fun Content() {
         // Instantiate the retained model in composition so an Activity recreation restores its panel.
-        val state by model.state.collectAsState()
-        if (state.visible) {
+        val owner = model
+        val state by owner.state.collectAsState()
+        val shown = remember(owner) { TranslationPanelMotion() }
+        var previous by remember(owner) { mutableStateOf<TranslationUiState?>(null) }
+        shown.targetState = state.visible
+        SideEffect {
+            presentation.request(state.visible, state.widthDp)
+            if (state.visible) previous = state
+        }
+        LaunchedEffect(owner, shown, state.visible) {
+            if (!state.visible) {
+                inputController.blur()
+                snapshotFlow { shown.isIdle && !shown.currentState }.first { it }
+                previous = null
+            }
+        }
+        if (state.visible || previous != null) {
             initialized = true
-            TranslationPanel(model, state, ::key)
+            val presented = if (state.visible) state else (previous ?: state).copy(visible = false, inputFocusRequest = 0)
+            TranslationPanel(owner, presented, shown, ::key, inputController, presentation, detach = { height ->
+                runCatching { provider.windowHost.detachTranslation(sourceWindowId, height) }
+                    .onSuccess { modelRef = null }
+                    .onFailure { android.widget.Toast.makeText(activity, R.string.translation_detach_failed, android.widget.Toast.LENGTH_SHORT).show() }
+            })
         }
     }
     fun destroy() {
-        if (!activity.isChangingConfigurations && initialized) model.close()
+        presentation.close()
+        if (!activity.isChangingConfigurations) provider.windowHost.translationSessions.release(sourceWindowId, this)
     }
 }

@@ -11,4 +11,4 @@ data class FileBrowserPreferences(val showHidden: Boolean = false, val quickAcce
 }
 
 /** Only a stable installed desktop identity crosses the UI boundary, never an executable command. */
-data class FileOpenApplication(val desktopId: String, val name: String, val icon: android.graphics.Bitmap? = null, val iconIsFallback: Boolean = false)
+data class FileOpenApplication(val desktopId: String, val name: String, val icon: android.graphics.Bitmap? = null, val iconIsFallback: Boolean = false, val isDefault: Boolean = false)

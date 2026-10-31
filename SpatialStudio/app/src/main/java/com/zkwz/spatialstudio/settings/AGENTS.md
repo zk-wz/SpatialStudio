@@ -1,6 +1,6 @@
 # 设置持久化
 
-- translation.enabled默认true，translation.providers默认DeepSeek/Bing/Google全开，selection/input/ocr/screenshot缺省Alt+1/2/3/4；显式null移除绑定，保存与截图快捷键双向拒绝冲突，服务空集合有效。偏好沿既有单飞/Mutex/AtomicFile提交，Key仅由translation模块写入noBackupFilesDir加密文件，不写普通偏好或SavedState。Key仅普通标签、标准TextField及校验按钮；/models鉴权通过才保存，成功后显示首四位/星号/末四位，失败保留旧Key，不提供删除按钮或常驻未配置文案。
+- translation.enabled默认true，translation.providers默认DeepSeek/Bing/Google全开，selection/input/ocr/screenshot缺省Alt+1/2/3/4；显式null移除绑定，保存与截图快捷键双向拒绝冲突，服务空集合有效。偏好沿既有单飞/Mutex/AtomicFile提交，Key仅由translation模块写入noBackupFilesDir加密文件，不写普通偏好或SavedState。Key位于DeepSeek开关下，仅开启时显示标准TextField；只限制最大512字符，输入即异步加密保存，切换不丢值，不做预鉴权或提供校验按钮，首尾四位加星号展示；真实翻译才检查格式/鉴权。
 
 - Application级SettingsRepository通过AppGraph注入；IO读写，Mutex串行，AtomicFile提交后核对。
 - 产品偏好包含app.language（缺省跟随系统，zh/en显式覆盖）和linux.fontSize，三档小100%/中125%/大150%，未设置默认为中。
@@ -29,3 +29,5 @@
 - window.dragScroll控制功能提供，缺省true；window.dragScroll.defaultEnabled与window.dragScroll.rememberApplications缺省false，分别控制新应用默认模式和应用记忆，既有显式选择保留。window.dragScroll.applicationModes按真实稳定appId保存布尔值，至多128项，不接收路径/标题；记忆优先于默认值。三项设置沿单飞/Mutex/AtomicFile成功提交才发布，记录写入按版本拒绝迟到旧选择，失败保留旧值，未知字段保留；关闭功能不覆盖应用记忆。
 
 - files.showHidden默认false，files.quickAccess为至多64个规范绝对目录路径；三种文件面板共用，快捷访问按稳定路径去重并保持添加顺序。加入前由组合根验证实际授权目录并规范化别名，移除不要求目录仍存在；沿既有Mutex/AtomicFile事务成功提交才发布，不写路径或内容日志，不影响其它偏好。
+
+- translation.defaultSource/defaultTarget以稳定语言code保存，缺省均auto（中英互译）；未知值回到auto且读取不写入。来源/目标锚定下拉选择通过同一原子保存路径，不显示默认语言方向标题或中英互译预设，失败保留旧值；仅新开翻译采用默认值，已有会话保留当前语言和尺寸。

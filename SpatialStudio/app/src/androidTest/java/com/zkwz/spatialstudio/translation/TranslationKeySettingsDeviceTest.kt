@@ -3,6 +3,9 @@ package com.zkwz.spatialstudio.translation
 import android.app.Activity
 import android.view.View
 import android.view.ViewGroup
+import android.view.MotionEvent
+import android.view.inspector.WindowInspector
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -32,7 +35,10 @@ class TranslationKeySettingsDeviceTest {
         val savedFile = File(context.noBackupFilesDir, "translation-deepseek.key")
         val original = savedFile.takeIf { it.isFile }?.readBytes()
         val fixture = "sk-spatialstudio-ui-fixture-9876"
+        val before = app.graph.settings.preferences().translation
         try {
+            assertTrue(app.graph.settings.saveTranslationEnabled(true).await())
+            assertTrue(app.graph.settings.saveTranslationProvider(TranslationProvider.DEEPSEEK, true).await())
             if (original == null) credentials.save(fixture)
             app.translationService.keyConfiguration.load()
             val expected = app.translationService.keyConfiguration.state.value.preview
@@ -85,14 +91,41 @@ class TranslationKeySettingsDeviceTest {
             instrumentation.waitForIdleSync()
             features()
             await(::fieldShowsMask)
+            assertTrue(app.graph.settings.saveTranslationProvider(TranslationProvider.DEEPSEEK, false).await())
+            await { !fieldShowsMask() }
+            assertTrue(app.graph.settings.saveTranslationProvider(TranslationProvider.DEEPSEEK, true).await())
+            await(::fieldShowsMask)
+            for (tag in listOf("translation-default-source", "translation-default-target")) {
+                var popup: View? = null
+                instrumentation.runOnMainSync {
+                    val owner = views(root).mapNotNull { view ->
+                        view.javaClass.methods.firstOrNull { it.name == "getSemanticsOwner" && it.parameterCount == 0 }?.invoke(view) as? SemanticsOwner
+                    }.flatMap { nodes(it.unmergedRootSemanticsNode) }.single { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+                    assertTrue(owner.config[SemanticsActions.OnClick].action!!.invoke())
+                }
+                await {
+                    popup = WindowInspector.getGlobalWindowViews().firstOrNull {
+                        it.isAttachedToWindow && it.getTag(com.zkwz.spatialstudio.windowhost.R.id.file_popup_motion) != null
+                    }
+                    popup != null && popup!!.width > 0
+                }
+                instrumentation.runOnMainSync {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    val event = MotionEvent.obtain(now, now, MotionEvent.ACTION_OUTSIDE, -2f, -2f, 0)
+                    try { popup!!.dispatchTouchEvent(event) } finally { event.recycle() }
+                }
+                await { !popup!!.isAttachedToWindow }
+            }
             if (original != null) assertArrayEquals(original, savedFile.readBytes())
         } finally {
+            assertTrue(app.graph.settings.saveTranslationProvider(TranslationProvider.DEEPSEEK, TranslationProvider.DEEPSEEK in before.providers).await())
+            assertTrue(app.graph.settings.saveTranslationEnabled(before.enabled).await())
             if (original == null && credentials.read() == fixture) credentials.save("")
             app.translationService.keyConfiguration.load()
         }
     }
 
-    @Test fun invalidCredentialIsRejectedWithoutReplacingPreviousKey() = runBlocking {
+    @Test fun keyConfigurationReloadDoesNotChangeExistingEncryptedStorage() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val credentials = TranslationCredentials(context)
         val savedFile = File(context.noBackupFilesDir, "translation-deepseek.key")
@@ -104,14 +137,13 @@ class TranslationKeySettingsDeviceTest {
             val configuration = app.translationService.keyConfiguration
             configuration.load()
             val preview = configuration.state.value.preview
-            assertFalse(configuration.verifyAndSave("sk-spatialstudio-invalid-fixture-9999"))
+            configuration.load()
             if (original != null) assertArrayEquals(original, savedFile.readBytes()) else assertEquals(fixture, credentials.read())
             assertEquals(preview, configuration.state.value.preview)
-            assertNotNull(configuration.state.value.failure)
+            assertNull(configuration.state.value.failure)
         } finally {
             if (original == null && credentials.read() == fixture) credentials.save("")
             app.translationService.keyConfiguration.load()
-            app.translationService.keyConfiguration.clearFailure()
         }
     }
 }

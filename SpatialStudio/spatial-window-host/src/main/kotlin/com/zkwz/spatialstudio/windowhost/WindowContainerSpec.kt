@@ -19,6 +19,11 @@ data class WindowContainerSpec(
 )
 
 object WindowContainerSpecs {
+    val TRANSLATION = WindowContainerSpec(
+        containerName = "translation", widthDp = 344, heightDp = 472,
+        materialBackground = false, captionBarAutoHide = false,
+        resizeType = ContainerResizeType.ContentMinSize,
+    )
     // Management grid: 48dp outer padding + 12dp scrollbar + n*360dp + (n-1)*16dp.
     // The exact upper widths for two/five columns are 796/1924dp; round inward.
     const val LAUNCHER_MIN_WIDTH_DP = 780

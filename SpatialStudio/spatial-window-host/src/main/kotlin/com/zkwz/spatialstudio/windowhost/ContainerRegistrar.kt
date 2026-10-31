@@ -15,6 +15,17 @@ import com.pico.spatial.ui.platform.resize.ContainerResizeType
 @Suppress("UNUSED_PARAMETER")
 fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
     WindowContainer(
+        id = WindowContainerSpecs.TRANSLATION.containerName,
+        form = Form.Planar,
+        defaultSize = WindowContainerSize(344.dp, 472.dp),
+        resizeType = ContainerResizeType.ContentMinSize,
+        enableMaterialBackground = false,
+        targetActivity = TranslationActivity::class.java,
+    ) { (LocalContext.current as TranslationActivity).TranslationContent { modifier, edge ->
+        modifier.windowConstraints(minWidth = 300.dp + edge * 2, minHeight = 240.dp + edge * 2,
+            maxWidth = translationMaxWidthDp.dp + edge * 2, maxHeight = 1200.dp + edge * 2)
+    } }
+    WindowContainer(
         id = WindowContainerSpecs.FILE_MANAGER.containerName,
         form = Form.Planar,
         defaultSize = WindowContainerSize(WindowContainerSpecs.FILE_MANAGER.widthDp.dp, WindowContainerSpecs.FILE_MANAGER.heightDp.dp),

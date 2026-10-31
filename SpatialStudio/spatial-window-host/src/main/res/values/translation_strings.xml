@@ -1,5 +1,7 @@
 <resources>
     <string name="translation_title">Translate</string>
+    <string name="translation_detach">Detach translation window</string>
+    <string name="translation_detach_failed">Unable to detach translation window</string>
     <string name="translation_close">Close translation</string>
     <string name="translation_capture">Selected image</string>
     <string name="translation_translate">Translate</string>
@@ -17,12 +19,15 @@
     <string name="translation_network_error">Cannot reach this service. Check your network and try again.</string>
     <string name="translation_empty">No text found.</string>
     <string name="translation_too_long">Translate up to 10,000 characters at a time.</string>
-    <string name="translation_ocr_error">Text recognition failed. Please select the image again.</string>
-    <string name="translation_no_selection">No text selection available. Select text in the source app, or use input or screenshot translation.</string>
+    <string name="translation_ocr_error">Text recognition failed. Retry or use another image.</string>
     <string name="translation_service_error">Service unavailable. Please try again later.</string>
     <string name="translation_speak">Read aloud</string>
     <string name="translation_speech_error">Unable to read aloud</string>
     <string name="translation_collapse">Collapse</string>
     <string name="translation_expand">Expand</string>
     <string name="translation_swap">Swap languages</string>
+    <string name="translation_deepseek_key_error">DeepSeek key error. Check the API key in Settings.</string>
+    <string name="translation_image_paste_error">Unable to paste this image. Copy it as PNG and try again.</string>
+    <string name="translation_clear_image">Remove image</string>
+    <string name="translation_ocr_empty">No text recognized.</string>
 </resources>

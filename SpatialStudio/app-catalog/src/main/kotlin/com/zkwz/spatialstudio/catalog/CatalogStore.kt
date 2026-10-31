@@ -85,13 +85,29 @@ class CatalogStore(
         return StoreLaunchResolver.resolve(selection, storeState.value, current)
     }
 
-    /** Actual installed desktop files, including user entries and APK-backed standard entries. */
+    private var fileHandlerStamp: List<String>? = null
+    private var fileHandlerGeneration: Long? = null
+    private var cachedFileHandlers: List<InstalledFileApplication> = emptyList()
+    private fun fileHandlerStamp(): List<String> = buildList {
+        add(rootfsDir().canonicalPath); add(homeDir().canonicalPath); add(locale())
+        for (directory in listOf(File(rootfsDir(), "usr/share/applications"), File(rootfsDir(), "usr/local/share/applications"),
+            File(rootfsDir(), "usr/local/share/spatialstudio/host-apps/applications"), File(homeDir(), ".local/share/applications"))) {
+            add(directory.path)
+            directory.listFiles { f -> f.name.endsWith(".desktop") }?.sortedBy { it.name }?.forEach { file ->
+                add("${file.name}:${file.lastModified()}:${file.length()}")
+            }
+        }
+        add(File(rootfsDir(), "var/lib/pacman/local").lastModified().toString())
+    }
+    /** Cached metadata; launches force a fresh validation. Desktop edits/install/uninstall retire the cache. */
     @Synchronized
-    fun fileApplications(): List<InstalledFileApplication> {
+    fun fileApplications(force: Boolean = false, metadataGeneration: Long? = null): List<InstalledFileApplication> {
         val lease = checkNotNull(acquireRootfsUse()) { "rootfs maintenance in progress" }
         return lease.use {
-            val installed = refreshWithAccess().installed
-            installed.filter { !it.hidden && !it.noDisplay && !it.terminal && it.backend !in setOf(BackendPolicy.UNSUPPORTED, BackendPolicy.XWAYLAND_REQUIRED, BackendPolicy.HOST_FILES) }
+            val stamp = fileHandlerStamp()
+            if (!force && stamp == fileHandlerStamp && (metadataGeneration == null || metadataGeneration == fileHandlerGeneration)) return@use cachedFileHandlers
+            refreshWithAccess()
+            windowEntries.value.filter { !it.hidden && !it.terminal && it.backend !in setOf(BackendPolicy.UNSUPPORTED, BackendPolicy.XWAYLAND_REQUIRED, BackendPolicy.HOST_FILES) }
                 .mapNotNull { entry ->
                     val id = entry.desktopId
                     if (!id.endsWith(".desktop") || id.any { it == '/' || it == '\\' || it.isISOControl() }) return@mapNotNull null
@@ -105,10 +121,20 @@ class CatalogStore(
                     val file = checkNotNull(selected.first)
                     if (selected.second.startsWith("/home/") && !file.canonicalFile.toPath().startsWith(homeDir().canonicalFile.toPath())) return@mapNotNull null
                     if (file.length() > DesktopEntryParser.MAX_FILE_CHARS) return@mapNotNull null
-                    val parsed = DesktopEntryParser.parse(id, file.readText(), locale()) ?: return@mapNotNull null
-                    if (parsed.hidden || parsed.noDisplay || parsed.terminal) return@mapNotNull null
-                    InstalledFileApplication(id, entry.name, selected.second)
-                }.distinctBy { it.desktopId }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+                    val text = file.readText()
+                    val parsed = DesktopEntryParser.parse(id, text, locale()) ?: return@mapNotNull null
+                    if (parsed.hidden || parsed.terminal || !DesktopEntryParser.fileHandlerAllowed(text) || !tryExecAvailable(parsed.tryExec)) return@mapNotNull null
+                    val group = DesktopEntryParser.firstGroup(text, "Desktop Entry").orEmpty()
+                    // User launchers and Exec substitutions that depend on entry identity stay distinct.
+                    val identity = if (selected.second.startsWith("/home/") || group["DBusActivatable"].equals("true", true) || Regex("%[ick]").containsMatchIn(group["Exec"].orEmpty())) listOf(id)
+                        else listOf(group["Exec"].orEmpty(), parsed.workingDir.orEmpty(), group["DBusActivatable"].orEmpty(),
+                            group["StartupWMClass"].orEmpty(), group["TryExec"].orEmpty(), group["StartupNotify"].orEmpty(),
+                            group["PrefersNonDefaultGPU"].orEmpty(), parsed.name, parsed.icon) + entry.argv + entry.env.toSortedMap().map { "${it.key}=${it.value}" }
+                    InstalledFileApplication(id, entry.name, selected.second, entry.takeIf { it.source == AppSource.CURATED && it.argv.isNotEmpty() }, identity, parsed.noDisplay)
+                }.distinctBy { it.desktopId }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).also {
+                    cachedFileHandlers = it; fileHandlerStamp = stamp
+                    if (metadataGeneration != null) fileHandlerGeneration = metadataGeneration
+                }
         }
     }
 
@@ -358,6 +384,19 @@ class CatalogStore(
         return result
     }
 
+    private fun tryExecAvailable(tryExec: String?): Boolean = runCatching { tryExec.isNullOrBlank() || if (tryExec.startsWith('/')) {
+                    val binary = if (tryExec.startsWith("/home/spatialdesktop/")) {
+                        val home = homeDir().canonicalFile.toPath()
+                        File(homeDir(),tryExec.removePrefix("/home/spatialdesktop/")).canonicalFile
+                            .takeIf { it.toPath().startsWith(home) }
+                    } else guestCatalogFile(rootfsDir(), tryExec)
+                    binary?.let { it.isFile && it.canExecute() } == true
+                } else if ('/' !in tryExec) {
+                    listOf("usr/local/bin", "usr/bin", "bin").any { path ->
+                        guestCatalogFile(rootfsDir(), "$path/$tryExec")?.let { it.isFile && it.canExecute() } == true
+                    }
+                } else false }.getOrDefault(false)
+
     private fun scanDesktops(): List<AppEntry> {
         val dirs = listOf(
             File(rootfsDir(), "usr/share/applications"),
@@ -381,19 +420,7 @@ class CatalogStore(
                 if (!desktopFile.isFile) continue
                 val text = runCatching { desktopFile.readText() }.getOrNull() ?: continue
                 val entry = DesktopEntryParser.parse(f.name, text, localeTag) ?: continue
-                val tryExec = entry.tryExec
-                val executable = runCatching { tryExec.isNullOrBlank() || if (tryExec.startsWith('/')) {
-                    val binary = if (tryExec.startsWith("/home/spatialdesktop/")) {
-                        val home = homeDir().canonicalFile.toPath()
-                        File(homeDir(),tryExec.removePrefix("/home/spatialdesktop/")).canonicalFile
-                            .takeIf { it.toPath().startsWith(home) }
-                    } else guestCatalogFile(root.toFile(), tryExec)
-                    binary?.let { it.isFile && it.canExecute() } == true
-                } else if ('/' !in tryExec) {
-                    listOf("usr/local/bin", "usr/bin", "bin").any { path ->
-                        guestCatalogFile(root.toFile(), "$path/$tryExec")?.let { it.isFile && it.canExecute() } == true
-                    }
-                } else false }.getOrDefault(false)
+                val executable = tryExecAvailable(entry.tryExec)
                 val parsed = if (executable) entry else entry.copy(noDisplay = true)
                 val source = if (dir.absolutePath.contains("${File.separator}.local${File.separator}")) {
                     AppSource.USER
@@ -573,4 +600,17 @@ class CatalogStore(
 }
 
 /** Stable ID and the exact guest desktop path; no caller-supplied commands. */
-data class InstalledFileApplication(val desktopId: String, val name: String, val guestDesktopPath: String)
+data class InstalledFileApplication(val desktopId: String, val name: String, val guestDesktopPath: String, val launchEntry: AppEntry? = null,
+    val handlerIdentity: List<String> = listOf(desktopId), val noDisplay: Boolean = false) {
+    fun commandForFile(path: String): List<String> {
+        require(path.startsWith('/') && path.length <= 4096 && path.none { it.isISOControl() })
+        return launchEntry?.argv?.plus(path) ?: listOf("/usr/bin/gio", "launch", "--", guestDesktopPath, path)
+    }
+}
+
+/** Group format-specific system desktop registrations, retaining the actual default's exact ID. */
+fun List<InstalledFileApplication>.fileApplicationChoices(defaultDesktopId: String?): List<InstalledFileApplication> =
+    groupBy { it.handlerIdentity }.values.map { entries ->
+        entries.minWith(compareBy<InstalledFileApplication> { it.desktopId != defaultDesktopId }
+            .thenBy { it.launchEntry == null }.thenBy { it.noDisplay }.thenBy { it.desktopId })
+    }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })

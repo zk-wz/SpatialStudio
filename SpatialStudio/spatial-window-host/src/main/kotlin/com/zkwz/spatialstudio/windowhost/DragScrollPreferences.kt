@@ -24,6 +24,6 @@ internal data class SidePanelGeometry(val width: Int, val height: Int, val handl
 }
 
 internal fun sidePanelGeometry(buttonCount: Int): SidePanelGeometry {
-    require(buttonCount in 1..3)
+    require(buttonCount in 1..4)
     return SidePanelGeometry(64, 16 + buttonCount * 48 + (buttonCount - 1) * 8, 24, 40)
 }

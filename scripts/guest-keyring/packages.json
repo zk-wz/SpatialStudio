@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "packages": [
+    {
+      "name": "gcr",
+      "version": "3.41.2-2",
+      "filename": "gcr-3.41.2-2-aarch64.pkg.tar.xz",
+      "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/gcr-3.41.2-2-aarch64.pkg.tar.xz",
+      "sha256": "09b5bcb097743f9334c17f30deb7d1f05024285926a09c8c8d9f373cc69d6b90",
+      "signature": "iQIzBAABCAAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmZqPBwACgkQdxk/FSvb5qaR6xAAjjs1RBrnxLBjpolo8/X6xCeD4phG/yK6lbTboJr1/kJGMxd0A7hC7YJtS7vQ9EVREnDqJDTXLGjRmnkI+JEugLiYIYCsP1/g5pV84yNwyAjhh5rF4fSvair6e9N0AE02DFw05BZhp0ypQQ3OyG2gMQp0QqxNtWf5oUoXfkNlvFEg6LMudrKwqYkxj4mfMA/0w2too+Rhvyun+a3MDztqKp/fQ+bmFP5yiVmkJEPpzJuYbOEYLdWm8ruaphhWZNIbNluiUEBKsOzTYoAcpvBJMoc8p3/d9bwMyX2NpJkPAwL+S1j+Ac3e/6zbWHyIi965DNNXt9qS1drQPe+P+fIL92s3FuHO3TRKJprPv9wUCQdiMpbx+0rLcRm3ytOt4PHx1VV4F1JEZ7hCgn/eTWBNVjUGGWLwHCOkT9JVCuFvc8hze9AnPY3x7Zzc7U/uE3QV3bR4JSY3oJOLLtNURZzi3RHVzti2IL1Sfh021dWxJ1JWxD2CqOJe/wxHDV7+q1/Nl5Cy/jbz2YViwgsVKa/oT0Y3tQSA4FMk6ymXPbojUHr/i/88FaCMt2jIW1IxVBB4//dHspKvkVPxAi4byFYTj17ROC0vMjPJzSC+ihPaGU51L4FLRjQE+no9H+8JpzNzLCaGUkW1qcBZ4a4cS0GAosnzHrwiY7+T9wrH2hE0FwM=",
+      "licenses": [
+        "LGPL-2.1-or-later"
+      ],
+      "source": "https://github.com/GNOME/gcr/tree/3.41.2"
+    },
+    {
+      "name": "gnome-keyring",
+      "version": "1:51.1-1",
+      "filename": "gnome-keyring-1:51.1-1-aarch64.pkg.tar.xz",
+      "url": "https://mirrors.nju.edu.cn/archlinuxarm/aarch64/extra/gnome-keyring-1:51.1-1-aarch64.pkg.tar.xz",
+      "sha256": "b452dbe568dbdf7661f9239ec3cf54a157c0f18b750a0f5e4393c5b8ee3dfc22",
+      "signature": "iQIzBAABCgAdFiEEaLNTfzmjE7PldNBndxk/FSvb5qYFAmrGrmQACgkQdxk/FSvb5qYiTg//aX99lIp+t9CeMrJy5AN9GYm6TobtW4/5kAgej+AyMkPmf5bP16h2Otb0oa+K0XerCZf1LMnvfvGDM/FH6O5ycRRz03KiW9nk5WjRQhlf1OESXgKxr3GYWD+IYBDmgbZiWS4TWcWjl6A+7UQNRLMD1q8FjDh/9mOrkjVL2WgRW/UQU+8GVJgHp9SN8mVoHtpANM/7EWJu3C7QdtBOcOkaPaeGVcYH6o5cYh3wNgtYSPfxLTHnUR1t1MMAHJfL9JdCgkB/XZzduRm6JSopfPrDQFZuI5MraEgJ8nmWuXRDFFVYjphaxClDVi3fd7i9B/TfJOu3DWbsmJ/jSOtKdk54IGyl4bg/FS1oqqRFLWdnvB2Uc6f1tyJ1VOpY6q5HBL5QiKFggo4coQsnzVjoAUMx/0oSeHg9pIpErlr1/4NtMIy1SVVeCa7WngnaP31ZanQjj8T15Dqk/KfwXRN6+26GzMwWZB1MK5L+IQ9iNVz4M5fzpAKs9/rTxBZTcfxbyXbDxhLLreGuQnvaB0ik44uPmzxfjGQefTnqVwRY033s+5SWrBCQKbr8gXv4YXzzPMPjJmzq0uRTqf6RGAIZRhXnAKihZJeM/UPLO69YWQEkc2BaEPFdE2O41nopebrLrMgdK0rPC3OaZcLegW1JnJ2GDXg/yzkAt4NKAAAY3hp7KDM=",
+      "licenses": [
+        "GPL-2.0-or-later",
+        "LGPL-2.1-or-later"
+      ],
+      "source": "https://github.com/GNOME/gnome-keyring/tree/51.1"
+    }
+  ],
+  "licenses": [
+    {
+      "filename": "gnome-keyring-COPYING",
+      "url": "https://raw.githubusercontent.com/GNOME/gnome-keyring/51.1/COPYING",
+      "sha256": "8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643"
+    },
+    {
+      "filename": "gnome-keyring-COPYING.LIB",
+      "url": "https://raw.githubusercontent.com/GNOME/gnome-keyring/51.1/COPYING.LIB",
+      "sha256": "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551"
+    },
+    {
+      "filename": "gcr-COPYING",
+      "url": "https://raw.githubusercontent.com/GNOME/gcr/3.41.2/COPYING",
+      "sha256": "94b03f1a60a7fd5007149530626a895a6ef5a8b9342abfd56860c5f3956f5d23"
+    }
+  ]
+}

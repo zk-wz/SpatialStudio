@@ -5,7 +5,10 @@ import android.content.ClipboardManager
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.KeyEvent
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -19,10 +22,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
@@ -34,13 +48,17 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pico.spatial.ui.design.*
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.geometry.Rotation3D
+import com.pico.spatial.ui.foundation.geometry.RotationAxis3D
 import com.pico.spatial.ui.foundation.window.Augment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.foundation.window.WindowSizeBehaviors
+import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
+import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.zkwz.spatialstudio.translation.*
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 
 /** User-supplied Pot reference: white canvas, gray rounded cards and compact icon actions. */
 internal object TranslationColors {
@@ -49,9 +67,226 @@ internal object TranslationColors {
     val Header = Color(0xFFDDDDDD) // design-style: fixed-figma-color Pot reference header
 }
 
-/** Adaptive Augment keeps independent height; its center stays attached to the source center. */
+/** The attached panel uses 80% of the source height; all content metrics use the same compact scale. */
 @Composable
-internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiState, shortcut: (KeyEvent) -> Boolean) {
+internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiState, shown: TranslationPanelMotion, shortcut: (KeyEvent) -> Boolean, inputController: TranslationInputController, presentation: TranslationPanelLifecycle, detach: (Float) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val height = state.heightDp?.dp ?: maxHeight * .8f
+        val desiredSizes = remember(model) { TranslationResizeQueue() }
+        DisposableEffect(desiredSizes) { onDispose { desiredSizes.close() } }
+        Augment(anchor = NormalizedPoint3D(1f, .5f, 0f), alignment = AugmentContentAlignment.CenterLeft,
+            rotation3D = Rotation3D(translationFoldDegrees, -RotationAxis3D.Y, NormalizedPoint3D.Left),
+            cornerRadius = 0.dp, enableMaterialBackground = false, focusable = shown.targetState,
+            windowSizeBehaviors = WindowSizeBehaviors.Adaptive) {
+            val density = LocalDensity.current
+            val view = LocalView.current
+            val root = view.rootView
+            var resizePreview by remember(model) { mutableStateOf<TranslationResizePreview?>(null) }
+            var emptyContentApplied by remember(model) { mutableStateOf(false) }
+            var emptyFrameReady by remember(model) { mutableStateOf(false) }
+            var restoringContent by remember(model) { mutableStateOf(false) }
+            val panelSize = resizePreview?.target ?: TranslationPanelSize(state.widthDp, height.value)
+            val bodyScroll = rememberScrollState()
+            val editorSelection = remember(model) { TranslationEditorSelection() }
+            val currentState by rememberUpdatedState(state)
+            SideEffect { root.setTag(R.id.translation_resize_phase, resizePreview ?:
+                if (restoringContent) TranslationResizePreview(panelSize, phase = TranslationResizePhase.RESTORING) else null) }
+            DisposableEffect(root) { onDispose { root.setTag(R.id.translation_resize_phase, null) } }
+            val attachment = remember(root, presentation) { TranslationPanelAttachment(root, presentation, state.widthDp, density.density) }
+            DisposableEffect(attachment) { attachment.start(); onDispose { attachment.retire() } }
+            LaunchedEffect(attachment, state.widthDp) { attachment.width(state.widthDp) }
+            DisposableEffect(root, presentation) {
+                onDispose { presentation.resizing(root, false) }
+            }
+            val panelWindow = remember(view) { translationDialogWindow(view) }
+            DisposableEffect(panelWindow, state.visible) {
+                val flag = android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                val initiallyBlocked = panelWindow.attributes.flags and flag != 0
+                if (!state.visible) panelWindow.addFlags(flag)
+                onDispose { if (!initiallyBlocked) panelWindow.clearFlags(flag) }
+            }
+            DisposableEffect(root, shown) {
+                shown.ready = false
+                root.setTag(R.id.translation_panel_motion, shown)
+                onDispose { shown.ready = false; if (root.getTag(R.id.translation_panel_motion) === shown) root.setTag(R.id.translation_panel_motion, null) }
+            }
+            LaunchedEffect(root, shown) { awaitTranslationContentFrame(root); shown.ready = true }
+            LaunchedEffect(shown, shown.ready, shown.targetState) {
+                if (shown.ready) shown.fraction.animateTo(if (shown.targetState) 1f else 0f,
+                    tween(if (shown.targetState) TranslationMotion.ENTER_MS else TranslationMotion.EXIT_MS, easing = FastOutSlowInEasing))
+            }
+            val interactive by rememberUpdatedState(shown.isIdle && shown.targetState && resizePreview == null && !restoringContent)
+            var resizeInput by remember(model, view, density.density) { mutableStateOf<TranslationResizeInput?>(null) }
+            DisposableEffect(model, view, density.density) {
+                val input = TranslationResizeInput(panelWindow, root, density.density,
+                    enabled = { interactive },
+                    started = { size ->
+                        inputController.blur()
+                        emptyFrameReady = false
+                        restoringContent = true
+                        desiredSizes.begin()
+                        presentation.resizing(root, true)
+                        resizePreview = TranslationResizePreview(size)
+                    },
+                    previewed = { size ->
+                        if (currentState.visible) {
+                            desiredSizes.publish(size)
+                        }
+                    },
+                    cancelled = { origin ->
+                        if (currentState.visible) {
+                            desiredSizes.publish(origin, finished = true)
+                        } else resizePreview = null
+                    },
+                    resized = { size ->
+                        if (currentState.visible) {
+                            desiredSizes.publish(size, finished = true)
+                        } else resizePreview = null
+                    })
+                resizeInput = input
+                onDispose { resizeInput = null; input.close() }
+            }
+            LaunchedEffect(state.visible, resizeInput) {
+                if (!state.visible) {
+                    resizeInput?.cancelGesture()
+                    resizePreview = null
+                    restoringContent = false
+                    presentation.resizing(root, false)
+                    desiredSizes.cancel()
+                }
+            }
+            LaunchedEffect(model, root, density.density, resizeInput, state.visible) {
+                val input = resizeInput ?: return@LaunchedEffect
+                if (!state.visible) return@LaunchedEffect
+                desiredSizes.consume { update ->
+                    if (!currentState.visible || resizePreview == null) return@consume false
+                    val size = update.size
+                    var committed = false
+                    try {
+                        if (!emptyFrameReady) {
+                            // Compose disposal precedes this signal; submit an empty frame before
+                            // changing dimensions, rather than drawing white over a live UI tree.
+                            val prepared = withTimeoutOrNull(3000) {
+                                snapshotFlow { emptyContentApplied }.first { it }
+                                awaitSidePanelFrame(root, IntSize(root.width, root.height), awaitVisualState = false)
+                            } != null
+                            if (!prepared) {
+                                model.resize(root.width / density.density, root.height / density.density)
+                                input.frameFailed()
+                                StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "translation_resize_frame_timeout",
+                                    fields = mapOf("stage" to "empty"))
+                                return@consume false
+                            }
+                            emptyFrameReady = true
+                        }
+                        val pixels = with(density) { IntSize(size.width.dp.roundToPx(), size.height.dp.roundToPx()) }
+                        // Change only Compose content size. Augment Adaptive measures it and
+                        // owns the native geometry; the app never writes Window width/height.
+                        resizePreview = resizePreview?.copy(target = size,
+                            phase = if (update.finished) TranslationResizePhase.SETTLING else TranslationResizePhase.DRAGGING)
+                        if (update.finished) model.resize(size.width, size.height)
+                        // Do not submit another geometry while this native-size frame is in flight.
+                        committed = withTimeoutOrNull(3000) { awaitSidePanelFrame(root, pixels, awaitVisualState = false) } != null
+                        if (committed) {
+                            if (update.finished) input.frameCommitted()
+                        } else {
+                            val actual = TranslationPanelSize(root.width / density.density, root.height / density.density)
+                            model.resize(actual.width, actual.height)
+                            input.frameFailed()
+                            StructuredLog.event(LogLevel.WARN, Component.WINDOW_HOST, "translation_resize_frame_timeout",
+                                fields = mapOf("stage" to "content"))
+                        }
+                    } finally {
+                        if (update.finished || !committed) {
+                            resizePreview = null
+                        }
+                    }
+                    committed
+                }
+            }
+            val empty = resizePreview != null
+            // SideEffect runs after the conditional UI subtree has actually been disposed.
+            SideEffect { emptyContentApplied = empty }
+            if (empty) {
+                // One leaf, one rounded fill: no editor, controls, glyph, hover or pointer tree.
+                Spacer(Modifier.size(panelSize.width.dp, panelSize.height.dp).drawBehind {
+                    drawRoundRect(TranslationColors.Canvas, cornerRadius = CornerRadius(10.dp.toPx()))
+                })
+            } else {
+                val opacity = remember { Animatable(if (restoringContent) 0f else 1f) }
+                LaunchedEffect(opacity) {
+                    if (restoringContent) {
+                        awaitTranslationContentFrame(root)
+                        opacity.animateTo(1f, tween(TranslationMotion.CONTENT_MS))
+                        restoringContent = false
+                        presentation.resizing(root, false)
+                    }
+                }
+                Box(Modifier.size(panelSize.width.dp, panelSize.height.dp).drawBehind {
+                    if (restoringContent) drawRoundRect(TranslationColors.Canvas, cornerRadius = CornerRadius(10.dp.toPx()))
+                }.clipToBounds()) {
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        translationX = -size.width * (1f - shown.fraction.value)
+                        alpha = shown.fraction.value * opacity.value
+                    }.pointerInput(interactive) {
+                        if (!interactive) awaitPointerEventScope {
+                            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        }
+                    }) {
+                        TranslationPanelBody(model, state, panelSize.height.dp, shortcut,
+                            Modifier.fillMaxSize().semantics { testTag = "translation-panel-surface" },
+                            detach = detach, inputController = inputController, scroll = bodyScroll,
+                            editorSelection = editorSelection)
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+private fun DrawScope.drawTranslationResizeGlyph() {
+    for (n in 1..3) {
+        val gap = n * 5.dp.toPx()
+        drawLine(FileManagerColors.Secondary, Offset(size.width - gap, size.height - 4.dp.toPx()),
+            Offset(size.width - 4.dp.toPx(), size.height - gap), 1.5.dp.toPx())
+    }
+}
+
+/** Fixed controls in the main panel's top padding: detach left, close right. */
+@Composable
+private fun TranslationPanelActions(detach: (Float) -> Unit, height: Dp, close: () -> Unit) {
+    val context = LocalContext.current
+    Row(Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween) {
+        for (isClose in listOf(false, true)) {
+            var center by remember(isClose) { mutableStateOf(Offset.Zero) }
+            Box(Modifier.requiredSize(24.dp).onGloballyPositioned {
+                val position = it.positionInWindow()
+                center = Offset(position.x + it.size.width / 2f, position.y + it.size.height / 2f)
+            }) {
+                IconButton(onClick = { if (isClose) close() else detach(height.value) }, shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.requiredSize(24.dp).semantics {
+                        testTag = if (isClose) "translation-close" else "translation-detach"
+                        contentDescription = context.getString(if (isClose) R.string.translation_close else R.string.translation_detach)
+                    }, size = ButtonDefaults.Small,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = FileManagerColors.Ink)) {
+                    if (isClose) Box(Modifier.graphicsLayer { scaleX = .75f; scaleY = .75f }) { PlayerGlyph(PlayerSymbol.CLOSE, FileManagerColors.Ink) }
+                    else Icon(painterResource(R.drawable.ic_translation_detach), stringResource(R.string.translation_detach), Modifier.size(16.dp))
+                }
+                AndroidView(factory = { android.view.View(it).apply {
+                    tag = if (isClose) "translation-close-root" else "translation-detach-root"
+                    importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                } }, modifier = Modifier.size(0.dp), update = { it.setTag(R.id.translation_action_center, floatArrayOf(center.x, center.y)) })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TranslationPanelBody(model: TranslationViewModel, state: TranslationUiState, height: Dp, shortcut: (KeyEvent) -> Boolean,
+    modifier: Modifier, reserveResizeSpace: Boolean = true, detach: ((Float) -> Unit)? = null, inputController: TranslationInputController,
+    scroll: ScrollState = rememberScrollState(), editorSelection: TranslationEditorSelection = remember { TranslationEditorSelection() }) {
     val context = LocalContext.current
     val inputKey by rememberUpdatedState(shortcut)
     val provider = context.applicationContext as SpatialWindowHostProvider
@@ -62,111 +297,116 @@ internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiS
     val speech = remember(model) { TranslationSpeech(context, checkNotNull(provider.translationService)) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(keyboardMode, inheritedKeyboard) { if (inheritedKeyboard == null) ownKeyboard.setMode(keyboardMode == LinuxKeyboardMode.FULL) }
-    LaunchedEffect(state.text) { speech.stop() }
+    LaunchedEffect(state.text, state.source, state.target) { speech.stop() }
+    LaunchedEffect(state.visible) { if (!state.visible) speech.stop() }
     DisposableEffect(lifecycle, speech) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_STOP) speech.stop() }
         lifecycle.addObserver(observer)
         onDispose { lifecycle.removeObserver(observer); speech.close(); ownKeyboard.close(); ownKeyboard.setMode(false) }
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val height = state.heightDp?.dp ?: maxHeight
-        Augment(anchor = NormalizedPoint3D(1f, .5f, 0f), alignment = AugmentContentAlignment.CenterLeft,
-            cornerRadius = 12.dp, enableMaterialBackground = false, focusable = true,
-            windowSizeBehaviors = WindowSizeBehaviors.Adaptive) {
-            val density = LocalDensity.current
-            val view = LocalView.current
-            val root = view.rootView
-            val desiredSizes = remember(model) { Channel<TranslationPanelSize>(Channel.CONFLATED) }
-            LaunchedEffect(model, root, density.density) {
-                for (size in desiredSizes) {
-                    model.resize(size.width, size.height)
-                    // Wait for the actual resized surface before consuming the latest pointer target.
-                    withTimeoutOrNull(1500) { awaitSidePanelFrame(root, with(density) { IntSize(size.width.dp.roundToPx(), size.height.dp.roundToPx()) }) }
-                }
-            }
-            DisposableEffect(view, density.density, desiredSizes) {
-                val input = TranslationResizeInput(translationDialogWindow(view), root, density.density) { desiredSizes.trySend(it) }
-                onDispose { input.close() }
-            }
-            DisposableEffect(desiredSizes) { onDispose { desiredSizes.close() } }
-            PicoTheme { CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink,
-                LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (keyboardMode == LinuxKeyboardMode.FULL)) {
-                // design-style: opaque-root — Pot reference canvas; Augment glass disabled above.
-                Box(Modifier.requiredSize(state.widthDp.dp, height).clip(RoundedCornerShape(12.dp))
-                    .background(TranslationColors.Canvas).onPreviewKeyEvent {
-                        val event = it.nativeKeyEvent
-                        when {
-                            inputKey(event) -> true
-                            event.keyCode == KeyEvent.KEYCODE_ESCAPE -> { if (event.action == KeyEvent.ACTION_DOWN) model.close(); true }
-                            else -> false
-                        }
-                    }) {
-                    Column(Modifier.fillMaxSize().padding(horizontal = 10.dp).padding(bottom = 14.dp)) {
-                        Row(Modifier.fillMaxWidth().height(30.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
-                            FileIcon(PlayerSymbol.CLOSE, stringResource(R.string.translation_close), onClick = model::close)
-                        }
-                        val scroll = rememberScrollState()
-                        Box(Modifier.fillMaxWidth().weight(1f)) {
-                            Column(Modifier.fillMaxWidth().verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(TranslationColors.Card).padding(8.dp)) {
-                                    if (state.image != null && !state.image.isRecycled)
-                                        Image(state.image.asImageBitmap(), stringResource(R.string.translation_capture), Modifier.fillMaxWidth().height(80.dp))
-                                    TranslationInput(state.text, model::edit, inputKey, model::translate, speech,
-                                        Modifier.fillMaxWidth().height(if (height < 360.dp) 64.dp else 100.dp))
-                                    if (state.recognizing) Text(stringResource(R.string.translation_recognizing), Modifier.padding(6.dp), fontSize = 13.sp)
-                                    TranslationActions("input", state.text, speech)
+    PicoTheme { CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink,
+        LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (keyboardMode == LinuxKeyboardMode.FULL)) {
+        // design-style: opaque-root — user-specified white canvas; system material is disabled on the container.
+        Box(modifier.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Canvas).onPreviewKeyEvent {
+            inputKey(it.nativeKeyEvent)
+        }) {
+            if (detach != null) TranslationPanelActions(detach, height, model::close)
+            val controlsHeight = if (detach != null) 32.dp else 0.dp
+            val originalDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(originalDensity.density * .8f, originalDensity.fontScale)) {
+                Box(Modifier.fillMaxSize().padding(top = controlsHeight / .8f)) {
+                    Column(Modifier.fillMaxSize().padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = if (reserveResizeSpace) 28.dp else 10.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val inputHover = remember { SpatialHoverEffectGroup.obtain() }
+                        Column(Modifier.fillMaxWidth().semantics { testTag = "translation-input-card" }.clip(RoundedCornerShape(12.dp)).background(TranslationColors.Card)
+                            .spatialHoverEffectGroup(inputHover.behavior(SpatialHoverEffectGroup.Behavior.Responder)).spatialHoverEffect().padding(8.dp)) {
+                            TranslationOptional(state.image?.takeUnless { it.isRecycled }) { preview ->
+                                Box(Modifier.fillMaxWidth().height(80.dp)) {
+                                    Image(preview.asImageBitmap(), stringResource(R.string.translation_capture), Modifier.fillMaxSize())
+                                    val clearImageLabel = stringResource(R.string.translation_clear_image)
+                                    IconButton(onClick = model::clearImage, enabled = state.image != null,
+                                        modifier = Modifier.align(Alignment.TopEnd).size(24.dp).semantics {
+                                            testTag = "translation-clear-image"; contentDescription = clearImageLabel
+                                        }, shape = androidx.compose.foundation.shape.CircleShape, size = ButtonDefaults.Small,
+                                        colors = ButtonDefaults.buttonColors(containerColor = TranslationColors.Header, contentColor = FileManagerColors.Ink)) {
+                                        Box(Modifier.graphicsLayer { scaleX = .7f; scaleY = .7f }) { PlayerGlyph(PlayerSymbol.CLOSE, FileManagerColors.Ink) }
+                                    }
                                 }
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Header),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    TranslationLanguageButton(state.source, Modifier.weight(1f)) { model.languages(it, state.target) }
-                                    TranslationIcon(R.drawable.ic_translation_swap, stringResource(R.string.translation_swap)) { model.languages(state.target, state.source) }
-                                    TranslationLanguageButton(state.target, Modifier.weight(1f)) { model.languages(state.source, it) }
-                                }
-                                state.failure?.let { Text(stringResource(translationFailureLabel(it)), Modifier.padding(8.dp), color = FileManagerColors.Danger, fontSize = 14.sp) }
-                                for (service in TranslationProvider.entries.filter { it in state.providers }) {
-                                    TranslationCard(service, service in state.expanded, state.results[service], speech) { model.toggle(service) }
-                                }
-                                if (state.providers.isEmpty()) Text(stringResource(R.string.translation_no_providers), fontSize = 14.sp)
                             }
-                            ScrollIndicator(state = scroll, orientation = Orientation.Vertical, minVisibleSize = Dp.Unspecified,
-                                colors = ScrollIndicatorDefaults.scrollIndicatorColors(indicatorColor = FileManagerColors.Secondary))
+                            val inputHeight by animateDpAsState(if (height < 288.dp) 64.dp else 100.dp,
+                                tween(TranslationMotion.CONTENT_MS), label = "translation-input-height")
+                            TranslationInput(state.text, state.inputFocusRequest, model::edit, inputKey, model::submit, speech, inputController, { model.pasteClipboard { readTranslationClipboard(context) } },
+                                Modifier.fillMaxWidth().height(inputHeight)
+                                    .spatialHoverEffectGroup(inputHover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, editorSelection)
+                            TranslationExpand(state.recognizing) { Text(stringResource(R.string.translation_recognizing), Modifier.padding(6.dp), fontSize = 13.sp) }
+                            TranslationActions("input", state.text, speech, state.source)
                         }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Header), verticalAlignment = Alignment.CenterVertically) {
+                            TranslationLanguageButton(state.source, Modifier.weight(1f)) { model.languages(it, state.target) }
+                            TranslationIcon(R.drawable.ic_translation_swap, stringResource(R.string.translation_swap)) { model.languages(state.target, state.source) }
+                            TranslationLanguageButton(state.target, Modifier.weight(1f), source = false) { model.languages(state.source, it) }
+                        }
+                        TranslationOptional(state.failure) { Text(stringResource(translationFailureLabel(it)), Modifier.padding(8.dp), color = FileManagerColors.Danger, fontSize = 14.sp) }
+                        for (service in TranslationProvider.entries) key(service) {
+                            TranslationExpand(service in state.providers) {
+                                TranslationCard(service, service in state.expanded, state.results[service], speech, TranslationPolicy.direction(state.text, state.source, state.target).target) { model.toggle(service) }
+                            }
+                        }
+                        TranslationExpand(state.providers.isEmpty()) { Text(stringResource(R.string.translation_no_providers), fontSize = 14.sp) }
                     }
-                    HostPcKeyboardAnchor()
-                    val resizeLabel = stringResource(R.string.translation_resize)
-                    Box(Modifier.align(Alignment.BottomEnd).size(28.dp).semantics { contentDescription = resizeLabel }.spatialHoverEffect().drawBehind {
-                            for (n in 1..3) {
-                                val gap = n * 5.dp.toPx()
-                                drawLine(FileManagerColors.Secondary, Offset(size.width - gap, size.height - 4.dp.toPx()),
-                                    Offset(size.width - 4.dp.toPx(), size.height - gap), 1.5.dp.toPx())
-                            }
-                        })
+                    // Dedicated white gutter: the interactive mark can no longer cover the cards.
+                    Box(Modifier.align(Alignment.CenterEnd).width(10.dp).fillMaxHeight().padding(top = 10.dp, bottom = if (reserveResizeSpace) 28.dp else 10.dp).semantics { testTag = "translation-scroll-gutter" }) {
+                        ScrollIndicator(state = scroll, orientation = Orientation.Vertical, modifier = Modifier.fillMaxHeight(),
+                            alignment = Alignment.Center, paddingForInteraction = PaddingValues(0.dp),
+                            minVisibleSize = Dp.Unspecified, scrollingMarkSize = maxOf(72.dp, height * .3f),
+                            colors = ScrollIndicatorDefaults.scrollIndicatorColors(indicatorColor = FileManagerColors.Secondary))
+                    }
                 }
-            } }
+                HostPcKeyboardAnchor()
+                if (reserveResizeSpace) {
+                    val resizeLabel = stringResource(R.string.translation_resize)
+                    var bounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+                    Box(Modifier.align(Alignment.BottomEnd).size(28.dp).onGloballyPositioned {
+                        bounds = it.boundsInWindow()
+                    }.semantics {
+                        contentDescription = resizeLabel; testTag = "translation-resize-mark"
+                    }.spatialHoverEffect { alpha(1f) }.drawBehind {
+                        drawTranslationResizeGlyph()
+                    }) {
+                        AndroidView(factory = { android.view.View(it).apply {
+                            tag = "translation-resize-root"
+                            importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        } }, modifier = Modifier.size(0.dp), update = {
+                            it.setTag(R.id.translation_resize_bounds, android.graphics.RectF(bounds.left, bounds.top, bounds.right, bounds.bottom))
+                        })
+                    }
+                }
+
+            }
         }
-    }
+    } }
 }
 
-@Composable private fun TranslationLanguageButton(value: TranslationLanguage, modifier: Modifier, change: (TranslationLanguage) -> Unit) {
+@Composable private fun TranslationLanguageButton(value: TranslationLanguage, modifier: Modifier, source: Boolean = true, change: (TranslationLanguage) -> Unit) {
     var show by remember { mutableStateOf(false) }
     val english = LocalConfiguration.current.locales[0].language != "zh"
-    fun label(language: TranslationLanguage) = when (language) {
-        TranslationLanguage.AUTO -> if (english) "Auto detect" else "自动检测"
-        TranslationLanguage.CHINESE -> if (english) "Chinese" else "简体中文"
-        TranslationLanguage.ENGLISH -> if (english) "English" else "英语"
-    }
+    fun label(language: TranslationLanguage) = if (language == TranslationLanguage.AUTO && !source)
+        if (english) "Automatic" else "自动选择" else language.displayName(!english)
     Box(modifier) {
-        FileTextAction(label(value), modifier = Modifier.fillMaxWidth().height(40.dp)) { show = true }
-        if (show) FileManagerMenu({ show = false }) {
-            TranslationLanguage.entries.forEach { language -> FileMenuRow(label(language)) { show = false; change(language) } }
+        Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp))
+            .spatialHoverEffect()
+            .clickable { show = true }, contentAlignment = Alignment.Center) {
+            Crossfade(value, animationSpec = tween(TranslationMotion.FADE_MS), label = "translation-language") { Text(label(it), fontSize = 13.sp) }
         }
+        TranslationLanguageDropdown(show, source, { show = false }, change)
     }
 }
 
-@Composable private fun TranslationCard(provider: TranslationProvider, expanded: Boolean, result: TranslationResult?, speech: TranslationSpeech, toggle: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Card)) {
+@Composable private fun TranslationCard(provider: TranslationProvider, expanded: Boolean, result: TranslationResult?, speech: TranslationSpeech, language: TranslationLanguage, toggle: () -> Unit) {
+    val arrow by animateFloatAsState(if (expanded) 180f else 0f, tween(TranslationMotion.CONTENT_MS), label = "translation-arrow")
+    Column(Modifier.fillMaxWidth().semantics { testTag = "translation-card-${provider.name}" }.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Card)
+        .animateContentSize(tween(TranslationMotion.CONTENT_MS))) {
         val action = stringResource(if (expanded) R.string.translation_collapse else R.string.translation_expand)
-        Row(Modifier.fillMaxWidth().background(TranslationColors.Header).spatialHoverEffect()
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Header).spatialHoverEffect()
             .clickable(onClickLabel = action, onClick = toggle).semantics { contentDescription = "$action ${provider.title}" }
             .padding(horizontal = 12.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -177,25 +417,33 @@ internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiS
             }
             Image(painterResource(icon), null, Modifier.size(22.dp))
             Text(provider.title, Modifier.weight(1f), fontSize = 14.sp)
-            Icon(painterResource(if (expanded) R.drawable.ic_translation_up else R.drawable.ic_translation_down), null, Modifier.size(20.dp))
+            Icon(painterResource(R.drawable.ic_translation_down), null, Modifier.size(20.dp).graphicsLayer { rotationZ = arrow })
         }
-        if (expanded) Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (result) {
-                TranslationResult.Loading -> Text(stringResource(R.string.translation_loading), fontSize = 14.sp)
-                is TranslationResult.Failed -> Text(stringResource(translationFailureLabel(result.reason)), fontSize = 14.sp, color = FileManagerColors.Danger)
-                is TranslationResult.Text -> SelectionContainer { Text(result.value, Modifier.fillMaxWidth(), fontSize = 16.sp) }
-                null -> Spacer(Modifier.height(16.dp))
+        TranslationExpand(expanded) {
+            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AnimatedContent(result, modifier = Modifier.fillMaxWidth(), label = "translation-result-${provider.name}",
+                    transitionSpec = {
+                        (fadeIn(tween(TranslationMotion.FADE_MS)) togetherWith fadeOut(tween(TranslationMotion.FADE_MS)))
+                            .using(null)
+                    }) { displayed ->
+                    when (displayed) {
+                        TranslationResult.Loading -> Text(stringResource(R.string.translation_loading), fontSize = 14.sp)
+                        is TranslationResult.Failed -> Text(stringResource(if (provider == TranslationProvider.DEEPSEEK && displayed.reason == TranslationFailure.AUTH) R.string.translation_deepseek_key_error else translationFailureLabel(displayed.reason)), fontSize = 14.sp, color = FileManagerColors.Danger)
+                        is TranslationResult.Text -> SelectionContainer { Text(displayed.value, Modifier.fillMaxWidth(), fontSize = 16.sp) }
+                        null -> Spacer(Modifier.height(16.dp))
+                    }
+                }
+                TranslationActions(provider.name, (result as? TranslationResult.Text)?.value.orEmpty(), speech, language)
             }
-            TranslationActions(provider.name, (result as? TranslationResult.Text)?.value.orEmpty(), speech)
         }
     }
 }
 
-@Composable private fun TranslationActions(id: String, text: String, speech: TranslationSpeech) {
+@Composable private fun TranslationActions(id: String, text: String, speech: TranslationSpeech, language: TranslationLanguage) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TranslationIcon(R.drawable.ic_translation_speaker, stringResource(R.string.translation_speak), text.isNotBlank(), speech.active == id,
-            Modifier.semantics { testTag = "translation-speak-$id" }) { speech.toggle(id, text) }
+            Modifier.semantics { testTag = "translation-speak-$id" }) { speech.toggle(id, text, language) }
         TranslationIcon(R.drawable.ic_translation_copy, stringResource(R.string.translation_copy), text.isNotBlank(), modifier = Modifier.semantics { testTag = "translation-copy-$id" }) {
             context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Translation", text))
         }
@@ -210,16 +458,23 @@ internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiS
     }
 }
 
-@Composable private fun TranslationInput(value: String, changed: (String) -> Unit, key: (KeyEvent) -> Boolean, submit: () -> Unit, speech: TranslationSpeech, modifier: Modifier) {
+/** Only cursor offsets survive content removal; text remains owned by the model. */
+internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1)
+
+@Composable private fun TranslationInput(value: String, focusRequest: Long, changed: (String) -> Unit, key: (KeyEvent) -> Boolean, submit: () -> Unit, speech: TranslationSpeech, controller: TranslationInputController, paste: () -> Unit, modifier: Modifier, selection: TranslationEditorSelection) {
     val update by rememberUpdatedState(changed)
     val keyHandler by rememberUpdatedState(key)
     val submitHandler by rememberUpdatedState(submit)
+    val pasteHandler by rememberUpdatedState(paste)
     val keyboard = LocalHostKeyboardController.current
     val full = LocalHostFullKeyboard.current
     val hint = stringResource(R.string.translation_input_hint)
     var synchronizing by remember { mutableStateOf(false) }
-    AndroidView(factory = { context -> HostPcEditText(context).apply {
-        tag = "translation-input"; textSize = 16f; gravity = android.view.Gravity.TOP or android.view.Gravity.START
+    var initialized by remember { mutableStateOf(false) }
+    AndroidView(factory = { context -> TranslationEditText(context).apply {
+        pasteImage = { controller.allowFocus(); pasteHandler() }
+        tag = "translation-input"; textSize = 12.8f; gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        setTag(R.id.translation_input_focus, TranslationInputFocus(this).also(controller::bind))
         setTextColor(ScreenshotUi.INK); setHintTextColor(0xff767676.toInt()); setPadding(12, 10, 12, 10)
         setBackgroundColor(android.graphics.Color.TRANSPARENT)
         inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -228,7 +483,10 @@ internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiS
         setOnEditorActionListener { _, action, event ->
             if (event == null && action in setOf(android.view.inputmethod.EditorInfo.IME_ACTION_SEND, android.view.inputmethod.EditorInfo.IME_ACTION_DONE)) { submitHandler(); true } else false
         }
-        setOnFocusChangeListener { _, focused -> if (focused && keyboard?.fullMode == true) keyboard?.open() }
+        setOnFocusChangeListener { _, focused ->
+            isCursorVisible = focused && hasWindowFocus()
+            if (focused && keyboard?.fullMode == true) keyboard?.open()
+        }
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun afterTextChanged(s: Editable?) = Unit
@@ -247,10 +505,21 @@ internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiS
                 TranslationEnterAction.NONE -> false
             }
         }
-    } }, modifier = modifier.spatialHoverEffect(), update = {
+    } }, modifier = modifier, onReset = null, onRelease = {
+        selection.start = it.selectionStart; selection.end = it.selectionEnd
+        (it.getTag(R.id.translation_input_focus) as TranslationInputFocus).let { focus -> controller.unbind(focus); focus.dispose() }
+    }, update = {
         it.setTag(R.id.translation_speech_controller, speech)
         it.keyboard = keyboard; it.showSoftInputOnFocus = !full; it.hint = hint
-        if (it.text.toString() != value) { synchronizing = true; it.setText(value); it.setSelection(it.length()); synchronizing = false }
+        if (!initialized || it.text.toString() != value) {
+            synchronizing = true
+            it.setText(value)
+            if (!initialized && selection.start >= 0 && selection.end >= 0)
+                it.setSelection(selection.start.coerceAtMost(it.length()), selection.end.coerceAtMost(it.length()))
+            else it.setSelection(it.length())
+            synchronizing = false; initialized = true
+        }
+        controller.request(it.getTag(R.id.translation_input_focus) as TranslationInputFocus, focusRequest)
     })
 }
 
@@ -262,6 +531,7 @@ internal fun translationFailureLabel(reason: TranslationFailure): Int = when (re
     TranslationFailure.EMPTY -> R.string.translation_empty
     TranslationFailure.TOO_LONG -> R.string.translation_too_long
     TranslationFailure.OCR -> R.string.translation_ocr_error
-    TranslationFailure.NO_SELECTION -> R.string.translation_no_selection
+    TranslationFailure.OCR_EMPTY -> R.string.translation_ocr_empty
+    TranslationFailure.IMAGE_PASTE -> R.string.translation_image_paste_error
     TranslationFailure.SERVICE -> R.string.translation_service_error
 }

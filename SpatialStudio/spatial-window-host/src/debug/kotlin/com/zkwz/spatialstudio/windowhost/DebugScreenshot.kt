@@ -177,12 +177,13 @@ object DebugScreenshot {
         if (action == "save-path-fixture" || action == "save-name-fixture") {
             val root = save?.root ?: return false
             val tag = if (action == "save-path-fixture") "screenshot-save-path" else "screenshot-save-name"
-            val input = children(root).filterIsInstance<android.widget.EditText>().firstOrNull { it.tag == tag } ?: return false
             if (action == "save-path-fixture") {
                 val folder = saveFixtures.getOrPut(save) { java.io.File(activity.filesDir,"linux/home/SpatialStudio-save-check-${java.util.UUID.randomUUID()}").apply { check(mkdirs()) } }
-                input.setText("~/${folder.name}")
-                input.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO)
-            } else input.setText("saved-check.png")
+                return DebugFileFields.edit(root, tag, "~/${folder.name}", true)
+            } else {
+                val input = children(root).filterIsInstance<android.widget.EditText>().firstOrNull { it.tag == tag } ?: return false
+                input.setText("saved-check.png")
+            }
             return true
         }
         if (action.startsWith("save-dialog-")) {

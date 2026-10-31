@@ -43,6 +43,7 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 - 客户端自主 `window_geometry` 尺寸变化经 `onWindowResizeRequest` 合并到最新值并调用
   spatial-window-host；Activity/Surface 尚未 ready 时保留请求，`onSurfaceReady` 后补发。
   该路径只按 windowId/尺寸工作，禁止按 app-id、可执行文件或 toolkit 特判。
+- onWindowMinimizeRequest携带原生已提交显示根的WindowId和presentationRevision，回到同一主线程队列后由window-host执行系统最小化；不自行改变Surface、输入或模型状态，不复用关闭接口。
 - `onWindowRequest` 只查询注入的 app capability resolver，并把返回策略随窗口 bundle
   冻结；compositor-host 不维护应用名白名单，也不根据输入后的画面/标题变化猜测处理结果。
 - Android/PICO 每个空间窗口各有 Activity，但 Wayland 只有一个 seat；pointer button

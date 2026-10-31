@@ -1,5 +1,7 @@
 # :runtime-supervisor 模块约定
 
+凭据服务在初始化、会话RUNNING和普通GUI启动前通过同一共享总线入口准备，Keystore封存本机独立随机密钥，只经同UID的SKR1有界连接与libsecret加密会话交付；禁止把密钥写进argv、环境、日志或Guest明文文件。私有离线GNOME组件不改变系统库/包数据库，已有服务不替换。旧默认锁定返回LEGACY_LOCKED并保留原数据，正常解锁后复制核验再切换默认，源保险箱不删；UNAVAILABLE拒绝GUI启动，终端不被此项阻断。源接口版本与证据见[凭据设计](../../docs/research/credential-keyring.md)。
+
 - 普通GUI与终端在每次启动时读取Android系统Locale，与管理页app.language隔离；glibc localedef在受保护供给命令中按需生成UTF-8目录，成功后原子发布并复用，运行中进程保留启动快照。诊断/包服务保持C.UTF-8。无法生成时记录guest_locale_unavailable并使用UTF-8与LANGUAGE回退，不宣称应用缺失的翻译已补齐。
 - 会话启动在已有rootfs使用权内调用`rootfs.ensureFontEnvironment`，离线补齐共享字体及旧底座遗漏的Fontconfig默认规则；共享字体及Host入口供给失败返回`guest_environment_provision_failed`，不得启动PRoot后再冒称环境完整。规则与一次性升级策略归rootfs-manager，启动器不按应用设置字体或字距。
 ## 责任
@@ -180,3 +182,5 @@ HostOpenBroker拥有独立v1应用启动套接字，验证真实Android UID、8K
 启动恢复在actor内于首次启动前执行且每进程只处理一次；已有当前进程持有的PRoot句柄时不清理会话或控制socket，迟到回调不得将新RUNNING/STARTING状态当成旧持久化残留。
 
 GuestImeSession持有单个同UID有界v1输入连接，在现有PRoot以普通Guest UID启动固定Fcitx侧车。APK固定组件只放独立runtime前缀并按清单逐文件验hash，不覆盖系统lib/配置或伪造ALPM安装；插件、词库及局部LD环境只作用于该输入引擎。候选、按键和提交只通过长度受限IPC传输，不使用stdout或日志作为协议。
+
+GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数据进程及GAppInfoMonitor，Host以抽象Unix连接与真实Android UID互验；v1帧有容量、UTF-8、MIME及desktopId校验。查询和设置默认均使用公开GIO API且读回确认，断连时原生进程退出，禁止逐次启动shell或解析session日志作为协议；临时ELF在连接建立后清理。只有测试私有构造允许cache中的隔离XDG_CONFIG_HOME，测试关闭连接并删除隔离配置。构建复用项目ARM sysroot及全局Zig，不修改冻结rootfs基线或另打包GLib。

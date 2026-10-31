@@ -494,6 +494,27 @@ class SettingsRepositoryTest {
         assertFalse(JSONObject(storage.text!!).keys().asSequence().any { it.contains("key", true) && it.startsWith("translation.") })
     }
 
+    @Test fun translationDefaultLanguagesAreAtomicAndOldOrUnknownValuesUseChineseEnglish() = runTest {
+        val storage = MemoryStorage("""{"schemaVersion":1,"translation.defaultSource":"unknown","future":7}""")
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
+        val auto = com.zkwz.spatialstudio.translation.TranslationLanguage.AUTO
+        val japanese = com.zkwz.spatialstudio.translation.TranslationLanguage.JAPANESE
+        val french = com.zkwz.spatialstudio.translation.TranslationLanguage.FRENCH
+        assertEquals(auto, repo.preferences().translation.defaultSource)
+        assertEquals(auto, repo.preferences().translation.defaultTarget)
+        assertEquals(0, storage.writes)
+        assertTrue(repo.saveTranslationDefaults(japanese, french).await())
+        val loaded = SettingsCodec.decode(storage.text).values.translation
+        assertEquals(japanese, loaded.defaultSource)
+        assertEquals(french, loaded.defaultTarget)
+        assertEquals(7, JSONObject(storage.text!!).getInt("future"))
+        val before = storage.text
+        storage.failWrite = true
+        assertFalse(repo.saveTranslationDefaults(auto, auto).await())
+        assertEquals(before, storage.text)
+        assertEquals(french, repo.preferences().translation.defaultTarget)
+    }
+
     @Test fun addingTranslationPreservesExistingScreenshotChordsWithoutWritingOnRead() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"screenshot.capture":"8:4"}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))

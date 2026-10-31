@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
+        <activity android:name="com.zkwz.spatialstudio.windowhost.TranslationActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
         <activity android:name="com.zkwz.spatialstudio.windowhost.FileManagerActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
         <activity android:name="com.zkwz.spatialstudio.windowhost.ScreenshotPinActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
         <provider

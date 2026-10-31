@@ -50,6 +50,8 @@ class SpatialWindowHost(
     private val screenshotPinActivities = mutableMapOf<WindowId, WeakReference<ScreenshotPinActivity>>()
     private val screenshotPinPixels = mutableMapOf<WindowId, Long>()
     private val screenshotPins = mutableMapOf<WindowId, java.io.File>()
+    internal val translationSessions by lazy { TranslationSessions(TranslationViewModel.Factory(context.applicationContext as SpatialWindowHostProvider)) }
+    private val translationActivities = mutableMapOf<WindowId, WeakReference<TranslationActivity>>()
     internal val screenshotShortcutPresses = ScreenshotShortcutPresses()
     internal val translationShortcutPresses = ScreenshotShortcutPresses()
     var recordingScreenshotShortcut = false
@@ -133,6 +135,8 @@ class SpatialWindowHost(
         // host-side container closes (user button / close API / open failure)
         // reach the compositor so the model can enter Closing and converge
         registry.onClosed = { windowId ->
+            translationSessions.close(windowId)
+            translationActivities.remove(windowId)
             screenshotPinPixels.remove(windowId)
             screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
             linuxSizing.remove(windowId)
@@ -396,6 +400,54 @@ class SpatialWindowHost(
     }
     internal fun pinActivityForDebug(id: WindowId): ScreenshotPinActivity? = if (BuildConfig.DEBUG) screenshotPinActivities[id]?.get() else null
 
+    internal fun bindTranslation(id: WindowId, activity: TranslationActivity) {
+        translationActivities[id] = WeakReference(activity)
+    }
+    internal fun resizeTranslation(activity: TranslationActivity, width: Int, height: Int) {
+        SpatialContainerManager.resizeWindowContainer(retrievePicoContainerId(activity), width.coerceIn(PICO_PLANAR_MIN_WIDTH, PICO_PLANAR_MAX_WIDTH),
+            height.coerceIn(PICO_PLANAR_MIN_HEIGHT, PICO_PLANAR_MAX_HEIGHT))
+    }
+    internal fun unbindTranslation(id: WindowId, activity: TranslationActivity): Boolean {
+        if (translationActivities[id]?.get() !== activity) return false
+        translationActivities.remove(id)
+        return true
+    }
+    internal fun translationActivityForDebug(id: WindowId): TranslationActivity? = if (BuildConfig.DEBUG) translationActivities[id]?.get() else null
+
+    /** Transfer the exact session; source closure cannot cancel the detached window's work. */
+    internal fun detachTranslation(source: WindowId, heightDp: Float): WindowId {
+        val model = translationSessions.model(source)
+        check(model.state.value.visible)
+        check(registry.windows.value.values.count { it.contentSource == WindowContentSource.HOST_TRANSLATION } < 16)
+        val id = Ids.newWindowId()
+        val spec = WindowContainerSpecs.TRANSLATION
+        val tag = containerTag(sessionId.raw, id.raw)
+        val widthDp = model.state.value.widthDp
+        val edge = childWindowFrameConfig.edgePx(spatialDensity)
+        val width = (widthDp * spatialDensity).toInt() + edge * 2
+        val height = (heightDp * spatialDensity).toInt() + edge * 2
+        val bundle = Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID, id.raw)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH, width)
+            putInt(BUNDLE_KEY_WINDOW_HEIGHT, height)
+            putInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX, edge)
+        }
+        registry.onOpenRequested(id, WindowContentSource.HOST_TRANSLATION, spec.containerName, tag, PARENT_ID_MAIN,
+            title = context.getString(R.string.translation_title))
+        translationSessions.transfer(source, id)
+        try {
+            openTaggedContainer(id, spec.containerName, tag, bundle)
+            model.resize(widthDp, heightDp)
+            registry.onContainerOpened(id)
+            translationSessions.forgetEndpoint(id)
+        } catch (failure: Exception) {
+            translationSessions.transfer(id, source)
+            registry.onContainerClosed(id)
+            throw failure
+        }
+        return id
+    }
+
     /** Takes ownership only after the container open succeeds. No guest process/session is created. */
     internal fun openScreenshotPin(file: java.io.File, width: Int, height: Int): WindowId {
         check(screenshotPins.size < 16 && screenshotPinPixels.values.sum() + width.toLong() * height <= 64_000_000L) { "pin_limit" }
@@ -587,6 +639,24 @@ class SpatialWindowHost(
         SpatialContainerManager.openWindowContainer(context, name, tag, bundle)
     }
 
+    /** Shared Space uses one Android task per container; Stage-only SDK hide is unsuitable. */
+    fun minimizeLinuxWindow(windowId: WindowId, presentationRevision: Int): Boolean {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val record = registry.windows.value[windowId] ?: return false
+        if (record.contentSource != WindowContentSource.LINUX || record.state != WindowState.OPEN ||
+            record.recovering || record.presentationRevision != presentationRevision) return false
+        val activity = linuxSurfaces[windowId]?.get()?.context as? LinuxContainerActivity ?: return false
+        val requested = runCatching { activity.requestSystemMinimize() }.getOrDefault(false)
+        StructuredLog.event(
+            if (requested) LogLevel.INFO else LogLevel.WARN, Component.WINDOW_HOST, Events.CONTAINER_MINIMIZE_REQUEST,
+            windowId = windowId.raw, result = if (requested) "requested" else "rejected",
+            fields = mapOf("mode" to "android-task", "generation" to record.generation.toString(),
+                "presentationRevision" to presentationRevision.toString()),
+        )
+        // Visibility/focus and rendering follow actual lifecycle/container callbacks, never this return value.
+        return requested
+    }
+
     /** Reuses the existing tag to request Shared Space foreground display; true means request sent. */
     fun restoreWindow(windowId: WindowId): Boolean {
         var record = registry.windows.value[windowId]
@@ -708,6 +778,7 @@ class SpatialWindowHost(
             WindowContainerSpecs.MEDIA_PLAYER,
             WindowContainerSpecs.FILE_MANAGER,
             WindowContainerSpecs.SCREENSHOT_PIN,
+            WindowContainerSpecs.TRANSLATION,
         )) {
             val px = expectedPx(spec.widthDp, spec.heightDp, density)
             val edgeDp = if (spec == WindowContainerSpecs.LAUNCHER) {

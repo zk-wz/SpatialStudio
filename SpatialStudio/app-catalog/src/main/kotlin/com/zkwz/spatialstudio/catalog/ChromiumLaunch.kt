@@ -11,11 +11,12 @@ import java.util.Locale
 object ChromiumLaunch {
     val FLAGS = listOf(
         "--ozone-platform=wayland",
-        // Chromium 153's Wayland backend accepts ANGLE implementations, not
-        // native EGL. OpenGLES makes ANGLE load the project Mesa EGL vendor;
-        // the launcher then selects patched fd-less Zink/Kopper → Turnip.
+        // Ozone's GBM build passes GBM with a null native display to ANGLE.
+        // Its OpenGLES backend cannot initialize that display without a DRM
+        // render node. ANGLE Vulkan uses the managed Turnip/KGSL ICD directly.
         "--use-gl=angle",
-        "--use-angle=gles",
+        "--use-angle=vulkan",
+        // Keep Chromium's separate native Vulkan/Skia path disabled.
         "--disable-features=Vulkan",
     )
 

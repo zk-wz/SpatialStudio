@@ -1,5 +1,7 @@
 # native-bridge crate 约定
 
+- onWindowMinimizeRequest仅桥接稳定WindowId与presentationRevision到Kotlin主线程消费者，使用独立JNI回调及有界局部引用；不调用关闭或修改Guest窗口几何，签名与CompositorListener同步维护。
+
 - 责任：JNI 唯一出口 `libspatial_native.so`；仅版本查询与受控控制通道。
 - Phase 1 只实现 `nativeVersion`；Phase 2 起扩展 guest 控制通道。
 - 不得：绕过 Gradle 单独发布 .so；在本 crate 引入 PICO SDK 依赖。

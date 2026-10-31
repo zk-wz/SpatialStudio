@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TranslationPolicyTest {
+    @Test fun languageCodesDirectionsAndProviderPromptsUseTheSelectedLanguage() {
+        assertEquals(TranslationLanguage.entries.size, TranslationLanguage.entries.map { it.code }.toSet().size)
+        assertEquals(TranslationLanguage.AUTO, TranslationLanguage.fromCode("unknown"))
+        assertEquals(TranslationLanguage.JAPANESE, TranslationPolicy.detectLanguage("今日は晴れです"))
+        assertEquals(TranslationLanguage.KOREAN, TranslationPolicy.detectLanguage("안녕하세요"))
+        assertEquals("zh-Hant", TranslationService.bingLanguage(TranslationLanguage.TRADITIONAL_CHINESE))
+        assertEquals("auto-detect", TranslationService.bingLanguage(TranslationLanguage.AUTO))
+        val direction = TranslationPolicy.direction("Hello", TranslationLanguage.AUTO, TranslationLanguage.FRENCH)
+        assertEquals(TranslationLanguage.FRENCH, direction.target)
+        assertTrue(TranslationService.deepseekInstruction(direction).contains("French"))
+        assertEquals(TranslationLanguage.ENGLISH,
+            TranslationPolicy.direction("你好", TranslationLanguage.TRADITIONAL_CHINESE, TranslationLanguage.AUTO).target)
+        assertEquals(TranslationLanguage.CHINESE, TranslationPolicy.direction("こんにちは", TranslationLanguage.AUTO, TranslationLanguage.AUTO).target)
+    }
     @Test fun automaticChineseEnglishDirection() {
         assertEquals(TranslationLanguage.CHINESE, direction("Hello, world!").target)
         assertEquals(TranslationLanguage.ENGLISH, direction("你好，世界").target)

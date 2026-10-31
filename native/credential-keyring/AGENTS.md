@@ -1,0 +1,3 @@
+# Guest凭据密钥环接入
+
+在现有共享D-Bus和PRoot内使用固定GNOME凭据服务及libsecret公开API，接收Host通过同真实UID、版本化有界Unix连接提供的随机密钥。秘密只在内存与加密会话中传输，不进入argv、环境、日志或临时文件；不关闭密钥环加密，不替换已有凭据服务，不删除旧密钥环。旧默认密钥环锁定时保留原行为，只有其正常解锁后才复制并核验凭据，成功后切换默认，原数据保留。Android Keystore与初始化时序归runtime-supervisor。

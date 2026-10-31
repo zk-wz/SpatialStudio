@@ -19,6 +19,16 @@ object DesktopEntryParser {
         }
     }
 
+    /** NoDisplay hides launcher cards, not MIME handlers; desktop environment exclusions still apply. */
+    internal fun fileHandlerAllowed(text: String): Boolean {
+        val group = firstGroup(text, "Desktop Entry") ?: return false
+        val current = setOf("SpatialDesktop", "PICO")
+        val only = group["OnlyShowIn"].orEmpty().split(';').filter(String::isNotEmpty)
+        val excluded = group["NotShowIn"].orEmpty().split(';').any { it in current }
+        if (excluded || only.isNotEmpty() && only.none { it in current }) return false
+        return !group["NoDisplay"].equals("true", true) || group["MimeType"].orEmpty().split(';').any { it.matches(Regex("[a-z0-9][a-z0-9.+-]*/[a-z0-9.+-]+")) }
+    }
+
     private fun parseInner(desktopId: String, text: String, locale: String): AppEntry? {
         val group = firstGroup(text, "Desktop Entry") ?: return null
         if (group["Type"] != "Application") return null

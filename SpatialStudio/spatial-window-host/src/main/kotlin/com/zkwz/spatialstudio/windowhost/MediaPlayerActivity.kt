@@ -215,7 +215,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
             onCloseKeyboard = keyboard::close,
             onKeyboardAttach = { keyboard.shortcut = it }, onKeyboardDetach = { if (keyboard.shortcut === it) keyboard.shortcut = null },
             windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
-            scrollEnabled = dragScroll.enabled.takeIf { dragScroll.available }, onScrollChanged = dragScroll.change)
+            scrollEnabled = dragScroll.enabled.takeIf { dragScroll.available }, onScrollChanged = dragScroll.change,
+            translationState = screenshot?.translationState,
+            onOpenTranslation = { screenshotController()?.openTranslation() })
         HostPcKeyboardContent(keyboard, keyboardMode == LinuxKeyboardMode.FULL) {
         androidx.compose.runtime.CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll.enabled) {
         MediaPlayerContent(filesDir, sourceFile, uiSnapshot,

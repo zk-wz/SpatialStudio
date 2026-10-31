@@ -60,7 +60,7 @@ internal object FileManagerWindowDebug {
                         .put("selected", model.selected?.path).put("hasWindowFocus", activity.hasWindowFocus())
                         .put("pathDisplay", JSONObject().put("present", display != null).put("width", display?.width ?: 0)
                             .put("ellipsisStart", layout?.getEllipsisStart(0) ?: -1).put("ellipsisCount", layout?.getEllipsisCount(0) ?: 0))
-                        .put("entries", JSONArray(model.visibleEntries.map { entry -> JSONObject().put("name", entry.name).put("typeLabel",if (entry.directory) JSONObject.NULL else com.zkwz.spatialstudio.files.CommonFileTypes.label(entry.name) ?: JSONObject.NULL).put("path", entry.path).put("directory", entry.directory) }))
+                        .put("entries", JSONArray(model.visibleEntries.map { entry -> JSONObject().put("name", entry.name).put("typeLabel",if (entry.directory) JSONObject.NULL else com.zkwz.spatialstudio.files.CommonFileTypes.label(entry.name) ?: "FILE").put("path", entry.path).put("directory", entry.directory) }))
                         .put("applications", JSONArray(model.applications.orEmpty().map { app -> JSONObject().put("desktopId", app.desktopId).put("name", app.name).put("hasIcon",app.icon != null).put("iconFallback",app.iconIsFallback).put("iconWidth",app.icon?.width ?: 0) })))
                     return@post
                 }
@@ -98,6 +98,11 @@ internal object FileManagerWindowDebug {
                     require(text.length <= 4096 && text.none { it == '\u0000' || it == '\n' || it == '\r' })
                     val tag = requireNotNull(extras?.getString("field"))
                     require(tag in setOf("file-manager-path", "file-manager-name"))
+                    if (tag == "file-manager-path") {
+                        check(DebugFileFields.edit(root, tag, text, extras?.getString("submit") == "true"))
+                        complete(body.put("result", "ok"))
+                        return@post
+                    }
                     fun field(view: View): View? {
                         if (view.tag == tag) return view
                         if (view is ViewGroup) for (i in 0 until view.childCount) field(view.getChildAt(i))?.let { return it }

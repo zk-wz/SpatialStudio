@@ -124,6 +124,7 @@ object CompositorNative {
             transientOverflow: Boolean,
         )
         fun onWindowClose(windowId: String)
+        fun onWindowMinimizeRequest(windowId: String, presentationRevision: Int)
         fun onCloseEscalated(windowId: String, launchId: String?, stage: String)
         fun onFatal(errorCode: Int, detail: String)
         fun onWindowParentChanged(windowId: String, parentId: String?)

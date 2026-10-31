@@ -53,6 +53,8 @@ internal fun NativeWindowSidePanel(
     keyboard: Boolean, keyboardExpanded: Boolean,
     onLock: () -> Unit, onScroll: (Boolean) -> Unit, onKeyboard: () -> Unit,
     onKeyboardAttach: (View) -> Unit, onKeyboardDetach: (View) -> Unit,
+    placementKey: TranslationSidePlacement? = null, trackingResize: Boolean = false,
+    translationOpen: Boolean = false, onTranslation: (() -> Unit)? = null,
 ) {
     var requestedOpen by remember(windowKey) { mutableStateOf(false) }
     var largeWindow by remember(windowKey) { mutableStateOf(false) }
@@ -61,18 +63,41 @@ internal fun NativeWindowSidePanel(
     var toolsReady by remember(windowKey) { mutableStateOf(false) }
     var committedFrames by remember(windowKey) { mutableIntStateOf(0) }
     val hoverGate = remember(windowKey) { SidePanelHoverGate() }
-    val geometry = sidePanelGeometry((if (protection) 1 else 0) + (if (scroll != null) 1 else 0) + (if (keyboard) 1 else 0))
+    val geometry = sidePanelGeometry((if (protection) 1 else 0) + (if (scroll != null) 1 else 0) + (if (keyboard) 1 else 0) + (if (onTranslation != null) 1 else 0))
     val density = LocalDensity.current
     val view = LocalView.current
     val openSize = with(density) { IntSize(geometry.width.dp.roundToPx(), geometry.height.dp.roundToPx()) }
     val handleSize = with(density) { IntSize(geometry.handleWidth.dp.roundToPx(), geometry.handleHeight.dp.roundToPx()) }
     var measuredSize by remember(windowKey) { mutableStateOf(IntSize.Zero) }
+    var lastPlacement by remember(windowKey) { mutableStateOf(placementKey) }
+    var relocationPending by remember(windowKey) { mutableStateOf(false) }
     // A pointer arriving during entry must not start a press that becomes a click at animation end.
-    val ready = toolsReady && requestedOpen && reveal.value == 1f && !reveal.isRunning && measuredSize == openSize
+    val ready = !trackingResize && !relocationPending && lastPlacement == placementKey && toolsReady && requestedOpen && reveal.value == 1f && !reveal.isRunning && measuredSize == openSize
     val marker = remember(windowKey) { mutableStateOf<SidePanelHandle?>(null) }
     val attach by rememberUpdatedState(onKeyboardAttach)
     val detach by rememberUpdatedState(onKeyboardDetach)
-    LaunchedEffect(requestedOpen, openSize, handleSize, view) {
+    val hoverEnabled by rememberUpdatedState(!trackingResize)
+    // Native placement follows the panel continuously. Its movement must not restart
+    // hide/reveal animations at every pixel or unmount the toolbar during a resize.
+    val animatedPlacement = if (trackingResize) null else placementKey
+    SideEffect { if (trackingResize) lastPlacement = placementKey }
+    LaunchedEffect(requestedOpen, openSize, handleSize, view, animatedPlacement, trackingResize) {
+        if (trackingResize) {
+            hoverGate.relocated(android.os.SystemClock.uptimeMillis())
+            relocationPending = false
+            toolsReady = false
+            requestedOpen = largeWindow
+            reveal.snapTo(if (largeWindow) 1f else 0f)
+            arrow.snapTo(if (largeWindow) 0f else 1f)
+            return@LaunchedEffect
+        }
+        val relocated = lastPlacement != placementKey
+        if (relocated) {
+            lastPlacement = placementKey
+            relocationPending = true
+            hoverGate.relocated(android.os.SystemClock.uptimeMillis())
+            requestedOpen = false
+        }
         toolsReady = false
         suspend fun committed(size: IntSize) {
             awaitSidePanelFrame(marker.value?.rootView ?: view.rootView, size)
@@ -88,6 +113,11 @@ internal fun NativeWindowSidePanel(
             reveal.animateTo(1f, layoutTween(sidePanelTransitionMs))
             toolsReady = true
         } else {
+            if (relocationPending && !largeWindow) {
+                arrow.snapTo(0f)
+                snapshotFlow { measuredSize }.first { it == handleSize }
+                committed(handleSize)
+            }
             if (largeWindow) {
                 arrow.snapTo(0f)
                 reveal.animateTo(0f, layoutTween(sidePanelTransitionMs))
@@ -96,7 +126,10 @@ internal fun NativeWindowSidePanel(
                 snapshotFlow { measuredSize }.first { it == handleSize }
                 committed(handleSize)
             }
-            if (measuredSize == handleSize) hoverGate.collapsed(android.os.SystemClock.uptimeMillis())
+            if (measuredSize == handleSize) {
+                hoverGate.collapsed(android.os.SystemClock.uptimeMillis())
+                relocationPending = false
+            }
             // Fade in only after a transparent small-window frame has actually reached the swap chain.
             arrow.animateTo(1f, layoutTween(120))
         }
@@ -109,6 +142,8 @@ internal fun NativeWindowSidePanel(
         if (keyboard) add(NativeSideControl("full-keyboard-shortcut", keyboardExpanded,
             R.drawable.ic_full_keyboard,
             if (keyboardExpanded) R.string.side_control_keyboard_close_hint else R.string.side_control_keyboard_hint, onKeyboard))
+        if (onTranslation != null) add(NativeSideControl("window-translation", translationOpen,
+            R.drawable.ic_window_translate, if (translationOpen) R.string.side_control_translation_close_hint else R.string.side_control_translation_hint, onTranslation))
     }
     SideEffect {
         marker.value?.let {
@@ -133,6 +168,7 @@ internal fun NativeWindowSidePanel(
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (!hoverEnabled) continue
                     val change = event.changes.firstOrNull() ?: continue
                     val position = change.position
                     val currentSize = measuredSize

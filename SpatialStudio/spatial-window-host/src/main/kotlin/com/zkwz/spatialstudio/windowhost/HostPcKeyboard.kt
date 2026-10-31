@@ -40,6 +40,7 @@ internal class HostPcKeyboardController(private val restoreWindow: () -> Unit, v
     fun releaseEditor(view: View) {
         if (activeView === view) { connection?.retire(); connection = null; session = null; activeView = null }
     }
+    fun releaseEditor(view: View, token: Any) { if (session === token) releaseEditor(view) }
     var shortcut: View? = null
     private var session: Any? = null
     internal var connection: HostPcInputConnection? = null
@@ -216,7 +217,7 @@ private class HostPcInputView(context: android.content.Context, private val cont
 }
 
 /** Native editing keeps normal selection, Ctrl shortcuts and editor actions in the focused path field. */
-internal class HostPcEditText(context: android.content.Context) : android.widget.EditText(context) {
+internal open class HostPcEditText(context: android.content.Context) : android.widget.EditText(context) {
     var keyboard: HostPcKeyboardController? = null
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
         val original = super.onCreateInputConnection(outAttrs) ?: return null

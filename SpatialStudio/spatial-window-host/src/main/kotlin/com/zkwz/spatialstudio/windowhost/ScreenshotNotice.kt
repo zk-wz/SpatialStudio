@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 /** Immediate, replaceable feedback. It never enters Android's global Toast queue. */
 internal class ScreenshotNotice {
     private var label: Int? by mutableStateOf(null)
+    private var message: String? by mutableStateOf(null)
     private var serial by mutableStateOf(0)
     private var rootRef: WeakReference<View>? = null
     var shownAt = 0L
@@ -35,18 +36,21 @@ internal class ScreenshotNotice {
     var attachedAt = 0L
         private set
     val root get() = rootRef?.get()
-    val visible get() = label != null
-    fun show(value: Int) { shownAt = android.os.SystemClock.elapsedRealtime(); label = value; serial++ }
+    val visible get() = label != null || message != null
+    fun show(value: Int) { shownAt = android.os.SystemClock.elapsedRealtime(); message = null; label = value; serial++ }
+
+    fun show(value: String) { shownAt = android.os.SystemClock.elapsedRealtime(); label = null; message = value; serial++ }
 
     @Composable
     fun Content() {
-        val resource = label ?: return
+        val text = message ?: label?.let { stringResource(it) } ?: return
         val generation = serial
-        LaunchedEffect(generation) { delay(1800); if (serial == generation) label = null }
-        val text = stringResource(resource)
+        LaunchedEffect(generation) { delay(1800); if (serial == generation) { label = null; message = null } }
         val density = LocalDensity.current
         val style = TextStyle(color = Color.White,fontSize = 14.sp)
-        val measured = rememberTextMeasurer().measure(AnnotatedString(text),style,maxLines = 1,softWrap = false).size
+        val maxWidth = (LocalView.current.rootView.width - with(density) { 56.dp.roundToPx() }).coerceAtLeast(with(density) { 160.dp.roundToPx() })
+        val measured = rememberTextMeasurer().measure(AnnotatedString(text), style, maxLines = 3,
+            constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxWidth)).size
         val width = measured.width+with(density) { 24.dp.roundToPx() }
         val height = measured.height+with(density) { 16.dp.roundToPx() }
         val gap = with(density) { 16.dp.roundToPx() }
@@ -73,7 +77,7 @@ internal class ScreenshotNotice {
                 onDispose { root.removeOnAttachStateChangeListener(listener); if (rootRef?.get() === root) rootRef = null }
             }
             Box(Modifier.fillMaxSize().background(Color(0xF0222830),RoundedCornerShape(8.dp)),contentAlignment = Alignment.Center) {
-                BasicText(text,style = style,maxLines = 1,softWrap = false)
+                BasicText(text, style = style, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }

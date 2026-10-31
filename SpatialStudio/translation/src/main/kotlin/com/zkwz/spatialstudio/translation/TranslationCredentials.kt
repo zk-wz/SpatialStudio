@@ -24,8 +24,8 @@ class TranslationCredentials(context: Context) {
         return cipher.doFinal(packed.copyOfRange(12, packed.size)).toString(Charsets.UTF_8)
     }
     @Synchronized fun save(value: String) {
-        val secret = value.trim()
-        require(secret.length <= 512 && secret.none { it.isWhitespace() || it.code < 32 })
+        val secret = value
+        require(secret.length <= TranslationKeyConfiguration.MAX_LENGTH)
         if (secret.isEmpty()) { file.delete(); return }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())

@@ -30,7 +30,7 @@ class DragScrollPreferencesTest {
         }
     }
     @Test fun collapsedHandleAndAllEnabledButtonsFitInOneCompactPanel() {
-        for (count in 1..3) {
+        for (count in 1..4) {
             val geometry = sidePanelGeometry(count)
             assertEquals(64, geometry.width)
             assertEquals(40, geometry.handleHeight)

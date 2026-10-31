@@ -75,6 +75,27 @@ class SidePanelHoverGateTest {
         assertFalse(gate.targetOpen)
     }
 
+    @Test fun relocationDropsOldHoverAndWaitsForFreshMovementAfterTheNewFrame() {
+        val gate = SidePanelHoverGate()
+        gate.enter(1, true)
+        assertTrue(gate.targetOpen)
+        gate.relocated(10)
+        assertFalse(gate.targetOpen)
+        gate.enter(11, true)
+        gate.move(12, true, true, true)
+        assertFalse(gate.targetOpen)
+        gate.observePosition(9f, 20f, 40)
+        gate.collapsed(20)
+        gate.move(19, true, true, true)
+        gate.enter(21, true)
+        gate.move(22, false, true, true)
+        assertFalse(gate.targetOpen)
+        assertFalse(gate.observePosition(2f, 20f, 40))
+        val moved = gate.observePosition(3f, 20f, 40)
+        gate.move(23, moved, true, true)
+        assertTrue(gate.targetOpen)
+    }
+
     private fun closedAfterExit() = SidePanelHoverGate().apply {
         enter(1, overHandle = true)
         exit(2)

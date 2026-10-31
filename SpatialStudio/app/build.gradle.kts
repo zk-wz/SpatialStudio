@@ -22,6 +22,10 @@ val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
 val initializationGate = providers.gradleProperty("initializationGate").orElse("false").get().let {
     it.toBooleanStrictOrNull() ?: throw GradleException("initializationGate must be true or false")
 }
+val initializationGateId = providers.gradleProperty("initializationGateId").orElse("initialization").get().also {
+    require(it.matches(Regex("initialization(?:\\.[a-z][a-z0-9]{0,19})?"))) { "invalid initializationGateId" }
+    require(initializationGate || it == "initialization") { "initializationGateId requires initializationGate=true" }
+}
 // Debug-only bounded raw-syscall benchmark; never packaged in Release.
 val syscallCostJniDir = layout.buildDirectory.dir("syscallCostJni")
 val buildSyscallCost by tasks.registering(Exec::class) {
@@ -498,7 +502,7 @@ android {
     buildTypes {
         getByName("debug") {
             if (initializationGate) {
-                applicationIdSuffix = ".initialization"
+                applicationIdSuffix = ".$initializationGateId"
                 versionNameSuffix = "-initialization-gate"
                 resValue("string", "initialization_gate_label", "SpatialStudio 初始化验证")
                 manifestPlaceholders["applicationLabel"] = "@string/initialization_gate_label"

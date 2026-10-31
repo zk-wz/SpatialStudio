@@ -19,7 +19,7 @@ class ChromiumLaunchTest {
         assertTrue(out.contains("--ozone-platform=wayland"))
         assertFalse(out.contains("--no-sandbox"))
         assertTrue(out.contains("--use-gl=angle"))
-        assertTrue(out.contains("--use-angle=gles"))
+        assertTrue(out.contains("--use-angle=vulkan"))
         assertTrue(out.contains("--disable-features=Vulkan"))
         assertFalse(out.contains("--disable-gpu-sandbox"))
         assertFalse(out.contains("--ignore-gpu-blocklist"))
@@ -72,6 +72,14 @@ class ChromiumLaunchTest {
         )
         assertFalse(out.contains("--ozone-platform=wayland"))
         assertFalse(out.contains("--no-sandbox"))
+    }
+
+    @Test
+    fun `preserves an explicit angle backend without appending another`() {
+        val argv = listOf("electron", "--use-angle=gles")
+        val out = ChromiumLaunch.adjust(argv)
+
+        assertEquals(listOf("--use-angle=gles"), out.filter { it.startsWith("--use-angle=") })
     }
 
     @Test

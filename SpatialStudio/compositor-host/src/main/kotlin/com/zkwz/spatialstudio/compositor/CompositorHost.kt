@@ -168,6 +168,12 @@ class CompositorHost(
             }
         }
 
+        override fun onWindowMinimizeRequest(windowId: String, presentationRevision: Int) {
+            mainHandler.post {
+                windowHost.minimizeLinuxWindow(WindowId(windowId), presentationRevision)
+            }
+        }
+
         override fun onWindowClose(windowId: String) {
             mainHandler.post {
                 pendingClientResizes.remove(windowId)

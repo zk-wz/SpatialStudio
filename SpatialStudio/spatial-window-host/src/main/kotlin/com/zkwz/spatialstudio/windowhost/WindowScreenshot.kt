@@ -47,6 +47,7 @@ internal class WindowScreenshot(
     private val completeCapture: ((Bitmap, Rect) -> Boolean)? = null,
     private val allowCaptureShortcut: Boolean = true,
     private val copyToGuest: (ByteArray) -> Unit,
+    private val translationInput: TranslationInputController = TranslationInputController(),
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -56,11 +57,13 @@ internal class WindowScreenshot(
     private var pending = false
     private var destroyed = false
     private var selectedImage: ((Bitmap) -> Unit)? = null
-    private val translation = TranslationWindow(activity, if (linuxSurface != null) id else null) { consume ->
+    private val translation = TranslationWindow(activity, id, if (linuxSurface != null) id else null, translationInput) { consume ->
         cancel("translation")
         selectedImage = consume
         start()
     }
+    internal val translationState get() = translation.sidebarState
+    internal fun openTranslation() = translation.openInput()
     private val shortcuts = ScreenshotShortcutKeys(activity, if (allowCaptureShortcut) ::start else null) {
         (overlay as? ScreenshotEditor)?.let { it.export(ScreenshotOutput.PIN); true } ?: false
     }
@@ -102,8 +105,8 @@ internal class WindowScreenshot(
     init { root.addOnLayoutChangeListener(layoutListener) }
 
     @Composable
-    fun ControlsPanel() {
-        translation.Content()
+    fun ControlsPanel(includeTranslationPanel: Boolean = true) {
+        if (includeTranslationPanel) translation.Content()
         val owner = overlay
         val crop = currentCrop
         if (owner != null && crop != null) {
@@ -119,7 +122,8 @@ internal class WindowScreenshot(
 
     fun key(event: KeyEvent): Boolean {
         if (destroyed) return false
-        if (translation.key(event)) return true
+        val dismissingCapture = active && event.keyCode in setOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK)
+        if (!dismissingCapture && translation.key(event)) return true
         if (saveDialog.key(event)) return true
         if (event.keyCode == cancelKey) {
             if (event.action == KeyEvent.ACTION_UP) cancelKey = null
@@ -152,15 +156,17 @@ internal class WindowScreenshot(
 
     /** Consume both Android Back deliveries, including the callback after the overlay was removed. */
     fun platformBack(): Boolean {
-        if (translation.back()) return true
         if (saveDialog.platformBack()) return true
-        if (!active) return false
+        if (!active) return translation.back()
         if (backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis())) cancel()
         return true
     }
 
     /** Activity coordinates. Dispatch editing only into our isolated tree, never into the guest. */
     fun motion(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN ||
+            event.actionMasked == MotionEvent.ACTION_BUTTON_PRESS && event.actionButton == MotionEvent.BUTTON_PRIMARY)
+            translationInput.blur()
         val origin = IntArray(2).also(root::getLocationInWindow)
         if (event.x.isFinite() && event.y.isFinite()) {
             val content = contentBounds()

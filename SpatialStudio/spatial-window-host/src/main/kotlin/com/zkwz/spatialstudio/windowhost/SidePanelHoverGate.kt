@@ -9,6 +9,7 @@ internal class SidePanelHoverGate {
     private var settledAfter = Long.MIN_VALUE
     private var lastX: Float? = null
     private var lastCenteredY = 0f
+    private var relocatedPosition = false
 
     /** Hover changes need their own history; touch-drag previousPosition is not a hover delta. */
     fun observePosition(x: Float, y: Float, height: Int): Boolean {
@@ -40,10 +41,26 @@ internal class SidePanelHoverGate {
         settledAfter = time
     }
 
+    /** Old hover coordinates and presses cannot survive a spatial relocation. */
+    fun relocated(time: Long) {
+        relocatedPosition = true
+        targetOpen = false
+        closing = true
+        needsMotion = true
+        settledAfter = time
+        lastX = null
+        lastCenteredY = 0f
+    }
+
     /** Called once the collapsed layout and its frame are ready, never on a timer. */
     fun collapsed(time: Long) {
         if (!closing) return
         closing = false
         settledAfter = time
+        if (relocatedPosition) {
+            lastX = null
+            lastCenteredY = 0f
+            relocatedPosition = false
+        }
     }
 }

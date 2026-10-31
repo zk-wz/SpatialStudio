@@ -234,3 +234,7 @@ PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite 
 截图专项Debug入口位于DeviceDebugProvider与DebugScreenshot：screenshot-snap-fixture验证固定嵌套矩形，window-screenshot-input的select-fixture把同一原窗截图和连续拖拽作为一次手势，screenshot-action按实际按钮坐标分发，screenshot-state只返回尺寸/阶段/控件位置，screenshot-pin-capture用PixelCopy取自有贴图窗口；screenshot-tooltip-capture取当前Editor的原生提示根，screenshot-action的hover-/leave-注入鼠标悬停、hint-调用实际按钮长按以集中核对定位与层级，不能把长按结果写为实体鼠标验证；text-point-fixture要求已选择文字工具后注入图像落点，text-reopen-fixture点当前文字中心，finish-text-fixture发送Enter，rotate-text-fixture按实际手柄坐标执行原子旋转。文字夹具固定为SpatialStudio，不接受任意正文；screenshot-state的save只含保存阶段/原生根尺寸/层级与控件坐标，save-dialog-*按保存窗真实坐标操作，save-path-fixture与save-name-fixture只创建本轮唯一目录和固定PNG名，不接受用户路径正文；PNG仅进入本轮私有cache和tmp，完成后精确清理，不代表实体键鼠或头显最终合成。
 
 侧栏采用系统原生hover统一鼠标/手柄/目光后，Debug side_panel_transition明确返回system_native_not_observable，side_panel_hover不伪造系统悬停；hand_protection_click的direct仅验证业务回调，不证明原生命中或动画禁点。设备可核对单个附属根的固定最大画布、控制项与真实IME状态，动态裁切/位移/alpha、隐藏区域命中、动画期间按下到位后松开及反向过程必须通过真实系统输入和最终空间画面验证。一个自有空播放器复用，不批量打开媒体；不记录目光坐标或输入正文到产品日志。
+
+`build-file-associations-linux.sh`复用全局Zig和项目ARM sysroot的GLib/GIO头与动态库生成轻量Guest元数据进程，由runtime-supervisor的preBuild打包；不下载第二套运行库。`test-file-associations.py`在项目tmp链接宿主GLib执行生产C源码，核对隔离默认设置读回、GAppInfoMonitor刷新、连续缓存查询、真实peer UID拒绝及断连退出；ARM/PRoot另以最终Debug验证，主机耗时不代替设备延迟。
+
+凭据专项使用`keyring_device_gate.py --id initialization.<名称>`，只接受本轮初始化Gate创建记录对应的独立Debug安装；在真实共享总线通过标准libsecret存取固定非真实凭据，验证锁定旧保险箱不切默认、正常解锁后迁移及会话重启，保留源保险箱，不读取或清理用户凭据。`initialization_gate.py --id`与Gradle的`-PinitializationGateId`必须匹配，默认标识保持原值；已有验证安装不覆盖或删除。验证只创建自有数据，不新增图形窗口；最终原应用入口另做一次必要复验。

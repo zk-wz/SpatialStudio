@@ -42,6 +42,7 @@ class GuestAppLauncher(
     private val supervisor: RuntimeSupervisor,
     private val languageEnvironment: suspend () -> Map<String, String> = { emptyMap() },
     private val codecEnvironment: suspend () -> Map<String, String> = { emptyMap() },
+    private val ensureCredentials: suspend () -> CredentialReadiness = { CredentialReadiness.READY },
     private val fontEnvironment: suspend () -> Map<String, String> = { emptyMap() },
 ) {
 
@@ -114,6 +115,7 @@ class GuestAppLauncher(
     suspend fun launchTerminalResult(): LaunchOutcome {
         return rememberName(GuestApplicationName("com.zkwz.spatialstudio.terminal", "终端", true), launchUserApplication(
             argv = listOf("/usr/bin/foot", "--app-id=com.zkwz.spatialstudio.terminal"),
+            requireCredentials = false,
         ))
     }
 
@@ -128,6 +130,15 @@ class GuestAppLauncher(
             extraEnv = extraEnv,
         ))
     }
+
+    /** Fixed metadata worker: no windows, audio, codecs or credential-unlock dependency. */
+    internal suspend fun launchFileMetadataService(binary: String, endpoint: String, configuration: Map<String, String>): LaunchOutcome = supervisor.withRuntimeUse {
+        require(binary.startsWith("/mnt/android/") && endpoint.startsWith("spatial-files-"))
+        supervisor.launchCommand(argv = listOf(binary, endpoint, android.os.Process.myUid().toString()),
+            env = mapOf("XDG_DATA_DIRS" to "${com.zkwz.spatialstudio.rootfs.HostApplications.DATA_DIRECTORY}:/usr/local/share:/usr/share",
+                "XDG_RUNTIME_DIR" to "/run/spatialdesktop") + languageEnvironment() + configuration,
+            uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = 1000)
+    } ?: LaunchOutcome.NotRunning
 
     private fun rememberName(name: GuestApplicationName?, outcome: LaunchOutcome): LaunchOutcome {
         if (name != null && outcome is LaunchOutcome.TimedOut) {
@@ -172,6 +183,7 @@ class GuestAppLauncher(
     private suspend fun launchUserApplication(
         argv: List<String>,
         extraEnv: Map<String, String> = emptyMap(),
+        requireCredentials: Boolean = true,
     ): LaunchOutcome = supervisor.withRuntimeUse {
         launchAfterAudioStartAttempt(
             ensureAudio = ::ensureAudioSidecar,
@@ -194,6 +206,9 @@ class GuestAppLauncher(
                         fields = mapOf("reason" to "session_bus_unavailable"))
                     return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "session_bus_unavailable")
                 }
+                if (requireCredentials && ensureCredentials() == CredentialReadiness.UNAVAILABLE) {
+                    return@userLaunch LaunchOutcome.Failed(ErrorCode.GUEST_CMD_LAUNCH_FAILED, "credential_keyring_unavailable")
+                }
                 val fonts = try { fontEnvironment() + languageEnvironment() + codecEnvironment() }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
@@ -211,6 +226,11 @@ class GuestAppLauncher(
             },
         )
     } ?: LaunchOutcome.NotRunning
+
+    /** Initialization and every session use the same preparation as application launch. */
+    suspend fun prepareSessionCredentials(): CredentialReadiness = supervisor.withRuntimeUse {
+        if (!sessionBus.ensureReady()) CredentialReadiness.UNAVAILABLE else ensureCredentials()
+    } ?: CredentialReadiness.UNAVAILABLE
 
     private suspend fun ensureAudioSidecar(): Boolean = audioSidecarMutex.withLock {
         if (supervisor.guests.value.any { it.argv.firstOrNull() == "/usr/bin/pulseaudio" }) {

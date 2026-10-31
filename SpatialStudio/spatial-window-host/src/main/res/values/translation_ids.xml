@@ -1,1 +1,8 @@
-<resources><item name="translation_speech_controller" type="id"/></resources>
+<resources>
+    <item name="translation_speech_controller" type="id" />
+    <item name="translation_action_center" type="id" />
+    <item name="translation_resize_bounds" type="id" />
+    <item name="translation_input_focus" type="id" />
+    <item name="translation_panel_motion" type="id" />
+    <item name="translation_resize_phase" type="id" />
+</resources>

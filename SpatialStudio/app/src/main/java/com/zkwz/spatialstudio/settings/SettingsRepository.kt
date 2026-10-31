@@ -30,6 +30,7 @@ import org.json.JSONTokener
 import com.zkwz.spatialstudio.translation.TranslationPreferences
 import com.zkwz.spatialstudio.translation.TranslationAction
 import com.zkwz.spatialstudio.translation.TranslationProvider
+import com.zkwz.spatialstudio.translation.TranslationLanguage
 
 data class AppPreferences(
     val linuxFontSize: GuestFontSize = GuestFontSize.MEDIUM,
@@ -125,7 +126,9 @@ internal object SettingsCodec {
                                 (doc.optJSONArray("translation.providers") ?: org.json.JSONArray()).let { rows ->
                                     TranslationProvider.entries.filter { provider -> (0 until rows.length()).any { rows.opt(it) == provider.name } }.toSet()
                                 },
-                            bindings = readTranslationBindings(doc)),
+                            bindings = readTranslationBindings(doc),
+                            defaultSource = TranslationLanguage.fromCode(doc.opt("translation.defaultSource") as? String),
+                            defaultTarget = TranslationLanguage.fromCode(doc.opt("translation.defaultTarget") as? String)),
                         windowHandProtection = doc.opt("window.handProtection") == true,
                         windowHandProtectionDefaultLocked = doc.opt("window.handProtectionDefaultLocked") == true,
                         windowDragScroll = doc.opt("window.dragScroll") as? Boolean ?: true,
@@ -181,6 +184,8 @@ internal object SettingsCodec {
         .put("screenshot.capture", values.screenshot.capture?.wireValue ?: JSONObject.NULL)
         .put("screenshot.pin", values.screenshot.pin?.wireValue ?: JSONObject.NULL)
         .put("screenshot.closeAll", values.screenshot.closeAll?.wireValue ?: JSONObject.NULL)
+        .put("translation.defaultSource", values.translation.defaultSource.code)
+        .put("translation.defaultTarget", values.translation.defaultTarget.code)
         .put("translation.enabled", values.translation.enabled)
         .put("translation.providers", org.json.JSONArray(TranslationProvider.entries.filter { it in values.translation.providers }.map { it.name }))
         .apply { TranslationAction.entries.forEach { action -> put("translation.${action.name.lowercase()}", values.translation.binding(action) ?: JSONObject.NULL) } }
@@ -290,6 +295,7 @@ class SettingsRepository(
     fun saveScreenshotEnabled(value: Boolean) = saveScreenshot { it.copy(enabled = value) }
     fun saveScreenshotShortcut(action: ScreenshotShortcutAction, value: ScreenshotShortcut?) = saveScreenshot { it.withShortcut(action, value) }
     fun resetScreenshotShortcuts() = saveScreenshot { ScreenshotPreferences(enabled = it.enabled) }
+    fun saveTranslationDefaults(source: TranslationLanguage, target: TranslationLanguage) = saveTranslation { it.copy(defaultSource = source, defaultTarget = target) }
     fun saveTranslationEnabled(value: Boolean) = saveTranslation { it.copy(enabled = value) }
     fun saveTranslationProvider(provider: TranslationProvider, enabled: Boolean) = saveTranslation {
         it.copy(providers = if (enabled) it.providers + provider else it.providers - provider)

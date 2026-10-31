@@ -54,6 +54,7 @@ struct JniCompositorCallbacks {
     on_window_frame_submitted: jni::objects::JMethodID,
     on_window_resize_request: jni::objects::JMethodID,
     on_window_close: jni::objects::JMethodID,
+    on_window_minimize_request: jni::objects::JMethodID,
     on_close_escalated: jni::objects::JMethodID,
     on_fatal: jni::objects::JMethodID,
     on_window_parent_changed: jni::objects::JMethodID,
@@ -170,6 +171,27 @@ impl CompositorCallbacks for JniCompositorCallbacks {
                 )
                 .map(|_| ())
             }
+        });
+    }
+
+    fn on_window_minimize_request(&self, window_id: String, presentation_revision: u32) {
+        let _ = with_env(|env| {
+            env.with_local_frame(4, |env| {
+                let wid: JObject = env.new_string(window_id)?.into();
+                let args = [
+                    JValue::Object(&wid).as_jni(),
+                    JValue::Int(presentation_revision as i32).as_jni(),
+                ];
+                unsafe {
+                    env.call_method_unchecked(
+                        &self.listener,
+                        self.on_window_minimize_request,
+                        ReturnType::Primitive(Primitive::Void),
+                        &args,
+                    )
+                    .map(|_| ())
+                }
+            })
         });
     }
 
@@ -608,6 +630,14 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
 
     let callbacks = Arc::new(JniCompositorCallbacks {
         listener: global_listener,
+        on_window_minimize_request: match env.get_method_id(
+            &class,
+            "onWindowMinimizeRequest",
+            "(Ljava/lang/String;I)V",
+        ) {
+            Ok(method) => method,
+            Err(_) => return to_jstring(&mut env, &err_json(5001, "minimize listener missing")),
+        },
         on_window_request,
         on_window_frame_submitted: match env.get_method_id(
             &class,

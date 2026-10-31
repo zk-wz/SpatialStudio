@@ -35,6 +35,7 @@ object Events {
     const val CONTAINER_OPEN_REQUEST = "container_open_request"
     const val CONTAINER_OPENED = "container_opened"
     const val CONTAINER_RESTORE_REQUEST = "container_restore_request"
+    const val CONTAINER_MINIMIZE_REQUEST = "container_minimize_request"
     const val CONTAINER_CLOSE_REQUEST = "container_close_request"
     const val CONTAINER_CLOSED = "container_closed"
     const val SURFACE_CREATED = "surface_created"

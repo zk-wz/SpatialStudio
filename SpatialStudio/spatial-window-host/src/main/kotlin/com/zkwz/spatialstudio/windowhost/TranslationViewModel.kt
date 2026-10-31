@@ -19,21 +19,36 @@ internal data class TranslationUiState(
     val results: Map<TranslationProvider, TranslationResult> = emptyMap(),
     val failure: TranslationFailure? = null,
     val providers: Set<TranslationProvider> = TranslationProvider.entries.toSet(),
-    val expanded: Set<TranslationProvider> = TranslationProvider.entries.toSet(),
-    val widthDp: Float = 400f,
+    val expanded: Set<TranslationProvider> = emptySet(),
+    val widthDp: Float = 320f,
     val heightDp: Float? = null,
+    val inputFocusRequest: Long = 0,
 )
 
-/** One owner per source Activity. Closing or replacing input cancels every old request. */
+/** One retained translation session; its ViewModelStore can move from source to independent window. */
 internal class TranslationViewModel(private val service: TranslationBackend, preferences: Flow<TranslationPreferences>) : ViewModel() {
     private val mutable = MutableStateFlow(TranslationUiState())
     val state = mutable.asStateFlow()
     private var job: Job? = null
     private var revision = 0L
+    private var focusSequence = 0L
+    private var defaults = TranslationPreferences()
+    private fun fresh() = TranslationUiState(providers = defaults.providers, source = defaults.defaultSource, target = defaults.defaultTarget)
+    /** Starting new content must not destroy the already visible surface or its user-adjusted geometry. */
+    private fun contentState(visible: Boolean = true, onlyRecognize: Boolean = false): TranslationUiState {
+        val previous = state.value
+        return fresh().copy(visible = visible, ocrOnly = onlyRecognize,
+            widthDp = if (previous.visible) previous.widthDp else 320f,
+            heightDp = if (previous.visible) previous.heightDp else null,
+            source = if (previous.visible) previous.source else defaults.defaultSource,
+            target = if (previous.visible) previous.target else defaults.defaultTarget)
+    }
     private val requests = mutableMapOf<TranslationProvider, Job>()
     init {
         viewModelScope.launch {
             preferences.collect { settings ->
+                defaults = settings
+                if (!state.value.visible) mutable.update { it.copy(source = settings.defaultSource, target = settings.defaultTarget) }
                 if (!settings.enabled) close()
                 if (state.value.providers != settings.providers) {
                     if (!state.value.recognizing) invalidate()
@@ -53,15 +68,15 @@ internal class TranslationViewModel(private val service: TranslationBackend, pre
         task.start()
     }
     fun open(onlyRecognize: Boolean = false) {
-        invalidate(); releaseImage()
-        mutable.value = TranslationUiState(visible = true, providers = state.value.providers, ocrOnly = onlyRecognize,
-            expanded = if (onlyRecognize) emptySet() else state.value.providers)
+        invalidate()
+        mutable.value = contentState(onlyRecognize = onlyRecognize).copy(inputFocusRequest = ++focusSequence)
     }
-    fun close() { invalidate(); releaseImage(); mutable.value = TranslationUiState(providers = state.value.providers) }
-    fun resize(width: Float, height: Float) { mutable.update { it.copy(widthDp = width.coerceIn(300f, 900f), heightDp = height.coerceIn(240f, 1200f)) } }
+    fun togglePanel() { if (state.value.visible) close() else open() }
+    fun close() { invalidate(); mutable.value = fresh() }
+    fun resize(width: Float, height: Float) { mutable.update { it.copy(widthDp = width.coerceIn(300f, translationMaxWidthDp), heightDp = height.coerceIn(240f, 1200f)) } }
     fun edit(text: String) {
         invalidate()
-        mutable.update { it.copy(text = text.take(TranslationPolicy.MAX_TEXT), recognizing = false, results = emptyMap(), failure = null) }
+        mutable.update { it.copy(text = if (text.isBlank()) "" else text.take(TranslationPolicy.MAX_TEXT), recognizing = false, results = emptyMap(), failure = null) }
     }
     fun languages(source: TranslationLanguage, target: TranslationLanguage) {
         invalidate(); mutable.update { it.copy(source = source, target = target, results = emptyMap(), failure = null, recognizing = false) }
@@ -69,35 +84,57 @@ internal class TranslationViewModel(private val service: TranslationBackend, pre
     }
     fun selection(read: suspend () -> String?) {
         val token = invalidate()
-        releaseImage()
-        mutable.value = TranslationUiState(providers = state.value.providers)
+        mutable.value = contentState(visible = state.value.visible)
         work {
             val text = try { read() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
             if (revision != token) return@work
-            mutable.update { it.copy(visible = true, text = text?.take(TranslationPolicy.MAX_TEXT).orEmpty(),
-                failure = if (text.isNullOrBlank()) TranslationFailure.NO_SELECTION else if (text.length > TranslationPolicy.MAX_TEXT) TranslationFailure.TOO_LONG else null) }
+            mutable.update { it.copy(visible = true, text = text?.take(TranslationPolicy.MAX_TEXT).orEmpty(), inputFocusRequest = ++focusSequence,
+                failure = if (text != null && text.length > TranslationPolicy.MAX_TEXT) TranslationFailure.TOO_LONG else null) }
             if (!text.isNullOrBlank() && text.length <= TranslationPolicy.MAX_TEXT) translate()
         }
     }
+    fun prepareCapture(onlyRecognize: Boolean) {
+        if (!state.value.visible) return
+        invalidate()
+        mutable.value = contentState(onlyRecognize = onlyRecognize)
+    }
+    private fun preview(bitmap: Bitmap): Bitmap? = try {
+        val scale = minOf(1f, 900f / maxOf(bitmap.width, bitmap.height))
+        Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+            .let { if (it === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else it }
+    } catch (_: OutOfMemoryError) { null }
+
+    fun pasteClipboard(read: suspend () -> Bitmap?) {
+        val token = invalidate()
+        mutable.value = contentState(onlyRecognize = true).copy(recognizing = true, inputFocusRequest = ++focusSequence)
+        work {
+            val bitmap = try { read() } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+            if (revision != token || !isActive) { bitmap?.recycle(); return@work }
+            if (bitmap == null) mutable.update { it.copy(recognizing = false, failure = TranslationFailure.IMAGE_PASTE) }
+            else image(bitmap, onlyRecognize = true)
+        }
+    }
+    fun clearImage() {
+        if (state.value.recognizing) invalidate()
+        mutable.update { it.copy(image = null, recognizing = false,
+            failure = if (it.failure in setOf(TranslationFailure.OCR, TranslationFailure.OCR_EMPTY, TranslationFailure.IMAGE_PASTE)) null else it.failure) }
+    }
+    fun submit() { if (!state.value.recognizing) translate() }
     fun image(bitmap: Bitmap, onlyRecognize: Boolean) {
         val token = invalidate()
-        releaseImage()
-        val scale = minOf(1f, 900f / maxOf(bitmap.width, bitmap.height))
-        val preview = try { Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true)
-            .let { if (it === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else it } }
-            catch (_: OutOfMemoryError) {
-                bitmap.recycle()
-                mutable.value = TranslationUiState(visible = true, providers = state.value.providers, failure = TranslationFailure.OCR)
-                return
-            }
-        mutable.value = TranslationUiState(visible = true, image = preview, recognizing = true, ocrOnly = onlyRecognize,
-            providers = state.value.providers, expanded = if (onlyRecognize) emptySet() else state.value.providers)
+        val preview = preview(bitmap) ?: run {
+            bitmap.recycle()
+            mutable.value = contentState(onlyRecognize = onlyRecognize).copy(failure = TranslationFailure.OCR)
+            return
+        }
+        mutable.value = contentState(onlyRecognize = onlyRecognize).copy(image = preview, recognizing = true, inputFocusRequest = ++focusSequence)
         work {
             try {
                 val text = service.recognize(bitmap)
                 if (revision != token) return@work
-                mutable.update { it.copy(text = text.take(TranslationPolicy.MAX_TEXT), recognizing = false,
-                    failure = if (text.isBlank()) TranslationFailure.EMPTY else if (text.length > TranslationPolicy.MAX_TEXT) TranslationFailure.TOO_LONG else null) }
+                mutable.update { it.copy(text = if (text.isBlank()) "" else text.take(TranslationPolicy.MAX_TEXT), recognizing = false,
+                    failure = if (text.isBlank()) TranslationFailure.OCR_EMPTY else if (text.length > TranslationPolicy.MAX_TEXT) TranslationFailure.TOO_LONG else null) }
                 if (text.isNotBlank() && text.length <= TranslationPolicy.MAX_TEXT) {
                     if (!onlyRecognize) translate()
                     else state.value.expanded.intersect(state.value.providers).forEach {
@@ -110,11 +147,15 @@ internal class TranslationViewModel(private val service: TranslationBackend, pre
     }
     fun translate() {
         val value = state.value
+        if (value.recognizing) return
+        if (value.text.isBlank()) {
+            if (value.failure == null) mutable.update { it.copy(failure = TranslationFailure.EMPTY) }
+            return
+        }
         val token = invalidate()
-        if (value.text.isBlank()) { mutable.update { it.copy(failure = TranslationFailure.EMPTY) }; return }
         val direction = TranslationPolicy.direction(value.text, value.source, value.target)
         mutable.update { it.copy(ocrOnly = false, recognizing = false, failure = null, results = emptyMap(),
-            expanded = if (value.ocrOnly) value.providers else it.expanded) }
+            expanded = value.providers) }
         value.providers.forEach { request(it, value.text, direction, token) }
     }
     fun toggle(provider: TranslationProvider) {
@@ -144,7 +185,8 @@ internal class TranslationViewModel(private val service: TranslationBackend, pre
         requests[provider] = task
         task.start()
     }
-    private fun releaseImage() { state.value.image?.recycle() }
+    // Preview bitmaps belong to immutable UI snapshots, including outgoing animated content.
+    // Dropping the last UI reference lets Android reclaim them without recycling a drawn bitmap.
     override fun onCleared() { close() }
 
     class Factory(private val provider: SpatialWindowHostProvider) : ViewModelProvider.Factory {

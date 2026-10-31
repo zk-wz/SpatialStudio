@@ -9,9 +9,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /** Submit a frame at the real companion-window size before exposing content across a resize. */
-internal suspend fun awaitSidePanelFrame(root: View, size: IntSize) {
+internal suspend fun awaitSidePanelFrame(root: View, size: IntSize, awaitVisualState: Boolean = true) {
     // Let Compose apply the transparent visual state before observing its Android drawing pass.
-    withFrameNanos { }
+    if (awaitVisualState) withFrameNanos { }
     suspendCancellableCoroutine<Unit> { continuation ->
         val handler = root.handler
         if (!root.isAttachedToWindow || !root.isHardwareAccelerated || handler == null) {

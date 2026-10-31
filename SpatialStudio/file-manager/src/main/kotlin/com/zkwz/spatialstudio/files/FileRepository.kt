@@ -8,7 +8,7 @@ import java.nio.file.attribute.BasicFileAttributeView
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.util.Locale
 
-data class FileEntry(val path: String, val name: String, val directory: Boolean, val size: Long = 0)
+data class FileEntry(val path: String, val name: String, val directory: Boolean, val size: Long = 0, val linkTarget: String? = null)
 data class FileListing(val entries: List<FileEntry>, val writable: Boolean, val truncated: Boolean = false)
 
 /** An explicitly authorized namespace, shared by pickers and the standalone file manager. */
@@ -61,7 +61,48 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
         return canonical
     }
 
-    fun directory(path: String): File = resolve(path).also { require(it.isDirectory && it.canRead()) }
+    fun directory(path: String): File = resolve(openPath(path)).also { require(it.isDirectory && it.canRead()) }
+
+    /** Follow links only for explicit opening, checking each hop against the authorized namespace. */
+    fun openPath(input: String, current: String = homePath): String {
+        require(input.isNotBlank() && input.length <= 4096 && input.none { it.isISOControl() })
+        val absolute = when { input == "~" -> homePath; input.startsWith("~/") -> homePath + input.drop(1); input.startsWith('/') -> input; else -> "$current/$input" }
+        val pending = java.util.ArrayDeque(absolute.split('/'))
+        var at = "/"
+        var hops = 0
+        while (pending.isNotEmpty()) {
+            val part = pending.removeFirst()
+            if (part.isEmpty() || part == ".") continue
+            if (part == "..") { at = parent(at) ?: "/"; continue }
+            val candidate = at.trimEnd('/') + "/$part"
+            val root = mount(candidate)
+            if (root == null) {
+                require(mounts.any { it.path.startsWith("$candidate/") }) { "link target outside available roots" }
+                at = candidate; continue
+            }
+            val file = File(root.root, candidate.removePrefix(root.path).trimStart('/'))
+            if (!Files.isSymbolicLink(file.toPath())) { at = candidate; continue }
+            require(++hops <= 40) { "symbolic link loop" }
+            val target = Files.readSymbolicLink(file.toPath()).toString()
+            require(target.length <= 4096 && target.none { it.isISOControl() })
+            val physicalTarget = target.removePrefix("/mnt/android")
+            val physical = mounts.filter { physicalTarget == it.root.path || physicalTarget.startsWith(it.root.path + "/") }.maxByOrNull { it.root.path.length }
+            val mapped = if (physical != null) physical.path + physicalTarget.removePrefix(physical.root.path) else target
+            if (mapped.startsWith('/')) at = "/"
+            mapped.split('/').asReversed().forEach(pending::addFirst)
+        }
+        if (mount(at) == null && mounts.any { it.path.startsWith(if (at == "/") "/" else "$at/") }) return at
+        val file = resolve(at)
+        require((file.isFile || file.isDirectory) && file.canRead()) { "unavailable link target" }
+        return at
+    }
+
+    fun openEntry(path: String): FileEntry {
+        val resolved = openPath(path)
+        if (mount(resolved) == null) return FileEntry(resolved, resolved.substringAfterLast('/').ifEmpty { "/" }, true)
+        val file = resolve(resolved)
+        return FileEntry(resolved, file.name, file.isDirectory, if (file.isFile) file.length() else 0)
+    }
     fun pathFor(file: File): String {
         val nominal = file.absoluteFile.toPath().normalize()
         val canonical = file.canonicalFile
@@ -95,7 +136,16 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
         Files.newDirectoryStream(folder.toPath()).use { paths ->
             for (child in paths) {
                 val name = child.fileName.toString()
-                if (Files.isSymbolicLink(child) || (!showHidden && name.startsWith('.'))) continue
+                if (!showHidden && name.startsWith('.')) continue
+                if (Files.isSymbolicLink(child)) {
+                    val entryPath = "${normalized.trimEnd('/')}/$name"
+                    val target = runCatching { Files.readSymbolicLink(child).toString() }.getOrDefault("?")
+                    val opened = runCatching { openEntry(entryPath) }.getOrNull()
+                    if (extensions != null && opened?.directory != true && (opened == null || opened.name.substringAfterLast('.', "").lowercase(Locale.ROOT) !in extensions)) continue
+                    if (entries.size == limit) { truncated = true; break }
+                    entries += FileEntry(entryPath, name, opened?.directory == true, linkTarget = target)
+                    continue
+                }
                 val dir = Files.isDirectory(child, NOFOLLOW_LINKS)
                 if (!dir && (!Files.isRegularFile(child, NOFOLLOW_LINKS) || (extensions != null && name.substringAfterLast('.', "").lowercase(Locale.ROOT) !in extensions))) continue
                 if (entries.size == limit) { truncated = true; break }
@@ -123,9 +173,16 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
         require(!file.exists() || file.isFile || file.isDirectory)
     }
 
-    private fun mutableEntry(path: String): File = resolve(path).also { file ->
+    private fun entryFile(path: String): File {
+        val logical = normalize(path)
+        val file = File(directory(checkNotNull(parent(logical))), logical.substringAfterLast('/'))
         require(mounts.none { it.root == file }) { "mount root is immutable" }
-        require(Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || Files.isDirectory(file.toPath(), NOFOLLOW_LINKS))
+        return file
+    }
+
+    private fun mutableEntry(path: String, allowLink: Boolean = false): File = entryFile(path).also { file ->
+        require(allowLink && Files.isSymbolicLink(file.toPath()) ||
+            Files.isRegularFile(file.toPath(), NOFOLLOW_LINKS) || Files.isDirectory(file.toPath(), NOFOLLOW_LINKS))
         require(file.parentFile!!.canWrite())
     }
 
@@ -138,11 +195,11 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
         move(source, destination)
     }
 
-    /** Confirmation belongs to the caller. Refuse links/special files before removing anything. */
+    /** Confirmation belongs to the caller. Unlink links without traversing their targets. */
     fun delete(path: String) {
-        val source = mutableEntry(path)
-        tree(source) // Check the whole bounded tree before the first mutation.
-        val mount = requireNotNull(mount(normalize(path)))
+        val source = mutableEntry(path, allowLink = true)
+        tree(source, allowLinks = true) // Check the whole bounded tree before the first mutation.
+        val mount = requireNotNull(mounts.filter { source.toPath().startsWith(it.root.toPath()) }.maxByOrNull { it.root.path.length })
         val opened = ArrayList<SecureDirectoryStream<Path>>()
         Files.newDirectoryStream(checkNotNull(mount.root.toPath().parent)).use { stream ->
             val anchor = stream as? SecureDirectoryStream<Path> ?: error("secure directory operations unavailable")
@@ -154,7 +211,7 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
                 fun remove(directory: SecureDirectoryStream<Path>, name: Path, depth: Int) {
                     require(++count <= 10000 && depth < 32)
                     val attrs = requireNotNull(directory.getFileAttributeView(name, BasicFileAttributeView::class.java, NOFOLLOW_LINKS)).readAttributes()
-                    require(!attrs.isSymbolicLink && (attrs.isDirectory || attrs.isRegularFile))
+                    require(attrs.isSymbolicLink || attrs.isDirectory || attrs.isRegularFile)
                     if (attrs.isDirectory) {
                         directory.newDirectoryStream(name, NOFOLLOW_LINKS).use { child ->
                             for (entry in child) remove(child, entry.fileName, depth + 1)
@@ -167,18 +224,22 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
         }
     }
 
-    fun transfer(path: String, directory: String, move: Boolean) {
-        val source = if (move) mutableEntry(path) else resolve(path)
-        val destination = target(directory, source.name)
+    fun transfer(path: String, directory: String, move: Boolean): String {
+        val source = if (move) mutableEntry(path) else entryFile(path).also { require(!Files.isSymbolicLink(it.toPath())) }
+        val folder = this.directory(directory)
+        require(!folder.toPath().startsWith(source.toPath()))
+        val destination = if (!move && Files.exists(File(folder, source.name).toPath(), NOFOLLOW_LINKS))
+            copyTarget(source, directory, "Copy") else target(directory, source.name)
         require(!destination.toPath().startsWith(source.toPath()))
         require(!Files.exists(destination.toPath(), NOFOLLOW_LINKS))
         val tree = tree(source)
         if (move) {
             // A cross-filesystem move must be explicit failure, never a half-deleted source.
             move(source, destination)
-            return
+            return normalize(directory).trimEnd('/') + "/" + destination.name
         }
         copyTree(source, destination, tree)
+        return normalize(directory).trimEnd('/') + "/" + destination.name
     }
 
     /** Exclusive sibling copies preserve extensions and never replace an existing entry. */
@@ -186,14 +247,20 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
         require(suffix.isNotBlank() && suffix.none { it == '/' || it == '\\' || it.isISOControl() })
         val source = mutableEntry(path)
         val folder = checkNotNull(parent(path))
+        val destination = copyTarget(source, folder, suffix)
+        copyTree(source, destination, tree(source))
+        return folder.trimEnd('/') + "/" + destination.name
+    }
+
+    private fun copyTarget(source: File, folder: String, suffix: String): File {
         val dot = if (source.isFile) source.name.lastIndexOf('.').takeIf { it > 0 } ?: source.name.length else source.name.length
         val base = source.name.take(dot)
         val extension = source.name.drop(dot)
+        val parent = directory(folder)
         val destination = (1..1000).asSequence().map { index ->
-            target(folder, "$base - $suffix${if (index == 1) "" else " ($index)"}$extension")
+            File(parent, "$base - $suffix${if (index == 1) "" else " ($index)"}$extension")
         }.firstOrNull { !Files.exists(it.toPath(), NOFOLLOW_LINKS) } ?: error("copy names exhausted")
-        copyTree(source, destination, tree(source))
-        return pathFor(destination)
+        return target(folder, destination.name)
     }
 
     private fun copyTree(source: File, destination: File, tree: List<File>) {
@@ -234,14 +301,15 @@ class FileRepository(home: File, sharedStorage: List<File> = emptyList()) {
         } finally { opened.asReversed().forEach { it.close() } }
     }
 
-    private fun tree(source: File): List<File> {
+    private fun tree(source: File, allowLinks: Boolean = false): List<File> {
         val entries = ArrayList<File>()
         Files.walk(source.toPath(), 32).use { paths ->
             val iterator = paths.iterator()
             while (iterator.hasNext()) {
                 val path = iterator.next()
-                require(entries.size < 10000 && !Files.isSymbolicLink(path))
-                require(Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.isDirectory(path, NOFOLLOW_LINKS))
+                val link = Files.isSymbolicLink(path)
+                require(entries.size < 10000 && (allowLinks || !link))
+                require(allowLinks && link || Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.isDirectory(path, NOFOLLOW_LINKS))
                 require(source == path.toFile() || source.isDirectory && path.startsWith(source.toPath()))
                 // Refuse a truncated traversal before any mutation.
                 require(!Files.isDirectory(path, NOFOLLOW_LINKS) || path.nameCount - source.toPath().nameCount < 32)

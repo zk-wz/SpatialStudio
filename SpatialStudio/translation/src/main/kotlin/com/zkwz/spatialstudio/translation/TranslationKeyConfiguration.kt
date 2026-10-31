@@ -1,21 +1,23 @@
 package com.zkwz.spatialstudio.translation
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-data class TranslationKeyState(val preview: String = "", val checking: Boolean = false, val failure: TranslationFailure? = null)
+data class TranslationKeyState(val preview: String = "", val saving: Boolean = false, val failure: TranslationFailure? = null)
 
-/** UI receives a masked preview only. A failed check never replaces the saved credential. */
+/** Persist edits without authentication. Only actual translation checks credential validity. */
 class TranslationKeyConfiguration(
     private val read: suspend () -> String?,
     private val write: suspend (String) -> Unit,
-    private val validate: suspend (String) -> Unit,
 ) {
     private val mutex = Mutex()
+    private val revisions = java.util.concurrent.atomic.AtomicLong()
     private val mutable = MutableStateFlow(TranslationKeyState())
     val state = mutable.asStateFlow()
 
@@ -30,28 +32,36 @@ class TranslationKeyConfiguration(
 
     fun clearFailure() { mutable.update { it.copy(failure = null) } }
 
-    suspend fun verifyAndSave(value: String): Boolean {
-        if (!mutex.tryLock()) return false
-        mutable.update { it.copy(checking = true, failure = null) }
+    fun saveAsync(value: String, scope: CoroutineScope) {
+        val revision = revisions.incrementAndGet()
+        scope.launch { save(value, revision) }
+    }
+    suspend fun save(value: String): Boolean = save(value, revisions.incrementAndGet())
+    private suspend fun save(value: String, revision: Long): Boolean = mutex.withLock {
+        if (revision != revisions.get()) return@withLock true
+        mutable.update { it.copy(saving = true, failure = null) }
         try {
-            val candidate = value.trim()
-            if (candidate.isEmpty() || candidate.length > 512 || candidate.any { it.code !in 33..126 || it == '*' })
-                throw TranslationException(TranslationFailure.AUTH)
-            validate(candidate)
-            write(candidate)
-            mutable.value = TranslationKeyState(preview = mask(candidate))
-            return true
+            require(value.length <= MAX_LENGTH)
+            write(value)
+            mutable.value = TranslationKeyState(preview = mask(value))
+            true
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) {
             mutable.update { it.copy(failure = (failure as? TranslationException)?.reason ?: TranslationFailure.SERVICE) }
-            return false
+            false
         } finally {
-            mutable.update { it.copy(checking = false) }
-            mutex.unlock()
+            mutable.update { it.copy(saving = false) }
         }
     }
 
     companion object {
+        const val MAX_LENGTH = 512
+        /** Header safety only; no guessed vendor key length. Authentication stays in translate. */
+        fun failureForTranslation(value: String?): TranslationFailure? = when {
+            value.isNullOrBlank() -> TranslationFailure.KEY_REQUIRED
+            value.length > MAX_LENGTH || value.any { it.code !in 33..126 || it == '*' } -> TranslationFailure.AUTH
+            else -> null
+        }
         fun mask(value: String): String = when {
             value.isEmpty() -> ""
             value.length <= 8 -> "********"

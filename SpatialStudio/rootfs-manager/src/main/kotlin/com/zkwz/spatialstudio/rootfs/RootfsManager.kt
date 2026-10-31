@@ -67,10 +67,10 @@ class RootfsManager internal constructor(
 
         private const val CHROMIUM_FLAGS_BODY =
             "# SpatialStudio-managed Chromium flags.\n" +
-                "# Chromium Wayland only permits ANGLE backends; ANGLE OpenGLES loads Mesa EGL/Zink.\n" +
+                "# ANGLE Vulkan uses Turnip/KGSL without requiring a GBM/DRM display.\n" +
                 "--ozone-platform=wayland\n" +
                 "--use-gl=angle\n" +
-                "--use-angle=gles\n" +
+                "--use-angle=vulkan\n" +
                 "--disable-features=Vulkan\n"
 
         private const val FOOT_INI_BODY =
@@ -707,6 +707,7 @@ class RootfsManager internal constructor(
 
     /** Called with this tree's use lease after installation and before GUI launch. */
     fun ensureApplicationDefaults(rootfsDir: File) {
+        TerminalDefaults.ensureInstalled(rootfsDir, paths.home)
         prepareDesktopIntegration(rootfsDir)
         runCatching { ensureGimpSessionDefaults(rootfsDir) }
             .onFailure { logIdentityWarn("gimp-session-default", it) }

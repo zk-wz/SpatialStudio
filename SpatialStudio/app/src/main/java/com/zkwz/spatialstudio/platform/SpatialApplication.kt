@@ -1,5 +1,8 @@
 package com.zkwz.spatialstudio.platform
 
+import com.zkwz.spatialstudio.catalog.fileApplicationChoices
+import kotlinx.coroutines.sync.withLock
+
 import android.app.Application
 import android.os.ParcelFileDescriptor
 import android.os.Process
@@ -55,18 +58,37 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
         graph.appScope.launch(Dispatchers.IO) {
             val success = runCatching {
                 val repository = com.zkwz.spatialstudio.windowhost.androidFileRepository(this@SpatialApplication)
-                val key = if (add) repository.pathFor(repository.directory(path)) else path
+                val key = if (add) repository.pathFor(repository.directory(repository.openPath(path))) else path
                 graph.settings.editFileQuickAccess(key, add).await()
             }.getOrDefault(false)
             kotlinx.coroutines.withContext(Dispatchers.Main) { complete(success) }
         }
     }
-    override fun managedFileApplications(complete: (List<com.zkwz.spatialstudio.windowhost.FileOpenApplication>?) -> Unit) {
+    private val fileAssociations by lazy { com.zkwz.spatialstudio.supervisor.GuestFileAssociations(this, graph.launcher) }
+    private fun managedGuestPath(path: String): String {
+        val repository = com.zkwz.spatialstudio.windowhost.androidFileRepository(this)
+        val actual = repository.openPath(path)
+        val file = repository.resolve(actual)
+        return if (actual == repository.homePath || actual.startsWith(repository.homePath + "/")) actual else "/mnt/android" + file.path
+    }
+    override fun setManagedFileDefault(path: String, desktopId: String, complete: (Boolean) -> Unit) {
+        graph.appScope.launch(Dispatchers.IO) {
+            val saved = runCatching { graph.storeController.fileAssociation(managedGuestPath(path), fileAssociations, desktopId)?.desktopId == desktopId }.getOrDefault(false)
+            kotlinx.coroutines.withContext(Dispatchers.Main) { complete(saved) }
+        }
+    }
+    private val fileChoicesGate = kotlinx.coroutines.sync.Mutex()
+    private var cachedFileChoices: Pair<List<com.zkwz.spatialstudio.catalog.InstalledFileApplication>, List<com.zkwz.spatialstudio.windowhost.FileOpenApplication>>? = null
+    override fun managedFileApplications(path: String, complete: (List<com.zkwz.spatialstudio.windowhost.FileOpenApplication>?) -> Unit) {
         graph.appScope.launch(Dispatchers.IO) {
             val choices = runCatching {
-                val applications = graph.catalog.fileApplications()
+                val association = graph.storeController.fileAssociation(managedGuestPath(path), fileAssociations)
+                val applications = graph.catalog.fileApplications(metadataGeneration = association?.generation).filter { association == null || it.desktopId in association.availableDesktopIds }
+                    .fileApplicationChoices(association?.desktopId)
+                fileChoicesGate.withLock {
+                val cached = cachedFileChoices?.takeIf { it.first == applications }?.second
                 val installed = graph.catalog.store.value.installed.associateBy { it.desktopId }
-                applications.map { application ->
+                val choices = cached ?: applications.map { application ->
                     val item = installed[application.desktopId]
                     val file = item?.let(graph.storeController::resolveIconFile)
                     val localIcon = if (file != null && item != null) graph.storeController.iconDecoder.decodeFile(file,
@@ -76,6 +98,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     val realIcon = localIcon ?: bundled?.let(::renderFileApplicationIcon)
                     com.zkwz.spatialstudio.windowhost.FileOpenApplication(application.desktopId, application.name,
                         realIcon ?: renderFileApplicationIcon(com.zkwz.spatialstudio.R.drawable.store_generic), realIcon == null)
+                }
+                cachedFileChoices = applications to choices
+                choices.map { it.copy(isDefault = it.desktopId == association?.desktopId) }.sortedByDescending { it.isDefault }
                 }
             }.getOrNull()
             kotlinx.coroutines.withContext(Dispatchers.Main) { complete(choices) }
@@ -103,10 +128,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
         if (!::graph.isInitialized) { complete(false); return }
         graph.appScope.launch(Dispatchers.IO) {
             val opened = runCatching {
-                val repository = com.zkwz.spatialstudio.windowhost.androidFileRepository(this@SpatialApplication)
-                val file = repository.resolve(path)
-                require(file.isFile && file.canRead())
-                val guest = if (path == repository.homePath || path.startsWith(repository.homePath + "/")) path else "/mnt/android" + file.path
+                val guest = managedGuestPath(path)
                 when (val result = graph.storeController.openGuestPath(guest, desktopId).await()) {
                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.Rejected -> false
                     is com.zkwz.spatialstudio.content.store.StoreLaunchResult.HostWindow -> true
@@ -406,9 +428,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 onFallback = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL,
                     Events.SETTINGS_STATE, result = "degraded", fields = mapOf("reason" to "guest_locale_unavailable")) },
             )
+            val credentialSession = com.zkwz.spatialstudio.supervisor.GuestCredentialSession(this, supervisor)
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
                 languageEnvironment = guestLocale::environment,
-                codecEnvironment = { codecBroker.environment() }) {
+                codecEnvironment = { codecBroker.environment() },
+                ensureCredentials = credentialSession::ensureReady) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
             val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), assets::open, supervisor)
@@ -456,6 +480,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 settingsSaved = settings::awaitFontSave,
                 homeDirectory = File(filesDir, "linux/home"),
                 recentApps = recentApps,
+                defaultFileAssociation = { path -> fileAssociations.resolve(path)?.desktopId },
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
                 homeDirectory = File(filesDir, "linux/home"),
@@ -499,6 +524,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                             val initialApps = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name -> assets.open("initial-apps/$name") }
                             check(provisioner.ensureInitialApplications(initialApps))
                         }
+                        // A fresh install already owns its package-preparation session.
+                        // Rechecking an existing environment may run before any Activity
+                        // is visible: leave session startup to its actual foreground user.
+                        if (supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
+                            check(launcher.prepareSessionCredentials() != com.zkwz.spatialstudio.supervisor.CredentialReadiness.UNAVAILABLE)
+                        }
                     },
                 ),
                 appScope = appScope,
@@ -539,9 +570,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
             appScope.launch {
                 supervisor.state.collect { state ->
+                    if (state == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
+                        launcher.prepareSessionCredentials()
+                    }
                     if (state != com.zkwz.spatialstudio.supervisor.SessionState.RUNNING &&
                         state != com.zkwz.spatialstudio.supervisor.SessionState.STARTING) {
                         guestIme.disconnect()
+                        credentialSession.disconnect()
                         if (codecBrokerDelegate.isInitialized()) codecBroker.close()
                     }
                 }

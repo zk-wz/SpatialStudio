@@ -92,6 +92,7 @@ class StoreController(
     private val settingsSaved: suspend () -> Boolean = { true },
     private val homeDirectory: File? = null,
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
+    private val defaultFileAssociation: suspend (String) -> String? = { null },
 ) {
     private val transactions = StoreTransactions(
         scope = scope,
@@ -258,13 +259,28 @@ class StoreController(
             prepareAndLaunch(builtin = false) {
                 // Use the same MIME/desktop resolver as Thunar. xdg-open's generic
                 // fallback can launch a browser when its external file probe fails.
-                val desktop = desktopId?.let { id -> withContext(Dispatchers.IO) { catalog.fileApplications().singleOrNull { it.desktopId == id } }
-                    ?: throw IllegalArgumentException("selected application is no longer installed") }
-                val argv = if (desktop == null) listOf("/usr/bin/gio", "open", "--", guestPath)
-                    else listOf("/usr/bin/gio", "launch", "--", desktop.guestDesktopPath, guestPath)
-                launcher.launchAppResult(argv)
+                val resolvedId = desktopId ?: defaultFileAssociation(guestPath)
+                val desktop = resolvedId?.let { id -> withContext(Dispatchers.IO) { catalog.fileApplications(force = true).singleOrNull { it.desktopId == id } } }
+                require(desktopId == null || desktop != null) { "selected application is no longer installed" }
+                val configured = desktop?.launchEntry
+                if (configured != null) {
+                    launcher.launchAppResult(ChromiumLaunch.adjust(checkNotNull(desktop).commandForFile(guestPath), rootfs.liveRootfsDir()), configured.env,
+                        com.zkwz.spatialstudio.supervisor.GuestApplicationName(configured.appId, configured.name, configured.terminal))
+                } else {
+                    val argv = if (desktop == null) listOf("/usr/bin/gio", "open", "--", guestPath)
+                        else desktop.commandForFile(guestPath)
+                    launcher.launchAppResult(argv)
+                }
             }
         }
+
+    suspend fun fileAssociation(path: String, service: com.zkwz.spatialstudio.supervisor.GuestFileAssociations, desktopId: String? = null): com.zkwz.spatialstudio.supervisor.GuestFileAssociation? =
+        supervisor.withRuntimeUse {
+            compositor.start()
+            if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() && supervisor.state.value != SessionState.RUNNING) return@withRuntimeUse emptyList<com.zkwz.spatialstudio.supervisor.GuestFileAssociation>()
+            if (desktopId != null && withContext(Dispatchers.IO) { catalog.fileApplications(force = true).none { it.desktopId == desktopId } }) return@withRuntimeUse emptyList()
+            listOfNotNull(service.resolve(path, desktopId, prepare = provisioner::ensureProvisioned))
+        }?.firstOrNull()
 
     fun requestInstall(item: StoreItemSnapshot) {
         if (item.action != StoreAction.INSTALL) return

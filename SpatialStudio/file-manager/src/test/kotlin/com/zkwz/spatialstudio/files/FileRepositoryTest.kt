@@ -34,19 +34,35 @@ class FileRepositoryTest {
         assertEquals(4, repo.list(repo.homePath, showHidden = true).entries.size)
         assertTrue(repo.list(repo.homePath, limit = 1).truncated)
     }
-    @Test fun `symbolic links are refused for browsing saving and destructive operations`() {
+    @Test fun `symbolic links are visible and opening stays within authorized roots`() {
         val (repo, home) = repository(); val outside = temp.newFolder()
         File(outside, "data").writeText("sentinel")
         File(home, "real").mkdir()
         Files.createSymbolicLink(File(home, "link").toPath(), outside.toPath())
         Files.createSymbolicLink(File(home, "inside").toPath(), File(home, "real").toPath())
-        assertEquals(listOf("real"), repo.list(repo.homePath).entries.map { it.name })
-        for (name in listOf("link", "inside")) {
-            assertThrows(IllegalArgumentException::class.java) { repo.directory("${repo.homePath}/$name") }
-            assertThrows(IllegalArgumentException::class.java) { repo.target("${repo.homePath}/$name", "test") }
-            assertThrows(IllegalArgumentException::class.java) { repo.delete("${repo.homePath}/$name") }
+        val listed = repo.list(repo.homePath).entries.associateBy { it.name }
+        assertEquals(setOf("real", "inside", "link"), listed.keys)
+        assertEquals(outside.path, listed.getValue("link").linkTarget)
+        assertTrue(listed.getValue("inside").directory)
+        assertEquals("${repo.homePath}/real", repo.openEntry("${repo.homePath}/inside").path)
+        assertThrows(IllegalArgumentException::class.java) { repo.openPath("${repo.homePath}/link") }
+        Files.createSymbolicLink(File(home, "loop").toPath(), java.nio.file.Path.of("loop"))
+        assertThrows(IllegalArgumentException::class.java) { repo.openPath("${repo.homePath}/loop") }
+        assertEquals(File(home, "real"), repo.directory("${repo.homePath}/inside"))
+        assertEquals(File(home, "real/new.txt"), repo.target("${repo.homePath}/inside", "new.txt"))
+        File(home, "real/keep.txt").writeText("keep")
+        assertEquals("${repo.homePath}/inside/keep.txt", repo.list("${repo.homePath}/inside").entries.single().path)
+        repo.createFile("${repo.homePath}/inside", "created.txt")
+        repo.delete("${repo.homePath}/inside/created.txt")
+        for (name in listOf("link", "inside", "loop")) {
+            repo.delete("${repo.homePath}/$name")
+            assertFalse(Files.exists(File(home, name).toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS))
         }
-        assertThrows(IllegalArgumentException::class.java) { repo.validateTarget(File(home, "inside/test.png")) }
+        assertEquals("keep", File(home, "real/keep.txt").readText())
+        File(home, "containing").mkdir()
+        Files.createSymbolicLink(File(home, "containing/link").toPath(), outside.toPath())
+        repo.delete("${repo.homePath}/containing")
+        assertFalse(File(home, "containing").exists())
         assertEquals("sentinel", File(outside, "data").readText())
     }
     @Test fun `save target validates filenames and optional extension without overwriting`() {
@@ -64,7 +80,8 @@ class FileRepositoryTest {
         File(home, "source/a.txt").writeText("fixture")
         repo.transfer("${repo.homePath}/source", "${repo.homePath}/destination", false)
         assertEquals("fixture", File(home, "destination/source/a.txt").readText())
-        assertThrows(IllegalArgumentException::class.java) { repo.transfer("${repo.homePath}/source", "${repo.homePath}/destination", false) }
+        repo.transfer("${repo.homePath}/source", "${repo.homePath}/destination", false)
+        assertEquals("fixture", File(home, "destination/source - Copy/a.txt").readText())
         assertThrows(IllegalArgumentException::class.java) { repo.transfer("${repo.homePath}/source", "${repo.homePath}/source", false) }
         repo.rename("${repo.homePath}/destination/source", "renamed")
         repo.transfer("${repo.homePath}/destination/renamed/a.txt", repo.homePath, true)
@@ -74,15 +91,47 @@ class FileRepositoryTest {
         assertThrows(IllegalArgumentException::class.java) { repo.rename(repo.homePath, "other") }
         assertEquals("fixture", File(home, "source/a.txt").readText())
     }
-    @Test fun `recursive destructive traversal is preflighted before any removal or copy`() {
+    @Test fun `recursive deletion unlinks descendants while copy refuses linked descendants`() {
         val (repo, home) = repository(); val outside = temp.newFolder()
         File(home, "folder").mkdir(); File(home, "folder/keep").writeText("fixture")
         Files.createSymbolicLink(File(home, "folder/link").toPath(), outside.toPath())
-        assertThrows(IllegalArgumentException::class.java) { repo.delete("${repo.homePath}/folder") }
-        assertTrue(File(home, "folder/keep").exists())
+        File(outside, "keep").writeText("outside")
         File(home, "out").mkdir()
         assertThrows(IllegalArgumentException::class.java) { repo.transfer("${repo.homePath}/folder", "${repo.homePath}/out", false) }
         assertTrue(File(home, "out").list()!!.isEmpty())
+        repo.delete("${repo.homePath}/folder")
+        assertFalse(File(home, "folder").exists())
+        assertEquals("outside", File(outside, "keep").readText())
+    }
+    @Test fun `paste collisions keep both directory trees and increment sibling copy names`() {
+        val (repo, home) = repository()
+        File(home, "folder/child").apply { parentFile.mkdirs(); writeText("source") }
+        repeat(2) { repo.transfer("${repo.homePath}/folder", repo.homePath, false) }
+        for (name in listOf("folder", "folder - Copy", "folder - Copy (2)"))
+            assertEquals("source", File(home, "$name/child").readText())
+        File(home, "destination/folder/keep").apply { parentFile.mkdirs(); writeText("existing") }
+        repo.transfer("${repo.homePath}/folder", "${repo.homePath}/destination", false)
+        assertEquals("existing", File(home, "destination/folder/keep").readText())
+        assertFalse(File(home, "destination/folder/child").exists())
+        assertEquals("source", File(home, "destination/folder - Copy/child").readText())
+        assertThrows(IllegalArgumentException::class.java) { repo.transfer("${repo.homePath}/folder", "${repo.homePath}/destination", true) }
+        assertTrue(File(home, "folder/child").exists())
+    }
+    @Test fun `file paste preserves extensions hidden names and foreign collision entries`() {
+        val (repo, home) = repository()
+        File(home, "file.txt").writeText("source")
+        File(home, "file - Copy.txt").mkdir()
+        Files.createSymbolicLink(File(home, "file - Copy (2).txt").toPath(), File(home, "absent").toPath())
+        repo.transfer("${repo.homePath}/file.txt", repo.homePath, false)
+        assertEquals("source", File(home, "file - Copy (3).txt").readText())
+        assertTrue(Files.isSymbolicLink(File(home, "file - Copy (2).txt").toPath()))
+        File(home, ".hidden").writeText("hidden")
+        repo.transfer("${repo.homePath}/.hidden", repo.homePath, false)
+        assertEquals("hidden", File(home, ".hidden - Copy").readText())
+        File(home, "target").mkdir()
+        Files.createSymbolicLink(File(home, "target/file.txt").toPath(), File(home, "absent").toPath())
+        repo.transfer("${repo.homePath}/file.txt", "${repo.homePath}/target", false)
+        assertEquals("source", File(home, "target/file - Copy.txt").readText())
     }
     @Test fun `new files are empty exclusive and stay within the directory`() {
         val (repo, home) = repository()

@@ -11,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.zkwz.spatialstudio.translation.TranslationService
+import com.zkwz.spatialstudio.translation.TranslationLanguage
 import kotlinx.coroutines.*
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -29,7 +30,7 @@ internal class TranslationSpeech(private val context: Context, private val servi
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         .setAudioAttributes(attributes).setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) stop() }.build()
-    fun toggle(id: String, text: String) {
+    fun toggle(id: String, text: String, language: TranslationLanguage = TranslationLanguage.AUTO) {
         if (active == id) { stop(); return }
         stop()
         if (text.isBlank()) return
@@ -37,7 +38,7 @@ internal class TranslationSpeech(private val context: Context, private val servi
         val task = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 if (manager.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) error("Audio focus unavailable")
-                for (chunk in translationSpeechChunks(text)) play(service.speech(chunk))
+                for (chunk in translationSpeechChunks(text)) play(service.speech(chunk, language))
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { Toast.makeText(context, R.string.translation_speech_error, Toast.LENGTH_SHORT).show() }
             finally { releasePlayer(); manager.abandonAudioFocusRequest(focus); active = null }

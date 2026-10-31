@@ -398,6 +398,8 @@ class LinuxContainerActivity : ComponentActivity() {
                 onKeyboardDetach = { if (fullKeyboardShortcut === it) fullKeyboardShortcut = null },
                 windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
                 scrollEnabled = if (dragScrollAvailable) dragScrollEnabled else null,
+                translationState = screenshot?.translationState,
+                onOpenTranslation = screenshot?.let { it::openTranslation },
                 onScrollChanged = { enabled ->
                     if (dragScrollAvailable) {
                         dragScrollUserChosen = true
@@ -419,6 +421,13 @@ class LinuxContainerActivity : ComponentActivity() {
             }
         }
         }
+    }
+
+    internal fun requestSystemMinimize(): Boolean {
+        val id = windowId ?: return false
+        if (isFinishing || isDestroyed || !isTaskRoot ||
+            !windowHost(this).ownsLinuxEndpoint(id, windowGeneration, windowPresentationRevision)) return false
+        return moveTaskToBack(false)
     }
 
     private fun openFullKeyboard() {

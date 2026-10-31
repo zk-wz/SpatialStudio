@@ -2,12 +2,13 @@
     <string name="translation_settings_title">Translation</string>
     <string name="translation_settings_enabled">Enable translation</string>
     <string name="translation_settings_selection">Selection translation</string>
-    <string name="translation_settings_input">Input translation</string>
+    <string name="translation_settings_input">Toggle translation panel</string>
     <string name="translation_settings_ocr">Recognize text</string>
     <string name="translation_settings_screenshot">Screenshot translation</string>
     <string name="translation_settings_key">DeepSeek API key</string>
-    <string name="translation_settings_key_verify">Verify</string>
-    <string name="translation_settings_key_checking">Verifying…</string>
-    <string name="translation_settings_key_error">Verification failed. Check your key or connection.</string>
-    <string name="translation_settings_services">Translation services</string>
+    <string name="translation_settings_key_error">Could not save. Try again.</string>
+    <string name="translation_settings_services">Service selection</string>
+    <string name="translation_settings_source">Source</string>
+    <string name="translation_settings_target">Target</string>
+    <string name="translation_settings_shortcuts">Translation shortcuts</string>
 </resources>

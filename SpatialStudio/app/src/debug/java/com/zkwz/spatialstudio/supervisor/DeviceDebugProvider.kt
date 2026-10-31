@@ -32,6 +32,22 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "credential_keyring_state" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    val readiness = graph.launcher.prepareSessionCredentials()
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok")
+                        .put("readiness", readiness.name))
+                }
+            }
+            "window-topology" -> {
+                Handler(Looper.getMainLooper()).post {
+                    (requireContext().applicationContext as SpatialApplication).graph.compositorHost.dumpTopology()
+                    writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "requested"))
+                }
+            }
             "session_recovery_probe" -> {
                 val app = requireContext().applicationContext as SpatialApplication
                 app.graph.appScope.launch(Dispatchers.IO) {
@@ -184,6 +200,18 @@ class DeviceDebugProvider : ContentProvider() {
                         JSONObject().put("result", "failed").put("reason", it.javaClass.simpleName)
                     }
                     writeResultAsync(result, body.put("operation", method).put("requestId", requestId).put("schemaVersion", SCHEMA_VERSION))
+                }
+            }
+            "minimize-window", "linux-task-state" -> {
+                val id = WindowId(requireWindowId(extras?.getString(EXTRA_WINDOW_ID)))
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.Main.immediate) {
+                    val record = graph.windowHost.registry.windows.value[id]
+                    val revision = extras?.getInt("presentation_revision", record?.presentationRevision ?: -1) ?: -1
+                    val requested = method == "minimize-window" && graph.windowHost.minimizeLinuxWindow(id, revision)
+                    val body = com.zkwz.spatialstudio.windowhost.DebugWindowMinimize.state(graph.windowHost, id)
+                    writeResultAsync(result, body.put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId).put("result", "ok").put("requested", requested))
                 }
             }
             "show-window" -> {

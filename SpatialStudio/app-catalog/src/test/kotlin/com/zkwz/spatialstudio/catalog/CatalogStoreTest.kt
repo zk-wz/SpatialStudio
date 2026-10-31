@@ -9,6 +9,20 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 class CatalogStoreTest {
+    @Test fun `NoDisplay MIME handlers remain eligible but missing binaries and desktop exclusions do not`() {
+        val root = tmp.newFolder(); val home = tmp.newFolder()
+        File(root, "usr/bin/viewer").apply { parentFile.mkdirs(); writeText("fixture"); setExecutable(true) }
+        fun handler(id: String, extra: String) = File(root, "usr/share/applications/$id.desktop").apply {
+            parentFile.mkdirs(); writeText("[Desktop Entry]\nType=Application\nName=$id\nExec=/usr/bin/viewer %F\nNoDisplay=true\nMimeType=image/png;\n$extra")
+        }
+        handler("viewer", "TryExec=viewer\n")
+        handler("missing", "TryExec=missing\n")
+        handler("other-desktop", "OnlyShowIn=GNOME;\n")
+        handler("deleted", "Hidden=true\n")
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, curatedJson = { """{"apps":[]}""" })
+        assertEquals(listOf("viewer.desktop"), store.fileApplications().map { it.desktopId })
+        assertTrue(store.snapshot.installed.none { it.desktopId == "viewer.desktop" })
+    }
     @Test fun `file applications require real visible desktops and refresh after uninstall`() {
         val root = tmp.newFolder("file-choices-root"); val home = tmp.newFolder("file-choices-home")
         fun desktop(relative: String, name: String, extra: String = ""): File = File(root, relative).apply {
@@ -25,6 +39,30 @@ class CatalogStoreTest {
         assertEquals("/usr/share/applications/editor.desktop", choices.first().guestDesktopPath)
         real.delete(); user.delete()
         assertTrue(store.fileApplications().isEmpty())
+    }
+
+    @Test fun `only identical system file handlers collapse and the exact default survives`() {
+        val root = tmp.newFolder(); val home = tmp.newFolder()
+        fun handler(id: String, exec: String, mime: String, extra: String = "") = File(root, "usr/share/applications/$id.desktop").apply {
+            parentFile.mkdirs(); writeText("[Desktop Entry]\nType=Application\nName=Viewer\nIcon=viewer\nExec=$exec\nMimeType=$mime;\n$extra")
+        }
+        handler("a", "viewer %U", "application/pdf")
+        handler("b", "viewer %U", "image/png")
+        handler("other-profile", "viewer --profile private %U", "application/pdf")
+        handler("local-file-argument", "viewer %f", "application/pdf")
+        handler("workdir", "viewer %U", "application/pdf", "Path=/home/spatialdesktop/Documents\n")
+        val store = CatalogStore({ root }, { home }, { File(home, "catalog.json") }, curatedJson = { """{"apps":[]}""" })
+        val raw = store.fileApplications()
+        assertEquals(5, raw.size)
+        val grouped = raw.fileApplicationChoices("b.desktop")
+        assertEquals(4, grouped.size)
+        assertTrue(grouped.any { it.desktopId == "b.desktop" })
+        assertFalse(grouped.any { it.desktopId == "a.desktop" })
+        assertTrue(store.fileApplications() === raw)
+        handler("new", "another-viewer %U", "application/pdf")
+        assertEquals(6, store.fileApplications().size)
+        handler("b", "viewer --new-profile %U", "image/png")
+        assertEquals(6, store.fileApplications().fileApplicationChoices(null).size)
     }
 
     @get:Rule
@@ -213,6 +251,11 @@ class CatalogStoreTest {
         org.junit.Assert.assertNull(store.resolveInstalledLauncher(card.copy(launchable = true, action = StoreAction.OPEN)))
         assertEquals(listOf("/usr/bin/example"), catalog.installed.single { it.desktopId == card.desktopId }.argv)
         assertTrue(store.windowApplications.value.any { it.desktopId == card.desktopId })
+        val fileHandler = store.fileApplications().single { it.desktopId == card.desktopId }
+        assertEquals(listOf("/usr/bin/example", "/home/spatialdesktop/a b;$%.txt"), fileHandler.commandForFile("/home/spatialdesktop/a b;$%.txt"))
+        assertEquals(listOf("/usr/bin/example", "/home/spatialdesktop/project"), fileHandler.commandForFile("/home/spatialdesktop/project"))
+        val local = fileHandler.copy(launchEntry = null)
+        assertEquals(listOf("/usr/bin/gio", "launch", "--", local.guestDesktopPath, "/home/spatialdesktop/a b;$%.txt"), local.commandForFile("/home/spatialdesktop/a b;$%.txt"))
     }
 
     @Test

@@ -450,7 +450,7 @@ class RootfsManagerTest {
         assertFalse(flags.contains("--disable-gpu-sandbox"))
         assertFalse(flags.contains("--ignore-gpu-blocklist"))
         assertTrue(flags.contains("--use-gl=angle"))
-        assertTrue(flags.contains("--use-angle=gles"))
+        assertTrue(flags.contains("--use-angle=vulkan"))
         assertFalse(flags.contains("--in-process-gpu"))
         assertTrue(flags.contains("SpatialStudio-managed"))
         assertFalse(File(paths.home, ".config/chromium-flags.conf").exists())
@@ -617,6 +617,26 @@ class RootfsManagerTest {
 
         assertFalse(chromium.exists())
         assertTrue(File(root, "etc/chromium-flags.conf").isFile)
+    }
+
+    @Test
+    fun `identity defaults upgrade managed angle backend and preserve custom flags`() {
+        val root = File(tmp, "angle-upgrade-root").apply { mkdirs() }
+        val chromium = File(root, "etc/chromium-flags.conf").apply {
+            requireNotNull(parentFile).mkdirs()
+            writeText("# SpatialStudio-managed Chromium flags.\n--use-angle=gles\n")
+        }
+        val chrome = File(root, "etc/chrome-flags.conf").apply {
+            writeText("--use-angle=gles\n--user-data-dir=/tmp/custom\n")
+        }
+        val custom = chrome.readText()
+
+        manager.ensureIdentityDefaults(root)
+        manager.ensureIdentityDefaults(root)
+
+        assertTrue(chromium.readText().contains("--use-angle=vulkan\n"))
+        assertFalse(chromium.readText().contains("--use-angle=gles"))
+        assertEquals(custom, chrome.readText())
     }
 
     @Test

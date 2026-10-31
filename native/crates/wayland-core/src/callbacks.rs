@@ -41,6 +41,9 @@ pub trait CompositorCallbacks: Send + Sync + 'static {
     /// The client destroyed the toplevel: close the PICO container.
     fn on_window_close(&self, window_id: String);
 
+    /// Minimize the owning host window without changing guest geometry or lifetime.
+    fn on_window_minimize_request(&self, window_id: String, presentation_revision: u32);
+
     /// Close escalation: the grace deadline passed and the compositor took a
     /// forcing action. `stage` = "term_sent" means the supervisor should
     /// TERM/KILL the associated launch (`launch_id` None = no association:

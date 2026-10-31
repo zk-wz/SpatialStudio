@@ -88,13 +88,22 @@ def cleanup(adb):
 
 
 def main():
+    global GATE_PACKAGE, ACTIVITY, SERVICE, STATE
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--id', default='initialization', help='独立Debug安装标识：initialization或initialization.<名称>')
     sub = parser.add_subparsers(dest='operation', required=True)
     start = sub.add_parser('prepare')
     start.add_argument('--apk', required=True, type=Path)
     sub.add_parser('state')
     sub.add_parser('cleanup')
     args = parser.parse_args()
+    if not re.fullmatch(r'initialization(?:\.[a-z][a-z0-9]{0,19})?', args.id):
+        raise DeviceError('非法初始化验证标识')
+    GATE_PACKAGE = PACKAGE + '.' + args.id
+    ACTIVITY = GATE_PACKAGE + '/com.zkwz.spatialstudio.platform.LaunchActivity'
+    SERVICE = GATE_PACKAGE + '/com.zkwz.spatialstudio.supervisor.RuntimeProbeService'
+    directory = 'initialization-gate' if args.id == 'initialization' else 'initialization-gate-' + args.id
+    STATE = REPO_ROOT / 'tmp' / directory / 'run.json'
     adb = Adb.connect()
     if args.operation == 'prepare':
         prepare(adb, args.apk)

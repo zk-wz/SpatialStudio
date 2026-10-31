@@ -22,7 +22,8 @@ interface SpatialWindowHostProvider {
         get() = kotlinx.coroutines.flow.flowOf(FileBrowserPreferences())
     fun saveFileBrowserHidden(value: Boolean, complete: (Boolean) -> Unit) { complete(false) }
     fun editFileQuickAccess(path: String, add: Boolean, complete: (Boolean) -> Unit) { complete(false) }
-    fun managedFileApplications(complete: (List<FileOpenApplication>?) -> Unit) { complete(null) }
+    fun managedFileApplications(path: String, complete: (List<FileOpenApplication>?) -> Unit) { complete(null) }
+    fun setManagedFileDefault(path: String, desktopId: String, complete: (Boolean) -> Unit) { complete(false) }
     fun openManagedFileWith(path: String, desktopId: String, complete: (Boolean) -> Unit) { complete(false) }
 
     val windowHost: SpatialWindowHost
