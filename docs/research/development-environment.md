@@ -26,7 +26,7 @@ GPU trace/replay原构建脚本仍引用迁移前的`/opt/sd-arm-sysroot`，按�
 source tools/activate-host.sh
 source scripts/lib/linux-common.sh
 configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.46.json -PguestBaseSnapshot=downloads/guest-base/frozen/9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db assembleDebug testDebugUnitTest :app-catalog:test :runtime-supervisor-api:test :benchmark-kit:test checkModuleBoundaries --console=plain
+bash SpatialStudio/gradlew -p SpatialStudio -PappCenterSelection=AppCenterServer/apps/client-versions/1.0.46.json assembleDebug testDebugUnitTest :app-catalog:test :runtime-supervisor-api:test :benchmark-kit:test checkModuleBoundaries --console=plain
 ```
 
 Debug编译、529项JVM、模块边界及原生/资产后置检查通过，真机覆盖安装和实际验证范围见[合并版验证](device-validation-phase6.md#合并版debug构建与真机覆盖安装)。
@@ -153,12 +153,12 @@ AArch64 foot 连上 compositor 并正常退出；X11 smoke 不证明其鼠标问
 |Zig 缺省安装 / Meson / Ninja|0.16.0 / 宿主安装 / 宿主安装|
 |Arch host bootstrap / 仓库快照|2026.08.01 / 2026-08-20|
 
-固定源码、补丁与缺省安装工具的 URL/SHA-256 以 `versions/manifest.json` 和 bootstrap 常量为准。Android NDK 使用所选全局 side-by-side 安装，Gradle `ndkPath` 与脚本共享同一路径，不自动拉取旧 NDK。官方参考：
+固定源码、补丁与工具来源及hash以`versions/manifest.json`和bootstrap入口为准；只取消rootfs、guest-base和系统初始化资源的原开发机字节约束，工具链、驱动、播放器、应用配方和补丁校验保持。Android NDK 使用所选全局 side-by-side 安装，Gradle `ndkPath` 与脚本共享同一路径，不自动拉取旧 NDK。官方参考：
 [sdkmanager](https://developer.android.com/tools/sdkmanager)、
 [安装 NDK](https://developer.android.com/studio/projects/install-ndk)、
 [Gradle Wrapper](https://docs.gradle.org/current/userguide/gradle_wrapper.html)。
 
-初始桌面软件通过独立的固定签名离线仓库提供，包含Thunar、Firefox、imv及Mousepad，内置播放器由APK注册Linux入口。该仓库保持既有rootfs/guest-base基线，Guest内真实包事务及GPU供给完成后才报告准备成功；已有环境按入口一次性补缺，保留较新安装版本、个人资料和后续主动卸载选择。构建快照操作见[默认软件供给](../../AppCenterServer/docs/initial-apps-validation.md)。
+初始桌面软件从本机已有合集或公开下载自动准备，包含Firefox、imv及Mousepad，文件管理器与播放器由APK内置。构建不要求历史rootfs、guest-base或默认应用快照；Guest内真实包事务及GPU供给完成后才报告准备成功。已有环境保留个人资料和后续主动卸载选择，见[默认软件供给](../../AppCenterServer/docs/initial-apps-validation.md)。
 
 ## 6. IDE 与真机工具
 
@@ -252,3 +252,11 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 根 doctor 仍返回 FAILED：PICO_HOME、Android SDK 为 error，JAVA_HOME 为 warn，knowledge doctor 因前置检查跳过数据验证。已核对全局 PICO 配置和现有 SDK 的 Platform36、Build Tools、NDK clang、JDK 均存在；即使显式加载有效的 PICO_HOME、SDK与JDK，错误不变。直接调用该发行包内置 Primer 0.0.2-alpha.6 的 `env doctor --format json`，实际返回 `messages: ["Unsupported operating system: linux"]`，工具状态字段均为否或空；这是0.6.1内置检查器的Linux支持限制，不能据此把现有SDK认定为未安装，也不能把根doctor写成通过。未执行 doctor --fix、伪造状态或修改上游检查器。
 
 根 doctor 六项概览为 CLI `0.6.1 (public)`、Plugin `pico-spatial-agentic-tools@0.6.1`、SDK `no-project`、PICO development knowledge `6.1`、Emulator/Editor 均未安装；额外 Profiling Tool 为0.2.1。`no-project` 只针对当前仓库根目录，唯一Gradle工程位于 `SpatialStudio/`，其声明仍为6.1.9。Emulator、Editor和Android Studio保持项目可选工具范围；本轮未构建、安装或运行Android APK，无新增真机、头显或Release结论。剩余事项为重启后的Host加载确认，以及上游Linux检查器修复后的根doctor复验。
+
+## 系统初始化资源与干净目录验证
+
+系统初始化只取消rootfs源包/压缩产物、guest-base冻结目录、默认初始化快照及共享字体的原开发机固定字节门槛。工具链、Gradle、驱动/播放器源码、应用配方与补丁的校验保持；公开应用合集与成员仍核对发布清单的大小/SHA及原签名，设备端复制完整性与包事务校验保持。实际生成的初始化资源摘要仅作记录，不与历史产物比较。
+
+新目录只包含Git源码与本轮修改，不复制既有downloads、tools、rootfs/overlay或默认应用快照；复用全局SDK/NDK/JDK及标准工具缓存，Rust项目产物放在新目录。按bootstrap、正式入口的子模块与usvg准备、rootfs转码、guest-base实际包事务、共享字体及默认应用资源准备的顺序执行。首次实验发现rootfs下载缓存目录未创建，已修正并增加回归；从正式入口运行必须先同步子模块及准备usvg，不把工作区Cargo缺少这些源码误归为镜像校验失败。
+
+4项系统初始化输入回归覆盖首次下载目录创建、转码产物、无冻结底座和共享字体；6项默认应用回归覆盖无快照、变化载荷、自动下载、缺失/非法成员、发布包完整性及Release拒绝testing。213项服务检查通过（7跳过）。干净资源准备已完整通过；使用该批资源的独立Debug从ABSENT/IDLE完整初始化到SUCCEEDED/READY/RUNNING，14项只读文件及包状态检查通过，验证安装已清理。期间修复了0555文件覆盖和旧仓库强制降级依赖两个实际故障，见[真机记录](device-validation-phase6.md#干净目录系统初始化与只读文件覆盖)。最终普通Debug总构建、3项新增依赖JVM与11项提取器Rust检查通过，其它模块与源码安全校验保持。

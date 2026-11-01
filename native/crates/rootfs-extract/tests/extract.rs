@@ -308,3 +308,64 @@ fn regular_entry_replaces_symlink() {
         "data"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn overlay_replaces_readonly_file_without_changing_its_old_hardlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut base = Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(3);
+    header.set_mode(0o555);
+    header.set_cksum();
+    base.append_data(&mut header, "bin/tool", &b"old"[..])
+        .unwrap();
+    let mut header = tar::Header::new_gnu();
+    header.set_entry_type(tar::EntryType::Link);
+    header.set_size(0);
+    header.set_mode(0o555);
+    header.set_cksum();
+    base.append_link(&mut header, "bin/alias", "bin/tool")
+        .unwrap();
+    base.finish().unwrap();
+    let base = zst_of(&base.into_inner().unwrap());
+    extract_reader(
+        base.as_slice(),
+        dir.path(),
+        None,
+        &mut |_, _, _| {},
+        &cancel,
+    )
+    .unwrap();
+
+    let mut overlay = Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(3);
+    header.set_mode(0o555);
+    header.set_cksum();
+    overlay
+        .append_data(&mut header, "bin/tool", &b"new"[..])
+        .unwrap();
+    overlay.finish().unwrap();
+    let overlay = zst_of(&overlay.into_inner().unwrap());
+    let stats = extract_reader(
+        overlay.as_slice(),
+        dir.path(),
+        None,
+        &mut |_, _, _| {},
+        &cancel,
+    )
+    .unwrap();
+    assert!(stats.problems.is_empty());
+    assert_eq!(std::fs::read(dir.path().join("bin/tool")).unwrap(), b"new");
+    assert_eq!(std::fs::read(dir.path().join("bin/alias")).unwrap(), b"old");
+    assert_eq!(
+        std::fs::metadata(dir.path().join("bin/tool"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o555
+    );
+}

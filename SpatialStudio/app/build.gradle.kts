@@ -291,7 +291,7 @@ val fetchXkbData = tasks.register<Exec>("fetchXkbData") {
 
 val fetchSharedFonts = tasks.register<Exec>("fetchSharedFonts") {
     group = "build"
-    description = "Fetches pinned and verified shared Linux font assets"
+    description = "Prepares shared Linux fonts from downloaded assets"
     workingDir = rootProject.file("..")
     linuxScript("../scripts/fetch-shared-fonts-linux.sh")
     inputs.files(
@@ -322,18 +322,11 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     )
 }
 buildGpuClients.configure { dependsOn(buildMesa) }
-val guestBaseSnapshot = providers.gradleProperty("guestBaseSnapshot").orElse(rootProject.extra["guestBaseSnapshot"].toString()).get()
 val fetchGuestBase = tasks.register<Exec>("fetchGuestBase") {
     group = "build"
     description = "Builds the offline guest-base overlay with Linux tools"
     workingDir = rootProject.file("..")
-    if (guestBaseSnapshot.isEmpty()) {
-        linuxScript("../scripts/fetch-guest-base-linux.sh")
-    } else {
-        linuxScript("../scripts/fetch-guest-base-linux.sh", "--snapshot", guestBaseSnapshot)
-        inputs.dir(rootProject.file("../$guestBaseSnapshot"))
-    }
-    inputs.property("guestBaseSnapshot", guestBaseSnapshot)
+    linuxScript("../scripts/fetch-guest-base-linux.sh")
     inputs.files(
         rootProject.file("../scripts/fetch-guest-base-linux.sh"),
         rootProject.file("../scripts/guest-base/build-in-wsl.sh"),
@@ -649,8 +642,7 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
     if (initializationGate) it.enable = false
 }
 
-// Initial desktop applications use a separately frozen signed offline repository;
-// the rootfs/guest-base baseline used by all application bundles stays unchanged.
+// Initial desktop applications are prepared locally from available supply.
 abstract class GenerateInitialAppsTask : Exec() {
     @get:org.gradle.api.tasks.OutputDirectory
     abstract val assetDirectory: org.gradle.api.file.DirectoryProperty

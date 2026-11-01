@@ -70,7 +70,7 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 
 ### 4. 构建并连接 Debug 客户端
 
-本地供给未发布、缺包或与 APK 清单不匹配只输出构建警告，不阻止 Debug 客户端生成；实际安装时仍严格校验。默认构建读取[当前构建输入](AppCenterServer/apps/defaults.json)，锁定客户端清单及冻结guest-base；包含默认软件、APK内置入口和文件关联策略。默认公开恢复清单与当前默认客户端匹配；显式选择历史批次时，仍须核对它与所用APK的版本及入口契约；当前客户端的初始软件快照及冻结底座仍是 APK 自身的构建输入，详见[初始软件快照](AppCenterServer/docs/initial-apps-validation.md)。连接头显后执行：
+本地供给未发布、缺包或与APK清单不匹配只输出构建警告，不阻止Debug客户端生成；实际安装仍验证签名与兼容性。默认构建读取[当前构建输入](AppCenterServer/apps/defaults.json)选择客户端清单，在本机安装并打包guest-base，默认应用由已有合集或公开下载自动准备；不需要原开发机备份或冻结快照。详见[默认软件供给](AppCenterServer/docs/initial-apps-validation.md)。连接头显后执行：
 
 ```bash
 ./scripts/build-linux.sh --skip-bootstrap
@@ -79,12 +79,12 @@ python3 AppCenterServer/scripts/device.py
 ./scripts/smoke-device-linux.sh --configuration Debug
 ```
 
-已签供给固定的 `overlayAssetSha256` 必须与guest-base一致，不能重建后继续混用旧合集。默认冻结目录为 `downloads/guest-base/frozen/<guestBaseSnapshotSha256>/`，必须包含原 `guest-base.tar.zst`、`guest-base-manifest.json` 与 `build-in-wsl.sh`；这些平台产物需从匹配的既有构建备份恢复，应用合集不包含完整底座。显式构建历史清单时，同时选择该清单及匹配底座：
+显式构建其它客户端清单时只选择清单，不传冻结底座参数：
 
 ```bash
 source scripts/lib/linux-common.sh
 configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest checkModuleBoundaries -PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json" -PguestBaseSnapshot="downloads/guest-base/frozen/<overlayAssetSha256>" --console=plain
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest checkModuleBoundaries -PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json" --console=plain
 ```
 
 完成后按[真机应用指南](DEVICE-APPS.md)打开管理页，从应用中心安装应用。若设备现有 APK 与 Debug 签名不同，卸载换装会清除应用数据、rootfs 和 Linux home，需要先备份并重新安装环境。

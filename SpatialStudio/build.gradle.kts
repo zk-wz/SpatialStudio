@@ -49,16 +49,14 @@ subprojects {
     }
 }
 
-// Current APK defaults are independent of historical public download batches.
+// APK builds prepare their own installed base; no developer-local snapshots.
 val desktopDefaults = providers.fileContents(layout.projectDirectory.file("../AppCenterServer/apps/defaults.json")).asText.map {
     (JsonSlurper().parseText(it) as Map<*, *>).also { value ->
         require(value["schemaVersion"] == 1)
-        require((value["guestBaseSnapshotSha256"] as String).matches(Regex("[a-f0-9]{64}")))
     }
 }
 val appCenterSelection = providers.gradleProperty("appCenterSelection").orElse(desktopDefaults.map { it["selection"] as String })
 extra["appCenterSelection"] = appCenterSelection.get()
-extra["guestBaseSnapshot"] = desktopDefaults.map { "downloads/guest-base/frozen/${it["guestBaseSnapshotSha256"]}" }.get()
 
 // Software builds are separate; APK builds consume only checked-in recipe metadata.
 val generateAppCenterClient by tasks.registering(Exec::class) {

@@ -27,7 +27,7 @@ Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、
 
 ### 构建 Debug APK
 
-然后按[应用中心搭建指南](APP-CENTER.md)恢复本地供给并启动服务，再构建 Debug APK：
+构建会自动准备本机Linux底座和默认应用，不要求原开发机的rootfs/guest-base产物、冻结快照或预先启动应用服务；需要从应用中心下载其它软件时，再按[应用中心搭建指南](APP-CENTER.md)准备服务。构建Debug APK：
 
 ```bash
 ./scripts/build-linux.sh --skip-bootstrap

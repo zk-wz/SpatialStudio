@@ -20,12 +20,10 @@ class RecipeTest(unittest.TestCase):
     def test_default_build_selection_provides_initial_apps_and_all_file_roles(self):
         defaults = json.loads((APPS / 'defaults.json').read_text())
         self.assertEqual(1, defaults['schemaVersion'])
-        self.assertRegex(defaults['guestBaseSnapshotSha256'], r'^[a-f0-9]{64}$')
         path = ROOT / defaults['selection']
         self.assertEqual(APPS / 'client-versions', path.parent)
         selected = json.loads(path.read_text())
         self.assertEqual({'firefox', 'imv', 'org.xfce.mousepad'}, set(selected['initialApps']))
-        self.assertRegex(selected['initialAppsSnapshotSha256'], r'^[a-f0-9]{64}$')
         registry, _ = client_documents(path)
         self.assertEqual({'imv.desktop', 'spatialstudio-player.desktop', 'org.xfce.mousepad.desktop', 'spatialstudio-files.desktop', 'firefox.desktop'},
                          {r['desktopId'] for r in registry['desktopIntegration']['handlers']})

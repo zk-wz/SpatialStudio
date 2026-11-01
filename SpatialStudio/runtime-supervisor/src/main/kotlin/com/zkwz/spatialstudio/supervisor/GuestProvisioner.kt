@@ -169,7 +169,7 @@ class GuestProvisioner(
      */
     suspend fun ensureGpuProvisioned(): Boolean = withRootfsUse(writesPackages = true) { ensureGpuProvisionedLocked() }
 
-    private suspend fun ensureGpuProvisionedLocked(): Boolean {
+    private suspend fun ensureGpuProvisionedLocked(runtimeTargets: List<String> = GPU_RUNTIME_PACKAGES): Boolean {
         if (gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)) return true
         try {
             val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
@@ -199,9 +199,7 @@ class GuestProvisioner(
                 argv = listOf(
                     "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--noprogressbar",
                     "--disable-download-timeout",
-                    "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
-                    "libxml2", "zstd", "systemd-libs",
-                ),
+                ) + runtimeTargets,
                 timeoutMs = 900_000,
             )
             if (!exitedOk(install)) {
@@ -335,7 +333,10 @@ class GuestProvisioner(
                         return@withRootfsUse false
                 }
             }
-            if (!ensureGpuProvisionedLocked()) return@withRootfsUse false
+            val runtimeTargets = missingInitialRuntimePackages(GPU_RUNTIME_PACKAGES) { name ->
+                supervisor.launchProvisionCommand(listOf("/usr/bin/pacman", "-T", name), 30_000)
+            } ?: return@withRootfsUse false
+            if (!ensureGpuProvisionedLocked(runtimeTargets)) return@withRootfsUse false
             // Complete the same shared launch preparation used by normal application opens.
             // Package/desktop presence alone does not create the managed GUI launchers.
             if (!ensureProvisionedWithLease()) return@withRootfsUse false
@@ -554,6 +555,10 @@ class GuestProvisioner(
 
     companion object {
         /** Bump when the Mesa artifact or provision recipe changes: forces guest re-provision. */
+        private val GPU_RUNTIME_PACKAGES = listOf(
+            "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
+            "libxml2", "zstd", "systemd-libs",
+        )
         private const val GPU_PROVISION_REV = "gpu-rev-17-mesa-26.2.2-a8xx-gmem-resolve-mode"
 
         private val LEGACY_GLYCIN_BWRAP_SHIM = """

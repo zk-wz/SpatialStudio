@@ -66,8 +66,8 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 - 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
 - 入库的上游内容必须使用固定 URL/hash、submodule 或补丁流程；调研记录公开链接和独立结论，不复制项目外本机文件作为输入或证据。
-- PRoot、Mesa、Smithay、rootfs 和第三方依赖锁定版本、commit/hash，记录许可证，保持可复现构建。
-- rootfs 固定官方 URL、hash/date。pacman 使用 Arch Linux ARM 源并保留签名验证，正式冻结前在大陆无 VPN 真机网络下验证。
+- PRoot、Mesa、Smithay和第三方依赖锁定版本、commit/hash，记录许可证；系统初始化的rootfs及guest-base按本机实际准备，不要求匹配原开发机产物hash或未分发的冻结目录。
+- rootfs使用指定官方来源，记录本轮获取日期和实际摘要，初始化不比较历史固定hash。pacman 使用 Arch Linux ARM 源并保留签名验证，正式冻结前在大陆无 VPN 真机网络下验证。
 - PRoot guest 保持干净的 PATH、pkg-config 和 LD 配置，避免 Termux Bionic 头文件或库污染 Arch glibc。
 
 ## 3. 开发流程

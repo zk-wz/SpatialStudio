@@ -4,6 +4,25 @@
 
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
 
+## 干净目录系统初始化与只读文件覆盖
+
+2026-11-01，客户端1.0.56、Spatial SDK6.1.9、目标B3110/PICO OS6.2.0/Android16/API36，仅Debug。新源码目录不带已有downloads、tools、rootfs/overlay或初始快照，复用全局工具链和标准缓存；自行下载官方rootfs并转码，完成guest-base真实包事务、共享字体和三款默认应用的公开合集下载及初始化资源生成。无关工具链、源码、补丁和发布包校验保持，仅取消系统初始化对原开发机产物的固定字节约束。
+
+独立`initialization.coldinit`包从ABSENT/IDLE经正式RootfsInstallWorkflow进入INSTALLING，约13秒后以4002失败，会话仍STOPPED；正常应用未改动。失败定位到guest-base覆盖`usr/bin/dhcpcd`时Permission denied。归档核对基础镜像与升级包中的该文件均为0555；解包器只替换末端软链接，普通文件仍直接File::create截断，因而无法覆盖只读旧文件。主机回归已复现同样的EACCES；替换旧inode后11项提取器检查通过，真机复验已进入READY/RUNNING。随后默认应用真实安装成功，但GPU依赖事务因显式请求旧仓库systemd-libs262-1而降级已安装262.1-1，破坏systemd的精确依赖并进入PREPARE_FAILED；初始化前已增加pacman -T查询，只将缺少的运行依赖传入完整签名-Syu事务，常规GPU入口、Mesa配方/资产和既有marker不变；3项新JVM用例覆盖已安装项保留、缺失项选择及未知/失败查询拒绝，最终同一初始化用例重新从ABSENT/IDLE开始，已完整返回SUCCEEDED/READY/RUNNING。
+
+依赖查询依据[pacman官方手册](https://man.archlinux.org/man/pacman.8.en)，未关闭ALPM依赖检查或包签名验证。Rust官方[File::create](https://doc.rust-lang.org/std/fs/struct.File.html#method.create)说明其会以写方式打开并截断既有文件，[remove_file](https://doc.rust-lang.org/std/fs/fn.remove_file.html)在Unix对应unlink。修复在既有路径与祖先检查后替换普通文件或软链接，保留归档权限；不能全局放宽权限、吞掉错误或按程序名称特判。独立安装仅由本轮创建记录清理，Release及完整图形应用审核不在范围内。
+
+最终14项只读检查通过：foot、git、GCC、yay、AppStream、三套Noto字体、Firefox/imv/Mousepad、GPU供给标记、初始化完成标记及base-devel安装数据库均齐备；覆盖后的只读程序权限仍为555。独立安装已按本轮创建记录精确卸载，正常应用与个人数据未清除。最终普通Debug总构建、3项初始化依赖JVM、11项提取器Rust检查及10项初始化资源检查通过；213项服务检查通过（7跳过），TODO与本轮文档相对路径检查通过。没有主动打开Linux图形应用，不宣告图形应用审核、头显体验或新的G0～G6结论。
+
+复现只使用独立Debug包；cleanup只卸载同标识且有本轮创建记录的验证应用：
+
+```bash
+source scripts/lib/linux-common.sh
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug -PinitializationGate=true -PinitializationGateId=initialization.coldinit --console=plain
+python3 scripts/initialization_gate.py --id initialization.coldinit prepare --apk SpatialStudio/app/build/outputs/apk/debug/app-debug.apk
+python3 scripts/initialization_gate.py --id initialization.coldinit cleanup
+```
+
 ## 应用中心仅保留普通卸载
 
 2026-11-01，目标B3110、PICO OS6.2.0、Android16/API36，默认客户端1.0.56及Debug。已删除数据清理/重置和卸载并清理的UI、确认状态、事务分支、APK生成策略、Debug入口、HOME清理工具和配方字段；只保留固定包服务的普通卸载，不新增用户数据处理。85项目录、78项包管理、128项app与82项rootfs共373项JVM、213项供给/服务（206通过、7项宿主条件跳过）、23项配置检查、Debug构建和模块边界通过；样式检查0错/3条既有生命周期提示。
@@ -1354,7 +1373,7 @@ Debug真机已验证：独立应用通过开发管理权限导入受保护Microd
 
 ## 应用数据清除与重置
 
-2026-10-09，PICO Swan、Android16/API36、PICO OS6.2.0、rootfs20260815；最终同签名Debug客户端1.0.15覆盖安装，未清除Android应用数据、rootfs或Linux home。应用构建/部署skill及默认prompt已同步数据归属核实、确认与测试规则；14入口/12款软件逐款审计，8款固定版本策略覆盖10入口，Thunar、Mousepad、Remmina、QQ未启用，具体目录与理由见[应用数据记录](../../AppCenterServer/docs/application-data.md)。
+2026-10-09，PICO Swan、Android16/API36、PICO OS6.2.0、rootfs20260815；最终同签名Debug客户端1.0.15覆盖安装，未清除Android应用数据、rootfs或Linux home。应用构建/部署skill及默认prompt已同步数据归属核实、确认与测试规则；14入口/12款软件逐款审计，8款固定版本策略覆盖10入口，Thunar、Mousepad、Remmina、QQ未启用，该数据清理策略现已取消，当前规则见[普通卸载与合集契约](../../AppCenterServer/docs/bundle-contract.md)。
 
 本功能依赖已验证的结构化事务基线及固定数据策略，复用现有P6.1-008包移除/索引实现；该任务的完整共享依赖变更回归仍按原范围开放，不因本功能通过而勾选。
 

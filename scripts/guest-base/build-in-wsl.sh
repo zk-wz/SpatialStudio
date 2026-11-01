@@ -91,7 +91,7 @@ EOF
 arch_pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" -Sy
 
 arch_pacman --config "$CONF" -r "$ROOT" --cachedir "$CACHE/pkg" \
-  --noconfirm --noscriptlet --needed -S "${PACKAGES[@]}"
+  --noconfirm --noscriptlet --needed -Su "${PACKAGES[@]}"
 
 # This delta contains no baseline shell and its packages are ARM binaries:
 # host pacman cannot execute their chroot hooks. Fontconfig's configuration

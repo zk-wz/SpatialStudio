@@ -6,9 +6,11 @@
 
 Phase 1～5 底座已完成，Phase 6、6.1、6.2、6.3 进行中。保持单 PRoot 会话、单 Smithay 与 GPU 主路径；G3-A/G3-B 的 L1 基线保持，G4=L2 在目标固件不可用。完整输入/恢复、ARM 中断矩阵、性能及头显验收仍开放；当前开发使用 Debug 和本地 testing，Android Release 不在本轮范围。
 
-默认构建由[defaults.json](../../AppCenterServer/apps/defaults.json)选择客户端清单 1.0.56 和匹配的冻结底座；公开 GitCode 恢复批次独立维护，不用历史批次代表当前设备或服务版本。应用审核、分发配置、平台 Gate 和 APK 类型分别记录，指定版本的旧证据不自动继承到新版本。
+默认构建由[defaults.json](../../AppCenterServer/apps/defaults.json)选择客户端清单1.0.56；底座在本机安装并打包，默认应用自动从已有或公开合集准备。公开 GitCode 恢复批次独立维护，不用历史批次代表当前设备或服务版本。应用审核、分发配置、平台 Gate 和 APK 类型分别记录，指定版本的旧证据不自动继承到新版本。
 
 ## 当前结果
+
+- 系统初始化：只取消原开发机rootfs/guest-base和默认快照字节门槛，其它校验保持；干净目录自行取得资源并通过独立Debug完整初始化，修复0555覆盖与旧仓库强制降级，最终普通Debug总构建和14项设备状态检查通过，验证安装已清理，见[P6.1-032](phases/phase-6.1.md)。
 
 - 应用服务：空仓启动、逐行警告、按目标下载及运行中补包保持；默认GitCode恢复已更新为1.0.56的24合集，独立Typora另发，25条公开Range通过。数据清理/重置已从UI、事务、配方和Debug入口移除，最终Debug保留数据安装且真实详情只剩卸载；373项JVM、213项供给检查（7跳过）及23项配置通过，凭据迁到.secrets，公共平台拆分仍是后续协议方向，见[发布核对](../../AppCenterServer/docs/gitcode-release-audit-20261101.md)及[卸载证据](../research/device-validation-phase6.md#应用中心仅保留普通卸载)。
 

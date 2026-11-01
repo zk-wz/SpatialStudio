@@ -23,7 +23,7 @@
 
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
 
-- `fetch-shared-fonts-linux.sh`：按`scripts/fonts/noto-color-emoji.json`、`noto-sans-cjk-sc.json`及`noto-sans-symbols2.json`固定来源、大小、SHA-256和许可，生成APK共享字体资源；Gradle preBuild自动执行。缓存或下载字节不匹配不得进入APK；字体与独立许可由rootfs-manager在初始化及已有会话启动时离线供给，不修改冻结guest-base、应用合集或用户字体优先级。
+- `fetch-shared-fonts-linux.sh`：按`scripts/fonts/noto-color-emoji.json`、`noto-sans-cjk-sc.json`及`noto-sans-symbols2.json`声明的来源和许可下载，生成APK共享字体资源；Gradle preBuild自动执行。下载成功后按实际文件生成设备端供给清单，不与历史大小或摘要比较；字体与独立许可由rootfs-manager在初始化及已有会话启动时离线供给，不修改应用合集或用户字体优先级。
 
 - `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。带补丁的 host PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
 - `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先执行统一 bootstrap，使用全局 Gradle/PICO 缓存增量构建，保留 Rust fmt/test、Gradle assemble/test/模块边界、arm64-only、16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs 的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
@@ -33,9 +33,8 @@
 - `run-arch-native-linux.sh`：在支持用户/挂载命名空间的Linux开发机原生执行同一项目Arch工具链，保持真实UID和固定`/work`，启动构建代码前清除全部命名空间能力。挂载随进程树退出回收，宿主不支持时明确失败；该入口只用于开发机构建，目标设备仍使用单PRoot会话。
 - Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、GPU probes、guest-base、PackageService 的共享目标包数据库禁止并发写入。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
-  guest-base 缓存身份必须同时绑定配方 SHA 与 rootfs 资产 SHA；APK 构建 Gate 和默认
-  Debug smoke 必须验证 AppStream 元数据，不能只因 foot/yay 存在就把旧 overlay 判为完整。
-- 默认APK清单及guest-base摘要由`AppCenterServer/apps/defaults.json`共同锁定；固定供给的APK可显式传`-PappCenterSelection`与`-PguestBaseSnapshot=downloads/guest-base/frozen/<目录>`，由同一producer校验冻结配方、rootfs、包声明与实际归档hash；目录包含归档、原manifest及原配方，不重建或改写冻结输入。随后客户端来源Gate仍核对已签供给的真实基线hash，不能混入新版缓存或取消一致性检查。
+  guest-base 在本机完成实际包事务后打包；配方或rootfs更新时间变化时重建，不校验原开发机摘要。APK构建和Debug smoke检查AppStream所需文件。
+- 默认APK只由`AppCenterServer/apps/defaults.json`选择客户端清单；guest-base在本机下载、安装和打包，不消费冻结目录或`guestBaseSnapshot`参数。成功以包事务及必要文件为准；初始化产物摘要只用于记录和设备端安装元数据，不作为历史字节准入；其它工具链、源码、补丁及发布包校验保持。
 - PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
@@ -225,7 +224,7 @@ PRoot目录FD回归使用bash scripts/test-proot-seccomp-linux.sh --suite dirfd�
 
 使用当前Debug的python3 scripts/proot_syscall_cost_gate.py执行一次原生、既有单PRoot和最小ptrace对照；需要已准备的Arch ARM sysroot，保持原应用，不新建Linux窗口。入口核对真实UID、SELinux、CPU范围、nice、cpu/cpuset组及结果，任一不同即拒绝耗时判断，不自动重跑。微基准成功不代替原故障操作；设备权限错误保留，不能据单次差值发布性能修复。探针与子进程结束后清理夹具，不改会话亲和性或系统保护。
 
-默认应用仓库由`AppCenterServer/scripts/initial-apps.py`从匹配客户端和APK基线的已签合集冻结到`downloads/initial-apps/<清单SHA>/`；构建只消费版本清单锁定快照，不修改guest-base冻结物。Debug允许testing快照，Android Release必须拒绝testing；流程见[默认软件供给](../AppCenterServer/docs/initial-apps-validation.md)。
+默认应用仓库由`AppCenterServer/scripts/initial-apps.py`自动从本机已有或公开下载合集生成；不要求历史快照、发布者私钥、既有应用服务或相同底座哈希。保留包原签名，并按本轮文件生成安装清单；Debug使用testing，Android Release仍拒绝testing。流程见[默认软件供给](../AppCenterServer/docs/initial-apps-validation.md)。
 
 PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite lifecycle`，在原生、加速及纯ptrace三种模式分别检查50项线程、fork、信号退出、exec及Guest ptrace通知；完整保护回归入口保持不变，真机须运行最终Debug内的相同ARM用例，不能由主机结果代替。
 

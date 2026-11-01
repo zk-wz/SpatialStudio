@@ -395,7 +395,6 @@
     "imv",
     "org.xfce.mousepad"
   ],
-  "initialAppsSnapshotSha256": "d71562669efad34c1af29cb006a4a18dcf55b0a3391616a796e5be59f43337b6",
   "defaultHandlers": [
     {
       "desktopId": "imv.desktop",

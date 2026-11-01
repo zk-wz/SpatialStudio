@@ -158,7 +158,7 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 输出package-manager/candidate-apps.json和app-catalog/curated-catalog.json。
 集成Gradle使用-PappCenterSelection=<仓库相对清单路径>生成资源；APK编译不下载或编译Linux软件。
 客户端来源绑定release与基线；换源前安全结束旧会话/受管包服务，保护中的写事务须等待明确收敛。
-固定供给使用原基线时，Android构建显式选择同一冻结guest-base输入；归档、原manifest及原配方保存在项目downloads/guest-base/frozen内，校验配方、rootfs及归档hash。新配方生成的缓存不能自动替换该基线，客户端与已签供给的一致性检查保持；升级基线须另行冻结匹配依赖并评估受影响制品。
+Android构建在本机准备rootfs和guest-base，不要求恢复既有冻结底座。默认应用由已有合集或公开下载自动生成离线仓库；在线应用供给仍按实际安装协议检查兼容性。
 
 8. 配置为回环地址的目录和HTTPS文件服务使用统一ADB reverse：
 

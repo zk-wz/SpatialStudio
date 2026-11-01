@@ -18,6 +18,8 @@ configure_java_proxy
 write_local_properties
 bash "$REPO_ROOT/scripts/sync-submodules.sh"
 bash "$REPO_ROOT/scripts/prepare-usvg-linux.sh"
+python3 "$REPO_ROOT/scripts/test_build_input_installation.py"
+python3 "$REPO_ROOT/AppCenterServer/scripts/test_initial_apps.py"
 python3 "$REPO_ROOT/scripts/test_project_config.py"
 python3 "$REPO_ROOT/scripts/test_push_test_cases.py"
 python3 "$REPO_ROOT/scripts/test_media_player_gate.py"

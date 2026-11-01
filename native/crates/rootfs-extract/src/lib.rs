@@ -178,15 +178,16 @@ pub fn extract_reader<R: Read>(
             }
             tar::EntryType::Regular => {
                 // Parents are guaranteed real dirs by ensure_safe_ancestors.
-                // A symlink at the final component must be replaced, never
-                // followed (File::create would write through it).
+                // Replace the final inode instead of truncating it: package
+                // overlays must handle readonly files without modifying an
+                // old hardlink alias or following a final symlink.
                 if target
                     .symlink_metadata()
-                    .map(|m| m.file_type().is_symlink())
+                    .map(|m| m.file_type().is_symlink() || m.file_type().is_file())
                     .unwrap_or(false)
                 {
                     std::fs::remove_file(&target).map_err(|e| {
-                        ExtractError::Io(format!("remove symlink {}: {e}", target.display()))
+                        ExtractError::Io(format!("replace file {}: {e}", target.display()))
                     })?;
                 }
                 let file = std::fs::File::create(&target).map_err(|e| {
