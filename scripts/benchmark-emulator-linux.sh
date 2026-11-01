@@ -4,6 +4,7 @@
 
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
+source "$REPO_ROOT/scripts/lib/build-inputs.sh"
 
 readonly EMULATOR_SCHEMA=2
 readonly EMULATOR_DIR="$REPO_ROOT/tmp/benchmark-emulator"
@@ -21,15 +22,18 @@ readonly GUI_LOG_FILE="$EMULATOR_DIR/weston.log"
 readonly GUEST_TMP_DIR="$EMULATOR_DIR/guest-tmp"
 readonly VERSION_MANIFEST="$REPO_ROOT/versions/manifest.json"
 
-readonly QEMU_VERSION="10.2.1+ds-1ubuntu3.2"
-readonly QEMU_DEB="qemu-user_10.2.1+ds-1ubuntu3.2_amd64.deb"
-readonly QEMU_URL="https://archive.ubuntu.com/ubuntu/pool/universe/q/qemu/$QEMU_DEB"
-readonly QEMU_SHA256="f0585a9676a039f46607f185b3657c1e78c1ba4187595724cc567fcc1ae0d1b9"
-readonly QEMU_BINARY_SHA256="e1dc1eb07f2c205a22ac489240578d14d396d767a35bb3734a5ef12f1848ed20"
+readonly QEMU_VERSION="$(build_input tools.linux.qemuUserAarch64.version)"
+readonly QEMU_URL="$(build_input tools.linux.qemuUserAarch64.url)"
+readonly QEMU_DEB="${QEMU_URL##*/}"
+readonly QEMU_SHA256="$(build_input tools.linux.qemuUserAarch64.sha256)"
+readonly QEMU_BINARY_SHA256="$(build_input tools.linux.qemuUserAarch64.binarySha256)"
 readonly QEMU_CACHE="$DOWNLOADS_DIR/tools/qemu-user/$QEMU_DEB"
 readonly QEMU_DIR="$TOOLS_DIR/qemu-user-$QEMU_VERSION"
 readonly QEMU_BIN="$QEMU_DIR/usr/bin/qemu-aarch64"
 
+ROOTFS_ACTUAL_SHA=""
+ROOTFS_VERSION=""
+ROOTFS_SOURCE_URL=""
 GUEST_BASE_ACTUAL_SHA=""
 GUEST_BASE_EXPECTED_SHA=""
 GUEST_BASE_MANIFEST_SHA=""
@@ -67,9 +71,6 @@ usage() {
 
 环境变量：
   BENCH_PROFILE=smoke|quick|standard|soak（run 时默认 standard）
-  BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE=1
-                        允许使用当前签名仓库重建但与冻结 APK SHA 不同的 overlay；
-                        state 会记录 guestBaseMatchesApk=false
   BENCH_EMULATOR_ASSET_MODE=manifest|apk
                         apk 模式逐字节使用 BENCH_EMULATOR_APK 中的 rootfs/guest-base
   BENCH_EMULATOR_APK=<repo 内 APK 路径>
@@ -80,8 +81,8 @@ EOF
 }
 
 manifest_value() {
-    local path=$1
-    python3 - "$VERSION_MANIFEST" "$path" <<'PY'
+    local path=$1 manifest=${2:-$VERSION_MANIFEST}
+    python3 - "$manifest" "$path" <<'PY'
 import json
 import sys
 
@@ -122,11 +123,8 @@ extract_apk_member() {
 }
 
 ensure_assets() {
-    local rootfs_name expected actual apk apk_cache apk_member embedded_guest_sha final_apk_sha manifest_cache
-    rootfs_name=$(manifest_value upstream.rootfs.asset)
-    GUEST_BASE_MANIFEST_SHA=$(manifest_value upstream.guestBase.artifactSha256)
+    local rootfs_name apk apk_cache apk_member final_apk_sha rootfs_manifest overlay_manifest
     ASSET_SOURCE=${BENCH_EMULATOR_ASSET_MODE:-manifest}
-
     if [[ "$ASSET_SOURCE" == apk ]]; then
         require_command unzip
         apk=${BENCH_EMULATOR_APK:-$REPO_ROOT/SpatialStudio/app/build/outputs/apk/debug/app-debug.apk}
@@ -135,99 +133,52 @@ ensure_assets() {
             "$REPO_ROOT"/*) ;;
             *) die "BENCH_EMULATOR_APK must stay inside the project: $apk" ;;
         esac
-        if [[ ! -f "$apk" ]]; then
-            die "required APK is missing: $apk; build it with ./scripts/build-linux.sh --skip-bootstrap"
-        fi
-        if ! SOURCE_APK_SHA=$(sha256sum "$apk" | awk '{print $1}'); then
-            die "cannot hash APK before extraction: $apk"
-        fi
+        require_file "$apk"
+        SOURCE_APK_SHA=$(sha256sum "$apk" | awk '{print $1}')
         SOURCE_APK_RELATIVE=${apk#"$REPO_ROOT/"}
         apk_cache="$EMULATOR_DIR/apk-assets/$SOURCE_APK_SHA"
         mkdir -p "$apk_cache"
-
+        rootfs_manifest="$apk_cache/rootfs-manifest.json"
+        overlay_manifest="$apk_cache/guest-base-manifest.json"
+        extract_apk_member "$apk" assets/rootfs/rootfs-manifest.json "$rootfs_manifest" "rootfs manifest"
+        extract_apk_member "$apk" assets/guest-base-manifest.json "$overlay_manifest" "guest-base manifest"
+        ROOTFS_VERSION=$(manifest_value rootfsVersion "$rootfs_manifest")
+        [[ "$ROOTFS_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ && "$ROOTFS_VERSION" != *..* ]] || die "invalid rootfs version in APK"
+        rootfs_name="rootfs-$ROOTFS_VERSION.tar.zst"
         ROOTFS_ASSET="$apk_cache/$rootfs_name"
         GUEST_BASE_ASSET="$apk_cache/guest-base.tar.zst"
         GUEST_INIT_SOURCE="$apk_cache/libspatial_guestinit.so"
-        for apk_member in "assets/rootfs/$rootfs_name" "assets/guest-base.tar.zst"; do
-            local output="$ROOTFS_ASSET"
-            [[ "$apk_member" != assets/guest-base.tar.zst ]] || output="$GUEST_BASE_ASSET"
-            if [[ ! -f "$output" ]]; then
-                extract_apk_member "$apk" "$apk_member" "$output" "required asset"
-            fi
-        done
-        extract_apk_member "$apk" "lib/arm64-v8a/libspatial_guestinit.so" \
-            "$GUEST_INIT_SOURCE" "arm64 guest-init"
+        if [[ ! -s "$ROOTFS_ASSET" ]]; then
+            extract_apk_member "$apk" "assets/rootfs/$rootfs_name" "$ROOTFS_ASSET" rootfs
+        fi
+        if [[ ! -s "$GUEST_BASE_ASSET" ]]; then
+            extract_apk_member "$apk" assets/guest-base.tar.zst "$GUEST_BASE_ASSET" guest-base
+        fi
+        extract_apk_member "$apk" lib/arm64-v8a/libspatial_guestinit.so "$GUEST_INIT_SOURCE" guest-init
         chmod 0755 "$GUEST_INIT_SOURCE"
         GUEST_INIT_SHA=$(sha256sum "$GUEST_INIT_SOURCE" | awk '{print $1}')
-
-        expected=$(manifest_value upstream.rootfs.assetSha256)
-        actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
-        [[ "$actual" == "$expected" ]] || \
-            die "APK rootfs asset SHA-256 mismatch: expected=$expected actual=$actual"
-        GUEST_BASE_ACTUAL_SHA=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
-        manifest_cache="$apk_cache/guest-base-manifest.json"
-        extract_apk_member "$apk" assets/guest-base-manifest.json \
-            "$manifest_cache" "guest-base manifest"
-        if ! embedded_guest_sha=$(python3 - "$manifest_cache" <<'PY'
-import json
-import sys
-
-try:
-    with open(sys.argv[1], encoding="utf-8") as stream:
-        value = json.load(stream)["assetSha256"]
-except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
-    print(f"invalid guest-base manifest: {error}", file=sys.stderr)
-    raise SystemExit(1)
-if not isinstance(value, str) or len(value) != 64:
-    print("invalid guest-base manifest: assetSha256 must be a 64-character string", file=sys.stderr)
-    raise SystemExit(1)
-print(value)
-PY
-        ); then
-            die "APK guest-base manifest is not valid JSON: $manifest_cache"
-        fi
-        [[ "$GUEST_BASE_ACTUAL_SHA" == "$embedded_guest_sha" ]] || \
-            die "APK guest-base manifest mismatch: expected=$embedded_guest_sha actual=$GUEST_BASE_ACTUAL_SHA"
-        if ! final_apk_sha=$(sha256sum "$apk" | awk '{print $1}'); then
-            die "APK disappeared during extraction: $apk"
-        fi
-        [[ "$final_apk_sha" == "$SOURCE_APK_SHA" ]] || \
-            die "APK changed during extraction: before=$SOURCE_APK_SHA after=$final_apk_sha"
-        GUEST_BASE_EXPECTED_SHA=$GUEST_BASE_ACTUAL_SHA
-        return
-    fi
-
-    [[ "$ASSET_SOURCE" == manifest ]] || die "invalid BENCH_EMULATOR_ASSET_MODE: $ASSET_SOURCE"
-    ROOTFS_ASSET="$REPO_ROOT/SpatialStudio/app/rootfs-asset/rootfs/$rootfs_name"
-    GUEST_BASE_ASSET="$REPO_ROOT/SpatialStudio/app/guest-base-asset/guest-base.tar.zst"
-
-    expected=$(manifest_value upstream.rootfs.assetSha256)
-    actual=""
-    [[ ! -f "$ROOTFS_ASSET" ]] || actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
-    if [[ "$actual" != "$expected" ]]; then
+        final_apk_sha=$(sha256sum "$apk" | awk '{print $1}')
+        [[ "$final_apk_sha" == "$SOURCE_APK_SHA" ]] || die "APK changed during extraction"
+    else
+        [[ "$ASSET_SOURCE" == manifest ]] || die "invalid BENCH_EMULATOR_ASSET_MODE: $ASSET_SOURCE"
         bash "$REPO_ROOT/scripts/fetch-rootfs-linux.sh"
-    fi
-
-    expected=$(manifest_value upstream.guestBase.artifactSha256)
-    actual=""
-    [[ ! -f "$GUEST_BASE_ASSET" ]] || actual=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
-    if [[ "$actual" != "$expected" && ${BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE:-0} != 1 ]]; then
         bash "$REPO_ROOT/scripts/fetch-guest-base-linux.sh"
+        rootfs_name=$(manifest_value upstream.rootfs.asset)
+        ROOTFS_ASSET="$REPO_ROOT/SpatialStudio/app/rootfs-asset/rootfs/$rootfs_name"
+        GUEST_BASE_ASSET="$REPO_ROOT/SpatialStudio/app/guest-base-asset/guest-base.tar.zst"
+        rootfs_manifest="${ROOTFS_ASSET%/*}/rootfs-manifest.json"
+        overlay_manifest="${GUEST_BASE_ASSET%/*}/guest-base-manifest.json"
+        ROOTFS_VERSION=$(manifest_value rootfsVersion "$rootfs_manifest")
     fi
-
-    expected=$(manifest_value upstream.rootfs.assetSha256)
-    actual=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
-    [[ "$actual" == "$expected" ]] || die "rootfs asset SHA-256 mismatch: expected=$expected actual=$actual"
-
-    expected=$(manifest_value upstream.guestBase.artifactSha256)
-    actual=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
-    GUEST_BASE_EXPECTED_SHA=$expected
-    GUEST_BASE_ACTUAL_SHA=$actual
-    if [[ "$actual" != "$expected" ]]; then
-        [[ ${BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE:-0} == 1 ]] || \
-            die "guest-base asset SHA-256 mismatch: expected=$expected actual=$actual; recover the frozen APK asset or explicitly set BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE=1"
-        log "WARNING: rebuilt guest-base differs from frozen APK: expected=$expected actual=$actual"
-    fi
+    # These describe the selected build or APK, never another developer's output.
+    ROOTFS_ACTUAL_SHA=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
+    GUEST_BASE_ACTUAL_SHA=$(sha256sum "$GUEST_BASE_ASSET" | awk '{print $1}')
+    GUEST_BASE_MANIFEST_SHA=$(manifest_value assetSha256 "$overlay_manifest")
+    GUEST_BASE_EXPECTED_SHA=$GUEST_BASE_MANIFEST_SHA
+    ROOTFS_SOURCE_URL=$(manifest_value sourceUrl "$rootfs_manifest")
+    [[ "$ROOTFS_ACTUAL_SHA" == "$(manifest_value assetSha256 "$rootfs_manifest")" ]] || die "selected rootfs differs from its own manifest"
+    [[ "$GUEST_BASE_ACTUAL_SHA" == "$GUEST_BASE_MANIFEST_SHA" ]] || die "selected guest-base differs from its own manifest"
+    [[ "$ROOTFS_ACTUAL_SHA" == "$(manifest_value rootfsAssetSha256 "$overlay_manifest")" ]] || die "selected rootfs and guest-base do not belong to the same build"
 }
 
 expected_state() {
@@ -235,8 +186,8 @@ expected_state() {
         "$EMULATOR_SCHEMA" \
         "$ASSET_SOURCE" \
         "$SOURCE_APK_SHA" \
-        "$(manifest_value upstream.rootfs.rootfsVersion)" \
-        "$(manifest_value upstream.rootfs.assetSha256)" \
+        "$ROOTFS_VERSION" \
+        "$ROOTFS_ACTUAL_SHA" \
         "$GUEST_BASE_EXPECTED_SHA" \
         "$GUEST_BASE_ACTUAL_SHA"
 }
@@ -318,9 +269,9 @@ provision_emulator_identity() {
     printf '%s\n' 'LANG=C.UTF-8' > "$ROOTFS_STAGING/etc/locale.conf"
     printf '%s\n' '127.0.0.1 localhost' '::1 localhost' > "$ROOTFS_STAGING/etc/hosts"
     printf '%s\n' \
-        "SPATIALDESKTOP_ROOTFS_VERSION=$(manifest_value upstream.rootfs.rootfsVersion)" \
-        "SPATIALDESKTOP_ASSET_SHA256=$(manifest_value upstream.rootfs.assetSha256)" \
-        "SPATIALDESKTOP_SOURCE_URL=$(manifest_value upstream.rootfs.url)" \
+        "SPATIALDESKTOP_ROOTFS_VERSION=$ROOTFS_VERSION" \
+        "SPATIALDESKTOP_ASSET_SHA256=$ROOTFS_ACTUAL_SHA" \
+        "SPATIALDESKTOP_SOURCE_URL=$ROOTFS_SOURCE_URL" \
         > "$ROOTFS_STAGING/etc/spatialdesktop-release"
     write_proot_pacman_config "$ROOTFS_STAGING"
     python3 - "$ROOTFS_STAGING/etc/shadow" "$ROOTFS_STAGING/etc/pam.d/system-auth" "$ROOTFS_STAGING/etc/passwd" <<'PY'
@@ -491,8 +442,8 @@ write_state() {
     local output=$1
     python3 - "$output" \
         "$EMULATOR_SCHEMA" \
-        "$(manifest_value upstream.rootfs.rootfsVersion)" \
-        "$(manifest_value upstream.rootfs.assetSha256)" \
+        "$ROOTFS_VERSION" \
+        "$ROOTFS_ACTUAL_SHA" \
         "$GUEST_BASE_EXPECTED_SHA" \
         "$GUEST_BASE_ACTUAL_SHA" \
         "$GUEST_BASE_MANIFEST_SHA" \

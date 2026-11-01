@@ -34,7 +34,7 @@
 - Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
 - Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、GPU probes、guest-base、PackageService 的共享目标包数据库禁止并发写入。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
   guest-base 在本机完成实际包事务后打包；配方或rootfs更新时间变化时重建，不校验原开发机摘要。APK构建和Debug smoke检查AppStream所需文件。
-- 默认APK只由`AppCenterServer/apps/defaults.json`选择客户端清单；guest-base在本机下载、安装和打包，不消费冻结目录或`guestBaseSnapshot`参数。成功以包事务及必要文件为准；初始化产物摘要只用于记录和设备端安装元数据，不作为历史字节准入；其它工具链、源码、补丁及发布包校验保持。
+- 默认APK只由`AppCenterServer/apps/defaults.json`选择客户端清单；guest-base在本机下载、安装和打包，不消费冻结目录或`guestBaseSnapshot`参数。成功以包事务及必要文件为准；原始rootfs镜像严格匹配versions/manifest.json中的来源及摘要；本机转码与overlay产物摘要只用于记录和设备端安装元数据，不作为历史字节准入；其它工具链、源码、补丁及发布包校验保持。
 - PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
@@ -79,6 +79,7 @@ PRoot netlink回归在外层安装真实seccomp ERRNO策略，分别拒绝AF_NET
   主动启动 launcher/资源库；Linux 共存准备、抓帧与收尾均走显式 Debug Service。
 - `test-background-video-linux.sh [--skip-build] [--validate-only]`：后台无窗口 Codec2
   基线，覆盖单路、多路、seek 和 1080p/2K/4K 场景；该 Gate 不证明 PICO 窗口出图。
+- 本地模拟器初始化使用当前构建或所选APK的实际清单，不与versions/manifest.json中的历史压缩产物比较；保留同一构建的rootfs/overlay配对、APK抽取稳定性及清单完整性校验。工具QEMU的输入校验独立保留。
 - `benchmark-emulator-linux.sh`：同 rootfs AArch64 QEMU/PRoot 功能 smoke；其性能数字
   不得与真机比较；`gui` 在继承显示配置且宿主 Wayland socket 有效时使用 Wayland
   backend，显式 Windows X Server 配置或无 Wayland 时使用 X11。socket 软链接须解析后

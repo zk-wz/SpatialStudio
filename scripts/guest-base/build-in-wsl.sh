@@ -17,28 +17,20 @@ CONF="$WORK/pacman.conf"
 EMPTY_HOOKS="$WORK/empty-hooks"
 LOCAL_DB_BEFORE="$WORK/local-db-before.txt"
 ASSET_SRC="$REPO/SpatialStudio/app/rootfs-asset/rootfs"
-YAY_VER="13.0.1"
+source "$REPO/scripts/lib/build-inputs.sh"
+YAY_VER="$(build_input upstream.guestBase.yay.version)"
 YAY_TGZ="yay_${YAY_VER}_aarch64.tar.gz"
-YAY_URL="https://github.com/Jguer/yay/releases/download/v${YAY_VER}/${YAY_TGZ}"
-
-PACKAGES=(
-  foot
-  foot-terminfo
-  ttf-dejavu
-  wqy-microhei
-  git
-  base-devel
-  pulseaudio
-  # Store AppStream catalog metadata, not a preinstalled GUI app.
-  archlinux-appstream-data
-)
+YAY_URL="$(build_input upstream.guestBase.yay.url)"
+REVISION="$(build_input upstream.guestBase.revision)"
+package_config="$(build_input upstream.guestBase.packages)"
+mapfile -t PACKAGES <<< "$package_config"
 
 mkdir -p "$CACHE/pkg" "$WORK" "$EMPTY_HOOKS"
 rm -rf "$ROOT"
 mkdir -p "$ROOT"
 
 zst=""
-for f in "$ASSET_SRC"/rootfs-*.tar.zst; do
+for f in "$ASSET_SRC/$(build_input upstream.rootfs.asset)"; do
   [[ -f "$f" ]] || continue
   zst="$f"
 done
@@ -66,25 +58,17 @@ HoldPkg = pacman glibc
 DownloadUser = root
 DisableSandbox
 HookDir = $EMPTY_HOOKS
-[core]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-[extra]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-[alarm]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
+
 EOF
+
+repositories="$(build_input upstream.guestBase.repositories)"
+mirrors="$(build_input upstream.guestBase.mirrors)"
+while IFS= read -r repository; do
+  printf '[%s]\n' "$repository" >> "$CONF"
+  while IFS= read -r mirror; do
+    printf 'Server = %s\n' "$mirror" >> "$CONF"
+  done <<< "$mirrors"
+done <<< "$repositories"
 
 # All transactions target the overlay; the shared helper keeps target package
 # trust and logs in the project rather than touching the host pacman state.
@@ -149,7 +133,7 @@ rm -f "$ROOT/var/lib/pacman/sync"/*.db \
   "$ROOT/var/lib/pacman/sync"/*.db.part \
   "$ROOT/var/lib/pacman/sync"/*.db.sig.part
 {
-  echo "guest-base-v1"
+  echo "$REVISION"
   echo "foot"
   echo "yay=$YAY_VER"
   printf '%s\n' "${PACKAGES[@]}"
@@ -210,7 +194,7 @@ entries="$(tar --zstd -tf "$out" | wc -l)"
 cat > "$CACHE/guest-base-manifest.json" <<EOF
 {
   "schemaVersion": 1,
-  "revision": "guest-base-v1",
+  "revision": "$REVISION",
   "recipeSha256": "$recipe_sha",
   "rootfsAssetSha256": "$rootfs_asset_sha",
   "yayVersion": "$YAY_VER",

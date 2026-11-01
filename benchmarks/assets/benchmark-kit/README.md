@@ -57,17 +57,9 @@ BENCH_PROFILE=smoke ./scripts/benchmark-emulator-linux.sh run target compute/com
 没有 PICO Wayland/KGSL/Turnip；因此只验证安装器、目标路由、AArch64 构建与报告格式，
 所有性能数字都不可与真机比较，图形目标按设计跳过。
 
-若冻结 APK 的 guest-base 资产不在本机，而 rolling 仓库重建产物的 SHA 已漂移，严格
-模式会拒绝构建。仅为继续验证脚本，可显式执行：
+本机构建可使用当前rootfs/guest-base产物，不与原开发机冻结摘要比较。APK模式从所选APK读取其版本及安装清单，核对文件与同一APK的清单一致，不要求符合仓库历史压缩产物；rootfs和overlay必须来自同一构建。state.json记录实际来源，仅APK模式可标记guestBaseMatchesApk。
 
-```sh
-BENCH_EMULATOR_ALLOW_REBUILT_GUEST_BASE=1 ./scripts/benchmark-emulator-linux.sh smoke
-```
-
-此模式仍要求 rootfs 与 APK SHA 完全一致，并在 `state.json` 记录
-`guestBaseMatchesApk=false`；不得称为逐字节同 APK 环境。默认 smoke 会实际校验/编译离线
-源码，再以 routing-only 方式遍历所有目标、执行 `system-info` 并生成报告；显式
-`run target ...` 才运行可能很慢的 QEMU 工作负载。
+默认smoke会实际校验/编译离线源码，再以routing-only方式遍历所有目标、执行system-info并生成报告；显式run target ...才运行可能很慢的QEMU工作负载。
 
 需要验证新目标时，在对应分类下新增 `<target>/run.sh`，用 `emit_metric` 输出指标，
 并把目标名加入该分类的 `targets.txt`。再次执行上述 `run target ...` 会先把新版套件同步

@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.io.FileInputStream
 import java.util.Properties
 
@@ -6,6 +7,9 @@ plugins {
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
+
+val buildVersions = JsonSlurper().parse(rootProject.file("../versions/manifest.json")) as Map<*, *>
+val androidBuildVersions = buildVersions["android"] as Map<*, *>
 
 // Cursor/CI may inject CARGO_TARGET_DIR outside the repository. Every copy
 // task below reads native/target, so pin the producer and consumer to the same
@@ -270,6 +274,7 @@ val fetchRootfs = tasks.register<Exec>("fetchRootfs") {
     linuxScript("../scripts/fetch-rootfs-linux.sh")
     inputs.files(
         rootProject.file("../scripts/fetch-rootfs-linux.sh"),
+        rootProject.file("../scripts/lib/build-inputs.sh"),
         rootProject.file("../native/crates/rootfs-transcode"),
         rootProject.file("../versions/manifest.json"),
     )
@@ -329,6 +334,8 @@ val fetchGuestBase = tasks.register<Exec>("fetchGuestBase") {
     linuxScript("../scripts/fetch-guest-base-linux.sh")
     inputs.files(
         rootProject.file("../scripts/fetch-guest-base-linux.sh"),
+        rootProject.file("../scripts/lib/build-inputs.sh"),
+        rootProject.file("../versions/manifest.json"),
         rootProject.file("../scripts/guest-base/build-in-wsl.sh"),
         rootProject.file("../scripts/run-arch-linux.sh"),
         rootProject.file("../scripts/lib/arch-build-common.sh"),
@@ -470,8 +477,8 @@ android {
         applicationId = "com.zkwz.spatialstudio"
         minSdk = 35
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = (androidBuildVersions["versionCode"] as Number).toInt()
+        versionName = androidBuildVersions["versionName"] as String
         manifestPlaceholders["applicationLabel"] = "@string/app_name"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

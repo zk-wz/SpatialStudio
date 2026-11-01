@@ -1,6 +1,20 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前约定：2026-10-31。WSL2/Linux Bash 使用全局宿主工具和共享用户缓存；产品源码、项目专用构建域、下载及产物留在仓库内。
+> 当前约定：2026-11-01。WSL2/Linux Bash 使用全局宿主工具和共享用户缓存；产品源码、项目专用构建域、下载及产物留在仓库内。
+
+## 初始化构建配置与日常升级
+
+初始化来源与版本统一从[versions/manifest.json](../../versions/manifest.json)读取：APK versionCode/versionName、基础rootfs来源/基线ID/归档名/原始镜像摘要、guest-base包列表/镜像源/yay版本与URL，以及bootstrap使用的Rust、Zig、Arch宿主快照和Arch ARM公钥来源。脚本不再各自写一份这些版本；协议schema、已发布客户端选择及上游自己的版本定义仍归各自契约，不与产品版本混用。rootfsVersion是初始基线ID，不是下载发生日期。
+
+只严格匹配配置中原始基础镜像的SHA-256，不匹配本机转码后的归档摘要或guest-base构建摘要。foot、foot-terminfo、git、base-devel、PulseAudio、DejaVu/WenQuanYi字体及AppStream元数据从配置的Arch ARM仓库下载预编译包，由pacman求解完整依赖升级后打包；yay从配置的官方具名版本下载。仓库地址固定不等于仓库内容冻结：当前Arch ARM包源仍为滚动源，不能称为永久可下载的固定包快照。共享Noto字体按各自配置中的commit URL获取。工具链、源码、补丁和已发布应用合集的校验保留。
+
+Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件包由官方构建系统签发；它不是用户凭据，也不要求其它开发者持有原开发机私钥。这份约3KB的公钥随Git放在versions/trust/archlinuxarm.gpg，配置记录官方来源commit和摘要；bootstrap直接导入，不再联网下载公钥，保留包签名验证。上游说明见[包签名](https://archlinuxarm.org/about/package-signing)。
+
+基础镜像已改用[项目具名固定归档](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/rootfs-42a4eeaa038994ff)，保存官方原文件且不修改内容；构建的URL及sourceArchive均不含latest，也不回退到官方滚动地址。原始归档为829367415字节，SHA-256为42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319，实际摘要以versions/manifest.json为准。公开附件已匿名全量下载并核对与官方原文件相同，实际producer已接受固定来源。官方出处见[Arch ARM下载说明](https://archlinuxarm.org/about/downloads)。
+
+Codex桌面应用的维护目标是当前版本的按需安装脚本，不把应用payload加入基础APK，也不以旧Deb摘要固定当前版本。已核对[厂商官方Arch安装器](https://learn.chatgpt.com/docs/linux/linux-app)会执行全系统Syu，与固定底座要求冲突，因此不采用。现有中心仍使用已发布chatgpt合集；符合固定底座的按需安装脚本、新chatgpt-bin身份及中心接入尚未实现，不能把历史供给称为新策略已经完成。
+
+底座维护采用[Phase 8](../progress/phases/phase-8.md)定义的APK定向补丁。初始rootfs保持固定，Guest的/etc/spatialdesktop/environment.json记录独立环境修订及成功应用补丁的APK版本；纯UI更新不递增环境修订。新版APK携带匹配脚本和依赖，启动共享会话前按序更新现有环境，每步实际成功后原子记录修订；跨版补齐中间步骤，失败可幂等重试，保留用户HOME、已装应用和配置。不提供日常通用滚动升级，不重建rootfs导入旧修改。当前仍需冻结guest-base完整包输入，并收敛商店安装计划的隐式Syu；修订执行器尚未实现。
 
 ## 当前修改整理的主机验证
 
@@ -253,9 +267,15 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 
 根 doctor 六项概览为 CLI `0.6.1 (public)`、Plugin `pico-spatial-agentic-tools@0.6.1`、SDK `no-project`、PICO development knowledge `6.1`、Emulator/Editor 均未安装；额外 Profiling Tool 为0.2.1。`no-project` 只针对当前仓库根目录，唯一Gradle工程位于 `SpatialStudio/`，其声明仍为6.1.9。Emulator、Editor和Android Studio保持项目可选工具范围；本轮未构建、安装或运行Android APK，无新增真机、头显或Release结论。剩余事项为重启后的Host加载确认，以及上游Linux检查器修复后的根doctor复验。
 
+## 本轮统一配置的主机验证
+
+2026-11-01，统一配置经Gradle任务配置检查通过，实际rootfs producer匹配原镜像摘要并复用本机转码产物；guest-base重新执行完整包事务并成功打包。8项初始化资源回归与6项默认应用回归通过，包含原镜像不匹配拒绝、本机输出与历史不同仍接受、配置版本传入、无冻结底座、仅APK版本变化不重装基础包，以及模拟器接受其它构建的APK、拒绝损坏和错配资源。213项应用供给检查通过（7项跳过）。公开公钥与官方固定commit摘要一致，GPG可解析；曾核对Codex厂商安装器会执行全系统Syu，按固定底座要求不采用，未执行其联网安装。198项TODO及diff空白检查通过。
+
+本地模拟器遗留的历史rootfs/overlay摘要准入已移除；仍核对所选APK或本轮安装清单的内部一致性，QEMU工具校验保留。源代码清单移除了无消费方的历史转码/overlay输出摘要、大小和条目数，实际输出元数据由本轮生成文件提供。未部署本轮APK、运行QEMU或执行已有rootfs升级，上一版干净目录/真机证据保留其版本范围；固定原始镜像归档已完成；固定guest-base包输入、APK修订执行器及Codex应用中心切换仍未完成。
+
 ## 系统初始化资源与干净目录验证
 
-系统初始化只取消rootfs源包/压缩产物、guest-base冻结目录、默认初始化快照及共享字体的原开发机固定字节门槛。工具链、Gradle、驱动/播放器源码、应用配方与补丁的校验保持；公开应用合集与成员仍核对发布清单的大小/SHA及原签名，设备端复制完整性与包事务校验保持。实际生成的初始化资源摘要仅作记录，不与历史产物比较。
+系统初始化取消本机rootfs压缩产物、guest-base冻结目录、默认初始化快照及共享字体的原开发机固定字节门槛；按用户补充要求，原始rootfs镜像严格匹配统一配置中的来源和摘要。工具链、Gradle、驱动/播放器源码、应用配方与补丁的校验保持；公开应用合集与成员仍核对发布清单的大小/SHA及原签名，设备端复制完整性与包事务校验保持。实际生成的初始化资源摘要仅作记录，不与历史产物比较。
 
 新目录只包含Git源码与本轮修改，不复制既有downloads、tools、rootfs/overlay或默认应用快照；复用全局SDK/NDK/JDK及标准工具缓存，Rust项目产物放在新目录。按bootstrap、正式入口的子模块与usvg准备、rootfs转码、guest-base实际包事务、共享字体及默认应用资源准备的顺序执行。首次实验发现rootfs下载缓存目录未创建，已修正并增加回归；从正式入口运行必须先同步子模块及准备usvg，不把工作区Cargo缺少这些源码误归为镜像校验失败。
 

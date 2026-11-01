@@ -1,11 +1,13 @@
 # Shared WSL/Linux host bootstrap steps. Callers must already source
 # scripts/lib/linux-common.sh and have set -euo pipefail.
 
-ZIG_VERSION="0.16.0"
-ZIG_SHA256="70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
-ARCH_BOOTSTRAP_SHA256="9600cef264af08899eff8f8b9bb2dd141c748a0038b651256d335e489a8dd2f6"
-ARCH_HOST_SNAPSHOT="2026/08/20"
-ARCH_ARM_KEY_SHA256="6ce771e853f04a38a5b533cb33e61f877b9b06b58b6db051eb8a15d737a2332f"
+source "$REPO_ROOT/scripts/lib/build-inputs.sh"
+ZIG_VERSION="$(build_input tools.linux.zig.version)"
+ZIG_SHA256="$(build_input tools.linux.zig.sha256)"
+ARCH_BOOTSTRAP_SHA256="$(build_input tools.linux.archBootstrap.sha256)"
+ARCH_HOST_SNAPSHOT="$(build_input tools.linux.archBootstrap.repositorySnapshot)"
+ARCH_ARM_KEY_SHA256="$(build_input tools.linux.archArmKeyring.sha256)"
+RUST_VERSION="$(build_input rust.toolchain)"
 # Keep x86_64 loader text and rodata close on current Binutils, including probes.
 HOST_PROOT_LOADER_LDFLAGS='-static -nostdlib -Wl,--build-id=none,--section-start=.text=0x600000000000,--section-start=.rodata=0x600000001000,--rosegment,-z,noexecstack'
 
@@ -42,23 +44,23 @@ bootstrap_validate_android_sdk() {
 }
 
 bootstrap_prepare_rust() {
-    if ! rustup toolchain list | grep -q '^1\.88\.0-'; then
-        rustup toolchain install 1.88.0 --profile minimal
+    if ! rustup toolchain list | grep -Fq "$RUST_VERSION-"; then
+        rustup toolchain install "$RUST_VERSION" --profile minimal
     fi
     for rust_target in aarch64-linux-android aarch64-unknown-linux-musl; do
-        if ! rustup target list --toolchain 1.88.0 --installed | grep -qx "$rust_target"; then
-            rustup target add --toolchain 1.88.0 "$rust_target"
+        if ! rustup target list --toolchain "$RUST_VERSION" --installed | grep -qx "$rust_target"; then
+            rustup target add --toolchain "$RUST_VERSION" "$rust_target"
         fi
     done
-    if ! rustup component list --toolchain 1.88.0 --installed | grep -q '^rustfmt-'; then
-        rustup component add --toolchain 1.88.0 rustfmt
+    if ! rustup component list --toolchain "$RUST_VERSION" --installed | grep -q '^rustfmt-'; then
+        rustup component add --toolchain "$RUST_VERSION" rustfmt
     fi
 
     if ! command -v cargo-ndk >/dev/null 2>&1; then
-        cargo +1.88.0 install cargo-ndk --version 4.1.2 --locked
+        cargo +"$RUST_VERSION" install cargo-ndk --version "$(build_input rust.cargoNdk)" --locked
     fi
     if ! command -v cargo-zigbuild >/dev/null 2>&1; then
-        cargo +1.88.0 install cargo-zigbuild --version 0.23.0 --locked
+        cargo +"$RUST_VERSION" install cargo-zigbuild --version "$(build_input tools.cargoZigbuild)" --locked
     fi
 }
 
@@ -66,7 +68,7 @@ bootstrap_prepare_zig() {
     command -v zig >/dev/null 2>&1 && return 0
 
     local zig_tar="$DOWNLOADS_DIR/tools/zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
-    download_file "https://ziglang.org/download/$ZIG_VERSION/zig-x86_64-linux-$ZIG_VERSION.tar.xz" "$zig_tar" "$ZIG_SHA256"
+    download_file "$(build_input tools.linux.zig.url)" "$zig_tar" "$ZIG_SHA256"
     local zig_home="${XDG_DATA_HOME:-$HOME/.local/share}/zig/$ZIG_VERSION"
     if [[ ! -x "$zig_home/zig" ]]; then
         local zig_stage="$DOWNLOADS_DIR/tools/zig-linux-stage"
@@ -83,7 +85,7 @@ bootstrap_prepare_arch_build_domain() {
     arch_tar="$DOWNLOADS_DIR/arch-host/archlinux-bootstrap-x86_64.tar.zst"
     if ! command -v pacman >/dev/null 2>&1 && [[ ! -x "$TOOLS_DIR/arch-host/usr/bin/pacman" ]]; then
         download_file \
-            "https://archive.archlinux.org/iso/2026.08.01/archlinux-bootstrap-2026.08.01-x86_64.tar.zst" \
+            "$(build_input tools.linux.archBootstrap.url)" \
             "$arch_tar" "$ARCH_BOOTSTRAP_SHA256"
         mkdir -p "$TOOLS_DIR/arch-host"
         # The archive contains a read-only generated CA hash directory before its
@@ -138,10 +140,9 @@ EOF
             "$keyring_source/archlinux-trusted" \
             >/dev/null 2>&1
 
-        arm_key="$DOWNLOADS_DIR/arch-host/archlinuxarm.gpg"
-        download_file \
-            "https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/master/core/archlinuxarm-keyring/archlinuxarm.gpg" \
-            "$arm_key" "$ARCH_ARM_KEY_SHA256"
+        arm_key="$REPO_ROOT/$(build_input tools.linux.archArmKeyring.file)"
+        require_file "$arm_key"
+        printf '%s  %s\n' "$ARCH_ARM_KEY_SHA256" "$arm_key" | sha256sum --check --status || die "tracked Arch ARM public key differs from versions/manifest.json"
         gpg --homedir "$key_dir" --batch --import "$arm_key" >/dev/null 2>&1
         gpg --homedir "$key_dir" --batch --yes --pinentry-mode loopback \
             --passphrase '' --quick-lsign-key \

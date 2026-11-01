@@ -12,7 +12,9 @@
     "ndkSelection": "global-side-by-side",
     "abi": [
       "arm64-v8a"
-    ]
+    ],
+    "versionCode": 1,
+    "versionName": "1.0"
   },
   "pico": {
     "spatialSdkBom": "6.1.9"
@@ -345,15 +347,15 @@
       "artifact": "tools/xkbcommon-android/lib/libxkbcommon.so"
     },
     "rootfs": {
-      "status": "device-installed",
-      "url": "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/rootfs-42a4eeaa038994ff/ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
       "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
       "asset": "rootfs-20260815.tar.zst",
-      "assetSha256": "4bfe94c2c99229393edf831a6aa0e639c83aa6430ef76e880fd4910a659f319c",
-      "fetchedAt": "2026-08-15",
       "rootfsVersion": "20260815",
-      "entryCount": 49104,
-      "totalBytes": 2112939831
+      "sourceArchive": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+      "note": "Unmodified official Arch Linux ARM source archive, mirrored in a named release identified by its content. The source image checksum is strict; locally transcoded archive and guest-base checksums are output metadata, not historical build requirements.",
+      "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/rootfs-42a4eeaa038994ff",
+      "officialDownloadPage": "https://archlinuxarm.org/about/downloads",
+      "sourceBytes": 829367415
     },
     "xkeyboardConfig": {
       "status": "staged-host",
@@ -365,13 +367,8 @@
       "fetchedAt": "2026-08-15"
     },
     "guestBase": {
-      "status": "built-cross-wsl",
       "script": "scripts/fetch-guest-base-linux.sh",
       "artifact": "SpatialStudio/app/guest-base-asset/guest-base.tar.zst",
-      "artifactSha256": "0d72504f2b05f89e7073e2d660fe47538304b37b2fc562550a2bd1e3102e0352",
-      "artifactBytes": 197106153,
-      "entryCount": 27975,
-      "uncompressedApproxMiB": 785,
       "yay": {
         "version": "13.0.1",
         "url": "https://github.com/Jguer/yay/releases/download/v13.0.1/yay_13.0.1_aarch64.tar.gz",
@@ -388,7 +385,20 @@
         "pulseaudio",
         "archlinux-appstream-data"
       ],
-      "note": "WSL host-side pacman hooks fail (aarch64 ELF on x86); --noscriptlet. Overlay records exact superseded ALPM local database directories because tar cannot delete them. Never Syu on-device for product provisioning. Overlay ships archlinux-appstream-data 20260910-1 and does not ship pacman sync databases; PackageService force-refreshes the first on-device transaction."
+      "note": "Install the selected packages and full dependency-consistent baseline upgrades from the configured Arch Linux ARM repositories. Keep package signatures; do not compare locally generated overlays with historical bytes. Repositories are rolling, not immutable package snapshots. Existing environments use in-place package upgrades, never a replacement clean rootfs.",
+      "revision": "guest-base-v1",
+      "repositories": [
+        "core",
+        "extra",
+        "alarm"
+      ],
+      "mirrors": [
+        "http://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo",
+        "http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/$repo",
+        "http://mirrors.hit.edu.cn/archlinuxarm/aarch64/$repo",
+        "http://tw.mirror.archlinuxarm.org/aarch64/$repo",
+        "http://tw2.mirror.archlinuxarm.org/aarch64/$repo"
+      ]
     },
     "usvg": {
       "version": "0.48.1",
@@ -491,6 +501,13 @@
         "source": "https://github.com/containers/bubblewrap",
         "license": "LGPL-2.0-or-later",
         "purpose": "Unprivileged mount namespace for the project-local Arch Weston runtime"
+      },
+      "archArmKeyring": {
+        "version": "20240419-1",
+        "commit": "ae2857c9688a4bf41b0e26358aeb3ee096baee66",
+        "url": "https://raw.githubusercontent.com/archlinuxarm/PKGBUILDs/ae2857c9688a4bf41b0e26358aeb3ee096baee66/core/archlinuxarm-keyring/archlinuxarm.gpg",
+        "sha256": "6ce771e853f04a38a5b533cb33e61f877b9b06b58b6db051eb8a15d737a2332f",
+        "file": "versions/trust/archlinuxarm.gpg"
       }
     }
   }

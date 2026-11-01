@@ -10,6 +10,8 @@ Phase 1～5 底座已完成，Phase 6、6.1、6.2、6.3 进行中。保持单 PR
 
 ## 当前结果
 
+- 初始化配置与环境修订：版本读取统一构建配置，原始镜像已改为具名固定公开归档，匿名整包与实际producer核验通过；公钥随Git分发，本机输出不比历史摘要。用户确定固定底座和APK定向补丁，环境修订执行器、guest-base包输入冻结及商店Syu边界未实现，见[P6.1-033](phases/phase-6.1.md)、[P6.1-011](phases/phase-6.1.md)和[P8-002](phases/phase-8.md)。
+
 - 系统初始化：只取消原开发机rootfs/guest-base和默认快照字节门槛，其它校验保持；干净目录自行取得资源并通过独立Debug完整初始化，修复0555覆盖与旧仓库强制降级，最终普通Debug总构建和14项设备状态检查通过，验证安装已清理，见[P6.1-032](phases/phase-6.1.md)。
 
 - 应用服务：空仓启动、逐行警告、按目标下载及运行中补包保持；默认GitCode恢复已更新为1.0.56的24合集，独立Typora另发，25条公开Range通过。数据清理/重置已从UI、事务、配方和Debug入口移除，最终Debug保留数据安装且真实详情只剩卸载；373项JVM、213项供给检查（7跳过）及23项配置通过，凭据迁到.secrets，公共平台拆分仍是后续协议方向，见[发布核对](../../AppCenterServer/docs/gitcode-release-audit-20261101.md)及[卸载证据](../research/device-validation-phase6.md#应用中心仅保留普通卸载)。
