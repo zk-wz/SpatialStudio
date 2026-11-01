@@ -4,6 +4,13 @@
 
 > 实现基线：单 APK、离线 rootfs/overlay、单 PRoot/Smithay。真机证据须按软件版本和固件使用。
 
+## 应用服务空仓启动与错误反馈
+
+2026-11-01，本轮默认客户端清单1.0.56、Debug及本地testing来源；APK条目保持固定，版本/包缺失与服务访问失败分开反馈，访问失败统一为“尝试访问应用服务失败”。78项包管理、133项app JVM测试、完整Debug构建和模块边界通过；服务器空仓、逐行警告、GitCode仅下载imv及原进程提供新增目录/HTTPS Range通过，详见[主机证据](../../AppCenterServer/docs/bootstrap-validation.md)。
+
+本轮计划仅覆盖安装前的缺包和服务不可达反馈及恢复，不需要创建Linux应用窗口。执行项目标准入口`scripts/adb-linux.sh devices`报告当前配置ADB服务不可达，未获取设备build、安装新APK、操作应用中心或采集新崩溃/画面证据；设备运行未验证，P6.1-030保持进行中。没有修改设备数据或既有窗口，Android Release不在本轮范围。
+
+
 ## Thunar首选终端关联
 
 2026-11-01，PICO Swan（型号B3110、系统build6.2.0、Android16/API36），Debug与本地testing，rootfs20260815、Thunar4.20.10-1、exo4.20.0-2、foot1.28.0-2。实际原菜单验证及收尾时的已装APK SHA-256为7aba500ff6f1b878315a2cbecdb68d6263bd838a9ce5c4114f5634f366d248ae，冻结副本单独保存；验证期间另一会话也在构建/部署，不能用随后变化的构建目录APK替代该已装版本。Android Release不在本轮范围，G0～G6、其它功能及应用整体审核不扩展。

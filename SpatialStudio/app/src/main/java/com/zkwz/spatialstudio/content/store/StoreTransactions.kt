@@ -322,6 +322,7 @@ internal class StoreTransactions(
 
 private fun preparationFeedback(error: Exception): String? = when (error) {
     is StorePreparationException -> error.feedback
-    is com.zkwz.spatialstudio.pkgman.ProjectRepositoryConnectionException -> "服务连接失败，请检查网络连接后重试"
+    is com.zkwz.spatialstudio.pkgman.ProjectRepositoryApplicationMissingException -> "应用缺失"
+    is com.zkwz.spatialstudio.pkgman.ProjectRepositoryConnectionException -> "尝试访问应用服务失败"
     else -> null
 }

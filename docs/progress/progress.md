@@ -10,6 +10,8 @@ Phase 1～5 底座已完成，Phase 6、6.1、6.2、6.3 进行中。保持单 PR
 
 ## 当前结果
 
+- 应用服务：已支持空仓启动、逐行缺包警告、按包名/appId下载及原进程补包，缺包与“尝试访问应用服务失败”分开反馈；撤销Debug来源齐备构建阻断，服务主机204通过/7跳过及211项相关JVM、Debug构建通过。ADB服务不可达，客户端尚未安装或真机复验，见[服务证据](../../AppCenterServer/docs/bootstrap-validation.md)与[P6.1-030](phases/phase-6.1.md)。
+
 - 凭据密钥环：初始化和共享会话已接入本机独立加密保险箱及Keystore自动解锁；105项JVM、真实密钥封存与16项设备存取/迁移/重启检查通过，用户旧凭据已迁移并保留原保险箱。最终Debug已保留数据安装，原Zotero复开被同包并行仪器测试中断，按用户要求交手动确认，见[凭据证据](../research/device-validation-phase6.md#凭据密钥环初始化与自动解锁)。
 
 - 首选终端：已确认内置foot与Thunar的Xfce关联缺失，公共环境准备自动补齐并保留已有选择；87项Debug单测、构建及真机原菜单/中文空格目录pwd通过，自有窗口与目录已清理，见[复验记录](../research/device-validation-phase6.md#thunar首选终端关联)。

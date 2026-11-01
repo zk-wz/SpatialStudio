@@ -14,7 +14,7 @@ import urllib.request
 from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from lib.project_config import load_config
+from local_setup import local_config, prepare, warn_missing
 
 
 def manage(action, role, config):
@@ -48,6 +48,8 @@ def manage(action, role, config):
             child = subprocess.Popen([sys.executable, str(ROOT / script)], cwd=ROOT, stdin=subprocess.DEVNULL,
                                      stdout=log, stderr=log, start_new_session=True)
         pidfile.write_text(json.dumps(dict(pid=child.pid)))
+    else:
+        child = None
     local_host = '127.0.0.1' if cfg['listen_host'] == '0.0.0.0' else cfg['listen_host']
     url = f"http://{local_host}:{cfg['port']}/healthz"
     for _ in range(45 if action in ('start', 'restart') else 1):
@@ -68,6 +70,8 @@ def manage(action, role, config):
                     print(role + ': ' + response.read().decode())
             return
         except OSError:
+            if child is not None and child.poll() is not None:
+                raise SystemExit(role + ' 启动失败；查看该进程 tmp 日志')
             if action in ('start', 'restart'): time.sleep(1)
     raise SystemExit(role + ' 未就绪；查看该进程 tmp 日志')
 
@@ -76,9 +80,13 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['start', 'stop', 'status', 'restart'])
     p.add_argument('--role', choices=['catalog', 'files', 'all'], default='all')
+    p.add_argument('--manifest', default='AppCenterServer/bootstrap/gitcode-app.json', help='缺包检查用公开清单；不要求包齐备')
     args = p.parse_args()
-    cfg = load_config()
+    cfg = local_config(create=args.action in ('start', 'restart'))
     roles = ['catalog', 'files'] if args.role == 'all' and 'appcenter_files' in cfg.data else [args.role if args.role != 'all' else 'catalog']
+    if args.action in ('start', 'restart'):
+        prepare(cfg, roles)
+        warn_missing(cfg, args.manifest)
     for role in roles: manage(args.action, role, cfg)
 
 

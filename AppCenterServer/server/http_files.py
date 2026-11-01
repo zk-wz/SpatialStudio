@@ -70,7 +70,8 @@ class Handler(BaseHTTPRequestHandler):
         if body and self.server.role == 'catalog' and self.path.endswith('/install'):
             self.server.install_requests += 1
         path, sha = match
-        if path.is_symlink() or not path.is_file(): return self.error(503)
+        if path.is_symlink(): return self.error(503)
+        if not path.is_file(): return self.error(404)
         etag = '"' + sha + '"'
         if self.headers.get('If-None-Match') == etag:
             self.send_response(304)

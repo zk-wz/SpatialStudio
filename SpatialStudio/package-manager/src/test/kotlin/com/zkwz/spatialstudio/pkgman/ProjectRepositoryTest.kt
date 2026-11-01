@@ -83,7 +83,7 @@ class ProjectRepositoryTest {
         val port=ServerSocket(0).use { it.localPort }
         val repo=repository(port,dir)
         assertFalse(repo.refresh())
-        assertEquals("服务连接失败，请检查网络连接后重试",repo.error)
+        assertEquals("尝试访问应用服务失败",repo.error)
         assertTrue(repo.applications.isEmpty())
     }
 
@@ -109,14 +109,62 @@ class ProjectRepositoryTest {
         Fixture(dir).use { server ->
             val repo=server.repo();assertTrue(repo.refresh());assertEquals(mousepad.name,repo.applications.single().name)
             for((field,value) in listOf("version" to "99-1","desktopId" to "other.desktop","packageName" to "other",
-                "launchProfileId" to "remote","validationStatus" to "verified")) {
+                "launchProfileId" to "remote")) {
                 val app=server.json.getJSONArray("apps").getJSONObject(0);val old=app.getString(field)
-                app.put(field,value);server.update();assertFalse(repo.refresh());assertTrue(repo.applications.isEmpty());app.put(field,old)
+                app.put(field,value)
+                if (field == "version" || field == "packageName") server.json.getJSONArray("files").getJSONObject(0).put(field,value)
+                server.json.put("sequence", server.json.getLong("sequence") + 1)
+                server.update();assertTrue(repo.refresh());assertTrue(repo.applications.isEmpty())
+                assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,mousepad.appId,mousepad.version) }
+                app.put(field,old)
+                if (field == "version" || field == "packageName") server.json.getJSONArray("files").getJSONObject(0).put(field,old)
             }
             for(field in listOf("name","description","argv","installCommand")) {
                 val app=server.json.getJSONArray("apps").getJSONObject(0);app.put(field,"remote-content");server.update()
                 assertFalse(repo.refresh());app.remove(field)
             }
+        }
+    }
+
+    @Test fun missingPackageCanBePublishedWhileBothServicesRemainRunning()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val saved=server.payloads.remove(bundleName)!!
+            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { server.repo().prepare(dir,mousepad.appId,mousepad.version) }
+            server.payloads[bundleName]=saved
+            assertTrue(server.repo().prepare(dir,mousepad.appId,mousepad.version))
+        }
+    }
+
+    @Test fun absentOrMismatchedOtherApplicationDoesNotBlockMatchingTarget()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            val imv=CandidateProfiles.all.single { it.packageName == "imv" }
+            server.addApplication(imv)
+            server.json.getJSONArray("apps").getJSONObject(1).put("version","99-1")
+            server.json.getJSONArray("files").getJSONObject(1).put("version","99-1")
+            server.update()
+            val repo=server.repo()
+            assertTrue(repo.prepare(dir,mousepad.appId,mousepad.version))
+            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,imv.appId,imv.version) }
+        }
+    }
+
+    @Test fun missingReleaseIsDifferentFromAnUnreachableService()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            server.metadataStatus="404 Not Found"
+            val repo=server.repo()
+            assertFalse(repo.refresh());assertEquals("应用缺失",repo.error)
+            server.metadataStatus="503 Service Unavailable"
+            assertFalse(repo.refresh());assertEquals("尝试访问应用服务失败",repo.error)
+        }
+    }
+
+    @Test fun signedEmptySourceReportsMissingTarget()=withDirectory { dir ->
+        Fixture(dir).use { server ->
+            server.json.put("apps",JSONArray()).put("files",JSONArray());server.update()
+            val repo=server.repo()
+            assertTrue(repo.refresh())
+            assertTrue(repo.applications.isEmpty())
+            assertThrows(ProjectRepositoryApplicationMissingException::class.java) { repo.prepare(dir,mousepad.appId,mousepad.version) }
         }
     }
 
@@ -264,6 +312,7 @@ class ProjectRepositoryTest {
         @Volatile var metadataPayloadRequests=0
         @Volatile var resumeOffset=-1
         @Volatile var redirect: String?=null
+        @Volatile var metadataStatus: String?=null
         var installMutation: (JSONObject)->Unit={}
         private val workers=mutableListOf<Thread>()
         init {
@@ -305,6 +354,7 @@ class ProjectRepositoryTest {
                         output.write("HTTP/1.1 $code\r\nContent-Length: ${data.size}\r\nConnection: close\r\n$headers\r\n".toByteArray());output.write(data);output.flush()
                     }
                     when {
+                        !storage && metadataStatus!=null -> response(metadataStatus!!,byteArrayOf())
                         !storage && path.endsWith("/catalog") -> response("200 OK",current)
                         !storage && path.endsWith("/catalog.sig") -> response("200 OK",signature)
                         !storage && path.contains("/applications/") -> {

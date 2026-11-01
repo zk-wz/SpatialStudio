@@ -10,6 +10,7 @@ import unittest
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parents[2]
+(ROOT / 'tmp').mkdir(exist_ok=True)
 spec = importlib.util.spec_from_file_location('bootstrap_local', ROOT / 'AppCenterServer/scripts/bootstrap-local.py')
 bootstrap = importlib.util.module_from_spec(spec); spec.loader.exec_module(bootstrap)
 

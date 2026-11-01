@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """独立本地 HTTPS 文件宿主；目录服务不会导入或读取这些包。"""
 import hashlib
+import logging
 from pathlib import Path
 import re
 import ssl
 import sys
-from urllib.parse import quote
+import threading
+from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -14,8 +16,43 @@ from lib.project_config import load_config
 from http_files import Server
 
 
+class FileRoutes(dict):
+    """Resolve newly published packages on demand, including after an empty start."""
+    def __init__(self, folder, files):
+        super().__init__(files)
+        self.folder = folder
+        self.lock = threading.Lock()
+        self.stamps = {}
+
+    def get(self, route, default=None):
+        parts = route.split('/')
+        if len(parts) != 4 or parts[1] != 'files': return default
+        release, name = parts[2], unquote(parts[3])
+        if (not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}', release)
+                or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', name)
+                or '..' in name or not name.endswith('.tar.gz')
+                or parts[3] != quote(name, safe='')): return default
+        directory = self.folder / release
+        path = directory / name
+        with self.lock:
+            if directory.is_symlink() or path.is_symlink() or not path.is_file():
+                self.pop(route, None)
+                self.stamps.pop(route, None)
+                return default
+            stat = path.stat()
+            stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
+            if self.stamps.get(route) != stamp:
+                with path.open('rb') as stream: sha = hashlib.file_digest(stream, 'sha256').hexdigest()
+                self[route] = (path, sha)
+                self.stamps[route] = stamp
+            return super().get(route, default)
+
+
 def file_table(folder):
     files = {}
+    if not folder.exists():
+        logging.warning('尚无本地安装包目录；文件服务正常启动，缺包返回404')
+        return FileRoutes(folder, files)
     for release in folder.iterdir():
         if release.is_symlink(): raise ValueError('本地安装包目录不得为符号链接')
         if not release.is_dir() or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}', release.name): continue
@@ -23,10 +60,10 @@ def file_table(folder):
             if path.is_symlink(): raise ValueError('本地安装包不得为符号链接')
             if not path.is_file() or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', path.name) or '..' in path.name: continue
             if not path.name.endswith('.tar.gz'): continue
-            with path.open('rb') as stream: sha = hashlib.file_digest(stream, 'sha256').hexdigest()
-            files['/files/' + release.name + '/' + quote(path.name, safe='')] = (path, sha)
-    if not files: raise ValueError('本地安装包文件夹为空')
-    return files
+            # Hash only requested packages; starting a service must not read gigabytes.
+            files['/files/' + release.name + '/' + quote(path.name, safe='')] = (path, None)
+    if not files: logging.warning('本地安装包文件夹为空；文件服务正常启动，缺包返回404')
+    return FileRoutes(folder, files)
 
 
 def main():

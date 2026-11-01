@@ -21,13 +21,21 @@ class StoreTransactionsTest {
         h.ready = { throw com.zkwz.spatialstudio.pkgman.ProjectRepositoryConnectionException() }
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { error("must not plan after connection failure") }
         assertEquals("Failed", h.state.phase)
-        assertEquals("服务连接失败，请检查网络连接后重试", h.state.error)
+        assertEquals("尝试访问应用服务失败", h.state.error)
         assertEquals(h.state.error, h.state.message)
         assertEquals(0, h.commits)
         h.controller.dismiss()
         h.ready = { true }
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { PkgResult.Ok(plan("retry")) }
         assertEquals("Completed", h.state.phase)
+    }
+
+    @Test fun missingApplicationDoesNotCreateOrCommitAPlan() = withHarness { h ->
+        h.ready = { throw com.zkwz.spatialstudio.pkgman.ProjectRepositoryApplicationMissingException() }
+        h.controller.plan(StoreTxState.Kind.INSTALL, null) { error("missing package cannot plan") }
+        assertEquals("Failed", h.state.phase)
+        assertEquals("应用缺失", h.state.error)
+        assertEquals(0, h.commits)
     }
 
     @Test fun metadataFailureRetainsItsOwnFeedback() = withHarness { h ->

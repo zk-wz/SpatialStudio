@@ -2,10 +2,12 @@
 """只发签名目录/HTTPS直链；不读取、保存或转发安装包。"""
 import hashlib
 import json
+import logging
 from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 from urllib.parse import urlsplit, quote
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +49,7 @@ def load_release(folder, public_key):
                 'repositorySha256', 'repositorySignatureSha256'}
     if set(catalog) != expected: raise ValueError('目录包含未知字段')
     names = set()
-    if not 1 <= len(catalog['files']) <= 32: raise ValueError('包文件元信息超限')
+    if not 0 <= len(catalog['files']) <= 32: raise ValueError('包文件元信息超限')
     for entry in catalog['files']:
         if set(entry) != {'packageName', 'version', 'filename', 'size', 'sha256', 'url'}: raise ValueError('合集字段不匹配')
         name = entry['filename']
@@ -67,7 +69,8 @@ def load_release(folder, public_key):
         files[f"/v1/releases/{catalog['releaseId']}/{route}"] = value
         files[f'/v1/testing/{route}'] = value
     body_hash = digest(body)
-    if not 1 <= len(catalog['apps']) <= 32: raise ValueError('应用集合超限')
+    if not 0 <= len(catalog['apps']) <= 32: raise ValueError('应用集合超限')
+    if not catalog['apps']: logging.warning('签名目录没有应用；服务继续运行，缺失目标返回404')
     member_rows = {p['packageName']: p for p in catalog['files']}
     if len(member_rows) != len(catalog['files']) or set(member_rows) != {a['packageName'] for a in catalog['apps']}:
         raise ValueError('合集与应用集合不一致')
@@ -103,6 +106,9 @@ def load_releases(folder, selected, public_key):
     """Keep immutable release routes; only the testing alias follows selection."""
     if not RELEASE_NAME.fullmatch(selected):
         raise ValueError('发布ID不安全')
+    if not folder.exists():
+        logging.warning('尚无已发布应用目录；服务正常启动，缺失资源返回404')
+        return {}
     published = []
     for entry in folder.iterdir():
         if not RELEASE_NAME.fullmatch(entry.name):
@@ -114,9 +120,11 @@ def load_releases(folder, selected, public_key):
     if len(published) > MAX_RELEASES:
         raise ValueError('保留发布数量超限')
     current = folder / selected
-    if current not in published:
-        raise ValueError('选定发布不存在')
-    _, files = load_release(current, public_key)
+    files = {}
+    if current in published:
+        _, files = load_release(current, public_key)
+    else:
+        logging.warning('选定发布尚未提供；服务正常启动，缺失资源返回404')
     for release in sorted(published):
         if release == current:
             continue
@@ -126,10 +134,40 @@ def load_releases(folder, selected, public_key):
     return files
 
 
+class CatalogRoutes(dict):
+    """Pick up atomically published immutable releases without a process restart."""
+    def __init__(self, folder, selected, public_key):
+        super().__init__(load_releases(folder, selected, public_key))
+        self.folder, self.selected, self.public_key = folder, selected, public_key
+        self.loaded = {route.split('/')[3] for route in self if route.startswith('/v1/releases/')}
+        self.lock = threading.Lock()
+
+    def get(self, route, default=None):
+        if route.startswith('/v1/testing/'):
+            release = self.selected
+        else:
+            match = re.match(r'/v1/releases/([A-Za-z0-9][A-Za-z0-9._-]{0,79})/', route)
+            if match is None: return default
+            release = match[1]
+        with self.lock:
+            if release not in self.loaded and len(self.loaded) < MAX_RELEASES:
+                folder = self.folder / release
+                if folder.is_dir() and not folder.is_symlink():
+                    try:
+                        _, routes = load_release(folder, self.public_key)
+                    except (ValueError, OSError, KeyError, subprocess.CalledProcessError):
+                        logging.warning('新增应用目录未通过校验；不提供该发布，服务继续运行')
+                        return default
+                    self.update((path, value) for path, value in routes.items()
+                                if release == self.selected or path.startswith('/v1/releases/'))
+                    self.loaded.add(release)
+            return super().get(route, default)
+
+
 def main():
     config = load_config()
     cfg = config.data['appcenter']
-    files = load_releases(config.path_value('appcenter.data_dir') / 'releases', cfg['release_id'], config.path_value('appcenter.catalog_public_key'))
+    files = CatalogRoutes(config.path_value('appcenter.data_dir') / 'releases', cfg['release_id'], config.path_value('appcenter.catalog_public_key'))
     Server((cfg['listen_host'], cfg['port']), files, 'catalog').serve_forever()
 
 

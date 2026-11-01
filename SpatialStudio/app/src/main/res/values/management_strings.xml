@@ -152,7 +152,8 @@
     <string name="status_data_cleanup_failed_detail">Check data paths, background processes and permissions. Some data may already have been removed.</string>
     <string name="status_data_and_reindex_failed">Removal completed, but data cleanup and list refresh failed.</string>
     <string name="status_data_no_repeat">Check data paths, background processes and permissions. Refreshing the list will not retry data cleanup.</string>
-    <string name="status_store_connection_failed">Service connection failed. Check your network and try again.</string>
+    <string name="status_store_application_missing">Application unavailable.</string>
+    <string name="status_store_connection_failed">Failed to access the application service.</string>
     <string name="status_store_metadata_failed">App download information could not be verified.</string>
     <string name="management_recent_apps">Recent apps</string>
     <string name="management_recent_files">Recent files</string>

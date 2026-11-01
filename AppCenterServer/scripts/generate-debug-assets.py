@@ -2,16 +2,17 @@
 """仅生成 Debug 公钥与本地测试配置，私钥和开发者凭据不得进入 APK。"""
 import json
 import argparse
-import tarfile
+import logging
+import subprocess
 from pathlib import Path
-import shutil
 import sys
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
 from lib.project_config import load_config
-from client_source import validate_client_source, validate_bundle_source
+from client_source import validate_client_source
+from local_setup import prepare
 sys.path.insert(0, str(ROOT/'AppCenterServer/apps/tools'))
 sys.path.insert(0, str(ROOT/'AppCenterServer/server'))
 from recipes import client_documents, inside
@@ -28,23 +29,26 @@ parser.add_argument('--selection', required=True)
 args=parser.parse_args()
 cfg=load_config(); output=ROOT/'SpatialStudio/app/build/generated/appcenter-assets/appcenter'
 if 'appcenter' in cfg.data:
+    prepare(cfg, ['catalog'])
+    if 'appcenter_files' in cfg.data and not cfg.path_value('appcenter_files.tls_certificate').exists():
+        prepare(cfg, ['files'])
     folder=cfg.path_value('appcenter.data_dir')/'releases'/cfg.get('appcenter.release_id')
-    if not (folder/'catalog.json').is_file():
-        raise SystemExit('应用中心来源尚未发布：'+cfg.get('appcenter.release_id')+'；请先完成供给发布，或使用已发布的本机配置')
-    catalog,_=load_release(folder,cfg.path_value('appcenter.catalog_public_key'))
-    baseline=json.loads((ROOT/'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
-    registry=client_documents(inside(args.selection))[0]
-    validate_client_source(catalog,registry,baseline)
-    directory=cfg.path_value('appcenter_files.data_dir')/cfg.get('appcenter.release_id')
-    for row in catalog['files']:
-        path=directory/row['filename']
-        if path.is_symlink() or not path.is_file() or path.stat().st_size != row['size']:
-            raise SystemExit('本地合集缺失或大小不匹配；先完成bootstrap或制品发布：'+row['filename'])
-        with tarfile.open(path,'r:gz') as archive:
-            first=archive.next()
-            if first is None or first.name != 'bundle.json' or not first.isfile() or first.size > 1024**2:
-                raise SystemExit('本地合集清单非法')
-            validate_bundle_source(json.loads(archive.extractfile(first).read()),row,catalog,registry)
+    try:
+        catalog,_=load_release(folder,cfg.path_value('appcenter.catalog_public_key'))
+        baseline=json.loads((ROOT/'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
+        registry=client_documents(inside(args.selection))[0]
+        try:
+            validate_client_source(catalog,registry,baseline)
+        except ValueError:
+            logging.warning('本地供给与APK清单或底座不同；继续构建，安装时校验所需版本')
+        if 'appcenter_files' in cfg.data:
+            directory=cfg.path_value('appcenter_files.data_dir')/cfg.get('appcenter.release_id')
+            for row in catalog['files']:
+                path=directory/row['filename']
+                if path.is_symlink() or not path.is_file() or path.stat().st_size != row['size']:
+                    logging.warning('缺少安装包：%s；继续构建',row['packageName'])
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+        logging.warning('本地应用供给尚未就绪；继续构建，安装时请求并校验签名供给')
 output.mkdir(parents=True,exist_ok=True)
 if 'appcenter' not in cfg.data:
     for path in output.iterdir():

@@ -431,7 +431,7 @@ class StoreController(
     }
 
     private suspend fun prepareProjectRepository(): Boolean {
-        val repository = projectRepository ?: throw StorePreparationException("服务连接失败，请检查网络连接后重试")
+        val repository = projectRepository ?: throw StorePreparationException("尝试访问应用服务失败")
         val prepared = withContext(Dispatchers.IO) {
             val use = rootfs.tryAcquireUse() ?: return@withContext false
             val profile = tx.value.item?.takeIf { tx.value.kind == StoreTxState.Kind.INSTALL }?.let { item ->

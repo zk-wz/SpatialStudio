@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+(ROOT / 'tmp').mkdir(exist_ok=True)
 def module(name, path):
     spec = importlib.util.spec_from_file_location(name, ROOT / path)
     result = importlib.util.module_from_spec(spec); spec.loader.exec_module(result)
@@ -153,9 +154,48 @@ class CatalogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             service.load_releases(self.work, self.release.name, self.public)
         (self.work / 'testing-link').unlink()
-        for selected in ('unpublished', '../testing-fixture'):
-            with self.assertRaises(ValueError):
-                service.load_releases(self.work, selected, self.public)
+        with self.assertRaises(ValueError):
+            service.load_releases(self.work, '../testing-fixture', self.public)
+        with self.assertLogs(level='WARNING'):
+            routes = service.load_releases(self.work, 'unpublished', self.public)
+        self.assertIn('/v1/releases/testing-fixture/catalog', routes)
+        self.assertNotIn('/v1/testing/catalog', routes)
+
+    def test_empty_catalog_starts_and_new_signed_release_is_discovered(self):
+        root = self.work / 'fresh-releases'
+        with self.assertLogs(level='WARNING'):
+            self.server.files = service.CatalogRoutes(root, 'testing-fixture', self.public)
+        self.assertEqual(self.request('/healthz')[0], 200)
+        self.assertEqual(self.request('/v1/releases/testing-fixture/catalog')[0], 404)
+        root.mkdir()
+        self.release.rename(root / self.release.name)
+        self.assertEqual(self.request('/v1/releases/testing-fixture/catalog')[0], 200)
+        self.assertEqual(self.request('/v1/testing/catalog')[0], 200)
+        self.assertEqual(self.request('/v1/releases/testing-fixture/applications/imv/1-1/install')[0], 200)
+        self.assertEqual(self.request('/v1/releases/testing-fixture/applications/imv/2-1/install')[0], 404)
+
+    def test_signed_empty_catalog_is_valid_and_does_not_block_startup(self):
+        self.catalog.update(apps=[], files=[])
+        body = self.release / 'catalog.json'
+        body.write_text(json.dumps(self.catalog))
+        subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(self.key),
+                        '-out', str(self.release / 'catalog.sig'), str(body)], check=True)
+        with self.assertLogs(level='WARNING'):
+            self.server.files = service.CatalogRoutes(self.work, self.release.name, self.public)
+        self.assertEqual(self.request('/healthz')[0], 200)
+        self.assertEqual(json.loads(self.request('/v1/testing/catalog')[2])['apps'], [])
+        self.assertEqual(self.request('/v1/releases/testing-fixture/applications/imv/1-1/install')[0], 404)
+
+    def test_invalid_new_release_is_never_served_and_can_be_repaired(self):
+        self.server.files = service.CatalogRoutes(self.work, self.release.name, self.public)
+        second = self.add_release('testing-next')
+        signature = (second / 'catalog.sig').read_bytes()
+        (second / 'catalog.sig').write_bytes(b'wrong')
+        with self.assertLogs(level='WARNING'):
+            self.assertEqual(self.request('/v1/releases/testing-next/catalog')[0], 404)
+        self.assertEqual(self.request('/v1/releases/testing-fixture/catalog')[0], 200)
+        (second / 'catalog.sig').write_bytes(signature)
+        self.assertEqual(self.request('/v1/releases/testing-next/catalog')[0], 200)
 
     def test_full_retained_release_capacity_keeps_fixed_routes(self):
         for index in range(service.MAX_RELEASES - 1):
@@ -200,6 +240,26 @@ class HttpsFilesTest(unittest.TestCase):
         self.assertEqual(self.request(method='HEAD')[2],b'')
         self.assertEqual(self.request(headers={'Range':'bytes=100-'})[2],self.data[100:])
         self.assertEqual(self.request(headers={'Range':'bytes=-20'})[2],self.data[-20:])
+    def test_empty_start_and_later_atomic_package_publication(self):
+        folder = self.work / 'empty'
+        with self.assertLogs(level='WARNING'):
+            self.server.files = local.file_table(folder)
+        self.assertEqual(self.request('/healthz')[0], 200)
+        self.assertEqual(self.request()[0], 404)
+        release = folder / 'test'
+        release.mkdir(parents=True)
+        stage = release / '.imv.partial'
+        stage.write_bytes(self.data)
+        self.assertEqual(self.request('/files/test/.imv.partial')[0], 404)
+        stage.rename(release / 'imv-1-1-test-aarch64.tar.gz')
+        code, headers, data = self.request()
+        self.assertEqual((code, data), (200, self.data))
+        self.assertEqual(headers['ETag'], '"' + hashlib.sha256(self.data).hexdigest() + '"')
+        self.assertEqual(self.request(headers={'Range': 'bytes=100-199'})[2], self.data[100:200])
+        (release / 'imv-1-1-test-aarch64.tar.gz').unlink()
+        self.assertEqual(self.request()[0], 404)
+        self.assertEqual(self.request('/healthz')[0], 200)
+
     def test_wrong_ca_rejected(self):
         client=http.client.HTTPSConnection('127.0.0.1',self.server.server_port,timeout=3)
         try:

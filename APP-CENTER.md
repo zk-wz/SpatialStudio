@@ -17,59 +17,60 @@ flowchart LR
 
 ## 首次搭建
 
-### 1. 准备环境和本机配置
+### 1. 启动本地服务
 
-需要 Python 3.11 或以上、Git、OpenSSL 和[项目工具链](README.md#构建与验证)。除工具链与 rootfs 外，还需为下载缓存和 HTTPS 文件目录各预留一份安装包空间。
-
-先按[本机配置指南](CONFIGURATION.md)创建配置，再检查 `appcenter`、`appcenter_files`、`appcenter_build` 三组字段。搭建脚本会生成本机目录签名密钥和开发 TLS 证书。
-
-默认目录地址为 `http://127.0.0.1:14221`，文件地址为 `https://127.0.0.1:14222`，均通过 USB 反向端口连接开发机。需要大包走局域网时，将文件服务监听地址和 `appcenter_files.device_base_url` 改为头显可达的开发机 HTTPS 地址，并开放对应端口；目录服务可继续使用 USB。
-
-### 2. 下载并准备本地供给
-
-[下载清单](AppCenterServer/bootstrap/gitcode-app.json)固定了 GitCode 直链、大小、SHA-256 和匹配的客户端版本。
-
-```bash
-python3 AppCenterServer/scripts/bootstrap-local.py
-```
-
-脚本下载并校验安装包，生成本地签名目录和开发证书，成功时输出 `result=ok`。下载中断后可重跑续传。
-
-| 路径 | 内容 |
-|---|---|
-| `downloads/appcenter/bootstrap-cache/` | 下载缓存与续传文件 |
-| `downloads/appcenter/packages/<releaseId>/` | HTTPS 服务提供的安装包 |
-| `downloads/appcenter/catalog/releases/<releaseId>/` | 本机签名目录 |
-| `tmp/appcenter-keys/`、`tmp/appcenter-files/` | 本机密钥、开发证书与服务状态 |
-
-这些生成目录均不进入 Git。已有完整合集时，可用下面的命令代替普通下载，路径替换为实际目录：
-
-```bash
-python3 AppCenterServer/scripts/bootstrap-local.py --reuse-dir "downloads/appcenter/packages/<已有发布ID>"
-```
-
-仅使用已有缓存时，改用：
-
-```bash
-python3 AppCenterServer/scripts/bootstrap-local.py --offline
-```
-
-### 3. 启动本地服务
+服务本身只需要 Python 3.11 或以上、Git 和 OpenSSL；不需要 Android 工具链、应用编译域或预先下载任何安装包。从仓库根目录执行：
 
 ```bash
 python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/service.py status
 ```
 
-`catalog` 和 `files` 均应显示 `ready=true`。服务运行后新增发布或修改地址、证书时，用 `restart` 重新加载：
+首次启动自动从示例创建不提交的 `spatialstudio.local.toml`，生成本机目录信任与开发 TLS 证书。目录和文件服务即使没有应用元数据或安装包也会显示 `ready=true`；启动检查逐行列出缺包应用的包名及补下载命令，缺包只记警告，不阻止服务启动。
+
+默认目录地址为 `http://127.0.0.1:14221`，文件地址为 `https://127.0.0.1:14222`。本机参数按[配置指南](CONFIGURATION.md)修改；修改监听地址、端口或证书后重启服务。头显通过 USB 反向端口连接；需要大包走局域网时，调整文件服务监听地址及 `appcenter_files.device_base_url`，使用匹配主机的证书并开放端口。
+
+### 2. 查看和下载安装包
+
+[公开清单](AppCenterServer/bootstrap/gitcode-app.json)固定了各包的 GitCode 直链、版本、大小、SHA-256 及匹配的客户端清单。先查看可用目标，再按包名或 appId 下载；`--package` 可重复，同套件入口只下载一个合集：
 
 ```bash
-python3 AppCenterServer/scripts/service.py restart
+python3 AppCenterServer/scripts/bootstrap-local.py --list
+python3 AppCenterServer/scripts/bootstrap-local.py --package imv
+python3 AppCenterServer/scripts/bootstrap-local.py --package firefox --package mousepad
 ```
+
+只有显式要求时才下载全部；不带下载目标运行脚本仅列出清单：
+
+```bash
+python3 AppCenterServer/scripts/bootstrap-local.py --all
+```
+
+指定其它公开批次时加 `--manifest AppCenterServer/bootstrap/<清单>.json`；启动缺包检查也可加同一 `--manifest`。工具支持 Range 续传，逐个校验所选合集的整体及成员，成功后原子公开文件，并生成该批次的本机签名元数据。未选择的应用可以继续缺包，每款各输出一行警告。新开发机不需要原发布者私钥，下载命令不会上传任何制品。
+
+| 路径 | 内容 |
+|---|---|
+| `downloads/appcenter/bootstrap-cache/` | 所选包的下载缓存与续传文件 |
+| `downloads/appcenter/packages/<releaseId>/` | 已校验的 HTTPS 安装包 |
+| `downloads/appcenter/catalog/releases/<releaseId>/` | 本机签名目录及逐应用安装响应 |
+| `tmp/appcenter-keys/`、`tmp/appcenter-files/` | 本机密钥、开发证书与服务状态 |
+
+所选包的下载缓存和 HTTPS 文件各占一份空间，上述生成目录均不进入 Git。仅复用已有缓存或其它项目内批次时，仍明确指定下载目标：
+
+```bash
+python3 AppCenterServer/scripts/bootstrap-local.py --package imv --offline
+python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "downloads/appcenter/packages/<已有发布ID>"
+```
+
+### 3. 运行期间补包
+
+服务保持运行时，直接重复 `--package <包名>` 命令。新增签名发布与完整安装包会被后续请求自动识别，无需重启服务或重建同一来源的客户端。客户端下次点击安装即可重新请求；只有版本、底座和签名匹配的安装包才会真正安装。切换来源 ID、地址或证书仍需更新配置并重新构建客户端。
+
+应用未提供、所需版本不存在或下载返回 404/410 时显示“应用缺失”；无法访问目录/文件服务或服务返回错误时显示“尝试访问应用服务失败”；签名和完整性错误保持独立校验失败，不隐藏应用条目。
 
 ### 4. 构建并连接 Debug 客户端
 
-默认构建读取[当前构建输入](AppCenterServer/apps/defaults.json)，锁定客户端清单及冻结guest-base；包含默认软件、APK内置入口和文件关联策略。公开下载清单仍恢复其自身声明的历史批次，不能据恢复成功推断其与当前源码默认清单匹配；构建当前版本须先准备匹配的[本地供给](AppCenterServer/docs/local-testing.md)和[初始软件快照](AppCenterServer/docs/initial-apps-validation.md)。连接头显后执行：
+本地供给未发布、缺包或与 APK 清单不匹配只输出构建警告，不阻止 Debug 客户端生成；实际安装时仍严格校验。默认构建读取[当前构建输入](AppCenterServer/apps/defaults.json)，锁定客户端清单及冻结guest-base；包含默认软件、APK内置入口和文件关联策略。公开下载清单仍恢复其自身声明的历史批次，不能据恢复成功推断其与当前源码默认清单匹配；当前客户端的初始软件快照及冻结底座仍是 APK 自身的构建输入，详见[初始软件快照](AppCenterServer/docs/initial-apps-validation.md)。连接头显后执行：
 
 ```bash
 ./scripts/build-linux.sh --skip-bootstrap
@@ -107,11 +108,11 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest
 | `AppCenterServer/apps/<应用>/app.json`、`versions/*.json`、`apps/client-versions/*.json` | 新应用、固定包版本、依赖及匹配客户端输入 |
 | `AppCenterServer/bootstrap/gitcode-<tag>-assets.json`、`gitcode-<tag>.json` | 上传工具生成的公开附件记录；同一签名发布的直链齐备后生成完整恢复清单 |
 
-新清单用 `bootstrap-local.py --manifest <完整清单>` 恢复本地服务。保留已有批次，合集的数据库和资产基线须一致；部分附件记录不能直接用于完整搭建。
+新清单用 `bootstrap-local.py --manifest <完整清单> --package <包名>` 按需恢复；下载全部显式加 `--all`。保留已有批次，合集的数据库和资产基线须一致；部分附件记录不能直接用于完整搭建。
 
 ## 检查与维护
 
-Debug客户端能浏览应用列表但安装提示未连接服务器时，先恢复开发机服务，再恢复设备连接；WSL或开发机重启后服务需重新启动，USB/ADB断开后反向端口需重新建立：
+Debug 客户端显示“尝试访问应用服务失败”时，检查开发机服务和设备映射；WSL 或开发机重启后重新启动服务，USB/ADB 断开后重新建立映射：
 
 ```bash
 python3 AppCenterServer/scripts/service.py start
@@ -119,7 +120,7 @@ python3 AppCenterServer/scripts/device.py
 python3 AppCenterServer/scripts/service.py status
 ```
 
-确认目录和文件服务均为`ready=true`后重试安装。文件服务启动会校验所有保留合集，大量安装包可能超过启动脚本的等待时间；若进程仍在校验，等待完成后检查状态，不反复重启或跳过校验。
+显示“应用缺失”时，按启动警告及 `--list` 补下载对应包，并核对公开批次与 APK 要求的版本。补包不需要重启服务。TLS 或签名密钥不完整、配置无效和端口冲突仍需修正，不能用缺包警告代替有效的传输与信任配置。
 
 修改服务代码或制品后，按需执行：
 
@@ -129,3 +130,7 @@ python3 AppCenterServer/scripts/verify-bundles.py
 ```
 
 应用卸载与重置的数据范围见[应用数据记录](AppCenterServer/docs/application-data.md)，搭建验证记录见[开发供给恢复记录](AppCenterServer/docs/bootstrap-validation.md)。
+
+## 后续规划
+
+应用条目与展示内容继续随 APK 固定。未来通过 OTA 更新客户端/商店版本以增加或调整条目；当前仅保留规划，不实现 OTA 通道或远端动态下发条目。

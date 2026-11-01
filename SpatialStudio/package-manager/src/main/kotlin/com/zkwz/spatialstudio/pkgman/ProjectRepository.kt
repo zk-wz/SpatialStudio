@@ -12,6 +12,7 @@ import java.security.spec.X509EncodedKeySpec
 import java.nio.charset.CodingErrorAction
 
 class ProjectRepositoryConnectionException : java.io.IOException()
+class ProjectRepositoryApplicationMissingException : java.io.IOException()
 
 /** Signed distribution metadata; launch commands deliberately do not belong to this contract. */
 data class ProjectApplication(
@@ -50,18 +51,25 @@ class ProjectRepository(
             val signature = fetch("/v1/releases/$releaseId/catalog.sig", 1024)
             val parsed = verify(body, signature)
             val apps = parsed.getJSONArray("apps")
-            applications = (0 until apps.length()).map { index ->
+            require((0 until apps.length()).map { apps.getJSONObject(it).getString("appId") }.toSet().size == apps.length())
+            applications = (0 until apps.length()).mapNotNull { index ->
                 val app = apps.getJSONObject(index)
                 exact(app, setOf("appId", "desktopId", "packageName", "version", "launchProfileId", "validationStatus"))
                 require(app.getString("validationStatus") == "candidate")
                 // APK-owned, versioned candidate contracts. The server cannot add launch policy.
-                val profile = CandidateProfiles.all.single { it.appId == app.getString("appId") }
-                val expected = listOf(profile.desktopId, profile.packageName, profile.version, profile.launchProfileId)
-                require(listOf("desktopId", "packageName", "version", "launchProfileId").map(app::getString) == expected)
+                val profile = CandidateProfiles.all.singleOrNull { it.appId == app.getString("appId") }
+                val expected = profile?.let { listOf(it.desktopId, it.packageName, it.version, it.launchProfileId) }
+                if (profile == null || listOf("desktopId", "packageName", "version", "launchProfileId").map(app::getString) != expected) {
+                    com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+                        com.zkwz.spatialstudio.diagnostics.LogLevel.WARN,
+                        com.zkwz.spatialstudio.diagnostics.Component.RUNTIME_SUPERVISOR,
+                        com.zkwz.spatialstudio.diagnostics.Events.PACKAGE_SOURCE_UNAVAILABLE,
+                        result = "unavailable", fields = mapOf("stage" to "catalog-compatibility"))
+                    return@mapNotNull null
+                }
                 ProjectApplication(app.getString("appId"), app.getString("desktopId"), profile.name,
                     app.getString("packageName"), app.getString("version"), app.getString("launchProfileId"))
             }
-            require(applications.size in 1..CandidateProfiles.all.size && applications.map { it.appId }.toSet().size == applications.size)
             val hash = sha(body)
             if (stateFile.isFile) {
                 require(stateFile.length() <= 4096)
@@ -78,8 +86,11 @@ class ProjectRepository(
         } catch (failure: Exception) {
             applications = emptyList(); verified = null; verifiedSha = null
             preparedManifest = null; preparedManifestCatalogSha = null
-            error = if (failure is ProjectRepositoryConnectionException) "服务连接失败，请检查网络连接后重试"
-                else "应用中心下载信息校验失败"
+            error = when (failure) {
+                is ProjectRepositoryApplicationMissingException -> "应用缺失"
+                is ProjectRepositoryConnectionException -> "尝试访问应用服务失败"
+                else -> "应用中心下载信息校验失败"
+            }
             false
         }
     }
@@ -103,7 +114,7 @@ class ProjectRepository(
         val now = System.currentTimeMillis() / 1000
         require(integer(value,"generatedAt") <= now + 300 && integer(value,"expiresAt") > now)
         require(integer(value,"sequence") > 0)
-        val files = value.getJSONArray("files"); require(files.length() in 1..32)
+        val files = value.getJSONArray("files"); require(files.length() in 0..32)
         val names = HashSet<String>(); val packages = HashSet<String>()
         var total = 0L
         for (i in 0 until files.length()) {
@@ -119,7 +130,7 @@ class ProjectRepository(
         }
         require(total <= 64L * 1024 * 1024 * 1024)
         for (field in listOf("repositorySha256", "repositorySignatureSha256")) require(value.getString(field).matches(Regex("[a-f0-9]{64}")))
-        val apps = value.getJSONArray("apps"); require(apps.length() in 1..CandidateProfiles.all.size)
+        val apps = value.getJSONArray("apps"); require(apps.length() in 0..32)
         val appPackages = (0 until apps.length()).map { apps.getJSONObject(it).getString("packageName") }.toSet()
         require(appPackages == packages)
         for (i in 0 until apps.length()) {
@@ -141,8 +152,9 @@ class ProjectRepository(
             require(version == null)
             // GPU provisioning can reuse an installed bundle, or the first pinned application.
             applications.firstOrNull { File(bundleCache(root), bundleRow(catalog, it.packageName).getString("filename")).isFile }
-                ?: applications.first()
-        } else applications.single { it.appId == appId && it.version == version }
+                ?: applications.firstOrNull() ?: throw ProjectRepositoryApplicationMissingException()
+        } else applications.singleOrNull { it.appId == appId && it.version == version }
+            ?: throw ProjectRepositoryApplicationMissingException()
         val row = bundleRow(catalog, application.packageName)
         val response = signedInstallRow(application, row)
         val deadline = System.nanoTime() + 20L * 60 * 1_000_000_000
@@ -334,7 +346,8 @@ class ProjectRepository(
             val code = try { connection.responseCode } catch (_: java.io.IOException) {
                 connection.disconnect(); throw ProjectRepositoryConnectionException()
             }
-            if (code == 404 || code >= 500) { connection.disconnect(); throw ProjectRepositoryConnectionException() }
+            if (code == 404 || code == 410) { connection.disconnect(); throw ProjectRepositoryApplicationMissingException() }
+            if (code >= 400) { connection.disconnect(); throw ProjectRepositoryConnectionException() }
             if (code !in setOf(301,302,303,307,308)) return connection
             val location = connection.getHeaderField("Location")
             connection.disconnect()
@@ -382,7 +395,9 @@ class ProjectRepository(
     private fun fetch(path: String, limit: Int): ByteArray {
         val connection=open(path)
         try {
-            if (connection.responseCode != 200) throw ProjectRepositoryConnectionException()
+            val status = connection.responseCode
+            if (status == 404 || status == 410) throw ProjectRepositoryApplicationMissingException()
+            if (status != 200) throw ProjectRepositoryConnectionException()
             return connection.inputStream.use { input ->
                 val result=java.io.ByteArrayOutputStream();val buffer=ByteArray(8192)
                 while (true) {
@@ -391,6 +406,8 @@ class ProjectRepository(
                 }
                 result.toByteArray()
             }
+        } catch (missing: ProjectRepositoryApplicationMissingException) {
+            throw missing
         } catch (_: java.io.IOException) {
             throw ProjectRepositoryConnectionException()
         } finally { connection.disconnect() }

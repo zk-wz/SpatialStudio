@@ -3,21 +3,22 @@
 客户端与服务发布共同读取apps/client-versions/<客户端版本>.json，配方格式见
 [应用供给](../apps/README.md)。本地收录由目录服务与独立HTTPS文件服务共同提供。
 
-## 从GitCode恢复开发供给
+## 启动与按需恢复开发供给
 
-GitCode链接用于开发机下载完整合集，不作为当前客户端安装链接。代码仓库跟踪bootstrap/gitcode-app.json中的文件名、公开直链、固定size/hash、客户端选择与目录模板；大包、缓存、开发证书及私钥不入Git。包签名公开信任随Git分发，包内原签名保持。
-
-参考配置将本机目录公钥/私钥放在tmp/appcenter-keys，文件服务证书放在tmp/appcenter-files；脚本自动生成本机RSA-3072信任和开发TLS，无需原开发者的目录私钥或包签名私钥。准备三个appcenter配置组后：
+服务只需要 Python 3.11+、Git 和 OpenSSL，不要求预先提供应用元数据或安装包。首次 `service.py start` 自动创建被 Git 忽略的本机配置、目录信任及开发 TLS；缺包逐应用输出包名和补下载命令，每款一行，仅记警告。目录与文件服务均可空仓启动。
 
 ```bash
-python3 AppCenterServer/scripts/bootstrap-local.py
 python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/service.py status
+python3 AppCenterServer/scripts/bootstrap-local.py --list
+python3 AppCenterServer/scripts/bootstrap-local.py --package imv
 ```
 
-bootstrap-local.py依次下载、Range续传并核验每个完整合集，公开目录只放已校验的tar.gz。随后按配置的appcenter_files.device_base_url生成本地签名目录和逐应用安装响应，不把下载清单中的GitCode URL复制到运行目录。已有服务在新增发布后使用service.py restart重新加载；搭建脚本不自动切换服务。
+GitCode 仅供开发机恢复安装包，运行中的客户端仍访问本机 HTTPS 来源。`--package` 接受 `--list` 中的包名或该清单 appId，可重复；`--all` 显式下载全部，不带目标只列出清单。可叠加 `--manifest <公开清单>`、`--offline` 或 `--reuse-dir <项目内目录>`；未选择的包不下载、不核验、不阻塞服务。
 
---offline仅使用完整缓存；--reuse-dir支持项目内已有完整合集。旧目录、URL或制品不匹配时须使用新release_id；过期目录也用新ID重新生成，完整缓存可复用。配置或来源不匹配时不覆盖已有制品、发布或公开信任。搭建完成后使用脚本输出的selection生成匹配客户端，默认Gradle选择读取该公共清单；有新客户端版本也不能混用旧上传批次。验证范围见[恢复记录](bootstrap-validation.md)。
+下载逐个执行 Range 续传、整体 SHA-256 和成员校验，成功后原子公开完整包；以本机 RSA-3072 目录密钥签署完整批次的元数据，内部包/数据库原签名保持。运行中的两个服务自动识别新增的签名发布与安装包，补下载后客户端重试即可，无需重启。修改端口、来源 ID、地址或证书仍需重启服务并重建相应客户端。
+
+公开清单固定自身的历史批次及 selection，源码默认客户端由 apps/defaults.json 选择。两者不匹配或本地包不齐仅记录 Debug 构建警告；实际安装必须匹配 APK 固定版本、启动契约及底座并通过签名。新开发机不需要原发布者私钥、应用源码或编译域；恢复历史包不等于获得当前 APK 的全部构建资产。验证见[恢复记录](bootstrap-validation.md)。
 
 ## 配置与版本
 
@@ -38,7 +39,7 @@ python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/ap
 python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/apps/client-versions/<客户端版本>.json --previous AppCenterServer/bootstrap/gitcode-app.json --package <包身份>
 ```
 
-默认Tag为 `apps-YYYY-MM-DD`，标题为调用当天日期；同日另发一批用 `--tag apps-YYYY-MM-DD-2`。`--package` 可重复指定本批包身份；不指定时上传当前签名发布缺少直链的全部合集。多个旧完整清单或 `gitcode-<tag>-assets.json` 附件记录可重复传 `--previous`；工具只复用包身份、版本、文件名、大小和SHA-256全相同的公开附件。每批输出独立附件记录；当前签名发布的全部合集都已有直链时，才同时输出 `gitcode-<tag>.json` 完整恢复清单，供 `bootstrap-local.py --manifest <完整清单>` 快速搭建本地服务。共享数据库变化可能改变全部合集哈希，此时只上传部分应用无法生成完整恢复清单。旧批次与其直链保留，当前Debug客户端的运行目录和HTTPS来源不随上传切换。中断后原命令加 `--resume`，工具会匿名完整下载并核对该Tag已有附件的大小与SHA-256后继续，不覆盖同名附件或清单。
+默认Tag为 `apps-YYYY-MM-DD`，标题为调用当天日期；同日另发一批用 `--tag apps-YYYY-MM-DD-2`。`--package` 可重复指定本批包身份；不指定时上传当前签名发布缺少直链的全部合集。多个旧完整清单或 `gitcode-<tag>-assets.json` 附件记录可重复传 `--previous`；工具只复用包身份、版本、文件名、大小和SHA-256全相同的公开附件。每批输出独立附件记录；当前签名发布的全部合集都已有直链时，才同时输出 `gitcode-<tag>.json` 完整恢复清单，供 `bootstrap-local.py --manifest <完整清单> --package <包名>` 快速搭建本地服务。共享数据库变化可能改变全部合集哈希，此时只上传部分应用无法生成完整恢复清单。旧批次与其直链保留，当前Debug客户端的运行目录和HTTPS来源不随上传切换。中断后原命令加 `--resume`，工具会匿名完整下载并核对该Tag已有附件的大小与SHA-256后继续，不覆盖同名附件或清单。
 
 GitCode现有附件的匿名HEAD可能返回401，因此工具用匿名单字节Range请求核对新附件公开可读及总大小；恢复时最多并行下载三份已有附件，按8 MiB分段读取并逐段校验Content-Range、总大小和实际长度，最终核对完整SHA-256；临时CDN地址仅在内存中复用，429/503按Retry-After有界等待，本地合集仍检查内部成员，所有已有附件通过后才继续写入。只有新的公开清单完成后才用于搭建；上传成功本身不授予应用审核，也不代表Android Release或头显验收。
 
@@ -55,7 +56,7 @@ GitCode现有附件的匿名HEAD可能返回401，因此工具用匿名单字节
 
 当前安装实验统一使用Debug APK与testing来源；releaseId是应用供给版本，不是Android Release。只有用户当轮明确要求才安排Android Release专项。
 
-新制品先用build-release.py的`--release-id <新ID>`构建并完成签名发布；目录与文件均就绪后才切换本机release_id并构建匹配APK，避免客户端提前指向尚不存在的发布源。
+新制品先用build-release.py的`--release-id <新ID>`构建并完成签名发布；需要真正安装时准备与APK匹配的供给；开发构建与空仓服务不以其齐备为前提。
 
 |身份|用途|维护方式|
 |---|---|---|
@@ -134,10 +135,10 @@ python3 AppCenterServer/scripts/build-release.py \
   --selection AppCenterServer/apps/client-versions/<客户端版本>.json
 ```
 
-6. 本机配置绑定该release和文件目录，启动或重新加载两个进程：
+6. 本机配置绑定该release和文件目录，启动两个进程；运行中新增不可变目录或补包会自动识别：
 
 ```bash
-python3 AppCenterServer/scripts/service.py restart
+python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/service.py status
 ```
 
