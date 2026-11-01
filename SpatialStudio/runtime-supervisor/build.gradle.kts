@@ -4,6 +4,7 @@ plugins {
 }
 
 val buildFileAssociations = tasks.register<Exec>("buildFileAssociations") {
+    dependsOn(":app:prepareInitialBuildSysroot")
     workingDir(rootProject.file(".."))
     commandLine("bash", rootProject.file("../scripts/build-file-associations-linux.sh").path)
     inputs.files(rootProject.file("../native/file-associations/service.c"), rootProject.file("../scripts/build-file-associations-linux.sh"),
@@ -12,13 +13,8 @@ val buildFileAssociations = tasks.register<Exec>("buildFileAssociations") {
 }
 tasks.named("preBuild").configure { dependsOn(buildFileAssociations) }
 
-val buildCredentialKeyring = tasks.register<Exec>("buildCredentialKeyring") {
-    workingDir(rootProject.file(".."))
-    commandLine("bash", rootProject.file("../scripts/build-keyring-linux.sh").path)
-    inputs.dir(rootProject.file("../native/credential-keyring"))
-    inputs.dir(rootProject.file("../scripts/guest-keyring"))
-    inputs.file(rootProject.file("../scripts/build-keyring-linux.sh"))
-    outputs.dir(layout.buildDirectory.dir("generated/credential-keyring"))
+val buildCredentialKeyring = tasks.register("buildCredentialKeyring") {
+    dependsOn(":app:prepareInitialSoftware")
 }
 tasks.named("preBuild").configure { dependsOn(buildCredentialKeyring) }
 

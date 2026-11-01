@@ -34,45 +34,6 @@ if [[ $NATIVE == 0 ]]; then
     echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa-linux.sh first)" >&2
     exit 2
   }
-  # Recreate the ARM pacman.conf if the Mesa run predates it (idempotent).
-  if [[ ! -f "$ARM_CONF" ]]; then
-    cat > "$ARM_CONF" <<EOF
-[options]
-Architecture = aarch64
-DBPath = $ARM_DB/
-CacheDir = $ARM_CACHE
-SigLevel = Required DatabaseOptional
-CheckSpace
-
-[core]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://mirror.archlinuxarm.org/aarch64/\$repo
-
-[extra]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://mirror.archlinuxarm.org/aarch64/\$repo
-
-[alarm]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://mirror.archlinuxarm.org/aarch64/\$repo
-EOF
-  fi
-  # Probe link-time deps: vulkan loader, glvnd EGL/GLESv2 dispatchers, GLES
-  # headers (mesa package), wayland-client libs.
-  arch_pacman --config "$ARM_CONF" --root "$SYSROOT" -S --needed --noconfirm --noscriptlet \
-    vulkan-icd-loader libglvnd mesa wayland wayland-protocols libffi
   CC="aarch64-linux-gnu-gcc"
   EXTRA=(-I"$SYSROOT/usr/include")
   VK_LIB="$SYSROOT/usr/lib/libvulkan.so"

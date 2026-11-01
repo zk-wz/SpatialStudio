@@ -33,24 +33,6 @@ if [[ $NATIVE == 0 ]]; then
     echo "FATAL: sysroot missing: $SYSROOT (run scripts/build-mesa-linux.sh first)" >&2
     exit 2
   }
-  mkdir -p "$ARM_DB" "$ARM_CACHE" "$(dirname "$ARM_CONF")"
-  cat > "$ARM_CONF" <<EOF
-[options]
-Architecture = aarch64
-DBPath = $ARM_DB/
-CacheDir = $ARM_CACHE
-SigLevel = Required DatabaseOptional
-DownloadUser = root
-DisableSandbox
-[core]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-[extra]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-[alarm]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-EOF
-  arch_pacman --config "$ARM_CONF" -r "$SYSROOT" --noscriptlet \
-    -Sy --needed --noconfirm pacman libarchive curl openssl
   CC="aarch64-linux-gnu-gcc"
   CFLAGS=(-O2 -std=c11 -Wall -Wextra -I"$SYSROOT/usr/include" -Wl,-rpath-link,"$SYSROOT/usr/lib")
   LIBS=(

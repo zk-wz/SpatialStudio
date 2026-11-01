@@ -347,13 +347,12 @@
       "artifact": "tools/xkbcommon-android/lib/libxkbcommon.so"
     },
     "rootfs": {
-      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/rootfs-42a4eeaa038994ff/ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+      "url": "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
       "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
       "asset": "rootfs-20260815.tar.zst",
       "rootfsVersion": "20260815",
       "sourceArchive": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
-      "note": "Unmodified official Arch Linux ARM source archive, mirrored in a named release identified by its content. The source image checksum is strict; locally transcoded archive and guest-base checksums are output metadata, not historical build requirements.",
-      "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/rootfs-42a4eeaa038994ff",
+      "note": "Download the original image from the official Arch Linux ARM endpoint and require the selected source checksum. The upstream public endpoint uses a latest filename; no official dated historical URL has been established. Preinstalled software is supplied separately through fixed GitCode compiled inputs.",
       "officialDownloadPage": "https://archlinuxarm.org/about/downloads",
       "sourceBytes": 829367415
     },
@@ -385,7 +384,7 @@
         "pulseaudio",
         "archlinux-appstream-data"
       ],
-      "note": "Install the selected packages and full dependency-consistent baseline upgrades from the configured Arch Linux ARM repositories. Keep package signatures; do not compare locally generated overlays with historical bytes. Repositories are rolling, not immutable package snapshots. Existing environments use in-place package upgrades, never a replacement clean rootfs.",
+      "note": "Default APK builds consume fixed compiled inputs from the selected initial-software patch on GitCode. Repository and yay source settings are maintenance inputs for a new patch revision only. Keep original package signatures; never resolve rolling repositories when assembling the published patch. Existing environments require targeted in-place patches, not a replacement clean rootfs.",
       "revision": "guest-base-v1",
       "repositories": [
         "core",

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/lib/linux-common.sh"
+python3 "$REPO_ROOT/scripts/initial-software/prepare.py" --group sysroot
 association_sysroot="$REPO_ROOT/tools/arch-arm-sysroot"
 association_output="$REPO_ROOT/SpatialStudio/runtime-supervisor/build/generated/file-associations/guest-tools"
 mkdir -p "$association_output"

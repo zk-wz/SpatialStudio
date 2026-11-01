@@ -54,3 +54,7 @@ __pycache__/
 
 # Fixed private Linux input method component
 SpatialStudio/app/guest-ime-asset/
+
+# Offline patch build outputs and expanded initial patch metadata
+environment-patches/*/workspace/
+SpatialStudio/app/environment-patch-asset/

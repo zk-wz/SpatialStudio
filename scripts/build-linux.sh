@@ -19,6 +19,7 @@ write_local_properties
 bash "$REPO_ROOT/scripts/sync-submodules.sh"
 bash "$REPO_ROOT/scripts/prepare-usvg-linux.sh"
 python3 "$REPO_ROOT/scripts/test_build_input_installation.py"
+python3 "$REPO_ROOT/scripts/test_initial_software.py"
 python3 "$REPO_ROOT/AppCenterServer/scripts/test_initial_apps.py"
 python3 "$REPO_ROOT/scripts/test_project_config.py"
 python3 "$REPO_ROOT/scripts/test_push_test_cases.py"
@@ -101,6 +102,7 @@ for entry in \
     assets/rootfs/rootfs-manifest.json \
     assets/xkb.tar.zst \
     assets/gpu-mesa.tar.zst \
+    assets/environment-patches/a1.json \
     assets/guest-base.tar.zst \
     assets/guest-base-manifest.json \
     assets/guest-bin/package-service; do

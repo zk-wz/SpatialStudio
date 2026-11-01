@@ -6,17 +6,19 @@
 
 初始化来源与版本统一从[versions/manifest.json](../../versions/manifest.json)读取：APK versionCode/versionName、基础rootfs来源/基线ID/归档名/原始镜像摘要、guest-base包列表/镜像源/yay版本与URL，以及bootstrap使用的Rust、Zig、Arch宿主快照和Arch ARM公钥来源。脚本不再各自写一份这些版本；协议schema、已发布客户端选择及上游自己的版本定义仍归各自契约，不与产品版本混用。rootfsVersion是初始基线ID，不是下载发生日期。
 
-只严格匹配配置中原始基础镜像的SHA-256，不匹配本机转码后的归档摘要或guest-base构建摘要。foot、foot-terminfo、git、base-devel、PulseAudio、DejaVu/WenQuanYi字体及AppStream元数据从配置的Arch ARM仓库下载预编译包，由pacman求解完整依赖升级后打包；yay从配置的官方具名版本下载。仓库地址固定不等于仓库内容冻结：当前Arch ARM包源仍为滚动源，不能称为永久可下载的固定包快照。共享Noto字体按各自配置中的commit URL获取。工具链、源码、补丁和已发布应用合集的校验保留。
+默认构建读取[初始补丁选择](../../versions/environment-patches.json)，从GitCode固定附件取得已编译的预装软件，组装a1并严格核对其完整产物摘要。foot、Git、base-devel、yay、PulseAudio、字体、AppStream、默认桌面应用及私有组件的精确输入见[配方](../../environment-patches/000001-initial-software/)。普通开发者不再重新解析Arch ARM滚动仓库或重新编译这些软件；原始软件包、签名与许可证信息另外留存。项目自身代码仍从源码编译，目标库通过独立固定归档提供；不将开发机sysroot打包进APK。
+
+原始官方rootfs仍严格匹配配置摘要；不要求本机转码后的归档与原开发机压缩字节相同。a1的补丁摘要门禁是用户明确要求的、由固定公开材料确定性组装的发布身份，不能与已取消的“滚动仓库本地安装后必须匹配原开发机输出”混为一谈。工具链、源码及已发布软件包的签名和完整性校验保留。
 
 Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件包由官方构建系统签发；它不是用户凭据，也不要求其它开发者持有原开发机私钥。这份约3KB的公钥随Git放在versions/trust/archlinuxarm.gpg，配置记录官方来源commit和摘要；bootstrap直接导入，不再联网下载公钥，保留包签名验证。上游说明见[包签名](https://archlinuxarm.org/about/package-signing)。
 
-基础镜像已改用[项目具名固定归档](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/rootfs-42a4eeaa038994ff)，保存官方原文件且不修改内容；构建的URL及sourceArchive均不含latest，也不回退到官方滚动地址。原始归档为829367415字节，SHA-256为42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319，实际摘要以versions/manifest.json为准。公开附件已匿名全量下载并核对与官方原文件相同，实际producer已接受固定来源。官方出处见[Arch ARM下载说明](https://archlinuxarm.org/about/downloads)。
+基础镜像恢复为[官方来源](https://archlinuxarm.org/about/downloads)，不使用项目GitCode镜像作为当前构建输入。原始归档829367415字节，SHA-256为42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319，以versions/manifest.json为准。官方当前公开的是latest文件名，尚未找到可核实的官方日期归档；内容由固定SHA锁定，但不能保证官方替换文件后仍可取得旧字节。不得虚构官方历史URL，也不能将这一来源宣称为永久可重建；需取得官方稳定历史入口才能消除此限制。软件附件本身均使用具名固定GitCode地址，无latest。
 
 Codex桌面应用的维护目标是当前版本的按需安装脚本，不把应用payload加入基础APK，也不以旧Deb摘要固定当前版本。已核对[厂商官方Arch安装器](https://learn.chatgpt.com/docs/linux/linux-app)会执行全系统Syu，与固定底座要求冲突，因此不采用。现有中心仍使用已发布chatgpt合集；符合固定底座的按需安装脚本、新chatgpt-bin身份及中心接入尚未实现，不能把历史供给称为新策略已经完成。
 
 底座维护按[补丁包指南](../../ENVIRONMENT-PATCHES.md)与[Phase 8](../progress/phases/phase-8.md)执行。每个补丁在environment-patches/独立构造，versions/environment-patches.json选择APK包含的补丁；只构建选择项，每次核对补丁完整产物的Git预期SHA，失败中断APK构建。补丁构建锁定下载和工具链，设备所需命令、组件与依赖预先打包，运行全离线。该补丁制品门禁独立于初始化rootfs/overlay不比较历史输出的规则。
 
-环境版本文件为/etc/spatialdesktop/.environment-version，保存固定中英文声明及数字修订，Host另记上次成功修订。已有文件缺失、被修改或未知/不一致时跳过全部更新，不猜测或补写；新建环境才初始化基线。选中补丁按序执行并逐包成功记版；允许经过全来源、用户变体和中断状态等价验证的覆盖包替代历史负载，历史版本身份与配方保留。当前仅完成规范、目录和空选择配置，完整基线冻结、APK构建门禁、设备执行器、历史覆盖验证及商店Syu边界仍待实现。
+环境版本文件为/etc/spatialdesktop/.environment-version，保存固定中英文声明及数字修订，Host另记上次成功修订。已有文件缺失、被修改或未知/不一致时跳过全部更新，不猜测或补写；新建环境才初始化基线。选中补丁按序执行并逐包成功记版；允许经过全来源、用户变体和中断状态等价验证的覆盖包替代历史负载，历史版本身份与配方保留。目前a1的软件输入冻结和APK组装摘要门禁已接入；已有环境的设备更新执行器、版本文件提交、历史覆盖验证及商店Syu边界仍待实现。前述版本文件规则是待实现契约，不表示当前启动已遵循退出更新策略。
 
 
 ## 当前修改整理的主机验证
@@ -274,11 +276,11 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 
 2026-11-01，统一配置经Gradle任务配置检查通过，实际rootfs producer匹配原镜像摘要并复用本机转码产物；guest-base重新执行完整包事务并成功打包。8项初始化资源回归与6项默认应用回归通过，包含原镜像不匹配拒绝、本机输出与历史不同仍接受、配置版本传入、无冻结底座、仅APK版本变化不重装基础包，以及模拟器接受其它构建的APK、拒绝损坏和错配资源。213项应用供给检查通过（7项跳过）。公开公钥与官方固定commit摘要一致，GPG可解析；曾核对Codex厂商安装器会执行全系统Syu，按固定底座要求不采用，未执行其联网安装。198项TODO及diff空白检查通过。
 
-本地模拟器遗留的历史rootfs/overlay摘要准入已移除；仍核对所选APK或本轮安装清单的内部一致性，QEMU工具校验保留。源代码清单移除了无消费方的历史转码/overlay输出摘要、大小和条目数，实际输出元数据由本轮生成文件提供。未部署本轮APK、运行QEMU或执行已有rootfs升级，上一版干净目录/真机证据保留其版本范围；固定原始镜像归档已完成；固定guest-base包输入、APK修订执行器及Codex应用中心切换仍未完成。
+本地模拟器遗留的历史rootfs/overlay摘要准入已移除；仍核对所选APK或本轮安装清单的内部一致性，QEMU工具校验保留。源代码清单移除了无消费方的历史转码/overlay输出摘要、大小和条目数，实际输出元数据由本轮生成文件提供。未部署本轮APK、运行QEMU或执行已有rootfs升级，上一版干净目录/真机证据保留其版本范围；此处记录对应当时配置；当前官方镜像来源限制与软件冻结状态以上文为准。APK已有环境修订执行器及Codex应用中心切换仍未完成。
 
 ## 系统初始化资源与干净目录验证
 
-系统初始化取消本机rootfs压缩产物、guest-base冻结目录、默认初始化快照及共享字体的原开发机固定字节门槛；按用户补充要求，原始rootfs镜像严格匹配统一配置中的来源和摘要。工具链、Gradle、驱动/播放器源码、应用配方与补丁的校验保持；公开应用合集与成员仍核对发布清单的大小/SHA及原签名，设备端复制完整性与包事务校验保持。实际生成的初始化资源摘要仅作记录，不与历史产物比较。
+本节记录此前按本机安装准备资源的验证；当前软件输入已切换为a1固定公开材料，见[新验证](initial-software-freeze-20261102.md)。系统初始化取消本机rootfs压缩产物、guest-base冻结目录、默认初始化快照及共享字体的原开发机固定字节门槛；按用户补充要求，原始rootfs镜像严格匹配统一配置中的来源和摘要。工具链、Gradle、驱动/播放器源码、应用配方与补丁的校验保持；公开应用合集与成员仍核对发布清单的大小/SHA及原签名，设备端复制完整性与包事务校验保持。实际生成的初始化资源摘要仅作记录，不与历史产物比较。
 
 新目录只包含Git源码与本轮修改，不复制既有downloads、tools、rootfs/overlay或默认应用快照；复用全局SDK/NDK/JDK及标准工具缓存，Rust项目产物放在新目录。按bootstrap、正式入口的子模块与usvg准备、rootfs转码、guest-base实际包事务、共享字体及默认应用资源准备的顺序执行。首次实验发现rootfs下载缓存目录未创建，已修正并增加回归；从正式入口运行必须先同步子模块及准备usvg，不把工作区Cargo缺少这些源码误归为镜像校验失败。
 

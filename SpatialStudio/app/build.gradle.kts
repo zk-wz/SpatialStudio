@@ -61,12 +61,24 @@ fun Exec.linuxScript(
     )
 }
 
-val prepareGuestIme by tasks.registering(Exec::class) {
+val prepareInitialSoftware = tasks.register<Exec>("prepareInitialSoftware") {
     workingDir = rootProject.file("..")
-    commandLine("python3", "scripts/guest-ime/prepare.py")
-    inputs.dir(rootProject.file("../scripts/guest-ime"))
-    outputs.dir(file("guest-ime-asset/chinese-ime"))
+    commandLine("python3", "scripts/initial-software/prepare.py")
+    dependsOn("fetchRootfs")
+    inputs.files(rootProject.file("../versions/environment-patches.json"), rootProject.file("../versions/manifest.json"))
+    inputs.dir(rootProject.file("../scripts/initial-software"))
+    inputs.files(rootProject.file("../environment-patches/000001-initial-software/inputs.json"),
+        rootProject.file("../environment-patches/000001-initial-software/patch.json"),
+        rootProject.file("../environment-patches/000001-initial-software/install-plan.json"))
+    outputs.upToDateWhen { false }
 }
+val prepareInitialBuildSysroot = tasks.register<Exec>("prepareInitialBuildSysroot") {
+    workingDir = rootProject.file("..")
+    commandLine("python3", "scripts/initial-software/prepare.py", "--group", "sysroot")
+    inputs.file(rootProject.file("../environment-patches/000001-initial-software/inputs.json"))
+    outputs.dir(rootProject.file("../tools/arch-arm-sysroot"))
+}
+val prepareGuestIme = tasks.register("prepareGuestIme") { dependsOn(prepareInitialSoftware) }
 tasks.named("preBuild") { dependsOn(prepareGuestIme) }
 
 val prepareUsvg = tasks.register<Exec>("prepareUsvg") {
@@ -252,20 +264,7 @@ tasks.withType<Exec>().configureEach {
 }
 
 
-val buildMesa = tasks.register<Exec>("buildMesa") {
-    group = "build"
-    description = "Cross-builds Mesa 26.2.2 (Turnip KGSL + Zink) with the Linux toolchain"
-    workingDir = rootProject.file("..")
-    linuxScript("../scripts/build-mesa-linux.sh")
-    inputs.files(
-        rootProject.file("../scripts/build-mesa-linux.sh"),
-        rootProject.file("../scripts/mesa/build-in-wsl.sh"),
-        rootProject.file("../scripts/run-arch-linux.sh"),
-        rootProject.file("../scripts/lib/arch-build-common.sh"),
-        rootProject.file("../versions/manifest.json"),
-    )
-    outputs.file(file("mesa-asset/gpu-mesa.tar.zst"))
-}
+val buildMesa = tasks.register("buildMesa") { dependsOn(prepareInitialSoftware, prepareInitialBuildSysroot) }
 
 val fetchRootfs = tasks.register<Exec>("fetchRootfs") {
     group = "build"
@@ -281,33 +280,9 @@ val fetchRootfs = tasks.register<Exec>("fetchRootfs") {
     outputs.dir(file("rootfs-asset/rootfs"))
 }
 
-val fetchXkbData = tasks.register<Exec>("fetchXkbData") {
-    group = "build"
-    description = "Builds the xkeyboard-config data asset with Linux tools"
-    workingDir = rootProject.file("..")
-    linuxScript("../scripts/fetch-xkbdata-linux.sh")
-    inputs.files(
-        rootProject.file("../scripts/fetch-xkbdata-linux.sh"),
-        rootProject.file("../native/crates/rootfs-transcode"),
-        rootProject.file("../versions/manifest.json"),
-    )
-    outputs.file(file("xkb-asset/xkb.tar.zst"))
-}
+val fetchXkbData = tasks.register("fetchXkbData") { dependsOn(prepareInitialSoftware) }
 
-val fetchSharedFonts = tasks.register<Exec>("fetchSharedFonts") {
-    group = "build"
-    description = "Prepares shared Linux fonts from downloaded assets"
-    workingDir = rootProject.file("..")
-    linuxScript("../scripts/fetch-shared-fonts-linux.sh")
-    inputs.files(
-        rootProject.file("../scripts/fetch-shared-fonts-linux.sh"),
-        rootProject.file("../scripts/fonts/prepare.py"),
-        rootProject.file("../scripts/fonts/noto-color-emoji.json"),
-        rootProject.file("../scripts/fonts/noto-sans-cjk-sc.json"),
-        rootProject.file("../scripts/fonts/noto-sans-symbols2.json"),
-    )
-    outputs.dir(file("shared-fonts-asset/shared-fonts"))
-}
+val fetchSharedFonts = tasks.register("fetchSharedFonts") { dependsOn(prepareInitialSoftware) }
 
 val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     group = "build"
@@ -327,23 +302,7 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     )
 }
 buildGpuClients.configure { dependsOn(buildMesa) }
-val fetchGuestBase = tasks.register<Exec>("fetchGuestBase") {
-    group = "build"
-    description = "Builds the offline guest-base overlay with Linux tools"
-    workingDir = rootProject.file("..")
-    linuxScript("../scripts/fetch-guest-base-linux.sh")
-    inputs.files(
-        rootProject.file("../scripts/fetch-guest-base-linux.sh"),
-        rootProject.file("../scripts/lib/build-inputs.sh"),
-        rootProject.file("../versions/manifest.json"),
-        rootProject.file("../scripts/guest-base/build-in-wsl.sh"),
-        rootProject.file("../scripts/run-arch-linux.sh"),
-        rootProject.file("../scripts/lib/arch-build-common.sh"),
-    )
-    outputs.file(file("guest-base-asset/guest-base.tar.zst"))
-    outputs.file(file("guest-base-asset/guest-base-manifest.json"))
-}
-fetchGuestBase.configure { dependsOn(fetchRootfs) }
+val fetchGuestBase = tasks.register("fetchGuestBase") { dependsOn(prepareInitialSoftware) }
 
 val buildPackageService = tasks.register<Exec>("buildPackageService") {
     group = "build"
@@ -541,6 +500,7 @@ android {
     }
     // The generated directory may be empty during configuration; fetchRootfs
     // populates it before resource merging.
+    sourceSets["main"].assets.srcDir(file("environment-patch-asset"))
     sourceSets["main"].assets.srcDir(file("rootfs-asset"))
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).
@@ -649,7 +609,7 @@ androidComponents.beforeVariants(androidComponents.selector().withBuildType("rel
     if (initializationGate) it.enable = false
 }
 
-// Initial desktop applications are prepared locally from available supply.
+// Initial desktop applications come from the same fixed precompiled a1 inputs.
 abstract class GenerateInitialAppsTask : Exec() {
     @get:org.gradle.api.tasks.OutputDirectory
     abstract val assetDirectory: org.gradle.api.file.DirectoryProperty
@@ -658,9 +618,10 @@ abstract class GenerateInitialAppsTask : Exec() {
 androidComponents.onVariants { variant ->
     val initialApps = tasks.register<GenerateInitialAppsTask>("generate${variant.name.replaceFirstChar { it.uppercaseChar() }}InitialApps") {
         dependsOn("fetchGuestBase")
+        workingDir = rootProject.file("..")
         assetDirectory.set(layout.buildDirectory.dir("generated/initial-apps-${variant.name}"))
-        val arguments = mutableListOf("python3", rootProject.file("../AppCenterServer/scripts/initial-apps.py").path,
-            "--selection", rootProject.extra["appCenterSelection"].toString(), "--output",
+        val arguments = mutableListOf("python3", rootProject.file("../scripts/initial-software/prepare.py").path,
+            "--selection", rootProject.extra["appCenterSelection"].toString(), "--initial-apps",
             "SpatialStudio/app/build/generated/initial-apps-${variant.name}/initial-apps")
         if (variant.buildType == "release") arguments.add("--release")
         commandLine(arguments)

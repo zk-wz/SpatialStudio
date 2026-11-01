@@ -23,7 +23,7 @@
 
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
 
-- `fetch-shared-fonts-linux.sh`：按`scripts/fonts/noto-color-emoji.json`、`noto-sans-cjk-sc.json`及`noto-sans-symbols2.json`声明的来源和许可下载，生成APK共享字体资源；Gradle preBuild自动执行。下载成功后按实际文件生成设备端供给清单，不与历史大小或摘要比较；字体与独立许可由rootfs-manager在初始化及已有会话启动时离线供给，不修改应用合集或用户字体优先级。
+- `fetch-shared-fonts-linux.sh`：从初始软件补丁a1的固定GitCode编译后输入准备字体和许可，不再在普通APK构建中请求GitHub字体源；原始字体构造脚本只供新补丁维护。
 
 - `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。带补丁的 host PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
 - `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先执行统一 bootstrap，使用全局 Gradle/PICO 缓存增量构建，保留 Rust fmt/test、Gradle assemble/test/模块边界、arm64-only、16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs 的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
@@ -32,9 +32,8 @@
 - `run-arch-linux.sh`：有全局 pacman 时直接复用 Arch 宿主工具，否则进入固定 Arch 构建域；由 launcher 内部设置构建模式，不作为本机配置入口。ARM 目标依赖统一经 `lib/arch-build-common.sh`，使用项目 keyring、数据库、缓存与 sysroot，不写宿主包状态。
 - `run-arch-native-linux.sh`：在支持用户/挂载命名空间的Linux开发机原生执行同一项目Arch工具链，保持真实UID和固定`/work`，启动构建代码前清除全部命名空间能力。挂载随进程树退出回收，宿主不支持时明确失败；该入口只用于开发机构建，目标设备仍使用单PRoot会话。
 - Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
-- Gradle 资产任务只调用 Bash/Linux 脚本。Mesa、GPU probes、guest-base、PackageService 的共享目标包数据库禁止并发写入。产品 guest-base overlay 不得携带 `var/lib/pacman/sync` 数据库；GPU 供给走完整签名 `pacman -Syu --needed`，禁止单独 `-Sy`。
-  guest-base 在本机完成实际包事务后打包；配方或rootfs更新时间变化时重建，不校验原开发机摘要。APK构建和Debug smoke检查AppStream所需文件。
-- 默认APK只由`AppCenterServer/apps/defaults.json`选择客户端清单；guest-base在本机下载、安装和打包，不消费冻结目录或`guestBaseSnapshot`参数。成功以包事务及必要文件为准；原始rootfs镜像严格匹配versions/manifest.json中的来源及摘要；本机转码与overlay产物摘要只用于记录和设备端安装元数据，不作为历史字节准入；其它工具链、源码、补丁及发布包校验保持。
+- Gradle资产任务只调用Bash/Linux脚本。默认APK按versions/environment-patches.json构造a1，下载固定GitCode编译后输入，逐次核对完整补丁摘要后准备guest-base、字体、Mesa、IME、凭据组件及默认桌面应用；不在开发机从滚动包库求解或重编这些预装软件。原始rootfs只从官方配置来源取得并核对原始摘要，本机转码产物只记录摘要，不与历史压缩字节比较。
+- 项目自身Guest代码继续从源码编译，目标头文件和库由a1的独立buildSysrootArchive供给；不得在普通编译路径调用pacman更新该sysroot。软件材料、包签名、源码、工具链与补丁身份校验保持。维护新的预装修订才显式执行原始producer并冻结新输入，不能让旧ID自动跟随滚动源。
 - PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。

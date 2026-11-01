@@ -152,35 +152,12 @@ stats.write_text(json.dumps(dict(entryCount=2,totalBytes=42,topLevelSymlinks=[])
         self.assertEqual(len(b'new local font bytes'), manifest['files'][0]['bytes'])
         self.assertEqual(b'new local font bytes', (output / 'font.ttf').read_bytes())
 
-    def test_missing_guest_base_installs_without_snapshot(self):
-        shutil.copyfile(ROOT / 'scripts/fetch-guest-base-linux.sh', self.root / 'scripts/fetch-guest-base-linux.sh')
-        manifest = self.root / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json'
-        manifest.parent.mkdir(parents=True)
-        manifest.write_text('{}')
-        recipe = self.root / 'scripts/guest-base/build-in-wsl.sh'
-        recipe.parent.mkdir()
-        recipe.write_text('# local recipe\n')
-        (self.root / 'scripts/run-arch-linux.sh').write_text('''#!/usr/bin/env bash
-set -e
-mkdir -p downloads/guest-base
-printf 'installed locally' > downloads/guest-base/guest-base.tar.zst
-printf '{}' > downloads/guest-base/guest-base-manifest.json
-''')
-        subprocess.run(['bash', 'scripts/fetch-guest-base-linux.sh'], cwd=self.root, env=self.env, check=True, capture_output=True)
-        target = self.root / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'
-        self.assertEqual(b'installed locally', target.read_bytes())
-        self.assertFalse((self.root / 'downloads/guest-base/frozen').exists())
-        # Unrelated APK version edits must not reinstall a rolling Linux base.
-        (self.root / 'scripts/run-arch-linux.sh').write_text('exit 99\n')
-        self.config['android']['versionCode'] += 1
-        self.configure_source(b'newly downloaded rootfs')
-        subprocess.run(['bash', 'scripts/fetch-guest-base-linux.sh'], cwd=self.root, env=self.env, check=True, capture_output=True)
-        # A real dependency selection change must invoke the producer.
-        self.config['upstream']['guestBase']['packages'].append('new-dependency')
-        self.configure_source(b'newly downloaded rootfs')
-        result = subprocess.run(['bash', 'scripts/fetch-guest-base-linux.sh'], cwd=self.root, env=self.env, capture_output=True)
-        self.assertEqual(99, result.returncode)
-
+    def test_default_guest_base_uses_fixed_initial_patch(self):
+        # Default APK preparation must never resolve rolling packages or rebuild the overlay.
+        entry = (ROOT / 'scripts/fetch-guest-base-linux.sh').read_text()
+        self.assertIn('scripts/initial-software/prepare.py --group base', entry)
+        self.assertNotIn('run-arch-linux.sh', entry)
+        self.assertNotIn('build-in-wsl.sh', entry)
 
 
 if __name__ == '__main__':

@@ -2,6 +2,7 @@
 
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
+python3 "$REPO_ROOT/scripts/initial-software/prepare.py" --group sysroot
 
 tool_dir="$TOOLS_DIR/gpu-probes"
 asset_dir="$REPO_ROOT/SpatialStudio/app/guest-bin-asset/guest-bin"

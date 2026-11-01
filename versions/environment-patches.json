@@ -2,7 +2,12 @@
   "schemaVersion": 1,
   "versionFile": "etc/spatialdesktop/.environment-version",
   "baselineRevision": 0,
-  "targetRevision": 0,
-  "knownRevisions": [0],
-  "selectedPatches": []
+  "targetRevision": 1,
+  "knownRevisions": [
+    0,
+    1
+  ],
+  "selectedPatches": [
+    "000001-initial-software"
+  ]
 }

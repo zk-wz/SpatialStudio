@@ -1,16 +1,16 @@
 # SpatialDesktop 当前进展
 
-> 更新：2026-11-01；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
+> 更新：2026-11-02；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
 
 ## 当前阶段
 
 Phase 1～5 底座已完成，Phase 6、6.1、6.2、6.3 进行中，Phase 8 开展离线补丁机制设计。保持单 PRoot 会话、单 Smithay 与 GPU 主路径；G3-A/G3-B 的 L1 基线保持，G4=L2 在目标固件不可用。完整输入/恢复、ARM 中断矩阵、性能及头显验收仍开放；当前开发使用 Debug 和本地 testing，Android Release 不在本轮范围。
 
-默认构建由[defaults.json](../../AppCenterServer/apps/defaults.json)选择客户端清单1.0.56；底座在本机安装并打包，默认应用自动从已有或公开合集准备。公开 GitCode 恢复批次独立维护，不用历史批次代表当前设备或服务版本。应用审核、分发配置、平台 Gate 和 APK 类型分别记录，指定版本的旧证据不自动继承到新版本。
+默认构建由[defaults.json](../../AppCenterServer/apps/defaults.json)选择客户端清单1.0.56；初始软件按a1配置从GitCode固定编译后输入构造并打包，不再从滚动包库求解；rootfs独立采用官方来源及固定摘要。公开 GitCode 恢复批次独立维护，不用历史批次代表当前设备或服务版本。应用审核、分发配置、平台 Gate 和 APK 类型分别记录，指定版本的旧证据不自动继承到新版本。
 
 ## 当前结果
 
-- 初始化配置与环境修订：固定镜像与统一构建配置已完成；已制定[离线补丁规范](../../ENVIRONMENT-PATCHES.md)，建立配方目录及空选择配置，明确构建摘要门禁、双语数字版本/修改即退出更新、顺序执行及全来源覆盖验证。构建/设备执行器、基线包冻结和商店Syu边界未实现，见[P8-001/002](phases/phase-8.md)及[P6.1-011](phases/phase-6.1.md)。
+- 初始化配置与环境修订：固定镜像与统一构建配置已完成；已制定[离线补丁规范](../../ENVIRONMENT-PATCHES.md)，a1已固定GitCode软件输入并接入构建摘要门禁，[空缓存重建及完整Debug Gate通过](../research/initial-software-freeze-20261102.md)，另明确可替换操作、回退边界、双语数字版本/修改即退出更新、顺序执行及正式版本起点覆盖验证。已有环境执行器和商店Syu边界未实现，见[P8-001/002](phases/phase-8.md)及[P6.1-011](phases/phase-6.1.md)。
 
 - 系统初始化：只取消原开发机rootfs/guest-base和默认快照字节门槛，其它校验保持；干净目录自行取得资源并通过独立Debug完整初始化，修复0555覆盖与旧仓库强制降级，最终普通Debug总构建和14项设备状态检查通过，验证安装已清理，见[P6.1-032](phases/phase-6.1.md)。
 
