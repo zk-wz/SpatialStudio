@@ -29,7 +29,6 @@ JVM 单测（FakeExtractor）：install 各失败路径、4012 单飞、backup-s
 
 - GIMP没有个人sessionrc的新配置首次单窗口默认尺寸在系统sessionrc中设置为1720×976；仅采用摘要匹配的GIMP3.2.6原厂配置，原子发布，个人sessionrc及定制系统配置不改。卸载重装应用保留HOME，不能据此认定个人配置已重置；用户要求修正已有尺寸时只调整该设置并实际复验。ensureApplicationDefaults在会话启动和安装后的GUI准备中持有本树使用权执行，首次配置归本模块，不向窗口模型添加应用名称或尺寸补偿。
 
-- ApplicationDataCleaner执行已核实HOME相对范围的删除，使用SecureDirectoryStream及NOFOLLOW_LINKS，先检查所有根和祖先，拒绝重定向根，目录内链接仅移除链接；不支持安全目录操作时失败，禁止回退为跟随路径递归删除。ApplicationDataProcesses检查当前真实Host UID下的目标程序与PRoot解释器进程；本模块不决定应用能力、不确认用户操作，不清共享设置库或作品。
 
 GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上游`(dock-window-hint keep-above)`默认选项，使对话框工厂在显示前声明已知父窗口；GTK的无父对话框焦点补偿不再承担正常新建流程。只原子调整系统默认，个人gimprc优先，定制系统配置保留；浮动工具窗口同属此上游策略。保持应用二进制及保护，共享平台继续处理真实协议与迟到关系，不按应用名称猜测父窗口。
 
@@ -40,3 +39,5 @@ GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上�
 `DesktopIntegration`消费APK固定的desktop环境和默认处理器声明，按ALPM真实包身份/精确版本，在现有XDG管理目录生成标准desktop覆盖及目标环境启动器并合并MIME缓存；保留原desktop文件及全部Action/文件占位符。环境赋值只在启动器内以独立argv传递，desktop不内联带引号的env参数，避免xdg-utils generic解析与GIO行为分歧；不按来源应用加例外或扩大保护降级范围。系统`/etc/xdg/mimeapps.list`只补未声明项；唯一升级迁移为带自身托管标记且精确Thunar目录默认改为内置文件管理器，拒绝畸形输入，用户HOME配置保持优先；不把MIME声明当作实际全格式解码证明。移除应用/声明时仅删除自身覆盖和启动器。
 
 `TerminalDefaults`在安装及会话/应用准备时注册内置foot的Xfce helper，并只补缺少的首选终端项；exo4.20无设置组件时只读HOME配置，故系统缺省为foot时也补HOME缺项。用户及系统显式选择、其它首选应用和自定义helper保留；拒绝配置/目录链接重定向，不引入完整桌面组件或另开PRoot会话。
+
+应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。

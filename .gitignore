@@ -13,6 +13,7 @@ Thumbs.db
 .DS_Store
 
 # --- 凭据，永不上传 ---
+/.secrets/
 local.properties
 **/keystore/
 **/keystore.properties

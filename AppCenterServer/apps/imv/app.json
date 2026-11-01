@@ -58,26 +58,7 @@
       "-Rns",
       "--",
       "imv"
-    ],
-    "dataPolicy": {
-      "schemaVersion": 1,
-      "packageVersions": [
-        "5.0.1-4"
-      ],
-      "homePaths": [
-        ".config/imv",
-        ".imv_config",
-        ".imv"
-      ],
-      "processPaths": [
-        "usr/bin/imv",
-        "usr/bin/imv-wayland",
-        "usr/bin/imv-x11"
-      ],
-      "evidence": [
-        "https://git.sr.ht/~exec64/imv/tree/v5.0.1/item/src/imv.c"
-      ]
-    }
+    ]
   },
   "adaptation": "保留原版imv鼠标缩放算法，修订4不应用0.05倍率补丁；公共滚轮分数增量及连续量换算在平台输入层复核，不按应用补偿",
   "extraPackages": [],

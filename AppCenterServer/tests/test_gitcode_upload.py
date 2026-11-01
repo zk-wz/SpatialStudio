@@ -34,6 +34,49 @@ class Opener:
 
 
 class GitCodeUploadTest(unittest.TestCase):
+    def test_selected_upload_does_not_require_unselected_package_files(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            folder = Path(directory)
+            payload = b'selected-archive'
+            (folder / 'selected.tar.gz').write_bytes(payload)
+            rows = [dict(packageName=name, version='1-1', filename=filename, size=len(payload),
+                         sha256=hashlib.sha256(payload).hexdigest())
+                    for name, filename in [('selected', 'selected.tar.gz'), ('missing', 'missing.tar.gz')]]
+            with patch.object(upload, 'verify_bundle') as verify:
+                prepared, pending = upload.prepare(dict(files=rows), folder, {}, {}, {'selected'})
+                self.assertEqual(2, len(prepared))
+                self.assertEqual(2, len(pending))
+                verify.assert_called_once()
+                self.assertEqual('selected', verify.call_args.args[1]['packageName'])
+                with self.assertRaises(ValueError): upload.prepare(dict(files=rows), folder, {}, {})
+
+    def test_token_storage_is_private_atomic_and_outside_temporary_directories(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            root = Path(directory)
+            path = root / '.secrets/gitcode/token'
+            with patch.object(upload, 'ROOT', root), patch.object(upload, 'ignored', return_value=True):
+                upload.store_token(path, 'fixture-private-value')
+                self.assertEqual('fixture-private-value', upload.token_from_file(path))
+                self.assertEqual(0o600, path.stat().st_mode & 0o777)
+                self.assertEqual(0o700, path.parent.stat().st_mode & 0o777)
+                with self.assertRaises(ValueError): upload.store_token(path, 'invalid value')
+                self.assertEqual('fixture-private-value', upload.token_from_file(path))
+                self.assertEqual([path], list(path.parent.iterdir()))
+                with self.assertRaisesRegex(ValueError, '持久'):
+                    upload.store_token(root / 'tmp/gitcode/token', 'fixture-private-value')
+
+    def test_token_setup_never_overwrites_a_symbolic_link(self):
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp') as directory:
+            root = Path(directory)
+            path = root / '.secrets/gitcode/token'
+            path.parent.mkdir(parents=True)
+            other = root / '.secrets/other'
+            other.write_text('original')
+            path.symlink_to(other)
+            with patch.object(upload, 'ROOT', root), patch.object(upload, 'ignored', return_value=True):
+                with self.assertRaises(ValueError): upload.store_token(path, 'fixture-private-value')
+            self.assertEqual('original', other.read_text())
+
     def test_resume_digest_reads_every_byte_in_order_with_exact_range_bounds(self):
         body = b'a' * (8 * 1024 * 1024) + b'tail'
         opener = Opener([
@@ -99,7 +142,7 @@ class GitCodeUploadTest(unittest.TestCase):
     def test_auth_check_reads_permissions_without_uploading_or_returning_token(self):
         class Config:
             def get(self, key): return {'gitcode.owner': 'CookedMelon', 'gitcode.repo': 'SpatialStudioApp'}[key]
-            def path_value(self, key): return ROOT / 'tmp/gitcode/token'
+            def path_value(self, key): return ROOT / '.secrets/gitcode/token'
         permissions = {'role_info': {'name': 'Owner', 'access_level': 50},
                        'resource_trees': [{'scope': 'tag', 'actions': [{'action': 'create', 'selected': True}]}]}
         with patch.object(upload, 'token_from_file', return_value='private-value'), patch.object(upload.GitCode, 'api', return_value=permissions) as request:

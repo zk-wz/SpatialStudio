@@ -85,39 +85,6 @@ def validate_display(row):
         raise ValueError('使用说明必须为有界文本，未填写时使用空字符串')
 
 
-def validate_data_policy(app):
-    policy = app['management'].get('dataPolicy')
-    if policy is None:
-        return
-    if (app['builtin'] or not isinstance(policy, dict) or
-            set(policy) != {'schemaVersion', 'packageVersions', 'homePaths', 'processPaths', 'evidence'} or
-            type(policy['schemaVersion']) is not int or policy['schemaVersion'] != 1):
-        raise ValueError('应用数据策略schema不合法')
-    for key in ('packageVersions', 'homePaths', 'processPaths', 'evidence'):
-        values = policy[key]
-        if (not isinstance(values, list) or not 1 <= len(values) <= 16 or
-                any(not isinstance(v, str) for v in values) or len(set(values)) != len(values)):
-            raise ValueError('应用数据策略必须为有界唯一字符串列表')
-    for version in policy['packageVersions']:
-        identifier(version, r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}')
-    def relative(path):
-        return (0 < len(path) <= 256 and all(p and p not in ('.', '..') for p in path.split('/'))
-                and not any(ord(c) < 32 or ord(c) == 127 or c in '*?[]\\' for c in path))
-    for path in policy['homePaths']:
-        if (not relative(path) or not (path.startswith(('.config/', '.cache/', '.local/share/', '.local/state/', '.mozilla/'))
-                or path in ('.vscode', '.mpv', '.imv', '.imv_config', '.gimp-3.2', '.gimp-3.0', '.gimp-2.10', '.gimp-2.8', '.gimp-2.6', '.gimp-2.4', '.gimp-2.2', '.gimp-2.0')) or
-                any(path == shared or path.startswith(shared + '/') for shared in
-                    ('.config/dconf', '.local/share/keyrings', '.cache/thumbnails',
-                     '.local/share/recently-used.xbel', '.config/xfce4'))):
-            raise ValueError('应用数据路径越界或属于共享数据')
-    paths = policy['homePaths']
-    if any(a != b and b.startswith(a + '/') for a in paths for b in paths):
-        raise ValueError('应用数据路径重叠')
-    if any(not v.startswith('usr/') or not relative(v.removesuffix('/')) for v in policy['processPaths']):
-        raise ValueError('应用进程路径必须属于固定Guest安装树')
-    if any(not v.startswith('https://') for v in policy['evidence']):
-        raise ValueError('应用数据策略需要上游核实来源')
-
 
 def standalone_source(lock):
     """Validate a new source package that has no upstream pacman template."""
@@ -171,7 +138,8 @@ def recipe(name, version, apps_root=APPS):
     for field in ('installPackages', 'removePackages'):
         for package in app['management'][field]:
             identifier(package)
-    validate_data_policy(app)
+    if "dataPolicy" in app["management"]:
+        raise ValueError("应用数据清理已移除，请删除management.dataPolicy")
     if not app['builtin'] and app['management']['removePackages'] != [app['packageName']]:
         raise ValueError('卸载目标必须为本应用软件包')
     if not app['builtin']:
@@ -357,12 +325,8 @@ def selection(path=DEFAULT_SELECTION, apps_root=APPS):
 
 def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     body, rows = selection(path, apps_root)
-    clients, launches, presentations, data_policies = [], [], [], []
+    clients, launches, presentations = [], [], []
     for _, app, lock, ids in rows:
-        policy = app['management'].get('dataPolicy')
-        if policy and lock['packageVersion'] in policy['packageVersions']:
-            data_policies.append(dict(packageName=app['packageName'], packageVersions=policy['packageVersions'],
-                desktopIds=[c['desktopId'] for c in app['client']], homePaths=policy['homePaths'], processPaths=policy['processPaths']))
         for name in ids:
             row = copy.deepcopy(next(a for a in app['client'] if a['appId'] == name))
             row['version'] = lock['packageVersion']
@@ -437,10 +401,6 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
             raise ValueError('应用中心打开策略必须绑定唯一入口及真实包身份')
         seen.add(policy['desktopId'])
     order = [desktop for desktop in order if desktop in supported]
-    owners = [(p['packageName'], path) for p in data_policies for path in p['homePaths']]
-    if any(owner != other and (a == b or a.startswith(b + '/') or b.startswith(a + '/'))
-           for owner, a in owners for other, b in owners):
-        raise ValueError('不同应用数据策略覆盖同一目录')
     order += [row['desktopId'] for row in clients + body['entryPolicy']['visibleEntries'] if row['desktopId'] not in order]
     environments = []
     for launch in launches:
@@ -469,7 +429,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     integration = dict(schemaVersion=1, environments=environments, handlers=handlers)
     return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body), desktopIntegration=integration), dict(
         schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, builtinApps=copy.deepcopy(builtins), presentations=presentations,
-        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies), applicationDataPolicies=data_policies)
+        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies))
 
 
 

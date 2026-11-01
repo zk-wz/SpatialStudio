@@ -22,6 +22,9 @@ def local_config(create=False):
 
 
 def prepare(config, roles):
+    secrets = ROOT / '.secrets'
+    secrets.mkdir(mode=0o700, exist_ok=True)
+    secrets.chmod(0o700)
     if 'catalog' in roles:
         (config.path_value('appcenter.data_dir') / 'releases').mkdir(parents=True, exist_ok=True)
         if 'appcenter_build' in config.data:

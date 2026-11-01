@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """按需上传已签完整合集到 GitCode Release，生成可恢复的公开清单。"""
 import argparse
+import copy
+import getpass
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from email.utils import parsedate_to_datetime
@@ -8,11 +10,13 @@ import hashlib
 import http.client
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import time
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -58,12 +62,45 @@ def ignored(path):
 
 
 def token_from_file(path):
+    token_location(path)
+    if not path.is_file():
+        raise ValueError('未找到GitCode PAT；请先运行 upload-gitcode.py --set-token 隐藏输入并保存')
     if not ignored(path) or path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
         raise ValueError('GitCode PAT 必须位于项目内被 Git 忽略的 0600 常规文件')
     token = path.read_text().strip()
     if not token or token == 'REPLACE_WITH_YOUR_GITCODE_PAT' or re.search(r'\s', token):
         raise ValueError('GitCode PAT 内容非法')
     return token
+
+
+def token_location(path):
+    if not path.is_relative_to(ROOT / '.secrets'):
+        raise ValueError('GitCode PAT 必须持久保存在项目 .secrets/ 中；请更新 gitcode.token_file 后运行 --set-token')
+
+
+def store_token(path, token):
+    token_location(path)
+    if not ignored(path) or path.is_symlink():
+        raise ValueError('GitCode PAT 必须位于Git忽略的普通持久路径')
+    if not token or token == 'REPLACE_WITH_YOUR_GITCODE_PAT' or re.search(r'\s', token):
+        raise ValueError('令牌格式无效；没有写入文件')
+    old = os.umask(0o077)
+    part = None
+    try:
+        secret_root = ROOT / '.secrets'
+        secret_root.mkdir(mode=0o700, exist_ok=True)
+        secret_root.chmod(0o700)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.parent.chmod(0o700)
+        with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, prefix='.token-', delete=False) as stream:
+            part = Path(stream.name)
+            stream.write(token + '\n')
+            stream.flush()
+            os.fsync(stream.fileno())
+        part.replace(path)
+    finally:
+        if part is not None and part.exists(): part.unlink()
+        os.umask(old)
 
 
 class GitCode:
@@ -259,15 +296,16 @@ def verify_existing(release, pending, owner, repo, tag):
             print('已完整核验 ' + row['filename'], flush=True)
 
 
-def prepare(catalog, package_dir, registry, old_links):
+def prepare(catalog, package_dir, registry, old_links, selected=None):
     rows, pending = [], []
     for entry in catalog['files']:
         name = entry['filename']
         path = package_dir / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_size != entry['size'] or digest(path) != entry['sha256']:
-            raise ValueError('本地合集缺失或与签名目录不符：' + name)
         row = {k: entry[k] for k in ('packageName', 'version', 'filename', 'size', 'sha256')}
-        verify_bundle(path, row, catalog, registry)
+        if not selected or entry['packageName'] in selected:
+            if path.is_symlink() or not path.is_file() or path.stat().st_size != entry['size'] or digest(path) != entry['sha256']:
+                raise ValueError('本地合集缺失或与签名目录不符：' + name)
+            verify_bundle(path, row, catalog, registry)
         identity = tuple(row[k] for k in ('packageName', 'version', 'filename', 'size', 'sha256'))
         if identity in old_links:
             row['url'] = old_links[identity]
@@ -323,15 +361,21 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--selection', help='与签名目录匹配的客户端清单；上传或干跑时必填')
     parser.add_argument('--check-auth', action='store_true', help='仅检查本机PAT与目标仓库成员权限，不创建Release或上传')
+    parser.add_argument('--set-token', action='store_true', help='交互隐藏输入PAT，安全保存至持久 .secrets/ 路径；不上传')
     parser.add_argument('--tag', default='apps-' + datetime.now().strftime('%Y-%m-%d'), help='唯一批次 tag；同日再次发布须显式指定新 tag')
     parser.add_argument('--previous', action='append', default=[], help='可复用相同字节的旧恢复清单，可重复')
     parser.add_argument('--package', action='append', default=[], help='本批要上传的包身份，可重复；省略则上传当前发布中缺少直链的全部合集')
+    parser.add_argument('--selected-only', action='store_true', help='仅生成所选应用的独立恢复清单，保持原数据库与基线；须指定--package')
     parser.add_argument('--resume', action='store_true', help='继续同名未完成批次；匿名完整核验已有附件后跳过')
     parser.add_argument('--dry-run', action='store_true', help='只校验并列出需上传的文件，不读取 PAT 或创建 Release')
     args = parser.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}', args.tag):
         parser.error('tag 非法')
     cfg = load_config()
+    if args.set_token:
+        store_token(cfg.path_value('gitcode.token_file'), getpass.getpass('粘贴 GitCode PAT（输入不显示）：'))
+        print('GitCode PAT 已以0600权限保存至配置的 .secrets/ 持久路径；未上传任何文件。')
+        return
     if args.check_auth:
         print(json.dumps(check_auth(cfg), ensure_ascii=False))
         return
@@ -347,10 +391,12 @@ def main():
             tuple(app[k] for k in ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')) for app in registry['apps']}:
         raise ValueError('签名目录与指定客户端清单不匹配')
     package_dir = cfg.path_value('appcenter_files.data_dir') / release_id
-    rows, missing = prepare(catalog, package_dir, registry, previous_links(args.previous))
     selected = set(args.package)
-    if len(selected) != len(args.package) or selected - {row['packageName'] for row in rows}:
+    if len(selected) != len(args.package) or selected - {row['packageName'] for row in catalog['files']}:
         raise ValueError('上传包身份未知或重复')
+    if args.selected_only and not selected:
+        raise ValueError('--selected-only须明确指定--package')
+    rows, missing = prepare(catalog, package_dir, registry, previous_links(args.previous), selected)
     pending = [(row, path) for row, path in missing if not selected or row['packageName'] in selected]
     remaining = [row['filename'] for row, _ in missing if selected and row['packageName'] not in selected]
     output = ROOT / 'AppCenterServer/bootstrap' / ('gitcode-' + args.tag + '.json')
@@ -401,8 +447,11 @@ def main():
     release_url = 'https://gitcode.com/' + owner + '/' + repo + '/releases/' + urllib.parse.quote(args.tag, safe='')
     output_assets(receipt, digest(cfg.path_value('appcenter.data_dir') / 'releases' / release_id / 'catalog.json'),
                   [row for row, _ in pending], selection, release_url)
-    if all('url' in row for row in rows):
-        output_manifest(output, catalog, rows, selection, release_url, cfg)
+    manifest_rows = [row for row in rows if not args.selected_only or row['packageName'] in selected]
+    if all('url' in row for row in manifest_rows):
+        scoped = copy.deepcopy(catalog)
+        scoped['apps'] = [app for app in catalog['apps'] if not args.selected_only or app['packageName'] in selected]
+        output_manifest(output, scoped, manifest_rows, selection, release_url, cfg)
     print(json.dumps({'result': 'ok', 'receipt': str(receipt.relative_to(ROOT)),
                       'manifest': str(output.relative_to(ROOT)) if output.exists() else None,
                       'uploaded': uploaded, 'verifiedExisting': verified_existing,

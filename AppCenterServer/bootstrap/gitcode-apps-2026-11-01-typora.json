@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-01-typora",
+  "selection": "AppCenterServer/apps/client-versions/1.0.43.json",
+  "repositoryPublicKey": "AppCenterServer/trust/repository.asc",
+  "repositoryPublicKeySha256": "7854e9291bd6cdb07bfbecc48f9ff9e6368a9385798cf43f7bb4867197f83041",
+  "repositoryFingerprint": "612E723B4DC500D51F6C7F16DB52B5634A4758A7",
+  "catalog": {
+    "apps": [
+      {
+        "appId": "typora",
+        "desktopId": "typora.desktop",
+        "launchProfileId": "typora-wayland-unsandboxed-v1",
+        "packageName": "typora",
+        "validationStatus": "candidate",
+        "version": "1.14.9-1"
+      }
+    ],
+    "architecture": "aarch64",
+    "channel": "testing",
+    "minimumApkVersion": 1,
+    "overlayAssetSha256": "9e848155e69abeeff89446c438a788774b3039580c321b309ebce2387483b8db",
+    "repositorySha256": "c34c7c9251a5865abeb297632d4b5323a5fdb5d9f3fa62890563c0d9d628c4ee",
+    "repositorySignatureSha256": "30cef2153d9d66dad50123250e2e6c2aac347771aac8fc698bf89f04114c2913",
+    "rootfsAssetSha256": "4bfe94c2c99229393edf831a6aa0e639c83aa6430ef76e880fd4910a659f319c",
+    "runtimeId": "arch-arm-20260815-overlay-v1",
+    "schemaVersion": 4
+  },
+  "bundles": [
+    {
+      "packageName": "typora",
+      "version": "1.14.9-1",
+      "filename": "typora-1.14.9-1-122cd61563c72ecb-aarch64.tar.gz",
+      "size": 620537531,
+      "sha256": "a3e3170aea4fec2c54006995542a045440e5d972d8e56a1838fee0f496514cdf",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-01-typora/typora-1.14.9-1-122cd61563c72ecb-aarch64.tar.gz"
+    }
+  ]
+}

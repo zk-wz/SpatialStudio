@@ -186,6 +186,9 @@ def validate_data(data: dict[str, Any]) -> None:
         for key in ("source_release", "catalog_signing_key", "gnupg_home"):
             if not _resolve_path(_require_text(data, "appcenter_build." + key)).is_relative_to(REPO_ROOT):
                 _fail("appcenter_build路径必须留在仓库内")
+        for key in ("catalog_signing_key", "gnupg_home"):
+            if not _resolve_path(data["appcenter_build"][key]).is_relative_to(REPO_ROOT / ".secrets"):
+                _fail("appcenter_build." + key + " 必须位于项目 .secrets 持久目录，禁止放入tmp")
     if "gitcode" in data:
         if not isinstance(data["gitcode"], dict) or set(data["gitcode"]) != {"owner", "repo", "token_file"}:
             _fail("gitcode 仅支持 owner/repo/token_file")
@@ -194,6 +197,8 @@ def validate_data(data: dict[str, Any]) -> None:
                 _fail("gitcode." + key + " 不合法")
         if not _resolve_path(_require_text(data, "gitcode.token_file")).is_relative_to(REPO_ROOT):
             _fail("gitcode.token_file 必须位于项目内")
+        if not _resolve_path(data["gitcode"]["token_file"]).is_relative_to(REPO_ROOT / ".secrets"):
+            _fail("gitcode.token_file 必须位于项目 .secrets 持久目录，禁止放入tmp")
     if "appcenter_files" in data:
         for key in ("listen_host", "device_base_url", "data_dir", "tls_certificate", "tls_private_key"):
             _require_text(data, "appcenter_files." + key)
@@ -205,6 +210,8 @@ def validate_data(data: dict[str, Any]) -> None:
         for key in ("data_dir", "tls_certificate", "tls_private_key"):
             if not _resolve_path(data["appcenter_files"][key]).is_relative_to(REPO_ROOT):
                 _fail("appcenter_files 路径必须留在仓库内")
+        if not _resolve_path(data["appcenter_files"]["tls_private_key"]).is_relative_to(REPO_ROOT / ".secrets"):
+            _fail("appcenter_files.tls_private_key 必须位于项目 .secrets 持久目录，禁止放入tmp")
         if "appcenter" in data:
             catalog = _resolve_path(data["appcenter"]["data_dir"])
             packages = _resolve_path(data["appcenter_files"]["data_dir"])

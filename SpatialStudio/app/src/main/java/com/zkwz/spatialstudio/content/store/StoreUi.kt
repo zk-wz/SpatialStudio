@@ -392,8 +392,7 @@ private fun transactionTitle(state: StoreTxState): String {
     } ?: stringResource(R.string.management_apps)
     return when (state.kind) {
         StoreTxState.Kind.INSTALL -> stringResource(R.string.management_install_app, itemName)
-        StoreTxState.Kind.REMOVE, StoreTxState.Kind.REMOVE_DATA -> stringResource(R.string.management_remove_app, itemName)
-        StoreTxState.Kind.RESET -> stringResource(R.string.management_reset_app) + " · " + itemName
+        StoreTxState.Kind.REMOVE -> stringResource(R.string.management_remove_app, itemName)
         StoreTxState.Kind.SYSUPGRADE -> stringResource(R.string.management_system_update)
         StoreTxState.Kind.NONE -> stringResource(R.string.management_task)
     }

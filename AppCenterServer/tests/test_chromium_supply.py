@@ -28,7 +28,7 @@ class ChromiumSupplyTest(unittest.TestCase):
         self.assertIn('/chromium-host-codec-r2', launcher)
         self.assertIn('Chromium', app['display'][0]['description'])
         self.assertEqual('特供版提升了解码能力，支持硬件解码', app['display'][0]['notice'])
-        self.assertEqual(['.config/chromium-host-codec-r2', '.cache/chromium-host-codec-r2'], app['management']['dataPolicy']['homePaths'])
+        self.assertNotIn('dataPolicy', app['management'])
 
 if __name__ == '__main__':
     unittest.main()

@@ -45,41 +45,10 @@ class StoreTransactionsTest {
         assertEquals(0, h.commits)
     }
 
-    @Test fun dataRemovalClearsOnlyAfterConfirmedCommitAndNeverOnIndexRetry() = withHarness { h ->
-        val reply = CompletableDeferred<PkgResult<Unit>>()
-        h.commitResult = { reply.await() }
-        h.refresh = { error("index unavailable") }
-        h.controller.plan(StoreTxState.Kind.REMOVE_DATA, dataTestItem()) { PkgResult.Ok(plan("tx-1")) }
-        assertEquals(0, h.cleanups)
-        reply.complete(PkgResult.Ok(Unit))
-        assertEquals(1, h.cleanups); assertTrue(h.state.reindexFailed)
-        h.refresh = {}; h.controller.retryReindex()
-        assertEquals(1, h.cleanups); assertEquals(1, h.commits)
-    }
-    @Test fun failedAndUnknownUninstallsDoNotClearData() = withHarness { h ->
-        h.commitResult = { PkgResult.Err(ErrorCode.PKG_COMMIT_FAILED, "failed") }
-        h.controller.plan(StoreTxState.Kind.REMOVE_DATA, dataTestItem()) { PkgResult.Ok(plan("tx-1")) }
-        assertEquals(0, h.cleanups)
-        h.controller.dismiss()
-        h.commitResult = { PkgResult.Err(ErrorCode.PKG_PROTOCOL_ERROR, "unknown") }
-        h.controller.plan(StoreTxState.Kind.REMOVE_DATA, dataTestItem()) { PkgResult.Ok(plan("tx-2")) }
-        assertEquals(0, h.cleanups); assertEquals("RecoveryRequired", h.state.phase)
-    }
-    @Test fun cleanupFailureIsNotReportedAsCleanUninstall() = withHarness { h ->
-        h.cleanup = { error("denied") }
-        h.controller.plan(StoreTxState.Kind.REMOVE_DATA, dataTestItem()) { PkgResult.Ok(plan("tx-1")) }
-        assertEquals("Completed", h.state.phase); assertTrue(h.state.dataCleanupFailed)
-        assertEquals("卸载已完成，应用数据清理失败", h.state.message)
-        assertNotNull(h.state.error)
-    }
-    @Test fun resetUsesNoPackageCommitAndBlocksOtherTransactions() = withHarness { h ->
-        val done = CompletableDeferred<Unit>()
-        h.controller.reset(dataTestItem()) { done.await() }
-        h.controller.plan(StoreTxState.Kind.INSTALL, null) { error("must not plan during reset") }
-        runBlocking { assertNull(h.controller.withMaintenance { true }) }
-        done.complete(Unit)
-        assertEquals(0, h.commits); assertEquals("Completed", h.state.phase)
-    }
+
+
+
+
     @Test fun cancelPendingPlanReachesService() = withHarness { h ->
         val response = CompletableDeferred<PkgResult<PkgPlan>>()
         h.controller.plan(StoreTxState.Kind.INSTALL, null) { response.await() }
@@ -473,13 +442,11 @@ class StoreTransactionsTest {
         var ready: suspend () -> Boolean = { true }
         var reads = 0
         var refreshes = 0
-        var cleanups = 0
-        var cleanup: suspend () -> Unit = {}
         var readSnapshot: suspend () -> PkgResult<PkgTxSnapshot> = { PkgResult.Ok(snapshot("tx-1", "Completed")) }
         val controller = StoreTransactions(scope, ready = { ready() }, commit = { _, callback ->
             commits++; event = callback; commitResult()
         }, cancel = { id -> cancelled += id; cancelResult() }, snapshot = { reads++; readSnapshot() },
-            afterCommit = { refreshes++; refresh() }, beforeCommit = { download() }, afterDataCommit = { cleanups++; cleanup() })
+            afterCommit = { refreshes++; refresh() }, beforeCommit = { download() })
         val state get() = controller.tx.value
         fun plan(id: String = "tx-1") {
             controller.plan(StoreTxState.Kind.INSTALL, null) { plans++; PkgResult.Ok(StoreTransactionsTest.plan(id)) }

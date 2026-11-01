@@ -44,8 +44,6 @@ data class StoreTxState(
     val deferredCancel: Boolean = false,
     val cancelRequested: Boolean = false,
     val reindexFailed: Boolean = false,
-    val dataCleanupAttempted: Boolean = false,
-    val dataCleanupFailed: Boolean = false,
     val checkingRecovery: Boolean = false,
     internal val commitSubmitted: Boolean = false,
     internal val requestToken: Long = 0,
@@ -63,8 +61,8 @@ data class StoreTxState(
             "PostProcessing",
         )
 
-    enum class Kind { NONE, INSTALL, REMOVE, REMOVE_DATA, RESET, SYSUPGRADE;
-        val removesPackage: Boolean get() = this == REMOVE || this == REMOVE_DATA
+    enum class Kind { NONE, INSTALL, REMOVE, SYSUPGRADE;
+        val removesPackage: Boolean get() = this == REMOVE
     }
 
     companion object {
@@ -99,24 +97,13 @@ class StoreController(
         ready = ::ensurePackageReady,
         commit = packages::commit,
         beforeCommit = { plan ->
-            if (tx.value.kind.removesPackage) {
-                if (tx.value.kind == StoreTxState.Kind.REMOVE_DATA) {
-                    val item = checkNotNull(tx.value.item)
-                    val policy = checkNotNull(catalog.applicationDataPolicy(item))
-                    check(plan.removes.any { it.name == policy.packageName && it.version == item.version })
-                    withContext(Dispatchers.IO) { requireDataStopped(policy) }
-                }
-            } else {
+            if (!tx.value.kind.removesPackage) {
                 val repository = checkNotNull(projectRepository)
                 withContext(Dispatchers.IO) {
                     val use = checkNotNull(rootfs.tryAcquireUse())
                     use.use { repository.validatePreparedPlan(checkNotNull(rootfs.liveRootfsDir()), plan) { tx.value.cancelRequested } }
                 }
             }
-        },
-        afterDataCommit = { state ->
-            val item = checkNotNull(state.item)
-            clearApplicationData(item)
         },
         cancel = packages::cancel,
         snapshot = packages::getTx,
@@ -133,41 +120,6 @@ class StoreController(
     val installedOnly: StateFlow<Boolean> = installedOnlyState.asStateFlow()
     fun setInstalledOnly(value: Boolean) { installedOnlyState.value = value }
 
-    val applicationData = ApplicationDataConfirmation { request ->
-        if (request.action == ApplicationDataAction.REMOVE_DATA) requestRemove(request.item, clearData = true)
-        else transactions.reset(request.item) { clearApplicationData(request.item) }
-    }
-
-    fun dataPolicy(item: StoreItemSnapshot) = catalog.applicationDataPolicy(item)
-
-    fun requestDataAction(item: StoreItemSnapshot, action: ApplicationDataAction) {
-        if (tx.value.inFlight || dataPolicy(item) == null) return
-        applicationData.request(item, action)
-    }
-
-    private fun requireDataStopped(policy: com.zkwz.spatialstudio.catalog.ApplicationDataPolicy) {
-        val appIds = catalog.windowApplications.value.filter { it.packageName == policy.packageName }.map { it.appId }.toSet()
-        check(startingApps.value.none { it in policy.desktopIds })
-        check(windowHost.registry.windows.value.values.none {
-            it.state != WindowState.CLOSED && it.appId in appIds
-        }) { "Application windows must be closed" }
-        com.zkwz.spatialstudio.rootfs.ApplicationDataProcesses().requireStopped(
-            checkNotNull(rootfs.liveRootfsDir()), policy.processPaths)
-    }
-
-    private suspend fun clearApplicationData(item: StoreItemSnapshot) = withContext(Dispatchers.IO) {
-        val policy = checkNotNull(dataPolicy(item))
-        val use = checkNotNull(rootfs.tryAcquireUse())
-        use.use {
-            if (tx.value.kind == StoreTxState.Kind.RESET) {
-                catalog.refresh()
-                val actual = catalog.store.value.installed.single { it.desktopId == item.desktopId }
-                check(actual.version == item.version && dataPolicy(actual) == policy)
-            }
-            requireDataStopped(policy)
-            com.zkwz.spatialstudio.rootfs.ApplicationDataCleaner(checkNotNull(homeDirectory)).clear(policy.homePaths)
-        }
-    }
     val applicationRestart = com.zkwz.spatialstudio.content.tools.ApplicationRestartWorkflow(scope, restart = {
         if (!settingsSaved()) {
             com.zkwz.spatialstudio.content.tools.ApplicationRestartResult.SETTINGS_NOT_SAVED
@@ -302,8 +254,7 @@ class StoreController(
         }
     }
 
-    fun requestRemove(item: StoreItemSnapshot, clearData: Boolean = false) {
-        if (clearData && dataPolicy(item) == null) return
+    fun requestRemove(item: StoreItemSnapshot) {
         if (windowHost.registry.windows.value.values.any { it.appId == item.appId && it.state != WindowState.CLOSED }) {
             transactions.reject(StoreTxState.Kind.REMOVE,item,"请先关闭该应用的所有窗口")
             return
@@ -317,7 +268,7 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.REMOVE, item, "没有关联包名")
             return
         }
-        startPlan(if (clearData) StoreTxState.Kind.REMOVE_DATA else StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
+        startPlan(StoreTxState.Kind.REMOVE, item) { packages.planRemove(names) }
     }
 
     fun cancelOrDismiss() = transactions.cancelOrDismiss()
@@ -354,8 +305,7 @@ class StoreController(
     }
 
     private fun submitLaunch(key: String, operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
-        if (applicationRestart.snapshot.value.running ||
-            tx.value.inFlight && tx.value.kind in setOf(StoreTxState.Kind.REMOVE_DATA, StoreTxState.Kind.RESET)) {
+        if (applicationRestart.snapshot.value.running) {
             return kotlinx.coroutines.CompletableDeferred(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE))
         }
         val use = supervisor.tryAcquireRuntimeUse()

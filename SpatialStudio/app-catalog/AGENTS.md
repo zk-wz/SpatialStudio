@@ -64,10 +64,11 @@
 
 - 展示语言由组合根注入并进入CatalogGeneration；刷新时重新解析APK翻译与desktop本地化字段，不缓存首轮语言。catalog-translations.json按稳定desktopId和语言保存展示文案；未知应用/语言保留来源文案。语言只改变名称与简介，不改变安装、启动或审核身份。
 
-- applicationDataPolicies来自APK生成配置，能力必须同时匹配实际安装状态、DOWNLOAD归属、精确desktopId、唯一包身份和已核实包版本；名称、远端目录及审核状态不能推导清理范围，目录离线不丢固定身份。
 
 APK内置Host播放器与文件管理器通过客户端builtinApps显式注册为HOST_MEDIA及HOST_FILES，默认已安装并分别归影音和工具，离线仍保留。Host入口没有Linux Exec/desktop文件，不交给Guest launcher；目录解析只承载身份与分类，打开由app层类型化路由。
 
 文件管理基础组件与其它BUILTIN卡片只提供打开，不展示卸载；操作层同时按来源和保留包身份拒绝移除。打开方式候选独立于商店可下载名单，只读取实际有效的已安装desktop及APK标准Host入口，选择时重新扫描精确desktopId，不能把UI提供的argv或文件路径当启动授权。
 
 文件处理器与启动菜单可见性分离：NoDisplay但声明有效MIME的处理器保留，Hidden、OnlyShowIn/NotShowIn及TryExec拒绝仍有效。已安装处理器的结构化文件启动计划复用APK现有execOverride，文件或目录作为独立argv追加；未有覆盖的本地desktop交由标准GIO处理占位符。UI只接收稳定desktopId，默认关联排序不改变安装或启动授权。
+
+应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。

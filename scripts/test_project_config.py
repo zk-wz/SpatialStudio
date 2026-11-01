@@ -51,6 +51,13 @@ class ProjectConfigTest(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
+    def test_persistent_credentials_cannot_be_placed_in_temporary_storage(self):
+        text = EXAMPLE_CONFIG.read_text()
+        for path in ['.secrets/gitcode/token', '.secrets/appcenter/catalog-private.pem',
+                     '.secrets/appcenter/gnupg', '.secrets/appcenter-files/server.key']:
+            with self.subTest(path=path), self.assertRaisesRegex(ConfigError, '.secrets'):
+                load_config(self.write_config(text.replace(path, 'tmp/lost-secret')))
+
     def test_toolchain_selects_newest_complete_ndk_numerically(self) -> None:
         sdk = self.work_dir / "sdk"
         for version in ("9.0.1", "30.0.2", "30.0.10", "999.0.0"):
@@ -105,7 +112,7 @@ class ProjectConfigTest(unittest.TestCase):
             ('https://127.0.0.1:14222', 'http://127.0.0.1:14222'),
             ('port = 14222', 'port = 14221'),
             ('downloads/appcenter/packages', 'downloads/appcenter/catalog'),
-            ('tmp/appcenter-files/private/server.key', '../../outside.key'),
+            ('.secrets/appcenter-files/server.key', '../../outside.key'),
         ]:
             self.assertIn(old, text)
             with self.subTest(new=new), self.assertRaises(ConfigError):
@@ -119,7 +126,7 @@ class ProjectConfigTest(unittest.TestCase):
     def test_build_inputs_and_keys_must_stay_inside_project(self):
         text = EXAMPLE_CONFIG.read_text()
         for old in [load_config(EXAMPLE_CONFIG).get('appcenter_build.source_release'),
-                    'tmp/appcenter-keys/catalog-private.pem', 'tmp/appcenter-keys/gnupg']:
+                    '.secrets/appcenter/catalog-private.pem', '.secrets/appcenter/gnupg']:
             with self.subTest(old=old), self.assertRaises(ConfigError):
                 load_config(self.write_config(text.replace(old, '../../outside', 1)))
 

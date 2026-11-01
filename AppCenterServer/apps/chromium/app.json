@@ -59,26 +59,7 @@
       "-Rns",
       "--",
       "chromium"
-    ],
-    "dataPolicy": {
-      "schemaVersion": 1,
-      "packageVersions": [
-        "153.0.8010.36-5",
-        "153.0.8010.36-6",
-        "153.0.8010.36-7"
-      ],
-      "homePaths": [
-        ".config/chromium-host-codec-r2",
-        ".cache/chromium-host-codec-r2"
-      ],
-      "processPaths": [
-        "usr/lib/chromium/",
-        "usr/bin/chromium"
-      ],
-      "evidence": [
-        "https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md"
-      ]
-    }
+    ]
   },
   "adaptation": "基于Chromium153的Host MediaCodec视频解码接入；原生Wayland/ANGLE，浏览器内部沙箱显式关闭，Android宿主隔离保持",
   "extraPackages": [],

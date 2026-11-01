@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-01-typora",
+  "selection": "AppCenterServer/apps/client-versions/1.0.43.json",
+  "catalogSha256": "0c78cf92a8aaff84dca234120a82295440e0adcece93a96982bed56f8f92a7f9",
+  "bundles": [
+    {
+      "packageName": "typora",
+      "version": "1.14.9-1",
+      "filename": "typora-1.14.9-1-122cd61563c72ecb-aarch64.tar.gz",
+      "size": 620537531,
+      "sha256": "a3e3170aea4fec2c54006995542a045440e5d972d8e56a1838fee0f496514cdf",
+      "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-01-typora/typora-1.14.9-1-122cd61563c72ecb-aarch64.tar.gz"
+    }
+  ]
+}

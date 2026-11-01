@@ -83,24 +83,6 @@ class RecipeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Host入口'):
             client_documents(self.path, self.root)
 
-    def test_data_policy_is_version_bound_and_does_not_rebuild_packages(self):
-        registry, catalog = client_documents(APPS / 'client-versions/1.0.14.json')
-        policies = catalog['applicationDataPolicies']
-        self.assertEqual(7, len(policies))
-        self.assertFalse(any(p["packageName"] == "chromium" for p in policies))
-        self.assertFalse(any(p['packageName'] in ('thunar', 'mousepad', 'remmina', 'linuxqq') for p in policies))
-        office = next(p for p in policies if p['packageName'] == 'libreoffice-fresh')
-        self.assertEqual(3, len(office['desktopIds']))
-        code = next(p for p in policies if p['packageName'] == 'code')
-        self.assertEqual(['1.140.0-6', '1.140.0-7'], code['packageVersions'])
-        path = self.root / 'gimp/app.json'
-        app = json.loads(path.read_text())
-        expected = build_inputs_hash(app)
-        app['management'].pop('dataPolicy')
-        self.assertEqual(expected, build_inputs_hash(app))
-        path.write_text(json.dumps(app))
-        _, generated = client_documents(self.path, self.root)
-        self.assertFalse(any(p['packageName'] == 'gimp' for p in generated['applicationDataPolicies']))
 
     def test_chromium_special_edition_keeps_verified_profile_and_single_entry(self):
         registry, catalog = client_documents(APPS / 'client-versions/chromium-codec-minimal.json')
@@ -108,24 +90,22 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual(1, len(browser))
         self.assertEqual('153.0.8010.36-5', browser[0]['version'])
         self.assertEqual('chromium-spatial-codec-r9-v1', browser[0]['launchProfileId'])
-        policy = next(p for p in catalog['applicationDataPolicies'] if p['packageName'] == 'chromium')
-        self.assertIn('153.0.8010.36-5', policy['packageVersions'])
-        self.assertEqual(['.config/chromium-host-codec-r2', '.cache/chromium-host-codec-r2'], policy['homePaths'])
+        self.assertNotIn('applicationDataPolicies', catalog)
         _, _, lock = recipe('chromium', '153.0.8010.36-5')
         self.assertEqual('source', lock['mode'])
         self.assertEqual(2, len(lock['patches']))
         self.assertFalse(any('0005' in row['file'] for row in lock['patches']))
 
-    def test_unsafe_and_shared_data_paths_never_enter_the_apk(self):
+    def test_removed_data_actions_are_not_generated_or_accepted(self):
+        _, catalog = client_documents(APPS / 'client-versions/1.0.56.json')
+        self.assertNotIn('applicationDataPolicies', catalog)
         path = self.root / 'gimp/app.json'
-        original = json.loads(path.read_text())
-        for unsafe in ('/home/spatialdesktop', '../other', '.config', '.config/dconf/user',
-                       '.cache/thumbnails', '.cache/thumbnails/normal', '.local/share/keyrings', '.local/share/keyrings/fixture', '.config/xfce4/xfconf', '.config/*', '.config/gimp/../other'):
-            app = copy.deepcopy(original)
-            app['management']['dataPolicy']['homePaths'] = [unsafe]
-            path.write_text(json.dumps(app))
-            with self.assertRaises(ValueError):
-                recipe('gimp', '3.2.6-2', self.root)
+        app = json.loads(path.read_text())
+        app['management']['dataPolicy'] = {}
+        path.write_text(json.dumps(app))
+        with self.assertRaisesRegex(ValueError, '应用数据清理已移除'):
+            recipe('gimp', '3.2.6-2', self.root)
+
     def test_repository_dependency_locks_reject_unsafe_or_ambiguous_inputs(self):
         path = self.root / 'remmina/versions/1:1.4.43-3-rdp1.json'
         original = json.loads(path.read_text())

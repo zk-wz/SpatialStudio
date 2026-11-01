@@ -23,7 +23,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +56,6 @@ import androidx.compose.ui.res.painterResource
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.SideNavigation
 import com.pico.spatial.ui.design.SideNavigationItem
-import com.pico.spatial.ui.design.windows.BasicAlertDialog
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.catalog.StoreCatalogSnapshot
 import com.zkwz.spatialstudio.catalog.StoreCategory
@@ -138,14 +136,6 @@ fun StoreDetailPage(
     tx: StoreTxState,
 ) {
     val startingApps by controller.startingApps.collectAsState()
-    val dataRequest by controller.applicationData.snapshot.collectAsState()
-    val dataPolicy = controller.dataPolicy(item)
-    DisposableEffect(controller, item.desktopId) {
-        onDispose {
-            controller.applicationData.snapshot.value?.takeIf { it.item.desktopId == item.desktopId }
-                ?.let { controller.applicationData.cancel(it.token) }
-        }
-    }
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
     val protectedPkg = item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN || item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     val detailScroll = rememberScrollState()
@@ -201,38 +191,14 @@ fun StoreDetailPage(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ManagementButton(onClick = { controller.requestRemove(item) }, enabled = !tx.inFlight,
                         tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
-                    if (dataPolicy != null) {
-                        ManagementButton(onClick = { controller.requestDataAction(item, ApplicationDataAction.REMOVE_DATA) },
-                            enabled = !tx.inFlight, tone = ManagementButtonTone.DANGER) {
-                            Text(stringResource(R.string.management_uninstall_data))
-                        }
-                        ManagementButton(onClick = { controller.requestDataAction(item, ApplicationDataAction.RESET) },
-                            enabled = !tx.inFlight) { Text(stringResource(R.string.management_reset_app)) }
-                    }
+
                 }
             } else if (protectedPkg) {
                 ManagementBody(stringResource(R.string.management_builtin_app))
             }
             Spacer(Modifier.height(8.dp))
     }
-    dataRequest?.takeIf { it.item.desktopId == item.desktopId }?.let { request ->
-        BasicAlertDialog(onDismissRequest = { controller.applicationData.cancel(request.token) }) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ManagementSectionHeading(stringResource(if (request.action == ApplicationDataAction.RESET) R.string.management_reset_app
-                    else R.string.management_uninstall))
-                ManagementBody(request.item.name)
-                ManagementBody(stringResource(R.string.management_clear_data_warning))
-                ManagementBody(stringResource(R.string.management_clear_data_scope))
-                if (request.action == ApplicationDataAction.RESET) ManagementBody(stringResource(R.string.management_reset_app_help))
-                if (dataPolicy != null && dataPolicy.desktopIds.size > 1) ManagementBody(stringResource(R.string.management_clear_data_suite))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManagementButton(onClick = { controller.applicationData.cancel(request.token) }) { Text(stringResource(R.string.management_cancel)) }
-                    ManagementButton(onClick = { controller.applicationData.confirm(request.token) }, enabled = !tx.inFlight,
-                        tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_clear_data_confirm)) }
-                }
-            }
-        }
-    }
+
 }
 
 private val NoticeInk = Color(0xFF925D60) // design-style: fixed-figma-color legacy-notice-ink

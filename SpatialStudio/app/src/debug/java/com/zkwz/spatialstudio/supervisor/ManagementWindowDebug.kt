@@ -66,7 +66,14 @@ internal object ManagementWindowDebug {
                         return null
                     }
                     val target = checkNotNull(navigator(activity.window.decorView))
-                    target.select(if(method == "management_settings") com.zkwz.spatialstudio.content.ManagementTab.SETTINGS else com.zkwz.spatialstudio.content.ManagementTab.HOME)
+                    val tab = extras?.getString("tab")?.let(com.zkwz.spatialstudio.content.ManagementTab::valueOf)
+                        ?: if(method == "management_settings") com.zkwz.spatialstudio.content.ManagementTab.SETTINGS else com.zkwz.spatialstudio.content.ManagementTab.HOME
+                    target.select(tab)
+                    extras?.getString("desktop_id")?.let { id ->
+                        require(tab == com.zkwz.spatialstudio.content.ManagementTab.APPS)
+                        require((app.graph.catalog.store.value.installed + app.graph.catalog.store.value.discover).any { it.desktopId == id })
+                        target.showDetail(id)
+                    }
                     extras?.getString("section")?.let { raw ->
                         val section = com.zkwz.spatialstudio.content.SettingsSection.valueOf(raw)
                         fun select(view: View): ((com.zkwz.spatialstudio.content.SettingsSection) -> Unit)? {

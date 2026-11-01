@@ -10,7 +10,7 @@ Phase 1～5 底座已完成，Phase 6、6.1、6.2、6.3 进行中。保持单 PR
 
 ## 当前结果
 
-- 应用服务：已支持空仓启动、逐行缺包警告、按包名/appId下载及原进程补包，缺包与“尝试访问应用服务失败”分开反馈；撤销Debug来源齐备构建阻断，服务主机204通过/7跳过及211项相关JVM、Debug构建通过。ADB服务不可达，客户端尚未安装或真机复验，见[服务证据](../../AppCenterServer/docs/bootstrap-validation.md)与[P6.1-030](phases/phase-6.1.md)。
+- 应用服务：空仓启动、逐行警告、按目标下载及运行中补包保持；默认GitCode恢复已更新为1.0.56的24合集，独立Typora另发，25条公开Range通过。数据清理/重置已从UI、事务、配方和Debug入口移除，最终Debug保留数据安装且真实详情只剩卸载；373项JVM、213项供给检查（7跳过）及23项配置通过，凭据迁到.secrets，公共平台拆分仍是后续协议方向，见[发布核对](../../AppCenterServer/docs/gitcode-release-audit-20261101.md)及[卸载证据](../research/device-validation-phase6.md#应用中心仅保留普通卸载)。
 
 - 凭据密钥环：初始化和共享会话已接入本机独立加密保险箱及Keystore自动解锁；105项JVM、真实密钥封存与16项设备存取/迁移/重启检查通过，用户旧凭据已迁移并保留原保险箱。最终Debug已保留数据安装，原Zotero复开被同包并行仪器测试中断，按用户要求交手动确认，见[凭据证据](../research/device-validation-phase6.md#凭据密钥环初始化与自动解锁)。
 

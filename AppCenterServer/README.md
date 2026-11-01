@@ -41,3 +41,5 @@
 - `docs/plan.md`：详细设计；`docs/local-testing.md`：本地操作；`docs/TODO.md`：功能任务。
 
 代码、版本清单和公开验证密钥随 Git 分发；安装包、构建工作区、私钥与本机配置不进入 Git。
+
+合集更新规则和平台拆分边界见[合集契约](docs/bundle-contract.md)。应用中心仅提供普通卸载；PAT与签名密钥持久放在Git忽略的`.secrets/`，不进入临时清理目录。

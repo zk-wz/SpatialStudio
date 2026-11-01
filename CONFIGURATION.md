@@ -31,7 +31,7 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 | `windows.xserver.display` | `inherit` 优先用宿主 Wayland，否则复用 `DISPLAY`；`auto` 或固定地址选择 X11 |
 | `windows.xserver.auto_start` | 是否自动启动配置的 X Server；默认 `false` |
 | `timeouts.*` | 设备连接、应用开窗和媒体播放的等待时间，通常保留默认值 |
-| `gitcode.owner` / `gitcode.repo` / `gitcode.token_file` | GitCode批次上传的目标仓库与项目内令牌文件路径；真实PAT保存在被Git忽略的0600文件中，操作见[应用中心指南](APP-CENTER.md#gitcode-批次维护) |
+| `gitcode.owner` / `gitcode.repo` / `gitcode.token_file` | GitCode批次上传的目标仓库与项目内令牌文件路径；真实PAT固定放在被Git忽略的`.secrets/`持久目录中的0600文件，禁止放tmp，操作见[应用中心指南](APP-CENTER.md#gitcode-批次维护) |
 
 ## 全局编译工具链
 

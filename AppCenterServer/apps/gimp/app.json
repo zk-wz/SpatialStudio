@@ -60,34 +60,7 @@
       "-Rns",
       "--",
       "gimp"
-    ],
-    "dataPolicy": {
-      "schemaVersion": 1,
-      "packageVersions": [
-        "3.2.6-2"
-      ],
-      "homePaths": [
-        ".config/GIMP",
-        ".cache/gimp",
-        ".gimp-3.2",
-        ".gimp-3.0",
-        ".gimp-2.10",
-        ".gimp-2.8",
-        ".gimp-2.6",
-        ".gimp-2.4",
-        ".gimp-2.2",
-        ".gimp-2.0"
-      ],
-      "processPaths": [
-        "usr/bin/gimp",
-        "usr/bin/gimp-3.2",
-        "usr/lib/gimp/"
-      ],
-      "evidence": [
-        "https://raw.githubusercontent.com/GNOME/gimp/GIMP_3_2_6/libgimpbase/gimpenv.c",
-        "https://raw.githubusercontent.com/GNOME/gimp/GIMP_3_2_6/app/core/gimp-user-install.c"
-      ]
-    }
+    ]
   },
   "adaptation": "保留上游二进制，提供Wayland和D-Bus会话；撤回全局Glycin/bwrap隔离绕过，当前内核namespace能力与新配置可用性待确认",
   "extraPackages": [],

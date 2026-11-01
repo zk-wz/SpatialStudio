@@ -64,28 +64,7 @@
       "-Rns",
       "--",
       "firefox"
-    ],
-    "dataPolicy": {
-      "schemaVersion": 1,
-      "packageVersions": [
-        "157.0-2",
-        "157.0.1-2",
-        "157.0.1-3",
-        "157.0.1-4"
-      ],
-      "homePaths": [
-        ".config/mozilla/firefox",
-        ".mozilla/firefox",
-        ".cache/mozilla/firefox"
-      ],
-      "processPaths": [
-        "usr/lib/firefox/",
-        "usr/bin/firefox"
-      ],
-      "evidence": [
-        "https://github.com/mozilla-firefox/firefox/blob/main/toolkit/xre/nsXREDirProvider.cpp"
-      ]
-    }
+    ]
   },
   "adaptation": "按用户接受配置关闭Firefox内部内容、RDD、Utility、Socket及GMP沙箱，仅限本入口及子进程；Android宿主隔离与共享内存封印、接收检查保持，不注入Utility外音频偏好，不宣称宿主namespace能力已补齐",
   "extraPackages": [],

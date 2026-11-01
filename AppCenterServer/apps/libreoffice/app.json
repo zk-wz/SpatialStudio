@@ -120,25 +120,7 @@
       "-Rns",
       "--",
       "libreoffice-fresh"
-    ],
-    "dataPolicy": {
-      "schemaVersion": 1,
-      "packageVersions": [
-        "26.8.0-2",
-        "26.8.0-3"
-      ],
-      "homePaths": [
-        ".config/libreoffice"
-      ],
-      "processPaths": [
-        "usr/lib/libreoffice/",
-        "usr/bin/libreoffice",
-        "usr/bin/soffice"
-      ],
-      "evidence": [
-        "https://help.libreoffice.org/latest/en-US/text/shared/guide/start_parameters.html"
-      ]
-    }
+    ]
   },
   "adaptation": "三个入口共用GTK3/Wayland及原始启动器；只修正procfs挂载判断，保留初始化、单实例与重启语义，图像配置按实际供给维护",
   "extraPackages": [
