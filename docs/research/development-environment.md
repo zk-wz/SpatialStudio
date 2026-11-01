@@ -14,7 +14,10 @@ Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件
 
 Codex桌面应用的维护目标是当前版本的按需安装脚本，不把应用payload加入基础APK，也不以旧Deb摘要固定当前版本。已核对[厂商官方Arch安装器](https://learn.chatgpt.com/docs/linux/linux-app)会执行全系统Syu，与固定底座要求冲突，因此不采用。现有中心仍使用已发布chatgpt合集；符合固定底座的按需安装脚本、新chatgpt-bin身份及中心接入尚未实现，不能把历史供给称为新策略已经完成。
 
-底座维护采用[Phase 8](../progress/phases/phase-8.md)定义的APK定向补丁。初始rootfs保持固定，Guest的/etc/spatialdesktop/environment.json记录独立环境修订及成功应用补丁的APK版本；纯UI更新不递增环境修订。新版APK携带匹配脚本和依赖，启动共享会话前按序更新现有环境，每步实际成功后原子记录修订；跨版补齐中间步骤，失败可幂等重试，保留用户HOME、已装应用和配置。不提供日常通用滚动升级，不重建rootfs导入旧修改。当前仍需冻结guest-base完整包输入，并收敛商店安装计划的隐式Syu；修订执行器尚未实现。
+底座维护按[补丁包指南](../../ENVIRONMENT-PATCHES.md)与[Phase 8](../progress/phases/phase-8.md)执行。每个补丁在environment-patches/独立构造，versions/environment-patches.json选择APK包含的补丁；只构建选择项，每次核对补丁完整产物的Git预期SHA，失败中断APK构建。补丁构建锁定下载和工具链，设备所需命令、组件与依赖预先打包，运行全离线。该补丁制品门禁独立于初始化rootfs/overlay不比较历史输出的规则。
+
+环境版本文件为/etc/spatialdesktop/.environment-version，保存固定中英文声明及数字修订，Host另记上次成功修订。已有文件缺失、被修改或未知/不一致时跳过全部更新，不猜测或补写；新建环境才初始化基线。选中补丁按序执行并逐包成功记版；允许经过全来源、用户变体和中断状态等价验证的覆盖包替代历史负载，历史版本身份与配方保留。当前仅完成规范、目录和空选择配置，完整基线冻结、APK构建门禁、设备执行器、历史覆盖验证及商店Syu边界仍待实现。
+
 
 ## 当前修改整理的主机验证
 

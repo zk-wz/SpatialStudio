@@ -238,3 +238,5 @@ PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite 
 `build-file-associations-linux.sh`复用全局Zig和项目ARM sysroot的GLib/GIO头与动态库生成轻量Guest元数据进程，由runtime-supervisor的preBuild打包；不下载第二套运行库。`test-file-associations.py`在项目tmp链接宿主GLib执行生产C源码，核对隔离默认设置读回、GAppInfoMonitor刷新、连续缓存查询、真实peer UID拒绝及断连退出；ARM/PRoot另以最终Debug验证，主机耗时不代替设备延迟。
 
 凭据专项使用`keyring_device_gate.py --id initialization.<名称>`，只接受本轮初始化Gate创建记录对应的独立Debug安装；在真实共享总线通过标准libsecret存取固定非真实凭据，验证锁定旧保险箱不切默认、正常解锁后迁移及会话重启，保留源保险箱，不读取或清理用户凭据。`initialization_gate.py --id`与Gradle的`-PinitializationGateId`必须匹配，默认标识保持原值；已有验证安装不覆盖或删除。验证只创建自有数据，不新增图形窗口；最终原应用入口另做一次必要复验。
+
+环境补丁构建与APK资产任务的后续实现以[补丁包指南](../ENVIRONMENT-PATCHES.md)和versions/environment-patches.json为准，只构建选中配方并逐包核对Git预期产物SHA；任何失败中断APK构建。该任务尚未接入，不能将当前空配置称为构建门禁已实现。包覆盖声明必须具备完整来源路径与等价证据，设备执行不得联网。

@@ -50,6 +50,7 @@ Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、
 |---|---|
 | [CONFIGURATION.md](CONFIGURATION.md) | 本机配置、ADB 连接和本地显示环境 |
 | [APP-CENTER.md](APP-CENTER.md) | 恢复应用供给、搭建本地目录和 HTTPS 文件服务 |
+| [ENVIRONMENT-PATCHES.md](ENVIRONMENT-PATCHES.md) | APK离线环境补丁、版本文件、构建校验与历史覆盖规范 |
 | [TEST-CASES.md](TEST-CASES.md) | 测试素材维护、生成和上传 |
 | [DEVICE-APPS.md](DEVICE-APPS.md) | 启动真机管理页、终端、播放器和 Linux 应用 |
 | [LOCAL-EMULATOR.md](LOCAL-EMULATOR.md) | 可选的本地 Linux 图形对照环境 |
