@@ -5,7 +5,8 @@
 - 应用下载/源码补丁/编译由 apps/<应用>/build.sh 完成；本目录不维护应用名单或补丁。客户端注册表与发布元数据从同一选择列表生成。
 - 快照在 downloads/appcenter/snapshots，对外合集在独立 packages/<release>/，仅包含tar.gz；目录服务 data_dir 只含元数据。发布 ID 和包版本不可覆盖。
 - init-local-files.py 根据下载 origin 创建 SAN 证书，--renew 后须重建 Debug；service.py 管理 catalog/files/all，完整本地部署运行catalog/files，独立目录部署使用--role catalog。
-- device.py 通过统一 ADB 仅为回环 origin 建立真机 reverse，拒绝模拟器。LAN 下载不建 reverse。 Windows adb跨WSL且系统localhost转发不可用时，按本机配置启动项目内Windows回环relay，双端口透传原HTTP/TLS；仅回环监听、有界连接，不修改防火墙、目录签名或TLS校验。
+- service.py start/restart在主机健康后自动调用device.py，为回环origin恢复真机reverse并从头显验证HTTP/HTTPS健康、已有签名目录/版本直链及可用合集的1字节Range；失败必须非零退出，不能只报告本机ready。独立主机部署显式用--host-only；LAN来源不自动操作设备。
+- device.py拒绝模拟器，通过统一ADB只修复本项目端口，不重启全局ADB、不清除其它转发、不启动应用或安装软件；HTTPS使用临时公开CA并清理。服务启动的单实例USB守护在断连后重建链路，失败退避，恢复后重新核对供给；service.py stop收尾守护。Windows到WSL使用全局Zig编译的回环relay，仅回环监听、有界连接，不修改防火墙、目录签名或TLS校验。
 - generate-debug-assets.py 仅提供公开信任/配置和 Debug 指定下载域 CA；来源缺失、不匹配及缺包只警告，不阻止Debug构建，实际安装校验不变。禁止私钥入 APK、TrustAll 或关闭 hostname 验证。
 - bootstrap-local.py --list列出目标，--package按包名或appId仅下载所选合集，--all显式下载全部；按Git跟踪的bootstrap清单取得并核验所选合集，生成本机信任、开发TLS和只含配置文件origin的本地签名目录；不上传制品、不部署远端服务、不将GitCode链接作为当前客户端链接。支持完整缓存复用和Range续传，下载失败不公开未校验文件。
 - upload-gitcode.py 在明确调用时上传已签目录中的指定完整合集，输出附件回执及直链齐备的恢复清单；匿名核验公开附件，相同身份与字节可复用。GitCode 发布命名、凭据、标题说明、引用和清理按[制品管理指南](../../docs/guides/GITCODE.md)执行；上传不改变管理员审核或本地服务来源。

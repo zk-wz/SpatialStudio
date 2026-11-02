@@ -16,10 +16,9 @@ export ROUTING_TEST_LOG="$TEST_DIR/calls"
 export PATH="$TEST_DIR/bin:$PATH"
 "$SCRIPT_DIR/provision-test-apps-linux.sh" device
 mapfile -t calls <"$ROUTING_TEST_LOG"
-[[ ${#calls[@]} == 3 ]]
+[[ ${#calls[@]} == 2 ]]
 [[ "${calls[0]}" == "$REPO_DIR/AppCenterServer/scripts/service.py start" ]]
-[[ "${calls[1]}" == "$REPO_DIR/AppCenterServer/scripts/device.py" ]]
-[[ "${calls[2]}" == "$REPO_DIR/scripts/appcenter_device_gate.py --mode install" ]]
+[[ "${calls[1]}" == "$REPO_DIR/scripts/appcenter_device_gate.py --mode install" ]]
 : >"$ROUTING_TEST_LOG"
 export ROUTING_TEST_EXIT=17
 if "$SCRIPT_DIR/provision-test-apps-linux.sh" device; then

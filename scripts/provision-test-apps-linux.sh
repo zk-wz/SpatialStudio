@@ -16,7 +16,6 @@ case "$1" in
     device)
         readonly PYTHON_BIN="$(command -v python3)"
         "$PYTHON_BIN" "$REPO_DIR/AppCenterServer/scripts/service.py" start
-        "$PYTHON_BIN" "$REPO_DIR/AppCenterServer/scripts/device.py"
         exec "$PYTHON_BIN" "$SCRIPT_DIR/appcenter_device_gate.py" --mode install
         ;;
     -h|--help|help) usage ;;

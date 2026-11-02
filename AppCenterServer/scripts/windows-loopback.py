@@ -5,6 +5,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -16,9 +17,11 @@ from lib.project_config import load_config
 
 
 def route_address():
-    routes = json.loads(subprocess.check_output(['ip', '-j', '-4', 'route', 'show', 'default'], text=True))
+    ip = shutil.which('ip')
+    if ip is None: raise RuntimeError('缺少ip工具，无法确定WSL地址')
+    routes = json.loads(subprocess.check_output([ip, '-j', '-4', 'route', 'show', 'default'], text=True))
     gateway = next(row['gateway'] for row in routes if 'gateway' in row)
-    route = json.loads(subprocess.check_output(['ip', '-j', '-4', 'route', 'get', gateway], text=True))[0]
+    route = json.loads(subprocess.check_output([ip, '-j', '-4', 'route', 'get', gateway], text=True))[0]
     return str(ipaddress.IPv4Address(route['prefsrc']))
 
 
@@ -55,6 +58,7 @@ def main():
         if action == 'stop': print('Windows 回环转发已停止'); return
     if action == 'status':
         if not alive: raise SystemExit('Windows 回环转发未运行')
+        if old['configuration'] != wanted: raise SystemExit('Windows 回环转发配置或WSL地址已变化；需要重建')
         print('Windows 回环转发正在运行'); return
     if not alive:
         executable.parent.mkdir(parents=True, exist_ok=True)

@@ -139,13 +139,15 @@ python3 AppCenterServer/apps/tools/generate_client.py \
 客户端来源绑定release与基线；换源前安全结束旧会话/受管包服务，保护中的写事务须等待明确收敛。
 Android构建在本机准备rootfs和guest-base，不要求恢复既有冻结底座。默认应用由已有合集或公开下载自动生成离线仓库；在线应用供给仍按实际安装协议检查兼容性。
 
-8. 配置为回环地址的目录和HTTPS文件服务使用统一ADB reverse：
+8. 回环调试使用启动时自动恢复的USB链路，安装客户端后检查实际可达性：
 
 ```bash
-python3 AppCenterServer/scripts/device.py
+python3 AppCenterServer/scripts/service.py status
 ```
 
-目录和文件服务使用独立origin；配置为回环时分别建立USB reverse，配置为LAN时直接访问。LAN下WSL NAT转发和防火墙按配置限制来源。 Windows adb的reverse连接Windows回环，不能直接指向WSL；系统localhost转发不可用时，在本机配置windows.network.loopback_relay_executable为tools/appcenter-windows-relay/loopback.exe，并设置loopback_relay_control_port为0自动分配，或指定不与服务端口重叠的控制端口。device.py按需用项目内Zig构建并启动回环透传工具，将device_base_url中的设备端口映射到配置的服务端口，二者可以不同；服务须监听0.0.0.0，实际WSL地址从路由探测，不写入仓库。工具最多16连接、空闲30秒关闭，不读取HTTP正文或改变TLS；停止用python3 AppCenterServer/scripts/windows-loopback.py stop。
+目录和文件服务使用独立origin；配置为回环时，service.py start/restart自动恢复USB reverse并从头显验证健康、已有签名目录/版本直链和可用合集的1字节HTTPS Range，失败非零退出。启动的单实例USB守护每5秒检查，离线时退避至最多30秒，重连后重建并复查；status只检查实际可达性，stop停止守护。独立主机部署使用--host-only，LAN来源不自动操作设备。
+
+LAN下WSL NAT转发和防火墙按配置限制来源。Windows adb的reverse连接Windows回环，不能直接指向WSL；系统localhost转发不可用时，在本机配置windows.network.loopback_relay_executable为tools/appcenter-windows-relay/loopback.exe，并设置loopback_relay_control_port为0自动分配，或指定不与服务端口重叠的控制端口。device.py按需用全局Zig构建回环透传工具，将device_base_url中的设备端口映射到配置的服务端口，二者可以不同；服务须监听0.0.0.0，实际WSL地址从路由探测，不写入仓库。工具最多16连接、空闲30秒关闭，不读取HTTP正文或改变TLS；不通过重启全局ADB或清除其它映射修复。守护状态和日志位于tmp/appcenter-device/，临时公开CA在检查后清理。
 开发CA仅在Debug的精确下载域受信，TLS链、SAN和主机名校验保持；Release使用自身信任配置。
 
 ## 应用确认与检查

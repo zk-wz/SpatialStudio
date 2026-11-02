@@ -26,9 +26,11 @@ python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/service.py status
 ```
 
-首次启动自动从示例创建不提交的 `spatialstudio.local.toml`，生成本机目录信任与开发 TLS 证书。目录和文件服务即使没有应用元数据或安装包也会显示 `ready=true`；启动检查逐行列出缺包应用的包名及补下载命令，缺包只记警告，不阻止服务启动。
+首次启动自动从示例创建不提交的 `spatialstudio.local.toml`，生成本机目录信任与开发 TLS 证书。目录和文件服务即使没有应用元数据或安装包也可就绪；启动检查逐行列出缺包应用的包名及补下载命令，缺包只记警告。回环地址用于USB调试时，启动还会自动恢复Windows回环转发和头显反向端口，从头显实际请求HTTP/HTTPS健康、已有签名目录及版本直链，并对可用安装包做1字节Range检查；全部通过才报告 `device_ready=true`。设备不在线或访问失败时命令非零退出，已运行的主机服务保留，USB守护继续等待连接恢复。
 
 默认目录地址为 `http://127.0.0.1:14221`，文件地址为 `https://127.0.0.1:14222`。本机参数按[配置指南](CONFIGURATION.md)修改；修改监听地址、端口或证书后重启服务。头显通过 USB 反向端口连接；需要大包走局域网时，调整文件服务监听地址及 `appcenter_files.device_base_url`，使用匹配主机的证书并开放端口。
+
+USB守护与服务一起启动，约每5秒检查链路，设备离线时退避至最多30秒，重连后自动重建映射并验证实际访问；无需每次拔插后手动补端口。`status` 分别报告主机健康和头显实际可达性，不自动修复；`stop` 同时停止守护。仅部署主机服务而不连接设备时显式使用 `python3 AppCenterServer/scripts/service.py start --host-only`，该模式不证明头显可达。USB恢复状态及日志位于 `tmp/appcenter-device/`。
 
 ### 2. 查看和下载安装包
 
@@ -76,7 +78,7 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 source scripts/lib/linux-common.sh
 configure_java_proxy
 bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain
-python3 AppCenterServer/scripts/device.py
+python3 AppCenterServer/scripts/service.py start
 ./scripts/install-linux.sh --configuration Debug --no-launch
 ```
 
@@ -102,13 +104,14 @@ GitCode 制品分类、发布命名、凭据、上传和清理统一按[GitCode 
 
 ## 检查与维护
 
-Debug 客户端显示“尝试访问应用服务失败”时，检查开发机服务和设备映射；WSL 或开发机重启后重新启动服务，USB/ADB 断开后重新建立映射：
+Debug 客户端显示“尝试访问应用服务失败”时，先检查完整链路；WSL或开发机重启后执行启动命令，自动恢复服务、转发和设备映射，并从头显验证实际访问：
 
 ```bash
 python3 AppCenterServer/scripts/service.py start
-python3 AppCenterServer/scripts/device.py
 python3 AppCenterServer/scripts/service.py status
 ```
+
+启动失败时区分 `host catalog/files` 与 `device_ready=false`：前者表示主机服务情况，后者表示头显访问未通过。设备离线或未授权时恢复USB调试连接，守护会自动重试；不需要卸载APK或重新初始化Linux。只需手动修复链路时可运行 `python3 AppCenterServer/scripts/device.py`，仅检查时加 `--check-only`。
 
 显示“应用缺失”时，按启动警告及 `--list` 补下载对应包，并核对公开批次与 APK 要求的版本。补包不需要重启服务。TLS 或签名密钥不完整、配置无效和端口冲突仍需修正，不能用缺包警告代替有效的传输与信任配置。
 

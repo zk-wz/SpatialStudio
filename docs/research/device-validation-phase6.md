@@ -6258,3 +6258,15 @@ WindowSideControls在resizing期间直接退出，整个工具栏Augment、Nativ
 626项JVM测试、126项Rust主机测试通过；Rust按仓库构建入口排除Android平台专属crate，有1项既有忽略项。Rust格式、13项厂商命令测试、4项初始化脚本测试、Debug构建、App及runtime-supervisor设备测试代码编译、模块边界、TODO/diff检查通过。没有运行设备测试、smoke、角度对照或启动应用/开窗，Release不在本轮；交付仅主Debug安装及代码整理，已有各模块设备证据不扩大为本轮动态通过。
 
 固定Debug为tmp/translation-width-450-debug.apk，SHA-256为`09162584bf56f439d74827c8cdf83ca90e6a27299a1a2fb8b84da898da1d7b33`；项目ADB包装install -r一次成功，已安装base.apk摘要一致，保留应用数据、rootfs与Linux home。未安装测试APK、未运行动态验证或启动应用；最大450dp的头显体验未在本轮取证，原横向故障不标解决。
+
+## 应用中心USB访问链路恢复与启动检查
+
+2026-11-03，用户报告从应用中心安装Thunar 4.20.10-1显示“尝试访问应用服务失败”。此前只读检查确认目录和HTTPS文件服务均ready=true，所选a1来源包含Thunar且合集存在、大小匹配；客户端配置的两个origin均为设备回环地址，ADB reverse列表为空，Windows回环转发进程存在。恢复映射后只确认映射记录，没有重试安装，不能记为故障已解决。用户确认电脑与头显不在同一局域网，保留本地调试USB访问，要求服务启动时验证设备实际可达性并自动修复失效链路。
+
+本轮授权仅检查和修复USB应用服务链路，不启动客户端或Guest应用、不代用户安装Thunar；无需开窗。受影响检查为目录健康、签名目录及版本安装响应、HTTPS合集的有界Range读取；修复后执行一次故障恢复检查，达到证据立即停止。Android Release不在本轮范围。
+
+实现：service.py start/restart先检查主机，再调用device.py恢复映射和Windows回环，并从目标头显的系统curl执行实际请求；status只检查不修复，host-only明确只管主机。启动失败返回非零并保留USB守护等待恢复。守护通过项目锁保持单实例，失败退避，映射存在但网络不通时只重建一次本项目链路；TLS/HTTP业务错误不会反复作为USB故障重试。未改APK、URL、目录签名、包字节或信任，未开放网络防火墙。
+
+检查：13项USB恢复与启动路由回归、24项目录/HTTPS传输检查及测试供给脚本路由检查通过。真实头显获取HTTP目录及HTTPS健康、当前签名目录和版本安装响应通过，返回字节与已验签本机发布一致；可用合集Range返回206、1字节和匹配总大小。随后仅删除本项目两个反向端口并停止自有Windows回环转发，未重跑修复命令；守护在40秒预算内自动生成新转发进程、重建双端口，并再次通过头显HTTP/HTTPS及供给检查。其它转发与用户窗口未操作，临时公开CA已清理，服务和自动恢复守护保持运行。此次模拟链路丢失证明自动恢复，不等于已拔插实体USB测试，也不证明Android普通应用UID安装事务；Thunar原安装操作仍交用户确认。
+
+依据：[ADB官方命令说明](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)定义reverse的列举、创建及按端口移除；映射记录和主机health不能独自证明端到端可达，本轮以头显真实HTTP/HTTPS响应为准。清理守护用python3 AppCenterServer/scripts/service.py stop；该命令停止本项目服务，不清理用户应用数据。

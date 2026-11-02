@@ -116,7 +116,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
   pacman lock 7002。脚本只创建自己确认不存在的 `db.lck` 并在 `finally` 删除，不提交事务、
   不删除既有锁；报告不记录设备序列号。runtime/guest/package-service 任一前置失败时按
   `readyStage` 单列并停止，禁止把未运行的事务断言逐项写成业务失败。
-- `test-provision-test-apps-linux.sh`：验证 device 到 service/device/install Gate 的路由、
+- `test-provision-test-apps-linux.sh`：验证 device 到 service/install Gate 的路由、
   前置失败立即停止、参数拒绝；测试使用进程桩，不访问 ADB、模拟器或网络。
 - `init-test-cases.sh`：删除旧 `SpatialStudioTestCases/`，复制 Git 追踪的 `test-cases/`，
   并逐条下载 `.remote-files` 中固定 URL/大小/SHA-256 的大文件。
@@ -207,7 +207,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
   仅在项目 tmp 操作，不执行包事务。纳入 build-linux.sh；不替代 ARM PRoot Gate。
   --with-host-proot 额外通过项目已有宿主 PRoot 复验，同样不代表 ARM ptrace 环境。
 
-- `appcenter_device_gate.py` 仅 Debug 真机（拒绝 emulator-*），通过 DUMP 保护的 Provider 驱动实际 StoreController；覆盖签名目录、列表、离线卸载、缓存重装、另一候选保留和内置终端，保留选定候选给用户手测。`--mode open` 只请求现有统一启动；Command/TimedOut不等同实际窗口或像素通过。来源反向端口由 AppCenterServer/scripts/device.py 从 validated TOML 建立；不复制设备序列号到源码。
+- `appcenter_device_gate.py` 仅 Debug 真机（拒绝 emulator-*），通过 DUMP 保护的 Provider 驱动实际 StoreController；覆盖签名目录、列表、离线卸载、缓存重装、另一候选保留和内置终端，保留选定候选给用户手测。`--mode open` 只请求现有统一启动；Command/TimedOut不等同实际窗口或像素通过。service.py启动时调用AppCenterServer/scripts/device.py恢复来源反向端口并从头显验证实际可达性，USB守护在断连后自动修复；这不启动应用或执行安装事务，也不能替代产品安装Gate。不复制设备序列号到源码。
 
 
 

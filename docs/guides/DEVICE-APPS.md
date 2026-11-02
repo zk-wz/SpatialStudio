@@ -74,7 +74,6 @@ export RUNTIME_SERVICE="$PKG/.supervisor.RuntimeProbeService"
 
 ```bash
 python3 AppCenterServer/scripts/service.py start
-python3 AppCenterServer/scripts/device.py
 ```
 
 按需要执行下列安装命令，也可在应用中心直接安装：
