@@ -5,6 +5,7 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.rootfs.RootfsManager
+import com.zkwz.spatialstudio.rootfs.InitializationReporter
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.CancellationException
 import java.io.File
@@ -169,8 +170,14 @@ class GuestProvisioner(
      */
     suspend fun ensureGpuProvisioned(): Boolean = withRootfsUse(writesPackages = true) { ensureGpuProvisionedLocked() }
 
-    private suspend fun ensureGpuProvisionedLocked(runtimeTargets: List<String> = GPU_RUNTIME_PACKAGES): Boolean {
-        if (gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)) return true
+    private suspend fun ensureGpuProvisionedLocked(runtimeTargets: List<String> = GPU_RUNTIME_PACKAGES,
+        progress: InitializationReporter = InitializationReporter.None): Boolean {
+        if (gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)) {
+            progress.skip("gpu-runtime")
+            progress.skip("gpu-files")
+            return true
+        }
+        progress.begin("gpu-runtime")
         try {
             val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
             if (!sessionUp) {
@@ -210,6 +217,8 @@ class GuestProvisioner(
                 )
                 return false
             }
+            progress.done("gpu-runtime")
+            progress.begin("gpu-files")
             // 2. stage the Mesa asset host-side, extract in-guest.
             val tar = readMesaAsset()
             if (tar == null) {
@@ -234,6 +243,7 @@ class GuestProvisioner(
                 )
                 return false
             }
+            progress.done("gpu-files")
             StructuredLog.event(
                 LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
                 result = "ok", fields = mapOf("target" to "gpu-provision"),
@@ -302,12 +312,23 @@ class GuestProvisioner(
     }
 
     /** Initial preparation is a real offline ALPM transaction, once per rootfs selection. */
-    suspend fun ensureInitialApplications(apps: com.zkwz.spatialstudio.rootfs.InitialApplications): Boolean =
+    suspend fun ensureInitialApplications(apps: com.zkwz.spatialstudio.rootfs.InitialApplications,
+        progress: InitializationReporter = InitializationReporter.None): Boolean =
         withRootfsUse(writesPackages = true) {
-            if (apps.isComplete(rootfsBase)) return@withRootfsUse ensureProvisionedWithLease()
+            if (apps.isComplete(rootfsBase)) {
+                for (step in listOf("session", "inspect", "repository", "keyring-init", "keyring-populate", "trust",
+                    "applications", "gpu-inspect", "gpu-runtime", "gpu-files")) progress.skip(step)
+                progress.begin("tools")
+                val ready = ensureProvisionedWithLease()
+                if (ready) progress.done("tools")
+                return@withRootfsUse ready
+            }
+            progress.begin("session")
             // Do not change databases behind a live sidecar's in-memory ALPM handle.
             if (supervisor.guests.value.any { it.argv == packageServiceCommand() }) return@withRootfsUse false
             if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession()) return@withRootfsUse false
+            progress.done("session")
+            progress.begin("inspect")
             val missing = mutableListOf<String>()
             val targets = apps.targetsToPrepare(rootfsBase)
             for (target in targets) {
@@ -319,12 +340,20 @@ class GuestProvisioner(
                     else -> return@withRootfsUse false
                 }
             }
+            progress.done("inspect")
             if (missing.isNotEmpty() || !isGpuReady()) {
-                apps.stage(rootfsBase)
-                if (!ensureKeyring()) return@withRootfsUse false
+                progress.begin("repository")
+                apps.stage(rootfsBase, progress::bytes)
+                progress.done("repository")
+                if (!ensureKeyring(progress)) return@withRootfsUse false
+                progress.begin("trust")
                 if (!ensureProjectRepositoryLocked(apps.guestRepository, apps.key(), apps.fingerprint)) return@withRootfsUse false
+                progress.done("trust")
+            } else {
+                for (step in listOf("repository", "keyring-init", "keyring-populate", "trust")) progress.skip(step)
             }
             if (missing.isNotEmpty()) {
+                progress.begin("applications")
                 val installed = runManagedPackageCommand(listOf("/usr/bin/pacman", "-Syu", "--needed",
                     "--noconfirm", "--noprogressbar") + missing, 900_000)
                 if (!exitedOk(installed)) return@withRootfsUse false
@@ -332,15 +361,20 @@ class GuestProvisioner(
                     if (!exitedOk(supervisor.launchProvisionCommand(listOf("/usr/bin/pacman", "-T", target), 30_000)))
                         return@withRootfsUse false
                 }
-            }
+                progress.done("applications")
+            } else progress.skip("applications")
+            progress.begin("gpu-inspect")
             val runtimeTargets = missingInitialRuntimePackages(GPU_RUNTIME_PACKAGES) { name ->
                 supervisor.launchProvisionCommand(listOf("/usr/bin/pacman", "-T", name), 30_000)
             } ?: return@withRootfsUse false
-            if (!ensureGpuProvisionedLocked(runtimeTargets)) return@withRootfsUse false
+            progress.done("gpu-inspect")
+            if (!ensureGpuProvisionedLocked(runtimeTargets, progress)) return@withRootfsUse false
             // Complete the same shared launch preparation used by normal application opens.
             // Package/desktop presence alone does not create the managed GUI launchers.
+            progress.begin("tools")
             if (!ensureProvisionedWithLease()) return@withRootfsUse false
             apps.complete(rootfsBase)
+            progress.done("tools")
             true
         }
 
@@ -381,8 +415,13 @@ class GuestProvisioner(
 
 
     /** Initializes a missing keyring locally, without upgrading or changing foot state. */
-    private suspend fun ensureKeyring(): Boolean {
-        if (keyringPopulated()) return true
+    private suspend fun ensureKeyring(progress: InitializationReporter = InitializationReporter.None): Boolean {
+        if (keyringPopulated()) {
+            progress.skip("keyring-init")
+            progress.skip("keyring-populate")
+            return true
+        }
+        progress.begin("keyring-init")
         val keyringDir = File(rootfsBase, "etc/pacman.d/gnupg")
         if (!keyringDir.isDirectory && !keyringDir.mkdirs()) return false
         val init = runManagedPackageCommand(
@@ -397,6 +436,8 @@ class GuestProvisioner(
             )
             return false
         }
+        progress.done("keyring-init")
+        progress.begin("keyring-populate")
         val populate = runManagedPackageCommand(
             argv = listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm"),
             timeoutMs = 180_000,
@@ -409,6 +450,7 @@ class GuestProvisioner(
             )
             return false
         }
+        progress.done("keyring-populate")
         StructuredLog.event(
             LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
             result = "ok",

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="environment_prepare_title">正在准备环境（%1$d/2）</string>
+    <string name="environment_image_stage">构建基础系统</string>
+    <string name="environment_components_stage">更新基础组件中</string>
+    <string name="environment_update_title">正在更新环境</string>
+    <string name="environment_components_count">%1$d / %2$d</string>
+    <string name="environment_image_percent">%1$d%%</string>
+    <string name="environment_installing">正在安装</string>
+    <string name="environment_install_notice">安装或升级期间，请勿关闭应用</string>
+    <string name="environment_interruption_warning">中途中断可能损坏运行环境和应用数据，导致应用无法启动。</string>
+    <string name="environment_recovery_title">环境安装或升级失败</string>
+    <string name="environment_reset_action">清除全部数据并重装</string>
+    <string name="environment_reset_impact">是否清除 SpatialStudio 的全部应用数据并重新安装环境？这将永久删除整个 Linux 环境、已安装的 Linux 应用及其数据、Linux 文件、设置和保存的凭据，无法恢复。请先备份需要保留的内容。</string>
+    <string name="environment_reset_reopen">确认清理后，系统会关闭本应用。请从启动器重新打开 SpatialStudio，从头安装环境。</string>
+    <string name="environment_reset_confirm_title">再次确认删除全部数据</string>
+    <string name="environment_reset_phrase">删除全部数据</string>
+    <string name="environment_reset_challenge">请输入“%1$s”后再确认：</string>
+    <string name="environment_reset_final_action">永久删除全部数据</string>
+    <string name="environment_reset_cancel">暂不清理</string>
+    <string name="environment_reset_clearing">正在请求清除应用数据</string>
+    <string name="environment_reset_failed">清理请求失败</string>
+    <string name="environment_reset_request_rejected">系统未接受清理请求。若要重试，需要重新完成两次确认。</string>
+    <string name="environment_expand">展开</string>
+    <string name="environment_collapse">收起</string>
+    <string name="environment_panel_expanded">已展开</string>
+    <string name="environment_panel_collapsed">已收起</string>
+</resources>

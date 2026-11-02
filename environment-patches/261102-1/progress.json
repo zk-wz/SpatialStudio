@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {
+      "id": "overlay",
+      "zh": "展开基础组件",
+      "en": "Extract base components",
+      "recovery": "staging"
+    },
+    {
+      "id": "configuration",
+      "zh": "配置系统与共享字体",
+      "en": "Configure system and shared fonts",
+      "recovery": "staging"
+    },
+    {
+      "id": "session",
+      "zh": "启动安装会话",
+      "en": "Start installation session",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "inspect",
+      "zh": "检查预装组件",
+      "en": "Inspect preinstalled components",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "repository",
+      "zh": "复制离线安装包",
+      "en": "Copy offline packages",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "keyring-init",
+      "zh": "初始化软件包签名密钥环",
+      "en": "Initialize package signing keyring",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "keyring-populate",
+      "zh": "导入发行版签名公钥",
+      "en": "Import distribution signing keys",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "trust",
+      "zh": "配置离线软件仓库",
+      "en": "Configure offline repository",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "applications",
+      "zh": "安装预装应用及依赖",
+      "en": "Install applications and dependencies",
+      "recovery": "signed-transaction"
+    },
+    {
+      "id": "gpu-inspect",
+      "zh": "检查图形运行库",
+      "en": "Inspect graphics libraries",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "gpu-runtime",
+      "zh": "安装图形运行库",
+      "en": "Install graphics libraries",
+      "recovery": "signed-transaction"
+    },
+    {
+      "id": "gpu-files",
+      "zh": "安装图形驱动",
+      "en": "Install graphics driver",
+      "recovery": "managed-prefix"
+    },
+    {
+      "id": "tools",
+      "zh": "配置应用运行环境",
+      "en": "Configure application runtime",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "credentials",
+      "zh": "准备凭据服务",
+      "en": "Prepare credential service",
+      "recovery": "idempotent"
+    },
+    {
+      "id": "catalog",
+      "zh": "刷新应用列表",
+      "en": "Refresh application list",
+      "recovery": "idempotent"
+    }
+  ]
+}

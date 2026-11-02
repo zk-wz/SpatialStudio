@@ -67,15 +67,16 @@ val prepareInitialSoftware = tasks.register<Exec>("prepareInitialSoftware") {
     dependsOn("fetchRootfs")
     inputs.files(rootProject.file("../versions/environment-patches.json"), rootProject.file("../versions/manifest.json"))
     inputs.dir(rootProject.file("../scripts/initial-software"))
-    inputs.files(rootProject.file("../environment-patches/000001-initial-software/inputs.json"),
-        rootProject.file("../environment-patches/000001-initial-software/patch.json"),
-        rootProject.file("../environment-patches/000001-initial-software/install-plan.json"))
+    inputs.files(fileTree(rootProject.file("../environment-patches")) {
+        include("*/inputs.json", "*/patch.json", "*/install-plan.json", "*/progress.json", "*/recovery.json", "*/recipe-sources.json")
+        exclude("*/workspace/**")
+    })
     outputs.upToDateWhen { false }
 }
 val prepareInitialBuildSysroot = tasks.register<Exec>("prepareInitialBuildSysroot") {
     workingDir = rootProject.file("..")
     commandLine("python3", "scripts/initial-software/prepare.py", "--group", "sysroot")
-    inputs.file(rootProject.file("../environment-patches/000001-initial-software/inputs.json"))
+    inputs.files(fileTree(rootProject.file("../environment-patches")) { include("*/inputs.json"); exclude("*/workspace/**") })
     outputs.dir(rootProject.file("../tools/arch-arm-sysroot"))
 }
 val prepareGuestIme = tasks.register("prepareGuestIme") { dependsOn(prepareInitialSoftware) }

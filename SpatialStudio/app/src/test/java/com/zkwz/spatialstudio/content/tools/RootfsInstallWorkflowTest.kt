@@ -11,6 +11,58 @@ import org.junit.Test
 class RootfsInstallWorkflowTest {
     private val ok = InstallOutcome(true, null, false, null)
 
+    @Test fun progressFailureAndPreparationRetryNeverRepeatExtractionOrCountFailedSegment() = runTest {
+        val prefix = "261102"
+        val plan = listOf("overlay", "configuration", "session", "applications", "catalog").map {
+            com.zkwz.spatialstudio.rootfs.InitializationSegment("$prefix/$it", it)
+        }
+        var installs = 0
+        var attempts = 0
+        var oldReporter: com.zkwz.spatialstudio.rootfs.InitializationReporter? = null
+        val flow = RootfsInstallWorkflow(this, { progress ->
+            installs++
+            progress.image(100, 100, complete = true)
+            for (step in listOf("overlay", "configuration")) { progress.begin(step); progress.done(step) }
+            ok
+        }, {}, StandardTestDispatcher(testScheduler), prepare = { progress ->
+            progress.begin("session"); progress.done("session")
+            progress.begin("applications")
+            if (++attempts == 1) { oldReporter = progress; error("installation failed") }
+            progress.done("applications")
+        }, progressPlan = { plan })
+        flow.request(); flow.confirm(flow.snapshot.value.request); runCurrent()
+        assertEquals(RootfsInstallPhase.PREPARE_FAILED, flow.snapshot.value.phase)
+        assertEquals(0.6f, flow.snapshot.value.progress.fraction)
+        flow.prepareExisting(); runCurrent()
+        assertEquals(1, installs)
+        assertEquals(RootfsInstallPhase.SUCCEEDED, flow.snapshot.value.phase)
+        assertEquals(1f, flow.snapshot.value.progress.fraction)
+        val complete = flow.snapshot.value
+        oldReporter!!.fail()
+        assertEquals(complete, flow.snapshot.value)
+    }
+
+    @Test fun refreshFailureRetainsCompletedPatchSegmentsAndRetryOnlyRefreshes() = runTest {
+        val prefix = "261102"
+        val plan = listOf("overlay", "configuration", "catalog").map {
+            com.zkwz.spatialstudio.rootfs.InitializationSegment("$prefix/$it", it)
+        }
+        var refreshes = 0
+        var installs = 0
+        val flow = RootfsInstallWorkflow(this, { progress ->
+            installs++
+            progress.image(1, 1, complete = true)
+            for (step in listOf("overlay", "configuration")) { progress.begin(step); progress.done(step) }
+            ok
+        }, { if (++refreshes == 1) error("catalog unavailable") }, StandardTestDispatcher(testScheduler), progressPlan = { plan })
+        flow.request(); flow.confirm(flow.snapshot.value.request); runCurrent()
+        assertEquals(RootfsInstallPhase.REFRESH_FAILED, flow.snapshot.value.phase)
+        assertEquals(2, flow.snapshot.value.progress.completed)
+        flow.retryRefresh(); runCurrent()
+        assertEquals(1, installs)
+        assertEquals(1f, flow.snapshot.value.progress.fraction)
+    }
+
     @Test fun preparationFailureRetriesWithoutReextractingRootfs() = runTest {
         var installs = 0; var prepares = 0; var refreshes = 0
         val flow = RootfsInstallWorkflow(this, { installs++; ok }, { refreshes++ },

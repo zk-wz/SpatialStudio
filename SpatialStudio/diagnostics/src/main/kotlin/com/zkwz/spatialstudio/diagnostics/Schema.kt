@@ -50,6 +50,7 @@ object Events {
     const val LOG_OVERFLOW = "log_overflow"
     const val ROOTFS_STATE = "rootfs_state"
     const val ROOTFS_INSTALL = "rootfs_install"
+    const val INITIALIZATION_PROGRESS = "initialization_progress"
     const val ROOTFS_VERIFY_FAILED = "rootfs_verify_failed"
     const val SESSION_STATE = "session_state"
     const val SESSION_START = "session_start"

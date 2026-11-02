@@ -4,9 +4,12 @@ import kotlinx.coroutines.CoroutineScope
 
 class RuntimeTools(
     scope: CoroutineScope,
-    installRootfs: suspend () -> com.zkwz.spatialstudio.rootfs.InstallOutcome,
+    installRootfs: suspend (com.zkwz.spatialstudio.rootfs.InitializationReporter) -> com.zkwz.spatialstudio.rootfs.InstallOutcome,
     refreshAfterInstall: suspend () -> Unit,
-    prepareApplications: suspend () -> Unit = {},
+    prepareApplications: suspend (com.zkwz.spatialstudio.rootfs.InitializationReporter) -> Unit = {},
+    progressPlan: () -> List<com.zkwz.spatialstudio.rootfs.InitializationSegment> = { emptyList() },
+    clearApplicationData: () -> Boolean,
 ) {
-    val rootfsInstall = RootfsInstallWorkflow(scope, installRootfs, refreshAfterInstall, prepare = prepareApplications)
+    val rootfsInstall = RootfsInstallWorkflow(scope, installRootfs, refreshAfterInstall, prepare = prepareApplications, progressPlan = progressPlan)
+    val environmentRecovery = EnvironmentRecoveryWorkflow(scope, rootfsInstall, clearApplicationData)
 }

@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content.onboarding
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -8,11 +9,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,18 +25,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
-import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
@@ -54,7 +58,6 @@ import com.zkwz.spatialstudio.content.tools.RootfsInstallPhase
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.rootfs.RootfsState
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 private const val WELCOME = 0
 private const val FINAL = 4
@@ -65,18 +68,20 @@ private val OnboardingSuccess = Color(0xFF35C76B) // design-style: fixed-figma-c
 /** First-run tour in a material-free WindowContainer: text overlays the environment. */
 @Composable
 fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
-    val rootfs by graph.rootfsManager.snapshot.collectAsState()
-    val install by graph.tools.rootfsInstall.snapshot.collectAsState()
+    val rootfs by graph.rootfsManager.snapshot.collectAsStateWithLifecycle()
+    val install by graph.tools.rootfsInstall.snapshot.collectAsStateWithLifecycle()
     val ready = rootfs.state == RootfsState.READY && install.phase == RootfsInstallPhase.SUCCEEDED
-    var step by remember { mutableIntStateOf(WELCOME) }
-    var started by remember { mutableStateOf(false) }
-    val sink = remember { Animatable(0f) }
+    var step by rememberSaveable { mutableIntStateOf(WELCOME) }
+    var started by remember { mutableStateOf(install.phase !in setOf(RootfsInstallPhase.IDLE, RootfsInstallPhase.CONFIRMATION, RootfsInstallPhase.SUCCEEDED)) }
     val audio = LocalAudioEffectPlayer.current
     val navigator = LocalSpatialNavigator.current
+    val recoveryPhrase = stringResource(R.string.environment_reset_phrase)
     var sounded by remember { mutableStateOf(false) }
+    var progressExpanded by rememberSaveable { mutableStateOf(false) }
 
     fun begin() {
         if (started) return
+        step = WELCOME
         started = true
         if (ready) return
         val workflow = graph.tools.rootfsInstall
@@ -85,6 +90,7 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
             return
         }
         when (workflow.snapshot.value.phase) {
+            RootfsInstallPhase.CONFIRMATION -> workflow.confirm(workflow.snapshot.value.request)
             RootfsInstallPhase.PREPARE_FAILED -> workflow.prepareExisting()
             RootfsInstallPhase.IDLE, RootfsInstallPhase.FAILED,
             RootfsInstallPhase.CANCELLED, RootfsInstallPhase.SUCCEEDED -> {
@@ -108,11 +114,9 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
         }
     }
 
-    LaunchedEffect(started) {
+    LaunchedEffect(started, step) {
         if (!started || step != WELCOME) return@LaunchedEffect
-        sink.snapTo(0f)
-        sink.animateTo(1f, tween(durationMillis = 900, easing = FastOutSlowInEasing))
-        delay(120)
+        delay(1020)
         step = 1
     }
 
@@ -130,50 +134,35 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
             install.phase == RootfsInstallPhase.REFRESH_FAILED
         )
 
+    val density = LocalDensity.current
+    var panelHeight by remember { mutableStateOf(0.dp) }
+    val showingProgress = started && !ready && !failed && install.phase != RootfsInstallPhase.RESETTING
+    val progressInset = if (showingProgress) panelHeight + 48.dp else 72.dp
     PicoTheme {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
-            val statusTop = maxHeight * (0.18f + 0.64f * sink.value)
+        Box(Modifier.fillMaxSize()) {
             when {
-                step == WELCOME && !started -> WelcomeScreen(onStart = ::begin)
-                step == WELCOME -> StatusRow(
-                    ready = ready,
-                    failed = failed,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = statusTop),
-                )
+                !started -> WelcomeScreen(onStart = ::begin)
                 step in 1..PAGE_COUNT -> {
                     AnimatedContent(
                         targetState = step,
                         transitionSpec = {
-                            (slideInHorizontally(
-                                animationSpec = tween(420, easing = FastOutSlowInEasing),
-                            ) { width -> width } + fadeIn(tween(220)))
-                                .togetherWith(
-                                    slideOutHorizontally(
-                                        animationSpec = tween(420, easing = FastOutSlowInEasing),
-                                    ) { width -> -width } + fadeOut(tween(180)),
-                                )
+                            (slideInHorizontally(tween(420, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(220)))
+                                .togetherWith(slideOutHorizontally(tween(420, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(180)))
                         },
                         label = "onboarding-page-slide",
                     ) { page ->
                         ExplanationPage(
                             page = page,
                             onNext = { step = if (page == PAGE_COUNT) FINAL else page + 1 },
+                            modifier = Modifier.padding(bottom = progressInset),
                         )
                     }
-                    StatusRow(
-                        ready = ready,
-                        failed = failed,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 140.dp),
-                    )
                 }
-                else -> FinalScreen(
+                step == FINAL -> FinalScreen(
                     ready = ready,
                     failed = failed,
                     onRetry = ::retry,
+                    onRecovery = { graph.tools.environmentRecovery.request(install.request, recoveryPhrase) },
                     onStartUsing = {
                         store.markCompleted()
                         navigator.openWindowContainer("launcher", tag = "management")
@@ -181,7 +170,29 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                     },
                 )
             }
+            // One stable owner outside page branches: page transitions never recreate the panel.
+            AnimatedVisibility(
+                visible = showingProgress,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 48.dp, end = 48.dp),
+                enter = fadeIn(tween(INITIALIZATION_PANEL_MOTION_MS)) + scaleIn(tween(INITIALIZATION_PANEL_MOTION_MS), initialScale = 0.96f),
+                exit = fadeOut(tween(INITIALIZATION_PANEL_MOTION_MS)) + scaleOut(tween(INITIALIZATION_PANEL_MOTION_MS), targetScale = 0.96f),
+            ) {
+                InitializationProgressPanel(
+                    progress = install.progress,
+                    expanded = progressExpanded,
+                    onExpandedChange = { progressExpanded = it },
+                    modifier = Modifier.onSizeChanged { panelHeight = with(density) { it.height.toDp() } },
+                    compact = true,
+                )
+            }
+            if (started && step != FINAL && (ready || failed)) {
+                StatusRow(ready, failed,
+                    onRetry = ::retry,
+                    onRecovery = { graph.tools.environmentRecovery.request(install.request, recoveryPhrase) },
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
+            }
         }
+        EnvironmentFailureRecovery(graph)
     }
 }
 
@@ -234,7 +245,7 @@ private fun WelcomeScreen(onStart: () -> Unit) {
 }
 
 @Composable
-private fun ExplanationPage(page: Int, onNext: () -> Unit) {
+private fun ExplanationPage(page: Int, onNext: () -> Unit, modifier: Modifier = Modifier) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     val title = when (page) {
         1 -> R.string.onboarding_page_apps_title
@@ -247,7 +258,7 @@ private fun ExplanationPage(page: Int, onNext: () -> Unit) {
         else -> R.string.onboarding_page_runtime_body
     }
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -297,7 +308,7 @@ private fun ExplanationPage(page: Int, onNext: () -> Unit) {
 }
 
 @Composable
-private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onStartUsing: () -> Unit) {
+private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: () -> Unit, onStartUsing: () -> Unit) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
         modifier = Modifier
@@ -358,59 +369,25 @@ private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, on
                 ) {
                     Text(stringResource(R.string.onboarding_retry), fontSize = 24.sp)
                 }
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = onRecovery) { Text(stringResource(R.string.environment_reset_action)) }
             }
-            else -> {
-                CircularProgressIndicator(modifier = Modifier.size(52.dp))
-                Spacer(Modifier.height(26.dp))
-                Text(
-                    text = stringResource(R.string.onboarding_final_wait_title),
-                    fontSize = 44.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = ink,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = stringResource(R.string.onboarding_final_wait_body),
-                    fontSize = 24.sp,
-                    color = ink.copy(alpha = 0.72f),
-                    textAlign = TextAlign.Center,
-                )
-            }
+            else -> Unit
         }
     }
 }
 
 @Composable
-private fun StatusRow(ready: Boolean, failed: Boolean, modifier: Modifier = Modifier) {
+private fun StatusRow(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: () -> Unit, modifier: Modifier = Modifier) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        when {
-            failed -> Text(
-                text = stringResource(R.string.onboarding_failed),
-                fontSize = 22.sp,
-                color = ink.copy(alpha = 0.72f),
-            )
-            ready -> {
-                SuccessMark(size = 28.dp, animated = true)
-                Text(
-                    text = stringResource(R.string.onboarding_ready),
-                    fontSize = 22.sp,
-                    color = ink.copy(alpha = 0.72f),
-                )
-            }
-            else -> {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(
-                    text = stringResource(R.string.onboarding_preparing),
-                    fontSize = 22.sp,
-                    color = ink.copy(alpha = 0.72f),
-                )
-            }
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (failed) {
+            Text(stringResource(R.string.onboarding_failed), fontSize = 22.sp, color = ink)
+            Button(onClick = onRetry) { Text(stringResource(R.string.onboarding_retry)) }
+            Button(onClick = onRecovery) { Text(stringResource(R.string.environment_reset_action)) }
+        } else if (ready) {
+            SuccessMark(size = 28.dp, animated = true)
+            Text(stringResource(R.string.onboarding_ready), fontSize = 22.sp, color = ink)
         }
     }
 }

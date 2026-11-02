@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import posixpath
+import re
 import shutil
 import subprocess
 import tarfile
@@ -15,7 +16,7 @@ from urllib.parse import urlparse
 from canonical_archive import pack, sha
 
 ROOT = Path(__file__).resolve().parents[2]
-RECIPE = 'environment-patches/000001-initial-software'
+from environment_version import version_key, compare_versions
 
 
 def read(path):
@@ -90,19 +91,80 @@ def unpack_input(path, row, output):
             decoder.wait()
 
 
+def recipe_for(root, identity=None):
+    if identity is None:
+        selected = read(root / 'versions/environment-patches.json')['selectedPatches']
+        if len(selected) != 1:
+            raise ValueError('Initial environment requires one selected recipe')
+        identity = selected[0]
+    version_key(identity)
+    return root / 'environment-patches' / identity
+
+
+def validate_selection(selection):
+    if selection.get('schemaVersion') != 1:
+        raise ValueError('Unsupported patch selection schema')
+    baseline, target = selection['baselineVersion'], selection['targetVersion']
+    version_key(baseline)
+    version_key(target)
+    known = selection['knownVersions']
+    if not isinstance(known, list) or len(known) != len(set(known)):
+        raise ValueError('Environment versions must be unique')
+    for version in known:
+        version_key(version)
+    if known != sorted(known, key=version_key) or baseline not in known or target not in known:
+        raise ValueError('Environment versions must be ordered and include baseline/target')
+    if compare_versions(baseline, target) >= 0 or selection['selectedPatches'] != [target]:
+        raise ValueError('Initial environment must select its target date version')
+
+
+def progress_plan(root, selection):
+    patches = []
+    for patch_id in selection['selectedPatches']:
+        if recipe_for(root, patch_id).name != patch_id:
+            raise ValueError('Invalid progress patch identity')
+        plan = read(root / 'environment-patches' / patch_id / 'progress.json')
+        steps = plan['steps']
+        if plan['schemaVersion'] != 1 or not 1 <= len(steps) <= 128:
+            raise ValueError('Invalid progress plan')
+        ids = [step['id'] for step in steps]
+        if len(ids) != len(set(ids)) or any(not re.fullmatch(r'[a-z][a-z0-9-]{0,47}', key) for key in ids):
+            raise ValueError('Invalid or duplicate progress segment')
+        for step in steps:
+            if any(not isinstance(step[key], str) or not step[key].strip() or len(step[key]) > 96 for key in ('zh', 'en')):
+                raise ValueError('Invalid progress title')
+        patches.append(dict(id=patch_id, steps=steps))
+    return dict(schemaVersion=1, patches=patches)
+
+
 def build(root, cache, output):
     selection = read(root / 'versions/environment-patches.json')
-    if selection['selectedPatches'] != ['000001-initial-software'] or selection['targetRevision'] != 1:
-        raise ValueError('This initial-only builder requires the selected a1 recipe; general updates are not enabled')
-    recipe = root / RECIPE
+    validate_selection(selection)
+    recipe = recipe_for(root)
     metadata = read(recipe / 'patch.json')
+    if metadata['version'] != recipe.name or metadata['id'] != recipe.name or selection['targetVersion'] != recipe.name:
+        raise ValueError('Selected recipe and environment version must match')
+    sources = metadata['supportedSourceVersions']
+    for version in sources + metadata['supersedesVersions']:
+        version_key(version)
+    if selection['baselineVersion'] not in sources:
+        raise ValueError('Initial recipe does not support the selected baseline')
+    plan = read(recipe / 'install-plan.json')
+    if plan['id'] != recipe.name or plan['version'] != recipe.name:
+        raise ValueError('Install plan version differs from selected environment')
+    progress = progress_plan(root, selection)
+    expected_steps = ['overlay', 'configuration', 'session', 'inspect', 'repository', 'keyring-init',
+                      'keyring-populate', 'trust', 'applications', 'gpu-inspect', 'gpu-runtime',
+                      'gpu-files', 'tools', 'credentials', 'catalog']
+    if [step['id'] for step in progress['patches'][0]['steps']] != expected_steps:
+        raise ValueError('Progress plan must match the 15 initialization stages')
     inputs = read(recipe / 'inputs.json')
     upstream = read(root / 'versions/manifest.json')['upstream']
     original = upstream['rootfs']['sha256']
     if inputs['rootfsSourceSha256'] != original:
         raise ValueError('Initial software belongs to a different official source image')
     output.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=output, prefix='a1-') as temporary:
+    with tempfile.TemporaryDirectory(dir=output, prefix='patch-') as temporary:
         staging = Path(temporary)
         payload = staging / 'payload'
         for row in inputs['archives']:
@@ -111,9 +173,15 @@ def build(root, cache, output):
             base = read(payload / 'guest-base-manifest.json')
             selected = upstream['guestBase']
             if (base['packages'], base['yayVersion'], base['revision']) != (selected['packages'], selected['yay']['version'], selected['revision']):
-                raise ValueError('Preinstall selection differs from frozen a1; publish a new patch revision')
+                raise ValueError('Preinstall selection differs from the selected fixed inputs')
         files = {'payload/' + p.relative_to(payload).as_posix(): p for p in payload.rglob('*') if p.is_file()}
         files['install-plan.json'] = recipe / 'install-plan.json'
+        for name in ('progress.json', 'recovery.json', 'recipe-sources.json'):
+            files[name] = recipe / name
+        for name, expected in read(recipe / 'recipe-sources.json').items():
+            safe_name(name)
+            if sha(root / name) != expected:
+                raise ValueError('Recipe source differs from locked input: ' + name)
         patch = staging / 'patch.tar'
         pack(files, patch)
         actual = sha(patch)
@@ -124,7 +192,8 @@ def build(root, cache, output):
         if installed.exists():
             shutil.rmtree(installed)
         payload.replace(installed)
-        write(output / 'manifest.json', dict(schemaVersion=1, id=metadata['id'], revision=1, artifactSha256=actual, rootfsSourceSha256=original))
+        write(output / 'manifest.json', dict(schemaVersion=1, id=metadata['id'], version=metadata['version'], artifactSha256=actual, rootfsSourceSha256=original))
+        write(output / 'progress-plan.json', progress)
     return output / 'payload'
 
 
@@ -155,7 +224,7 @@ def install_group(root, payload, group, output):
         shutil.copyfile(payload / name, target)
     elif group == 'base':
         source = read(root / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json')
-        expected = read(root / RECIPE / 'inputs.json')['rootfsSourceSha256']
+        expected = read(recipe_for(root) / 'inputs.json')['rootfsSourceSha256']
         if source['sourceSha256'] != expected:
             raise ValueError('Downloaded official image does not match patch baseline')
         target = root / 'SpatialStudio/app/guest-base-asset'
@@ -166,7 +235,10 @@ def install_group(root, payload, group, output):
         manifest['rootfsAssetSha256'] = source['assetSha256']
         write(target / 'guest-base-manifest.json', manifest)
     elif group == 'index':
-        write(root / 'SpatialStudio/app/environment-patch-asset/environment-patches/a1.json', read(output / 'manifest.json'))
+        # Remove only the obsolete generated index; historical recipes stay in Git.
+        (root / 'SpatialStudio/app/environment-patch-asset/environment-patches/a1.json').unlink(missing_ok=True)
+        write(root / 'SpatialStudio/app/environment-patch-asset/environment-patches/initial-software.json', read(output / 'manifest.json'))
+        write(root / 'SpatialStudio/app/environment-patch-asset/environment-patches/progress-plan.json', read(output / 'progress-plan.json'))
 
 
 def prepare_sysroot(root, inputs, cache):
@@ -222,12 +294,13 @@ def main():
     parser.add_argument('--selection', type=Path)
     parser.add_argument('--release', action='store_true')
     args = parser.parse_args()
+    recipe = recipe_for(ROOT)
     cache = args.cache or ROOT / 'downloads/initial-software/a1'
-    output = args.output or ROOT / RECIPE / 'workspace/output'
+    output = args.output or recipe / 'workspace/output'
     output.mkdir(parents=True, exist_ok=True)
     with (output / '.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        inputs = read(ROOT / RECIPE / 'inputs.json')
+        inputs = read(recipe / 'inputs.json')
         if args.group == 'sysroot':
             prepare_sysroot(ROOT, inputs, cache)
             return
@@ -242,7 +315,7 @@ def main():
             expected = {row['appId']: row['version'] for row in manifest['apps']}
             actual = {row['appId']: row['version'] for row in selected['apps'] if row['appId'] in expected}
             if actual != expected:
-                raise ValueError('Selected initial application versions differ from the fixed a1 patch')
+                raise ValueError('Selected initial application versions differ from the fixed inputs')
             if args.initial_apps.exists():
                 shutil.rmtree(args.initial_apps)
             copy_tree(payload / 'initial-apps', args.initial_apps)
@@ -250,7 +323,7 @@ def main():
         groups = ('base', 'fonts', 'ime', 'mesa', 'xkb', 'keyring', 'index') if args.group == 'all' else (args.group,)
         for group in groups:
             install_group(ROOT, payload, group, output)
-    print('Initial software a1: fixed compiled inputs verified and prepared')
+    print('Initial software ' + recipe.name + ': fixed compiled inputs verified and prepared')
 
 
 if __name__ == '__main__':

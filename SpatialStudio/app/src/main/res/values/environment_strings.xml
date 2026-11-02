@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="environment_prepare_title">Preparing your environment (%1$d/2)</string>
+    <string name="environment_image_stage">Setting up the base system</string>
+    <string name="environment_components_stage">Updating system components</string>
+    <string name="environment_update_title">Updating your environment</string>
+    <string name="environment_components_count">%1$d / %2$d</string>
+    <string name="environment_image_percent">%1$d%%</string>
+    <string name="environment_installing">Installing</string>
+    <string name="environment_install_notice">Keep this app open during installation or updates</string>
+    <string name="environment_interruption_warning">Interrupting this process may corrupt the environment and app data, preventing startup. Recovery may require deleting all app data and reinstalling the environment.</string>
+    <string name="environment_recovery_title">Environment installation or update failed</string>
+    <string name="environment_reset_action">Clear all data and reinstall</string>
+    <string name="environment_reset_impact">Clear all SpatialStudio app data and reinstall the environment? This permanently deletes the entire Linux environment, installed Linux apps and their data, Linux files, settings and saved credentials. This cannot be undone. Back up anything you need first.</string>
+    <string name="environment_reset_reopen">The system will close this app when you confirm clearing. Open SpatialStudio again from the launcher to install the environment from scratch.</string>
+    <string name="environment_reset_confirm_title">Confirm permanent data deletion</string>
+    <string name="environment_reset_phrase">DELETE ALL DATA</string>
+    <string name="environment_reset_challenge">Type “%1$s” to confirm:</string>
+    <string name="environment_reset_final_action">Permanently delete all data</string>
+    <string name="environment_reset_cancel">Keep my data</string>
+    <string name="environment_reset_clearing">Requesting app data deletion</string>
+    <string name="environment_reset_failed">Data deletion request failed</string>
+    <string name="environment_reset_request_rejected">The system did not accept the deletion request. Retrying requires both confirmation steps again.</string>
+    <string name="environment_expand">Expand</string>
+    <string name="environment_collapse">Collapse</string>
+    <string name="environment_panel_expanded">Expanded</string>
+    <string name="environment_panel_collapsed">Collapsed</string>
+</resources>

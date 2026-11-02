@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts/initial-software'))
 import prepare
 from canonical_archive import pack, sha
+from environment_version import version_key, compare_versions
 
 
 class InitialSoftwareTest(unittest.TestCase):
@@ -21,6 +22,9 @@ class InitialSoftwareTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=ROOT / 'tmp')
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        prepare.write(self.root / 'versions/environment-patches.json', dict(
+            schemaVersion=1, baselineVersion='260815', targetVersion='261102-1', knownVersions=['260815', '261102-1'],
+            selectedPatches=['261102-1']))
 
     def archive(self, name='file', body=b'compiled'):
         source = self.root / 'input'
@@ -84,25 +88,57 @@ class InitialSoftwareTest(unittest.TestCase):
 
     def test_fixed_patch_gate_and_independent_output(self):
         source, row = self.archive()
-        recipe = self.root / prepare.RECIPE
+        recipe = self.root / 'environment-patches/261102-1'
         recipe.mkdir(parents=True)
-        (self.root / 'versions').mkdir()
-        prepare.write(self.root / 'versions/environment-patches.json', dict(selectedPatches=['000001-initial-software'], targetRevision=1))
         prepare.write(self.root / 'versions/manifest.json', dict(upstream=dict(rootfs=dict(sha256='1'*64))))
         prepare.write(recipe / 'inputs.json', dict(rootfsSourceSha256='1'*64, archives=[row]))
-        (recipe / 'install-plan.json').write_text('{}\n')
-        prepare.write(recipe / 'patch.json', dict(id='000001-initial-software', artifactSha256='0'*64))
+        prepare.write(recipe / 'install-plan.json', dict(id='261102-1', version='261102-1'))
+        prepare.write(recipe / 'recovery.json', dict(schemaVersion=1))
+        prepare.write(recipe / 'recipe-sources.json', {})
+        (recipe / 'progress.json').write_bytes((ROOT / 'environment-patches/261102-1' / 'progress.json').read_bytes())
+        prepare.write(recipe / 'patch.json', dict(id='261102-1', version='261102-1', supportedSourceVersions=['260815'], supersedesVersions=[], artifactSha256='0'*64))
         with patch.object(prepare, 'download', return_value=source):
             with self.assertRaisesRegex(ValueError, 'patch hash mismatch'):
                 prepare.build(self.root, self.root / 'cache', self.root / 'output')
         self.assertFalse((self.root / 'output/manifest.json').exists())
         files = {'payload/file': self.root / 'input', 'install-plan.json': recipe / 'install-plan.json'}
+        for name in ['progress.json', 'recovery.json', 'recipe-sources.json']:
+            files[name] = recipe / name
         pack(files, self.root / 'expected.tar')
-        prepare.write(recipe / 'patch.json', dict(id='000001-initial-software', artifactSha256=sha(self.root / 'expected.tar')))
+        prepare.write(recipe / 'patch.json', dict(id='261102-1', version='261102-1', supportedSourceVersions=['260815'], supersedesVersions=[], artifactSha256=sha(self.root / 'expected.tar')))
         with patch.object(prepare, 'download', return_value=source):
             prepare.build(self.root, self.root / 'cache', self.root / 'output')
             prepare.build(self.root, self.root / 'cache', self.root / 'second-output')
         self.assertEqual(sha(self.root / 'output/patch.tar'), sha(self.root / 'second-output/patch.tar'))
+
+    def test_patch_identity_uses_real_calendar_date_and_optional_positive_sequence(self):
+        for identity in ['261102', '261102-1', '261102-10', '240229']:
+            self.assertEqual(identity, prepare.recipe_for(self.root, identity).name)
+        for identity in ['261132', '260229', '261102-0', '261102-01', 'invalid-version', '../261102']:
+            with self.assertRaises(ValueError):
+                prepare.recipe_for(self.root, identity)
+
+    def test_environment_versions_compare_by_calendar_and_numeric_suffix(self):
+        values = ['261102-10', '261103', '261102-2', '261102', '261102-1']
+        self.assertEqual(['261102', '261102-1', '261102-2', '261102-10', '261103'], sorted(values, key=version_key))
+        self.assertLess(compare_versions('261102-2', '261102-10'), 0)
+        self.assertLess(compare_versions('261231-99', '270101'), 0)
+        for invalid in [0, 3, '3', '261102-0', '261102-01', '260229', '261102\n']:
+            with self.assertRaises(ValueError):
+                version_key(invalid)
+
+    def test_selection_requires_date_version_strings(self):
+        valid = prepare.read(self.root / 'versions/environment-patches.json')
+        prepare.validate_selection(valid)
+        for name in ['baselineVersion', 'targetVersion']:
+            invalid = dict(valid, **{name: 1})
+            with self.assertRaises(ValueError):
+                prepare.validate_selection(invalid)
+
+    def test_apk_configuration_is_required(self):
+        (self.root / 'versions/environment-patches.json').unlink()
+        with self.assertRaises(FileNotFoundError):
+            prepare.recipe_for(self.root)
 
     def test_owned_asset_replacement_removes_stale_files(self):
         source, target = self.root / 'source', self.root / 'assets'
@@ -113,12 +149,25 @@ class InitialSoftwareTest(unittest.TestCase):
         prepare.copy_tree(source, target)
         self.assertEqual(['component'], sorted(p.name for p in target.iterdir()))
 
+    def test_progress_only_uses_selected_recipes_and_rejects_duplicate_segments(self):
+        recipe = self.root / 'environment-patches/261102'
+        prepare.write(recipe / 'progress.json', dict(schemaVersion=1, steps=[dict(id='install', zh='安装', en='Install')]))
+        # An unselected, abandoned recipe has no valid progress plan and is ignored.
+        prepare.write(self.root / 'environment-patches/261102-1/progress.json', dict(schemaVersion=99))
+        selection = dict(selectedPatches=['261102'])
+        plan = prepare.progress_plan(self.root, selection)
+        self.assertEqual(['261102'], [p['id'] for p in plan['patches']])
+        steps = plan['patches'][0]['steps']
+        prepare.write(recipe / 'progress.json', dict(schemaVersion=1, steps=steps + steps))
+        with self.assertRaisesRegex(ValueError, 'duplicate'):
+            prepare.progress_plan(self.root, selection)
+
     def test_rootfs_pairing_uses_this_build_transcode(self):
         payload = self.root / 'payload'
         payload.mkdir()
         (payload / 'guest-base.tar.zst').write_bytes(b'published binary')
         prepare.write(payload / 'guest-base-manifest.json', dict(rootfsAssetSha256='old publisher transcode', assetSha256='fixed software'))
-        prepare.write(self.root / prepare.RECIPE / 'inputs.json', dict(rootfsSourceSha256='same official source'))
+        prepare.write(self.root / 'environment-patches/261102-1' / 'inputs.json', dict(rootfsSourceSha256='same official source'))
         prepare.write(self.root / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json', dict(sourceSha256='same official source', assetSha256='another developer transcode'))
         prepare.install_group(self.root, payload, 'base', self.root)
         manifest = prepare.read(self.root / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json')

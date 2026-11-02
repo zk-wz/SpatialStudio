@@ -286,7 +286,7 @@ class RootfsManager internal constructor(
      * Install (or reinstall) the rootfs from the packaged zstd asset.
      * Blocking work runs on [ioDispatcher]; cancel via [cancelInstall].
      */
-    suspend fun install(manifest: RootfsManifest, force: Boolean = false): InstallOutcome {
+    suspend fun install(manifest: RootfsManifest, force: Boolean = false, progress: InitializationReporter = InitializationReporter.None): InstallOutcome {
         val lease = access.tryExclusive() ?: return InstallOutcome(
             ok = false, errorCode = ErrorCode.ROOTFS_INSTALL_IN_PROGRESS, canceled = false,
             detail = "rootfs in use or maintenance in progress",
@@ -294,13 +294,13 @@ class RootfsManager internal constructor(
         return lease.use {
             installMutex.withLock {
                 withContext(ioDispatcher) {
-                    installLocked(manifest, force)
+                    installLocked(manifest, force, progress)
                 }
             }
         }
     }
 
-    private fun installLocked(manifest: RootfsManifest, force: Boolean): InstallOutcome {
+    private fun installLocked(manifest: RootfsManifest, force: Boolean, progress: InitializationReporter): InstallOutcome {
         if (currentState() == RootfsState.INSTALLING) {
             // Persisted stale INSTALLING (crash before recovery ran): never
             // start a second install over it.
@@ -337,7 +337,7 @@ class RootfsManager internal constructor(
 
         val outcome = try {
             StructuredLog.span(Component.ROOTFS_MANAGER, Events.ROOTFS_INSTALL, fields = mapOf("version" to manifest.rootfsVersion)) {
-                runInstallBlocking(manifest)
+                runInstallBlocking(manifest, progress)
             }
         } catch (t: Throwable) {
             InstallOutcome(
@@ -371,7 +371,8 @@ class RootfsManager internal constructor(
     }
 
 
-    private fun runInstallBlocking(manifest: RootfsManifest): InstallOutcome {
+    private fun runInstallBlocking(manifest: RootfsManifest, progress: InitializationReporter): InstallOutcome {
+        progress.image(0, manifest.totalBytes)
         // fresh staging (forced: previous attempts may leave 0555 dirs)
         deleteTreeForced(paths.staging)
         paths.staging.mkdirs()
@@ -383,7 +384,10 @@ class RootfsManager internal constructor(
                 assetStartOffset = assetStartOffset(),
                 destDir = paths.staging.absolutePath,
                 totalBytes = manifest.totalBytes,
-                listener = { snapshotFlow.value = snapshotFlow.value.copy(progress = it) },
+                listener = {
+                    snapshotFlow.value = snapshotFlow.value.copy(progress = it)
+                    progress.image(it.bytesWritten, manifest.totalBytes)
+                },
                 cancel = { cancelFlag.get() },
             )
             if (result.canceled) {
@@ -403,9 +407,14 @@ class RootfsManager internal constructor(
                 deleteTreeForced(paths.staging)
                 return InstallOutcome(ok = false, errorCode = ErrorCode.ROOTFS_VERIFY_FAILED, canceled = false, detail = problem)
             }
-            extractOverlay()?.let { overlayFail -> return overlayFail }
+            progress.image(manifest.totalBytes, manifest.totalBytes, complete = true)
+            progress.begin("overlay")
+            extractOverlay(progress)?.let { overlayFail -> return overlayFail }
+            progress.done("overlay")
+            progress.begin("configuration")
             provision(manifest)
             switchTo(manifest.rootfsVersion)
+            progress.done("configuration")
             return InstallOutcome(ok = true, errorCode = null, canceled = false, detail = null)
         } finally {
             closeAssetFd(fd)
@@ -461,10 +470,10 @@ class RootfsManager internal constructor(
      * Failures during install are fatal: a rootfs without the overlay would
      * fall back to on-device pacman -Syu, which Phase 6 forbids.
      */
-    private fun extractOverlay(): InstallOutcome? =
-        extractOverlayInto(paths.staging, wipeDestOnFail = true)
+    private fun extractOverlay(progress: InitializationReporter): InstallOutcome? =
+        extractOverlayInto(paths.staging, wipeDestOnFail = true, progress = progress)
 
-    private fun extractOverlayInto(dest: File, wipeDestOnFail: Boolean = false): InstallOutcome? {
+    private fun extractOverlayInto(dest: File, wipeDestOnFail: Boolean = false, progress: InitializationReporter = InitializationReporter.None): InstallOutcome? {
         val fd = openOverlayAsset()
         if (fd < 0) return null
         return try {
@@ -474,6 +483,7 @@ class RootfsManager internal constructor(
                 destDir = dest.absolutePath,
                 totalBytes = overlayBytes().coerceAtLeast(0L),
                 listener = { p ->
+                    if (p.totalBytes > 0) progress.bytes(p.bytesWritten.coerceIn(0, p.totalBytes), p.totalBytes)
                     snapshotFlow.value = snapshotFlow.value.copy(
                         progress = p.copy(currentEntry = "guest-base: ${p.currentEntry}"),
                     )

@@ -181,6 +181,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
         // Transient store feedback stays in the main window, above the ornament toolbar.
         StoreSnackbar(tx, feedback, controller)
         FontSizeNotice(graph)
+        com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph)
         ManagementTabBar(route.tab) { navigator.select(it) }
         if (listVisible || (route.tab == ManagementTab.SETTINGS && preferences.ready)) {
             Augment(

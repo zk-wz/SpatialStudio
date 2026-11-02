@@ -175,7 +175,7 @@ GPU rev-9 包含 Mesa surfaceless 的显式 Zink 无 fd Kopper 修复；原始 n
 
 HostOpenBroker拥有独立v1应用启动套接字，验证真实Android UID、8KiB帧、读取总预算及无FD，向组合层交付类型化请求；不自行解释文件绑定或操作PICO窗口。统一Guest环境将客户端Host应用数据目录加入XDG_DATA_DIRS，保留系统目录及用户覆盖；协议见[Host启动v1](../../protocol/host-open/v1.md)，不得将accepted当作实际播放成功。
 
-初始应用准备由GuestProvisioner持包写入租约复用固定file仓库、keyring及完整签名Syu；先用pacman -T核对最低版本，仅显式安装缺失目标以保留较新版本，GPU离线供给成功后才完成。活跃PackageService拒绝初始数据库写入；超时命令沿用现有维护准入，不抢删锁、不回退公网源。
+初始应用准备由GuestProvisioner持包写入租约复用固定file仓库、keyring及完整签名pacman事务；先用pacman -T核对最低版本，仅显式安装缺失目标以保留较新版本，GPU离线供给成功后才完成。活跃PackageService拒绝初始数据库写入；超时命令沿用现有维护准入，不抢删锁、不回退公网源。
 
 初始应用事务及GPU供给之后，必须完成ensureProvisioned公共启动准备再写初始完成标记；真实desktop和已安装记录不能替代受控启动器。已完成的环境再次准备也执行该幂等公共步骤，以补齐旧版遗漏，同时保持用户主动卸载选择。
 

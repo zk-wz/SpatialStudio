@@ -6,7 +6,7 @@
 
 初始化来源与版本统一从[versions/manifest.json](../../versions/manifest.json)读取：APK versionCode/versionName、基础rootfs来源/基线ID/归档名/原始镜像摘要、guest-base包列表/镜像源/yay版本与URL，以及bootstrap使用的Rust、Zig、Arch宿主快照和Arch ARM公钥来源。脚本不再各自写一份这些版本；协议schema、已发布客户端选择及上游自己的版本定义仍归各自契约，不与产品版本混用。rootfsVersion是初始基线ID，不是下载发生日期。
 
-默认构建读取[初始补丁选择](../../versions/environment-patches.json)，从GitCode固定附件取得已编译的预装软件，组装a1并严格核对其完整产物摘要。foot、Git、base-devel、yay、PulseAudio、字体、AppStream、默认桌面应用及私有组件的精确输入见[配方](../../environment-patches/000001-initial-software/)。普通开发者不再重新解析Arch ARM滚动仓库或重新编译这些软件；原始软件包、签名与许可证信息另外留存。项目自身代码仍从源码编译，目标库通过独立固定归档提供；不将开发机sysroot打包进APK。
+默认构建读取[初始补丁选择](../../versions/environment-patches.json)，从GitCode固定附件取得已编译的预装软件，按所选配方组装并严格核对完整产物摘要。foot、Git、base-devel、yay、PulseAudio、字体、AppStream、默认桌面应用及私有组件的精确输入见[配方](../../environment-patches/261102-1/)。普通开发者不再重新解析Arch ARM滚动仓库或重新编译这些软件；原始软件包、签名与许可证信息另外留存。项目自身代码仍从源码编译，目标库通过独立固定归档提供；不将开发机sysroot打包进APK。
 
 原始官方rootfs仍严格匹配配置摘要；不要求本机转码后的归档与原开发机压缩字节相同。a1的补丁摘要门禁是用户明确要求的、由固定公开材料确定性组装的发布身份，不能与已取消的“滚动仓库本地安装后必须匹配原开发机输出”混为一谈。工具链、源码及已发布软件包的签名和完整性校验保留。
 
@@ -16,9 +16,9 @@ Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件
 
 Codex桌面应用的维护目标是当前版本的按需安装脚本，不把应用payload加入基础APK，也不以旧Deb摘要固定当前版本。已核对[厂商官方Arch安装器](https://learn.chatgpt.com/docs/linux/linux-app)会执行全系统Syu，与固定底座要求冲突，因此不采用。现有中心仍使用已发布chatgpt合集；符合固定底座的按需安装脚本、新chatgpt-bin身份及中心接入尚未实现，不能把历史供给称为新策略已经完成。
 
-底座维护按[补丁包指南](../guides/PATCH-AND-APK-BUILD.md)与[Phase 8](../progress/phases/phase-8.md)执行。每个补丁在environment-patches/独立构造，versions/environment-patches.json选择APK包含的补丁；只构建选择项，每次核对补丁完整产物的Git预期SHA，失败中断APK构建。补丁构建锁定下载和工具链，设备所需命令、组件与依赖预先打包，运行全离线。该补丁制品门禁独立于初始化rootfs/overlay不比较历史输出的规则。
+底座维护按[补丁构造与APK构建](../guides/PATCH-AND-APK-BUILD.md)与[Phase 8](../progress/phases/phase-8.md)执行。每个补丁在environment-patches/独立构造，versions/environment-patches.json选择APK包含的补丁；只构建选择项，每次核对补丁完整产物的Git预期SHA，失败中断APK构建。补丁构建锁定下载和工具链，设备所需命令、组件与依赖预先打包，运行全离线。该补丁制品门禁独立于初始化rootfs/overlay不比较历史输出的规则。
 
-环境版本文件为/etc/spatialdesktop/.environment-version，保存固定中英文声明及数字修订，Host另记上次成功修订。已有文件缺失、被修改或未知/不一致时跳过全部更新，不猜测或补写；新建环境才初始化基线。选中补丁按序执行并逐包成功记版；允许经过全来源、用户变体和中断状态等价验证的覆盖包替代历史负载，历史版本身份与配方保留。目前a1的软件输入冻结和APK组装摘要门禁已接入；已有环境的设备更新执行器、版本文件提交、历史覆盖验证及商店Syu边界仍待实现。前述版本文件规则是待实现契约，不表示当前启动已遵循退出更新策略。
+环境版本文件为/etc/spatialdesktop/.environment-version，内容为固定中英文声明和YYMMDD或YYMMDD-N日期版本；比较按日期及同日附号处理。构造、配置和版本记录约定见[补丁构造与APK构建](../guides/PATCH-AND-APK-BUILD.md)，设备更新职责及实施范围见[Phase 8](../progress/phases/phase-8.md)。
 
 
 ## 当前修改整理的主机验证
@@ -276,7 +276,7 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 
 2026-11-01，统一配置经Gradle任务配置检查通过，实际rootfs producer匹配原镜像摘要并复用本机转码产物；guest-base重新执行完整包事务并成功打包。8项初始化资源回归与6项默认应用回归通过，包含原镜像不匹配拒绝、本机输出与历史不同仍接受、配置版本传入、无冻结底座、仅APK版本变化不重装基础包，以及模拟器接受其它构建的APK、拒绝损坏和错配资源。213项应用供给检查通过（7项跳过）。公开公钥与官方固定commit摘要一致，GPG可解析；曾核对Codex厂商安装器会执行全系统Syu，按固定底座要求不采用，未执行其联网安装。198项TODO及diff空白检查通过。
 
-本地模拟器遗留的历史rootfs/overlay摘要准入已移除；仍核对所选APK或本轮安装清单的内部一致性，QEMU工具校验保留。源代码清单移除了无消费方的历史转码/overlay输出摘要、大小和条目数，实际输出元数据由本轮生成文件提供。未部署本轮APK、运行QEMU或执行已有rootfs升级，上一版干净目录/真机证据保留其版本范围；此处记录对应当时配置；当前官方镜像来源限制与软件冻结状态以上文为准。APK已有环境修订执行器及Codex应用中心切换仍未完成。
+本地模拟器校验所选APK与本轮生成清单的内部一致性，QEMU工具使用自身固定输入校验。原始官方rootfs严格核对来源摘要，本机转码结果记录实际摘要；预装软件按所选补丁的固定输入和完整归档摘要验证。
 
 ## 系统初始化资源与干净目录验证
 
@@ -285,3 +285,7 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 新目录只包含Git源码与本轮修改，不复制既有downloads、tools、rootfs/overlay或默认应用快照；复用全局SDK/NDK/JDK及标准工具缓存，Rust项目产物放在新目录。按bootstrap、正式入口的子模块与usvg准备、rootfs转码、guest-base实际包事务、共享字体及默认应用资源准备的顺序执行。首次实验发现rootfs下载缓存目录未创建，已修正并增加回归；从正式入口运行必须先同步子模块及准备usvg，不把工作区Cargo缺少这些源码误归为镜像校验失败。
 
 4项系统初始化输入回归覆盖首次下载目录创建、转码产物、无冻结底座和共享字体；6项默认应用回归覆盖无快照、变化载荷、自动下载、缺失/非法成员、发布包完整性及Release拒绝testing。213项服务检查通过（7跳过）。干净资源准备已完整通过；使用该批资源的独立Debug从ABSENT/IDLE完整初始化到SUCCEEDED/READY/RUNNING，14项只读文件及包状态检查通过，验证安装已清理。期间修复了0555文件覆盖和旧仓库强制降级依赖两个实际故障，见[真机记录](device-validation-phase6.md#干净目录系统初始化与只读文件覆盖)。最终普通Debug总构建、3项新增依赖JVM与11项提取器Rust检查通过，其它模块与源码安全校验保持。
+
+## 项目产物清空后的构建验证
+
+2026-11-02从空项目工具/目标库、下载与构建目录重新获取rootfs/a1材料，使用空Gradle/Cargo缓存及关闭Gradle构建缓存完成完整Debug重试；首次缺失工具、挂载点和Mesa回归源码入口已修复，项目Zig缓存放在tools/zig-cache-global。最终仅安装，运行交用户测试；范围、结果与四条操作命令见[验证记录](clean-build-install-20261102.md)。

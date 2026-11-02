@@ -1,34 +1,58 @@
 package com.zkwz.spatialstudio.content.tools
 
 import com.zkwz.spatialstudio.rootfs.InstallOutcome
+import com.zkwz.spatialstudio.rootfs.InitializationProgress
+import com.zkwz.spatialstudio.rootfs.InitializationReporter
+import com.zkwz.spatialstudio.rootfs.InitializationSnapshot
+import com.zkwz.spatialstudio.rootfs.InitializationSegment
+import com.zkwz.spatialstudio.rootfs.SegmentStatus
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class RootfsInstallPhase { IDLE, CONFIRMATION, INSTALLING, PREPARING, PREPARE_FAILED, REFRESHING, SUCCEEDED, REFRESH_FAILED, FAILED, CANCELLED }
+enum class RootfsInstallPhase { IDLE, CONFIRMATION, INSTALLING, PREPARING, PREPARE_FAILED, REFRESHING, SUCCEEDED, REFRESH_FAILED, FAILED, CANCELLED, RESETTING }
 
 data class RootfsInstallState(
     val phase: RootfsInstallPhase = RootfsInstallPhase.IDLE,
     val request: Long = 0,
     val message: String = "",
+    val progress: InitializationSnapshot = InitializationSnapshot(),
 ) {
-    val running: Boolean get() = phase in setOf(RootfsInstallPhase.INSTALLING, RootfsInstallPhase.PREPARING, RootfsInstallPhase.REFRESHING)
+    val running: Boolean get() = phase in setOf(RootfsInstallPhase.INSTALLING, RootfsInstallPhase.PREPARING, RootfsInstallPhase.REFRESHING, RootfsInstallPhase.RESETTING)
 }
 
 /** Confirmation owns no backend resource. Only an explicit matching confirmation can install. */
 class RootfsInstallWorkflow(
     private val scope: CoroutineScope,
-    private val install: suspend () -> InstallOutcome,
+    private val install: suspend (InitializationReporter) -> InstallOutcome,
     private val refresh: suspend () -> Unit,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val prepare: suspend () -> Unit = {},
+    private val prepare: suspend (InitializationReporter) -> Unit = {},
+    private val progressPlan: () -> List<InitializationSegment> = { emptyList() },
 ) {
     private val serial = AtomicLong()
     private val state = MutableStateFlow(RootfsInstallState())
     val snapshot = state.asStateFlow()
+    private var progress: InitializationProgress? = null
+
+    internal fun reserveDataReset(failureRequest: Long): RootfsInstallState? {
+        val old = state.value
+        if (!old.canRecover(failureRequest)) return null
+        return if (state.compareAndSet(old, old.copy(phase = RootfsInstallPhase.RESETTING))) old else null
+    }
+
+    internal fun rejectDataReset(failure: RootfsInstallState) {
+        val old = state.value
+        if (old.request == failure.request && old.phase == RootfsInstallPhase.RESETTING)
+            state.compareAndSet(old, failure)
+    }
 
     fun request() {
         val old = state.value
@@ -69,10 +93,43 @@ class RootfsInstallWorkflow(
 
     private fun run(request: Long, refreshOnly: Boolean, prepareFirst: Boolean = false) {
         scope.launch(dispatcher) {
+            var tracker: InitializationProgress? = null
             try {
+                progress?.close()
+                val plan = if (refreshOnly && !prepareFirst) state.value.progress.segments.map {
+                    if (it.status == SegmentStatus.FAILED) it.copy(status = SegmentStatus.PENDING) else it
+                } else progressPlan()
+                tracker = InitializationProgress(plan) { snapshot ->
+                    val old = state.value.progress
+                    change(request) { it.copy(progress = snapshot) }
+                    if (old.stage != snapshot.stage || old.segments != snapshot.segments || old.failed != snapshot.failed) {
+                        val segment = snapshot.current ?: snapshot.segments.lastOrNull {
+                            it.status == SegmentStatus.DONE || it.status == SegmentStatus.SKIPPED }
+                        StructuredLog.event(LogLevel.INFO, Component.ROOTFS_MANAGER, Events.INITIALIZATION_PROGRESS,
+                            result = if (snapshot.failed) "error" else "ok",
+                            fields = mapOf("schema_version" to "1", "run_id" to request.toString(),
+                                "stage" to snapshot.stage.name, "segment" to (segment?.id ?: "base-image"),
+                                "patch_id" to (segment?.id?.substringBefore('/') ?: ""),
+                                "step_id" to (segment?.id?.substringAfter('/') ?: "base-image"),
+                                "state" to (segment?.status?.name ?: if (snapshot.failed) "FAILED" else if (snapshot.imageFraction == 1f) "DONE" else "RUNNING"),
+                                "completed_steps" to snapshot.completed.toString(), "total_steps" to snapshot.segments.size.toString(),
+                                "elapsed_ms" to snapshot.elapsedMs.toString(),
+                                "duration_ms" to (segment?.durationMs ?: snapshot.imageDurationMs).toString()))
+                    }
+                }
+                progress = tracker
+                val reporter = if (plan.isEmpty()) InitializationReporter.None else tracker.reporter(plan.first().id.substringBefore('/'))
+                if (refreshOnly) {
+                    reporter.image(1, 1, complete = true)
+                    if (prepareFirst) {
+                        for (segment in plan.takeWhile { it.id.substringAfter('/') != "session" })
+                            reporter.skip(segment.id.substringAfter('/'))
+                    }
+                }
                 if (!refreshOnly) {
-                    val result = install()
+                    val result = install(reporter)
                     if (!result.ok) {
+                        tracker.failCurrent()
                         change(request) { it.copy(
                             phase = if (result.canceled) RootfsInstallPhase.CANCELLED else RootfsInstallPhase.FAILED,
                             message = when {
@@ -87,13 +144,17 @@ class RootfsInstallWorkflow(
                 }
                 if (!refreshOnly || prepareFirst) {
                     change(request) { it.copy(phase = RootfsInstallPhase.PREPARING, message = "正在安装文件管理器、浏览器、图片及文本查看器…") }
-                    prepare()
+                    prepare(reporter)
                     change(request) { it.copy(phase = RootfsInstallPhase.REFRESHING, message = "默认应用已准备，正在刷新应用目录…") }
                 }
+                reporter.begin("catalog")
                 refresh()
+                reporter.done("catalog")
+                check(plan.isEmpty() || tracker.snapshot().completed == plan.size) { "Incomplete initialization progress plan" }
                 change(request) { it.copy(phase = RootfsInstallPhase.SUCCEEDED, message = "Linux 环境安装完成，应用目录已刷新") }
-            } catch (e: CancellationException) { throw e
-            } catch (_: Exception) { markInterrupted(request) }
+            } catch (e: CancellationException) { tracker?.failCurrent(); throw e
+            } catch (_: Exception) { tracker?.failCurrent(); markInterrupted(request)
+            } finally { tracker?.close() }
         }.invokeOnCompletion { cause -> if (cause != null) markInterrupted(request) }
     }
 

@@ -83,6 +83,30 @@ class RootfsManagerTest {
             requiredSymlinks = emptyList(),
         )
 
+    @Test fun `progress validates image before starting component steps`() = runBlocking {
+        val events = mutableListOf<String>()
+        val reporter = object : InitializationReporter {
+            override fun image(bytes: Long, total: Long, complete: Boolean) { events += "image:$bytes/$total:$complete" }
+            override fun begin(step: String) { events += "begin:$step" }
+            override fun done(step: String) { events += "done:$step" }
+        }
+        extractor.behavior = { dest, listener ->
+            provisionDirs(dest)
+            listener(RootfsInstallProgress(5, 10, 0.5f, "not-logged"))
+            ExtractResult(true, null, false, 10, 3, emptyList())
+        }
+        assertTrue(manager.install(manifest(), progress = reporter).ok)
+        assertEquals(listOf("image:0/10:false", "image:5/10:false", "image:10/10:true",
+            "begin:overlay", "done:overlay", "begin:configuration", "done:configuration"), events)
+        events.clear()
+        extractor.behavior = { _, listener ->
+            listener(RootfsInstallProgress(10, 10, 1f, "not-logged"))
+            ExtractResult(true, null, false, 10, 2, emptyList()) // Invalid entry count.
+        }
+        assertFalse(manager.install(manifest(), force = true, progress = reporter).ok)
+        assertFalse(events.any { it.endsWith(":true") || it.startsWith("begin:") })
+    }
+
     private fun provisionDirs(dest: File) {
         File(dest, "etc/pacman.d").mkdirs()
         File(dest, "sbin").mkdirs()

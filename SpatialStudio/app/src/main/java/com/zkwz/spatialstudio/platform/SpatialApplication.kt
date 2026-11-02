@@ -504,7 +504,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 mediaLibrary = mediaLibrary,
                 tools = com.zkwz.spatialstudio.content.tools.RuntimeTools(
                     appScope,
-                    installRootfs = {
+                    clearApplicationData = {
+                        getSystemService(android.app.ActivityManager::class.java)?.clearApplicationUserData() == true
+                    },
+                    installRootfs = { progress ->
                         val manifest = try {
                             assets.open("rootfs/rootfs-manifest.json").bufferedReader().use {
                                 com.zkwz.spatialstudio.rootfs.RootfsManifest.parse(it.readText())
@@ -515,21 +518,34 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                                 fields = mapOf("reason" to "manifest_unavailable"))
                             throw e
                         }
-                        rootfsManager.install(manifest, force = true)
+                        rootfsManager.install(manifest, force = true, progress = progress)
                     },
                     refreshAfterInstall = { catalog.refreshAfterRootfsChange() },
-                    prepareApplications = {
+                    progressPlan = {
+                        val plan = assets.open("environment-patches/progress-plan.json").bufferedReader().use { it.readText() }
+                        com.zkwz.spatialstudio.rootfs.InitializationProgress.parsePlan(plan,
+                            resources.configuration.locales[0].language != "zh")
+                    },
+                    prepareApplications = { progress ->
                         val manifest = assets.open("initial-apps/manifest.json").use { it.readBytes() }
                         if (org.json.JSONObject(manifest.toString(Charsets.UTF_8)).optBoolean("enabled", true)) {
                             val initialApps = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name -> assets.open("initial-apps/$name") }
-                            check(provisioner.ensureInitialApplications(initialApps))
+                            check(provisioner.ensureInitialApplications(initialApps, progress))
+                        } else {
+                            val plan = assets.open("environment-patches/progress-plan.json").bufferedReader().use { it.readText() }
+                            com.zkwz.spatialstudio.rootfs.InitializationProgress.parsePlan(plan, true)
+                                .dropWhile { it.id.substringAfter('/') != "session" }
+                                .takeWhile { it.id.substringAfter('/') != "credentials" }
+                                .forEach { progress.skip(it.id.substringAfter('/')) }
                         }
+                        progress.begin("credentials")
                         // A fresh install already owns its package-preparation session.
                         // Rechecking an existing environment may run before any Activity
                         // is visible: leave session startup to its actual foreground user.
                         if (supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
                             check(launcher.prepareSessionCredentials() != com.zkwz.spatialstudio.supervisor.CredentialReadiness.UNAVAILABLE)
                         }
+                        progress.done("credentials")
                     },
                 ),
                 appScope = appScope,

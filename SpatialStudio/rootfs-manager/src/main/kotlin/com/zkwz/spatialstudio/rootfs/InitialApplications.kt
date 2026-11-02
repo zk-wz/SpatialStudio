@@ -98,11 +98,14 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
         bytes
     }
 
-    fun stage(root: File) {
+    fun stage(root: File, progress: (Long, Long) -> Unit = { _, _ -> }) {
         val directory = safe(root, guestRepository.removePrefix("/"))
         directory.mkdirs()
         val missing = rows.filter { !matches(safe(root, "${guestRepository.removePrefix("/")}/${it.getString("filename")}"), it) }
         check(root.usableSpace >= missing.sumOf { it.getLong("size") } + 100L * 1024 * 1024)
+        val total = missing.sumOf { it.getLong("size") }
+        var completedBytes = 0L
+        progress(0, total)
         for (row in missing) {
             val name = row.getString("filename")
             val target = safe(root, "${guestRepository.removePrefix("/")}/$name")
@@ -119,10 +122,12 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
                         require(copied <= row.getLong("size"))
                         digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
+                        progress(completedBytes + copied, total)
                     }
                 } }
                 require(copied == row.getLong("size") && hex(digest.digest()) == row.getString("sha256"))
                 Files.move(part.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+                completedBytes += copied
             } finally { part.delete() }
         }
     }
