@@ -1,10 +1,10 @@
 # APK 离线环境补丁包
 
-本指南定义固定 Linux 底座上的补丁包、版本识别、离线执行、可复现构建和历史补丁覆盖规则。首个真实配方 a1 已用于固定初始软件并接入 APK 构建；它由现有离线初始化流程执行，尚不启用已有环境的通用补丁链、版本文件或自动更新执行器；这些仍按 [Phase 8](docs/progress/phases/phase-8.md)实施。
+本指南定义固定 Linux 底座上的补丁包、版本识别、离线执行、可复现构建和历史补丁覆盖规则。首个真实配方 a1 已用于固定初始软件并接入 APK 构建；它由现有离线初始化流程执行，尚不启用已有环境的通用补丁链、版本文件或自动更新执行器；这些仍按 [Phase 8](../progress/phases/phase-8.md)实施。
 
 ## 初始软件补丁 a1
 
-[000001-initial-software](environment-patches/000001-initial-software/) 将原先分散的 guest-base、字体、Mesa、键盘数据、输入法、凭据服务及默认桌面应用材料统一为初始软件配方。原始 rootfs 是独立基类，只从 versions/manifest.json 指定的官方来源取得，不包含在 GitCode 软件输入中。全部预装软件均使用已编译的固定输入；普通开发者构建 a1 只做下载、验证和组装，不重新解析滚动包库或编译这些软件。
+[000001-initial-software](../../environment-patches/000001-initial-software/) 将原先分散的 guest-base、字体、Mesa、键盘数据、输入法、凭据服务及默认桌面应用材料统一为初始软件配方。原始 rootfs 是独立基类，只从 versions/manifest.json 指定的官方来源取得，不包含在 GitCode 软件输入中。全部预装软件均使用已编译的固定输入；普通开发者构建 a1 只做下载、验证和组装，不重新解析滚动包库或编译这些软件。
 
 输入归档、原始基础软件包及签名、独立的交叉编译目标库均已发布到 [GitCode initial-software-a1](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/initial-software-a1)，具体 URL、大小和 SHA-256 随 inputs.json 提交；APK 只下载并携带运行所需部分，原始包维护归档及构建目标库不进入 APK。项目自身代码仍从源码编译。维护已冻结软件的源码、组件脚本或依赖后，必须构造新修订，不通过重新打包旧 ID 接受新内容。
 
@@ -35,7 +35,7 @@ a1 使用固定排序、权限、所有者与时间戳的未压缩 USTAR，以�
 
 ## 准备一个补丁包
 
-每个补丁在 [environment-patches/](environment-patches/) 下使用独立目录，例如 `000005-component-update/`。目录提交构建脚本、执行和检查脚本、输入版本锁、预期产物 SHA-256、覆盖说明和验证证据；下载、解包、编译与输出仅进入该目录被忽略的 `workspace/`。补丁不复制初始 rootfs，不包含用户 HOME、凭据或机器配置。
+每个补丁在 [environment-patches/](../../environment-patches/) 下使用独立目录，例如 `000005-component-update/`。目录提交构建脚本、执行和检查脚本、输入版本锁、预期产物 SHA-256、覆盖说明和验证证据；下载、解包、编译与输出仅进入该目录被忽略的 `workspace/`。补丁不复制初始 rootfs，不包含用户 HOME、凭据或机器配置。
 
 ```text
 environment-patches/
@@ -69,7 +69,7 @@ versions/environment-patches.json
 
 ## 选择 APK 携带的补丁
 
-[versions/environment-patches.json](versions/environment-patches.json) 是唯一选择入口。`baselineRevision` 表示成功创建初始环境后的版本，`knownRevisions` 保留全部已发布历史版本，`selectedPatches` 只列本 APK 需要构建和打包的目录，`targetRevision` 是本 APK 的最终环境版本。
+[versions/environment-patches.json](../../versions/environment-patches.json) 是唯一选择入口。`baselineRevision` 表示成功创建初始环境后的版本，`knownRevisions` 保留全部已发布历史版本，`selectedPatches` 只列本 APK 需要构建和打包的目录，`targetRevision` 是本 APK 的最终环境版本。
 
 目录名用于定位配方，版本大小只比较修订号。选择顺序必须按目标修订递增；重复、倒序、未知目录、未知版本和无法到达目标的组合均中断构建。APK 版本不参与环境版本大小比较，纯 UI 更新不增加环境修订。
 

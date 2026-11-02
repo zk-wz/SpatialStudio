@@ -20,7 +20,7 @@ cp spatialstudio.local.example.toml spatialstudio.local.toml
 
 ## 配置项
 
-完整字段与默认值见[参考配置](spatialstudio.local.example.toml)，常用选项如下。
+完整字段与默认值见[参考配置](../../spatialstudio.local.example.toml)，常用选项如下。
 
 | 配置项 | 如何选择 |
 |---|---|
@@ -82,7 +82,7 @@ pico-cli doctor --help
 pico-cli doctor --format json --platform spatial --agent-tool codex
 ```
 
-CLI 0.6.1 内置 Primer 在 Linux 上实际返回 `Unsupported operating system: linux`，根 doctor 随之把 PICO_HOME、Android SDK 和 JAVA_HOME 报成缺失；即使加载有效路径也不能据此判断未安装。出现该结果时保留现有 SDK，不用 `doctor --fix` 重复安装；分别检查插件、性能依赖和知识库服务，当前验证范围见[开发环境记录](docs/research/development-environment.md#11-pico-cli-与插件补充安装)。仓库根目录也不是 Gradle 根，doctor 的 `no spatial project` 不能代替检查 `SpatialStudio/gradle/libs.versions.toml` 中的 BOM。
+CLI 0.6.1 内置 Primer 在 Linux 上实际返回 `Unsupported operating system: linux`，根 doctor 随之把 PICO_HOME、Android SDK 和 JAVA_HOME 报成缺失；即使加载有效路径也不能据此判断未安装。出现该结果时保留现有 SDK，不用 `doctor --fix` 重复安装；分别检查插件、性能依赖和知识库服务，当前验证范围见[开发环境记录](../research/development-environment.md#11-pico-cli-与插件补充安装)。仓库根目录也不是 Gradle 根，doctor 的 `no spatial project` 不能代替检查 `SpatialStudio/gradle/libs.versions.toml` 中的 BOM。
 
 首次配置使用全局 scope，选择实际使用的 Agent Host；下面以 Codex、中国区 Spatial 开发为例。setup 会写入所选 Host 的配置，若已登记其它 Host，先检查其完整计划，保留仍需使用的 Host；Linux 的 Primer 限制未解除时不能把 setup 当作必然成功的修复入口。
 
@@ -101,7 +101,7 @@ pico-cli project context doctor --help
 pico-cli project context doctor --agent-tool codex --format json
 ```
 
-插件安装会生成项目 context 文件并在 `AGENTS.md` 加入引用；它们属于安装器管理的本机接入内容，提交时不要混入项目外插件副本。安装成功后完全退出并重新打开 Codex，再确认 skills 和 `pico-dev-knowledge` MCP 已加载；安装命令成功不代表当前会话已刷新。
+插件安装会生成供代码助手读取的 context 指令，并在根目录 `AGENTS.md` 加入引用；安装或更新后，将生成的 `PICO-*.AGENTS.md` 移至 `docs/agent-context/`，同步根目录 `AGENTS.md` 的 Plugin Context 引用与 `.git/info/exclude` 中对应的本地排除路径。它们包含插件的 skill 路由和工具约束，由安装器管理，保留为本机接入内容；根目录不保留副本，也不放入 `docs/guides/` 或提交项目外插件副本。安装成功后完全退出并重新打开 Codex，再确认 skills 和 `pico-dev-knowledge` MCP 已加载；安装命令成功不代表当前会话已刷新。
 
 性能工具缺少 Trace Processor 时只补这一项，ADB 继续使用现有 SDK 的 platform-tools：
 
@@ -139,7 +139,7 @@ server_host = "auto"
 server_port = 5037
 ```
 
-脚本自动启动 Windows adb，必要时重启服务以允许 WSL 连接。Windows 防火墙只放行当前 WSL NAT 子网，配置方法见[开发环境说明](docs/research/development-environment.md#6-ide-与真机工具)。
+脚本自动启动 Windows adb，必要时重启服务以允许 WSL 连接。Windows 防火墙只放行当前 WSL NAT 子网，配置方法见[开发环境说明](../research/development-environment.md#6-ide-与真机工具)。
 
 ### WSL/Linux USB ADB
 

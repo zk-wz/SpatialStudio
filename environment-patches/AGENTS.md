@@ -1,6 +1,6 @@
 # 环境补丁包协作约定
 
-负责单个补丁的构造、确定性归档、固定输入与覆盖证据；只通过versions/environment-patches.json选择进入APK的补丁。契约见[环境补丁指南](../ENVIRONMENT-PATCHES.md)，状态维护在Phase 8。
+负责单个补丁的构造、确定性归档、固定输入与覆盖证据；只通过versions/environment-patches.json选择进入APK的补丁。契约见[环境补丁指南](../docs/guides/PATCH-AND-APK-BUILD.md)，状态维护在Phase 8。
 
 每个目录的build.sh、apply.sh、verify.sh、patch.json及验证记录进入Git，workspace不提交。发布过的版本身份、配方和预期摘要保留；不为重建失败修改旧摘要。构建器只构建所选目录，并在每次APK构建核对真实产物摘要，失败立即中断。
 

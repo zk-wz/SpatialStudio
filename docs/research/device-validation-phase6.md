@@ -512,7 +512,7 @@ Firefox的既定内部沙箱配置、Chromium的Wayland/ANGLE及既定内部沙�
 
 恢复执行`python3 AppCenterServer/scripts/service.py start`及`python3 AppCenterServer/scripts/device.py`，后者按既有配置恢复Windows回环透传与双端口reverse，不改防火墙、TLS、目录或包签名。目录服务很快就绪，文件服务需逐个校验84个保留合集、合计约51.1GiB，超过启动脚本45次轮询的等待窗口；脚本报未就绪时，文件进程仍正常计算SHA-256，未重复启动或绕过校验，随后两项health均返回`ready=true`。首次PID记录不能证明进程何时或为何退出，不能把WSL重启写成本轮已查明原因；开发机环境重启和USB/ADB断开均需分别恢复服务或映射。
 
-通过现有Debug的`app_center_install`调用相同StoreController安装路径，仅提交一次微信安装请求。目录服务记录一次安装链接请求，HTTPS服务发送785515412字节，与签名清单的微信完整合集大小一致；客户端最终返回`phase=Completed`、`appInstalled=true`、`error=null`及`catalogError=null`，原安装连接失败已复验解决。探针结果文件已精确删除，服务与设备连接保留供用户使用；rootfs、home及既有应用数据未清除，未打开微信或读取聊天内容，微信其它功能与管理员审核不因本轮安装通过而完成。Android Release不在本轮范围，既有G0～G6不变；恢复入口见[应用中心指南](../../APP-CENTER.md#检查与维护)。
+通过现有Debug的`app_center_install`调用相同StoreController安装路径，仅提交一次微信安装请求。目录服务记录一次安装链接请求，HTTPS服务发送785515412字节，与签名清单的微信完整合集大小一致；客户端最终返回`phase=Completed`、`appInstalled=true`、`error=null`及`catalogError=null`，原安装连接失败已复验解决。探针结果文件已精确删除，服务与设备连接保留供用户使用；rootfs、home及既有应用数据未清除，未打开微信或读取聊天内容，微信其它功能与管理员审核不因本轮安装通过而完成。Android Release不在本轮范围，既有G0～G6不变；恢复入口见[应用中心指南](../guides/APP-CENTER.md#检查与维护)。
 
 ## 普通用户HOME与账户数据库统一
 
@@ -5834,7 +5834,7 @@ FileRepository统一Linux home与已授权共享卷的虚拟路径、目录列�
 
 复现命令类别为普通Debug构建/同签安装、app_center_open、files_ui_*真实按钮及InputConnection、media_ui_*选择/画面、RuntimeProbeService媒体命令/实际帧、screenshot-action及window-screenshot-input；JSON回执和PNG仅在本轮忽略的tmp目录，均不代表PICO最终头显光学合成。临时文件、捕获缓存和本轮窗口结束时精确清理；不操作用户其它窗口，不记录正文或凭据。
 
-组件开发P6.1-029按上述实际范围完成，操作说明见[真机应用指南](../../DEVICE-APPS.md#内置文件管理器与文件选择)；应用管理员审核、头显观感、跨存储移动及播放器既有alpha问题各自保留原范围，不扩大通过结论。收尾仅核对既有证据和文档，没有重复已通过的开窗用例。
+组件开发P6.1-029按上述实际范围完成，操作说明见[真机应用指南](../guides/DEVICE-APPS.md#内置文件管理器与文件选择)；应用管理员审核、头显观感、跨存储移动及播放器既有alpha问题各自保留原范围，不扩大通过结论。收尾仅核对既有证据和文档，没有重复已通过的开窗用例。
 
 ## 常规回归取消批量图形窗口
 

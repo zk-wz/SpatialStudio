@@ -61,7 +61,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 | 平台上游源码 | `upstream/`；Smithay、PRoot、libandroid-shmem 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
 | 应用构建文件 | `AppCenterServer/apps/<应用或套件>/workspace/`；下载、源码、sysroot、编译与产物均留在该目录，不提交 |
 | Android/PICO 工程 | `SpatialStudio/` |
-| 项目文档 | `docs/` 全量提交；根目录保留入口、核心规范和操作指南 |
+| 项目文档 | 根目录只保留 `README.md` 和 `AGENTS.md`；中文操作指南放在 `docs/guides/`，本机插件生成的 Agent 指令放在 `docs/agent-context/`，研究与进展保留各自目录；项目文档全量提交，本机插件指令沿用安装器管理的本地排除规则 |
 
 - 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
@@ -209,7 +209,7 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 ### 7.2 应用接入与部署
 
-安装尝试、功能验证、故障处理、新增配方或目录、启动适配和审核收录按本节与[应用中心指南](APP-CENTER.md)执行。普通打开、纯截图和素材准备不触发完整接入流程。
+安装尝试、功能验证、故障处理、新增配方或目录、启动适配和审核收录按本节与[应用中心指南](docs/guides/APP-CENTER.md)执行。普通打开、纯截图和素材准备不触发完整接入流程。
 
 分别记录审核状态、Guest/Host 实现、分发配置和 APK 类型。管理员确认指定版本及适配、完成客户端与服务供给后，才标 `verified` 并勾选应用 TODO；自动矩阵、GPU、安全、性能与 APK 发布独立维护。当前供给使用本地目录和独立 HTTPS 服务，动态验证按第 4 节执行。
 
@@ -229,15 +229,15 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 ### 7.5 测试集维护与使用
 
-素材维护、重建和上传按 [TEST-CASES.md](TEST-CASES.md)执行，不新增归档流程；只启动已准备好的应用不触发。
+素材维护、重建和上传按 [TEST-CASES.md](docs/guides/TEST-CASES.md)执行，不新增归档流程；只启动已准备好的应用不触发。
 
-### 7.6 根目录文档维护
+### 7.6 文档目录与引用维护
 
-根目录规范、指南、命名和引用维护按本节约定执行。只要求审阅时不改文件；授权修改后完成正文、引用与静态检查。纯文档维护不触发设备操作或改变验收状态。
+根目录仅保留 `README.md` 和 `AGENTS.md` 两份说明文档。`docs/guides/` 只存放面向项目使用者的中文操作指南，插件生成的 Agent 指令单独放在 `docs/agent-context/`，不混入操作指南，也不在根目录保留副本或跳转文件。移动文档时同步修正所有引用及文档内部相对链接；插件安装或更新后生成的指令也按此归位，并同步本文件的 Plugin Context 路径。只要求审阅时不改文件；授权修改后完成正文、引用与静态检查。纯文档维护不触发设备操作或改变验收状态。
 
 ### 7.7 APK环境补丁包
 
-环境补丁按[补丁包指南](ENVIRONMENT-PATCHES.md)维护，配方位于environment-patches/，由versions/environment-patches.json选择。补丁脚本、固定输入、预期产物SHA及覆盖证据进入Git；APK每次构建执行所选配方并严格比对完整产物，失败立即中断。设备命令与全部依赖静态随APK提供，禁止运行时联网补齐。
+环境补丁按[补丁包指南](docs/guides/PATCH-AND-APK-BUILD.md)维护，配方位于environment-patches/，由versions/environment-patches.json选择。补丁脚本、固定输入、预期产物SHA及覆盖证据进入Git；APK每次构建执行所选配方并严格比对完整产物，失败立即中断。设备命令与全部依赖静态随APK提供，禁止运行时联网补齐。
 
 版本文件包含固定双语声明和数字修订；已有环境文件缺失、被修改或不匹配时跳过全部更新，不补写、不重置，恢复与其它启动供给不得绕过。覆盖历史补丁须验证全部已支持来源、用户变体与中断状态的等价效果；旧负载可不打包，旧版本身份/配方/摘要保留，不能以改旧摘要解决不可重建问题。
 
@@ -271,7 +271,7 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 ## 9. 文档写法
 
-- 根目录保留 README.md、AGENTS.md 和大写英文主题指南，多词用连字符连接；中文标题直接说明用途，不用含义不明的 NOTE。
+- 根目录说明文档只保留 `README.md` 和 `AGENTS.md`；中文主题指南放在 `docs/guides/`，采用大写英文文件名，多词用连字符连接；中文标题直接说明用途，不用含义不明的 NOTE。插件生成的 Agent 指令放在 `docs/agent-context/`，保持本机接入属性。
 - 操作指南优先回答如何准备、执行和更新。同一操作只在负责它的指南中详细说明，其它文档链接过去；Agent 流程留在 AGENTS 或 skill，版本、审核和详细验证结果留在权威记录。
 - 先写公共准备，再展开分项；同类操作保持一致顺序。标题与命令已说明用途时，不重复添加“用途／命令／注意事项”模板；参数选择优先用紧凑用法或表格。
 - 仅保留会影响选择、执行或结果的说明。覆盖、删除和重置后果紧邻命令，用一句话说清；不在各处重复验收声明和无关实现细节。
@@ -281,11 +281,11 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 <!-- pico-cli:plugin-context:pico-spatial-agentic-tools:start -->
 ## Plugin Context
 
-Also read `./PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md` for PICO Spatial plugin guidance.
+Also read `docs/agent-context/PICO-SPATIAL-AGENTIC-TOOLS.AGENTS.md` for PICO Spatial plugin guidance.
 <!-- pico-cli:plugin-context:pico-spatial-agentic-tools:end -->
 
 <!-- pico-cli:plugin-context:pico-general-agentic-tools:start -->
 ## Plugin Context
 
-Also read `./PICO-GENERAL-AGENTIC-TOOLS.AGENTS.md` for PICO Spatial plugin guidance.
+Also read `docs/agent-context/PICO-GENERAL-AGENTIC-TOOLS.AGENTS.md` for PICO Spatial plugin guidance.
 <!-- pico-cli:plugin-context:pico-general-agentic-tools:end -->

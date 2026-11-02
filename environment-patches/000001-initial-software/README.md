@@ -12,7 +12,7 @@
 | originalPackagesArchive | 基础软件原始编译包与官方签名、yay 具名版本归档及包身份/许可清单，供维护恢复 |
 | buildSysrootArchive | 编译项目自身 Guest 代码所需的 ARM 头文件和目标库，不随构建更新 |
 
-安装计划见 install-plan.json；目前由生产初始化的既有 rootfs-manager、runtime-supervisor 和签名包事务执行，不是任意 shell 执行器。旧环境禁止重新覆盖 guest-base/包数据库；后续更新使用独立定向补丁，并按[规范](../../ENVIRONMENT-PATCHES.md)验证替换、配置保留、中断恢复与覆盖等价。a1 未声明覆盖任何旧补丁，也未声明可以降级用户环境。
+安装计划见 install-plan.json；目前由生产初始化的既有 rootfs-manager、runtime-supervisor 和签名包事务执行，不是任意 shell 执行器。旧环境禁止重新覆盖 guest-base/包数据库；后续更新使用独立定向补丁，并按[规范](../../docs/guides/PATCH-AND-APK-BUILD.md)验证替换、配置保留、中断恢复与覆盖等价。a1 未声明覆盖任何旧补丁，也未声明可以降级用户环境。
 
 已发布材料保持不变。需要调整预装版本、组件源码或初始软件选择时，应生成新修订、发布新的具名附件并提交真实预期摘要，不能覆盖同名远端文件、改旧摘要或自动接受本机构建字节。初始软件目标版本与 APK 的默认应用版本必须一致，否则构建失败。
 

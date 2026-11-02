@@ -6,7 +6,7 @@
 
 ## 公共前提
 
-- 按[本机配置指南](CONFIGURATION.md)准备配置，按 [README](README.md#构建与验证)构建 Debug APK。
+- 按[本机配置指南](CONFIGURATION.md)准备配置，按 [README](../../README.md#构建与验证)构建 Debug APK。
 - 默认使用宿主显示环境；需要独立 X Server 时，按[本地显示配置](CONFIGURATION.md#本地显示环境)准备。
 
 ## 公共准备

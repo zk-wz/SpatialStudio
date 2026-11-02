@@ -10,7 +10,7 @@ Phase 1～5 底座已完成，Phase 6、6.1、6.2、6.3 进行中，Phase 8 开�
 
 ## 当前结果
 
-- 初始化配置与环境修订：固定镜像与统一构建配置已完成；已制定[离线补丁规范](../../ENVIRONMENT-PATCHES.md)，a1已固定GitCode软件输入并接入构建摘要门禁，[空缓存重建及完整Debug Gate通过](../research/initial-software-freeze-20261102.md)，另明确可替换操作、回退边界、双语数字版本/修改即退出更新、顺序执行及正式版本起点覆盖验证。已有环境执行器和商店Syu边界未实现，见[P8-001/002](phases/phase-8.md)及[P6.1-011](phases/phase-6.1.md)。
+- 初始化配置与环境修订：固定镜像与统一构建配置已完成；已制定[离线补丁规范](../guides/PATCH-AND-APK-BUILD.md)，a1已固定GitCode软件输入并接入构建摘要门禁，[空缓存重建及完整Debug Gate通过](../research/initial-software-freeze-20261102.md)，另明确可替换操作、回退边界、双语数字版本/修改即退出更新、顺序执行及正式版本起点覆盖验证。已有环境执行器和商店Syu边界未实现，见[P8-001/002](phases/phase-8.md)及[P6.1-011](phases/phase-6.1.md)。
 
 - 系统初始化：只取消原开发机rootfs/guest-base和默认快照字节门槛，其它校验保持；干净目录自行取得资源并通过独立Debug完整初始化，修复0555覆盖与旧仓库强制降级，最终普通Debug总构建和14项设备状态检查通过，验证安装已清理，见[P6.1-032](phases/phase-6.1.md)。
 

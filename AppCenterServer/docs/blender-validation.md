@@ -18,7 +18,7 @@ Arch Linux ARM当前extra仓库无Blender包；Blender5.2官方Linux下载列表
 
 当前本地testing批次`no-blender-20261018-r1`已由1.0.45生成并统一核验通过：376个冻结包、19个合集、21个下载应用、总计12,323,325,725字节，目录SHA-256为`59400ecf6a0c6f5f94b25b7b62501b18666f509747a5a97e74f43a548914c672`，发布文件中没有Blender合集。匹配Debug APK SHA-256为`bc4d56fd065c84044c263b12f04fc98879b47a956bf66c8390b5cfc78b956e65`；覆盖安装后只读取应用中心状态，客户端版本为1.0.45，“全部”22项、“其他应用”4项、已安装6项，完整导出无`blender`，未启动任何Guest图形应用或GPU故障路径。
 
-构建入口为`AppCenterServer/apps/blender/build.sh 5.2.2-1`，所有源码、下载、sysroot、编译与制品保存在该配方workspace。安装、卸载与启动命令见[真机应用指南](../../DEVICE-APPS.md#blender命令行候选)；启动可能再次触发全局GPU恢复，不属于产品验证或应用中心支持范围。应用说明保持空，数据清除能力未核实并保持不提供。
+构建入口为`AppCenterServer/apps/blender/build.sh 5.2.2-1`，所有源码、下载、sysroot、编译与制品保存在该配方workspace。安装、卸载与启动命令见[真机应用指南](../../docs/guides/DEVICE-APPS.md#blender命令行候选)；启动可能再次触发全局GPU恢复，不属于产品验证或应用中心支持范围。应用说明保持空，数据清除能力未核实并保持不提供。
 
 构建首次链接DNA代码生成器时，交叉链接器未找到OpenImageIO依赖的OpenEXR、Imath和OpenJPH；依赖文件均已核验存在。构建脚本已为所有已启用的便携依赖目录增加有界链接期搜索路径，并优先选择官方便携依赖配置，复编已通过DNA工具链接及ARM64代码生成，原错误消失。该失败发生在开发机链接阶段，不能推导目标设备缺少图形能力。
 

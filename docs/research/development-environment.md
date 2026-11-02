@@ -16,7 +16,7 @@ Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件
 
 Codex桌面应用的维护目标是当前版本的按需安装脚本，不把应用payload加入基础APK，也不以旧Deb摘要固定当前版本。已核对[厂商官方Arch安装器](https://learn.chatgpt.com/docs/linux/linux-app)会执行全系统Syu，与固定底座要求冲突，因此不采用。现有中心仍使用已发布chatgpt合集；符合固定底座的按需安装脚本、新chatgpt-bin身份及中心接入尚未实现，不能把历史供给称为新策略已经完成。
 
-底座维护按[补丁包指南](../../ENVIRONMENT-PATCHES.md)与[Phase 8](../progress/phases/phase-8.md)执行。每个补丁在environment-patches/独立构造，versions/environment-patches.json选择APK包含的补丁；只构建选择项，每次核对补丁完整产物的Git预期SHA，失败中断APK构建。补丁构建锁定下载和工具链，设备所需命令、组件与依赖预先打包，运行全离线。该补丁制品门禁独立于初始化rootfs/overlay不比较历史输出的规则。
+底座维护按[补丁包指南](../guides/PATCH-AND-APK-BUILD.md)与[Phase 8](../progress/phases/phase-8.md)执行。每个补丁在environment-patches/独立构造，versions/environment-patches.json选择APK包含的补丁；只构建选择项，每次核对补丁完整产物的Git预期SHA，失败中断APK构建。补丁构建锁定下载和工具链，设备所需命令、组件与依赖预先打包，运行全离线。该补丁制品门禁独立于初始化rootfs/overlay不比较历史输出的规则。
 
 环境版本文件为/etc/spatialdesktop/.environment-version，保存固定中英文声明及数字修订，Host另记上次成功修订。已有文件缺失、被修改或未知/不一致时跳过全部更新，不猜测或补写；新建环境才初始化基线。选中补丁按序执行并逐包成功记版；允许经过全来源、用户变体和中断状态等价验证的覆盖包替代历史负载，历史版本身份与配方保留。目前a1的软件输入冻结和APK组装摘要门禁已接入；已有环境的设备更新执行器、版本文件提交、历史覆盖验证及商店Syu边界仍待实现。前述版本文件规则是待实现契约，不表示当前启动已遵循退出更新策略。
 
@@ -75,7 +75,7 @@ Arch 还需全局 `aarch64-linux-gnu-gcc/g++`、`glslangValidator`、`flex`、`p
 
 Android SDK 需安装 Platform 36、可用 Build Tools 和 NDK；缺包由 bootstrap 报出全局 `android sdk install` 命令，不下载安装第二份 SDK。JDK 以项目 AGP 兼容范围为准，当前使用 JDK 21。项目固定 Rust 1.88.0 toolchain/targets 在全局 rustup 中按需补齐，缺少的 cargo-ndk/cargo-zigbuild 安装到全局 Cargo home，已有工具不强制替换。
 
-SDK/NDK/JDK/Gradle 路径解析与本机覆盖方法统一见[本机配置指南](../../CONFIGURATION.md#全局编译工具链)。初始化会生成被忽略的 `SpatialStudio/local.properties`，不把机器路径提交到 Git。
+SDK/NDK/JDK/Gradle 路径解析与本机覆盖方法统一见[本机配置指南](../guides/CONFIGURATION.md#全局编译工具链)。初始化会生成被忽略的 `SpatialStudio/local.properties`，不把机器路径提交到 Git。
 
 ## 3. 构建入口
 
@@ -197,7 +197,7 @@ Linux adb 以配置的 host/port 访问。`adb.server_host="auto"` 时，当前�
 默认路由对应的 Windows 地址；该地址随 WSL 网络变化，不能硬编码。
 
 Windows 防火墙仅放行本机配置中的 adb 程序/端口，来源限定当前 WSL NAT 子网。
-配置说明见 [本机配置指南](../../CONFIGURATION.md)，不在文档登记机器路径或网络枚举结果。
+配置说明见 [本机配置指南](../guides/CONFIGURATION.md)，不在文档登记机器路径或网络枚举结果。
 
 ## 7. Release 与真机边界
 
@@ -258,7 +258,7 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 
 ## 11. PICO CLI 与插件补充安装
 
-2026-10-30，按用户要求补齐现有 PICO CLI 环境。公开版 CLI 0.6.1、Node.js 24.20.0 和 npm 11.19.0 已存在；`pico-cli update --check --format json` 实时确认最新公开版同为0.6.1，未重装 CLI。安装入口与日常维护统一见[本机配置指南](../../CONFIGURATION.md#pico-cli-与-agent-插件)，官方依据为[安装初始化指南](https://developer.picoxr.com/document/pico-cli/quickstart-common/)与[配置说明](https://developer.picoxr.com/document/pico-cli/config/)。官方中文 Spatial llms.txt 已联网读取；中文 CLI 页面未能经网页工具读取，安装语法以本机0.6.1帮助和官方英文资料交叉核对。
+2026-10-30，按用户要求补齐现有 PICO CLI 环境。公开版 CLI 0.6.1、Node.js 24.20.0 和 npm 11.19.0 已存在；`pico-cli update --check --format json` 实时确认最新公开版同为0.6.1，未重装 CLI。安装入口与日常维护统一见[本机配置指南](../guides/CONFIGURATION.md#pico-cli-与-agent-插件)，官方依据为[安装初始化指南](https://developer.picoxr.com/document/pico-cli/quickstart-common/)与[配置说明](https://developer.picoxr.com/document/pico-cli/config/)。官方中文 Spatial llms.txt 已联网读取；中文 CLI 页面未能经网页工具读取，安装语法以本机0.6.1帮助和官方英文资料交叉核对。
 
 执行 `pico-cli plugin install --scope global --agent-tool codex --platform spatial --project . --yes --format json`，安装登记 pico-spatial-agentic-tools 0.6.1 和 pico-general-agentic-tools 0.1.1；返回 SUCCESS、restartRequired=true。安装器生成项目 context 和 AGENTS 引用，本机生成文件加入本地 Git exclude，不提交插件副本。原项目 `.pico-env.json` 只有知识库版本、平台和 workspace 三个字段，且与全局完全一致；备份后移除该旧指针，避免遮蔽全局 Codex 登记，不改变知识库版本或创建项目插件副本。
 

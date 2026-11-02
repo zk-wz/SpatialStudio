@@ -203,7 +203,7 @@ spatial-window-host统一绑定独立Task名称并供运行列表消费。用户
 用户指定官方 rootfs 的固定 URL/hash 基线不变；服务可以提供匹配升级集合，不能悄悄把
 APK 变成每次启动下载 rootfs。终端混入外源/未审包须识别并阻止商店继续混合更新。
 
-固定初始rootfs和guest-base底座，日常不提供通用滚动系统升级。新版APK按versions/environment-patches.json选择environment-patches/中的顺序补丁包，构建时逐包重建并核对Git预期SHA，运行命令与全部依赖离线随包提供。Guest的/etc/spatialdesktop/.environment-version保存固定中英文声明和数字修订；缺失、修改或内容匹配失败就跳过全部更新，不补写。Host保存上次成功修订并以执行日志协调原子提交，逐包成功才记版，保留原rootfs和用户数据。完整规范见[补丁包指南](../../ENVIRONMENT-PATCHES.md)。
+固定初始rootfs和guest-base底座，日常不提供通用滚动系统升级。新版APK按versions/environment-patches.json选择environment-patches/中的顺序补丁包，构建时逐包重建并核对Git预期SHA，运行命令与全部依赖离线随包提供。Guest的/etc/spatialdesktop/.environment-version保存固定中英文声明和数字修订；缺失、修改或内容匹配失败就跳过全部更新，不补写。Host保存上次成功修订并以执行日志协调原子提交，逐包成功才记版，保留原rootfs和用户数据。完整规范见[补丁包指南](../guides/PATCH-AND-APK-BUILD.md)。
 
 覆盖包须证明从每个历史来源、全新环境、用户变体和中断状态直接更新，与参考顺序链效果相同，才能把旧负载移出APK；历史版本身份、配方、摘要与证据保留。构建器只处理选中配方，历史构建失败通过经过验证的新覆盖包替代，不改旧摘要。应用/环境版本独立，商店安装及启动供给不能绕过固定底座或用户退出更新选择。规范、目录与空配置已建立，构建门禁、执行器及覆盖矩阵尚未实现，按P6.1-010/011和P8-001/002推进。
 
