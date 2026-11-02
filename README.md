@@ -10,7 +10,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 - 从项目根目录的 WSL2/Linux Bash 执行命令，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
 - 本机参数写入不提交的 `spatialstudio.local.toml`，设备操作统一使用 `scripts/adb-linux.sh`。
-- 当前开发与实验使用 Debug。改代码前先读[当前进展](docs/progress/progress.md)和所属阶段任务，完成后验证受影响模块。
+- 当前开发与实验使用 Debug。改代码前先读[当前进展](docs/progress/progress.md)和所属阶段任务；默认静态检查、构建并仅安装，测试由用户手动进行，只有当前会话明确授权才由 Agent 测试。
 - Git 提交由用户明确要求整理工作时触发；完整协作要求见 [AGENTS.md](AGENTS.md)。
 
 ## 首次配置
@@ -27,22 +27,25 @@ Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、
 
 ### 构建 Debug APK
 
-构建从官方来源取得固定摘要的rootfs，并按[初始软件补丁配置](versions/environment-patches.json)下载GitCode固定的编译后预装软件，组装并核验a1后打包，无需本机重新从滚动包库安装预装软件或预先启动应用服务；需要从应用中心下载其它软件时，再按[应用中心搭建指南](APP-CENTER.md)准备服务。构建Debug APK：
+构建从官方来源取得固定摘要的rootfs，并按[初始软件补丁配置](versions/environment-patches.json)下载GitCode固定的编译后预装软件，组装并核验a1后打包，无需本机重新从滚动包库安装预装软件或预先启动应用服务；需要从应用中心下载其它软件时，再按[应用中心搭建指南](APP-CENTER.md)准备服务。完成上述首次配置后，默认只编译打包并检查模块边界：
 
 ```bash
-./scripts/build-linux.sh --skip-bootstrap
+source scripts/lib/linux-common.sh
+configure_java_proxy
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain
 ```
+
+`./scripts/build-linux.sh --skip-bootstrap` 包含主机测试，是完整 Debug Gate；Agent 仅在当前会话明确获准测试时运行。
 
 ### Debug 真机
 
-连接头显后安装APK；smoke只读取现有APK与rootfs/overlay状态，不安装、启动应用或弹出测试窗口：
+连接头显后默认仅安装 APK，启动、初始化和测试由用户手动进行：
 
 ```bash
-./scripts/install-linux.sh --configuration Debug
-./scripts/smoke-device-linux.sh
+./scripts/install-linux.sh --configuration Debug --no-launch
 ```
 
-应用启动及[截图、编辑与空间贴图](DEVICE-APPS.md#截图编辑与空间贴图)见真机应用指南。窗口、GPU 等专项验证按所属阶段任务执行。
+安装脚本省略 `--no-launch` 会启动应用，Agent 默认必须保留该参数。应用启动及[截图、编辑与空间贴图](DEVICE-APPS.md#截图编辑与空间贴图)见真机应用指南；窗口、GPU 等专项及只读 smoke 均由用户手动执行，或在当前会话明确授权 Agent 测试后执行。
 
 ## 操作指南
 

@@ -8,8 +8,8 @@
 - 新 crate 必须入 workspace members 并登记；JNI 导出名与 Kotlin 全限定名严格对应；`Cargo.lock` 提交。
 - usvg使用固定归档及共享CSS补丁；独立Cargo操作前执行`bash scripts/prepare-usvg-linux.sh`，生成`upstream/build/usvg-0.48.1`。Gradle与完整构建已声明准备依赖，不编辑Cargo缓存。
 - host 单测必须保持跨平台；Unix 专用导入/实现用 `cfg(unix)` 明确隔离。
-- 质量门：`cargo fmt --all -- --check` + `cargo test --workspace` + cargo-ndk 4.1.2，
-  统一由 `scripts/build-linux.sh` 执行。
+- 默认执行静态分析、格式检查、必要编译打包及 Debug 仅安装；主机单测与设备测试交用户执行，只有当前会话明确授权 Agent 测试时才运行。下级模块的验证要求只定义验收证据，不构成自动测试授权，具体边界见[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)。
+- 完整质量门：`cargo fmt --all -- --check` + `cargo test --workspace` + cargo-ndk 4.1.2，统一由 `scripts/build-linux.sh` 执行；包含测试，不作为未授权测试时的默认构建入口。
 ## 协议镜像
 `runtime-ipc`（RUNTIME_IPC_VERSION=**7**，0/1001-1005/2001-2003/3001-3002/4001-4012/5001-5004/6001-6003/7001-7008/7101-7102/7201-7202/7301/9999；7000+ 属 package-schema/v5，不升会话 IPC）与 `crates/guest-init/src/protocol.rs`（PROTOCOL_VERSION=**7**，decode 单点校验）共享 `protocol/golden/*.json`。
 ## smithay vendoring

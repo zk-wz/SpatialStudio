@@ -1,5 +1,7 @@
 # upstream/ 开源上游源码区约定
 
+默认执行静态分析、补丁维护、必要编译打包及 Debug 仅安装，测试交用户手动完成；只有当前会话明确授权 Agent 测试，才执行主机测试、smoke 或真机回归。下文验证步骤只定义验收所需证据，未获授权时保留为待用户测试，不阻止修改与仅安装交付；执行边界见[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)。
+
 ## 责任与边界
 - git 上游用 **submodule**（`smithay/`、`proot/`、`libandroid-shmem/`）；项目补丁只放 `patches/<project>/`。
 - tarball（talloc）与构建缓存不提交。只提交本文件、补丁、`.gitmodules` 与 `versions/manifest.json` 登记。
@@ -29,7 +31,7 @@
 ## 约定
 - 上游改动先在 submodule 工作区验证，再生成可独立应用的 `.patch`；禁止只改克隆而不更新 `patches/`。
 - Mesa 是锁定 tarball，不是 submodule。新 GPU 源码改动必须先落 `patches/mesa/000N-*.patch`，再改构建脚本。
-- 升级 submodule：checkout 新 commit，父仓库记录 gitlink，重跑构建与真机回归。升级 Mesa：先改 `versions/manifest.json` 的 URL/版本/tarball sha256，再对**新** vanilla tarball 重放或重做 `patches/mesa/`。
+- 升级 submodule：checkout 新 commit，父仓库记录 gitlink，重跑构建并仅安装，真机回归交用户手动执行，当前会话明确授权 Agent 测试时才自行回归。升级 Mesa：先改 `versions/manifest.json` 的 URL/版本/tarball sha256，再对**新** vanilla tarball 重放或重做 `patches/mesa/`。
 - PRoot 补丁顺序：0001 process_vm、0002 外部优化参数、0003 Android string 声明、0004 shmem API 声明、0005 保留带 RET_DATA 编号的客户端 seccomp SIGSYS 分发，并恢复被 PRoot 吞掉的宿主陷阱改变的处理器与屏蔽状态。0005 按 Linux 原始 rt_sigaction ABI 跟踪成功设置信号处理器、fork/线程继承与 exec/reset；只修复已被吞掉且丢失处理器的陷阱，不取消过滤器或重执行被拒绝调用，保留无编号兼容与 PRoot avoider 分支。状态恢复仅覆盖原生 AArch64/x86_64，不能据此宣称全部沙箱兼容。0006撤回unshare/setns假成功和clone/clone3的namespace标志删改，保留真实内核结果；不授予宿主缺失的能力，mount/chroot路径虚拟化仍非安全隔离。0007撤回按JITCode:/opcache_lock/lib/apk/exec/名称强制memfd失败的特判，保留真实创建与封印结果；不伪造可执行映射或绕过宿主执行权限。
 - PRoot0008将原始调用交给内核过滤后才模拟，保留零标记客户端陷阱；无法安全中介时拒绝安装过滤器。宿主与客户端同为TRAP时不能判定来源，保守分发，不承诺所有允许调用仍可模拟。libandroid-shmem0001修复key路径、创建/查找和权限错误无限重试，使用现有PROOT_TMP_DIR/TMPDIR；补丁由同一PRoot构建入口应用。
 - PRoot0009保留已完成statx的内核错误与字段，目录成功结果不再反查FD路径；普通文件沿用进入阶段已翻译路径，保留link2symlink及虚拟身份处理。仅显式SIGSYS兼容路径使用stat降级，不用ctime伪造出生时间，真实拒绝不改成成功；来源/hash见版本清单，回归覆盖原生、加速、ptrace与宿主陷阱。
@@ -76,8 +78,7 @@ Guest Mesa 版本、tarball URL/SHA-256、meson 选项、artifact sha256 和补�
    `scripts/build-mesa-linux.sh`。脚本在 artifact 已存在时**跳过重编**。
 8. 更新 `mesa.artifactSha256`；上调 `GuestProvisioner.GPU_PROVISION_REV`
    （marker 不含新 rev 时 guest 仍用旧 `/opt/spatial-gpu`）。
-9. Debug 真机 `scripts/smoke-device-linux.sh --full --quick`，写回
-   `docs/research/device-validation-phase4.md`。未重编、未上机不得把新补丁写成已验证。
+9. 构建并仅安装后交用户完成 Debug 真机回归；当前会话明确授权 Agent 测试时才自行执行 `scripts/smoke-device-linux.sh --full --quick` 及受影响运行检查。有实际结果后写回 `docs/research/device-validation-phase4.md`，未重编、未上机不得把新补丁写成已验证。
 
 构建缓存以锁定源码包、补丁、构建脚本与编译模式摘要匹配；输入变化清理旧对象，成功编译后记录摘要。tarball重新解包会恢复旧头文件mtime，不能依靠Ninja时间戳判断撤回字段后的对象布局一致。
 

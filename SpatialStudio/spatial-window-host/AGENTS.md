@@ -118,7 +118,7 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
 
 全功能键盘仅复用经PicoPcKeyboardSupport核验的系统PicoIME私有PC协议：inputType精确26、keyCodeCommand中的Windows VK独立映射到Linux evdev，不将PC键码交给Android映射。校验当前选中/启用IME、API及已真机验证的完整APK指纹，未知实现拒绝；首次哈希在IO线程有界运行，缓存仅覆盖不可变系统APK身份，选择与启用状态每次重查。切换协议先提交当前组合并退役旧连接；当前连接且窗口有焦点才接收按下，失焦/键盘关闭/端点销毁/模式切换释放PC键，旧连接回调拒绝。物理键和PC键分别持有、按并集合投递，释放一种来源不能释放另一来源仍按住的键；日志不写私有回调正文或键码。
 
-JVM单测覆盖纯逻辑（spec/px、registry/generation、显式恢复、竞态、tag、bundle键、约束和按钮/指针定位）。smoke全部模式仅只读，不能替代容器或Activity实际行为；按本轮最小窗口预算验证受影响动作，不默认运行开窗矩阵。
+默认静态分析、修改、必要构建并仅安装，测试交用户手动执行；只有当前会话明确授权 Agent 测试时才运行本节测试及受影响动作检查。JVM单测覆盖纯逻辑（spec/px、registry/generation、显式恢复、竞态、tag、bundle键、约束和按钮/指针定位）；smoke全部模式仅只读，不能替代容器或Activity实际行为。已授权的动态验证遵守本轮最小窗口预算，不默认运行开窗矩阵；未测试项保持待验证。
 媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判、动态 hash 与外缘/四角 alpha；
 实际 TextureView 像素、reference 一致性、四角、destroy/create 后续播仍由
 `scripts/test-media-player-linux.sh` 真机断言。

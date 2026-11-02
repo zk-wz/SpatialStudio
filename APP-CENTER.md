@@ -73,10 +73,11 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 本地供给未发布、缺包或与APK清单不匹配只输出构建警告，不阻止Debug客户端生成；实际安装仍验证签名与兼容性。默认构建读取[当前构建输入](AppCenterServer/apps/defaults.json)选择客户端清单，在本机安装并打包guest-base，默认应用由已有合集或公开下载自动准备；不需要原开发机备份或冻结快照。详见[默认软件供给](AppCenterServer/docs/initial-apps-validation.md)。连接头显后执行：
 
 ```bash
-./scripts/build-linux.sh --skip-bootstrap
+source scripts/lib/linux-common.sh
+configure_java_proxy
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain
 python3 AppCenterServer/scripts/device.py
-./scripts/install-linux.sh --configuration Debug
-./scripts/smoke-device-linux.sh --configuration Debug
+./scripts/install-linux.sh --configuration Debug --no-launch
 ```
 
 显式构建其它客户端清单时只选择清单，不传冻结底座参数：
@@ -84,10 +85,12 @@ python3 AppCenterServer/scripts/device.py
 ```bash
 source scripts/lib/linux-common.sh
 configure_java_proxy
-bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug testDebugUnitTest checkModuleBoundaries -PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json" --console=plain
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries -PappCenterSelection="AppCenterServer/apps/client-versions/<客户端版本>.json" --console=plain
 ```
 
-完成后按[真机应用指南](DEVICE-APPS.md)打开管理页，从应用中心安装应用。若设备现有 APK 与 Debug 签名不同，卸载换装会清除应用数据、rootfs 和 Linux home，需要先备份并重新安装环境。
+默认保留 `--no-launch` 仅安装，应用启动、初始化和测试由用户手动完成；Agent 只有在当前会话明确获准测试时才运行测试、smoke 或启动应用。`build-linux.sh` 包含主机测试，同样受此授权边界约束。
+
+安装完成后由用户按[真机应用指南](DEVICE-APPS.md)打开管理页，从应用中心安装应用。若设备现有 APK 与 Debug 签名不同，Agent 保留数据并报告冲突；卸载换装会清除应用数据、rootfs 和 Linux home，需有当前会话明确的数据清除授权及备份恢复安排。
 
 ## 更新供给
 

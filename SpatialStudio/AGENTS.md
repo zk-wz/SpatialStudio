@@ -29,7 +29,8 @@ WSL/Linux Bash 管线构建；Android Studio 2025.1.x 仅作可选 IDE/PICO 插�
 - 禁止任何模块反向依赖 `:app`（`gradlew checkModuleBoundaries` 强制）。
 - 新增依赖必须经 `gradle/libs.versions.toml`；版本冻结指针 = repo 根 `versions/manifest.json`。
 - `keystore/`、`keystore.properties`、`local.properties` 是本机 gitignored 资产，不得提交、不得写死路径。
-- 完整 Debug Gate：`./scripts/build-linux.sh`；Arch 与 Ubuntu 共用同一 bootstrap，工具已就绪时可传 `--skip-bootstrap`。单独运行 Gradle 前从仓库根加载 `scripts/lib/linux-common.sh`，使用全局 SDK/NDK、Java 与 Gradle/PICO 缓存，再执行 `bash SpatialStudio/gradlew -p SpatialStudio <task>`；常用任务为 `assembleDebug test testDebugUnitTest checkModuleBoundaries`。
+- 默认遵循[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)：加载 `scripts/lib/linux-common.sh` 并配置 Java 代理后，运行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`，再用 `./scripts/install-linux.sh --configuration Debug --no-launch` 仅安装，测试由用户手动进行；模块内真机或运行验证要求只定义证据标准，不构成 Agent 测试授权。
+- 完整 Debug Gate：`./scripts/build-linux.sh`，包含主机测试，只有当前会话明确授权 Agent 测试时才执行；Arch 与 Ubuntu 共用同一 bootstrap，工具已就绪时可传 `--skip-bootstrap`。单独运行 Gradle 前从仓库根加载 `scripts/lib/linux-common.sh`，使用全局 SDK/NDK、Java 与 Gradle/PICO 缓存；`test`、`testDebugUnitTest` 等测试任务同样须有当前会话授权。
 
 ## 模块级文档
 
