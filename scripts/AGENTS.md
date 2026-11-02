@@ -28,7 +28,7 @@
 
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
 
-- `fetch-shared-fonts-linux.sh`：从初始软件补丁a1的固定GitCode编译后输入准备字体和许可，不再在普通APK构建中请求GitHub字体源；原始字体构造脚本只供新补丁维护。
+- `fetch-shared-fonts-linux.sh`：从所选初始软件配方的固定输入准备字体和许可，字体构造脚本供配方维护使用。
 
 - `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。带补丁的 host PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
 - `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先执行统一 bootstrap，使用全局 Gradle/PICO 缓存增量构建，保留 Rust fmt/test、Gradle assemble/test/模块边界、arm64-only、16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs 的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
@@ -68,6 +68,8 @@ PRoot netlink回归在外层安装真实seccomp ERRNO策略，分别拒绝AF_NET
 补丁系列幂等检查由lib/check-patch-series.py在项目tmp的独立副本逆序验证，处理后续补丁覆盖早期补丁的情况；不在实际工作区反向应用补丁。Android共享内存key检查使用scripts/tests/android-shmem-key.c，核对失败及时返回及真实创建/查找/删除，不创建窗口。
 
 ## 当前设备入口
+
+GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 制品管理](../docs/guides/GITCODE.md)执行。
 
 - Debug management_resize只选择已绑定管理主面板，经:spatial-window-host的PICO适配器请求物理像素尺寸；回执只证明调用完成，必须读取management_windows并查看management_capture核对实际边界、列数及布局，不操作Linux或媒体窗口。
 

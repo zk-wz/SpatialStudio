@@ -18,32 +18,11 @@ GitCode 仅供开发机恢复安装包，运行中的客户端仍访问本机 HT
 
 下载逐个执行 Range 续传、整体 SHA-256 和成员校验，成功后原子公开完整包；以本机 RSA-3072 目录密钥签署完整批次的元数据，内部包/数据库原签名保持。运行中的两个服务自动识别新增的签名发布与安装包，补下载后客户端重试即可，无需重启。修改端口、来源 ID、地址或证书仍需重启服务并重建相应客户端。
 
-公开清单固定自身的历史批次及 selection，源码默认客户端由 apps/defaults.json 选择。两者不匹配或本地包不齐仅记录 Debug 构建警告；实际安装必须匹配 APK 固定版本、启动契约及底座并通过签名。新开发机不需要原发布者私钥、应用源码或编译域；恢复历史包不等于获得当前 APK 的全部构建资产。验证见[恢复记录](bootstrap-validation.md)。
+公开清单固定批次及 selection，源码默认客户端由 apps/defaults.json 选择。两者不匹配或本地包不齐仅记录 Debug 构建警告；实际安装必须匹配 APK 固定版本、启动契约及底座并通过签名。下载恢复使用本机目录信任，构建资产按 APK 补丁配置准备。验证见[恢复记录](bootstrap-validation.md)。
 
 ## 配置与版本
 
-### 按需上传 GitCode 日期批次
-
-GitCode 附件上传由开发者显式调用，不跟随应用构建、管理员确认或本地目录发布自动运行。先用 `build-release.py` 生成并核验与所选客户端清单匹配的本地签名目录及完整合集；上传是存储操作，不改变应用的管理员审核状态。GitCode [PAT](https://docs.gitcode.com/docs/help/home/user_center/security_management/user_pat/)需由有目标仓库写权限的账户创建；仅授予仓库所需权限并设置有效期。用 `upload-gitcode.py --set-token` 隐藏输入到项目忽略的 `.secrets/gitcode/token`，权限设为 `0600`，在不提交的 `spatialstudio.local.toml` 添加与示例配置相同的 `[gitcode]` 表；不要在命令行、URL清单或日志中写令牌。
-
-公开配置格式见 `spatialstudio.local.example.toml`，不含真实PAT的文件模板为[gitcode-token.example](../bootstrap/gitcode-token.example)。令牌轮换只替换本机 `token_file` 指向的文件；仓库变更修改本机 `[gitcode].owner/repo`。以下命令只读取成员权限，输出角色和Tag创建权限，不创建Release；实际附件写入能力以授权的首批上传结果为准。
-
-```bash
-python3 AppCenterServer/scripts/upload-gitcode.py --check-auth
-```
-
-工具使用 GitCode 官方[创建Release](https://docs.gitcode.com/docs/apis/post-api-v-5-repos-owner-repo-releases/)、[获取附件上传地址](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-releases-tag-upload-url/)和[按Tag查询Release](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-releases-tags-tag/)接口。API优先通过Authorization头传PAT；个别要求查询参数的部署仅在401或上传地址接口400时退回官方文档指定参数，脚本不会输出该请求URL。上传地址为临时PUT地址，只把Release返回的 `browser_download_url` 写入清单。
-
-```bash
-python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/apps/client-versions/<客户端版本>.json --previous AppCenterServer/bootstrap/gitcode-app.json --package <包身份> --dry-run
-python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/apps/client-versions/<客户端版本>.json --previous AppCenterServer/bootstrap/gitcode-app.json --package <包身份>
-```
-
-默认Tag为 `apps-YYYY-MM-DD`，标题为调用当天日期；同日另发一批用 `--tag apps-YYYY-MM-DD-2`。`--package` 可重复指定本批包身份；不指定时上传当前签名发布缺少直链的全部合集。多个旧完整清单或 `gitcode-<tag>-assets.json` 附件记录可重复传 `--previous`；工具只复用包身份、版本、文件名、大小和SHA-256全相同的公开附件。每批输出独立附件记录；当前签名发布的全部合集都已有直链时，才同时输出 `gitcode-<tag>.json` 完整恢复清单，供 `bootstrap-local.py --manifest <完整清单> --package <包名>` 快速搭建本地服务。共享数据库变化可能改变全部合集哈希，此时只上传部分应用无法生成完整恢复清单。旧批次与其直链保留，当前Debug客户端的运行目录和HTTPS来源不随上传切换。中断后原命令加 `--resume`，工具会匿名完整下载并核对该Tag已有附件的大小与SHA-256后继续，不覆盖同名附件或清单。
-
-若只发布历史应用且不要求恢复同批其它应用，显式添加`--package <包名> --selected-only`，只校验所选合集并生成对应子集恢复清单；内部数据库与基线保持原批次，不与其它批次混合。当前Typora使用此方式独立发布，见[发布核对](gitcode-release-audit-20261101.md)。
-
-GitCode现有附件的匿名HEAD可能返回401，因此工具用匿名单字节Range请求核对新附件公开可读及总大小；恢复时最多并行下载三份已有附件，按8 MiB分段读取并逐段校验Content-Range、总大小和实际长度，最终核对完整SHA-256；临时CDN地址仅在内存中复用，429/503按Retry-After有界等待，本地合集仍检查内部成员，所有已有附件通过后才继续写入。只有新的公开清单完成后才用于搭建；上传成功本身不授予应用审核，也不代表Android Release或头显验收。
+GitCode 的制品范围、Tag、标题、凭据、上传、复用和清理统一见[GitCode 制品管理](../../docs/guides/GITCODE.md)。本指南负责本地合集构造、签名目录及 HTTPS 服务部署。
 
 本机配置读取被Git忽略的spatialstudio.local.toml：
 
@@ -222,4 +201,4 @@ python3 AppCenterServer/scripts/verify-bundles.py --release-id <新发布ID>
 
 切换本机来源前，可用--release-id核验指定已发布目录。
 
-按包上传只验证所选目标，不要求本机保存未选择的历史包。需要为历史单个应用生成独立恢复清单时，上传命令同时指定`--package <包名> --selected-only`；清单继续绑定该原签名批次的数据库、入口版本和客户端选择，不冒充当前全量商店清单，也不切换默认来源。
+指定应用子集的上传与恢复清单生成见[GitCode 制品管理](../../docs/guides/GITCODE.md#上传应用中心合集)。

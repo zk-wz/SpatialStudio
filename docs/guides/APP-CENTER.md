@@ -1,6 +1,6 @@
 # 应用中心开发环境搭建
 
-本指南用于从 GitCode 恢复应用安装包，并搭建 Debug 客户端使用的本地服务。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入 `spatialstudio.local.toml`。
+本指南用于从 GitCode 恢复应用安装包，并搭建 Debug 客户端使用的本地服务。GitCode 发布与维护按[制品管理指南](GITCODE.md)执行。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入不提交的 `spatialstudio.local.toml`。
 
 ## 分发方式
 
@@ -70,7 +70,7 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 
 ### 4. 构建并连接 Debug 客户端
 
-本地供给未发布、缺包或与APK清单不匹配只输出构建警告，不阻止Debug客户端生成；实际安装仍验证签名与兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，在本机安装并打包guest-base，默认应用由已有合集或公开下载自动准备；不需要原开发机备份或冻结快照。详见[默认软件供给](../../AppCenterServer/docs/initial-apps-validation.md)。连接头显后执行：
+本地供给未发布、缺包或与 APK 清单不匹配只输出构建警告，不阻止 Debug 客户端生成；实际安装仍验证签名与兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)取得固定输入并构造所选环境补丁，准备 guest-base 及默认应用资产。构建规则见[补丁构造与 APK 构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
 
 ```bash
 source scripts/lib/linux-common.sh
@@ -80,7 +80,7 @@ python3 AppCenterServer/scripts/device.py
 ./scripts/install-linux.sh --configuration Debug --no-launch
 ```
 
-显式构建其它客户端清单时只选择清单，不传冻结底座参数：
+显式构建其它客户端清单时指定清单路径：
 
 ```bash
 source scripts/lib/linux-common.sh
@@ -96,34 +96,9 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 
 更换安装包、下载地址或重新生成已过期目录时，使用新的 `release_id`，再运行搭建脚本并重启服务。已安装的 APK 仍访问其固定发布 ID，需要同时保留对应目录和安装包。
 
-更新 GitCode 批次时，同步[下载清单](../../AppCenterServer/bootstrap/gitcode-app.json)中的固定直链、大小、hash 和客户端 `selection`，保持合集数据库与 APK 基线一致。指定其它客户端清单时，须先生成匹配的本地供给，不能仅按版本号大小选择。
+GitCode 制品分类、发布命名、凭据、上传和清理统一按[GitCode 制品管理](GITCODE.md)执行。恢复入口使用[公开清单](../../AppCenterServer/bootstrap/gitcode-app.json)，合集、数据库和 APK 基线须与指定客户端清单一致。
 
 应用编译、依赖补齐和合集发布见[本地供给操作](../../AppCenterServer/docs/local-testing.md)；只恢复开发服务时直接复用已发布安装包。
-
-### GitCode 批次维护
-
-
-令牌丢失时登录GitCode，依次进入头像→个人设置→访问令牌→新建访问令牌，为目标仓库选择Release及附件上传所需权限并设置有效期；保存后完整令牌只显示一次。遗失且无法确认保管情况的旧令牌在新令牌验证成功后撤销。官方说明见[个人访问令牌](https://docs.gitcode.com/docs/help/home/user_center/security_management/user_pat/)。
-
-在本机项目根目录执行隐藏输入命令，粘贴新PAT并回车；正文不回显、不进入命令历史，以0600原子保存到`.secrets/gitcode/token`，不上传任何文件：
-
-```bash
-python3 AppCenterServer/scripts/upload-gitcode.py --set-token
-python3 AppCenterServer/scripts/upload-gitcode.py --check-auth
-```
-
-`.secrets/`是持久凭据目录，禁止按临时文件清理，必须独立安全备份；令牌、目录签名私钥、项目OpenPGP密钥环和开发TLS均放在这里，进程PID与日志仍放tmp。公钥不能还原私钥：缺原签名私钥时只能恢复备份，或明确执行密钥轮换及客户端/仓库信任迁移；不得换钥后冒充原签名。已经验签的旧包可直接上传，不需要重签。
-
-新增应用或升级后，需要构建并上传指定合集时按 [AppCenterServer 协作约定](../../AppCenterServer/AGENTS.md)执行，说明匹配的客户端清单、本批包名和日期Tag；应用功能审核按[根协作约定](../../AGENTS.md#72-应用接入与部署)执行。上传前可用 `python3 AppCenterServer/scripts/upload-gitcode.py --check-auth` 检查授权，具体批量上传命令见[本地供给操作](../../AppCenterServer/docs/local-testing.md#按需上传-gitcode-日期批次)。
-
-| 维护文件 | 修改内容 |
-|---|---|
-| `spatialstudio.local.toml` 的 `[gitcode]` 与 `.secrets/gitcode/token` | 仓库owner/repo、令牌文件路径与真实PAT；仅保留本机，PAT文件权限为0600 |
-| [公开配置示例](../../spatialstudio.local.example.toml)与[令牌模板](../../AppCenterServer/bootstrap/gitcode-token.example) | 分享配置格式和占位值；不填写真实PAT |
-| `AppCenterServer/apps/<应用>/app.json`、`versions/*.json`、`apps/client-versions/*.json` | 新应用、固定包版本、依赖及匹配客户端输入 |
-| `AppCenterServer/bootstrap/gitcode-<tag>-assets.json`、`gitcode-<tag>.json` | 上传工具生成的公开附件记录；同一签名发布的直链齐备后生成完整恢复清单 |
-
-新清单用 `bootstrap-local.py --manifest <完整清单> --package <包名>` 按需恢复；下载全部显式加 `--all`。保留已有批次，合集的数据库和资产基线须一致；部分附件记录不能直接用于完整搭建。
 
 ## 检查与维护
 

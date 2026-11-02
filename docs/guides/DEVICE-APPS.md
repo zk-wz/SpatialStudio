@@ -6,7 +6,7 @@
 
 - 按[本机配置指南](CONFIGURATION.md)配置连接并填写 `device.serial`，在头显上允许 USB 调试。
 - 按 [README](../../README.md#构建与验证)构建、安装 Debug，并完成 rootfs 安装；下方启动入口仅用于 Debug。
-- foot、宿主播放器和内置文件管理器随APK提供；首次环境准备会安装Firefox、imv和Mousepad，其它应用按需安装。Thunar可选安装，不再预装。
+- foot、宿主播放器和内置文件管理器随APK提供；首次环境准备会安装Firefox、imv和Mousepad，其它应用按需安装。Thunar可选安装。
 
 ## 窗口工具与拖动滚动
 
