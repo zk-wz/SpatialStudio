@@ -68,3 +68,5 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 - onWindowPresentationChanged 只在 native 目标帧成功后到达；主线程按 revision 退役旧端点，释放其输入租约、Surface 与 IME，再调用 window-host 的显示退役接口。onWindowRequest 和 nativeSurfaceReady 透传 presentationRevision；旧端点退出不等于 nativeCloseWindow。
 
 - 宿主截图经clipboardSetImage/nativeClipboardSetImage传递至单一合成器，PNG上限16MiB；不转为文字或按应用名称路由。实际图片消费与Android URI授权各自验证，不把剪贴板入队当作应用粘贴成功。
+
+- onFeatherTransition透传v4新旧不可变GPU HardwareBuffer引用及初始进度，onFeatherBlend只更新有限标量、不重取HB、稳定WindowId、当前Surface handle与实际目标尺寸；校验存活及256×224，JNI再检查FP16并取得原生引用。无CPU像素数组或四圆参数。整窗opacity由显示侧控制，不经接口重绘Guest；几何关系、family与GPU遮罩生成属于spatial-window-host，不能按应用名称特判。

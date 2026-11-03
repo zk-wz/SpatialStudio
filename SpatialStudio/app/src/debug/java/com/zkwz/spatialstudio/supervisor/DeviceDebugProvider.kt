@@ -32,6 +32,27 @@ class DeviceDebugProvider : ContentProvider() {
         val result = resultFile(requestId)
         result.delete()
         when (method) {
+            "model_workspace_host_capture" -> Handler(Looper.getMainLooper()).post {
+                val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
+                com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.capture(host,extras?.getString("windowId").orEmpty(),extras?.getString("panelKey"),
+                    File(result.parentFile,"${result.nameWithoutExtension}.png")) {body ->
+                    writeResultAsync(result,body.put("schemaVersion",SCHEMA_VERSION).put("operation",method).put("requestId",requestId))
+                }
+            }
+            "model_workspace_state", "model_workspace_resize", "model_workspace_restore_management", "model_workspace_host_input" -> {
+                Handler(Looper.getMainLooper()).post {
+                    val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
+                    val accepted=if(method=="model_workspace_host_input")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.input(
+                        host,extras?.getString("windowId").orEmpty(),extras?.getString("panelKey"),extras?.getString("x")?.toFloatOrNull()?:-1f,
+                        extras?.getString("y")?.toFloatOrNull()?:-1f,extras?.getString("hover"))
+                    else if(method=="model_workspace_restore_management")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.restoreManagement(host)
+                    else if(method=="model_workspace_resize")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.resize(
+                        host,extras?.getString("windowId").orEmpty(),extras?.getString("action").orEmpty(),
+                        extras?.getString("width")?.toIntOrNull()?:0,extras?.getString("height")?.toIntOrNull()?:0)else true
+                    writeResultAsync(result,com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.state(host)
+                        .put("schemaVersion",SCHEMA_VERSION).put("operation",method).put("requestId",requestId).put("accepted",accepted))
+                }
+            }
             "credential_keyring_state" -> {
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 graph.appScope.launch(Dispatchers.IO) {

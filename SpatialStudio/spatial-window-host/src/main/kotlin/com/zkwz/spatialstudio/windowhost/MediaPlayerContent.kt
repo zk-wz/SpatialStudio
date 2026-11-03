@@ -198,7 +198,7 @@ internal fun MediaPlayerContent(
                 }
             }
             if (panel == PlayerPanel.SETTINGS) {
-                SpatialPopup(onDismissRequest = { touched(); panel = PlayerPanel.NONE },
+                WorkspaceSpatialPopup(onDismissRequest = { touched(); panel = PlayerPanel.NONE },
                     modifier = Modifier.requiredSize(PLAYER_PANEL_WIDTH, PLAYER_PANEL_HEIGHT),
                     popupPositionProvider = panelPosition, cornerRadius = 16.dp,
                     defaultMinWidth = PLAYER_PANEL_WIDTH, defaultMinHeight = PLAYER_PANEL_HEIGHT,

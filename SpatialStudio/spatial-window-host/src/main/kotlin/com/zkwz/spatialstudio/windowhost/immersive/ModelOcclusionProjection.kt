@@ -1,0 +1,96 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.Vector3
+import kotlin.math.abs
+
+/** A view aperture intersected with a receiver plane, without a 3D cone, grid or perspective divide. */
+internal class ModelOcclusionProjection(eye: Vector3,origin: Vector3,u: Vector3,v: Vector3,halfWidth: Float,halfHeight: Float) {
+    private val planes=FloatArray(18)
+    private val valid=abs(eye.z)>.00001f && halfWidth>0 && halfHeight>0 &&
+        listOf(eye,origin,u,v).all {it.x.isFinite() && it.y.isFinite() && it.z.isFinite()}
+    init {
+        val sign=if(eye.z>=0)1f else -1f
+        // D, Nx, Ny describe intersection coordinates (Nx/D, Ny/D) at the aperture.
+        val d=floatArrayOf(-sign*u.z,-sign*v.z,sign*(eye.z-origin.z))
+        val nx=floatArrayOf(sign*(eye.z*u.x-eye.x*u.z),sign*(eye.z*v.x-eye.x*v.z),sign*(eye.z*origin.x-eye.x*origin.z))
+        val ny=floatArrayOf(sign*(eye.z*u.y-eye.y*u.z),sign*(eye.z*v.y-eye.y*v.z),sign*(eye.z*origin.y-eye.y*origin.z))
+        for(i in 0..2) {
+            planes[i]=halfWidth*d[i]+nx[i]
+            planes[3+i]=halfWidth*d[i]-nx[i]
+            planes[6+i]=halfHeight*d[i]+ny[i]
+            planes[9+i]=halfHeight*d[i]-ny[i]
+            planes[12+i]=d[i]
+        }
+        planes[14]-=.000001f
+        // sign*p.z >= 0 means the receiver is in front of the aperture, between it and the eye.
+        planes[15]=sign*u.z;planes[16]=sign*v.z;planes[17]=sign*origin.z
+    }
+    fun region(receiverInFront: Boolean): ModelOverlapRegion {
+        if(!valid)return ModelOverlapRegion.EMPTY
+        var fullyInside=true
+        // Reject disjoint quads and share fully-covered rectangles without allocating clipping buffers.
+        for(plane in 0..5) {
+            val flip=if(plane==5 && !receiverInFront)-1f else 1f
+            val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip
+            val c=planes[plane*3+2]*flip-if(plane==5 && !receiverInFront).00001f else 0f
+            if(maxOf(c,c+a,c+b,c+a+b)<0f)return ModelOverlapRegion.EMPTY
+            if(minOf(c,c+a,c+b,c+a+b)<0f)fullyInside=false
+        }
+        if(fullyInside)return ModelOverlapRegion.FULL
+        var input=FloatArray(24)
+        var output=FloatArray(24)
+        input[2]=1f;input[4]=1f;input[5]=1f;input[7]=1f
+        var count=4
+        for(plane in 0..5) {
+            val flip=if(plane==5 && !receiverInFront)-1f else 1f
+            val a=planes[plane*3]*flip;val b=planes[plane*3+1]*flip;val c=planes[plane*3+2]*flip-if(plane==5 && !receiverInFront).00001f else 0f
+            var ax=input[(count-1)*2];var ay=input[(count-1)*2+1];var da=a*ax+b*ay+c
+            var next=0
+            for(i in 0 until count) {
+                val bx=input[i*2];val by=input[i*2+1];val db=a*bx+b*by+c
+                if((da>=0)!=(db>=0)) {
+                    val t=da/(da-db)
+                    output[next*2]=ax+(bx-ax)*t;output[next*2+1]=ay+(by-ay)*t;next++
+                }
+                if(db>=0) {output[next*2]=bx;output[next*2+1]=by;next++}
+                ax=bx;ay=by;da=db
+            }
+            if(next<3)return ModelOverlapRegion.EMPTY
+            val swap=input;input=output;output=swap;count=next
+        }
+        return ModelOverlapRegion.create(input.copyOf(count*2))
+    }
+}
+
+internal class ModelOverlapRegion private constructor(val vertices: FloatArray,val area: Float,val centerX: Float,val centerY: Float) {
+    fun contains(x: Float,y: Float): Boolean {
+        for(i in vertices.indices step 2) {
+            val j=(i+2)%vertices.size
+            if((vertices[j]-vertices[i])*(y-vertices[i+1])-(vertices[j+1]-vertices[i+1])*(x-vertices[i])<-.000001f)return false
+        }
+        return vertices.isNotEmpty()
+    }
+    companion object {
+        val EMPTY=ModelOverlapRegion(floatArrayOf(),0f,0f,0f)
+        val FULL=ModelOverlapRegion(floatArrayOf(0f,0f,1f,0f,1f,1f,0f,1f),1f,.5f,.5f)
+        fun create(vertices: FloatArray): ModelOverlapRegion {
+            var twiceArea=0.0;var x=0.0;var y=0.0
+            for(i in vertices.indices step 2) {
+                val j=(i+2)%vertices.size
+                val cross=vertices[i].toDouble()*vertices[j+1]-vertices[j].toDouble()*vertices[i+1]
+                twiceArea+=cross;x+=(vertices[i]+vertices[j])*cross;y+=(vertices[i+1]+vertices[j+1])*cross
+            }
+            if(twiceArea<=1e-10)return EMPTY
+            return ModelOverlapRegion(vertices,(twiceArea*.5).toFloat().coerceIn(0f,1f),(x/(3*twiceArea)).toFloat(),(y/(3*twiceArea)).toFloat())
+        }
+        fun unionCoverage(regions: List<ModelOverlapRegion>): Float {
+            if(regions.isEmpty())return 0f
+            if(regions.any {it===FULL})return 1f
+            if(regions.size==1)return regions[0].area
+            // Only the multi-source union uses a bounded raster; pair detection and local coverage are exact.
+            var covered=0
+            for(y in 0 until 18)for(x in 0 until 32)if(regions.any {it.contains((x+.5f)/32,(y+.5f)/18)})covered++
+            return covered/(32f*18f)
+        }
+    }
+}

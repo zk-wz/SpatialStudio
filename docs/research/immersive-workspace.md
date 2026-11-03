@@ -1,0 +1,131 @@
+# Shared 与沉浸工作区组件
+
+> 更新：2026-11-02；任务：P6-039；SDK BOM 6.1.9，目标PICO Swan/PICO OS 6.2.0/API36。用户确认初版效果有效；组件接口、动画及缩放显隐进入后续实现，当前范围见[组件与缩放契约](immersive-window-components.md)，不继承旧Demo为新版全部通过。
+
+## 1. 当前产品约定
+
+默认入口仍为 Shared Space 的 PICO 窗口。主窗口标题栏提供“沉浸模式”按钮，进入后按钮变为“Shared 模式”；两边都先显示确认框，明确切换会销毁 SpatialStudio 中所有已打开应用窗口，未保存内容可能丢失。用户确认已经保存后，才关闭窗口并切换。模式选择目前为进程内状态，冷进程启动默认 Shared。
+
+这是用户本轮确定的销毁式切换，不继续此前调研计划中的同窗口无损热迁移。窗口显示端可以重建，但显式切换不保留旧应用窗口实例，也不重新打开旧应用；rootfs、Linux home、软件安装及用户文件不被删除。确认后的 Linux 实例强退与普通窗口关闭是不同接口，普通关闭继续请求应用处理保存提示。
+
+沉浸工作区是非默认 Mixed Stage，处于 Full Space；保留现实透视背景，不使用 Volumetric 外壳，也不创建 PICO Linux 源窗口。其它系统 Shared Space 应用窗口在后台；离开 Stage 后回到共享空间。Stage 内仅使用自有模型和无系统窗口壳的附着 UI。
+
+## 2. 责任划分
+
+| 层级 | 当前责任 | 不能承担的工作 |
+|---|---|---|
+| app-shell / Main / ManagementPage | 主窗口模式入口、确认文案、Stage 声明、现有应用中心及导航业务 | 不直接操作 Linux Surface 或重建第二个会话 |
+| WorkspaceController | 模式状态、切换事务、Stage 就绪信号、重建期间模型摆放快照 | 不把等待超时当成功，不混淆模式切换和正常应用关闭 |
+| SpatialWindowHost / ImmersiveWindowPresenter | 在稳定 WindowId 上路由 Shared 或模型端点，Linux 与 Host 界面统一入口 | 不在 Full 中回退打开 PICO 源窗口 |
+| ImmersiveScene / ModelWindow | 实体层次、GPU/Host 呈现目标、独立位姿、输入所有权、拖拽、下角缩放与最小化 | 不启动 Guest，不按标题识别应用 |
+| ModelGeometry / ModelOcclusionRegistry / ModelFeatherPainter | 同一几何版本、空间/像素换算、统一遮挡关系、整窗透明与GPU轮廓扩边/模糊、稳定碰撞 | 不使用固定 XY 补偿、扩大 AABB 或整窗透明度代替局部遮挡 |
+| ModelPanels / HostedModelContent | 可复用附属面板、弹窗、确认与提示，以及现有文件/播放器/翻译正文挂载 | 不建立另一个包目录或安装管线 |
+| LinuxSurfaceSink → CompositorHost → JNI → renderer | 真实 GPU Surface 和输入、版本化遮罩传递、最终 GPU alpha | 不记录输入正文，不以 CPU 截图串流替代应用显示 |
+
+源码集中在 [immersive](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/)，SDK 容器边界仍由 SpatialWindowHost 管理。主管理面板也使用 ModelWindow，具有相同的拖动柄和下角缩放能力；不另外保留一个静止的系统管理窗口。
+
+## 3. 模式切换的实际流程
+
+确认前不改变任何窗口。确认后设置 switching，暂停新的应用启动；应用启动或包事务进行中时确认按钮禁用。对 Linux 窗口使用已有、基于受信任实例身份的 forceStopApplication，对 Host 窗口关闭对应呈现端点；等待实际窗口注册表清空，8 秒仍未清空则显示失败，不进入另一模式。
+
+进入沉浸时请求打开 Stage，处理 Allowed/拒绝/错误结果，等待模型呈现器注册就绪，再关闭原 Shared 主窗口并提交模式状态。返回 Shared 时先请求默认 launcher，关闭 Stage 并提交共享模式。切换失败保留失败状态；部分窗口可能已经关闭，界面明确提示这一点，不声称可以恢复已丢弃的草稿。
+
+同进程重新打开应用时可以回到已选择的工作区；Stage Activity 重建时先同步退役旧呈现器，释放旧目标与输入后才注册替代端点，再重新绑定原生仍存活的 Linux 窗口；就绪信号在管理模型和保留端点建立后提交，使用进程内位置/朝向/像素密度快照，不新建源 PICO 窗口。它与显式切换销毁窗口是不同路径。系统退出、进程死亡和重建的完整体验尚待手测，不承诺跨进程恢复全部 Host 界面状态。
+
+## 4. 每窗组件与交互
+
+```text
+SpatialView
+└─ identity owner（无碰撞）
+   ├─ 常驻窗口列表（独立owner子节点，不可关闭/最小化）
+   ├─ ModelWindow[主管理面板]
+   └─ ModelWindow[独立应用 WindowId]
+      ├─ root：位姿归属，无大父盒碰撞
+      ├─ plane：Linux GPU VideoComponent 或 Host AttachmentPanel
+      ├─ 最小化按钮／蓝色拖动柄／关闭按钮（各自紧凑命中）
+      ├─ 左下/右下圆角 L 形缩放指示
+      └─ 按需挂载的侧栏、业务面板、弹窗和提示
+```
+
+底部不再保留 Demo 的复位、倾斜、测试缩放等按钮。蓝色圆柄拖动整个窗口；只在拖动开始、过程和结束时根据当前头显位置计算朝向，松开固定最后位姿，空闲转头不继续转动窗口。默认新应用先放在正前方，再分配两侧位置。
+
+只有左下、右下两个缩放入口，没有上角缩放。指示由可见圆角 L 形几何和精确命中形状构成，接SDK HoverEffect，初始隐藏，鼠标或授权视线靠近后平滑显示，拖动中保持，离开后淡出；视线遵循系统运行时权限，详见[接近显示](full-stage-feather-transitions.md#控件显示与视线权限)。按住拖动改变真实窗口尺寸。这里自定义的是模型角标，不修改全系统鼠标指针。实体注视能否达到预期手感需用户验收，不能以组件存在推定已通过。
+
+缩放在模型局部坐标按下角位移计算宽高，尊重min/max，固定窗不提供有效缩放角标，另一上角固定。连续手势仅逐帧更新单层半透明预览和操作几何，正文渐隐并暂停点击；松手才提交最终内容尺寸，Linux等待对应目标真实内容commit、Host等待匹配尺寸的原生硬件帧后渐显，避免连续分配GPU目标。正文可交互前buffer、真实内容几何及输入必须一致，不以拉伸旧截图冒充最终内容；细节与验证边界见[缩放事务](immersive-window-components.md#缩放事务)。
+
+每个窗口（含主管理窗口）在蓝色拖动柄两侧直接提供带文字的最小化/关闭按钮，两个小型原生面板各自挂载，不用跨过拖动柄的透明大操作条；Full Stage左侧操作面板按用户要求暂不创建，右侧已打开翻译会话保留。最小化停用整组呈现与命中，但保留Host正文组合和业务状态；正常关闭保留Linux应用保存交互，确认销毁式模式切换才使用实例强退。
+
+常驻窗口列表直接挂在Stage owner下，不能关闭/最小化，不依赖主管理窗口存在。主窗口关闭后可重新打开，列表也能直接打开主窗口中的应用中心；运行应用可显示/恢复原对象。真正关闭的应用从应用中心重新启动，不以旧WindowId冒充存活实例。列表固定在初始空间位置，空闲时不跟随头部；Stage退出时统一清理。
+
+## 5. 坐标与输入契约
+
+沿用 Demo 已验证的两步位置变换：事件 View Local 像素位置通过 content.convertPosition 转为 identity owner 下的完整米制位置，再由 plane.convertPositionFrom 转为平面局部位置；点击位置不减去转换后的 View 原点。当前几何宽高为 w、h 米，目标像素为 W、H，x=(p.x/w+0.5)W，y=(0.5-p.y/h)H；父级变换只由完整逆变换处理一次。
+
+拖动增量则刻意把两个端点转换到同一父空间后相减，形成位移，再更新该父空间下的窗口位置。位置与位移不能混用。ModelGeometry 将像素尺寸、局部物理宽高和 revision 放在一起，内容 mesh、碰撞和输入共用；旧 Surface 的呈现回调由既有 handle/revision 检查拒绝。
+
+真实鼠标元数据按 pointerId 和事件时间关联，保留左右中键、侧键及滚轮；键盘只有一个当前所有者。按下后的 pointer 捕获继续处理出界释放，暂停/销毁时释放已按按钮和按键；悬停不抢键盘焦点。Linux 内容输入直接进入 CompositorHost，不转发给旧 Activity。实体 Back 和平台 Back 复用进程级去重；先处理所属弹窗，Linux 应用按冻结的 backPolicy 发送一次历史返回或正常关闭请求。鼠标 Back 未声明历史能力时请求正常关闭，Forward 保持 BTN_EXTRA，未知按钮不伪装左键。
+
+IME 复用 LinuxImeView 的 InputConnection，以无 Stage 命中面的 1 像素原生编辑器承接焦点；没有透明全窗输入层。系统候选位置、全功能键盘、内置拼音、Host 编辑器与应用切换仍需手测，不能从物理键盘代码或旧版本证据推定本版已通过。
+
+## 6. 两类遮挡与组件关系
+
+当前实现以ModelOcclusionRegistry管理窗口及全部所属组件，以family作为唯一排序单位。创建与明确激活提升持久排序，移开鼠标不清空；点击拖动柄在进入拖动前也激活。低优先级前方对象遮住高优先级主体时整组接收羽化，另一方向按面积阈值整组渐隐，组内排除保持。
+
+几何、成员生命周期、优先级或观察点变化后随显示帧合并最新请求，保持30帧更新窗口并复用未变结果。一个来源family共享GPU轮廓贴图，按固定十二方向扩边及纵横模糊后，以完整透视矩阵映射到正文、按钮、侧栏和角标；单圆已弃用。资源、原生参数及未证明项见[当前轮廓实现](full-stage-contour-feather.md)。
+
+## 7. 可复用面板及业务接入
+
+| 组件/业务 | 本轮提供 |
+|---|---|
+| WorkspaceAugment | Shared 使用现有 Augment；Full 使用对应模型的左/右/上/下附着面板 |
+| WorkspaceAlertDialog | Shared 使用 BasicAlertDialog；Full 在所属模型前显示确认面板，以输入门控限制父窗，不添加透明阻挡实体 |
+| ModelPopup / WorkspaceSpatialPopup | 模型附属非模态弹层；播放器设置已使用适配入口 |
+| ModelToast / SnackbarHost | 短暂反馈与应用中心既有事务/启动消息；计时不取消业务任务 |
+| FileManagerPopup/Subwindow | Shared 保持原路径；Full 使用模型附着菜单、模态文件/保存面板及选择操作条 |
+| Guest 菜单/弹窗 | 继续由现有原生父窗合成处理；独立顶层独立模型，明确 parent 的 dialog/popup/subsurface 不额外开模型 |
+| 文件管理器 | 提取原 FileManagerBody，两模式共用浏览、多选、文件事务及确认正文，不另造简化文件管理业务 |
+| Host 播放器 | 复用 MediaPlayerContent、MediaSourceAccess 与 HostMediaControllerFactory；TextureView 放入模型附着正文，解码目标保持真实媒体尺寸，呈现 fit-center |
+| 翻译与贴图 | 翻译复用原会话/ViewModel/正文；贴图使用自有图片模型；不是创建 PICO 窗口后隐藏 |
+
+面板有自己的 key、所属窗口、尺寸、锚点和模态语义；离开组合时移除对应 attachment。模型关闭前先解除 SDK 管理的附着实体，避免父根销毁后再写入它们；隐藏通过停用/卸载完成，不依赖 alpha=0。菜单的精确光标锚点、点外关闭和各种复杂调用组合仍需逐项完善，现有基础挂载接口可以继续扩展。
+
+应用中心直接复用现有ManagementPage、StoreController、安装目录、图标与标准启动路径；六项导航统一调用WorkspaceTabBar，Shared代理SDK，Full恢复独立浮动图标文字布局及公开SDK度量，不使用正文普通按钮排；缩放下限沿用管理窗口最小可用尺寸。Host附着面板声明准确像素尺寸和CENTER对齐，正文填满这份缓冲；几何、可见状态及附属面板测量尺寸在Compose中读取并形成挂载快照，变化后驱动SDK更新，未测量面板先停用。应用卡片与运行窗口身份分开；切换期间拒绝新的启动，常规安装与应用审核规则保持。文件管理器、播放器、翻译和图片的开窗统一走模型呈现分支，不静默回退 Shared。
+
+## 8. 本轮检查与用户手测
+
+首版仅静态构建与安装；本次用户已授权最小动态检查，新增10项状态机/面板定向JVM与Debug/模块/样式检查已通过，受限设备检查单独记录。默认部署仍用`./scripts/install-linux.sh --configuration Debug --no-launch`，不运行完整矩阵或修改用户数据，最终头显交互仍需按分册限定证据范围。
+
+1. 在 Shared 打开两份可丢弃应用窗口，点击“沉浸模式”；先取消确认，核对窗口不变，再保存并确认，核对原窗口关闭、出现模型管理面板。
+2. 先单击管理正文顶部的首页/应用中心/设置，核对六项导航存在且可切换；拖动管理窗蓝柄及两个下角。再从同一应用中心打开Mousepad和另一应用，单击正文/菜单及输入，移动和缩放后再核对落点；松手转头，窗口朝向应固定。
+3. 分别指向/注视左下、右下角标并拖动，核对没有上角入口、另一侧上角固定；改变窗口尺寸后再次点击正文和菜单，核对光标无偏移。
+4. 让两个窗口局部重叠并切换焦点，核对聚焦窗口完整、只有实际遮挡附近改变透明度，远处内容不整体变淡；点击遮挡区域不能被隐藏碰撞面挡住。
+5. 检查每窗蓝柄旁的最小化/关闭；最小化后从常驻列表恢复。关闭主管理窗口后列表仍在，能重新打开主窗口及进入应用中心；已正常关闭应用从应用中心重新启动。文件/保存/About等弹窗仍依附父窗，普通关闭时保存/取消由应用决定。
+6. 保存后点击“Shared 模式”并确认，核对模型窗口销毁、系统主窗口恢复；取消时保持当前空间。系统 Home/暂停/恢复、输入法与复杂弹窗作为后续手测项，不自动判定通过。
+
+首版的仅安装证据保留在阶段分册；后续已获授权的组件/缩放检查见[当前专项](immersive-window-components.md#原生参考与验证范围)。不将旧Demo或初版的实体确认扩写成新增功能已经全部通过；Android Release、全部应用兼容、完整生命周期/性能Gate均未验收。
+
+## 9. 依据与后续边界
+
+坐标根因与此前实体验证见[模型窗口调研](model-window-feasibility.md)，首版故障及本轮静态修订见[阶段分册](device-validation-phase6.md#沉浸工作区交互故障与常驻窗口列表)，任务状态见[P6-039](../progress/phases/phase-6.md)。
+
+已核对 SDK 6.1.9 公共接口及官方中文 [llms.txt](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)、[坐标转换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间数学_坐标空间转换.md)、[Stage 声明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间容器_管理-stage_声明-stage.md)和[2D 面板挂载](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_内容布局与呈现_将-2d-面板挂载至-3d-实体.md)。中文语料为 6.1 线，不把接口文档当 OS 6.2 的运行通过证据。
+
+后续在既有组件上补充精确弹窗定位、交叉遮挡与双眼策略、Host 软羽化、键盘候选定位、截图工具完整迁移和中断恢复，分别维护 Gate；不重新引入源 PICO 窗口或第二个 Linux 会话。新增能力仍按当前协作规范交付静态修改、构建与仅安装，只有当前会话明确授权才由 Agent 测试。
+
+## 本轮拖动与缩放修订
+
+用户本轮报告位置拖动僵硬、缩放开始及释放后全透明和鼠标跨平面。当前静态实现及手测范围以[组件契约](immersive-window-components.md#拖动与指针平面)为准；原生轨迹和无限平面求交依据见[固件静态参考](full-stage-native-motion.md)，不把旧Demo或固件静态结论写成当前版本运行通过。
+
+当前已按真实Host像素预算和密度分离逻辑/空间尺寸与栅格，保留业务组合，补齐停止阻尼、局部薄热区和导航动效；停止前定向结果见[本轮设备范围](device-validation-phase6.md#full-stage拖动随动与缩放透明修订)。用户现已禁止动态测试，后续仅静态；停止后不自动恢复设备或主机运行验证。
+
+初始首页不再使用固定左偏Stage位置：等待有效HMD位姿，沿水平朝向在眼睛高度前方约2.2m生成并朝向观察点，有效位姿前不挂载首页附件。窗口拖动及惯性显示上限8m；按住移动柄时滚轮调整远近，其它正文滚动不接管。以上已完成静态修改、编译及保留数据仅安装，未启动或运行测试。
+
+鼠标位置拖动使用固定观察半径的球面旋转，显示惯性同样投回球面，只有滚轮显式调整距离；缩放继续使用按下延展平面，手势3D路径保留。窗口组采用固定生成基准的平方根距离补偿近似，不改应用buffer；固件最终公式尚未恢复，见[距离证据边界](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)。灰色缩放预览前移并关闭深度测试，无pendingTarget的内容帧不能提前隐藏仍在进行的预览。
+
+## 8米、随帧更新与Host统一材质
+
+当前Host正文和附属面板使用真实GraphicsLayer→GPU Surface→独立Stage VideoMaterial呈现，SDK附件保留布局与真实二维组件，实际Stage碰撞面按持久主体优先级扣除覆盖区域，输入只交给实际命中实体的所属UI；最高主体关闭材质depthTest，旧internal ignoreFeathering适配已移除。羽化按照显示帧合并最新请求，不再固定5Hz，源轮廓和接收图像缓存复用；具体逆向证据、资源预算及本版手测见[当前记录](full-stage-eight-frame-host.md)。
+
+当前优先输入、Host最终Canvas合成及当前root保留、TextureView帧通知、附属面板层序和可移动常驻列表见[公共修订](full-stage-priority-input-host.md)。本版仍只进行静态检查、Debug构建和保留数据安装，运行效果交用户手动确认。
+
+当前鼠标落点与点击所属平面的一致性由[原生命中平面](full-stage-native-hit-plane.md)维护；旧Host代理停用命中，窗口/附属叶复用真实碰撞差集，视觉羽化与业务GPU记录继续保留。本版实际行为及性能待用户手动确认。

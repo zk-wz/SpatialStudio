@@ -64,8 +64,8 @@ import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.spring
-import com.pico.spatial.ui.design.windows.LocalSnackbarHostState
-import com.pico.spatial.ui.design.windows.SnackbarDuration
+import com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState as LocalSnackbarHostState
+import com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration as SnackbarDuration
 import com.zkwz.spatialstudio.catalog.StoreAction
 import com.zkwz.spatialstudio.catalog.StoreCategory
 import com.zkwz.spatialstudio.catalog.StoreItemSnapshot

@@ -23,7 +23,7 @@ use smithay::backend::renderer::{
     Bind as _, Color32F, Frame as _, ImportDma, ImportMem, Renderer as _, Texture as _,
 };
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
-use smithay::utils::{Point, Size, Transform};
+use smithay::utils::{Physical, Point, Rectangle, Size, Transform};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -149,6 +149,15 @@ pub trait RenderBackend {
 }
 
 /// Host EGL render backend: shared EGL/GLES state + per-window targets.
+#[derive(Clone)]
+struct FeatherMask {
+    width: i32,
+    height: i32,
+    texture: Option<crate::feather::MaskTexture>,
+    previous: Option<crate::feather::MaskTexture>,
+    blend: f32,
+}
+
 pub struct EglBackend {
     egl: crate::egl::AndroidEgl,
     targets: HashMap<WindowId, WindowTarget>,
@@ -162,6 +171,8 @@ pub struct EglBackend {
     fbo: HashMap<WindowId, GlesTexture>,
     /// Shared antialiased content mask, applied once during the final GPU blit.
     rounded_blit: GlesTexProgram,
+    occlusion: HashMap<WindowId, FeatherMask>,
+    composed: HashMap<WindowId, (i32, i32, Rectangle<i32, Physical>, i32)>,
     /// L1 dmabuf texture-allocation cache (bounded, keyed by global ObjectId).
     /// Reused swapchain buffers update the cached texture every presentation.
     l1_cache: L1TextureCache,
@@ -209,6 +220,12 @@ impl EglBackend {
                 UniformName::new("content_rect", UniformType::_4f),
                 UniformName::new("corner_radius", UniformType::_1f),
                 UniformName::new("target_height", UniformType::_1f),
+                UniformName::new("mask_enabled", UniformType::_1f),
+                UniformName::new("target_width", UniformType::_1f),
+                UniformName::new("mask_texture", UniformType::_1i),
+                UniformName::new("previous_mask_enabled", UniformType::_1f),
+                UniformName::new("previous_mask_texture", UniformType::_1i),
+                UniformName::new("mask_blend", UniformType::_1f),
             ],
         )?;
         let l2_formats = egl
@@ -223,6 +240,8 @@ impl EglBackend {
             last_sync: HashMap::new(),
             fbo: HashMap::new(),
             rounded_blit,
+            occlusion: HashMap::new(),
+            composed: HashMap::new(),
             l1_cache: L1TextureCache::new(),
             l1_geometry_logged: HashSet::new(),
             l2_formats,
@@ -230,6 +249,63 @@ impl EglBackend {
             closing: HashMap::new(),
         })
     }
+    /// Presentation-only transition; import descriptors only when their textures change.
+    pub fn set_feather_mask(
+        &mut self,
+        id: &WindowId,
+        width: i32,
+        height: i32,
+        buffer: Option<crate::FeatherBuffer>,
+        previous: Option<crate::FeatherBuffer>,
+        blend: f32,
+    ) {
+        if self
+            .targets
+            .get(id)
+            .map(|target| (target.width(), target.height()))
+            != Some((width, height))
+        {
+            return;
+        }
+        if buffer.is_none() && previous.is_none() {
+            self.occlusion.remove(id);
+            return;
+        }
+        let imported = (|| {
+            let texture = buffer
+                .map(|b| crate::feather::MaskTexture::import(&mut self.egl, b))
+                .transpose()?;
+            let previous = previous
+                .map(|b| crate::feather::MaskTexture::import(&mut self.egl, b))
+                .transpose()?;
+            Ok::<_, crate::RenderError>((texture, previous))
+        })();
+        match imported {
+            Ok((texture, previous)) => {
+                self.occlusion.insert(
+                    id.clone(),
+                    FeatherMask {
+                        width,
+                        height,
+                        texture,
+                        previous,
+                        blend,
+                    },
+                );
+            }
+            Err(error) => {
+                tracing::error!(name: "feather_mask_import",window_id=id.0,error=%error);
+            }
+        }
+    }
+    pub fn set_feather_blend(&mut self, id: &WindowId, width: i32, height: i32, blend: f32) {
+        if let Some(mask) = self.occlusion.get_mut(id) {
+            if (mask.width, mask.height) == (width, height) {
+                mask.blend = blend;
+            }
+        }
+    }
+
     pub fn info(&self) -> &crate::EglInfo {
         &self.egl.info
     }
@@ -296,6 +372,7 @@ impl RenderBackend for EglBackend {
         };
         // replacing an existing target drops the old EGLSurface + ANativeWindow
         self.targets.insert(window_id.clone(), target);
+        self.composed.remove(window_id);
         tracing::info!(name: "surface_attached", window_id = window_id.0);
         Ok(())
     }
@@ -308,6 +385,7 @@ impl RenderBackend for EglBackend {
         target.resize(width, height)?;
         // Recreate lazily at the new dimensions on the next render.
         self.fbo.remove(window_id);
+        self.composed.remove(window_id);
         tracing::info!(name: "render_target_resized", window_id = window_id.0, width, height);
         Ok(())
     }
@@ -320,6 +398,8 @@ impl RenderBackend for EglBackend {
             .unwrap_or(false);
         if remove {
             self.targets.remove(window_id);
+            self.occlusion.remove(window_id);
+            self.composed.remove(window_id);
             // the last frame's fence + deferred dmabuf move to the closing
             // table: released only when the host GPU fence is reached
             // (poll_window_drain), never on surface death alone
@@ -359,13 +439,35 @@ impl RenderBackend for EglBackend {
 
     fn forget_window(&mut self, window_id: &WindowId) {
         self.closing.remove(window_id);
+        self.occlusion.remove(window_id);
+        self.composed.remove(window_id);
     }
 
     fn render_tree(&mut self, request: &TreeRenderRequest<'_>) -> Result<FrameStats, RenderError> {
         let t0 = std::time::Instant::now();
+        let occlusion = self
+            .occlusion
+            .get(request.window_id)
+            .filter(|m| m.width == request.width && m.height == request.height)
+            .cloned();
 
         if self.targets.get(request.window_id).is_none() {
             return Err(RenderError::NoSurface(request.window_id.0.clone()));
+        }
+        let texture_size = Size::from((request.width, request.height));
+        if !request.repaint_content
+            && (self.composed.get(request.window_id)
+                != Some(&(
+                    request.width,
+                    request.height,
+                    request.content_rect,
+                    request.content_corner_radius,
+                ))
+                || self.fbo.get(request.window_id).map(|t| t.size()) != Some(texture_size))
+        {
+            return Err(RenderError::FrameDeferred(
+                "no matching certified content FBO",
+            ));
         }
         // wait the previous frame's host GPU fence before touching the window
         if let Some(sync) = self.last_sync.remove(request.window_id) {
@@ -376,7 +478,6 @@ impl RenderBackend for EglBackend {
         // Surface reattachment can change dimensions without going through
         // resize(). Match the cached attachment to the actual render request,
         // including the transition from a loading Surface to natural size.
-        let texture_size = Size::from((request.width, request.height));
         let cached_size = self
             .fbo
             .get(request.window_id)
@@ -405,7 +506,7 @@ impl RenderBackend for EglBackend {
 
         // FBO pass: assemble the surface-tree elements (imports run through
         // the L1 wrapper) and draw them into the per-window FBO.
-        {
+        if request.repaint_content {
             let should_log_geometry = !self.l1_geometry_logged.contains(request.window_id);
             let fbo = self
                 .fbo
@@ -505,6 +606,17 @@ impl RenderBackend for EglBackend {
         // in logical space; this device presents the GL framebuffer with a
         // VERTICAL FLIP (headset-verified 2026-08-16: foot text reads upside
         // down with a Normal blit). The blit must therefore flip once.
+        if request.repaint_content {
+            self.composed.insert(
+                request.window_id.clone(),
+                (
+                    request.width,
+                    request.height,
+                    request.content_rect,
+                    request.content_corner_radius,
+                ),
+            );
+        }
         let fbo_tex = self
             .fbo
             .get(request.window_id)
@@ -533,37 +645,93 @@ impl RenderBackend for EglBackend {
             frame
                 .clear(Color32F::TRANSPARENT, &damage_phys)
                 .map_err(RenderError::Render)?;
-            if request.content_corner_radius > 0 {
+            if request.content_corner_radius > 0 || occlusion.is_some() {
                 let rect = request.content_rect;
-                frame.override_default_tex_program(
-                    self.rounded_blit.clone(),
-                    vec![
-                        Uniform::new(
-                            "content_rect",
-                            [
-                                rect.loc.x as f32,
-                                rect.loc.y as f32,
-                                rect.size.w.max(0) as f32,
-                                rect.size.h.max(0) as f32,
-                            ],
-                        ),
-                        Uniform::new("corner_radius", request.content_corner_radius as f32),
-                        Uniform::new("target_height", request.height as f32),
-                    ],
-                );
+                let uniforms = vec![
+                    Uniform::new(
+                        "content_rect",
+                        [
+                            rect.loc.x as f32,
+                            rect.loc.y as f32,
+                            rect.size.w.max(0) as f32,
+                            rect.size.h.max(0) as f32,
+                        ],
+                    ),
+                    Uniform::new("corner_radius", request.content_corner_radius as f32),
+                    Uniform::new("target_height", request.height as f32),
+                    Uniform::new(
+                        "mask_enabled",
+                        if occlusion.as_ref().is_some_and(|m| m.texture.is_some()) {
+                            1f32
+                        } else {
+                            0f32
+                        },
+                    ),
+                    Uniform::new("target_width", request.width as f32),
+                    Uniform::new("mask_texture", 1i32),
+                    Uniform::new(
+                        "previous_mask_enabled",
+                        if occlusion.as_ref().is_some_and(|m| m.previous.is_some()) {
+                            1f32
+                        } else {
+                            0f32
+                        },
+                    ),
+                    Uniform::new("previous_mask_texture", 2i32),
+                    Uniform::new("mask_blend", occlusion.as_ref().map_or(1f32, |m| m.blend)),
+                ];
+                frame.override_default_tex_program(self.rounded_blit.clone(), uniforms);
             }
+            let previous = frame
+                .with_context(|gl| unsafe {
+                    use smithay::backend::renderer::gles::ffi as g;
+                    let mut active = 0;
+                    let mut binding = 0;
+                    let mut previous_binding = 0;
+                    gl.GetIntegerv(g::ACTIVE_TEXTURE, &mut active);
+                    gl.ActiveTexture(g::TEXTURE1);
+                    gl.GetIntegerv(g::TEXTURE_BINDING_2D, &mut binding);
+                    gl.BindTexture(
+                        g::TEXTURE_2D,
+                        occlusion
+                            .as_ref()
+                            .and_then(|m| m.texture.as_ref())
+                            .map_or(0, |t| t.id()),
+                    );
+                    gl.ActiveTexture(g::TEXTURE2);
+                    gl.GetIntegerv(g::TEXTURE_BINDING_2D, &mut previous_binding);
+                    gl.BindTexture(
+                        g::TEXTURE_2D,
+                        occlusion
+                            .as_ref()
+                            .and_then(|m| m.previous.as_ref())
+                            .map_or(0, |t| t.id()),
+                    );
+                    gl.ActiveTexture(active as u32);
+                    (active, binding, previous_binding)
+                })
+                .map_err(RenderError::Import)?;
+            let drawn = frame.render_texture_at(
+                &fbo_tex,
+                Point::from((0, 0)),
+                1,
+                1.0,
+                Transform::Flipped180,
+                &damage_phys,
+                &[],
+                1.0,
+            );
             frame
-                .render_texture_at(
-                    &fbo_tex,
-                    Point::from((0, 0)),
-                    1,
-                    1.0,
-                    Transform::Flipped180,
-                    &damage_phys,
-                    &[],
-                    1.0,
-                )
-                .map_err(RenderError::Render)?;
+                .with_context(|gl| unsafe {
+                    use smithay::backend::renderer::gles::ffi as g;
+                    gl.ActiveTexture(g::TEXTURE1);
+                    gl.BindTexture(g::TEXTURE_2D, previous.1 as u32);
+                    gl.ActiveTexture(g::TEXTURE2);
+                    gl.BindTexture(g::TEXTURE_2D, previous.2 as u32);
+                    gl.ActiveTexture(previous.0 as u32);
+                })
+                .map_err(RenderError::Import)?;
+            drawn.map_err(RenderError::Render)?;
             let sync = frame.finish().map_err(|e| RenderError::Render(e.into()))?;
             draw_ms += t_draw.elapsed().as_millis() as u64;
             self.last_sync.insert(request.window_id.clone(), sync);
@@ -625,7 +793,9 @@ impl RenderBackend for EglBackend {
                     .and_then(|tree| tree::toplevel_buffer_path(&tree.surface))
             })
             .unwrap_or(BufferPath::L0);
-        let uploaded_bytes = if path == BufferPath::L0 {
+        let uploaded_bytes = if !request.repaint_content {
+            0
+        } else if path == BufferPath::L0 {
             // L0: smithay's shm import applies damage-limited partial
             // updates internally; report the full-frame upper bound.
             (request.width.max(0) as u64) * (request.height.max(0) as u64) * 4
@@ -639,6 +809,7 @@ impl RenderBackend for EglBackend {
             duration_ms = render_ms,
             duration_us = t0.elapsed().as_micros() as u64,
             previous_sync_us,
+            effect_only = !request.repaint_content,
             upload_ms = stats.upload_ms,
             draw_ms = draw_ms,
             swap_ms = swap_ms,

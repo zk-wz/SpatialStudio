@@ -228,6 +228,8 @@ pub struct CoreState {
     pub(crate) last_resize_configure: HashMap<WindowId, Instant>,
     pub(crate) resize_settle_deadlines: HashMap<WindowId, Instant>,
     pub(crate) resize_feedback: HashMap<WindowId, window_model::ResizeFeedback>,
+    /// The configure serial observed by an actual root content commit, not an ack alone.
+    pub(crate) committed_resize_serials: HashMap<WindowId, u32>,
     pub callbacks: Arc<dyn CompositorCallbacks>,
     pub config: CompositorConfig,
     pub pending_callbacks: HashMap<WindowId, PendingCallbacks>,
@@ -235,6 +237,8 @@ pub struct CoreState {
     pub(crate) pending_renders: HashMap<WindowId, Instant>,
     /// Overloaded clients keep their newest surface state; one dirty root per target.
     pub(crate) coalesced_renders: HashSet<WindowId>,
+    /// Latest effect state only; no Guest imports or new-content callbacks.
+    pub(crate) pending_effect_renders: HashSet<WindowId>,
     pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
     pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
     pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32)>,
@@ -1161,7 +1165,10 @@ impl CoreState {
                 && model.configure_acked()
                 && (model.presented() || model.is_mappable())
         });
-        if real_content {
+        let resize_committed = self.resize_feedback.get(&root_id).is_none_or(|feedback| {
+            !feedback.is_stale_response(self.committed_resize_serials.get(&root_id).copied())
+        });
+        if real_content && resize_committed {
             if let (Some(handle), Some(revision)) = (
                 self.active_surface_handles.get(&root_id).copied(),
                 self.host_presentation_revisions.get(&root_id).copied(),
@@ -1194,6 +1201,13 @@ impl CoreState {
     pub(crate) fn render_tree(
         &mut self,
         window_id: &WindowId,
+    ) -> Result<host_renderer::FrameStats, RenderError> {
+        self.render_tree_content(window_id, true)
+    }
+    fn render_tree_content(
+        &mut self,
+        window_id: &WindowId,
+        repaint_content: bool,
     ) -> Result<host_renderer::FrameStats, RenderError> {
         let root_id = self.root_window_id(window_id);
         let width = self
@@ -1239,6 +1253,7 @@ impl CoreState {
             .ok_or(RenderError::NoSurface("no backend".into()))?;
         let request = host_renderer::TreeRenderRequest {
             window_id: &root_id,
+            repaint_content,
             trees,
             width,
             height,
@@ -1247,8 +1262,12 @@ impl CoreState {
             scale: scale.factor(),
         };
         let result = backend.render_tree(&request);
+        if !repaint_content {
+            return result;
+        }
         match &result {
             Ok(_) => {
+                self.pending_effect_renders.remove(&root_id);
                 self.pending_renders.remove(&root_id);
                 self.coalesced_renders.remove(&root_id);
             }
@@ -1740,9 +1759,11 @@ impl CoreState {
         self.last_resize_configure.remove(window_id);
         self.resize_settle_deadlines.remove(window_id);
         self.resize_feedback.remove(window_id);
+        self.committed_resize_serials.remove(window_id);
         self.pending_callbacks.remove(window_id);
         self.pending_renders.remove(window_id);
         self.coalesced_renders.remove(window_id);
+        self.pending_effect_renders.remove(window_id);
         self.last_callback_tick.remove(window_id);
         if let Some(ticket) = self.close_tickets.get_mut(window_id) {
             ticket.surface_gone = true;
@@ -2347,6 +2368,16 @@ impl CoreState {
             if model.surface_ready() && self.callback_pace(&window).is_some() {
                 self.coalesced_renders.remove(&window);
                 self.render_current(&window);
+            }
+        }
+        // Effect messages replace state; one cached presentation per window per timer turn.
+        let effects: Vec<_> = self.pending_effect_renders.drain().collect();
+        for window in effects {
+            if self.callback_pace(&window).is_some() {
+                // No mark_group_presented: cached pixels never certify a new configure/Surface revision.
+                if let Err(error) = self.render_tree_content(&window, false) {
+                    tracing::debug!(name="effect_present_deferred",window_id=window.0,detail=%error);
+                }
             }
         }
         let deferred: Vec<_> = self

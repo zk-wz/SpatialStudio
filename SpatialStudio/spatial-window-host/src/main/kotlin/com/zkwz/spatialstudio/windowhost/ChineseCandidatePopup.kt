@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.windows.SpatialPopup
+import com.zkwz.spatialstudio.windowhost.WorkspaceSpatialPopup as SpatialPopup
 
 /** Cursor coordinates and popup offsets use the same parent-window pixels; z elevation belongs to PICO. */
 internal class ChineseCandidatePosition(private val left: Int, private val top: Int, private val bottom: Int, private val gap: Int) : PopupPositionProvider {

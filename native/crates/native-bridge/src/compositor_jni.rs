@@ -9,9 +9,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use jni::objects::{GlobalRef, JByteArray, JObject, JString, JValue};
+use jni::objects::{GlobalRef, JByteArray, JFloatArray, JObject, JString, JValue};
 use jni::signature::{Primitive, ReturnType};
-use jni::sys::{jboolean, jdouble, jint, jlong, jstring};
+use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
 use runtime_ipc::WindowId;
 use serde_json::json;
@@ -887,6 +887,107 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         handle.0 as jlong
     } else {
         0
+    }
+}
+
+/// Both immutable buffers have completed producer fences. Acquire before queueing.
+fn optional_mask(
+    env: &mut JNIEnv,
+    buffer: &JObject,
+) -> Result<Option<host_renderer::FeatherBuffer>, ()> {
+    if buffer.is_null() {
+        return Ok(None);
+    }
+    if !env
+        .is_instance_of(buffer, "android/hardware/HardwareBuffer")
+        .unwrap_or(false)
+        || env
+            .call_method(buffer, "isClosed", "()Z", &[])
+            .and_then(|v| v.z())
+            .unwrap_or(true)
+    {
+        return Err(());
+    }
+    unsafe { host_renderer::acquire_java_mask(env.get_raw(), buffer.as_raw()) }
+        .map(Some)
+        .ok_or(())
+}
+
+/// v4 descriptor update; ordinary fade frames use nativeFeatherBlend instead.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeFeatherMask(
+    mut env: JNIEnv,
+    _this: JObject,
+    version: jint,
+    window_id: JString,
+    handle: jlong,
+    width: jint,
+    height: jint,
+    buffer: JObject,
+    previous: JObject,
+    blend: jfloat,
+) {
+    if version != 4
+        || handle <= 0
+        || !(1..=16384).contains(&width)
+        || !(1..=16384).contains(&height)
+        || !blend.is_finite()
+    {
+        return;
+    }
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let Ok(buffer) = optional_mask(&mut env, &buffer) else {
+        return;
+    };
+    let Ok(previous) = optional_mask(&mut env, &previous) else {
+        return;
+    };
+    if let Some(compositor) = compositor_lock().lock().unwrap().as_ref() {
+        compositor.send(ControlMsg::FeatherMask {
+            window_id,
+            handle: SurfaceHandle(handle as u64),
+            width,
+            height,
+            buffer,
+            previous,
+            blend: blend.clamp(0., 1.),
+        });
+    }
+}
+
+/// Scalar-only progress, tied to the same target handle/size as its descriptor.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeFeatherBlend(
+    mut env: JNIEnv,
+    _this: JObject,
+    version: jint,
+    window_id: JString,
+    handle: jlong,
+    width: jint,
+    height: jint,
+    blend: jfloat,
+) {
+    if version != 4
+        || handle <= 0
+        || !(1..=16384).contains(&width)
+        || !(1..=16384).contains(&height)
+        || !blend.is_finite()
+    {
+        return;
+    }
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    if let Some(compositor) = compositor_lock().lock().unwrap().as_ref() {
+        compositor.send(ControlMsg::FeatherBlend {
+            window_id,
+            handle: SurfaceHandle(handle as u64),
+            width,
+            height,
+            blend: blend.clamp(0., 1.),
+        });
     }
 }
 

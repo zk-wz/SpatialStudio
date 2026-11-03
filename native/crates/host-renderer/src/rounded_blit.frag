@@ -14,6 +14,12 @@ uniform float alpha;
 uniform vec4 content_rect;
 uniform float corner_radius;
 uniform float target_height;
+uniform float mask_enabled;
+uniform float target_width;
+uniform sampler2D mask_texture;
+uniform float previous_mask_enabled;
+uniform sampler2D previous_mask_texture;
+uniform float mask_blend;
 varying vec2 v_coords;
 #if defined(DEBUG_FLAGS)
 uniform float tint;
@@ -39,6 +45,13 @@ void main() {
             // Scale premultiplied RGB together with alpha to avoid dark halos.
             color *= clamp(0.5 - distance, 0.0, 1.0);
         }
+    }
+    // GPU-expanded and blurred group contours, already composed for this exact receiver.
+    if(mask_enabled>0.5 || previous_mask_enabled>0.5) {
+        vec2 uv=vec2(gl_FragCoord.x/target_width,(target_height-gl_FragCoord.y)/target_height);
+        float current=mask_enabled>0.5?texture2D(mask_texture,uv).r:0.0;
+        float previous=previous_mask_enabled>0.5?texture2D(previous_mask_texture,uv).r:0.0;
+        color*=1.0-clamp(mix(previous,current,mask_blend),0.0,1.0);
     }
 #if defined(DEBUG_FLAGS)
     if (tint == 1.0)

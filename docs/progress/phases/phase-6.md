@@ -1,6 +1,6 @@
 # Phase 6：可用 Linux 应用功能底座
 
-> 更新：2026-11-01；TODO 格式版本：1
+> 更新：2026-11-03；TODO 格式版本：1
 > 阶段状态：进行中
 
 ## 目标与边界
@@ -306,6 +306,29 @@
   - 进展：2026-11-01｜105项JVM、真实Keystore及16项凭据设备检查通过，空保险箱准备恢复和用户旧凭据迁移通过；最终原Zotero复开被并行仪器测试中断，按用户要求交手动确认。
   - 证据：[凭据密钥环](../../research/credential-keyring.md)
 
+- [x] `P6-037` 自有模型窗口的共享空间与无系统控件调研
+  - 状态：已完成
+  - 优先级：P1
+  - 依赖：—
+  - 验收：核对当前SDK下模型呈现、普通应用共存及永久无系统按钮能否同时满足，完成最小Debug证据并明确限制和清理；不替换生产架构。
+  - 进展：2026-11-01｜Stage点击/拖动确认但不共存；Volumetric实测共享模式和GPU呈现，但单体积或大体积仍有系统按钮，用户不接受。未找到满足全部条件的公开入口，调研停止，两个探针均已清理；生产架构保持。
+  - 证据：[模型窗口可行性](../../research/model-window-feasibility.md)；[最小真机证据](../../research/device-validation-phase6.md#自有模型窗口最小探针)
+
+- [ ] `P6-038` 默认共享与可选Full Space的真实窗口迁移调研
+  - 状态：延期
+  - 优先级：P1
+  - 依赖：P6-037
+  - 验收：保持默认Shared窗口，评估可选Stage模型模式；最小Debug验证Full Stage直接承载真实Linux内容且无源PICO窗口、模型单击/拖动与尺寸一致性、附属UI迁移边界及模式恢复，不实现正式设置或宣称完整迁移。
+  - 进展：2026-11-01｜Demo与总结完成，用户明确停止实验，普通Debug已保留数据回装及精确清理。纯Stage直接Linux且零源PICO窗口/SurfaceView；两步位置逆变换修复光标偏移并获用户确认；Mousepad/About依附父窗、启动面板及4个独立模型已有证据，6项JVM与构建/依赖检查通过。正式模式切换/恢复、IME、业务Augment及完整稳定性未证明；保留未闭合验收，用户现已安排正式组件迁移，后续以P6-039的销毁式切换及用户手测为准，不恢复旧无损切换实验。
+  - 证据：[全沉浸总结与迁移计划](../../research/model-window-feasibility.md)；[Demo最终结论](../../research/device-validation-phase6.md#全沉浸模型demo结束与最终结论)；[两步坐标修复](../../research/device-validation-phase6.md#纯full-stage直接linux输出与画板定位)
+
+- [ ] `P6-039` Shared与沉浸工作区切换及可复用模型组件
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-037
+  - 验收：确认销毁旧窗后切换；模型直接显示应用，导航/拖缩正确，原生鼠标落点、命中平面与点击所属主体一致，柄旁最小化/关闭及常驻恢复列表可用；遮挡按整组面积透明/低优先级前方遮挡者局部羽化处理，主体持久排序，正文与全部附件共享遮罩，窗口及Augment复用关系注册并排除父子同组；保留Shared默认及单会话，行为由用户手测。
+  - 进展：2026-11-03｜用户反馈顶部导航在正文内、选中黑块、缺hover及点击消失。已对照SDK/固件修正TopFront/-88dp、前景角色、固定画布裁剪展开和实际命中局部hover，侧栏共用可录制反馈；消失的尺寸分配风险已移除但唯一根因未证明。原命中平面、角标/羽化及8米约束保留；Debug/模块/规格编译和静态检查通过，已保留数据安装，未启动或测试，真实外观/点击/开销待用户复验。
+  - 证据：[组件与手测清单](../../research/immersive-workspace.md)；[拖动与缩放修订](../../research/device-validation-phase6.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../../research/full-stage-native-occlusion.md)；[球面与投影修订](../../research/full-stage-orbit-projection.md)；[整组优先级与手势增益](../../research/full-stage-family-priority.md)；[轮廓、急停及Host适配](../../research/full-stage-contour-feather.md)；[8米、随帧及Host材质](../../research/full-stage-eight-frame-host.md)；[优先输入与Host图层](../../research/full-stage-priority-input-host.md)；[原生命中平面](../../research/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../../research/full-stage-feather-transitions.md)；[原生导航对照](../../research/full-stage-native-tabbar.md)
 ## 退出条件
 
-P6-001～P6-036 的验收全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。
+P6-001～P6-039 的验收须全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。

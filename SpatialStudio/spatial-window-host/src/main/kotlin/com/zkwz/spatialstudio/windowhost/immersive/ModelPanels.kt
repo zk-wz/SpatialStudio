@@ -1,0 +1,311 @@
+package com.zkwz.spatialstudio.windowhost
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.*
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.windows.BasicAlertDialog
+import com.pico.spatial.ui.foundation.window.Augment
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
+import com.pico.spatial.ui.foundation.geometry.Rotation3D
+import com.pico.spatial.ui.foundation.geometry.DpOffset3D
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlinx.coroutines.delay
+import kotlin.math.exp
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Shared by panel counterparts; the caller owns visibility, the registry owns exit lifetime. */
+data class WorkspacePanelMotion(val enterMillis: Int = 180, val exitMillis: Int = 120,
+    val initialScale: Float = .92f, val slideDp: Float = 12f) {
+    init {require(enterMillis>=0 && exitMillis>=0 && initialScale>0f && initialScale<=1f)}
+}
+internal data class ModelPanelPlacement(val anchor: NormalizedPoint3D,val alignment: AugmentContentAlignment,
+    val offsetPx: com.pico.spatial.core.math.Vector3,val rotation: Rotation3D?)
+internal class ModelPopupPlacement(val provider: androidx.compose.ui.window.PopupPositionProvider,
+    val direction: LayoutDirection,val sourceKey: Any?,val clipping: Boolean) {
+    var anchor by mutableStateOf(IntRect.Zero)
+    var viewport by mutableStateOf(IntSize.Zero)
+}
+internal enum class ModelPanelAnchor { LEFT, RIGHT, TOP, BOTTOM, CENTER }
+internal data class ModelPanelPresentation(
+    val anchor: ModelPanelAnchor, val modal: Boolean, val widthM: Float?, val onDismiss: (() -> Unit)?,
+    val placement: ModelPanelPlacement?, val motion: WorkspacePanelMotion, val popup: ModelPopupPlacement?,
+    val dismissOnBack: Boolean, val dismissOnOutside: Boolean,
+)
+internal class ModelPanelEntry(
+    val key: Any,
+    val owner: WindowId?,
+    anchor: ModelPanelAnchor,
+    modal: Boolean,
+    widthM: Float?,
+    onDismiss: (() -> Unit)?,
+    val content: @Composable () -> Unit,
+    placement: ModelPanelPlacement? = null,
+    motion: WorkspacePanelMotion = WorkspacePanelMotion(),
+    popup: ModelPopupPlacement? = null,
+    val parentKey: Any? = null,
+    dismissOnBack: Boolean = true,
+    dismissOnOutside: Boolean = false,
+) {
+    var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside))
+        internal set
+    val anchor get()=presentation.anchor
+    val modal get()=presentation.modal
+    val widthM get()=presentation.widthM
+    val onDismiss get()=presentation.onDismiss
+    val placement get()=presentation.placement
+    val motion get()=presentation.motion
+    val popup get()=presentation.popup
+    val dismissOnBack get()=presentation.dismissOnBack
+    val dismissOnOutside get()=presentation.dismissOnOutside
+    val occlusion=ModelOcclusionVisual()
+    internal var occlusionGeometry: ModelGeometry?=null
+    var size by mutableStateOf(IntSize.Zero)
+    var alpha by mutableFloatStateOf(0f)
+    var visualProgress by mutableFloatStateOf(0f)
+    internal var view: android.view.View?=null
+    var retiring by mutableStateOf(false)
+    var order=0L
+    var since: Long? = null
+    var from = 0f
+    var pixelsPerDp = 1f
+    var density by mutableStateOf<androidx.compose.ui.unit.Density>(androidx.compose.ui.unit.Density(1f))
+}
+internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val clearOwnerFocus: (WindowId) -> Unit = {},val hoverOwner: (WindowId)->Unit = {}) {
+    val entries = mutableStateMapOf<Any, ModelPanelEntry>()
+    private var nextOrder=0L
+    val ownerGeometries=mutableStateMapOf<WindowId,ModelGeometry>()
+    fun publish(entry: ModelPanelEntry) {
+        val newlyModal=entry.modal && entries[entry.key]?.takeUnless {it.retiring}?.modal!=true
+        entries[entry.key]?.let {entry.alpha=it.alpha;entry.from=it.alpha}
+        entry.order=entries[entry.key]?.takeUnless {it.retiring}?.order?: (++nextOrder)
+        entries[entry.key]=entry
+        if(newlyModal)entry.owner?.let(clearOwnerFocus)
+    }
+    fun configure(entry: ModelPanelEntry, presentation: ModelPanelPresentation) {
+        val newlyModal=presentation.modal && !entry.modal && entries[entry.key]===entry && !entry.retiring
+        entry.presentation=presentation
+        if(newlyModal)entry.owner?.let(clearOwnerFocus)
+    }
+    fun retire(entry: ModelPanelEntry) {
+        if(entries[entry.key]!==entry)return
+        entry.retiring=true;entry.from=entry.alpha;entry.since=null
+        entries.values.filter {it.parentKey==entry.key && !it.retiring}.toList().forEach(::retire)
+    }
+    fun tick(now: Long) {
+        for(entry in entries.values.toList()) {
+            if(entry.since==null)entry.since=now
+            val duration=if(entry.retiring)entry.motion.exitMillis else entry.motion.enterMillis
+            val t=if(duration==0)1f else ((now-checkNotNull(entry.since))/(duration*1_000_000f)).coerceIn(0f,1f)
+            val eased=t*t*(3f-2f*t)
+            entry.alpha=entry.from+((if(entry.retiring)0f else 1f)-entry.from)*eased
+            val elapsed=(now-checkNotNull(entry.since))/1_000_000_000f
+            entry.visualProgress=if(entry.retiring || duration==0)entry.alpha else {
+                // A lightly damped spatial entrance; opacity remains bounded independently.
+                val x=elapsed*(240f/duration)
+                if(x>=.5f)1f else 1f-exp(-16f*x)*(cos(16f*x)+sin(16f*x))
+            }
+            if(entry.retiring && t==1f)entries.remove(entry.key)
+        }
+    }
+    fun blocked(entry: ModelPanelEntry): Boolean {
+        val modal=entries.values.filter {it.owner==entry.owner && it.modal && !it.retiring}.maxByOrNull {it.order}?:return false
+        var source: Any?=entry.key
+        while(source!=null) {
+            if(source==modal.key)return false
+            source=entries[source]?.parentKey
+        }
+        return true
+    }
+    fun dismissOutside(owner: WindowId?,sourceKey: Any?): Boolean {
+        val panel=entries.values.filter {it.owner==owner && !it.retiring && (it.modal || it.dismissOnOutside)}.maxByOrNull {it.order}?:return false
+        if(!panel.dismissOnOutside)return false
+        var source=sourceKey
+        while(source!=null) {
+            if(source==panel.key)return false
+            source=entries[source]?.parentKey
+        }
+        panel.onDismiss?.invoke()
+        return true
+    }
+    fun dismiss(owner: WindowId?): Boolean {
+        val panel = entries.values.filter {it.owner==owner && !it.retiring && (it.modal || it.dismissOnBack && it.onDismiss!=null)}.maxByOrNull {it.order} ?: return false
+        if(panel.dismissOnBack)panel.onDismiss?.invoke()
+        return true
+    }
+    fun modal(owner: WindowId?) = entries.values.any { it.owner == owner && it.modal && !it.retiring }
+    fun removeOwner(owner: WindowId) { entries.keys.filter { entries[it]?.owner == owner }.forEach(entries::remove);ownerGeometries.remove(owner) }
+}
+internal class ModelPanelSourceSpace(val key: Any) {
+    var coordinates by mutableStateOf<LayoutCoordinates?>(null)
+    var size by mutableStateOf(IntSize.Zero)
+    fun update(value: LayoutCoordinates) {coordinates=value;size=value.size}
+}
+internal data class ModelPanelContext(val registry: ModelPanelRegistry, val owner: WindowId?, val geometry: ModelGeometry? = null, val panelKey: Any? = null, val source: ModelPanelSourceSpace? = null)
+internal val LocalModelPanelContext = staticCompositionLocalOf<ModelPanelContext?> { null }
+
+/** Reusable attached panel: leaving composition removes its native attachment and hit area. */
+@Composable
+internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM: Float? = .46f, onDismiss: (() -> Unit)? = null,
+    placement: ModelPanelPlacement? = null, motion: WorkspacePanelMotion = WorkspacePanelMotion(),
+    popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false, content: @Composable () -> Unit) {
+    val context = checkNotNull(LocalModelPanelContext.current)
+    val callSite=currentCompositeKeyHash
+    val key = remember(context.owner,context.panelKey,callSite) {"model-panel-${context.owner?.raw}-${context.panelKey}-$callSite"}
+    val latest by rememberUpdatedState(content)
+    val dismiss by rememberUpdatedState(onDismiss)
+    val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
+    val presentation=ModelPanelPresentation(anchor,modal,widthM,if(onDismiss==null)null else dismissAction,
+        placement,motion,popup,dismissOnBack,dismissOnOutside)
+    // Placement, sizing and policy updates keep content, animation and descendants mounted.
+    val entry = remember(context.registry, key) {
+        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside)
+    }
+    val density=LocalDensity.current
+    SideEffect {entry.pixelsPerDp=density.density;entry.density=density;context.registry.configure(entry,presentation)}
+    DisposableEffect(context.registry, entry) {
+        context.registry.publish(entry)
+        onDispose {context.registry.retire(entry)}
+    }
+}
+
+/** Same business call site, with the SDK Augment only in Shared Space. */
+@Composable
+fun WorkspaceAugment(
+    anchor: NormalizedPoint3D = NormalizedPoint3D.Center,
+    alignment: AugmentContentAlignment = AugmentContentAlignment.Center,
+    offset: DpOffset3D = DpOffset3D(0.dp,0.dp,0.dp),
+    cornerRadius: Dp = 20.dp,
+    enableMaterialBackground: Boolean = true,
+    rotation3D: Rotation3D? = null,
+    focusable: Boolean = true,
+    windowSizeBehaviors: com.pico.spatial.ui.foundation.window.WindowSizeBehaviors = com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.Adaptive,
+    visible: Boolean = true,
+    motion: WorkspacePanelMotion = WorkspacePanelMotion(),
+    content: @Composable () -> Unit,
+) {
+    if (LocalModelPanelContext.current == null) {
+        if(visible)Augment(anchor=anchor,alignment=alignment,offset=offset,cornerRadius=cornerRadius,
+            enableMaterialBackground=enableMaterialBackground,rotation3D=rotation3D,focusable=focusable,
+            windowSizeBehaviors=windowSizeBehaviors,content=content)
+    } else if(visible) {
+        val density=LocalDensity.current
+        val placement=ModelPanelPlacement(anchor,alignment,
+            with(density) {com.pico.spatial.core.math.Vector3(offset.x.toPx(),offset.y.toPx(),offset.z.toPx())},rotation3D)
+        ModelPanel(ModelPanelAnchor.CENTER,widthM=null,placement=placement,motion=motion) {
+            val geometry=LocalModelPanelContext.current?.geometry
+            val sizing=with(LocalDensity.current) {when(windowSizeBehaviors) {
+                com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerWidth -> Modifier.width((geometry?.widthPx?:1).toDp())
+                com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerHeight -> Modifier.height((geometry?.heightPx?:1).toDp())
+                else -> Modifier
+            }}
+            Box(sizing.then(if(enableMaterialBackground)Modifier.background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))else Modifier)) {content()}
+        }
+    }
+}
+
+/** Modal is attached to its caller, with parent input gated without an invisible blocking collider. */
+@Composable
+fun WorkspaceAlertDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    if (LocalModelPanelContext.current == null) BasicAlertDialog(onDismissRequest = onDismissRequest, dialogContent = content)
+    else ModelPanel(ModelPanelAnchor.CENTER, modal = true, widthM = .56f, onDismiss = onDismissRequest) {
+        Column(Modifier.width(480.dp).background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f), RoundedCornerShape(20.dp))) { content() }
+    }
+}
+
+/** Nonmodal contextual popup and transient message building blocks for model-owned business UI. */
+@Composable
+fun ModelPopup(content: @Composable () -> Unit) = ModelPanel(ModelPanelAnchor.RIGHT, content = content)
+
+@Composable
+fun ModelToast(message: String, onFinished: () -> Unit) {
+    LaunchedEffect(message) { delay(3500); onFinished() }
+    ModelPanel(ModelPanelAnchor.BOTTOM, widthM = .5f) {
+        com.pico.spatial.ui.design.Text(message, modifier = Modifier.background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f), RoundedCornerShape(12.dp)).padding(12.dp))
+    }
+}
+
+@Composable
+internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, registry: ModelPanelRegistry, ownerAlpha: Float = 1f,ownerInteractive: Boolean = true,ownerVisual: ModelOcclusionVisual? = null) {
+    val raster=rememberModelHostRaster(scene,entry.key,entry.owner)
+    val view=androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(entry,view) {entry.view=view;onDispose {if(entry.view===view)entry.view=null}}
+    val source=remember(entry.key) {ModelPanelSourceSpace(entry.key)}
+    CompositionLocalProvider(LocalModelHoverRaster provides raster,LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=registry.ownerGeometries[entry.owner],panelKey=entry.key,source=source)) {
+        PicoTheme {
+            Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={ownerVisual?.alpha?:1f}) {entry.alpha*ownerAlpha}.pointerInput(entry,registry,ownerInteractive) {
+                awaitPointerEventScope {while(true) {
+                    val event=awaitPointerEvent(PointerEventPass.Initial)
+                    if(event.changes.any {it.isConsumed})continue
+                    if((event.type==androidx.compose.ui.input.pointer.PointerEventType.Enter || event.type==androidx.compose.ui.input.pointer.PointerEventType.Move) &&
+                        event.changes.any {it.type==androidx.compose.ui.input.pointer.PointerType.Mouse})entry.owner?.let(registry.hoverOwner)
+                    val blocked=!ownerInteractive || registry.blocked(entry)
+                    if(event.changes.any {it.pressed && !it.previousPressed}) {
+                        registry.dismissOutside(entry.owner,entry.key)
+                        if(!blocked)entry.owner?.let(registry.activateOwner)
+                    }
+                    if(blocked || entry.retiring)event.changes.forEach {it.consume()}
+                }}
+            }) { entry.content() }
+        }
+    }
+}
+
+/** Reuses PopupPositionProvider in the source attachment's coordinate space. */
+@Composable
+fun WorkspaceSpatialPopup(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    popupPositionProvider: androidx.compose.ui.window.PopupPositionProvider,
+    cornerRadius: Dp = 12.dp,
+    defaultMinWidth: Dp = Dp.Unspecified,
+    defaultMinHeight: Dp = Dp.Unspecified,
+    properties: androidx.compose.ui.window.PopupProperties = androidx.compose.ui.window.PopupProperties(),
+    disableMaterialBackground: Boolean = false,
+    motion: WorkspacePanelMotion = WorkspacePanelMotion(),
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val context=LocalModelPanelContext.current
+    if(context==null) {
+        com.pico.spatial.ui.design.windows.SpatialPopup(onDismissRequest=onDismissRequest,modifier=modifier,
+            popupPositionProvider=popupPositionProvider,cornerRadius=cornerRadius,defaultMinWidth=defaultMinWidth,
+            defaultMinHeight=defaultMinHeight,properties=properties,disableMaterialBackground=disableMaterialBackground,content=content)
+    } else {
+        val direction=LocalLayoutDirection.current
+        val source=checkNotNull(context.source)
+        val popup=remember(popupPositionProvider,direction,source.key,properties.clippingEnabled) {
+            ModelPopupPlacement(popupPositionProvider,direction,source.key,properties.clippingEnabled)
+        }
+        var marker by remember {mutableStateOf<LayoutCoordinates?>(null)}
+        fun updateAnchor(coordinates: LayoutCoordinates?) {
+            val root=source.coordinates
+            if(root==null || !root.isAttached || coordinates?.isAttached!=true)return
+            val parent=coordinates.parentLayoutCoordinates?:coordinates
+            val bounds=root.localBoundingBoxOf(parent,clipBounds=false)
+            popup.anchor=IntRect(kotlin.math.floor(bounds.left).toInt(),kotlin.math.floor(bounds.top).toInt(),
+                kotlin.math.ceil(bounds.right).toInt(),kotlin.math.ceil(bounds.bottom).toInt())
+            popup.viewport=source.size
+        }
+        LaunchedEffect(source.coordinates,source.size,marker) {updateAnchor(marker)}
+        Box(Modifier.onGloballyPositioned {marker=it;updateAnchor(it)})
+        ModelPanel(ModelPanelAnchor.CENTER,widthM=null,modal=properties.focusable,onDismiss=onDismissRequest,
+            popup=popup,motion=motion,dismissOnBack=properties.dismissOnBackPress,dismissOnOutside=properties.dismissOnClickOutside) {
+            val minWidth=defaultMinWidth.takeIf {it!=Dp.Unspecified}?:0.dp
+            val minHeight=defaultMinHeight.takeIf {it!=Dp.Unspecified}?:0.dp
+            Box(modifier.defaultMinSize(minWidth,minHeight).then(if(disableMaterialBackground)Modifier else
+                Modifier.background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))),content=content)
+        }
+    }
+}

@@ -538,6 +538,8 @@ pub struct TreeSurface {
 /// parented toplevel hierarchy; only `window_id` owns the PICO target.
 pub struct TreeRenderRequest<'a> {
     pub window_id: &'a runtime_ipc::WindowId,
+    /// False replays only a certified content FBO with current presentation effects.
+    pub repaint_content: bool,
     pub trees: Vec<TreeSurface>,
     /// Logical-to-pixel scale used by geometry, subsurfaces, popups and input.
     pub scale: f64,

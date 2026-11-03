@@ -8,7 +8,7 @@
 2. 本机参数只写入不提交的 `spatialstudio.local.toml`，设备操作统一经过 `scripts/adb-linux.sh`。
 3. 改代码前先读当前进展和所属阶段任务；关键技术改动先核对官方资料与已有真机证据。
 4. 保持单 PRoot 会话、单 Smithay 合成器和 GPU 主路径。
-5. 默认只做静态代码分析、修改及必要的 Debug 构建，代码修改后完成仅安装，测试由用户手动进行；只有用户在当前会话明确授权 Agent 测试时才执行测试，具体边界按第 4 节执行。Release 仅在用户当轮明确要求时安排。
+5. 默认按静态分析、代码修改、Debug 构建、安装及交用户手动测试的流程进行；安装使用 `--no-launch`，不自动启动应用或执行动态测试。只有用户在当前会话明确授权 Agent 测试时才执行测试，具体边界按第 4 节执行。Release 仅在用户当轮明确要求时安排。
 6. 不记录凭据、输入正文和文件正文；机器信息、缓存与本地状态不进入 Git。
 7. 按模块完成静态检查并交接待用户测试项；用户明确要求整理工作时才提交，范围按第 8.1 节执行，未明确要求不 push。
 8. 公共规则先于分项操作；每条 Bash 命令和每个正文段落写在一行，由阅读器自动折行。
@@ -119,9 +119,10 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 当前构建、应用部署、诊断、smoke、benchmark 和实验统一使用 Debug APK 与本地 testing 供给。只有用户当轮明确要求 Android Release 专项，才构建、安装、运行或交接 Release；应用收录、软件包发布和目录 `releaseId` 均不构成该授权。
 
-### 4.1 默认静态修改并仅安装，测试由用户进行
+### 4.1 默认静态修改、构建和安装，测试由用户进行
 
-- 默认只做代码阅读、静态分析、修改、编译与打包；代码修改后完成 Debug APK 仅安装，使用 `./scripts/install-linux.sh --configuration Debug --no-launch`，安装成功后交给用户手动启动和测试。纯文档修改不触发构建或设备操作。
+- 代码修复或修改后，完成静态检查、Debug 编译打包和安装，再交用户手动启动和测试。默认使用 `./scripts/install-linux.sh --configuration Debug --no-launch` 安装，不自动启动应用。
+- 用户另有要求时，以用户要求为准；纯文档修改不触发构建或设备操作。
 - 构建使用仅编译打包及静态检查的任务，例如加载 `scripts/lib/linux-common.sh` 后执行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`；不得默认运行包含测试的完整 `build-linux.sh`、单元测试、smoke、回归、benchmark 或探针。构建必需的来源、签名、摘要和资产完整性校验保持。
 - 安装授权只涵盖部署和确认安装结果，不包含启动或重启应用、运行 Guest、打开或关闭窗口、注入输入、截图取证、运行设备测试或自动初始化 rootfs。安装后不得为了“确认可用”追加运行操作。
 - 只有用户在当前会话明确要求或允许 Agent 自行测试验证时，才在授权范围内运行测试；修改、修 bug、安装、完成任务、阶段 Gate、模块规则及 skill 的验证要求均不构成测试授权，历史会话授权不自动沿用。“我来手动测试”表示 Agent 交付安装后停止测试；不得解释为仍需 Agent 完成基础启动或动态验证，也不得反复索取测试授权。

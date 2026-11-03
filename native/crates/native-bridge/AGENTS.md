@@ -32,3 +32,5 @@
 - 窗口显示迁移使用 onWindowRequest 的 presentationRevision、nativeSurfaceReady 的同版本参数及 onWindowPresentationChanged 回执；JNI 签名与 Kotlin/Rust 消费者同步维护。退役旧 Android 容器不发送 nativeCloseWindow，不能改变 Guest 角色生命周期。
 
 - onWindowRequest 透传 preparing，onWindowFrameSubmitted 独立传递稳定 WindowId、不透明 SurfaceHandle 与 presentationRevision；只桥接真实内容交换回执，不读取日志或设延时推断完成。签名与 CompositorListener 同步维护。
+
+- nativeFeatherMask为v4新旧遮罩与初始进度的宿主GPU效果资源桥，nativeFeatherBlend只传递有限标量进度：验证HardwareBuffer类型/存活、256×224 FP16、SurfaceHandle及目标尺寸，进入ControlMsg前取得原生引用；仅不可变且生产fence已等待的缓冲可跨线程，不传CPU像素或应用正文。关闭Java HB不得提前释放队列/纹理引用，空对象清除；导出与Kotlin签名、40项导出清单同步。

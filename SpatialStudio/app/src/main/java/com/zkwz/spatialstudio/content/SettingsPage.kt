@@ -31,7 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Text
-import com.pico.spatial.ui.design.windows.BasicAlertDialog
+import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.BuildConfig
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartPhase
 import com.zkwz.spatialstudio.content.tools.ApplicationRestartResult

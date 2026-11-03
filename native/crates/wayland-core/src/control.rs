@@ -24,6 +24,24 @@ pub enum ControlMsg {
         width: i32,
         height: i32,
     },
+    /// v4 GPU contour crossfade, tied to the exact target handle and size.
+    FeatherMask {
+        window_id: WindowId,
+        handle: SurfaceHandle,
+        width: i32,
+        height: i32,
+        buffer: Option<host_renderer::FeatherBuffer>,
+        previous: Option<host_renderer::FeatherBuffer>,
+        blend: f32,
+    },
+    /// Uniform-only progress; does not acquire/import another HardwareBuffer.
+    FeatherBlend {
+        window_id: WindowId,
+        handle: SurfaceHandle,
+        width: i32,
+        height: i32,
+        blend: f32,
+    },
     /// Android Surface destroyed (stale handles are ignored).
     SurfaceGone {
         window_id: WindowId,

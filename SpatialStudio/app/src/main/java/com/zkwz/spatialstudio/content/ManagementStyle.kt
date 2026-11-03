@@ -1,7 +1,6 @@
 package com.zkwz.spatialstudio.content
 
-import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
-import com.pico.spatial.ui.foundation.hover.spring
+import com.zkwz.spatialstudio.windowhost.workspaceNavigationHover
 import androidx.compose.foundation.Image
 import com.pico.spatial.ui.design.SideNavigation
 import com.pico.spatial.ui.design.SideNavigationItem
@@ -68,12 +67,8 @@ fun ManagementSubheading(text: String, modifier: Modifier = Modifier) {
     Text(text, modifier = modifier, style = ManagementTypography.Subheading)
 }
 
-fun Modifier.managementNavigationHover(): Modifier = spatialHoverEffect { context ->
-    animation(spring(dampingRatio = 0.65f, stiffness = 400f)) {
-        scale(if (context.isActive) 1.04f else 1f)
-        offset(x = 0.dp, y = if (context.isActive) (-2).dp else 0.dp)
-    }
-}
+@Composable
+fun Modifier.managementNavigationHover(): Modifier = this.workspaceNavigationHover()
 
 /** Shared compact navigation for App Center and Settings. */
 @Composable

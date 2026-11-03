@@ -183,3 +183,5 @@ Debug的media_ui_path_input仅对精确播放器WindowId/rootId中已聚焦、IM
 文件管理调试仅放debug源集，按稳定WindowId及当前原生根选择指针、输入和几何取证；file_browser_quick_access仅按精确路径调用正式设置事务，用于自有夹具清理或已授权恢复，不按共享快捷列表的位置删除或回滚整份偏好，不读取文件正文，不纳入只读smoke默认调用。
 
 应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
+
+- ManagementTabBar在Full Stage通过WorkspaceTabBar使用固定画布的原生参数替代，选中图标/文字遵循组件前景，不能继承管理正文的固定深色字覆盖选中浅色字。应用中心/设置侧栏共享managementNavigationHover，Shared保留原SDK声明，Full采用实际命中区域驱动的可录制反馈；页面切换不得主动销毁导航面板。

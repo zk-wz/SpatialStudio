@@ -45,6 +45,9 @@ class SpatialWindowHost(
     private val sessionId: SessionId,
     private val childWindowFrameConfig: ChildWindowFrameConfig = ChildWindowFrameConfig(),
 ) {
+    val workspace = WorkspaceController(this)
+    internal fun surfaceSink(): LinuxSurfaceSink? = (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink
+
     /** One app-owned Back correlation state shared by every content Activity, including screenshots. */
     internal val backInputCoordinator = BackInputCoordinator()
     private val screenshotPinActivities = mutableMapOf<WindowId, WeakReference<ScreenshotPinActivity>>()
@@ -121,6 +124,16 @@ class SpatialWindowHost(
         }
     }
 
+    /** Rebind retained Guest models after a Stage Activity recreation, without reopening source PICO windows. */
+    internal fun recreateImmersiveEndpoints() {
+        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE || workspace.state.value.switching) return
+        registry.windows.value.values.toList().filter { it.state == WindowState.OPEN || it.state == WindowState.OPENING }.forEach { record ->
+            if (record.contentSource == WindowContentSource.LINUX) {
+                linuxSizing[record.windowId]?.effective?.let { workspace.presenter?.open(record.windowId, it) }
+            } else windowBundles[record.windowId]?.let { openTaggedContainer(record.windowId, record.containerName, record.tag, it) }
+        }
+    }
+
     fun initialLinuxWindowBudget(): InitialLinuxWindowBudget {
         val density = spatialDensity
         val contentLimit = initialLinuxWindowContentLimit(density, childWindowFrameConfig)
@@ -135,6 +148,7 @@ class SpatialWindowHost(
         // host-side container closes (user button / close API / open failure)
         // reach the compositor so the model can enter Closing and converge
         registry.onClosed = { windowId ->
+            workspace.forget(windowId)
             translationSessions.close(windowId)
             translationActivities.remove(windowId)
             screenshotPinPixels.remove(windowId)
@@ -160,6 +174,7 @@ class SpatialWindowHost(
         peerPid: Int = 0,
         presentationRevision: Int = 0,
     ): WindowId {
+        check(!workspace.state.value.switching) { "workspace switch in progress" }
         linuxSizing[windowId] = LinuxWindowSizingState(sizing)
         val spec = WindowContainerSpecs.LINUX_WINDOW
         val framedSizing = sizing.withTransparentEdge(childWindowFrameConfig.edgePx(spatialDensity))
@@ -178,6 +193,16 @@ class SpatialWindowHost(
         )
         if (appId.isNotEmpty()) registry.updateAppId(windowId, appId)
         registry.updatePeerPid(windowId, peerPid)
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+            try {
+                checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }.open(windowId, sizing.normalized())
+                registry.onContainerOpened(windowId)
+                return windowId
+            } catch (error: Exception) {
+                registry.onContainerClosed(windowId)
+                throw error
+            }
+        }
         return StructuredLog.span(
             Component.WINDOW_HOST,
             Events.CONTAINER_OPEN_REQUEST,
@@ -255,12 +280,15 @@ class SpatialWindowHost(
         if (registry.windows.value[id]?.presentationRevision != revision) return
         val normalized = sizing.normalized()
         linuxSizing[id]?.updateNatural(normalized)
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) return
         PicoWindowSizing.updateSizing(id)
     }
 
     fun onLinuxFrameSubmitted(id: WindowId, revision: Int) {
         val record = registry.windows.value[id] ?: return
+        if (record.presentationRevision != revision) return
         registry.setContentReady(id, record.generation, revision, true)
+        workspace.presenter?.frameReady(id)
     }
 
     internal fun onLinuxSurfacePreparing(id: WindowId, generation: Int, revision: Int) {
@@ -340,6 +368,9 @@ class SpatialWindowHost(
         transientOverflow: Boolean = false,
     ): Boolean {
         linuxSizing[windowId]?.requestResize(width, height, transientOverflow)
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+            return workspace.presenter?.resize(windowId, linuxSizing[windowId]?.effective ?: return false) == true
+        }
         return PicoWindowSizing.requestResize(windowId, width, height, transientOverflow)
     }
 
@@ -635,7 +666,22 @@ class SpatialWindowHost(
 
     private fun openTaggedContainer(id: WindowId, name: String, tag: String, bundle: Bundle) {
         require(tag.isNotBlank()) { "display requires an existing non-empty tag" }
+        check(!workspace.state.value.switching) { "workspace switch in progress" }
         windowBundles[id] = Bundle(bundle)
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+            val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
+            val sizing = LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1200), bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 800)).normalized()
+            when (registry.windows.value[id]?.contentSource) {
+                WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) { HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "/home/spatialdesktop") }
+                WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {
+                    HostedMedia(this, id, bundle.getString(BUNDLE_KEY_MEDIA_PATH), bundle.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) })
+                }
+                WindowContentSource.HOST_IMAGE -> presenter.openHost(id, sizing) { HostedImage(checkNotNull(screenshotPins[id])) }
+                WindowContentSource.HOST_TRANSLATION -> presenter.openHost(id, sizing) { HostedTranslation(this, id) }
+                else -> error("unsupported immersive content source")
+            }
+            return
+        }
         SpatialContainerManager.openWindowContainer(context, name, tag, bundle)
     }
 
@@ -645,6 +691,7 @@ class SpatialWindowHost(
         val record = registry.windows.value[windowId] ?: return false
         if (record.contentSource != WindowContentSource.LINUX || record.state != WindowState.OPEN ||
             record.recovering || record.presentationRevision != presentationRevision) return false
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) return workspace.presenter?.minimize(windowId) == true
         val activity = linuxSurfaces[windowId]?.get()?.context as? LinuxContainerActivity ?: return false
         val requested = runCatching { activity.requestSystemMinimize() }.getOrDefault(false)
         StructuredLog.event(
@@ -659,6 +706,7 @@ class SpatialWindowHost(
 
     /** Reuses the existing tag to request Shared Space foreground display; true means request sent. */
     fun restoreWindow(windowId: WindowId): Boolean {
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) return workspace.presenter?.restore(windowId) == true
         var record = registry.windows.value[windowId]
         if (record == null) {
             StructuredLog.event(
@@ -701,6 +749,11 @@ class SpatialWindowHost(
     /** Retire a displayed host endpoint after its guest tree has moved into its parent. */
     fun retireLinuxWindow(windowId: WindowId, revision: Int): Boolean {
         val record = registry.retireForEmbedding(windowId, revision) ?: return false
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+            workspace.presenter?.remove(windowId)
+            linuxSizing.remove(windowId)
+            return true
+        }
         linuxSizing.remove(windowId)
         windowBundles.remove(windowId)
         recoveryNotLaunched.remove(windowId)
@@ -736,6 +789,11 @@ class SpatialWindowHost(
             return
         }
         registry.onCloseRequested(windowId)
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+            workspace.presenter?.remove(windowId)
+            registry.onContainerClosed(windowId)
+            return
+        }
         if (recoveryNotLaunched.remove(windowId)) {
             registry.onContainerClosed(windowId)
             return

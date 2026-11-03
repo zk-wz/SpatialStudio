@@ -30,6 +30,14 @@ interface LinuxSurfaceSink {
     /** PICO container close observed (user button or host API). */
     fun onWindowContainerClosed(windowId: WindowId)
 
+    /** Immutable GPU contour mask, 256x224 FP16; null clears, no CPU pixel transfer. */
+    fun onFeatherMask(windowId: WindowId, width: Int, height: Int, mask: android.hardware.HardwareBuffer?) =
+        onFeatherTransition(windowId,width,height,mask,null,1f)
+
+    /** v4 descriptors change only when textures change; progress updates import no buffers. */
+    fun onFeatherTransition(windowId: WindowId,width: Int,height: Int,mask: android.hardware.HardwareBuffer?,previous: android.hardware.HardwareBuffer?,blend: Float) {}
+    fun onFeatherBlend(windowId: WindowId,width: Int,height: Int,blend: Float) {}
+
     /** User close intent, keeping the guest model and any save dialog alive. */
     fun requestApplicationClose(windowId: WindowId) {}
 

@@ -1,0 +1,52 @@
+package com.zkwz.spatialstudio.windowhost
+
+/** Clock-driven presentation; a deadline can report failure but can never certify a content frame. */
+internal class ModelResizeMotion {
+    enum class Phase { IDLE, FADING_OUT, PREVIEW, WAITING_FRAME, FADING_IN, FAILED }
+    var phase = Phase.IDLE; private set
+    var alpha = 1f; private set
+    var released = false; private set
+    var ticket = 0L; private set
+    private var since = 0L
+    private var from = 1f
+    val busy get() = phase != Phase.IDLE
+    val canBegin get() = phase != Phase.WAITING_FRAME
+    val needsCommit get() = released && phase == Phase.PREVIEW
+
+    fun begin(now: Long): Boolean {
+        if (!canBegin) return false
+        advance(now)
+        ticket += 1; released = false; from = alpha; since = now; phase = Phase.FADING_OUT
+        return true
+    }
+    fun release() { if (busy) released = true }
+    fun commit(now: Long): Long {
+        check(needsCommit)
+        phase = Phase.WAITING_FRAME; since = now
+        return ticket
+    }
+    fun frame(ticket: Long, now: Long): Boolean {
+        if (this.ticket != ticket || (phase != Phase.WAITING_FRAME && phase != Phase.FAILED)) return false
+        phase = Phase.FADING_IN; since = now; alpha = 0f
+        return true
+    }
+    fun shiftTime(delta: Long) { since += delta.coerceAtLeast(0) }
+    fun advance(now: Long) {
+        val elapsed = (now - since).coerceAtLeast(0)
+        when (phase) {
+            Phase.FADING_OUT -> {
+                val t = (elapsed / 120_000_000f).coerceIn(0f, 1f)
+                alpha = from * (1f - ease(t))
+                if (t == 1f) { alpha = 0f; phase = Phase.PREVIEW }
+            }
+            Phase.FADING_IN -> {
+                val t = (elapsed / 180_000_000f).coerceIn(0f, 1f)
+                alpha = ease(t)
+                if (t == 1f) { alpha = 1f; phase = Phase.IDLE }
+            }
+            Phase.WAITING_FRAME -> if (elapsed >= 8_000_000_000L) phase = Phase.FAILED
+            else -> Unit
+        }
+    }
+    private fun ease(t: Float) = t * t * (3f - 2f * t)
+}

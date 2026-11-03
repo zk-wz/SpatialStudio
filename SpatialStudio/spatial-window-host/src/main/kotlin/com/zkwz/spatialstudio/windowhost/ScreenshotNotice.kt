@@ -21,7 +21,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.pico.spatial.ui.design.windows.SpatialPopup
+import com.zkwz.spatialstudio.windowhost.WorkspaceSpatialPopup as SpatialPopup
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.delay
 

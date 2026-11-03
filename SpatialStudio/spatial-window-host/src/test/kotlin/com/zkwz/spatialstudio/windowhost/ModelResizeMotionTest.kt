@@ -1,0 +1,50 @@
+package com.zkwz.spatialstudio.windowhost
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class ModelResizeMotionTest {
+    @Test fun releaseBeforeFadeOutStillRequiresAnActualFrame() {
+        val m=ModelResizeMotion()
+        assertTrue(m.begin(0));m.release();m.advance(120_000_000)
+        assertTrue(m.needsCommit)
+        val ticket=m.commit(120_000_000)
+        m.advance(7_000_000_000)
+        assertEquals(ModelResizeMotion.Phase.WAITING_FRAME,m.phase)
+        assertEquals(0f,m.alpha,0f)
+        assertTrue(m.frame(ticket,7_000_000_000));m.advance(7_180_000_000)
+        assertEquals(ModelResizeMotion.Phase.IDLE,m.phase)
+        assertEquals(1f,m.alpha,0f)
+    }
+    @Test fun draggingForALongTimeDoesNotCommitUntilRelease() {
+        val m=ModelResizeMotion();m.begin(0);m.advance(20_000_000_000)
+        assertEquals(ModelResizeMotion.Phase.PREVIEW,m.phase)
+        assertFalse(m.needsCommit)
+        m.release();assertTrue(m.needsCommit)
+    }
+    @Test fun staleFrameCannotRevealANewerGesture() {
+        val m=ModelResizeMotion();m.begin(0);val old=m.ticket
+        m.release();m.advance(120_000_000);m.commit(120_000_000)
+        assertTrue(m.frame(old,130_000_000));m.advance(200_000_000)
+        assertTrue(m.begin(200_000_000));m.release();m.advance(320_000_000);m.commit(320_000_000)
+        assertFalse(m.frame(old,330_000_000));assertEquals(0f,m.alpha,0f)
+    }
+    @Test fun timeoutReportsFailureWithoutPretendingContentWasSubmitted() {
+        val m=ModelResizeMotion();m.begin(0);m.release();m.advance(120_000_000)
+        val ticket=m.commit(120_000_000);m.advance(8_120_000_000)
+        assertEquals(ModelResizeMotion.Phase.FAILED,m.phase);assertEquals(0f,m.alpha,0f)
+        assertTrue(m.frame(ticket,9_000_000_000))
+    }
+    @Test fun pausedWindowDoesNotTimeOutBecauseItWasMinimized() {
+        val m=ModelResizeMotion();m.begin(0);m.release();m.advance(120_000_000);m.commit(120_000_000)
+        m.shiftTime(60_000_000_000);m.advance(61_000_000_000)
+        assertEquals(ModelResizeMotion.Phase.WAITING_FRAME,m.phase)
+    }
+    @Test fun newGestureDuringRevealStartsAtTheCurrentOpacity() {
+        val m=ModelResizeMotion();m.begin(0);m.release();m.advance(120_000_000)
+        val ticket=m.commit(120_000_000);m.frame(ticket,120_000_000);m.advance(210_000_000)
+        val alpha=m.alpha;assertTrue(alpha>0f && alpha<1f)
+        m.begin(210_000_000);assertEquals(alpha,m.alpha,0f)
+        m.advance(270_000_000);assertTrue(m.alpha<alpha)
+    }
+}

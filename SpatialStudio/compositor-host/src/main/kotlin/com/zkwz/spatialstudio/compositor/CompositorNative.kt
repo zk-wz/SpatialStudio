@@ -38,6 +38,9 @@ object CompositorNative {
         presentationRevision: Int,
     ): Long
 
+    external fun nativeFeatherMask(version: Int, windowId: String, handle: Long, width: Int, height: Int, mask: android.hardware.HardwareBuffer?, previous: android.hardware.HardwareBuffer?, blend: Float)
+    external fun nativeFeatherBlend(version: Int, windowId: String, handle: Long, width: Int, height: Int, blend: Float)
+
     /** Resizes the live native target and sends an xdg configure. */
     external fun nativeResizeWindow(windowId: String, width: Int, height: Int)
 

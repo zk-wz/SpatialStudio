@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
-import com.pico.spatial.ui.design.windows.SpatialPopup
+import com.zkwz.spatialstudio.windowhost.WorkspaceSpatialPopup as SpatialPopup
 
 /** Passive size readout shared by snap preview, dragging and the editable selection. */
 @Composable

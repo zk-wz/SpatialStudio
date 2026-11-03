@@ -562,6 +562,17 @@ class CompositorHost(
         )
     }
 
+    override fun onFeatherTransition(windowId: WindowId,width: Int,height: Int,mask: android.hardware.HardwareBuffer?,previous: android.hardware.HardwareBuffer?,blend: Float) {
+        val handle=surfaceHandles[windowId.raw]?:return
+        if(!blend.isFinite() || listOfNotNull(mask,previous).any {it.isClosed || it.width!=256 || it.height!=224})return
+        CompositorNative.nativeFeatherMask(4,windowId.raw,handle,width,height,mask,previous,blend.coerceIn(0f,1f))
+    }
+
+    override fun onFeatherBlend(windowId: WindowId,width: Int,height: Int,blend: Float) {
+        val handle=surfaceHandles[windowId.raw]?:return
+        if(blend.isFinite())CompositorNative.nativeFeatherBlend(4,windowId.raw,handle,width,height,blend.coerceIn(0f,1f))
+    }
+
     override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
         CompositorNative.nativeResizeWindow(windowId.raw, width, height)

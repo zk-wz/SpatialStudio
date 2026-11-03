@@ -86,7 +86,7 @@ internal fun ScreenshotTooltip(editor: ScreenshotEditor) {
     val placement = screenshotTooltipPlacement(anchor,density.density,width,height)
     val position = remember(placement) { ScreenshotPanelPosition(placement) }
     // Sibling of the toolbar: the same SDK foreground depth, with no additional z elevation.
-    com.pico.spatial.ui.design.windows.SpatialPopup(onDismissRequest = {},popupPositionProvider = position,
+    WorkspaceSpatialPopup(onDismissRequest = {},popupPositionProvider = position,
         modifier = Modifier.requiredSize(with(density) { width.toDp() },with(density) { height.toDp() }),
         cornerRadius = 4.dp,defaultMinWidth = Dp.Unspecified,defaultMinHeight = Dp.Unspecified,
         disableMaterialBackground = true,

@@ -28,7 +28,7 @@ import androidx.compose.ui.text.AnnotatedString
 import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
-import com.pico.spatial.ui.design.windows.BasicAlertDialog
+import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.translation.*

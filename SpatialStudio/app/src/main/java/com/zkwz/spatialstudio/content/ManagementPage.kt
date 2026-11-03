@@ -36,10 +36,10 @@ import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.windows.SnackbarHost
-import com.pico.spatial.ui.design.windows.TabBar
+import com.zkwz.spatialstudio.windowhost.WorkspaceTabBar as TabBar
 import com.pico.spatial.ui.foundation.geometry.DpOffset3D
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
-import com.pico.spatial.ui.foundation.window.Augment
+import com.zkwz.spatialstudio.windowhost.WorkspaceAugment
 import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import com.pico.spatial.ui.platform.ViewPoint
 import com.zkwz.spatialstudio.catalog.StoreCategory
@@ -49,7 +49,7 @@ import com.zkwz.spatialstudio.platform.AppGraph
 
 /** SpatialStudio management window; App Center owns only application browsing and actions. */
 @Composable
-fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberManagementNavigator()) {
+fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberManagementNavigator(), modelHosted: Boolean = false) {
     BindManagementDebugNavigation(navigator)
     val preferences by graph.settings.snapshot.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -63,7 +63,7 @@ fun ManagementPage(graph: AppGraph, navigator: ManagementNavigator = rememberMan
     CompositionLocalProvider(
         androidx.compose.ui.platform.LocalContext provides localized,
         androidx.compose.ui.platform.LocalConfiguration provides configuration,
-    ) { ManagementTextStyle { ManagementContent(graph, navigator) } }
+    ) { ManagementTextStyle { com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarHost {ManagementContent(graph, navigator, modelHosted)} } }
 }
 
 private val ManagementTab.tabLabelResource: Int
@@ -87,7 +87,7 @@ private val ManagementTab.iconResource: Int
     }
 
 @Composable
-private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
+private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, modelHosted: Boolean) {
     val preferences by graph.settings.snapshot.collectAsState()
     val store by graph.catalog.store.collectAsState()
     val tx by graph.storeController.tx.collectAsState()
@@ -144,6 +144,8 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
                             )
                         }
                     }
+                    Spacer(Modifier.weight(1f))
+                    WorkspaceModeButton(graph)
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -181,10 +183,12 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
         // Transient store feedback stays in the main window, above the ornament toolbar.
         StoreSnackbar(tx, feedback, controller)
         FontSizeNotice(graph)
-        com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph)
+        com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph, dialog = { dismiss, content ->
+            com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog(dismiss, content)
+        })
         ManagementTabBar(route.tab) { navigator.select(it) }
         if (listVisible || (route.tab == ManagementTab.SETTINGS && preferences.ready)) {
-            Augment(
+            WorkspaceAugment(
                 anchor = NormalizedPoint3D.Left,
                 alignment = AugmentContentAlignment.CenterRight,
                 offset = DpOffset3D(x = (-16).dp, y = 0.dp, z = 0.dp),
@@ -196,7 +200,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator) {
             }
         }
         if (route.detailDesktopId != null) {
-            Augment(
+            WorkspaceAugment(
                 anchor = NormalizedPoint3D.TopLeft,
                 alignment = AugmentContentAlignment.BottomLeft,
                 offset = DpOffset3D(x = 8.dp, y = (-16).dp, z = 0.dp),
@@ -361,11 +365,11 @@ private fun RecentFileRow(file: com.zkwz.spatialstudio.content.onboarding.Recent
 
 @Composable
 private fun FontSizeNotice(graph: AppGraph) {
-    val host = com.pico.spatial.ui.design.windows.LocalSnackbarHostState.current
+    val host = com.zkwz.spatialstudio.windowhost.LocalWorkspaceSnackbarHostState.current
     LaunchedEffect(graph.settings) {
         graph.settings.fontSizeChanges.collect {
             host.show(message = { Text(stringResource(R.string.management_font_restart_notice)) },
-                duration = com.pico.spatial.ui.design.windows.SnackbarDuration.Default)
+                duration = com.zkwz.spatialstudio.windowhost.WorkspaceSnackbarDuration.Default)
         }
     }
 }

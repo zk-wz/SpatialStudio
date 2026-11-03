@@ -2,7 +2,7 @@
 
 ## 执行授权
 
-- 遵循[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)：默认只做静态分析、修改、必要编译打包及 Debug 仅安装，安装命令必须带 `--no-launch`；测试由用户手动进行。只有用户在当前会话明确授权 Agent 测试，才运行主机或设备测试、smoke、探针、benchmark、应用启动和取证；下文测试流程及次数预算仅在已授权范围内适用。
+- 遵循[根目录第 4.1 节](../AGENTS.md#41-默认静态修改构建和安装测试由用户进行)：默认完成静态分析、修改、Debug 构建和安装，再交用户手动启动和测试；安装使用 `./scripts/install-linux.sh --configuration Debug --no-launch`，不自动启动应用。只有当前会话明确授权 Agent 测试，才运行主机或设备测试、smoke、探针、benchmark、应用启动和取证；下文流程与预算仅在已授权范围内适用。
 - `build-linux.sh` 是包含主机测试的完整 Debug Gate，不作为未授权测试时的默认构建入口；默认加载 `scripts/lib/linux-common.sh`、配置 Java 代理后执行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`，保留构建必需的来源、签名、摘要与资产完整性校验。
 
 ## 默认环境
@@ -75,7 +75,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 - `smoke-device-linux.sh --configuration Debug`：只读已安装APK摘要、ABI、持久化rootfs状态及foot/yay/AppStream文件；不安装、不启动应用或会话、不创建/关闭窗口、不注入输入、不运行供给事务。缺少环境或版本不匹配时报告失败，保留当前状态。`--full`只增加GPU marker/资产检查，不能证明实际渲染；兼容旧`--skip-install`、`--quick`和`--loop-count`参数，均不能恢复批量开窗。
 
-- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：脚本不带 `--no-launch` 会安装并启动，Agent 默认必须传 `--no-launch` 仅安装，安装后不追加启动或测试；只有当前会话明确授权运行时才省略该参数。
+- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：脚本不带 `--no-launch` 会安装并启动，Agent 默认传 `--no-launch` 安装而不启动，安装后不追加启动或测试；只有当前会话明确授权运行时才省略该参数。
   用户交接默认不附带`--allow-data-reset`，签名冲突时保留数据并停止；明确允许清除且有可用备份与恢复方案时才使用。Release不包含Debug本地应用中心配置，重装rootfs不恢复此前下载的应用；正式来源未接通时不能把Release静态smoke交接为应用功能验收。
   只有明确的签名冲突且显式允许时才卸载重装；其它失败必须保留数据。Release 强制
   `keystore/keystore.properties`。

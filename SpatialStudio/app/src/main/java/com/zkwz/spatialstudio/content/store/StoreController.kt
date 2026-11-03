@@ -305,7 +305,7 @@ class StoreController(
     }
 
     private fun submitLaunch(key: String, operation: suspend () -> StoreLaunchResult): Deferred<StoreLaunchResult> {
-        if (applicationRestart.snapshot.value.running) {
+        if (applicationRestart.snapshot.value.running || windowHost.workspace.state.value.switching) {
             return kotlinx.coroutines.CompletableDeferred(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.MAINTENANCE))
         }
         val use = supervisor.tryAcquireRuntimeUse()

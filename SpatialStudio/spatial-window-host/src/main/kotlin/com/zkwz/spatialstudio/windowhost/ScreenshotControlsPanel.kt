@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
-import com.pico.spatial.ui.design.windows.SpatialPopup
+import com.zkwz.spatialstudio.windowhost.WorkspaceSpatialPopup as SpatialPopup
 
 /** Same SDK foreground window as the player's file picker, with no parent-edge clamping. */
 internal class ScreenshotPanelPosition(private val placement: ScreenshotPanelPlacement) : PopupPositionProvider {

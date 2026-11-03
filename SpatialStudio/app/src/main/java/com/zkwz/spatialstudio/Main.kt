@@ -15,6 +15,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.foundation.dsl.DefaultWindowContainer
+import com.pico.spatial.ui.foundation.dsl.Stage
+import com.zkwz.spatialstudio.windowhost.ImmersiveWorkspace
+import com.zkwz.spatialstudio.windowhost.ImmersiveWorkspaceActivity
+import com.zkwz.spatialstudio.windowhost.IMMERSIVE_WORKSPACE_ID
 import com.pico.spatial.ui.foundation.dsl.Form
 import com.pico.spatial.ui.foundation.dsl.WindowContainer
 import com.pico.spatial.ui.foundation.dsl.WindowContainerSize
@@ -24,6 +28,8 @@ import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
 import com.pico.spatial.ui.platform.SpatialAudioEffectPlayer
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.zkwz.spatialstudio.content.ManagementPage
+import com.zkwz.spatialstudio.content.ManagementTab
+import com.zkwz.spatialstudio.content.rememberManagementNavigator
 import com.zkwz.spatialstudio.content.onboarding.OnboardingPage
 import com.zkwz.spatialstudio.content.onboarding.OnboardingStore
 import com.zkwz.spatialstudio.platform.AppGraph
@@ -33,6 +39,13 @@ import com.zkwz.spatialstudio.windowhost.WindowContainerSpecs
 fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore) = with(scope) {
     // Register non-default containers (linux-window) via the PICO DSL.
     registerSpatialContainers(graph.windowHost)
+
+    Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java) {
+        val managementNavigator = rememberManagementNavigator()
+        ImmersiveWorkspace(graph.windowHost, onOpenApplications = { managementNavigator.select(ManagementTab.APPS) }) {
+            ManagementPage(graph, navigator = managementNavigator, modelHosted = true)
+        }
+    }
 
     // density is only valid here: SpatialApp.initialize() has run (launch is synchronous).
     graph.windowHost.validateSpecs(density.density)
@@ -73,6 +86,16 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     }
 
     DefaultWindowContainer {
+        val workspaceState by graph.windowHost.workspace.state.collectAsState()
+        val workspaceNavigator = LocalSpatialNavigator.current
+        LaunchedEffect(workspaceState.mode, workspaceState.switching) {
+            if (workspaceState.mode == com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE && !workspaceState.switching) {
+                val result = workspaceNavigator.openStage(IMMERSIVE_WORKSPACE_ID, com.pico.spatial.ui.platform.containers.StageStyle.Mixed)
+                if (result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed && graph.windowHost.workspace.awaitPresenter()) {
+                    workspaceNavigator.closeWindowContainer()
+                }
+            }
+        }
         val context = LocalContext.current
         DisposableEffect(context) {
             val binding = graph.windowHost.bindLauncherContext(context)

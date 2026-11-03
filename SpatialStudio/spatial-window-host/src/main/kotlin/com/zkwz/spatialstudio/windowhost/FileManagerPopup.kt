@@ -29,6 +29,15 @@ internal fun FileManagerPopup(
     onDetach: (View) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
+    if (LocalModelPanelContext.current != null) {
+        if (visible) WorkspaceSpatialPopup(onDismissRequest=onDismiss,modifier=modifier,popupPositionProvider=position,
+            cornerRadius=cornerRadius,properties=properties,disableMaterialBackground=true) {
+            val root = LocalView.current
+            DisposableEffect(root) { onAttach(root); onDispose { onDetach(root) } }
+            content()
+        }
+        return
+    }
     val state = remember { MutableTransitionState(false) }
     state.targetState = visible
     val shift = with(LocalDensity.current) { 6.dp.roundToPx() }

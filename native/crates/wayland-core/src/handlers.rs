@@ -229,6 +229,9 @@ impl CompositorHandler for CoreState {
                             .map(u32::from),
                     )
                 });
+            if let Some(serial) = committed_serial {
+                self.committed_resize_serials.insert(window_id.clone(), serial);
+            }
             let previous_geometry = self.window_geometries.insert(window_id.clone(), geometry);
             let stale_resize_response = self
                 .resize_feedback

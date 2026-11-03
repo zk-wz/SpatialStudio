@@ -77,3 +77,5 @@
 - TreeRenderRequest携带统一逻辑→物理scale，surface/subsurface/popup原点和draw_render_elements必须实际消费同一倍率；目标尺寸、content_rect及小圆角仍为物理像素。Wayland core负责输入逆变换和足够buffer密度，不在renderer按应用名改字体或对整张旧截图进行事后放大。scale1保留基线像素契约，1.5/2实际内容及重建必须设备验证。
 
 - L1必须先取得真实fence就绪，再检查缓存同步START/END结果；EINTR/EAGAIN在固定预算内重试，其余失败不读新像素。相同尺寸有last_good时保留上一幅图；首帧或新尺寸无可用旧图时整帧延期，不清空或呈现缺失元素的树。诊断记录稳定缓冲编号和实际返回值，不记录裸地址。
+
+- Full Stage通过v4新旧GPU HardwareBuffer遮罩及标量进度在最终blit衰减预乘颜色，检查256×224 FP16与目标尺寸；EGLImage纹理只在合成器上下文消费，JNI先持有HB引用，生产端已等待fence，已发布缓冲不重写。纹理单元1/2必须恢复原绑定/active状态，普通进度更新不得重复导入HB，不读回CPU像素；该宿主遮罩导入不能冒充Guest dma-buf L2能力。TreeRenderRequest.repaint_content=false仅用与当前Surface/尺寸/内容布局匹配的真实FBO，跳过Guest导入、L1刷新与内容合成；attach/resize/关闭清除资格，缓存呈现不算新内容帧证据或GPU Gate。

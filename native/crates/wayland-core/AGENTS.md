@@ -145,3 +145,5 @@
 PointerAxis的Finger双轴零值表示显式结束/取消，转换为两轴axis_stop并由调用方单独frame；Wheel零值不发送axis_stop，非零Finger仍只发送连续距离，不合成v120或触屏能力。
 
 - xdg_toplevel Activated只随真实seat focus同步，popup/subsurface解析到所属toplevel；创建时不预设激活，失焦须清除，visibility/resize不得重发陈旧激活状态。SeatHandler.focus_changed持有keyboard锁，只使用回调传入的surface，不回读keyboard.current_focus。
+
+- FeatherMask为v4新旧不可变GPU遮罩呈现效果，FeatherBlend只更新标量而不导入HB，先校验当前SurfaceHandle，每窗口只保留最新状态并在既有timer合并处理。缓存效果呈现不走render_current/mark_group_presented，不移除真实内容的deferred状态，也不发送首帧/configure确认；正常内容成功呈现后消耗同窗待处理效果，关闭清理。

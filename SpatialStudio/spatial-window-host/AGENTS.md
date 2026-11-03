@@ -118,7 +118,7 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
 
 全功能键盘仅复用经PicoPcKeyboardSupport核验的系统PicoIME私有PC协议：inputType精确26、keyCodeCommand中的Windows VK独立映射到Linux evdev，不将PC键码交给Android映射。校验当前选中/启用IME、API及已真机验证的完整APK指纹，未知实现拒绝；首次哈希在IO线程有界运行，缓存仅覆盖不可变系统APK身份，选择与启用状态每次重查。切换协议先提交当前组合并退役旧连接；当前连接且窗口有焦点才接收按下，失焦/键盘关闭/端点销毁/模式切换释放PC键，旧连接回调拒绝。物理键和PC键分别持有、按并集合投递，释放一种来源不能释放另一来源仍按住的键；日志不写私有回调正文或键码。
 
-默认静态分析、修改、必要构建并仅安装，测试交用户手动执行；只有当前会话明确授权 Agent 测试时才运行本节测试及受影响动作检查。JVM单测覆盖纯逻辑（spec/px、registry/generation、显式恢复、竞态、tag、bundle键、约束和按钮/指针定位）；smoke全部模式仅只读，不能替代容器或Activity实际行为。已授权的动态验证遵守本轮最小窗口预算，不默认运行开窗矩阵；未测试项保持待验证。
+默认完成静态分析、修改、Debug构建和安装，再交用户手动启动和测试；安装带--no-launch，不自动启动应用，具体按根目录第4.1节。只有当前会话明确授权 Agent 测试时才运行本节测试及受影响动作检查。JVM单测覆盖纯逻辑（spec/px、registry/generation、显式恢复、竞态、tag、bundle键、约束和按钮/指针定位）；smoke全部模式仅只读，不能替代容器或Activity实际行为。已授权的动态验证遵守本轮最小窗口预算，不默认运行开窗矩阵；未测试项保持待验证。
 媒体画面纯逻辑单测覆盖黑帧、二维内容、条纹误判、动态 hash 与外缘/四角 alpha；
 实际 TextureView 像素、reference 一致性、四角、destroy/create 后续播仍由
 `scripts/test-media-player-linux.sh` 真机断言。
@@ -191,3 +191,7 @@ Host播放器的全功能键盘使用真实AndroidView编辑端点，路径框�
 FilePathField以完整圆角地址栏为hover Responder，内部文本/图标为透明Trigger；文字编辑仍保留原有HostPcComposeInput协议。地址栏、原生文件名编辑框的右键文字操作及选区菜单共用FileTextMenus/FileManagerMenu，不另用系统原生复制粘贴皮肤；菜单不夺走编辑焦点，仅显式粘贴动作读取剪贴板文字，不在悬停或焦点回调读取。
 
 文件操作对话框统一16dp边距、12dp间距，取消和确认在右下；新建、重命名及删除宽360dp，高度随内容确定，不用填充剩余空间的Spacer。文件行按path维持同一Lazy列表，180ms插入/移除及spring位置动画；剪切45%不透明度，Ctrl剪贴快捷键不得抢文字编辑器，多选完全成功后退出，失败项保留。复制/剪切无常驻或成功提示。
+
+- Full Stage左侧操作面板暂不创建；左右下角视觉默认隐藏，保留局部发现命中面，鼠标或已授权EyeTrackingProvider的当帧射线接近后渐显，缩放中保持。眼睛位姿不记录/保存/导出，Provider随后台和销毁停止，拒绝权限仍支持鼠标。局部羽化关系变化使用新旧遮罩连续渐变；几何变化不重启时间轴，第三关系中断仅一次GPU快照，旧纹理到动画完成才释放；Host与Linux正文/附件/控制叶共用进度，普通动画不重跑轮廓模糊。
+
+- Full顶部导航按SDK TabBar的TopFront/TopCenter/-88dp与选中前景角色呈现，固定最大画布内裁剪/alpha，不按hover逐帧改变Surface尺寸。独立GPU raster不会自动继承原空间RenderNode的hover；局部hover仅由实际原生命中叶发布给自己的UI，移出/隐藏/退役清理，用区域派生状态过滤鼠标频率，不能借此挑选其它窗口或改派点击。Full浅色附件底板与深色选中项分别使用可读前景，不修改PicoTheme ColorScheme或把纯色近似写成原生玻璃。

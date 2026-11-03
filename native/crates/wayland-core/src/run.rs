@@ -323,11 +323,13 @@ pub fn run(
         last_resize_configure: HashMap::new(),
         resize_settle_deadlines: HashMap::new(),
         resize_feedback: HashMap::new(),
+        committed_resize_serials: HashMap::new(),
         callbacks,
         config: config.clone(),
         pending_callbacks: HashMap::new(),
         pending_renders: HashMap::new(),
         coalesced_renders: std::collections::HashSet::new(),
+        pending_effect_renders: std::collections::HashSet::new(),
         host_presentation_revisions: HashMap::new(),
         active_surface_handles: HashMap::new(),
         submitted_surface_handles: HashMap::new(),
@@ -457,6 +459,37 @@ pub fn run(
                 width,
                 height,
             } => state.handle_window_resize(window_id, width, height),
+            ControlMsg::FeatherMask {
+                window_id,
+                handle,
+                width,
+                height,
+                buffer,
+                previous,
+                blend,
+            } => {
+                if state.active_surface_handles.get(&window_id) == Some(&handle) {
+                    if let Some(backend) = state.backend.as_mut() {
+                        backend
+                            .set_feather_mask(&window_id, width, height, buffer, previous, blend);
+                    }
+                    state.pending_effect_renders.insert(window_id);
+                }
+            }
+            ControlMsg::FeatherBlend {
+                window_id,
+                handle,
+                width,
+                height,
+                blend,
+            } => {
+                if state.active_surface_handles.get(&window_id) == Some(&handle) {
+                    if let Some(backend) = state.backend.as_mut() {
+                        backend.set_feather_blend(&window_id, width, height, blend);
+                    }
+                    state.pending_effect_renders.insert(window_id);
+                }
+            }
             ControlMsg::SurfaceGone { window_id, handle } => {
                 state.handle_surface_gone(window_id, handle)
             }
