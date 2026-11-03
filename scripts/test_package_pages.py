@@ -24,6 +24,10 @@ if sys.argv[1] == 'prepare':
     for report in ['integrity-report.txt', 'desc-report.txt', 'request-service-report.txt']:
         (ROOT / report).unlink(missing_ok=True)
     (ROOT / 'root').mkdir(parents=True, exist_ok=True)
+    etc = ROOT / 'root/etc'
+    (etc / 'pacman.d').mkdir(parents=True, exist_ok=True)
+    (etc / 'pacman.conf').write_text('[options]\n# user setting retained\nArchitecture = aarch64\nIgnorePkg = user-managed-*\nIgnoreGroup = user-group\n')
+    (etc / 'pacman.d/spatialstudio-ignore.conf').unlink(missing_ok=True)
     local = ROOT / 'db/local'
     if local.exists():
         shutil.rmtree(local)

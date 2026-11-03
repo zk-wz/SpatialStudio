@@ -387,6 +387,7 @@ class GuestProvisioner(
         require(fingerprint.matches(Regex("[A-F0-9]{40}")))
         val dir = File(rootfsBase, "etc/spatialdesktop"); dir.mkdirs()
         val source = File(dir, "appcenter-source")
+        val previousSource = if (source.isFile) source.readText().trim() else null
         val url = "file://$guestPath\n"
         // A new signed release may switch after app/session restart. Never leave a live
         // native sidecar using its old in-memory repository while changing the source.
@@ -404,10 +405,22 @@ class GuestProvisioner(
             if (!exitedOk(signed)) return false
             marker.writeText(fingerprint)
         }
-        File(dir, "appcenter-pacman.conf").writeText(
-            "[options]\nArchitecture = aarch64\nSigLevel = Required\nDisableDownloadTimeout\n" +
-                "[spatial]\nServer = file://$guestPath\n")
-        File(rootfsBase,"etc/pacman.conf").writeText(File(dir,"appcenter-pacman.conf").readText())
+        prepareUpgradeExclusions()
+        val config = offlineRepositoryConfig(url.trim())
+        File(dir, "appcenter-pacman.conf").writeText(config)
+        val terminalConfig = File(rootfsBase, "etc/pacman.conf")
+        if (!terminalConfig.exists()) terminalConfig.writeText(config)
+        else if (previousSource != null && previousSource != url.trim()) {
+            // Keep user IgnorePkg/IgnoreGroup/Include directives when our file source changes.
+            var spatial = false
+            val previous = terminalConfig.readText()
+            val updated = previous.lineSequence().joinToString("\n") { line ->
+                val text = line.substringBefore('#').trim()
+                if (text.startsWith('[')) spatial = text == "[spatial]"
+                if (spatial && text == "Server = $previousSource") line.replace(previousSource, url.trim()) else line
+            }
+            if (updated != previous) terminalConfig.writeText(updated)
+        }
         val tmp = File(dir,"appcenter-source.tmp");tmp.writeText(url)
         check(tmp.renameTo(source))
         return true
@@ -457,6 +470,19 @@ class GuestProvisioner(
             fields = mapOf("target" to "pacman-key"),
         )
         return true
+    }
+
+    private fun offlineRepositoryConfig(source: String): String =
+        "[options]\nInclude = /etc/pacman.d/spatialstudio-ignore.conf\nArchitecture = aarch64\nSigLevel = Required\n[spatial]\nServer = $source\n"
+
+    private fun prepareUpgradeExclusions() {
+        val directory = File(rootfsBase, "etc/pacman.d")
+        directory.mkdirs()
+        val file = File(directory, "spatialstudio-ignore.conf")
+        check(!java.nio.file.Files.isSymbolicLink(directory.toPath()) &&
+            !java.nio.file.Files.isSymbolicLink(file.toPath())) { "Invalid package exclusion path" }
+        if (file.createNewFile()) file.writeText("# SpatialStudio application-centre upgrade exclusions\n")
+        check(file.isFile) { "Package exclusions unavailable" }
     }
 
     /**

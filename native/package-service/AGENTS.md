@@ -85,3 +85,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
   重建；初次初始化缺失则启动失败，运行中丢失返回 7007，检查不承担数据库修复。
 
 - 受管安装只注册 Host 从可信目录固化的 file:/// 项目仓库，数据库与包签名均 Required；缺失来源不注册外部仓，允许读取本地/卸载，禁止镜像回退。事务仍沿用 v5 的完整升级和 generation/planHash 保护。
+
+应用中心安装事务成功（包括确认无须重装的空事务）后，按实际安装的显式目标包名检查排除规则，缺少时追加到/etc/pacman.d/spatialstudio-ignore.conf的标准IgnorePkg，并在默认及项目pacman配置的options中Include；保留用户原规则、注释及通配符，不把传递系统依赖全部加入名单。名单写入失败返回7007并说明包已安装，不伪报全部成功，不自动卸载或回滚；普通卸载不移除排除项。
+
+每次计划/提交用pacman-conf只读解析默认配置的IgnorePkg/IgnoreGroup（包括Include和通配符），同步到libalpm；handle重载保留两项，planHash绑定有效名单，确认期间修改名单返回7003。sysupgrade跳过受管应用，只有本次plan_install明确列出的目标可更新；依赖/冲突准备牵连其他被忽略应用时返回7005，保留真实依赖约束，不强行升级/移除它们。终端用户主动指定包、修改名单或强制安装不由本服务拦截。

@@ -37,6 +37,7 @@
 #define MAX_CONNECTION_REQUESTS 32
 #define CONTROL_READ_BUDGET_MS 200
 #define SYNC_DIR "/var/lib/pacman/sync"
+#include "upgrade-exclusions.h"
 
 enum {
     PHASE_IDLE = 0,
@@ -94,6 +95,25 @@ static void pump_control(void);
 static void handle_line(int fd, const char *line);
 static int reconcile_database(int own_lock);
 static int database_changed_under_lock(void);
+
+static int explicit_install_target(const char *name) {
+    if (plan_kind != 1 || !name) return 0;
+    for (int i = 0; i < plan_npkgs; i++) if (!strcmp(name, plan_pkgs[i])) return 1;
+    return 0;
+}
+
+/* An install may update its named application, never a different ignored application. */
+static int ignored_changes_allowed(int kind) {
+    if (kind == 2) return 1;
+    alpm_list_t *lists[] = {alpm_trans_get_add(handle), alpm_trans_get_remove(handle)};
+    for (size_t n = 0; n < 2; n++) for (alpm_list_t *i = lists[n]; i; i = alpm_list_next(i)) {
+        alpm_pkg_t *pkg = i->data;
+        const char *name = alpm_pkg_get_name(pkg);
+        alpm_pkg_t *installed = alpm_db_get_pkg(alpm_get_localdb(handle), name);
+        if (installed && alpm_pkg_should_ignore(handle, installed) && !explicit_install_target(name)) return 0;
+    }
+    return 1;
+}
 
 static const char *phase_name(int p) {
     switch (p) {
@@ -537,8 +557,12 @@ static void question_cb(void *ctx, alpm_question_t *q) {
     (void)ctx;
     if (!q) return;
     switch (q->type) {
+        case ALPM_QUESTION_INSTALL_IGNOREPKG:
+            q->install_ignorepkg.install = explicit_install_target(alpm_pkg_get_name(q->install_ignorepkg.pkg));
+            break;
         case ALPM_QUESTION_REPLACE_PKG:
-            q->any.answer = 1;
+            q->replace.replace = !alpm_pkg_should_ignore(handle, q->replace.oldpkg) ||
+                explicit_install_target(alpm_pkg_get_name(q->replace.oldpkg));
             break;
         case ALPM_QUESTION_CONFLICT_PKG:
             q->any.answer = 1;
@@ -670,6 +694,7 @@ static int load_handle(void) {
     alpm_option_set_questioncb(handle, question_cb, NULL);
     alpm_option_set_fetchcb(handle, fetch_cb, NULL);
     alpm_option_set_checkspace(handle, 1);
+    if (upgrade_load_policy(handle)) return 7007;
     /* Fixed project source, staged from a verified catalog by the Host. No mirror fallback. */
     FILE *source = fopen("/etc/spatialdesktop/appcenter-source", "r");
     if (source) {
@@ -709,6 +734,8 @@ static alpm_handle_t *reopen_configured_handle(void) {
     COPY_OPTION(cachedirs);
     COPY_OPTION(checkspace);
     COPY_OPTION(default_siglevel);
+    COPY_OPTION(ignorepkgs);
+    COPY_OPTION(ignoregroups);
     const char *gpgdir = alpm_option_get_gpgdir(handle), *logfile = alpm_option_get_logfile(handle);
     if (gpgdir && alpm_option_set_gpgdir(next, gpgdir)) goto fail;
     if (logfile && alpm_option_set_logfile(next, logfile)) goto fail;
@@ -817,6 +844,14 @@ static void hash_plan(char *out, size_t n) {
     h = h * 33 + (unsigned)plan_kind;
     for (int i = 0; i < plan_npkgs; i++) {
         for (const char *p = plan_pkgs[i]; *p; p++) h = h * 33 + (unsigned char)*p;
+    }
+    alpm_list_t *policies[] = {alpm_option_get_ignorepkgs(handle), alpm_option_get_ignoregroups(handle)};
+    for (size_t group = 0; group < 2; group++) {
+        h = h * 33 + (unsigned)group;
+        for (alpm_list_t *i = policies[group]; i; i = alpm_list_next(i)) {
+            for (const unsigned char *p = i->data; *p; p++) h = h * 33 + *p;
+            h = h * 33; /* Keep token boundaries in the policy identity. */
+        }
     }
     snprintf(out, n, "%08lx-%d-%d", h, generation, plan_npkgs);
 }
@@ -1133,6 +1168,12 @@ static int prepare_plan(int fd, const char *id, int kind) {
         err_reply(fd, id, 7002, "lock");
         return -1;
     }
+    if (upgrade_load_policy(handle)) {
+        clear_tx(PHASE_FAILED);
+        err_reply(fd, id, 7007, "upgrade exclusions unavailable");
+        return -1;
+    }
+    plan_kind = kind;
     phase = PHASE_RESOLVING;
     busy = 1;
     if (cancel_requested) {
@@ -1192,6 +1233,12 @@ static int prepare_plan(int fd, const char *id, int kind) {
             }
         }
     }
+    if (!ignored_changes_allowed(kind)) {
+        alpm_trans_release(handle);
+        clear_tx(PHASE_FAILED);
+        err_reply(fd, id, 7005, "transaction would change another ignored application");
+        return -1;
+    }
     if (capture_plan() != 0) {
         alpm_trans_release(handle);
         clear_tx(PHASE_IDLE);
@@ -1226,6 +1273,17 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
     }
     if (!handle) {
         err_reply(fd, id, 7002, "lock");
+        return;
+    }
+    if (upgrade_load_policy(handle)) {
+        err_reply(fd, id, 7007, "upgrade exclusions unavailable");
+        return;
+    }
+    char current_hash[sizeof(plan_hash)];
+    hash_plan(current_hash, sizeof(current_hash));
+    if (strcmp(current_hash, plan_hash)) {
+        clear_tx(PHASE_FAILED);
+        err_reply(fd, id, 7003, "upgrade exclusions changed after planning");
         return;
     }
     if (alpm_trans_init(handle, 0) != 0) {
@@ -1284,6 +1342,12 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         err_reply(fd, id, 7006, recovery_detail);
         return;
     }
+    if (!ignored_changes_allowed(kind)) {
+        alpm_trans_release(handle);
+        clear_tx(PHASE_FAILED);
+        err_reply(fd, id, 7005, "transaction would change another ignored application");
+        return;
+    }
     if (cancel_requested && !cancel_blocked) {
         alpm_trans_interrupt(handle);
     }
@@ -1321,8 +1385,15 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         err_reply(fd, id, 7006, recovery_detail);
         return;
     }
+    /* A successful no-op install must also repair a missing exclusion entry. */
+    int exclusions_failed = kind == 1 && upgrade_record_targets(handle, plan_pkgs, plan_npkgs);
     alpm_trans_release(handle);
     generation++;
+    if (exclusions_failed) {
+        clear_tx(PHASE_FAILED);
+        err_reply(fd, id, 7007, "packages installed but upgrade exclusions could not be saved");
+        return;
+    }
     char ids[512];
     json_str(ids, sizeof(ids), id);
     int out_fd = fd;

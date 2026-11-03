@@ -6270,3 +6270,15 @@ WindowSideControls在resizing期间直接退出，整个工具栏Augment、Nativ
 检查：13项USB恢复与启动路由回归、24项目录/HTTPS传输检查及测试供给脚本路由检查通过。真实头显获取HTTP目录及HTTPS健康、当前签名目录和版本安装响应通过，返回字节与已验签本机发布一致；可用合集Range返回206、1字节和匹配总大小。随后仅删除本项目两个反向端口并停止自有Windows回环转发，未重跑修复命令；守护在40秒预算内自动生成新转发进程、重建双端口，并再次通过头显HTTP/HTTPS及供给检查。其它转发与用户窗口未操作，临时公开CA已清理，服务和自动恢复守护保持运行。此次模拟链路丢失证明自动恢复，不等于已拔插实体USB测试，也不证明Android普通应用UID安装事务；Thunar原安装操作仍交用户确认。
 
 依据：[ADB官方命令说明](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)定义reverse的列举、创建及按端口移除；映射记录和主机health不能独自证明端到端可达，本轮以头显真实HTTP/HTTPS响应为准。清理守护用python3 AppCenterServer/scripts/service.py stop；该命令停止本项目服务，不清理用户应用数据。
+
+## 应用中心安装后排除常规系统升级
+
+2026-11-03，当前客户端清单1.0.56。用户要求仅应用中心显式安装事务可以升级其目标，常规系统升级跳过商店应用，终端用户显式强制修改由用户管理。本轮没有启动应用、运行Guest、执行包事务或主机/设备测试，Android Release不在范围；没有修改设备上的实际排除名单。
+
+机制采用标准IgnorePkg与Include，依据[pacman.conf官方手册](https://man.archlinux.org/man/pacman.conf.5.en)、[pacman-conf官方手册](https://man.archlinux.org/man/pacman-conf.8.en)和[libalpm忽略选项](https://man.archlinux.org/man/libalpm_options.3.en)。Guest包服务每次计划与提交用pacman-conf只读解析默认配置的IgnorePkg/IgnoreGroup，保留Include、通配符和用户规则，再交libalpm执行；句柄重载保留名单，确认期间名单变化使planHash失效。常规sysupgrade没有放行目标，商店只有本次明确选择的应用及显式适配包可越过忽略规则，准备结果牵连其他被忽略应用时拒绝，依赖不兼容不强行处理。
+
+安装ALPM事务成功后确认显式目标实际存在，再检查并向/etc/pacman.d/spatialstudio-ignore.conf补缺少的真实包名，默认和项目配置均通过options中的Include读取；已被用户规则覆盖的不重复添加，普通卸载保留名单。保留原配置与注释，不把全部传递系统依赖加入名单；写入失败返回7007并说明包已安装，保留实际结果，不自动回滚。仓库切版不再整体覆盖用户默认pacman.conf，只更新项目spatial仓库的旧Server行。
+
+核心版本Debug构建、模块边界和APK内AArch64包服务/代码标识静态检查通过，已用install-linux.sh --configuration Debug --no-launch保留数据仅安装。C生产源码及扩展的数据库规格源码经受控Arch构建域以-Wall -Wextra -Werror -fsyntax-only检查通过，Python规格准备脚本语法通过，测试未执行。当前源码已有Debug构建、模块边界及APK检查和保留数据仅安装记录；安装结果不代替上述升级行为的运行验证。
+
+待用户手动确认：从应用中心完成一次安装后pacman-conf IgnorePkg包含真实目标包；常规系统升级计划跳过该应用；安装另一应用不顺带修改已排除应用；商店显式安装目标仍允许更新；重复成功事务不重复追加且用户原规则保留。此机制防止应用包被常规升级替换，不能单独保证系统共享库升级后的ABI兼容性；既有安装只有经过后续商店成功安装事务才检查补齐，不按应用名称猜测历史安装来源。

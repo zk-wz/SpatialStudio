@@ -48,6 +48,8 @@ int main(int argc, char **argv) {
     alpm_option_set_fetchcb(handle, fetch_cb, NULL);
     assert(alpm_option_set_default_siglevel(handle, ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE | ALPM_SIG_DATABASE_OPTIONAL) == 0);
     assert(alpm_option_set_checkspace(handle, 1) == 0);
+    assert(alpm_option_add_ignorepkg(handle, "preserved-ignore-*") == 0);
+    assert(alpm_option_add_ignoregroup(handle, "preserved-group") == 0);
     assert(alpm_option_set_disable_sandbox_filesystem(handle, 1) == 0);
     assert(alpm_option_set_disable_sandbox_syscalls(handle, 1) == 0);
     assert(alpm_option_set_cachedirs(handle, NULL) == 0 && alpm_option_add_cachedir(handle, argv[1]) == 0);
@@ -104,6 +106,8 @@ int main(int argc, char **argv) {
     assert(!strcmp(alpm_option_get_cachedirs(handle)->data, argv[1]));
     assert(alpm_option_get_disable_sandbox_filesystem(handle) == 1 && alpm_option_get_disable_sandbox_syscalls(handle) == 1);
     assert(alpm_option_get_default_siglevel(handle) == (ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE | ALPM_SIG_DATABASE_OPTIONAL));
+    assert(!strcmp(alpm_option_get_ignorepkgs(handle)->data, "preserved-ignore-*"));
+    assert(!strcmp(alpm_option_get_ignoregroups(handle)->data, "preserved-group"));
     sync = alpm_get_syncdbs(handle)->data;
     assert(alpm_db_get_siglevel(sync) == 0 && strcmp(alpm_db_get_servers(sync)->data, "file:///unused-test-repository") == 0);
     int usage;
@@ -261,6 +265,46 @@ int main(int argc, char **argv) {
     request("{\"v\":5,\"id\":\"db-local-missing\",\"op\":\"list_installed\",\"offset\":0}");
     assert(access(path, F_OK) != 0 && rename(destination, path) == 0);
     request("{\"v\":5,\"id\":\"db-local-restored\",\"op\":\"list_installed\",\"offset\":0}");
+    /* Successful installation records real target identities using standard IgnorePkg.
+     * A repeated completion does not duplicate entries, and explicit updates stay allowed. */
+    char targets[16][MAX_NAME] = {"fixture-1002", "fixture-1002"};
+    assert(upgrade_record_targets(handle, targets, 2) == 0);
+    assert(alpm_list_find_str(alpm_option_get_ignorepkgs(handle), "user-managed-*") != NULL);
+    assert(alpm_list_find_str(alpm_option_get_ignoregroups(handle), "user-group") != NULL);
+    assert(alpm_pkg_should_ignore(handle, alpm_db_get_pkg(alpm_get_localdb(handle), "fixture-1002")));
+    assert(upgrade_config_path(handle, "etc/pacman.d/spatialstudio-ignore.conf", path) == 0);
+    char *before, *after;
+    mode_t config_mode;
+    assert(upgrade_config_read(path, &before, &config_mode) == 0);
+    assert(upgrade_record_targets(handle, targets, 1) == 0);
+    assert(upgrade_config_read(path, &after, &config_mode) == 0 && !strcmp(before, after));
+    free(before); free(after);
+    plan_kind = 1;
+    plan_npkgs = 1;
+    snprintf(plan_pkgs[0], MAX_NAME, "fixture-1002");
+    alpm_question_t question = {0};
+    question.install_ignorepkg.type = ALPM_QUESTION_INSTALL_IGNOREPKG;
+    question.install_ignorepkg.pkg = alpm_db_get_pkg(alpm_get_localdb(handle), "fixture-1002");
+    question_cb(NULL, &question);
+    assert(question.install_ignorepkg.install == 1);
+    snprintf(plan_pkgs[0], MAX_NAME, "another-application");
+    question_cb(NULL, &question);
+    assert(question.install_ignorepkg.install == 0);
+    /* A system upgrade skips the managed app; another install cannot force it in. */
+    sync = alpm_get_syncdbs(handle)->data;
+    assert(alpm_db_set_usage(sync, ALPM_DB_USAGE_ALL) == 0);
+    plan_kind = 3;
+    plan_npkgs = 0;
+    assert(alpm_trans_init(handle, 0) == 0 && apply_plan_targets(3) == 0);
+    for (alpm_list_t *i = alpm_trans_get_add(handle); i; i = alpm_list_next(i))
+        assert(strcmp(alpm_pkg_get_name(i->data), "fixture-1002"));
+    assert(alpm_add_pkg(handle, find_sync("fixture-1002")) == 0);
+    plan_kind = 1;
+    assert(!ignored_changes_allowed(1));
+    plan_npkgs = 1;
+    snprintf(plan_pkgs[0], MAX_NAME, "fixture-1002");
+    assert(ignored_changes_allowed(1));
+    alpm_trans_release(handle);
     database_state_free(&observed_database);
     alpm_release(handle);
     return 0;

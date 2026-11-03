@@ -58,3 +58,5 @@ AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或
 - testing只接受由apps/client-versions清单经Gradle生成的APK candidate-apps.json中的入口身份、精确版本与desktop/profile；允许LibreOffice三入口共包，禁止重复appId/desktopId。服务不能下发启动参数或为新版授予兼容，版本漂移即失败。用户展示文案由catalog消费本地生成配置，不在包元数据中拼接测试状态。
 
 - 应用中心供给固定共享 spatialdesktop-app-entries 包身份/版本；每款合集必须包含其包和签名。安装目标由 APK 注册表返回主包、配方锁定的附加运行包与共享入口包，不接受远端安装命令。
+
+应用中心安装成功后的标准IgnorePkg维护由Guest包服务承担，客户端不追加Shell命令或靠应用标题识别包。计划只放行本次显式目标，其他排除应用不可被系统升级或冲突处理顺带改变；排除名单改变使旧planHash失效。后处理写入失败仍按真实7007错误呈现，不把包已安装和排除已完成混为一项成功。
