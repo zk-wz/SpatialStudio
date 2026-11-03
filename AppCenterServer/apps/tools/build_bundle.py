@@ -18,9 +18,9 @@ def baseline_names():
     if local.exists(): shutil.rmtree(local)
     local.mkdir(parents=True)
     installed = {}
-    for path in [ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst',
-                 ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst']:
-        process = subprocess.Popen(['zstd', '-dc', str(path)], stdout=subprocess.PIPE)
+    from environment_baseline import final_archives
+    for path in final_archives():
+        process = subprocess.Popen(['zstd' if path.suffix=='.zst' else 'gzip', '-dc', str(path)], stdout=subprocess.PIPE)
         collected = {}
         try:
             with tarfile.open(fileobj=process.stdout, mode='r|') as archive:
@@ -72,9 +72,9 @@ def build(directory, app, lock, snapshot, catalog, config, baseline=None):
     members = ['spatial.db', 'spatial.db.sig']
     for name in sorted(names):
         members += [packages[name]['filename'], packages[name]['filename'] + '.sig']
-    manifest = dict(schemaVersion=1, packageName=app['packageName'], version=lock['packageVersion'],
+    manifest = dict(schemaVersion=2, packageName=app['packageName'], version=lock['packageVersion'],
                     runtimeId=catalog['runtimeId'], architecture=catalog['architecture'],
-                    rootfsAssetSha256=catalog['rootfsAssetSha256'], overlayAssetSha256=catalog['overlayAssetSha256'],
+                    rootfsVersion=catalog['rootfsVersion'], environmentVersion=catalog['environmentVersion'],
                     repositorySha256=files['spatial.db']['sha256'], repositorySignatureSha256=files['spatial.db.sig']['sha256'],
                     files=[{k: files[n][k] for k in ('filename', 'size', 'sha256')} for n in members],
                     packages=[packages[n] for n in sorted(names)])
@@ -104,6 +104,7 @@ def build(directory, app, lock, snapshot, catalog, config, baseline=None):
             if part.exists(): part.unlink()
     verify(target, manifest)
     receipt = dict(schemaVersion=1, recipe=app['id'], packageName=app['packageName'], version=lock['packageVersion'],
+                   rootfsVersion=catalog['rootfsVersion'], environmentVersion=catalog['environmentVersion'],
                    filename=filename, path=str(target.relative_to(ROOT)), size=target.stat().st_size, sha256=digest(target),
                    repositorySha256=manifest['repositorySha256'], repositorySignatureSha256=manifest['repositorySignatureSha256'],
                    packages=len(names), members=len(members), sourceSnapshotSha256=digest(snapshot / 'catalog.json'))
@@ -182,7 +183,7 @@ def build_recipe(directory, app, lock, snapshot, catalog, config):
     return build(directory, app, lock, derived, body, config)
 
 
-def verify(path, manifest):
+def verify(path, manifest, *, downloaded=False):
     expected = {f['filename']: f for f in manifest['files']}
     seen = set()
     with gzip.open(path, 'rb') as compressed:

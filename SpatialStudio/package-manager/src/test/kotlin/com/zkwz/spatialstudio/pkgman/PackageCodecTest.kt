@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PackageCodecTest {
+
     @Test
     fun `details page requires metadata and complete bounded filesystem paths`() {
         val base = """{"name":"pkg","generation":7,"epoch":"epoch","offset":0,"nextOffset":null,"totalFiles":0,"desktopFiles":[]}"""

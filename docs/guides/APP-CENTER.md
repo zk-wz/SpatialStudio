@@ -15,6 +15,18 @@ flowchart LR
 
 客户端清单决定安装目标、启动方式和审核状态，目录服务提供匹配版本的签名下载信息。本地开发 CA 仅用于 Debug；正式分发规划见[服务设计](../../AppCenterServer/docs/plan.md)。
 
+## 应用更新归属
+
+应用中心每次成功安装或更新后，按真实目标包名检查标准IgnorePkg名单；未被已有规则覆盖的包追加到Guest的/etc/pacman.d/spatialstudio-ignore.conf。默认及项目pacman配置通过options中的Include读取该文件，用户已有的IgnorePkg、IgnoreGroup、通配符和注释保留；普通卸载不移除名单。
+
+常规pacman -Syu及应用中心事务的自动系统升级跳过这些应用；应用中心只允许本次明确选择的应用及显式适配包更新，安装另一应用不得顺带修改被排除的应用。依赖不兼容时报告错误，不跳过检查。用户在终端显式指定包、修改排除规则或强制安装的行为由用户管理。此机制防止应用包被常规升级替换，不保证系统库变化后的ABI兼容性。
+
+可在Guest终端用以下只读命令查看实际生效的包排除规则：
+
+```bash
+pacman-conf IgnorePkg
+```
+
 ## 首次搭建
 
 ### 1. 启动本地服务
@@ -72,7 +84,7 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 
 ### 4. 构建并连接 Debug 客户端
 
-本地供给未发布、缺包或与 APK 清单不匹配只输出构建警告，不阻止 Debug 客户端生成；实际安装仍验证签名与兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)取得固定输入并构造所选环境补丁，准备 guest-base 及默认应用资产。构建规则见[补丁构造与 APK 构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
+本地供给未发布或缺包时只输出构建警告；已配置的目录若签名、环境版本或客户端契约不匹配则中断构建。实际安装继续验证签名、精确版本和兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)取得固定输入并构造所选环境补丁，准备 guest-base 及默认应用资产。构建规则见[补丁构造与 APK 构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
 
 ```bash
 source scripts/lib/linux-common.sh

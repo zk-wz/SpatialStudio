@@ -29,8 +29,8 @@ class CatalogTest(unittest.TestCase):
         subprocess.run(['openssl','genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:2048','-out',str(self.key)],check=True,capture_output=True)
         subprocess.run(['openssl','pkey','-in',str(self.key),'-pubout','-outform','DER','-out',str(self.public)],check=True,capture_output=True)
         self.package='imv-1-1-test-aarch64.tar.gz'
-        self.catalog = dict(schemaVersion=4,channel='testing',releaseId=self.release.name,
-                            sequence=1,generatedAt=1,expiresAt=9999999999,runtimeId='test-runtime',architecture='aarch64',minimumApkVersion=1,rootfsAssetSha256='base',overlayAssetSha256='overlay',
+        self.catalog = dict(schemaVersion=5,channel='testing',releaseId=self.release.name,
+                            sequence=1,generatedAt=1,expiresAt=9999999999,runtimeId='test-runtime',architecture='aarch64',minimumApkVersion=1,rootfsVersion='base',environmentVersion='overlay',
                             apps=[dict(appId='imv',version='1-1',packageName='imv',desktopId='imv.desktop',launchProfileId='imv-test',validationStatus='candidate')],
                             repositorySha256='b'*64,repositorySignatureSha256='b'*64,
                             files=[dict(packageName='imv',version='1-1',filename=name,size=1,sha256='b'*64,url='https://127.0.0.1:9999/files/test/'+name)
@@ -42,7 +42,7 @@ class CatalogTest(unittest.TestCase):
         (self.release/'catalog.json').write_text(json.dumps(self.catalog))
         subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(self.release/'catalog.json')],check=True)
         row=self.catalog['files'][0]
-        response=dict(schemaVersion=4,releaseId=self.release.name,catalogSha256=service.digest(self.release/'catalog.json'),
+        response=dict(schemaVersion=5,releaseId=self.release.name,catalogSha256=service.digest(self.release/'catalog.json'),
                       appId='imv',**row)
         folder=self.release/'applications/imv'/self.catalog['apps'][0]['version'];folder.mkdir(parents=True,exist_ok=True)
         (folder/'install.json').write_text(json.dumps(response))
@@ -88,7 +88,7 @@ class CatalogTest(unittest.TestCase):
         (self.release/'catalog.json').write_text('{"schemaVersion":2,"schemaVersion":2}')
         subprocess.run(['openssl','dgst','-sha256','-sign',str(self.key),'-out',str(self.release/'catalog.sig'),str(self.release/'catalog.json')],check=True)
         row=self.catalog['files'][0]
-        response=dict(schemaVersion=4,releaseId=self.release.name,catalogSha256=service.digest(self.release/'catalog.json'),
+        response=dict(schemaVersion=5,releaseId=self.release.name,catalogSha256=service.digest(self.release/'catalog.json'),
                       appId='imv',**row)
         folder=self.release/'applications/imv/1-1';folder.mkdir(parents=True,exist_ok=True)
         (folder/'install.json').write_text(json.dumps(response))

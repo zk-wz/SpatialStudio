@@ -32,16 +32,16 @@ class ProjectRepositoryTest {
             val name=packages.getJSONObject(i).getString("filename");files.put(file(name)).put(file(name+".sig"))
         }
         for(i in 0 until files.length()) files.getJSONObject(i).remove("url")
-        return JSONObject().put("schemaVersion",1).put("packageName",profile.packageName).put("version",profile.version)
+        return JSONObject().put("schemaVersion",2).put("packageName",profile.packageName).put("version",profile.version)
             .put("runtimeId","arch-arm-20260815-overlay-v1").put("architecture","aarch64")
-            .put("rootfsAssetSha256","base").put("overlayAssetSha256","overlay")
+            .put("rootfsVersion","base").put("environmentVersion","overlay")
             .put("repositorySha256",hash(byteArrayOf(42))).put("repositorySignatureSha256",hash(byteArrayOf(42)))
             .put("packages",packages).put("files",files)
     }
-    private fun body(): JSONObject = JSONObject().put("schemaVersion",4).put("channel","testing").put("sequence",1)
+    private fun body(): JSONObject = JSONObject().put("schemaVersion",5).put("channel","testing").put("sequence",1)
         .put("generatedAt",System.currentTimeMillis()/1000).put("expiresAt",System.currentTimeMillis()/1000+3600)
         .put("releaseId","test-1").put("runtimeId","arch-arm-20260815-overlay-v1").put("architecture","aarch64")
-        .put("minimumApkVersion",1).put("rootfsAssetSha256","base").put("overlayAssetSha256","overlay")
+        .put("minimumApkVersion",1).put("rootfsVersion","base").put("environmentVersion","overlay")
         .put("repositorySha256",hash(byteArrayOf(42))).put("repositorySignatureSha256",hash(byteArrayOf(42)))
         .put("apps",JSONArray().put(application(mousepad)))
         .put("files",JSONArray().put(file(bundleName).put("packageName","mousepad").put("version",mousepad.version)))
@@ -70,7 +70,7 @@ class ProjectRepositoryTest {
     }
     private fun repository(port: Int, directory: File): ProjectRepository = ProjectRepository(
         JSONObject().put("baseUrl","http://127.0.0.1:$port").put("releaseId","test-1")
-            .put("fingerprint","A".repeat(40)).put("rootfsAssetSha256","base").put("overlayAssetSha256","overlay")
+            .put("fingerprint","A".repeat(40)).put("rootfsVersion","base").put("environmentVersion","overlay")
             .toString().toByteArray(),key.public.encoded,byteArrayOf(),File(directory,"state.json"))
     private fun withDirectory(block: (File)->Unit) {
         val dir=java.nio.file.Files.createTempDirectory("project-direct-files").toFile()
@@ -91,7 +91,7 @@ class ProjectRepositoryTest {
         val repo=repository(9,dir);val bytes=body().toString().toByteArray();repo.verify(bytes,signed(bytes))
         assertThrows(Exception::class.java){repo.verify(bytes,signed(bytes+1))}
         fun rejected(value: JSONObject) { val b=value.toString().toByteArray();assertThrows(Exception::class.java){repo.verify(b,signed(b))} }
-        for((field,value) in listOf("rootfsAssetSha256" to "wrong","runtimeId" to "unknown","expiresAt" to 1,"sequence" to 0)) {
+        for((field,value) in listOf("rootfsVersion" to "wrong","runtimeId" to "unknown","expiresAt" to 1,"sequence" to 0)) {
             rejected(body().put(field,value))
         }
         rejected(body().put("argv",JSONArray().put("sh")))
@@ -101,7 +101,7 @@ class ProjectRepositoryTest {
         rejected(body().apply { getJSONArray("files").getJSONObject(0).put("filename","../evil") })
         rejected(body().apply { getJSONArray("files").put(getJSONArray("files").getJSONObject(0)) })
         rejected(body().apply { put("repositorySha256","wrong") })
-        val duplicate=bytes.toString(Charsets.UTF_8).replace("\"schemaVersion\":4","\"schemaVersion\":4,\"schemaVersion\":4").toByteArray()
+        val duplicate=bytes.toString(Charsets.UTF_8).replace("\"schemaVersion\":5","\"schemaVersion\":5,\"schemaVersion\":5").toByteArray()
         assertThrows(Exception::class.java){repo.verify(duplicate,signed(duplicate))}
     }
 
@@ -365,7 +365,7 @@ class ProjectRepositoryTest {
                             if(app==null){response("404 Not Found",byteArrayOf());return@use}
                             val row=(0 until json.getJSONArray("files").length()).map{json.getJSONArray("files").getJSONObject(it)}
                                 .single{it.getString("packageName")==app.getString("packageName")}
-                            val reply=JSONObject(row.toString()).put("schemaVersion",4).put("releaseId","test-1").put("catalogSha256",hash(current)).put("appId",id).put("version",version)
+                            val reply=JSONObject(row.toString()).put("schemaVersion",5).put("releaseId","test-1").put("catalogSha256",hash(current)).put("appId",id).put("version",version)
                             installMutation(reply);val b=reply.toString().toByteArray()
                             if(path.endsWith(".sig"))response("200 OK",signed(b)) else {installRequests+=id to version;response("200 OK",b)}
                         }

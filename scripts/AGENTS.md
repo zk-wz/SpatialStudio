@@ -2,7 +2,7 @@
 
 ## 执行授权
 
-- 遵循[根目录第 4 节](../AGENTS.md#4-修改安装与测试分工)：默认只做静态分析、修改、必要编译打包及 Debug 仅安装，安装命令必须带 `--no-launch`；测试由用户手动进行。只有用户在当前会话明确授权 Agent 测试，才运行主机或设备测试、smoke、探针、benchmark、应用启动和取证；下文测试流程及次数预算仅在已授权范围内适用。
+- 遵循[根目录第 4.1 节](../AGENTS.md#41-默认静态修改构建和安装测试由用户进行)：默认完成静态分析、修改、Debug 构建和安装，再交用户手动启动和测试；安装使用 `./scripts/install-linux.sh --configuration Debug --no-launch`，不自动启动应用。只有当前会话明确授权 Agent 测试，才运行主机或设备测试、smoke、探针、benchmark、应用启动和取证；下文流程与预算仅在已授权范围内适用。
 - `build-linux.sh` 是包含主机测试的完整 Debug Gate，不作为未授权测试时的默认构建入口；默认加载 `scripts/lib/linux-common.sh`、配置 Java 代理后执行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`，保留构建必需的来源、签名、摘要与资产完整性校验。
 
 ## 默认环境
@@ -28,18 +28,22 @@
 
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
 
-- `fetch-shared-fonts-linux.sh`：从所选初始软件配方的固定输入准备字体和许可，字体构造脚本供配方维护使用。
+- `fetch-shared-fonts-linux.sh`：字体制作归显式补丁维护入口，结果随最终补丁成品提供；普通APK构建不通过该入口下载补丁制作材料或重复打包字体负载。
 
 - `bootstrap-linux.sh`：Arch/Ubuntu 共用初始化入口，校验已有全局 SDK/NDK/JDK，复用全局 Rust、Cargo 工具、Meson/Ninja/Zig；缺失 Cargo 工具进入全局 Cargo home，缺失 Zig 进入用户数据目录。带补丁的 host PRoot/talloc 从锁定源码构建到 `tools/host-proot/`，保留 loader 地址约束；Arch 仅准备项目签名 keyring，不下载第二套宿主环境，Ubuntu 才准备固定 `tools/arch-host`。
+- 项目Zig编译缓存默认放tools/zig-cache-global，标准ZIG_GLOBAL_CACHE_DIR可显式覆盖；清空项目工具目录即可排除旧Zig对象，已安装的全局编译器保留。
+
+- `fetch-mesa-source-linux.sh`：从统一版本配置取得固定Mesa源码并核对原始摘要，用于源码维护或已授权的源码检查；Guest驱动和依赖由已发布最终补丁成品提供，普通APK构建不重新制作其负载。
+
 - `build-linux.sh [--skip-bootstrap]`：Linux Debug 总 Gate；默认先执行统一 bootstrap，使用全局 Gradle/PICO 缓存增量构建，保留 Rust fmt/test、Gradle assemble/test/模块边界、arm64-only、16K LOAD、JNI 和资产检查。另以固定 rustc --test 编译 wayland-core/stop_barrier.rs 的生产状态机，输出只放项目 tmp；Android 依赖 crate 的主机排除不能跳过该故障回归。
   `test-window-close-linux.sh` 链接生产 peer_process.rs，实测 Unix socket 子进程 pidfd 身份、
   信号与退出；SO_PEERPIDFD 不可用必须报失败，不能把未运行的身份检查算通过。
 - `run-arch-linux.sh`：有全局 pacman 时直接复用 Arch 宿主工具，否则进入固定 Arch 构建域；由 launcher 内部设置构建模式，不作为本机配置入口。ARM 目标依赖统一经 `lib/arch-build-common.sh`，使用项目 keyring、数据库、缓存与 sysroot，不写宿主包状态。
 - `run-arch-native-linux.sh`：在支持用户/挂载命名空间的Linux开发机原生执行同一项目Arch工具链，保持真实UID和固定`/work`，启动构建代码前清除全部命名空间能力。挂载随进程树退出回收，宿主不支持时明确失败；该入口只用于开发机构建，目标设备仍使用单PRoot会话。
 - Host libmpv 由 Gradle 直接调用 `build-libmpv-android-linux.sh`，复用宿主全局 autotools/Ninja 和 Android NDK，不为这条 Android 交叉编译路径初始化另一份宿主软件包。
-- Gradle资产任务只调用Bash/Linux脚本。默认APK按versions/environment-patches.json构造a1，下载固定GitCode编译后输入，逐次核对完整补丁摘要后准备guest-base、字体、Mesa、IME、凭据组件及默认桌面应用；不在开发机从滚动包库求解或重编这些预装软件。原始rootfs只从官方配置来源取得并核对原始摘要，本机转码产物只记录摘要，不与历史压缩字节比较。
-- 项目自身Guest代码继续从源码编译，目标头文件和库由a1的独立buildSysrootArchive供给；不得在普通编译路径调用pacman更新该sysroot。软件材料、包签名、源码、工具链与补丁身份校验保持。维护新的预装修订才显式执行原始producer并冻结新输入，不能让旧ID自动跟随滚动源。
-- PackageService 缓存绑定 C/头文件与构建脚本内容 SHA；无 stamp 或输入变化必须重编，
+- Gradle资产任务只调用Bash/Linux脚本；读取固定rootfs国内镜像清单和versions/environment-patches.json选中配方的artifact.json，仅编入链接、版本、大小、摘要及有序分卷元数据。已有发布清单直接复用，不下载rootfs/补丁、不执行补丁制作或打包运行负载，缺少有效清单明确中断；补丁制作和上传使用独立显式入口。
+- 项目自身Guest代码从源码编译，编译依赖归项目工具链与正常依赖配置，不绑定补丁制作机的sysroot快照，不要求从GitCode取得中间静态材料。来源、签名与许可证校验保持；基础rootfs固定字节不随编译或补丁维护变化。
+- PackageService 缓存绑定 C/头文件与构建脚本的文件状态；无 stamp 或输入变化必须重编，
   不能仅因二进制存在而复用。`test-package-identity-linux.sh` 使用项目 Zig 验证 tx 身份
   的短读、EINTR、随机源失败和连续生成，纳入 `build-linux.sh` 主机 Gate。
 - `test-package-pages-linux.sh` 在选定的 Arch 全局宿主或隔离域链接真实 libalpm、运行生产 C 输出；同时校验宿主 libalpm 实际生成的 files 元数据，并覆盖损坏 framing、合法空文件、backup-only、缓存 count 漂移及行长度/合法控制字节，不替代 ARM PRoot 元数据 Gate。
@@ -60,7 +64,7 @@
   另跑 package-request-test 的 65 项请求 schema 边界；test_package_requests.py 用固定
   seed 与 Python JSON parser 独立生成 4000 项语料，C 和 Android 原生都可消费同一文件。
 
-- `build-proot-linux.sh` 的缓存绑定 PRoot 源码、补丁、构建脚本、版本清单及静态依赖的内容摘要；缺少主程序或 loader、输入变化时重新编译，并清理旧 `.o/.d` 依赖，不能仅因二进制存在或 GNUmakefile 时间未变化跳过修复。
+- `build-proot-linux.sh` 的缓存绑定 PRoot 源码、补丁、构建脚本、版本清单及静态依赖的文件状态；缺少主程序或 loader、输入变化时重新编译，并清理旧 `.o/.d` 依赖，不能仅因二进制存在或 GNUmakefile 时间未变化跳过修复。
 - `test-proot-seccomp-linux.sh` 在项目 tmp 构建锁定源码及全部补丁，实测原生内核、PRoot 加速与普通 ptrace 三种路径下的 SIGSYS；检查原始参数、返回值/errno、重复调用、fork/线程、无 handler 与被屏蔽客户端陷阱的 SIGSYS 终止、无编号兼容、fake-root avoider，以及被吞掉的已屏蔽宿主陷阱后处理器与屏蔽状态恢复。客户端零标记陷阱必须保留，宿主陷阱夹具在PRoot启动前安装；内核拒绝不得提前创建SysV对象，覆盖过滤叠加、参数、exec及TSYNC。普通ptrace缺少安全中介时明确拒绝过滤器安装。同时核对setns无效FD不能成功、unshare/clone/clone3原始namespace标志与调用内存保持、宿主拒绝必须报失败；另核对普通、Qt JIT、PHP及apk名称的memfd均使用真实内核结果，封印后pwrite确实被拒绝。新增statx回归核对非法参数/保留mask错误、目录FD及AT_FDCWD空路径、硬/软链接、删除后FD、虚拟UID及seccomp拒绝；宿主陷阱兼容不伪造出生时间。必须匹配父进程完成标记；不创建GUI，不替代ARM Debug真机验证。
 
 PRoot netlink回归在外层安装真实seccomp ERRNO策略，分别拒绝AF_NETLINK创建及只读RTM_GETADDR发送；原生、加速与普通ptrace均须保持EACCES、实际AF_NETLINK描述符、空接收队列及普通Unix socket，禁止替换协议、生成成功ACK或打印接口/地址正文。该检查纳入test-proot-seccomp-linux.sh，不创建GUI，不替代目标设备的应用关闭复验。
@@ -75,7 +79,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 - `smoke-device-linux.sh --configuration Debug`：只读已安装APK摘要、ABI、持久化rootfs状态及foot/yay/AppStream文件；不安装、不启动应用或会话、不创建/关闭窗口、不注入输入、不运行供给事务。缺少环境或版本不匹配时报告失败，保留当前状态。`--full`只增加GPU marker/资产检查，不能证明实际渲染；兼容旧`--skip-install`、`--quick`和`--loop-count`参数，均不能恢复批量开窗。
 
-- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：脚本不带 `--no-launch` 会安装并启动，Agent 默认必须传 `--no-launch` 仅安装，安装后不追加启动或测试；只有当前会话明确授权运行时才省略该参数。
+- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：脚本不带 `--no-launch` 会安装并启动，Agent 默认传 `--no-launch` 安装而不启动，安装后不追加启动或测试；只有当前会话明确授权运行时才省略该参数。
   用户交接默认不附带`--allow-data-reset`，签名冲突时保留数据并停止；明确允许清除且有可用备份与恢复方案时才使用。Release不包含Debug本地应用中心配置，重装rootfs不恢复此前下载的应用；正式来源未接通时不能把Release静态smoke交接为应用功能验收。
   只有明确的签名冲突且显式允许时才卸载重装；其它失败必须保留数据。Release 强制
   `keystore/keystore.properties`。
@@ -85,7 +89,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
   主动启动 launcher/资源库；Linux 共存准备、抓帧与收尾均走显式 Debug Service。
 - `test-background-video-linux.sh [--skip-build] [--validate-only]`：后台无窗口 Codec2
   基线，覆盖单路、多路、seek 和 1080p/2K/4K 场景；该 Gate 不证明 PICO 窗口出图。
-- 本地模拟器初始化使用当前构建或所选APK的实际清单，不与versions/manifest.json中的历史压缩产物比较；保留同一构建的rootfs/overlay配对、APK抽取稳定性及清单完整性校验。工具QEMU的输入校验独立保留。
+- 本地模拟器按所选APK的下载清单取得固定rootfs与所选最终补丁，执行各卷及整体校验后再准备环境；不要求APK含rootfs或guest-base，不依赖制作机缓存。所选版本、清单及成品绑定保持，QEMU工具输入校验独立保留；模拟器入口对新清单的适配须完成后再声明支持。
 - `benchmark-emulator-linux.sh`：同 rootfs AArch64 QEMU/PRoot 功能 smoke；其性能数字
   不得与真机比较；`gui` 在继承显示配置且宿主 Wayland socket 有效时使用 Wayland
   backend，显式 Windows X Server 配置或无 Wayland 时使用 X11。socket 软链接须解析后
@@ -93,9 +97,7 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
   `gui-smoke` 验证 headless，`gui-wayland-smoke`/`gui-x11-smoke` 分别验证宿主后端；
   smoke 不代替人工点击、跨窗与拖拽验收。测试集须先上传到模拟器持久 home，
   guest 路径为 `/home/spatialdesktop/SpatialStudioTestCases`。
-- `bootstrap-local-emulator-gui-linux.sh`：在项目内 Arch host 经完整签名 `Syu` 安装
-  Weston，不修改 guest 镜像；`local-emulator-linux.sh` 默认逐字节使用标准输出路径 Debug
-  APK 中的 rootfs、guest-base 和 guest-init，`import-apk [APK]` 可显式指定其它项目内 APK。
+- `bootstrap-local-emulator-gui-linux.sh`：在项目内Arch host经完整签名Syu安装Weston，不修改Guest镜像；local-emulator-linux.sh与import-apk按所选APK的固定下载清单准备基础镜像及补丁成品，项目程序使用对应构建产物，不从APK抽取rootfs或guest-base负载。
   `import-apk` 是唯一替换 rootfs/home 的入口；
   `gui`/`shell`/`exec`/`root` 只使用已有文件系统，不读取 APK，且必须保留客体修改；
   `gui-shell`/`gui-exec` 从其它 WSL 终端绑定正在运行的 Wayland socket，不创建新 compositor。
@@ -245,4 +247,6 @@ PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite 
 
 凭据专项使用`keyring_device_gate.py --id initialization.<名称>`，只接受本轮初始化Gate创建记录对应的独立Debug安装；在真实共享总线通过标准libsecret存取固定非真实凭据，验证锁定旧保险箱不切默认、正常解锁后迁移及会话重启，保留源保险箱，不读取或清理用户凭据。`initialization_gate.py --id`与Gradle的`-PinitializationGateId`必须匹配，默认标识保持原值；已有验证安装不覆盖或删除。验证只创建自有数据，不新增图形窗口；最终原应用入口另做一次必要复验。
 
-环境补丁构建与APK资产任务的后续实现以[补丁包指南](../docs/guides/PATCH-AND-APK-BUILD.md)和versions/environment-patches.json为准，只构建选中配方并逐包核对Git预期产物SHA；任何失败中断APK构建。该任务尚未接入，不能将当前空配置称为构建门禁已实现。包覆盖声明必须具备完整来源路径与等价证据，设备执行不得联网。
+环境补丁制作与APK清单装配遵循[补丁制作与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。普通APK构建仅做元数据和支持路径静态校验，不下载成品、不运行配方；最终补丁和应用合集的发布、分卷、缓存续传及各卷/整体SHA-256按[制品管理](../docs/guides/GITCODE.md)执行。不得用未实现的工具或清单字段宣称能力完成，实施状态记录在阶段TODO。
+
+rootfs及补丁下载由Host下载器负责，首次rootfs下载独占初始化传输队列，本地解包复制时开始预取补丁，前一包安装与后续下载可并行；Guest安装保持单PRoot及串行写入。完整下载、分卷组装和摘要校验后才使用本地签名file仓库，不执行-Sy/-Su/-Syu、远程镜像回退或自动取钥。缺包/依赖/公钥或后置检查失败即停，不自动回滚或恢复旧环境。

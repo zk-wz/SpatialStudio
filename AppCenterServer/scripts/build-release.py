@@ -18,6 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
+from lib.environment_identity import environment_identity, require_environment
 
 
 def digest(path):
@@ -70,7 +71,7 @@ def prebuilt_baseline_compatible(receipt, config, current):
             continue
         origin = publisher.verify_signed_source(folder, config.path_value('appcenter.catalog_public_key'))
         return all(origin.get(field) == current.get(field) for field in
-                   ('rootfsAssetSha256', 'overlayAssetSha256', 'runtimeId', 'architecture'))
+                   ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture'))
     return False
 
 
@@ -272,9 +273,7 @@ def main():
         validate_snapshot_profiles(selected, original, locks, args.update_launch_profile)
         source_repo = source / 'repo'
         if source_repo.is_symlink(): raise ValueError('快照目录不能为软链接')
-        manifests = (ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json', ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json')
-        if (original['rootfsAssetSha256'], original['overlayAssetSha256']) != tuple(json.loads(p.read_text())['assetSha256'] for p in manifests):
-            raise ValueError('复用快照与当前 APK base/overlay 不一致')
+        require_environment(original, environment_identity(ROOT))
         signed_names = set()
         for row in original['files']:
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', row['filename']) or '..' in row['filename'] or row['filename'] in signed_names:
@@ -401,8 +400,7 @@ def main():
         packages.append(dict(name=name, version=version, filename=filename, architecture=fields['arch'][0], source=origin, license=fields.get('license', [])))
     policy = registry['entryPolicy']
     validate_entry_versions(selection_path, packages)
-    entry_audit = audit_desktops(supply_audit_registry(selection_path, package_names={p['name'] for p in packages}), [ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst',
-        ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'] + [repo / p['filename'] for p in packages],
+    entry_audit = audit_desktops(supply_audit_registry(selection_path, package_names={p['name'] for p in packages}), list(__import__("environment_baseline").final_archives()) + [repo / p['filename'] for p in packages],
                                 ROOT / 'SpatialStudio/app/src/main/res')
     policy_package = build_policy(registry, repo, entry_audit)
     require_published_policy_revision(policy_package, base / 'releases')
@@ -449,15 +447,13 @@ def main():
         if item.name not in ('spatial.db','spatial.db.sig') and not (item.name.endswith('.pkg.tar.xz') or item.name.endswith('.pkg.tar.xz.sig')):
             item.unlink()
     files = [dict(filename=p.name, size=p.stat().st_size, sha256=digest(p)) for p in sorted(repo.iterdir())]
-    rootfs = json.loads((ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json').read_text())
-    overlay = json.loads((ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
-    if rootfs['assetSha256'] != overlay['rootfsAssetSha256']: raise ValueError('APK base/overlay 不匹配')
+    environment = environment_identity(ROOT)
     application_fields = ('appId', 'desktopId', 'name', 'packageName', 'version', 'launchProfileId')
     applications = [dict({field: p[field] for field in application_fields}, validationStatus='candidate') for p in selected]
     if args.prepare_inputs:
         for p in applications:
             p['version'] = next(row['version'] for row in packages if row['name'] == p['packageName'])
-    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=release_id, runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=applications, files=files, packages=packages)
+    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=release_id, runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, **environment, apps=applications, files=files, packages=packages)
     if preserve_binary:
         from recipes import snapshot_preserves_inputs
         if not snapshot_preserves_inputs(original, catalog):

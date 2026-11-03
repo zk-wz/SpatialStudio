@@ -1,0 +1,4 @@
+<resources>
+    <string name="environment_download_stage">正在下载 %1$d / %2$d MiB · 分卷 %3$d/%4$d</string>
+    <string name="environment_download_preparing">正在准备安装</string>
+</resources>

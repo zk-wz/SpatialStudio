@@ -47,6 +47,8 @@ def sign(body, folder, key, stem):
 
 def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=None):
     """签署单应用合集链接；文件宿主只保存tar.gz，不公开内部包或数据库。"""
+    from lib.environment_identity import environment_identity, require_environment
+    require_environment(catalog, environment_identity(ROOT))
     safe_url(base_url)
     if key.stat().st_mode & 0o077: raise ValueError('签名私钥必须为0600')
     if release.exists() or storage.exists(): raise ValueError('不可变目录或制品已存在，必须使用新release ID')
@@ -59,24 +61,39 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
     draft['repositorySha256'] = db['spatial.db']['sha256']
     draft['repositorySignatureSha256'] = db['spatial.db.sig']['sha256']
     for receipt in bundles:
+        require_environment(receipt, environment_identity(ROOT))
         name = receipt['filename']
         if not NAME.fullmatch(name) or '..' in name or not name.endswith('.tar.gz') or name in sources:
             raise ValueError('合集文件名非法/重复')
         source = ROOT / receipt['path']
-        if not source.resolve().is_relative_to(ROOT) or source.is_symlink() or not source.is_file() or source.stat().st_size != receipt['size'] or digest(source) != receipt['sha256']:
+        if not source.resolve().is_relative_to(ROOT) or source.is_symlink() or not source.is_file():
             raise ValueError('合集内容发生变化')
-        if any(receipt[k] != draft[k] for k in ('repositorySha256', 'repositorySignatureSha256')):
-            raise ValueError('合集仓库数据库不一致')
         identity = receipt['packageName']
         if identity in by_package: raise ValueError('应用合集身份重复')
         by_package[identity] = receipt
         sources[name] = source
-        draft['files'].append(dict(packageName=identity, version=receipt['version'], filename=name,
-                                   size=receipt['size'], sha256=receipt['sha256'],
-                                   url=safe_url(links[name] if links is not None else base_url.rstrip('/') + '/' + quote(name, safe=''))))
-    if links is not None and set(links) != set(sources): raise ValueError('直链映射不完整或含未知合集')
+        from lib.artifact import split as split_artifact, validate as validate_artifact, materialize
+        value=links[name] if links is not None else None
+        if isinstance(value,dict):
+            transport=dict(filename=name,size=source.stat().st_size,sha256=digest(source),parts=copy.deepcopy(value['parts']))
+            validate_artifact(transport)
+            materialize(transport,source,source.parent/'volumes')
+        else:
+            transport=split_artifact(source,source.parent if source.stat().st_size<=1_900_000_000 else source.parent/'volumes')
+            for part in transport['parts']:
+                if value is not None:
+                    if len(transport['parts'])!=1: raise ValueError('分卷成品需要完整直链清单')
+                    part['urls']=[safe_url(value)]
+                else: part['urls']=[safe_url(base_url.rstrip('/')+'/'+quote(part['fileName'],safe=''))]
+        for part in transport['parts']:
+            volume=source.parent/'volumes'/part['fileName'] if isinstance(value,dict) or part['fileName']!=name else source
+            sources[part['fileName']]=volume
+        validate_artifact(transport)
+        draft['files'].append(dict(packageName=identity,version=receipt['version'],filename=name,
+            size=transport['size'],sha256=transport['sha256'],parts=transport['parts']))
+    if links is not None and set(links) != {row['filename'] for row in draft['files']}: raise ValueError('直链映射不完整或含未知合集')
     now = int(time.time())
-    draft.update(schemaVersion=4, releaseId=release.name, sequence=max(now, catalog['sequence'] + 1),
+    draft.update(schemaVersion=6, releaseId=release.name, sequence=max(now, catalog['sequence'] + 1),
                  generatedAt=now, expiresAt=now + 30 * 86400)
     if not 1 <= len(draft['apps']) <= 32: raise ValueError('应用集合超限')
     if {a['packageName'] for a in draft['apps']} != set(by_package): raise ValueError('合集与应用集合不匹配')
@@ -97,7 +114,7 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
             identities.add(app_id)
             if by_package[app['packageName']]['version'] != version: raise ValueError('应用与合集版本不一致')
             row = next(f for f in draft['files'] if f['packageName'] == app['packageName'])
-            response = dict(schemaVersion=4, releaseId=release.name, catalogSha256=catalog_hash,
+            response = dict(schemaVersion=6, releaseId=release.name, catalogSha256=catalog_hash,
                             appId=app_id, **row)
             sign(response, metadata_part / 'applications' / app_id / version, key, 'install')
         storage_part.rename(storage)

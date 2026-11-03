@@ -13,8 +13,8 @@ class ClientSourceTests(unittest.TestCase):
                    version='1-1', launchProfileId='wayland-v1')
         self.registry = dict(apps=[row])
         self.catalog = dict(apps=[dict(row, validationStatus='candidate')],
-                            rootfsAssetSha256='a', overlayAssetSha256='b')
-        self.baseline = dict(rootfsAssetSha256='a', assetSha256='b')
+                            rootfsVersion='a', environmentVersion='b')
+        self.baseline = dict(rootfsVersion='a', environmentVersion='b')
 
     def test_matching_source_ignores_presentation_and_audit(self):
         self.registry['apps'][0]['name'] = '编辑器'
@@ -34,8 +34,8 @@ class ClientSourceTests(unittest.TestCase):
             validate_client_source(self.catalog, self.registry, self.baseline)
 
     def test_incompatible_baseline_is_rejected(self):
-        self.baseline['assetSha256'] = 'new-overlay'
-        with self.assertRaisesRegex(ValueError, '基线'):
+        self.baseline['environmentVersion'] = 'new-overlay'
+        with self.assertRaisesRegex(ValueError, '环境版本'):
             validate_client_source(self.catalog, self.registry, self.baseline)
 
 
@@ -45,7 +45,7 @@ class BundleSourceTests(unittest.TestCase):
         self.row = dict(packageName='remmina', version='1-1')
         self.registry = dict(entryPolicy=dict(packageName='entries', version='2-3'),
                              apps=[dict(packageName='remmina', extraPackages=['vnc'])])
-        self.manifest = dict(self.catalog, **self.row,
+        self.manifest = dict(self.catalog, **self.row, schemaVersion=2,
                              packages=[dict(name='entries', version='2-3'), dict(name='vnc', version='1-1')])
 
     def test_matching_bundle_contract(self):

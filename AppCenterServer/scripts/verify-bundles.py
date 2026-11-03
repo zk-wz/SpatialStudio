@@ -38,8 +38,8 @@ def main():
             if first.name != 'bundle.json' or not first.isfile() or first.size > 1024**2:
                 raise ValueError('合集清单缺失')
             manifest = json.loads(archive.extractfile(first).read())
-        if any(manifest[field] != catalog[field] for field in ('runtimeId', 'architecture', 'rootfsAssetSha256',
-                'overlayAssetSha256', 'repositorySha256', 'repositorySignatureSha256')):
+        if any(manifest[field] != catalog[field] for field in ('runtimeId', 'architecture', 'rootfsVersion',
+                'environmentVersion', 'repositorySha256', 'repositorySignatureSha256')):
             raise ValueError('合集基线或统一数据库不一致')
         if any(manifest[field] != entry[field] for field in ('packageName', 'version')):
             raise ValueError('合集应用身份不匹配')

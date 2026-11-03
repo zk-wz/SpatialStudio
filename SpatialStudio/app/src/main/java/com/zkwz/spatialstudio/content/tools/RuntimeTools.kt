@@ -9,7 +9,10 @@ class RuntimeTools(
     prepareApplications: suspend (com.zkwz.spatialstudio.rootfs.InitializationReporter) -> Unit = {},
     progressPlan: () -> List<com.zkwz.spatialstudio.rootfs.InitializationSegment> = { emptyList() },
     clearApplicationData: () -> Boolean,
+    prepareOwnsOverlay: Boolean = false,
+    validateEnvironment: suspend () -> Unit = {},
 ) {
-    val rootfsInstall = RootfsInstallWorkflow(scope, installRootfs, refreshAfterInstall, prepare = prepareApplications, progressPlan = progressPlan)
+    val rootfsInstall = RootfsInstallWorkflow(scope, installRootfs, refreshAfterInstall, prepare = prepareApplications,
+        progressPlan = progressPlan, prepareOwnsOverlay = prepareOwnsOverlay, validateCompletion = validateEnvironment)
     val environmentRecovery = EnvironmentRecoveryWorkflow(scope, rootfsInstall, clearApplicationData)
 }

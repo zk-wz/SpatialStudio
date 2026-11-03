@@ -110,8 +110,21 @@ pub fn extract_reader<R: Read>(
     on_progress: &mut dyn FnMut(u64, u64, &str),
     cancel: &AtomicBool,
 ) -> Result<ExtractStats, ExtractError> {
-    let decoder = zstd::stream::read::Decoder::new(reader)
-        .map_err(|e| ExtractError::Io(format!("zstd decoder: {e}")))?;
+    use std::io::BufRead;
+    let mut buffered = std::io::BufReader::new(reader);
+    let prefix = buffered
+        .fill_buf()
+        .map_err(|e| ExtractError::Io(e.to_string()))?;
+    let decoder: Box<dyn Read + '_> = if prefix.starts_with(&[0x1f, 0x8b]) {
+        Box::new(flate2::read::MultiGzDecoder::new(buffered))
+    } else if prefix.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+        Box::new(
+            zstd::stream::read::Decoder::new(buffered)
+                .map_err(|e| ExtractError::Io(format!("zstd decoder: {e}")))?,
+        )
+    } else {
+        Box::new(buffered)
+    };
     let mut archive = tar::Archive::new(decoder);
 
     let mut stats = ExtractStats {

@@ -1,7 +1,7 @@
 # rootfs-extract
 
 ## 责任
-流式解压 rootfs tar.zst（借用的 fd/reader，不持所有权），产出 ExtractStats。
+流式解压原始rootfs tar.gz、组件tar.zst及最终补丁tar（借用的 fd/reader，不持所有权），产出 ExtractStats。
 
 ## 安全语义（不可回退）
 - 入口路径与 hardlink 目标：绝对路径 / `..` 组件 → 硬错误 `ExtractError::UnsafePath` / `UnsafeLink`。

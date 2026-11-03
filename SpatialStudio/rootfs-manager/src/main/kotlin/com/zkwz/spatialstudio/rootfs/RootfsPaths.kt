@@ -21,8 +21,6 @@ data class RootfsPaths(
 
     fun rootfsDir(version: String): File = File(base, "$version/rootfs")
 
-    /** Old version parked here while the staging tree swaps in. */
-    fun backupDir(version: String): File = File(base, "backup-$version")
     fun ensureDirs() {
         base.mkdirs()
         runtime.mkdirs()

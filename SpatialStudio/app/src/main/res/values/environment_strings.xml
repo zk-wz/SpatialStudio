@@ -8,7 +8,6 @@
     <string name="environment_image_percent">%1$d%%</string>
     <string name="environment_installing">Installing</string>
     <string name="environment_install_notice">Keep this app open during installation or updates</string>
-    <string name="environment_interruption_warning">Interrupting this process may corrupt the environment and app data, preventing startup. Recovery may require deleting all app data and reinstalling the environment.</string>
     <string name="environment_recovery_title">Environment installation or update failed</string>
     <string name="environment_reset_action">Clear all data and reinstall</string>
     <string name="environment_reset_impact">Clear all SpatialStudio app data and reinstall the environment? This permanently deletes the entire Linux environment, installed Linux apps and their data, Linux files, settings and saved credentials. This cannot be undone. Back up anything you need first.</string>

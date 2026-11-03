@@ -1,8 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "261102-1",
-  "artifactFormat": "canonical-ustar-expanded-in-apk",
-  "artifactSha256": "bfd8efd2c88d0137c6942c26f8c2737beac8ea204990ceee612314aae357fbad",
+  "artifactFormat": "verified-ustar-download",
   "effects": [
     "guest-base",
     "shared-fonts",

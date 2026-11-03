@@ -1,0 +1,4 @@
+<resources>
+    <string name="environment_download_stage">Downloading %1$d / %2$d MiB · volume %3$d/%4$d</string>
+    <string name="environment_download_preparing">Preparing installation</string>
+</resources>

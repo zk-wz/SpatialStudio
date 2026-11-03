@@ -53,7 +53,7 @@ class SmokeQuietTest(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.apk = Path(self.temp.name) / "app-debug.apk"
         with zipfile.ZipFile(self.apk, "w") as archive:
-            archive.writestr("assets/guest-base.tar.zst", "fixture")
+            archive.writestr("assets/environment-patches/downloads.json", "{}")
         self.digest = hashlib.sha256(self.apk.read_bytes()).hexdigest()
 
     def run_smoke(self, args=(), *, ready=True, mismatch=False):

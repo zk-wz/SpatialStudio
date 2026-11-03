@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""Prepare build headers/libraries from pinned final artifacts, without producing a patch."""
+import json
+import os
+from pathlib import Path, PurePosixPath
+import posixpath
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/'scripts'))
+from lib.artifact import download,sha,open_tar
+
+def extract_usr(stream,staging):
+    with tarfile.open(fileobj=stream,mode='r|*') as archive:
+        for member in archive:
+            name=member.name.removeprefix('./')
+            if not name.startswith(('usr/include/','usr/lib/','usr/share/pkgconfig/')): continue
+            if '..' in PurePosixPath(name).parts: raise ValueError('Unsafe sysroot member')
+            member.name=name
+            if member.issym() and member.linkname.startswith('/'):
+                member.linkname=posixpath.relpath(member.linkname.lstrip('/'),posixpath.dirname(name))
+            archive.extract(member,staging,filter='data')
+
+def zstd_extract(path,staging):
+    p=subprocess.Popen(['zstd','-dc',str(path)],stdout=subprocess.PIPE)
+    try:
+        extract_usr(p.stdout,staging)
+        shutil.copyfileobj(p.stdout,open(os.devnull,'wb'))
+        if p.wait(): raise ValueError('Sysroot decompression failed')
+    finally:
+        p.stdout.close()
+        if p.poll() is None: p.kill();p.wait()
+
+def main():
+    rootfs=json.loads((ROOT/'versions/rootfs-download.json').read_text())['artifact']
+    selection=json.loads((ROOT/'versions/environment-patches.json').read_text())
+    patches=[json.loads((ROOT/'environment-patches'/v/'artifact.json').read_text()) for v in selection['selectedPatches']]
+    target=ROOT/'tools/arch-arm-sysroot'
+    identity=json.dumps([rootfs['sha256']]+[p['sha256'] for p in patches])
+    if (target/'.final-artifacts').is_file() and (target/'.final-artifacts').read_text()==identity: return
+    cache=ROOT/'downloads/build-sysroot'
+    cache.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=ROOT/'tools',prefix='sysroot-') as tmp:
+        staging=Path(tmp)
+        original=download(rootfs,cache/rootfs['fileName'])
+        with original.open('rb') as source: extract_usr(source,staging)
+        for descriptor in patches:
+            artifact=download(descriptor,cache/descriptor['fileName'])
+            with open_tar(artifact) as archive:
+                member=archive.getmember('payload/guest-base.tar.zst')
+                overlay=cache/'guest-base.tar.zst'
+                with archive.extractfile(member) as source,overlay.open('wb') as sink: shutil.copyfileobj(source,sink,1024*1024)
+                zstd_extract(overlay,staging)
+                # Signed package members remain pinned by the complete final archive.
+                for member in archive:
+                    if not member.name.startswith('payload/initial-apps/repo/') or not member.name.endswith(('.pkg.tar.xz','.pkg.tar.zst')): continue
+                    package=cache/'package'
+                    with archive.extractfile(member) as source,package.open('wb') as sink: shutil.copyfileobj(source,sink,1024*1024)
+                    if member.name.endswith('.zst'): zstd_extract(package,staging)
+                    else:
+                        with package.open('rb') as source: extract_usr(source,staging)
+                    package.unlink()
+        for name,relative in [('lib','usr/lib'),('bin','usr/bin'),('sbin','usr/bin')]: (staging/name).symlink_to(relative)
+        if not (staging/'usr/include/alpm.h').is_file(): raise ValueError('Final artifacts do not provide required build headers')
+        (staging/'.final-artifacts').write_text(identity)
+        if target.exists(): shutil.rmtree(target)
+        staging.replace(target)
+    print('ARM build sysroot prepared from published final artifacts')
+if __name__=='__main__': main()

@@ -13,6 +13,7 @@ DEFAULT_SELECTION = APPS / 'client-versions/1.0.0.json'
 ENTRY_POLICY_PACKAGE = 'spatialdesktop-app-entries'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
+from lib.environment_identity import environment_identity, require_environment
 
 
 def digest(path):
@@ -487,10 +488,7 @@ def verified_snapshot(config):
         p = source / 'repo' / f['filename']
         if p.is_symlink() or not p.is_file() or p.stat().st_size != f['size'] or digest(p) != f['sha256']:
             raise ValueError('已签快照内容改变')
-    for path, field in [('SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json', 'rootfsAssetSha256'),
-                        ('SpatialStudio/app/guest-base-asset/guest-base-manifest.json', 'overlayAssetSha256')]:
-        if read(ROOT / path)['assetSha256'] != body[field]:
-            raise ValueError('构建快照与APK基线不一致')
+    require_environment(body, environment_identity(ROOT))
     return source, body
 
 
@@ -506,7 +504,7 @@ def verify_package(package, signature, config, project=False):
 
 def snapshot_preserves_inputs(original, current):
     """Only added packages and the data-only desktop policy may differ."""
-    for field in ('rootfsAssetSha256', 'overlayAssetSha256', 'runtimeId', 'architecture'):
+    for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture'):
         if original.get(field) != current.get(field):
             return False
     old = {p['name']: p for p in original['packages']}

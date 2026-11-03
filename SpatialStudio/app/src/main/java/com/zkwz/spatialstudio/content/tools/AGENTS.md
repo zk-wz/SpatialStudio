@@ -5,9 +5,7 @@
 - 每类任务单飞，迟到完成按 token 校验；离开页面不取消任务，进程重建不自动重放操作。
 - 不承担包事务、guest 启动、窗口身份或渲染，不把异常正文作为状态/日志。产品 UI 的失败反馈应支持重试。
 
-- rootfs 安装走 RootfsInstallWorkflow：确认前不做资产/文件操作，request token 拒绝迟到
-  确认和取消。仅显式 confirm 执行安装；安装成功后的目录刷新失败单列 REFRESH_FAILED，
-  retryRefresh 绝不重发安装。异常不假定安装未发生，进程重启不重放确认/安装。
+- 首次启动仅对ABSENT环境自动创建并确认RootfsInstallWorkflow请求，网络下载、校验和本地安装均单飞执行；有效环境复用，异常或中断状态不能按未安装覆盖。请求号拒绝迟到回调，目录刷新失败独立为REFRESH_FAILED，retryRefresh不重发安装；已有环境的更新按版本文件、Host连续性记录及APK固定补丁路径准入，不由恢复逻辑重置版本。
 
 - EnvironmentRecoveryWorkflow仅在对应初始化或环境准备任务失败后接受清理请求；两次确认及输入指定文字必须绑定本次失败请求号，最终确认时以RESETTING状态排除重试竞争。取消、迟到、重复确认及进程重建不得触发删除；完整清理由组合根注入Android系统接口执行，不能在UI递归删除文件或从日志推断成功。系统接受清理请求不代表删除完成，清理后由用户重新打开应用进入首次安装。
 
@@ -17,4 +15,6 @@
 
 rootfs提取成功后还须经过PREPARING完成默认应用，再刷新目录；PREPARE_FAILED只能重试准备，不重发rootfs安装。已有READY树在Application启动时补齐该一次性准备；完成标记保留用户后续软件选择。首次引导以整个工作流成功为就绪，不能只据rootfs READY提前完成。
 
-初始化聚合进度属于本次工作流，真实文件系统状态仍由RootfsManager拥有。报告器按请求绑定，失败不完成当前段，关闭后拒绝迟到事件；PREPARE_FAILED重试只跳过镜像/原子初始供给，REFRESH_FAILED重试保留成功分段且只执行刷新。通用补丁更新必须另有显式确认，不能由prepareExisting冒充。
+初始化聚合进度属于本次工作流，真实文件系统状态仍由RootfsManager拥有。报告器按请求绑定，失败不完成当前段，关闭后拒绝迟到事件；产品组合根以prepareOwnsOverlay交由准备事务执行初始覆盖；PREPARE_FAILED重试跳过基础镜像，仍须通过版本及事务准入，不跳过未成功的覆盖步骤，REFRESH_FAILED重试保留成功分段且只执行刷新。APK选择的环境更新经版本与连续性检查后自动顺序执行；已有中断记录时停止，不因prepareExisting或下载续传自动重放安装。
+
+RootfsInstallWorkflow在应用目录刷新后调用组合根提供的validateCompletion；生产实现必须重新核验Guest与Host版本记录及APK目标，不能以进度DONE/SKIPPED合计数代替环境就绪。版本准入拒绝或目标未满足进入PREPARE_FAILED并保留数据，不标成功；重试准备不重新提取已存在基础镜像，中断事务不重放。

@@ -1,47 +1,62 @@
 # GitCode 制品管理
 
-本指南统一规定 GitCode 制品的分类、发布命名、凭据、上传、引用和清理。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入不提交的 `spatialstudio.local.toml`。
+本指南规定最终制品的发布、分卷、凭据、直链、引用和清理。命令从项目根目录的WSL2/Linux Bash执行，本机参数写入不提交的spatialstudio.local.toml；工具实施及验收范围见[服务TODO](../../AppCenterServer/docs/TODO.md)和[客户端Phase 8](../progress/phases/phase-8.md)。
 
 ## 制品范围
 
-项目向 GitCode 上传以下两类制品。每个附件都必须归属一类，并由明确的应用供给版本或补丁构建配方消费。
+GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集、最终环境补丁成品及其分卷。每个附件绑定明确版本；不上传用于复建补丁的组件快照、sysroot、编译缓存、原始包集合等中间静态材料，不在有效配置和文档中保留这些材料的GitCode直链。
 
-| 类别 | 内容 | 消费入口 |
+| 类别 | 完整逻辑制品 | Git中的消费入口 |
 |---|---|---|
-| 应用中心合集 | 每款应用或套件的完整安装集合包，包含固定依赖、数据库与原始签名 | `AppCenterServer/bootstrap/` 中的公开恢复清单，匹配 `AppCenterServer/apps/client-versions/` 中的客户端清单 |
-| 补丁构建输入 | 配方需要下载的固定软件、组件、构建目标库及其签名、许可材料 | `environment-patches/<环境版本>/inputs.json`，由 APK 补丁配置选择对应配方 |
+| 固定基础rootfs | 20260815原始tar.gz，与固定SHA-256完全一致 | versions/rootfs-artifact.json及versions/rootfs-download.json中的最终保底链接 |
+| 应用中心合集 | 每款应用或套件一个完整依赖tar.gz，含数据库和原始签名 | AppCenterServer/bootstrap/恢复清单及签名分发元数据 |
+| 环境补丁 | 含安装计划、进度、脚本、组件和全部依赖的完整补丁归档 | environment-patches/<环境版本>/artifact.json |
 
-应用合集由开发机下载并校验，再通过本地 HTTPS 文件服务提供给客户端，搭建步骤见[应用中心指南](APP-CENTER.md)。补丁输入在开发机构建时下载并核验，完整补丁产物须匹配配方固定的 SHA-256，构造步骤见[补丁构造与 APK 构建](PATCH-AND-APK-BUILD.md)。
+应用合集可由开发机恢复后经本地HTTPS文件服务供给，操作见[应用中心指南](APP-CENTER.md)。补丁由设备按APK编入的发布清单直接下载，制作及APK装配见[补丁制作与APK构建](PATCH-AND-APK-BUILD.md)。两类成品共用下述分卷与完整性契约；应用中心采用签名目录及包签名，补丁下载元数据由APK发布身份固定，不能仅信任网络返回的摘要。
 
 ## 发布命名
 
-一次 Release 只包含一种类别的附件。上传时必须显式选择 Tag，并在发布完成前填写对应标题和说明。
+一次Release只包含一种类别。Tag、附件名和已登记字节构成不可变发布身份；同一版本内容变化必须发布新版本或内容修订，不覆盖同名附件。
 
-| 项目 | 应用中心合集 | 补丁构建输入 |
+| 项目 | 应用中心合集 | 环境补丁成品 |
 |---|---|---|
-| Tag | `apps-YYYY-MM-DD`，同日追加批次使用 `apps-YYYY-MM-DD-N` | `patch-inputs-<环境版本>` |
-| 标题 | `应用中心合集｜客户端 <clientVersion>｜<Tag>` | `补丁构建输入｜环境 <环境版本>｜<Tag>` |
-| 应用附件名 | `<名称>-<包版本>-<内容修订>-aarch64.tar.gz` | — |
-| 补丁输入附件名 | — | `<组件>-<环境版本>-<SHA256前16位>.<实际归档扩展名>` |
+| 类别 | apps | patches |
+| Tag | `apps-YYYY-MM-DD`，同日批次追加`-N` | `patches-<环境版本>` |
+| 标题 | `应用中心合集｜客户端 <clientVersion>｜<Tag>` | `环境补丁｜环境 <环境版本>｜<Tag>` |
+| 完整文件名 | `<名称>-<包版本>-<内容修订>-aarch64.tar.gz` | `environment-patch-<环境版本>.tar.zst` |
+| 分卷文件名 | `<完整文件名>.part0001`，按序递增 | `<完整文件名>.part0001`，按序递增 |
 
-日期必须有效，批次附号为不带前导零的正整数。环境版本采用补丁指南规定的 `YYMMDD` 或 `YYMMDD-N`。附件名必须表达实际包身份、组件和归档格式；完整 SHA-256 始终记录在清单中。
+日期必须有效，批次附号为无前导零的正整数，环境版本使用YYMMDD或YYMMDD-N。归档扩展名必须与实际格式一致。发布说明包含类别、Tag、日期、制作源码commit、应用或环境版本、每个附件的名称/字节数/SHA-256/固定直链、整体摘要、许可证来源及消费清单。分卷属于一个成品，不建立独立应用或补丁版本。
 
-Tag、附件名和已登记字节组成不可变的发布身份。内容变化时创建新批次或版本；消费相同字节的多个版本复用同一附件，并分别登记引用关系。
+固定基础镜像使用Tag `rootfs-20260815`，附件名为`ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz`，始终保留原始829367415字节及固定SHA-256，不转码替换。国内公共镜像候选按相同大小和摘要筛选，失败依次换源，GitCode直链放在最后。
 
-### 发布说明
+## 平台限制核对
 
-每次发布必须包含以下信息；标题负责识别类别和版本，说明负责核对内容及保留依据。
+截至2026-11-03，已查阅GitCode官方[发行版操作](https://docs.gitcode.com/docs/help/home/org_project/project_manage/release_management/release_operations/)及[获取附件上传地址API](https://docs.gitcode.com/docs/apis/get-api-v-5-repos-owner-repo-releases-tag-upload-url/)，正文未明确给出Release单附件大小上限。不能将2GB、Git仓库文件限制或其他托管平台的限制写成GitCode已核实上限。
 
-| 字段 | 要求 |
+上传工具以独立参数singleFileLimitBytes记录已核实的平台上限及其依据，以partSizeBytes记录项目分卷大小。项目默认每卷最多1900000000字节，即十进制1.9GB；这是分卷策略，不是平台承诺。已知平台上限时卷大小还必须严格小于该上限；若实际限额更小则缩小卷大小重新分卷后发布，不能静默截断或覆盖已登记成品。平台上限未知时明确报告该项未核实，按项目卷大小执行并以实际上传结果确认，不声称任意大小均可发布。
+
+## 分卷与下载清单
+
+先完成一个逻辑归档并计算整体字节数和SHA-256，再按原始归档字节顺序切分。完整文件超过partSizeBytes或达到已核实的单附件限制时必须分卷，各卷不单独压缩、不独立解包；未分卷也使用同一清单结构的一项parts。全部卷上传并通过匿名完整下载校验后，才能发布可消费清单。
+
+| 层级 | 必需字段及约束 |
 |---|---|
-| 类别 | `apps` 或 `patch-inputs` |
-| 批次 | 完整 Tag、发布日期和仓库源码 commit |
-| 版本 | 应用类别填写客户端版本、供给 `releaseId` 和客户端清单路径；补丁类别填写环境版本、配方路径和补丁产物 SHA-256 |
-| 附件 | 每个文件的身份、版本、文件名、字节数、完整 SHA-256、固定公开直链及许可证来源 |
-| 使用者 | 引用该附件的恢复清单、客户端版本或补丁配方；共用附件逐项列出使用者 |
-| 保留状态 | `使用中` 或 `保留复建`，并写明对应版本和依据；清理任务中的 `待清理` 仅作为供用户审核的候选结论 |
+| 完整制品 | schemaVersion、身份与版本、fileName、format、size、sha256、parts |
+| 每个卷 | index、offset、fileName、size、sha256、urls |
+| index | 从1开始，连续、唯一，清单顺序就是组装顺序 |
+| offset | 第一卷为0，各卷接续前卷结尾，无空洞、重叠或整数溢出 |
+| size | 正整数，使用64位或更宽的安全整数处理；所有卷大小之和必须等于整体大小 |
+| sha256 | 完整64位十六进制摘要；每卷及完整归档分别记录 |
+| urls | 同一卷内容一致的固定公开HTTPS直链列表；各卷可以有自己的备用链接 |
 
-发布说明、项目内清单和实际附件必须一致。上传回执、恢复清单和输入锁进入 Git；大文件、下载缓存和凭据留在项目内被忽略的位置。
+parts描述缺一不可的不同字节段，urls描述同一段的镜像替代，不能混同。文件名为安全basename，禁止路径分隔、父路径或从未经核实的响应文件名决定落盘位置。单卷清单必须满足offset=0，卷大小及摘要与整体相同。所有URL、大小、摘要和版本随Git提交；最终使用的签名元数据或APK必须固定这些值。
+
+下载器按清单逐卷下载到私有.partial文件，检查HTTP响应范围、总大小和摘要；备用链接只有内容身份匹配时才能续传，不支持Range或ETag发生变化时重新下载该卷。已完成卷复用前重新校验，缺失、损坏、重复、错序或越界均拒绝进入安装。
+
+全部卷校验成功后，按index顺序流式拼接到完整归档.partial，核对整体size/SHA-256后原子发布。组装只使用有界内存，不一次将大包载入内存；不得边下载边执行补丁或安装部分合集。安全解包后仍逐项验证包、数据库、签名及受管范围，内部pkg不建立公开下载链接。
+
+缓存以成品及分卷身份去重，重试复用已验证卷；取消后停止后续传输，已完成安装和环境版本不回滚。进度分别报告有效字节、卷数、校验、组装与安装；峰值预算包含各卷、组装归档、解包目录和安装staging，不删除用户数据腾空间。初始化的带宽优先级及预取时机按[下载调度](PATCH-AND-APK-BUILD.md#下载调度与进度)执行。
 
 ## 准备凭据
 
@@ -56,50 +71,40 @@ python3 AppCenterServer/scripts/upload-gitcode.py --check-auth
 
 更换令牌时重新执行 `--set-token`；更换目标仓库时修改本机 `[gitcode].owner/repo`。令牌正文不进入命令行参数、URL、日志、公开清单或 Git。
 
-## 上传应用中心合集
+## 上传与登记成品
 
-1. 按[本地供给操作](../../AppCenterServer/docs/local-testing.md)构造与所选客户端清单匹配的已签目录及完整合集，核对包身份、版本、依赖、数据库、签名和内容摘要。
-2. 选择符合命名规则且尚未使用的 Tag，明确本批包身份，先执行干跑检查。
-3. 对照干跑结果确认上传文件和复用链接，再执行上传。应用构建、管理员审核和本地目录发布不会自动上传。
-4. 命令成功后，在 GitCode Release 中按本指南填写完整标题和发布说明，核对附件与项目内回执，再将完成的恢复清单作为下载入口。
+1. 在本机完成应用合集或环境补丁归档，核对身份、版本、完整依赖、包签名、许可证和实际归档摘要。
+2. 按本指南选择Tag与附件名，检查大小并完成必要分卷；明确实际上传文件及可复用的同身份同字节附件。
+3. 通过GitCode Release上传最终成品或其全部卷，按官方API要求使用上传地址及必要请求头；临时上传凭据和带授权参数的临时URL不写入消费清单。
+4. 填写Release标题与说明，匿名完整下载所有附件并验证每卷及整体大小和SHA-256。HEAD或1字节Range只用于连通性，不作为完整摘要证据。
+5. 将永久公开直链及完整元数据登记到Git中的消费清单；任一卷缺失或校验失败时不发布完整可消费状态。中断上传可按相同身份续传或复用已核验附件，不覆盖既有同名字节。
+
+补丁成品清单固定放在environment-patches/<环境版本>/artifact.json。制作脚本和说明也提交Git；APK构建直接读取该清单，不重新制作或上传补丁。补丁制作不要求其他开发者具备制作机的中间材料。
+
+应用合集的附件回执为AppCenterServer/bootstrap/gitcode-<tag>-assets.json，所选应用全部取得成品及全部卷直链时，登记gitcode-<tag>.json恢复清单；清单允许复用多批Release中的同身份附件。本地恢复工具和客户端均须先取得全部卷并组装完整合集，再进行安全解包。运行中的目录来源由本机服务配置决定，上传本身不切换来源、不改变管理员审核，也不授权Android Release构建或设备测试。
+
+具体上传、清单生成和分卷工具必须遵守本契约；工具未实现的字段或能力不得通过填写虚构URL、忽略分卷或放宽完整性校验交付。
+
+最终成品上传入口为AppCenterServer/scripts/publish-artifact.py，按实际附件大小自动分卷并匿名完整核验；默认每卷1900000000字节，可用--part-bytes调整，已核实的平台上限用--single-file-limit单独提供。基础rootfs登记至versions/rootfs-artifact.json，补丁登记至配方artifact.json：
 
 ```bash
-python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/apps/client-versions/<客户端版本>.json --tag <应用批次Tag> --previous AppCenterServer/bootstrap/gitcode-app.json --package <包身份> --dry-run
-python3 AppCenterServer/scripts/upload-gitcode.py --selection AppCenterServer/apps/client-versions/<客户端版本>.json --tag <应用批次Tag> --previous AppCenterServer/bootstrap/gitcode-app.json --package <包身份>
+python3 AppCenterServer/scripts/publish-artifact.py --file downloads/archlinuxarm/ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz --tag rootfs-20260815 --descriptor versions/rootfs-artifact.json
+python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/261102-1/workspace/final/environment-patch-261102-1.tar --tag patches-261102-1 --descriptor environment-patches/261102-1/artifact.json --patch-version 261102-1
 ```
 
-`--package` 可重复；省略时上传当前签名发布中缺少直链的全部合集。`--previous` 可重复指定可复用的完整清单或附件回执；复用必须同时匹配包身份、版本、文件名、字节数和完整 SHA-256。
-
-每批生成 `AppCenterServer/bootstrap/gitcode-<tag>-assets.json` 附件回执；所选供给的全部合集都取得直链时，另生成 `gitcode-<tag>.json` 完整恢复清单。只发布指定应用子集时，使用 `--package <包身份> --selected-only`，生成对应子集恢复清单，保持该供给的数据库和基线一致。
-
-上传中断时，在填写最终标题和说明之前，使用相同参数追加 `--resume` 继续该批次；工具完整下载并核验已存在附件的大小和 SHA-256 后再继续写入，不覆盖同名附件或回执。
-
-工具在上传后检查固定公开直链、匿名 Range 可读性和总大小。Range 检查只证明可读范围；完整远端摘要需要匿名下载全部字节后核对。完成上传不会改变应用审核状态，也不会切换运行中的本地服务来源。
-
-## 上传补丁构建输入
-
-1. 在配方的 `workspace/` 准备构建实际需要的固定材料，核对来源、版本、许可证、包签名及依赖，按命名规则确定每个归档的文件名和完整 SHA-256。
-2. 在目标 GitCode 仓库创建 `patch-inputs-<环境版本>` Release，按本指南填写标题和说明，上传本配方需要的材料。
-3. 通过匿名完整下载核对每个附件的字节数和 SHA-256，再将固定公开直链、大小、完整摘要及成员信息写入配方 `inputs.json`。
-4. 从输入锁构造补丁，核对成员及完整产物摘要；把预期产物 SHA-256 与配方、来源和构造记录一起登记，供 APK 构建严格核验。
-
-输入使用指向指定 Tag 和文件名的固定 HTTPS 直链。下载、成员、签名或最终产物校验失败时中断构建；需要改变字节时发布新版本。复用输入时更新新配方的输入锁及 Release 使用者说明，不改动已登记附件。
-
-应用合集上传命令仅处理已签合集；补丁输入在 GitCode Release 中按上述步骤发布。标题、说明和保留依据由维护者逐项核对，本仓库没有自动判定过期或删除附件的入口。
+应用合集继续使用upload-gitcode.py的选择、干跑及批次入口，超过卷大小的合集自动上传全部分卷；回执和恢复清单保存parts。目录协议v6对单卷和多卷统一签名parts，客户端完整组装后才解包；v5已签单文件来源保持可读，实施与运行验收见服务TODO。
 
 ## 引用与保留范围
 
-保留依据是明确支持的消费版本，按下表登记本次发布的消费关系。调整支持范围时，同步相关有效入口和 Release 的使用者、保留状态；未使用附件的全量盘点与分析仅在用户指定清理任务后进行。
+有效引用按成品版本、固定URL、卷序号、字节数和SHA-256登记。一个成品的所有卷共同构成下载入口；不能将仍有消费引用的某一卷判为可删除。多个配置可以复用同一成品和附件。
 
 | 消费范围 | 核对文件 |
 |---|---|
-| 当前应用供给与明确保留支持的客户端版本 | `AppCenterServer/apps/defaults.json`、对应 `apps/client-versions/` 清单及 `bootstrap/` 恢复清单 |
-| 当前 APK 补丁构建 | `versions/environment-patches.json` 选中的全部配方及其 `inputs.json` |
-| 明确保留复建的正式 APK | `versions/environment-patch-releases/` 对应配置、配方和固定输入 |
+| 当前及明确支持的应用供给 | apps/defaults.json、apps/client-versions/及AppCenterServer/bootstrap/对应清单 |
+| 当前APK补丁选择 | versions/environment-patches.json及选中配方的artifact.json |
+| 明确保留的正式APK | versions/environment-patch-releases/对应配置及其引用的成品清单 |
 
-用户指定清理任务后，沿有效清单逐层展开到具体附件，按固定 URL、字节数和完整 SHA-256 去重。一个附件可以被多份清单引用；一个恢复清单也可以复用多个 Release 的附件。未启用的清单不自动延长制品的保留期，支持范围未确认的引用先完成归属核对。
-
-`使用中` 表示仍被支持版本消费；`保留复建` 表示有明确的正式 APK 复建要求。已获用户指定的清理任务中，只有两者均无引用时才在审核清单中列为 `待清理`；该结论不构成删除授权。发布日期、客户端版本号和签名目录有效期只用于识别，不能单独决定附件是否可删。
+发布说明标注使用者及使用中或明确保留状态。保留依据是受支持版本的真实引用，不要求保留用于补丁制作的远端中间材料。清理远端附件须按下节逐项审核；修改文档或移除本地直链引用不构成远端删除授权。
 
 ## 清理不再使用的附件
 

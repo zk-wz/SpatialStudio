@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
-exec python3 scripts/initial-software/prepare.py --group base
+source "$(dirname "$0")/lib/linux-common.sh"
+bash "$REPO_ROOT/scripts/fetch-rootfs-linux.sh"
+exec bash "$REPO_ROOT/scripts/run-arch-linux.sh" scripts/guest-base/build-in-wsl.sh

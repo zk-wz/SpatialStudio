@@ -8,7 +8,6 @@ import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.platform.SpatialApplication
-import com.zkwz.spatialstudio.rootfs.RootfsManifest
 import com.zkwz.spatialstudio.rootfs.RootfsState
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -65,8 +64,8 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
         val graph = app.graph
         when (intent.action) {
             ACTION_PROOT_VERSION -> scope.launch { probeProotVersion(app) }
-            ACTION_INSTALL_ROOTFS -> scope.launch { installRootfs(graph, app, force = false) }
-            ACTION_REINSTALL_ROOTFS -> scope.launch { installRootfs(graph, app, force = true) }
+            ACTION_INSTALL_ROOTFS -> scope.launch { installRootfs(graph, force = false) }
+            ACTION_REINSTALL_ROOTFS -> scope.launch { installRootfs(graph, force = true) }
             ACTION_START_SESSION -> scope.launch {
                 val ok = graph.supervisor.startSession()
                 StructuredLog.event(
@@ -193,27 +192,22 @@ class RuntimeProbeReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun installRootfs(graph: com.zkwz.spatialstudio.platform.AppGraph, app: Context, force: Boolean) {
+    private suspend fun installRootfs(graph: com.zkwz.spatialstudio.platform.AppGraph, force: Boolean) {
         val manager = graph.rootfsManager
-        if (!force && manager.currentState() == RootfsState.READY) {
-            StructuredLog.event(
-                LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-                result = "ok", fields = mapOf("state" to "READY", "reason" to "already installed"),
-            )
+        if (force || manager.currentState() !in setOf(RootfsState.ABSENT, RootfsState.READY)) {
+            StructuredLog.event(LogLevel.WARN, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
+                result = "denied", errorCode = ErrorCode.ROOTFS_INSTALL_IN_PROGRESS,
+                fields = mapOf("reason" to "environment_replacement_not_permitted"))
             return
         }
-        val manifest = try {
-            val json = app.assets.open("rootfs/rootfs-manifest.json")
-                .bufferedReader().use { it.readText() }
-            RootfsManifest.parse(json)
-        } catch (e: Exception) {
-            StructuredLog.event(
-                LogLevel.ERROR, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-                result = "error", errorCode = ErrorCode.ROOTFS_MANIFEST_INVALID,
-                fields = mapOf("detail" to (e.message ?: e.javaClass.simpleName)),
-            )
-            return
+        val workflow = graph.tools.rootfsInstall
+        if (manager.currentState() == RootfsState.READY) workflow.prepareExisting()
+        else {
+            workflow.request()
+            workflow.confirm(workflow.snapshot.value.request)
         }
-        manager.install(manifest, force = force)
+        StructuredLog.event(LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
+            result = "ok", fields = mapOf("state" to manager.currentState().name,
+                "reason" to "environment_preparation_requested"))
     }
 }

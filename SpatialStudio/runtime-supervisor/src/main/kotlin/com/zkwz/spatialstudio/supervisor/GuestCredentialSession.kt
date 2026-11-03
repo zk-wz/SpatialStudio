@@ -23,7 +23,8 @@ import java.util.UUID
 import java.util.zip.ZipInputStream
 
 /** One headless credential service in the shared PRoot/bus. Never store a guest plaintext password. */
-class GuestCredentialSession(private val context: Context, private val supervisor: RuntimeSupervisor) {
+class GuestCredentialSession(private val context: Context, private val supervisor: RuntimeSupervisor,
+    private val openComponent: (String) -> java.io.InputStream = com.zkwz.spatialstudio.rootfs.EnvironmentPayload(File(context.filesDir, "environment-payloads"))::open) {
     private val gate = Mutex()
     private val keys = GuestCredentialKey(context)
     private var socket: LocalSocket? = null
@@ -111,7 +112,7 @@ class GuestCredentialSession(private val context: Context, private val superviso
     }
 
     private fun prepareComponent(): File {
-        val manifest = context.assets.open("credential-keyring/manifest.json").bufferedReader().use { JSONObject(it.readText()) }
+        val manifest = openComponent("credential-keyring/manifest.json").bufferedReader().use { JSONObject(it.readText()) }
         val identity = manifest.getString("identity").also { require(it.matches(Regex("[a-f0-9]{64}"))) }
         val root = File(context.filesDir, "credential-components")
         require(!Files.isSymbolicLink(root.toPath()))
@@ -123,7 +124,7 @@ class GuestCredentialSession(private val context: Context, private val superviso
         try {
             val records = manifest.getJSONObject("files")
             val seen = mutableSetOf<String>()
-            context.assets.open("credential-keyring/component.zip").use { raw -> ZipInputStream(raw).use { zip ->
+            openComponent("credential-keyring/component.zip").use { raw -> ZipInputStream(raw).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
                     val name = entry.name

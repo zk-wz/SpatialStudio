@@ -257,7 +257,6 @@
       ],
       "buildHost": "WSL2 archlinux x86_64 (aarch64-linux-gnu-gcc + Arch Linux ARM sysroot)",
       "artifact": "SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst",
-      "artifactSha256": "ec20e954b95daa8b6011ec268e290216916f8abb589e92755accf7829aa7c80d",
       "patches": [
         {
           "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",

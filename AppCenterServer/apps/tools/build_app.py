@@ -88,9 +88,11 @@ def extract_sysroot(archive, root):
 def prepare_sysroot(work, snapshot, catalog):
     root = work / 'sysroot'
     marker = root / '.recipe-input.json'
-    base = ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst'
-    overlay = ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'
-    signature = dict(base=digest(base), overlay=digest(overlay), catalog=digest(snapshot / 'catalog.json'))
+    from environment_baseline import final_archives
+    base, overlay = final_archives()
+    files = [base, overlay] + [snapshot / 'repo' / row['filename'] for row in catalog['packages']]
+    signature = dict(environmentVersion=catalog['environmentVersion'], rootfsVersion=catalog['rootfsVersion'],
+                     releaseId=catalog['releaseId'], files=[[str(path), path.stat().st_size, path.stat().st_mtime_ns] for path in files])
     if marker.exists() and json.loads(marker.read_text()) == signature:
         return
     if root.exists(): shutil.rmtree(root)
@@ -281,13 +283,14 @@ def main():
     config = build_config()
     snapshot, catalog = verified_snapshot(config)
     if lock['mode'] == 'builtin':
-        overlay = ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'
+        from environment_baseline import final_archives
+        _, overlay = final_archives()
         member = f'var/lib/pacman/local/{app["packageName"]}-{lock["packageVersion"]}/desc'
         result = subprocess.run(['tar', '--zstd', '-xOf', str(overlay), './' + member], capture_output=True)
         if result.returncode != 0 or ('%VERSION%\n' + lock['packageVersion'] + '\n').encode() not in result.stdout:
             raise ValueError('内置应用与APK overlay包版本不一致')
         write(work / 'artifact.json', dict(schemaVersion=1, recipe=app['id'], version=args.version,
-              mode='builtin', overlaySha256=catalog['overlayAssetSha256'], validationStatus='candidate'))
+              mode='builtin', environmentVersion=catalog['environmentVersion'], validationStatus='candidate'))
         print('内置终端：不生成下载包')
         return
     row = lock['package']

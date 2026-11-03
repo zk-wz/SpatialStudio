@@ -95,12 +95,12 @@ fun InitializationProgressPanel(
                 Text(stringResource(if (expanded) R.string.environment_collapse else R.string.environment_expand))
             }
         }
-        Column(Modifier.fillMaxWidth().padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(stringResource(R.string.environment_install_notice), fontSize = 20.sp,
-                fontWeight = FontWeight.Bold, color = PicoTheme.colorScheme.error)
-            Text(stringResource(R.string.environment_interruption_warning), fontSize = 18.sp,
-                lineHeight = 26.sp, color = ink)
-        }
+        Text(
+            stringResource(R.string.environment_install_notice),
+            modifier = Modifier.padding(top = 12.dp),
+            fontSize = 16.sp,
+            color = PicoTheme.colorScheme.labelSecondary,
+        )
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(tween(INITIALIZATION_PANEL_MOTION_MS, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) +
@@ -116,20 +116,31 @@ fun InitializationProgressPanel(
 @Composable
 private fun InitializationProgressContent(progress: InitializationSnapshot, image: Boolean, compact: Boolean) {
     val ink = PicoTheme.colorScheme.labelPrimary
-    val animatedFraction by animateFloatAsState(progress.imageFraction, tween(300), label = "image-byte-progress")
+    val transfer = progress.transfer.takeIf { progress.waitingForDownload }
+    val preparing = transfer != null && transfer.stage != "Downloading"
+    val showProgressBar = !preparing && (image || transfer != null)
+    val shownFraction = transfer?.let { if (it.total > 0) (it.bytes.toDouble() / it.total).toFloat() else 0f } ?: progress.imageFraction
+    val animatedFraction by animateFloatAsState(shownFraction, tween(300), label = "image-byte-progress")
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = stringResource(if (image) R.string.environment_image_stage else R.string.environment_components_stage),
+                text = when {
+                    preparing -> stringResource(R.string.environment_download_preparing)
+                    transfer != null -> stringResource(R.string.environment_download_stage,
+                        transfer.bytes / (1024 * 1024), transfer.total / (1024 * 1024), transfer.part, transfer.parts)
+                    else -> stringResource(if (image) R.string.environment_image_stage else R.string.environment_components_stage)
+                },
                 modifier = Modifier.weight(1f),
                 fontSize = if (compact) 22.sp else 24.sp,
                 color = ink,
             )
-            if (image) {
-                Text(stringResource(R.string.environment_image_percent, (progress.imageFraction * 100).toInt()),
+            if (preparing) {
+                InstallationActivity()
+            } else if (showProgressBar) {
+                Text(stringResource(R.string.environment_image_percent, (shownFraction * 100).toInt()),
                     fontSize = if (compact) 24.sp else 28.sp, fontWeight = FontWeight.SemiBold, color = ink)
             } else {
                 InstallationActivity()
@@ -137,7 +148,7 @@ private fun InitializationProgressContent(progress: InitializationSnapshot, imag
                     fontSize = if (compact) 28.sp else 32.sp, fontWeight = FontWeight.SemiBold, color = ink)
             }
         }
-        if (image) {
+        if (showProgressBar) {
             val motion = rememberInfiniteTransition(label = "image-active")
             val activityAlpha by motion.animateFloat(0.65f, 1f,
                 infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "image-active-alpha")

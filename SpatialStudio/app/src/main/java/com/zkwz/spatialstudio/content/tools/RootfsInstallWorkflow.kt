@@ -36,6 +36,8 @@ class RootfsInstallWorkflow(
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val prepare: suspend (InitializationReporter) -> Unit = {},
     private val progressPlan: () -> List<InitializationSegment> = { emptyList() },
+    private val prepareOwnsOverlay: Boolean = false,
+    private val validateCompletion: suspend () -> Unit = {},
 ) {
     private val serial = AtomicLong()
     private val state = MutableStateFlow(RootfsInstallState())
@@ -121,8 +123,8 @@ class RootfsInstallWorkflow(
                 val reporter = if (plan.isEmpty()) InitializationReporter.None else tracker.reporter(plan.first().id.substringBefore('/'))
                 if (refreshOnly) {
                     reporter.image(1, 1, complete = true)
-                    if (prepareFirst) {
-                        for (segment in plan.takeWhile { it.id.substringAfter('/') != "session" })
+                    if (prepareFirst && !prepareOwnsOverlay) {
+                        for (segment in plan.takeWhile { it.id.substringAfter('/') in setOf("overlay", "configuration") })
                             reporter.skip(segment.id.substringAfter('/'))
                     }
                 }
@@ -147,18 +149,29 @@ class RootfsInstallWorkflow(
                     prepare(reporter)
                     change(request) { it.copy(phase = RootfsInstallPhase.REFRESHING, message = "默认应用已准备，正在刷新应用目录…") }
                 }
-                reporter.begin("catalog")
+                val catalogReporter = if (plan.isEmpty()) reporter else tracker.reporter(plan.last().id.substringBefore('/'))
+                catalogReporter.begin("catalog")
                 refresh()
-                reporter.done("catalog")
+                validateCompletion()
+                catalogReporter.done("catalog")
                 check(plan.isEmpty() || tracker.snapshot().completed == plan.size) { "Incomplete initialization progress plan" }
                 change(request) { it.copy(phase = RootfsInstallPhase.SUCCEEDED, message = "Linux 环境安装完成，应用目录已刷新") }
             } catch (e: CancellationException) { tracker?.failCurrent(); throw e
-            } catch (_: Exception) { tracker?.failCurrent(); markInterrupted(request)
+            } catch (failure: Exception) { tracker?.failCurrent(); markInterrupted(request, failure)
             } finally { tracker?.close() }
         }.invokeOnCompletion { cause -> if (cause != null) markInterrupted(request) }
     }
 
-    private fun markInterrupted(request: Long) = change(request) {
+    private fun markInterrupted(request: Long, failure: Exception? = null) = change(request) {
+        if (failure is com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected) {
+            return@change it.copy(phase = RootfsInstallPhase.PREPARE_FAILED, message = when (failure.reason) {
+                com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejection.TARGET_NOT_REACHED ->
+                    "环境补丁尚未完成，不能确认环境已准备好。已有数据已保留，请重试准备。"
+                com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejection.INTERRUPTED ->
+                    "环境补丁安装曾被中断，已停止自动更新并保留现有数据。请查看诊断。"
+                else -> "环境版本记录未通过校验，已停止更新并保留现有数据。请查看诊断；不会自动补写版本。"
+            })
+        }
         when (it.phase) {
             RootfsInstallPhase.PREPARING -> it.copy(phase = RootfsInstallPhase.PREPARE_FAILED,
                 message = "基础环境已安装，但默认应用尚未准备完成。关闭正在进行的包管理任务后重试，已有文件和配置会保留。")

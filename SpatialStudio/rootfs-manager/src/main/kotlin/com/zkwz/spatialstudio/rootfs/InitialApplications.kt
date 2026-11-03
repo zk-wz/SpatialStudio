@@ -9,7 +9,7 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import org.json.JSONObject
 
-/** APK-owned offline package repository. Does not execute guest code or edit the ALPM database. */
+/** APK-owned offline package repository. Stages the signed sync database, never guest code or the installed package database. */
 class InitialApplications(manifest: ByteArray, private val openAsset: (String) -> InputStream) {
     private val body = JSONObject(manifest.toString(Charsets.UTF_8))
     val snapshot = hash(manifest)
@@ -128,6 +128,17 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
                 require(copied == row.getLong("size") && hex(digest.digest()) == row.getString("sha256"))
                 Files.move(part.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 completedBytes += copied
+            } finally { part.delete() }
+        }
+        // Publish the bundled signed sync database locally; pacman must never refresh it.
+        for (name in listOf("spatial.db", "spatial.db.sig")) {
+            val source = safe(root, "${guestRepository.removePrefix("/")}/$name")
+            val target = safe(root, "var/lib/pacman/sync/$name")
+            target.parentFile.mkdirs()
+            val part = safe(root, "var/lib/pacman/sync/$name.part")
+            try {
+                Files.copy(source.toPath(), part.toPath(), REPLACE_EXISTING)
+                Files.move(part.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
             } finally { part.delete() }
         }
     }

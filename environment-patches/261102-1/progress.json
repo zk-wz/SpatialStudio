@@ -4,92 +4,77 @@
     {
       "id": "overlay",
       "zh": "展开基础组件",
-      "en": "Extract base components",
-      "recovery": "staging"
+      "en": "Extract base components"
     },
     {
       "id": "configuration",
       "zh": "配置系统与共享字体",
-      "en": "Configure system and shared fonts",
-      "recovery": "staging"
+      "en": "Configure system and shared fonts"
     },
     {
       "id": "session",
       "zh": "启动安装会话",
-      "en": "Start installation session",
-      "recovery": "idempotent"
+      "en": "Start installation session"
     },
     {
       "id": "inspect",
       "zh": "检查预装组件",
-      "en": "Inspect preinstalled components",
-      "recovery": "idempotent"
+      "en": "Inspect preinstalled components"
     },
     {
       "id": "repository",
       "zh": "复制离线安装包",
-      "en": "Copy offline packages",
-      "recovery": "idempotent"
+      "en": "Copy offline packages"
     },
     {
       "id": "keyring-init",
       "zh": "初始化软件包签名密钥环",
-      "en": "Initialize package signing keyring",
-      "recovery": "idempotent"
+      "en": "Initialize package signing keyring"
     },
     {
       "id": "keyring-populate",
       "zh": "导入发行版签名公钥",
-      "en": "Import distribution signing keys",
-      "recovery": "idempotent"
+      "en": "Import distribution signing keys"
     },
     {
       "id": "trust",
       "zh": "配置离线软件仓库",
-      "en": "Configure offline repository",
-      "recovery": "idempotent"
+      "en": "Configure offline repository"
     },
     {
       "id": "applications",
       "zh": "安装预装应用及依赖",
-      "en": "Install applications and dependencies",
-      "recovery": "signed-transaction"
+      "en": "Install applications and dependencies"
     },
     {
       "id": "gpu-inspect",
       "zh": "检查图形运行库",
-      "en": "Inspect graphics libraries",
-      "recovery": "idempotent"
+      "en": "Inspect graphics libraries"
     },
     {
       "id": "gpu-runtime",
       "zh": "安装图形运行库",
-      "en": "Install graphics libraries",
-      "recovery": "signed-transaction"
+      "en": "Install graphics libraries"
     },
     {
       "id": "gpu-files",
       "zh": "安装图形驱动",
-      "en": "Install graphics driver",
-      "recovery": "managed-prefix"
+      "en": "Install graphics driver"
     },
     {
       "id": "tools",
       "zh": "配置应用运行环境",
-      "en": "Configure application runtime",
-      "recovery": "idempotent"
+      "en": "Configure application runtime"
     },
     {
       "id": "credentials",
       "zh": "准备凭据服务",
-      "en": "Prepare credential service",
-      "recovery": "idempotent"
+      "en": "Prepare credential service"
     },
     {
       "id": "catalog",
       "zh": "刷新应用列表",
-      "en": "Refresh application list",
-      "recovery": "idempotent"
+      "en": "Refresh application list"
     }
   ]
 }
