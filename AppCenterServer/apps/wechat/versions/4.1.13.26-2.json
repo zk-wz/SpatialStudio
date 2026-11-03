@@ -47,8 +47,7 @@
     "commandEntries": [
       {
         "path": "usr/bin/wechat",
-        "target": "opt/wechat/wechat",
-        "sha256": "71e22a172018bf250b7b70493382bf55024727144eb7f13cf9b312cdf02e5bbc"
+        "target": "opt/wechat/wechat"
       }
     ]
   },

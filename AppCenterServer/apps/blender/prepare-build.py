@@ -43,10 +43,6 @@ def download(url, destination, expected, headers=None):
             time.sleep(2)
 
 
-if digest(ROOT / 'scripts/run-arch-native-linux.sh') != LOCK['archExecutorSha256']:
-    raise ValueError('Pinned native Arch executor changed')
-
-
 def hydrate(directory, manifest, repository):
     rows = json.loads((APP / 'locks' / manifest).read_text())
     cache = WORK / 'lfs-cache'

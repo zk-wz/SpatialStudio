@@ -10,7 +10,7 @@ Android LocalSocket 客户端：连 guest PackageService（`package.sock`），
 - 不在日常开终端路径上刷新 sync db
 
 ## 依赖方向
-`:runtime-supervisor-api`、`:diagnostics`
+`:runtime-supervisor-api`、`:diagnostics`、`:artifact-download`
 
 ## 约定
 协议 `v=5`（`protocol/package-schema/v5.md`）。错误码 7001–7008；generation + planHash 提交前必须再校验。
@@ -52,11 +52,13 @@ AF_UNIX 队列满/读写停滞测试独立于 PRoot，不替代 ARM 包事务或
 
 - ProjectRepository 独立负责有界签名分发元数据和可续传私有文件缓存；不提供远端 argv，也不依赖 catalog。testing 入口由 app 仅在显式 Debug 配置中创建。签名/版本/运行时/序列号错误撤销本次下载授权，不能影响APK固定展示列表，缓存复用仍校验size/SHA。访问异常以固定类型上报“尝试访问应用服务失败”；应用/所需版本/HTTP404或410以独立缺失类型上报“应用缺失”，避免混同签名校验失败。其它应用版本或契约不匹配只记录警告并不授予下载资格，不阻断匹配目标。
 
-- schema v4按appId+version返回单应用完整依赖tar.gz的HTTPS直链/size/SHA；客户端直接下载，拒绝目录origin作为包宿主。最多5次HTTPS重定向，不转发认证信息、不降级HTTP。
-- 每款应用只提供一个完整依赖tar.gz；目标合集整体校验后按平面USTAR清单安全解包，内部包/签名/DB逐项复核后交固定file仓库。提交前逐项检查完整计划；完整升级计划若包含其它已安装应用的新版主包，先复用同一已验签目录的有效缓存，缺失时按该应用签名安装回执下载其完整合集，核对重叠包/成员一致性后再提交。未知包、版本/摘要错误或目录漂移均拒绝提交，不保留逐包网络回退。拒绝扩展头、链接、重复/未知/越界成员及解包超限。
+- 目录协议v6按应用ID和版本返回逻辑完整依赖tar.gz的有序parts，各卷及整体大小/SHA-256进入签名，单卷同结构；客户端兼容v5已签单文件来源，不将未声明parts的元数据当作分卷。全部下载、校验、组装后才解包，HTTPS最多5次重定向，不转发认证或降级，拒绝目录origin作为包宿主。
+- 每款应用提供一个逻辑完整依赖tar.gz，按[分卷契约](../../docs/guides/GITCODE.md#分卷与下载清单)取得全部字节并校验整体摘要，再按平面USTAR清单安全解包；内部包/签名/DB逐项复核后交固定file仓库。提交前检查完整计划；需要其他应用成品时优先复用同一已验签目录的缓存，缺失时取得其全部卷并组装合集，核对重叠成员。未知包、版本/摘要错误、缺卷或目录漂移拒绝提交，不进行逐包网络回退。拒绝扩展头、链接、重复/未知/越界成员及解包超限。
 - 本地开发证书只通过Debug指定下载域网络配置提供；禁止TrustAll、hostname bypass或Release继承测试信任。
 - testing只接受由apps/client-versions清单经Gradle生成的APK candidate-apps.json中的入口身份、精确版本与desktop/profile；允许LibreOffice三入口共包，禁止重复appId/desktopId。服务不能下发启动参数或为新版授予兼容，版本漂移即失败。用户展示文案由catalog消费本地生成配置，不在包元数据中拼接测试状态。
 
 - 应用中心供给固定共享 spatialdesktop-app-entries 包身份/版本；每款合集必须包含其包和签名。安装目标由 APK 注册表返回主包、配方锁定的附加运行包与共享入口包，不接受远端安装命令。
+
+应用供给与APK以rootfsVersion和environmentVersion匹配基础镜像及日期环境版本，并继续校验runtime、架构和精确应用契约；不得比较开发机生成的rootfs/overlay或补丁归档摘要来判断兼容。远程下载的目录、合集及原始成员仍保留签名、SHA-256和边界校验。
 
 应用中心安装成功后的标准IgnorePkg维护由Guest包服务承担，客户端不追加Shell命令或靠应用标题识别包。计划只放行本次显式目标，其他排除应用不可被系统升级或冲突处理顺带改变；排除名单改变使旧planHash失效。后处理写入失败仍按真实7007错误呈现，不把包已安装和排除已完成混为一项成功。

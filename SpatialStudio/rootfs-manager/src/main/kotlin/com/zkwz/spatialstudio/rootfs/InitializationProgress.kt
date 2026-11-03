@@ -4,6 +4,8 @@ import org.json.JSONObject
 
 /** Versioned, bounded instrumentation. Identifiers are declared by the APK, never guest output. */
 interface InitializationReporter {
+    fun forPatch(id: String): InitializationReporter = this
+    fun transfer(value: com.zkwz.spatialstudio.download.TransferProgress?, waiting: Boolean) {}
     fun image(bytes: Long, total: Long, complete: Boolean = false) {}
     fun begin(step: String) {}
     fun done(step: String) {}
@@ -35,6 +37,8 @@ data class InitializationSnapshot(
     val bytes: Long = 0,
     val totalBytes: Long = 0,
     val failed: Boolean = false,
+    val transfer: com.zkwz.spatialstudio.download.TransferProgress? = null,
+    val waitingForDownload: Boolean = false,
 ) {
     val completed: Int get() = segments.count { it.status in setOf(SegmentStatus.DONE, SegmentStatus.SKIPPED) }
     val fraction: Float get() = if (stage == InitializationStage.IMAGE) imageFraction
@@ -56,12 +60,22 @@ class InitializationProgress(
     init { require(segments.map { it.id }.distinct().size == segments.size) }
 
     fun reporter(patch: String): InitializationReporter = object : InitializationReporter {
+        override fun forPatch(id: String): InitializationReporter = reporter(id)
+        override fun transfer(value: com.zkwz.spatialstudio.download.TransferProgress?, waiting: Boolean) = transferProgress(value, waiting)
         override fun image(bytes: Long, total: Long, complete: Boolean) = imageProgress(bytes, total, complete)
         override fun begin(step: String) = transition("$patch/$step", SegmentStatus.RUNNING)
         override fun done(step: String) = transition("$patch/$step", SegmentStatus.DONE)
         override fun skip(step: String) = transition("$patch/$step", SegmentStatus.SKIPPED)
         override fun bytes(bytes: Long, total: Long) = copyBytes(bytes, total)
         override fun fail() = failCurrent()
+    }
+
+    @Synchronized private fun transferProgress(transfer: com.zkwz.spatialstudio.download.TransferProgress?, waiting: Boolean) {
+        if (closed) return
+        if (transfer != null && transfer.bytes != transfer.total && clock() - lastBytePublish < 100_000_000) return
+        lastBytePublish = clock()
+        value = value.copy(transfer = transfer, waitingForDownload = waiting, elapsedMs = elapsed(imageStarted))
+        publish(value)
     }
 
     @Synchronized fun snapshot(): InitializationSnapshot = value

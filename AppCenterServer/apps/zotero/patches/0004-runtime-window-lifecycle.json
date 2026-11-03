@@ -4,7 +4,6 @@
     {
       "path": "usr/lib/zotero/app/application.ini",
       "beforeSha256": "93bb25eefae46d382f139318442c16a63121a1d1661d9e54238560f7f9a6e28e",
-      "afterSha256": "a30bba2b8e2be128496c51bbf372b9c3af5869ae83260becdf273ae688ddb31d",
       "replacements": [
         {
           "old": "BuildID=20261029202059",

@@ -4,7 +4,6 @@
     {
       "path": "usr/share/applications/tabby.desktop",
       "beforeSha256": "6375256a1dc974c9880ff961c7d546e64a9d94df4f986deb21e4346e63cecd85",
-      "afterSha256": "c90f835ceff06ab6aae263c6e2035108b8206fb95e5ee1faf3001dac753c8ea2",
       "replacements": [
         {
           "old": "[Desktop Entry]\nName=Tabby\nExec=/opt/Tabby/tabby --no-sandbox %U\nTerminal=false\nType=Application\nIcon=tabby\nStartupWMClass=tabby\nMimeType=x-scheme-handler/tabby;\nComment=A terminal for a modern age\nCategories=Utility;TerminalEmulator;System;\n",

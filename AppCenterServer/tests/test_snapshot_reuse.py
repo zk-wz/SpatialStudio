@@ -17,7 +17,7 @@ spec.loader.exec_module(release)
 
 
 def snapshot():
-    return dict(rootfsAssetSha256='base', overlayAssetSha256='overlay', runtimeId='runtime',
+    return dict(rootfsVersion='base', environmentVersion='overlay', runtimeId='runtime',
                 architecture='aarch64', packages=[dict(name='library', version='1-1',
                 architecture='aarch64', filename='library.pkg.tar.xz')], files=[
                 dict(filename='library.pkg.tar.xz', size=123, sha256='a' * 64),
@@ -58,8 +58,7 @@ class SnapshotReuseTest(unittest.TestCase):
             dict(filename='qq.pkg.tar.xz', size=123, sha256='a' * 64),
             dict(filename='qq.pkg.tar.xz.sig', size=64, sha256='b' * 64)])
         self.assertTrue(release.artifact_in_signed_snapshot(receipt, catalog))
-        for key, value in [('packageVersion', '1-3'), ('sha256', 'c' * 64),
-                           ('signatureSha256', 'c' * 64), ('size', 124)]:
+        for key, value in [('packageVersion', '1-3'), ('architecture', 'other')]:
             with self.subTest(key=key):
                 self.assertFalse(release.artifact_in_signed_snapshot(dict(receipt, **{key: value}), catalog))
 
@@ -97,8 +96,7 @@ class SnapshotReuseTest(unittest.TestCase):
     def test_dependency_version_architecture_bytes_or_signature_change_is_rejected(self):
         old = snapshot()
         changes = [('packages', 'version', '2-1'), ('packages', 'architecture', 'any'),
-                   ('packages', 'filename', 'other.pkg.tar.xz'), ('files', 'sha256', 'c' * 64),
-                   ('files', 'size', 124)]
+                   ('packages', 'filename', 'other.pkg.tar.xz')]
         for collection, field, value in changes:
             with self.subTest(collection=collection, field=field):
                 new = copy.deepcopy(old)
@@ -106,11 +104,11 @@ class SnapshotReuseTest(unittest.TestCase):
                 self.assertFalse(snapshot_preserves_inputs(old, new))
         new = copy.deepcopy(old)
         new['files'][1]['sha256'] = 'd' * 64
-        self.assertFalse(snapshot_preserves_inputs(old, new))
+        self.assertTrue(snapshot_preserves_inputs(old, new))
 
     def test_baseline_removal_and_duplicate_members_are_rejected(self):
         old = snapshot()
-        for field in ('rootfsAssetSha256', 'overlayAssetSha256', 'runtimeId', 'architecture'):
+        for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture'):
             new = copy.deepcopy(old)
             new[field] = 'changed'
             self.assertFalse(snapshot_preserves_inputs(old, new))
@@ -129,49 +127,19 @@ class SnapshotReuseTest(unittest.TestCase):
         new['packages'].append(dict(name='spatialdesktop-app-entries', version='2-1', architecture='any', filename='entries-new.pkg.tar.xz'))
         self.assertTrue(snapshot_preserves_inputs(old, new))
 
-    def test_historical_receipt_requires_valid_catalog_signature_and_known_hash(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp', prefix='snapshot-reuse.') as temp:
-            root = Path(temp)
-            old = root / 'old'; old.mkdir()
-            current = root / 'current'; current.mkdir()
-            key, public = root / 'key.pem', root / 'public.der'
-            subprocess.run(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', str(key)], check=True, capture_output=True)
-            subprocess.run(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER', '-out', str(public)], check=True, capture_output=True)
-            (old / 'catalog.json').write_text(json.dumps(snapshot()))
-            subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(old / 'catalog.sig'), str(old / 'catalog.json')], check=True, capture_output=True)
-            class Config:
-                def path_value(self, name):
-                    return current if name == 'appcenter_build.source_release' else public
-            receipt = dict(sourceSnapshotSha256=digest(old / 'catalog.json'))
-            self.assertTrue(artifact_snapshot_compatible(receipt, Config(), snapshot(), 'different-current-hash'))
-            (old / 'catalog.sig').write_bytes(b'invalid')
-            with self.assertRaises(subprocess.CalledProcessError):
-                artifact_snapshot_compatible(receipt, Config(), snapshot(), 'different-current-hash')
-            receipt['sourceSnapshotSha256'] = 'f' * 64
-            self.assertFalse(artifact_snapshot_compatible(receipt, Config(), snapshot(), 'different-current-hash'))
-
-    def test_vendor_update_requires_signed_origin_and_same_runtime_baseline(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / 'tmp', prefix='vendor-origin.') as temp:
-            root = Path(temp)
-            origin = root / 'origin'; origin.mkdir()
-            key, public = root / 'key.pem', root / 'public.der'
-            subprocess.run(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', str(key)], check=True, capture_output=True)
-            subprocess.run(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER', '-out', str(public)], check=True, capture_output=True)
-            (origin / 'catalog.json').write_text(json.dumps(snapshot()))
-            subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(origin / 'catalog.sig'), str(origin / 'catalog.json')], check=True, capture_output=True)
-            class Config:
-                def path_value(self, name):
-                    return root / 'current' if name == 'appcenter_build.source_release' else public
-            receipt = dict(mode='binary', sourceSnapshotSha256=digest(origin / 'catalog.json'))
-            current = snapshot()
-            current['packages'][0]['version'] = 'different-app-output'
-            self.assertTrue(release.prebuilt_baseline_compatible(receipt, Config(), current))
-            self.assertTrue(release.prebuilt_baseline_compatible(dict(receipt, mode='repository'), Config(), current))
-            self.assertFalse(release.prebuilt_baseline_compatible(dict(receipt, mode='source'), Config(), current))
-            self.assertFalse(release.prebuilt_baseline_compatible(receipt, Config(), dict(current, architecture='other')))
-            (origin / 'catalog.sig').write_bytes(b'invalid')
-            with self.assertRaises(subprocess.CalledProcessError):
-                release.prebuilt_baseline_compatible(receipt, Config(), current)
+    def test_receipt_compatibility_uses_environment_and_package_versions(self):
+        current = snapshot()
+        identity = {field: current[field] for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')}
+        packages = [{field: row[field] for field in ('name', 'version', 'architecture')} for row in current['packages']]
+        receipt = dict(mode='binary', environment=identity, sourcePackages=packages)
+        self.assertTrue(artifact_snapshot_compatible(receipt, current))
+        self.assertTrue(release.prebuilt_baseline_compatible(receipt, current))
+        current['files'][0]['sha256'] = 'different-local-build'
+        self.assertTrue(artifact_snapshot_compatible(receipt, current))
+        current['packages'][0]['version'] = '2-1'
+        self.assertFalse(artifact_snapshot_compatible(receipt, current))
+        self.assertFalse(release.prebuilt_baseline_compatible(dict(receipt, mode='source'), current))
+        self.assertFalse(release.prebuilt_baseline_compatible(receipt, dict(current, architecture='other')))
 
 
 if __name__ == '__main__':

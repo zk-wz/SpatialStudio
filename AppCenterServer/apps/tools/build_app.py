@@ -3,7 +3,6 @@
 import argparse
 import copy
 import fcntl
-import io
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import sys
 import tarfile
 import time
 import urllib.request
-from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs_hash, artifact_snapshot_compatible, inside, identifier, standalone_source
+from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, artifact_matches_recipe, build_inputs, recipe_state, artifact_snapshot_compatible, inside, identifier, standalone_source
 
 
 def fields(text):
@@ -88,9 +87,11 @@ def extract_sysroot(archive, root):
 def prepare_sysroot(work, snapshot, catalog):
     root = work / 'sysroot'
     marker = root / '.recipe-input.json'
-    base = ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst'
-    overlay = ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'
-    signature = dict(base=digest(base), overlay=digest(overlay), catalog=digest(snapshot / 'catalog.json'))
+    from environment_baseline import final_archives
+    base, overlay = final_archives()
+    files = [base, overlay] + [snapshot / 'repo' / row['filename'] for row in catalog['packages']]
+    signature = dict(environmentVersion=catalog['environmentVersion'], rootfsVersion=catalog['rootfsVersion'],
+                     releaseId=catalog['releaseId'], files=[[str(path), path.stat().st_size, path.stat().st_mtime_ns] for path in files])
     if marker.exists() and json.loads(marker.read_text()) == signature:
         return
     if root.exists(): shutil.rmtree(root)
@@ -281,25 +282,26 @@ def main():
     config = build_config()
     snapshot, catalog = verified_snapshot(config)
     if lock['mode'] == 'builtin':
-        overlay = ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'
+        from environment_baseline import final_archives
+        _, overlay = final_archives()
         member = f'var/lib/pacman/local/{app["packageName"]}-{lock["packageVersion"]}/desc'
         result = subprocess.run(['tar', '--zstd', '-xOf', str(overlay), './' + member], capture_output=True)
         if result.returncode != 0 or ('%VERSION%\n' + lock['packageVersion'] + '\n').encode() not in result.stdout:
             raise ValueError('内置应用与APK overlay包版本不一致')
         write(work / 'artifact.json', dict(schemaVersion=1, recipe=app['id'], version=args.version,
-              mode='builtin', overlaySha256=catalog['overlayAssetSha256'], validationStatus='candidate'))
+              mode='builtin', environmentVersion=catalog['environmentVersion'], validationStatus='candidate'))
         print('内置终端：不生成下载包')
         return
     row = lock['package']
     receipt_path = work / 'artifact.json'
     if receipt_path.exists():
         cached = json.loads(receipt_path.read_text())
-        if (artifact_matches_recipe(cached, directory, app) and
-                cached.get('versionSha256') == digest(directory / 'versions' / (args.version + '.json')) and
-                artifact_snapshot_compatible(cached, config, catalog, digest(snapshot / 'catalog.json'))):
+        if (artifact_matches_recipe(cached, directory, app, lock) and
+                cached.get('versionInputs') == lock and
+                artifact_snapshot_compatible(cached, catalog)):
             p = (ROOT / cached['path']).resolve()
             if (not p.is_relative_to(work.resolve()) or not p.is_file() or
-                    digest(p) != cached['sha256'] or digest(Path(str(p) + '.sig')) != cached['signatureSha256']):
+                    not Path(str(p) + '.sig').is_file()):
                 raise ValueError('已生成制品改变，不复用或覆盖')
             verify_package(p, Path(str(p) + '.sig'), config, project=lock['mode'] in ('source', 'binary'))
             if not app['client']:
@@ -340,9 +342,8 @@ def main():
         previous = json.loads((previous_work / 'artifact.json').read_text())
         previous_package = inside(previous['path'])
         if (not previous_package.is_relative_to(previous_work.resolve()) or
-                previous.get('versionSha256') != digest(directory / 'versions' / (origin['version'] + '.json')) or
-                digest(previous_package) != origin['sha256'] or
-                digest(Path(str(previous_package) + '.sig')) != origin['signatureSha256']):
+                previous.get('versionInputs') != previous_lock or
+                not previous_package.is_file() or not Path(str(previous_package) + '.sig').is_file()):
             raise ValueError('安装策略重封装的已签输入改变')
         package_identity(previous_package, app['packageName'], previous_lock['packageVersion'])
         verify_package(previous_package, Path(str(previous_package) + '.sig'), config, project=True)
@@ -375,9 +376,9 @@ def main():
         filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package),
         signatureSha256=digest(Path(str(package) + '.sig')), license=row['license'],
         source=row['source'] if lock['mode'] == 'repository' else lock['source']['url'],
-        recipeSha256=digest(directory / 'app.json'), buildInputsSha256=build_inputs_hash(app),
-        versionSha256=digest(directory / 'versions' / (args.version + '.json')),
-        sourceSnapshotSha256=digest(snapshot / 'catalog.json'), validationStatus='candidate')
+        buildInputs=build_inputs(app), localInputs=recipe_state(directory, lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'],
+        environment={field: catalog[field] for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')},
+        sourcePackages=[{field: row[field] for field in ('name', 'version', 'architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
     write(work / 'artifact.json', artifact)
     if not app['client']:
         print(json.dumps(artifact, ensure_ascii=False))
@@ -388,5 +389,4 @@ def main():
 
 
 if __name__ == '__main__':
-    import sys
     main()

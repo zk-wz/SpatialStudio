@@ -23,13 +23,11 @@
   },
   "patches": [
     {
-      "file": "patches/linux-desktop-targets.patch",
-      "sha256": "1381d0de808bfd5f4324ef73d119fdf38dcb333584c705331ed7ebf20c965f9c"
+      "file": "patches/linux-desktop-targets.patch"
     }
   ],
   "build": {
     "script": "compile.sh",
-    "scriptSha256": "a863f494e64928a1d60ed7bf12623b809dde20b25b723180fafc18dec12f4b89",
     "sourceChecker": "check-source.py",
     "executor": "linux-host",
     "newPackage": {
@@ -77,24 +75,19 @@
     },
     "lockedFiles": [
       {
-        "file": "compile.py",
-        "sha256": "549f14ba6382aa302ee47f2dd8525ed73743066f33d21314f651e7dd1dc710b5"
+        "file": "compile.py"
       },
       {
-        "file": "check-source.py",
-        "sha256": "9a51505ac42598cdf5fbc5d258b9b0daa085df189f6c33e9c5f23d6b952080ff"
+        "file": "check-source.py"
       },
       {
-        "file": "locks/build-inputs.json",
-        "sha256": "083f38cec09af3772111479d42f3b6d5a9f076f052b738b10cb05ff0f4fdeac9"
+        "file": "locks/build-inputs.json"
       },
       {
-        "file": "locks/runtime-pnpm.yaml",
-        "sha256": "06d5b70478babeb13841153a7fcea92ca507d2e2566b006c79d89eb38ec6816d"
+        "file": "locks/runtime-pnpm.yaml"
       },
       {
-        "file": "store-icon.png",
-        "sha256": "bb7d1ec81950818a97965c54dc83b996a9e2f39b32daba17d90a439d338c29c2"
+        "file": "store-icon.png"
       }
     ]
   },

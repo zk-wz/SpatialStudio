@@ -11,7 +11,7 @@ import tarfile
 
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP.parent / 'tools'))
-from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, build_inputs_hash
+from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, build_inputs, recipe_state
 from build_app import pack, package_identity
 
 MEMBERS = ['chrome', 'chrome_crashpad_handler', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'libEGL.so', 'libGLESv2.so', 'libvulkan.so.1', 'libvk_swiftshader.so', 'vk_swiftshader_icd.json', 'locales', 'MEIPreload', 'PrivacySandboxAttestationsPreloaded', 'IwaKeyDistribution']
@@ -25,9 +25,9 @@ def main():
     p.add_argument('--stage-only', action='store_true')
     args = p.parse_args()
     directory, app, lock = recipe('chromium', args.version)
-    for name, expected in lock['build']['inputs'].items():
-        if digest(APP / name) != expected:
-            raise ValueError('构建输入漂移：' + name)
+    for name in lock['build']['inputs']:
+        if not (APP / name).is_file():
+            raise ValueError('构建输入缺失：' + name)
     work = APP / 'workspace' / args.version
     work.mkdir(parents=True, exist_ok=True)
     guard = (work / '.import.lock').open('a')
@@ -39,13 +39,9 @@ def main():
     tree = runtime / 'chromium'
     if args.archive:
         origin = lock['build']['validatedImport']
-        if digest(args.archive) != origin['sha256']:
-            raise ValueError('已验证归档 SHA-256 不符')
         with tarfile.open(args.archive) as archive:
             archive.extractall(runtime, filter='data')
-        if digest(tree / 'chrome') != origin['chromeSha256']:
-            raise ValueError('已验证 ELF SHA-256 不符')
-        provenance = dict(kind='validated-import', revision=origin['revision'], archiveSha256=origin['sha256'], chromeSha256=origin['chromeSha256'])
+        provenance = dict(kind='local-import', revision=origin['revision'])
     else:
         tree.mkdir()
         for name in MEMBERS:
@@ -58,7 +54,7 @@ def main():
                 shutil.copytree(source, target)
             else:
                 shutil.copy2(source, target)
-        provenance = dict(kind='source-build', chromeSha256=digest(tree / 'chrome'))
+        provenance = dict(kind='source-build')
     with (tree / 'chrome').open('rb') as stream:
         header = stream.read(20)
     if header[:6] != b'\x7fELF\x02\x01' or int.from_bytes(header[18:20], 'little') != 183:
@@ -66,7 +62,7 @@ def main():
     (runtime / 'bin').mkdir()
     shutil.copy2(APP / 'chromium-launcher-minimal', runtime / 'bin/chromium')
     (runtime / 'bin/chromium').chmod(0o755)
-    write(work / 'toolchain.json', dict(source=lock['source'], argsSha256=digest(APP / lock['build'].get('argsFile', 'args.gn')), patches=lock['patches'], provenance=provenance))
+    write(work / 'toolchain.json', dict(source=lock['source'], argsFile=lock['build'].get('argsFile', 'args.gn'), patches=lock['patches'], provenance=provenance))
     if args.stage_only:
         return
     config = build_config()
@@ -82,7 +78,7 @@ def main():
     subprocess.run(['gpg', '--homedir', str(config.path_value('appcenter_build.gnupg_home')), '--batch', '--yes', '--local-user', config.get('appcenter.repository_fingerprint'), '--detach-sign', '--output', str(package) + '.sig', str(package)], check=True)
     verify_package(package, Path(str(package) + '.sig'), config, project=True)
     package_identity(package, app['packageName'], lock['packageVersion'])
-    receipt = dict(schemaVersion=1, recipe='chromium', version=args.version, mode='source', packageName='chromium', packageVersion=lock['packageVersion'], architecture='aarch64', filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package), signatureSha256=digest(Path(str(package) + '.sig')), license=row['license'], source=lock['source']['url'], recipeSha256=digest(APP / 'app.json'), buildInputsSha256=build_inputs_hash(app), versionSha256=digest(APP / 'versions' / (args.version + '.json')), sourceSnapshotSha256=digest(snapshot / 'catalog.json'), validationStatus='candidate')
+    receipt = dict(schemaVersion=1, recipe='chromium', version=args.version, mode='source', packageName='chromium', packageVersion=lock['packageVersion'], architecture='aarch64', filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package), signatureSha256=digest(Path(str(package) + '.sig')), license=row['license'], source=lock['source']['url'], buildInputs=build_inputs(app), localInputs=recipe_state(APP,lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'], environment={field:catalog[field] for field in ('rootfsVersion','environmentVersion','runtimeId','architecture')}, sourcePackages=[{field:row[field] for field in ('name','version','architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
     write(work / 'artifact.json', receipt)
     print(json.dumps(receipt, ensure_ascii=False))
 

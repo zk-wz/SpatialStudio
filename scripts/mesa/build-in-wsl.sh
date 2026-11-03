@@ -132,13 +132,9 @@ apply_patches_dir "$MESA_SRC" "$REPO/upstream/patches/mesa"
 
 # Extracting the tarball restores old header mtimes. Ninja cannot detect a
 # removed patch by timestamp alone, so do not reuse objects from other inputs.
-MESA_INPUT_HASH="$({
-  printf 'native=%s\n' "$NATIVE"
-  sha256sum "$TARBALL" "$REPO/scripts/mesa/build-in-wsl.sh" \
-    "$REPO"/upstream/patches/mesa/*.patch
-} | sha256sum | cut -d ' ' -f 1)"
-MESA_INPUT_STAMP="$MESA_BUILD/.source-input-sha256"
-if [[ ! -f "$MESA_INPUT_STAMP" ]] || [[ "$(cat "$MESA_INPUT_STAMP")" != "$MESA_INPUT_HASH" ]]; then
+MESA_INPUT_STATE="$(python3 "$REPO/scripts/lib/build_state.py" --tag "$NATIVE" "$TARBALL" "$REPO/scripts/mesa/build-in-wsl.sh" "$REPO"/upstream/patches/mesa/*.patch)"
+MESA_INPUT_STAMP="$MESA_BUILD/.source-input-state.json"
+if [[ ! -f "$MESA_INPUT_STAMP" ]] || [[ "$(cat "$MESA_INPUT_STAMP")" != "$MESA_INPUT_STATE" ]]; then
   rm -rf "$MESA_BUILD"
 fi
 
@@ -212,7 +208,7 @@ if [[ -f "$MESA_BUILD/build.ninja" ]]; then
 fi
 meson setup "$MESA_BUILD" "$MESA_SRC" "${MESON_SETUP_EXTRA[@]}" "${RECONF[@]}" "${MESON_OPTS[@]}"
 ninja -C "$MESA_BUILD"
-printf '%s\n' "$MESA_INPUT_HASH" > "$MESA_INPUT_STAMP"
+printf '%s\n' "$MESA_INPUT_STATE" > "$MESA_INPUT_STAMP"
 # 0001 keeps libdrm for KGSL+wayland WSI. A build that silently dropped it
 # produces a driver that crashes every dmabuf swapchain creation on device.
 grep -qE "(Run-time )?[Dd]ependency libdrm.*found: YES" "$MESA_BUILD/meson-logs/meson-log.txt" || {

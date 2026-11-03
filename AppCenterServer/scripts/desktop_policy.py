@@ -152,12 +152,12 @@ SOFTWARE.
 
 
 def require_immutable_policy(current, previous):
-    """同版本入口包必须复用字节，审查数据变化也需提升修订号。"""
-    import hashlib
-    def sha(path):
-        with path.open('rb') as stream:
-            return hashlib.file_digest(stream, 'sha256').digest()
-    if sha(current) != sha(previous):
+    """入口规则内容变化须提升修订；压缩与打包元信息不构成版本变化。"""
+    def contents(path):
+        with tarfile.open(path) as archive:
+            return {member.name: archive.extractfile(member).read() for member in archive
+                    if member.isfile() and member.name != '.PKGINFO'}
+    if contents(current) != contents(previous):
         raise ValueError('共享入口包内容变化必须提升entryPolicy.version，禁止覆盖同版本制品')
 
 

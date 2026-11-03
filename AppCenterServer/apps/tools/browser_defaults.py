@@ -2,8 +2,6 @@
 from pathlib import Path
 import re
 
-from recipes import digest
-
 SCRIPT = Path(__file__).with_name('browser-defaults.sh')
 
 
@@ -13,8 +11,7 @@ def stage_defaults(stage, app, lock):
         return
     policy = lock.get('browserDefaults')
     if (len(browsers) != 1 or not isinstance(policy, dict) or
-            set(policy) != {'schemaVersion', 'scriptSha256'} or
-            policy['schemaVersion'] != 1 or policy['scriptSha256'] != digest(SCRIPT)):
+            set(policy) != {'schemaVersion'} or policy['schemaVersion'] != 1):
         raise ValueError('浏览器安装包必须锁定当前browserDefaults脚本并提升包修订')
     package = app['packageName']
     desktop = browsers[0]['desktopId']

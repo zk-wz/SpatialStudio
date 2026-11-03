@@ -22,6 +22,7 @@ android {
 
 dependencies {
     implementation(project(":runtime-supervisor-api"))
+    implementation(project(":artifact-download"))
     implementation(project(":diagnostics"))
     implementation(libs.kotlinx.coroutines.core)
     // org.json: compile against the platform-provided class (zero APK cost);

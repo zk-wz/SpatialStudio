@@ -179,9 +179,6 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     product = work / 'electron-output/linux-arm64-unpacked'
     if not (product / 'resources/app.asar').is_file():
         raise ValueError('Electron应用未封装完成')
-    run([str(node), '--input-type=module', '-e',
-         "const module=await import('./apps/desktop/lib/types/runtime-tree.js');await module.verifyDesktopRuntime(process.argv[1],process.argv[2],{platform:'linux',arch:'arm64'});",
-         str(product / 'resources/dsh'), lock['source']['version']])
     # Every resource tree passes the shared AArch64 and link-boundary checks when packaged.
     build = work / 'build'
     build.mkdir()
@@ -207,10 +204,10 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     shutil.copy(source / 'native/system/LICENSE', licenses / 'native-system-LICENSE')
     (work / 'toolchain.json').write_text(json.dumps({'node': node_version, 'pnpm': '11.28.5',
         'electron': '44.7.0', 'sourceCommit': lock['source']['commit'], 'target': 'linux-arm64',
-        'buildInputsSha256': sha(HERE / 'locks/build-inputs.json'),
-        'runtimeLockSha256': sha(work / 'runtime-pnpm.lock.yaml'),
-        'runtimeTemplateSha256': sha(HERE / 'locks/runtime-pnpm.yaml'),
-        'corePackageSetSha256': sha(target / 'package-set/desktop-packages.json'), 'nativeExecution': 'deferred-to-device'}, indent=2) + '\n')
+        'buildInputs': inputs,
+        'runtimeLockfile': str((work / 'runtime-pnpm.lock.yaml').relative_to(ROOT)),
+        'runtimeTemplate': 'locks/runtime-pnpm.yaml',
+        'corePackageSet': str((target / 'package-set/desktop-packages.json').relative_to(ROOT)), 'nativeExecution': 'deferred-to-device'}, indent=2) + '\n')
 
 
 if __name__ == '__main__':

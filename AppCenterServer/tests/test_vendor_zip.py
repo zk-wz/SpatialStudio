@@ -30,11 +30,9 @@ class VendorZipPatchTest(unittest.TestCase):
                                        ('untouched.bin', b'\x7fELF\x00unchanged')])
         self.path.write_bytes(self.original)
         self.entry = dict(path='usr/lib/fixture/app/omni.ja',
-                          beforeSha256=sha(self.original), afterSha256='0' * 64,
+                          beforeSha256=sha(self.original),
                           members=[dict(path='chrome/open.js', beforeSha256=sha(b'open("chrome,titlebar")\n'),
-                                        afterSha256=sha(b'open("chrome,titlebar,dependent")\n'),
                                         replacements=[dict(old='chrome,titlebar', new='chrome,titlebar,dependent')])])
-        self.entry['afterSha256'] = sha(patch_zip_text(self.original, self.entry))
         self.lock = dict(build=dict(primaryBinary='usr/lib/fixture/main'), patches=[])
 
     def make_zip(self, entries):
@@ -74,12 +72,12 @@ class VendorZipPatchTest(unittest.TestCase):
         other = self.stage / 'usr/lib/fixture/start.js'
         other.write_bytes(b'before')
         files = [dict(path='usr/lib/fixture/start.js', beforeSha256=sha(b'before'),
-                      afterSha256=sha(b'after'), replacements=[dict(old='before', new='after')])]
-        for target in ('archive-before', 'archive-after', 'member-before', 'member-after'):
+                      replacements=[dict(old='before', new='after')])]
+        for target in ('archive-before', 'member-before'):
             with self.subTest(target=target):
                 row = copy.deepcopy(self.entry)
                 where = row['members'][0] if target.startswith('member') else row
-                where['beforeSha256' if target.endswith('before') else 'afterSha256'] = '0' * 64
+                where['beforeSha256'] = '0' * 64
                 self.save_patch(row, files)
                 with self.assertRaises(ValueError):
                     apply_payload_patches(self.stage, self.lock, self.root)

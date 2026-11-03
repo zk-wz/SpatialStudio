@@ -33,7 +33,7 @@ Arch现成包使用 `repository`，厂商ARM64 Deb或固定tar.gz/tar.xz使用 `
 与主包、共享入口包共同生成APK固定安装目标，完整递归依赖、GPU运行包、APK基线升级包和签名DB一并进入同一tar.gz；本地解包后在同一签名事务中安装，卸载目标仍为主包。
 任意源码压缩包或AppImage不能直接冒充安装包；缺少标准封装的软件需要先补足封装和依赖求解。
 
-没有上游pacman基包的源码应用可声明`build.newPackage`，固定简介、HTTPS来源与依赖，由公共构建器生成标准包元信息，资源树仍逐项核验AArch64与链接边界。`build.executor=linux-host`仅用于此类独立源码包，构建脚本及`build.lockedFiles`中每个辅助脚本和锁文件都须固定hash；既有Arch构建域与基包复用流程保持。
+没有上游pacman基包的源码应用可声明`build.newPackage`，固定简介、HTTPS来源与依赖，由公共构建器生成标准包元信息，资源树仍逐项核验AArch64与链接边界。`build.executor=linux-host`仅用于此类独立源码包，构建脚本及`build.lockedFiles`中的辅助脚本和锁文件按Git版本维护，不设置本地固定哈希门禁；既有Arch构建域与基包复用流程保持。
 
 源码模式的`build.replace`替换单个AArch64 ELF；包含配套资源的完整程序可用`build.replaceTree`声明包内目录与workspace构建目录的映射，整体替换该目录以避免混用不同构建的库和资源。资源树只允许普通文件、目录及指向树内有效目标的相对链接，ELF必须为AArch64，越界路径、绝对链接和特殊文件均拒绝；原包目录之外的入口、图标、依赖及许可保持。
 
@@ -48,9 +48,9 @@ Arch现成包使用 `repository`，厂商ARM64 Deb或固定tar.gz/tar.xz使用 `
 
 厂商tar.gz/tar.xz使用对应的`source.format`、`archiveRoot`及`build.installDirectory=usr/lib/<包名>`固定资源树映射，`build.desktopId`绑定唯一客户端入口和包内命令。核验归档及主AArch64 ELF摘要，拒绝其它根、重复成员、越界路径、目录链接写入、外部链接及特殊文件；不执行AppImage、安装器或下载脚本，原厂资源树与原生模块保持。安装依赖及签名事务与Deb供给相同，原生模块的架构和运行限制由应用验证记录说明。
 
-binary模式的必要CLI文本修订使用版本锁`patches`引用JSON精确补丁，包含schemaVersion=1及files列表；每个文件声明path、beforeSha256、afterSha256和唯一old/new片段。构建器核验全部目标后写入，拒绝主ELF、二进制、越界、重复与漂移；补丁理由和适用检查随配方维护，其余payload保持，修订须提升包版本。
+binary模式的必要CLI文本修订使用版本锁`patches`引用JSON精确补丁，包含schemaVersion=1及files列表；每个文件声明path、远程原始输入beforeSha256和唯一old/new片段；本地修改结果不作固定哈希比较。构建器核验全部目标后写入，拒绝主ELF、二进制、越界、重复与漂移；补丁理由和适用检查随配方维护，其余payload保持，修订须提升包版本。
 
-带WebBrowser分类的浏览器新包统一携带默认浏览器安装后策略，版本锁中的browserDefaults固定公共脚本hash；构建拒绝遗漏该策略的新浏览器包。标准签名包事务在安装或升级完成后，以普通Guest用户检查明确的XDG默认项，仅补充缺失的网页关联；用户已有选择保留，浏览器设置页仍可更改默认值。仅安装策略变化时，repackFrom可固定前修订已签包的hash和签名复用payload，源码、补丁和编译输入必须一致；新包及完整合集提升修订，不覆盖历史制品。
+带WebBrowser分类的浏览器新包统一携带默认浏览器安装后策略，版本锁中的browserDefaults声明公共安装策略版本；构建拒绝遗漏该策略的新浏览器包。标准签名包事务在安装或升级完成后，以普通Guest用户检查明确的XDG默认项，仅补充缺失的网页关联；用户已有选择保留，浏览器设置页仍可更改默认值。仅安装策略变化时，repackFrom可按前修订包身份及签名复用payload，源码、补丁和编译输入必须一致；新包及完整合集提升修订，不覆盖历史制品。
 
 ## 客户端版本清单
 

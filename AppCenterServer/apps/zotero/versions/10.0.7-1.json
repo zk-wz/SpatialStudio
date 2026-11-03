@@ -14,8 +14,7 @@
   },
   "patches": [
     {
-      "file": "patches/0002-preferences-and-build-identity.json",
-      "sha256": "c92d2ce52568a72305b9466e4beb1ec5bf44c96507e0a6c03d8a9c154f644a37"
+      "file": "patches/0002-preferences-and-build-identity.json"
     }
   ],
   "source": {
@@ -67,8 +66,7 @@
     "commandEntries": [
       {
         "path": "usr/bin/zotero",
-        "target": "usr/lib/zotero/zotero",
-        "sha256": "49a6f4b50321bbb608dbfbe55c156c11fe91d719e015e5272231567aa041df83"
+        "target": "usr/lib/zotero/zotero"
       }
     ]
   },
@@ -92,7 +90,6 @@
     "path": "usr/lib/zotero/distribution/policies.json",
     "policies": {
       "DisableAppUpdate": true
-    },
-    "sha256": "e977c3d690224dd727d8761d2c0a66ba41bfd02ae0fd7850c4545d06b5a8e63c"
+    }
   }
 }

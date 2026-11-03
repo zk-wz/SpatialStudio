@@ -94,12 +94,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   supervisor 已保护供给操作、供给命令及会话启动/命令登记；此入口确认后复查 registry 的 Linux 窗口；
   原生窗口现由停止许可保护，仍待真实保存交互证据，不把包事务保护等同于安全重装。
 
-- rootfs 安装由 RuntimeTools.rootfsInstall 持有单飞任务和终态，资产读取/安装在 IO，
-  界面显示忙碌拒绝或失败反馈，不因切页丢结果。真正互斥由 RootfsManager 使用权负责，
-  UI 按钮禁用不替代后端检查。RootfsInstallWorkflow 要求显式令牌确认，取消确认无安装
-  副作用；首次环境准备在首页，已有环境不提供重装按钮；内部重装仍需显式确认。安装成功调用
-  catalog.refreshAfterRootfsChange；失败只重试目录，应用中心持续显示待刷新反馈。
-  停止前事务/窗口协调仍需独立闭合。
+- 首次启动检查rootfs状态，确认ABSENT后由RuntimeTools.rootfsInstall持有单飞任务，自动下载校验并进入初始化；传输与本地安装在IO调度，不因切页丢结果。有效环境直接复用，异常或中断环境不自动覆盖。真正互斥由RootfsManager使用权负责，UI禁用不替代后端检查。已有环境不提供重装按钮，内部重装仍须显式确认并协调事务及窗口；完整准备成功才刷新应用目录并报告就绪，rootfs解包成功不能代替补丁链完成。
 
 - 会话管理观察 supervisor.maintenanceState，区分宿主操作、包环境供给、待确认命令
   和停止资格；只读检查走 RuntimeTools.sessionInspection。反馈明确标为上次检查，
@@ -183,5 +178,11 @@ Debug的media_ui_path_input仅对精确播放器WindowId/rootId中已聚焦、IM
 文件管理调试仅放debug源集，按稳定WindowId及当前原生根选择指针、输入和几何取证；file_browser_quick_access仅按精确路径调用正式设置事务，用于自有夹具清理或已授权恢复，不按共享快捷列表的位置删除或回滚整份偏好，不读取文件正文，不纳入只读smoke默认调用。
 
 应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
+
+## 下载型初始化与补丁编排
+
+组合根注入Host下载器和本地安装器，使用APK固定的rootfs国内镜像及所选补丁成品清单；不将网络或Android API放入纯JVM模块。有效rootfs直接复用，未安装时依次尝试镜像并完整校验后安装；版本文件异常不触发重装。
+
+首次rootfs传输期间不下载补丁，本地解包复制时开始预取，前一包安装可与后续包下载重叠；Guest安装始终串行。UI分别观察当前安装与后台下载状态，到达尚未下载完的补丁显示字节及卷数进度，完成各卷/整体校验和组装后才执行，不伪造百分比或重复任务。版本执行及取消规则见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
 
 - ManagementTabBar在Full Stage通过WorkspaceTabBar使用固定画布的原生参数替代，选中图标/文字遵循组件前景，不能继承管理正文的固定深色字覆盖选中浅色字。应用中心/设置侧栏共享managementNavigationHover，Shared保留原SDK声明，Full采用实际命中区域驱动的可录制反馈；页面切换不得主动销毁导航面板。

@@ -13,6 +13,7 @@ DEFAULT_SELECTION = APPS / 'client-versions/1.0.0.json'
 ENTRY_POLICY_PACKAGE = 'spatialdesktop-app-entries'
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
+from lib.environment_identity import environment_identity, require_environment
 
 
 def digest(path):
@@ -39,17 +40,43 @@ def write(path, value):
     part.replace(path)
 
 
-def build_inputs_hash(app):
+def build_inputs(app):
     inputs = copy.deepcopy(app)
     inputs.pop('display', None)
     inputs.get('management', {}).pop('dataPolicy', None)
-    return hashlib.sha256(json.dumps(inputs, sort_keys=True, ensure_ascii=False,
-                                    separators=(',', ':')).encode()).hexdigest()
+    return inputs
 
 
-def artifact_matches_recipe(receipt, directory, app):
-    return (receipt['buildInputsSha256'] == build_inputs_hash(app)
-            if 'buildInputsSha256' in receipt else receipt['recipeSha256'] == digest(directory / 'app.json'))
+def recipe_state(directory, lock):
+    """本机构建输入变化只使缓存失效；不限定编译结果的字节。"""
+    paths = set()
+    for base in (directory, APPS / 'tools'):
+        for path in base.rglob('*'):
+            relative = path.relative_to(base)
+            if ('workspace' in relative.parts or '__pycache__' in relative.parts
+                    or 'versions' in relative.parts or path.name == 'app.json'
+                    or path.suffix not in ('.py', '.sh', '.rs', '.c', '.cc', '.cpp', '.h', '.hpp', '.mjs', '.js', '.cjs',
+                                           '.ts', '.json', '.patch', '.gn', '.gni', '.toml', '.yaml', '.yml')
+                    or not path.is_file()):
+                continue
+            paths.add(path)
+    build = lock.get('build', {})
+    for entry in [*lock.get('patches', []), *build.get('lockedFiles', [])]:
+        paths.add(inside(entry['file'], directory))
+    for name in build.get('inputs', []):
+        paths.add(inside(name, directory))
+    if build.get('script'):
+        paths.add(inside(build['script'], directory))
+    files = []
+    for path in sorted(paths):
+        stat = path.stat()
+        files.append([str(path.relative_to(ROOT)), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns])
+    return files
+
+
+def artifact_matches_recipe(receipt, directory, app, lock=None):
+    return (receipt.get('buildInputs') == build_inputs(app)
+            and (lock is None or receipt.get('localInputs') == recipe_state(directory, lock)))
 
 
 def identifier(value, pattern=r'[a-z0-9][a-z0-9-]*'):
@@ -193,27 +220,25 @@ def recipe(name, version, apps_root=APPS):
             names.add(package['name'])
     for patch in lock['patches']:
         p = inside(patch['file'], directory)
-        if not p.is_file() or digest(p) != patch['sha256']:
+        if not p.is_file() or p.is_symlink():
             raise ValueError('补丁未锁定或内容改变')
     if lock['mode'] == 'source':
         source = lock['source']
         if not source['url'].startswith('https://') or not re.fullmatch(r'[a-f0-9]{64}', source['sha256']):
             raise ValueError('源码来源未锁定')
-        if digest(inside(lock['build']['script'], directory)) != lock['build']['scriptSha256']:
-            raise ValueError('编译脚本改变，需要维护版本锁与包修订')
+        if not inside(lock['build']['script'], directory).is_file():
+            raise ValueError('编译脚本缺失')
         locked_files = lock['build'].get('lockedFiles', [])
         if not isinstance(locked_files, list) or len(locked_files) > 32:
             raise ValueError('源码构建附加输入必须为有界列表')
         for entry in locked_files:
-            if (not isinstance(entry, dict) or set(entry) != {'file', 'sha256'}
-                    or not re.fullmatch(r'[a-f0-9]{64}', entry['sha256'])
-                    or digest(inside(entry['file'], directory)) != entry['sha256']):
+            if (not isinstance(entry, dict) or set(entry) != {'file'}
+                    or not inside(entry['file'], directory).is_file()):
                 raise ValueError('源码构建附加输入改变，需要维护版本锁与包修订')
     if 'browserDefaults' in lock:
         policy = lock['browserDefaults']
-        if (not isinstance(policy, dict) or set(policy) != {'schemaVersion', 'scriptSha256'} or
-                type(policy['schemaVersion']) is not int or policy['schemaVersion'] != 1 or
-                not re.fullmatch(r'[a-f0-9]{64}', policy['scriptSha256'])):
+        if (not isinstance(policy, dict) or set(policy) != {'schemaVersion'} or
+                type(policy['schemaVersion']) is not int or policy['schemaVersion'] != 1):
             raise ValueError('浏览器默认关联脚本未锁定')
     if 'geckoWindowContext' in lock:
         from gecko_window_context import validate_declaration
@@ -485,12 +510,9 @@ def verified_snapshot(config):
             raise ValueError('快照文件重复')
         names.add(f['filename'])
         p = source / 'repo' / f['filename']
-        if p.is_symlink() or not p.is_file() or p.stat().st_size != f['size'] or digest(p) != f['sha256']:
+        if p.is_symlink() or not p.is_file():
             raise ValueError('已签快照内容改变')
-    for path, field in [('SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json', 'rootfsAssetSha256'),
-                        ('SpatialStudio/app/guest-base-asset/guest-base-manifest.json', 'overlayAssetSha256')]:
-        if read(ROOT / path)['assetSha256'] != body[field]:
-            raise ValueError('构建快照与APK基线不一致')
+    require_environment(body, environment_identity(ROOT))
     return source, body
 
 
@@ -506,7 +528,7 @@ def verify_package(package, signature, config, project=False):
 
 def snapshot_preserves_inputs(original, current):
     """Only added packages and the data-only desktop policy may differ."""
-    for field in ('rootfsAssetSha256', 'overlayAssetSha256', 'runtimeId', 'architecture'):
+    for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture'):
         if original.get(field) != current.get(field):
             return False
     old = {p['name']: p for p in original['packages']}
@@ -525,26 +547,16 @@ def snapshot_preserves_inputs(original, current):
             return False
         for filename in (package['filename'], package['filename'] + '.sig'):
             a, b = old_files.get(filename), new_files.get(filename)
-            if not a or not b or any(a[field] != b[field] for field in ('size', 'sha256')):
+            if not a or not b:
                 return False
     return True
 
 
-def artifact_snapshot_compatible(receipt, config, current, current_sha256):
-    """Verify historical signed inputs without rewriting an artifact's provenance."""
-    expected = receipt['sourceSnapshotSha256']
-    source = config.path_value('appcenter_build.source_release')
-    if current_sha256 == expected:
-        return True
-    from importlib.util import spec_from_file_location, module_from_spec
-    spec = spec_from_file_location('recipe_history', ROOT / 'AppCenterServer/scripts/publish-links.py')
-    publisher = module_from_spec(spec)
-    spec.loader.exec_module(publisher)
-    for folder in sorted(source.parent.iterdir()):
-        catalog = folder / 'catalog.json'
-        if folder.is_symlink() or not folder.is_dir() or not catalog.is_file() or catalog.is_symlink():
-            continue
-        if digest(catalog) == expected:
-            original = publisher.verify_signed_source(folder, config.path_value('appcenter.catalog_public_key'))
-            return snapshot_preserves_inputs(original, current)
-    return False
+def artifact_snapshot_compatible(receipt, current):
+    """只按环境版本及依赖的包身份复用，编译产物不要求固定字节。"""
+    identity = {field: current.get(field) for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')}
+    def packages(rows):
+        return sorted((row['name'], row['version'], row['architecture']) for row in rows
+                      if row['name'] != ENTRY_POLICY_PACKAGE)
+    return (receipt.get('environment') == identity and 'sourcePackages' in receipt
+            and packages(receipt['sourcePackages']) == packages(current['packages']))

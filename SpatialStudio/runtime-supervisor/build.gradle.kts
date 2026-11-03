@@ -20,7 +20,6 @@ tasks.named("preBuild").configure { dependsOn(buildCredentialKeyring) }
 
 android {
     sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/file-associations"))
-    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/credential-keyring"))
     namespace = "com.zkwz.spatialstudio.supervisor"
     compileSdk = 36
 

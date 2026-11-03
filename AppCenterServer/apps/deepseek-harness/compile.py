@@ -172,8 +172,8 @@ def main():
     shutil.copy(source / 'native/system/LICENSE', licenses / 'native-system-LICENSE')
     (work / 'toolchain.json').write_text(json.dumps({'node': node_version, 'pnpm': '11.28.5',
         'electron': '44.7.0', 'sourceCommit': lock['source']['commit'], 'target': 'linux-arm64',
-        'buildInputsSha256': sha(HERE / 'locks/build-inputs.json'),
-        'runtimeLockSha256': sha(HERE / 'locks/runtime-pnpm.yaml'), 'nativeExecution': 'deferred-to-device'}, indent=2) + '\n')
+        'buildInputs': inputs,
+        'runtimeLockfile': 'locks/runtime-pnpm.yaml', 'nativeExecution': 'deferred-to-device'}, indent=2) + '\n')
 
 
 if __name__ == '__main__':

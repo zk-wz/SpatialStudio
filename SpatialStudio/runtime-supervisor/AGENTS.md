@@ -13,7 +13,7 @@
 轮转、强停恢复；`GuestProvisioner`（**离线** `/usr/bin/foot` 即 Ready，禁止设备侧 `pacman -Syu`/`pacman -S foot`；
 只 stage guest-bin / package-service；foot/mpv/Chromium 配置单一来源在
 `:rootfs-manager.ensureIdentityDefaults`。**GPU 配方
-ensureGpuProvisioned：使用固定项目 file 仓库和 appcenter-pacman.conf 执行完整签名升级/依赖安装，不回退镜像，再解包 /opt/spatial-gpu Mesa 并写 gpu-provision-v1
+ensureGpuProvisioned：使用已下载并完整校验的补丁提供的本地签名数据库、固定file仓库和appcenter-pacman.conf，仅安装缺失依赖，不刷新数据库或执行系统升级，不回退镜像，再解包 /opt/spatial-gpu Mesa 并写 gpu-provision-v1
 marker，GPU/keyring 共享非排队准入，失败不阻塞 L0 线**；**GPU provision 与 foot 链解耦**：只在
 app-lifetime scope 上幂等重试（marker 门控），终端可用性不依赖 GPU provision
 完成；catalog GUI 必须等 GPU marker 成功后才 launch）、`GuestAppLauncher`（**每次点击新 launchId**，禁止 foot 单飞拒发；
@@ -71,14 +71,12 @@ FAILED；握手前非 hello → err 4009；断线 → FAILED + pending 全 Sessi
 - provision 配方：**禁止**为开终端跑 `pacman -Syu`。foot/yay/字体/base-devel 来自 APK
   guest-base overlay（产品 overlay 不得携带 pacman sync db）。`ensureKeyringReady()` 在开终端/商店事务/GPU pacman 前以 root
   跑 `pacman-key --init/--populate`（认 pubring 文件，不只认 gnupg 目录；秒级、无
-  `-Syu`；失败不把 foot provision 标 Failed）。GPU 在线 loader 走完整 `pacman -Syu --needed`，禁止单独 `-Sy`。
+  `-Syu`；失败不把 foot provision 标 Failed）。GPU loader只执行本地`pacman -S --needed`；禁止-Sy/-Su/-Syu、远程镜像及下载参数。缺包或缺公钥直接失败，GnuPG禁止自动取钥和Dirmngr访问。
 - 前置：`/etc/mtab` 静态文件。SigLevel 保持 Required DatabaseOptional。
 - **GPU_PROVISION_REV**：Mesa artifact 或 GPU provision 配方变化必须上调
   `GuestProvisioner.GPU_PROVISION_REV`，否则 marker 命中后 guest 仍用旧
   `/opt/spatial-gpu`。Mesa 源码补丁流程见 `upstream/AGENTS.md`。
-- **镜像列表单一事实**：`GuestProvisioner.ensureMirrorlist()`（大陆三源优先 + 台湾回退，
-  配方以两处实现为准）必须与 :rootfs-manager post-extract mirrorlist
-  保持一致；改镜像两处同改。
+- **离线包来源**：初始化不写远程镜像；包管理配置严格匹配唯一file仓库，读取APK准备的本地同步数据库，不发刷新或系统升级请求。
 ## 测试
 JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时显式运行
 `scripts/smoke-device-linux.sh --full`，默认 smoke 不创建窗口。
@@ -119,8 +117,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - MesaArchiveInstaller 按 mkdir → extract → cleanup 顺序，仅明确零退出且无 signal 才
   进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
   不推断失败命令无副作用。异常和取消不得转为成功。
-  marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方
-  当前 GPU_PROVISION_REV 为 rev-17，新增A8xx存回模式状态恢复；最终Debug公共GPU/窗口回归62项与独立花屏用例72帧通过，用户确认原公众号花屏解决，异常子树/失联矩阵待验。
+  marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方当前GPU_PROVISION_REV为rev-18，改用本地缺失依赖安装，设备运行待用户手测；rev-17的A8xx存回模式已有旧版证据，不能代表本轮初始化验证通过。
 
 - maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
   inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和
@@ -185,6 +182,14 @@ GuestImeSession持有单个同UID有界v1输入连接，在现有PRoot以普通G
 
 GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数据进程及GAppInfoMonitor，Host以抽象Unix连接与真实Android UID互验；v1帧有容量、UTF-8、MIME及desktopId校验。查询和设置默认均使用公开GIO API且读回确认，断连时原生进程退出，禁止逐次启动shell或解析session日志作为协议；临时ELF在连接建立后清理。只有测试私有构造允许cache中的隔离XDG_CONFIG_HOME，测试关闭连接并删除隔离配置。构建复用项目ARM sysroot及全局Zig，不修改冻结rootfs基线或另打包GLib。
 
-首次系统初始化用pacman -T查询实际缺少的GPU运行依赖，只将缺失项传入既有完整签名-Syu事务，保留较新已安装包，避免旧离线仓库把systemd-libs等显式降级。常规GPU入口、Mesa资产/供给配方及既有GPU marker保持，不跳过ALPM依赖或签名检查；查询未知或失败时拒绝报告准备成功。
+首次系统初始化用pacman -T查询实际缺少的GPU运行依赖，仅将缺失项交本地签名-S安装，不刷新仓库或执行系统升级；依赖齐全时跳过包命令。Mesa资产保持，供给marker为rev-18；保留依赖及签名检查，查询未知或失败时停止。
+
+输入法侧车关闭使用监督器的稳定LaunchId及精确受管argv，等待正式退出并确认socket不可连接后清理，不按进程名宽泛终止。reset/stop不启动引擎；冻结组件助手随其修订维护，Host生命周期修复不得静默改写a1负载。
+
+## 补丁执行边界
+
+网络下载与分卷组装归Host下载层，本模块只接受与APK清单匹配且完整校验的本地成品。版本、依赖和受管范围检查后，在唯一PRoot中按序执行；每包后置检查成功才原子提交日期环境版本，失败停止后续安装，不自动回滚。可与后续补丁下载并行，禁止并发Guest写入或由安装脚本联网补齐。
+
+基础rootfs永久固定，高级用户终端自行升级不授权产品重装或自动降级。已有版本文件缺失、修改或与Host记录不一致时跳过更新，字体、GPU、IME及其他启动供给不得绕过；下载缓存恢复不授权重放中断的安装事务。契约见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
 
 项目file仓库配置在options中Include标准/etc/pacman.d/spatialstudio-ignore.conf，创建空文件时不覆盖已有内容。供给源切换只更新默认pacman.conf中项目spatial仓库的旧Server行，不整体覆盖用户配置；用户IgnorePkg/IgnoreGroup/Include保留。应用中心成功事务追加名单与libalpm忽略规则由PackageService负责，常规升级不越过受管应用，终端显式强制更新归用户管理。

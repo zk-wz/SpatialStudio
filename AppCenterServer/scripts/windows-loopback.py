@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Windows adb 回环到 WSL 服务的本地开发转发；不修改防火墙或 TLS。"""
 import argparse
-import hashlib
 import ipaddress
 import json
 import os
@@ -37,7 +36,7 @@ def main():
     state.mkdir(exist_ok=True)
     receipt = state / 'state.json'
     wanted = dict(address=route_address(), ports=[cfg.get(s+'.port') for s in ('appcenter', 'appcenter_files')],
-                  control=control, sourceSha256=hashlib.sha256(source.read_bytes()).hexdigest())
+                  control=control, sourceState=[source.stat().st_size, source.stat().st_mtime_ns, source.stat().st_ctime_ns])
     if len(set(wanted['ports']+[control])) != 3:
         raise ValueError('转发与控制端口必须互不相同')
     if any(cfg.get(s+'.listen_host') != '0.0.0.0' for s in ('appcenter', 'appcenter_files')):
@@ -62,13 +61,16 @@ def main():
         print('Windows 回环转发正在运行'); return
     if not alive:
         executable.parent.mkdir(parents=True, exist_ok=True)
-        built = state / 'source-sha256'
-        if not executable.exists() or not built.exists() or built.read_text() != wanted['sourceSha256']:
+        built = state / 'source-state.json'
+        if not executable.exists() or not built.exists() or built.read_text() != json.dumps(wanted['sourceState']):
             env = os.environ.copy()
             env['ZIG_GLOBAL_CACHE_DIR'] = str(ROOT/'tools/zig-cache-global')
             env['ZIG_LOCAL_CACHE_DIR'] = str(ROOT/'tmp/appcenter-windows-relay/zig-cache')
-            subprocess.run([str(ROOT/'tools/zig-linux/zig'),'cc','-target','x86_64-windows-gnu','-O2',str(source),'-lws2_32','-o',str(executable)],env=env,check=True)
-            built.write_text(wanted['sourceSha256'])
+            compiler = shutil.which('zig')
+            if compiler is None:
+                raise ValueError('缺少全局 Zig；请先运行 scripts/bootstrap-linux.sh')
+            subprocess.run([compiler,'cc','-target','x86_64-windows-gnu','-O2',str(source),'-lws2_32','-o',str(executable)],env=env,check=True)
+            built.write_text(json.dumps(wanted['sourceState']))
         log = state / 'relay.log'
         log.write_text('')
         with log.open('ab') as stream:

@@ -1,0 +1,19 @@
+{
+  "fileName": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+  "format": "tar.gz",
+  "parts": [
+    {
+      "fileName": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+      "index": 1,
+      "offset": 0,
+      "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+      "size": 829367415,
+      "urls": [
+        "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/rootfs-20260815/ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+  "size": 829367415
+}

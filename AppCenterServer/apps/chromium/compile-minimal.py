@@ -6,8 +6,8 @@ p=argparse.ArgumentParser();p.add_argument('version');p.add_argument('--jobs',ty
 def sha(p):return hashlib.file_digest(p.open('rb'),'sha256').hexdigest()
 for row in lock['patches']:
  subprocess.run([sys.executable,str(app/'check-source.py'),str(source),'--patch',str(app/row['file'])],check=True)
-for name,value in lock['build']['inputs'].items():
- if sha(app/name)!=value:raise SystemExit('构建输入漂移：'+name)
+for name in lock['build']['inputs']:
+ if not (app/name).is_file():raise SystemExit('构建输入缺失：'+name)
 # 官方发行源码已包含git依赖，补齐其DEPS指定的CIPD工具即可。
 tools=work/'depot_tools';archive=work/'depot_tools.zip';depot=lock['build']['depotTools']
 if not tools.exists():

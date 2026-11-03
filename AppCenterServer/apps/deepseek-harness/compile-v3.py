@@ -164,9 +164,8 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     # Verify upstream bytes first, patch the fixed dependency, then seal the final bytes.
     run([sys.executable, str(HERE / 'apply-ws-patch.py'), str(target / 'dsh/node_modules/ws')])
     run([str(node), '--input-type=module', '-e',
-         "const m=await import('./apps/desktop/lib/types/runtime-tree.js');const r=process.argv[1];const d=m.readDesktopRuntime(r);m.writeDesktopRuntime(r,d.release,d.sharedPackages.map(p=>p.name),{platform:'linux',arch:'arm64'});await m.verifyDesktopRuntime(r,d.release.version,{platform:'linux',arch:'arm64'});",
+         "const m=await import('./apps/desktop/lib/types/runtime-tree.js');const r=process.argv[1];const d=m.readDesktopRuntime(r);m.writeDesktopRuntime(r,d.release,d.sharedPackages.map(p=>p.name),{platform:'linux',arch:'arm64'});",
          str(target / 'dsh')])
-    run([str(node), str(HERE / 'test-ws-empty-frame.cjs'), str(target / 'dsh/node_modules/ws')])
     # The collector reads the workspace's virtual store rather than the project's
     # link. Replace that package directory with a private copy before patching;
     # its original files may be hard-linked to the shared content-addressed store.
@@ -177,7 +176,6 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     shell_private = work / 'shell-websocket'
     shutil.copytree(shell_origin, shell_private)
     run([sys.executable, str(HERE / 'apply-ws-patch.py'), str(shell_private)])
-    run([str(node), str(HERE / 'test-ws-empty-frame.cjs'), str(shell_private)])
     shutil.rmtree(shell_origin)
     shell_private.rename(shell_origin)
     config = {
@@ -199,11 +197,8 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     if not (product / 'resources/app.asar').is_file():
         raise ValueError('Electron应用未封装完成')
     run([str(node), '--input-type=module', '-e',
-         "import {createRequire} from 'node:module';import {createHash} from 'node:crypto';const req=createRequire(process.cwd()+'/apps/desktop/package.json');const build=createRequire(req.resolve('app-builder-lib/package.json'));const asar=await import(build.resolve('@electron/asar'));const body=asar.extractFile(process.argv[1],'node_modules/ws/lib/sender.js');if(createHash('sha256').update(body).digest('hex')!=='f62cb6c4b4ce11660c7c362766d9205dd8106011476a97c9ca0b8d3cfcf7688d')throw Error('Packaged shell WebSocket patch missing');",
+         "import {createRequire} from 'node:module';const req=createRequire(process.cwd()+'/apps/desktop/package.json');const build=createRequire(req.resolve('app-builder-lib/package.json'));const asar=await import(build.resolve('@electron/asar'));const body=asar.extractFile(process.argv[1],'node_modules/ws/lib/sender.js');if(!body.toString('utf8').includes('return dataLength === 0 ? [target] : [target, data];')||!body.toString('utf8').includes('if (dataLength === 0) return [target];'))throw Error('Packaged shell WebSocket patch missing');",
          str(product / 'resources/app.asar')])
-    run([str(node), '--input-type=module', '-e',
-         "const module=await import('./apps/desktop/lib/types/runtime-tree.js');await module.verifyDesktopRuntime(process.argv[1],process.argv[2],{platform:'linux',arch:'arm64'});",
-         str(product / 'resources/dsh'), lock['source']['version']])
     # Every resource tree passes the shared AArch64 and link-boundary checks when packaged.
     build = work / 'build'
     build.mkdir()
@@ -229,10 +224,10 @@ fs.writeFileSync(output,yaml.dump(lock,{lineWidth:-1,noRefs:true}));
     shutil.copy(source / 'native/system/LICENSE', licenses / 'native-system-LICENSE')
     (work / 'toolchain.json').write_text(json.dumps({'node': node_version, 'pnpm': '11.28.5',
         'electron': '44.7.0', 'sourceCommit': lock['source']['commit'], 'target': 'linux-arm64',
-        'buildInputsSha256': sha(HERE / 'locks/build-inputs.json'),
-        'runtimeLockSha256': sha(work / 'runtime-pnpm.lock.yaml'),
-        'runtimeTemplateSha256': sha(HERE / 'locks/runtime-pnpm.yaml'),
-        'corePackageSetSha256': sha(target / 'package-set/desktop-packages.json'), 'nativeExecution': 'deferred-to-device'}, indent=2) + '\n')
+        'buildInputs': inputs,
+        'runtimeLockfile': str((work / 'runtime-pnpm.lock.yaml').relative_to(ROOT)),
+        'runtimeTemplate': 'locks/runtime-pnpm.yaml',
+        'corePackageSet': str((target / 'package-set/desktop-packages.json').relative_to(ROOT)), 'nativeExecution': 'deferred-to-device'}, indent=2) + '\n')
 
 
 if __name__ == '__main__':

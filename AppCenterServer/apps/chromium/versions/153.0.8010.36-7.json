@@ -18,12 +18,10 @@
   },
   "patches": [
     {
-      "file": "patches/0001-host-backed-cpu-video-decoder.patch",
-      "sha256": "bda67611a89e94551f55e9465270b877f90c4dd8d50989066cb4b9dcc1077440"
+      "file": "patches/0001-host-backed-cpu-video-decoder.patch"
     },
     {
-      "file": "patches/0002-linux-decoder-sandbox-logging-include.patch",
-      "sha256": "b4ff227fb7f0f98d7eeb3cfc68515957d865163c714e5b89fb8a97ba26daa570"
+      "file": "patches/0002-linux-decoder-sandbox-logging-include.patch"
     }
   ],
   "source": {
@@ -33,23 +31,22 @@
   },
   "build": {
     "script": "compile-minimal.sh",
-    "scriptSha256": "2eb8f19c4669cf7db7b080fcbae4d896aa5f61978622e272d8ad6d604cb4dc7d",
     "replace": {},
     "replaceTree": {
       "usr/lib/chromium": "runtime/chromium",
       "usr/bin": "runtime/bin"
     },
-    "inputs": {
-      "check-source.py": "2f2788f6855541f960d4cb9aa6a81a7c034bb2ac4bbd5a4d01bdb93c061e2b6a",
-      "chromium-launcher-minimal": "f774b3660e4e5e946714f79d33575c0c99b892b96d3780ede045cb853b9cf72a",
-      "patches/check-source.py": "c80ed23446643631fb20c9093acd8ec7e8dd7439102e4ca68e72a6a31742df4b",
-      "patches/check-sandbox-fix.py": "eb9476e66c69adb2f450691820fb624f66deaf94d80c9e98432dad89449251a0",
-      "patches/source-lock.json": "2154eeb4aa06f906d2d3e0d65814f7669463bc7229ee26f7b304c026c65cf7ab",
-      "patches/sandbox-build-fix-lock.json": "a3177eecad463e92b931f3b886c4ce222a520eedc8c12e3fbc8b51ff36497bf7",
-      "compile-minimal.py": "60e7c4381ab03980c8fbd2a96d31bbd531931cf023d70c006a3087ace9511a82",
-      "import-runtime-minimal.py": "e997c9deded11bf7d0af411c6688587094b9f5ffb0cb4a78c463c599d99ce2ad",
-      "args-r12.gn": "c4cbc661fcfb85c2ec9164d7f8d45d299c46c6edcee74339e3f1f45fee90268e"
-    },
+    "inputs": [
+      "check-source.py",
+      "chromium-launcher-minimal",
+      "patches/check-source.py",
+      "patches/check-sandbox-fix.py",
+      "patches/source-lock.json",
+      "patches/sandbox-build-fix-lock.json",
+      "compile-minimal.py",
+      "import-runtime-minimal.py",
+      "args-r12.gn"
+    ],
     "depotTools": {
       "url": "https://storage.googleapis.com/chrome-infra/depot_tools.zip",
       "sha256": "2b600528c789508d22bda0600eb52842b0425f42c44641d947088e36a5d3b6c3"
@@ -58,19 +55,14 @@
     "importScript": "import-runtime-minimal.py",
     "argsFile": "args-r12.gn",
     "validatedImport": {
-      "revision": "r13",
-      "sha256": "99298a5ad72095a271212db1abea721567154f598b544f0881b702ce503bdd58",
-      "chromeSha256": "49e8a3810fd40f7cc6469094cb1bd20d6f8e5eafd3e9aa6e04b038d11def5181"
+      "revision": "r13"
     }
   },
   "browserDefaults": {
-    "schemaVersion": 1,
-    "scriptSha256": "a87455bb6228e141522511fdc29e66e4d3f9b26659c5362b6150efef188b6eab"
+    "schemaVersion": 1
   },
   "repackFrom": {
-    "version": "153.0.8010.36-6",
-    "sha256": "5d7a2e22aac1c6bd4bd070e415816eb1bf71bee704b9dcaf88d87aee7868d74f",
-    "signatureSha256": "798cdaebfa1ffff63ea1316ee5fb6429ea49f79f969b04652b3296033cf2bc37"
+    "version": "153.0.8010.36-6"
   },
   "packageFiles": {
     "usr/bin/chromium": {

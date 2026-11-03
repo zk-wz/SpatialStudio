@@ -18,8 +18,7 @@
   },
   "patches": [
     {
-      "file": "patches/0001-sealed-memfd-readonly.patch",
-      "sha256": "c2104d8bcc547a310f7e9506847d656f81db963467796ace146f5d5d97ad08ca"
+      "file": "patches/0001-sealed-memfd-readonly.patch"
     }
   ],
   "source": {
@@ -29,7 +28,6 @@
   },
   "build": {
     "script": "compile.sh",
-    "scriptSha256": "1f52ff1c52e898115e0207a166746b0a302f87e0a3d1615b1cb63365121b200e",
     "replace": {},
     "replaceTree": {
       "usr/lib/firefox": "build/dist/firefox"

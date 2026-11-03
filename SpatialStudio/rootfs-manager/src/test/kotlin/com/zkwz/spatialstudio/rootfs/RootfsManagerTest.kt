@@ -284,18 +284,18 @@ class RootfsManagerTest {
     }
 
     @Test
-    fun `startup recovery cleans interrupted install`() {
+    fun `startup marks interrupted installation failed`() {
         File(paths.base, "rootfs-state.json")
             .writeText("""{"schemaVersion":1,"state":"INSTALLING","rootfsVersion":"v","installedAt":1}""")
         paths.staging.mkdirs()
         File(paths.staging, "half.txt").writeText("partial")
         assertEquals(RootfsState.INSTALLING, manager.currentState())
         manager.onStartupRecovery()
-        assertEquals(RootfsState.ABSENT, manager.currentState())
+        assertEquals(RootfsState.FAILED, manager.currentState())
         assertFalse(paths.staging.exists())
     }
     @Test
-    fun `interrupted reinstall restores previous version`() {
+    fun `interrupted reinstall does not restore previous version`() {
         val oldTarget = paths.rootfsDir("20260815")
         oldTarget.parentFile?.mkdirs()
         oldTarget.mkdirs()
@@ -306,8 +306,8 @@ class RootfsManagerTest {
         paths.staging.mkdirs()
         File(paths.staging, "half.txt").writeText("partial")
         manager.onStartupRecovery()
-        assertEquals(RootfsState.READY, manager.currentState())
-        assertEquals("20260815", manager.installedVersion())
+        assertEquals(RootfsState.FAILED, manager.currentState())
+        assertEquals("", manager.installedVersion())
         assertTrue(File(oldTarget, "old.txt").isFile)
         assertFalse(paths.staging.exists())
     }
@@ -373,7 +373,7 @@ class RootfsManagerTest {
     }
 
     @Test
-    fun `failed switch rolls back to previous version`() = runBlocking {
+    fun `failed switch stops without restoring old target`() = runBlocking {
         val oldTarget = paths.rootfsDir("20260815")
         oldTarget.parentFile?.mkdirs()
         oldTarget.mkdirs()
@@ -401,41 +401,7 @@ class RootfsManagerTest {
         val outcome = failing.install(manifest(), force = true)
         assertFalse(outcome.ok)
         assertEquals(RootfsState.FAILED, failing.currentState())
-        assertTrue(File(oldTarget, "old-marker.txt").isFile)
-        assertFalse(paths.backupDir("20260815").exists())
-    }
-
-    @Test
-    fun `startup recovery restores interrupted switch from backup`() {
-        File(paths.base, "rootfs-state.json")
-            .writeText("""{"schemaVersion":1,"state":"INSTALLING","rootfsVersion":"20260815","installedAt":1}""")
-        val backup = paths.backupDir("20260815")
-        backup.mkdirs()
-        File(backup, "marker.txt").writeText("old")
-        paths.staging.mkdirs()
-        File(paths.staging, "half.txt").writeText("partial")
-        manager.onStartupRecovery()
-        assertEquals(RootfsState.READY, manager.currentState())
-        assertEquals("20260815", manager.installedVersion())
-        assertTrue(File(paths.rootfsDir("20260815"), "marker.txt").isFile)
-        assertFalse(paths.staging.exists())
-        assertFalse(backup.exists())
-    }
-
-    @Test
-    fun `startup recovery cleans backup when target already present`() {
-        File(paths.base, "rootfs-state.json")
-            .writeText("""{"schemaVersion":1,"state":"READY","rootfsVersion":"20260815","installedAt":1}""")
-        val target = paths.rootfsDir("20260815")
-        target.parentFile?.mkdirs()
-        target.mkdirs()
-        val backup = paths.backupDir("20260815")
-        backup.mkdirs()
-        File(backup, "junk.txt").writeText("junk")
-        manager.onStartupRecovery()
-        assertEquals(RootfsState.READY, manager.currentState())
-        assertFalse(backup.exists())
-        assertTrue(target.isDirectory)
+        assertFalse(File(oldTarget, "old-marker.txt").exists())
     }
 
     @Test
@@ -821,7 +787,7 @@ class RootfsManagerTest {
     }
 
     @Test
-    fun `startup recovery applies overlay when appstream catalog is missing`() {
+    fun `startup does not reapply overlay or change package database`() {
         val root = paths.rootfsDir("20260815")
         root.mkdirs()
         File(root, "usr/bin").mkdirs()
@@ -850,9 +816,9 @@ class RootfsManagerTest {
             openOverlayAsset = { 99 },
         )
         overlayed.onStartupRecovery()
-        assertEquals(1, extractCalls)
-        assertTrue(File(root, "usr/share/swcatalog/xml/extra.xml.gz").isFile)
+        assertEquals(0, extractCalls)
+        assertFalse(File(root, "usr/share/swcatalog/xml/extra.xml.gz").isFile)
         assertTrue(File(root, "usr/bin/foot").isFile)
-        assertFalse(File(root, "var/lib/pacman/sync/core.db").exists())
+        assertTrue(File(root, "var/lib/pacman/sync/core.db").exists())
     }
 }

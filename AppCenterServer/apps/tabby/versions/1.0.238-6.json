@@ -14,8 +14,7 @@
   },
   "patches": [
     {
-      "file": "patches/desktop-wayland-vulkan-license.json",
-      "sha256": "3a13dd410de032e19fc77b2e0f8890e0d24c4b9326c92d894f9aadab47345b7c"
+      "file": "patches/desktop-wayland-vulkan-license.json"
     }
   ],
   "source": {
@@ -74,7 +73,6 @@
       {
         "path": "usr/bin/tabby",
         "target": "opt/Tabby/tabby",
-        "sha256": "1632f6728c74ab8cf81eadee8965e0c1fb806eda7d42ed10bbf1eec2adc08eef",
         "arguments": [
           "--no-sandbox",
           "--ozone-platform=wayland",
@@ -168,7 +166,6 @@
   ],
   "userDefaults": {
     "schemaVersion": 1,
-    "scriptSha256": "a5ca411c265e85bce4a32fd315bcb2d896c51fa176d976b40bdd5b9153f3fc8e",
     "id": "disable-serial-v1",
     "path": ".config/tabby/config.yaml",
     "appendStringLists": {

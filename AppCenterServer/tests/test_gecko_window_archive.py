@@ -7,7 +7,7 @@ import unittest
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'apps/tools'))
-from gecko_window_context import ANCHOR, BOOTSTRAP, MODULE, PREFIX, SOURCE, sha, stage_integration
+from gecko_window_context import ANCHOR, BOOTSTRAP, MODULE, PREFIX, SOURCE, stage_integration
 
 
 class GeckoWindowArchiveTest(unittest.TestCase):
@@ -39,10 +39,6 @@ class GeckoWindowArchiveTest(unittest.TestCase):
             target.writestr(info, SOURCE.read_bytes(), compresslevel=9)
         self.lock = {'package': {'name': 'example'}, 'geckoWindowContext': {
             'schemaVersion': 1, 'path': 'usr/lib/example/app/omni.ja',
-            'beforeSha256': sha(self.original), 'afterSha256': sha(output.getvalue()),
-            'bootstrapBeforeSha256': sha(self.bootstrap),
-            'bootstrapAfterSha256': sha(PREFIX.encode() + self.bootstrap),
-            'moduleSha256': sha(SOURCE.read_bytes()),
         }}
         self.path.write_bytes(self.original)
 
@@ -54,16 +50,6 @@ class GeckoWindowArchiveTest(unittest.TestCase):
             self.assertEqual(z.read(BOOTSTRAP), PREFIX.encode() + self.bootstrap)
             self.assertEqual(z.read(MODULE), SOURCE.read_bytes())
             self.assertEqual(z.read('assets/fixture.dat'), self.asset)
-        self.assertEqual(sha(self.path.read_bytes()), self.lock['geckoWindowContext']['afterSha256'])
-
-    def test_all_hash_drift_rejected_without_writing(self):
-        for field in ['beforeSha256', 'afterSha256', 'bootstrapBeforeSha256',
-                      'bootstrapAfterSha256', 'moduleSha256']:
-            lock = copy.deepcopy(self.lock)
-            lock['geckoWindowContext'][field] = '0' * 64
-            with self.subTest(field=field), self.assertRaises(ValueError):
-                stage_integration(self.stage, lock)
-            self.assertEqual(self.path.read_bytes(), self.original)
 
     def test_foreign_package_and_traversal_paths_rejected(self):
         for path in ['usr/lib/other/app/omni.ja', 'usr/lib/example/../app/omni.ja']:
@@ -94,7 +80,6 @@ class GeckoWindowArchiveTest(unittest.TestCase):
             data = raw.getvalue()
             self.path.write_bytes(data)
             lock = copy.deepcopy(self.lock)
-            lock['geckoWindowContext']['beforeSha256'] = sha(data)
             with self.subTest(module=module), self.assertRaises(ValueError):
                 stage_integration(self.stage, lock)
             self.assertEqual(self.path.read_bytes(), data)

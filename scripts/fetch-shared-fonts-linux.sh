@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec python3 scripts/initial-software/prepare.py --group fonts
+exec python3 scripts/fonts/prepare.py

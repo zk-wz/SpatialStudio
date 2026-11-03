@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
         if not apk.is_relative_to(REPO_ROOT) or not apk.is_file():
             raise DeviceError("APK必须是项目内已有文件；先运行构建入口")
         with zipfile.ZipFile(apk) as archive:
-            report.item("APK包含离线guest-base", "assets/guest-base.tar.zst" in archive.namelist())
+            report.item("APK包含下载清单且不含系统负载", "assets/environment-patches/downloads.json" in archive.namelist() and "assets/guest-base.tar.zst" not in archive.namelist())
         adb = Adb.connect(serial=args.serial)
         locations = adb.shell(shlex.join(["pm", "path", PACKAGE])).strip().splitlines()
         if len(locations) != 1 or not locations[0].startswith("package:"):

@@ -12,6 +12,8 @@ import tempfile
 repo = Path(__file__).resolve().parents[1]
 mesa = json.loads((repo / 'versions/manifest.json').read_text())['upstream']['mesa']
 tarball = repo / 'downloads/mesa' / ('mesa-' + mesa['version'] + '.tar.xz')
+if not tarball.is_file():
+    subprocess.run(['bash', str(repo / 'scripts/fetch-mesa-source-linux.sh')], check=True)
 if hashlib.sha256(tarball.read_bytes()).hexdigest() != mesa['sha256']:
     raise SystemExit('Mesa tarball hash mismatch')
 (repo / 'tmp').mkdir(exist_ok=True)

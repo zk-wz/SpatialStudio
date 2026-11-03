@@ -5,12 +5,10 @@ app=pathlib.Path(__file__).resolve().parent
 work=app/'workspace'/sys.argv[1]
 source=work/'source'
 lock=json.loads((app/'versions'/f'{sys.argv[1]}.json').read_text())
-if hashlib.sha256(pathlib.Path(__file__).read_bytes()).hexdigest()!=lock['build']['prepareScriptSha256']:
-    raise SystemExit('prepare script checksum mismatch')
-for name, expected in lock['build']['proxySourceSha256'].items():
+for name in lock['build']['proxySources']:
     p=app/name
-    if not p.resolve().is_relative_to(app.resolve()) or hashlib.sha256(p.read_bytes()).hexdigest()!=expected:
-        raise SystemExit('proxy source checksum mismatch')
+    if not p.resolve().is_relative_to(app.resolve()) or not p.is_file():
+        raise SystemExit('proxy source missing or outside recipe')
 for item in lock['build']['crates']:
     archive=work/item['filename']
     if not archive.exists():
@@ -24,8 +22,6 @@ for item in lock['build']['crates']:
     with tarfile.open(archive) as package:package.extractall(source/'vendor',filter='data')
     if item.get('patch'):
         patch=app/item['patch']['file']
-        if hashlib.sha256(patch.read_bytes()).hexdigest()!=item['patch']['sha256']:
-            raise SystemExit('shared backend patch checksum mismatch')
         # The GNOME archive has an enclosing Git worktree. Give the extracted
         # registry crate its own root so Git cannot silently skip subdirectory paths.
         subprocess.run(['git','-C',str(destination),'init','-q'],check=True)

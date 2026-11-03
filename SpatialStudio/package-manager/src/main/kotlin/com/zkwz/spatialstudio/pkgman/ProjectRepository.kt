@@ -105,12 +105,12 @@ class ProjectRepository(
         PackageJsonBounds.check(text)
         rejectDuplicateKeys(text)
         val value = JSONObject(text)
-        exact(value, setOf("schemaVersion","channel","sequence","generatedAt","expiresAt","releaseId","runtimeId","architecture","minimumApkVersion","rootfsAssetSha256","overlayAssetSha256","apps","files","repositorySha256","repositorySignatureSha256"))
-        require(integer(value,"schemaVersion") == 4L && value.getString("channel") == "testing")
+        exact(value, setOf("schemaVersion","channel","sequence","generatedAt","expiresAt","releaseId","runtimeId","architecture","minimumApkVersion","rootfsVersion","environmentVersion","apps","files","repositorySha256","repositorySignatureSha256"))
+        require(integer(value,"schemaVersion") in setOf(5L, 6L) && value.getString("channel") == "testing")
         require(value.getString("releaseId") == releaseId && value.getString("architecture") == "aarch64")
         require(value.getString("runtimeId") == "arch-arm-20260815-overlay-v1" && integer(value,"minimumApkVersion") == 1L)
-        require(value.getString("rootfsAssetSha256") == config.getString("rootfsAssetSha256") &&
-            value.getString("overlayAssetSha256") == config.getString("overlayAssetSha256"))
+        require(value.getString("rootfsVersion") == config.getString("rootfsVersion") &&
+            value.getString("environmentVersion") == config.getString("environmentVersion"))
         val now = System.currentTimeMillis() / 1000
         require(integer(value,"generatedAt") <= now + 300 && integer(value,"expiresAt") > now)
         require(integer(value,"sequence") > 0)
@@ -119,13 +119,15 @@ class ProjectRepository(
         var total = 0L
         for (i in 0 until files.length()) {
             val row = files.getJSONObject(i)
-            exact(row, setOf("packageName", "version", "filename", "size", "sha256", "url"))
+            exact(row, setOf("packageName", "version", "filename", "size", "sha256") +
+                if (integer(value, "schemaVersion") == 6L) setOf("parts") else setOf("url"))
             require(packages.add(row.getString("packageName")))
             require(row.getString("packageName").matches(Regex("[a-z0-9][a-z0-9@._+-]{0,127}")))
             require(row.getString("version").matches(Regex("[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}")))
             checkFileRow(row, bundle = true)
             require(names.add(row.getString("filename")))
-            downloadUrl(row.getString("url"))
+            if (row.has("parts")) com.zkwz.spatialstudio.download.Artifact.parse(row).parts.forEach { part -> part.urls.forEach(::downloadUrl) }
+            else downloadUrl(row.getString("url"))
             total += integer(row, "size")
         }
         require(total <= 64L * 1024 * 1024 * 1024)
@@ -171,12 +173,15 @@ class ProjectRepository(
         val encodedId = URLEncoder.encode(application.appId, "UTF-8")
         val encodedVersion = URLEncoder.encode(application.version, "UTF-8")
         val path = "/v1/releases/$releaseId/applications/$encodedId/$encodedVersion/install"
-        val response = signedObject(fetch(path, 16384), fetch(path + ".sig", 1024))
-        exact(response, setOf("schemaVersion", "releaseId", "catalogSha256", "appId", "packageName", "version", "filename", "url", "size", "sha256"))
-        require(integer(response, "schemaVersion") == 4L && response.getString("releaseId") == releaseId &&
+        val response = signedObject(fetch(path, 128 * 1024), fetch(path + ".sig", 1024))
+        exact(response, setOf("schemaVersion", "releaseId", "catalogSha256", "appId", "packageName", "version", "filename", "size", "sha256") +
+            if (row.has("parts")) setOf("parts") else setOf("url"))
+        require(integer(response, "schemaVersion") == checkNotNull(verified).getLong("schemaVersion") && response.getString("releaseId") == releaseId &&
             response.getString("catalogSha256") == verifiedSha && response.getString("appId") == application.appId)
-        require(listOf("packageName", "version", "filename", "url", "sha256").all { response.getString(it) == row.getString(it) } &&
+        require(listOf("packageName", "version", "filename", "sha256").all { response.getString(it) == row.getString(it) } &&
             integer(response, "size") == integer(row, "size"))
+        if (row.has("parts")) require(com.zkwz.spatialstudio.download.Artifact.parse(response) == com.zkwz.spatialstudio.download.Artifact.parse(row))
+        else require(response.getString("url") == row.getString("url"))
         return response
     }
 
@@ -262,10 +267,10 @@ class ProjectRepository(
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(bytes)).toString()
         PackageJsonBounds.check(text); rejectDuplicateKeys(text)
         val manifest = JSONObject(text)
-        exact(manifest, setOf("schemaVersion", "packageName", "version", "runtimeId", "architecture", "rootfsAssetSha256",
-            "overlayAssetSha256", "repositorySha256", "repositorySignatureSha256", "files", "packages"))
-        require(integer(manifest, "schemaVersion") == 1L && manifest.getString("packageName") == app.packageName && manifest.getString("version") == app.version)
-        for (field in listOf("runtimeId", "architecture", "rootfsAssetSha256", "overlayAssetSha256", "repositorySha256", "repositorySignatureSha256"))
+        exact(manifest, setOf("schemaVersion", "packageName", "version", "runtimeId", "architecture", "rootfsVersion",
+            "environmentVersion", "repositorySha256", "repositorySignatureSha256", "files", "packages"))
+        require(integer(manifest, "schemaVersion") == 2L && manifest.getString("packageName") == app.packageName && manifest.getString("version") == app.version)
+        for (field in listOf("runtimeId", "architecture", "rootfsVersion", "environmentVersion", "repositorySha256", "repositorySignatureSha256"))
             require(manifest.getString(field) == catalog.getString(field))
         val files = manifest.getJSONArray("files"); require(files.length() in 4..2048)
         val names = HashSet<String>(); val memberRows = HashMap<String, JSONObject>(); var total = 0L
@@ -315,7 +320,7 @@ class ProjectRepository(
         require(path == root)
     }
     private fun signedObject(body: ByteArray, signature: ByteArray): JSONObject {
-        require(body.size <= 16384 && signature.size == 384)
+        require(body.size <= 128 * 1024 && signature.size == 384)
         val verifier = Signature.getInstance("SHA256withRSA")
         verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(publicKey)))
         verifier.update(body); require(verifier.verify(signature))
@@ -359,6 +364,18 @@ class ProjectRepository(
 
     private fun download(row: JSONObject, target: File, deadline: Long, cancelled: () -> Boolean = { false }, progress: (Long, Long) -> Unit = { _, _ -> }) {
         check(!cancelled() && System.nanoTime() < deadline)
+        if (row.has("parts")) {
+            val artifact = com.zkwz.spatialstudio.download.Artifact.parse(row)
+            artifact.parts.forEach { part -> part.urls.forEach(::downloadUrl) }
+            val file = try {
+                com.zkwz.spatialstudio.download.ArtifactDownloader(File(target.parentFile, ".volumes")).obtain(
+                artifact, deadline, cancelled, urlPolicy = { downloadUrl(it) }) { value -> progress(value.bytes, value.total) }
+            } catch (_: com.zkwz.spatialstudio.download.ArtifactMissing) { throw ProjectRepositoryApplicationMissingException()
+            } catch (_: com.zkwz.spatialstudio.download.ArtifactIntegrityFailure) { throw IllegalArgumentException("artifact integrity failure")
+            } catch (_: java.io.IOException) { throw ProjectRepositoryConnectionException() }
+            java.nio.file.Files.copy(file.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            return
+        }
         val size = row.getLong("size"); val expected = row.getString("sha256")
         if (target.isFile && target.length() == size && sha(target) == expected) return
         val part = checkedFile(target.parentFile, target.name + ".part")

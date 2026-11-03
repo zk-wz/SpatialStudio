@@ -9,6 +9,5 @@
   "size": 26983727,
   "libraryCommit": "c1f0435fde33f7dc921584018a39b11eef78d98a",
   "libraryRepository": "https://projects.blender.org/blender/lib-linux_arm64.git",
-  "qemuSha256": "e1dc1eb07f2c205a22ac489240578d14d396d767a35bb3734a5ef12f1848ed20",
-  "archExecutorSha256": "6482a26d75b79def64ee11861f4a4aa9c66fb2dc4c75e76771f194a33269f319"
+  "qemuSha256": "e1dc1eb07f2c205a22ac489240578d14d396d767a35bb3734a5ef12f1848ed20"
 }

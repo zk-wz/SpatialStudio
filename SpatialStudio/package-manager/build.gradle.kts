@@ -21,6 +21,7 @@ android {
 
 dependencies {
     implementation(project(":runtime-supervisor-api"))
+    implementation(project(":artifact-download"))
     implementation(project(":diagnostics"))
     implementation(libs.kotlinx.coroutines.core)
     testImplementation(libs.junit)

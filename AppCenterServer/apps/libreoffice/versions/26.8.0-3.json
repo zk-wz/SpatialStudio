@@ -19,8 +19,7 @@
   },
   "patches": [
     {
-      "file": "patches/0001-check-proc-filesystem.patch",
-      "sha256": "f178422ac50e4c4d286cf7b2dad652dd168898196557f3fc07df2fbe8cdeee0a"
+      "file": "patches/0001-check-proc-filesystem.patch"
     }
   ],
   "source": {
@@ -30,7 +29,6 @@
   },
   "build": {
     "script": "compile.sh",
-    "scriptSha256": "971a5d100ea640178d0c2b852e09cd8aa90e20e2ffe7b8b237cfdcc48bc85eca",
     "sourceChecker": "check-source.py",
     "compilerPackage": "aarch64-linux-gnu-gcc 16.1.0-1",
     "replace": {

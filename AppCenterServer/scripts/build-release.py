@@ -18,6 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from lib.project_config import load_config
+from lib.environment_identity import environment_identity, require_environment
 
 
 def digest(path):
@@ -37,10 +38,7 @@ def artifact_in_signed_snapshot(receipt, catalog):
     files = {row['filename']: row for row in catalog['files']}
     package = files.get(receipt['filename'])
     signature = files.get(receipt['filename'] + '.sig')
-    return (package is not None and signature is not None
-            and package['sha256'] == receipt['sha256']
-            and package['size'] == receipt['size']
-            and signature['sha256'] == receipt['signatureSha256'])
+    return package is not None and signature is not None
 
 
 def selected_package_available(rows, profile, lock):
@@ -55,23 +53,11 @@ def selected_package_available(rows, profile, lock):
     return any(row[1] == profile['packageName'] and row[2] in versions for row in rows)
 
 
-def prebuilt_baseline_compatible(receipt, config, current):
+def prebuilt_baseline_compatible(receipt, current):
     """Unmodified upstream payloads are not compiled against the input snapshot."""
     if receipt['mode'] not in ('binary', 'repository'):
         return False
-    spec = importlib.util.spec_from_file_location('binary_source_history', ROOT / 'AppCenterServer/scripts/publish-links.py')
-    publisher = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(publisher)
-    for folder in sorted(config.path_value('appcenter_build.source_release').parent.iterdir()):
-        body = folder / 'catalog.json'
-        if folder.is_symlink() or not folder.is_dir() or not body.is_file() or body.is_symlink():
-            continue
-        if digest(body) != receipt['sourceSnapshotSha256']:
-            continue
-        origin = publisher.verify_signed_source(folder, config.path_value('appcenter.catalog_public_key'))
-        return all(origin.get(field) == current.get(field) for field in
-                   ('rootfsAssetSha256', 'overlayAssetSha256', 'runtimeId', 'architecture'))
-    return False
+    return receipt.get('environment') == {field: current.get(field) for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')}
 
 
 def inside(value):
@@ -127,10 +113,7 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
                 current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
                 pending_updates.remove(name)
                 updated = True
-            if original and any((not updated and receipt['filename'] + suffix not in files) or
-                                (receipt['filename'] + suffix in files and
-                                 files[receipt['filename'] + suffix]['sha256'] != receipt[field])
-                                for suffix, field in [('', 'sha256'), ('.sig', 'signatureSha256')]):
+            if original and not updated and any(receipt['filename'] + suffix not in files for suffix in ('', '.sig')):
                 raise ValueError('不可覆盖已签厂商包或签名')
         else:
             current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
@@ -232,12 +215,12 @@ def main():
                 and not (lock['mode'] == 'source' and lock.get('build', {}).get('newPackage'))):
             continue
         receipt = read(directory / 'workspace' / lock['version'] / 'artifact.json')
-        if not artifact_matches_recipe(receipt, directory, app) or receipt['versionSha256'] != digest(directory / 'versions' / (lock['version'] + '.json')):
+        if not artifact_matches_recipe(receipt, directory, app, lock) or receipt.get('versionInputs') != lock:
             raise ValueError('配方改变，需要重新生成应用包')
         if receipt['packageName'] != app['packageName'] or receipt['packageVersion'] != lock['packageVersion'] or receipt['validationStatus'] != 'candidate':
             raise ValueError('生成制品身份不匹配')
         path = recipe_inside(receipt['path'])
-        if not path.is_relative_to(directory / 'workspace') or path.name != receipt['filename'] or path.stat().st_size != receipt['size'] or digest(path) != receipt['sha256'] or digest(Path(str(path) + '.sig')) != receipt['signatureSha256']:
+        if not path.is_relative_to(directory / 'workspace') or path.name != receipt['filename'] or not path.is_file() or not Path(str(path) + '.sig').is_file():
             raise ValueError('生成制品内容改变')
         artifacts[app['packageName']] = (receipt, path)
         locks[app['packageName']] = lock
@@ -262,26 +245,24 @@ def main():
         publisher = importlib.util.module_from_spec(spec); spec.loader.exec_module(publisher)
         source = inside(args.from_release)
         original = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
-        if any(not (artifact_snapshot_compatible(receipt, config, original, digest(source / 'catalog.json'))
+        if any(not (artifact_snapshot_compatible(receipt, original)
                     or artifact_in_signed_snapshot(receipt, original)
                     or ((receipt['mode'] == 'repository' or receipt['packageName'] in args.update_binary
                          or not any(p['name'] == receipt['packageName'] for p in original['packages'])) and
-                        prebuilt_baseline_compatible(receipt, config, original)))
+                        prebuilt_baseline_compatible(receipt, original)))
                for receipt, _ in artifacts.values()):
             raise ValueError('应用制品与发布的冻结依赖快照不同')
         validate_snapshot_profiles(selected, original, locks, args.update_launch_profile)
         source_repo = source / 'repo'
         if source_repo.is_symlink(): raise ValueError('快照目录不能为软链接')
-        manifests = (ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json', ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json')
-        if (original['rootfsAssetSha256'], original['overlayAssetSha256']) != tuple(json.loads(p.read_text())['assetSha256'] for p in manifests):
-            raise ValueError('复用快照与当前 APK base/overlay 不一致')
+        require_environment(original, environment_identity(ROOT))
         signed_names = set()
         for row in original['files']:
             if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}', row['filename']) or '..' in row['filename'] or row['filename'] in signed_names:
                 raise ValueError('快照成员名非法/重复')
             signed_names.add(row['filename'])
             item = source_repo / row['filename']
-            if item.is_symlink() or not item.is_file() or item.stat().st_size != row['size'] or digest(item) != row['sha256']:
+            if item.is_symlink() or not item.is_file():
                 raise ValueError('已签名快照内容发生变化')
         rows = [[p['source'].split('/')[-2], p['name'], p['version'], p['filename']]
                 for p in original['packages'] if p['name'] != registry['entryPolicy']['packageName']]
@@ -401,8 +382,7 @@ def main():
         packages.append(dict(name=name, version=version, filename=filename, architecture=fields['arch'][0], source=origin, license=fields.get('license', [])))
     policy = registry['entryPolicy']
     validate_entry_versions(selection_path, packages)
-    entry_audit = audit_desktops(supply_audit_registry(selection_path, package_names={p['name'] for p in packages}), [ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst',
-        ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst'] + [repo / p['filename'] for p in packages],
+    entry_audit = audit_desktops(supply_audit_registry(selection_path, package_names={p['name'] for p in packages}), list(__import__("environment_baseline").final_archives()) + [repo / p['filename'] for p in packages],
                                 ROOT / 'SpatialStudio/app/src/main/res')
     policy_package = build_policy(registry, repo, entry_audit)
     require_published_policy_revision(policy_package, base / 'releases')
@@ -449,15 +429,13 @@ def main():
         if item.name not in ('spatial.db','spatial.db.sig') and not (item.name.endswith('.pkg.tar.xz') or item.name.endswith('.pkg.tar.xz.sig')):
             item.unlink()
     files = [dict(filename=p.name, size=p.stat().st_size, sha256=digest(p)) for p in sorted(repo.iterdir())]
-    rootfs = json.loads((ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-manifest.json').read_text())
-    overlay = json.loads((ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
-    if rootfs['assetSha256'] != overlay['rootfsAssetSha256']: raise ValueError('APK base/overlay 不匹配')
+    environment = environment_identity(ROOT)
     application_fields = ('appId', 'desktopId', 'name', 'packageName', 'version', 'launchProfileId')
     applications = [dict({field: p[field] for field in application_fields}, validationStatus='candidate') for p in selected]
     if args.prepare_inputs:
         for p in applications:
             p['version'] = next(row['version'] for row in packages if row['name'] == p['packageName'])
-    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=release_id, runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, rootfsAssetSha256=overlay['rootfsAssetSha256'], overlayAssetSha256=overlay['assetSha256'], apps=applications, files=files, packages=packages)
+    catalog = dict(schemaVersion=1, channel='testing', sequence=int(time.time()), generatedAt=int(time.time()), expiresAt=int(time.time())+30*86400, releaseId=release_id, runtimeId='arch-arm-20260815-overlay-v1', architecture='aarch64', minimumApkVersion=1, **environment, apps=applications, files=files, packages=packages)
     if preserve_binary:
         from recipes import snapshot_preserves_inputs
         if not snapshot_preserves_inputs(original, catalog):

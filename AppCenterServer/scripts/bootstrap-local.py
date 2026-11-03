@@ -3,10 +3,8 @@
 import argparse
 import copy
 import fcntl
-import hashlib
 import importlib.util
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -23,7 +21,8 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/scripts'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
 sys.path.insert(0, str(ROOT / 'AppCenterServer/server'))
-from lib.project_config import load_config
+from lib.environment_identity import environment_identity
+from lib.artifact import validate as validate_artifact, download as download_artifact, split as split_artifact
 from recipes import inside, digest, client_documents
 from build_bundle import verify
 from service import load_release
@@ -32,7 +31,7 @@ from local_setup import signing_key, local_config
 
 DEFAULT_MANIFEST = 'AppCenterServer/bootstrap/gitcode-app.json'
 NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
-FIELDS = ('runtimeId', 'architecture', 'rootfsAssetSha256', 'overlayAssetSha256',
+FIELDS = ('runtimeId', 'architecture', 'rootfsVersion', 'environmentVersion',
           'repositorySha256', 'repositorySignatureSha256')
 
 
@@ -53,6 +52,8 @@ def load_manifest(path):
     body = json.loads(path.read_text())
     if body['schemaVersion'] != 1 or not 1 <= len(body['bundles']) <= 32:
         raise ValueError('制品清单格式不兼容')
+    if body['catalog'].get('schemaVersion') not in (5, 6):
+        raise ValueError('恢复清单须使用环境版本协议schema v5，请更新默认公开清单')
     names, packages = set(), set()
     for row in body['bundles']:
         name = row['filename']
@@ -62,7 +63,8 @@ def load_manifest(path):
             raise ValueError('制品身份或大小非法')
         if not re.fullmatch(r'[a-f0-9]{64}', row['sha256']):
             raise ValueError('制品hash非法')
-        https_url(row['url'])
+        if 'parts' in row: validate_artifact(row)
+        else: https_url(row['url'])
         names.add(name); packages.add(row['packageName'])
     if packages != {r['packageName'] for r in body['catalog']['apps']}:
         raise ValueError('制品与应用集合不一致')
@@ -76,7 +78,10 @@ def intact(path, row):
 
 
 def download(row, target, offline=False, opener=None):
-    """保持部分下载；严格核对Range，服务忽略Range时从头覆盖，再核对固定hash。"""
+    """保持部分下载，校验全部卷及整体后才发布缓存。"""
+    if 'parts' in row:
+        download_artifact(row,target,offline)
+        return True
     if intact(target, row):
         return False
     if target.exists():
@@ -127,14 +132,14 @@ def download(row, target, offline=False, opener=None):
     return True
 
 
-def verify_bundle(path, row, template, registry):
+def verify_bundle(path, row, template, registry, *, downloaded=True):
     with tarfile.open(path, 'r:gz') as archive:
         first = archive.next()
         if first is None or first.name != 'bundle.json' or not first.isfile() or first.size > 1024**2:
             raise ValueError('缺少有界合集清单')
         manifest = json.loads(archive.extractfile(first).read())
     validate_bundle_source(manifest, row, template, registry)
-    verify(path, manifest)
+    verify(path, manifest, downloaded=downloaded)
 
 
 
@@ -142,8 +147,20 @@ def local_catalog(body, release_id, origin, now=None):
     now = int(time.time()) if now is None else now
     catalog = copy.deepcopy(body['catalog'])
     catalog.update(releaseId=release_id, sequence=now, generatedAt=now, expiresAt=now + 30 * 86400)
-    catalog['files'] = [dict(r, url=https_url(origin.rstrip('/') + '/files/' + release_id + '/' + quote(r['filename'], safe='')))
-                        for r in body['bundles']]
+    catalog['files']=[]
+    for source in body['bundles']:
+        row=dict(source)
+        if 'parts' in row:
+            row['parts']=[dict(part,urls=[https_url(origin.rstrip('/')+'/files/'+release_id+'/'+quote(part['fileName'],safe=''))]) for part in row['parts']]
+            row.pop('url',None)
+        else: row['url']=https_url(origin.rstrip('/')+'/files/'+release_id+'/'+quote(row['filename'],safe=''))
+        catalog['files'].append(row)
+    if any('parts' in row for row in catalog['files']):
+        catalog['schemaVersion']=6
+        for row in catalog['files']:
+            if 'parts' not in row:
+                row['parts']=[dict(index=1,offset=0,fileName=row['filename'],size=row['size'],sha256=row['sha256'],urls=[row.pop('url')])]
+
     return catalog
 
 
@@ -165,7 +182,7 @@ def publish_catalog(catalog, folder, key, public):
         sha = digest(staging / 'catalog.json')
         by_package = {r['packageName']: r for r in catalog['files']}
         for app in catalog['apps']:
-            response = dict(schemaVersion=4, releaseId=folder.name, catalogSha256=sha,
+            response = dict(schemaVersion=catalog["schemaVersion"], releaseId=folder.name, catalogSha256=sha,
                             appId=app['appId'], **by_package[app['packageName']])
             publisher.sign(response, staging / 'applications' / app['appId'] / app['version'], key, 'install')
         # Validate the staging bytes under their final immutable identity.
@@ -212,16 +229,7 @@ def main():
         if subprocess.run(['git', 'check-ignore', '-q', str(cfg.path_value(field).relative_to(ROOT))], cwd=ROOT).returncode:
             raise ValueError('生成目录、制品与密钥必须位于Git忽略路径：' + field)
     registry = client_documents(inside(body['selection']))[0]
-    baseline = dict(rootfsAssetSha256=body['catalog']['rootfsAssetSha256'], assetSha256=body['catalog']['overlayAssetSha256'])
-    baseline_file = ROOT / 'SpatialStudio/app/guest-base-asset/guest-base-manifest.json'
-    if baseline_file.is_file():
-        current_baseline = json.loads(baseline_file.read_text())
-        if any(current_baseline.get(k) != v for k, v in baseline.items()):
-            print('WARNING: 公开恢复批次与当前APK底座可能不同；安装时仍按实际基线校验。', flush=True)
-    try:
-        validate_client_source(body['catalog'], registry, baseline)
-    except ValueError:
-        print('WARNING: 公开批次与本地应用配置不同；继续恢复所选安装包，安装时校验兼容性。', flush=True)
+    validate_client_source(body['catalog'], registry, environment_identity(ROOT))
     if cfg.get('appcenter.repository_fingerprint') != body['repositoryFingerprint'] or digest(cfg.path_value('appcenter.repository_public_key')) != body['repositoryPublicKeySha256']:
         raise ValueError('包签名公开信任与制品清单不匹配')
     release_id = cfg.get('appcenter.release_id')
@@ -233,7 +241,7 @@ def main():
     with lockfile.open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         target.mkdir(parents=True, exist_ok=True)
-        if target.is_symlink() or {p.name for p in target.iterdir()} - {r['filename'] for r in body['bundles']}:
+        if target.is_symlink() or {p.name for p in target.iterdir()} - ({r['filename'] for r in body['bundles']} | {p['fileName'] for r in body['bundles'] for p in r.get('parts',[])}):
             raise ValueError('公开目录存在符号链接或非清单制品')
         key, public = cfg.path_value('appcenter_build.catalog_signing_key'), cfg.path_value('appcenter.catalog_public_key')
         signing_key(key, public)
@@ -259,6 +267,22 @@ def main():
         for row in body['bundles']:
             if not (target / row['filename']).is_file():
                 print('WARNING: 缺少安装包：' + row['packageName'] + '；可使用 --package ' + row['packageName'] + ' 补充下载', flush=True)
+        for row in selected:
+            if 'parts' in row:
+                source=target/row['filename']
+                with source.open('rb') as stream:
+                    for volume in row['parts']:
+                        part=target/volume['fileName']
+                        if part == source: continue
+                        temporary=part.with_name(part.name+'.assembling')
+                        with temporary.open('wb') as sink:
+                            remaining=volume['size']
+                            while remaining:
+                                block=stream.read(min(1024*1024,remaining))
+                                if not block: raise ValueError('Local volume source truncated')
+                                sink.write(block); remaining-=len(block)
+                        if digest(temporary)!=volume['sha256']: raise ValueError('Local volume mismatch')
+                        temporary.replace(part)
         catalog = local_catalog(body, release_id, cfg.get('appcenter_files.device_base_url'))
         created = publish_catalog(catalog, metadata, key, public)
         subprocess.run([sys.executable, str(ROOT / 'AppCenterServer/scripts/init-local-files.py')], check=True)

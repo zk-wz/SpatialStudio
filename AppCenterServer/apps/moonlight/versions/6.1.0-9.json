@@ -18,8 +18,7 @@
   },
   "patches": [
     {
-      "file": "patches/0001-ffmpeg-spatial-mediacodec.patch",
-      "sha256": "e01e9e6b62981d1e02172b67702cb6c24462519ae1bc30a68cea4d9d55775008"
+      "file": "patches/0001-ffmpeg-spatial-mediacodec.patch"
     }
   ],
   "source": {
@@ -29,7 +28,6 @@
   },
   "build": {
     "script": "compile.sh",
-    "scriptSha256": "cb964e9a13de5d246fcc7b5fd422dd75854da73e141b61800fc9c3bbbbda4edd",
     "replace": {
       "usr/bin/moonlight": "moonlight"
     },

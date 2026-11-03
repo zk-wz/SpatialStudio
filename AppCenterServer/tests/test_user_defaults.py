@@ -98,7 +98,7 @@ class UserDefaultsTest(unittest.TestCase):
         self.assertFalse((self.home / 'outside.yaml').exists())
 
     def test_package_contains_locked_helper_policy_and_install_upgrade_hook(self):
-        locked = {'schemaVersion': 1, 'scriptSha256': hashlib.sha256(SCRIPT.read_bytes()).hexdigest(), **self.policy}
+        locked = {'schemaVersion': 1, **self.policy}
         lock = {'userDefaults': locked, 'build': {'depends': DEPENDENCIES}}
         stage = self.home / 'stage'
         stage.mkdir()
@@ -109,7 +109,7 @@ class UserDefaultsTest(unittest.TestCase):
         self.assertIn('Target = tabby-terminal\n', hook)
         self.assertEqual(self.policy, json.loads((stage / 'usr/share/tabby-terminal/spatialdesktop-user-defaults.json').read_text()))
         self.assertEqual(SCRIPT.read_bytes(), (stage / 'usr/lib/tabby-terminal/spatialdesktop-user-defaults').read_bytes())
-        locked['scriptSha256'] = '0' * 64
+        locked['schemaVersion'] = 0
         with self.assertRaises(ValueError): validate_defaults(lock)
 
 

@@ -11,6 +11,32 @@ import org.junit.Test
 class RootfsInstallWorkflowTest {
     private val ok = InstallOutcome(true, null, false, null)
 
+    @Test fun skippedPatchStepsCannotDeclareAnUnmetTargetReady() = runTest {
+        val plan = listOf("overlay", "configuration", "catalog").map {
+            com.zkwz.spatialstudio.rootfs.InitializationSegment("261102-1/$it", it)
+        }
+        var installs = 0
+        var targetReached = false
+        val flow = RootfsInstallWorkflow(this, { progress ->
+            installs++
+            progress.image(1, 1, complete = true)
+            ok
+        }, {}, StandardTestDispatcher(testScheduler), prepare = { progress ->
+            progress.skip("overlay"); progress.skip("configuration")
+        }, progressPlan = { plan }, prepareOwnsOverlay = true, validateCompletion = {
+            if (!targetReached) throw com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected(
+                com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejection.TARGET_NOT_REACHED)
+        })
+        flow.request(); flow.confirm(flow.snapshot.value.request); runCurrent()
+        assertEquals(RootfsInstallPhase.PREPARE_FAILED, flow.snapshot.value.phase)
+        assertTrue(flow.snapshot.value.progress.failed)
+        assertEquals(2, flow.snapshot.value.progress.completed)
+        targetReached = true
+        flow.prepareExisting(); runCurrent()
+        assertEquals(1, installs)
+        assertEquals(RootfsInstallPhase.SUCCEEDED, flow.snapshot.value.phase)
+    }
+
     @Test fun progressFailureAndPreparationRetryNeverRepeatExtractionOrCountFailedSegment() = runTest {
         val prefix = "261102"
         val plan = listOf("overlay", "configuration", "session", "applications", "catalog").map {

@@ -23,12 +23,6 @@
   "patches": [],
   "build": {
     "script": "compile.sh",
-    "scriptSha256": "60f4cd2bccb7866e3b1dff883ebe7d05d60bac908f65d839eff1c708e2eb2880",
-    "prepareScriptSha256": "b33ba2b06997e66896764078057872855a9864098135eb5b9c5b2554f2b7e228",
-    "proxySourceSha256": {
-      "proxy/Cargo.toml": "af10996183ce683ef72d0613c184c85ee6ec8ca4683074da5e33440ff252c3f4",
-      "proxy/src/main.rs": "6a4f47c966c7dd41e9144ba69ca11ba1b4496e08c1ba52560368790168353ab8"
-    },
     "crates": [
       {
         "url": "https://static.crates.io/crates/glycin/glycin-3.1.0.crate",
@@ -36,8 +30,7 @@
         "directory": "glycin-3.1.0",
         "sha256": "923674c1f2b1a28f69ebdc0f572672e63874e17ce0e60c96b8bfaff47a8ef4e9",
         "patch": {
-          "file": "patches/0001-android-isolated-backend.patch",
-          "sha256": "894350644ee922ee234a0c3ea0cea2665aa2b06c6cfd1f87eee90d97ed163593"
+          "file": "patches/0001-android-isolated-backend.patch"
         }
       }
     ],
@@ -47,6 +40,10 @@
     "replaceTree": {
       "usr/libexec/spatialstudio-image": "product/libexec",
       "usr/share/glycin-loaders/2+/conf.d": "product/conf"
-    }
+    },
+    "proxySources": [
+      "proxy/Cargo.toml",
+      "proxy/src/main.rs"
+    ]
   }
 }

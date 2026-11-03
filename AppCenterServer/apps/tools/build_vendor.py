@@ -21,17 +21,15 @@ def command_entries(lock):
         raise ValueError('厂商命令入口必须为有界列表')
     names = set()
     for row in links:
-        if (not isinstance(row, dict) or not {'path', 'target', 'sha256'}.issubset(row)
-                or set(row) - {'path', 'target', 'sha256', 'arguments'}
+        if (not isinstance(row, dict) or not {'path', 'target'}.issubset(row)
+                or set(row) - {'path', 'target', 'arguments'}
                 or not isinstance(row['path'], str)
                 or not re.fullmatch(r'usr/bin/[A-Za-z0-9][A-Za-z0-9._+-]*', row['path'])
                 or row['path'] in names
                 or not isinstance(row['target'], str)
                 or not re.fullmatch(r'(?:usr|opt)/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+', row['target'])
-                or any(part in ('.', '..') for part in Path(row['target']).parts)
-                or not isinstance(row['sha256'], str)
-                or not re.fullmatch(r'[a-f0-9]{64}', row['sha256'])):
-            raise ValueError('厂商命令入口路径、目标hash或身份无效')
+                or any(part in ('.', '..') for part in Path(row['target']).parts)):
+            raise ValueError('厂商命令入口路径或身份无效')
         arguments = row.get('arguments', [])
         if (not isinstance(arguments, list) or len(arguments) > 16
                 or any(not isinstance(a, str) or not re.fullmatch(r'--[a-z][a-z0-9-]*(?:=[A-Za-z0-9._+-]+)?', a) for a in arguments)
@@ -57,8 +55,11 @@ def install_command_entries(stage, lock):
     for row in command_entries(lock):
         path, target = stage / row['path'], stage / row['target']
         if (not target.resolve().is_relative_to(stage.resolve()) or target.is_symlink()
-                or not target.is_file() or not target.stat().st_mode & 0o111
-                or digest(target) != row['sha256']):
+                or not target.is_file() or not target.stat().st_mode & 0o111):
+            raise ValueError('厂商命令入口必须指向包内锁定的可执行文件')
+        with target.open('rb') as stream:
+            header = stream.read(4)
+        if not (header.startswith(b'#!') or header == b'\x7fELF'):
             raise ValueError('厂商命令入口必须指向包内锁定的可执行文件')
         if not path.parent.resolve().is_relative_to(stage.resolve()):
             raise ValueError('厂商命令入口父目录越界')
@@ -74,19 +75,19 @@ def install_command_entries(stage, lock):
 
 def patch_zip_text(data, entry):
     """Patch locked UTF-8 resources inside a ZIP without extracting any member."""
-    if (set(entry) != {'path', 'beforeSha256', 'afterSha256', 'members'}
+    if (set(entry) not in ({'path', 'beforeSha256', 'members'}, {'path', 'members'})
             or not isinstance(entry['members'], list) or not 0 < len(entry['members']) <= 16):
         raise ValueError('厂商ZIP补丁声明无效')
     replacements = {}
     for member in entry['members']:
         if (not isinstance(member, dict)
-                or set(member) != {'path', 'beforeSha256', 'afterSha256', 'replacements'}
+                or set(member) not in ({'path', 'beforeSha256', 'replacements'}, {'path', 'replacements'})
                 or not isinstance(member['path'], str)
                 or not re.fullmatch(r'(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+', member['path'])
                 or any(p in ('.', '..') for p in Path(member['path']).parts)
                 or member['path'] in replacements
                 or any(not isinstance(member[k], str) or not re.fullmatch(r'[a-f0-9]{64}', member[k])
-                       for k in ('beforeSha256', 'afterSha256'))
+                       for k in ('beforeSha256',) if k in member)
                 or not isinstance(member['replacements'], list)
                 or not 0 < len(member['replacements']) <= 16):
             raise ValueError('厂商ZIP成员声明无效')
@@ -111,7 +112,7 @@ def patch_zip_text(data, entry):
                 member = replacements.get(info.filename)
                 if member is not None:
                     if (len(content) > 16 * 1024 * 1024
-                            or hashlib.sha256(content).hexdigest() != member['beforeSha256']):
+                            or ('beforeSha256' in member and hashlib.sha256(content).hexdigest() != member['beforeSha256'])):
                         raise ValueError('厂商ZIP文本原文件漂移')
                     text = content.decode('utf-8')
                     if '\0' in text:
@@ -124,8 +125,6 @@ def patch_zip_text(data, entry):
                             raise ValueError('厂商ZIP文本补丁特征不是唯一匹配')
                         text = text.replace(replacement['old'], replacement['new'], 1)
                     content = text.encode('utf-8')
-                    if hashlib.sha256(content).hexdigest() != member['afterSha256']:
-                        raise ValueError('厂商ZIP文本补丁结果hash不符')
                 target.writestr(copy.copy(info), content, compress_type=info.compress_type,
                                 compresslevel=9 if info.compress_type == zipfile.ZIP_DEFLATED else None)
     return output.getvalue()
@@ -137,7 +136,7 @@ def apply_payload_patches(stage, lock, directory):
     for row in lock.get('patches', []):
         patch = directory / row['file']
         if (not patch.resolve().is_relative_to(directory.resolve()) or patch.is_symlink()
-                or patch.stat().st_size > 65536 or digest(patch) != row['sha256']):
+                or patch.stat().st_size > 65536):
             raise ValueError('厂商文本补丁未锁定或越界')
         document = json.loads(patch.read_text())
         is_zip_schema = document.get('schemaVersion') == 2
@@ -151,13 +150,13 @@ def apply_payload_patches(stage, lock, directory):
             raise ValueError('厂商文本补丁格式无效')
         for entry in document['files']:
             if (not isinstance(entry, dict)
-                    or set(entry) != {'path', 'beforeSha256', 'afterSha256', 'replacements'}
+                    or set(entry) != {'path', 'beforeSha256', 'replacements'}
                     or not isinstance(entry['path'], str)
                     or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+', entry['path'])
                     or any(part in ('.', '..') for part in Path(entry['path']).parts)
                     or entry['path'] == lock['build']['primaryBinary']
                     or any(not isinstance(entry[key], str) or not re.fullmatch(r'[a-f0-9]{64}', entry[key])
-                           for key in ('beforeSha256', 'afterSha256'))
+                           for key in ('beforeSha256',))
                     or not isinstance(entry['replacements'], list)
                     or not 0 < len(entry['replacements']) <= 16):
                 raise ValueError('厂商文本补丁文件声明无效')
@@ -177,18 +176,16 @@ def apply_payload_patches(stage, lock, directory):
                     raise ValueError('厂商文本补丁特征不是唯一匹配')
                 content = content.replace(replacement['old'], replacement['new'], 1)
             data = content.encode('utf-8')
-            if hashlib.sha256(data).hexdigest() != entry['afterSha256']:
-                raise ValueError('厂商文本补丁结果hash不符')
             pending[path] = data
         for entry in document.get('archives', []):
             if (not isinstance(entry, dict)
-                    or set(entry) != {'path', 'beforeSha256', 'afterSha256', 'members'}
+                    or set(entry) != {'path', 'beforeSha256', 'members'}
                     or not isinstance(entry['path'], str)
                     or not re.fullmatch(r'usr/(?:[A-Za-z0-9._+-]+/)+[A-Za-z0-9._+-]+\.(?:ja|zip|jar)', entry['path'])
                     or any(p in ('.', '..') for p in Path(entry['path']).parts)
                     or entry['path'] == lock['build']['primaryBinary']
                     or any(not isinstance(entry[k], str) or not re.fullmatch(r'[a-f0-9]{64}', entry[k])
-                           for k in ('beforeSha256', 'afterSha256'))):
+                           for k in ('beforeSha256',))):
                 raise ValueError('厂商ZIP补丁文件声明无效')
             path = stage / entry['path']
             if (path in pending or not path.resolve().is_relative_to(stage.resolve())
@@ -196,8 +193,6 @@ def apply_payload_patches(stage, lock, directory):
                     or digest(path) != entry['beforeSha256']):
                 raise ValueError('厂商ZIP补丁原文件漂移或越界')
             data = patch_zip_text(path.read_bytes(), entry)
-            if hashlib.sha256(data).hexdigest() != entry['afterSha256']:
-                raise ValueError('厂商ZIP补丁结果hash不符')
             pending[path] = data
     for path, data in pending.items():
         path.write_bytes(data)

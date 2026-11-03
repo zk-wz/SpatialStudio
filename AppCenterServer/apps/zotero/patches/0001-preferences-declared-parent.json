@@ -5,12 +5,10 @@
     {
       "path": "usr/lib/zotero/app/omni.ja",
       "beforeSha256": "7dcb175dfbab43729548ee3357c121825a646929ba3cf12fbcf41a29a0753447",
-      "afterSha256": "f5a370bbfe19c943082f52ad933d92b64434791782c875bbf17069dcf5262c0b",
       "members": [
         {
           "path": "chrome/content/zotero/xpcom/utilities_internal.js",
           "beforeSha256": "70a43855a1c9aa5a51c87b40b72d6e0752827118d20ef3e6b4f4c209de069ff4",
-          "afterSha256": "89bed046e9a16c7a96bc017ce2292f4a09d9cfc292dcdab4fd7c2de35b704a26",
           "replacements": [
             {
               "old": "'chrome,titlebar,centerscreen,resizable=yes',",

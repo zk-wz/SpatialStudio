@@ -2,8 +2,7 @@
 # Cross-build the GPU probe clients (guest-vk-probe, guest-egl-probe) for the
 # Arch ARM guest. Runs INSIDE a Linux host (WSL2 archlinux x86_64 cross path,
 # or aarch64 container native fallback). Never run on the device.
-# Depends on the Arch ARM sysroot (built by build-in-wsl.sh); ensures any
-# sysroot package this step needs that the Mesa build did not install.
+# Links against the fixed ARM sysroot supplied by the selected initial patch.
 set -euo pipefail
 
 REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
@@ -17,16 +16,16 @@ NATIVE=0
 
 # Only the isolated fallback provisions a separate host toolchain.
 if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
-  pacman -Syu --noconfirm
+  pacman -Syu --needed --noconfirm gcc wayland wayland-protocols
+  if [[ $NATIVE == 0 ]]; then
+    pacman -S --needed --noconfirm aarch64-linux-gnu-gcc
+  fi
 fi
 for tool in wayland-scanner gcc; do
   command -v "$tool" >/dev/null || { echo "FATAL: missing host tool: $tool" >&2; exit 2; }
 done
 
 if [[ $NATIVE == 0 ]]; then
-  if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
-    pacman -S --needed --noconfirm aarch64-linux-gnu-gcc wayland wayland-protocols
-  fi
   command -v aarch64-linux-gnu-gcc >/dev/null || { echo "FATAL: missing global aarch64-linux-gnu-gcc" >&2; exit 2; }
 
   # Sysroot must exist (Mesa build ran first). Fail fast if not.

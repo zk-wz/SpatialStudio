@@ -1,22 +1,22 @@
 # SpatialDesktop 开发环境与缓存管理
 
-> 当前约定：2026-11-01。WSL2/Linux Bash 使用全局宿主工具和共享用户缓存；产品源码、项目专用构建域、下载及产物留在仓库内。
+> 当前约定：2026-11-03。WSL2/Linux Bash使用全局宿主工具和共享用户缓存；产品源码、项目专用构建域、下载及产物留在仓库内。
 
 ## 初始化构建配置与日常升级
 
-初始化来源与版本统一从[versions/manifest.json](../../versions/manifest.json)读取：APK versionCode/versionName、基础rootfs来源/基线ID/归档名/原始镜像摘要、guest-base包列表/镜像源/yay版本与URL，以及bootstrap使用的Rust、Zig、Arch宿主快照和Arch ARM公钥来源。脚本不再各自写一份这些版本；协议schema、已发布客户端选择及上游自己的版本定义仍归各自契约，不与产品版本混用。rootfsVersion是初始基线ID，不是下载发生日期。
+基础rootfs身份统一从[versions/manifest.json](../../versions/manifest.json)读取，固定为20260815及原始归档摘要，APK或补丁升级不改变该初始镜像。APK构建读取国内固定镜像清单和所选补丁成品的发布清单；项目工具链、协议schema、APK版本与环境版本分别管理。rootfsVersion是基础身份，不是下载日期。
 
-默认构建读取[初始补丁选择](../../versions/environment-patches.json)，从GitCode固定附件取得已编译的预装软件，按所选配方组装并严格核对完整产物摘要。foot、Git、base-devel、yay、PulseAudio、字体、AppStream、默认桌面应用及私有组件的精确输入见[配方](../../environment-patches/261102-1/)。普通开发者不再重新解析Arch ARM滚动仓库或重新编译这些软件；原始软件包、签名与许可证信息另外留存。项目自身代码仍从源码编译，目标库通过独立固定归档提供；不将开发机sysroot打包进APK。
+APK构建规范读取[补丁选择](../../versions/environment-patches.json)及配方内artifact.json，校验成品直链、日期版本、支持路径、有序分卷与各卷/整体大小和SHA-256，仅生成下载元数据；不下载rootfs或补丁，不执行制作或打包其运行负载。补丁制作方法入Git，成品在GitCode发布，其他开发者可直接复用，不要求制作机中间材料或字节复现。项目自身代码照常编译，构建依赖由工具链独立管理。
 
-原始官方rootfs仍严格匹配配置摘要；不要求本机转码后的归档与原开发机压缩字节相同。a1的补丁摘要门禁是用户明确要求的、由固定公开材料确定性组装的发布身份，不能与已取消的“滚动仓库本地安装后必须匹配原开发机输出”混为一谈。工具链、源码及已发布软件包的签名和完整性校验保留。
+基础原始归档大小为829367415字节，SHA-256为42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319。国内固定镜像必须返回相同字节；终端高级用户自主升级不会改变普通用户首次安装基线。下载成品大小及摘要是传输完整性约束，环境兼容按基础版本、日期环境版本、runtime及真实依赖判断。
 
 Arch ARM公钥是发行版公开的签名验证材料，pacman用它确认软件包由官方构建系统签发；它不是用户凭据，也不要求其它开发者持有原开发机私钥。这份约3KB的公钥随Git放在versions/trust/archlinuxarm.gpg，配置记录官方来源commit和摘要；bootstrap直接导入，不再联网下载公钥，保留包签名验证。上游说明见[包签名](https://archlinuxarm.org/about/package-signing)。
 
-基础镜像恢复为[官方来源](https://archlinuxarm.org/about/downloads)，不使用项目GitCode镜像作为当前构建输入。原始归档829367415字节，SHA-256为42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319，以versions/manifest.json为准。官方当前公开的是latest文件名，尚未找到可核实的官方日期归档；内容由固定SHA锁定，但不能保证官方替换文件后仍可取得旧字节。不得虚构官方历史URL，也不能将这一来源宣称为永久可重建；需取得官方稳定历史入口才能消除此限制。软件附件本身均使用具名固定GitCode地址，无latest。
+基础镜像出处见[官方页面](https://archlinuxarm.org/about/downloads)。南大、北外、哈工大公开归档均在主机完整核对固定大小和SHA-256；公共latest内容不匹配时继续换源，GitCode中的固定原始归档作为最后保底，下载清单见[versions/rootfs-download.json](../../versions/rootfs-download.json)。大陆无VPN的目标设备网络和运行仍待用户验收，见[交付记录](network-initialization-20261103.md)。
 
 Codex桌面应用的维护目标是当前版本的按需安装脚本，不把应用payload加入基础APK，也不以旧Deb摘要固定当前版本。已核对[厂商官方Arch安装器](https://learn.chatgpt.com/docs/linux/linux-app)会执行全系统Syu，与固定底座要求冲突，因此不采用。现有中心仍使用已发布chatgpt合集；符合固定底座的按需安装脚本、新chatgpt-bin身份及中心接入尚未实现，不能把历史供给称为新策略已经完成。
 
-底座维护按[补丁构造与APK构建](../guides/PATCH-AND-APK-BUILD.md)与[Phase 8](../progress/phases/phase-8.md)执行。每个补丁在environment-patches/独立构造，versions/environment-patches.json选择APK包含的补丁；只构建选择项，每次核对补丁完整产物的Git预期SHA，失败中断APK构建。补丁构建锁定下载和工具链，设备所需命令、组件与依赖预先打包，运行全离线。该补丁制品门禁独立于初始化rootfs/overlay不比较历史输出的规则。
+环境维护按[补丁制作与APK构建](../guides/PATCH-AND-APK-BUILD.md)及[Phase 8](../progress/phases/phase-8.md)推进。最终补丁包含全部执行依赖，由Host下载并校验后本地顺序安装；rootfs下载期间不预取补丁，本地解包及前包安装时可下载后续包。成品发布与APK元数据装配独立，相关代码、清单和运行验收保持各自实际状态。
 
 环境版本文件为/etc/spatialdesktop/.environment-version，内容为固定中英文声明和YYMMDD或YYMMDD-N日期版本；比较按日期及同日附号处理。构造、配置和版本记录约定见[补丁构造与APK构建](../guides/PATCH-AND-APK-BUILD.md)，设备更新职责及实施范围见[Phase 8](../progress/phases/phase-8.md)。
 
@@ -280,7 +280,7 @@ Windows ADB恢复由`scripts/adb-linux.sh`统一处理：首次冷启动允许8�
 
 ## 系统初始化资源与干净目录验证
 
-本节记录此前按本机安装准备资源的验证；当前软件输入已切换为a1固定公开材料，见[新验证](initial-software-freeze-20261102.md)。系统初始化取消本机rootfs压缩产物、guest-base冻结目录、默认初始化快照及共享字体的原开发机固定字节门槛；按用户补充要求，原始rootfs镜像严格匹配统一配置中的来源和摘要。工具链、Gradle、驱动/播放器源码、应用配方与补丁的校验保持；公开应用合集与成员仍核对发布清单的大小/SHA及原签名，设备端复制完整性与包事务校验保持。实际生成的初始化资源摘要仅作记录，不与历史产物比较。
+本节记录此前按本机安装准备资源的验证；当前软件输入已切换为a1固定公开材料，见[新验证](initial-software-inputs.md)。系统初始化取消本机rootfs压缩产物、guest-base冻结目录、默认初始化快照及共享字体的原开发机固定字节门槛；按用户补充要求，原始rootfs镜像严格匹配统一配置中的来源和摘要。工具链、Gradle、驱动/播放器源码、应用配方与补丁的校验保持；公开应用合集与成员仍核对发布清单的大小/SHA及原签名，设备端复制完整性与包事务校验保持。实际生成的初始化资源摘要仅作记录，不与历史产物比较。
 
 新目录只包含Git源码与本轮修改，不复制既有downloads、tools、rootfs/overlay或默认应用快照；复用全局SDK/NDK/JDK及标准工具缓存，Rust项目产物放在新目录。按bootstrap、正式入口的子模块与usvg准备、rootfs转码、guest-base实际包事务、共享字体及默认应用资源准备的顺序执行。首次实验发现rootfs下载缓存目录未创建，已修正并增加回归；从正式入口运行必须先同步子模块及准备usvg，不把工作区Cargo缺少这些源码误归为镜像校验失败。
 

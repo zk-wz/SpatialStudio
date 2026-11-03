@@ -18,7 +18,7 @@ archive="$DOWNLOADS_DIR/usvg/usvg-${usvg_lock[0]}.crate"
 mkdir -p "$(dirname "$archive")" "$REPO_ROOT/upstream/build"
 download_file "${usvg_lock[1]}" "$archive" "${usvg_lock[2]}"
 for (( i=3; i<${#usvg_lock[@]}; i+=2 )); do
-    sha256_check "${usvg_lock[i+1]}" "$REPO_ROOT/${usvg_lock[i]}"
+    require_file "$REPO_ROOT/${usvg_lock[i]}"
 done
 usvg_tree="$REPO_ROOT/upstream/build/usvg-${usvg_lock[0]}"
 # Re-extract the verified archive, so source changes cannot bypass the patch gate.

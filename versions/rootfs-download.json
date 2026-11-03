@@ -1,0 +1,54 @@
+{
+  "artifact": {
+    "fileName": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+    "format": "tar.gz",
+    "parts": [
+      {
+        "fileName": "ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz",
+        "index": 1,
+        "offset": 0,
+        "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+        "size": 829367415,
+        "urls": [
+          "https://mirrors.nju.edu.cn/archlinuxarm/os/ArchLinuxARM-aarch64-latest.tar.gz",
+          "https://mirrors.bfsu.edu.cn/archlinuxarm/os/ArchLinuxARM-aarch64-latest.tar.gz",
+          "https://mirrors.hit.edu.cn/archlinuxarm/os/ArchLinuxARM-aarch64-latest.tar.gz",
+          "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/rootfs-20260815/ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz"
+        ]
+      }
+    ],
+    "schemaVersion": 1,
+    "sha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+    "size": 829367415
+  },
+  "installManifest": {
+    "assetSha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+    "entryCount": 49104,
+    "fetchedAt": "2026-11-01",
+    "requiredElfs": [
+      "usr/bin/bash",
+      "usr/lib/ld-linux-aarch64.so.1"
+    ],
+    "requiredSymlinks": [
+      {
+        "name": "bin",
+        "target": "usr/bin"
+      },
+      {
+        "name": "lib",
+        "target": "usr/lib"
+      },
+      {
+        "name": "sbin",
+        "target": "usr/bin"
+      }
+    ],
+    "rootfsVersion": "20260815",
+    "schemaVersion": 1,
+    "sourceSha256": "42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319",
+    "sourceUrl": "http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz",
+    "totalBytes": 2112939831
+  },
+  "rootfsVersion": "20260815",
+  "schemaVersion": 1
+}

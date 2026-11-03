@@ -20,7 +20,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 默认技术基线：
 
 - `SpatialStudio/` 是唯一 Android/PICO Gradle 根工程，使用 PICO Spatial SDK Planar Window。
-- 单 APK，独立构建 Termux PRoot 分支，运行不依赖 Termux App；rootfs 使用用户指定的官方 Arch Linux ARM AArch64 来源。
+- 单APK，独立构建Termux PRoot分支，运行不依赖Termux App；基础rootfs永久固定为versions/manifest.json中的Arch Linux ARM AArch64 20260815及其原始摘要。APK仅携带国内镜像和补丁成品下载清单，设备下载校验后安装。
 - Smithay/Wayland 为显示主线，X11 仅通过后续可选的 rootless XWayland 兼容。
 - Guest Vulkan 使用 Turnip/KGSL，OpenGL 使用 Zink→Turnip；Host 使用 Android vendor GPU 输出 PICO Surface。
 - 默认 Linux buffer 为 1920×1080；主窗口开启毛玻璃，Linux 内容窗口关闭。
@@ -44,7 +44,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 ### 2.2 命令行环境
 
 - 构建、安装、smoke 和 benchmark 从 WSL2/Linux Bash 发起，复用全局 Android CLI/SDK/NDK、JDK、Gradle/PICO 制品缓存、Rust/Cargo 与可用的 Meson/Ninja/Zig；Arch 额外复用全局交叉编译器和 pacman，Ubuntu 使用项目内受控 Arch 构建域。项目专用 PRoot、ARM sysroot 和交叉库留在项目内，目标包事务不得修改宿主包数据库或密钥环。两发行版统一使用 `scripts/bootstrap-linux.sh` 和 `scripts/build-linux.sh`；入口见 [README](README.md)。
-- Android SDK 与 licenses 由宿主全局工具管理，项目 bootstrap 不安装第二份 SDK/CLI；Gradle 资产任务只调用 Bash/Linux 脚本，APK 只打包本轮 Linux 构建产物。
+- Android SDK 与 licenses 由宿主全局工具管理，项目 bootstrap 不安装第二份 SDK/CLI；Gradle资产任务只调用Bash/Linux脚本；APK中的项目程序只使用本轮编译产物，rootfs及环境补丁仅编入已发布成品的下载清单。
 - 本机覆盖项从 `spatialstudio.local.toml` 读取，标准工具链环境变量与 PATH 用于全局自动发现，Git 只分发参考配置。不得硬编码机器路径、设备序列号或 ADB 地址/端口；业务配置不得使用散落环境变量绕过 schema。
 - 设备入口使用 `scripts/adb-linux.sh` 和 Linux adb 客户端；WSL2 NAT 下可按配置启动 Windows adb USB 服务，防火墙仅放行当前 WSL NAT 子网。
 - 正式入口禁止调用 Windows PowerShell 或 `cmd.exe`。本地模拟器可按配置启动 Windows X Server；引入其它 Windows 工具前先扩展并校验配置 schema。
@@ -66,8 +66,8 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 - 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
 - 入库的上游内容必须使用固定 URL/hash、submodule 或补丁流程；调研记录公开链接和独立结论，不复制项目外本机文件作为输入或证据。
-- PRoot、Mesa、Smithay和第三方依赖锁定版本、commit/hash，记录许可证；系统初始化的rootfs及guest-base按本机实际准备，不要求匹配原开发机产物hash或未分发的冻结目录。
-- 原始rootfs镜像固定配置中的官方来源及摘要，严格验证；本机转码和guest-base产物只记录实际摘要，不比较历史构建输出。初始化版本与来源统一读取versions/manifest.json。pacman 使用 Arch Linux ARM 源并保留签名验证，正式冻结前在大陆无 VPN 真机网络下验证。
+- PRoot、Mesa、Smithay和第三方依赖锁定版本、commit/hash，记录许可证；补丁制作方法和源码修改进入Git，不要求其他开发者复现补丁构建或取得制作机中间材料。APK构建直接复用已发布补丁成品的清单。
+- 原始rootfs固定为20260815、829367415字节及SHA-256 42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319，统一由versions/manifest.json定义；APK或补丁升级均不修改、重制或滚动替换。APK编入多条返回相同字节的国内固定镜像直链，未安装时依次尝试，完整校验后才解包；已有环境不重装。软件仓库镜像不能冒充rootfs镜像，实际直链须完整校验并在大陆无VPN网络验收。高级用户可在终端自行升级，不能据此改变产品初始基线或覆盖其环境。
 - PRoot guest 保持干净的 PATH、pkg-config 和 LD 配置，避免 Termux Bionic 头文件或库污染 Arch glibc。
 
 ## 3. 开发流程
@@ -214,7 +214,7 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 分别记录审核状态、Guest/Host 实现、分发配置和 APK 类型。管理员确认指定版本及适配、完成客户端与服务供给后，才标 `verified` 并勾选应用 TODO；自动矩阵、GPU、安全、性能与 APK 发布独立维护。当前供给使用本地目录和独立 HTTPS 服务，动态验证按第 4 节执行。
 
-GitCode 制品仅包含应用中心完整安装合集和补丁构建固定输入；命名、凭据、上传、引用及清理统一按[GitCode 制品管理](docs/guides/GITCODE.md)执行，其他文档通过链接引用该规范。只有用户明确指定清理仓库与范围后，才分析未使用附件并完整列单供用户审核；获得明确审核确认后，才按批准范围删除，不自行发起清理盘点或删除。
+GitCode制品仅包含最终基础rootfs、应用中心完整安装合集及最终环境补丁成品和它们的分卷；补丁制作材料不上传、不保留对应GitCode直链。基础rootfs的GitCode附件保存固定原始字节，位于国内公共镜像候选之后作为最终保底。发布、分卷、直链及SHA-256按[GitCode制品管理](docs/guides/GITCODE.md)执行。单附件上限须核实，不把2GB示例当作平台事实；远端附件清理仍须明确仓库与范围、完整列单及审核确认。
 
 ### 7.3 阶段 TODO 维护
 
@@ -226,9 +226,9 @@ GitCode 制品仅包含应用中心完整安装合集和补丁构建固定输入
 
 新增配方、维护版本/补丁、生成安装包与客户端清单按 [AppCenterServer 协作约定](AppCenterServer/AGENTS.md)执行。配方位于 `AppCenterServer/apps/<应用或套件>/`，`client-versions/<客户端版本>.json` 同时供客户端注册表和分发工具使用。
 
-每个应用或套件对外只提供一个带名称、版本与内容修订的 tar.gz，包含相对固定 APK 基线的完整依赖、基线升级/GPU/入口包、签名数据库和原始包签名。客户端安全解包后由固定 PackageService 本地安装；内部 pkg 不单独提供直链。
+每个应用或套件对外提供一个带名称、版本与内容修订的逻辑tar.gz，包含相对固定环境基线的完整依赖、必要升级/GPU/入口包、签名数据库和原始包签名。超过单附件阈值时发布多条有序分卷直链，记录各卷和整体大小/SHA-256；全部下载校验、组装并安全解包后由固定PackageService本地安装。内部pkg不单独提供直链。
 
-源码补丁记录理由、适用检查、来源/hash 与补丁/hash；构建核验不代替应用审核。AppCenterServer 文档独立描述供给、客户端生成与分发，不引用仓库外部阶段、项目 skill 或验证文档；README 只讲功能与结构，版本测试和进展写入 TODO 或验证记录。
+源码补丁记录理由、适用检查、来源与远程输入hash；补丁和构建助手由Git版本维护，不对本地脚本或生成结果设置固定哈希门禁。构建核验不代替应用审核。AppCenterServer 文档独立描述供给、客户端生成与分发，不引用仓库外部阶段、项目 skill 或验证文档；README 只讲功能与结构，版本测试和进展写入 TODO 或验证记录。
 
 ### 7.5 测试集维护与使用
 
@@ -240,9 +240,13 @@ GitCode 制品仅包含应用中心完整安装合集和补丁构建固定输入
 
 ### 7.7 APK环境补丁包
 
-环境补丁按[补丁构造与APK构建指南](docs/guides/PATCH-AND-APK-BUILD.md)维护，配方位于environment-patches/，由versions/environment-patches.json选择。补丁编号与环境版本统一使用YYMMDD或YYMMDD-N字符串，按日期及附号比较。补丁脚本、固定输入、预期产物SHA及覆盖证据进入Git；APK每次构建执行所选配方并严格比对完整产物，失败立即中断。设备命令与全部依赖静态随APK提供，禁止运行时联网补齐。
+环境补丁按[补丁制作与APK构建](docs/guides/PATCH-AND-APK-BUILD.md)维护，配方位于environment-patches/，由versions/environment-patches.json明确选择。补丁编号及环境版本使用YYMMDD或YYMMDD-N，按日期及附号比较。制作脚本、说明、安装范围、进度及验证证据进入Git；最终成品在本机制作后上传GitCode，其固定直链、分卷、大小与SHA-256写入同目录artifact.json并提交Git。不为复建上传中间静态材料或保留这些材料的GitCode直链，不要求其他开发者重做或复现补丁。
 
-版本文件包含固定双语声明和日期版本字符串；已有环境文件缺失、被修改或不匹配时跳过全部更新，不补写、不重置，恢复与其它启动供给不得绕过。替代已发布补丁须验证各正式APK配置代表的来源、用户变体与中断状态；正式配置、配方及产物摘要固定用于复建。
+APK构建只校验并编入rootfs镜像和所选补丁成品的下载清单，不包含rootfs、补丁归档或补丁运行负载。已有完整发布清单时直接使用，不执行补丁制作、不下载或重新打包成品、不要求本机制作材料；缺项时明确停止并由维护者显式制作发布。项目自身代码照常编译。环境兼容按固定基础镜像版本、日期环境版本、runtime、架构及真实依赖判断，下载成品严格核对各卷与整体SHA-256。
+
+运行时检查rootfs安装状态和环境版本，仅下载当前路径需要的补丁并按序安装；版本相同或更高不下载、不降级。首次rootfs传输期间不下载补丁；镜像下载校验完成、进入本地解包复制后启动补丁预取，安装前一包时可下载后续包。到达尚未下载完的补丁时显示真实下载进度，完整校验及组装后再安装。下载队列与Guest安装互不阻塞，Guest写入保持单事务和单PRoot。
+
+每个成品包含完整执行内容和依赖，安装阶段仅用已校验本地file仓库、签名及公钥，不执行-Sy/-Su/-Syu或联网取钥。逐包后置检查成功才原子记版，失败即停，保留用户数据，不自动回滚、降级、补偿或恢复旧环境。已有版本文件缺失、修改或不匹配时跳过全部更新及对应补丁预取，不补写、不重置，其他启动供给不得绕过。覆盖包须验证正式配置代表的来源、用户变体与中断状态；正式配置固定引用成品清单。
 
 ## 8. 提交与文档同步
 

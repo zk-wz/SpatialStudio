@@ -27,7 +27,6 @@
     "replace": {
       "usr/bin/imv-wayland": "build/imv"
     },
-    "waylandProtocolsVersion": "1.49-1",
-    "scriptSha256": "d66e5ec92adf710adf80ec9bf60ae879d286ecee6c873182c62f02089d083fef"
+    "waylandProtocolsVersion": "1.49-1"
   }
 }

@@ -65,7 +65,6 @@
       {
         "path": "usr/bin/postman",
         "target": "usr/lib/postman/app/postman",
-        "sha256": "53cd8eb4d8a272faae36fdea7dae2cdf1451c569a6607619508f6d7991307a8a",
         "arguments": [
           "--no-sandbox",
           "--ozone-platform=wayland",

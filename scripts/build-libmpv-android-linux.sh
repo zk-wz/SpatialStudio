@@ -147,7 +147,8 @@ done
 readonly -a MESON=(meson)
 
 # Include global Meson identity without depending on the invocation path.
-build_id="$({ sha256sum "$0" "$MANIFEST" "$ANDROID_NDK_HOME/source.properties" | awk '{print $1}'; meson --version; } | sha256sum | awk '{print $1}')"
+build_state="$(python3 "$REPO_ROOT/scripts/lib/build_state.py" "$0" "$MANIFEST" "$ANDROID_NDK_HOME/source.properties")"
+build_id="${build_state}|$(meson --version)"
 if [[ ! -f "$BUILD_ROOT/.spatial-build-id" ]] || \
     [[ "$(<"$BUILD_ROOT/.spatial-build-id")" != "$build_id" ]]; then
     rm -rf "$BUILD_ROOT/build" "$PREFIX_DIR" "$OUTPUT_DIR" "$HOST_TOOLS_DIR"

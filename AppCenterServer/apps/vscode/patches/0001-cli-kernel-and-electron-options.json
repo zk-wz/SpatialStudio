@@ -4,7 +4,6 @@
     {
       "path": "usr/share/code/bin/code",
       "beforeSha256": "160a47a7a6a97c94b87eb614bc4f060d8d2252306a19122ee06159fff217c2e3",
-      "afterSha256": "4dff010fc182f7f06c1169cd581cb7db518ae181bc6da04f4b1baf8c35827d28",
       "replacements": [
         {
           "old": "if grep -qi Microsoft /proc/version && [ -z \"$DONT_PROMPT_WSL_INSTALL\" ]; then",
@@ -15,7 +14,6 @@
     {
       "path": "usr/share/code/resources/app/out/cli.js",
       "beforeSha256": "9e11f904d53b600a19574159364267f6c2e210f184c8a6614e3d65d7699a6f03",
-      "afterSha256": "43814bb22fdba6c04c177903080cba30d1c2d4c90551124e1c4c89c74ece343e",
       "replacements": [
         {
           "old": "\"ozone-platform\":{type:\"string\"},",

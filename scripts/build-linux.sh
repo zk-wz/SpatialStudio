@@ -20,6 +20,7 @@ bash "$REPO_ROOT/scripts/sync-submodules.sh"
 bash "$REPO_ROOT/scripts/prepare-usvg-linux.sh"
 python3 "$REPO_ROOT/scripts/test_build_input_installation.py"
 python3 "$REPO_ROOT/scripts/test_initial_software.py"
+python3 "$REPO_ROOT/scripts/test_install_device.py"
 python3 "$REPO_ROOT/AppCenterServer/scripts/test_initial_apps.py"
 python3 "$REPO_ROOT/scripts/test_project_config.py"
 python3 "$REPO_ROOT/scripts/test_push_test_cases.py"
@@ -71,7 +72,7 @@ rustc +1.88.0 --edition=2021 --test "$REPO_ROOT/native/crates/wayland-core/src/s
 # assembleDebug above prepares the libalpm build domain for production paging tests.
 bash "$REPO_ROOT/scripts/test-package-pages-linux.sh"
 
-# buildMesa above ensures the locked tarball exists on a fresh checkout.
+# The actual-source regression fetches its locked source independently of the precompiled APK driver.
 python3 "$REPO_ROOT/scripts/test_mesa_kgsl_poll.py"
 
 so="$CARGO_TARGET_DIR/aarch64-linux-android/release/libspatial_native.so"
@@ -98,29 +99,6 @@ for entry in "${apk_entries[@]}"; do
 done
 (( ${#unexpected_abis[@]} == 0 )) || \
     die "APK contains non-arm64-v8a native libraries: ${unexpected_abis[*]}"
-for entry in \
-    assets/rootfs/rootfs-manifest.json \
-    assets/xkb.tar.zst \
-    assets/gpu-mesa.tar.zst \
-    assets/environment-patches/a1.json \
-    assets/guest-base.tar.zst \
-    assets/guest-base-manifest.json \
-    assets/guest-bin/package-service; do
-    [[ -n "${apk_entry_set[$entry]:-}" ]] || die "APK asset missing: $entry"
-done
-unzip -p "$apk" assets/guest-base-manifest.json | python3 -c '
-import json
-import sys
+python3 "$REPO_ROOT/scripts/verify-apk-environment.py" "$apk"
 
-manifest = json.load(sys.stdin)
-required = {"archlinux-appstream-data"}
-packages = set(manifest.get("packages", []))
-missing = sorted(required - packages)
-if missing:
-    raise SystemExit(f"guest-base manifest missing required packages: {missing}")
-for field in ("recipeSha256", "rootfsAssetSha256"):
-    value = manifest.get(field, "")
-    if len(value) != 64:
-        raise SystemExit(f"guest-base manifest missing valid {field}")
-'
 log "BUILD OK: $apk"

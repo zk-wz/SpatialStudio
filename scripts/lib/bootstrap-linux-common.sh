@@ -96,6 +96,8 @@ bootstrap_prepare_arch_build_domain() {
     fi
 
     if ! command -v pacman >/dev/null 2>&1; then
+        # Both PRoot and the native namespace runner use this project mountpoint.
+        mkdir -p "$TOOLS_DIR/arch-host/work"
         # Pin only the isolated x86_64 host; Arch reuses its global tools.
         cat > "$TOOLS_DIR/arch-host/etc/pacman.d/mirrorlist" <<EOF
 Server = https://archive.archlinux.org/repos/$ARCH_HOST_SNAPSHOT/\$repo/os/\$arch

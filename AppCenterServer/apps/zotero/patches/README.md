@@ -6,17 +6,11 @@
 
 原生创建器的返回、异常和cancel原样转发，不在失败后无父重试。事件上下文使用有界弱引用，分派完成即不可使用，不读取输入、按键或文档正文。模态标志不改，网页内容不能借此取得chrome父对象。窗口监听由domwindowopened/domwindowclosed通知管理，不把初始about:blank文档unload当作窗口关闭。接口与语义依据固定版[nsIWindowCreator.idl](https://hg.mozilla.org/releases/mozilla-esr140/raw-file/bd396a1cf6b78bbba84520688be5dc9118e6bf4f/toolkit/components/windowcreator/nsIWindowCreator.idl)、[nsIWindowWatcher.idl](https://hg.mozilla.org/releases/mozilla-esr140/raw-file/bd396a1cf6b78bbba84520688be5dc9118e6bf4f/toolkit/components/windowwatcher/nsIWindowWatcher.idl)、[nsAppStartup.cpp](https://hg.mozilla.org/releases/mozilla-esr140/raw-file/bd396a1cf6b78bbba84520688be5dc9118e6bf4f/toolkit/components/startup/nsAppStartup.cpp)及[nsAppShellService.cpp](https://hg.mozilla.org/releases/mozilla-esr140/raw-file/bd396a1cf6b78bbba84520688be5dc9118e6bf4f/xpfe/appshell/nsAppShellService.cpp)。
 
-包内omni.ja仅改变公共BrowserContentHandler启动入口并添加共享模块，均锁定修改前后SHA-256；应用菜单、窗口URI及业务函数不改。0004-runtime-window-lifecycle.json及同名可审阅patch只把application.ini的App BuildID更新为实际适配构建20261030080328，令既有profile资源缓存自然失效；不每次启动清缓存，不改应用版本或平台BuildID。主ELF、Gecko共享对象和原始启动脚本保持。
+包内omni.ja仅改变公共BrowserContentHandler启动入口并添加共享模块，检查唯一启动入口、模块结构和重复注入，不比较本地生成的归档或模块哈希；应用菜单、窗口URI及业务函数不改。0004-runtime-window-lifecycle.json及同名可审阅patch只把application.ini的App BuildID更新为实际适配构建20261030080328，令既有profile资源缓存自然失效；不每次启动清缓存，不改应用版本或平台BuildID。主ELF、Gecko共享对象和原始启动脚本保持。
 
 程序更新继续使用包级DisableAppUpdate策略交给签名应用中心事务，防止内置更新覆盖受管运行时；同步、扩展及其它保护不改。策略路径为usr/lib/zotero/distribution/policies.json，符合固定Gecko的XREAppDist实现；[Mozilla策略说明](https://firefox-admin-docs.mozilla.org/reference/policies/disableappupdate/)定义该行为。
 
-| 当前输入/结果 | SHA-256 |
-|---|---|
-| 官方10.0.7归档 | `0f43d7c46008b11322dfe3ee9198ac4e1cedc383414b6e6c1c6bc0fd14e2145e` |
-| 原omni.ja | `d66db21fe8ea8db70a21540b51fe2a8fbbedf5bb237951aa9a332670f73fd5bb` |
-| 集成omni.ja | `817b09ee35533dbefd0fb563f25ec17be16e2ca4a4c8fbccebd104d89ac7d71a` |
-| 共享模块 | `3d1bb5a3ebac0db58a8baa8dc62b152e310890f26f4afad478531b491e4f5951` |
-| 包级更新策略 | `e977c3d690224dd727d8761d2c0a66ba41bfd02ae0fd7850c4545d06b5a8e63c` |
+官方下载来源及摘要见[版本锁](../versions/10.0.7-3.json)；本地模块、策略及集成归档不设置固定哈希门禁。
 
 该机制处理运行时明确声明为dialog的chrome窗口，不能把未声明类型、无父且无有效事件来源的任意窗口当作已确定归属。升级运行时需核对接口、标准创建器、启动入口及缓存身份，提升包版本并重新验证原入口和两个独立主窗的归属；构建检查与管理员审核分别维护。
 

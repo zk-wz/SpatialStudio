@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))
-from recipes import APPS, client_documents, recipe, selection, supply_audit_registry, validate_entry_versions, write, build_inputs_hash
+from recipes import APPS, client_documents, recipe, selection, supply_audit_registry, validate_entry_versions, write, build_inputs
 
 spec = importlib.util.spec_from_file_location('imv_source_check', APPS / 'imv/check-source.py')
 source_check = importlib.util.module_from_spec(spec)
@@ -63,9 +63,9 @@ class RecipeTest(unittest.TestCase):
         self.assertEqual('157.0.1', display['softwareVersions']['157.0.1-2'])
         self.assertEqual('157.0', display['softwareVersions']['157.0-2'])
         app = json.loads((APPS / 'firefox/app.json').read_text())
-        expected = build_inputs_hash(app)
+        expected = build_inputs(app)
         app['display'][0]['softwareVersions'] = {'157.0.1-2': '157.0.1'}
-        self.assertEqual(expected, build_inputs_hash(app))
+        self.assertEqual(expected, build_inputs(app))
 
     def test_host_builtin_has_no_download_or_linux_entry_policy(self):
         before, _ = client_documents(APPS / 'client-versions/1.0.15.json')
@@ -312,13 +312,13 @@ class RecipeTest(unittest.TestCase):
         write(self.path, value)
         with self.assertRaisesRegex(ValueError, '未知'): selection(self.path, self.root)
 
-    def test_modified_patch_or_compile_script_requires_new_version_lock(self):
+    def test_missing_patch_or_compile_script_is_rejected(self):
         patch = self.root / 'imv/patches/0001-wheel-sensitivity.patch'
-        patch.write_text(patch.read_text() + '\nchanged\n')
+        patch.unlink()
         with self.assertRaisesRegex(ValueError, '补丁'): recipe('imv', '5.0.1', self.root)
         shutil.copyfile(APPS / 'imv/patches/0001-wheel-sensitivity.patch', patch)
         script = self.root / 'imv/compile.sh'
-        script.write_text(script.read_text() + '\nchanged\n')
+        script.unlink()
         with self.assertRaisesRegex(ValueError, '编译脚本'): recipe('imv', '5.0.1', self.root)
 
     def test_each_supported_application_has_its_exact_package_version(self):
@@ -337,7 +337,7 @@ class RecipeTest(unittest.TestCase):
     def test_manual_display_copy_reaches_client_and_builtin_without_changing_binary_inputs(self):
         path = self.root / 'mousepad/app.json'
         app = json.loads(path.read_text())
-        before = build_inputs_hash(app)
+        before = build_inputs(app)
         app['display'][0]['summary'] = '我编写的简介'
         app['display'][0]['usageInstructions'] = '第一行\n第二行'
         app['display'][0]['description'] = '管理员编辑的详细简介'
@@ -353,10 +353,10 @@ class RecipeTest(unittest.TestCase):
         self.assertNotIn('descriptionSources', row)
         self.assertEqual('第一行\n第二行', row['usageInstructions'])
         self.assertEqual('0.7.0-1', row['version'])
-        self.assertEqual(before, build_inputs_hash(app))
+        self.assertEqual(before, build_inputs(app))
         self.assertTrue(any(d['desktopId'] == 'spatialdesktop-terminal.desktop' for d in catalog['presentations']))
         app['management']['removePackages'] = ['different-package']
-        self.assertNotEqual(before, build_inputs_hash(app))
+        self.assertNotEqual(before, build_inputs(app))
 
     def test_display_copy_rejects_review_state_and_community_identity_in_intro(self):
         path = self.root / 'mousepad/app.json'

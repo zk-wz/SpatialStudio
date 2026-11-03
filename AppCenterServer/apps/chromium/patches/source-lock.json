@@ -10,16 +10,10 @@
     "media/renderers/BUILD.gn": "d7468534bc166785e3c47765802664f0bd88e76b8bf6ce1bcf13125b2665e0c1",
     "media/renderers/default_decoder_factory.cc": "b04215dae7aebe868af366bdc4a01175b04b229861855dd74e336af1689ca58b"
   },
-  "patchSha256": "bda67611a89e94551f55e9465270b877f90c4dd8d50989066cb4b9dcc1077440",
-  "payloadFiles": {
-    "media/renderers/spatial_codec_client.cc": "439c4972933990264fd67344c19283e9dfb6722b83e0c99d8beade3b3b04d0c1",
-    "media/renderers/spatial_codec_client.h": "812774fb4e2546f60a05f02d06eed85569f980af2ca81c0c9d55ffd20d57ffd8",
-    "media/renderers/spatial_video_decoder.cc": "16c858ff9813975b6e4c79aa38327a067d8234055bff4ce3f5284bd2f0669bd0",
-    "media/renderers/spatial_video_decoder.h": "5ea4d7ebc5d2ca995ec303a787500ddf6b8fc3677b20a2381b5b04b70a48fad8"
-  },
-  "appliedSourceFiles": {
-    "media/media_options.gni": "63e12190dbe178265f723b9ec7a3bb56862f2fcd05ce4a401f75b046d9444a25",
-    "media/renderers/BUILD.gn": "4698bc8abaa5d986c1e31ccdbb756e8d7a796313bf9a6072e6b6dbf48a007ec0",
-    "media/renderers/default_decoder_factory.cc": "4d0324e4c8c4bbdbcc763dcf3fac41cc311ef76ab8891676869652a979daaf54"
-  }
+  "payloadFiles": [
+    "media/renderers/spatial_codec_client.cc",
+    "media/renderers/spatial_codec_client.h",
+    "media/renderers/spatial_video_decoder.cc",
+    "media/renderers/spatial_video_decoder.h"
+  ]
 }

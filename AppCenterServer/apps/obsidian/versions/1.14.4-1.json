@@ -65,7 +65,6 @@
       {
         "path": "usr/bin/obsidian",
         "target": "usr/lib/obsidian/obsidian",
-        "sha256": "0a78643bae3c1fa38096ee0bdf4b087a7d5f3e39cbcbbabc5ecf1028474a012f",
         "arguments": [
           "--no-sandbox",
           "--ozone-platform=wayland",

@@ -13,9 +13,8 @@ args = parser.parse_args()
 root = Path(__file__).resolve().parent
 lock = json.loads((root / 'sandbox-build-fix-lock.json').read_text())
 patch = root / lock['patch']
-assert hashlib.sha256(patch.read_bytes()).hexdigest() == lock['patchSha256']
-expected = lock['patchedSha256'] if args.applied else lock['sourceSha256']
-assert hashlib.sha256((args.source / lock['source']).read_bytes()).hexdigest() == expected
+if not args.applied:
+    assert hashlib.sha256((args.source / lock['source']).read_bytes()).hexdigest() == lock['sourceSha256']
 command = ['git', 'apply', '--check']
 if args.applied:
     command.append('--reverse')

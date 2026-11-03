@@ -18,8 +18,7 @@
   },
   "patches": [
     {
-      "file": "patches/0001-sealed-memfd-readonly.patch",
-      "sha256": "c2104d8bcc547a310f7e9506847d656f81db963467796ace146f5d5d97ad08ca"
+      "file": "patches/0001-sealed-memfd-readonly.patch"
     }
   ],
   "source": {
@@ -29,7 +28,6 @@
   },
   "build": {
     "script": "compile.sh",
-    "scriptSha256": "1f52ff1c52e898115e0207a166746b0a302f87e0a3d1615b1cb63365121b200e",
     "replace": {},
     "replaceTree": {
       "usr/lib/firefox": "build/dist/firefox"
@@ -61,12 +59,9 @@
     ]
   },
   "browserDefaults": {
-    "schemaVersion": 1,
-    "scriptSha256": "881b34e8e13737797846741b823cc9ba79285a3656e399f85be44d2b8f67724b"
+    "schemaVersion": 1
   },
   "repackFrom": {
-    "version": "157.0.1-2",
-    "sha256": "960211e2119679b9d3eb16d7321e55138073c24de104c642a451162b74c323ef",
-    "signatureSha256": "a7c06535587ec9c5ba4a885197fb67cccaa3fee02c886e7f56d3b3843898f748"
+    "version": "157.0.1-2"
   }
 }

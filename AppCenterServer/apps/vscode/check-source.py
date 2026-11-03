@@ -22,7 +22,8 @@ for row in json.loads(args.patch.read_text())['files']:
         for change in row['replacements']:
             if data.decode().count(change['old']) != 1:
                 raise SystemExit('补丁原始特征漂移')
-    elif digest == row['afterSha256']:
+    elif all(data.decode().count(change['new']) == 1 and change['old'] not in data.decode()
+             for change in row['replacements']):
         states.add('after')
     else:
         raise SystemExit('补丁目标hash漂移')

@@ -33,7 +33,7 @@ class BrowserPackageTest(unittest.TestCase):
                          'MimeType=x-scheme-handler/http;x-scheme-handler/https;\n')
             stage_defaults(root, {'packageName': 'browser', 'client': [
                 {'categories': ['WebBrowser'], 'desktopId': 'browser.desktop'}]}, {
-                'browserDefaults': {'schemaVersion': 1, 'scriptSha256': hashlib.sha256(SCRIPT.read_bytes()).hexdigest()}})
+                'browserDefaults': {'schemaVersion': 1}})
             hook = (root / 'usr/share/libalpm/hooks/95-browser-default-browser.hook').read_text()
             self.assertIn('When = PostTransaction', hook)
             self.assertIn('Target = browser\n', hook)

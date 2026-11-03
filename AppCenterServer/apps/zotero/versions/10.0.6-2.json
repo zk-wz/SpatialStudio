@@ -14,8 +14,7 @@
   },
   "patches": [
     {
-      "file": "patches/0001-preferences-declared-parent.json",
-      "sha256": "b8948e1630a79091904efb8f02d12f0e784109063bac7300a60f26aea08dcf6b"
+      "file": "patches/0001-preferences-declared-parent.json"
     }
   ],
   "source": {
@@ -67,8 +66,7 @@
     "commandEntries": [
       {
         "path": "usr/bin/zotero",
-        "target": "usr/lib/zotero/zotero",
-        "sha256": "49a6f4b50321bbb608dbfbe55c156c11fe91d719e015e5272231567aa041df83"
+        "target": "usr/lib/zotero/zotero"
       }
     ]
   },

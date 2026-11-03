@@ -4,7 +4,6 @@ import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
-import com.zkwz.spatialstudio.rootfs.RootfsManager
 import com.zkwz.spatialstudio.rootfs.InitializationReporter
 import com.zkwz.spatialstudio.runtime.api.ErrorCode
 import kotlinx.coroutines.CancellationException
@@ -19,11 +18,8 @@ sealed interface ProvisionState {
 }
 
 /**
- * Offline guest-base check + host-side staging (foot.ini if missing, guest
- * test clients, GPU probes). Device-side `pacman -Syu` for foot/yay is
- * forbidden: they arrive via the APK guest-base overlay at rootfs extract
- * time. GPU provision stays independent (Mesa APK asset + a full signed
- * `pacman -Syu --needed` of loader packages after wiping stale sync dbs).
+ * Offline guest-base check and host-side staging. Package installation uses
+ * only the APK's staged file repository and database, without refresh or system upgrade.
  */
 class GuestProvisioner(
     private val supervisor: RuntimeSupervisor,
@@ -32,11 +28,32 @@ class GuestProvisioner(
     private val readGpuProbe: (name: String) -> ByteArray?,
     private val readMesaAsset: () -> ByteArray?,
     private val prepareApplicationDefaults: (File) -> Unit = {},
+    private val environmentUpdatesAllowed: () -> Boolean = { true },
 ) {
 
     private suspend fun withRootfsUse(writesPackages: Boolean = false, action: suspend () -> Boolean): Boolean {
         val lease = supervisor.tryAcquireProvisionUse(writesPackages) ?: return false
         return lease.use { action() }
+    }
+
+    suspend fun applyEnvironmentPatch(source: File, from: String, target: String, step: String, beforeWrite: () -> Unit = {}): Boolean {
+        if (!supervisor.startSession()) return false
+        return withRootfsUse(writesPackages = true) {
+            com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(from)
+            com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(target)
+            require(step.matches(Regex("[a-z][a-z0-9-]{0,47}")))
+            beforeWrite()
+            val runtime = File(rootfsBase.parentFile.parentFile, "runtime")
+            val destination = File(runtime, "environment-patches/$target")
+            if (!destination.exists()) check(source.copyRecursively(destination, overwrite = false))
+            for (script in listOf("apply.sh", "verify.sh")) {
+                check(File(destination, script).isFile)
+                val result = supervisor.launchProvisionCommand(listOf("/usr/bin/bash",
+                    "/run/spatialdesktop/environment-patches/$target/$script", from, target, step), 300_000)
+                if (!exitedOk(result)) return@withRootfsUse false
+            }
+            true
+        }
     }
 
     private val inFlight = AtomicBoolean(false)
@@ -58,7 +75,7 @@ class GuestProvisioner(
 
     /**
      * Offline: `/usr/bin/foot` from the guest-base overlay is enough to open
-     * a terminal. No network, no session, no pacman -Syu.
+     * a terminal. No network, session or package transaction.
      */
     suspend fun ensureProvisioned(): Boolean = withRootfsUse { ensureProvisionedWithLease() }
 
@@ -76,7 +93,6 @@ class GuestProvisioner(
                 )
                 return false
             }
-            ensureMirrorlist()
             stageHostFiles()
             marker.parentFile?.mkdirs()
             marker.writeText("guest-base-v1\nfoot\nyay\n")
@@ -177,6 +193,7 @@ class GuestProvisioner(
             progress.skip("gpu-files")
             return true
         }
+        if (!environmentUpdatesAllowed()) return false
         progress.begin("gpu-runtime")
         try {
             val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
@@ -196,20 +213,11 @@ class GuestProvisioner(
                 )
                 return false
             }
-            // 1. runtime packages (loader + glvnd dispatcher + libdrm +
-            //    mesa's runtime lib deps). vulkan-tools ships vkcube/vulkaninfo
-            //    for real-app evidence; never a Gate dependency.
-            // Stale overlay/rootfs sync filenames 404; wipe then full -Syu
-            // --needed. Never a bare -Sy (partial upgrade).
-            RootfsManager.wipeStaleSyncDatabases(rootfsBase)
-            val install = runManagedPackageCommand(
-                argv = listOf(
-                    "/usr/bin/pacman", "-Syu", "--needed", "--noconfirm", "--noprogressbar",
-                    "--disable-download-timeout",
-                ) + runtimeTargets,
-                timeoutMs = 900_000,
-            )
-            if (!exitedOk(install)) {
+            // Install only missing runtime dependencies from the staged offline database.
+            if (runtimeTargets.isNotEmpty() && !exitedOk(runManagedPackageCommand(
+                    argv = listOf("/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--noprogressbar") + runtimeTargets,
+                    timeoutMs = 900_000,
+                ))) {
                 StructuredLog.event(
                     LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
                     result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
@@ -261,24 +269,6 @@ class GuestProvisioner(
         }
     }
 
-    /** Host-side write: device-validated mainland mirror list (idempotent). */
-    private fun ensureMirrorlist() {
-        if (File(rootfsBase,"etc/spatialdesktop/appcenter-pacman.conf").isFile) return
-        val mirrorlist = File(rootfsBase, "etc/pacman.d/mirrorlist")
-        val current = runCatching { mirrorlist.readText() }.getOrDefault("")
-        if (current.contains("mirrors.nju.edu.cn")) return
-        mirrorlist.parentFile?.mkdirs()
-        runCatching { java.nio.file.Files.deleteIfExists(mirrorlist.toPath()) }
-        mirrorlist.writeText(
-            "# SpatialDesktop-maintained Arch Linux ARM mirrors (device-validated, §14.6)\n" +
-                "Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo\n" +
-                "Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo\n" +
-                "Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo\n" +
-                "Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo\n" +
-                "Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo\n",
-        )
-    }
-
     /**
      * Official Arch Linux ARM tarball ships `archlinuxarm-keyring` files but
      * no `/etc/pacman.d/gnupg`. A mere gnupg directory is not enough — uid 1000
@@ -294,6 +284,14 @@ class GuestProvisioner(
      * inside the caller's package-write lease and the supervisor's protected guest tree.
      */
     private suspend fun runManagedPackageCommand(argv: List<String>, timeoutMs: Long): LaunchOutcome {
+        prepareOfflineKeyring()
+        if (argv.firstOrNull() == "/usr/bin/pacman") {
+            val config = File(rootfsBase, "etc/spatialdesktop/appcenter-pacman.conf")
+            val source = File(rootfsBase, "etc/spatialdesktop/appcenter-source").readText().trim()
+            require(source.matches(Regex("file:///usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))
+            require(config.readText() == offlineRepositoryConfig(source)) { "Offline package configuration changed" }
+            require(File(rootfsBase, "var/lib/pacman/sync/spatial.db").isFile) { "Offline package database missing" }
+        }
         val fixed = if (argv.firstOrNull() == "/usr/bin/pacman")
             listOf(argv.first(), "--config", "/etc/spatialdesktop/appcenter-pacman.conf") + argv.drop(1)
         else argv
@@ -354,7 +352,7 @@ class GuestProvisioner(
             }
             if (missing.isNotEmpty()) {
                 progress.begin("applications")
-                val installed = runManagedPackageCommand(listOf("/usr/bin/pacman", "-Syu", "--needed",
+                val installed = runManagedPackageCommand(listOf("/usr/bin/pacman", "-S", "--needed",
                     "--noconfirm", "--noprogressbar") + missing, 900_000)
                 if (!exitedOk(installed)) return@withRootfsUse false
                 for (target in targets) {
@@ -429,6 +427,7 @@ class GuestProvisioner(
 
     /** Initializes a missing keyring locally, without upgrading or changing foot state. */
     private suspend fun ensureKeyring(progress: InitializationReporter = InitializationReporter.None): Boolean {
+        prepareOfflineKeyring()
         if (keyringPopulated()) {
             progress.skip("keyring-init")
             progress.skip("keyring-populate")
@@ -485,9 +484,21 @@ class GuestProvisioner(
         check(file.isFile) { "Package exclusions unavailable" }
     }
 
+    /** Package signing keys must be bundled; missing keys fail without contacting a keyserver. */
+    private fun prepareOfflineKeyring() {
+        val directory = File(rootfsBase, "etc/pacman.d/gnupg")
+        directory.mkdirs()
+        val config = File(directory, "gpg.conf")
+        check(!java.nio.file.Files.isSymbolicLink(directory.toPath()) &&
+            !java.nio.file.Files.isSymbolicLink(config.toPath())) { "Invalid package keyring path" }
+        val policy = "\n# SpatialStudio offline package verification\nno-auto-key-retrieve\nauto-key-locate clear\ndisable-dirmngr\n"
+        val current = if (config.isFile) config.readText() else ""
+        if (!current.endsWith(policy)) config.appendText(policy)
+    }
+
     /**
      * Initializes the pacman keyring (local, seconds). Used by PackageService
-     * before the first signed transaction; never triggers -Syu and never
+     * before the first signed transaction; never upgrades packages and never
      * blocks opening a terminal.
      */
     suspend fun ensureKeyringReady(): Boolean = withRootfsUse(writesPackages = true) { ensureKeyringReadyWithLease() }
@@ -598,7 +609,7 @@ class GuestProvisioner(
 
     private fun exitedOk(outcome: LaunchOutcome): Boolean {
         val completed = outcome as? LaunchOutcome.Completed ?: return false
-        return completed.exit.exitCode == 0
+        return completed.exit.exitCode == 0 && completed.exit.signal == null
     }
 
     private fun failProvision(detail: String, outcome: LaunchOutcome) {
@@ -627,7 +638,7 @@ class GuestProvisioner(
             "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
             "libxml2", "zstd", "systemd-libs",
         )
-        private const val GPU_PROVISION_REV = "gpu-rev-17-mesa-26.2.2-a8xx-gmem-resolve-mode"
+        private const val GPU_PROVISION_REV = "gpu-rev-18-mesa-26.2.2-offline-install"
 
         private val LEGACY_GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash

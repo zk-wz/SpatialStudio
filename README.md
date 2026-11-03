@@ -27,7 +27,7 @@ Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、
 
 ### 构建 Debug APK
 
-构建从官方来源取得固定摘要的rootfs，并按[初始软件补丁配置](versions/environment-patches.json)下载GitCode固定的编译后预装软件，组装并核验a1后打包，无需本机重新从滚动包库安装预装软件或预先启动应用服务；需要从应用中心下载其它软件时，再按[应用中心搭建指南](docs/guides/APP-CENTER.md)准备服务。完成上述首次配置后，默认只编译打包并检查模块边界：
+APK仅编入固定rootfs的国内镜像及所选最终环境补丁清单。rootfs依次尝试南大、北外、哈工大及GitCode保底，全部使用固定大小和SHA-256；补丁直接下载已发布成品。制作与发布见[补丁指南](docs/guides/PATCH-AND-APK-BUILD.md)，分卷见[GitCode规范](docs/guides/GITCODE.md)，运行验收见[Phase 8](docs/progress/phases/phase-8.md)。首次缺少ARM编译依赖时显式执行`bash scripts/prepare-arm-sysroot-linux.sh`；已有成品清单及工具链直接复用，不制作补丁。Debug编译打包与模块边界检查使用：
 
 ```bash
 source scripts/lib/linux-common.sh
@@ -55,8 +55,8 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 |---|---|
 | [CONFIGURATION.md](docs/guides/CONFIGURATION.md) | 本机配置、ADB 连接和本地显示环境 |
 | [APP-CENTER.md](docs/guides/APP-CENTER.md) | 恢复应用供给、搭建本地目录和 HTTPS 文件服务 |
-| [GITCODE.md](docs/guides/GITCODE.md) | 两类制品的发布命名、凭据、上传、引用及过期清理 |
-| [PATCH-AND-APK-BUILD.md](docs/guides/PATCH-AND-APK-BUILD.md) | APK 离线环境补丁、版本文件、构建校验与支持起点覆盖验证 |
+| [GITCODE.md](docs/guides/GITCODE.md) | 最终制品发布、分卷校验、凭据、直链与清理 |
+| [PATCH-AND-APK-BUILD.md](docs/guides/PATCH-AND-APK-BUILD.md) | 固定rootfs网络安装、补丁制作发布、APK清单与顺序更新 |
 | [TEST-CASES.md](docs/guides/TEST-CASES.md) | 测试素材维护、生成和上传 |
 | [DEVICE-APPS.md](docs/guides/DEVICE-APPS.md) | 启动真机管理页、终端、播放器和 Linux 应用 |
 | [LOCAL-EMULATOR.md](docs/guides/LOCAL-EMULATOR.md) | 可选的本地 Linux 图形对照环境 |

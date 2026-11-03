@@ -62,8 +62,7 @@
     "commandEntries": [
       {
         "path": "usr/bin/zotero",
-        "target": "usr/lib/zotero/zotero",
-        "sha256": "49a6f4b50321bbb608dbfbe55c156c11fe91d719e015e5272231567aa041df83"
+        "target": "usr/lib/zotero/zotero"
       }
     ]
   },

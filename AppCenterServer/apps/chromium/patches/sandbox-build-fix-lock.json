@@ -2,7 +2,5 @@
   "upstreamVersion": "153.0.8010.36",
   "source": "media/gpu/sandbox/hardware_video_decoding_sandbox_hook_linux.cc",
   "sourceSha256": "48f5d4281feacdae55a0881a573074b5a70e1378417aaddd51d701aa86700155",
-  "patchedSha256": "4e481b7b0c812bc9f5ef94a92bee43a68002ec80db2128572d25742e9d00f384",
-  "patch": "0002-linux-decoder-sandbox-logging-include.patch",
-  "patchSha256": "b4ff227fb7f0f98d7eeb3cfc68515957d865163c714e5b89fb8a97ba26daa570"
+  "patch": "0002-linux-decoder-sandbox-logging-include.patch"
 }

@@ -60,7 +60,6 @@
       {
         "path": "usr/bin/code",
         "target": "usr/share/code/bin/code",
-        "sha256": "160a47a7a6a97c94b87eb614bc4f060d8d2252306a19122ee06159fff217c2e3",
         "arguments": [
           "--ozone-platform=wayland",
           "--use-gl=angle",

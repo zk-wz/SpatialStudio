@@ -14,8 +14,7 @@
   },
   "patches": [
     {
-      "file": "patches/0001-cli-kernel-and-electron-options.json",
-      "sha256": "bf737b9dc64bbb3aa3e29ad98f1ab41fbd19ec162b83c831cb582058e60650b4"
+      "file": "patches/0001-cli-kernel-and-electron-options.json"
     }
   ],
   "source": {
@@ -65,7 +64,6 @@
       {
         "path": "usr/bin/code",
         "target": "usr/share/code/bin/code",
-        "sha256": "4dff010fc182f7f06c1169cd581cb7db518ae181bc6da04f4b1baf8c35827d28",
         "arguments": [
           "--ozone-platform=wayland",
           "--no-sandbox",

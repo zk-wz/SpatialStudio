@@ -14,8 +14,7 @@
   },
   "patches": [
     {
-      "file": "patches/desktop-wayland-license.json",
-      "sha256": "a85a6a4fd2d3744ab3656099274dc07025bb10bb1b2c109608d08f83803cf60d"
+      "file": "patches/desktop-wayland-license.json"
     }
   ],
   "source": {
@@ -70,7 +69,6 @@
       {
         "path": "usr/bin/tabby",
         "target": "opt/Tabby/tabby",
-        "sha256": "1632f6728c74ab8cf81eadee8965e0c1fb806eda7d42ed10bbf1eec2adc08eef",
         "arguments": [
           "--no-sandbox",
           "--ozone-platform=wayland",

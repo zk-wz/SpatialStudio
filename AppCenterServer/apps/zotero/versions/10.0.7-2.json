@@ -14,8 +14,7 @@
   },
   "patches": [
     {
-      "file": "patches/0003-runtime-build-identity.json",
-      "sha256": "188950194f826c0cdfee7b45d1f0ad35b23a0622154cb291d88b883f68552ebe"
+      "file": "patches/0003-runtime-build-identity.json"
     }
   ],
   "source": {
@@ -67,8 +66,7 @@
     "commandEntries": [
       {
         "path": "usr/bin/zotero",
-        "target": "usr/lib/zotero/zotero",
-        "sha256": "49a6f4b50321bbb608dbfbe55c156c11fe91d719e015e5272231567aa041df83"
+        "target": "usr/lib/zotero/zotero"
       }
     ]
   },
@@ -92,16 +90,10 @@
     "path": "usr/lib/zotero/distribution/policies.json",
     "policies": {
       "DisableAppUpdate": true
-    },
-    "sha256": "e977c3d690224dd727d8761d2c0a66ba41bfd02ae0fd7850c4545d06b5a8e63c"
+    }
   },
   "geckoWindowContext": {
     "schemaVersion": 1,
-    "path": "usr/lib/zotero/app/omni.ja",
-    "beforeSha256": "d66db21fe8ea8db70a21540b51fe2a8fbbedf5bb237951aa9a332670f73fd5bb",
-    "afterSha256": "49d8fcec4f44245b9e93713ed366ba8c3f62073aec8ee6d17df5e4e41d8120bd",
-    "bootstrapBeforeSha256": "2d5a475bd0f9cd8f2e6c8a2ec6eb036bdffcabe4487549adf831823afb7f49f1",
-    "bootstrapAfterSha256": "ef612f6f186d2bcaefee7811c14a4916f06f8dd1bda5e4f5c7eb8be6b8afce65",
-    "moduleSha256": "03f09afb31ba48066c7d374e8eb205d3b5867e4a39df355b654cc282251e4124"
+    "path": "usr/lib/zotero/app/omni.ja"
   }
 }

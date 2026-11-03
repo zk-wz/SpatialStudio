@@ -27,6 +27,8 @@ class InitialApplicationsTest {
     @Test fun `staging repairs corrupt cache and keeps real package management separate`() {
         val root = temporary.newFolder(); val apps = apps()
         apps.stage(root)
+        assertEquals("db", File(root, "var/lib/pacman/sync/spatial.db").readText())
+        assertEquals("sig", File(root, "var/lib/pacman/sync/spatial.db.sig").readText())
         val payload = File(root, apps.guestRepository.removePrefix("/") + "/example.pkg.tar.xz")
         payload.writeText("corrupt")
         apps.stage(root)

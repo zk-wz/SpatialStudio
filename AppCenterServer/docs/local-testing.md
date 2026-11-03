@@ -18,7 +18,7 @@ GitCode 仅供开发机恢复安装包，运行中的客户端仍访问本机 HT
 
 下载逐个执行 Range 续传、整体 SHA-256 和成员校验，成功后原子公开完整包；以本机 RSA-3072 目录密钥签署完整批次的元数据，内部包/数据库原签名保持。运行中的两个服务自动识别新增的签名发布与安装包，补下载后客户端重试即可，无需重启。修改端口、来源 ID、地址或证书仍需重启服务并重建相应客户端。
 
-公开清单固定批次及 selection，源码默认客户端由 apps/defaults.json 选择。两者不匹配或本地包不齐仅记录 Debug 构建警告；实际安装必须匹配 APK 固定版本、启动契约及底座并通过签名。下载恢复使用本机目录信任，构建资产按 APK 补丁配置准备。验证见[恢复记录](bootstrap-validation.md)。
+公开清单固定批次及 selection，源码默认客户端由 apps/defaults.json 选择。本地包不齐仅记录Debug构建警告；已配置目录不匹配所选清单或环境版本时直接报错。实际安装必须匹配APK固定版本、启动契约及环境版本并通过签名。下载恢复使用本机目录信任，构建资产按 APK 补丁配置准备。验证见[恢复记录](bootstrap-validation.md)。
 
 ## 配置与版本
 
@@ -46,7 +46,7 @@ GitCode 的制品范围、Tag、标题、凭据、上传、复用和清理统一
 |recipeVersion|选择供给锁文件|源码配方版本与包版本不同时明确填写|
 |launchProfileId|APK启动契约与服务身份匹配|实质启动适配变化维护新profile并确认受影响应用|
 |releaseId|不可变签名目录、URL及依赖集合|目录内容或包文件改变时发布新ID|
-|runtime/base/overlay hash|应用与实际运行基线兼容|变更时评估制品输入与受影响验证范围|
+|runtime/rootfsVersion/environmentVersion|应用与实际运行环境兼容|按基础镜像、日期环境版本及真实包依赖维护，不比较本机归档摘要|
 
 ## 按修改类型维护
 
@@ -95,13 +95,11 @@ binary制品发布可直接扩充已验签输入快照，仅允许增加版本/h
 所选配方和制品必须使用新包版本与新文件名；不能覆盖已签字节或改变冻结依赖。
 旧输入仍作为构建来源保存，发布目录使用新release ID。该选项不适用于依赖更新。
 
-显式update-binary的厂商包不依赖其它应用的源码编译输出：其构建来源必须能追溯到已签快照，并保持相同APK base/overlay/runtime/架构；发布仍逐项核对配方锁定依赖的版本、包与签名字节。源码应用继续要求原构建输入兼容，不能套用厂商包的规则；源码模式可从锁定上游基包或已签适配包生成发布，最终身份始终为packageVersion。
+显式update-binary的厂商包不依赖其它应用的源码编译输出：其构建来源必须能追溯到已签快照，并保持相同基础镜像版本、日期环境版本、runtime和架构；发布仍逐项核对配方锁定依赖的版本、包与签名字节。源码应用继续要求原构建输入兼容，不能套用厂商包的规则；源码模式可从锁定上游基包或已签适配包生成发布，最终身份始终为packageVersion。
 
-启动profile改变但包及依赖不变时，对每个改变的入口显式传入`--update-launch-profile <appId>`。只允许已签快照中存在且appId、desktopId、packageName不变的入口；profile必须实际改变，未知、重复、未选择的入口或未显式指定的repository/source身份变化均拒绝。全部包/签名、base/overlay及依赖快照校验照常执行，新发布保留旧快照而不改写其签名内容。
+启动profile改变但包及依赖不变时，对每个改变的入口显式传入`--update-launch-profile <appId>`。只允许已签快照中存在且appId、desktopId、packageName不变的入口；profile必须实际改变，未知、重复、未选择的入口或未显式指定的repository/source身份变化均拒绝。包身份/签名、环境版本及依赖快照校验照常执行，新发布保留旧快照而不改写其签名内容。
 
-复用制品须核验其原输入快照签名和来源hash、相同APK base/overlay/runtime/架构、全部原有
-应用/依赖版本及包/签名字节一致；允许增包及数据型共享入口规则包变化。回执保留原
-sourceSnapshotSha256；依赖改变需重新评估构建，同版本已发布包不可覆盖。
+复用制品须核验输入快照签名、基础镜像版本、日期环境版本、runtime、架构及应用/依赖版本；允许增包及数据型共享入口规则包变化。构建回执保存结构化配方、版本输入和依赖身份，不以本地产物或本地快照的哈希判断兼容；依赖改变需重新评估构建，同一发布不可覆盖。
 
 4. 首次配置文件服务时生成匹配下载主机SAN的TLS证书；已有证书需核对可达主机：
 
@@ -109,7 +107,7 @@ sourceSnapshotSha256；依赖改变需重新评估构建，同版本已发布包
 python3 AppCenterServer/scripts/init-local-files.py
 ```
 
-5. 内部标准包就绪后生成新的统一冻结数据库，重新封装每款完整依赖合集，再签署schema v4目录；HTTPS文件目录只发布tar.gz：
+5. 内部标准包就绪后生成新的统一冻结数据库，重新封装每款完整依赖合集，再签署schema v5目录；HTTPS文件目录只发布tar.gz：
 
 ```bash
 python3 AppCenterServer/scripts/build-release.py \
@@ -192,7 +190,7 @@ python3 AppCenterServer/scripts/publish-links.py \
 ```
 
 导入前检查匿名访问、TLS、重定向、Range、size和完整hash；同版本相同内容修订不能覆盖不同字节。
-客户端仅支持schema v4，不保留逐依赖公网下载回退。
+客户端仅支持schema v5，不保留逐依赖公网下载回退。
 
 完整制品核验（目录签名、每个合集size/hash、内部成员与gzip CRC、应用版本和统一DB）：
 
@@ -203,4 +201,4 @@ python3 AppCenterServer/scripts/verify-bundles.py --release-id <新发布ID>
 
 切换本机来源前，可用--release-id核验指定已发布目录。
 
-指定应用子集的上传与恢复清单生成见[GitCode 制品管理](../../docs/guides/GITCODE.md#上传应用中心合集)。
+指定应用子集的上传与恢复清单生成见[GitCode 制品管理](../../docs/guides/GITCODE.md#上传与登记成品)。

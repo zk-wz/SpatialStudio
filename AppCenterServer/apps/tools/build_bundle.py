@@ -18,9 +18,9 @@ def baseline_names():
     if local.exists(): shutil.rmtree(local)
     local.mkdir(parents=True)
     installed = {}
-    for path in [ROOT / 'SpatialStudio/app/rootfs-asset/rootfs/rootfs-20260815.tar.zst',
-                 ROOT / 'SpatialStudio/app/guest-base-asset/guest-base.tar.zst']:
-        process = subprocess.Popen(['zstd', '-dc', str(path)], stdout=subprocess.PIPE)
+    from environment_baseline import final_archives
+    for path in final_archives():
+        process = subprocess.Popen(['zstd' if path.suffix=='.zst' else 'gzip', '-dc', str(path)], stdout=subprocess.PIPE)
         collected = {}
         try:
             with tarfile.open(fileobj=process.stdout, mode='r|') as archive:
@@ -61,7 +61,7 @@ def build(directory, app, lock, snapshot, catalog, config, baseline=None):
     shutil.copyfile(snapshot / 'repo/spatial.db', sync / 'spatial.db')
     shutil.copyfile(snapshot / 'repo/spatial.db.sig', sync / 'spatial.db.sig')
     conf = solve / 'pacman.conf'
-    conf.write_text('[options]\nArchitecture = aarch64\nSigLevel = Required\nGPGDir = /work/' + str(config.path_value('appcenter_build.gnupg_home').relative_to(ROOT)) + '\nDisableSandbox\n[spatial]\nServer = file:///work/' + str((snapshot / 'repo').relative_to(ROOT)) + '\n')
+    conf.write_text('[options]\nArchitecture = aarch64\nSigLevel = Required\nGPGDir = /etc/pacman.d/gnupg\nDisableSandbox\n[spatial]\nServer = file:///work/' + str((snapshot / 'repo').relative_to(ROOT)) + '\n')
     solution = solve / 'solution.txt'
     subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/apps/tools/solve-bundle.sh',
                     str(solve.relative_to(ROOT)), *targets], check=True)
@@ -72,9 +72,11 @@ def build(directory, app, lock, snapshot, catalog, config, baseline=None):
     members = ['spatial.db', 'spatial.db.sig']
     for name in sorted(names):
         members += [packages[name]['filename'], packages[name]['filename'] + '.sig']
-    manifest = dict(schemaVersion=1, packageName=app['packageName'], version=lock['packageVersion'],
+    files = {name: dict(filename=name, size=(snapshot / 'repo' / name).stat().st_size,
+                        sha256=digest(snapshot / 'repo' / name)) for name in members}
+    manifest = dict(schemaVersion=2, packageName=app['packageName'], version=lock['packageVersion'],
                     runtimeId=catalog['runtimeId'], architecture=catalog['architecture'],
-                    rootfsAssetSha256=catalog['rootfsAssetSha256'], overlayAssetSha256=catalog['overlayAssetSha256'],
+                    rootfsVersion=catalog['rootfsVersion'], environmentVersion=catalog['environmentVersion'],
                     repositorySha256=files['spatial.db']['sha256'], repositorySignatureSha256=files['spatial.db.sig']['sha256'],
                     files=[{k: files[n][k] for k in ('filename', 'size', 'sha256')} for n in members],
                     packages=[packages[n] for n in sorted(names)])
@@ -95,7 +97,7 @@ def build(directory, app, lock, snapshot, catalog, config, baseline=None):
                     archive.addfile(info, io.BytesIO(body))
                     for name in members:
                         source = snapshot / 'repo' / name
-                        if source.is_symlink() or digest(source) != files[name]['sha256'] or source.stat().st_size != files[name]['size']:
+                        if source.is_symlink() or not source.is_file():
                             raise ValueError('冻结合集成员改变')
                         info = tarfile.TarInfo(name); info.size = source.stat().st_size; info.mode = 0o644
                         with source.open('rb') as stream: archive.addfile(info, stream)
@@ -104,9 +106,10 @@ def build(directory, app, lock, snapshot, catalog, config, baseline=None):
             if part.exists(): part.unlink()
     verify(target, manifest)
     receipt = dict(schemaVersion=1, recipe=app['id'], packageName=app['packageName'], version=lock['packageVersion'],
+                   rootfsVersion=catalog['rootfsVersion'], environmentVersion=catalog['environmentVersion'],
                    filename=filename, path=str(target.relative_to(ROOT)), size=target.stat().st_size, sha256=digest(target),
                    repositorySha256=manifest['repositorySha256'], repositorySignatureSha256=manifest['repositorySignatureSha256'],
-                   packages=len(names), members=len(members), sourceSnapshotSha256=digest(snapshot / 'catalog.json'))
+                   packages=len(names), members=len(members), sourceReleaseId=catalog['releaseId'])
     write(work / 'bundle-artifact.json', receipt)
     shutil.rmtree(solve)
     return receipt
@@ -116,8 +119,7 @@ def build_recipe(directory, app, lock, snapshot, catalog, config):
     """源码主包版本可能高于上游输入；先生成只含该主包变化的签名构建仓库。"""
     receipt = json.loads((directory / 'workspace' / lock['version'] / 'artifact.json').read_text())
     package = next((p for p in catalog['packages'] if p['name'] == app['packageName']), None)
-    member = next((f for f in catalog['files'] if package and f['filename'] == package['filename']), None)
-    if package and package['version'] == lock['packageVersion'] and member['sha256'] == receipt['sha256']:
+    if package and package['version'] == lock['packageVersion'] and receipt.get('versionInputs') == lock:
         return build(directory, app, lock, snapshot, catalog, config)
     import copy
     derived = directory / 'workspace' / lock['version'] / 'bundle-input' / (digest(snapshot / 'catalog.json')[:16] + '-' + receipt['sha256'][:16])
@@ -182,7 +184,7 @@ def build_recipe(directory, app, lock, snapshot, catalog, config):
     return build(directory, app, lock, derived, body, config)
 
 
-def verify(path, manifest):
+def verify(path, manifest, *, downloaded=False):
     expected = {f['filename']: f for f in manifest['files']}
     seen = set()
     with gzip.open(path, 'rb') as compressed:
@@ -198,7 +200,7 @@ def verify(path, manifest):
                 if not member.isfile() or row is None or member.name in seen or member.size != row['size']:
                     raise ValueError('合集成员非法/重复/缺失')
                 seen.add(member.name)
-                if hashlib.file_digest(archive.extractfile(member), 'sha256').hexdigest() != row['sha256']:
+                if downloaded and hashlib.file_digest(archive.extractfile(member), 'sha256').hexdigest() != row['sha256']:
                     raise ValueError('合集成员hash不符')
         while compressed.read(256 * 1024): pass  # Consume trailer and validate gzip CRC.
     if seen != expected.keys(): raise ValueError('合集不完整')

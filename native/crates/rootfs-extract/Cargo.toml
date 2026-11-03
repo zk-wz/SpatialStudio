@@ -9,7 +9,7 @@ tar = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 libc = "0.2"
+flate2 = "1"
 
 [dev-dependencies]
 tempfile = "3"
-flate2 = "1"

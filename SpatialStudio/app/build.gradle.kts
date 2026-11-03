@@ -64,11 +64,10 @@ fun Exec.linuxScript(
 val prepareInitialSoftware = tasks.register<Exec>("prepareInitialSoftware") {
     workingDir = rootProject.file("..")
     commandLine("python3", "scripts/initial-software/prepare.py")
-    dependsOn("fetchRootfs")
-    inputs.files(rootProject.file("../versions/environment-patches.json"), rootProject.file("../versions/manifest.json"))
+    inputs.files(rootProject.file("../versions/environment-patches.json"), rootProject.file("../versions/manifest.json"), rootProject.file("../versions/rootfs-download.json"))
     inputs.dir(rootProject.file("../scripts/initial-software"))
     inputs.files(fileTree(rootProject.file("../environment-patches")) {
-        include("*/inputs.json", "*/patch.json", "*/install-plan.json", "*/progress.json", "*/recovery.json", "*/recipe-sources.json")
+        include("*/artifact.json", "*/patch.json", "*/install-plan.json", "*/progress.json")
         exclude("*/workspace/**")
     })
     outputs.upToDateWhen { false }
@@ -76,7 +75,7 @@ val prepareInitialSoftware = tasks.register<Exec>("prepareInitialSoftware") {
 val prepareInitialBuildSysroot = tasks.register<Exec>("prepareInitialBuildSysroot") {
     workingDir = rootProject.file("..")
     commandLine("python3", "scripts/initial-software/prepare.py", "--group", "sysroot")
-    inputs.files(fileTree(rootProject.file("../environment-patches")) { include("*/inputs.json"); exclude("*/workspace/**") })
+    inputs.files(fileTree(rootProject.file("../environment-patches")) { include("*/artifact.json"); exclude("*/workspace/**") })
     outputs.dir(rootProject.file("../tools/arch-arm-sysroot"))
 }
 val prepareGuestIme = tasks.register("prepareGuestIme") { dependsOn(prepareInitialSoftware) }
@@ -199,6 +198,7 @@ val buildLibmpvAndroid = tasks.register<Exec>("buildLibmpvAndroid") {
     linuxScript("../scripts/build-libmpv-android-linux.sh")
     inputs.files(
         rootProject.file("../scripts/build-libmpv-android-linux.sh"),
+        rootProject.file("../scripts/lib/build_state.py"),
         rootProject.file("../scripts/lib/linux-common.sh"),
         rootProject.file("../versions/manifest.json"),
         project(":media-bridge").file("src/main/cpp/spatial_media_jni.cpp"),
@@ -312,6 +312,7 @@ val buildPackageService = tasks.register<Exec>("buildPackageService") {
     linuxScript("../scripts/build-package-service-linux.sh")
     inputs.files(
         rootProject.file("../scripts/build-package-service-linux.sh"),
+        rootProject.file("../scripts/lib/build_state.py"),
         rootProject.file("../scripts/guest-base/build-package-service-in-wsl.sh"),
         rootProject.file("../scripts/run-arch-linux.sh"),
         rootProject.file("../scripts/lib/arch-build-common.sh"),
@@ -362,7 +363,6 @@ tasks.named("preBuild") {
         buildGuestClient,
         buildMesa,
         buildGpuClients,
-        fetchRootfs,
         fetchXkbData,
         fetchSharedFonts,
         fetchGuestBase,
@@ -374,60 +374,8 @@ tasks.matching { it.name == "preDebugBuild" }.configureEach {
     dependsOn("syncLibmpvJni")
 }
 
-fun hasGuestBaseAsset(): Boolean = file("guest-base-asset/guest-base.tar.zst").isFile
-tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
-    doFirst {
-        if (!hasGuestBaseAsset()) {
-            throw GradleException(
-                "guest-base overlay missing (guest-base-asset/guest-base.tar.zst); " +
-                    "run Gradle task fetchGuestBase"
-            )
-        }
-    }
-}
-
-// The Mesa GPU asset is required for BOTH build types: the Phase 4 GPU stack
-// (guest Turnip/Zink + host dmabuf import) is the main path.
-fun hasMesaAsset(): Boolean = file("mesa-asset/gpu-mesa.tar.zst").isFile
-tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
-    doFirst {
-        if (!hasMesaAsset()) {
-            throw GradleException(
-                "mesa GPU asset missing (mesa-asset/gpu-mesa.tar.zst); run Gradle task buildMesa"
-            )
-        }
-    }
-}
-
-// The xkb data asset (xkeyboard-config tree) is required for BOTH build types:
-// the compositor cannot compile a keymap without it. Fail fast with a clear
-// pointer instead of shipping a hollow APK.
-fun hasXkbAsset(): Boolean = file("xkb-asset/xkb.tar.zst").isFile
-tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
-    doFirst {
-        if (!hasXkbAsset()) {
-            throw GradleException(
-                "xkb data asset missing (xkb-asset/xkb.tar.zst); run Gradle task fetchXkbData"
-            )
-        }
-    }
-}
-// release builds require the packaged rootfs asset unless -ProotfsMode=shell;
-// auto (default) fails fast on a missing asset instead of shipping a hollow APK.
-val rootfsMode = providers.gradleProperty("rootfsMode").getOrElse("auto")
-fun hasRootfsAsset(): Boolean =
-    file("rootfs-asset/rootfs/rootfs-manifest.json").isFile &&
-        fileTree("rootfs-asset").any { it.name.endsWith(".tar.zst") }
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    doFirst {
-        if (rootfsMode != "shell" && !hasRootfsAsset()) {
-            throw GradleException(
-                "release build requires the rootfs asset (rootfs-asset/rootfs/*.tar.zst); " +
-                    "run Gradle task fetchRootfs or pass -ProotfsMode=shell"
-            )
-        }
-    }
-}
+// Rootfs and environment content are downloaded from APK-pinned descriptors.
+// No build-type gate may silently restore a bundled payload.
 
 android {
     namespace = "com.zkwz.spatialstudio"
@@ -502,15 +450,9 @@ android {
     // The generated directory may be empty during configuration; fetchRootfs
     // populates it before resource merging.
     sourceSets["main"].assets.srcDir(file("environment-patch-asset"))
-    sourceSets["main"].assets.srcDir(file("rootfs-asset"))
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).
-    sourceSets["main"].assets.srcDir(file("xkb-asset"))
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
-    sourceSets["main"].assets.srcDir(file("mesa-asset"))
-    sourceSets["main"].assets.srcDir(file("guest-base-asset"))
-    sourceSets["main"].assets.srcDir(file("shared-fonts-asset"))
-    sourceSets["main"].assets.srcDir(file("guest-ime-asset"))
     sourceSets["main"].assets.srcDir(rootProject.file("../benchmarks/assets"))
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -550,6 +492,7 @@ dependencies {
     implementation(project(":spatial-window-host"))
     implementation(project(":diagnostics"))
     implementation(project(":runtime-supervisor-api"))
+    implementation(project(":artifact-download"))
     implementation(project(":rootfs-manager"))
     implementation(project(":runtime-supervisor"))
     implementation(project(":compositor-host"))
@@ -595,7 +538,7 @@ abstract class GenerateAppCenterDebugAssetsTask : Exec() {
 }
 
 val generateAppCenterDebugAssets by tasks.registering(GenerateAppCenterDebugAssetsTask::class) {
-    dependsOn("fetchRootfs", "fetchGuestBase")
+    dependsOn(prepareInitialSoftware)
     resourceDirectory.set(layout.buildDirectory.dir("generated/appcenter-res"))
     assetDirectory.set(layout.buildDirectory.dir("generated/appcenter-assets"))
     commandLine("python3", rootProject.file("../AppCenterServer/scripts/generate-debug-assets.py"),
@@ -608,25 +551,4 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
 }
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
     if (initializationGate) it.enable = false
-}
-
-// Initial desktop applications come from the same fixed precompiled a1 inputs.
-abstract class GenerateInitialAppsTask : Exec() {
-    @get:org.gradle.api.tasks.OutputDirectory
-    abstract val assetDirectory: org.gradle.api.file.DirectoryProperty
-}
-
-androidComponents.onVariants { variant ->
-    val initialApps = tasks.register<GenerateInitialAppsTask>("generate${variant.name.replaceFirstChar { it.uppercaseChar() }}InitialApps") {
-        dependsOn("fetchGuestBase")
-        workingDir = rootProject.file("..")
-        assetDirectory.set(layout.buildDirectory.dir("generated/initial-apps-${variant.name}"))
-        val arguments = mutableListOf("python3", rootProject.file("../scripts/initial-software/prepare.py").path,
-            "--selection", rootProject.extra["appCenterSelection"].toString(), "--initial-apps",
-            "SpatialStudio/app/build/generated/initial-apps-${variant.name}/initial-apps")
-        if (variant.buildType == "release") arguments.add("--release")
-        commandLine(arguments)
-        outputs.upToDateWhen { false }
-    }
-    variant.sources.assets?.addGeneratedSourceDirectory(initialApps) { it.assetDirectory }
 }

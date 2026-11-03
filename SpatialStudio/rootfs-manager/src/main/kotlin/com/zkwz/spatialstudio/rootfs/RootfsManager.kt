@@ -23,8 +23,8 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Owns rootfs install state, atomic install/reinstall, post-extract
- * provisioning and startup recovery. Pure JVM (all android.* seams injected)
+ * Owns rootfs install state, sequential install/reinstall, post-extract
+ * provisioning and interrupted-install reporting. Pure JVM (all android.* seams injected)
  * so every transition is unit-testable with a fake extractor.
  */
 class RootfsManager internal constructor(
@@ -42,6 +42,10 @@ class RootfsManager internal constructor(
     private val overlayBytes: () -> Long = { 0L },
     private val prepareSharedFonts: (File) -> Unit = {},
     private val prepareDesktopIntegration: (File) -> Unit = {},
+    private val prepareOverlay: (InitializationReporter) -> Unit = {},
+    private val managedUpdatesAllowed: (File) -> Boolean = { true },
+    private val initializeBaseline: (File) -> Unit = {},
+    private val deferEnvironment: Boolean = false,
 ) {
     companion object {
         const val STATE_SCHEMA_VERSION = 1
@@ -119,12 +123,16 @@ class RootfsManager internal constructor(
             overlayBytes: () -> Long = { 0L },
             prepareSharedFonts: (File) -> Unit = {},
             prepareDesktopIntegration: (File) -> Unit = {},
+            prepareOverlay: (InitializationReporter) -> Unit = {},
+            managedUpdatesAllowed: (File) -> Boolean = { true },
+            initializeBaseline: (File) -> Unit = {},
+            deferEnvironment: Boolean = false,
         ): RootfsManager {
             paths.ensureDirs()
             return RootfsManager(
                 paths, extractor, guestInitSource, openAsset, assetStartOffset,
                 closeAssetFd, availableBytes, ioDispatcher, moveDir,
-                openOverlayAsset, overlayAssetStartOffset, overlayBytes, prepareSharedFonts, prepareDesktopIntegration,
+                openOverlayAsset, overlayAssetStartOffset, overlayBytes, prepareSharedFonts, prepareDesktopIntegration, prepareOverlay, managedUpdatesAllowed, initializeBaseline, deferEnvironment,
             )
         }
 
@@ -211,74 +219,9 @@ class RootfsManager internal constructor(
             deleteTreeForced(paths.staging)
         }
 
-        // backup-<version> dirs: recover an interrupted switch (target missing
-        // -> restore the parked old version) or finish a completed switch's
-        // leftover cleanup (target present -> backup is garbage).
-        paths.base.listFiles { f -> f.isDirectory && f.name.startsWith("backup-") }
-            ?.forEach { backup ->
-                val version = backup.name.removePrefix("backup-")
-                if (version.isEmpty()) {
-                    deleteTreeForced(backup)
-                    return@forEach
-                }
-                val target = paths.rootfsDir(version)
-                if (target.isDirectory) {
-                    deleteTreeForced(backup)
-                } else {
-                    runCatching { moveDir(backup, target) }
-                        .onSuccess {
-                            setState(RootfsState.READY, version)
-                            StructuredLog.event(
-                                LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-                                result = "ok", fields = mapOf("state" to RootfsState.READY.name, "reason" to "backup_restored", "version" to version),
-                            )
-                        }
-                        .onFailure {
-                            StructuredLog.event(
-                                LogLevel.ERROR, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-                                result = "error", errorCode = ErrorCode.ROOTFS_INSTALL_FAILED,
-                                fields = mapOf("state" to currentState().name, "reason" to "backup_restore_failed", "detail" to (it.message ?: it.javaClass.simpleName)),
-                            )
-                        }
-                }
-            }
-
-        if (currentState() == RootfsState.INSTALLING) {
-            // Interrupted extraction: the previous version's dir was never
-            // touched (backup-swap happens only at switch time) - restore it.
-            val prev = stateJson.optString("prevRootfsVersion", "")
-            if (prev.isNotEmpty() && paths.rootfsDir(prev).isDirectory) {
-                setState(RootfsState.READY, prev)
-                StructuredLog.event(
-                    LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-                    result = "ok", fields = mapOf("state" to RootfsState.READY.name, "reason" to "previous_version_restored", "version" to prev),
-                )
-            } else {
-                setState(RootfsState.ABSENT, "")
-                StructuredLog.event(
-                    LogLevel.INFO, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-                    result = "ok", fields = mapOf("state" to RootfsState.ABSENT.name, "reason" to "staging_cleaned"),
-                )
-            }
-        }
-
-        if (currentState() == RootfsState.READY) {
-            val version = installedVersion()
-            val root = paths.rootfsDir(version)
-            if (version.isNotEmpty() && root.isDirectory) {
-                val hasFoot = File(root, "usr/bin/foot").isFile
-                val hasCatalog = File(root, "usr/share/swcatalog/xml/extra.xml.gz").isFile
-                // Existing devices already have foot from the previous overlay;
-                // still apply the new APK overlay so AppStream metadata lands
-                // without wiping Linux home.
-                if (!hasFoot || !hasCatalog) {
-                    extractOverlayInto(root)
-                } else {
-                    runCatching { pruneSupersededOverlayLocalDatabase(root) }
-                        .onFailure { logIdentityWarn("overlay_local_db", it) }
-                }
-                wipeStaleSyncDatabases(root)
-            }
+        if (wasInstalling) {
+            setState(RootfsState.FAILED, "")
+            snapshotFlow.value = snapshotFlow.value.copy(lastError = "Installation interrupted; manual action required")
         }
     }
 
@@ -315,7 +258,7 @@ class RootfsManager internal constructor(
             return InstallOutcome(ok = true, errorCode = null, canceled = false, detail = "already installed")
         }
 
-        val overlayNeed = overlayBytes().coerceAtLeast(0L).let { if (it > 0) it + OVERLAY_MARGIN_BYTES else 0L }
+        val overlayNeed = if (deferEnvironment) 0L else overlayBytes().coerceAtLeast(0L).let { if (it > 0) it + OVERLAY_MARGIN_BYTES else 0L }
         val need = manifest.totalBytes + SPACE_MARGIN_BYTES + overlayNeed
         val free = availableBytes()
         if (free >= 0 && free < need) {
@@ -331,8 +274,7 @@ class RootfsManager internal constructor(
         }
 
         cancelFlag.set(false)
-        val prevVersion = if (currentState() == RootfsState.READY) installedVersion() else ""
-        setState(RootfsState.INSTALLING, manifest.rootfsVersion, prevVersion)
+        setState(RootfsState.INSTALLING, manifest.rootfsVersion)
         snapshotFlow.value = snapshotFlow.value.copy(progress = RootfsInstallProgress(0, manifest.totalBytes, 0f, ""))
 
         val outcome = try {
@@ -408,16 +350,44 @@ class RootfsManager internal constructor(
                 return InstallOutcome(ok = false, errorCode = ErrorCode.ROOTFS_VERIFY_FAILED, canceled = false, detail = problem)
             }
             progress.image(manifest.totalBytes, manifest.totalBytes, complete = true)
-            progress.begin("overlay")
-            extractOverlay(progress)?.let { overlayFail -> return overlayFail }
-            progress.done("overlay")
-            progress.begin("configuration")
-            provision(manifest)
+            if (!deferEnvironment) {
+                prepareOverlay(progress)
+                progress.begin("overlay")
+                extractOverlay(progress)?.let { overlayFail -> return overlayFail }
+                progress.done("overlay")
+                progress.begin("configuration")
+            }
+            provision(manifest, includeEnvironment = !deferEnvironment)
+            initializeBaseline(paths.staging)
             switchTo(manifest.rootfsVersion)
-            progress.done("configuration")
+            if (!deferEnvironment) progress.done("configuration")
             return InstallOutcome(ok = true, errorCode = null, canceled = false, detail = null)
         } finally {
             closeAssetFd(fd)
+        }
+    }
+
+    /** Apply the initial patch to an already published baseline, inside the caller's version transaction. */
+    suspend fun applyInitialEnvironment(progress: InitializationReporter, beforeWrite: () -> Unit = {}): Boolean {
+        val lease = access.tryExclusive() ?: return false
+        return lease.use {
+            installMutex.withLock {
+                withContext(ioDispatcher) {
+                    val root = liveRootfsDir() ?: return@withContext false
+                    prepareOverlay(progress)
+                    beforeWrite()
+                    progress.begin("overlay")
+                    val failed = extractOverlayInto(root, wipeDestOnFail = false, progress = progress)
+                    if (failed != null) return@withContext false
+                    progress.done("overlay")
+                    progress.begin("configuration")
+                    ensureFontEnvironment(root)
+                    ensureIdentityDefaults(root)
+                    ensureHostApplications(root)
+                    progress.done("configuration")
+                    true
+                }
+            }
         }
     }
 
@@ -558,7 +528,7 @@ class RootfsManager internal constructor(
     }
 
     /** Post-extract file provisioning (no guest execution; overlay already applied). */
-    private fun provision(manifest: RootfsManifest) {
+    private fun provision(manifest: RootfsManifest, includeEnvironment: Boolean = true) {
         wipeStaleSyncDatabases(paths.staging)
         val etc = File(paths.staging, "etc")
         File(etc, "pacman.d").mkdirs()
@@ -569,14 +539,6 @@ class RootfsManager internal constructor(
             f.writeText(content)
         }
 
-        writeReplacing("pacman.d/mirrorlist",
-            "# SpatialDesktop-maintained Arch Linux ARM mirrors (device-validated, docs §14.6)\n" +
-                "Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo\n" +
-                "Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo\n" +
-                "Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo\n" +
-                "Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo\n" +
-                "Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo\n",
-        )
         writeReplacing("locale.conf", "LANG=C.UTF-8\n")
         writeReplacing("hosts",
             "127.0.0.1 localhost\n" +
@@ -605,8 +567,10 @@ class RootfsManager internal constructor(
             group.appendText("spatialdesktop:x:1000:\n")
         }
 
-        ensureFontEnvironment(paths.staging)
-        ensureIdentityDefaults(paths.staging)
+        if (includeEnvironment) {
+            ensureFontEnvironment(paths.staging)
+            ensureIdentityDefaults(paths.staging)
+        }
 
 
         if (!guestInitSource.isFile) {
@@ -616,13 +580,14 @@ class RootfsManager internal constructor(
         guestInit.parentFile?.mkdirs()
         Files.copy(guestInitSource.toPath(), guestInit.toPath(), StandardCopyOption.REPLACE_EXISTING)
         guestInit.setExecutable(true, false)
-        ensureHostApplications(paths.staging)
+        if (includeEnvironment) ensureHostApplications(paths.staging)
     }
 
-    fun ensureHostApplications(rootfsDir: File) = HostApplications.ensureInstalled(rootfsDir)
+    fun ensureHostApplications(rootfsDir: File) { if (managedUpdatesAllowed(rootfsDir)) HostApplications.ensureInstalled(rootfsDir) }
 
     /** Offline font files and the package's standard rules precede READY/session startup. */
     fun ensureFontEnvironment(rootfsDir: File) {
+        if (!managedUpdatesAllowed(rootfsDir)) return
         FontconfigDefaults.ensureInstalled(rootfsDir)
         prepareSharedFonts(rootfsDir)
     }
@@ -643,6 +608,7 @@ class RootfsManager internal constructor(
      * with inconsistent identity paths. Other defaults log WARN on failure.
      */
     fun ensureIdentityDefaults(rootfsDir: File) {
+        if (!managedUpdatesAllowed(rootfsDir)) return
         ensurePasswdHome(File(rootfsDir, "etc/passwd"))
         runCatching { ensureShadowRootPassword(File(rootfsDir, "etc/shadow")) }
             .onFailure { logIdentityWarn("shadow", it) }
@@ -717,6 +683,7 @@ class RootfsManager internal constructor(
 
     /** Called with this tree's use lease after installation and before GUI launch. */
     fun ensureApplicationDefaults(rootfsDir: File) {
+        if (!managedUpdatesAllowed(rootfsDir)) return
         TerminalDefaults.ensureInstalled(rootfsDir, paths.home)
         prepareDesktopIntegration(rootfsDir)
         runCatching { ensureGimpSessionDefaults(rootfsDir) }
@@ -892,32 +859,18 @@ class RootfsManager internal constructor(
     }
     private fun switchTo(version: String) {
         val target = paths.rootfsDir(version)
-        val backup = paths.backupDir(version)
-        deleteTreeForced(backup)
         target.parentFile?.mkdirs()
-        val hadTarget = target.isDirectory
-        if (hadTarget) moveDir(target, backup)
-        try {
-            moveDir(paths.staging, target)
-        } catch (e: Exception) {
-            // roll back: the old version must not be lost on a failed switch
-            if (hadTarget) runCatching { moveDir(backup, target) }
-            throw e
-        }
-        // READY marker is persisted before the old version is deleted
+        deleteTreeForced(target)
+        moveDir(paths.staging, target)
         setState(RootfsState.READY, version)
-        deleteTreeForced(backup)
     }
 
-    private fun setState(state: RootfsState, version: String, prevVersion: String? = null) {
+    private fun setState(state: RootfsState, version: String) {
         val json = JSONObject()
             .put("schemaVersion", STATE_SCHEMA_VERSION)
             .put("state", state.name)
             .put("rootfsVersion", version)
             .put("installedAt", System.currentTimeMillis())
-        if (prevVersion != null && prevVersion.isNotEmpty()) {
-            json.put("prevRootfsVersion", prevVersion)
-        }
         val tmp = File(paths.base, "rootfs-state.json.tmp")
         tmp.writeText(json.toString())
         try {

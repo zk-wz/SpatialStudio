@@ -23,13 +23,11 @@
   },
   "patches": [
     {
-      "file": "patches/linux-desktop-runtime-v2.patch",
-      "sha256": "24515507951294f375a408c352654d48d878f6f4c34ddda154947a17e708a087"
+      "file": "patches/linux-desktop-runtime-v2.patch"
     }
   ],
   "build": {
     "script": "compile-v3.sh",
-    "scriptSha256": "c2dd3b7ba30bc6e5be292579da0c499526011d6e6f142e2dc1794c9d07e7844a",
     "sourceChecker": "check-source.py",
     "executor": "linux-host",
     "newPackage": {
@@ -78,36 +76,28 @@
     },
     "lockedFiles": [
       {
-        "file": "compile-v3.py",
-        "sha256": "993829c8c216ff18331eef31fb4ea387484ed82350361b38cef891c22f916d13"
+        "file": "compile-v3.py"
       },
       {
-        "file": "check-source.py",
-        "sha256": "9a51505ac42598cdf5fbc5d258b9b0daa085df189f6c33e9c5f23d6b952080ff"
+        "file": "check-source.py"
       },
       {
-        "file": "locks/build-inputs.json",
-        "sha256": "083f38cec09af3772111479d42f3b6d5a9f076f052b738b10cb05ff0f4fdeac9"
+        "file": "locks/build-inputs.json"
       },
       {
-        "file": "locks/runtime-pnpm.yaml",
-        "sha256": "06d5b70478babeb13841153a7fcea92ca507d2e2566b006c79d89eb38ec6816d"
+        "file": "locks/runtime-pnpm.yaml"
       },
       {
-        "file": "store-icon.png",
-        "sha256": "bb7d1ec81950818a97965c54dc83b996a9e2f39b32daba17d90a439d338c29c2"
+        "file": "store-icon.png"
       },
       {
-        "file": "apply-ws-patch.py",
-        "sha256": "6ff63c643fd06b5ac95bce2201c4f9d743b14df08985edb6a9a0bcd2e49a5c71"
+        "file": "apply-ws-patch.py"
       },
       {
-        "file": "patches/ws-8.22.0-empty-frame.patch",
-        "sha256": "0ce712aca9d12c42514c791aaedb465d8f4b3984f8caac0a3d2af3d5619f2c97"
+        "file": "patches/ws-8.22.0-empty-frame.patch"
       },
       {
-        "file": "test-ws-empty-frame.cjs",
-        "sha256": "f5cb60496cb9c54c2d0071c728fea10e16ff58f5eda88a2c2808a8a088e04741"
+        "file": "test-ws-empty-frame.cjs"
       }
     ],
     "guiArguments": [

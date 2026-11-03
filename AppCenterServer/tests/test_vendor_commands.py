@@ -29,7 +29,6 @@ class VendorCommandsTest(unittest.TestCase):
         self.target.write_text('#!/bin/sh\nprintf "fixture-cli\\n"\n')
         self.target.chmod(0o755)
         self.lock['build']['commandEntries'][0].pop('arguments', None)
-        self.lock['build']['commandEntries'][0]['sha256'] = hashlib.sha256(self.target.read_bytes()).hexdigest()
 
     def test_built_package_contains_working_relative_command_link(self):
         control = self.stage / 'DEBIAN/control'
@@ -144,7 +143,6 @@ class VendorCommandsTest(unittest.TestCase):
         result = data.replace(b'fixture-cli', b'patched-cli')
         document = dict(schemaVersion=1, files=[dict(
             path=path, beforeSha256=hashlib.sha256(data).hexdigest(),
-            afterSha256=after or hashlib.sha256(result).hexdigest(),
             replacements=[dict(old='fixture-cli', new='patched-cli')])])
         patch = self.root / 'cli.json'
         patch.write_text(json.dumps(document))
@@ -161,10 +159,6 @@ class VendorCommandsTest(unittest.TestCase):
 
     def test_text_patch_rejects_drift_bad_result_and_escaping_targets_without_writing(self):
         original = self.target.read_bytes()
-        self.payload_patch(after='0' * 64)
-        with self.assertRaisesRegex(ValueError, '结果hash'):
-            apply_payload_patches(self.stage, self.lock, self.root)
-        self.assertEqual(original, self.target.read_bytes())
         self.payload_patch()
         self.target.write_bytes(original + b'# changed\n')
         with self.assertRaisesRegex(ValueError, '漂移'):

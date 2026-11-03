@@ -61,7 +61,7 @@ class MesaArchiveInstallerTest {
     @Test fun markerFailurePropagatesWithoutRepeatingCommands() = runBlocking {
         var calls = 0
         try {
-            installMesaArchive({ _, _ -> calls++; completed() }, { error("marker unavailable") })
+            installMesaArchive({ _, _ -> calls++; completed() }, markReady = { error("marker unavailable") })
             fail("must propagate")
         } catch (_: IllegalStateException) { }
         assertEquals(3, calls)

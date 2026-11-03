@@ -115,14 +115,14 @@ fi
 
 proot_bin="$out_dir/libspatial_proot.so"
 loader_bin="$out_dir/libspatial_proot_loader.so"
-input_stamp="$out_dir/inputs.sha256"
+input_stamp="$out_dir/inputs-state.json"
 input_digest="$(python3 - "$REPO_ROOT" "$optimization" <<'PY'
-import hashlib
+import json
 import pathlib
 import sys
 
 root = pathlib.Path(sys.argv[1])
-digest = hashlib.sha256(sys.argv[2].encode())
+state = dict(optimization=sys.argv[2], files=[])
 inputs = [root / "scripts/build-proot-linux.sh", root / "versions/manifest.json",
           root / "upstream/proot/src/GNUmakefile",
           root / "upstream/build/lib/libtalloc.a", root / "upstream/build/lib/libandroid-shmem.a"]
@@ -131,10 +131,9 @@ inputs.extend(path for path in (root / "upstream/proot/src").rglob("*")
               if path.is_file() and path.suffix in {".c", ".h", ".S", ".s"}
               and path.name != "build.h")
 for path in sorted(inputs):
-    digest.update(str(path.relative_to(root)).encode() + b"\0")
-    digest.update(path.read_bytes())
-    digest.update(b"\0")
-print(digest.hexdigest())
+    stat = path.stat()
+    state['files'].append([str(path.relative_to(root)), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns])
+print(json.dumps(state, separators=(',', ':')))
 PY
 )"
 if [[ ! -f "$proot_bin" || ! -f "$loader_bin" || ! -f "$input_stamp" || "$(<"$input_stamp")" != "$input_digest" ]]; then

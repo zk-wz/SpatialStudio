@@ -301,24 +301,43 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 ChildWindowFrameConfig(BuildConfig.CHILD_WINDOW_TRANSPARENT_EDGE_DP),
             )
 
+            remoteEnvironment = RemoteEnvironment(this)
             // 5b. rootfs manager (atomic install/verify/provision) + recovery
             val rootfsManager = RootfsManager.create(
                 paths = RootfsPaths(File(filesDir, "linux")),
                 extractor = JniRootfsExtractor(),
                 guestInitSource = File(applicationInfo.nativeLibraryDir, "libspatial_guestinit.so"),
-                openAsset = { openRootfsAssetFd() },
-                assetStartOffset = { rootfsAssetStartOffset },
+                deferEnvironment = true,
+                openAsset = { remoteEnvironment.rootfsFd() },
+                assetStartOffset = { 0L },
                 closeAssetFd = { fd -> runCatching { ParcelFileDescriptor.adoptFd(fd).close() } },
                 availableBytes = {
                     val fs = StatFs(filesDir.absolutePath)
                     fs.availableBytes
                 },
-                openOverlayAsset = { openGuestBaseAssetFd() },
-                overlayAssetStartOffset = { guestBaseAssetStartOffset },
-                overlayBytes = { guestBaseAssetBytes },
+                prepareOverlay = { progress ->
+                    val id = remoteEnvironment.patches.first().getJSONObject("metadata").getString("id")
+                    remoteEnvironment.prepare(id, progress)
+                    remoteEnvironment.activate(id)
+                },
+                openOverlayAsset = { remoteEnvironment.fileFd("guest-base.tar.zst") },
+                overlayAssetStartOffset = { 0L },
+                overlayBytes = { remoteEnvironment.patches.first().getJSONObject("artifact").getLong("overlayExpandedBytes") },
                 prepareSharedFonts = com.zkwz.spatialstudio.rootfs.SharedFontProvisioner { name ->
-                    assets.open("shared-fonts/$name")
+                    remoteEnvironment.payload.open("shared-fonts/$name")
                 }::ensureInstalled,
+                initializeBaseline = { root ->
+                    com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                        .initialize(remoteEnvironment.selection.getString("baselineVersion"))
+                },
+                managedUpdatesAllowed = { root ->
+                    if (root.name == "staging" || remoteEnvironment.patchInProgress) true
+                    else {
+                        val known = remoteEnvironment.selection.getJSONArray("knownVersions")
+                        com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                            .read((0 until known.length()).map(known::getString).toSet()) != null
+                    }
+                },
                 prepareDesktopIntegration = { root ->
                     com.zkwz.spatialstudio.rootfs.HostApplications.ensureInstalled(root)
                     com.zkwz.spatialstudio.rootfs.DesktopIntegration.ensure(root,
@@ -410,6 +429,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     }
                 },
             )
+            val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
+                File(filesDir, "linux/runtime/package.sock")
+            }
             val provisioner = com.zkwz.spatialstudio.supervisor.GuestProvisioner(
                 supervisor = supervisor,
                 rootfsDir = {
@@ -418,8 +440,22 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 },
                 readTestClient = { name -> readGuestBinAsset(name) },
                 readGpuProbe = { name -> readGpuProbeAsset(name) },
-                readMesaAsset = { readMesaAsset() },
+                readMesaAsset = {
+                    val root = rootfsManager.liveRootfsDir()
+                    val known = remoteEnvironment.selection.getJSONArray("knownVersions")
+                    if (root != null && (remoteEnvironment.patchInProgress ||
+                        com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                            .read((0 until known.length()).map(known::getString).toSet()) != null)) readMesaAsset() else null
+                },
                 prepareApplicationDefaults = rootfsManager::ensureApplicationDefaults,
+                environmentUpdatesAllowed = {
+                    val root = rootfsManager.liveRootfsDir()
+                    val known = remoteEnvironment.selection.getJSONArray("knownVersions")
+                    remoteEnvironment.patchInProgress || (root != null &&
+                        com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                            .read((0 until known.length()).map(known::getString).toSet()) != null)
+                },
+
             )
             val fontConfiguration = com.zkwz.spatialstudio.supervisor.GuestFontConfiguration()
             val guestLocale = com.zkwz.spatialstudio.supervisor.GuestLocaleConfiguration.create(supervisor,
@@ -428,14 +464,14 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 onFallback = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL,
                     Events.SETTINGS_STATE, result = "degraded", fields = mapOf("reason" to "guest_locale_unavailable")) },
             )
-            val credentialSession = com.zkwz.spatialstudio.supervisor.GuestCredentialSession(this, supervisor)
+            val credentialSession = com.zkwz.spatialstudio.supervisor.GuestCredentialSession(this, supervisor, remoteEnvironment.payload::open)
             val launcher = com.zkwz.spatialstudio.supervisor.GuestAppLauncher(supervisor,
                 languageEnvironment = guestLocale::environment,
                 codecEnvironment = { codecBroker.environment() },
                 ensureCredentials = credentialSession::ensureReady) {
                 fontConfiguration.environment(settings.preferences().linuxFontSize)
             }
-            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), assets::open, supervisor)
+            val guestIme = com.zkwz.spatialstudio.supervisor.GuestImeSession(File(filesDir, "linux/runtime"), remoteEnvironment.payload::open, supervisor)
             chineseInput = com.zkwz.spatialstudio.windowhost.ChineseInputController(appScope, guestIme::exchange,
                 forward = { id, scan, pressed, time ->
                     com.zkwz.spatialstudio.compositor.CompositorNative.nativeKey(id.raw, scan, pressed, time.toInt())
@@ -452,9 +488,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 }
             }
             WindowNameController(windowHost, catalog, launcher, supervisor).start(appScope)
-            val packageClient = com.zkwz.spatialstudio.pkgman.PackageClient {
-                File(filesDir, "linux/runtime/package.sock")
-            }
             val recentApps = com.zkwz.spatialstudio.content.onboarding.RecentAppsStore(
                 File(filesDir, "recent-apps.json"), appScope,
             )
@@ -508,44 +541,118 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                         getSystemService(android.app.ActivityManager::class.java)?.clearApplicationUserData() == true
                     },
                     installRootfs = { progress ->
-                        val manifest = try {
-                            assets.open("rootfs/rootfs-manifest.json").bufferedReader().use {
-                                com.zkwz.spatialstudio.rootfs.RootfsManifest.parse(it.readText())
-                            }
-                        } catch (e: Exception) {
-                            StructuredLog.event(LogLevel.ERROR, Component.ROOTFS_MANAGER, Events.ROOTFS_STATE,
-                                result = "error", errorCode = com.zkwz.spatialstudio.runtime.api.ErrorCode.ROOTFS_MANIFEST_INVALID,
-                                fields = mapOf("reason" to "manifest_unavailable"))
-                            throw e
+                        check(rootfsManager.currentState() == com.zkwz.spatialstudio.rootfs.RootfsState.ABSENT) {
+                            "Existing or interrupted environment must not be overwritten"
                         }
-                        rootfsManager.install(manifest, force = true, progress = progress)
+                        val manifest = remoteEnvironment.downloadRootfs(progress)
+                        val result = rootfsManager.install(manifest, force = false, progress = progress)
+                        if (!result.ok) remoteEnvironment.stop()
+                        result
                     },
                     refreshAfterInstall = { catalog.refreshAfterRootfsChange() },
+                    prepareOwnsOverlay = true,
+                    validateEnvironment = {
+                        val root = checkNotNull(rootfsManager.liveRootfsDir())
+                        val rows = remoteEnvironment.selection.getJSONArray("knownVersions")
+                        val known = (0 until rows.length()).map(rows::getString).toSet()
+                        val ledger = com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                        try {
+                            ledger.requireTarget(known, remoteEnvironment.selection.getString("targetVersion"))
+                        } catch (failure: com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected) {
+                            StructuredLog.event(LogLevel.ERROR, Component.ROOTFS_MANAGER, Events.ENVIRONMENT_VERSION_CHECK,
+                                result = "error", fields = mapOf("reason" to failure.reason.name, "step" to "completion"))
+                            throw failure
+                        }
+                    },
                     progressPlan = {
                         val plan = assets.open("environment-patches/progress-plan.json").bufferedReader().use { it.readText() }
                         com.zkwz.spatialstudio.rootfs.InitializationProgress.parsePlan(plan,
                             resources.configuration.locales[0].language != "zh")
                     },
                     prepareApplications = { progress ->
-                        val manifest = assets.open("initial-apps/manifest.json").use { it.readBytes() }
-                        if (org.json.JSONObject(manifest.toString(Charsets.UTF_8)).optBoolean("enabled", true)) {
-                            val initialApps = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name -> assets.open("initial-apps/$name") }
-                            check(provisioner.ensureInitialApplications(initialApps, progress))
-                        } else {
-                            val plan = assets.open("environment-patches/progress-plan.json").bufferedReader().use { it.readText() }
-                            com.zkwz.spatialstudio.rootfs.InitializationProgress.parsePlan(plan, true)
-                                .dropWhile { it.id.substringAfter('/') != "session" }
-                                .takeWhile { it.id.substringAfter('/') != "credentials" }
-                                .forEach { progress.skip(it.id.substringAfter('/')) }
+                        val root = checkNotNull(rootfsManager.liveRootfsDir())
+                        val ledger = com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                        val knownRows = remoteEnvironment.selection.getJSONArray("knownVersions")
+                        val known = (0 until knownRows.length()).map(knownRows::getString).toSet()
+                        val admission = ledger.inspect(known)
+                        StructuredLog.event(if (admission.version == null) LogLevel.WARN else LogLevel.INFO,
+                            Component.ROOTFS_MANAGER, Events.ENVIRONMENT_VERSION_CHECK,
+                            result = if (admission.version == null) "rejected" else "ok",
+                            fields = mapOf("reason" to (admission.rejection?.name ?: "ACCEPTED"),
+                                "environment_version" to (admission.version ?: ""), "step" to "admission"))
+                        var current = admission.version ?: run {
+                            remoteEnvironment.stop()
+                            throw com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected(checkNotNull(admission.rejection))
                         }
-                        progress.begin("credentials")
-                        // A fresh install already owns its package-preparation session.
-                        // Rechecking an existing environment may run before any Activity
-                        // is visible: leave session startup to its actual foreground user.
-                        if (supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
-                            check(launcher.prepareSessionCredentials() != com.zkwz.spatialstudio.supervisor.CredentialReadiness.UNAVAILABLE)
+                        val pending = remoteEnvironment.patches.filter { row ->
+                            com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(row.getJSONObject("metadata").getString("id")) >
+                                com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(current)
                         }
-                        progress.done("credentials")
+                        if (pending.isEmpty()) remoteEnvironment.stop()
+                        else remoteEnvironment.prefetch(pending.map { it.getJSONObject("metadata").getString("id") }.toSet())
+                        try {
+                            for ((index, row) in remoteEnvironment.patches.withIndex()) {
+                                val meta = row.getJSONObject("metadata"); val id = meta.getString("id")
+                                val reporter = progress.forPatch(id)
+                                val steps = row.getJSONObject("installPlan")
+                                val progressRows = org.json.JSONObject(assets.open("environment-patches/progress-plan.json")
+                                    .bufferedReader().use { it.readText() }).getJSONArray("patches").getJSONObject(index).getJSONArray("steps")
+                                if (row !in pending) {
+                                    for (j in 0 until progressRows.length()) {
+                                        val key = progressRows.getJSONObject(j).getString("id")
+                                        if (key != "catalog" || index != remoteEnvironment.patches.lastIndex) reporter.skip(key)
+                                    }
+                                    continue
+                                }
+                                val sources = meta.getJSONArray("supportedSourceVersions")
+                                check((0 until sources.length()).any { sources.getString(it) == current })
+                                val directory = remoteEnvironment.prepare(id, reporter)
+                                var patchBegun = false
+                                val beginPatch: () -> Unit = {
+                                    if (!patchBegun) {
+                                        remoteEnvironment.requireInstallSpace(id)
+                                        ledger.begin(current, id)
+                                        remoteEnvironment.patchInProgress = true
+                                        patchBegun = true
+                                    }
+                                }
+                                when (steps.getString("executor")) {
+                                    "offline-initialization" -> {
+                                        check(current == remoteEnvironment.selection.getString("baselineVersion"))
+                                        check(rootfsManager.applyInitialEnvironment(reporter, beginPatch))
+                                        val manifest = remoteEnvironment.payload.open("initial-apps/manifest.json").use { it.readBytes() }
+                                        val applications = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name ->
+                                            remoteEnvironment.payload.open("initial-apps/$name")
+                                        }
+                                        check(provisioner.ensureInitialApplications(applications, reporter))
+                                        reporter.begin("credentials")
+                                        if (supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
+                                            check(launcher.prepareSessionCredentials() != com.zkwz.spatialstudio.supervisor.CredentialReadiness.UNAVAILABLE)
+                                        }
+                                        reporter.done("credentials")
+                                    }
+                                    "local-script-v1" -> {
+                                        for (j in 0 until progressRows.length()) {
+                                            val key = progressRows.getJSONObject(j).getString("id")
+                                            if (key != "catalog") reporter.begin(key)
+                                            if (key != "catalog") {
+                                                check(provisioner.applyEnvironmentPatch(directory, current, id, key, beginPatch))
+                                                reporter.done(key)
+                                            }
+                                        }
+                                    }
+                                    else -> error("Unsupported environment patch executor")
+                                }
+                                check(patchBegun) { "Patch performed no admitted operation" }
+                                ledger.commit(current, id)
+                                remoteEnvironment.activate(id)
+                                current = id
+                                remoteEnvironment.patchInProgress = false
+                                if (index != remoteEnvironment.patches.lastIndex) reporter.skip("catalog")
+                            }
+                            ledger.requireTarget(known, remoteEnvironment.selection.getString("targetVersion"))
+                        } catch (failure: Exception) { remoteEnvironment.stop(); throw failure }
+                        finally { remoteEnvironment.patchInProgress = false }
                     },
                 ),
                 appScope = appScope,
@@ -582,6 +689,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY && onboarding.completed.value) {
                 graph.tools.rootfsInstall.prepareExisting()
             }
+            if (rootfsManager.currentState() == com.zkwz.spatialstudio.rootfs.RootfsState.ABSENT) {
+                graph.tools.rootfsInstall.request()
+                graph.tools.rootfsInstall.confirm(graph.tools.rootfsInstall.snapshot.value.request)
+            }
             launch { mainApp(this, graph, onboarding) }
 
             appScope.launch {
@@ -606,42 +717,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
         }
     }
 
-    /**
-     * Opens the packaged rootfs zstd asset and returns a detached fd
-     * (ownership moves to the caller; close via closeAssetFd).
-     * Returns -1 when the asset was not bundled (asset-less dev builds).
-     */
-    private fun openRootfsAssetFd(): Int {
-        return try {
-            val names = assets.list("rootfs") ?: return -1
-            val zstName = names.firstOrNull { it.endsWith(".tar.zst") } ?: return -1
-            val pfd = assets.openFd("rootfs/$zstName")
-            rootfsAssetStartOffset = pfd.startOffset
-            val fd = pfd.parcelFileDescriptor.detachFd()
-            pfd.close() // detached: wrapper close is a no-op on the fd
-            fd
-        } catch (e: Exception) {
-            -1
-        }
-    }
+    private lateinit var remoteEnvironment: RemoteEnvironment
 
-    /**
-     * Streams the packaged xkb asset (xkb.tar.zst) into a cache file and
-     * returns a detached fd over that file. The raw APK fd is unreliable for
-     * assets (offset semantics differ across Android releases); the one-time
-     * copy is 365 KB.
-     */
-    private fun openXkbAssetFd(): Int {
-        return try {
-            val cache = File(filesDir, "xkb-cache.tar.zst")
-            assets.open("xkb.tar.zst").use { input ->
-                cache.outputStream().use { out -> input.copyTo(out) }
-            }
-            ParcelFileDescriptor.open(cache, ParcelFileDescriptor.MODE_READ_ONLY)
-                .detachFd()
-        } catch (e: Exception) {
-            -1
-        }
+    private fun openXkbAssetFd(): Int = try { remoteEnvironment.fileFd("xkb.tar.zst") } catch (_: Exception) {
+        val cache = File(filesDir, "xkb-cache.tar.zst")
+        if (cache.isFile && !java.nio.file.Files.isSymbolicLink(cache.toPath()))
+            ParcelFileDescriptor.open(cache, ParcelFileDescriptor.MODE_READ_ONLY).detachFd() else -1
     }
 
     /**
@@ -669,34 +750,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
         }
     }
 
-    /**
-     * Reads the packaged Mesa prefix (mesa-asset/gpu-mesa.tar.zst) for the
-     * GPU provision step (staged into the guest /opt and extracted there).
-     */
-    private fun readMesaAsset(): ByteArray? {
-        return try {
-            assets.open("gpu-mesa.tar.zst").use { it.readBytes() }
-        } catch (e: Exception) {
-            null
-        }
-    }
-
-    /**
-     * Opens the packaged guest-base overlay (foot/yay/fonts/base-devel).
-     * Returns -1 when the asset was not bundled.
-     */
-    private fun openGuestBaseAssetFd(): Int {
-        return try {
-            val pfd = assets.openFd("guest-base.tar.zst")
-            guestBaseAssetStartOffset = pfd.startOffset
-            guestBaseAssetBytes = pfd.length.coerceAtLeast(0L)
-            val fd = pfd.parcelFileDescriptor.detachFd()
-            pfd.close()
-            fd
-        } catch (e: Exception) {
-            -1
-        }
-    }
+    private fun readMesaAsset(): ByteArray? = try {
+        remoteEnvironment.payload.open("gpu-mesa.tar.zst").use { it.readBytes() }
+    } catch (_: Exception) { null }
 
     /**
      * Wayland → Android clipboard. Origin extra prevents the Linux window

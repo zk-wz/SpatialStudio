@@ -6,4 +6,4 @@
 
 补丁不修改PRoot、其它应用、沙箱等级、namespace结果或`MOZ_SHM_NO_SEALS`，也不代表Android已支持Firefox要求的user namespace隔离。`check-source.py`检查适用性；`tests/memfd-readonly.cpp`直接使用补丁中的实现，验证跨进程FD传递、接收端再次复制、可信生产者写入、私有复制隔离和封印失败时拒绝交付。
 
-依据：[Firefox 157.0.1共享内存实现](https://raw.githubusercontent.com/mozilla-firefox/firefox/FIREFOX_157_0_1_RELEASE/ipc/glue/SharedMemoryPlatform_posix.cpp)、[Linux封印接口](https://man7.org/linux/man-pages/man2/F_ADD_SEALS.2const.html)、[Linux 6.12 memfd实现](https://github.com/torvalds/linux/blob/v6.12/mm/memfd.c)。版本锁固定官方源码、补丁及编译脚本hash；构建与运行证据分别维护。
+依据：[Firefox 157.0.1共享内存实现](https://raw.githubusercontent.com/mozilla-firefox/firefox/FIREFOX_157_0_1_RELEASE/ipc/glue/SharedMemoryPlatform_posix.cpp)、[Linux封印接口](https://man7.org/linux/man-pages/man2/F_ADD_SEALS.2const.html)、[Linux 6.12 memfd实现](https://github.com/torvalds/linux/blob/v6.12/mm/memfd.c)。版本锁固定官方源码的远程摘要；补丁与编译脚本按Git版本维护，本地构建结果不作固定哈希比较；构建与运行证据分别维护。

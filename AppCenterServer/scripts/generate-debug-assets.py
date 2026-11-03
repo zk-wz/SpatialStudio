@@ -3,7 +3,6 @@
 import json
 import argparse
 import logging
-import subprocess
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
@@ -17,6 +16,7 @@ sys.path.insert(0, str(ROOT/'AppCenterServer/apps/tools'))
 sys.path.insert(0, str(ROOT/'AppCenterServer/server'))
 from recipes import client_documents, inside
 from service import load_release
+from lib.environment_identity import environment_identity
 def write_changed(path, data):
     if not path.is_file() or path.read_bytes() != data:
         part = path.with_name(path.name + '.tmp')
@@ -35,19 +35,16 @@ if 'appcenter' in cfg.data:
     folder=cfg.path_value('appcenter.data_dir')/'releases'/cfg.get('appcenter.release_id')
     try:
         catalog,_=load_release(folder,cfg.path_value('appcenter.catalog_public_key'))
-        baseline=json.loads((ROOT/'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
+        baseline=environment_identity(ROOT)
         registry=client_documents(inside(args.selection))[0]
-        try:
-            validate_client_source(catalog,registry,baseline)
-        except ValueError:
-            logging.warning('本地供给与APK清单或底座不同；继续构建，安装时校验所需版本')
+        validate_client_source(catalog,registry,baseline)
         if 'appcenter_files' in cfg.data:
             directory=cfg.path_value('appcenter_files.data_dir')/cfg.get('appcenter.release_id')
             for row in catalog['files']:
                 path=directory/row['filename']
                 if path.is_symlink() or not path.is_file() or path.stat().st_size != row['size']:
                     logging.warning('缺少安装包：%s；继续构建',row['packageName'])
-    except (OSError, ValueError, KeyError, subprocess.CalledProcessError):
+    except FileNotFoundError:
         logging.warning('本地应用供给尚未就绪；继续构建，安装时请求并校验签名供给')
 output.mkdir(parents=True,exist_ok=True)
 if 'appcenter' not in cfg.data:
@@ -55,8 +52,7 @@ if 'appcenter' not in cfg.data:
         if path.is_file(): path.unlink()
 else:
     row=cfg.data['appcenter']
-    base=json.loads((ROOT/'SpatialStudio/app/guest-base-asset/guest-base-manifest.json').read_text())
-    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'],fingerprint=row['repository_fingerprint'],rootfsAssetSha256=base['rootfsAssetSha256'],overlayAssetSha256=base['assetSha256'])).encode())
+    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'],fingerprint=row['repository_fingerprint'],**environment_identity(ROOT))).encode())
     write_changed(output/'catalog-public.der',cfg.path_value('appcenter.catalog_public_key').read_bytes())
     write_changed(output/'repository.asc',cfg.path_value('appcenter.repository_public_key').read_bytes())
 

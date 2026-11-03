@@ -3,8 +3,6 @@ import json
 from pathlib import Path
 import re
 
-from recipes import digest
-
 SCRIPT = Path(__file__).with_name('user-defaults.py')
 DEPENDENCIES = ['python', 'python-yaml', 'util-linux', 'coreutils']
 
@@ -14,9 +12,8 @@ def validate_defaults(lock):
     if policy is None:
         return
     if (not isinstance(policy, dict)
-            or set(policy) != {'schemaVersion', 'scriptSha256', 'id', 'path', 'appendStringLists'}
+            or set(policy) != {'schemaVersion', 'id', 'path', 'appendStringLists'}
             or type(policy['schemaVersion']) is not int or policy['schemaVersion'] != 1
-            or policy['scriptSha256'] != digest(SCRIPT)
             or not isinstance(policy['id'], str) or not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,63}', policy['id'])
             or not isinstance(policy['path'], str)
             or not re.fullmatch(r'\.config/(?:[A-Za-z0-9_-]+/){1,4}[A-Za-z0-9_.-]+\.yaml', policy['path'])

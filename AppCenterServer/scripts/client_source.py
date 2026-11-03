@@ -1,15 +1,14 @@
 """核对 Debug 客户端与已发布的签名来源，避免部署空安装列表。"""
 
 IDENTITY_FIELDS = ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')
-BUNDLE_FIELDS = ('runtimeId', 'architecture', 'rootfsAssetSha256', 'overlayAssetSha256',
+BUNDLE_FIELDS = ('runtimeId', 'architecture', 'rootfsVersion', 'environmentVersion',
                  'repositorySha256', 'repositorySignatureSha256')
 
 
 def validate_client_source(catalog, registry, baseline):
-    for field in ('rootfsAssetSha256', 'overlayAssetSha256'):
-        expected = baseline['assetSha256' if field == 'overlayAssetSha256' else field]
-        if catalog[field] != expected:
-            raise ValueError(f'应用中心发布与 APK 基线不匹配：{field}')
+    for field in ('rootfsVersion', 'environmentVersion'):
+        if catalog.get(field) != baseline[field]:
+            raise ValueError(f'应用中心发布与 APK 环境版本不匹配：{field}')
     def identities(rows):
         return {tuple(row[field] for field in IDENTITY_FIELDS) for row in rows}
     if identities(catalog['apps']) != identities(registry['apps']):
@@ -17,6 +16,8 @@ def validate_client_source(catalog, registry, baseline):
 
 
 def validate_bundle_source(manifest, row, catalog, registry):
+    if manifest.get('schemaVersion') != 2:
+        raise ValueError('合集须使用环境版本协议schemaVersion=2')
     if (any(manifest[k] != catalog[k] for k in BUNDLE_FIELDS)
             or any(manifest[k] != row[k] for k in ('packageName', 'version'))):
         raise ValueError('合集应用或APK基线/数据库不匹配')

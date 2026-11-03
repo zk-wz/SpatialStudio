@@ -19,12 +19,17 @@ stats_partial="$stats.partial"
 
 mkdir -p "$asset_dir" "$cache_dir"
 if [[ ! -s "$source_tar" ]]; then
-    curl --fail --location --retry 5 --output "$source_tar.partial" "$source_url"
-    [[ -s "$source_tar.partial" ]] || die "rootfs download is empty"
-    printf '%s  %s\n' "$source_sha_expected" "$source_tar.partial" | sha256sum --check --status || die "official rootfs source differs from versions/manifest.json; update its source URL and checksum together"
-    mv -f "$source_tar.partial" "$source_tar"
+    python3 - "$REPO_ROOT" "$source_tar" <<'PYCODE'
+import json
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+sys.path.insert(0,str(root/'scripts'))
+from lib.artifact import download
+download(json.loads((root/'versions/rootfs-download.json').read_text())['artifact'],Path(sys.argv[2]))
+PYCODE
 fi
-printf '%s  %s\n' "$source_sha_expected" "$source_tar" | sha256sum --check --status || die "official rootfs source differs from versions/manifest.json; update its source URL and checksum together"
+printf '%s  %s\n' "$source_sha_expected" "$source_tar" | sha256sum --check --status || die "fixed rootfs source differs from versions/manifest.json; restore the matching original archive"
 if [[ ! -s "$stats" || ! -s "$asset" || "$source_tar" -nt "$asset" ]]; then
     rm -f "$asset_partial" "$stats_partial"
     cargo +"$rust_version" run --release --quiet \

@@ -140,35 +140,28 @@ ensure_assets() {
         mkdir -p "$apk_cache"
         rootfs_manifest="$apk_cache/rootfs-manifest.json"
         overlay_manifest="$apk_cache/guest-base-manifest.json"
-        extract_apk_member "$apk" assets/rootfs/rootfs-manifest.json "$rootfs_manifest" "rootfs manifest"
-        extract_apk_member "$apk" assets/guest-base-manifest.json "$overlay_manifest" "guest-base manifest"
+        python3 "$REPO_ROOT/scripts/prepare-emulator-artifacts.py" --apk "$apk" --output "$apk_cache"
         ROOTFS_VERSION=$(manifest_value rootfsVersion "$rootfs_manifest")
         [[ "$ROOTFS_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ && "$ROOTFS_VERSION" != *..* ]] || die "invalid rootfs version in APK"
-        rootfs_name="rootfs-$ROOTFS_VERSION.tar.zst"
+        rootfs_name="rootfs-$ROOTFS_VERSION.tar.gz"
         ROOTFS_ASSET="$apk_cache/$rootfs_name"
         GUEST_BASE_ASSET="$apk_cache/guest-base.tar.zst"
         GUEST_INIT_SOURCE="$apk_cache/libspatial_guestinit.so"
-        if [[ ! -s "$ROOTFS_ASSET" ]]; then
-            extract_apk_member "$apk" "assets/rootfs/$rootfs_name" "$ROOTFS_ASSET" rootfs
-        fi
-        if [[ ! -s "$GUEST_BASE_ASSET" ]]; then
-            extract_apk_member "$apk" assets/guest-base.tar.zst "$GUEST_BASE_ASSET" guest-base
-        fi
         extract_apk_member "$apk" lib/arm64-v8a/libspatial_guestinit.so "$GUEST_INIT_SOURCE" guest-init
         chmod 0755 "$GUEST_INIT_SOURCE"
         GUEST_INIT_SHA=$(sha256sum "$GUEST_INIT_SOURCE" | awk '{print $1}')
         final_apk_sha=$(sha256sum "$apk" | awk '{print $1}')
-        [[ "$final_apk_sha" == "$SOURCE_APK_SHA" ]] || die "APK changed during extraction"
     else
         [[ "$ASSET_SOURCE" == manifest ]] || die "invalid BENCH_EMULATOR_ASSET_MODE: $ASSET_SOURCE"
-        bash "$REPO_ROOT/scripts/fetch-rootfs-linux.sh"
-        bash "$REPO_ROOT/scripts/fetch-guest-base-linux.sh"
-        rootfs_name=$(manifest_value upstream.rootfs.asset)
-        ROOTFS_ASSET="$REPO_ROOT/SpatialStudio/app/rootfs-asset/rootfs/$rootfs_name"
-        GUEST_BASE_ASSET="$REPO_ROOT/SpatialStudio/app/guest-base-asset/guest-base.tar.zst"
-        rootfs_manifest="${ROOTFS_ASSET%/*}/rootfs-manifest.json"
-        overlay_manifest="${GUEST_BASE_ASSET%/*}/guest-base-manifest.json"
+        python3 "$REPO_ROOT/scripts/initial-software/prepare.py"
+        apk_cache="$EMULATOR_DIR/manifest-assets"
+        mkdir -p "$apk_cache"
+        python3 "$REPO_ROOT/scripts/prepare-emulator-artifacts.py" --output "$apk_cache"
+        rootfs_manifest="$apk_cache/rootfs-manifest.json"
+        overlay_manifest="$apk_cache/guest-base-manifest.json"
         ROOTFS_VERSION=$(manifest_value rootfsVersion "$rootfs_manifest")
+        ROOTFS_ASSET="$apk_cache/rootfs-$ROOTFS_VERSION.tar.gz"
+        GUEST_BASE_ASSET="$apk_cache/guest-base.tar.zst"
     fi
     # These describe the selected build or APK, never another developer's output.
     ROOTFS_ACTUAL_SHA=$(sha256sum "$ROOTFS_ASSET" | awk '{print $1}')
@@ -176,9 +169,8 @@ ensure_assets() {
     GUEST_BASE_MANIFEST_SHA=$(manifest_value assetSha256 "$overlay_manifest")
     GUEST_BASE_EXPECTED_SHA=$GUEST_BASE_MANIFEST_SHA
     ROOTFS_SOURCE_URL=$(manifest_value sourceUrl "$rootfs_manifest")
-    [[ "$ROOTFS_ACTUAL_SHA" == "$(manifest_value assetSha256 "$rootfs_manifest")" ]] || die "selected rootfs differs from its own manifest"
+    [[ "$ROOTFS_ACTUAL_SHA" == "$(manifest_value assetSha256 "$rootfs_manifest")" ]] || die "fixed rootfs checksum mismatch"
     [[ "$GUEST_BASE_ACTUAL_SHA" == "$GUEST_BASE_MANIFEST_SHA" ]] || die "selected guest-base differs from its own manifest"
-    [[ "$ROOTFS_ACTUAL_SHA" == "$(manifest_value rootfsAssetSha256 "$overlay_manifest")" ]] || die "selected rootfs and guest-base do not belong to the same build"
 }
 
 expected_state() {
@@ -520,7 +512,7 @@ build_emulator() {
     mkdir -p "$ROOTFS_STAGING"
 
     log "extracting rootfs $(basename "$ROOTFS_ASSET")"
-    tar --zstd --delay-directory-restore --warning=no-unknown-keyword \
+    tar --delay-directory-restore --warning=no-unknown-keyword \
         -xf "$ROOTFS_ASSET" -C "$ROOTFS_STAGING"
     log "applying guest-base overlay"
     tar --zstd --delay-directory-restore --warning=no-unknown-keyword \

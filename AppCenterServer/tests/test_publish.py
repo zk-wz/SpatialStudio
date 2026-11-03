@@ -23,16 +23,20 @@ class PublishTest(unittest.TestCase):
         for name in ['spatial.db','spatial.db.sig','imv-1-1-aarch64.pkg.tar.xz','imv-1-1-aarch64.pkg.tar.xz.sig']:
             data=b'signed-test-data';(self.repo/name).write_bytes(data)
             self.files.append(dict(filename=name,size=len(data),sha256=hashlib.sha256(data).hexdigest()))
-        self.catalog=dict(schemaVersion=1,channel='testing',releaseId='input',sequence=1,files=self.files,
+        import sys
+        sys.path.insert(0,str(ROOT/'scripts'))
+        from lib.environment_identity import environment_identity
+        environment=environment_identity(ROOT)
+        self.catalog=dict(**environment,schemaVersion=1,channel='testing',releaseId='input',sequence=1,files=self.files,
             apps=[dict(appId='imv',version='1-1',packageName='imv')],
             packages=[dict(name='imv',version='1-1',filename='imv-1-1-aarch64.pkg.tar.xz')])
-        self.bundles=[dict(packageName='imv',version='1-1',filename=self.bundle,path=str((self.repo/self.bundle).relative_to(ROOT)),size=15,sha256=hashlib.sha256(b'complete-bundle').hexdigest(),repositorySha256=self.files[0]['sha256'],repositorySignatureSha256=self.files[1]['sha256'])]
+        self.bundles=[dict(**environment,packageName='imv',version='1-1',filename=self.bundle,path=str((self.repo/self.bundle).relative_to(ROOT)),size=15,sha256=hashlib.sha256(b'complete-bundle').hexdigest(),repositorySha256=self.files[0]['sha256'],repositorySignatureSha256=self.files[1]['sha256'])]
     def tearDown(self):self.temp.cleanup()
     def run_publish(self, url='https://gitcode.example/releases/test-links', links=None):
         return publish.publish(self.catalog,self.repo,self.key,self.release,self.storage,url,links,self.bundles)
     def test_standard_packages_and_metadata_are_separate_and_immutable(self):
         result=self.run_publish()
-        self.assertEqual(result['schemaVersion'],4)
+        self.assertEqual(result['schemaVersion'],5)
         self.assertNotIn('artifact',result)
         self.assertEqual(set(p.name for p in self.storage.iterdir()),{self.bundle})
         self.assertFalse(any(p.suffix=='.zip' for p in self.storage.iterdir()))
@@ -45,10 +49,11 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(response['catalogSha256'],publish.digest(self.release/'catalog.json'))
         self.assertFalse(any(p.suffix not in ('.json','.sig') for p in self.release.rglob('*') if p.is_file()))
         with self.assertRaises(ValueError):self.run_publish()
-    def test_changed_signed_source_does_not_publish(self):
+    def test_generated_content_is_published_with_its_actual_identity(self):
         (self.repo/self.bundle).write_bytes(b'changed')
-        with self.assertRaises(ValueError):self.run_publish()
-        self.assertFalse(self.release.exists());self.assertFalse(self.storage.exists())
+        result=self.run_publish()
+        self.assertEqual(result['files'][0]['size'],len(b'changed'))
+        self.assertEqual(result['files'][0]['sha256'],hashlib.sha256(b'changed').hexdigest())
     def test_source_symlink_and_insecure_link_rejected(self):
         for url in ['http://host/x','file:///x','https://user:pass@host/x']:
             with self.assertRaises(ValueError):self.run_publish(url)
