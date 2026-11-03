@@ -248,7 +248,7 @@ class SettingsRepositoryTest {
     }
 
     @Test fun fullKeyboardAndBuiltinSelectionAreOneAtomicWrite() = runTest {
-        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),checkFullKeyboard={true})
+        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={true})
         assertEquals(LinuxInputMethod.SYSTEM,repo.preferences().linuxInputMethod)
         assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
         assertEquals(LinuxInputMethod.BUILTIN,repo.preferences().linuxInputMethod)
@@ -260,7 +260,7 @@ class SettingsRepositoryTest {
     }
 
     @Test fun failedKeyboardCheckDoesNotSwitchTheInputMethod() = runTest {
-        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),checkFullKeyboard={false})
+        val storage=MemoryStorage();val repo=SettingsRepository(storage,this,StandardTestDispatcher(testScheduler),canRequestFullKeyboard={false})
         assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
         assertEquals(LinuxInputMethod.SYSTEM,repo.preferences().linuxInputMethod);assertEquals(0,storage.writes)
     }
@@ -282,7 +282,7 @@ class SettingsRepositoryTest {
     @Test fun fullKeyboardIsCheckedBeforeAnyPreferenceIsChanged() = runTest {
         val storage = MemoryStorage()
         val gate = CompletableDeferred<Boolean>()
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), checkFullKeyboard = { gate.await() })
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), canRequestFullKeyboard = { gate.await() })
         assertTrue(repo.saveLinuxSoftKeyboardOnClick(true).await())
         val before = storage.text
         val switching = repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL)
@@ -304,7 +304,7 @@ class SettingsRepositoryTest {
     @Test fun fullKeyboardPersistsOnlyAfterSuccessfulCheckAndWrite() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"future":{"keep":true}}""")
         var checks = 0
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), checkFullKeyboard = { checks++; true })
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), canRequestFullKeyboard = { checks++; true })
         assertTrue(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
         assertEquals(1, checks)
         assertEquals(LinuxKeyboardMode.FULL, SettingsRepository(storage, this, StandardTestDispatcher(testScheduler)).preferences().linuxKeyboardMode)
@@ -320,7 +320,7 @@ class SettingsRepositoryTest {
 
     @Test fun failedOrMissingProtocolCannotBeSelectedAndOrdinaryModesDoNotProbe() = runTest {
         val storage = MemoryStorage()
-        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), checkFullKeyboard = { error("unavailable") })
+        val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler), canRequestFullKeyboard = { error("unavailable") })
         assertFalse(repo.saveLinuxKeyboardMode(LinuxKeyboardMode.FULL).await())
         assertEquals(0, storage.writes)
         assertTrue(repo.keyboardUnsupported.value)

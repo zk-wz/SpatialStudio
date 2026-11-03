@@ -3,14 +3,17 @@ package com.zkwz.spatialstudio.supervisor
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import android.os.Process
+import com.zkwz.spatialstudio.runtime.api.LaunchId
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
 /** One supervised Fcitx sidecar in the existing PRoot. The private prefix never changes guest libraries. */
@@ -21,9 +24,18 @@ class GuestImeSession(
 ) {
     private val mutex = Mutex()
     private var socket: LocalSocket? = null
+    private var launchId: LaunchId? = null
+    private val command get() = listOf("/usr/bin/dbus-run-session", "--", "/usr/bin/python",
+        "/run/spatialdesktop/chinese-ime-component/helper.py", Process.myUid().toString())
 
     suspend fun exchange(request: JSONObject): JSONObject = mutex.withLock {
-        val client = socket ?: connect().also { socket = it }
+        val stopping = request.optString("op") == "stop"
+        if (stopping) {
+            stopLocked()
+            return@withLock JSONObject().put("v", 1).put("stopped", true)
+        }
+        val client = socket ?: (if (request.optString("op") == "reset") open() else connect())?.also { socket = it }
+            ?: return@withLock JSONObject().put("v", 1).put("stopped", true)
         try {
             val bytes = (request.toString() + "\n").toByteArray(Charsets.UTF_8)
             require(bytes.size <= MAX_FRAME)
@@ -52,22 +64,35 @@ class GuestImeSession(
         socket = null
     }
 
+    private suspend fun stopLocked() {
+        runCatching { socket?.close() }
+        socket = null
+        // Own the sidecar through the supervisor's stable launch IDs, including a reconnected session.
+        val launches = supervisor.guests.value.filter { it.argv == command }.map { it.launchId }.toSet() + listOfNotNull(launchId)
+        launches.forEach { supervisor.stopLaunch(it) }
+        withTimeout(5000) { supervisor.guests.first { guests -> guests.none { it.launchId in launches } } }
+        open()?.use { error("input method shutdown incomplete") }
+        launchId = null
+        File(runtime, "chinese-ime.sock").delete()
+    }
+
+    private fun open(): LocalSocket? = runCatching {
+        LocalSocket().also { client ->
+            try {
+                client.connect(LocalSocketAddress(File(runtime, "chinese-ime.sock").path, LocalSocketAddress.Namespace.FILESYSTEM))
+                require(client.peerCredentials.uid == Process.myUid())
+                client.soTimeout = 5000
+            } catch (e: Exception) { client.close(); throw e }
+        }
+    }.getOrNull()
+
     private suspend fun connect(): LocalSocket {
-        fun open(): LocalSocket? = runCatching {
-            LocalSocket().also { client ->
-                try {
-                    client.connect(LocalSocketAddress(File(runtime, "chinese-ime.sock").path, LocalSocketAddress.Namespace.FILESYSTEM))
-                    require(client.peerCredentials.uid == Process.myUid())
-                    client.soTimeout = 5000
-                } catch (e: Exception) { client.close(); throw e }
-            }
-        }.getOrNull()
         open()?.let { return it }
-        val prefix = prepareComponent()
-        val guest = "/run/spatialdesktop/${prefix.name}"
-        val result = supervisor.launchCommand(listOf("/usr/bin/dbus-run-session", "--", "/usr/bin/python", "$guest/helper.py", Process.myUid().toString()),
+        prepareComponent()
+        val result = supervisor.launchCommand(command,
             uid = GuestIdentity.USER_UID, gid = GuestIdentity.USER_GID, timeoutMs = 1000)
         check(result is LaunchOutcome.TimedOut) { "input method start failed" }
+        launchId = result.launchId
         repeat(60) { open()?.let { return it }; delay(50) }
         error("input method unavailable")
     }

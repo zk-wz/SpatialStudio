@@ -31,7 +31,7 @@ class ChineseInputControllerTest {
             val blocked = CompletableDeferred<JSONObject>(); var writes=0;var forwards=0
             val input=ChineseInputController(backgroundScope,{ r -> if(r.getString("op")=="key") blocked.await() else reply() },
                 {_,_,_,_->forwards++},{_,_,_->writes++},{writes++},{fail("unexpected failure")},dispatcher,{0})
-            input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
+            input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100);input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
             assertTrue(input.filterKey(a,49,true,1));runCurrent()
             input.onFocus(a.raw,false);input.onFocus("win-ime-b",true);input.onEditor("win-ime-b",true)
             blocked.complete(reply(false).put("commits",JSONArray().put("中")));runCurrent()
@@ -43,7 +43,7 @@ class ChineseInputControllerTest {
         try {
             val keys=mutableListOf<Pair<Int,Boolean>>()
             val input=ChineseInputController(backgroundScope,{reply(false)},{_,s,p,_->keys.add(s to p)},{_,_,_->},{},{},dispatcher,{2})
-            input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
+            input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100);input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
             input.filterKey(a,29,true,1);runCurrent();assertEquals(listOf(29 to true),keys)
             input.onFocus(a.raw,false);assertEquals(listOf(29 to true,29 to false),keys)
             runCurrent();assertEquals(2,keys.size)
@@ -67,9 +67,9 @@ class ChineseInputControllerTest {
             val input=ChineseInputController(backgroundScope,{calls++;reply()},{_,_,_,_->},{_,_,_->},{},{},dispatcher,{0})
             input.onFocus(a.raw,true);input.onEditor(a.raw,true)
             input.configure(LinuxInputMethod.ENGLISH,InputMethodSettings.DEFAULT_BUILTIN,100);input.setFullKeyboard(true)
-            assertFalse(input.filterKey(a,49,true,1));assertFalse(input.chineseEnabled.value);runCurrent();assertEquals(0,calls)
+            assertFalse(input.filterKey(a,49,true,1));assertFalse(input.chineseEnabled.value);runCurrent();assertEquals(1,calls)
             input.setFullKeyboard(false);input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100)
-            assertTrue(input.filterKey(a,49,true,2));runCurrent();assertEquals(1,calls)
+            assertTrue(input.filterKey(a,49,true,2));runCurrent();assertEquals(2,calls)
         } finally {Dispatchers.resetMain()}
     }
 
@@ -79,7 +79,7 @@ class ChineseInputControllerTest {
             val requests=mutableListOf<JSONObject>()
             val input=ChineseInputController(backgroundScope,{r->requests.add(r);reply().put("chinese",false)},
                 {_,_,_,_->},{_,_,_->},{},{},dispatcher,{0})
-            input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
+            input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100);input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
             input.filterKey(a,57,true,1);runCurrent();assertFalse(input.chineseEnabled.value)
             input.onEditor(a.raw,false);input.onEditor(a.raw,true)
             input.filterKey(a,30,true,2);runCurrent()
@@ -105,9 +105,92 @@ class ChineseInputControllerTest {
             val input=ChineseInputController(backgroundScope,{r->if(r.getString("op")=="select") selections++
                 reply().put("preedit","ni").put("display", "").put("candidates",JSONArray().put(JSONObject().put("label","1").put("text","你")))},
                 {_,_,_,_->},{_,_,_->},{},{},dispatcher,{0})
-            input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
+            input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100);input.setFullKeyboard(true);input.onFocus(a.raw,true);input.onEditor(a.raw,true)
             input.filterKey(a,49,true,1);runCurrent();val old=input.panel.value;assertEquals(1,old.candidates.size);assertEquals("ni",old.preedit)
             input.onEditor(a.raw,false);input.onEditor(a.raw,true);input.select(old,0);runCurrent();assertEquals(0,selections)
         } finally {Dispatchers.resetMain()}
+    }
+
+    @Test fun systemChoiceStopsTheEngineAndRejectsQueuedAndDelayedComposition() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val blocked = CompletableDeferred<JSONObject>()
+            val operations = mutableListOf<String>(); var commits = 0
+            val input = ChineseInputController(backgroundScope, { request ->
+                val op = request.getString("op"); operations.add(op)
+                if (op == "key") blocked.await() else reply()
+            }, { _, _, _, _ -> fail("stale key forwarded") }, { _, _, _ -> }, { commits++ },
+                { fail("unexpected failure") }, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true); input.onEditor(a.raw, true)
+            assertTrue(input.filterKey(a, 49, true, 1)); runCurrent()
+            assertTrue(input.filterKey(a, 23, true, 2))
+            input.configure(LinuxInputMethod.SYSTEM, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.setFullKeyboard(true)
+            assertFalse(input.filterKey(a, 30, true, 3))
+            assertFalse(input.filterCommit(a.raw, "test"))
+            blocked.complete(reply().put("preedit", "ni").put("commits", JSONArray().put("你")))
+            runCurrent()
+            assertEquals(listOf("key", "reset", "stop"), operations)
+            assertEquals(0, commits); assertEquals("", input.panel.value.windowId)
+            assertFalse(input.chineseEnabled.value)
+            input.onEditor(a.raw, false); input.onEditor(a.raw, true); runCurrent()
+            assertEquals(listOf("key", "reset", "stop"), operations)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun discoveryUnderSystemInputStopsItsTemporaryEngine() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val operations = mutableListOf<String>()
+            val input = ChineseInputController(backgroundScope, { request ->
+                val op = request.getString("op"); operations.add(op)
+                if (op == "methods") JSONObject().put("methods", JSONArray().put(JSONObject()
+                    .put("id", "fcitx5:rime").put("name", "Fcitx5 Rime").put("engine", "rime"))) else reply()
+            }, { _, _, _, _ -> }, { _, _, _ -> }, {}, { fail("unexpected failure") }, dispatcher, { 0 })
+            input.refreshMethods(); runCurrent()
+            assertEquals(listOf("methods", "stop"), operations)
+            assertTrue(input.availableMethods.value.any { it.id == "fcitx5:rime" })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.refreshMethods(); runCurrent()
+            assertEquals(listOf("methods", "stop", "methods"), operations)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun switchingToSystemClearsAnExistingPanelAndRejectsItsSelection() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val operations = mutableListOf<String>(); val preedits = mutableListOf<String>()
+            val input = ChineseInputController(backgroundScope, { request ->
+                operations.add(request.getString("op"))
+                reply().put("preedit", "ni").put("candidates", JSONArray()
+                    .put(JSONObject().put("label", "1").put("text", "你")))
+            }, { _, _, _, _ -> }, { text, _, _ -> preedits.add(text) }, {}, {}, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true); input.onEditor(a.raw, true)
+            input.filterKey(a, 49, true, 1); runCurrent()
+            val previous = input.panel.value
+            assertEquals(1, previous.candidates.size)
+            input.configure(LinuxInputMethod.SYSTEM, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            assertEquals(ChineseCandidatePanel(), input.panel.value)
+            assertEquals("", preedits.last())
+            input.select(previous, 0); runCurrent()
+            assertEquals(listOf("key", "reset", "stop"), operations)
+            assertEquals(ChineseCandidatePanel(), input.panel.value)
+        } finally { Dispatchers.resetMain() }
+    }
+
+    @Test fun queuedStopDoesNotInterruptANewerBuiltinChoice() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler); Dispatchers.setMain(dispatcher)
+        try {
+            val operations = mutableListOf<String>()
+            val input = ChineseInputController(backgroundScope, { request -> operations.add(request.getString("op")); reply() },
+                { _, _, _, _ -> }, { _, _, _ -> }, {}, {}, dispatcher, { 0 })
+            input.configure(LinuxInputMethod.SYSTEM, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.configure(LinuxInputMethod.BUILTIN, InputMethodSettings.DEFAULT_BUILTIN, 100)
+            input.onFocus(a.raw, true); input.onEditor(a.raw, true)
+            assertTrue(input.filterKey(a, 49, true, 1)); runCurrent()
+            assertEquals(listOf("key"), operations)
+        } finally { Dispatchers.resetMain() }
     }
 }

@@ -316,6 +316,7 @@ object DebugLinuxWindowCapture {
                 .put("keyboardExpanded", shortcut?.expanded == true)
                 .put("imeVisible", editor.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)
                 .put("inputConnection", LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor) != null)
+                .put("pcKeyPairVerified", (LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor) as? LinuxInputConnection)?.pcKeyPairVerified == true)
                 .put("shortcutAttached", shortcut?.isAttachedToWindow == true)
                 .put("shortcutX", shortcut?.x ?: 0f).put("shortcutY", shortcut?.y ?: 0f)
                 .put("shortcutWidth", shortcut?.width ?: 0).put("shortcutHeight", shortcut?.height ?: 0)

@@ -46,6 +46,7 @@ class ChineseInputController(
     private var password = false
     private var epoch = 0L
     private var sessionUsed = false
+    private var configured = false
     private val held = mutableSetOf<Int>()
     private val forwarded = mutableSetOf<Int>()
     private data class Work(val window: String, val epoch: Long, val request: JSONObject,
@@ -57,12 +58,29 @@ class ChineseInputController(
         scope.launch(ioDispatcher) {
             for (work in queue) {
                 try {
-                    val reply = exchange(work.request)
-                    withContext(Dispatchers.Main.immediate) { apply(work, reply) }
+                    val operation = work.request.getString("op")
+                    val relevant = withContext(Dispatchers.Main.immediate) {
+                        when (operation) {
+                            "stop" -> inputMethod != LinuxInputMethod.BUILTIN
+                            "methods", "reset" -> true
+                            else -> work.epoch == epoch && active(work.window)
+                        }
+                    }
+                    if (!relevant) continue
+                    try {
+                        val reply = exchange(work.request)
+                        withContext(Dispatchers.Main.immediate) {
+                            if (operation == "methods") applyMethods(reply) else apply(work, reply)
+                        }
+                    } finally {
+                        if (operation == "methods" && withContext(Dispatchers.Main.immediate) { inputMethod != LinuxInputMethod.BUILTIN }) {
+                            exchange(JSONObject().put("v", 1).put("op", "stop"))
+                        }
+                    }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (_: Exception) {
                     withContext(Dispatchers.Main.immediate) {
-                        if (work.epoch == epoch) {
+                        if (work.epoch == epoch && work.request.optString("op") != "methods") {
                             state.value = ChineseCandidatePanel()
                             if (work.scan > 0) raw(work)
                             reportFailure()
@@ -75,32 +93,32 @@ class ChineseInputController(
 
     fun setFullKeyboard(enabled: Boolean) {
         if (full != enabled) { reset(); full = enabled }
-        if (enabled && inputMethod == LinuxInputMethod.SYSTEM) inputMethod = LinuxInputMethod.BUILTIN
     }
     fun configure(method: LinuxInputMethod, id: String, scale: Int) {
-        val effective = if (full && method == LinuxInputMethod.SYSTEM) LinuxInputMethod.BUILTIN else method
-        if (inputMethod != effective || builtin != id) {
-            reset(); inputMethod = effective; builtin = id; chinese = effective != LinuxInputMethod.ENGLISH; languageState.value = chinese
+        val changed = !configured || inputMethod != method || builtin != id
+        if (changed) {
+            reset(); inputMethod = method; builtin = id; chinese = method == LinuxInputMethod.BUILTIN; languageState.value = chinese
+            configured = true
+            if (method != LinuxInputMethod.BUILTIN) scopeForRefresh.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                queue.send(Work("", epoch, JSONObject().put("v", 1).put("op", "stop")))
+            }
         }
         if (InputMethodSettings.validScale(scale)) scaleState.value = scale
     }
     fun refreshMethods() {
         if (!canDiscover()) return
-        scopeForRefresh.launch(Dispatchers.IO) {
-            try {
-                val result = exchange(JSONObject().put("v",1).put("op","methods"))
-                val entries = result.getJSONArray("methods")
-                require(entries.length() <= 64)
-                val discovered = (0 until entries.length()).map { i ->
-                    val item = entries.getJSONObject(i)
-                    BuiltinInputMethod(item.getString("id"), item.getString("name"), item.getString("engine")).also {
-                        require(InputMethodSettings.validId(it.id) && it.name.length <= 160 && it.id == "fcitx5:" + it.engine)
-                    }
-                }
-                methodsState.value = (listOf(InputMethodSettings.pinyin) + discovered).distinctBy { it.id }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { /* The packaged engine remains selectable before the guest session starts. */ }
+        queue.trySend(Work("", epoch, JSONObject().put("v", 1).put("op", "methods")))
+    }
+    private fun applyMethods(result: JSONObject) {
+        val entries = result.getJSONArray("methods")
+        require(entries.length() <= 64)
+        val discovered = (0 until entries.length()).map { i ->
+            val item = entries.getJSONObject(i)
+            BuiltinInputMethod(item.getString("id"), item.getString("name"), item.getString("engine")).also {
+                require(InputMethodSettings.validId(it.id) && it.name.length <= 160 && it.id == "fcitx5:" + it.engine)
+            }
         }
+        methodsState.value = (listOf(InputMethodSettings.pinyin) + discovered).distinctBy { it.id }
     }
     fun onFocus(windowId: String, enabled: Boolean) {
         if (enabled && focused != windowId) { reset(); focused = windowId }
@@ -191,6 +209,7 @@ class ChineseInputController(
         forwarded.clear(); held.clear(); epoch++
         state.value = ChineseCandidatePanel()
         if (sessionUsed) queue.trySend(Work("", epoch, JSONObject().put("v", 1).put("op", "reset")))
+        sessionUsed = false
     }
 }
 

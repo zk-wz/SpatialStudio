@@ -211,7 +211,7 @@ class SettingsRepository(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val report: (String) -> Unit = {},
-    private val checkFullKeyboard: suspend () -> Boolean = { false },
+    private val canRequestFullKeyboard: suspend () -> Boolean = { false },
 ) {
     private val mutex = Mutex()
     private val loaded = CompletableDeferred<Unit>()
@@ -367,7 +367,7 @@ class SettingsRepository(
         if (!keyboardSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
         return scope.async(io) {
             if (value == LinuxKeyboardMode.FULL) {
-                val supported = try { checkFullKeyboard() }
+                val supported = try { canRequestFullKeyboard() }
                 catch (e: CancellationException) { throw e }
                 catch (_: Exception) { false }
                 if (!supported) {

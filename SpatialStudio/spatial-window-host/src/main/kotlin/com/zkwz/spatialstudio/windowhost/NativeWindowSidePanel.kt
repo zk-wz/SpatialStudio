@@ -37,15 +37,17 @@ import com.pico.spatial.ui.foundation.hover.SpatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffect
 import com.pico.spatial.ui.foundation.hover.spatialHoverEffectGroup
 import com.pico.spatial.ui.foundation.hover.tween
+import com.pico.spatial.ui.graphics.SpatialHoverStyle
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
 
 private const val sidePanelTransitionMs = 220
 
 /**
  * One adaptive Augment: expand its real window once before revealing, shrink once after hiding.
  * A fixed left/vertical-center anchor makes the collapsed rectangle a subset of the open rectangle.
- * Only actual pointer events drive layout; native hover remains button-local visual feedback.
+ * Pointer hover or a deliberate click drives real layout; native gaze remains visual feedback.
  */
 @Composable
 internal fun NativeWindowSidePanel(
@@ -63,6 +65,7 @@ internal fun NativeWindowSidePanel(
     var toolsReady by remember(windowKey) { mutableStateOf(false) }
     var committedFrames by remember(windowKey) { mutableIntStateOf(0) }
     val hoverGate = remember(windowKey) { SidePanelHoverGate() }
+    var collapseDeadline by remember(windowKey) { mutableStateOf<Long?>(null) }
     val geometry = sidePanelGeometry((if (protection) 1 else 0) + (if (scroll != null) 1 else 0) + (if (keyboard) 1 else 0) + (if (onTranslation != null) 1 else 0))
     val density = LocalDensity.current
     val view = LocalView.current
@@ -73,6 +76,8 @@ internal fun NativeWindowSidePanel(
     var relocationPending by remember(windowKey) { mutableStateOf(false) }
     // A pointer arriving during entry must not start a press that becomes a click at animation end.
     val ready = !trackingResize && !relocationPending && lastPlacement == placementKey && toolsReady && requestedOpen && reveal.value == 1f && !reveal.isRunning && measuredSize == openSize
+    val handleReady = !trackingResize && !relocationPending && lastPlacement == placementKey &&
+        !largeWindow && !requestedOpen && arrow.value == 1f && !arrow.isRunning && measuredSize == handleSize
     val marker = remember(windowKey) { mutableStateOf<SidePanelHandle?>(null) }
     val attach by rememberUpdatedState(onKeyboardAttach)
     val detach by rememberUpdatedState(onKeyboardDetach)
@@ -84,6 +89,7 @@ internal fun NativeWindowSidePanel(
     LaunchedEffect(requestedOpen, openSize, handleSize, view, animatedPlacement, trackingResize) {
         if (trackingResize) {
             hoverGate.relocated(android.os.SystemClock.uptimeMillis())
+            collapseDeadline = null
             relocationPending = false
             toolsReady = false
             requestedOpen = largeWindow
@@ -96,6 +102,7 @@ internal fun NativeWindowSidePanel(
             lastPlacement = placementKey
             relocationPending = true
             hoverGate.relocated(android.os.SystemClock.uptimeMillis())
+            collapseDeadline = null
             requestedOpen = false
         }
         toolsReady = false
@@ -134,16 +141,32 @@ internal fun NativeWindowSidePanel(
             arrow.animateTo(1f, layoutTween(120))
         }
     }
+    LaunchedEffect(windowKey, collapseDeadline) {
+        val deadline = collapseDeadline ?: return@LaunchedEffect
+        while (true) {
+            val remaining = deadline - android.os.SystemClock.uptimeMillis()
+            if (remaining <= 0) break
+            delay(remaining)
+        }
+        if (hoverGate.collapseIfDue(android.os.SystemClock.uptimeMillis())) {
+            collapseDeadline = null
+            requestedOpen = hoverGate.targetOpen
+        }
+    }
+    val controlActivated: () -> Unit = {
+        hoverGate.controlClicked(android.os.SystemClock.uptimeMillis())
+        collapseDeadline = hoverGate.autoCollapseAt
+    }
     val controls = buildList {
         if (protection) add(NativeSideControl("window-hand-lock", locked,
-            if (locked) R.drawable.ic_window_locked else R.drawable.ic_window_unlocked, R.string.side_control_lock_hint, onLock))
+            if (locked) R.drawable.ic_window_locked else R.drawable.ic_window_unlocked, R.string.side_control_lock_hint) { onLock(); controlActivated() })
         if (scroll != null) add(NativeSideControl("window-drag-scroll", scroll,
-            R.drawable.ic_window_drag_scroll, R.string.side_control_scroll_hint) { onScroll(!scroll) })
+            R.drawable.ic_window_drag_scroll, R.string.side_control_scroll_hint) { onScroll(!scroll); controlActivated() })
         if (keyboard) add(NativeSideControl("full-keyboard-shortcut", keyboardExpanded,
             R.drawable.ic_full_keyboard,
-            if (keyboardExpanded) R.string.side_control_keyboard_close_hint else R.string.side_control_keyboard_hint, onKeyboard))
+            if (keyboardExpanded) R.string.side_control_keyboard_close_hint else R.string.side_control_keyboard_hint) { onKeyboard(); controlActivated() })
         if (onTranslation != null) add(NativeSideControl("window-translation", translationOpen,
-            R.drawable.ic_window_translate, if (translationOpen) R.string.side_control_translation_close_hint else R.string.side_control_translation_hint, onTranslation))
+            R.drawable.ic_window_translate, if (translationOpen) R.string.side_control_translation_close_hint else R.string.side_control_translation_hint) { onTranslation(); controlActivated() })
     }
     SideEffect {
         marker.value?.let {
@@ -156,6 +179,9 @@ internal fun NativeWindowSidePanel(
             it.contentHeight = measuredSize.height
             it.arrowAlpha = arrow.value
             it.committedFrames = committedFrames
+            it.arrowClickable = handleReady
+            it.clickExpanded = hoverGate.clickExpanded
+            it.autoCollapseAt = hoverGate.autoCollapseAt
         }
     }
     val progress = reveal.value
@@ -169,6 +195,9 @@ internal fun NativeWindowSidePanel(
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (!hoverEnabled) continue
+                    // Hand/eye press streams must reach clickable before any layout change.
+                    // Their synthetic Enter/Exit cannot open or close the mouse-hover state machine.
+                    if (event.motionEvent?.let(HandInputPolicy::isHand) == true) continue
                     val change = event.changes.firstOrNull() ?: continue
                     val position = change.position
                     val currentSize = measuredSize
@@ -202,6 +231,14 @@ internal fun NativeWindowSidePanel(
             Image(painterResource(R.drawable.ic_window_side_arrow), stringResource(R.string.side_controls_title),
                 colorFilter = ColorFilter.tint(Color(windowControlInactive)),
                 modifier = Modifier.align(Alignment.CenterStart).size(geometry.handleWidth.dp, geometry.handleHeight.dp)
+                    .clip(RoundedCornerShape(50))
+                    .then(if (handleReady) Modifier.spatialHoverEffect(style = SpatialHoverStyle.Highlight)
+                        .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Button) {
+                            if (hoverGate.openByClick(android.os.SystemClock.uptimeMillis())) {
+                                collapseDeadline = hoverGate.autoCollapseAt
+                                requestedOpen = true
+                            }
+                        } else Modifier)
                     .graphicsLayer { alpha = arrow.value; translationX = -14.dp.toPx() * (1f - arrow.value) }.padding(5.dp))
             Column(Modifier.align(Alignment.CenterStart).wrapContentSize(Alignment.CenterStart, unbounded = true)
                 .requiredSize(geometry.width.dp, geometry.height.dp)
@@ -217,6 +254,7 @@ internal fun NativeWindowSidePanel(
                         })
                     }
                 }
+
             }
         }
         AndroidView(factory = { context -> SidePanelHandle(context, windowKey).also {
@@ -227,6 +265,7 @@ internal fun NativeWindowSidePanel(
             it.nativeControls = controls; it.panelOpen = requestedOpen; it.controlsReady = ready; it.revealProgress = progress
             it.hoverGate = hoverGate; it.contentWidth = measuredSize.width; it.contentHeight = measuredSize.height
             it.arrowAlpha = arrow.value; it.committedFrames = committedFrames
+            it.arrowClickable = handleReady; it.clickExpanded = hoverGate.clickExpanded; it.autoCollapseAt = hoverGate.autoCollapseAt
         }, onRelease = { if (marker.value === it) marker.value = null })
         if (keyboard) {
             AndroidView(factory = { context -> FullKeyboardShortcut(context).also { attach(it) } },

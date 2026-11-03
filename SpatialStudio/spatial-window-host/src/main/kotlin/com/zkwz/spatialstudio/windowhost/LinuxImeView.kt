@@ -67,6 +67,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
     private var fullKeyboardShowPending = false
     private val editorEnabled: Boolean get() = active || fullKeyboard
     internal val fullKeyboard: Boolean get() = keyboardMode == LinuxKeyboardMode.FULL
+    val pcKeyPairVerified: Boolean get() = fullKeyboard && connection?.pcKeyPairVerified == true
     private val imm get() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
 
     init {
@@ -312,6 +313,8 @@ internal class LinuxInputConnection(private val editor: LinuxImeView, private va
     private var batchDepth = 0
     private var cursorMode = 0
     private val pcPressedKeys = linkedSetOf<Int>()
+    internal var pcKeyPairVerified = false
+        private set
     var anchorReported = false
     var extractedToken: Int? = null
         private set
@@ -397,17 +400,17 @@ internal class LinuxInputConnection(private val editor: LinuxImeView, private va
     @Suppress("DEPRECATION")
     override fun performPrivateCommand(action: String?, data: Bundle?): Boolean {
         if (!live() || !editor.acceptsPcInput(this) || action != PcKeyboard.ACTION || data == null) return false
-        val code = data.get("keyCode") as? Int ?: return false
-        val event = data.get("keyEvent") as? Int ?: return false
-        if (event != 0 && event != 1) return false
-        val scan = PcKeyboard.linuxScanCode(code) ?: return false
-        if (event == 0) {
+        val event = PcKeyboardEvent.parse(action, data.get("keyCode"), data.get("keyEvent")) ?: return false
+        val scan = PcKeyboard.linuxScanCode(event.virtualKey) ?: return false
+        if (event.down) {
             if (scan !in pcPressedKeys) {
                 if (!sink.imeKey(scan, true)) return false
                 pcPressedKeys.add(scan)
             }
         } else if (pcPressedKeys.remove(scan)) {
-            sink.imeKey(scan, false)
+            val delivered = sink.imeKey(scan, false)
+            if (delivered) pcKeyPairVerified = true
+            return delivered
         }
         return true
     }

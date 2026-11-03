@@ -130,6 +130,8 @@ internal class HostPcInputConnection(
     private val pressed = linkedMapOf<Int, Long>()
     private var live = true
     private var capsLock = false
+    internal var pcKeyPairVerified = false
+        private set
     private fun meta(): Int {
         var flags = if (capsLock) KeyEvent.META_CAPS_LOCK_ON else 0
         if (pressed.keys.any { it == KeyEvent.KEYCODE_SHIFT_LEFT || it == KeyEvent.KEYCODE_SHIFT_RIGHT }) flags = flags or KeyEvent.META_SHIFT_ON
@@ -157,16 +159,22 @@ internal class HostPcInputConnection(
     override fun performPrivateCommand(action: String?, data: Bundle?): Boolean {
         if (action != PcKeyboard.ACTION) return accepts() && super.performPrivateCommand(action, data)
         if (!live || !owner.accepts(this, token) || data == null) return false
-        val vk = data.get("keyCode") as? Int ?: return false
-        val kind = data.get("keyEvent") as? Int ?: return false
-        if (kind != 0 && kind != 1) return false
-        val key = HostPcKeycodes.androidKeyCode(vk) ?: return false
-        if (kind == 0) {
+        val event = PcKeyboardEvent.parse(action, data.get("keyCode"), data.get("keyEvent")) ?: return false
+        val key = HostPcKeycodes.androidKeyCode(event.virtualKey) ?: return false
+        if (event.down) {
             if (key in pressed) return true
             pressed[key] = SystemClock.uptimeMillis()
             if (key == KeyEvent.KEYCODE_CAPS_LOCK) capsLock = !capsLock
-            deliver(key, true)
-        } else pressed.remove(key)?.let { deliver(key, false, it) }
+            if (!deliver(key, true)) {
+                pressed.remove(key)
+                if (key == KeyEvent.KEYCODE_CAPS_LOCK) capsLock = !capsLock
+                return false
+            }
+        } else pressed.remove(key)?.let {
+            val delivered = deliver(key, false, it)
+            if (delivered) pcKeyPairVerified = true
+            return delivered
+        }
         return true
     }
     fun releaseKeys() { val keys = pressed.toList().asReversed(); pressed.clear(); keys.forEach { (key, time) -> deliver(key, false, time) } }

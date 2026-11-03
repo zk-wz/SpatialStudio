@@ -212,7 +212,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
     override val linuxKeyboardMode: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.linuxKeyboardMode }.distinctUntilChanged()
             .map { mode ->
-                if (mode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && !pcKeyboardSupport.isAvailable())
+                if (mode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && !pcKeyboardSupport.canRequestInput())
                     com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.HIDDEN else mode
             }
 
@@ -358,7 +358,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
                     result = "error", fields = mapOf("reason" to reason),
                 ) },
-                checkFullKeyboard = pcKeyboardSupport::isAvailable,
+                canRequestFullKeyboard = pcKeyboardSupport::canRequestInput,
             )
             val catalog = com.zkwz.spatialstudio.catalog.CatalogStore(
                 rootfsDir = {
@@ -447,7 +447,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             compositorHost.chineseInput = chineseInput
             appScope.launch(Dispatchers.Main.immediate) {
                 settings.snapshot.filter { it.ready }.map { it.values }.distinctUntilChanged().collect { preferences ->
-                    chineseInput?.setFullKeyboard(preferences.linuxKeyboardMode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && pcKeyboardSupport.isAvailable())
+                    chineseInput?.setFullKeyboard(preferences.linuxKeyboardMode == com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL && pcKeyboardSupport.canRequestInput())
                     chineseInput?.configure(preferences.linuxInputMethod, preferences.linuxBuiltinInputMethod, preferences.linuxInputMethodScalePercent)
                 }
             }

@@ -150,6 +150,89 @@ Host与Linux使用不同显示链。静态确认代理Entity的opacity不能直�
 
 收尾版本补充Stage旧呈现器先退役、就绪后才允许主入口交接及幂等清理，媒体源失效显示错误而不在组合时抛出异常，并补齐Back/平台返回去重、父窗弹层优先关闭及冻结能力策略。最终按项目入口assembleDebug和checkModuleBoundaries再次通过，APK SHA-256为1a5db55898dc0e7b0be7e56bec7df98b5df3e7709a3e03e7e9e1129ff070c900；新增UI样式静态检查0错误0警告。已通过install-linux.sh的Debug/no-launch入口保留数据安装，随后仅为确认部署读取已安装APK摘要，与上述最终产物一致；没有启动应用或确认运行效果，Release、完整G0～G6及Git提交/push不在本轮范围。
 
+## 侧栏箭头点击展开与手眼入口
+
+2026-11-02，用户接受手眼额外捏合一次展开，并报告能看见箭头却点不到。源码确认收起箭头只有Image和原生悬停效果，没有clickable；展开只监听指针Enter/Move/Exit。WindowHandGuard只拦源Activity，Augment本来独立，故本轮在公共侧栏补完整箭头点击层，不关闭防误触或更改全局输入设置。
+
+沿用Spatial BOM6.1.9、单透明Adaptive Augment及实际24×40dp收起尺寸。箭头原生Highlight和clickable仅在小尺寸实际到位、箭头完全显示且没有缩放/移位时挂载；手眼捏合经过正常点击后再真实扩窗。正向手眼事件不进入鼠标悬停门控，避免按下期间尺寸变化；点击展开保持打开，扩窗/鼠标Exit不关闭，底部向左箭头明确收回，移位清除保持。鼠标仍移入展开、移出收回。底部收起入口复用原箭头旋转180°，48dp热区、24dp可见图标，与功能按钮同样8dp间隔；自然高度包含该48dp入口及8dp间隔，宽64dp保持。扩/缩窗两侧透明硬件帧提交和早按晚放拒绝继续保留，未采用大画布裁切、注视回调或定时猜测。
+
+最终Debug构建、模块边界及窗口198项JVM通过；新增状态回归覆盖点击展开跨Exit保持、明确关闭、小帧后无需移动可再点开、移位解除保持及鼠标原关闭行为。相关三文件样式检查0错误/0警告，继续由外层PicoTheme提供原生主题；白#FFFFFF/蓝#409CFF为既有应用控件色，Augment关闭材质且无新增底板。最终APK SHA-256=09f7fd1d4d2c6e8f89d6b3abc9f6c0d14a221dd4cdb597a68e80c1d31b8d103a，保留数据安装，设备安装摘要一致，未使用Android Release。
+
+最终包正常应用中心入口打开自有空播放器，不载入图片/媒体/用户文件；当前只显示滚动、键盘和翻译，缺少锁入口时没有擅自启用保护偏好。真实Android触摸分发证明：小根48×80px且箭头可点；点箭头实际扩为128px宽并等到controlsReady；点击展开跨悬停Exit保持；滚动按钮能改变状态并精确恢复；点底部收起入口恢复48×80px，保持标记解除。展开View截图为128×464px并确认原图标和向左收起箭头；View截图未执行系统原生hover，圆环可见性不能据此判断。另在一个自有源窗验证鼠标Enter加真实位置移动能展开、Exit能恢复小根，当前进程crash buffer未见FATAL EXCEPTION/Fatal signal。
+
+首轮夹具假定锁入口存在，已在未操作功能前停止并关闭自有窗口；第二轮手眼等价触摸链通过，但鼠标夹具只生成初次Enter，未满足收起后新移动的规则，未记鼠标通过。按已有门控证据改为明确Enter加位置变化，单独复验鼠标项通过，不重跑已通过的触摸链。所有本轮自有窗口均按各自稳定WindowId关闭，设备捕获和本地临时源码/图像/日志精确清理，用户窗口、数据和全局设置保留。
+
+以上证明最终Debug的Android触摸/鼠标点击链、应用像素和真实根尺寸；实际眼手注视命中、捏合操作、独立按钮圆环及最终空间碰撞仍待用户头显确认，未标完整眼手验收通过。P6-031继续进行中，不扩大G0～G6、应用审核或Android Release范围。复现使用Debug hand_protection_state确定唯一自有sidePanels.rootId，hand_protection_click的button=handle/collapse默认投递触摸；button=scroll改变当前滚动状态，必须恢复原值；side_panel_hover的enter/move/exit仅生成鼠标事件，不能冒充目光。
+
+
+## 侧栏原生剪裁独立实验
+
+2026-11-02，用户要求验证主窗右侧Augment经原生剪裁实现注视展开时，收起区域是否仍参与相邻窗口碰撞。本轮最终独立Debug包com.zkwz.spatialstudio.clipprobe版本3：普通不透明主窗880×600dp；Augment锚定右侧中点、CenterLeft、向右偏移8dp，真实画布640×600dp，收起原生clipShape显示24×40dp箭头，注视展开完整可见观察区域，移开收回。只有Augment参与裁切，主窗不裁切；四个诊断按钮沿用产品图标、48dp热区、24dp图标、白/蓝状态和原生细圆环，仅改变实验状态。
+
+Spatial BOM6.1.9及6.1知识线，依据[官方中文空间悬停说明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_内容布局与呈现_为-2d-内容添加空间效果_空间悬停.md)与[同版Augment API](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.window/-augment.html)。原生空间悬停是提交给系统的效果描述，不能作为客户端注视回调驱动真实窗口尺寸。实验关闭Augment材质背景，不读取目光或以隐藏View推导系统状态。
+
+最终Debug构建、样式检查0错误/0警告；APK SHA-256=81b98f2d8c570259f5eea8d95b4d706388ffa4740cb273839705f63090568f2a。目标固件6.2.0，独立包覆盖安装Success、冷启动Status=ok；最终640×600dp版不继承前版64×232dp附属根的WindowManager测量记录。用户头显反馈：裁剪时碰撞体积始终存在，未展开时没有减小，不符合要求；这是用户实际观察，本轮未采集最终空间像素或完整输入矩阵。
+
+结论：否决固定大画布加原生裁切的产品方案，不能用视觉收起冒充真实碰撞缩小。用户已明确结束实验，不再构建、开窗或补测。独立实验包已卸载，所属主窗与Augment随之关闭，本轮tmp/gaze-clip-probe源码/APK/报告及侧栏编译临时日志已清理；不重装或修改普通SpatialStudio和用户数据。产品保留真实24×40dp收起、展开才增大Augment的约束；已完成的原生注视反馈加捏合展开实现见[后续产品证据](#侧栏箭头点击展开与手眼入口)，仅注视即真实扩窗在当前公开接口下仍无已验证实现。P6-031继续进行中，不扩大G0～G6，Android Release不在本轮范围。
+
+## PICO输入法与Fcitx侧车互斥
+
+2026-11-02，用户报告选择PICO系统输入法后仍偶发Fcitx候选框；本轮现场读回hidden/system/100%，尚无Linux窗口和输入法侧车，未直接复现该偶发现象。修改范围是ChineseInputController与GuestImeSession，不更改PICO系统输入法、窗口模型、单PRoot/Smithay及冻结a1；Android Release不在本轮范围。
+
+代码审查确认：旧控制器可以因全功能键盘标志自行覆盖system选择，模式切换只清空候选及重置上下文，已排队的按键仍会送往Fcitx；设置页发现引擎另走并发IO且不回收侧车。这些是可确认的隔离缺口，不能据此宣称每次偶发弹框都已定位到同一触发条件。运行时现在只消费设置层已经归一化的输入法选择，在执行及应用响应前核对模式、编辑焦点和epoch，切换立即清空候选并配对释放原始键；发现引擎与输入共用串行队列，system/english在完成发现后关闭临时侧车。
+
+关闭由监督器按正式启动记录中的精确argv及稳定LaunchId执行stopLaunch，等待退出确认，再检查旧socket不可连接并删除残留socket；reset和stop不启动新引擎。重新选择builtin后按需启动原冻结组件。首轮诊断发现本地helper源码修改不会进入已冻结a1，原APK携带旧助手，向其发送新增stop操作被拒绝；本轮最终不改助手或旧补丁摘要，使用现有监督器的进程组终止合同。首轮自有诊断进程组已精确清理，该中间版失败不记为通过。
+
+主机验证：窗口模块194项、运行时108项、app130项JVM及Debug构建、模块边界通过；新增回归覆盖切system后迟到响应/排队按键不再提交或生成候选、键盘标志不覆盖system、引擎发现后关闭临时进程及快速切回builtin不被旧关闭请求打断。真机验证仅使用一个自有Mousepad空白窗口；PICO没有持续交付该窗口的编辑焦点，实际候选及输入连接切换尚未证明。修订后的Debug同签保留数据安装成功，随后工作区出现另一组全功能键盘适配改动，设备偏好变为full/builtin且窗口列表为空；原测试窗口已随换装消失，未清用户数据。第二次侧车检查没有建立Guest运行前置条件，未启动侧车，因此不能证明退出成功。为避免同时改动同一设备，已停止设备写入并请求确认另一项验证结束；最终进程组退出、恢复内置输入及原故障头显复验仍待设备空闲后执行，不标已解决。
+
+资料依据：[Fcitx5 5.1.23 D-Bus输入上下文](https://github.com/fcitx/fcitx5/blob/5.1.23/src/frontend/dbusfrontend/dbusfrontend.cpp)确认Reset/FocusOut/DestroyIC仅管理上下文，按键可重新获得焦点；项目现有stopLaunch合同负责关闭侧车进程组。PICO官方中文llms索引本轮联网读取失败，未使用新PICO API，也未将OS6.1资料推定为OS6.2真机事实；工具预检识别CLI/插件0.6.1、知识6.1、SDK no-project，PICO_HOME/SDK工具配置未通过，沿项目已有Linux工具链和scripts/adb-linux.sh执行，未更改工具环境。
+
+## 系统更新后全功能键盘不可用定位
+
+2026-11-02，用户要求区分全功能键盘的私有通信入口被关闭、协议变更与客户端问题。目标固件PICO OS6.2.0、build incremental为20261030112520，Android16/API36；当前选中且启用的系统输入法仍为com.bytedance.pico.inputmethod/.PicoIME，SpatialStudio实际安装为Debug、targetSdk36，项目BOM6.1.9。此轮只读检查产品、提取当前系统APK并运行一个独立普通UID的Debug诊断窗口；没有修改、重建或换装SpatialStudio，没有修改产品键盘偏好、输入法选择或用户数据，没有启动Guest或完整开窗矩阵，Android Release不在范围。
+
+结论：当前故障由客户端旧实现白名单拒绝新版PicoIME直接触发；本次所用PC布局及私有按键通信入口仍对普通应用可用。PicoIME对外版本名未变，内部versionCode、大小与SHA-256均已变化，不能只按版本名判断。定位时产品尚未适配此版本，独立诊断通过不代表产品修复已复验。
+
+| 项目 | 旧版已验证身份 | 当前真机身份 |
+|---|---|---|
+| PicoIME版本名 | 1.2.8 | 1.2.8 |
+| PicoIME versionCode | 1035146364 | 1035919215 |
+| PicoIME APK字节数 | 594642673 | 594669807 |
+| PicoIME APK SHA-256 | 5ad0bb3781361bf11ec7252185721235e281210ba6d8f9c7c140548c1f800a91 | 7c7801b5f7bc08bd539e4ba0f4c5f3f1da4d587ebbcfa8db0c492bdc2c32cc28 |
+| 互联版本 | 20.6.0（2006000000） | 20.6.2（2006002000） |
+| 互联APK SHA-256 | 780306a42a07413ccd9999ee5d030d4e2dec8e0afb75cc746ddb1311a97e543e | c8d91b698293ff4649be72f76fe680aff54558171d534b0d68ed68ca353bed25 |
+
+客户端原因：PicoPcKeyboardSupport.isAvailable只接受旧版准确versionCode、APK大小及完整摘要，当前设备在版本号条件即返回false；SettingsRepository.saveLinuxKeyboardMode(FULL)因此报告full_keyboard_unsupported且拒绝保存，SpatialApplication.linuxKeyboardMode对已持久化full同样先核验并在运行时回退hidden。当前API、选中/启用IME及系统应用标记均符合旧合同，无需推测系统权限变化即可确定该拒绝路径。此轮不调用带mode参数的设置诊断接口，不为复现确定性拒绝而改变偏好。
+
+新版静态核对：互联RemoteDisplayPageKt.v0仍为Mac写inputType25、其它平台写26，InteractiveView沿Android输入连接承接；RemoteDisplayPageKt$e.performPrivateCommand仍读取整数keyCode、keyEvent，并以keyEvent=0代表按下。新版PicoIME的com.android.inputmethod.latin.utils.h.e/y仍识别精确25/26及PcKeyboardForMac/PcKeyboardForWin；com.bytedance.pico.utils.n仍通过InputConnection.performPrivateCommand发送keyCodeCommand及keyCode/keyName/keyEvent。上述选择与回调字段和旧证据一致，没有看到该路径删除、改名或改为系统签名专用的证据；不由此推断整个输入法实现完全未变。
+
+动态证据：独立诊断包com.zkwz.keyboarddiagnostic使用普通Activity与原生View、targetSdk36，不声明权限或sharedUserId，EditorInfo精确inputType26并禁用个性化学习；仅一次showSoftInput请求，不注入按键，不读取或保存输入文字、keyName、私有Bundle正文或周边文本。首次采样connected/requested/showAccepted/visible/everVisible/privateCommand/fieldsValid/f1Down/f1Up均为true；Android同时报告mInputShown=true、mImeWindowVis=3。诊断没有生成F1事件，收到的真实IME回调确认F1按下与释放通过原字段返回到普通UID。后续采样visible=false而everVisible与F1两个布尔仍为true；卸载独立诊断包后pm path为空、mInputShown=false、mImeWindowVis=0，系统输入法选择保持。取得一次成功证据后停止，未继续测试其它键位或重复开窗。
+
+产品静态状态（2026-11-03整理核对）：PicoPcKeyboardSupport现只检查当前选中且启用的IME，不再按包名、版本或APK指纹拒绝；前提满足仅允许请求输入。Linux/Host连接严格解析私有回调并在按下及释放均成功投递后标记pcKeyPairVerified，新连接和未配对输入保持未验证。新增Debug规格覆盖旧连接、失败投递及配对状态；本轮整理只做静态检查，未新增构建、安装或运行验证。独立诊断证据不代替最终Debug的原设置选择、Linux/Host入口、完整键位、重建及头显复验，P6-028保持进行中。
+
+官方资料核对：[中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)仍声明OS6.1语料，[TextField](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_textfield.md)仅描述常规keyboardOptions/keyboardActions，不能替代当前OS6.2真机的私有协议证据。PICO工具预检为CLI0.6.1/public、插件0.6.1、知识6.1、SDK识别no-project、Emulator/Editor未安装；项目实际嵌套Gradle声明为BOM6.1.9。预检因工具自身PICO_HOME及SDK未配置未通过，未修复或更改工具环境，未使用全局知识选择器替代项目版本；通过项目已有Linux Android工具链与scripts/adb-linux.sh完成诊断，联网原文经有界HTTPS读取。
+
+只读身份复核命令如下；独立诊断包、临时Java源码、APK、DEX、反汇编、工具预检与在线资料临时副本在记录结论后清理，未提交或push。
+
+```bash
+./scripts/adb-linux.sh shell settings get secure default_input_method
+./scripts/adb-linux.sh shell dumpsys package com.bytedance.pico.inputmethod | rg 'versionCode=|versionName=|pkgFlags='
+./scripts/adb-linux.sh shell stat -c %s /system/priv-app/PicoIME/PicoIME.apk
+./scripts/adb-linux.sh shell sha256sum /system/priv-app/PicoIME/PicoIME.apk
+```
+
+## 独立初始化进度Debug仅安装
+
+2026-11-02，初始化验证使用独立包com.zkwz.spatialstudio.initialization.progress。初始化配方提供15项操作分段，签名本地安装与后置检查、文件原子替换及rootfs使用权保持；主机测试、构建与设备运行分别验收。当前版本规则及构造检查见[实现记录](initialization-progress-20261102.md)。本轮格式调整不新增设备初始化或图形验证结论，Release不在范围。
+
+## 清空数据后的冷构建Debug仅安装
+
+2026-11-02，用户授权清空旧SpatialStudio及数据后要求从零构建，随后明确限定只编译安装、运行由用户测试。主包、初始化验证包和仪器测试包均清数据卸载；原rootfs、Linux HOME和已装Guest软件未恢复。最终正常包名Debug为Android版本1.0（1），应用中心选择1.0.56，APK为2074045576字节，SHA-256为9aea308f583867422e945cf76f9874b62928fc9ed16d25118ca7016ba25dc985。
+
+完整冷构建重试、768项JVM、213项供给检查（7跳过）、最终APK固定载荷/签名检查通过，使用--no-launch安装成功。安装后的首次静态检查为stopped=true、notLaunched=true且进程不存在；交接前复查进程已出现、这两个标记已为false。本轮没有执行启动命令，没有停止或干预后续进程；没有执行rootfs初始化、Guest命令、图形操作或GPU运行验证。使用与环境可用性由用户后续测试，Android Release不在范围。
+
+本地testing来源initial-a1-20261102-r1含24个合集，APK公钥/来源、实际a1基线和签名目录匹配；目录/HTTPS服务均ready=true。仅通过系统curl经USB反向端口取得健康状态、签名安装信息与HTTPS包Range 206/1字节，不启动SpatialStudio。旧供给保留，新供给采用独立本机目录信任和数据根；真实包依赖规划通过不代表应用功能已审核。清理、问题修正及复用命令见[冷构建记录](clean-build-install-20261102.md)。
+
 ## 全沉浸模型Demo结束与最终结论
 
 2026-11-01，PICO Swan B3110、PICO OS6.2.0、Android16/API36、Spatial SDK BOM6.1.9、客户端1.0.56，仅Debug。用户明确认为当前效果作为Demo已足够，要求停止所有实验、关闭试验并总结未来迁移计划；本轮已结束，不继续构建、启动应用、输入注入或补齐未测矩阵。当前有效方案与算法见[全沉浸调研总结](model-window-feasibility.md)。下文早期失败版本仅界定当版证据，不代表最终映射仍失败，也不是继续实验安排。

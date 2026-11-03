@@ -33,4 +33,14 @@ class PcKeyboardTest {
     @Test fun unrecognizedKeysCannotBecomeLettersOrSystemBack() {
         for (code in listOf(-1, 0, 4, 255, 256, Int.MAX_VALUE)) assertNull(PcKeyboard.linuxScanCode(code))
     }
+    @Test fun privateEnvelopeRequiresExactActionAndIntegerFields() {
+        for ((code, event) in listOf(null to 0, 112L to 0, "112" to 0, 112 to null, 112 to 0L, 112 to "0", 112 to -1, 112 to 2)) {
+            assertNull(PcKeyboardEvent.parse(PcKeyboard.ACTION, code, event))
+        }
+        assertNull(PcKeyboardEvent.parse(null, 112, 0))
+        assertNull(PcKeyboardEvent.parse("other", 112, 0))
+        assertTrue(checkNotNull(PcKeyboardEvent.parse(PcKeyboard.ACTION, 112, 0)).down)
+        assertFalse(checkNotNull(PcKeyboardEvent.parse(PcKeyboard.ACTION, 112, 1)).down)
+    }
+
 }

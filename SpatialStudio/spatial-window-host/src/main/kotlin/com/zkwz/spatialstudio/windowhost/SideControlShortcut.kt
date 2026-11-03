@@ -55,6 +55,9 @@ internal class SidePanelHandle(context: Context, val windowKey: String) : androi
     var revealProgress: Float = 0f
     var arrowAlpha: Float = 1f
     var committedFrames: Int = 0
+    var arrowClickable: Boolean = false
+    var clickExpanded: Boolean = false
+    var autoCollapseAt: Long? = null
     var hoverGate: SidePanelHoverGate? = null
     var contentWidth: Int = 0
     var contentHeight: Int = 0

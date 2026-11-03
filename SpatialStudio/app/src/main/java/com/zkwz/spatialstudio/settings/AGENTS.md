@@ -12,11 +12,11 @@
 - 管理页导航、应用搜索和分类只由SavedState保存，不作为持久设置。
 - 日志只写固定错误类别，不含文件正文或路径；主机覆盖持久化、并发和失败边界，真机及头显分别验收。
 
-- linux.keyboardMode为hidden/standard/full，缺省或非法值隐藏；旧linux.softKeyboardOnClick布尔值迁移为隐藏/普通显示并继续兼容写入。键盘保存同步单飞、IO串行，full在持久化前静默调用已验证协议检查，失败只置专用弹窗状态并保持原偏好与文件；成功写入才发布，现有窗口即时消费，不要求重启。检查不展示键盘、不改系统IME，不用版本号或包存在性冒充协议可用性。
+- linux.keyboardMode为hidden/standard/full，缺省或非法值隐藏；旧linux.softKeyboardOnClick布尔值迁移为隐藏/普通显示并继续兼容写入。键盘保存同步单飞、IO串行，full在持久化前只静默检查当前选中且启用的IME可供请求输入，失败只置专用弹窗状态并保持原偏好与文件；成功写入才发布，现有窗口即时消费，不要求重启。不得按包名、版本、APK大小/摘要或精确API版本限制功能，不缓存版本白名单；前提通过只代表允许尝试，真实功能以当前输入连接、IME实际展开、严格私有回调和成功投递的按下释放配对核验，未输入保持未验证。检查不展示键盘、不改系统IME，不伪造能力查询或按键回调。
 
 - linux.touchpadScrollPercent为10～200且步长10的整数，缺省/非法值按100读取；保存单飞并与其它偏好串行，提交成功才发布。运行中Linux窗口通过Provider流即时消费，仅缩放finger连续滚动的双轴距离，不改变wheel格数、点击或拖动，不记录输入样本。
 
-- linux.inputMethod为system/builtin/english，默认system；standard仅允许system，切入standard在同一事务强制system，旧standard配置也归一化为system；full与system互斥，成功切入full时原system在同一事务转builtin，协议检查失败不改任一偏好；hidden允许三种输入法。界面禁用、保存拒绝和读取归一化共用InputMethodSettings策略，不能仅在UI限制。linux.builtinInputMethod保存fcitx5:<engine>稳定标识，默认fcitx5:pinyin，UI展示实际引擎名并动态发现已安装Fcitx引擎。linux.inputMethodScalePercent默认100，范围50～200、步长10，只缩放内置候选文字/面板；保存失败不发布，未知字段保留，不修改PICO系统输入法。
+- linux.inputMethod为system/builtin/english，默认system；standard仅允许system，切入standard在同一事务强制system，旧standard配置也归一化为system；full与system互斥，成功切入full时原system在同一事务转builtin，输入前提检查失败不改任一偏好；hidden允许三种输入法。界面禁用、保存拒绝和读取归一化共用InputMethodSettings策略，不能仅在UI限制。linux.builtinInputMethod保存fcitx5:<engine>稳定标识，默认fcitx5:pinyin，UI展示实际引擎名并动态发现已安装Fcitx引擎。linux.inputMethodScalePercent默认100，范围50～200、步长10，只缩放内置候选文字/面板；保存失败不发布，未知字段保留，不修改PICO系统输入法。
 
 - 成功提交只发布偏好并清除旧错误，不保存“已保存”成功文案；实际linux.fontSize变更成功后通过无重放fontSizeChanges通知主窗口一次，重复值、失败和加载不发通知。消息仅用于失败/读取问题，重启提示由UI短暂展示，不进入偏好文件。
 

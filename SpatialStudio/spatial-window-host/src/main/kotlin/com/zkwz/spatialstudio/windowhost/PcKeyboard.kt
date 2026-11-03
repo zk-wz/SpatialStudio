@@ -6,7 +6,7 @@ enum class LinuxKeyboardMode(val wireValue: String) {
     val showsShortcut: Boolean get() = this != HIDDEN
 }
 
-/** PicoIME 1.2.8's Windows VK namespace, never Android KeyEvent keyCodes. */
+/** PC keyboard Windows VK namespace, never Android KeyEvent keyCodes. */
 object PcKeyboard {
     const val INPUT_TYPE = 26
     const val ACTION = "keyCodeCommand"
@@ -76,5 +76,15 @@ object PcKeyboard {
         0xde -> 40
         0xe2 -> 86
         else -> null
+    }
+}
+
+/** Validate the incoming protocol envelope, independently of the IME build or package. */
+internal class PcKeyboardEvent(val virtualKey: Int, val down: Boolean) {
+    companion object {
+        fun parse(action: String?, keyCode: Any?, keyEvent: Any?): PcKeyboardEvent? {
+            if (action != PcKeyboard.ACTION || keyCode !is Int || keyEvent !is Int || keyEvent !in 0..1) return null
+            return PcKeyboardEvent(keyCode, keyEvent == 0)
+        }
     }
 }

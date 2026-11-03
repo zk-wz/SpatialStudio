@@ -57,6 +57,9 @@ object DebugHandProtection {
                             gate.javaClass.getDeclaredField("needsMotion").apply { isAccessible = true }.getBoolean(gate)
                         })
                         .put("lastHoverType", marker.lastHoverType).put("lastHoverMoved", marker.lastHoverMoved)
+                        .put("arrowClickable", marker.arrowClickable).put("clickExpanded", marker.clickExpanded)
+                        .put("autoCollapseAt", marker.hoverGate?.autoCollapseAt ?: JSONObject.NULL)
+                        .put("lastAutoCollapseAt", marker.hoverGate?.lastAutoCollapseAt ?: JSONObject.NULL)
                         .put("lastHoverOverHandle", marker.lastHoverOverHandle)
                         .put("lastHoverFresh", marker.hoverGate?.let { gate -> marker.lastHoverTime >
                             gate.javaClass.getDeclaredField("settledAfter").apply { isAccessible = true }.getLong(gate)
@@ -69,7 +72,7 @@ object DebugHandProtection {
                                 .put("width", control.bounds.width()).put("height", control.bounds.height())
                         }))
                 }))
-                .put("hostKeyboard", (activity as? MediaPlayerActivity)?.hostKeyboard?.let { JSONObject().put("full", it.fullMode).put("expanded", it.expanded).put("connection", it.connection != null).put("activeView", it.activeView != null).put("mainFocus", it.mainView?.hasWindowFocus()).put("hasViewFocus", it.mainView?.hasFocus()).put("activeClass", it.activeView?.javaClass?.simpleName) })
+                .put("hostKeyboard", (activity as? MediaPlayerActivity)?.hostKeyboard?.let { JSONObject().put("full", it.fullMode).put("expanded", it.expanded).put("connection", it.connection != null).put("pcKeyPairVerified", it.connection?.pcKeyPairVerified == true).put("activeView", it.activeView != null).put("mainFocus", it.mainView?.hasWindowFocus()).put("hasViewFocus", it.mainView?.hasFocus()).put("activeClass", it.activeView?.javaClass?.simpleName) })
                 .put("buttons", JSONArray(roots.filter { owner(it) === activity }.flatMap { root ->
                     views(root).filter { it.tag == "window-hand-lock" || it.tag == "full-keyboard-shortcut" || it.tag == "window-drag-scroll" }.map { button ->
                         val xy = IntArray(2).also(button::getLocationInWindow)
@@ -89,16 +92,20 @@ object DebugHandProtection {
         val root = WindowInspector.getGlobalWindowViews().firstOrNull { System.identityHashCode(it) == rootId } ?: return false
         val marker = root.getTag(R.id.window_side_panel) as? SidePanelHandle
         if (marker != null) {
-            if (handle) return false
-            val control = marker.nativeControls.firstOrNull { it.tag == (if (scroll) "window-drag-scroll" else if (keyboard) "full-keyboard-shortcut" else "window-hand-lock") } ?: return false
+            val control = marker.nativeControls.firstOrNull {
+                it.tag == (if (scroll) "window-drag-scroll" else if (keyboard) "full-keyboard-shortcut" else "window-hand-lock") }
+            if (!handle && control == null) return false
             // Deliberate business-callback check only. Never count this as spatial hit evidence.
-            if (direct) { control.click(); return true }
+            if (direct) { control?.click() ?: return false; return true }
+            val x = if (handle) root.width / 2f else control!!.bounds.exactCenterX()
+            val y = if (handle) root.height / 2f else control!!.bounds.exactCenterY()
             val start = SystemClock.uptimeMillis()
             var accepted = true
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val e = rootEvent(root, start, action, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE,
-                    control.bounds.exactCenterX(), control.bounds.exactCenterY(),
-                    if (action == MotionEvent.ACTION_DOWN) MotionEvent.BUTTON_PRIMARY else 0)
+                val e = rootEvent(root, start, action,
+                    if (mouse) InputDevice.SOURCE_MOUSE else InputDevice.SOURCE_TOUCHSCREEN,
+                    if (mouse) MotionEvent.TOOL_TYPE_MOUSE else MotionEvent.TOOL_TYPE_FINGER, x, y,
+                    if (mouse && action == MotionEvent.ACTION_DOWN) MotionEvent.BUTTON_PRIMARY else 0)
                 try { accepted = root.dispatchTouchEvent(e) && accepted } finally { e.recycle() }
             }
             return accepted

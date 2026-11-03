@@ -4,6 +4,12 @@ package com.zkwz.spatialstudio.windowhost
 internal class SidePanelHoverGate {
     var targetOpen = false
         private set
+    var clickExpanded = false
+        private set
+    var autoCollapseAt: Long? = null
+        private set
+    var lastAutoCollapseAt: Long? = null
+        private set
     private var closing = false
     private var needsMotion = false
     private var settledAfter = Long.MIN_VALUE
@@ -34,15 +40,44 @@ internal class SidePanelHoverGate {
     }
 
     fun exit(time: Long) {
-        if (!targetOpen) return
+        if (!targetOpen || clickExpanded) return
         targetOpen = false
         closing = true
         needsMotion = true
         settledAfter = time
     }
 
+    /** A deliberate click can reopen without pointer motion, but never interrupt a closing frame. */
+    fun openByClick(time: Long): Boolean {
+        if (closing || targetOpen || time <= settledAfter) return false
+        clickExpanded = true
+        autoCollapseAt = time + 5_000
+        lastAutoCollapseAt = null
+        needsMotion = false
+        targetOpen = true
+        return true
+    }
+
+    fun controlClicked(time: Long) {
+        if (!clickExpanded) return
+        autoCollapseAt = minOf(requireNotNull(autoCollapseAt), time + 1_000)
+    }
+
+    fun collapseIfDue(time: Long): Boolean {
+        val deadline = autoCollapseAt ?: return false
+        if (time < deadline) return false
+        lastAutoCollapseAt = time
+        clickExpanded = false
+        autoCollapseAt = null
+        exit(time)
+        return true
+    }
+
     /** Old hover coordinates and presses cannot survive a spatial relocation. */
     fun relocated(time: Long) {
+        clickExpanded = false
+        autoCollapseAt = null
+        lastAutoCollapseAt = null
         relocatedPosition = true
         targetOpen = false
         closing = true

@@ -85,12 +85,15 @@ internal object DebugImeConnectionTest {
         })
         pcEditor.setKeyboardMode(com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL)
         val noText = checkNotNull(pcEditor.onCreateInputConnection(EditorInfo()))
+        checks["pc_no_input_is_unverified"] = !pcEditor.pcKeyPairVerified
         checks["pc_without_text_focus"] = pcEditor.onCheckIsTextEditor() &&
             noText.performPrivateCommand("keyCodeCommand", android.os.Bundle().apply { putInt("keyCode", 112); putInt("keyEvent", 0) })
+        checks["pc_down_alone_is_unverified"] = !pcEditor.pcKeyPairVerified
         pcEditor.onImeEnable(0, 0)
         pcEditor.onImeDisable()
         checks["pc_text_disable_keeps_raw_connection"] = noText.performPrivateCommand("keyCodeCommand",
             android.os.Bundle().apply { putInt("keyCode", 112); putInt("keyEvent", 1) })
+        checks["pc_pair_delivery_verified"] = pcEditor.pcKeyPairVerified
         pcEvents.clear()
         pcEditor.onImeEnable(0, 0)
         val pcInfo = EditorInfo()
@@ -106,6 +109,7 @@ internal object DebugImeConnectionTest {
         command(pc, 17, 0); command(pc, 17, 0)
         checks["pc_duplicate_press_suppressed"] = pcEvents.size == beforeMalformed + 1
         val replacement = checkNotNull(pcEditor.onCreateInputConnection(EditorInfo()))
+        checks["pc_new_connection_is_unverified"] = !pcEditor.pcKeyPairVerified
         checks["pc_replacement_releases_modifier"] = pcEvents.last() == (29 to false)
         command(replacement, 17, 0)
         val beforeOld = pcEvents.size
@@ -128,6 +132,23 @@ internal object DebugImeConnectionTest {
         pcEditor.disposeEditor()
         checks["pc_dispose_releases_and_rejects"] = pcEvents.last() == (29 to false) && !command(detached, 112, 0) &&
             !pcEditor.onCheckIsTextEditor() && pcEditor.onCreateInputConnection(EditorInfo()) == null
+        var acceptDelivery = false
+        val failing = LinuxImeView(context, object : LinuxImeSink {
+            override fun imePreedit(text: String, cursorBegin: Int, cursorEnd: Int) {}
+            override fun imeCommit(text: String) {}
+            override fun imeDelete(before: Int, after: Int) {}
+            override fun imeKey(scanCode: Int, pressed: Boolean) = acceptDelivery
+        })
+        failing.setKeyboardMode(com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode.FULL)
+        val failingConnection = checkNotNull(failing.onCreateInputConnection(EditorInfo()))
+        checks["pc_failed_down_is_unverified"] = !command(failingConnection, 112, 0) && !failing.pcKeyPairVerified
+        acceptDelivery = true
+        checks["pc_unpaired_up_is_unverified"] = command(failingConnection, 112, 1) && !failing.pcKeyPairVerified
+        command(failingConnection, 112, 0)
+        acceptDelivery = false
+        checks["pc_failed_up_is_unverified"] = !command(failingConnection, 112, 1) && !failing.pcKeyPairVerified
+        failing.disposeEditor()
+        checks.putAll(com.zkwz.spatialstudio.windowhost.DebugPcKeyboardBehavior.run(context))
         return JSONObject().put("result", if (checks.values.all { it }) "ok" else "failed")
             .put("checks", JSONArray(checks.map { (name, passed) -> JSONObject().put("name", name).put("passed", passed) }))
     }
