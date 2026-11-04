@@ -14,12 +14,15 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.ExecutionException
 import org.json.JSONObject
 
 /** Owns a single initialization transport queue, independent of the Guest writer. */
-class RemoteEnvironment(context: Context) {
+class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController) {
     private val base = File(context.filesDir, "environment-downloads")
-    private val downloader = ArtifactDownloader(File(base, "cache"))
+    private val downloader = ArtifactDownloader(File(base, "cache"), allowNetwork = SharedEnvironmentArtifacts.allowNetwork, sharedCache = resourceCache) {
+        SharedEnvironmentArtifacts.open(context, it)
+    }
     val payload = EnvironmentPayload(File(context.filesDir, "environment-payloads"))
     private val pool = Executors.newSingleThreadExecutor { task -> Thread(task, "environment-transfer").apply { isDaemon = true } }
     val manifest = context.assets.open("environment-patches/downloads.json").bufferedReader().use { JSONObject(it.readText()) }
@@ -58,7 +61,7 @@ class RemoteEnvironment(context: Context) {
             val id = descriptor.getString("id")
             if (jobs[id]?.let { !it.isCancelled && !it.isDone } == true) return@forEach
             val previous = jobs[id]
-            if (previous != null && runCatching { previous.get(); true }.getOrDefault(false)) return@forEach
+            if (previous != null && runCatching { previous.get().isFile }.getOrDefault(false)) return@forEach
             jobs[id] = pool.submit<File> {
                 downloader.obtain(Artifact.parse(descriptor), cancelled = { stopped }) {
                     latest = it; waiting?.transfer(it, true)
@@ -66,13 +69,15 @@ class RemoteEnvironment(context: Context) {
             }
         }
     }
-    fun prepare(id: String, progress: InitializationReporter): File {
+    fun prepare(id: String, progress: InitializationReporter): File = resourceCache.using {
         val row = patches.single { it.getJSONObject("metadata").getString("id") == id }
         val descriptor = row.getJSONObject("artifact")
         prefetch(setOf(id))
         waiting = progress
         latest?.let { progress.transfer(it, true) }
-        val archive = try { checkNotNull(jobs[id]).get() } finally { waiting = null; progress.transfer(null, false) }
+        val archive = try { checkNotNull(jobs[id]).get()
+        } catch (failure: ExecutionException) { throw (failure.cause ?: failure)
+        } finally { waiting = null; progress.transfer(null, false) }
         val directory = payload.directory(id, descriptor.getString("sha256"))
         val ready = File(directory, ".verified")
         if (!ready.isFile || ready.readText() != descriptor.getString("sha256")) {
@@ -115,7 +120,7 @@ class RemoteEnvironment(context: Context) {
             Files.move(staging.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }
         progress.transfer(null, false)
-        return directory
+        directory
     }
     fun requireInstallSpace(id: String) {
         val descriptor = patches.single { it.getJSONObject("metadata").getString("id") == id }.getJSONObject("artifact")
@@ -125,7 +130,7 @@ class RemoteEnvironment(context: Context) {
         val row = patches.single { it.getJSONObject("metadata").getString("id") == id }
         payload.activate(id, row.getJSONObject("artifact").getString("sha256"))
     }
-    fun rootfsFd(): Int = ParcelFileDescriptor.open(checkNotNull(rootfs), ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
+    fun rootfsFd(): Int = resourceCache.using { ParcelFileDescriptor.open(checkNotNull(rootfs), ParcelFileDescriptor.MODE_READ_ONLY).detachFd() }
     fun fileFd(name: String): Int = ParcelFileDescriptor.open(payload.file(name), ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
     @Synchronized fun stop() { stopped = true; jobs.values.forEach { if (!it.isDone) it.cancel(true) } }
 }

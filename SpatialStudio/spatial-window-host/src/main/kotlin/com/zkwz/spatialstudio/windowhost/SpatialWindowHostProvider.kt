@@ -6,6 +6,7 @@ package com.zkwz.spatialstudio.windowhost
  */
 interface SpatialWindowHostProvider {
     val renderComparisonControls: RenderComparisonControls? get() = null
+    val immersiveEnvironments: WorkspaceEnvironmentSource? get() = null
     val translationPreferences: com.zkwz.spatialstudio.translation.TranslationPreferences get() = com.zkwz.spatialstudio.translation.TranslationPreferences()
     val translationSettings: kotlinx.coroutines.flow.Flow<com.zkwz.spatialstudio.translation.TranslationPreferences>
         get() = kotlinx.coroutines.flow.flowOf(translationPreferences)

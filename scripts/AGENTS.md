@@ -26,6 +26,8 @@
 
 ## 构建入口
 
+- 空间场景的完整原始Bundle通过publish-spatial-environments.py调用通用最终制品发布器，全部匿名完整摘要核验后原子生成versions/spatial-environments.json；正常APK只复制该目录，不提取固件、不上传/下载场景负载。设备端与rootfs/补丁共用可写共享缓存；主机只有显式预置时才封装无代码asset splits，材料缺失不自动补下载，不在安装过程中授权目录或启动应用；操作见[沉浸场景](../docs/guides/SPATIAL-ENVIRONMENTS.md)。
+
 - `prepare-usvg-linux.sh`：校验manifest固定的公开crate和补丁hash，生成共享SVG库构建源；Gradle的原生/Guest Rust任务和完整构建先执行，直接Cargo操作也需先准备。源码修改只放上游补丁，不改注册表缓存。
 
 - `fetch-shared-fonts-linux.sh`：字体制作归显式补丁维护入口，结果随最终补丁成品提供；普通APK构建不通过该入口下载补丁制作材料或重复打包字体负载。
@@ -79,7 +81,8 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 - `smoke-device-linux.sh --configuration Debug`：只读已安装APK摘要、ABI、持久化rootfs状态及foot/yay/AppStream文件；不安装、不启动应用或会话、不创建/关闭窗口、不注入输入、不运行供给事务。缺少环境或版本不匹配时报告失败，保留当前状态。`--full`只增加GPU marker/资产检查，不能证明实际渲染；兼容旧`--skip-install`、`--quick`和`--loop-count`参数，均不能恢复批量开窗。
 
-- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：脚本不带 `--no-launch` 会安装并启动，Agent 默认传 `--no-launch` 安装而不启动，安装后不追加启动或测试；只有当前会话明确授权运行时才省略该参数。
+- `install-linux.sh --configuration Debug|Release [--allow-data-reset] [--no-launch]`：脚本不带 `--no-launch` 会安装并启动，Agent 默认传 `--no-launch` 安装而不启动，安装后不追加启动或测试；只有当前会话明确授权运行时才省略该参数。普通Debug仅安装主APK，不依赖或自动部署预置资源包；显式--prepare-debug-cache时先用本机完整已校验成品准备无代码base及静态splits，缺材料停止，不自动补下载。设备缓存复用用户在欢迎页或设置授予的本机文件访问权限，Debug与Release均按开关自动写回并在核验后清理空闲副本；安装不授予权限、不主动触发迁移、不启动Guest或改写版本。
+  指定独立验证包使用`--apk <项目内Debug.apk> --no-launch`，该入口不允许清数据或自动启动，安装身份来自明确指定的APK；`seed-debug-environment.py`显式严格补齐缓存，文件缺失/损坏或封装/签名/摘要失败非零退出。资源APK经统一ADB安装，客户端通过公开资源API在自身进程读取，不启动其他组件或修改系统开关，不写其他应用私有目录或用户HOME；只封装固定公开归档，缓存组件不随验证包卸载或清理数据而删除。
   用户交接默认不附带`--allow-data-reset`，签名冲突时保留数据并停止；明确允许清除且有可用备份与恢复方案时才使用。Release不包含Debug本地应用中心配置，重装rootfs不恢复此前下载的应用；正式来源未接通时不能把Release静态smoke交接为应用功能验收。
   只有明确的签名冲突且显式允许时才卸载重装；其它失败必须保留数据。Release 强制
   `keystore/keystore.properties`。

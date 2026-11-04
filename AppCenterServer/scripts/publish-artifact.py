@@ -18,12 +18,23 @@ def main():
     parser.add_argument('--part-bytes',default=PART_BYTES,type=int)
     parser.add_argument('--single-file-limit',type=int)
     parser.add_argument('--patch-version')
+    parser.add_argument('--scene-id')
+    parser.add_argument('--scene-version')
     args=parser.parse_args()
     args.file=args.file.resolve()
     args.descriptor=args.descriptor.resolve()
     for p in (args.file,args.descriptor):
         if not p.resolve().is_relative_to(ROOT): raise ValueError('Paths must stay in the project')
-    if not args.tag.startswith(('patches-','apps-','rootfs-')): raise ValueError('Invalid final artifact category')
+    if not args.tag.startswith(('patches-','apps-','rootfs-','scenes-')): raise ValueError('Invalid final artifact category')
+    if args.tag.startswith('scenes-'):
+        import re
+        import datetime
+        if not re.fullmatch(r'scenes-[0-9]{4}-[0-9]{2}-[0-9]{2}(?:-[1-9][0-9]*)?',args.tag): raise ValueError('Invalid scene release tag')
+        datetime.date.fromisoformat(args.tag[7:17])
+        if not args.scene_id or not re.fullmatch(r'[A-Za-z][A-Za-z0-9-]{0,63}',args.scene_id): raise ValueError('Scene id required')
+        if not args.scene_version or not re.fullmatch(r'[0-9]{6}(?:-[1-9][0-9]*)?',args.scene_version): raise ValueError('Scene version required')
+        if args.file.suffix != '.bundle': raise ValueError('Scenes must publish complete .bundle files')
+    elif args.scene_id or args.scene_version: raise ValueError('Scene fields require scenes category')
     spec=importlib.util.spec_from_file_location('gitcode_upload',ROOT/'AppCenterServer/scripts/upload-gitcode.py')
     module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
     cfg=load_config()
@@ -43,15 +54,17 @@ def main():
         print('Verified final volume:',part['index'],part['size'],flush=True)
     validate(body)
     import subprocess,urllib.parse
-    kind='patches' if args.patch_version else 'rootfs' if args.tag.startswith('rootfs-') else 'apps'
+    kind='scenes' if args.scene_id else 'patches' if args.patch_version else 'rootfs' if args.tag.startswith('rootfs-') else 'apps'
     title=('环境补丁｜环境 '+args.patch_version+'｜'+args.tag) if args.patch_version else '最终成品｜'+args.tag
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     lines=[f'类别：{kind}',f'批次：{args.tag}',f'源码基准commit：{revision}',f'使用者：{args.descriptor.relative_to(ROOT)}',
         f'完整成品：{body["fileName"]} | {body["size"]} bytes | SHA-256 {body["sha256"]}','保留状态：使用中',
-        '许可证与来源：成品内保留各软件包和组件的许可证及来源信息。']
+        ('许可证与来源：空间环境为PICO固件原始资源，版权归PICO及原权利人。' if args.scene_id else
+         '许可证与来源：成品内保留各软件包和组件的许可证及来源信息。')]
     lines += [f'附件 {p["index"]}：{p["fileName"]} | {p["size"]} bytes | SHA-256 {p["sha256"]} | '+p['urls'][0] for p in body['parts']]
     api.api('PATCH','/'+urllib.parse.quote(args.tag,safe=''),body=dict(tag_name=args.tag,name=title,body='\n'.join(lines)))
-    body.update(format='tar' if args.file.name.endswith('.tar') else 'tar.zst' if args.file.name.endswith('.tar.zst') else 'tar.gz')
+    body.update(format='spatial-bundle' if args.scene_id else 'tar' if args.file.name.endswith('.tar') else 'tar.zst' if args.file.name.endswith('.tar.zst') else 'tar.gz')
+    if args.scene_id: body.update(id=args.scene_id,version=args.scene_version)
     if args.patch_version:
         local=json.loads((args.file.parent/'artifact-local.json').read_text())
         body.update(id=args.patch_version,version=args.patch_version,entryCount=local['entryCount'],totalBytes=local['totalBytes'],

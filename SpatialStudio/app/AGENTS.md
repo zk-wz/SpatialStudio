@@ -1,6 +1,10 @@
 # :app（app-shell）模块约定
 
 ## 责任
+
+- WorkspaceStageStyle在打开Full前等待后台目录就绪，只用已成功保存且仍在目录内的场景选择决定样式：无选择Mixed，有选择Progressive。显式进入与同进程恢复共用此判定；不根据点击中、下载中或未验证候选提前关闭透视，不以Progressive零值代替Mixed，不改返回/关闭确认与窗口销毁事务。
+
+- SpatialEnvironmentController在Application作用域内持有APK固定场景目录、大小/摘要校验、共享缓存及固定HTTPS下载、私有缓存和成功选择记忆；通过SpatialWindowHostProvider的稳定场景接口交付文件，不在主线程读盘或执行Entity加载。资源写回及释放统一由resourcecache管理，不改写已安装资源APK或引入第二Guest；Stage退出通知来源解除当前场景缓存保护。
 主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、高级、设置；
 应用中心只是管理页中的一个模块；设置包含语言、界面大小、首次引导、输入、本机文件访问和版本信息），
 既有 Linux 运行时服务仍由内部服务调用；商店事务与启动走 `StoreController` + `appScope`，
@@ -11,6 +15,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 
 ## 不得承担
 - 不得直接调 `SpatialContainerManager`/容器 DSL（只经 `SpatialWindowHost`）；不得解析 .desktop、执行 shell（目录解析在 `:app-catalog`）；主线程零磁盘/网络 I/O。
+- `src/environmentDemo/`是独立Debug环境诊断源集，允许以最小Application直接注册默认Volumetric WindowContainer及环境Stage、加载场景和GPU模型；按其[约定](src/environmentDemo/AGENTS.md)隔离，不作为产品容器或Guest实现。
 - **禁止静态单例**（`RootfsManager.current` 等已移除）：一切经 AppGraph 注入，Activity/receiver 经 `SpatialApplication` 取图。
 
 ## 约定
@@ -94,7 +99,7 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
   supervisor 已保护供给操作、供给命令及会话启动/命令登记；此入口确认后复查 registry 的 Linux 窗口；
   原生窗口现由停止许可保护，仍待真实保存交互证据，不把包事务保护等同于安全重装。
 
-- 首次启动检查rootfs状态，确认ABSENT后由RuntimeTools.rootfsInstall持有单飞任务，自动下载校验并进入初始化；传输与本地安装在IO调度，不因切页丢结果。有效环境直接复用，异常或中断环境不自动覆盖。真正互斥由RootfsManager使用权负责，UI禁用不替代后端检查。已有环境不提供重装按钮，内部重装仍须显式确认并协调事务及窗口；完整准备成功才刷新应用目录并报告就绪，rootfs解包成功不能代替补丁链完成。
+- 首次启动检查rootfs状态，确认ABSENT后先在欢迎页提供本机文件访问授权，由用户点击开始后经RuntimeTools.rootfsInstall单飞下载校验并初始化；传输与本地安装在IO调度，不因切页丢结果。有效环境直接复用，异常或中断环境不自动覆盖。真正互斥由RootfsManager使用权负责，UI禁用不替代后端检查。已有环境不提供重装按钮，内部重装仍须显式确认并协调事务及窗口；完整准备成功才刷新应用目录并报告就绪，rootfs解包成功不能代替补丁链完成。
 
 - 会话管理观察 supervisor.maintenanceState，区分宿主操作、包环境供给、待确认命令
   和停止资格；只读检查走 RuntimeTools.sessionInspection。反馈明确标为上次检查，
@@ -183,10 +188,14 @@ Debug的media_ui_path_input仅对精确播放器WindowId/rootId中已聚焦、IM
 
 组合根注入Host下载器和本地安装器，使用APK固定的rootfs国内镜像及所选补丁成品清单；不将网络或Android API放入纯JVM模块。有效rootfs直接复用，未安装时依次尝试镜像并完整校验后安装；版本文件异常不触发重装。
 
+RemoteEnvironment及SpatialEnvironmentController共用AppGraph注入的ResourceCacheController，Debug与Release均可读写本机文件访问授权覆盖的统一公共目录；查私有及共享缓存，Debug可选读取无代码预置资源包，未命中才走正常固定HTTPS下载。所有输入完整核验后使用及写回；写回失败保留已下载成品。设置文件页仅在授权后显示下载资源缓存开关、合计占用和确认清理，维护拒绝本机传输/安装并保护当前场景；不删除Linux树、HOME或凭据。目录复用本机文件访问授权，cache.sharedEnabled控制自动迁移与副本清理，禁止ADB补授权；Release不读取Debug预置APK，仍保持安装前的环境更新确认。边界见[资源缓存约定](src/main/java/com/zkwz/spatialstudio/resourcecache/AGENTS.md)。
+
 首次rootfs传输期间不下载补丁，本地解包复制时开始预取，前一包安装可与后续包下载重叠；Guest安装始终串行。UI分别观察当前安装与后台下载状态，到达尚未下载完的补丁显示字节及卷数进度，完成各卷/整体校验和组装后才执行，不伪造百分比或重复任务。版本执行及取消规则见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
 
 - ManagementTabBar在Full Stage通过WorkspaceTabBar使用固定画布的原生参数替代，选中图标/文字遵循组件前景，不能继承管理正文的固定深色字覆盖选中浅色字。应用中心/设置侧栏共享managementNavigationHover，Shared保留原SDK声明，Full采用实际命中区域驱动的可录制反馈；页面切换不得主动销毁导航面板。
 
 - Full管理页分类/设置菜单、搜索框及管理按钮通过workspaceComponentColors和内置控件colors接口取得可用于离屏的SDK二维值，不修改全局PicoTheme；workspaceControlFeedback仅在模型栅格中增加可录制动效，Shared保持原控件路径。
+
+- 下载资源缓存整块仅在本机文件访问已授权后出现；保留“资源缓存”分组标题和一句“保留已下载资源，避免重复下载。”，下方为“下载资源缓存”开关、合计占用与“清理缓存”。不展示缓存过程进度/状态、目录、包名、共享/迁移或调试预置信息；失败反馈使用短句，不把简洁解释为删除功能标题和用途。
 
 - Debug组合根通过RenderComparisonControls为Full常驻控制面板提供Host/Linux对照按钮，不注册应用中心条目或desktop入口；Linux仍复用固定受监督GUI/GPU启动流程。Stage侧启动钩子等待真实首页ready及切换完成后间隔打开并摆放两侧，关闭后本Stage不立即重开；离开Stage取消未完成启动，未准备rootfs不初始化。Release controller为空且不自动打开；部署始终--no-launch。

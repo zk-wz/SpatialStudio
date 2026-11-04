@@ -56,6 +56,7 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 | [CONFIGURATION.md](docs/guides/CONFIGURATION.md) | 本机配置、ADB 连接和本地显示环境 |
 | [APP-CENTER.md](docs/guides/APP-CENTER.md) | 恢复应用供给、搭建本地目录和 HTTPS 文件服务 |
 | [GITCODE.md](docs/guides/GITCODE.md) | 最终制品发布、分卷校验、凭据、直链与清理 |
+| [SPATIAL-ENVIRONMENTS.md](docs/guides/SPATIAL-ENVIRONMENTS.md) | Full模式场景选择、共享缓存与场景供给 |
 | [PATCH-AND-APK-BUILD.md](docs/guides/PATCH-AND-APK-BUILD.md) | 固定rootfs网络安装、补丁制作发布、APK清单与顺序更新 |
 | [TEST-CASES.md](docs/guides/TEST-CASES.md) | 测试素材维护、生成和上传 |
 | [DEVICE-APPS.md](docs/guides/DEVICE-APPS.md) | 启动真机管理页、终端、播放器和 Linux 应用 |

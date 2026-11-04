@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "261103",
+  "version": "261103",
+  "artifactFormat": "verified-ustar-download",
+  "effects": ["upgrade-exclusions"],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": ["261102-1"],
+  "supersedesVersions": [],
+  "installationBytes": 1048576
+}

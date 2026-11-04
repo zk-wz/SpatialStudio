@@ -36,7 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pico.spatial.ui.design.Button
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.LinearProgressIndicator
@@ -59,7 +59,7 @@ fun InitializationProgressPanel(
     updating: Boolean = false,
 ) {
     val image = progress.stage == InitializationStage.IMAGE && !updating
-    val ink = PicoTheme.colorScheme.labelPrimary
+    val ink = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary
     val width by animateDpAsState(
         if (expanded) 740.dp else 660.dp,
         tween(INITIALIZATION_PANEL_MOTION_MS, easing = FastOutSlowInEasing), label = "initialization-panel-width",
@@ -69,7 +69,7 @@ fun InitializationProgressPanel(
     Column(
         modifier = modifier.widthIn(max = 800.dp).width(width)
             .clip(RoundedCornerShape(20.dp))
-            .background(PicoTheme.colorScheme.fillSecondary.copy(alpha = 0.88f))
+            .background(com.zkwz.spatialstudio.windowhost.workspaceComponentColors().fillSecondary.copy(alpha = 0.88f))
             .padding(24.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -90,7 +90,7 @@ fun InitializationProgressPanel(
                 onClick = { onExpandedChange(!expanded) },
                 modifier = Modifier.height(48.dp).widthIn(min = 84.dp).semantics { stateDescription = expandedDescription },
                 size = ButtonDefaults.Small,
-                colors = ButtonDefaults.buttonColors(containerColor = PicoTheme.colorScheme.fillLight.copy(alpha = 0f), contentColor = ink),
+                colors = ButtonDefaults.buttonColors(containerColor = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().fillLight.copy(alpha = 0f), contentColor = ink),
             ) {
                 Text(stringResource(if (expanded) R.string.environment_collapse else R.string.environment_expand))
             }
@@ -99,7 +99,7 @@ fun InitializationProgressPanel(
             stringResource(R.string.environment_install_notice),
             modifier = Modifier.padding(top = 12.dp),
             fontSize = 16.sp,
-            color = PicoTheme.colorScheme.labelSecondary,
+            color = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelSecondary,
         )
         AnimatedVisibility(
             visible = expanded,
@@ -115,7 +115,7 @@ fun InitializationProgressPanel(
 
 @Composable
 private fun InitializationProgressContent(progress: InitializationSnapshot, image: Boolean, compact: Boolean) {
-    val ink = PicoTheme.colorScheme.labelPrimary
+    val ink = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary
     val transfer = progress.transfer.takeIf { progress.waitingForDownload }
     val preparing = transfer != null && transfer.stage != "Downloading"
     val showProgressBar = !preparing && (image || transfer != null)

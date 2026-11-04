@@ -45,7 +45,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 class SpatialApplication : Application(), SpatialWindowHostProvider {
+    val resourceCache by lazy { com.zkwz.spatialstudio.resourcecache.ResourceCacheController(this, appScope) }
     override val renderComparisonControls by lazy { createRenderComparisonControls(this) { graph } }
+    override val immersiveEnvironments by lazy { com.zkwz.spatialstudio.content.environments.SpatialEnvironmentController(this, appScope, resourceCache) }
     override val translationService by lazy { com.zkwz.spatialstudio.translation.TranslationService(com.zkwz.spatialstudio.translation.TranslationCredentials(this)) }
     override val translationPreferences get() = graph.settings.snapshot.value.values.translation
     override val translationSettings get() = graph.settings.snapshot.filter { it.ready }.map { it.values.translation }.distinctUntilChanged()
@@ -302,7 +304,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 ChildWindowFrameConfig(BuildConfig.CHILD_WINDOW_TRANSPARENT_EDGE_DP),
             )
 
-            remoteEnvironment = RemoteEnvironment(this)
+            remoteEnvironment = RemoteEnvironment(this, resourceCache)
+            resourceCache.installedResourcesBusy = { ::graph.isInitialized && graph.tools.rootfsInstall.snapshot.value.running }
+            resourceCache.retainedSceneDigests = {
+                val state = immersiveEnvironments.state.value
+                state.choices.filter { it.id == state.activeId || it.id == state.pendingId || it.id == state.candidate?.choice?.id }
+                    .map { it.sha256 }.toSet()
+            }
             // 5b. rootfs manager (atomic install/verify/provision) + recovery
             val rootfsManager = RootfsManager.create(
                 paths = RootfsPaths(File(filesDir, "linux")),
@@ -525,6 +533,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             graph = AppGraph(
                 windowHost, rootfsManager, supervisor, compositorHost, xkbManager,
                 fileAccess = com.zkwz.spatialstudio.storage.createFileAccess(this),
+                resourceCache = resourceCache,
                 recentApps = recentApps,
                 recentFiles = recentFiles,
                 onboarding = onboarding,
@@ -552,6 +561,18 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     },
                     refreshAfterInstall = { catalog.refreshAfterRootfsChange() },
                     prepareOwnsOverlay = true,
+                    checkEnvironmentUpdate = {
+                        val root = checkNotNull(rootfsManager.liveRootfsDir())
+                        val rows = remoteEnvironment.selection.getJSONArray("knownVersions")
+                        val known = (0 until rows.length()).map(rows::getString).toSet()
+                        val ledger = com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                        val current = ledger.requireVersion(known)
+                        val target = remoteEnvironment.selection.getString("targetVersion")
+                        if (com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(current) <
+                            com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(target))
+                            com.zkwz.spatialstudio.content.tools.PendingEnvironmentUpdate(current, target)
+                        else null
+                    },
                     validateEnvironment = {
                         val root = checkNotNull(rootfsManager.liveRootfsDir())
                         val rows = remoteEnvironment.selection.getJSONArray("knownVersions")
@@ -660,6 +681,12 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             )
 
 
+            resourceCache.bind(graph.fileAccess, settings)
+            appScope.launch {
+                graph.tools.rootfsInstall.snapshot.map { it.running }.distinctUntilChanged().collect { running ->
+                    if (!running) resourceCache.requestAutomaticMaintenance()
+                }
+            }
             hostOpenBroker = com.zkwz.spatialstudio.supervisor.HostOpenBroker(File(filesDir, "linux/runtime/host-open.sock"), open = { request ->
                 when (request.application) {
                     "com.zkwz.spatialstudio.player" -> {
@@ -687,13 +714,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             })
 
             // 6. PICO spatial app entry (SpatialApp.initialize + DSL scope)
-            if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY && onboarding.completed.value) {
+            if (rootfsManager.snapshot.value.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY) {
                 graph.tools.rootfsInstall.prepareExisting()
             }
-            if (rootfsManager.currentState() == com.zkwz.spatialstudio.rootfs.RootfsState.ABSENT) {
-                graph.tools.rootfsInstall.request()
-                graph.tools.rootfsInstall.confirm(graph.tools.rootfsInstall.snapshot.value.request)
-            }
+            // A new installation chooses its shared resource directory before the welcome action starts transport.
             launch { mainApp(this, graph, onboarding) }
 
             appScope.launch {

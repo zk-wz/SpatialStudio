@@ -318,6 +318,8 @@ private fun FileAccessSetting(graph: AppGraph) {
             ManagementBody(stringResource(R.string.management_shared_path, AndroidFilesystem.SHARED))
             ManagementBody(stringResource(R.string.management_root_path, AndroidFilesystem.ROOT))
             ManagementBody(stringResource(R.string.management_external_path, AndroidFilesystem.ROOT))
+            Spacer(Modifier.height(16.dp))
+            ResourceCacheSetting(graph)
         }
         access.message?.let { ManagementBody(statusText(it)) }
     }

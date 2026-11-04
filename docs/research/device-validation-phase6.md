@@ -1,5 +1,37 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## 工作区剩余改动归纳与Debug交付
+
+2026-11-04，用户要求将剩余未提交修改统一归纳、构建并提交。本轮覆盖Full场景目录/选择/缓存及首次眼高定位，共享资源缓存、初始化更新确认与十秒清理确认，261103升级排除补丁及场景发布工具；已有Full显示/输入、原生运动和渲染对照提交保留。系统沉浸度对纯Stage窗口的选择性显示问题仍开放，停止的Volume诊断只保留源码与依据，不作为产品实现或本轮部署对象。
+
+普通Debug的assembleDebug、checkModuleBoundaries及app/spatial-window-host/artifact-download规格源码编译通过，规格仅编译未执行；220项TODO、Python/Bash/JSON/XML语法和改动空白检查通过。APK中的八场景目录与versions/spatial-environments.json一致，未携带Bundle、rootfs或补丁归档；普通APK保持元数据供给，不制作、下载或重发已发布成品。
+
+交付APK为87684614字节，SHA-256为76efa0b4698aa1c71666c1d569151e2935e7b88dc3310f4a39d6272a01d6f435；通过install-linux.sh --configuration Debug --apk指定项目内固定快照并带--no-launch保留数据安装成功。未启动应用、初始化Guest、开窗、注入输入、采集画面/运行日志或执行主机/设备测试；运行效果及性能Gate待用户手动确认，Android Release不在本轮范围。
+
+用户手动检查Full场景选择、换景后的固定高度和退出；文件权限返回后缓存区域、开关与占用/清理；已有环境更新确认、“稍后”和十秒清理确认，拒绝/取消不应执行更新或删除。不得为本轮验收清空现有Linux环境；独立初始化验证包此前记录继续有效，但本轮仅部署主应用。
+
+整理时将旧程序生成的GLB/PNG和固定官方IBL移入被忽略的downloads/full-stage-procedural-demo，保留生成脚本、固定来源/摘要及归属声明；不提交二进制下载缓存。libandroid-shmem工作区与仓库已有0001补丁在临时副本展开后的内容逐字一致，按上游约定保留已应用补丁，不向submodule提交或更改gitlink。
+
+## Full Stage环境观察点高度静态修订
+
+2026-11-04，用户要求停止沉浸度豁免的更多尝试，改处理进入Full后人在场景很高处，并确认所有场景相同，记P6-040-I02待验证。原挂载直接把官方模型放到identity Stage owner，未见重复负向偏移；源资源组合变换后的极简黑水平面Y=-1.6000m、黑独山近地范围约-1.7910～-1.6386m、别墅原点地毯约-1.3382～-1.3359m。与Stage脚下原点不匹配、额外叠加素材负高度的推断符合现象，但没有恢复全部WorldSpace父坐标链或完成真机复验，不认定唯一根因。
+
+ImmersiveEnvironment在首页呈现ready后用已有真实placementPose取得位置，通过公开owner转换冻结一次眼高；完整加载的环境模型加入独立父Entity，父节点Y为该值，不改原资源内部变换、比例、水平位置和朝向。换景复用当前Stage的高度，正常抬头/蹲下及暂停不跟随，下次Stage重新取样；无有效定位时等待，没有固定1.6m或全场最低包围盒补偿。实际眼高不写日志/偏好，附加日志只记录固定stage-entry-eye-height标记。原模型计数、缓存、选择、取消/失败、销毁及Stage样式保持，详见[源证据、推断与限制](full-stage-environment-placement.md)。
+
+本轮只修改环境挂载与对应文档。Main、WorkspaceModeButton、WorkspaceController、ImmersiveScene和ImmersiveWorkspace与本轮前置快照摘要一致，没有修改窗口位置、尺寸、输入或Back/关闭/退出通路，没有继续Volume或选择性沉浸度实验。REA Android适配器缺失后用已有SDK静态工具核对Java，原生加载回调用REA/Ghidra与NDK反汇编交叉核对，Evidence和边界见专项记录；这些均未执行目标程序。
+
+Debug app:assembleDebug与checkModuleBoundaries通过；相关样式静态检查0错误、1条原有collectAsState生命周期建议，未新增UI。TODO及本轮diff检查通过。固定快照tmp/full-stage-environment/placement/spatialstudio-environment-placement-debug.apk为87684614字节，SHA-256为76efa0b4698aa1c71666c1d569151e2935e7b88dc3310f4a39d6272a01d6f435；静态核对为主应用com.zkwz.spatialstudio、targetSdk36及arm64-only，DEX包含高度对齐标记，APK无环境Bundle。当前rootfs/补丁/场景供给不变，使用已有下载缓存，不上传或重制素材。
+
+install-linux.sh --configuration Debug --apk该项目内快照 --no-launch已保留数据安装主Debug成功，pm path及已装base.apk的sha256sum确认摘要一致。没有启动或重启应用、运行Guest、开窗、调整系统沉浸度、注入、截图、采集运行日志或执行主机/设备测试；未重新读取设备build，G0～G6与Android Release状态保持。
+
+交用户手动进入Full检查之前偏高的场景，再切换一套比较观看高度；低头/蹲下和移动时环境应固定，重进Stage时重新取基准，普通窗口及退出行为应保持。坐姿/站姿进入的实际感受、近地几何与真实地面关系和原故障是否消除均未证明；素材本身观看高度不同，不承诺每套地面都在同一数值。P6-040-I02仍待用户复验，不以静态构建或安装成功标已解决。
+
+## 纯Stage工作区要求与Volume对照拒绝
+
+2026-11-04，用户明确指出新版虽自建模型但仍挂系统WindowContainer，且底下有系统拖拽条，要求与SpatialStudio现有实现相同的纯Stage自建窗口和控制柄。因此两版分离容器Demo都不满足目标，用户此前“可做到”的反馈不能记作该目标通过；停止将其列为待执行的产品可行性测试。SDK6.1.9公开接口尚未找到Stage内按实体排除系统沉浸度的机制，分根和UI排序不能据此保证豁免，具体约束见[修正后的研究范围](full-space-container-immersion-demo.md)。
+
+本轮只核对源码、匹配版本公开资料并纠正文档，没有改主程序、构建/安装新APK、启动、读取设备状态或执行动态测试；现有独立Demo未卸载或清数据，产品退出通路未改。原功能与纯Stage Demo目标均未完成，不替换为自制滑块，也不继续交付已知依赖WindowContainer的版本；既有安装摘要与静态检查事实按原记录保留，G0～G6和Release状态保持。
+
 ## Full Stage键盘触控板滚动静态修订
 
 2026-11-04，用户澄清Full比Shared慢的是PICO键盘触控板滑动，而非普通鼠标滚轮。结合既有蓝牙触控板真机记录和当前源码，确认Full遗漏Shared已实现的双指触摸流、gesture距离轴、历史采样和触控板速度设置；只比较H/V滚轮刻度不足以定位本问题。来源与适配边界见[触控板分析](full-stage-control-input-coverage.md#pico键盘触控板滚动路径)。
@@ -9,6 +41,50 @@
 Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin通过，规格仅编译未执行；TODO220项及本轮差异检查通过。全量git diff --check提示其他范围app-catalog/AGENTS.md已有末尾空行，本轮未修改该文件。APK SHA-256为b45af3c88689f60b8451f16b0feb452893305b94112bf678abddd57bbef09425，install-linux.sh --configuration Debug --no-launch保留数据安装成功；环境与场景供给沿用当前Debug清单，不变更rootfs或发行配置。
 
 未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重读设备build；G0～G6及Android Release状态保持。交用户用同一PICO键盘比较Full/Shared纵横双指滚动、短慢滑/长快滑、Linux速度设置、抬指不误点及滚动期间不换窗；Host惯性、附属层比例和最终速度一致性待头显确认，原速度问题不标已解决。
+
+## Full Space自定义GPU模型Demo静态交付
+
+2026-11-04，用户确认上一版分离容器Demo“确实是可以做到的”，但指出原生窗口和控件不能证明SpatialStudio自定义模型可用，要求改为完全自定义模型。该反馈仅作为初版容器分离的用户结果，不推定每档沉浸度的纯色模型、GPU纹理与输入均已独立验收。此前禁止Agent动态测试的要求保持，本轮未自行启动、开窗、调节沉浸度、注入、截图、读取运行日志或运行主机/设备测试，也未重新读取设备build；G0～G6和Android Release范围保持。
+
+独立包仍为com.zkwz.spatialstudio.environmentdemo，名“Full Stage 环境 Demo”；默认Volume改为1600×1000×800dp，关闭系统背景与交互底板，标题栏使用公开自动隐藏模式。删除原生Button/Text和旧纯色平面，改为A/B两个自建Entity模型族，正文、环境开关、计数按钮和拖动柄均用MeshResource、SurfaceRenderTexture、VideoMaterial、VideoComponent显示，HardwareRenderer/RenderNode向Surface提交GPU画面，frame commit后显现。点击经实体碰撞与目标手势，拖动修改对应Entity根节点，不调用系统窗口移动/缩放。Stage仍只放原始黑独山环境，读取真实系统沉浸度，具体结构及步骤见[专项记录](full-space-container-immersion-demo.md)。
+
+此版底层仍是透明Volumetric WindowContainer，未证明原Stage内模型豁免，也未直接复用完整ModelWindow/ModelHostRaster对象、Guest纹理或Host Compose捕获。只验证与产品相同的公开GPU承载原语和自定义实体；有界XY移动不等于产品无界推拉、惯性、遮挡和附件。实际显示、纹理更新、实体点击和移动分别待用户手动验证，不能把本次静态构建标为已通过。
+
+Debug assembleDebug和checkModuleBoundaries通过，样式检查0错误0警告，TODO220项和本轮范围diff检查通过；全库另有并行会话文件的空白提示，未改他人文件。本轮源码编辑只限独立Demo及相关文档，产品Main/WorkspaceModeButton/WorkspaceController/ModelWindow未改；工作区ImmersiveScene、ImmersiveWorkspace、ModelHostRaster出现并行变化，保留并记录，不以全产品文件摘要未变作为本版证据。Demo与普通Debug并行构建时产物输出被移除，已重新构建后立即复制固定快照；未安装缺失或身份未核对的文件。
+
+APK静态核对独立Application及唯一Launcher、透明Volume元数据、默认背景0/底板1/标题自动隐藏1、目标SDK36及arm64-only，DEX含DemoModelWorkspace、DemoModelTexture和custom-model-textures-2，旧EnvironmentDemoPlane不存在。显示源码无原生Button/Text/AttachmentPanel/AndroidView调用；官方Bundle仍为ZIP_STORED，87247084字节、SHA-256为53574e2cb6709be24787cabf48be7da21f58e44fdfef63c2ff6eefe8eda3d95e。
+
+固定快照tmp/full-stage-environment/custom-model-demo/spatialstudio-custom-model-demo-debug.apk为171441495字节，SHA-256为dd08bf22127d1deacea2bc3a45e5d328b19aa7da7e9a299313d3efac0636e8e8；install-linux.sh --configuration Debug --apk该快照 --no-launch保留数据安装成功，pm path及已装base.apk的sha256sum确认摘要一致。未安装普通主应用或清除数据，未启动Demo。交用户检查A/B独立计数/颜色与拖动，在100%/50%/0%确认全部自定义模型、更新和实体输入，再关闭环境检查透视恢复。
+
+## Full Stage两类动画对照应用静态交付
+
+2026-11-04，用户确认可见路径恢复版“相对而言确实比较好了、流畅度很接近原生”，要求按分析继续优化，但先制作可持续追踪的专门TODO，并提供Host同类窗口与Linux调试应用，用持续动画和悬停/点击反馈主观比较；入口由控制面板提供，不列应用中心，进入沉浸自动打开沿原要求保留。该反馈作为用户体验基线，不扩展为实测FPS/GPU预算或全部设备Gate通过。
+
+先建立[专项TODO](../progress/phases/phase-6-rendering.md)，P6-041负责两类对照、P6-042～P6-050保留回调/缓存/几何/采样/录制/GPU依赖/所有权/替代出口等计划；根AGENTS、README及阶段入口已索引“优化full stage的渲染策略”。本次只交付对照，后续优化没有开始，本轮未改动既有正文捕获和GPU提交过程，工作区其它输入修订保持。
+
+Host RenderComparisonBody使用相同原Compose宿主、ModelHostedSurface和SDK按钮；Shared可用普通Planar容器打开。Linux为本轮从native/gpu-probes/render_demo.c交叉编译的真实AArch64 glibc Wayland EGL/GLES客户端，普通GUI启动沿原GPU环境、Zink→Turnip、单PRoot/Smithay，不走CPU像素绘制或用Host画面冒充Linux。固定逻辑场景960×640、扫描周期4秒、正弦光点/起伏条及PULSE/PAUSE/SPEED反馈相似；不同字体、圆角和工具包不构成等负载benchmark。Linux明确拒绝软件renderer，实际驱动及shader执行仍未运行验证。
+
+两类入口由Debug组合根通过RenderComparisonControls提供给Full常驻控制面板，按钮为“Host 对照”和“Linux 对照”，显示打开中状态、同类窗口已存在时恢复；不注入应用目录或desktop入口，应用中心不给出两个条目。Host使用类型化HOST_RENDER_DEMO，Linux固定argv复用普通受监督GUI/GPU准备，不下载软件包、不改变驱动/rootfs版本。Release控制器和自动打开为空，Linux二进制只归Debug资产；没有构建Android Release。正常用户启动后的离线供给按原GuestProvisioner核验/stage可选文件，APK安装不运行Guest。
+
+Stage启动钩子等待真实首页ready与切换完成，每次间隔2.5秒顺序打开，按实际WindowId映射后尝试在真实HMD两侧定位；不持续跟头移动，不修改普通默认摆放。窗口可暂停、移动、最小化和关闭，关闭后当前Stage不循环拉起，重新进入再安排；退出取消未完成启动。Linux暂停且无反馈变化时进入事件等待，读事件/关闭/release用200ms有界poll，frame callback在swap前注册；不增加全场输入盒或输入注入。操作详见[对照指南](../guides/FULL-STAGE-RENDER-COMPARISON.md)。
+
+Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin及app-catalog:compileTestKotlin通过，测试源码只编译未执行。新增Host/主题入口样式0错误/2条Main既有生命周期提示，TODO220项和本轮diff/Bash语法静态检查通过，APK无Demo desktop ID或目录注入方法；238个外部成员/90个类型及最终APK依赖DEX访问核对通过。APK内assets/guest-bin/guest-render-demo为77080字节，ELF machine=AArch64，字节与交叉编译成品一致、动态依赖检查通过；没有执行该ELF或shader。
+
+固定Debug快照87681222字节，SHA-256为7149c944a194420898c5c0f288b89b6a8ba7b120baee2af2d498446d6dbdbd73；install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据安装成功，设备base摘要与快照一致。未启动/重启应用、运行Guest、开窗、注入输入、取图、采集运行日志或执行主机/设备测试；没有新读取设备build，G0～G6保持原证据。
+
+待用户手测：应用中心是否没有两个条目，控制面板按钮能否单独打开/恢复，进入Full后两类窗口是否顺序显示并摆放两侧，主运动是否连续，鼠标停留是否持续高亮及按下/释放是否反馈，PULSE/PAUSE/SPEED是否有效；关闭后不立即重开、退出再进是否正常。实际像素、GPU驱动、输入/摆放与体验保持待验证，P6-041不勾完成。
+
+## Full Space环境与窗口分离Demo静态交付
+
+2026-11-04，用户报告系统沉浸度降低时环境与全部应用模型窗口一起消失，要求先用最小Demo验证分离容器。沿用禁止Agent动态测试的边界：本轮只静态修改、Debug构建和仅安装，未启动应用、开窗、调沉浸度、注入、截图、读运行日志或执行主机/设备测试；没有重读设备build，G0～G6与Android Release状态保持。
+
+独立包com.zkwz.spatialstudio.environmentdemo仍名“Full Stage 环境 Demo”，targetSdk36、minSdk35、arm64-only。默认根改为800×720×400dp的Volumetric WindowContainer，包含SDK原生计数UI和真实ModelComponent平面；用户点击“开启官方环境”才打开同应用非默认Progressive Stage，初始100、范围0～100，沿用原始黑独山Bundle。窗口显示真实Stage沉浸度及环境加载状态，点击计数更新模型材质；关闭环境按钮只关闭该诊断Stage。结构、资源与用户步骤见[专项记录](full-space-container-immersion-demo.md)，没有迁移产品窗口或修改主应用退出通路。
+
+以-PfullStageEnvironmentDemo=true执行app:assembleDebug和checkModuleBoundaries通过；SpatialUI样式静态检查0错误0警告，TODO220项和diff检查通过。APK静态确认唯一Launcher与Application为Demo、默认根为WindowContainer、非默认Stage Activity非导出、模型平面及控制器类和separate-containers-1修订存在；Bundle为ZIP_STORED，87247084字节、SHA-256为53574e2cb6709be24787cabf48be7da21f58e44fdfef63c2ff6eefe8eda3d95e，与既有固件资源一致。Main、WorkspaceModeButton、WorkspaceController、ImmersiveScene及ImmersiveWorkspace在本轮前后源码摘要一致。
+
+固定快照tmp/full-stage-environment/container-demo/spatialstudio-environment-demo-debug.apk为171581215字节，SHA-256为4e477ec9340c830f947d8014ebc214cf8c78d540fd184548d6ed0b1affa8dec6；install-linux.sh --configuration Debug --apk该项目内快照 --no-launch保留数据安装成功，pm path和已装base.apk的sha256sum确认摘要一致，不执行启动。未修改主应用已装APK、rootfs、补丁、缓存权限或正式供给。
+
+运行未验证。交用户先在无Stage时确认原生UI、计数及模型颜色，再开启环境并用系统调100%、50%、0%，分别确认原生UI、模型平面和点击更新；调回100后关闭环境，确认透视恢复及计数保留。0%时若两者消失即记录失败，不自动重试；原生UI保留而模型消失也不能算模型窗口方案通过。此Demo即使通过仍不替代真实Linux纹理、多窗口、拖缩、遮挡、附件及性能验收；CLI/托管工具限制见专项记录。
 
 ## Full Stage鼠标拖动显示节奏静态修订
 
@@ -31,64 +107,6 @@ Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUn
 Debug assembleDebug、checkModuleBoundaries与spatial-window-host:compileDebugUnitTestKotlin通过，新增首包/静止样本规格仅编译未执行；TODO210项及diff静态检查通过。最终APK SHA-256为08f7e774053ddb006a04253c231e7fb4622f7822427be55290cc7b5be7e3be8b，install-linux.sh --configuration Debug --no-launch已保留数据安装成功，沿用当前Debug本地供给及环境/场景清单，没有改资源分发或系统设置。
 
 未启动/重启应用、运行Guest、开窗、注入、截图或执行主机/设备测试，没有重新读取设备build；G0～G6及Android Release状态保持。交用户手测首包不跳、连续横拖/反向/持续按住急停、慢停松手与快甩松手、滚轮后继续拖动及取消/最小化无残余滑动。SDK位置与native location3DGlobal逐包等价、急停后重复drag事件频率及真实Shared对照未证明，不能标故障已解决或原生1:1；原呈现恢复与滚动卡顿等问题独立保留。
-
-## Full Stage默认位置与尺寸静态修订
-
-2026-11-04，用户报告Full Stage首页初始距离很远且大小不同于Shared，要求统一应用默认生成规则。已恢复指定OTA中普通无caller/placement/special窗口的生成链：沿当前真实HMD完整前向1.75m，初始朝向使用原生pitch/roll权重；初始物理宽高来自实际像素×基础像素米制比例×S(1.75)，Spatial SDK应用不另乘Android第三方普通应用的.8缩放。原制品摘要、地址、SDK公开转换与Evidence见[默认生成依据](full-stage-initial-placement.md)。
-
-产品ModelWindowPlacement统一距离和初始倍率，既有identity owner下的公开convertPosition差分取得当前Stage基础米/px，避免硬编码机器比例；新应用保留各自逻辑尺寸/宽高比，不再全部1.2m宽。首页改为Shared WindowContainerSpecs.LAUNCHER的880×600dp并同步上下界，移除1200/760分母；不再混用旧首页的scale/像素密度，普通已摆放窗口继续恢复。未取得真实位姿前禁用root，首页就绪仍关联真实可见GPU首帧，没有增加源PICO窗口、计时假就绪或动态复现。
-
-Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUnitTestKotlin通过，新增规格仅编译未执行；TODO207项及diff静态检查通过。最终APK SHA-256为3859a4dee266327a4cfc650f247394893b99177dcd2976be35242b3fd885f0f1。install-linux.sh --configuration Debug --no-launch在30秒内未发现ADB设备而失败，随后同项目adb-linux.sh devices -l仍为空；本版尚未安装，待连接后继续保留数据仅安装，不卸载或清数据。
-
-未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重新读取设备build；G0～G6及Android Release状态保持。恢复连接并安装后交用户手动对照：首页初始距离和880×600dp布局、不同应用初始尺寸及比例、抬头/低头进入时的落点、拖远拉回的尺寸连续性和已摆放普通窗恢复。系统caller相邻排布、实际C/默认距离覆盖值、绝对头显标定及性能未证明，P6-039保持进行中。
-
-## Full Stage手势推拉径向静态修订
-
-2026-11-04，用户报告距离尺寸补偿后推拉更费力，最近到最远需要反复抬手，Shared Space较省力。已记录为P6-039未解决用户反馈；没有自行启动复现。源码/SDK没有把窗口scale除入dragAmount的路径，REA/IDA恢复按ClientSceneMarker分发的两套输入轨迹及其默认：球面距离项1+4r、速度约1.88～2；线性距离项1+2r，速度项另有配置且逐轴计算。当前设备实体枚举和运行属性未读取，不能据此断言Stage没有增益或根因已完全确认；制品摘要、地址及Evidence见[径向依据](full-stage-native-motion.md#推拉费力的径向修订)。
-
-产品新增ModelSpatialDepth，用公开InputDevicePose的手位置、HMD局部(0,-.02,+.08)m参考点和恢复的adaptive filter独立积分球面径向，替换SDK事件原半径，继续使用SDK角向和WorldSpace下游抓取锚点/0.3跟随/松手惯性，避免重复增益。初始尺度、距离尺寸曲线与8m上限保持；跟踪缺失冻结半径，恢复及迟到首样本重新建基准，不积分空档。完整球面角向参考帧、启动死区、事件/显示帧节奏及运行属性未闭合，不标原生全链路一致。
-
-最终Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin通过，新增规格仅编译未执行；TODO/diff静态检查通过。APK SHA-256为`e4ba4c38449700153d019159afb2de9c535175a26bdac513797b9a3ebed381a2`，install-linux.sh --configuration Debug --no-launch已保留数据仅安装成功；有效供给沿用三份已校验Debug静态资源缓存，目标环境清单261103。未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重读设备固件build；G0～G6及Android Release状态保持。
-
-交用户手动检查：从近处向远处一次舒适推手的覆盖范围，再连续拉回及反向调整；慢推与快速推拉是否可控、停手和松手惯性是否合适；远近尺寸是否保持预期，反复抓取及手跟踪恢复是否跳位。原推拉费力问题、Shared手感对照及性能均待复验，P6-039保持进行中。
-
-## Full Stage原生距离尺寸曲线静态修订
-
-2026-11-04，用户报告窗口拖远后比Shared Space小很多。本轮REA/IDA静态恢复WorldSpace的WindowContainerRoot::calculateDynamicScale：S(d)=(.8×max(d,.5)+.1)/C，普通平面AUTOMATIC在创建时解析为DynamicScale；C默认约.839且可覆盖。已核对距离到root倍率写入链，现有远拖入口没有漏调用，原平方根补偿强度不足；原始制品摘要、函数地址、Evidence及模式解析见[距离尺寸依据](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)。
-
-ModelDistanceScale改为同一曲线相对生成基准的比值，正系数C相消；保留已有初始尺寸、用户手动缩放与8m产品上限，.45～.5m尺寸保持原生平台段。手势、释放惯性与鼠标滚轮继续共用root统一倍率，正文/附件/Host栅格/输入及遮挡继承同一世界变换，不重配buffer或把倍率折入基础pixelsPerMeter；重复抓取不重设基准，不累积放大。
-
-最终Debug的assembleDebug、checkModuleBoundaries与spatial-window-host:compileDebugUnitTestKotlin通过，规格仅编译未执行；TODO与diff检查通过。APK SHA-256为`96a352848be4c29833182143f3b5e36711023d8d558061e968c99cd5d4ef5e43`，install-linux.sh --configuration Debug --no-launch保留数据仅安装成功；有效供给沿用三份已校验Debug静态资源缓存，目标环境清单261103。未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，也未重读设备固件build；G0～G6及Release状态保持，Android Release不在范围。
-
-待用户手测：近/中/远拖动是否按Shared Space程度保留尺寸、拉回及反复抓取是否恢复原尺度、用户手动缩放后再推拉是否保留选择、Linux与Host正文/控件的尺寸及命中是否同步。距离关系与默认模式已静态恢复，绝对物理标定、实际视角、运行属性和性能未证明；P6-039及原故障继续开放。
-
-## Full Stage系统底柄轨迹与松手惯性静态修订
-
-2026-11-04，用户报告手势拖底柄的移动与惯性仍明显不同于Shared Space。依据用户指定20261001 OTA，已用REA/IDA及原ARM64指令定位WorldSpace的CaptionBar→DragComponent真实消费者；恢复每事件0.3跟随、PLANAR抓取锚点、空间角度权重，以及松手2m/s门槛、20m/s速度上限、逐显示帧0.9衰减和.01m/s停止值。输入稳定器与头部跟随未混作窗口惯性；来源摘要、函数地址、Evidence编号与未知范围见[固件依据](full-stage-native-motion.md)。
-
-产品ModelSpatialDrag直接消费既有SDK拖动事件位置，不再从raw手部位置重建输入球面和重复施加增益；按真实平面抓取offset及当前scale定位root，输入回调立即写Entity。松手独立积分速度，不再用手势55ms显示差距冒充惯性；朝向按系统窗口组dragType=1的角度权重处理。鼠标继续原固定半径及55ms响应；产品.45～8m硬边界碰界停止，未照搬系统6/6.5m越界回归。取消、后台与最小化停止空间惯性并重置呈现时钟，不累计暂停时间。
-
-最终Debug的assembleDebug、checkModuleBoundaries与spatial-window-host的compileDebugUnitTestKotlin通过，相关规格只编译未执行；TODO及diff静态检查通过。APK SHA-256为`8d0bdd0721ac53507ba528e2fb261be50ad44a1a52ba2f75564545cb43483801`，install-linux.sh --configuration Debug --no-launch已保留数据安装；有效供给为Debug静态资源缓存的三份已校验归档，目标环境清单261103。本轮未启动/重启应用、开窗、运行Guest、注入、截图或执行主机/设备测试；没有读取设备新固件build，原G0～G6及Release状态保持，Android Release不在本轮范围。
-
-交用户手动确认：手势拖底柄横移和推拉是否接近Shared、慢拖与快甩后松手是否有对应停下/单向滑动、持续按住急停是否不回拉；从柄的不同位置抓取与远近缩放不应跳位，普通高度应保持较直立而高低角度逐渐仰俯。惯性中重新抓取应立即接管，取消/最小化/后台后恢复不应甩远，8m边界及鼠标固定半径继续有效。Stage输入轨迹配置、最终手感和实际帧率未证明，P6-039保持开放。
-
-## Full Stage两类动画对照应用静态交付
-
-2026-11-04，用户确认可见路径恢复版“相对而言确实比较好了、流畅度很接近原生”，要求按分析继续优化，但先制作可持续追踪的专门TODO，并提供Host同类窗口与Linux调试应用，用持续动画和悬停/点击反馈主观比较；入口由控制面板提供，不列应用中心，进入沉浸自动打开沿原要求保留。该反馈作为用户体验基线，不扩展为实测FPS/GPU预算或全部设备Gate通过。
-
-先建立[专项TODO](../progress/phases/phase-6-rendering.md)，P6-041负责两类对照、P6-042～P6-050保留回调/缓存/几何/采样/录制/GPU依赖/所有权/替代出口等计划；根AGENTS、README及阶段入口已索引“优化full stage的渲染策略”。本次只交付对照，后续优化没有开始，本轮未改动既有正文捕获和GPU提交过程，工作区其它输入修订保持。
-
-Host RenderComparisonBody使用相同原Compose宿主、ModelHostedSurface和SDK按钮；Shared可用普通Planar容器打开。Linux为本轮从native/gpu-probes/render_demo.c交叉编译的真实AArch64 glibc Wayland EGL/GLES客户端，普通GUI启动沿原GPU环境、Zink→Turnip、单PRoot/Smithay，不走CPU像素绘制或用Host画面冒充Linux。固定逻辑场景960×640、扫描周期4秒、正弦光点/起伏条及PULSE/PAUSE/SPEED反馈相似；不同字体、圆角和工具包不构成等负载benchmark。Linux明确拒绝软件renderer，实际驱动及shader执行仍未运行验证。
-
-两类入口由Debug组合根通过RenderComparisonControls提供给Full常驻控制面板，按钮为“Host 对照”和“Linux 对照”，显示打开中状态、同类窗口已存在时恢复；不注入应用目录或desktop入口，应用中心不给出两个条目。Host使用类型化HOST_RENDER_DEMO，Linux固定argv复用普通受监督GUI/GPU准备，不下载软件包、不改变驱动/rootfs版本。Release控制器和自动打开为空，Linux二进制只归Debug资产；没有构建Android Release。正常用户启动后的离线供给按原GuestProvisioner核验/stage可选文件，APK安装不运行Guest。
-
-Stage启动钩子等待真实首页ready与切换完成，每次间隔2.5秒顺序打开，按实际WindowId映射后尝试在真实HMD两侧定位；不持续跟头移动，不修改普通默认摆放。窗口可暂停、移动、最小化和关闭，关闭后当前Stage不循环拉起，重新进入再安排；退出取消未完成启动。Linux暂停且无反馈变化时进入事件等待，读事件/关闭/release用200ms有界poll，frame callback在swap前注册；不增加全场输入盒或输入注入。操作详见[对照指南](../guides/FULL-STAGE-RENDER-COMPARISON.md)。
-
-Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin及app-catalog:compileTestKotlin通过，测试源码只编译未执行。新增Host/主题入口样式0错误/2条Main既有生命周期提示，TODO220项和本轮diff/Bash语法静态检查通过，APK无Demo desktop ID或目录注入方法；238个外部成员/90个类型及最终APK依赖DEX访问核对通过。APK内assets/guest-bin/guest-render-demo为77080字节，ELF machine=AArch64，字节与交叉编译成品一致、动态依赖检查通过；没有执行该ELF或shader。
-
-固定Debug快照87681222字节，SHA-256为7149c944a194420898c5c0f288b89b6a8ba7b120baee2af2d498446d6dbdbd73；install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据安装成功，设备base摘要与快照一致。未启动/重启应用、运行Guest、开窗、注入输入、取图、采集运行日志或执行主机/设备测试；没有新读取设备build，G0～G6保持原证据。
-
-待用户手测：应用中心是否没有两个条目，控制面板按钮能否单独打开/恢复，进入Full后两类窗口是否顺序显示并摆放两侧，主运动是否连续，鼠标停留是否持续高亮及按下/释放是否反馈，PULSE/PAUSE/SPEED是否有效；关闭后不立即重开、退出再进是否正常。实际像素、GPU驱动、输入/摆放与体验保持待验证，P6-041不勾完成。
 
 ## Full Stage持续透明与呈现路径恢复
 
@@ -126,6 +144,64 @@ Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUn
 
 交用户手测：应用中心连续滚轮及停止后的滚动动画与Shared对照；导航持续hover/停留展开；弹窗和文本焦点/输入；正文静止时切换优先级的羽化生成/消退；视频更新、缩放后画面恢复及退出再进入首页。若仍卡顿，应据实际帧链证据区分UI、RenderThread、GPU与Stage消费，再决定下一步，P6-039保持开放。
 
+## Full未选场景恢复Mixed入口静态修订
+
+2026-11-04，用户要求只做静态分析和修改，禁止动态测试，明确不改退出通路。前版Progressive0并未通过用户复验，不能把此值当作Mixed透视工作区。匹配官方指南说明Mixed始终渲染虚拟实体，Progressive0不渲染虚拟实体；公开Stage6.1.9说明Immersion声明只对Progressive生效。修订范围为进入Full时的样式选择，不为未证明的100%黑屏根因做保证。
+
+两个入口共用workspaceStageStyle：等待后台目录ready，无有效保存场景时返回Mixed，有成功保存且在目录内的场景时返回Progressive。Stage声明100/0/100仅作用于后者，Mixed保持透视及实体UI；目录读取不启动场景传输。首次在Mixed内选景先加载模型预览，重新进入Full才启用场景IBL及系统渐进，活跃Stage不原地修改样式；已有Progressive内换景不改变比例。中英文提示和使用指南已同步此限制，来源与状态见[研究](full-stage-system-environments.md#按场景选择状态修正full入口)。
+
+静态哈希对照确认WorkspaceModeButton退出请求处理与Shared退出分支、WorkspaceController、ImmersiveScene和ImmersiveWorkspace源码与本轮开始一致；Back、关闭、确认、定位及原窗口销毁事务未修改。Debug assembleDebug和checkModuleBoundaries通过，相关UI入口样式0错误/2个既有警告；APK八景目录存在且不含.bundle。固定快照84524746字节，SHA-256为0cab1f29cfc2b2351eee67e33c3fa6da0d8e2f83bff932beaf4869b41fe1308d，已通过install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据仅安装，设备主APK摘要一致。
+
+本轮未启动、重启、取图、注入、运行Guest、读取运行日志或执行主机/设备动态测试；只做静态检查、构建及安装确认，没有重读设备build。原黑屏、透视与模型面板是否实际恢复待用户手测，有保存场景时的Progressive和首次预览同样未验；旧现场和GPU提交不替代本版实图。G0～G6、Android Release及P6-040-I01保持原范围，未标已解决。
+
+## Full未选择场景时默认透视修订
+
+2026-11-04，用户复验仍全黑，并明确澄清“进入了沉浸模式，没有选择沉浸场景，默认来讲应该是透视模式”。触发范围是进入Full后的空环境，不是普通Shared启动自动进入Stage。只读已有日志显示本次普通启动后才记录Full切换请求，首页和常驻面板均出现source_recorded/gpu_committed，首页ready且切换完成，无场景准备/挂载；这些事件不证明最终头显看见面板，前轮首帧修订未通过用户复验，不标原故障已解决。
+
+已确认Stage无条件声明Immersion(default=100,min=0,max=100)，两个Full入口都用Progressive；尚未选择任何场景也关闭透视，留下空黑背景。修订为初始0%、系统可调0～100，默认保留透视，界面明确加载后通过系统调节沉浸度查看；换景不重开Stage或重置当次比例，场景选择记忆和下载校验保持。默认Shared启动与显式Full确认入口保持，未修改未证明有错的启动容器，也未调用内部沉浸度setter或伪造系统能力。SDK6.1.9公开StageImmersionManager在核对范围内只提供读取和监听，依据见[研究记录](full-stage-system-environments.md#未选择场景时默认透视)。
+
+Debug assembleDebug及checkModuleBoundaries通过；编译MainKt字节码确认公开Immersion工厂实参为0/0/100，入口样式静态检查0错误/2个既有collectAsState警告。APK八景目录存在且没有.bundle负载；固定快照84488106字节，SHA-256为6a31fc5956d46220a650d5436786c40b409f790144366c7551b7de40e68780fe。已通过项目install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据安装，设备主APK摘要一致，无卸载或清数据。
+
+未自动启动/重启、运行Guest、截图、注入或执行主机/设备运行测试，未重读设备build；G0～G6及Android Release状态保持。交用户复验仅本次入口：进入Full且不选场景时是否透视、首页/常驻面板是否实际可见；随后选择场景、用系统调节虚实比例及退出再进记忆。修订已构建安装，原黑屏及面板可见性仍待用户确认，不由静态字节码或安装推断运行通过。
+
+## Full Stage全黑与面板首帧修订
+
+2026-11-04，用户反馈“打开后场景是纯黑的，所有面板也都没有出现”，P6-040-I01待验证。只读读取已有结构化日志、空的logcat/crash缓冲、历史进程退出信息及场景选择文件状态；没有保存的场景选择或场景准备/挂载事件。既有最后会话记录Full切换完成，随后进程因另一次安装更新退出，当前安装摘要已不同于上次交付；这些证据不足以确认本次黑屏唯一根因，不把旧会话完成事件算作当前版本运行通过。未启动应用或自动复现。
+
+静态发现Host纹理提交要求已有source绘制列表，但首次录制依赖已禁用SDK代理的dispatchDraw；子层失效也可能只提交旧树。修订让纹理消费端在源已挂载、具有效尺寸且首次/失效时主动调用同一recordContent，挂载/尺寸/恢复明确请求内容帧，录制中再失效保留到下次；纯效果沿用持久源，仍为UI线程和原Stage时钟，无全窗轮询、CPU读回、新窗口或Guest。没有解除真实GPU首帧门控；新增workspace_presentation状态转换、首次源录制及GPU提交日志，不记录姿态或正文。依据与未证明项见[场景研究](full-stage-system-environments.md#产品版全黑与面板缺失反馈)和[帧管线](full-stage-frame-pipeline.md)。
+
+Debug assembleDebug、checkModuleBoundaries通过，相关UI源及主题根静态样式0错误/0警告，TODO210项与diff静态检查通过；主APK仍为八景目录且没有.bundle负载。最终快照87527310字节、SHA-256为6f75ed2911f39cee0aa56dddadd68f71102a978c5a7b9063ce001f4adc68e005，已用install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据安装，设备主APK摘要一致。使用项目内快照避免并行构建替换待部署成品，没有卸载、清数据或重新初始化。
+
+未自动启动/重启应用、运行Guest、截图、注入或执行主机/设备运行测试，未重读当前build；G0～G6与Android Release结论保持，原故障未复验，不能标已解决。交用户手测：进入Full能否看到首页和常驻面板，首次从“沉浸场景”选择黑独山后的导入/真实画面、系统半透视及退出再进；已有记录缺失时背景为空，不自动选择/下载任意环境。若仍黑屏，新日志可区分HMD样本、摆放、源录制和GPU首帧停点，但日志不替代头显实图。
+
+## Full Stage官方场景选择静态交付
+
+2026-11-04，用户明确反馈固件黑独山独立Demo“已验证可用”，要求将官方环境集成到SpatialStudio的Full常驻操作面板，并指定与当前rootfs/补丁完全相同的缓存机制。本轮已完整提取八套原始Bundle，检查全部成员CRC、模型名/组件数及依赖闭包；发布GitCode scenes-2026-11-04，全部附件匿名完整下载大小/SHA-256通过，目录固定在versions/spatial-environments.json，来源与权利边界见[环境研究](full-stage-system-environments.md)。
+
+app持有目录、校验、私有缓存及成功选择持久化，窗口层使用公开AssetBundle FROM_STORAGE/Entity接口，在完整组件检查后替换当前环境；失败/取消保留原场景，最新请求胜出。常驻原面板新增场景页，保留管理及应用入口，无新增窗口容器。Debug复用“SpatialStudio 调试缓存”无代码base和静态asset splits，选择时导入后加载；不运行时追加资源，不新增Provider或存储授权。初始100%、Progressive允许0～100，换场景不重开Stage；未找到公开Shared全局沉浸度读取接口。
+
+Debug assembleDebug及checkModuleBoundaries通过；新增场景页、面板及主题根的样式检查0错误/0警告；Python编译与209项TODO静态校验通过。主APK仅包含与源目录字节一致的清单，不含.bundle或Demo场景负载，大小87227318字节，SHA-256为8d9af339287243bcaa55f9cef8f56156a2a1745060a537f3b5e3c01be8e7847b。11份本机成品的大小与完整SHA-256全部通过；保留数据安装资源包base及11个归档split，再仅安装正确主应用，设备主APK摘要与成品一致，缓存完整APK摘要由部署器逐一核对。
+
+未自动启动/重启应用、运行Guest、注入输入、取图或执行主机/设备运行测试，未重读设备build；当前固件识别和G0～G6保持原证据，Android Release不在范围。待用户手测：Full常驻面板选择黑独山后自动加载、系统半透视、重复使用缓存、准备中改选/取消、失败保留原场景、退出再进恢复，以及其余七景与实际窗口共存/内存性能；安装和静态检查不代表产品运行通过。
+
+## Full Stage默认位置与尺寸静态修订
+
+2026-11-04，用户报告Full Stage首页初始距离很远且大小不同于Shared，要求统一应用默认生成规则。已恢复指定OTA中普通无caller/placement/special窗口的生成链：沿当前真实HMD完整前向1.75m，初始朝向使用原生pitch/roll权重；初始物理宽高来自实际像素×基础像素米制比例×S(1.75)，Spatial SDK应用不另乘Android第三方普通应用的.8缩放。原制品摘要、地址、SDK公开转换与Evidence见[默认生成依据](full-stage-initial-placement.md)。
+
+产品ModelWindowPlacement统一距离和初始倍率，既有identity owner下的公开convertPosition差分取得当前Stage基础米/px，避免硬编码机器比例；新应用保留各自逻辑尺寸/宽高比，不再全部1.2m宽。首页改为Shared WindowContainerSpecs.LAUNCHER的880×600dp并同步上下界，移除1200/760分母；不再混用旧首页的scale/像素密度，普通已摆放窗口继续恢复。未取得真实位姿前禁用root，首页就绪仍关联真实可见GPU首帧，没有增加源PICO窗口、计时假就绪或动态复现。
+
+Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUnitTestKotlin通过，新增规格仅编译未执行；TODO207项及diff静态检查通过。最终APK SHA-256为3859a4dee266327a4cfc650f247394893b99177dcd2976be35242b3fd885f0f1。install-linux.sh --configuration Debug --no-launch在30秒内未发现ADB设备而失败，随后同项目adb-linux.sh devices -l仍为空；本版尚未安装，待连接后继续保留数据仅安装，不卸载或清数据。
+
+未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重新读取设备build；G0～G6及Android Release状态保持。恢复连接并安装后交用户手动对照：首页初始距离和880×600dp布局、不同应用初始尺寸及比例、抬头/低头进入时的落点、拖远拉回的尺寸连续性和已摆放普通窗恢复。系统caller相邻排布、实际C/默认距离覆盖值、绝对头显标定及性能未证明，P6-039保持进行中。
+
+## 固件系统环境定位与独立StageDemo
+
+2026-11-04，用户确认前版自制环境加官方样例IBL有效，但素材粗糙，要求检查SDK默认环境并从指定20261001固件提取Shared Space成品。公开6.1.9 API未发现直接继承/选择当前系统环境的入口；REA定位system.img内/system/priv-app/SpatialSystemEnv/SpatialSystemEnv.apk，包名com.picoxr.systemenv，APK SHA-256为24ab81b7ea0affa7157f74cd19c5c38892d3febc47686eef7cbfb5634dcb11fd。REA归档清单与普通DEX静态分析已将八套包内环境、系统注册列表、WorldSpace回调及原生加载链关联，证据范围与完整路径见[系统环境研究](full-stage-system-environments.md)。
+
+完整提取HeiduMountain、CoastalRetreat及MinimalistBlack的原Bundle和预览，逐成员CRC及源APK字节一致。独立Debug使用未改字节的黑独山87247084字节Bundle，真实模型名heidushan_0411，包含45实体、14模型及自带环境光；不调用内部系统环境服务，不改系统环境选择。通过公开AssetBundle/Entity加载，保留材质、纹理、shader、IBL和变换，初始100%且支持系统0～100调节。
+
+Debug构建及模块边界通过；APK静态核对独立包名、targetSdk36、Bundle不压缩及原始摘要，170980218字节APK SHA-256为300613eed8f6cf6153ea6048eb56d2c8d789f1a59f1050aea6fb80909b2bcd3b。首次安装因30秒内未发现ADB设备失败；用户恢复连接并要求安装新版后，已保留数据仅安装正确独立Demo，设备APK摘要与上述成品一致。未自动启动、开窗、取图或运行测试，未取得当前设备build；源固件版本不替代当前固件识别。用户随后明确反馈“已验证可用”，据此记录黑独山独立Demo的用户验证；未提供加载计数、性能或其它场景证据，不更新整体Gate或Release结论。
+
 ## Full Stage进入无界面静态修订
 
 2026-11-04，用户报告有时进入沉浸后眼前没有任何UI，刚触发一次；没有固定步骤、画面或堆栈。Agent未启动应用或自行复现，按静态启动链路修订，不宣称已确认此次故障唯一根因。
@@ -137,6 +213,26 @@ Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUn
 Debug assembleDebug、checkModuleBoundaries与compileDebugUnitTestKotlin通过，规格只编译未执行；本轮范围样式0错误，Main保留2条既有collectAsState生命周期提示，未标全范围零警告。扩展追踪/数学及模型访问范围后核对201个外部成员/73个公开类型，最终APK DEX标记通过；TODO与本轮diff通过。APK SHA-256为e4ba4c38449700153d019159afb2de9c535175a26bdac513797b9a3ebed381a2，已按install-linux.sh --configuration Debug --no-launch保留数据安装，pm path和已安装APK摘要一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
 
 交用户手动确认正常进入、退出再进入及坐姿/重新定位后的首页显现与位置；若启动失败，原入口应保留可操作并显示失败状态。首次眼动授权前应已有首页，允许/拒绝后都能继续操作；既有滚轮、连续点击稳定性和拖缩仍按原问题待验。延迟recenter、完整系统恢复及真实可见性/性能没有新运行证据，P6-039与设备Gate保持开放。
+
+## Full Stage手势推拉径向静态修订
+
+2026-11-04，用户报告距离尺寸补偿后推拉更费力，最近到最远需要反复抬手，Shared Space较省力。已记录为P6-039未解决用户反馈；没有自行启动复现。源码/SDK没有把窗口scale除入dragAmount的路径，REA/IDA恢复按ClientSceneMarker分发的两套输入轨迹及其默认：球面距离项1+4r、速度约1.88～2；线性距离项1+2r，速度项另有配置且逐轴计算。当前设备实体枚举和运行属性未读取，不能据此断言Stage没有增益或根因已完全确认；制品摘要、地址及Evidence见[径向依据](full-stage-native-motion.md#推拉费力的径向修订)。
+
+产品新增ModelSpatialDepth，用公开InputDevicePose的手位置、HMD局部(0,-.02,+.08)m参考点和恢复的adaptive filter独立积分球面径向，替换SDK事件原半径，继续使用SDK角向和WorldSpace下游抓取锚点/0.3跟随/松手惯性，避免重复增益。初始尺度、距离尺寸曲线与8m上限保持；跟踪缺失冻结半径，恢复及迟到首样本重新建基准，不积分空档。完整球面角向参考帧、启动死区、事件/显示帧节奏及运行属性未闭合，不标原生全链路一致。
+
+最终Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin通过，新增规格仅编译未执行；TODO/diff静态检查通过。APK SHA-256为`e4ba4c38449700153d019159afb2de9c535175a26bdac513797b9a3ebed381a2`，install-linux.sh --configuration Debug --no-launch已保留数据仅安装成功；有效供给沿用三份已校验Debug静态资源缓存，目标环境清单261103。未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重读设备固件build；G0～G6及Android Release状态保持。
+
+交用户手动检查：从近处向远处一次舒适推手的覆盖范围，再连续拉回及反向调整；慢推与快速推拉是否可控、停手和松手惯性是否合适；远近尺寸是否保持预期，反复抓取及手跟踪恢复是否跳位。原推拉费力问题、Shared手感对照及性能均待复验，P6-039保持进行中。
+
+## Full Stage原生距离尺寸曲线静态修订
+
+2026-11-04，用户报告窗口拖远后比Shared Space小很多。本轮REA/IDA静态恢复WorldSpace的WindowContainerRoot::calculateDynamicScale：S(d)=(.8×max(d,.5)+.1)/C，普通平面AUTOMATIC在创建时解析为DynamicScale；C默认约.839且可覆盖。已核对距离到root倍率写入链，现有远拖入口没有漏调用，原平方根补偿强度不足；原始制品摘要、函数地址、Evidence及模式解析见[距离尺寸依据](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)。
+
+ModelDistanceScale改为同一曲线相对生成基准的比值，正系数C相消；保留已有初始尺寸、用户手动缩放与8m产品上限，.45～.5m尺寸保持原生平台段。手势、释放惯性与鼠标滚轮继续共用root统一倍率，正文/附件/Host栅格/输入及遮挡继承同一世界变换，不重配buffer或把倍率折入基础pixelsPerMeter；重复抓取不重设基准，不累积放大。
+
+最终Debug的assembleDebug、checkModuleBoundaries与spatial-window-host:compileDebugUnitTestKotlin通过，规格仅编译未执行；TODO与diff检查通过。APK SHA-256为`96a352848be4c29833182143f3b5e36711023d8d558061e968c99cd5d4ef5e43`，install-linux.sh --configuration Debug --no-launch保留数据仅安装成功；有效供给沿用三份已校验Debug静态资源缓存，目标环境清单261103。未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，也未重读设备固件build；G0～G6及Release状态保持，Android Release不在范围。
+
+待用户手测：近/中/远拖动是否按Shared Space程度保留尺寸、拉回及反复抓取是否恢复原尺度、用户手动缩放后再推拉是否保留选择、Linux与Host正文/控件的尺寸及命中是否同步。距离关系与默认模式已静态恢复，绝对物理标定、实际视角、运行属性和性能未证明；P6-039及原故障继续开放。
 
 ## Full Stage滚轮与连续点击静态修订
 
@@ -150,6 +246,16 @@ Debug assembleDebug、checkModuleBoundaries与compileDebugUnitTestKotlin通过�
 
 交用户手动确认：在应用中心列表/详情及内置文件列表上滚动，再检查Linux窗口纵向/横向滚轮和分数刻度；普通正文滚轮不改变窗口距离，按住底柄再滚轮只调整一次距离。原持续悬停、点击和菜单归属保持；在应用中心重复正常分类、详情返回及按钮操作，观察闪退是否再次出现。滚轮实效与连续点击稳定性仍待用户复验，P6-039及设备Gate开放。
 
+## Full Stage系统底柄轨迹与松手惯性静态修订
+
+2026-11-04，用户报告手势拖底柄的移动与惯性仍明显不同于Shared Space。依据用户指定20261001 OTA，已用REA/IDA及原ARM64指令定位WorldSpace的CaptionBar→DragComponent真实消费者；恢复每事件0.3跟随、PLANAR抓取锚点、空间角度权重，以及松手2m/s门槛、20m/s速度上限、逐显示帧0.9衰减和.01m/s停止值。输入稳定器与头部跟随未混作窗口惯性；来源摘要、函数地址、Evidence编号与未知范围见[固件依据](full-stage-native-motion.md)。
+
+产品ModelSpatialDrag直接消费既有SDK拖动事件位置，不再从raw手部位置重建输入球面和重复施加增益；按真实平面抓取offset及当前scale定位root，输入回调立即写Entity。松手独立积分速度，不再用手势55ms显示差距冒充惯性；朝向按系统窗口组dragType=1的角度权重处理。鼠标继续原固定半径及55ms响应；产品.45～8m硬边界碰界停止，未照搬系统6/6.5m越界回归。取消、后台与最小化停止空间惯性并重置呈现时钟，不累计暂停时间。
+
+最终Debug的assembleDebug、checkModuleBoundaries与spatial-window-host的compileDebugUnitTestKotlin通过，相关规格只编译未执行；TODO及diff静态检查通过。APK SHA-256为`8d0bdd0721ac53507ba528e2fb261be50ad44a1a52ba2f75564545cb43483801`，install-linux.sh --configuration Debug --no-launch已保留数据安装；有效供给为Debug静态资源缓存的三份已校验归档，目标环境清单261103。本轮未启动/重启应用、开窗、运行Guest、注入、截图或执行主机/设备测试；没有读取设备新固件build，原G0～G6及Release状态保持，Android Release不在本轮范围。
+
+交用户手动确认：手势拖底柄横移和推拉是否接近Shared、慢拖与快甩后松手是否有对应停下/单向滑动、持续按住急停是否不回拉；从柄的不同位置抓取与远近缩放不应跳位，普通高度应保持较直立而高低角度逐渐仰俯。惯性中重新抓取应立即接管，取消/最小化/后台后恢复不应甩远，8m边界及鼠标固定半径继续有效。Stage输入轨迹配置、最终手感和实际帧率未证明，P6-039保持开放。
+
 ## Full Stage鼠标退出与持续状态静态修订
 
 2026-11-04，用户明确复验上一版完全无改善：仍只有鼠标移动时有反馈，静止后无效果，点击可用。此前来源可观察性、指针归属和重复包保护没有解决问题，持续悬停保持失败/待修状态；Agent未自行启动复现或采集事件日志。
@@ -161,6 +267,16 @@ Debug assembleDebug、checkModuleBoundaries与compileDebugUnitTestKotlin通过�
 Debug assembleDebug、checkModuleBoundaries与compileDebugUnitTestKotlin通过，规格只编译未执行；公共immersive与模式按钮样式0错误/0警告，140个外部成员/45个公开类型访问核对及最终APK DEX标记通过，TODO及本轮diff通过。最终APK SHA-256为7f0e0dff7c45effe16c05a629e3e52d9f3dae4a30b1c4b470aea358fc8c9838d，install-linux.sh --configuration Debug --no-launch已保留数据安装，pm path与安装包摘要一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
 
 交用户手动确认：鼠标停在首页按钮中心数秒应保持高亮，顶部导航静止停留后应展开；移到另一按钮、窗口空白或系统区域时原高亮应消退且不残留。再检查点击后停留、窗口隐藏/切页、原点击和拖缩，以及鼠标使用中不被注视抢占。实际效果仍未复验，P6-039与设备Gate开放。
+
+## Full Stage虚拟环境Demo静态交付
+
+2026-11-04，用户要求先以简单Demo确认Full Stage虚拟环境与部分透视效果。新增独立Debug包`com.zkwz.spatialstudio.environmentdemo`，最小Application使用DefaultStage，Manifest声明Progressive、默认50和0～100范围；静态天空/远山、地面网格及参照柱由GLB加载，同景色立方体KTX提供Stage环境IBL。未改变产品工作区Mixed入口，不创建AppGraph或Guest，详细依据、源码、构建与手测步骤见[环境Demo](full-stage-environment-demo.md)。
+
+首版Debug构建、模块边界、GLB/KTX结构与APK素材一致性检查通过；合并Manifest确认独立Application、唯一Launcher及沉浸参数。84363426字节APK，SHA-256=`c5de7f3140492d5a93184fca200ccb15b4ceea623ecc1e778cd18973ca57f52d`，经仅安装入口交付。用户随后确认官方沉浸度可调，但环境全黑；只读已有Logcat取得`scene_load_failed`及`ResourceLoadingException`。这确认首版资源加载失败，不能据编译或系统调节宣布环境显示可用。
+
+静态确认首版GLB/KTX以Deflate打包，未满足不压缩资产契约；现已按Demo构建配置补齐noCompress及分步骤的私有rolling日志。并行普通构建曾覆盖共享输出，检查失败后Shell未停止，发生一次普通Debug保留数据仅安装，未启动或清数据；已隔离Demo构建目录，并在后续安装前核对独立包名、ZIP_STORED及素材字节。最终Demo为84163590字节，SHA-256=`d69582bfc715782c9857b23df2b851190cd75ecdc742f42df100323f8c0e7889`，Debug及模块检查通过，正确独立包已保留数据仅安装成功。未主动启动Demo、开Guest窗口、运行测试或取图，显示修复、部分透视边界及退出恢复待用户复验；未重新读取固件build，不改变G0～G6、阶段状态或既有工作区问题结论，Android Release不在本轮范围。
+
+用户复验不压缩修订后仍无画面。只读现有私有JSONL与同进程SDK日志确认geometry_loaded，随后lighting阶段对自制environment.ktx报ResourceLoadingException、INVALID_CONTENT及Unable to decode texture（资源码7），未到attach；GLB成功不等于已显示。已移除自制KTX生成，改用同版PICO Welcome Space固定提交的原始IBL，8386912字节及SHA-256与Git LFS一致，来源及CC BY 4.0归属随APK保存；场景日志修订official-ibl-1并保留公开资源错误枚举。Debug/模块及APK包名、不压缩/素材字节检查通过，最终APK92550776字节，SHA-256=26e9e12c0ec52c98c196efddcdd7a5d8c0dacdb8d3cba0f3605de015486d92ae，已保留数据仅安装；未主动启动或执行运行测试。实际解码、显示、沉浸边界和退出待用户复验，不标故障已解决，官方成品不代表目标设备Gate通过。
 
 ## Full Stage鼠标持续悬停静态修订
 
@@ -231,7 +347,6 @@ Debug assembleDebug、checkModuleBoundaries、compileDebugUnitTestKotlin通过�
 Debug构建、模块边界和规格源码编译通过，未执行测试；样式0错误/1项既有生命周期建议，TODO207项及本轮diff检查通过。APK SHA-256为140f0d06bc4fafe24f900393b6952906f041e50cb968563f2a3ab5e0d7b08195，按install-linux.sh --configuration Debug --no-launch保留数据安装并核对安装包摘要；未启动应用或动态测试，Android Release不在范围。
 
 交用户手动复验各菜单/搜索/常驻面板可读，移入高亮、停留展开/放大、按下释放反馈连续，切页后不停止，搜索输入和窗口优先命中保持正确。具体运行根因、真实帧率和GPU预算仍未证明，不关闭P6-039或设备Gate。
-
 
 ## Full Stage顶部导航原生组件静态修订
 
@@ -6839,6 +6954,8 @@ WindowSideControls在resizing期间直接退出，整个工具栏Augment、Nativ
 
 依据：[ADB官方命令说明](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/user/adb.1.md)定义reverse的列举、创建及按端口移除；映射记录和主机health不能独自证明端到端可达，本轮以头显真实HTTP/HTTPS响应为准。清理守护用python3 AppCenterServer/scripts/service.py stop；该命令停止本项目服务，不清理用户应用数据。
 
+2026-11-04，用户再次报告尝试安装应用时显示“尝试访问应用服务失败”，未指定应用。只读检查确认目录、HTTPS文件服务及USB守护均未运行，两个主机端口未监听；旧服务进程记录早于本次主机启动。由此判断当前直接阻塞为主机重启后本地供给未恢复；此前守护恢复USB映射的证据不包含主机重启自动启动，也不能证明本次具体进程的退出方式。已执行service.py start --host-only恢复双服务，启动就绪响应均为ready=true；按现有validated配置恢复Windows回环转发和本项目两个USB映射，保留environment-261103-20261103签名目录、证书及应用数据。未启动USB请求守护，未从头显发起HTTP/HTTPS请求、未启动应用或Guest、未执行安装或主机/设备测试；端到端连接和原安装操作待用户手动复验，故障保持待验证。主机重启自动启动及长期稳定仍未实现，不形成新的设备Gate结论，Android Release不在本轮范围。
+
 ## 环境版本兼容与Debug仅安装
 
 2026-11-03，日期环境版本261102-1、基础镜像版本20260815；Debug内应用供给配置选择environment-261102-1-20261103，目录schema v5及合集schema 2使用版本字段兼容，不再使用本机生成归档摘要。APK静态资产、Debug构建及模块边界通过，执行install-linux.sh --configuration Debug --no-launch保留数据安装成功。
@@ -6867,4 +6984,42 @@ WindowSideControls在resizing期间直接退出，整个工具栏Augment、Nativ
 
 核心版本Debug构建、模块边界和APK内AArch64包服务/代码标识静态检查通过，已用install-linux.sh --configuration Debug --no-launch保留数据仅安装。C生产源码及扩展的数据库规格源码经受控Arch构建域以-Wall -Wextra -Werror -fsyntax-only检查通过，Python规格准备脚本语法通过，测试未执行。当前源码已随[网络初始化Debug交付](network-initialization-20261103.md)完成构建、模块边界及APK检查，并保留数据仅安装；此安装结果不代替上述升级行为的运行验证。
 
-待用户手动确认：从应用中心完成一次安装后pacman-conf IgnorePkg包含真实目标包；常规系统升级计划跳过该应用；安装另一应用不顺带修改已排除应用；商店显式安装目标仍允许更新；重复成功事务不重复追加且用户原规则保留。此机制防止应用包被常规升级替换，不能单独保证系统共享库升级后的ABI兼容性；既有安装只有经过后续商店成功安装事务才检查补齐，不按应用名称猜测历史安装来源。
+增量环境补丁261103按客户端1.0.56的包身份补齐已装应用、显式附加包、入口包、定制glycin和pacman；预装应用及已有商店应用无需再次安装即可补名单，不改其程序或用户数据，不按标题猜测安装来源。名单和实现随补丁成品交付，默认与项目配置均核对Include及有效IgnorePkg；20480字节成品已发布并匿名完整核验，未在Guest执行，详见[发布与静态范围](network-initialization-20261103.md)。
+
+待用户手动确认：执行增量补丁后pacman-conf IgnorePkg包含实际已装的上述身份；商店后续成功事务继续补真实目标；常规升级计划跳过受保护包；安装另一应用不顺带改变它们；显式商店目标允许更新；重复操作保留用户规则。glycin排除保护共享定制图片后端，pacman排除保护当前libalpm.so.16提供包；其余传递系统库没有因此全部被冻结。编译、发布和仅安装不代替升级行为验证。
+
+## 初始化共享缓存被PICO关联启动策略拒绝
+
+2026-11-04｜用户在独立Debug“SpatialStudio 初始化验证”手动打开后报告准备失败；只读JSONL显示根环境ABSENT、IMAGE立即失败，系统ProcessIntercept明确因第三方启动开关关闭拒绝该包调用debugcache的Provider。Shell可以读取组件不能证明调用方可启动组件；加包名查询不是根因修复。没有运行Guest、初始化或额外启动界面。
+
+改为无代码资源包及三个公开归档asset splits，调用方经公开资源API在自身进程读取，资源包不注册Provider，不改系统开关或授权。Debug构建、模块边界、APK环境及Python静态检查通过，正确验证包与资源包已保留数据仅安装；base/split整体摘要匹配，验证包UID通过静态文件读取完整核对三份归档SHA-256。产品资源API导入和初始化仍待用户手动复验，不标运行问题已解决；Android Release及G0～G6不在本轮范围，详见[交付与官方API](network-initialization-20261103.md#pico关联启动拦截与静态资源缓存)。
+
+
+## 可写共享资源缓存静态交付
+
+2026-11-04，用户要求rootfs、补丁与虚拟环境下载后写回、跨调试包复用及设置释放。已在统一下载器接入用户授权SAF目录，增加首次开始前目录选择、设置占用、现有材料共享、按项及本地/共享/全部范围确认释放，保护本机安装与在用场景。Debug与Release共用main实现，旧资源APK只作可选Debug预置；不改固定rootfs、补丁版本、单PRoot或已安装Linux数据。实现、官方来源及待用户测试项见[设计与交付](writable-resource-cache.md)。
+
+普通及独立初始化Debug、模块边界及相关规格源码编译通过；9项新增规格只编译未执行，样式0错误、19条既有生命周期提示，Python安装器语法、APK清单/负载及TODO静态检查通过。两个APK均经install-linux.sh --configuration Debug --apk <固定成品> --no-launch保留数据安装，当时已安装摘要分别为普通版2105affcd25ed8fc1cdd9f1caef0ea09fdc5029e696a63b0db6dd5b65c30284e和初始化版f3ca5a88379870abf6acd5ebffeb62baa6d1224dbb1a6bf005e3ae9e8a599073，后续授权联动交付见下节。未启动或重启应用、Guest、目录选择器、迁移或删除缓存，未授予权限、未执行主机或设备测试；跨包读写、低空间及实际初始化保持待用户手测，G0～G6和Android Release状态不变。
+
+
+## 本机文件访问联动与自动迁移静态交付
+
+2026-11-04，用户要求资源共享复用“设置→本机文件访问”的一次授权，授权后展开管理并移动已有材料，核验后删除空闲本地副本，并可关闭。已改为MANAGE_EXTERNAL_STORAGE实时检查及Documents/SpatialStudio/Resources-v1统一目录，无新增目录选择授权；默认开启的cache.sharedEnabled沿既有AtomicFile设置提交。授权、重新启用及下载/安装/场景空闲触发迁移，新消费者可等待迁移；复制或校验失败、关闭及撤权保留未迁移材料，当前安装和场景文件延后清理，不删除Linux、HOME或凭据。
+
+普通Debug及独立初始化Debug、模块边界和相关规格源码编译通过；新增10项规格只编译未执行。设置与欢迎页样式0错误、19条既有生命周期提示，最终APK真实包名、功能类、持久开关键、环境/场景清单及下载负载排除检查通过。两个应用经install-linux.sh --configuration Debug --apk <固定成品> --no-launch保留数据安装，当时普通版摘要e9ec1941e922e7aae55ddf6d63a8ab4f16ae8623cfd4d903eda70a0c5f722746，初始化版摘要edee8c8cb63c911c35ce915cd99e956acd368dc02e0d9b9308c509a26421d332。没有主动启动应用、Guest或授权页面，没有授予权限、触发迁移、清理资源或运行主机/设备测试；实际权限返回、占用变化、关闭/恢复及跨包复用交用户手测，Android Release和G0～G6未重新验证。
+
+
+## 下载资源缓存界面精简与启动中断恢复
+
+2026-11-04，用户指出授权前仍显示缓存标题/开关，设置长说明与内部共享措辞不符合产品风格，并要求开启时在启动核对缓存、清理中断残留后重建。现将控件放入FileAccessSetting已授权分支，组件自身再次检查授权；只保留“下载资源缓存”文字加Switch、已用空间与清理按钮，移除解释段、目录、文件列表及预置/共享信息。欢迎页未授权时仅提供原文件访问按钮，场景进度统一使用“正在缓存”。
+
+启动或重新启用时，后台核验已发布副本大小/SHA，删除损坏副本及可证明空闲的新版临时副本，从保留的完整本地文件重建；写入/核验/发布全程持锁，活跃写入不自动清理。旧无锁协议临时文件保留供显式清理，不凭时间推断；网络断点保持续传。静态发现并修正文件名正则过度转义，否则会漏检受管缓存。
+
+两个Debug、模块边界、相关规格源码及APK环境/场景清单与负载检查通过；四项新增恢复规格只编译未运行。样式0错误、19条既有生命周期提示，静态文案检查确认无共享/迁移/预置术语。两个应用均保留数据以--no-launch安装，当时普通版完整SHA为ea3360a4999d2b74f42b8f0d8ad779b0a23dcdfc8a2892710d7cad49f9fe35dc，初始化版为5689455a4846af4bb586c5ee5705d45961ce88735f452360236a9ba251c12bda。未启动应用、授权、触发恢复或运行主机/设备测试；未授权隐藏、最终观感、中断重建及跨进程锁行为待用户手测，Release与G0～G6状态不变。
+
+
+## 下载资源缓存标题说明与隐藏进度修订
+
+2026-11-04，用户要求恢复功能标题及简短用途，并删除缓存过程展示。已恢复“资源缓存”标题与“保留已下载资源，避免重复下载。”，下方继续保留下载资源缓存开关、占用及清理，未授权整块隐藏保持。移除设置/欢迎页缓存进度及场景专用缓存进度，缓存发布进度不再转发到初始化/场景UI；正常下载和安装进度及后台核验恢复逻辑保持。
+
+两个Debug与模块边界构建通过，样式0错误、19条既有生命周期提示，APK环境/负载检查通过，保留数据以--no-launch仅安装并核对完整摘要，成品见[最终交付](writable-resource-cache.md#静态交付)。未主动启动、截图或运行测试；标题、说明及无缓存过程展示待用户手动确认，Release与G0～G6状态不变。

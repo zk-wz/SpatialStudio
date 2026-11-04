@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.download
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -13,12 +14,33 @@ import java.util.concurrent.CancellationException
 class ArtifactUnavailable : IOException("artifact unavailable")
 class ArtifactMissing : IOException("artifact missing")
 class ArtifactIntegrityFailure : IOException("artifact integrity failure")
+class ArtifactLocalUnavailable : IOException("local artifact unavailable or invalid; network disabled")
 data class TransferProgress(val stage: String, val bytes: Long, val total: Long, val part: Int, val parts: Int)
 
 /** One instance serializes its queue. Callers run blocking work on their IO dispatcher. */
-class ArtifactDownloader(private val cache: File) {
+class ArtifactDownloader(private val cache: File, private val allowNetwork: Boolean = true,
+    private val sharedCache: WritableArtifactCache? = null,
+    private val localSource: (Artifact) -> InputStream? = { null }) {
     @Synchronized fun obtain(artifact: Artifact, deadline: Long = Long.MAX_VALUE,
         cancelled: () -> Boolean = { false }, urlPolicy: (String) -> Unit = {}, progress: (TransferProgress) -> Unit = {}): File {
+        sharedCache?.beginUse()
+        try {
+            val result = obtainVerified(artifact, deadline, cancelled, urlPolicy, progress)
+            val active = {
+                if (cancelled() || Thread.currentThread().isInterrupted) throw CancellationException("download cancelled")
+                if (System.nanoTime() >= deadline) throw IOException("download deadline")
+            }
+            try { sharedCache?.publish(artifact, result, active, progress)
+            } catch (cancel: CancellationException) { throw cancel
+            } catch (_: IOException) { /* A verified local result survives optional cache publication failure. */
+            } catch (_: SecurityException) { /* A revoked shared grant does not discard the download. */ }
+            active()
+            return result
+        } finally { sharedCache?.endUse() }
+    }
+
+    private fun obtainVerified(artifact: Artifact, deadline: Long, cancelled: () -> Boolean,
+        urlPolicy: (String) -> Unit, progress: (TransferProgress) -> Unit): File {
         check(!Files.isSymbolicLink(cache.toPath()))
         check(cache.isDirectory || cache.mkdirs())
         val target = safe(artifact.sha256 + ".artifact")
@@ -31,6 +53,9 @@ class ArtifactDownloader(private val cache: File) {
             return file.isFile && file.length() == size && sha(file, ::active) == digest
         }
         if (valid(target, artifact.size, artifact.sha256)) return target
+        if (sharedCache != null && importLocal(artifact, target, { sharedCache.open(artifact, ::active) }, ::active, progress)) return target
+        if (importLocal(artifact, target, { localSource(artifact) }, ::active, progress)) return target
+        if (!allowNetwork) throw ArtifactLocalUnavailable()
         val need = Math.multiplyExact(artifact.size, 2L) + 64L * 1024 * 1024
         check(cache.usableSpace >= need) { "insufficient download space" }
         val files = artifact.parts.map { part ->
@@ -93,6 +118,41 @@ class ArtifactDownloader(private val cache: File) {
         active()
         Files.move(assembled.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         return target
+    }
+
+    /** Copy untrusted shared bytes into our private cache; only a full digest match publishes them. */
+    private fun importLocal(artifact: Artifact, target: File, source: () -> InputStream?, active: () -> Unit, progress: (TransferProgress) -> Unit): Boolean {
+        active()
+        val temporary = safe(artifact.sha256 + ".importing")
+        try {
+            val stream = source() ?: return false
+            stream.use { input ->
+                if (cache.usableSpace < artifact.size + 64L * 1024 * 1024) throw IOException("insufficient import space")
+                val digest = MessageDigest.getInstance("SHA-256")
+                var count = 0L
+                FileOutputStream(temporary).use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        active()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (n > artifact.size - count) throw IOException("shared artifact oversized")
+                        output.write(buffer, 0, n)
+                        digest.update(buffer, 0, n)
+                        count += n
+                        progress(TransferProgress("Importing", count, artifact.size, 1, artifact.parts.size))
+                    }
+                    output.fd.sync()
+                }
+                if (count != artifact.size || hex(digest.digest()) != artifact.sha256) return false
+            }
+            active()
+            Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            return true
+        } catch (cancel: CancellationException) { throw cancel
+        } catch (_: IOException) { return false
+        } catch (_: SecurityException) { return false
+        } finally { Files.deleteIfExists(temporary.toPath()) }
     }
 
     private fun safe(name: String): File = File(cache, name).also {

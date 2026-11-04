@@ -1,0 +1,18 @@
+<resources>
+    <string name="model_environments">Scenes</string>
+    <string name="model_environment_preparing">Preparing scene list…</string>
+    <string name="model_environment_hint">Passthrough by default. After your first scene selection, re-enter Full to enable system immersion controls.</string>
+    <string name="model_environment_saved_hint">Scene loaded. Re-enter Full after your first scene selection to enable system immersion controls.</string>
+    <string name="model_environment_downloading">Downloading %1$d / %2$d MiB</string>
+    <string name="model_environment_importing">Importing %1$d / %2$d MiB</string>
+    <string name="model_environment_verifying">Verifying %1$d / %2$d MiB</string>
+    <string name="model_environment_loading">Loading scene…</string>
+    <string name="model_environment_cancel">Cancel</string>
+    <string name="model_environment_current">Current</string>
+    <string name="model_environment_size">%1$d MiB</string>
+    <string name="model_environment_cache_error">Scene missing from Debug cache. Update the resource package and retry.</string>
+    <string name="model_environment_catalog_error">Scene list unavailable.</string>
+    <string name="model_environment_save_error">Scene loaded, but selection could not be saved.</string>
+    <string name="model_environment_load_error">Scene could not be loaded. Select it to retry.</string>
+    <string name="model_environment_prepare_error">Scene preparation failed. Check storage and connection, then retry.</string>
+</resources>

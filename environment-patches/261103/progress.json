@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {"id": "upgrade-exclusions", "zh": "保护定制应用与共享组件", "en": "Protect customized applications and shared components"},
+    {"id": "catalog", "zh": "刷新应用列表", "en": "Refresh application list"}
+  ]
+}

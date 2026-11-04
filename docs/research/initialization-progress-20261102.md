@@ -14,7 +14,7 @@
 
 用户报告面板首次出现时反复闪烁；静态检查发现面板位于多个切页分支，每次重新挂载均从隐藏状态执行入场动画。当前面板由引导根节点唯一持有，入场与退出由安装可见状态控制，切页、阶段和计数更新不重建面板；说明页依据面板实测高度预留空间。展开选择和页码保留Activity状态，进程重建不自动重放安装确认。实际闪烁修复效果仍待用户手动复验。
 
-初始化及已有环境准备失败后提供完整清理入口：先说明全部数据删除范围及不可恢复影响，再要求输入指定文字作第二次确认。两阶段确认绑定本次失败请求号，最终确认通过RESETTING状态排除安装重试竞争；取消、重复点击、迟到或失效确认不执行删除。系统拒绝请求时显示失败并要求重新确认，未增加自动清理行为。
+初始化及已有环境准备失败后提供完整清理入口：先说明全部数据删除范围及不可恢复影响，第二次确认页显示10秒倒计时，结束后才允许点击最终确认，不要求输入文字。两阶段确认绑定本次失败请求号，工作流单调时钟拒绝提前确认，取消重开重新计时；最终确认通过RESETTING状态排除安装重试竞争。系统拒绝请求时显示失败并要求重新确认，未增加自动清理行为；实际清理仅在用户确认后执行。
 
 完整清理使用[Android ActivityManager.clearApplicationUserData](https://developer.android.com/reference/android/app/ActivityManager#clearApplicationUserData())，由系统删除本应用私有数据和私有外部存储并撤销运行时权限及URI授权；应用APK和公共共享文件不由此接口删除。[Android 16实现](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/services/core/java/com/android/server/am/ActivityManagerService.java)会强制停止应用，不能保证清理后自动重开。确认界面明确要求清理后从启动器重新打开应用，再进入首次安装。
 

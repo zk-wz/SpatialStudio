@@ -28,6 +28,7 @@ enum class Component(val id: String) {
  * the schema before use; never emit ad-hoc strings.
  */
 object Events {
+    const val SPATIAL_ENVIRONMENT = "spatial_environment"
     const val WORKSPACE_PRESENTATION = "workspace_presentation"
     const val SETTINGS_STATE = "settings_state"
     const val APP_COLD_START = "app_cold_start"
@@ -53,6 +54,8 @@ object Events {
     const val ROOTFS_INSTALL = "rootfs_install"
     const val INITIALIZATION_PROGRESS = "initialization_progress"
     const val ENVIRONMENT_VERSION_CHECK = "environment_version_check"
+    const val ENVIRONMENT_SHARED_CACHE = "environment_shared_cache"
+    const val RESOURCE_CACHE = "resource_cache"
     const val ROOTFS_VERIFY_FAILED = "rootfs_verify_failed"
     const val SESSION_STATE = "session_state"
     const val SESSION_START = "session_start"

@@ -10,6 +10,12 @@ plugins {
 
 val buildVersions = JsonSlurper().parse(rootProject.file("../versions/manifest.json")) as Map<*, *>
 val androidBuildVersions = buildVersions["android"] as Map<*, *>
+val spatialEnvironmentAssets = layout.buildDirectory.dir("generated/spatial-environments")
+val prepareSpatialEnvironments by tasks.registering(Sync::class) {
+    from(rootProject.file("../versions/spatial-environments.json"))
+    into(spatialEnvironmentAssets)
+}
+tasks.named("preBuild") { dependsOn(prepareSpatialEnvironments) }
 
 // Cursor/CI may inject CARGO_TARGET_DIR outside the repository. Every copy
 // task below reads native/target, so pin the producer and consumer to the same
@@ -26,9 +32,24 @@ val nativeBinariesDir = layout.buildDirectory.dir("nativeBinaries")
 val initializationGate = providers.gradleProperty("initializationGate").orElse("false").get().let {
     it.toBooleanStrictOrNull() ?: throw GradleException("initializationGate must be true or false")
 }
+val fullStageEnvironmentDemo = providers.gradleProperty("fullStageEnvironmentDemo").orElse("false").get().let {
+    it.toBooleanStrictOrNull() ?: throw GradleException("fullStageEnvironmentDemo must be true or false")
+}
+require(!fullStageEnvironmentDemo || !initializationGate) { "environment demo and initialization gate are separate APKs" }
+if (fullStageEnvironmentDemo) layout.buildDirectory.set(layout.projectDirectory.dir("build/environment-demo"))
 val initializationGateId = providers.gradleProperty("initializationGateId").orElse("initialization").get().also {
     require(it.matches(Regex("initialization(?:\\.[a-z][a-z0-9]{0,19})?"))) { "invalid initializationGateId" }
     require(initializationGate || it == "initialization") { "initializationGateId requires initializationGate=true" }
+}
+if (initializationGate) tasks.matching { it.name == "assembleDebug" }.configureEach {
+    outputs.upToDateWhen { false }
+    doLast {
+        // Stage under the Gradle project lock before another package identity can replace the standard output.
+        copy {
+            from(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
+            into(layout.projectDirectory.dir("build/initialization-apks/$initializationGateId"))
+        }
+    }
 }
 // Debug-only bounded raw-syscall benchmark; never packaged in Release.
 val syscallCostJniDir = layout.buildDirectory.dir("syscallCostJni")
@@ -43,6 +64,7 @@ val buildSyscallCost by tasks.registering(Exec::class) {
     commandLine(compiler.absolutePath, "-O2", "-Wall", "-Wextra", "-Werror", "-fPIE", "-pie", source.absolutePath, "-o", output.absolutePath)
 }
 tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(buildSyscallCost) }
+tasks.matching { it.name == "assembleDebug" }.configureEach { dependsOn(":debug-artifact-cache:assembleDebug") }
 
 val childWindowTransparentEdgeDp =
     providers.gradleProperty("spatialChildWindowTransparentEdgeDp").orElse("12").get()
@@ -410,6 +432,15 @@ android {
     }
     buildTypes {
         getByName("debug") {
+            if (fullStageEnvironmentDemo) {
+                applicationIdSuffix = ".environmentdemo"
+                versionNameSuffix = "-environment-demo"
+                resValue("string", "environment_demo_label", "Full Stage 环境 Demo")
+                manifestPlaceholders["applicationLabel"] = "@string/environment_demo_label"
+                require(rootProject.file("../downloads/pico-firmware-environments/demo-assets/firmware-environment/environment.bundle").isFile) {
+                    "Prepare the local firmware demo with scripts/demo/extract-firmware-environments.py"
+                }
+            }
             if (initializationGate) {
                 applicationIdSuffix = ".$initializationGateId"
                 versionNameSuffix = "-initialization-gate"
@@ -443,15 +474,22 @@ android {
     // New-engine promotion is gated on Debug device evidence. Release retains framework.
     sourceSets["debug"].jniLibs.srcDir(mediaJniDir)
     sourceSets["debug"].jniLibs.srcDir(syscallCostJniDir)
+    if (fullStageEnvironmentDemo) {
+        sourceSets["debug"].manifest.srcFile("src/environmentDemo/AndroidManifest.xml")
+        sourceSets["debug"].java.srcDir("src/environmentDemo/java")
+        sourceSets["debug"].assets.srcDir(rootProject.file("../downloads/pico-firmware-environments/demo-assets"))
+    }
     sourceSets["debug"].assets.srcDir(mediaNoticesDir)
     sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/render-demo-assets"))
 
     androidResources {
         noCompress += listOf(".bundle", ".zst")
+        if (fullStageEnvironmentDemo) noCompress += listOf(".glb", ".ktx")
     }
     // The generated directory may be empty during configuration; fetchRootfs
     // populates it before resource merging.
     sourceSets["main"].assets.srcDir(file("environment-patch-asset"))
+    sourceSets["main"].assets.srcDir(spatialEnvironmentAssets)
     // xkb data + guest test client are generated assets (gitignored); both are
     // guaranteed present by preBuild (fetch/build tasks + gates above).
     sourceSets["main"].assets.srcDir(file("guest-bin-asset"))
@@ -552,5 +590,5 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("debug")
     variant.sources.assets?.addGeneratedSourceDirectory(generateAppCenterDebugAssets) { it.assetDirectory }
 }
 androidComponents.beforeVariants(androidComponents.selector().withBuildType("release")) {
-    if (initializationGate) it.enable = false
+    if (initializationGate || fullStageEnvironmentDemo) it.enable = false
 }

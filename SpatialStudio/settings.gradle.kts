@@ -30,6 +30,7 @@ dependencyResolutionManagement {
 rootProject.name = "SpatialStudio"
 include(":app")
 include(":artifact-download")
+include(":debug-artifact-cache")
 include(":diagnostics")
 include(":runtime-supervisor-api")
 include(":spatial-window-host")

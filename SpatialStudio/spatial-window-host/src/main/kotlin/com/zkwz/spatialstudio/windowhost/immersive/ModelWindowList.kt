@@ -41,7 +41,9 @@ internal fun ModelWindowButton(scene: ImmersiveScene, window: ModelWindow, close
 @Composable
 internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Unit) {
     val provider=LocalContext.current.applicationContext as SpatialWindowHostProvider
+    val environments=provider.immersiveEnvironments
     val comparisons=provider.renderComparisonControls
+    var showEnvironments by remember { mutableStateOf(false) }
     val raster=rememberModelHostRaster(scene,ImmersiveScene.DOCK_KEY,ImmersiveScene.DOCK_ID)
     val visual=scene.windows[ImmersiveScene.DOCK_ID]?.occlusion?:return
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
@@ -51,7 +53,12 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
         // design-style: opaque-root Stage attachment has no WindowContainer system glass.
         Column(Modifier.fillMaxSize().modelOcclusionLayer(visual,raster){1f}.background(colors.fillLight.copy(alpha=.94f), RoundedCornerShape(16.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.model_window_list), color = colors.labelPrimary)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(colors=workspaceButtonColors(),onClick={showEnvironments=false},enabled=showEnvironments,
+                    modifier=Modifier.weight(1f),size=ButtonDefaults.Small) { Text(stringResource(R.string.model_window_list)) }
+                if(environments!=null) Button(colors=workspaceButtonColors(),onClick={showEnvironments=true},enabled=!showEnvironments,
+                    modifier=Modifier.weight(1f),size=ButtonDefaults.Small) { Text(stringResource(R.string.model_environments)) }
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(colors=workspaceButtonColors(),onClick = { scene.restore(ImmersiveScene.MANAGEMENT_ID) }, modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
                     Text(stringResource(R.string.model_management))
@@ -61,6 +68,8 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                 }
             }
             comparisons?.let {RenderComparisonPanelButtons(it)}
+            if(showEnvironments && environments!=null) ModelEnvironmentPicker(environments)
+            else {
               Text(stringResource(R.string.model_window_list_hint), color = colors.labelPrimary)
               LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(windows, key = { it.id.raw }) { window ->
@@ -76,6 +85,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                     }
                 }
               }
+            }
         }
     }
 }

@@ -4,13 +4,14 @@
 
 ## 制品范围
 
-GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集、最终环境补丁成品及其分卷。每个附件绑定明确版本；不上传用于复建补丁的组件快照、sysroot、编译缓存、原始包集合等中间静态材料，不在有效配置和文档中保留这些材料的GitCode直链。
+GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集、最终环境补丁、完整空间环境Bundle及其分卷。每个附件绑定明确版本；不上传用于复建补丁的组件快照、sysroot、编译缓存、原始包集合等中间静态材料，不在有效配置和文档中保留这些材料的GitCode直链。
 
 | 类别 | 完整逻辑制品 | Git中的消费入口 |
 |---|---|---|
 | 固定基础rootfs | 20260815原始tar.gz，与固定SHA-256完全一致 | versions/rootfs-artifact.json及versions/rootfs-download.json中的最终保底链接 |
 | 应用中心合集 | 每款应用或套件一个完整依赖tar.gz，含数据库和原始签名 | AppCenterServer/bootstrap/恢复清单及签名分发元数据 |
 | 环境补丁 | 含安装计划、进度、脚本、组件和全部依赖的完整补丁归档 | environment-patches/<环境版本>/artifact.json |
+| 空间环境 | 每个场景一个完整.bundle，包含模型、材质、shader、纹理、IBL及场景自身依赖 | versions/spatial-environments.json |
 
 应用合集可由开发机恢复后经本地HTTPS文件服务供给，操作见[应用中心指南](APP-CENTER.md)。补丁由设备按APK编入的发布清单直接下载，制作及APK装配见[补丁制作与APK构建](PATCH-AND-APK-BUILD.md)。两类成品共用下述分卷与完整性契约；应用中心采用签名目录及包签名，补丁下载元数据由APK发布身份固定，不能仅信任网络返回的摘要。
 
@@ -27,6 +28,8 @@ GitCode上传内容限定为固定原始rootfs、应用中心完整安装合集�
 | 分卷文件名 | `<完整文件名>.part0001`，按序递增 | `<完整文件名>.part0001`，按序递增 |
 
 日期必须有效，批次附号为无前导零的正整数，环境版本使用YYMMDD或YYMMDD-N。归档扩展名必须与实际格式一致。发布说明包含类别、Tag、日期、制作源码commit、应用或环境版本、每个附件的名称/字节数/SHA-256/固定直链、整体摘要、许可证来源及消费清单。分卷属于一个成品，不建立独立应用或补丁版本。
+
+空间环境使用类别scenes、Tag `scenes-YYYY-MM-DD`（同日新增批次追加`-N`），场景版本使用YYMMDD或YYMMDD-N；附件为`spatial-scene-<场景ID>-<版本>.bundle`，直接分发完整原始Bundle，不改名为tar或再次解包。发布说明列出全部场景、来源与权利归属；每个场景独立记录有序parts、大小与SHA-256，核验后把固定公开直链编入APK目录。APK不包含场景负载；用户选择后按目录核验并准备本地文件，完整加载后切换。
 
 固定基础镜像使用Tag `rootfs-20260815`，附件名为`ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz`，始终保留原始829367415字节及固定SHA-256，不转码替换。国内公共镜像候选按相同大小和摘要筛选，失败依次换源，GitCode直链放在最后。
 
@@ -94,6 +97,15 @@ python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/2
 
 应用合集继续使用upload-gitcode.py的选择、干跑及批次入口，超过卷大小的合集自动上传全部分卷；回执和恢复清单保存parts。目录协议v6对单卷和多卷统一签名parts，客户端完整组装后才解包；v5已签单文件来源保持可读，实施与运行验收见服务TODO。
 
+空间环境由准备好的完整Bundle发布；20261001固件供给先提取全部场景，再发布和生成APK固定目录。命令复用最终制品上传、分卷和匿名完整核验能力，材料留在downloads，不把本机固件或凭据提交Git：
+
+```bash
+python3 scripts/demo/extract-firmware-environments.py --all
+python3 scripts/publish-spatial-environments.py --tag scenes-2026-11-04 --version 261001-1
+```
+
+单场景也可用publish-artifact.py的`--scene-id`及`--scene-version`配合scenes类别上传；完整目录必须在所有选定场景匿名核验后才原子生成。Debug沿用rootfs/补丁的无代码资源包：部署时封装场景asset splits，客户端读取公开资产并完整校验后导入私有缓存；不在运行时向已安装APK追加资源，不新增Provider或存储授权。Release按固定目录使用HTTPS下载及本地缓存，代码发布与实际运行仍独立验收。
+
 ## 引用与保留范围
 
 有效引用按成品版本、固定URL、卷序号、字节数和SHA-256登记。一个成品的所有卷共同构成下载入口；不能将仍有消费引用的某一卷判为可删除。多个配置可以复用同一成品和附件。
@@ -103,6 +115,7 @@ python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/2
 | 当前及明确支持的应用供给 | apps/defaults.json、apps/client-versions/及AppCenterServer/bootstrap/对应清单 |
 | 当前APK补丁选择 | versions/environment-patches.json及选中配方的artifact.json |
 | 明确保留的正式APK | versions/environment-patch-releases/对应配置及其引用的成品清单 |
+| 空间环境目录 | versions/spatial-environments.json中的各场景及全部parts |
 
 发布说明标注使用者及使用中或明确保留状态。保留依据是受支持版本的真实引用，不要求保留用于补丁制作的远端中间材料。清理远端附件须按下节逐项审核；修改文档或移除本地直链引用不构成远端删除授权。
 

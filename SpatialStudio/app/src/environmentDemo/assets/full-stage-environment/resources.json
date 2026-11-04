@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "visibleScene": {"file": "landscape.glb", "origin": "SpatialStudio procedural demo", "generator": "scripts/demo/generate-stage-environment.py"},
+  "environmentLighting": {
+    "file": "pico-welcome-ibl.ktx",
+    "origin": "PICO Welcome Space",
+    "sdkBom": "6.1.9",
+    "commit": "28e389f5b3a1a5022f5bfda873728f37899327a5",
+    "url": "https://media.githubusercontent.com/media/Pico-Developer/PICO-Spatial-SDK-Sample-WelcomeSpace/28e389f5b3a1a5022f5bfda873728f37899327a5/app/src/main/assets/ibl.ktx",
+    "size": 8386912,
+    "sha256": "1eda10a9fa2221758cf10798d359ce6190cf137f1141b2a0d72f683bb60b9559",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+  }
+}

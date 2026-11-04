@@ -4,12 +4,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.OpenStageResult
-import com.pico.spatial.ui.platform.containers.StageStyle
+import com.zkwz.spatialstudio.content.environments.workspaceStageStyle
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.IMMERSIVE_WORKSPACE_ID
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun WorkspaceModeButton(graph: AppGraph, showEntry: Boolean = true) {
+    val environments=(LocalContext.current.applicationContext as com.zkwz.spatialstudio.windowhost.SpatialWindowHostProvider).immersiveEnvironments
     val workspace=graph.windowHost.workspace
     val snapshot by workspace.state.collectAsStateWithLifecycle()
     val navigator=LocalSpatialNavigator.current
@@ -54,7 +56,7 @@ fun WorkspaceModeButton(graph: AppGraph, showEntry: Boolean = true) {
                             var openedStage=false
                             val switched=workspace.switchConfirmed(target) {
                                 if(target==WorkspaceMode.IMMERSIVE) {
-                                    when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,StageStyle.Mixed)) {
+                                    when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,workspaceStageStyle(environments))) {
                                         is OpenStageResult.Allowed -> {
                                             openedStage=true
                                             workspace.awaitPresenter()

@@ -214,7 +214,7 @@ Wayland 没有输入是否被处理的回执。Host 不根据超时、窗口标�
 
 分别记录审核状态、Guest/Host 实现、分发配置和 APK 类型。管理员确认指定版本及适配、完成客户端与服务供给后，才标 `verified` 并勾选应用 TODO；自动矩阵、GPU、安全、性能与 APK 发布独立维护。当前供给使用本地目录和独立 HTTPS 服务，动态验证按第 4 节执行。
 
-GitCode制品仅包含最终基础rootfs、应用中心完整安装合集及最终环境补丁成品和它们的分卷；补丁制作材料不上传、不保留对应GitCode直链。基础rootfs的GitCode附件保存固定原始字节，位于国内公共镜像候选之后作为最终保底。发布、分卷、直链及SHA-256按[GitCode制品管理](docs/guides/GITCODE.md)执行。单附件上限须核实，不把2GB示例当作平台事实；远端附件清理仍须明确仓库与范围、完整列单及审核确认。
+GitCode制品仅包含最终基础rootfs、应用中心完整安装合集、最终环境补丁、完整空间环境Bundle及它们的分卷；补丁制作材料不上传、不保留对应GitCode直链。空间场景由versions/spatial-environments.json固定直链、版本、大小和摘要，主APK不带负载；Debug使用与rootfs/补丁相同的无代码缓存资源split，运行时只校验导入，不向安装APK追加资源。基础rootfs的GitCode附件保存固定原始字节，位于国内公共镜像候选之后作为最终保底。发布、分卷、直链及SHA-256按[GitCode制品管理](docs/guides/GITCODE.md)执行。单附件上限须核实，不把2GB示例当作平台事实；远端附件清理仍须明确仓库与范围、完整列单及审核确认。
 
 ### 7.3 阶段 TODO 维护
 

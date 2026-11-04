@@ -70,6 +70,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val provider=activity.applicationContext as SpatialWindowHostProvider
     val touchpadSpeed by provider.linuxTouchpadScrollPercent.collectAsState(TouchpadScrollSpeed.DEFAULT)
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
+    provider.immersiveEnvironments?.let { ImmersiveEnvironment(scene, it) }
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
     val soft by provider.linuxSoftKeyboardOnClick.collectAsState(false)

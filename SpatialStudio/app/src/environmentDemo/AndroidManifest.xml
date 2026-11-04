@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:name="com.zkwz.spatialstudio.environmentdemo.EnvironmentDemoApplication" tools:replace="android:name">
+        <activity android:name="com.zkwz.spatialstudio.platform.LaunchActivity" tools:node="remove" />
+        <activity android:name="com.zkwz.spatialstudio.environmentdemo.EnvironmentDemoActivity" android:exported="true" android:theme="@style/Theme.SpatialApp">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="pico.spatial.windowcontainer.id" android:value="environment-controls" />
+            <meta-data android:name="pico.spatial.windowcontainer.style" android:value="2" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize" android:value="1600x1000x800" />
+            <meta-data android:name="pico.spatial.windowcontainer.defaultsize.unit" android:value="dp" />
+            <meta-data android:name="pico.spatial.windowcontainer.materialbackground" android:value="0" />
+            <meta-data android:name="pico.spatial.windowcontainer.volumebasepanel" android:value="1" />
+            <meta-data android:name="pico.spatial.windowcontainer.captionbar" android:value="1" />
+        </activity>
+        <activity android:name="com.zkwz.spatialstudio.environmentdemo.EnvironmentDemoStageActivity" android:exported="false" android:theme="@style/Theme.SpatialApp" />
+    </application>
+</manifest>

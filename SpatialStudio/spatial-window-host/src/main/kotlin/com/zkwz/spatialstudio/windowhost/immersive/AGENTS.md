@@ -1,5 +1,9 @@
 # 沉浸工作区
 
+- 官方环境原始模型内部变换保持，观察原点通过环境专属外层Entity转为Stage定位基准：首次呈现ready后用既有真实placementPose、公开owner坐标转换冻结一次眼高，只平移环境Y；换景复用、暂停不跟头、下次Stage重新取样。未取得有效定位时等待，不硬编码1.6m或用整景包围盒最低点对齐；不改workspace owner或应用窗位置，不记录/保存实际眼高与位姿，具体依据见[环境高度](../../../../../../../../../../docs/research/full-stage-environment-placement.md)。
+
+- 环境页复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；窗口层只消费app提供的固定描述及已核验私有文件，不联网或写用户偏好。公开AssetBundle/Entity完整加载、组件数量核对及去除碰撞后才替换旧根，失败/取消/迟到请求保留旧环境；Stage退出销毁根。Full无已保存场景时使用Mixed保持透视与Entity UI；有成功保存场景时再次进入使用Progressive、初始100%及系统0～100调节。两个入口在目录就绪后共用选择状态判定，不把Progressive零值当Mixed；活跃Stage不原地改样式，首次选景需再次进入Full启用系统渐进，既有返回/关闭/退出流程不因环境接入改变，不调用内部SystemEnvSDK。
+
 - 管理Stage中的窗口几何、GPU呈现、输入捕获、拖动/下角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
 - 不启动第二个PRoot或Smithay，不创建PICO源窗口，不转发输入到LinuxContainerActivity；View位置保留原点后转换到identity owner，再执行完整平面逆变换。
 - ModelHitPlanes统一管理实际Stage命中几何：按主体持久优先级及同组附属层序，从低优先级平面扣除投影覆盖区域；系统鼠标悬停平面与点击主体必须一致，不得点击后从B改派A或拦截B聚焦冒充原生命中。Host原Attachment代理enabled=false，业务/测量/记录保留且panelVisibility独立；实际命中实体只向自己的ComposeView运输事件，Linux走原sink，不调用performClick或创建全场输入盒。
@@ -8,7 +12,7 @@
 - 默认完成静态检查、Debug构建和安装，再交用户手动启动和测试；安装带--no-launch，不自动启动或执行动态测试，具体按根目录第4.1节。实体注视、命中、遮挡和生命周期由用户手测，未验不标通过。
 
 - 鼠标真实Move只保存最新绝对点，已有显示循环逐帧推进ModelSpatialDrag跟随；同帧多包合并，输入间隙沿最后目标收敛，不外推指针或伪造系统事件，松手补交待样本，取消/暂停清理。SDK鼠标回调在转换与遮挡失效前返回，只维护生命周期/消费，不叠同包delta；空间手势保留独立径向适配。原生跟随系数保持0.3，鼠标按显示帧适配、眼手按原事件推进、PLANAR抓取锚点及角度权重朝向，释放速度2～20m/s触发逐显示帧0.9衰减，低于0.01m/s停止，不拉回旧目标；取消/暂停/最小化停止惯性。不加55ms显示滤波、不锁窗口中心半径；只有缩放用按下延展平面。临时指针无碰撞，退出恢复系统指针，不创建全场命中盒；鼠标事件来源与节奏边界见[鼠标依据](../../../../../../../../../../docs/research/full-stage-mouse-native-motion.md)。
-- Host正文AttachmentPanel保持稳定key并用自适应尺寸，Compose声明最终内容尺寸；构造size只在SDK首次创建生效，最大2048dp。Host在GraphicsLayer记录原始正文，在最终硬件Canvas离屏层统一施加DstOut及整体alpha后提交到SurfaceRenderTexture，以独立Stage VideoMaterial显示，SDK原附件负责尺寸/布局及真实组件内容，输入由实际Stage命中实体交给所属UI；不依赖代理opacity或系统ignoreFeathering旗标修深度。帧确认关联彩色GPU Surface的真实frame-commit和正文draw尺寸/revision/ticket，不能用空Stage ViewRoot帧代替。正文不按尺寸更换Attachment key或重建业务组合。
+- Host正文AttachmentPanel保持稳定key并用自适应尺寸，Compose声明最终内容尺寸；构造size只在SDK首次创建生效，最大2048dp。Host在原Compose宿主内以GraphicsLayer记录实际正文，在最终硬件Canvas离屏层统一施加DstOut及整体alpha后提交到SurfaceRenderTexture，以独立Stage VideoMaterial显示，SDK原附件负责尺寸/布局及真实组件内容，输入由实际Stage命中实体交给所属UI；不依赖代理opacity或系统ignoreFeathering旗标修深度。帧确认关联彩色GPU Surface的真实frame-commit和正文draw尺寸/revision/ticket，不能用空Stage ViewRoot帧代替。正文不按尺寸更换Attachment key或重建业务组合。
 
 - Host逻辑geometry与栅格contentGeometry分开；按实际Stage像素预算等比收敛栅格，保留精确物理宽高，正文/附属面板同步LocalDensity，输入、Popup与SDK挂载消费对应像素变换。缩放不重建业务正文或播放器解码buffer；GPU读回仅供显式Debug截图，不作为呈现路径。
 
@@ -31,8 +35,6 @@
 - 命中几何在姿态/成员/优先级/观察点变更时更新，复用未变box/mesh，旧资源两显示帧退役；不做CPU像素遮罩或读回。部分区域static mesh处理存在主线程成本，未经真机证据不得声称与系统同开销，见[实际命中修订](../../../../../../../../../../docs/research/full-stage-native-hit-plane.md)。
 
 - Full导航按SDK原生TopFront/TopCenter/-88dp定位，固定最大画布内裁剪和alpha展开；选中项采用fillPrimary/labelPrimaryLight，不能由父正文固定深色覆盖前景。原空间RenderNode的hover不会自动进入独立栅格，实际命中叶只向自己的UI发布局部鼠标位置，区域派生状态驱动可录制高亮，退出和隐藏清理。
-
-- Host正文AttachmentPanel保持稳定key并用自适应尺寸，Compose声明最终内容尺寸；构造size只在SDK首次创建生效，最大2048dp。Host在原Compose宿主内以GraphicsLayer记录实际正文，在最终硬件Canvas离屏层统一施加DstOut及整体alpha后提交到SurfaceRenderTexture，以独立Stage VideoMaterial显示，SDK原附件负责尺寸/布局及真实组件内容，输入由实际Stage命中实体交给所属UI；不依赖代理opacity或系统ignoreFeathering旗标修深度。帧确认关联彩色GPU Surface的真实frame-commit和正文draw尺寸/revision/ticket，不能用空Stage ViewRoot帧代替。正文不按尺寸更换Attachment key或重建业务组合。
 
 - 独立栅格不能直接消费纯Vibrant角色。Full控件通过workspaceComponentColors读取SDK defaultColorScheme的二维色值并传组件colors/Canvas，保留全局PicoTheme/LocalColorScheme及VibrantConfiguration。ModelRasterScope统一指针和帧请求，不能覆盖业务前景或字体；ModelPresentationFrame按客户端动效值请求所属纹理捕获，视频生产者显式通知；通用内部图层更新覆盖仍开放。输入、原点与清焦保留原Compose宿主，不全场轮询或重建Surface。路线评估及未验同步开销见[帧管线](../../../../../../../../../../docs/research/full-stage-frame-pipeline.md)。hover范围用未裁剪位置与实际size，并接受SOURCE_MOUSE/HOVER及Pointer交互元数据，不能因此改派窗口。
 

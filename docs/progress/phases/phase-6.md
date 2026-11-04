@@ -1,6 +1,6 @@
 # Phase 6：可用 Linux 应用功能底座
 
-> 更新：2026-11-03；TODO 格式版本：1
+> 更新：2026-11-04；TODO 格式版本：1
 > 阶段状态：进行中
 
 ## 目标与边界
@@ -326,11 +326,20 @@
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-037
-  - 验收：确认销毁旧窗后切换；模型直接显示应用，导航/拖缩正确，原生鼠标落点、命中平面与点击所属主体一致，柄旁最小化/关闭及常驻恢复列表可用；遮挡按整组面积透明/低优先级前方遮挡者局部羽化处理，主体持久排序，正文与全部附件共享遮罩，窗口及Augment复用关系注册并排除父子同组；保留Shared默认及单会话，行为由用户手测。
-  - 进展：2026-11-04｜键盘触控板慢于Shared已补双指流、距离轴/历史、固定目标及Linux速度设置，Host按像素距离适配。Debug/模块/规格编译及本轮静态检查通过，保留数据仅安装；未自行测试，速度与惯性待复验。回退版显示改善已有用户确认，渲染对照及优化继续按P6-041～P6-050。
-  - 证据：[组件与手测清单](../../research/immersive-workspace.md)；[拖动与缩放修订](../../research/device-validation-phase6.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../../research/full-stage-native-occlusion.md)；[球面与投影修订](../../research/full-stage-orbit-projection.md)；[整组优先级与手势增益](../../research/full-stage-family-priority.md)；[轮廓、急停及Host适配](../../research/full-stage-contour-feather.md)；[8米、随帧及Host材质](../../research/full-stage-eight-frame-host.md)；[优先输入与Host图层](../../research/full-stage-priority-input-host.md)；[原生命中平面](../../research/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../../research/full-stage-feather-transitions.md)；[原生导航对照](../../research/full-stage-native-tabbar.md)；[离屏配色与动画提交](../../research/full-stage-raster-colors-animation.md)；[控件与被动输入覆盖](../../research/full-stage-control-input-coverage.md)；[帧管线与路线评估](../../research/full-stage-frame-pipeline.md)；[渲染优化专项TODO](phase-6-rendering.md)；[系统底柄轨迹与惯性](../../research/full-stage-native-motion.md)；[默认位置与尺寸](../../research/full-stage-initial-placement.md)；[鼠标底柄与节奏依据](../../research/full-stage-mouse-native-motion.md)
+  - 验收：确认销毁旧窗后切换；模型直接显示应用，导航/拖缩正确，原生鼠标落点、命中平面与点击所属主体一致，柄旁最小化/关闭及常驻恢复列表可用；遮挡按整组面积透明/低优先级前方遮挡者局部羽化处理，主体持久排序，正文与全部附件共享遮罩，窗口及Augment复用关系注册并排除父子同组；保留Shared默认及单会话，行为由用户手测。 独立环境Demo先确认虚拟环境、系统渐进沉浸及退出恢复可行性。
+  - 进展：2026-11-04｜键盘触控板慢于Shared已补双指流、距离轴/历史、固定目标及Linux速度设置，Host按像素距离适配。Debug/模块/规格编译及本轮静态检查通过，保留数据仅安装；未自行测试，速度与惯性待复验。回退版显示改善已有用户确认，渲染对照及优化继续按P6-041～P6-050，场景按P6-040。
+  - 证据：[渲染优化专项TODO](phase-6-rendering.md)；[鼠标底柄依据](../../research/full-stage-mouse-native-motion.md)；[持续透明与路径恢复](../../research/device-validation-phase6.md#full-stage持续透明与呈现路径恢复)；[面板透明静态修订](../../research/device-validation-phase6.md#full-stage首页与控制面板透明静态修订)；[动画帧管线与路线评估](../../research/full-stage-frame-pipeline.md)；[默认位置与尺寸](../../research/full-stage-initial-placement.md)；[原生距离尺寸曲线](../../research/full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)；[系统底柄轨迹与惯性](../../research/full-stage-native-motion.md)；[组件与手测清单](../../research/immersive-workspace.md)；[拖动与缩放修订](../../research/device-validation-phase6.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../../research/full-stage-native-occlusion.md)；[球面与投影修订](../../research/full-stage-orbit-projection.md)；[整组优先级与手势增益](../../research/full-stage-family-priority.md)；[轮廓、急停及Host适配](../../research/full-stage-contour-feather.md)；[8米、随帧及Host材质](../../research/full-stage-eight-frame-host.md)；[优先输入与Host图层](../../research/full-stage-priority-input-host.md)；[原生命中平面](../../research/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../../research/full-stage-feather-transitions.md)；[原生导航对照](../../research/full-stage-native-tabbar.md)；[离屏配色与动画提交](../../research/full-stage-raster-colors-animation.md)；[控件与被动输入覆盖](../../research/full-stage-control-input-coverage.md)；[虚拟环境与沉浸度Demo](../../research/full-stage-environment-demo.md)；[固件系统环境提取与Stage验证](../../research/full-stage-system-environments.md)
+- [ ] `P6-040` Full常驻面板的官方沉浸场景选择与缓存恢复
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-039
+  - 验收：保持纯Stage自建工作区，窗口及拖动/缩放控制不挂WindowContainer或依赖系统底柄；系统调节仅影响环境而应用模型和输入保留。APK只携带固定场景目录，八套完整环境以GitCode文件供给并校验；Full原常驻面板支持选择、准备进度、取消、完整加载后自动切换及成功选择跨退出恢复。与rootfs/补丁共用可写缓存及可选Debug预置来源，管理见P8-011；无选择时Full使用Mixed保留透视及模型UI，有保存场景时重新进入用Progressive及系统0～100调节；不增加Guest或窗口容器，失败保留原场景及用户数据。
+  - 进展：2026-11-04｜按用户要求不再尝试实体沉浸度豁免或Volume替代；用户确认所有环境观看位置偏高。静态资源与坐标核对后，在环境外层按当前Stage首次有效定位冻结一次眼高补偿，只改环境Y，保留原模型、应用窗及退出；Debug构建及仅安装见证据，未启动或动态测试，P6-040-I02高度与换景待用户手测，原目标和其它验收保持开放。
+  - 证据：[系统环境来源与接入边界](../../research/full-stage-system-environments.md)；[用户操作与供给](../../guides/SPATIAL-ENVIRONMENTS.md)；[全黑与首帧修订](../../research/device-validation-phase6.md#full-stage全黑与面板首帧修订)；[未选场景默认透视](../../research/device-validation-phase6.md#full未选择场景时默认透视修订)；[Mixed入口静态修订](../../research/device-validation-phase6.md#full未选场景恢复mixed入口静态修订)；[环境与窗口分离Demo](../../research/full-space-container-immersion-demo.md)；[环境观察点高度](../../research/full-stage-environment-placement.md)
+
+
 Full Stage渲染专项P6-041～P6-050集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。
 
 ## 退出条件
 
-P6-001～P6-039 的验收须全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。
+P6-001～P6-040 的验收须全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。

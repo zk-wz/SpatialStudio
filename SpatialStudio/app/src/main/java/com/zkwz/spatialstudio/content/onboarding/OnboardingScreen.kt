@@ -75,9 +75,15 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     var started by remember { mutableStateOf(install.phase !in setOf(RootfsInstallPhase.IDLE, RootfsInstallPhase.CONFIRMATION, RootfsInstallPhase.SUCCEEDED)) }
     val audio = LocalAudioEffectPlayer.current
     val navigator = LocalSpatialNavigator.current
-    val recoveryPhrase = stringResource(R.string.environment_reset_phrase)
     var sounded by remember { mutableStateOf(false) }
     var progressExpanded by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(install.request, install.phase) {
+        if (install.phase == RootfsInstallPhase.UPDATE_DEFERRED) {
+            started = false
+            step = WELCOME
+        } else if (install.update != null && install.running) started = true
+    }
 
     fun begin() {
         if (started) return
@@ -136,12 +142,12 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
 
     val density = LocalDensity.current
     var panelHeight by remember { mutableStateOf(0.dp) }
-    val showingProgress = started && !ready && !failed && install.phase != RootfsInstallPhase.RESETTING
+    val showingProgress = started && !ready && !failed && install.running && install.phase != RootfsInstallPhase.RESETTING
     val progressInset = if (showingProgress) panelHeight + 48.dp else 72.dp
     PicoTheme {
         Box(Modifier.fillMaxSize()) {
             when {
-                !started -> WelcomeScreen(onStart = ::begin)
+                !started -> WelcomeScreen(onStart = ::begin, cache = graph.resourceCache)
                 step in 1..PAGE_COUNT -> {
                     AnimatedContent(
                         targetState = step,
@@ -162,7 +168,8 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
                     ready = ready,
                     failed = failed,
                     onRetry = ::retry,
-                    onRecovery = { graph.tools.environmentRecovery.request(install.request, recoveryPhrase) },
+                    onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
+                    failureMessage = if (install.cacheUnavailable) stringResource(R.string.environment_cache_unavailable) else "",
                     onStartUsing = {
                         store.markCompleted()
                         navigator.openWindowContainer("launcher", tag = "management")
@@ -188,16 +195,19 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
             if (started && step != FINAL && (ready || failed)) {
                 StatusRow(ready, failed,
                     onRetry = ::retry,
-                    onRecovery = { graph.tools.environmentRecovery.request(install.request, recoveryPhrase) },
+                    onRecovery = if (install.cacheUnavailable) null else ({ graph.tools.environmentRecovery.request(install.request) }),
                     modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp))
             }
         }
         EnvironmentFailureRecovery(graph)
+        EnvironmentUpdatePrompt(graph, showProgress = false)
     }
 }
 
 @Composable
-private fun WelcomeScreen(onStart: () -> Unit) {
+private fun WelcomeScreen(onStart: () -> Unit, cache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController) {
+    val cacheState by cache.state.collectAsStateWithLifecycle()
+    LaunchedEffect(cache) { cache.refresh() }
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
         modifier = Modifier
@@ -230,8 +240,11 @@ private fun WelcomeScreen(onStart: () -> Unit) {
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(30.dp))
+        WelcomeResourceCacheChoice(cache, cacheState)
+        Spacer(Modifier.height(16.dp))
         Button(
             onClick = onStart,
+            enabled = cacheState.ready && !cacheState.working,
             size = ButtonDefaults.Regular,
             modifier = Modifier.height(56.dp).widthIn(min = 180.dp),
             colors = ButtonDefaults.buttonColors(
@@ -308,7 +321,7 @@ private fun ExplanationPage(page: Int, onNext: () -> Unit, modifier: Modifier = 
 }
 
 @Composable
-private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: () -> Unit, onStartUsing: () -> Unit) {
+private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: (() -> Unit)?, failureMessage: String, onStartUsing: () -> Unit) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Column(
         modifier = Modifier
@@ -358,6 +371,10 @@ private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, on
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(28.dp))
+                if (failureMessage.isNotEmpty()) {
+                    Text(failureMessage, fontSize = 20.sp, color = ink, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(16.dp))
+                }
                 Button(
                     onClick = onRetry,
                     size = ButtonDefaults.Regular,
@@ -370,7 +387,7 @@ private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, on
                     Text(stringResource(R.string.onboarding_retry), fontSize = 24.sp)
                 }
                 Spacer(Modifier.height(16.dp))
-                Button(onClick = onRecovery) { Text(stringResource(R.string.environment_reset_action)) }
+                onRecovery?.let { action -> Button(onClick = action) { Text(stringResource(R.string.environment_reset_action)) } }
             }
             else -> Unit
         }
@@ -378,13 +395,13 @@ private fun FinalScreen(ready: Boolean, failed: Boolean, onRetry: () -> Unit, on
 }
 
 @Composable
-private fun StatusRow(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: () -> Unit, modifier: Modifier = Modifier) {
+private fun StatusRow(ready: Boolean, failed: Boolean, onRetry: () -> Unit, onRecovery: (() -> Unit)?, modifier: Modifier = Modifier) {
     val ink = PicoTheme.colorScheme.labelPrimaryLight
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         if (failed) {
             Text(stringResource(R.string.onboarding_failed), fontSize = 22.sp, color = ink)
             Button(onClick = onRetry) { Text(stringResource(R.string.onboarding_retry)) }
-            Button(onClick = onRecovery) { Text(stringResource(R.string.environment_reset_action)) }
+            onRecovery?.let { action -> Button(onClick = action) { Text(stringResource(R.string.environment_reset_action)) } }
         } else if (ready) {
             SuccessMark(size = 28.dp, animated = true)
             Text(stringResource(R.string.onboarding_ready), fontSize = 22.sp, color = ink)

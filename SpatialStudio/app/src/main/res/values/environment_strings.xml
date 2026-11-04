@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="environment_cache_unavailable">The Debug cache is unavailable or invalid. Initialization stopped without downloading. Prepare the Debug cache and retry.</string>
     <string name="environment_prepare_title">Preparing your environment (%1$d/2)</string>
     <string name="environment_image_stage">Setting up the base system</string>
     <string name="environment_components_stage">Updating system components</string>
     <string name="environment_update_title">Updating your environment</string>
+    <string name="environment_update_available">Environment update available</string>
+    <string name="environment_update_question">Environment update: %1$s → %2$s. Update now? Existing Linux files, installed apps and app data will be preserved.</string>
+    <string name="environment_update_accept">Update now</string>
+    <string name="environment_update_later">Later</string>
     <string name="environment_components_count">%1$d / %2$d</string>
     <string name="environment_image_percent">%1$d%%</string>
     <string name="environment_installing">Installing</string>
@@ -13,8 +18,7 @@
     <string name="environment_reset_impact">Clear all SpatialStudio app data and reinstall the environment? This permanently deletes the entire Linux environment, installed Linux apps and their data, Linux files, settings and saved credentials. This cannot be undone. Back up anything you need first.</string>
     <string name="environment_reset_reopen">The system will close this app when you confirm clearing. Open SpatialStudio again from the launcher to install the environment from scratch.</string>
     <string name="environment_reset_confirm_title">Confirm permanent data deletion</string>
-    <string name="environment_reset_phrase">DELETE ALL DATA</string>
-    <string name="environment_reset_challenge">Type “%1$s” to confirm:</string>
+    <string name="environment_reset_countdown">Confirm in %1$d seconds</string>
     <string name="environment_reset_final_action">Permanently delete all data</string>
     <string name="environment_reset_cancel">Keep my data</string>
     <string name="environment_reset_clearing">Requesting app data deletion</string>

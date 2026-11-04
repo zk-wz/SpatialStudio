@@ -2,10 +2,12 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +102,40 @@ class WorkspaceController(private val host: SpatialWindowHost) {
             return false
         }
     }
+    /** Change the environment style, retaining the registry and all Guest processes. */
+    suspend fun recreateEnvironmentStage(recreate: suspend () -> Boolean, recover: suspend () -> Unit): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            val previous = mutable.value
+            if (previous.mode != WorkspaceMode.IMMERSIVE || previous.switching || presenter == null) return@withContext false
+            mutable.value = previous.copy(switching = true, target = WorkspaceMode.IMMERSIVE, error = false)
+            ready.value = false
+            try {
+                check(withTimeoutOrNull(15_000) { recreate() && awaitPresenter() } == true)
+                mutable.value = previous.copy(switching = false, target = null, error = false)
+                host.recreateImmersiveEndpoints()
+                reportEnvironmentStage("recreated")
+                true
+            } catch (cancelled: CancellationException) {
+                mutable.value = previous.copy(switching = false, target = null, error = true)
+                throw cancelled
+            } catch (failure: Exception) {
+                // Retain application records and data; do not replay the destructive workspace switch.
+                mutable.value = WorkspaceSnapshot(mode = WorkspaceMode.SHARED, error = true)
+                try { withTimeoutOrNull(5_000) { recover() } }
+                catch (recovery: Exception) { reportEnvironmentStage("recovery_failed", recovery.javaClass.simpleName) }
+                reportEnvironmentStage("recreate_failed", failure.javaClass.simpleName)
+                false
+            }
+        }
+
+    private fun reportEnvironmentStage(result: String, reason: String = "") {
+        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+            com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,
+            com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
+            com.zkwz.spatialstudio.diagnostics.Events.SPATIAL_ENVIRONMENT,
+            result = result, fields = mapOf("reason" to reason))
+    }
+
     private fun report(target: WorkspaceMode, result: String, reason: String = "") {
         com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
             com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,

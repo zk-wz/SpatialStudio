@@ -187,6 +187,9 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
         // Transient store feedback stays in the main window, above the ornament toolbar.
         StoreSnackbar(tx, feedback, controller)
         FontSizeNotice(graph)
+        com.zkwz.spatialstudio.content.onboarding.EnvironmentUpdatePrompt(graph, dialog = { dismiss, content ->
+            com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog(dismiss, content)
+        })
         com.zkwz.spatialstudio.content.onboarding.EnvironmentFailureRecovery(graph, dialog = { dismiss, content ->
             com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog(dismiss, content)
         })
@@ -268,12 +271,20 @@ private fun HomePage(graph: AppGraph) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     ManagementBody(
                         stringResource(
-                            if (install.running) R.string.management_home_runtime_pending
+                            if (install.cacheUnavailable) R.string.environment_cache_unavailable
+                            else if (install.phase in setOf(com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.UPDATE_CONFIRMATION,
+                                    com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.UPDATE_DEFERRED)) R.string.environment_update_available
+                            else if (install.running) R.string.management_home_runtime_pending
                             else R.string.management_home_runtime_failed,
                         ),
                     )
                     ManagementButton(onClick = {
                         val workflow = graph.tools.rootfsInstall
+                        if (rootfs.state == com.zkwz.spatialstudio.rootfs.RootfsState.READY &&
+                            workflow.snapshot.value.phase != com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.REFRESH_FAILED) {
+                            workflow.prepareExisting()
+                            return@ManagementButton
+                        }
                         if (workflow.snapshot.value.phase == com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.PREPARE_FAILED) {
                             workflow.prepareExisting()
                         } else if (workflow.snapshot.value.phase == com.zkwz.spatialstudio.content.tools.RootfsInstallPhase.REFRESH_FAILED) {
