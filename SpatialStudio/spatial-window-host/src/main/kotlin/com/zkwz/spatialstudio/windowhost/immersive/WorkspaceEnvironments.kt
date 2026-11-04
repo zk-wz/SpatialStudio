@@ -21,7 +21,9 @@ interface WorkspaceEnvironmentSource {
     fun deactivate() {}
     fun select(id: String)
     fun clearSelection()
-    /** Main-thread lease keeping the prepared scene pinned across a Stage style recreation. */
+    /** Prepare the saved candidate while the current view is still visible; no selection is committed here. */
+    suspend fun prepareStageEntry(): WorkspaceEnvironmentCandidate?
+    /** Main-thread lease keeping the candidate pinned during entry preparation or Stage recreation. */
     fun retainForStageRecreation(): AutoCloseable
     fun cancel()
     fun applied(ticket: Long)

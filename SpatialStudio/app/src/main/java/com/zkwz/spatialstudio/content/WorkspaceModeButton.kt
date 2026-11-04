@@ -10,13 +10,15 @@ import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.pico.spatial.ui.platform.containers.OpenStageResult
-import com.zkwz.spatialstudio.content.environments.workspaceStageStyle
+import com.zkwz.spatialstudio.content.environments.prepareWorkspaceStageEntry
+import com.zkwz.spatialstudio.content.environments.WorkspaceStageEntry
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.IMMERSIVE_WORKSPACE_ID
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
 import com.zkwz.spatialstudio.windowhost.workspaceInputSource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
@@ -52,26 +54,32 @@ fun WorkspaceModeButton(graph: AppGraph, showEntry: Boolean = true) {
                     ManagementButton(onClick={confirming=false}) {Text(stringResource(R.string.management_cancel))}
                     ManagementButton(enabled=!tx.inFlight && starting.isEmpty(),onClick={
                         confirming=false
-                        graph.appScope.launch {
+                        // Keep Application ownership, but navigator/Entity work and finally cleanup require Main.
+                        graph.appScope.launch(Dispatchers.Main.immediate) {
                             var openedStage=false
-                            val switched=workspace.switchConfirmed(target) {
-                                if(target==WorkspaceMode.IMMERSIVE) {
-                                    when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,workspaceStageStyle(environments))) {
-                                        is OpenStageResult.Allowed -> {
-                                            openedStage=true
-                                            workspace.awaitPresenter()
+                            var entry: WorkspaceStageEntry?=null
+                            try {
+                                val switched=workspace.switchConfirmed(target,prepareImmersive={
+                                    entry=prepareWorkspaceStageEntry(graph.windowHost,environments)
+                                }) {
+                                    if(target==WorkspaceMode.IMMERSIVE) {
+                                        when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,checkNotNull(entry).style)) {
+                                            is OpenStageResult.Allowed -> {
+                                                openedStage=true
+                                                workspace.awaitPresenter()
+                                            }
+                                            else -> false
                                         }
-                                        else -> false
+                                    } else {
+                                        navigator.openWindowContainer("launcher")
+                                        navigator.closeStage()
+                                        true
                                     }
-                                } else {
-                                    navigator.openWindowContainer("launcher")
-                                    navigator.closeStage()
-                                    true
                                 }
-                            }
-                            if(target==WorkspaceMode.IMMERSIVE && openedStage) {
-                                if(switched)navigator.closeWindowContainer()else navigator.closeStage()
-                            }
+                                if(target==WorkspaceMode.IMMERSIVE && openedStage) {
+                                    if(switched)navigator.closeWindowContainer()else navigator.closeStage()
+                                }
+                            } finally {entry?.close()}
                         }
                     }) {Text(stringResource(R.string.workspace_switch_confirm))}
                 }

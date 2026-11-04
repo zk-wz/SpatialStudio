@@ -1,31 +1,28 @@
 package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.runtime.*
-import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
-import com.pico.spatial.core.ecs.InteractableComponent
-import com.pico.spatial.core.ecs.LoadType
-import com.pico.spatial.core.ecs.ModelComponent
-import com.pico.spatial.core.ecs.StageEnvironmentLightingComponent
 import com.pico.spatial.core.ecs.TransformComponent
-import com.pico.spatial.core.ecs.resource.AssetBundle
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.diagnostics.Component
 import com.zkwz.spatialstudio.diagnostics.Events
 import com.zkwz.spatialstudio.diagnostics.LogLevel
 import com.zkwz.spatialstudio.diagnostics.StructuredLog
-import java.util.ArrayDeque
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 
 private class EnvironmentLifetime {
     var root: Entity? = null
+    var drawOrder: EnvironmentDrawOrder? = null
+    var model: PreparedEnvironment? = null
     var closed = false
-    var entryEyeHeight by mutableStateOf<Float?>(null)
-    fun close() { closed = true; root?.takeIf { it.valid }?.destroy(); root = null; entryEyeHeight = null }
+    fun clear() {
+        drawOrder?.close(); drawOrder = null
+        root?.takeIf { it.valid }?.destroy(); root = null
+        model?.close(); model = null
+    }
+    fun close() { closed = true; clear() }
 }
 
 /** A complete candidate replaces the previous environment without reopening the Stage. */
@@ -35,54 +32,32 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
     val lifetime = remember(scene) { EnvironmentLifetime() }
     DisposableEffect(lifetime, source) { onDispose { source.deactivate(); lifetime.close() } }
     LaunchedEffect(scene, source) { source.activate() }
-    LaunchedEffect(lifetime, scene.presentationReady) {
-        if (!scene.presentationReady || lifetime.entryEyeHeight != null) return@LaunchedEffect
-        // Firmware scenes use a viewing origin (their nearby floor is below zero), while Stage uses a foot origin.
-        // Capture once for this Stage; changing posture or selecting another scene must not move the environment.
-        while (isActive && !lifetime.closed) {
-            val position = scene.placementPose()?.position
-            if (position != null && position.x.isFinite() && position.y.isFinite() && position.z.isFinite()) {
-                val height = scene.owner.convertPositionFrom(position, null).y
-                if (height.isFinite()) { lifetime.entryEyeHeight = height; return@LaunchedEffect }
-            }
-            withFrameNanos { }
-        }
-    }
     val candidate = state.candidate
     LaunchedEffect(lifetime, state.ready, state.selectedId, state.activeId, state.pendingId, candidate?.ticket, state.stage) {
         if (state.ready && state.stage == "Idle" && state.selectedId == null && state.activeId == null &&
             state.pendingId == null && candidate == null) {
-            lifetime.root?.takeIf { it.valid }?.destroy()
-            lifetime.root = null
+            lifetime.clear()
+            scene.environmentAttached()
         }
     }
-    val entryEyeHeight = lifetime.entryEyeHeight
-    LaunchedEffect(scene, scene.presentationReady, candidate?.ticket, entryEyeHeight) {
-        if (!scene.presentationReady || candidate == null || entryEyeHeight == null) return@LaunchedEffect
+    LaunchedEffect(scene, candidate?.ticket) {
+        if (candidate == null) return@LaunchedEffect
+        if (lifetime.model?.candidate?.ticket == candidate.ticket && lifetime.root?.valid == true) {
+            scene.environmentAttached()
+            return@LaunchedEffect
+        }
         var root: Entity? = null
-        var bundle: AssetBundle? = null
+        var drawOrder: EnvironmentDrawOrder? = null
+        var prepared: PreparedEnvironment? = null
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         try {
-            withContext(Dispatchers.IO) {
-                bundle = AssetBundle.load(candidate.file.absolutePath, LoadType.FROM_STORAGE)
-            }
-            val loadedBundle = checkNotNull(bundle)
-            check(loadedBundle.valid)
-            root = Entity.loadSuspend(modelName = candidate.choice.modelName, bundle = loadedBundle)
-            val loaded = checkNotNull(root)
-            val pending = ArrayDeque<Entity>().apply { add(loaded) }
-            var models = 0
-            var lights = 0
-            while (pending.isNotEmpty()) {
-                val entity = pending.removeFirst()
-                check(entity.valid)
-                if (entity.components[ModelComponent::class.java] != null) models++
-                if (entity.components[StageEnvironmentLightingComponent::class.java] != null) lights++
-                // Scenery cannot intercept the workspace's real input geometry.
-                entity.components.remove(CollisionComponent::class.java)
-                entity.components.remove(InteractableComponent::class.java)
-                entity.getChildren().forEach(pending::addLast)
-            }
-            check(models == candidate.choice.modelCount && lights == candidate.choice.lightCount)
+            val reserved = scene.host.environmentPreparation.take(candidate)
+            val model = reserved ?: prepareEnvironment(candidate)
+            prepared = model
+            val loaded = model.root
+            // A restored Stage may not have an entry reservation. Start loading it immediately,
+            // then wait only for the scene's first valid tracking origin; UI rendering is independent.
+            val entryEyeHeight = checkNotNull(snapshotFlow { scene.environmentEyeHeight }.first { it != null })
             ensureActive()
             if (lifetime.closed || scene.content == null || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             val placed = Entity()
@@ -92,22 +67,41 @@ internal fun ImmersiveEnvironment(scene: ImmersiveScene, source: WorkspaceEnviro
             // Keep the original bundle hierarchy, scale and internal transforms unchanged.
             checkNotNull(placed.components[TransformComponent::class.java]).position = Vector3(0f, entryEyeHeight, 0f)
             scene.owner.addChild(placed)
+            drawOrder = EnvironmentDrawOrder(scene, placed, model.renderables)
+            ensureActive()
+            if (lifetime.closed || source.state.value.candidate?.ticket != candidate.ticket) return@LaunchedEffect
             val previous = lifetime.root
+            val previousDrawOrder = lifetime.drawOrder
+            val previousModel = lifetime.model
+            // Candidate instances stay disabled while the previous environment remains visible.
+            loaded.enabled = model.initiallyEnabled
             lifetime.root = placed
+            lifetime.drawOrder = drawOrder
+            lifetime.model = model
+            drawOrder = null
+            prepared = null
             root = null
+            previousDrawOrder?.close()
             previous?.takeIf { it.valid }?.destroy()
+            previousModel?.close()
             source.applied(candidate.ticket)
+            scene.environmentAttached()
             StructuredLog.event(LogLevel.INFO, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "attached",
-                fields = mapOf("scene_id" to candidate.choice.id, "models" to models.toString(), "lights" to lights.toString(),
-                    "origin_alignment" to "stage-entry-eye-height"))
+                fields = mapOf("scene_id" to candidate.choice.id, "models" to model.models.toString(), "lights" to model.lights.toString(),
+                    "origin_alignment" to "stage-entry-eye-height", "layer_policy" to "background-draw-order-anchor-v2",
+                    "load_policy" to "environment-before-home-frame-v2",
+                    "entry_reservation" to (reserved != null).toString(),
+                    "attach_elapsed_ms" to (android.os.SystemClock.elapsedRealtime() - startedAt).toString(),
+                    "home_frame_ready" to scene.presentationReady.toString()))
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: Exception) {
             source.failed(candidate.ticket)
             StructuredLog.event(LogLevel.ERROR, Component.WINDOW_HOST, Events.SPATIAL_ENVIRONMENT, result = "load_failed",
                 fields = mapOf("scene_id" to candidate.choice.id, "reason" to failure.javaClass.simpleName))
         } finally {
+            drawOrder?.close()
             root?.takeIf { it.valid }?.destroy()
-            bundle?.close()
+            prepared?.close()
         }
     }
 }

@@ -46,6 +46,9 @@ class SpatialWindowHost(
     private val childWindowFrameConfig: ChildWindowFrameConfig = ChildWindowFrameConfig(),
 ) {
     val workspace = WorkspaceController(this)
+    internal val environmentPreparation = EnvironmentPreparation()
+    /** Keep the previous view while validating, preloading and instantiating a saved environment. */
+    suspend fun prepareEnvironmentStageEntry(source: WorkspaceEnvironmentSource): AutoCloseable = environmentPreparation.reserve(source)
     internal fun surfaceSink(): LinuxSurfaceSink? = (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink
 
     /** One app-owned Back correlation state shared by every content Activity, including screenshots. */

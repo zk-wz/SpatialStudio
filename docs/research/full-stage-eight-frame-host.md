@@ -38,7 +38,7 @@ ModelHostRaster把业务GraphicsLayer绘制记录到硬件RenderNode，由[Hardw
 
 原AttachmentPanel保留尺寸、布局及真实二维组件命中，原代理命中停用，实际Stage碰撞几何决定目标；真实业务内容在原Compose宿主的drawWithContent中记录到GraphicsLayer，原显示出口不重复绘制彩色画面。可见VideoMaterial实体独立挂在Stage owner下，按SDK面板的完整位置、旋转与轴尺度同步，不作为AttachmentPanel的子渲染组，避免再次继承其显示裁剪。只写变化的位姿字段；隐藏、最小化、退出、重挂载和关闭同步显隐/解绑，未设置SDK碰撞组件或调用performClick。
 
-每个family按持久优先级统一设置材质：当前最高可见主体的正文、左右面板、关闭/最小化等所有可见Host叶关闭深度测试；其它主体正常测试，材质均不写深度。这样Host与Linux使用同一种可控材质语义，保留同组不互遮挡以及自管投影羽化。旧的SDK6.1.9 internal ignoreFeathering适配器已移除，不再把内部旗标当作深度开关。
+全部family的正文、左右面板、关闭/最小化等所有可见Host叶与Linux内容均关闭深度测试及写入，环境通过背景绘制组参考排序；创建和Surface重建不按焦点恢复深度测试，背景顺序的最新修订及未验边界见[环境层序](full-stage-environment-layering.md)。窗口间保留原层序、同组不互遮挡以及自管投影羽化。旧的SDK6.1.9 internal ignoreFeathering适配器已移除，不再把内部旗标当作深度开关。
 
 Host原生尺寸帧确认改为对应Surface实际frame-commit回调，并继续校验目标实例、内容revision、ticket及宽高；不能以空的Stage ViewRoot硬件帧冒充彩色正文完成。UI编辑、焦点、AndroidView和播放器TextureView仍来自同一个业务组合，缩放只按最终像素预算重配显示目标，不重启播放器解码或改变Guest buffer。
 

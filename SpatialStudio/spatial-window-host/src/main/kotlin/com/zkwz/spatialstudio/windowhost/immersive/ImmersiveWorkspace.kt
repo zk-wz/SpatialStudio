@@ -49,12 +49,14 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
 @Composable
 fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit = {}, management: @Composable () -> Unit) {
     val activity=LocalContext.current as ComponentActivity
+    val provider=activity.applicationContext as SpatialWindowHostProvider
+    val environments=provider.immersiveEnvironments
     val density=androidx.compose.ui.platform.LocalDensity.current
     val size=with(density) {IntSize(WindowContainerSpecs.LAUNCHER.widthDp.dp.roundToPx(),WindowContainerSpecs.LAUNCHER.heightDp.dp.roundToPx())}
     val chromeSize=with(density) {IntSize(76.dp.roundToPx(),52.dp.roundToPx())}
     val dockSize=with(density) {IntSize(340.dp.roundToPx(),360.dp.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
-    val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
+    val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize,entryEnvironmentRequired=environments?.state?.value?.selectedId!=null) {
         Box(Modifier.fillMaxSize().background(FileManagerColors.Surface,RoundedCornerShape(20.dp))) {latestManagement()}
     }}
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
@@ -67,10 +69,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
         scene.clearNativeFocus={focusManager.clearFocus(force=true)}
         onDispose {scene.clearNativeFocus={}}
     }
-    val provider=activity.applicationContext as SpatialWindowHostProvider
     val touchpadSpeed by provider.linuxTouchpadScrollPercent.collectAsState(TouchpadScrollSpeed.DEFAULT)
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
-    provider.immersiveEnvironments?.let { ImmersiveEnvironment(scene, it) }
+    environments?.let { ImmersiveEnvironment(scene, it) }
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
     val soft by provider.linuxSoftKeyboardOnClick.collectAsState(false)

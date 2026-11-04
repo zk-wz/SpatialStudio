@@ -132,6 +132,16 @@ class SpatialEnvironmentController(private val context: Context, private val sco
         }
     }
 
+    override suspend fun prepareStageEntry(): WorkspaceEnvironmentCandidate? = withContext(Dispatchers.Main.immediate) {
+        initialized.await()
+        val saved = mutable.value.selectedId ?: return@withContext null
+        if (mutable.value.candidate?.choice?.id != saved || mutable.value.error != null) begin(saved)
+        transfer?.join()
+        currentCoroutineContext().ensureActive()
+        check(mutable.value.selectedId == saved)
+        checkNotNull(mutable.value.candidate?.takeIf { it.choice.id == saved && it.ticket == generation.get() })
+    }
+
     override fun deactivate() { scope.launch(Dispatchers.Main.immediate) {
         stageAttached = false
         if (stageRetentions > 0) {

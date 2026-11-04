@@ -1,6 +1,12 @@
 # 沉浸工作区
 
-- 官方环境原始模型内部变换保持，观察原点通过环境专属外层Entity转为Stage定位基准：首次呈现ready后用既有真实placementPose、公开owner坐标转换冻结一次眼高，只平移环境Y；换景复用、暂停不跟头、下次Stage重新取样。未取得有效定位时等待，不硬编码1.6m或用整景包围盒最低点对齐；不改workspace owner或应用窗位置，不记录/保存实际眼高与位姿，具体依据见[环境高度](../../../../../../../../../../docs/research/full-stage-environment-placement.md)。
+- WorkspaceController.switchConfirmed在Main.immediate执行整笔窗口/Stage事务；环境预约的take/close及Entity.valid/destroy同属Main，调用方的finally也必须在Main，不因reserve内部曾切Main就认为返回后的线程已改变。文件读取和预载保留IO，取消和失败仍精确释放预约，不吞SDK线程错误。
+
+- 保存场景的Full入口先在原画面下预载并实例化候选，候选禁用、计数核对及交互移除完成后才打开Stage；EnvironmentPreparation只持有一份带ticket/摘要的短期预约，Stage消费同一模型，不第二次加载。环境候选出现即准备，挂载只等SpatialView接入及本次有效HMD原点，不能再依赖首页presentationReady/home_frame/home_texture；首页真实GPU帧与环境挂载分别确认，不循环等待或用固定延时冒充首帧；换景继续显示旧景，候选完成层序和眼高设置后才启用。Bundle缓存随模型生命周期释放，预约拒绝/取消精确清理；不在存活Stage切style、不用Progressive零值替代Mixed或调用内部设值，见[加载与画面保留](../../../../../../../../../../docs/research/full-stage-environment-loading.md)。
+
+- 环境作为工作区背景：全部窗口可见叶关闭depthTest/depthWrite，焦点和尺寸重建不能重新开启。窗口保留原SortAsUI的family距离归一和子层序，不用跨过观察点的公共偏置；环境Model/Particle统一通过公开DrawOrderGroup及零透明参考Entity建立远于窗口的排序距离，保留原组内顺序，原可见模型、材质深度和眼高补偿不动。参考节点由环境根销毁，注册随取消/换景/退出释放，安全余量足够时不逐帧写参考Transform；依据和未验边界见[环境层序](../../../../../../../../../../docs/research/full-stage-environment-layering.md)。
+
+- 官方环境原始模型内部变换保持，观察原点通过环境专属外层Entity转为Stage定位基准：SpatialView接入后用本次首次有效真实placementPose、公开owner坐标转换冻结一次眼高，只平移环境Y；换景复用、暂停不跟头、下次Stage重新取样。未取得有效定位时等待，不硬编码1.6m或用整景包围盒最低点对齐；不改workspace owner或应用窗位置，不记录/保存实际眼高与位姿，具体依据见[环境高度](../../../../../../../../../../docs/research/full-stage-environment-placement.md)。
 
 - 环境页复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；窗口层只消费app提供的固定描述及已核验私有文件，不联网或写用户偏好。公开AssetBundle/Entity完整加载、组件数量核对及去除碰撞后才替换旧根，失败/取消/迟到请求保留旧环境；Stage退出销毁根。Full无已保存场景时使用Mixed保持透视与Entity UI；有成功保存场景时再次进入使用Progressive、初始100%及系统0～100调节。两个入口在目录就绪后共用选择状态判定，不把Progressive零值当Mixed；活跃Stage不原地改样式，首次选景需再次进入Full启用系统渐进，既有返回/关闭/退出流程不因环境接入改变，不调用内部SystemEnvSDK。
 
@@ -26,7 +32,7 @@
 
 - ModelContourRenderer只有串行离屏GPU队列，源轮廓、扩边、V/H模糊明确分pass，三张scratch复用，已发布HardwareBuffer不可变且等待真实SyncFence；不回读/CPU上传像素、不重复模糊同caster、不重合成Guest。Linux经v4 onFeatherTransition传新旧GPU引用、初始进度和精确目标身份，onFeatherBlend只更新进度，Host离屏层DstOut后用独立Stage材质显示，移除internal ignoreFeathering适配器，不反射隐藏Android接口/直调固件ABI。系统真实FOV、alpha孔洞、AGSL/硬件导入和性能未验不得标1:1，见[当前边界](../../../../../../../../../../docs/research/full-stage-contour-feather.md)。
 
-- ModelHostRaster的可见实体直接归Stage owner，逐帧同步SDK附件完整位姿，最高可见family统一关闭材质depthTest；SDK附件保留测量/业务且不重复绘制彩色UI，代理命中停用，实际Stage碰撞决定目标；Video显示叶用公开SortAsUIElementComponent按同组基准距离和子层偏置排序。显示回归修订撤回嵌套UI源和帧末提交器，恢复业务drawWithContent捕获、主线程记录及单Host工作队列，每面板一项执行/一项最新待帧；此为可见路径恢复基线，动画覆盖和共享节点线程所有权风险仍开放，未验不得标性能通过；尺寸旧目标延后两显示帧释放，GPU帧确认必须关联目标实例/revision/ticket；开销、输入与像素未验不能标通过，见[当前修订](../../../../../../../../../../docs/research/full-stage-eight-frame-host.md)。
+- ModelHostRaster的可见实体直接归Stage owner，逐帧同步SDK附件完整位姿，全部family材质关闭depthTest；SDK附件保留测量/业务且不重复绘制彩色UI，代理命中停用，实际Stage碰撞决定目标；Video显示叶用公开SortAsUIElementComponent按同组基准距离和子层偏置排序，环境另由背景绘制组参考处理。显示回归修订撤回嵌套UI源和帧末提交器，恢复业务drawWithContent捕获、主线程记录及单Host工作队列，每面板一项执行/一项最新待帧；此为可见路径恢复基线，动画覆盖和共享节点线程所有权风险仍开放，未验不得标性能通过；尺寸旧目标延后两显示帧释放，GPU帧确认必须关联目标实例/revision/ticket；开销、输入与像素未验不能标通过，见[当前修订](../../../../../../../../../../docs/research/full-stage-eight-frame-host.md)。
 
 - HardwareRenderer的当前root不能在其自身commit后清空，后继root提交后只清理旧root，异常不得discard仍被持有的节点；销毁renderer后释放保留根。TextureView等GPU内容生产者用LocalModelHostFrameRequest使所属业务捕获失效，不按固定频率轮询、不CPU读回；最新公共路径及固定SDK输入适配器边界见[当前修订](../../../../../../../../../../docs/research/full-stage-priority-input-host.md)。
 

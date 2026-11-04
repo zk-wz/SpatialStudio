@@ -1,5 +1,73 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## Full Stage环境解除首页纹理等待静态修订
+
+2026-11-04，P6-040-I04。用户复验入口预载版后明确反馈“没有任何反应变化”，打开仍长时间黑屏、之后才可能显示环境；前版未解决，I04保持开放，不把安装/资源加载成功标为画面修复。未主动复现或读取运行日志，本轮只按静态分析、Debug构建与仅安装执行。
+
+静态确认前版仍把环境眼高采样、入口预约领取和实际挂载放在scene.presentationReady后；该条件除了定位还要求首页home_frame及home_texture。因此模型即使在Shared预载完，进入Progressive100后仍会被首页纹理阻塞；系统直接恢复Stage、没有入口预约时，还会连模型加载也延迟到首页就绪。它是可确定的多余依赖，与用户现象一致，但未证明全部等待来自此处，不能据此排除资源首次GPU提交或其它初始化。
+
+现由ImmersiveScene在SpatialView接入后按本次STARTED/SUPPORTED真实HMD样本冻结一次眼高，首次附着和原有tick维护，不增加Provider、权限或持久化。ImmersiveEnvironment只以候选ticket触发准备：立即领取预载实例或开始异步加载，然后只等有效环境原点，再设置原高度外层及背景绘制组并启用。候选不再以presentationReady为前提或因其变化重启；首页真实GPU帧门控和workspace入口确认继续独立保留，环境自身高度/排序、旧景资源寿命及Main清理语义保持。
+
+本轮只改环境依赖及原点采样，不改Back/Shared返回分支、不增加容器、不重开Stage或伪造沉浸度设值。SDK6.1.9的Resource.valid和ModelComponent公开属性没有最终GPU可见回执，StageImmersionManager仍只读；没有把挂载当成头显像素，也没有声称系统直接恢复已能自动透视过渡。官方页面及边界见[加载策略](full-stage-environment-loading.md)。attached摘要增加预约复用、加载至挂载耗时和当时首页就绪布尔值，不记录位姿/眼高/正文/路径，不运行采样。
+
+Debug assembleDebug及checkModuleBoundaries通过，定向样式0错误/1条既有collectAsState建议；TODO220项、差异空白、相关文档引用和源码依赖静态检查通过。APK固定快照为tmp/full-stage-environment/early-attachment/spatialstudio-early-environment-debug.apk，87749350字节，SHA-256为7fbe158774107eb7b653e81a5bfc8a8a75d2a09e50cca0e38c36ebbffdc74099，DEX含environment-before-home-frame-v2及既有background-draw-order-anchor-v2，APK不含环境Bundle或rootfs/补丁归档。保留并行Host线程归属修订，没有还原其他工作区修改。
+
+install-linux.sh --configuration Debug --apk该项目内固定快照 --no-launch保留数据安装成功，pm path与已装base.apk摘要核对一致。未启动、重启、运行Guest、开关窗口、注入、截图、采集运行日志或执行主机/设备测试；Android Release、G0～G6及性能Gate保持。用户手动检查已保存阳朔首进/再次进入的黑屏时长、环境是否可先于首页出现、Full内换景旧景保留、环境高度与遮挡；结果仍待复验，不写已解决。
+
+## Full Stage切换清理线程导致闪退静态修订
+
+2026-11-04，P6-039。用户报告羽化撤回版打开时直接闪退。本轮未自行复现，只通过项目adb-linux.sh只读导出设备已有crash缓冲，未清日志或启动应用；既有异常为IllegalStateException，提示DefaultDispatcher-worker-2不得访问要求Android Main Thread的SDK方法。首个业务栈为PreparedEnvironment.close→Reservation.close→WorkspaceStageEntry.close→WorkspaceModeButton的finally；该记录证明切换清理存在后台线程违规，不证明所有启动或渲染问题都具有相同根因。
+
+Application appScope默认Dispatchers.IO，入口直接launch继承IO；EnvironmentPreparation.reserve内部withContext(Main)结束后，调用方恢复IO，finally在IO执行Entity.valid/destroy及预约释放。PICO BOM固定6.1.9，锁定SDK字节码确认Entity.isValid首先调用checkIsMainThread。修正为Application作用域launch(Main.immediate)，同时WorkspaceController.switchConfirmed在Main.immediate执行事务；保留Application生命周期、原文件校验/预载IO路径及正常/失败/取消清理，不吞异常或清数据。原四个羽化文件继续与优化前快照逐字一致；根因及官方资料边界见[环境加载线程](full-stage-environment-loading.md#切换与清理线程)。
+
+普通Debug assembleDebug、checkModuleBoundaries及spatial-window-host规格源码编译通过，未执行测试；编译字节码核对入口getMain/getImmediate及事务withContext，APK环境清单和负载排除校验通过。固定APK为87749802字节，SHA-256为c30e7726b3c29166f6f6376adc257800da1e3f4f317ab9b3c90d5c0b61620d8d，通过install-linux.sh --configuration Debug --apk指定项目内快照并带--no-launch保留数据安装成功。
+
+未主动启动或重启应用、Guest或窗口，未注入输入、截图、轮询日志或执行动态/主机测试；只分析用户已触发的既有崩溃，不将安装成功写成不再闪退。Android Release不在范围。用户手动检查普通启动、已有场景进入Full、返回Shared；同时确认原整窗透明和局部羽化恢复。该入口问题待验证，羽化更新卡顿继续开放。
+
+## Full Stage加载前保留原画面静态修订
+
+用户随后复验仍长时间黑屏，前版未解决；当前解除首页等待的修订及边界见[后续修订](#full-stage环境解除首页纹理等待静态修订)。以下只保留当时实现与交付事实。
+
+2026-11-04，P6-040。用户确认当前环境遮挡已解决，I03按用户反馈闭合；随后反馈进入Full时背景黑屏数秒后才出现环境，记录I04待验证。静态发现Progressive100已打开后才开始校验/解析及模型创建；精确SDK6.1.9不支持存活Stage改style，沉浸度接口也没有主动设值，不能用Mixed→Progressive原地切换或Progressive0冒充常显透视，依据与范围见[加载与画面保留](full-stage-environment-loading.md)。
+
+两个入口改为先在原Shared画面下完成文件校验、Bundle资源预载、完整Entity实例化、禁用候选及模型/灯光数量核对，再打开原Progressive Stage；显式切换的准备回调在销毁旧应用窗口之前执行，失败不先关掉原画面。Stage消费同一预约模型，不再加载第二遍；无保存选择仍Mixed。首页定位/真实GPU帧与所选环境挂载分别确认，候选完成眼高及背景排序后才确认入口，避免首页先就绪导致来源窗口及预约提前释放；没有添加固定等待时长冒充渲染完成。
+
+Full内换景保留旧根及其Bundle，候选准备期间禁用，完整接入并确认ticket仍有效后再启用、释放旧景及保存选择；取消、失败和迟到请求只释放候选，同ticket暂停恢复不重复创建。预载资源有明确预约及模型所有者，先销毁实例再releaseModel/close。保留既有层序修订、窗口材质/羽化、系统沉浸比例和缓存来源，不重制、上传或强制重新下载场景，也不自动重建Stage。
+
+Debug assembleDebug及checkModuleBoundaries通过，定向SpatialUI样式0错误/3条既有collectAsState生命周期建议，TODO220项及本轮空白/引用检查通过。最终交付保留并行的入口Main.immediate及事务线程修订，避免Entity清理回到Application的IO线程。静态比对确认Scene的Back与close方法、模式按钮的Shared返回分支保持，准备回调只作用于IMMERSIVE入口；没有执行主机/设备测试、规格用例、smoke或性能采样。
+
+最终快照为tmp/full-stage-environment/loading/spatialstudio-prepared-environment-final-debug.apk，87749802字节，SHA-256为c30e7726b3c29166f6f6376adc257800da1e3f4f317ab9b3c90d5c0b61620d8d；DEX含prepared-before-stage-entry及既有background-draw-order-anchor-v2，APK未含环境Bundle、rootfs或补丁归档。install-linux.sh --configuration Debug --apk该项目内快照 --no-launch已保留数据安装主应用，pm path及已装base.apk的sha256sum与快照一致。
+
+未启动、重启、运行Guest、开关窗口、注入、截图、调整沉浸度或读取运行日志，未重读设备build；G0～G6及Android Release状态保持。入口模型确认是加载及挂载确认，不是GPU fence或最终头显像素回执；驱动首次提交、系统直接恢复Stage Activity、加载中断及真实延迟未证明。用户手动检查已保存阳朔首进/再次进入时的原画面保留、Full内换景及取消后旧景保持、系统沉浸调节、遮挡修订及退出；I04和原高度I02继续待用户复验，不以静态构建或安装标已解决。
+
+## 阳朔环境遮挡的排序参考静态修订
+
+2026-11-04，P6-040-I03。用户明确复验前版在阳朔仍遮挡全部窗口，因此ec98d399718d88b1f180fd51c66df39a715c74c8821ac4393117886a2241985a版本的深度/公共偏置修订无效；用户反馈是失败证据，本轮未自行复现。静态继续核对精确SDK6.1.9及同一20261001固件，发现原偏置跨观察点后仍被投影距离平方处理，且环境DrawOrderGroup使用独立参考；不能把负数距离假设当作层级保证。原始位置、编码公式、工具回退和限制见[层序依据](full-stage-environment-layering.md)。
+
+第二版撤掉窗口的跨观察点公共偏置，保持全部显示材质关闭场景深度测试及原family/子层排序。新增EnvironmentDrawOrder，为原环境模型和粒子的每个绘制组设置零透明、无输入的Model参考节点；原成员组内顺序保留，无有效原组的实体独立分组。参考节点以order0提供大于最大窗口根距离加20米的排序参考，可见环境不移动、材质及眼高补偿保持；参考距离余量按反三角不等式检查，至少5米余量内不逐实体写Transform。原始数量核对先完成，再添加辅助节点；失败/取消不替换旧根，换景和退出按环境生命周期释放注册及辅助节点。
+
+八套原始Bundle的静态清点通过，阳朔含50个模型、21个绘制组组件及1个容器，组件的原始group字段有2种资源ID，其中含零ID，不能把序列化ID当成运行时有效组；代码以公开isValid判断无效组并独立处理。湖边别墅6个和黑独山1个粒子实体也纳入，不只改远山或按阳朔名称特判。原资源及GitCode直链不重制，已有下载缓存继续复用。
+
+最终Debug assembleDebug及checkModuleBoundaries通过；样式检查0错误/1条既有collectAsState生命周期建议，TODO220项及本轮空白/引用静态检查通过。未执行规格、主机/设备测试或性能采样。最终固定快照为tmp/full-stage-environment/yangshuo-layering/spatialstudio-background-anchor-debug.apk，87735874字节，SHA-256为61472009af066265d70e79e63485241edb0f1088975548d2ab22858a69429383；DEX包含background-draw-order-anchor-v2，移除workspaceSortOffset，APK无环境Bundle。
+
+通过install-linux.sh --configuration Debug --apk该项目内固定快照 --no-launch保留数据安装主应用，pm path及已装base.apk的sha256sum与快照一致。没有启动、重启、打开/关闭窗口、运行Guest、调整沉浸度、注入、截图、采集运行日志或执行动态测试；未重读设备build，G0～G6及Android Release状态保持。其它并行修改沿工作区保留，本轮不暂存或提交。
+
+交用户正常重开主应用进入阳朔，确认Host主面板、Linux窗、常驻恢复面板、菜单及拖动/缩放控件，在失焦、重叠、缩放重建和换景后是否不再被遮挡；同时观察环境云、植被、水面及含粒子场景的层次。零透明参考节点的目标固件行为、最终合成和新增绘制组的实际开销仍未证明，P6-040-I03保持待验证，不宣告故障已解决，也不恢复沉浸度豁免实验。
+
+## Full Stage环境始终位于窗口之后静态修订
+
+用户后续明确复验该版在阳朔仍遮挡全部窗口，此版修订无效；以下构建与安装事实保留，当前实现及待验范围以[排序参考第二版](#阳朔环境遮挡的排序参考静态修订)为准。
+
+2026-11-04，用户反馈环境山体覆盖窗口，要求全部环境内容处于窗口之后，记P6-040-I03待验证。静态确认Linux/Host的非最高family内容仍开启场景深度测试，可能被环境几何裁切；只改聚焦窗或环境位置不能覆盖所有窗口。SDK6.1.9公开VideoMaterial深度接口及SortAsUIElementComponent支持本轮使用的控制，源资源内部排序与依据见[层序分析](full-stage-environment-layering.md)。
+
+全部Linux/Host正文、附属面板的新Surface目标统一关闭depthTest及depthWrite，删除激活/失焦和最高family重新开启深度测试的入口；拖动柄、缩放角标、预览和指针保持相同的既有材质策略。实际可见叶追加相同的公共前景排序偏置，保留family根距离差和子层偏置，用于尝试防止透明环境后绘制覆盖窗口；场景原模型、内部材质/DrawOrderGroup、粒子、光照和眼高补偿保持，窗口间羽化、输入命中、Back/关闭/退出未改。
+
+Debug assembleDebug及checkModuleBoundaries通过，编译提示既有INVISIBLE_REFERENCE文件抑制警告，没有新增私有SDK接口；TODO220项及本轮差异检查通过。三份底层显示文件单独运行样式检查会因不含PicoTheme入口而报R1；补入未修改的ImmersiveWorkspace主题入口作为检查上下文后，0错误/0警告。未运行主机或设备测试、规格用例或性能采样。
+
+固定快照为tmp/full-stage-environment/layering/spatialstudio-environment-layering-debug.apk，87683514字节，SHA-256为ec98d399718d88b1f180fd51c66df39a715c74c8821ac4393117886a2241985a；DEX包含公共前景排序及原眼高标记，APK未包含环境Bundle。install-linux.sh --configuration Debug --apk该项目内快照 --no-launch保留数据安装主应用成功，pm path及已装base.apk的sha256sum与快照一致。使用已有下载清单与缓存，不重制或上传资源。
+
+未启动或重启应用、运行Guest、开窗、调整沉浸度、注入、截图或采集运行日志；未重读设备build，G0～G6和Android Release状态保持。用户手动检查山体前的Host/Linux窗口在激活、失焦后都可见，常驻面板/菜单/控件不被遮住，尺寸重建及换景继续保持；窗口间层序/羽化和环境自身遮挡应保持。最终合成、透明特效排序和原故障是否消除仍未证明，不以编译/安装成功标已解决。
+
 ## 工作区剩余改动归纳与Debug交付
 
 2026-11-04，用户要求将剩余未提交修改统一归纳、构建并提交。本轮覆盖Full场景目录/选择/缓存及首次眼高定位，共享资源缓存、初始化更新确认与十秒清理确认，261103升级排除补丁及场景发布工具；已有Full显示/输入、原生运动和渲染对照提交保留。系统沉浸度对纯Stage窗口的选择性显示问题仍开放，停止的Volume诊断只保留源码与依据，不作为产品实现或本轮部署对象。

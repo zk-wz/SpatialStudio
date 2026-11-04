@@ -320,6 +320,8 @@ AppCenterServer/apps 为每包或套件维护版本化配方、源码/仓库锁�
 
 ## Full模式场景供给
 
-P6-040在既有Full常驻恢复面板增加场景选择，APK仅固定versions/spatial-environments.json，不携带Bundle；完整场景发布GitCode，按大小/分卷/摘要准备本地资源，完整加载后切换并记住成功选择。Debug复用上述静态资源包，Release使用固定HTTPS直链；不调用系统内部环境接口、不增加Guest或窗口容器。公开SDK未找到Shared全局沉浸度读取入口，Full无选择时Mixed，有成功保存场景时再次进入Progressive100、允许系统0～100调节；当次换景保留工作区样式和沉浸度。产品运行与性能待用户手测。
+P6-040在既有Full常驻恢复面板增加场景选择，APK仅固定versions/spatial-environments.json，不携带Bundle；完整场景发布GitCode，按大小/分卷/摘要准备本地资源，完整加载后切换并记住成功选择。Debug复用上述静态资源包，Release使用固定HTTPS直链；不调用系统内部环境接口、不增加Guest或窗口容器。公开SDK未找到Shared全局沉浸度读取入口，Full无选择时Mixed，有成功保存场景时再次进入Progressive100、允许系统0～100调节；当次换景保留工作区样式和沉浸度。已有保存选择时先在当前画面下完成校验、资源预载和模型实例化，再打开Progressive；Full内候选禁用直到完整接入，保留旧景及其资源，不以固定延时或Progressive零值模拟就绪，见[加载策略](../research/full-stage-environment-loading.md)。预载版用户复验仍黑屏，环境挂载现只等SpatialView接入及本次有效定位，不再等待首页纹理；系统直恢复的加载透视过渡未实现，加载切换与性能继续待用户手测。
+
+官方环境作为工作区背景，全部Linux/Host正文、附属面板和控件都关闭场景深度测试，环境绘制组使用远于窗口的不可见排序参考，创建及Surface重建遵守相同规则；环境原材质及内部遮挡保持，窗口之间仍使用既有层序和羽化，具体实现及未验范围见[环境层序](../research/full-stage-environment-layering.md)。该显示顺序不等于实体级系统沉浸度豁免。
 
 Full Stage渲染优化P6-041～P6-050集中在[专项TODO](phases/phase-6-rendering.md)，先建立Host与真实Linux GPU动画对照，再按小批次减少等价开销；保持当前显示路径及用户手测边界，不把Debug fixture编译/安装作为性能Gate通过。

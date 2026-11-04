@@ -29,7 +29,7 @@ import com.pico.spatial.ui.platform.LocalAudioEffectPlayer
 import com.pico.spatial.ui.platform.SpatialAudioEffectPlayer
 import com.pico.spatial.ui.platform.containers.LocalSpatialNavigator
 import com.zkwz.spatialstudio.content.ManagementPage
-import com.zkwz.spatialstudio.content.environments.workspaceStageStyle
+import com.zkwz.spatialstudio.content.environments.prepareWorkspaceStageEntry
 import com.zkwz.spatialstudio.content.ManagementTab
 import com.zkwz.spatialstudio.content.rememberManagementNavigator
 import com.zkwz.spatialstudio.content.onboarding.OnboardingPage
@@ -97,11 +97,16 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
         val workspaceNavigator = LocalSpatialNavigator.current
         LaunchedEffect(workspaceState.mode, workspaceState.switching) {
             if (workspaceState.mode == com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE && !workspaceState.switching && !graph.windowHost.workspace.isReady()) {
-                val result = workspaceNavigator.openStage(IMMERSIVE_WORKSPACE_ID, workspaceStageStyle(environments))
-                if (result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed && graph.windowHost.workspace.awaitPresenter()) {
-                    workspaceNavigator.closeWindowContainer()
-                } else if(graph.windowHost.workspace.reportRestoreFailure() && result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed) {
-                    workspaceNavigator.closeStage()
+                val entry = try { prepareWorkspaceStageEntry(graph.windowHost, environments) }
+                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                catch (failure: Exception) { graph.windowHost.workspace.reportRestoreFailure(); return@LaunchedEffect }
+                entry.use {
+                    val result = workspaceNavigator.openStage(IMMERSIVE_WORKSPACE_ID, entry.style)
+                    if (result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed && graph.windowHost.workspace.awaitPresenter()) {
+                        workspaceNavigator.closeWindowContainer()
+                    } else if(graph.windowHost.workspace.reportRestoreFailure() && result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed) {
+                        workspaceNavigator.closeStage()
+                    }
                 }
             }
         }

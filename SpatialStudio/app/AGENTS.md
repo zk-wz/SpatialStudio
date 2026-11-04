@@ -19,6 +19,8 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - **禁止静态单例**（`RootfsManager.current` 等已移除）：一切经 AppGraph 注入，Activity/receiver 经 `SpatialApplication` 取图。
 
 ## 约定
+
+- WorkspaceModeButton的切换任务继续由Application appScope持有，但必须显式使用Dispatchers.Main.immediate，确保导航、窗口销毁及finally中的环境预约清理均在Main；不能继承appScope默认IO执行SDK Entity检查或销毁。文件校验、下载和Bundle预载仍由各自IO实现负责，不改成页面作用域。
 - 全工程唯一 `System.loadLibrary("spatial_native")` 位点（`NativeBridge`）；
   `RuntimeProbeReceiver` / `RuntimeProbeService` 均位于 **debug 源集**。异步 runtime/进程
   probe 用显式 Service，不依赖 PICO OS 可能延迟的 manifest broadcast。

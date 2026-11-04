@@ -317,7 +317,8 @@ internal class ModelWindow(
         targetsCreated++
         val texture=SurfaceRenderTexture(value.widthPx,value.heightPx).also {it.toGlobal()}
         val material=VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {it.toGlobal()}
-        material.bindSurfaceRenderTexture(texture);material.setDepthWrite(false);material.setDepthTest(scene.focused!=id)
+        // Workspace content is an overlay over scenery, for every family and every Surface generation.
+        material.bindSurfaceRenderTexture(texture);material.setDepthWrite(false);material.setDepthTest(false)
         val mesh=MeshResource.createPlane(value.widthM,value.heightM).also {it.toGlobal()}
         return Target(texture,checkNotNull(texture.acquireSurface()),material,mesh,value)
     }
@@ -393,7 +394,6 @@ internal class ModelWindow(
             sink.onFeatherBlend(id,contentGeometry.widthPx,contentGeometry.heightPx,blend)
         }
     }
-    fun focus(value: Boolean) {activeTarget?.material?.setDepthTest(!value);pendingTarget?.material?.setDepthTest(!value)}
     fun minimize(value: Boolean) {
         if(persistent)return
         if(minimized==value)return

@@ -333,9 +333,9 @@
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-039
-  - 验收：保持纯Stage自建工作区，窗口及拖动/缩放控制不挂WindowContainer或依赖系统底柄；系统调节仅影响环境而应用模型和输入保留。APK只携带固定场景目录，八套完整环境以GitCode文件供给并校验；Full原常驻面板支持选择、准备进度、取消、完整加载后自动切换及成功选择跨退出恢复。与rootfs/补丁共用可写缓存及可选Debug预置来源，管理见P8-011；无选择时Full使用Mixed保留透视及模型UI，有保存场景时重新进入用Progressive及系统0～100调节；不增加Guest或窗口容器，失败保留原场景及用户数据。
-  - 进展：2026-11-04｜按用户要求不再尝试实体沉浸度豁免或Volume替代；用户确认所有环境观看位置偏高。静态资源与坐标核对后，在环境外层按当前Stage首次有效定位冻结一次眼高补偿，只改环境Y，保留原模型、应用窗及退出；Debug构建及仅安装见证据，未启动或动态测试，P6-040-I02高度与换景待用户手测，原目标和其它验收保持开放。
-  - 证据：[系统环境来源与接入边界](../../research/full-stage-system-environments.md)；[用户操作与供给](../../guides/SPATIAL-ENVIRONMENTS.md)；[全黑与首帧修订](../../research/device-validation-phase6.md#full-stage全黑与面板首帧修订)；[未选场景默认透视](../../research/device-validation-phase6.md#full未选择场景时默认透视修订)；[Mixed入口静态修订](../../research/device-validation-phase6.md#full未选场景恢复mixed入口静态修订)；[环境与窗口分离Demo](../../research/full-space-container-immersion-demo.md)；[环境观察点高度](../../research/full-stage-environment-placement.md)
+  - 验收：保持纯Stage自建工作区，窗口及拖动/缩放控制不挂WindowContainer或依赖系统底柄；系统调节仅影响环境而应用模型和输入保留。APK只携带固定场景目录，八套完整环境以GitCode文件供给并校验；Full原常驻面板支持选择、准备进度、取消、完整加载后自动切换及成功选择跨退出恢复。与rootfs/补丁共用可写缓存及可选Debug预置来源，管理见P8-011；无选择时Full使用Mixed保留透视及模型UI，有保存场景时重新进入用Progressive及系统0～100调节；全部环境几何及透明特效位于所有应用窗、附属面板和控件之后，窗口间既有层序/羽化及环境自身遮挡保持；保存场景进入前保留原画面并完成预载/实例化，Full内换景在新景接入前保留旧景；不增加Guest或窗口容器，失败保留原场景及用户数据。
+  - 进展：2026-11-04｜用户确认遮挡已解决，I03闭合；复验预载版仍长时间黑屏，I04未解决。现解除环境对首页GPU帧/纹理的等待，候选立即准备，仅挂载等待SpatialView接入及本次有效定位；保留入口预载、换景旧景及Main清理。Debug/模块及仅安装见证据，未启动或测试；加载切换与I02高度待用户手测，系统直恢复的透视过渡未证明，沉浸度豁免/Volume方向停止尝试。
+  - 证据：[系统环境来源与接入边界](../../research/full-stage-system-environments.md)；[用户操作与供给](../../guides/SPATIAL-ENVIRONMENTS.md)；[全黑与首帧修订](../../research/device-validation-phase6.md#full-stage全黑与面板首帧修订)；[未选场景默认透视](../../research/device-validation-phase6.md#full未选择场景时默认透视修订)；[Mixed入口静态修订](../../research/device-validation-phase6.md#full未选场景恢复mixed入口静态修订)；[环境与窗口分离Demo](../../research/full-space-container-immersion-demo.md)；[环境观察点高度](../../research/full-stage-environment-placement.md)；[环境与窗口层序](../../research/full-stage-environment-layering.md)；[加载与画面保留](../../research/full-stage-environment-loading.md)
 
 
 Full Stage渲染专项P6-041～P6-050集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。

@@ -72,13 +72,14 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     }
 
     /** The caller has explicitly accepted destruction of ALL open application windows. */
-    suspend fun switchConfirmed(target: WorkspaceMode, changeSpace: suspend () -> Boolean): Boolean {
+    suspend fun switchConfirmed(target: WorkspaceMode, prepareImmersive: suspend () -> Unit = {}, changeSpace: suspend () -> Boolean): Boolean = withContext(Dispatchers.Main.immediate) {
         val previous = mutable.value
-        if (previous.switching || previous.mode == target) return false
+        if (previous.switching || previous.mode == target) return@withContext false
         mutable.value = previous.copy(switching = true, target = target, error = false)
         if(target==WorkspaceMode.IMMERSIVE)ready.value=false
         report(target, "requested")
         try {
+            if (target == WorkspaceMode.IMMERSIVE) prepareImmersive()
             val sink = host.surfaceSink()
             host.registry.windows.value.values.toList().forEach { record ->
                 if (record.contentSource == WindowContentSource.LINUX) {
@@ -92,14 +93,14 @@ class WorkspaceController(private val host: SpatialWindowHost) {
             }
             mutable.value = WorkspaceSnapshot(mode = target)
             report(target, "completed")
-            return true
+            true
         } catch (cancelled: CancellationException) {
             mutable.value = previous.copy(error = true)
             throw cancelled
         } catch (error: Exception) {
             report(target, "failed", error.javaClass.simpleName)
             mutable.value = previous.copy(error = true)
-            return false
+            false
         }
     }
     /** Change the environment style, retaining the registry and all Guest processes. */

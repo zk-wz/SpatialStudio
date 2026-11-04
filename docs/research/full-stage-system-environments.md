@@ -90,17 +90,19 @@ Full常驻恢复面板增加“沉浸场景”页，复用原面板、窗口身�
 
 2026-11-04，用户报告“打开后场景是纯黑的，所有面板也都没有出现”，标P6-040-I01待验证；发生在首次进入、选择后还是重开时尚待澄清。现有选择记录文件不存在，既有结构化日志只看到上次Full切换完成，未见场景准备/挂载事件；当前进程已因安装更新退出，logcat及crash缓冲为空，不能据此判定无崩溃或已有场景正常加载。未启动应用、复现、截图或执行运行测试。
 
-静态门控是面板真实GPU首帧和定位完成后才允许加载环境；因此未选场景时黑背景和全部面板消失须分别定位，不能将后者直接归咎于固件模型。工作区包含并行的Host帧管线及缓存扩展改动，保留这些改动，仅核对受影响初始化及呈现关系；修复与最终运行结果分别记录。
+环境挂载只等待SpatialView接入及本次有效定位，不再等待首页真实GPU帧；有保存选择时资源预载与模型实例化提前到进入Full之前完成，具体按[加载与画面保留](full-stage-environment-loading.md)。未选场景时黑背景和全部面板消失仍分别定位，不能直接归咎于固件模型。并行Host帧管线及缓存改动保持，修订与最终运行结果分别记录。
 
 - 问题记录：
 
     | 编号 | 状态 | 更新 | 问题与处理 | 证据 |
     |---|---|---|---|---|
     | `P6-040-I01` | 待验证 | 2026-11-04 | 问题：Full未选场景时全黑且面板不可见；处理：两个入口无选择用Mixed，有选择用Progressive；验证：静态构建仅安装，禁止动态测试 | [入口修订](device-validation-phase6.md#full未选场景恢复mixed入口静态修订) |
+    | `P6-040-I03` | 已解决 | 2026-11-04 | 问题：阳朔环境覆盖全部窗口；处理：环境绘制组使用远处参考；验证：用户确认当前遮挡已解决，未扩展为全部场景或性能Gate | [排序参考与用户反馈](full-stage-environment-layering.md) |
+    | `P6-040-I04` | 待验证 | 2026-11-04 | 问题：进入Full后加载前黑屏数秒；处理：原画面下预载并实例化，再打开Stage；换景候选禁用直到接入完成；验证：用户复验预载版仍长时间黑屏；现解除环境对首页GPU帧的等待，构建仅安装后待复验 | [加载切换](full-stage-environment-loading.md) |
 
 静态定位到UI源首次录制依赖被禁用SDK代理的dispatchDraw，而独立纹理提交又以sourceNode已有绘制列表为前提；子层失效也只请求提交旧树，不能保证发生新的录制。这是可遗漏首帧/内容更新的路径，不是已证明本次黑屏的唯一根因。修订让独立纹理在源已挂载、具有效尺寸且首次/失效时主动调用同一recordContent；挂载、尺寸及恢复显示请求一次内容帧，纯效果帧复用源，不增加时钟、全窗轮询、CPU读回或新窗口。
 
-新增workspace_presentation的attached、hmd_sample/home_placement/home_frame/home_texture/ready状态转换，以及各源首次source_recorded和gpu_committed事件；不记录姿态、输入或正文，不以日志替代真实画面，环境仍等待首页真实GPU帧后加载。公开[ViewGroup绘制与失效接口](https://developer.android.com/reference/android/view/ViewGroup#dispatchDraw(android.graphics.Canvas))与锁定SpatialUI1.2.5的AndroidComposeView字节码支持此线程/绘制调用路径；官方中文llms仍不可达，使用在线6.1.9 SpatialView API及本地制品核对，未改SDK或依赖。
+新增workspace_presentation的attached、hmd_sample/home_placement/home_frame/home_texture/ready状态转换，以及各源首次source_recorded和gpu_committed事件；不记录姿态、输入或正文，不以日志替代真实画面；环境现已解除对首页真实GPU帧的加载依赖。公开[ViewGroup绘制与失效接口](https://developer.android.com/reference/android/view/ViewGroup#dispatchDraw(android.graphics.Canvas))与锁定SpatialUI1.2.5的AndroidComposeView字节码支持此线程/绘制调用路径；官方中文llms仍不可达，使用在线6.1.9 SpatialView API及本地制品核对，未改SDK或依赖。
 
 本轮没有保存的场景选择且日志未见场景准备/挂载，按首次进入路径修订；首次未选择时应保持透视；前版空背景是无条件100%关闭透视的错误，不能当作正常默认行为。源固件资源和GitCode供给不因此改写为故障，产品黑屏是否消除、其它场景和性能仍待用户复验。交付及摘要见[面板首帧修订](device-validation-phase6.md#full-stage全黑与面板首帧修订)。
 
@@ -129,3 +131,5 @@ app新增workspaceStageStyle纯入口判定：等待后台目录ready后，无�
 ## 全部环境观看位置偏高
 
 2026-11-04，用户明确停止沉浸度豁免方向的进一步尝试，转而报告进入Full后人在环境很高处，并确认所有场景相同。静态发现官方资源的原点附近地面低于模型零点约一个观看高度，而产品直接挂到Stage脚下零点；已在环境专属外层节点按当前Stage首次有效定位冻结一次眼高补偿，保留原Bundle、内部变换、比例和窗口/退出通路。源包围盒、原生加载回调Evidence、推断边界及手测项目见[高度修订](full-stage-environment-placement.md)，不能将静态修订写成实际观感已通过。P6-040-I02保持待验证，选择性沉浸度和Volume替代不继续尝试。
+
+2026-11-04，用户确认仅改窗口深度/公共偏置的版本在阳朔完全无效，所有窗口仍被环境覆盖。静态进一步追到投影距离平方及独立环境绘制组，第二版撤掉跨观察点偏置，并给全部环境模型/粒子的绘制组设置不可见远处参考，保留原模型和组内相对顺序；依据与限制见[环境与窗口层序](full-stage-environment-layering.md)。P6-040-I03保持待验证，不把首版交付写成通过，本轮不启动或测试。

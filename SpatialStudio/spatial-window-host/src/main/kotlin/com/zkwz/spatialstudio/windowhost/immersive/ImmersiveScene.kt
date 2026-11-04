@@ -25,7 +25,13 @@ internal data class ModelPanelLayout(val entry: ModelPanelEntry,val size: androi
 
 internal class ImmersiveScene(val host: SpatialWindowHost, val activity: ComponentActivity,
     private val managementSize: androidx.compose.ui.unit.IntSize, private val dockSize: androidx.compose.ui.unit.IntSize,
+    entryEnvironmentRequired: Boolean = false,
     private val management: @Composable () -> Unit) : ImmersiveWindowPresenter, AutoCloseable {
+    private var entryEnvironmentAttached = !entryEnvironmentRequired
+    fun environmentAttached() {
+        entryEnvironmentAttached = true
+        if (presentationReady && active && !closed) host.workspace.markReady(this)
+    }
     val sink=checkNotNull(host.surfaceSink())
     val owner=Entity()
     val resources=ModelResources()
@@ -33,38 +39,48 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     internal val hostRasters=mutableMapOf<Any,ModelHostRaster>()
     fun registerHostRaster(raster: ModelHostRaster): AutoCloseable {
         hostRasters.put(raster.key,raster)?.takeUnless {it===raster}?.close()
-        raster.bind(mounted[raster.key]);raster.focus(isHighestFamily(raster.owner))
+        raster.bind(mounted[raster.key])
         return AutoCloseable {if(hostRasters[raster.key]===raster)hostRasters.remove(raster.key)}
     }
     var presentationFrame=0L;private set
-    private fun highestFamily()=occlusion.priority.snapshot().asReversed().firstOrNull {
-        (it as? WindowId)?.let {key ->windows[key]?.let {w ->!w.minimized && w.placed && w.root.enabled} }==true
-    }
-    private fun isHighestFamily(id: WindowId?)=id!=null && highestFamily()==id
     private var sortViewer: Vector3?=null
     private val familySortDistances=mutableMapOf<WindowId,Float>()
     private val panelSortOffsets=mutableMapOf<Any,Float>()
-    private fun updateHostDepth() {
-        val highest=highestFamily()
-        sortViewer=head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}
+    private val environmentDrawOrders=mutableSetOf<EnvironmentDrawOrder>()
+    fun registerEnvironmentDrawOrder(order: EnvironmentDrawOrder): AutoCloseable {
+        environmentDrawOrders+=order
+        try {sortViewer?.let {order.sync(it,familySortDistances.values.maxOrNull()?:0f)}}
+        catch(failure: Exception) {environmentDrawOrders-=order;throw failure}
+        return AutoCloseable {environmentDrawOrders-=order}
+    }
+    private fun updateDrawOrder() {
+        // Retain the last valid reference if tracking temporarily has no new sample.
+        head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}?.takeIf {
+            it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
+        }?.let {sortViewer=it}
         familySortDistances.clear();panelSortOffsets.clear()
         sortViewer?.let {viewer ->windows.values.forEach {window ->
             val d=window.root.convertPositionTo(Vector3.ZERO,owner)-viewer
-            familySortDistances[window.id]=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+            val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+            if(distance.isFinite())familySortDistances[window.id]=distance
         }}
+        sortViewer?.let {viewer ->
+            val maximum=familySortDistances.values.maxOrNull()?:0f
+            environmentDrawOrders.forEach {it.sync(viewer,maximum)}
+        }
         panels.entries.values.groupBy {it.owner}.values.forEach {entries ->
             entries.sortedBy {it.order}.forEachIndexed {i,entry ->panelSortOffsets[entry.key]=.03f+i*.003f}
         }
-        hostRasters.values.forEach {it.focus(it.owner!=null && it.owner==highest)}
-        windows.values.forEach {it.focus(it.id==highest);it.syncDrawOrder()}
+        windows.values.forEach {it.syncDrawOrder()}
     }
     /** Sort visible video leaves around one family depth; descendants always follow the body. */
     fun hostSortBias(id: WindowId?,key: Any?,point: Vector3): Float {
         val viewer=sortViewer?:return 0f
-        val rootDistance=familySortDistances[id]?:return 0f
         val d=point-viewer
+        val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+        val rootDistance=familySortDistances[id]?:return 0f
         val offset=if(key=="content-${id?.raw}" || key==DOCK_KEY)0f else panelSortOffsets[key]?:.015f
-        return kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)-rootDistance+offset
+        return distance-rootDistance+offset
     }
     val head=HMDTrackingProvider()
     private class HeadSamples {
@@ -125,6 +141,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val hitPlanes=ModelHitPlanes(this)
     var placementReady by mutableStateOf(false);private set
     var presentationReady by mutableStateOf(false);private set
+    // Environment placement needs the scene and the first real tracking sample, not a UI texture.
+    var environmentEyeHeight by mutableStateOf<Float?>(null);private set
+    private fun captureEnvironmentOrigin() {
+        if (environmentEyeHeight != null || content == null) return
+        val position = placementPose()?.position ?: return
+        if (!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) return
+        val height = owner.convertPositionFrom(position, null).y
+        if (height.isFinite()) environmentEyeHeight = height
+    }
     private var presentationWaitReason=""
     private var initialManagement: ModelWindow?=null
     private data class PanelOcclusion(val entity: Entity,val visual: ModelOcclusionVisual,val lease: AutoCloseable)
@@ -165,6 +190,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         reportPresentation("attached")
         binding=host.workspace.bind(this)
         startHeadTracking();syncEyeTracking()
+        captureEnvironmentOrigin()
         createManagement()
         val dock=ModelWindow(DOCK_ID,this,LinuxWindowSizing(dockSize.width,dockSize.height,
             minWidth=dockSize.width,maxWidth=dockSize.width,minHeight=dockSize.height,maxHeight=dockSize.height),-2,{},persistent=true,initialWidthM=.42f)
@@ -309,18 +335,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun activate(id: WindowId?) {
         hoveredWindow=null
         id?.let {occlusion.promote(it)}
-        updateHostDepth()
+        updateDrawOrder()
         if(focused==id)return
         clearNativeFocus()
         focused?.let { old ->
             keys.toList().forEach { sink.onKey(old,it,false,android.os.SystemClock.uptimeMillis()) };keys.clear()
             windows[old]?.let {window ->
-                window.focus(false)
                 if(window.hostContent==null) {sink.onFocus(old,false);sink.onVisibility(old,if(window.minimized)0 else 1)}
             }
         }
         focused=id;ime.focus(id?.takeIf { windows[it]?.hostContent==null })
-        id?.let { if(windows[it]?.hostContent==null) {sink.onFocus(it,true);sink.onVisibility(it,2)};windows[it]?.focus(true) }
+        id?.let { if(windows[it]?.hostContent==null) {sink.onFocus(it,true);sink.onVisibility(it,2)} }
         invalidateMasks()
     }
     fun releaseInput(window: ModelWindow) {
@@ -518,6 +543,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun tick(time: Long) {
         if(closed || !active)return
         presentationFrame++
+        captureEnvironmentOrigin()
         initialManagement?.let {window ->
             if(windows[window.id]!==window)initialManagement=null
             else if(window.placeInFrontOfViewer()) {window.root.enabled=!window.minimized;placementReady=true;initialManagement=null}
@@ -530,7 +556,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         windows.values.toList().forEach {it.hoverControl(approachMouse,gaze,head.latestData?.hmdPose?.position,eye?.position);it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
         panels.tick(time)
-        updateHostDepth()
+        updateDrawOrder()
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
         hitPlanes.tick(head.latestData?.hmdPose?.position)
         uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
@@ -547,7 +573,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(presentationWaitReason!=reason) {presentationWaitReason=reason;reportPresentation(reason)}
             if(reason=="ready") {
                 presentationReady=true
-                host.workspace.markReady(this)
+                if(entryEnvironmentAttached)host.workspace.markReady(this)
             }
         }
     }
@@ -700,7 +726,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             parent.addChild(panel);mounted[key]=panel
             window?.let {hostPanelOwners[panel]=it}
         }
-        hostRasters[key]?.let {it.bind(panel);it.focus(isHighestFamily(it.owner))}
+        hostRasters[key]?.bind(panel)
         // The SDK proxy retains measurement/recording; only Stage hit planes participate in native picking.
         panel.enabled=false
         panelVisibility[key]=true

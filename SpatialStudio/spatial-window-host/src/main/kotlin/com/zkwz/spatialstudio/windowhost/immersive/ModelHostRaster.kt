@@ -29,7 +29,6 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private var parent: Entity?=null
     @Volatile private var target: Target?=null
     @Volatile private var closed=false
-    private var focused=false
     var inputView: android.view.View?=null
     var inputOrigin=androidx.compose.ui.geometry.Offset.Zero
     var hoverPosition by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
@@ -48,7 +47,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         val texture=SurfaceRenderTexture(width,height).also {it.toGlobal()}
         val surface=checkNotNull(texture.acquireSurface())
         val material=VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).apply {
-            bindSurfaceRenderTexture(texture);setDepthWrite(false);toGlobal()
+            bindSurfaceRenderTexture(texture);setDepthWrite(false);setDepthTest(false);toGlobal()
         }
         val mesh=MeshResource.createPlane(widthM,heightM).also {it.toGlobal()}
         private var renderer: HardwareRenderer?=null
@@ -139,10 +138,6 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         return source.convertPositionTo(Vector3((position.x/output.width-.5f)*output.widthM,
             (.5f-position.y/output.height)*output.heightM,position.z*output.widthM/output.width),scene.owner)
     }
-    fun focus(value: Boolean) {
-        if(focused==value)return
-        focused=value;target?.material?.setDepthTest(!value)
-    }
     fun draw(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,
         mask: ModelFeatherMask?=null,alpha: Float=1f,previousMask: ModelFeatherMask?=null,maskBlend: Float=1f,onCommit: ()->Unit = {}) {
         if(closed || width<=0 || height<=0)return
@@ -155,7 +150,6 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(output==null || output.width!=width || output.height!=height || output.widthM!=w || output.heightM!=h) {
             val previous=output
             output=Target(scene,width,height,w,h) {if(!closed)redraw.longValue++}
-            output.material.setDepthTest(!focused)
             target=output;drawable.components.set(VideoComponent(output.mesh,output.material))
             previous?.let {retired+=it to (scene.presentationFrame+2)}
         }

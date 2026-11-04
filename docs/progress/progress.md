@@ -10,6 +10,8 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 
 ## 当前结果
 
+- Full入口闪退：用户报告羽化撤回版打开即退，既有崩溃记录确认IO线程清理环境Entity违反SDK Main要求；入口及事务改为Main.immediate，保留Application生命周期和文件/预载IO。Debug/模块/规格源码编译、字节码及APK静态检查通过，已保留数据--no-launch安装；仅只读分析已有崩溃，未启动或动态测试，启动、切换及羽化恢复待复验，见[交付记录](../research/device-validation-phase6.md#full-stage切换清理线程导致闪退静态修订)。
+
 - 应用中心编译：删除Debug配置生成中的本机目录验签、环境版本/应用清单比对及包检查，APK编译不再依赖本机目录与261103同步；Python语法、TODO、Debug构建及模块边界检查通过，已保留数据仅安装。网络下载及安装检查保持，未启动或运行测试，见[P6.1-023](phases/phase-6.1.md)。
 
 - 触控板速度：用户澄清慢的是PICO键盘触控板滑动；已补Full遗漏的双指触摸流、距离轴/历史和Linux速度设置，Host按实际像素距离适配。Debug/模块/规格编译及本轮静态检查通过，保留数据仅安装；未启动或测试，Full/Shared速度及惯性待复验，见[交付记录](../research/device-validation-phase6.md#full-stage键盘触控板滚动静态修订)。
@@ -20,7 +22,7 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 
 - 手势推拉与尺寸：用户反馈最近到最远需反复抬手。REA/IDA恢复球面/线性输入分发与两套默认增益，新增独立球面径向替换，保留SDK角向、原生下游惯性及距离尺寸曲线，避免重复放大。Debug/模块/规格编译及静态检查通过，保留数据仅安装；未启动或测试，Shared对照、单次推拉覆盖与运行配置待确认，见[交付记录](../research/device-validation-phase6.md#full-stage手势推拉径向静态修订)。
 
-- Full Stage系统环境：按用户要求停止实体沉浸度豁免和Volume方案尝试。用户确认全部场景观看位置偏高；静态发现固件素材近地面低于模型原点约一个眼高，已改环境独立父节点按Stage首次有效定位冻结一次眼高补偿，保留原模型/窗口与退出。Debug构建及仅安装结果见[高度修订](../research/full-stage-environment-placement.md)，未启动或动态测试，实际高度、换景及不跟头移动待用户手测。
+- Full Stage系统环境：用户确认遮挡已解决，但复验入口预载版仍长时间黑屏，I04未解决。现解除环境对首页真实GPU帧/纹理的等待，候选立即准备，挂载仅等SpatialView接入及有效定位；保留入口预载和换景旧景。Debug/模块及保留数据仅安装见[加载修订](../research/full-stage-environment-loading.md)，未启动或测试；首进/恢复、换景及高度待用户手测，不宣称系统直恢复已能透视过渡。
 
 - 下载资源缓存：恢复标题及一句用途，移除缓存过程展示，未授权整块隐藏；后台启动核验和中断恢复保持。两个Debug及模块构建通过，已保留数据仅安装且摘要一致；未启动或运行测试，界面与恢复待用户手测，见[P8-011](phases/phase-8.md)及[交付记录](../research/writable-resource-cache.md)。
 
