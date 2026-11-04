@@ -45,7 +45,6 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     // Mixed entry keeps passthrough and Entity UI; this range applies to selected-scene Progressive entry.
     Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java,
         immersion = Immersion(default = 100, min = 0, max = 100)) {
-        com.zkwz.spatialstudio.platform.RenderComparisonAutoOpen(graph)
         val managementNavigator = rememberManagementNavigator()
         ImmersiveWorkspace(graph.windowHost, onOpenApplications = { managementNavigator.select(ManagementTab.APPS) }) {
             PicoTheme { ManagementPage(graph, navigator = managementNavigator, modelHosted = true) }

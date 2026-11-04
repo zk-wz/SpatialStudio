@@ -26,13 +26,7 @@ EnvironmentPreparation只保留一份短期入口预约，绑定最新候选tick
 
 attached摘要增加固定load_policy=environment-before-home-frame-v2、是否复用入口预约、候选处理至挂载耗时及挂载时首页就绪布尔值，只为后续区分等待阶段，不输出位姿或文件路径，不采集运行日志。此耗时包含加载及等待定位，不是GPU耗时或头显可见时间。
 
-## 切换与清理线程
-
-用户随后反馈打开时闪退；只读设备既有崩溃缓冲发现IllegalStateException：DefaultDispatcher-worker在PreparedEnvironment.close访问Entity.valid，违反SDK主线程要求。调用链为WorkspaceModeButton的finally→WorkspaceStageEntry.close→Reservation.close→PreparedEnvironment.close；Application appScope默认Dispatchers.IO，reserve内部切换Main只影响该挂起调用，不会改变调用方恢复后的线程。异常清理又在finally抛出，导致进程直接退出；仅撤回羽化优化无法修复这条入口路径。
-
-WorkspaceModeButton仍由Application作用域持有，显式launch(Main.immediate)执行整个切换与finally清理；WorkspaceController.switchConfirmed本身也将事务切入Main.immediate，覆盖窗口/Stage调用及未来不同线程调用者。两个层次分别约束入口清理和事务内部，文件校验、下载及AssetBundle预载仍由原IO实现承担。正常、失败及取消沿同一Main清理，不捕获并忽略线程异常、不清用户数据。
-
-锁定6.1.9 SDK字节码确认Entity.isValid入口调用checkIsMainThread；[Android协程指南](https://developer.android.com/kotlin/coroutines/coroutines-best-practices)说明withContext只切换所包围的工作及外部作用域可保留Application生命周期。官方中文llms本轮仍无法读取，不把其它版本语料当本项目合同。记录与恢复版摘要见[切换清理线程修订](device-validation-phase6.md#full-stage切换清理线程导致闪退静态修订)；只分析用户已触发的记录，未重新启动或测试，入口和羽化恢复仍待用户确认。
+切换与清理的Main线程约定及崩溃记录见[线程归属](full-stage-frame-pipeline.md#切换与清理线程)。
 
 ## Full内换景
 

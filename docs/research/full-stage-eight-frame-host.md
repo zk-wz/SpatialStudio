@@ -42,7 +42,7 @@ ModelHostRaster把业务GraphicsLayer绘制记录到硬件RenderNode，由[Hardw
 
 Host原生尺寸帧确认改为对应Surface实际frame-commit回调，并继续校验目标实例、内容revision、ticket及宽高；不能以空的Stage ViewRoot硬件帧冒充彩色正文完成。UI编辑、焦点、AndroidView和播放器TextureView仍来自同一个业务组合，缩放只按最终像素预算重配显示目标，不重启播放器解码或改变Guest buffer。
 
-Host恢复原业务绘制时捕获，主线程记录最终RenderNode，单Host队列按每面板一项执行/一项最新待帧提交；尺寸变化后的旧目标至少保留两个Stage显示帧再释放。关闭先停止提交并在队列销毁renderer，再释放Surface及SDK资源。动画失效覆盖、重复录制与线程所有权风险继续开放，此处只恢复前版可见路径，不宣称流畅度已改善。
+Host沿原业务绘制捕获，主线程记录最终RenderNode，提交及清理也归同一Main Handler；每面板一项执行/一项最新待帧，尺寸旧目标至少保留两个Stage显示帧。关闭停止提交，Main依次销毁renderer、释放当前根、Surface及SDK资源，不再将共享Compose节点树交给Host工作线程。线程修正及原生绘制崩溃边界见[当前修订](device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)；动画覆盖、重复录制和实际等待成本仍开放，不宣称性能改善。
 
 ## 开销与待验证边界
 

@@ -43,7 +43,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     val inputSize get()=target?.let {androidx.compose.ui.unit.IntSize(it.width,it.height)}
     private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
     private var hitLease: AutoCloseable?=null
-    private class Target(val scene: ImmersiveScene,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {
+    private class Target(private val handler: Handler,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {
         val texture=SurfaceRenderTexture(width,height).also {it.toGlobal()}
         val surface=checkNotNull(texture.acquireSurface())
         val material=VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).apply {
@@ -61,22 +61,22 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             renderer.setContentRoot(node)
             currentRoot=node
             val flags=renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime()).setFrameCommitCallback(
-                java.util.concurrent.Executor {Handler(Looper.getMainLooper()).post(it)}) {
+                java.util.concurrent.Executor {handler.post(it)}) {
                 // The current root remains the renderer's source for autonomous redraws (e.g. video).
                 // Release only the root superseded by this committed frame.
                 previous?.discardDisplayList();if(!closed)commit()
             }.syncAndDraw()
             check(flags and (HardwareRenderer.SYNC_CONTEXT_IS_STOPPED or HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND)==0) {"Host GPU surface unavailable"}
             if(flags and (HardwareRenderer.SYNC_REDRAW_REQUESTED or HardwareRenderer.SYNC_FRAME_DROPPED)!=0)
-                Handler(Looper.getMainLooper()).post {if(!closed)requestDraw()}
+                handler.post {if(!closed)requestDraw()}
         }
         fun discardIfUnused(node: RenderNode) {if(currentRoot!==node)node.discardDisplayList()}
         fun close() {
             if(closed)return
             closed=true
-            scene.hostRasterExecutor.execute {
+            handler.post {
                 renderer?.destroy();renderer=null;currentRoot?.discardDisplayList();currentRoot=null;surface.release()
-                Handler(Looper.getMainLooper()).post {texture.close();material.close();mesh.close()}
+                texture.close();material.close();mesh.close()
             }
         }
     }
@@ -149,7 +149,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         var output=target
         if(output==null || output.width!=width || output.height!=height || output.widthM!=w || output.heightM!=h) {
             val previous=output
-            output=Target(scene,width,height,w,h) {if(!closed)redraw.longValue++}
+            output=Target(handler,width,height,w,h) {if(!closed)redraw.longValue++}
             target=output;drawable.components.set(VideoComponent(output.mesh,output.material))
             previous?.let {retired+=it to (scene.presentationFrame+2)}
         }
@@ -171,7 +171,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             if(queued)return
             queued=true
         }
-        scene.hostRasterExecutor.execute(::drain)
+        // This tree references live Compose RenderNodes. Submission and retirement share their UI thread.
+        handler.post(::drain)
     }
     private fun drain() {
         val frame=synchronized(lock){val next=latest;latest=null;next}
@@ -191,7 +192,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         synchronized(lock) {
             if(latest==null){queued=false;return}
         }
-        scene.hostRasterExecutor.execute(::drain)
+        handler.post(::drain)
     }
     override fun close() {
         if(closed)return

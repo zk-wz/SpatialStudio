@@ -41,4 +41,6 @@
 - 修改 stdout 行格式必须同步 `scripts/smoke_device.py` 的断言 needle。
 - xdg-shell 协议代码由 wayland-scanner 构建时生成，不提交。
 
-- guest-render-demo是Debug渲染对照应用，使用同一glibc/Wayland EGL/GLES及Zink→Turnip主路径，软件renderer明确失败；与Host固定场景共用逻辑尺寸和动画周期，但不作为等负载定量benchmark。由标准APK编译任务生成并只打入Debug assets，用户进入Full或点控制面板的Linux对照按钮才启动，不注册应用中心条目；暂停静止时等待事件，输入/关闭/release在200ms有界poll内派发，不打印输入正文或自行运行测试。原两个probe及既有断言不改变。
+- guest-render-demo是Debug渲染对照应用，使用同一glibc/Wayland EGL/GLES及Zink→Turnip主路径，软件renderer明确失败；与Host固定场景共用880×600逻辑尺寸、四列48卡片、分类/滚动及动画周期；初始1760×1200与首页同级，卡片和文字只绘可见行、每批提交几何，不逐像素遍历全部卡片或上传状态图，但不作为等负载定量benchmark。由标准APK编译任务生成并只打入Debug assets，用户进入Full或点控制面板的Linux对照按钮才启动，不注册应用中心条目；暂停静止时等待事件，输入/关闭/release在200ms有界poll内派发，不打印输入正文或自行运行测试。原两个probe及既有断言不改变。
+
+- GPU fixture的隔离构建依赖仅在编译器、扫描器或协议文件缺失时准备；已齐备时复用工具，不因普通源码重编强制同步远程宿主数据库。产物仍逐次核对AArch64和动态依赖，不能据此跳过正式来源或签名校验。

@@ -2,14 +2,9 @@ package com.zkwz.spatialstudio.platform
 
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.zkwz.spatialstudio.content.store.StoreLaunchResult
 import com.zkwz.spatialstudio.windowhost.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -43,25 +38,5 @@ fun createRenderComparisonControls(context: Context,graph: ()->AppGraph): Render
         }catch(error: CancellationException){throw error}
         catch(_: Exception){Toast.makeText(context,"对照窗口未能打开，请从控制面板重试",Toast.LENGTH_LONG).show();return false}
         finally {mutable.update {it-kind}}
-    }
-}
-
-/** User-requested Debug fixture startup, never called by deployment or from Shared. */
-@Composable
-fun RenderComparisonAutoOpen(graph: AppGraph) {
-    val source=(LocalContext.current.applicationContext as SpatialWindowHostProvider).renderComparisonControls
-    val workspace by graph.windowHost.workspace.state.collectAsStateWithLifecycle()
-    var attempted by rememberSaveable {mutableStateOf(false)}
-    LaunchedEffect(workspace.mode,workspace.switching) {
-        if(attempted || workspace.mode!=WorkspaceMode.IMMERSIVE || workspace.switching)return@LaunchedEffect
-        if(!graph.windowHost.workspace.awaitPresenter())return@LaunchedEffect
-        attempted=true
-        delay(2500)
-        if(source==null)return@LaunchedEffect
-        for(kind in RenderComparisonKind.entries) {
-            if(!coroutineContext.isActive || !graph.windowHost.workspace.isReady() || graph.windowHost.workspace.state.value.mode!=WorkspaceMode.IMMERSIVE)return@LaunchedEffect
-            source.open(kind)
-            delay(2500)
-        }
     }
 }

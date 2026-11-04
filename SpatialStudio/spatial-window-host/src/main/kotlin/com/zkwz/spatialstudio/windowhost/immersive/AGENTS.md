@@ -32,7 +32,7 @@
 
 - ModelContourRenderer只有串行离屏GPU队列，源轮廓、扩边、V/H模糊明确分pass，三张scratch复用，已发布HardwareBuffer不可变且等待真实SyncFence；不回读/CPU上传像素、不重复模糊同caster、不重合成Guest。Linux经v4 onFeatherTransition传新旧GPU引用、初始进度和精确目标身份，onFeatherBlend只更新进度，Host离屏层DstOut后用独立Stage材质显示，移除internal ignoreFeathering适配器，不反射隐藏Android接口/直调固件ABI。系统真实FOV、alpha孔洞、AGSL/硬件导入和性能未验不得标1:1，见[当前边界](../../../../../../../../../../docs/research/full-stage-contour-feather.md)。
 
-- ModelHostRaster的可见实体直接归Stage owner，逐帧同步SDK附件完整位姿，全部family材质关闭depthTest；SDK附件保留测量/业务且不重复绘制彩色UI，代理命中停用，实际Stage碰撞决定目标；Video显示叶用公开SortAsUIElementComponent按同组基准距离和子层偏置排序，环境另由背景绘制组参考处理。显示回归修订撤回嵌套UI源和帧末提交器，恢复业务drawWithContent捕获、主线程记录及单Host工作队列，每面板一项执行/一项最新待帧；此为可见路径恢复基线，动画覆盖和共享节点线程所有权风险仍开放，未验不得标性能通过；尺寸旧目标延后两显示帧释放，GPU帧确认必须关联目标实例/revision/ticket；开销、输入与像素未验不能标通过，见[当前修订](../../../../../../../../../../docs/research/full-stage-eight-frame-host.md)。
+- ModelHostRaster的可见实体直接归Stage owner，逐帧同步SDK附件完整位姿，全部family材质关闭depthTest；SDK附件保留测量/业务且不重复绘制彩色UI，代理命中停用，实际Stage碰撞决定目标；Video显示叶用公开SortAsUIElementComponent按同组基准距离和子层偏置排序，环境另由背景绘制组参考处理。保留业务drawWithContent捕获和原Compose宿主，GraphicsLayer及其共享子树的记录、提交、节点退役和renderer销毁统一在Main Handler，不再创建host-raster工作线程；每面板一项执行/一项最新待帧，真实commit和当前根保留不变，不能把单独队列的串行当作跨线程共享安全。动画覆盖、主线程syncAndDraw成本及原生崩溃恢复待用户确认，未验不得标性能通过；尺寸旧目标延后两显示帧释放，GPU帧确认必须关联目标实例/revision/ticket；开销、输入与像素未验不能标通过，见[当前修订](../../../../../../../../../../docs/research/full-stage-eight-frame-host.md)。
 
 - HardwareRenderer的当前root不能在其自身commit后清空，后继root提交后只清理旧root，异常不得discard仍被持有的节点；销毁renderer后释放保留根。TextureView等GPU内容生产者用LocalModelHostFrameRequest使所属业务捕获失效，不按固定频率轮询、不CPU读回；最新公共路径及固定SDK输入适配器边界见[当前修订](../../../../../../../../../../docs/research/full-stage-priority-input-host.md)。
 

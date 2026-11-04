@@ -16,8 +16,10 @@ NATIVE=0
 
 # Only the isolated fallback provisions a separate host toolchain.
 if [[ ${SPATIAL_BUILD_DOMAIN:-arch} != host ]]; then
-  pacman -Syu --needed --noconfirm gcc wayland wayland-protocols
-  if [[ $NATIVE == 0 ]]; then
+  if ! command -v gcc >/dev/null || ! command -v wayland-scanner >/dev/null || [[ ! -f /usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml ]]; then
+    pacman -Syu --needed --noconfirm gcc wayland wayland-protocols
+  fi
+  if [[ $NATIVE == 0 ]] && ! command -v aarch64-linux-gnu-gcc >/dev/null; then
     pacman -S --needed --noconfirm aarch64-linux-gnu-gcc
   fi
 fi

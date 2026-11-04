@@ -19,9 +19,6 @@ data class WindowContainerSpec(
 )
 
 object WindowContainerSpecs {
-    val RENDER_COMPARISON = WindowContainerSpec(
-        "render-comparison",480,320,false,true,ContainerResizeType.ContentMinSize,
-    )
     val TRANSLATION = WindowContainerSpec(
         containerName = "translation", widthDp = 344, heightDp = 472,
         materialBackground = false, captionBarAutoHide = false,
@@ -46,6 +43,10 @@ object WindowContainerSpecs {
         materialBackground = true,
         captionBarAutoHide = false,
         resizeType = ContainerResizeType.ContentSize,
+    )
+    val RENDER_COMPARISON = LAUNCHER.copy(
+        containerName = "render-comparison", materialBackground = false,
+        captionBarAutoHide = true, resizeType = ContainerResizeType.ContentMinSize,
     )
 
     /** Placeholder Linux content window: no guest process in Phase 1. */

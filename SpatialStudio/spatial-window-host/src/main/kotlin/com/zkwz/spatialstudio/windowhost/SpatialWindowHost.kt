@@ -568,7 +568,8 @@ class SpatialWindowHost(
         registry.onOpenRequested(id,WindowContentSource.HOST_RENDER_DEMO,spec.containerName,tag,PARENT_ID_MAIN,title="Host 渲染对照")
         val bundle=Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID,id.raw);putString(BUNDLE_KEY_PARENT_ID,PARENT_ID_MAIN)
-            putInt(BUNDLE_KEY_WINDOW_WIDTH,960);putInt(BUNDLE_KEY_WINDOW_HEIGHT,640)
+            val pixels=expectedPx(spec.widthDp,spec.heightDp,spatialDensity)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH,pixels.width);putInt(BUNDLE_KEY_WINDOW_HEIGHT,pixels.height)
         }
         try {openTaggedContainer(id,spec.containerName,tag,bundle);registry.onContainerOpened(id)}
         catch(error: Throwable){onHostWindowDestroyed(id);throw error}

@@ -12,7 +12,7 @@
 
 业务UI继续在原SDK Attachment对应的Compose宿主内组合；ModelHostedSurface和modelOcclusionLayer的drawWithContent使用持久GraphicsLayer记录实际正文/附属UI，并在最终硬件Canvas回放及施加隔离的DstOut/整体alpha。原SDK代理不重复输出彩色UI，独立SurfaceRenderTexture和Stage VideoMaterial承担可见呈现。没有嵌套AndroidView/AbstractComposeView，没有主动调用View.draw或dispatchDraw取代业务绘制，也没有增加透明底板、CPU读回或第二套业务界面。
 
-ModelHostRaster在UI绘制时记录最终RenderNode，场景的单Host队列以每面板一项执行/一项最新待帧提交；没有积压历史待帧。当前renderer root保留至后继提交或销毁，未提交的被替代待帧才丢弃；尺寸旧目标仍延后两个Stage显示帧退役。Surface真实commit继续关联目标实例、正文尺寸、revision与resize ticket，首页ready仍等待真实HMD摆放与正文首帧。没有以空View遍历、经过时间或碰撞就绪代替内容确认。
+ModelHostRaster在UI绘制时记录最终RenderNode，提交、完成后的节点退役、renderer销毁及Surface/SDK资源释放统一投递所属Main Handler；每面板仍只保留一项执行/一项最新待帧，不积压历史待帧。当前renderer root保留至后继提交或销毁，未提交的被替代待帧才丢弃；尺寸旧目标仍延后两个Stage显示帧退役。Surface真实commit继续关联目标实例、正文尺寸、revision与resize ticket，首页ready仍等待真实HMD摆放与正文首帧。没有以空View遍历、经过时间或碰撞就绪代替内容确认。
 
 输入目标、hostUiView、inputOrigin及焦点使用原Compose宿主，ModelRasterScope只提供局部输入和帧请求上下文。原鼠标来源互斥、持续hover、滚轮转发和取消重入保护保留；ModelPresentationFrame及TextureView生产者继续显式请求所属捕获更新。未增加静止MOVE、全窗轮询、设备输入注入或测试入口。
 
@@ -22,8 +22,18 @@ Shared和Full共用ManagementPage与LazyVerticalStaggeredGrid业务，Full独立
 
 锁定Compose制品中，NodeCoordinator.invalidateLayer可在自身OwnedLayer结束传播，图层属性更新使原AndroidComposeView失效，却不保证外围drawWithContent再次捕获；滚轮经异步Channel/动画在输入回调之后继续变化，单次Scroll/Up通知及人工枚举控件动画不保证完整覆盖。原路径先在UI线程录制再合并待帧，合并不能消除已发生的分配/录制，效果变化也会重复捕获正文；这些静态差异继续作为后续优化依据，不据此伪造掉帧数。
 
-[Android RenderNode线程约束](https://developer.android.com/reference/android/graphics/RenderNode)明确节点非线程安全，View所持节点应在其UI线程操作；复原串行提交队列不消除这一所有权风险。后续优化必须同时处理源树线程所有权、逐源动画失效与实际内容输出，不能只把队列移到UI线程或新增View宿主就称原生等效。现阶段优先恢复可见性，性能与线程所有权改造保持开放，实际验收仍由用户手动进行。
+用户随后报告Full使用一段时间后闪退；既有记录显示主线程RecordingCanvas.onDrawRect的SIGSEGV，经Compose图层更新进入，与原入口IO异常不同。锁定Compose1.10.4源码及[Android RenderNode线程约束](https://developer.android.com/reference/android/graphics/RenderNode)确认View节点需要UI线程所有权；原Host队列虽串行，仍把UI录制的共享子树交到另一线程提交和销毁。当前撤掉该Host工作线程，沿原捕获路径统一Main提交及清理，不移动业务宿主或改羽化数学；这是已知线程契约修正，尚不能证明为此次原生崩溃的唯一原因。syncAndDraw可能增加UI线程等待，稳定性、持续动画及实际开销仍待用户复验，不能称为原生等效或性能改善，见[原生绘制崩溃修订](device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)。
 
 ## 优化专项与固定对照入口
 
 用户已确认可见路径恢复版明显改善、流畅度接近原生，作为后续用户主观比较基线；没有新增帧率或GPU耗时测量。完整优化任务、顺序和风险以[专项TODO](../progress/phases/phase-6-rendering.md)为唯一清单，先交付两类固定动画应用，再逐项优化；窗口使用及差异见[对照指南](../guides/FULL-STAGE-RENDER-COMPARISON.md)。本次新增对照未改动既有正文捕获或GPU提交过程。
+
+用户反馈遮挡更新组合优化版全部羽化/遮挡消失，已撤回ModelContourMask、ModelOcclusion、ModelHitPlanes和ModelControlVisual的本轮修改，恢复优化前源码快照；当前不包含新增绑定/布局/投影缓存、矩形命中快路或独立fence等待线程。恢复效果待用户手测，原卡顿仍开放；后续每批仅改一类机制，见[遮挡更新优化](full-stage-feather-update-optimization.md)。
+
+## 切换与清理线程
+
+用户随后反馈打开时闪退；只读设备既有崩溃缓冲发现IllegalStateException：DefaultDispatcher-worker在PreparedEnvironment.close访问Entity.valid，违反SDK主线程要求。调用链为WorkspaceModeButton的finally→WorkspaceStageEntry.close→Reservation.close→PreparedEnvironment.close；Application appScope默认Dispatchers.IO，reserve内部切换Main只影响该挂起调用，不会改变调用方恢复后的线程。异常清理又在finally抛出，导致进程直接退出；仅撤回羽化优化无法修复这条入口路径。
+
+WorkspaceModeButton仍由Application作用域持有，显式launch(Main.immediate)执行整个切换与finally清理；WorkspaceController.switchConfirmed本身也将事务切入Main.immediate，覆盖窗口/Stage调用及未来不同线程调用者。两个层次分别约束入口清理和事务内部，文件校验、下载及AssetBundle预载仍由原IO实现承担。正常、失败及取消沿同一Main清理，不捕获并忽略线程异常、不清用户数据。
+
+锁定6.1.9 SDK字节码确认Entity.isValid入口调用checkIsMainThread；[Android协程指南](https://developer.android.com/kotlin/coroutines/coroutines-best-practices)说明withContext只切换所包围的工作及外部作用域可保留Application生命周期。官方中文llms本轮仍无法读取，不把其它版本语料当本项目合同。记录与恢复版摘要见[切换清理线程修订](device-validation-phase6.md#full-stage切换清理线程导致闪退静态修订)；只分析用户已触发的记录，未重新启动或测试，入口和羽化恢复仍待用户确认。

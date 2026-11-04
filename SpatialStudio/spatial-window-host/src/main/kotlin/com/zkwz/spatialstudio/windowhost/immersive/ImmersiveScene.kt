@@ -35,7 +35,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val sink=checkNotNull(host.surfaceSink())
     val owner=Entity()
     val resources=ModelResources()
-    val hostRasterExecutor=java.util.concurrent.Executors.newSingleThreadExecutor {task ->Thread(task,"host-raster")}
     internal val hostRasters=mutableMapOf<Any,ModelHostRaster>()
     fun registerHostRaster(raster: ModelHostRaster): AutoCloseable {
         hostRasters.put(raster.key,raster)?.takeUnless {it===raster}?.close()
@@ -747,7 +746,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(closed)return
         closed=true
         uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
-        hostRasters.values.toList().forEach {it.close()};hostRasters.clear();hostRasterExecutor.shutdown()
+        hostRasters.values.toList().forEach {it.close()};hostRasters.clear()
         mounted.values.toList().forEach {panel ->panel.enabled=false;panel.removeFromParent()}
         panelOcclusion.values.forEach {it.lease.close()};panelOcclusion.clear()
         initialManagement=null
