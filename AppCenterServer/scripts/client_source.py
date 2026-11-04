@@ -1,4 +1,4 @@
-"""核对 Debug 客户端与已发布的签名来源，避免部署空安装列表。"""
+"""应用合集下载恢复时核对发布来源；不参与 APK 编译。"""
 
 IDENTITY_FIELDS = ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')
 BUNDLE_FIELDS = ('runtimeId', 'architecture', 'rootfsVersion', 'environmentVersion',

@@ -123,7 +123,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 - 代码修复或修改后，完成静态检查、Debug 编译打包和安装，再交用户手动启动和测试。默认使用 `./scripts/install-linux.sh --configuration Debug --no-launch` 安装，不自动启动应用。
 - 用户另有要求时，以用户要求为准；纯文档修改不触发构建或设备操作。
-- 构建使用仅编译打包及静态检查的任务，例如加载 `scripts/lib/linux-common.sh` 后执行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`；不得默认运行包含测试的完整 `build-linux.sh`、单元测试、smoke、回归、benchmark 或探针。构建必需的来源、签名、摘要和资产完整性校验保持。
+- 构建使用仅编译打包及静态检查的任务，例如加载 `scripts/lib/linux-common.sh` 后执行 `bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain`；不得默认运行包含测试的完整 `build-linux.sh`、单元测试、smoke、回归、benchmark 或探针。网络下载内容保持完整性校验；不得用本机发布目录的签名、环境版本、应用清单或本地产物历史哈希阻断APK编译，不要求为编译准备应用合集或同步应用服务。Android平台要求的APK签名保持。
 - 安装授权只涵盖部署和确认安装结果，不包含启动或重启应用、运行 Guest、打开或关闭窗口、注入输入、截图取证、运行设备测试或自动初始化 rootfs。安装后不得为了“确认可用”追加运行操作。
 - 只有用户在当前会话明确要求或允许 Agent 自行测试验证时，才在授权范围内运行测试；修改、修 bug、安装、完成任务、阶段 Gate、模块规则及 skill 的验证要求均不构成测试授权，历史会话授权不自动沿用。“我来手动测试”表示 Agent 交付安装后停止测试；不得解释为仍需 Agent 完成基础启动或动态验证，也不得反复索取测试授权。
 - 未自行测试时交接“已静态检查/已构建/已安装，运行未验证，待用户手动测试”，只报告实际完成项并列出与本轮改动直接相关的手动检查；不因缺少 Agent 动态验证阻止安装交付，也不把修改完成、编译或安装成功写成故障已解决、应用可用或设备 Gate 通过。

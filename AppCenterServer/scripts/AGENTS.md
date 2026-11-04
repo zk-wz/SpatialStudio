@@ -9,7 +9,7 @@
 - init-local-files.py 根据下载 origin 创建 SAN 证书，--renew 后须重建 Debug；service.py 管理 catalog/files/all，完整本地部署运行catalog/files，独立目录部署使用--role catalog。
 - service.py start/restart在主机健康后自动调用device.py，为回环origin恢复真机reverse并从头显验证HTTP/HTTPS健康、已有签名目录/版本直链及可用合集的1字节Range；失败必须非零退出，不能只报告本机ready。独立主机部署显式用--host-only；LAN来源不自动操作设备。
 - device.py拒绝模拟器，通过统一ADB只修复本项目端口，不重启全局ADB、不清除其它转发、不启动应用或安装软件；HTTPS使用临时公开CA并清理。服务启动的单实例USB守护在断连后重建链路，失败退避，恢复后重新核对供给；service.py stop收尾守护。Windows到WSL使用全局Zig编译的回环relay，仅回环监听、有界连接，不修改防火墙、目录签名或TLS校验。
-- generate-debug-assets.py 仅提供公开信任/配置和 Debug 指定下载域 CA；来源缺失或缺包只警告；已配置目录的签名、环境版本或客户端契约不匹配必须中断构建，实际安装校验保持。禁止私钥入 APK、TrustAll 或关闭 hostname 验证。
+- generate-debug-assets.py 仅提供公开信任/配置和 Debug 指定下载域 CA；APK编译不读取catalog.json/catalog.sig或应用包目录，不验签发布目录、不比较发布环境版本或客户端清单，也不依赖服务运行。网络下载与实际安装校验保持。禁止私钥入 APK、TrustAll 或关闭 hostname 验证。
 - bootstrap-local.py --list列出目标，--package按包名或appId仅下载所选合集，--all显式下载全部；按Git跟踪的bootstrap清单取得并核验所选合集，生成本机信任、开发TLS和只含配置文件origin的本地签名目录；不上传制品、不部署远端服务、不将GitCode链接作为当前客户端链接。支持完整缓存复用和Range续传，下载失败不公开未校验文件。
 - upload-gitcode.py在明确调用时发布指定最终合集；超限成品按完整字节分卷，全部匿名校验后输出包含有序parts和整体大小/SHA-256的附件回执及恢复清单，同身份同字节可复用。发布、凭据、命名和清理按[制品管理](../../docs/guides/GITCODE.md)执行；上传不改变审核或本地服务来源，不把待实现的分卷能力报为已完成。
 - 共享 spatialdesktop-app-entries 包只安装明确辅助入口的 NoDisplay 覆盖及供给审查/许可，不含脚本；由项目签名。源码重建包同样必须验签，官方依赖保持上游原包。

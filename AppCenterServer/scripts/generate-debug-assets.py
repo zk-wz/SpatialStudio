@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """仅生成 Debug 公钥与本地测试配置，私钥和开发者凭据不得进入 APK。"""
 import json
-import argparse
-import logging
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
@@ -10,12 +8,7 @@ from xml.sax.saxutils import escape
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
 from lib.project_config import load_config
-from client_source import validate_client_source
 from local_setup import prepare
-sys.path.insert(0, str(ROOT/'AppCenterServer/apps/tools'))
-sys.path.insert(0, str(ROOT/'AppCenterServer/server'))
-from recipes import client_documents, inside
-from service import load_release
 from lib.environment_identity import environment_identity
 def write_changed(path, data):
     if not path.is_file() or path.read_bytes() != data:
@@ -24,28 +17,11 @@ def write_changed(path, data):
         part.replace(path)
 
 
-parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--selection', required=True)
-args=parser.parse_args()
 cfg=load_config(); output=ROOT/'SpatialStudio/app/build/generated/appcenter-assets/appcenter'
 if 'appcenter' in cfg.data:
     prepare(cfg, ['catalog'])
     if 'appcenter_files' in cfg.data and not cfg.path_value('appcenter_files.tls_certificate').exists():
         prepare(cfg, ['files'])
-    folder=cfg.path_value('appcenter.data_dir')/'releases'/cfg.get('appcenter.release_id')
-    try:
-        catalog,_=load_release(folder,cfg.path_value('appcenter.catalog_public_key'))
-        baseline=environment_identity(ROOT)
-        registry=client_documents(inside(args.selection))[0]
-        validate_client_source(catalog,registry,baseline)
-        if 'appcenter_files' in cfg.data:
-            directory=cfg.path_value('appcenter_files.data_dir')/cfg.get('appcenter.release_id')
-            for row in catalog['files']:
-                path=directory/row['filename']
-                if path.is_symlink() or not path.is_file() or path.stat().st_size != row['size']:
-                    logging.warning('缺少安装包：%s；继续构建',row['packageName'])
-    except FileNotFoundError:
-        logging.warning('本地应用供给尚未就绪；继续构建，安装时请求并校验签名供给')
 output.mkdir(parents=True,exist_ok=True)
 if 'appcenter' not in cfg.data:
     for path in output.iterdir():

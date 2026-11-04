@@ -84,7 +84,7 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 
 ### 4. 构建并连接 Debug 客户端
 
-本地供给未发布或缺包时只输出构建警告；已配置的目录若签名、环境版本或客户端契约不匹配则中断构建。实际安装继续验证签名、精确版本和兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)取得固定输入并构造所选环境补丁，准备 guest-base 及默认应用资产。构建规则见[补丁构造与 APK 构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
+APK编译不读取本机发布目录及其签名或应用包，不要求启动应用服务、下载应用合集或同步发布目录的环境版本。Debug仅生成公开信任、来源配置和指定下载域CA；网络下载与实际安装时继续验证完整性、签名、精确版本和兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)编入已发布的环境补丁下载清单，不制作或下载补丁成品。构建规则见[补丁制作与APK构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
 
 ```bash
 source scripts/lib/linux-common.sh
