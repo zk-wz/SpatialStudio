@@ -45,7 +45,7 @@ internal class ModelWindow(
     val slot: Int,
     val hostContent: (@androidx.compose.runtime.Composable () -> Unit)? = null,
     val persistent: Boolean = false,
-    initialWidthM: Float = 1.2f,
+    initialWidthM: Float? = null,
 ) : AutoCloseable {
     val root = Entity()
     val plane = Entity()
@@ -53,9 +53,10 @@ internal class ModelWindow(
     private data class Corner(val entity: Entity,val visual: Entity,val side: Int,val control: ModelControl,val occlusion: ModelOcclusionVisual=ModelOcclusionVisual(),var scale: Float=1f,var reveal: Float=0f,var near: Boolean=false,var appliedAlpha: Float=-1f,var gpuVisual: ModelControlVisual?=null)
     private val corners = mutableListOf<Corner>()
     private val sink get() = scene.sink
-    private val pixelsPerMeter=scene.host.workspace.placements[id]?.pixelsPerMeter?: (sizing.width/initialWidthM)
-    private val distanceScale=ModelDistanceScale(scene.host.workspace.placements[id]?.referenceDistance)
-    private var visualScale=scene.host.workspace.placements[id]?.visualScale?:1f
+    private val savedPlacement=scene.host.workspace.placements[id]?.takeIf {slot>=0 || persistent}
+    private val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}?:scene.defaultPixelsPerMeter()
+    private val distanceScale=ModelDistanceScale(savedPlacement?.referenceDistance)
+    private var visualScale=savedPlacement?.visualScale?:1f
     private var initialDistanceChecked=false
     var geometry by androidx.compose.runtime.mutableStateOf(ModelGeometry(sizing.width, sizing.height, 1))
         private set
@@ -70,7 +71,7 @@ internal class ModelWindow(
         private set
     val resizeMotion = ModelResizeMotion()
     internal var firstContentFrame=false; private set
-    var placed by androidx.compose.runtime.mutableStateOf((slot>=0 || persistent) && scene.host.workspace.placements.containsKey(id)); private set
+    var placed by androidx.compose.runtime.mutableStateOf(savedPlacement!=null); private set
     val contentInteractive get() = placed && !minimized && !resizeMotion.busy && pendingTarget==null && (hostContent!=null || firstContentFrame)
     val canResize get() = placed && !sizing.isFullyFixed && resizeMotion.canBegin && pendingTarget==null && (hostContent!=null || firstContentFrame)
     private class Target(val texture: SurfaceRenderTexture, val surface: Surface, val material: VideoMaterial,
@@ -113,11 +114,13 @@ internal class ModelWindow(
     private var appliedHandleAlpha=-1f
     private var appliedContentAlpha=-1f
         private var closed = false
-    private var dragMotion: ModelDragMotion? = null
     private var gesturePlane: ModelGesturePlane? = null
-    private var mouseOrbit: ModelMouseOrbit?=null
-    private var handOrbit: ModelHandOrbit?=null
-    private var mouseRadius: Float?=null
+    private var mouseDragging=false
+    private var mouseSample: Vector3?=null
+    private var mouseSamplePending=false
+    private var spatialDrag: ModelSpatialDrag?=null
+    private var presentationTime: Long?=null
+    private var presentationDelta=0f
     private val cursor=Entity()
     private var resizeStart: Pair<ModelGeometry, Vector3>? = null
     private var resizeDelta = Vector3.ZERO
@@ -148,12 +151,6 @@ internal class ModelWindow(
         preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
         preview.components.set(previewOpacity)
         preview.enabled = false
-        val angle = if(slot<0)0f else listOf(0f,34f,-34f)[slot%3]
-        val row = slot.coerceAtLeast(0)/3
-        root.components.get<TransformComponent>()!!.apply {
-            position = Vector3(sin(angle*PI.toFloat()/180f)*2f, 1.4f + row*.18f, -cos(angle*PI.toFloat()/180f)*2f - row*.22f)
-            eulerAngles = EulerAngles(0f,-angle,0f)
-        }
         handleVisual=ModelControlVisual(scene.occlusion.controlExecutor,handle,.054f,ModelContours.handle,android.graphics.Color.rgb(31,107,240))
         handle.components.set(OpacityControllerComponent(1f))
         interactive(handle,ModelControl.DRAG)
@@ -169,7 +166,7 @@ internal class ModelWindow(
             corners+=Corner(target,visual,side,control)
             corners.last().gpuVisual=ModelControlVisual(scene.occlusion.controlExecutor,visual,CORNER_HIT_SIZE,ModelContours.corner(side),android.graphics.Color.rgb(158,184,224))
         }
-        scene.host.workspace.placements[id]?.let {saved ->
+        savedPlacement?.let {saved ->
             root.components.get<TransformComponent>()!!.apply {position=saved.position;eulerAngles=saved.rotation}
         }
         layout()
@@ -402,6 +399,7 @@ internal class ModelWindow(
         if(minimized==value)return
         minimized=value
         if(value) {
+            scene.releaseInput(this);pauseMotion()
             pausedAt=java.lang.System.nanoTime();root.enabled=false
             if(hostContent==null)sink.onVisibility(id,0)
         } else {
@@ -411,25 +409,22 @@ internal class ModelWindow(
         }
         updateContentHit();scene.invalidateMasks()
     }
-    fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,handStart: Vector3?=null): Boolean {
+    fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,hand: Vector3?=null): Boolean {
         if(dragging || scene.panels.modal(id) || (control!=ModelControl.DRAG && !canResize))return false
         val viewer=viewerPosition()
-        if(mouse && (pointerStart==null || viewer==null))return false
+        if((mouse || control==ModelControl.DRAG) && (pointerStart==null || viewer==null))return false
         dragging=true
         resizeStart=if(control==ModelControl.DRAG)null else geometry to root.components.get<TransformComponent>()!!.position
         resizeDelta=Vector3.ZERO;proposed=null;finalRequested=false
         val transform=checkNotNull(root.components.get<TransformComponent>())
         gesturePlane=if(mouse && control!=ModelControl.DRAG && pointerStart!=null && viewer!=null)
             ModelGesturePlane(transform.position,transform.quaternion.rotateVector(Vector3(0f,0f,1f)),pointerStart,viewer)else null
-        mouseOrbit=if(mouse && control==ModelControl.DRAG && pointerStart!=null && viewer!=null)
-            ModelMouseOrbit(transform.position,pointerStart,viewer) else null
-        handOrbit=if(!mouse && control==ModelControl.DRAG && handStart!=null && viewer!=null)
-            ModelHandOrbit(transform.position,handStart,viewer,java.lang.System.nanoTime())else null
-        mouseRadius=mouseOrbit?.radius
+        mouseDragging=mouse && control==ModelControl.DRAG
+        mouseSample=if(mouseDragging)pointerStart else null
+        mouseSamplePending=false
+        spatialDrag=if(control==ModelControl.DRAG && pointerStart!=null)
+            ModelSpatialDrag(transform.position,pointerStart,visualScale,if(mouse)null else depthSample(hand))else null
         updateCursor()
-        dragMotion=if(control==ModelControl.DRAG)ModelDragMotion(transform.position,transform.quaternion,java.lang.System.nanoTime()).also {
-            it.targetRotation=facingViewer(it.targetPosition)?:it.targetRotation
-        }else null
         if(control!=ModelControl.DRAG) {
             resizeSide=if(control==ModelControl.RESIZE_LEFT)-1 else 1
             resizeMotion.begin(java.lang.System.nanoTime())
@@ -439,22 +434,19 @@ internal class ModelWindow(
         }
         return true
     }
-    fun drag(control: ModelControl, delta: Vector3,handPosition: Vector3?=null) {
+    fun drag(control: ModelControl, delta: Vector3,hand: Vector3?=null) {
         if(!dragging)return
+        // raw() owns mouse samples; this SDK callback must not repeat conversion or mask invalidation.
+        if(control==ModelControl.DRAG && mouseDragging)return
         val content=checkNotNull(scene.content)
         var parentDelta=content.convertPosition(delta,ViewCoordinateSpace.Local,scene.owner)-content.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Local,scene.owner)
         gesturePlane?.let {plane ->viewerPosition()?.let {viewer ->parentDelta=plane.move(parentDelta,viewer)}}
         if(control==ModelControl.DRAG) {
-            dragMotion?.let {motion ->
-                val viewer=viewerPosition()
-                if(handOrbit==null && mouseOrbit==null && handPosition!=null && viewer!=null)
-                    handOrbit=ModelHandOrbit(motion.targetPosition,handPosition,viewer,java.lang.System.nanoTime())
-                val target=if(viewer!=null)mouseOrbit?.move(parentDelta,viewer)
-                    ?:handPosition?.let {handOrbit?.move(it,viewer,java.lang.System.nanoTime())}else null
-                motion.move(target?.minus(motion.targetPosition)?:parentDelta,java.lang.System.nanoTime())
-                viewer?.let {motion.constrain(it,MAX_DRAG_DISTANCE_M)}
-                motion.targetRotation=facingViewer(motion.targetPosition)?:motion.targetRotation
-            }
+            // Mouse absolute samples are submitted by raw(); never add the SDK's same-packet delta.
+            if(!mouseDragging)spatialDrag?.let {motion ->viewerPosition()?.let {
+                motion.move(parentDelta,it,visualScale,presentationDelta,depthSample(hand))
+                presentSpatialDrag(motion,it)
+            }}
         } else {
             val start=resizeStart?:return
             resizeDelta+=root.convertPositionFrom(parentDelta,scene.owner)-root.convertPositionFrom(Vector3.ZERO,scene.owner)
@@ -464,25 +456,26 @@ internal class ModelWindow(
         updateCursor()
         scene.invalidateMasks()
     }
-    fun mousePoint(value: Vector3) {mouseOrbit?.point(value);updateCursor()}
-    fun dragDepth(delta: Float) {
-        if(!dragging || resizeStart!=null || !delta.isFinite())return
-        val motion=dragMotion?:return
+    fun mousePoint(value: Vector3) {
+        if(!dragging || !mouseDragging)return
+        if(!value.x.isFinite() || !value.y.isFinite() || !value.z.isFinite())return
+        mouseSample=value;mouseSamplePending=true
+    }
+    private fun presentMouseSample() {
+        val motion=spatialDrag?:return
         val viewer=viewerPosition()?:return
-        mouseOrbit?.let {orbit ->
-            orbit.depth(delta);mouseRadius=orbit.radius
-            motion.move(orbit.move(Vector3.ZERO,viewer)-motion.targetPosition,java.lang.System.nanoTime())
-            motion.targetRotation=facingViewer(motion.targetPosition)?:motion.targetRotation
-            updateCursor();return
-        }
-        val offset=motion.targetPosition-viewer
-        val distance=sqrt(offset.x*offset.x+offset.y*offset.y+offset.z*offset.z)
-        if(distance<.0001f)return
-        val next=(distance+delta).coerceIn(.45f,MAX_DRAG_DISTANCE_M)
-        motion.move(offset*((next-distance)/distance),java.lang.System.nanoTime())
-        motion.constrain(viewer,MAX_DRAG_DISTANCE_M)
-        motion.targetRotation=facingViewer(motion.targetPosition)?:motion.targetRotation
-        updateCursor()
+        val sample=mouseSample?:return
+        motion.point(sample,viewer,visualScale,presentationDelta)
+        mouseSamplePending=false
+        presentSpatialDrag(motion,viewer)
+    }
+    fun dragDepth(delta: Float) {
+        if(!dragging || !mouseDragging || resizeStart!=null || !delta.isFinite())return
+        val motion=spatialDrag?:return
+        val viewer=viewerPosition()?:return
+        if(mouseSamplePending)presentMouseSample()
+        motion.depth(delta,viewer)
+        presentSpatialDrag(motion,viewer);updateCursor()
     }
     internal fun previewResize(width: Int,height: Int): Boolean {
         if(!dragging || resizeStart==null || width<=0 || height<=0)return false
@@ -502,39 +495,33 @@ internal class ModelWindow(
     /** Runs on each presentation frame, independently of the slower overlap policy. */
     fun tick(time: Long) {
         if(closed || minimized)return
+        presentationDelta=presentationTime?.let {((time-it).coerceAtLeast(0)/1_000_000_000f)}?:0f
+        presentationTime=time
         animateControls(time)
         presentOcclusion()
         val observer=viewerPosition()
         if(observer!=null) {
             val transform=root.components.get<TransformComponent>()!!
             val offset=transform.position-observer;val d=distance(transform.position,observer)
-            if(!initialDistanceChecked && d>MAX_DRAG_DISTANCE_M && dragMotion==null) {
+            if(!initialDistanceChecked && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
                 transform.position=observer+offset*(MAX_DRAG_DISTANCE_M/d)
                 applyDistanceScale(observer);scene.invalidateMasks()
             }
             initialDistanceChecked=true
             distanceScale.capture(distance(transform.position,observer))
         }
-        dragMotion?.let {motion ->
-            val viewer=viewerPosition()
-            val radius=mouseRadius
-            if(viewer!=null && radius!=null)motion.projectToSphere(viewer,radius) else viewer?.let {motion.constrain(it,MAX_DRAG_DISTANCE_M)}
-            motion.tick(time)
-            if(viewer!=null && radius!=null)motion.projectToSphere(viewer,radius) else viewer?.let {motion.constrain(it,MAX_DRAG_DISTANCE_M)}
-            val transform=root.components.get<TransformComponent>()!!
-            val changed=transform.position!=motion.position || transform.quaternion!=motion.rotation
-            val previousScale=visualScale
-            transform.apply {position=motion.position;quaternion=motion.rotation}
-            if(observer!=null)applyDistanceScale(observer)
-            if(changed || previousScale!=visualScale)scene.invalidateMasks()
-            if(!dragging && motion.settled) {dragMotion=null;mouseRadius=null}
+        // Mouse packet cadence is independent of presentation: consume the latest absolute state once per frame.
+        if(dragging && mouseDragging && presentationDelta>0f)presentMouseSample()
+        spatialDrag?.let {motion ->
+            if(!dragging && observer!=null) {motion.tick(presentationDelta,observer);presentSpatialDrag(motion,observer)}
+            if(!dragging && motion.settled)spatialDrag=null
         }
-        if(gesturePlane!=null || mouseOrbit!=null)updateCursor()
+        if(gesturePlane!=null || mouseDragging)updateCursor()
         if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null)return
         frameNumber++
         retired.filter {it.second<=frameNumber}.toList().forEach {it.first.close();retired.remove(it)}
         previewLatest()
-        if(gesturePlane!=null || mouseOrbit!=null)updateCursor()
+        if(gesturePlane!=null || mouseDragging)updateCursor()
         val previous=resizeMotion.phase
         resizeMotion.advance(time)
         if(resizeMotion.needsCommit) {
@@ -560,21 +547,29 @@ internal class ModelWindow(
     fun end() {
         if(!dragging)return
         if(resizeStart==null) {
-            dragMotion?.let {motion ->
-                motion.tick(java.lang.System.nanoTime())
-                viewerPosition()?.let {viewer ->mouseRadius?.let {motion.projectToSphere(viewer,it)}?:motion.constrain(viewer,MAX_DRAG_DISTANCE_M)}
-                root.components.get<TransformComponent>()!!.apply {position=motion.position;quaternion=motion.rotation}
-            }
-            dragMotion?.release()
+            // Deliver a final sample received since the last display frame before estimating release motion.
+            if(mouseDragging && mouseSamplePending)presentMouseSample()
+            spatialDrag?.release()
         }else {previewLatest();resizeMotion.release()}
         dragging=false
-        gesturePlane=null;mouseOrbit=null;handOrbit=null;cursor.enabled=false
+        gesturePlane=null;mouseDragging=false;mouseSample=null;mouseSamplePending=false;cursor.enabled=false
         // The last pointer target is applied before releasing; rendering is still committed by tick.
     }
     fun cancel() {
         if(!dragging)return
+        mouseSamplePending=false
+        spatialDrag?.cancel()
         resizeStart?.let {proposed=it.first.widthPx to it.first.heightPx}
         end()
+    }
+    fun pauseMotion() {spatialDrag=null;mouseSample=null;mouseSamplePending=false;presentationTime=null;presentationDelta=0f}
+    private fun depthSample(hand: Vector3?): ModelSpatialDepth.Sample? {
+        if(hand==null)return null
+        val pose=scene.head.latestData?.hmdPose?:return null
+        // Firmware math::ForwardVector is +Z (SDK visual forward is -Z).
+        val pivot=scene.owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(Vector3(0f,-.02f,.08f)),null)
+        if(!pivot.x.isFinite() || !pivot.y.isFinite() || !pivot.z.isFinite())return null
+        return ModelSpatialDepth.Sample(hand,pivot)
     }
     private fun distance(a: Vector3,b: Vector3): Float {
         val d=a-b
@@ -589,17 +584,22 @@ internal class ModelWindow(
     }
     fun placeInFrontOfViewer(): Boolean {
         val pose=scene.placementPose()?:return false
-        // Wait for a real sample; a Stage origin may legitimately be at eye height.
+        // Wait for a real sample, not the SDK's initial identity. A Stage origin may be at eye height.
         val eye=pose.position
         if(!eye.x.isFinite() || !eye.y.isFinite() || !eye.z.isFinite() || !pose.rotation.isFinite())return false
-        val raw=pose.rotation.rotateVector(Vector3(0f,0f,-1f))
-        val horizontal=sqrt(raw.x*raw.x+raw.z*raw.z)
-        if(!horizontal.isFinite() || horizontal<.0001f)return false
-        // Use heading at eye height: looking down while entering Stage must not spawn the launcher below view.
-        val side=if(persistent)Vector3(raw.z/horizontal,0f,-raw.x/horizontal)*.9f else Vector3.ZERO
-        val position=scene.owner.convertPositionFrom(eye+Vector3(raw.x/horizontal,0f,raw.z/horizontal)*2.2f+side,null)
+        val forward=pose.rotation.rotateVector(Vector3(0f,0f,-1f))
+        val up=pose.rotation.rotateVector(Vector3(0f,1f,0f))
+        val side=if(persistent)pose.rotation.rotateVector(Vector3(-.9f,0f,0f))else Vector3.ZERO
+        val position=scene.owner.convertPositionFrom(ModelWindowPlacement.position(eye,forward)+side,null)
         visualScale=1f;distanceScale.reset(distance(position,scene.owner.convertPositionFrom(pose.position,null)))
-        root.components.get<TransformComponent>()!!.apply {this.position=position;quaternion=facingViewer(position)?:quaternion;scaleVector=Vector3(1f)}
+        val viewer=scene.owner.convertPositionFrom(eye,null)
+        val headForward=scene.owner.convertPositionFrom(eye+forward,null)-viewer
+        val headUp=scene.owner.convertPositionFrom(eye+up,null)-viewer
+        root.components.get<TransformComponent>()!!.apply {
+            this.position=position
+            quaternion=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:quaternion
+            scaleVector=Vector3(1f)
+        }
         placed=true;root.enabled=!minimized;updateContentHit();scene.invalidateMasks()
         return true
     }
@@ -616,8 +616,23 @@ internal class ModelWindow(
         }
     }
     private fun viewerPosition()=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
+    private fun presentSpatialDrag(motion: ModelSpatialDrag,viewer: Vector3) {
+        val transform=root.components.get<TransformComponent>()!!
+        val rotation=spatialFacing(motion.position)?:transform.quaternion
+        val changed=transform.position!=motion.position || transform.quaternion!=rotation
+        val previousScale=visualScale
+        transform.apply {position=motion.position;quaternion=rotation}
+        applyDistanceScale(viewer)
+        if(changed || previousScale!=visualScale)scene.invalidateMasks()
+    }
+    private fun spatialFacing(position: Vector3): Quat? {
+        val pose=scene.head.latestData?.hmdPose?:return null
+        val viewer=scene.owner.convertPositionFrom(pose.position,null)
+        fun direction(local: Vector3)=scene.owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(local),null)-viewer
+        return ModelSpatialDrag.facing(position,viewer,direction(Vector3(0f,0f,-1f)),direction(Vector3(0f,1f,0f)))
+    }
     private fun updateCursor() {
-        val pointer=mouseOrbit?.pointer?:gesturePlane?.pointer
+        val pointer=if(mouseDragging)spatialDrag?.inputPoint else gesturePlane?.pointer
         val viewer=viewerPosition()
         if(pointer==null || viewer==null) {cursor.enabled=false;return}
         val h=root.convertPositionFrom(viewer,scene.owner)

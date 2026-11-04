@@ -140,6 +140,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val hostPanelOwners=mutableMapOf<Entity,WindowId>()
     private val ime=ModelImeEndpoint(activity,this)
     val uiInput=ModelUiInput(this)
+    var touchpadScrollPercent=TouchpadScrollSpeed.DEFAULT
+    fun scrollGuest(window: ModelWindow,point: androidx.compose.ui.geometry.Offset,delta: PointerAxisDelta,time: Long): Boolean {
+        val id=window.id
+        if(window.hostContent!=null || !window.contentInteractive || panels.modal(id))return false
+        dispatchPointerAxisAt(
+            motion={sink.onPointerMotion(id,point.x,point.y,time)},
+            axis={sink.onPointerAxis(id,delta.vertical,delta.horizontal,delta.source,time)},
+            frame={sink.onPointerFrame(id,time)})
+        return true
+    }
     val acceptsInput get()=!closed && active && !host.workspace.state.value.switching
     fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key.toString().startsWith("chrome-"))1 else 0
     fun hostInputEnabled(key: Any,id: WindowId): Boolean {
@@ -161,12 +171,19 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows[DOCK_ID]=dock;dock.start();if(!dock.placed)dock.placeInFrontOfViewer();activate(MANAGEMENT_ID)
         host.recreateImmersiveEndpoints()
     }
+    fun defaultPixelsPerMeter(): Float {
+        val view=checkNotNull(content)
+        // Measure through the same public conversion used by input, over a long span for precision.
+        val origin=view.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Local,owner)
+        val end=view.convertPosition(Vector3(1024f,0f,0f),ViewCoordinateSpace.Local,owner)
+        return ModelWindowPlacement.pixelsPerMeter(end-origin,1024f)
+    }
     private fun createManagement(): ModelWindow {
         val sizing=LinuxWindowSizing(managementSize.width,managementSize.height,
-            minWidth=managementSize.width*WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP/1200,
-            minHeight=managementSize.height*WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP/760,
-            maxWidth=managementSize.width*WindowContainerSpecs.LAUNCHER_MAX_WIDTH_DP/1200,
-            maxHeight=managementSize.height*WindowContainerSpecs.LAUNCHER_MAX_HEIGHT_DP/760).normalized()
+            minWidth=managementSize.width*WindowContainerSpecs.LAUNCHER_MIN_WIDTH_DP/WindowContainerSpecs.LAUNCHER.widthDp,
+            minHeight=managementSize.height*WindowContainerSpecs.LAUNCHER_MIN_HEIGHT_DP/WindowContainerSpecs.LAUNCHER.heightDp,
+            maxWidth=managementSize.width*WindowContainerSpecs.LAUNCHER_MAX_WIDTH_DP/WindowContainerSpecs.LAUNCHER.widthDp,
+            maxHeight=managementSize.height*WindowContainerSpecs.LAUNCHER_MAX_HEIGHT_DP/WindowContainerSpecs.LAUNCHER.heightDp).normalized()
         val manager=ModelWindow(MANAGEMENT_ID,this,sizing,-1,management)
         windows[MANAGEMENT_ID]=manager
         manager.start()
@@ -252,6 +269,21 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return hit.entity
     }
     fun rasterOnRay(origin: Vector3,point: Vector3)=entityOnRay(origin,point)?.let {rasterByNativeHit(it.getUUID())}
+    /** Passive mouse motion/wheel must not wait for the SDK's press-started gesture detector. */
+    fun guestHit(entity: Entity,origin: Vector3,point: Vector3): Pair<ModelWindow,androidx.compose.ui.geometry.Offset>? {
+        if(!acceptsInput || modelDragActive || guestPointerCaptured)return null
+        val window=targets[entity]?.takeIf {it.control==ModelControl.CONTENT}?.window?:return null
+        if(window.hostContent!=null || !window.contentInteractive || window.minimized || panels.modal(window.id))return null
+        val h=window.plane.convertPositionFrom(origin,owner)
+        val q=window.plane.convertPositionFrom(point,owner)
+        if(abs(q.z-h.z)<.00001f)return null
+        val t=-h.z/(q.z-h.z)
+        if(t<=0f)return null
+        val p=h+(q-h)*t
+        if(!window.geometry.contains(p))return null
+        val (x,y)=window.geometry.pixels(p)
+        return if(x.isFinite() && y.isFinite())window to androidx.compose.ui.geometry.Offset(x,y)else null
+    }
     fun passivePointer(entity: Entity,origin: Vector3,point: Vector3,time: Long,scrollX: Float=0f,scrollY: Float=0f): Boolean {
         if(!acceptsInput || modelDragActive || guestPointerCaptured)return false
         val role=targets[entity]?.takeIf {it.control==ModelControl.CONTENT}?:return false
@@ -294,7 +326,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun releaseInput(window: ModelWindow) {
         uiInput.release(window.id)
         if(capture?.second===window) releaseButtons()
-        if(drag?.window===window)endDrag()
+        if(drag?.window===window)cancelDrag()
     }
     private fun releaseButtons() {
         val id=capture?.second?.id?:return
@@ -310,7 +342,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val point=if(event.type==PointerEventType.Exit || mouse==null)null else content?.convertPosition(
             mouse.position3d().let {Vector3(it.x,it.y,it.z)},coordinates,owner)
         if(mouse!=null || event.type==PointerEventType.Exit)approachMouse=point
-        if(mouseControl && point!=null && drag?.control==ModelControl.DRAG)drag?.window?.mousePoint(point)
+        if(mouseControl && event.type==PointerEventType.Move && point!=null && drag?.control==ModelControl.DRAG)drag?.window?.mousePoint(point)
         if(mouse!=null && drag?.control==ModelControl.DRAG && mouse.scrollDelta.y!=0f) {
             // Scroll belongs to the held window gesture, not to content under the pointer.
             drag?.window?.dragDepth(mouse.scrollDelta.y.coerceIn(-4f,4f)*.12f)
@@ -468,7 +500,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         active=visible
         if(visible)hostRasters.values.toList().forEach {it.requestFrame()}
         if(!visible) {presentationReady=false;host.workspace.markNotReady(this)}
-        if(visible)startHeadTracking()else {approachMouse=null;releaseButtons();endDrag();stopHeadTracking()}
+        if(visible)startHeadTracking()else {approachMouse=null;releaseButtons();cancelDrag();windows.values.forEach {it.pauseMotion()};stopHeadTracking()}
         syncEyeTracking()
         for(window in windows.values.filter {it.hostContent==null}) {
             sink.onFocus(window.id,visible && focused==window.id && !window.minimized)
@@ -688,7 +720,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override fun close() {
         if(closed)return
         closed=true
-        uiInput.close();releaseButtons();endDrag();activate(null);ime.close()
+        uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
         hostRasters.values.toList().forEach {it.close()};hostRasters.clear();hostRasterExecutor.shutdown()
         mounted.values.toList().forEach {panel ->panel.enabled=false;panel.removeFromParent()}
         panelOcclusion.values.forEach {it.lease.close()};panelOcclusion.clear()

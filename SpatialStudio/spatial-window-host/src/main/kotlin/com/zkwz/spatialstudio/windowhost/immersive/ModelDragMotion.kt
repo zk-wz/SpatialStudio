@@ -5,7 +5,7 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.exp
 import kotlin.math.sqrt
 
-/** Preserve the established moving response; stopping continues monotonically through the remaining display lag, with no restoring spring. */
+/** Mouse response: finish the remaining display lag monotonically, with no restoring spring. */
 internal class ModelDragMotion(var position: Vector3,var rotation: Quat,private var time: Long) {
     var targetPosition=position
         private set

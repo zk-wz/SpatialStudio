@@ -25,6 +25,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private var hovering: ModelHostRaster?=null
     private var hoverOwner: PointerOwner?=null
     private var windowSample: WindowSample?=null
+    private data class TouchpadCapture(val owner: PointerOwner,val downTime: Long,val raster: ModelHostRaster?,val guest: ModelWindow?,val point: Offset)
+    private var touchpadCapture: TouchpadCapture?=null
     private var pointerSample: PointerSample?=null
     private var gazing: ModelHostRaster?=null
     private var last: MotionEvent?=null
@@ -74,7 +76,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // Held model/Guest gestures own their wheel stream through the original Stage path.
         if(!scene.acceptsInput || scene.modelDragActive || scene.guestPointerCaptured)return false
         if(native.pointerCount==0)return false
-        if(dispatching || native.pointerCount==0 || native.buttonState!=0 || capture!=null ||
+        val touchpad=native.hasTouchpadScroll() || touchpadCapture?.let {it.owner==owner(native) && it.downTime==native.downTime}==true
+        if(dispatching || native.pointerCount==0 || native.buttonState!=0 || capture!=null || !touchpad &&
             native.actionMasked !in listOf(MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE,MotionEvent.ACTION_HOVER_EXIT,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_SCROLL))return false
         val windowOffset=Offset(native.rawX-native.x,native.rawY-native.y)
         val calculator=object: PositionCalculator {
@@ -121,11 +124,13 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val eye=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return false
         fun point(p: com.pico.spatial.ui.geometry.Offset3D)=content.convertPosition(Vector3(p.x,p.y,p.z),coordinates,scene.owner)
         val nativeTarget=event.getRuntimeDragData(event.changes.first().id)?.targetEntityId?.let(scene::rasterByNativeHit)
-        val scrolling=native.actionMasked==MotionEvent.ACTION_SCROLL
+        val touchpad=native.hasTouchpadScroll() || touchpadCapture?.let {it.owner==pointerOwner && it.downTime==native.downTime}==true
+        val scrolling=native.actionMasked==MotionEvent.ACTION_SCROLL || touchpad
         // Wheel packets need not carry a new spatial hit. Recast the last confirmed
         // pointer position against CURRENT geometry, never choose by window priority.
-        val samplePoint=if(scrolling && nativeTarget==null)pointerSample?.takeIf {it.owner==pointerOwner}?.point
+        val samplePoint=if(scrolling && (nativeTarget==null || touchpad))pointerSample?.takeIf {it.owner==pointerOwner}?.point
             ?:point(event.changes.first().position3d()) else point(event.changes.first().position3d())
+        if(touchpad && pointerInput && dispatchTouchpad(native,eye,samplePoint,nativeTarget))return true
         val delta=samplePoint-eye
         val lengthSquared=delta.x*delta.x+delta.y*delta.y+delta.z*delta.z
         // Missing/invalid spatial data is not an observed departure from the Stage leaf.
@@ -234,6 +239,60 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             if((action and MotionEvent.ACTION_MASK) in listOf(MotionEvent.ACTION_SCROLL,MotionEvent.ACTION_UP))target.requestFrame()
         }finally {dispatching=previouslyDispatching;mapped.recycle()}
     }
+    private fun dispatchTouchpad(event: MotionEvent,eye: Vector3,point: Vector3,nativeTarget: ModelHostRaster?): Boolean {
+        val identity=owner(event)
+        var held=touchpadCapture
+        if(held!=null && (held.owner!=identity || held.downTime!=event.downTime))return true
+        if(held==null) {
+            val hit=scene.entityOnRay(eye,point)
+            val raster=nativeTarget?:hit?.let {scene.rasterByNativeHit(it.getUUID())}
+            val guest=if(raster==null)hit?.let {scene.guestHit(it,eye,point)}else null
+            val anchor=raster?.hit(eye,point)?:guest?.second
+            if(anchor==null) {
+                // A classified two-finger DOWN is never a click, even without a usable spatial hit.
+                touchpadCapture=if(event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL)null
+                    else TouchpadCapture(identity,event.downTime,null,null,Offset.Zero)
+                return true
+            }
+            held=TouchpadCapture(identity,event.downTime,raster,guest?.first,anchor)
+            touchpadCapture=held
+        }
+        val terminal=event.actionMasked==MotionEvent.ACTION_UP || event.actionMasked==MotionEvent.ACTION_CANCEL
+        if(terminal)touchpadCapture=null
+        val raster=held.raster
+        val guest=held.guest
+        if(raster!=null && (!raster.visible || raster.inputView?.isAttachedToWindow!=true ||
+                raster.owner?.let {!scene.hostInputEnabled(raster.key,it)}==true) ||
+            guest!=null && (!guest.contentInteractive || guest.minimized || scene.windows[guest.id]!==guest)) {
+            touchpadCapture=null;return true
+        }
+        if(event.actionMasked==MotionEvent.ACTION_CANCEL)return true
+        val size=raster?.inputSize?:guest?.geometry?.let {androidx.compose.ui.unit.IntSize(it.widthPx,it.heightPx)}?:return true
+        // Distance axes describe window content pixels. Stage's whole-screen viewport is not this window.
+        val pixelScale=if(guest!=null)1f else raster?.owner?.let {scene.windows[it]?.hostDensityScale}?:1f
+        for(index in (0 until event.historySize).toList()+(-1)) {
+            val delta=event.touchpadDelta(index,size.width,size.height,pixelScale,
+                if(guest!=null)scene.touchpadScrollPercent else TouchpadScrollSpeed.DEFAULT)?:continue
+            val time=if(index<0)event.eventTime else event.getHistoricalEventTime(index)
+            if(guest!=null)scene.scrollGuest(guest,held.point,delta,time)
+            else if(raster!=null) {
+                val view=raster.inputView?:continue
+                val config=android.view.ViewConfiguration.get(view.context)
+                val h=config.scaledHorizontalScrollFactor
+                val v=config.scaledVerticalScrollFactor
+                if(h<=0f || v<=0f)continue
+                val coords=MotionEvent.PointerCoords().apply {
+                    setAxisValue(MotionEvent.AXIS_HSCROLL,delta.horizontal/h)
+                    setAxisValue(MotionEvent.AXIS_VSCROLL,-delta.vertical/v)
+                }
+                val props=MotionEvent.PointerProperties().apply {id=event.getPointerId(0);toolType=MotionEvent.TOOL_TYPE_MOUSE}
+                val wheel=MotionEvent.obtain(event.downTime,time,MotionEvent.ACTION_SCROLL,1,arrayOf(props),arrayOf(coords),
+                    event.metaState,0,event.xPrecision,event.yPrecision,event.deviceId,event.edgeFlags,android.view.InputDevice.SOURCE_MOUSE,event.flags)
+                try {send(raster,wheel,listOf(held.point),emptyList())}finally {wheel.recycle()}
+            }
+        }
+        return true
+    }
     private fun leave() {
         val target=hovering?:return
         val exit=last?.let(MotionEvent::obtain)
@@ -258,7 +317,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val pixels=lastPixels
         // Retire all owned state BEFORE calling a View. Its focus/disposal callbacks
         // may re-enter cancel/retire; they must not redispatch or recycle this event.
-        capture=null;hovering=null;hoverOwner=null;windowSample=null;pointerSample=null
+        capture=null;hovering=null;hoverOwner=null;windowSample=null;pointerSample=null;touchpadCapture=null
         last=null;lastPixels=emptyList()
         target?.hoverPosition=null
         gazing?.gazePosition=null;gazing=null
@@ -268,10 +327,12 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         } finally {event?.recycle()}
     }
     fun release(id: WindowId) {
+        if(touchpadCapture?.let {it.guest?.id==id || it.raster?.owner==id}==true)touchpadCapture=null
         if(gazing?.owner==id){gazing?.gazePosition=null;gazing=null}
         if(capture?.target?.owner==id || hovering?.owner==id)cancel()
     }
     fun retire(raster: ModelHostRaster) {
+        if(touchpadCapture?.raster===raster)touchpadCapture=null
         if(gazing===raster){raster.gazePosition=null;gazing=null}
         if(capture?.target===raster || hovering===raster)cancel()
     }

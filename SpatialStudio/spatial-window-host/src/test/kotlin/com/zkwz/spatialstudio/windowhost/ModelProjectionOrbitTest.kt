@@ -12,6 +12,20 @@ class ModelProjectionOrbitTest {
     private fun parallel(z: Float,x: Float=0f,halfWidth: Float=.5f)=ModelOcclusionProjection(
         eye,Vector3(-.5f+x,.5f,z),Vector3(1f,0f,0f),Vector3(0f,-1f,0f),halfWidth,.5f)
     private fun distance(v: Vector3)=sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+    @Test fun initialPlacementUsesSharedDistanceAndTheActualHeadDirection() {
+        val forward=Vector3(0f,-.6f,-.8f)
+        val point=ModelWindowPlacement.position(eye,forward)
+        assertEquals(1.75f,distance(point-eye),.00001f)
+        assertEquals(eye.y-1.05f,point.y,.00001f)
+    }
+    @Test fun initialGeometryPreservesWindowPixelSizeInsteadOfGivingEveryAppTheSameWidth() {
+        val density=ModelWindowPlacement.pixelsPerMeter(Vector3(.8192f,0f,0f),1024f)
+        val small=ModelGeometry(800,600,1,800/density)
+        val large=ModelGeometry(1600,1200,1,1600/density)
+        assertEquals(2f,large.widthM/small.widthM,.00001f)
+        assertEquals(2f,large.heightM/small.heightM,.00001f)
+        assertEquals(800f*.0008f*1.5f/.839f,small.widthM,.00001f)
+    }
     @Test fun aSeparatedFrontReceiverObscuresTheFocusedAperture() {
         val projection=parallel(1f)
         assertEquals(.25f,projection.region(receiverInFront=true).area,.00001f)
@@ -52,11 +66,16 @@ class ModelProjectionOrbitTest {
         scale.capture(2f)
         repeat(50) {
             scale.capture(8f)
-            assertEquals(2f,scale.factor(8f),.00001f)
+            assertEquals(65f/17f,scale.factor(8f),.00001f)
             assertEquals(1f,scale.factor(2f),.00001f)
         }
-        // At four times the distance it retains half the angular size, rather than one quarter.
-        assertEquals(.5f,scale.factor(8f)*2f/8f,.00001f)
+        // Native affine scaling retains most angular size, while preserving some perspective.
+        assertEquals(65f/68f,scale.factor(8f)*2f/8f,.00001f)
+    }
+    @Test fun nearDistanceFloorDoesNotKeepShrinkingTheWindow() {
+        val scale=ModelDistanceScale(.5f)
+        assertEquals(1f,scale.factor(.45f),.00001f)
+        assertEquals(1f,scale.factor(.5f),.00001f)
     }
     @Test fun mouseDisplayInertiaRemainsOnTheSameSphere() {
         val motion=ModelDragMotion(Vector3(0f,0f,-2f),Quat(),0)

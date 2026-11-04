@@ -55,24 +55,14 @@ class ModelFamilyFeatherTest {
         assertTrue(ModelContours.corner(-1).size>1)
         assertEquals(ModelContours.corner(-1).size,ModelContours.corner(1).size)
     }
-    @Test fun oneHandPushCanReachEightMetersWithoutAffectingMouseRadius() {
+    @Test fun runtimeTrajectoryDoesNotChangeMouseRadius() {
         val eye=Vector3(0f,1.6f,0f)
-        val hand=Vector3(0f,1.6f,-.5f)
-        val model=ModelHandOrbit(Vector3(0f,1.6f,-2.2f),hand,eye,0)
-        val target=model.move(Vector3(0f,1.6f,-1f),eye,200_000_000)
-        assertEquals(8f,model.radius,.0001f)
-        assertEquals(-8f,target.z,.0001f)
-        val mouse=ModelMouseOrbit(Vector3(0f,1.6f,-2.2f),hand,eye)
+        val grab=Vector3(0f,1.6f,-2.2f)
+        val model=ModelSpatialDrag(grab,grab,1f)
+        repeat(20) {model.move(Vector3(0f,0f,-1f),eye,1f,1f/90f)}
+        assertTrue(kotlin.math.abs(model.position.z)<=8f)
+        val mouse=ModelMouseOrbit(grab,grab,eye)
         mouse.point(Vector3(.8f,1.6f,-.5f));mouse.move(Vector3.ZERO,eye)
         assertEquals(2.2f,mouse.radius,.0001f)
-    }
-    @Test fun reverseHandMotionPullsBackAndCannotCrossTheHand() {
-        val eye=Vector3(0f,1.6f,0f)
-        val model=ModelHandOrbit(Vector3(0f,1.6f,-8f),Vector3(0f,1.6f,-1f),eye,0)
-        model.move(Vector3(0f,1.6f,-.5f),eye,200_000_000)
-        assertEquals(.5f,model.radius,.0001f)
-        assertTrue(ModelHandOrbit.distanceGain(10f)>ModelHandOrbit.distanceGain(2f))
-        assertTrue(ModelHandOrbit.speedGain(0f)>1.88f)
-        assertTrue(ModelHandOrbit.speedGain(10f)<=2f)
     }
 }

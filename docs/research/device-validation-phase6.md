@@ -1,5 +1,77 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## Full Stage键盘触控板滚动静态修订
+
+2026-11-04，用户澄清Full比Shared慢的是PICO键盘触控板滑动，而非普通鼠标滚轮。结合既有蓝牙触控板真机记录和当前源码，确认Full遗漏Shared已实现的双指触摸流、gesture距离轴、历史采样和触控板速度设置；只比较H/V滚轮刻度不足以定位本问题。来源与适配边界见[触控板分析](full-stage-control-input-coverage.md#pico键盘触控板滚动路径)。
+
+新增ModelTouchpadScroll复用decodePointerAxis与withTouchpadSpeed，距离优先、比例回退；Window/Stage在普通点击前处理已分类手势，按device/pointer/downTime固定起始实际命中及锚点，逐历史时间/轴转发。零轴DOWN/UP/CANCEL及无有效命中不会生成点击；结束、隐藏、退役和暂停清理，Window已处理的接触包在Stage去重。Linux使用内容像素和既有速度设置，以FINGER及独立motion/axis帧发送；Host按自身栅格密度和目标View滚轮系数转换为本地SCROLL消费，保留设备ID，不用整张Stage视口缩小单窗口滚动。普通滚轮、眼手和窗口拖动算法保持。
+
+Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin通过，规格仅编译未执行；TODO220项及本轮差异检查通过。全量git diff --check提示其他范围app-catalog/AGENTS.md已有末尾空行，本轮未修改该文件。APK SHA-256为b45af3c88689f60b8451f16b0feb452893305b94112bf678abddd57bbef09425，install-linux.sh --configuration Debug --no-launch保留数据安装成功；环境与场景供给沿用当前Debug清单，不变更rootfs或发行配置。
+
+未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重读设备build；G0～G6及Android Release状态保持。交用户用同一PICO键盘比较Full/Shared纵横双指滚动、短慢滑/长快滑、Linux速度设置、抬指不误点及滚动期间不换窗；Host惯性、附属层比例和最终速度一致性待头显确认，原速度问题不标已解决。
+
+## Full Stage鼠标拖动显示节奏静态修订
+
+2026-11-04，用户确认鼠标轨迹接近原生，但拖拽过程明显卡顿，而眼手拖拽流畅；用户判断更像鼠标处理而非渲染问题。本轮保留其轨迹认可，只定位鼠标调度，不改Surface、纹理队列或眼手算法，也未自行启动复现或采样性能。
+
+静态确定上一版只有Move回调调用motion.point及写入Entity，按住阶段显示tick不推进跟随；SDK鼠标onDrag虽未提交轨迹，仍执行重复坐标转换、光标更新和遮挡失效。鼠标包与显示帧节奏不同会使窗口在没有新包的帧停住，符合本次现象；没有测量实际包率，不能宣称这是全部卡顿的唯一根因或全面排除呈现因素。
+
+鼠标Move现只保存最新有效绝对位置，已有withFrameNanos显示循环逐帧推进同一.3跟随；同帧多包合并，输入间隙沿最后目标继续收敛，速度使用同一显示dt，不外推未知鼠标位置，也不向系统伪造Move事件。SDK鼠标onDrag在坐标转换/光标/遮挡失效前直接返回。松手前补交尚未消费的最后样本，取消丢弃待样本，暂停/最小化清理；滚轮先提交待样本再改深度。眼手、轨迹几何、跟随系数及释放速度衰减保持，具体边界见[鼠标依据](full-stage-mouse-native-motion.md)。
+
+Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUnitTestKotlin通过，规格仅编译未执行；TODO210项及diff检查通过。最终APK SHA-256为43e87d490525471f1bbcd96596f5712d60aa0c2183b9c1986b26745e1157afc0，install-linux.sh --configuration Debug --no-launch已保留数据安装成功；沿用现有Debug本地供给和环境/场景清单，未改分发配置。
+
+未启动/重启应用、运行Guest、开窗、注入、截图或执行主机/设备测试，没有重读设备build；G0～G6及Android Release状态保持。交用户手测连续横拖和斜拖的流畅度、按住急停、反向及快慢松手；确认已认可的轨迹不变、眼手仍流畅、滚轮后继续拖动正常。运行流畅度与Shared对照待复验，鼠标卡顿尚不标已解决；其余呈现恢复与正文滚动问题独立开放。
+
+## Full Stage鼠标原生跟随与急停静态修订
+
+2026-11-04，用户报告鼠标拖柄跟随、急停和轨迹僵硬，要求继续查系统算法。REA/IDA及ARM64/SDK字节码恢复与核对：WorldSpace公共底柄消费者只过滤POKE，不排除鼠标；未发现鼠标专用参数覆盖。已确认产品首包可能重复累计位移，以及raw只写pointer、SDK回调才提交target的双流耦合。来源、枚举降级边界、入口、Evidence及未闭合节奏见[鼠标依据](full-stage-mouse-native-motion.md)。
+
+鼠标改为真实Move绝对点立即进入ModelSpatialDrag，SDK保留开始/结束/取消和消费，不叠同包delta；采用原生每事件.3跟随、PLANAR抓取锚点与角度权重，松手速度2～20m/s及逐显示帧.9衰减。不再调用产品55ms显示滤波、固定中心半径和时间slerp。真实零位移Move到达时可继续原生跟随，不按计时器伪造事件；滚轮保留显式产品远近调整和后续输入深度offset，不注入释放速度；手部径向适配及.45～8m产品边界保持。
+
+Debug assembleDebug、checkModuleBoundaries与spatial-window-host:compileDebugUnitTestKotlin通过，新增首包/静止样本规格仅编译未执行；TODO210项及diff静态检查通过。最终APK SHA-256为08f7e774053ddb006a04253c231e7fb4622f7822427be55290cc7b5be7e3be8b，install-linux.sh --configuration Debug --no-launch已保留数据安装成功，沿用当前Debug本地供给及环境/场景清单，没有改资源分发或系统设置。
+
+未启动/重启应用、运行Guest、开窗、注入、截图或执行主机/设备测试，没有重新读取设备build；G0～G6及Android Release状态保持。交用户手测首包不跳、连续横拖/反向/持续按住急停、慢停松手与快甩松手、滚轮后继续拖动及取消/最小化无残余滑动。SDK位置与native location3DGlobal逐包等价、急停后重复drag事件频率及真实Shared对照未证明，不能标故障已解决或原生1:1；原呈现恢复与滚动卡顿等问题独立保留。
+
+## Full Stage默认位置与尺寸静态修订
+
+2026-11-04，用户报告Full Stage首页初始距离很远且大小不同于Shared，要求统一应用默认生成规则。已恢复指定OTA中普通无caller/placement/special窗口的生成链：沿当前真实HMD完整前向1.75m，初始朝向使用原生pitch/roll权重；初始物理宽高来自实际像素×基础像素米制比例×S(1.75)，Spatial SDK应用不另乘Android第三方普通应用的.8缩放。原制品摘要、地址、SDK公开转换与Evidence见[默认生成依据](full-stage-initial-placement.md)。
+
+产品ModelWindowPlacement统一距离和初始倍率，既有identity owner下的公开convertPosition差分取得当前Stage基础米/px，避免硬编码机器比例；新应用保留各自逻辑尺寸/宽高比，不再全部1.2m宽。首页改为Shared WindowContainerSpecs.LAUNCHER的880×600dp并同步上下界，移除1200/760分母；不再混用旧首页的scale/像素密度，普通已摆放窗口继续恢复。未取得真实位姿前禁用root，首页就绪仍关联真实可见GPU首帧，没有增加源PICO窗口、计时假就绪或动态复现。
+
+Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUnitTestKotlin通过，新增规格仅编译未执行；TODO207项及diff静态检查通过。最终APK SHA-256为3859a4dee266327a4cfc650f247394893b99177dcd2976be35242b3fd885f0f1。install-linux.sh --configuration Debug --no-launch在30秒内未发现ADB设备而失败，随后同项目adb-linux.sh devices -l仍为空；本版尚未安装，待连接后继续保留数据仅安装，不卸载或清数据。
+
+未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重新读取设备build；G0～G6及Android Release状态保持。恢复连接并安装后交用户手动对照：首页初始距离和880×600dp布局、不同应用初始尺寸及比例、抬头/低头进入时的落点、拖远拉回的尺寸连续性和已摆放普通窗恢复。系统caller相邻排布、实际C/默认距离覆盖值、绝对头显标定及性能未证明，P6-039保持进行中。
+
+## Full Stage手势推拉径向静态修订
+
+2026-11-04，用户报告距离尺寸补偿后推拉更费力，最近到最远需要反复抬手，Shared Space较省力。已记录为P6-039未解决用户反馈；没有自行启动复现。源码/SDK没有把窗口scale除入dragAmount的路径，REA/IDA恢复按ClientSceneMarker分发的两套输入轨迹及其默认：球面距离项1+4r、速度约1.88～2；线性距离项1+2r，速度项另有配置且逐轴计算。当前设备实体枚举和运行属性未读取，不能据此断言Stage没有增益或根因已完全确认；制品摘要、地址及Evidence见[径向依据](full-stage-native-motion.md#推拉费力的径向修订)。
+
+产品新增ModelSpatialDepth，用公开InputDevicePose的手位置、HMD局部(0,-.02,+.08)m参考点和恢复的adaptive filter独立积分球面径向，替换SDK事件原半径，继续使用SDK角向和WorldSpace下游抓取锚点/0.3跟随/松手惯性，避免重复增益。初始尺度、距离尺寸曲线与8m上限保持；跟踪缺失冻结半径，恢复及迟到首样本重新建基准，不积分空档。完整球面角向参考帧、启动死区、事件/显示帧节奏及运行属性未闭合，不标原生全链路一致。
+
+最终Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin通过，新增规格仅编译未执行；TODO/diff静态检查通过。APK SHA-256为`e4ba4c38449700153d019159afb2de9c535175a26bdac513797b9a3ebed381a2`，install-linux.sh --configuration Debug --no-launch已保留数据仅安装成功；有效供给沿用三份已校验Debug静态资源缓存，目标环境清单261103。未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，没有重读设备固件build；G0～G6及Android Release状态保持。
+
+交用户手动检查：从近处向远处一次舒适推手的覆盖范围，再连续拉回及反向调整；慢推与快速推拉是否可控、停手和松手惯性是否合适；远近尺寸是否保持预期，反复抓取及手跟踪恢复是否跳位。原推拉费力问题、Shared手感对照及性能均待复验，P6-039保持进行中。
+
+## Full Stage原生距离尺寸曲线静态修订
+
+2026-11-04，用户报告窗口拖远后比Shared Space小很多。本轮REA/IDA静态恢复WorldSpace的WindowContainerRoot::calculateDynamicScale：S(d)=(.8×max(d,.5)+.1)/C，普通平面AUTOMATIC在创建时解析为DynamicScale；C默认约.839且可覆盖。已核对距离到root倍率写入链，现有远拖入口没有漏调用，原平方根补偿强度不足；原始制品摘要、函数地址、Evidence及模式解析见[距离尺寸依据](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)。
+
+ModelDistanceScale改为同一曲线相对生成基准的比值，正系数C相消；保留已有初始尺寸、用户手动缩放与8m产品上限，.45～.5m尺寸保持原生平台段。手势、释放惯性与鼠标滚轮继续共用root统一倍率，正文/附件/Host栅格/输入及遮挡继承同一世界变换，不重配buffer或把倍率折入基础pixelsPerMeter；重复抓取不重设基准，不累积放大。
+
+最终Debug的assembleDebug、checkModuleBoundaries与spatial-window-host:compileDebugUnitTestKotlin通过，规格仅编译未执行；TODO与diff检查通过。APK SHA-256为`96a352848be4c29833182143f3b5e36711023d8d558061e968c99cd5d4ef5e43`，install-linux.sh --configuration Debug --no-launch保留数据仅安装成功；有效供给沿用三份已校验Debug静态资源缓存，目标环境清单261103。未启动/重启应用、运行Guest、开窗、截图、注入或执行主机/设备测试，也未重读设备固件build；G0～G6及Release状态保持，Android Release不在范围。
+
+待用户手测：近/中/远拖动是否按Shared Space程度保留尺寸、拉回及反复抓取是否恢复原尺度、用户手动缩放后再推拉是否保留选择、Linux与Host正文/控件的尺寸及命中是否同步。距离关系与默认模式已静态恢复，绝对物理标定、实际视角、运行属性和性能未证明；P6-039及原故障继续开放。
+
+## Full Stage系统底柄轨迹与松手惯性静态修订
+
+2026-11-04，用户报告手势拖底柄的移动与惯性仍明显不同于Shared Space。依据用户指定20261001 OTA，已用REA/IDA及原ARM64指令定位WorldSpace的CaptionBar→DragComponent真实消费者；恢复每事件0.3跟随、PLANAR抓取锚点、空间角度权重，以及松手2m/s门槛、20m/s速度上限、逐显示帧0.9衰减和.01m/s停止值。输入稳定器与头部跟随未混作窗口惯性；来源摘要、函数地址、Evidence编号与未知范围见[固件依据](full-stage-native-motion.md)。
+
+产品ModelSpatialDrag直接消费既有SDK拖动事件位置，不再从raw手部位置重建输入球面和重复施加增益；按真实平面抓取offset及当前scale定位root，输入回调立即写Entity。松手独立积分速度，不再用手势55ms显示差距冒充惯性；朝向按系统窗口组dragType=1的角度权重处理。鼠标继续原固定半径及55ms响应；产品.45～8m硬边界碰界停止，未照搬系统6/6.5m越界回归。取消、后台与最小化停止空间惯性并重置呈现时钟，不累计暂停时间。
+
+最终Debug的assembleDebug、checkModuleBoundaries与spatial-window-host的compileDebugUnitTestKotlin通过，相关规格只编译未执行；TODO及diff静态检查通过。APK SHA-256为`8d0bdd0721ac53507ba528e2fb261be50ad44a1a52ba2f75564545cb43483801`，install-linux.sh --configuration Debug --no-launch已保留数据安装；有效供给为Debug静态资源缓存的三份已校验归档，目标环境清单261103。本轮未启动/重启应用、开窗、运行Guest、注入、截图或执行主机/设备测试；没有读取设备新固件build，原G0～G6及Release状态保持，Android Release不在本轮范围。
+
+交用户手动确认：手势拖底柄横移和推拉是否接近Shared、慢拖与快甩后松手是否有对应停下/单向滑动、持续按住急停是否不回拉；从柄的不同位置抓取与远近缩放不应跳位，普通高度应保持较直立而高低角度逐渐仰俯。惯性中重新抓取应立即接管，取消/最小化/后台后恢复不应甩远，8m边界及鼠标固定半径继续有效。Stage输入轨迹配置、最终手感和实际帧率未证明，P6-039保持开放。
+
 ## Full Stage两类动画对照应用静态交付
 
 2026-11-04，用户确认可见路径恢复版“相对而言确实比较好了、流畅度很接近原生”，要求按分析继续优化，但先制作可持续追踪的专门TODO，并提供Host同类窗口与Linux调试应用，用持续动画和悬停/点击反馈主观比较；入口由控制面板提供，不列应用中心，进入沉浸自动打开沿原要求保留。该反馈作为用户体验基线，不扩展为实测FPS/GPU预算或全部设备Gate通过。

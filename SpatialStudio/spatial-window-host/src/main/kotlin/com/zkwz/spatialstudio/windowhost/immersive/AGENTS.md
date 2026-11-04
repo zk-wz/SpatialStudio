@@ -7,18 +7,18 @@
 - 缩放逐显示帧只更新预览几何，正文渐隐后松手提交一次最终尺寸，真实内容帧确认后渐显；不得用时间经过、旧buffer拷贝或普通ACK代替最终内容commit。附属层统一保留退出生命周期、源面板坐标及稳定key，隐藏时不留透明大盒。
 - 默认完成静态检查、Debug构建和安装，再交用户手动启动和测试；安装带--no-launch，不自动启动或执行动态测试，具体按根目录第4.1节。实体注视、命中、遮挡和生命周期由用户手测，未验不标通过。
 
-- 位置拖动的输入目标与显示位姿分离，移动中保持55ms逐帧lerp/slerp，指针停止或松手后单调追完剩余目标差距，不使用跨目标后回拉的弹簧；缩放不另加轨迹平滑。鼠标位置拖动以绝对射线按固定半径作球面旋转，显示惯性保持半径；只有缩放保存按下平面作无限平面求交，临时可视指针无碰撞，退出手势恢复系统指针，不创建跨窗或全场透明命中盒；角标可使用仅包裹本按钮的1mm薄平面。
+- 鼠标真实Move只保存最新绝对点，已有显示循环逐帧推进ModelSpatialDrag跟随；同帧多包合并，输入间隙沿最后目标收敛，不外推指针或伪造系统事件，松手补交待样本，取消/暂停清理。SDK鼠标回调在转换与遮挡失效前返回，只维护生命周期/消费，不叠同包delta；空间手势保留独立径向适配。原生跟随系数保持0.3，鼠标按显示帧适配、眼手按原事件推进、PLANAR抓取锚点及角度权重朝向，释放速度2～20m/s触发逐显示帧0.9衰减，低于0.01m/s停止，不拉回旧目标；取消/暂停/最小化停止惯性。不加55ms显示滤波、不锁窗口中心半径；只有缩放用按下延展平面。临时指针无碰撞，退出恢复系统指针，不创建全场命中盒；鼠标事件来源与节奏边界见[鼠标依据](../../../../../../../../../../docs/research/full-stage-mouse-native-motion.md)。
 - Host正文AttachmentPanel保持稳定key并用自适应尺寸，Compose声明最终内容尺寸；构造size只在SDK首次创建生效，最大2048dp。Host在GraphicsLayer记录原始正文，在最终硬件Canvas离屏层统一施加DstOut及整体alpha后提交到SurfaceRenderTexture，以独立Stage VideoMaterial显示，SDK原附件负责尺寸/布局及真实组件内容，输入由实际Stage命中实体交给所属UI；不依赖代理opacity或系统ignoreFeathering旗标修深度。帧确认关联彩色GPU Surface的真实frame-commit和正文draw尺寸/revision/ticket，不能用空Stage ViewRoot帧代替。正文不按尺寸更换Attachment key或重建业务组合。
 
 - Host逻辑geometry与栅格contentGeometry分开；按实际Stage像素预算等比收敛栅格，保留精确物理宽高，正文/附属面板同步LocalDensity，输入、Popup与SDK挂载消费对应像素变换。缩放不重建业务正文或播放器解码buffer；GPU读回仅供显式Debug截图，不作为呈现路径。
 
 - 遮挡统一由ModelOcclusionRegistry注册稳定key/family/parent及caster/receiver能力；同family不生成关系，退役句柄不得删除同key新实例。按显示帧合并几何/成员/主体优先级/观察点变更后的最新请求，变更后保留30显示帧更新窗口，后台用等价二维截面判定前后投影重叠，只有多来源整窗面积并集用32×18有界栅格，结果核对身份、版本和持久priority；整窗35%/30%滞回、0.5目标及720ms曲线，同一来源family共享256×224 GPU轮廓遮罩，按普通固件十二方向4～28纹素扩边、纵横43tap/21半径模糊，弃用单圆及圆预算合并。羽化图像不作为命中遮罩，真实命中另按统一优先级做几何差集；Host局部DstOut必须隔离在离屏层。
-- 拖动目标及惯性位置上限8m；移动柄按住时滚轮可调整距离，正文滚动不接管。首页与未保存位置的新窗沿有效HMD水平朝向、眼睛高度前方2.2m生成并朝向用户，有效位姿前不挂载首页附件，去掉固定Stage左偏位置；放定后不跟头移动。
+- 拖动目标及惯性位置上限8m；移动柄按住时滚轮可调整距离，正文滚动不接管。首页与未保存位置的新窗按WorldSpace普通默认沿有效HMD完整前向1.75m生成，朝向复用原生pitch/roll角度权重；首页复用Shared880×600dp规格，默认物理宽高由公开像素米制差分及S(1.75)决定，不统一1.2m宽。首页不混用旧几何基准，普通Placement继续恢复，有效位姿前不挂载首页附件，放定后不跟头移动；依据见[默认生成规则](../../../../../../../../../../docs/research/full-stage-initial-placement.md)。
 
 - 关系记录区分真正的occluder/occluded和效果affected，高优先级后方窗被遮住时羽化整个低优先级前方主体，不以物理接触为门槛。每个接收成员用完整透视变换采样同一caster轮廓；排序只比较主体，创建/明确激活提升，悬停及失焦不清除；拖动柄/角标用64×64 GPU视觉叶采样同一轮廓场，原碰撞owner和hover变换保留。灰色缩放预览前移且不深度测试，frameReady不得提前隐藏busy预览。
-- 距离尺寸补偿使用独立root统一scale及固定生成基准，当前平方根曲线为项目近似，不能声称固件公式。缩放事务冻结补偿，buffer/Host测量尺寸不随距离重建；Placement保存基准与已应用scale。
+- 距离尺寸补偿使用恢复的WorldSpace窗口曲线(.8×max(d,.5)+.1)，除以同一生成基准曲线值，以独立root统一scale应用；正配置系数在比例中相消，产品保留8m上限，不重设抓取基准或累乘倍率。缩放事务冻结补偿，buffer/Host测量尺寸不随距离重建；Placement保存基准与已应用scale。
 
-- 手势径向用独立ModelHandOrbit消费InputDevicePose与HMD的半径差，按固件恢复的(1+4r)与双指数速度增益控制距离；不把dragAmount再当原始径向重复放大，鼠标保持固定半径。公式与默认常量、整组近似和待验证项见[当前依据](../../../../../../../../../../docs/research/full-stage-family-priority.md)。
+- 空间手势从dragAmount还原SDK角向轨迹，ModelSpatialDepth单独以公开InputDevicePose及HMD参考点恢复固件径向推拉并替换原事件半径，不在SDK已有径向增益上再次乘倍率；跟踪缺失冻结深度，恢复重建手部基准，起始样本迟到时以当前抓点初始化；普通PLANAR以平滑抓取点加缩放后的初始偏移定位root，不用窗口中心代替抓取点。位置最后样本在输入回调中写入Entity；方向权重不增加时间slerp。默认参数、系统底柄归属与产品硬边界差异见[真实消费者](../../../../../../../../../../docs/research/full-stage-native-motion.md)。
 
 - ModelContourRenderer只有串行离屏GPU队列，源轮廓、扩边、V/H模糊明确分pass，三张scratch复用，已发布HardwareBuffer不可变且等待真实SyncFence；不回读/CPU上传像素、不重复模糊同caster、不重合成Guest。Linux经v4 onFeatherTransition传新旧GPU引用、初始进度和精确目标身份，onFeatherBlend只更新进度，Host离屏层DstOut后用独立Stage材质显示，移除internal ignoreFeathering适配器，不反射隐藏Android接口/直调固件ABI。系统真实FOV、alpha孔洞、AGSL/硬件导入和性能未验不得标1:1，见[当前边界](../../../../../../../../../../docs/research/full-stage-contour-feather.md)。
 
@@ -52,8 +52,10 @@
 
 - HOVER_EXIT只说明对应输入路径退出；持续hover须核对该包有效射线是否离开实际Stage叶，同叶且仍可交互时保留，不向UI发退出或合成空闲MOVE。退化/无效空间被动包不是未命中的证据；有效离开、阻挡、隐藏/退役/暂停与Stage Window失焦仍清理，Exit不能产生新目标Enter。
 
-- Window/Stage鼠标运输包含ACTION_SCROLL并保留真实轴；Host走自身generic事件，Linux用SDK横轴原值/纵轴已取反的契约接公共androidScrollToWayland，普通滚轮发WHEEL及frame，不注入按钮或聚焦。模型拖动/Guest捕获时Window旁路，避免双送；缺少新空间目标时只重求同指针最后有效位置的真实碰撞。
+- Window/Stage鼠标运输包含ACTION_SCROLL并保留真实轴；Host走自身generic事件，Linux用SDK横轴原值/纵轴已取反的契约接公共androidScrollToWayland，普通滚轮发WHEEL及frame，键盘触控板按专用距离路径发FINGER，不注入按钮或聚焦。模型拖动/Guest捕获时Window旁路，避免双送；缺少新空间目标时只重求同指针最后有效位置的真实碰撞。
 
 - 输入取消、hover退出先解除所属状态再调用View；事件由取出它的清理操作独占回收，嵌套发送恢复外层dispatching。Up在onClick前释放捕获，不能在回调退役后恢复旧hover；绘制节点脱离后不invalidateDraw，不通过吞异常掩盖生命周期错误。
 
 - 场景注册不是进入就绪：本次STARTED/SUPPORTED真实HMD回调及首页定位、可见正文真实GPU首帧完成后才markReady，暂停/解绑撤销。定位不得用绝对头显高度猜测有效性；追踪回调只写本会话volatile样本，主线程tick改Entity，暂停移除监听并隔离迟到样本。Shared入口在整个事务成功前保留，失败关闭本次Stage；已就绪时不重复openStage，首次眼动授权在首页就绪及切换完成后请求。
+
+- PICO键盘触控板优先识别TWO_FINGER_SWIPE或gesture距离/比例轴，按device/pointer/downTime固定初始真实命中目标，零轴DOWN/UP/CANCEL不转点击；处理全部历史采样，退役/暂停清理。Linux复用decodePointerAxis及触控板速度设置，以FINGER和独立axis帧发送；Host按自身栅格比例和ViewConfiguration系数换算为本地滚动事件。普通滚轮刻度路径保留，不把距离像素乘8当刻度，也不以整张Stage视口尺寸缩小窗口滚动。

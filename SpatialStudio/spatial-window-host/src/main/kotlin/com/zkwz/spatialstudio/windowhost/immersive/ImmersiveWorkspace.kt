@@ -50,7 +50,7 @@ class ImmersiveWorkspaceActivity : ComponentActivity() {
 fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit = {}, management: @Composable () -> Unit) {
     val activity=LocalContext.current as ComponentActivity
     val density=androidx.compose.ui.platform.LocalDensity.current
-    val size=with(density) {androidx.compose.ui.unit.IntSize(1200.dp.roundToPx(),760.dp.roundToPx())}
+    val size=with(density) {IntSize(WindowContainerSpecs.LAUNCHER.widthDp.dp.roundToPx(),WindowContainerSpecs.LAUNCHER.heightDp.dp.roundToPx())}
     val chromeSize=with(density) {IntSize(76.dp.roundToPx(),52.dp.roundToPx())}
     val dockSize=with(density) {IntSize(340.dp.roundToPx(),360.dp.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
@@ -68,6 +68,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
         onDispose {scene.clearNativeFocus={}}
     }
     val provider=activity.applicationContext as SpatialWindowHostProvider
+    val touchpadSpeed by provider.linuxTouchpadScrollPercent.collectAsState(TouchpadScrollSpeed.DEFAULT)
+    LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
     val soft by provider.linuxSoftKeyboardOnClick.collectAsState(false)

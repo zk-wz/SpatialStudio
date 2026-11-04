@@ -41,6 +41,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private val retired=mutableListOf<Pair<Target,Long>>()
     val hitEntity get()=drawable
     val visible get()=drawable.enabled && target?.framed==true
+    val inputSize get()=target?.let {androidx.compose.ui.unit.IntSize(it.width,it.height)}
     private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
     private var hitLease: AutoCloseable?=null
     private class Target(val scene: ImmersiveScene,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {

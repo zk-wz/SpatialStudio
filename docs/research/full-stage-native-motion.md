@@ -1,63 +1,101 @@
-# Full Stage 窗口交互的固件静态参考
+# Full Stage底部拖动柄的固件依据
 
-> 更新：2026-11-03；输入为用户提供的20261001 OTA解包镜像。本记录只说明静态观察与实现参考，不代表设备运行、窗口手感或Gate通过。
+> 更新：2026-11-04；P6-039；用户指定20261001 OTA。本记录区分静态恢复、产品实现和待用户运行确认；不构成设备Gate或Release通过。
 
-## 问题与停止线
+## 问题、输入与工具
 
-本轮只核对拖动目标与显示位姿是否分离、是否存在原生插值/追赶，以及选择期间如何沿原目标的延展平面计算坐标；不扩张到其它系统服务，不修改固件，不运行设备实验。找到可复用机制后停止；未恢复的配置值保持未知。
+用户报告Full Stage用手势拖动底柄时，移动轨迹及惯性仍明显不同于Shared Space。本轮只追底柄到窗口位置/旋转、松手与逐帧更新，不执行固件、启动应用或运行测试。停止线是找到实际消费者、恢复可实施的数学和默认值，并完成Debug仅安装；运行配置及头显效果保持待验证。
 
-## 输入身份与工具范围
+| 输入 | 来源 | SHA-256 |
+|---|---|---|
+| `WorldSpace.apk` | `system.img!/system/priv-app/WorldSpace/WorldSpace.apk` | `c722d1dd6b6443865a5ae28fa3efaf3f124ec8264536a8a1b69a59deb93dd8fa` |
+| `libworldspace.so` | APK的`lib/arm64-v8a/` | `b2fb7a7eef0ce947d382d9a9b05b5c1049f48ce6e0ffd87e859eb94c27953bda` |
+| `com.pico.spatial.runtime_service.apex` | `system_ext.img!/apex/` | `aded7bbd2bf1d80bc64be2911b884dd5da9d0e0ef2e8e543490cf2e472a36a18` |
+| `SpatialRuntimeService.apk` | APEX | `ceb6f12eb369e64778fadad6f53f408ca296995d98c8ac10f79dae77a279b9b9` |
+| `libspatial-runtime.so` | Runtime APK的`lib/arm64-v8a/` | `c14b48ee51b404231d5c2976ad19d0c8af1ea299a69f68904aac2e06e1612233` |
 
-| 制品 | SHA-256 |
+从指定EROFS镜像只读提取，并核对已有运行库与原APEX身份。使用REA 6.8.0的IDA provider、直接IDA MCP/Hex-Rays及Capstone交叉核对；IDA最初提示许可未接受，用户处理后重试成功，自动分析与反编译均就绪。Ghidra运行库导入遇到客户端450秒截止，随后因已定位更准确的小库而显式关闭并确认所属进程结束，不重复冷导入、不把未完成导入当作证据。IDA元数据类型仅用于解释ARM64的三浮点返回，不修改固件原始字节；反编译遗漏的寄存器返回分支均以原指令复核。
+
+REA Evidence是静态数据库观察，不是执行记录。主要编号：窗口组默认 `ev_d397d231d3ee9228cbb16dff3c4a132e59554cf4b54b90c4ae71d2fc1d3da8bc`；底柄owner `ev_07dd5dc41507f9341c10f3c4d07d72886ea35b560e38f3f0d4800b0e57ae3ba4`；构造 `ev_d7cfc1bbf7b573bd48e30385ab312db4ba7ff08a89de6d85836d534e9af50b57`；开始 `ev_eabf6d95168567741fb208df017cbe3923201be4d22c40600a5ff90de8e53115`；移动 `ev_1700c763b19b15c93dea91f859ad47151c78aa6f7375ab4eace9b39fbc60a985`；释放 `ev_0f1627e02e89a48b14cc4a33f5d332bedc43ec2637a722d1cc5866d06f4d12fd`；逐帧更新 `ev_f75edfca16b61f5493a87e9cab82dbe593ec5b8b35c2e8a591c47e154f782d3b`；朝向 `ev_ee93c50b623a9cda71779369cd1d8c1e30e238dcd2dcefc56a75357f16f64b2e`。Adapter不证明全部间接调用、运行可达性、数据库原始性或运行时配置；这里的归属另由明确调用和导出符号交叉验证。
+
+## 实际底柄消费者
+
+`ContainerGroup::initialize`在`0x31cb08`调用`CaptionBar::setControlTargetNode`，`0x31cb10–0x31cb20`设置PLANAR及dragType=1。`CaptionBar::setControlTargetNode 0x2f36bc`在`0x2f36f0`调用`DragComponent::setControlTargetNode`。普通窗口的`ChromeControls::create 0x2f6be4`也使用该入口；其dragType可由容器配置覆盖。因此本轮找到的是系统底柄实际控制器，不是邻近的通用输入稳定器。
+
+| 函数 | 地址 | 责任 |
+|---|---|---|
+| `DragComponent`构造 | `0x3a51d8` | 默认配置 |
+| `onDragBegin` | `0x3a6410` | 保存原生抓取点及平面锚点 |
+| `onDragging` | `0x3a7d8c` | 消费位置、跟随及记录速度 |
+| `getTargetPosition` | `0x3a8800` | 软边界纠正 |
+| `getTargetRotation` | `0x3a8990` | 空间方向权重 |
+| `onDragEnd` | `0x3a91f4` | 释放速度门槛与启动惯性 |
+| `update(float)` | `0x3ab088` | 速度积分、衰减与边界回归 |
+
+SystemUI接收的`SDCaptionBarEventDTO`只有容器/组/事件四个整数，其处理更新状态、教程和统计，不包含连续位置。`libspatial.eal.fully.so`的`TransformForRenderSystem::UpdateWorldTransformForRender 0x39ce950`从世界矩阵直接写入显示变换；已检查出口没有后置惯性，不能把项目55ms响应安到该层。
+
+## 移动及平面抓取锚点
+
+`onDragging 0x3a7f08`读取`SpatialDragEvent::getLocation3DGlobal()`。设H为当前头位置，R为本次原生事件位置，P/T/U分别为前次事件位置、纠正目标和平滑目标，`0x3a7f28–0x3a80bc`恢复的公式为：
+
+```text
+k = min(1, length(T-H) / length(R-H))
+A = T + k * (R-P)
+Q = H + normalize(R-H) * length(A-H)
+Q = correctBoundary(Q)
+T = Q
+U = 0.3 * Q + 0.7 * U
+P = R
+```
+
+0.3来自构造偏移`+0x70`，每次输入事件应用一次，不是按秒计算。普通PLANAR在开始时保存`anchor = (root0 - grab0) / scale0`，移动时计算`root = U + scaleNow * anchor`，见`0x3a683c–0x3a68ac`和`0x3a8134–0x3a8264`。平面分支不把root中心绕头旋转，也不随新的窗口旋转再旋转该抓取offset；含旋转矩阵的分支只用于VOLUMETRIC且dragType=0。
+
+边界函数从当前root的半径d、抓取开始半径B及保存的L计算`upper=max(min(d,B),softMax)`、`L=min(softMin,max(max(d,B),L))`，L初值为`min(B,softMin)`；若d越界，把root到对应边界的偏差加到Q。构造默认softMin=.4m、softMax=6.5m，正常边界为.45m/6m；setter可覆盖。它纠正事件目标，不能误写为直接限制Q半径。`getSmoothPosition 0x3abad0`虽有导出，直接调用扫描没有发现当前移动路径使用它，不据函数名替换实际的0.3插值。
+
+SDK BOM仍为6.1.9；项目缺少知识版本选择器，本轮不修改全局工具配置。已联网读取[官方中文语料](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)和[空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)，其位移示例消费dragAmount；锁定SDK的GestureHelper从实际事件position3d构造RuntimeDragData，raw设备位姿是另一字段。本项目在既有Local View→owner米制转换后，从开始抓取点累计dragAmount还原SDK角向轨迹；ModelSpatialDepth从公开raw手部位置独立恢复球面径向，替换原事件半径，避免重复增益。Stage实体与系统底柄的实际运行配置仍未证明；当前实现与边界见下述径向修订。
+
+## 松手惯性
+
+`onDragging 0x3a8394–0x3a8430`按新root位置与原控制节点位置计算方向及`speed = distance / GetFrameDeltaTime()`。`onDragEnd 0x3a93ec–0x3a94e4`将速度上限裁为20m/s；低于2m/s清零，达到门槛才设置速度动画状态。`update 0x3ab3d8–0x3ab404`执行`position += direction * speed * dt`，随后`0x3ab44c–0x3ab468`每次update令`speed *= .9`，低于.01m/s停止。这是独立松手滑动，会超过最后输入时的位置；不向旧目标产生回拉力。
+
+这些默认值来自同一构造的`+0x74=.9`、`+0x78=20`、`+0x7c=2`；.9是逐显示更新衰减，不能换成自定固定毫秒阻尼。边界回归另走`SmoothingHelper::SmoothTo`，权重`1-pow(coefficient,dt)`，位置回归默认系数1e-5，旋转恢复.001；越界回归不能误认为窗口任意急停后的弹簧。
+
+## 朝向
+
+`getTargetRotation`直接由当前root、头位姿和配置计算，没有上一帧四元数或dt。窗口组默认dragType=1；相对头部水平前向的有符号仰角p决定pitch权重：[-10°,15°]内为0，向-30°/30°渐增至1；roll权重在[-40°,30°]内为0，向-70°/50°渐增至1。方向为`vectorSlerp(horizontalDirection,rootDirection,pitchWeight)`，up为`vectorSlerp(worldUp,headUp,rollWeight)`，再用右手`SafeQuatLookAt`；这些slerp是空间方向混合，不是时间跟随。普通平面不会因略高或略低就一直完全仰俯正对头部。
+
+## 产品实施及证据边界
+
+`ModelSpatialDrag`采用上述0.3跟随、普通平面缩放锚点、角度权重及独立释放惯性，上游由SDK角向轨迹与ModelSpatialDepth径向适配合成；输入回调立即写Entity，显示帧只积分释放阶段，避免最后MOVE在暂停或重新抓取前丢失。速度使用现有呈现帧的实际时间差，不用UI回调间隔代替原生FrameDeltaTime。取消、后台及最小化清理惯性和呈现时钟，恢复不累计暂停秒数；重新抓取建立新的锚点和速度。没有记录手/眼/位置样本。
+
+产品继续执行.45～8m硬边界，碰界停止惯性，不照搬固件6/6.5m的越界后回归；这是既定产品策略。鼠标已按[鼠标专项证据](full-stage-mouse-native-motion.md)改为绝对Move单流及同一底柄消费者，不再附加55ms或固定中心半径。距离尺寸采用[已恢复的WorldSpace曲线](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)，以原生成尺寸归一，不把输入增益当作尺寸公式。近共线方向保留现有旋转，未复刻系统全部fallback分支。
+
+| 调查问题 | 结论 |
 |---|---|
-| `system_ext.img`内`/apex/com.pico.spatial.runtime_service.apex` | `aded7bbd2bf1d80bc64be2911b884dd5da9d0e0ef2e8e543490cf2e472a36a18` |
-| APEX内`SpatialRuntimeService.apk` | `ceb6f12eb369e64778fadad6f53f408ca296995d98c8ac10f79dae77a279b9b9` |
-| APK内`lib/arm64-v8a/libspatial-runtime.so` | `c14b48ee51b404231d5c2976ad19d0c8af1ea299a69f68904aac2e06e1612233` |
+| 是否定位系统底柄真实位置消费者 | 已回答：WorldSpace CaptionBar→DragComponent |
+| 跟随、平面锚点及释放数学 | 已回答：静态默认与主PLANAR分支 |
+| 系统窗口组默认朝向模式 | 已回答：PLANAR、dragType=1 |
+| Stage输入轨迹和系统底柄配置是否相同 | 已发现按ClientSceneMarker区分球面/线性，实体枚举与当前运行覆盖值未证明；产品显式替换径向 |
+| 最终头显移动、惯性及帧率 | 待用户手测；不能由构建或安装证明 |
 
-REA 6.8.0的只读doctor确认Codex注册一致，但该次调查无REA MCP；本机IDA batch因尚未接受许可证拒绝执行，未改配置或许可证。REA Ghidra首次导入在330秒启动预算内未完成，已结束并清理所属进程，不重复冷导入。本记录的函数观察来自原始ARM64指令、ELF重定位、字符串引用和Capstone反汇编；未把字符串存在、导出清单或超时当作运行证据。REA唯一成功的原生结果是`libspatial.eal.client.so`静态导出清单（SHA-256 `9028fa723235ac85513a2c15e7434e63f39cec88d67b1d1570cc12e1a0e99541`，Evidence `ev_8bb8ae2fd06b8bce27b6eb79edffb3b2af282af3b6a740fec84de7dae1552514`）；其21275条可见动态导出不覆盖隐藏/局部符号，也不能证明运行可达性，不能为下文局部反汇编结论背书。另以现有JADX 1.5.6查阅固件`pico-ext-framework.jar`和`pico-ext-services.jar`，反编译产物仅留项目临时目录，不入Git。
+## 上游输入层与延展平面
 
-## 拖动：已确认的轨迹机制
+运行库`HandleRayPoseStabilizer 0x9b0164`的3帧启动追赶属于手柄输入，默认阈值为.6°、8°/s、5mm、.12m/s；释放清空状态，不提供窗口惯性。`IncrementalInput 0xb6c9d0`在球面轨迹前分别过滤颈部`headPosition+rotate(headRotation,(0,-.15,.07))`和手部位置；使用`h=20*dt`，先低通过滤`input-previousFilteredPosition`，再按`.01+3*length(filteredDelta)`改变位置截止参数，指数常量为-4.355172157287598，差值未除dt。这些属于上游事件生成；产品径向适配直接读取raw设备位姿并使用手部过滤器，覆盖原事件半径，不能把过滤及增益再次应用到SDK已经放大的径向位移。
 
-原生类型字符串`spatial::interaction::internal::IncrementalTrajectoryCalculator`位于`libspatial-runtime.so`的`0x3c3f1e`；但0x9b0164起的Update经本轮RTTI/构造复核属于HandleRayPoseStabilizer，不能据邻近字符串归入窗口显示惯性。该输入稳定器包含`Update HELD -> DRAGGING`和`Update DRAGGING catchUp`日志引用。HELD阶段保持已保存的位姿，角度、角速度、位移或线速度超过对应配置阈值时进入DRAGGING。`0x9b04a0`起把配置追赶帧数N写入remaining；`0x9b0508`起在remaining大于0时计算`t = 1 - (remaining - 1) / max(N, 1)`，旋转使用四元数球面插值，位置使用线性插值，然后remaining逐帧减一。`0x9b0724`至`0x9b0750`可直接观察位置插值的减法、乘加和结果写回。
+`IncrementalTrajectoryCalculator::BeginDragSetting 0x9b1a2c`保存按下实体，平面选择的`getTarget 0x9b32d8`经`0x9e50a0/0x9e5334`以保存实体当前世界变换求无限延展平面交点，没有矩形边界裁剪；3D选择返回轨迹目标。它支持选择期保持目标身份，但不证明公开SDK已暴露系统鼠标平面owner配置。`SmoothDelayDriver`属于follow_head，也不能作为底柄的惯性来源。
 
-该输入稳定器的release分支清除阶段与remaining，日志为`Update released: prevPhase={} -> IDLE, dt={}`；本轮没有证据证明它提供松手后的惯性运动。N及四项阈值默认值现已恢复为3帧、0.6°、8°/s、5mm、0.12m/s，也未闭合原生窗口拖动如何选择该计算器及配置的完整调用链，因此不能把它称为已还原的系统窗口完整曲线。
+## 推拉费力的径向修订
 
-`ApplySphericalDrag3D`所在函数从`0x9b2640`开始，更新保存的目标世界坐标；`0x9b2420`所在更新路径与其共用距离和手部运动计算。`0x9b2b08`起可观察设备帧时间转换、速度计算及增益应用。辅助函数`0xbf3050`按距离生成至少为1的增益，超过距离阈值时为`1 + slope * (distance - threshold)`；`0xbf308c`再按速度和帧时间计算另一增益。它们属于输入目标生成，本轮没有找到可直接移植为窗口显示层时间常数的55ms等固定值。
+用户在距离尺寸曲线接入后反馈：最近推到最远需要反复抬手，Shared Space明显更省力。源码及锁定SDK字节码没有窗口scale除入dragAmount的路径，不能把该现象归结为尺寸补偿缩小了输入；先前“SDK位置与系统底柄上游等价”的实现前提尚未成立。本轮继续使用REA的IDA provider恢复分发器、默认配置和径向参考点，没有运行目标代码或动态取证。
 
-另一个确有位置lerp及旋转slerp的类型是`spatial::framework::follow_head::SmoothDelayDriver`：RTTI位于`0x10ddad8`，虚表指向`0x107b014`；`0x107b240`起按`max(位置差长度 * 0.5, 配置最小时间)`设置一次插值时长，`0x107b2e0`起按已过时间/时长插值。这属于头部跟随能力，不作为原生窗口拖动参数依据。
+`IncrementalTrajectoryCalculator::RefreshMoveLocation 0x9b1d94`在正常3D选择路径先检查目标有效性和全局DragDrop状态；无有效目标或DragDrop开启走球面。有效目标存在ClientSceneMarker且其+0xc等于1时走球面0x9b2090，否则走线性0x9b2420，包括有效目标缺少marker时。0x94165c/0x9b2108是marker的Has/Get；0x104ee90–0x104eeb4及0x1052c24显示+0xc来自ClientSceneDescriptor首整数，并非公开Interactable设置。没有证明该整数1对应哪种公开容器枚举，也没有读取当前设备的运行覆盖值；不能写成“Stage没有增益”或把Java ordinal当作native枚举。
 
-本项目可参考的结构是目标位姿与逐显示帧呈现分离，并对位置和旋转分别插值；本项目自选的响应时间和停止/释放阻尼收敛策略应明确作为拟真设计，不能宣称与原生窗口默认曲线相同。
+构造0x9ed528的球面径向配置为(a=0,w=1.7,M=2,b=1,k=2,threshold=0,slope=4)，线性XYZ各为(0,1.275,1.5,.75,2,0,2)。距离项分别为1+4r与1+2r；速度项分别为1+1/(1+exp(-2exp(2v/1.7)))与.75+.5/(1+exp(-2exp(2v/1.275)))。0x9b2570–0x9b25c4证明线性路径也有增益，且按世界XYZ速度分别计算，不能简单给整个向量乘固定常数冒充球面。
 
-## 选择期间：保存目标实体并求延展平面交点
+球面0x9b2640默认pivot为headPosition+rotate(headRotation,.08×Forward+.02×Down)，不是直接以眼睛为径向基点；已交叉核对同APK的libspatial.foundation.so（SHA-256 a31ed09e9f362a76c485e7dd66975545581d10f6ec9c65ff49b98056c1be3576）导出常量：ForwardVector在0x8224a4为(0,0,+1)，DownVector在0x822498为(0,-1,0)，所以实际offset=(0,-.02,+.08)，不能把SDK视觉前向−Z代入该原生常量；内部开关可改为filteredNeck，此分支当前配置未证明。0xb6a7a8/0xb6a7e8只保存当前和上一帧hand/pivot；0x9b2abc–0x9b2b04的Δh确为length(filteredHand−pivot)的逐帧差，0x9b2b2c–0x9b2ba4按球面两项增益积分r并以当前手部距离为下界。手部先使用前述adaptive filter，不把原始手抖直接放大。
 
-`BeginDragSetting`函数`0x9b1a2c`在`0x9b1ad8`至`0x9b1aec`把按下时的目标SceneEntity保存到对象偏移`+0x1b8/+0x1c0`，并保存目标世界坐标。目标位置getter `0x9b32d8`读取`isSelect3D`标记`+0x1ad`：3D选择直接返回目标坐标；平面选择把保存的SceneEntity交给`0x9e50a0`。选择期更新调用点`0xbfc590`复用这个getter，未改用新的hover命中实体。
+新增ModelSpatialDepth保留SDK目标的方向，以独立积分的球面r替换目标到pivot的半径，然后交同一个WorldSpace消费者；不会在SDK原径向上叠乘。抓取初始r来自真实抓点，scale只用于下游PLANAR锚点，不参与手位移或增益。缺失/全零手位姿不积分，恢复时重建物理基准；首次有效样本迟到时从当前抓点建立适配，不跳回初始抓点。上限继续8m；距离尺寸曲线及用户手动尺寸保持。
 
-`0x9e50a0`从射线姿态建立方向，`0x9e5174`读取保存实体当前的世界位置和旋转，再由`0x9e5334`计算射线与该实体平面的交点。`0x9e5438`计算参数t，拒绝负t后在`0x9e544c`至`0x9e5460`写回`origin + t * direction`；观察范围没有窗口矩形边界裁剪。这支持原目标的无限延展平面投影，无需增大碰撞体。
+本次没有重建球面完整角向参考帧、启动死区和运行时属性：角向仍由SDK提供；滤波及径向速度使用现有显示帧dt，SDK事件与运行时输入帧节奏是否一致未测量。这是有固件数学依据的径向替换，不能标作全链路1:1或已确认当前故障根因。Shared对照、单次舒适推拉覆盖、头部移动与手跟踪恢复仍待用户测试。
 
-保存的是目标实体身份，求交时读取实体当前变换；这不等于把世界平面永远冻结在按下位置。对缩放手势固定按下平面可作为本项目实现选择；对拖动则需明确输入求交平面与实际显示位姿的关系。普通Compose手势是否已让系统可见鼠标采用同一投影、SDK是否公开平面owner入口，本轮没有证明。
-
-固件`android.view.SpaceView/SpaceViewImpl`、`SpaceInputManagerImpl`及`SpaceViewRootImplImpl`的有界检查未找到可供当前应用直接采用的鼠标平面锁定API；后者确实按`SpacePointerInfo.viewZRenderNodeId`定位真实AndroidComposeView及Attachment内容。此负面结果只覆盖已读包装层，不代表系统不存在其它内部接口。
-
-## Host原生面板静态补充
-
-SDK6.1.9 core classes.jar SHA-256为`2263b8e81ee15c4ca5387e5a8dd621ada5eeb4e9eaff6988c23d72a8097e997e`；所选固件`system.img`内`/system/framework/pico-ext-framework.jar` SHA-256为`b7337aa8926a0d232814c77ab570ba908e644ea4a3a47cf0f962b114a5c77deb`。普通javap/JADX静态观察确认：V2 attachment delegate仅传代理Entity位姿给ViewLink，不转发OpacityControllerComponent；实际ViewLink把内容加入Activity，与Stage共用ViewRoot，没有独立面板GPU提交API。legacy ViewAttachment有独立窗口，当前目标设备日志实际出现此路径，不能将V2说明覆盖所有后端。
-
-Host在实际Compose绘制层记录并回放透明度；在已记录目标尺寸正文的draw中登记所在ViewRoot的硬件帧回调，主动使非零根区域失效，不再依赖零尺寸sentinel。SDK按key缓存构造size，当前仍用稳定key、自适应面板与正文声明尺寸，并按实际Stage像素预算统一正文/附属密度，保留独立的精确物理尺寸。更换key后的movableContent在本设备观察到正文重建，未采用该路径；业务状态不依赖跨SDK子Composition迁移。静态分析不替代最终像素、点击或播放器状态验证。
-
-## 后续验收
-
-本轮产品修改仍须由用户手测确认快速与慢速拖动、停止越过与收敛的手感、缩放半透明预览及恢复、跨越其它窗口时的鼠标平面与输入所有权。静态参考不证明系统最终光学合成，也不改变现有Release验收状态。
-
-## 距离尺寸与鼠标球面修订
-
-2026-11-03的追加静态调查已确认scaleType默认AUTOMATIC及DYNAMIC/FIXED枚举、DMM单位换算和部分worldScale读取；最终距离→物理尺寸函数仍未恢复。输入增益、双手缩放、hover的DistanceScale及调试网格均已区分，不能据其数值声称原生尺寸函数。制品身份、函数地址、工具边界及当前平方根近似见[距离补偿调查](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)。
-
-当前鼠标位置拖动改为绝对射线驱动、固定半径的球面旋转，显示惯性投回同一球面；缩放继续使用延展平面，手势3D路径保留。上述是针对用户反馈的项目修订，未把球面/平方根参数称为完整原生还原；Debug构建安装不代表动态体验通过。
-
-## 手势径向默认增益
-
-本轮进一步恢复ApplySphericalDrag3D的手部半径差、距离增益与速度增益，以及0x9ed528构造中的径向默认(a=0,w=1.7,M=2,b=1,k=2,threshold=0,slope=4)。产品ModelHandOrbit据此使用r += Δh × (1+4r) × [1+1/(1+exp(-2×exp(2v/1.7)))]，并维持8m上限与独立鼠标路径。输入设备位姿和dragAmount分开消费，实际坐标、运行配置及手感待用户确认；公式地址、构造链、输入转换和部署证据见[手势径向映射](full-stage-family-priority.md#手势径向映射)。该增益不是距离尺寸补偿函数，后者仍为项目平方根近似。
-
-## 急停单向续滑与输入稳定器复核
-
-当前已删除项目欠阻尼弹簧，保留55ms移动响应并在停止后单调追完显示误差，没有越过目标后的恢复力。55ms不是固件急停常数；原生窗口显示层停止参数仍未知。0x9b0164输入稳定器的三帧启动追赶与左右手构造参数、Host内部旗标适配及交付边界以[本轮静态记录](full-stage-contour-feather.md)为准。
+新增REA Evidence：分发ev_521617aeb18ddfe3409370975bcf9bf841cc8a825bf531fc6cc013da77b5695d，线性ev_67fe875c262c3b06b6cc686d0a4958eceaa8a4f79299b6a4340162c46beb1788，球面ev_463c561188b96c7ba203f32e8f54c55748be381b22bc5d85553405d2bce2a3ec，构造ev_d0f917976f24626405796dabc2ce96b58d03a7685e2631b5eddd3cc7522bb77d，参考点记录ev_d3945181d9023fd06d1e84b46b5085e8cc5aad1e6660a67a123241b60c59d05a及ev_d29f8c271ed785f984df438d4f3fa01dfaaac594339546c40dbf8e9f6683c7ac。ARM64多浮点返回缺类型处以指令复核；ClientCommand处理函数反编译失败，枚举来源仅由原指令确认，没有重试同一失败请求。证据已导出，所属IDA会话已关闭。
