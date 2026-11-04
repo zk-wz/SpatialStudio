@@ -1,6 +1,13 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+
 import com.zkwz.spatialstudio.windowhost.workspaceNavigationHover
+import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
+import com.zkwz.spatialstudio.windowhost.workspaceButtonColors
+import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
+import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
+import com.pico.spatial.ui.design.SideNavigationItemDefaults
 import androidx.compose.foundation.Image
 import com.pico.spatial.ui.design.SideNavigation
 import com.pico.spatial.ui.design.SideNavigationItem
@@ -26,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.ProvideTextStyle
 import com.pico.spatial.ui.design.LocalTextStyle
@@ -68,16 +74,21 @@ fun ManagementSubheading(text: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Modifier.managementNavigationHover(): Modifier = this.workspaceNavigationHover()
+fun Modifier.managementNavigationHover(): Modifier = this.workspaceControlFeedback()
 
 /** Shared compact navigation for App Center and Settings. */
 @Composable
 fun <T> ManagementNavigationPanel(entries: List<T>, selected: T, onSelect: (T) -> Unit,
     icon: (T) -> Int, label: @Composable (T) -> String) {
+    val palette=workspaceComponentColors()
+    val colors=if(workspaceUsesRaster())SideNavigationItemDefaults.colors(unselectedContentColor=palette.labelPrimary,
+        unselectedContainerColor=Color.Transparent,selectedContentColor=palette.labelPrimary,
+        selectedContainerColor=palette.fillSecondary)else SideNavigationItemDefaults.colors()
     Column(Modifier.width(130.dp).padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SideNavigation(Modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 12.dp, top = 8.dp, end = 6.dp, bottom = 8.dp)) {
             for (item in entries) {
                 SideNavigationItem(selected = selected == item,
+                    colors = colors,
                     modifier = Modifier.width(104.dp).managementNavigationHover().clickable { onSelect(item) },
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     leading = { Image(painterResource(icon(item)), contentDescription = null, modifier = Modifier.size(20.dp)) },
@@ -104,7 +115,7 @@ fun ManagementButton(
     }
     val ink = if (tone == ManagementButtonTone.DANGER) Color(0xFF813A35) else ManagementInk // design-style: fixed-figma-color danger-ink
     val colors = when (tone) {
-        ManagementButtonTone.PRIMARY -> ButtonDefaults.buttonColors()
+        ManagementButtonTone.PRIMARY -> if(workspaceUsesRaster())workspaceButtonColors() else ButtonDefaults.buttonColors()
         ManagementButtonTone.SECONDARY -> ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)
         ManagementButtonTone.DANGER -> ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink)
     }

@@ -25,6 +25,7 @@ internal fun runningWindowItems(
     .map { record ->
         val source = when (record.contentSource) {
             WindowContentSource.LINUX -> "Linux 应用"
+            WindowContentSource.HOST_RENDER_DEMO -> "Host 渲染对照"
             WindowContentSource.HOST_FILES -> "文件管理器"
             WindowContentSource.HOST_MEDIA -> "内置媒体"
             WindowContentSource.HOST_IMAGE -> "截图贴图"

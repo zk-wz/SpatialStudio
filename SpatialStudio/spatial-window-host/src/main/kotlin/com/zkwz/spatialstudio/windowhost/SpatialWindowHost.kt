@@ -553,6 +553,25 @@ class SpatialWindowHost(
     internal fun screenshotPinFile(id: WindowId, token: String): java.io.File? =
         screenshotPins[id]?.takeIf { it.name == token }
 
+    fun placeDiagnosticWindow(id: WindowId,lateral: Float): Boolean =
+        BuildConfig.DEBUG && workspace.presenter?.placeDiagnostic(id,lateral)==true
+
+    /** Debug callers register this diagnostic explicitly; it uses the ordinary Host lifecycle. */
+    fun openRenderComparison(): WindowId {
+        registry.windows.value.values.firstOrNull {it.contentSource==WindowContentSource.HOST_RENDER_DEMO && it.state !in setOf(WindowState.CLOSED,WindowState.CLOSING)}?.let {restoreWindow(it.windowId);return it.windowId}
+        val spec=WindowContainerSpecs.RENDER_COMPARISON
+        val id=Ids.newWindowId()
+        val tag=containerTag(sessionId.raw,id.raw)
+        registry.onOpenRequested(id,WindowContentSource.HOST_RENDER_DEMO,spec.containerName,tag,PARENT_ID_MAIN,title="Host 渲染对照")
+        val bundle=Bundle().apply {
+            putString(BUNDLE_KEY_WINDOW_ID,id.raw);putString(BUNDLE_KEY_PARENT_ID,PARENT_ID_MAIN)
+            putInt(BUNDLE_KEY_WINDOW_WIDTH,960);putInt(BUNDLE_KEY_WINDOW_HEIGHT,640)
+        }
+        try {openTaggedContainer(id,spec.containerName,tag,bundle);registry.onContainerOpened(id)}
+        catch(error: Throwable){onHostWindowDestroyed(id);throw error}
+        return id
+    }
+
     fun openFileManager(directory: String = "/home/spatialdesktop", title: String = "文件管理器"): WindowId {
         val id = Ids.newWindowId()
         val spec = WindowContainerSpecs.FILE_MANAGER
@@ -672,6 +691,7 @@ class SpatialWindowHost(
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
             val sizing = LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1200), bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 800)).normalized()
             when (registry.windows.value[id]?.contentSource) {
+                WindowContentSource.HOST_RENDER_DEMO -> presenter.openHost(id,sizing) {com.pico.spatial.ui.design.PicoTheme {RenderComparisonBody()}}
                 WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) { HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "/home/spatialdesktop") }
                 WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {
                     HostedMedia(this, id, bundle.getString(BUNDLE_KEY_MEDIA_PATH), bundle.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) })

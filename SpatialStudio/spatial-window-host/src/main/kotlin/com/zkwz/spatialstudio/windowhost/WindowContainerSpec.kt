@@ -19,6 +19,9 @@ data class WindowContainerSpec(
 )
 
 object WindowContainerSpecs {
+    val RENDER_COMPARISON = WindowContainerSpec(
+        "render-comparison",480,320,false,true,ContainerResizeType.ContentMinSize,
+    )
     val TRANSLATION = WindowContainerSpec(
         containerName = "translation", widthDp = 344, heightDp = 472,
         materialBackground = false, captionBarAutoHide = false,

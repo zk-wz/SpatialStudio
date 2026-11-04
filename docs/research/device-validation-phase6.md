@@ -1,5 +1,166 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## Full Stage两类动画对照应用静态交付
+
+2026-11-04，用户确认可见路径恢复版“相对而言确实比较好了、流畅度很接近原生”，要求按分析继续优化，但先制作可持续追踪的专门TODO，并提供Host同类窗口与Linux调试应用，用持续动画和悬停/点击反馈主观比较；入口由控制面板提供，不列应用中心，进入沉浸自动打开沿原要求保留。该反馈作为用户体验基线，不扩展为实测FPS/GPU预算或全部设备Gate通过。
+
+先建立[专项TODO](../progress/phases/phase-6-rendering.md)，P6-041负责两类对照、P6-042～P6-050保留回调/缓存/几何/采样/录制/GPU依赖/所有权/替代出口等计划；根AGENTS、README及阶段入口已索引“优化full stage的渲染策略”。本次只交付对照，后续优化没有开始，本轮未改动既有正文捕获和GPU提交过程，工作区其它输入修订保持。
+
+Host RenderComparisonBody使用相同原Compose宿主、ModelHostedSurface和SDK按钮；Shared可用普通Planar容器打开。Linux为本轮从native/gpu-probes/render_demo.c交叉编译的真实AArch64 glibc Wayland EGL/GLES客户端，普通GUI启动沿原GPU环境、Zink→Turnip、单PRoot/Smithay，不走CPU像素绘制或用Host画面冒充Linux。固定逻辑场景960×640、扫描周期4秒、正弦光点/起伏条及PULSE/PAUSE/SPEED反馈相似；不同字体、圆角和工具包不构成等负载benchmark。Linux明确拒绝软件renderer，实际驱动及shader执行仍未运行验证。
+
+两类入口由Debug组合根通过RenderComparisonControls提供给Full常驻控制面板，按钮为“Host 对照”和“Linux 对照”，显示打开中状态、同类窗口已存在时恢复；不注入应用目录或desktop入口，应用中心不给出两个条目。Host使用类型化HOST_RENDER_DEMO，Linux固定argv复用普通受监督GUI/GPU准备，不下载软件包、不改变驱动/rootfs版本。Release控制器和自动打开为空，Linux二进制只归Debug资产；没有构建Android Release。正常用户启动后的离线供给按原GuestProvisioner核验/stage可选文件，APK安装不运行Guest。
+
+Stage启动钩子等待真实首页ready与切换完成，每次间隔2.5秒顺序打开，按实际WindowId映射后尝试在真实HMD两侧定位；不持续跟头移动，不修改普通默认摆放。窗口可暂停、移动、最小化和关闭，关闭后当前Stage不循环拉起，重新进入再安排；退出取消未完成启动。Linux暂停且无反馈变化时进入事件等待，读事件/关闭/release用200ms有界poll，frame callback在swap前注册；不增加全场输入盒或输入注入。操作详见[对照指南](../guides/FULL-STAGE-RENDER-COMPARISON.md)。
+
+Debug assembleDebug、checkModuleBoundaries、spatial-window-host:compileDebugUnitTestKotlin及app-catalog:compileTestKotlin通过，测试源码只编译未执行。新增Host/主题入口样式0错误/2条Main既有生命周期提示，TODO220项和本轮diff/Bash语法静态检查通过，APK无Demo desktop ID或目录注入方法；238个外部成员/90个类型及最终APK依赖DEX访问核对通过。APK内assets/guest-bin/guest-render-demo为77080字节，ELF machine=AArch64，字节与交叉编译成品一致、动态依赖检查通过；没有执行该ELF或shader。
+
+固定Debug快照87681222字节，SHA-256为7149c944a194420898c5c0f288b89b6a8ba7b120baee2af2d498446d6dbdbd73；install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据安装成功，设备base摘要与快照一致。未启动/重启应用、运行Guest、开窗、注入输入、取图、采集运行日志或执行主机/设备测试；没有新读取设备build，G0～G6保持原证据。
+
+待用户手测：应用中心是否没有两个条目，控制面板按钮能否单独打开/恢复，进入Full后两类窗口是否顺序显示并摆放两侧，主运动是否连续，鼠标停留是否持续高亮及按下/释放是否反馈，PULSE/PAUSE/SPEED是否有效；关闭后不立即重开、退出再进是否正常。实际像素、GPU驱动、输入/摆放与体验保持待验证，P6-041不勾完成。
+
+## Full Stage持续透明与呈现路径恢复
+
+2026-11-04，用户再次确认上一版仍失败：进入沉浸只有拖动条可见，其它元素全透明，正文区域似有碰撞且鼠标可落在平面。记录为前两次修订均未通过用户复验；命中存在不证明正文已绘制，之前关于PICO View根标记的静态判断不能作为已确认唯一根因。本轮停止叠加捕获假设，优先恢复本次流畅度改造前的显示路径。
+
+ModelHostRaster、ModelHostedSurface、ModelUiRendering和ModelFeatherPainter逐字恢复至改造前源码快照，静态逐文件比对一致；移除本轮新建ModelUiSourceView和ModelHostFrames，Scene恢复原Host单队列并适配恢复显现请求，清焦和输入返回原Compose宿主。原业务drawWithContent/GraphicsLayer捕获、最终Canvas效果、每面板最新待帧及当前root保留边界恢复；没有回退窗口摆放、优先命中、手势、场景选择、缓存或其它模块，也不卸载/清数据。当前架构和保留的性能/线程风险见[呈现边界](full-stage-frame-pipeline.md)。
+
+Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUnitTestKotlin通过，测试源码只编译未执行；样式检查0错误/3条既有生命周期提示。JVM访问核对234个外部成员/87个类型，最终APK对应依赖DEX公开标记通过，并直接确认两项被撤回的项目类不在APK中，源码无残留引用。TODO与本轮diff静态检查通过。固定项目内Debug快照84494806字节，SHA-256为5cb4653078a923e1b14a84fd69bf3ed68ad3bf1a3f5129a2887e3a81c32e18b4；install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据安装成功，设备base摘要与快照一致。
+
+未启动/重启应用、运行Guest、开窗、注入输入、取图、采集运行日志或执行主机/设备动态测试；未新读取设备build，G0～G6和Android Release保持原证据。请用户先确认首页与常驻控制面板的正文是否恢复，再检查退出重新进入；原滚动卡顿和原生流畅度优化独立保持开放，不能把恢复旧路径写成性能改善，也不能在实际复验前标透明已解决。
+
+## Full Stage首页与控制面板透明静态修订
+
+用户随后再次复验失败，只有拖动条可见、正文仍透明；当前处理见[呈现路径恢复](#full-stage持续透明与呈现路径恢复)，本节构建安装不构成故障通过。
+
+2026-11-04，用户报告进入沉浸后首页面板和控制面板均完全透明，询问是否由前轮流畅度改动导致。按公共Host呈现回归处理，前版未通过用户复验；不归因于环境选择、用户数据或Guest应用，也不将其它会话的首帧日志视为本版显示成功。本轮没有启动/重启应用、取图、采集日志或执行动态测试。
+
+静态核对发现前轮ModelUiSourceView通过super.dispatchDraw捕获内部整个Compose View根；匹配SpatialUI1.2.5构造会调用PICO的setIsAndroidComposeView标记。普通离屏renderer消费这一View根与先前业务GraphicsLayer捕获不同，且已有source_recorded/gpu_committed只能证明遍历和提交，不能证明实际正文已捕获或最终像素可见。捕获层级差异确定，PICO标记是否为全部透明的唯一原因未由动态像素证明，见[分析与边界](full-stage-frame-pipeline.md#面板全透明的用户反馈)。
+
+现由自有源直接调用内部已布局View的公开draw，在业务边界用持久GraphicsLayer.record/drawLayer捕获并回放内容，绕过父drawChild记录空间View根。确认本次源的正文捕获回调已发生后才发布源帧，继续核对尺寸/revision/ticket与真实GPU提交；该回调门控不伪装成非透明像素检测。所属源失效、Stage时钟合并、持久source/output及效果/正文分离继续保留。修改统一覆盖首页、常驻控制面板及其它Host UI，没有按应用特判、清数据、改退出通路或增加窗口。
+
+Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUnitTestKotlin通过，测试源码只编译未执行；含主题入口的本轮UI样式检查0错误/2条Main既有生命周期提示。包含新增捕获lambda的静态JVM核对224个外部成员/84个类型，最终APK依赖DEX访问标记通过，TODO和diff静态检查通过。固定项目内Debug快照87548642字节，SHA-256为34c98acdda47ca4b4e563c0bf3bda147b5393be0f5ceedd4a655c71162967190；install-linux.sh --configuration Debug --apk <项目内Debug快照> --no-launch保留数据安装成功，设备base摘要与快照一致，没有自动启动。
+
+交用户手动检查：进入Full后首页和常驻控制面板是否恢复可见，退出再进入是否正常；恢复后确认应用中心滚轮、导航持续hover及窗口羽化仍能更新。原透明故障、最终像素和性能均待用户复验，P6-039保持进行中；没有新读取设备build，G0～G6与Android Release维持原证据。
+
+## Full Stage动画帧管线静态实施
+
+2026-11-04，用户报告Full应用中心滚动及窗口动画明显比Shared卡顿，要求评估现有路线并实施。没有自行复现、启动应用或采集trace；静态事实是业务列表共用，但外层drawWithContent不能保证覆盖子RenderNode属性动画，输入入口单次请求不足以持续提交，且逐帧root录制在工作队列合并之前发生。路线保留GPU纹理承载以维持既有深度/羽化/命中语义，替换帧驱动和节点所有权，依据及未验上限见[帧管线评估](full-stage-frame-pipeline.md)。
+
+现用原Attachment内自有ModelUiSourceView接收所属子View/Compose绘制与图层失效，现有Stage时钟在UI遍历后合并脏源。持久source/output RenderNode复用，内容变化同步既有树，羽化/alpha只录末端合成；源节点及renderer同步同在UI线程，传Stage帧时间、不等待present，取消Host工作队列跨线程访问活跃UI节点。源内AndroidComposeView持有输入和清焦，业务组合/主题/稳定ID保留；真实正文宽高、revision、ticket、目标实例及GPU首帧确认继续有效。没有降低刷新率、轮询全窗、改变滚动物理、复制业务页面或改变Guest主路径。
+
+Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUnitTestKotlin通过，测试源码只编译未执行。JVM访问核对222个外部成员/83个类型，AbstractComposeView受保护onAttachedToWindow仅由自身子类合法调用，其余检查成员公开；最终APK的83个依赖类型DEX访问标记通过，不引用包内PointerInputChangeEventProducer。当前范围样式0错误/3条既有生命周期提示，TODO静态校验通过。安装成品87231010字节，SHA-256为f748aaec228db3cc501752e627de2a461b3d355ea886d1fd49a4763733e25414；install-linux.sh --configuration Debug --no-launch保留数据安装成功，pm path与设备base摘要一致。
+
+未自动启动/重启应用、运行Guest、开窗、注入输入、截图、采集运行日志或执行主机/设备测试；没有重读设备build，G0～G6和Android Release保持原证据。嵌套UI宿主与UI线程渲染同步的实际生命周期、GPU回压和额外纹理开销仍需用户确认，不能由构建安装宣称原生等效或故障已解决。
+
+交用户手测：应用中心连续滚轮及停止后的滚动动画与Shared对照；导航持续hover/停留展开；弹窗和文本焦点/输入；正文静止时切换优先级的羽化生成/消退；视频更新、缩放后画面恢复及退出再进入首页。若仍卡顿，应据实际帧链证据区分UI、RenderThread、GPU与Stage消费，再决定下一步，P6-039保持开放。
+
+## Full Stage进入无界面静态修订
+
+2026-11-04，用户报告有时进入沉浸后眼前没有任何UI，刚触发一次；没有固定步骤、画面或堆栈。Agent未启动应用或自行复现，按静态启动链路修订，不宣称已确认此次故障唯一根因。
+
+静态发现呈现器attach后立即markReady，早于定位/挂载和首帧；首页又以eye.y小于0.25m拒绝位姿，且SDK latestData有初始零位姿占位，单靠高度不能区分真实采样。默认入口在模式提交后可能重复openStage，眼动授权原先也可能提前打断启动。现通过公开DataListener接本次会话采样，按STARTED/SUPPORTED与有限位姿判断，去掉绝对高度门限；回调只写volatile引用，主线程定位，暂停移除监听并隔离迟到数据。没有读取内部timestamp、固定高度回退或按经验草稿强加采样延迟。
+
+首页已placed、未最小化、根启用、正文真实hostFrames大于零且当前bodyRaster可见后才发布就绪；暂停/解绑撤销，恢复等待新采样。显式进入清旧ready，原Shared窗口在整个事务成功后才关闭，超时关闭本次Stage并保留入口及失败状态；默认入口已有就绪呈现器则不重复打开，恢复失败保留入口，不自动销毁保留的应用。首次眼动授权延后到首页就绪与切换完成，既有授权/provider边界保持。原理与未知项见[进入就绪与空白边界](immersive-workspace.md#进入就绪与空白边界)。
+
+Debug assembleDebug、checkModuleBoundaries与compileDebugUnitTestKotlin通过，规格只编译未执行；本轮范围样式0错误，Main保留2条既有collectAsState生命周期提示，未标全范围零警告。扩展追踪/数学及模型访问范围后核对201个外部成员/73个公开类型，最终APK DEX标记通过；TODO与本轮diff通过。APK SHA-256为e4ba4c38449700153d019159afb2de9c535175a26bdac513797b9a3ebed381a2，已按install-linux.sh --configuration Debug --no-launch保留数据安装，pm path和已安装APK摘要一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
+
+交用户手动确认正常进入、退出再进入及坐姿/重新定位后的首页显现与位置；若启动失败，原入口应保留可操作并显示失败状态。首次眼动授权前应已有首页，允许/拒绝后都能继续操作；既有滚轮、连续点击稳定性和拖缩仍按原问题待验。延迟recenter、完整系统恢复及真实可见性/性能没有新运行证据，P6-039与设备Gate保持开放。
+
+## Full Stage滚轮与连续点击静态修订
+
+2026-11-04，用户确认鼠标悬停开始有效，但滚轮仍未映射，应用中心普通点击多次后闪退；用户明确并非只点击一下，未提供固定最后一项或堆栈。本次仅按用户反馈记录改善与故障，不扩大为其它控件/注视/设备Gate已通过；Agent未自行启动复现、采集日志或运行测试。
+
+静态确认Window入口没有ACTION_SCROLL，Linux独立被动输入只送移动而无滚动轴。现Window/Stage统一接收滚轮，Host向实际所属二维View发送真实ACTION_SCROLL并保留轴；Linux真实命中独立送WHEEL及frame，含捕获的原路径统一复用公共androidScrollToWayland。SDK scrollDelta横轴取原AXIS_HSCROLL、纵轴已取反，因此先还原再用项目公共转换，保持分数刻度及Shared的单位/方向；模型拖动与Guest捕获旁路Window运输，避免距离双调。无新目标的滚轮只用同一指针最后有效位置重求当前碰撞，不按优先级改派，不注入按钮或聚焦，详见[滚轮与清理分析](full-stage-control-input-coverage.md#滚轮转发与连续点击的取消重入)。
+
+连续点击审阅发现输入清理重入风险：旧cancel/leave先向View回调后才清状态，内层send又无条件清掉外层dispatching；回调若触发焦点/端点退役，可能再次处理旧事件。现先解除所属状态再回调，事件由取出它的操作在finally独占回收，leave用独立副本；Up在onClick前释放捕获，Enter回调已取消则不恢复旧hover，反馈节点退役后不invalidateDraw。未吞异常、未对应用名称特判，缺少堆栈仍不能确认这是本次实际闪退根因或宣称闪退已解决。
+
+Debug assembleDebug、checkModuleBoundaries与compileDebugUnitTestKotlin通过，规格只编译未执行；公共immersive及模式入口样式0错误/0警告，140个外部成员/45个公开类型访问核对及最终APK DEX标记通过，TODO和本轮diff通过。最终APK SHA-256为96a352848be4c29833182143f3b5e36711023d8d558061e968c99cd5d4ef5e43，已按install-linux.sh --configuration Debug --no-launch保留数据安装，pm path和已安装APK摘要一致。未启动应用、Guest、开窗、输入注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
+
+交用户手动确认：在应用中心列表/详情及内置文件列表上滚动，再检查Linux窗口纵向/横向滚轮和分数刻度；普通正文滚轮不改变窗口距离，按住底柄再滚轮只调整一次距离。原持续悬停、点击和菜单归属保持；在应用中心重复正常分类、详情返回及按钮操作，观察闪退是否再次出现。滚轮实效与连续点击稳定性仍待用户复验，P6-039及设备Gate开放。
+
+## Full Stage鼠标退出与持续状态静态修订
+
+2026-11-04，用户明确复验上一版完全无改善：仍只有鼠标移动时有反馈，静止后无效果，点击可用。此前来源可观察性、指针归属和重复包保护没有解决问题，持续悬停保持失败/待修状态；Agent未自行启动复现或采集事件日志。
+
+静态核对仍有同源HOVER_EXIT无条件leave的分支，缺失/退化空间样本也可被当作未命中；动画没有鼠标停留超时，所属纹理的动画提交与当前RenderNode保留路径本轮未修改。已将被动Exit改为核对该包的真实Stage射线：仍命中当前可见、可交互raster且位于自身范围内时保留状态，不发送Exit或清理接近位置；有效离开才退出，Exit不先进入新目标。无效/退化射线及无法投影的被动包保留最后有效状态，真实Window失焦会取消输入，隐藏/销毁/暂停等原清理继续保留。详情及未知边界见[持续悬停分析](full-stage-control-input-coverage.md#鼠标停留状态与事件流归属)。
+
+本轮没有合成空闲MOVE、固定刷新任务、全场输入盒、按帧碰撞查询或额外羽化计算；只在实际退出包及原有无目标被动包上查询已有碰撞体，反馈静止后靠持有的状态维持。未取得实际包序列，不能把静态分支称作已证明的唯一运行根因，也不能据代码表达的预期声称用户效果通过。
+
+Debug assembleDebug、checkModuleBoundaries与compileDebugUnitTestKotlin通过，规格只编译未执行；公共immersive与模式按钮样式0错误/0警告，140个外部成员/45个公开类型访问核对及最终APK DEX标记通过，TODO及本轮diff通过。最终APK SHA-256为7f0e0dff7c45effe16c05a629e3e52d9f3dae4a30b1c4b470aea358fc8c9838d，install-linux.sh --configuration Debug --no-launch已保留数据安装，pm path与安装包摘要一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
+
+交用户手动确认：鼠标停在首页按钮中心数秒应保持高亮，顶部导航静止停留后应展开；移到另一按钮、窗口空白或系统区域时原高亮应消退且不残留。再检查点击后停留、窗口隐藏/切页、原点击和拖缩，以及鼠标使用中不被注视抢占。实际效果仍未复验，P6-039与设备Gate开放。
+
+## Full Stage鼠标持续悬停静态修订
+
+2026-11-04，用户报告鼠标进入首页按钮只瞬间高亮，停留后消失，但点击正常；本节交付随后被用户复验为完全无改善，持续hover未通过。静态确认高亮动画没有停留超时，而来源普通字段未被derivedStateOf观察、非鼠标/无目标包可leave、Window与Stage重复包没有归属判断，Stage被动路径未启用已有真实rayCast回退。这些可达路径与现象吻合，未采集运行事件或复现，不宣称已证明唯一根因，详见[持续悬停分析](full-stage-control-input-coverage.md#鼠标停留状态与事件流归属)。
+
+来源现为Compose可观察状态；Window/Stage统一明确Pointer与空间来源分类，非鼠标被动包不清鼠标hover。记录当前hover的设备/指针及已处理Window样本的来源/时间/动作，忽略非所属退出、同源重复或旧Stage包；动作不同的同毫秒真实退出仍处理。Stage有效被动包沿现有真实碰撞求目标；鼠标静止保留最后局部位置，真正移出、换目标、明确空间接管及隐藏/销毁/暂停正常清理，没有周期假MOVE或全场轮询。点击捕获、原Shape内反馈及原业务回调保留。
+
+Debug assembleDebug、checkModuleBoundaries、compileDebugUnitTestKotlin通过，规格只编译未执行；公共immersive与模式按钮样式0错误/0警告，扩展输入包访问范围后静态核对140个外部成员/45个公开类型，最终APK DEX确认这45个依赖类型公开，TODO与本轮diff通过。APK SHA-256为42a46b8076ef216a1eb2fca9bdfb71ee4a159b0d5a4782e9651b28b4c60d54e4，已通过install-linux.sh --configuration Debug --no-launch保留数据安装，pm path与安装包摘要确认一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
+
+交用户手动检查：首页按钮上停住鼠标应持续高亮，移开后平滑消失；顶部导航停留应保持并展开；跨按钮/窗口、移到空处和点击后再停留应正确切换且不残留。鼠标使用中扫视其它控件不应抢走高亮，真实空间操作切回后注视按授权恢复；原点击、切页和拖缩保持。实际效果与性能未复验，P6-039及设备Gate保持开放。
+
+## Full Stage输入互斥与原按钮高亮静态修订
+
+2026-11-04，用户确认前版整体明显改善，但使用鼠标时注视按钮仍亮，应用安装按钮的高亮与可见尺寸/轮廓不一致。静态确认旧区域将鼠标/注视直接取或，且反馈在原控件外固定16dp圆角、缩放/抬起，与Native Button自己的Shape并非同一出口。业务和布局共用不等于附加反馈呈现相同；原反馈仍未通过本次复验，范围和依据见[输入来源与原按钮轮廓](full-stage-control-input-coverage.md#输入来源互斥与原按钮轮廓)。
+
+现由WorkspaceController持有输入来源，从Shared模式入口/确认的真实事件继承到Stage。鼠标接管即清除注视并停止本会话eye provider，只有明确空间按下/拖动才恢复，鼠标静止、移出或键盘不自动触发切回。区域只消费当前来源，捕获期间不被其它悬停流抢占；既有原始HandInputPolicy处理6.2手射线，不盲信SOURCE_MOUSE。授权和provider生命周期保持，没有记录或持久化位姿/输入正文。
+
+Button/IconButton改用原控件内部LocalIndication。SDK字节码确认BasicButton设置同一graphicsLayer的Shape及clip后才安装自身clickable/indication，IconButton委托同一实现；Full反馈不另测量Box、不硬编码圆角、不加透明命中层或缩放，Shared继续原LocalIndication。其它自有表面的外层额外缩放/抬起也已移除，沿业务clip绘制。新node随attach/detach管理动画，只请求所属raster重绘；真实帧率、像素和性能未取证，不声称完整原生1:1。
+
+Debug assembleDebug、checkModuleBoundaries、compileDebugUnitTestKotlin通过，规格只编译未执行；公共immersive及模式按钮样式0错误/0警告，静态核对89个外部成员/29个公开类型，最终APK DEX确认这29个依赖类型公开，TODO及本轮diff通过。最终APK SHA-256为40b62e83a49f5cb985e659f0b9982d3850a06d233328456152cfa24ecfab4013，已按install-linux.sh --configuration Debug --no-launch保留数据安装，pm path与安装包摘要确认一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
+
+交用户手动确认：用鼠标进入沉浸，移动/点击/静止时扫视其它按钮不产生注视高亮或角标；真实空间操作切回后，在已授权时注视恢复。安装按钮、刷新/返回、禁用和不同大小/文字状态的高亮应覆盖整个原控件且与命中一致；应用卡片和子按钮不重复缩放；原颜色、切页、窗口优先命中和拖缩继续保持。具体效果未复验，P6-039与设备Gate开放，不据总体改善批量关闭既有问题。
+
+## Full Stage应用导航色域闪退静态修订
+
+2026-11-04，用户报告进入后点击顶部“应用”即闪退，前版不能标通过。静态确定公共rasterColor对所有非纯Vibrant颜色无条件withVibrant(None)，但SDK强调色interaction及部分状态色为Display P3，Vibrant编码明确仅接受sRGB，否则抛IllegalStateException。应用页安装筛选开关在创建时即解析checkedTrackColor，未选中也会执行此路径，触发时序吻合；未采集设备堆栈或自行复现，不称唯一运行根因。
+
+已按Unspecified、纯Vibrant、含Vibrant标记的sRGB、普通/广色域四种情况处理。只有已编码的sRGB才去标记，普通及Display P3颜色原样返回，保留色域及alpha，不捕获异常跳过控件或强制改成sRGB。修订后字节码确认非sRGB分支不能到达withVibrant；依据见[配色契约分析](full-stage-control-input-coverage.md#点击应用导航闪退的色域边界)。
+
+Debug assembleDebug、checkModuleBoundaries及compileDebugUnitTestKotlin通过，规格只编译未执行；公共immersive样式0错误/0警告，86个外部成员/27个公开类型访问检查通过，TODO及本轮diff检查通过。最终APK SHA-256为5684d72623ab47bd06528f2ef19be126c240557831be31b3703023429b831714，install-linux.sh --configuration Debug --no-launch已保留数据安装，部署确认的安装包摘要一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试；Android Release不在范围。
+
+交用户手动重新进入沉浸，点击顶部“应用”，确认页面可持续显示，再切换安装筛选、使用刷新/搜索及进入设置；原黑块、鼠标/注视反馈及正文材质的验收继续保持开放。原闪退未复验，P6-039及设备Gate不关闭。
+
+## Full Stage公共控件与被动输入静态修订
+
+2026-11-04，用户报告应用中心安装筛选开关未选中时发黑、刷新图标发黑，鼠标移动和眼睛扫过控件仍完全无动画；上一版hover不能标通过。静态扫描将18个内容文件40处按钮/图标/开关/勾选/滑块调用统一委托WorkspaceControls，按SDK字段解析纯Vibrant并保留原RGBA和alpha；管理页更新/恢复弹窗同样覆盖。现有自有可交互表面补齐可录制反馈，Shared继续原配置，没有替换全局主题。覆盖清单及边界见[控件与输入分析](full-stage-control-input-coverage.md)。
+
+鼠标入口补充明确Pointer的无按键MOVE及touch/generic两入口；被动包无UI实体时用公开Scene.rayCast查询同一真实碰撞几何，不重选优先窗口。SDK原指针检测器只在按下时建立目标，Linux现另将被动纯移动交既有sink，不发送按键、不activate。眼动复用既有授权provider，每显示帧至多一次真实命中查询，目标局部视觉状态驱动控件高亮和展开，不模拟输入、持久化或记录眼动；退役眼动目标不取消其它窗口的鼠标捕获。
+
+Debug assembleDebug、checkModuleBoundaries、compileDebugUnitTestKotlin通过，规格只编译未执行；JVM静态核对85个外部成员及27个公开类型，最终APK DEX确认这27个依赖类型均PUBLIC，未恢复包内producer引用。公共immersive路径样式0错误/0警告；扩大到18个业务文件仍有12项既有扫描错误（11项播放器固定色标注、1项最近文件边框）及34项建议，未为了扫描改动既有设计，也不称整范围样式通过。TODO及本轮diff检查通过。
+
+最终APK SHA-256为6bede84b5d08b16cc20c239ff7c59e79248d33b4d8920a3b82af217a67ffc7af，按install-linux.sh --configuration Debug --no-launch保留数据安装；仅查询pm path及已安装APK摘要确认一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行主机/设备测试，Android Release不在范围。
+
+交用户手动检查安装筛选两状态、刷新/返回、设置开关及其它控件颜色；鼠标不按下扫过Host控件与Linux正文时的反馈；已授权眼动下Host导航/控件高亮和停留展开；进入/退出、重叠区光标及点击、拖缩和Shared视觉。真实事件包、可见像素、性能和正文玻璃材质仍待复验，P6-039及设备Gate保持开放。
+
+## Full Stage进入即闪退静态修订
+
+2026-11-04，用户报告点击进入沉浸模式后应用直接退出。静态检查发现前版ModelUiInput在Scene初始化时跨包构造SpatialUI 1.2.5的PointerInputChangeEventProducer；SDK及最终APK确认该类无PUBLIC标记。Kotlin可见性抑制不能改变JVM访问权限，这条初始化路径存在确定的IllegalAccessError缺陷；未读取运行日志或自行复现，不能冒充已取得崩溃堆栈或证明唯一根因。依据和修订见[输入适配分析](full-stage-raster-colors-animation.md#进入沉浸即闪退的静态修订)。
+
+已删除该字段、构造及clear调用，改用JVM公开类型和成员建立hover元数据封装，再关联原MotionEvent；不新增另一套手势识别，不改跨窗命中或隐藏错误。Debug assembleDebug、checkModuleBoundaries、compileDebugUnitTestKotlin通过，规格仅编译未执行；APK DEX静态核对替代类型公开且ModelUiInput无包内producer引用，TODO及本轮diff检查通过。最终APK SHA-256为8a06bba521cdf66254127d6415975a1fad36a58417f88e31a77c3414d26fbd0b，按install-linux.sh --configuration Debug --no-launch保留数据安装，部署确认的已安装APK摘要一致。
+
+未启动应用、Guest、开窗、注入输入、截图、采集运行日志或执行主机/设备测试，Android Release不在范围。交用户手动点击首页进入沉浸，确认不退出、首页/常驻面板正常出现，再检查鼠标移入高亮、停留展开与退出切换；进入闪退尚未复验，正文材质/字体采样和其它P6-039验收仍开放。
+
+## Full Stage鼠标悬停入口与正文外观边界
+
+2026-11-04，用户复验确认前版高亮/停留展开仍完全缺失，模式按钮错误出现在所有栏目，并新增正文颜色、纹理及字重观感与Shared不同的反馈；前版动画不能标通过。静态修订增加Stage Window级真实鼠标hover入口，在Compose空间命中路径过滤前恢复SDK元数据，仍只交给实际entityUUID所属UI；window坐标用Global、modifier用Local。模式入口仅HOME可见，其它栏目仍组合返回退出监听。移除raster整页默认黑色前景覆盖，Full正文显式复用PicoTheme，Shared菜单/搜索恢复默认组件配色；没有重写ManagementPage或调整字体字重。
+
+已确认Shared默认Material.Regular与Full固定FileManagerColors.Surface灰底/独立纹理不是同一种背景；二维颜色回退不包含原生Vibrant混色。正文外观差异仍未解决。Host栅格收敛可能影响字体采样，但没有像素证据证明粗细变化的唯一原因；未贸然增加所有窗口的GPU预算。入口、官方资料、SDK静态证据及限制见[分析记录](full-stage-raster-colors-animation.md)。
+
+Debug assembleDebug、checkModuleBoundaries、compileDebugUnitTestKotlin通过，规格只编译未执行。样式整范围扫描为1错误/16警告，唯一错误是ManagementPage.RecentFileRow在HEAD已存在的border，不属于本轮修改；保留现有页面设计，没有为消除扫描结果顺带改边框，不能称整范围样式通过。TODO与本轮diff检查通过。最终APK SHA-256为9b518ad3ff67861215281d223f8ecaf59049bb12d53ea7fc645c42b52e645358，install-linux.sh --configuration Debug --no-launch已保留数据安装，部署确认只读取pm path及已安装APK摘要且一致。未启动应用、Guest、开窗、注入、截图、采集运行日志或执行任何测试；Android Release不在范围。
+
+用户手动检查：首页独占模式入口，其它栏目返回退出确认保持；导航/菜单移入高亮、停留展开、按下释放动画及切页后持续响应；优先命中平面和角标接近不回退。正文仍应对照Shared检查颜色、材质、字重和清晰度；事件包、真实帧率及性能未证明，P6-039和设备Gate保持开放。
+
+## Full Stage离屏配色与动画提交静态修订
+
+2026-11-03，用户复验仍见首页菜单、搜索框和常驻面板发黑，导航/菜单可点击但无高亮、停留展开或按压动画，前版未通过本次复验。静态确认设备PicoTheme存在纯Vibrant角色，普通离屏纹理不能按基础RGBA资源理解；子节点动画失效也不保证独立HardwareRenderer重新提交。现通过控件颜色API读取SDK原生二维配色，统一ModelRasterScope及动画帧请求，补齐导航/菜单/搜索/管理按钮的可记录反馈，并修订未裁剪范围和Pointer交互器识别。没有改写全局主题或点击目标，证据与边界见[分析记录](full-stage-raster-colors-animation.md)。
+
+Debug构建、模块边界和规格源码编译通过，未执行测试；样式0错误/1项既有生命周期建议，TODO207项及本轮diff检查通过。APK SHA-256为140f0d06bc4fafe24f900393b6952906f041e50cb968563f2a3ab5e0d7b08195，按install-linux.sh --configuration Debug --no-launch保留数据安装并核对安装包摘要；未启动应用或动态测试，Android Release不在范围。
+
+交用户手动复验各菜单/搜索/常驻面板可读，移入高亮、停留展开/放大、按下释放反馈连续，切页后不停止，搜索输入和窗口优先命中保持正确。具体运行根因、真实帧率和GPU预算仍未证明，不关闭P6-039或设备Gate。
+
+
 ## Full Stage顶部导航原生组件静态修订
 
 2026-11-03，用户反馈首页导航进入正文、选中项黑块、移入无动效以及点击后消失。静态对照当前SDK TabBar字节码及固件View分发，确认顶部-88dp偏移被取反、替代Button/前景颜色与原生不符，以及原空间RenderNode hover不能自动作用于独立GPU raster。已恢复TopFront/TopCenter/-88dp，使用原生选中前景角色与固定88dp画布内裁剪/alpha，实际命中位置驱动即时高亮及延迟展开；应用中心/设置侧栏接入同类可录制反馈，通用Full附件改为可读浅色底板。旧动态高度造成反复GPU目标分配是可确认风险，尚未证明是点击消失的唯一原因；原生材质、参数和边界见[组件分析](full-stage-native-tabbar.md)。

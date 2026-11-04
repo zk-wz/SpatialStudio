@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
+
 import android.view.KeyEvent
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
@@ -25,7 +27,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.AnnotatedString
-import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog

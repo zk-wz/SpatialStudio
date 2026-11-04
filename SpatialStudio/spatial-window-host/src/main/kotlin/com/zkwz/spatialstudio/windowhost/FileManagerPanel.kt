@@ -1,5 +1,11 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
+
+import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
+
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+
 import android.content.Context
 import android.os.Environment
 import android.os.storage.StorageManager
@@ -266,7 +272,7 @@ fun FileManagerPanel(
                                                     if (event.type == PointerEventType.Press) event.changes.firstOrNull()?.let { downPoint = it.position }
                                                 } } }
                                                 .secondaryClick(enabled && contentReady, openContext)
-                                                .combinedClickable(enabled = enabled && contentReady, onLongClick = { openContext(downPoint) },
+                                                .workspaceControlFeedback(enabled && contentReady).combinedClickable(enabled = enabled && contentReady, onLongClick = { openContext(downPoint) },
                                                     onDoubleClick = if (request.mode == FileBrowserMode.MANAGE && !multiSelect) ({ focus.clearFocus(); keyboard?.hide(); activate(entry) }) else null,
                                                     onClick = {
                                                     if (entry.directory && request.mode != FileBrowserMode.MANAGE) go(entry.path)
@@ -351,7 +357,7 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
         var fieldOrigin by remember { mutableStateOf(Offset.Zero) }
         Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(FileManagerColors.Field, RoundedCornerShape(10.dp))
             .spatialHoverEffectGroup(hover.behavior(SpatialHoverEffectGroup.Behavior.Responder))
-            .spatialHoverEffect(style = SpatialHoverStyle.Highlight)) {
+            .spatialHoverEffect(style = SpatialHoverStyle.Highlight).workspaceControlFeedback()) {
         Row(Modifier.fillMaxWidth().onGloballyPositioned { fieldOrigin = it.positionInWindow() }
             .spatialHoverEffectGroup(hover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }
             .secondaryClick(enabled) { point ->
@@ -518,7 +524,7 @@ internal fun FileTextField(value: String, changed: (String) -> Unit, modifier: M
         })
         setOnEditorActionListener { _, _, _ -> currentSubmit(); true }; onEditor(this)
     } }, modifier = modifier.height(40.dp).clip(RoundedCornerShape(10.dp)).then(
-        if (highlight) Modifier.spatialHoverEffect(style = SpatialHoverStyle.Highlight) else Modifier.disableSpatialHoverEffect(disabled = true)), onRelease = { onEditor(null) }, update = { view ->
+        if (highlight) Modifier.spatialHoverEffect(style = SpatialHoverStyle.Highlight).workspaceControlFeedback() else Modifier.disableSpatialHoverEffect(disabled = true)), onRelease = { onEditor(null) }, update = { view ->
         view.keyboard = host; view.showSoftInputOnFocus = !full; view.isEnabled = enabled
         if (!view.hasFocus() && view.text.toString() != value) {
             view.setText(value)

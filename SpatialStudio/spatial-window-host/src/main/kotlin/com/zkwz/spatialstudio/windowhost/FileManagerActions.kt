@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*

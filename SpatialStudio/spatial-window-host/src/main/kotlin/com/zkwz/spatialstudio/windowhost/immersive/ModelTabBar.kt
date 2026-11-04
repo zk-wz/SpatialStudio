@@ -4,6 +4,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -44,6 +46,7 @@ internal fun ModelTabBarContent(tabs: List<WorkspaceTab>) {
         tween(TabExpansionMillis,TabBarDefaults.HoverDelayMillis,TabExpansionCurve),label="model-tab-expansion")
     val extraAlpha by animateFloatAsState(if(region.hovered)1f else 0f,
         tween(TabExpansionMillis,if(region.hovered)TabBarDefaults.ExpandedAlphaShowDelayMillis else TabBarDefaults.ExpandedAlphaHideDelayMillis,TabExpansionCurve),label="model-tab-extra")
+    ModelPresentationFrame(expansion,extraAlpha)
     val background=TabBarDefaults.TabBarContainerBgColor
     val extra=tabs.firstOrNull {it.selected}?.extra
     Column(Modifier.height(mainHeight+extraHeight).onGloballyPositioned(region::update).spatialHoverEffect()
@@ -74,9 +77,13 @@ private fun ModelTabItem(tab: WorkspaceTab,expansion: Float) {
     val pressed by interaction.collectIsPressedAsState()
     val hover by animateFloatAsState(if(region.hovered)1f else 0f,tween(120),label="model-tab-hover")
     val press by animateFloatAsState(if(pressed)1f else 0f,tween(90),label="model-tab-press")
-    val foreground=if(tab.selected)PicoTheme.colorScheme.labelPrimaryLight else PicoTheme.colorScheme.labelPrimary
-    val fill by animateColorAsState(if(tab.selected)PicoTheme.colorScheme.fillPrimary else Color.Transparent,tween(180),label="model-tab-selection")
-    val highlight=PicoTheme.colorScheme.lightenHover
+    val colors=workspaceComponentColors()
+    val foreground=if(tab.selected)colors.labelPrimaryLight else colors.labelPrimary
+    val fill by animateColorAsState(if(tab.selected)colors.fillPrimary else Color.Transparent,tween(180),label="model-tab-selection")
+    val highlight=colors.lightenHover
+    val contentScale by animateFloatAsState(if(pressed).94f else if(region.hovered)1f+.04f*expansion else 1f,
+        spring(dampingRatio=.7f,stiffness=400f),label="model-tab-scale")
+    ModelPresentationFrame(hover,press,fill,contentScale,tab.selected)
     val textStyle=LocalTextStyle.current.copy(color=Color.Unspecified)
     Box(tab.modifier.widthIn(min=TabBarDefaults.ItemMinWidth).height(TabBarDefaults.ItemExpandHeight)
         .onGloballyPositioned(region::update).semantics {selected=tab.selected}
@@ -88,7 +95,7 @@ private fun ModelTabItem(tab: WorkspaceTab,expansion: Float) {
             clipPath(shape) {
                 drawRoundRect(fill,cornerRadius=CornerRadius(radius),size=androidx.compose.ui.geometry.Size(size.width,height))
                 drawRoundRect(highlight.copy(alpha=highlight.alpha*maxOf(hover*.5f,press*.7f)),cornerRadius=CornerRadius(radius),size=androidx.compose.ui.geometry.Size(size.width,height))
-                this@drawWithContent.drawContent()
+                withTransform({scale(contentScale,contentScale)}) {this@drawWithContent.drawContent()}
             }
         },contentAlignment=Alignment.TopCenter) {
         CompositionLocalProvider(LocalContentColor provides foreground,LocalTextStyle provides textStyle) {

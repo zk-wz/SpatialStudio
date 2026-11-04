@@ -15,10 +15,11 @@ import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.windowhost.IMMERSIVE_WORKSPACE_ID
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog
 import com.zkwz.spatialstudio.windowhost.WorkspaceMode
+import com.zkwz.spatialstudio.windowhost.workspaceInputSource
 import kotlinx.coroutines.launch
 
 @Composable
-fun WorkspaceModeButton(graph: AppGraph) {
+fun WorkspaceModeButton(graph: AppGraph, showEntry: Boolean = true) {
     val workspace=graph.windowHost.workspace
     val snapshot by workspace.state.collectAsStateWithLifecycle()
     val navigator=LocalSpatialNavigator.current
@@ -33,14 +34,16 @@ fun WorkspaceModeButton(graph: AppGraph) {
         }
     }
     val target=if(snapshot.mode==WorkspaceMode.SHARED)WorkspaceMode.IMMERSIVE else WorkspaceMode.SHARED
-    ManagementButton(enabled=!snapshot.switching && !tx.inFlight && starting.isEmpty(),
-        onClick={confirming=true}) {
-        Text(stringResource(if(snapshot.switching)R.string.workspace_switching else if(target==WorkspaceMode.IMMERSIVE)R.string.workspace_enter_full else R.string.workspace_enter_shared))
+    if(showEntry) {
+        ManagementButton(modifier=Modifier.workspaceInputSource(workspace),enabled=!snapshot.switching && !tx.inFlight && starting.isEmpty(),
+            onClick={confirming=true}) {
+            Text(stringResource(if(snapshot.switching)R.string.workspace_switching else if(target==WorkspaceMode.IMMERSIVE)R.string.workspace_enter_full else R.string.workspace_enter_shared))
+        }
+        if(snapshot.error)ManagementBody(stringResource(R.string.workspace_switch_failed))
     }
-    if(snapshot.error)ManagementBody(stringResource(R.string.workspace_switch_failed))
     if(confirming) {
         WorkspaceAlertDialog(onDismissRequest={confirming=false}) {
-            Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.workspaceInputSource(workspace).padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 ManagementSubheading(stringResource(R.string.workspace_switch_title))
                 ManagementBody(stringResource(R.string.workspace_switch_warning))
                 Row(horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -48,12 +51,13 @@ fun WorkspaceModeButton(graph: AppGraph) {
                     ManagementButton(enabled=!tx.inFlight && starting.isEmpty(),onClick={
                         confirming=false
                         graph.appScope.launch {
-                            workspace.switchConfirmed(target) {
+                            var openedStage=false
+                            val switched=workspace.switchConfirmed(target) {
                                 if(target==WorkspaceMode.IMMERSIVE) {
                                     when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,StageStyle.Mixed)) {
                                         is OpenStageResult.Allowed -> {
-                                            if(workspace.awaitPresenter()) {navigator.closeWindowContainer();true}
-                                            else {navigator.closeStage();false}
+                                            openedStage=true
+                                            workspace.awaitPresenter()
                                         }
                                         else -> false
                                     }
@@ -62,6 +66,9 @@ fun WorkspaceModeButton(graph: AppGraph) {
                                     navigator.closeStage()
                                     true
                                 }
+                            }
+                            if(target==WorkspaceMode.IMMERSIVE && openedStage) {
+                                if(switched)navigator.closeWindowContainer()else navigator.closeStage()
                             }
                         }
                     }) {Text(stringResource(R.string.workspace_switch_confirm))}

@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
+
 import android.view.KeyEvent
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -11,7 +13,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.R

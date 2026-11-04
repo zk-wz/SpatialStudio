@@ -514,7 +514,7 @@ class GuestProvisioner(
         prepareApplicationDefaults(rootfsBase)
         val binDir = File(rootfsBase, "usr/local/bin")
         binDir.mkdirs()
-        for (name in listOf("guest-shm-client", "guest-window-probe", "package-service")) {
+        for (name in listOf("guest-shm-client", "guest-window-probe", "package-service", "guest-render-demo")) {
             readTestClient(name)?.let { bytes ->
                 val bin = File(binDir, name)
                 stageGuestExecutable(bin,bytes)

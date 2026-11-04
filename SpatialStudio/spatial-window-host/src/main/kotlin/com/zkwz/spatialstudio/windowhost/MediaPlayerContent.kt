@@ -1,5 +1,9 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceSlider as Slider
+
+import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
+
 import android.view.View
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -113,7 +117,8 @@ internal fun MediaPlayerContent(
     val siblings by produceState<List<MediaBrowserEntry>>(emptyList(), source) {
         value = withContext(Dispatchers.IO) { source?.let { runCatching { browser.siblingSubtitles(it) }.getOrDefault(emptyList()) }.orEmpty() }
     }
-    PicoTheme(colorScheme = PicoTheme.colorScheme.copy(labelPrimary = Color.White, labelSecondary = PlayerSecondaryText, labelTertiary = PlayerSecondaryText)) {
+    CompositionLocalProvider(LocalContentColor provides Color.White,
+        LocalTextStyle provides LocalTextStyle.current.copy(color = Color.White)) {
         CompositionLocalProvider(LocalContentColor provides Color.White) {
         Box(Modifier.fillMaxSize().handProtectedContent().pointerInput(Unit) {
             awaitPointerEventScope {
@@ -212,7 +217,7 @@ internal fun MediaPlayerContent(
                         }
                         SegmentControl(Modifier.fillMaxWidth(), backgroundColor = Color(0x1AFFFFFF)) {
                             PlayerSettingsTab.entries.forEach { item ->
-                                SegmentItem(selected = tab == item, onClick = { touched(); tab = item }, modifier = Modifier.weight(1f),
+                                SegmentItem(selected = tab == item, onClick = { touched(); tab = item }, modifier = Modifier.weight(1f).workspaceControlFeedback(),
                                     colors = SegmentControlDefaults.colors(Color.Transparent, PlayerSecondaryText, Color(0x33FFFFFF), Color.White),
                                     title = { Text(when (item) {
                                         PlayerSettingsTab.PICTURE -> label("画面", "Picture")

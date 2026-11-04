@@ -41,9 +41,10 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     registerSpatialContainers(graph.windowHost)
 
     Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java) {
+        com.zkwz.spatialstudio.platform.RenderComparisonAutoOpen(graph)
         val managementNavigator = rememberManagementNavigator()
         ImmersiveWorkspace(graph.windowHost, onOpenApplications = { managementNavigator.select(ManagementTab.APPS) }) {
-            ManagementPage(graph, navigator = managementNavigator, modelHosted = true)
+            PicoTheme { ManagementPage(graph, navigator = managementNavigator, modelHosted = true) }
         }
     }
 
@@ -86,17 +87,19 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     }
 
     DefaultWindowContainer {
+        val context = LocalContext.current
         val workspaceState by graph.windowHost.workspace.state.collectAsState()
         val workspaceNavigator = LocalSpatialNavigator.current
         LaunchedEffect(workspaceState.mode, workspaceState.switching) {
-            if (workspaceState.mode == com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE && !workspaceState.switching) {
+            if (workspaceState.mode == com.zkwz.spatialstudio.windowhost.WorkspaceMode.IMMERSIVE && !workspaceState.switching && !graph.windowHost.workspace.isReady()) {
                 val result = workspaceNavigator.openStage(IMMERSIVE_WORKSPACE_ID, com.pico.spatial.ui.platform.containers.StageStyle.Mixed)
                 if (result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed && graph.windowHost.workspace.awaitPresenter()) {
                     workspaceNavigator.closeWindowContainer()
+                } else if(graph.windowHost.workspace.reportRestoreFailure() && result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed) {
+                    workspaceNavigator.closeStage()
                 }
             }
         }
-        val context = LocalContext.current
         DisposableEffect(context) {
             val binding = graph.windowHost.bindLauncherContext(context)
             onDispose { binding.close() }

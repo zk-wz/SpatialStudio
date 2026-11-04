@@ -1,7 +1,10 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+
 import android.os.Bundle
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -16,7 +19,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
-import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
@@ -55,7 +57,11 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
         Box(Modifier.fillMaxSize().background(FileManagerColors.Surface,RoundedCornerShape(20.dp))) {latestManagement()}
     }}
-    LaunchedEffect(scene) {(activity as? ImmersiveWorkspaceActivity)?.requestCornerEyeTracking(scene::syncEyeTracking)}
+    val workspace by host.workspace.state.collectAsStateWithLifecycle()
+    LaunchedEffect(scene,scene.presentationReady,workspace.mode,workspace.switching) {
+        if(scene.presentationReady && workspace.mode==WorkspaceMode.IMMERSIVE && !workspace.switching)
+            (activity as? ImmersiveWorkspaceActivity)?.requestCornerEyeTracking(scene::syncEyeTracking)
+    }
     val focusManager=androidx.compose.ui.platform.LocalFocusManager.current
     DisposableEffect(scene,focusManager) {
         scene.clearNativeFocus={focusManager.clearFocus(force=true)}
@@ -69,6 +75,18 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     DisposableEffect(scene) {
         val previous=activity.window.callback
         val callback=object: Window.Callback by previous {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if(scene.uiInput.dispatchWindowPointer(event))return true
+                return previous.dispatchTouchEvent(event)
+            }
+            override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+                if(scene.uiInput.dispatchWindowPointer(event))return true
+                return previous.dispatchGenericMotionEvent(event)
+            }
+            override fun onWindowFocusChanged(hasFocus: Boolean) {
+                if(!hasFocus)scene.uiInput.cancel()
+                previous.onWindowFocusChanged(hasFocus)
+            }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 val editor=activity.currentFocus
                 if((editor?.onCheckIsTextEditor()!=true || scene.ownsImeFocus(editor)) && scene.key(event))return true
@@ -112,7 +130,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         while(true) {
                             val event=awaitPointerEvent(PointerEventPass.Initial)
                             val handled=scene.uiInput.dispatchSource(event)
-                            scene.raw(event,contentEvents=!handled)
+                            if(!scene.uiInput.ignoresSourceSample)scene.raw(event,contentEvents=!handled)
                             if(handled)event.changes.forEach {it.consume()}
                             awaitPointerEvent(PointerEventPass.Final)
                             if(!handled)scene.finishRaw(event)

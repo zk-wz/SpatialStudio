@@ -20,9 +20,9 @@ Host 代理停用旧原生命中但保留 Compose 业务、测量和 GPU 记录�
 
 ## 公共 GPU 输出与同组层序
 
-原始 GraphicsLayer 只记录真实正文，不在该层施加羽化或整体 alpha。最终普通硬件 Canvas 显式透明清底，需要羽化或整体透明度时在 saveLayer 内回放原始 UI，再执行 DstOut，最后由同一离屏层处理整体透明度；无效果且完全不透明时直接回放，不增加该离屏层；Compose、AndroidView 和视频均送入同一最终 RGBA 输出。TextureView 声明非 opaque，真实帧更新通过通用 LocalModelHostFrameRequest 使外围绘制失效；不重复解码，不读回 Bitmap，不按显示尺寸重配解码缓冲。
+原Compose宿主中的业务GraphicsLayer只记录真实正文，不在该层施加羽化或整体 alpha。最终普通硬件 Canvas 显式透明清底，需要羽化或整体透明度时在 saveLayer 内回放原始 UI，再执行 DstOut，最后由同一离屏层处理整体透明度；无效果且完全不透明时直接回放，不增加该离屏层；Compose、AndroidView 和视频均送入同一最终 RGBA 输出。TextureView 声明非 opaque，真实帧更新通过通用 LocalModelHostFrameRequest 使所属源绘制失效；不重复解码，不读回 Bitmap，不按显示尺寸重配解码缓冲。
 
-当前 RenderNode 保留至后继 root 提交后退役或 renderer 销毁；被合并但未提交的待帧才立即清理，异常分支也不清空仍被 renderer 使用的根。HardwareRenderer 请求重绘或丢帧时使对应 Host 绘制失效，不能用空 Stage 帧代替彩色内容 commit。沿用每面板一项执行/一项最新待帧、独立串行 GPU 提交及尺寸旧目标两显示帧退役，不加入固定视频轮询或静态全窗持续重绘。
+当前renderer根保留至后继root提交或renderer销毁，被合并但未提交的待帧才立即清理，异常不清空仍被使用的根。硬件请求重绘或丢帧时使所属捕获失效；恢复原单Host工作队列及尺寸旧目标两帧退役。新增UI源/帧提交链路引起透明反馈后已撤回，当前显示恢复和未验性能边界见[帧管线](full-stage-frame-pipeline.md)，不以GPU提交成功代替最终像素可见。
 
 VideoComponent 的实际显示叶使用公开 SortAsUIElementComponent，按同组主体距离归一排序，再为控制叶及按创建顺序的附属面板增加偏置；弹出的子面板在正文之后绘制，不受自身中心点距离反转影响。主体之间保留物理投影关系和既有整组羽化，最高可见主体统一关闭 depthTest。排序基准每显示帧集中更新一次，不为每片段重算窗口关系。
 

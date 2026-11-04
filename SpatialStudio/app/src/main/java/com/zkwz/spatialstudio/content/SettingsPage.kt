@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
+
 import com.zkwz.spatialstudio.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -110,7 +112,7 @@ private fun DragScrollSetting(graph: AppGraph) {
 private fun DragScrollOption(label: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         ManagementBody(label)
-        com.pico.spatial.ui.design.Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onChange)
     }
 }
 
@@ -161,14 +163,14 @@ private fun KeyboardSetting(graph: AppGraph) {
         ManagementSectionHeading(stringResource(R.string.management_protection))
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             ManagementBody(stringResource(R.string.management_hand_protection))
-            com.pico.spatial.ui.design.Switch(checked = preferences.values.windowHandProtection,
+            Switch(checked = preferences.values.windowHandProtection,
                 enabled = preferences.ready && preferences.writable && !handSaving,
                 onCheckedChange = { graph.settings.saveWindowHandProtection(it) })
         }
         if (preferences.values.windowHandProtection) {
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 ManagementBody(stringResource(R.string.management_hand_default_locked))
-                com.pico.spatial.ui.design.Switch(checked = preferences.values.windowHandProtectionDefaultLocked,
+                Switch(checked = preferences.values.windowHandProtectionDefaultLocked,
                     enabled = preferences.ready && preferences.writable && !handSaving,
                     onCheckedChange = { graph.settings.saveWindowHandProtectionDefaultLocked(it) })
             }

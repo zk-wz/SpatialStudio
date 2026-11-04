@@ -4,6 +4,7 @@
     <uses-permission android:name="com.picovr.permission.EYE_TRACKING" />
 
     <application>
+        <activity android:name="com.zkwz.spatialstudio.windowhost.RenderComparisonActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
         <activity android:name="com.zkwz.spatialstudio.windowhost.ImmersiveWorkspaceActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
         <activity android:name="com.zkwz.spatialstudio.windowhost.TranslationActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />
         <activity android:name="com.zkwz.spatialstudio.windowhost.FileManagerActivity" android:exported="false" android:configChanges="screenLayout|screenSize|smallestScreenSize|orientation" />

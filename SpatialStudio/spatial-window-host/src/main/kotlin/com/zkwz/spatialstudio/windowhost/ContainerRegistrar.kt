@@ -14,6 +14,9 @@ import com.pico.spatial.ui.platform.resize.ContainerResizeType
  */
 @Suppress("UNUSED_PARAMETER")
 fun SpatialAppScope.registerSpatialContainers(host: SpatialWindowHost) {
+    WindowContainer(id=WindowContainerSpecs.RENDER_COMPARISON.containerName,form=Form.Planar,defaultSize=WindowContainerSize(WindowContainerSpecs.RENDER_COMPARISON.widthDp.dp,WindowContainerSpecs.RENDER_COMPARISON.heightDp.dp),
+        resizeType=ContainerResizeType.ContentMinSize,enableMaterialBackground=false,
+        targetActivity=RenderComparisonActivity::class.java) {(LocalContext.current as RenderComparisonActivity).DemoContent()}
     WindowContainer(
         id = WindowContainerSpecs.TRANSLATION.containerName,
         form = Form.Planar,

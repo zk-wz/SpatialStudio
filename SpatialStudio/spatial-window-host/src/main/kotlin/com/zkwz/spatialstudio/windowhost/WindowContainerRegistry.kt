@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 
-enum class WindowContentSource { LINUX, HOST_MEDIA, HOST_IMAGE, HOST_FILES, HOST_TRANSLATION }
+enum class WindowContentSource { LINUX, HOST_MEDIA, HOST_IMAGE, HOST_FILES, HOST_TRANSLATION, HOST_RENDER_DEMO }
 
 enum class WindowState { OPENING, OPEN, CLOSING, CLOSED }
 

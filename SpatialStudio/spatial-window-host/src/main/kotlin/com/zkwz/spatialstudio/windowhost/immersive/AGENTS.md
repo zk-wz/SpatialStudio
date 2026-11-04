@@ -22,12 +22,38 @@
 
 - ModelContourRenderer只有串行离屏GPU队列，源轮廓、扩边、V/H模糊明确分pass，三张scratch复用，已发布HardwareBuffer不可变且等待真实SyncFence；不回读/CPU上传像素、不重复模糊同caster、不重合成Guest。Linux经v4 onFeatherTransition传新旧GPU引用、初始进度和精确目标身份，onFeatherBlend只更新进度，Host离屏层DstOut后用独立Stage材质显示，移除internal ignoreFeathering适配器，不反射隐藏Android接口/直调固件ABI。系统真实FOV、alpha孔洞、AGSL/硬件导入和性能未验不得标1:1，见[当前边界](../../../../../../../../../../docs/research/full-stage-contour-feather.md)。
 
-- ModelHostRaster的可见实体直接归Stage owner，逐帧同步SDK附件完整位姿，最高可见family统一关闭材质depthTest；SDK附件保留测量/业务且不重复绘制彩色UI，代理命中停用，实际Stage碰撞决定目标；Video显示叶用公开SortAsUIElementComponent按同组基准距离和子层偏置排序。记录在主线程，提交在串行工作队列，每面板仅一项执行/一项最新待帧，尺寸旧目标延后两显示帧释放，GPU帧确认必须关联目标实例/revision/ticket；开销、输入与像素未验不能标通过，见[当前修订](../../../../../../../../../../docs/research/full-stage-eight-frame-host.md)。
+- ModelHostRaster的可见实体直接归Stage owner，逐帧同步SDK附件完整位姿，最高可见family统一关闭材质depthTest；SDK附件保留测量/业务且不重复绘制彩色UI，代理命中停用，实际Stage碰撞决定目标；Video显示叶用公开SortAsUIElementComponent按同组基准距离和子层偏置排序。显示回归修订撤回嵌套UI源和帧末提交器，恢复业务drawWithContent捕获、主线程记录及单Host工作队列，每面板一项执行/一项最新待帧；此为可见路径恢复基线，动画覆盖和共享节点线程所有权风险仍开放，未验不得标性能通过；尺寸旧目标延后两显示帧释放，GPU帧确认必须关联目标实例/revision/ticket；开销、输入与像素未验不能标通过，见[当前修订](../../../../../../../../../../docs/research/full-stage-eight-frame-host.md)。
 
-- HardwareRenderer的当前root不能在其自身commit后清空，后继root提交后只清理旧root，异常不得discard仍被持有的节点；销毁renderer后释放保留根。TextureView等GPU内容生产者用LocalModelHostFrameRequest使外围绘制失效，不按固定频率轮询、不CPU读回；最新公共路径及固定SDK输入适配器边界见[当前修订](../../../../../../../../../../docs/research/full-stage-priority-input-host.md)。
+- HardwareRenderer的当前root不能在其自身commit后清空，后继root提交后只清理旧root，异常不得discard仍被持有的节点；销毁renderer后释放保留根。TextureView等GPU内容生产者用LocalModelHostFrameRequest使所属业务捕获失效，不按固定频率轮询、不CPU读回；最新公共路径及固定SDK输入适配器边界见[当前修订](../../../../../../../../../../docs/research/full-stage-priority-input-host.md)。
 
 - Host输入只使用原生返回的实体UUID，不再读取窗口优先级选另一个目标；窗口/面板退役及暂停取消捕获。禁用SDK代理不等于卸载UI，独立栅格显隐不得再依赖代理enabled；RenderThread记录与原生命中缓存实际行为保持待用户手测。
 
 - 命中几何在姿态/成员/优先级/观察点变更时更新，复用未变box/mesh，旧资源两显示帧退役；不做CPU像素遮罩或读回。部分区域static mesh处理存在主线程成本，未经真机证据不得声称与系统同开销，见[实际命中修订](../../../../../../../../../../docs/research/full-stage-native-hit-plane.md)。
 
 - Full导航按SDK原生TopFront/TopCenter/-88dp定位，固定最大画布内裁剪和alpha展开；选中项采用fillPrimary/labelPrimaryLight，不能由父正文固定深色覆盖前景。原空间RenderNode的hover不会自动进入独立栅格，实际命中叶只向自己的UI发布局部鼠标位置，区域派生状态驱动可录制高亮，退出和隐藏清理。
+
+- Host正文AttachmentPanel保持稳定key并用自适应尺寸，Compose声明最终内容尺寸；构造size只在SDK首次创建生效，最大2048dp。Host在原Compose宿主内以GraphicsLayer记录实际正文，在最终硬件Canvas离屏层统一施加DstOut及整体alpha后提交到SurfaceRenderTexture，以独立Stage VideoMaterial显示，SDK原附件负责尺寸/布局及真实组件内容，输入由实际Stage命中实体交给所属UI；不依赖代理opacity或系统ignoreFeathering旗标修深度。帧确认关联彩色GPU Surface的真实frame-commit和正文draw尺寸/revision/ticket，不能用空Stage ViewRoot帧代替。正文不按尺寸更换Attachment key或重建业务组合。
+
+- 独立栅格不能直接消费纯Vibrant角色。Full控件通过workspaceComponentColors读取SDK defaultColorScheme的二维色值并传组件colors/Canvas，保留全局PicoTheme/LocalColorScheme及VibrantConfiguration。ModelRasterScope统一指针和帧请求，不能覆盖业务前景或字体；ModelPresentationFrame按客户端动效值请求所属纹理捕获，视频生产者显式通知；通用内部图层更新覆盖仍开放。输入、原点与清焦保留原Compose宿主，不全场轮询或重建Surface。路线评估及未验同步开销见[帧管线](../../../../../../../../../../docs/research/full-stage-frame-pipeline.md)。hover范围用未裁剪位置与实际size，并接受SOURCE_MOUSE/HOVER及Pointer交互元数据，不能因此改派窗口。
+
+- 被动鼠标hover从现有Stage Window回调在Compose命中路径过滤前接收，只运输实际entityUUID到自身UI；锁定SDK适配器读取元数据，window坐标走Global、Compose modifier走Local。不存在事件包时不能假造成功，不读取未通知客户端的眼手hover。模式按钮仅首页可见，返回退出监听仍保持组合。Shared系统玻璃与Full固定底板/纹理不是同一种材质，正文外观一致性未验不能标完成。
+
+- 使用锁定SDK的Kotlin内部符号时，必须静态核对实际APK中的类和成员为JVM可访问；INVISIBLE_MEMBER/INVISIBLE_REFERENCE不能改变package-private/private访问权限。不得跨包构造PointerInputChangeEventProducer或通过lazy/捕获LinkageError延后、掩盖非法访问，hover运输只建立元数据封装，不另起手势识别器。
+
+- Full现用Button/IconButton/Switch/Checkbox/Slider统一经过WorkspaceControls委托SDK，按字段解析纯Vibrant、保留明确RGBA并终止无效Vibrant标记；Shared保留原颜色。不得在新业务调用绕开此入口而重复遗漏未选中、禁用或高亮字段；自有可交互表面也使用可录制反馈，不重复添加内置控件的native hover。
+
+- 被动鼠标同时接受明确Pointer的HOVER及无按键MOVE，touch/generic两入口共用原生实体或公共Scene.rayCast返回的同一真实碰撞；Linux纯移动独立送既有sink，不等待按下，不发送按钮或提升焦点。授权EyeTrackingProvider只给Host局部视觉区域供当前注视位置，不模拟输入；暂停/无权限/隐藏/退役清理，眼动位姿不保存或记录。注视目标退役不得取消其它窗口正在进行的鼠标捕获；相关依据见[控件和输入覆盖](../../../../../../../../../../docs/research/full-stage-control-input-coverage.md)。
+
+- SDK的interaction/error/alert/passable可为Display P3，Vibrant编码只接受sRGB。颜色适配仅对已编码的sRGB去Vibrant，纯Vibrant按字段回退，普通及广色域保留原值；不对所有RGBA无条件withVibrant(None)，不以异常捕获或强制缩色域修参数契约。
+
+- 输入来源由WorkspaceController持有并随Shared模式入口/确认传入Stage；Pointer占用时立即清除gaze并停止本会话EyeTrackingProvider，只有明确空间选择/拖动才恢复Spatial，不能以眼动接近、鼠标静止或固定超时自动切回。控件只消费当前来源位置，不能把鼠标/注视取或。Button/IconButton的Full反馈通过原生clickable内部LocalIndication绘制，沿同一Shape/测量区域裁剪；不得再在外层加固定圆角、缩放或透明热区。
+
+- 鼠标hover保存最后有效局部位置及所属设备/指针，静止不超时清除；非所属退出、非鼠标被动流及Window已处理的重复/旧Stage包不能终止它。来源须为Compose可观察状态；Stage被动命中与Window共用真实碰撞查询，真正移出、切换来源、隐藏/销毁/暂停仍清理，不能周期伪造MOVE或轮询重绘维持高亮。
+
+- HOVER_EXIT只说明对应输入路径退出；持续hover须核对该包有效射线是否离开实际Stage叶，同叶且仍可交互时保留，不向UI发退出或合成空闲MOVE。退化/无效空间被动包不是未命中的证据；有效离开、阻挡、隐藏/退役/暂停与Stage Window失焦仍清理，Exit不能产生新目标Enter。
+
+- Window/Stage鼠标运输包含ACTION_SCROLL并保留真实轴；Host走自身generic事件，Linux用SDK横轴原值/纵轴已取反的契约接公共androidScrollToWayland，普通滚轮发WHEEL及frame，不注入按钮或聚焦。模型拖动/Guest捕获时Window旁路，避免双送；缺少新空间目标时只重求同指针最后有效位置的真实碰撞。
+
+- 输入取消、hover退出先解除所属状态再调用View；事件由取出它的清理操作独占回收，嵌套发送恢复外层dispatching。Up在onClick前释放捕获，不能在回调退役后恢复旧hover；绘制节点脱离后不invalidateDraw，不通过吞异常掩盖生命周期错误。
+
+- 场景注册不是进入就绪：本次STARTED/SUPPORTED真实HMD回调及首页定位、可见正文真实GPU首帧完成后才markReady，暂停/解绑撤销。定位不得用绝对头显高度猜测有效性；追踪回调只写本会话volatile样本，主线程tick改Entity，暂停移除监听并隔离迟到样本。Shared入口在整个事务成功前保留，失败关闭本次Stage；已就绪时不重复openStage，首次眼动授权在首页就绪及切换完成后请求。

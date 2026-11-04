@@ -211,7 +211,7 @@ fun WorkspaceAugment(
                 com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerHeight -> Modifier.height((geometry?.heightPx?:1).toDp())
                 else -> Modifier
             }}
-            Box(sizing.then(if(enableMaterialBackground)Modifier.background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))else Modifier)) {content()}
+            Box(sizing.then(if(enableMaterialBackground)Modifier.background(workspaceComponentColors().fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))else Modifier)) {content()}
         }
     }
 }
@@ -221,7 +221,7 @@ fun WorkspaceAugment(
 fun WorkspaceAlertDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
     if (LocalModelPanelContext.current == null) BasicAlertDialog(onDismissRequest = onDismissRequest, dialogContent = content)
     else ModelPanel(ModelPanelAnchor.CENTER, modal = true, widthM = .56f, onDismiss = onDismissRequest) {
-        Column(Modifier.width(480.dp).background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f), RoundedCornerShape(20.dp))) { content() }
+        Column(Modifier.width(480.dp).background(workspaceComponentColors().fillLight.copy(alpha=.94f), RoundedCornerShape(20.dp))) { content() }
     }
 }
 
@@ -233,7 +233,7 @@ fun ModelPopup(content: @Composable () -> Unit) = ModelPanel(ModelPanelAnchor.RI
 fun ModelToast(message: String, onFinished: () -> Unit) {
     LaunchedEffect(message) { delay(3500); onFinished() }
     ModelPanel(ModelPanelAnchor.BOTTOM, widthM = .5f) {
-        com.pico.spatial.ui.design.Text(message, modifier = Modifier.background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f), RoundedCornerShape(12.dp)).padding(12.dp))
+        com.pico.spatial.ui.design.Text(message, modifier = Modifier.background(workspaceComponentColors().fillLight.copy(alpha=.94f), RoundedCornerShape(12.dp)).padding(12.dp))
     }
 }
 
@@ -243,22 +243,24 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
     val view=androidx.compose.ui.platform.LocalView.current
     DisposableEffect(entry,view) {entry.view=view;onDispose {if(entry.view===view)entry.view=null}}
     val source=remember(entry.key) {ModelPanelSourceSpace(entry.key)}
-    CompositionLocalProvider(LocalModelHoverRaster provides raster,LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=registry.ownerGeometries[entry.owner],panelKey=entry.key,source=source)) {
-        PicoTheme {
-            Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={ownerVisual?.alpha?:1f}) {entry.alpha*ownerAlpha}.pointerInput(entry,registry,ownerInteractive) {
-                awaitPointerEventScope {while(true) {
-                    val event=awaitPointerEvent(PointerEventPass.Initial)
-                    if(event.changes.any {it.isConsumed})continue
-                    if((event.type==androidx.compose.ui.input.pointer.PointerEventType.Enter || event.type==androidx.compose.ui.input.pointer.PointerEventType.Move) &&
-                        event.changes.any {it.type==androidx.compose.ui.input.pointer.PointerType.Mouse})entry.owner?.let(registry.hoverOwner)
-                    val blocked=!ownerInteractive || registry.blocked(entry)
-                    if(event.changes.any {it.pressed && !it.previousPressed}) {
-                        registry.dismissOutside(entry.owner,entry.key)
-                        if(!blocked)entry.owner?.let(registry.activateOwner)
-                    }
-                    if(blocked || entry.retiring)event.changes.forEach {it.consume()}
-                }}
-            }) { entry.content() }
+    ModelRasterScope(raster) {
+        CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=registry.ownerGeometries[entry.owner],panelKey=entry.key,source=source)) {
+            PicoTheme {
+                Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={ownerVisual?.alpha?:1f}) {entry.alpha*ownerAlpha}.pointerInput(entry,registry,ownerInteractive) {
+                    awaitPointerEventScope {while(true) {
+                        val event=awaitPointerEvent(PointerEventPass.Initial)
+                        if(event.changes.any {it.isConsumed})continue
+                        if((event.type==androidx.compose.ui.input.pointer.PointerEventType.Enter || event.type==androidx.compose.ui.input.pointer.PointerEventType.Move) &&
+                            event.changes.any {it.type==androidx.compose.ui.input.pointer.PointerType.Mouse})entry.owner?.let(registry.hoverOwner)
+                        val blocked=!ownerInteractive || registry.blocked(entry)
+                        if(event.changes.any {it.pressed && !it.previousPressed}) {
+                            registry.dismissOutside(entry.owner,entry.key)
+                            if(!blocked)entry.owner?.let(registry.activateOwner)
+                        }
+                        if(blocked || entry.retiring)event.changes.forEach {it.consume()}
+                    }}
+                }) { entry.content() }
+            }
         }
     }
 }
@@ -305,7 +307,7 @@ fun WorkspaceSpatialPopup(
             val minWidth=defaultMinWidth.takeIf {it!=Dp.Unspecified}?:0.dp
             val minHeight=defaultMinHeight.takeIf {it!=Dp.Unspecified}?:0.dp
             Box(modifier.defaultMinSize(minWidth,minHeight).then(if(disableMaterialBackground)Modifier else
-                Modifier.background(PicoTheme.colorScheme.fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))),content=content)
+                Modifier.background(workspaceComponentColors().fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))),content=content)
         }
     }
 }

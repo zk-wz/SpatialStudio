@@ -218,6 +218,8 @@ GitCode制品仅包含最终基础rootfs、应用中心完整安装合集及最�
 
 ### 7.3 阶段 TODO 维护
 
+- 用户提到优化 Full Stage 渲染策略时，先读[渲染优化专项 TODO](docs/progress/phases/phase-6-rendering.md)，复用已确认基线和对照窗口，按专项顺序继续；不得重复建立平行优化清单。
+
 实施、验证、回归、阻塞或规划调整按 [TODO 规范](docs/progress/todo-format.md)维护。客户端唯一清单为 `docs/progress/phases/phase-*.md`，逐款应用供给只在 Phase 6.3 定义；服务任务位于 `AppCenterServer/docs/TODO.md`，设计位于同目录 `plan.md`。
 
 客户端通过稳定 ID 引用服务任务，服务项目不指定客户端阶段。进展只保留最近日期、当前结果与剩余工作；取消任务直接删除并修正依赖，已解决应用问题原位保留摘要和证据。同步精简 progress，并运行 `python3 scripts/check_todos.py`。

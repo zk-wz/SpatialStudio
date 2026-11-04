@@ -87,5 +87,7 @@ fi
   "$SRC_DIR/egl_probe.c" "$BUILD_DIR/xdg-shell-client-protocol.c" \
   "$EGL_LIB" "$GLES_LIB" "$WAYLAND_LIB" "$WAYLAND_EGL_LIB"
 
+"$CC" "${CFLAGS[@]}" -o "$BUILD_DIR/guest-render-demo" "$SRC_DIR/render_demo.c" "$BUILD_DIR/xdg-shell-client-protocol.c" "$EGL_LIB" "$GLES_LIB" "$WAYLAND_LIB" "$WAYLAND_EGL_LIB" -lm
+cp "$BUILD_DIR/guest-render-demo" "$OUT_DIR/"
 cp "$BUILD_DIR/guest-vk-probe" "$BUILD_DIR/guest-egl-probe" "$OUT_DIR/"
 echo "PROBES-OK: $OUT_DIR"

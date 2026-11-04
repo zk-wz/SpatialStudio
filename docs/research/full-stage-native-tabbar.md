@@ -36,6 +36,8 @@
 
 本轮动画不改变首页导航的实际Surface宽高，不重做羽化模糊、Guest合成或CPU读回。代价是固定最大导航纹理以及小范围Canvas裁剪/alpha/高亮绘制；每个显示帧最多沿现有队列合并一次最新呈现。此处仅为静态工作量分析，GPU耗时、分配峰值、温度与头显帧率没有测量。
 
+设备用户复验仍报告黑块及无动效。当前按纯Vibrant回退和独立纹理动画帧提交做公共修订，普通二维颜色通过组件colors接口传入，不能继续把PicoTheme角色当作原始RGBA；见[后续修订](full-stage-raster-colors-animation.md)。
+
 ## 交付及用户手测
 
 Debug assembleDebug、checkModuleBoundaries及compileDebugUnitTestKotlin通过，规格源码只编译未执行；SpatialUI样式0错误/0警告、TODO207项及本轮文件空白检查通过。APK SHA-256为d5b5f254cd0fbf3784d925f1252afcc0a5abd8584a1c4b84ac4b2a5b31b1f782；install-linux.sh --configuration Debug --no-launch已确认保留数据安装成功，随后仅查询安装包路径并核对设备base.apk摘要一致。没有启动应用、Guest、开窗、输入注入、截图、日志采样或运行主机/设备测试。

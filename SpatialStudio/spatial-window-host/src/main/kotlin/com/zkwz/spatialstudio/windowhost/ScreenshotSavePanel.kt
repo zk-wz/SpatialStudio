@@ -26,7 +26,7 @@ internal fun ScreenshotSavePanel(save: ScreenshotSave) {
             modifier = Modifier.onPreviewKeyEvent { save.key(it.nativeKeyEvent) },
             enabled = save.open, writableChanged = { writable = it; save.canConfirm = it && save.filename.isNotBlank() },
             buttonModifier = { saveButton(save, it) }) {
-            if (save.error) Text(label("无法保存：请检查目录和文件名", "Unable to save. Check the folder and filename."), color = PicoTheme.colorScheme.error, fontSize = 13.sp)
+            if (save.error) Text(label("无法保存：请检查目录和文件名", "Unable to save. Check the folder and filename."), color = workspaceComponentColors().error, fontSize = 13.sp)
             if (save.replacement != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(label("同名文件已存在，是否替换？", "A file with this name exists. Replace it?"), Modifier.weight(1f), fontSize = 14.sp)
                 FileButton({ save.confirm(true) }, saveButton(save, "replace")) { Text(label("替换", "Replace")) }

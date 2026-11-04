@@ -588,10 +588,10 @@ internal class ModelWindow(
         visualScale=factor;transform.scaleVector=Vector3(factor)
     }
     fun placeInFrontOfViewer(): Boolean {
-        val pose=scene.head.latestData?.hmdPose?:return false
-        // Tracking can initially expose an identity pose at the floor. Do not mount an invisible hit plane there.
+        val pose=scene.placementPose()?:return false
+        // Wait for a real sample; a Stage origin may legitimately be at eye height.
         val eye=pose.position
-        if(!eye.x.isFinite() || !eye.y.isFinite() || !eye.z.isFinite() || eye.y<.25f)return false
+        if(!eye.x.isFinite() || !eye.y.isFinite() || !eye.z.isFinite() || !pose.rotation.isFinite())return false
         val raw=pose.rotation.rotateVector(Vector3(0f,0f,-1f))
         val horizontal=sqrt(raw.x*raw.x+raw.z*raw.z)
         if(!horizontal.isFinite() || horizontal<.0001f)return false

@@ -34,15 +34,15 @@ ViewLink还在业务Compose外创建FrameLayout，并在其RenderNode上绑定SP
 
 ## Host正文与附件的统一GPU显示
 
-ModelHostRaster把实际GraphicsLayer绘制记录到硬件RenderNode，再由[HardwareRenderer](https://developer.android.com/reference/android/graphics/HardwareRenderer)向SurfaceRenderTexture的Surface提交；Stage独立VideoMaterial显示该GPU图像。GraphicsLayer.record/drawLayer与硬件Canvas只记录/回放绘制指令，不转CPU Bitmap，也不重复解码、重建业务组合或创建PICO源窗口。公开接口依据见[Compose图层](https://developer.android.com/develop/ui/compose/graphics/draw/modifiers)和[帧提交回调](https://developer.android.com/reference/android/graphics/HardwareRenderer.FrameRenderRequest)。
+ModelHostRaster把业务GraphicsLayer绘制记录到硬件RenderNode，由[HardwareRenderer](https://developer.android.com/reference/android/graphics/HardwareRenderer)向SurfaceRenderTexture的Surface提交，Stage独立VideoMaterial显示。记录和回放保持GPU指令路径，没有CPU读回；原业务组合和SDK布局/输入保留，不重复解码或创建PICO源窗口。当前可见路径恢复及未验边界见[帧管线](full-stage-frame-pipeline.md)。
 
-原AttachmentPanel保留尺寸、布局及真实二维组件命中，原代理命中停用，实际Stage碰撞几何决定目标；真实业务内容被记录到GPU图层，原显示出口不重复绘制彩色画面。可见VideoMaterial实体独立挂在Stage owner下，按SDK面板的完整位置、旋转与轴尺度同步，不作为AttachmentPanel的子渲染组，避免再次继承其显示裁剪。只写变化的位姿字段；隐藏、最小化、退出、重挂载和关闭同步显隐/解绑，未设置SDK碰撞组件或调用performClick。
+原AttachmentPanel保留尺寸、布局及真实二维组件命中，原代理命中停用，实际Stage碰撞几何决定目标；真实业务内容在原Compose宿主的drawWithContent中记录到GraphicsLayer，原显示出口不重复绘制彩色画面。可见VideoMaterial实体独立挂在Stage owner下，按SDK面板的完整位置、旋转与轴尺度同步，不作为AttachmentPanel的子渲染组，避免再次继承其显示裁剪。只写变化的位姿字段；隐藏、最小化、退出、重挂载和关闭同步显隐/解绑，未设置SDK碰撞组件或调用performClick。
 
 每个family按持久优先级统一设置材质：当前最高可见主体的正文、左右面板、关闭/最小化等所有可见Host叶关闭深度测试；其它主体正常测试，材质均不写深度。这样Host与Linux使用同一种可控材质语义，保留同组不互遮挡以及自管投影羽化。旧的SDK6.1.9 internal ignoreFeathering适配器已移除，不再把内部旗标当作深度开关。
 
 Host原生尺寸帧确认改为对应Surface实际frame-commit回调，并继续校验目标实例、内容revision、ticket及宽高；不能以空的Stage ViewRoot硬件帧冒充彩色正文完成。UI编辑、焦点、AndroidView和播放器TextureView仍来自同一个业务组合，缩放只按最终像素预算重配显示目标，不重启播放器解码或改变Guest buffer。
 
-主线程只记录图层与维护PICO实体，GPU提交使用单独串行Host工作队列；每个面板最多一项执行和一项最新待提交帧，旧待提交RenderNode立即丢弃，不能排队回放陈旧UI。尺寸变化后旧目标至少保留两个Stage显示帧再释放，关闭先停止提交和销毁HardwareRenderer，再回主线程关闭SDK纹理/材质。实际硬件帧丢弃或请求重绘会使非零根区域失效，Surface丢失/停止记录host_ui_raster错误并限速日志，不伪造提交成功。
+Host恢复原业务绘制时捕获，主线程记录最终RenderNode，单Host队列按每面板一项执行/一项最新待帧提交；尺寸变化后的旧目标至少保留两个Stage显示帧再释放。关闭先停止提交并在队列销毁renderer，再释放Surface及SDK资源。动画失效覆盖、重复录制与线程所有权风险继续开放，此处只恢复前版可见路径，不宣称流畅度已改善。
 
 ## 开销与待验证边界
 
@@ -59,3 +59,5 @@ Debug assembleDebug、checkModuleBoundaries、39项JNI导出及compileDebugUnitT
 当前输入目标选择、最终Canvas统一效果、保留当前RenderNode、视频帧通知、同组排序及可移动常驻面板以[公共修订](full-stage-priority-input-host.md)为准；本节8米与30帧更新窗口的静态依据继续有效，最新交付见Phase 6分册。
 
 当前鼠标落点与点击所属平面的一致性由[原生命中平面](full-stage-native-hit-plane.md)维护；旧Host代理停用命中，窗口/附属叶复用真实碰撞差集，视觉羽化与业务GPU记录继续保留。本版实际行为及性能待用户手动确认。
+
+当前透明回归后的呈现方式以[帧管线](full-stage-frame-pipeline.md)为准；本文8米约束和遮挡算法不变，原生流畅度仍待用户复验。

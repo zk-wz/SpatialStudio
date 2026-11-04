@@ -1,5 +1,9 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
+
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown

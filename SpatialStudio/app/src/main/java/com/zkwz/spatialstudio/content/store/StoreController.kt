@@ -315,6 +315,18 @@ class StoreController(
         }
     }
 
+    /** Fixed Debug fixture commands reuse normal supervised GUI preparation, without catalog entries. */
+    fun openRenderComparison(hosted: Boolean): Deferred<StoreLaunchResult> = submitLaunch(if(hosted)"debug-render-host" else "debug-render-linux") {
+        if(!com.zkwz.spatialstudio.BuildConfig.DEBUG) return@submitLaunch StoreLaunchResult.Rejected(StoreLaunchResult.Reason.UNAVAILABLE)
+        if(hosted) return@submitLaunch withContext(Dispatchers.Main) {StoreLaunchResult.HostWindow(windowHost.openRenderComparison())}
+        val existing=windowHost.registry.windows.value.values.firstOrNull {it.appId=="com.zkwz.spatialstudio.renderdemo.linux" && it.state !in setOf(WindowState.CLOSED,WindowState.CLOSING)}
+        if(existing!=null) return@submitLaunch withContext(Dispatchers.Main) {windowHost.restoreWindow(existing.windowId);StoreLaunchResult.HostWindow(existing.windowId)}
+        if(rootfs.liveRootfsDir()==null)return@submitLaunch StoreLaunchResult.Rejected(StoreLaunchResult.Reason.PROVISION)
+        prepareAndLaunch(false) {
+            launcher.launchAppResult(listOf("/usr/local/bin/guest-render-demo"),applicationName=com.zkwz.spatialstudio.supervisor.GuestApplicationName("com.zkwz.spatialstudio.renderdemo.linux","Linux GPU 渲染对照"))
+        }
+    }
+
     fun openTerminal(): Deferred<StoreLaunchResult> = submitLaunch("spatialdesktop-terminal.desktop") {
         prepareAndLaunch(true, launcher::launchTerminalResult)
     }

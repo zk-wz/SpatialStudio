@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.text.Editable
@@ -318,7 +320,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
                     Column(Modifier.fillMaxSize().padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = if (reserveResizeSpace) 28.dp else 10.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val inputHover = remember { SpatialHoverEffectGroup.obtain() }
                         Column(Modifier.fillMaxWidth().semantics { testTag = "translation-input-card" }.clip(RoundedCornerShape(12.dp)).background(TranslationColors.Card)
-                            .spatialHoverEffectGroup(inputHover.behavior(SpatialHoverEffectGroup.Behavior.Responder)).spatialHoverEffect().padding(8.dp)) {
+                            .spatialHoverEffectGroup(inputHover.behavior(SpatialHoverEffectGroup.Behavior.Responder)).spatialHoverEffect().workspaceControlFeedback().padding(8.dp)) {
                             TranslationOptional(state.image?.takeUnless { it.isRecycled }) { preview ->
                                 Box(Modifier.fillMaxWidth().height(80.dp)) {
                                     Image(preview.asImageBitmap(), stringResource(R.string.translation_capture), Modifier.fillMaxSize())
@@ -393,7 +395,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
         if (english) "Automatic" else "自动选择" else language.displayName(!english)
     Box(modifier) {
         Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp))
-            .spatialHoverEffect()
+            .spatialHoverEffect().workspaceControlFeedback()
             .clickable { show = true }, contentAlignment = Alignment.Center) {
             Crossfade(value, animationSpec = tween(TranslationMotion.FADE_MS), label = "translation-language") { Text(label(it), fontSize = 13.sp) }
         }
@@ -406,7 +408,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
     Column(Modifier.fillMaxWidth().semantics { testTag = "translation-card-${provider.name}" }.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Card)
         .animateContentSize(tween(TranslationMotion.CONTENT_MS))) {
         val action = stringResource(if (expanded) R.string.translation_collapse else R.string.translation_expand)
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Header).spatialHoverEffect()
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(TranslationColors.Header).spatialHoverEffect().workspaceControlFeedback()
             .clickable(onClickLabel = action, onClick = toggle).semantics { contentDescription = "$action ${provider.title}" }
             .padding(horizontal = 12.dp).height(36.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {

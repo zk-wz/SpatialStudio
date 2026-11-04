@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -7,7 +9,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.windows.*
@@ -75,7 +76,7 @@ fun WorkspaceSnackbarHost(content: @Composable () -> Unit) {
                             override fun dismiss() {item.result.complete(SnackbarResult.Dismissed)}
                             override fun performAction() {item.result.complete(SnackbarResult.ActionPerformed)}
                         }}
-                        Row(Modifier.widthIn(max=600.dp).background(item.background?:if(item.material)PicoTheme.colorScheme.fillPrimary else Color.Transparent,RoundedCornerShape(16.dp)).padding(16.dp),
+                        Row(Modifier.widthIn(max=600.dp).background(item.background?:if(item.material)workspaceComponentColors().fillLight.copy(alpha=.94f) else Color.Transparent,RoundedCornerShape(16.dp)).padding(16.dp),
                             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                             item.icon?.invoke()
                             Column(Modifier.weight(1f,fill=false)) {item.message();item.description?.invoke()}

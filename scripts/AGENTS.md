@@ -250,3 +250,5 @@ PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite 
 环境补丁制作与APK清单装配遵循[补丁制作与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。普通APK构建仅做元数据和支持路径静态校验，不下载成品、不运行配方；最终补丁和应用合集的发布、分卷、缓存续传及各卷/整体SHA-256按[制品管理](../docs/guides/GITCODE.md)执行。不得用未实现的工具或清单字段宣称能力完成，实施状态记录在阶段TODO。
 
 rootfs及补丁下载由Host下载器负责，首次rootfs下载独占初始化传输队列，本地解包复制时开始预取补丁，前一包安装与后续下载可并行；Guest安装保持单PRoot及串行写入。完整下载、分卷组装和摘要校验后才使用本地签名file仓库，不执行-Sy/-Su/-Syu、远程镜像回退或自动取钥。缺包/依赖/公钥或后置检查失败即停，不自动回滚或恢复旧环境。
+
+- build-gpuclients-linux.sh同时编译guest-render-demo，源文件、common.h或构建助手变化时更新；校验AArch64及动态依赖，只将该fixture复制到app/build/generated/render-demo-assets，Gradle仅Debug打包。编译不启动Guest或执行GPU验证，不能把产物生成标为已运行。

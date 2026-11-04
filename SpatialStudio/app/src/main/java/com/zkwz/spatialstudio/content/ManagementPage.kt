@@ -1,5 +1,10 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
+import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
+
+import com.zkwz.spatialstudio.windowhost.WorkspaceIconButton as IconButton
+
 import com.zkwz.spatialstudio.R
 import android.text.format.DateUtils
 import androidx.compose.foundation.background
@@ -30,10 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pico.spatial.ui.design.Icon
-import com.pico.spatial.ui.design.IconButton
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
-import com.pico.spatial.ui.design.Switch
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.windows.SnackbarHost
 import com.zkwz.spatialstudio.windowhost.WorkspaceTabBar as TabBar
@@ -133,8 +136,8 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
                             },
                             modifier = Modifier.size(44.dp),
                             colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = PicoTheme.colorScheme.fillTertiary,
-                                contentColor = PicoTheme.colorScheme.labelPrimary,
+                                containerColor = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().fillTertiary,
+                                contentColor = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary,
                             ),
                         ) {
                             Icon(
@@ -144,8 +147,9 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
                             )
                         }
                     }
-                    Spacer(Modifier.weight(1f))
-                    WorkspaceModeButton(graph)
+                    if(route.tab == ManagementTab.HOME)Spacer(Modifier.weight(1f))
+                    // Keep platform exit handling composed on every page; only Home owns the entry.
+                    WorkspaceModeButton(graph, showEntry = route.tab == ManagementTab.HOME)
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -212,7 +216,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
                     modifier = Modifier.size(48.dp),
                     colors = IconButtonDefaults.iconButtonColors(
                         containerColor = Color.Transparent, // design-style: fixed-figma-color transparent
-                        contentColor = PicoTheme.colorScheme.labelPrimary,
+                        contentColor = com.zkwz.spatialstudio.windowhost.workspaceComponentColors().labelPrimary,
                     ),
                 ) {
                     Icon(painterResource(R.drawable.management_back),
@@ -339,7 +343,7 @@ private fun RecentFileRow(file: com.zkwz.spatialstudio.content.onboarding.Recent
             .clip(RoundedCornerShape(10.dp))
             .background(ManagementSurface)
             .border(1.dp, ManagementOutline, RoundedCornerShape(10.dp))
-            .clickable(onClick = onOpen)
+            .workspaceControlFeedback().clickable(onClick = onOpen)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

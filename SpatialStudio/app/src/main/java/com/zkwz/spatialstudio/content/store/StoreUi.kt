@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.content.store
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+
 import com.zkwz.spatialstudio.content.statusText
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
@@ -46,10 +48,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pico.spatial.ui.design.Button
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.CircularProgressIndicator
 import com.pico.spatial.ui.design.SearchField
+import com.pico.spatial.ui.design.SearchFieldDefaults
+import com.zkwz.spatialstudio.windowhost.workspaceComponentColors
+import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
+import com.zkwz.spatialstudio.windowhost.workspaceUsesRaster
 import com.zkwz.spatialstudio.content.ManagementButton
 import com.zkwz.spatialstudio.content.ManagementBody
 import com.zkwz.spatialstudio.content.ManagementTypography
@@ -112,11 +117,15 @@ fun StoreSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
 ) {
+    val palette=workspaceComponentColors()
+    val colors=if(workspaceUsesRaster())SearchFieldDefaults.searchFieldColors(textColor=palette.labelPrimary,backgroundColor=palette.fillTertiary,
+        focusedColor=palette.fillSecondary,placeholderColor=palette.labelQuaternary)else SearchFieldDefaults.searchFieldColors()
     SearchField(
         value = value,
         onValueChange = onValueChange,
         onSearch = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().workspaceControlFeedback(),
+        colors = colors,
         placeholder = { Text(placeholder, fontSize = 16.sp, color = StoreCaption,
             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) },
     )
@@ -219,7 +228,7 @@ fun StoreAppCard(
             }
             .clip(CardShape)
             .background(StoreCardFill)
-            .clickable(onClick = onOpenDetail)
+            .workspaceControlFeedback().clickable(onClick = onOpenDetail)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {

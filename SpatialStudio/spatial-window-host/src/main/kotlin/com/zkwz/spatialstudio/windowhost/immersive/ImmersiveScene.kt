@@ -29,7 +29,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val sink=checkNotNull(host.surfaceSink())
     val owner=Entity()
     val resources=ModelResources()
-    val hostRasterExecutor=java.util.concurrent.Executors.newSingleThreadExecutor {r ->Thread(r,"model-host-raster")}
+    val hostRasterExecutor=java.util.concurrent.Executors.newSingleThreadExecutor {task ->Thread(task,"host-raster")}
     internal val hostRasters=mutableMapOf<Any,ModelHostRaster>()
     fun registerHostRaster(raster: ModelHostRaster): AutoCloseable {
         hostRasters.put(raster.key,raster)?.takeUnless {it===raster}?.close()
@@ -67,10 +67,34 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)-rootDistance+offset
     }
     val head=HMDTrackingProvider()
+    private class HeadSamples {
+        @Volatile var latest: com.pico.spatial.tracking.hmd.HMDTrackingData?=null
+        val listener=com.pico.spatial.tracking.DataProvider.DataListener<com.pico.spatial.tracking.hmd.HMDTrackingData> {latest=it}
+    }
+    private var headSamples: HeadSamples?=null
+    private fun startHeadTracking() {
+        if(headSamples!=null)return
+        val samples=HeadSamples()
+        headSamples=samples
+        head.addListener(samples.listener)
+        head.start()
+    }
+    private fun stopHeadTracking() {
+        val samples=headSamples
+        headSamples=null
+        if(samples!=null)head.removeListener(samples.listener)
+        head.stop()
+    }
+    fun placementPose(): com.pico.spatial.tracking.hmd.HMDPose? {
+        if(head.state!=com.pico.spatial.tracking.DataProvider.State.STARTED ||
+            head.supportState!=com.pico.spatial.tracking.DataProvider.SupportState.SUPPORTED)return null
+        return headSamples?.latest?.hmdPose
+    }
     private val eyes=com.pico.spatial.tracking.eye.EyeTrackingProvider()
     private var eyesStarted=false
     fun syncEyeTracking() {
-        val allowed=!closed && active && androidx.core.content.ContextCompat.checkSelfPermission(activity,EYE_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED
+        val allowed=!closed && active && host.workspace.inputSource==WorkspaceInputSource.SPATIAL &&
+            androidx.core.content.ContextCompat.checkSelfPermission(activity,EYE_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED
         if(allowed && !eyesStarted) {eyes.start();eyesStarted=true}
         else if(!allowed && eyesStarted) {eyes.stop();eyesStarted=false}
     }
@@ -100,6 +124,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val occlusion=ModelOcclusionRegistry()
     val hitPlanes=ModelHitPlanes(this)
     var placementReady by mutableStateOf(false);private set
+    var presentationReady by mutableStateOf(false);private set
+    private var presentationWaitReason=""
     private var initialManagement: ModelWindow?=null
     private data class PanelOcclusion(val entity: Entity,val visual: ModelOcclusionVisual,val lease: AutoCloseable)
     private val panelOcclusion=mutableMapOf<Any,PanelOcclusion>()
@@ -126,14 +152,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun attach(value: SpatialViewContent) {
         check(content==null);content=value
         value.addEntity(owner)
+        reportPresentation("attached")
         binding=host.workspace.bind(this)
-        head.start();syncEyeTracking()
+        startHeadTracking();syncEyeTracking()
         createManagement()
         val dock=ModelWindow(DOCK_ID,this,LinuxWindowSizing(dockSize.width,dockSize.height,
             minWidth=dockSize.width,maxWidth=dockSize.width,minHeight=dockSize.height,maxHeight=dockSize.height),-2,{},persistent=true,initialWidthM=.42f)
         windows[DOCK_ID]=dock;dock.start();if(!dock.placed)dock.placeInFrontOfViewer();activate(MANAGEMENT_ID)
         host.recreateImmersiveEndpoints()
-        host.workspace.markReady(this)
     }
     private fun createManagement(): ModelWindow {
         val sizing=LinuxWindowSizing(managementSize.width,managementSize.height,
@@ -153,6 +179,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return manager
     }
     fun revision(id: WindowId)=host.registry.windows.value[id]?.presentationRevision?:0
+    override fun placeDiagnostic(id: WindowId,lateral: Float): Boolean {
+        if(!BuildConfig.DEBUG || !lateral.isFinite() || kotlin.math.abs(lateral)>1.5f)return false
+        val window=windows[id]?:return false
+        val pose=placementPose()?:return false
+        if(!window.placeInFrontOfViewer())return false
+        val point=pose.position+pose.rotation.rotateVector(Vector3(lateral,0f,-2.1f))
+        window.root.components.get<TransformComponent>()!!.position=owner.convertPositionFrom(point,null)
+        invalidateMasks()
+        return true
+    }
     override fun open(id: WindowId,sizing: LinuxWindowSizing) {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
@@ -205,6 +241,39 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
     fun hover(id: WindowId) {if(windows[id]?.let {!it.minimized && it.root.enabled}==true)hoveredWindow=id}
+    /** Public SDK query against the existing carved hit geometry, never a second priority picker. */
+    fun entityOnRay(origin: Vector3,point: Vector3): Entity? {
+        val delta=point-origin
+        val length=kotlin.math.sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z)
+        if(!length.isFinite() || length<.00001f)return null
+        val hit=owner.scene?.rayCast(origin,delta*(1f/length),16f,
+            com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.NEAREST,
+            com.pico.spatial.core.ecs.simulation.CollisionGroup(),owner)?.results?.minByOrNull {it.distance}?:return null
+        return hit.entity
+    }
+    fun rasterOnRay(origin: Vector3,point: Vector3)=entityOnRay(origin,point)?.let {rasterByNativeHit(it.getUUID())}
+    fun passivePointer(entity: Entity,origin: Vector3,point: Vector3,time: Long,scrollX: Float=0f,scrollY: Float=0f): Boolean {
+        if(!acceptsInput || modelDragActive || guestPointerCaptured)return false
+        val role=targets[entity]?.takeIf {it.control==ModelControl.CONTENT}?:return false
+        val window=role.window
+        if(window.hostContent!=null || !window.contentInteractive || window.minimized || panels.modal(window.id))return false
+        val h=window.plane.convertPositionFrom(origin,owner)
+        val q=window.plane.convertPositionFrom(point,owner)
+        if(abs(q.z-h.z)<.00001f)return false
+        val t=-h.z/(q.z-h.z)
+        if(t<=0f)return false
+        val p=h+(q-h)*t
+        if(!window.geometry.contains(p))return false
+        val (x,y)=window.geometry.pixels(p)
+        if(!x.isFinite() || !y.isFinite())return false
+        hover(window.id);sink.onPointerMotion(window.id,x,y,time);sink.onPointerFrame(window.id,time)
+        if(scrollX.isFinite() && scrollY.isFinite() && (scrollX!=0f || scrollY!=0f)) {
+            // SDK scrollDelta.y is already -AXIS_VSCROLL; x remains AXIS_HSCROLL.
+            sink.onPointerAxis(window.id,androidScrollToWayland(-scrollY),androidScrollToWayland(scrollX),PointerAxisSource.WHEEL,time)
+            sink.onPointerFrame(window.id,time)
+        }
+        return true
+    }
     fun activate(id: WindowId?) {
         hoveredWindow=null
         id?.let {occlusion.promote(it)}
@@ -235,11 +304,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         pressed.clear();capture=null
     }
     private var approachMouse: Vector3?=null
-    fun raw(event: PointerEvent,contentEvents: Boolean=true) {
+    fun raw(event: PointerEvent,contentEvents: Boolean=true,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local) {
         val mouse=event.changes.firstOrNull {it.type==PointerType.Mouse}
         if(mouse!=null) {hoveredWindow=null;mouseExited=event.type==PointerEventType.Exit}
         val point=if(event.type==PointerEventType.Exit || mouse==null)null else content?.convertPosition(
-            mouse.position3d().let {Vector3(it.x,it.y,it.z)},ViewCoordinateSpace.Local,owner)
+            mouse.position3d().let {Vector3(it.x,it.y,it.z)},coordinates,owner)
         if(mouse!=null || event.type==PointerEventType.Exit)approachMouse=point
         if(mouseControl && point!=null && drag?.control==ModelControl.DRAG)drag?.window?.mousePoint(point)
         if(mouse!=null && drag?.control==ModelControl.DRAG && mouse.scrollDelta.y!=0f) {
@@ -312,7 +381,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             pressed.clear();pressed.addAll(requested)
             sink.onPointerFrame(window.id,info.uptimeMillis)
             if(metadata.scrollX!=0f || metadata.scrollY!=0f) {
-                sink.onPointerAxis(window.id,metadata.scrollY,metadata.scrollX,PointerAxisSource.WHEEL,info.uptimeMillis)
+                sink.onPointerAxis(window.id,androidScrollToWayland(-metadata.scrollY),androidScrollToWayland(metadata.scrollX),PointerAxisSource.WHEEL,info.uptimeMillis)
                 sink.onPointerFrame(window.id,info.uptimeMillis)
             }
             if(requested.isEmpty())capture=null
@@ -335,11 +404,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!isControl(checkNotNull(value.targetEntity)))return
         releaseButtons();activate(role.window.id)
         val mouse=value.interactionKind==com.pico.spatial.ui.foundation.gesture.data.InteractionKind.Pointer
+        uiInput.selectInputSource(if(mouse)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
         val point=checkNotNull(content).convertPosition(Vector3(start.x,start.y,start.z),ViewCoordinateSpace.Local,owner)
         if(role.window.begin(role.control,point,mouse,if(mouse)null else handPosition(value))) {drag=role;mouseControl=mouse}
     }
     private fun handPosition(value: SpatialDragValue): Vector3? {
-        // InputDevicePose is in global View space; HMD/target math below uses the scene owner's meters.
         val raw=value.inputDevicePose.rawPosition
         if(!raw.x.isFinite() || !raw.y.isFinite() || !raw.z.isFinite() || (raw.x==0f && raw.y==0f && raw.z==0f))return null
         return content?.convertPosition(Vector3(raw.x,raw.y,raw.z),ViewCoordinateSpace.Global,owner)
@@ -397,7 +466,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!visible)uiInput.cancel()
         if(closed)return
         active=visible
-        if(visible)head.start()else {approachMouse=null;releaseButtons();endDrag();head.stop()}
+        if(visible)hostRasters.values.toList().forEach {it.requestFrame()}
+        if(!visible) {presentationReady=false;host.workspace.markNotReady(this)}
+        if(visible)startHeadTracking()else {approachMouse=null;releaseButtons();endDrag();stopHeadTracking()}
         syncEyeTracking()
         for(window in windows.values.filter {it.hostContent==null}) {
             sink.onFocus(window.id,visible && focused==window.id && !window.minimized)
@@ -430,7 +501,28 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         updateHostDepth()
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
         hitPlanes.tick(head.latestData?.hmdPose?.position)
+        uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
         occlusion.tick(time,head.latestData?.hmdPose?.position)
+        if(!presentationReady) {
+            val home=windows[MANAGEMENT_ID]
+            val reason=when {
+                placementPose()==null -> "hmd_sample"
+                home==null || !home.placed || home.minimized || !home.root.enabled -> "home_placement"
+                home.hostFrames<=0 -> "home_frame"
+                bodyRaster(MANAGEMENT_ID)?.visible!=true -> "home_texture"
+                else -> "ready"
+            }
+            if(presentationWaitReason!=reason) {presentationWaitReason=reason;reportPresentation(reason)}
+            if(reason=="ready") {
+                presentationReady=true
+                host.workspace.markReady(this)
+            }
+        }
+    }
+    private fun reportPresentation(step: String) {
+        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+            com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
+            com.zkwz.spatialstudio.diagnostics.Events.WORKSPACE_PRESENTATION,result=step)
     }
     fun mount(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,dockSize: androidx.compose.ui.unit.IntSize,
         windowLayouts: List<ModelWindowLayout>,panelLayouts: List<ModelPanelLayout>) {
@@ -603,7 +695,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         initialManagement=null
         mounted.clear();hostPanelOwners.clear();panelVisibility.clear()
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
-        binding?.close();eyes.stop();eyesStarted=false;head.stop();owner.destroy();resources.close();content=null
+        binding?.close();eyes.stop();eyesStarted=false;stopHeadTracking();owner.destroy();resources.close();content=null
     }
     companion object {
         const val EYE_PERMISSION="com.picovr.permission.EYE_TRACKING"

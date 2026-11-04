@@ -33,8 +33,10 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     var inputView: android.view.View?=null
     var inputOrigin=androidx.compose.ui.geometry.Offset.Zero
     var hoverPosition by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
+    var gazePosition by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
     private val maskShader=ModelMaskShader()
     private val redraw=mutableLongStateOf(0L)
+    fun requestFrame() {if(!closed)redraw.longValue++}
     private val sorting=SortAsUIElementComponent(0f).also {drawable.components.set(it)}
     private val retired=mutableListOf<Pair<Target,Long>>()
     val hitEntity get()=drawable
@@ -95,7 +97,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         val source=parent
         val window=owner?.let {scene.windows[it]}
         drawable.enabled=source!=null && scene.panelVisible(key) && (owner==null || window?.let {!it.minimized && it.root.enabled}==true)
-        if(source==null || !drawable.enabled){hoverPosition=null;return}
+        if(source==null || !drawable.enabled){hoverPosition=null;gazePosition=null;return}
         // Keep the visible drawable in the Stage model hierarchy, outside the SDK attachment RenderGroup.
         val origin=source.convertPositionTo(Vector3.ZERO,scene.owner)
         fun scale(axis: Vector3): Float {
@@ -200,7 +202,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(closed)return
         scene.uiInput.retire(this)
         hitLease?.close();hitLease=null
-        closed=true;hoverPosition=null
+        closed=true;hoverPosition=null;gazePosition=null
         synchronized(lock){latest?.node?.discardDisplayList();latest=null}
         drawable.removeFromParent();drawable.destroy();parent=null;inputView=null;maskShader.clear()
         target?.close();target=null;retired.forEach {it.first.close()};retired.clear()

@@ -1,7 +1,7 @@
 # native/gpu-probes/ 模块约定
 
 ## 责任
-- 两个诊断 C 客户端：`guest-vk-probe`（Vulkan WSI，G3-A Gate；4.2 轮新增
+- 两个Gate诊断C客户端，另有下述Debug渲染对照：`guest-vk-probe`（Vulkan WSI，G3-A Gate；4.2 轮新增
   close 矩阵模式）、`guest-egl-probe`（EGL/GLES，G3-B Gate =
   fd-less Zink Kopper 已通过，launcher env `MESA_LOADER_DRIVER_OVERRIDE=zink`）。
 - 确定性证据面：纯色帧 + 帧号/均值 stdout 行，供 smoke readback hash 断言。
@@ -40,3 +40,5 @@
   连接死亡自检。
 - 修改 stdout 行格式必须同步 `scripts/smoke_device.py` 的断言 needle。
 - xdg-shell 协议代码由 wayland-scanner 构建时生成，不提交。
+
+- guest-render-demo是Debug渲染对照应用，使用同一glibc/Wayland EGL/GLES及Zink→Turnip主路径，软件renderer明确失败；与Host固定场景共用逻辑尺寸和动画周期，但不作为等负载定量benchmark。由标准APK编译任务生成并只打入Debug assets，用户进入Full或点控制面板的Linux对照按钮才启动，不注册应用中心条目；暂停静止时等待事件，输入/关闭/release在200ms有界poll内派发，不打印输入正文或自行运行测试。原两个probe及既有断言不改变。

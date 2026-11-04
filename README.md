@@ -62,3 +62,5 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 | [LOCAL-EMULATOR.md](docs/guides/LOCAL-EMULATOR.md) | 可选的本地 Linux 图形对照环境 |
 
 开发资料：[路线图](docs/progress/roadmap.md)、[当前进展](docs/progress/progress.md)、[应用任务](docs/progress/phases/phase-6.3.md)、[真机验证](docs/research/device-validation.md)、[应用供给服务](AppCenterServer/README.md)。
+
+Full Stage渲染策略后续优化见[专项TODO与分析入口](docs/progress/phases/phase-6-rendering.md)，两类Debug动画应用的操作见[渲染对照窗口](docs/guides/FULL-STAGE-RENDER-COMPARISON.md)。

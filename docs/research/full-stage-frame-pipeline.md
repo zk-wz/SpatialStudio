@@ -1,0 +1,29 @@
+# Full Stage动画流畅度与Host呈现边界
+
+2026-11-04，P6-039，SDK BOM6.1.9 / SpatialUI1.2.5 / Android API36。用户先报告应用中心滚动明显比Shared卡顿；通用帧桥改动后报告首页和控制面板完全透明，捕获层级修订后再次确认仍失败，只有拖动条可见、正文区域仍可被鼠标命中。两次修订均未通过用户复验，不能以构建、碰撞存在或GPU commit推断内容已显示。本轮仅静态修改、Debug构建及保留数据安装，不启动应用或执行测试。
+
+## 回归处理
+
+本轮撤回新增的嵌套ModelUiSourceView和ModelHostFrames，以及消费者主动遍历View、持久source/output图和其配套提交方式；ModelHostRaster、ModelHostedSurface、ModelUiRendering、ModelFeatherPainter逐字恢复到本次流畅度改造前的源码快照。Scene恢复原Host串行队列，输入与清焦恢复原Compose宿主，恢复显示请求接回原requestFrame。只撤回这轮绘制改造，窗口摆放、拖缩、优先命中、轮廓羽化、Shared业务和场景选择保持当前实现。
+
+“PICO给AndroidComposeView添加空间标记，所以捕获整个View根导致透明”仍是静态风险推断；用户两次反馈不支持把它写成已定位的唯一根因。停止在该假设上继续叠加修订，恢复此前可显示的整条内容捕获和提交路径，再由用户确认本版是否恢复。实际头显可见性、唯一透明根因及额外并行修改的影响没有新运行证据，交付记录见[可见路径恢复](device-validation-phase6.md#full-stage持续透明与呈现路径恢复)。
+
+## 当前显示路径
+
+业务UI继续在原SDK Attachment对应的Compose宿主内组合；ModelHostedSurface和modelOcclusionLayer的drawWithContent使用持久GraphicsLayer记录实际正文/附属UI，并在最终硬件Canvas回放及施加隔离的DstOut/整体alpha。原SDK代理不重复输出彩色UI，独立SurfaceRenderTexture和Stage VideoMaterial承担可见呈现。没有嵌套AndroidView/AbstractComposeView，没有主动调用View.draw或dispatchDraw取代业务绘制，也没有增加透明底板、CPU读回或第二套业务界面。
+
+ModelHostRaster在UI绘制时记录最终RenderNode，场景的单Host队列以每面板一项执行/一项最新待帧提交；没有积压历史待帧。当前renderer root保留至后继提交或销毁，未提交的被替代待帧才丢弃；尺寸旧目标仍延后两个Stage显示帧退役。Surface真实commit继续关联目标实例、正文尺寸、revision与resize ticket，首页ready仍等待真实HMD摆放与正文首帧。没有以空View遍历、经过时间或碰撞就绪代替内容确认。
+
+输入目标、hostUiView、inputOrigin及焦点使用原Compose宿主，ModelRasterScope只提供局部输入和帧请求上下文。原鼠标来源互斥、持续hover、滚轮转发和取消重入保护保留；ModelPresentationFrame及TextureView生产者继续显式请求所属捕获更新。未增加静止MOVE、全窗轮询、设备输入注入或测试入口。
+
+## 流畅度评估仍开放
+
+Shared和Full共用ManagementPage与LazyVerticalStaggeredGrid业务，Full独立纹理呈现增加GPU绘制、同步和采样成本，当前没有原生等效、固定FPS或某个毫秒预算的证明。复原可见路径不代表先前滚动卡顿已解决，也不将被撤回的通用源失效、帧末合并、持久输出和效果/正文分离列为现有效果。
+
+锁定Compose制品中，NodeCoordinator.invalidateLayer可在自身OwnedLayer结束传播，图层属性更新使原AndroidComposeView失效，却不保证外围drawWithContent再次捕获；滚轮经异步Channel/动画在输入回调之后继续变化，单次Scroll/Up通知及人工枚举控件动画不保证完整覆盖。原路径先在UI线程录制再合并待帧，合并不能消除已发生的分配/录制，效果变化也会重复捕获正文；这些静态差异继续作为后续优化依据，不据此伪造掉帧数。
+
+[Android RenderNode线程约束](https://developer.android.com/reference/android/graphics/RenderNode)明确节点非线程安全，View所持节点应在其UI线程操作；复原串行提交队列不消除这一所有权风险。后续优化必须同时处理源树线程所有权、逐源动画失效与实际内容输出，不能只把队列移到UI线程或新增View宿主就称原生等效。现阶段优先恢复可见性，性能与线程所有权改造保持开放，实际验收仍由用户手动进行。
+
+## 优化专项与固定对照入口
+
+用户已确认可见路径恢复版明显改善、流畅度接近原生，作为后续用户主观比较基线；没有新增帧率或GPU耗时测量。完整优化任务、顺序和风险以[专项TODO](../progress/phases/phase-6-rendering.md)为唯一清单，先交付两类固定动画应用，再逐项优化；窗口使用及差异见[对照指南](../guides/FULL-STAGE-RENDER-COMPARISON.md)。本次新增对照未改动既有正文捕获或GPU提交过程。

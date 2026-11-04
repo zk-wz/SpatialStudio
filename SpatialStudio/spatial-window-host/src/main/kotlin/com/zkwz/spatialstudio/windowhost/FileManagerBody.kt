@@ -1,5 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
+import com.zkwz.spatialstudio.windowhost.WorkspaceCheckbox as Checkbox
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.selection.toggleable
@@ -152,7 +154,7 @@ internal fun FileManagerBody(model: FileManagerModel, id: com.zkwz.spatialstudio
                                             val chosen = model.selectedApplication == application.desktopId
                                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
                                                 .background(if (chosen) FileManagerColors.Selected else androidx.compose.ui.graphics.Color.Transparent)
-                                                .spatialHoverEffect(style = SpatialHoverStyle.Highlight)
+                                                .spatialHoverEffect(style = SpatialHoverStyle.Highlight).workspaceControlFeedback()
                                                 .semantics { selected = chosen; role = Role.RadioButton }
                                                 .combinedClickable(enabled = !model.busy, onDoubleClick = { launch(application.desktopId) },
                                                     onClick = { model.selectedApplication = application.desktopId }).padding(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +172,7 @@ internal fun FileManagerBody(model: FileManagerModel, id: com.zkwz.spatialstudio
                         }
                         model.notice.Content()
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).spatialHoverEffect(style = SpatialHoverStyle.Highlight)
+                            Row(Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).spatialHoverEffect(style = SpatialHoverStyle.Highlight).workspaceControlFeedback()
                                 .toggleable(value = model.makeDefault, enabled = !model.busy && model.selectedApplication != null, role = Role.Checkbox, onValueChange = { model.makeDefault = it }), verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = model.makeDefault, onCheckedChange = null, enabled = !model.busy && model.selectedApplication != null)
                                 Text(label("设置为默认打开应用", "Set as default"), fontSize = 12.sp)

@@ -300,6 +300,7 @@ val buildGpuClients = tasks.register<Exec>("buildGpuClients") {
     outputs.files(
         file("guest-bin-asset/guest-bin/guest-vk-probe"),
         file("guest-bin-asset/guest-bin/guest-egl-probe"),
+        layout.buildDirectory.file("generated/render-demo-assets/guest-bin/guest-render-demo"),
     )
 }
 buildGpuClients.configure { dependsOn(buildMesa) }
@@ -443,6 +444,7 @@ android {
     sourceSets["debug"].jniLibs.srcDir(mediaJniDir)
     sourceSets["debug"].jniLibs.srcDir(syscallCostJniDir)
     sourceSets["debug"].assets.srcDir(mediaNoticesDir)
+    sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/render-demo-assets"))
 
     androidResources {
         noCompress += listOf(".bundle", ".zst")

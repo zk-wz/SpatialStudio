@@ -193,3 +193,5 @@ GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数�
 基础rootfs永久固定，高级用户终端自行升级不授权产品重装或自动降级。已有版本文件缺失、修改或与Host记录不一致时跳过更新，字体、GPU、IME及其他启动供给不得绕过；下载缓存恢复不授权重放中断的安装事务。契约见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
 
 项目file仓库配置在options中Include标准/etc/pacman.d/spatialstudio-ignore.conf，创建空文件时不覆盖已有内容。供给源切换只更新默认pacman.conf中项目spatial仓库的旧Server行，不整体覆盖用户配置；用户IgnorePkg/IgnoreGroup/Include保留。应用中心成功事务追加名单与libalpm忽略规则由PackageService负责，常规升级不越过受管应用，终端显式强制更新归用户管理。
+
+- 可选guest-render-demo仅从Debug APK的guest-bin资产随正常离线stageHostFiles核验/写入，不改变rootfs版本或包数据库、不下载运行负载、不在安装APK时启动。启动继续走普通GUI GPU/凭据准备和受监督用户进程，复用单PRoot/Smithay。

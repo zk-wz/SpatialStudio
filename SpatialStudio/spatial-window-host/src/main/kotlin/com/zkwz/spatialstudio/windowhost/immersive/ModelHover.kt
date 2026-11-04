@@ -8,7 +8,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.ui.design.PicoTheme
@@ -19,8 +21,11 @@ import com.pico.spatial.ui.foundation.hover.spring as hoverSpring
 internal val LocalModelHoverRaster=staticCompositionLocalOf<ModelHostRaster?> {null}
 internal class ModelHoverRegion(private val raster: ModelHostRaster?) {
     private var bounds by mutableStateOf(Rect.Zero)
-    val hovered: Boolean by derivedStateOf {raster?.hoverPosition?.let {bounds.contains(it)}==true}
-    fun update(coordinates: LayoutCoordinates) {bounds=coordinates.boundsInRoot()}
+    val hovered: Boolean by derivedStateOf {raster?.let {target ->
+        val point=if(target.scene.host.workspace.inputSource==WorkspaceInputSource.POINTER)target.hoverPosition else target.gazePosition
+        point?.let(bounds::contains)==true
+    }==true}
+    fun update(coordinates: LayoutCoordinates) {bounds=Rect(coordinates.positionInRoot(),androidx.compose.ui.geometry.Size(coordinates.size.width.toFloat(),coordinates.size.height.toFloat()))}
 }
 @Composable
 internal fun rememberModelHoverRegion(): ModelHoverRegion {
@@ -30,23 +35,39 @@ internal fun rememberModelHoverRegion(): ModelHoverRegion {
 
 /** Native declarations for Shared; draw-recordable feedback for the Full Stage GPU counterpart. */
 @Composable
-fun Modifier.workspaceNavigationHover(): Modifier {
-    val native=spatialHoverEffect {context ->
+fun Modifier.workspaceNavigationHover(enabled: Boolean=true,nativeEffect: Boolean=true): Modifier {
+    val native=if(nativeEffect)spatialHoverEffect {context ->
         animation(hoverSpring(dampingRatio=.65f,stiffness=400f)) {
             scale(if(context.isActive)1.04f else 1f)
             offset(x=0.dp,y=if(context.isActive)(-2).dp else 0.dp)
         }
-    }
+    }else this
     if(LocalModelHoverRaster.current==null)return native
     val region=rememberModelHoverRegion()
-    val progress by animateFloatAsState(if(region.hovered)1f else 0f,spring(dampingRatio=.65f,stiffness=400f),label="model-navigation-hover")
-    val highlight=PicoTheme.colorScheme.lightenHover
-    return native.onGloballyPositioned(region::update).drawWithContent {
+    val progress by animateFloatAsState(if(enabled && region.hovered)1f else 0f,spring(dampingRatio=.65f,stiffness=400f),label="model-navigation-hover")
+    var pressed by remember {mutableStateOf(false)}
+    val press by animateFloatAsState(if(enabled && pressed)1f else 0f,tween(90),label="model-control-press")
+    ModelPresentationFrame(progress,press)
+    val highlight=workspaceComponentColors().lightenHover
+    return native.onGloballyPositioned(region::update).pointerInput(enabled) {
+        pressed=false
+        awaitPointerEventScope {while(true) {
+            val event=awaitPointerEvent(PointerEventPass.Initial)
+            pressed=enabled && event.type!=PointerEventType.Exit && event.changes.any {it.pressed}
+        }}
+    }.drawWithContent {
         val amount=progress.coerceIn(0f,1f)
-        val lift=2.dp.toPx()
-        withTransform({translate(top=-lift*amount);scale(1f+.04f*amount,1f+.04f*amount)}) {
-            this@drawWithContent.drawContent()
-            drawRoundRect(highlight.copy(alpha=highlight.alpha*amount),cornerRadius=androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))
+        if(nativeEffect) {
+            val lift=2.dp.toPx()
+            withTransform({translate(top=-lift*amount);scale(1f+.04f*amount-.06f*press,1f+.04f*amount-.06f*press)}) {
+                this@drawWithContent.drawContent()
+                drawRect(highlight.copy(alpha=highlight.alpha*maxOf(amount,press)))
+            }
+        } else {
+            // Inherit the business surface's real clip. Feedback must not resize or lift
+            // the pixels independently of the original layout and native hit geometry.
+            drawContent()
+            drawRect(highlight.copy(alpha=highlight.alpha*maxOf(amount,press)))
         }
     }
 }

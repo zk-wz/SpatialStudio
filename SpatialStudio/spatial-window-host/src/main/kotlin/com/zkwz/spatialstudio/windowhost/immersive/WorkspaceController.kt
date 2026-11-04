@@ -6,6 +6,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 
 enum class WorkspaceMode { SHARED, IMMERSIVE }
 data class WorkspaceSnapshot(
@@ -17,6 +20,8 @@ data class WorkspaceSnapshot(
 
 /** Application-owned transaction; confirmation is supplied by the UI, never inferred from elapsed time. */
 class WorkspaceController(private val host: SpatialWindowHost) {
+    internal var inputSource by mutableStateOf(WorkspaceInputSource.SPATIAL);private set
+    internal fun recordInputSource(value: WorkspaceInputSource) {inputSource=value}
     private val mutable = MutableStateFlow(WorkspaceSnapshot())
     val state: StateFlow<WorkspaceSnapshot> = mutable
     internal var presenter: ImmersiveWindowPresenter? = null
@@ -28,7 +33,8 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     internal fun requestExit() { exitMutable.value = exitMutable.value + 1L }
     fun consumeExitRequest() { exitMutable.value = 0L }
     internal fun forget(id: WindowId) { placements.remove(id) }
-    internal fun isReady() = ready.value
+    /** True only after the current producer has presented its visible home frame. */
+    fun isReady() = presenter!=null && ready.value
 
     internal fun bind(value: ImmersiveWindowPresenter): AutoCloseable {
         if (presenter !== value) {
@@ -48,14 +54,27 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     internal fun markReady(value: ImmersiveWindowPresenter) {
         if (presenter === value) ready.value = true
     }
+    internal fun markNotReady(value: ImmersiveWindowPresenter) {
+        if(presenter===value)ready.value=false
+    }
 
     suspend fun awaitPresenter(): Boolean = withTimeoutOrNull(8_000) { ready.first { it }; true } == true
+
+    /** Restoration has no authority to discard retained application windows. Keep the launcher usable. */
+    fun reportRestoreFailure(): Boolean {
+        val current=mutable.value
+        if(current.switching || current.mode!=WorkspaceMode.IMMERSIVE || isReady())return false
+        mutable.value=current.copy(error=true)
+        report(WorkspaceMode.IMMERSIVE,"failed","presentation_unavailable")
+        return true
+    }
 
     /** The caller has explicitly accepted destruction of ALL open application windows. */
     suspend fun switchConfirmed(target: WorkspaceMode, changeSpace: suspend () -> Boolean): Boolean {
         val previous = mutable.value
         if (previous.switching || previous.mode == target) return false
         mutable.value = previous.copy(switching = true, target = target, error = false)
+        if(target==WorkspaceMode.IMMERSIVE)ready.value=false
         report(target, "requested")
         try {
             val sink = host.surfaceSink()
@@ -94,6 +113,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
 
 /** Presentation endpoints are replaceable; these methods never create or launch a Guest process. */
 internal interface ImmersiveWindowPresenter : AutoCloseable {
+    fun placeDiagnostic(id: WindowId,lateral: Float): Boolean = false
     fun open(id: WindowId, sizing: LinuxWindowSizing)
     fun openHost(id: WindowId, sizing: LinuxWindowSizing, content: @androidx.compose.runtime.Composable () -> Unit)
     fun resize(id: WindowId, sizing: LinuxWindowSizing): Boolean

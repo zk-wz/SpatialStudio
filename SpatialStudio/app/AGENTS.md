@@ -186,3 +186,7 @@ Debug的media_ui_path_input仅对精确播放器WindowId/rootId中已聚焦、IM
 首次rootfs传输期间不下载补丁，本地解包复制时开始预取，前一包安装可与后续包下载重叠；Guest安装始终串行。UI分别观察当前安装与后台下载状态，到达尚未下载完的补丁显示字节及卷数进度，完成各卷/整体校验和组装后才执行，不伪造百分比或重复任务。版本执行及取消规则见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
 
 - ManagementTabBar在Full Stage通过WorkspaceTabBar使用固定画布的原生参数替代，选中图标/文字遵循组件前景，不能继承管理正文的固定深色字覆盖选中浅色字。应用中心/设置侧栏共享managementNavigationHover，Shared保留原SDK声明，Full采用实际命中区域驱动的可录制反馈；页面切换不得主动销毁导航面板。
+
+- Full管理页分类/设置菜单、搜索框及管理按钮通过workspaceComponentColors和内置控件colors接口取得可用于离屏的SDK二维值，不修改全局PicoTheme；workspaceControlFeedback仅在模型栅格中增加可录制动效，Shared保持原控件路径。
+
+- Debug组合根通过RenderComparisonControls为Full常驻控制面板提供Host/Linux对照按钮，不注册应用中心条目或desktop入口；Linux仍复用固定受监督GUI/GPU启动流程。Stage侧启动钩子等待真实首页ready及切换完成后间隔打开并摆放两侧，关闭后本Stage不立即重开；离开Stage取消未完成启动，未准备rootfs不初始化。Release controller为空且不自动打开；部署始终--no-launch。

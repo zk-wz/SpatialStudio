@@ -327,8 +327,10 @@
   - 优先级：P1
   - 依赖：P6-037
   - 验收：确认销毁旧窗后切换；模型直接显示应用，导航/拖缩正确，原生鼠标落点、命中平面与点击所属主体一致，柄旁最小化/关闭及常驻恢复列表可用；遮挡按整组面积透明/低优先级前方遮挡者局部羽化处理，主体持久排序，正文与全部附件共享遮罩，窗口及Augment复用关系注册并排除父子同组；保留Shared默认及单会话，行为由用户手测。
-  - 进展：2026-11-03｜用户反馈顶部导航在正文内、选中黑块、缺hover及点击消失。已对照SDK/固件修正TopFront/-88dp、前景角色、固定画布裁剪展开和实际命中局部hover，侧栏共用可录制反馈；消失的尺寸分配风险已移除但唯一根因未证明。原命中平面、角标/羽化及8米约束保留；Debug/模块/规格编译和静态检查通过，已保留数据安装，未启动或测试，真实外观/点击/开销待用户复验。
-  - 证据：[组件与手测清单](../../research/immersive-workspace.md)；[拖动与缩放修订](../../research/device-validation-phase6.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../../research/full-stage-native-occlusion.md)；[球面与投影修订](../../research/full-stage-orbit-projection.md)；[整组优先级与手势增益](../../research/full-stage-family-priority.md)；[轮廓、急停及Host适配](../../research/full-stage-contour-feather.md)；[8米、随帧及Host材质](../../research/full-stage-eight-frame-host.md)；[优先输入与Host图层](../../research/full-stage-priority-input-host.md)；[原生命中平面](../../research/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../../research/full-stage-feather-transitions.md)；[原生导航对照](../../research/full-stage-native-tabbar.md)
+  - 进展：2026-11-04｜用户确认恢复版显示及流畅度明显改善、接近原生；已修离屏配色、鼠标持续悬停/输入互斥、滚轮与取消重入、进入就绪，保留原GPU捕获/提交路径。先建立渲染优化专项TODO，再交付Host/Linux固定动画及控制面板入口，应用中心不列Demo；Debug/模块/规格编译和静态核对通过，保留数据仅安装，未启动或测试。持续优化按P6-041～P6-050，运行及性能Gate保持开放。
+  - 证据：[组件与手测清单](../../research/immersive-workspace.md)；[拖动与缩放修订](../../research/device-validation-phase6.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../../research/full-stage-native-occlusion.md)；[球面与投影修订](../../research/full-stage-orbit-projection.md)；[整组优先级与手势增益](../../research/full-stage-family-priority.md)；[轮廓、急停及Host适配](../../research/full-stage-contour-feather.md)；[8米、随帧及Host材质](../../research/full-stage-eight-frame-host.md)；[优先输入与Host图层](../../research/full-stage-priority-input-host.md)；[原生命中平面](../../research/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../../research/full-stage-feather-transitions.md)；[原生导航对照](../../research/full-stage-native-tabbar.md)；[离屏配色与动画提交](../../research/full-stage-raster-colors-animation.md)；[控件与被动输入覆盖](../../research/full-stage-control-input-coverage.md)；[帧管线与路线评估](../../research/full-stage-frame-pipeline.md)；[渲染优化专项TODO](phase-6-rendering.md)
+Full Stage渲染专项P6-041～P6-050集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。
+
 ## 退出条件
 
 P6-001～P6-039 的验收须全部闭合，Phase 6.1/6.2 与首批 Phase 6.3 也有相应功能证据。P6-019须给出真实最小链路或明确受限条件的可行性结论，不要求以假成功满足硬解；完整标准适配与应用接入按该结论安排后续任务。服务端完成不能替代输入/窗口/性能验证，Phase 6 整体仍未完成。
