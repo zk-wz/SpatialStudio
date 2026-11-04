@@ -49,6 +49,7 @@ data class AppPreferences(
     val windowDragScrollRememberApplications: Boolean = false,
     val windowDragScrollApplicationModes: Map<String, Boolean> = emptyMap(),
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
+    val resourceCacheEnabled: Boolean = true,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
     val dragScroll: DragScrollPreferences get() = DragScrollPreferences(windowDragScroll,
@@ -139,7 +140,7 @@ internal object SettingsCodec {
                             showHidden = doc.opt("files.showHidden") == true,
                             quickAccess = (doc.optJSONArray("files.quickAccess") ?: org.json.JSONArray()).let { rows ->
                                 com.zkwz.spatialstudio.windowhost.FileBrowserPreferences.paths((0 until rows.length().coerceAtMost(64)).mapNotNull { rows.opt(it) as? String })
-                            })), doc,
+                            }), resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else null,
                 )
             }
@@ -174,6 +175,7 @@ internal object SettingsCodec {
     }
 
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
+        .put("cache.sharedEnabled", values.resourceCacheEnabled)
         .apply { remove("home.startPage"); remove("store.defaultCategory") }
         .put("schemaVersion", 1)
         .put("linux.fontSize", values.linuxFontSize.name)
@@ -239,6 +241,14 @@ class SettingsRepository(
     val translationSaving = translationSavingState.asStateFlow()
     private val dragScrollSavingState = MutableStateFlow(false)
     val dragScrollSaving = dragScrollSavingState.asStateFlow()
+    private val resourceCacheSavingState = MutableStateFlow(false)
+    val resourceCacheSaving = resourceCacheSavingState.asStateFlow()
+
+    fun saveResourceCacheEnabled(value: Boolean): Deferred<Boolean> {
+        if (!resourceCacheSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { it.copy(resourceCacheEnabled = value) } }
+            .also { task -> task.invokeOnCompletion { resourceCacheSavingState.value = false } }
+    }
 
     fun saveFileBrowserHidden(value: Boolean): Deferred<Boolean> = scope.async(io) {
         update { it.copy(fileBrowser = it.fileBrowser.copy(showHidden = value)) }
