@@ -342,9 +342,9 @@
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-039
-  - 验收：保持纯Stage自建工作区，窗口及拖动/缩放控制不挂WindowContainer或依赖系统底柄；系统调节仅影响环境而应用模型和输入保留。APK只携带固定场景目录，八套完整环境以GitCode文件供给并校验；Full原常驻面板支持选择、准备进度、取消、完整加载后自动切换及成功选择跨退出恢复。与rootfs/补丁共用可写缓存及可选Debug预置来源，管理见P8-011；无选择时Full使用Mixed保留透视及模型UI，有保存场景时重新进入用Progressive及系统0～100调节；全部环境几何及透明特效位于所有应用窗、附属面板和控件之后，窗口间既有层序/羽化及环境自身遮挡保持；保存场景进入前保留原画面并完成预载/实例化，Full内换景在新景接入前保留旧景；不增加Guest或窗口容器，失败保留原场景及用户数据。
-  - 进展：2026-11-04｜用户确认遮挡已解决，I03闭合；复验预载版仍长时间黑屏，I04未解决。现解除环境对首页GPU帧/纹理的等待，候选立即准备，仅挂载等待SpatialView接入及本次有效定位；保留入口预载、换景旧景及Main清理。Debug/模块及仅安装见证据，未启动或测试；加载切换与I02高度待用户手测，系统直恢复的透视过渡未证明，沉浸度豁免/Volume方向停止尝试。
-  - 证据：[系统环境来源与接入边界](../../research/full-stage-system-environments.md)；[用户操作与供给](../../guides/SPATIAL-ENVIRONMENTS.md)；[全黑与首帧修订](../../research/device-validation-phase6.md#full-stage全黑与面板首帧修订)；[未选场景默认透视](../../research/device-validation-phase6.md#full未选择场景时默认透视修订)；[Mixed入口静态修订](../../research/device-validation-phase6.md#full未选场景恢复mixed入口静态修订)；[环境与窗口分离Demo](../../research/full-space-container-immersion-demo.md)；[环境观察点高度](../../research/full-stage-environment-placement.md)；[环境与窗口层序](../../research/full-stage-environment-layering.md)；[加载与画面保留](../../research/full-stage-environment-loading.md)
+  - 验收：保持纯Stage自建工作区，窗口及拖动/缩放控制不挂WindowContainer或依赖系统底柄。返回透视时目标系统当前沉浸度重置100%；当前SDK6.1.9无公开运行时比例写入入口，I09受限且未实现，不能把打开时default=100当成切换时重置。动态锁定尝试已停止。系统0%仍影响全部Stage实体，不将应用过渡当作窗口豁免。APK只固定八景GitCode目录、大小与摘要，资源用统一缓存；常驻面板首项透视可取消/清除保存，环境独立渐隐到真实透视、完整加载挂载后渐显，成功选择跨退出恢复。选景/清除不关闭或重开Stage、不显示管理窗口，窗口和输入保留；环境及Portal位于所有窗口、附属面板和控件之后，窗口间既有层序/羽化保持。取消或加载失败恢复旧景，部分显示候选先渐隐后释放，保存失败明确未记忆；不增加Guest或窗口容器，实验透视/IBL及最终画面由用户验收，缓存管理见P8-011。
+  - 进展：2026-11-05｜用户停止动态锁定尝试，仅要求虚拟回透视时把系统当前比例设100%。公开SDK只读/监听，Main默认100原本已存在且只在打开时生效；I09受限，自动重置未实现，不恢复旧Stage重建。本轮只静态确认/文档同步，未改运行代码或构建安装；650ms渐变、I07/I06/I05及原黑屏/高度、Portal层序仍待用户手测。
+  - 证据：[系统环境来源与接入边界](../../research/full-stage-system-environments.md)；[用户操作与供给](../../guides/SPATIAL-ENVIRONMENTS.md)；[全黑与首帧修订](../../research/device-validation-phase6.md#full-stage全黑与面板首帧修订)；[未选场景默认透视](../../research/device-validation-phase6.md#full未选择场景时默认透视修订)；[Mixed入口静态修订](../../research/device-validation-phase6.md#full未选场景恢复mixed入口静态修订)；[环境与窗口分离Demo](../../research/full-space-container-immersion-demo.md)；[环境观察点高度](../../research/full-stage-environment-placement.md)；[环境与窗口层序](../../research/full-stage-environment-layering.md)；[加载与画面保留](../../research/full-stage-environment-loading.md)；[常驻Stage与渐变](../../research/full-stage-environment-mode.md)
 
 
 Full Stage渲染专项P6-041～P6-050及P6-052/053集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。
