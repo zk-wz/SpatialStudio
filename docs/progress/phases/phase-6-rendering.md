@@ -7,7 +7,9 @@
 
 ## 当前验收基线
 
-当前剩余反馈：少数新应用窗口首次羽化仍轻微停顿，随后顺滑。已沿P6-045/048/049静态加入Scene有界备用叶、共享遮罩分步准备及Host原目标中性合成，Linux避免多余Surface切换；首次GPU执行、Host离屏层或Linux导入各自占比仍未测，Debug已构建及仅安装，用户要求不执行动态测试。首用收益待用户手动确认，不重建平行清单、不据稳态结果宣称首用已通过，见[初始化分析](../../research/full-stage-feather-pipeline-review.md#新窗口首次羽化的初始化成本)。
+当前优先问题：共享单位显示Mesh及标题队列修订已在当前整合Debug运行，开窗正文/Host平面上传为0、3次标题绑定；出现带峰39.146ms，剩余共享Main UI/RenderThread同步根因未闭合。用户明确停止继续实测，已停止，不追加猜测改动或复验请求，P6-049保持开放，见[运行证据](../../research/device-validation-phase6.md#full新窗瞬时轻顿真机定位与有界准备)。
+
+首用准备仍待验：此前少数新应用窗口首次羽化轻顿，随后顺滑；已沿P6-045/048/049静态加入Scene有界备用叶、共享遮罩分步准备及Host原目标中性合成，Linux避免多余Surface切换。首次GPU执行、Host离屏层或Linux导入各自占比仍未测，不据旧稳态结果认定本次开窗通过，见[初始化分析](../../research/full-stage-feather-pipeline-review.md#新窗口首次羽化的初始化成本)。
 
 2026-11-05，用户确认最新羽化卡顿修复版“不再卡顿”。P6-045/P6-049的本次交叠/周期性长停顿已获验收；剩余缓存优化、SDK帧尾等待、后台遮罩新鲜度和长稳不据此完成。详细原因和30秒量测见[动态定位](../../research/full-stage-feather-pipeline-review.md#2026-11-05运行定位与修复)。
 
@@ -23,7 +25,7 @@ Host与Linux两个对照窗口仅通过Debug常驻控制面板手动打开，启
 
 ## 实施顺序与约束
 
-既有Debug动态诊断曾获用户授权，当前首用修订按用户要求停止动态测试。此前30秒Trace确认P6-045部分命中网格同步上传占Main等待，池化后再定位P6-049标题条显隐触发整组Attachment布局；两项已修复并完成有限回放。最终2154个Main帧平均6.420ms、最长24.237ms、7帧超13.89ms，无运行期Mesh上传或整工作区重组；主体522次射线检查零差错。原周期性70～90ms帧未在本轮再现，用户随后确认“不再卡顿”；多附件、长稳及后台遮罩迟滞仍待验，见[运行证据](../../research/device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
+本轮新窗问题已获当前会话动态测试授权，按一次定位和针对修订复验推进；不批量开窗或运行完整矩阵。此前30秒Trace确认P6-045部分命中网格同步上传占Main等待，池化后再定位P6-049标题条显隐触发整组Attachment布局；两项已修复并完成有限回放。最终2154个Main帧平均6.420ms、最长24.237ms、7帧超13.89ms，无运行期Mesh上传或整工作区重组；主体522次射线检查零差错。原周期性70～90ms帧未在本轮再现，用户随后确认“不再卡顿”；多附件、长稳及后台遮罩迟滞仍待验，见[运行证据](../../research/device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
 
 Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享轮廓及未变轮廓复用已存在，不重复列为新增收益。单队列不等于已证瓶颈，syncAndDraw不等于等待最终显示。缓存有界并尊重GPU纹理/节点所有权；禁止直接删除fence等待或在真实内容前伪造首帧。所有条目默认静态分析、代码修改、Debug构建和--no-launch保留数据安装，再交用户手测；未获当前会话测试授权不执行动态测试，Release不在范围。
 
@@ -95,8 +97,8 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 优先级：P1
   - 依赖：P6-041
   - 验收：源节点更新/同步所有权明确，frame时间有证据，保留无阻塞关闭及真实commit，不改变UI宿主。
-  - 进展：2026-11-05｜Main记录/提交/退役所有权保持；动态定位标题条chromeVisible传播到整个Attachment布局，派生布尔仍在9次显隐切换产生74～91ms帧，现将显隐移出ModelWindowLayout，由Stage tick更新固定可见叶。最终30秒整工作区重组为0，Main平均6.420ms、最长24.237ms；最长残余主要为SDK帧尾等待18.379ms，用户确认原羽化卡顿消失；该残余不能据此归咎GPU，长稳仍开放。另一次鼠标释放专项在保留用户样式前提下隔离指针状态读取：旧版9个保留End关联35～53ms重组/布局帧，复验7/8个约6.7～7.1ms，仍有一个70ms例外；用户连续十几次均有效。此为保留窗口内量测，不代替完整GPU/Runtime或8m触界验收，见[鼠标动态证据](../../research/device-validation-phase6.md#full-stage鼠标边界惯性与松手长帧动态修复)。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[原生绘制崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)
+  - 进展：2026-11-05｜当前整合Debug已运行共享Mesh、3次标题绑定；开窗平面上传为0，出现带峰39.146ms，仍有真实UI与RenderThread等待。配置30秒、实际Trace22.455秒并有解析失败，不作完整Gate。用户要求停止动态测试，已停止；剩余根因与头显验收未闭合，不追加猜测改动或复验请求，保持开放。
+  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[控件初始化](../../research/device-validation-phase6.md#full新窗瞬时轻顿控件初始化静态交付)；[单窗静态交付](../../research/device-validation-phase6.md#full单窗更新范围收窄静态交付)；[新窗全局卡顿](../../research/device-validation-phase6.md#full新窗全局卡顿动态定位)；[原生绘制崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)
 - [ ] `P6-050` 最终纹理承载的等价替代评估
   - 状态：进行中
   - 优先级：P1

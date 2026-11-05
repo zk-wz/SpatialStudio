@@ -18,10 +18,17 @@ internal data class ModelHit(val window: ModelWindow, val control: ModelControl)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
 internal class ModelResources : AutoCloseable {
+    val surfaceMesh=ModelRenderTrace.section("ss.surface.mesh_create") {MeshResource.createPlane(1f,1f).also {it.toGlobal()}}
     val previewMesh=MeshResource.createPlane(1f,1f,.012f).also {it.toGlobal()}
     val previewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setBaseColor(Color4(.48f,.50f,.53f,1f));setCullingMode(MaterialCullingMode.NONE)
         setOpacity(.58f);setDepthWrite(false);setDepthTest(false);toGlobal()
+    }
+    val controlHandleMesh=ModelRenderTrace.section("ss.control.mesh_create") {
+        MeshResource.createPlane(ModelControlDimensions.HANDLE_WIDTH_M,ModelControlDimensions.HANDLE_HEIGHT_M).also {it.toGlobal()}
+    }
+    val controlCornerMesh=ModelRenderTrace.section("ss.control.mesh_create") {
+        MeshResource.createPlane(ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M).also {it.toGlobal()}
     }
     private val cursorTexture=android.graphics.Bitmap.createBitmap(32,48,android.graphics.Bitmap.Config.ARGB_8888).let {bitmap ->
         val path=android.graphics.Path().apply {moveTo(3f,3f);lineTo(3f,36f);lineTo(11f,29f);lineTo(18f,44f);lineTo(24f,41f);lineTo(17f,27f);lineTo(29f,27f);close()}
@@ -35,7 +42,15 @@ internal class ModelResources : AutoCloseable {
     val cursorMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setBaseColorTexture(cursorTexture);setCullingMode(MaterialCullingMode.NONE);setDepthTest(false);setDepthWrite(false);toGlobal()
     }
-    override fun close() {previewMesh.close();previewMaterial.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close()}
+    private val spareControls=ArrayDeque<ModelControlTarget>()
+    val spareControlCount get()=spareControls.size
+    fun prepareControlStep(): Boolean {
+        if(spareControls.size>=3)return false
+        spareControls.addLast(ModelControlTarget())
+        return true
+    }
+    fun takeControlTarget()=if(spareControls.isEmpty())ModelControlTarget() else spareControls.removeFirst()
+    override fun close() {spareControls.forEach {it.close()};spareControls.clear();surfaceMesh.close();previewMesh.close();previewMaterial.close();controlHandleMesh.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close()}
 }
 
 internal class ModelWindow(
@@ -49,6 +64,7 @@ internal class ModelWindow(
 ) : AutoCloseable {
     val root = Entity()
     val plane = Entity()
+    private val bodyVisual=Entity()
     private val handle = Entity()
     internal val dragHandleEntity get()=handle
     private val handleLeaf=Entity()
@@ -77,8 +93,8 @@ internal class ModelWindow(
     val contentInteractive get() = placed && !minimized && !resizeMotion.busy && pendingTarget==null && (hostContent!=null || firstContentFrame)
     val canResize get() = placed && !sizing.isFullyFixed && resizeMotion.canBegin && pendingTarget==null && (hostContent!=null || firstContentFrame)
     private class Target(val texture: SurfaceRenderTexture, val surface: Surface, val material: VideoMaterial,
-        val mesh: MeshResource, val geometry: ModelGeometry) : AutoCloseable {
-        override fun close() { surface.release(); texture.close(); material.close(); mesh.close() }
+        val geometry: ModelGeometry) : AutoCloseable {
+        override fun close() { surface.release(); texture.close(); material.close() }
     }
     private var activeTarget: Target? = null
     private var pendingTarget: Target? = null
@@ -117,7 +133,7 @@ internal class ModelWindow(
     // Composition needs membership changes, not every intermediate opacity sample.
     private val chromeVisibility=androidx.compose.runtime.derivedStateOf {chromeProgress>0f}
     val chromeVisible get()=chromeVisibility.value
-    private val titleDragReady get()=scene.hostRasters[ImmersiveScene.chromeKey(id,ModelChromePart.TITLE)]?.visible==true
+    private val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.visible==true
     private var chromeNear=false
     private var chromeGazeNear=false
     private var chromeHeldByGaze=false
@@ -166,6 +182,7 @@ internal class ModelWindow(
         scene.owner.addChild(root)
         root.components.set(familyOpacity)
         root.addChild(plane)
+        plane.addChild(bodyVisual)
         root.addChild(handle)
         handle.addChild(handleLeaf)
         root.addChild(preview)
@@ -177,7 +194,7 @@ internal class ModelWindow(
         preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
         preview.components.set(previewOpacity)
         preview.enabled = false
-        handleVisual=ModelControlVisual(scene.occlusion.controlExecutor,handleLeaf,.104f,ModelContours.handle,android.graphics.Color.argb(170,221,225,229),.0072f)
+        handleVisual=ModelControlVisual(scene.occlusion.controlExecutor,handleLeaf,scene.resources.controlHandleMesh,scene.resources.takeControlTarget(),ModelContours.handle,android.graphics.Color.argb(170,221,225,229))
         handleLeaf.components.set(OpacityControllerComponent(1f))
         interactive(handle,ModelControl.DRAG)
         // The same L contours feed both the small GPU visual and the group mask.
@@ -190,22 +207,22 @@ internal class ModelWindow(
             visual.components.get<TransformComponent>()!!.position=pivot
             interactive(target,control)
             corners+=Corner(target,visual,side,control)
-            corners.last().gpuVisual=ModelControlVisual(scene.occlusion.controlExecutor,visual,CORNER_HIT_SIZE,ModelContours.corner(side),android.graphics.Color.rgb(158,184,224))
+            corners.last().gpuVisual=ModelControlVisual(scene.occlusion.controlExecutor,visual,scene.resources.controlCornerMesh,scene.resources.takeControlTarget(),ModelContours.corner(side),android.graphics.Color.rgb(158,184,224))
         }
         savedPlacement?.let {saved ->
             root.components.get<TransformComponent>()!!.apply {position=saved.position;eulerAngles=saved.rotation}
         }
         layout()
-        (listOf(plane,handleLeaf,preview,cursor)+corners.map {it.visual}).forEach {entity ->
+        (listOf(bodyVisual,handleLeaf,preview,cursor)+corners.map {it.visual}).forEach {entity ->
             drawLeases+=scene.drawLayers.register(entity,id,{
                 when(entity) {
-                    plane ->if(hostContent==null && firstContentFrame)contentGeometry else null
-                    handleLeaf ->if(chromeProgress<1f || !titleDragReady)ModelGeometry(64,64,1,.104f,.0072f) else null
+                    bodyVisual ->if(hostContent==null && firstContentFrame)ModelGeometry(contentGeometry.widthPx,contentGeometry.heightPx,1,1f,1f) else null
+                    handleLeaf ->if(chromeProgress<1f || !titleDragReady)ModelGeometry(64,64,1,ModelControlDimensions.HANDLE_WIDTH_M,ModelControlDimensions.HANDLE_HEIGHT_M) else null
                     preview ->if(preview.enabled)geometry else null
                     cursor ->if(cursor.enabled)ModelGeometry(32,48,1,.022f,.033f) else null
                     else ->corners.firstOrNull {it.visual===entity && it.reveal>0f}?.let {ModelGeometry(64,64,1,CORNER_HIT_SIZE,CORNER_HIT_SIZE)}
                 }
-            }) {if(entity===plane)0L else if(entity===cursor)3_000_000L else if(entity===preview)2_000_000L else 2L}
+            }) {if(entity===bodyVisual)0L else if(entity===cursor)3_000_000L else if(entity===preview)2_000_000L else 2L}
         }
         root.enabled=placed
     }
@@ -216,8 +233,7 @@ internal class ModelWindow(
         contentGeometry=if(hostContent==null)geometry else hostGeometry(geometry)
         if(hostContent==null) {
             activeTarget=createTarget(geometry)
-            plane.components.set(VideoComponent(checkNotNull(activeTarget).mesh,checkNotNull(activeTarget).material))
-            scene.drawLayers.refresh(plane)
+            bindVisual(checkNotNull(activeTarget))
             attachTarget(checkNotNull(activeTarget))
         }
         occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
@@ -240,7 +256,7 @@ internal class ModelWindow(
             controlLeases+=scene.occlusion.register(key,id,id,entity,{ModelGeometry(64,64,1,width,height)},
                 {!closed && placed && !minimized && root.enabled && entity.enabled && visible()},visual,contours=contours)
         }
-        control("handle-${id.raw}",handleLeaf,.104f,.0072f,handleOcclusion,ModelContours.handle) {chromeProgress<1f || !titleDragReady}
+        control("handle-${id.raw}",handleLeaf,ModelControlDimensions.HANDLE_WIDTH_M,ModelControlDimensions.HANDLE_HEIGHT_M,handleOcclusion,ModelContours.handle) {chromeProgress<1f || !titleDragReady}
         corners.forEach {control("corner-${it.side}-${id.raw}",it.visual,CORNER_HIT_SIZE,CORNER_HIT_SIZE,it.occlusion,ModelContours.corner(it.side)) {it.reveal>0f}}
         updateContentHit()
         plane.enabled=hostContent!=null
@@ -377,12 +393,18 @@ internal class ModelWindow(
     }
     private fun createTarget(value: ModelGeometry): Target {
         targetsCreated++
-        val texture=SurfaceRenderTexture(value.widthPx,value.heightPx).also {it.toGlobal()}
-        val material=VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {it.toGlobal()}
+        val texture=ModelRenderTrace.section("ss.window.texture_create") {SurfaceRenderTexture(value.widthPx,value.heightPx).also {it.toGlobal()}}
+        val material=ModelRenderTrace.section("ss.window.material_create") {VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {it.toGlobal()}}
         // Workspace content is an overlay over scenery, for every family and every Surface generation.
-        material.bindSurfaceRenderTexture(texture);material.setDepthWrite(false);material.setDepthTest(false)
-        val mesh=MeshResource.createPlane(value.widthM,value.heightM).also {it.toGlobal()}
-        return Target(texture,checkNotNull(texture.acquireSurface()),material,mesh,value)
+        ModelRenderTrace.section("ss.window.material_bind") {material.bindSurfaceRenderTexture(texture);material.setDepthWrite(false);material.setDepthTest(false)}
+        val surface=ModelRenderTrace.section("ss.window.surface_acquire") {checkNotNull(texture.acquireSurface())}
+        return Target(texture,surface,material,value)
+    }
+    /** Only the visual child is normalized; input, resize offsets and occlusion stay in meters. */
+    private fun bindVisual(target: Target) {
+        bodyVisual.components.get<TransformComponent>()!!.scaleVector=Vector3(target.geometry.widthM,target.geometry.heightM,1f)
+        bodyVisual.components.set(VideoComponent(scene.resources.surfaceMesh,target.material))
+        scene.drawLayers.refresh(bodyVisual)
     }
     private fun attachTarget(target: Target) {
         sink.onSurfaceGone(id)
@@ -403,8 +425,7 @@ internal class ModelWindow(
         pendingTarget=null
         activeTarget?.let {retired += it to (frameNumber+2)}
         activeTarget=target;contentGeometry=target.geometry
-        plane.components.set(VideoComponent(target.mesh,target.material))
-        scene.drawLayers.refresh(plane)
+        bindVisual(target)
         plane.components.get<TransformComponent>()!!.position=contentOffset
         sentMask=null;maskSent=false;scene.invalidateMasks()
         revealFrame()
@@ -777,7 +798,7 @@ internal class ModelWindow(
     private companion object {
         const val MAX_HOST_PANEL_DP=2048
         const val MAX_DRAG_DISTANCE_M=ModelWindowLimits.MAX_DISTANCE_M
-        const val CORNER_HIT_SIZE=.064f
+        const val CORNER_HIT_SIZE=ModelControlDimensions.CORNER_SIZE_M
         const val CORNER_CENTER=.019f
     }
 }

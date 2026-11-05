@@ -196,7 +196,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private fun box(member: Member,g: ModelGeometry): Resource {
         member.fullShape?.let {return Resource(it(g).onEach {shape ->shape.toGlobal()})}
-        val base=ShapeResource.createBox(Vector3(g.widthM,g.heightM,.001f)).also {it.toGlobal()}
+        val base=ModelRenderTrace.section("ss.hit.box_create") {ShapeResource.createBox(Vector3(g.widthM,g.heightM,.001f)).also {it.toGlobal()}}
         if(member.center==Vector3.ZERO)return Resource(base)
         return try {Resource(base.offsetByTranslation(member.center).also {it.toGlobal()},base=base)}
             catch(error: Exception){base.close();throw error}

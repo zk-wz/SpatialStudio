@@ -19,6 +19,8 @@ import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Stage-owned recovery entry: it cannot be closed or minimized along with application models. */
 @Composable
@@ -29,11 +31,10 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     var showEnvironments by remember { mutableStateOf(false) }
     val raster=rememberModelHostRaster(scene,ImmersiveScene.DOCK_KEY,ImmersiveScene.DOCK_ID)
     val visual=scene.windows[ImmersiveScene.DOCK_ID]?.occlusion?:return
-    val records by scene.host.registry.windows.collectAsStateWithLifecycle()
-    val windows = scene.windows.values.filter { it.id != ImmersiveScene.MANAGEMENT_ID && !it.persistent }.toList()
+    val windows by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.windows.values.filter {it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent}}}
     ModelRasterScope(raster) {
         val colors=workspaceComponentColors()
-        Column(Modifier.fillMaxSize().modelOcclusionLayer(visual,raster){1f}.workspacePanelBackground(RoundedCornerShape(16.dp)).padding(12.dp),
+        Column(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.dock.measure").modelOcclusionLayer(visual,raster){1f}.workspacePanelBackground(RoundedCornerShape(16.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(colors=workspaceButtonColors(),onClick={showEnvironments=false},enabled=showEnvironments,
@@ -56,22 +57,34 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
               val scroll = rememberLazyListState()
               LazyColumn(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(windows, key = { it.id.raw }) { window ->
-                    val record = records[window.id]
-                    val title = record?.applicationName?.takeIf { it.isNotBlank() }
-                        ?: record?.title?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.model_application_window)
-                    Button(colors=workspaceButtonColors(),onClick = { scene.restore(window.id) }, modifier = Modifier.fillMaxWidth(), size = ButtonDefaults.Small) {
-                        Text(title, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(if(window.resizePhase==ModelResizeMotion.Phase.FAILED)R.string.model_waiting_frame
-                            else if (window.minimized) R.string.model_restore else R.string.model_show))
-                    }
+                    ModelWindowListRow(scene,window)
                 }
               }
             }
         }
     }
 }
+
+/** Registry and status changes belong to one row, not the recovery panel's root. */
+@Composable
+private fun ModelWindowListRow(scene: ImmersiveScene,window: ModelWindow) {
+    val registry=scene.host.registry
+    val titles=remember(registry,window) {registry.windows.map {it[window.id].listTitle()}.distinctUntilChanged()}
+    val title by titles.collectAsStateWithLifecycle(initialValue=registry.windows.value[window.id].listTitle())
+    val status by remember(window) {derivedStateOf(structuralEqualityPolicy()) {
+        if(window.resizePhase==ModelResizeMotion.Phase.FAILED)R.string.model_waiting_frame
+        else if(window.minimized)R.string.model_restore else R.string.model_show
+    }}
+    Button(colors=workspaceButtonColors(),onClick={scene.restore(window.id)},
+        modifier=Modifier.fillMaxWidth().modelMeasureTrace("ss.ui.dock.row_measure"),size=ButtonDefaults.Small) {
+        Text(title?:stringResource(R.string.model_application_window),
+            modifier=Modifier.weight(1f).modelMeasureTrace("ss.ui.dock.title_measure"),maxLines=1,overflow=TextOverflow.Ellipsis)
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(status),modifier=Modifier.modelMeasureTrace("ss.ui.dock.status_measure"))
+    }
+}
+private fun WindowRecord?.listTitle(): String?=
+    this?.applicationName?.takeIf {it.isNotBlank()}?:this?.title?.takeIf {it.isNotBlank()}
 
 @Composable
 private fun RenderComparisonPanelButtons(controls: RenderComparisonControls) {

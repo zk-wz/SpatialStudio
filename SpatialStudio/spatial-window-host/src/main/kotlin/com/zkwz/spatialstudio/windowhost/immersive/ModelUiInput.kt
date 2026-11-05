@@ -23,7 +23,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private data class PointerSample(val owner: PointerOwner,val point: Vector3)
     private var capture: Capture?=null
     val hasCapture get()=capture!=null || touchpadCapture!=null
-    fun capturesChrome(id: WindowId)=capture?.target?.let {it.owner==id && ImmersiveScene.isChromeKey(it.key,id)}==true
+    fun capturesChrome(id: WindowId)=capture?.target?.let {it.owner==id && scene.isChromeKey(it.key,id)}==true
     private var hovering: ModelHostRaster?=null
     private var hoverOwner: PointerOwner?=null
     private var windowSample: WindowSample?=null
@@ -151,7 +151,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             // never enter a new target in response to an Exit, or invent an idle Move.
             val current=hovering
             if(current!=null && current.visible && current.inputView?.isAttachedToWindow==true &&
-                (current.owner==null || scene.hostInputEnabled(current.key,current.owner)) &&
+                (current.owner?.let {scene.hostInputEnabled(current.key,it)}!=false) &&
                 rayHit?.let {scene.rasterByNativeHit(it.getUUID())}===current) {
                 current.hit(eye,samplePoint)?.let {
                     current.hoverPosition=it;preservedHover=true;return true
@@ -308,7 +308,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     /** Visual gaze uses only the authorized provider and the same real scene colliders; no click injection. */
     fun gaze(origin: Vector3?,point: Vector3?) {
         val target=if(scene.gazeInteractionEnabled && scene.host.workspace.inputSource==WorkspaceInputSource.SPATIAL && scene.acceptsInput && !scene.modelDragActive && origin!=null && point!=null)
-            scene.rasterOnRay(origin,point)?.takeIf {it.visible && (it.owner==null || scene.hostInputEnabled(it.key,it.owner))}else null
+            scene.rasterOnRay(origin,point)?.takeIf {it.visible && (it.owner?.let {owner ->scene.hostInputEnabled(it.key,owner)}!=false)}else null
         if(gazing!==target)gazing?.gazePosition=null
         gazing=target
         target?.gazePosition=if(origin!=null && point!=null)target?.hit(origin,point)else null

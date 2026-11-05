@@ -1,5 +1,92 @@
 # Full Stage动画流畅度与Host呈现边界
 
+## 新窗口加载期间的全工作区卡顿排查
+
+2026-11-05，用户报告Shared Space正常打开Firefox，而Full新窗刚加载出来时其它窗口一起卡顿。获本会话一次动态测试授权后，通过原StoreController入口启动Firefox一次并采集30秒，用户确认本次出现明显卡顿。已定位本次App侧主要预算损失在共用Main上的工作区重组和批量UI遍历；具体失效状态与完整Spatial/GPU责任仍未闭合，不把此前持续羽化验收扩展为本项通过，详见[动态记录](device-validation-phase6.md#full新窗全局卡顿动态定位)。
+
+
+本次有效Trace的外层Main帧为2023个，平均7.413ms、最长96.627ms，37帧超过13.89ms；嵌套resynced doFrame已排除重复计数。20个含工作区composition的帧平均60.061ms，其中19帧超预算；其它2003帧平均6.887ms。这是同份采样中的观察分组，不是受控优化收益；Trace也含7次真实鼠标释放，不能将所有慢帧都归为开窗。
+
+代表帧在13534542501398ns开始，持续96.627344ms：Main实际Running73.291ms、Sleeping18.598ms、Runnable合计4.737ms；重组18.742ms与后续traversal65.351ms为相邻、不重叠阶段。遍历中有15次View绘制、11次measure、10次layout，分别累计29.689/12.418/8.187ms；不能再与父traversal重复相加，也不能把15次draw写成15个独立窗口。另一开窗附近92.251ms帧同样包含15.412ms重组与64.293ms遍历。Window/Attachment通过同一Activity的Main调度，而Stage tick也依赖Main，因此单窗加载相关事务可以牵连已有窗口更新；当前证据支持批量UI工作放大，不足以证明每次都销毁重建全部旧附件。
+
+WMS事务已从caller经flow追至system_server的relayoutWindow、Surface创建及focus；代表单次约1～2ms，服务端主要Running，未见长排队。96.627ms帧内23次Binder共5.081ms；相关GC暂停重叠最大0.044ms；最长单段Runnable0.380ms，均不足以解释主要长帧。ss.host.sync全段峰8.915ms，37个超预算Main帧内仅一次0.404ms；短RenderThread fence等待仍存在，不能将这次主要停顿写成已证的整窗Surface反压或羽化shader瓶颈。没有GPU执行轨迹和完整Spatial诊断表，不据此排除并存下游压力。
+
+已按本次主线程证据实施[单窗更新范围收窄](#单窗更新范围收窄的静态实施)，Debug构建及保留数据仅安装完成；尚未主动启动或复验，旧Trace不作为新版性能证据。下表保留仍需区分的源码依赖和未证明范围。
+
+| 环节 | 当前源码事实 | 能解释的影响范围与待补证据 |
+|---|---|---|
+| 主线程创建窗口及SDK资源 | SpatialWindowHost的IMMERSIVE分支同步调用ImmersiveScene.open，构造ModelWindow后立即start；构造时创建拖动条及两个角标的ModelControlVisual，纹理/材质私有、控制Mesh现由Scene共享，私有HardwareRenderer由原队列初始化；start仍创建Linux正文的SurfaceRenderTexture/材质/平面并接入sink | 主线程也是Stage tick、输入、Host最终提交的执行者；创建或SDK资源等待若超预算，会使全Stage姿态与交互迟到。需实际创建切片、Main线程状态及对应服务完成链，不能套用旧Mesh上传耗时 |
+| 窗口集合变化与SDK附件布局 | ImmersiveWorkspace现在只按派生成员声明同一个SpatialView的attachments，布局值由SDK update回调读取；每个可见非persistent窗口仍有LEFT/TITLE/RIGHT三个AttachmentPanel，分别持有ModelHostRaster并在首次有效draw创建自己的纹理/材质/平面 | 一个普通Linux窗的分配路径可形成正文1、控制视觉3及标题栅格3，共7项SurfaceRenderTexture目标；这是代码分配项计数，不是同帧实际分配量、驱动pass数、拷贝次数或证明其它附件被重建。需区分新增附件首次布局与旧附件共同measure/layout/draw；原显隐故障的74～91ms只证明该共享布局曾形成长帧，不能直接归因本次 |
+| 共享RenderThread与Surface消费 | ModelControlVisual在model-contour-mask执行器提交syncAndDraw，ModelHostRaster在Main提交syncAndDraw；它们创建不同HardwareRenderer仍共享Android渲染线程 | Android官方明确自定义Surface消费不及时可阻塞其它HardwareRenderer；需新窗创建期间RenderThread的dequeue/swap/fence等待、目标Surface身份及Main同步依赖，才能认定反压实际发生。Host/控件停顿不自动证明所有Linux正文也停止生产 |
+| 新窗首帧后的共享更新 | ModelWindow.frameReady启用真实正文；注册/激活及首帧使命中、层序和遮挡集合更新；空闲准备仍由同一Stage tick调用，Host中性绘制也经过Main的syncAndDraw | 即使出现时没有可见羽化，窗口创建和标题附件首次工作仍存在；需将真实首帧、命中实例扩容、遮挡评估、准备工作与慢帧对齐。后台评估总延迟不能直接加到Main，也不能用预热存在推定首用已消除 |
+| 公共Linux提交线程 | CompositorNative.nativeSurfaceReady取得GlobalRef并发送ControlMsg，实际EGL target attach在单Smithay事件循环处理，不是此JNI函数直接同步创建EGLSurface | 公共compositor若在attach/import/swap阻塞会牵连其它Linux窗，但Shared也复用该层；需不同Surface消费者下的同窗对照。不能因Full特有症状直接排除公共层，也不能把异步消息发送写成Main在JNI等待EGL |
+| 注册表通知放大 | ModelWindowTitle现仅订阅所属窗口的标题/应用名字符串并去重，左右按钮不订阅注册表；窗口恢复列表仍按其职责展示全列表 | 用户已反馈整体卡顿明显减弱，仍有窗口出现瞬间轻顿；没有新版分段量测，不能从Flow去重推定整个SDK布局已无成本 |
+
+本次Main关键路径已沿重组、遍历、线程状态及服务端事务核对；没有将后台遮罩评估总延迟加到Main。当前静态修订收窄应用侧UI更新，SDK资源初始化、单Smithay及GPU贡献仍不能凭源码排除；后续若有直接同窗证据再调整主因排序，不自动追加动态采集。
+
+动态定位范围：有效复现一次、Firefox启动一次、30秒；未做Shared对照、重启、清数据或批量开窗。采集准备阶段另有一段未开窗录制，未用于归因；实际有效Trace已确认包含本次新窗。测试窗按稳定ID经正常xdg close请求关闭，其它窗口保留。定位轮没有产品代码变更，后续静态实施和新版交付独立记录。
+
+资料范围：工程固定Spatial BOM6.1.9，项目未发现.pico-env.json，未使用全局MCP语料代替项目版本；中文[llms索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)及纹理正文网络读取失败，锁定版本的[SurfaceRenderTexture](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs.resource/-surface-render-texture/index.html)页面可读取，确认Surface目标及所有权。Android [HardwareRenderer资源与生命周期](https://developer.android.com/reference/android/graphics/HardwareRenderer)明确共享渲染线程及消费反压；这些资料提供机制边界，不证明当前设备已发生该等待。本轮已有原故障动态复现和App长帧定位，没有修复或性能验收通过结论，Release及G0～G6状态不变。
+
+## 单窗更新范围收窄的静态实施
+
+2026-11-05，P6-049。用户要求实施收窄单窗变化的影响范围。窗口类型、可见控制、附件父子关系与生命周期沿用现有模型；本批修改Compose观察、内容回调身份及已有布局事务的写入范围，没有新增Surface路径或工作线程。此前一次动态测试授权已用于定位，本批不追加运行测试。
+
+ImmersiveWorkspace使用带structuralEqualityPolicy的派生状态，只把窗口成员、Host正文/标题附件是否应存在以及面板有序成员交给SDK声明；尺寸、contentAlpha、resizePhase、popup锚点、视口和面板动画值在SpatialView.update调用的Scene.mount中读取，SDK继续按这些实时依赖更新，避免把它们提前读进整个根组合。操作面板集合拆成独立组合域，焦点按窗口派生布尔读取。已有窗口正文、三个标题分段、面板及恢复列表复用同一个内容函数；函数缓存只属于当前Scene的组合，窗口/面板退出后按对象身份清理，重复ID的新实例不会复用旧对象闭包。
+
+Scene.mount仍读取全部实际布局依赖并执行原位置、缩放、PopupPositionProvider及遮挡几何计算，没有按旧尺寸或旧签名跳过必要恢复。对SDK实体只写实际改变的位置、比例、旋转、代理enabled及可见性；附属面板先算最终比例，一次比较写入，避免先恢复基础比例再乘动画比例而产生两次无效写入。相同SDK实体与父节点不重复addChild；真正的实体/父节点更替仍更新绑定，退役清理父节点记录。挂载事务只对变更叶立即syncPose，Stage逐显示帧的全量姿态同步仍承担真实移动。新增ss.attachments.mount及ss.attachments.changed系统Trace标记，仅在Trace开启时生效，不写逐帧磁盘日志或窗口内容。
+
+ModelWindowTitle仅将所属记录投影为当前标题/应用名字符串并distinctUntilChanged，保持原省略、颜色和语义；左右按钮不再订阅整个注册表，仅跟随全局switching和所属modal状态。Host正文及附属面板也按所属窗口派生阻塞、owner与geometry，非所属变化在派生结果相同时不继续传播；面板透明度在真实效果消费时读取，保留与正文同组渐隐。Host缩放阶段显式观察resizePhase，避免移除根动画依赖后丢失输入阻塞更新。
+
+已核对[SpatialView 6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.content/-spatial-view.html)中update按其读取的Compose状态更新的合同，以及[AttachmentPanelBuilder 6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.content/-attachment-panel-builder/index.html)的稳定id/内容函数接口；Android[收窄状态读取](https://developer.android.com/develop/ui/compose/performance/bestpractices)和[组合生命周期](https://developer.android.com/develop/ui/compose/lifecycle)提供作用域依据。中文llms及相关页面本轮网络读取失败，版本以工程BOM6.1.9及编译为准，未引入其它版本接口。
+
+assembleDebug、checkModuleBoundaries和compileDebugUnitTestKotlin通过，定向样式检查0错误/0警告，TODO与diff静态检查通过；规格仅编译、未运行测试。Debug APK SHA-256为8b697d871762728802359e0aad3d4e43965dc54fba81ad03b368d14236954520，94196202字节，经固定快照保留数据--no-launch安装成功。未启动应用、Guest或窗口，也未采Trace、注入输入或执行主机/设备测试；实际首开流畅度、内容显示、缩放/最小化恢复及附属面板效果仍待用户手动确认，不以旧96.627ms样本写作新版本收益。
+
+## 新窗瞬时轻顿的控件初始化修订
+
+2026-11-05，P6-049。用户复验上一轮单窗更新收窄后反馈“卡顿效果明显减弱了”，但窗口出现瞬间仍有轻微卡顿；这确认前版方向有效，不能写成首开问题已解决。没有取得新版残余轻顿的Trace，首次纹理/正文接入、SDK附件初次布局及其它GPU工作仍是未排除候选。本轮不追加动态测试。
+
+源码确认每个ModelWindow仍重复创建拖动条及两个角标的相同平面网格，且三个私有HardwareRenderer/setSurface与RenderNode构造发生在Main。现由ModelResources在Scene初始化时持有拖动条与角标两张精确尺寸的共享全局MeshResource，所有控制叶只借用、独立材质/Surface仍私有；窗口关闭不释放共享Mesh，全部窗口退役后由Scene统一close。ModelControlDimensions统一原尺寸，显示叶、命中/遮挡描述使用同一常量；不复用尺寸各异的正文网格。Scene内后续每次开窗由三次控制平面创建降为零，不表示全部开窗资源或GPU成本为零。
+
+私有HardwareRenderer及RenderNode改为在原model-contour-mask串行队列首次实际render中构造；它们的绘制和销毁继续属于同一队列，关闭发生在首次绘制前时不创建无用绘制器。没有新增线程、Surface、延时或空白首帧；SDK纹理/材质及Entity操作保持Main。该私有节点只画控制图形，不持有Compose/View共享子树，不能将此改动推广为把Host捕获/提交移离Main。真实syncAndDraw和GPU依赖保持；这次是减少源码可确认的重复与Main初始化，不是已确认剩余轻顿根因或量测收益。
+
+依据为SDK6.1.9的[toGlobal生命周期](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs.resource/-resource/to-global.html)及项目已有Scene共享preview/cursor Mesh路径；Android [RenderNode线程合同](https://developer.android.com/reference/android/graphics/RenderNode)允许私有节点在单一所属线程创建和使用，[HardwareRenderer](https://developer.android.com/reference/android/graphics/HardwareRenderer)仍共享渲染线程，因此移出构造调用不等于隔离GPU争用。精确API以BOM6.1.9及编译核对。
+
+Debug、模块边界及既有规格源码编译通过，未执行测试。首次打包因dex中间目录删除失败，确认没有并行Gradle包装进程后原任务重试通过，未清除共享构建域或用户数据。javap静态核对私有绘制器构造位于render而非构造函数，ModelControlVisual不再分配/关闭Mesh。最终Debug APK SHA-256为797a367f05ad2faaa6e09beef4ce68d75a5930cb18e4d7a2d132cadb5ae8d580，94198238字节，固定快照保留数据--no-launch安装成功；未启动应用、Guest或窗口，没有新Trace、截图、输入或主机/真机测试。窗口出现瞬间的改善、控制图形/首次悬停和原羽化仍待用户手测；Release及G0～G6不变。
+
+## 新窗剩余轻顿的真机分段定位
+
+2026-11-05，P6-049。用户明确授权继续真机实测，原操作是Full新建Firefox时拖动其它窗口仍能看到瞬间轻顿。目标为Swan B3110、Android16/API36、PICO OS6.2.0（20261030112520）、Spatial BOM6.1.9，使用Debug及本地testing；Release、Shared对照和长稳不在本轮范围，G0～G6状态不变。
+
+首轮固定Debug SHA-256为79fb0a7ef565132955e1ed31ef5da3712db4a3bb0b0bf7d12ace4b25955dbd99，94211282字节。通过项目ADB与pico-cli采集30秒，仅从正常应用中心打开一个Firefox；入口命令等待超时，但后续真实窗口已出现并完成两代Surface目标及内容帧，不能把TimedOut当未启动。全程2052个外层Main帧，均值10.637ms、峰74.047ms、93帧超13.89ms；以ss.window.open锚点前50ms至后600ms统计14帧、均值31.785ms、10帧超预算。构造21.224ms、整个open32.954ms；出现附近67.549/74.047/67.380ms帧以Compose重组、Android附件首次测量/布局/绘制为主，单次Host Mesh创建最高10.553ms且主要Sleeping。窗口创建与Stage tick共用Main，因而可拖迟其它窗口；没有完整SPR/GPU执行轨迹，不能断言唯一最终显示责任。
+
+修订加入Scene内最多一套未分配的三分区标题宿主及三套64×64控制纹理/材质。预备分区接入正常场景层级才启动SDK实际UI绘制；SDK代理与独立显示叶保持不可见、不可命中，不产生业务首帧。分区逐个加入，等待前一分区真实GPU提交；已分配slot及输入身份不回收给其它窗口，关闭随窗口退役。控制资源仅未分配时可借出，借出后独占至窗口关闭；Entity、纹理/材质及Host共享Compose节点仍在Main，私有控制绘制器仍在原串行队列。复用绑定递增代际、丢弃旧Source/完成回调并撤销就绪，等待当前窗口真实内容帧后显示。缺少备用资源仍走正常创建，不伪造成功或降低画质。
+
+第一次备用组预检查发现无首帧，尚未开Firefox便停止；确认SDK附件必须挂入Scene层级后补齐隐藏挂载，再构建安装。有效复验Debug SHA-256为a2f1456a40715f41a8ca3a48bc0faee90f49783160067b3f384df8525bad14c4，94226342字节；开窗前只读确认3/3分区真实提交及3套控制资源。仍仅开一个Firefox，构造降到7.257ms、open17.822ms，出现带38帧均值9.884ms、2帧超预算；全程2124帧均值7.196ms、14帧超预算。但用户仍反馈瞬间轻顿，同窗73.499ms帧有25.413ms重组、37.750ms遍历，仍不能标解决。各轮交互与进程预热状态不同，这些是分段观察，不能写成严格A/B收益百分比。
+
+后续依据同一Trace补两项：Linux窗口无Host正文附件时不进入正文声明成员派生列表，避免实际附件未变仍驱动SpatialView更新；标题、左按钮、右按钮等待各自真实提交后按显示帧逐个绑定，不在同帧集中使三个UI失效。备用补充继续受原无拖动/无捕获/无过渡的空闲条件约束，并避开分配后前2秒；这是准备策略，不保证所有冷路径或后台补充帧都无成本。最终修订Debug SHA-256为b48e44a04825171ed5f43e8f19545e0b7b5322af21e943e68ba88d349c2a6b4f，94228054字节，已保留数据--no-launch安装，最后同范围复验待完成。
+
+assembleDebug、checkModuleBoundaries及既有规格源码compileDebugUnitTestKotlin通过；本轮没有运行整套测试或应用矩阵。新增固定系统Trace标记覆盖window/control/host资源创建、首帧和标题绑定，不记录标题、输入或文件正文。自动Spatial诊断仍缺OpenXRClientSpatialDetailFrameTime，复用其CLI会话执行SQL；没有Spatial分类track_event及GPU执行，PerformanceKB后端未暴露，按缺证据保留。每轮输入、Trace摘要、SQL、四个专题、路由台账、分类及HTML报告保留在项目tmp/fullstage-first-frame/session-output-*，远端只清理本轮Trace和自建窗口；原窗口状态在用户退出Full后不再能逐项证明，不能据此声称整个会话窗口保持验收。
+
+
+
+用户再次就绪时设备已整合为Debug 2c203c51eb9b04918adecbcd3509310349ceb6c86da82f3ca7a1a7a1e2b798e4；固定拉取快照与当时项目Debug输出摘要一致，ModelChromeAttachments及ImmersiveWorkspaceKt字节码与b48e44a0参考逐字相同，继续当前Full会话而未换装。该轮仍只新建一个Firefox，用户确认“仍有轻微卡顿，显示正常”。2107个外层Main帧均值7.310ms、峰70.623ms；出现带36帧均值11.230ms、5帧超预算，仍有70.615ms帧，不能认定逐帧绑定已生效：Trace中ss.chrome.bind_part为零，旧slot的就绪检查可能阻塞后续slot，随后做独立修订并补只读分组状态。
+
+进一步沿同一Trace裁剪文字测量：8.433/14.710ms两段中D分别5.482/10.396ms，实际Running分别2.773/3.947ms，不能将约23ms墙钟全部描述为排版计算。blocked_function及io_wait为空；目标App单点RSS421.875MiB、swap9.910MiB，系统MemAvailable3791.941MiB，不能由此认定OOM、直接回收或存储故障。新pbtx补sched_blocked_reason、block、filemap及直接回收事件，回答内核等待来源，不记录路径或文件正文。原轮新窗正文Mesh创建10.450ms，仍是明确存在的同步Main等待。
+
+本批将正文和Host显示平面改为Scene持有一张1×1m MeshResource；各显示叶仅在独立无输入子节点施加实际宽高，输入/resize偏移和遮挡仍在原米制父坐标，排序投影在缩放后的显示叶使用单位几何，避免重复乘尺寸。两代Surface、材质、真实首帧及两帧退役保持，Target不关闭借用Mesh，Scene在窗口退役后统一释放。没有新增Surface、CPU上传或删除fence。标题绑定只等待当前尚未完成组的前序分区，已完成/最小化的其它窗口不阻塞新组；窗口列表根只观察成员，各行独立订阅标题和派生状态，补dock/chrome固定测量标记，不记录文字。
+
+Debug SHA-256为beacbe59e6e49f02531ef31bad310d66909adbbf99187e823a2cf13355786c07，94246582字节。assembleDebug、checkModuleBoundaries、compileDebugUnitTestKotlin及包含实际PicoTheme入口的定向样式检查通过，保留数据--no-launch安装完成；本批还未取得运行结果，实际像素、绑定队列、共享网格和瞬时轻顿保持待验证，不标性能Gate完成。
+
+
+用户最后一次就绪时设备整合为Debug a020ea2025eb43da042b75dfd1802a499f891171cbd76336b4134d93c165e98b，94250558字节；冻结快照核对ModelResources、ModelWindow和标题队列与beacbe59参考相同，HostRaster执行代码排除metadata后相同，Compose生成标志有差异；保持当前Full而未换装。开窗前备用3/3及控制3套就绪，已有标题组有未完成提交。正常应用中心仅开一个Firefox，入口Command:Completed，真实内容帧存在；主体与Host平面创建marker为0，三个标题绑定分别0.388/0.448/0.249ms，表明共享网格及新组绑定已经运行，不把旧组等待当作全部队列停顿。
+
+按可解析数据统计1553个外层Main帧，均值6.924ms、峰73.010ms；原出现带33帧均值11.019ms、峰39.146ms、6帧超13.89ms。39.146ms帧内Main Running28.155ms、Sleeping9.253ms、D1.074ms；Dock测量7.923ms、新行3.249ms、RenderThread postAndWait7.813ms，仍有共享Main的真实UI/同步成本。本轮D标记io_wait=1、没有Main直接回收事件，具体符号未解码；不能把此前约16ms等待直接解释为本轮存储或内存瓶颈。新窗open14.167ms、construct4.807ms、start3.782ms，但各轮交互、预热及整合版本不同，不作严格A/B收益。
+
+采集配置30秒，文件上限使实际Trace为22.455秒，并有339条systrace解析失败；原开窗锚点及后600ms位于已采范围内，但不作为完整30秒性能Gate。用户要求停止继续实测，不再提供本轮头显流畅度/标题按钮验收，故保持未解决、不追加开窗、采集、截图或复验请求；没有基于未闭合的剩余原因继续修改代码。报告、SQL、五专题、分类与路由已保存，清理仅针对本轮自建窗口和远端Trace/分析会话；未推送，Release和其它Gate不变。
+
+## 既有持续更新验收范围
+
 用户验收：2026-11-05，用户在最新修复版实测后确认“不再卡顿”；确认范围为本次羽化更新导致的拖动停顿和周期性卡顿，不扩展为原生Shared等效或全部性能Gate通过。
 
 2026-11-04，P6-039，SDK BOM6.1.9 / SpatialUI1.2.5 / Android API36。用户先报告应用中心滚动明显比Shared卡顿；通用帧桥改动后报告首页和控制面板完全透明，捕获层级修订后再次确认仍失败，只有拖动条可见、正文区域仍可被鼠标命中。两次修订均未通过用户复验，不能以构建、碰撞存在或GPU commit推断内容已显示。本轮仅静态修改、Debug构建及保留数据安装，不启动应用或执行测试。

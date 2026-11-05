@@ -28,6 +28,32 @@ import kotlinx.coroutines.isActive
 
 const val IMMERSIVE_WORKSPACE_ID="immersive-workspace"
 
+/** Only declaration membership belongs to the SpatialView composition, never live layout values. */
+private data class ModelWindowAttachments(val window: ModelWindow,val body: Boolean)
+
+/** Existing SDK attachment IDs retain the very same content function across membership changes. */
+private class ModelAttachmentContents(private val scene: ImmersiveScene) {
+    private class WindowContents(scene: ImmersiveScene,window: ModelWindow) {
+        val body: @Composable ()->Unit = {ModelHostedSurface(scene,window)}
+
+    }
+    private val windows=mutableMapOf<ModelWindow,WindowContents>()
+    private val panels=mutableMapOf<ModelPanelEntry,@Composable ()->Unit>()
+    private val chrome=mutableMapOf<ModelChromeSlot,Map<ModelChromePart,@Composable ()->Unit>>()
+    fun body(window: ModelWindow): @Composable ()->Unit=windows.getOrPut(window) {WindowContents(scene,window)}.body
+    fun chrome(slot: ModelChromeSlot,part: ModelChromePart): @Composable ()->Unit=
+        chrome.getOrPut(slot) {ModelChromePart.entries.associateWith {p ->
+            val content: @Composable ()->Unit={ModelWindowToolbar(scene,slot,p)}
+            content
+        }}.getValue(part)
+    fun panel(entry: ModelPanelEntry): @Composable ()->Unit=panels.getOrPut(entry) {{ModelPanelSurface(scene,entry,scene.panels)}}
+    fun retain() {
+        val liveWindows=scene.windows.values.toSet()
+        val livePanels=scene.panels.entries.values.toSet()
+        windows.keys.retainAll(liveWindows);panels.keys.retainAll(livePanels);chrome.keys.retainAll(scene.chromeAttachments.slots.toSet())
+    }
+}
+
 /** Keep cursor state reads out of the SpatialView/attachment composition. */
 private fun Modifier.modelDragPointerIcon(scene: ImmersiveScene,activity: ComponentActivity): Modifier=composed {
     val dragging=scene.mouseControl
@@ -120,19 +146,18 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     LaunchedEffect(scene) {
         while(isActive)withFrameNanos {scene.tick(it)}
     }
-    scene.windows.values.filter {it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent && !it.minimized}.forEach {window ->
-        key(window.id.raw) {
-            CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
-                WindowModelActions(scene,window)
-            }
-        }
-    }
+    ModelWindowActionPanels(scene)
     SideEffect {scene.recordComposition()}
-    // Observe geometry and visibility in composition, not only in the SDK's retained callbacks.
-    val windowLayouts=scene.windows.values.map {ModelWindowLayout(it,it.geometry,it.minimized,it.contentGeometry,it.contentAlpha)}
-    val visibleWindows=windowLayouts.filter {!it.minimized && it.window.placed && !it.window.persistent}
-    val hostWindows=windowLayouts.filter {it.window.hostContent!=null && it.window.placed && !it.window.persistent}
-    val panelLayouts=scene.panels.entries.values.sortedBy {it.order}.map {ModelPanelLayout(it,it.size,it.alpha,scene.windows[it.owner]?.contentAlpha?:1f,it.popup?.anchor?:androidx.compose.ui.unit.IntRect.Zero,it.popup?.viewport?:IntSize.Zero,scene.windows[it.owner]?.let {window -> !window.minimized && window.resizePhase==ModelResizeMotion.Phase.IDLE}?:true,it.visualProgress)}
+    val windowAttachments by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
+        scene.windows.values.filter {it.hostContent!=null && it.placed && !it.persistent}.map {window ->ModelWindowAttachments(window,true)}
+    }}
+    val panelAttachments by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.entries.values.sortedBy {it.order}}}
+    val contents=remember(scene) {ModelAttachmentContents(scene)}
+    SideEffect {contents.retain()}
+    val latestOpenApplications=rememberUpdatedState(onOpenApplications)
+    val dockContent: @Composable ()->Unit=remember(scene) {{ModelWindowList(scene) {latestOpenApplications.value()}}}
+    val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
+        remember(scene,chromeSize,dockSize) {{_,attachments ->scene.mount(attachments,chromeSize,dockSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -161,40 +186,44 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         onDragStart=scene::beginDrag,onDragEnd={scene.endDrag()},onDragCancel={scene.cancelDrag()},onDrag=scene::drag)
                 },
             attachments={
-                hostWindows.forEach {layout ->
-                    val window=layout.window
-                    AttachmentPanel("content-${window.id.raw}",alignment=AttachmentPanelComponent.Alignment.CENTER) {
-                        ModelHostedSurface(scene,window)
-                    }
+                windowAttachments.filter {it.body}.forEach {item ->
+                    AttachmentPanel("content-${item.window.id.raw}",alignment=AttachmentPanelComponent.Alignment.CENTER,
+                        content=contents.body(item.window))
                 }
-                visibleWindows.forEach {layout ->
-                    val window=layout.window
-                    ModelChromePart.entries.forEach {part ->
+                scene.chromeAttachments.slots.forEach {slot ->
+                    ModelChromePart.entries.take(slot.parts).forEach {part ->
                         val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
-                        AttachmentPanel(ImmersiveScene.chromeKey(window.id,part),size=partSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
-                            ModelWindowToolbar(scene,window,part)
-                        }
+                        AttachmentPanel(slot.key(part),size=partSize,
+                            alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.chrome(slot,part))
                     }
                 }
-                if(scene.placementReady)AttachmentPanel(ImmersiveScene.DOCK_KEY,size=dockSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
-                    ModelWindowList(scene,onOpenApplications)
-                }
-                panelLayouts.forEach {layout ->
-                    val entry=layout.entry
-                    val alpha=layout.ownerAlpha
-                    val interactive=layout.ownerInteractive
-                    AttachmentPanel(entry.key,alignment=AttachmentPanelComponent.Alignment.CENTER) {ModelPanelSurface(scene,entry,scene.panels,alpha,interactive,scene.windows[entry.owner]?.occlusion)}
+                if(scene.placementReady)AttachmentPanel(ImmersiveScene.DOCK_KEY,size=dockSize,
+                    alignment=AttachmentPanelComponent.Alignment.CENTER,content=dockContent)
+                panelAttachments.forEach {entry ->
+                    AttachmentPanel(entry.key,alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.panel(entry))
                 }
             },
             initial={content,_ ->scene.attach(content)},
-            update={_,attachments ->scene.mount(attachments,chromeSize,dockSize,windowLayouts,panelLayouts)},
+            update=mount,
         )
     }
 }
 
 @Composable
+private fun ModelWindowActionPanels(scene: ImmersiveScene) {
+    scene.windows.values.filter {it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent && !it.minimized}.forEach {window ->
+        key(window.id.raw) {
+            CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
+                WindowModelActions(scene,window)
+            }
+        }
+    }
+}
+
+@Composable
 private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
-    if(scene.focused!=window.id)return
+    val focused by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.focused==window.id}}
+    if(!focused)return
     // Full Stage left actions are temporarily absent, including their hit plane and caster.
     val model=remember(window.id) {scene.host.translationSessions.model(window.id)}
     val state by model.state.collectAsStateWithLifecycle()

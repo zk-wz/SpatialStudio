@@ -27,7 +27,9 @@ internal val LocalModelHostFrameRequest=androidx.compose.runtime.staticCompositi
 @Composable
 internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     remember(window) {window.hostBodyInitializations++}
-    val blocked = scene.panels.modal(window.id) || !window.contentInteractive
+    val blocked by remember(scene,window) {androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
+        scene.panels.modal(window.id) || window.resizePhase!=ModelResizeMotion.Phase.IDLE || !window.contentInteractive
+    }}
     val view=LocalView.current
     DisposableEffect(window,view) {
         window.hostUiView=view

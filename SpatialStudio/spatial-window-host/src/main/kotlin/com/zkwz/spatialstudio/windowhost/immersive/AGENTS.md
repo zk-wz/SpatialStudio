@@ -1,5 +1,9 @@
 # 沉浸工作区
 
+- 控制叶的拖动条/角标平面由Scene的ModelResources共享并统一close，尺寸共用ModelControlDimensions；每叶只借用Mesh、私有材质/Surface独立退役。ModelControlVisual私有RenderNode不含Compose/View子树，绘制器与节点在原串行控制队列创建、绘制和销毁，关闭前未绘制不初始化绘制器；不得据此把Host共享Compose节点迁出Main。
+
+- SpatialView根声明只观察附件成员/显隐结构，尺寸、resizePhase、Popup及面板动画依赖在SDK update的Scene.mount读取；不得为了复用闭包冻结这些实时布局输入。附件按当前ModelWindow/ModelPanelEntry对象复用内容函数并随成员退役清理，同ID新实例必须替换旧闭包；标题文本只投影所属记录并去重，modal/焦点/owner geometry按所属窗口派生。挂载只写实际改变的变换/显隐与父绑定，尺寸和SDK实体更替仍完整计算；Stage逐帧姿态、Main捕获/提交及真实commit保持。首开卡顿收益尚待用户手测，不据静态收窄认定性能通过，见[实施依据](../../../../../../../../../../docs/research/full-stage-frame-pipeline.md#单窗更新范围收窄的静态实施)。
+
 - Full管理主面板、导航、侧栏、对话框及默认浮层共用窗口模块WorkspacePanelStyle.kt：普通组件调用workspacePanelBackground，自绘Canvas调用rememberWorkspacePanelBrush，不单独创建画刷或复制参数。背景alpha为230/255，三段冷灰渐变与固定细颗粒，仅背景透色；画刷按面板remember，不共享尺寸缓存。此为用户接受的低开销近似，不是实时背景模糊或系统Vibrant复刻；不增加背景采集、场景渲染、纹理/Surface、时钟或离屏pass，不改整组羽化/opacity。Shared继续走原生材质，普通应用正文保持原色。
 
 - WorkspaceController.switchConfirmed在Main.immediate执行整笔窗口/Stage事务；环境预约的take/close及Entity.valid/destroy同属Main，调用方的finally也必须在Main，不因reserve内部曾切Main就认为返回后的线程已改变。文件读取和预载保留IO，取消和失败仍精确释放预约，不吞SDK线程错误。
@@ -77,3 +81,7 @@
 - ModelFeatherMask持有去重来源图像租约，当前/旧态、在途快照及聚合raster分别配对retain/close；等价新描述释放新租约而复用旧态，不让Compose结构相等策略保留已释放的旧对象。Native只使用进程内单调资源代际，不以指针或日志作身份；生命周期/新旧过渡仍须用户手测。当前四pass/fence与整窗效果输出仍存在，不能称最终Stage材质已接入。
 
 - 首次羽化准备复用既有Stage tick，Scene共享最多16个禁用碰撞备用叶，空闲帧每帧补1个；共享遮罩每次只做1个GPU pass，与真实评估共用在途Job，不能仅凭串行executor允许协程交错scratch。Host每原目标最多3次中性实际合成及3种常用程序，不创建新Surface、不发业务首帧回调、不覆盖真实效果，GraphicsLayer仍属Main。暂停/捕获/拖动/惯性/缩放及羽化或标题条动画期间不追加准备，超容量继续真实按需处理，准备失败不得阻止显示/输入；未手测不能标首用性能通过。
+
+- 新窗准备最多一套未分配标题组及三套控制目标；SDK标题附件必须隐藏挂入Scene才能真实绘制，代理和raster不可见且无输入。已分配slot/实体不转交其它WindowId，关闭随窗口释放；控制目标借出后独占。标题按真实提交逐帧绑定，代际隔离旧Source及回调，预备帧不作业务首帧。Linux无Host正文不改变正文附件派生成员；备用补充受无捕获/无运动门控且避开开窗后的前2秒，不能宣称所有冷路径零成本。
+
+- 正文/Host共享单位显示Mesh，只在独立无输入显示子叶施加目标宽高；命中、遮挡、resize偏移保持原米制父坐标。显示排序/交叠在该子叶使用单位几何，不能再乘原宽高；Target不得关闭Scene借用Mesh。资源复用必须保留真实像素及两代Surface验证，不能只凭绑定与编译认定通过。

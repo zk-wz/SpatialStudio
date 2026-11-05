@@ -15,6 +15,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.Text
@@ -35,36 +37,54 @@ internal enum class ModelChromePart(val widthDp: Int,val offsetDp: Int) {
 
 /** Title pixels belong to the permanent drag owner; buttons retain separate, disjoint hit planes. */
 @Composable
-internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: ModelChromePart) {
-    val raster=rememberModelHostRaster(scene,ImmersiveScene.chromeKey(window.id,part),window.id)
-    val records by scene.host.registry.windows.collectAsStateWithLifecycle()
-    val record=records[window.id]
-    val title=if(window.id==ImmersiveScene.MANAGEMENT_ID)stringResource(R.string.model_management)
-        else record?.title?.takeIf {it.isNotBlank()}?:record?.applicationName?.takeIf {it.isNotBlank()}?:stringResource(R.string.model_application_window)
-    val enabled=!scene.panels.modal(window.id) && !scene.host.workspace.state.value.switching
+internal fun ModelWindowToolbar(scene: ImmersiveScene,slot: ModelChromeSlot,part: ModelChromePart) {
+    val window=slot.bindings.getValue(part).value
+    val raster=rememberModelHostRaster(scene,slot.key(part),window?.id)
+    SideEffect {window?.let {raster.assignOwner(it.id)}}
+    val switchingFlow=remember(scene) {scene.host.workspace.state.map {it.switching}.distinctUntilChanged()}
+    val switching by switchingFlow.collectAsStateWithLifecycle(initialValue=scene.host.workspace.state.value.switching)
+    val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {window?.let {scene.panels.modal(it.id)}==true}}
+    val enabled=window!=null && !modal && !switching
     ModelRasterScope(raster) {
         val shape=when(part) {
             ModelChromePart.LEFT -> RoundedCornerShape(topStart=24.dp,bottomStart=24.dp)
             ModelChromePart.RIGHT -> RoundedCornerShape(topEnd=24.dp,bottomEnd=24.dp)
             ModelChromePart.TITLE -> RoundedCornerShape(0.dp)
         }
-        Row(Modifier.fillMaxSize().modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
+        Row(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window?.chromeOcclusions?.getValue(part)?:slot.idleVisual,raster) {window?.chromeProgress?:0f}
             .workspacePanelBackground(shape).padding(horizontal=if(part==ModelChromePart.TITLE)8.dp else 0.dp),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
-                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
+                ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {window?.let {scene.backWindow(it.id)}}
+                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {window?.let {scene.minimize(it.id)}}
             }
-            if(part==ModelChromePart.TITLE)Text(title,modifier=Modifier.fillMaxWidth().semantics {contentDescription=title},
-                color=FileManagerColors.Ink,fontSize=14.sp,textAlign=TextAlign.Center,maxLines=1,overflow=TextOverflow.Ellipsis)
+            if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
             if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
-                    enabled,window.pinned) {scene.togglePinned(window.id)}
-                ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {scene.closeWindow(window.id)}
+                ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window?.pinned==true)R.string.model_unpin else R.string.model_pin),
+                    enabled,window?.pinned==true) {window?.let {scene.togglePinned(it.id)}}
+                ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {window?.let {scene.closeWindow(it.id)}}
             }
         }
     }
 }
+
+/** Metadata changes only wake this window's text, not every window and both button groups. */
+@Composable
+private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow?) {
+    val title=if(window==null) stringResource(R.string.model_application_window) else if(window.id==ImmersiveScene.MANAGEMENT_ID)stringResource(R.string.model_management) else {
+        val registry=scene.host.registry
+        val titles=remember(registry,window) {
+            registry.windows.map {it[window.id].toolbarTitle()}.distinctUntilChanged()
+        }
+        val text by titles.collectAsStateWithLifecycle(initialValue=registry.windows.value[window.id].toolbarTitle())
+        text?:stringResource(R.string.model_application_window)
+    }
+    Text(title,modifier=Modifier.fillMaxWidth().modelMeasureTrace("ss.ui.chrome.title_measure").semantics {contentDescription=title},
+        color=FileManagerColors.Ink,fontSize=14.sp,textAlign=TextAlign.Center,maxLines=1,overflow=TextOverflow.Ellipsis)
+}
+
+private fun WindowRecord?.toolbarTitle(): String?=
+    this?.title?.takeIf {it.isNotBlank()}?:this?.applicationName?.takeIf {it.isNotBlank()}
 
 @Composable
 private fun ChromeButton(@DrawableRes icon: Int,description: String,enabled: Boolean,selected: Boolean=false,onClick: ()->Unit) {

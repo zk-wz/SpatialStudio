@@ -237,15 +237,20 @@ fun ModelToast(message: String, onFinished: () -> Unit) {
 }
 
 @Composable
-internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, registry: ModelPanelRegistry, ownerAlpha: Float = 1f,ownerInteractive: Boolean = true,ownerVisual: ModelOcclusionVisual? = null) {
+internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, registry: ModelPanelRegistry) {
+    val owner by remember(scene,entry) {derivedStateOf(structuralEqualityPolicy()) {entry.owner?.let {scene.windows[it]}}}
+    val ownerInteractive by remember(owner) {derivedStateOf(structuralEqualityPolicy()) {
+        owner?.let {!it.minimized && it.resizePhase==ModelResizeMotion.Phase.IDLE}?:true
+    }}
+    val geometry by remember(registry,entry) {derivedStateOf(structuralEqualityPolicy()) {registry.ownerGeometries[entry.owner]}}
     val raster=rememberModelHostRaster(scene,entry.key,entry.owner)
     val view=androidx.compose.ui.platform.LocalView.current
     DisposableEffect(entry,view) {entry.view=view;onDispose {if(entry.view===view)entry.view=null}}
     val source=remember(entry.key) {ModelPanelSourceSpace(entry.key)}
     ModelRasterScope(raster) {
-        CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=registry.ownerGeometries[entry.owner],panelKey=entry.key,source=source)) {
+        CompositionLocalProvider(LocalDensity provides entry.density,LocalModelPanelContext provides ModelPanelContext(registry, entry.owner,geometry=geometry,panelKey=entry.key,source=source)) {
             PicoTheme {
-                Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={ownerVisual?.alpha?:1f}) {entry.alpha*ownerAlpha}.pointerInput(entry,registry,ownerInteractive) {
+                Box(Modifier.onGloballyPositioned {source.update(it)}.onSizeChanged { entry.size = it }.modelOcclusionLayer(entry.occlusion,raster,familyAlpha={owner?.occlusion?.alpha?:1f}) {entry.alpha*(owner?.contentAlpha?:1f)}.pointerInput(entry,registry,ownerInteractive) {
                     awaitPointerEventScope {while(true) {
                         val event=awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue

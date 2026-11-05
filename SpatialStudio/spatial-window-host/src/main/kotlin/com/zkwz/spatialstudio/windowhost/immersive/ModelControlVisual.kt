@@ -7,6 +7,12 @@ import com.pico.spatial.core.ecs.video.VideoDimensionMode
 import com.pico.spatial.core.math.Color4
 import kotlin.math.*
 
+internal object ModelControlDimensions {
+    const val HANDLE_WIDTH_M=.104f
+    const val HANDLE_HEIGHT_M=.0072f
+    const val CORNER_SIZE_M=.064f
+}
+
 /** Normalised visible contours, used by both the control presentation and the group caster. */
 internal object ModelContours {
     val rectangle=listOf(listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f))
@@ -27,17 +33,25 @@ internal object ModelContours {
     }
 }
 
+/** Unbound GPU resources have no input identity and transfer to exactly one control visual. */
+internal class ModelControlTarget : AutoCloseable {
+    val texture=ModelRenderTrace.section("ss.control.texture_create") {SurfaceRenderTexture(64,64).also {it.toGlobal()}}
+    val surface=ModelRenderTrace.section("ss.control.surface_acquire") {checkNotNull(texture.acquireSurface())}
+    val material=ModelRenderTrace.section("ss.control.material_create") {VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {
+        it.bindSurfaceRenderTexture(texture);it.setDepthTest(false);it.setDepthWrite(false);it.toGlobal()
+    }}
+    override fun close() {surface.release();texture.close();material.close()}
+}
+
 /** A tiny GPU-backed visual leaf keeps the existing collision owner and hover transform.
  * This replaces unmaskable opaque model leaves; it never creates an Android input window. */
-internal class ModelControlVisual(private val executor: java.util.concurrent.Executor,entity: Entity,width: Float,private val contours: List<List<Pair<Float,Float>>>,private val color: Int,height: Float=width) : AutoCloseable {
-    private val texture=SurfaceRenderTexture(64,64).also {it.toGlobal()}
-    private val surface=checkNotNull(texture.acquireSurface())
-    private val mesh=MeshResource.createPlane(width,height).also {it.toGlobal()}
-    private val material=VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {
-        it.bindSurfaceRenderTexture(texture);it.setDepthTest(false);it.setDepthWrite(false);it.toGlobal()
-    }
-    private val renderer=HardwareRenderer().apply {setOpaque(false);setSurface(surface)}
-    private val node=RenderNode("window-control").apply {setPosition(0,0,64,64)}
+internal class ModelControlVisual(private val executor: java.util.concurrent.Executor,entity: Entity,mesh: MeshResource,private val target: ModelControlTarget,private val contours: List<List<Pair<Float,Float>>>,private val color: Int) : AutoCloseable {
+    private val surface=target.surface
+    private val material=target.material
+    // Private nodes contain no Compose/View subtree. Construct, record and retire on the same queue.
+    // The immutable mesh is borrowed from ModelResources and closes with the Scene, not this leaf.
+    private var renderer: HardwareRenderer?=null
+    private var node: RenderNode?=null
     private val maskShader=ModelMaskShader()
     private data class Frame(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float)
     @Volatile private var applied: Frame?=null
@@ -59,6 +73,10 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
         }
     }
     private fun render(frame: Frame) {
+        val renderer=renderer?:ModelRenderTrace.section("ss.control.renderer_create") {
+            HardwareRenderer().apply {setOpaque(false);setSurface(surface)}
+        }.also {renderer=it}
+        val node=node?:RenderNode("window-control").apply {setPosition(0,0,64,64)}.also {node=it}
         val mask=frame.mask
         val canvas=node.beginRecording(64,64)
         canvas.drawColor(Color.TRANSPARENT,BlendMode.CLEAR)
@@ -77,8 +95,8 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
     override fun close() {
         closed=true
         executor.execute {
-            renderer.destroy();node.discardDisplayList();surface.release()
-            android.os.Handler(android.os.Looper.getMainLooper()).post {texture.close();material.close();mesh.close()}
+            renderer?.destroy();renderer=null;node?.discardDisplayList();node=null
+            android.os.Handler(android.os.Looper.getMainLooper()).post {target.close()}
         }
     }
 }

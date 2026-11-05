@@ -20,8 +20,8 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
 
 internal data class ModelWindowLayout(val window: ModelWindow,val geometry: ModelGeometry,val minimized: Boolean,
-    val contentGeometry: ModelGeometry,val alpha: Float)
-internal data class ModelPanelLayout(val entry: ModelPanelEntry,val size: androidx.compose.ui.unit.IntSize,val alpha: Float,val ownerAlpha: Float,val popupAnchor: androidx.compose.ui.unit.IntRect,val popupViewport: androidx.compose.ui.unit.IntSize,val ownerInteractive: Boolean,val visualProgress: Float)
+    val contentGeometry: ModelGeometry,val resizePhase: ModelResizeMotion.Phase)
+internal data class ModelPanelLayout(val entry: ModelPanelEntry,val size: androidx.compose.ui.unit.IntSize,val alpha: Float,val ownerAlpha: Float,val popupAnchor: androidx.compose.ui.unit.IntRect,val popupViewport: androidx.compose.ui.unit.IntSize,val visualProgress: Float)
 
 internal class ImmersiveScene(val host: SpatialWindowHost, val activity: ComponentActivity,
     private val managementSize: androidx.compose.ui.unit.IntSize, private val dockSize: androidx.compose.ui.unit.IntSize,
@@ -36,6 +36,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val owner=Entity()
     val resources=ModelResources()
     internal val hostRasters=mutableMapOf<Any,ModelHostRaster>()
+    internal val chromeAttachments=ModelChromeAttachments(this)
+    fun chromeKey(id: WindowId,part: ModelChromePart)=chromeAttachments.key(id,part)
+    fun isChromeKey(key: Any,id: WindowId)=ModelChromePart.entries.any {key==chromeKey(id,it)}
     fun registerHostRaster(raster: ModelHostRaster): AutoCloseable {
         hostRasters.put(raster.key,raster)?.takeUnless {it===raster}?.close()
         raster.bind(mounted[raster.key])
@@ -209,6 +212,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private data class PanelOcclusion(val entity: Entity,val visual: ModelOcclusionVisual,val lease: AutoCloseable)
     private val panelOcclusion=mutableMapOf<Any,PanelOcclusion>()
     private val mounted=mutableMapOf<Any,Entity>()
+    private val mountedParents=mutableMapOf<Any,Entity>()
     private val panelVisibility=mutableMapOf<Any,Boolean>()
     fun panelVisible(key: Any)=panelVisibility[key]==true
     fun bodyRaster(id: WindowId)=hostRasters[if(id==DOCK_ID)DOCK_KEY else "content-${id.raw}"]
@@ -231,7 +235,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return true
     }
     val acceptsInput get()=!closed && active && !host.workspace.state.value.switching
-    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key.toString().startsWith("chrome-"))1 else 0
+    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key is ModelChromeKey || key.toString().startsWith("chrome-"))1 else 0
     fun hostInputEnabled(key: Any,id: WindowId): Boolean {
         val window=windows[id]?:return false
         val entry=panels.entries[key]
@@ -267,6 +271,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             maxHeight=managementSize.height*WindowContainerSpecs.LAUNCHER_MAX_HEIGHT_DP/WindowContainerSpecs.LAUNCHER.heightDp).normalized()
         val manager=ModelWindow(MANAGEMENT_ID,this,sizing,-1,management)
         windows[MANAGEMENT_ID]=manager
+        chromeAttachments.claim(manager)
         manager.start()
         manager.minimize(false)
         activate(MANAGEMENT_ID)
@@ -288,18 +293,22 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return true
     }
     override fun open(id: WindowId,sizing: LinuxWindowSizing) {
+      ModelRenderTrace.section("ss.window.open") {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
-        val window=ModelWindow(id,this,sizing,slot)
+        val window=ModelRenderTrace.section("ss.window.construct") {ModelWindow(id,this,sizing,slot)}
         windows[id]=window
-        window.start()
-        if(!window.minimized)activate(id)
+        chromeAttachments.claim(window)
+        ModelRenderTrace.section("ss.window.start") {window.start()}
+        if(!window.minimized)ModelRenderTrace.section("ss.window.activate") {activate(id)}
+      }
     }
     override fun openHost(id: WindowId,sizing: LinuxWindowSizing,content: @Composable () -> Unit) {
         if(windows.containsKey(id))return
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
         val window=ModelWindow(id,this,sizing.normalized(),slot,content)
         windows[id]=window
+        chromeAttachments.claim(window)
         window.start()
         if(!window.minimized)activate(id)
     }
@@ -311,10 +320,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(wasFocused)activate(null)
         windows.remove(id)
         value.close()
+        chromeAttachments.release(value)
         if(wasFocused)activate(windows.values.firstOrNull { !it.minimized }?.id)
         invalidateMasks()
     }
-    override fun frameReady(id: WindowId) { windows[id]?.frameReady() }
+    override fun frameReady(id: WindowId) {ModelRenderTrace.section("ss.window.frame_ready") {windows[id]?.frameReady()}}
     override fun minimize(id: WindowId): Boolean {
         if(closed || host.workspace.state.value.switching)return false
         val window=windows[id]?:return false
@@ -675,6 +685,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows.values.toList().forEach {it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
         ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
         panels.tick(time)
+        chromeAttachments.bindStep()
         updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
         // not an input to the SpatialView attachment composition/layout transaction.
@@ -713,7 +724,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(preparationFailed || !canPrepareRendering)return
         try {
             // One unit per existing display tick; never create a second timer or delay real rendering.
-            if(hitPlanes.prepareStep() || occlusion.prepareStep())return
+            if(chromeAttachments.prepareStep() || resources.prepareControlStep() || hitPlanes.prepareStep() || occlusion.prepareStep())return
             if(occlusion.busy)return
             val mask=occlusion.preparationMask?:return
             for(raster in hostRasters.values)if(raster.prepareStep(mask))return
@@ -729,33 +740,50 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
             com.zkwz.spatialstudio.diagnostics.Events.WORKSPACE_PRESENTATION,result=step)
     }
-    fun mount(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,dockSize: androidx.compose.ui.unit.IntSize,
-        windowLayouts: List<ModelWindowLayout>,panelLayouts: List<ModelPanelLayout>) {
+    fun mount(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,dockSize: androidx.compose.ui.unit.IntSize) =
+        ModelRenderTrace.section("ss.attachments.mount") {mountAttachments(attachments,chromeSize,dockSize)}
+    private fun mountAttachments(attachments: SpatialViewAttachments,chromeSize: androidx.compose.ui.unit.IntSize,dockSize: androidx.compose.ui.unit.IntSize) {
         val content=content?:return
+        // SDK update observes these values without invalidating the attachment declaration/composition.
+        // Read every dependency on each update: no cached geometry may hide resize, popup or proxy changes.
+        val windowLayouts=windows.values.map {ModelWindowLayout(it,it.geometry,it.minimized,it.contentGeometry,it.resizePhase)}
+        val panelLayouts=panels.entries.values.sortedBy {it.order}.map {entry ->ModelPanelLayout(entry,entry.size,entry.alpha,
+            windows[entry.owner]?.contentAlpha?:1f,entry.popup?.anchor?:androidx.compose.ui.unit.IntRect.Zero,
+            entry.popup?.viewport?:androidx.compose.ui.unit.IntSize.Zero,entry.visualProgress)}
+        val spareChrome=chromeAttachments.slots.filter {it.window==null}
+            .flatMap {slot ->ModelChromePart.entries.take(slot.parts).map(slot::key)}
+        val changed=mutableSetOf<Any>()
         val current=windowLayouts.filter {windows[it.window.id]===it.window}
         val visible=current.filter {!it.minimized && it.window.placed}
-        val live=panelLayouts.map {it.entry.key}.toSet()+
+        val live=spareChrome.toSet()+panelLayouts.map {it.entry.key}.toSet()+
             current.filter {it.window.hostContent!=null && !it.window.persistent}.map {"content-${it.window.id.raw}"}+
             visible.filter {!it.window.persistent}.flatMap {layout ->ModelChromePart.entries.map {chromeKey(layout.window.id,it)}}+DOCK_KEY
         mounted.keys.filter {it !in live}.toList().forEach {key ->
             hostRasters[key]?.bind(null)
             panelVisibility.remove(key)
+            mountedParents.remove(key)
             panelOcclusion.remove(key)?.lease?.close()
             mounted.remove(key)?.let {e -> hostPanelOwners.remove(e);e.enabled=false;e.removeFromParent()}
         }
+        // SDK attachment UI begins drawing only once its entity joins the Scene hierarchy.
+        // Keep the recording/input owner attached while both proxy and raster remain invisible.
+        spareChrome.forEach {key ->attachments.entity(key)?.let {panel ->
+            if(mountPanel(key,panel,owner,null))changed+=key
+            if(setPanelVisibility(key,false))changed+=key
+        }}
         for(layout in current) {
             val window=layout.window
             if(window.hostContent!=null && window.placed && !window.persistent) {
                 val key="content-${window.id.raw}"
                 attachments.entity(key)?.let { panel ->
-                    mountPanel(key,panel,window.root,window.id)
-                    panelVisibility[key]=!layout.minimized
-                    fit(panel,layout.contentGeometry.widthPx,layout.contentGeometry.heightPx,layout.contentGeometry.widthM)
-                    panel.components.get<TransformComponent>()!!.apply {
-                        val rasterHeight=layout.contentGeometry.widthM*layout.contentGeometry.heightPx/layout.contentGeometry.widthPx
-                        scaleVector=Vector3(scaleVector.x,scaleVector.y*layout.contentGeometry.heightM/rasterHeight,scaleVector.z)
+                    if(mountPanel(key,panel,window.root,window.id))changed+=key
+                    if(setPanelVisibility(key,!layout.minimized))changed+=key
+                    val scale=fittedScale(panel,layout.contentGeometry.widthPx,layout.contentGeometry.heightPx,layout.contentGeometry.widthM)
+                    val rasterHeight=layout.contentGeometry.widthM*layout.contentGeometry.heightPx/layout.contentGeometry.widthPx
+                    if(setPanelTransform(panel,window.contentOffset,
+                        Vector3(scale.x,scale.y*layout.contentGeometry.heightM/rasterHeight,scale.z))) {
+                        changed+=key;invalidateMasks()
                     }
-                    panel.components.get<TransformComponent>()!!.position=window.contentOffset
                 }
             }
             if(layout.minimized || !window.placed || window.persistent)continue
@@ -763,13 +791,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val key=chromeKey(window.id,part)
                 val partWidth=chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP
                 attachments.entity(key)?.let {panel ->
-                    mountPanel(key,panel,window.root,window.id)
-                    panelVisibility[key]=androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {window.chromeVisible}
-                    fit(panel,partWidth,chromeSize.height,ModelWindowChrome.WIDTH_M*part.widthDp/ModelWindowChrome.WIDTH_DP)
-                    val transform=panel.components.get<TransformComponent>()!!
+                    if(mountPanel(key,panel,window.root,window.id))changed+=key
+                    if(setPanelVisibility(key,androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {window.chromeVisible}))changed+=key
                     val position=Vector3(ModelWindowChrome.WIDTH_M*part.offsetDp/ModelWindowChrome.WIDTH_DP,-layout.geometry.heightM/2-ModelWindowChrome.GAP_M,.008f)
-                    if(transform.position!=position)invalidateMasks()
-                    transform.position=position
+                    if(setPanelTransform(panel,position,fittedScale(panel,partWidth,chromeSize.height,
+                        ModelWindowChrome.WIDTH_M*part.widthDp/ModelWindowChrome.WIDTH_DP))) {
+                        changed+=key;invalidateMasks()
+                    }
                     val local=content.convertSize(Vector3(partWidth.toFloat(),chromeSize.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
                     val visual=window.chromeOcclusions.getValue(part)
                     if(panelOcclusion[key]?.entity!==panel) {
@@ -784,10 +812,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         attachments.entity(DOCK_KEY)?.let {panel ->
             windows[DOCK_ID]?.let {dock ->
-                mountPanel(DOCK_KEY,panel,dock.root,DOCK_ID)
-                fit(panel,dockSize.width,dockSize.height,dock.geometry.widthM)
-                panel.components.get<TransformComponent>()!!.position=Vector3.ZERO
-                panelVisibility[DOCK_KEY]=dock.placed && dock.root.enabled
+                if(mountPanel(DOCK_KEY,panel,dock.root,DOCK_ID))changed+=DOCK_KEY
+                if(setPanelTransform(panel,Vector3.ZERO,fittedScale(panel,dockSize.width,dockSize.height,dock.geometry.widthM))) {
+                    changed+=DOCK_KEY;invalidateMasks()
+                }
+                if(setPanelVisibility(DOCK_KEY,dock.placed && dock.root.enabled))changed+=DOCK_KEY
             }
         }
         for(layout in panelLayouts) {
@@ -797,12 +826,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             val window=entry.owner?.let {windows[it]}
             if(entry.owner!=null && window==null)continue
             val panel=attachments.entity(entry.key)?:continue
-            mountPanel(entry.key,panel,parent,entry.owner)
-            if(layout.size.width<=0 || layout.size.height<=0) {panelVisibility[entry.key]=false;continue}
+            if(mountPanel(entry.key,panel,parent,entry.owner))changed+=entry.key
+            if(layout.size.width<=0 || layout.size.height<=0) {
+                if(setPanelVisibility(entry.key,false))changed+=entry.key
+                continue
+            }
             val meterPerPixel=window?.let {it.contentGeometry.widthM/it.contentGeometry.widthPx}?:.0005f
             val width=entry.widthM?: (layout.size.width*meterPerPixel)
-            fit(panel,layout.size.width,layout.size.height,width)
-            panelVisibility[entry.key]=window?.minimized!=true && window?.placed!=false && layout.alpha*layout.ownerAlpha>0f
+            var baseScale=fittedScale(panel,layout.size.width,layout.size.height,width)
+            var visible=window?.minimized!=true && window?.placed!=false && layout.alpha*layout.ownerAlpha>0f
             val height=width*layout.size.height/layout.size.width
             val parentWidth=window?.geometry?.widthM?:1.15f
             val parentHeight=window?.geometry?.heightM?:.73f
@@ -821,9 +853,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             var sourceRotation: com.pico.spatial.core.math.Quat?=null
             entry.popup?.let {popup ->
                 val viewport=layout.popupViewport
-                if(viewport.width<=0 || viewport.height<=0) {panelVisibility[entry.key]=false;return@let}
+                if(viewport.width<=0 || viewport.height<=0) {visible=false;return@let}
                 val source=mounted[popup.sourceKey?:"content-${entry.owner?.raw}"]
-                if(source==null) {panelVisibility[entry.key]=false;return@let}
+                if(source==null) {visible=false;return@let}
                 var top=popup.provider.calculatePosition(layout.popupAnchor,viewport,popup.direction,layout.size)
                 if(popup.clipping)top=androidx.compose.ui.unit.IntOffset(
                     top.x.coerceIn(0,(viewport.width-layout.size.width).coerceAtLeast(0)),
@@ -835,21 +867,21 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val a=parent.convertPositionFrom(Vector3.ZERO,source)
                 val b=parent.convertPositionFrom(Vector3(layout.size.width*unit,0f,0f),source)-a
                 val sourceWidth=kotlin.math.sqrt(b.x*b.x+b.y*b.y+b.z*b.z)
-                fit(panel,layout.size.width,layout.size.height,sourceWidth)
+                baseScale=fittedScale(panel,layout.size.width,layout.size.height,sourceWidth)
                 sourceRotation=source.convertRotationTo(com.pico.spatial.core.math.Quat(),parent)
             }
-            val transform=panel.components.get<TransformComponent>()!!
-            val oldPosition=transform.position;val oldRotation=transform.quaternion;val oldScale=transform.scaleVector
             val rotation=entry.placement?.rotation
-            transform.quaternion=sourceRotation?:rotation?.toQuaternion()?:com.pico.spatial.core.math.Quat()
+            val quaternion=sourceRotation?:rotation?.toQuaternion()?:com.pico.spatial.core.math.Quat()
             if(rotation!=null) {
                 val pivot=Vector3((rotation.pivot.x-.5f)*width,(.5f-rotation.pivot.y)*height,0f)
-                p=p+pivot-transform.quaternion.rotateVector(pivot)
+                p=p+pivot-quaternion.rotateVector(pivot)
             }
             val scale=entry.motion.initialScale+(1f-entry.motion.initialScale)*layout.visualProgress
-            transform.scaleVector=transform.scaleVector*scale
-            transform.position=p+Vector3(0f,-entry.motion.slideDp*entry.pixelsPerDp*meterPerPixel*(1f-layout.visualProgress),0f)
-            if(oldPosition!=transform.position || oldRotation!=transform.quaternion || oldScale!=transform.scaleVector)invalidateMasks()
+            if(setPanelTransform(panel,p+Vector3(0f,-entry.motion.slideDp*entry.pixelsPerDp*meterPerPixel*(1f-layout.visualProgress),0f),
+                baseScale*scale,quaternion)) {
+                changed+=entry.key;invalidateMasks()
+            }
+            if(setPanelVisibility(entry.key,visible))changed+=entry.key
             val localSize=content.convertSize(Vector3(layout.size.width.toFloat(),layout.size.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
             val previousGeometry=entry.occlusionGeometry
             if(previousGeometry==null || previousGeometry.widthPx!=layout.size.width || previousGeometry.heightPx!=layout.size.height ||
@@ -867,27 +899,49 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 panelOcclusion[entry.key]=PanelOcclusion(panel,entry.occlusion,lease)
             }
         }
-        hostRasters.values.forEach {it.syncPose()}
+        changed.forEach {hostRasters[it]?.syncPose()}
+        ModelRenderTrace.counter("ss.attachments.changed",changed.size.toLong())
     }
-    private fun mountPanel(key: Any,panel: Entity,parent: Entity,window: WindowId?) {
+    private fun mountPanel(key: Any,panel: Entity,parent: Entity,window: WindowId?): Boolean {
+        var changed=false
         if(mounted[key]!==panel) {
             mounted.remove(key)?.let {old ->hostPanelOwners.remove(old);old.enabled=false;old.removeFromParent()}
-            parent.addChild(panel);mounted[key]=panel
-            window?.let {hostPanelOwners[panel]=it}
+            mounted[key]=panel
+            changed=true
+        }
+        if(window==null)hostPanelOwners.remove(panel)
+        else if(hostPanelOwners[panel]!=window){hostPanelOwners[panel]=window;changed=true}
+        if(changed || mountedParents[key]!==parent) {
+            parent.addChild(panel);mountedParents[key]=parent;changed=true
         }
         hostRasters[key]?.bind(panel)
         // The SDK proxy retains measurement/recording; only Stage hit planes participate in native picking.
-        panel.enabled=false
-        panelVisibility[key]=true
+        if(panel.enabled){panel.enabled=false;changed=true}
+        return changed
     }
-    private fun fit(entity: Entity,widthPx: Int,heightPx: Int,widthM: Float) {
+    private fun fittedScale(entity: Entity,widthPx: Int,heightPx: Int,widthM: Float): Vector3 {
         val actual=abs(checkNotNull(content).convertSize(Vector3(widthPx.toFloat(),heightPx.toFloat(),0f),ViewCoordinateSpace.Local,owner).x)
-        if(actual>.00001f)entity.components.get<TransformComponent>()!!.scaleVector=Vector3(widthM/actual)
+        return if(actual>.00001f)Vector3(widthM/actual) else entity.components.get<TransformComponent>()!!.scaleVector
+    }
+    private fun setPanelVisibility(key: Any,value: Boolean): Boolean {
+        if(panelVisibility[key]==value)return false
+        panelVisibility[key]=value
+        return true
+    }
+    private fun setPanelTransform(entity: Entity,position: Vector3,scale: Vector3,
+        rotation: com.pico.spatial.core.math.Quat?=null): Boolean {
+        val transform=entity.components.get<TransformComponent>()!!
+        var changed=false
+        if(transform.position!=position){transform.position=position;changed=true}
+        if(transform.scaleVector!=scale){transform.scaleVector=scale;changed=true}
+        if(rotation!=null && transform.quaternion!=rotation){transform.quaternion=rotation;changed=true}
+        return changed
     }
     fun detachPanels(id: WindowId) {
         mounted.keys.filter { key -> mounted[key]?.let {hostPanelOwners[it]}==id }.toList().forEach {key ->
             hostRasters[key]?.bind(null)
             panelVisibility.remove(key)
+            mountedParents.remove(key)
             panelOcclusion.remove(key)?.lease?.close()
             mounted.remove(key)?.let {panel ->hostPanelOwners.remove(panel);panel.enabled=false;panel.removeFromParent()}
         }
@@ -902,7 +956,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         mounted.values.toList().forEach {panel ->panel.enabled=false;panel.removeFromParent()}
         panelOcclusion.values.forEach {it.lease.close()};panelOcclusion.clear()
         initialManagement=null
-        mounted.clear();hostPanelOwners.clear();panelVisibility.clear()
+        mounted.clear();mountedParents.clear();hostPanelOwners.clear();panelVisibility.clear()
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
         binding?.close();stopEyeTracking();stopHeadTracking();owner.destroy();resources.close();content=null
     }
@@ -911,7 +965,5 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val MANAGEMENT_ID=WindowId("workspace-management")
         val DOCK_ID=WindowId("workspace-recovery")
         const val DOCK_KEY="workspace-window-list"
-        fun chromeKey(id: WindowId,part: ModelChromePart)="chrome-${part.name.lowercase()}-${id.raw}"
-        fun isChromeKey(key: Any,id: WindowId)=ModelChromePart.entries.any {key==chromeKey(id,it)}
     }
 }
