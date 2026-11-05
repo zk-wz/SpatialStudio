@@ -1,6 +1,6 @@
 # Phase 6：可用 Linux 应用功能底座
 
-> 更新：2026-11-04；TODO 格式版本：1
+> 更新：2026-11-05；TODO 格式版本：1
 > 阶段状态：进行中
 
 ## 目标与边界
@@ -327,8 +327,16 @@
   - 优先级：P1
   - 依赖：P6-037
   - 验收：确认销毁旧窗后切换；模型直接显示应用，导航/拖缩正确，原生鼠标落点、命中平面与点击所属主体一致，柄旁最小化/关闭及常驻恢复列表可用；遮挡按整组面积透明/低优先级前方遮挡者局部羽化处理，主体持久排序，正文与全部附件共享遮罩，窗口及Augment复用关系注册并排除父子同组；保留Shared默认及单会话，行为由用户手测。 独立环境Demo先确认虚拟环境、系统渐进沉浸及退出恢复可行性。
-  - 进展：2026-11-04｜用户报告Full持续使用后再次闪退，既有crash为主线程RecordingCanvas原生SIGSEGV；已修正Host共享Compose节点跨线程提交/退役风险，统一Main Handler，原捕获、羽化和入口Main修正保留。Debug/模块/规格源码编译、字节码及APK静态检查通过，保留数据--no-launch安装；未启动或动态测试，持续稳定、唯一根因及UI等待成本待用户复验。触控板/默认位置/手势及羽化卡顿未闭合项保持，线程专项P6-049优先推进。
-  - 证据：[渲染优化专项TODO](phase-6-rendering.md)；[鼠标底柄依据](../../research/full-stage-mouse-native-motion.md)；[持续透明与路径恢复](../../research/device-validation-phase6.md#full-stage持续透明与呈现路径恢复)；[面板透明静态修订](../../research/device-validation-phase6.md#full-stage首页与控制面板透明静态修订)；[动画帧管线与路线评估](../../research/full-stage-frame-pipeline.md)；[默认位置与尺寸](../../research/full-stage-initial-placement.md)；[原生距离尺寸曲线](../../research/full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)；[系统底柄轨迹与惯性](../../research/full-stage-native-motion.md)；[组件与手测清单](../../research/immersive-workspace.md)；[拖动与缩放修订](../../research/device-validation-phase6.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../../research/full-stage-native-occlusion.md)；[球面与投影修订](../../research/full-stage-orbit-projection.md)；[整组优先级与手势增益](../../research/full-stage-family-priority.md)；[轮廓、急停及Host适配](../../research/full-stage-contour-feather.md)；[8米、随帧及Host材质](../../research/full-stage-eight-frame-host.md)；[优先输入与Host图层](../../research/full-stage-priority-input-host.md)；[原生命中平面](../../research/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../../research/full-stage-feather-transitions.md)；[原生导航对照](../../research/full-stage-native-tabbar.md)；[离屏配色与动画提交](../../research/full-stage-raster-colors-animation.md)；[控件与被动输入覆盖](../../research/full-stage-control-input-coverage.md)；[虚拟环境与沉浸度Demo](../../research/full-stage-environment-demo.md)；[固件系统环境提取与Stage验证](../../research/full-stage-system-environments.md)；[切换清理线程崩溃](../../research/device-validation-phase6.md#full-stage切换清理线程导致闪退静态修订)；[持续使用原生崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)
+  - 进展：2026-11-05｜用户确认前版方向正确；统一样式增强为约10%透色、三段渐变和固定颗粒，公开背景/画刷接口覆盖同类组件并给出复用指南。Debug、模块、shader静态编译及样式检查通过，固定成品保留数据仅安装，未启动或测试；增强观感、羽化及恢复待用户复验。
+  - 证据：[渲染优化专项TODO](phase-6-rendering.md)；[鼠标底柄依据](../../research/full-stage-mouse-native-motion.md)；[持续透明与路径恢复](../../research/device-validation-phase6.md#full-stage持续透明与呈现路径恢复)；[面板透明静态修订](../../research/device-validation-phase6.md#full-stage首页与控制面板透明静态修订)；[动画帧管线与路线评估](../../research/full-stage-frame-pipeline.md)；[默认位置与尺寸](../../research/full-stage-initial-placement.md)；[原生距离尺寸曲线](../../research/full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)；[系统底柄轨迹与惯性](../../research/full-stage-native-motion.md)；[组件与手测清单](../../research/immersive-workspace.md)；[拖动与缩放修订](../../research/device-validation-phase6.md#full-stage拖动随动与缩放透明修订)；[遮挡固件静态依据](../../research/full-stage-native-occlusion.md)；[球面与投影修订](../../research/full-stage-orbit-projection.md)；[整组优先级与手势增益](../../research/full-stage-family-priority.md)；[轮廓、急停及Host适配](../../research/full-stage-contour-feather.md)；[8米、随帧及Host材质](../../research/full-stage-eight-frame-host.md)；[优先输入与Host图层](../../research/full-stage-priority-input-host.md)；[原生命中平面](../../research/full-stage-native-hit-plane.md)；[羽化过渡与角标显示](../../research/full-stage-feather-transitions.md)；[原生导航对照](../../research/full-stage-native-tabbar.md)；[离屏配色与动画提交](../../research/full-stage-raster-colors-animation.md)；[控件与被动输入覆盖](../../research/full-stage-control-input-coverage.md)；[虚拟环境与沉浸度Demo](../../research/full-stage-environment-demo.md)；[固件系统环境提取与Stage验证](../../research/full-stage-system-environments.md)；[切换清理线程崩溃](../../research/device-validation-phase6.md#full-stage切换清理线程导致闪退静态修订)；[持续使用原生崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)；[系统玻璃调查](../../research/full-stage-system-glass.md)；[轻透材质交付](../../research/device-validation-phase6.md#full面板轻透材质静态交付)；[统一样式增强交付](../../research/device-validation-phase6.md#full统一面板样式增强静态交付)
+
+- [ ] `P6-051` Full底部标题操作条与窗口置顶
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-039
+  - 验收：默认细柄在鼠标/授权注视接近时无需点击展开，展开标题两种输入均可拖动，首页切页不误展开；置顶及附件隔离羽化，多个置顶窗最近聚焦/拖动者保持在前且交叠换序平滑，取消后恢复普通效果。
+  - 进展：2026-11-05｜用户报告注视仍似需点击；现移除底条采样/视觉对鼠标来源锁存的依赖，获权前台持续采样，空闲注视直接展开，25ms响应且捕获期间不抢交互。Debug/模块/规格源码编译及静态检查通过，保留数据仅安装；未启动或测试，实际响应及原交互问题待用户复验。
+  - 证据：[组件设计](../../research/immersive-workspace.md#底部标题条与置顶)；[交付记录](../../research/device-validation-phase6.md#full-stage底条注视无需点击静态修订)
 
 - [ ] `P6-040` Full常驻面板的官方沉浸场景选择与缓存恢复
   - 状态：进行中
@@ -339,7 +347,7 @@
   - 证据：[系统环境来源与接入边界](../../research/full-stage-system-environments.md)；[用户操作与供给](../../guides/SPATIAL-ENVIRONMENTS.md)；[全黑与首帧修订](../../research/device-validation-phase6.md#full-stage全黑与面板首帧修订)；[未选场景默认透视](../../research/device-validation-phase6.md#full未选择场景时默认透视修订)；[Mixed入口静态修订](../../research/device-validation-phase6.md#full未选场景恢复mixed入口静态修订)；[环境与窗口分离Demo](../../research/full-space-container-immersion-demo.md)；[环境观察点高度](../../research/full-stage-environment-placement.md)；[环境与窗口层序](../../research/full-stage-environment-layering.md)；[加载与画面保留](../../research/full-stage-environment-loading.md)
 
 
-Full Stage渲染专项P6-041～P6-050集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。
+Full Stage渲染专项P6-041～P6-050及P6-052/053集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。
 
 ## 退出条件
 

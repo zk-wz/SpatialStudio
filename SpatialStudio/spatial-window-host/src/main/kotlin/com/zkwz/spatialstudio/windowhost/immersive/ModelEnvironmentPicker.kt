@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -45,7 +46,8 @@ internal fun ColumnScope.ModelEnvironmentPicker(source: WorkspaceEnvironmentSour
             else -> R.string.model_environment_prepare_error
         }), color=colors.labelPrimary)
     }
-    LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement=Arrangement.spacedBy(6.dp)) {
+    val scroll = rememberLazyListState()
+              LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, verticalArrangement=Arrangement.spacedBy(6.dp)) {
         items(state.choices, key={it.id}) { choice ->
             Button(colors=workspaceButtonColors(),onClick={source.select(choice.id)},
                 enabled=choice.id!=state.activeId && choice.id!=state.pendingId,

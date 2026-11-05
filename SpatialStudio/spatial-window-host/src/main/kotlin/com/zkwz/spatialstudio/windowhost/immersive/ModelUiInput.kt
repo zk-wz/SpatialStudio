@@ -22,6 +22,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private data class WindowSample(val owner: PointerOwner,val source: Int,val time: Long,val action: Int)
     private data class PointerSample(val owner: PointerOwner,val point: Vector3)
     private var capture: Capture?=null
+    val hasCapture get()=capture!=null || touchpadCapture!=null
+    fun capturesChrome(id: WindowId)=capture?.target?.let {it.owner==id && ImmersiveScene.isChromeKey(it.key,id)}==true
     private var hovering: ModelHostRaster?=null
     private var hoverOwner: PointerOwner?=null
     private var windowSample: WindowSample?=null

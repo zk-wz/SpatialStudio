@@ -12,12 +12,23 @@ import kotlin.math.*
 
 /** GPU-only immutable mask. Bitmap retains the storage while any recorded UI still references it. */
 internal class ModelMaskImage(val buffer: HardwareBuffer,val bitmap: Bitmap) : AutoCloseable {
+    val generation=nextGeneration.incrementAndGet()
     private val references=java.util.concurrent.atomic.AtomicInteger(1)
     fun retain(): ModelMaskImage {check(references.incrementAndGet()>1);return this}
+    companion object {private val nextGeneration=java.util.concurrent.atomic.AtomicLong()}
     override fun close() {if(references.decrementAndGet()==0)buffer.close()} // Never recycle a bitmap still referenced by a RenderNode.
 }
 internal data class ModelContourSample(val image: ModelMaskImage,val matrix: List<Float>,val family: Any=image)
-internal data class ModelFeatherMask(val samples: List<ModelContourSample>,val raster: ModelMaskImage?=null,val topology: Any=samples.map {it.family}.toSet())
+internal data class ModelFeatherMask(val samples: List<ModelContourSample>,val raster: ModelMaskImage?=null,val topology: Any=samples.map {it.family}.toSet(),
+    val sourceFamilies: Set<Any> = samples.map {it.family}.toSet()) : AutoCloseable {
+    // A visual/snapshot may outlive the caster cache entry. Keep its HB open for later JNI sends.
+    private val sources=samples.map {it.image}.distinct()
+    init {sources.forEach {it.retain()}}
+    fun retain(): ModelFeatherMask {sources.forEach {it.retain()};raster?.retain();return this}
+    override fun close() {sources.forEach {it.close()};raster?.close()}
+    fun nativeSamples(): List<LinuxFeatherSample> = raster?.let {listOf(LinuxFeatherSample(it.buffer,it.generation,
+        listOf(1f,0f,0f,0f,1f,0f,0f,0f,1f)))}?:samples.map {LinuxFeatherSample(it.image.buffer,it.image.generation,it.matrix)}
+}
 internal data class ModelContourPolygon(val points: List<Float>,val inverseDepth: List<Float>)
 
 /** Shared perspective aperture for a caster, independent of any receiver's plane or dimensions. */
@@ -55,12 +66,15 @@ internal class ModelContourRenderer : AutoCloseable {
     private val cache=mutableMapOf<Any,Cached>()
     private data class Receiver(val samples: List<ModelContourSample>,val image: ModelMaskImage)
     private val receivers=mutableMapOf<Any,Receiver>()
+    // Reuse only the program owner. shader() still rebinds every input and uniform for each draw.
+    private val receiverShaders=mutableMapOf<Any,ModelMaskShader>()
+    private val snapshotShader=ModelMaskShader()
     private val linear=ColorSpace.get(ColorSpace.Named.LINEAR_EXTENDED_SRGB)
     @Volatile private var closed=false
     private val inFlight=java.util.concurrent.atomic.AtomicInteger()
     private val expand by lazy {RuntimeShader(expandShader())}
-    private val vertical by lazy {RuntimeShader(blurShader(false))}
-    private val horizontal by lazy {RuntimeShader(blurShader(true))}
+    private val vertical by lazy {RuntimeShader(ModelFeatherBlurKernel.shader(false))}
+    private val horizontal by lazy {RuntimeShader(ModelFeatherBlurKernel.shader(true))}
     private data class Scratch(val image: ModelMaskImage,val renderer: HardwareBufferRenderer)
     private val scratch=mutableListOf<Scratch>()
     private fun scratch(index: Int): Scratch {
@@ -72,6 +86,7 @@ internal class ModelContourRenderer : AutoCloseable {
     }
     private fun allocate()=HardwareBuffer.create(256,224,HardwareBuffer.RGBA_FP16,1,
         HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)
+    private var rebuilt=0L
     suspend fun caster(key: Any,polygons: List<ModelContourPolygon>): ModelMaskImage {
         check(!closed)
         // R after expansion/blur depends on occupied silhouettes, not positive depth magnitude.
@@ -79,6 +94,7 @@ internal class ModelContourRenderer : AutoCloseable {
         fun silhouette(value: List<ModelContourPolygon>)=value.map {it.points.map {p ->round(p*16).toInt()}}
         val silhouette=silhouette(polygons)
         cache[key]?.takeIf {it.silhouette==silhouette}?.let {return it.image}
+        ModelRenderTrace.counter("ss.mask.caster_rebuilds",++rebuilt)
         val node=RenderNode("caster-contour").apply {setPosition(0,0,256,224);setClipToBounds(true)}
         val canvas=node.beginRecording(256,224)
         canvas.drawColor(Color.BLACK)
@@ -91,10 +107,10 @@ internal class ModelContourRenderer : AutoCloseable {
         }
         node.endRecording()
         // Explicitly materialise every pass at 256x224. A nested shader must not multiply tap counts.
-        val source=draw(node,scratch(0))
-        val expanded=filter(expand,source,scratch(1))
-        val blurred=filter(vertical,expanded,scratch(2))
-        val image=filter(horizontal,blurred,null)
+        val source=draw(node,scratch(0),"ss.mask.source")
+        val expanded=filter(expand,source,scratch(1),label="ss.mask.expand")
+        val blurred=filter(vertical,expanded,scratch(2),BitmapShader.FILTER_MODE_LINEAR,"ss.mask.blur_v")
+        val image=filter(horizontal,blurred,null,BitmapShader.FILTER_MODE_LINEAR,"ss.mask.blur_h")
         cache.put(key,Cached(silhouette,image))?.image?.close()
         return image
     }
@@ -103,7 +119,9 @@ internal class ModelContourRenderer : AutoCloseable {
         val node=RenderNode("receiver-mask").apply {setPosition(0,0,256,224)}
         val canvas=node.beginRecording(256,224)
         canvas.drawColor(Color.TRANSPARENT,BlendMode.CLEAR)
-        canvas.drawRect(0f,0f,256f,224f,Paint().apply {shader=ModelMaskShader().shader(mask,256f,224f,false)})
+        canvas.drawRect(0f,0f,256f,224f,Paint().apply {
+            shader=receiverShaders.getOrPut(key){ModelMaskShader()}.shader(mask,256f,224f,false)
+        })
         node.endRecording()
         val image=draw(node)
         receivers.put(key,Receiver(mask.samples,image))?.image?.close()
@@ -114,21 +132,23 @@ internal class ModelContourRenderer : AutoCloseable {
         val node=RenderNode("feather-transition-snapshot").apply {setPosition(0,0,256,224)}
         val canvas=node.beginRecording(256,224)
         canvas.drawRect(0f,0f,256f,224f,Paint().apply {
-            shader=ModelMaskShader().shader(current,256f,224f,false,previous,blend)
+            shader=snapshotShader.shader(current,256f,224f,false,previous,blend)
         })
         node.endRecording()
-        val image=draw(node)
-        return ModelFeatherMask(listOf(ModelContourSample(image,listOf(1f,0f,0f,0f,1f,0f,0f,0f,1f))),image,Any())
+        val image=draw(node,label="ss.mask.snapshot")
+        return ModelFeatherMask(listOf(ModelContourSample(image,listOf(1f,0f,0f,0f,1f,0f,0f,0f,1f))),image,Any(),
+            current?.sourceFamilies.orEmpty()+previous?.sourceFamilies.orEmpty())
     }
-    private suspend fun filter(shader: RuntimeShader,input: ModelMaskImage,target: Scratch?): ModelMaskImage {
-        shader.setInputBuffer("src",BitmapShader(input.bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).apply {setFilterMode(BitmapShader.FILTER_MODE_NEAREST)})
+    private suspend fun filter(shader: RuntimeShader,input: ModelMaskImage,target: Scratch?,filterMode: Int=BitmapShader.FILTER_MODE_NEAREST,label: String="ss.mask.filter"): ModelMaskImage {
+        shader.setInputBuffer("src",BitmapShader(input.bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).apply {setFilterMode(filterMode)})
         val node=RenderNode("contour-pass").apply {setPosition(0,0,256,224)}
         val canvas=node.beginRecording(256,224)
         canvas.drawRect(0f,0f,256f,224f,Paint().apply {this.shader=shader})
         node.endRecording()
-        return draw(node,target)
+        return draw(node,target,label)
     }
-    private suspend fun draw(node: RenderNode,target: Scratch?=null): ModelMaskImage = suspendCancellableCoroutine {continuation ->
+    private suspend fun draw(node: RenderNode,target: Scratch?=null,label: String="ss.mask.receiver"): ModelMaskImage = suspendCancellableCoroutine {continuation ->
+        val traceCookie=ModelRenderTrace.beginAsync(label)
         var owned: ModelMaskImage?=null
         var transientRenderer: HardwareBufferRenderer?=null
         var submitted=false
@@ -146,16 +166,18 @@ internal class ModelContourRenderer : AutoCloseable {
             renderer.obtainRenderRequest().setColorSpace(linear).draw(executor) {result ->
                 try {
                     check(result.status==HardwareBufferRenderer.RenderResult.SUCCESS) {"mask GPU submission failed"}
-                    result.fence.use {check(it.await(Duration.ofMillis(500))) {"mask GPU fence timed out"}}
+                    result.fence.use {check(ModelRenderTrace.section("ss.mask.fence_wait") {it.await(Duration.ofMillis(500))}) {"mask GPU fence timed out"}}
                     if(continuation.isActive)continuation.resume(image)else if(target==null)image.close()
                 } catch(error: Throwable) {
                     if(target==null)image.close();if(continuation.isActive)continuation.resumeWithException(error)
                 } finally {
+                    ModelRenderTrace.endAsync(label,traceCookie)
                     transientRenderer?.close();node.discardDisplayList()
                     if(inFlight.decrementAndGet()==0 && closed)finishClose()
                 }
             }
         } catch(error: Throwable) {
+            ModelRenderTrace.endAsync(label,traceCookie)
             if(target==null)owned?.close();transientRenderer?.close();node.discardDisplayList()
             if(submitted && inFlight.decrementAndGet()==0 && closed)finishClose()
             if(continuation.isActive)continuation.resumeWithException(error)
@@ -164,14 +186,18 @@ internal class ModelContourRenderer : AutoCloseable {
     fun prune(keys: Set<Any>,receiverKeys: Set<Any>) {
         cache.keys.filter {it !in keys}.forEach {cache.remove(it)?.image?.close()}
         receivers.keys.filter {it !in receiverKeys}.forEach {receivers.remove(it)?.image?.close()}
+        receiverShaders.keys.filter {it !in receiverKeys}.forEach {receiverShaders.remove(it)?.clear()}
     }
     override fun close() {
         closed=true
         executor.execute {cache.values.forEach {it.image.close()};cache.clear();receivers.values.forEach{it.image.close()};receivers.clear();if(inFlight.get()==0)finishClose()}
     }
-    private fun finishClose() {scratch.forEach {it.renderer.close();it.image.close()};scratch.clear();dispatcher.close()}
+    private fun finishClose() {
+        scratch.forEach {it.renderer.close();it.image.close()};scratch.clear()
+        receiverShaders.values.forEach {it.clear()};receiverShaders.clear();snapshotShader.clear()
+        dispatcher.close()
+    }
     companion object {
-        private val weights=floatArrayOf(.027369f,.027338f,.027245f,.027091f,.026877f,.026604f,.026274f,.025890f,.025453f,.024967f,.024435f,.023860f,.023246f,.022596f,.021915f,.021206f,.020474f,.019722f,.018955f,.018176f,.017390f,.016600f)
         private fun expandShader(): String {
             val directions=(0..11).map {val a=it*PI/6;cos(a) to sin(a)}
             fun search(r: Int,occupancy: Boolean)=directions.joinToString("\n") {(x,y) ->
@@ -184,16 +210,6 @@ internal class ModelContourRenderer : AutoCloseable {
                 ${(4..28 step 4).joinToString("\n") {search(it,true)}}
                 ${search(42,false)} ${search(56,false)}
                 return half4(r,d,0,1);}
-            """.trimIndent()
-        }
-        private fun blurShader(horizontal: Boolean): String {
-            val taps=(-21..21).joinToString("\n") {i ->
-                "{half4 v=sampleAt(p+float2(${if(horizontal)i else 0},${if(horizontal)0 else i}));r+=v.r*${weights[abs(i)]};g+=v.g*${weights[abs(i)]};n+=v.g>0.0001?1:0;}"
-            }
-            return """uniform shader src;
-                half4 sampleAt(float2 p){if(p.x<0||p.y<0||p.x>=256||p.y>=224)return half4(0);return src.eval(floor(p)+.5);}
-                half4 main(float2 p){float r=0;float g=0;float n=0;$taps
-                return half4(${if(horizontal)"pow(max(r,0),2.5)" else "r"},n>0?g/n:0,0,1);}
             """.trimIndent()
         }
     }

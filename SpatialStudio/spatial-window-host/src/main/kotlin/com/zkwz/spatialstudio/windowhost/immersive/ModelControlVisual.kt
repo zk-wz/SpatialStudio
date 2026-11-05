@@ -10,7 +10,10 @@ import kotlin.math.*
 /** Normalised visible contours, used by both the control presentation and the group caster. */
 internal object ModelContours {
     val rectangle=listOf(listOf(0f to 0f,1f to 0f,1f to 1f,0f to 1f))
-    val handle=listOf(circle(.5f,.5f,.5f))
+    val handle=listOf((0..32).map {i ->
+        val a=i*PI.toFloat()/16
+        ((if(cos(a)>=0f).965f else .035f)+.035f*cos(a)) to (.5f+.5f*sin(a))
+    })
     private fun circle(x: Float,y: Float,r: Float)=(0..31).map {val a=it*PI.toFloat()/16;(x+r*cos(a)) to (y+r*sin(a))}
     fun corner(side: Int): List<List<Pair<Float,Float>>> {
         fun point(x: Float,y: Float)=(.5f+(x+side*.019f)/.064f) to (.5f-(y-.019f)/.064f)
@@ -26,10 +29,10 @@ internal object ModelContours {
 
 /** A tiny GPU-backed visual leaf keeps the existing collision owner and hover transform.
  * This replaces unmaskable opaque model leaves; it never creates an Android input window. */
-internal class ModelControlVisual(private val executor: java.util.concurrent.Executor,entity: Entity,width: Float,private val contours: List<List<Pair<Float,Float>>>,private val color: Int) : AutoCloseable {
+internal class ModelControlVisual(private val executor: java.util.concurrent.Executor,entity: Entity,width: Float,private val contours: List<List<Pair<Float,Float>>>,private val color: Int,height: Float=width) : AutoCloseable {
     private val texture=SurfaceRenderTexture(64,64).also {it.toGlobal()}
     private val surface=checkNotNull(texture.acquireSurface())
-    private val mesh=MeshResource.createPlane(width,width).also {it.toGlobal()}
+    private val mesh=MeshResource.createPlane(width,height).also {it.toGlobal()}
     private val material=VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {
         it.bindSurfaceRenderTexture(texture);it.setDepthTest(false);it.setDepthWrite(false);it.toGlobal()
     }

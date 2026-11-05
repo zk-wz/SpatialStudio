@@ -8,7 +8,6 @@ import android.view.MotionEvent
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,11 +52,11 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val environments=provider.immersiveEnvironments
     val density=androidx.compose.ui.platform.LocalDensity.current
     val size=with(density) {IntSize(WindowContainerSpecs.LAUNCHER.widthDp.dp.roundToPx(),WindowContainerSpecs.LAUNCHER.heightDp.dp.roundToPx())}
-    val chromeSize=with(density) {IntSize(76.dp.roundToPx(),52.dp.roundToPx())}
+    val chromeSize=with(density) {IntSize(ModelWindowChrome.WIDTH_DP.dp.roundToPx(),ModelWindowChrome.HEIGHT_DP.dp.roundToPx())}
     val dockSize=with(density) {IntSize(340.dp.roundToPx(),360.dp.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
     val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize,entryEnvironmentRequired=environments?.state?.value?.selectedId!=null) {
-        Box(Modifier.fillMaxSize().background(FileManagerColors.Surface,RoundedCornerShape(20.dp))) {latestManagement()}
+        Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(20.dp))) {latestManagement()}
     }}
     val workspace by host.workspace.state.collectAsStateWithLifecycle()
     LaunchedEffect(scene,scene.presentationReady,workspace.mode,workspace.switching) {
@@ -119,6 +118,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
             }
         }
     }
+    SideEffect {scene.recordComposition()}
     // Observe geometry and visibility in composition, not only in the SDK's retained callbacks.
     val windowLayouts=scene.windows.values.map {ModelWindowLayout(it,it.geometry,it.minimized,it.contentGeometry,it.contentAlpha)}
     val visibleWindows=windowLayouts.filter {!it.minimized && it.window.placed && !it.window.persistent}
@@ -160,9 +160,10 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 }
                 visibleWindows.forEach {layout ->
                     val window=layout.window
-                    for(close in listOf(false,true)) {
-                        AttachmentPanel(ImmersiveScene.chromeKey(window.id,close),size=chromeSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
-                            ModelWindowButton(scene,window,close)
+                    ModelChromePart.entries.forEach {part ->
+                        val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
+                        AttachmentPanel(ImmersiveScene.chromeKey(window.id,part),size=partSize,alignment=AttachmentPanelComponent.Alignment.CENTER) {
+                            ModelWindowToolbar(scene,window,part)
                         }
                     }
                 }

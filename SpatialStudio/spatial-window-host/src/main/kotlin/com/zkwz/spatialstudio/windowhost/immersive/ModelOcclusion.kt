@@ -16,8 +16,8 @@ internal data class ModelOcclusionRelation(val occluder: Any,val occluded: Any,v
 /** Firmware whole-group fade parameters and shared GPU contour masks. */
 internal class ModelOcclusionVisual {
     var alpha by mutableFloatStateOf(1f); private set
-    var mask by mutableStateOf<ModelFeatherMask?>(null);private set
-    var previousMask by mutableStateOf<ModelFeatherMask?>(null);private set
+    var mask by mutableStateOf<ModelFeatherMask?>(null,androidx.compose.runtime.referentialEqualityPolicy());private set
+    var previousMask by mutableStateOf<ModelFeatherMask?>(null,androidx.compose.runtime.referentialEqualityPolicy());private set
     var maskBlend by mutableFloatStateOf(1f);private set
     var maskRevision=0L;private set
     private var maskStarted=0L
@@ -26,24 +26,26 @@ internal class ModelOcclusionVisual {
     /** Takes ownership of value and of an optional flattened interrupted transition. */
     fun assignMask(value: ModelFeatherMask?,origin: ModelFeatherMask?=null,now: Long=java.lang.System.nanoTime()) {
         tick(now)
+        // Equal descriptors need no state/IPC update, but the new descriptor still owns source leases.
+        if(value==mask) {if(value!==mask)value?.close();origin?.close();return}
         if(value?.topology==mask?.topology) {
-            if(mask!==value)mask?.raster?.close()
-            mask=value;origin?.raster?.close();return
+            if(mask!==value)mask?.close()
+            mask=value;origin?.close();return
         }
         if(maskBlend<1f && value?.topology==previousMask?.topology) {
             val outgoing=mask
-            previousMask?.raster?.close();previousMask=outgoing;mask=value
-            maskBlend=1f-maskBlend;origin?.raster?.close()
+            previousMask?.close();previousMask=outgoing;mask=value
+            maskBlend=1f-maskBlend;origin?.close()
         } else {
             val prepared=origin?.takeIf {maskBlend<1f}
-            if(prepared==null)origin?.raster?.close()
+            if(prepared==null)origin?.close()
             val outgoing=prepared?:mask
-            if(prepared!=null)mask?.raster?.close()
-            previousMask?.raster?.close();previousMask=outgoing;mask=value;maskBlend=0f
+            if(prepared!=null)mask?.close()
+            previousMask?.close();previousMask=outgoing;mask=value;maskBlend=0f
         }
         maskFrom=maskBlend;maskStarted=now;maskAnimating=true;maskRevision++
     }
-    fun dispose() {mask?.raster?.close();previousMask?.raster?.close();mask=null;previousMask=null;maskBlend=1f;maskAnimating=false;maskRevision++}
+    fun dispose() {mask?.close();previousMask?.close();mask=null;previousMask=null;maskBlend=1f;maskAnimating=false;maskRevision++}
     private var translucent=false
     private var from=1f
     private var target=1f
@@ -57,7 +59,7 @@ internal class ModelOcclusionVisual {
         if(maskAnimating) {
             val t=((now-maskStarted)/720_000_000f).coerceIn(0f,1f)
             maskBlend=if(t>=1f)1f else maskFrom+(1f-maskFrom)*ease(t)
-            if(t>=1f){previousMask?.raster?.close();previousMask=null;maskAnimating=false;maskRevision++}
+            if(t>=1f){previousMask?.close();previousMask=null;maskAnimating=false;maskRevision++}
         }
         if(alpha!=target) {
             val t=((now-started)/720_000_000f).coerceIn(0f,1f)
@@ -72,17 +74,31 @@ internal class ModelOcclusionVisual {
         return 3*v*v*u*.2f+3*v*u*u+u*u*u
     }
     fun reset(now: Long) {dispose();coverage(0f,true,now)}
+    /** Leaving the effect group must discard both old masks and an in-flight whole-window fade. */
+    fun clearOcclusion() {dispose();translucent=false;alpha=1f;from=1f;target=1f;started=0L}
 }
 
 /** Scene-owned family priority. Hover and keyboard blur never remove a family's rank. */
 internal class ModelFamilyPriority {
     private val order=mutableListOf<Any>()
+    private val pinned=mutableSetOf<Any>()
     var revision=0L; private set
     fun promote(family: Any): Boolean {
-        if(order.lastOrNull()==family)return false
-        order.remove(family);order.add(family);revision++;return true
+        val previous=order.toList()
+        order.remove(family)
+        val index=if(family in pinned)order.size else order.indexOfFirst {it in pinned}.takeIf {it>=0}?:order.size
+        order.add(index,family)
+        if(previous==order)return false
+        revision++;return true
     }
-    fun remove(family: Any) {if(order.remove(family))revision++}
+    fun setPinned(family: Any,value: Boolean): Boolean {
+        val changed=if(value)pinned.add(family)else pinned.remove(family)
+        if(!changed)return false
+        if(!promote(family))revision++
+        return true
+    }
+    fun isPinned(family: Any)=family in pinned
+    fun remove(family: Any) {pinned.remove(family);if(order.remove(family))revision++}
     fun snapshot(): List<Any> = order.toList()
 }
 
@@ -110,6 +126,7 @@ internal class ModelOcclusionRegistry {
         val value=Participant(key,family,parent,entity,geometry,visible,caster,receiver,visual,nativeMask,contours)
         members.put(key,value)?.visual?.takeUnless {it===visual}?.reset(java.lang.System.nanoTime())
         if(key==family)priority.promote(family)
+        if(priority.isPinned(family))visual.clearOcclusion()
         invalidate()
         return AutoCloseable {if(members[key]===value) {
             members.remove(key);value.visual.dispose();if(key==family)priority.remove(family);invalidate()
@@ -120,9 +137,20 @@ internal class ModelOcclusionRegistry {
         val now=java.lang.System.nanoTime();members.values.filter {it.family==family}.forEach {it.visual.coverage(0f,true,now)}
         invalidate()
     }}
+    fun setPinned(family: Any,value: Boolean) {
+        if(!priority.setPinned(family,value))return
+        // Retain membership for rendering/input order, but remove the whole family from effect evaluation.
+        // Any pre-toggle GPU result is rejected by the priority revision below.
+        val affected=relations.filter {it.occluder==family || it.occluded==family}.mapTo(hashSetOf()) {it.affected}
+        members.values.filter {it.family==family || it.family in affected ||
+            it.visual.mask?.sourceFamilies?.contains(family)==true || it.visual.previousMask?.sourceFamilies?.contains(family)==true}
+            .forEach {it.visual.clearOcclusion()}
+        relations=relations.filterNot {it.occluder==family || it.occluded==family || it.affected==family}
+        invalidate()
+    }
     fun invalidate() {version++}
     fun tick(now: Long,viewer: Vector3?) {
-        members.values.forEach {it.visual.tick(now)}
+        members.values.filterNot {priority.isPinned(it.family)}.forEach {it.visual.tick(now)}
         if(viewer==null)return
         val previousViewer=lastViewer
         if(previousViewer==null || dot(viewer-previousViewer,viewer-previousViewer)>.000001f) {
@@ -131,8 +159,9 @@ internal class ModelOcclusionRegistry {
         val requested=cadence.frame(version)
         if(now<retryAfter || evaluation?.isActive==true || !requested &&
             evaluatedVersion==version && evaluatedPriority==priority.revision)return
-        val active=members.values.filter {it.visible()}.map {Snapshot.capture(it)}
+        val active=ModelRenderTrace.section("ss.occlusion.snapshot") {members.values.filter {!priority.isPinned(it.family) && it.visible()}.map {Snapshot.capture(it)}}
         val order=priority.snapshot();val priorityVersion=priority.revision;val capturedVersion=version
+        val traceCookie=ModelRenderTrace.beginAsync("ss.occlusion.evaluate")
         evaluation=scope.launch {
           val owned=mutableListOf<Result>()
           try {
@@ -162,10 +191,11 @@ internal class ModelOcclusionRegistry {
             evaluatedVersion=capturedVersion;evaluatedPriority=priorityVersion
             if(stale)invalidate()
             val live=active.mapTo(hashSetOf()) {it.part.key}
-            members.values.filter {it.key !in live}.forEach {it.visual.reset(java.lang.System.nanoTime())}
+            members.values.filter {!priority.isPinned(it.family) && it.key !in live}.forEach {it.visual.reset(java.lang.System.nanoTime())}
           } finally {
+            ModelRenderTrace.endAsync("ss.occlusion.evaluate",traceCookie)
             active.forEach {it.releaseMasks()}
-            owned.filter {!it.claimed}.forEach {it.mask?.raster?.close();it.origin?.raster?.close()}
+            owned.filter {!it.claimed}.forEach {it.mask?.close();it.origin?.close()}
           }
         }
     }
@@ -212,25 +242,31 @@ internal class ModelOcclusionRegistry {
                     val samples=sourcesForFamily.map {(sourceFamily,frame,image) ->ModelContourSample(image,
                         frame.matrix(target.point(0f,0f),target.x*target.width,target.y*(-target.height)),sourceFamily)}
                     var mask=if(samples.isEmpty())null else ModelFeatherMask(samples)
-                    if(mask!=null && target.part.nativeMask)mask=mask.copy(raster=renderer.receiver(target.part.key,mask))
+                    // Three sources per side fit six mask samplers plus content within GLES2's minimum eight.
+                    // Larger groups keep the original complete GPU aggregation; never drop a caster.
+                    if(mask!=null && target.part.nativeMask && samples.size>LinuxFeatherSample.MAX_DIRECT_SOURCES) {
+                        val direct=mask
+                        try {mask=direct.copy(raster=renderer.receiver(target.part.key,direct))}
+                        finally {direct.close()}
+                    }
                     val interrupted=target.blend<1f && mask?.topology!=target.currentMask?.topology && mask?.topology!=target.previousMask?.topology
                     val origin=if(interrupted)try {renderer.snapshot(target.currentMask,target.previousMask,target.blend)}
-                        catch(error: Throwable){mask?.raster?.close();throw error} else null
+                        catch(error: Throwable){mask?.close();throw error} else null
                     results+=Result(target,mask,coverage,origin)
                 }
             }
-            renderer.prune(used,results.filter {it.mask?.raster!=null}.mapTo(hashSetOf()){it.target.part.key})
+            renderer.prune(used,results.filter {it.target.part.nativeMask && it.mask?.samples.orEmpty().size>LinuxFeatherSample.MAX_DIRECT_SOURCES}.mapTo(hashSetOf()){it.target.part.key})
             return results to nextRelations
         } catch(error: Throwable) {throw error}
     }
     fun clear() {scope.cancel();members.values.forEach {it.visual.reset(java.lang.System.nanoTime())};members.clear();relations=emptyList();renderer.close();lastViewer=null}
     private class Snapshot(val part: Participant,val geometry: ModelGeometry,val center: Vector3,
         val x: Vector3,val y: Vector3,val normal: Vector3,val width: Float,val height: Float) {
-        val currentMask=part.visual.mask.also {it?.raster?.retain()}
-        val previousMask=part.visual.previousMask.also {it?.raster?.retain()}
+        val currentMask=part.visual.mask.also {it?.retain()}
+        val previousMask=part.visual.previousMask.also {it?.retain()}
         val blend=part.visual.maskBlend
         val maskRevision=part.visual.maskRevision
-        fun releaseMasks() {currentMask?.raster?.close();previousMask?.raster?.close()}
+        fun releaseMasks() {currentMask?.close();previousMask?.close()}
         fun local(point: Vector3): Vector3 {val p=point-center;return Vector3(dot(p,x),dot(p,y),dot(p,normal))}
         fun point(u: Float,v: Float)=center+x*((u-.5f)*width)+y*((.5f-v)*height)
         fun contours(frame: ModelContourFrame): List<ModelContourPolygon> = part.contours.mapNotNull {contour ->

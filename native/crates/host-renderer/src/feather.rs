@@ -3,8 +3,9 @@ use crate::{AndroidEgl, RenderError};
 use ndk::hardware_buffer::{HardwareBuffer, HardwareBufferRef};
 use smithay::backend::egl::{display::EGLDisplayHandle, ffi};
 use smithay::backend::renderer::gles::{ffi as gl, GlesTexture};
+use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 #[derive(Debug)]
 pub struct FeatherBuffer(HardwareBufferRef);
@@ -29,6 +30,47 @@ pub unsafe fn acquire_java_mask(
         return None;
     }
     Some(FeatherBuffer(buffer.acquire()))
+}
+
+/// v5 producer-owned immutable caster and receiver-normalized projective rows.
+#[derive(Debug)]
+pub struct FeatherSample {
+    pub buffer: FeatherBuffer,
+    pub generation: u64,
+    pub matrix: [f32; 9],
+}
+
+pub(crate) const IDENTITY: [f32; 9] = [1., 0., 0., 0., 1., 0., 0., 0., 1.];
+
+/// Weak entries do not keep closed groups alive. Consumers hold strong leases through final draw.
+#[derive(Default)]
+pub(crate) struct MaskTextureCache(HashMap<u64, Weak<Inner>>);
+impl MaskTextureCache {
+    pub fn import(
+        &mut self,
+        egl: &mut AndroidEgl,
+        sample: FeatherSample,
+    ) -> Result<ProjectedMask, RenderError> {
+        let texture = if let Some(live) = self.0.get(&sample.generation).and_then(Weak::upgrade) {
+            MaskTexture(live)
+        } else {
+            let texture = MaskTexture::import(egl, sample.buffer)?;
+            self.0.insert(sample.generation, Arc::downgrade(&texture.0));
+            texture
+        };
+        Ok(ProjectedMask {
+            texture,
+            matrix: sample.matrix,
+        })
+    }
+    pub fn prune(&mut self) {
+        self.0.retain(|_, value| value.strong_count() > 0);
+    }
+}
+#[derive(Clone)]
+pub(crate) struct ProjectedMask {
+    pub texture: MaskTexture,
+    pub matrix: [f32; 9],
 }
 
 #[derive(Clone)]

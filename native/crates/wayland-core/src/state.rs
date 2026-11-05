@@ -239,6 +239,7 @@ pub struct CoreState {
     pub(crate) coalesced_renders: HashSet<WindowId>,
     /// Latest effect state only; no Guest imports or new-content callbacks.
     pub(crate) pending_effect_renders: HashSet<WindowId>,
+    pub(crate) effect_flush_scheduled: bool,
     pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
     pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
     pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32)>,
@@ -2345,6 +2346,21 @@ impl CoreState {
             _ => None,
         }
     }
+    /// Pure effects follow incoming Stage frames, without advancing Guest frame callback pacing.
+    pub(crate) fn present_pending_effects(&mut self) {
+        self.effect_flush_scheduled = false;
+        // One cached output per latest window state after the current control dispatch batch.
+        let effects: Vec<_> = self.pending_effect_renders.drain().collect();
+        for window in effects {
+            if self.callback_pace(&window).is_some() {
+                // No mark_group_presented: cached pixels never certify a new configure/Surface revision.
+                if let Err(error) = self.render_tree_content(&window, false) {
+                    tracing::debug!(name="effect_present_deferred",window_id=window.0,detail=%error);
+                }
+            }
+        }
+    }
+
     /// Pacing timer: close-ticket sweep + frame callback permissions + key repeat.
     pub(crate) fn drive_timer(&mut self, tick: Instant) {
         self.drive_drag();
@@ -2368,16 +2384,6 @@ impl CoreState {
             if model.surface_ready() && self.callback_pace(&window).is_some() {
                 self.coalesced_renders.remove(&window);
                 self.render_current(&window);
-            }
-        }
-        // Effect messages replace state; one cached presentation per window per timer turn.
-        let effects: Vec<_> = self.pending_effect_renders.drain().collect();
-        for window in effects {
-            if self.callback_pace(&window).is_some() {
-                // No mark_group_presented: cached pixels never certify a new configure/Surface revision.
-                if let Err(error) = self.render_tree_content(&window, false) {
-                    tracing::debug!(name="effect_present_deferred",window_id=window.0,detail=%error);
-                }
             }
         }
         let deferred: Vec<_> = self

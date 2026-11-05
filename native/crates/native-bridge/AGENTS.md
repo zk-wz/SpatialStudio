@@ -33,4 +33,6 @@
 
 - onWindowRequest 透传 preparing，onWindowFrameSubmitted 独立传递稳定 WindowId、不透明 SurfaceHandle 与 presentationRevision；只桥接真实内容交换回执，不读取日志或设延时推断完成。签名与 CompositorListener 同步维护。
 
-- nativeFeatherMask为v4新旧遮罩与初始进度的宿主GPU效果资源桥，nativeFeatherBlend只传递有限标量进度：验证HardwareBuffer类型/存活、256×224 FP16、SurfaceHandle及目标尺寸，进入ControlMsg前取得原生引用；仅不可变且生产fence已等待的缓冲可跨线程，不传CPU像素或应用正文。关闭Java HB不得提前释放队列/纹理引用，空对象清除；导出与Kotlin签名、40项导出清单同步。
+- nativeFeatherMask为v4新旧遮罩与初始进度的宿主GPU效果资源桥，nativeFeatherBlend只传递有限标量进度：验证HardwareBuffer类型/存活、256×224 FP16、SurfaceHandle及目标尺寸，进入ControlMsg前取得原生引用；仅不可变且生产fence已等待的缓冲可跨线程，不传CPU像素或应用正文。关闭Java HB不得提前释放队列/纹理引用，空对象清除；导出清单从Kotlin external声明派生并与符号同步。
+
+- nativeFeatherContours为v5共享caster资源桥：当前/旧态各0～3个，HB数组、正代际数组及9浮点行主序矩阵长度严格一致、元素有限，目标handle/尺寸有效才取得每个HB引用并入队；空集合清空。矩阵不含用户正文，代际不是裸地址，合成器负责纹理共享；非法描述整批拒绝，不能部分应用。

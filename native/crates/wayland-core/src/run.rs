@@ -330,6 +330,7 @@ pub fn run(
         pending_renders: HashMap::new(),
         coalesced_renders: std::collections::HashSet::new(),
         pending_effect_renders: std::collections::HashSet::new(),
+        effect_flush_scheduled: false,
         host_presentation_revisions: HashMap::new(),
         active_surface_handles: HashMap::new(),
         submitted_surface_handles: HashMap::new(),
@@ -432,6 +433,7 @@ pub fn run(
     let (control_tx, control_rx) = calloop::channel::channel::<ControlMsg>();
     let weak_loop = loop_handle.downgrade();
     let display_token = display_token.ok();
+    let effect_loop = loop_handle.downgrade();
     let _ = loop_handle.insert_source(control_rx, move |msg, _, state| {
         let calloop::channel::Event::Msg(msg) = msg else {
             return; // channel closed: source auto-removes
@@ -472,6 +474,29 @@ pub fn run(
                     if let Some(backend) = state.backend.as_mut() {
                         backend
                             .set_feather_mask(&window_id, width, height, buffer, previous, blend);
+                    }
+                    state.pending_effect_renders.insert(window_id);
+                }
+            }
+            ControlMsg::FeatherContours {
+                window_id,
+                handle,
+                width,
+                height,
+                samples,
+                current_count,
+                blend,
+            } => {
+                if state.active_surface_handles.get(&window_id) == Some(&handle) {
+                    if let Some(backend) = state.backend.as_mut() {
+                        backend.set_feather_contours(
+                            &window_id,
+                            width,
+                            height,
+                            samples,
+                            current_count,
+                            blend,
+                        );
                     }
                     state.pending_effect_renders.insert(window_id);
                 }
@@ -585,6 +610,12 @@ pub fn run(
             }
             ControlMsg::Stop => {
                 state.fatal = Some((ErrorCode::OK.0, "stopped".into()));
+            }
+        }
+        if !state.pending_effect_renders.is_empty() && !state.effect_flush_scheduled {
+            if let Some(handle) = effect_loop.upgrade() {
+                state.effect_flush_scheduled = true;
+                handle.insert_idle(|state| state.present_pending_effects());
             }
         }
     });

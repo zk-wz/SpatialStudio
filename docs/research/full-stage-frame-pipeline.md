@@ -1,18 +1,24 @@
 # Full Stage动画流畅度与Host呈现边界
 
+用户验收：2026-11-05，用户在最新修复版实测后确认“不再卡顿”；确认范围为本次羽化更新导致的拖动停顿和周期性卡顿，不扩展为原生Shared等效或全部性能Gate通过。
+
 2026-11-04，P6-039，SDK BOM6.1.9 / SpatialUI1.2.5 / Android API36。用户先报告应用中心滚动明显比Shared卡顿；通用帧桥改动后报告首页和控制面板完全透明，捕获层级修订后再次确认仍失败，只有拖动条可见、正文区域仍可被鼠标命中。两次修订均未通过用户复验，不能以构建、碰撞存在或GPU commit推断内容已显示。本轮仅静态修改、Debug构建及保留数据安装，不启动应用或执行测试。
 
+
+2026-11-05用户已授权动态诊断；最新运行证据确认同步命中网格上传等待及标题条显隐驱动整组Attachment布局，已分别改为共享精确碰撞实例与Stage tick显隐。最终30秒Main平均6.420ms、峰24.237ms，7/2154帧超预算，522次主体射线零差错；原显隐周期70～90ms帧未再现，但仍有SDK帧尾等待和后台遮罩延迟，详见[动态定位](device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
 ## 回归处理
 
 本轮撤回新增的嵌套ModelUiSourceView和ModelHostFrames，以及消费者主动遍历View、持久source/output图和其配套提交方式；ModelHostRaster、ModelHostedSurface、ModelUiRendering、ModelFeatherPainter逐字恢复到本次流畅度改造前的源码快照。Scene恢复原Host串行队列，输入与清焦恢复原Compose宿主，恢复显示请求接回原requestFrame。只撤回这轮绘制改造，窗口摆放、拖缩、优先命中、轮廓羽化、Shared业务和场景选择保持当前实现。
 
 “PICO给AndroidComposeView添加空间标记，所以捕获整个View根导致透明”仍是静态风险推断；用户两次反馈不支持把它写成已定位的唯一根因。停止在该假设上继续叠加修订，恢复此前可显示的整条内容捕获和提交路径，再由用户确认本版是否恢复。实际头显可见性、唯一透明根因及额外并行修改的影响没有新运行证据，交付记录见[可见路径恢复](device-validation-phase6.md#full-stage持续透明与呈现路径恢复)。
 
+羽化发生时的完整生产、同步、导入及最终呈现审查见[羽化全链路审查](full-stage-feather-pipeline-review.md)，后续实施顺序以该分析及专项TODO为准；本文保留当前捕获/线程边界和既有回归依据。
+
 ## 当前显示路径
 
-业务UI继续在原SDK Attachment对应的Compose宿主内组合；ModelHostedSurface和modelOcclusionLayer的drawWithContent使用持久GraphicsLayer记录实际正文/附属UI，并在最终硬件Canvas回放及施加隔离的DstOut/整体alpha。原SDK代理不重复输出彩色UI，独立SurfaceRenderTexture和Stage VideoMaterial承担可见呈现。没有嵌套AndroidView/AbstractComposeView，没有主动调用View.draw或dispatchDraw取代业务绘制，也没有增加透明底板、CPU读回或第二套业务界面。
+业务UI继续在原SDK Attachment对应的Compose宿主内组合；ModelHostedSurface和modelOcclusionLayer的drawWithContent使用持久GraphicsLayer记录实际正文/附属UI，并在最终硬件Canvas回放及施加隔离的DstOut；整体alpha由独立Stage显示叶opacity承担。原SDK代理不重复输出彩色UI，独立SurfaceRenderTexture和Stage VideoMaterial承担可见呈现。没有嵌套AndroidView/AbstractComposeView，没有主动调用View.draw或dispatchDraw取代业务绘制，也没有增加透明底板、CPU读回或第二套业务界面。
 
-ModelHostRaster在UI绘制时记录最终RenderNode，提交、完成后的节点退役、renderer销毁及Surface/SDK资源释放统一投递所属Main Handler；每面板仍只保留一项执行/一项最新待帧，不积压历史待帧。当前renderer root保留至后继提交或销毁，未提交的被替代待帧才丢弃；尺寸旧目标仍延后两个Stage显示帧退役。Surface真实commit继续关联目标实例、正文尺寸、revision与resize ticket，首页ready仍等待真实HMD摆放与正文首帧。没有以空View遍历、经过时间或碰撞就绪代替内容确认。
+ModelHostRaster在UI绘制时保存实际正文记录，效果状态由Stage帧单独读取，Main队列先合并最新请求再记录最终RenderNode；提交、节点退役、renderer销毁及Surface/SDK资源释放同属Main Handler；每面板仍只保留一项执行/一项最新待帧，不积压历史待帧。当前renderer root保留至后继提交或销毁，未提交的被替代待帧才丢弃；尺寸旧目标仍延后两个Stage显示帧退役。Surface真实commit继续关联目标实例、正文尺寸、revision与resize ticket，首页ready仍等待真实HMD摆放与正文首帧。没有以空View遍历、经过时间或碰撞就绪代替内容确认。
 
 输入目标、hostUiView、inputOrigin及焦点使用原Compose宿主，ModelRasterScope只提供局部输入和帧请求上下文。原鼠标来源互斥、持续hover、滚轮转发和取消重入保护保留；ModelPresentationFrame及TextureView生产者继续显式请求所属捕获更新。未增加静止MOVE、全窗轮询、设备输入注入或测试入口。
 
@@ -20,7 +26,7 @@ ModelHostRaster在UI绘制时记录最终RenderNode，提交、完成后的节�
 
 Shared和Full共用ManagementPage与LazyVerticalStaggeredGrid业务，Full独立纹理呈现增加GPU绘制、同步和采样成本，当前没有原生等效、固定FPS或某个毫秒预算的证明。复原可见路径不代表先前滚动卡顿已解决，也不将被撤回的通用源失效、帧末合并、持久输出和效果/正文分离列为现有效果。
 
-锁定Compose制品中，NodeCoordinator.invalidateLayer可在自身OwnedLayer结束传播，图层属性更新使原AndroidComposeView失效，却不保证外围drawWithContent再次捕获；滚轮经异步Channel/动画在输入回调之后继续变化，单次Scroll/Up通知及人工枚举控件动画不保证完整覆盖。原路径先在UI线程录制再合并待帧，合并不能消除已发生的分配/录制，效果变化也会重复捕获正文；这些静态差异继续作为后续优化依据，不据此伪造掉帧数。
+锁定Compose制品中，NodeCoordinator.invalidateLayer可在自身OwnedLayer结束传播，图层属性更新使原AndroidComposeView失效，却不保证外围drawWithContent再次捕获；滚轮经异步Channel/动画在输入回调之后继续变化，单次Scroll/Up通知及人工枚举控件动画不保证完整覆盖。当前已将待请求合并前移到最终节点录制之前，效果状态不再使正文捕获失效；原Compose捕获入口、显式GPU内容请求和线程所有权保持。源子层动画覆盖、实际收益及未消除的整窗输出仍待用户确认，不据此伪造掉帧数。
 
 用户随后报告Full使用一段时间后闪退；既有记录显示主线程RecordingCanvas.onDrawRect的SIGSEGV，经Compose图层更新进入，与原入口IO异常不同。锁定Compose1.10.4源码及[Android RenderNode线程约束](https://developer.android.com/reference/android/graphics/RenderNode)确认View节点需要UI线程所有权；原Host队列虽串行，仍把UI录制的共享子树交到另一线程提交和销毁。当前撤掉该Host工作线程，沿原捕获路径统一Main提交及清理，不移动业务宿主或改羽化数学；这是已知线程契约修正，尚不能证明为此次原生崩溃的唯一原因。syncAndDraw可能增加UI线程等待，稳定性、持续动画及实际开销仍待用户复验，不能称为原生等效或性能改善，见[原生绘制崩溃修订](device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)。
 
@@ -28,7 +34,7 @@ Shared和Full共用ManagementPage与LazyVerticalStaggeredGrid业务，Full独立
 
 用户已确认可见路径恢复版明显改善、流畅度接近原生，作为后续用户主观比较基线；没有新增帧率或GPU耗时测量。完整优化任务、顺序和风险以[专项TODO](../progress/phases/phase-6-rendering.md)为唯一清单，先交付两类固定动画应用，再逐项优化；窗口使用及差异见[对照指南](../guides/FULL-STAGE-RENDER-COMPARISON.md)。本次新增对照未改动既有正文捕获或GPU提交过程。
 
-用户反馈遮挡更新组合优化版全部羽化/遮挡消失，已撤回ModelContourMask、ModelOcclusion、ModelHitPlanes和ModelControlVisual的本轮修改，恢复优化前源码快照；当前不包含新增绑定/布局/投影缓存、矩形命中快路或独立fence等待线程。恢复效果待用户手测，原卡顿仍开放；后续每批仅改一类机制，见[遮挡更新优化](full-stage-feather-update-optimization.md)。
+用户反馈遮挡更新组合优化版全部羽化/遮挡消失后，已撤回组合修改；当前独立复用接收者/快照程序且仍全量绑定输入，随后在保留43点核/半径与边缘补零的前提下合并模糊采样并省略未消费G计算。布局/投影缓存、矩形命中快路和独立fence线程未恢复；用户反馈程序复用版仍卡顿，最新采样修订效果和收益待手测，每批只改一类机制，见[遮挡更新优化](full-stage-feather-update-optimization.md)。
 
 ## 切换与清理线程
 

@@ -28,7 +28,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     val state: StateFlow<WorkspaceSnapshot> = mutable
     internal var presenter: ImmersiveWindowPresenter? = null
     private val ready = MutableStateFlow(false)
-    internal data class Placement(val position: com.pico.spatial.core.math.Vector3, val rotation: com.pico.spatial.core.math.EulerAngles, val pixelsPerMeter: Float, val minimized: Boolean, val referenceDistance: Float?=null, val visualScale: Float=1f)
+    internal data class Placement(val position: com.pico.spatial.core.math.Vector3, val rotation: com.pico.spatial.core.math.EulerAngles, val pixelsPerMeter: Float, val minimized: Boolean, val referenceDistance: Float?=null, val visualScale: Float=1f, val pinned: Boolean=false)
     internal val placements = mutableMapOf<WindowId, Placement>()
     private val exitMutable = MutableStateFlow(0L)
     val exitRequests: StateFlow<Long> = exitMutable

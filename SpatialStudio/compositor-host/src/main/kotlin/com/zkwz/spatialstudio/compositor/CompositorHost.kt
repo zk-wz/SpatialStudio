@@ -568,6 +568,16 @@ class CompositorHost(
         CompositorNative.nativeFeatherMask(4,windowId.raw,handle,width,height,mask,previous,blend.coerceIn(0f,1f))
     }
 
+    override fun onFeatherContours(windowId: WindowId,width: Int,height: Int,current: List<com.zkwz.spatialstudio.windowhost.LinuxFeatherSample>,previous: List<com.zkwz.spatialstudio.windowhost.LinuxFeatherSample>,blend: Float) {
+        val handle=surfaceHandles[windowId.raw]?:return
+        val samples=current+previous
+        if(!blend.isFinite() || current.size>3 || previous.size>3 || samples.any {
+            it.generation<=0 || it.buffer.isClosed || it.buffer.width!=256 || it.buffer.height!=224 || it.matrix.size!=9 || it.matrix.any {v -> !v.isFinite()}
+        })return
+        CompositorNative.nativeFeatherContours(5,windowId.raw,handle,width,height,current.size,
+            samples.map {it.buffer}.toTypedArray(),samples.map {it.generation}.toLongArray(),samples.flatMap {it.matrix}.toFloatArray(),blend.coerceIn(0f,1f))
+    }
+
     override fun onFeatherBlend(windowId: WindowId,width: Int,height: Int,blend: Float) {
         val handle=surfaceHandles[windowId.raw]?:return
         if(blend.isFinite())CompositorNative.nativeFeatherBlend(4,windowId.raw,handle,width,height,blend.coerceIn(0f,1f))

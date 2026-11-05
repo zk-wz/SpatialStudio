@@ -9,7 +9,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use jni::objects::{GlobalRef, JByteArray, JFloatArray, JObject, JString, JValue};
+use jni::objects::{
+    GlobalRef, JByteArray, JFloatArray, JLongArray, JObject, JObjectArray, JString, JValue,
+};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{jboolean, jdouble, jfloat, jint, jlong, jstring};
 use jni::JNIEnv;
@@ -952,6 +954,87 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
             height,
             buffer,
             previous,
+            blend: blend.clamp(0., 1.),
+        });
+    }
+}
+
+/// v5 immutable shared sources. Validate the complete bounded descriptor before enqueueing.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeFeatherContours(
+    mut env: JNIEnv,
+    _this: JObject,
+    version: jint,
+    window_id: JString,
+    handle: jlong,
+    width: jint,
+    height: jint,
+    current_count: jint,
+    buffers: JObjectArray,
+    generations: JLongArray,
+    matrices: JFloatArray,
+    blend: jfloat,
+) {
+    if version != 5
+        || handle <= 0
+        || !(1..=16384).contains(&width)
+        || !(1..=16384).contains(&height)
+        || !blend.is_finite()
+        || !(0..=3).contains(&current_count)
+        || buffers.is_null()
+        || generations.is_null()
+        || matrices.is_null()
+    {
+        return;
+    }
+    let Ok(count) = env.get_array_length(&buffers) else {
+        return;
+    };
+    if count < current_count
+        || count - current_count > 3
+        || env.get_array_length(&generations).ok() != Some(count)
+        || env.get_array_length(&matrices).ok() != Some(count * 9)
+    {
+        return;
+    }
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let mut ids = vec![0i64; count as usize];
+    let mut rows = vec![0f32; count as usize * 9];
+    if env
+        .get_long_array_region(&generations, 0, &mut ids)
+        .is_err()
+        || env.get_float_array_region(&matrices, 0, &mut rows).is_err()
+        || ids.iter().any(|v| *v <= 0)
+        || rows.iter().any(|v| !v.is_finite())
+    {
+        return;
+    }
+    let mut samples = Vec::with_capacity(count as usize);
+    for index in 0..count {
+        let Ok(object) = env.get_object_array_element(&buffers, index) else {
+            return;
+        };
+        let Ok(Some(buffer)) = optional_mask(&mut env, &object) else {
+            return;
+        };
+        let mut matrix = [0f32; 9];
+        matrix.copy_from_slice(&rows[index as usize * 9..(index as usize + 1) * 9]);
+        samples.push(host_renderer::FeatherSample {
+            buffer,
+            generation: ids[index as usize] as u64,
+            matrix,
+        });
+    }
+    if let Some(compositor) = compositor_lock().lock().unwrap().as_ref() {
+        compositor.send(ControlMsg::FeatherContours {
+            window_id,
+            handle: SurfaceHandle(handle as u64),
+            width,
+            height,
+            samples,
+            current_count: current_count as usize,
             blend: blend.clamp(0., 1.),
         });
     }

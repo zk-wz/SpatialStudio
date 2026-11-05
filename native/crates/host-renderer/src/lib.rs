@@ -16,7 +16,7 @@ mod dmabuf_sync;
 mod egl;
 mod feather;
 mod fence;
-pub use feather::{acquire_java_mask, FeatherBuffer};
+pub use feather::{acquire_java_mask, FeatherBuffer, FeatherSample};
 mod linear;
 mod readback;
 mod sync_wait;

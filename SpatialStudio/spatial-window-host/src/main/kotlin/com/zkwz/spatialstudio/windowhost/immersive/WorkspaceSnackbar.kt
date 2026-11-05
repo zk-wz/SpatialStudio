@@ -76,7 +76,10 @@ fun WorkspaceSnackbarHost(content: @Composable () -> Unit) {
                             override fun dismiss() {item.result.complete(SnackbarResult.Dismissed)}
                             override fun performAction() {item.result.complete(SnackbarResult.ActionPerformed)}
                         }}
-                        Row(Modifier.widthIn(max=600.dp).background(item.background?:if(item.material)workspaceComponentColors().fillLight.copy(alpha=.94f) else Color.Transparent,RoundedCornerShape(16.dp)).padding(16.dp),
+                        val shape=RoundedCornerShape(16.dp)
+                        val background=item.background?.let {Modifier.background(it,shape)}
+                            ?:if(item.material)Modifier.workspacePanelBackground(shape)else Modifier
+                        Row(Modifier.widthIn(max=600.dp).then(background).padding(16.dp),
                             horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                             item.icon?.invoke()
                             Column(Modifier.weight(1f,fill=false)) {item.message();item.description?.invoke()}

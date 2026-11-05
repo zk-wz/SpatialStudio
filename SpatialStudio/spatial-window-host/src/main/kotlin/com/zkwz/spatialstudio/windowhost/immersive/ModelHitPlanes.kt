@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import com.pico.spatial.core.ecs.*
 import com.pico.spatial.core.ecs.resource.*
 import com.pico.spatial.core.math.Vector3
+import com.pico.spatial.core.math.Quat
 import kotlin.math.*
 
 /** Real Stage colliders, with higher-priority apertures removed before the platform raycast. */
@@ -16,6 +17,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?) {
         var signature: List<Int>?=null
         var resource: Resource?=null
+        val leaves=mutableListOf<Entity>()
     }
     private class Plane(val member: Member,val geometry: ModelGeometry,val origin: Vector3,val u: Vector3,val v: Vector3) {
         private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
@@ -31,7 +33,16 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     private val retired=mutableListOf<Pair<Resource,Long>>()
     private val material=PhysicsMaterialResource().also {it.toGlobal()}
     private var previous: List<Int>?=null
-    private var meshSequence=0L
+    // Upload/cook only once. Moving apertures instance this convex prism, never upload new meshes.
+    private val triangleMesh=ModelRenderTrace.section("ss.hit.prototype_upload") {
+        val positions=listOf(.0005f,-.0005f).flatMap {z ->listOf(Vector3(0f,0f,z),Vector3(1f,0f,z),Vector3(0f,1f,z))}
+        val indices=listOf(0,1,2,3,5,4,0,3,4,0,4,1,1,4,5,1,5,2,2,5,3,2,3,0)
+        MeshResource.createWithMeshModel(MeshModel(positions,indices),name="window-hit-prototype").also {it.toGlobal()}
+    }
+    private val triangleShape=ShapeResource.createConvexMesh(triangleMesh).also {it.toGlobal()}
+    private val leafOwners=mutableMapOf<Long,Entity>()
+    fun canonical(entity: Entity)=leafOwners[entity.getUUID()]?:entity
+    fun canonical(uuid: Long)=leafOwners[uuid]?.getUUID()?:uuid
     private var retryAfter=0L
     var replacements=0L;private set
 
@@ -45,11 +56,14 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private fun remove(member: Member) {
         member.entity.components.remove(CollisionComponent::class.java)
+        member.leaves.forEach {leaf ->leafOwners.remove(leaf.getUUID());leaf.enabled=false;leaf.destroy()}
+        member.leaves.clear()
         member.resource?.let {retired+=it to (scene.presentationFrame+2)}
         member.resource=null;member.signature=null
     }
-    fun tick(viewer: Vector3?) {
-        retired.filter {it.second<=scene.presentationFrame}.toList().forEach {it.first.close();retired.remove(it)}
+    fun tick(viewer: Vector3?) = ModelRenderTrace.section("ss.hit.tick") {update(viewer)}
+    private fun update(viewer: Vector3?) {
+        ModelRenderTrace.section("ss.hit.retire") {retired.filter {it.second<=scene.presentationFrame}.toList().forEach {it.first.close();retired.remove(it)}}
         if(viewer==null || !viewer.x.isFinite() || !viewer.y.isFinite() || !viewer.z.isFinite() || java.lang.System.nanoTime()<retryAfter)return
         val planes=members.values.mapNotNull {member ->
             val g=member.geometry()?.takeIf {member.visible()}
@@ -61,6 +75,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 Plane(member,g,a,b-a,c-a).takeIf {it.valid}.also {if(it==null && member.signature!=null)remove(member)}
             }
         }
+        ModelRenderTrace.counter("ss.hit.active_planes",planes.size.toLong())
         val priorities=scene.occlusion.priority.snapshot().withIndex().associate {it.value to it.index}
         val state=buildList {
             add(scene.occlusion.priority.revision.hashCode())
@@ -139,15 +154,18 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         if(member.signature==signature)return
         val full=pieces.size==1 && pieces[0].size==4 && area(pieces[0])>.999999f
         val next=if(pieces.isEmpty())null else if(full)box(member,g)
-            else mesh(g,pieces,member.center)
+            else null
+        if(!full && pieces.isNotEmpty())instances(member,g,pieces)
+        else member.leaves.forEach {it.enabled=false}
         if(next==null)member.entity.components.remove(CollisionComponent::class.java)
         else {
             val collision=member.entity.components.get<CollisionComponent>()
             if(collision==null)member.entity.components.set(CollisionComponent(collisionShape=next.shapes,physicsMaterial=material))
-            else collision.collisionShape=next.shapes
+            else ModelRenderTrace.section("ss.hit.replace") {collision.collisionShape=next.shapes}
         }
         member.resource?.let {retired+=it to (scene.presentationFrame+2)}
         member.resource=next;member.signature=signature;replacements++
+        ModelRenderTrace.counter("ss.hit.replacements",replacements)
     }
     private fun box(member: Member,g: ModelGeometry): Resource {
         member.fullShape?.let {return Resource(it(g).onEach {shape ->shape.toGlobal()})}
@@ -156,25 +174,34 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         return try {Resource(base.offsetByTranslation(member.center).also {it.toGlobal()},base=base)}
             catch(error: Exception){base.close();throw error}
     }
-    private fun mesh(g: ModelGeometry,pieces: List<List<Point>>,center: Vector3): Resource {
-        val positions=mutableListOf<Vector3>();val indices=mutableListOf<Int>()
-        for(p in pieces) {
-            if(p.size<3)continue
-            val start=positions.size;val n=p.size
-            for(z in listOf(.0005f,-.0005f))p.forEach {positions+=center+Vector3((it.x-.5f)*g.widthM,(it.y-.5f)*g.heightM,z)}
-            for(i in 1 until n-1) {
-                indices+=listOf(start,start+i,start+i+1,start+n,start+n+i+1,start+n+i)
-            }
-            for(i in 0 until n) {
-                val j=(i+1)%n
-                indices+=listOf(start+i,start+n+i,start+n+j,start+i,start+n+j,start+j)
+    private fun instances(member: Member,g: ModelGeometry,pieces: List<List<Point>>) = ModelRenderTrace.section("ss.hit.instances") {
+        val instances=pieces.flatMap {polygon ->
+            val p=polygon.map {ModelHitTriangle.Point((it.x-.5f)*g.widthM,(it.y-.5f)*g.heightM)}
+            (1 until p.size-1).flatMap {i ->ModelHitTriangle.partition(p[0],p[i],p[i+1])}
+        }
+        while(member.leaves.size<instances.size) {
+            val leaf=Entity();leaf.enabled=false
+            leaf.components.set(TransformComponent())
+            leaf.components.set(InteractableComponent())
+            leaf.components.set(CollisionComponent(collisionShape=listOf(triangleShape),physicsMaterial=material))
+            member.entity.addChild(leaf)
+            member.leaves+=leaf;leafOwners[leaf.getUUID()]=member.entity
+        }
+        member.leaves.forEachIndexed {index,leaf ->
+            val value=instances.getOrNull(index)
+            if(value==null)leaf.enabled=false
+            else {
+                val half=value.angle/2f
+                // One atomic transform update per reused collider; no shape/resource replacement.
+                leaf.components.set(TransformComponent(member.center+Vector3(value.x,value.y,0f),
+                    Quat(0f,0f,sin(half),cos(half)),Vector3(value.width,value.height,1f)))
+                leaf.enabled=true
             }
         }
-        val mesh=MeshResource.createWithMeshModel(MeshModel(positions,indices),name="window-hit-${++meshSequence}").also {it.toGlobal()}
-        return try {Resource(ShapeResource.createStaticMesh(mesh).also {it.toGlobal()},mesh)}catch(error: Exception){mesh.close();throw error}
+        ModelRenderTrace.counter("ss.hit.instances",instances.size.toLong())
     }
     override fun close() {
-        members.values.forEach {it.entity.components.remove(CollisionComponent::class.java);it.resource?.close()}
-        members.clear();retired.forEach {it.first.close()};retired.clear();material.close();previous=null
+        members.values.forEach(::remove)
+        members.clear();retired.forEach {it.first.close()};retired.clear();triangleShape.close();triangleMesh.close();leafOwners.clear();material.close();previous=null
     }
 }

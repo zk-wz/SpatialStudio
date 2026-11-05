@@ -38,6 +38,10 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     val requested by rememberUpdatedState(window.contentGeometry)
     val raster=rememberModelHostRaster(scene,"content-${window.id.raw}",window.id)
     val layer=rememberGraphicsLayer()
+    androidx.compose.runtime.SideEffect {
+        raster.effects={ModelHostEffect(window.occlusion.mask,window.occlusion.previousMask,window.occlusion.maskBlend,window.contentAlpha*window.occlusion.alpha)}
+    }
+    DisposableEffect(raster,layer) {onDispose {raster.releaseSource(layer)}}
     val sourceRevision=remember(window) {androidx.compose.runtime.mutableLongStateOf(0L)}
     val requestFrame: ()->Unit=remember(window) {{sourceRevision.longValue++;Unit}}
     DisposableEffect(window,layer) {
@@ -70,8 +74,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
                     val width=size.width.toInt();val height=size.height.toInt()
                     window.hostDrawWidth=width;window.hostDrawHeight=height
                     val ticket=window.resizeMotion.ticket
-                    if(width==target.widthPx && height==target.heightPx)raster.draw(layer,width,height,this,layoutDirection,
-                        window.occlusion.mask,window.contentAlpha*window.occlusion.alpha,window.occlusion.previousMask,window.occlusion.maskBlend) {
+                    if(width==target.widthPx && height==target.heightPx)raster.draw(layer,width,height,this,layoutDirection) {
                         window.hostFrameReady(target.revision,ticket,width,height)
                     }
                 }) {window.hostContent?.invoke()}

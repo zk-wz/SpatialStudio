@@ -39,6 +39,7 @@ object CompositorNative {
     ): Long
 
     external fun nativeFeatherMask(version: Int, windowId: String, handle: Long, width: Int, height: Int, mask: android.hardware.HardwareBuffer?, previous: android.hardware.HardwareBuffer?, blend: Float)
+    external fun nativeFeatherContours(version: Int,windowId: String,handle: Long,width: Int,height: Int,currentCount: Int,buffers: Array<android.hardware.HardwareBuffer>,generations: LongArray,matrices: FloatArray,blend: Float)
     external fun nativeFeatherBlend(version: Int, windowId: String, handle: Long, width: Int, height: Int, blend: Float)
 
     /** Resizes the live native target and sends an xdg configure. */

@@ -12,9 +12,122 @@ import kotlinx.coroutines.Dispatchers
 
 /** Debug-only metadata and bounded resize controls. No input text, pixels, titles or head poses. */
 object DebugModelWorkspace {
+    private var featherReplay: FeatherReplay?=null
+    private var lastFeatherReplay: JSONObject?=null
+    /** Fixed 30 s, two existing panels only. Restores transforms on completion/cancellation. */
+    fun featherProbe(host: SpatialWindowHost,action: String): Boolean {
+        if(action=="cancel") {featherReplay?.finish();return true}
+        val scene=host.workspace.presenter as? ImmersiveScene?:return false
+        if(action=="state")return true
+        if(action!="start" || featherReplay?.running==true || !scene.presentationReady || scene.modelDragActive)return false
+        val main=scene.windows[ImmersiveScene.MANAGEMENT_ID]?:return false
+        val dock=scene.windows[ImmersiveScene.DOCK_ID]?:return false
+        featherReplay=FeatherReplay(scene,main,dock).also {it.start()}
+        return true
+    }
+    private class FeatherReplay(val scene: ImmersiveScene,val main: ModelWindow,val dock: ModelWindow): android.view.Choreographer.FrameCallback {
+        private val clock=android.view.Choreographer.getInstance()
+        private val a=checkNotNull(main.root.components.get<com.pico.spatial.core.ecs.TransformComponent>())
+        private val b=checkNotNull(dock.root.components.get<com.pico.spatial.core.ecs.TransformComponent>())
+        private val savedA=Triple(a.position,a.quaternion,a.scaleVector)
+        private val savedB=Triple(b.position,b.quaternion,b.scaleVector)
+        private val right=a.quaternion.rotateVector(com.pico.spatial.core.math.Vector3(1f,0f,0f))
+        private val normal=a.quaternion.rotateVector(com.pico.spatial.core.math.Vector3(0f,0f,1f))
+        private val center=a.position
+        private var started=0L
+        private var phase=-1
+        private var moving=false
+        var running=false;private set
+        var frames=0;private set
+        var overlaps=0;private set
+        var checks=0;private set
+        var mismatches=0;private set
+        var error="";private set
+        fun state()=JSONObject().put("running",running).put("frames",frames).put("overlapFrames",overlaps)
+            .put("rayChecks",checks).put("rayMismatches",mismatches).put("error",error)
+        fun start() {
+            main.pauseMotion();dock.pauseMotion();scene.activate(main.id)
+            b.position=center+right*.55f+normal*.15f;b.quaternion=a.quaternion
+            running=true;clock.postFrameCallback(this)
+        }
+        override fun doFrame(time: Long) {
+            if(!running)return
+            try {
+                if(started==0L)started=time
+                val elapsed=(time-started)/1e9
+                if(elapsed>=30 || !scene.acceptsInput) {finish();return}
+                val next=(elapsed/5).toInt()
+                if(next!=phase) {
+                    main.end();moving=false;phase=next
+                    ModelRenderTrace.counter("ss.probe.phase",phase.toLong())
+                    if(next>0) {
+                        // Alternate overlap and clear travel, using the actual mouse-follow/inertia code.
+                        a.position=center-right*(if(next%2==0)1.4f else .4f)
+                        main.pauseMotion()
+                        moving=main.begin(ModelControl.DRAG,a.position,true)
+                        check(moving)
+                    }
+                }
+                if(moving) {
+                    val t=elapsed-phase*5
+                    if(t<3.8) {
+                        val span=if(phase%2==0).3f else .75f
+                        main.mousePoint(center+right*((if(phase%2==0)-1.4f else -.4f)+kotlin.math.sin(t*1.8).toFloat()*span))
+                    }else {main.end();moving=false}
+                }
+                frames++
+                if(dock.occlusion.mask!=null || dock.occlusion.previousMask!=null)overlaps++
+                if(frames%72==0)audit()
+                clock.postFrameCallback(this)
+            }catch(failure: Exception) {error=failure.javaClass.simpleName;finish()}
+        }
+        private fun audit() {
+            val eye=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return
+            for(window in listOf(main,dock))for(y in listOf(-.25f,0f,.25f))for(x in listOf(-.25f,0f,.25f)) {
+                val point=window.root.convertPositionTo(com.pico.spatial.core.math.Vector3(x*window.geometry.widthM,y*window.geometry.heightM,0f),scene.owner)
+                val candidates=listOf(main,dock).filter {candidate ->
+                    val h=candidate.root.convertPositionFrom(eye,scene.owner)
+                    val p=candidate.root.convertPositionFrom(point,scene.owner)
+                    val dz=p.z-h.z
+                    if(kotlin.math.abs(dz)<1e-7f)false else {
+                        val t=-h.z/dz
+                        val q=h+(p-h)*t
+                        t>0 && kotlin.math.abs(q.x)<candidate.geometry.widthM*.5f-.002f && kotlin.math.abs(q.y)<candidate.geometry.heightM*.5f-.002f
+                    }
+                }
+                val expected=if(main in candidates)main else candidates.firstOrNull()?:continue
+                val actual=scene.entityOnRay(eye,point)
+                if(actual==null) {checks++;mismatches++;continue}
+                // Ignore separate titlebar/argument controls: this fixture checks body-to-body ownership.
+                if(actual!==main.root && actual!==dock.root)continue
+                checks++;if(actual!==expected.root)mismatches++
+            }
+        }
+        fun finish() {
+            if(!running)return
+            running=false;clock.removeFrameCallback(this)
+            try {
+                if(scene.windows[main.id]===main) {
+                    main.end();main.pauseMotion()
+                    a.position=savedA.first;a.quaternion=savedA.second;a.scaleVector=savedA.third
+                }
+                if(scene.windows[dock.id]===dock) {
+                    dock.pauseMotion()
+                    b.position=savedB.first;b.quaternion=savedB.second;b.scaleVector=savedB.third
+                }
+                scene.invalidateMasks()
+            }catch(failure: Exception) {error="Restore"+failure.javaClass.simpleName}
+            finally {
+                // Keep only metadata after the bounded run, never pin a retired Scene/Activity.
+                lastFeatherReplay=state()
+                if(featherReplay===this)featherReplay=null
+            }
+        }
+    }
     fun state(host: SpatialWindowHost): JSONObject {
         val scene=host.workspace.presenter as? ImmersiveScene
-        return JSONObject().put("mode",host.workspace.state.value.mode.name).put("attached",scene!=null)
+        return JSONObject().put("featherProbe",featherReplay?.state()?:lastFeatherReplay).put("mode",host.workspace.state.value.mode.name).put("attached",scene!=null)
+            .put("head",scene?.let {JSONObject(it.headReadiness())})
             .put("windows",JSONArray().apply {scene?.windows?.values?.forEach {w ->
                 put(JSONObject().put("windowId",w.id.raw).put("management",w.id==ImmersiveScene.MANAGEMENT_ID)
                     .put("host",w.hostContent!=null).put("minimized",w.minimized).put("phase",w.resizePhase.name)

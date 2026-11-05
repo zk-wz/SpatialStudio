@@ -69,4 +69,4 @@ spatial-window-host、runtime-supervisor-api、diagnostics。
 
 - 宿主截图经clipboardSetImage/nativeClipboardSetImage传递至单一合成器，PNG上限16MiB；不转为文字或按应用名称路由。实际图片消费与Android URI授权各自验证，不把剪贴板入队当作应用粘贴成功。
 
-- onFeatherTransition透传v4新旧不可变GPU HardwareBuffer引用及初始进度，onFeatherBlend只更新有限标量、不重取HB、稳定WindowId、当前Surface handle与实际目标尺寸；校验存活及256×224，JNI再检查FP16并取得原生引用。无CPU像素数组或四圆参数。整窗opacity由显示侧控制，不经接口重绘Guest；几何关系、family与GPU遮罩生成属于spatial-window-host，不能按应用名称特判。
+- onFeatherContours透传v5共享不可变caster、进程内资源代际及行主序透视矩阵，每侧最多三个直接样本；onFeatherTransition保留v4清空/兼容入口。稳定WindowId、当前Surface handle与实际目标尺寸随消息传递，校验有限参数、来源数量、256×224及存活，JNI再校验FP16并取得引用；onFeatherBlend仍只传标量。无CPU像素或应用名特判，整体opacity由显示侧控制；几何/family与超过预算的完整GPU聚合属于spatial-window-host。

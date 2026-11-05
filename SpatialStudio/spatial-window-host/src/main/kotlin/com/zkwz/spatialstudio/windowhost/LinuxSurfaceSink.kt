@@ -38,6 +38,9 @@ interface LinuxSurfaceSink {
     fun onFeatherTransition(windowId: WindowId,width: Int,height: Int,mask: android.hardware.HardwareBuffer?,previous: android.hardware.HardwareBuffer?,blend: Float) {}
     fun onFeatherBlend(windowId: WindowId,width: Int,height: Int,blend: Float) {}
 
+    /** v5 shared immutable caster images and row-major projective matrices, at most three per side. */
+    fun onFeatherContours(windowId: WindowId,width: Int,height: Int,current: List<LinuxFeatherSample>,previous: List<LinuxFeatherSample>,blend: Float) {}
+
     /** User close intent, keeping the guest model and any save dialog alive. */
     fun requestApplicationClose(windowId: WindowId) {}
 
@@ -97,4 +100,9 @@ interface LinuxImeTarget {
     fun onImeEnable(purpose: Int, hint: Int)
     fun onImeDisable()
     fun onImeCursor(x: Int, y: Int, width: Int, height: Int, bufferWidth: Int, bufferHeight: Int)
+}
+
+/** GPU resource generation is stable across receivers and matrix-only changes; no raw native IDs. */
+data class LinuxFeatherSample(val buffer: android.hardware.HardwareBuffer,val generation: Long,val matrix: List<Float>) {
+    companion object {const val MAX_DIRECT_SOURCES=3}
 }

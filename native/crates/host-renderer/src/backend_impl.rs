@@ -153,8 +153,8 @@ pub trait RenderBackend {
 struct FeatherMask {
     width: i32,
     height: i32,
-    texture: Option<crate::feather::MaskTexture>,
-    previous: Option<crate::feather::MaskTexture>,
+    current: Vec<crate::feather::ProjectedMask>,
+    previous: Vec<crate::feather::ProjectedMask>,
     blend: f32,
 }
 
@@ -172,6 +172,7 @@ pub struct EglBackend {
     /// Shared antialiased content mask, applied once during the final GPU blit.
     rounded_blit: GlesTexProgram,
     occlusion: HashMap<WindowId, FeatherMask>,
+    mask_textures: crate::feather::MaskTextureCache,
     composed: HashMap<WindowId, (i32, i32, Rectangle<i32, Physical>, i32)>,
     /// L1 dmabuf texture-allocation cache (bounded, keyed by global ObjectId).
     /// Reused swapchain buffers update the cached texture every presentation.
@@ -214,20 +215,26 @@ impl EglBackend {
     /// Phase 3 device gate).
     pub fn init(readback_enabled: bool) -> Result<Self, RenderError> {
         let mut egl = crate::egl::init()?;
-        let rounded_blit = egl.renderer.compile_custom_texture_shader(
-            include_str!("rounded_blit.frag"),
-            &[
-                UniformName::new("content_rect", UniformType::_4f),
-                UniformName::new("corner_radius", UniformType::_1f),
-                UniformName::new("target_height", UniformType::_1f),
-                UniformName::new("mask_enabled", UniformType::_1f),
-                UniformName::new("target_width", UniformType::_1f),
-                UniformName::new("mask_texture", UniformType::_1i),
-                UniformName::new("previous_mask_enabled", UniformType::_1f),
-                UniformName::new("previous_mask_texture", UniformType::_1i),
-                UniformName::new("mask_blend", UniformType::_1f),
-            ],
-        )?;
+        let mut mask_uniforms = vec![
+            UniformName::new("content_rect", UniformType::_4f),
+            UniformName::new("corner_radius", UniformType::_1f),
+            UniformName::new("target_height", UniformType::_1f),
+            UniformName::new("target_width", UniformType::_1f),
+            UniformName::new("mask_blend", UniformType::_1f),
+        ];
+        for index in 0..6 {
+            mask_uniforms.push(UniformName::new(format!("mask{index}"), UniformType::_1i));
+            mask_uniforms.push(UniformName::new(
+                format!("enabled{index}"),
+                UniformType::_1f,
+            ));
+            for row in ["a", "b", "c"] {
+                mask_uniforms.push(UniformName::new(format!("{row}{index}"), UniformType::_3f));
+            }
+        }
+        let rounded_blit = egl
+            .renderer
+            .compile_custom_texture_shader(include_str!("rounded_blit.frag"), &mask_uniforms)?;
         let l2_formats = egl
             .dmabuf_texture_formats()
             .iter()
@@ -241,6 +248,7 @@ impl EglBackend {
             fbo: HashMap::new(),
             rounded_blit,
             occlusion: HashMap::new(),
+            mask_textures: Default::default(),
             composed: HashMap::new(),
             l1_cache: L1TextureCache::new(),
             l1_geometry_logged: HashSet::new(),
@@ -287,8 +295,20 @@ impl EglBackend {
                     FeatherMask {
                         width,
                         height,
-                        texture,
-                        previous,
+                        current: texture
+                            .into_iter()
+                            .map(|texture| crate::feather::ProjectedMask {
+                                texture,
+                                matrix: crate::feather::IDENTITY,
+                            })
+                            .collect(),
+                        previous: previous
+                            .into_iter()
+                            .map(|texture| crate::feather::ProjectedMask {
+                                texture,
+                                matrix: crate::feather::IDENTITY,
+                            })
+                            .collect(),
                         blend,
                     },
                 );
@@ -298,6 +318,53 @@ impl EglBackend {
             }
         }
     }
+    /// Import once per shared producer generation; matrix-only changes reuse the same EGLImage.
+    pub fn set_feather_contours(
+        &mut self,
+        id: &WindowId,
+        width: i32,
+        height: i32,
+        samples: Vec<crate::FeatherSample>,
+        current_count: usize,
+        blend: f32,
+    ) {
+        if self.targets.get(id).map(|t| (t.width(), t.height())) != Some((width, height))
+            || current_count > 3
+            || current_count > samples.len()
+            || samples.len() - current_count > 3
+        {
+            return;
+        }
+        if samples.is_empty() {
+            self.occlusion.remove(id);
+            self.mask_textures.prune();
+            return;
+        }
+        let imported = samples
+            .into_iter()
+            .map(|sample| self.mask_textures.import(&mut self.egl, sample))
+            .collect::<Result<Vec<_>, _>>();
+        match imported {
+            Ok(mut current) => {
+                let previous = current.split_off(current_count);
+                self.occlusion.insert(
+                    id.clone(),
+                    FeatherMask {
+                        width,
+                        height,
+                        current,
+                        previous,
+                        blend,
+                    },
+                );
+            }
+            Err(error) => {
+                tracing::error!(name:"feather_contour_import",window_id=id.0,error=%error)
+            }
+        }
+        self.mask_textures.prune();
+    }
+
     pub fn set_feather_blend(&mut self, id: &WindowId, width: i32, height: i32, blend: f32) {
         if let Some(mask) = self.occlusion.get_mut(id) {
             if (mask.width, mask.height) == (width, height) {
@@ -647,7 +714,7 @@ impl RenderBackend for EglBackend {
                 .map_err(RenderError::Render)?;
             if request.content_corner_radius > 0 || occlusion.is_some() {
                 let rect = request.content_rect;
-                let uniforms = vec![
+                let mut uniforms = vec![
                     Uniform::new(
                         "content_rect",
                         [
@@ -659,56 +726,52 @@ impl RenderBackend for EglBackend {
                     ),
                     Uniform::new("corner_radius", request.content_corner_radius as f32),
                     Uniform::new("target_height", request.height as f32),
-                    Uniform::new(
-                        "mask_enabled",
-                        if occlusion.as_ref().is_some_and(|m| m.texture.is_some()) {
-                            1f32
-                        } else {
-                            0f32
-                        },
-                    ),
                     Uniform::new("target_width", request.width as f32),
-                    Uniform::new("mask_texture", 1i32),
-                    Uniform::new(
-                        "previous_mask_enabled",
-                        if occlusion.as_ref().is_some_and(|m| m.previous.is_some()) {
-                            1f32
-                        } else {
-                            0f32
-                        },
-                    ),
-                    Uniform::new("previous_mask_texture", 2i32),
                     Uniform::new("mask_blend", occlusion.as_ref().map_or(1f32, |m| m.blend)),
                 ];
+                for index in 0..6 {
+                    let sample = occlusion.as_ref().and_then(|m| {
+                        if index < 3 {
+                            m.current.get(index)
+                        } else {
+                            m.previous.get(index - 3)
+                        }
+                    });
+                    uniforms.push(Uniform::new(format!("mask{index}"), (index + 1) as i32));
+                    uniforms.push(Uniform::new(
+                        format!("enabled{index}"),
+                        if sample.is_some() { 1f32 } else { 0f32 },
+                    ));
+                    let matrix = sample.map_or(crate::feather::IDENTITY, |s| s.matrix);
+                    for (row, offset) in [("a", 0), ("b", 3), ("c", 6)] {
+                        uniforms.push(Uniform::new(
+                            format!("{row}{index}"),
+                            [matrix[offset], matrix[offset + 1], matrix[offset + 2]],
+                        ));
+                    }
+                }
                 frame.override_default_tex_program(self.rounded_blit.clone(), uniforms);
             }
             let previous = frame
                 .with_context(|gl| unsafe {
                     use smithay::backend::renderer::gles::ffi as g;
                     let mut active = 0;
-                    let mut binding = 0;
-                    let mut previous_binding = 0;
+                    let mut bindings = [0i32; 6];
                     gl.GetIntegerv(g::ACTIVE_TEXTURE, &mut active);
-                    gl.ActiveTexture(g::TEXTURE1);
-                    gl.GetIntegerv(g::TEXTURE_BINDING_2D, &mut binding);
-                    gl.BindTexture(
-                        g::TEXTURE_2D,
-                        occlusion
-                            .as_ref()
-                            .and_then(|m| m.texture.as_ref())
-                            .map_or(0, |t| t.id()),
-                    );
-                    gl.ActiveTexture(g::TEXTURE2);
-                    gl.GetIntegerv(g::TEXTURE_BINDING_2D, &mut previous_binding);
-                    gl.BindTexture(
-                        g::TEXTURE_2D,
-                        occlusion
-                            .as_ref()
-                            .and_then(|m| m.previous.as_ref())
-                            .map_or(0, |t| t.id()),
-                    );
+                    for (index, binding) in bindings.iter_mut().enumerate() {
+                        gl.ActiveTexture(g::TEXTURE0 + index as u32 + 1);
+                        gl.GetIntegerv(g::TEXTURE_BINDING_2D, binding);
+                        let sample = occlusion.as_ref().and_then(|m| {
+                            if index < 3 {
+                                m.current.get(index)
+                            } else {
+                                m.previous.get(index - 3)
+                            }
+                        });
+                        gl.BindTexture(g::TEXTURE_2D, sample.map_or(0, |s| s.texture.id()));
+                    }
                     gl.ActiveTexture(active as u32);
-                    (active, binding, previous_binding)
+                    (active, bindings)
                 })
                 .map_err(RenderError::Import)?;
             let drawn = frame.render_texture_at(
@@ -724,10 +787,10 @@ impl RenderBackend for EglBackend {
             frame
                 .with_context(|gl| unsafe {
                     use smithay::backend::renderer::gles::ffi as g;
-                    gl.ActiveTexture(g::TEXTURE1);
-                    gl.BindTexture(g::TEXTURE_2D, previous.1 as u32);
-                    gl.ActiveTexture(g::TEXTURE2);
-                    gl.BindTexture(g::TEXTURE_2D, previous.2 as u32);
+                    for (index, binding) in previous.1.iter().enumerate() {
+                        gl.ActiveTexture(g::TEXTURE0 + index as u32 + 1);
+                        gl.BindTexture(g::TEXTURE_2D, *binding as u32);
+                    }
                     gl.ActiveTexture(previous.0 as u32);
                 })
                 .map_err(RenderError::Import)?;

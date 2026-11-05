@@ -34,6 +34,16 @@ pub enum ControlMsg {
         previous: Option<host_renderer::FeatherBuffer>,
         blend: f32,
     },
+    /// v5 shared GPU caster images + projective rows; no receiver raster required.
+    FeatherContours {
+        window_id: WindowId,
+        handle: SurfaceHandle,
+        width: i32,
+        height: i32,
+        samples: Vec<host_renderer::FeatherSample>,
+        current_count: usize,
+        blend: f32,
+    },
     /// Uniform-only progress; does not acquire/import another HardwareBuffer.
     FeatherBlend {
         window_id: WindowId,

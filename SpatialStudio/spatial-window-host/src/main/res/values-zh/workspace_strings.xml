@@ -3,6 +3,9 @@
     <string name="model_window_actions">操作</string>
     <string name="model_minimize">最小化</string>
     <string name="model_close">关闭</string>
+    <string name="model_back">后退</string>
+    <string name="model_pin">置顶</string>
+    <string name="model_unpin">取消置顶</string>
     <string name="model_translation">翻译</string>
     <string name="model_keyboard">键盘</string>
     <string name="model_window_list">窗口列表</string>

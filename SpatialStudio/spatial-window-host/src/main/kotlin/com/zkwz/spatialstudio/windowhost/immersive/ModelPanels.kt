@@ -1,6 +1,5 @@
 package com.zkwz.spatialstudio.windowhost
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -211,7 +210,7 @@ fun WorkspaceAugment(
                 com.pico.spatial.ui.foundation.window.WindowSizeBehaviors.MatchContainerHeight -> Modifier.height((geometry?.heightPx?:1).toDp())
                 else -> Modifier
             }}
-            Box(sizing.then(if(enableMaterialBackground)Modifier.background(workspaceComponentColors().fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))else Modifier)) {content()}
+            Box(sizing.then(if(enableMaterialBackground)Modifier.workspacePanelBackground(RoundedCornerShape(cornerRadius))else Modifier)) {content()}
         }
     }
 }
@@ -221,7 +220,7 @@ fun WorkspaceAugment(
 fun WorkspaceAlertDialog(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
     if (LocalModelPanelContext.current == null) BasicAlertDialog(onDismissRequest = onDismissRequest, dialogContent = content)
     else ModelPanel(ModelPanelAnchor.CENTER, modal = true, widthM = .56f, onDismiss = onDismissRequest) {
-        Column(Modifier.width(480.dp).background(workspaceComponentColors().fillLight.copy(alpha=.94f), RoundedCornerShape(20.dp))) { content() }
+        Column(Modifier.width(480.dp).workspacePanelBackground(RoundedCornerShape(20.dp))) { content() }
     }
 }
 
@@ -233,7 +232,7 @@ fun ModelPopup(content: @Composable () -> Unit) = ModelPanel(ModelPanelAnchor.RI
 fun ModelToast(message: String, onFinished: () -> Unit) {
     LaunchedEffect(message) { delay(3500); onFinished() }
     ModelPanel(ModelPanelAnchor.BOTTOM, widthM = .5f) {
-        com.pico.spatial.ui.design.Text(message, modifier = Modifier.background(workspaceComponentColors().fillLight.copy(alpha=.94f), RoundedCornerShape(12.dp)).padding(12.dp))
+        com.pico.spatial.ui.design.Text(message, modifier = Modifier.workspacePanelBackground(RoundedCornerShape(12.dp)).padding(12.dp))
     }
 }
 
@@ -307,7 +306,7 @@ fun WorkspaceSpatialPopup(
             val minWidth=defaultMinWidth.takeIf {it!=Dp.Unspecified}?:0.dp
             val minHeight=defaultMinHeight.takeIf {it!=Dp.Unspecified}?:0.dp
             Box(modifier.defaultMinSize(minWidth,minHeight).then(if(disableMaterialBackground)Modifier else
-                Modifier.background(workspaceComponentColors().fillLight.copy(alpha=.94f),RoundedCornerShape(cornerRadius))),content=content)
+                Modifier.workspacePanelBackground(RoundedCornerShape(cornerRadius))),content=content)
         }
     }
 }

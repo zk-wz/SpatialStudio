@@ -146,4 +146,4 @@ PointerAxis的Finger双轴零值表示显式结束/取消，转换为两轴axis_
 
 - xdg_toplevel Activated只随真实seat focus同步，popup/subsurface解析到所属toplevel；创建时不预设激活，失焦须清除，visibility/resize不得重发陈旧激活状态。SeatHandler.focus_changed持有keyboard锁，只使用回调传入的surface，不回读keyboard.current_focus。
 
-- FeatherMask为v4新旧不可变GPU遮罩呈现效果，FeatherBlend只更新标量而不导入HB，先校验当前SurfaceHandle，每窗口只保留最新状态并在既有timer合并处理。缓存效果呈现不走render_current/mark_group_presented，不移除真实内容的deferred状态，也不发送首帧/configure确认；正常内容成功呈现后消耗同窗待处理效果，关闭清理。
+- FeatherContours为v5共享caster代际/投影矩阵与新旧混合，FeatherMask保留v4清空/兼容，FeatherBlend只更新标量。先校验当前SurfaceHandle，每窗口保留最新状态，控制消息本批只注册一次Calloop idle合并呈现，纯效果不等16ms维护timer；Guest frame callback、关闭/延期及后台节流仍由原timer推进。缓存效果呈现不走render_current/mark_group_presented，不移除真实内容的deferred状态，也不发送首帧/configure确认；正常内容成功呈现后消耗同窗待处理效果，关闭清理。

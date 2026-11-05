@@ -1,6 +1,6 @@
 # SpatialDesktop 当前进展
 
-> 更新：2026-11-04；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
+> 更新：2026-11-05；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
 
 ## 当前阶段
 
@@ -10,6 +10,10 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 
 ## 当前结果
 
+- Full面板材质：用户确认前版方向正确；现增强至约10%透色、三段柔和渐变和固定细颗粒，公共样式与画刷入口覆盖同类组件，附[复用指南](../guides/SPATIAL-PANEL-STYLE.md)。Debug、模块、shader静态编译及样式检查通过，固定成品保留数据仅安装；未启动或测试，增强观感和羽化待用户手测，见[P6-039](phases/phase-6.md)与[交付](../research/device-validation-phase6.md#full统一面板样式增强静态交付)。
+
+- Full底部标题条：用户报告注视仍似需先点击。现移除底条对鼠标来源锁存的采样/视觉门控，获权且Full前台持续提供真实视线，空闲注视无需点击直接展开，25ms指数响应；普通控件互斥及捕获保护保持。Debug/模块/规格源码编译与静态检查通过，保留数据仅安装，未启动或测试；实际注视时延及既有置顶/拖动问题待用户复验，见[P6-051](phases/phase-6.md)及[交付](../research/device-validation-phase6.md#full-stage底条注视无需点击静态修订)。
+
 - 对照窗入口：按用户要求移除自动打开钩子，启动应用/进入Full不弹两个Debug对照窗，保留控制面板手动打开/恢复。Debug/模块/规格源码编译及APK静态检查通过，已保留数据--no-launch安装；未启动或测试。本会话对照场景、线程修正及羽化回归记录归纳提交，原卡顿继续开放，见[交付记录](../research/device-validation-phase6.md#full-stage对照窗口改为手动打开与会话提交)。
 
 - Full持续使用闪退：用户报告使用一段时间后退出，既有crash为主线程RecordingCanvas原生SIGSEGV，与入口IO异常不同。已修正Host共享Compose节点跨线程提交/清理风险，统一Main Handler并保留原捕获、羽化及最新待帧；Debug/模块/规格源码编译、字节码及APK静态检查通过，已保留数据--no-launch安装。未主动启动或测试，唯一根因、持续稳定及UI等待成本待用户确认，见[记录](../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)。
@@ -18,7 +22,7 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 
 - 应用中心编译：删除Debug配置生成中的本机目录验签、环境版本/应用清单比对及包检查，APK编译不再依赖本机目录与261103同步；Python语法、TODO、Debug构建及模块边界检查通过，已保留数据仅安装。网络下载及安装检查保持，未启动或运行测试，见[P6.1-023](phases/phase-6.1.md)。
 
-- 羽化更新：用户反馈组合优化版全部羽化/遮挡消失；已撤回四个文件的shader/绑定缓存、布局/投影复用、矩形命中快路、控制叶绘制和独立fence等待改动，逐字恢复优化前快照。恢复版Debug/模块/规格源码编译及静态校验通过，已保留数据--no-launch安装；未启动或测试，效果恢复待用户手测，原卡顿仍开放，后续逐项实施，见[专项](phases/phase-6-rendering.md)及[交付记录](../research/device-validation-phase6.md#full-stage遮挡羽化更新优化静态交付)。
+- 羽化更新：用户确认最新版本“不再卡顿”。动态诊断定位交叠时同步上传命中Mesh等待和标题条显隐触发整组Attachment布局，已改为共享精确碰撞实例及Stage帧显隐。Debug/模块/2项几何测试通过并保留数据安装，30秒回放Main平均6.420ms、峰24.237ms，522次主体射线零差错；原70～90ms周期长帧未再现。当前故障已获用户验收，附件、多窗口、长稳与后台遮罩迟滞继续开放，见[证据](../research/device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
 
 - 渲染对照：用户确认原Host/Linux动画均非常流畅；现将两窗扩大到首页同级，加入四列48卡片、分类及滚动，提供持续预览、悬停与点击反馈。Debug/模块/规格编译和本轮定向UI样式检查通过，已保留数据仅安装；未启动或测试，密集场景表现待用户确认，见[P6-041](phases/phase-6-rendering.md)及[交付记录](../research/device-validation-phase6.md#full-stage对照窗口放大与密集卡片静态交付)。
 

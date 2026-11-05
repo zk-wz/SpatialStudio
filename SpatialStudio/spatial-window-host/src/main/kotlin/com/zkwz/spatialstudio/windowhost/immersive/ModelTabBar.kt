@@ -47,7 +47,7 @@ internal fun ModelTabBarContent(tabs: List<WorkspaceTab>) {
     val extraAlpha by animateFloatAsState(if(region.hovered)1f else 0f,
         tween(TabExpansionMillis,if(region.hovered)TabBarDefaults.ExpandedAlphaShowDelayMillis else TabBarDefaults.ExpandedAlphaHideDelayMillis,TabExpansionCurve),label="model-tab-extra")
     ModelPresentationFrame(expansion,extraAlpha)
-    val background=TabBarDefaults.TabBarContainerBgColor
+    val background=rememberWorkspacePanelBrush()
     val extra=tabs.firstOrNull {it.selected}?.extra
     Column(Modifier.height(mainHeight+extraHeight).onGloballyPositioned(region::update).spatialHoverEffect()
         .drawWithContent {
@@ -55,7 +55,7 @@ internal fun ModelTabBarContent(tabs: List<WorkspaceTab>) {
             val radius=TabBarDefaults.TabBarCornerRadius.toPx()
             val clip=Path().apply {addRoundRect(RoundRect(Rect(0f,0f,size.width,visible),CornerRadius(radius)))}
             clipPath(clip) {
-                drawRoundRect(background,cornerRadius=CornerRadius(radius),size=androidx.compose.ui.geometry.Size(size.width,visible))
+                drawRoundRect(brush=background,cornerRadius=CornerRadius(radius),size=androidx.compose.ui.geometry.Size(size.width,visible))
                 this@drawWithContent.drawContent()
             }
         },horizontalAlignment=Alignment.CenterHorizontally) {

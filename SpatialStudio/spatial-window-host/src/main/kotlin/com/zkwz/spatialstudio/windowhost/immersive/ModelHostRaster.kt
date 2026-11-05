@@ -22,6 +22,8 @@ import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
+internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,val alpha: Float)
+
 /** GPU-only presentation of the actual recorded UI. AttachmentPanel retains all layout/input ownership. */
 internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner: WindowId?) : AutoCloseable {
     private val drawable=Entity()
@@ -34,6 +36,13 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     var hoverPosition by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
     var gazePosition by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
     private val maskShader=ModelMaskShader()
+    var effects: ()->ModelHostEffect = {ModelHostEffect(null,null,1f,1f)}
+    private val opacity=OpacityControllerComponent(1f).also {drawable.components.set(it)}
+    private var appliedAlpha=1f
+    private data class Source(val layer: GraphicsLayer,val target: Target,val density: Density,
+        val direction: LayoutDirection,val onCommit: ()->Unit)
+    private var source: Source?=null
+    private var appliedEffect: ModelHostEffect?=null
     private val redraw=mutableLongStateOf(0L)
     fun requestFrame() {if(!closed)redraw.longValue++}
     private val sorting=SortAsUIElementComponent(0f).also {drawable.components.set(it)}
@@ -42,6 +51,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     val visible get()=drawable.enabled && target?.framed==true
     val inputSize get()=target?.let {androidx.compose.ui.unit.IntSize(it.width,it.height)}
     private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
+    val nativeDrag=owner!=null && key==ImmersiveScene.chromeKey(owner,ModelChromePart.TITLE)
     private var hitLease: AutoCloseable?=null
     private class Target(private val handler: Handler,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {
         val texture=SurfaceRenderTexture(width,height).also {it.toGlobal()}
@@ -60,12 +70,12 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             val previous=currentRoot
             renderer.setContentRoot(node)
             currentRoot=node
-            val flags=renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime()).setFrameCommitCallback(
+            val flags=ModelRenderTrace.section("ss.host.sync") {renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime()).setFrameCommitCallback(
                 java.util.concurrent.Executor {handler.post(it)}) {
                 // The current root remains the renderer's source for autonomous redraws (e.g. video).
                 // Release only the root superseded by this committed frame.
                 previous?.discardDisplayList();if(!closed)commit()
-            }.syncAndDraw()
+            }.syncAndDraw()}
             check(flags and (HardwareRenderer.SYNC_CONTEXT_IS_STOPPED or HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND)==0) {"Host GPU surface unavailable"}
             if(flags and (HardwareRenderer.SYNC_REDRAW_REQUESTED or HardwareRenderer.SYNC_FRAME_DROPPED)!=0)
                 handler.post {if(!closed)requestDraw()}
@@ -80,15 +90,16 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             }
         }
     }
-    private data class Frame(val target: Target,val node: RenderNode,val commit: ()->Unit)
+    private data class Frame(val source: Source,val effect: ModelHostEffect)
     private val lock=Any()
     private var latest: Frame?=null
     private var queued=false
     private var lastFailure=0L
     init {
         scene.owner.addChild(drawable);drawable.enabled=false
+        if(nativeDrag)owner?.let {scene.windows[it]}?.let {scene.targets[drawable]=ModelHit(it,ModelControl.DRAG)}
         if(!body)hitLease=scene.hitPlanes.register(key,owner?:key,drawable,
-            {target?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},{visible},{scene.inputChildOrder(key)})
+            {target?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},{visible},{if(nativeDrag)2 else scene.inputChildOrder(key)})
     }
     fun bind(entity: Entity?) {if(!closed && parent!==entity){parent=entity;syncPose()}}
     fun syncPose() {
@@ -138,8 +149,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         return source.convertPositionTo(Vector3((position.x/output.width-.5f)*output.widthM,
             (.5f-position.y/output.height)*output.heightM,position.z*output.widthM/output.width),scene.owner)
     }
-    fun draw(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,
-        mask: ModelFeatherMask?=null,alpha: Float=1f,previousMask: ModelFeatherMask?=null,maskBlend: Float=1f,onCommit: ()->Unit = {}) {
+    fun draw(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,onCommit: ()->Unit = {}) {
         if(closed || width<=0 || height<=0)return
         redraw.longValue
         val content=scene.content?:return
@@ -153,33 +163,73 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             target=output;drawable.components.set(VideoComponent(output.mesh,output.material))
             previous?.let {retired+=it to (scene.presentationFrame+2)}
         }
+        // Copy scalar density: never retain a DrawScope/ContentDrawScope for a later callback.
+        val captured=Source(layer,output,Density(density.density,density.fontScale),direction,onCommit)
+        source=captured
+        val effect=androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {effects()}
+        applyOpacity(effect.alpha)
+        present(captured,effect)
+    }
+    /** Stage effects invalidate the output only. The live Compose content is captured by drawWithContent. */
+    fun presentEffects() {
+        if(closed)return
+        val effect=effects()
+        applyOpacity(effect.alpha)
+        val captured=source?:return
+        val previous=appliedEffect
+        if(previous!=null && previous.mask===effect.mask && previous.previous===effect.previous && previous.blend==effect.blend)return
+        present(captured,effect)
+    }
+    private fun applyOpacity(alpha: Float) {
+        val value=(alpha*scene.pinnedFocusAlpha(owner)).coerceIn(0f,1f)
+        if(value!=appliedAlpha){opacity.opacity=value;appliedAlpha=value}
+    }
+    fun releaseSource(layer: GraphicsLayer) {
+        if(source?.layer===layer) {
+            source=null;appliedEffect=null
+            synchronized(lock){latest=null}
+        }
+    }
+    private fun present(source: Source,effect: ModelHostEffect) {
+        if(closed || source.target.closed || target!==source.target || source.layer.isReleased)return
+        appliedEffect=effect
+        // Merge before recording the final node; a content draw and an effect tick may share one frame.
+        synchronized(lock) {
+            latest=Frame(source,effect)
+            if(queued)return
+            queued=true
+        }
+        handler.post(::drain)
+    }
+    private fun record(source: Source,effect: ModelHostEffect): RenderNode = ModelRenderTrace.section("ss.host.record") {recordFrame(source,effect)}
+    private fun recordFrame(source: Source,effect: ModelHostEffect): RenderNode {
+        val output=source.target
+        val width=output.width;val height=output.height
+        val mask=effect.mask;val previousMask=effect.previous;val maskBlend=effect.blend
         val node=RenderNode("host-ui-recording").apply {setPosition(0,0,width,height)}
         val canvas=node.beginRecording(width,height)
         canvas.drawColor(Color.TRANSPARENT,BlendMode.CLEAR)
-        val checkpoint=if(mask!=null || previousMask!=null || alpha<1f)canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),
-            Paint().apply {this.alpha=(alpha.coerceIn(0f,1f)*255).toInt()})else canvas.save()
+        val checkpoint=if(mask!=null || previousMask!=null)canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)else canvas.save()
         // Recording a hardware layer into another hardware canvas does not read pixels back.
-        CanvasDrawScope().draw(density,direction,Canvas(canvas),Size(width.toFloat(),height.toFloat())) {drawLayer(layer)}
+        CanvasDrawScope().draw(source.density,source.direction,Canvas(canvas),Size(width.toFloat(),height.toFloat())) {drawLayer(source.layer)}
         if(mask!=null || previousMask!=null)canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply {
             shader=maskShader.shader(mask,width.toFloat(),height.toFloat(),previous=previousMask,blend=maskBlend);blendMode=BlendMode.DST_OUT
         })
         canvas.restoreToCount(checkpoint)
         node.endRecording()
-        val frame=Frame(output,node) {if(!closed && target===output){output.framed=true;onCommit()}}
-        synchronized(lock) {
-            latest?.node?.discardDisplayList();latest=frame
-            if(queued)return
-            queued=true
-        }
-        // This tree references live Compose RenderNodes. Submission and retirement share their UI thread.
-        handler.post(::drain)
+        return node
     }
     private fun drain() {
         val frame=synchronized(lock){val next=latest;latest=null;next}
-        if(frame!=null) {
-            try {frame.target.render(frame.node) {handler.post(frame.commit)}}
+        if(frame!=null && !closed && target===frame.source.target && !frame.source.target.closed && !frame.source.layer.isReleased) {
+            var node: RenderNode?=null
+            try {
+                val output=frame.source.target
+                node=record(frame.source,frame.effect)
+                output.render(node) {if(!closed && target===output){output.framed=true;frame.source.onCommit()}}
+            }
             catch(error: Exception) {
-                frame.target.discardIfUnused(frame.node)
+                node?.let {frame.source.target.discardIfUnused(it)}
                 val now=java.lang.System.nanoTime()
                 if(now-lastFailure>2_000_000_000L) {
                     lastFailure=now
@@ -197,9 +247,10 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     override fun close() {
         if(closed)return
         scene.uiInput.retire(this)
+        if(nativeDrag)scene.targets.remove(drawable)
         hitLease?.close();hitLease=null
-        closed=true;hoverPosition=null;gazePosition=null
-        synchronized(lock){latest?.node?.discardDisplayList();latest=null}
+        closed=true;hoverPosition=null;gazePosition=null;source=null;appliedEffect=null;effects={ModelHostEffect(null,null,1f,1f)}
+        synchronized(lock){latest=null}
         drawable.removeFromParent();drawable.destroy();parent=null;inputView=null;maskShader.clear()
         target?.close();target=null;retired.forEach {it.first.close()};retired.clear()
     }

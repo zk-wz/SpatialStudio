@@ -1,11 +1,13 @@
 # Phase 6 Full Stage渲染优化专项 TODO
 
-> 更新：2026-11-04
+> 更新：2026-11-05
 > 阶段状态：进行中
 
-用户后续提到“优化full stage的渲染策略”“Full Stage渲染优化”时，从本文继续；所属主任务为[P6-039](phase-6.md)，技术分析见[渲染链路](../../research/full-stage-frame-pipeline.md)。本清单是Phase 6专项任务的唯一位置，不在其它文档复制勾选状态。
+用户后续提到“优化full stage的渲染策略”“Full Stage渲染优化”时，从本文继续；所属主任务为[P6-039](phase-6.md)，技术分析见[渲染链路](../../research/full-stage-frame-pipeline.md)及[羽化全链路审查](../../research/full-stage-feather-pipeline-review.md)。本清单是Phase 6专项任务的唯一位置，不在其它文档复制勾选状态。
 
 ## 当前验收基线
+
+2026-11-05，用户确认最新羽化卡顿修复版“不再卡顿”。P6-045/P6-049的本次交叠/周期性长停顿已获验收；剩余缓存优化、SDK帧尾等待、后台遮罩新鲜度和长稳不据此完成。详细原因和30秒量测见[动态定位](../../research/full-stage-feather-pipeline-review.md#2026-11-05运行定位与修复)。
 
 用户确认两类原动画窗口均非常流畅，要求放大并提高卡片密度；原可见路径恢复版也获反馈明显改善、流畅度接近原生；该Debug成品SHA-256为5cb4653078a923e1b14a84fd69bf3ed68ad3bf1a3f5129a2887e3a81c32e18b4。这是用户主观反馈，不是帧率/GPU耗时测量。新增嵌套Compose绘制宿主与帧末提交器曾导致全透明，已撤回；没有证据证明PICO根标记是唯一原因，不再基于此断言重构。
 
@@ -19,7 +21,7 @@ Host与Linux两个对照窗口仅通过Debug常驻控制面板手动打开，启
 
 ## 实施顺序与约束
 
-用户报告本轮优化版全部羽化和遮挡消失；缓存、评估复用、命中快路及fence调度的组合改动已撤回，四个文件恢复到优化前源码快照。先由用户确认效果恢复，再每批只实施一类可独立撤回的机制，优先shader创建及固定绘制对象分配；布局跳过、命中资源替换和GPU完成调度独立交付。正文/效果分离及GPU pass串联继续后续评估，不降低分辨率、羽化刷新率或改变滚动物理来冒充优化。
+用户已授权本轮Debug动态诊断。30秒Trace确认P6-045部分命中网格同步上传占Main等待，池化后再定位P6-049标题条显隐触发整组Attachment布局；两项已修复并完成有限回放。最终2154个Main帧平均6.420ms、最长24.237ms、7帧超13.89ms，无运行期Mesh上传或整工作区重组；主体522次射线检查零差错。原周期性70～90ms帧未在本轮再现，用户随后确认“不再卡顿”；多附件、长稳及后台遮罩迟滞仍待验，见[运行证据](../../research/device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
 
 Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享轮廓及未变轮廓复用已存在，不重复列为新增收益。单队列不等于已证瓶颈，syncAndDraw不等于等待最终显示。缓存有界并尊重GPU纹理/节点所有权；禁止直接删除fence等待或在真实内容前伪造首帧。所有条目默认静态分析、代码修改、Debug构建和--no-launch保留数据安装，再交用户手测；未获当前会话测试授权不执行动态测试，Release不在范围。
 
@@ -33,19 +35,21 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 进展：2026-11-04｜用户确认原两窗非常流畅；现放大到首页同级规格，补四列48卡片、分类及滚动，Host使用Compose懒网格，Linux只批绘可见卡片及文字。Debug/模块/规格编译、本轮定向UI样式和静态检查通过，保留数据仅安装；未启动或测试，用户随后确认放大后的两窗、动画和普通拖动均流畅，但交叠羽化变化明显卡顿；对照已可用于手测，性能未量化；按最新要求移除自动打开钩子，仅保留控制面板手动入口。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[密集卡片交付](../../research/device-validation-phase6.md#full-stage对照窗口放大与密集卡片静态交付)；[操作指南](../../guides/FULL-STAGE-RENDER-COMPARISON.md)
 - [ ] `P6-042` Host完成回调和调度对象复用
-  - 状态：待办
-  - 优先级：P1
+  - 状态：进行中
+  - 优先级：P2
   - 依赖：P6-041
   - 验收：主线程完成通知只投递一次，复用Handler/Executor，保留目标实例和真实首帧检查。
-  - 进展：2026-11-04｜已静态确认完成回调存在两次主线程投递；尚未修改。
+  - 进展：2026-11-05｜随最终录制前合并移除commit回调的第二次Main投递；Target真实提交回调直接执行，线程归属不变。每请求Executor对象复用仍待独立处理，实际收益未测。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)
+
 - [ ] `P6-043` 羽化shader输入与矩阵绑定缓存
-  - 状态：待办
-  - 优先级：P1
+  - 状态：进行中
+  - 优先级：P2
   - 依赖：P6-041
   - 验收：相同遮罩/矩阵只更新blend，来源与接收者shader跨更新复用，输入缓存有界且随图像退役，不改变采样数学。
-  - 进展：2026-11-04｜用户反馈组合优化版全部羽化/遮挡消失；已撤回持久shader及绑定缓存，恢复原实现。具体失败环节未确认，待恢复版手测后单独实施。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[遮挡更新优化](../../research/full-stage-feather-update-optimization.md)
+  - 进展：2026-11-04｜按用户最新要求推送后继续优化，本批仅让每个GPU接收者及过渡快照复用原ModelMaskShader，沿用最多8种程序缓存；仍完整重绑所有纹理/矩阵/uniform。不恢复布局跳过、矩形碰撞快路或独立fence线程，触发/曲线/刷新保持；Debug/模块/规格源码编译、源码及APK静态检查通过，保留数据--no-launch安装，未运行测试；效果和实际收益待用户手测，输入绑定跳过未实施。
+  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[遮挡更新优化](../../research/full-stage-feather-update-optimization.md)；[独立程序复用交付](../../research/device-validation-phase6.md#full-stage羽化接收程序独立复用静态交付)
+
 - [ ] `P6-044` 控件固定路径和离屏层按需复用
   - 状态：待办
   - 优先级：P2
@@ -54,12 +58,13 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 进展：2026-11-04｜随组合优化回归撤回固定Path/Paint复用及无mask省略saveLayer，恢复原控制叶绘制；待用户确认羽化恢复后独立实施。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[遮挡更新优化](../../research/full-stage-feather-update-optimization.md)
 - [ ] `P6-045` 主体成员顺序与几何不变量缓存
-  - 状态：待办
-  - 优先级：P2
+  - 状态：进行中
+  - 优先级：P1
   - 依赖：P6-041
-  - 验收：复用相同布局和投影结果，精确矩形剩余区域使用等价薄盒，斜边保留原网格；成员/priority不变量缓存继续完善，视角相关变换、命中优先级及回调重入快照语义保持。
-  - 进展：2026-11-04｜随组合优化回归撤回布局跳过、投影缓存及矩形命中快路，恢复原评估和网格路径；实际显示/命中待用户确认，不记优化收益。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[遮挡更新优化](../../research/full-stage-feather-update-optimization.md)
+  - 验收：精确投影差集使用可复用碰撞实例，拖动期不上传新MeshResource；保持视角变换、主体优先级、实体指针平面与关闭释放；成员/priority不变量缓存继续完善。
+  - 进展：2026-11-05｜真机确认616次上传累计4.084秒，约92%Sleeping；改为Scene共享六顶点凸三棱柱及成员叶池，三角形按最长边高精确拆分并仅更新正变换。2000组随机几何断言通过，最终回放运行期上传为0，522次主体射线检查零差错；用户确认当前羽化卡顿已消失；更多附件、实体手势及复杂成员缓存仍开放。
+  - 证据：[全链路审查](../../research/full-stage-feather-pipeline-review.md#2026-11-05运行定位与修复)；[运行记录](../../research/device-validation-phase6.md#full-stage羽化动态定位与命中池修复)
+
 - [ ] `P6-046` 羽化着色的保守范围裁剪
   - 状态：待办
   - 优先级：P2
@@ -68,30 +73,48 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 进展：2026-11-04｜当前整窗遮罩着色；收益随覆盖率变化，尚未修改。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)
 - [ ] `P6-047` 正文录制与效果更新分离
-  - 状态：待办
-  - 优先级：P2
-  - 依赖：P6-042、P6-043
-  - 验收：保留原内容捕获入口，内容更新不遗漏；效果变化不重复正文录制，节点所有权与生命周期闭合。
-  - 进展：2026-11-04｜逐帧最终RenderNode及效果触发正文捕获可减少；此前相关重构出现透明回归，须独立实施。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)
-- [ ] `P6-048` GPU遮罩pass依赖串联
-  - 状态：待办
-  - 优先级：P2
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-041、P6-049
+  - 验收：保持原宿主与真实内容捕获，静止正文不因mask/blend/alpha变化再次录制；内容失效、输入和生命周期完整，明确整窗输出仍有成本。
+  - 进展：2026-11-05｜正文/效果分离、录制前合并及可见叶opacity已构建仅安装；用户复验羽化卡顿仍未解决。局部mask仍整窗离屏回放/提交，不能据正文复用认定主瓶颈消除；其它画面/动画未补验。
+  - 证据：[全链路审查](../../research/full-stage-feather-pipeline-review.md)；[静态交付](../../research/device-validation-phase6.md#full-stage羽化链路分离与共享轮廓静态交付)
+
+- [ ] `P6-048` GPU遮罩采样与pass依赖优化
+  - 状态：进行中
+  - 优先级：P1
   - 依赖：P6-041
-  - 验收：保持四pass数学/精度，减少CPU往返并以正确GPU依赖及最终fence发布，不嵌套扩大采样量。
-  - 进展：2026-11-04｜随组合优化回归撤回独立CPU fence等待线程，恢复原串行队列等待；不能静态确认该项是否为回归根因。跨pass GPU依赖串联尚未实施。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[遮挡更新优化](../../research/full-stage-feather-update-optimization.md)
+  - 验收：保持扩边/模糊核及真实GPU依赖；优先减少逐pass CPU完成往返和临时资源，再评估采样；不递归放大采样或提前发布。
+  - 进展：2026-11-05｜合并采样版已静态编译、构建及仅安装，像素/收益未验；用户要求转向全链路。现确认caster四pass逐步完成、接收烘焙及整批发布依赖；下一步评估有序GPU图和最终完成合同，未删除现有fence。
+  - 证据：[全链路审查](../../research/full-stage-feather-pipeline-review.md)；[合并采样交付](../../research/device-validation-phase6.md#full-stage羽化模糊合并采样静态交付)
+
 - [ ] `P6-049` 帧时间和RenderNode线程所有权
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-041
   - 验收：源节点更新/同步所有权明确，frame时间有证据，保留无阻塞关闭及真实commit，不改变UI宿主。
-  - 进展：2026-11-04｜用户报告持续使用后原生绘制SIGSEGV，优先修正线程契约：原捕获不变，Host共享Compose子树的提交、退役和销毁统一Main Handler，保留最新待帧及真实commit。Debug编译通过，运行与主线程等待成本待用户手测；唯一崩溃根因及帧时间仍未证明，不宣称性能改善。
+  - 进展：2026-11-05｜Main记录/提交/退役所有权保持；动态定位标题条chromeVisible传播到整个Attachment布局，派生布尔仍在9次显隐切换产生74～91ms帧，现将显隐移出ModelWindowLayout，由Stage tick更新固定可见叶。最终30秒整工作区重组为0，Main平均6.420ms、最长24.237ms；最长残余主要为SDK帧尾等待18.379ms，用户确认原羽化卡顿消失；该残余不能据此归咎GPU，长稳仍开放。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[原生绘制崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)
 - [ ] `P6-050` 最终纹理承载的等价替代评估
-  - 状态：待办
-  - 优先级：P2
+  - 状态：进行中
+  - 优先级：P1
   - 依赖：P6-041
-  - 验收：仅在公开接口能保持优先显示、羽化和真实命中时提出替代，明确必要成本及未证明项。
-  - 进展：2026-11-04｜独立输出与采样是当前架构成本；没有已证等价原生直出接口，尚未实施。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)
+  - 验收：公开接口支持视频正文与共享FP16遮罩在最终Stage材质采样，GPU纹理来源、排序/alpha及代际恢复闭合；不可行时明确限制，不以CPU读回替代。
+  - 进展：2026-11-05｜公开VideoMaterial确有ShaderGraph挂载，但SurfaceRenderTexture不是TextureResource，FP16 HB纯GPU输入合同未闭合；未接未验材质。先交付可独立减少中转的P6-047/052，最终Stage效果仍待实现。
+  - 证据：[全链路审查](../../research/full-stage-feather-pipeline-review.md)
+
+- [ ] `P6-052` Linux共享caster与接收投影直接消费
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-039、P6-049
+  - 验收：一般路径最终blit直接消费共享caster与完整投影，矩阵/blend不新增接收HB/EGL导入；超预算完整GPU聚合，新旧过渡、代际及缓存寿命正确。
+  - 进展：2026-11-05｜v5共享caster/投影和代际导入已构建仅安装，超预算完整聚合；用户复验原卡顿未解。矩阵中转减少不消除Main碰撞成本或整窗blit/swap；实际分段成本和边缘未测，不标完成。
+  - 证据：[全链路审查](../../research/full-stage-feather-pipeline-review.md)；[静态交付](../../research/device-validation-phase6.md#full-stage羽化链路分离与共享轮廓静态交付)
+
+- [ ] `P6-053` 效果发布与显示帧时钟协调
+  - 状态：进行中
+  - 优先级：P1
+  - 依赖：P6-047、P6-052
+  - 验收：纯效果输出与Stage帧协调，只保留最新有效请求，不因无关接收烘焙阻塞所有成员；保持一致关系、目标代际、真实完成及Guest节流。
+  - 进展：2026-11-05｜Stage后发布和Calloop idle合并已构建仅安装；用户复验原卡顿未解。纯效果不等16ms timer，但GPU/Surface仍可能反压，后台评估仍整批发布；未取得本次卡顿帧时间。
+  - 证据：[全链路审查](../../research/full-stage-feather-pipeline-review.md)；[静态交付](../../research/device-validation-phase6.md#full-stage羽化链路分离与共享轮廓静态交付)

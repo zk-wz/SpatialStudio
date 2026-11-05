@@ -41,9 +41,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         raster.bind(mounted[raster.key])
         return AutoCloseable {if(hostRasters[raster.key]===raster)hostRasters.remove(raster.key)}
     }
+    private var compositionCount=0L
+    internal fun recordComposition() {ModelRenderTrace.counter("ss.compose.workspace",++compositionCount)}
     var presentationFrame=0L;private set
     private var sortViewer: Vector3?=null
+    private var sortForward=Vector3(0f,0f,-1f)
+    private val pinnedFocusMotion=ModelPinnedFocusMotion()
+    fun pinnedFocusAlpha(id: WindowId?)=if(id!=null && occlusion.priority.isPinned(id))pinnedFocusMotion.alpha(id)else 1f
     private val familySortDistances=mutableMapOf<WindowId,Float>()
+    private val pinnedSortDistances=mutableMapOf<WindowId,Float>()
     private val panelSortOffsets=mutableMapOf<Any,Float>()
     private val environmentDrawOrders=mutableSetOf<EnvironmentDrawOrder>()
     fun registerEnvironmentDrawOrder(order: EnvironmentDrawOrder): AutoCloseable {
@@ -57,7 +63,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}?.takeIf {
             it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
         }?.let {sortViewer=it}
-        familySortDistances.clear();panelSortOffsets.clear()
+        familySortDistances.clear();pinnedSortDistances.clear();panelSortOffsets.clear()
+        head.latestData?.hmdPose?.let {pose ->sortViewer?.let {viewer ->
+            val direction=owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(Vector3(0f,0f,-1f)),null)-viewer
+            val length=kotlin.math.sqrt(direction.x*direction.x+direction.y*direction.y+direction.z*direction.z)
+            if(length.isFinite() && length>.00001f)sortForward=direction*(1f/length)
+        }}
         sortViewer?.let {viewer ->windows.values.forEach {window ->
             val d=window.root.convertPositionTo(Vector3.ZERO,owner)-viewer
             val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
@@ -66,6 +77,18 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         sortViewer?.let {viewer ->
             val maximum=familySortDistances.values.maxOrNull()?:0f
             environmentDrawOrders.forEach {it.sync(viewer,maximum)}
+        }
+        // Virtual sort distances stay in front of ordinary families and on the visible side of the eye.
+        // Geometry and input rays retain their real positions; only pinned render ordering changes.
+        val nearestDepth=sortViewer?.let {viewer ->windows.values.filter {it.placed && !it.minimized && it.root.enabled}.map {window ->
+            val d=window.root.convertPositionTo(Vector3.ZERO,owner)-viewer
+            d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z
+        }.filter {it>.05f}.minOrNull()}?:1f
+        var pinnedDistance=nearestDepth*.5f
+        occlusion.priority.snapshot().forEach {family ->
+            if(family is WindowId && occlusion.priority.isPinned(family)) {
+                pinnedSortDistances[family]=pinnedDistance;pinnedDistance*=.5f
+            }
         }
         panels.entries.values.groupBy {it.owner}.values.forEach {entries ->
             entries.sortedBy {it.order}.forEachIndexed {i,entry ->panelSortOffsets[entry.key]=.03f+i*.003f}
@@ -77,9 +100,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val viewer=sortViewer?:return 0f
         val d=point-viewer
         val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
-        val rootDistance=familySortDistances[id]?:return 0f
-        val offset=if(key=="content-${id?.raw}" || key==DOCK_KEY)0f else panelSortOffsets[key]?:.015f
-        return distance-rootDistance+offset
+        val pinnedDistance=pinnedSortDistances[id]
+        val rootDistance=pinnedDistance?:familySortDistances[id]?:return 0f
+        val rawOffset=if(key=="content-${id?.raw}" || key==DOCK_KEY)0f else panelSortOffsets[key]?:.015f
+        // The SDK shifts along sortingForward, then projects/quantizes. Radial distance does not cancel it.
+        return if(pinnedDistance!=null)ModelPinnedSort.bias(d,sortForward,pinnedDistance,rawOffset)
+            else distance-rootDistance+rawOffset
     }
     val head=HMDTrackingProvider()
     private class HeadSamples {
@@ -87,6 +113,21 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val listener=com.pico.spatial.tracking.DataProvider.DataListener<com.pico.spatial.tracking.hmd.HMDTrackingData> {latest=it}
     }
     private var headSamples: HeadSamples?=null
+    private var reportedHeadState: com.pico.spatial.tracking.DataProvider.State?=null
+    private var reportedHeadSupport: com.pico.spatial.tracking.DataProvider.SupportState?=null
+    private var reportedHeadSample=false
+    private var headReports=0
+    internal fun headReadiness()=mapOf("state" to head.state.name,"support" to head.supportState.name,
+        "callbackSample" to (headSamples?.latest!=null).toString(),"frames" to presentationFrame.toString())
+    private fun reportHeadReadiness() {
+        if(presentationReady || headReports>=4)return
+        val state=head.state;val support=head.supportState;val sample=headSamples?.latest!=null
+        if(state==reportedHeadState && support==reportedHeadSupport && sample==reportedHeadSample)return
+        reportedHeadState=state;reportedHeadSupport=support;reportedHeadSample=sample;headReports++
+        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+            com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
+            "workspace_tracking",result="entry_state",fields=headReadiness())
+    }
     private fun startHeadTracking() {
         if(headSamples!=null)return
         val samples=HeadSamples()
@@ -106,12 +147,24 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return headSamples?.latest?.hmdPose
     }
     private val eyes=com.pico.spatial.tracking.eye.EyeTrackingProvider()
-    private var eyesStarted=false
+    private class EyeSamples {
+        @Volatile var latest: com.pico.spatial.tracking.eye.EyeTrackingData?=null
+        val listener=com.pico.spatial.tracking.DataProvider.DataListener<com.pico.spatial.tracking.eye.EyeTrackingData> {latest=it}
+    }
+    private var eyeSamples: EyeSamples?=null
     fun syncEyeTracking() {
-        val allowed=!closed && active && host.workspace.inputSource==WorkspaceInputSource.SPATIAL &&
+        // Chrome proximity must not need a click to restart eye tracking after mouse input.
+        // Body UI still uses the selected input source; this provider only supplies authorized samples.
+        val allowed=!closed && active &&
             androidx.core.content.ContextCompat.checkSelfPermission(activity,EYE_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED
-        if(allowed && !eyesStarted) {eyes.start();eyesStarted=true}
-        else if(!allowed && eyesStarted) {eyes.stop();eyesStarted=false}
+        if(allowed && eyeSamples==null) {
+            val samples=EyeSamples();eyeSamples=samples
+            eyes.addListener(samples.listener);eyes.start()
+        } else if(!allowed)stopEyeTracking()
+    }
+    private fun stopEyeTracking() {
+        val samples=eyeSamples?:return
+        eyeSamples=null;eyes.removeListener(samples.listener);eyes.stop()
     }
     var clearNativeFocus: () -> Unit = {activity.currentFocus?.clearFocus()}
     val panels=ModelPanelRegistry(::activate,{if(focused==it)clearNativeFocus()},::hover)
@@ -157,9 +210,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val panelVisibility=mutableMapOf<Any,Boolean>()
     fun panelVisible(key: Any)=panelVisibility[key]==true
     fun bodyRaster(id: WindowId)=hostRasters[if(id==DOCK_ID)DOCK_KEY else "content-${id.raw}"]
-    fun rasterByNativeHit(uuid: Long): ModelHostRaster? {
+    fun rasterByNativeHit(nativeUuid: Long): ModelHostRaster? {
+        val uuid=hitPlanes.canonical(nativeUuid)
         windows.values.firstOrNull {it.root.getUUID()==uuid}?.let {return bodyRaster(it.id)}
-        return hostRasters.values.firstOrNull {it.hitEntity.getUUID()==uuid}
+        return hostRasters.values.firstOrNull {!it.nativeDrag && it.hitEntity.getUUID()==uuid}
     }
     private val hostPanelOwners=mutableMapOf<Entity,WindowId>()
     private val ime=ModelImeEndpoint(activity,this)
@@ -181,7 +235,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val entry=panels.entries[key]
         return if(entry!=null)!entry.retiring && entry.alpha>.15f && window.contentInteractive && !panels.blocked(entry)
             else if(key=="content-${id.raw}" || key==DOCK_KEY)window.contentInteractive && !panels.modal(id)
-            else !panels.modal(id)
+            else !panels.modal(id) && (!isChromeKey(key,id) || window.chromeVisible)
     }
     fun attach(value: SpatialViewContent) {
         check(content==null);content=value
@@ -282,6 +336,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             else -> host.closeWindow(id)
         }
     }
+    fun togglePinned(id: WindowId) {
+        if(closed || host.workspace.state.value.switching)return
+        val window=windows[id]?:return
+        window.updatePinned(!window.pinned);updateDrawOrder()
+    }
+    fun backWindow(id: WindowId) {
+        if(!acceptsInput || windows[id]?.let {!it.minimized && !it.persistent}!=true)return
+        activate(id);routeBack()
+    }
     fun hover(id: WindowId) {if(windows[id]?.let {!it.minimized && it.root.enabled}==true)hoveredWindow=id}
     /** Public SDK query against the existing carved hit geometry, never a second priority picker. */
     fun entityOnRay(origin: Vector3,point: Vector3): Entity? {
@@ -291,13 +354,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val hit=owner.scene?.rayCast(origin,delta*(1f/length),16f,
             com.pico.spatial.core.ecs.simulation.CollisionCastHitMode.NEAREST,
             com.pico.spatial.core.ecs.simulation.CollisionGroup(),owner)?.results?.minByOrNull {it.distance}?:return null
-        return hit.entity
+        return hitPlanes.canonical(hit.entity)
     }
     fun rasterOnRay(origin: Vector3,point: Vector3)=entityOnRay(origin,point)?.let {rasterByNativeHit(it.getUUID())}
     /** Passive mouse motion/wheel must not wait for the SDK's press-started gesture detector. */
     fun guestHit(entity: Entity,origin: Vector3,point: Vector3): Pair<ModelWindow,androidx.compose.ui.geometry.Offset>? {
         if(!acceptsInput || modelDragActive || guestPointerCaptured)return null
-        val window=targets[entity]?.takeIf {it.control==ModelControl.CONTENT}?.window?:return null
+        val window=targets[hitPlanes.canonical(entity)]?.takeIf {it.control==ModelControl.CONTENT}?.window?:return null
         if(window.hostContent!=null || !window.contentInteractive || window.minimized || panels.modal(window.id))return null
         val h=window.plane.convertPositionFrom(origin,owner)
         val q=window.plane.convertPositionFrom(point,owner)
@@ -311,7 +374,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun passivePointer(entity: Entity,origin: Vector3,point: Vector3,time: Long,scrollX: Float=0f,scrollY: Float=0f): Boolean {
         if(!acceptsInput || modelDragActive || guestPointerCaptured)return false
-        val role=targets[entity]?.takeIf {it.control==ModelControl.CONTENT}?:return false
+        val role=targets[hitPlanes.canonical(entity)]?.takeIf {it.control==ModelControl.CONTENT}?:return false
         val window=role.window
         if(window.hostContent!=null || !window.contentInteractive || window.minimized || panels.modal(window.id))return false
         val h=window.plane.convertPositionFrom(origin,owner)
@@ -332,8 +395,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return true
     }
     fun activate(id: WindowId?) {
+        if(id!=null && drag?.window?.id?.let {it!=id}==true)return
         hoveredWindow=null
+        val previousTop=occlusion.priority.snapshot().lastOrNull {family ->
+            family is WindowId && windows[family]?.let {it.pinned && !it.minimized && it.placed}==true
+        } as? WindowId
         id?.let {occlusion.promote(it)}
+        if(id!=null && id!=previousTop && windows[id]?.pinned==true && previousTop!=null && overlaps(previousTop,id))
+            pinnedFocusMotion.begin(id,java.lang.System.nanoTime())
         updateDrawOrder()
         if(focused==id)return
         clearNativeFocus()
@@ -346,6 +415,16 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         focused=id;ime.focus(id?.takeIf { windows[it]?.hostContent==null })
         id?.let { if(windows[it]?.hostContent==null) {sink.onFocus(it,true);sink.onVisibility(it,2)} }
         invalidateMasks()
+    }
+    private fun overlaps(first: WindowId,second: WindowId): Boolean {
+        val a=windows[first]?:return false;val b=windows[second]?:return false
+        val eye=sortViewer?:return false
+        val g=b.geometry
+        fun point(x: Float,y: Float)=a.root.convertPositionFrom(b.root.convertPositionTo(Vector3(x,y,0f),owner),owner)
+        val origin=point(-g.widthM/2,-g.heightM/2)
+        val projection=ModelOcclusionProjection(a.root.convertPositionFrom(eye,owner),origin,
+            point(g.widthM/2,-g.heightM/2)-origin,point(-g.widthM/2,g.heightM/2)-origin,a.geometry.widthM/2,a.geometry.heightM/2)
+        return projection.region(true).area+projection.region(false).area>.0001f
     }
     fun releaseInput(window: ModelWindow) {
         uiInput.release(window.id)
@@ -365,7 +444,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(mouse!=null) {hoveredWindow=null;mouseExited=event.type==PointerEventType.Exit}
         val point=if(event.type==PointerEventType.Exit || mouse==null)null else content?.convertPosition(
             mouse.position3d().let {Vector3(it.x,it.y,it.z)},coordinates,owner)
-        if(mouse!=null || event.type==PointerEventType.Exit)approachMouse=point
+        if(event.type==PointerEventType.Exit)approachMouse=null
+        else if(mouse!=null && event.type in listOf(PointerEventType.Move,PointerEventType.Enter,PointerEventType.Scroll))approachMouse=point
         if(mouseControl && event.type==PointerEventType.Move && point!=null && drag?.control==ModelControl.DRAG)drag?.window?.mousePoint(point)
         if(mouse!=null && drag?.control==ModelControl.DRAG && mouse.scrollDelta.y!=0f) {
             // Scroll belongs to the held window gesture, not to content under the pointer.
@@ -392,7 +472,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(drag!=null)return false
         for(info in infos) {
             if(capture!=null && capture?.first!=info.pointerId.value)continue
-            val role=info.targetedEntity?.let(targets::get)
+            val role=info.targetedEntity?.let(hitPlanes::canonical)?.let(targets::get)
             if(capture==null && role!=null && role.control!=ModelControl.CONTENT)continue
             var window=capture?.takeIf { it.first==info.pointerId.value }?.second?:role?.window
             if(window==null) {
@@ -444,25 +524,25 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         return false
     }
-    fun isControl(entity: Entity)=!uiInput.handlesPointerFrame && capture==null && targets[entity]?.let { it.control!=ModelControl.CONTENT && it.window.placed && it.window.root.enabled && !it.window.minimized &&
+    fun isControl(entity: Entity)=!uiInput.handlesPointerFrame && capture==null && targets[hitPlanes.canonical(entity)]?.let { it.control!=ModelControl.CONTENT && it.window.placed && it.window.root.enabled && !it.window.minimized &&
         (it.control==ModelControl.DRAG || it.window.canResize) && !panels.modal(it.window.id) }==true
-    fun isLinuxContent(entity: Entity)=!uiInput.handlesPointerFrame && (capture!=null || targets[entity]?.let {it.control==ModelControl.CONTENT && it.window.hostContent==null && it.window.contentInteractive}==true)
+    fun isLinuxContent(entity: Entity)=!uiInput.handlesPointerFrame && (capture!=null || targets[hitPlanes.canonical(entity)]?.let {it.control==ModelControl.CONTENT && it.window.hostContent==null && it.window.contentInteractive}==true)
     fun controlPointer(infos: List<SpatialPointerInfo>): Boolean {
         if(closed || !active || host.workspace.state.value.switching)return false
         infos.filter {it.isDownEvent()}.forEach {info ->
-            info.targetedEntity?.let(targets::get)?.takeIf {isControl(checkNotNull(info.targetedEntity))}?.let {activate(it.window.id)}
+            info.targetedEntity?.let(hitPlanes::canonical)?.let(targets::get)?.takeIf {isControl(checkNotNull(info.targetedEntity))}?.let {activate(it.window.id)}
         }
         return false
     }
     fun beginDrag(start: com.pico.spatial.ui.geometry.Offset3D,value: SpatialDragValue) {
         if(drag!=null)return
-        val role=value.targetEntity?.let(targets::get)?:return
+        val role=value.targetEntity?.let(hitPlanes::canonical)?.let(targets::get)?:return
         if(!isControl(checkNotNull(value.targetEntity)))return
         releaseButtons();activate(role.window.id)
         val mouse=value.interactionKind==com.pico.spatial.ui.foundation.gesture.data.InteractionKind.Pointer
         uiInput.selectInputSource(if(mouse)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
         val point=checkNotNull(content).convertPosition(Vector3(start.x,start.y,start.z),ViewCoordinateSpace.Local,owner)
-        if(role.window.begin(role.control,point,mouse,if(mouse)null else handPosition(value))) {drag=role;mouseControl=mouse}
+        if(role.window.begin(role.control,point,mouse,if(mouse)null else handPosition(value),role.window.isCollapsedHandle(value.targetEntity?.let(hitPlanes::canonical)))) {drag=role;mouseControl=mouse}
     }
     private fun handPosition(value: SpatialDragValue): Vector3? {
         val raw=value.inputDevicePose.rawPosition
@@ -473,7 +553,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         it.window.drag(it.control,Vector3(value.dragAmount.x,value.dragAmount.y,value.dragAmount.z),if(mouseControl)null else handPosition(value))
     }}
     fun activeResizeLeft()=drag?.control==ModelControl.RESIZE_LEFT
-    fun endDrag() {drag?.window?.end();drag=null;mouseControl=false}
+    fun endDrag() {
+        val completed=drag?.window
+        completed?.end();drag=null;mouseControl=false
+        if(completed!=null && windows[completed.id]===completed && !completed.minimized)activate(completed.id)
+    }
     fun cancelDrag() {drag?.window?.cancel();drag=null;mouseControl=false}
     fun backFromPlatform() {
         if(closed || host.workspace.state.value.switching)return
@@ -539,9 +623,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun ownsImeFocus(view: android.view.View?) = ime.owns(view)
     fun openKeyboard() = ime.openKeyboard()
     fun invalidateMasks() = occlusion.invalidate()
-    fun tick(time: Long) {
+    fun tick(time: Long) = ModelRenderTrace.section("ss.stage.tick") {tickFrame(time)}
+    private fun tickFrame(time: Long) {
         if(closed || !active)return
         presentationFrame++
+        reportHeadReadiness()
+        pinnedFocusMotion.tick(time,windows.values.filter {it.pinned && !it.minimized}.mapTo(hashSetOf()) {it.id})
         captureEnvironmentOrigin()
         initialManagement?.let {window ->
             if(windows[window.id]!==window)initialManagement=null
@@ -549,17 +636,29 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         windows.values.filter {!it.placed && it.id!=MANAGEMENT_ID}.forEach {it.placeInFrontOfViewer()}
         // Transient pose is used only for proximity, never retained, logged or exported.
-        val eye=if(eyesStarted && eyes.state==com.pico.spatial.tracking.DataProvider.State.STARTED)eyes.latestData?.eyePose else null
+        val eye=if(eyes.state==com.pico.spatial.tracking.DataProvider.State.STARTED &&
+            eyes.supportState==com.pico.spatial.tracking.DataProvider.SupportState.SUPPORTED)eyeSamples?.latest?.eyePose else null
         val gaze=eye?.takeIf {it.rotation.isFinite() && it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite()}?.let {
             owner.convertPositionFrom(it.position+it.rotation.rotateVector(Vector3(0f,0f,-1f)),null)
         }
-        windows.values.toList().forEach {it.hoverControl(approachMouse,gaze,head.latestData?.hmdPose?.position,eye?.position);it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
+        val pointerSource=host.workspace.inputSource==WorkspaceInputSource.POINTER
+        val chromeGaze=if(!modelDragActive && !guestPointerCaptured && !uiInput.hasCapture)gaze else null
+        windows.values.toList().forEach {it.hoverControl(if(pointerSource)approachMouse else null,if(pointerSource)null else gaze,
+            head.latestData?.hmdPose?.position,eye?.position,chromeGaze);it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
+        ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
         panels.tick(time)
         updateDrawOrder()
+        // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
+        // not an input to the SpatialView attachment composition/layout transaction.
+        windows.values.filterNot {it.persistent}.forEach {window ->ModelChromePart.entries.forEach {part ->
+            panelVisibility[chromeKey(window.id,part)]=window.placed && !window.minimized && window.chromeVisible
+        }}
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
         hitPlanes.tick(head.latestData?.hmdPose?.position)
         uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
         occlusion.tick(time,head.latestData?.hmdPose?.position)
+        windows.values.toList().forEach {it.presentOcclusion()}
+        hostRasters.values.toList().forEach {it.presentEffects()}
         if(!presentationReady) {
             val home=windows[MANAGEMENT_ID]
             val reason=when {
@@ -588,7 +687,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val visible=current.filter {!it.minimized && it.window.placed}
         val live=panelLayouts.map {it.entry.key}.toSet()+
             current.filter {it.window.hostContent!=null && !it.window.persistent}.map {"content-${it.window.id.raw}"}+
-            visible.filter {!it.window.persistent}.flatMap {listOf(chromeKey(it.window.id,false),chromeKey(it.window.id,true))}+DOCK_KEY
+            visible.filter {!it.window.persistent}.flatMap {layout ->ModelChromePart.entries.map {chromeKey(layout.window.id,it)}}+DOCK_KEY
         mounted.keys.filter {it !in live}.toList().forEach {key ->
             hostRasters[key]?.bind(null)
             panelVisibility.remove(key)
@@ -611,20 +710,22 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 }
             }
             if(layout.minimized || !window.placed || window.persistent)continue
-            for(close in listOf(false,true)) {
-                val key=chromeKey(window.id,close)
+            for(part in ModelChromePart.entries) {
+                val key=chromeKey(window.id,part)
+                val partWidth=chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP
                 attachments.entity(key)?.let {panel ->
                     mountPanel(key,panel,window.root,window.id)
-                    fit(panel,chromeSize.width,chromeSize.height,CHROME_WIDTH_M)
+                    panelVisibility[key]=androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {window.chromeVisible}
+                    fit(panel,partWidth,chromeSize.height,ModelWindowChrome.WIDTH_M*part.widthDp/ModelWindowChrome.WIDTH_DP)
                     val transform=panel.components.get<TransformComponent>()!!
-                    val position=Vector3(if(close).11f else -.11f,-layout.geometry.heightM/2-.065f,.008f)
+                    val position=Vector3(ModelWindowChrome.WIDTH_M*part.offsetDp/ModelWindowChrome.WIDTH_DP,-layout.geometry.heightM/2-ModelWindowChrome.GAP_M,.008f)
                     if(transform.position!=position)invalidateMasks()
                     transform.position=position
-                    val local=content.convertSize(Vector3(chromeSize.width.toFloat(),chromeSize.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
-                    val visual=if(close)window.closeOcclusion else window.minimizeOcclusion
+                    val local=content.convertSize(Vector3(partWidth.toFloat(),chromeSize.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
+                    val visual=window.chromeOcclusions.getValue(part)
                     if(panelOcclusion[key]?.entity!==panel) {
                         panelOcclusion.remove(key)?.lease?.close()
-                        val g=ModelGeometry(chromeSize.width,chromeSize.height,1,abs(local.x),abs(local.y))
+                        val g=ModelGeometry(partWidth,chromeSize.height,1,abs(local.x),abs(local.y))
                         val lease=occlusion.register(key,window.id,window.id,panel,{g},
                             {panelVisible(key) && window.placed && !window.minimized && window.root.enabled},visual)
                         panelOcclusion[key]=PanelOcclusion(panel,visual,lease)
@@ -752,14 +853,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         initialManagement=null
         mounted.clear();hostPanelOwners.clear();panelVisibility.clear()
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
-        binding?.close();eyes.stop();eyesStarted=false;stopHeadTracking();owner.destroy();resources.close();content=null
+        binding?.close();stopEyeTracking();stopHeadTracking();owner.destroy();resources.close();content=null
     }
     companion object {
         const val EYE_PERMISSION="com.picovr.permission.EYE_TRACKING"
         val MANAGEMENT_ID=WindowId("workspace-management")
         val DOCK_ID=WindowId("workspace-recovery")
         const val DOCK_KEY="workspace-window-list"
-        const val CHROME_WIDTH_M=.09f
-        fun chromeKey(id: WindowId,close: Boolean)="chrome-${if(close)"close" else "minimize"}-${id.raw}"
+        fun chromeKey(id: WindowId,part: ModelChromePart)="chrome-${part.name.lowercase()}-${id.raw}"
+        fun isChromeKey(key: Any,id: WindowId)=ModelChromePart.entries.any {key==chromeKey(id,it)}
     }
 }

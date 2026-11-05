@@ -39,12 +39,13 @@ class DeviceDebugProvider : ContentProvider() {
                     writeResultAsync(result,body.put("schemaVersion",SCHEMA_VERSION).put("operation",method).put("requestId",requestId))
                 }
             }
-            "model_workspace_state", "model_workspace_resize", "model_workspace_restore_management", "model_workspace_host_input" -> {
+            "model_workspace_feather_probe", "model_workspace_state", "model_workspace_resize", "model_workspace_restore_management", "model_workspace_host_input" -> {
                 Handler(Looper.getMainLooper()).post {
                     val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
                     val accepted=if(method=="model_workspace_host_input")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.input(
                         host,extras?.getString("windowId").orEmpty(),extras?.getString("panelKey"),extras?.getString("x")?.toFloatOrNull()?:-1f,
                         extras?.getString("y")?.toFloatOrNull()?:-1f,extras?.getString("hover"))
+                    else if(method=="model_workspace_feather_probe")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.featherProbe(host,extras?.getString("action").orEmpty())
                     else if(method=="model_workspace_restore_management")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.restoreManagement(host)
                     else if(method=="model_workspace_resize")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.resize(
                         host,extras?.getString("windowId").orEmpty(),extras?.getString("action").orEmpty(),

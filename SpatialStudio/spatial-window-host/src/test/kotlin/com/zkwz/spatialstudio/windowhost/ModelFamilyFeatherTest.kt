@@ -6,6 +6,21 @@ import org.junit.Test
 
 /** Compile-only specifications while execution of tests is not authorized. */
 class ModelFamilyFeatherTest {
+    @Test fun pinnedWindowsStayAboveOrdinaryWindowsAndFollowTheirOwnFocusOrder() {
+        val order=ModelFamilyPriority()
+        order.promote("A");order.promote("B");order.promote("C")
+        order.setPinned("A",true);order.setPinned("B",true)
+        assertEquals(listOf("C","A","B"),order.snapshot())
+        order.promote("D");order.promote("C")
+        assertEquals(listOf("D","C","A","B"),order.snapshot())
+        order.promote("A")
+        assertEquals(listOf("D","C","B","A"),order.snapshot())
+        order.setPinned("A",false)
+        assertEquals(listOf("D","C","A","B"),order.snapshot())
+        order.remove("B")
+        assertFalse(order.isPinned("B"))
+        assertEquals(listOf("D","C","A"),order.snapshot())
+    }
     @Test fun featherRequestsFollowFramesAndRetainThirtyFrameTail() {
         val cadence=ModelFeatherCadence()
         repeat(30) {assertTrue(cadence.frame(1))}

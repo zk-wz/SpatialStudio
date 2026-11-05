@@ -78,4 +78,4 @@
 
 - L1必须先取得真实fence就绪，再检查缓存同步START/END结果；EINTR/EAGAIN在固定预算内重试，其余失败不读新像素。相同尺寸有last_good时保留上一幅图；首帧或新尺寸无可用旧图时整帧延期，不清空或呈现缺失元素的树。诊断记录稳定缓冲编号和实际返回值，不记录裸地址。
 
-- Full Stage通过v4新旧GPU HardwareBuffer遮罩及标量进度在最终blit衰减预乘颜色，检查256×224 FP16与目标尺寸；EGLImage纹理只在合成器上下文消费，JNI先持有HB引用，生产端已等待fence，已发布缓冲不重写。纹理单元1/2必须恢复原绑定/active状态，普通进度更新不得重复导入HB，不读回CPU像素；该宿主遮罩导入不能冒充Guest dma-buf L2能力。TreeRenderRequest.repaint_content=false仅用与当前Surface/尺寸/内容布局匹配的真实FBO，跳过Guest导入、L1刷新与内容合成；attach/resize/关闭清除资格，缓存呈现不算新内容帧证据或GPU Gate。
+- Full Stage通过v5共享GPU caster/代际/投影矩阵及新旧混合在最终blit衰减预乘颜色，v4保留清空/兼容。校验256×224 FP16、目标Surface尺寸；来源按代际弱缓存导入，窗口/帧持强引用，不重复导入矩阵/进度更新。六个遮罩采样器加正文一个，当前/旧态各最多三个样本，超预算由生产端完整GPU聚合；z/UV边界与并集保持AGSL数学，GL单元1～6和active完整恢复。只消费不可变且完成fence的HB，不CPU读回，也不冒充Guest L2。TreeRenderRequest.repaint_content=false仅用当前Surface/尺寸/布局匹配的真实FBO，跳过Guest导入、L1刷新和内容合成；attach/resize/关闭清除资格，效果呈现不算新内容帧或GPU Gate。

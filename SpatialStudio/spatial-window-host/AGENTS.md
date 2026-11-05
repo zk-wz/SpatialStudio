@@ -1,5 +1,7 @@
 # :spatial-window-host 模块约定
 
+- 通用面板样式由WorkspacePanelStyle.kt统一维护，公开入口为Modifier.workspacePanelBackground(shape)及rememberWorkspacePanelBrush()；标准侧栏/确认框/弹层优先用WorkspaceAugment、WorkspaceAlertDialog、WorkspaceSpatialPopup，Full自动应用同一材质。以后复现Shared组件不复制颜色、alpha、渐变或颗粒shader，接入方法见[空间面板样式](../../docs/guides/SPATIAL-PANEL-STYLE.md)；此样式只绘制背景，不代替输入、布局、排序和生命周期。
+
 用户已确认0°平面同样跳动，平面对照已结束；不再安排此类对照或动态测试。临时Debug角度配置已删除，翻译主Augment与工具栏恢复绕左边折入20°及对应右缘X/Z偏移。拖动期真实卸载UI、纯色单叶随真实尺寸变化，最终尺寸帧后重建渐显及官方Adaptive路径继续保留。
 
 内置翻译默认属于内容源窗的Augment，首页和管理页不挂载翻译或拦截其快捷键。初始320dp宽、最大450dp宽，高为源窗80%，内容尺寸/字体缩至原80%，CenterLeft与零纵向偏移始终居中并向使用者折入20°；侧栏在旋转后右缘外8dp跟随，翻译按钮按当前visible开/关并同步高亮，关闭翻译总开关时隐藏入口。三服务首次均折叠，实际提交翻译再展开；滚动条仅占既有右侧10个内容dp留白，左/上/右内容边距相同，滑块长度至少72个内容dp且随视口加长。输入整卡共享圆角高亮，左右语言按钮各自高亮。附属关闭/分离直接放在主面板内部32dp固定顶部留白：分离左上、关闭右上，按钮各24dp，左右边距8dp、上下4dp；禁止再创建按钮专用subwindow或额外底板。按钮、正文和缩放必须同一个实际窗口、同帧布局，正文/滚动区域整体下移但按钮不滚动；独立翻译窗口不创建此自定义顶部区域。主窗保持完整10dp圆角及实际320dp默认宽，不保留右侧透明扩展。缩放线标和22.4dp热区都属于主翻译Augment，不得创建另一个缩放subwindow或透明输入窗。翻译主窗原生尺寸与gravity均交SDK管理，应用不得手动Window.setLayout、写LayoutParams.width/height或setGravity，不得在onWindowAttributesChanged拦截SDK宽高，也不得用OnPreDraw取消正文绘制。空间主窗使用CenterLeft对齐源窗右侧竖直中点，offsetY始终为0，不保存或固定topDp，放大、缩小及UP后都保持居中；右下拖动以按下时的实际宽高和事件局部坐标记录固定右/底抓取间距；MOVE按width=eventLocalX+rightInset、height=eventLocalY+bottomInset直接约束边缘，不对局部Y差显式乘二、不使用rawY或变化中的root.height。SDK保持竖直居中，顶边移动自然进入后续局部样本；不得再把这份原点变化乘二产生正反馈，并按实际像素取整、每个显示帧最多发布一次最新内容尺寸；官方Augment必须使用WindowSizeBehaviors.Adaptive，根内容用Modifier.size(width.dp,height.dp)从状态声明宽高，遵守SDK测量约束。整个提交链只能是目标状态→Compose内容测量→SDK原生窗口布局，禁止添加第二个原生尺寸owner、宽高回写拦截或绘制阻断；不使用固定最大透明画布、requiredSize强制溢出或缩放整幅UI。串行队列只更新内容尺寸，观察实际目标宽高的内容帧后再处理下一个，等待期间仅保留最新目标与最终UP，观察不能阻断SDK布局/绘制。按eventTimeNanos拒绝比已接受样本更早的旧MOVE，等时刻样本仍允许；帧超时丢弃旧手势待提交目标，并消费至UP防止落到正文点击，不以固定延时或仅回调成功冒充帧提交；UP同步读取最终目标并清理待执行预览，不能丢最终坐标。按用户最新要求，缩放期间以真实条件分支卸载整个TranslationPanelBody及其原生编辑器、图片、卡片、顶部按键、滚动条、缩放线标/命中AndroidView和hover；只保留同一Augment中一个按当前目标Modifier.size改变真实尺寸的Spacer叶节点与一次白色圆角绘制。不能仅遮盖、alpha=0或drawWithContent跳过正文冒充卸载。首次改尺寸前确认空内容组合已应用并等待初始纯色硬件帧；完整触摸流由子窗Window.Callback继续消费，不依赖已移除的角标View。侧边工具栏整个Augment也从组合移除，缩放/恢复期间冻结对外宽度发布，内部仍记录实际宽度；最终尺寸纯色帧提交后才重建正文，保持白色主体底并等待重建内容首帧，240ms渐显结束后恢复工具栏并一次发布最终实际宽度。文字/图片/结果留在ViewModel，滚动和选区留在被卸载子树之外，不重复自动聚焦；取消回原始尺寸后同样恢复，关闭/销毁清除缩放与恢复状态。停止增加限速，不改有效坐标公式，不回退原生setLayout接管或固定大透明画布。通过DialogWindowProvider/主窗Window.Callback仅接管原角落开始的完整触摸流，不改DecorView层级，不增设输入窗或大透明画布。手动尺寸在内容替换/配置重建时保留，关闭才重置；源窗尺寸变化时面板仍锚定竖直中点，侧栏Y恒为0，X/Z仍为主体右缘外8dp。分离才创建HOST_TRANSLATION Planar窗口；Host的TranslationSessions按稳定WindowId转移整个ViewModelStore，保留正文、图像与进行中请求，成功后去除旧Activity引用，源窗关闭不取消独立翻译；失败恢复原归属，关闭精确清理，旧Activity不能释放新端点。正文和Key不进入Bundle、持久状态或日志，不创建Guest会话。四项快捷键与截图共同录入隔离、按下/释放去重；Alt+3只识字并按需请求单服务，Enter提交/Ctrl+Enter换行；朗读在换文本、后台、退役时释放。PRIMARY只在明确操作时按WindowId读取，不用旧剪贴板或模拟Ctrl+C冒充划词；空选区只保留空输入，不设置错误或显示提示。
@@ -16,6 +18,7 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
 系统 IME；`LinuxSurfaceSink` 转发 surface/pointer/key/focus/IME/clipboard）。
 
 ## 约定
+
 - **无静态单例**：`SpatialWindowHost.instance` 已移除；Activity/receiver 经
   `SpatialWindowHostProvider`（由 :app 的 SpatialApplication 实现）取实例。
 - `DevProbeReceiver` 位于 **debug 源集**（release 物理不存在）。正式
