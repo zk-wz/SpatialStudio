@@ -1,0 +1,18 @@
+"""Local patch body. The APK owns session admission, progress and version commits."""
+import sys
+
+
+def apply():
+    # Check the exact source and managed paths before writing; preserve user variants.
+    raise NotImplementedError('PATCH_IMPLEMENTATION_REQUIRED: apply')
+
+
+def verify():
+    # Read back the actual postcondition; a zero exit from apply is not sufficient.
+    raise NotImplementedError('PATCH_IMPLEMENTATION_REQUIRED: verify')
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 5 or sys.argv[1] not in ('apply', 'verify') or sys.argv[2:] != [$source, $version, $step]:
+        raise SystemExit('Unsupported patch invocation')
+    {'apply': apply, 'verify': verify}[sys.argv[1]]()

@@ -119,6 +119,13 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
             if (directory.exists()) check(directory.deleteRecursively())
             Files.move(staging.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }
+        for ((name, expected) in listOf("patch.json" to row.getJSONObject("metadata"),
+                "install-plan.json" to row.getJSONObject("installPlan"),
+                "progress.json" to row.getJSONObject("progress"))) {
+            val file = File(directory, name)
+            check(file.isFile && file.length() <= 1024 * 1024 &&
+                samePatchJson(JSONObject(file.readText()), expected)) { "Patch contract differs from APK: $name" }
+        }
         progress.transfer(null, false)
         directory
     }
@@ -133,4 +140,15 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
     fun rootfsFd(): Int = resourceCache.using { ParcelFileDescriptor.open(checkNotNull(rootfs), ParcelFileDescriptor.MODE_READ_ONLY).detachFd() }
     fun fileFd(name: String): Int = ParcelFileDescriptor.open(payload.file(name), ParcelFileDescriptor.MODE_READ_ONLY).detachFd()
     @Synchronized fun stop() { stopped = true; jobs.values.forEach { if (!it.isDone) it.cancel(true) } }
+}
+
+/** Object member order is irrelevant; operation and progress array order is part of the contract. */
+internal fun samePatchJson(actual: Any?, expected: Any?): Boolean = when {
+    actual is JSONObject && expected is JSONObject -> {
+        val keys = actual.keys().asSequence().toSet()
+        keys == expected.keys().asSequence().toSet() && keys.all { samePatchJson(actual.get(it), expected.get(it)) }
+    }
+    actual is org.json.JSONArray && expected is org.json.JSONArray ->
+        actual.length() == expected.length() && (0 until actual.length()).all { samePatchJson(actual.get(it), expected.get(it)) }
+    else -> actual == expected
 }

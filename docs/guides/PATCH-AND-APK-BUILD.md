@@ -42,6 +42,20 @@ versions/environment-patch-releases/
 
 ## 制作与发布补丁
 
+新增增量补丁统一使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
+
+```bash
+python3 scripts/new-environment-patch.py --version 261105 --source 261103 --step configure-component --title-zh 配置共享组件 --title-en 'Configure shared component' --installation-bytes 1048576
+```
+
+生成器拒绝覆盖已有目录，不构建、不发布、不选择该补丁。完成steps.py内的apply和verify，按实际用途准备全部本地依赖；build.sh将实现复制到payload并调用统一制作工具。未填充的实现明确失败，制作工具拒绝携带模板占位的Python负载。增加步骤时同时维护install-plan.json的operations、patch.json的effects、progress.json及脚本的参数分派，操作顺序必须与进度步骤一一对应，catalog固定为末段并由APK刷新完成。
+
+两类执行器共用[配方契约校验](../../scripts/initial-software/contract.py)：schema、身份、起点、离线执行、数据保留、作用范围和双语进度都须匹配。offline-initialization仅从固定基线准备初始环境，使用overlay至catalog的完整Host阶段；local-script-v1在已有环境执行各本地操作及后置检查。制作与APK清单装配均调用同一校验，后者不要求本机制作材料。设备执行前按完整校验后的成品重新比对patch.json、install-plan.json和progress.json与APK清单，元数据不一致拒绝执行。
+
+会话、维护互斥及版本提交由APK的公共执行入口负责，补丁脚本只编写本次环境变更及后置检查。公共入口在actor锁内确认现有会话处于RUNNING、PRoot存活且控制输出已连接才复用；需要启动时仍遵守单PRoot和真实退出约束。不得在每份补丁中重复编写启动/重启Linux、猜测会话PID、解除保护、删除包锁或修改环境版本文件的逻辑。
+
+Host统一发布步骤开始、完成及失败，脚本不得解析日志驱动下一步或自行将失败记为完成。local-script-v1还记录维护准入、会话、事务开始、暂存、apply及verify阶段，记录固定标识与错误类别，不记录命令正文或文件正文；apply与verify都确认成功后才完成该段，整包所有后置检查完成后才提交版本。模板及静态校验只能保证所检查的格式和关联约束，实际变更语义、用户变体及设备行为仍需对应验收证据。
+
 1. 明确支持的起始版本、目标版本、变更范围和用户配置保留规则，在本机显式执行对应制作脚本。
 2. 生成包含全部安装脚本或固定执行计划、progress.json、组件、软件包、签名、数据库、公钥和依赖的最终补丁归档。设备不现场编译，不靠执行脚本临时联网取包或取钥。
 3. 检查归档结构、成员安全、版本和依赖，记录最终成品的实际字节数和SHA-256；运行验证另按当前会话授权执行，未验范围如实保留。

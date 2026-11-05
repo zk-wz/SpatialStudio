@@ -243,9 +243,20 @@ class RuntimeSupervisor internal constructor(
         return operation.use { startSessionWithUse() }
     }
 
-    private suspend fun startSessionWithUse(): Boolean =
+    /** Provisioning reuses the single live session; state and liveness are checked under the actor gate. */
+    internal suspend fun ensureProvisionSession(): Boolean {
+        val operation = maintenance.tryUse() ?: return false
+        return operation.use { startSessionWithUse(reuseRunning = true) }
+    }
+
+    private suspend fun startSessionWithUse(reuseRunning: Boolean = false): Boolean =
         StructuredLog.span(Component.RUNTIME_SUPERVISOR, Events.SESSION_START) {
             gate.withLock {
+                val reuse = withContext(dispatcher) {
+                    reuseRunning && machine.state == SessionState.RUNNING && guestOut != null &&
+                        observeSessionProcess(prootProc) == SessionProcessObservation.RUNNING
+                }
+                if (reuse) return@withLock true
                 val prepared = withContext(dispatcher) { prepareStartLocked() } ?: return@withLock false
                 val helloOk = withTimeoutOrNull(HELLO_TIMEOUT_MS) { prepared.hello.await() } != null
                 withContext(dispatcher) { finishStartLocked(helloOk) }

@@ -14,6 +14,7 @@ from lib.artifact import validate, sha
 from environment_version import version_key
 from canonical_archive import pack
 from budget import installation_budget
+from contract import load_recipe
 
 def read(path): return json.loads(path.read_text())
 def write(path,body):
@@ -37,7 +38,7 @@ def validate_selection(selection):
 def progress_plan(root,selection):
     patches=[]
     for identity in selection['selectedPatches']:
-        plan=read(root/'environment-patches'/identity/'progress.json')
+        _,_,plan=load_recipe(root/'environment-patches'/identity)
         steps=plan['steps']
         if plan['schemaVersion']!=1 or not 1<=len(steps)<=128: raise ValueError('Invalid progress plan')
         ids=[step['id'] for step in steps]
@@ -61,7 +62,7 @@ def compile_manifest():
     current=selection['baselineVersion']; patches=[]
     for identity in selection['selectedPatches']:
         directory=ROOT/'environment-patches'/identity
-        meta=read(directory/'patch.json'); artifact=read(directory/'artifact.json')
+        meta,plan,progress=load_recipe(directory); artifact=read(directory/'artifact.json')
         if artifact.get('schemaVersion')!=1 or meta.get('schemaVersion')!=1: raise ValueError('Unsupported patch schema')
         validate(artifact)
         if (type(artifact.get('entryCount')) is not int or not 1<=artifact['entryCount']<=1_000_000
@@ -88,11 +89,10 @@ def compile_manifest():
                     raise ValueError('Patch requires a permanent named GitCode release URL')
         if type(artifact.get('installationBytes')) is not int or not 0<artifact['installationBytes']<=64*1024**3: raise ValueError('Invalid installation space budget')
         if current not in meta['supportedSourceVersions']: raise ValueError('Unsupported patch path')
-        plan=read(directory/'install-plan.json')
         if plan.get('schemaVersion')!=1: raise ValueError('Unsupported install plan schema')
         if plan.get('executor') not in ('offline-initialization','local-script-v1'): raise ValueError('Unsupported patch executor')
         if plan['version']!=identity or plan['id']!=identity: raise ValueError('Invalid install plan')
-        patches.append(dict(metadata=meta,artifact=artifact,installPlan=plan))
+        patches.append(dict(metadata=meta,artifact=artifact,installPlan=plan,progress=progress))
         current=identity
     if current!=selection['targetVersion']: raise ValueError('Patch target unreachable')
     for source in selection['knownVersions']:
@@ -114,18 +114,24 @@ def compile_manifest():
 def produce(identity,payload,output):
     version_key(identity)
     recipe=ROOT/'environment-patches'/identity
+    meta,plan,_=load_recipe(recipe)
     if not payload.is_dir(): raise ValueError('Provide the locally prepared complete payload with --payload')
     files={}
     members=[]
     for path in sorted(payload.rglob('*')):
         if path.is_symlink(): raise ValueError('Patch payload must contain regular files only')
         if path.is_file():
+            if path.suffix=='.py':
+                source=path.read_text(encoding='utf-8')
+                compile(source,str(path),'exec')
+                if 'PATCH_IMPLEMENTATION_REQUIRED' in source:
+                    raise ValueError('Complete patch apply and verify implementations before production')
             name=path.relative_to(payload).as_posix()
             if '..' in Path(name).parts: raise ValueError('Unsafe member')
             files['payload/'+name]=path
             members.append(dict(path='payload/'+name,size=path.stat().st_size,sha256=sha(path)))
     names=['patch.json','install-plan.json','progress.json']
-    if read(recipe/'install-plan.json')['executor']=='local-script-v1': names += ['apply.sh','verify.sh']
+    if plan['executor']=='local-script-v1': names += ['apply.sh','verify.sh']
     for name in names:
         files[name]=recipe/name
         members.append(dict(path=name,size=files[name].stat().st_size,sha256=sha(files[name])))
@@ -136,7 +142,7 @@ def produce(identity,payload,output):
     pack(files,target)
     write(output/'artifact-local.json',dict(id=identity,version=identity,size=target.stat().st_size,sha256=sha(target),
         entryCount=len(files),totalBytes=sum(p.stat().st_size for p in files.values()),format='tar',
-        **(installation_budget(payload) if read(recipe/'install-plan.json')['executor']=='offline-initialization' else dict(installationBytes=read(recipe/'patch.json')['installationBytes']))))
+        **(installation_budget(payload) if plan['executor']=='offline-initialization' else dict(installationBytes=meta['installationBytes']))))
     print('Final patch produced:',target.relative_to(ROOT))
 
 def main():

@@ -1,0 +1,4 @@
+#!/usr/bin/bash
+set -euo pipefail
+[[ $$# == 3 && "$$1" == $source && "$$2" == $version && "$$3" == $step ]]
+exec /usr/bin/python -I "$$(dirname "$$0")/payload/steps.py" $mode "$$1" "$$2" "$$3"

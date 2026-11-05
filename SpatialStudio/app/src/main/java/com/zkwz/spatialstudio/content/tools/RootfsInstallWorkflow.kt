@@ -17,9 +17,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class RootfsInstallPhase { IDLE, CONFIRMATION, CHECKING_UPDATE, UPDATE_CONFIRMATION, UPDATE_DEFERRED, INSTALLING, PREPARING, PREPARE_FAILED, REFRESHING, SUCCEEDED, REFRESH_FAILED, FAILED, CANCELLED, RESETTING }
+enum class RootfsInstallPhase { IDLE, CONFIRMATION, CHECKING_UPDATE, UPDATE_CONFIRMATION, CONTINUING_EXISTING, UPDATE_DEFERRED, INSTALLING, PREPARING, PREPARE_FAILED, REFRESHING, SUCCEEDED, REFRESH_FAILED, FAILED, CANCELLED, RESETTING }
 
-data class PendingEnvironmentUpdate(val source: String, val target: String)
+data class PendingEnvironmentUpdate(val source: String, val target: String, val canUseCurrent: Boolean = false)
 
 data class RootfsInstallState(
     val phase: RootfsInstallPhase = RootfsInstallPhase.IDLE,
@@ -29,7 +29,9 @@ data class RootfsInstallState(
     val update: PendingEnvironmentUpdate? = null,
     val cacheUnavailable: Boolean = false,
 ) {
-    val running: Boolean get() = phase in setOf(RootfsInstallPhase.CHECKING_UPDATE, RootfsInstallPhase.INSTALLING, RootfsInstallPhase.PREPARING, RootfsInstallPhase.REFRESHING, RootfsInstallPhase.RESETTING)
+    val running: Boolean get() = phase in setOf(RootfsInstallPhase.CHECKING_UPDATE, RootfsInstallPhase.CONTINUING_EXISTING, RootfsInstallPhase.INSTALLING, RootfsInstallPhase.PREPARING, RootfsInstallPhase.REFRESHING, RootfsInstallPhase.RESETTING)
+    val canContinue: Boolean get() = phase == RootfsInstallPhase.SUCCEEDED ||
+        (phase == RootfsInstallPhase.UPDATE_DEFERRED && update?.canUseCurrent == true)
 }
 
 /** Confirmation owns no backend resource. Only an explicit matching confirmation can install. */
@@ -43,6 +45,7 @@ class RootfsInstallWorkflow(
     private val prepareOwnsOverlay: Boolean = false,
     private val validateCompletion: suspend () -> Unit = {},
     private val checkForUpdate: suspend () -> PendingEnvironmentUpdate? = { null },
+    private val validateExisting: suspend (String) -> Unit = {},
 ) {
     private val serial = AtomicLong()
     private val state = MutableStateFlow(RootfsInstallState())
@@ -121,8 +124,26 @@ class RootfsInstallWorkflow(
     }
 
     fun deferUpdate(request: Long) {
-        state.update { if (it.request == request && it.phase == RootfsInstallPhase.UPDATE_CONFIRMATION)
-            it.copy(phase = RootfsInstallPhase.UPDATE_DEFERRED, message = "已暂缓环境更新") else it }
+        val old = state.value
+        val update = old.update ?: return
+        if (old.request != request || old.phase != RootfsInstallPhase.UPDATE_CONFIRMATION) return
+        if (!update.canUseCurrent) {
+            state.compareAndSet(old, old.copy(phase = RootfsInstallPhase.UPDATE_DEFERRED,
+                message = "已暂缓安装，首次环境准备尚未完成"))
+            return
+        }
+        if (!state.compareAndSet(old, old.copy(phase = RootfsInstallPhase.CONTINUING_EXISTING,
+                message = "正在打开现有环境…"))) return
+        scope.launch(dispatcher) {
+            try {
+                validateExisting(update.source)
+                refresh()
+                validateExisting(update.source)
+                change(request) { it.copy(phase = RootfsInstallPhase.UPDATE_DEFERRED,
+                    message = "已暂缓更新，继续使用现有环境") }
+            } catch (cancelled: CancellationException) { markInterrupted(request); throw cancelled
+            } catch (failure: Exception) { markInterrupted(request, failure) }
+        }
     }
 
     private fun run(request: Long, refreshOnly: Boolean, prepareFirst: Boolean = false) {
@@ -199,6 +220,9 @@ class RootfsInstallWorkflow(
     }
 
     private fun markInterrupted(request: Long, failure: Exception? = null) = change(request) {
+        if (failure != null) StructuredLog.event(LogLevel.ERROR, Component.ROOTFS_MANAGER,
+            Events.ENVIRONMENT_VERSION_CHECK, result = "error", fields = mapOf(
+                "step" to it.phase.name, "reason" to failure.javaClass.simpleName))
         if (failure is com.zkwz.spatialstudio.download.ArtifactLocalUnavailable) {
             return@change it.copy(phase = RootfsInstallPhase.FAILED, cacheUnavailable = true,
                 message = "调试共享缓存无法读取或校验失败，已停止，未联网下载。请重新准备调试缓存。")
@@ -213,8 +237,9 @@ class RootfsInstallWorkflow(
             })
         }
         when (it.phase) {
-            RootfsInstallPhase.CHECKING_UPDATE, RootfsInstallPhase.PREPARING -> it.copy(phase = RootfsInstallPhase.PREPARE_FAILED,
-                message = "基础环境已安装，但默认应用尚未准备完成。关闭正在进行的包管理任务后重试，已有文件和配置会保留。")
+            RootfsInstallPhase.CHECKING_UPDATE, RootfsInstallPhase.CONTINUING_EXISTING,
+            RootfsInstallPhase.PREPARING -> it.copy(phase = RootfsInstallPhase.PREPARE_FAILED,
+                message = "环境准备未完成，已停止并保留现有数据。请查看诊断确认失败步骤。")
             RootfsInstallPhase.REFRESHING -> it.copy(phase = RootfsInstallPhase.REFRESH_FAILED,
                 message = "安装已完成，但应用目录刷新失败。重试只刷新目录，不会重新安装。")
             RootfsInstallPhase.INSTALLING -> it.copy(phase = RootfsInstallPhase.FAILED,

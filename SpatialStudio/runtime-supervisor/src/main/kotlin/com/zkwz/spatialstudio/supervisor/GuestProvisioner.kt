@@ -37,22 +37,45 @@ class GuestProvisioner(
     }
 
     suspend fun applyEnvironmentPatch(source: File, from: String, target: String, step: String, beforeWrite: () -> Unit = {}): Boolean {
-        if (!supervisor.startSession()) return false
-        return withRootfsUse(writesPackages = true) {
-            com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(from)
-            com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(target)
-            require(step.matches(Regex("[a-z][a-z0-9-]{0,47}")))
-            beforeWrite()
-            val runtime = File(rootfsBase.parentFile.parentFile, "runtime")
-            val destination = File(runtime, "environment-patches/$target")
-            if (!destination.exists()) check(source.copyRecursively(destination, overwrite = false))
-            for (script in listOf("apply.sh", "verify.sh")) {
-                check(File(destination, script).isFile)
-                val result = supervisor.launchProvisionCommand(listOf("/usr/bin/bash",
-                    "/run/spatialdesktop/environment-patches/$target/$script", from, target, step), 300_000)
-                if (!exitedOk(result)) return@withRootfsUse false
-            }
-            true
+        var phase = "admission"
+        fun report(result: String, reason: String = "") = StructuredLog.event(
+            if (result == "error") LogLevel.ERROR else LogLevel.INFO, Component.RUNTIME_SUPERVISOR,
+            Events.ENVIRONMENT_PATCH_STEP, result = result,
+            fields = mapOf("patch_id" to target, "step_id" to step, "phase" to phase, "reason" to reason))
+        val lease = supervisor.tryAcquireProvisionUse(writesPackages = true)
+        if (lease == null) { report("error", "maintenance_busy"); return false }
+        return lease.use {
+            try {
+                report("ok")
+                com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(from)
+                com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(target)
+                require(step.matches(Regex("[a-z][a-z0-9-]{0,47}")))
+                phase = "session"
+                report("begin")
+                if (!supervisor.ensureProvisionSession()) { report("error", "session_unavailable"); return@use false }
+                report("ok")
+                phase = "begin-transaction"
+                report("begin")
+                beforeWrite()
+                report("ok")
+                phase = "stage"
+                report("begin")
+                val runtime = File(rootfsBase.parentFile.parentFile, "runtime")
+                val destination = File(runtime, "environment-patches/$target")
+                if (!destination.exists()) check(source.copyRecursively(destination, overwrite = false))
+                report("ok")
+                for (script in listOf("apply.sh", "verify.sh")) {
+                    phase = script.removeSuffix(".sh")
+                    report("begin")
+                    check(File(destination, script).isFile)
+                    val result = supervisor.launchProvisionCommand(listOf("/usr/bin/bash",
+                        "/run/spatialdesktop/environment-patches/$target/$script", from, target, step), 300_000)
+                    if (!exitedOk(result)) { report("error", "command_not_completed_successfully"); return@use false }
+                    report("ok")
+                }
+                true
+            } catch (cancelled: CancellationException) { report("error", "cancelled"); throw cancelled
+            } catch (failure: Exception) { report("error", failure.javaClass.simpleName); throw failure }
         }
     }
 
@@ -196,7 +219,7 @@ class GuestProvisioner(
         if (!environmentUpdatesAllowed()) return false
         progress.begin("gpu-runtime")
         try {
-            val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
+            val sessionUp = supervisor.ensureProvisionSession()
             if (!sessionUp) {
                 StructuredLog.event(
                     LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
@@ -324,7 +347,7 @@ class GuestProvisioner(
             progress.begin("session")
             // Do not change databases behind a live sidecar's in-memory ALPM handle.
             if (supervisor.guests.value.any { it.argv == packageServiceCommand() }) return@withRootfsUse false
-            if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession()) return@withRootfsUse false
+            if (!supervisor.ensureProvisionSession()) return@withRootfsUse false
             progress.done("session")
             progress.begin("inspect")
             val missing = mutableListOf<String>()

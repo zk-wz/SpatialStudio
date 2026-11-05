@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": $version,
+  "version": $version,
+  "artifactFormat": "verified-ustar-download",
+  "effects": [$step],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": [$source],
+  "supersedesVersions": [],
+  "installationBytes": $installation_bytes
+}

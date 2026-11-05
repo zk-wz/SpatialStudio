@@ -2,6 +2,8 @@
 
 本目录负责补丁制作方法、安装计划、进度声明、最终成品发布清单和覆盖证据。目录名、补丁编号和目标环境版本统一使用YYMMDD或YYMMDD-N；APK选择入口为versions/environment-patches.json。完整契约见[补丁构造与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。
 
+新增增量补丁必须通过scripts/new-environment-patch.py及templates/local-script-v1生成，再填写操作及后置检查。两类执行器均通过scripts/initial-software/contract.py核对元数据、离线/保留规则及步骤映射，制作与APK装配不得各写一套宽松校验。会话复用、维护准入、阶段日志和逐包记版归APK公共执行器，补丁脚本不启动第二个Linux或自行改版本；实际行为仍须独立验收，模板检查不代表运行通过。
+
 每个补丁在本机完成制作，下载、源码、编译缓存和成品放入被忽略的workspace/。制作脚本、操作说明、变更范围、许可证及安装检查进入Git，供开发者阅读维护；不要求其他开发者复现相同构建字节或重新制作补丁，不为复建上传中间组件、sysroot、软件包快照等静态材料，也不保留这些材料的GitCode下载直链。
 
 本目录仅将最终补丁成品或其分卷发布到GitCode，配方内artifact.json记录不可变公开HTTPS直链、各卷及整体大小和SHA-256并进入Git。全项目同时允许发布固定原始rootfs作为最终保底镜像；发布、分卷、匿名核验及清理按[制品管理](../docs/guides/GITCODE.md)执行，制作方法与成品发布分开维护。

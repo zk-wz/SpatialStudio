@@ -570,8 +570,19 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                         val target = remoteEnvironment.selection.getString("targetVersion")
                         if (com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(current) <
                             com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(target))
-                            com.zkwz.spatialstudio.content.tools.PendingEnvironmentUpdate(current, target)
+                            com.zkwz.spatialstudio.content.tools.PendingEnvironmentUpdate(current, target,
+                                canUseCurrent = current != remoteEnvironment.selection.getString("baselineVersion"))
                         else null
+                    },
+                    validateExistingEnvironment = { expected ->
+                        val root = checkNotNull(rootfsManager.liveRootfsDir())
+                        val rows = remoteEnvironment.selection.getJSONArray("knownVersions")
+                        val known = (0 until rows.length()).map(rows::getString).toSet()
+                        val ledger = com.zkwz.spatialstudio.rootfs.EnvironmentLedger(File(filesDir, "environment-version.json"), root)
+                        val current = ledger.requireVersion(known)
+                        if (current != expected || current == remoteEnvironment.selection.getString("baselineVersion"))
+                            throw com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejected(
+                                com.zkwz.spatialstudio.rootfs.EnvironmentVersionRejection.RECORD_MISMATCH)
                     },
                     validateEnvironment = {
                         val root = checkNotNull(rootfsManager.liveRootfsDir())

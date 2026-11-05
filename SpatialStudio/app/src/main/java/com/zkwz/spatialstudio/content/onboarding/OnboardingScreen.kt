@@ -70,7 +70,7 @@ private val OnboardingSuccess = Color(0xFF35C76B) // design-style: fixed-figma-c
 fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     val rootfs by graph.rootfsManager.snapshot.collectAsStateWithLifecycle()
     val install by graph.tools.rootfsInstall.snapshot.collectAsStateWithLifecycle()
-    val ready = rootfs.state == RootfsState.READY && install.phase == RootfsInstallPhase.SUCCEEDED
+    val ready = rootfs.state == RootfsState.READY && install.canContinue
     var step by rememberSaveable { mutableIntStateOf(WELCOME) }
     var started by remember { mutableStateOf(install.phase !in setOf(RootfsInstallPhase.IDLE, RootfsInstallPhase.CONFIRMATION, RootfsInstallPhase.SUCCEEDED)) }
     val audio = LocalAudioEffectPlayer.current
@@ -80,8 +80,14 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
 
     LaunchedEffect(install.request, install.phase) {
         if (install.phase == RootfsInstallPhase.UPDATE_DEFERRED) {
-            started = false
-            step = WELCOME
+            if (ready) {
+                store.markCompleted()
+                navigator.openWindowContainer("launcher", tag = "management")
+                navigator.closeWindowContainer("onboarding-ui", tag = "tour")
+            } else {
+                started = false
+                step = WELCOME
+            }
         } else if (install.update != null && install.running) started = true
     }
 

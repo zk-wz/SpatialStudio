@@ -12,9 +12,10 @@ class RuntimeTools(
     prepareOwnsOverlay: Boolean = false,
     validateEnvironment: suspend () -> Unit = {},
     checkEnvironmentUpdate: suspend () -> PendingEnvironmentUpdate? = { null },
+    validateExistingEnvironment: suspend (String) -> Unit = {},
 ) {
     val rootfsInstall = RootfsInstallWorkflow(scope, installRootfs, refreshAfterInstall, prepare = prepareApplications,
         progressPlan = progressPlan, prepareOwnsOverlay = prepareOwnsOverlay, validateCompletion = validateEnvironment,
-        checkForUpdate = checkEnvironmentUpdate)
+        checkForUpdate = checkEnvironmentUpdate, validateExisting = validateExistingEnvironment)
     val environmentRecovery = EnvironmentRecoveryWorkflow(scope, rootfsInstall, clearApplicationData)
 }

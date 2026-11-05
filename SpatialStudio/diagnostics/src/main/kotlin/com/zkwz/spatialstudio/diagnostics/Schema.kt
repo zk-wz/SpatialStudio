@@ -54,6 +54,7 @@ object Events {
     const val ROOTFS_INSTALL = "rootfs_install"
     const val INITIALIZATION_PROGRESS = "initialization_progress"
     const val ENVIRONMENT_VERSION_CHECK = "environment_version_check"
+    const val ENVIRONMENT_PATCH_STEP = "environment_patch_step"
     const val ENVIRONMENT_SHARED_CACHE = "environment_shared_cache"
     const val RESOURCE_CACHE = "resource_cache"
     const val ROOTFS_VERIFY_FAILED = "rootfs_verify_failed"
