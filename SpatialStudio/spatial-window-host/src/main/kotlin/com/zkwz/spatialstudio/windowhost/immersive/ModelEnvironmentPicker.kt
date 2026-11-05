@@ -17,11 +17,15 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
 /** Shares the persistent recovery panel; no new container or close/minimize controls. */
 @Composable
-internal fun ColumnScope.ModelEnvironmentPicker(source: WorkspaceEnvironmentSource) {
+internal fun ColumnScope.ModelEnvironmentPicker(source: WorkspaceEnvironmentSource, transitioning: Boolean = false) {
     val state by source.state.collectAsStateWithLifecycle()
     val colors = workspaceComponentColors()
     val chinese = LocalConfiguration.current.locales[0].language == "zh"
-    if (!state.ready) Text(stringResource(R.string.model_environment_preparing), color=colors.labelPrimary)
+    val selectionEnabled = state.ready && !transitioning && state.stage != "Saving"
+    val passthroughCurrent = state.ready && state.selectedId == null && state.activeId == null &&
+        state.pendingId == null && state.stage == "Idle"
+    if (transitioning) Text(stringResource(R.string.model_environment_switching), color=colors.labelPrimary)
+    else if (!state.ready) Text(stringResource(R.string.model_environment_preparing), color=colors.labelPrimary)
     else if (state.pendingId != null) {
         val stage = when (state.stage) {
             "Downloading" -> R.string.model_environment_downloading
@@ -32,7 +36,7 @@ internal fun ColumnScope.ModelEnvironmentPicker(source: WorkspaceEnvironmentSour
         Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(6.dp)) {
             Text(stringResource(stage, state.bytes / 1048576, state.total / 1048576),
                 modifier=Modifier.weight(1f), color=colors.labelPrimary)
-            Button(colors=workspaceButtonColors(),onClick=source::cancel,size=ButtonDefaults.Small) {
+            Button(colors=workspaceButtonColors(),onClick=source::cancel,enabled=!transitioning,size=ButtonDefaults.Small) {
                 Text(stringResource(R.string.model_environment_cancel))
             }
         }
@@ -43,14 +47,27 @@ internal fun ColumnScope.ModelEnvironmentPicker(source: WorkspaceEnvironmentSour
             "catalog" -> R.string.model_environment_catalog_error
             "save" -> R.string.model_environment_save_error
             "load" -> R.string.model_environment_load_error
+            "stage" -> R.string.model_environment_stage_error
             else -> R.string.model_environment_prepare_error
         }), color=colors.labelPrimary)
     }
     val scroll = rememberLazyListState()
               LazyColumn(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll), state = scroll, verticalArrangement=Arrangement.spacedBy(6.dp)) {
+        item(key="builtin:passthrough") {
+            Button(colors=workspaceButtonColors(),onClick=source::clearSelection,
+                enabled=selectionEnabled && (!passthroughCurrent || state.error!=null),
+                modifier=Modifier.fillMaxWidth(),size=ButtonDefaults.Small) {
+                Text(stringResource(R.string.model_environment_passthrough),modifier=Modifier.weight(1f),
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(passthroughCurrent) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.model_environment_current))
+                }
+            }
+        }
         items(state.choices, key={it.id}) { choice ->
             Button(colors=workspaceButtonColors(),onClick={source.select(choice.id)},
-                enabled=choice.id!=state.activeId && choice.id!=state.pendingId,
+                enabled=selectionEnabled && (choice.id!=state.activeId || state.error!=null) && choice.id!=state.pendingId,
                 modifier=Modifier.fillMaxWidth(),size=ButtonDefaults.Small) {
                 Text(if(chinese) choice.nameZh else choice.nameEn, modifier=Modifier.weight(1f), maxLines=1,overflow=TextOverflow.Ellipsis)
                 Spacer(Modifier.width(4.dp))

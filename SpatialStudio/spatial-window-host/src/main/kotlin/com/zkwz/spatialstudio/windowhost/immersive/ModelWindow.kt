@@ -71,7 +71,7 @@ internal class ModelWindow(
     private data class Corner(val entity: Entity,val visual: Entity,val side: Int,val control: ModelControl,val occlusion: ModelOcclusionVisual=ModelOcclusionVisual(),var scale: Float=1f,var reveal: Float=0f,var near: Boolean=false,var appliedAlpha: Float=-1f,var gpuVisual: ModelControlVisual?=null)
     private val corners = mutableListOf<Corner>()
     private val sink get() = scene.sink
-    private val savedPlacement=scene.host.workspace.placements[id]?.takeIf {slot>=0 || persistent}
+    private val savedPlacement=scene.host.workspace.placements[id]?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
     private val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}?:scene.defaultPixelsPerMeter()
     private val distanceScale=ModelDistanceScale(savedPlacement?.referenceDistance)
     private var visualScale=savedPlacement?.visualScale?:1f

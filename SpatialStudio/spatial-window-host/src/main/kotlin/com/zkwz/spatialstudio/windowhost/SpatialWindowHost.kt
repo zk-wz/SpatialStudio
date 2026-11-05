@@ -47,8 +47,8 @@ class SpatialWindowHost(
 ) {
     val workspace = WorkspaceController(this)
     internal val environmentPreparation = EnvironmentPreparation()
-    /** Keep the previous view while validating, preloading and instantiating a saved environment. */
-    suspend fun prepareEnvironmentStageEntry(source: WorkspaceEnvironmentSource): AutoCloseable = environmentPreparation.reserve(source)
+    /** Validate the passthrough portal before entering Full; scene files load over that backdrop. */
+    suspend fun prepareEnvironmentStageEntry(): AutoCloseable = environmentPreparation.reserve()
     internal fun surfaceSink(): LinuxSurfaceSink? = (context.applicationContext as? SpatialWindowHostProvider)?.surfaceSink
 
     /** One app-owned Back correlation state shared by every content Activity, including screenshots. */

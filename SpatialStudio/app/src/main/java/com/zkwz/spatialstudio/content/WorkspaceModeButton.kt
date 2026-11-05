@@ -63,7 +63,7 @@ fun WorkspaceModeButton(graph: AppGraph, showEntry: Boolean = true) {
                                     entry=prepareWorkspaceStageEntry(graph.windowHost,environments)
                                 }) {
                                     if(target==WorkspaceMode.IMMERSIVE) {
-                                        when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,checkNotNull(entry).style)) {
+                                        when(navigator.openStage(IMMERSIVE_WORKSPACE_ID,checkNotNull(entry).style,checkNotNull(entry).bundle)) {
                                             is OpenStageResult.Allowed -> {
                                                 openedStage=true
                                                 workspace.awaitPresenter()

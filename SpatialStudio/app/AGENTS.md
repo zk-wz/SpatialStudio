@@ -2,7 +2,7 @@
 
 ## 责任
 
-- WorkspaceStageStyle在打开Full前等待后台目录就绪，只用已成功保存且仍在目录内的场景选择决定样式：无选择Mixed，有选择Progressive。显式进入与同进程恢复共用此判定；不根据点击中、下载中或未验证候选提前关闭透视，不以Progressive零值代替Mixed，不改返回/关闭确认与窗口销毁事务。
+- WorkspaceStageStyle在目录就绪后统一打开Progressive100、范围0～100；入口只预检并预约透视Portal，保存场景在Full内透视下异步准备。用户已停止锁定尝试，返回透视自动100%为当前目标；SDK6.1.9无当前比例写入口，default=100仅打开时生效，I09受限且未实现；无选择不再采用Mixed，不用Progressive0隐藏工作区。两个入口共用同一路径，原返回/关闭确认与窗口销毁事务保持。
 
 - SpatialEnvironmentController在Application作用域内持有APK固定场景目录、大小/摘要校验、共享缓存及固定HTTPS下载、私有缓存和成功选择记忆；通过SpatialWindowHostProvider的稳定场景接口交付文件，不在主线程读盘或执行Entity加载。资源写回及释放统一由resourcecache管理，不改写已安装资源APK或引入第二Guest；Stage退出通知来源解除当前场景缓存保护。
 主窗口 Compose UI（SpatialStudio 管理页：首页、应用中心、窗口管理、下载更新、高级、设置；
@@ -19,6 +19,8 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - **禁止静态单例**（`RootfsManager.current` 等已移除）：一切经 AppGraph 注入，Activity/receiver 经 `SpatialApplication` 取图。
 
 ## 约定
+
+- 场景选择、清除与换景保持同一个Stage，不再调用重建协调器或管理Activity交接。窗口层以实验性Portal PASSTHROUGH提供真实背景，并只渐变环境父节点；主Manifest声明所需实验开关，Android Release与商店上架不因Debug交付获得验证。来源负责文件、校验、缓存及成功选择记忆，不管理Entity或替窗口层发沉浸度设值，详见[场景过渡](../../docs/research/full-stage-environment-mode.md)。
 
 - 管理页所有滚动内容区共用窗口层workspaceScrollMotion；连续滚轮合并缓动、反向丢弃旧余量、按下中断，位置滑块继续跟随真实ScrollState。触摸拖动及惯性沿用Compose，长任务仍归Application。
 

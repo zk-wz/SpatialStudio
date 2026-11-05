@@ -1,17 +1,19 @@
 package com.zkwz.spatialstudio.content.environments
 
+import android.os.Bundle
 import com.pico.spatial.ui.platform.containers.StageStyle
-import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import com.zkwz.spatialstudio.windowhost.SpatialWindowHost
+import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentSource
 import kotlinx.coroutines.flow.first
 
-internal class WorkspaceStageEntry(val style: StageStyle, private val preparation: AutoCloseable? = null) : AutoCloseable {
-    override fun close() { preparation?.close() }
+internal class WorkspaceStageEntry(private val preparation: AutoCloseable) : AutoCloseable {
+    val style: StageStyle = StageStyle.Progressive
+    val bundle: Bundle get() = Bundle()
+    override fun close() { preparation.close() }
 }
 
-/** Keep the current image until the saved model is instantiated; Progressive zero would hide Entity UI. */
+/** Preflight the real-world backdrop; saved scenery loads inside Full over passthrough. */
 internal suspend fun prepareWorkspaceStageEntry(host: SpatialWindowHost, environments: WorkspaceEnvironmentSource?): WorkspaceStageEntry {
-    val selection = environments?.state?.first { it.ready }
-    return if (selection?.selectedId == null) WorkspaceStageEntry(StageStyle.Mixed)
-        else WorkspaceStageEntry(StageStyle.Progressive, host.prepareEnvironmentStageEntry(checkNotNull(environments)))
+    environments?.state?.first { it.ready }
+    return WorkspaceStageEntry(host.prepareEnvironmentStageEntry())
 }

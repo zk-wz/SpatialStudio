@@ -12,8 +12,6 @@ import java.util.ArrayDeque
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** Owns the disabled instance and its bundle cache until attached, retired, or cancelled. */
@@ -71,54 +69,29 @@ internal suspend fun prepareEnvironment(candidate: WorkspaceEnvironmentCandidate
     }
 }
 
-/** One short-lived entry reservation. The caller closes it after the Stage's ready acknowledgement. */
+/** One entry-only backdrop reservation. It is consumed by the Stage, never by a scene selection. */
 internal class EnvironmentPreparation {
-    private val mutex = Mutex()
     private var pending: Reservation? = null
-    private inner class Reservation(var model: PreparedEnvironment?, private var sourceLease: AutoCloseable?) : AutoCloseable {
-        fun take(): PreparedEnvironment? {
-            val result = model
-            model = null
-            if (pending === this) pending = null
-            sourceLease?.close(); sourceLease = null
-            return result
-        }
+    private inner class Reservation(var backdrop: PassthroughBackdrop?) : AutoCloseable {
         override fun close() {
             if (pending === this) pending = null
-            try { model?.close(); model = null }
-            finally { sourceLease?.close(); sourceLease = null }
+            val previous = backdrop
+            backdrop = null
+            previous?.close()
         }
     }
 
-    suspend fun reserve(source: WorkspaceEnvironmentSource): AutoCloseable = withContext(Dispatchers.Main.immediate) {
-        mutex.withLock {
-            var pin: AutoCloseable? = source.retainForStageRecreation()
-            var prepared: PreparedEnvironment? = null
-            var candidate: WorkspaceEnvironmentCandidate? = null
-            try {
-                candidate = checkNotNull(source.prepareStageEntry())
-                prepared = prepareEnvironment(candidate)
-                currentCoroutineContext().ensureActive()
-                check(source.state.value.candidate?.ticket == candidate.ticket)
-                pending?.close()
-                com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
-                    com.zkwz.spatialstudio.diagnostics.LogLevel.INFO, com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
-                    com.zkwz.spatialstudio.diagnostics.Events.SPATIAL_ENVIRONMENT, result = "entry_prepared",
-                    fields = mapOf("scene_id" to candidate.choice.id, "models" to prepared.models.toString(),
-                        "lights" to prepared.lights.toString(), "load_policy" to "prepared-before-stage-entry"))
-                Reservation(prepared, pin).also { pending = it; prepared = null; pin = null }
-            } catch (failure: Exception) {
-                if (failure !is kotlinx.coroutines.CancellationException) candidate?.let { source.failed(it.ticket) }
-                throw failure
-            } finally {
-                try { prepared?.close() } finally { pin?.close() }
-            }
-        }
+    suspend fun reserve(): AutoCloseable = withContext(Dispatchers.Main.immediate) {
+        val created = PassthroughBackdrop.create()
+        try {
+            pending?.close()
+            Reservation(created).also { pending = it }
+        } catch (failure: Exception) { created.close(); throw failure }
     }
 
-    fun take(candidate: WorkspaceEnvironmentCandidate): PreparedEnvironment? {
-        val current = pending ?: return null
-        val expected = current.model?.candidate ?: return null
-        return if (expected.ticket == candidate.ticket && expected.choice.sha256 == candidate.choice.sha256) current.take() else null
+    fun takeBackdrop(): PassthroughBackdrop? {
+        val reservation = pending ?: return null
+        pending = null
+        return reservation.backdrop.also { reservation.backdrop = null }
     }
 }

@@ -28,4 +28,6 @@ interface WorkspaceEnvironmentSource {
     fun cancel()
     fun applied(ticket: Long)
     fun failed(ticket: Long)
+    /** Report a failed mode transition only if it still belongs to the same candidate. */
+    fun stageChangeFailed(ticket: Long?) {}
 }

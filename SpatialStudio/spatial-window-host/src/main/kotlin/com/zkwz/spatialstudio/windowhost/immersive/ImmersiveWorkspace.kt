@@ -89,7 +89,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val chromeSize=with(density) {IntSize(ModelWindowChrome.WIDTH_DP.dp.roundToPx(),ModelWindowChrome.HEIGHT_DP.dp.roundToPx())}
     val dockSize=with(density) {IntSize(340.dp.roundToPx(),360.dp.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
-    val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize,entryEnvironmentRequired=environments?.state?.value?.selectedId!=null) {
+    val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
         Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(20.dp))) {latestManagement()}
     }}
     val workspace by host.workspace.state.collectAsStateWithLifecycle()

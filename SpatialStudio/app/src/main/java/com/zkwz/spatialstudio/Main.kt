@@ -42,7 +42,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
     // Register non-default containers (linux-window) via the PICO DSL.
     registerSpatialContainers(graph.windowHost)
 
-    // Mixed entry keeps passthrough and Entity UI; this range applies to selected-scene Progressive entry.
+    // One Progressive Stage: the portal supplies passthrough while scenery loads or is cleared.
     Stage(id = IMMERSIVE_WORKSPACE_ID, targetActivity = ImmersiveWorkspaceActivity::class.java,
         immersion = Immersion(default = 100, min = 0, max = 100)) {
         val managementNavigator = rememberManagementNavigator()
@@ -100,7 +100,7 @@ fun mainApp(scope: SpatialAppScope, graph: AppGraph, onboarding: OnboardingStore
                 catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
                 catch (failure: Exception) { graph.windowHost.workspace.reportRestoreFailure(); return@LaunchedEffect }
                 entry.use {
-                    val result = workspaceNavigator.openStage(IMMERSIVE_WORKSPACE_ID, entry.style)
+                    val result = workspaceNavigator.openStage(IMMERSIVE_WORKSPACE_ID, entry.style, entry.bundle)
                     if (result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed && graph.windowHost.workspace.awaitPresenter()) {
                         workspaceNavigator.closeWindowContainer()
                     } else if(graph.windowHost.workspace.reportRestoreFailure() && result is com.pico.spatial.ui.platform.containers.OpenStageResult.Allowed) {

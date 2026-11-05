@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Unit) {
     val provider=LocalContext.current.applicationContext as SpatialWindowHostProvider
     val environments=provider.immersiveEnvironments
+    val workspace by scene.host.workspace.state.collectAsStateWithLifecycle()
     val comparisons=provider.renderComparisonControls
     var showEnvironments by remember { mutableStateOf(false) }
     val raster=rememberModelHostRaster(scene,ImmersiveScene.DOCK_KEY,ImmersiveScene.DOCK_ID)
@@ -51,7 +52,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                 }
             }
             comparisons?.let {RenderComparisonPanelButtons(it)}
-            if(showEnvironments && environments!=null) ModelEnvironmentPicker(environments)
+            if(showEnvironments && environments!=null) ModelEnvironmentPicker(environments,transitioning=workspace.switching)
             else {
               Text(stringResource(R.string.model_window_list_hint), color = colors.labelPrimary)
               val scroll = rememberLazyListState()

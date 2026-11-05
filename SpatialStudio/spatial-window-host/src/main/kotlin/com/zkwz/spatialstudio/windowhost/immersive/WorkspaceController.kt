@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
@@ -13,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 
 enum class WorkspaceMode { SHARED, IMMERSIVE }
+class WorkspaceStageTransitionFailure(val phase: String, val outcome: String, val sdkCode: Int? = null,
+    cause: Throwable? = null) : IllegalStateException("$phase:$outcome", cause)
 data class WorkspaceSnapshot(
     val mode: WorkspaceMode = WorkspaceMode.SHARED,
     val switching: Boolean = false,
@@ -28,6 +31,9 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     val state: StateFlow<WorkspaceSnapshot> = mutable
     internal var presenter: ImmersiveWindowPresenter? = null
     private val ready = MutableStateFlow(false)
+    val presentationReady: StateFlow<Boolean> = ready.asStateFlow()
+    private val bound = MutableStateFlow(false)
+    internal var isEnvironmentRecreating = false; private set
     internal data class Placement(val position: com.pico.spatial.core.math.Vector3, val rotation: com.pico.spatial.core.math.EulerAngles, val pixelsPerMeter: Float, val minimized: Boolean, val referenceDistance: Float?=null, val visualScale: Float=1f, val pinned: Boolean=false)
     internal val placements = mutableMapOf<WindowId, Placement>()
     private val exitMutable = MutableStateFlow(0L)
@@ -43,13 +49,15 @@ class WorkspaceController(private val host: SpatialWindowHost) {
             // Retire the previous producer synchronously before admitting any replacement Surfaces.
             val previous = presenter
             presenter = null
+            bound.value = false
             ready.value = false
             previous?.close()
         }
         presenter = value
+        bound.value = true
         ready.value = false
         return AutoCloseable {
-            if (presenter === value) { ready.value = false; presenter = null }
+            if (presenter === value) { ready.value = false; presenter = null; bound.value = false }
         }
     }
 
@@ -61,6 +69,7 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     }
 
     suspend fun awaitPresenter(): Boolean = withTimeoutOrNull(8_000) { ready.first { it }; true } == true
+    suspend fun awaitPresenterDetached(): Boolean = withTimeoutOrNull(5_000) { bound.first { !it }; true } == true
 
     /** Restoration has no authority to discard retained application windows. Keep the launcher usable. */
     fun reportRestoreFailure(): Boolean {
@@ -104,14 +113,23 @@ class WorkspaceController(private val host: SpatialWindowHost) {
         }
     }
     /** Change the environment style, retaining the registry and all Guest processes. */
-    suspend fun recreateEnvironmentStage(recreate: suspend () -> Boolean, recover: suspend () -> Unit): Boolean =
+    suspend fun recreateEnvironmentStage(prepare: suspend () -> Unit = {}, recreate: suspend () -> Boolean, recover: suspend () -> Unit): Boolean =
         withContext(Dispatchers.Main.immediate) {
             val previous = mutable.value
             if (previous.mode != WorkspaceMode.IMMERSIVE || previous.switching || presenter == null) return@withContext false
             mutable.value = previous.copy(switching = true, target = WorkspaceMode.IMMERSIVE, error = false)
-            ready.value = false
+            var retiring = false
             try {
-                check(withTimeoutOrNull(15_000) { recreate() && awaitPresenter() } == true)
+                // Keep the current Stage and its input until all replacement resources are ready.
+                prepare()
+                retiring = true
+                isEnvironmentRecreating = true
+                ready.value = false
+                check(withTimeoutOrNull(15_000) {
+                    if (!recreate()) throw WorkspaceStageTransitionFailure("open_stage", "rejected")
+                    if (!awaitPresenter()) throw WorkspaceStageTransitionFailure("new_presentation", "timeout")
+                    true
+                } == true) { "environment_transition_timeout" }
                 mutable.value = previous.copy(switching = false, target = null, error = false)
                 host.recreateImmersiveEndpoints()
                 reportEnvironmentStage("recreated")
@@ -121,20 +139,25 @@ class WorkspaceController(private val host: SpatialWindowHost) {
                 throw cancelled
             } catch (failure: Exception) {
                 // Retain application records and data; do not replay the destructive workspace switch.
-                mutable.value = WorkspaceSnapshot(mode = WorkspaceMode.SHARED, error = true)
-                try { withTimeoutOrNull(5_000) { recover() } }
-                catch (recovery: Exception) { reportEnvironmentStage("recovery_failed", recovery.javaClass.simpleName) }
-                reportEnvironmentStage("recreate_failed", failure.javaClass.simpleName)
+                mutable.value = if (retiring) WorkspaceSnapshot(mode = WorkspaceMode.SHARED, error = true) else previous.copy(error = true)
+                if (retiring) {
+                    try { withTimeoutOrNull(5_000) { recover() } }
+                    catch (recovery: Exception) { reportEnvironmentStage("recovery_failed", recovery.javaClass.simpleName) }
+                }
+                val detail = failure as? WorkspaceStageTransitionFailure
+                reportEnvironmentStage("recreate_failed", failure.cause?.javaClass?.simpleName ?: failure.javaClass.simpleName,
+                    detail?.phase ?: "transition", detail?.outcome ?: "exception", detail?.sdkCode)
                 false
-            }
+            } finally { isEnvironmentRecreating = false }
         }
 
-    private fun reportEnvironmentStage(result: String, reason: String = "") {
+    private fun reportEnvironmentStage(result: String, reason: String = "", phase: String = "", outcome: String = "", sdkCode: Int? = null) {
         com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
             com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,
             com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
             com.zkwz.spatialstudio.diagnostics.Events.SPATIAL_ENVIRONMENT,
-            result = result, fields = mapOf("reason" to reason))
+            result = result, fields = mapOf("reason" to reason, "phase" to phase, "outcome" to outcome,
+                "sdk_code" to (sdkCode?.toString() ?: "")))
     }
 
     private fun report(target: WorkspaceMode, result: String, reason: String = "") {

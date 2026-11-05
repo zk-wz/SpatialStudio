@@ -8,13 +8,13 @@
 
 - WorkspaceController.switchConfirmed在Main.immediate执行整笔窗口/Stage事务；环境预约的take/close及Entity.valid/destroy同属Main，调用方的finally也必须在Main，不因reserve内部曾切Main就认为返回后的线程已改变。文件读取和预载保留IO，取消和失败仍精确释放预约，不吞SDK线程错误。
 
-- 保存场景的Full入口先在原画面下预载并实例化候选，候选禁用、计数核对及交互移除完成后才打开Stage；EnvironmentPreparation只持有一份带ticket/摘要的短期预约，Stage消费同一模型，不第二次加载。环境候选出现即准备，挂载只等SpatialView接入及本次有效HMD原点，不能再依赖首页presentationReady/home_frame/home_texture；首页真实GPU帧与环境挂载分别确认，不循环等待或用固定延时冒充首帧；换景继续显示旧景，候选完成层序和眼高设置后才启用。Bundle缓存随模型生命周期释放，预约拒绝/取消精确清理；不在存活Stage切style、不用Progressive零值替代Mixed或调用内部设值，见[加载与画面保留](../../../../../../../../../../docs/research/full-stage-environment-loading.md)。
+- Full入口只预检并预约PassthroughBackdrop，保存场景在Stage内透视下异步校验/加载；EnvironmentPreparation只持有一份可被Stage消费的背景预约。PassthroughBackdrop以球形双面Portal和兄弟PortalWorld承接真实背景，Portal表面与目标世界都保持Stage单位变换；环境放入该世界，窗口与输入留在原owner。环境候选完成完整加载、计数、交互剥离、眼高及排序后零alpha挂载，再按显示帧渐显；不等首页GPU帧或以固定延时冒充加载完成。旧景先渐隐到透视并保留到新景成功，部分显示候选取消后也先渐隐再释放；准备Mutex串行清理中的IO，Bundle与未接入对象按Main寿命释放，见[加载与透视过渡](../../../../../../../../../../docs/research/full-stage-environment-loading.md)。
 
 - 环境作为工作区背景：全部窗口可见叶关闭depthTest/depthWrite，焦点和尺寸重建不能重新开启。窗口全部实际叶通过ModelWindowLayers共用正投影槽及子层序，不用跨过观察点的公共偏置；环境Model/Particle统一通过公开DrawOrderGroup及零透明参考Entity建立远于最大真实/虚拟窗口排序距离的参考，保留原组内顺序，原可见模型、材质深度和眼高补偿不动。参考节点由环境根销毁，注册随取消/换景/退出释放，安全余量足够时不逐帧写参考Transform；依据和未验边界见[环境层序](../../../../../../../../../../docs/research/full-stage-environment-layering.md)。
 
 - 官方环境原始模型内部变换保持，观察原点通过环境专属外层Entity转为Stage定位基准：SpatialView接入后用本次首次有效真实placementPose、公开owner坐标转换冻结一次眼高，只平移环境Y；换景复用、暂停不跟头、下次Stage重新取样。未取得有效定位时等待，不硬编码1.6m或用整景包围盒最低点对齐；不改workspace owner或应用窗位置，不记录/保存实际眼高与位姿，具体依据见[环境高度](../../../../../../../../../../docs/research/full-stage-environment-placement.md)。
 
-- 环境页复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；窗口层只消费app提供的固定描述及已核验私有文件，不联网或写用户偏好。公开AssetBundle/Entity完整加载、组件数量核对及去除碰撞后才替换旧根，失败/取消/迟到请求保留旧环境；Stage退出销毁根。Full无已保存场景时使用Mixed保持透视与Entity UI；有成功保存场景时再次进入使用Progressive、初始100%及系统0～100调节。两个入口在目录就绪后共用选择状态判定，不把Progressive零值当Mixed；活跃Stage不原地改样式，首次选景需再次进入Full启用系统渐进，既有返回/关闭/退出流程不因环境接入改变，不调用内部SystemEnvSDK。
+- 环境页继续复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；首项内置透视经clearSelection取消候选/清除保存，渐隐环境但不重建Stage或设系统沉浸度0。当前Full保持Progressive100、原生0～100可调；锁定尝试已按用户要求停止，现要求虚拟回透视把系统当前比例设100%，但公开SDK缺少写入口，I09受限且未实现，当前仍保留此前系统比例。窗口层只消费固定描述和已核验文件，不联网/写偏好，不调用系统内部环境接口；只用环境父节点OpacityController渐变，Portal和应用UI不随应用过渡隐藏，原生0%仍影响全部Stage实体。加载或取消失败恢复保留旧景，保存失败沿来源语义明确提示未记忆；新景渐显完成且ticket匹配后才applied。Portal继续使用已确认的背景排序策略，Stage退出释放Portal、Mesh/Material及所有环境根；原Back/Shared退出事务保持，实验透视与最终层序/IBL待用户手测。
 
 - 管理Stage中的窗口几何、GPU呈现、输入捕获、拖动/下角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
 - Full拖动条和下角缩放反馈由Scene的ModelControlHover统一仲裁：任一拖动条接近区优先于角标，角标至多一个；按当前来源最近经过的窗口保持重叠角标归属，离开后重选，鼠标逐实际样本、注视逐显示帧更新。失选角标同帧清除淡出残留及真实命中，不叠原生HoverEffect；按下即保持所属控件，捕获不改派。模式切换、无有效样本、隐藏/退役/暂停/退出清理短期ID状态，不保存位置轨迹；缺少获权视线时保留原手射线直接命中能力。详见[控制反馈仲裁](../../../../../../../../../../docs/research/full-stage-control-input-coverage.md#拖动条优先与重叠角标的进入归属)。

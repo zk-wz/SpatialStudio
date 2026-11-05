@@ -94,7 +94,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
 
     override fun select(id: String) { scope.launch(Dispatchers.Main.immediate) {
         initialized.await()
-        if (mutable.value.stage != "Saving" && (id != mutable.value.activeId || mutable.value.error == "save")) begin(id)
+        if (mutable.value.stage != "Saving" && (id != mutable.value.activeId || mutable.value.error != null)) begin(id)
     } }
 
     override fun clearSelection() { scope.launch(Dispatchers.Main.immediate) {
@@ -245,6 +245,15 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     override fun failed(ticket: Long) {
         if (generation.get() == ticket) mutable.value = mutable.value.copy(pendingId = null, candidate = null, stage = "Idle", error = "load")
         resourceCache.requestAutomaticMaintenance()
+    }
+
+    override fun stageChangeFailed(ticket: Long?) {
+        val current = mutable.value
+        if (current.candidate?.ticket == ticket && current.pendingId == null && current.stage == "Idle" &&
+            current.error == null && (ticket != null || current.selectedId == null)) {
+            mutable.value = current.copy(error = "stage")
+            report("stage_change_failed", current.selectedId.orEmpty())
+        }
     }
 
     private fun report(result: String, id: String = "", reason: String = "") {

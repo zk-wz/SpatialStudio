@@ -25,13 +25,10 @@ internal data class ModelPanelLayout(val entry: ModelPanelEntry,val size: androi
 
 internal class ImmersiveScene(val host: SpatialWindowHost, val activity: ComponentActivity,
     private val managementSize: androidx.compose.ui.unit.IntSize, private val dockSize: androidx.compose.ui.unit.IntSize,
-    entryEnvironmentRequired: Boolean = false,
     private val management: @Composable () -> Unit) : ImmersiveWindowPresenter, AutoCloseable {
-    private var entryEnvironmentAttached = !entryEnvironmentRequired
-    fun environmentAttached() {
-        entryEnvironmentAttached = true
-        if (presentationReady && active && !closed) host.workspace.markReady(this)
-    }
+    // Scene preparation is independent of the home UI: passthrough is ready before saved scenery.
+    private var backdrop: PassthroughBackdrop? = null
+    val environmentOwner: Entity get() = checkNotNull(backdrop).world
     val sink=checkNotNull(host.surfaceSink())
     val owner=Entity()
     val resources=ModelResources()
@@ -244,6 +241,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun attach(value: SpatialViewContent) {
         check(content==null);content=value
+        val prepared = host.environmentPreparation.takeBackdrop() ?: PassthroughBackdrop.create()
+        backdrop = prepared
+        prepared.attach(this)
         value.addEntity(owner)
         reportPresentation("attached")
         binding=host.workspace.bind(this)
@@ -273,7 +273,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         manager.start()
         manager.minimize(false)
         activate(MANAGEMENT_ID)
-        if(!manager.placeInFrontOfViewer()) {
+        if(!manager.placed && !manager.placeInFrontOfViewer()) {
             manager.root.enabled=false
             initialManagement=manager
         }else placementReady=true
@@ -705,7 +705,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(presentationWaitReason!=reason) {presentationWaitReason=reason;reportPresentation(reason)}
             if(reason=="ready") {
                 presentationReady=true
-                if(entryEnvironmentAttached)host.workspace.markReady(this)
+                host.workspace.markReady(this)
             }
         }
         prepareRendering()
@@ -944,7 +944,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         initialManagement=null
         mounted.clear();mountedParents.clear();hostPanelOwners.clear();panelVisibility.clear()
         windows.values.toList().forEach {it.close()};windows.clear();hitPlanes.close();occlusion.clear();panels.entries.clear();panels.ownerGeometries.clear()
-        binding?.close();stopEyeTracking();stopHeadTracking();owner.destroy();resources.close();content=null
+        binding?.close();stopEyeTracking();stopHeadTracking();backdrop?.close();backdrop=null;owner.destroy();resources.close();content=null
     }
     companion object {
         const val EYE_PERMISSION="com.picovr.permission.EYE_TRACKING"

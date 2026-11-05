@@ -1,8 +1,10 @@
 <resources>
     <string name="model_environments">Scenes</string>
+    <string name="model_environment_passthrough">Passthrough</string>
     <string name="model_environment_preparing">Preparing scene list…</string>
-    <string name="model_environment_hint">Passthrough by default. After your first scene selection, re-enter Full to enable system immersion controls.</string>
-    <string name="model_environment_saved_hint">Scene loaded. Re-enter Full after your first scene selection to enable system immersion controls.</string>
+    <string name="model_environment_switching">Switching scene mode…</string>
+    <string name="model_environment_hint">Passthrough while loading, then fade in the scene. System immersion controls stay available.</string>
+    <string name="model_environment_saved_hint">Scene loaded. Use the system controls to adjust immersion.</string>
     <string name="model_environment_downloading">Downloading %1$d / %2$d MiB</string>
     <string name="model_environment_importing">Importing %1$d / %2$d MiB</string>
     <string name="model_environment_verifying">Verifying %1$d / %2$d MiB</string>
@@ -14,5 +16,6 @@
     <string name="model_environment_catalog_error">Scene list unavailable.</string>
     <string name="model_environment_save_error">Scene loaded, but selection could not be saved.</string>
     <string name="model_environment_load_error">Scene could not be loaded. Select it to retry.</string>
+    <string name="model_environment_stage_error">Scene mode could not be changed. Select the scene to retry.</string>
     <string name="model_environment_prepare_error">Scene preparation failed. Check storage and connection, then retry.</string>
 </resources>
