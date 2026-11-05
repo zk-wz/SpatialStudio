@@ -7,7 +7,7 @@
 
 ## 当前验收基线
 
-当前优先问题：共享单位显示Mesh及标题队列修订已在当前整合Debug运行，开窗正文/Host平面上传为0、3次标题绑定；出现带峰39.146ms，剩余共享Main UI/RenderThread同步根因未闭合。用户明确停止继续实测，已停止，不追加猜测改动或复验请求，P6-049保持开放，见[运行证据](../../research/device-validation-phase6.md#full新窗瞬时轻顿真机定位与有界准备)。
+当前优先问题：用户报告全部Full窗口的底部细柄在鼠标接近时不再展开，本会话aa7707f标题备用/分帧绑定有未提交等待的回归路径。现撤回标题池化、恢复每窗直接绑定与固定owner，保留共享网格和单窗状态隔离；Debug及静态检查通过、保留数据仅安装，展开和原轻顿均保持待验证，不追加Agent实测，见[回归修订](../../research/device-validation-phase6.md#full底部拖动栏悬停展开回归静态修订)。
 
 首用准备仍待验：此前少数新应用窗口首次羽化轻顿，随后顺滑；已沿P6-045/048/049静态加入Scene有界备用叶、共享遮罩分步准备及Host原目标中性合成，Linux避免多余Surface切换。首次GPU执行、Host离屏层或Linux导入各自占比仍未测，不据旧稳态结果认定本次开窗通过，见[初始化分析](../../research/full-stage-feather-pipeline-review.md#新窗口首次羽化的初始化成本)。
 
@@ -97,7 +97,7 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 优先级：P1
   - 依赖：P6-041
   - 验收：源节点更新/同步所有权明确，frame时间有证据，保留无阻塞关闭及真实commit，不改变UI宿主。
-  - 进展：2026-11-05｜当前整合Debug已运行共享Mesh、3次标题绑定；开窗平面上传为0，出现带峰39.146ms，仍有真实UI与RenderThread等待。配置30秒、实际Trace22.455秒并有解析失败，不作完整Gate。用户要求停止动态测试，已停止；剩余根因与头显验收未闭合，不追加猜测改动或复验请求，保持开放。
+  - 进展：2026-11-05｜用户报告全部底栏接近不展开；标题池化存在未提交等待的回归路径，现撤回备用组/分帧绑定、恢复每窗固定owner，保留共享网格。Debug/模块/规格源码/样式通过、保留数据仅安装；未启动或实测，展开和原轻顿均待验证，不再请求Agent复验。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[控件初始化](../../research/device-validation-phase6.md#full新窗瞬时轻顿控件初始化静态交付)；[单窗静态交付](../../research/device-validation-phase6.md#full单窗更新范围收窄静态交付)；[新窗全局卡顿](../../research/device-validation-phase6.md#full新窗全局卡顿动态定位)；[原生绘制崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)
 - [ ] `P6-050` 最终纹理承载的等价替代评估
   - 状态：进行中

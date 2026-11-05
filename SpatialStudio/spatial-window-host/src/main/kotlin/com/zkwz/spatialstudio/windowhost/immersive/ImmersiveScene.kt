@@ -36,8 +36,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val owner=Entity()
     val resources=ModelResources()
     internal val hostRasters=mutableMapOf<Any,ModelHostRaster>()
-    internal val chromeAttachments=ModelChromeAttachments(this)
-    fun chromeKey(id: WindowId,part: ModelChromePart)=chromeAttachments.key(id,part)
+    fun chromeKey(id: WindowId,part: ModelChromePart)="chrome-${part.name.lowercase()}-${id.raw}"
     fun isChromeKey(key: Any,id: WindowId)=ModelChromePart.entries.any {key==chromeKey(id,it)}
     fun registerHostRaster(raster: ModelHostRaster): AutoCloseable {
         hostRasters.put(raster.key,raster)?.takeUnless {it===raster}?.close()
@@ -235,7 +234,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return true
     }
     val acceptsInput get()=!closed && active && !host.workspace.state.value.switching
-    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key is ModelChromeKey || key.toString().startsWith("chrome-"))1 else 0
+    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key.toString().startsWith("chrome-"))1 else 0
     fun hostInputEnabled(key: Any,id: WindowId): Boolean {
         val window=windows[id]?:return false
         val entry=panels.entries[key]
@@ -271,7 +270,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             maxHeight=managementSize.height*WindowContainerSpecs.LAUNCHER_MAX_HEIGHT_DP/WindowContainerSpecs.LAUNCHER.heightDp).normalized()
         val manager=ModelWindow(MANAGEMENT_ID,this,sizing,-1,management)
         windows[MANAGEMENT_ID]=manager
-        chromeAttachments.claim(manager)
         manager.start()
         manager.minimize(false)
         activate(MANAGEMENT_ID)
@@ -298,7 +296,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
         val window=ModelRenderTrace.section("ss.window.construct") {ModelWindow(id,this,sizing,slot)}
         windows[id]=window
-        chromeAttachments.claim(window)
         ModelRenderTrace.section("ss.window.start") {window.start()}
         if(!window.minimized)ModelRenderTrace.section("ss.window.activate") {activate(id)}
       }
@@ -308,7 +305,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val slot=(0..windows.size).first { slot -> windows.values.none { it.slot==slot } }
         val window=ModelWindow(id,this,sizing.normalized(),slot,content)
         windows[id]=window
-        chromeAttachments.claim(window)
         window.start()
         if(!window.minimized)activate(id)
     }
@@ -320,7 +316,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(wasFocused)activate(null)
         windows.remove(id)
         value.close()
-        chromeAttachments.release(value)
         if(wasFocused)activate(windows.values.firstOrNull { !it.minimized }?.id)
         invalidateMasks()
     }
@@ -685,7 +680,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows.values.toList().forEach {it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
         ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
         panels.tick(time)
-        chromeAttachments.bindStep()
         updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
         // not an input to the SpatialView attachment composition/layout transaction.
@@ -724,7 +718,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(preparationFailed || !canPrepareRendering)return
         try {
             // One unit per existing display tick; never create a second timer or delay real rendering.
-            if(chromeAttachments.prepareStep() || resources.prepareControlStep() || hitPlanes.prepareStep() || occlusion.prepareStep())return
+            if(resources.prepareControlStep() || hitPlanes.prepareStep() || occlusion.prepareStep())return
             if(occlusion.busy)return
             val mask=occlusion.preparationMask?:return
             for(raster in hostRasters.values)if(raster.prepareStep(mask))return
@@ -750,12 +744,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val panelLayouts=panels.entries.values.sortedBy {it.order}.map {entry ->ModelPanelLayout(entry,entry.size,entry.alpha,
             windows[entry.owner]?.contentAlpha?:1f,entry.popup?.anchor?:androidx.compose.ui.unit.IntRect.Zero,
             entry.popup?.viewport?:androidx.compose.ui.unit.IntSize.Zero,entry.visualProgress)}
-        val spareChrome=chromeAttachments.slots.filter {it.window==null}
-            .flatMap {slot ->ModelChromePart.entries.take(slot.parts).map(slot::key)}
         val changed=mutableSetOf<Any>()
         val current=windowLayouts.filter {windows[it.window.id]===it.window}
         val visible=current.filter {!it.minimized && it.window.placed}
-        val live=spareChrome.toSet()+panelLayouts.map {it.entry.key}.toSet()+
+        val live=panelLayouts.map {it.entry.key}.toSet()+
             current.filter {it.window.hostContent!=null && !it.window.persistent}.map {"content-${it.window.id.raw}"}+
             visible.filter {!it.window.persistent}.flatMap {layout ->ModelChromePart.entries.map {chromeKey(layout.window.id,it)}}+DOCK_KEY
         mounted.keys.filter {it !in live}.toList().forEach {key ->
@@ -765,12 +757,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             panelOcclusion.remove(key)?.lease?.close()
             mounted.remove(key)?.let {e -> hostPanelOwners.remove(e);e.enabled=false;e.removeFromParent()}
         }
-        // SDK attachment UI begins drawing only once its entity joins the Scene hierarchy.
-        // Keep the recording/input owner attached while both proxy and raster remain invisible.
-        spareChrome.forEach {key ->attachments.entity(key)?.let {panel ->
-            if(mountPanel(key,panel,owner,null))changed+=key
-            if(setPanelVisibility(key,false))changed+=key
-        }}
         for(layout in current) {
             val window=layout.window
             if(window.hostContent!=null && window.placed && !window.persistent) {

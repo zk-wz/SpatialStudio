@@ -37,32 +37,30 @@ internal enum class ModelChromePart(val widthDp: Int,val offsetDp: Int) {
 
 /** Title pixels belong to the permanent drag owner; buttons retain separate, disjoint hit planes. */
 @Composable
-internal fun ModelWindowToolbar(scene: ImmersiveScene,slot: ModelChromeSlot,part: ModelChromePart) {
-    val window=slot.bindings.getValue(part).value
-    val raster=rememberModelHostRaster(scene,slot.key(part),window?.id)
-    SideEffect {window?.let {raster.assignOwner(it.id)}}
+internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: ModelChromePart) {
+    val raster=rememberModelHostRaster(scene,scene.chromeKey(window.id,part),window.id)
     val switchingFlow=remember(scene) {scene.host.workspace.state.map {it.switching}.distinctUntilChanged()}
     val switching by switchingFlow.collectAsStateWithLifecycle(initialValue=scene.host.workspace.state.value.switching)
-    val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {window?.let {scene.panels.modal(it.id)}==true}}
-    val enabled=window!=null && !modal && !switching
+    val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.modal(window.id)}}
+    val enabled=!modal && !switching
     ModelRasterScope(raster) {
         val shape=when(part) {
             ModelChromePart.LEFT -> RoundedCornerShape(topStart=24.dp,bottomStart=24.dp)
             ModelChromePart.RIGHT -> RoundedCornerShape(topEnd=24.dp,bottomEnd=24.dp)
             ModelChromePart.TITLE -> RoundedCornerShape(0.dp)
         }
-        Row(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window?.chromeOcclusions?.getValue(part)?:slot.idleVisual,raster) {window?.chromeProgress?:0f}
+        Row(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
             .workspacePanelBackground(shape).padding(horizontal=if(part==ModelChromePart.TITLE)8.dp else 0.dp),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {window?.let {scene.backWindow(it.id)}}
-                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {window?.let {scene.minimize(it.id)}}
+                ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
+                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
             }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
             if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window?.pinned==true)R.string.model_unpin else R.string.model_pin),
-                    enabled,window?.pinned==true) {window?.let {scene.togglePinned(it.id)}}
-                ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {window?.let {scene.closeWindow(it.id)}}
+                ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
+                    enabled,window.pinned) {scene.togglePinned(window.id)}
+                ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {scene.closeWindow(window.id)}
             }
         }
     }
@@ -70,8 +68,8 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,slot: ModelChromeSlot,part
 
 /** Metadata changes only wake this window's text, not every window and both button groups. */
 @Composable
-private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow?) {
-    val title=if(window==null) stringResource(R.string.model_application_window) else if(window.id==ImmersiveScene.MANAGEMENT_ID)stringResource(R.string.model_management) else {
+private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow) {
+    val title=if(window.id==ImmersiveScene.MANAGEMENT_ID)stringResource(R.string.model_management) else {
         val registry=scene.host.registry
         val titles=remember(registry,window) {
             registry.windows.map {it[window.id].toolbarTitle()}.distinctUntilChanged()

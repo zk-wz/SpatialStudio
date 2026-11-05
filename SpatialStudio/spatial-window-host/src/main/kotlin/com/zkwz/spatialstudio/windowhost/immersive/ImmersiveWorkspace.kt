@@ -35,22 +35,21 @@ private data class ModelWindowAttachments(val window: ModelWindow,val body: Bool
 private class ModelAttachmentContents(private val scene: ImmersiveScene) {
     private class WindowContents(scene: ImmersiveScene,window: ModelWindow) {
         val body: @Composable ()->Unit = {ModelHostedSurface(scene,window)}
-
+        val chrome=ModelChromePart.entries.associateWith {part ->
+            val content: @Composable ()->Unit={ModelWindowToolbar(scene,window,part)}
+            content
+        }
     }
     private val windows=mutableMapOf<ModelWindow,WindowContents>()
     private val panels=mutableMapOf<ModelPanelEntry,@Composable ()->Unit>()
-    private val chrome=mutableMapOf<ModelChromeSlot,Map<ModelChromePart,@Composable ()->Unit>>()
     fun body(window: ModelWindow): @Composable ()->Unit=windows.getOrPut(window) {WindowContents(scene,window)}.body
-    fun chrome(slot: ModelChromeSlot,part: ModelChromePart): @Composable ()->Unit=
-        chrome.getOrPut(slot) {ModelChromePart.entries.associateWith {p ->
-            val content: @Composable ()->Unit={ModelWindowToolbar(scene,slot,p)}
-            content
-        }}.getValue(part)
+    fun chrome(window: ModelWindow,part: ModelChromePart): @Composable ()->Unit=
+        windows.getOrPut(window) {WindowContents(scene,window)}.chrome.getValue(part)
     fun panel(entry: ModelPanelEntry): @Composable ()->Unit=panels.getOrPut(entry) {{ModelPanelSurface(scene,entry,scene.panels)}}
     fun retain() {
         val liveWindows=scene.windows.values.toSet()
         val livePanels=scene.panels.entries.values.toSet()
-        windows.keys.retainAll(liveWindows);panels.keys.retainAll(livePanels);chrome.keys.retainAll(scene.chromeAttachments.slots.toSet())
+        windows.keys.retainAll(liveWindows);panels.keys.retainAll(livePanels)
     }
 }
 
@@ -151,6 +150,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val windowAttachments by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
         scene.windows.values.filter {it.hostContent!=null && it.placed && !it.persistent}.map {window ->ModelWindowAttachments(window,true)}
     }}
+    val chromeWindows by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
+        scene.windows.values.filter {it.placed && !it.minimized && !it.persistent}
+    }}
     val panelAttachments by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.entries.values.sortedBy {it.order}}}
     val contents=remember(scene) {ModelAttachmentContents(scene)}
     SideEffect {contents.retain()}
@@ -190,11 +192,11 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                     AttachmentPanel("content-${item.window.id.raw}",alignment=AttachmentPanelComponent.Alignment.CENTER,
                         content=contents.body(item.window))
                 }
-                scene.chromeAttachments.slots.forEach {slot ->
-                    ModelChromePart.entries.take(slot.parts).forEach {part ->
+                chromeWindows.forEach {window ->
+                    ModelChromePart.entries.forEach {part ->
                         val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
-                        AttachmentPanel(slot.key(part),size=partSize,
-                            alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.chrome(slot,part))
+                        AttachmentPanel(scene.chromeKey(window.id,part),size=partSize,
+                            alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.chrome(window,part))
                     }
                 }
                 if(scene.placementReady)AttachmentPanel(ImmersiveScene.DOCK_KEY,size=dockSize,

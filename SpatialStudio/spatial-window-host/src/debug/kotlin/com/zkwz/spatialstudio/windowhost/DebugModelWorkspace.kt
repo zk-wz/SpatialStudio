@@ -126,18 +126,8 @@ object DebugModelWorkspace {
     }
     fun state(host: SpatialWindowHost): JSONObject {
         val scene=host.workspace.presenter as? ImmersiveScene
-        val spare=scene?.chromeAttachments?.slots?.singleOrNull {it.window==null}
-        val groups=JSONArray().apply {scene?.chromeAttachments?.slots?.forEach {slot ->
-            put(JSONObject().put("assigned",slot.window!=null).put("parts",slot.parts).put("bindings",JSONArray().apply {
-                ModelChromePart.entries.forEach {part ->val raster=scene.hostRasters[slot.key(part)]
-                    put(JSONObject().put("part",part.name).put("bound",slot.bindings.getValue(part).value!=null)
-                        .put("committed",raster?.hasCommittedFrame==true).put("ownerMatches",raster?.owner==slot.window?.id))
-                }
-            }))
-        }}
-        return JSONObject().put("chromeGroups",groups).put("newWindowPreparation",JSONObject().put("spareChromeParts",spare?.parts?:0)
-            .put("spareChromeCommitted",spare?.let {slot ->ModelChromePart.entries.take(slot.parts).count {scene.hostRasters[slot.key(it)]?.hasCommittedFrame==true}}?:0)
-            .put("spareControls",scene?.resources?.spareControlCount?:0)).put("featherProbe",featherReplay?.state()?:lastFeatherReplay).put("mode",host.workspace.state.value.mode.name).put("attached",scene!=null)
+        return JSONObject().put("newWindowPreparation",JSONObject().put("spareControls",scene?.resources?.spareControlCount?:0))
+            .put("featherProbe",featherReplay?.state()?:lastFeatherReplay).put("mode",host.workspace.state.value.mode.name).put("attached",scene!=null)
             .put("head",scene?.let {JSONObject(it.headReadiness())})
             .put("windows",JSONArray().apply {scene?.windows?.values?.forEach {w ->
                 put(JSONObject().put("windowId",w.id.raw).put("management",w.id==ImmersiveScene.MANAGEMENT_ID)

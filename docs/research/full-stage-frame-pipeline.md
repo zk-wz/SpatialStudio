@@ -1,5 +1,15 @@
 # Full Stage动画流畅度与Host呈现边界
 
+## 底部拖动栏展开回归与直接绑定恢复
+
+2026-11-05，P6-049。用户报告所有Full窗口底部细柄在鼠标接近时不再放大/展开。本会话提交aa7707f新增的标题备用组及逐帧绑定属于回归范围；此前只确认上传与绑定标记，没有取得底栏展开验收，不能用这些标记证明交互正常。
+
+提交差异与此前保存状态显示：备用标题在绑定窗口时清空Source及framed，再等待新提交后绑定后续分区；已出现Title已绑定但始终未提交、左右分区未绑定的状态。原控制动画在chromeProgress>0时把细柄比例固定为1，同时titleDragReady为false又保留细柄并不显示标题，形成接近后仍只看到小条的回归路径。输入命中、首帧等待与实际显示没有被此前性能统计完整覆盖，静态责任范围明确，不把它扩写成所有设备状态已复现。
+
+本批撤回标题备用组和跨帧补绑，删除ModelChromeAttachments；三个分区按实际ModelWindow在创建时固定owner与稳定key，保留每窗内容函数缓存，仅由成员/placed/minimized决定声明；不把chromeProgress读入根声明。ModelHostRaster.owner恢复不可变，移除清空Source/framed后重新分配owner的路径，保留真实提交、关闭隔离及两帧目标退役。Scene共享显示/控制Mesh、三套控制目标有界准备、所属标题订阅与窗口列表行隔离保留。可能重新承担正常标题宿主初次创建成本，本批优先恢复已要求的展开行为，不宣称新窗轻顿已解决。
+
+Debug assembleDebug、checkModuleBoundaries及既有规格源码compileDebugUnitTestKotlin通过；未运行测试。实际PicoTheme入口及标题条定向样式检查通过，静态引用确认没有备用组、晚绑定或owner重分配残留。固定Debug SHA-256为a5e4a36391852198ac9340fab959097352c71f489c853d49f5ab7c9e4193af70，94240418字节，经install-linux.sh --configuration Debug --apk固定快照 --no-launch保留数据仅安装。本轮未启动应用、Guest、窗口或进行截图/输入/Trace，按用户停止实测要求保持运行未验证；鼠标接近展开及收回待用户自行确认，不再请求Agent复验，Release不在范围。此次修订独立提交，不改写aa7707f历史。
+
 ## 新窗口加载期间的全工作区卡顿排查
 
 2026-11-05，用户报告Shared Space正常打开Firefox，而Full新窗刚加载出来时其它窗口一起卡顿。获本会话一次动态测试授权后，通过原StoreController入口启动Firefox一次并采集30秒，用户确认本次出现明显卡顿。已定位本次App侧主要预算损失在共用Main上的工作区重组和批量UI遍历；具体失效状态与完整Spatial/GPU责任仍未闭合，不把此前持续羽化验收扩展为本项通过，详见[动态记录](device-validation-phase6.md#full新窗全局卡顿动态定位)。

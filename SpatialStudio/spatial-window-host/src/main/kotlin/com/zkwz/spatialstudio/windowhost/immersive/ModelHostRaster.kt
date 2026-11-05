@@ -25,8 +25,7 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,val alpha: Float)
 
 /** GPU-only presentation of the actual recorded UI. AttachmentPanel retains all layout/input ownership. */
-internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,owner: WindowId?) : AutoCloseable {
-    var owner: WindowId?=owner;private set
+internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner: WindowId?) : AutoCloseable {
     private val drawable=Entity()
     private val visual=Entity()
     private val handler=Handler(Looper.getMainLooper())
@@ -41,8 +40,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,owner: Win
     var effects: ()->ModelHostEffect = {ModelHostEffect(null,null,1f,1f)}
     private val opacity=OpacityControllerComponent(1f).also {drawable.components.set(it)}
     private var appliedAlpha=1f
-    private var bindingGeneration=0L
-    private data class Source(val bindingGeneration: Long,val layer: GraphicsLayer,val target: Target,val density: Density,
+    private data class Source(val layer: GraphicsLayer,val target: Target,val density: Density,
         val direction: LayoutDirection,val onCommit: ()->Unit)
     private var source: Source?=null
     private var appliedEffect: ModelHostEffect?=null
@@ -50,14 +48,13 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,owner: Win
     fun requestFrame() {if(!closed)redraw.longValue++}
     private fun registerDraw()=scene.drawLayers.register(visual,owner,
         {target?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}}) {scene.inputChildOrder(key)}
-    private var drawLease=registerDraw()
+    private val drawLease=registerDraw()
     private val retired=mutableListOf<Pair<Target,Long>>()
     val hitEntity get()=drawable
     val visible get()=drawable.enabled && target?.framed==true
     val inputSize get()=target?.let {androidx.compose.ui.unit.IntSize(it.width,it.height)}
     private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
-    val nativeDrag=(key as? ModelChromeKey)?.part==ModelChromePart.TITLE || owner!=null && key==scene.chromeKey(owner,ModelChromePart.TITLE)
-    val hasCommittedFrame get()=target?.framed==true
+    val nativeDrag=owner!=null && key==scene.chromeKey(owner,ModelChromePart.TITLE)
     private var hitLease: AutoCloseable?=null
     private class Target(private val handler: Handler,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {
         val texture=ModelRenderTrace.section("ss.host.texture_create") {SurfaceRenderTexture(width,height).also {it.toGlobal()}}
@@ -110,22 +107,6 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,owner: Win
     private fun registerHit() {
         if(!body && !nativeDrag)hitLease=scene.hitPlanes.register(key,owner?:key,drawable,
             {target?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},{visible},{scene.inputChildOrder(key)})
-    }
-    /** Only unassigned spare chrome may acquire a family; never retarget an existing input identity. */
-    fun assignOwner(id: WindowId) {
-        if(owner==id)return
-        check(owner==null && key is ModelChromeKey)
-        scene.uiInput.retire(this)
-        val previous=parent
-        bind(null)
-        drawLease.close();hitLease?.close();hitLease=null
-        owner=id
-        bindingGeneration++
-        source=null;appliedEffect=null;target?.framed=false
-        synchronized(lock){latest=null}
-        requestFrame()
-        drawLease=registerDraw();registerHit()
-        bind(previous)
     }
     fun bind(entity: Entity?) {if(!closed && parent!==entity){
         parent=entity
@@ -200,7 +181,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,owner: Win
             previous?.let {retired+=it to (scene.presentationFrame+2)}
         }
         // Copy scalar density: never retain a DrawScope/ContentDrawScope for a later callback.
-        val captured=Source(bindingGeneration,layer,output,Density(density.density,density.fontScale),direction,onCommit)
+        val captured=Source(layer,output,Density(density.density,density.fontScale),direction,onCommit)
         source=captured
         val effect=androidx.compose.runtime.snapshots.Snapshot.withoutReadObservation {effects()}
         applyOpacity(effect.alpha)
@@ -279,12 +260,12 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,owner: Win
     }
     private fun drain() {
         val frame=synchronized(lock){val next=latest;latest=null;next}
-        if(frame!=null && frame.source.bindingGeneration==bindingGeneration && !closed && target===frame.source.target && !frame.source.target.closed && !frame.source.layer.isReleased) {
+        if(frame!=null && !closed && target===frame.source.target && !frame.source.target.closed && !frame.source.layer.isReleased) {
             var node: RenderNode?=null
             try {
                 val output=frame.source.target
                 node=record(frame.source,frame.effect)
-                output.render(node) {if(!closed && frame.source.bindingGeneration==bindingGeneration && target===output){output.framed=true;frame.source.onCommit()}}
+                output.render(node) {if(!closed && target===output){output.framed=true;frame.source.onCommit()}}
             }
             catch(error: Exception) {
                 node?.let {frame.source.target.discardIfUnused(it)}
