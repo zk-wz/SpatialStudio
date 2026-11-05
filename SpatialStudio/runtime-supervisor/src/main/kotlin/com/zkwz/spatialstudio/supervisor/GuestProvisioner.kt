@@ -17,6 +17,8 @@ sealed interface ProvisionState {
     data class Failed(val detail: String, val retryable: Boolean) : ProvisionState
 }
 
+data class EnvironmentPatchSource(val directory: File, val sourceVersion: String, val targetVersion: String)
+
 /**
  * Offline guest-base check and host-side staging. Package installation uses
  * only the APK's staged file repository and database, without refresh or system upgrade.
@@ -37,14 +39,24 @@ class GuestProvisioner(
     }
 
     suspend fun applyEnvironmentPatch(source: File, from: String, target: String, step: String, beforeWrite: () -> Unit = {}): Boolean {
+        val lease = supervisor.tryAcquireProvisionUse(writesPackages = true)
+        if (lease == null) {
+            StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ENVIRONMENT_PATCH_STEP,
+                result = "error", fields = mapOf("patch_id" to target, "step_id" to step,
+                    "phase" to "admission", "reason" to "maintenance_busy"))
+            return false
+        }
+        return lease.use { applyEnvironmentPatchWithLease(source, from, target, step, beforeWrite) }
+    }
+
+    private suspend fun applyEnvironmentPatchWithLease(source: File, from: String, target: String, step: String,
+        beforeWrite: () -> Unit = {}): Boolean {
         var phase = "admission"
         fun report(result: String, reason: String = "") = StructuredLog.event(
             if (result == "error") LogLevel.ERROR else LogLevel.INFO, Component.RUNTIME_SUPERVISOR,
             Events.ENVIRONMENT_PATCH_STEP, result = result,
             fields = mapOf("patch_id" to target, "step_id" to step, "phase" to phase, "reason" to reason))
-        val lease = supervisor.tryAcquireProvisionUse(writesPackages = true)
-        if (lease == null) { report("error", "maintenance_busy"); return false }
-        return lease.use {
+        return run {
             try {
                 report("ok")
                 com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(from)
@@ -52,7 +64,7 @@ class GuestProvisioner(
                 require(step.matches(Regex("[a-z][a-z0-9-]{0,47}")))
                 phase = "session"
                 report("begin")
-                if (!supervisor.ensureProvisionSession()) { report("error", "session_unavailable"); return@use false }
+                if (!supervisor.ensureProvisionSession()) { report("error", "session_unavailable"); return@run false }
                 report("ok")
                 phase = "begin-transaction"
                 report("begin")
@@ -70,7 +82,7 @@ class GuestProvisioner(
                     check(File(destination, script).isFile)
                     val result = supervisor.launchProvisionCommand(listOf("/usr/bin/bash",
                         "/run/spatialdesktop/environment-patches/$target/$script", from, target, step), 300_000)
-                    if (!exitedOk(result)) { report("error", "command_not_completed_successfully"); return@use false }
+                    if (!exitedOk(result)) { report("error", "command_not_completed_successfully"); return@run false }
                     report("ok")
                 }
                 true
@@ -334,11 +346,19 @@ class GuestProvisioner(
 
     /** Initial preparation is a real offline ALPM transaction, once per rootfs selection. */
     suspend fun ensureInitialApplications(apps: com.zkwz.spatialstudio.rootfs.InitialApplications,
-        progress: InitializationReporter = InitializationReporter.None): Boolean =
+        progress: InitializationReporter = InitializationReporter.None,
+        protection: EnvironmentPatchSource? = null): Boolean =
         withRootfsUse(writesPackages = true) {
             if (apps.isComplete(rootfsBase)) {
                 for (step in listOf("session", "inspect", "repository", "keyring-init", "keyring-populate", "trust",
-                    "applications", "gpu-inspect", "gpu-runtime", "gpu-files")) progress.skip(step)
+                    "gpu-inspect", "gpu-runtime", "gpu-files")) progress.skip(step)
+                if (protection == null) progress.skip("applications") else {
+                    progress.skip("protection-bootstrap")
+                    for (target in apps.targets) {
+                        progress.skip("install-${target.substringBefore(">=")}")
+                        progress.skip("protect-${target.substringBefore(">=")}")
+                    }
+                }
                 progress.begin("tools")
                 val ready = ensureProvisionedWithLease()
                 if (ready) progress.done("tools")
@@ -362,7 +382,7 @@ class GuestProvisioner(
                 }
             }
             progress.done("inspect")
-            if (missing.isNotEmpty() || !isGpuReady()) {
+            if (missing.isNotEmpty() || !isGpuReady() || protection != null) {
                 progress.begin("repository")
                 apps.stage(rootfsBase, progress::bytes)
                 progress.done("repository")
@@ -373,7 +393,33 @@ class GuestProvisioner(
             } else {
                 for (step in listOf("repository", "keyring-init", "keyring-populate", "trust")) progress.skip(step)
             }
-            if (missing.isNotEmpty()) {
+            if (protection != null) {
+                suspend fun protect(step: String): Boolean {
+                    progress.begin(step)
+                    if (!applyEnvironmentPatchWithLease(protection.directory, protection.sourceVersion,
+                            protection.targetVersion, step)) return false
+                    progress.done(step)
+                    return true
+                }
+                if (!protect("protection-bootstrap")) return@withRootfsUse false
+                for (target in apps.targets) {
+                    val name = target.substringBefore(">=")
+                    val installStep = "install-$name"
+                    if (target in targets) {
+                        progress.begin(installStep)
+                        if (target in missing && !exitedOk(runManagedPackageCommand(listOf("/usr/bin/pacman", "-S",
+                                "--needed", "--noconfirm", "--noprogressbar", target), 900_000))) return@withRootfsUse false
+                        if (!exitedOk(supervisor.launchProvisionCommand(listOf("/usr/bin/pacman", "-T", target), 30_000)))
+                            return@withRootfsUse false
+                        apps.verifyTarget(rootfsBase, target)
+                        progress.done(installStep)
+                        if (!protect("protect-$name")) return@withRootfsUse false
+                    } else {
+                        progress.skip(installStep)
+                        progress.skip("protect-$name")
+                    }
+                }
+            } else if (missing.isNotEmpty()) {
                 progress.begin("applications")
                 val installed = runManagedPackageCommand(listOf("/usr/bin/pacman", "-S", "--needed",
                     "--noconfirm", "--noprogressbar") + missing, 900_000)

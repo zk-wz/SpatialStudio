@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": $version,
+  "version": $version,
+  "executor": "offline-initialization",
+  "initialTargets": $targets,
+  "sourceModes": $source_modes,
+  "operations": [
+    {"component": "guest-base", "action": "install-overlay-with-alpm-records", "scope": "fresh-rootfs-only"},
+    {"component": "shared-fonts", "action": "ensure-private-versioned-component"},
+    {"component": "gpu-mesa", "action": "ensure-private-versioned-component"},
+    {"component": "xkb", "action": "ensure-private-versioned-component"},
+    {"component": "chinese-ime", "action": "ensure-private-versioned-component"},
+    {"component": "credential-keyring", "action": "ensure-private-versioned-component"},
+    {"component": "initial-apps", "action": "install-verify-protect-each-target", "scope": "fresh-rootfs-only"},
+    {"component": "upgrade-exclusions", "action": "protect-and-verify-installed-managed-packages"}
+  ],
+  "preserve": ["user-home", "user-configuration", "user-application-data", "unmanaged-packages"],
+  "networkAtRuntime": false,
+  "existingEnvironmentMigration": true
+}

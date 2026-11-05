@@ -651,18 +651,37 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                                 }
                                 when (steps.getString("executor")) {
                                     "offline-initialization" -> {
-                                        check(current == remoteEnvironment.selection.getString("baselineVersion"))
-                                        check(rootfsManager.applyInitialEnvironment(reporter, beginPatch))
-                                        val manifest = remoteEnvironment.payload.open("initial-apps/manifest.json").use { it.readBytes() }
-                                        val applications = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name ->
-                                            remoteEnvironment.payload.open("initial-apps/$name")
+                                        val modes = steps.optJSONObject("sourceModes")
+                                        val mode = modes?.getString(current) ?: "initialize"
+                                        val protection = if (modes != null)
+                                            com.zkwz.spatialstudio.supervisor.EnvironmentPatchSource(
+                                                File(directory, "payload/managed-upgrades"), current, id) else null
+                                        if (mode == "initialize") {
+                                            check(current == remoteEnvironment.selection.getString("baselineVersion"))
+                                            check(rootfsManager.applyInitialEnvironment(reporter, beginPatch))
+                                            val manifest = remoteEnvironment.payload.open("initial-apps/manifest.json").use { it.readBytes() }
+                                            val applications = com.zkwz.spatialstudio.rootfs.InitialApplications(manifest) { name ->
+                                                remoteEnvironment.payload.open("initial-apps/$name")
+                                            }
+                                            check(provisioner.ensureInitialApplications(applications, reporter, protection))
+                                            reporter.begin("credentials")
+                                            if (supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
+                                                check(launcher.prepareSessionCredentials() != com.zkwz.spatialstudio.supervisor.CredentialReadiness.UNAVAILABLE)
+                                            }
+                                            reporter.done("credentials")
+                                        } else {
+                                            check(mode == "protect-installed" && protection != null)
+                                            for (j in 0 until progressRows.length()) {
+                                                val key = progressRows.getJSONObject(j).getString("id")
+                                                if (key !in setOf("upgrade-exclusions", "catalog")) reporter.skip(key)
+                                            }
                                         }
-                                        check(provisioner.ensureInitialApplications(applications, reporter))
-                                        reporter.begin("credentials")
-                                        if (supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING) {
-                                            check(launcher.prepareSessionCredentials() != com.zkwz.spatialstudio.supervisor.CredentialReadiness.UNAVAILABLE)
+                                        if (protection != null) {
+                                            reporter.begin("upgrade-exclusions")
+                                            check(provisioner.applyEnvironmentPatch(protection.directory, current, id,
+                                                "upgrade-exclusions", beginPatch))
+                                            reporter.done("upgrade-exclusions")
                                         }
-                                        reporter.done("credentials")
                                     }
                                     "local-script-v1" -> {
                                         for (j in 0 until progressRows.length()) {

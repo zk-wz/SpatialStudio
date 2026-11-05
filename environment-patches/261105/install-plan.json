@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "261105",
+  "version": "261105",
+  "executor": "offline-initialization",
+  "initialTargets": [
+  "firefox",
+  "imv",
+  "mousepad",
+  "spatialdesktop-app-entries"
+],
+  "sourceModes": {
+  "260815": "initialize",
+  "261102-1": "protect-installed",
+  "261103": "protect-installed"
+},
+  "operations": [
+    {"component": "guest-base", "action": "install-overlay-with-alpm-records", "scope": "fresh-rootfs-only"},
+    {"component": "shared-fonts", "action": "ensure-private-versioned-component"},
+    {"component": "gpu-mesa", "action": "ensure-private-versioned-component"},
+    {"component": "xkb", "action": "ensure-private-versioned-component"},
+    {"component": "chinese-ime", "action": "ensure-private-versioned-component"},
+    {"component": "credential-keyring", "action": "ensure-private-versioned-component"},
+    {"component": "initial-apps", "action": "install-verify-protect-each-target", "scope": "fresh-rootfs-only"},
+    {"component": "upgrade-exclusions", "action": "protect-and-verify-installed-managed-packages"}
+  ],
+  "preserve": ["user-home", "user-configuration", "user-application-data", "unmanaged-packages"],
+  "networkAtRuntime": false,
+  "existingEnvironmentMigration": true
+}

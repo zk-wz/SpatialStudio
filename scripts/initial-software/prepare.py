@@ -4,6 +4,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 from urllib.parse import urlsplit
@@ -51,7 +52,7 @@ def progress_plan(root,selection):
     return dict(schemaVersion=1,patches=patches)
 
 
-def compile_manifest():
+def compile_manifest(require_verified_coverage=False):
     selection=read(ROOT/'versions/environment-patches.json'); validate_selection(selection)
     rootfs=read(ROOT/'versions/rootfs-download.json')
     fixed=read(ROOT/'versions/manifest.json')['upstream']['rootfs']
@@ -79,9 +80,11 @@ def compile_manifest():
                 path=(directory/name).resolve()
                 if not path.is_relative_to((directory/'validation').resolve()): raise ValueError('Unsafe coverage evidence path')
                 proof=read(path)
-                if proof.get('artifactSha256')!=artifact['sha256'] or proof.get('result')!='passed': raise ValueError('Coverage evidence differs from final artifact')
-                proved.update(proof['sourceVersions'])
-            if not set(meta['supportedSourceVersions']).issubset(proved): raise ValueError('Incomplete source coverage')
+                if proof.get('artifactSha256')!=artifact['sha256']: raise ValueError('Coverage evidence differs from final artifact')
+                if proof.get('result')=='passed': proved.update(proof['sourceVersions'])
+                elif proof.get('result')!='pending': raise ValueError('Invalid coverage status')
+            if require_verified_coverage and not set(meta['supportedSourceVersions']).issubset(proved):
+                raise ValueError('Android Release requires verified combined-patch source coverage')
         for part in artifact['parts']:
             for url in part['urls']:
                 parsed=urlsplit(url)
@@ -116,11 +119,14 @@ def produce(identity,payload,output):
     recipe=ROOT/'environment-patches'/identity
     meta,plan,_=load_recipe(recipe)
     if not payload.is_dir(): raise ValueError('Provide the locally prepared complete payload with --payload')
+    if 'initialTargets' in plan and read(payload/'initial-apps/manifest.json')['targets']!=plan['initialTargets']:
+        raise ValueError('Initial package targets differ from the operation/progress contract')
     files={}
     members=[]
     for path in sorted(payload.rglob('*')):
         if path.is_symlink(): raise ValueError('Patch payload must contain regular files only')
         if path.is_file():
+            if path.suffix=='.sh': subprocess.run(['bash','-n',str(path)],check=True)
             if path.suffix=='.py':
                 source=path.read_text(encoding='utf-8')
                 compile(source,str(path),'exec')
@@ -152,6 +158,7 @@ def main():
     parser.add_argument('--payload',type=Path)
     parser.add_argument('--output',type=Path)
     parser.add_argument('--group',choices=['all','sysroot','index'],default='all')
+    parser.add_argument('--require-verified-coverage',action='store_true')
     args=parser.parse_args()
     if args.group=='sysroot':
         root=ROOT/'tools/arch-arm-sysroot'
@@ -162,6 +169,6 @@ def main():
         identity=args.version or read(ROOT/'versions/environment-patches.json')['selectedPatches'][0]
         recipe=ROOT/'environment-patches'/identity
         produce(identity,args.payload or recipe/'workspace/output/payload',args.output or recipe/'workspace/final')
-    else: compile_manifest()
+    else: compile_manifest(args.require_verified_coverage)
 
 if __name__=='__main__': main()

@@ -12,6 +12,15 @@ INITIAL_STEPS = ['overlay', 'configuration', 'session', 'inspect', 'repository',
                  'gpu-files', 'tools', 'credentials', 'catalog']
 
 
+def initial_steps(targets):
+    if (not isinstance(targets, list) or not targets or len(targets) != len(set(targets)) or
+            any(not isinstance(name, str) or not re.fullmatch('[a-z][a-z0-9-]{0,38}', name) for name in targets)):
+        raise ValueError('Invalid initial package targets')
+    return (INITIAL_STEPS[:8] + ['protection-bootstrap'] +
+            [step + name for name in targets for step in ('install-', 'protect-')] +
+            ['gpu-inspect', 'gpu-runtime', 'gpu-files', 'tools', 'credentials', 'upgrade-exclusions', 'catalog'])
+
+
 def load_recipe(directory):
     directory = Path(directory)
     identity = directory.name
@@ -68,7 +77,15 @@ def load_recipe(directory):
         raise ValueError(f'{identity}: effects differ from installation operations')
     executor = plan.get('executor')
     if executor == 'offline-initialization':
-        if migration or meta['supportedSourceVersions'] != ['260815'] or ids != INITIAL_STEPS:
+        if 'initialTargets' in plan:
+            modes = plan.get('sourceModes', {})
+            if (not migration or set(modes) != set(meta['supportedSourceVersions']) or
+                    modes.get('260815') != 'initialize' or
+                    any(mode != ('initialize' if source == '260815' else 'protect-installed')
+                        for source, mode in modes.items()) or
+                    ids != initial_steps(plan['initialTargets'])):
+                raise ValueError(f'{identity}: invalid combined environment paths or progress')
+        elif migration or meta['supportedSourceVersions'] != ['260815'] or ids != INITIAL_STEPS:
             raise ValueError(f'{identity}: initial executor requires the fixed baseline and all host stages')
     elif executor == 'local-script-v1':
         if not migration or '260815' in meta['supportedSourceVersions'] or components != ids[:-1]:

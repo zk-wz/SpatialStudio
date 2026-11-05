@@ -15,8 +15,8 @@
 | 成品 | 大小 | 完整SHA-256 | 清单 |
 |---|---|---|---|
 | 基础rootfs 20260815 | 829367415字节 | 42a4eeaa038994ffd31fa173256ef2f0ef511358eeb41b9ea1f8626391b9b319 | [rootfs-artifact.json](../../versions/rootfs-artifact.json) |
-| 环境补丁261102-1 | 1422909440字节 | f830c21020f1ed185b2e7d13c0caf894ed66d40ace05f11de88ff573351adb13 | [artifact.json](../../environment-patches/261102-1/artifact.json) |
-| 升级排除补丁261103 | 20480字节 | 44e7ef3ade45056e1cfdf8fb466cf80a2e63e9fc741406034345f9dcb5ad80cb | [artifact.json](../../environment-patches/261103/artifact.json) |
+| 环境补丁261102-1 | 1422909440字节 | f830c21020f1ed185b2e7d13c0caf894ed66d40ace05f11de88ff573351adb13 | 本节交付时的旧成品身份 |
+| 升级排除补丁261103 | 20480字节 | 44e7ef3ade45056e1cfdf8fb466cf80a2e63e9fc741406034345f9dcb5ad80cb | 本节交付时的旧成品身份 |
 
 261103通过[独立Release](https://gitcode.com/CookedMelon/SpatialStudioApp/releases/patches-261103)发布，单卷匿名完整读取的大小和SHA-256与本机成品一致；261102-1保持原字节及原链接。新链为260815→261102-1→261103，已有261102-1只下载并执行20KiB的增量配置，不重装基础rootfs、应用或GPU组件。成品含apply/verify入口、Python实现和固定包名单，脚本只读本地pacman查询并写标准配置，不执行软件安装、升级、联网或回滚。
 

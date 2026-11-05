@@ -2,6 +2,8 @@
   "schemaVersion": 1,
   "clientSelection": "AppCenterServer/apps/client-versions/1.0.56.json",
   "applicationPackages": [
+    "foot",
+    "foot-terminfo",
     "chatgpt",
     "chromium",
     "code",

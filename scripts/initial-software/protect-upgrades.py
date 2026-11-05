@@ -53,7 +53,7 @@ def output(argv):
                           text=True, timeout=30, env={'PATH': '/usr/bin', 'LC_ALL': 'C'}).stdout
 
 
-def installed_targets():
+def installed_targets(requested, required):
     policy = json.loads(read(Path(__file__).with_name('protected-packages.json')))
     if policy['schemaVersion'] != 1:
         raise ValueError('Unknown exclusion policy')
@@ -63,6 +63,10 @@ def installed_targets():
     if any(not isinstance(name, str) or not re.fullmatch(r'[a-z0-9][a-z0-9@._+-]{0,127}', name) for name in packages):
         raise ValueError('Invalid exclusion package identity')
     installed = set(output(['/usr/bin/pacman', '-Qq']).splitlines())
+    if requested is not None:
+        if not set(requested).issubset(packages) or (required and not set(requested).issubset(installed)):
+            raise ValueError('Expected installed managed package missing')
+        packages = requested
     return sorted(installed.intersection(packages))
 
 
@@ -96,12 +100,18 @@ def with_include(body):
 
 
 def main():
-    if sys.argv[1:] not in (['apply'], ['verify']):
-        raise ValueError('Expected apply or verify')
-    targets = installed_targets()
+    if len(sys.argv) != 5 or sys.argv[1] not in ('apply', 'verify'):
+        raise ValueError('Expected operation, source, target and declared protection step')
+    mode, source, target, step = sys.argv[1:]
+    contract = json.loads(read(Path(__file__).with_name('contract.json')))
+    if (contract['schemaVersion'] != 1 or target != contract['version'] or
+            source not in contract['sources'] or step not in contract['stepPackages']):
+        raise ValueError('Unsupported patch invocation')
+    requested = contract['stepPackages'][step]
+    targets = installed_targets(requested, required=step.startswith('protect-'))
     bodies = {path: read(path) for path in CONFIGS}
     body = read(EXCLUSIONS, optional=True)
-    if sys.argv[1] == 'apply':
+    if mode == 'apply':
         if not EXCLUSIONS.exists():
             publish(EXCLUSIONS, '# SpatialStudio application-centre upgrade exclusions\n')
             body = read(EXCLUSIONS)

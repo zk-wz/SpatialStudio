@@ -82,6 +82,13 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
         }
     }
 
+    fun verifyTarget(root: File, target: String) {
+        require(target in targets)
+        require(packageDesktops[target.substringBefore(">=")].orEmpty().all {
+            safe(root, "usr/share/applications/$it").isFile
+        }) { "Installed application desktop missing" }
+    }
+
     fun complete(root: File) {
         val completed = completed(root)
         require(desktops.filterNot { it in completed }.all { safe(root, "usr/share/applications/$it").isFile })

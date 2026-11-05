@@ -1,5 +1,38 @@
 # Phase 8：环境安装、补丁与升级恢复
 
+## 旧补丁远端附件下架与唯一新包核对
+
+2026-11-05，P8-001。用户在已知旧两包尚未下架及新包已发布的前提下，明确要求删除另外两个补丁及对应GitCode链接、当前APK只使用新包。本轮范围固定为CookedMelon/SpatialStudioApp的patches-261102-1和patches-261103两个上传附件；删除前完整列出文件、版本、字节数、公开直链、已发布SHA-256、无当前消费引用及无登记正式APK保留配置的依据，并按本轮明确授权执行。未盘点或删除其他类别、附件、Release或Tag。
+
+| Tag | 附件 | 附件ID | 字节数 | 已发布SHA-256 | 结果 |
+|---|---|---|---|---|---|
+| patches-261102-1 | environment-patch-261102-1.tar | 290063 | 1422909440 | f830c21020f1ed185b2e7d13c0caf894ed66d40ace05f11de88ff573351adb13 | API删除成功，公开链接404 |
+| patches-261103 | environment-patch-261103.tar | 291056 | 20480 | 44e7ef3ade45056e1cfdf8fb466cf80a2e63e9fc741406034345f9dcb5ad80cb | API删除成功，公开链接404 |
+
+删除前逐项重新核对远端附件ID、名称、字节数与固定直链，两个目标分别收到204；删除后Release附件列表均不再包含对应文件，两个旧公开下载地址均返回404，共移除1422929920字节。旧发布页说明改为附件已下架并指向261105，不删除发布页、Tag或自动源码归档。删除接口按[官方附件API](https://docs.gitcode.com/en/docs/apis/delete-api-v-5-repos-owner-repo-releases-tag-attach-files-attach-file-id/)核对；未把删除Release当作删除单附件的替代操作。
+
+新包261105继续保留，远端附件ID296743、1422919680字节，公开直链与artifact.json一致，完整SHA-256沿用本轮构造发布时已完成的匿名全量核验。当前选择及固定Debug APK都只引用261105；另只读拉取设备当前base.apk，直接读取其下载清单确认唯一补丁也是261105，唯一制品摘要为3db51fabb5d18447a84771af39731d4a42cfcb088bc29b7ed5d820f262397f7a，无两个旧附件的下载引用。261102-1/261103仅作为已安装环境的兼容版本号保留。
+
+本轮仅远端制品清理、清单核对及文档更新，没有构建/重新安装、启动应用、执行Guest、更新环境或运行测试；覆盖包的三个起点和用户变体仍待用户手测，Release和G0～G6状态不变。未修改其他会话的暂存范围。
+
+## 单包261105构造与逐目标保护
+
+2026-11-05，P8-001/P8-002。用户明确要求合并两个补丁，在每个预装应用安装后立即写入pacman更新排除，当前APK只引用一个新包，并要求构造后先不提交。现已从offline-initialization模板生成261105，支持260815的initialize路径及261102-1/261103的protect-installed路径；原始rootfs保持20260815及固定字节身份。已有环境不重铺覆盖层、不补装用户主动卸载的应用；版本异常或中断事务仍拒绝更新。
+
+完整成品包含初始覆盖层、共享字体、Mesa、XKB、输入法、凭据组件、Firefox157.0.1-4/imv5.0.1-4/Mousepad0.7.0-1及共享入口的完整签名file仓库，以及managed-upgrades小型运行目录。原第三方软件包、签名及组件字节保持，本次只增加公共保护脚本和执行契约；保护名单增加覆盖层中的foot及foot-terminfo，保留既有受管应用、定制glycin和pacman范围，不将全部系统依赖加入排除。
+
+完整路径按24个进度段执行：overlay、configuration、session、inspect、repository、keyring-init、keyring-populate、trust、protection-bootstrap，随后依次为firefox、imv、mousepad及spatialdesktop-app-entries执行install/protect两个段，再执行gpu-inspect、gpu-runtime、gpu-files、tools、credentials、upgrade-exclusions和catalog。每个目标只在缺少时安装，pacman -T与对应desktop校验成功后立即写入标准IgnorePkg，再分别执行apply和verify确认两份配置的有效排除，成功才处理下一目标。脚本受同一包写入租约和唯一PRoot监管；runtime只复制约数KiB的脚本目录，不重复暂存完整环境负载。中断或保护失败保留真实已安装结果并停止，不提交环境版本、不回滚或自动重放。
+
+已有完整环境仅执行upgrade-exclusions及catalog，其余22段明确跳过。该路径按实际已安装包补全名单和Include，检查成功后才提交261105；不调用初始安装、GPU供给或凭据准备。两条路径均使用同一成品、结构化来源模式和公共会话复用，APK下载元数据和归档内三份声明保持一致。IgnorePkg保护系统升级的语义及Include配置方式按[pacman.conf官方手册](https://man.archlinux.org/man/pacman.conf.5.en)核对，版本满足查询按[pacman官方手册](https://man.archlinux.org/man/pacman.8.en)核对；没有引入联网包事务。
+
+新模板与build-combined.py统一派生逐目标安装/保护段、校验payload实际目标并装入保护脚本；独立verifyTarget检查应用desktop但不提前写整组完成标记。覆盖记录绑定新成品摘要且保持pending，没有伪造真机等价证据；按本次用户要求先切换单包Debug，Release构建的prepare和preReleaseBuild均要求全部支持起点的实际passed覆盖。未执行Release构建、主机回归或设备测试。
+
+最终成品[artifact.json](../../environment-patches/261105/artifact.json)为1422919680字节、452个归档成员，整体SHA-256为3db51fabb5d18447a84771af39731d4a42cfcb088bc29b7ed5d820f262397f7a；GitCode的patches-261105已上传且匿名完整下载核验通过。当前selectedPatches仅261105，旧两份受Git管理配方已删除；旧本机制作材料移入忽略的downloads/retired-environment-patches，两个远端旧附件已按用户后续明确授权下架，结果见本页清理记录。旧版本号只作为兼容来源保留，历史验证记录不改写为新包验证结果。
+
+静态检查覆盖新归档大小/整体摘要/成员数、三份元数据及保护调用契约、Python编译、Bash语法、选中路径与24段映射、APK单包清单及环境负载排除；TODO和diff格式检查通过。Debug assemble、模块边界及app/runtime-supervisor/rootfs-manager的回归规格源码编译通过，未执行用例。最终[Debug APK](../../downloads/apks/SpatialStudio-environment-combined-261105-a020ea2025eb43da-debug.apk)为94250558字节，SHA-256为a020ea2025eb43da042b75dfd1802a499f891171cbd76336b4134d93c165e98b；经正式入口保留数据--no-launch安装。有效应用供给沿用既有本地testing，rootfs及唯一补丁按固定公开成品清单；没有Agent启动、Guest命令、更新、清数据、开窗或截图。
+
+待用户在适当环境手动验证全新初始化逐目标保护、已有261102-1/261103升级时不重装或恢复卸载应用、用户配置与较新版本保留、写入失败/中断停止及稍后继续使用。静态构造和发布不代表这些设备路径通过，覆盖包验收及G0～G6保持未验范围。
+
 ## 公共执行入口、补丁模板及稍后继续使用静态交付
 
 2026-11-05，P8-002。针对下述两个用户问题完成代码修订：初始应用、GPU及本地脚本补丁共用ensureProvisionSession，在actor gate内核对RUNNING、真实PRoot存活及控制输出连接后复用唯一会话；保留维护租约、真实退出与逐包提交，不以重启或改版本号绕过。脚本补丁对维护准入、会话、事务开始、暂存、apply和verify分别记录固定阶段及结果，异常诊断不写命令或文件正文，工作流不再将普通准备异常一律归因为默认应用未装完。

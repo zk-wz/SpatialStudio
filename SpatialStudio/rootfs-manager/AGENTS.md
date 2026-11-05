@@ -35,6 +35,8 @@ GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上�
 
 `InitialApplications`只校验和暂存APK固定的初始应用仓库，核对大小/SHA并拒绝重定向；不解包应用载荷、只发布真实签名同步数据库，不修改ALPM已安装包记录。完成标记由真实事务和desktop检查成功后写入，以初始选择修订为单位，用户后续卸载不触发自动重装；Guest执行归runtime-supervisor。
 
+逐目标verifyTarget在受控安装成功后检查该目标对应的真实desktop，允许runtime-supervisor在安装与升级排除两个进度段之间确认结果；不自行写排除规则或提前完成整组标记。完整环境合并包在Guest成功写入并验证当前目标的保护后才能继续下一目标。
+
 `DesktopIntegration`消费APK固定的desktop环境和默认处理器声明，按ALPM真实包身份/精确版本，在现有XDG管理目录生成标准desktop覆盖及目标环境启动器并合并MIME缓存；保留原desktop文件及全部Action/文件占位符。环境赋值只在启动器内以独立argv传递，desktop不内联带引号的env参数，避免xdg-utils generic解析与GIO行为分歧；不按来源应用加例外或扩大保护降级范围。系统`/etc/xdg/mimeapps.list`只补未声明项；唯一升级迁移为带自身托管标记且精确Thunar目录默认改为内置文件管理器，拒绝畸形输入，用户HOME配置保持优先；不把MIME声明当作实际全格式解码证明。移除应用/声明时仅删除自身覆盖和启动器。
 
 `TerminalDefaults`在安装及会话/应用准备时注册内置foot的Xfce helper，并只补缺少的首选终端项；exo4.20无设置组件时只读HOME配置，故系统缺省为foot时也补HOME缺项。用户及系统显式选择、其它首选应用和自定义helper保留；拒绝配置/目录链接重定向，不引入完整桌面组件或另开PRoot会话。

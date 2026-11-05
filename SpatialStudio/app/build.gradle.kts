@@ -86,6 +86,8 @@ fun Exec.linuxScript(
 val prepareInitialSoftware = tasks.register<Exec>("prepareInitialSoftware") {
     workingDir = rootProject.file("..")
     commandLine("python3", "scripts/initial-software/prepare.py")
+    if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) })
+        args("--require-verified-coverage")
     inputs.files(rootProject.file("../versions/environment-patches.json"), rootProject.file("../versions/manifest.json"), rootProject.file("../versions/rootfs-download.json"))
     inputs.dir(rootProject.file("../scripts/initial-software"))
     inputs.files(fileTree(rootProject.file("../environment-patches")) {
@@ -94,6 +96,12 @@ val prepareInitialSoftware = tasks.register<Exec>("prepareInitialSoftware") {
     })
     outputs.upToDateWhen { false }
 }
+val verifyReleaseEnvironmentCoverage = tasks.register<Exec>("verifyReleaseEnvironmentCoverage") {
+    dependsOn(prepareInitialSoftware)
+    workingDir = rootProject.file("..")
+    commandLine("python3", "scripts/initial-software/prepare.py", "--require-verified-coverage")
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach { dependsOn(verifyReleaseEnvironmentCoverage) }
 val prepareInitialBuildSysroot = tasks.register<Exec>("prepareInitialBuildSysroot") {
     workingDir = rootProject.file("..")
     commandLine("python3", "scripts/initial-software/prepare.py", "--group", "sysroot")

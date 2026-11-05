@@ -24,6 +24,18 @@ class InitialApplicationsTest {
         if (it == "repository.asc") "key".byteInputStream() else checkNotNull(data[it.removePrefix("repo/")]).inputStream()
     }
 
+    @Test fun `each installed target requires its desktop before upgrade protection completes`() {
+        val root = temporary.newFolder()
+        val apps = apps()
+        assertThrows(IllegalArgumentException::class.java) { apps.verifyTarget(root, "example>=1.0-1") }
+        val desktop = File(root, "usr/share/applications/example.desktop")
+        desktop.parentFile.mkdirs()
+        desktop.writeText("desktop")
+        apps.verifyTarget(root, "example>=1.0-1")
+        assertFalse(apps.isComplete(root))
+        assertThrows(IllegalArgumentException::class.java) { apps.verifyTarget(root, "other>=1.0-1") }
+    }
+
     @Test fun `staging repairs corrupt cache and keeps real package management separate`() {
         val root = temporary.newFolder(); val apps = apps()
         apps.stage(root)

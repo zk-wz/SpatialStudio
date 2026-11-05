@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": $version,
+  "version": $version,
+  "artifactFormat": "verified-ustar-download",
+  "effects": ["guest-base", "shared-fonts", "gpu-mesa", "xkb", "chinese-ime", "credential-keyring", "initial-apps", "upgrade-exclusions"],
+  "existingEnvironmentMigration": true,
+  "supportedSourceVersions": $sources,
+  "supersedesVersions": $supersedes,
+  "equivalenceEvidence": ["validation/coverage.json"]
+}

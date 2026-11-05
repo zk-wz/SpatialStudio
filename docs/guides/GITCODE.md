@@ -92,7 +92,7 @@ python3 AppCenterServer/scripts/upload-gitcode.py --check-auth
 
 ```bash
 python3 AppCenterServer/scripts/publish-artifact.py --file downloads/archlinuxarm/ArchLinuxARM-aarch64-42a4eeaa038994ff.tar.gz --tag rootfs-20260815 --descriptor versions/rootfs-artifact.json
-python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/261102-1/workspace/final/environment-patch-261102-1.tar --tag patches-261102-1 --descriptor environment-patches/261102-1/artifact.json --patch-version 261102-1
+python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/261105/workspace/final/environment-patch-261105.tar --tag patches-261105 --descriptor environment-patches/261105/artifact.json --patch-version 261105
 ```
 
 应用合集继续使用upload-gitcode.py的选择、干跑及批次入口，超过卷大小的合集自动上传全部分卷；回执和恢复清单保存parts。目录协议v6对单卷和多卷统一签名parts，客户端完整组装后才解包；v5已签单文件来源保持可读，实施与运行验收见服务TODO。

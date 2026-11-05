@@ -45,12 +45,14 @@ versions/environment-patch-releases/
 新增增量补丁统一使用[local-script-v1模板](../../environment-patches/templates/local-script-v1/)生成配方，先选择准确的起点、目标、操作步骤及保守空间预算：
 
 ```bash
-python3 scripts/new-environment-patch.py --version 261105 --source 261103 --step configure-component --title-zh 配置共享组件 --title-en 'Configure shared component' --installation-bytes 1048576
+python3 scripts/new-environment-patch.py --version 261106 --source 261105 --step configure-component --title-zh 配置共享组件 --title-en 'Configure shared component' --installation-bytes 1048576
 ```
 
 生成器拒绝覆盖已有目录，不构建、不发布、不选择该补丁。完成steps.py内的apply和verify，按实际用途准备全部本地依赖；build.sh将实现复制到payload并调用统一制作工具。未填充的实现明确失败，制作工具拒绝携带模板占位的Python负载。增加步骤时同时维护install-plan.json的operations、patch.json的effects、progress.json及脚本的参数分派，操作顺序必须与进度步骤一一对应，catalog固定为末段并由APK刷新完成。
 
-两类执行器共用[配方契约校验](../../scripts/initial-software/contract.py)：schema、身份、起点、离线执行、数据保留、作用范围和双语进度都须匹配。offline-initialization仅从固定基线准备初始环境，使用overlay至catalog的完整Host阶段；local-script-v1在已有环境执行各本地操作及后置检查。制作与APK清单装配均调用同一校验，后者不要求本机制作材料。设备执行前按完整校验后的成品重新比对patch.json、install-plan.json和progress.json与APK清单，元数据不一致拒绝执行。
+完整环境包使用[offline-initialization模板](../../environment-patches/templates/offline-initialization/)，通过生成器的--executor offline-initialization、可重复的--source及--initial-manifest参数创建。initialTargets必须与最终payload中的初始应用目标一致，生成器据此派生逐目标install/protect双语步骤；sourceModes明确规定固定基线执行initialize、已有完整版本执行protect-installed。当前唯一选择为[261105](../../environment-patches/261105/README.md)。
+
+两类执行器共用[配方契约校验](../../scripts/initial-software/contract.py)：schema、身份、起点、离线执行、数据保留、作用范围和双语进度都须匹配。offline-initialization从固定基线准备初始环境，每个应用实际安装及版本/desktop检查后立即写入并独立验证标准IgnorePkg，当前目标保护失败则停止后续目标；已有完整环境只补齐实际已安装包的保护，不重铺环境或补装已卸载应用。local-script-v1在已有环境执行各本地操作及后置检查。制作与APK清单装配均调用同一校验，后者不要求本机制作材料。设备执行前按完整校验后的成品重新比对patch.json、install-plan.json和progress.json与APK清单，元数据不一致拒绝执行。
 
 会话、维护互斥及版本提交由APK的公共执行入口负责，补丁脚本只编写本次环境变更及后置检查。公共入口在actor锁内确认现有会话处于RUNNING、PRoot存活且控制输出已连接才复用；需要启动时仍遵守单PRoot和真实退出约束。不得在每份补丁中重复编写启动/重启Linux、猜测会话PID、解除保护、删除包锁或修改环境版本文件的逻辑。
 
@@ -165,6 +167,6 @@ Host在Guest外保存最后成功版本与规范文件内容。已有文件缺�
 
 ## 覆盖包与发布验收
 
-完整覆盖补丁必须证明从正式APK配置代表的每个支持起点、全新基线、用户变体及中断状态执行后，与参考补丁链具有相同目标语义且保留用户数据。缺少证据时保留必要补丁路径；不凭声明推断任意脚本等价。替代关系影响选择清单，不改变基础rootfs，不覆盖已发布成品。
+完整覆盖补丁的运行验收必须证明从正式APK配置代表的每个支持起点、全新基线、用户变体及中断状态执行后达到目标语义并保留用户数据，不凭声明推断任意脚本等价。构造中的覆盖记录绑定完整成品摘要并标pending；用户明确要求的单包Debug构造可先切换选择清单，静态编译不依赖伪造运行证据。Android Release装配以--require-verified-coverage核对全部支持起点的passed证据，缺项拒绝；本轮不安排Release。替代关系不改变基础rootfs，发布新版本后才移除旧配方的当前引用，远端旧附件仍按独立清理审核执行。
 
 发布验收覆盖镜像切换及SHA拒绝、分卷缺失/错序/损坏/续传、断网及低空间、预取与本地安装重叠、下载等待进度、逐包记版、失败停止及用户数据保留。静态检查、编译、安装、运行和管理员验收分别记录；未实现或未执行的范围保持待办或待验证。
