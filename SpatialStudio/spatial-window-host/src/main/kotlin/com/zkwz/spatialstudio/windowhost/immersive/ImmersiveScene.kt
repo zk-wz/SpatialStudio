@@ -43,70 +43,55 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     private var compositionCount=0L
     internal fun recordComposition() {ModelRenderTrace.counter("ss.compose.workspace",++compositionCount)}
+    private var spatialContentCompositionCount=0L
+    internal fun recordSpatialContentComposition() {ModelRenderTrace.counter("ss.compose.spatial_content",++spatialContentCompositionCount)}
     var presentationFrame=0L;private set
     private var sortViewer: Vector3?=null
     private var sortForward=Vector3(0f,0f,-1f)
-    private val pinnedFocusMotion=ModelPinnedFocusMotion()
-    fun pinnedFocusAlpha(id: WindowId?)=if(id!=null && occlusion.priority.isPinned(id))pinnedFocusMotion.alpha(id)else 1f
+    internal val drawLayers=ModelWindowLayers()
     private val familySortDistances=mutableMapOf<WindowId,Float>()
-    private val pinnedSortDistances=mutableMapOf<WindowId,Float>()
-    private val panelSortOffsets=mutableMapOf<Any,Float>()
+    internal fun inputOrderSnapshot(): List<Any> = drawLayers.stack.inputOrder.ifEmpty {occlusion.priority.snapshot()}
     private val environmentDrawOrders=mutableSetOf<EnvironmentDrawOrder>()
     fun registerEnvironmentDrawOrder(order: EnvironmentDrawOrder): AutoCloseable {
         environmentDrawOrders+=order
-        try {sortViewer?.let {order.sync(it,familySortDistances.values.maxOrNull()?:0f)}}
+        try {sortViewer?.let {order.sync(it,maxOf(familySortDistances.values.maxOrNull()?:0f,drawLayers.maximumSortDistance))}}
         catch(failure: Exception) {environmentDrawOrders-=order;throw failure}
         return AutoCloseable {environmentDrawOrders-=order}
     }
-    private fun updateDrawOrder() {
-        // Retain the last valid reference if tracking temporarily has no new sample.
+    private fun updateDrawOrder(now: Long=java.lang.System.nanoTime()) {
+        // Retain the last valid reference through a temporary tracking gap.
         head.latestData?.hmdPose?.position?.let {owner.convertPositionFrom(it,null)}?.takeIf {
             it.x.isFinite() && it.y.isFinite() && it.z.isFinite()
         }?.let {sortViewer=it}
-        familySortDistances.clear();pinnedSortDistances.clear();panelSortOffsets.clear()
-        head.latestData?.hmdPose?.let {pose ->sortViewer?.let {viewer ->
+        val viewer=sortViewer?:return
+        head.latestData?.hmdPose?.let {pose ->
             val direction=owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(Vector3(0f,0f,-1f)),null)-viewer
             val length=kotlin.math.sqrt(direction.x*direction.x+direction.y*direction.y+direction.z*direction.z)
             if(length.isFinite() && length>.00001f)sortForward=direction*(1f/length)
-        }}
-        sortViewer?.let {viewer ->windows.values.forEach {window ->
+        }
+        familySortDistances.clear()
+        windows.values.forEach {window ->
             val d=window.root.convertPositionTo(Vector3.ZERO,owner)-viewer
             val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
             if(distance.isFinite())familySortDistances[window.id]=distance
-        }}
-        sortViewer?.let {viewer ->
-            val maximum=familySortDistances.values.maxOrNull()?:0f
-            environmentDrawOrders.forEach {it.sync(viewer,maximum)}
         }
-        // Virtual sort distances stay in front of ordinary families and on the visible side of the eye.
-        // Geometry and input rays retain their real positions; only pinned render ordering changes.
-        val nearestDepth=sortViewer?.let {viewer ->windows.values.filter {it.placed && !it.minimized && it.root.enabled}.map {window ->
-            val d=window.root.convertPositionTo(Vector3.ZERO,owner)-viewer
-            d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z
-        }.filter {it>.05f}.minOrNull()}?:1f
-        var pinnedDistance=nearestDepth*.5f
-        occlusion.priority.snapshot().forEach {family ->
-            if(family is WindowId && occlusion.priority.isPinned(family)) {
-                pinnedSortDistances[family]=pinnedDistance;pinnedDistance*=.5f
+        val visible=occlusion.priority.snapshot().mapNotNull {id ->
+            (id as? WindowId)?.let(windows::get)?.takeIf {it.placed && !it.minimized && it.root.enabled}?.let {window ->
+                val d=window.root.convertPositionTo(Vector3.ZERO,owner)-viewer
+                ModelWindowStack.Window(window.id,window.pinned,familySortDistances[window.id]?:Float.NaN,
+                    d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
             }
         }
-        panels.entries.values.groupBy {it.owner}.values.forEach {entries ->
-            entries.sortedBy {it.order}.forEachIndexed {i,entry ->panelSortOffsets[entry.key]=.03f+i*.003f}
+        val stack=drawLayers.stack
+        stack.update(stack.desired(visible),visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now) {a,b ->
+            a is WindowId && b is WindowId && (overlaps(a,b) || drawLayers.overlaps(a,b,owner,viewer))
         }
-        windows.values.forEach {it.syncDrawOrder()}
     }
-    /** Sort visible video leaves around one family depth; descendants always follow the body. */
-    fun hostSortBias(id: WindowId?,key: Any?,point: Vector3): Float {
-        val viewer=sortViewer?:return 0f
-        val d=point-viewer
-        val distance=kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
-        val pinnedDistance=pinnedSortDistances[id]
-        val rootDistance=pinnedDistance?:familySortDistances[id]?:return 0f
-        val rawOffset=if(key=="content-${id?.raw}" || key==DOCK_KEY)0f else panelSortOffsets[key]?:.015f
-        // The SDK shifts along sortingForward, then projects/quantizes. Radial distance does not cancel it.
-        return if(pinnedDistance!=null)ModelPinnedSort.bias(d,sortForward,pinnedDistance,rawOffset)
-            else distance-rootDistance+rawOffset
-    }
+    private fun syncDrawLeaves() {sortViewer?.let {viewer ->
+        drawLayers.sync(owner,viewer,sortForward)
+        val maximum=maxOf(familySortDistances.values.maxOrNull()?:0f,drawLayers.maximumSortDistance)
+        environmentDrawOrders.forEach {it.sync(viewer,maximum)}
+    }}
     val head=HMDTrackingProvider()
     private class HeadSamples {
         @Volatile var latest: com.pico.spatial.tracking.hmd.HMDTrackingData?=null
@@ -152,10 +137,25 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val listener=com.pico.spatial.tracking.DataProvider.DataListener<com.pico.spatial.tracking.eye.EyeTrackingData> {latest=it}
     }
     private var eyeSamples: EyeSamples?=null
+    private var systemInputMode=WorkspaceInteractionMode.UNKNOWN
+    val gazeInteractionEnabled get()=systemInputMode.allowsGaze
+    fun inputSourceFor(eventSource: WorkspaceInputSource)=systemInputMode.inputSource(eventSource)
+    private val inputModeObserver=WorkspaceInteractionModeObserver(activity.contentResolver) {mode ->
+        val wasGaze=gazeInteractionEnabled
+        systemInputMode=mode
+        controlHover.clear()
+        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+            com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
+            "workspace_input_mode",result=mode.name.lowercase())
+        mode.source?.let(uiInput::selectInputSource)
+        if(!gazeInteractionEnabled) {
+            uiInput.gaze(null,null)
+            if(wasGaze)windows.values.forEach {it.clearGazeProximity()}
+        }
+        syncEyeTracking()
+    }
     fun syncEyeTracking() {
-        // Chrome proximity must not need a click to restart eye tracking after mouse input.
-        // Body UI still uses the selected input source; this provider only supplies authorized samples.
-        val allowed=!closed && active &&
+        val allowed=!closed && active && gazeInteractionEnabled &&
             androidx.core.content.ContextCompat.checkSelfPermission(activity,EYE_PERMISSION)==android.content.pm.PackageManager.PERMISSION_GRANTED
         if(allowed && eyeSamples==null) {
             val samples=EyeSamples();eyeSamples=samples
@@ -176,6 +176,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         private set
     private var binding: AutoCloseable?=null
     private var drag: ModelHit?=null
+    private var controlPress: Pair<Long,ModelHit>?=null
+    internal fun releaseControlPress() {controlPress?.second?.window?.chromePressed=false;controlPress=null}
     val modelDragActive get()=drag!=null
     val guestPointerCaptured get()=capture!=null
     private var hoveredWindow: WindowId?=null
@@ -189,7 +191,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val keys=linkedSetOf<Int>()
     private var closed=false
     private var active=true
-    val occlusion=ModelOcclusionRegistry()
+    val occlusion: ModelOcclusionRegistry=ModelOcclusionRegistry {canPrepareRendering}
     val hitPlanes=ModelHitPlanes(this)
     var placementReady by mutableStateOf(false);private set
     var presentationReady by mutableStateOf(false);private set
@@ -242,7 +244,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         value.addEntity(owner)
         reportPresentation("attached")
         binding=host.workspace.bind(this)
-        startHeadTracking();syncEyeTracking()
+        inputModeObserver.start();startHeadTracking();syncEyeTracking()
         captureEnvironmentOrigin()
         createManagement()
         val dock=ModelWindow(DOCK_ID,this,LinuxWindowSizing(dockSize.width,dockSize.height,
@@ -397,12 +399,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun activate(id: WindowId?) {
         if(id!=null && drag?.window?.id?.let {it!=id}==true)return
         hoveredWindow=null
-        val previousTop=occlusion.priority.snapshot().lastOrNull {family ->
-            family is WindowId && windows[family]?.let {it.pinned && !it.minimized && it.placed}==true
-        } as? WindowId
         id?.let {occlusion.promote(it)}
-        if(id!=null && id!=previousTop && windows[id]?.pinned==true && previousTop!=null && overlaps(previousTop,id))
-            pinnedFocusMotion.begin(id,java.lang.System.nanoTime())
         updateDrawOrder()
         if(focused==id)return
         clearNativeFocus()
@@ -428,6 +425,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun releaseInput(window: ModelWindow) {
         uiInput.release(window.id)
+        if(controlPress?.second?.window===window)releaseControlPress()
         if(capture?.second===window) releaseButtons()
         if(drag?.window===window)cancelDrag()
     }
@@ -439,6 +437,22 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         pressed.clear();capture=null
     }
     private var approachMouse: Vector3?=null
+    private val controlHover=ModelControlHover()
+    internal var controlHoverActive=false;private set
+    private var mouseEventTimeMillis=0L
+    private fun updateControlHover(point: Vector3?,origin: Vector3?,source: WorkspaceInputSource) {
+        val captured=drag?:controlPress?.second
+        controlHoverActive=point!=null && origin!=null || captured!=null || controlPress!=null || uiInput.hasCapture || guestPointerCaptured
+        val selected=if(point!=null && origin!=null && captured==null && controlPress==null && !uiInput.hasCapture && !guestPointerCaptured) {
+            val order=inputOrderSnapshot().withIndex().associate {it.value to it.index}
+            val samples=windows.values.sortedByDescending {order[it.id]?:-1}.mapNotNull {it.controlSample(point,origin)}
+            controlHover.update(source,samples)
+        }else {controlHover.clear();null}
+        windows.values.forEach {window ->
+            val control=if(captured?.window===window)captured.control else selected?.takeIf {it.window==window.id}?.control
+            window.hoverControl(control,source==WorkspaceInputSource.SPATIAL)
+        }
+    }
     fun raw(event: PointerEvent,contentEvents: Boolean=true,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local) {
         val mouse=event.changes.firstOrNull {it.type==PointerType.Mouse}
         if(mouse!=null) {hoveredWindow=null;mouseExited=event.type==PointerEventType.Exit}
@@ -446,7 +460,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             mouse.position3d().let {Vector3(it.x,it.y,it.z)},coordinates,owner)
         if(event.type==PointerEventType.Exit)approachMouse=null
         else if(mouse!=null && event.type in listOf(PointerEventType.Move,PointerEventType.Enter,PointerEventType.Scroll))approachMouse=point
-        if(mouseControl && event.type==PointerEventType.Move && point!=null && drag?.control==ModelControl.DRAG)drag?.window?.mousePoint(point)
+        // Observe every accepted mouse sample, so an approach through a window between display frames is retained.
+        if(mouse!=null && host.workspace.inputSource==WorkspaceInputSource.POINTER)
+            updateControlHover(approachMouse,head.latestData?.hmdPose?.position,WorkspaceInputSource.POINTER)
+        if(mouse!=null)mouseEventTimeMillis=mouse.uptimeMillis
+        if(mouseControl && event.type in listOf(PointerEventType.Move,PointerEventType.Release) && mouse!=null && point!=null && drag?.control==ModelControl.DRAG)
+            drag?.window?.mousePoint(point,mouse.uptimeMillis,event.type==PointerEventType.Release && !mouse.pressed)
         if(mouse!=null && drag?.control==ModelControl.DRAG && mouse.scrollDelta.y!=0f) {
             // Scroll belongs to the held window gesture, not to content under the pointer.
             drag?.window?.dragDepth(mouse.scrollDelta.y.coerceIn(-4f,4f)*.12f)
@@ -525,12 +544,19 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return false
     }
     fun isControl(entity: Entity)=!uiInput.handlesPointerFrame && capture==null && targets[hitPlanes.canonical(entity)]?.let { it.control!=ModelControl.CONTENT && it.window.placed && it.window.root.enabled && !it.window.minimized &&
-        (it.control==ModelControl.DRAG || it.window.canResize) && !panels.modal(it.window.id) }==true
+        (it.control==ModelControl.DRAG || it.window.canResize && (!controlHoverActive || it.window.isControlHovered(it.control))) && !panels.modal(it.window.id) }==true
     fun isLinuxContent(entity: Entity)=!uiInput.handlesPointerFrame && (capture!=null || targets[hitPlanes.canonical(entity)]?.let {it.control==ModelControl.CONTENT && it.window.hostContent==null && it.window.contentInteractive}==true)
     fun controlPointer(infos: List<SpatialPointerInfo>): Boolean {
         if(closed || !active || host.workspace.state.value.switching)return false
-        infos.filter {it.isDownEvent()}.forEach {info ->
-            info.targetedEntity?.let(hitPlanes::canonical)?.let(targets::get)?.takeIf {isControl(checkNotNull(info.targetedEntity))}?.let {activate(it.window.id)}
+        infos.forEach {info ->
+            if(!info.pressed && controlPress?.first==info.pointerId.value)releaseControlPress()
+            if(info.isDownEvent())info.targetedEntity?.let(hitPlanes::canonical)?.let(targets::get)?.takeIf {isControl(checkNotNull(info.targetedEntity))}?.let {
+                if(controlPress==null) {
+                    controlPress=info.pointerId.value to it
+                    it.window.chromePressed=it.control==ModelControl.DRAG
+                }
+                activate(it.window.id)
+            }
         }
         return false
     }
@@ -542,7 +568,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val mouse=value.interactionKind==com.pico.spatial.ui.foundation.gesture.data.InteractionKind.Pointer
         uiInput.selectInputSource(if(mouse)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
         val point=checkNotNull(content).convertPosition(Vector3(start.x,start.y,start.z),ViewCoordinateSpace.Local,owner)
-        if(role.window.begin(role.control,point,mouse,if(mouse)null else handPosition(value),role.window.isCollapsedHandle(value.targetEntity?.let(hitPlanes::canonical)))) {drag=role;mouseControl=mouse}
+        if(role.window.begin(role.control,point,mouse,if(mouse)null else handPosition(value),role.window.isCollapsedHandle(value.targetEntity?.let(hitPlanes::canonical)),if(mouse)mouseEventTimeMillis.takeIf {it>0L}?:android.os.SystemClock.uptimeMillis() else android.os.SystemClock.uptimeMillis())) {drag=role;mouseControl=mouse}
     }
     private fun handPosition(value: SpatialDragValue): Vector3? {
         val raw=value.inputDevicePose.rawPosition
@@ -555,10 +581,11 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun activeResizeLeft()=drag?.control==ModelControl.RESIZE_LEFT
     fun endDrag() {
         val completed=drag?.window
+        releaseControlPress()
         completed?.end();drag=null;mouseControl=false
         if(completed!=null && windows[completed.id]===completed && !completed.minimized)activate(completed.id)
     }
-    fun cancelDrag() {drag?.window?.cancel();drag=null;mouseControl=false}
+    fun cancelDrag() {releaseControlPress();drag?.window?.cancel();drag=null;mouseControl=false}
     fun backFromPlatform() {
         if(closed || host.workspace.state.value.switching)return
         if(host.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis()))routeBack()
@@ -606,9 +633,10 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(!visible)uiInput.cancel()
         if(closed)return
         active=visible
+        if(visible)inputModeObserver.start()else inputModeObserver.stop()
         if(visible)hostRasters.values.toList().forEach {it.requestFrame()}
-        if(!visible) {presentationReady=false;host.workspace.markNotReady(this)}
-        if(visible)startHeadTracking()else {approachMouse=null;releaseButtons();cancelDrag();windows.values.forEach {it.pauseMotion()};stopHeadTracking()}
+        if(!visible) {drawLayers.pause();presentationReady=false;host.workspace.markNotReady(this)}
+        if(visible)startHeadTracking()else {approachMouse=null;controlHover.clear();controlHoverActive=false;releaseButtons();cancelDrag();windows.values.forEach {it.hoverControl(null,false);it.pauseMotion()};stopHeadTracking()}
         syncEyeTracking()
         for(window in windows.values.filter {it.hostContent==null}) {
             sink.onFocus(window.id,visible && focused==window.id && !window.minimized)
@@ -628,7 +656,6 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(closed || !active)return
         presentationFrame++
         reportHeadReadiness()
-        pinnedFocusMotion.tick(time,windows.values.filter {it.pinned && !it.minimized}.mapTo(hashSetOf()) {it.id})
         captureEnvironmentOrigin()
         initialManagement?.let {window ->
             if(windows[window.id]!==window)initialManagement=null
@@ -642,18 +669,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             owner.convertPositionFrom(it.position+it.rotation.rotateVector(Vector3(0f,0f,-1f)),null)
         }
         val pointerSource=host.workspace.inputSource==WorkspaceInputSource.POINTER
-        val chromeGaze=if(!modelDragActive && !guestPointerCaptured && !uiInput.hasCapture)gaze else null
-        windows.values.toList().forEach {it.hoverControl(if(pointerSource)approachMouse else null,if(pointerSource)null else gaze,
-            head.latestData?.hmdPose?.position,eye?.position,chromeGaze);it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
+        updateControlHover(if(pointerSource)approachMouse else if(gazeInteractionEnabled)gaze else null,
+            if(pointerSource)head.latestData?.hmdPose?.position else eye?.position,
+            if(pointerSource)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
+        windows.values.toList().forEach {it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
         ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
         panels.tick(time)
-        updateDrawOrder()
+        updateDrawOrder(time)
         // Chrome is already mounted at its fixed size. Visibility is an ECS presentation value,
         // not an input to the SpatialView attachment composition/layout transaction.
         windows.values.filterNot {it.persistent}.forEach {window ->ModelChromePart.entries.forEach {part ->
             panelVisibility[chromeKey(window.id,part)]=window.placed && !window.minimized && window.chromeVisible
         }}
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
+        syncDrawLeaves()
         hitPlanes.tick(head.latestData?.hmdPose?.position)
         uiInput.gaze(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze)
         occlusion.tick(time,head.latestData?.hmdPose?.position)
@@ -673,6 +702,26 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 presentationReady=true
                 if(entryEnvironmentAttached)host.workspace.markReady(this)
             }
+        }
+        prepareRendering()
+    }
+    private var preparationFailed=false
+    private val canPrepareRendering: Boolean get()=active && !closed && presentationReady && acceptsInput &&
+        !modelDragActive && controlPress==null && !guestPointerCaptured && !uiInput.hasCapture && !occlusion.animating && drawLayers.stack.incoming==null &&
+        windows.values.none {it.hasPresentationMotion || it.chromeProgress>0f && it.chromeProgress<1f}
+    private fun prepareRendering() {
+        if(preparationFailed || !canPrepareRendering)return
+        try {
+            // One unit per existing display tick; never create a second timer or delay real rendering.
+            if(hitPlanes.prepareStep() || occlusion.prepareStep())return
+            if(occlusion.busy)return
+            val mask=occlusion.preparationMask?:return
+            for(raster in hostRasters.values)if(raster.prepareStep(mask))return
+        } catch(error: Exception) {
+            preparationFailed=true
+            com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+                com.zkwz.spatialstudio.diagnostics.LogLevel.WARN,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
+                "render_preparation",result="disabled",fields=mapOf("reason" to error.javaClass.simpleName))
         }
     }
     private fun reportPresentation(step: String) {
@@ -846,6 +895,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override fun close() {
         if(closed)return
         closed=true
+        controlHover.clear();controlHoverActive=false
+        inputModeObserver.close()
         uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
         hostRasters.values.toList().forEach {it.close()};hostRasters.clear()
         mounted.values.toList().forEach {panel ->panel.enabled=false;panel.removeFromParent()}

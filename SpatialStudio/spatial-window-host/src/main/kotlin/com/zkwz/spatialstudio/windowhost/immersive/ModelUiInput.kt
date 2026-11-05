@@ -64,9 +64,10 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         return handlesPointerFrame
     }
     fun selectInputSource(value: WorkspaceInputSource) {
-        if(scene.host.workspace.inputSource==value)return
-        scene.host.workspace.recordInputSource(value)
-        if(value==WorkspaceInputSource.POINTER) {gazing?.gazePosition=null;gazing=null}
+        val source=scene.inputSourceFor(value)
+        if(scene.host.workspace.inputSource==source)return
+        scene.host.workspace.recordInputSource(source)
+        if(source==WorkspaceInputSource.POINTER) {gazing?.gazePosition=null;gazing=null}
         else {pointerSample=null;leave()}
         scene.syncEyeTracking()
     }
@@ -306,7 +307,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     }
     /** Visual gaze uses only the authorized provider and the same real scene colliders; no click injection. */
     fun gaze(origin: Vector3?,point: Vector3?) {
-        val target=if(scene.host.workspace.inputSource==WorkspaceInputSource.SPATIAL && scene.acceptsInput && !scene.modelDragActive && origin!=null && point!=null)
+        val target=if(scene.gazeInteractionEnabled && scene.host.workspace.inputSource==WorkspaceInputSource.SPATIAL && scene.acceptsInput && !scene.modelDragActive && origin!=null && point!=null)
             scene.rasterOnRay(origin,point)?.takeIf {it.visible && (it.owner==null || scene.hostInputEnabled(it.key,it.owner))}else null
         if(gazing!==target)gazing?.gazePosition=null
         gazing=target

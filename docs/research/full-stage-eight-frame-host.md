@@ -8,7 +8,7 @@
 
 ## 八米统一约束
 
-ModelWindowLimits统一定义0.45～8米，鼠标拖动位置、按住柄的滚轮距离、手势径向增益、显示运动边界和距离尺寸补偿共用该值。旧Placement在首次取得有效观察点时若超过8米则收敛到边界；之后放定的窗口不会因为用户走动而自动跟随。新窗口按[Shared普通默认](full-stage-initial-placement.md)沿有效HMD完整前向1.75m生成，初始大小基于自身像素尺寸及S(1.75)，距离尺寸使用[已恢复的WorldSpace窗口曲线](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)并按生成尺寸归一。
+ModelWindowLimits统一定义0.45～15米，鼠标拖动位置、按住柄的滚轮距离、手势径向增益、显示运动边界和距离尺寸补偿共用该值。旧Placement在首次取得有效观察点时若超过15米则收敛到边界；之后放定的窗口不会因为用户走动而自动跟随。新窗口按[Shared普通默认](full-stage-initial-placement.md)沿有效HMD完整前向1.75m生成，初始大小基于自身像素尺寸及S(1.75)，距离尺寸使用[已恢复的WorldSpace窗口曲线](full-stage-orbit-projection.md#距离尺寸补偿与固件证据边界)并按生成尺寸归一。
 
 ## 系统真正的更新节奏
 
@@ -56,8 +56,8 @@ Debug assembleDebug、checkModuleBoundaries、39项JNI导出及compileDebugUnitT
 
 用户手动确认：旧位置和鼠标/手势/滚轮最远均止于8米；快速移动形成遮挡时羽化连续，静止后稳定；首页、播放器（含实际视频）、文件管理及翻译聚焦后相交区域完整；左侧操作面板和关闭/最小化按钮显示、点击及hover正确；Host缩放释放恢复画面、文字编辑和视频播放不中断。没有自动启动应用、开窗、输入注入、截图、日志采样或任何动态测试，实际结果待用户提供。
 
-当前输入目标选择、最终Canvas统一效果、保留当前RenderNode、视频帧通知、同组排序及可移动常驻面板以[公共修订](full-stage-priority-input-host.md)为准；本节8米与30帧更新窗口的静态依据继续有效，最新交付见Phase 6分册。
+当前输入目标选择、最终Canvas统一效果、保留当前RenderNode、视频帧通知、同组排序及可移动常驻面板以[公共修订](full-stage-priority-input-host.md)为准；当前距离上限为15米，30帧更新窗口的静态依据继续有效，最新交付见Phase 6分册。
 
 当前鼠标落点与点击所属平面的一致性由[原生命中平面](full-stage-native-hit-plane.md)维护；旧Host代理停用命中，窗口/附属叶复用真实碰撞差集，视觉羽化与业务GPU记录继续保留。本版实际行为及性能待用户手动确认。
 
-当前透明回归后的呈现方式以[帧管线](full-stage-frame-pipeline.md)为准；本文8米约束和遮挡算法不变，原生流畅度仍待用户复验。
+当前透明回归后的呈现方式以[帧管线](full-stage-frame-pipeline.md)为准；当前15米约束及本文遮挡算法保持，原生流畅度仍待用户复验。

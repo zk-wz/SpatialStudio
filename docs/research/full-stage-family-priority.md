@@ -6,7 +6,7 @@
 
 用户报告正文羽化时关闭、最小化、拖动柄、侧边组件和缩放角标仍显示完整；离开焦点后羽化消失；多个Augment各自产生小圆；首页初始过低且短时间不能操作；手势需要反复推拉才能送远。鼠标后续反馈跟随与急停仍僵硬，当前实现以[鼠标专项修订](full-stage-mouse-native-motion.md)为准。上述是用户提供的现象，未由Agent再次复现。
 
-置顶是独立显示层：主体及全部附件不发送或接收羽化，也不因遮挡整窗半透明；普通family的既有关系保持，多个置顶family按最近明确聚焦和前向投影槽排序，交叠换序用新前景短渐显平滑替换旧前景贡献，不生成羽化。切换时清除相关历史效果，具体合同见[底部标题条与置顶](immersive-workspace.md#底部标题条与置顶)。
+置顶及全部附件继续退出羽化发送/接收。显示默认位于普通family之上，只有普通窗明显更近且满足双阈值滞回时，才允许连续跨过相应置顶层；多个置顶family仍按最近明确聚焦排序。显示与命中采用统一层带，交换保留旧前景并以实时GPU视觉子叶320ms渐显，禁止全局降低新置顶family透明度而漏出普通背景；完整规则与待验边界见[统一层序](full-stage-window-stacking.md)及[底部标题条](immersive-workspace.md#底部标题条与置顶)。
 
 窗口及其全部所属附件视为一个family：只比较主体优先级，一个来源family共享一张轮廓贴图，正文、SDK原生面板及控件消费该场。组内不产生遮挡关系，不再以四个圆槽位决定主体遮挡数量。首次生成与明确激活提升主体排序，鼠标悬停、移出和键盘失焦不改变排序。
 
@@ -30,7 +30,7 @@ libspatial-runtime.so的SHA-256为c14b48ee51b404231d5c2976ad19d0c8af1ea299a69f68
 
 trajectory构造0x9ed528为径向calculator写入(a=0,w=1.7,M=2,b=1,k=2,threshold=0,slope=4)，左手GazeHandleInteractor构造0xbf3160和选择开始0xbf3ed0关联到同一owner+0x2b0对象。恢复的默认式为r += Δh × (1+4r) × [1+1/(1+exp(-2×exp(2v/1.7)))]，v=abs(Δh)/dt。在2.2m处总增益约18.43～19.6，且随距离增大；这是输入径向映射，不能当作距离尺寸补偿公式。
 
-产品空间拖动由ModelSpatialDepth以raw手部位姿独立恢复上述径向并替换SDK事件半径，保留SDK角向；ModelSpatialDrag按实际WorldSpace底柄每事件0.3跟随、PLANAR抓取锚点和松手速度衰减更新，不对SDK已有径向重复乘增益。鼠标改为绝对Move单流和公共底柄消费者，产品上限8m；完整归属、参数和未证明的Stage配置差异见[系统底柄消费者](full-stage-native-motion.md)。
+产品空间拖动由ModelSpatialDepth以raw手部位姿独立恢复上述径向并替换SDK事件半径，保留SDK角向；ModelSpatialDrag按实际WorldSpace底柄每事件0.3跟随、PLANAR抓取锚点和松手速度衰减更新，不对SDK已有径向重复乘增益。鼠标改为绝对Move单流和公共底柄消费者，产品上限15m；完整归属、参数和未证明的Stage配置差异见[系统底柄消费者](full-stage-native-motion.md)。
 
 ## 初始位置与输入边界
 

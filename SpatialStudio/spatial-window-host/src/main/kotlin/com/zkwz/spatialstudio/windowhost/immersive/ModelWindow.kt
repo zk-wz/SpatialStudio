@@ -50,6 +50,8 @@ internal class ModelWindow(
     val root = Entity()
     val plane = Entity()
     private val handle = Entity()
+    internal val dragHandleEntity get()=handle
+    private val handleLeaf=Entity()
     private data class Corner(val entity: Entity,val visual: Entity,val side: Int,val control: ModelControl,val occlusion: ModelOcclusionVisual=ModelOcclusionVisual(),var scale: Float=1f,var reveal: Float=0f,var near: Boolean=false,var appliedAlpha: Float=-1f,var gpuVisual: ModelControlVisual?=null)
     private val corners = mutableListOf<Corner>()
     private val sink get() = scene.sink
@@ -111,13 +113,17 @@ internal class ModelWindow(
         private set
     var chromeProgress by androidx.compose.runtime.mutableFloatStateOf(0f)
         private set
+    private val chromeMotion=ModelChromeMotion()
     // Composition needs membership changes, not every intermediate opacity sample.
     private val chromeVisibility=androidx.compose.runtime.derivedStateOf {chromeProgress>0f}
     val chromeVisible get()=chromeVisibility.value
     private val titleDragReady get()=scene.hostRasters[ImmersiveScene.chromeKey(id,ModelChromePart.TITLE)]?.visible==true
     private var chromeNear=false
     private var chromeGazeNear=false
+    private var chromeHeldByGaze=false
     private var chromeLastNear=0L
+    var chromePressed=false
+        internal set
     private var sentMask: ModelFeatherMask?=null
     private var sentPreviousMask: ModelFeatherMask?=null
     private var sentMaskBlend=-1f
@@ -128,10 +134,14 @@ internal class ModelWindow(
     private var gesturePlane: ModelGesturePlane? = null
     private var mouseDragging=false
     private var draggingCollapsedHandle=false
-    fun isCollapsedHandle(entity: Entity?)=entity===handle
+    fun isCollapsedHandle(entity: Entity?)=entity===handle && chromeProgress==0f
     private var mouseSample: Vector3?=null
     private var mouseSamplePending=false
+    private var mouseSampleMillis=0L
+    private var mouseVelocity: ModelMouseDragVelocity?=null
+    private var mouseReleaseMillis: Long?=null
     private var spatialDrag: ModelSpatialDrag?=null
+    internal val hasPresentationMotion get()=dragging || spatialDrag!=null || resizeMotion.busy
     private var presentationTime: Long?=null
     private var presentationDelta=0f
     private val cursor=Entity()
@@ -142,9 +152,10 @@ internal class ModelWindow(
     private var finalRequested = false
     private var queuedSizing: LinuxWindowSizing? = null
     private var hoveredControl: ModelControl?=null
+    fun isControlHovered(control: ModelControl)=hoveredControl==control
     private var handleScale=1f
     private var controlTime=0L
-    private val sorters=mutableListOf<Pair<Entity,SortAsUIElementComponent>>()
+    private val drawLeases=mutableListOf<AutoCloseable>()
     var dragging = false
         private set
     val contentOffset get() = if (!resizeMotion.busy) Vector3.ZERO else
@@ -156,6 +167,7 @@ internal class ModelWindow(
         root.components.set(familyOpacity)
         root.addChild(plane)
         root.addChild(handle)
+        handle.addChild(handleLeaf)
         root.addChild(preview)
         root.addChild(cursor)
         root.components.get<TransformComponent>()!!.scaleVector=Vector3(visualScale)
@@ -165,8 +177,8 @@ internal class ModelWindow(
         preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
         preview.components.set(previewOpacity)
         preview.enabled = false
-        handleVisual=ModelControlVisual(scene.occlusion.controlExecutor,handle,.104f,ModelContours.handle,android.graphics.Color.argb(170,221,225,229),.0072f)
-        handle.components.set(OpacityControllerComponent(1f))
+        handleVisual=ModelControlVisual(scene.occlusion.controlExecutor,handleLeaf,.104f,ModelContours.handle,android.graphics.Color.argb(170,221,225,229),.0072f)
+        handleLeaf.components.set(OpacityControllerComponent(1f))
         interactive(handle,ModelControl.DRAG)
         // The same L contours feed both the small GPU visual and the group mask.
         for (side in listOf(-1,1)) {
@@ -184,8 +196,16 @@ internal class ModelWindow(
             root.components.get<TransformComponent>()!!.apply {position=saved.position;eulerAngles=saved.rotation}
         }
         layout()
-        (listOf(plane,handle,preview,cursor)+corners.map {it.visual}).forEach {entity ->
-            val sorting=SortAsUIElementComponent(0f);entity.components.set(sorting);sorters+=entity to sorting
+        (listOf(plane,handleLeaf,preview,cursor)+corners.map {it.visual}).forEach {entity ->
+            drawLeases+=scene.drawLayers.register(entity,id,{
+                when(entity) {
+                    plane ->if(hostContent==null && firstContentFrame)contentGeometry else null
+                    handleLeaf ->if(chromeProgress<1f || !titleDragReady)ModelGeometry(64,64,1,.104f,.0072f) else null
+                    preview ->if(preview.enabled)geometry else null
+                    cursor ->if(cursor.enabled)ModelGeometry(32,48,1,.022f,.033f) else null
+                    else ->corners.firstOrNull {it.visual===entity && it.reveal>0f}?.let {ModelGeometry(64,64,1,CORNER_HIT_SIZE,CORNER_HIT_SIZE)}
+                }
+            }) {if(entity===plane)0L else if(entity===cursor)3_000_000L else if(entity===preview)2_000_000L else 2L}
         }
         root.enabled=placed
     }
@@ -197,6 +217,7 @@ internal class ModelWindow(
         if(hostContent==null) {
             activeTarget=createTarget(geometry)
             plane.components.set(VideoComponent(checkNotNull(activeTarget).mesh,checkNotNull(activeTarget).material))
+            scene.drawLayers.refresh(plane)
             attachTarget(checkNotNull(activeTarget))
         }
         occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
@@ -206,19 +227,20 @@ internal class ModelWindow(
         hitLeases+=scene.hitPlanes.register(id,id,root,{geometry},
             {!closed && placed && !minimized && root.enabled && (hostContent==null || scene.bodyRaster(id)?.visible==true || resizeMotion.busy)})
         hitLeases+=scene.hitPlanes.register("hit-handle-${id.raw}",id,handle,
-            {ModelGeometry(64,64,1,.13f,.032f)},
-            {!closed && placed && !minimized && root.enabled && handle.enabled && (!titleDragReady || draggingCollapsedHandle)},{2})
+            {ModelGeometry(64,64,1,if(chromeVisible)ModelWindowChrome.TITLE_WIDTH_M else .13f,if(chromeVisible)ModelWindowChrome.HEIGHT_M else .032f)},
+            {!closed && placed && !minimized && root.enabled && handle.enabled},{2})
         corners.forEach {corner ->
             hitLeases+=scene.hitPlanes.register("hit-corner-${corner.side}-${id.raw}",id,corner.entity,
                 {ModelGeometry(64,64,1,CORNER_HIT_SIZE,CORNER_HIT_SIZE)},
-                {!closed && placed && !minimized && root.enabled && corner.entity.enabled},{2},
+                {!closed && placed && !minimized && root.enabled && canResize && corner.entity.enabled &&
+                    (!scene.controlHoverActive || corner.near || dragging && resizeSide==corner.side)},{2},
                 center=Vector3(-corner.side*CORNER_CENTER,CORNER_CENTER,0f))
         }
         fun control(key: Any,entity: Entity,width: Float,height: Float,visual: ModelOcclusionVisual,contours: List<List<Pair<Float,Float>>>,visible: ()->Boolean = {true}) {
             controlLeases+=scene.occlusion.register(key,id,id,entity,{ModelGeometry(64,64,1,width,height)},
                 {!closed && placed && !minimized && root.enabled && entity.enabled && visible()},visual,contours=contours)
         }
-        control("handle-${id.raw}",handle,.104f,.0072f,handleOcclusion,ModelContours.handle) {!chromeVisible}
+        control("handle-${id.raw}",handleLeaf,.104f,.0072f,handleOcclusion,ModelContours.handle) {chromeProgress<1f || !titleDragReady}
         corners.forEach {control("corner-${it.side}-${id.raw}",it.visual,CORNER_HIT_SIZE,CORNER_HIT_SIZE,it.occlusion,ModelContours.corner(it.side)) {it.reveal>0f}}
         updateContentHit()
         plane.enabled=hostContent!=null
@@ -230,7 +252,7 @@ internal class ModelWindow(
 
     private fun interactive(e: Entity, control: ModelControl) {
         e.components.set(InteractableComponent())
-        if (control!=ModelControl.CONTENT) e.components.set(HoverEffectComponent())
+        // All control feedback belongs to the scene-selected visual, never an independent native hover.
         scene.targets[e]=ModelHit(this,control)
     }
     private fun layout() {
@@ -242,56 +264,63 @@ internal class ModelWindow(
         }
     }
     /** Project approach rays onto this window; proximity must not depend on a nearer plane's Z. */
-    fun hoverControl(mouse: Vector3?,gaze: Vector3?,viewer: Vector3?,eye: Vector3?,chromeGaze: Vector3?=gaze) {
-        if(minimized || !placed || viewer==null) {chromeNear=false;chromeGazeNear=false;hoveredControl=null;corners.forEach {it.near=false};return}
-        fun project(point: Vector3?,source: Vector3?): Vector3? {
-            if(point==null || source==null)return null
-            val origin=root.convertPositionFrom(source,null)
-            val ray=root.convertPositionFrom(point,scene.owner)-origin
-            if(abs(ray.z)<.00001f)return null
-            val t=-origin.z/ray.z
-            return if(t>0f)origin+ray*t else null
-        }
-        val mouseLocal=project(mouse,viewer);val gazeLocal=project(gaze,eye)
-        val chromeGazeLocal=if(chromeGaze===gaze)gazeLocal else project(chromeGaze,eye)
+    fun controlSample(point: Vector3,source: Vector3): ModelControlHover.Sample? {
+        if(closed || minimized || !placed || !root.enabled || scene.panels.modal(id))return null
+        val origin=root.convertPositionFrom(source,null)
+        val ray=root.convertPositionFrom(point,scene.owner)-origin
+        if(!ray.x.isFinite() || !ray.y.isFinite() || !ray.z.isFinite() || abs(ray.z)<.00001f)return null
+        val t=-origin.z/ray.z
+        if(!t.isFinite() || t<=0f)return null
+        val local=origin+ray*t
+        val distance=(local-origin).let {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}
+        if(!distance.isFinite() || distance<.00001f)return null
         val handlePoint=handle.components.get<TransformComponent>()!!.position
-        fun nearHandle(point: Vector3?): Boolean {
-            val d=point?.minus(handlePoint)?:return false
+        val controls=buildList {
+            val d=local-handlePoint
             val width=if(chromeVisible)ModelWindowChrome.WIDTH_M else .13f
             val height=if(chromeVisible)ModelWindowChrome.HEIGHT_M else .032f
-            return abs(d.x)<=width/2+.025f && abs(d.y)<=height/2+.025f
-        }
-        chromeGazeNear=!persistent && nearHandle(chromeGazeLocal)
-        chromeNear=!persistent && nearHandle(mouseLocal) || chromeGazeNear
-        hoveredControl=if(nearHandle(mouseLocal)||chromeGazeNear)ModelControl.DRAG else null
-        for(corner in corners) {
-            val center=corner.entity.components.get<TransformComponent>()!!.position+Vector3(-corner.side*CORNER_CENTER,CORNER_CENTER,0f)
-            fun near(point: Vector3?): Boolean {
-                if(point==null)return false
-                val d=point-center
-                // A 3cm approach margin surrounds the existing 6.4cm corner target.
-                return abs(d.x)<=CORNER_HIT_SIZE/2+.03f && abs(d.y)<=CORNER_HIT_SIZE/2+.03f
+            if(!persistent && abs(d.x)<=width/2+.025f && abs(d.y)<=height/2+.025f)
+                add(ModelControlHover.Candidate(id,ModelControl.DRAG,(d.x*d.x+d.y*d.y)/(distance*distance)))
+            for(corner in corners) {
+                val center=corner.entity.components.get<TransformComponent>()!!.position+Vector3(-corner.side*CORNER_CENTER,CORNER_CENTER,0f)
+                val delta=local-center
+                if(corner.entity.enabled && canResize && abs(delta.x)<=CORNER_HIT_SIZE/2+.03f && abs(delta.y)<=CORNER_HIT_SIZE/2+.03f)
+                    add(ModelControlHover.Candidate(id,corner.control,(delta.x*delta.x+delta.y*delta.y)/(distance*distance)))
             }
-            corner.near=corner.entity.enabled && canResize && (near(mouseLocal)||near(gazeLocal))
-            if(corner.near)hoveredControl=corner.control
+        }
+        val dx=(abs(local.x)-geometry.widthM/2).coerceAtLeast(0f)
+        val dy=(abs(local.y)-geometry.heightM/2).coerceAtLeast(0f)
+        return ModelControlHover.Sample(id,(dx*dx+dy*dy)/(distance*distance),max(dx,dy)<=.18f,controls)
+    }
+    fun hoverControl(control: ModelControl?,gaze: Boolean) {
+        chromeNear=control==ModelControl.DRAG
+        chromeGazeNear=chromeNear && gaze
+        hoveredControl=control
+        for(corner in corners) {
+            corner.near=control==corner.control
+            // Clear the old visual in this frame, including its fade tail, before revealing another.
+            if(!corner.near && !(dragging && resizeStart!=null && resizeSide==corner.side)) {
+                if(corner.reveal>0f)scene.invalidateMasks()
+                corner.reveal=0f;corner.scale=1f
+            }
         }
     }
     private fun animateControls(now: Long) {
         val dt=if(controlTime==0L)0f else ((now-controlTime).coerceAtLeast(0)/1_000_000_000f).coerceAtMost(.05f)
         controlTime=now
         val wasVisible=chromeVisible
-        val holdingChrome=dragging && resizeStart==null || scene.uiInput.capturesChrome(id)
-        if(chromeNear || holdingChrome)chromeLastNear=now
+        val holdingChrome=chromePressed || dragging && resizeStart==null || scene.uiInput.capturesChrome(id)
+        if(chromeNear || holdingChrome) {
+            chromeLastNear=now
+            chromeHeldByGaze=chromeNear && chromeGazeNear && !holdingChrome
+        }
         val expanded=!persistent && !minimized && !draggingCollapsedHandle && (chromeNear || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<550_000_000L)
-        val target=if(expanded)1f else 0f
-        val response=if(expanded && chromeGazeNear).025f else .055f
-        chromeProgress+=(target-chromeProgress)*(1f-exp(-dt/response))
-        if(abs(chromeProgress-target)<.002f)chromeProgress=target
+        chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
         if(wasVisible!=chromeVisible)scene.invalidateMasks()
         val selected=if(dragging)if(resizeStart==null)ModelControl.DRAG else if(resizeSide<0)ModelControl.RESIZE_LEFT else ModelControl.RESIZE_RIGHT else hoveredControl
         fun next(value: Float,active: Boolean)=value+((if(active)1.12f else 1f)-value)*(1f-exp(-dt/if(active).055f else .09f))
         handleScale=if(chromeVisible)1f else next(handleScale,selected==ModelControl.DRAG)
-        handle.components.get<TransformComponent>()!!.scaleVector=Vector3(handleScale)
+        handleLeaf.components.get<TransformComponent>()!!.scaleVector=Vector3(handleScale)
         for(corner in corners) {
             val reveal=corner.near || dragging && selected==corner.control
             val target=if(reveal)1f else 0f
@@ -375,6 +404,7 @@ internal class ModelWindow(
         activeTarget?.let {retired += it to (frameNumber+2)}
         activeTarget=target;contentGeometry=target.geometry
         plane.components.set(VideoComponent(target.mesh,target.material))
+        scene.drawLayers.refresh(plane)
         plane.components.get<TransformComponent>()!!.position=contentOffset
         sentMask=null;maskSent=false;scene.invalidateMasks()
         revealFrame()
@@ -404,14 +434,12 @@ internal class ModelWindow(
     }
     fun presentOcclusion() {
         if(closed || minimized)return
-        val familyAlpha=scene.pinnedFocusAlpha(id)
-        if(familyOpacity.opacity!=familyAlpha)familyOpacity.opacity=familyAlpha
         val alpha=contentAlpha*occlusion.alpha
         if(appliedContentAlpha!=alpha) {contentOpacity.opacity=alpha;appliedContentAlpha=alpha}
         handleVisual?.draw(handleOcclusion.mask,handleOcclusion.previousMask,handleOcclusion.maskBlend)
-        val handleAlpha=handleOcclusion.alpha*(if(draggingCollapsedHandle)1f else 1f-chromeProgress)
+        val handleAlpha=handleOcclusion.alpha*(if(titleDragReady)1f-chromeProgress else 1f)
         if(handleAlpha!=appliedHandleAlpha) {
-            appliedHandleAlpha=handleAlpha;handle.components.get<OpacityControllerComponent>()?.let {it.opacity=appliedHandleAlpha}
+            appliedHandleAlpha=handleAlpha;handleLeaf.components.get<OpacityControllerComponent>()?.let {it.opacity=appliedHandleAlpha}
         }
         corners.forEach {corner ->
             corner.gpuVisual?.draw(corner.occlusion.mask,corner.occlusion.previousMask,corner.occlusion.maskBlend)
@@ -450,7 +478,7 @@ internal class ModelWindow(
         if(closed || persistent || pinned==value)return
         pinned=value;scene.occlusion.setPinned(id,value);scene.invalidateMasks()
     }
-    fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,hand: Vector3?=null,collapsedHandle: Boolean=false): Boolean {
+    fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,hand: Vector3?=null,collapsedHandle: Boolean=false,inputTimeMillis: Long=android.os.SystemClock.uptimeMillis()): Boolean {
         if(dragging || scene.panels.modal(id) || (control!=ModelControl.DRAG && !canResize))return false
         val viewer=viewerPosition()
         if((mouse || control==ModelControl.DRAG) && (pointerStart==null || viewer==null))return false
@@ -464,8 +492,18 @@ internal class ModelWindow(
         mouseDragging=mouse && control==ModelControl.DRAG
         mouseSample=if(mouseDragging)pointerStart else null
         mouseSamplePending=false
+        mouseSampleMillis=inputTimeMillis
+        mouseReleaseMillis=null
         spatialDrag=if(control==ModelControl.DRAG && pointerStart!=null)
             ModelSpatialDrag(transform.position,pointerStart,visualScale,if(mouse)null else depthSample(hand))else null
+        mouseVelocity=spatialDrag?.takeIf {mouseDragging}?.let {ModelMouseDragVelocity(it,inputTimeMillis)}
+        if(mouseDragging) {
+            ModelRenderTrace.counter("ss.drag.mouse.cancel",0L)
+            ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
+            ModelRenderTrace.counter("ss.drag.inertia.stop",0L)
+            ModelRenderTrace.counter("ss.drag.inertia.boundary_contacts",0L)
+            ModelRenderTrace.counter("ss.drag.inertia.boundary_side",0L)
+        }
         updateCursor()
         if(control!=ModelControl.DRAG) {
             resizeSide=if(control==ModelControl.RESIZE_LEFT)-1 else 1
@@ -498,17 +536,28 @@ internal class ModelWindow(
         updateCursor()
         scene.invalidateMasks()
     }
-    fun mousePoint(value: Vector3) {
+    fun mousePoint(value: Vector3,timeMillis: Long,released: Boolean=false) {
         if(!dragging || !mouseDragging)return
         if(!value.x.isFinite() || !value.y.isFinite() || !value.z.isFinite())return
-        mouseSample=value;mouseSamplePending=true
+        if(timeMillis<mouseSampleMillis)return
+        if(released) {mouseReleaseMillis=timeMillis;return}
+        mouseSampleMillis=timeMillis
+        val viewer=viewerPosition()?:return
+        mouseVelocity?.sample(value,viewer,visualScale,timeMillis,presentationDelta)
+        mouseSamplePending=true
+        mouseSample=value
+        ModelRenderTrace.counter("ss.drag.mouse.follow_settled",0L)
     }
-    private fun presentMouseSample() {
+    private fun presentMouseSample(followWeight: Float=.3f) {
         val motion=spatialDrag?:return
         val viewer=viewerPosition()?:return
         val sample=mouseSample?:return
-        motion.point(sample,viewer,visualScale,presentationDelta)
+        motion.point(sample,viewer,visualScale,presentationDelta,followWeight)
         mouseSamplePending=false
+        if(motion.followSettled) {
+            mouseVelocity?.reset(mouseSampleMillis)
+            ModelRenderTrace.counter("ss.drag.mouse.follow_settled",1L)
+        }
         presentSpatialDrag(motion,viewer)
     }
     fun dragDepth(delta: Float) {
@@ -517,6 +566,7 @@ internal class ModelWindow(
         val viewer=viewerPosition()?:return
         if(mouseSamplePending)presentMouseSample()
         motion.depth(delta,viewer)
+        mouseVelocity?.reset(android.os.SystemClock.uptimeMillis())
         presentSpatialDrag(motion,viewer);updateCursor()
     }
     internal fun previewResize(width: Int,height: Int): Boolean {
@@ -554,7 +604,17 @@ internal class ModelWindow(
         // Mouse packet cadence is independent of presentation: consume the latest absolute state once per frame.
         if(dragging && mouseDragging && presentationDelta>0f)presentMouseSample()
         spatialDrag?.let {motion ->
-            if(!dragging && observer!=null) {motion.tick(presentationDelta,observer);presentSpatialDrag(motion,observer)}
+            if(!dragging && observer!=null) {
+                val wasSettled=motion.settled
+                val previousContacts=motion.boundaryContacts
+                motion.tick(presentationDelta,observer);presentSpatialDrag(motion,observer)
+                if(previousContacts!=motion.boundaryContacts) {
+                    ModelRenderTrace.counter("ss.drag.inertia.boundary_contacts",motion.boundaryContacts.toLong())
+                    ModelRenderTrace.counter("ss.drag.inertia.boundary_side",motion.lastBoundarySide.toLong())
+                }
+                ModelRenderTrace.counter("ss.drag.inertia.speed_mm_s",(motion.speedMetersPerSecond*1000f).toLong())
+                if(!wasSettled && motion.settled)ModelRenderTrace.counter("ss.drag.inertia.stop",motion.stopReason.ordinal.toLong())
+            }
             if(!dragging && motion.settled)spatialDrag=null
         }
         if(gesturePlane!=null || mouseDragging)updateCursor()
@@ -587,23 +647,42 @@ internal class ModelWindow(
     fun end() {
         if(!dragging)return
         if(resizeStart==null) {
-            // Deliver a final sample received since the last display frame before estimating release motion.
-            if(mouseDragging && mouseSamplePending)presentMouseSample()
-            spatialDrag?.release()
+            if(mouseDragging) {
+                val releasedAt=mouseReleaseMillis?:android.os.SystemClock.uptimeMillis()
+                // Commit a deferred real MOVE once. The terminal packet itself never advances onDragging.
+                if(mouseSamplePending)presentMouseSample()
+                val measured=mouseVelocity?.releaseVelocity()?:Vector3.ZERO
+                val rawSpeed=sqrt(measured.x*measured.x+measured.y*measured.y+measured.z*measured.z)
+                ModelRenderTrace.counter("ss.drag.mouse.release.raw_mm_s",(rawSpeed*1000f).toLong())
+                ModelRenderTrace.counter("ss.drag.mouse.release.age_ms",mouseVelocity?.sampleAgeMillis(releasedAt)?:0L)
+                spatialDrag?.release(measured)
+                ModelRenderTrace.counter("ss.drag.mouse.release.used_mm_s",((spatialDrag?.speedMetersPerSecond?:0f)*1000f).toLong())
+                ModelRenderTrace.counter("ss.drag.inertia.stop",spatialDrag?.stopReason?.ordinal?.toLong()?:0L)
+            }else spatialDrag?.release()
         }else {previewLatest();resizeMotion.release()}
         dragging=false
         draggingCollapsedHandle=false
-        gesturePlane=null;mouseDragging=false;mouseSample=null;mouseSamplePending=false;cursor.enabled=false
+        gesturePlane=null;mouseDragging=false;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;cursor.enabled=false
         // The last pointer target is applied before releasing; rendering is still committed by tick.
     }
     fun cancel() {
         if(!dragging)return
+        if(mouseDragging)ModelRenderTrace.counter("ss.drag.mouse.cancel",1L)
         mouseSamplePending=false
         spatialDrag?.cancel()
         resizeStart?.let {proposed=it.first.widthPx to it.first.heightPx}
         end()
     }
-    fun pauseMotion() {spatialDrag=null;mouseSample=null;mouseSamplePending=false;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeLastNear=0L;chromeProgress=0f}
+    fun clearGazeProximity() {
+        if(chromeGazeNear || chromeHeldByGaze) {
+            chromeNear=false;chromeLastNear=0L
+            if(!dragging && !scene.uiInput.capturesChrome(id)) {chromeMotion.reset();chromeProgress=0f}
+        }
+        chromeGazeNear=false;chromeHeldByGaze=false
+        hoveredControl=null;corners.forEach {it.near=false}
+        scene.invalidateMasks()
+    }
+    fun pauseMotion() {chromeMotion.reset();spatialDrag=null;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
     private fun depthSample(hand: Vector3?): ModelSpatialDepth.Sample? {
         if(hand==null)return null
         val pose=scene.head.latestData?.hmdPose?:return null
@@ -650,12 +729,6 @@ internal class ModelWindow(
         if(horizontal<.00001f)return null
         return EulerAngles(-atan2(d.y,horizontal)*180f/PI.toFloat(),atan2(d.x,d.z)*180f/PI.toFloat(),0f).toQuat()
     }
-    fun syncDrawOrder() {
-        sorters.forEach {(entity,sorter) ->
-            val point=entity.convertPositionTo(Vector3.ZERO,scene.owner)
-            sorter.distanceBias=scene.hostSortBias(id,if(entity===plane)"content-${id.raw}" else "control",point)
-        }
-    }
     private fun viewerPosition()=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
     private fun presentSpatialDrag(motion: ModelSpatialDrag,viewer: Vector3) {
         val transform=root.components.get<TransformComponent>()!!
@@ -691,6 +764,7 @@ internal class ModelWindow(
         hitLeases.forEach {it.close()};hitLeases.clear()
         val transform=root.components.get<TransformComponent>()!!
         scene.host.workspace.placements[id]=WorkspaceController.Placement(transform.position,transform.eulerAngles,pixelsPerMeter,minimized,distanceScale.referenceDistance,visualScale,pinned)
+        drawLeases.forEach {it.close()};drawLeases.clear()
         root.destroy()
         hostUiView=null
         captureHostLayer=null

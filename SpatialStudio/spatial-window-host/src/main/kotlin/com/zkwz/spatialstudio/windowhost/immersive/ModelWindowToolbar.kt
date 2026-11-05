@@ -33,7 +33,7 @@ internal enum class ModelChromePart(val widthDp: Int,val offsetDp: Int) {
     LEFT(88,-156),TITLE(224,0),RIGHT(88,156)
 }
 
-/** The visible title is the native drag owner; button panels have separate, disjoint hit planes. */
+/** Title pixels belong to the permanent drag owner; buttons retain separate, disjoint hit planes. */
 @Composable
 internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: ModelChromePart) {
     val raster=rememberModelHostRaster(scene,ImmersiveScene.chromeKey(window.id,part),window.id)

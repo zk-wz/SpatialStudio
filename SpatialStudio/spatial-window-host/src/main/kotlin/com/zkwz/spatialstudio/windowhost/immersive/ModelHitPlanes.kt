@@ -41,6 +41,24 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private val triangleShape=ShapeResource.createConvexMesh(triangleMesh).also {it.toGlobal()}
     private val leafOwners=mutableMapOf<Long,Entity>()
+    // Scene-wide surplus, not a separate reserve for every window and attachment.
+    private val reserve=ArrayDeque<Entity>()
+    private var closing=false
+    fun prepareStep(): Boolean {
+        if(closing || reserve.size>=16)return false
+        reserve.addLast(newLeaf().also {scene.owner.addChild(it)})
+        return true
+    }
+    private fun newLeaf(): Entity {
+        val leaf=Entity()
+        try {
+            leaf.enabled=false
+            leaf.components.set(TransformComponent())
+            leaf.components.set(InteractableComponent())
+            leaf.components.set(CollisionComponent(collisionShape=listOf(triangleShape),physicsMaterial=material))
+            return leaf
+        } catch(error: Exception){leaf.destroy();throw error}
+    }
     fun canonical(entity: Entity)=leafOwners[entity.getUUID()]?:entity
     fun canonical(uuid: Long)=leafOwners[uuid]?.getUUID()?:uuid
     private var retryAfter=0L
@@ -56,6 +74,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private fun remove(member: Member) {
         member.entity.components.remove(CollisionComponent::class.java)
+        // Once assigned, a leaf's input identity stays with this member until destruction.
+        // Reassigning a retired leaf to another family could misroute delayed platform events.
         member.leaves.forEach {leaf ->leafOwners.remove(leaf.getUUID());leaf.enabled=false;leaf.destroy()}
         member.leaves.clear()
         member.resource?.let {retired+=it to (scene.presentationFrame+2)}
@@ -76,9 +96,13 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             }
         }
         ModelRenderTrace.counter("ss.hit.active_planes",planes.size.toLong())
-        val priorities=scene.occlusion.priority.snapshot().withIndex().associate {it.value to it.index}
+        val order=scene.inputOrderSnapshot()
+        val priorities=order.withIndex().associate {it.value to it.index}
+        val ordinaryPriorities=scene.occlusion.priority.snapshot().withIndex().associate {it.value to it.index}
+        var band=0
+        val bands=order.associateWith {family ->if(scene.occlusion.priority.isPinned(family))++band else band}
         val state=buildList {
-            add(scene.occlusion.priority.revision.hashCode())
+            add(order.hashCode());add(scene.occlusion.priority.revision.hashCode())
             // Ignore sub-pixel tracking noise; no rebuild when geometry, membership and eye are unchanged.
             listOf(viewer.x,viewer.y,viewer.z).forEach {add((it*2000f).roundToInt())}
             planes.forEach {p ->
@@ -93,8 +117,11 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             var pieces=listOf(listOf(Point(0f,0f),Point(1f,0f),Point(1f,1f),Point(0f,1f)))
             for(source in planes) {
                 if(source===receiver)continue
-                val high=if(source.member.family==receiver.member.family)source.member.order()>receiver.member.order()
-                    else (priorities[source.member.family]?:-1)>(priorities[receiver.member.family]?:-1)
+                val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
+                val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
+                val high=if(sourceFamily==receiverFamily)source.member.order()>receiver.member.order()
+                    else if(pinCrossing)(priorities[sourceFamily]?:-1)>(priorities[receiverFamily]?:-1)
+                    else (ordinaryPriorities[sourceFamily]?:-1)>(ordinaryPriorities[receiverFamily]?:-1)
                 if(!high)continue
                 val a=source.local(receiver.origin)
                 val u=source.local(receiver.origin+receiver.u)-a
@@ -180,10 +207,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             (1 until p.size-1).flatMap {i ->ModelHitTriangle.partition(p[0],p[i],p[i+1])}
         }
         while(member.leaves.size<instances.size) {
-            val leaf=Entity();leaf.enabled=false
-            leaf.components.set(TransformComponent())
-            leaf.components.set(InteractableComponent())
-            leaf.components.set(CollisionComponent(collisionShape=listOf(triangleShape),physicsMaterial=material))
+            val leaf=if(reserve.isEmpty())newLeaf()else reserve.removeFirst().also {it.removeFromParent()}
             member.entity.addChild(leaf)
             member.leaves+=leaf;leafOwners[leaf.getUUID()]=member.entity
         }
@@ -201,7 +225,9 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         ModelRenderTrace.counter("ss.hit.instances",instances.size.toLong())
     }
     override fun close() {
+        closing=true
         members.values.forEach(::remove)
+        reserve.forEach {it.destroy()};reserve.clear()
         members.clear();retired.forEach {it.first.close()};retired.clear();triangleShape.close();triangleMesh.close();leafOwners.clear();material.close();previous=null
     }
 }

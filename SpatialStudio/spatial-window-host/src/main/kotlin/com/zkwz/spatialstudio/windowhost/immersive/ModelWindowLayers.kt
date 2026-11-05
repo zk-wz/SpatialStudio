@@ -1,0 +1,108 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.ModelComponent
+import com.pico.spatial.core.ecs.OpacityControllerComponent
+import com.pico.spatial.core.ecs.SortAsUIElementComponent
+import com.pico.spatial.core.ecs.VideoComponent
+import com.pico.spatial.core.math.Vector3
+
+/** Every actual renderable uses the same positive depth slots, including ordinary windows.
+ * A transition reuses live GPU resources in an input-free visual child. The opaque base stays put
+ * until the incoming foreground is fully drawn; ordinary windows cannot leak through a pin fade.
+ */
+internal class ModelWindowLayers {
+    private class Leaf(val entity: Entity,val family: Any?,val geometry: ()->ModelGeometry?,val order: ()->Long) {
+        val sorting=SortAsUIElementComponent(0f).also {entity.components.set(it)}
+        var overlay: Entity?=null
+        var overlaySorting: SortAsUIElementComponent?=null
+        var opacity: OpacityControllerComponent?=null
+    }
+    val stack=ModelWindowStack()
+    private val leaves=linkedMapOf<Entity,Leaf>()
+    private var extent=1f
+    val maximumSortDistance get()=depth(stack.base.size,0f,extent)
+    fun register(entity: Entity,family: Any?,geometry: ()->ModelGeometry? = {null},order: ()->Long): AutoCloseable {
+        val leaf=Leaf(entity,family,geometry,order)
+        check(leaves.put(entity,leaf)==null)
+        return AutoCloseable {
+            if(leaves.remove(entity)===leaf) {
+                leaf.overlay?.let {it.removeFromParent();it.destroy()}
+                leaf.overlay=null
+            }
+        }
+    }
+    /** The old target remains alive until existing frame retirement; no Surface or producer is copied. */
+    fun refresh(entity: Entity) {leaves[entity]?.let {leaf ->leaf.overlay?.let {copyRenderable(entity,it)}}}
+    private fun copyRenderable(source: Entity,target: Entity): Boolean {
+        source.components.get<VideoComponent>()?.let {
+            target.components.remove(ModelComponent::class.java)
+            target.components.set(VideoComponent(it.getMesh(),it.getVideoMaterial()));return true
+        }
+        source.components.get<ModelComponent>()?.let {
+            target.components.remove(VideoComponent::class.java)
+            target.components.set(ModelComponent(it.mesh,it.materials.toList().toTypedArray()).apply {isVisible=it.isVisible});return true
+        }
+        return false
+    }
+    /** Include attachments, so a menu/control crossing also gets the same family transition. */
+    fun overlaps(first: Any,second: Any,owner: Entity,viewer: Vector3): Boolean {
+        val a=leaves.values.filter {it.family==first && it.entity.enabled}.mapNotNull {leaf ->leaf.geometry()?.let {leaf to it}}
+        val b=leaves.values.filter {it.family==second && it.entity.enabled}.mapNotNull {leaf ->leaf.geometry()?.let {leaf to it}}
+        for((receiver,rg) in a)for((source,sg) in b) {
+            fun point(x: Float,y: Float)=receiver.entity.convertPositionFrom(source.entity.convertPositionTo(Vector3(x,y,0f),owner),owner)
+            val origin=point(-sg.widthM/2,-sg.heightM/2)
+            val projection=ModelOcclusionProjection(receiver.entity.convertPositionFrom(viewer,owner),origin,
+                point(sg.widthM/2,-sg.heightM/2)-origin,point(-sg.widthM/2,sg.heightM/2)-origin,rg.widthM/2,rg.heightM/2)
+            if(projection.region(true).area+projection.region(false).area>.0001f)return true
+        }
+        return false
+    }
+    fun sync(owner: Entity,viewer: Vector3,forward: Vector3) {
+        val points=leaves.values.mapNotNull {leaf ->
+            val point=leaf.entity.convertPositionTo(Vector3.ZERO,owner)-viewer
+            if(point.x.isFinite() && point.y.isFinite() && point.z.isFinite())leaf to point
+            else {leaf.overlay?.enabled=false;null}
+        }.toMap()
+        extent=maxOf(1f,points.values.maxOfOrNull {kotlin.math.sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}?:1f)
+        val ranks=stack.base.withIndex().associate {it.value to it.index.toFloat()}
+        val count=stack.base.size
+        val incoming=stack.incoming
+        val childOffsets=mutableMapOf<Entity,Float>()
+        leaves.values.groupBy {it.family}.values.forEach {family ->
+            family.sortedBy {it.order()}.forEachIndexed {index,leaf ->childOffsets[leaf.entity]=.4f*(index+1)/(family.size+1)}
+        }
+        for(leaf in leaves.values) {
+            val rank=ranks[leaf.family]?:count.toFloat()
+            val point=points[leaf]?:continue
+            val offset=childOffsets[leaf.entity]?:0f
+            leaf.sorting.distanceBias=bias(point,forward,depth(count,rank,extent)-offset)
+            val active=leaf.family==incoming && incoming!=null && stack.blend>0f
+            if(active && leaf.overlay==null && (leaf.entity.components.get<VideoComponent>()!=null || leaf.entity.components.get<ModelComponent>()!=null)) {
+                val overlay=Entity().also {it.enabled=false}
+                leaf.entity.addChild(overlay)
+                copyRenderable(leaf.entity,overlay)
+                leaf.overlaySorting=SortAsUIElementComponent(0f).also {overlay.components.set(it)}
+                leaf.opacity=OpacityControllerComponent(0f).also {overlay.components.set(it)}
+                leaf.overlay=overlay
+            }
+            leaf.overlay?.let {overlay ->
+                // Inherits the source's true transform, masks, material and opacity, never its input.
+                if(active) {
+                    val overlayRank=stack.next.indexOf(incoming).toFloat()+.5f
+                    leaf.overlaySorting!!.distanceBias=bias(point,forward,depth(count,overlayRank,extent)-offset)
+                    leaf.opacity!!.opacity=stack.blend
+                }
+                overlay.enabled=active
+            }
+        }
+    }
+    fun pause() {leaves.values.forEach {it.overlay?.enabled=false};stack.reset()}
+    companion object {
+        // Linear, bounded-away-from-zero slots cannot collapse like nearestDepth / 2^rank.
+        // The SDK can consume a newer head axis than our sample: each projected depth error is
+        // at most 2R. Even a half-slot overlay gap exceeds the pair's 4R error plus child offsets.
+        fun depth(count: Int,rank: Float,extent: Float)=2f*extent+2f+(count-rank)*(8f*extent+4f)
+        fun bias(delta: Vector3,forward: Vector3,target: Float)=delta.x*forward.x+delta.y*forward.y+delta.z*forward.z-target
+    }
+}

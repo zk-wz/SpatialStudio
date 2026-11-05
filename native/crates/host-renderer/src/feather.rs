@@ -95,7 +95,7 @@ impl MaskTexture {
     pub fn import(egl: &mut AndroidEgl, buffer: FeatherBuffer) -> Result<Self, RenderError> {
         let buffer = buffer.0;
         // Producer has waited its SyncFence before crossing JNI. Storage is never overwritten/reused.
-        egl.make_pbuffer_current()
+        egl.ensure_current()
             .map_err(|e| RenderError::MakeCurrent(e.to_string()))?;
         #[link(name = "EGL")]
         extern "C" {
@@ -134,7 +134,7 @@ impl MaskTexture {
             ));
         }
         // GlesRenderer::with_context makes EGL_NO_SURFACE current, which violates this device's
-        // proven pbuffer requirement. Keep the existing pbuffer current and use core GLES calls.
+        // proven anchor requirement. Preserve the current window/pbuffer and use core GLES calls.
         #[link(name = "GLESv2")]
         extern "C" {
             fn glGetIntegerv(pname: u32, value: *mut i32);

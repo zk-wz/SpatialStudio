@@ -45,7 +45,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private var appliedEffect: ModelHostEffect?=null
     private val redraw=mutableLongStateOf(0L)
     fun requestFrame() {if(!closed)redraw.longValue++}
-    private val sorting=SortAsUIElementComponent(0f).also {drawable.components.set(it)}
+    private val drawLease=scene.drawLayers.register(drawable,owner,
+        {target?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}}) {scene.inputChildOrder(key)}
     private val retired=mutableListOf<Pair<Target,Long>>()
     val hitEntity get()=drawable
     val visible get()=drawable.enabled && target?.framed==true
@@ -64,6 +65,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         private var currentRoot: RenderNode?=null
         @Volatile var closed=false
         var framed=false
+        var preparationStage=0
+        var preparationPending=false
         fun render(node: RenderNode,commit: ()->Unit) {
             if(closed){node.discardDisplayList();return}
             val renderer=renderer?:HardwareRenderer().apply {setOpaque(false);setSurface(surface)}.also {renderer=it}
@@ -97,11 +100,19 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private var lastFailure=0L
     init {
         scene.owner.addChild(drawable);drawable.enabled=false
-        if(nativeDrag)owner?.let {scene.windows[it]}?.let {scene.targets[drawable]=ModelHit(it,ModelControl.DRAG)}
-        if(!body)hitLease=scene.hitPlanes.register(key,owner?:key,drawable,
-            {target?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},{visible},{if(nativeDrag)2 else scene.inputChildOrder(key)})
+        // The title is a visible child of the permanent drag owner, never a replacement input target.
+        if(!body && !nativeDrag)hitLease=scene.hitPlanes.register(key,owner?:key,drawable,
+            {target?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},{visible},{scene.inputChildOrder(key)})
     }
-    fun bind(entity: Entity?) {if(!closed && parent!==entity){parent=entity;syncPose()}}
+    fun bind(entity: Entity?) {if(!closed && parent!==entity){
+        parent=entity
+        if(nativeDrag) {
+            // Detach before ModelWindow destroys its root; raster disposal can follow composition later.
+            val ownerEntity=if(entity!=null)owner?.let {scene.windows[it]?.dragHandleEntity}?:scene.owner else scene.owner
+            if(drawable.getParent()?.getUUID()!=ownerEntity.getUUID())ownerEntity.addChild(drawable)
+        }
+        syncPose()
+    }}
     fun syncPose() {
         if(closed)return
         retired.filter {it.second<=scene.presentationFrame}.toList().forEach {it.first.close();retired.remove(it)}
@@ -110,19 +121,19 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         drawable.enabled=source!=null && scene.panelVisible(key) && (owner==null || window?.let {!it.minimized && it.root.enabled}==true)
         if(source==null || !drawable.enabled){hoverPosition=null;gazePosition=null;return}
         // Keep the visible drawable in the Stage model hierarchy, outside the SDK attachment RenderGroup.
-        val origin=source.convertPositionTo(Vector3.ZERO,scene.owner)
+        val coordinateParent=drawable.getParent()?:scene.owner
+        val origin=source.convertPositionTo(Vector3.ZERO,coordinateParent)
         fun scale(axis: Vector3): Float {
-            val p=source.convertPositionTo(axis,scene.owner)-origin
+            val p=source.convertPositionTo(axis,coordinateParent)-origin
             return kotlin.math.sqrt(p.x*p.x+p.y*p.y+p.z*p.z)
         }
-        val rotation=source.convertRotationTo(com.pico.spatial.core.math.Quat(),scene.owner)
+        val rotation=source.convertRotationTo(com.pico.spatial.core.math.Quat(),coordinateParent)
         val size=Vector3(scale(Vector3(1f,0f,0f)),scale(Vector3(0f,1f,0f)),scale(Vector3(0f,0f,1f)))
         drawable.components.get<TransformComponent>()!!.let {
             if(it.position!=origin)it.position=origin
             if(it.quaternion!=rotation)it.quaternion=rotation
             if(it.scaleVector!=size)it.scaleVector=size
         }
-        sorting.distanceBias=scene.hostSortBias(owner,key,origin)
     }
     fun hit(origin: Vector3,point: Vector3,inside: Boolean=true): androidx.compose.ui.geometry.Offset? {
         val source=parent?:return null
@@ -160,7 +171,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(output==null || output.width!=width || output.height!=height || output.widthM!=w || output.heightM!=h) {
             val previous=output
             output=Target(handler,width,height,w,h) {if(!closed)redraw.longValue++}
-            target=output;drawable.components.set(VideoComponent(output.mesh,output.material))
+            target=output;drawable.components.set(VideoComponent(output.mesh,output.material));scene.drawLayers.refresh(drawable)
             previous?.let {retired+=it to (scene.presentationFrame+2)}
         }
         // Copy scalar density: never retain a DrawScope/ContentDrawScope for a later callback.
@@ -180,8 +191,30 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(previous!=null && previous.mask===effect.mask && previous.previous===effect.previous && previous.blend==effect.blend)return
         present(captured,effect)
     }
+    /** Uses the real live source and existing visible target, entirely on Main. No content-ready event. */
+    fun prepareStep(mask: ModelFeatherMask): Boolean {
+        if(closed || !visible)return false
+        val captured=source?:return false
+        val output=captured.target
+        if(target!==output || output.closed || captured.layer.isReleased || output.preparationStage>=3 || output.preparationPending)return false
+        if(synchronized(lock){queued || latest!=null})return false
+        val effect=effects()
+        if(effect.mask!=null || effect.previous!=null)return false
+        if(maskShader.prepareStep())return true
+        val stage=output.preparationStage++
+        val neutral=when(stage) {
+            0 -> ModelHostEffect(mask,null,1f,effect.alpha)
+            1 -> ModelHostEffect(null,mask,0f,effect.alpha)
+            else -> ModelHostEffect(mask,mask,.5f,effect.alpha)
+        }
+        val node=record(captured,neutral)
+        output.preparationPending=true
+        try {output.render(node) {output.preparationPending=false}}
+        catch(error: Exception){output.preparationPending=false;output.discardIfUnused(node);throw error}
+        return true
+    }
     private fun applyOpacity(alpha: Float) {
-        val value=(alpha*scene.pinnedFocusAlpha(owner)).coerceIn(0f,1f)
+        val value=alpha.coerceIn(0f,1f)
         if(value!=appliedAlpha){opacity.opacity=value;appliedAlpha=value}
     }
     fun releaseSource(layer: GraphicsLayer) {
@@ -247,10 +280,10 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     override fun close() {
         if(closed)return
         scene.uiInput.retire(this)
-        if(nativeDrag)scene.targets.remove(drawable)
         hitLease?.close();hitLease=null
         closed=true;hoverPosition=null;gazePosition=null;source=null;appliedEffect=null;effects={ModelHostEffect(null,null,1f,1f)}
         synchronized(lock){latest=null}
+        drawLease.close()
         drawable.removeFromParent();drawable.destroy();parent=null;inputView=null;maskShader.clear()
         target?.close();target=null;retired.forEach {it.first.close()};retired.clear()
     }

@@ -24,7 +24,7 @@ Host 代理停用旧原生命中但保留 Compose 业务、测量和 GPU 记录�
 
 当前renderer根保留至后继root提交或renderer销毁，被合并但未提交的待帧才立即清理，异常不清空仍被使用的根。硬件请求重绘或丢帧时使所属捕获失效；恢复原单Host工作队列及尺寸旧目标两帧退役。新增UI源/帧提交链路引起透明反馈后已撤回，当前显示恢复和未验性能边界见[帧管线](full-stage-frame-pipeline.md)，不以GPU提交成功代替最终像素可见。
 
-VideoComponent 的实际显示叶使用公开 SortAsUIElementComponent，按同组主体距离归一排序，再为控制叶及按创建顺序的附属面板增加偏置；弹出的子面板在正文之后绘制，不受自身中心点距离反转影响。全部主体统一关闭depthTest，环境通过背景绘制组参考建立远于所有窗口的排序距离；主体之间保留原距离差和既有整组羽化，见[环境层序](full-stage-environment-layering.md)。排序基准每显示帧集中更新一次，不为每片段重算窗口关系。
+VideoComponent实际显示叶使用公开SortAsUIElementComponent。当前普通与置顶共享统一投影槽，普通层带内保留真实远近及聚焦羽化，置顶默认在前并具有明确的近距离例外；正文、控件、附件及实时视觉过渡叶共同注册，具体以[统一层序](full-stage-window-stacking.md)为准。全部主体关闭depthTest，环境参考最大实际/虚拟排序距离，同帧同步，见[环境层序](full-stage-environment-layering.md)。
 
 官方明确该组件支持 VideoComponent/VideoPlayerComponent，正偏置使对象后绘制且更靠前；见[实体与二维 UI 排序](https://developer.picoxr.com/document/spatial-sdk/3d-entity-2d-ui-sort/)。没有给 VideoComponent 添加只覆盖 Model/Particle 的 DrawOrderGroupComponent 冒充修复；匹配普通固件的 DrawOrderGroupSortingSystem 遍历也未包含 Video 查询。
 

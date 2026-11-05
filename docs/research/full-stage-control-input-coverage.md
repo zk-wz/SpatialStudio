@@ -1,5 +1,17 @@
 # Full Stage控件配色与鼠标、注视反馈
 
+## 拖动条优先与重叠角标的进入归属
+
+2026-11-05，用户报告眼睛或鼠标接近多个窗口下角时角标同时高亮，无法辨别操作目标，并要求拖动条优先、从窗口A移入重叠角标时只高亮A。静态确认原ModelWindow.hoverControl逐窗口独立投影，遍历角标又覆盖先前的DRAG选择，且角标同时保留独立原生HoverEffect。用户报告是故障依据，本轮未自行复现或运行测试。
+
+现由Scene的ModelControlHover统一选择当前来源的一个控件。全部候选中先取拖动条；没有拖动条时，优先保留尚未离开接近区的已有角标，再取最近经过窗口的角标，最后按投影中心的角距离选择。没有控制候选时，以射线投影距窗口矩形的角距离更新最近接近窗口，只接受矩形外18cm内的邻域，等距按现有前后层序打破平局。鼠标每个被接受的实际包更新，避免同一显示帧内经过正文再到角标时丢失归属；注视仍沿已有获权采样和显示循环更新。离开接近区重新选择，不因静止超时换窗；只保留当前窗口/控件ID，不存位置数组，不记录或导出眼动位姿。
+
+失选角标立即清零reveal及缩放，避免旧淡出和新高亮叠加；新选中仍走已有平滑显现。取消独立原生HoverEffect，反馈统一由现有GPU视觉叶呈现。有效来源存在时，未选中的角标退出ModelHitPlanes真实碰撞集合，迟到的失选角标事件被拒绝，不把命中B再转投A；按下即锁定控件直到释放/取消，原拖动和缩放捕获继续保留。没有可用接近来源时保留原手射线直接命中路径；普通正文与family层序未改派。系统模式互斥、失权/无样本、隐藏/退役/暂停/退出继续清理。
+
+SDK仍为gradle/libs.versions.toml中的BOM 6.1.9，项目未设置.pico-env.json知识选择器，本轮未查询未对齐的MCP语料。联网读取[官方中文入口](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)确认语料为PICO OS 6.1，并核对[官方空间悬停](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_内容布局与呈现_为-2d-内容添加空间效果_空间悬停.md)关于全部交互器与系统独立施加效果的边界；首次网页工具访问失败后经一次直接HTTPS读取成功。进入路径仲裁是本项目交互规则，不声称来自固件默认行为。Debug构建、模块边界及仅安装结果见[交付记录](device-validation-phase6.md#full-stage重叠角标与拖动条优先静态修订)。
+
+待用户手测：鼠标和眼手模式分别从A、B正文移到同一重叠角标区，始终仅对应角标高亮；进入任意拖动条范围时角标立即消失；移出再从另一窗口进入可换归属；停留、缩放按下后跨过其它角标不被抢占；隐藏/关闭目标和模式切换不留残影；原拖动、单窗左右角缩放及最终正文恢复保持。运行结果和性能未证明。
+
 2026-11-04，P6-039，SDK BOM 6.1.9 / SpatialUI 1.2.5。用户报告应用中心未选中的安装筛选开关和刷新图标发黑，鼠标移动及眼睛扫过控件仍完全没有动画；之前的局部补色和hover入口修订未通过用户复验。本轮只静态分析、编译和保留数据安装，不启动应用或执行测试；不能把静态覆盖数量称为已证明的黑块数量。
 
 ## 公共控件入口
@@ -30,7 +42,7 @@ Linux此前还依赖detectSpatialPointerEvent；SDK字节码确认它仅在chang
 
 [官方空间悬停说明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_内容布局与呈现_为-2d-内容添加空间效果_空间悬停.md)明确系统可在不通知客户端的情况下施加hover。独立VideoMaterial不会继承原RenderNode的系统效果。前版已有授权EyeTrackingProvider，但其数据只驱动缩放角接近，没有驱动控件区域，因此不能宣称正文已经支持注视反馈。
 
-当前在获权且Full前台时维持EyeTrackingProvider，普通控件仅在空间交互来源下每显示帧最多执行一次视线射线查询，将命中位置投到Host raster自己的局部坐标；底条纯视觉接近独立消费真实视线，合同见[无需点击展开](immersive-workspace.md#底部标题条与置顶)。控件区域只消费当前交互来源的位置，驱动高亮和TabBar停留展开；鼠标和注视不能取或，普通反馈不额外缩放或抬起；不模拟眼动MotionEvent、不向Linux注入眼动鼠标、不点击或改变焦点。权限未允许、provider不可用、窗口隐藏、退出、暂停、退役及拖缩时清理状态。眼睛位姿不持久化、不记录、不导出，目标局部位置只作为当前视觉状态。
+当前仅在系统眼手模式且获权/Full前台时启动EyeTrackingProvider，每显示帧最多一次普通控件视线查询，将位置投到所属Host raster；底条及普通控件均受同一系统模式门控，鼠标模式没有独立注视例外。切回眼手由系统模式通知直接恢复，不依赖应用点击，合同见[系统交互模式](#系统交互模式与注视互斥)。控件区域只消费当前交互来源的位置，驱动高亮和TabBar停留展开；鼠标和注视不能取或，普通反馈不额外缩放或抬起；不模拟眼动MotionEvent、不向Linux注入眼动鼠标、不点击或改变焦点。权限未允许、provider不可用、窗口隐藏、退出、暂停、退役及拖缩时清理状态。眼睛位姿不持久化、不记录、不导出，目标局部位置只作为当前视觉状态。
 
 内置控件继续保留自己的native hover声明，不再叠加第二份native声明；Full增加可进入纹理的绘制反馈，Shared不添加这一反馈。Button/IconButton当前通过原生clickable内部的LocalIndication消费反馈，复用原图形层的实际尺寸和Shape裁剪，不在外层另画固定圆角。禁用控件不响应高亮或按压。ModelPresentationFrame只在动画值变化时请求所属raster提交，鼠标在同一区域内移动不强制所有纹理逐包重绘；注视查询不重建碰撞体、不重算羽化轮廓、不增加遮挡关系更新频率。仍使用单串行GPU提交及最新帧合并，未测量真实CPU/GPU耗时，不称与系统同开销或完全1:1。
 
@@ -50,7 +62,7 @@ Linux此前还依赖detectSpatialPointerEvent；SDK字节码确认它仅在chang
 
 2026-11-04，用户确认前版整体明显改善，但鼠标使用中注视扫过的按钮仍同时亮，安装按钮的高亮未覆盖整个可见按钮、显示与实际尺寸不一致。静态确认旧ModelHoverRegion直接将hoverPosition和gazePosition取或，provider始终在获权且前台时启动；旧workspaceControlFeedback又在原控件外层固定16dp圆角并叠加4%缩放/2dp抬起及按压缩放，未复用Native Button实际Shape。业务组件共用不能证明这层附加呈现与Shared一致，前版反馈仍未通过本次用户复验。
 
-WorkspaceController现持有当前输入来源，Shared模式入口和确认操作记录真实PointerEvent，进入Stage后继承；真正鼠标移动/点击选Pointer并清除普通控件注视高亮，明确空间输入按下或拖动开始才切回Spatial。获权提供者保持前台采样，底条空闲纯视觉接近直接使用真实视线；它不切换输入来源，任何实际捕获期间都不接受另一路注视展开。被动眼手接近、鼠标静止、移出窗口或键盘输入不自动切回注视；按下/拖动捕获期间不由另一条悬停流抢占。优先使用原生交互器及既有HandInputPolicy识别6.2新增手射线，不单靠SOURCE_MOUSE判断手的真实归属。来源只存本会话内存，不持久化事件/位姿；这是项目明确互斥策略，不声称已还原系统全部输入仲裁参数。
+WorkspaceController保留事件输入来源，Shared入口记录真实PointerEvent；Full注册系统模式观察者，已知模式覆盖旧事件锁存，切回眼手无需按下。进入鼠标模式清除注视高亮、纯注视展开及保持计时并停止提供者；其它及未知模式也不开放眼动反馈。底条不再有模式例外，模式缺失/拒读时仅保留普通事件路由，不用被动眼动、鼠标静止、键盘或计时猜测模式；按下/拖动捕获保持所属目标。优先使用原生交互器及既有HandInputPolicy识别6.2新增手射线，不单靠SOURCE_MOUSE判断手的真实归属。来源只存本会话内存，不持久化事件/位姿；这是项目明确互斥策略，不声称已还原系统全部输入仲裁参数。
 
 Button/IconButton移除外层反馈modifier，在Full提供ModelButtonIndication。实际SDK BasicButton先设置graphicsLayer.clip=true和传入Shape，再读取LocalIndication交给自身clickable；IconButton同样委托BasicButton。因此高亮和按压覆盖位于原控件内部，使用同一原生测量区域、圆角和裁剪，覆盖背景与内容，未增加Box、透明热区、固定圆角、缩放或Surface。当前版本已具备IndicationNodeFactory/DrawModifierNode公共接口，对照[Compose交互反馈说明](https://developer.android.com/develop/ui/compose/touch-input/user-interactions/handling-interactions)及项目实际字节码核对；新node始终drawContent，使用原interactionSource处理press/release/cancel，协程随节点退役取消。
 
@@ -105,3 +117,29 @@ Host使用窗口当前hostDensityScale把逻辑内容像素映射到自身栅格
 依据：[Android MotionEvent距离轴与分类](https://developer.android.com/reference/android/view/MotionEvent#AXIS_GESTURE_SCROLL_Y_DISTANCE)、[ViewConfiguration滚轮系数](https://developer.android.com/reference/android/view/ViewConfiguration#getScaledVerticalScrollFactor())、SDK BOM6.1.9/PICO UI1.2.5已核对的轴转换及AndroidConfig。已有PICO中文语料已联网复查；新逻辑只复用Android公开轴/系数与现有Shared解码，不访问新的隐藏SDK接口。
 
 本轮Debug构建、模块边界及规格源码编译通过，规格未执行；最新安装与摘要见[交付记录](device-validation-phase6.md#full-stage键盘触控板滚动静态修订)。待用户用同一PICO键盘比较Full/Shared纵向、横向、短慢滑/长快滑、Linux速度设置及抬指不误点；历史采样的实际到达与所有内置面板、惯性和性能均未运行验证。
+
+
+## 系统交互模式与注视互斥
+
+2026-11-05，P6-051。用户否定鼠标模式下眼睛扫过底条也会展开；该行为来自上一版为消除点击门槛而增加的错误例外，并非用户要求。当前以系统真实模式统一门控采样、底条、正文和导航，眼手模式无需点击，鼠标模式仅响应鼠标。
+
+静态来源为同一20261001目标固件：WorldSpace.apk SHA-256 c722d1dd6b6443865a5ae28fa3efaf3f124ec8264536a8a1b69a59deb93dd8fa，SpatialRuntimeService.apk为ceb6f12eb369e64778fadad6f53f408ca296995d98c8ac10f79dae77a279b9b9，libspatial-runtime.so为c14b48ee51b404231d5c2976ad19d0c8af1ea299a69f68904aac2e06e1612233。REA Android入口不接受JAR，APK入口所需JADX MCP未配置；未更改连接或安装工具，使用已有Android dexdump、LIEF及Capstone只读分析，以下为普通静态工具证据，不是REA Evidence或设备执行结果。
+
+WorldSpace的SettingsObserver静态初始化为spatial_interaction_model调用Settings.Global.getUriFor，init注册ContentObserver，onInteractionModelChange经getGlobalSetting读取Int再原样调用GlobalParamsSetting.interactionModelChange。其APK内libworldspace.so与提取件SHA-256同为b2fb7a7eef0ce947d382d9a9b05b5c1049f48ce6e0ffd87e859eb94c27953bda；JNIExport::GlobalParamsSetting::interactionModelChange位于0x3ee4ec，直接把传入整数写到全局交互模式，不做重编号。SpatialRuntimeService的RenderUtils.setInteractionModel(I)V直接将整数写入同名Settings.Global项。
+
+libspatial-runtime.so导出getInteractionDeviceName(INTERACTION_MODEL)位于0x850c44，按mode减1索引0x10a4da8七项字符串表，静态对应如下；这是锁定固件合同，不是Spatial SDK公开稳定常量。
+
+| 值 | 固件名称 | 应用注视策略 |
+|---|---|---|
+| 1 | hmd | 禁止眼动反馈 |
+| 2 | gaze_controller | 禁止眼手反馈 |
+| 3 | gaze_pinch | 眼手：获权后允许 |
+| 4 | controller | 禁止眼动反馈 |
+| 5 | hand | 禁止眼手反馈 |
+| 6 | mouse | 鼠标：禁止眼动反馈 |
+| 7 | hmd_pinch | 禁止眼动反馈 |
+| 缺失或其它 | 未知 | 禁止眼动反馈，仅保留普通事件路由 |
+
+应用仅使用公开Settings.Global.getInt/getUriFor及ContentResolver.registerContentObserver读取和监听，不写设置、不调用固件私有方法、不模拟输入；进入/恢复先注册再读，回调走Main Handler，暂停/关闭注销且忽略迟到通知。来源已知时系统模式优先于残留事件，离开眼手即清除眼动样本、UI注视和纯注视展开；实际捕获不被清理为另一目标。只在模式变化记录workspace_input_mode状态，不记录视线位姿、目标或输入正文。Android接口参照[Settings.Global](https://developer.android.com/reference/android/provider/Settings.Global)和[ContentResolver](https://developer.android.com/reference/android/content/ContentResolver)。
+
+用户随后确认当前模式逻辑正确，该确认限现有鼠标/眼手互斥反馈；具体读取/通知时序、其它模式及恢复尚未独立取证，没有用ADB读取状态或运行实验。未知/读被拒绝时不启用眼动，不用超时或鼠标静止补成眼手。静态构建、仅安装和当前未验范围见[交付记录](device-validation-phase6.md#full-stage系统模式限定注视静态修订)。

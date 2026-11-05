@@ -23,6 +23,7 @@ internal class ModelOcclusionVisual {
     private var maskStarted=0L
     private var maskFrom=0f
     private var maskAnimating=false
+    val animating get()=maskAnimating || alpha!=target
     /** Takes ownership of value and of an optional flattened interrupted transition. */
     fun assignMask(value: ModelFeatherMask?,origin: ModelFeatherMask?=null,now: Long=java.lang.System.nanoTime()) {
         tick(now)
@@ -103,11 +104,12 @@ internal class ModelFamilyPriority {
 }
 
 /** One scene-owned service; frame-driven, with one in-flight evaluation and cached GPU work. */
-internal class ModelOcclusionRegistry {
+internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {false}) {
     internal class Participant internal constructor(val key: Any,val family: Any,val parent: Any?,
         val entity: Entity,val geometry: ()->ModelGeometry,val visible: ()->Boolean,
         val caster: Boolean,val receiver: Boolean,val visual: ModelOcclusionVisual,val nativeMask: Boolean,val contours: List<List<Pair<Float,Float>>>)
     private val members=linkedMapOf<Any,Participant>()
+    val animating get()=members.values.any {it.visual.animating}
     val priority=ModelFamilyPriority()
     private val renderer=ModelContourRenderer()
     val controlExecutor get()=renderer.executor
@@ -119,7 +121,33 @@ internal class ModelOcclusionRegistry {
     private var evaluatedPriority=-1L
     private val scope=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
     private var evaluation: Job?=null
+    val busy get()=evaluation?.isActive==true
     private var retryAfter=0L
+    private var preparationRequested=false
+    private var preparationComplete=false
+    var preparationMask: ModelFeatherMask?=null;private set
+    /** Shares evaluation's job: serial coroutines must not interleave scratch while awaiting GPU. */
+    fun prepareStep(): Boolean {
+        if(preparationComplete || !canPrepare())return false
+        preparationRequested=true
+        if(evaluation?.isActive!=true)evaluation=scope.launch {prepareIfIdle()}
+        return true
+    }
+    private suspend fun prepareIfIdle() {
+        if(!preparationRequested || preparationComplete || !canPrepare())return
+        preparationRequested=false
+        try {
+            preparationMask=withContext(renderer.dispatcher){renderer.prepareStep()}
+            preparationComplete=preparationMask!=null
+        } catch(cancelled: CancellationException){throw cancelled}
+        catch(error: Exception) {
+            // Optional preparation must never gate visibility, input readiness or actual mask evaluation.
+            preparationComplete=true
+            com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+                com.zkwz.spatialstudio.diagnostics.LogLevel.WARN,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
+                "contour_preparation",result="disabled",fields=mapOf("reason" to error.javaClass.simpleName))
+        }
+    }
     fun register(key: Any,family: Any,parent: Any?,entity: Entity,geometry: ()->ModelGeometry,visible: ()->Boolean,
         visual: ModelOcclusionVisual,caster: Boolean=true,receiver: Boolean=true,nativeMask: Boolean=false,
         contours: List<List<Pair<Float,Float>>> = ModelContours.rectangle): AutoCloseable {
@@ -197,6 +225,8 @@ internal class ModelOcclusionRegistry {
             active.forEach {it.releaseMasks()}
             owned.filter {!it.claimed}.forEach {it.mask?.close();it.origin?.close()}
           }
+          // Real results are published first. One optional pass follows, only if still idle.
+          if(isActive)prepareIfIdle()
         }
     }
     private data class Result(val target: Snapshot,val mask: ModelFeatherMask?,val coverage: Float,val origin: ModelFeatherMask?,var claimed: Boolean=false)
@@ -259,7 +289,7 @@ internal class ModelOcclusionRegistry {
             return results to nextRelations
         } catch(error: Throwable) {throw error}
     }
-    fun clear() {scope.cancel();members.values.forEach {it.visual.reset(java.lang.System.nanoTime())};members.clear();relations=emptyList();renderer.close();lastViewer=null}
+    fun clear() {scope.cancel();preparationRequested=false;preparationComplete=true;preparationMask=null;members.values.forEach {it.visual.reset(java.lang.System.nanoTime())};members.clear();relations=emptyList();renderer.close();lastViewer=null}
     private class Snapshot(val part: Participant,val geometry: ModelGeometry,val center: Vector3,
         val x: Vector3,val y: Vector3,val normal: Vector3,val width: Float,val height: Float) {
         val currentMask=part.visual.mask.also {it?.retain()}

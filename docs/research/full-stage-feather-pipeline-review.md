@@ -129,3 +129,29 @@ Linux直接采样使用与AGSL一致的z>0.00001、单位方形边界、行向�
 初轮修复已消除运行期上传，但用户报告周期性卡顿。后续Trace将慢帧定位至Recomposer与Attachment measure/layout/draw：先将chromeVisible改为派生布尔状态，整工作区重组降至9次，但9次显隐切换仍产生74～91ms慢帧。进一步移除ModelWindowLayout的chromeVisible读依赖，将已固定挂载标题条的可见性移至Stage tick，在同步可见叶/碰撞前更新；逐帧opacity、显隐曲线、命中优先级及羽化刷新规则保持。最终量测与限制见[真机记录](device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
 
 官方依据为SDK6.1.9的[低顶点凸网格](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs.resource/-shape-resource/-companion/create-convex-mesh.html)、[Transform正缩放与旋转](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-transform-component/index.html)及Android[收窄状态读取](https://developer.android.com/develop/ui/compose/performance/bestpractices)。官方API证明方案边界，耗时与异步回调判断来自本轮真机，不据此断言SDK内部上传线程或GPU执行唯一原因。
+
+
+## 新窗口首次羽化的初始化成本
+
+2026-11-05，用户补充：少数应用窗口第一次产生羽化时仍有轻微停顿，随后持续羽化和拖动顺滑。该事实缩小了当前已验收范围：连续更新的卡顿已修复，首次使用的帧预算尚未闭合。现阶段仅静态核对当前SDK6.1.9及已提交方案，未采集新窗口首用Trace，不能把下列候选直接写成已确认根因。
+
+现有路线可以继续承载精确遮挡、整组羽化及快速响应；共享原型和稳态复用已经移除了反复上传网格与整组布局的两条长停顿路径。但复用从首个实例建立后才成立，当前代码没有保证每个新窗口第一次羽化也不创建资源。
+
+| 范围 | 源码可确认的首次工作 | 尚不能据此断定 |
+|---|---|---|
+| Scene共享碰撞原型 | ModelHitPlanes构造时已创建一次三棱柱Mesh/Shape | 新应用窗口首次羽化不应再按原逐帧网格上传解释；不能把同一原型重复预建当作修复 |
+| 每个成员的命中叶池 | 成员leaves仍按需增长，现增加Scene共享16叶备用池；空闲显示帧每帧补1个，首次部分区域优先取池内已建Entity/组件，分配后的叶保持成员身份，失活/注销销毁 | 共享备用未补齐或精确差集超过容量时仍会按需扩容；不删减几何或限制实际使用量 |
+| 每个接收者的遮罩程序 | ModelMaskShader按来源数量保留最多8种组合，空闲预建单来源进入、退出及交叉过渡3种常用程序，各owner独立持有 | 程序实例创建不等于已完成真实GPU绘制预热，也不能断定每个新窗口都发生驱动编译未命中 |
+| 遮罩与最终合成 | Scene共享四pass分空闲请求准备；Host按已有真实尺寸在原目标准备saveLayer/DstOut；Linux新代际HB仍真实导入EGLImage，已持有本context时保留当前Surface | Scene首用、每窗口首用、新来源组合和新图像代际不同，不能全部算作只发生一次的冷启动；不能把后台总延迟直接加到Main |
+
+本轮用户撤回一次动态采集许可，改为直接按静态候选实施，不新增Trace采集或主动运行。实现归于原P6-045/P6-048/P6-049：碰撞叶共享备用上限16，精确差集超出备用仍正常扩容，已分配叶终生绑定所属成员并在退役时销毁，避免迟到原生输入在跨主体回收后误投；深度占用RuntimeShader移到串行renderer内复用，不再逐轮廓重新构造；共享遮罩准备每请求只提交source、expand、V或H中的一个真实GPU pass，并保留原fence。若已有真实caster结果，直接持有其不可变图像而不重跑准备。真实caster改写scratch时重置未完成准备链，防止跨帧继续读取已被覆盖的输入；每步沿用新Bitmap身份，避免图像缓存复用旧像素。
+
+准备使用原遮挡evaluation的同一个在途Job；真实结果先发布，之后才在仍空闲时执行一个准备pass。仅使用单线程executor不足以防止等待fence的协程交错，本轮不另起共享scratch任务。Host各目标最多提交3次中性绘制，覆盖单来源当前/旧态及二者混合；源是原业务捕获的真实GraphicsLayer，目标是原已显示且真实首帧提交完成的Surface，所有录制、提交和节点退役仍在Main。中性样本投影第三行为0，沿现有z>0.00001分支恒得擦除量0，不向遮挡注册表或Linux发送，不触发业务onCommit/首帧就绪，不清除appliedEffect。目标有待绘制、隐藏、尚未提交或正显示实际羽化时跳过；每目标最多一项准备提交等待真实commit，不建立重试循环。Shader预建最多3种、GPU准备最多3次，罕见多来源变体仍正常按需处理。
+
+调度复用既有Stage tick，每显示帧最多取一个碰撞补池、共享遮罩准备请求或Host准备单元；进入尚未就绪、切换/暂停、按下捕获、拖动、释放惯性、缩放、标题条动画以及羽化/整窗淡化未结束时停止追加。已提交的单个GPU pass不强行中止，结束后再调度真实更新；不在Main等待fence。可选准备异常只记录一次并停止相应准备，实际羽化评估仍保留原错误处理；准备完成不作为显示/交互的前置条件。共享额外成品最多一张256×224 FP16约448KiB，已有caster可共享其租约；三张scratch仍为原三张，Scene关闭后释放。没有额外窗口、Surface、渲染context、像素回读或启动Debug对照窗。
+
+Linux遮罩导入先用Smithay0.7的EGLContext.is_current核对当前线程是否已持有同一个context，已有窗口/pbuffer Surface时不再次eglMakeCurrent到pbuffer，未持有才回原锚点；代际缓存、GL绑定恢复和真实EGLImage导入保持。原生rounded_blit程序已在EglBackend构造时编译，未添加第二套预导入或伪遮罩状态。这里减少可确认的冗余Surface切换，不能据静态代码断定导入耗时占比。
+
+准备必须有资源上限并可取消：不为所有窗口/附件一次性预建大量碰撞叶或所有shader组合，不把GPU工作集中到新窗出现的同一帧；超出常用容量继续保持精确命中，不能丢弃形状或冻结命中换速度。Entity/Transform操作仍遵守SDK6.1.9的[MainThread约束](https://developer.picoxr.com/spatial-api/6.1.9/spatialpack/core/com.pico.spatial.core.ecs/-transform-component/index.html)，共享Compose节点仍保留Main所有权。Android [HardwareRenderer](https://developer.android.com/reference/android/graphics/HardwareRenderer)明确共享渲染线程，增加renderer实例不能提供独立GPU提交线程；[RuntimeShader构造](https://developer.android.com/reference/android/graphics/RuntimeShader#RuntimeShader(java.lang.String))也没有承诺构造完成后首绘无开销。中文llms索引本次访问失败，按锁定6.1.9 API及本仓库源码判断，未使用其它版本接口替代。
+
+本轮按静态修改、Debug构建及保留数据仅安装交付，不运行设备或主机测试。运行收益待用户比较新窗口第一次羽化、同窗后续羽化及下一个新窗口首用，并检查遮挡响应与旧版一致；已有30秒稳态回放不替代首用证据。窗口一创建就立即重叠、备用池尚未完成、罕见多来源组合及真实HB导入仍可能出现未提前完成的工作，不能承诺所有应用首次触发均零停顿。

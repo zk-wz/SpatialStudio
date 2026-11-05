@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -26,6 +27,14 @@ import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
 import kotlinx.coroutines.isActive
 
 const val IMMERSIVE_WORKSPACE_ID="immersive-workspace"
+
+/** Keep cursor state reads out of the SpatialView/attachment composition. */
+private fun Modifier.modelDragPointerIcon(scene: ImmersiveScene,activity: ComponentActivity): Modifier=composed {
+    val dragging=scene.mouseControl
+    val icon=remember(activity,dragging) {PointerIcon(android.view.PointerIcon.getSystemIcon(activity,
+        if(dragging)android.view.PointerIcon.TYPE_NULL else android.view.PointerIcon.TYPE_ARROW))}
+    pointerHoverIcon(icon,overrideDescendants=dragging)
+}
 
 /** Independent Stage Activity, with no source WindowContainer and no Linux Activity forwarding. */
 class ImmersiveWorkspaceActivity : ComponentActivity() {
@@ -87,7 +96,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 return previous.dispatchGenericMotionEvent(event)
             }
             override fun onWindowFocusChanged(hasFocus: Boolean) {
-                if(!hasFocus)scene.uiInput.cancel()
+                if(!hasFocus){scene.uiInput.cancel();scene.releaseControlPress()}
                 previous.onWindowFocusChanged(hasFocus)
             }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -125,10 +134,10 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val hostWindows=windowLayouts.filter {it.window.hostContent!=null && it.window.placed && !it.window.persistent}
     val panelLayouts=scene.panels.entries.values.sortedBy {it.order}.map {ModelPanelLayout(it,it.size,it.alpha,scene.windows[it.owner]?.contentAlpha?:1f,it.popup?.anchor?:androidx.compose.ui.unit.IntRect.Zero,it.popup?.viewport?:IntSize.Zero,scene.windows[it.owner]?.let {window -> !window.minimized && window.resizePhase==ModelResizeMotion.Phase.IDLE}?:true,it.visualProgress)}
     PicoTheme {
+        SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
             modifier=Modifier.fillMaxSize()
-                .pointerHoverIcon(PointerIcon(android.view.PointerIcon.getSystemIcon(activity,
-                    if(scene.mouseControl)android.view.PointerIcon.TYPE_NULL else android.view.PointerIcon.TYPE_ARROW)),overrideDescendants=scene.mouseControl)
+                .modelDragPointerIcon(scene,activity)
                 .pointerInput(scene) {
                     awaitPointerEventScope {
                         while(true) {

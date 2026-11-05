@@ -75,6 +75,10 @@ internal class ModelContourRenderer : AutoCloseable {
     private val expand by lazy {RuntimeShader(expandShader())}
     private val vertical by lazy {RuntimeShader(ModelFeatherBlurKernel.shader(false))}
     private val horizontal by lazy {RuntimeShader(ModelFeatherBlurKernel.shader(true))}
+    private val depth by lazy {RuntimeShader("uniform float3 invZ; half4 main(float2 p) {float d=dot(invZ,float3(p,1));return half4(1,max(d,0.0001),0,1);}")}
+    private var preparationPhase=0
+    private var preparationInput: ModelMaskImage?=null
+    private var preparation: ModelFeatherMask?=null
     private data class Scratch(val image: ModelMaskImage,val renderer: HardwareBufferRenderer)
     private val scratch=mutableListOf<Scratch>()
     private fun scratch(index: Int): Scratch {
@@ -87,6 +91,36 @@ internal class ModelContourRenderer : AutoCloseable {
     private fun allocate()=HardwareBuffer.create(256,224,HardwareBuffer.RGBA_FP16,1,
         HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)
     private var rebuilt=0L
+    /** At most one real GPU pass per idle request, sharing the evaluation's exclusive work slot. */
+    suspend fun prepareStep(): ModelFeatherMask? {
+        check(!closed)
+        preparation?.let {return it}
+        // A real caster has already exercised all four passes: reuse its immutable output.
+        cache.values.firstOrNull()?.image?.let {return prepareSample(it)}
+        when(preparationPhase) {
+            0 -> {
+                val node=RenderNode("contour-preparation").apply {setPosition(0,0,256,224)}
+                val canvas=node.beginRecording(256,224)
+                canvas.drawColor(Color.BLACK)
+                depth.setFloatUniform("invZ",0f,0f,1f)
+                canvas.drawRect(80f,64f,176f,160f,Paint().apply {shader=depth})
+                node.endRecording()
+                preparationInput=draw(node,scratch(0),"ss.mask.prepare_source")
+            }
+            1 -> preparationInput=filter(expand,checkNotNull(preparationInput),scratch(1),label="ss.mask.prepare_expand")
+            2 -> preparationInput=filter(vertical,checkNotNull(preparationInput),scratch(2),BitmapShader.FILTER_MODE_LINEAR,"ss.mask.prepare_v")
+            3 -> {
+                val image=filter(horizontal,checkNotNull(preparationInput),null,BitmapShader.FILTER_MODE_LINEAR,"ss.mask.prepare_h")
+                try {return prepareSample(image)}finally {image.close();preparationInput=null}
+            }
+        }
+        preparationPhase++
+        return null
+    }
+    private fun prepareSample(image: ModelMaskImage): ModelFeatherMask {
+        // z=0 rejects every sample before texture lookup: no pixels can be erased during preparation.
+        return ModelFeatherMask(listOf(ModelContourSample(image,List(9){0f}))).also {preparation=it}
+    }
     suspend fun caster(key: Any,polygons: List<ModelContourPolygon>): ModelMaskImage {
         check(!closed)
         // R after expansion/blur depends on occupied silhouettes, not positive depth magnitude.
@@ -94,13 +128,14 @@ internal class ModelContourRenderer : AutoCloseable {
         fun silhouette(value: List<ModelContourPolygon>)=value.map {it.points.map {p ->round(p*16).toInt()}}
         val silhouette=silhouette(polygons)
         cache[key]?.takeIf {it.silhouette==silhouette}?.let {return it.image}
+        // An actual evaluation may overwrite scratch between idle steps; never continue a stale chain.
+        preparationPhase=0;preparationInput=null
         ModelRenderTrace.counter("ss.mask.caster_rebuilds",++rebuilt)
         val node=RenderNode("caster-contour").apply {setPosition(0,0,256,224);setClipToBounds(true)}
         val canvas=node.beginRecording(256,224)
         canvas.drawColor(Color.BLACK)
         // Each plane writes occupancy R and inverse camera depth G. Frontmost depth wins by sort.
         for(polygon in polygons.sortedBy {it.inverseDepth[2]}) {
-            val depth=RuntimeShader("uniform float3 invZ; half4 main(float2 p) {float d=dot(invZ,float3(p,1));return half4(1,max(d,0.0001),0,1);}")
             depth.setFloatUniform("invZ",polygon.inverseDepth.toFloatArray())
             val path=Path();polygon.points.chunked(2).forEachIndexed {i,p ->if(i==0)path.moveTo(p[0],p[1])else path.lineTo(p[0],p[1])};path.close()
             canvas.drawPath(path,Paint(Paint.ANTI_ALIAS_FLAG).apply {shader=depth})
@@ -193,6 +228,7 @@ internal class ModelContourRenderer : AutoCloseable {
         executor.execute {cache.values.forEach {it.image.close()};cache.clear();receivers.values.forEach{it.image.close()};receivers.clear();if(inFlight.get()==0)finishClose()}
     }
     private fun finishClose() {
+        preparation?.close();preparation=null;preparationInput=null
         scratch.forEach {it.renderer.close();it.image.close()};scratch.clear()
         receiverShaders.values.forEach {it.clear()};receiverShaders.clear();snapshotShader.clear()
         dispatcher.close()
@@ -218,19 +254,32 @@ internal class ModelContourRenderer : AutoCloseable {
 /** Each receiver samples shared caster textures with its full projective mapping, not a fitted circle. */
 internal class ModelMaskShader {
     private val programs=linkedMapOf<Pair<Int,Int>,RuntimeShader>()
+    private var preparationIndex=0
     fun clear() {programs.clear()}
+    /** CPU-side program construction only; the owner separately submits a neutral real draw. */
+    fun prepareStep(): Boolean {
+        val common=listOf(1 to 0,0 to 1,1 to 1)
+        while(preparationIndex<common.size) {
+            val key=common[preparationIndex++]
+            if(key !in programs){program(key.first,key.second);return true}
+        }
+        return false
+    }
+    private fun program(current: Int,old: Int): RuntimeShader {
+        val key=current to old
+        val program=programs.getOrPut(key) {
+            val count=current+old
+            val declarations=(0 until count).joinToString("\n") {"uniform shader tex$it;uniform float3 a$it;uniform float3 b$it;uniform float3 c$it;"}
+            fun samples(range: IntRange,t: String)=range.joinToString("\n") {"{float z=dot(c$it,p);if(z>0.00001){float2 uv=float2(dot(a$it,p),dot(b$it,p))/z;if(all(greaterThanEqual(uv,float2(0)))&&all(lessThanEqual(uv,float2(1))))$t*=1-tex$it.eval(uv*float2(256,224)).r;}}"}
+            RuntimeShader("$declarations uniform float2 size;uniform float erase;uniform float blend;half4 main(float2 pixel){float3 p=float3(pixel/size,1);float t=1;float old=1;${samples(0 until current,"t")}${samples(current until count,"old")}float m=clamp(mix(1-old,1-t,blend),0,1);return erase>.5?half4(0,0,0,m):half4(m,m,m,1);}")
+        }
+        if(programs.size>8)programs.remove(programs.keys.first())
+        return program
+    }
     fun shader(mask: ModelFeatherMask?,width: Float,height: Float,erase: Boolean=true,
         previous: ModelFeatherMask?=null,blend: Float=1f): RuntimeShader {
         val current=mask?.samples.orEmpty();val old=previous?.samples.orEmpty()
-        val key=current.size to old.size
-        val program=programs.getOrPut(key) {
-            val count=current.size+old.size
-            val declarations=(0 until count).joinToString("\n") {"uniform shader tex$it;uniform float3 a$it;uniform float3 b$it;uniform float3 c$it;"}
-            fun samples(range: IntRange,t: String)=range.joinToString("\n") {"{float z=dot(c$it,p);if(z>0.00001){float2 uv=float2(dot(a$it,p),dot(b$it,p))/z;if(all(greaterThanEqual(uv,float2(0)))&&all(lessThanEqual(uv,float2(1))))$t*=1-tex$it.eval(uv*float2(256,224)).r;}}"}
-            RuntimeShader("$declarations uniform float2 size;uniform float erase;uniform float blend;half4 main(float2 pixel){float3 p=float3(pixel/size,1);float t=1;float old=1;${samples(0 until current.size,"t")}${samples(current.size until count,"old")}float m=clamp(mix(1-old,1-t,blend),0,1);return erase>.5?half4(0,0,0,m):half4(m,m,m,1);}")
-        }
-        // Bounded cache; shader instances already in a display list retain their native resources.
-        if(programs.size>8)programs.remove(programs.keys.first())
+        val program=program(current.size,old.size)
         return program.apply {
             setFloatUniform("size",width,height);setFloatUniform("erase",if(erase)1f else 0f);setFloatUniform("blend",blend)
             (current+old).forEachIndexed {i,s ->

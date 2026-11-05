@@ -17,16 +17,34 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     private val anchor=(initialPosition-grabPoint)/initialScale
     private var direction=Vector3.ZERO
     private var speed=0f
+    val speedMetersPerSecond get()=speed
+    enum class StopReason { NONE, RELEASE_THRESHOLD, CANCELLED, BOUNDARY, DECAYED }
+    var stopReason=StopReason.NONE;private set
+    var boundaryContacts=0;private set
+    var lastBoundarySide=0;private set
+    var followSettled=true;private set
     private var released=false
     var settled=false; private set
 
     /** One real mouse packet, including unchanged positions which the SDK drag detector filters out. */
-    fun point(value: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float) {
+    fun point(value: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float,followWeight: Float=.3f) {
+        val input=mouseInput(value,viewer)
+        move(input-runtimePoint,viewer,scale,frameSeconds,followWeight=followWeight)
+    }
+    private fun mouseInput(value: Vector3,viewer: Vector3): Vector3 {
         val ray=value-viewer
         val radius=length(ray)
-        val input=if(radius>.00001f && pointerDepthOffset!=0f)
+        return if(radius>.00001f && pointerDepthOffset!=0f)
             viewer+ray*((radius+pointerDepthOffset).coerceAtLeast(.00001f)/radius)else value
-        move(input-runtimePoint,viewer,scale,frameSeconds)
+    }
+
+    /** Native next-step displacement from the CURRENT displayed state; does not advance the follow filter. */
+    fun velocityForMousePoint(value: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float): Vector3 {
+        if(released || !finite(value) || !finite(viewer) || !scale.isFinite() || scale<=0f || frameSeconds<=0f || !frameSeconds.isFinite())return Vector3.ZERO
+        val input=mouseInput(value,viewer)
+        val nextTarget=correctedTarget(input,input-previousInput,viewer,scale)?:return Vector3.ZERO
+        val next=bounded(filtered+(nextTarget-filtered)*.3f+anchor*scale,viewer)
+        return (next-position)/frameSeconds
     }
 
     /** Product wheel depth adjustment; translate all saved targets together without injecting a throw. */
@@ -43,7 +61,7 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
     }
 
     /** delta is the runtime's location3D change in owner meters, not raw hand motion. */
-    fun move(delta: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float,depthSample: ModelSpatialDepth.Sample?=null) {
+    fun move(delta: Vector3,viewer: Vector3,scale: Float,frameSeconds: Float,depthSample: ModelSpatialDepth.Sample?=null,followWeight: Float=.3f) {
         if(released || !finite(delta) || !finite(viewer) || !scale.isFinite() || scale<=0f)return
         val raw=runtimePoint+delta
         if(!finite(raw))return
@@ -53,37 +71,67 @@ internal class ModelSpatialDrag(initialPosition: Vector3,grabPoint: Vector3,init
         if(!finite(input))return
         val inputDelta=input-previousInput
         previousInput=input
-        val ray=input-viewer
-        val radius=length(ray)
-        if(!radius.isFinite() || radius<.00001f)return
-        val gain=minOf(1f,length(target-viewer)/radius)
-        val proposed=target+inputDelta*gain
+        target=correctedTarget(input,inputDelta,viewer,scale)?:return
         val offset=anchor*scale
-        // Product distance limits remain .45–8m; they are not the firmware's 6m defaults.
-        target=bounded(viewer+ray*(length(proposed-viewer)/radius)+offset,viewer)-offset
-        filtered+=(target-filtered)*.3f
+        filtered+=(target-filtered)*followWeight.coerceIn(0f,1f)
         val next=bounded(filtered+offset,viewer)
         val movement=next-position
         val distance=length(movement)
+        // Compare the actual step, as native onDragging does; a target residual may be stuck at one ULP.
+        val epsilon=Math.ulp(1f)
+        followSettled=abs(movement.x)<=epsilon && abs(movement.y)<=epsilon && abs(movement.z)<=epsilon
         speed=if(frameSeconds>0f && frameSeconds.isFinite())distance/frameSeconds else 0f
         direction=if(distance>.00001f)movement/distance else Vector3.ZERO
         position=next
         filtered=position-offset
     }
 
-    fun release() {
+    private fun correctedTarget(input: Vector3,inputDelta: Vector3,viewer: Vector3,scale: Float): Vector3? {
+        val ray=input-viewer
+        val radius=length(ray)
+        if(!radius.isFinite() || radius<.00001f)return null
+        val gain=minOf(1f,length(target-viewer)/radius)
+        val proposed=target+inputDelta*gain
+        val offset=anchor*scale
+        // Product distance limits remain .45–15m; they are not the firmware's 6m defaults.
+        return bounded(viewer+ray*(length(proposed-viewer)/radius)+offset,viewer)-offset
+    }
+
+    fun release(measuredVelocity: Vector3?=null) {
         if(released)return
+        measuredVelocity?.let {
+            speed=if(finite(it))length(it)else 0f
+            direction=if(speed>.00001f)it/speed else Vector3.ZERO
+        }
         released=true
         speed=if(speed>=2f && speed.isFinite())minOf(speed,20f)else 0f
         settled=speed==0f
+        stopReason=if(settled)StopReason.RELEASE_THRESHOLD else StopReason.NONE
     }
-    fun cancel() {released=true;speed=0f;settled=true}
+    fun cancel() {released=true;speed=0f;settled=true;stopReason=StopReason.CANCELLED}
     fun tick(frameSeconds: Float,viewer: Vector3) {
         if(!released || settled || frameSeconds<=0f || !frameSeconds.isFinite())return
         val next=position+direction*(speed*frameSeconds)
         position=bounded(next,viewer)
+        var blocked=false
+        if(position!=next) {
+            boundaryContacts++
+            lastBoundarySide=if(length(next-viewer)>ModelWindowLimits.MAX_DISTANCE_M)1 else -1
+            val normal=unit(position-viewer)?:return cancel()
+            val radial=dot(direction,normal)
+            // A radial limit constrains only velocity entering the forbidden region, not all motion.
+            val forbidden=if(lastBoundarySide>0)maxOf(radial,0f)else minOf(radial,0f)
+            val tangent=direction-normal*forbidden
+            val retained=length(tangent)
+            speed*=retained
+            direction=if(retained>.00001f)tangent/retained else Vector3.ZERO
+            blocked=retained<=.00001f
+        }
         speed*=.9f // Native update attenuates once per display frame, not per second.
-        if(position!=next || speed<.01f) {speed=0f;settled=true}
+        if(blocked || speed<.01f) {
+            stopReason=if(blocked)StopReason.BOUNDARY else StopReason.DECAYED
+            speed=0f;settled=true
+        }
     }
 
     private fun bounded(point: Vector3,viewer: Vector3): Vector3 {

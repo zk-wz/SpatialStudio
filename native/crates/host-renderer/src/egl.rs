@@ -315,6 +315,16 @@ impl AndroidEgl {
             .map_err(|e| EglInitError::MakeCurrent(format!("{e:?}")))
     }
 
+    /// Texture import only needs our context current, not a different draw/read surface.
+    /// Preserve an already-current window surface; use the anchor only when necessary.
+    pub fn ensure_current(&self) -> Result<(), EglInitError> {
+        if self.context().is_current() {
+            Ok(())
+        } else {
+            self.make_pbuffer_current()
+        }
+    }
+
     /// EGL_ANDROID_native_fence_sync + EGL_KHR_fence_sync: the acquire-fence
     /// wait path is usable.
     pub fn supports_native_fence_sync(&self) -> bool {

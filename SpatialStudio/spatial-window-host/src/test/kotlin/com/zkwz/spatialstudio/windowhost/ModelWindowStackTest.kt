@@ -1,0 +1,115 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.Vector3
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Compile-only specifications. Host/device execution is not authorized in this session. */
+class ModelWindowStackTest {
+    private fun window(id: String,pin: Boolean,distance: Float,depth: Float=distance)=ModelWindowStack.Window(id,pin,distance,depth)
+    private val pins=setOf<Any>("P")
+    private val ordinary=listOf<Any>("N","P")
+    private val exception=listOf<Any>("P","N")
+
+    @Test fun defaultPinWinsForSimilarDistancesEvenWhenNormalIsFocusedAndCloser() {
+        for(distance in listOf(2.95f,2.8f,2.4f)) {
+            assertEquals(ordinary,ModelWindowStack().desired(listOf(window("P",true,3f),window("N",false,distance))))
+        }
+    }
+    @Test fun exceptionNeedsBothAbsoluteAndRelativeDistanceDifferences() {
+        val stack=ModelWindowStack()
+        assertEquals(ordinary,stack.desired(listOf(window("N",false,4.1f),window("P",true,5f))))
+        assertEquals(ordinary,stack.desired(listOf(window("N",false,.5f),window("P",true,1f))))
+        assertEquals(exception,stack.desired(listOf(window("N",false,1.1f),window("P",true,2f))))
+    }
+    @Test fun hysteresisPreventsRepeatedCrossingAroundTheEntryBoundary() {
+        val stack=ModelWindowStack()
+        fun desired(d: Float)=stack.desired(listOf(window("N",false,d),window("P",true,2f)))
+        assertEquals(exception,desired(1.1f))
+        assertEquals(exception,desired(1.35f))
+        assertEquals(ordinary,desired(1.42f))
+        assertEquals(ordinary,desired(1.3f))
+    }
+    @Test fun invalidDistancesNeverGrantAnException() {
+        for(distance in listOf(Float.NaN,Float.POSITIVE_INFINITY,0f,-1f)) {
+            assertEquals(ordinary,ModelWindowStack().desired(listOf(window("N",false,distance),window("P",true,3f))))
+        }
+    }
+    @Test fun ordinaryWindowsRetainPhysicalDepthAndPinsRetainTheirFocusOrder() {
+        val stack=ModelWindowStack()
+        assertEquals(listOf("far","near","A","B"),stack.desired(listOf(
+            window("near",false,2.5f),window("far",false,3f),window("A",true,3f),window("B",true,2.8f))))
+    }
+    @Test fun anExceptionCannotJumpOverAnUnqualifiedPinAndCreateAnOrderCycle() {
+        val stack=ModelWindowStack()
+        assertEquals(listOf("N","near","far"),stack.desired(listOf(
+            window("N",false,1.1f),window("near",true,1.4f),window("far",true,4f))))
+        assertEquals(listOf("far","N","near"),stack.desired(listOf(
+            window("N",false,.5f),window("far",true,3f),window("near",true,1f))))
+    }
+    @Test fun liveBaseStaysOpaqueAndOrderedUntilTheForegroundFinishesItsFade() {
+        val stack=ModelWindowStack()
+        stack.update(ordinary,pins,0) {_,_->true}
+        stack.update(exception,pins,1) {_,_->true}
+        assertEquals(ordinary,stack.base);assertEquals("N",stack.incoming);assertEquals(0f,stack.blend,0f)
+        stack.update(exception,pins,160_000_001) {_,_->true}
+        assertEquals(ordinary,stack.base);assertEquals(.5f,stack.blend,.0001f);assertEquals(exception,stack.inputOrder)
+        stack.update(exception,pins,320_000_001) {_,_->true}
+        assertEquals(exception,stack.base);assertNull(stack.incoming)
+    }
+    @Test fun returningBehindThePinAlsoUsesAnIncomingForegroundFade() {
+        val stack=ModelWindowStack()
+        stack.update(exception,pins,0) {_,_->true}
+        stack.update(ordinary,pins,1) {_,_->true}
+        assertEquals("P",stack.incoming);assertEquals(exception,stack.base)
+        stack.update(ordinary,pins,320_000_001) {_,_->true}
+        assertEquals(ordinary,stack.base);assertNull(stack.incoming)
+    }
+    @Test fun unpinningKeepsTheOldPinProtectedUntilTheReplacementForegroundFadesIn() {
+        val stack=ModelWindowStack()
+        stack.update(ordinary,pins,0) {_,_->true}
+        stack.update(exception,emptySet(),1) {_,_->true}
+        assertEquals("N",stack.incoming);assertEquals(ordinary,stack.base)
+        stack.update(exception,emptySet(),320_000_001) {_,_->true}
+        assertEquals(exception,stack.base);assertNull(stack.incoming)
+    }
+    @Test fun reversingDuringAFadeContinuesFromTheCurrentContribution() {
+        val stack=ModelWindowStack()
+        stack.update(ordinary,pins,0) {_,_->true};stack.update(exception,pins,1) {_,_->true}
+        stack.update(exception,pins,160_000_001) {_,_->true}
+        val middle=stack.blend
+        stack.update(ordinary,pins,160_000_001) {_,_->true}
+        assertEquals(middle,stack.blend,0f)
+        stack.update(ordinary,pins,240_000_001) {_,_->true}
+        assertTrue(stack.blend<middle);assertEquals(ordinary,stack.base)
+        stack.update(ordinary,pins,320_000_001) {_,_->true}
+        assertNull(stack.incoming);assertEquals(ordinary,stack.base)
+    }
+    @Test fun hiddenOrClosedIncomingWindowsDropTheirVisualTransition() {
+        val stack=ModelWindowStack()
+        stack.update(ordinary,pins,0) {_,_->true};stack.update(exception,pins,1) {_,_->true}
+        stack.update(listOf("P"),pins,100_000_000) {_,_->true}
+        assertNull(stack.incoming);assertEquals(listOf("P"),stack.inputOrder)
+        stack.reset();assertTrue(stack.base.isEmpty())
+        stack.update(ordinary,pins,0) {_,_->true};stack.update(exception,pins,1) {_,_->true}
+        stack.update(listOf("N"),emptySet(),100_000_000) {_,_->true}
+        assertNull(stack.incoming);assertEquals(listOf("N"),stack.inputOrder)
+    }
+    @Test fun nonIntersectingWindowsNeedNoOpacityTransition() {
+        val stack=ModelWindowStack()
+        stack.update(ordinary,pins,0) {_,_->false};stack.update(exception,pins,1) {_,_->false}
+        assertEquals(exception,stack.base);assertNull(stack.incoming)
+    }
+    @Test fun familySlotsAndHalfSlotOverlaysSurviveOppositeHeadAxesAndQuantizationMargin() {
+        val sampled=Vector3(0f,0f,-1f)
+        val runtime=Vector3(0f,0f,1f)
+        for(count in listOf(2,8,32,128))for(radius in listOf(1f,4f,12f)) {
+            val front=Vector3(0f,0f,radius);val back=Vector3(0f,0f,-radius)
+            val frontTarget=ModelWindowLayers.depth(count,count-.5f,radius)
+            val backTarget=ModelWindowLayers.depth(count,count-1f,radius)-.4f
+            fun actual(point: Vector3,target: Float): Float = point.z*runtime.z-ModelWindowLayers.bias(point,sampled,target)
+            assertTrue(actual(front,frontTarget)>0f)
+            assertTrue(actual(back,backTarget)-actual(front,frontTarget)>1f)
+        }
+    }
+}
