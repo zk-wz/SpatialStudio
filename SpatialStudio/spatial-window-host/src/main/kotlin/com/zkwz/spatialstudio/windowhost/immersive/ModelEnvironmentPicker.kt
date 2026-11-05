@@ -47,7 +47,7 @@ internal fun ColumnScope.ModelEnvironmentPicker(source: WorkspaceEnvironmentSour
         }), color=colors.labelPrimary)
     }
     val scroll = rememberLazyListState()
-              LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, verticalArrangement=Arrangement.spacedBy(6.dp)) {
+              LazyColumn(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll), state = scroll, verticalArrangement=Arrangement.spacedBy(6.dp)) {
         items(state.choices, key={it.id}) { choice ->
             Button(colors=workspaceButtonColors(),onClick={source.select(choice.id)},
                 enabled=choice.id!=state.activeId && choice.id!=state.pendingId,

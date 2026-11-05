@@ -72,7 +72,7 @@ object DebugModelWorkspace {
                     val t=elapsed-phase*5
                     if(t<3.8) {
                         val span=if(phase%2==0).3f else .75f
-                        main.mousePoint(center+right*((if(phase%2==0)-1.4f else -.4f)+kotlin.math.sin(t*1.8).toFloat()*span))
+                        main.mousePoint(center+right*((if(phase%2==0)-1.4f else -.4f)+kotlin.math.sin(t*1.8).toFloat()*span),android.os.SystemClock.uptimeMillis())
                     }else {main.end();moving=false}
                 }
                 frames++

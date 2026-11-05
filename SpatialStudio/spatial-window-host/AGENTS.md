@@ -19,6 +19,7 @@ PICO SDK 窗口层唯一适配器：容器模板注册、open/restore/close（`S
 
 ## 约定
 
+- workspaceScrollMotion为Host列表、网格及长页提供统一滚轮缓动，使用真实ScrollableState互斥和边界，不平移截图或改Guest滚动协议；触摸拖动及惯性由Compose持有，Full栅格在真实滚动期间经原帧请求持续提交，离开组合取消局部动画。
 - **无静态单例**：`SpatialWindowHost.instance` 已移除；Activity/receiver 经
   `SpatialWindowHostProvider`（由 :app 的 SpatialApplication 实现）取实例。
 - `DevProbeReceiver` 位于 **debug 源集**（release 物理不存在）。正式

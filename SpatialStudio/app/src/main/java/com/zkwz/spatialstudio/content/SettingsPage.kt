@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
 
 import com.zkwz.spatialstudio.R
@@ -70,7 +71,7 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
         }) { section ->
         key(section) {
             val contentScroll = rememberScrollState()
-            Column(Modifier.fillMaxSize().managementScrollbar(contentScroll).verticalScroll(contentScroll).padding(end = 12.dp)) {
+            Column(Modifier.fillMaxSize().workspaceScrollMotion(contentScroll).managementScrollbar(contentScroll).verticalScroll(contentScroll).padding(end = 12.dp)) {
                 when (section) {
                     SettingsSection.GENERAL -> GeneralSetting(graph)
                     SettingsSection.ONBOARDING -> OnboardingSetting(graph)

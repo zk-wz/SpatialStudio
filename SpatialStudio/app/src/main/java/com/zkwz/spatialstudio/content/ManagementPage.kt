@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content
 
+import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 import com.zkwz.spatialstudio.windowhost.workspaceControlFeedback
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
 
@@ -175,7 +176,7 @@ private fun ManagementContent(graph: AppGraph, navigator: ManagementNavigator, m
                     ManagementTab.WINDOWS -> RunningPage(graph, windows.values, store.installed)
                     ManagementTab.UPDATES -> {
                         val scroll = rememberScrollState()
-                        Column(Modifier.fillMaxSize().managementScrollbar(scroll).verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Column(Modifier.fillMaxSize().workspaceScrollMotion(scroll).managementScrollbar(scroll).verticalScroll(scroll).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             ManagementBody(stringResource(R.string.management_locked))
                         }
                     }
@@ -260,7 +261,7 @@ private fun HomePage(graph: AppGraph) {
     }
     LaunchedEffect(Unit) { graph.recentFiles.refresh() }
     LazyColumn(
-        modifier = Modifier.fillMaxSize().managementScrollbar(listState),
+        modifier = Modifier.fillMaxSize().workspaceScrollMotion(listState).managementScrollbar(listState),
         state = listState,
         contentPadding = PaddingValues(top = 4.dp, end = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),

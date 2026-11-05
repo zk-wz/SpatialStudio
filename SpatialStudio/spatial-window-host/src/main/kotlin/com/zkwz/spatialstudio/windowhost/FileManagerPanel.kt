@@ -255,7 +255,7 @@ fun FileManagerPanel(
                             state.listing != null -> {
                                 val rowHeight = if (rowHeightPx > 0) with(density) { rowHeightPx.toDp() } else 40.dp
                                 val blankHeight = maxOf(96.dp, maxHeight - (rowHeight + 2.dp) * entries.size)
-                                LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).hostDragScroll(listState), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).workspaceScrollMotion(listState).hostDragScroll(listState), state = listState, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     items(entries, key = { it.path }) { entry ->
                                         Box(Modifier.animateItem(fadeInSpec = tween(180), placementSpec = spring(stiffness = 400f), fadeOutSpec = tween(180))) {
                                             var rowOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -421,7 +421,7 @@ internal fun FileManagerMenu(onDismissRequest: () -> Unit, position: androidx.co
             // design-style: opaque-root — explicit light file surface, system popup material disabled.
             Box(bounds.background(FileManagerColors.Menu, RoundedCornerShape(8.dp))
                 .padding(4.dp)) {
-                Column(Modifier.fillMaxWidth().hostDragScroll(scroll).verticalScroll(scroll), content = content)
+                Column(Modifier.fillMaxWidth().workspaceScrollMotion(scroll).hostDragScroll(scroll).verticalScroll(scroll), content = content)
                 ScrollIndicator(state = scroll, orientation = Orientation.Vertical, minVisibleSize = Dp.Unspecified,
                     colors = ScrollIndicatorDefaults.scrollIndicatorColors(indicatorColor = FileManagerColors.Secondary))
             }

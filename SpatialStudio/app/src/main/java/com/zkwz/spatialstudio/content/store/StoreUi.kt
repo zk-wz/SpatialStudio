@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content.store
 
+import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
 import com.zkwz.spatialstudio.content.statusText
@@ -307,7 +308,7 @@ fun StoreAppGrid(
         LazyVerticalStaggeredGrid(
             columns = StaggeredGridCells.Fixed(columns),
             state = gridState,
-            modifier = Modifier.fillMaxSize().managementScrollbar(gridState, columns),
+            modifier = Modifier.fillMaxSize().workspaceScrollMotion(gridState).managementScrollbar(gridState, columns),
             contentPadding = PaddingValues(end = endPadding, bottom = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(spacing),
             verticalItemSpacing = spacing,

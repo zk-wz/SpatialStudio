@@ -67,7 +67,8 @@ internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, 
             verticalArrangement = Arrangement.spacedBy(spacing)) {
             if (panel.preedit.isNotEmpty()) Text(panel.preedit, color = Color(0xFF9DC8FF), fontSize = captionFont,
                 lineHeight = captionFont * 1.25f, maxLines = 1, softWrap = false)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            val scroll = rememberScrollState()
+            Row(Modifier.workspaceScrollMotion(scroll, horizontal = true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(spacing)) {
                 panel.candidates.forEachIndexed { index, candidate ->
                     Row(Modifier.background(if (index == panel.selected) Color(0xFF3E6092) else Color.Transparent, RoundedCornerShape(5.dp))
                         .onGloballyPositioned { coordinates ->

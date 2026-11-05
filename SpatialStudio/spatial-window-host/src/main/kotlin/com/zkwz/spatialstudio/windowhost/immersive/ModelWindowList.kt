@@ -54,7 +54,7 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
             else {
               Text(stringResource(R.string.model_window_list_hint), color = colors.labelPrimary)
               val scroll = rememberLazyListState()
-              LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              LazyColumn(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(windows, key = { it.id.raw }) { window ->
                     val record = records[window.id]
                     val title = record?.applicationName?.takeIf { it.isNotBlank() }

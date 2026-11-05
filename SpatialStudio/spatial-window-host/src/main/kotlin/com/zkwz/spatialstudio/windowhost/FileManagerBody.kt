@@ -149,7 +149,7 @@ internal fun FileManagerBody(model: FileManagerModel, id: com.zkwz.spatialstudio
                                 applications.isEmpty() -> Text(label("没有可用的已安装应用", "No installed applications available"), fontSize = 13.sp)
                                 else -> {
                                     val list = rememberLazyListState()
-                                    LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).hostDragScroll(list), state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    LazyColumn(Modifier.fillMaxSize().padding(end = 12.dp).workspaceScrollMotion(list).hostDragScroll(list), state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         items(applications, key = { it.desktopId }) { application ->
                                             val chosen = model.selectedApplication == application.desktopId
                                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))

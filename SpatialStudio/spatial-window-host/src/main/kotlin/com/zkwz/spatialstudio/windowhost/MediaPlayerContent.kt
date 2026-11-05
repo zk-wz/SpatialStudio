@@ -210,7 +210,7 @@ internal fun MediaPlayerContent(
                     properties = PopupProperties(focusable = false, dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false)) {
                 HostPcKeyboardAnchor()
                     val settingsScroll = rememberScrollState()
-                    Column(Modifier.fillMaxSize().handProtectedContent().background(PlayerPanelBackground).hostDragScroll(settingsScroll).verticalScroll(settingsScroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Column(Modifier.fillMaxSize().handProtectedContent().background(PlayerPanelBackground).workspaceScrollMotion(settingsScroll).hostDragScroll(settingsScroll).verticalScroll(settingsScroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(label("播放设置", "Playback settings"), Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                             PlayerIconButton(PlayerSymbol.CLOSE, label("关闭", "Close"), onClick = { touched(); panel = PlayerPanel.NONE })

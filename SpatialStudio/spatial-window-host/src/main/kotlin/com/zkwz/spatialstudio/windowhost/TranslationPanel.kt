@@ -317,7 +317,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
             val originalDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(originalDensity.density * .8f, originalDensity.fontScale)) {
                 Box(Modifier.fillMaxSize().padding(top = controlsHeight / .8f)) {
-                    Column(Modifier.fillMaxSize().padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = if (reserveResizeSpace) 28.dp else 10.dp).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxSize().padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = if (reserveResizeSpace) 28.dp else 10.dp).workspaceScrollMotion(scroll).verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val inputHover = remember { SpatialHoverEffectGroup.obtain() }
                         Column(Modifier.fillMaxWidth().semantics { testTag = "translation-input-card" }.clip(RoundedCornerShape(12.dp)).background(TranslationColors.Card)
                             .spatialHoverEffectGroup(inputHover.behavior(SpatialHoverEffectGroup.Behavior.Responder)).spatialHoverEffect().workspaceControlFeedback().padding(8.dp)) {

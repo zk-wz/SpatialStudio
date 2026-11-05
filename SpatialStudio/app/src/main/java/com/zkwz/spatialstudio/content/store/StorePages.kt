@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.content.store
 
+import com.zkwz.spatialstudio.windowhost.workspaceScrollMotion
 import com.zkwz.spatialstudio.content.statusText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
@@ -139,7 +140,7 @@ fun StoreDetailPage(
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
     val protectedPkg = item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN || item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     val detailScroll = rememberScrollState()
-    Column(Modifier.fillMaxSize().managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),
+    Column(Modifier.fillMaxSize().workspaceScrollMotion(detailScroll).managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -237,7 +238,7 @@ fun RunningPage(
         return
     }
     val listState = rememberLazyListState()
-    LazyColumn(Modifier.fillMaxSize().managementScrollbar(listState).padding(end = 12.dp), state = listState) {
+    LazyColumn(Modifier.fillMaxSize().workspaceScrollMotion(listState).managementScrollbar(listState).padding(end = 12.dp), state = listState) {
         items(active, key = { it.windowId.raw }) { item ->
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
