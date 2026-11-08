@@ -10,7 +10,7 @@ SpatialStudio 是面向 PICO Swan（Android 16 / PICO OS 6）的空间 Linux 应
 
 - 从项目根目录的 WSL2/Linux Bash 执行命令，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
 - 本机参数写入不提交的 `spatialstudio.local.toml`，设备操作统一使用 `scripts/adb-linux.sh`。
-- 当前开发与实验使用 Debug。改代码前先读[当前进展](docs/progress/progress.md)和所属阶段任务；默认静态检查、构建并仅安装，测试由用户手动进行，只有当前会话明确授权才由 Agent 测试。
+- 当前开发与实验使用Debug。新能力与重构先完善[正式设计](docs/design/SPATIAL-DESKTOP.md)，再制定引用设计的Plan并由新会话实施；开工先读[当前进展](docs/progress/progress.md)及相关已有任务，不默认继续追加Phase。构建/仅安装及测试授权按协作约定执行。
 - Git 提交由用户明确要求整理工作时触发；完整协作要求见 [AGENTS.md](AGENTS.md)。
 
 ## 首次配置
@@ -49,7 +49,7 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 
 ## 操作指南
 
-中文操作指南集中存放在 `docs/guides/`，根目录说明文档仅保留本文件与 [AGENTS.md](AGENTS.md)。
+中文操作指南集中存放在 `docs/guides/`，设计目标规格存放在 `docs/design/`，根目录说明文档仅保留本文件与 [AGENTS.md](AGENTS.md)。
 
 | 指南 | 用途 |
 |---|---|
@@ -57,11 +57,12 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 | [APP-CENTER.md](docs/guides/APP-CENTER.md) | 恢复应用供给、搭建本地目录和 HTTPS 文件服务 |
 | [GITCODE.md](docs/guides/GITCODE.md) | 最终制品发布、分卷校验、凭据、直链与清理 |
 | [SPATIAL-ENVIRONMENTS.md](docs/guides/SPATIAL-ENVIRONMENTS.md) | Full模式场景选择、共享缓存与场景供给 |
+| [SPATIAL-SHELL.md](docs/guides/SPATIAL-SHELL.md) | Full窗口边框、任务组、布局、收纳与翻译工具 |
 | [PATCH-AND-APK-BUILD.md](docs/guides/PATCH-AND-APK-BUILD.md) | 固定rootfs网络安装、补丁制作发布、APK清单与顺序更新 |
 | [TEST-CASES.md](docs/guides/TEST-CASES.md) | 测试素材维护、生成和上传 |
 | [DEVICE-APPS.md](docs/guides/DEVICE-APPS.md) | 启动真机管理页、终端、播放器和 Linux 应用 |
 | [LOCAL-EMULATOR.md](docs/guides/LOCAL-EMULATOR.md) | 可选的本地 Linux 图形对照环境 |
 
-开发资料：[路线图](docs/progress/roadmap.md)、[当前进展](docs/progress/progress.md)、[应用任务](docs/progress/phases/phase-6.3.md)、[真机验证](docs/research/device-validation.md)、[应用供给服务](AppCenterServer/README.md)。
+空间桌面设计从[产品与交互](docs/design/SPATIAL-DESKTOP.md)进入：描述最终体验、实际使用和状态转换；[Spatial Shell架构](docs/design/SPATIAL-SHELL.md)定义系统责任、运动、挂件、元数据与驻留合同；[实施映射](docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)区分现有代码和目标差距。设计目标不冒充已实现功能；开发进展与事实见[路线图](docs/progress/roadmap.md)、[当前进展](docs/progress/progress.md)、[应用任务](docs/progress/phases/phase-6.3.md)、[真机验证](docs/research/device-validation.md)及[应用供给服务](AppCenterServer/README.md)。
 
 Full Stage渲染策略后续优化见[专项TODO与分析入口](docs/progress/phases/phase-6-rendering.md)，两类Debug动画应用的操作见[渲染对照窗口](docs/guides/FULL-STAGE-RENDER-COMPARISON.md)。

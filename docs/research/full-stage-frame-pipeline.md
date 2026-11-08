@@ -105,9 +105,9 @@ Debug SHA-256为beacbe59e6e49f02531ef31bad310d66909adbbf99187e823a2cf13355786c07
 2026-11-05用户已授权动态诊断；最新运行证据确认同步命中网格上传等待及标题条显隐驱动整组Attachment布局，已分别改为共享精确碰撞实例与Stage tick显隐。最终30秒Main平均6.420ms、峰24.237ms，7/2154帧超预算，522次主体射线零差错；原显隐周期70～90ms帧未再现，但仍有SDK帧尾等待和后台遮罩延迟，详见[动态定位](device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
 ## 回归处理
 
-本轮撤回新增的嵌套ModelUiSourceView和ModelHostFrames，以及消费者主动遍历View、持久source/output图和其配套提交方式；ModelHostRaster、ModelHostedSurface、ModelUiRendering、ModelFeatherPainter逐字恢复到本次流畅度改造前的源码快照。Scene恢复原Host串行队列，输入与清焦恢复原Compose宿主，恢复显示请求接回原requestFrame。只撤回这轮绘制改造，窗口摆放、拖缩、优先命中、轮廓羽化、Shared业务和场景选择保持当前实现。
+业务UI仍在原SDK Attachment对应的Compose宿主内组合。ModelHostedSurface与modelOcclusionLayer的drawWithContent用持久GraphicsLayer记录实际正文与附属UI，ModelHostRaster把该层录制进RenderNode并施加隔离的DstOut与整体alpha；原SDK代理不重复输出彩色UI，独立SurfaceRenderTexture和Stage VideoMaterial承担可见呈现。呈现路径没有为捕获新增嵌套AndroidView/AbstractComposeView，没有主动调用View.draw或dispatchDraw取代业务绘制，也没有透明底板、CPU读回或第二套业务界面。
 
-“PICO给AndroidComposeView添加空间标记，所以捕获整个View根导致透明”仍是静态风险推断；用户两次反馈不支持把它写成已定位的唯一根因。停止在该假设上继续叠加修订，恢复此前可显示的整条内容捕获和提交路径，再由用户确认本版是否恢复。实际头显可见性、唯一透明根因及额外并行修改的影响没有新运行证据，交付记录见[可见路径恢复](device-validation-phase6.md#full-stage持续透明与呈现路径恢复)。
+录制结果统一投递所属Main Handler；共享Compose RenderNode的录制、提交、完成退役与renderer销毁不再跨线程。每面板只有一项执行、一项最新待帧，被替换的未提交节点丢弃，当前root保留到后继提交或销毁；commit使用缓存main executor完成framed/hostFrameReady并校验目标实例、尺寸、revision和resize ticket。旧尺寸目标仍延后两个Stage显示帧释放；首页ready等待真实HMD摆放与正文首帧。Main上的syncAndDraw有真实等待成本，不能为移出UI线程再次违反共享节点所有权。
 
 羽化发生时的完整生产、同步、导入及最终呈现审查见[羽化全链路审查](full-stage-feather-pipeline-review.md)，后续实施顺序以该分析及专项TODO为准；本文保留当前捕获/线程边界和既有回归依据。
 
@@ -117,15 +117,36 @@ Debug SHA-256为beacbe59e6e49f02531ef31bad310d66909adbbf99187e823a2cf13355786c07
 
 ModelHostRaster在UI绘制时保存实际正文记录，效果状态由Stage帧单独读取，Main队列先合并最新请求再记录最终RenderNode；提交、节点退役、renderer销毁及Surface/SDK资源释放同属Main Handler；每面板仍只保留一项执行/一项最新待帧，不积压历史待帧。当前renderer root保留至后继提交或销毁，未提交的被替代待帧才丢弃；尺寸旧目标仍延后两个Stage显示帧退役。Surface真实commit继续关联目标实例、正文尺寸、revision与resize ticket，首页ready仍等待真实HMD摆放与正文首帧。没有以空View遍历、经过时间或碰撞就绪代替内容确认。
 
-输入目标、hostUiView、inputOrigin及焦点使用原Compose宿主，ModelRasterScope只提供局部输入和帧请求上下文。原鼠标来源互斥、持续hover、滚轮转发和取消重入保护保留；ModelPresentationFrame及TextureView生产者继续显式请求所属捕获更新。未增加静止MOVE、全窗轮询、设备输入注入或测试入口。
+命中直接采用ModelHitPlanes完整成员、优先级、观察点、平面几何及owner基底快照，不保留旧family显式失效、全局geometryRevision或第二套宽相缓存。精确投影差集使用Scene共享凸三棱柱的成员私有实例，只更新正缩放/旋转/平移，不逐帧上传Mesh；纯视觉轮廓/光标不改变热区。观察点0.5mm、平面1e-5米等原精度保持，GPU遮挡失效与实际碰撞快照分别负责。
 
-## 流畅度评估仍开放
+排序每帧读取当前头显viewer与窗口根的直接位置；root是owner直接子节点，其局部位置即owner空间原点。panel成员或order未变时不重建偏移，当前viewer每帧都可能变化，不能跨帧缓存。
 
-Shared和Full共用ManagementPage与LazyVerticalStaggeredGrid业务，Full独立纹理呈现增加GPU绘制、同步和采样成本，当前没有原生等效、固定FPS或某个毫秒预算的证明。复原可见路径不代表先前滚动卡顿已解决，也不将被撤回的通用源失效、帧末合并、持久输出和效果/正文分离列为现有效果。
 
 锁定Compose制品中，NodeCoordinator.invalidateLayer可在自身OwnedLayer结束传播，图层属性更新使原AndroidComposeView失效，却不保证外围drawWithContent再次捕获；滚轮经异步Channel/动画在输入回调之后继续变化，单次Scroll/Up通知及人工枚举控件动画不保证完整覆盖。当前已将待请求合并前移到最终节点录制之前，效果状态不再使正文捕获失效；原Compose捕获入口、显式GPU内容请求和线程所有权保持。源子层动画覆盖、实际收益及未消除的整窗输出仍待用户确认，不据此伪造掉帧数。
 
-用户随后报告Full使用一段时间后闪退；既有记录显示主线程RecordingCanvas.onDrawRect的SIGSEGV，经Compose图层更新进入，与原入口IO异常不同。锁定Compose1.10.4源码及[Android RenderNode线程约束](https://developer.android.com/reference/android/graphics/RenderNode)确认View节点需要UI线程所有权；原Host队列虽串行，仍把UI录制的共享子树交到另一线程提交和销毁。当前撤掉该Host工作线程，沿原捕获路径统一Main提交及清理，不移动业务宿主或改羽化数学；这是已知线程契约修正，尚不能证明为此次原生崩溃的唯一原因。syncAndDraw可能增加UI线程等待，稳定性、持续动画及实际开销仍待用户复验，不能称为原生等效或性能改善，见[原生绘制崩溃修订](device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)。
+2026-11-04，用户先报告应用中心滚动明显比Shared卡顿；通用帧桥改动后报告首页和控制面板完全透明，只有拖动条可见、正文区域仍可被鼠标命中，捕获层级修订后再次确认失败。两次修订均未通过用户复验，不能以构建、碰撞存在或GPU commit推断内容已显示。该轮仅有静态修改、Debug构建及保留数据安装，不启动应用或执行测试。该轮撤回新增的嵌套ModelUiSourceView和ModelHostFrames及消费者主动遍历View、持久source/output图，ModelHostRaster、ModelHostedSurface、ModelUiRendering、ModelFeatherPainter逐字恢复到流畅度改造前的快照，输入与清焦回原Compose宿主。窗口摆放、拖缩、优先命中、轮廓羽化、Shared业务和场景选择保持当前实现。此后性能专项只在恢复后的可见路径上增加执行器缓存、位姿与命中几何缓存，不回退也不会重新引入上述被撤回的捕获宿主。
+
+“PICO给AndroidComposeView添加空间标记，所以捕获整个View根导致透明”仍是静态风险推断；用户两次反馈不支持把它写成已定位的唯一根因。当前可见路径恢复版已被用户确认为明显改善、流畅度接近原生，但唯一透明根因及额外并行修改的影响没有新的运行证据，交付历史见[可见路径恢复](device-validation-phase6.md#full-stage持续透明与呈现路径恢复)。
+
+锁定Compose制品中，NodeCoordinator.invalidateLayer可在自身OwnedLayer结束传播，图层属性更新使原AndroidComposeView失效，却不保证外围drawWithContent再次捕获；滚轮经异步Channel/动画在输入回调之后继续变化，单次Scroll/Up通知及人工枚举控件动画不保证完整覆盖。当前先在UI线程录制再交给单槽合并提交，合并不能消除已发生的分配/录制，效果变化也会重复捕获正文；这些静态差异继续作为后续优化依据，不据此伪造掉帧数。
+
+## RenderNode线程所有权
+
+[Android RenderNode线程约束](https://developer.android.com/reference/android/graphics/RenderNode)明确节点非线程安全。主线568f079已修正共享Compose子树跨线程提交/退役，Shell整合保留Main Handler及真实commit。2026-11-05用户首次进入时仍报告闪退，既有20:38:24记录为RenderThread在SkiaDisplayList::updateChildren/RenderNode::deleteDisplayList发生SIGSEGV；先前Shell工作副本尚未包含该主线修正。已按已知线程契约迁入，但唯一根因和长稳不能由一次进入成功证明；其余输入/羽化优化不绕过这一约束。
+
+## 采样结果与边界
+
+Shared与Full共用ManagementPage与LazyVerticalStaggeredGrid业务，Full的独立纹理呈现仍增加GPU绘制、同步与采样成本，当前没有原生等效、固定FPS或毫秒预算的证明；用户对接近原生的评价是主观基线，不是滚动卡顿Gate。2026-11-04交付版对照为30秒同一Host加Linux连续内容动画、静止几何与头显，指标是应用主线程Choreographer.doFrame，不是头显FPS、最终GPU完成或运动中全矩阵。交付采样2692完整帧，avg8.288908917ms、p9510.7806143ms、max15.002448ms，21帧超过11.111111ms；同段trace约29.998s。静态场景缓存已在capture前建好，30秒内ss.hit.clip与ss.hit.apply均为0，不能推断拖动或头转也无裁剪。更早的已插桩未缓存版本为1948完整帧、avg13.683717805ms、p9542.4535836ms，973帧超阈；两次采样版本不同，不能当作同构建AB。
+
+剩余21个长帧中最坏的8个共101.338803ms，其中Running 66.750935ms、S 27.660468ms，不是长时间调度饥饿的证据；每锚点仅1个requestNextVsync约0.03ms，没有运行时服务同步阻塞主因的证据。6次后台并发GC平均60.276ms但不是STW，ScopedPause最大1.125ms且21个慢帧仅1帧相交，FullSuspendCheck只触及1帧3.507ms；没有GC风暴、OOM、GPU饱和或服务竞争结论。完整统计、trace和APK摘要不复制到本页，见[真机分册](device-validation-phase6.md#spatial-shell破坏性重构与定向验证)。
+
+2026-11-05用户确认Guest应用与Linux GPU流畅度接近，同时反馈底柄及四边拖动卡顿。当前Shell已迁入master 5bcb0fe的完整命中快照与共享凸三棱柱实例，删除旧family显式失效和geometryRevision；动态只更新精确碰撞实例变换，不逐帧上传Mesh。隐藏边框资源惰性创建，Paint/Shader缓存，视觉hover不修改真实几何；未降低分辨率/频率、拖动增益或遮挡精度。
+
+2026-11-06授权40秒采样包含30秒Main/Dock运动，3553个完整正dur doFrame平均7.570821ms、p9510.742385ms、最大17.451614ms，72帧超过11.111111ms；末尾dur=-1帧剔除。Stage未细分self约3.222ms/帧、hit self约1.473ms/帧，Shell求解约36.3微秒/帧，Host record平均约283.7微秒/次（995次）；独占段仍包含等待与未插桩工作，不能全部等同纯CPU函数开销。
+
+两条尾帧含4.058/4.963ms FullSuspendCheck及3.728/4.580ms线程睡眠；并发GC整段约65ms不是STW。Binder已配对至Runtime服务且reply仅23～45微秒，Runnable最长约149微秒，不支持服务争用或调度饥饿主因。XR帧属于Runtime而非APK，Top3 App慢帧与Runtime Miss零重叠，不据此认定GPU饱和或头显FPS。
+
+这条Trace有buffer/patch丢弃，不是与旧静态30秒、不同APK或Host/Linux光学同屏的AB。提交后30秒几何回放663次射线零差错；之前3处差异来自诊断在同帧实例提交前比对新位姿，改为完整提交后验证，未放松精确命中。完整身份、原始证据及报告见[本轮真机分册](device-validation-phase6.md#spatial-shell主线整合与输入租期根因复验)；真实手感、头动、共存与持续稳定继续开放。
 
 ## 优化专项与固定对照入口
 

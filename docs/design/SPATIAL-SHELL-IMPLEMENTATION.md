@@ -1,0 +1,186 @@
+# Spatial Shell 实施映射
+
+> 更新：2026-11-08。本文记录当前代码职责、真实边界与已知未闭合项，不是功能完成或设备通过声明。目标分别见[空间桌面产品与交互](SPATIAL-DESKTOP.md)和[Spatial Shell架构](SPATIAL-SHELL.md)；历史任务追溯见[Shell专项](../progress/phases/phase-6-shell.md)，运行事实见[真机分册](../research/device-validation-phase6.md)。当前版本 SDK BOM 为 6.1.9、Android API 36。
+
+## 当前实施状态
+
+三状态桌面及配套的元数据、策略、转换、调度、组件、驻留、Host 会话、区域界面、设置与 Debug 桌面入口已按新职责写入代码；同一 `WindowId` 在自由、无界、聚焦与停放之间保持业务身份，桌面只拥有拓扑，不复制注册表事实。
+
+统一集成、核心架构/算法主审、主机回归、Debug 构建与保留数据安装已完成；按当轮授权取得下表有限真机证据。具体成品、失败/修复、运行步骤与清理边界只在[本轮真机记录](../research/device-validation-phase6.md#spatial-shell三状态桌面集成与首轮调试)维护，不把实现、主机测试或局部运行合并成完整合同通过。
+
+旧五预设、`ShellWorkspace`、`ShellLayout`、`ShellSnap`、`ShellWorkspaceOverlay`及其专属测试已删除，不保留兼容别名。历史阶段文档保留当时版本事实，不作为当前入口说明。
+
+## 架构决策
+
+Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作区；不更换容器声明、SDK 或 Linux 架构。Shell 管理稳定窗口身份、桌面拓扑与呈现，不创建第二个 PRoot/Smithay，不合并 Linux 内容纹理。
+
+|实现|责任与约束|
+|---|---|
+|SpatialWindowHost / WindowContainerRegistry|业务窗口、内容生命周期、generation、presentationRevision、contentReady 与端点版本；WindowId 不随模式或停放变化，映射迭代保留首次注册顺序|
+|WorkspaceController|Shared/Full 模式切换与进程内桌面所有权；显式 Shared/Full 切换仍需销毁确认，三种桌面互转不经过该销毁路径|
+|ShellSceneController|Stage 编排：把桌面计划与预览落到窗口目标/尺寸/输入开放，暴露命令结果、预览、转换阶段与驻留；普通输入焦点不导航也不换布局|
+|WindowMetadataStore / WindowMetadataKey|按 WindowId 的类型化纯记忆：呈现基准、自由布局、平铺槽位、聚焦任务位置、最小化/置顶意图；revision 整批提交，非法项不部分写入，真实关窗才清除；常驻 Dock/控制锚使用独立 Stage 控制状态|
+|ShellDesktop / ShellDesktopSnapshot|唯一拓扑真源：工作区/列/槽位与任务，成员唯一归属，selected/arranging/overview；不持有 Entity、Surface、会话或帧状态，状态未变不发布|
+|ShellDesktopController|唯一命令入口 `request(ShellDesktopCommand)`；生成预览、应用/取消、拒绝原因；正常 UI、键鼠与 Debug 均调用它，不直接改状态表|
+|ShellTilingLayout / ShellFocusLayout / ShellCurvedViewport / ShellDesktopPlan|纯策略与投影：真实尺寸约束下的整数跨度、共同列宽、受限高度分配、包络无交叠、按列拆任务、曲面局部映射与舒适域判定；结构只解一次，`ShellTiledGeometry`/`ShellFocusGeometry` 保存冷条目，`ShellProjectedWindows` 只覆盖本次投影|
+|ShellTransitionCoordinator|预检→内容准备→单一提交→协调运动→输入开放；等待本次真实尺寸与首帧，提交前再等来源呈现的真实退出（非计时），失败可诊断并只修复真实发生的尺寸变化，迟到帧不能提交旧拓扑|
+|ShellFrameScheduler / ShellMotion|Stage 唯一最终位姿写者与帧时钟；Window/Region 目标、DIRECT/RESIZE/ACCESSORY/DESKTOP 租期与 epoch；解析临界阻尼轨道保存当前值与速度，暂停/恢复不跳时|
+|ShellComponents|按角色与 kind 解析 NONE/DISCOVERY/VISUAL_ONLY/INTERACTIVE，驱动既有绘制、命中、遮挡与资源绑定；登记即应用初始结果（含 NONE），租约按登记实例身份退役，重复 key 明确拒绝|
+|ShellResidency|VISIBLE/WARM/PARKED 与保护原因（捕获、模态/IME、Guest 拖放、内容准备、运动、截图、播放媒体）；普通 warm 至多 2 个，冷窗不参与帧扫描|
+|HostContentSessions|文件管理 ViewModelStore、媒体控制器/快照/Surface 交接、可保存 UI 状态；不持有 Activity/View/Compose 树，真实关窗才释放会话|
+|ShellAccessories / ShellAccessoryMotion|工具归属、完整相对位姿与跟随/分离/固定策略；管理成员使用跟随/Flex 前必须先分离，不与桌面布局同时驱动一窗|
+|TranslationSessions|翻译 ViewModelStore 与端点所有权；会话转移只更换 Owner，forgetEndpoint 只清端点|
+|ImmersiveScene / ShellRegionPresentation|区域拥有独立语义 id、目标、root/控制锚/把手与面，先于窗口接收区域事件；停放只退役本次呈现，业务注册与会话保留|
+|ShellInteraction|正文、滚动、Window Frame 与 Region Frame 的单一输入捕获及配对释放；真实空间接触、鼠标与触控板保持各自协议|
+|ModelWindow / ModelResizeMotion|既有 GPU target/ticket/revision、真实首帧、预览与最终尺寸事务；唯一最终位姿出口为 `applyPresentedPose`，成熟提交与栅栏协议不重做|
+|ModelHitPlanes / ModelOcclusionRegistry / ModelWindowStack / ModelWindowLayers|真实碰撞精确裁剪、GPU 羽化、置顶与近距离例外；所有实际显示叶共享层序|
+|ModelHostRaster / ModelWindowToolbar|Host 主线程硬件录制与真实 commit；自由窗口保留三段底部操作条与永久拖动 owner，管理成员只有紧凑标题与整理入口；按钮叶与拖动叶分离|
+|ModelWindowList / ShellDesktopControls|常驻窗口索引、桌面入口、模式选择与预览、工作区/列/成员或任务/成员索引、窗口整理菜单；列表来自注册表并复用原业务入口，不另造应用中心|
+
+窗口整理菜单以 340dp 明确测量内容宽度，使用所属窗口实际 contentGeometry 的每像素米制和原 LocalDensity，不把默认宽画布强制压成固定米宽；背景复用 workspacePanelBackground，保留 PicoTheme 文字角色及原按钮。关闭/外部取消仍沿同一 ModelPanelEntry 生命周期。
+
+## 三状态桌面：当前实现
+
+自由多窗不持有管理拓扑；新开业务窗口默认自由。无界桌面使用 `ShellDesktopRow → ShellColumn → ShellSlot` 的稳定 id，工作区与显示序号分离；每个窗口最多属于一处，`membership` 由当前拓扑一次重建，不从帧循环或冷窗扫描推导。聚焦桌面使用 `ShellTask → ShellTaskMember`；任务关闭与成员关闭分开，空任务收敛，最后一个成员离开后回自由。
+
+无界策略以应用真实 min/max、固定能力与每窗 pixelsPerMeter 求整数跨度：列内共同宽度、成员整数高度、显式编辑的高度保持、余数按原顺序分配，放不下时给出新列/其它工作区或明确拒绝。自由策略在参考面安全域内按阅读顺序做有界、无交叠展开；空间不足返回可观察的拒绝/受限结果并保留窗口，不把所有窗堆到同一点。
+
+聚焦策略使用连续尺寸与稳定分区，不继承整数格；同列叠放是拆分单元，超宽横带按列边界形成多个任务；显式 `CreateTask` 容量不足时拒绝并给可调整预览。TILED↔FOCUS 优先恢复仍有效的记忆，否则按确定顺序生成对方拓扑；单列本身无法放入时明确报告具体成员，不静默缩小或遗漏。
+
+普通输入焦点只改焦点与层序，不触发导航或重排。导航仅在明确命令、区域控制或导航带滚动时执行；已完整处于舒适域时不移动，居中与重新放置是独立命令。区域抓手移动稳定参考，距离变化转为重排，不缩放网格尺寸。
+
+### 冷几何与有界投影
+
+无界结构求解一次就落地为 `ShellTiledGeometry`：每行保存成员顺序、槽位矩形、窗口→位置表和按 Double 绝对左右沿建立的行索引；聚焦的 `ShellFocusGeometry` 保存每个成员的真实尺寸与包络冷条目。计划携带对应几何，发布时用 `ShellProjectedWindows` 覆盖层叠加本次投影，`pose=null` 的冷条目不持有呈现资源；总览、驻留目标与受影响集合同样读取该覆盖层，不复制全量冷窗口表。
+
+导航、居中、重定位、设置重投影与无尺寸失效的恢复在源拓扑、已应用拓扑与几何都未失效时只调用 `reproject`：视口原点取自行的 `viewportX`，行索引二分出半径 `distanceM·tan(55°)+行最大范围` 的邻域，槽位先减去行原点再转米制浮点，不 360° 取模也不逐格建 Entity；居中与最少偏移由同一纯几何求出，越界或深度不足返回拒绝。
+
+曲面为横纵可分离圆弧，零曲率退化为平面，正切角达到 ±90° 或深度不足 0.1m 的槽位不产生投影；正文四角都在 ±32°/±22° 内才可交互，外围到 ±55°/±35° 只作预览并单独标记；相邻槽位用含标题、附件与厚度的完整 OBB 相交检查，重叠明确拒绝并列出成员，不夹到同一点。聚焦切换任务只重投影活动任务成员，后台任务成员保持冷条目，不读其事实。
+
+成员约束或实际面板包络变化经 `geometryChanged` 置脏，需在无进行中转换、无预览、无抓取与捕获且成员不忙时重新全量求解；普通选择与焦点变化只发布状态，不重新求解。以上复用与邻域二分只减少遍历与分配，收益本身尚无本版本设备证据。
+
+当前入口只使用三状态桌面与显式整理；普通自由拖动掠过区域不会加入，成员移出必须经过明确命令与预览。
+
+## 输入与动画
+
+空间事件使用SDK detectSpatialPointerEvent及实际Stage collider；窗口控制只接受DirectPinch/GazePinch/RayBasedPinch或鼠标Pointer，不以Poke/Unknown的pressed作为抓握。近手DirectPinch从确认按压即启动原操作，消费所属指针的实际view-local position3D增量，沿原ModelWindow/区域操控和唯一调度器呈现，不额外套远距射线深度重建；Final pass负责Up/Cancel。SDK拖动识别器仅驱动远距pinch/鼠标，其回调不重复驱动或结束近手操作。四边/四角仍从当前显示值接管，缩放松手只提交一次；鼠标原显示帧采样、增益、惯性和15m边界保持。
+
+Host 正文、顶栏和工具面板共用 ModelUiInput。空间输入统一由无目标谓词的公开 detectSpatialPointerEvent 返回 SpatialPointerInfo，按 targetedEntity、view-local position3D 和 pressed 建立捕获；不使用 getRuntimeDragData、视觉光标或二次射线猜首次 pinch。首个已按住样本建立 Down，同一 pointer 后续为 Move；Up 即使目标/坐标缺失或 pressed 迟到也释放，Final pass 补齐丢失终态，Cancel 不转换为点击。鼠标 hover、滚轮及触控板保留独立原生元数据桥和精确碰撞查询，所有权由 ShellInteraction 决定。
+
+Hover、视觉注视点与选中轮廓不激活窗口，不注入正文点击，不改变布局。捕获固定 owner/window/pointer，刷新必须完全匹配；同一物理操作只有一个 owner。显式新输入源选择先终止旧操作，悬停不抢占；SDK Cancel、暂停、失焦、移除和模式切换统一清理。30 秒无所属输入的租期是丢失终态的安全回收，不是手部跟踪失效检测时延。真实空间接触转换成所属 ComposeView 的局部 2D MotionEvent，不将屏幕偏移或 PICO 空间元数据再次套用到本地坐标。
+
+眼动仅在 Full 前台、系统眼手模式、运行时权限允许且 provider 可用时订阅真实样本；250ms 未收到新样本便移除视觉点。设置→功能→空间交互提供“注视光标”持久化开关，只控制视觉，不改变点击目标。ShellGazeMotion 以固定 64 槽、240ms 滑窗和至少 160ms 停留评估角度 RMS/前后半窗中心漂移，稳定后以临界阻尼和 0.2° 死区跟随；黑点、白描边、小光晕使用 20mm 无碰撞平面。外壳线基准在正文外 50mm，四角以同一基准绘制连续圆角；局部最长 18cm 线段与两排稀疏点阵共用一个 64px 平面和羽化，不使用 3D 光源。点阵格距与相位固定在窗口局部坐标；有界显示贴片只按整数格距切换被激活的格点，首尾限位仍保持相位，同格内不更新位置，不增加逐点实体、GPU 目标或逐帧网格上传。参数与物理眼手观感仍待集中头显验收。
+
+边线渐变与点阵列强度按实际显示的起止范围计算，不能在扩大贴片上渐变后裁出接近全亮的中段；发现态不再乘额外0.68，原描边Bloom与点阵halo基准保留。确认态使用更宽、更亮的描边和缓存halo，并提高点芯亮度、扩大激活邻域；不改变格距、相位或实际命中。渐变Shader仅在显示范围改变时重建，不新增Surface、离屏层或逐点Entity。物理可读性与亮度尚待用户确认。
+
+桌面运动由 ShellFrameScheduler 按 Stage 帧时钟采样：同一目标不重启，重定向先采样当前值与速度再改目标，暂停冻结呈现时刻，恢复不吞入停顿时长；平移、尺度与 alpha 共用解析采样，旋转用最短弧并保持切向速度连续。减少动态效果直接到目标但保留内容准备与真实首帧。业务动画、原生手势滤波、环境渐变和 GPU commit 各自协议不变，只由桌面出口合成一次 alpha。
+
+需要角色交接的转换在目标真实内容准备完成后，先以同一帧时钟收起来源呈现，再联合提交拓扑与元数据、完成隐藏位姿运动、展开目标并开放输入；不以定时器假定首帧，也不让旧角色和新角色在不同位置同时接收输入。减少动态效果省略中间运动，不省略内容与版本校验。
+
+交接闸门读取调度后的实际呈现alpha而不是计时：`prepareHandoff` 用 DESKTOP 轨道把受影响机身淡到 0，只有全部 `desktopAlpha` 降到 0.001 以下才继续提交；减少动态效果或本次没有拓扑与参考变化时直接通过，等待期间保持 COMMITTING 且不设超时或重试。取消预览只清预览并用 `restoreTargets` 把已提交计划的位姿与 alpha 交回调度器，源拓扑从未改变，因为提交只发生在闸门通过之后；modal、依赖面板或 Guest 拖放在转换中出现时同一帧取消预览并中断本次计划。该门控不是GPU像素或光学验收证据。
+
+失败与迟到帧按来源恢复：失败保留源拓扑和源 `freeLayout`（成员首次进入时观测的内存尺寸），只对真实提交尺寸发生变化的成员 repair。放弃的本次交接把它自己渐隐的窗口集合作为唯一来源事实：无尺寸变化时按真实状态交还 alpha 1，自由来源从当前位姿续接，仍属管理桌面的成员回到已提交目标，已最小化、先前隐藏、正在关闭或准备期新建的窗口不弹出；有变化时以 `allowResize=false` 按真实提交尺寸重解，并把本次渐隐且仍存活、确实可见的窗口并入受影响集合，避免几何未变却停在 alpha 0；平铺拆开不兼容列、聚焦拆开任务，仍无解才把受影响成员移出为自由并写入最小化意图，无关自由窗不动、不做补偿或假回滚。失败后到达的旧 Surface 首帧只更新真实尺寸事实，不复活已失效计划。
+
+## 工具附件
+
+翻译沿用既有会话和 ViewModelStore，通过实际测量尺寸及完整位姿种子在首次显示前完成移交；不复制正文，不以默认尺寸伪装连续分离。Full 为每个源窗复用一个 TranslationWindow 委托，窗内面板与原翻译窗共用这套按键、返回、划词读取和分离命令，不另写第二套面板逻辑；分离工具接管同一 TranslationSessions 会话，只把 Owner 换到工具 WindowId，不复制正文。窗口页每行的翻译按钮走 toggleTranslation，先恢复源窗再打开面板；ImmersiveWorkspace 的 Window.Callback 在 dispatchKeyEvent 先把“打开／关闭翻译”“划词翻译”等按键交给 scene.translationKey，命中后由同一 translationShortcutPresses 归属按下与抬起，未命中才回落到原分派和编辑器。截图翻译/识别文字在 Full 委托没有 capture 回调，快捷键不接管，仍依赖原窗口截图的 capture 路径。
+
+|策略|实际行为|
+|---|---|
+|Fixed|重新附着到存活源窗，使用原 ModelPanel|
+|Flex|独立 Host 窗口，保持相对源窗的位姿；直接拖动重设相对位姿，源窗收纳或不可交互时派生隐藏|
+|Detached|保持世界位姿、独立操作，保留可回附归属|
+|Anchored|固定在当前 Stage 坐标；不是持久房间锚点|
+
+会话记录在 TranslationSessions 的 WindowId→Owner 表中，打开端点只是其中当前窗口。Stage Activity 重建、窗口退役和 scene.close 只调用 forgetEndpoint：端点置空，ViewModelStore、草稿、图片和结果保留；真正关闭容器（用户关闭或 host 关闭回调）才按 WindowId 结束会话并清 store。源窗关闭时 host 的容器关闭回调结束源会话并 remove 附件绑定，已分离工具的会话按自身 WindowId 继续；绑定被移除后工具保留当前呈现位姿成为无主窗口，FLEX 与 FIXED（回附）因无存活 owner 被拒绝，DETACHED/ANCHORED 仍可设置。回附在转移前检查源 WindowId 的现有会话：可见、正文非空、有图片或结果即拒绝，只有空会话才清理后转移。模态对话框及 popup 仍遵守原父窗约束。
+
+跟随位姿由附件协调器独占，不同时交给桌面布局与自身轨道；正在跟随的管理成员必须先切换为 Detached 才能改变桌面关系。源窗关闭不杀死已分离工具；解除归属并保留显示/业务状态，禁用不可执行的回附与跟随。源窗派生隐藏与工具独立最小化分别记录。
+
+## 热路径与正确性边界
+
+ModelHitPlanes 使用主线完整快照：成员实例、可见几何、优先级、0.5mm量化观察点及1e-5米平面基底共同决定精确差集更新；不再保留旧 family 显式失效或 geometryRevision 兼容接口。部分可命中区域以共享凸三棱柱的独立碰撞实例承接，仅调整实例正缩放/旋转/平移，不逐帧上传 Mesh。实际碰撞叶只归一到同一个注册主体；注册、隐藏、退役与重建仍准确释放，视觉边线移动不更改命中热区。
+
+主线5bcb0fe的窗口预备、密集卡片夹具、公共滚轮缓动、三段标题条、置顶/近距例外、常驻透视与场景渐变已迁入。ModelWindowLayers 统一正文、工具栏、附件及 Shell 视觉叶，旧 hostSortBias 与独立排序器已移除；真实位姿和输入仍由原窗口负责。Host 内容/效果分离，单位共享 Mesh 承接实际显示；共享 Compose 节点的记录、提交及退役均在 Main Handler，缓存 main executor，保留真实 commit 与 target/revision/ticket。独立控制叶不共享 Compose 节点，仍使用串行离屏 GPU 队列，DstOut 始终隔离；隐藏边框按需创建 GPU 目标，画笔与光晕着色器不在逐帧绘制时重建。
+
+宿主业务会话与呈现分离：文件管理器 ViewModelStore、媒体源/控制器/快照、翻译输入及对照窗口的类别/选择/滚动/播放状态归 HostContentSessions，控制器使用 Application context。UiMemory 使用平台父保存策略，保存 effect 在子内容之后声明以遵守反向销毁顺序，活动 registry 只持弱引用，不保留 Activity/View/Compose 树。媒体复用公开 `attachSurface(surface,onDetached)` 交接；Shared 命令走原 Activity 端点，Full 命令直接路由已有业务会话，Close 才关闭业务身份；暂停媒体允许呈现退役，播放媒体保持暖驻留且不静默暂停。Stage 只恢复目标驻留集，以新实例/epoch 等待真实首帧，旧回调不点亮新端点。
+
+### 内容就绪与 Stage 端点
+
+转换与组件门控只认本次呈现的真实像素：Host 内容继续要求 `hostConfirmedRevision` 等于当前 `geometry.revision` 且逻辑尺寸一致；Linux 内容要求本实例已收到真实当前帧、没有 pendingTarget，且该帧的实际像素尺寸与当前内容尺寸一致，同尺寸 resize 不推进逻辑 geometry revision、native 就绪不绑定逻辑修订号；上游 Surface handle、实例及 presentation revision/generation 检查仍保留。注册表 `contentReady` 与该实例判定必须同时成立，Provider accepted、计时和上一实例的帧都不算。`prepareDesktopSize` 只推进逻辑 geometry 与既有 resize 票据，`contentGeometry` 和 Host 光栅保持已提交帧，转换按真实边界比较。
+
+正文就绪与 handle 就绪分开：正文只要求自己的真实内容与转换交接条件，不依赖标题输入开关；标题生产者以已提交 GPU 帧、绑定和 panel 可见认证，不把其父永久 drag owner 的 effective enabled 反向作为像素就绪前提。handle capture 的配对释放及模态优先级保持。
+
+Stage 端点按 ID 重建而不重启业务：冷窗经 `recreateImmersiveEndpoint` 调用 presenter 的 `open`/`openTaggedContainer`，尺寸取 `linuxSizing` 或 bundle 记录；Host 附件按当前密度把最大尺寸截到 2048dp，真实最小值超过上限时报告不可呈现而不伪造缩放，失败以 `PRESENTATION_UNAVAILABLE` 拒绝且不自动重试。统一 tick 必须 active、真实 content 已 attach 且自身仍是当前 presenter，避免未接管的 Stage 执行冷恢复。除真实播放媒体保护外，冷启动不预实例化管理成员、用户最小化窗和冷 FLEX 跟随者；目标按新 Stage 实际参考准备，FLEX 等源窗真实可见后恢复。
+
+停放退役本次呈现（输入、附着、Surface、hit/occlusion/draw/GPU 与呈现 map），不触发 registry.onClosed、nativeCloseWindow 或关闭 Guest；注册表业务记录、桌面归属、元数据与会话保留。Scene 的窗口列表、任务与总览读取注册表与桌面，因此 parked 窗不会消失。`CompositorHost.onWindowFrameSubmitted` 仍先在 Main 队列校验 surfaceHandle，再由 Host 核对 presentationRevision；附着目标与首帧回调使用业务记录当前 generation，`LinuxSurfaceSink.hasActiveGuestDrag` 供驻留保护查询真实 Guest 拖放。
+
+桌面与呈现不逐帧复制全量快照：只在逻辑发布时改变桌面状态，调度器复用轨道与 observer 快照，驻留工作集增量维护，冷索引不进入帧、命中或挂载遍历。分配失败报告 `PRESENTATION_UNAVAILABLE`，不无限重试或改 CPU 路径。主机 10,000 冷槽位证明局部选取/投影，设备短样本只观察 section/驻留成本，不能据此承诺 FPS、内存下降或长期性能。
+
+`ss.*` Trace 标签只有阶段名，不含输入正文、头眼位姿或文件内容。生产呈现不使用 PixelCopy；Debug 截图仅复制已经提交的 GPU 输出，用于界面取证，不代表头显完整光学合成。
+
+## Debug 合同
+
+`model_workspace_desktop` 只接受类型化、白名单动作与显式解析的稳定 ID；`state.desktop.desktopSchemaVersion` 为 1，子对象列出 mode/revision、工作区/列/任务、成员唯一归属、整数跨度与实际尺寸、组件 role/exposure、转换阶段与失败、驻留保护原因、呈现实例就绪与真实租约计数。`accepted` 只表示命令已排队，临时驱动必须按 request_id 等待真实结果并等转换结束。
+
+`model_workspace_host_capture`、`model_workspace_spatial_input`、`model_workspace_frame_hits` 保留实际 GPU 取证与射线分派，只随新 role/parked 状态适配。不记录逐帧 JSONL、输入正文、文件内容或本机路径。
+
+## 可用性重构实现与未验边界
+
+常驻工作台现复用普通ModelWindow、Host栅格、外壳和尺寸提交，不再单独固定画布；三个页面各有有界Lazy视口，跨页多选由ShellWorkbenchSelection持有，真实关闭才移除。全局SwitchMode、CreateTask和MergeTask分离；FOCUS内多选可明确创建一个任务或合入指定任务。容量不足时由ShellFocusLayout提出受应用约束与阅读下限限制的真实像素方案，不拆散所选成员，不缩正文贴图；预览保留原自由尺寸记忆。
+
+ShellFrozenFrames独占冻结事务、低清LRU及短期全尺寸过渡租约；Host从原GraphicsLayer经HardwareBufferRenderer/fence和硬件Bitmap复制到独立SurfaceRenderTexture，Guest从已认证FBO在原渲染线程GPU降采样并等待非阻塞fence。没有CPU读回、磁盘图片或实时正文材质重绑；原L1导入不变。384px低清、2个输出buffer、32MiB冷缓存/96MiB合计预约有界，预约不冒充实际vendor分配。frame-commit与GPU完成/消费栅栏分开；失败拒绝交接，旧拓扑不提交。
+
+ShellFocusRack提供固定参考左侧纵架，最多挂载3张任务卡，可翻页或滚动；卡片按组显示冻结成员。全尺寸独立冻结帧沿ShellFrameScheduler缩小到实际成员槽，再由低清图接替；恢复先准备真实目标正文，沿槽展开后启用输入。中途重定向复用原轨道保留值/速度，关闭、替换和Stage退役释放所属资源。管理成员保留紧凑可抓标题和整理尺寸操作，整体抓手按实际曲面包络放在底部；无界整理态有真实共享宽高分隔，松手只提交一次，取消不写尺寸。
+
+窗口抓取要求真实pinch，Poke/Unknown不进入控制捕获，正文触碰不变；近手确认后立即启动并由同一指针推进，不依赖继续注视或移动阈值。Frame/区域/分隔保留局部8cm命中厚度，正文仍为原薄平面，不跨主体改派。边线/点阵按实际显示范围两端渐隐，恢复原发现态亮度，抓握在其上增强；格距/相位固定，画笔和Shader缓存。最新代码只静态交付，触发成功率、亮度、光学及性能未运行验证，见[本轮修订](../research/device-validation-phase6.md#边缘渐隐亮度基准与pinch触发修订)。
+
+## 验收映射与当前证据分级
+
+下表把 DESK-01～15 与 ARCH-01～09 对到实现及实际证据。**主机**＝窗口 510 项 + app 139 项，共 649 项 0 失败，以及一次生产类的 10,000 冷槽位局部投影证明；**交付**＝Debug/模块边界和 Windows ADB 保留数据安装、已装摘要一致；**运行**＝当轮实际操作/快照/真实 GPU，各自只覆盖注明的路径。最终成品、样本版本和原始失败只在[本轮真机记录](../research/device-validation-phase6.md#spatial-shell三状态桌面集成与首轮调试)维护。未标完整通过的合同仍需其剩余证据，尤其不把命令 accepted、几何就绪或合成输入当光学/物理验收。
+
+用户随后明确认为当前窗口管理器体验不符预期，该部分暂停继续设计/实现，等待完整调整方案；现有源码与历史证据保留，不代表产品方向已被接受。本轮仅处理独立的窗口边缘反馈与pinch触发，不继续扩展桌面编排。
+
+|编号|实现路径|当前证据与缺口|
+|---|---|---|
+|DESK-01|显式加入经公共控制器、计划与转换协调器|正常 Dock 预览/应用只加入选中 H，随后 L/F 显式加入；外部自由窗不被自动纳入，完整入口组合未穷举|
+|DESK-02|共同列宽、整数高受限分配与余数/行高边界|H/F 同列宽 23 格、真实内容 1286×615/1286×447，prepared 成立；H 同尺寸最终 GPU 已验，F 对应 GPU 与物理间隙未单独取证|
+|DESK-03|真实固定轴、最小/最大约束与无解拒绝|主机固定窗/留白；真机自由 H/L→聚焦无解拒绝保留源状态，未穷举固定窗设备矩阵|
+|DESK-04|明确命令才加入，预览/取消不提交|正常 UI 取消保持自由态/修订不变；物理掠过/拖放取消未验|
+|DESK-05|稳定 ID、重排/跨区/移出与分隔独立目标|H/F 跨行 1→2→1 后归回原列，身份保留；实际抓取重排与跨列完整组合未验|
+|DESK-06|最少视口偏移、普通焦点不导航|真实窗口/上下文导航及 Host 正文控件不移画布已有证据；连续头眼与舒适域光学未验|
+|DESK-07|普通窗口式工作台、有界列表、跨页选择与独立建组/合并命令|本轮已实施；最小窗口滚动至末项、正常入口创建/应用闭环待用户运行验证，不沿用旧Dock证据|
+|DESK-08|左侧有界空间架、独立GPU冻结及全尺寸到低清的缩小/恢复交接|本轮已实施；同任务两份正文、冻结像素/比例/方向、连续运动、实际内存与停止刷新待真机，不标用户一窗消失故障已解决|
+|DESK-09|宽横带按列拆任务与拓扑记忆|H/L 宽列带拆两个任务、切任务后返回无界恢复原 31/39 格列；未穷举全部约束|
+|DESK-10|退出只散当前集，后台普通自由最小化|H/F 任务解散后自由尺寸/身份正确；后台多任务退出组合主要为主机回归，设备未完整覆盖|
+|DESK-11|统一调度器连续重定向/暂停与 epoch|主机连续性/接管回归；设备未在运动中再次提交或物理接管，不标合同通过|
+|DESK-12|中央角色/exposure 驱动实际资源和命中|管理正文/两个 handle 实际 INTERACTIVE、标题 GPU 就绪及退役计数已有证据；旧热点与物理命中全矩阵未验|
+|DESK-13|真实停放退役呈现、同 ID 重建|H/F/M 实际 park/恢复，H 状态和 M 暂停位置保留，Stage 重建通过；F 目录导航未证明|
+|DESK-14|协调器统一拒绝、真实尺寸修复|无解拒绝源状态不变，Stage 首次失败定位后修复复验；尺寸失败/迟到帧注入为主机证据，不在真机随机破坏|
+|DESK-15|有界驻留/投影与实际目标计数|10,000 冷索引为主机证明，设备两份短样本有资源/CPU 数值；没有完整帧表、改前基线或热稳，不标流畅度通过|
+
+|编号|实现路径|当前证据与缺口|
+|---|---|---|
+|ARCH-01|注册表拥有业务身份/generation，桌面只持拓扑|跨模式、真实 park 与 Stage 重建保持对应业务 ID；未外推所有故障组合|
+|ARCH-02|唯一三状态拓扑，旧五预设/兼容入口删除|源码/主机回归及六个有向转换的有限设备操作；不等于完整手势矩阵|
+|ARCH-03|类型化整批元数据与独立 Host 业务会话|H 保存策略/销毁顺序修复后 park/Stage 保留 WORK/暂停/选择/速度；M PAUSED/10000ms 同 ID 恢复有 GPU 图|
+|ARCH-04|唯一帧时钟与最终位姿写者|Stage tick 的真实 attach/当前 presenter 所有权修复后重建通过；设备运动接管连续性仍未验|
+|ARCH-05|中央组件角色与独立正文/handle 就绪|循环门控已修复并验证实际正文/标题/handle；完整遮挡命中矩阵未验|
+|ARCH-06|布局、导航和焦点分离，真实尺寸同源|Host/Linux 真实 GPU、L 2237×1119→2181×1119 及最终 H 1286×615 已取证；Linux `no_raster` 只限制测试适配器，不证明业务输入|
+|ARCH-07|停放只退役呈现，保留会话并等真实首帧|预算淘汰实际实例，业务身份及 H/M 状态保留后恢复；不当成长期压力通过|
+|ARCH-08|失败/迟到帧不伪造成功、不污染新呈现|Host 保存、native 就绪、标题循环、Stage 所有权与媒体路由已分别修复复验；旧帧/旧实例隔离另有主机回归|
+|ARCH-09|GPU/输入/层序不回退，性能以真实证据交付|有近 30 秒 section/驻留数据但无完整 Spatial/GPU/FrameTimeline、改前基线与热稳；不标通过|
+
+未列出的组合一律保持“未证明”，不因主机测试、模块边界、Debug 打包/安装或旧版本五预设证据提升结论。
+
+## 资料与验证
+
+操作见[使用指南](../guides/SPATIAL-SHELL.md)，性能继续由[原专项](../progress/phases/phase-6-rendering.md)维护。649 项主机回归覆盖元数据、拓扑/策略、转换、运动、组件、驻留与真实 Compose 生命周期，构建和模块边界通过；对应设备证据按上表分级，失败机制/修复及未覆盖项以[本轮真机记录](../research/device-validation-phase6.md#spatial-shell三状态桌面集成与首轮调试)为准，不复制运行流水或提升历史 Gate。
+
+设备运行、物理手势、GPU 截图、曲面舒适度和性能采样分别限定结论，不以接口注入冒充手部识别，不以编译或旧版本证据升级新桌面 Gate。
+
+- [PICO 中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)：公开语料为 OS 6.1；本轮实际固件版本单独记入真机分册。
+- [空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)：公开 SDK 事件及输入设备位姿。
+- [视线追踪](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_追踪_视线追踪.md)：Full Space、动态权限及 DataProvider 生命周期。
+- [手部追踪 API 6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/trackingpack/tracking/com.pico.spatial.tracking.hand/-hand-tracking-provider/index.html)：Full Space 连续手部数据，使用 PALM / INDEX_TIP，缺失或过期样本不参与视觉靠近反馈。
+- [坐标空间转换](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_空间数学_坐标空间转换.md)：父局部 Transform 与跨空间转换。
+- [显示基线](../research/full-stage-frame-pipeline.md)、[工作区边界](../research/immersive-workspace.md)、[组件协议](../research/immersive-window-components.md)：保留有证据的成熟内容路径，设备结论以对应版本记录为准。

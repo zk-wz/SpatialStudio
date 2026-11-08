@@ -2,6 +2,13 @@
     <string name="translation_title">Translate</string>
     <string name="translation_detach">Detach translation window</string>
     <string name="translation_detach_failed">Unable to detach translation window</string>
+    <string name="translation_attach">Reattach to source window</string>
+    <string name="translation_attach_failed">Unable to reattach translation. The detached window was kept.</string>
+    <string name="translation_accessory_flex">Follow</string>
+    <string name="translation_accessory_detached">Free</string>
+    <string name="translation_accessory_anchored">Pin</string>
+    <string name="translation_accessory_fixed">Reattach</string>
+    <string name="translation_policy_failed">Unable to change attachment</string>
     <string name="translation_close">Close translation</string>
     <string name="translation_capture">Selected image</string>
     <string name="translation_translate">Translate</string>

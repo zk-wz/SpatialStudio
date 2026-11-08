@@ -35,11 +35,10 @@ internal class TranslationWindow(
     val state get() = model.state
     private val presentation = TranslationPanelLifecycle()
     val sidebarState get() = presentation.state
-    private var initialized = false
+    private val visibleSession get()=provider.windowHost.translationSessions.existing(sourceWindowId)?.state?.value?.visible==true
     private var dismissedKey: Int? = null
     fun openInput() {
-        if (provider.translationPreferences.enabled && !provider.windowHost.recordingScreenshotShortcut) {
-            initialized = true
+        if (provider.translationPreferences.enabled && !provider.windowHost.recordingShortcut) {
             inputController.allowFocus()
             model.togglePanel()
         }
@@ -50,7 +49,7 @@ internal class TranslationWindow(
             if (event.action == KeyEvent.ACTION_UP) dismissedKey = null
             return true
         }
-        if (initialized && model.state.value.visible && event.keyCode in setOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK)) {
+        if (visibleSession && event.keyCode in setOf(KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BACK)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 dismissedKey = event.keyCode
                 if (event.keyCode != KeyEvent.KEYCODE_BACK || host.backInputCoordinator.claimKeyDelivery(event.eventTime, android.os.SystemClock.uptimeMillis())) model.close()
@@ -58,8 +57,8 @@ internal class TranslationWindow(
             return true
         }
         if (host.translationShortcutPresses.consumeExisting(event.keyCode, event.downTime, event.action == KeyEvent.ACTION_UP, event.repeatCount > 0)) return true
-        if (host.recordingScreenshotShortcut || event.action != KeyEvent.ACTION_DOWN || !provider.translationPreferences.enabled) return false
-        val chord = screenshotShortcutFromEvent(event) ?: return false
+        if (host.recordingShortcut || event.action != KeyEvent.ACTION_DOWN || !provider.translationPreferences.enabled) return false
+        val chord = keyboardShortcutFromEvent(event) ?: return false
         val action = TranslationAction.entries.firstOrNull { provider.translationPreferences.binding(it) == chord.wireValue } ?: return false
         if (capture == null && action in setOf(TranslationAction.OCR, TranslationAction.SCREENSHOT)) return false
         host.translationShortcutPresses.claim(event.keyCode, event.downTime)
@@ -68,7 +67,6 @@ internal class TranslationWindow(
     }
     fun invoke(action: TranslationAction) {
         inputController.allowFocus()
-        initialized = true
         val host = provider.windowHost
         val target = model
         when (action) {
@@ -102,7 +100,7 @@ internal class TranslationWindow(
         }
     }
     fun back(): Boolean {
-        if (!initialized || !model.state.value.visible) return false
+        if (!visibleSession) return false
         if (provider.windowHost.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis())) model.close()
         return true
     }
@@ -125,7 +123,6 @@ internal class TranslationWindow(
             }
         }
         if (state.visible || previous != null) {
-            initialized = true
             val presented = if (state.visible) state else (previous ?: state).copy(visible = false, inputFocusRequest = 0)
             TranslationPanel(owner, presented, shown, ::key, inputController, presentation, detach = { height ->
                 runCatching { provider.windowHost.detachTranslation(sourceWindowId, height) }
@@ -134,6 +131,7 @@ internal class TranslationWindow(
             })
         }
     }
+    fun cancelInput() {dismissedKey=null;inputController.blur()}
     fun destroy() {
         presentation.close()
         if (!activity.isChangingConfigurations) provider.windowHost.translationSessions.release(sourceWindowId, this)

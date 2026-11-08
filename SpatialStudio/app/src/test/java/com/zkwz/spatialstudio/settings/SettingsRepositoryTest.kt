@@ -121,16 +121,16 @@ class SettingsRepositoryTest {
     @Test fun shortcutConflictsAndWriteFailuresPreserveBindingsAndUnknownFields() = runTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"future":17}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
-        assertFalse(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE, com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(133)).await())
+        assertFalse(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE, com.zkwz.spatialstudio.windowhost.KeyboardShortcut(133)).await())
         assertEquals(0, storage.writes)
-        assertTrue(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE, com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(29, 6)).await())
+        assertTrue(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE, com.zkwz.spatialstudio.windowhost.KeyboardShortcut(29, 6)).await())
         assertEquals(17, JSONObject(storage.text!!).getInt("future"))
         val before = storage.text
         storage.failWrite = true
         assertFalse(repo.resetScreenshotShortcuts().await())
         assertEquals(before,storage.text)
         repo.reload()
-        assertEquals(com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(29,6),repo.preferences().screenshot.capture)
+        assertEquals(com.zkwz.spatialstudio.windowhost.KeyboardShortcut(29,6),repo.preferences().screenshot.capture)
     }
 
     @Test fun defaultLockIsSeparatePersistentAndDoesNotEnableProtection() = runTest {
@@ -476,9 +476,9 @@ class SettingsRepositoryTest {
         val input = com.zkwz.spatialstudio.translation.TranslationAction.INPUT
         val google = com.zkwz.spatialstudio.translation.TranslationProvider.GOOGLE
         assertEquals(com.zkwz.spatialstudio.translation.TranslationPreferences(), repo.preferences().translation)
-        assertFalse(repo.saveTranslationShortcut(input, com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(131)).await())
+        assertFalse(repo.saveTranslationShortcut(input, com.zkwz.spatialstudio.windowhost.KeyboardShortcut(131)).await())
         assertFalse(repo.saveScreenshotShortcut(com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.CAPTURE,
-            com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(8, 4)).await())
+            com.zkwz.spatialstudio.windowhost.KeyboardShortcut(8, 4)).await())
         assertTrue(repo.saveTranslationShortcut(selection, null).await())
         assertTrue(repo.saveTranslationProvider(google, false).await())
         assertTrue(repo.saveTranslationEnabled(false).await())
@@ -519,7 +519,7 @@ class SettingsRepositoryTest {
         val storage = MemoryStorage("""{"schemaVersion":1,"screenshot.capture":"8:4"}""")
         val repo = SettingsRepository(storage, this, StandardTestDispatcher(testScheduler))
         val value = repo.preferences()
-        assertEquals(com.zkwz.spatialstudio.windowhost.ScreenshotShortcut(8,4), value.screenshot.capture)
+        assertEquals(com.zkwz.spatialstudio.windowhost.KeyboardShortcut(8,4), value.screenshot.capture)
         assertNull(value.translation.binding(com.zkwz.spatialstudio.translation.TranslationAction.SELECTION))
         assertEquals("9:4", value.translation.binding(com.zkwz.spatialstudio.translation.TranslationAction.INPUT))
         assertEquals(0, storage.writes)

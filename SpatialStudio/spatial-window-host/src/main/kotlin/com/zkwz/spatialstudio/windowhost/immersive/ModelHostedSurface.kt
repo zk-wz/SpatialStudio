@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
@@ -38,7 +37,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     val density=LocalDensity.current
     val renderDensity=androidx.compose.ui.unit.Density(density.density*window.hostDensityScale,density.fontScale)
     val requested by rememberUpdatedState(window.contentGeometry)
-    val raster=rememberModelHostRaster(scene,"content-${window.id.raw}",window.id)
+    val raster=rememberModelHostRaster(scene,scene.contentKey(window.id),window.id)
     val layer=rememberGraphicsLayer()
     androidx.compose.runtime.SideEffect {
         raster.effects={ModelHostEffect(window.occlusion.mask,window.occlusion.previousMask,window.occlusion.maskBlend,window.contentAlpha*window.occlusion.alpha)}
@@ -46,12 +45,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     DisposableEffect(raster,layer) {onDispose {raster.releaseSource(layer)}}
     val sourceRevision=remember(window) {androidx.compose.runtime.mutableLongStateOf(0L)}
     val requestFrame: ()->Unit=remember(window) {{sourceRevision.longValue++;Unit}}
-    DisposableEffect(window,layer) {
-        val capture: suspend ()->android.graphics.Bitmap={layer.toImageBitmap().asAndroidBitmap()}
-        window.captureHostLayer=capture
-        onDispose {if(window.captureHostLayer===capture)window.captureHostLayer=null}
-    }
-    val source=remember(window) {ModelPanelSourceSpace("content-${window.id.raw}")}
+    val source=remember(window) {ModelPanelSourceSpace(scene.contentKey(window.id))}
     ModelRasterScope(raster) {
         CompositionLocalProvider(LocalDensity provides renderDensity,LocalModelHostFrameRequest provides requestFrame,LocalModelPanelContext provides ModelPanelContext(scene.panels, window.id,window.contentGeometry,source=source)) {
             Box(Modifier.size(with(renderDensity){window.contentGeometry.widthPx.toDp()},with(renderDensity){window.contentGeometry.heightPx.toDp()}).onGloballyPositioned {source.update(it);raster.inputOrigin=it.positionInRoot()}.pointerInput(scene, window.id, blocked) {
@@ -59,8 +53,6 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue
-                        if((event.type==androidx.compose.ui.input.pointer.PointerEventType.Enter || event.type==androidx.compose.ui.input.pointer.PointerEventType.Move) &&
-                            event.changes.any {it.type==androidx.compose.ui.input.pointer.PointerType.Mouse})scene.hover(window.id)
                         if (blocked) event.changes.forEach { it.consume() }
                         else if (event.changes.any { it.pressed && !it.previousPressed })scene.activate(window.id)
                         if(event.changes.any {it.pressed && !it.previousPressed})scene.panels.dismissOutside(window.id,null)

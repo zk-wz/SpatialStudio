@@ -33,6 +33,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.roundToInt
+
+/** Host attachment content limit in dp; the same bound ModelWindow normalizes against. */
+internal const val MAX_HOST_PANEL_DP = 2048
+
+/**
+ * Real measured geometry of an attached tool, supplied by the Stage scene. [pose] is the measured
+ * Stage-owner-space transform used immediately for the accessory binding; [placement] is the same
+ * pose with an explicit Stage reference for later re-projection on another Stage. Its
+ * `pixelsPerMeter` must be `widthPx / measuredWidthM` so the independent window keeps the
+ * attached panel's exact physical size.
+ */
+internal data class TranslationDetachSeed(
+    val placement: ShellPresentationMemory,
+    val pose: ShellPose,
+    val widthPx: Int,
+    val heightPx: Int,
+)
 
 /**
  * The ONLY adapter between the app and PICO window containers. All container
@@ -57,10 +75,13 @@ class SpatialWindowHost(
     private val screenshotPinPixels = mutableMapOf<WindowId, Long>()
     private val screenshotPins = mutableMapOf<WindowId, java.io.File>()
     internal val translationSessions by lazy { TranslationSessions(TranslationViewModel.Factory(context.applicationContext as SpatialWindowHostProvider)) }
+    internal val contentSessions = HostContentSessions(context)
     private val translationActivities = mutableMapOf<WindowId, WeakReference<TranslationActivity>>()
-    internal val screenshotShortcutPresses = ScreenshotShortcutPresses()
-    internal val translationShortcutPresses = ScreenshotShortcutPresses()
-    var recordingScreenshotShortcut = false
+    internal val screenshotShortcutPresses = KeyboardShortcutPresses()
+    internal val translationShortcutPresses = KeyboardShortcutPresses()
+    /** A desktop chord claimed in Full keeps its Up out of Shared/content keyboards after handoff. */
+    internal val desktopShortcutPresses = KeyboardShortcutPresses()
+    var recordingShortcut = false
     private var pastingScreenshot = false
     private val screenshotScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val pinCleanup = java.util.concurrent.Executors.newSingleThreadExecutor()
@@ -88,6 +109,8 @@ class SpatialWindowHost(
         val previous = activity.window.callback
         val binding = object : android.view.Window.Callback by previous {
             override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+                if (desktopShortcutPresses.consumeExisting(event.keyCode, event.downTime,
+                        event.action == android.view.KeyEvent.ACTION_UP, event.repeatCount > 0)) return true
                 return shortcuts.key(event) || previous.dispatchKeyEvent(event)
             }
 
@@ -127,14 +150,61 @@ class SpatialWindowHost(
         }
     }
 
-    /** Rebind retained Guest models after a Stage Activity recreation, without reopening source PICO windows. */
+    /** Cold desktop members wait for the new Stage's real reference and a feasible layout. */
     internal fun recreateImmersiveEndpoints() {
         if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE || workspace.state.value.switching) return
-        registry.windows.value.values.toList().filter { it.state == WindowState.OPEN || it.state == WindowState.OPENING }.forEach { record ->
-            if (record.contentSource == WindowContentSource.LINUX) {
-                linuxSizing[record.windowId]?.effective?.let { workspace.presenter?.open(record.windowId, it) }
-            } else windowBundles[record.windowId]?.let { openTaggedContainer(record.windowId, record.containerName, record.tag, it) }
+        for (record in registry.windows.value.values) {
+            val id=record.windowId
+            if (id in workspace.desktop.state.value.membership && !contentSessions.playing(id)) continue
+            if (workspace.metadata.get(id,ShellMetadata.windowOptions)?.minimized==true && !contentSessions.playing(id)) continue
+            // A FLEX follower of a managed owner appears only once that owner is really visible;
+            // presentationChanged creates it then. This keeps a cold Stage from instancing every
+            // background follower. Real playback still protects the tool's own session.
+            val accessory=workspace.accessories.binding(id)
+            if(accessory?.policy==ShellAccessoryPolicy.FLEX &&
+                accessory.owner?.let {it in workspace.desktop.state.value.membership}==true &&
+                !contentSessions.playing(id)) continue
+            recreateImmersiveEndpoint(id)
         }
+    }
+    /**
+     * Cold sizing must not plan content the Host attachment cannot present: Linux keeps its real
+     * xdg bounds, host content additionally obeys the 2048dp attachment limit of this density.
+     * The cap truncates only the maximum; a real minimum above it cannot be presented at all.
+     */
+    internal fun immersiveWindowSizing(id: WindowId): LinuxWindowSizing? {
+        val record=registry.windows.value[id]?:return null
+        val base=linuxSizing[id]?.effective ?: windowBundles[id]?.let {bundle ->
+            if(!bundle.containsKey(BUNDLE_KEY_WINDOW_WIDTH) || !bundle.containsKey(BUNDLE_KEY_WINDOW_HEIGHT))null
+            else LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH),bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT))
+        } ?: return null
+        return if(record.contentSource==WindowContentSource.LINUX)base.normalized() else hostAttachmentSizing(base)
+    }
+    private fun hostAttachmentSizing(value: LinuxWindowSizing): LinuxWindowSizing? {
+        val normalized=value.normalized()
+        val maximum=(MAX_HOST_PANEL_DP*spatialDensity).roundToInt().coerceAtLeast(1)
+        if(normalized.minWidth>maximum || normalized.minHeight>maximum)return null
+        val maxWidth=minOf(normalized.maxWidth,maximum);val maxHeight=minOf(normalized.maxHeight,maximum)
+        return normalized.copy(width=normalized.width.coerceIn(normalized.minWidth,maxWidth),height=normalized.height.coerceIn(normalized.minHeight,maxHeight),
+            maxWidth=maxWidth,maxHeight=maxHeight)
+    }
+    internal fun recreateImmersiveEndpoint(id: WindowId): Boolean {
+        val record=registry.windows.value[id]?:return false
+        if(record.state!=WindowState.OPEN && record.state!=WindowState.OPENING)return false
+        val presenter=workspace.presenter?:return false
+        return try {
+            if(record.contentSource==WindowContentSource.LINUX)presenter.open(id,immersiveWindowSizing(id)?:return false)
+            else openTaggedContainer(id,record.containerName,record.tag,windowBundles[id]?:return false)
+            true
+        } catch(failure: Exception) {
+            StructuredLog.event(LogLevel.ERROR,Component.WINDOW_HOST,"desktop_restore",windowId=id.raw,result="presentation_unavailable",
+                fields=mapOf("reason" to failure.javaClass.simpleName))
+            false
+        }
+    }
+    /** Only a really committed host frame calls this; it becomes the cold-restore geometry. */
+    internal fun rememberHostSize(id: WindowId,width: Int,height: Int) {
+        windowBundles[id]?.apply {putInt(BUNDLE_KEY_WINDOW_WIDTH,width);putInt(BUNDLE_KEY_WINDOW_HEIGHT,height)}
     }
 
     fun initialLinuxWindowBudget(): InitialLinuxWindowBudget {
@@ -153,6 +223,8 @@ class SpatialWindowHost(
         registry.onClosed = { windowId ->
             workspace.forget(windowId)
             translationSessions.close(windowId)
+            contentSessions.close(windowId)
+            workspace.accessories.remove(windowId)
             translationActivities.remove(windowId)
             screenshotPinPixels.remove(windowId)
             screenshotPins.remove(windowId)?.let { file -> pinCleanup.execute { file.delete() } }
@@ -283,7 +355,10 @@ class SpatialWindowHost(
         if (registry.windows.value[id]?.presentationRevision != revision) return
         val normalized = sizing.normalized()
         linuxSizing[id]?.updateNatural(normalized)
-        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) return
+        if (workspace.state.value.mode == WorkspaceMode.IMMERSIVE) {
+            workspace.presenter?.constraintsChanged(id,normalized)
+            return
+        }
         PicoWindowSizing.updateSizing(id)
     }
 
@@ -448,18 +523,53 @@ class SpatialWindowHost(
     }
     internal fun translationActivityForDebug(id: WindowId): TranslationActivity? = if (BuildConfig.DEBUG) translationActivities[id]?.get() else null
 
-    /** Transfer the exact session; source closure cannot cancel the detached window's work. */
-    internal fun detachTranslation(source: WindowId, heightDp: Float): WindowId {
+    /**
+     * Transfer the exact session; source closure cannot cancel the detached window's work.
+     * [seed] is the real measured attached-tool geometry in Full Stage, so the new window keeps
+     * the attached panel's size and pose instead of jumping to the default front position.
+     * Shared Stage keeps the system transparent edge; Full Stage owns the window transform and
+     * adds no edge.
+     *
+     * The binding, placement and business size are written before [openTaggedContainer] so the
+     * first composition already reads its real owner and session; a failure rolls all three back.
+     */
+    internal fun detachTranslation(source: WindowId, heightDp: Float, seed: TranslationDetachSeed? = null): WindowId {
         val model = translationSessions.model(source)
         check(model.state.value.visible)
         check(registry.windows.value.values.count { it.contentSource == WindowContentSource.HOST_TRANSLATION } < 16)
+        val immersive = workspace.state.value.mode == WorkspaceMode.IMMERSIVE
+        // Full Stage must keep real pose continuity; never fall back to the default front position.
+        check(!immersive || seed != null) { "translation seed unavailable" }
+        val placement = seed?.placement?.let {
+            require(it.pixelsPerMeter.isFinite() && it.pixelsPerMeter > 0f) { "translation seed scale invalid" }
+            // Measured meters already contain the parent's visual scale; the new root starts at 1.
+            it.copy(visualScale = 1f)
+        }
+        if (immersive) {
+            requireNotNull(seed) { "translation seed unavailable" }
+            require(seed.widthPx > 0 && seed.heightPx > 0) { "translation seed size invalid" }
+        }
         val id = Ids.newWindowId()
         val spec = WindowContainerSpecs.TRANSLATION
         val tag = containerTag(sessionId.raw, id.raw)
-        val widthDp = model.state.value.widthDp
-        val edge = childWindowFrameConfig.edgePx(spatialDensity)
-        val width = (widthDp * spatialDensity).toInt() + edge * 2
-        val height = (heightDp * spatialDensity).toInt() + edge * 2
+        val edge = if (immersive) 0 else childWindowFrameConfig.edgePx(spatialDensity)
+        val widthDp: Float
+        val targetHeightDp: Float
+        val widthPx: Int
+        val heightPx: Int
+        if (immersive) {
+            widthPx = checkNotNull(seed).widthPx
+            heightPx = checkNotNull(seed).heightPx
+            widthDp = widthPx / spatialDensity
+            targetHeightDp = heightPx / spatialDensity
+        } else {
+            widthDp = model.state.value.widthDp
+            targetHeightDp = heightDp
+            widthPx = (widthDp * spatialDensity).toInt()
+            heightPx = (targetHeightDp * spatialDensity).toInt()
+        }
+        val width = widthPx + edge * 2
+        val height = heightPx + edge * 2
         val bundle = Bundle().apply {
             putString(BUNDLE_KEY_WINDOW_ID, id.raw)
             putInt(BUNDLE_KEY_WINDOW_WIDTH, width)
@@ -468,18 +578,99 @@ class SpatialWindowHost(
         }
         registry.onOpenRequested(id, WindowContentSource.HOST_TRANSLATION, spec.containerName, tag, PARENT_ID_MAIN,
             title = context.getString(R.string.translation_title))
-        translationSessions.transfer(source, id)
+        var transferred = false
         try {
+            translationSessions.transfer(source, id)
+            transferred = true
+            if (immersive) {
+                val realPlacement = checkNotNull(placement)
+                check(workspace.rememberPresentation(id,realPlacement)) { "translation seed rejected" }
+                // The measured Stage pose is already owner-space; the saved copy carries its reference.
+                val windowPose = checkNotNull(seed).pose.copy(scale = 1f)
+                val ownerPose = checkNotNull(workspace.presenter?.presentationPose(source)) {
+                    "translation owner pose unavailable"
+                }
+                check(workspace.accessories.detach(id, source, windowPose, ownerPose)) {
+                    "translation binding rejected"
+                }
+            }
+            // The hosted composition reads the transferred business size on its first frame.
+            model.resize(widthDp, targetHeightDp)
             openTaggedContainer(id, spec.containerName, tag, bundle)
-            model.resize(widthDp, heightDp)
             registry.onContainerOpened(id)
             translationSessions.forgetEndpoint(id)
         } catch (failure: Exception) {
-            translationSessions.transfer(id, source)
+            workspace.accessories.attached(id)
+            workspace.forget(id)
+            if (transferred) runCatching { translationSessions.transfer(id, source) }
             registry.onContainerClosed(id)
             throw failure
         }
         return id
+    }
+
+    /**
+     * Reattaches a detached translation session to its still-open source window.
+     * The session store and content move before the detached window closes, so the
+     * registry close callback cannot destroy it. Never overwrites the owner's content.
+     */
+    internal fun attachTranslation(detached: WindowId): Boolean {
+        if (workspace.state.value.switching) return false
+        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE) return false
+        val binding = workspace.accessories.binding(detached) ?: return false
+        val owner = binding.owner ?: return false
+        val record = registry.windows.value[detached] ?: return false
+        if (record.contentSource != WindowContentSource.HOST_TRANSLATION || record.state == WindowState.CLOSING) return false
+        val ownerRecord = registry.windows.value[owner] ?: return false
+        if (ownerRecord.state == WindowState.CLOSING || ownerRecord.state == WindowState.CLOSED) return false
+        val model = translationSessions.existing(detached) ?: return false
+        if (!translationSessions.owns(detached, model) || !model.state.value.visible) return false
+        // Capacity and overwrite check: the owner must not be showing or holding another translation.
+        translationSessions.existing(owner)?.let { target ->
+            val state = target.state.value
+            if (state.visible || state.text.isNotBlank() || state.image != null || state.results.isNotEmpty()) return false
+            translationSessions.close(owner)
+        }
+        try {
+            translationSessions.transfer(detached, owner)
+        } catch (_: IllegalStateException) {
+            return false
+        }
+        try {
+            model.show()
+            workspace.accessories.attached(detached)
+            closeWindow(detached)
+        } catch (failure: Exception) {
+            workspace.accessories.restore(binding)
+            runCatching { translationSessions.transfer(owner, detached) }
+            throw failure
+        }
+        // The attached panel is drawn by the owner's focused composition.
+        workspace.presenter?.restore(owner)
+        return true
+    }
+
+    /**
+     * The only policy entry point exposed to hosted tool UI. Full Stage and the real window
+     * identities are validated here; the Stage follower supplies the actual presented poses.
+     * FIXED is the existing session transfer back into the owner, not a stored enum value.
+     */
+    internal fun setAccessoryPolicy(window: WindowId, policy: ShellAccessoryPolicy): Boolean {
+        val state = workspace.state.value
+        if (state.mode != WorkspaceMode.IMMERSIVE || state.switching) return false
+        val record = registry.windows.value[window] ?: return false
+        if (record.contentSource != WindowContentSource.HOST_TRANSLATION) return false
+        if (record.state != WindowState.OPEN && record.state != WindowState.OPENING) return false
+        val binding = workspace.accessories.binding(window)
+        if (policy == ShellAccessoryPolicy.FIXED) {
+            return binding != null && attachTranslation(window)
+        }
+        if (policy == ShellAccessoryPolicy.FLEX) {
+            val owner = binding?.owner ?: return false
+            val ownerRecord = registry.windows.value[owner] ?: return false
+            if (ownerRecord.state != WindowState.OPEN && ownerRecord.state != WindowState.OPENING) return false
+        }
+        return workspace.accessories.requestPolicy(window, policy)
     }
 
     /** Takes ownership only after the container open succeeds. No guest process/session is created. */
@@ -669,8 +860,15 @@ class SpatialWindowHost(
         mediaControls.remove(windowId, endpoint)
     }
 
-    fun controlMediaPlayer(windowId: WindowId, command: MediaCommand): MediaPlaybackSnapshot? =
-        mediaControls[windowId]?.execute(command)
+    fun controlMediaPlayer(windowId: WindowId, command: MediaCommand): MediaPlaybackSnapshot? {
+        if (workspace.state.value.mode != WorkspaceMode.IMMERSIVE) return mediaControls[windowId]?.execute(command)
+        if (command == MediaCommand.Close) {
+            val snapshot = contentSessions.mediaSnapshot(windowId) ?: return null
+            closeWindow(windowId)
+            return snapshot
+        }
+        return contentSessions.controlMedia(windowId, command)
+    }
 
     fun selectMediaLibraryFileForDebug(windowId: WindowId, relativePath: String): Boolean =
         BuildConfig.DEBUG && mediaControls[windowId]?.selectLibraryMediaForDebug(relativePath) == true
@@ -695,13 +893,13 @@ class SpatialWindowHost(
             val presenter = checkNotNull(workspace.presenter) { "immersive endpoint unavailable" }
             val sizing = LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH, 1200), bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT, 800)).normalized()
             when (registry.windows.value[id]?.contentSource) {
-                WindowContentSource.HOST_RENDER_DEMO -> presenter.openHost(id,sizing) {com.pico.spatial.ui.design.PicoTheme {RenderComparisonBody()}}
-                WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) { HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "/home/spatialdesktop") }
-                WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {
+                WindowContentSource.HOST_RENDER_DEMO -> presenter.openHost(id,sizing) {contentSessions.Content(id) {com.pico.spatial.ui.design.PicoTheme {RenderComparisonBody()}}}
+                WindowContentSource.HOST_FILES -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedFileManager(id, bundle.getString(BUNDLE_KEY_FILE_DIRECTORY) ?: "/home/spatialdesktop")}}
+                WindowContentSource.HOST_MEDIA -> presenter.openHost(id, sizing) {contentSessions.Content(id) {
                     HostedMedia(this, id, bundle.getString(BUNDLE_KEY_MEDIA_PATH), bundle.getString(BUNDLE_KEY_MEDIA_BENCHMARK_DECODE)?.let { MediaBenchmarkDecode.valueOf(it) })
-                }
-                WindowContentSource.HOST_IMAGE -> presenter.openHost(id, sizing) { HostedImage(checkNotNull(screenshotPins[id])) }
-                WindowContentSource.HOST_TRANSLATION -> presenter.openHost(id, sizing) { HostedTranslation(this, id) }
+                }}
+                WindowContentSource.HOST_IMAGE -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedImage(checkNotNull(screenshotPins[id]))}}
+                WindowContentSource.HOST_TRANSLATION -> presenter.openHost(id, sizing) {contentSessions.Content(id) {HostedTranslation(this, id)}}
                 else -> error("unsupported immersive content source")
             }
             return

@@ -1,0 +1,5 @@
+<resources>
+    <string name="shell_interaction_settings_title">Spatial interaction</string>
+    <string name="shell_gaze_cursor_settings_enabled">Gaze cursor</string>
+    <string name="shell_gaze_cursor_settings_description">Shows a smoothed gaze indicator in immersive mode without changing click targets.</string>
+</resources>

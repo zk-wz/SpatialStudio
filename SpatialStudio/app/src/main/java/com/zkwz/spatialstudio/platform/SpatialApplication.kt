@@ -177,6 +177,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
     override val screenshotPreferences: com.zkwz.spatialstudio.windowhost.ScreenshotPreferences
         get() = graph.settings.snapshot.value.let { if (it.ready) it.values.screenshot else com.zkwz.spatialstudio.windowhost.ScreenshotPreferences(enabled = false) }
+    override val desktopPreferences get() = graph.settings.snapshot.value.values.desktop
+    override val desktopSettings get() = graph.settings.snapshot.filter { it.ready }.map { it.values.desktop }.distinctUntilChanged()
 
     override fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? {
         if (bytes.size !in 8..(16 * 1024 * 1024) || !bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119,80,78,71,13,10,26,10))) return null
@@ -224,6 +226,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
     override val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowHandProtection }.distinctUntilChanged()
+
+    override val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.immersiveGazeCursorEnabled }.distinctUntilChanged()
 
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowDragScroll }.distinctUntilChanged()

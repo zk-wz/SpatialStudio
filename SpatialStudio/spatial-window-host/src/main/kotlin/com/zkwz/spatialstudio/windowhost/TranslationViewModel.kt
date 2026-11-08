@@ -72,6 +72,8 @@ internal class TranslationViewModel(private val service: TranslationBackend, pre
         mutable.value = contentState(onlyRecognize = onlyRecognize).copy(inputFocusRequest = ++focusSequence)
     }
     fun togglePanel() { if (state.value.visible) close() else open() }
+    /** Reattaches the retained session to a panel without discarding its input or results. */
+    fun show() { if (!state.value.visible) mutable.update { it.copy(visible = true) } }
     fun close() { invalidate(); mutable.value = fresh() }
     fun resize(width: Float, height: Float) { mutable.update { it.copy(widthDp = width.coerceIn(300f, translationMaxWidthDp), heightDp = height.coerceIn(240f, 1200f)) } }
     fun edit(text: String) {

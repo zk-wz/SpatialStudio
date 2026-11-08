@@ -1,0 +1,219 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
+
+internal sealed interface ShellTargetId {
+    data class Window(val id: WindowId) : ShellTargetId
+    data class Region(val id: ShellRegionId) : ShellTargetId
+}
+internal enum class ShellPoseDriver { DIRECT, RESIZE, ACCESSORY, DESKTOP }
+internal class ShellPoseLease internal constructor(val target: ShellTargetId, val driver: ShellPoseDriver,
+    internal val epoch: Long, private val scheduler: ShellFrameScheduler) : AutoCloseable {
+    val valid get() = scheduler.valid(this)
+    override fun close() = scheduler.release(this)
+}
+internal data class ShellTransitionTarget(val id: ShellTargetId, val pose: ShellPose, val alpha: Float = 1f)
+internal data class ShellTransitionBatch(val targets: List<ShellTransitionTarget>, val reducedMotion: Boolean = false)
+
+/** The Stage's only final pose writer. Existing SpatialView frames remain its only clock. */
+internal class ShellFrameScheduler : AutoCloseable {
+    private class Entry(initial: ShellPose, val present: (Vector3, Quat, Float, Float) -> Unit) {
+        val motion = ShellMotion(initial)
+        val alpha = ShellScalarMotion(1f)
+        var lease: ShellPoseLease? = null
+        var pending: ShellTransitionTarget? = null
+        var pendingReduced = false
+        var dirty = false
+    }
+    private val entries = LinkedHashMap<ShellTargetId, Entry>()
+    private val observers = ArrayList<(Long) -> Unit>(0)
+    /** Stable for the whole tick; rebuilt only when registration changes, so a tick never copies it. */
+    private var observerSnapshot: Array<(Long) -> Unit> = emptyArray()
+    private var nextEpoch = 1L
+    private var now = 0L
+    /** Once the Stage configures motion, its preference is the only authority over batches. */
+    private var reducedOverride: Boolean? = null
+    private var clockStarted = false
+    private var pausedAt: Long? = null
+    private var closed = false
+    val targetCount get() = entries.size
+    val leaseCount get() = entries.values.count { it.lease != null }
+    val motionCount get() = entries.values.count { it.motion.running || it.alpha.running }
+    val observerCount get() = observerSnapshot.size
+    fun leases(driver: ShellPoseDriver) = entries.values.count { it.lease?.driver == driver }
+    fun currentLease(target: ShellTargetId): ShellPoseLease? = entries[target]?.lease
+
+    fun bindWindow(window: ModelWindow): AutoCloseable = bind(window.poseTarget, window.shellPose()) { p, q, s, a ->
+        window.applyPresentedPose(p, q, s)
+        window.applyDesktopAlpha(a)
+    }
+
+    fun bind(target: ShellTargetId, initial: ShellPose, present: (Vector3, Quat, Float, Float) -> Unit): AutoCloseable {
+        check(!closed)
+        val entry = Entry(initial, present)
+        // A target bound while the Stage is paused joins the same frozen clock, so resume translates it too.
+        pausedAt?.let { entry.motion.pause(it); entry.alpha.pause(it) }
+        entries.put(target, entry)?.lease = null
+        return AutoCloseable { if (entries[target] === entry) remove(target) }
+    }
+
+    /**
+     * One driver owns a target. A desktop-level request may preempt a running desktop lease (new
+     * epoch) but never an active direct/resize/accessory gesture.
+     */
+    fun acquire(target: ShellTargetId, driver: ShellPoseDriver): ShellPoseLease? {
+        val entry = entries[target] ?: return null
+        val old = entry.lease
+        if (old != null && old.driver != driver && driver != ShellPoseDriver.DIRECT && driver != ShellPoseDriver.RESIZE &&
+            old.driver != ShellPoseDriver.DESKTOP) return null
+        entry.motion.interrupt()
+        entry.pending = null
+        entry.dirty = true
+        return ShellPoseLease(target, driver, nextEpoch++, this).also { entry.lease = it }
+    }
+
+    fun valid(lease: ShellPoseLease): Boolean = entries[lease.target]?.lease === lease && !closed
+    internal fun release(lease: ShellPoseLease) { entries[lease.target]?.takeIf { it.lease === lease }?.lease = null }
+
+    fun presentDirect(lease: ShellPoseLease, position: Vector3, rotation: Quat, scale: Float, alpha: Float? = null): Boolean {
+        if (!valid(lease)) return false
+        val entry = entries.getValue(lease.target)
+        entry.motion.snap(ShellPose(position, rotation, scale))
+        if(alpha!=null)entry.alpha.target(alpha,now,reduced=true)
+        entry.pending = null
+        entry.dirty = false
+        entry.present(position, rotation, scale, entry.alpha.value)
+        return true
+    }
+    /** Opacity handoff does not take a captured pose lease from its owner. */
+    fun setAlpha(target: ShellTargetId,alpha: Float) {
+        val entry=entries[target]?:return
+        entry.alpha.target(alpha,now,reduced=true)
+        val pose=entry.motion.presented
+        entry.present(pose.position,pose.rotation,pose.scale,entry.alpha.value)
+    }
+    /** A desktop handoff retires prior replay ownership but keeps the current pose trajectory. */
+    fun fade(target: ShellTargetId,alpha: Float): Boolean {
+        val entry=entries[target]?:return false
+        if(entry.lease?.driver?.let {it!=ShellPoseDriver.DESKTOP}==true)return false
+        entry.lease=ShellPoseLease(target,ShellPoseDriver.DESKTOP,nextEpoch++,this)
+        entry.pending?.let {entry.pending=it.copy(alpha=alpha)}
+        entry.alpha.target(alpha,now,reducedOverride==true)
+        entry.dirty=true
+        return true
+    }
+
+    /**
+     * The Stage's motion preference, set from its frame loop so batches queued by older plans
+     * cannot override a newer setting. Enabling reduced motion completes desktop tracks that are
+     * already running instead of leaving them to finish at their own pace; captured direct and
+     * resize poses keep their lease and value, while the opacity handoff channel finishes for any
+     * driver. Nothing is written here: [tick] presents the next real frame.
+     */
+    fun configureMotion(reduced: Boolean) {
+        if (reducedOverride == reduced) return
+        reducedOverride = reduced
+        for (entry in entries.values) {
+            if (entry.pending != null) entry.pendingReduced = reduced
+            if (!reduced) continue
+            if (entry.lease?.driver == ShellPoseDriver.DESKTOP) entry.motion.finish()
+            entry.alpha.finish()
+            entry.dirty = true
+        }
+    }
+
+    /**
+     * Retargets desktop motion. A normal batch renews the desktop epoch without resetting the
+     * current value or velocity; [owner] lets a bounded replayer keep its own lease while it
+     * submits. Any other desktop submit therefore invalidates that replayer. A Stage-wide
+     * [configureMotion] preference wins over the batch flag.
+     */
+    fun submit(batch: ShellTransitionBatch, owner: ShellPoseLease? = null) {
+        if (closed) return
+        val reduced = reducedOverride ?: batch.reducedMotion
+        for (target in batch.targets) {
+            val entry = entries[target.id] ?: continue
+            val lease = entry.lease
+            if (lease != null && lease.driver != ShellPoseDriver.DESKTOP) continue
+            // Ownership is renewed now; a not-yet-started clock only defers the target's epoch.
+            if (lease == null || lease !== owner) entry.lease = ShellPoseLease(target.id, ShellPoseDriver.DESKTOP, nextEpoch++, this)
+            if (!clockStarted) { entry.pending = target; entry.pendingReduced = reduced; entry.dirty = true; continue }
+            entry.motion.target(target.pose, now, reduced)
+            entry.alpha.target(target.alpha, now, reduced)
+            entry.dirty = true
+        }
+    }
+
+    fun moving(target: ShellTargetId): Boolean = entries[target]?.let { it.motion.running || it.alpha.running } == true
+
+    fun tick(nowNanos: Long) {
+        // A paused Stage never advances its presented clock; resume translates the frozen epoch.
+        if (closed || pausedAt != null) return
+        now = nowNanos
+        if (!clockStarted) {
+            clockStarted = true
+            for (entry in entries.values) entry.pending?.let { target ->
+                entry.pending = null
+                entry.motion.target(target.pose, nowNanos, entry.pendingReduced)
+                entry.alpha.target(target.alpha, nowNanos, entry.pendingReduced)
+            }
+        }
+        for (entry in entries.values) {
+            if (entry.lease?.driver != ShellPoseDriver.DESKTOP && !entry.dirty && !entry.alpha.running) continue
+            val changed = entry.motion.tick(nowNanos)
+            val oldAlpha = entry.alpha.value
+            entry.alpha.tick(nowNanos)
+            if (changed || oldAlpha != entry.alpha.value || entry.dirty) {
+                val pose = entry.motion.presented
+                entry.present(pose.position, pose.rotation, pose.scale, entry.alpha.value)
+                entry.dirty = false
+            }
+        }
+        // A snapshot listener may close itself mid-tick; every observer still sees this frame once.
+        val snapshot = observerSnapshot
+        if (snapshot.isNotEmpty()) for (observer in snapshot) observer(nowNanos)
+    }
+
+    fun registerFrameObserver(listener: (Long) -> Unit): AutoCloseable {
+        check(!closed)
+        observers += listener
+        observerSnapshot = observers.toTypedArray()
+        return ObserverRegistration(this, listener)
+    }
+
+    private fun unregisterFrameObserver(listener: (Long) -> Unit) {
+        observers.remove(listener)
+        observerSnapshot = observers.toTypedArray()
+    }
+
+    /** Holds no strong reference to the Stage, so a debug observer cannot retain an Activity. */
+    private class ObserverRegistration(scheduler: ShellFrameScheduler, private val listener: (Long) -> Unit) : AutoCloseable {
+        private val scheduler = java.lang.ref.WeakReference(scheduler)
+        override fun close() { scheduler.get()?.unregisterFrameObserver(listener) }
+    }
+
+    fun pause(nowNanos: Long) {
+        if (pausedAt != null) return
+        // Freeze at the last frame this Stage actually presented; never at an arbitrary wall clock.
+        val at = if (clockStarted) now else nowNanos
+        pausedAt = at; now = at
+        for (entry in entries.values) { entry.motion.pause(at); entry.alpha.pause(at) }
+    }
+
+    fun resume(nowNanos: Long) {
+        if (pausedAt == null) return
+        for (entry in entries.values) { entry.motion.resume(nowNanos); entry.alpha.resume(nowNanos) }
+        now = nowNanos; pausedAt = null
+    }
+
+    fun remove(target: ShellTargetId) { entries.remove(target)?.lease = null }
+
+    override fun close() {
+        closed = true
+        observers.clear()
+        observerSnapshot = emptyArray()
+        entries.clear()
+    }
+}

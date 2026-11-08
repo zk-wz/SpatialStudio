@@ -1,0 +1,265 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import kotlin.math.*
+
+/** Integer slots obey real per-window pixel constraints; fixed content may leave empty slot space. */
+internal class ShellTilingLayout : ShellLayoutStrategy {
+    private data class Axis(val minimum: Int, val maximum: Int, val preferred: Int)
+
+    private fun axis(fact: ShellWindowFacts, width: Boolean, allowResize: Boolean = true): Axis? {
+        if (!fact.pixelsPerMeter.isFinite() || fact.pixelsPerMeter <= 0f) return null
+        val sizing = fact.sizing
+        val minimum = if (width) sizing.minWidth else sizing.minHeight
+        val maximum = if (width) sizing.maxWidth else sizing.maxHeight
+        val natural = if (width) sizing.width else sizing.height
+        val fixed = !allowResize || minimum == maximum
+        if (natural <= 0 || minimum <= 0 || maximum < minimum || fixed && natural !in minimum..maximum) return null
+        val low = if (width) ShellDesktopDefaults.MIN_WIDTH else ShellDesktopDefaults.MIN_HEIGHT
+        val high = if (width) ShellDesktopDefaults.MAX_WIDTH else ShellDesktopDefaults.MAX_HEIGHT
+        val unit = fact.pixelsPerMeter.toDouble() * ShellDesktopDefaults.CELL_M
+        // A fixed axis or a frozen transaction keeps natural pixels; only the integer slot pads.
+        val minCells = max(low, ceil((if (fixed) natural else minimum) / unit - 1e-7).toInt())
+        val maxCells = if (fixed) high else min(high, floor(maximum / unit + 1e-7).toInt())
+        if (minCells > maxCells) return null
+        return Axis(minCells, maxCells, floor(natural / unit + .5).toInt().coerceIn(minCells, maxCells))
+    }
+
+    internal fun widthRange(facts: List<ShellWindowFacts>): IntRange? {
+        if (facts.isEmpty()) return null
+        val axes = facts.map { axis(it, true) ?: return null }
+        val minimum = axes.maxOf { it.minimum }
+        val maximum = axes.minOf { it.maximum }
+        return if (minimum <= maximum) minimum..maximum else null
+    }
+
+    internal fun heightRange(fact: ShellWindowFacts): IntRange? =
+        axis(fact, false)?.let { it.minimum..it.maximum }
+
+    /**
+     * Constrained proportional allocation. Locked heights are explicit user edits and stay exact
+     * whenever every minimum still fits; residual cells go in original member order.
+     */
+    internal fun allocateHeights(minimum: IntArray, maximum: IntArray, preferred: IntArray, capacity: Int,
+        locked: BooleanArray = BooleanArray(minimum.size)): IntArray? {
+        val n = minimum.size
+        if (maximum.size != n || preferred.size != n || locked.size != n || capacity < 0) return null
+        if (minimum.indices.any { minimum[it] > maximum[it] }) return null
+        if (minimum.sum() > capacity) return null
+        if (locked.indices.any { locked[it] && preferred[it] !in minimum[it]..maximum[it] }) return null
+        val desired = IntArray(n) { preferred[it].coerceIn(minimum[it], maximum[it]) }
+        if (desired.sum() <= capacity) return desired
+        var lockedSum = 0
+        for (i in 0 until n) if (locked[i]) lockedSum += desired[i]
+        if (lockedSum + minimum.indices.filter { !locked[it] }.sumOf { minimum[it] } > capacity) return null
+        val values = DoubleArray(n) { if (locked[it]) desired[it].toDouble() else minimum[it].toDouble() }
+        val fixed = locked.copyOf()
+        var remaining = capacity.toDouble() - lockedSum
+        while (true) {
+            var weights = 0.0
+            for (i in 0 until n) if (!fixed[i]) weights += desired[i]
+            if (weights == 0.0) break
+            var changed = false
+            for (i in 0 until n) if (!fixed[i]) {
+                val share = remaining * desired[i] / weights
+                if (share < minimum[i] || share > maximum[i]) {
+                    values[i] = share.coerceIn(minimum[i].toDouble(), maximum[i].toDouble())
+                    fixed[i] = true; changed = true
+                }
+            }
+            if (!changed) {
+                for (i in 0 until n) if (!fixed[i]) values[i] = remaining * desired[i] / weights
+                break
+            }
+            remaining = capacity.toDouble()
+            for (i in 0 until n) if (fixed[i]) remaining -= values[i]
+        }
+        val result = IntArray(n) { floor(values[it] + 1e-7).toInt().coerceIn(minimum[it], maximum[it]) }
+        var extra = capacity - result.sum()
+        for (i in 0 until n) if (extra > 0 && !locked[i] && result[i] < maximum[i]) { result[i]++; extra-- }
+        return result.takeIf { extra >= 0 }
+    }
+
+    /** Each axis independently: fixed pixels stay natural, the flexible axis follows the slot. */
+    private fun contentSize(fact: ShellWindowFacts, slotWidthM: Double, heightCells: Int,
+        allowResize: Boolean): ShellContentSize {
+        // A frozen transaction returns the real current pixels; the slot only pads, never resizes.
+        if (fact.minimized || !allowResize) return ShellContentSize(fact.sizing.width, fact.sizing.height)
+        val sizing = fact.sizing
+        val ppm = fact.pixelsPerMeter.toDouble()
+        val width = if (sizing.minWidth == sizing.maxWidth) sizing.width
+            else (slotWidthM * ppm).roundToInt().coerceIn(sizing.minWidth, sizing.maxWidth)
+        val height = if (sizing.minHeight == sizing.maxHeight) sizing.height
+            else (heightCells * ShellDesktopDefaults.CELL_M * ppm).roundToInt()
+                .coerceIn(sizing.minHeight, sizing.maxHeight)
+        return ShellContentSize(width, height)
+    }
+
+    override fun plan(input: ShellLayoutInput): ShellPlanResult {
+        val target = input.target
+        val rows = target.topology.rows
+        if (!input.preferences.valid() || target.mode != ShellDesktopMode.TILED || rows.isEmpty())
+            return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+        // A frozen repair transacts real pixels, so it never reuses integer slots from the seed.
+        val seed = input.geometrySource?.tiledGeometry?.takeIf { input.allowResize }
+        val priorRows = input.geometrySource?.topology?.topology
+        // Min/restore and every structural edit name their row directly; no per-member change scan.
+        val invalidated = if (input.invalidated.isEmpty()) emptySet<ShellWorkspaceId>() else
+            HashSet<ShellWorkspaceId>(input.invalidated.size).also { workspaces ->
+                for (id in input.invalidated) (target.membership[id] as? ShellMembership.Tiled)?.let { workspaces += it.workspace }
+            }
+        val plans = LinkedHashMap<WindowId, ShellPlannedWindow>()
+        val memories = ArrayList<WindowMetadataMutation>()
+        val solvedRows = ArrayList<ShellDesktopRow>(rows.size)
+        val geometryRows=LinkedHashMap<ShellWorkspaceId,ShellTiledRowGeometry>()
+        for (row in rows) {
+            // The prior plan already solved this exact column list: reuse its slots and cold entries.
+            val reused = seed?.let { geometry ->
+                val priorRow = priorRows?.let { prior -> prior.rowPositions[row.id]?.let { prior.rows[it] } }
+                val rowGeometry = geometry.rows[row.id]
+                if (rowGeometry != null && row.id !in invalidated && priorRow != null && row.columns === priorRow.columns)
+                    rowGeometry to geometry else null
+            }
+            if (reused != null) {
+                val (rowGeometry, geometry) = reused
+                for (id in rowGeometry.ids) plans[id] = geometry.windows.getValue(id)
+                geometryRows[row.id] = rowGeometry
+                solvedRows += row
+                continue
+            }
+            if (row.columns.isEmpty()) return ShellPlanResult.Rejected(ShellPlanRejection.EMPTY_SELECTION)
+            val solvedColumns = ArrayList<ShellColumn>(row.columns.size)
+            val rowIds = ArrayList<WindowId>()
+            val rowRects = ArrayList<ShellRect>()
+            var left = 0.0
+            for ((columnOrder, column) in row.columns.withIndex()) {
+                if (column.members.isEmpty()) return ShellPlanResult.Rejected(ShellPlanRejection.EMPTY_SELECTION)
+                val ids = column.members.map { it.id }
+                val facts = ids.map { input.facts[it] ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(it)) }
+                facts.firstOrNull { !it.constraintsValid }?.let { return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(it.id)) }
+                val widths = facts.map { axis(it, true, input.allowResize) ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(it.id)) }
+                val minimumWidth = widths.maxOf { it.minimum }
+                val maximumWidth = widths.minOf { it.maximum }
+                if (minimumWidth > maximumWidth) return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                val preferredWidth = floor(widths.map { it.preferred }.average() + .5).toInt().coerceIn(minimumWidth, maximumWidth)
+                val width = when {
+                    column.widthCells <= 0 -> preferredWidth
+                    column.widthCells in minimumWidth..maximumWidth -> column.widthCells
+                    column.widthLocked -> return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                    // A remembered width that current constraints no longer allow is re-derived, not guessed.
+                    else -> preferredWidth
+                }
+                val slotWidthM = width * ShellDesktopDefaults.CELL_M
+                for (fact in facts) {
+                    if (fact.sizing.minWidth == fact.sizing.maxWidth && fact.widthM > slotWidthM + 1e-6)
+                        return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(fact.id))
+                }
+                val overhead = facts.sumOf { it.topExtentM + if (it.minimized) 0.0 else it.accessoryBottomM } +
+                    ShellDesktopDefaults.GAP_M * (facts.size - 1)
+                val capacity = floor((ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M - overhead) /
+                    ShellDesktopDefaults.CELL_M + 1e-7).toInt()
+                if (capacity < 0) return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                val allocation = IntArray(facts.size)
+                val active = facts.indices.filter { !facts[it].minimized }
+                if (active.isNotEmpty()) {
+                    val heightAxes = facts.map { axis(it, false, input.allowResize) ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(it.id)) }
+                    val minimum = IntArray(active.size) { heightAxes[active[it]].minimum }
+                    val maximum = IntArray(active.size) { heightAxes[active[it]].maximum }
+                    val preferred = IntArray(active.size) { slotIndex ->
+                        val member = column.members[active[slotIndex]]
+                        member.heightCells.takeIf { it > 0 } ?: heightAxes[active[slotIndex]].preferred
+                    }
+                    val locked = BooleanArray(active.size) { column.members[active[it]].heightLocked }
+                    val solved = allocateHeights(minimum, maximum, preferred, capacity, locked)
+                        ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                    for (index in active.indices) allocation[active[index]] = solved[index]
+                }
+                val heights = IntArray(facts.size) { index ->
+                    val slot = column.members[index]
+                    when {
+                        !facts[index].minimized -> allocation[index]
+                        slot.heightCells > 0 -> slot.heightCells
+                        else -> axis(facts[index], false)?.preferred ?: ShellDesktopDefaults.MIN_HEIGHT
+                    }
+                }
+                val sizes = facts.mapIndexed { index, fact -> contentSize(fact, slotWidthM, heights[index], input.allowResize) }
+                // A shared column must also cover the outboard frame and panels on its widest side.
+                var columnWidth = slotWidthM
+                for ((index, fact) in facts.withIndex()) {
+                    if (fact.minimized) continue
+                    val body = sizes[index].width / fact.pixelsPerMeter.toDouble()
+                    columnWidth = max(columnWidth, body + 2 * max(fact.accessoryLeftM, fact.accessoryRightM))
+                }
+                val columnCenterX = left + columnWidth / 2
+                var top = ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M / 2
+                for ((index, fact) in facts.withIndex()) {
+                    val size = sizes[index]
+                    val band = if (fact.minimized) 0.0 else allocation[index] * ShellDesktopDefaults.CELL_M
+                    // One complete slot rect covers padding, title band, panels and corner/frame bounds.
+                    val slotHeight = fact.topExtentM + band + (if (fact.minimized) 0.0 else fact.accessoryBottomM)
+                    val rect = ShellRect(columnCenterX, top - slotHeight / 2, columnWidth, slotHeight)
+                    rowIds += fact.id
+                    rowRects += rect
+                    plans[fact.id] = ShellPlannedWindow(fact.id, rect, size, null, false)
+                    memories += WindowMetadataMutation.Put(fact.id, ShellMetadata.tiledLayout,
+                        ShellTiledLayoutMemory(row.id.raw, column.id.raw, columnOrder, index, width, heights[index]))
+                    top -= fact.topExtentM + band +
+                        (if (fact.minimized) 0.0 else fact.accessoryBottomM) + ShellDesktopDefaults.GAP_M
+                }
+                solvedColumns += column.copy(widthCells = width,
+                    members = column.members.mapIndexed { index, slot -> slot.copy(heightCells = heights[index]) })
+                left += columnWidth + ShellDesktopDefaults.GAP_M
+            }
+            geometryRows[row.id]=ShellTiledRowGeometry(rowIds,rowRects)
+            solvedRows += row.copy(columns=solvedColumns)
+        }
+        return reproject(input.copy(target=target.withTopology(rows=solvedRows)),ShellTiledGeometry(plans,geometryRows),memories)
+    }
+
+    /** A viewport-only command reuses validated integer slots and their binary indices. */
+    fun reproject(input: ShellLayoutInput,geometry: ShellTiledGeometry,
+        memories: List<WindowMetadataMutation> = emptyList()): ShellPlanResult {
+        if(!input.preferences.valid())return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+        val target=input.target
+        val row=target.activeRow?.let { target.topology.rowPositions[it] }?.let { target.rows[it] }
+            ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+        val data=geometry.rows.getValue(row.id)
+        val viewport=ShellCurvedViewport(input.preferences)
+        var origin=row.viewportX
+        val navigation=input.navigation
+        val wanted=navigation?.center?:navigation?.reveal
+        if(wanted!=null) {
+            if((target.membership[wanted] as? ShellMembership.Tiled)?.workspace!=row.id)
+                return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(wanted))
+            val rect=geometry.windows.getValue(wanted).rect
+            origin=(if(navigation?.center!=null)viewport.center(rect,input.reference)
+                else viewport.navigate(rect,origin,input.reference))
+                ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(wanted))
+        }
+        val radius=input.preferences.distanceM*tan(ShellDesktopDefaults.SAFE_YAW_DEGREES*Math.PI/180)+data.maximumExtent
+        val projected=ArrayList<Triple<WindowId,ShellRect,ShellCurvedViewport.Projection>>()
+        val windows=LinkedHashMap<WindowId,ShellPlannedWindow>()
+        for(position in data.index.neighborhood(origin,radius)) {
+            val id=data.ids[position]
+            val fact=input.facts[id]?:return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(id))
+            if(fact.minimized)continue
+            val rect=data.rects[position]
+            val projection=viewport.project(rect,origin,0.0,input.reference)?:continue
+            if(!projection.preview)continue
+            val body=projection.pose.compose(ShellPose(Vector3(-fact.envelopeOffsetX.toFloat(),-fact.envelopeOffsetY.toFloat(),0f)))
+            windows[id]=geometry.windows.getValue(id).copy(pose=body,interactive=projection.comfortable,preview=!projection.comfortable)
+            projected+=Triple(id,rect,projection)
+        }
+        for(first in projected.indices)for(second in first+1 until projected.size) {
+            val a=projected[first];val b=projected[second]
+            if(viewport.intersects(a.third,a.second,b.third,b.second))
+                return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(a.first,b.first))
+        }
+        val state=if(origin==row.viewportX)target else target.withViewports(
+            target.rows.map {if(it.id==row.id)it.copy(viewportX=origin)else it})
+        return ShellPlanResult.Success(ShellDesktopPlan(input.source.revision,input.metadataRevision,state,
+            ShellProjectedWindows(geometry.windows,windows),input.affected,memories,input.reference,input.preferences,
+            tiledGeometry=geometry))
+    }
+}

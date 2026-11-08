@@ -6,7 +6,7 @@
 
 1. 在项目根目录使用 WSL2/Linux Bash，复用全局 Linux 工具链和用户缓存；项目源码、下载与产物留在项目内。
 2. 本机参数只写入不提交的 `spatialstudio.local.toml`，设备操作统一经过 `scripts/adb-linux.sh`。
-3. 改代码前先读当前进展和所属阶段任务；关键技术改动先核对官方资料与已有真机证据。
+3. 改代码前先读当前进展、对应有效设计和已有任务；新增产品能力与重构采用“设计文档→引用设计的Plan→新会话实施”，关键技术改动先核对官方资料与已有真机证据。
 4. 保持单 PRoot 会话、单 Smithay 合成器和 GPU 主路径。
 5. 默认按静态分析、代码修改、Debug 构建、安装及交用户手动测试的流程进行；安装使用 `--no-launch`，不自动启动应用或执行动态测试。只有用户在当前会话明确授权 Agent 测试时才执行测试，具体边界按第 4 节执行。Release 仅在用户当轮明确要求时安排。
 6. 不记录凭据、输入正文和文件正文；机器信息、缓存与本地状态不进入 Git。
@@ -40,6 +40,8 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 - 内部思考用英文；与用户交流、提交说明和项目文档用简体中文。
 - 以本仓库约定为准，不绑定特定 coding agent，不要求每轮通读全库或执行工具专属开场流程。
+- 用户明确因上班时段或模型计价要求暂停子代理后，不启动或复用任何子代理，直到用户明确恢复；不自行按钟点、时区或任务复杂度解除限制。
+- 使用 Scout/Sonic 时，代码与算法终审由主代理亲自完成，不另开审计代理；同轮相关调研或执行优先合并成一个完整工作包交给同一个代理，提高上下文与缓存命中，不为小任务单独开代理。只有独立大工作量确有收益时再拆分；构建、设备验证和最终集成默认由主代理完成。
 
 ### 2.2 命令行环境
 
@@ -49,6 +51,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 - 设备入口使用 `scripts/adb-linux.sh` 和 Linux adb 客户端；WSL2 NAT 下可按配置启动 Windows adb USB 服务，防火墙仅放行当前 WSL NAT 子网。
 - 正式入口禁止调用 Windows PowerShell 或 `cmd.exe`。本地模拟器可按配置启动 Windows X Server；引入其它 Windows 工具前先扩展并校验配置 schema。
 - 后台脚本使用绝对工具路径或自行探测，不依赖交互终端的 PATH。
+- 浏览器自动验证显式使用无头模式（如 `headed: false`），不以有界面浏览器或图形包装器作为失败回退，不为浏览器验证安装宿主图形库。关闭标签页后须核对本轮启动的浏览器进程已退出；遗留进程只按核实的实例/PID关闭，不批量终止用户浏览器。
 
 ### 2.3 文件、依赖与缓存
 
@@ -61,7 +64,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 | 平台上游源码 | `upstream/`；Smithay、PRoot、libandroid-shmem 使用 submodule，补丁放 `upstream/patches/`，tarball 缓存不提交 |
 | 应用构建文件 | `AppCenterServer/apps/<应用或套件>/workspace/`；下载、源码、sysroot、编译与产物均留在该目录，不提交 |
 | Android/PICO 工程 | `SpatialStudio/` |
-| 项目文档 | 根目录只保留 `README.md` 和 `AGENTS.md`；中文操作指南放在 `docs/guides/`，本机插件生成的 Agent 指令放在 `docs/agent-context/`，研究与进展保留各自目录；项目文档全量提交，本机插件指令沿用安装器管理的本地排除规则 |
+| 项目文档 | 根目录只保留 `README.md` 和 `AGENTS.md`；中文操作指南放在 `docs/guides/`，目标设计与重构规格放在 `docs/design/`，本机插件生成的 Agent 指令放在 `docs/agent-context/`，研究与进展保留各自目录；项目文档全量提交，本机插件指令沿用安装器管理的本地排除规则 |
 
 - 共享工具及其标准用户缓存可以位于项目外；项目专用下载、源码、产物和临时脚本留在仓库内，脚本中的项目路径使用相对路径。
 - Git 跟踪文件不得包含项目外文件副本、本机绝对路径、设备序列号、IDE/SDK 安装位置或机器枚举结果。本机状态只放在项目内被忽略的配置或上述缓存目录。
@@ -74,10 +77,10 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 ### 3.1 按任务阅读
 
-- 实现或修 bug：先读[当前进展](docs/progress/progress.md)和所属 `docs/progress/phases/phase-x.md`。
-- 改架构、Gate 或跨阶段范围：再读[路线图](docs/progress/roadmap.md)和相关调研。
-- 查真机事实：从[验证索引](docs/research/device-validation.md)进入对应阶段分册。
-- 查技术结论：按问题阅读 `docs/research/`，核实版本和证据后更新；不凭标题修改验证状态。
+- 新产品能力或重构：先读[当前进展](docs/progress/progress.md)和 `docs/design/` 对应的有效产品/架构规格，再核对相关实现及遗留任务；空间桌面从[产品与交互设计](docs/design/SPATIAL-DESKTOP.md)和[Spatial Shell架构](docs/design/SPATIAL-SHELL.md)进入。
+- 修 bug 或维护已有阶段任务：再读所属 `docs/progress/phases/phase-x.md`；不因文件名含Phase 6就认定当前开发仍停在第六阶段。
+- 改架构、Gate 或范围：再读[路线图](docs/progress/roadmap.md)和相关调研，同步有效设计、实际任务及验收边界。
+- 查真机事实：从[验证索引](docs/research/device-validation.md)进入对应分册；查技术结论按问题阅读 `docs/research/`，核实版本和证据，不凭标题修改验证状态。
 
 权威优先级：目标设备 Release 真机证据 > PICO/Android/相关上游官方资料 > 可复现社区实现。冲突时按此核实并修正文档，不能因计划调整改写验证事实。文档维护位置见第 8.2 节。
 
@@ -88,7 +91,7 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 1. 定义具体问题、成功证据和停止线。
 2. 查阅当前版本的一手资料，记录版本与链接，并复用已有真机结论。
 3. 对照 Android 16/PICO XR 约束判断可行性，不套用普通 Linux DRM/KMS/systemd/桌面前提。
-4. 结论影响范围或路线时，同步 roadmap 和阶段任务。
+4. 结论影响产品语义、架构或范围时，同步有效设计、roadmap及相关任务；不要为了新需求自动延长旧阶段。
 
 只研究会改变路线或阻塞下一阶段的关键问题；需要运行测试或真机实验的部分按第 4 节由用户手动执行，或在当前会话明确授权后由 Agent 执行，达到证据阈值即停止。
 
@@ -110,10 +113,18 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 ### 3.4 阶段推进
 
-- 默认按 Phase 1～9（含 6.1/6.2/6.3）推进；拆分、合并或重排前同步 roadmap 和 progress。
-- 开始阶段时更新当前阶段和下一步；必需任务、验证与文档全部完成后，逐项核对退出条件，才能标完成。
-- 发现会推翻后续路线的高风险问题，暂停扩张功能，列出最小真机 Gate 交用户测试；当前会话已授权 Agent 测试时才自行执行。
-- XWayland 是 Phase 7 可选兼容层；Wayland 主线未稳定前，不以纯 X11/Xvfb 方案替换主线。
+- Phase 1～9（含6.1/6.2/6.3）保存既有建设范围和验收记录，不作为所有后续开发必须排队推进的永久流程；新能力不默认追加Phase编号，也不持续塞入Phase 6。
+- 已有阶段只有必需任务、验证与文档齐全并逐项核对退出条件后才能标完成；“底座可用”“功能实现”“阶段验收”和“发布验收”分别记录，不能用文档收口补造通过。
+- 当前工作按设计主题与本轮目标描述，历史阶段状态单独列示；新增产品或重构按下节流程推进，只有用户明确要求阶段化管理时才新增或重排阶段。
+- 发现会推翻设计的高风险问题，暂停扩张并整理最小验证；执行仍受第4节授权边界约束。XWayland是可选兼容层，不以纯X11/Xvfb方案替换Wayland主线。
+
+### 3.5 设计驱动与持续架构重构
+
+1. 先完善正式设计：写清目标体验、用户入口与逐步操作、对象及作用域、状态转换、尺寸/位置/会话记忆、系统责任与所有权、失败边界及可观察验收。不能只列能力名或架构口号，也不能用“操作步骤在指南里”省略尚未实现功能的使用设计。
+2. 再制定Plan：引用有效设计的具体章节，写实施顺序、依赖、调查点、分工和验证，不用一份简略Plan替代产品与架构规格。新会话重新读取设计及实际代码；方法、变量、具体类/API和算法参数由执行中调研决定，不在产品设计中预定义。
+3. 实现功能同时整理底层：先明确数据、输入、运动与资源的唯一所有者；底座不适配时先重构责任边界和公共路径，再增加能力。禁止在架构缺陷上持续叠模式特判、重复状态、平行驱动或临时绕路，也不为重构而无依据重写有效优化。
+4. 按纵向能力迁移全部调用者，删除被替代的实现、别名和失效约定；不把旧新两套长期并存当成扩展性。具体文件拆分和抽象程度服从真实依赖、性能及六个月可维护性，不机械按设计图新建同名系统。
+5. 以真实行为守住既有合同。普通实现调整由执行主代理负责并同步设计/分片契约；改变用户已确认的产品语义、数据保留或权限范围时先讨论。已确认决定、设计默认和待调参数明确区分，不把已确认事项反复写回“待确认”。
 
 ## 4. 修改、安装与测试分工
 
@@ -160,8 +171,8 @@ SpatialStudio 在 PICO Swan（Android 16/API 36、PICO OS 6.2.0、arm64-only）�
 
 ### 5.2 GPU 与性能
 
-- GPU 为必需主路径；DRM/MSM render node 已被目标真机 SELinux 拒绝，不作为主路线。当前使用 L1 GPU copy，目标固件的 L2 dma-buf 导入不可用，见[Phase 4 真机证据](docs/research/device-validation-phase4.md)。
-- BufferBridge 报告实际 L2 dma-buf、L1 GPU copy 或 L0 `wl_shm`，记录 format/modifier/fence/fallback reason；GPU readback/CPU 上传不能标成零拷贝，软件 renderer 仅用于诊断/安全模式，不能通过 GPU Gate。
+- Guest/Host渲染与空间输出保持GPU主路径；DRM/MSM render node已被目标真机SELinux拒绝，不作为主路线，目标固件L2 dma-buf导入不可用的事实见[Phase 4真机证据](docs/research/device-validation-phase4.md)。当前源码的L1导入含CPU mmap/纹理上传，之后GPU合成与输出；L1名称不能作为GPU-only或零拷贝证据，机制核对见[桌面审计](docs/research/device-validation-phase6.md#空间桌面可用性反馈与重构审计)。
+- BufferBridge按实际报告L2 dma-buf、L1导入/上传或L0 `wl_shm`，记录format/modifier/fence/fallback reason；GPU readback/CPU上传不能标成零拷贝，软件renderer仅用于诊断/安全模式，不能通过GPU Gate。新冻结缩略图从现有合成结果一次GPU降采样，不再读回全分辨率像素或重走Guest上传。
 - Mesa 源码只通过 `upstream/patches/mesa/` 修改，禁止在构建脚本中 sed 源码。ICD/EGL JSON 与 `$ORIGIN` RUNPATH 调整属于 reshape；产物变化上调 `GPU_PROVISION_REV`，构建并仅安装后将受影响真机回归交用户手动执行，当前会话明确授权 Agent 测试时才自行回归，流程见 [upstream/AGENTS.md](upstream/AGENTS.md)。
 - 性能测试包含其它 PICO 窗口和高质量虚拟环境共存。动态降分辨率/帧率须可观测、平滑并有真机体验依据；静止、遮挡和后台窗口按 damage、frame callback 与 PICO 生命周期节流。
 
@@ -220,9 +231,9 @@ GitCode制品仅包含最终基础rootfs、应用中心完整安装合集、最�
 
 - 用户提到优化 Full Stage 渲染策略时，先读[渲染优化专项 TODO](docs/progress/phases/phase-6-rendering.md)，复用已确认基线和对照窗口，按专项顺序继续；不得重复建立平行优化清单。
 
-实施、验证、回归、阻塞或规划调整按 [TODO 规范](docs/progress/todo-format.md)维护。客户端唯一清单为 `docs/progress/phases/phase-*.md`，逐款应用供给只在 Phase 6.3 定义；服务任务位于 `AppCenterServer/docs/TODO.md`，设计位于同目录 `plan.md`。
+实施、验证、回归、阻塞或规划调整按 [TODO规范](docs/progress/todo-format.md)维护。既有客户端任务继续以 `docs/progress/phases/phase-*.md` 为唯一状态记录，逐款应用供给只在Phase 6.3定义；后续产品设计以 `docs/design/` 为规范来源，执行任务由引用该设计的Plan组织，不为此另开阶段或复制一套阶段TODO。服务任务位于 `AppCenterServer/docs/TODO.md`，设计位于同目录 `plan.md`。
 
-客户端通过稳定 ID 引用服务任务，服务项目不指定客户端阶段。进展只保留最近日期、当前结果与剩余工作；取消任务直接删除并修正依赖，已解决应用问题原位保留摘要和证据。同步精简 progress，并运行 `python3 scripts/check_todos.py`。
+客户端通过稳定ID引用服务任务，服务项目不指定客户端阶段。已有任务ID保留追溯，已解决应用问题原位保留摘要和证据；新需求不因沿用旧入口就扩大旧阶段退出范围。进展只保留当前工作、最新结果、下一步及历史验收边界，取消任务直接删除并修正依赖；涉及既有清单时运行 `python3 scripts/check_todos.py`。
 
 ### 7.4 应用构建
 
@@ -239,6 +250,8 @@ GitCode制品仅包含最终基础rootfs、应用中心完整安装合集、最�
 ### 7.6 文档目录与引用维护
 
 根目录仅保留 `README.md` 和 `AGENTS.md` 两份说明文档。`docs/guides/` 只存放面向项目使用者的中文操作指南，插件生成的 Agent 指令单独放在 `docs/agent-context/`，不混入操作指南，也不在根目录保留副本或跳转文件。移动文档时同步修正所有引用及文档内部相对链接；插件安装或更新后生成的指令也按此归位，并同步本文件的 Plugin Context 路径。只要求审阅时不改文件；授权修改后完成正文、引用与静态检查。纯文档维护不触发设备操作或改变验收状态。
+
+`docs/design/` 存放按主题维护的正式产品设计与架构规格，采用大写英文文件名、多词用连字符。产品设计必须回答“最终是什么、用户怎样使用、转换和失败时发生什么”；架构规格必须明确责任、状态真源、系统协作和扩展契约，但不预定义代码方法/变量。与 `docs/research/` 的平台依据和验证事实、`docs/progress/` 的执行状态、`docs/guides/` 的已实现操作指南分工明确；设计中的目标操作流程不能冒充当前版本已可用。仅当责任可独立维护时拆分，文件间保留阅读导航，不复制需求、TODO或真机证据。
 
 ### 7.7 APK环境补丁包
 
@@ -265,9 +278,9 @@ APK构建只校验并编入rootfs镜像和所选补丁成品的下载清单，�
 | 变化 | 同步位置 |
 |---|---|
 | 真机事实 | 对应 `docs/research/device-validation-phaseN.md` 与 `device-validation.md` 索引 |
-| 架构、范围、主路径与 Gate | `docs/progress/roadmap.md` |
-| 任务、顺序与退出条件 | 对应 `docs/progress/phases/phase-x.md` |
-| 当前阶段与下一步 | `docs/progress/progress.md` |
+| 产品体验、操作语义与系统架构 | `docs/design/` 对应有效规格；全局范围/Gate同步 `docs/progress/roadmap.md` |
+| 既有任务、顺序与退出条件 | 对应 `docs/progress/phases/phase-x.md`；新设计实施由引用规格的Plan组织 |
+| 当前工作与下一步、历史阶段验收概况 | `docs/progress/progress.md` |
 | 环境、JDK、IDE 与缓存规则 | `docs/research/development-environment.md` |
 | 命令行管线与 smoke 断言 | `scripts/AGENTS.md` |
 | X11/Wayland/XWayland 结论 | `docs/research/x11-wayland-compatibility.md` |
@@ -280,13 +293,14 @@ APK构建只校验并编入rootfs镜像和所选补丁成品的下载清单，�
 
 ## 9. 文档写法
 
-- 根目录说明文档只保留 `README.md` 和 `AGENTS.md`；中文主题指南放在 `docs/guides/`，采用大写英文文件名，多词用连字符连接；中文标题直接说明用途，不用含义不明的 NOTE。插件生成的 Agent 指令放在 `docs/agent-context/`，保持本机接入属性。
+- 根目录说明文档只保留 `README.md` 和 `AGENTS.md`；中文主题指南放在 `docs/guides/`，设计规格放在 `docs/design/`，均采用大写英文文件名，多词用连字符连接；中文标题直接说明用途，不用含义不明的 NOTE。插件生成的 Agent 指令放在 `docs/agent-context/`，保持本机接入属性。
 - 指南只描述当前有效流程和规则；取消或失效的做法直接删除，不添加过去做法、变更回顾或迁移旁白。
 - 操作指南优先回答如何准备、执行和更新。同一操作只在负责它的指南中详细说明，其它文档链接过去；Agent 流程留在 AGENTS 或 skill，版本、审核和详细验证结果留在权威记录。
 - 先写公共准备，再展开分项；同类操作保持一致顺序。标题与命令已说明用途时，不重复添加“用途／命令／注意事项”模板；参数选择优先用紧凑用法或表格。
 - 仅保留会影响选择、执行或结果的说明。覆盖、删除和重置后果紧邻命令，用一句话说清；不在各处重复验收声明和无关实现细节。
 - 每条 Bash 命令完整写在一行，禁止行尾反斜杠续行；独立命令各占一行，不用分号拼接。
 - 每个正文段落或列表项写在一行，不手工折行；不同主题分段，标题、表格和代码块保留语法换行。标题层级体现父子关系，标题与正文、正文与列表间留空行，链接使用相对路径。
+- 设计规格详细描述目标体验、逐步交互、状态变化、系统责任与验收语义；不预定义具体方法、变量或代码组织，不复制研究证据、阶段状态或TODO。产品设计的未来操作流程与操作指南的当前可用功能须明确区分；拆分文件用相对链接互相导航，同一规则只有一个权威位置。
 
 <!-- pico-cli:plugin-context:pico-spatial-agentic-tools:start -->
 ## Plugin Context

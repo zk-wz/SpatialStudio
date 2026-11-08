@@ -90,19 +90,20 @@ def device_script(adb: Adb, script: str, *, binary: bool = False, package: str =
 
 
 def sync(target: str, mode: str, selection: str, *, root: Path = DATASET,
-         local_home: Path = LOCAL_HOME, dry_run: bool = False, package: str = PACKAGE) -> int:
+         local_home: Path = LOCAL_HOME, dry_run: bool = False, package: str = PACKAGE,
+         adb: Adb | None = None) -> int:
     if package not in (PACKAGE, PACKAGE + ".initialization") or (target == "local" and package != PACKAGE):
         raise ValueError("只允许正式Debug应用或独立初始化验证应用；本地模拟器不接受package覆盖。")
     paths = entries(root, selection)
     home = str(local_home) if target == "local" else "files/linux/home"
-    adb = None
     if target == "local":
         if not local_home.is_dir() or not (local_home.parent / "state.json").is_file():
             raise ValueError("本地模拟器未初始化；先运行 ./scripts/local-emulator-linux.sh import-apk。")
         existing = {p.relative_to(local_home / TREE_NAME).as_posix()
                     for p in (local_home / TREE_NAME).rglob("*")}
     elif not dry_run:
-        adb = Adb.connect()
+        if adb is None:
+            adb = Adb.connect()
         device_script(adb, f"test -d {shlex.quote(home)}", package=package)
         output = device_script(adb, f"if [ -d {home}/{TREE_NAME} ]; then "
                                f"cd {home}/{TREE_NAME}; find . -print0; fi", binary=True, package=package)

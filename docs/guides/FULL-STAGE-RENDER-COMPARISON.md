@@ -1,6 +1,6 @@
 # Full Stage渲染对照窗口
 
-当前入口随Debug APK提供，在Full常驻控制面板点击“Host 对照”或“Linux 对照”分别打开；两个Demo不出现在应用中心、搜索或分类中。Release不提供这些控制按钮。Linux版本由APK本轮交叉编译产物提供，实际启动使用已配置Linux环境、单PRoot与单Smithay，不自动初始化或升级环境。
+入口随Debug APK提供，在Full“空间工作台”底部展开“调试”，点击“Host 对照”或“Linux 对照”打开；两个Demo不进入应用中心、搜索或分类。Release不提供这些按钮或自动打开。Linux版本由本轮APK交叉编译产物提供，使用已配置环境、单PRoot与单Smithay，不自动初始化或升级环境。
 
 | 应用 | 显示路径 | 使用 |
 |---|---|---|
@@ -21,4 +21,4 @@
 
 鼠标在多张卡片及分类按钮间连续划过，停留观察整卡高亮和图标变化，按住/释放观察按压及选中；滚动到后面的卡片检查滚动和悬停连续性。可先暂停主运动，只比较按钮反馈。随后分别拖动窗口、形成遮挡并切换焦点，观察羽化生成/消失与动画是否连续。比较不同修改时保持速度、窗口大小、位置、场景和可见窗口数量一致，避免将负载变化误认作优化收益。
 
-安装流程只部署，不启动应用或窗口。当前交付与已验证范围见[Phase 6分册](../research/device-validation-phase6.md#full-stage对照窗口放大与密集卡片静态交付)；后续说“优化full stage的渲染策略”时从[专项TODO](../progress/phases/phase-6-rendering.md)继续，原渲染分析见[链路与边界](../research/full-stage-frame-pipeline.md)。
+窗口组、布局与任务架操作见[Spatial Shell](SPATIAL-SHELL.md)。当前定向GPU截图、状态与性能证据见[Phase 6分册](../research/device-validation-phase6.md#spatial-shell破坏性重构与定向验证)；后续渲染优化从[专项TODO](../progress/phases/phase-6-rendering.md)继续，机制和未证明项见[帧管线](../research/full-stage-frame-pipeline.md)。安装默认只部署，动态操作仅在当前会话授权范围执行。

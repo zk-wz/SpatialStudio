@@ -8,6 +8,7 @@ import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.input.pointer.InteractionKindExtra
 import com.pico.spatial.ui.input.pointer.readInteractionKindExtra
 
@@ -15,6 +16,12 @@ enum class WorkspaceInputSource { POINTER, SPATIAL }
 private val spatialSourcePrefixes=listOf("Hand","Handle","Hmd","Head","Gaze")
 private val pointerSources=setOf(InteractionKindExtra.PointerHoverInteractor,
     InteractionKindExtra.PointerSelectInteractor,InteractionKindExtra.PointerScrollInteractor)
+
+/** Frame controls require a real pinch; content keeps its own touch/poke semantics. */
+internal fun isFrameGrabInput(kind: InteractionKind): Boolean = when(kind) {
+    InteractionKind.DirectPinch,InteractionKind.GazePinch,InteractionKind.RayBasedPinch,InteractionKind.Pointer -> true
+    InteractionKind.Poke,InteractionKind.Unknown -> false
+}
 
 /** Positive spatial metadata wins over Android's shared SOURCE_MOUSE encoding. */
 internal fun PointerEvent.isWorkspacePointerInput(): Boolean {

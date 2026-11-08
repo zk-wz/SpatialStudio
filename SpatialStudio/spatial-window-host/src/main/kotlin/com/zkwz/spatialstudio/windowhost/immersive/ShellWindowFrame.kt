@@ -1,0 +1,542 @@
+package com.zkwz.spatialstudio.windowhost
+
+import android.graphics.Color
+import com.pico.spatial.core.ecs.*
+import com.pico.spatial.core.math.EulerAngles
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import kotlin.math.*
+
+/**
+ * Window frame controls. The four bottom/top corners are the resize grips; every edge and the
+ * bottom handle move the whole window through the one [ModelSpatialDrag] path.
+ */
+internal enum class ModelControl(val resizeX: Int = 0, val resizeY: Int = 0) {
+    CONTENT,
+    DRAG,
+    MOVE_TOP,
+    MOVE_BOTTOM,
+    MOVE_LEFT,
+    MOVE_RIGHT,
+    RESIZE_TOP_LEFT(-1, 1),
+    RESIZE_TOP_RIGHT(1, 1),
+    RESIZE_LEFT(-1, -1),
+    RESIZE_RIGHT(1, -1);
+
+    val isMove get() = this==DRAG || this==MOVE_TOP || this==MOVE_BOTTOM || this==MOVE_LEFT || this==MOVE_RIGHT
+    val isResize get() = resizeX!=0 || resizeY!=0
+}
+
+/** Visual affordance states. Only the frame presents them; hit colliders never depend on them. */
+internal enum class ShellOverlayState { HIDDEN, AVAILABLE, TARGETED, GRABBED, RELEASING }
+
+/** Axis-aligned window-local rectangle in metres. */
+internal data class ShellFrameRect(val left: Float,val bottom: Float,val right: Float,val top: Float) {
+    init { require(right>left && top>bottom) }
+    val width get()=right-left
+    val height get()=top-bottom
+    val centerX get()=(left+right)/2f
+    val centerY get()=(bottom+top)/2f
+    fun contains(x: Float,y: Float)=x>=left && x<=right && y>=bottom && y<=top
+    fun overlaps(other: ShellFrameRect)=left<other.right && other.left<right && bottom<other.top && other.bottom<top
+    /** True when no part of this rectangle covers the content body. */
+    fun outsideBody(widthM: Float,heightM: Float)=right<=-widthM/2f || left>=widthM/2f || top<=-heightM/2f || bottom>=heightM/2f
+}
+
+/** Placement of one corner glyph; the contour is rotated 180 degrees for the top corners. */
+internal data class ShellCornerVisual(val centerX: Float,val centerY: Float,val contourSide: Int,val rotationDeg: Float)
+
+internal data class ShellFrameMetrics(
+    val widthM: Float,
+    val heightM: Float,
+    val handle: ShellFrameRect,
+    val handleVisual: ShellFrameRect,
+    val edges: Map<ModelControl,ShellFrameRect>,
+    val corners: Map<ModelControl,ShellFrameRect>,
+    val cornerVisuals: Map<ModelControl,ShellCornerVisual>,
+)
+
+/**
+ * Pure frame math. Content, edge bands, rounded corner quads and the lower toolbar have disjoint
+ * footprints. Visual outsets and real discovery hits share the same window-local reference.
+ */
+internal object ShellFrameLayout {
+    /** Slim visible pill; the grab rect below is deliberately larger than the drawn capsule. */
+    const val HANDLE_VISUAL_WIDTH=.084f
+    const val HANDLE_VISUAL_HEIGHT=.022f
+    const val HANDLE_HIT_WIDTH=.104f
+    const val HANDLE_HIT_HEIGHT=.044f
+    /** The lower toolbar must also clear the outer corner hits on very narrow windows. */
+    const val HANDLE_GAP=ModelWindowChrome.GAP_M
+    const val CORNER_HIT_SIZE=.080f
+    const val EDGE_DEPTH=.060f
+    const val FRAME_OUTSET=.050f
+    const val EDGE_SEGMENT_LENGTH=.18f
+    const val EDGE_DOT_COLUMNS=6
+    const val EDGE_GLOW_COLUMNS=10
+    const val EDGE_GLOW_LENGTH=EDGE_SEGMENT_LENGTH*(EDGE_GLOW_COLUMNS+1)/(EDGE_DOT_COLUMNS+1)
+    const val GRAB_DEPTH_M=.08f
+    const val CORNER_VERTEX_OFFSET=.010f
+    const val CORNER_RESERVE=.012f
+
+    val cornerControls=listOf(ModelControl.RESIZE_TOP_LEFT,ModelControl.RESIZE_TOP_RIGHT,
+        ModelControl.RESIZE_LEFT,ModelControl.RESIZE_RIGHT)
+
+    fun metrics(widthM: Float,heightM: Float,fixed: Boolean): ShellFrameMetrics {
+        require(widthM>0f && heightM>0f)
+        val hw=widthM/2f;val hh=heightM/2f;val d=EDGE_DEPTH
+        val horizontal=if(widthM>2f*CORNER_RESERVE) widthM-2f*CORNER_RESERVE else widthM
+        val vertical=if(heightM>2f*CORNER_RESERVE) heightM-2f*CORNER_RESERVE else heightM
+        val edges=mapOf(
+            ModelControl.MOVE_TOP to ShellFrameRect(-horizontal/2f,hh,horizontal/2f,hh+d),
+            ModelControl.MOVE_BOTTOM to ShellFrameRect(-horizontal/2f,-hh-d,horizontal/2f,-hh),
+            ModelControl.MOVE_LEFT to ShellFrameRect(-hw-d,-vertical/2f,-hw,vertical/2f),
+            ModelControl.MOVE_RIGHT to ShellFrameRect(hw,-vertical/2f,hw+d,vertical/2f),
+        )
+        val corners=mutableMapOf<ModelControl,ShellFrameRect>()
+        val visuals=mutableMapOf<ModelControl,ShellCornerVisual>()
+        if(!fixed) for(control in cornerControls) {
+            val sx=control.resizeX;val sy=control.resizeY;val half=CORNER_HIT_SIZE/2f
+            val cx=sx*(hw+FRAME_OUTSET);val cy=sy*(hh+FRAME_OUTSET)
+            corners[control]=ShellFrameRect(cx-half,cy-half,cx+half,cy+half)
+            val contourSide=if(sy>0) -sx else sx
+            visuals[control]=ShellCornerVisual(
+                sx*(hw+FRAME_OUTSET-CORNER_VERTEX_OFFSET),
+                sy*(hh+FRAME_OUTSET-CORNER_VERTEX_OFFSET),
+                contourSide,if(sy>0) 180f else 0f)
+        }
+        val handle=handleRect(-hh,HANDLE_GAP)
+        val handleVisual=ShellFrameRect(
+            handle.centerX-HANDLE_VISUAL_WIDTH/2f,handle.centerY-HANDLE_VISUAL_HEIGHT/2f,
+            handle.centerX+HANDLE_VISUAL_WIDTH/2f,handle.centerY+HANDLE_VISUAL_HEIGHT/2f)
+        return ShellFrameMetrics(widthM,heightM,handle,handleVisual,edges,corners,visuals)
+    }
+    /**
+     * A bounded visible patch of a window-fixed lattice. Switching patches reveals other cells;
+     * it must not translate the dots with the pointer, including when clamped near either corner.
+     */
+    fun edgeSegmentCenter(lengthM: Float,alongM: Float): Float {
+        val segment=min(lengthM,EDGE_SEGMENT_LENGTH)
+        val pitch=EDGE_SEGMENT_LENGTH/(EDGE_DOT_COLUMNS+1)
+        val reach=floor((lengthM-segment)/(2f*pitch))
+        return round(alongM/pitch).coerceIn(-reach,reach)*pitch
+    }
+
+
+    /** A corner owns its highlight; adjoining bands must not shine through it. */
+    fun cornerAt(metrics: ShellFrameMetrics,x: Float,y: Float): ModelControl? {
+        for(i in cornerControls.indices) {
+            val control=cornerControls[i]
+            if(metrics.corners[control]?.contains(x,y)==true)return control
+        }
+        return null
+    }
+
+    /** Broad-phase hand distance to the actual outboard controls, without allocating metrics per sample. */
+    fun proximityDistanceSquared(widthM: Float,heightM: Float,x: Float,y: Float,z: Float): Float {
+        val hw=widthM/2f;val hh=heightM/2f
+        val horizontal=if(widthM>2f*CORNER_RESERVE)hw-CORNER_RESERVE else hw
+        val vertical=if(heightM>2f*CORNER_RESERVE)hh-CORNER_RESERVE else hh
+        val ax=abs(x);val ay=abs(y)
+        fun outside(value: Float,low: Float,high: Float)=max(0f,max(low-value,value-high))
+        val hx=max(0f,ax-horizontal);val hy=outside(ay,hh,hh+EDGE_DEPTH)
+        val vx=outside(ax,hw,hw+EDGE_DEPTH);val vy=max(0f,ay-vertical)
+        val half=CORNER_HIT_SIZE/2f
+        val cx=outside(ax,hw+FRAME_OUTSET-half,hw+FRAME_OUTSET+half)
+        val cy=outside(ay,hh+FRAME_OUTSET-half,hh+FRAME_OUTSET+half)
+        val tx=max(0f,ax-ModelWindowChrome.WIDTH_M/2f)
+        val ty=outside(y,-hh-HANDLE_GAP-ModelWindowChrome.HEIGHT_M/2f,
+            -hh-HANDLE_GAP+ModelWindowChrome.HEIGHT_M/2f)
+        return min(min(hx*hx+hy*hy,vx*vx+vy*vy),min(cx*cx+cy*cy,tx*tx+ty*ty))+z*z
+    }
+
+    private fun handleRect(bottom: Float,gap: Float)=ShellFrameRect(
+        -HANDLE_HIT_WIDTH/2f,bottom-gap-HANDLE_HIT_HEIGHT/2f,
+        HANDLE_HIT_WIDTH/2f,bottom-gap+HANDLE_HIT_HEIGHT/2f)
+
+    /**
+     * Native drag plane of the real TITLE leaf; the outer action buttons never feed the drag owner.
+     * Managed members sit compactly above the body at the body's centre line. A free expanded
+     * window uses the rendered TITLE leaf centre, while a collapsed free window keeps [metrics].
+     */
+    fun titleRect(heightM: Float,managed: Boolean): ShellFrameRect {
+        if(managed) {
+            val titleWidth=ModelWindowChrome.TITLE_WIDTH_M
+            return ShellFrameRect(-titleWidth/2f,heightM/2f,titleWidth/2f,heightM/2f+ModelWindowChrome.HEIGHT_M)
+        }
+        val centerX=ModelWindowChrome.WIDTH_M*ModelChromePart.TITLE.offsetDp/ModelWindowChrome.WIDTH_DP
+        val centerY=-heightM/2f-ModelWindowChrome.GAP_M
+        return ShellFrameRect(centerX-ModelWindowChrome.TITLE_WIDTH_M/2f,centerY-ModelWindowChrome.HEIGHT_M/2f,
+            centerX+ModelWindowChrome.TITLE_WIDTH_M/2f,centerY+ModelWindowChrome.HEIGHT_M/2f)
+    }
+
+    /** Root-local shift that keeps the corner opposite to [control] fixed during a resize. */
+    fun anchorShift(control: ModelControl,startWidthM: Float,startHeightM: Float,widthM: Float,heightM: Float): Vector3 {
+        if(!control.isResize)return Vector3.ZERO
+        return Vector3(control.resizeX*(widthM-startWidthM)/2f,control.resizeY*(heightM-startHeightM)/2f,0f)
+    }
+
+    /** Frozen content keeps the opposite edge anchored while the outer geometry previews. */
+    fun contentOffset(control: ModelControl,contentWidthM: Float,contentHeightM: Float,widthM: Float,heightM: Float): Vector3 {
+        if(!control.isResize)return Vector3.ZERO
+        return Vector3(control.resizeX*(contentWidthM-widthM)/2f,control.resizeY*(contentHeightM-heightM)/2f,0f)
+    }
+}
+
+/**
+ * Owns every frame affordance of one window: hit entities, GPU glyphs, occlusion participants,
+ * hover targeting, sorters and the transparent Surface-free presentation. Content surfaces and
+ * resize tickets stay in [ModelWindow].
+ */
+internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable {
+    private val scene get()=window.scene
+    private val executor get()=scene.occlusion.controlExecutor
+
+    private class Part(val control: ModelControl,val hit: Entity,val visual: Entity,
+        val occlusion: ModelOcclusionVisual,val contours: List<List<Pair<Float,Float>>>,val order: Long,
+        val baseAlpha: Float,val corner: Boolean,val visualWidth: Float,val visualHeight: Float,val focusGain: Float,
+        val color: Int,val appearance: ModelControlAppearance) {
+        var gpu: ModelControlVisual?=null
+        val visualGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
+        var hitGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
+        var alpha=baseAlpha
+        var focus=1f
+        var state=if(baseAlpha>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
+        var baseScaleX=1f
+        var baseScaleY=1f
+        var appliedOpacity=-1f
+        var appliedFocusX=-1f
+        var appliedFocusY=-1f
+        var occlusionOn=baseAlpha>0f
+        var exposure=ShellComponentExposure.NONE
+        var clipStart=0f
+        var clipEnd=1f
+        var hitLease: AutoCloseable?=null
+        var occlusionLease: AutoCloseable?=null
+        var drawLease: AutoCloseable?=null
+    }
+
+    private val parts=mutableListOf<Part>()
+    private val componentLeases=mutableListOf<ShellComponentLease>()
+    private var chromeExpanded=false
+    private var managedState=false
+    private var dragRect: ShellFrameRect?=null
+    private var metrics: ShellFrameMetrics?=null
+    private var hoveredControl: ModelControl?=null
+    private var proximity: Vector3?=null
+    private var heldPoint: Vector3?=null
+    private var heldControl: ModelControl?=null
+    private var visualMoved=false
+    private var controlTime=0L
+    private var started=false
+    private var closed=false
+    var overlayEnabled=true
+        private set
+    val resizeControlsVisible get()=if(window.sizing.isFullyFixed)0 else parts.count {it.corner && it.exposure!=ShellComponentExposure.NONE}
+    val dragHandlePrepared get()=part(ModelControl.DRAG)?.gpu?.prepared==true
+    val activeHitLeases get()=parts.count {it.hitLease!=null}
+    val activeOcclusionLeases get()=parts.count {it.occlusionLease!=null}
+    val activeDrawLeases get()=parts.count {it.drawLease!=null}
+    val activeGpuLeaves get()=parts.count {it.gpu!=null}
+    val dragHandleEntity get()=checkNotNull(part(ModelControl.DRAG)).hit
+    val dragHandleCenter get()=dragRect?.let {Vector3(it.centerX,it.centerY,0f)}?:Vector3.ZERO
+    fun exposure(control: ModelControl)=part(control)?.exposure?:ShellComponentExposure.NONE
+
+    init {
+        add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,0f,false,1,
+            ModelContours.pill(ShellFrameLayout.HANDLE_VISUAL_HEIGHT/(2f*ShellFrameLayout.HANDLE_VISUAL_WIDTH)),
+            HANDLE_COLOR,1.08f)
+        add(ModelControl.MOVE_TOP,1f,1f,0f,false,-1,ModelContours.edgeHorizontal,EDGE_COLOR,1f)
+        add(ModelControl.MOVE_BOTTOM,1f,1f,0f,false,-1,ModelContours.edgeHorizontal,EDGE_COLOR,1f)
+        add(ModelControl.MOVE_LEFT,1f,1f,0f,false,-1,ModelContours.edgeVertical,EDGE_COLOR,1f)
+        add(ModelControl.MOVE_RIGHT,1f,1f,0f,false,-1,ModelContours.edgeVertical,EDGE_COLOR,1f)
+        for(control in ShellFrameLayout.cornerControls) {
+            val side=if(control.resizeX<0) -1 else 1
+            val top=control.resizeY>0
+            add(control,ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M,0f,true,2,
+                ModelContours.corner(if(top) -side else side),CORNER_COLOR,1f)
+        }
+    }
+
+    private fun add(control: ModelControl,visualWidth: Float,visualHeight: Float,baseAlpha: Float,corner: Boolean,
+        order: Long,contours: List<List<Pair<Float,Float>>>,color: Int,focusGain: Float) {
+        val hit=Entity();window.root.addChild(hit)
+        val visual=Entity();window.root.addChild(visual)
+        hit.components.set(InteractableComponent())
+        scene.targets[hit]=ModelHit(window,control)
+        visual.components.set(OpacityControllerComponent(baseAlpha))
+        val appearance=when(control) {
+            ModelControl.MOVE_TOP,ModelControl.MOVE_BOTTOM ->ModelControlAppearance.GLOW_HORIZONTAL
+            ModelControl.MOVE_LEFT,ModelControl.MOVE_RIGHT ->ModelControlAppearance.GLOW_VERTICAL
+            else ->ModelControlAppearance.GLOW_CORNER
+        }
+        // A hidden affordance keeps its real hit leaf but must not submit an invisible GPU leaf.
+        visual.enabled=baseAlpha>0f
+        parts+=Part(control,hit,visual,ModelOcclusionVisual(),contours,order,baseAlpha,corner,
+            visualWidth,visualHeight,focusGain,color,appearance)
+    }
+
+    private fun part(control: ModelControl)=parts.firstOrNull {it.control==control}
+
+    fun start() {
+        if(started || closed)return
+        started=true
+        refreshEnabled()
+        for(p in parts) {
+            componentLeases+=scene.components.register(ShellComponentSpec(
+                "frame-component-${p.control.name}-${window.id.raw}",window.poseTarget,
+                if(p.control==ModelControl.DRAG)ShellComponentKind.WINDOW_HANDLE else ShellComponentKind.FREE_FRAME,
+                {scene.shell.componentContext(window)}) {exposure ->setExposure(p,exposure)})
+        }
+        layout()
+        parts.forEach {if(it.occlusionOn) present(it)}
+    }
+    private fun setExposure(p: Part,exposure: ShellComponentExposure) {
+        if(p.exposure==exposure && p.hitLease!=null)return
+        val oldExposure=p.exposure
+        p.exposure=exposure
+        if(exposure!=ShellComponentExposure.INTERACTIVE && exposure!=ShellComponentExposure.DISCOVERY) {
+            // A part that never held a live hit lease must not cancel unrelated input on its first NONE.
+            val hadInput=(oldExposure==ShellComponentExposure.INTERACTIVE || oldExposure==ShellComponentExposure.DISCOVERY) && p.hitLease!=null
+            if(hadInput)scene.releaseInput(window)
+            p.hitLease?.close();p.hitLease=null;p.hit.enabled=false
+            if(hoveredControl==p.control){hoveredControl=null;proximity=null}
+        } else if(p.hitLease==null) {
+            scene.targets[p.hit]=ModelHit(window,p.control)
+            p.hitLease=scene.hitPlanes.register("frame-hit-${p.control.name}-${window.id.raw}",window.id,p.hit,
+                {p.hitGeometry},{!closed && p.hit.enabled && movable()},{p.order},depthM=ShellFrameLayout.GRAB_DEPTH_M)
+        }
+        if(exposure==ShellComponentExposure.NONE) {
+            scene.targets.remove(p.hit)
+            p.visual.enabled=false;p.occlusionOn=false;p.alpha=0f
+            p.appliedOpacity=-1f;p.appliedFocusX=-1f;p.appliedFocusY=-1f
+            p.occlusionLease?.close();p.occlusionLease=null
+            p.drawLease?.close();p.drawLease=null
+            // The GPU leaf is retired here; close() later only sees the released null reference.
+            p.gpu?.close();p.gpu=null
+        } else {
+            if(p.occlusionLease==null)p.occlusionLease=scene.occlusion.register("frame-occ-${p.control.name}-${window.id.raw}",window.id,window.id,
+                p.visual,{p.visualGeometry},{!closed && p.occlusionOn && movable()},p.occlusion,caster=false,receiver=true,contours=p.contours)
+            if(p.drawLease==null)p.drawLease=scene.drawLayers.register(p.visual,window.id,{if(p.visual.enabled)p.visualGeometry else null}) {p.order}
+        }
+        layout()
+    }
+
+    private fun movable()=!closed && window.placed && !window.minimized && window.root.enabled
+
+    private fun refreshEnabled() {
+        val fixed=window.sizing.isFullyFixed
+        parts.forEach {it.hit.enabled=(it.exposure==ShellComponentExposure.INTERACTIVE || it.exposure==ShellComponentExposure.DISCOVERY) && !(it.corner && fixed)}
+    }
+
+    /** Positions are recomputed when the body geometry, the fixed policy, managed role or chrome changes. */
+    fun layout() {
+        if(closed)return
+        val widthM=window.geometry.widthM
+        val heightM=window.geometry.heightM
+        val fixed=window.sizing.isFullyFixed
+        val managedNow=window.managed
+        val expanded=window.chromeVisible
+        // Cheap identity check first: an unchanged frame must not allocate maps just to compare them.
+        val old=metrics
+        if(old!=null && old.widthM==widthM && old.heightM==heightM && old.corners.isEmpty()==fixed &&
+            chromeExpanded==expanded && managedState==managedNow) {refreshEnabled();return}
+        val next=ShellFrameLayout.metrics(widthM,heightM,fixed)
+        metrics=next;chromeExpanded=expanded;managedState=managedNow
+        refreshEnabled()
+        val handle=when {
+            managedNow -> ShellFrameLayout.titleRect(heightM,managed=true)
+            chromeExpanded -> ShellFrameLayout.titleRect(heightM,managed=false)
+            else -> next.handle
+        }
+        dragRect=handle
+        val dragVisual=if(managedNow)ShellFrameRect(-handle.width*.43f,handle.centerY-handle.height*.26f,
+            handle.width*.43f,handle.centerY+handle.height*.26f)
+            else ShellFrameRect(handle.centerX-ShellFrameLayout.HANDLE_VISUAL_WIDTH/2f,
+                handle.centerY-ShellFrameLayout.HANDLE_VISUAL_HEIGHT/2f,
+                handle.centerX+ShellFrameLayout.HANDLE_VISUAL_WIDTH/2f,
+                handle.centerY+ShellFrameLayout.HANDLE_VISUAL_HEIGHT/2f)
+        place(handle,part(ModelControl.DRAG),visualRect=dragVisual)
+        for((control,rect) in next.edges) place(rect,part(control))
+        for((control,rect) in next.corners) place(rect,part(control),next.cornerVisuals[control])
+    }
+
+    private fun place(rect: ShellFrameRect,part: Part?,corner: ShellCornerVisual?=null,visualRect: ShellFrameRect?=null) {
+        val target=part?:return
+        val drawn=visualRect?:rect
+        target.hitGeometry=ModelGeometry(64,64,1,rect.width,rect.height)
+        val horizontal=target.control==ModelControl.MOVE_TOP || target.control==ModelControl.MOVE_BOTTOM
+        val vertical=target.control==ModelControl.MOVE_LEFT || target.control==ModelControl.MOVE_RIGHT
+        target.baseScaleX=(if(horizontal)ShellFrameLayout.EDGE_GLOW_LENGTH else drawn.width)/target.visualWidth
+        target.baseScaleY=(if(vertical)ShellFrameLayout.EDGE_GLOW_LENGTH else drawn.height)/target.visualHeight
+        target.hit.components.get<TransformComponent>()!!.position=Vector3(rect.centerX,rect.centerY,0f)
+        val visual=target.visual.components.get<TransformComponent>()!!
+        visual.position=Vector3(corner?.centerX?:drawn.centerX,corner?.centerY?:drawn.centerY,.004f)
+        visual.eulerAngles=EulerAngles(0f,0f,corner?.rotationDeg?:
+            if(target.control==ModelControl.MOVE_BOTTOM || target.control==ModelControl.MOVE_LEFT)180f else 0f)
+        visual.scaleVector=Vector3(target.baseScaleX,target.baseScaleY,1f)
+        target.appliedFocusX=target.baseScaleX
+        target.appliedFocusY=target.baseScaleY
+    }
+    fun sample(local: Vector3,distance: Float): ModelControlHover.Sample? {
+        val m=metrics?:return null
+        val candidates=ArrayList<ModelControlHover.Candidate>()
+        fun add(control: ModelControl,rect: ShellFrameRect) {
+            if(part(control)?.exposure==ShellComponentExposure.NONE)return
+            if(control.isResize && !window.canResize)return
+            if(local.x>=rect.left-.025f && local.x<=rect.right+.025f && local.y>=rect.bottom-.025f && local.y<=rect.top+.025f) {
+                val dx=local.x-rect.centerX;val dy=local.y-rect.centerY
+                candidates+=ModelControlHover.Candidate(window.id,control,(dx*dx+dy*dy)/(distance*distance))
+            }
+        }
+        // Only the real drag plane reacts; the whole bar is not a drag target just because chrome is up.
+        val handle=dragRect?:m.handle
+        add(ModelControl.DRAG,handle)
+        for((control,rect)in m.edges)add(control,rect)
+        for((control,rect)in m.corners)add(control,rect)
+        val dx=(abs(local.x)-m.widthM/2f).coerceAtLeast(0f);val dy=(abs(local.y)-m.heightM/2f).coerceAtLeast(0f)
+        return ModelControlHover.Sample(window.id,(dx*dx+dy*dy)/(distance*distance),max(dx,dy)<=.18f,candidates)
+    }
+
+    /** Actual unobstructed gaze hit or fresh public hand pose, in this window's local plane. */
+    fun targeted(control: ModelControl?,point: Vector3?) {
+        hoveredControl=control?.takeIf {it!=ModelControl.CONTENT && part(it)!=null}
+        proximity=point
+    }
+
+    private fun reveal(p: Part,grabbed: Boolean): Float {
+        val point=(if(grabbed)heldPoint else proximity)?:return if(grabbed)1f else 0f
+        val m=metrics?:return 0f
+        val rect=if(p.control==ModelControl.DRAG)dragRect?:m.handle else m.edges[p.control]?:m.corners[p.control]?:return 0f
+        val dx=max(0f,max(rect.left-point.x,point.x-rect.right))
+        val dy=max(0f,max(rect.bottom-point.y,point.y-rect.top))
+        val distance=sqrt(dx*dx+dy*dy+point.z*point.z)
+        val amount=(1f-distance/.095f).coerceIn(0f,1f)
+        if(amount>0f && p.control in m.edges) {
+            val transform=checkNotNull(p.visual.components.get<TransformComponent>())
+            val horizontal=p.control==ModelControl.MOVE_TOP || p.control==ModelControl.MOVE_BOTTOM
+            val x=if(horizontal)ShellFrameLayout.edgeSegmentCenter(rect.width,point.x)else rect.centerX
+            val y=if(horizontal)rect.centerY else ShellFrameLayout.edgeSegmentCenter(rect.height,point.y)
+            val old=transform.position
+            val centre=if(horizontal)x else y
+            val low=if(horizontal)rect.left else rect.bottom
+            val high=if(horizontal)rect.right else rect.top
+            val start=((low-centre)/ShellFrameLayout.EDGE_GLOW_LENGTH+.5f).coerceIn(0f,1f)
+            val end=((high-centre)/ShellFrameLayout.EDGE_GLOW_LENGTH+.5f).coerceIn(0f,1f)
+            if(p.control==ModelControl.MOVE_BOTTOM || p.control==ModelControl.MOVE_LEFT) {
+                p.clipStart=1f-end;p.clipEnd=1f-start
+            } else {p.clipStart=start;p.clipEnd=end}
+            if(abs(old.x-x)>.0005f || abs(old.y-y)>.0005f) {
+                transform.position=Vector3(x,y,old.z);visualMoved=true
+            }
+        }
+        return if(grabbed)1f else amount*amount*(3f-2f*amount)
+    }
+
+    fun setOverlayEnabled(value: Boolean) {overlayEnabled=value}
+
+    /** Runs on the presentation frame, before any content or ticket early-out in the caller. */
+    fun tick(now: Long,dragging: Boolean,active: ModelControl?) {
+        if(closed)return
+        val confirmed=scene.confirmedControl(window.id)?:active?.takeIf {dragging}
+        if(heldControl!=confirmed) {heldControl=confirmed;heldPoint=proximity.takeIf {confirmed!=null}}
+        val dt=if(controlTime==0L)0f else ((now-controlTime).coerceAtLeast(0)/1_000_000_000f).coerceAtMost(.05f)
+        controlTime=now
+        val movable=movable()
+        val resizable=movable && (window.canResize || dragging && active?.isResize==true)
+        val onlyCorner=hoveredControl?.takeIf {it.isResize}?:proximity?.let {point ->
+            metrics?.let {ShellFrameLayout.cornerAt(it,point.x,point.y)}
+        }
+        var masksDirty=false
+        visualMoved=false
+        for(p in parts) {
+            val grabbed=(dragging && active==p.control) || confirmed==p.control
+            val suppressed=if(confirmed!=null)p.control!=confirmed else onlyCorner!=null && p.control!=onlyCorner && !grabbed
+            val enabled=p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && if(p.corner) resizable else movable
+            val strength=if(suppressed)0f else reveal(p,grabbed)
+            val hovered=hoveredControl==p.control || strength>0f
+            val state=when {
+                !enabled -> ShellOverlayState.HIDDEN
+                grabbed -> ShellOverlayState.GRABBED
+                hovered -> ShellOverlayState.TARGETED
+                p.state==ShellOverlayState.GRABBED || p.state==ShellOverlayState.TARGETED -> ShellOverlayState.RELEASING
+                p.state==ShellOverlayState.RELEASING ->
+                    if(p.alpha>baseAlpha(p)+.004f) ShellOverlayState.RELEASING else baseline(p)
+                else -> baseline(p)
+            }
+            p.state=state
+            val targetAlpha=(when(state) {
+                ShellOverlayState.HIDDEN -> 0f
+                ShellOverlayState.AVAILABLE -> baseAlpha(p)
+                ShellOverlayState.TARGETED ->strength
+                ShellOverlayState.GRABBED ->1f
+                ShellOverlayState.RELEASING -> baseAlpha(p)
+            })*(if(p.control==ModelControl.DRAG && window.titleDragReady)1f-window.chromeProgress else 1f)
+            val focused=state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED
+            val tau=if(focused).055f else if(state==ShellOverlayState.RELEASING).11f else .09f
+            p.alpha=if(suppressed)0f else approach(p.alpha,targetAlpha,dt,tau,.002f)
+            p.focus=approach(p.focus,if(focused) p.focusGain else 1f,dt,tau,.002f)
+            val on=p.alpha>.0001f
+            if(on!=p.occlusionOn) {
+                p.occlusionOn=on
+                // Only the pure visual leaf stops; the hit leaf stays registered for discovery.
+                p.visual.enabled=on
+                masksDirty=true
+            }
+            if(on) present(p)
+        }
+        if(masksDirty || visualMoved)scene.occlusion.invalidate()
+    }
+
+    /** The managed member title handle is a persistent compact affordance; free frames stay discovery-only. */
+    private fun baseAlpha(p: Part)=if(p.control==ModelControl.DRAG && window.managed) MANAGED_HANDLE_ALPHA else p.baseAlpha
+    private fun baseline(p: Part)=if(baseAlpha(p)>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
+    private fun approach(value: Float,target: Float,dt: Float,tau: Float,snap: Float): Float {
+        val next=value+(target-value)*(1f-exp(-dt/tau))
+        return if(abs(target-next)<snap) target else next
+    }
+
+    private fun present(p: Part) {
+        val gpu=p.gpu?:ModelControlVisual(executor,p.visual,scene.resources.controlSquareMesh(p.visualWidth),
+            scene.resources.takeControlTarget(),p.contours,p.color,p.appearance).also {
+            p.gpu=it;scene.drawLayers.refresh(p.visual)
+        }
+        gpu.draw(p.occlusion.mask,p.occlusion.previousMask,p.occlusion.maskBlend,
+            p.state==ShellOverlayState.GRABBED,p.clipStart,p.clipEnd)
+        val opacity=p.occlusion.alpha*p.alpha
+        if(abs(opacity-p.appliedOpacity)>.0005f) {
+            p.appliedOpacity=opacity
+            p.visual.components.get<OpacityControllerComponent>()?.let {it.opacity=opacity}
+        }
+        val x=p.baseScaleX*p.focus;val y=p.baseScaleY*p.focus
+        if(abs(x-p.appliedFocusX)>.0005f || abs(y-p.appliedFocusY)>.0005f) {
+            p.appliedFocusX=x;p.appliedFocusY=y
+            p.visual.components.get<TransformComponent>()!!.scaleVector=Vector3(x,y,1f)
+        }
+    }
+
+    fun stateOf(control: ModelControl): ShellOverlayState?=part(control)?.state
+    fun hovered(): ModelControl?=hoveredControl
+
+
+    override fun close() {
+        if(closed)return
+        closed=true
+        componentLeases.forEach {it.close()};componentLeases.clear()
+        parts.forEach {it.hitLease?.close();it.occlusionLease?.close();it.drawLease?.close()}
+        parts.forEach {p ->
+            p.gpu?.close()
+            p.occlusion.dispose()
+            p.visual.components.remove(OpacityControllerComponent::class.java)
+            p.hit.components.remove(InteractableComponent::class.java)
+        }
+    }
+
+    private companion object {
+        // Quiet neutral affordances; intensity comes from the real hover/grab state, not the base.
+        const val MANAGED_HANDLE_ALPHA=.62f
+        val HANDLE_COLOR=Color.rgb(216,224,236)
+        val EDGE_COLOR=Color.rgb(188,199,216)
+        val CORNER_COLOR=Color.rgb(206,216,230)
+    }
+}

@@ -17,22 +17,30 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
+import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
-/** Shared dimensions keep the visual title and the native drag collider aligned. */
+/**
+ * Shared dimensions keep the visual title and the native drag collider aligned.
+ * LEFT carries the window's Organize action; TITLE stays the readable 224dp drag span and
+ * RIGHT keeps the original 88dp. Physical dp ratio is unchanged: .46m/400dp == .5474m/476dp.
+ * Part offsets are the actual part-center positions in the 476dp rectangle.
+ */
 internal object ModelWindowChrome {
-    const val WIDTH_DP=400
+    const val WIDTH_DP=476
     const val HEIGHT_DP=48
-    const val WIDTH_M=.46f
+    const val WIDTH_M=.5474f
     const val HEIGHT_M=WIDTH_M*HEIGHT_DP/WIDTH_DP
     const val TITLE_WIDTH_M=WIDTH_M*224/WIDTH_DP
-    const val GAP_M=.055f
+    const val GAP_M=.125f // Clears the 6cm band and outer resize grips, including on narrow windows.
 }
 
 internal enum class ModelChromePart(val widthDp: Int,val offsetDp: Int) {
-    LEFT(88,-156),TITLE(224,0),RIGHT(88,156)
+    LEFT(164,-156),TITLE(224,38),RIGHT(88,194)
 }
 
 /** Title pixels belong to the permanent drag owner; buttons retain separate, disjoint hit planes. */
@@ -43,6 +51,18 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val switching by switchingFlow.collectAsStateWithLifecycle(initialValue=scene.host.workspace.state.value.switching)
     val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.modal(window.id)}}
     val enabled=!modal && !switching
+    val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    val managed=window.id in desktop.membership
+    // The Stage-owned workbench has no business window actions: its title stays the drag area.
+    val persistent=window.persistent
+    val organiseLabel=stringResource(R.string.desktop_organize)
+    var menuOpen by remember(window.id) {mutableStateOf(false)}
+    CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
+        if(menuOpen&&!persistent) ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,onDismiss={menuOpen=false},
+            dismissOnOutside=true,semanticKey="desktop-window-menu") {
+            ShellDesktopWindowMenu(scene,window){menuOpen=false}
+        }
+    }
     ModelRasterScope(raster) {
         val shape=when(part) {
             ModelChromePart.LEFT -> RoundedCornerShape(topStart=24.dp,bottomStart=24.dp)
@@ -53,14 +73,27 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
             .workspacePanelBackground(shape).padding(horizontal=if(part==ModelChromePart.TITLE)8.dp else 0.dp),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
-                ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
+                // Managed members keep one Organize/menu leaf; free windows retain real back/minimize.
+                if(!persistent) {
+                    if(!managed) {
+                        ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
+                        ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
+                    }
+                    Button(colors=shellDockQuietButtonColors(),onClick={menuOpen=true},enabled=enabled,
+                        modifier=Modifier.width(70.dp).semantics {contentDescription=organiseLabel},
+                        size=ButtonDefaults.Small,contentPadding=PaddingValues(horizontal=4.dp)) {
+                        Text(stringResource(R.string.desktop_organize),style=PicoTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
             }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
             if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
-                    enabled,window.pinned) {scene.togglePinned(window.id)}
-                ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {scene.closeWindow(window.id)}
+                // A managed member keeps the real close action; pinning is a free-window intent only.
+                if(!persistent) {
+                    if(!managed)ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
+                        enabled,window.pinned) {scene.togglePinned(window.id)}
+                    ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {scene.closeWindow(window.id)}
+                }
             }
         }
     }
@@ -69,13 +102,17 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
 /** Metadata changes only wake this window's text, not every window and both button groups. */
 @Composable
 private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow) {
-    val title=if(window.id==ImmersiveScene.MANAGEMENT_ID)stringResource(R.string.model_management) else {
-        val registry=scene.host.registry
-        val titles=remember(registry,window) {
-            registry.windows.map {it[window.id].toolbarTitle()}.distinctUntilChanged()
+    val title=when {
+        window.id==ImmersiveScene.MANAGEMENT_ID -> stringResource(R.string.model_management)
+        window.persistent -> stringResource(R.string.desktop_workbench_title)
+        else -> {
+            val registry=scene.host.registry
+            val titles=remember(registry,window) {
+                registry.windows.map {it[window.id].toolbarTitle()}.distinctUntilChanged()
+            }
+            val text by titles.collectAsStateWithLifecycle(initialValue=registry.windows.value[window.id].toolbarTitle())
+            text?:stringResource(R.string.model_application_window)
         }
-        val text by titles.collectAsStateWithLifecycle(initialValue=registry.windows.value[window.id].toolbarTitle())
-        text?:stringResource(R.string.model_application_window)
     }
     Text(title,modifier=Modifier.fillMaxWidth().modelMeasureTrace("ss.ui.chrome.title_measure").semantics {contentDescription=title},
         color=FileManagerColors.Ink,fontSize=14.sp,textAlign=TextAlign.Center,maxLines=1,overflow=TextOverflow.Ellipsis)

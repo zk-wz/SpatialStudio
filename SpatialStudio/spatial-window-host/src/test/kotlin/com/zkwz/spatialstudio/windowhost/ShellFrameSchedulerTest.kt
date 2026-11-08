@@ -1,0 +1,204 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import org.junit.Assert.*
+import org.junit.Test
+
+class ShellFrameSchedulerTest {
+    private val target = ShellTargetId.Window(WindowId("scheduler-target"))
+    private fun pose(x: Float) = ShellPose(Vector3(x, 0f, 0f))
+
+    private class Sink {
+        var pose = ShellPose(Vector3.ZERO)
+        var alpha = 1f
+        val present: (Vector3, Quat, Float, Float) -> Unit = { p, q, s, a -> pose = ShellPose(p, q, s); alpha = a }
+    }
+
+    @Test fun desktopBatchRenewsOwnershipWithoutResettingCurrentVelocity() {
+        val scheduler = ShellFrameScheduler()
+        val sink = Sink()
+        scheduler.bind(target, pose(0f), sink.present)
+        scheduler.tick(1)
+        val first = checkNotNull(scheduler.acquire(target, ShellPoseDriver.DESKTOP))
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(2f)))), first)
+        assertTrue(first.valid)
+        scheduler.tick(200_000_000)
+        val before = sink.pose.position.x
+        assertTrue(before > 0f)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(4f)))), first)
+        assertTrue(first.valid)
+        assertTrue(before > 0f)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(4f)))))
+        assertFalse(first.valid)
+        assertNotNull(scheduler.currentLease(target))
+        scheduler.tick(210_000_000)
+        assertTrue(sink.pose.position.x >= before)
+        scheduler.close()
+    }
+
+    @Test fun directWriterKeepsTheTargetAgainstADesktopBatch() {
+        val scheduler = ShellFrameScheduler()
+        val sink = Sink()
+        scheduler.bind(target, pose(0f), sink.present)
+        scheduler.tick(1)
+        val lease = checkNotNull(scheduler.acquire(target, ShellPoseDriver.DIRECT))
+        assertTrue(scheduler.presentDirect(lease, Vector3(1f, 0f, 0f), Quat(), 1f))
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(5f)))))
+        scheduler.tick(2_000_000_000)
+        assertEquals(1f, sink.pose.position.x, .0001f)
+        lease.close()
+        assertNull(scheduler.currentLease(target))
+        scheduler.close()
+    }
+
+    @Test fun aSubmitBeforeTheFirstClockStartsFromThatFrameAndStillConverges() {
+        val scheduler = ShellFrameScheduler()
+        val sink = Sink()
+        scheduler.bind(target, pose(0f), sink.present)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(10f), alpha = 0f))))
+        scheduler.tick(5_000_000_000)
+        assertEquals(0f, sink.pose.position.x, .0001f)
+        assertEquals(1f, sink.alpha, .0001f)
+        assertEquals("queued batch owns the target before the first frame", 1, scheduler.leases(ShellPoseDriver.DESKTOP))
+        scheduler.tick(5_050_000_000)
+        val first = sink.pose.position.x
+        assertTrue(first > 0f)
+        assertTrue(first < 10f)
+        assertTrue(sink.alpha < 1f)
+        scheduler.tick(9_000_000_000)
+        assertEquals(10f, sink.pose.position.x, .0001f)
+        assertEquals(0f, sink.alpha, .0001f)
+        assertEquals(0, scheduler.motionCount)
+        scheduler.close()
+    }
+
+    @Test fun frameObserversRunOncePerTickAndAreReleased() {
+        val scheduler = ShellFrameScheduler()
+        var ticks = 0
+        val registration = scheduler.registerFrameObserver { ticks++ }
+        scheduler.tick(1)
+        scheduler.tick(2)
+        assertEquals(2, ticks)
+        registration.close()
+        scheduler.tick(3)
+        assertEquals(2, ticks)
+        scheduler.close()
+    }
+
+    @Test fun observerClosingItselfMidTickDoesNotDoubleOrDropTheOtherObservers() {
+        val scheduler = ShellFrameScheduler()
+        var self = 0
+        lateinit var registration: AutoCloseable
+        registration = scheduler.registerFrameObserver { self++; registration.close() }
+        var other = 0
+        scheduler.registerFrameObserver { other++ }
+        scheduler.tick(1)
+        assertEquals(1, self)
+        assertEquals(1, other)
+        scheduler.tick(2)
+        assertEquals(1, self)
+        assertEquals(2, other)
+        scheduler.close()
+    }
+
+    @Test fun pauseFreezesValueAndAlphaThenResumeDoesNotConsumeThePause() {
+        val scheduler = ShellFrameScheduler()
+        val sink = Sink()
+        scheduler.bind(target, pose(0f), sink.present)
+        scheduler.tick(1)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(2f), alpha = 0f))))
+        scheduler.tick(100_000_000)
+        val frozen = sink.pose.position.x
+        val frozenAlpha = sink.alpha
+        assertTrue(frozenAlpha < 1f)
+        scheduler.pause(100_000_000)
+        scheduler.tick(3_000_000_000)
+        assertEquals(frozen, sink.pose.position.x, .0001f)
+        assertEquals(frozenAlpha, sink.alpha, .0001f)
+        scheduler.resume(3_000_000_000)
+        scheduler.tick(3_050_000_000)
+        assertTrue(sink.pose.position.x > frozen)
+        assertTrue(sink.alpha < frozenAlpha)
+        scheduler.close()
+    }
+
+    @Test fun pauseUsesTheLastPresentedStageTimeNotWallClockContinuation() {
+        val scheduler = ShellFrameScheduler()
+        val control = ShellFrameScheduler()
+        val sink = Sink()
+        val expected = Sink()
+        scheduler.bind(target, pose(0f), sink.present)
+        control.bind(target, pose(0f), expected.present)
+        scheduler.tick(1)
+        control.tick(1)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(2f)))))
+        control.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(2f)))))
+        scheduler.tick(100_000_000)
+        control.tick(100_000_000)
+        // An arbitrary later wall clock must not advance (and settle) a motion that was never presented.
+        scheduler.pause(9_000_000_000)
+        scheduler.tick(12_000_000_000)
+        scheduler.resume(12_000_000_000)
+        scheduler.tick(12_050_000_000)
+        control.tick(150_000_000)
+        assertEquals(expected.pose.position.x, sink.pose.position.x, .0001f)
+        scheduler.close()
+        control.close()
+    }
+
+    @Test fun opacityHandoffNeverTakesTheDirectWritersPoseOrLease() {
+        val scheduler = ShellFrameScheduler()
+        val sink = Sink()
+        scheduler.bind(target, pose(0f), sink.present)
+        scheduler.tick(1)
+        val lease = checkNotNull(scheduler.acquire(target, ShellPoseDriver.DIRECT))
+        assertTrue(scheduler.presentDirect(lease, Vector3(1f, .5f, -2f), Quat(), 1.2f, alpha = 0f))
+        assertEquals(1f, sink.pose.position.x, .0001f)
+        assertEquals(1.2f, sink.pose.scale, .0001f)
+        assertEquals(0f, sink.alpha, .0001f)
+        // Fading in is an opacity handoff: it re-presents the captured pose, never a desktop goal.
+        scheduler.setAlpha(target, 1f)
+        assertEquals(1f, sink.alpha, .0001f)
+        assertEquals(1f, sink.pose.position.x, .0001f)
+        assertEquals(.5f, sink.pose.position.y, .0001f)
+        assertEquals(1.2f, sink.pose.scale, .0001f)
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(5f), alpha = 0f))))
+        scheduler.tick(2_000_000_000)
+        assertTrue("the direct writer still owns the target", lease.valid)
+        assertSame(lease, scheduler.currentLease(target))
+        assertEquals(1f, sink.pose.position.x, .0001f)
+        assertEquals(1f, sink.alpha, .0001f)
+        lease.close()
+        assertNull(scheduler.currentLease(target))
+        // Only after the gesture ends may a normal desktop transition move the target.
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(5f)))))
+        scheduler.tick(4_000_000_000)
+        assertEquals(5f, sink.pose.position.x, .0001f)
+        assertEquals(1f, sink.alpha, .0001f)
+        scheduler.close()
+    }
+
+    @Test fun anAlphaTrackStillSettlesAfterItsDesktopLeaseIsReleased() {
+        val scheduler = ShellFrameScheduler()
+        val sink = Sink()
+        scheduler.bind(target, pose(0f), sink.present)
+        scheduler.tick(1)
+        // The pose already sits on its goal, so only the opacity handoff is running.
+        scheduler.submit(ShellTransitionBatch(listOf(ShellTransitionTarget(target, pose(0f), alpha = 0f))))
+        scheduler.tick(200_000_000)
+        val moving = sink.alpha
+        assertTrue("opacity is mid-track", moving > 0f && moving < 1f)
+        val lease = checkNotNull(scheduler.currentLease(target))
+        lease.close()
+        assertNull(scheduler.currentLease(target))
+        scheduler.tick(300_000_000)
+        assertTrue("a released desktop lease must not freeze a running alpha track", sink.alpha < moving)
+        assertTrue(sink.alpha > 0f)
+        scheduler.tick(3_000_000_000)
+        assertEquals(0f, sink.alpha, .0001f)
+        assertEquals(0f, sink.pose.position.x, .0001f)
+        scheduler.close()
+    }
+}

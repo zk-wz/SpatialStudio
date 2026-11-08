@@ -14,7 +14,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         override fun close() {shapes.forEach {it.close()};mesh?.close();base?.takeUnless {value ->shapes.any {it===value}}?.close()}
     }
     private class Member(val key: Any,val family: Any,val entity: Entity,val geometry: ()->ModelGeometry?,
-        val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?) {
+        val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?,
+        val depthM: Float) {
         var signature: List<Int>?=null
         var resource: Resource?=null
         val leaves=mutableListOf<Entity>()
@@ -65,8 +66,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     var replacements=0L;private set
 
     fun register(key: Any,family: Any,entity: Entity,geometry: ()->ModelGeometry?,visible: ()->Boolean,order: ()->Long = {0},
-        center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null): AutoCloseable {
-        val value=Member(key,family,entity,geometry,visible,order,center,fullShape)
+        center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f): AutoCloseable {
+        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM)
         members.put(key,value)?.let(::remove)
         previous=null
         entity.components.set(InteractableComponent())
@@ -196,7 +197,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private fun box(member: Member,g: ModelGeometry): Resource {
         member.fullShape?.let {return Resource(it(g).onEach {shape ->shape.toGlobal()})}
-        val base=ModelRenderTrace.section("ss.hit.box_create") {ShapeResource.createBox(Vector3(g.widthM,g.heightM,.001f)).also {it.toGlobal()}}
+        val base=ModelRenderTrace.section("ss.hit.box_create") {ShapeResource.createBox(Vector3(g.widthM,g.heightM,member.depthM)).also {it.toGlobal()}}
         if(member.center==Vector3.ZERO)return Resource(base)
         return try {Resource(base.offsetByTranslation(member.center).also {it.toGlobal()},base=base)}
             catch(error: Exception){base.close();throw error}
@@ -218,7 +219,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 val half=value.angle/2f
                 // One atomic transform update per reused collider; no shape/resource replacement.
                 leaf.components.set(TransformComponent(member.center+Vector3(value.x,value.y,0f),
-                    Quat(0f,0f,sin(half),cos(half)),Vector3(value.width,value.height,1f)))
+                    Quat(0f,0f,sin(half),cos(half)),Vector3(value.width,value.height,member.depthM/.001f)))
                 leaf.enabled=true
             }
         }

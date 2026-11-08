@@ -13,6 +13,9 @@ interface SpatialWindowHostProvider {
     val translationService: com.zkwz.spatialstudio.translation.TranslationService? get() = null
 
     val screenshotPreferences: ScreenshotPreferences get() = ScreenshotPreferences()
+    val desktopPreferences: DesktopPreferences get() = DesktopPreferences()
+    val desktopSettings: kotlinx.coroutines.flow.Flow<DesktopPreferences>
+        get() = kotlinx.coroutines.flow.flowOf(desktopPreferences)
 
     /** Explicit image paste only; the app supplies its shared isolated decoder. */
     fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? = null
@@ -50,6 +53,10 @@ interface SpatialWindowHostProvider {
 
     val windowHandProtection: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(false)
+
+    /** Immersive gaze indicator toggle; never affects pointer targets. */
+    val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(true)
 
     /** Feature availability; each content window still owns its active scroll mode. */
     val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>

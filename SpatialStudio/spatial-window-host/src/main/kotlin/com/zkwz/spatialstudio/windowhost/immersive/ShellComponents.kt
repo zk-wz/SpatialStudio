@@ -1,0 +1,100 @@
+package com.zkwz.spatialstudio.windowhost
+
+internal enum class ShellComponentRole { FREE_WINDOW, MANAGED_MEMBER, MANAGED_REGION, RACK_PREVIEW }
+internal enum class ShellComponentExposure { NONE, DISCOVERY, VISUAL_ONLY, INTERACTIVE }
+internal enum class ShellComponentKind {
+    BODY, FREE_FRAME, FREE_TOOLBAR, WINDOW_HANDLE, WINDOW_ACTIONS, MEMBER_ACTIONS, REGION_NAVIGATION, REGION_HANDLE,
+    SHARED_SEPARATOR, OPTIONAL_TOOL, REQUIRED_PANEL, PREVIEW,
+}
+internal data class ShellComponentContext(
+    val role: ShellComponentRole, val ready: Boolean, val visible: Boolean, val selected: Boolean = false,
+    val arranging: Boolean = false, val modal: Boolean = false, val captured: Boolean = false,
+    val managementBlocked: Boolean = false,
+    /** Title-handle readiness: the body can accept input before the handle has a real frame. */
+    val handleReady: Boolean = ready,
+)
+internal data class ShellComponentSpec(
+    val key: Any, val owner: ShellTargetId, val kind: ShellComponentKind,
+    val context: () -> ShellComponentContext,
+    /** Applies to the existing draw/hit/occlusion/resource bindings, not a second cache. */
+    val bind: (ShellComponentExposure) -> Unit,
+)
+internal class ShellComponentLease internal constructor(private val retire: () -> Unit) : AutoCloseable {
+    override fun close() = retire()
+}
+
+/**
+ * Semantic policy is evaluated once per component and drives the real draw/hit/occlusion/resource
+ * leases. Registration applies its initial result even when that result is [ShellComponentExposure.NONE]:
+ * creating a component never grants resources before the policy allows them.
+ */
+internal class ShellComponents : AutoCloseable {
+    private class Entry(val spec: ShellComponentSpec) {
+        var exposure: ShellComponentExposure? = null
+    }
+    private val entries = LinkedHashMap<Any, Entry>()
+    val leaseCount get() = entries.size
+    fun register(spec: ShellComponentSpec): ShellComponentLease {
+        check(spec.key !in entries) { "duplicate component instance: ${spec.key}" }
+        val entry = Entry(spec); entries[spec.key] = entry
+        update(entry)
+        return ShellComponentLease {
+            if (entries[spec.key] === entry) { entry.spec.bind(ShellComponentExposure.NONE); entries.remove(spec.key) }
+        }
+    }
+    private fun update(entry: Entry) {
+        val result = resolve(entry.spec.kind, entry.spec.context())
+        if (entry.exposure != result) { entry.exposure = result; entry.spec.bind(result) }
+    }
+    fun tick() { for (entry in entries.values) update(entry) }
+    fun exposure(key: Any): ShellComponentExposure = entries[key]?.exposure ?: ShellComponentExposure.NONE
+    fun snapshot(): List<Triple<ShellTargetId, ShellComponentKind, ShellComponentExposure>> =
+        entries.values.map { Triple(it.spec.owner, it.spec.kind, it.exposure ?: ShellComponentExposure.NONE) }
+    fun count(kind: ShellComponentKind) = entries.values.count { it.spec.kind == kind }
+    override fun close() { entries.values.forEach { it.spec.bind(ShellComponentExposure.NONE) }; entries.clear() }
+
+    companion object {
+        fun resolve(kind: ShellComponentKind, state: ShellComponentContext): ShellComponentExposure {
+            if (!state.visible) return ShellComponentExposure.NONE
+            val role = state.role
+            if (role == ShellComponentRole.RACK_PREVIEW) return if (kind == ShellComponentKind.PREVIEW) {
+                if (state.ready) ShellComponentExposure.INTERACTIVE else ShellComponentExposure.VISUAL_ONLY
+            } else ShellComponentExposure.NONE
+            val exposed = when (kind) {
+                ShellComponentKind.BODY -> role != ShellComponentRole.MANAGED_REGION
+                ShellComponentKind.FREE_FRAME, ShellComponentKind.FREE_TOOLBAR -> role == ShellComponentRole.FREE_WINDOW
+                ShellComponentKind.WINDOW_HANDLE -> role == ShellComponentRole.FREE_WINDOW || role == ShellComponentRole.MANAGED_MEMBER
+                ShellComponentKind.WINDOW_ACTIONS -> when (role) {
+                    ShellComponentRole.FREE_WINDOW -> true
+                    ShellComponentRole.MANAGED_MEMBER -> state.selected || state.arranging
+                    else -> false
+                }
+                ShellComponentKind.MEMBER_ACTIONS -> role == ShellComponentRole.MANAGED_MEMBER && (state.selected || state.arranging)
+                ShellComponentKind.REGION_NAVIGATION, ShellComponentKind.REGION_HANDLE -> role == ShellComponentRole.MANAGED_REGION
+                ShellComponentKind.SHARED_SEPARATOR -> role == ShellComponentRole.MANAGED_REGION && state.arranging
+                ShellComponentKind.OPTIONAL_TOOL -> role == ShellComponentRole.FREE_WINDOW || state.selected || state.captured
+                ShellComponentKind.REQUIRED_PANEL -> role != ShellComponentRole.MANAGED_REGION
+                ShellComponentKind.PREVIEW -> false
+            }
+            if (!exposed) return ShellComponentExposure.NONE
+            // A modal absorbs every affected window before any captured exception below.
+            if (state.modal && kind != ShellComponentKind.REQUIRED_PANEL) return ShellComponentExposure.VISUAL_ONLY
+            if(state.managementBlocked && (kind==ShellComponentKind.FREE_FRAME || kind==ShellComponentKind.WINDOW_HANDLE ||
+                    kind==ShellComponentKind.WINDOW_ACTIONS || kind==ShellComponentKind.FREE_TOOLBAR))
+                return ShellComponentExposure.VISUAL_ONLY
+            if (!state.ready) {
+                // A confirmed capture keeps the real hit lease it already owns: a free-edge resize
+                // previews outer geometry while the old buffer stays frozen, so readiness is briefly
+                // false. This is lease continuation, never a new grab; BODY and other chrome wait.
+                if (state.captured && (kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.WINDOW_HANDLE))
+                    return if (kind == ShellComponentKind.FREE_FRAME) ShellComponentExposure.DISCOVERY
+                    else ShellComponentExposure.INTERACTIVE
+                return ShellComponentExposure.VISUAL_ONLY
+            }
+            // The body's own readiness never waits on the title; a handle without a real frame owns
+            // no new hit lease, even when its body is already interactive.
+            if (kind == ShellComponentKind.WINDOW_HANDLE && !state.handleReady && !state.captured) return ShellComponentExposure.VISUAL_ONLY
+            return if (kind == ShellComponentKind.FREE_FRAME) ShellComponentExposure.DISCOVERY else ShellComponentExposure.INTERACTIVE
+        }
+    }
+}

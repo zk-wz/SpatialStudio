@@ -661,7 +661,7 @@ Debug assembleDebug、checkModuleBoundaries及spatial-window-host:compileDebugUn
 
 2026-11-04，用户报告进入沉浸后首页面板和控制面板均完全透明，询问是否由前轮流畅度改动导致。按公共Host呈现回归处理，前版未通过用户复验；不归因于环境选择、用户数据或Guest应用，也不将其它会话的首帧日志视为本版显示成功。本轮没有启动/重启应用、取图、采集日志或执行动态测试。
 
-静态核对发现前轮ModelUiSourceView通过super.dispatchDraw捕获内部整个Compose View根；匹配SpatialUI1.2.5构造会调用PICO的setIsAndroidComposeView标记。普通离屏renderer消费这一View根与先前业务GraphicsLayer捕获不同，且已有source_recorded/gpu_committed只能证明遍历和提交，不能证明实际正文已捕获或最终像素可见。捕获层级差异确定，PICO标记是否为全部透明的唯一原因未由动态像素证明，见[分析与边界](full-stage-frame-pipeline.md#面板全透明的用户反馈)。
+静态核对发现前轮ModelUiSourceView通过super.dispatchDraw捕获内部整个Compose View根；匹配SpatialUI1.2.5构造会调用PICO的setIsAndroidComposeView标记。普通离屏renderer消费这一View根与先前业务GraphicsLayer捕获不同，且已有source_recorded/gpu_committed只能证明遍历和提交，不能证明实际正文已捕获或最终像素可见。捕获层级差异确定，PICO标记是否为全部透明的唯一原因未由动态像素证明，见[当前捕获边界](full-stage-frame-pipeline.md#回归处理)。
 
 现由自有源直接调用内部已布局View的公开draw，在业务边界用持久GraphicsLayer.record/drawLayer捕获并回放内容，绕过父drawChild记录空间View根。确认本次源的正文捕获回调已发生后才发布源帧，继续核对尺寸/revision/ticket与真实GPU提交；该回调门控不伪装成非透明像素检测。所属源失效、Stage时钟合并、持久source/output及效果/正文分离继续保留。修改统一覆盖首页、常驻控制面板及其它Host UI，没有按应用特判、清数据、改退出通路或增加窗口。
 
@@ -7560,3 +7560,354 @@ WindowSideControls在resizing期间直接退出，整个工具栏Augment、Nativ
 2026-11-04，用户要求恢复功能标题及简短用途，并删除缓存过程展示。已恢复“资源缓存”标题与“保留已下载资源，避免重复下载。”，下方继续保留下载资源缓存开关、占用及清理，未授权整块隐藏保持。移除设置/欢迎页缓存进度及场景专用缓存进度，缓存发布进度不再转发到初始化/场景UI；正常下载和安装进度及后台核验恢复逻辑保持。
 
 两个Debug与模块边界构建通过，样式0错误、19条既有生命周期提示，APK环境/负载检查通过，保留数据以--no-launch仅安装并核对完整摘要，成品见[最终交付](writable-resource-cache.md#静态交付)。未主动启动、截图或运行测试；标题、说明及无缓存过程展示待用户手动确认，Release与G0～G6状态不变。
+
+
+## Spatial Shell破坏性重构与定向验证
+
+2026-11-05｜用户授权在当前 Debug 与 Windows adb USB 连接上对 PICO Swan B3110（Android 16/API 36，PICO 固件 6.3.0，incremental 20261029154357；SDK BOM 6.1.9、SpatialUI 1.2.5，应用 versionName 1.0/code 1）执行定向验证，检查应用级窗口管理破坏性重构后的实际运行、附件绑定、Stage 重建与主线程开销。安装未清数据，未执行 Release、卸载、资料重置或 rootfs 重置，未使用模拟器或为模拟器改代码。
+
+### 实现范围
+
+逻辑窗口由 ShellWorkspace/Controller 持有，SceneController 只承担实例与呈现，逻辑层不持有 ViewModel/Surface 的逻辑职责；窗口与组 ID 稳定，支持 FREE/SPLIT/FOCUS/STACK/ARC。四边移动、四角固定对角缩放，使用独立小碰撞面而非整窗大透明遮罩；内容、窗口与组抓取共用同一捕获所有权并幂等取消；30 秒无拥有输入租约用于失联安全清理，不是追踪丢失延迟。组锚点取首成员并以单位 scale 呈现；Focus 辅窗 0.82 缩放、后移 0.16m；ARC 向内 yaw 上限 120°。捕获中间呈现姿态才转 FREE，完整预设整组移动保留策略；活动成员与主窗分离；最小化/收起只改呈现。目标布局切换为 280ms smoothstep 加四元数 slerp，重定向从当前呈现姿态继续，减弱动效立即生效。眼动仅使用已授权的真实 EyeSamples，250ms 过期隐藏，无伪造零姿态或眼动日志。附件绑定 VM 独立：FLEX 相对源实际呈现，DETACHED 独立，ANCHORED 仅 Stage 坐标锚定、不冒充房间持久锚，FIXED 回附；源关闭不删工具，回附禁止覆盖源现有非空或可见会话。
+
+### 运行验证
+
+真实管理停靠栏按钮选择 2 个窗口、建组、Split 与收起成功；五种布局目标与呈现收敛，Linux targets 保持 2。普通 activate 不改变 Focus 主次与 targets，promote 才切换主次。组收起后两窗 minimized 且隐藏 Host 输入拒绝；恢复后 target 不变、HostBody init1、Linux targets 2；detach/dissolve 合法并保持锚点。Host resize 960×640→1056×704：preview 不分配，结束 IDLE、alpha1、content1056×704、init1；Linux 1440×960→1536×1024：preview targets2，结束仅增到 3，并有真实内容帧。
+
+真实 GPU 面板截图已观察管理栏、分组选中、组 detail、收起架、附着翻译与最终单行脱离工具；它们只代表应用输出的面板本身，不是整幅头显光学空间画面。原生碰撞查询 Host/Linux 各 10 项（内容、拖动、4 边、4 角）共 20/20 命中；最终 Stage 重建后 STACK 重叠并分别 activate，再次 20/20；未注入手柄或手势，不据此宣称真实眼手/手柄操控通过。
+
+翻译：实际列表翻译按钮可打开源 640×509 面板；Window.Callback 共享 INPUT 快捷键 off→on→off 且 Down/Up 均 consumed。固定非联网测试草稿 19 字（Debug 固定 fixture，不记用户正文/机密/本机序列号）。真实测量的脱离按钮转移同一 VM identity/draft，工具 640×509 并显示实际 host 帧；Follow 按钮为 FLEX，源组 SPLIT 移动后工具相对 offset 前后在 1e-7 内一致；组收起/恢复同步隐藏与恢复 FLEX 工具，Host/Tool 各 init1；ANCHORED 后源 FOCUS 重排，工具实际 pose 不变；源新开非空/可见会话时旧工具回附被拒绝且旧 draft 保留；关闭源附着面板后回附按钮回到原 VM/draft 且工具消失。最终追加验证：新单行工具实际 GPU 图、真实 Follow 按钮 FLEX；ARC 组真实 Activity.recreate 后应用 PID 未变、全部窗口 ID 未变、组 ID/ARC/members 保持，绑定 FLEX、同一 VM identity 与 19 字保持，新 scene attached、各窗 IDLE 且 contentFrame 为 true，Host/tool 有真实提交帧；STACK 重叠碰撞 20/20。单独 minimize 源时源与 FLEX 工具均隐藏；关闭该自有源后工具恢复显示、owner 绑定清除、草稿/VM 保持，无主回附被拒绝。
+
+### 主线程对照与采样边界
+
+两次对照均使用同一 Host 加 Linux 连续内容动画、静止几何与头显，各 30 秒；指标是应用主线程 Choreographer.doFrame 回调，不是头显 FPS、最终 GPU 完成或运动中全矩阵。交付 trace 边界 277832246117926..277862244277393，29.998159467 秒；本地报告为 `tmp/session-output-20261104-215034/report.html`，原 trace 为同目录 `performance-data/delivery.perfetto-trace`。报告包含 App、Spatial Engine、Binder、CPU 调度、内存五份六节分析与独立根因分类；实际浏览器渲染通过，五项内容完整、2692 个完整回调/21 个超预算样本与原始查询一致，页面无 JavaScript 错误。
+
+|指标|旧已插桩未缓存版|交付采样|
+|---|---|---|
+|完整帧|1948|2692|
+|Choreographer.doFrame avg|13.683717805 ms|8.288908917 ms|
+|p95|42.4535836 ms|10.7806143 ms|
+|max|—|15.002448 ms|
+|>11.111111 ms 帧|973|21|
+|ss.hit.geometry avg / p95|4.6793069 / 32.635273 ms|.324814641 / .4536641 ms|
+|ss.host.depth avg / p95|1.9342266 / 2.48265 ms|.833882185 / 1.07336725 ms|
+|ss.host.pose avg / p95|1.6741509 / 2.14301 ms|.582527265 / .77657285 ms|
+|ss.host.submit avg / p95|.6414684 / 2.0847896 ms|.437055577 / 1.0051772 ms|
+
+交付采样 21 帧超过 11.111111ms；最坏 8 帧合计 101.338803ms，其中 Running 66.750935ms、S 27.660468ms、R 5.837504ms、R+ 1.089896ms。每个锚点约 1 次 requestNextVsync、约 .03ms，没有运行时服务同步阻塞主因的证据。6 次后台并发 GC 平均 60.276ms，不是 STW；ScopedPause 平均 .753ms、最大 1.125ms，21 个慢帧仅 1 帧与其相交 .724ms；FullSuspendCheck 触及 1 帧 3.507ms，范围重叠不能相加。没有 GC 风暴、OOM、GPU 饱和或服务竞争结论；GPU 末端 fence 归属与实际光学帧节奏不可观测。
+
+静态场景缓存已在 capture 前建好，30 秒内 ss.hit.clip/ss.hit.apply 为 0；不能据此推断拖动或头转同样无裁剪，也不覆盖更长运动与共存矩阵。采样 APK SHA-256 为 cdb84613664ca272d8caf961a0260540ad64f5d797248d8ad8cd670e2c0d6848；后续 UI/调试入口小修与列表顺序收敛不在该采样 hash 内。最终 Debug 构建成功，最终 APK 与设备 base.apk 的 SHA-256 同为 1c02215f56c0e9102bfce4cfcaf5ebf84579d0277b57290a3aa922da09f346a9，已保留数据安装。最终包经正常 Shared 入口和真实确认进入 Full，Host/Linux 串行自动打开、均 IDLE 且具有真实内容帧；GPU 输出列表按 Host→Linux 注册顺序稳定排列，逐窗“翻译”按钮实际打开源面板。关闭自有工具和对照窗后，通过 Full 主窗口的真实退出确认恢复 Shared，场景已分离且无残留应用窗口；性能证据仍只对应采样版本。
+
+### 自动检查与证据边界
+
+337 项单测/49 套件 0 失败/错误/跳过；多次 Debug assemble 与 checkModuleBoundaries 成功。theme verifier 0 error、1 项旧警告（ImmersiveEnvironment.kt collectAsState）；placement 5 files 0 violation、2 advisory（containment）。这些检查不构成手势、光学、跨复杂窗口性能或 Release 验收。20/20 为原生 entityOnRay 碰撞查询，真实 GPU 截图为应用面板输出，二者均不替代真实眼手/手柄或整幅光学观感；条件性眼动能力边界与降级未被本轮覆盖。
+
+### 清理与剩余判据
+
+本轮保留数据安装，未卸载、未清应用数据、未重置 rootfs；自有对照窗与工具卡已关闭，设备恢复 Shared 空工作区。已精确删除并分批核验本轮 195 个私有诊断 JSON/PNG，清除自有 simpleperf 数据，设备无 profiler 录制残留；perf daemon/分析会话已关闭。报告标签页释放后浏览器进程仍遗留，直到后续用户反馈时才按核实的实例关闭，不能把释放标签页记为进程退出。本地 trace、报告、功能证据和 GPU 输出截图保留于被忽略的 `tmp/`。四边/四角/组框/眼手切换、布局与动画、PICO 窗口共存光学观感仍待集中验收；Release 与 G0～G6 不在本轮。
+
+
+## Spatial Shell点击路由与拖动失效修订
+
+2026-11-05｜用户反馈应用商店顶栏无法切换、应用卡片无法操作，注视点可见但点击无响应；底柄与四边均可拖动，但过程卡顿。同时用户确认 Guest 应用与 Linux GPU 的流畅度接近，该改善作为保留基线，不扩张为整套渲染回退。用户上班前关闭常亮，允许有限调试和修复后安装；本轮 Windows adb USB 只读确认在线、`mWakefulness=Asleep`，SpatialStudio 进程不存在，不唤醒、不改常亮、不模拟佩戴或创建窗口。
+
+### 公共输入与动态几何修补
+
+应用商店仍是管理窗口的原业务内容，顶栏为同 owner 的独立附属栅格，二者共用 ModelUiInput。静态检查发现按下缺少 drag target 元数据时不走射线命中，且重建 MotionEvent 不携带 PICO SpacePointerInfo：已让真实选择包使用现有最近 Stage collider 回退，将空间 pressed 转换或按钮选择编码为标准 touchscreen/finger Down/Move/Up，捕获保留空间来源；原生 Up/Cancel 优先于迟到的 pressed 元数据，多指 action index 与真实鼠标事件保持。继续执行原 modal、隐藏、就绪和统一所有权门控，不借用视觉注视点、不按应用名称或层序猜目标。以上修补已静态与主机验证，但没有设备原生捏合样本，不能声称用户现场唯一根因已完全闭环。
+
+手拖路径原先同一 sample 重复 invalidate、重复转换 viewer，且单窗移动递增全局几何 revision，导致无关窗口和平面也重采样。已去掉重复失效，复用同一 viewer，避免同值 Transform 写入；窗口、缩放与附属面板只标脏自身 family，纯视觉轮廓和边框透明度只使遮挡失效。成员/结构变化与 owner 重定位保留完整路径，当前 viewer、精确成对裁剪、原精度和两帧退役不变。没有调整拖动增益、0.3 跟随系数或惯性，没有降低分辨率/频率，没有修改 GPU 生产和提交链；设备息屏，未取得真实拖动 trace，不复用上轮静态 30 秒数据宣称本轮动态收益。
+
+### 无图形验证与息屏交付
+
+最终 Debug assemble、checkModuleBoundaries 与窗口模块 344 项单测/50 套件通过，0 失败/错误/跳过。无图形 JVM 烟测实际调用编译后的输入解码器，检查空间接触 Down/Move/Up、原生 Up/Cancel 终态优先及真实鼠标保留，通过；它不构成 Android View 点击、真实捏合或光学性能验收。SDK 仍为 BOM 6.1.9、SpatialUI 1.2.5；CLI doctor 的 PICO_HOME/Android SDK error 与项目已记录的 Linux Primer 预检缺口一致，未自动 setup、更新插件或安装第二份 SDK，编译和部署复用项目现有全局工具链及 Windows adb。
+
+最终 APK 与设备 base.apk 的 SHA-256 同为 `f8a51d9ea81596adc362c136fb52977b4ebd0b7098fac67c1932b5cb7f4b2c20`。通过 Windows adb 保留数据仅安装，未启动应用；安装后仍为 Asleep，应用进程仍不存在。未卸载、清数据、重置 rootfs/Linux home 或执行 Release。应用商店顶栏与应用卡片的真实注视点击，以及底柄/四边的拖动手感，均保留待用户下班后复验，不标已解决或 Gate 通过。
+
+### 浏览器环境纠正
+
+上轮报告浏览器使用已有图形包装器启动，实际命令没有无头参数；工具释放标签页后该进程仍在。本轮按已核实的独立浏览器实例发送终止并确认 PID 消失，未批量终止用户浏览器。宿主 pacman 日志最后事务为 2026-10-28，项目内浏览器库与包装器亦早于本轮；未发现上轮新增系统图形库，本轮未安装或删除图形库。后续自动浏览器验证显式 `headed: false`，禁止有界面回退，关闭后核对本轮进程退出；规则已写入根 AGENTS。
+
+## Spatial Shell主线整合与输入租期根因复验
+
+2026-11-06｜用户再次反馈pinch极低概率触发、首次进入Full闪退及拖动卡顿，要求按Shell规格整合持续更新的主线，并授权常亮USB真机调试；中途不请求人眼配合，光学项目集中交接。工作分支为`refactor/spatial-shell`，master整合至`5bcb0fe`，保持ShellWorkspace/Controller与Stage呈现分离、单PRoot/Smithay及GPU主路径。设备Swan B3110、Android16/API36、OS6.3.0、增量build20261029154357；BOM6.1.9/SpatialUI1.2.5，官方中文索引语料仍标OS6.1，不把版本差异抹平。
+
+### 整合范围与输入因果链
+
+迁入主线共享凸三棱柱/碰撞实例池、窗口预备、48卡片对照、滚轮缓动、永久DRAG owner三段标题条、置顶/近距例外、常驻透视与650ms场景渐变。碰撞直接采用主线完整成员/优先级/观察点/几何快照，删除旧family显式失效、geometryRevision、独立宽相缓存及hostSortBias；视觉层使用统一ModelWindowLayers，纯轮廓/光标不改变真实命中几何。共享Compose节点记录、提交及退役保持Main Handler，隐藏边框目标惰性创建，Paint/Shader缓存。
+
+修复前真实空间碰撞Down已经被业务View消费，但约2ms后Scene.tickFrame的expired→cancelInput→releasePointerOperations发送Cancel，按钮没有有效Up。根因为ShellInteraction.refresh第三参数原为nowNanos，Host/Guest等调用却传pointerId，立即被30秒租期判过期；不是仅凭点击没变化猜测手势识别。现签名显式要求owner/window/pointer并严格匹配，单调时钟独立采样，触控板换指保留原租期pointer，移除旧重载并迁移全部消费者。临时调用栈探针已从源码移除；局部MotionEvent不重复携带屏幕偏移或PICO空间坐标。
+
+修复后Debug夹具从真实Scene collider进入生产spatialContact，Down保持到35ms后，Up在pressed仍为true且目标/坐标缺失时仍被接受并释放：capturedAfterDown/capturedBeforeUp=true、upAccepted=true、capturedAfterUp=false。正常Dock按钮展开、应用中心入口、原生顶栏设置、设置侧栏“功能”、实际Switch及“稍后”均触发真实业务变化；这证明碰撞/运输/捕获/View点击链，不证明实体手势识别器的到达率或物理pinch成功率。
+
+### 最终Debug运行与GPU像素
+
+最终APK与设备base.apk摘要均为`99ca83cdcfa9af63734f3020dfa40334692c8ab6e3edcdbf693bb86edda5b810`，versionName1.0/versionCode1、targetSdk36。Windows adb保留数据安装时关闭自动启动，随后在本轮授权范围通过正常LaunchActivity→Shared入口→实际销毁式切换确认进入Full，首次进入成功。Debug assemble/checkModuleBoundaries成功；窗口模块378项/57套件与app139项/15套件全部通过，0失败/错误/跳过。不是Release构建或验收。
+
+最终包通过Dock正常启动Linux GPU对照，实际内容首帧就绪、targetsCreated=2；Debug对自己管理的Surface执行PixelCopy得到2570×1752真实GPU输出，画面含正常动画、按钮、分类与48卡片。Host设置/应用中心也从已提交GPU Surface取得1760×1200输出；应用中心“文件管理器→打开”真实新建一个Host窗口，1200×800、body初始化1次、已提交4帧，再关闭该自有窗口。前一版Host对照真实连续提交与最新48卡片画面亦有独立截图。旧capture-window只支持原窗口路径，在Full ECS目标报错，未冒充截图通过；已增加仅Debug的实际Guest目标复制路径并在最终包验证，生产呈现没有回读/CPU上传。
+
+注视开关通过真实设置UI写入schemaVersion1的`shell.gazeCursorEnabled=false`；同一进程Stage.recreate后PID和Main/Dock稳定ID保持、配置仍为false，再由实际UI恢复原true。Stage重建后分类页重置到通用设置，重新选择“功能”才能操作注视开关，未按旧页面坐标盲点。滑窗为64槽/160ms、至少80ms真实新样本，稳定后临界阻尼移动；不让显示帧重复读旧样本增加置信，不影响点击目标。实际64×64光标GPU纹理中心RGBA为12/14/18/255，白边/小光晕、透明四角；边线端部透明渐变及平面柔光有像素证据。HandTrackingProvider实测STARTED/SUPPORTED，但当前无新鲜实体手样本，不能把订阅成功写成近手hover通过。
+
+### 动态性能与诊断时序
+
+授权40秒Trace包含30秒现有Main/Dock重叠、分离和跟随/惯性回放，不额外弹出矩阵窗口；采样APK摘要为`e8159636914ce79a6b93e9aec6b0d183cbbc09f75174dc108b14a2a5e907e8a9`，后续仅Debug取证改动不伪称同一采样hash。3553个完整正dur doFrame平均7.570821ms、p9510.742385ms、最大17.451614ms，72个超过11.111111ms；末尾dur=-1帧剔除。Trace有8192字节被覆盖，记录6095 buffer chunks、585 chunks及1131 patches丢弃，局部完整帧不等于所有子事件完整，不宣称无损。
+
+可见self预算以Stage未细分工作约3.222ms/帧、hit约1.473ms/帧为主，Shell求解约36.3微秒/帧，Host record平均约283.7微秒/次（995次）；父子不重复相加，self含等待/未插桩工作，不全部等同纯CPU。无动态ss.hit.mesh_upload。两条尾帧有4.058/4.963ms FullSuspendCheck及3.728/4.580ms App睡眠，同窗HeapTaskDaemon工作；约65ms并发GC不是65ms STW，也没有泄漏/OOM/GC风暴结论。
+
+Binder已沿flow配对Runtime binder:5428_B，reply仅23～45微秒且全程Running，无服务队列/锁主因证据；Top3帧Runnable最长149微秒，总等待不足0.6ms，没有调度饥饿证据。XR表3595帧归属com.pico.spatial.runtime，观测16 Miss/75 Early；Top3 App慢帧与Runtime Miss零重叠，全部72个慢帧中8个与6个Miss相交，仅相关、不推出APK GPU饱和或头显FPS。Stage未细分函数、分配调用栈、最终显示归属与真实头动仍缺证据，后续沿既有渲染专项，不新增平行优化清单或猜测性降画质。
+
+回放最初出现3/663射线差异，均在同一帧移动后沿：Debug诊断在ECS位姿更新后、碰撞实例完成提交前比较了不同帧状态。只将诊断投递到完整帧提交后，点位/频次/精度不变，生产碰撞不加特判；最终回放2678帧、1070重叠帧、663次原生射线零差错。这不是实体pinch、移动头显或其它PICO窗口共存光学验收。
+
+### 崩溃、证据与清理
+
+用户原首次进入崩溃的既有记录为2026-11-05 20:38:24、PID18892、RenderThread SIGSEGV/SEGV_MAPERR，栈含SkiaDisplayList::updateChildren、RenderNode::deleteDisplayList和DrawFrameTask；与另一条主线RecordingCanvas主线程崩溃不混为同一事件。已迁入共享Compose Main所有权及入口/清理Main.immediate契约，后续正常进入、重建及限定回放未观察新应用崩溃；旧原生SIGSEGV唯一根因和长期稳定仍未证明。PID10763的后续退出为SystemUI USER REQUESTED/FORCE STOP，不当作另一条原生崩溃。
+
+本地功能证据位于`tmp/shell-integration-20261105-204729/`：`lease-failure-before.log`、`ray-committed-replay.json`、`final-apk-normal-entry.json`、`final-apk-linux-state.json`、`final-linux-gpu-output.png`、`final-gaze-setting-off.png`、`final-app-center.png`、`final-apk-settings-stage-recreate.json`及`final-apk-app-center-launch.json`。性能完整Trace、报告数据、五主题输出/路由、独立根因分类和HTML位于`tmp/session-output-20261106-011933/`；SQL原始JSON在其`performance-data/performance-data/`，非历史输出的复用。PerformanceKB专用后端未暴露，按不可用回退使用当前Trace证据，不伪造KB检索或完整门控。
+
+使用已有WSL→Windows工具runner及项目内忽略的配置调用Windows adb，未改Linux USB授权。261105更新提示只点“稍后”，既有261103环境、rootfs/Linux home和用户数据未更新、卸载、清除或重置。自有Host/Linux对照与文件管理器均关闭，最终仅保留Full主窗/停靠栏，输入捕获已释放，注视开关恢复原true；328个自有诊断请求对应656个精确JSON/PNG候选路径全部核验不存在，设备自有Trace删除，分析会话及自有perf daemon关闭，本地证据保留于tmp。浏览器未重新打开，未安装宿主图形库。
+
+集中手测只保留实体pinch的页签/应用启动成功率、开关/延迟光标与近手局部柔光观感、四边四角/组布局/工具卡的真实操作与非线性动画、首次进入及持续使用稳定和复杂PICO窗口共存。自动运输、射线、局部像素及限定回放分别限定结论；Release、G0～G6和Shell最终头显验收不因此关闭。
+
+## Spatial Shell光标节奏与外壳点阵静态交付
+
+2026-11-06｜用户实测总体认可上一版，要求光标稍大、稳定后滑动更慢，四边外移并与圆角缩放标分离，间隙增加局部稀疏发光点阵。用户已出门且设备休眠，本轮不唤醒、不模拟佩戴、不启动应用或运行Guest；球面平铺及多窗口焦点区域只做调研/讨论，不实现或改写现有ARC/FOCUS语义。
+
+### 实现与保护
+
+光标平面由16mm改为20mm，黑点/白描边/小光晕同比放大25%；滑窗160→240ms、最少稳定停留80→160ms、临界阻尼ω20→9。64槽、真实新样本去重、250ms失效、噪声门限及点击链不变，不让视觉延迟改变真实输入位置。编译后的真实运动烟测中，目标于210ms从0变0.4m，300ms仍保持原点，500/700/900/1500ms呈现约0.0410/0.2713/0.3673/0.3997m，无过冲；这是主机模拟时间线，不是头显跟随体验。
+
+四边线基准距正文50mm，局部发现带60mm，四角命中80mm、独立64mm视觉平面，连续圆角半径18mm；内容、四边、四角及底部控件保持互不占用。角标独占高亮时相邻线段立即清除淡出残影，视觉不再按hover缩放而破坏对齐。每个局部最长18cm线段与两排共12个稀疏点阵共用原64px纹理及遮罩，正常透明；点阵有小范围平面光晕，不创建逐点Entity或3D灯光。画笔、路径及Shader缓存，不变控制帧不重复分配请求对象，DstOut隔离及现有资源队列保持。
+
+底部标题条/短柄同步移至正文下方125mm，保证窄窗展开条也不压到外移角标；实际标题面板、永久DRAG owner和发现区域消费同一间距。近手候选改为对实际边框/角标/底条测距，不再只测旧正文周长；仍使用物理9.5cm阈值、150ms新鲜样本及原root尺度，不记录手部位姿或伪造持续hover。
+
+### 已执行检查与部署
+
+窗口模块380项/57套件单测通过，0失败/错误/跳过；覆盖正文/边/角/窄窗工具栏互不重叠、圆角可点击及外侧对齐、点阵光晕不合并、外移近手候选、扫视保持/缓慢收敛和取消失效。另用临时Java入口直接调用编译后的ShellFrameLayout、ModelContours与ShellGazeMotion，60组尺寸/固定策略、1380次命中矩形不相交检查通过，导出真实轮廓和运动值；临时入口在验证后移除。几何预览不包含Android HardwareRenderer、光学合成或真实追踪，不冒充实机画面验收。
+
+最终Debug assemble与checkModuleBoundaries通过；保留项目已记录的Gradle弃用/Debug签名配置警告，未构建Release。通过既有Windows adb桥执行保留数据、关闭自动启动的安装，本地与设备base.apk SHA-256同为`e0122aa6cb7ddf88e08716a20111fbe3d2e3a38497771fcb325f47111909f614`，无数据清除。部署前后mWakefulness=Asleep，应用前台进程不存在，未下载/安装环境补丁或初始化rootfs。
+
+### 设计与未验范围
+
+球面滚动平铺、整数列带、有限视口/park、多窗口焦点任务及无键鼠入口的有效目标见[空间桌面设计](../design/SPATIAL-DESKTOP.md)和[可行性依据](spherical-workspaces.md)。本节交付时这些能力尚未实施；现有逻辑/呈现分离可复用，但无限平铺与系统级手势仲裁不是SDK现成能力，不以有限ARC或隐藏全部窗口冒充完成。设计后续收敛不改变本节静态交付与未运行的证据范围。
+
+新版本运行未验证；光标大小/节奏、注视与近手点阵、四角对齐、远移底条的发现与抓取均交用户集中手测。不继承上一版GPU像素、663次射线或定向进入的通过结论；物理眼手、持续稳定、复杂共存、Release及G0～G6保持原验收边界。用户提出上班期间暂停子代理后未再启动或复用，协作规则已写入根AGENTS。
+
+## Spatial Shell三状态桌面集成与首轮调试
+
+2026-11-07｜用户授权常亮设备 ADB 调试，目标是把三状态空间桌面的统一集成推进到可运行的 Debug 闭环。设备实测 `ro.build.display.id=6.3.0`、Android 16/API 36、fingerprint `Pico/swan/swan:16/BQ2A.260122.002-BP2A.250705.008/20261029154357:user/release-keys`，Spatial BOM 6.1.9；根 `AGENTS.md` 与路线图记载的 PICO OS 6.2.0 是历史平台基线，本节不改写历史，6.3.0 结论不外推。只使用 Windows 端既有 ADB 桥，保留数据，不清数据、不卸载、不构建或安装 Release；本轮调试授权内的业务窗口预算为最多三个自有窗（H=Host 对照、L=Linux 对照、F=Host 文件管理器），未改变用户自有窗口，未执行 rootfs 更新。
+
+### 主机测试、构建与安装
+
+最终干净源码执行 `:spatial-window-host:testDebugUnitTest`、`:app:testDebugUnitTest`、`:app:assembleDebug` 与 `checkModuleBoundaries`，实际 XML 为窗口 510 项 + app 139 项 = 649 项，0 失败/错误/跳过，JNI 导出 41 项；显式 Adb 注入相关 13 项既有脚本测试另计。最终 APK 为 95053118 字节，SHA-256 `b0f4ab67158f8408fb8f2f0fb46b4119c18862b1f2748487ce42a7564693828d`，Windows ADB 保留数据安装、未清数据/自动启动，拉回的 base.apk 摘要一致。随后按本会话授权从正常入口启动，真实 resize 到 1286×615，取得并检查 `host-gpu-output-pixelcopy`，content/instance ready 均成立；临时键盘探针和未经证实的输入/捕获修改全部撤回。构建/安装不代替下述有限运行证据，也不构成完整 DESK/ARCH 或 Release Gate。
+
+### 真实运行与首轮证据
+
+正常 Shared 首页启动后，经现有销毁式确认进入 Full，首次进入成功。Shared 快照 `desktopSchemaVersion=1`、`mode=FREEFORM`、`revision=0`、`transition.phase=IDLE`，`desktop.windows=[]`、`rows/tasks/residency=[]`，各类计数全 0。Full 快照 `stageMode=IMMERSIVE`、`attached=true`，`desktop.windows` 仍为空（没有业务成员），顶层计数 `windows=2`/`panels=2`/`componentLeases=29` 对应 `workspace-management` 与 `workspace-recovery` 常驻控制面：`region:1` 的 `REGION_NAVIGATION`/`REGION_HANDLE` 为 `NONE`，管理面 `BODY`/`WINDOW_HANDLE` 为 `VISUAL_ONLY`，恢复面板 `BODY`/`REQUIRED_PANEL` 为 `INTERACTIVE`。HMD 跟踪为 `STARTED`/`SUPPORTED`，回调样本有效（frames=90）。
+
+Dock 用 Debug `model_workspace_host_capture` 从 Host GPU 输出复制到 680×720 像素，`captureSource=host-gpu-output-pixelcopy`；Shared 主窗另有 `window-pixelcopy` 1760×1200。Shared 确认弹层旧辅助路径返回的 `augment-view` 1160×351 只是 CPU 坐标检查，不能当 GPU 通过；另外两个 augment 仅枚举到尺寸，没有取图。
+
+真实射线经 `model_workspace_spatial_input` 先点击 Dock“调试”开关 `(587, 658)`，实际 GPU 图出现 Host/Linux 按钮；再点击 Host 入口 `(178, 593)`。两份输入回执均 `accepted=true`、`visible/attached/inputEnabled=true`、`capturedAfterDown/capturedBeforeUp=true`、`arbiterAfterDown=CONTENT_HOST`、`upAccepted=true`、`capturedAfterUp=false`。这只证明落点、捕获与配对释放；第二次点击随即触发了下述崩溃，崩溃修复后 Host 已从正常入口重新打开成功，见下节。
+
+### Host 首开崩溃的修复与有限复验
+
+Host 对照窗口首次启动曾使应用进程崩溃：11-07 16:34:17.350 AndroidRuntime 抛出 `IllegalArgumentException: MutableState containing false cannot be saved using current SaveableStateRegistry`，栈位于 `SaveableHolder.register/onRemembered`。源码定位为 `HostContentSessions.safeUiValue` 的自写纯值白名单拒绝了 Compose 包装状态；对照公开[SaveableStateRegistry](https://developer.android.com/reference/kotlin/androidx/compose/runtime/saveable/SaveableStateRegistry)的默认 Bundle 规则后，改为复用平台父 registry 的 `canBeSaved` 合同，未吞异常或全量放行。崩溃后新进程回到 Shared、注册表为空的事实保留为当时结果。
+
+修复后经原正常 Dock 入口重新打开 Host 对照成功：真实 `host-gpu-output-pixelcopy` 为 1760×1200，HMD 跟踪为 `STARTED`/`SUPPORTED` 且 `callbackSample=true`。Host 内真实空间射线操作 `WORK` 分类切换、暂停、选中 `APP07` 与 `SPEED2X` 均成功，输出图像确认 WORK 绿色 16 panes、PLAY、APP07 绿色选中与 SPEED2X；没有使用 `performClick` 或二维 tap 绕过 XR。该复验只覆盖 Host 对照窗口的启动及上述控件，不覆盖三状态桌面、整理/导航、驻留、会话或性能。
+
+### Linux 内容就绪修订与真实像素
+
+上一版 Linux 对照已存在真实像素，但 `contentReady=false`；根因是同尺寸 resize 通知仍增加逻辑 geometry revision，而复用真实 Surface 后 native 就绪被错误绑定到逻辑修订号。修复为同尺寸不再增加 geometry，native 准备条件改用真实当前帧、无 pendingTarget 及实际像素尺寸；上游 Surface handle、实例、presentation revision/generation 检查保持。
+
+最新安装版 Linux 对照的 `contentReady`/`instanceReady`/`instanceFrame`/`prepared` 均为 true，`geometryRevision=contentRevision=3`、`targetsCreated=2`，真实 `guest-gpu-output-pixelcopy` 为 2570×1752。该证据证明 Linux 对照的首帧出图与就绪判定，不证明模式转换、停放/恢复或性能。
+
+### Debug 辅助修正与当前限制
+
+Debug 顶层 `minimized` 的 Elvis/`==` 优先级错误已修正，实际最小化后快照与事实一致；快照补充逻辑/内容修订、真实 prepared、正文与标题生产者就绪、呈现实例及实际租约。统一 GPU 捕获支持 Host、Guest 和指定附件，管理面可通过原 Scene 最小化以排除其对焦点正文的实际遮挡，不把遮挡后的透明 PixelCopy 误报为渲染失败。`model_workspace_spatial_input` 只支持 Host raster，Linux 请求的 `no_raster` 是测试适配器限制，不是业务原生输入故障，也不据此声称 Linux 输入通过。
+
+临时驱动曾误传 `window_id` 而接口要求 `windowId`，由此出现的 Host/F 取图 `IllegalStateException` 不属于 GPU 或生命周期故障；纠正字段后同尺寸真实 GPU 取图成功，试探性的捕获生命周期改动已撤回。键盘检查的绑定 `22:7` 与候选 NEXT_WINDOW、捕获/IME/模态/录制门控均正常，但当前 ADB 组合键未取得生产分派回调证据，不能写成真实快捷键通过，也不能据此认定系统或应用已定位故障；相关 attachment 试探与临时探针全部移除，物理键盘分发待验。
+
+### 三状态、实际尺寸与角色
+
+通过正常 Dock 桌面入口完成取消预览与应用无界：取消保持自由态与修订号，应用只加入显式选择的 H，L/F 不被顺带移动；随后通过同一公共控制器加入 L、显式上下文/窗口导航和列宽调整。H 的真实目标为 1734×1119，L 从真实 2237×1119 改为 2181×1119，内容与逻辑修订同步推进、prepared 与输入门控成立，均有实际 GPU 输出。普通 Host 正文控件点击没有移动画布。
+
+无界→聚焦把宽列带拆为两个可读任务，切换任务并分别保持原 ID；H 的连续位置与 1670×1055 真实内容目标经预览/提交与 GPU 输出闭环。聚焦→无界恢复原 31/39 格列带，无界→自由恢复 H 1760×1200、L 2570×1752。自由→聚焦同时选择 H/L 因 L 当前可读高度超出焦点包络被明确拒绝为 `NO_FEASIBLE_LAYOUT`，源自由状态、修订和尺寸未变；仅选择 H 可成功，L 保持自由，之后可返回自由。该拒绝遵守自由→聚焦不拆任务、不偷缩当前尺寸的设计，不作为故障修补。六个有向转换已有对应操作证据，但不覆盖全部布局/约束组合。
+
+管理成员曾出现真实正文已就绪、标题已有 448×96 GPU 输出而控制仍为 `VISUAL_ONLY` 的循环依赖：公共组件把正文 ready 绑定到标题可见，标题 drawable 又依赖尚未启用的永久 drag owner。现分开正文与 handle readiness；标题以自身已提交帧、绑定和 panel 可见判定生产者就绪，不拿父命中开关反向认证像素，持有中的 handle 租约仍保持到释放，模态阻塞优先。定点复验正文真实射线、标题帧与两个 handle 的 `INTERACTIVE` 成立，完成后不再显示永久“等待界面就绪”。物理抓柄、旧热点命中矩阵与连续拖缩手感未被该快照替代。
+
+最终干净 APK 另用 H/F 完成同列叠放、公共列宽 23 格及共享高度边界：真实内容分别为 1286×615（11 格）和 1286×447（8 格），prepared/输入及业务 ID 保留；F 跨至新工作区再回原列，行数确实从 1→2→1。转聚焦形成一个包含 H/F 的双窗口任务，解散后恢复自由态与 H 1760×1200、F 1200×800 原尺寸，身份均不变。H 的对应 1286×615 实际 GPU 图在最终 APK 已检查；F 该叠放尺寸的独立 GPU 图及物理共列位置/间隙仍未单独取证，不扩大为整套拖放验收。
+
+### 真正 park、业务状态与 Stage 所有权
+
+三业务 ID 保留、暖预算为 2 时，实际淘汰 H 的 ModelWindow/呈现实例，再恢复同一个 ID。最初复验暴露对照状态回到 ALL/播放/1X：Compose 反向销毁顺序使保存 effect 晚于子 provider 注销。现将业务 UiMemory 的保存 effect 放在内容之后，活动 registry 只保留弱引用，并继续使用父平台的保存策略；新增三个真实 Compose runtime/默认 `rememberSaveable` 生命周期回归覆盖替换、重叠旧实例迟到销毁与会话隔离，不复制保存算法。设备恢复 GPU 图保留 WORK、暂停的 PLAY、APP07 选择和 SPEED2X。F 也发生真实 park/恢复并保留 Downloads 蓝色选择；目录导航操作没有取得成功证据，不能写成已进入测试目录。
+
+真实 `Activity.recreate` 首次曾失败为 `PRESENTATION_UNAVAILABLE`：旧/未 attach 的 Stage 已有帧回调，冷恢复在有效 presenter 接管前执行。统一 tick 入口现要求 active、实际 content 已 attach 且自身仍是唯一当前 presenter，不加延时或重试。定点复验返回 `surfaceRecreated=true`，新 scene/新实例、原 H/L 身份、FOCUS 状态和真实首帧成立；隐藏本应用管理面后，H 1760×1200 GPU 图仍为 WORK/PLAY/APP07/SPEED2X。旧回调隔离另由主机回归覆盖，未在真机随机注入追踪丢失或崩溃。
+
+### 媒体业务会话与显式 ADB 传输
+
+关闭本轮 F 后才打开 M，业务窗始终最多三个。设备缺少指定样例时，仅按既有清单下载和校验 14423025 字节的 30 秒 Big Buck Bunny，SHA-256 `badb5340b91a89f7b9910dc42f507bb2afdf857e054012c100d56ea3bde775a6`；给现有 `push_test_cases.sync` 增加可选显式 Adb 注入，复用原差量同步与 finally 清理，CLI 默认不变。13 项既有保留/路径测试通过，实际单文件 diff 上传并核对设备摘要，没有初始化或覆盖用户测试树。
+
+Full 媒体曾收到控制 Service 回执却不暂停/Seek，根因是 `controlMediaPlayer` 只查 Shared Activity 端点。现按实际工作区模式路由：Shared 保留原端点，Full 使用已有 HostContentSessions 的业务控制器，Close 关闭原业务记录，不为操作重建 UI/播放器。最终媒体修订版实际播放，播放保护原因为 `MEDIA_PLAYBACK`，最小化时保持暖驻留；服务 Pause/Seek 到 10000ms 后，使 M 成为被预算实际淘汰的实例，业务快照仍为 PAUSED/10000ms。恢复同 ID 后真实 1920×1080 GPU 图为暂停的 0:10/0:30，随后 Routed Close 确实删除 M 业务记录。声音、光学和 Surface 持续播放体验未证明；文件夹按钮射线被接收但未出现文件 modal，不按该回执宣称弹窗流程通过。
+
+### 有界 CPU/驻留采样与缺失的帧证据
+
+采样 APK 为 `0c5920a87e2fe27488b5217deff3dcf59cbe88ee6f7689456b2d34fe576232ef`（95052246 字节），H/L/F 初始真实内容统一为 1734×1119、2181×1119、1175×783，清晰度/密度及既有 GPU 路径不降级；同一应用内容与设备设置，稳定 5 秒后各采 30 秒自由态与无界态。无界态保留三业务身份，但按真实视口策略减少活跃呈现，不能把该工作负载差当成同功能渲染器提速。改前版本没有获授权前的同条件数据，因此不存在“改前提升百分比”。
+
+首轮 8 MiB 非流式 ring buffer 覆盖超过 62 MB、只剩不足一秒且缺失 App 身份，保留为采集失败证据，不用于统计。按 [Perfetto 缓冲说明](https://perfetto.dev/docs/concepts/buffers)保留同一内存容量并每秒落盘，只做一组定点修正：有效 trace 边界分别为 29.960s、29.985s，通过 pico-cli 离线 daemon/query 分析；App 身份由真实设备 PID、主线程和 trace 的 upid 对照，不依赖 Tiled 缺失的 process.name。自由样本仍报告 7 个 sequence packet loss；无界没有同类丢失，两份均有 `config_write_into_file_no_flush` 提示，不宣称零丢包完整帧证据。
+
+|CPU section|自由 p50/p95/max（ms）|无界 p50/p95/max（ms）|
+|---|---|---|
+|`ss.stage.tick`|7.213 / 9.985 / 18.355|4.745 / 6.074 / 14.536|
+|`ss.desktop.prepare`|0.051 / 0.117 / 0.586|0.052 / 0.229 / 3.604|
+|`ss.hit.tick`|1.755 / 4.620 / 9.976|0.620 / 0.980 / 3.426|
+|`ss.host.record`|0.105 / 0.169 / 0.392|0.101 / 0.243 / 0.895|
+|`ss.host.sync`|0.368 / 0.564 / 1.061|0.377 / 1.266 / 7.078|
+
+两份 `ss.stage.tick` 有效 section 数为 1923/2476，超过 10ms 的 CPU section 为 94/5，不是头显长帧或丢帧计数。无界中规定的一次 NEXT/PREVIOUS_WINDOW 往返和一次 H 列宽 31→32 在主机开始后的 1.00s/8.64s/16.13s 发出，均等到真实 IDLE；没有设备端运动区间精确锚点，因此只交付全段分位与最大值，不把静止稀释后的数值当作纯运动峰值验收。
+
+采样结束真实驻留数从自由的 3 到无界的 1，scheduler targets 为 6/4，component leases 为 65/39，frame hit/occlusion/draw 各为 36/10，residencyFailures 均为 0；但进程总 PSS 从自由采样前 499831 KiB 到无界采样后 519167 KiB，不能宣称内存下降或长期无泄漏。两份 FrameTimeline 均为 0，PICO Spatial diagnose 缺少 `OpenXRClientSpatialDetailFrameTime`，只使用普通离线模式：未证明 GPU/合成器帧时、真实 FPS、热稳、长期泄漏、复杂环境共存或 ARCH-09；后续仅键盘诊断修订也未重复采样。
+
+### 主机纯模型规模证明
+
+临时入口用真实生产类装入 10,000 个冷窗口：`coldWindows=10000`、`initialProjected=1`、`revealedProjected=2`；选中远端 `targetRectX=12399.359999998193` 减 `viewportX=12398.97417962828` 后 Double 重基为 `0.3858203699128353`；`neighborhoodSize=4`、`factsReads=4`、`baseReads=3`、`factsScans=0`、`baseScans=0`，目标 `interactive=true/preview=false/comfortable=true`，10,000 个身份全部保留。临时单例 JUnit 0 失败，0.201s 仅是本机纯模型执行时长，不是设备帧成本；该证明限制在局部选取/投影算法，不扩展为 10,000 真窗或驻留 Gate。
+
+### 证据、清理与未验边界
+
+本轮设备截图、快照、按请求 ID 的回执、原始 trace、可复现 SQL、主题/汇总/HTML 报告与未定根因分类只保留在被忽略的 `tmp` 证据目录，不进入 Git；设备序列号、本机绝对路径、机器配置与截图负载不写入仓库，未记录用户正文。结束时仅关闭本轮自有业务窗并确认注册表为空，恢复本应用管理面；只删除摘要仍匹配的本轮上传样例，保留其父目录和用户测试树。未卸载、未清数据、未覆盖或重置 Linux home、未改用户窗口，未安装环境更新或构建 Release。
+
+HTML 已由性能 skill 的正式生成器产出，元数据/主题、未知帧值与 JavaScript 语法已静态检查；只修正本轮报告中模板把“证据不足”标为 Medium、缺失帧数默认 0 的显示，不改宿主 skill。无头 Chromium 启动失败（进程记录为 failed(127)、无 PID），没有标签页或本轮浏览器进程遗留；未安装宿主图形库、未切有界面回退，HTML 浏览器视觉核验未完成，不影响上述 Android 真机 GPU 证据。
+
+已覆盖上述三状态转换/拒绝、有限整理/导航、实际 park/恢复、一次 Stage 重建、Host 会话与媒体控制和短样本 CPU/驻留观察；不是完整合同全通过。物理捏合、拖缩/重排连续手感、曲面舒适/遮挡与文字可读性、区域入口完整无键鼠流程、真实键盘分发、文件目录导航/媒体文件 modal、Linux 输入适配器、完整 GPU/合成器帧时及热/长稳仍待相应证据；不提升 Release、G0～G6 或未覆盖 DESK/ARCH 合同。
+
+## Spatial Shell整理菜单与固定边缘点阵修复
+
+### 用户事实与根因
+
+2026-11-08，用户报告点击“整理”后右侧菜单文字极小、无法阅读，窗口边缘点阵像是随视线平移；要求点阵原本固定在边缘，视线只激活附近的点。这两项按用户实测事实记录，没有重新运行旧版来确认，也不以此前视觉成品或整合验证覆盖本次反馈。
+
+菜单根 Column 只声明 fillMaxWidth，却由入口强制设为 0.46m，未给附件内容明确宽度；本次改为 340dp 实际测量，按所属 contentGeometry 的每像素米制呈现，复用已有 Full 面板背景、原 PicoTheme 文字和 SDK 按钮，不放大全局字号。Frame reveal 原先将整块点阵贴片中心连续赋为注视/近手落点；本次让显示贴片仅在窗口固定格距的整数位置切换，首尾限位也保持同一相位，视觉点的窗口坐标不因激活点变化而平移。四条真实边缘命中域、角标、注视光标及输入所有权不变；仍复用原每边 64px 目标，不增加逐点实体或 GPU 目标。
+
+接口沿用 Spatial SDK 6.1.9 的 [SpatialView](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.content/-spatial-view.html) 和 [AttachmentPanel](https://developer-cn.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.content/-attachment-panel-builder/-attachment-panel.html)，不改 Stage、公开输入 API 或附件生命周期。中文站根 llms.txt 本次返回首页，未把首页作为接口依据，改核对版本匹配的官方 API 页面。
+
+### 构建、安装与有限运行
+
+设备只读属性为 PICO OS 6.3.0、Android 16。本次 Debug APK 为 95053782 字节、SHA-256 `22d52433cc55887dc0586e2b9c19edb6ace87cc81bb5480cb270cdbe1ced388c`；经既有 Windows ADB 入口保留数据覆盖安装，start=false，已装 base APK 摘要相同。覆盖安装按 Android 常规结束旧应用进程；安装前有一张用户 Guest 业务窗，没有通过清窗命令、卸载或数据重置处理它，运行检查只在更新后业务注册表为空时进入 Full，不以用户窗口做测试资源。
+
+执行 `source scripts/lib/linux-common.sh && bash SpatialStudio/gradlew -p SpatialStudio :spatial-window-host:testDebugUnitTest :app:assembleDebug checkModuleBoundaries --console=plain`，513 项窗口测试、0 失败、0 忽略，Debug 和模块边界通过；本轮未重跑 app 的 139 项旧整合测试。新增三项行为回归覆盖同一格内不移动、跨显示邻域仍为同一组窗口坐标格点、极窄/长边和两端限位仍不失相位或侵入角区。UI 样式检查将两个修改组件与实际 PicoTheme 父层 ModelPanels 一同检查，0 错误、0 警告；单独只扫组件曾因缺少祖先而报 R1，未通过添加重复主题绕过。
+
+运行预算为一张自有 Host 对照窗，无 Linux 新开窗、无矩阵重跑。正常启动、稍后入口和空业务状态下 Shared→Full 就绪后，从 Dock 的既有 Host 入口开窗；首次等待使用了不属于 windows 节点的 contentReady 字段而超时，读取真实 prepared=true 后修正检查条件，没有再开窗或重试原动作。以既有桌面命令将该窗纳入无界桌面，取得常驻标题；通过实际 Stage 碰撞几何接触 fixture 点击所属“整理”按钮，菜单稳定后 PixelCopy 真实 GPU 输出为 680×476，标题、作用域说明和按钮均可辨识且未裁切。该接触 fixture 证明所测目标的运输/绘制，不证明实体捏合识别。
+
+从实际菜单“取消”退出，确认所属面板退役，再恢复原自由多窗，仅关闭本轮唯一自有窗并收起 Dock 调试控件；结束业务注册表为空，Stage 保持 Full。PNG 与去除头眼位姿的结果摘要只保留在被忽略的 tmp 证据目录，不进入 Git；未点击环境更新、启动额外 Guest、卸载、清数据或构建 Release。
+
+### 未证明项
+
+GPU 像素不等于头显光学字号验收，固定格点回归不等于实际眼动/近手观感。待用户在最终安装版确认：整理菜单同距离阅读是否舒适；沿边缘移动视线时原格点不平移、只有邻近点被激活；四边拖动及四角缩放是否维持原手感。局部亮度切换、遮挡共存、性能/热稳与 Release、G0～G6 均不因本次有限检查提升状态。
+
+
+## 空间桌面可用性反馈与重构审计
+
+### 用户事实与本轮边界
+
+2026-11-08，用户实测聚焦桌面选择小面板不能滚动，应用较多时无法选全；文件管理器与 Firefox 设置聚焦后只有一窗可见；加入聚焦后无法正常拖动。用户要求管理面复用正常窗口的容器、底栏与边框，后台任务以缩小动画收到左侧纵列，展示不持续刷新的低分辨率冻结缩略图；管理成员的移动/尺寸入口必须可发现且能操作，不能把旧外壳直接全删。无界桌面也未达到预期，目前没有更具体的用户复验步骤，不据此改掉已确认的无界列带/曲面设计。
+
+用户另要求注视附近有高亮边线和固定点阵；系统确认 pinch 抓握后，不依赖继续注视，亮度、光晕和高亮邻域都增强；近手直接抓取需足够容错。要求评估模拟器是否适合调试，由 Agent 依实际能力选，不强制使用。以上报告作为失败事实，不重新操作用户两窗来确认。
+
+### 只读现场与源码事实
+
+本轮仅通过既有 Windows ADB 读取当前 Debug 结构，不启动、切换、缩放、关闭或重新分组用户窗口。快照为 FOCUS、revision=10、活动任务5；两张业务窗分别属于任务5和14，各含一名成员，后台成员保留业务记录但没有当前呈现实例，转换ID14处于IDLE且无失败。这说明当前实际不是两成员同一任务；不能从末态快照反推出用户当时点击序列，也不能据此把用户报告归为误操作。
+
+正常窗口页 ModelWindowList 的选择按钮统一发 SwitchMode，而 ShellDesktopController 在目标模式等于当前模式时直接 Unchanged；因此“已在聚焦时选择多个窗再点聚焦”不是合并为一个任务，属于入口语义缺口。真正 CreateTask 与加入当前任务是其它入口，当前页面没有把这种差别交代清楚。ShellFocusLayout 对一个活动任务会投影全部非用户最小化成员，本轮未证明它在同一任务内漏投一窗。
+
+ShellDesktopPresentation 只创建预览候选和无界边缘卡，未创建聚焦后台任务的左侧空间架；FocusIndex/FocusRegionBody 仅在控制面内显示文字索引。ShellSceneController 的收纳目标只作小幅左移及淡出，未设置缩小目标或对齐真实任务架槽位；背景正文变为冷条目后没有卡片替代，不能称为已实现台前调度式收纳。
+
+ShellDesktopControls、FocusIndex、ShellRegionControls 把多组动作放在固定高度列表之外，列表仅分剩余 weight，必须重新审计最小视口和完整输入链，不能因为存在 LazyColumn 就认定能滚动。本次读到恢复面 prepared=false、hostFrames=0、uiView=0，以及可见管理成员 titleFrameReady=false、仅一项 Frame hit lease；这只是当前就绪快照，不单独证明用户操作时滚动/拖动失败的唯一根因。
+
+管理成员保留 WINDOW_HANDLE 的策略，但实际新抓取还依赖真实标题帧；FOCUS 标题拖动只构造受区域约束的 MoveFocusMember 预览，TILED 标题拖动只寻找其它成员接收位置，不能等同自由位姿拖动。区域另有专用抓手，但它不是成员抓手，不能把“存在内部命令/区域柄”当作用户能移动成员的证据。
+
+当前 head/hand provider 均为 STOPPED/NOT_IN_FULL_SPACE，无有效回调样本；逻辑 StageMode=IMMERSIVE/attached 不等于系统此刻仍在有效 Full Space。因此没有继续动态复验、造样本或唤醒设备，标题/工作台就绪末态也不能解释为用户在前台操作时的唯一故障原因。本轮只读了现有 native 轮转日志的事件名称统计（846行，含frame_presented/frame_upload/window_visibility），没有记录正文或窗口像素；产品没有完整的桌面命令操作日志，不能由这些事件还原建组点击序列。
+
+ShellHandProximity 明确只采掌心/食指尖做视觉接近，没有独立 pinch 识别或输入派发；生产拖动沿 SDK 实际 targetEntity/SpatialDragValue。当前 Frame 的 TARGETED/GRABBED 主要共用同一画笔，只提高 alpha，边缘 focusGain=1，且 GRABBED 取决于拖动而非完整确认按压状态；因此不能据此声称已有独立近手抓握、扩大高亮范围和更强 Bloom。
+
+### 调试载体与未证明项
+
+Linux CLI doctor 读取 BOM6.1.9、知识选择6.1、CLI0.6.0；其 Linux PICO_HOME 未配置，不能据此认定项目全局 SDK 不存在。项目构建由 linux-common.sh 独立发现 SDK/JDK；本轮未 setup、安装第二份工具或运行依赖该缺项的 CLI 模拟器/MCP。Windows ADB 既有桥单独返回 version1.0.41，现场读取沿该链，不走 Linux 客户端。
+
+Linux doctor 概览原值为 CLI=`0.6.0 (public)`、Plugin=`null`、SDK=`found/6.1.9`、PICO development knowledge=`6.1`、Emulator=`null`、Editor=`null`；Node v24.21.0/npm12.2.0 可用，整体 FAILED 由 PICO_HOME/Primer 环境检查产生，版本最新性未刷新。这不枚举或否定 Windows 已有工具，不自动 repair；未把 Linux CLI 的未配置状态写成真机不可调试。
+
+主代理亲审 Host 的 GraphicsLayer→Main RenderNode/HardwareRenderer→SurfaceRenderTexture 和 native 每窗FBO/最终blit：现有共享VideoMaterial仍是实时源，Debug PixelCopy/Bitmap不能直接变成冻结缩略图。Guest的tree.rs/linear.rs明确含CPU mmap与纹理上传，之后才GPU合成/输出；已修正协作规则里“L1 GPU copy”的误导简称，不据路径名宣称GPU-only或零拷贝，也未把这项调查扩成导入路线重写。新冻结方案必须从已有合成结果一次GPU降采样，源帧认证、fence、取消/退役与预算留在实际生产者边界；尚无低清冻结成品，不能标为已实现。
+
+调试载体选择真机。既有[Windows PICO模拟器记录](#pico-emulator-61-管理页窗口化导航)记录x86_64/无KGSL、空间screencap不含合成窗口和Stage默认面板不渲染；[本地模拟器](../guides/LOCAL-EMULATOR.md)只运行QEMU/PRoot/Weston Guest，不运行Android/PICO宿主，不能代验Full。此处依据已有版本记录，未枚举当前Windows模拟器或假定新版永远不支持；由于真机已有实际GPU取图入口，本轮不下载/启动模拟器碰运气。光学、近手和最终动画仍必须目标真机取证，静图不证明连续运动。
+
+官方[台前调度说明](https://support.apple.com/zh-cn/guide/mac-help/mchl534ba392/mac)确认一个群组的多个App共同展开、其它组在左侧；冻结低清图是本项目用户要求，不假称Apple采用同一实现。已读[PICO中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)（语料OS6.1）、[空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)和[HandTrackingProvider API6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/trackingpack/tracking/com.pico.spatial.tracking.hand/-hand-tracking-provider/index.html)：关节姿态不等于确认pinch，直接近手需要核对真实SDK事件及目标，不用接近推断抓握。
+
+本轮未改产品代码、未构建或安装新APK，没有宣称故障已解决。正式规格、当前实现/指南、进展和路线图已同步；执行由[可用性实施Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)在新会话组织。后续相关调研合并一个Scout、已定执行合并一个Sonic工作包，主代理亲自审计与验证；本次已启动的两个只读Scout已结束，未再加开、复用或派审计代理。
+
+
+本轮文档静态检查：TODO校验235项通过，11份修改/新增文档的772条本地路径与锚点全部存在；未运行产品测试、Gradle构建或安装，未生成临时探针/驱动。代码与设备故障状态保持未解决，下一步严格按已保存Plan在新会话实施。
+
+## 空间桌面可用性重构静态交付
+
+### 范围与实现
+
+2026-11-08，按[可用性Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)实施上述用户反馈。本轮主代理审计状态、算法、GPU/资源与输入所有权；只派一个Scout合并SDK/平台事实调查、一个Sonic批量迁移UI和中英文资源，没有审计子代理。本轮未执行单元测试、启动应用、进入Full、开业务窗、运行Guest、截图或注入输入；只构建和保留数据不启动安装，不把此前授权或旧版证据移作本版运行通过。
+
+- 工作台复用普通ModelWindow/Host栅格/Frame/toolbar/resize，保留不可关闭和最小化的恢复角色；有界Lazy视口承载列表与编辑项，跨页共用选择。CreateTask与MergeTask明确区别于全局SwitchMode，同模式多选不再被模式无变化吞掉；容量不足提出合法真实尺寸预览，保存原自由尺寸，不暗拆任务或拉伸正文贴图。
+- Host从原GraphicsLayer经HardwareBufferRenderer生成GPU源，等待真实fence后，以硬件Bitmap在独立SurfaceRenderTexture绘制一次全尺寸过渡帧和低清图；共享节点仍由Main录制/提交/销毁。Guest在原compositor线程从认证FBO之后GPU复制，保留方向、圆角与alpha，异步轮询fence，不重导入窗口树、不改变原L1路径、不CPU读回。
+- 左侧任务架使用稳定任务身份与固定参考，可见最多3卡，滚动/翻页访问其它任务；后台图不订阅源更新。统一调度器将独立全尺寸冻结帧缩小到实际卡槽，再由低清图接替；恢复先认证正文再展开并交还输入。快速反向保留原轨道值/速度；出架起点使用原页槽，入架使用目标页槽，翻页只重定向相关在途轨道。
+- 管理成员保留真实可抓标题及就绪前底柄，拖动显示合法预览；整体底柄按曲面实际包络定位。无界整理态共享宽高分隔有自己的真实命中，拖动只预览，松手应用一次，取消不提交。正文滚动、导航带和任务架滚动分开。
+- SDK6.1.9实际事件含DirectPinch、pressed和targetedEntity，沿原确认/捕获链使用，不以接近或视线推断捏合；局部Frame/区域/分隔命中厚度8cm，正文仍为薄平面，不跨主体改派。确认按压即增强亮度、halo和激活邻域；窗口格距/相位固定，缓存画笔/Shader，不建逐点实体或全场Bloom。
+
+低清长边384px、保持比例，输出队列上限2；低清缓存预约32MiB、包含全尺寸过渡与Host源scratch的合计预约96MiB，按RGBA和256字节行对齐计算。此为有界预约而非vendor实际buffer分配；Debug标记allocationMeasured=false。失败保留旧拓扑并拒绝交接，不重试或改CPU路径；关闭、替换、取消和Stage退出释放所属代际，退役显示图延后两显示帧，不把缓存图当业务正文。
+
+接口依据为[PICO空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)、实际BOM6.1.9公开事件/输出类及[Android HardwareBufferRenderer](https://developer.android.com/reference/android/graphics/HardwareBufferRenderer)、[SyncFence](https://developer.android.com/reference/android/hardware/SyncFence)。frame-commit仅表明输出入队，消费栅栏另由Android处理；不宣称公开SDK已保证停止生产后SRT永久保留最后一帧，该实际显示仍待目标设备证据。
+
+### 实际静态检查与安装
+
+执行以下编译/静态任务成功；compileDebugUnitTestKotlin仅编译回归源码，没有执行测试。新增消费者行为用例覆盖同模式建任务、自由/管理混选合并、合法尺寸保留自由偏好、固定轴无解及冻结交接失败不提交；原固定格点回归按实际绘制贴片几何维护，不据未执行的源码声称通过。
+
+```bash
+source scripts/lib/linux-common.sh && configure_java_proxy && bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug :spatial-window-host:compileDebugUnitTestKotlin checkModuleBoundaries --console=plain
+```
+
+arm64 native与Kotlin编译、42项JNI导出和模块边界检查成功。六个修改UI文件及实际PicoTheme父层的skill样式检查为0错误、0警告；不新增主题或覆盖原生色表。早期编译发现的GLES实参和局部变量重复已修正，最终上述任务成功；未构建Android Release。
+
+最终Debug APK为96009190字节、SHA-256 `fd1648ac37bd18356c958a31ce809b68bddd271006cfc568c15a95346dd394ad`；沿既有Windows ADB桥调用项目安装助手，Debug、allow_data_reset=false、start=false，返回data_reset=false，设备base APK摘要与成品一致。覆盖安装可能结束旧进程，未调用卸载、清数据、清窗、环境重置或应用启动。构建仍用既有发布清单及本地testing供给，不触发rootfs/补丁安装或修改SDK；设备系统/build未在本轮重新取证，最近已知版本范围见前述审计与集成记录。
+
+### 交用户手动检查
+
+1. 正常进入Full，将工作台缩到最小合法尺寸，滚到列表末项；在已有聚焦状态选文件管理器与Firefox，确认预览/应用后为一个任务且两份正文同时可见。
+2. 建另一任务后切换一次再切回：观察实际缩小/入左架/展开，无突然消失；后台画面冻结、方向比例正确，翻页及中途反向不跳到其它槽位。
+3. 检查成员标题拖动、聚焦位置与尺寸预览/取消、整体底柄，以及无界共享宽高分隔和导航带；正文滚动不搬画布，取消不提交。
+4. 检查整理菜单与工作台阅读大小；沿边注视时格点固定，只激活邻域；不注视而近手pinch时可抓，确认后更亮、光晕更宽且移走视线仍保持，释放/取消正常。
+
+上述运行、真实GPU冻结像素/SRT停止生产后的显示、实际buffer占用、实体近手/远手、光学、性能/热稳、Release和G0～G6均未在本轮证明。模拟器不启动，沿用既有无KGSL/Guest与空间截图限制的载体判断，不能用模拟器或编译代替目标真机。
+
+本轮文档静态校验：TODO235项通过；12份相关文档的784条本地路径/锚点均存在，0断链。没有新增临时驱动、探针或测试运行产物；已有工作区修改、用户数据及Windows桥配置保留，未提交或push。
+
+## 边缘渐隐亮度基准与pinch触发修订
+
+### 用户事实与范围
+
+2026-11-08，用户认为当前窗口管理器整体不符预期，要求暂停，待其与其他AI讨论后提供完整调整方案；既有代码保留，不继续按旧Plan扩展桌面。用户确认已看到抓握后增强，但发现态被压暗，原本应有的边线/点阵“两端渐隐、中间亮”缺失；补充纯手势不易触发，单根手指Poke也能抓取，应仅拇指与食指pinch触发。以上作为实测失败事实记录，未重跑旧版确认。
+
+### 源码修订与边界
+
+ModelControlPaint原渐变按扩大后的整张贴片计算，发现态裁出的中段接近全亮，点阵列强度也未按可见范围衰减；现按实际显示起止重建并缓存渐变，边线与点阵共用两端衰减。ShellWindowFrame去掉发现态额外0.68压暗，保留原描边Bloom/点阵halo基准；抓握另提高描边、点芯和halo亮度/范围，不改格距、相位、真实命中或新增Surface/离屏层。
+
+控制按压与SDK拖动入口此前只认pressed，未区别Poke与pinch。现仅DirectPinch/GazePinch/RayBasedPinch及鼠标Pointer可抓，Poke/Unknown不能启动窗口/区域控制；ModelUiInput与Guest正文原触碰语义不变。近手DirectPinch确认即沿原ShellInteraction/ModelWindow接管，消费所属指针的实际position3D位移，不额外等待拖动识别阈值或套远距射线深度重建；消耗所属事件避免SDK重复驱动，Final pass按实际Up/Cancel结束，暂停/移除/输入源切换仍走原清理。不用视觉接近或关节距离猜pinch，不将无目标事件改派给邻窗；原8cm局部厚度容错保留。实际平台未派发DirectPinch或无真实target时，不伪造成功。
+
+依据为项目Spatial BOM6.1.9（SpatialStudio/gradle/libs.versions.toml）、[官方空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)、[SpatialPointerInfo API6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.gesture/-spatial-pointer-info/index.html)和[拖动API6.1.9](https://developer.picoxr.com/spatial-api/6.1.9/spatialui/foundation/com.pico.spatial.ui.foundation.gesture/detect-spatial-drag-gesture.html)。沿用已确认的Linux CLI环境缺项边界，未调用MCP/CLI、升级SDK、setup或启动模拟器。
+
+### 实际检查与交付
+
+```bash
+source scripts/lib/linux-common.sh && configure_java_proxy && bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug :spatial-window-host:compileDebugUnitTestKotlin :app:compileDebugUnitTestKotlin checkModuleBoundaries --console=plain
+```
+
+构建与模块边界成功，42项JNI导出核对通过；窗口及app回归源码只编译，未执行测试，新增来源边界用例不当作实机手势证据。改动路径及实际PicoTheme父层的skill样式检查0错误、0警告；不改主题、正文色表、容器或桌面布局。
+
+最终Debug APK96012874字节、SHA-256 `7b1fa32fa6070ad463a926dfd0a001f95c0d6ea3025c13368561fbf5e2de0837`，经既有Windows ADB桥复用项目安装助手，allow_data_reset=false/start=false，设备base摘要相同，未重置数据。未启动应用、重开Full、操作用户窗、截图、注入输入、运行Guest或动态测试；未构建Release或push。用户要求的Commit按本分支相关可构建改动整理，无关libandroid-shmem子模块内部修改不纳入。
+
+### 待用户确认
+
+仅检查本轮边缘：发现态原亮度/Bloom是否恢复，边线和点阵两端渐隐且格点不移动，确认pinch后继续加亮/扩光晕；单指戳边缘不能拖缩，不注视时近手捏合能抓，移动/松开/取消正常，正文和按钮触碰不回退。实际手势成功率、近手命中、光学亮度和GPU画面均未由本轮运行证明，窗口管理器其它体验暂停，不再要求按旧清单补全验收。
+
+文档收口：补齐产品§9、架构§10、实现映射“输入与动画”、指南“操控窗口”的渐隐/亮度基准/pinch-only合同，Plan、进展、路线图与Shell任务注明窗口管理器暂停；修正仍写“未实施”的源码状态，不改历史验证事实。235项TODO、14份相关文档的821条本地路径/锚点及Git差异空白检查通过；完整文档用途清单在本轮对话交接。

@@ -1,11 +1,8 @@
 package com.zkwz.spatialstudio.windowhost
 
-import com.pico.spatial.core.math.Quat
-import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Regression specifications; compile-only while agent execution of tests is prohibited. */
 class ModelOcclusionVisualTest {
     @Test fun leavingEffectGroupDropsMasksAndCancelsWholeWindowFade() {
         val visual=ModelOcclusionVisual()
@@ -43,21 +40,5 @@ class ModelOcclusionVisualTest {
         assertEquals(middle,visual.alpha,.0001f)
         visual.tick(900_000_000)
         assertEquals(1f,visual.alpha,0f)
-    }
-    @Test fun aLargeDragAndReleaseStayWithinEightMeters() {
-        val motion=ModelDragMotion(Vector3(0f,0f,-2f),Quat(),0)
-        val viewer=Vector3(2f,1f,3f)
-        motion.move(Vector3(10f,0f,-80f),1)
-        motion.constrain(viewer,8f)
-        fun distance(v: Vector3): Float {
-            val d=v-viewer
-            return kotlin.math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
-        }
-        assertEquals(8f,distance(motion.targetPosition),.0001f)
-        motion.release()
-        repeat(180) {
-            motion.tick((it+1)*16_666_667L);motion.constrain(viewer,8f)
-            assertTrue(distance(motion.position)<=8.0001f)
-        }
     }
 }

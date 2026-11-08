@@ -76,6 +76,8 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
                     SettingsSection.GENERAL -> GeneralSetting(graph)
                     SettingsSection.ONBOARDING -> OnboardingSetting(graph)
                     SettingsSection.FEATURES -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        GazeCursorSetting(graph)
+                        DesktopSetting(graph)
                         DragScrollSetting(graph)
                         ScreenshotSetting(graph)
                         TranslationSetting(graph)
@@ -90,6 +92,22 @@ fun SettingsPage(graph: AppGraph, selected: SettingsSection) {
     }
 }
 
+
+@Composable
+private fun GazeCursorSetting(graph: AppGraph) {
+    val preferences by graph.settings.snapshot.collectAsState()
+    val saving by graph.settings.immersiveGazeCursorSaving.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        ManagementSectionHeading(stringResource(R.string.shell_interaction_settings_title))
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ManagementBody(stringResource(R.string.shell_gaze_cursor_settings_enabled))
+            Switch(checked = preferences.values.immersiveGazeCursorEnabled,
+                enabled = preferences.ready && preferences.writable && !saving,
+                onCheckedChange = { graph.settings.saveImmersiveGazeCursorEnabled(it) })
+        }
+        ManagementBody(stringResource(R.string.shell_gaze_cursor_settings_description))
+    }
+}
 
 @Composable
 private fun DragScrollSetting(graph: AppGraph) {

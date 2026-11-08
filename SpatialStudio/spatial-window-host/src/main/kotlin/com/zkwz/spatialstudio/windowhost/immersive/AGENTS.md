@@ -16,13 +16,19 @@
 
 - 环境页继续复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；首项内置透视经clearSelection取消候选/清除保存，渐隐环境但不重建Stage或设系统沉浸度0。当前Full保持Progressive100、原生0～100可调；锁定尝试已按用户要求停止，现要求虚拟回透视把系统当前比例设100%，但公开SDK缺少写入口，I09受限且未实现，当前仍保留此前系统比例。窗口层只消费固定描述和已核验文件，不联网/写偏好，不调用系统内部环境接口；只用环境父节点OpacityController渐变，Portal和应用UI不随应用过渡隐藏，原生0%仍影响全部Stage实体。加载或取消失败恢复保留旧景，保存失败沿来源语义明确提示未记忆；新景渐显完成且ticket匹配后才applied。Portal继续使用已确认的背景排序策略，Stage退出释放Portal、Mesh/Material及所有环境根；原Back/Shared退出事务保持，实验透视与最终层序/IBL待用户手测。
 
-- 管理Stage中的窗口几何、GPU呈现、输入捕获、拖动/下角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
-- Full拖动条和下角缩放反馈由Scene的ModelControlHover统一仲裁：任一拖动条接近区优先于角标，角标至多一个；按当前来源最近经过的窗口保持重叠角标归属，离开后重选，鼠标逐实际样本、注视逐显示帧更新。失选角标同帧清除淡出残留及真实命中，不叠原生HoverEffect；按下即保持所属控件，捕获不改派。模式切换、无有效样本、隐藏/退役/暂停/退出清理短期ID状态，不保存位置轨迹；缺少获权视线时保留原手射线直接命中能力。详见[控制反馈仲裁](../../../../../../../../../../docs/research/full-stage-control-input-coverage.md#拖动条优先与重叠角标的进入归属)。
+- 管理Stage中的窗口几何、GPU呈现、输入捕获、四边移动/四角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
+- ShellDesktop与类型化WindowMetadataStore属于host级纯数据；ShellSceneController拥有Stage编排，ShellFrameScheduler是Window/Region最终位姿的唯一写者。FREEFORM/TILED/FOCUS只有一个活动拓扑，一窗唯一归属；普通激活不导航或重排，三态互转不调用会销毁业务窗口的Shared/Full切换。ShellAccessories保留真实工具关系，ACCESSORY与DESKTOP不同时驱动一窗。当前契约见[实施映射](../../../../../../../../../../docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)。
 - 不启动第二个PRoot或Smithay，不创建PICO源窗口，不转发输入到LinuxContainerActivity；View位置保留原点后转换到identity owner，再执行完整平面逆变换。
 - ModelHitPlanes统一管理实际Stage命中几何：按主体持久优先级及同组附属层序，从低优先级平面扣除投影覆盖区域；系统鼠标悬停平面与点击主体必须一致，不得点击后从B改派A或拦截B聚焦冒充原生命中。Host原Attachment代理enabled=false，业务/测量/记录保留且panelVisibility独立；实际命中实体只向自己的ComposeView运输事件，Linux走原sink，不调用performClick或创建全场输入盒。
 - 部分命中区域沿原精确投影/凸差集裁剪，扇形三角化后以最长边高拆为两个直角三角形，复用Scene唯一凸三棱柱和成员私有碰撞叶池；拖动期间只更新正缩放/旋转/平移，不逐帧上传MeshResource或替换StaticMesh。实际射线先命中自己的碰撞叶，输入层只将该叶归一到同一注册主体，不能跨窗口改派；主体失活/注销/Scene关闭精确释放叶及共享资源。标题条已固定挂载，其显隐随Stage tick更新ECS可见性/opacity和真实命中，不进入ModelWindowLayout触发整组Attachment重组/布局。
 - 可见交互叶节点及其局部薄平面热区具有碰撞；窗口放定后不持续朝向头显。遮挡目标分为面积阈值触发整窗渐变透明与低优先级前方对象遮住高优先级主体时的整组局部羽化，窗口/附属组件复用稳定family关系并排除组内遮挡；原生依据及未闭合输入见[固件静态分析](../../../../../../../../../../docs/research/full-stage-native-occlusion.md)。遮挡更新不得重建凸体、重复合成未变内容或通过清零计时绕过预算，未实现/未验不能标作原生1:1。
 - 缩放逐显示帧只更新预览几何，正文渐隐后松手提交一次最终尺寸，真实内容帧确认后渐显；不得用时间经过、旧buffer拷贝或普通ACK代替最终内容commit。附属层统一保留退出生命周期、源面板坐标及稳定key，隐藏时不留透明大盒。
+- ShellInteraction只允许正文、滚动、窗口Frame或区域Frame的单一捕获，固定owner/window/pointer；refresh必须显式传入并严格匹配三者，时钟单独采样，禁止将pointerId传作nowNanos。触控板换指保留租期pointer。显式新源选择先取消旧操作，Hover不抢占。终态、失焦、暂停、移除、模式切换及30秒无所属输入租期统一清理；租期不是手部跟踪丢失检测时延。桌面临界阻尼从当前显示值与速度重定向，直接租期使旧epoch失效；暂停冻结时钟，减少动效不绕过真实内容首帧。
+- HostContentSessions拥有业务状态，ModelWindow只拥有本次呈现；park释放实际Entity、Surface、组合、命中、遮挡与绘制租约，不关闭Guest、不清元数据或会话。恢复创建同WindowId的新实例，真实关窗才删除业务。驻留帧循环只遍历实际端点，普通隐藏warm至多两个；捕获、模态/IME、Guest拖放、内容准备、运动、截图与播放媒体按真实保护原因保留。
+- 组件kind/role统一解析实际绘制、输入与资源曝光；管理成员的自由四边/四角/底条必须真正退役，边缘卡片不创建正文Surface。区域与卡片使用独立Region语义目标，不借Dock或成员身份。标题保留224dp物理比例，必要面板以最终局部目标包络占位，不用入场动画中间尺寸反复求解。
+- 常驻工作台复用普通ModelWindow/Host栅格/Frame/toolbar与真实尺寸提交，只保留UI多选，不伪造业务记录；persistent角色不允许关闭/最小化。全局切模式、显式建任务和合并到任务保持不同命令，同模式SwitchMode仍不改变拓扑。
+- ShellFrozenFrames拥有冻结事务与独立GPU图像租约；Host共享记录仍属Main，Guest复制只在既有渲染线程从认证FBO之后进行，不改原L1导入。GPU完成与frame-commit/消费栅栏分开；不以CPU读回或实时材质冒充冻结。低清缓存与全尺寸过渡分别有界，预约值不当作实际vendor内存；缓存不订阅源更新，迟到代际、关闭/取消/Stage退出精确退役，失败不发布新拓扑。运动复用统一调度器，缩略图不是正文就绪或业务输入端点。
+- 窗口控制仅接受真实DirectPinch/GazePinch/RayBasedPinch及鼠标Pointer；Poke/Unknown不抓取，正文触碰保持。近手确认即通过原捕获启动，所属position3D增量推进，Final pass配对Up/Cancel；SDK远距拖动回调不重复驱动/终止近手操作，不用HandProximity/gaze/关节距离猜确认，不新增时钟或第二捕获。Frame/区域/分隔仅有局部厚度容错，命中不跨主体改派。边线/点阵按实际显示范围两端渐隐，保留原发现态亮度/Bloom，抓握在其上增亮、扩halo和邻域；固定格距/相位不变，Shader/画笔缓存，实体效果待真机，不据源码或编译标通过。
 - 默认完成静态检查、Debug构建和安装，再交用户手动启动和测试；安装带--no-launch，不自动启动或执行动态测试，具体按根目录第4.1节。实体注视、命中、遮挡和生命周期由用户手测，未验不标通过。
 
 - 鼠标真实Move只保存最新绝对点，已有显示循环逐帧推进ModelSpatialDrag跟随；同帧显示只消费最新点，输入间隙沿最后目标收敛，不外推指针或伪造系统事件。真实包按uptimeMillis采样下一步速度，复用当前显示的纠正目标/锚点，不另维持滞后位置；同时间同位置去重、同毫秒不同末点替换快照、旧包拒绝，补间不覆盖快照，UP不重算移动速度且End不按包年龄衰减，仅补尚未显示的真实Move，随后按原生门槛及显示帧积分；实际显示root步长进入原生float epsilon、取消/暂停及滚轮清理旧速度。释放速度/年龄、取消、停止原因只在系统Trace开启时记有界计数，不记录位置或正文。SDK鼠标回调在转换与遮挡失效前返回，只维护生命周期/消费，不叠同包delta；空间手势保留独立径向适配。原生跟随系数保持0.3，鼠标按显示帧适配、眼手按原事件推进、PLANAR抓取锚点及角度权重朝向，释放速度2～20m/s触发逐显示帧0.9衰减，低于0.01m/s停止，不拉回旧目标；取消/暂停/最小化停止惯性。不加55ms显示滤波、不锁窗口中心半径；只有缩放用按下延展平面。临时指针无碰撞，退出恢复系统指针，不创建全场命中盒；鼠标事件来源与节奏边界见[鼠标依据](../../../../../../../../../../docs/research/full-stage-mouse-native-motion.md)。
@@ -33,7 +39,7 @@
 - 遮挡统一由ModelOcclusionRegistry注册稳定key/family/parent及caster/receiver能力；同family不生成关系，退役句柄不得删除同key新实例。按显示帧合并几何/成员/主体优先级/观察点变更后的最新请求，变更后保留30显示帧更新窗口，后台用等价二维截面判定前后投影重叠，只有多来源整窗面积并集用32×18有界栅格，结果核对身份、版本和持久priority；整窗35%/30%滞回、0.5目标及720ms曲线，同一来源family共享256×224 GPU轮廓遮罩，按普通固件十二方向4～28纹素扩边、纵横原43点权重/21半径模糊，弃用单圆及圆预算合并。羽化图像不作为命中遮罩，真实命中另按统一优先级做几何差集；Host局部DstOut必须隔离在离屏层。
 - 拖动目标及惯性位置保持.45～15m；惯性触界仅消除指向禁区的法向速度、保留切向继续逐帧衰减，完全阻塞或低于.01m/s才停止，不能因位置裁剪全速清零或重新套2m/s释放门槛。这是产品硬界适配，不宣称等同固件软边界回归；移动柄按住时滚轮可调整距离，正文滚动不接管。首页与未保存位置的新窗按WorldSpace普通默认沿有效HMD完整前向1.75m生成，朝向复用原生pitch/roll角度权重；首页复用Shared880×600dp规格，默认物理宽高由公开像素米制差分及S(1.75)决定，不统一1.2m宽。首页不混用旧几何基准，普通Placement继续恢复，有效位姿前不挂载首页附件，放定后不跟头移动；依据见[默认生成规则](../../../../../../../../../../docs/research/full-stage-initial-placement.md)。
 
-- 关系记录区分真正的occluder/occluded和效果affected，高优先级后方窗被遮住时羽化整个低优先级前方主体，不以物理接触为门槛。每个接收成员用完整透视变换采样同一caster轮廓；排序只比较主体，创建/明确激活提升，悬停及失焦不清除；拖动柄/角标用64×64 GPU视觉叶采样同一轮廓场，原碰撞owner和hover变换保留。灰色缩放预览前移且不深度测试，frameReady不得提前隐藏busy预览。
+- 关系记录区分真正的occluder/occluded和效果affected，高优先级后方窗被遮住时羽化整个低优先级前方主体，不以物理接触为门槛。每个接收成员用完整透视变换采样同一caster轮廓；排序只比较主体，创建/明确激活提升，悬停及失焦不清除；拖动柄/角标用64×64 GPU视觉叶采样同一轮廓场，碰撞owner稳定，hover只改变独立视觉、不缩放真实几何。灰色缩放预览前移且不深度测试，frameReady不得提前隐藏busy预览。
 - 距离尺寸补偿使用恢复的WorldSpace窗口曲线(.8×max(d,.5)+.1)，除以同一生成基准曲线值，以独立root统一scale应用；正配置系数在比例中相消，产品保留15m上限，不重设抓取基准或累乘倍率。缩放事务冻结补偿，buffer/Host测量尺寸不随距离重建；Placement保存基准与已应用scale。
 
 - 空间手势从dragAmount还原SDK角向轨迹，ModelSpatialDepth单独以公开InputDevicePose及HMD参考点恢复固件径向推拉并替换原事件半径，不在SDK已有径向增益上再次乘倍率；跟踪缺失冻结深度，恢复重建手部基准，起始样本迟到时以当前抓点初始化；普通PLANAR以平滑抓取点加缩放后的初始偏移定位root，不用窗口中心代替抓取点。位置最后样本在输入回调中写入Entity；方向权重不增加时间slerp。默认参数、系统底柄归属与产品硬边界差异见[真实消费者](../../../../../../../../../../docs/research/full-stage-native-motion.md)。
@@ -44,9 +50,10 @@
 
 - HardwareRenderer的当前root不能在其自身commit后清空，后继root提交后只清理旧root，异常不得discard仍被持有的节点；销毁renderer后释放保留根。TextureView等GPU内容生产者用LocalModelHostFrameRequest使所属业务捕获失效，不按固定频率轮询、不CPU读回；最新公共路径及固定SDK输入适配器边界见[当前修订](../../../../../../../../../../docs/research/full-stage-priority-input-host.md)。
 
-- Host输入只使用原生返回的实体UUID，不再读取窗口优先级选另一个目标；窗口/面板退役及暂停取消捕获。禁用SDK代理不等于卸载UI，独立栅格显隐不得再依赖代理enabled；RenderThread记录与原生命中缓存实际行为保持待用户手测。
+- Host空间输入统一使用公开detectSpatialPointerEvent(null)的SpatialPointerInfo，按真实targetedEntity/pressed/view-local坐标路由；首次已按住样本亦可Down，捕获后Up不依赖目标、HMD或坐标，Cancel不得转为点击，Final pass补齐终态。鼠标hover/滚动独立使用实际Scene射线；不得再以getRuntimeDragData、视觉注视点或跨modifier遗留布尔决定pinch。所有权统一由ShellInteraction仲裁，暂停/退役/源切换保留取消。
 
-- 命中几何在姿态/成员/优先级/观察点变更时更新，复用未变box/mesh，旧资源两显示帧退役；不做CPU像素遮罩或读回。部分区域static mesh处理存在主线程成本，未经真机证据不得声称与系统同开销，见[实际命中修订](../../../../../../../../../../docs/research/full-stage-native-hit-plane.md)。
+- 命中平面直接采用ModelHitPlanes的完整成员/优先级/观察点/几何快照，不保留旧family显式失效、geometryRevision或第二套碰撞缓存。部分区域以Scene共享凸三棱柱和成员私有实例池承接，动态仅更新实例变换；真实射线命中的叶只归一到自己的注册主体，所有输入入口都须经过canonical。GPU遮挡失效与碰撞快照独立，不以降低精度/频率或动态上传Mesh冒充优化。
+- 注视光标设置仅控制无碰撞视觉叶，滑窗只接受新鲜授权样本，不让显示帧重复读值增加稳定置信；240ms窗口、160ms停留、角度噪声/漂移门限及临界阻尼可调，不进入点击链。黑点/白边/小光晕及局部边框柔光只在平面纹理内绘制。边线/圆角/底栏共用外壳基准，近手候选范围跟随真实外移热区，角标独占时清掉邻边淡出残影；两排稀疏点阵与边线共享目标及遮罩，不为每个点创建Entity。连续HandTrackingProvider仅取真实掌心/食指尖，150ms内样本按物理9.5cm换算局部尺度，缺失不伪造Hover；暂停/关闭解除监听，重新订阅隔离旧回调，不记录手眼位姿。独立边框GPU目标按需创建，画笔/Shader缓存，不叠加原生hover变换。
 
 - Full导航按SDK原生TopFront/TopCenter/-88dp定位，固定最大画布内裁剪和alpha展开；选中项采用fillPrimary/labelPrimaryLight，不能由父正文固定深色覆盖前景。原空间RenderNode的hover不会自动进入独立栅格，实际命中叶只向自己的UI发布局部鼠标位置，区域派生状态驱动可录制高亮，退出和隐藏清理。
 
@@ -58,7 +65,7 @@
 
 - Full现用Button/IconButton/Switch/Checkbox/Slider统一经过WorkspaceControls委托SDK，按字段解析纯Vibrant、保留明确RGBA并终止无效Vibrant标记；Shared保留原颜色。不得在新业务调用绕开此入口而重复遗漏未选中、禁用或高亮字段；自有可交互表面也使用可录制反馈，不重复添加内置控件的native hover。
 
-- 被动鼠标同时接受明确Pointer的HOVER及无按键MOVE，touch/generic两入口共用原生实体或公共Scene.rayCast返回的同一真实碰撞；Linux纯移动独立送既有sink，不等待按下，不发送按钮或提升焦点。授权EyeTrackingProvider只给Host局部视觉区域供当前注视位置，不模拟输入；暂停/无权限/隐藏/退役清理，眼动位姿不保存或记录。注视目标退役不得取消其它窗口正在进行的鼠标捕获；相关依据见[控件和输入覆盖](../../../../../../../../../../docs/research/full-stage-control-input-coverage.md)。
+- 被动鼠标同时接受明确Pointer的HOVER及无按键MOVE，touch/generic共用原生实体或公共Scene.rayCast的同一真实碰撞；Linux纯移动走原sink，不发按钮或提升焦点。授权眼动只接受本次STARTED/SUPPORTED真实回调，250ms无新样本清除视觉点；可驱动Host局部反馈与无碰撞内容注视点，不模拟点击或聚焦。暂停/无权限/隐藏/退役解除监听并清理，不保存或记录头眼位姿，不因注视目标退役取消另一窗鼠标捕获。
 
 - SDK的interaction/error/alert/passable可为Display P3，Vibrant编码只接受sRGB。颜色适配仅对已编码的sRGB去Vibrant，纯Vibrant按字段回退，普通及广色域保留原值；不对所有RGBA无条件withVibrant(None)，不以异常捕获或强制缩色域修参数契约。
 
@@ -85,3 +92,4 @@
 - 标题条三个分区按实际ModelWindow及稳定key直接声明，创建时固定owner；只复用所属窗口内容函数，不借用未分配标题宿主或等待其它分区提交后才建立UI。不得清空已有Source/framed后依赖隐藏UI自行补绘；实际首帧未就绪仍保留细柄，但不能以预热帧伪造就绪。Scene仅准备最多三套未分配控制目标，借出后独占，正文/控制Mesh仍共享。
 
 - 正文/Host共享单位显示Mesh，只在独立无输入显示子叶施加目标宽高；命中、遮挡、resize偏移保持原米制父坐标。显示排序/交叠在该子叶使用单位几何，不能再乘原宽高；Target不得关闭Scene借用Mesh。资源复用必须保留真实像素及两代Surface验证，不能只凭绑定与编译认定通过。
+- Full翻译从工作台每窗入口及原TranslationWindow快捷键委托打开，复用同一会话和按压所有权；原生编辑器获得焦点后仍须向原Guest交付已按键的Up。附属面板声明实际高度和宽度、按真实测量分离，四策略不复制正文；源关闭不误杀分离工具。Stage退役只forgetEndpoint，不release仍存活窗口的ViewModelStore，窗口真正关闭才释放会话；重新附着不得覆盖另一会话。完整截图/OCR路径不因翻译入口可用而自动算通过。

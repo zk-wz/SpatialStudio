@@ -2,19 +2,14 @@ package com.zkwz.spatialstudio.content
 
 import com.zkwz.spatialstudio.windowhost.WorkspaceSwitch as Switch
 
-import android.view.KeyEvent
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,7 +24,6 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.AnnotatedString
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.TextField
-import com.zkwz.spatialstudio.windowhost.WorkspaceAlertDialog as BasicAlertDialog
 import com.zkwz.spatialstudio.R
 import com.zkwz.spatialstudio.platform.AppGraph
 import com.zkwz.spatialstudio.translation.*
@@ -52,11 +46,11 @@ internal fun TranslationSetting(graph: AppGraph) {
             TranslationDefaultLanguages(graph, value, enabled)
             ManagementSubheading(stringResource(R.string.translation_settings_shortcuts))
             TranslationAction.entries.forEach { action ->
-                val binding = value.binding(action)?.let(ScreenshotShortcut::parse)
+                val binding = value.binding(action)?.let(KeyboardShortcut::parse)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ManagementBody(stringResource(action.translationLabel()), Modifier.width(156.dp))
                     ManagementButton(enabled = enabled, modifier = Modifier.widthIn(min = 140.dp), onClick = { recording = action }) {
-                        Text(binding?.let(::screenshotShortcutLabel) ?: stringResource(R.string.screenshot_settings_unassigned))
+                        Text(binding?.let(::keyboardShortcutLabel) ?: stringResource(R.string.screenshot_settings_unassigned))
                     }
                     ManagementButton(enabled = enabled && binding != null, onClick = { graph.settings.saveTranslationShortcut(action, null) }) {
                         Text(stringResource(R.string.screenshot_settings_remove))
@@ -82,32 +76,12 @@ internal fun TranslationSetting(graph: AppGraph) {
         }
     }
     recording?.let { action ->
-        var candidate by remember(action) { mutableStateOf<ScreenshotShortcut?>(null) }
-        val focus = remember { FocusRequester() }
-        val conflict = candidate != null && (TranslationAction.entries.any { it != action && value.binding(it) == candidate?.wireValue } ||
-            ScreenshotShortcutAction.entries.any { settings.values.screenshot.shortcut(it) == candidate })
-        DisposableEffect(graph.windowHost) {
-            graph.windowHost.recordingScreenshotShortcut = true
-            onDispose { graph.windowHost.recordingScreenshotShortcut = false }
-        }
-        BasicAlertDialog(onDismissRequest = { recording = null }) {
-            Column(Modifier.padding(24.dp).onPreviewKeyEvent {
-                val event = it.nativeKeyEvent
-                if (event.keyCode == KeyEvent.KEYCODE_ESCAPE) { if (event.action == KeyEvent.ACTION_UP) recording = null; true }
-                else { if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) screenshotShortcutFromEvent(event)?.let { candidate = it }; true }
-            }.focusRequester(focus).focusable(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                ManagementSubheading(stringResource(action.translationLabel()))
-                ManagementBody(candidate?.let(::screenshotShortcutLabel) ?: stringResource(R.string.screenshot_settings_press))
-                if (conflict) ManagementBody(stringResource(R.string.screenshot_settings_conflict))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ManagementButton(enabled = enabled && candidate != null && !conflict, onClick = {
-                        graph.settings.saveTranslationShortcut(action, candidate); recording = null
-                    }) { Text(stringResource(R.string.screenshot_settings_apply)) }
-                    ManagementButton(onClick = { recording = null }) { Text(stringResource(R.string.management_cancel)) }
-                }
-            }
-            LaunchedEffect(action) { focus.requestFocus() }
-        }
+        ShortcutRecorderDialog(graph, stringResource(action.translationLabel()), conflict = { candidate ->
+            TranslationAction.entries.any { it != action && value.binding(it) == candidate.wireValue } ||
+                ScreenshotShortcutAction.entries.any { settings.values.screenshot.shortcut(it) == candidate } ||
+                settings.values.desktop.shortcuts.values.any { it == candidate.wireValue }
+        }, onApply = { graph.settings.saveTranslationShortcut(action, it); recording = null },
+            onDismiss = { recording = null })
     }
 }
 

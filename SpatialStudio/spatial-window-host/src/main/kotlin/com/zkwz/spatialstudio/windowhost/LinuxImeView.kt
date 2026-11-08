@@ -30,6 +30,7 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 /** Full-window transparent Android editor; the system IME owns its candidate UI. */
 class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val windowId: String? = null) : View(context), LinuxImeTarget {
     private var active = false
+    internal val inputActive get()=active
     private var purpose = 0
     private var hint = 0
     private var connection: LinuxInputConnection? = null

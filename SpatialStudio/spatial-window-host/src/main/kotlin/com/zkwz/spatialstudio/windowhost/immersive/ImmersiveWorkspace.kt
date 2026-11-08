@@ -1,7 +1,5 @@
 package com.zkwz.spatialstudio.windowhost
 
-import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
-
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -15,12 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
 import com.pico.spatial.ui.design.PicoTheme
-import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.foundation.content.SpatialView
 import com.pico.spatial.ui.foundation.gesture.*
 import com.pico.spatial.ui.platform.stub.delegate.spatialActivityDelegate
@@ -87,7 +83,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val density=androidx.compose.ui.platform.LocalDensity.current
     val size=with(density) {IntSize(WindowContainerSpecs.LAUNCHER.widthDp.dp.roundToPx(),WindowContainerSpecs.LAUNCHER.heightDp.dp.roundToPx())}
     val chromeSize=with(density) {IntSize(ModelWindowChrome.WIDTH_DP.dp.roundToPx(),ModelWindowChrome.HEIGHT_DP.dp.roundToPx())}
-    val dockSize=with(density) {IntSize(340.dp.roundToPx(),360.dp.roundToPx())}
+    val dockSize=with(density) {IntSize(560.dp.roundToPx(),620.dp.roundToPx())}
     val latestManagement by rememberUpdatedState(management)
     val scene=remember(host,activity) {ImmersiveScene(host,activity,size,dockSize) {
         Box(Modifier.fillMaxSize().workspacePanelBackground(RoundedCornerShape(20.dp))) {latestManagement()}
@@ -104,6 +100,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     }
     val touchpadSpeed by provider.linuxTouchpadScrollPercent.collectAsState(TouchpadScrollSpeed.DEFAULT)
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
+    val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsState(false)
+    LaunchedEffect(scene,gazeCursor) {scene.gazeCursorEnabled=gazeCursor}
     environments?.let { ImmersiveEnvironment(scene, it) }
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
@@ -121,13 +119,18 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 return previous.dispatchGenericMotionEvent(event)
             }
             override fun onWindowFocusChanged(hasFocus: Boolean) {
-                if(!hasFocus){scene.uiInput.cancel();scene.releaseControlPress()}
+                if(!hasFocus)scene.cancelInput()
                 previous.onWindowFocusChanged(hasFocus)
             }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if(scene.desktopKey(event))return true
+                if(scene.translationKey(event))return true
+                val desktopAction=scene.desktopShortcutCandidate(event)
+                if(desktopAction!=null && previous.dispatchKeyEvent(event))return true
+                if(scene.desktopKey(event,desktopAction))return true
                 val editor=activity.currentFocus
-                if((editor?.onCheckIsTextEditor()!=true || scene.ownsImeFocus(editor)) && scene.key(event))return true
-                return previous.dispatchKeyEvent(event)
+                if((editor?.onCheckIsTextEditor()!=true || scene.ownsImeFocus(editor) || scene.ownsGuestKeyRelease(event)) && scene.key(event))return true
+                return if(desktopAction==null)previous.dispatchKeyEvent(event)else false
             }
         }
         activity.window.callback=callback
@@ -147,19 +150,23 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     }
     ModelWindowActionPanels(scene)
     SideEffect {scene.recordComposition()}
+    val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val windowAttachments by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
-        scene.windows.values.filter {it.hostContent!=null && it.placed && !it.persistent}.map {window ->ModelWindowAttachments(window,true)}
+        scene.windows.values.filter {it.hostContent!=null && it.placed}.map {window ->ModelWindowAttachments(window,true)}
     }}
-    val chromeWindows by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {
-        scene.windows.values.filter {it.placed && !it.minimized && !it.persistent}
+    val chromeWindows by remember(scene,desktop.revision) {derivedStateOf(structuralEqualityPolicy()) {
+        scene.windows.values.filter {it.placed && !it.minimized}
     }}
-    val panelAttachments by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.entries.values.sortedBy {it.order}}}
+    val panelAttachments by remember(scene,desktop.revision) {derivedStateOf(structuralEqualityPolicy()) {
+        scene.panels.entries.values.filter {scene.componentExposure(it.key,it.owner)!=ShellComponentExposure.NONE}.sortedBy {it.order}
+    }}
     val contents=remember(scene) {ModelAttachmentContents(scene)}
     SideEffect {contents.retain()}
     val latestOpenApplications=rememberUpdatedState(onOpenApplications)
-    val dockContent: @Composable ()->Unit=remember(scene) {{ModelWindowList(scene) {latestOpenApplications.value()}}}
+    SideEffect {scene.workbenchContent={ModelWindowList(scene) {latestOpenApplications.value()}}}
+    val regionContent: @Composable ()->Unit=remember(scene) {{ShellRegionControls(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
-        remember(scene,chromeSize,dockSize) {{_,attachments ->scene.mount(attachments,chromeSize,dockSize)}}
+        remember(scene,chromeSize) {{_,attachments ->scene.mount(attachments,chromeSize)}}
     PicoTheme {
         SideEffect {scene.recordSpatialContentComposition()}
         SpatialView(
@@ -173,34 +180,35 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                             if(!scene.uiInput.ignoresSourceSample)scene.raw(event,contentEvents=!handled)
                             if(handled)event.changes.forEach {it.consume()}
                             awaitPointerEvent(PointerEventPass.Final)
-                            if(!handled)scene.finishRaw(event)
+                            if(!handled) {scene.finishRaw(event);scene.uiInput.finishSpatial(event)}
                         }
                     }
                 }
                 .pointerInput(scene) {
-                    detectSpatialPointerEvent(activity,TargetEntity.any(scene::isLinuxContent),scene::pointer)
-                }
-                .pointerInput(scene) {
-                    detectSpatialPointerEvent(activity,TargetEntity.any(scene::isControl),scene::controlPointer)
+                    detectSpatialPointerEvent(activity,targetedToEntity=null,onEvent=scene::pointer)
                 }
                 .pointerInput(scene) {
                     detectSpatialDragGesture(activity,TargetEntity.any(scene::isControl),
-                        onDragStart=scene::beginDrag,onDragEnd={scene.endDrag()},onDragCancel={scene.cancelDrag()},onDrag=scene::drag)
+                        onDragStart=scene::beginDrag,onDragEnd=scene::endGesture,onDragCancel=scene::cancelGesture,onDrag=scene::drag)
                 },
             attachments={
                 windowAttachments.filter {it.body}.forEach {item ->
-                    AttachmentPanel("content-${item.window.id.raw}",alignment=AttachmentPanelComponent.Alignment.CENTER,
+                    AttachmentPanel(scene.contentKey(item.window.id),alignment=AttachmentPanelComponent.Alignment.CENTER,
                         content=contents.body(item.window))
                 }
                 chromeWindows.forEach {window ->
-                    ModelChromePart.entries.forEach {part ->
+                    ModelChromePart.entries.forEach partLoop@ {part ->
+                        if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
                         val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
                         AttachmentPanel(scene.chromeKey(window.id,part),size=partSize,
                             alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.chrome(window,part))
                     }
                 }
-                if(scene.placementReady)AttachmentPanel(ImmersiveScene.DOCK_KEY,size=dockSize,
-                    alignment=AttachmentPanelComponent.Alignment.CENTER,content=dockContent)
+                if(scene.placementReady && scene.region.active)AttachmentPanel(scene.region.controlsKey,size=scene.region.controlSize,
+                    alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionContent)
+                if(scene.placementReady)scene.desktopPresentation.cards.forEach {card ->
+                    AttachmentPanel(card.key,alignment=AttachmentPanelComponent.Alignment.CENTER,content=card.content)
+                }
                 panelAttachments.forEach {entry ->
                     AttachmentPanel(entry.key,alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.panel(entry))
                 }
@@ -224,17 +232,30 @@ private fun ModelWindowActionPanels(scene: ImmersiveScene) {
 
 @Composable
 private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
-    val focused by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.focused==window.id}}
-    if(!focused)return
-    // Full Stage left actions are temporarily absent, including their hit plane and caster.
-    val model=remember(window.id) {scene.host.translationSessions.model(window.id)}
+    if(scene.focused!=window.id)return
+    if(scene.host.registry.windows.value[window.id]?.contentSource==WindowContentSource.HOST_TRANSLATION)return
+    val tool=scene.translationTool(window.id)?:return
+    val context=androidx.compose.ui.platform.LocalContext.current
+    val density=androidx.compose.ui.platform.LocalDensity.current
+    // Detach/attach transfers the store; the revision re-queries this window's own session.
+    val accessories=scene.host.workspace.accessories
+    val model=remember(window.id,accessories.revision) {scene.host.translationSessions.model(window.id)}
     val state by model.state.collectAsStateWithLifecycle()
+    val panelHeight=(state.heightDp?:(window.geometry.heightM*.8f*state.widthDp/.46f).coerceIn(240f,1200f)).dp
     if(state.visible) {
-        ModelPanel(ModelPanelAnchor.RIGHT,widthM=.46f) {
-            Column(Modifier.width(380.dp)) {
-                Button(onClick=model::close) {Text(stringResource(R.string.model_close))}
-                val input=remember {TranslationInputController()}
-                TranslationPanelBody(model,state,560.dp,shortcut={false},modifier=Modifier.fillMaxWidth(),reserveResizeSpace=false,inputController=input)
+        ModelPanel(ModelPanelAnchor.RIGHT,widthM=.46f,semanticKey=TRANSLATION_ACCESSORY_PANEL_KEY) {
+            Column(Modifier.width(state.widthDp.dp).height(panelHeight)) {
+                TranslationPanelBody(model,state,panelHeight,shortcut=tool::key,modifier=Modifier.fillMaxSize(),reserveResizeSpace=false,
+                    detach={height ->
+                        val widthPx=(model.state.value.widthDp*density.density).toInt()
+                        runCatching {
+                            scene.host.detachTranslation(window.id,height,
+                                scene.accessorySeed(window.id,TRANSLATION_ACCESSORY_PANEL_KEY,widthPx))
+                        }.onFailure {
+                            android.widget.Toast.makeText(context,R.string.translation_detach_failed,android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    inputController=tool.inputController)
             }
         }
     }

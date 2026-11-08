@@ -26,11 +26,22 @@ internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: Mo
 
 /** GPU-only presentation of the actual recorded UI. AttachmentPanel retains all layout/input ownership. */
 internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner: WindowId?) : AutoCloseable {
+    internal val semanticOwner=scene.componentOwner(key,owner)
+    internal val inputOwner=owner?.takeUnless {semanticOwner is ShellTargetId.Region}
+    private val family=when(val target=semanticOwner) {
+        is ShellTargetId.Window ->target.id
+        is ShellTargetId.Region ->target.id
+    }
+    private var componentExposure=ShellComponentExposure.NONE
+    private var componentLease: ShellComponentLease?=null
     private val drawable=Entity()
     private val visual=Entity()
     private val handler=Handler(Looper.getMainLooper())
     private var parent: Entity?=null
-    @Volatile private var target: Target?=null
+    /** The target the visual/input/presentation really display: it has committed at least one GPU frame. */
+    @Volatile private var active: Target?=null
+    /** Off-screen replacement candidate; it becomes [active] only on its own real GPU frame commit. */
+    @Volatile private var candidate: Target?=null
     @Volatile private var closed=false
     var inputView: android.view.View?=null
     var inputOrigin=androidx.compose.ui.geometry.Offset.Zero
@@ -46,17 +57,69 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private var appliedEffect: ModelHostEffect?=null
     private val redraw=mutableLongStateOf(0L)
     fun requestFrame() {if(!closed)redraw.longValue++}
-    private fun registerDraw()=scene.drawLayers.register(visual,owner,
-        {target?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}}) {scene.inputChildOrder(key)}
-    private val drawLease=registerDraw()
+    private fun registerDraw()=scene.drawLayers.register(visual,family,
+        {active?.takeIf {visible}?.let {ModelGeometry(it.width,it.height,1,1f,1f)}}) {scene.inputChildOrder(key)}
+    private var drawLease: AutoCloseable?=null
     private val retired=mutableListOf<Pair<Target,Long>>()
     val hitEntity get()=drawable
-    val visible get()=drawable.enabled && target?.framed==true
-    val inputSize get()=target?.let {androidx.compose.ui.unit.IntSize(it.width,it.height)}
+    val visible get()=drawable.enabled && active?.framed==true
+    // A title drawable is below its hit owner; that owner's input gate must not certify its own pixels.
+    val framePrepared get()=active?.framed==true && parent!=null && scene.panelVisible(key)
+    val inputSize get()=active?.let {androidx.compose.ui.unit.IntSize(it.width,it.height)}
+    val presentationPlane get()=parent
+    val presentationGeometry get()=active?.geometry
+    /** Flatten the actual Main-owned recording once; only immutable hardware pixels reach the two outputs. */
+    suspend fun freezeFrame(full: ShellFrozenImage, thumbnail: ShellFrozenImage) {
+        val captured=checkNotNull(source) { "Host frozen source unavailable" }
+        check(!closed && captured.target===active && active?.framed==true && !captured.layer.isReleased)
+        val buffer=android.hardware.HardwareBuffer.create(full.width,full.height,
+            android.hardware.HardwareBuffer.RGBA_8888,1,
+            android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE)
+        val renderer=android.graphics.HardwareBufferRenderer(buffer)
+        val node=recordFrame(captured,ModelHostEffect(null,null,1f,1f))
+        try {
+            renderer.setContentRoot(node)
+            kotlinx.coroutines.withTimeout(1_000) {
+                kotlinx.coroutines.suspendCancellableCoroutine<Unit> { continuation ->
+                    renderer.obtainRenderRequest().draw(scene.occlusion.controlExecutor) { result ->
+                        try {
+                            check(result.status==android.graphics.HardwareBufferRenderer.RenderResult.SUCCESS)
+                            result.fence.use {check(it.await(java.time.Duration.ofMillis(500))) { "Frozen Host GPU fence timed out" }}
+                            if(continuation.isActive)continuation.resumeWith(Result.success(Unit))
+                        } catch(error: Throwable) {if(continuation.isActive)continuation.resumeWith(Result.failure(error))}
+                    }
+                }
+            }
+            check(!closed && source?.target===captured.target)
+            val image=checkNotNull(android.graphics.Bitmap.wrapHardwareBuffer(buffer,
+                android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB)))
+            full.draw(image);thumbnail.draw(image)
+        } finally {
+            // These nodes share a Compose subtree: retirement stays on Main, never on the fence executor.
+            renderer.close();node.discardDisplayList();buffer.close()
+        }
+    }
+    fun captureFrame(complete: (android.graphics.Bitmap?,Int)->Unit) {
+        val output=active
+        if(closed || output?.framed!=true) {complete(null,android.view.PixelCopy.ERROR_SOURCE_NO_DATA);return}
+        val bitmap=android.graphics.Bitmap.createBitmap(output.width,output.height,android.graphics.Bitmap.Config.ARGB_8888)
+        val hold=owner?.let(scene::holdCapture)
+        output.retainCapture()
+        try {
+            android.view.PixelCopy.request(output.surface,bitmap,{code ->
+                try {complete(bitmap,code)}finally {output.releaseCapture();hold?.close()}
+            },handler)
+        } catch(error: IllegalArgumentException) {
+            output.releaseCapture();hold?.close();bitmap.recycle()
+            complete(null,android.view.PixelCopy.ERROR_SOURCE_INVALID)
+        }
+    }
     private val body=key=="content-${owner?.raw}" || key==ImmersiveScene.DOCK_KEY
     val nativeDrag=owner!=null && key==scene.chromeKey(owner,ModelChromePart.TITLE)
     private var hitLease: AutoCloseable?=null
     private class Target(private val handler: Handler,val width: Int,val height: Int,val widthM: Float,val heightM: Float,val requestDraw: ()->Unit) {
+        val geometry=ModelGeometry(width,height,1,widthM,heightM)
+        private val commitExecutor=java.util.concurrent.Executor {handler.post(it)}
         val texture=ModelRenderTrace.section("ss.host.texture_create") {SurfaceRenderTexture(width,height).also {it.toGlobal()}}
         val surface=ModelRenderTrace.section("ss.host.surface_acquire") {checkNotNull(texture.acquireSurface())}
         val material=ModelRenderTrace.section("ss.host.material_create") {VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).apply {
@@ -68,14 +131,16 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         var framed=false
         var preparationStage=0
         var preparationPending=false
+        private var captures=0
+        fun retainCapture() {captures++}
+        fun releaseCapture() {if(--captures==0 && closed)releaseResources()}
         fun render(node: RenderNode,commit: ()->Unit) {
             if(closed){node.discardDisplayList();return}
             val renderer=renderer?:HardwareRenderer().apply {setOpaque(false);setSurface(surface)}.also {renderer=it}
             val previous=currentRoot
             renderer.setContentRoot(node)
             currentRoot=node
-            val flags=ModelRenderTrace.section("ss.host.sync") {renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime()).setFrameCommitCallback(
-                java.util.concurrent.Executor {handler.post(it)}) {
+            val flags=ModelRenderTrace.section("ss.host.sync") {renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime()).setFrameCommitCallback(commitExecutor) {
                 // The current root remains the renderer's source for autonomous redraws (e.g. video).
                 // Release only the root superseded by this committed frame.
                 previous?.discardDisplayList();if(!closed)commit()
@@ -88,6 +153,9 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         fun close() {
             if(closed)return
             closed=true
+            if(captures==0)releaseResources()
+        }
+        private fun releaseResources() {
             handler.post {
                 renderer?.destroy();renderer=null;currentRoot?.discardDisplayList();currentRoot=null;surface.release()
                 texture.close();material.close()
@@ -102,11 +170,28 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     init {
         scene.owner.addChild(drawable);drawable.addChild(visual);drawable.enabled=false
         // The title is a visible child of the permanent drag owner, never a replacement input target.
-        registerHit()
+        componentLease=scene.components.register(ShellComponentSpec(key,semanticOwner,scene.componentKind(key,owner),
+            {scene.componentContext(key,owner)}) {exposure ->setExposure(exposure)})
     }
-    private fun registerHit() {
-        if(!body && !nativeDrag)hitLease=scene.hitPlanes.register(key,owner?:key,drawable,
-            {target?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},{visible},{scene.inputChildOrder(key)})
+    private fun setExposure(exposure: ShellComponentExposure) {
+        componentExposure=exposure
+        val input=exposure==ShellComponentExposure.INTERACTIVE || exposure==ShellComponentExposure.DISCOVERY
+        if(!input) {scene.uiInput.retire(this);hitLease?.close();hitLease=null}
+        if(exposure==ShellComponentExposure.NONE) {
+            drawable.enabled=false;hoverPosition=null;gazePosition=null
+            drawLease?.close();drawLease=null
+            source=null;appliedEffect=null;maskShader.clear()
+            synchronized(lock){latest=null}
+            visual.components.remove(VideoComponent::class.java)
+            releaseTargets()
+        } else {
+            if(drawLease==null)drawLease=registerDraw()
+            if(input && hitLease==null && !body && !nativeDrag)
+                hitLease=scene.hitPlanes.register(key,family,drawable,
+                    {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
+                    {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY)},{scene.inputChildOrder(key)})
+            requestFrame()
+        }
     }
     fun bind(entity: Entity?) {if(!closed && parent!==entity){
         parent=entity
@@ -122,7 +207,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         retired.filter {it.second<=scene.presentationFrame}.toList().forEach {it.first.close();retired.remove(it)}
         val source=parent
         val window=owner?.let {scene.windows[it]}
-        drawable.enabled=source!=null && scene.panelVisible(key) && (owner==null || window?.let {!it.minimized && it.root.enabled}==true)
+        drawable.enabled=componentExposure!=ShellComponentExposure.NONE && source!=null && scene.panelVisible(key) &&
+            (semanticOwner is ShellTargetId.Region || owner==null || window?.let {!it.minimized && it.root.enabled}==true)
         if(source==null || !drawable.enabled){hoverPosition=null;gazePosition=null;return}
         // Keep the visible drawable in the Stage model hierarchy, outside the SDK attachment RenderGroup.
         val coordinateParent=drawable.getParent()?:scene.owner
@@ -141,7 +227,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     }
     fun hit(origin: Vector3,point: Vector3,inside: Boolean=true): androidx.compose.ui.geometry.Offset? {
         val source=parent?:return null
-        val output=target?:return null
+        val output=active?:return null
         // Selection follows the visible geometry. Temporary input readiness must not expose a lower family.
         if(closed || !drawable.enabled)return null
         val h=source.convertPositionFrom(origin,scene.owner)
@@ -156,30 +242,25 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(!x.isFinite() || !y.isFinite() || inside && (x<0 || y<0 || x>output.width || y>output.height))return null
         return androidx.compose.ui.geometry.Offset(x,y)+inputOrigin
     }
-    /** PointerInputChange is already local to the root modifier, before any View-root pixel offset. */
-    fun inputPoint(position: com.pico.spatial.ui.geometry.Offset3D): Vector3? {
+    /** Native target has already resolved this surface; transport its local pixel position only. */
+    fun pixelsAt(point: Vector3,inside: Boolean=true): androidx.compose.ui.geometry.Offset? {
         val source=parent?:return null
-        val output=target?:return null
-        if(closed || !source.enabled || !position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite())return null
-        return source.convertPositionTo(Vector3((position.x/output.width-.5f)*output.widthM,
-            (.5f-position.y/output.height)*output.heightM,position.z*output.widthM/output.width),scene.owner)
+        val output=active?:return null
+        if(closed || !drawable.enabled)return null
+        val p=source.convertPositionFrom(point,scene.owner)
+        val x=(p.x/output.widthM+.5f)*output.width;val y=(.5f-p.y/output.heightM)*output.height
+        if(!x.isFinite() || !y.isFinite() || inside && (x<0f || y<0f || x>output.width || y>output.height))return null
+        return androidx.compose.ui.geometry.Offset(x,y)+inputOrigin
     }
     fun draw(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,onCommit: ()->Unit = {}) {
         if(closed || width<=0 || height<=0)return
         redraw.longValue
+        if(componentExposure==ShellComponentExposure.NONE)return
         val content=scene.content?:return
         val meters=content.convertSize(Vector3(width.toFloat(),height.toFloat(),0f),ViewCoordinateSpace.Local,scene.owner)
         val w=kotlin.math.abs(meters.x);val h=kotlin.math.abs(meters.y)
         if(w<=0 || h<=0)return
-        var output=target
-        if(output==null || output.width!=width || output.height!=height || output.widthM!=w || output.heightM!=h) {
-            val previous=output
-            output=Target(handler,width,height,w,h) {if(!closed)redraw.longValue++}
-            target=output
-            visual.components.get<TransformComponent>()!!.scaleVector=Vector3(w,h,1f)
-            visual.components.set(VideoComponent(scene.resources.surfaceMesh,output.material));scene.drawLayers.refresh(visual)
-            previous?.let {retired+=it to (scene.presentationFrame+2)}
-        }
+        val output=targetFor(width,height,w,h)
         // Copy scalar density: never retain a DrawScope/ContentDrawScope for a later callback.
         val captured=Source(layer,output,Density(density.density,density.fontScale),direction,onCommit)
         source=captured
@@ -187,9 +268,58 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         applyOpacity(effect.alpha)
         present(captured,effect)
     }
+    private fun matches(target: Target,width: Int,height: Int,w: Float,h: Float) =
+        target.width==width && target.height==height && target.widthM==w && target.heightM==h
+    /**
+     * The displayed target keeps ownership of the real frame. A different geometry only gets an
+     * off-screen candidate, and an uncommitted candidate never replaces or blocks the active one.
+     */
+    private fun targetFor(width: Int,height: Int,w: Float,h: Float): Target {
+        val current=active
+        if(current!=null && matches(current,width,height,w,h)) {
+            // The source returned to the displayed geometry: drop the uncommitted replacement.
+            discardCandidate()
+            return current
+        }
+        val pending=candidate
+        if(pending!=null && matches(pending,width,height,w,h))return pending
+        discardCandidate()
+        val created=Target(handler,width,height,w,h) {if(!closed)redraw.longValue++}
+        if(current==null) {
+            // Cold start has no real frame to preserve; the first target is the displayed one.
+            active=created;bindTarget(created)
+        } else candidate=created
+        return created
+    }
+    private fun bindTarget(target: Target) {
+        visual.components.get<TransformComponent>()!!.scaleVector=Vector3(target.widthM,target.heightM,1f)
+        visual.components.set(VideoComponent(scene.resources.surfaceMesh,target.material));scene.drawLayers.refresh(visual)
+    }
+    private fun discardCandidate() {
+        val pending=candidate?:return
+        candidate=null
+        synchronized(lock){if(latest?.source?.target===pending)latest=null}
+        pending.close()
+    }
+    private fun promote(target: Target) {
+        target.framed=true
+        if(active===target)return
+        val previous=active
+        active=target
+        if(candidate===target)candidate=null
+        bindTarget(target)
+        // Retire the old real target only after the replacement really exists.
+        previous?.takeIf {!it.closed}?.let {retired+=it to (scene.presentationFrame+2)}
+    }
+    private fun isLive(target: Target) = !target.closed && (target===active || target===candidate)
+    private fun releaseTargets() {
+        candidate?.close();candidate=null
+        active?.close();active=null
+        retired.forEach {it.first.close()};retired.clear()
+    }
     /** Stage effects invalidate the output only. The live Compose content is captured by drawWithContent. */
     fun presentEffects() {
-        if(closed)return
+        if(closed || componentExposure==ShellComponentExposure.NONE)return
         val effect=effects()
         applyOpacity(effect.alpha)
         val captured=source?:return
@@ -202,7 +332,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(closed || !visible)return false
         val captured=source?:return false
         val output=captured.target
-        if(target!==output || output.closed || captured.layer.isReleased || output.preparationStage>=3 || output.preparationPending)return false
+        if(active!==output || output.closed || captured.layer.isReleased || output.preparationStage>=3 || output.preparationPending)return false
         if(synchronized(lock){queued || latest!=null})return false
         val effect=effects()
         if(effect.mask!=null || effect.previous!=null)return false
@@ -220,7 +350,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         return true
     }
     private fun applyOpacity(alpha: Float) {
-        val value=alpha.coerceIn(0f,1f)
+        val inherited=if(nativeDrag || semanticOwner is ShellTargetId.Region)1f else owner?.let {scene.windows[it]?.desktopAlpha}?:1f
+        val value=(alpha*inherited).coerceIn(0f,1f)
         if(value!=appliedAlpha){opacity.opacity=value;appliedAlpha=value}
     }
     fun releaseSource(layer: GraphicsLayer) {
@@ -230,7 +361,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         }
     }
     private fun present(source: Source,effect: ModelHostEffect) {
-        if(closed || source.target.closed || target!==source.target || source.layer.isReleased)return
+        if(closed || !isLive(source.target) || source.layer.isReleased)return
         appliedEffect=effect
         // Merge before recording the final node; a content draw and an effect tick may share one frame.
         synchronized(lock) {
@@ -260,12 +391,18 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     }
     private fun drain() {
         val frame=synchronized(lock){val next=latest;latest=null;next}
-        if(frame!=null && !closed && target===frame.source.target && !frame.source.target.closed && !frame.source.layer.isReleased) {
+        if(frame!=null && !closed && isLive(frame.source.target) && !frame.source.layer.isReleased) {
             var node: RenderNode?=null
             try {
                 val output=frame.source.target
                 node=record(frame.source,frame.effect)
-                output.render(node) {if(!closed && target===output){output.framed=true;frame.source.onCommit()}}
+                output.render(node) {
+                    if(closed || output.closed)return@render
+                    // A superseded or retired target's late callback can never promote or release a newer one.
+                    if(!isLive(output))return@render
+                    promote(output)
+                    frame.source.onCommit()
+                }
             }
             catch(error: Exception) {
                 node?.let {frame.source.target.discardIfUnused(it)}
@@ -285,13 +422,15 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     }
     override fun close() {
         if(closed)return
+        closed=true
         scene.uiInput.retire(this)
         hitLease?.close();hitLease=null
-        closed=true;hoverPosition=null;gazePosition=null;source=null;appliedEffect=null;effects={ModelHostEffect(null,null,1f,1f)}
+        componentLease?.close();componentLease=null
+        hoverPosition=null;gazePosition=null;source=null;appliedEffect=null;effects={ModelHostEffect(null,null,1f,1f)}
         synchronized(lock){latest=null}
-        drawLease.close()
+        drawLease?.close();drawLease=null
         drawable.removeFromParent();drawable.destroy();parent=null;inputView=null;maskShader.clear()
-        target?.close();target=null;retired.forEach {it.first.close()};retired.clear()
+        releaseTargets()
     }
 }
 

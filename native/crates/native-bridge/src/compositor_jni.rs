@@ -892,6 +892,37 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
+/// IO-only: reply follows the GPU fences, not queue acceptance.
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeFreezeFrame(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    handle: jlong,
+    revision: jint,
+    width: jint,
+    height: jint,
+    full: JObject,
+    thumbnail: JObject,
+    thumbnail_width: jint,
+    thumbnail_height: jint,
+) -> jboolean {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else { return 0 };
+    if width <= 0 || height <= 0 || thumbnail_width <= 0 || thumbnail_height <= 0 ||
+        thumbnail_width > 512 || thumbnail_height > 512 { return 0; }
+    let (Ok(full), Ok(thumbnail)) = (env.new_global_ref(full), env.new_global_ref(thumbnail)) else { return 0 };
+    let (reply, receive) = std::sync::mpsc::sync_channel(1);
+    {
+        let lock = compositor_lock().lock().unwrap();
+        let Some(compositor) = lock.as_ref() else { return 0 };
+        compositor.send(ControlMsg::FreezeFrame {
+            window_id, handle: SurfaceHandle(handle as u64), revision: revision as u32,
+            width, height, full, thumbnail, thumbnail_width, thumbnail_height, reply,
+        });
+    }
+    matches!(receive.recv_timeout(std::time::Duration::from_secs(2)), Ok(true)) as jboolean
+}
+
 /// Both immutable buffers have completed producer fences. Acquire before queueing.
 fn optional_mask(
     env: &mut JNIEnv,

@@ -261,18 +261,18 @@ object DebugLinuxWindowCapture {
             return true
         }
         val keyBindings = mapOf(
-            "start" to ((activity.applicationContext as SpatialWindowHostProvider).screenshotPreferences.capture ?: ScreenshotShortcut(131)),
-            "f1" to ScreenshotShortcut(131), "f3" to ScreenshotShortcut(133), "shift-f3" to ScreenshotShortcut(133, ScreenshotShortcut.SHIFT),
-            "ctrl-c" to ScreenshotShortcut(android.view.KeyEvent.KEYCODE_C, ScreenshotShortcut.CTRL),
-            "ctrl-s" to ScreenshotShortcut(android.view.KeyEvent.KEYCODE_S, ScreenshotShortcut.CTRL),
-            "enter" to ScreenshotShortcut(android.view.KeyEvent.KEYCODE_ENTER), "cancel" to ScreenshotShortcut(android.view.KeyEvent.KEYCODE_ESCAPE), "back" to ScreenshotShortcut(android.view.KeyEvent.KEYCODE_BACK))
+            "start" to ((activity.applicationContext as SpatialWindowHostProvider).screenshotPreferences.capture ?: KeyboardShortcut(131)),
+            "f1" to KeyboardShortcut(131), "f3" to KeyboardShortcut(133), "shift-f3" to KeyboardShortcut(133, KeyboardShortcut.SHIFT),
+            "ctrl-c" to KeyboardShortcut(android.view.KeyEvent.KEYCODE_C, KeyboardShortcut.CTRL),
+            "ctrl-s" to KeyboardShortcut(android.view.KeyEvent.KEYCODE_S, KeyboardShortcut.CTRL),
+            "enter" to KeyboardShortcut(android.view.KeyEvent.KEYCODE_ENTER), "cancel" to KeyboardShortcut(android.view.KeyEvent.KEYCODE_ESCAPE), "back" to KeyboardShortcut(android.view.KeyEvent.KEYCODE_BACK))
         if (operation in keyBindings) {
             val chord = checkNotNull(keyBindings[operation])
             val key = chord.keyCode
-            val meta = (if (chord.modifiers and ScreenshotShortcut.SHIFT != 0) android.view.KeyEvent.META_SHIFT_ON else 0) or
-                (if (chord.modifiers and ScreenshotShortcut.CTRL != 0) android.view.KeyEvent.META_CTRL_ON else 0) or
-                (if (chord.modifiers and ScreenshotShortcut.ALT != 0) android.view.KeyEvent.META_ALT_ON else 0) or
-                (if (chord.modifiers and ScreenshotShortcut.META != 0) android.view.KeyEvent.META_META_ON else 0)
+            val meta = (if (chord.modifiers and KeyboardShortcut.SHIFT != 0) android.view.KeyEvent.META_SHIFT_ON else 0) or
+                (if (chord.modifiers and KeyboardShortcut.CTRL != 0) android.view.KeyEvent.META_CTRL_ON else 0) or
+                (if (chord.modifiers and KeyboardShortcut.ALT != 0) android.view.KeyEvent.META_ALT_ON else 0) or
+                (if (chord.modifiers and KeyboardShortcut.META != 0) android.view.KeyEvent.META_META_ON else 0)
             for (action in listOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
                 activity.dispatchKeyEvent(android.view.KeyEvent(now, now, action, key, 0, meta))
             }
@@ -327,16 +327,27 @@ object DebugLinuxWindowCapture {
     }
 
     fun recreateActivity(host: SpatialWindowHost, windowId: WindowId, completed: (Boolean) -> Unit): Boolean {
-        val oldSurface = host.linuxSurfaceForDebug(windowId) ?: return false
-        val activity = oldSurface.context as? LinuxContainerActivity ?: return false
-        if (activity.isFinishing || activity.isDestroyed) return false
+        val scene=host.workspace.presenter as? ImmersiveScene
+        val oldWindow=scene?.windows?.get(windowId)
+        if(scene!=null && oldWindow==null)return false
+        val oldSurface=if(scene==null)host.linuxSurfaceForDebug(windowId)?:return false else null
+        val activity=if(scene!=null)scene.activity else (oldSurface?.context as? LinuxContainerActivity?:return false)
+        if(activity.isFinishing || activity.isDestroyed)return false
         activity.recreate()
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         val deadline = android.os.SystemClock.uptimeMillis() + 15_000
         handler.post(object : Runnable {
             override fun run() {
-                val fresh = host.linuxSurfaceForDebug(windowId)
-                if (fresh != null && fresh !== oldSurface && fresh.holder.surface.isValid) completed(true)
+                val ready=if(scene!=null) {
+                    val fresh=host.workspace.presenter as? ImmersiveScene
+                    fresh!=null && fresh!==scene && fresh.windows[windowId]?.let {
+                        it!==oldWindow && it.currentContentPrepared && host.registry.windows.value[windowId]?.contentReady==true
+                    }==true
+                } else {
+                    val fresh=host.linuxSurfaceForDebug(windowId)
+                    fresh!=null && fresh!==oldSurface && fresh.holder.surface.isValid
+                }
+                if(ready)completed(true)
                 else if (host.registry.windows.value[windowId] == null || android.os.SystemClock.uptimeMillis() >= deadline) completed(false)
                 else handler.postDelayed(this, 100)
             }

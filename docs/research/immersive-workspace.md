@@ -1,36 +1,26 @@
 # Shared 与沉浸工作区组件
 
-> 更新：2026-11-02；任务：P6-039；SDK BOM 6.1.9，目标PICO Swan/PICO OS 6.2.0/API36。用户确认初版效果有效；组件接口、动画及缩放显隐进入后续实现，当前范围见[组件与缩放契约](immersive-window-components.md)，不继承旧Demo为新版全部通过。
+> 更新：2026-11-05；P6-039、P6-051、P6-100～P6-105；SDK BOM 6.1.9，Android API 36。当前 Shell 设计见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)，具体版本与实际覆盖范围见[Phase 6 真机分册](device-validation-phase6.md#spatial-shell破坏性重构与定向验证)。
 
 ## 1. 当前产品约定
 
-默认入口仍为 Shared Space 的 PICO 窗口。主窗口标题栏提供“沉浸模式”按钮，进入后按钮变为“Shared 模式”；两边都先显示确认框，明确切换会销毁 SpatialStudio 中所有已打开应用窗口，未保存内容可能丢失。用户确认已经保存后，才关闭窗口并切换。模式选择目前为进程内状态，冷进程启动默认 Shared。
+默认入口为 Shared Planar 窗口，冷进程默认 Shared。主窗口的“沉浸模式”/“Shared 模式”都先确认销毁窗口，提醒保存未保存内容；取消不改变窗口。切换关闭当前应用实例，不删除 rootfs、Linux home、安装软件或用户文件。普通关闭仍请求应用处理保存提示，不能混用切换专用的实例强退。
 
-这是用户本轮确定的销毁式切换，不继续此前调研计划中的同窗口无损热迁移。窗口显示端可以重建，但显式切换不保留旧应用窗口实例，也不重新打开旧应用；rootfs、Linux home、软件安装及用户文件不被删除。确认后的 Linux 实例强退与普通窗口关闭是不同接口，普通关闭继续请求应用处理保存提示。
-
-沉浸工作区是非默认 Mixed Stage，处于 Full Space；保留现实透视背景，不使用 Volumetric 外壳，也不创建 PICO Linux 源窗口。其它系统 Shared Space 应用窗口在后台；离开 Stage 后回到共享空间。Stage 内仅使用自有模型和无系统窗口壳的附着 UI。
+Full 使用非默认 Stage、自有模型及无系统窗口壳的附着 UI，保留 Mixed 透视或用户选择的官方 Progressive 场景；不创建隐藏的 PICO Linux 源窗口。系统 Shared 窗口不由 Shell 管理。保持单 PRoot、单 Smithay 与真实 GPU 内容主路径。
 
 ## 2. 责任划分
 
-| 层级 | 当前责任 | 不能承担的工作 |
-|---|---|---|
-| app-shell / Main / ManagementPage | 主窗口模式入口、确认文案、Stage 声明、现有应用中心及导航业务 | 不直接操作 Linux Surface 或重建第二个会话 |
-| WorkspaceController | 模式状态、切换事务、Stage 就绪信号、重建期间模型摆放快照 | 不把等待超时当成功，不混淆模式切换和正常应用关闭 |
-| SpatialWindowHost / ImmersiveWindowPresenter | 在稳定 WindowId 上路由 Shared 或模型端点，Linux 与 Host 界面统一入口 | 不在 Full 中回退打开 PICO 源窗口 |
-| ImmersiveScene / ModelWindow | 实体层次、GPU/Host 呈现目标、独立位姿、输入所有权、拖拽、下角缩放与最小化 | 不启动 Guest，不按标题识别应用 |
-| ModelGeometry / ModelOcclusionRegistry / ModelFeatherPainter | 同一几何版本、空间/像素换算、统一遮挡关系、整窗透明与GPU轮廓扩边/模糊、稳定碰撞 | 不使用固定 XY 补偿、扩大 AABB 或整窗透明度代替局部遮挡 |
-| ModelPanels / HostedModelContent | 可复用附属面板、弹窗、确认与提示，以及现有文件/播放器/翻译正文挂载 | 不建立另一个包目录或安装管线 |
-| LinuxSurfaceSink → CompositorHost → JNI → renderer | 真实 GPU Surface 和输入、版本化遮罩传递、最终 GPU alpha | 不记录输入正文，不以 CPU 截图串流替代应用显示 |
+SpatialWindowHost 按稳定 WindowId 路由 Shared/Full 端点，WorkspaceController 持有模式和进程内 ShellWorkspace；逻辑组、布局与附件关系不持有 Entity、Surface 或进程。ImmersiveScene 适配 Stage，ShellSceneController 编排目标/显示位姿，ModelWindow 保留真实内容与 resize 事务，ShellWindowFrame 提供独立操控边框。详细职责以[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)为准。
 
-源码集中在 [immersive](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/)，SDK 容器边界仍由 SpatialWindowHost 管理。主管理面板也使用 ModelWindow，具有相同的拖动柄和下角缩放能力；不另外保留一个静止的系统管理窗口。
+逻辑任务组只组织窗口，不替换既有遮挡 family。窗口、所属面板、frame、输入和内容仍各有明确生命周期；组操作不合并纹理或建立覆盖所有成员的大碰撞平面。源码位于 [immersive](../../SpatialStudio/spatial-window-host/src/main/kotlin/com/zkwz/spatialstudio/windowhost/immersive/)。
 
 ## 3. 模式切换的实际流程
 
-确认前不改变任何窗口。确认后设置 switching，暂停新的应用启动；应用启动或包事务进行中时确认按钮禁用。对 Linux 窗口使用已有、基于受信任实例身份的 forceStopApplication，对 Host 窗口关闭对应呈现端点；等待实际窗口注册表清空，8 秒仍未清空则显示失败，不进入另一模式。
+确认后设置 switching，暂停新应用启动；应用启动或包事务进行中时禁用确认。Linux 通过受信任实例身份 forceStopApplication，Host 关闭对应呈现端点；注册表 8 秒未清空则显示失败，不进入另一模式。
 
-进入沉浸时请求打开Stage，处理Allowed/拒绝/错误结果，等待当前模型呈现器的首页已定位、挂载可见且真实GPU首帧提交，再提交模式状态并关闭原Shared主窗口。超时则关闭本次已打开的Stage，保留Shared入口和失败状态；呈现器注册不再等同于就绪。返回 Shared 时先请求默认 launcher，关闭 Stage 并提交共享模式。切换失败保留失败状态；部分窗口可能已经关闭，界面明确提示这一点，不声称可以恢复已丢弃的草稿。
+进入 Full 请求打开 Stage，处理 Allowed/拒绝/错误，等待当前首页定位、挂载可见及真实 GPU 首帧，再提交模式并关闭旧 Shared 主入口。超时关闭本次 Stage，保留 Shared 入口及失败状态。返回 Shared 请求默认 launcher，再关闭 Stage 并提交模式；部分应用已关闭的失败不能宣称恢复草稿。
 
-同进程重新打开应用时可以回到已选择的工作区；Stage Activity 重建时先同步退役旧呈现器，释放旧目标与输入后才注册替代端点，再重新绑定原生仍存活的 Linux 窗口；就绪信号在有效当前追踪采样及管理正文可见首帧后提交，暂停/解绑会撤销；已就绪时默认入口不重复openStage，恢复失败保留原入口与失败状态且不自动销毁保留的应用窗口，使用进程内位置/朝向/像素密度快照，不新建源 PICO 窗口。它与显式切换销毁窗口是不同路径。系统退出、进程死亡和重建的完整体验尚待手测，不承诺跨进程恢复全部 Host 界面状态。
+Stage Activity 重建与显式模式切换不同：先退役旧呈现器、输入和目标，再绑定仍存活的内容端点；进程内逻辑组和目标位姿保留，翻译 ViewModelStore 与草稿也保留，只清打开端点，新场景按需重新取用同一会话。默认入口在已有就绪呈现器时不重复 openStage。恢复失败保留入口和失败状态，不自动销毁仍存活的业务；进程死亡不承诺恢复全部 Host 状态。
 
 ## 4. 每窗组件与交互
 
@@ -59,50 +49,31 @@ SpatialView
 
 ## 5. 坐标与输入契约
 
-沿用 Demo 已验证的两步位置变换：事件 View Local 像素位置通过 content.convertPosition 转为 identity owner 下的完整米制位置，再由 plane.convertPositionFrom 转为平面局部位置；点击位置不减去转换后的 View 原点。当前几何宽高为 w、h 米，目标像素为 W、H，x=(p.x/w+0.5)W，y=(0.5-p.y/h)H；父级变换只由完整逆变换处理一次。
+位置按完整变换从 View Local 像素进入 identity owner 米制，再逆变换到目标局部平面；不能先减 View 原点或把位移当位置。对局部物理宽高 w/h、实际目标像素 W/H，输入映射为 x=(p.x/w+0.5)W、y=(0.5-p.y/h)H；父变换只处理一次。ModelGeometry、真实内容几何和目标 revision 共同限定可交互状态，拒绝迟到 Surface 回调。
 
-拖动增量则刻意把两个端点转换到同一父空间后相减，形成位移，再更新该父空间下的窗口位置。位置与位移不能混用。ModelGeometry 将像素尺寸、局部物理宽高和 revision 放在一起，内容 mesh、碰撞和输入共用；旧 Surface 的呈现回调由既有 handle/revision 检查拒绝。
+真实鼠标元数据按 pointerId/事件时间关联，保留按钮、侧键、滚轮与双指流。ShellInteraction 统一正文、滚动、窗口/组操控所有权；按下后目标固定，出界仍处理释放，悬停不抢焦点。显式新源选择、SDK Cancel、失焦、暂停、移除与切换清理按钮/键/捕获；30 秒无所属输入租期只作为丢失终态的保险，不冒充实时手部跟踪检测。
 
-真实鼠标元数据按 pointerId 和事件时间关联，保留左右中键、侧键及滚轮；键盘只有一个当前所有者。按下后的 pointer 捕获继续处理出界释放，暂停/销毁时释放已按按钮和按键；悬停不抢键盘焦点。Linux 内容输入直接进入 CompositorHost，不转发给旧 Activity。实体 Back 和平台 Back 复用进程级去重；先处理所属弹窗，Linux 应用按冻结的 backPolicy 发送一次历史返回或正常关闭请求。鼠标 Back 未声明历史能力时请求正常关闭，Forward 保持 BTN_EXTRA，未知按钮不伪装左键。
+Linux 输入直接进入 CompositorHost，IME 复用无 Stage 命中面的 1 像素 LinuxImeView。实体 Back 与平台 Back 继续进程级去重，历史返回使用已冻结 backPolicy；鼠标 Forward 保持 BTN_EXTRA，未知按钮不伪装左键。Host、Guest 和 modal 仍由原所属端点处理，不按标题或工具包猜测。
 
-IME 复用 LinuxImeView 的 InputConnection，以无 Stage 命中面的 1 像素原生编辑器承接焦点；没有透明全窗输入层。系统候选位置、全功能键盘、内置拼音、Host 编辑器与应用切换仍需手测，不能从物理键盘代码或旧版本证据推定本版已通过。
+眼动必须是当前 Full 会话、权限允许、provider STARTED/SUPPORTED 后的真实回调；默认零姿态不作为采样，250ms 没有新样本便隐藏视觉点，停用时解除监听。视觉注视不注入点击和焦点，拒绝权限不阻塞其他输入；物理近远手、眼手、IME 候选及追踪中断体验只能由对应目标设备证据证明。
 
 ## 6. 两类遮挡与组件关系
 
-当前实现以ModelOcclusionRegistry管理窗口及全部所属组件，以family作为唯一排序单位。创建与明确激活提升持久排序，移开鼠标不清空；点击拖动柄在进入拖动前也激活。低优先级前方对象遮住高优先级主体时整组接收羽化，另一方向按面积阈值整组渐隐，组内排除保持。
+ModelOcclusionRegistry 以窗口及所属组件 family 为排序单位，明确激活提升持久优先级，移开鼠标不清空。视觉保留整窗面积渐隐和局部 GPU 轮廓羽化，来源轮廓共享，按完整透视关系投射；见[轮廓实现](full-stage-contour-feather.md)和[原生命中平面](full-stage-native-hit-plane.md)。
 
-几何、成员生命周期、优先级或观察点变化后随显示帧合并最新请求，保持30帧更新窗口并复用未变结果。一个来源family共享GPU轮廓贴图，按固定十二方向扩边及纵横模糊后，以完整透视矩阵映射到正文、按钮、侧栏和角标；单圆已弃用。资源、原生参数及未证明项见[当前轮廓实现](full-stage-contour-feather.md)。
+实际 Stage collider 按同一优先级扣除覆盖区域，不依赖已经停用的 Host 代理命中。当前热路径缓存实际平面，原精度和两帧退役不变；共同透视投影明确分离才剔除，退化/眼平面/不确定情况走精确算法。任何写入已注册成员位姿的路径必须 invalidateMasks；不能以跳过碰撞、降低精度或吞错误获得性能。
 
 ## 7. 可复用面板及业务接入
 
-| 组件/业务 | 本轮提供 |
-|---|---|
-| WorkspaceAugment | Shared 使用现有 Augment；Full 使用对应模型的左/右/上/下附着面板 |
-| WorkspaceAlertDialog | Shared 使用 BasicAlertDialog；Full 在所属模型前显示确认面板，以输入门控限制父窗，不添加透明阻挡实体 |
-| ModelPopup / WorkspaceSpatialPopup | 模型附属非模态弹层；播放器设置已使用适配入口 |
-| ModelToast / SnackbarHost | 短暂反馈与应用中心既有事务/启动消息；计时不取消业务任务 |
-| FileManagerPopup/Subwindow | Shared 保持原路径；Full 使用模型附着菜单、模态文件/保存面板及选择操作条 |
-| Guest 菜单/弹窗 | 继续由现有原生父窗合成处理；独立顶层独立模型，明确 parent 的 dialog/popup/subsurface 不额外开模型 |
-| 文件管理器 | 提取原 FileManagerBody，两模式共用浏览、多选、文件事务及确认正文，不另造简化文件管理业务 |
-| Host 播放器 | 复用 MediaPlayerContent、MediaSourceAccess 与 HostMediaControllerFactory；TextureView 放入模型附着正文，解码目标保持真实媒体尺寸，呈现 fit-center |
-| 翻译与贴图 | 翻译复用原会话/ViewModel/正文；贴图使用自有图片模型；不是创建 PICO 窗口后隐藏 |
+WorkspaceAugment/TabBar/Toolbar/Subwindow/AlertDialog/SpatialPopup/Snackbar 在 Shared 委托原 SDK，在 Full 挂到所属模型。文件管理器、播放器、翻译和图片复用原业务正文；应用中心继续使用原目录、安装事务与启动入口，不建立第二套应用业务。popup/dialog/subsurface 依附关系及模态输入保持，见[组件契约](immersive-window-components.md)。
 
-面板有自己的 key、所属窗口、尺寸、锚点和模态语义；离开组合时移除对应 attachment。模型关闭前先解除 SDK 管理的附着实体，避免父根销毁后再写入它们；隐藏通过停用/卸载完成，不依赖 alpha=0。菜单的精确光标锚点、点外关闭和各种复杂调用组合仍需逐项完善，现有基础挂载接口可以继续扩展。
-
-应用中心直接复用现有ManagementPage、StoreController、安装目录、图标与标准启动路径；六项导航统一调用WorkspaceTabBar，Shared代理SDK，Full恢复独立浮动图标文字布局及公开SDK度量，不使用正文普通按钮排；缩放下限沿用管理窗口最小可用尺寸。Host附着面板声明准确像素尺寸和CENTER对齐，正文填满这份缓冲；几何、可见状态及附属面板测量尺寸在Compose中读取并形成挂载快照，变化后驱动SDK更新，未测量面板先停用。应用卡片与运行窗口身份分开；切换期间拒绝新的启动，常规安装与应用审核规则保持。文件管理器、播放器、翻译和图片的开窗统一走模型呈现分支，不静默回退 Shared。
+Full 的翻译入口有三类：工作台“窗口”页每行的翻译按钮唤回源窗并打开窗内面板；“打开／关闭翻译”与“划词翻译”经同一 Window.Callback 交给当前聚焦窗口的翻译委托，未命中再回落到正常输入；截图翻译与识别文字仍依赖原窗口截图入口，未按 Full 快捷键纳入本轮结论。分离在首次打开前移交实际会话、测量尺寸和完整位姿；Fixed 回附原面板，Flex 相对源窗，Detached 独立，Anchored 固定当前 Stage 而非持久房间锚。跟随与组布局不能同时驱动一个窗口；源窗关闭解除归属但不误杀分离工具，只停用跟随与回附；回附在源窗已有可见或非空内容时拒绝，不覆盖另一会话。
 
 ## 8. 本轮检查与用户手测
 
-首版仅静态构建与安装；本次用户已授权最小动态检查，新增10项状态机/面板定向JVM与Debug/模块/样式检查已通过，受限设备检查单独记录。默认部署仍用`./scripts/install-linux.sh --configuration Debug --no-launch`，不运行完整矩阵或修改用户数据，最终头显交互仍需按分册限定证据范围。
+本轮用户授权通过 Windows ADB 自主进行 Debug 定向验证，不清数据、不执行 Release。主机逻辑、真实内容帧、实际碰撞射线、二维按钮、GPU 输出截图和性能采样分别记录；这些不等价于物理手势、双眼光学合成或全部应用通过。性能采样只覆盖固定30秒同一 Host/Linux 连续动画，不作为拖动、头转或多窗并行的手势 Gate，版本与摘要见[设备分册本轮记录](device-validation-phase6.md#spatial-shell破坏性重构与定向验证)。
 
-1. 在 Shared 打开两份可丢弃应用窗口，点击“沉浸模式”；先取消确认，核对窗口不变，再保存并确认，核对原窗口关闭、出现模型管理面板。
-2. 先单击管理正文顶部的首页/应用中心/设置，核对六项导航存在且可切换；拖动管理窗蓝柄及两个下角。再从同一应用中心打开Mousepad和另一应用，单击正文/菜单及输入，移动和缩放后再核对落点；松手转头，窗口朝向应固定。
-3. 分别指向/注视左下、右下角标并拖动，核对没有上角入口、另一侧上角固定；改变窗口尺寸后再次点击正文和菜单，核对光标无偏移。
-4. 让两个窗口局部重叠并切换焦点，核对聚焦窗口完整、只有实际遮挡附近改变透明度，远处内容不整体变淡；点击遮挡区域不能被隐藏碰撞面挡住。
-5. 检查每窗蓝柄旁的最小化/关闭；最小化后从常驻列表恢复。关闭主管理窗口后列表仍在，能重新打开主窗口及进入应用中心；已正常关闭应用从应用中心重新启动。文件/保存/About等弹窗仍依附父窗，普通关闭时保存/取消由应用决定。
-6. 保存后点击“Shared 模式”并确认，核对模型窗口销毁、系统主窗口恢复；取消时保持当前空间。系统 Home/暂停/恢复、输入法与复杂弹窗作为后续手测项，不自动判定通过。
-
-首版的仅安装证据保留在阶段分册；后续已获授权的组件/缩放检查见[当前专项](immersive-window-components.md#原生参考与验证范围)。不将旧Demo或初版的实体确认扩写成新增功能已经全部通过；Android Release、全部应用兼容、完整生命周期/性能Gate均未验收。
+最终仅将不能自动证明的头显观感与实际近远手/眼手、输入法及舒适度集中交用户确认，不中途反复请求戴头显。最新完成项与剩余项见[Shell 专项](../progress/phases/phase-6-shell.md)及[设备分册](device-validation-phase6.md)，渲染性能继续使用[既有专项](../progress/phases/phase-6-rendering.md)。
 
 ## 9. 依据与后续边界
 
@@ -130,20 +101,15 @@ IME 复用 LinuxImeView 的 InputConnection，以无 Stage 命中面的 1 像素
 
 当前鼠标落点与点击所属平面的一致性由[原生命中平面](full-stage-native-hit-plane.md)维护；旧Host代理停用命中，窗口/附属叶复用真实碰撞差集，视觉羽化与业务GPU记录继续保留。本版实际行为及性能待用户手动确认。
 
-
 ## 进入就绪与空白边界
 
-2026-11-04，用户报告偶发进入沉浸后眼前没有任何UI，刚触发一次；无本次日志、画面或固定步骤，Agent只静态分析，没有自行复现。静态发现attach在构建模型后立即markReady，早于位姿定位、附件挂载及硬件首帧；初始定位又用eye.y小于0.25m过滤，导致坐标原点在头部附近时即使真实数据有效也可能一直不placed。默认入口在模式提交期间还可能再次openStage，眼动授权原先也可能在首页就绪前打断启动。这些是启动链路缺陷，不等于已证明此次故障的唯一根因。
+用户曾报告偶发进入后眼前无 UI；没有那一次的日志或固定步骤，不能证明唯一根因。当前就绪协议修复 attach 早于定位/首帧和按绝对 y 高度过滤有效追踪等启动缺陷，不使用固定等待、空 Stage 帧或默认位姿冒充成功。
 
-当前用HMDTrackingProvider公开DataListener接收本次启动后的采样，仅在STARTED/SUPPORTED且数值/朝向有效时定位，不通过y绝对值判定有效。SDK初始latestData为零位置、单位旋转的占位值；真实回调中的零高度则可合法使用。回调不在主线程，只写入本次会话的volatile数据引用，Entity变换仍由原主线程tick处理；暂停移除监听并丢弃本次样本，恢复新建采样会话，迟到回调只更新已退役的持有者，不能污染新会话。不保存、记录或导出位姿。
+HMDTrackingProvider 使用公开 DataListener，本次会话只有 STARTED/SUPPORTED、数值与朝向有效的真实回调才能定位；真实零高度合法。非主线程回调只更新会话私有 volatile 引用，Entity 仍由主线程更新。暂停移除监听并丢弃样本，恢复新建持有者，迟到回调不能污染新会话；不记录或导出头眼位姿。
 
-首页按[Shared普通默认](full-stage-initial-placement.md)在有效HMD完整前向1.75m生成，放定后不随转头移动。只有首页placed、未最小化、根启用、真实hostFrames大于零且当前bodyRaster可见时，才发布本次presentationReady；可见首帧来自既有HardwareRenderer真实commit及正文尺寸/revision/ticket核对，不以时间经过、空Stage帧或默认位姿冒充成功。暂停与解绑撤销控制器就绪，恢复时等待新采样；已有放定窗口不重新摆放。
+首页 placed、非最小化、根启用、hostFrames>0 且当前 bodyRaster 可见后才发布 presentationReady；首帧来自实际硬件 commit 及正文尺寸/revision/ticket 核对。暂停/解绑撤销 ready，已放定窗口恢复时不重新摆放；显式进入清旧 ready，8 秒失败保留原入口。眼动授权延后到首页就绪与切换结束，不阻塞最初显示。
 
-显式进入开始先清旧ready，Shared主窗口保留到整个切换事务确认成功之后才关闭；8秒内未就绪则沿原失败路径关闭本次Stage并保留原入口。默认入口仅在没有已就绪呈现器时打开Stage；恢复拒绝/超时会记录失败并保留默认入口，不自动销毁保留的应用或伪造模式恢复成功。眼动授权请求延后到首页就绪且模式切换完成，授权/提供者生命周期和隐私边界保持原契约。
-
-依据项目BOM 6.1.9、SpatialUI 1.2.5及6.1官方知识文档：DataProvider文档说明数据在当前Stage坐标系、支持更新回调和状态检查，DataListener API明确回调不在主线程。中文在线页面本轮无法打开，使用已安装6.1官方文档与锁定SDK制品交叉核对，未依赖内部timestamp读取或私有反射。来源为[DataProvider使用说明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_追踪_dataprovider-使用说明.md)和[头显追踪](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_追踪_头显追踪.md)。知识库中的热恢复参考系延迟条目为草稿经验，不据此引入800ms/1400ms固定等待；延迟recenter及完整系统恢复实际行为仍待用户确认。
-
-构建与保留数据安装见[本轮交付](device-validation-phase6.md#full-stage进入无界面静态修订)。用户手动检查正常进入、退出后再次进入、坐姿/重新定位后的首页位置；如启动失败，原入口应保留可操作且显示失败状态。首次眼动授权前应已有首页，允许/拒绝后都应能继续操作；既有滚轮、连续点击稳定性与拖缩问题继续按原记录待验。没有新增全场轮询、固定等待摆放或动态测试，P6-039及设备Gate保持开放。
+依据[DataProvider 使用说明](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_追踪_dataprovider-使用说明.md)、[头显追踪](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_追踪_头显追踪.md)及锁定 SDK；系统退出、延迟重定位与完整热恢复仍以实际专项证据为准。当前状态见[进入无界面修订](device-validation-phase6.md#full-stage进入无界面静态修订)。
 
 ## 动画流畅度路线
 
@@ -152,14 +118,14 @@ Full与Shared复用业务UI，但独立纹理提交承担额外工作。通用�
 
 ## 底部标题条与置顶
 
-2026-11-05，P6-051，按用户提供的展开/未聚焦参考图调整。细柄使用现有工作区中性浅灰的半透明色，宽10.4cm、高7.2mm，中心距正文底缘5.5cm；展开条400×48dp、物理宽46cm，沿用FileManagerColors浅灰底和深色文字，不复制PicoTheme配色。两侧各80dp区域包含36dp图标按钮，最小化使用单条下划线，中央224dp显示真实窗口标题，空标题回退应用名；主管理窗口显示主窗口标题。
+P6-051的原生样式与Shell管理架构共用一套稳定底条：细柄宽10.4cm、高7.2mm；为避开外移的边线与四角，中心距正文底缘12.5cm，所有标题面板与永久DRAG热区使用同一常量。展开条400×48dp、物理宽46cm，沿用FileManagerColors浅灰底和深色文字；两侧各88dp包含36dp图标按钮，中央224dp显示真实标题。Shell外侧边线与圆角基准距正文50mm，仅无遮挡视线或连续新鲜近手靠近时显示局部线段与间隙稀疏点阵；角标高亮不叠亮邻边，保留稳定owner和真实输入桥。
 
 接近热区含2.5cm边距，鼠标和眼手共用ModelChromeMotion：320ms展开、200ms收起，三次缓出曲线，无注视停留/点击门槛，离开550ms后收起。原生按下即锁定当前展开程度，HELD及拖动期间暂停外观变化，松手/取消后从当前值续播；底条按钮捕获也保持进度，失焦/暂停/关闭清理按下锁。交互模式以目标固件Settings.Global的spatial_interaction_model及变更通知为权威，仅系统眼手模式3允许获权EyeTrackingProvider采样与注视展开；鼠标模式6及其它/未知模式均禁止。切回眼手通过系统通知直接恢复，无需先点击应用；切到鼠标立即清除纯注视展开及保持计时，鼠标仍可通过自身接近展开。底条、普通按钮、导航和角标共用模式门控，系统模式已知时优先于旧事件来源；模式缺失/拒读不开放注视，普通事件可继续路由。UI/Guest/拖动/触控板捕获期间保留原归属，注视不抢焦点或模拟输入。读取眼动仍核对STARTED/SUPPORTED，离开眼手、失权、暂停或退出清理提供者；模式观察者暂停/退出解除，恢复先读当前模式，具体证据见[系统交互模式](full-stage-control-input-coverage.md#系统交互模式与注视互斥)。拒绝眼动权限时保留鼠标入口，不新增权限请求、不以头部朝向代替眼睛，也不记录眼动数据。后退复用Full已有返回策略及Guest声明，未声明时按窗口返回语义正常请求关闭；最小化保留窗口对象并由常驻窗口列表恢复，关闭继续允许Guest保存确认。
 
-操作条由左按钮88dp、标题224dp和右按钮88dp三个稳定AttachmentPanel拼接，物理总宽与配色保持连续；panelVisibility停用隐藏条的实际显示/碰撞，不留下整幅透明命中盒。细柄和标题从收起、过渡到展开始终共用同一个原生DRAG owner及原ModelSpatialDrag，标题GPU显示叶挂到该owner之下但不另建碰撞或二维输入入口；细柄GPU叶也属于该owner，只有视觉叶交叉淡入淡出，owner不设透明度或原生hover缩放。细柄发现热区为13×3.2cm，展开时中央标题热区按原尺寸覆盖，左右按钮范围不重叠；按下冻结进度，捕获中不换owner或重设热区。标题GPU帧未就绪时保留细柄视觉，不能把整个输入owner设为opacity=0；Native标题继承family透明度一次，左右按钮继续各自运输到ComposeView。解除绑定先把标题显示叶移回Stage owner并停用，再销毁窗口根，避免组合晚退役重复销毁实体。展开保持只消费底条自身捕获或窗口拖动，首页导航/正文捕获不展开；按下/松开不覆盖最后有效鼠标接近点。横条与原左右下角缩放热区保持分离。
+操作条由左按钮88dp、标题224dp和右按钮88dp三个稳定AttachmentPanel拼接，物理总宽与配色保持连续；panelVisibility停用隐藏条的实际显示/碰撞，不留下整幅透明命中盒。细柄和标题从收起、过渡到展开始终共用同一个原生DRAG owner及原ModelSpatialDrag，标题GPU显示叶挂到该owner之下但不另建碰撞或二维输入入口；细柄GPU叶也属于该owner，只有视觉叶交叉淡入淡出，owner不设透明度或原生hover缩放。细柄发现热区为13×3.2cm，展开时中央标题热区按原尺寸覆盖，左右按钮范围不重叠；按下冻结进度，捕获中不换owner或重设热区。标题GPU帧未就绪时保留细柄视觉，不能把整个输入owner设为opacity=0；标题继承family透明度一次，左右按钮继续各自运输到ComposeView。解除绑定先把标题显示叶移回Stage owner并停用，再销毁窗口根，避免组合晚退役重复销毁实体。展开保持只消费底条自身捕获或窗口拖动，首页导航/正文捕获不展开；按下/松开不覆盖最后有效鼠标接近点。横条与四角缩放热区保持分离，纯边线视觉不进入命中几何。
 
 ModelFamilyPriority保持普通创建/聚焦不提升到置顶组，多个置顶窗按最近明确激活排序；置顶family及所有附件继续退出羽化发送/接收，切换清除旧遮罩、整窗透明及过渡依赖。实际显示统一由ModelWindowStack/ModelWindowLayers承接，普通和置顶的全部实际叶共用正投影槽及有界间距，不按层数减半；环境同步参考最大虚拟距离，真实位姿不改。默认置顶在前，仅普通窗同时近至少0.8米且不超过对应置顶距离60%时允许跨层；回到不足0.55米或超过70%时恢复，多个置顶层只连续跨过满足条件者。交换保留原base画面，以共享实时GPU资源的无输入视觉子叶320ms渐显，再提交层序，取消或反向从当前贡献继续；不再整family从15%渐显。原生命中在过渡中点跟随当前前景，捕获不改派。正文、标题、按钮、附件和重建恢复共同覆盖；参数、范围、GPU生命周期及未验项见[统一层序与距离例外](full-stage-window-stacking.md)。置顶标志仍随进程内Placement恢复，不承诺跨进程保存。
 
 本轮联网读取官方中文llms.txt及直接页面，索引注明PICO OS6.1，项目仍为BOM6.1.9/SpatialUI1.2.5；官方说明系统悬停可能不通知客户端，因此复用既有已授权EyeTrackingProvider而不假设PointerEvent包含眼动。透明度沿用公开OpacityControllerComponent及GPU栅格alpha，不依赖新的内部SDK接口。资料：[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)、[空间悬停](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_内容布局与呈现_为-2d-内容添加空间效果_空间悬停.md)、[透明度](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_渲染_透明度.md)；原排序与真实命中依据见[优先输入与Host图层](full-stage-priority-input-host.md)和[原生命中平面](full-stage-native-hit-plane.md)。
 
-交付检查与未验范围见[本轮层序记录](device-validation-phase6.md#full-stage置顶统一层序与近距离例外静态修订)及[底条动画记录](device-validation-phase6.md#full-stage底条统一动画与连续抓取静态修订)。成功证据须由用户手动确认细柄默认显示、鼠标/授权视线展开与收起、长标题省略、标题拖动、四键行为、置顶完全不发送或接收羽化、多个置顶窗最近聚焦者直接遮挡以及取消后的正常层序；本轮停止线为静态检查、Debug构建与保留数据仅安装，不运行主机/设备测试，不修改Release或G0～G6状态。
+当前整合与授权Debug验证见[Shell输入、像素及动态采样](device-validation-phase6.md#spatial-shell主线整合与输入租期根因复验)，底条既有参数来源见[层序记录](device-validation-phase6.md#full-stage置顶统一层序与近距离例外静态修订)及[动画记录](device-validation-phase6.md#full-stage底条统一动画与连续抓取静态修订)。真实UI运输、局部GPU像素和提交后碰撞查询各自限定结论；四边四角手感、鼠标/真实眼手展开收起、近手局部柔光、长标题、四键、置顶及距离交叉观感、长稳与复杂共存仍须集中头显验收，不修改Release或G0～G6状态。

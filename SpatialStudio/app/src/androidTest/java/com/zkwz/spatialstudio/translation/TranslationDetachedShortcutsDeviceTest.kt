@@ -254,7 +254,7 @@ class TranslationDetachedShortcutsDeviceTest {
             main { independentId?.let(host::closeWindow); sourceId?.let(host::closeWindow) }
             runBlocking {
                 for (provider in TranslationProvider.entries) assertTrue(settings.saveTranslationProvider(provider, provider in before.providers).await())
-                for (action in TranslationAction.entries) assertTrue(settings.saveTranslationShortcut(action, before.binding(action)?.let(ScreenshotShortcut::parse)).await())
+                for (action in TranslationAction.entries) assertTrue(settings.saveTranslationShortcut(action, before.binding(action)?.let(KeyboardShortcut::parse)).await())
                 assertTrue(settings.saveTranslationEnabled(before.enabled).await())
             }
         }

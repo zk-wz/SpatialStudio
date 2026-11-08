@@ -5,6 +5,7 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
+import java.util.concurrent.atomic.AtomicLong
 
 enum class WindowContentSource { LINUX, HOST_MEDIA, HOST_IMAGE, HOST_FILES, HOST_TRANSLATION, HOST_RENDER_DEMO }
 
@@ -40,8 +41,10 @@ class WindowContainerRegistry {
 
     private val _windows = MutableStateFlow<Map<WindowId, WindowRecord>>(emptyMap())
 
-    /** Current windows, keyed by business WindowId (never by PICO containerId). */
+    /** Business WindowId keys; iteration retains first-registration order across metadata/state updates. */
     val windows: StateFlow<Map<WindowId, WindowRecord>> = _windows
+    private val relationships=AtomicLong()
+    internal val relationshipRevision get()=relationships.get()
 
     fun onOpenRequested(
         windowId: WindowId,
@@ -68,6 +71,7 @@ class WindowContainerRegistry {
                 presentationRevision = presentationRevision,
             ))
         }
+        relationships.incrementAndGet()
     }
 
     /** Idempotent: OPEN is stable even if called twice (host + activity). */
@@ -107,6 +111,7 @@ class WindowContainerRegistry {
             val r = m[windowId] ?: return@update m
             m + (windowId to r.copy(state = WindowState.CLOSING))
         }
+        relationships.incrementAndGet()
     }
 
     /** A synchronous SDK close failure must leave a surviving window retryable. */
@@ -116,6 +121,7 @@ class WindowContainerRegistry {
             val r = m[windowId] ?: return@update m
             if (r.state == WindowState.CLOSING) m + (windowId to r.copy(state = previousState)) else m
         }
+        relationships.incrementAndGet()
     }
 
     fun onContainerClosed(windowId: WindowId) {
@@ -125,6 +131,7 @@ class WindowContainerRegistry {
             m + (windowId to r.copy(state = WindowState.CLOSED))
         }
         _windows.update { m -> m - windowId }
+        relationships.incrementAndGet()
         onClosed?.invoke(windowId)
     }
 
@@ -134,7 +141,10 @@ class WindowContainerRegistry {
             val current = _windows.value
             val record = current[windowId] ?: return null
             if (record.contentSource != WindowContentSource.LINUX || record.presentationRevision >= revision) return null
-            if (_windows.compareAndSet(current, current - windowId)) return record
+            if (_windows.compareAndSet(current, current - windowId)) {
+                relationships.incrementAndGet()
+                return record
+            }
         }
     }
 
@@ -144,7 +154,7 @@ class WindowContainerRegistry {
     fun setContentReady(windowId: WindowId, generation: Int, revision: Int, ready: Boolean) {
         _windows.update { current ->
             val record = current[windowId] ?: return@update current
-            if (record.contentSource != WindowContentSource.LINUX || record.generation != generation ||
+            if (record.generation != generation ||
                 record.presentationRevision != revision || record.state == WindowState.CLOSING ||
                 record.contentReady == ready) return@update current
             current + (windowId to record.copy(contentReady = ready))
@@ -201,6 +211,7 @@ class WindowContainerRegistry {
             val target = parentId ?: PARENT_ID_MAIN
             if (r.parentId == target) m else m + (windowId to r.copy(parentId = target))
         }
+        relationships.incrementAndGet()
     }
 
     /** Visibility tier from the PICO container state (0 hidden, 1 visible, 2 focused). */

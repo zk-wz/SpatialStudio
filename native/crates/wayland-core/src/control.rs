@@ -18,6 +18,19 @@ pub enum ControlMsg {
         content_corner_radius: i32,
         presentation_revision: u32,
     },
+    /// Immutable transition frame and one downsampled rack frame.
+    FreezeFrame {
+        window_id: WindowId,
+        handle: SurfaceHandle,
+        revision: u32,
+        width: i32,
+        height: i32,
+        full: GlobalRef,
+        thumbnail: GlobalRef,
+        thumbnail_width: i32,
+        thumbnail_height: i32,
+        reply: std::sync::mpsc::SyncSender<bool>,
+    },
     /// The live PICO Surface changed size without being recreated.
     ResizeWindow {
         window_id: WindowId,

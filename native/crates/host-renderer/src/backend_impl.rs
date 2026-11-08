@@ -158,6 +158,14 @@ struct FeatherMask {
     blend: f32,
 }
 
+struct FrozenFrameCopy {
+    _targets: Vec<WindowTarget>,
+    _surfaces: Vec<jni::objects::GlobalRef>,
+    fences: Vec<smithay::backend::renderer::sync::SyncPoint>,
+    reply: std::sync::mpsc::SyncSender<bool>,
+    deadline: std::time::Instant,
+}
+
 pub struct EglBackend {
     egl: crate::egl::AndroidEgl,
     targets: HashMap<WindowId, WindowTarget>,
@@ -187,6 +195,7 @@ pub struct EglBackend {
     /// closing-window resources (last-frame fence), held until
     /// `poll_window_drain` reports the fence reached
     closing: HashMap<WindowId, ClosingResources>,
+    frozen_frames: Vec<FrozenFrameCopy>,
 }
 
 fn gl_attrs() -> smithay::backend::egl::context::GlAttributes {
@@ -211,6 +220,61 @@ fn gl_reqs() -> smithay::backend::egl::context::PixelFormatRequirements {
 }
 
 impl EglBackend {
+    /// Copy the certified FBO on its owning GL queue; no tree import or Guest configure.
+    pub fn freeze_frame(&mut self, env: &mut jni::JNIEnv, id: &WindowId, width: i32, height: i32,
+        full: jni::objects::GlobalRef, thumbnail: jni::objects::GlobalRef, tw: i32, th: i32,
+        reply: std::sync::mpsc::SyncSender<bool>) -> Result<(), RenderError> {
+        let &(sw, sh, rect, radius) = self.composed.get(id)
+            .ok_or(RenderError::FrameDeferred("no certified snapshot content"))?;
+        if (sw, sh) != (width, height) { return Err(RenderError::FrameDeferred("snapshot size changed")); }
+        let texture = self.fbo.get(id).cloned().ok_or_else(|| RenderError::NoSurface(id.0.clone()))?;
+        let mut targets = Vec::with_capacity(2);
+        let mut fences = Vec::with_capacity(2);
+        for (surface, w, h) in [(&full, width, height), (&thumbnail, tw, th)] {
+            let mut target = unsafe { WindowTarget::attach(env, &self.egl.display, self.pixel_format(),
+                self.egl.config, surface.as_obj(), w, h, SurfaceHandle(0))? };
+            let size = Size::from((w, h));
+            let damage = [Rectangle::from_size(size)];
+            let mut bound = self.egl.renderer.bind(target.egl_surface()).map_err(RenderError::Import)?;
+            let mut frame = self.egl.renderer.render(&mut bound, size, Transform::Normal).map_err(RenderError::Render)?;
+            frame.clear(Color32F::TRANSPARENT, &damage).map_err(RenderError::Render)?;
+            let sx = w as f32 / width as f32;
+            let sy = h as f32 / height as f32;
+            let mut uniforms = vec![
+                Uniform::new("content_rect", [rect.loc.x as f32*sx, rect.loc.y as f32*sy,
+                    rect.size.w as f32*sx, rect.size.h as f32*sy]),
+                Uniform::new("corner_radius", radius as f32*sx.min(sy)),
+                Uniform::new("target_width", w as f32), Uniform::new("target_height", h as f32),
+                Uniform::new("mask_blend", 1f32),
+            ];
+            // Live spatial occlusion does not belong to the task's content image.
+            for index in 0..6 {
+                uniforms.push(Uniform::new(format!("enabled{index}"), 0f32));
+                uniforms.push(Uniform::new(format!("mask{index}"), (index+1) as i32));
+                for row in ["a", "b", "c"] { uniforms.push(Uniform::new(format!("{row}{index}"), [0f32; 3])); }
+            }
+            frame.override_default_tex_program(self.rounded_blit.clone(), uniforms);
+            frame.render_texture_from_to(&texture, Rectangle::from_size(texture.size()).to_f64(),
+                Rectangle::from_size(size), &damage, &[], Transform::Flipped180, 1f32, None, &[]).map_err(RenderError::Render)?;
+            fences.push(frame.finish().map_err(|e| RenderError::Render(e.into()))?);
+            drop(bound);
+            target.egl_surface().swap_buffers(None).map_err(|e| RenderError::Swap(format!("{e:?}")))?;
+            targets.push(target);
+        }
+        self.frozen_frames.push(FrozenFrameCopy { _targets: targets, _surfaces: vec![full, thumbnail], fences,
+            reply, deadline: std::time::Instant::now()+std::time::Duration::from_secs(1) });
+        Ok(())
+    }
+
+    /// Non-blocking completion on the existing pacing clock.
+    pub fn poll_frozen_frames(&mut self) {
+        let now = std::time::Instant::now();
+        self.frozen_frames.retain(|copy| {
+            let ready = copy.fences.iter().all(|fence| fence.is_reached());
+            if ready || now >= copy.deadline { let _ = copy.reply.send(ready); false } else { true }
+        });
+    }
+
     /// Bootstrap the backend. Emits the `egl_init` event on success (the
     /// Phase 3 device gate).
     pub fn init(readback_enabled: bool) -> Result<Self, RenderError> {
@@ -249,6 +313,7 @@ impl EglBackend {
             rounded_blit,
             occlusion: HashMap::new(),
             mask_textures: Default::default(),
+            frozen_frames: Vec::new(),
             composed: HashMap::new(),
             l1_cache: L1TextureCache::new(),
             l1_geometry_logged: HashSet::new(),

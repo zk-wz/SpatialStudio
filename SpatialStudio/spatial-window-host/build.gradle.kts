@@ -22,6 +22,8 @@ android {
     buildFeatures {
         buildConfig = true
     }
+    // These JVM tests exercise Compose state lifetime, not Android platform rendering or tracing.
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {

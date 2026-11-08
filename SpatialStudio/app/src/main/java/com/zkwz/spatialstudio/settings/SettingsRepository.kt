@@ -2,7 +2,7 @@ package com.zkwz.spatialstudio.settings
 
 import com.zkwz.spatialstudio.supervisor.GuestFontSize
 import com.zkwz.spatialstudio.windowhost.ScreenshotPreferences
-import com.zkwz.spatialstudio.windowhost.ScreenshotShortcut
+import com.zkwz.spatialstudio.windowhost.KeyboardShortcut
 import com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction
 import com.zkwz.spatialstudio.windowhost.TouchpadScrollSpeed
 import com.zkwz.spatialstudio.windowhost.LinuxKeyboardMode
@@ -42,6 +42,7 @@ data class AppPreferences(
     val linuxInputMethodScalePercent: Int = InputMethodSettings.DEFAULT_SCALE,
     val screenshot: ScreenshotPreferences = ScreenshotPreferences(),
     val translation: TranslationPreferences = TranslationPreferences(),
+    val desktop: com.zkwz.spatialstudio.windowhost.DesktopPreferences = com.zkwz.spatialstudio.windowhost.DesktopPreferences(),
     val windowHandProtection: Boolean = false,
     val windowHandProtectionDefaultLocked: Boolean = false,
     val windowDragScroll: Boolean = true,
@@ -50,6 +51,7 @@ data class AppPreferences(
     val windowDragScrollApplicationModes: Map<String, Boolean> = emptyMap(),
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
     val resourceCacheEnabled: Boolean = true,
+    val immersiveGazeCursorEnabled: Boolean = true,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
     val dragScroll: DragScrollPreferences get() = DragScrollPreferences(windowDragScroll,
@@ -110,6 +112,14 @@ internal object SettingsCodec {
                 val requestedMethod = LinuxInputMethod.entries.firstOrNull { it.wireValue == doc.opt("linux.inputMethod") }
                     ?: LinuxInputMethod.SYSTEM
                 val method = InputMethodSettings.effectiveMethod(keyboard, requestedMethod)
+                val translationBindings = readTranslationBindings(doc)
+                val screenshotDefaults = ScreenshotPreferences()
+                val reservedShortcuts = listOf(
+                    readShortcut(doc, "screenshot.capture", screenshotDefaults.capture)?.wireValue,
+                    readShortcut(doc, "screenshot.pin", screenshotDefaults.pin)?.wireValue,
+                    readShortcut(doc, "screenshot.closeAll", screenshotDefaults.closeAll)?.wireValue,
+                ) + translationBindings.values
+                val desktop = DesktopPreferencesCodec.decode(doc, reservedShortcuts)
                 DecodedSettings(
                     AppPreferences(font ?: GuestFontSize.MEDIUM,
                         DisplayLanguage.entries.firstOrNull { it.tag == doc.opt("app.language") }, keyboard,
@@ -127,9 +137,10 @@ internal object SettingsCodec {
                                 (doc.optJSONArray("translation.providers") ?: org.json.JSONArray()).let { rows ->
                                     TranslationProvider.entries.filter { provider -> (0 until rows.length()).any { rows.opt(it) == provider.name } }.toSet()
                                 },
-                            bindings = readTranslationBindings(doc),
+                            bindings = translationBindings,
                             defaultSource = TranslationLanguage.fromCode(doc.opt("translation.defaultSource") as? String),
                             defaultTarget = TranslationLanguage.fromCode(doc.opt("translation.defaultTarget") as? String)),
+                        desktop = desktop.value,
                         windowHandProtection = doc.opt("window.handProtection") == true,
                         windowHandProtectionDefaultLocked = doc.opt("window.handProtectionDefaultLocked") == true,
                         windowDragScroll = doc.opt("window.dragScroll") as? Boolean ?: true,
@@ -140,8 +151,10 @@ internal object SettingsCodec {
                             showHidden = doc.opt("files.showHidden") == true,
                             quickAccess = (doc.optJSONArray("files.quickAccess") ?: org.json.JSONArray()).let { rows ->
                                 com.zkwz.spatialstudio.windowhost.FileBrowserPreferences.paths((0 until rows.length().coerceAtMost(64)).mapNotNull { rows.opt(it) as? String })
-                            }), resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true), doc,
-                    if (doc.has("linux.fontSize") && font == null) "field_fallback" else null,
+                            }),
+                        resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
+                        immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: true), doc,
+                    if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,
                 )
             }
         } catch (_: Exception) {
@@ -149,9 +162,9 @@ internal object SettingsCodec {
         }
     }
 
-    private fun readShortcut(doc: JSONObject, key: String, default: ScreenshotShortcut?): ScreenshotShortcut? =
+    private fun readShortcut(doc: JSONObject, key: String, default: KeyboardShortcut?): KeyboardShortcut? =
         if (!doc.has(key)) default else if (doc.isNull(key) || doc.opt(key) == "") null else
-            (doc.opt(key) as? String)?.let(ScreenshotShortcut::parse) ?: default
+            (doc.opt(key) as? String)?.let(KeyboardShortcut::parse) ?: default
 
     /** Introducing translation must preserve existing screenshot bindings, including customized Alt keys. */
     private fun readTranslationBindings(doc: JSONObject): Map<TranslationAction, String?> {
@@ -163,7 +176,7 @@ internal object SettingsCodec {
         ).filterNotNull().toMutableSet()
         return TranslationAction.entries.associateWith { action ->
             val binding = readShortcut(doc, "translation.${action.name.lowercase()}",
-                TranslationPreferences.defaultBindings[action]?.let(ScreenshotShortcut::parse))?.wireValue
+                TranslationPreferences.defaultBindings[action]?.let(KeyboardShortcut::parse))?.wireValue
             binding?.takeIf { used.add(it) }
         }
     }
@@ -176,6 +189,8 @@ internal object SettingsCodec {
 
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
         .put("cache.sharedEnabled", values.resourceCacheEnabled)
+        .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
+        .put("shell.desktop", DesktopPreferencesCodec.encode(values.desktop, previous))
         .apply { remove("home.startPage"); remove("store.defaultCategory") }
         .put("schemaVersion", 1)
         .put("linux.fontSize", values.linuxFontSize.name)
@@ -243,11 +258,44 @@ class SettingsRepository(
     val dragScrollSaving = dragScrollSavingState.asStateFlow()
     private val resourceCacheSavingState = MutableStateFlow(false)
     val resourceCacheSaving = resourceCacheSavingState.asStateFlow()
+    private val immersiveGazeCursorSavingState = MutableStateFlow(false)
+    val immersiveGazeCursorSaving = immersiveGazeCursorSavingState.asStateFlow()
+    private val desktopSavingState = MutableStateFlow(false)
+    val desktopSaving = desktopSavingState.asStateFlow()
+
+    fun saveDesktopPreferences(value: com.zkwz.spatialstudio.windowhost.DesktopPreferences): Deferred<Boolean> =
+        saveDesktop { value }
+
+    private fun saveDesktop(change: (com.zkwz.spatialstudio.windowhost.DesktopPreferences) -> com.zkwz.spatialstudio.windowhost.DesktopPreferences): Deferred<Boolean> {
+        if (!desktopSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { current ->
+            val value = change(current.desktop)
+            require(value.valid())
+            require(value.shortcuts.values.filterNotNull().all { KeyboardShortcut.parse(it) != null })
+            val reserved = ScreenshotShortcutAction.entries.map { current.screenshot.shortcut(it)?.wireValue } + current.translation.bindings.values
+            for (action in com.zkwz.spatialstudio.windowhost.DesktopAction.entries) {
+                val binding = value.shortcuts[action]
+                if (binding != null && binding != current.desktop.shortcuts[action]) {
+                    require(binding !in reserved && value.shortcuts.none { it.key != action && it.value == binding }) { "shortcut conflict" }
+                }
+            }
+            current.copy(desktop = DesktopPreferencesCodec.resolve(value, reserved).value)
+        } }.also { task -> task.invokeOnCompletion { desktopSavingState.value = false } }
+    }
+
+    fun saveDesktopShortcut(action: com.zkwz.spatialstudio.windowhost.DesktopAction, value: KeyboardShortcut?): Deferred<Boolean> =
+        saveDesktop { it.withBinding(action, value?.wireValue) }
 
     fun saveResourceCacheEnabled(value: Boolean): Deferred<Boolean> {
         if (!resourceCacheSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
         return scope.async(io) { update { it.copy(resourceCacheEnabled = value) } }
             .also { task -> task.invokeOnCompletion { resourceCacheSavingState.value = false } }
+    }
+
+    fun saveImmersiveGazeCursorEnabled(value: Boolean): Deferred<Boolean> {
+        if (!immersiveGazeCursorSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { it.copy(immersiveGazeCursorEnabled = value) } }
+            .also { task -> task.invokeOnCompletion { immersiveGazeCursorSavingState.value = false } }
     }
 
     fun saveFileBrowserHidden(value: Boolean): Deferred<Boolean> = scope.async(io) {
@@ -303,21 +351,26 @@ class SettingsRepository(
     }
 
     fun saveScreenshotEnabled(value: Boolean) = saveScreenshot { it.copy(enabled = value) }
-    fun saveScreenshotShortcut(action: ScreenshotShortcutAction, value: ScreenshotShortcut?) = saveScreenshot { it.withShortcut(action, value) }
+    fun saveScreenshotShortcut(action: ScreenshotShortcutAction, value: KeyboardShortcut?) = saveScreenshot { it.withShortcut(action, value) }
     fun resetScreenshotShortcuts() = saveScreenshot { ScreenshotPreferences(enabled = it.enabled) }
     fun saveTranslationDefaults(source: TranslationLanguage, target: TranslationLanguage) = saveTranslation { it.copy(defaultSource = source, defaultTarget = target) }
     fun saveTranslationEnabled(value: Boolean) = saveTranslation { it.copy(enabled = value) }
     fun saveTranslationProvider(provider: TranslationProvider, enabled: Boolean) = saveTranslation {
         it.copy(providers = if (enabled) it.providers + provider else it.providers - provider)
     }
-    fun saveTranslationShortcut(action: TranslationAction, value: ScreenshotShortcut?) = saveTranslation { it.withBinding(action, value?.wireValue) }
+    fun saveTranslationShortcut(action: TranslationAction, value: KeyboardShortcut?) = saveTranslation { it.withBinding(action, value?.wireValue) }
     fun resetTranslationShortcuts() = saveTranslation { it.copy(bindings = TranslationPreferences.defaultBindings) }
     private fun saveTranslation(change: (TranslationPreferences) -> TranslationPreferences): Deferred<Boolean> {
         if (!translationSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
         return scope.async(io) { update { current ->
             val next = change(current.translation)
             require(!next.hasConflicts(ScreenshotShortcutAction.entries.map { current.screenshot.shortcut(it)?.wireValue }))
-            current.copy(translation = next)
+            require(com.zkwz.spatialstudio.translation.TranslationAction.entries.none { action ->
+                next.binding(action)?.let { it != current.translation.binding(action) && it in current.desktop.shortcuts.values } == true
+            })
+            val desktop = DesktopPreferencesCodec.resolve(current.desktop,
+                ScreenshotShortcutAction.entries.map { current.screenshot.shortcut(it)?.wireValue } + next.bindings.values).value
+            current.copy(translation = next, desktop = desktop)
         } }.also { task -> task.invokeOnCompletion { translationSavingState.value = false } }
     }
     private fun saveScreenshot(change: (ScreenshotPreferences) -> ScreenshotPreferences): Deferred<Boolean> {
@@ -326,7 +379,12 @@ class SettingsRepository(
             val next = change(current.screenshot)
             require(!next.hasConflicts()) { "shortcut conflict" }
             require(!current.translation.hasConflicts(ScreenshotShortcutAction.entries.map { next.shortcut(it)?.wireValue })) { "shortcut conflict" }
-            current.copy(screenshot = next)
+            require(ScreenshotShortcutAction.entries.none { action ->
+                next.shortcut(action)?.wireValue?.let { it != current.screenshot.shortcut(action)?.wireValue && it in current.desktop.shortcuts.values } == true
+            })
+            val desktop = DesktopPreferencesCodec.resolve(current.desktop,
+                ScreenshotShortcutAction.entries.map { next.shortcut(it)?.wireValue } + current.translation.bindings.values).value
+            current.copy(screenshot = next, desktop = desktop)
         } }.also { task -> task.invokeOnCompletion { screenshotSavingState.value = false } }
     }
 

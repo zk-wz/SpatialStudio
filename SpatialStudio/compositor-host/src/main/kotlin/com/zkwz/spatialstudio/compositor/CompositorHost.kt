@@ -532,6 +532,17 @@ class CompositorHost(
         }
     }
 
+    override suspend fun freezeFrame(windowId: WindowId, revision: Int, width: Int, height: Int,
+        full: Surface, thumbnail: Surface, thumbnailWidth: Int, thumbnailHeight: Int): Boolean {
+        val handle = surfaceHandles[windowId.raw] ?: return false
+        val complete = kotlinx.coroutines.withContext(Dispatchers.IO) {
+            CompositorNative.nativeFreezeFrame(windowId.raw, handle, revision, width, height,
+                full, thumbnail, thumbnailWidth, thumbnailHeight)
+        }
+        return complete && surfaceHandles[windowId.raw] == handle &&
+            windowHost.registry.windows.value[windowId]?.presentationRevision == revision
+    }
+
     private fun dispatchPendingClientResize(windowId: String) {
         check(Looper.myLooper() == Looper.getMainLooper()) {
             "PICO client resize must run on the main thread"
@@ -699,6 +710,7 @@ class CompositorHost(
     }
 
     override fun acceptsGuestDrag(dragId: String): Boolean = guestDrag.matches(dragId)
+    override fun hasActiveGuestDrag(id: WindowId): Boolean = guestDrag.usesWindow(id.raw)
 
     override fun onGuestDragEvent(dragId: String, target: WindowId?, action: GuestDragAction, x: Float, y: Float, timeMs: Long) {
         if (!x.isFinite() || !y.isFinite()) return

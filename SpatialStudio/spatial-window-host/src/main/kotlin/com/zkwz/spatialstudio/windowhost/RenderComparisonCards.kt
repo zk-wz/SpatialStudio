@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -31,8 +32,8 @@ import kotlin.math.sin
 @Composable
 internal fun RenderComparisonDashboard(phase: State<Float>,pulse: State<Float>,paused: Boolean,fast: Boolean,
     onPulse: ()->Unit,onPause: ()->Unit,onSpeed: ()->Unit) {
-    var category by remember {mutableIntStateOf(0)}
-    var selected by remember {mutableIntStateOf(-1)}
+    var category by rememberSaveable {mutableIntStateOf(0)}
+    var selected by rememberSaveable {mutableIntStateOf(-1)}
     val grid=rememberLazyGridState()
     val scope=rememberCoroutineScope()
     val cards=remember(category) {(0 until 48).filter {category==0 || it%3==category-1}}

@@ -13,7 +13,6 @@ import com.pico.spatial.core.math.*
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.*
 
-internal enum class ModelControl { CONTENT, DRAG, RESIZE_LEFT, RESIZE_RIGHT }
 internal data class ModelHit(val window: ModelWindow, val control: ModelControl)
 
 /** One scene-owned resource pool; instance transforms and hit shapes remain independent. */
@@ -23,9 +22,6 @@ internal class ModelResources : AutoCloseable {
     val previewMaterial=UnlitMaterial.create(BlendingMode.TRANSPARENT).apply {
         setBaseColor(Color4(.48f,.50f,.53f,1f));setCullingMode(MaterialCullingMode.NONE)
         setOpacity(.58f);setDepthWrite(false);setDepthTest(false);toGlobal()
-    }
-    val controlHandleMesh=ModelRenderTrace.section("ss.control.mesh_create") {
-        MeshResource.createPlane(ModelControlDimensions.HANDLE_WIDTH_M,ModelControlDimensions.HANDLE_HEIGHT_M).also {it.toGlobal()}
     }
     val controlCornerMesh=ModelRenderTrace.section("ss.control.mesh_create") {
         MeshResource.createPlane(ModelControlDimensions.CORNER_SIZE_M,ModelControlDimensions.CORNER_SIZE_M).also {it.toGlobal()}
@@ -50,7 +46,13 @@ internal class ModelResources : AutoCloseable {
         return true
     }
     fun takeControlTarget()=if(spareControls.isEmpty())ModelControlTarget() else spareControls.removeFirst()
-    override fun close() {spareControls.forEach {it.close()};spareControls.clear();surfaceMesh.close();previewMesh.close();previewMaterial.close();controlHandleMesh.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close()}
+    private val squareMeshes=mutableMapOf<Float,MeshResource>()
+    fun controlSquareMesh(width: Float): MeshResource = when(width) {
+        1f ->surfaceMesh
+        ModelControlDimensions.CORNER_SIZE_M ->controlCornerMesh
+        else ->squareMeshes.getOrPut(width) {MeshResource.createPlane(width,width).also {it.toGlobal()}}
+    }
+    override fun close() {spareControls.forEach {it.close()};spareControls.clear();squareMeshes.values.forEach {it.close()};squareMeshes.clear();surfaceMesh.close();previewMesh.close();previewMaterial.close();controlCornerMesh.close();cursorMaterial.close();cursorTexture.close();cursorMesh.close()}
 }
 
 internal class ModelWindow(
@@ -63,24 +65,41 @@ internal class ModelWindow(
     initialWidthM: Float? = null,
 ) : AutoCloseable {
     val root = Entity()
+    internal val poseTarget = ShellTargetId.Window(id)
+    private var poseBinding: AutoCloseable? = null
+    private var poseLease: ShellPoseLease? = null
+    internal var desktopAlpha = 1f; private set
+    internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
     val plane = Entity()
     private val bodyVisual=Entity()
-    private val handle = Entity()
-    internal val dragHandleEntity get()=handle
-    private val handleLeaf=Entity()
-    private data class Corner(val entity: Entity,val visual: Entity,val side: Int,val control: ModelControl,val occlusion: ModelOcclusionVisual=ModelOcclusionVisual(),var scale: Float=1f,var reveal: Float=0f,var near: Boolean=false,var appliedAlpha: Float=-1f,var gpuVisual: ModelControlVisual?=null)
-    private val corners = mutableListOf<Corner>()
+    val frame=ShellWindowFrame(this)
+    internal val dragHandleEntity get()=frame.dragHandleEntity
     private val sink get() = scene.sink
-    private val savedPlacement=scene.host.workspace.placements[id]?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
-    private val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}?:scene.defaultPixelsPerMeter()
-    private val distanceScale=ModelDistanceScale(savedPlacement?.referenceDistance)
-    private var visualScale=savedPlacement?.visualScale?:1f
+    private val savedPlacement=scene.host.workspace.presentation(id,persistent)?.takeIf {slot>=0 || persistent || scene.host.workspace.isEnvironmentRecreating}
+    /** User intent is a single source in metadata; Stage retirement never rewrites it. */
+    private val savedOptions=if(persistent)null else scene.host.workspace.metadata.get(id,ShellMetadata.windowOptions)
+    private val resolvedPlacement=savedPlacement?.let {memory ->
+        val owner=stageReference()
+        memory.resolve(owner.position,owner.rotation,owner.scale)
+    }
+    internal val pixelsPerMeter=savedPlacement?.pixelsPerMeter?:initialWidthM?.let {sizing.width/it}?:scene.defaultPixelsPerMeter()
+    private val distanceScale=ModelDistanceScale(savedPlacement?.referenceDistance,savedPlacement?.distanceScaleBase?:1f)
+    private var visualScale=resolvedPlacement?.scale?:1f
     private var initialDistanceChecked=false
     var geometry by androidx.compose.runtime.mutableStateOf(ModelGeometry(sizing.width, sizing.height, 1))
         private set
     /** Buffer geometry remains frozen while the lightweight outer geometry follows the pointer. */
     var contentGeometry by androidx.compose.runtime.mutableStateOf(geometry)
         private set
+    /** Logical pixels this presentation really committed; null until its own first real frame. */
+    internal val committedContentSize: ShellContentSize? get() = committedContent
+    private var committedContent: ShellContentSize? = null
+    /** Logical geometry of that committed frame; restoring a failed request returns to this boundary. */
+    private var committedGeometry: ModelGeometry? = null
+    /** Host raster geometry the committed logical size was rendered at; never the uncommitted request. */
+    private var committedContentGeometry: ModelGeometry? = null
+    /** Logical pixels requested for the current host raster; promoted only by its real GPU frame. */
+    private var contentTarget: ShellContentSize? = null
     var contentAlpha by androidx.compose.runtime.mutableFloatStateOf(1f)
         private set
     var hostDensityScale by androidx.compose.runtime.mutableFloatStateOf(1f)
@@ -90,25 +109,45 @@ internal class ModelWindow(
     val resizeMotion = ModelResizeMotion()
     internal var firstContentFrame=false; private set
     var placed by androidx.compose.runtime.mutableStateOf(savedPlacement!=null); private set
-    val contentInteractive get() = placed && !minimized && !resizeMotion.busy && pendingTarget==null && (hostContent!=null || firstContentFrame)
+    private val bodyPixelsReady get() = if(hostContent!=null) scene.bodyRaster(id)?.visible==true else firstContentFrame
+    val contentInteractive get() = placed && !minimized && !resizeMotion.busy && pendingTarget==null && bodyPixelsReady
     val canResize get() = placed && !sizing.isFullyFixed && resizeMotion.canBegin && pendingTarget==null && (hostContent!=null || firstContentFrame)
     private class Target(val texture: SurfaceRenderTexture, val surface: Surface, val material: VideoMaterial,
         val geometry: ModelGeometry) : AutoCloseable {
-        override fun close() { surface.release(); texture.close(); material.close() }
+        private var closed=false
+        private var captures=0
+        fun retainCapture() {captures++}
+        fun releaseCapture() {if(--captures==0 && closed)releaseResources()}
+        private fun releaseResources() {surface.release();texture.close();material.close()}
+        override fun close() {if(closed)return;closed=true;if(captures==0)releaseResources()}
     }
     private var activeTarget: Target? = null
     private var pendingTarget: Target? = null
     private val retired = mutableListOf<Pair<Target, Long>>()
     private var frameNumber = 0L
     var targetsCreated = 0; private set
+    internal fun captureFrame(complete: (android.graphics.Bitmap?,Int)->Unit) {
+        val target=activeTarget
+        if(closed || !firstContentFrame || target==null) {complete(null,android.view.PixelCopy.ERROR_SOURCE_NO_DATA);return}
+        val bitmap=android.graphics.Bitmap.createBitmap(target.geometry.widthPx,target.geometry.heightPx,android.graphics.Bitmap.Config.ARGB_8888)
+        val hold=scene.holdCapture(id)
+        target.retainCapture()
+        try {
+            android.view.PixelCopy.request(target.surface,bitmap,{code ->
+                try {complete(bitmap,code)}finally {target.releaseCapture();hold.close()}
+            },android.os.Handler(android.os.Looper.getMainLooper()))
+        } catch(error: IllegalArgumentException) {
+            target.releaseCapture();hold.close();bitmap.recycle()
+            complete(null,android.view.PixelCopy.ERROR_SOURCE_INVALID)
+        }
+    }
     internal var hostDrawWidth=0
     internal var hostDrawHeight=0
     internal var hostBodyInitializations=0
     internal var hostFrames=0
     private var hostConfirmedRevision=-1L
     internal var hostUiView: android.view.View?=null
-    internal var captureHostLayer: (suspend () -> android.graphics.Bitmap)?=null
-    internal val resizeControlsVisible get()=corners.count {it.entity.enabled}
+    internal val resizeControlsVisible get()=frame.resizeControlsVisible
     private var pendingTicket = 0L
     private var pausedAt: Long? = null
     private var frameWhilePaused=false
@@ -120,12 +159,14 @@ internal class ModelWindow(
         private set
     val occlusion=ModelOcclusionVisual()
     private var occlusionLease: AutoCloseable?=null
-    private val controlLeases=mutableListOf<AutoCloseable>()
-    private val hitLeases=mutableListOf<AutoCloseable>()
-    private val handleOcclusion=ModelOcclusionVisual()
-    private var handleVisual: ModelControlVisual?=null
+    private var contentHitLease: AutoCloseable?=null
+    private var bodyComponentLease: ShellComponentLease?=null
+    private var bodyExposure=ShellComponentExposure.INTERACTIVE
+    private val bodyInput get()=bodyExposure==ShellComponentExposure.INTERACTIVE
+    private val bodyOccluding get()=bodyExposure!=ShellComponentExposure.NONE
+    private val bodyVisible get()=bodyExposure!=ShellComponentExposure.NONE
     val chromeOcclusions=ModelChromePart.entries.associateWith {ModelOcclusionVisual()}
-    var pinned by androidx.compose.runtime.mutableStateOf(scene.host.workspace.placements[id]?.pinned==true)
+    var pinned by androidx.compose.runtime.mutableStateOf(savedOptions?.pinned==true)
         private set
     var chromeProgress by androidx.compose.runtime.mutableFloatStateOf(0f)
         private set
@@ -133,7 +174,9 @@ internal class ModelWindow(
     // Composition needs membership changes, not every intermediate opacity sample.
     private val chromeVisibility=androidx.compose.runtime.derivedStateOf {chromeProgress>0f}
     val chromeVisible get()=chromeVisibility.value
-    private val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.visible==true
+    internal val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.framePrepared==true
+    internal val dragHandlePrepared get()=titleDragReady || frame.dragHandlePrepared
+    private var managedChrome=false
     private var chromeNear=false
     private var chromeGazeNear=false
     private var chromeHeldByGaze=false
@@ -144,13 +187,12 @@ internal class ModelWindow(
     private var sentPreviousMask: ModelFeatherMask?=null
     private var sentMaskBlend=-1f
     private var maskSent=false
-    private var appliedHandleAlpha=-1f
     private var appliedContentAlpha=-1f
         private var closed = false
     private var gesturePlane: ModelGesturePlane? = null
     private var mouseDragging=false
     private var draggingCollapsedHandle=false
-    fun isCollapsedHandle(entity: Entity?)=entity===handle && chromeProgress==0f
+    fun isCollapsedHandle(entity: Entity?)=entity===dragHandleEntity && chromeProgress==0f
     private var mouseSample: Vector3?=null
     private var mouseSamplePending=false
     private var mouseSampleMillis=0L
@@ -163,67 +205,51 @@ internal class ModelWindow(
     private val cursor=Entity()
     private var resizeStart: Pair<ModelGeometry, Vector3>? = null
     private var resizeDelta = Vector3.ZERO
-    private var resizeSide = 1
+    private var resizeControl: ModelControl? = null
+    private var activeControl: ModelControl? = null
     private var proposed: Pair<Int, Int>? = null
     private var finalRequested = false
     private var queuedSizing: LinuxWindowSizing? = null
-    private var hoveredControl: ModelControl?=null
-    fun isControlHovered(control: ModelControl)=hoveredControl==control
-    private var handleScale=1f
-    private var controlTime=0L
-    private val drawLeases=mutableListOf<AutoCloseable>()
+    /**
+     * One real free distance baseline is still owed: the first free presentation, a management
+     * exit, or a user gesture that could not reach a real viewer. Every settle gate below is the
+     * only place this becomes false.
+     */
+    private var freeBaselinePending = true
+    /**
+     * Logical size a user's own resize gesture requested. This instance-local intent is consumed
+     * only by that request's real committed frame; management quantization and failures never set it.
+     */
+    private var userResizeIntent: ShellContentSize? = null
+    private var resizeCancelled = false
+    fun isControlHovered(control: ModelControl)=frame.hovered()==control
+    /** BODY exposure owns these draw leases together: NONE retires them, the next visible exposure recreates them. */
+    private val bodyDrawLeases=mutableListOf<AutoCloseable>()
     var dragging = false
         private set
+    /** True while a pointer or hand gesture owns this window's pose or resize transaction. */
+    val manipulating get() = dragging
     val contentOffset get() = if (!resizeMotion.busy) Vector3.ZERO else
-        Vector3(resizeSide * (contentGeometry.widthM - geometry.widthM) / 2,
-            (geometry.heightM - contentGeometry.heightM) / 2, 0f)
+        ShellFrameLayout.contentOffset(resizeControl?:ModelControl.RESIZE_RIGHT,
+            contentGeometry.widthM, contentGeometry.heightM, geometry.widthM, geometry.heightM)
 
     init {
         scene.owner.addChild(root)
         root.components.set(familyOpacity)
         root.addChild(plane)
         plane.addChild(bodyVisual)
-        root.addChild(handle)
-        handle.addChild(handleLeaf)
         root.addChild(preview)
         root.addChild(cursor)
-        root.components.get<TransformComponent>()!!.scaleVector=Vector3(visualScale)
         cursor.components.set(ModelComponent(scene.resources.cursorMesh,scene.resources.cursorMaterial))
         cursor.enabled=false
         plane.components.set(contentOpacity)
         preview.components.set(ModelComponent(scene.resources.previewMesh, scene.resources.previewMaterial))
         preview.components.set(previewOpacity)
         preview.enabled = false
-        handleVisual=ModelControlVisual(scene.occlusion.controlExecutor,handleLeaf,scene.resources.controlHandleMesh,scene.resources.takeControlTarget(),ModelContours.handle,android.graphics.Color.argb(170,221,225,229))
-        handleLeaf.components.set(OpacityControllerComponent(1f))
-        interactive(handle,ModelControl.DRAG)
-        // The same L contours feed both the small GPU visual and the group mask.
-        for (side in listOf(-1,1)) {
-            val control=if(side<0) ModelControl.RESIZE_LEFT else ModelControl.RESIZE_RIGHT
-            val target=Entity();root.addChild(target)
-            val visual=Entity();target.addChild(visual)
-            visual.components.set(OpacityControllerComponent(0f))
-            val pivot=Vector3(-side*CORNER_CENTER,CORNER_CENTER,0f)
-            visual.components.get<TransformComponent>()!!.position=pivot
-            interactive(target,control)
-            corners+=Corner(target,visual,side,control)
-            corners.last().gpuVisual=ModelControlVisual(scene.occlusion.controlExecutor,visual,scene.resources.controlCornerMesh,scene.resources.takeControlTarget(),ModelContours.corner(side),android.graphics.Color.rgb(158,184,224))
-        }
-        savedPlacement?.let {saved ->
-            root.components.get<TransformComponent>()!!.apply {position=saved.position;eulerAngles=saved.rotation}
-        }
+
+        poseBinding=scene.scheduler.bindWindow(this)
+        resolvedPlacement?.let {presentImmediate(it)}
         layout()
-        (listOf(bodyVisual,handleLeaf,preview,cursor)+corners.map {it.visual}).forEach {entity ->
-            drawLeases+=scene.drawLayers.register(entity,id,{
-                when(entity) {
-                    bodyVisual ->if(hostContent==null && firstContentFrame)ModelGeometry(contentGeometry.widthPx,contentGeometry.heightPx,1,1f,1f) else null
-                    handleLeaf ->if(chromeProgress<1f || !titleDragReady)ModelGeometry(64,64,1,ModelControlDimensions.HANDLE_WIDTH_M,ModelControlDimensions.HANDLE_HEIGHT_M) else null
-                    preview ->if(preview.enabled)geometry else null
-                    cursor ->if(cursor.enabled)ModelGeometry(32,48,1,.022f,.033f) else null
-                    else ->corners.firstOrNull {it.visual===entity && it.reveal>0f}?.let {ModelGeometry(64,64,1,CORNER_HIT_SIZE,CORNER_HIT_SIZE)}
-                }
-            }) {if(entity===bodyVisual)0L else if(entity===cursor)3_000_000L else if(entity===preview)2_000_000L else 2L}
-        }
         root.enabled=placed
     }
 
@@ -231,55 +257,72 @@ internal class ModelWindow(
         sizing=normalizedSizing(sizing)
         geometry=ModelGeometry(sizing.width,sizing.height,geometry.revision+1,sizing.width/pixelsPerMeter)
         contentGeometry=if(hostContent==null)geometry else hostGeometry(geometry)
+        if(hostContent!=null)contentTarget=ShellContentSize(geometry.widthPx,geometry.heightPx)
         if(hostContent==null) {
             activeTarget=createTarget(geometry)
             bindVisual(checkNotNull(activeTarget))
             attachTarget(checkNotNull(activeTarget))
         }
-        occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
-            {!closed && !minimized && !resizeMotion.busy && root.enabled && (hostContent!=null || firstContentFrame)},occlusion,nativeMask=hostContent==null)
-        scene.occlusion.setPinned(id,pinned)
         scene.targets[root]=ModelHit(this,ModelControl.CONTENT)
-        hitLeases+=scene.hitPlanes.register(id,id,root,{geometry},
-            {!closed && placed && !minimized && root.enabled && (hostContent==null || scene.bodyRaster(id)?.visible==true || resizeMotion.busy)})
-        hitLeases+=scene.hitPlanes.register("hit-handle-${id.raw}",id,handle,
-            {ModelGeometry(64,64,1,if(chromeVisible)ModelWindowChrome.TITLE_WIDTH_M else .13f,if(chromeVisible)ModelWindowChrome.HEIGHT_M else .032f)},
-            {!closed && placed && !minimized && root.enabled && handle.enabled},{2})
-        corners.forEach {corner ->
-            hitLeases+=scene.hitPlanes.register("hit-corner-${corner.side}-${id.raw}",id,corner.entity,
-                {ModelGeometry(64,64,1,CORNER_HIT_SIZE,CORNER_HIT_SIZE)},
-                {!closed && placed && !minimized && root.enabled && canResize && corner.entity.enabled &&
-                    (!scene.controlHoverActive || corner.near || dragging && resizeSide==corner.side)},{2},
-                center=Vector3(-corner.side*CORNER_CENTER,CORNER_CENTER,0f))
-        }
-        fun control(key: Any,entity: Entity,width: Float,height: Float,visual: ModelOcclusionVisual,contours: List<List<Pair<Float,Float>>>,visible: ()->Boolean = {true}) {
-            controlLeases+=scene.occlusion.register(key,id,id,entity,{ModelGeometry(64,64,1,width,height)},
-                {!closed && placed && !minimized && root.enabled && entity.enabled && visible()},visual,contours=contours)
-        }
-        control("handle-${id.raw}",handleLeaf,ModelControlDimensions.HANDLE_WIDTH_M,ModelControlDimensions.HANDLE_HEIGHT_M,handleOcclusion,ModelContours.handle) {chromeProgress<1f || !titleDragReady}
-        corners.forEach {control("corner-${it.side}-${id.raw}",it.visual,CORNER_HIT_SIZE,CORNER_HIT_SIZE,it.occlusion,ModelContours.corner(it.side)) {it.reveal>0f}}
-        updateContentHit()
-        plane.enabled=hostContent!=null
+        // Central role policy owns both real input and effect leases; NONE retires them, never fakes input.
+        bodyComponentLease=scene.components.register(ShellComponentSpec(
+            "body-component-${id.raw}",poseTarget,ShellComponentKind.BODY,
+            {scene.shell.componentContext(this)},
+        ) {applyBodyExposure(it)})
+        if(bodyExposure!=ShellComponentExposure.NONE)registerBodyLeases()
+        scene.occlusion.setPinned(id,pinned)
+        frame.start()
+        plane.enabled=bodyVisible && hostContent!=null
         updatePreview()
         layout()
-        if(!persistent && scene.host.workspace.placements[id]?.minimized==true)minimize(true)
+        if(!persistent && savedOptions?.minimized==true)minimize(true)
         if(slot>=0 && !placed)placeInFrontOfViewer()
     }
 
-    private fun interactive(e: Entity, control: ModelControl) {
-        e.components.set(InteractableComponent())
-        // All control feedback belongs to the scene-selected visual, never an independent native hover.
-        scene.targets[e]=ModelHit(this,control)
+    private fun layout()=frame.layout()
+
+    private fun applyBodyExposure(value: ShellComponentExposure) {
+        if(bodyExposure==value)return
+        val wasNone=bodyExposure==ShellComponentExposure.NONE
+        bodyExposure=value
+        if(value==ShellComponentExposure.NONE) {
+            contentHitLease?.close();contentHitLease=null
+            occlusionLease?.close();occlusionLease=null
+            releaseBodyDrawLeases()
+            // Hide the existing presentation without closing its Surface/decoder: parking is a
+            // separate lifecycle that really releases resources.
+            plane.enabled=false;preview.enabled=false;cursor.enabled=false
+            scene.invalidateMasks()
+        } else if(wasNone) registerBodyLeases()
+        else scene.invalidateMasks()
     }
-    private fun layout() {
-        handle.components.get<TransformComponent>()!!.position=Vector3(0f,-geometry.heightM/2-ModelWindowChrome.GAP_M,.010f)
-        for (corner in corners) {
-            // Invisible corners retain a small discoverable hit plane.
-            corner.entity.enabled=!sizing.isFullyFixed
-            corner.entity.components.get<TransformComponent>()!!.position=Vector3(corner.side*(geometry.widthM/2+.012f),-geometry.heightM/2-.012f,.004f)
-        }
+    /** BODY draw leases exist only while the central policy exposes the body; VISUAL_ONLY still draws. */
+    private fun registerBodyDrawLeases() {
+        if(closed || bodyDrawLeases.isNotEmpty())return
+        bodyDrawLeases+=scene.drawLayers.register(bodyVisual,id,{
+            if(bodyVisible && hostContent==null && firstContentFrame)ModelGeometry(contentGeometry.widthPx,contentGeometry.heightPx,1,1f,1f)else null
+        }){0L}
+        bodyDrawLeases+=scene.drawLayers.register(preview,id,{if(bodyVisible && preview.enabled)geometry else null}){2_000_000L}
+        bodyDrawLeases+=scene.drawLayers.register(cursor,id,{if(bodyVisible && cursor.enabled)ModelGeometry(32,48,1,.022f,.033f)else null}){3_000_000L}
     }
-    /** Project approach rays onto this window; proximity must not depend on a nearer plane's Z. */
+    private fun releaseBodyDrawLeases() {bodyDrawLeases.forEach {it.close()};bodyDrawLeases.clear()}
+    /** Existing hit/occlusion registrations are the only cache; eligibility stays in their predicates. */
+    private fun registerBodyLeases() {
+        registerBodyDrawLeases()
+        if(closed)return
+        if(occlusionLease==null)occlusionLease=scene.occlusion.register(id,id,null,root,{geometry},
+            {!closed && !minimized && !resizeMotion.busy && root.enabled && bodyOccluding && (hostContent!=null || firstContentFrame)},
+            occlusion,nativeMask=hostContent==null)
+        if(contentHitLease==null)contentHitLease=scene.hitPlanes.register(id,id,root,{geometry},
+            {!closed && placed && !minimized && !resizeMotion.busy && root.enabled && bodyInput && (hostContent==null || scene.bodyRaster(id)?.visible==true)})
+    }
+    private fun stageReference(): ShellStageReference {
+        val owner=scene.owner
+        return ShellStageReference(owner.convertPositionTo(Vector3.ZERO,null),owner.convertRotationTo(Quat(),null),
+            owner.convertScaleTo(Vector3(1f,1f,1f),null).x)
+    }
+
+    /** Project actual approach data to the frame without making it an input target. */
     fun controlSample(point: Vector3,source: Vector3): ModelControlHover.Sample? {
         if(closed || minimized || !placed || !root.enabled || scene.panels.modal(id))return null
         val origin=root.convertPositionFrom(source,null)
@@ -290,63 +333,36 @@ internal class ModelWindow(
         val local=origin+ray*t
         val distance=(local-origin).let {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}
         if(!distance.isFinite() || distance<.00001f)return null
-        val handlePoint=handle.components.get<TransformComponent>()!!.position
-        val controls=buildList {
-            val d=local-handlePoint
-            val width=if(chromeVisible)ModelWindowChrome.WIDTH_M else .13f
-            val height=if(chromeVisible)ModelWindowChrome.HEIGHT_M else .032f
-            if(!persistent && abs(d.x)<=width/2+.025f && abs(d.y)<=height/2+.025f)
-                add(ModelControlHover.Candidate(id,ModelControl.DRAG,(d.x*d.x+d.y*d.y)/(distance*distance)))
-            for(corner in corners) {
-                val center=corner.entity.components.get<TransformComponent>()!!.position+Vector3(-corner.side*CORNER_CENTER,CORNER_CENTER,0f)
-                val delta=local-center
-                if(corner.entity.enabled && canResize && abs(delta.x)<=CORNER_HIT_SIZE/2+.03f && abs(delta.y)<=CORNER_HIT_SIZE/2+.03f)
-                    add(ModelControlHover.Candidate(id,corner.control,(delta.x*delta.x+delta.y*delta.y)/(distance*distance)))
-            }
-        }
-        val dx=(abs(local.x)-geometry.widthM/2).coerceAtLeast(0f)
-        val dy=(abs(local.y)-geometry.heightM/2).coerceAtLeast(0f)
-        return ModelControlHover.Sample(id,(dx*dx+dy*dy)/(distance*distance),max(dx,dy)<=.18f,controls)
+        return frame.sample(local,distance)
     }
     fun hoverControl(control: ModelControl?,gaze: Boolean) {
         chromeNear=control==ModelControl.DRAG
         chromeGazeNear=chromeNear && gaze
-        hoveredControl=control
-        for(corner in corners) {
-            corner.near=control==corner.control
-            // Clear the old visual in this frame, including its fade tail, before revealing another.
-            if(!corner.near && !(dragging && resizeStart!=null && resizeSide==corner.side)) {
-                if(corner.reveal>0f)scene.invalidateMasks()
-                corner.reveal=0f;corner.scale=1f
-            }
-        }
     }
+    fun targeted(control: ModelControl?,point: Vector3?) {frame.targeted(control,point)}
+    fun setOverlayEnabled(value: Boolean) {frame.setOverlayEnabled(value)}
     private fun animateControls(now: Long) {
-        val dt=if(controlTime==0L)0f else ((now-controlTime).coerceAtLeast(0)/1_000_000_000f).coerceAtMost(.05f)
-        controlTime=now
         val wasVisible=chromeVisible
+        if(managed) {
+            // Managed members always expose the compact title handle; no free 320/200ms reveal.
+            chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L
+            managedChrome=true
+            chromeProgress=1f
+            if(wasVisible!=chromeVisible)layout()
+            frame.tick(now,dragging,activeControl)
+            return
+        }
+        if(managedChrome) {managedChrome=false;chromeMotion.reset();chromeProgress=0f}
         val holdingChrome=chromePressed || dragging && resizeStart==null || scene.uiInput.capturesChrome(id)
         if(chromeNear || holdingChrome) {
             chromeLastNear=now
             chromeHeldByGaze=chromeNear && chromeGazeNear && !holdingChrome
         }
-        val expanded=!persistent && !minimized && !draggingCollapsedHandle && (chromeNear || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<550_000_000L)
+        val expanded=!minimized && !draggingCollapsedHandle &&
+            (persistent || chromeNear || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<550_000_000L)
         chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
-        if(wasVisible!=chromeVisible)scene.invalidateMasks()
-        val selected=if(dragging)if(resizeStart==null)ModelControl.DRAG else if(resizeSide<0)ModelControl.RESIZE_LEFT else ModelControl.RESIZE_RIGHT else hoveredControl
-        fun next(value: Float,active: Boolean)=value+((if(active)1.12f else 1f)-value)*(1f-exp(-dt/if(active).055f else .09f))
-        handleScale=if(chromeVisible)1f else next(handleScale,selected==ModelControl.DRAG)
-        handleLeaf.components.get<TransformComponent>()!!.scaleVector=Vector3(handleScale)
-        for(corner in corners) {
-            val reveal=corner.near || dragging && selected==corner.control
-            val target=if(reveal)1f else 0f
-            val wasVisible=corner.reveal>0f
-            corner.reveal+=(target-corner.reveal)*(1f-exp(-dt/if(reveal).085f else .14f))
-            if(abs(corner.reveal-target)<.001f)corner.reveal=target
-            if(wasVisible!=(corner.reveal>0f))scene.invalidateMasks()
-            corner.scale=next(corner.scale,selected==corner.control)
-            corner.visual.components.get<TransformComponent>()!!.scaleVector=Vector3(corner.scale)
-        }
+        if(wasVisible!=chromeVisible)layout()
+        frame.tick(now,dragging,activeControl)
     }
     fun resize(value: LinuxWindowSizing): Boolean {
         if (closed) return false
@@ -359,19 +375,28 @@ internal class ModelWindow(
         }
         if(finalRequested)queuedSizing=null
         sizing=normalized
-        val next=ModelGeometry(sizing.width,sizing.height,geometry.revision+1,sizing.width/pixelsPerMeter)
+        val next=if(geometry.widthPx==sizing.width && geometry.heightPx==sizing.height)geometry
+            else ModelGeometry(sizing.width,sizing.height,geometry.revision+1,sizing.width/pixelsPerMeter)
         geometry=next
-        if(hostContent!=null)contentGeometry=hostGeometry(next)
+        if(hostContent!=null) {
+            contentGeometry=hostGeometry(next)
+            contentTarget=ShellContentSize(next.widthPx,next.heightPx)
+        }
         else if(activeTarget?.geometry?.let {it.widthPx!=next.widthPx || it.heightPx!=next.heightPx}!=false) {
             if(pendingTarget!=null)return false
             val target=createTarget(next)
             pendingTarget=target
             attachTarget(target)
         }
-        updateContentHit();layout();scene.invalidateMasks()
+        layout();scene.invalidateMasks()
         return true
     }
-    private fun normalizedSizing(value: LinuxWindowSizing): LinuxWindowSizing {
+    internal fun constraintsChanged(value: LinuxWindowSizing) {
+        val normalized=normalizedSizing(value)
+        sizing=sizing.copy(minWidth=normalized.minWidth,minHeight=normalized.minHeight,maxWidth=normalized.maxWidth,maxHeight=normalized.maxHeight)
+        layout()
+    }
+    internal fun normalizedSizing(value: LinuxWindowSizing): LinuxWindowSizing {
         val normalized=value.normalized()
         if(hostContent==null)return normalized
         // The SDK clamps attachments to 2048dp; never wait for a larger impossible content frame.
@@ -408,45 +433,95 @@ internal class ModelWindow(
     }
     private fun attachTarget(target: Target) {
         sink.onSurfaceGone(id)
-        scene.host.onLinuxSurfacePreparing(id,0,scene.revision(id))
+        scene.host.onLinuxSurfacePreparing(id,scene.host.registry.windows.value[id]?.generation?:0,scene.revision(id))
         sink.onSurfaceReady(id,target.surface,target.geometry.widthPx,target.geometry.heightPx,8)
-        scene.host.onLinuxSurfaceReady(id,0,scene.revision(id),target.geometry.widthPx,target.geometry.heightPx)
+        scene.host.onLinuxSurfaceReady(id,scene.host.registry.windows.value[id]?.generation?:0,scene.revision(id),target.geometry.widthPx,target.geometry.heightPx)
         sink.onSurfaceSizeChanged(id,target.geometry.widthPx,target.geometry.heightPx)
     }
     fun frameReady() {
-        if(closed)return
+        if(closed || scene.windows[id]!==this)return
         firstContentFrame=true
         val target=pendingTarget
         if(target==null) {
-            plane.enabled=contentAlpha>0f
-            updatePreview();layout();updateContentHit()
+            // This frame really belongs to the surface already on screen; it is the committed boundary.
+            if(hostContent==null) {
+                activeTarget?.let(::promoteCommitted)
+                // A request that resolved to the visible surface still completes only through a real frame.
+                commitFreeLayoutIfResized()
+            }
+            plane.enabled=bodyVisible && contentAlpha>0f
+            updatePreview();layout()
             return
         }
         pendingTarget=null
         activeTarget?.let {retired += it to (frameNumber+2)}
         activeTarget=target;contentGeometry=target.geometry
+        // A frame that commits after a failed request is the real size; it can never certify the request earlier.
+        if(target.geometry.revision>geometry.revision) {
+            geometry=target.geometry
+            sizing=sizing.copy(width=target.geometry.widthPx,height=target.geometry.heightPx)
+        }
+        promoteCommitted(target)
+        commitFreeLayoutIfResized()
         bindVisual(target)
         plane.components.get<TransformComponent>()!!.position=contentOffset
         sentMask=null;maskSent=false;scene.invalidateMasks()
         revealFrame()
-        updatePreview();layout();updateContentHit()
+        updatePreview();layout()
     }
     fun hostFrameReady(revision: Long,ticket: Long,width: Int,height: Int) {
-        if(closed || ticket!=pendingTicket || revision!=contentGeometry.revision || width!=contentGeometry.widthPx || height!=contentGeometry.heightPx)return
+        // A replaced Stage keeps its own window map until it closes; only the bound producer may
+        // promote a frame. Existing instance/revision/ticket/size checks stay exactly as they are.
+        if(closed || scene.windows[id]!==this || scene.host.workspace.presenter!==scene ||
+            ticket!=pendingTicket || revision!=contentGeometry.revision || width!=contentGeometry.widthPx || height!=contentGeometry.heightPx)return
         hostConfirmedRevision=revision
         hostFrames++
+        // The committed logical request, never the downscaled raster pixels or the bare accepted request.
+        contentTarget?.let {target ->
+            committedContent=target
+            committedGeometry=ModelGeometry(target.width,target.height,revision,contentGeometry.widthM,contentGeometry.heightM)
+            committedContentGeometry=contentGeometry
+        }
+        commitFreeLayoutIfResized()
+        // Cold restore reopens the attachment at the last really committed logical geometry.
+        if(!persistent)scene.host.rememberHostSize(id,geometry.widthPx,geometry.heightPx)
+        scene.host.registry.windows.value[id]?.let {record ->
+            scene.host.registry.setContentReady(id,record.generation,record.presentationRevision,true)
+        }
         revealFrame()
+        scene.shell.contentCommitted(id)
+    }
+    /** Linux targets carry logical pixels directly; only a framed target defines the committed boundary. */
+    private fun promoteCommitted(target: Target) {
+        committedContent=ShellContentSize(target.geometry.widthPx,target.geometry.heightPx)
+        committedGeometry=target.geometry
+        committedContentGeometry=target.geometry
+    }
+    /**
+     * The saved free preference follows the user's own resize only once that exact gesture really
+     * committed. An older frame, an accepted request, a management quantization or a failed request
+     * never matches [userResizeIntent]; a free window saves its real committed size and the distance
+     * baseline that belongs to this presentation.
+     */
+    private fun commitFreeLayoutIfResized() {
+        val intent=userResizeIntent?:return
+        val committed=committedContent?:return
+        if(closed || managed)return
+        if(committed.width!=intent.width || committed.height!=intent.height)return
+        userResizeIntent=null
+        val metadata=scene.host.workspace.metadata
+        // Same optimistic transaction as every other metadata write; an identical row publishes nothing.
+        metadata.commit(metadata.revision,listOf(WindowMetadataMutation.Put(id,ShellMetadata.freeLayout,
+            ShellFreeLayoutMemory(committed.width,committed.height,pixelsPerMeter,
+                distanceScale.referenceDistance,distanceScale.baseScale))))
     }
     private fun revealFrame() {
         if(minimized)frameWhilePaused=true
         else resizeMotion.frame(pendingTicket,java.lang.System.nanoTime())
     }
-    private fun updateContentHit() {
-        // ModelHitPlanes owns the body collider on root, independently of the frozen content offset.
-    }
     private fun updatePreview() {
         val loading=hostContent==null && !firstContentFrame
-        preview.enabled=resizeMotion.busy || loading
+        preview.enabled=bodyVisible && (resizeMotion.busy || loading)
         previewOpacity.opacity=if(loading)1f else 1f-contentAlpha
         // Keep the replacement above the faded producer, including producers with opaque depth/prepass state.
         preview.components.get<TransformComponent>()!!.apply {
@@ -457,16 +532,7 @@ internal class ModelWindow(
         if(closed || minimized)return
         val alpha=contentAlpha*occlusion.alpha
         if(appliedContentAlpha!=alpha) {contentOpacity.opacity=alpha;appliedContentAlpha=alpha}
-        handleVisual?.draw(handleOcclusion.mask,handleOcclusion.previousMask,handleOcclusion.maskBlend)
-        val handleAlpha=handleOcclusion.alpha*(if(titleDragReady)1f-chromeProgress else 1f)
-        if(handleAlpha!=appliedHandleAlpha) {
-            appliedHandleAlpha=handleAlpha;handleLeaf.components.get<OpacityControllerComponent>()?.let {it.opacity=appliedHandleAlpha}
-        }
-        corners.forEach {corner ->
-            corner.gpuVisual?.draw(corner.occlusion.mask,corner.occlusion.previousMask,corner.occlusion.maskBlend)
-            val value=corner.occlusion.alpha*corner.reveal
-            if(value!=corner.appliedAlpha){corner.appliedAlpha=value;corner.visual.components.get<OpacityControllerComponent>()?.let {it.opacity=value}}
-        }
+
         if(hostContent!=null)return
         val enabled=!resizeMotion.busy && !minimized && firstContentFrame
         val mask=if(enabled)occlusion.mask else null
@@ -480,6 +546,7 @@ internal class ModelWindow(
             sink.onFeatherBlend(id,contentGeometry.widthPx,contentGeometry.heightPx,blend)
         }
     }
+
     fun minimize(value: Boolean) {
         if(persistent)return
         if(minimized==value)return
@@ -493,29 +560,38 @@ internal class ModelWindow(
             if(frameWhilePaused) {frameWhilePaused=false;revealFrame()}
             if(hostContent==null)sink.onVisibility(id,1)
         }
-        updateContentHit();scene.invalidateMasks()
+        scene.invalidateMasks()
     }
     fun updatePinned(value: Boolean) {
         if(closed || persistent || pinned==value)return
         pinned=value;scene.occlusion.setPinned(id,value);scene.invalidateMasks()
     }
     fun begin(control: ModelControl,pointerStart: Vector3?=null,mouse: Boolean=false,hand: Vector3?=null,collapsedHandle: Boolean=false,inputTimeMillis: Long=android.os.SystemClock.uptimeMillis()): Boolean {
-        if(dragging || scene.panels.modal(id) || (control!=ModelControl.DRAG && !canResize))return false
+        if(control==ModelControl.CONTENT || dragging || scene.panels.modal(id) || (!control.isMove && !canResize))return false
         val viewer=viewerPosition()
-        if((mouse || control==ModelControl.DRAG) && (pointerStart==null || viewer==null))return false
-        dragging=true
+        if((mouse || control.isMove) && (pointerStart==null || viewer==null))return false
+        poseLease?.close()
+        poseLease=scene.scheduler.acquire(poseTarget,if(control.isResize)ShellPoseDriver.RESIZE else ShellPoseDriver.DIRECT)?:return false
+        // A gesture takes the curve from here: the displayed value becomes the baseline once and a
+        // deferred free handoff can no longer rebase underneath the user.
+        if(viewer!=null) {adoptDistanceBaseline();freeBaselinePending=false}
+        resizeCancelled=false
+        // A new gesture supersedes any intent whose request never committed.
+        userResizeIntent=null
+        dragging=true;activeControl=control
         draggingCollapsedHandle=control==ModelControl.DRAG && collapsedHandle
-        resizeStart=if(control==ModelControl.DRAG)null else geometry to root.components.get<TransformComponent>()!!.position
+        resizeStart=if(control.isMove)null else geometry to root.components.get<TransformComponent>()!!.position
+        resizeControl=control.takeIf {it.isResize}
         resizeDelta=Vector3.ZERO;proposed=null;finalRequested=false
         val transform=checkNotNull(root.components.get<TransformComponent>())
-        gesturePlane=if(mouse && control!=ModelControl.DRAG && pointerStart!=null && viewer!=null)
+        gesturePlane=if(mouse && control.isResize && pointerStart!=null && viewer!=null)
             ModelGesturePlane(transform.position,transform.quaternion.rotateVector(Vector3(0f,0f,1f)),pointerStart,viewer)else null
-        mouseDragging=mouse && control==ModelControl.DRAG
+        mouseDragging=mouse && control.isMove
         mouseSample=if(mouseDragging)pointerStart else null
         mouseSamplePending=false
         mouseSampleMillis=inputTimeMillis
         mouseReleaseMillis=null
-        spatialDrag=if(control==ModelControl.DRAG && pointerStart!=null)
+        spatialDrag=if(control.isMove && pointerStart!=null)
             ModelSpatialDrag(transform.position,pointerStart,visualScale,if(mouse)null else depthSample(hand))else null
         mouseVelocity=spatialDrag?.takeIf {mouseDragging}?.let {ModelMouseDragVelocity(it,inputTimeMillis)}
         if(mouseDragging) {
@@ -526,23 +602,21 @@ internal class ModelWindow(
             ModelRenderTrace.counter("ss.drag.inertia.boundary_side",0L)
         }
         updateCursor()
-        if(control!=ModelControl.DRAG) {
-            resizeSide=if(control==ModelControl.RESIZE_LEFT)-1 else 1
+        if(control.isResize) {
             resizeMotion.begin(java.lang.System.nanoTime())
             resizePhase=resizeMotion.phase
             if(hostContent==null)sink.onFeatherMask(id,contentGeometry.widthPx,contentGeometry.heightPx,null)
-            updateContentHit()
         }
         return true
     }
     fun drag(control: ModelControl, delta: Vector3,hand: Vector3?=null) {
         if(!dragging)return
         // raw() owns mouse samples; this SDK callback must not repeat conversion or mask invalidation.
-        if(control==ModelControl.DRAG && mouseDragging)return
+        if(control.isMove && mouseDragging)return
         val content=checkNotNull(scene.content)
         var parentDelta=content.convertPosition(delta,ViewCoordinateSpace.Local,scene.owner)-content.convertPosition(Vector3.ZERO,ViewCoordinateSpace.Local,scene.owner)
         gesturePlane?.let {plane ->viewerPosition()?.let {viewer ->parentDelta=plane.move(parentDelta,viewer)}}
-        if(control==ModelControl.DRAG) {
+        if(control.isMove) {
             // Mouse absolute samples are submitted by raw(); never add the SDK's same-packet delta.
             if(!mouseDragging)spatialDrag?.let {motion ->viewerPosition()?.let {
                 motion.move(parentDelta,it,visualScale,presentationDelta,depthSample(hand))
@@ -550,12 +624,12 @@ internal class ModelWindow(
             }}
         } else {
             val start=resizeStart?:return
+            val corner=resizeControl?:return
             resizeDelta+=root.convertPositionFrom(parentDelta,scene.owner)-root.convertPositionFrom(Vector3.ZERO,scene.owner)
-            previewResize((start.first.widthPx+resizeSide*resizeDelta.x*pixelsPerMeter).toInt(),
-                (start.first.heightPx-resizeDelta.y*pixelsPerMeter).toInt())
+            previewResize((start.first.widthPx+corner.resizeX*resizeDelta.x*pixelsPerMeter).toInt(),
+                (start.first.heightPx+corner.resizeY*resizeDelta.y*pixelsPerMeter).toInt())
         }
         updateCursor()
-        scene.invalidateMasks()
     }
     fun mousePoint(value: Vector3,timeMillis: Long,released: Boolean=false) {
         if(!dragging || !mouseDragging)return
@@ -599,10 +673,11 @@ internal class ModelWindow(
         val size=proposed?:return
         proposed=null
         val start=resizeStart?:return
+        val control=resizeControl?:return
         geometry=ModelGeometry(size.first,size.second,geometry.revision+1,size.first/pixelsPerMeter)
-        val local=Vector3(resizeSide*(geometry.widthM-start.first.widthM)/2,-(geometry.heightM-start.first.heightM)/2,0f)
+        val local=ShellFrameLayout.anchorShift(control,start.first.widthM,start.first.heightM,geometry.widthM,geometry.heightM)
         val shift=scene.owner.convertPositionFrom(local,root)-scene.owner.convertPositionFrom(Vector3.ZERO,root)
-        root.components.get<TransformComponent>()!!.position=start.second+shift
+        presentOwned(start.second+shift,shellPose().rotation,visualScale)
         layout();scene.invalidateMasks()
     }
     /** Runs on each presentation frame, independently of the slower overlap policy. */
@@ -611,16 +686,29 @@ internal class ModelWindow(
         presentationDelta=presentationTime?.let {((time-it).coerceAtLeast(0)/1_000_000_000f)}?:0f
         presentationTime=time
         animateControls(time)
+        // Management owns the pose and the distance curve until the free handoff really settles.
+        val currentlyManaged=managed
+        if(currentlyManaged) {
+            freeBaselinePending=true
+            userResizeIntent=null
+        }
         val observer=viewerPosition()
         if(observer!=null) {
             val transform=root.components.get<TransformComponent>()!!
             val offset=transform.position-observer;val d=distance(transform.position,observer)
             if(!initialDistanceChecked && d>MAX_DRAG_DISTANCE_M && spatialDrag==null) {
-                transform.position=observer+offset*(MAX_DRAG_DISTANCE_M/d)
-                applyDistanceScale(observer);scene.invalidateMasks()
+                val position=observer+offset*(MAX_DRAG_DISTANCE_M/d)
+                presentImmediate(ShellPose(position,transform.quaternion,distanceScale.factor(distance(position,observer))))
             }
             initialDistanceChecked=true
             distanceScale.capture(distance(transform.position,observer))
+            // Baselines change only at explicit boundaries: the first real HMD frame of a free
+            // presentation and the settled management exit. Never once per frame.
+            if(placed && !currentlyManaged && !dragging && spatialDrag==null && !resizeMotion.busy &&
+                !scene.scheduler.moving(poseTarget) && freeBaselinePending) {
+                adoptDistanceBaseline()
+                freeBaselinePending=false
+            }
         }
         // Mouse packet cadence is independent of presentation: consume the latest absolute state once per frame.
         if(dragging && mouseDragging && presentationDelta>0f)presentMouseSample()
@@ -636,7 +724,7 @@ internal class ModelWindow(
                 ModelRenderTrace.counter("ss.drag.inertia.speed_mm_s",(motion.speedMetersPerSecond*1000f).toLong())
                 if(!wasSettled && motion.settled)ModelRenderTrace.counter("ss.drag.inertia.stop",motion.stopReason.ordinal.toLong())
             }
-            if(!dragging && motion.settled)spatialDrag=null
+            if(!dragging && motion.settled) {spatialDrag=null;releasePoseLease()}
         }
         if(gesturePlane!=null || mouseDragging)updateCursor()
         if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null)return
@@ -646,11 +734,28 @@ internal class ModelWindow(
         if(gesturePlane!=null || mouseDragging)updateCursor()
         val previous=resizeMotion.phase
         resizeMotion.advance(time)
+        if(resizeMotion.phase==ModelResizeMotion.Phase.FAILED) {
+            // A failed request never writes the free preference.
+            userResizeIntent=null
+            // Only a real committed frame defines the boundary a failed request returns to; a bare
+            // accepted request or an uncommitted raster size is never promoted into reported facts.
+            val committed=committedGeometry
+            if(committed!=null) {
+                geometry=committed
+                sizing=sizing.copy(width=committed.widthPx,height=committed.heightPx)
+                if(hostContent!=null) {
+                    contentTarget=committedContent
+                    committedContentGeometry?.let {contentGeometry=it}
+                }
+            }
+            resizeMotion.frame(pendingTicket,time)
+            scene.invalidateMasks()
+        }
         if(resizeMotion.needsCommit) {
             pendingTicket=resizeMotion.commit(time)
             finalRequested=true
             if(hostContent!=null) {
-                if(sizing.width==geometry.widthPx && sizing.height==geometry.heightPx && hostConfirmedRevision==contentGeometry.revision)resizeMotion.frame(pendingTicket,time)
+                if(sizing.width==geometry.widthPx && sizing.height==geometry.heightPx && hostConfirmedRevision==geometry.revision)resizeMotion.frame(pendingTicket,time)
                 else resize(sizing.copy(width=geometry.widthPx,height=geometry.heightPx))
             }
             else if(activeTarget?.geometry?.let {it.widthPx==geometry.widthPx && it.heightPx==geometry.heightPx}==true)resizeMotion.frame(pendingTicket,time)
@@ -660,10 +765,11 @@ internal class ModelWindow(
         resizePhase=resizeMotion.phase
         contentAlpha=resizeMotion.alpha
         plane.components.get<TransformComponent>()!!.position=contentOffset
-        plane.enabled=contentAlpha>0f && (hostContent!=null || firstContentFrame)
+        plane.enabled=bodyVisible && contentAlpha>0f && (hostContent!=null || firstContentFrame)
         updatePreview()
-        if(previous!=resizeMotion.phase) {layout();updateContentHit();scene.invalidateMasks()}
+        if(previous!=resizeMotion.phase) {layout();scene.invalidateMasks()}
         if(!resizeMotion.busy && pendingTarget==null)queuedSizing?.let {next ->queuedSizing=null;resize(next)}
+        if(!dragging && spatialDrag==null && !resizeMotion.busy)releasePoseLease()
     }
     fun end() {
         if(!dragging)return
@@ -680,8 +786,20 @@ internal class ModelWindow(
                 ModelRenderTrace.counter("ss.drag.mouse.release.used_mm_s",((spatialDrag?.speedMetersPerSecond?:0f)*1000f).toLong())
                 ModelRenderTrace.counter("ss.drag.inertia.stop",spatialDrag?.stopReason?.ordinal?.toLong()?:0L)
             }else spatialDrag?.release()
-        }else {previewLatest();resizeMotion.release()}
+        } else {
+            // Presentation frames already consumed the latest preview; apply the final one here, then
+            // compare this gesture's own start geometry with the really presented size. Only a real
+            // non-cancelled change becomes the saved free preference; quantization, an accepted
+            // request and a cancellation never do.
+            previewLatest()
+            val startGeometry=resizeStart?.first
+            val userResize=!resizeCancelled && startGeometry!=null &&
+                (geometry.widthPx!=startGeometry.widthPx || geometry.heightPx!=startGeometry.heightPx)
+            if(userResize)userResizeIntent=ShellContentSize(geometry.widthPx,geometry.heightPx)
+            resizeMotion.release()
+        }
         dragging=false
+        activeControl=null
         draggingCollapsedHandle=false
         gesturePlane=null;mouseDragging=false;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;cursor.enabled=false
         // The last pointer target is applied before releasing; rendering is still committed by tick.
@@ -689,6 +807,7 @@ internal class ModelWindow(
     fun cancel() {
         if(!dragging)return
         if(mouseDragging)ModelRenderTrace.counter("ss.drag.mouse.cancel",1L)
+        resizeCancelled=true
         mouseSamplePending=false
         spatialDrag?.cancel()
         resizeStart?.let {proposed=it.first.widthPx to it.first.heightPx}
@@ -700,10 +819,10 @@ internal class ModelWindow(
             if(!dragging && !scene.uiInput.capturesChrome(id)) {chromeMotion.reset();chromeProgress=0f}
         }
         chromeGazeNear=false;chromeHeldByGaze=false
-        hoveredControl=null;corners.forEach {it.near=false}
+        frame.targeted(null,null)
         scene.invalidateMasks()
     }
-    fun pauseMotion() {chromeMotion.reset();spatialDrag=null;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
+    fun pauseMotion() {releasePoseLease();chromeMotion.reset();spatialDrag=null;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
     private fun depthSample(hand: Vector3?): ModelSpatialDepth.Sample? {
         if(hand==null)return null
         val pose=scene.head.latestData?.hmdPose?:return null
@@ -716,13 +835,8 @@ internal class ModelWindow(
         val d=a-b
         return sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
     }
-    private fun applyDistanceScale(viewer: Vector3) {
-        if(resizeMotion.busy)return
-        val transform=root.components.get<TransformComponent>()!!
-        val factor=distanceScale.factor(distance(transform.position,viewer))
-        if(abs(factor-visualScale)<.0001f)return
-        visualScale=factor;transform.scaleVector=Vector3(factor)
-    }
+    private fun scaleAt(position: Vector3,viewer: Vector3): Float =
+        if(resizeMotion.busy || managed)visualScale else distanceScale.factor(distance(position,viewer))
     fun placeInFrontOfViewer(): Boolean {
         val pose=scene.placementPose()?:return false
         // Wait for a real sample, not the SDK's initial identity. A Stage origin may be at eye height.
@@ -736,13 +850,107 @@ internal class ModelWindow(
         val viewer=scene.owner.convertPositionFrom(eye,null)
         val headForward=scene.owner.convertPositionFrom(eye+forward,null)-viewer
         val headUp=scene.owner.convertPositionFrom(eye+up,null)-viewer
-        root.components.get<TransformComponent>()!!.apply {
-            this.position=position
-            quaternion=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:quaternion
-            scaleVector=Vector3(1f)
-        }
-        placed=true;root.enabled=!minimized;updateContentHit();scene.invalidateMasks()
+        val rotation=ModelSpatialDrag.facing(position,viewer,headForward,headUp)?:facingViewer(position)?:shellPose().rotation
+        presentImmediate(ShellPose(position,rotation,1f))
+        placed=true;root.enabled=!minimized;scene.invalidateMasks()
         return true
+    }
+    /** Current root pose plus the actual distance-driven visual scale. */
+    fun shellPose(): ShellPose {
+        val transform=root.components.get<TransformComponent>()!!
+        return ShellPose(transform.position,transform.quaternion,visualScale)
+    }
+
+    /**
+     * True only after this very presentation committed a real frame for [size]. Host rasters may be
+     * downscaled into [contentGeometry], so the logical target geometry and its committed revision are
+     * compared; provider acceptance, elapsed time and the previous instance never certify readiness.
+     */
+    internal fun contentPrepared(size: ShellContentSize): Boolean = contentPrepared(size.width, size.height)
+
+    /** Per-frame central policy asks for the current geometry; this must not allocate a DTO. */
+    internal val currentContentPrepared: Boolean
+        get() = contentPrepared(geometry.widthPx, geometry.heightPx)
+
+    private fun contentPrepared(width: Int, height: Int): Boolean {
+        if(closed || scene.windows[id]!==this || !placed)return false
+        if(hostContent!=null)
+            return geometry.widthPx==width && geometry.heightPx==height &&
+                hostConfirmedRevision==geometry.revision
+        // Native Surface identity is checked before frameReady; preview-only revisions do not replace its pixels.
+        return firstContentFrame && pendingTarget==null &&
+            contentGeometry.widthPx==width && contentGeometry.heightPx==height
+    }
+
+    /** Starts one real size transaction through the existing ModelResizeMotion ticket protocol. */
+    internal fun prepareDesktopSize(size: ShellContentSize): Boolean {
+        if(closed || !placed || size.width<=0 || size.height<=0)return false
+        if(resizeMotion.busy || pendingTarget!=null)return false
+        val target=normalizedSizing(sizing.copy(width=size.width,height=size.height))
+        if(target.width!=size.width || target.height!=size.height)return false
+        sizing=target
+        // Only the logical request advances here. [contentGeometry] and its host raster stay at the
+        // really committed frame until the resize transaction commits a new one.
+        geometry=ModelGeometry(target.width,target.height,geometry.revision+1,target.width/pixelsPerMeter)
+        resizeMotion.begin(java.lang.System.nanoTime())
+        resizeMotion.release()
+        return true
+    }
+
+    /** Stores a resource-free Stage-local snapshot plus the owner frame that makes it reproducible. */
+    internal fun rememberPresentation() {
+        val transform=root.components.get<TransformComponent>()!!
+        scene.host.workspace.rememberPresentation(id,ShellPresentationMemory(
+            transform.position,transform.eulerAngles,pixelsPerMeter,stageReference(),
+            distanceScale.referenceDistance,visualScale,distanceScale.baseScale),persistent)
+    }
+
+    /** The scheduler alone calls this final exit; distance baselines change only at explicit handoffs. */
+    internal fun applyPresentedPose(position: Vector3,rotation: Quat,scale: Float) {
+        if(closed || !scale.isFinite() || scale<=0f || !rotation.isFinite())return
+        if(!position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite())return
+        val transform=root.components.get<TransformComponent>()!!
+        // Compare the actually presented scale: the initial visualScale already carries the resolved
+        // scale, but the transform may not, so a position/rotation match alone must not skip it.
+        val scaleApplied=abs(transform.scaleVector.x-scale)<=.0001f && abs(transform.scaleVector.y-scale)<=.0001f &&
+            abs(transform.scaleVector.z-scale)<=.0001f
+        if(transform.position==position && transform.quaternion==rotation && scaleApplied)return
+        transform.position=position;transform.quaternion=rotation
+        transform.scaleVector=Vector3(scale);visualScale=scale
+        initialDistanceChecked=true
+        scene.invalidateMasks()
+    }
+    internal fun applyDesktopAlpha(value: Float) {
+        if(desktopAlpha==value)return
+        desktopAlpha=value;familyOpacity.opacity=value
+    }
+    internal fun adoptDistanceBaseline() {
+        viewerPosition()?.let {distanceScale.adopt(distance(shellPose().position,it),visualScale)}
+    }
+    internal fun presentImmediate(value: ShellPose,driver: ShellPoseDriver=ShellPoseDriver.DESKTOP): Boolean {
+        val lease=scene.scheduler.acquire(poseTarget,driver)?:return false
+        val result=scene.scheduler.presentDirect(lease,value.position,value.rotation,value.scale)
+        lease.close()
+        return result
+    }
+    private fun presentOwned(position: Vector3,rotation: Quat,scale: Float) {
+        val lease=poseLease?.takeIf {it.valid}?:return
+        scene.scheduler.presentDirect(lease,position,rotation,scale)
+    }
+    private fun releasePoseLease() {poseLease?.close();poseLease=null}
+
+    /**
+     * Drops pending drag inertia and mouse samples without presenting a jump. Called before a new
+     * manipulation starts, so any gesture still attached to this window is closed here: a resize
+     * transaction is released at the last preview and the root keeps its current pose.
+     */
+    fun interruptMotion() {
+        spatialDrag=null;mouseSample=null;mouseSamplePending=false;presentationTime=null;presentationDelta=0f
+        if(dragging) {
+            if(resizeStart!=null) {previewLatest();resizeMotion.release()}
+            dragging=false;gesturePlane=null;mouseDragging=false;cursor.enabled=false;activeControl=null
+        }
+        releasePoseLease()
     }
     private fun facingViewer(position: Vector3): Quat? {
         val viewer=viewerPosition()?:return null
@@ -750,55 +958,51 @@ internal class ModelWindow(
         if(horizontal<.00001f)return null
         return EulerAngles(-atan2(d.y,horizontal)*180f/PI.toFloat(),atan2(d.x,d.z)*180f/PI.toFloat(),0f).toQuat()
     }
+
     private fun viewerPosition()=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
     private fun presentSpatialDrag(motion: ModelSpatialDrag,viewer: Vector3) {
-        val transform=root.components.get<TransformComponent>()!!
-        val rotation=spatialFacing(motion.position)?:transform.quaternion
-        val changed=transform.position!=motion.position || transform.quaternion!=rotation
-        val previousScale=visualScale
-        transform.apply {position=motion.position;quaternion=rotation}
-        applyDistanceScale(viewer)
-        if(changed || previousScale!=visualScale)scene.invalidateMasks()
+        val position=motion.position
+        val rotation=spatialFacing(position,viewer)?:shellPose().rotation
+        presentOwned(position,rotation,scaleAt(position,viewer))
     }
-    private fun spatialFacing(position: Vector3): Quat? {
+    private fun spatialFacing(position: Vector3,viewer: Vector3): Quat? {
         val pose=scene.head.latestData?.hmdPose?:return null
-        val viewer=scene.owner.convertPositionFrom(pose.position,null)
         fun direction(local: Vector3)=scene.owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(local),null)-viewer
         return ModelSpatialDrag.facing(position,viewer,direction(Vector3(0f,0f,-1f)),direction(Vector3(0f,1f,0f)))
     }
     private fun updateCursor() {
         val pointer=if(mouseDragging)spatialDrag?.inputPoint else gesturePlane?.pointer
+        if(pointer==null) {cursor.enabled=false;return}
         val viewer=viewerPosition()
-        if(pointer==null || viewer==null) {cursor.enabled=false;return}
+        if(viewer==null) {cursor.enabled=false;return}
         val h=root.convertPositionFrom(viewer,scene.owner)
         val p=root.convertPositionFrom(pointer,scene.owner)
         val hit=ModelGesturePlane.intersect(Vector3.ZERO,Vector3(0f,0f,1f),p,h)
-        cursor.enabled=hit!=null
+        cursor.enabled=bodyVisible && hit!=null
         hit?.let {cursor.components.get<TransformComponent>()!!.position=it+Vector3(.009f,-.014f,.004f)}
     }
     override fun close() {
         if(closed)return
         closed=true;scene.releaseInput(this);if(hostContent==null)sink.onSurfaceGone(id)
+        // Retirement drops this presentation's unfinished intent; the business record keeps its memory.
+        userResizeIntent=null;freeBaselinePending=false
         scene.targets.keys.filter { scene.targets[it]?.window===this }.forEach(scene.targets::remove)
         scene.detachPanels(id)
         scene.panels.removeOwner(id)
-        hitLeases.forEach {it.close()};hitLeases.clear()
-        val transform=root.components.get<TransformComponent>()!!
-        scene.host.workspace.placements[id]=WorkspaceController.Placement(transform.position,transform.eulerAngles,pixelsPerMeter,minimized,distanceScale.referenceDistance,visualScale,pinned)
-        drawLeases.forEach {it.close()};drawLeases.clear()
+        contentHitLease?.close();contentHitLease=null
+        bodyComponentLease?.close();bodyComponentLease=null
+        // Presentation retirement only: registry records, topology and business sessions stay alive.
+        rememberPresentation()
+        releasePoseLease();poseBinding?.close();poseBinding=null
+        frame.close()
+        bodyDrawLeases.forEach {it.close()};bodyDrawLeases.clear()
         root.destroy()
         hostUiView=null
-        captureHostLayer=null
         occlusionLease?.close();occlusionLease=null
-        controlLeases.forEach {it.close()};controlLeases.clear()
-        handleVisual?.close();handleVisual=null;corners.forEach {it.gpuVisual?.close()}
         activeTarget?.close();pendingTarget?.close()
         retired.forEach {it.first.close()};retired.clear()
     }
     private companion object {
-        const val MAX_HOST_PANEL_DP=2048
         const val MAX_DRAG_DISTANCE_M=ModelWindowLimits.MAX_DISTANCE_M
-        const val CORNER_HIT_SIZE=ModelControlDimensions.CORNER_SIZE_M
-        const val CORNER_CENTER=.019f
     }
 }

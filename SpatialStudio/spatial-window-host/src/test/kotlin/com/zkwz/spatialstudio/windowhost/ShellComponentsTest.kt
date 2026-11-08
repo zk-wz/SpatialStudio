@@ -1,0 +1,129 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import org.junit.Assert.*
+import org.junit.Test
+
+class ShellComponentsTest {
+    private val owner = ShellTargetId.Window(WindowId("component-window"))
+    private class Bound(val owner: ShellTargetId = ShellTargetId.Window(WindowId("component-window"))) {
+        var exposure = ShellComponentExposure.INTERACTIVE
+        var binds = 0
+        var last: ShellComponentExposure? = null
+        fun bind(value: ShellComponentExposure) { binds++; last = value; exposure = value }
+    }
+    private fun context(role: ShellComponentRole, visible: Boolean = true, ready: Boolean = true,
+        selected: Boolean = false, arranging: Boolean = false, modal: Boolean = false, captured: Boolean = false,
+        handleReady: Boolean = ready) =
+        ShellComponentContext(role, ready, visible, selected, arranging, modal, captured, handleReady = handleReady)
+
+    @Test fun registrationAppliesAnInitialNoneBindingInsteadOfLeavingResourcesAlive() {
+        val components = ShellComponents()
+        val bound = Bound()
+        val lease = components.register(ShellComponentSpec("free-edge", owner, ShellComponentKind.FREE_FRAME,
+            { context(ShellComponentRole.MANAGED_MEMBER) }, bound::bind))
+        assertEquals(1, bound.binds)
+        assertEquals(ShellComponentExposure.NONE, bound.last)
+        assertEquals(ShellComponentExposure.NONE, components.exposure("free-edge"))
+        lease.close()
+        assertEquals(ShellComponentExposure.NONE, bound.last)
+        components.close()
+    }
+
+    @Test fun managedMemberRetiresFreeFrameButKeepsItsTitleHandle() {
+        val state = context(ShellComponentRole.MANAGED_MEMBER)
+        assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, state))
+        assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.FREE_TOOLBAR, state))
+        assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, state))
+        assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.REGION_NAVIGATION, state))
+    }
+
+    @Test fun windowActionsExistForFreeWindowsAndOnlySurfaceForSelectedOrArrangingMembers() {
+        assertEquals(ShellComponentExposure.INTERACTIVE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.FREE_WINDOW)))
+        assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_MEMBER)))
+        assertEquals(ShellComponentExposure.INTERACTIVE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_MEMBER, selected = true)))
+        assertEquals(ShellComponentExposure.INTERACTIVE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_MEMBER, arranging = true)))
+        assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_REGION)))
+        assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.RACK_PREVIEW)))
+    }
+
+    @Test fun notReadyAndModalBlockWindowControlsButKeepRequiredBusinessPanelsUsable() {
+        val notReady = context(ShellComponentRole.FREE_WINDOW, ready = false)
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, notReady))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, notReady))
+        val modal = context(ShellComponentRole.MANAGED_MEMBER, modal = true, selected = true)
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, modal))
+        assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.REQUIRED_PANEL, modal))
+    }
+
+    @Test fun hiddenMemberRetiresEveryLeaseAndVisibilityTogglesOnlyExposure() {
+        val components = ShellComponents()
+        val bound = Bound()
+        var visible = true
+        val lease = components.register(ShellComponentSpec("member-edge", owner, ShellComponentKind.FREE_FRAME,
+            { context(ShellComponentRole.FREE_WINDOW, visible = visible) }, bound::bind))
+        assertEquals(ShellComponentExposure.DISCOVERY, bound.exposure)
+        visible = false
+        components.tick()
+        assertEquals(ShellComponentExposure.NONE, bound.exposure)
+        visible = true
+        components.tick()
+        assertEquals(ShellComponentExposure.DISCOVERY, bound.exposure)
+        lease.close()
+        assertEquals(ShellComponentExposure.NONE, bound.exposure)
+        components.close()
+    }
+
+    @Test fun capturedResizeKeepsTheRealFreeEdgeAndHandleLeaseWhileTheBufferIsNotReady() {
+        val resizing = context(ShellComponentRole.FREE_WINDOW, ready = false, captured = true)
+        assertEquals(ShellComponentExposure.INTERACTIVE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, resizing))
+        assertEquals(ShellComponentExposure.DISCOVERY,
+            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, resizing))
+        // Capture never widens readiness for the body or unrelated chrome.
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.BODY, resizing))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_TOOLBAR, resizing))
+    }
+
+    @Test fun uncapturedNotReadyWindowGetsNoInputLease() {
+        val loading = context(ShellComponentRole.FREE_WINDOW, ready = false)
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, loading))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, loading))
+    }
+
+    @Test fun modalOutranksACapturedNotReadyException() {
+        val modal = context(ShellComponentRole.FREE_WINDOW, ready = false, captured = true, modal = true)
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, modal))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.FREE_FRAME, modal))
+    }
+
+    @Test fun managedMemberBodyAcceptsInputWhileItsTitleHandleHasNoRealFrame() {
+        val bodyOnly = context(ShellComponentRole.MANAGED_MEMBER, ready = true, handleReady = false)
+        assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.BODY, bodyOnly))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, bodyOnly))
+        val framed = bodyOnly.copy(handleReady = true)
+        assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, framed))
+    }
+
+    @Test fun heldManagedHandleKeepsItsLeaseWhileItsTitleFrameIsReplaced() {
+        val held = context(ShellComponentRole.MANAGED_MEMBER, ready = true, handleReady = false, captured = true)
+        assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, held))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, held.copy(modal = true)))
+    }
+
+    @Test fun previewRoleExposesOnlyAPreviewBinding() {
+        val preview = context(ShellComponentRole.RACK_PREVIEW)
+        assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.PREVIEW, preview))
+        assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.BODY, preview))
+        assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, preview))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.PREVIEW, context(ShellComponentRole.RACK_PREVIEW, ready = false)))
+    }
+}

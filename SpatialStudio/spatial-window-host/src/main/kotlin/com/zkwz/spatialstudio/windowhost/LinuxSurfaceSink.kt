@@ -27,6 +27,10 @@ interface LinuxSurfaceSink {
     /** The Android Surface for [windowId] was destroyed. */
     fun onSurfaceGone(windowId: WindowId)
 
+    /** One GPU copy of certified content into independent immutable targets; never resizes Guest. */
+    suspend fun freezeFrame(windowId: WindowId, revision: Int, width: Int, height: Int,
+        full: Surface, thumbnail: Surface, thumbnailWidth: Int, thumbnailHeight: Int): Boolean
+
     /** PICO container close observed (user button or host API). */
     fun onWindowContainerClosed(windowId: WindowId)
 
@@ -67,6 +71,8 @@ interface LinuxSurfaceSink {
 
     /** Validate a same-session opaque drag token; never authorize external file access. */
     fun acceptsGuestDrag(dragId: String): Boolean = false
+    /** True for either end of the current real Guest drag; required for safe presentation retirement. */
+    fun hasActiveGuestDrag(id: WindowId): Boolean
     fun onGuestDragEvent(dragId: String, target: WindowId?, action: GuestDragAction, x: Float, y: Float, timeMs: Long) {}
 
     /** Keyboard event; [scanCode] is the Linux evdev code (0 = unknown). */

@@ -36,7 +36,66 @@ object DebugTranslation {
         yield(view)
         if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(children(view.getChildAt(i)))
     }
+    private fun shortcut(activity: Activity,provider: SpatialWindowHostProvider,action: TranslationAction): Boolean {
+        val binding=provider.translationPreferences.binding(action)?.let(KeyboardShortcut::parse)?:error("unbound")
+        val meta=(if(binding.modifiers and KeyboardShortcut.ALT!=0)KeyEvent.META_ALT_ON else 0) or
+            (if(binding.modifiers and KeyboardShortcut.CTRL!=0)KeyEvent.META_CTRL_ON else 0) or
+            (if(binding.modifiers and KeyboardShortcut.SHIFT!=0)KeyEvent.META_SHIFT_ON else 0) or
+            (if(binding.modifiers and KeyboardShortcut.META!=0)KeyEvent.META_META_ON else 0)
+        val now=SystemClock.uptimeMillis()
+        val down=activity.window.callback.dispatchKeyEvent(KeyEvent(now,now,KeyEvent.ACTION_DOWN,binding.keyCode,0,meta))
+        val up=activity.window.callback.dispatchKeyEvent(KeyEvent(now,now+1,KeyEvent.ACTION_UP,binding.keyCode,0,meta))
+        return down && up
+    }
+    private fun tapImmersiveAction(host: SpatialWindowHost,scene: ImmersiveScene,id: WindowId,tag: String): Boolean {
+        val panel=scene.panels.entries.values.single {
+            it.owner==id && it.semanticKey==TRANSLATION_ACCESSORY_PANEL_KEY && !it.retiring
+        }
+        val raster=checkNotNull(scene.hostRasters[panel.key])
+        val view=checkNotNull(raster.inputView)
+        val size=checkNotNull(raster.inputSize)
+        val location=IntArray(2);view.getLocationInWindow(location)
+        val origin=raster.inputOrigin
+        val centers=children(view).filter {it.tag==tag}
+            .mapNotNull {it.getTag(R.id.translation_action_center) as? FloatArray}
+            .map {center ->(center[0]-location[0]-origin.x) to (center[1]-location[1]-origin.y)}
+            .filter {(x,y) ->x>=0f && y>=0f && x<size.width && y<size.height}.toList()
+        val (x,y)=centers.single()
+        return DebugModelWorkspace.input(host,id.raw,panel.key.toString(),x,y,null)
+    }
+    private fun immersive(host: SpatialWindowHost,scene: ImmersiveScene,id: WindowId,operation: String): JSONObject {
+        if(id !in scene.windows)return JSONObject().put("result","no_window")
+        val provider=scene.activity.applicationContext as SpatialWindowHostProvider
+        val accepted=when(operation) {
+            "state" -> true
+            "open" -> scene.toggleTranslation(id)
+            "input" -> {scene.activate(id);shortcut(scene.activity,provider,TranslationAction.INPUT)}
+            "draft" -> {checkNotNull(host.translationSessions.existing(id)).edit("A translation draft");true}
+            "tap-detach" -> tapImmersiveAction(host,scene,id,"translation-detach-root")
+            "tap-close" -> tapImmersiveAction(host,scene,id,"translation-close-root")
+            "attach" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.FIXED)
+            "flex" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.FLEX)
+            "detached" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.DETACHED)
+            "anchored" -> host.setAccessoryPolicy(id,ShellAccessoryPolicy.ANCHORED)
+            "close" -> {
+                if(host.registry.windows.value[id]?.contentSource==WindowContentSource.HOST_TRANSLATION)scene.closeWindow(id)
+                else host.translationSessions.existing(id)?.close()
+                true
+            }
+            else -> error("unsupported immersive translation operation")
+        }
+        val model=host.translationSessions.existing(id)
+        val state=model?.state?.value
+        val binding=host.workspace.accessories.binding(id)
+        return JSONObject().put("result","ok").put("accepted",accepted).put("visible",state?.visible==true)
+            .put("detachedWindows",detachedWindows(host)).put("textLength",state?.text?.length?:0)
+            .put("fixtureDraftRetained",state?.text=="A translation draft")
+            .put("sessionInstance",model?.let(java.lang.System::identityHashCode))
+            .put("widthDp",state?.widthDp).put("heightDp",state?.heightDp)
+            .put("binding",binding?.let {JSONObject().put("owner",it.owner?.raw).put("policy",it.policy.name)})
+    }
     fun run(host: SpatialWindowHost, id: WindowId, operation: String, directory: File, requestId: String): JSONObject {
+        (host.workspace.presenter as? ImmersiveScene)?.let {return immersive(host,it,id,operation)}
         val activity = host.linuxSurfaceForDebug(id)?.context as? Activity ?: host.mediaActivityForDebug(id) ?: host.pinActivityForDebug(id) ?: host.translationActivityForDebug(id) ?: debugFileManagerActivity(id)
             ?: return JSONObject().put("result", "unavailable").put("detachedWindows", detachedWindows(host))
         val provider = activity.applicationContext as SpatialWindowHostProvider
@@ -69,14 +128,7 @@ object DebugTranslation {
             "draft-independent" -> checkNotNull(input).setText("Independent translation")
             "input", "selection", "ocr", "screenshot" -> {
                 val action = when (operation) { "input" -> TranslationAction.INPUT; "selection" -> TranslationAction.SELECTION; "ocr" -> TranslationAction.OCR; else -> TranslationAction.SCREENSHOT }
-                val shortcut = provider.translationPreferences.binding(action)?.let(ScreenshotShortcut::parse) ?: error("unbound")
-                val meta = (if (shortcut.modifiers and ScreenshotShortcut.ALT != 0) KeyEvent.META_ALT_ON else 0) or
-                    (if (shortcut.modifiers and ScreenshotShortcut.CTRL != 0) KeyEvent.META_CTRL_ON else 0) or
-                    (if (shortcut.modifiers and ScreenshotShortcut.SHIFT != 0) KeyEvent.META_SHIFT_ON else 0) or
-                    (if (shortcut.modifiers and ScreenshotShortcut.META != 0) KeyEvent.META_META_ON else 0)
-                val now = SystemClock.uptimeMillis()
-                activity.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, shortcut.keyCode, 0, meta))
-                activity.dispatchKeyEvent(KeyEvent(now, now + 1, KeyEvent.ACTION_UP, shortcut.keyCode, 0, meta))
+                shortcut(activity,provider,action)
             }
             "english", "chinese" -> {
                 checkNotNull(input).setText(if (operation == "english") "Hello world" else "你好，世界")

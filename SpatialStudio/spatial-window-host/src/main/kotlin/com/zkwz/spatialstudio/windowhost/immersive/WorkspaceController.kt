@@ -30,17 +30,30 @@ class WorkspaceController(private val host: SpatialWindowHost) {
     private val mutable = MutableStateFlow(WorkspaceSnapshot())
     val state: StateFlow<WorkspaceSnapshot> = mutable
     internal var presenter: ImmersiveWindowPresenter? = null
+    internal val accessories = ShellAccessories()
     private val ready = MutableStateFlow(false)
     val presentationReady: StateFlow<Boolean> = ready.asStateFlow()
     private val bound = MutableStateFlow(false)
     internal var isEnvironmentRecreating = false; private set
-    internal data class Placement(val position: com.pico.spatial.core.math.Vector3, val rotation: com.pico.spatial.core.math.EulerAngles, val pixelsPerMeter: Float, val minimized: Boolean, val referenceDistance: Float?=null, val visualScale: Float=1f, val pinned: Boolean=false)
-    internal val placements = mutableMapOf<WindowId, Placement>()
+    internal val metadata = WindowMetadataStore { id ->
+        host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
+    }.also(ShellMetadata::register)
+    internal val desktop = ShellDesktop { id ->
+        host.registry.windows.value[id]?.state.let { it == WindowState.OPEN || it == WindowState.OPENING }
+    }
+    // The persistent management anchor has no business WindowRecord.
+    private var controlPresentation: ShellPresentationMemory? = null
+    internal fun presentation(id: WindowId, control: Boolean = false): ShellPresentationMemory? =
+        if (control) controlPresentation else metadata.get(id, ShellMetadata.presentation)
+    internal fun rememberPresentation(id: WindowId, value: ShellPresentationMemory, control: Boolean = false): Boolean {
+        if (control) { controlPresentation = value; return true }
+        return metadata.commit(metadata.revision, listOf(WindowMetadataMutation.Put(id, ShellMetadata.presentation, value)))
+    }
     private val exitMutable = MutableStateFlow(0L)
     val exitRequests: StateFlow<Long> = exitMutable
     internal fun requestExit() { exitMutable.value = exitMutable.value + 1L }
     fun consumeExitRequest() { exitMutable.value = 0L }
-    internal fun forget(id: WindowId) { placements.remove(id) }
+    internal fun forget(id: WindowId) { metadata.removeWindow(id); desktop.remove(id) }
     /** True only after the current producer has presented its visible home frame. */
     fun isReady() = presenter!=null && ready.value
 
@@ -177,6 +190,8 @@ internal interface ImmersiveWindowPresenter : AutoCloseable {
     fun open(id: WindowId, sizing: LinuxWindowSizing)
     fun openHost(id: WindowId, sizing: LinuxWindowSizing, content: @androidx.compose.runtime.Composable () -> Unit)
     fun resize(id: WindowId, sizing: LinuxWindowSizing): Boolean
+    fun constraintsChanged(id: WindowId, sizing: LinuxWindowSizing)
+    fun presentationPose(id: WindowId): ShellPose?
     fun remove(id: WindowId)
     fun minimize(id: WindowId): Boolean
     fun restore(id: WindowId): Boolean

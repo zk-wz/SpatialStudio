@@ -40,6 +40,7 @@ internal class ModelImeEndpoint(private val activity: ComponentActivity, private
     fun offer() {editor?.offerImeIfActive()}
     fun openKeyboard() {editor?.openFullKeyboard()}
     fun owns(view: View?)=view!=null && view===editor
+    fun active(window: WindowId)=id==window && editor?.inputActive==true
     override fun close() {
         val current=editor
         if(current!=null) {id?.let {scene.sink.detachIme(it,current)};current.disposeEditor();(current.parent as? ViewGroup)?.removeView(current)}

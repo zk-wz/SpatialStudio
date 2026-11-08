@@ -4,7 +4,6 @@ import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Compile-only specifications while execution of tests is not authorized. */
 class ModelFamilyFeatherTest {
     @Test fun pinnedWindowsStayAboveOrdinaryWindowsAndFollowTheirOwnFocusOrder() {
         val order=ModelFamilyPriority()
@@ -29,12 +28,6 @@ class ModelFamilyFeatherTest {
         repeat(29) {assertTrue(cadence.frame(2))}
         assertFalse(cadence.frame(2))
     }
-    @Test fun mouseDistanceLimitsClampOldPlacementsAndExplicitScroll() {
-        val mouse=ModelMouseOrbit(Vector3(0f,0f,-11f),Vector3(0f,0f,-1f),Vector3.ZERO)
-        assertEquals(8f,mouse.radius,0f)
-        mouse.depth(100f);assertEquals(8f,mouse.radius,0f)
-        mouse.depth(-100f);assertEquals(.45f,mouse.radius,0f)
-    }
     @Test fun priorityRemainsUntilAnotherExplicitPromotion() {
         val order=ModelFamilyPriority()
         order.promote("A");order.promote("B")
@@ -44,6 +37,16 @@ class ModelFamilyFeatherTest {
         order.promote("A")
         assertEquals(listOf("B","A"),order.snapshot())
         order.remove("B");assertEquals(listOf("A"),order.snapshot())
+    }
+    @Test fun capturedPrioritySnapshotSurvivesLaterChanges() {
+        val order=ModelFamilyPriority()
+        order.promote("A");order.promote("B")
+        val captured=order.snapshot()
+        order.promote("A");order.remove("B")
+        // A background evaluation holding the old list must not observe the new ranking.
+        assertEquals(listOf("A","B"),captured)
+        assertEquals(listOf("A"),order.snapshot())
+        assertNotSame(captured,order.snapshot())
     }
     @Test fun coplanarMembersUseTheSamePerspectiveSample() {
         val eye=Vector3(0f,1.6f,0f)
@@ -63,21 +66,16 @@ class ModelFamilyFeatherTest {
         val far=frame.project(Vector3(.8f,.4f,-4f))!!
         assertEquals(near.first,far.first,.0001f);assertEquals(near.second,far.second,.0001f)
     }
-    @Test fun handleAndCornersHaveTheirActualContoursInsteadOfSquareHoles() {
-        assertTrue(ModelContours.handle.single().size>=16)
-        val handle=ModelContours.handle.single()
-        assertTrue(handle.none {it.first==0f && it.second==0f})
-        assertTrue(ModelContours.corner(-1).size>1)
-        assertEquals(ModelContours.corner(-1).size,ModelContours.corner(1).size)
-    }
-    @Test fun runtimeTrajectoryDoesNotChangeMouseRadius() {
+    @Test fun runtimeTrajectoryRemainsInsideConfiguredRadialBoundsAtEveryStep() {
         val eye=Vector3(0f,1.6f,0f)
         val grab=Vector3(0f,1.6f,-2.2f)
         val model=ModelSpatialDrag(grab,grab,1f)
-        repeat(20) {model.move(Vector3(0f,0f,-1f),eye,1f,1f/90f)}
-        assertTrue(kotlin.math.abs(model.position.z)<=8f)
-        val mouse=ModelMouseOrbit(grab,grab,eye)
-        mouse.point(Vector3(.8f,1.6f,-.5f));mouse.move(Vector3.ZERO,eye)
-        assertEquals(2.2f,mouse.radius,.0001f)
+        repeat(20) {
+            model.move(Vector3(0f,0f,-1f),eye,1f,1f/90f)
+            val offset=model.position-eye
+            val distance=kotlin.math.sqrt(offset.x*offset.x+offset.y*offset.y+offset.z*offset.z)
+            assertTrue(distance<=ModelWindowLimits.MAX_DISTANCE_M+.0001f)
+            assertTrue(distance>=ModelWindowLimits.MIN_DISTANCE_M-.0001f)
+        }
     }
 }

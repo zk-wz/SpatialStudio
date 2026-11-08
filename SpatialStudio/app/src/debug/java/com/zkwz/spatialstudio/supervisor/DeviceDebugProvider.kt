@@ -39,7 +39,29 @@ class DeviceDebugProvider : ContentProvider() {
                     writeResultAsync(result,body.put("schemaVersion",SCHEMA_VERSION).put("operation",method).put("requestId",requestId))
                 }
             }
-            "model_workspace_feather_probe", "model_workspace_state", "model_workspace_resize", "model_workspace_restore_management", "model_workspace_host_input" -> {
+            "model_workspace_spatial_input" -> Handler(Looper.getMainLooper()).post {
+                val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
+                com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.spatialInput(host,
+                    extras?.getString("windowId").orEmpty(),extras?.getString("panelKey"),
+                    extras?.getString("x")?.toFloatOrNull()?:-1f,extras?.getString("y")?.toFloatOrNull()?:-1f) {body ->
+                    writeResultAsync(result,body.put("schemaVersion",SCHEMA_VERSION).put("operation",method).put("requestId",requestId))
+                }
+            }
+            "model_workspace_frame_hits" -> Handler(Looper.getMainLooper()).post {
+                val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
+                writeResultAsync(result,com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.frameHits(host,extras?.getString("windowId").orEmpty())
+                    .put("schemaVersion",SCHEMA_VERSION).put("operation",method).put("requestId",requestId))
+            }
+            "model_workspace_desktop" -> {
+                Handler(Looper.getMainLooper()).post {
+                    val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
+                    val command=com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.desktopCommand(host,extras)
+                    writeResultAsync(result,com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.state(host)
+                        .put("schemaVersion",SCHEMA_VERSION).put("operation",method).put("requestId",requestId)
+                        .put("desktopCommand",command).put("accepted",command.optBoolean("accepted",false)))
+                }
+            }
+            "model_workspace_feather_probe", "model_workspace_state", "model_workspace_resize", "model_workspace_restore_management", "model_workspace_minimize_management", "model_workspace_host_input" -> {
                 Handler(Looper.getMainLooper()).post {
                     val host=(requireContext().applicationContext as SpatialApplication).graph.windowHost
                     val accepted=if(method=="model_workspace_host_input")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.input(
@@ -47,6 +69,7 @@ class DeviceDebugProvider : ContentProvider() {
                         extras?.getString("y")?.toFloatOrNull()?:-1f,extras?.getString("hover"))
                     else if(method=="model_workspace_feather_probe")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.featherProbe(host,extras?.getString("action").orEmpty())
                     else if(method=="model_workspace_restore_management")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.restoreManagement(host)
+                    else if(method=="model_workspace_minimize_management")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.minimizeManagement(host)
                     else if(method=="model_workspace_resize")com.zkwz.spatialstudio.windowhost.DebugModelWorkspace.resize(
                         host,extras?.getString("windowId").orEmpty(),extras?.getString("action").orEmpty(),
                         extras?.getString("width")?.toIntOrNull()?:0,extras?.getString("height")?.toIntOrNull()?:0)else true
@@ -413,7 +436,7 @@ class DeviceDebugProvider : ContentProvider() {
                 val reset = extras?.getString("reset") == "true"
                 val action = extras?.getString("action")?.let { com.zkwz.spatialstudio.windowhost.ScreenshotShortcutAction.valueOf(it) }
                 val binding = extras?.getString("binding")
-                val chord = binding?.takeIf { it.isNotEmpty() }?.let { checkNotNull(com.zkwz.spatialstudio.windowhost.ScreenshotShortcut.parse(it.replace(',', ':'))) }
+                val chord = binding?.takeIf { it.isNotEmpty() }?.let { checkNotNull(com.zkwz.spatialstudio.windowhost.KeyboardShortcut.parse(it.replace(',', ':'))) }
                 graph.appScope.launch(Dispatchers.IO) {
                     val saved = (enabled == null || graph.settings.saveScreenshotEnabled(enabled).await()) &&
                         (!reset || graph.settings.resetScreenshotShortcuts().await()) &&

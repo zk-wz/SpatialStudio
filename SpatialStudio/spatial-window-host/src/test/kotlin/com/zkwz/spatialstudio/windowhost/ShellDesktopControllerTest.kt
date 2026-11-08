@@ -1,0 +1,437 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ShellDesktopControllerTest {
+    private val a = WindowId("win-a")
+    private val b = WindowId("win-b")
+
+    private class ControllerPort(var factsById: Map<WindowId, ShellWindowFacts>) : ShellTransitionPort {
+        var prepared = true
+        var published: ShellDesktopPlan? = null
+        val requested = ArrayList<Pair<WindowId, ShellContentSize>>()
+        override fun facts(id: WindowId) = factsById[id]
+        override fun ensurePresentation(id: WindowId) = true
+        override fun requestSize(id: WindowId, size: ShellContentSize): Boolean { requested += id to size; return true }
+        override fun contentPrepared(id: WindowId, size: ShellContentSize) = prepared
+        override fun committedContentSize(id: WindowId): ShellContentSize? = null
+        override fun presentationFailed(id: WindowId) = false
+        override fun publish(plan: ShellDesktopPlan) { published = plan }
+        override fun moving() = false
+        override fun prepareHandoff(plan: ShellDesktopPlan) = true
+        override fun repair(source: ShellDesktopPlan, resized: Set<WindowId>, reason: ShellPlanRejection) = Unit
+    }
+
+    private class Rig(vararg facts: ShellWindowFacts) {
+        val factsById = facts.associateBy { it.id }
+        var factReads = 0
+        val desktop = ShellDesktop { true }
+        val metadata = WindowMetadataStore { true }.also { ShellMetadata.register(it) }
+        val port = ControllerPort(factsById)
+        val transitions = ShellTransitionCoordinator(desktop, metadata, port)
+        val controller = ShellDesktopController(desktop, metadata, { factReads++; factsById }, { ShellPose(Vector3.ZERO) },
+            { DesktopPreferences() }, transitions)
+    }
+
+    private fun tiled(vararg rows: ShellDesktopRow, active: Long, selected: WindowId): ShellDesktopSnapshot =
+        tiledTopology(*rows, active = ShellWorkspaceId(active), selected = selected)
+
+    @Test fun creatingOneTaskWhileAlreadyFocusedDoesNotBecomeAModeNoOp() {
+        val rig=Rig(desktopFact(a,width=320),desktopFact(b,width=320))
+        val first=ShellTask(ShellTaskId(1),listOf(ShellTaskMember(a,0.0,0.0)))
+        val second=ShellTask(ShellTaskId(2),listOf(ShellTaskMember(b,0.0,0.0)))
+        assertTrue(rig.desktop.commit(0,focusTopology(first,second,active=first.id,selected=a)))
+        assertEquals(ShellCommandResult.Unchanged,rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FOCUS,listOf(a,b))))
+        val preview=rig.controller.request(ShellDesktopCommand.CreateTask(listOf(a,b))) as ShellCommandResult.Preview
+        assertEquals(setOf(a,b),preview.plan.topology.tasks.single().members.map {it.id}.toSet())
+        assertEquals(setOf(a,b),preview.plan.windows.filterValues {it.interactive && it.pose!=null}.keys)
+        assertEquals(2,rig.desktop.state.value.tasks.size)
+    }
+
+    @Test fun mergingFreeAndManagedSelectionsKeepsTheExplicitDestinationTask() {
+        val rig=Rig(desktopFact(a,width=320),desktopFact(b,width=320))
+        val task=ShellTask(ShellTaskId(7),listOf(ShellTaskMember(a,0.0,0.0)))
+        assertTrue(rig.desktop.commit(0,focusTopology(task,active=task.id,selected=a)))
+        val preview=rig.controller.request(ShellDesktopCommand.MergeTask(listOf(a,b),task.id)) as ShellCommandResult.Preview
+        assertEquals(task.id,preview.plan.topology.tasks.single().id)
+        assertEquals(setOf(a,b),preview.plan.topology.membership.keys)
+        assertEquals(setOf(a),rig.desktop.state.value.membership.keys)
+        assertEquals(setOf(a,b),preview.plan.windows.filterValues {it.interactive}.keys)
+    }
+
+    @Test fun aLegalRealSizeProposalKeepsBothMembersAndTheOriginalFreePreferences() {
+        val rig=Rig(desktopFact(a,width=1040,height=600),desktopFact(b,width=1040,height=600))
+        val preview=rig.controller.request(ShellDesktopCommand.CreateTask(listOf(a,b))) as ShellCommandResult.Preview
+        assertEquals(setOf(a,b),preview.plan.topology.tasks.single().members.map {it.id}.toSet())
+        for(id in listOf(a,b)) {
+            val size=preview.plan.windows.getValue(id).size
+            assertTrue(size.width in 200 until 1040)
+            assertTrue(size.height in 100..600)
+            assertEquals(1f,preview.plan.windows.getValue(id).pose!!.scale)
+        }
+        rig.controller.request(ShellDesktopCommand.Apply(preview.id))
+        rig.transitions.tick(0);rig.transitions.tick(1)
+        for(id in listOf(a,b)) {
+            assertEquals(1040,rig.metadata.get(id,ShellMetadata.freeLayout)?.widthPx)
+            assertEquals(600,rig.metadata.get(id,ShellMetadata.freeLayout)?.heightPx)
+        }
+    }
+
+    @Test fun freeExitExpandsOnlyTheCurrentSetAndKeepsBackgroundMinimized() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        val source = tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)),
+            desktopRow(2, desktopColumn(2, desktopSlot(b), width = 30)),
+            active = 1, selected = a)
+        assertTrue(rig.desktop.commit(0, source))
+        val result = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM)) as ShellCommandResult.Preview
+        val plan = result.plan
+        assertEquals(ShellDesktopMode.FREEFORM, plan.topology.mode)
+        assertNotNull(plan.windows.getValue(a).pose)
+        assertNull(plan.windows.getValue(b).pose)
+        assertEquals(ShellDesktopMode.TILED, rig.desktop.state.value.mode)
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun enteringManagementKeepsTheOriginalFreeSizePreference() {
+        val rig = Rig(desktopFact(a, width = 520, height = 300))
+        assertTrue(rig.desktop.commit(0, ShellDesktopSnapshot(mode = ShellDesktopMode.FREEFORM, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(a)))
+            as ShellCommandResult.Preview
+        rig.controller.request(ShellDesktopCommand.Apply(preview.id))
+        rig.transitions.tick(0)
+        val memory = rig.metadata.get(a, ShellMetadata.freeLayout)
+        assertEquals(520, memory?.widthPx)
+        assertEquals(300, memory?.heightPx)
+    }
+
+    @Test fun removingOneMemberStillAppendsItAsFreeInTheSamePlan() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30), desktopColumn(2, desktopSlot(b), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
+        val plan = (rig.controller.request(ShellDesktopCommand.Remove(listOf(a))) as ShellCommandResult.Preview).plan
+        assertEquals(ShellDesktopMode.TILED, plan.topology.mode)
+        assertEquals(setOf(b), plan.topology.membership.keys)
+        assertNotNull(plan.windows.getValue(a).pose)
+        assertNotNull(plan.windows.getValue(b))
+        assertEquals(setOf(a, b), rig.desktop.state.value.membership.keys)
+    }
+
+    @Test fun movingTheOnlyMemberToANewColumnKeepsTheWorkspace() {
+        val rig = Rig(desktopFact(a))
+        val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
+        val plan = (rig.controller.request(ShellDesktopCommand.Move(listOf(a),
+            ShellDestination.Workspace(ShellWorkspaceId(1), null, 1))) as ShellCommandResult.Preview).plan
+        assertEquals(ShellDesktopMode.TILED, plan.topology.mode)
+        assertEquals(ShellWorkspaceId(1), plan.topology.rows.single().id)
+        assertEquals(setOf(a), plan.topology.membership.keys)
+    }
+
+    @Test fun stalePreviewIsRejectedWithoutPublishingItsTopology() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        val source = tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)),
+            desktopRow(2, desktopColumn(2, desktopSlot(b), width = 30)),
+            active = 1, selected = a)
+        assertTrue(rig.desktop.commit(0, source))
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FREEFORM)) as ShellCommandResult.Preview
+        rig.desktop.remove(b)
+        val applied = rig.controller.request(ShellDesktopCommand.Apply(preview.id)) as ShellCommandResult.Rejected
+        assertEquals(ShellPlanRejection.STALE_REVISION, applied.reason)
+        assertEquals(ShellDesktopMode.TILED, rig.desktop.state.value.mode)
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun restoringAFreeWindowPresentsItsSavedPose() {
+        val rig = Rig(desktopFact(a, minimized = true))
+        assertTrue(rig.desktop.commit(0, ShellDesktopSnapshot(mode = ShellDesktopMode.FREEFORM, selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Restore(a)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        val applied = rig.transitions.applied
+        assertNotNull(applied)
+        assertNotNull(applied!!.windows.getValue(a).pose)
+        assertEquals(ShellDesktopMode.FREEFORM, rig.desktop.state.value.mode)
+    }
+
+    @Test fun minimizingAFreeWindowOnlyHidesThatWindow() {
+        val rig = Rig(desktopFact(a))
+        assertTrue(rig.desktop.commit(0, ShellDesktopSnapshot(mode = ShellDesktopMode.FREEFORM, selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Minimize(a)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        assertNull(rig.transitions.applied!!.windows.getValue(a).pose)
+    }
+
+    @Test fun centerWritesAFiniteExplicitViewport() {
+        val rig = Rig(desktopFact(a))
+        val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.CENTER)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        val viewport = rig.transitions.applied!!.topology.rows.single().viewportX
+        assertTrue(viewport.isFinite())
+        assertEquals(.6, viewport, 1e-6)
+    }
+
+    @Test fun configureProducesAPreviewWithoutPublishing() {
+        val rig = Rig(desktopFact(a))
+        val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.Configure()) as ShellCommandResult.Preview
+        assertEquals(ShellDesktopMode.TILED, preview.plan.topology.mode)
+        assertEquals(ShellDesktopMode.TILED, rig.desktop.state.value.mode)
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun selectingAFreeWindowIsAStateOnlyCommand() {
+        val rig = Rig(desktopFact(a))
+        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Select(a)))
+        assertEquals(a, rig.desktop.state.value.selected)
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun arrangingAndOverviewPublishStateWithoutRebuildingTheTopology() {
+        val rig = Rig(desktopFact(a))
+        assertTrue(rig.desktop.commit(0, tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)), active = 1, selected = a)))
+        val topology = rig.desktop.state.value.topology
+        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
+        assertTrue(rig.desktop.state.value.arranging)
+        assertEquals(ShellCommandResult.Unchanged, rig.controller.request(ShellDesktopCommand.Arrange(true)))
+        assertEquals(ShellCommandResult.Accepted(2), rig.controller.request(ShellDesktopCommand.Overview(true)))
+        assertTrue(rig.desktop.state.value.overview)
+        assertEquals(0, rig.factReads)
+        assertSame(topology, rig.desktop.state.value.topology)
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun focusWindowKeysPublishSelectionWithoutFactsOrALayout() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, focusTopology(desktopTask(1, desktopTaskMember(a), desktopTaskMember(b)),
+            active = ShellTaskId(1), selected = a)))
+        val revision = rig.desktop.state.value.revision
+        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_WINDOW)))
+        assertEquals(b, rig.desktop.state.value.selected)
+        assertEquals(revision + 1, rig.desktop.state.value.revision)
+        assertEquals(0, rig.factReads)
+        assertNull(rig.transitions.applied)
+        assertEquals(ShellCommandResult.Unchanged, rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_WINDOW)))
+    }
+
+    @Test fun switchingTheFocusTaskPublishesAPlanNotOnlyState() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, focusTopology(
+            desktopTask(1, desktopTaskMember(a)),
+            desktopTask(2, desktopTaskMember(b)),
+            active = ShellTaskId(1), selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        val applied = rig.transitions.applied!!
+        assertEquals(ShellTaskId(2), rig.desktop.state.value.activeTask)
+        assertNotNull(applied.windows.getValue(b).pose)
+        assertNull(applied.windows.getValue(a).pose)
+    }
+
+    @Test fun stateCommandsAreBusyWhileRealContentPrepares() {
+        val rig = Rig(desktopFact(a))
+        rig.port.prepared = false
+        assertTrue(rig.desktop.commit(0, tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)), active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.Configure()) as ShellCommandResult.Preview
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        assertEquals(ShellTransitionPhase.PREPARING_CONTENT, rig.transitions.phase)
+        val revision = rig.desktop.state.value.revision
+        assertEquals(ShellPlanRejection.BUSY, (rig.controller.request(ShellDesktopCommand.Arrange(true)) as ShellCommandResult.Rejected).reason)
+        assertEquals(revision, rig.desktop.state.value.revision)
+        assertEquals(ShellCommandResult.Unchanged, rig.controller.request(ShellDesktopCommand.Cancel))
+    }
+
+    @Test fun freeformFocusEntryCreatesOneExplicitTask() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, ShellDesktopSnapshot(mode = ShellDesktopMode.FREEFORM, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FOCUS, listOf(a, b)))
+            as ShellCommandResult.Preview
+        val topology = preview.plan.topology
+        assertEquals(ShellDesktopMode.FOCUS, topology.mode)
+        assertEquals(1, topology.tasks.size)
+        assertEquals(setOf(a, b), topology.membership.keys)
+        assertEquals(ShellDesktopMode.FREEFORM, rig.desktop.state.value.mode)
+    }
+
+    @Test fun freeformFocusEntryRejectsASelectionThatDoesNotFitOneTask() {
+        val rig = Rig(desktopFact(a), desktopFact(b, height = 700))
+        assertTrue(rig.desktop.commit(0, ShellDesktopSnapshot(mode = ShellDesktopMode.FREEFORM, selected = a)))
+        val result = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FOCUS, listOf(a, b)))
+        assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, (result as ShellCommandResult.Rejected).reason)
+        assertEquals(ShellDesktopMode.FREEFORM, rig.desktop.state.value.mode)
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun tiledFocusRestoresTheRememberedContentSizeThroughARealResize() {
+        val rig = Rig(desktopFact(a))
+        assertTrue(rig.metadata.commit(0, listOf(WindowMetadataMutation.Put(a, ShellMetadata.focusLayout,
+            ShellFocusLayoutMemory(1, 0, 0.0, 0.0, 640, 320)))))
+        assertTrue(rig.desktop.commit(0, tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)), active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FOCUS)) as ShellCommandResult.Preview
+        assertEquals(ShellContentSize(640, 320), preview.plan.windows.getValue(a).size)
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        assertEquals(ShellContentSize(640, 320), rig.port.requested.last().second)
+        assertEquals(ShellContentSize(640, 320), rig.transitions.applied!!.windows.getValue(a).size)
+    }
+
+    @Test fun restoringAManagedBackgroundMemberBringsItBackWithoutResizing() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)),
+            desktopRow(2, desktopColumn(2, desktopSlot(b), width = 30)),
+            active = 1, selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Restore(b)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        val applied = rig.transitions.applied!!
+        assertEquals(ShellWorkspaceId(2), rig.desktop.state.value.activeRow)
+        assertEquals(b, rig.desktop.state.value.selected)
+        assertNotNull(applied.windows.getValue(b).pose)
+        assertNull(rig.metadata.get(b, ShellMetadata.windowOptions))
+    }
+
+    @Test fun minimizingATiledMemberKeepsItsSlotWithoutRevivingTheBody() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b), width = 30)),
+            active = 1, selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Minimize(b)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        val applied = rig.transitions.applied!!
+        assertEquals(setOf(a, b), applied.topology.membership.keys)
+        assertNull(applied.windows.getValue(b).pose)
+        assertTrue(b in applied.affected)
+        assertEquals(true, rig.metadata.get(b, ShellMetadata.windowOptions)?.minimized)
+    }
+
+    private fun focusRig(): Rig {
+        val rig = Rig(desktopFact(a, width = 240), desktopFact(b, width = 240))
+        assertTrue(rig.desktop.commit(0, focusTopology(
+            desktopTask(1, desktopTaskMember(a, -.45, 0.0), desktopTaskMember(b, .45, 0.0)),
+            active = ShellTaskId(1), selected = a)))
+        return rig
+    }
+
+    private fun nonOverlapping(first: ShellRect, second: ShellRect) =
+        first.right <= second.left + 1e-9 || second.right <= first.left + 1e-9 ||
+            first.top <= second.bottom + 1e-9 || second.top <= first.bottom + 1e-9
+
+    @Test fun movingTheActiveFocusMemberPreviewsTheUserTargetWithoutPublishing() {
+        val rig = focusRig()
+        val revision = rig.desktop.state.value.revision
+        val preview = rig.controller.request(ShellDesktopCommand.MoveFocusMember(a, -.6, .2))
+            as ShellCommandResult.Preview
+        val members = preview.plan.topology.tasks.single().members
+        assertEquals(-.6, members.first { it.id == a }.xM, 1e-9)
+        assertEquals(.2, members.first { it.id == a }.yM, 1e-9)
+        assertEquals(.45, members.first { it.id == b }.xM, 1e-9)
+        assertEquals(-.6, preview.plan.windows.getValue(a).pose!!.position.x.toDouble(), 1e-6)
+        assertEquals(revision, rig.desktop.state.value.revision)
+        assertEquals(-.45, rig.desktop.state.value.tasks.single().members.first().xM, 1e-9)
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun movingAnActiveFocusMemberOverANeighbourMakesRoomInTheSamePlan() {
+        val rig = focusRig()
+        val preview = rig.controller.request(ShellDesktopCommand.MoveFocusMember(a, .45, 0.0))
+            as ShellCommandResult.Preview
+        val members = preview.plan.topology.tasks.single().members
+        assertEquals(.45, members.first { it.id == a }.xM, 1e-9)
+        assertTrue(members.first { it.id == b }.xM != .45)
+        assertTrue(nonOverlapping(preview.plan.windows.getValue(a).rect, preview.plan.windows.getValue(b).rect))
+        assertEquals(setOf(a, b), preview.plan.topology.membership.keys)
+    }
+
+    @Test fun resizingTheActiveFocusMemberWaitsForTheRealContentFrameBeforeCommitting() {
+        val rig = focusRig()
+        rig.port.prepared = false
+        val preview = rig.controller.request(ShellDesktopCommand.ResizeFocusMember(a, 320, 200))
+            as ShellCommandResult.Preview
+        assertEquals(ShellContentSize(320, 200), preview.plan.windows.getValue(a).size)
+        assertEquals(ShellContentSize(240, 160), preview.plan.windows.getValue(b).size)
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        assertEquals(ShellTransitionPhase.PREPARING_CONTENT, rig.transitions.phase)
+        assertEquals(a to ShellContentSize(320, 200), rig.port.requested.last())
+        assertNull(rig.transitions.applied)
+        assertNull(rig.metadata.get(a, ShellMetadata.focusLayout))
+        rig.port.prepared = true
+        rig.transitions.tick(1)
+        rig.transitions.tick(2)
+        val applied = rig.transitions.applied!!
+        assertEquals(ShellContentSize(320, 200), applied.windows.getValue(a).size)
+        assertEquals(320, rig.metadata.get(a, ShellMetadata.focusLayout)?.widthPx)
+        assertEquals(ShellTransitionPhase.IDLE, rig.transitions.phase)
+    }
+
+    @Test fun resizingPastTheFocusAreaIsRejectedWithoutStartingAResize() {
+        val rig = focusRig()
+        val revision = rig.desktop.state.value.revision
+        val rejected = rig.controller.request(ShellDesktopCommand.ResizeFocusMember(a, 1000, 160))
+            as ShellCommandResult.Rejected
+        assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, rejected.reason)
+        assertEquals(revision, rig.desktop.state.value.revision)
+        assertTrue(rig.port.requested.isEmpty())
+        assertNull(rig.transitions.applied)
+    }
+
+    @Test fun focusEditsRejectFixedAxesBackgroundMembersAndUnusableTargets() {
+        val rig = Rig(desktopFact(a, width = 240, height = 160, minWidth = 240, maxWidth = 240),
+            desktopFact(b, width = 240))
+        val source = focusTopology(
+            desktopTask(1, desktopTaskMember(a, -.45, 0.0)),
+            desktopTask(2, desktopTaskMember(b, .0, 0.0)),
+            active = ShellTaskId(1), selected = a)
+        assertTrue(rig.desktop.commit(0, source))
+        val revision = rig.desktop.state.value.revision
+        fun reason(command: ShellDesktopCommand) =
+            (rig.controller.request(command) as ShellCommandResult.Rejected).reason
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.ResizeFocusMember(a, 300, 160)))
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.ResizeFocusMember(a, 240, 900)))
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.MoveFocusMember(a, Double.NaN, 0.0)))
+        assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, reason(ShellDesktopCommand.MoveFocusMember(a, 4.0, 0.0)))
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.MoveFocusMember(b, 0.0, 0.0)))
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS, reason(ShellDesktopCommand.ResizeFocusMember(b, 320, 160)))
+        assertEquals(ShellPlanRejection.UNKNOWN_WINDOW, reason(ShellDesktopCommand.MoveFocusMember(WindowId("win-x"), 0.0, 0.0)))
+        assertEquals(revision, rig.desktop.state.value.revision)
+        assertEquals(source.topology, rig.desktop.state.value.topology)
+        assertNull(rig.transitions.applied)
+        assertTrue(rig.port.requested.isEmpty())
+    }
+
+    @Test fun focusEditsAreRejectedOutsideFocusMode() {
+        val rig = Rig(desktopFact(a))
+        assertTrue(rig.desktop.commit(0, tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30)),
+            active = 1, selected = a)))
+        val mode = rig.desktop.state.value
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS,
+            (rig.controller.request(ShellDesktopCommand.MoveFocusMember(a, .0, .0)) as ShellCommandResult.Rejected).reason)
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS,
+            (rig.controller.request(ShellDesktopCommand.ResizeFocusMember(a, 320, 160)) as ShellCommandResult.Rejected).reason)
+        assertEquals(mode, rig.desktop.state.value)
+    }
+
+    @Test fun selectingAnActiveFocusMemberDoesNotRearrangeIt() {
+        val rig = Rig(desktopFact(a, width = 240), desktopFact(b, width = 240))
+        assertTrue(rig.desktop.commit(0, focusTopology(
+            desktopTask(1, desktopTaskMember(a, 0.0, 0.0), desktopTaskMember(b, 0.0, 0.0)),
+            active = ShellTaskId(1), selected = a)))
+        val topology = rig.desktop.state.value.topology
+        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Select(b)))
+        assertEquals(b, rig.desktop.state.value.selected)
+        assertSame(topology, rig.desktop.state.value.topology)
+        assertEquals(0, rig.factReads)
+        assertNull(rig.transitions.applied)
+    }
+}

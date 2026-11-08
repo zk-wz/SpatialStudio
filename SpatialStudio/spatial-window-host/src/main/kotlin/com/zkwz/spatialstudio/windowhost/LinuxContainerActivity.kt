@@ -934,6 +934,9 @@ class LinuxContainerActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(ev: KeyEvent): Boolean {
+        // A desktop chord claimed in Full keeps its Up out of the guest keyboard/history path.
+        if (windowHost(this).desktopShortcutPresses.consumeExisting(ev.keyCode, ev.downTime,
+                ev.action == KeyEvent.ACTION_UP, ev.repeatCount > 0)) return true
         if (screenshot?.key(ev) == true) return true
         if (ev.keyCode == LinuxKeycodes.KEYCODE_BACK) {
             if (ev.action == KeyEvent.ACTION_DOWN && ev.repeatCount == 0) {

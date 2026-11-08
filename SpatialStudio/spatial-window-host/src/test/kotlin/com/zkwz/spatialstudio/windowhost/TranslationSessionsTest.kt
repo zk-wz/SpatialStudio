@@ -58,6 +58,25 @@ class TranslationSessionsTest {
             sessions.release(source, endpoint)
         } finally { Dispatchers.resetMain() }
     }
+    @Test fun existingLookupNeverCreatesAStoreAndShowKeepsRetainedContent() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val sessions = sessions(); val source = Ids.newWindowId(); val detached = Ids.newWindowId()
+            assertNull(sessions.existing(source))
+            val model = sessions.model(source)
+            runCurrent(); model.open(); model.edit("kept"); model.resize(400f, 500f)
+            assertSame(model, sessions.existing(source))
+            sessions.transfer(source, detached)
+            assertNull(sessions.existing(source))
+            assertSame(model, sessions.existing(detached))
+            model.show()
+            assertTrue(model.state.value.visible)
+            assertEquals("kept", model.state.value.text)
+            assertEquals(400f, model.state.value.widthDp)
+            assertEquals(500f, model.state.value.heightDp)
+            sessions.close(detached)
+        } finally { Dispatchers.resetMain() }
+    }
     @Test fun oldActivityCannotReleaseReplacementOwnerAndCloseCancelsPendingWork() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {

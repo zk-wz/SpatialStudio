@@ -1,12 +1,10 @@
 package com.zkwz.spatialstudio.windowhost
 
-import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import org.junit.Assert.*
 import org.junit.Test
 import kotlin.math.sqrt
 
-/** Compile-only regression specifications while Agent runtime testing is disabled. */
 class ModelProjectionOrbitTest {
     private val eye=Vector3(0f,0f,2f)
     private fun parallel(z: Float,x: Float=0f,halfWidth: Float=.5f)=ModelOcclusionProjection(
@@ -49,18 +47,6 @@ class ModelProjectionOrbitTest {
         assertTrue(projection.region(true).area>0f)
         assertTrue(projection.region(false).area>0f)
     }
-    @Test fun aWideMouseSweepKeepsDistanceAndIgnoresDuplicateDeltas() {
-        val viewer=Vector3.ZERO
-        val orbit=ModelMouseOrbit(Vector3(0f,0f,-2f),Vector3(0f,-.2f,-2f),viewer)
-        orbit.point(Vector3(20f,-.2f,-2f))
-        val target=orbit.move(Vector3(50f,0f,0f),viewer)
-        repeat(100) {
-            val next=orbit.move(Vector3(50f,0f,0f),viewer)
-            assertEquals(2f,distance(next),.00001f)
-            assertEquals(target.x,next.x,.00001f)
-            assertEquals(target.z,next.z,.00001f)
-        }
-    }
     @Test fun distanceCompensationUsesAFixedReferenceAndDoesNotAccumulate() {
         val scale=ModelDistanceScale()
         scale.capture(2f)
@@ -76,16 +62,5 @@ class ModelProjectionOrbitTest {
         val scale=ModelDistanceScale(.5f)
         assertEquals(1f,scale.factor(.45f),.00001f)
         assertEquals(1f,scale.factor(.5f),.00001f)
-    }
-    @Test fun mouseDisplayInertiaRemainsOnTheSameSphere() {
-        val motion=ModelDragMotion(Vector3(0f,0f,-2f),Quat(),0)
-        motion.move(Vector3(2f,0f,2f),1)
-        motion.release()
-        repeat(120) {
-            motion.projectToSphere(Vector3.ZERO,2f)
-            motion.tick((it+1)*16_666_667L)
-            motion.projectToSphere(Vector3.ZERO,2f)
-            assertEquals(2f,distance(motion.position),.00001f)
-        }
     }
 }

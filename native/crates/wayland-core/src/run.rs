@@ -456,6 +456,23 @@ pub fn run(
                 content_corner_radius,
                 presentation_revision,
             ),
+            ControlMsg::FreezeFrame { window_id, handle, revision, width, height,
+                full, thumbnail, thumbnail_width, thumbnail_height, reply } => {
+                let certified = state.submitted_surface_handles.get(&window_id) == Some(&(handle, revision)) &&
+                    state.active_surface_handles.get(&window_id) == Some(&handle) &&
+                    state.physical_surface_sizes.get(&window_id) == Some(&(width, height));
+                let result = if certified {
+                    match (state.backend.as_mut(), state.vm.attach_current_thread_as_daemon()) {
+                        (Some(backend), Ok(mut env)) => backend.freeze_frame(&mut env, &window_id, width, height,
+                            full, thumbnail, thumbnail_width, thumbnail_height, reply.clone()),
+                        _ => Err(host_renderer::RenderError::FrameDeferred("snapshot backend unavailable")),
+                    }
+                } else { Err(host_renderer::RenderError::FrameDeferred("snapshot source changed")) };
+                if let Err(error) = result {
+                    tracing::warn!(name: "frozen_frame_failed", detail = %error);
+                    let _ = reply.send(false);
+                }
+            }
             ControlMsg::ResizeWindow {
                 window_id,
                 width,
@@ -636,6 +653,7 @@ pub fn run(
                 info!(name: "session_stop_dispatch_restored", result = "ok");
             }
             state.drive_timer(scheduled);
+            if let Some(backend) = state.backend.as_mut() { backend.poll_frozen_frames(); }
             TimeoutAction::ToInstant(window_model::next_pacing_tick(
                 scheduled,
                 std::time::Instant::now(),

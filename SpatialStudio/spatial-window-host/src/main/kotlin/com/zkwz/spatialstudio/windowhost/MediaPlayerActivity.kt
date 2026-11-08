@@ -235,6 +235,8 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     }
 
     private fun handleHostPcKey(event: android.view.KeyEvent) {
+        if (host().desktopShortcutPresses.consumeExisting(event.keyCode, event.downTime,
+                event.action == android.view.KeyEvent.ACTION_UP, event.repeatCount > 0)) return
         if (screenshotController()?.key(event) == true) return
         if (event.action != android.view.KeyEvent.ACTION_DOWN) return
         when (event.keyCode) {
@@ -504,6 +506,9 @@ class MediaPlayerActivity : ComponentActivity(), MediaWindowEndpoint {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        // A desktop chord claimed in Full keeps its Up out of this window's keyboard.
+        if (host().desktopShortcutPresses.consumeExisting(event.keyCode, event.downTime,
+                event.action == android.view.KeyEvent.ACTION_UP, event.repeatCount > 0)) return true
         if (screenshotController()?.key(event) == true) return true
         if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK) {
             if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&

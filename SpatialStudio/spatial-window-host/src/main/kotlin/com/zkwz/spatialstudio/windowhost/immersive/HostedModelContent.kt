@@ -5,38 +5,99 @@ import android.graphics.Matrix
 import android.view.Surface
 import android.view.TextureView
 import android.widget.ImageView
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.ViewModelProvider
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
+import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.media.*
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import java.io.File
+
+private val translationPolicyOrder=listOf(
+    ShellAccessoryPolicy.FLEX,ShellAccessoryPolicy.DETACHED,ShellAccessoryPolicy.ANCHORED,ShellAccessoryPolicy.FIXED,
+)
 
 @Composable
 internal fun HostedFileManager(id: WindowId,directory: String) {
     val context=LocalContext.current
     val provider=context.applicationContext as SpatialWindowHostProvider
-    val owner=remember(id) {object: ViewModelStoreOwner {override val viewModelStore=ViewModelStore()}}
-    val model=remember(owner) {
-        ViewModelProvider(owner,ViewModelProvider.AndroidViewModelFactory.getInstance(context.applicationContext as android.app.Application))[FileManagerModel::class.java].apply {this.directory=directory}
-    }
-    DisposableEffect(owner) {onDispose {owner.viewModelStore.clear()}}
+    val model=remember(id,provider) {provider.windowHost.contentSessions.files(id,directory)}
     FileManagerBody(model,id,provider)
 }
 
 @Composable
 internal fun HostedTranslation(host: SpatialWindowHost,id: WindowId) {
-    val model=remember(id) {host.translationSessions.model(id)}
+    val context=LocalContext.current
+    val sessions=host.translationSessions
+    val accessories=host.workspace.accessories
+    // Ownership is re-queried on every binding change; never keep a transferred ViewModel alive.
+    val revision=accessories.revision
+    val model=remember(id,revision) {sessions.existing(id)?.takeIf {sessions.owns(id,it)}}
+    if(model==null) {Box(Modifier.fillMaxSize());return}
     val state by model.state.collectAsStateWithLifecycle()
     val input=remember(id) {TranslationInputController()}
-    TranslationPanelBody(model,state,600.dp,shortcut={false},modifier=Modifier.fillMaxSize(),reserveResizeSpace=false,inputController=input)
+    // Live binding: its removal (source closed) must disable follow/reattach immediately.
+    val binding=accessories.binding(id)
+    val owner=binding?.owner
+    val policy=binding?.policy
+    val windows by host.registry.windows.collectAsStateWithLifecycle()
+    val ownerOpen=owner?.let {windows[it]?.state}?.let {it==WindowState.OPEN || it==WindowState.OPENING}==true
+    val full=host.workspace.state.value.mode==WorkspaceMode.IMMERSIVE
+    fun changePolicy(value: ShellAccessoryPolicy) {
+        if(value==policy)return
+        if(!host.setAccessoryPolicy(id,value))
+            android.widget.Toast.makeText(context,R.string.translation_policy_failed,android.widget.Toast.LENGTH_SHORT).show()
+    }
+    val colors=workspaceComponentColors()
+    // design-style: opaque-root — one app-owned light surface, not a system glass window.
+    PicoTheme {Column(Modifier.fillMaxSize().clip(RoundedCornerShape(ShellDockAppearance.RootCorner)).background(shellDockSurfaceColor())) {
+        Column(Modifier.fillMaxWidth().padding(horizontal=8.dp,vertical=4.dp),
+            verticalArrangement=Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.translation_title),style=PicoTheme.typography.bodyMedium,
+                color=colors.labelPrimary,modifier=Modifier.padding(horizontal=4.dp))
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                translationPolicyOrder.forEach {choice ->
+                    val label=when(choice) {
+                        ShellAccessoryPolicy.FLEX -> R.string.translation_accessory_flex
+                        ShellAccessoryPolicy.DETACHED -> R.string.translation_accessory_detached
+                        ShellAccessoryPolicy.ANCHORED -> R.string.translation_accessory_anchored
+                        ShellAccessoryPolicy.FIXED -> R.string.translation_accessory_fixed
+                    }
+                    val needsOwner=choice==ShellAccessoryPolicy.FLEX || choice==ShellAccessoryPolicy.FIXED
+                    val tag=when(choice) {
+                        ShellAccessoryPolicy.FLEX -> "translation-policy-flex"
+                        ShellAccessoryPolicy.DETACHED -> "translation-policy-detached"
+                        ShellAccessoryPolicy.ANCHORED -> "translation-policy-anchored"
+                        ShellAccessoryPolicy.FIXED -> "translation-attach"
+                    }
+                    WorkspaceButton(onClick={changePolicy(choice)},enabled=full && (!needsOwner || ownerOpen) &&
+                        (choice!=ShellAccessoryPolicy.FIXED || state.visible),
+                        colors=shellDockSelectedColors(policy==choice),size=ButtonDefaults.Small,
+                        contentPadding=PaddingValues(horizontal=6.dp),
+                        modifier=Modifier.weight(1f).semantics {testTag=tag}) {
+                        Text(stringResource(label),style=PicoTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            TranslationPanelBody(model,state,maxHeight,shortcut={false},modifier=Modifier.fillMaxSize(),reserveResizeSpace=false,inputController=input)
+        }
+    }}
 }
 
 @Composable
@@ -48,72 +109,63 @@ internal fun HostedImage(file: File) {
 @Composable
 internal fun HostedMedia(host: SpatialWindowHost,id: WindowId,path: String?,benchmark: MediaBenchmarkDecode?) {
     val context=LocalContext.current
-    val state=remember(id) {HostedMediaState(context,path,benchmark)}
+    val state=remember(host,id) {host.contentSessions.media(id,path,benchmark)}
+    val binding=remember(state,context) {HostedMediaBinding(context,state)}
     val requestFrame=LocalModelHostFrameRequest.current
-    DisposableEffect(state,requestFrame) {state.requestFrame=requestFrame;onDispose {state.requestFrame={}}}
+    DisposableEffect(binding,requestFrame) {binding.requestFrame=requestFrame;onDispose {binding.close()}}
+    SideEffect {binding.update(state.snapshot)}
     val lifecycle=androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(state,lifecycle) {
-        var resume=false
+    // Only a real Stage/Activity pause pauses playback; park/unbind never does and never loses resume
+    // intent. The binding's epoch keeps a stale Activity from driving the newer producer.
+    DisposableEffect(binding,lifecycle) {
         val observer=androidx.lifecycle.LifecycleEventObserver {_,event ->
-            if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE) {
-                resume=state.snapshot.state==MediaPlaybackState.PLAYING
-                if(resume)state.command(MediaCommand.Pause)
-            } else if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME && resume) {resume=false;state.command(MediaCommand.Play)}
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_PAUSE)binding.pauseForLifecycle()
+            else if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME)binding.resumeFromLifecycle()
         }
         lifecycle.addObserver(observer)
-        onDispose {lifecycle.removeObserver(observer);state.close()}
+        onDispose {lifecycle.removeObserver(observer)}
     }
-    MediaPlayerContent(context.filesDir,state.source,state.snapshot,videoView={state.view},
+    MediaPlayerContent(context.filesDir,state.source,state.snapshot,videoView={binding.view},
         chooseFile={entry,subtitle ->state.choose(entry,subtitle)},command={state.command(it)},visibleFiles={},edgePx=0,cornerPx=8)
 }
 
-private class HostedMediaState(val context: android.content.Context,path: String?,private val benchmark: MediaBenchmarkDecode?) : AutoCloseable {
-    private val access=androidMediaSources(context)
-    var source by mutableStateOf(path?.let {runCatching {access.resolve(it)}.getOrNull()})
-        private set
-    var snapshot by mutableStateOf(if(path!=null && source==null)
-        MediaPlaybackSnapshot(MediaPlaybackState.ERROR,error="media-source-unavailable")
-        else MediaPlaybackSnapshot(MediaPlaybackState.IDLE))
-        private set
+/** Presentation binding only. The controller and business snapshot stay in HostContentSessions. */
+private class HostedMediaBinding(context: android.content.Context,private val session: HostedMediaSession) : AutoCloseable {
     val view=TextureView(context).apply {isOpaque=false}
     var requestFrame: ()->Unit = {}
+    private val epoch=session.bind()
     private var surface: Surface?=null
-    private var controller: HostMediaController?=null
-    private var releasingController: HostMediaController?=null
+    private var texture: SurfaceTexture?=null
+    private var output=0L
     private var closed=false
-    private var switching=false
-    private var bufferWidth=0
-    private var bufferHeight=0
+    private var snapshot=session.snapshot
     init {
         view.surfaceTextureListener=object: TextureView.SurfaceTextureListener {
-            override fun onSurfaceTextureAvailable(texture: SurfaceTexture,width: Int,height: Int) {
-                if(bufferWidth>0 && bufferHeight>0)texture.setDefaultBufferSize(bufferWidth,bufferHeight)
-                surface=Surface(texture);start()
+            override fun onSurfaceTextureAvailable(value: SurfaceTexture,width: Int,height: Int) {
+                if(closed)return
+                texture=value
+                if(snapshot.width>0 && snapshot.height>0)value.setDefaultBufferSize(snapshot.width,snapshot.height)
+                val created=Surface(value);surface=created
+                output=session.attach(epoch,created)
             }
             override fun onSurfaceTextureSizeChanged(texture: SurfaceTexture,width: Int,height: Int) {layoutVideo()}
-            override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {requestFrame()}
+            override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {if(!closed)requestFrame()}
             override fun onSurfaceTextureDestroyed(texture: SurfaceTexture): Boolean {
-                val old=surface;surface=null
-                (controller?:releasingController)?.attachSurface(null) {old?.release();texture.release()}?:run {old?.release();texture.release()}
+                if(output==0L)return true
+                detach()
                 return false
             }
         }
     }
-    private fun start() {
-        if(closed || switching)return
-        val output=surface?:return
-        val file=source?:return
-        if(controller!=null) {controller?.attachSurface(output);return}
-        controller=HostMediaControllerFactory.create(context,file,output,benchmark) {value ->
-            if(!closed) {
-                snapshot=value
-                if(value.width>0 && value.height>0 && (bufferWidth!=value.width || bufferHeight!=value.height)) {
-                    bufferWidth=value.width;bufferHeight=value.height
-                    view.surfaceTexture?.setDefaultBufferSize(value.width,value.height)
-                }
-                layoutVideo()
-            }
-        }
+    /** This exact binding's producer epoch owns any lifecycle pause it observed. */
+    fun pauseForLifecycle() {session.pauseForLifecycle(epoch)}
+    fun resumeFromLifecycle() {session.resumeFromLifecycle(epoch)}
+    fun update(value: MediaPlaybackSnapshot) {
+        if(closed)return
+        val resized=snapshot.width!=value.width || snapshot.height!=value.height
+        snapshot=value
+        if(resized && value.width>0 && value.height>0)texture?.setDefaultBufferSize(value.width,value.height)
+        layoutVideo()
     }
     private fun layoutVideo() {
         if(view.width<=0 || view.height<=0 || snapshot.width<=0 || snapshot.height<=0)return
@@ -123,22 +175,11 @@ private class HostedMediaState(val context: android.content.Context,path: String
         val sy=if(videoRatio>viewRatio)viewRatio/videoRatio else 1f
         view.setTransform(Matrix().apply {setScale(sx,sy,view.width/2f,view.height/2f)})
     }
-    fun command(command: MediaCommand) {if(!closed)controller?.execute(command)}
-    fun choose(entry: MediaBrowserEntry,subtitle: Boolean) {
-        if(closed || switching)return
-        val file=runCatching {access.resolve(entry.relativePath,subtitle)}.getOrNull()?:return
-        if(subtitle) {command(MediaCommand.AddExternalSubtitle(entry.relativePath));return}
-        switching=true
-        val previous=controller;controller=null;releasingController=previous
-        fun next() {if(releasingController===previous)releasingController=null;if(!closed) {source=file;snapshot=MediaPlaybackSnapshot(MediaPlaybackState.PREPARING);switching=false;start()}}
-        if(previous!=null)previous.release {next()} else next()
+    private fun detach() {
+        val oldSurface=surface;val oldTexture=texture;val token=output
+        surface=null;texture=null;output=0L
+        if(token!=0L)session.detach(token) {oldSurface?.release();oldTexture?.release()}
+        else {oldSurface?.release();oldTexture?.release()}
     }
-    override fun close() {
-        if(closed)return
-        closed=true
-        requestFrame={}
-        val previous=controller?:releasingController;controller=null;releasingController=previous
-        val old=surface;surface=null
-        if(previous!=null)previous.release {if(releasingController===previous)releasingController=null;old?.release()}else old?.release()
-    }
+    override fun close() {if(closed)return;closed=true;requestFrame={};detach()}
 }

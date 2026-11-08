@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -24,8 +25,8 @@ internal object ComparisonColors {
 fun RenderComparisonBody() {
     val phase=remember {mutableFloatStateOf(0f)}
     val pulse=remember {mutableFloatStateOf(0f)}
-    var paused by remember {mutableStateOf(false)}
-    var fast by remember {mutableStateOf(false)}
+    var paused by rememberSaveable {mutableStateOf(false)}
+    var fast by rememberSaveable {mutableStateOf(false)}
     val currentPaused by rememberUpdatedState(paused)
     val currentFast by rememberUpdatedState(fast)
     val lifecycle=LocalLifecycleOwner.current.lifecycle
@@ -60,6 +61,6 @@ class RenderComparisonActivity : ComponentActivity() {
         id=WindowId(raw);bindWindowLabel(host.registry,checkNotNull(id))
         host.registry.onContainerOpened(checkNotNull(id));spatialDelegate.setSpatialContent()
     }
-    @Composable fun DemoContent() {PicoTheme {RenderComparisonBody()}}
+    @Composable fun DemoContent() {id?.let {window ->host.contentSessions.Content(window) {PicoTheme {RenderComparisonBody()}}}}
     override fun onDestroy() {if(!isChangingConfigurations)id?.let(host::onHostWindowDestroyed);super.onDestroy()}
 }

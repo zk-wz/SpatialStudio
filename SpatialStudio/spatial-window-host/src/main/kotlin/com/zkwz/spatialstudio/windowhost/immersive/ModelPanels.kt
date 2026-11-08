@@ -20,10 +20,16 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.pico.spatial.core.math.Quat
+import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.cos
 import kotlin.math.sin
+
+/** Stable semantic identity for the attached translation panel; never derived from titles. */
+internal const val TRANSLATION_ACCESSORY_PANEL_KEY = "translation"
 
 /** Shared by panel counterparts; the caller owns visibility, the registry owns exit lifetime. */
 data class WorkspacePanelMotion(val enterMillis: Int = 180, val exitMillis: Int = 120,
@@ -43,6 +49,35 @@ internal data class ModelPanelPresentation(
     val placement: ModelPanelPlacement?, val motion: WorkspacePanelMotion, val popup: ModelPopupPlacement?,
     val dismissOnBack: Boolean, val dismissOnOutside: Boolean,
 )
+/**
+ * Final parent-local bounds of one attached panel, derived only from its target transform and real
+ * geometry: no Entity, View or flow. Animation keeps the same target, so only a genuine change
+ * rebuilds the rectangle and the owner performs one geometry reflow.
+ */
+internal class ModelPanelEnvelope {
+    var rect: ShellFrameRect?=null
+        private set
+    private var geometry: ModelGeometry?=null
+    private var px=0f;private var py=0f;private var pz=0f
+    private var sx=1f;private var sy=1f;private var sz=1f
+    private var qx=0f;private var qy=0f;private var qz=0f;private var qw=1f
+
+    /** True only when the target envelope changed; an unchanged target is an O(1) no-allocation miss. */
+    fun update(geometry: ModelGeometry,position: Vector3,scale: Vector3,rotation: Quat): Boolean {
+        if(this.geometry===geometry && position.x==px && position.y==py && position.z==pz &&
+            scale.x==sx && scale.y==sy && scale.z==sz &&
+            rotation.x==qx && rotation.y==qy && rotation.z==qz && rotation.w==qw) return false
+        val halfX=rotation.rotateVector(Vector3(geometry.widthM*scale.x/2f,0f,0f))
+        val halfY=rotation.rotateVector(Vector3(0f,geometry.heightM*scale.y/2f,0f))
+        val rx=abs(halfX.x)+abs(halfY.x)
+        val ry=abs(halfX.y)+abs(halfY.y)
+        rect=ShellFrameRect(position.x-rx,position.y-ry,position.x+rx,position.y+ry)
+        this.geometry=geometry;px=position.x;py=position.y;pz=position.z
+        sx=scale.x;sy=scale.y;sz=scale.z;qx=rotation.x;qy=rotation.y;qz=rotation.z;qw=rotation.w
+        return true
+    }
+}
+
 internal class ModelPanelEntry(
     val key: Any,
     val owner: WindowId?,
@@ -57,6 +92,7 @@ internal class ModelPanelEntry(
     val parentKey: Any? = null,
     dismissOnBack: Boolean = true,
     dismissOnOutside: Boolean = false,
+    val semanticKey: String? = null,
 ) {
     var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside))
         internal set
@@ -71,6 +107,7 @@ internal class ModelPanelEntry(
     val dismissOnOutside get()=presentation.dismissOnOutside
     val occlusion=ModelOcclusionVisual()
     internal var occlusionGeometry: ModelGeometry?=null
+    val envelope=ModelPanelEnvelope()
     var size by mutableStateOf(IntSize.Zero)
     var alpha by mutableFloatStateOf(0f)
     var visualProgress by mutableFloatStateOf(0f)
@@ -82,7 +119,7 @@ internal class ModelPanelEntry(
     var pixelsPerDp = 1f
     var density by mutableStateOf<androidx.compose.ui.unit.Density>(androidx.compose.ui.unit.Density(1f))
 }
-internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val clearOwnerFocus: (WindowId) -> Unit = {},val hoverOwner: (WindowId)->Unit = {}) {
+internal class ModelPanelRegistry(val activateOwner: (WindowId) -> Unit = {},val clearOwnerFocus: (WindowId) -> Unit = {}) {
     val entries = mutableStateMapOf<Any, ModelPanelEntry>()
     private var nextOrder=0L
     val ownerGeometries=mutableStateMapOf<WindowId,ModelGeometry>()
@@ -159,10 +196,11 @@ internal val LocalModelPanelContext = staticCompositionLocalOf<ModelPanelContext
 @Composable
 internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM: Float? = .46f, onDismiss: (() -> Unit)? = null,
     placement: ModelPanelPlacement? = null, motion: WorkspacePanelMotion = WorkspacePanelMotion(),
-    popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false, content: @Composable () -> Unit) {
+    popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false,
+    semanticKey: String? = null, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
-    val key = remember(context.owner,context.panelKey,callSite) {"model-panel-${context.owner?.raw}-${context.panelKey}-$callSite"}
+    val key = remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
     val latest by rememberUpdatedState(content)
     val dismiss by rememberUpdatedState(onDismiss)
     val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
@@ -170,7 +208,7 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
         placement,motion,popup,dismissOnBack,dismissOnOutside)
     // Placement, sizing and policy updates keep content, animation and descendants mounted.
     val entry = remember(context.registry, key) {
-        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside)
+        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey)
     }
     val density=LocalDensity.current
     SideEffect {entry.pixelsPerDp=density.density;entry.density=density;context.registry.configure(entry,presentation)}
@@ -254,8 +292,6 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
                     awaitPointerEventScope {while(true) {
                         val event=awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue
-                        if((event.type==androidx.compose.ui.input.pointer.PointerEventType.Enter || event.type==androidx.compose.ui.input.pointer.PointerEventType.Move) &&
-                            event.changes.any {it.type==androidx.compose.ui.input.pointer.PointerType.Mouse})entry.owner?.let(registry.hoverOwner)
                         val blocked=!ownerInteractive || registry.blocked(entry)
                         if(event.changes.any {it.pressed && !it.previousPressed}) {
                             registry.dismissOutside(entry.owner,entry.key)

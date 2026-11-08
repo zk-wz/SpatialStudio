@@ -98,6 +98,8 @@ class FileManagerActivity : ComponentActivity() {
         }
     }
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (provider.windowHost.desktopShortcutPresses.consumeExisting(event.keyCode, event.downTime,
+                event.action == android.view.KeyEvent.ACTION_UP, event.repeatCount > 0)) return true
         if (screenshotController()?.key(event) == true) return true
         // Focused text fields retain text editing, including Delete and clipboard shortcuts.
         if (currentFocus?.onCheckIsTextEditor() != true && !pathEditing && model.fileShortcut(event)) return true

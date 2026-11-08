@@ -21,6 +21,9 @@ internal class TranslationSessions(private val factory: ViewModelProvider.Factor
         check(target !in owners)
         owners[target] = checkNotNull(owners.remove(source))
     }
+    /** Reads an existing session without attaching an endpoint or creating a store. */
+    fun existing(id: WindowId): TranslationViewModel? =
+        owners[id]?.let { ViewModelProvider(it, factory)[TranslationViewModel::class.java] }
     fun close(id: WindowId) { owners.remove(id)?.viewModelStore?.clear() }
     fun owns(id: WindowId, model: TranslationViewModel): Boolean = owners[id]?.let {
         ViewModelProvider(it, factory)[TranslationViewModel::class.java] === model

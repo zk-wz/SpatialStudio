@@ -4,99 +4,335 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 
-/** Stage-owned recovery entry: it cannot be closed or minimized along with application models. */
+/** Bounded, single-line display title shared by the window and desktop pages. */
+internal fun modelWindowTitle(records: Map<WindowId, WindowRecord>, id: WindowId, fallback: String): String {
+    val record = records[id]
+    return record?.applicationName?.takeIf { it.isNotBlank() }
+        ?: record?.title?.takeIf { it.isNotBlank() }
+        ?: fallback
+}
+
+private enum class DockMode { WINDOWS, DESKTOP, ENVIRONMENTS }
+
+/** Header is a quiet title plus counts; the mode entry states the real current product state. */
 @Composable
-internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Unit) {
-    val provider=LocalContext.current.applicationContext as SpatialWindowHostProvider
-    val environments=provider.immersiveEnvironments
-    val workspace by scene.host.workspace.state.collectAsStateWithLifecycle()
-    val comparisons=provider.renderComparisonControls
-    var showEnvironments by remember { mutableStateOf(false) }
-    val raster=rememberModelHostRaster(scene,ImmersiveScene.DOCK_KEY,ImmersiveScene.DOCK_ID)
-    val visual=scene.windows[ImmersiveScene.DOCK_ID]?.occlusion?:return
-    val windows by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.windows.values.filter {it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent}}}
-    ModelRasterScope(raster) {
-        val colors=workspaceComponentColors()
-        Column(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.dock.measure").modelOcclusionLayer(visual,raster){1f}.workspacePanelBackground(RoundedCornerShape(16.dp)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(colors=workspaceButtonColors(),onClick={showEnvironments=false},enabled=showEnvironments,
-                    modifier=Modifier.weight(1f),size=ButtonDefaults.Small) { Text(stringResource(R.string.model_window_list)) }
-                if(environments!=null) Button(colors=workspaceButtonColors(),onClick={showEnvironments=true},enabled=!showEnvironments,
-                    modifier=Modifier.weight(1f),size=ButtonDefaults.Small) { Text(stringResource(R.string.model_environments)) }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(colors=workspaceButtonColors(),onClick = { scene.restore(ImmersiveScene.MANAGEMENT_ID) }, modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
-                    Text(stringResource(R.string.model_management))
-                }
-                Button(colors=workspaceButtonColors(),onClick = { scene.restore(ImmersiveScene.MANAGEMENT_ID); onOpenApplications() }, modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
-                    Text(stringResource(R.string.model_applications))
-                }
-            }
-            comparisons?.let {RenderComparisonPanelButtons(it)}
-            if(showEnvironments && environments!=null) ModelEnvironmentPicker(environments,transitioning=workspace.switching)
-            else {
-              Text(stringResource(R.string.model_window_list_hint), color = colors.labelPrimary)
-              val scroll = rememberLazyListState()
-              LazyColumn(Modifier.weight(1f).fillMaxWidth().workspaceScrollMotion(scroll), state = scroll, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(windows, key = { it.id.raw }) { window ->
-                    ModelWindowListRow(scene,window)
-                }
-              }
+private fun DockHeader(
+    windowCount: Int,
+    contextCount: Int,
+    mode: ShellDesktopMode,
+    onOpenDesktop: () -> Unit,
+) {
+    val colors = workspaceComponentColors()
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.ListGap)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.desktop_dock_title), Modifier.weight(1f),
+                style = PicoTheme.typography.titleSmall, color = colors.labelPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.desktop_header_count, windowCount, contextCount),
+                style = PicoTheme.typography.bodySmall, color = colors.labelSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Button(
+            colors = shellDockSelectedColors(mode != ShellDesktopMode.FREEFORM),
+            onClick = onOpenDesktop,
+            modifier = Modifier.fillMaxWidth(),
+            size = ButtonDefaults.Small,
+            contentPadding = ShellDockAppearance.RowActionPadding,
+        ) {
+            Text(stringResource(R.string.desktop_entry, stringResource(mode.productNameRes())),
+                Modifier.weight(1f), style = PicoTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun DockModeRow(activeMode: DockMode, showEnvironments: Boolean, onSelect: (DockMode) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+        DockMode.entries.forEach { mode ->
+            if (mode == DockMode.ENVIRONMENTS && !showEnvironments) return@forEach
+            Button(
+                colors = shellDockSelectedColors(activeMode == mode),
+                onClick = { onSelect(mode) },
+                modifier = Modifier.weight(1f),
+                size = ButtonDefaults.Small,
+                contentPadding = PaddingValues(horizontal = 4.dp),
+            ) {
+                Text(stringResource(mode.labelRes()), style = PicoTheme.typography.labelMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
 }
 
-/** Registry and status changes belong to one row, not the recovery panel's root. */
+private fun DockMode.labelRes(): Int = when (this) {
+    DockMode.WINDOWS -> R.string.desktop_dock_windows
+    DockMode.DESKTOP -> R.string.desktop_page_title
+    DockMode.ENVIRONMENTS -> R.string.desktop_dock_environments
+}
+
+/**
+ * Pure workbench UI content: the Stage host owns raster, geometry and density. Listing reads the
+ * business registry, so parked and minimized windows stay recoverable even when no [ModelWindow]
+ * presentation currently exists. Window and desktop pages share one selection owner.
+ */
 @Composable
-private fun ModelWindowListRow(scene: ImmersiveScene,window: ModelWindow) {
-    val registry=scene.host.registry
-    val titles=remember(registry,window) {registry.windows.map {it[window.id].listTitle()}.distinctUntilChanged()}
-    val title by titles.collectAsStateWithLifecycle(initialValue=registry.windows.value[window.id].listTitle())
-    val status by remember(window) {derivedStateOf(structuralEqualityPolicy()) {
-        if(window.resizePhase==ModelResizeMotion.Phase.FAILED)R.string.model_waiting_frame
-        else if(window.minimized)R.string.model_restore else R.string.model_show
-    }}
-    Button(colors=workspaceButtonColors(),onClick={scene.restore(window.id)},
-        modifier=Modifier.fillMaxWidth().modelMeasureTrace("ss.ui.dock.row_measure"),size=ButtonDefaults.Small) {
-        Text(title?:stringResource(R.string.model_application_window),
-            modifier=Modifier.weight(1f).modelMeasureTrace("ss.ui.dock.title_measure"),maxLines=1,overflow=TextOverflow.Ellipsis)
-        Spacer(Modifier.width(6.dp))
-        Text(stringResource(status),modifier=Modifier.modelMeasureTrace("ss.ui.dock.status_measure"))
+internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Unit) {
+    val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
+    val environments = provider.immersiveEnvironments
+    val comparisons = provider.renderComparisonControls
+    val records by scene.host.registry.windows.collectAsStateWithLifecycle()
+    val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    var mode by remember { mutableStateOf(DockMode.WINDOWS) }
+    var debugExpanded by remember { mutableStateOf(false) }
+    LaunchedEffect(scene.shell.preview) {
+        if (scene.shell.preview != null) mode = DockMode.DESKTOP
+    }
+    val windowIds = records.keys.filter { records[it]?.parentId == PARENT_ID_MAIN }
+    // One workbench owner for every page: the region face reads the same selection.
+    val selection = scene.workbenchSelection.selected
+    val toggle: (WindowId, Boolean) -> Unit = { id, checked -> scene.workbenchSelection.toggle(id, checked) }
+    val activeMode = if (mode == DockMode.ENVIRONMENTS && environments == null) DockMode.WINDOWS else mode
+    val applicationFallback = stringResource(R.string.model_application_window)
+    val contextCount = when (desktop.mode) {
+        ShellDesktopMode.FREEFORM -> 0
+        ShellDesktopMode.TILED -> desktop.rows.size
+        ShellDesktopMode.FOCUS -> desktop.tasks.size
+    }
+    // design-style: opaque-root Stage attachment: an app-owned quiet surface, not system glass.
+    Column(Modifier.fillMaxSize()
+            .workspacePanelBackground(RoundedCornerShape(ShellDockAppearance.RootCorner))
+            .padding(ShellDockAppearance.RootPadding),
+        verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.SectionGap)) {
+        DockHeader(
+            windowCount = windowIds.size,
+            contextCount = contextCount,
+            mode = desktop.mode,
+            onOpenDesktop = { mode = DockMode.DESKTOP },
+        )
+        DockModeRow(
+            activeMode = activeMode,
+            showEnvironments = environments != null,
+            onSelect = { mode = it },
+        )
+        when (activeMode) {
+            DockMode.ENVIRONMENTS -> if (environments != null) ModelEnvironmentPicker(environments)
+            DockMode.DESKTOP -> ShellDesktopControls(
+                scene = scene,
+                selected = selection,
+                onToggle = toggle,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+            DockMode.WINDOWS -> ShellWindowPage(
+                scene = scene,
+                records = records,
+                selection = selection,
+                mode = desktop.mode,
+                fallback = applicationFallback,
+                onToggle = toggle,
+                onClear = { scene.workbenchSelection.clear() },
+            )
+        }
+        if (debugExpanded && comparisons != null) RenderComparisonPanelButtons(comparisons)
+        DockFooter(
+            showDebug = comparisons != null,
+            debugExpanded = debugExpanded,
+            onOpenManagement = { scene.restore(ImmersiveScene.MANAGEMENT_ID) },
+            onOpenApplications = {
+                scene.restore(ImmersiveScene.MANAGEMENT_ID)
+                onOpenApplications()
+            },
+            onToggleDebug = { debugExpanded = !debugExpanded },
+        )
     }
 }
-private fun WindowRecord?.listTitle(): String?=
-    this?.applicationName?.takeIf {it.isNotBlank()}?:this?.title?.takeIf {it.isNotBlank()}
+
+/**
+ * Each registry window gets a readable title, a real state caption and one restore/show action.
+ * The selection summary stays fixed; every scope action is a full-width row in the same bounded
+ * list, so no four-way squeeze and every affected window stays scrollable.
+ */
+@Composable
+private fun ColumnScope.ShellWindowPage(
+    scene: ImmersiveScene,
+    records: Map<WindowId, WindowRecord>,
+    selection: Set<WindowId>,
+    mode: ShellDesktopMode,
+    fallback: String,
+    onToggle: (WindowId, Boolean) -> Unit,
+    onClear: () -> Unit,
+) {
+    val colors = workspaceComponentColors()
+    if (selection.isNotEmpty()) {
+        Row(Modifier.fillMaxWidth().padding(bottom = ShellDockAppearance.ListGap),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+            Text(stringResource(R.string.desktop_selected, selection.size), Modifier.weight(1f),
+                style = PicoTheme.typography.bodySmall, color = colors.labelSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Button(colors = shellDockQuietButtonColors(), onClick = onClear,
+                size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
+                Text(stringResource(R.string.desktop_clear_selection),
+                    style = PicoTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
+    }
+    LazyColumn(Modifier.fillMaxWidth().weight(1f),
+        verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.ListGap)) {
+        if (selection.isNotEmpty()) selectionActionItems(scene, selection, mode)
+        if (records.isEmpty()) {
+            item("window-empty") {
+                Text(stringResource(R.string.model_window_list_hint), style = PicoTheme.typography.bodySmall,
+                    color = colors.labelSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        items(records.keys.toList(), key = { "window-${it.raw}" }) { id ->
+            ShellWindowRow(
+                scene = scene,
+                id = id,
+                records = records,
+                title = modelWindowTitle(records, id, fallback),
+                selected = id in selection,
+                onSelectedChange = { onToggle(id, it) },
+            )
+        }
+    }
+}
+
+/** Selected windows enter a managed desktop through the shared command owners, one row at a time. */
+private fun LazyListScope.selectionActionItems(
+    scene: ImmersiveScene,
+    selection: Set<WindowId>,
+    mode: ShellDesktopMode,
+) {
+    item("selection-boundless") {
+        DesktopScopeAction(
+            label = R.string.desktop_mode_boundless,
+            caption = stringResource(when (mode) {
+                ShellDesktopMode.FREEFORM -> R.string.desktop_scope_local
+                ShellDesktopMode.TILED -> R.string.desktop_join_workspace
+                ShellDesktopMode.FOCUS -> R.string.desktop_scope_global_switch
+            }),
+            onClick = { scene.shell.organizeSelection(ShellDesktopMode.TILED, selection.toList()) },
+        )
+    }
+    item("selection-focus") {
+        DesktopScopeAction(
+            label = R.string.desktop_create_focus_task,
+            caption = stringResource(
+                if (mode == ShellDesktopMode.TILED) R.string.desktop_scope_global_switch
+                else R.string.desktop_scope_create_task),
+            onClick = { scene.shell.organizeSelection(ShellDesktopMode.FOCUS, selection.toList()) },
+        )
+    }
+    // Merging into the current task is a focus-desktop action only; a tiled band has no task.
+    if (mode == ShellDesktopMode.FOCUS) item("selection-current-task") {
+        DesktopScopeAction(
+            label = R.string.desktop_add_current_task,
+            caption = null,
+            onClick = { scene.shell.addToCurrentTask(selection.toList()) },
+        )
+    }
+}
+
+@Composable
+private fun ShellWindowRow(
+    scene: ImmersiveScene,
+    id: WindowId,
+    records: Map<WindowId, WindowRecord>,
+    title: String,
+    selected: Boolean,
+    onSelectedChange: (Boolean) -> Unit,
+) {
+    val colors = workspaceComponentColors()
+    val window = scene.windows[id]
+    val minimized = window?.minimized == true
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        WorkspaceCheckbox(checked = selected, onCheckedChange = onSelectedChange)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = PicoTheme.typography.bodyMedium, color = colors.labelPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(desktopWindowState(scene, id, records), style = PicoTheme.typography.bodySmall,
+                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if(records[id]?.contentSource!=WindowContentSource.HOST_TRANSLATION) {
+            val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
+            Button(colors = shellDockQuietButtonColors(), onClick = { scene.toggleTranslation(id) },
+                enabled = provider.translationPreferences.enabled && !scene.panels.modal(id),
+                size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
+                Text(stringResource(R.string.translation_title), style = PicoTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
+        Button(colors = shellDockQuietButtonColors(), onClick = { scene.restore(id) },
+            size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
+            Text(stringResource(if (window == null || minimized) R.string.model_restore else R.string.model_show),
+                style = PicoTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+/** Management/App Center shortcuts and the collapsed debug tools share one quiet footer row. */
+@Composable
+private fun DockFooter(
+    showDebug: Boolean,
+    debugExpanded: Boolean,
+    onOpenManagement: () -> Unit,
+    onOpenApplications: () -> Unit,
+    onToggleDebug: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+        Button(colors = shellDockQuietButtonColors(), onClick = onOpenManagement,
+            modifier = Modifier.weight(1f), size = ButtonDefaults.Small,
+            contentPadding = ShellDockAppearance.RowActionPadding) {
+            Text(stringResource(R.string.model_management), style = PicoTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Button(colors = shellDockQuietButtonColors(), onClick = onOpenApplications,
+            modifier = Modifier.weight(1f), size = ButtonDefaults.Small,
+            contentPadding = ShellDockAppearance.RowActionPadding) {
+            Text(stringResource(R.string.model_applications), style = PicoTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (showDebug) Button(colors = shellDockSelectedColors(debugExpanded), onClick = onToggleDebug,
+            size = ButtonDefaults.Small, contentPadding = ShellDockAppearance.RowActionPadding) {
+            Text(stringResource(R.string.desktop_debug), style = PicoTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
 
 @Composable
 private fun RenderComparisonPanelButtons(controls: RenderComparisonControls) {
     val opening by controls.opening.collectAsStateWithLifecycle()
     val scope=rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    var failed by remember {mutableStateOf(false)}
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
         RenderComparisonKind.entries.forEach {kind ->
-            Button(colors=workspaceButtonColors(),enabled=kind !in opening,
-                onClick={scope.launch {controls.open(kind)}},modifier=Modifier.weight(1f),size=ButtonDefaults.Small) {
-                Text(if(kind in opening)"正在打开…" else if(kind==RenderComparisonKind.HOST)"Host 对照" else "Linux 对照")
+            Button(onClick={scope.launch {failed=false;failed=!controls.open(kind)}},
+                enabled=kind !in opening,modifier=Modifier.weight(1f),size=ButtonDefaults.Small,
+                colors=shellDockQuietButtonColors()) {
+                Text(if(kind==RenderComparisonKind.HOST)"Host" else "Linux",style=PicoTheme.typography.labelMedium)
             }
         }
     }
+    if(failed)Text(stringResource(R.string.desktop_reject_presentation_unavailable),
+        style=PicoTheme.typography.bodySmall,color=workspaceComponentColors().labelSecondary)
 }
