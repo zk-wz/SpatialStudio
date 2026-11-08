@@ -118,6 +118,18 @@ class ShellComponentsTest {
             ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, held.copy(modal = true)))
     }
 
+    @Test fun failedBodyReplacementDoesNotDisableTheCommittedFreeFrameOrCertifyBodyInput() {
+        val failed=context(ShellComponentRole.FREE_WINDOW,ready=false,handleReady=true).copy(frameReady=true)
+        assertEquals(ShellComponentExposure.DISCOVERY,ShellComponents.resolve(ShellComponentKind.FREE_FRAME,failed))
+        assertEquals(ShellComponentExposure.INTERACTIVE,ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed))
+        assertEquals(ShellComponentExposure.INTERACTIVE,ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS,failed))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(ShellComponentKind.BODY,failed))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed.copy(modal=true)))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed.copy(role=ShellComponentRole.MANAGED_MEMBER)))
+    }
+
     @Test fun previewRoleExposesOnlyAPreviewBinding() {
         val preview = context(ShellComponentRole.RACK_PREVIEW)
         assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.PREVIEW, preview))

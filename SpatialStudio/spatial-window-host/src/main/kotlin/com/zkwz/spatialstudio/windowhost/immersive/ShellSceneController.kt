@@ -220,17 +220,19 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val waiting=transitions.preparing(window.id) || presentationBlocked(window.id) ||
             follow?.let {transitions.preparing(it) || presentationBlocked(it)}==true
         val ready=pixelsReady && !waiting && window.id !in outgoing && window.desktopAlpha>.15f
-        // The title handle needs its own real GPU frame; a managed member's body may already be interactive.
-        val handleReady=ready && (!window.managed || window.dragHandlePrepared)
+        val frameReady=window.committedContentSize!=null && !window.resizeMotion.busy &&
+            !waiting && window.id !in outgoing && window.desktopAlpha>.15f
+        // Pixels and hit readiness are independent: a failed body replacement must not erase its handle.
+        val handleReady=(if(window.managed)ready else frameReady) && window.dragHandlePrepared
         val visible = window.placed && !window.minimized && window.root.enabled
         val selected = state.selected == window.id
         val modal = scene.panels.modal(window.id)
         val blocked=scene.hasDependentWindow(window.id)
         val capture = scene.interactions.capture?.window == window.id
         val old = contexts[window.id]
-        if (old != null && old.role==role && old.ready==ready && old.handleReady==handleReady && old.visible==visible && old.selected==selected && old.arranging==state.arranging &&
+        if (old != null && old.role==role && old.ready==ready && old.frameReady==frameReady && old.handleReady==handleReady && old.visible==visible && old.selected==selected && old.arranging==state.arranging &&
             old.modal==modal && old.captured==capture && old.managementBlocked==blocked)return old
-        return ShellComponentContext(role,ready,visible,selected,state.arranging,modal,capture,blocked,handleReady).also { contexts[window.id]=it }
+        return ShellComponentContext(role,ready,visible,selected,state.arranging,modal,capture,blocked,handleReady,frameReady).also { contexts[window.id]=it }
     }
     fun chromeExposure(window: ModelWindow,part: ModelChromePart): ShellComponentExposure =
         scene.componentExposure(scene.chromeKey(window.id,part),window.id)

@@ -243,7 +243,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     fun exposure(control: ModelControl)=part(control)?.exposure?:ShellComponentExposure.NONE
 
     init {
-        add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,0f,false,1,
+        add(ModelControl.DRAG,ShellFrameLayout.HANDLE_VISUAL_WIDTH,ShellFrameLayout.HANDLE_VISUAL_WIDTH,.62f,false,1,
             ModelContours.pill(ShellFrameLayout.HANDLE_VISUAL_HEIGHT/(2f*ShellFrameLayout.HANDLE_VISUAL_WIDTH)),
             HANDLE_COLOR,1.08f)
         add(ModelControl.MOVE_TOP,1f,1f,0f,false,-1,ModelContours.edgeHorizontal,EDGE_COLOR,1f)
@@ -266,6 +266,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         scene.targets[hit]=ModelHit(window,control)
         visual.components.set(OpacityControllerComponent(baseAlpha))
         val appearance=when(control) {
+            ModelControl.DRAG ->ModelControlAppearance.HANDLE
             ModelControl.MOVE_TOP,ModelControl.MOVE_BOTTOM ->ModelControlAppearance.GLOW_HORIZONTAL
             ModelControl.MOVE_LEFT,ModelControl.MOVE_RIGHT ->ModelControlAppearance.GLOW_VERTICAL
             else ->ModelControlAppearance.GLOW_CORNER
@@ -326,7 +327,13 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
 
     private fun refreshEnabled() {
         val fixed=window.sizing.isFullyFixed
-        parts.forEach {it.hit.enabled=(it.exposure==ShellComponentExposure.INTERACTIVE || it.exposure==ShellComponentExposure.DISCOVERY) && !(it.corner && fixed)}
+        parts.forEach {
+            // The title is a visual child of the permanent drag owner. Its collision lease, not
+            // the parent Entity's enabled bit, gates input while those pixels are still visible.
+            it.hit.enabled=(if(it.control==ModelControl.DRAG)it.exposure!=ShellComponentExposure.NONE
+                else it.exposure==ShellComponentExposure.INTERACTIVE || it.exposure==ShellComponentExposure.DISCOVERY) &&
+                !(it.corner && fixed)
+        }
     }
 
     /** Positions are recomputed when the body geometry, the fixed policy, managed role or chrome changes. */
@@ -498,7 +505,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
 
     private fun present(p: Part) {
         val gpu=p.gpu?:ModelControlVisual(executor,p.visual,scene.resources.controlSquareMesh(p.visualWidth),
-            scene.resources.takeControlTarget(),p.contours,p.color,p.appearance).also {
+            scene.resources.takeControlTarget(p.appearance),p.contours,p.color,p.appearance).also {
             p.gpu=it;scene.drawLayers.refresh(p.visual)
         }
         gpu.draw(p.occlusion.mask,p.occlusion.previousMask,p.occlusion.maskBlend,

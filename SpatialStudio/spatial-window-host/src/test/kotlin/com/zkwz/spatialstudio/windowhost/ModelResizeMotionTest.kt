@@ -32,8 +32,22 @@ class ModelResizeMotionTest {
     @Test fun timeoutReportsFailureWithoutPretendingContentWasSubmitted() {
         val m=ModelResizeMotion();m.begin(0);m.release();m.advance(120_000_000)
         val ticket=m.commit(120_000_000);m.advance(8_120_000_000)
-        assertEquals(ModelResizeMotion.Phase.FAILED,m.phase);assertEquals(0f,m.alpha,0f)
+        assertEquals(ModelResizeMotion.Phase.FAILED,m.phase)
+        assertFalse(m.busy)
+        assertTrue(m.canBegin)
         assertTrue(m.frame(ticket,9_000_000_000))
+    }
+    @Test fun aNewResizeSupersedesTheFailedTicketWithoutCertifyingItsMissingFrame() {
+        val m=ModelResizeMotion();m.begin(0);m.release();m.advance(120_000_000)
+        val failed=m.commit(120_000_000);m.advance(8_120_000_000)
+        m.advance(20_000_000_000)
+        assertEquals(ModelResizeMotion.Phase.FAILED,m.phase)
+        assertTrue(m.begin(20_000_000_000))
+        assertFalse(m.frame(failed,20_010_000_000))
+        m.release();m.advance(20_120_000_000)
+        val next=m.commit(20_120_000_000)
+        assertEquals(ModelResizeMotion.Phase.WAITING_FRAME,m.phase)
+        assertTrue(m.frame(next,20_130_000_000))
     }
     @Test fun pausedWindowDoesNotTimeOutBecauseItWasMinimized() {
         val m=ModelResizeMotion();m.begin(0);m.release();m.advance(120_000_000);m.commit(120_000_000)

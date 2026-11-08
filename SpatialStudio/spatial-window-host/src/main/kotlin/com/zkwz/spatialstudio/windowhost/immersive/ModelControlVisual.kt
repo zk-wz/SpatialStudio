@@ -85,8 +85,19 @@ internal object ModelContours {
 }
 
 /** Unbound GPU resources have no input identity and transfer to exactly one control visual. */
-internal class ModelControlTarget : AutoCloseable {
-    val texture=ModelRenderTrace.section("ss.control.texture_create") {SurfaceRenderTexture(64,64).also {it.toGlobal()}}
+internal class ModelControlTarget(val appearance: ModelControlAppearance) : AutoCloseable {
+    val width=when(appearance) {
+        ModelControlAppearance.GLOW_HORIZONTAL ->512
+        ModelControlAppearance.HANDLE ->256
+        ModelControlAppearance.GAZE_DOT ->64
+        else ->128
+    }
+    val height=when(appearance) {
+        ModelControlAppearance.GLOW_VERTICAL ->512
+        ModelControlAppearance.HANDLE,ModelControlAppearance.GAZE_DOT ->64
+        else ->128
+    }
+    val texture=ModelRenderTrace.section("ss.control.texture_create") {SurfaceRenderTexture(width,height).also {it.toGlobal()}}
     val surface=ModelRenderTrace.section("ss.control.surface_acquire") {checkNotNull(texture.acquireSurface())}
     val material=ModelRenderTrace.section("ss.control.material_create") {VideoMaterial(BlendingMode.TRANSPARENT,VideoDimensionMode.MONO,MaterialCullingMode.NONE,Color4(0f,0f,0f,0f)).also {
         it.bindSurfaceRenderTexture(texture);it.setDepthTest(false);it.setDepthWrite(false);it.toGlobal()
@@ -113,6 +124,7 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
     @Volatile private var drawn=false
     val prepared get()=drawn
     @Volatile private var closed=false
+    @Volatile private var failed=false
     @Volatile private var requested=Frame(null,null,1f)
     private val queued=java.util.concurrent.atomic.AtomicBoolean(false)
     init {entity.components.set(VideoComponent(mesh,material));draw(null)}
@@ -126,36 +138,48 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
         enqueue()
     }
     private fun enqueue() {
-        if(closed || drawn && applied==requested || !queued.compareAndSet(false,true))return
+        if(closed || failed || drawn && applied==requested || !queued.compareAndSet(false,true))return
         executor.execute {
-            try {if(!closed)render(requested)}
-            finally {queued.set(false);if(!closed && applied!=requested)enqueue()}
+            val frame=requested
+            try {if(!closed)render(frame)}
+            finally {queued.set(false);if(!closed && !failed && requested!==frame)enqueue()}
         }
     }
     private fun render(frame: Frame) {
         val renderer=renderer?:ModelRenderTrace.section("ss.control.renderer_create") {
             HardwareRenderer().apply {setOpaque(false);setSurface(surface)}
         }.also {renderer=it}
-        val node=node?:RenderNode("window-control").apply {setPosition(0,0,64,64)}.also {node=it}
+        val width=target.width;val height=target.height
+        val node=node?:RenderNode("window-control").apply {setPosition(0,0,width,height)}.also {node=it}
         val mask=frame.mask
-        val canvas=node.beginRecording(64,64)
+        val canvas=node.beginRecording(width,height)
         canvas.drawColor(Color.TRANSPARENT,BlendMode.CLEAR)
-        val layer=canvas.saveLayer(0f,0f,64f,64f,null)
+        val layer=canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
+        val normalized=canvas.save()
+        canvas.scale(width/64f,height/64f)
         controlPaint.draw(canvas,frame.grabbed,frame.clipStart,frame.clipEnd)
+        canvas.restoreToCount(normalized)
         if(mask!=null || frame.previous!=null) {
-            maskPaint.shader=maskShader.shader(mask,64f,64f,previous=frame.previous,blend=frame.blend)
-            canvas.drawRect(0f,0f,64f,64f,maskPaint)
+            maskPaint.shader=maskShader.shader(mask,width.toFloat(),height.toFloat(),previous=frame.previous,blend=frame.blend)
+            canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),maskPaint)
         }
         canvas.restoreToCount(layer);node.endRecording()
         renderer.setContentRoot(node)
-        renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime()).syncAndDraw()
-        drawn=true;applied=frame
+        val flags=renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime())
+            .setFrameCommitCallback(executor) {if(!closed && !failed)drawn=true}.syncAndDraw()
+        if(flags and (HardwareRenderer.SYNC_CONTEXT_IS_STOPPED or HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND)!=0) {
+            failed=true;drawn=false
+            com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+                com.zkwz.spatialstudio.diagnostics.LogLevel.ERROR,com.zkwz.spatialstudio.diagnostics.Component.WINDOW_HOST,
+                "control_ui_raster",result="failed",fields=mapOf("flags" to flags.toString()))
+        }
+        applied=if(flags and (HardwareRenderer.SYNC_REDRAW_REQUESTED or HardwareRenderer.SYNC_FRAME_DROPPED)==0)frame else null
     }
     /** Explicit Debug capture of the real submitted control Surface, never production readback. */
     fun captureFrame(complete: (Bitmap?,Int)->Unit) {
         executor.execute {android.os.Handler(android.os.Looper.getMainLooper()).post {
             if(closed) {complete(null,android.view.PixelCopy.ERROR_SOURCE_NO_DATA);return@post}
-            val bitmap=Bitmap.createBitmap(64,64,Bitmap.Config.ARGB_8888)
+            val bitmap=Bitmap.createBitmap(target.width,target.height,Bitmap.Config.ARGB_8888)
             android.view.PixelCopy.request(surface,bitmap,{code ->complete(bitmap,code)},android.os.Handler(android.os.Looper.getMainLooper()))
         }}
     }

@@ -57,6 +57,8 @@ Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作
 
 曲面为横纵可分离圆弧，零曲率退化为平面，正切角达到 ±90° 或深度不足 0.1m 的槽位不产生投影；正文四角都在 ±32°/±22° 内才可交互，外围到 ±55°/±35° 只作预览并单独标记；相邻槽位用含标题、附件与厚度的完整 OBB 相交检查，重叠明确拒绝并列出成员，不夹到同一点。聚焦切换任务只重投影活动任务成员，后台任务成员保持冷条目，不读其事实。
 
+平铺计划另携带有界`edgePreviews`：只在当前行的局部索引邻域选择左右最近的非交互成员，卡片用独立小包络投影，超出其安全范围时才收敛到同侧合法带回位置。原正文即使`pose=null`仍可有带回卡，卡片不参与正文首帧准备、不创建该成员高清Surface；不改变32°/22°正文舒适域或55°/35°安全边界，不全扫冷成员。
+
 成员约束或实际面板包络变化经 `geometryChanged` 置脏，需在无进行中转换、无预览、无抓取与捕获且成员不忙时重新全量求解；普通选择与焦点变化只发布状态，不重新求解。以上复用与邻域二分只减少遍历与分配，收益本身尚无本版本设备证据。
 
 当前入口只使用三状态桌面与显式整理；普通自由拖动掠过区域不会加入，成员移出必须经过明确命令与预览。
@@ -106,9 +108,15 @@ ModelHitPlanes 使用主线完整快照：成员实例、可见几何、优先�
 
 ### 内容就绪与 Stage 端点
 
-转换与组件门控只认本次呈现的真实像素：Host 内容继续要求 `hostConfirmedRevision` 等于当前 `geometry.revision` 且逻辑尺寸一致；Linux 内容要求本实例已收到真实当前帧、没有 pendingTarget，且该帧的实际像素尺寸与当前内容尺寸一致，同尺寸 resize 不推进逻辑 geometry revision、native 就绪不绑定逻辑修订号；上游 Surface handle、实例及 presentation revision/generation 检查仍保留。注册表 `contentReady` 与该实例判定必须同时成立，Provider accepted、计时和上一实例的帧都不算。`prepareDesktopSize` 只推进逻辑 geometry 与既有 resize 票据，`contentGeometry` 和 Host 光栅保持已提交帧，转换按真实边界比较。
+转换与组件门控只认本次呈现的真实像素：Host 内容继续要求 `hostConfirmedRevision` 等于当前 `geometry.revision` 且逻辑尺寸一致；Linux 内容要求本实例已收到真实当前帧、`attachedTarget===activeTarget`、没有 pendingTarget，且该帧的实际像素尺寸与当前内容尺寸一致，同尺寸 resize 不推进逻辑 geometry revision、native 就绪不绑定逻辑修订号；上游 Surface handle、实例及 presentation revision/generation 检查仍保留。注册表 `contentReady` 与该实例判定必须同时成立，Provider accepted、计时和上一实例的帧都不算。`prepareDesktopSize` 只推进逻辑 geometry 与既有 resize 票据，`contentGeometry` 和 Host 光栅保持已提交帧，转换按真实边界比较。
 
 正文就绪与 handle 就绪分开：正文只要求自己的真实内容与转换交接条件，不依赖标题输入开关；标题生产者以已提交 GPU 帧、绑定和 panel 可见认证，不把其父永久 drag owner 的 effective enabled 反向作为像素就绪前提。handle capture 的配对释放及模态优先级保持。
+
+永久DRAG父实体在VISUAL_ONLY时保留显示，输入由真实hit lease退役，不因碰撞关停使TITLE子图黑缺。`frameReady`只认证最后已提交外部几何且没有进行中的交接/resize，允许失败正文替换后的自由移动/窗口动作；BODY仍要求自己的真实像素，modal保持最高优先级。ModelControlVisual只在HardwareRenderer真实commit回调后置prepared，丢帧交给原Stage下一次绘制，失效Surface明确记录失败，不伪造就绪或启动后台重试循环。
+
+ModelResizeMotion超时保留FAILED并恢复已提交画面的透明度，不用frame回执假装完成；ModelWindow分别保存实际附着目标与已提交显示目标。新明确resize/prepare可退役旧失败候选，重新取得真实端点；同尺寸但失败的端点也必须重新准备，立即发布本次准备阶段。旧候选的迟到回调继续由既有handle/实例/代际校验隔离，不自动反向配置Guest尺寸。
+
+正文曝光从NONE恢复为可见时，ModelWindow按既有contentAlpha与真实帧事实同步恢复plane并更新预览，不等待Guest新damage或resize去偶然点亮。内容就绪认证与实际实体显隐是两个条件；重新登记绘制租约不能替代恢复显示父实体，也不能因恢复显隐伪造新内容帧。暂隐继续复用原Surface，真正停放仍负责资源退役；本轮仅静态交付，见[显隐修订](../research/device-validation-phase6.md#无界与聚焦正文显隐恢复缺陷)。
 
 Stage 端点按 ID 重建而不重启业务：冷窗经 `recreateImmersiveEndpoint` 调用 presenter 的 `open`/`openTaggedContainer`，尺寸取 `linuxSizing` 或 bundle 记录；Host 附件按当前密度把最大尺寸截到 2048dp，真实最小值超过上限时报告不可呈现而不伪造缩放，失败以 `PRESENTATION_UNAVAILABLE` 拒绝且不自动重试。统一 tick 必须 active、真实 content 已 attach 且自身仍是当前 presenter，避免未接管的 Stage 执行冷恢复。除真实播放媒体保护外，冷启动不预实例化管理成员、用户最小化窗和冷 FLEX 跟随者；目标按新 Stage 实际参考准备，FLEX 等源窗真实可见后恢复。
 
@@ -132,13 +140,17 @@ ShellFrozenFrames独占冻结事务、低清LRU及短期全尺寸过渡租约；
 
 ShellFocusRack提供固定参考左侧纵架，最多挂载3张任务卡，可翻页或滚动；卡片按组显示冻结成员。全尺寸独立冻结帧沿ShellFrameScheduler缩小到实际成员槽，再由低清图接替；恢复先准备真实目标正文，沿槽展开后启用输入。中途重定向复用原轨道保留值/速度，关闭、替换和Stage退役释放所属资源。管理成员保留紧凑可抓标题和整理尺寸操作，整体抓手按实际曲面包络放在底部；无界整理态有真实共享宽高分隔，松手只提交一次，取消不写尺寸。
 
+区域共享抓手用中央可见成员的阅读旋转计算包络与呈现，单成员时法向一致，移动整组仍只改变固定工作参考的世界平移。候选增加一个固定参考、无输入的GRID背景和有灰色目标面的GHOST；点阵由缓存AGSL一次绘制，预乘alpha，无逐点实体/CPU循环或超过预算时静默不画。GHOST最长边1536、GRID1024，EDGE/RACK仍512，文字密度随实际栅格同比调整，灰色面不是背景采集模糊。
+
+控制叶不统一拉大：横边512×128、纵边128×512、胶囊256×64、角标128×128，注视点仍64×64，沿同一64单位画笔坐标采样并按实际纹理尺寸应用遮罩。边线用开放中心线和单峰包络，清晰芯最后绘制；点阵相位/格距固定，发现态保留既有亮度/halo，抓握再增亮扩域。胶囊使用独立清晰填充，不套角标宽描边。资源队列、Scene共享Mesh、有限备用目标与关闭顺序保持；更高采样不冒充实测性能收益。
+
 窗口抓取要求真实pinch，Poke/Unknown不进入控制捕获，正文触碰不变；近手确认后立即启动并由同一指针推进，不依赖继续注视或移动阈值。Frame/区域/分隔保留局部8cm命中厚度，正文仍为原薄平面，不跨主体改派。边线/点阵按实际显示范围两端渐隐，恢复原发现态亮度，抓握在其上增强；格距/相位固定，画笔和Shader缓存。最新代码只静态交付，触发成功率、亮度、光学及性能未运行验证，见[本轮修订](../research/device-validation-phase6.md#边缘渐隐亮度基准与pinch触发修订)。
 
 ## 验收映射与当前证据分级
 
 下表把 DESK-01～15 与 ARCH-01～09 对到实现及实际证据。**主机**＝窗口 510 项 + app 139 项，共 649 项 0 失败，以及一次生产类的 10,000 冷槽位局部投影证明；**交付**＝Debug/模块边界和 Windows ADB 保留数据安装、已装摘要一致；**运行**＝当轮实际操作/快照/真实 GPU，各自只覆盖注明的路径。最终成品、样本版本和原始失败只在[本轮真机记录](../research/device-validation-phase6.md#spatial-shell三状态桌面集成与首轮调试)维护。未标完整通过的合同仍需其剩余证据，尤其不把命令 accepted、几何就绪或合成输入当光学/物理验收。
 
-用户随后明确认为当前窗口管理器体验不符预期，该部分暂停继续设计/实现，等待完整调整方案；现有源码与历史证据保留，不代表产品方向已被接受。本轮仅处理独立的窗口边缘反馈与pinch触发，不继续扩展桌面编排。
+用户要求整体窗口管理设计继续暂停，等待完整调整方案；当前仅按其明确授权修复自由外壳失控、近邻带回、共享抓手朝向和预览/边缘清晰度，不扩大桌面编排范围。最新Debug只静态构建与不启动安装，设备像素、手势、动画及性能仍待手测，见[本轮修复交付](../research/device-validation-phase6.md#自由外壳与无界可用性修复交付)。
 
 |编号|实现路径|当前证据与缺口|
 |---|---|---|

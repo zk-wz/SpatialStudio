@@ -98,6 +98,25 @@ class ShellTilingLayoutTest {
         assertEquals(ShellContentSize(464, 144), resized.windows.getValue(a).size)
     }
 
+    @Test fun revealingTheSecondWideWindowKeepsABringBackFaceForTheClippedFirstWindow() {
+        val row=desktopRow(1,desktopColumn(1,desktopSlot(a,height=20),width=29),
+            desktopColumn(2,desktopSlot(b,height=20),width=40))
+        val source=tiled(row,selected=b)
+        val facts=mapOf(a to desktopFact(a,width=1160,height=800,ppm=1000f,maxWidth=2400,maxHeight=1400),
+            b to desktopFact(b,width=1600,height=800,ppm=1000f,maxWidth=2400,maxHeight=1400))
+        val input=ShellLayoutInput(source,source,0,facts,reference,DesktopPreferences(),
+            navigation=ShellNavigation(reveal=b))
+        val result=(layout.plan(input) as ShellPlanResult.Success).plan
+        assertTrue(result.windows.getValue(b).interactive)
+        assertNull(result.windows.getValue(a).pose)
+        val card=result.edgePreviews.getValue(a)
+        val normal=card.rotation.rotateVector(Vector3(0f,0f,1f))
+        assertTrue(card.position.x<0f)
+        assertTrue(normal.x>0f)
+        assertTrue(result.edgePreviews.size<=2)
+        assertTrue(a in result.topology.membership)
+    }
+
     @Test fun minimizedMemberKeepsSlotMemoryButNeverPresentsABody() {
         val facts = mapOf(a to desktopFact(a), b to desktopFact(b, minimized = true))
         val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b))))

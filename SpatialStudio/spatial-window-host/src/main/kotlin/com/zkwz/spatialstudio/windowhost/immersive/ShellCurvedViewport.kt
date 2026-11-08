@@ -72,6 +72,22 @@ internal class ShellCurvedViewport(private val preferences: DesktopPreferences) 
         return inside
     }
 
+    /** Project a small bring-back face independently of the hidden member's full envelope. */
+    fun edgePreview(rect: ShellRect, originX: Double, reference: ShellPose, width: Double, height: Double): ShellPose? {
+        val y=rect.y.coerceIn(-distance*.3,distance*.3)
+        val candidate=ShellRect(rect.x,y,width,height)
+        project(candidate,originX,0.0,reference)?.takeIf {it.preview}?.let {return it.pose}
+        val side=if(rect.x<originX)-1.0 else 1.0
+        var inside=0.0
+        var outside=distance*ShellDesktopDefaults.SAFE_YAW_DEGREES*PI/90
+        if(project(candidate.copy(x=originX),originX,0.0,reference)?.preview!=true)return null
+        repeat(32) {
+            val middle=(inside+outside)/2
+            if(project(candidate.copy(x=originX+side*middle),originX,0.0,reference)?.preview==true)inside=middle else outside=middle
+        }
+        return project(candidate.copy(x=originX+side*inside*.95),originX,0.0,reference)?.pose
+    }
+
     /** True when the two thick oriented envelopes actually intersect. */
     fun intersects(a: Projection, aRect: ShellRect, b: Projection, bRect: ShellRect): Boolean {
         val first = obb(a, aRect)

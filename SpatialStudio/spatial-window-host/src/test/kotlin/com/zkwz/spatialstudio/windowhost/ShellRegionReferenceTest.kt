@@ -89,4 +89,19 @@ class ShellRegionReferenceTest {
         assertTrue(shellRegionDragBlocked(modal = false, ime = false, guestDrag = false, resizing = true, contentReady = true))
         assertTrue(shellRegionDragBlocked(modal = false, ime = false, guestDrag = false, resizing = false, contentReady = false))
     }
+
+    @Test fun singleVisibleMemberAndSharedHandleHaveParallelNormalsWithoutMovingTheWorkReference() {
+        val reference=ShellPose(Vector3(.2f,.1f,-1.75f),EulerAngles(4f,12f,0f).toQuat())
+        val body=reference.compose(ShellPose(Vector3(.4f,.08f,.05f),EulerAngles(2f,-15f,0f).toQuat()))
+        val window=ShellPlannedWindow(com.zkwz.spatialstudio.runtime.api.WindowId("reading-member"),
+            ShellRect(0.0,0.0,.8,.6),ShellContentSize(800,600),body,true)
+        val controls=shellRegionReadingReference(reference,listOf(window))
+        val normal=Vector3(0f,0f,1f)
+        val expected=body.rotation.rotateVector(normal)
+        val actual=controls.rotation.rotateVector(normal)
+        assertEquals(expected.x,actual.x,1e-5f)
+        assertEquals(expected.y,actual.y,1e-5f)
+        assertEquals(expected.z,actual.z,1e-5f)
+        assertEquals(reference.position,controls.position)
+    }
 }

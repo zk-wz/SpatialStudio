@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -30,7 +29,7 @@ import kotlin.math.roundToInt
  * small anchor Entity, one scheduler target and at most one shared-protocol host raster. The
  * business window, its registry record, session and metadata are untouched.
  */
-internal enum class ShellDesktopCardKind { GHOST, EDGE, RACK }
+internal enum class ShellDesktopCardKind { GRID, GHOST, EDGE, RACK }
 
 /** Pure visibility model: which planned members need a spatial candidate at this boundary. */
 internal data class ShellDesktopCardSpec(
@@ -55,21 +54,24 @@ internal fun isShellDesktopCardKey(key: Any): Boolean =
 
 internal const val SHELL_EDGE_CARD_WIDTH_M = .42f
 internal const val SHELL_EDGE_CARD_HEIGHT_M = .13f
-internal const val SHELL_GHOST_CARD_MAX_PX = 512
+internal const val SHELL_GHOST_CARD_MAX_PX = 1536
+private const val SHELL_GRID_MAX_PX = 1024
+private const val SHELL_THUMBNAIL_MAX_PX = 512
 
 /** Quantizes only texture resolution; the physical face size always comes from the meter fields. */
 internal fun shellDesktopCardPixelsPerMeter(scene: ImmersiveScene): Float = scene.defaultPixelsPerMeter()
 
-/**
- * Raster extent for one card. The long side is capped so a large planned slot stays a thin border
- * instead of a full-body Surface, and the aspect ratio is preserved because the physical size is
- * carried in meters by [ShellDesktopCard.widthM]/[ShellDesktopCard.heightM].
- */
-internal fun shellDesktopCardPixels(widthM: Float, heightM: Float, pixelsPerMeter: Float): ShellContentSize {
+/** Pixel budgets follow content: readable target labels are not low-resolution frozen thumbnails. */
+internal fun shellDesktopCardPixels(kind: ShellDesktopCardKind, widthM: Float, heightM: Float, pixelsPerMeter: Float): ShellContentSize {
     require(widthM.isFinite() && heightM.isFinite() && widthM>0f && heightM>0f && pixelsPerMeter.isFinite() && pixelsPerMeter>0f)
     val rawWidth = widthM * pixelsPerMeter
     val rawHeight = heightM * pixelsPerMeter
-    val fit = min(1f, min(SHELL_GHOST_CARD_MAX_PX / rawWidth, SHELL_GHOST_CARD_MAX_PX / rawHeight))
+    val maximum=when(kind) {
+        ShellDesktopCardKind.GHOST ->SHELL_GHOST_CARD_MAX_PX
+        ShellDesktopCardKind.GRID ->SHELL_GRID_MAX_PX
+        else ->SHELL_THUMBNAIL_MAX_PX
+    }
+    val fit = min(1f, min(maximum / rawWidth, maximum / rawHeight))
     return ShellContentSize((rawWidth * fit).roundToInt().coerceAtLeast(1), (rawHeight * fit).roundToInt().coerceAtLeast(1))
 }
 private fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlannedWindow): ShellPose {
@@ -98,9 +100,34 @@ internal fun shellDesktopCardSpecs(plan: ShellDesktopPlan?, preview: ShellDeskto
             result += ShellDesktopCardSpec(window.id, ShellDesktopCardKind.GHOST, shellDesktopEnvelopePose(preview,window),
                 window.rect.width.toFloat(), window.rect.height.toFloat(), window.size)
         }
+        if(result.isNotEmpty()) {
+            var halfWidth=.4f;var halfHeight=.4f
+            for(spec in result) {
+                val local=preview.reference.relative(spec.pose)
+                for(x in -1..1 step 2)for(y in -1..1 step 2) {
+                    val corner=local.compose(ShellPose(Vector3(x*spec.widthM/2,y*spec.heightM/2,0f))).position
+                    halfWidth=maxOf(halfWidth,kotlin.math.abs(corner.x)+.08f)
+                    halfHeight=maxOf(halfHeight,kotlin.math.abs(corner.y)+.08f)
+                }
+            }
+            val distance=preview.preferences.distanceM
+            halfWidth=minOf(halfWidth,distance*kotlin.math.tan(Math.toRadians(ShellDesktopDefaults.SAFE_YAW_DEGREES)).toFloat())
+            halfHeight=minOf(halfHeight,distance*kotlin.math.tan(Math.toRadians(ShellDesktopDefaults.SAFE_PITCH_DEGREES)).toFloat())
+            val grid=ShellDesktopCardSpec(result.first().windowId,ShellDesktopCardKind.GRID,
+                preview.reference.compose(ShellPose(Vector3(0f,0f,-.04f))),halfWidth*2,halfHeight*2,ShellContentSize(0,0))
+            result.add(0,grid)
+        }
         return result
     }
     val source = plan ?: return result
+    if(source.topology.mode==ShellDesktopMode.TILED) {
+        for((id,pose) in source.edgePreviews) {
+            val window=source.windows[id]?:continue
+            result+=ShellDesktopCardSpec(id,ShellDesktopCardKind.EDGE,pose,SHELL_EDGE_CARD_WIDTH_M,
+                SHELL_EDGE_CARD_HEIGHT_M,window.size)
+        }
+        return result
+    }
     val projected=(source.windows as? ShellProjectedWindows)?.projected?.values?:source.windows.values
     for (window in projected) {
         if (!window.preview) continue
@@ -133,7 +160,7 @@ internal class ShellDesktopCard internal constructor(
     val key: String = shellDesktopCardKey(windowId, kind, taskId)
     val target: ShellTargetId.Region = ShellTargetId.Region(id)
     /** A ghost is a visual-only slot; a real edge card owns the one small clickable bring-back face. */
-    val interactive: Boolean = kind != ShellDesktopCardKind.GHOST
+    val interactive: Boolean = kind == ShellDesktopCardKind.EDGE || kind == ShellDesktopCardKind.RACK
     val occlusion = ModelOcclusionVisual()
 
     var size by mutableStateOf(initialSize)
@@ -171,7 +198,7 @@ internal class ShellDesktopCard internal constructor(
     /** Returns true when the planned pose moved and the shared scheduler must retarget this card. */
     internal fun update(spec: ShellDesktopCardSpec, pixelsPerMeter: Float): Boolean {
         if (closed) return false
-        val nextPixels = shellDesktopCardPixels(spec.widthM, spec.heightM, pixelsPerMeter)
+        val nextPixels = shellDesktopCardPixels(kind,spec.widthM, spec.heightM, pixelsPerMeter)
         if (nextPixels.width != size.width || nextPixels.height != size.height ||
             spec.widthM != widthM || spec.heightM != heightM) {
             size = IntSize(nextPixels.width, nextPixels.height)
@@ -246,7 +273,8 @@ internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCa
     ModelRasterScope(raster) {
         Box(Modifier.size(with(density){card.size.width.toDp()},with(density){card.size.height.toDp()})) {
             when (card.kind) {
-                ShellDesktopCardKind.GHOST -> GhostCardBody(scene, card, raster)
+                ShellDesktopCardKind.GRID -> ShellDesktopGridContent(card, raster)
+                ShellDesktopCardKind.GHOST -> ShellDesktopGhostContent(scene, card, raster)
                 ShellDesktopCardKind.EDGE -> EdgeCardBody(scene, card, raster)
                 ShellDesktopCardKind.RACK -> RackCardBody(scene, card, raster)
             }
@@ -254,31 +282,6 @@ internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCa
     }
 }
 
-/** A thin target outline with the window name and planned pixel size; the body stays transparent. */
-@Composable
-private fun GhostCardBody(scene: ImmersiveScene, card: ShellDesktopCard, raster: ModelHostRaster) {
-    val colors = workspaceComponentColors()
-    val title = shellWindowTitle(scene, card.windowId, stringResource(R.string.model_application_window))
-    val size = card.contentSize
-    Box(
-        Modifier.fillMaxSize().modelOcclusionLayer(card.occlusion, raster) { SHELL_GHOST_ALPHA }
-            .drawBehind {
-                // A spatial drop-target outline, not a decorated content container.
-                drawRoundRect(colors.labelPrimary.copy(alpha=.55f),
-                    cornerRadius=androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()),
-                    style=androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
-            }
-            .padding(8.dp),
-        contentAlignment = Alignment.TopStart,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, style = PicoTheme.typography.titleSmall, color = colors.labelPrimary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${size.width} × ${size.height}", style = PicoTheme.typography.bodySmall,
-                color = colors.labelSecondary, maxLines = 1)
-        }
-    }
-}
 
 /** One named, real bring-back face. The body Surface stays retired; only this small card is clickable. */
 @Composable
@@ -336,5 +339,3 @@ private fun RackCardBody(scene: ImmersiveScene, card: ShellDesktopCard, raster: 
         }
     }
 }
-
-private const val SHELL_GHOST_ALPHA = .62f

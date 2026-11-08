@@ -39,13 +39,18 @@ internal class ModelResources : AutoCloseable {
         setBaseColorTexture(cursorTexture);setCullingMode(MaterialCullingMode.NONE);setDepthTest(false);setDepthWrite(false);toGlobal()
     }
     private val spareControls=ArrayDeque<ModelControlTarget>()
+    private val warmControlTypes=arrayOf(ModelControlAppearance.GLOW_CORNER,
+        ModelControlAppearance.GLOW_HORIZONTAL,ModelControlAppearance.GLOW_VERTICAL)
     val spareControlCount get()=spareControls.size
     fun prepareControlStep(): Boolean {
-        if(spareControls.size>=3)return false
-        spareControls.addLast(ModelControlTarget())
+        val type=warmControlTypes.firstOrNull {appearance ->spareControls.none {it.appearance==appearance}}?:return false
+        spareControls.addLast(ModelControlTarget(type))
         return true
     }
-    fun takeControlTarget()=if(spareControls.isEmpty())ModelControlTarget() else spareControls.removeFirst()
+    fun takeControlTarget(appearance: ModelControlAppearance): ModelControlTarget {
+        val index=spareControls.indexOfFirst {it.appearance==appearance}
+        return if(index<0)ModelControlTarget(appearance)else spareControls.removeAt(index)
+    }
     private val squareMeshes=mutableMapOf<Float,MeshResource>()
     fun controlSquareMesh(width: Float): MeshResource = when(width) {
         1f ->surfaceMesh
@@ -111,7 +116,8 @@ internal class ModelWindow(
     var placed by androidx.compose.runtime.mutableStateOf(savedPlacement!=null); private set
     private val bodyPixelsReady get() = if(hostContent!=null) scene.bodyRaster(id)?.visible==true else firstContentFrame
     val contentInteractive get() = placed && !minimized && !resizeMotion.busy && pendingTarget==null && bodyPixelsReady
-    val canResize get() = placed && !sizing.isFullyFixed && resizeMotion.canBegin && pendingTarget==null && (hostContent!=null || firstContentFrame)
+    val canResize get() = placed && !sizing.isFullyFixed && resizeMotion.canBegin &&
+        (pendingTarget==null || resizeMotion.phase==ModelResizeMotion.Phase.FAILED) && (hostContent!=null || firstContentFrame)
     private class Target(val texture: SurfaceRenderTexture, val surface: Surface, val material: VideoMaterial,
         val geometry: ModelGeometry) : AutoCloseable {
         private var closed=false
@@ -123,6 +129,8 @@ internal class ModelWindow(
     }
     private var activeTarget: Target? = null
     private var pendingTarget: Target? = null
+    /** Actual producer endpoint; the retained committed texture can outlive a detached producer. */
+    private var attachedTarget: Target? = null
     private val retired = mutableListOf<Pair<Target, Long>>()
     private var frameNumber = 0L
     var targetsCreated = 0; private set
@@ -292,9 +300,13 @@ internal class ModelWindow(
             // Hide the existing presentation without closing its Surface/decoder: parking is a
             // separate lifecycle that really releases resources.
             plane.enabled=false;preview.enabled=false;cursor.enabled=false
-            scene.invalidateMasks()
-        } else if(wasNone) registerBodyLeases()
-        else scene.invalidateMasks()
+        } else {
+            if(wasNone)registerBodyLeases()
+            // A static Guest may submit no further frame after its existing pixels become visible.
+            plane.enabled=contentAlpha>0f && (hostContent!=null || firstContentFrame)
+            updatePreview()
+        }
+        scene.invalidateMasks()
     }
     /** BODY draw leases exist only while the central policy exposes the body; VISUAL_ONLY still draws. */
     private fun registerBodyDrawLeases() {
@@ -367,6 +379,7 @@ internal class ModelWindow(
     fun resize(value: LinuxWindowSizing): Boolean {
         if (closed) return false
         val normalized=normalizedSizing(value)
+        if(resizeMotion.phase==ModelResizeMotion.Phase.FAILED)retireFailedTarget()
         // Accept and coalesce external requests; only the resize transaction may commit while hidden.
         if((resizeMotion.busy && !finalRequested) || pendingTarget!=null) {
             queuedSizing=normalized
@@ -382,7 +395,7 @@ internal class ModelWindow(
             contentGeometry=hostGeometry(next)
             contentTarget=ShellContentSize(next.widthPx,next.heightPx)
         }
-        else if(activeTarget?.geometry?.let {it.widthPx!=next.widthPx || it.heightPx!=next.heightPx}!=false) {
+        else if(attachedTarget!==activeTarget || activeTarget?.geometry?.let {it.widthPx!=next.widthPx || it.heightPx!=next.heightPx}!=false) {
             if(pendingTarget!=null)return false
             val target=createTarget(next)
             pendingTarget=target
@@ -432,6 +445,7 @@ internal class ModelWindow(
         scene.drawLayers.refresh(bodyVisual)
     }
     private fun attachTarget(target: Target) {
+        attachedTarget=target
         sink.onSurfaceGone(id)
         scene.host.onLinuxSurfacePreparing(id,scene.host.registry.windows.value[id]?.generation?:0,scene.revision(id))
         sink.onSurfaceReady(id,target.surface,target.geometry.widthPx,target.geometry.heightPx,8)
@@ -468,6 +482,14 @@ internal class ModelWindow(
         sentMask=null;maskSent=false;scene.invalidateMasks()
         revealFrame()
         updatePreview();layout()
+    }
+    /** Superseding a failed request is explicit; no automatic resize back to old dimensions. */
+    private fun retireFailedTarget() {
+        val target=pendingTarget?:return
+        sink.onSurfaceGone(id)
+        attachedTarget=null
+        pendingTarget=null
+        retired+=target to (frameNumber+2)
     }
     fun hostFrameReady(revision: Long,ticket: Long,width: Int,height: Int) {
         // A replaced Stage keeps its own window map until it closes; only the bound producer may
@@ -572,6 +594,7 @@ internal class ModelWindow(
         if((mouse || control.isMove) && (pointerStart==null || viewer==null))return false
         poseLease?.close()
         poseLease=scene.scheduler.acquire(poseTarget,if(control.isResize)ShellPoseDriver.RESIZE else ShellPoseDriver.DIRECT)?:return false
+        if(control.isResize && resizeMotion.phase==ModelResizeMotion.Phase.FAILED)retireFailedTarget()
         // A gesture takes the curve from here: the displayed value becomes the baseline once and a
         // deferred free handoff can no longer rebase underneath the user.
         if(viewer!=null) {adoptDistanceBaseline();freeBaselinePending=false}
@@ -734,7 +757,7 @@ internal class ModelWindow(
         if(gesturePlane!=null || mouseDragging)updateCursor()
         val previous=resizeMotion.phase
         resizeMotion.advance(time)
-        if(resizeMotion.phase==ModelResizeMotion.Phase.FAILED) {
+        if(previous!=ModelResizeMotion.Phase.FAILED && resizeMotion.phase==ModelResizeMotion.Phase.FAILED) {
             // A failed request never writes the free preference.
             userResizeIntent=null
             // Only a real committed frame defines the boundary a failed request returns to; a bare
@@ -748,7 +771,6 @@ internal class ModelWindow(
                     committedContentGeometry?.let {contentGeometry=it}
                 }
             }
-            resizeMotion.frame(pendingTicket,time)
             scene.invalidateMasks()
         }
         if(resizeMotion.needsCommit) {
@@ -758,7 +780,8 @@ internal class ModelWindow(
                 if(sizing.width==geometry.widthPx && sizing.height==geometry.heightPx && hostConfirmedRevision==geometry.revision)resizeMotion.frame(pendingTicket,time)
                 else resize(sizing.copy(width=geometry.widthPx,height=geometry.heightPx))
             }
-            else if(activeTarget?.geometry?.let {it.widthPx==geometry.widthPx && it.heightPx==geometry.heightPx}==true)resizeMotion.frame(pendingTicket,time)
+            else if(attachedTarget===activeTarget && pendingTarget==null &&
+                activeTarget?.geometry?.let {it.widthPx==geometry.widthPx && it.heightPx==geometry.heightPx}==true)resizeMotion.frame(pendingTicket,time)
             else scene.host.resizeWindow(id,geometry.widthPx,geometry.heightPx)
             finalRequested=false
         }
@@ -878,21 +901,23 @@ internal class ModelWindow(
             return geometry.widthPx==width && geometry.heightPx==height &&
                 hostConfirmedRevision==geometry.revision
         // Native Surface identity is checked before frameReady; preview-only revisions do not replace its pixels.
-        return firstContentFrame && pendingTarget==null &&
+        return firstContentFrame && pendingTarget==null && attachedTarget===activeTarget &&
             contentGeometry.widthPx==width && contentGeometry.heightPx==height
     }
 
     /** Starts one real size transaction through the existing ModelResizeMotion ticket protocol. */
     internal fun prepareDesktopSize(size: ShellContentSize): Boolean {
         if(closed || !placed || size.width<=0 || size.height<=0)return false
-        if(resizeMotion.busy || pendingTarget!=null)return false
+        if(resizeMotion.busy || pendingTarget!=null && resizeMotion.phase!=ModelResizeMotion.Phase.FAILED)return false
         val target=normalizedSizing(sizing.copy(width=size.width,height=size.height))
         if(target.width!=size.width || target.height!=size.height)return false
+        if(resizeMotion.phase==ModelResizeMotion.Phase.FAILED)retireFailedTarget()
         sizing=target
         // Only the logical request advances here. [contentGeometry] and its host raster stay at the
         // really committed frame until the resize transaction commits a new one.
         geometry=ModelGeometry(target.width,target.height,geometry.revision+1,target.width/pixelsPerMeter)
         resizeMotion.begin(java.lang.System.nanoTime())
+        resizePhase=resizeMotion.phase
         resizeMotion.release()
         return true
     }

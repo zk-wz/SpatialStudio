@@ -12,6 +12,8 @@ internal data class ShellComponentContext(
     val managementBlocked: Boolean = false,
     /** Title-handle readiness: the body can accept input before the handle has a real frame. */
     val handleReady: Boolean = ready,
+    /** Committed outer bounds can remain movable while a replacement body has failed. */
+    val frameReady: Boolean = ready,
 )
 internal data class ShellComponentSpec(
     val key: Any, val owner: ShellTargetId, val kind: ShellComponentKind,
@@ -82,7 +84,10 @@ internal class ShellComponents : AutoCloseable {
             if(state.managementBlocked && (kind==ShellComponentKind.FREE_FRAME || kind==ShellComponentKind.WINDOW_HANDLE ||
                     kind==ShellComponentKind.WINDOW_ACTIONS || kind==ShellComponentKind.FREE_TOOLBAR))
                 return ShellComponentExposure.VISUAL_ONLY
-            if (!state.ready) {
+            val ready = if (role == ShellComponentRole.FREE_WINDOW &&
+                (kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.WINDOW_HANDLE ||
+                    kind == ShellComponentKind.WINDOW_ACTIONS)) state.frameReady else state.ready
+            if (!ready) {
                 // A confirmed capture keeps the real hit lease it already owns: a free-edge resize
                 // previews outer geometry while the old buffer stays frozen, so readiness is briefly
                 // false. This is lease continuation, never a new grab; BODY and other chrome wait.

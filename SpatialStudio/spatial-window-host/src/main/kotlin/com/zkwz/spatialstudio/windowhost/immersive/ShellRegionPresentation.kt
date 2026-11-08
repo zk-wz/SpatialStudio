@@ -86,6 +86,20 @@ internal fun shellRegionCarriedPose(start: ShellPose, translation: Vector3): She
 internal fun shellRegionDragBlocked(modal: Boolean, ime: Boolean, guestDrag: Boolean, resizing: Boolean, contentReady: Boolean): Boolean =
     modal || ime || guestDrag || resizing || !contentReady
 
+/** The shared control plane follows the central visible member's reading direction, never live gaze. */
+internal fun shellRegionReadingReference(reference: ShellPose, windows: Iterable<ShellPlannedWindow>): ShellPose {
+    var distance=Float.POSITIVE_INFINITY
+    var rotation=reference.rotation
+    for(window in windows) {
+        if(!window.interactive)continue
+        val pose=window.pose?:continue
+        val local=reference.relative(pose).position
+        val next=local.x*local.x+local.y*local.y
+        if(next<distance) {distance=next;rotation=pose.rotation}
+    }
+    return reference.copy(rotation=rotation)
+}
+
 /**
  * Region identity, placement and the single bounded control face. Members keep their own
  * WindowId and scheduler targets; the region never becomes a fake business window or driver.
@@ -265,12 +279,13 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         lastMode = mode
         lastLayout = planNow
         val projected=(planNow.windows as? ShellProjectedWindows)?.projected?.values?:planNow.windows.values
+        val readingReference=shellRegionReadingReference(reference,projected)
         var bottom=Float.POSITIVE_INFINITY;var left=Float.POSITIVE_INFINITY;var right=Float.NEGATIVE_INFINITY
         for(window in projected) {
             if(!window.interactive)continue
             val pose=window.pose?:continue
             val fact=scene.shell.facts(window.id)?:continue
-            val local=reference.relative(pose)
+            val local=readingReference.relative(pose)
             for(x in 0..1)for(y in 0..1) {
                 val corner=local.compose(ShellPose(Vector3(
                     (fact.envelopeOffsetX+(x*2-1)*window.rect.width/2).toFloat(),
@@ -284,7 +299,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         handleVisual.components.get<TransformComponent>()!!.position=handleCenter
         controlsAnchor.components.get<TransformComponent>()!!.position=
             Vector3(right+controlWidthM/2+.12f,bottom+controlHeightM/2,.02f)
-        val desired = reference
+        val desired = readingReference
         scene.scheduler.submit(ShellTransitionBatch(
             listOf(ShellTransitionTarget(target, desired, 1f)), reducedMotion()))
     }
@@ -449,8 +464,8 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
 
     private fun presentHandle() {
         val gpu = handleGpu ?: ModelControlVisual(scene.occlusion.controlExecutor, handleVisual,
-            scene.resources.controlSquareMesh(handleWidthM), scene.resources.takeControlTarget(),
-            handleContours, HANDLE_COLOR,ModelControlAppearance.GLOW_CORNER).also {
+            scene.resources.controlSquareMesh(handleWidthM), scene.resources.takeControlTarget(ModelControlAppearance.HANDLE),
+            handleContours, HANDLE_COLOR,ModelControlAppearance.HANDLE).also {
             handleGpu = it
             scene.drawLayers.refresh(handleVisual)
         }

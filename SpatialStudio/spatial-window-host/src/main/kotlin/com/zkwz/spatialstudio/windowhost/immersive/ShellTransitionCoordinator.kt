@@ -123,7 +123,7 @@ internal class ShellTransitionCoordinator(
             if (!requested) {
                 if (!port.ensurePresentation(window.id)) { fail(ShellPlanRejection.PRESENTATION_UNAVAILABLE); return }
                 val fact = port.facts(window.id) ?: run { fail(ShellPlanRejection.UNKNOWN_WINDOW); return }
-                if (fact.sizing.width != window.size.width || fact.sizing.height != window.size.height) {
+                if (fact.sizing.width != window.size.width || fact.sizing.height != window.size.height || port.presentationFailed(window.id)) {
                     // Capture the real committed boundary first: an accepted request is not a commit.
                     baselines[window.id] = port.committedContentSize(window.id)
                         ?: ShellContentSize(fact.sizing.width, fact.sizing.height)

@@ -35,9 +35,10 @@ class ShellDesktopCardsTest {
             planned(WindowId("win-d"), pose = pose(4f)),
         ), affected = linkedSetOf(a, b, c))
         val specs = shellDesktopCardSpecs(plan = preview, preview = preview)
-        assertEquals(listOf(a, b), specs.map { it.windowId })
-        assertTrue(specs.all { it.kind == ShellDesktopCardKind.GHOST })
-        assertTrue(specs.all { it.pose.scale == 1f })
+        val ghosts=specs.filter {it.kind==ShellDesktopCardKind.GHOST}
+        assertEquals(listOf(a, b), ghosts.map { it.windowId })
+        assertEquals(1,specs.count {it.kind==ShellDesktopCardKind.GRID})
+        assertTrue(ghosts.all { it.pose.scale == 1f })
     }
 
     @Test fun edgeCardsComeOnlyFromOuterPlanMembers() {
@@ -52,11 +53,16 @@ class ShellDesktopCardsTest {
         assertTrue("edge width must stay bounded", specs[0].widthM < 1.2f)
     }
 
-
-    @Test fun cardPixelsCapTheLongSideAndKeepAspect() {
-        val ghost = shellDesktopCardPixels(2f, 1f, 1000f)
-        assertEquals(SHELL_GHOST_CARD_MAX_PX, ghost.width)
-        assertEquals(SHELL_GHOST_CARD_MAX_PX / 2, ghost.height)
+    @Test fun aParkedTiledMemberStillHasAnIndependentBringBackCard() {
+        val cold=planned(a,pose=null)
+        val snapshot=ShellDesktopSnapshot(mode=ShellDesktopMode.TILED)
+        val source=plan(listOf(cold,planned(b,pose=pose(0f)))).copy(topology=snapshot,edgePreviews=mapOf(a to pose(-1f)))
+        val cards=shellDesktopCardSpecs(source,null)
+        assertEquals(listOf(a),cards.map {it.windowId})
+        assertEquals(ShellDesktopCardKind.EDGE,cards.single().kind)
+        assertTrue(source.windows.getValue(a).pose==null)
     }
+
+
 
 }

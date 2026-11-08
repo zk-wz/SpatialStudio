@@ -107,7 +107,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
             if (!wanted.add(key)) continue
             val existing = active[key]
             if (existing == null) {
-                val pixels = shellDesktopCardPixels(spec.widthM, spec.heightM, ppm)
+                val pixels = shellDesktopCardPixels(spec.kind,spec.widthM, spec.heightM, ppm)
                 val card = ShellDesktopCard(scene, spec.kind, spec.windowId, scene.nextRegionId(), Entity(),
                     IntSize(pixels.width, pixels.height), spec.widthM, spec.heightM, spec.contentSize, spec.pose, spec.taskId)
                 active[key] = card

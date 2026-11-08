@@ -240,13 +240,20 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         val radius=input.preferences.distanceM*tan(ShellDesktopDefaults.SAFE_YAW_DEGREES*Math.PI/180)+data.maximumExtent
         val projected=ArrayList<Triple<WindowId,ShellRect,ShellCurvedViewport.Projection>>()
         val windows=LinkedHashMap<WindowId,ShellPlannedWindow>()
+        var leftEdge: Pair<WindowId,ShellRect>?=null
+        var rightEdge: Pair<WindowId,ShellRect>?=null
         for(position in data.index.neighborhood(origin,radius)) {
             val id=data.ids[position]
             val fact=input.facts[id]?:return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(id))
             if(fact.minimized)continue
             val rect=data.rects[position]
-            val projection=viewport.project(rect,origin,0.0,input.reference)?:continue
-            if(!projection.preview)continue
+            val projection=viewport.project(rect,origin,0.0,input.reference)
+            if(projection?.comfortable!=true) {
+                if(rect.x<origin) {
+                    if(leftEdge==null || rect.x>leftEdge.second.x)leftEdge=id to rect
+                } else if(rightEdge==null || rect.x<rightEdge.second.x)rightEdge=id to rect
+            }
+            if(projection?.preview!=true)continue
             val body=projection.pose.compose(ShellPose(Vector3(-fact.envelopeOffsetX.toFloat(),-fact.envelopeOffsetY.toFloat(),0f)))
             windows[id]=geometry.windows.getValue(id).copy(pose=body,interactive=projection.comfortable,preview=!projection.comfortable)
             projected+=Triple(id,rect,projection)
@@ -256,10 +263,15 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             if(viewport.intersects(a.third,a.second,b.third,b.second))
                 return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(a.first,b.first))
         }
+        val edgePreviews=LinkedHashMap<WindowId,ShellPose>(2)
+        for(edge in listOfNotNull(leftEdge,rightEdge)) {
+            viewport.edgePreview(edge.second,origin,input.reference,SHELL_EDGE_CARD_WIDTH_M.toDouble(),
+                SHELL_EDGE_CARD_HEIGHT_M.toDouble())?.let {edgePreviews[edge.first]=it}
+        }
         val state=if(origin==row.viewportX)target else target.withViewports(
             target.rows.map {if(it.id==row.id)it.copy(viewportX=origin)else it})
         return ShellPlanResult.Success(ShellDesktopPlan(input.source.revision,input.metadataRevision,state,
             ShellProjectedWindows(geometry.windows,windows),input.affected,memories,input.reference,input.preferences,
-            tiledGeometry=geometry))
+            tiledGeometry=geometry,edgePreviews=edgePreviews))
     }
 }

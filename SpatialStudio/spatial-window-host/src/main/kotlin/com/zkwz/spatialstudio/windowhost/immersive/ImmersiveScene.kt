@@ -132,6 +132,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
             }
         }
+        desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GRID}.forEach {append(it.id)}
         families.forEach(::append)
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)

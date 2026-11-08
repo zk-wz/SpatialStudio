@@ -9,7 +9,7 @@ internal class ModelResizeMotion {
     var ticket = 0L; private set
     private var since = 0L
     private var from = 1f
-    val busy get() = phase != Phase.IDLE
+    val busy get() = phase != Phase.IDLE && phase != Phase.FAILED
     val canBegin get() = phase != Phase.WAITING_FRAME
     val needsCommit get() = released && phase == Phase.PREVIEW
 
@@ -44,7 +44,11 @@ internal class ModelResizeMotion {
                 alpha = ease(t)
                 if (t == 1f) { alpha = 1f; phase = Phase.IDLE }
             }
-            Phase.WAITING_FRAME -> if (elapsed >= 8_000_000_000L) phase = Phase.FAILED
+            Phase.WAITING_FRAME -> if (elapsed >= 8_000_000_000L) {
+                // Restore the last committed presentation, not readiness of the missing replacement.
+                alpha = 1f
+                phase = Phase.FAILED
+            }
             else -> Unit
         }
     }

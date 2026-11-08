@@ -38,7 +38,7 @@ internal class ShellLayoutDividers(private val scene: ImmersiveScene, private va
                 if(exposure!=ShellComponentExposure.NONE) {
                     if(draw==null)draw=scene.drawLayers.register(visual,region.id,{visualGeometry}) {3L}
                     if(gpu==null)gpu=ModelControlVisual(scene.occlusion.controlExecutor,visual,
-                        scene.resources.controlSquareMesh(.16f),scene.resources.takeControlTarget(),ModelContours.rectangle,
+                        scene.resources.controlSquareMesh(.16f),scene.resources.takeControlTarget(ModelControlAppearance.GLOW_CORNER),ModelContours.rectangle,
                         Color.rgb(216,224,236),ModelControlAppearance.GLOW_CORNER)
                 } else {draw?.close();draw=null;gpu?.close();gpu=null}
             })

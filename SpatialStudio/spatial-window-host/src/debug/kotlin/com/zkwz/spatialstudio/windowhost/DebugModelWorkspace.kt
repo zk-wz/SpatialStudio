@@ -530,15 +530,15 @@ object DebugModelWorkspace {
             if(scene==null) {complete(JSONObject().put("result","no_scene"));return}
             val entity=com.pico.spatial.core.ecs.Entity().also {scene.owner.addChild(it);it.enabled=false}
             val gaze=id=="shell-gaze-appearance"
-            val visual=ModelControlVisual(scene.occlusion.controlExecutor,entity,scene.resources.controlSquareMesh(.016f),scene.resources.takeControlTarget(),
-                if(gaze)emptyList()else ModelContours.edgeHorizontal,android.graphics.Color.WHITE,
-                if(gaze)ModelControlAppearance.GAZE_DOT else ModelControlAppearance.GLOW_HORIZONTAL)
+            val appearance=if(gaze)ModelControlAppearance.GAZE_DOT else ModelControlAppearance.GLOW_HORIZONTAL
+            val visual=ModelControlVisual(scene.occlusion.controlExecutor,entity,scene.resources.controlSquareMesh(.016f),scene.resources.takeControlTarget(appearance),
+                if(gaze)emptyList()else ModelContours.edgeHorizontal,android.graphics.Color.WHITE,appearance)
             visual.captureFrame {bitmap,code ->
                 try {
                     check(code==android.view.PixelCopy.SUCCESS && bitmap!=null)
                     file.outputStream().use {check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))}
                     complete(JSONObject().put("result","ok").put("png",file.relativeTo(java.io.File(scene.activity.applicationInfo.dataDir)).invariantSeparatorsPath)
-                        .put("width",64).put("height",64).put("captureSource","control-gpu-output-pixelcopy"))
+                        .put("width",bitmap.width).put("height",bitmap.height).put("captureSource","control-gpu-output-pixelcopy"))
                 }catch(error: Exception) {
                     complete(JSONObject().put("result","error").put("reason",error.javaClass.simpleName))
                 }finally {bitmap?.recycle();visual.close();entity.removeFromParent();entity.destroy()}

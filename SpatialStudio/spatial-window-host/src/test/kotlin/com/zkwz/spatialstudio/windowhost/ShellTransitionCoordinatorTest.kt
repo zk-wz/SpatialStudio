@@ -88,6 +88,22 @@ class ShellTransitionCoordinatorTest {
         assertNull(port.repaired)
     }
 
+    @Test fun explicitlyPreparingAFailedSameSizeEndpointStillWaitsForItsNewRealFrame() {
+        val fact=desktopFact(a)
+        val port=FakePort(mapOf(a to fact),prepared={false}).apply {failed=setOf(a)}
+        port.onRequest={port.failed=emptySet()}
+        val coordinator=coordinator(port)
+        val window=plannedWindow(a,ShellPose(Vector3.ZERO),size=ShellContentSize(fact.sizing.width,fact.sizing.height))
+        assertTrue(coordinator.submit(1,plan(topology(a),window)) is ShellCommandResult.Accepted)
+        coordinator.tick(0)
+        assertEquals(ShellTransitionPhase.PREPARING_CONTENT,coordinator.phase)
+        assertNull(port.published)
+        port.prepared={true}
+        coordinator.tick(1)
+        assertEquals(ShellTransitionPhase.IDLE,coordinator.phase)
+        assertNotNull(port.published)
+    }
+
     @Test fun aFailedFrozenHandoffPreservesTopologyAndMetadata() {
         val fact=desktopFact(a)
         val port=FakePort(mapOf(a to fact)).apply {handoffFailed=true}
