@@ -188,7 +188,9 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 成员加入无界后顶部仍出现第二层胶囊：自由窗时期已提交的 DRAG GPU 叶在角色切换后没有退役，`layout()` 又把它重新放到成员标题的宽矩形上，旧细柄因此被拉伸成半透明叠层。现 `ShellWindowFrame` 在角色不再拥有该视觉时立即退役其 draw/occlusion 租约与 GPU 叶；同时管理成员不再暴露左右动作段，标题栏只保留 224dp Host 胶囊，不再显示局部“整理”“关闭”，成员操作统一由工作台与区域控制面承担。
 
-验证：`:spatial-window-host:compileDebugKotlin`、`:spatial-window-host:compileDebugUnitTestKotlin`、Debug assemble 与 `checkModuleBoundaries` 通过；APK 96076274 字节，SHA-256 `1d124f97ab822c5d62fbee0cbff4eb7a1e5cd4388c91390be0b1b096f2957229`，已保留数据不启动安装。未运行 JVM 测试、未启动应用或 Guest、未注入输入、未截图；hover 光学、实体 pinch、菜单内确认闭环、成员标题、抓手外观与整组抓拖均待用户手测。
+验证：`:spatial-window-host:compileDebugKotlin`、`:spatial-window-host:compileDebugUnitTestKotlin`、Debug assemble 与 `checkModuleBoundaries` 通过；APK 96075714 字节，SHA-256 `fc3f22ba6645c56988c159b045eb019535fd755f63a0daf77cedcde488f07b42`，已保留数据不启动安装。未运行 JVM 测试、未启动应用或 Guest、未注入输入、未截图；hover 光学、实体 pinch、菜单内确认闭环、成员标题、抓手外观与整组抓拖均待用户手测。
+
+同时清理本轮产生的死重量：删除无引用的 `ModelControlDimensions.HANDLE_WIDTH_M/HANDLE_HEIGHT_M` 与 `ModelContours.handle`；自由窗折叠把手复用已有并有测试覆盖的 `ShellFrameLayout.metrics().handleVisual`，不再手工重算同一矩形；整组抓手的栅格元数据与 512×64 贴图对齐；整理菜单挂载条件补上非管理成员判断，避免角色切换后残留旧菜单。
 
 ## 验收映射与当前证据分级
 

@@ -84,7 +84,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val organiseLabel=stringResource(R.string.desktop_organize)
     var menuOpen by remember(window.id) {mutableStateOf(false)}
     CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
-        if(menuOpen&&!persistent) ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,onDismiss={menuOpen=false},
+        if(menuOpen&&!persistent&&!managed) ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,onDismiss={menuOpen=false},
             dismissOnOutside=false,semanticKey="desktop-window-menu") {
             ShellDesktopWindowMenu(scene,window){menuOpen=false}
         }

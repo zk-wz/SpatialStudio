@@ -376,10 +376,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
             managedNow -> ShellFrameRect(-handle.width*.43f,handle.centerY-handle.height*.26f,
                 handle.width*.43f,handle.centerY+handle.height*.26f)
             window.persistent -> handle
-            else -> ShellFrameRect(handle.centerX-ShellFrameLayout.HANDLE_VISUAL_WIDTH/2f,
-                handle.centerY-ShellFrameLayout.HANDLE_VISUAL_HEIGHT/2f,
-                handle.centerX+ShellFrameLayout.HANDLE_VISUAL_WIDTH/2f,
-                handle.centerY+ShellFrameLayout.HANDLE_VISUAL_HEIGHT/2f)
+            else -> next.handleVisual
         }
         place(handle,part(ModelControl.DRAG),visualRect=dragVisual)
         for((control,rect) in next.edges) place(rect,part(control))

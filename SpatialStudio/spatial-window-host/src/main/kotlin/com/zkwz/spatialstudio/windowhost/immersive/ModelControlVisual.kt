@@ -8,8 +8,6 @@ import com.pico.spatial.core.math.Color4
 import kotlin.math.*
 
 internal object ModelControlDimensions {
-    const val HANDLE_WIDTH_M=.104f
-    const val HANDLE_HEIGHT_M=.0072f
     const val CORNER_SIZE_M=.064f
 }
 
@@ -46,10 +44,6 @@ internal object ModelContours {
         for(i in 0..8) {val a=PI.toFloat()/2f+PI.toFloat()*i/8f;points+=radiusX+radiusX*cos(a) to .5f+.5f*sin(a)}
         return listOf(points)
     }
-    val handle=listOf((0..32).map {i ->
-        val a=i*PI.toFloat()/16
-        ((if(cos(a)>=0f).965f else .035f)+.035f*cos(a)) to (.5f+.5f*sin(a))
-    })
     fun corner(side: Int): List<List<Pair<Float,Float>>> {
         val vertex=ShellFrameLayout.CORNER_VERTEX_OFFSET
         val radius=.018f;val leg=.017f;val halfStroke=.0013f

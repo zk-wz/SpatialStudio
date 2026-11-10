@@ -124,7 +124,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val handleGeometry = ModelGeometry(300, 60, 1, handleWidthM, handleHeightM)
     private val handleVisualWidthM=.18f
     private val handleVisualHeightM=ShellFrameLayout.HANDLE_VISUAL_HEIGHT
-    private val handleVisualGeometry=ModelGeometry(256,64,1,handleVisualWidthM,handleVisualWidthM)
+    private val handleVisualGeometry = ModelGeometry(512, 64, 1, handleVisualWidthM, handleVisualWidthM)
     val occlusion = ModelOcclusionVisual()
     private val handleOcclusion = ModelOcclusionVisual()
     private val handleContours = ModelContours.pill(handleVisualHeightM / (2f * handleVisualWidthM))
