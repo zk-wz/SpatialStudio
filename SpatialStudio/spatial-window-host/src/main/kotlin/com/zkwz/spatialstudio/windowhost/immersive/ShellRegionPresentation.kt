@@ -79,9 +79,13 @@ internal fun clampShellRegionDistance(position: Vector3,viewer: Vector3): Vector
 }
 
 
-/** A grab is refused while any visible managed member owns a transient operation or an unsettled frame. */
-internal fun shellRegionDragBlocked(modal: Boolean, ime: Boolean, guestDrag: Boolean, resizing: Boolean, contentReady: Boolean): Boolean =
-    modal || ime || guestDrag || resizing || !contentReady
+/**
+ * A grab is refused only while a visible managed member owns a transient operation. Pixel
+ * readiness is deliberately not part of this gate: moving the region is a pose operation, so an
+ * unsettled content frame must not make the shared handle silently undraggable.
+ */
+internal fun shellRegionDragBlocked(modal: Boolean, ime: Boolean, guestDrag: Boolean, resizing: Boolean): Boolean =
+    modal || ime || guestDrag || resizing
 
 /** The shared control plane follows the central visible member's reading direction, never live gaze. */
 internal fun shellRegionReadingReference(reference: ShellPose, windows: Iterable<ShellPlannedWindow>): ShellPose {
@@ -393,7 +397,8 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
 
     /**
      * Only resident, actually visible managed presentations join a grab. Cold registry entries are
-     * never visited per event, and any real modal/IME/drag/resize/unsettled frame refuses the grab.
+     * never visited per event, and any real modal/IME/drag/resize refuses the grab. Content pixels
+     * may still be settling; the region and its members move by pose, so that never blocks the grab.
      */
     private fun visibleManagedMembers(): List<ModelWindow>? {
         val membership = scene.shell.desktop.state.value.membership
@@ -402,10 +407,8 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         for (window in scene.windows.values) {
             if (window.id !in membership) continue
             if (!window.placed || window.minimized || !window.root.enabled) continue
-            val size = ShellContentSize(window.geometry.widthPx, window.geometry.heightPx)
             if (shellRegionDragBlocked(scene.panels.modal(window.id), scene.imeActive(window.id),
-                    scene.sink.hasActiveGuestDrag(window.id), window.resizeMotion.busy,
-                    window.contentPrepared(size))) return null
+                    scene.sink.hasActiveGuestDrag(window.id), window.resizeMotion.busy)) return null
             members += window
         }
         return members
@@ -463,8 +466,8 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
 
     private fun presentHandle() {
         val gpu = handleGpu ?: ModelControlVisual(scene.occlusion.controlExecutor, handleVisual,
-            scene.resources.controlSquareMesh(handleVisualWidthM), scene.resources.takeControlTarget(ModelControlAppearance.HANDLE),
-            handleContours, HANDLE_COLOR,ModelControlAppearance.HANDLE).also {
+            scene.resources.controlSquareMesh(handleVisualWidthM), scene.resources.takeControlTarget(ModelControlAppearance.CAPSULE),
+            handleContours, HANDLE_COLOR,ModelControlAppearance.CAPSULE).also {
             handleGpu = it
             scene.drawLayers.refresh(handleVisual)
         }

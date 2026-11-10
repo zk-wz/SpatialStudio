@@ -182,7 +182,11 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 灰色候选面与边界改为同一 16dp 圆角：半径经该候选自己的降采样密度换算，边界内缩后使用 `max(0, radius - border/2)`；灰色、点阵、格距、吸附与无输入身份不变。
 
-验证：`:spatial-window-host:compileDebugKotlin`、Debug assemble、`checkModuleBoundaries` 与窗口 host 单测源码编译通过；APK 96075706 字节，SHA-256 `d8e2e2d7ab82adf97811f5f8026c9911bbb07fad076a02ae6b191fc23f52e4ee`，已保留数据不启动安装。未运行 JVM 测试、未启动应用或 Guest、未注入输入、未截图；hover 光学、实体 pinch、菜单内确认闭环与圆角观感均待用户手测。
+无界成员标题与整组底部抓手此前仍复用细柄画笔：管理成员的 DRAG 叶把 256×64 HANDLE 画笔拉伸到 476dp 标题宽度，整组抓手用同一画笔在 2:1 贴图上画两道描边与 0.96 内芯，贴图边界把外半侧描边切平，形成“正常胶囊 + 半透明胶囊溢出”。现管理成员与常驻工作台一样只由 Host 标题胶囊承载，`persistentHandleHighlight` 驱动同一胶囊增亮；整组抓手改用新增的 `CAPSULE` 外观：512×64 贴图匹配 18×2.2cm、单一填充、无描边与内芯，抓握只提高填充不透明度。
+
+整组抓取不再以成员像素就绪为前提：`shellRegionDragBlocked` 只保留模态、IME、Guest 拖放与进行中的尺寸事务；移动区域是位姿操作，成员内容帧未落定不应让共享抓手静默失效。成员像素认证本身不变。
+
+验证：`:spatial-window-host:compileDebugKotlin`、`:spatial-window-host:compileDebugUnitTestKotlin`、Debug assemble 与 `checkModuleBoundaries` 通过；APK 96076046 字节，SHA-256 `79795b94072dbca1bfe8cfaab649419bee84b60d792162d61e9c42b34185537f`，已保留数据不启动安装。未运行 JVM 测试、未启动应用或 Guest、未注入输入、未截图；hover 光学、实体 pinch、菜单内确认闭环、抓手外观与整组抓拖均待用户手测。
 
 ## 验收映射与当前证据分级
 

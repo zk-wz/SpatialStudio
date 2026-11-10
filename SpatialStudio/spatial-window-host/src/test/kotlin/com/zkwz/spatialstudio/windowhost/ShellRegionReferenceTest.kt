@@ -49,13 +49,12 @@ class ShellRegionReferenceTest {
         assertVector(local.position,end.relative(member).position)
     }
 
-    @Test fun grabRefusesTransientOperationsAndUnsettledFrames() {
-        assertFalse(shellRegionDragBlocked(modal=false,ime=false,guestDrag=false,resizing=false,contentReady=true))
-        assertTrue(shellRegionDragBlocked(modal=true,ime=false,guestDrag=false,resizing=false,contentReady=true))
-        assertTrue(shellRegionDragBlocked(modal=false,ime=true,guestDrag=false,resizing=false,contentReady=true))
-        assertTrue(shellRegionDragBlocked(modal=false,ime=false,guestDrag=true,resizing=false,contentReady=true))
-        assertTrue(shellRegionDragBlocked(modal=false,ime=false,guestDrag=false,resizing=true,contentReady=true))
-        assertTrue(shellRegionDragBlocked(modal=false,ime=false,guestDrag=false,resizing=false,contentReady=false))
+    @Test fun grabRefusesTransientOperations() {
+        assertFalse(shellRegionDragBlocked(modal=false,ime=false,guestDrag=false,resizing=false))
+        assertTrue(shellRegionDragBlocked(modal=true,ime=false,guestDrag=false,resizing=false))
+        assertTrue(shellRegionDragBlocked(modal=false,ime=true,guestDrag=false,resizing=false))
+        assertTrue(shellRegionDragBlocked(modal=false,ime=false,guestDrag=true,resizing=false))
+        assertTrue(shellRegionDragBlocked(modal=false,ime=false,guestDrag=false,resizing=true))
     }
 
     @Test fun singleVisibleMemberAndSharedHandleHaveParallelNormalsWithoutMovingTheWorkReference() {

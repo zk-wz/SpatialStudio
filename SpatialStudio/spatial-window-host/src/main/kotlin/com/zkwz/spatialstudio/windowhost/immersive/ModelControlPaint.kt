@@ -10,12 +10,13 @@ import android.graphics.Shader
 import android.graphics.RectF
 import kotlin.math.min
 
-internal enum class ModelControlAppearance { SOLID, GAZE_DOT, GLOW_HORIZONTAL, GLOW_VERTICAL, GLOW_CORNER, HANDLE }
+internal enum class ModelControlAppearance { SOLID, GAZE_DOT, GLOW_HORIZONTAL, GLOW_VERTICAL, GLOW_CORNER, HANDLE, CAPSULE }
 
 /** App-owned visual tokens in 64 virtual units, sampled at the control's physical raster density. */
 internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: Int,private val appearance: ModelControlAppearance) {
     private val edge=appearance==ModelControlAppearance.GLOW_HORIZONTAL || appearance==ModelControlAppearance.GLOW_VERTICAL
     private val handle=appearance==ModelControlAppearance.HANDLE
+    private val capsule=appearance==ModelControlAppearance.CAPSULE
     private val paths=Array(if(edge)min(1,contours.size)else contours.size) {index ->Path().apply {
         contours[index].forEachIndexed {i,(x,y) ->if(i==0)moveTo(x*64f,y*64f)else lineTo(x*64f,y*64f)}
         close()
@@ -75,6 +76,15 @@ internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: 
             return
         }
         val checkpoint=canvas.save()
+        if(capsule) {
+            // One clean fill only: no rim stroke, no inset core, so the shared handle can never
+            // read as a second semi-transparent capsule clipped by its own texture.
+            paint.style=Paint.Style.FILL
+            paint.alpha=if(grabbed)255 else 214
+            for(path in paths)canvas.drawPath(path,paint)
+            canvas.restoreToCount(checkpoint)
+            return
+        }
         if(edge) {
             val half=if(grabbed).5f else ShellFrameLayout.EDGE_SEGMENT_LENGTH/ShellFrameLayout.EDGE_GLOW_LENGTH/2f
             val start=(maxOf(clipStart,.5f-half)*64f).coerceIn(0f,64f)

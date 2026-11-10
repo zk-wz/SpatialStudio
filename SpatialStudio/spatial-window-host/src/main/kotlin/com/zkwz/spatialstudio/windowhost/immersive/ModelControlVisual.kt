@@ -89,12 +89,14 @@ internal class ModelControlTarget(val appearance: ModelControlAppearance) : Auto
     val width=when(appearance) {
         ModelControlAppearance.GLOW_HORIZONTAL ->512
         ModelControlAppearance.HANDLE ->256
+        // 8:1 matches the 18 x 2.2 cm shared handle, so its end caps stay circular.
+        ModelControlAppearance.CAPSULE ->512
         ModelControlAppearance.GAZE_DOT ->64
         else ->128
     }
     val height=when(appearance) {
         ModelControlAppearance.GLOW_VERTICAL ->512
-        ModelControlAppearance.HANDLE,ModelControlAppearance.GAZE_DOT ->64
+        ModelControlAppearance.HANDLE,ModelControlAppearance.GAZE_DOT,ModelControlAppearance.CAPSULE ->64
         else ->128
     }
     val texture=ModelRenderTrace.section("ss.control.texture_create") {SurfaceRenderTexture(width,height).also {it.toGlobal()}}

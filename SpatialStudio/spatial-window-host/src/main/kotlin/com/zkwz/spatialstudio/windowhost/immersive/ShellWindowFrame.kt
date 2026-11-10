@@ -251,8 +251,8 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
      */
     private val highlightState=mutableFloatStateOf(0f)
     val persistentHandleHighlight: Float get()=highlightState.floatValue
-    /** Every role but the persistent workbench still submits its own GPU leaf. */
-    private fun ownVisual(p: Part)=!(window.persistent && p.control==ModelControl.DRAG)
+    /** Every role but the persistent workbench and managed members still submits its own GPU leaf. */
+    private fun ownVisual(p: Part)=!(p.control==ModelControl.DRAG && (window.persistent || window.managed))
 
     init {
         // The persistent capsule is already painted by the title raster; only its brightness moves.
@@ -498,9 +498,10 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
                 ShellOverlayState.RELEASING -> baseAlpha(p)
             })*when {
                 p.control!=ModelControl.DRAG -> 1f
-                // The persistent Host title already draws the full capsule; the GPU handle is only
-                // the hover/grab highlight, so it must not sit as a second small pill at rest.
-                window.persistent -> if(state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED) 1f else 0f
+                // The Host title already draws the full bar; the GPU handle is only the hover/grab
+                // highlight, so it must not sit as a second pill at rest.
+                window.persistent || window.managed ->
+                    if(state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED) 1f else 0f
                 window.titleDragReady -> 1f-window.chromeProgress
                 else -> 1f
             }
@@ -526,7 +527,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     }
 
     /** The managed member title handle is a persistent compact affordance; free frames stay discovery-only. */
-    private fun baseAlpha(p: Part)=if(p.control==ModelControl.DRAG && window.managed) ModelWindowChrome.HANDLE_ALPHA else p.baseAlpha
+    private fun baseAlpha(p: Part)=if(p.control==ModelControl.DRAG && (window.persistent || window.managed)) 0f else p.baseAlpha
     private fun baseline(p: Part)=if(baseAlpha(p)>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
     private fun approach(value: Float,target: Float,dt: Float,tau: Float,snap: Float): Float {
         val next=value+(target-value)*(1f-exp(-dt/tau))

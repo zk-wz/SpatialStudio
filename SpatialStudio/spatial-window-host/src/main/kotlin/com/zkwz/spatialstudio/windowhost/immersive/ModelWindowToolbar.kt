@@ -101,11 +101,11 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
             }
         }
         val titlePadding=if(part==ModelChromePart.TITLE) 8.dp else 0.dp
-        // One capsule owns both the resting fill and the hover/grab highlight: only its brightness
+        // One bar owns both the resting fill and the hover/grab highlight: only its brightness
         // moves, so no second stretched pill, rim or scale can appear over the title.
-        val persistentTitle=persistent && part==ModelChromePart.TITLE
-        val handleHighlight=if(persistentTitle) window.frame.persistentHandleHighlight else 0f
-        if(persistentTitle)ModelPresentationFrame(handleHighlight)
+        val highlightedTitle=part==ModelChromePart.TITLE && (persistent||managed)
+        val handleHighlight=if(highlightedTitle) window.frame.persistentHandleHighlight else 0f
+        if(highlightedTitle)ModelPresentationFrame(handleHighlight)
         val background=when {
             shape==null -> Modifier
             part==ModelChromePart.TITLE && persistent ->
@@ -115,6 +115,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
             // rasters. The solid base keeps the managed bar one uniform surface over any app.
             part==ModelChromePart.TITLE && managed -> Modifier.background(colors.fillLight,shape)
                 .workspacePanelBackground(shape)
+                .then(if(handleHighlight>0f)Modifier.background(Color.White.copy(alpha=.18f*handleHighlight),shape)else Modifier)
             else -> Modifier.workspacePanelBackground(shape)
         }
         Row(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
