@@ -105,7 +105,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
      */
     fun dispatchWindowPointer(native: MotionEvent): Boolean {
         // Held model/Guest gestures own their wheel stream through the original Stage path.
-        if(!scene.acceptsInput || scene.modelDragActive || scene.guestPointerCaptured)return false
+        if(!scene.acceptsContentInput || scene.modelDragActive || scene.guestPointerCaptured)return false
         if(HandInputPolicy.isHand(native))return false
         if(native.pointerCount==0)return false
         val touchpad=native.hasTouchpadScroll() || touchpadCapture?.let {it.owner==owner(native) && it.downTime==native.downTime}==true
@@ -151,7 +151,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     internal fun spatialContact(pointer: Long,pressed: Boolean,up: Boolean,entity: com.pico.spatial.core.ecs.Entity?,point: Vector3?,time: Long): Boolean {
         if(dispatching)return false
         if(pressed && !up && scene.host.workspace.inputSource!=WorkspaceInputSource.SPATIAL)selectInputSource(WorkspaceInputSource.SPATIAL)
-        if(!scene.acceptsInput || scene.modelDragActive || scene.guestPointerCaptured)return false
+        if(!scene.acceptsContentInput || scene.modelDragActive || scene.guestPointerCaptured)return false
         var held=capture
         if(held!=null && (!held.spatial || held.pointer!=pointer))return false
         val picked=held?.target?:entity?.getUUID()?.let(scene::rasterByNativeHit)?:return false
@@ -199,7 +199,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
 
     private fun dispatch(event: PointerEvent,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local,passive: Boolean=false): Boolean {
         preservedHover=false
-        if(!scene.acceptsInput)return false
+        if(!scene.acceptsContentInput)return false
         val native=event.motionEvent?:return false
         if(event.changes.isEmpty() || native.pointerCount==0)return false
         val pointerInput=event.isWorkspacePointerInput()

@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -63,12 +65,20 @@ internal fun ShellDesktopGhostContent(scene: ImmersiveScene, card: ShellDesktopC
     val scale = card.size.width / (card.widthM * scene.defaultPixelsPerMeter())
     val density = remember(baseDensity, scale) { Density(baseDensity.density * scale, baseDensity.fontScale) }
     val border = maxOf(1f, with(density) { 1.dp.toPx() })
+    // The face and its rim share one design radius. The raster can be downscaled for its budget, so
+    // convert the radius through the same density instead of assuming texture pixels.
+    val radius = with(density) { ShellDockAppearance.RootCorner.toPx() }
     val boundary = colors.labelPrimary.copy(alpha = .55f)
     Box(
         Modifier.fillMaxSize().modelOcclusionLayer(card.occlusion, raster) { 1f }
             .drawBehind {
-                drawRect(ShellDesktopGhostFace)
-                inset(border * .5f) { drawRect(boundary, style = Stroke(border)) }
+                val outer = minOf(radius, minOf(size.width, size.height) / 2f)
+                drawRoundRect(ShellDesktopGhostFace, cornerRadius = CornerRadius(outer))
+                // Same centre and inset as the face, so the rim never leaves the rounded outline.
+                inset(border * .5f) {
+                    drawRoundRect(boundary, topLeft = Offset.Zero, size = size,
+                        cornerRadius = CornerRadius(maxOf(0f, outer - border * .5f)), style = Stroke(border))
+                }
             },
         contentAlignment = Alignment.TopStart,
     ) {

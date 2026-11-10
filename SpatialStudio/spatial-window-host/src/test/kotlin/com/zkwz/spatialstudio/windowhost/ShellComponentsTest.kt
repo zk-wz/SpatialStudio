@@ -14,8 +14,9 @@ class ShellComponentsTest {
     }
     private fun context(role: ShellComponentRole, visible: Boolean = true, ready: Boolean = true,
         selected: Boolean = false, arranging: Boolean = false, modal: Boolean = false, captured: Boolean = false,
-        handleReady: Boolean = ready) =
-        ShellComponentContext(role, ready, visible, selected, arranging, modal, captured, handleReady = handleReady)
+        handleReady: Boolean = ready, frameReady: Boolean = ready) =
+        ShellComponentContext(role, ready, visible, selected, arranging, modal, captured,
+            handleReady = handleReady, frameReady = frameReady)
 
     @Test fun registrationAppliesAnInitialNoneBindingInsteadOfLeavingResourcesAlive() {
         val components = ShellComponents()
@@ -111,6 +112,18 @@ class ShellComponentsTest {
         assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, framed))
     }
 
+    @Test fun managedHandleStaysInteractiveWhileItsBodyResizeIsStillPreparing() {
+        val pendingBody = context(ShellComponentRole.MANAGED_MEMBER, ready = false,
+            frameReady = true, handleReady = true)
+        assertEquals(ShellComponentExposure.INTERACTIVE,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, pendingBody))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.BODY, pendingBody))
+        val noTitleFrame = pendingBody.copy(handleReady = false)
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, noTitleFrame))
+    }
+
     @Test fun heldManagedHandleKeepsItsLeaseWhileItsTitleFrameIsReplaced() {
         val held = context(ShellComponentRole.MANAGED_MEMBER, ready = true, handleReady = false, captured = true)
         assertEquals(ShellComponentExposure.INTERACTIVE, ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE, held))
@@ -126,8 +139,12 @@ class ShellComponentsTest {
         assertEquals(ShellComponentExposure.VISUAL_ONLY,ShellComponents.resolve(ShellComponentKind.BODY,failed))
         assertEquals(ShellComponentExposure.VISUAL_ONLY,
             ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed.copy(modal=true)))
-        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+        // A managed member's handle is certified by its own title frame, not by the failed body.
+        assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,failed.copy(role=ShellComponentRole.MANAGED_MEMBER)))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.WINDOW_HANDLE,
+                failed.copy(role=ShellComponentRole.MANAGED_MEMBER,handleReady=false)))
     }
 
     @Test fun previewRoleExposesOnlyAPreviewBinding() {

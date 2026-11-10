@@ -6,21 +6,19 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
 /**
- * Double logical coordinates are rebased before conversion to Stage floats. Horizontal and vertical
- * arcs are separable; the full oriented envelope (title, accessory and thickness) is used for both
- * the comfortable-domain test and pairwise collision.
+ * Double logical coordinates are rebased before conversion to Stage floats. The open surface keeps
+ * logical x/y spacing and bounds its forward sag, so distant columns never wrap around or disappear.
+ * Comfort guides explicit navigation, not body visibility. Complete envelopes still certify layout.
  */
-internal class ShellCurvedViewport(private val preferences: DesktopPreferences) {
-    data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean, val preview: Boolean)
+internal class ShellCurvedViewport(preferences: DesktopPreferences) {
+    data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean)
     private val distance = preferences.distanceM.toDouble()
     private val horizontal = preferences.horizontalCurvature.toDouble()
     private val vertical = preferences.verticalCurvature.toDouble()
 
-    private fun arc(length: Double, curvature: Double): Pair<Double, Double> {
-        if (curvature == 0.0) return length to 0.0
-        val angle = length * curvature / distance
-        // 2*sin(a/2)^2 avoids catastrophic cancellation around zero curvature.
-        return distance / curvature * sin(angle) to distance / curvature * 2 * sin(angle / 2).pow(2)
+    private fun depth(x: Double, y: Double): Double {
+        val sag = (horizontal * x * x + vertical * y * y) / (2 * distance)
+        return distance * (sag / (distance + sag))
     }
 
     fun project(rect: ShellRect, originX: Double, originY: Double, reference: ShellPose): Projection? {
@@ -29,30 +27,26 @@ internal class ShellCurvedViewport(private val preferences: DesktopPreferences) 
         val x = rect.x - originX
         val y = rect.y - originY
         if (!x.isFinite() || !y.isFinite()) return null
-        if (horizontal != 0.0 && abs(x * horizontal / distance) >= PI / 2) return null
-        if (vertical != 0.0 && abs(y * vertical / distance) >= PI / 2) return null
-        val (px, zx) = arc(x, horizontal)
-        val (py, zy) = arc(y, vertical)
-        val z = zx + zy
-        if (!px.isFinite() || !py.isFinite() || !z.isFinite() || z >= distance - .1) return null
+        val px = x
+        val py = y
+        val z = depth(x, y)
+        if (!z.isFinite()) return null
         val depth = distance - z
         val yaw = atan2(-px, depth)
         val pitch = atan2(py, hypot(px, depth))
-        val pose = reference.compose(ShellPose(Vector3(px.toFloat(), py.toFloat(), z.toFloat()),
-            EulerAngles((pitch * 180 / PI).toFloat(), (yaw * 180 / PI).toFloat(), 0f).toQuat()))
-        val local = reference.relative(pose)
-        var comfortable = true
-        var preview = true
-        for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
-            val p = local.position + local.rotation.rotateVector(Vector3((sx * rect.width / 2).toFloat(), (sy * rect.height / 2).toFloat(), 0f))
+        val local = ShellPose(Vector3(px.toFloat(), py.toFloat(), z.toFloat()),
+            EulerAngles((pitch * 180 / PI).toFloat(), (yaw * 180 / PI).toFloat(), 0f).toQuat())
+        val pose = reference.compose(local)
+        for (sx in 0..1) for (sy in 0..1) {
+            val p = local.position + local.rotation.rotateVector(Vector3(
+                ((sx * 2 - 1) * rect.width / 2).toFloat(), ((sy * 2 - 1) * rect.height / 2).toFloat(), 0f))
             val d = distance - p.z
-            if (d <= .1) return null
+            if (d <= .1) return Projection(pose,local,false)
             val cyaw = abs(atan2(p.x.toDouble(), d)) * 180 / PI
             val cpitch = abs(atan2(p.y.toDouble(), hypot(p.x.toDouble(), d))) * 180 / PI
-            comfortable = comfortable && cyaw <= 32 && cpitch <= 22
-            preview = preview && cyaw <= ShellDesktopDefaults.SAFE_YAW_DEGREES && cpitch <= ShellDesktopDefaults.SAFE_PITCH_DEGREES
+            if(cyaw>32 || cpitch>22)return Projection(pose,local,false)
         }
-        return Projection(pose, local, comfortable, preview)
+        return Projection(pose,local,true)
     }
 
     /** Explicit center: the target becomes the viewport origin; no NaN marker exists. */
@@ -62,7 +56,7 @@ internal class ShellCurvedViewport(private val preferences: DesktopPreferences) 
     /** A complete comfortable target never scrolls. Otherwise find the nearest legal offset. */
     fun navigate(rect: ShellRect, currentX: Double, reference: ShellPose): Double? {
         if (project(rect, currentX, 0.0, reference)?.comfortable == true) return currentX
-        if (project(rect, rect.x, 0.0, reference)?.comfortable != true) return null
+        if (project(rect, rect.x, 0.0, reference)?.comfortable != true) return center(rect,reference)
         var outside = currentX
         var inside = rect.x
         repeat(48) {
@@ -72,21 +66,6 @@ internal class ShellCurvedViewport(private val preferences: DesktopPreferences) 
         return inside
     }
 
-    /** Project a small bring-back face independently of the hidden member's full envelope. */
-    fun edgePreview(rect: ShellRect, originX: Double, reference: ShellPose, width: Double, height: Double): ShellPose? {
-        val y=rect.y.coerceIn(-distance*.3,distance*.3)
-        val candidate=ShellRect(rect.x,y,width,height)
-        project(candidate,originX,0.0,reference)?.takeIf {it.preview}?.let {return it.pose}
-        val side=if(rect.x<originX)-1.0 else 1.0
-        var inside=0.0
-        var outside=distance*ShellDesktopDefaults.SAFE_YAW_DEGREES*PI/90
-        if(project(candidate.copy(x=originX),originX,0.0,reference)?.preview!=true)return null
-        repeat(32) {
-            val middle=(inside+outside)/2
-            if(project(candidate.copy(x=originX+side*middle),originX,0.0,reference)?.preview==true)inside=middle else outside=middle
-        }
-        return project(candidate.copy(x=originX+side*inside*.95),originX,0.0,reference)?.pose
-    }
 
     /** True when the two thick oriented envelopes actually intersect. */
     fun intersects(a: Projection, aRect: ShellRect, b: Projection, bRect: ShellRect): Boolean {
@@ -130,24 +109,3 @@ internal class ShellCurvedViewport(private val preferences: DesktopPreferences) 
     }
 }
 
-/** Binary lookup over a changed row's Double extents; no cold-member iteration per projection pass. */
-internal class ShellRowIndex(extents: List<Pair<Double, Double>>) {
-    private val left = DoubleArray(extents.size) { extents[it].first }
-    private val right = DoubleArray(extents.size) { extents[it].second }
-    fun neighborhood(origin: Double, radius: Double): IntRange {
-        fun firstAfter(array: DoubleArray, value: Double): Int {
-            var low = 0; var high = array.size
-            while (low < high) {
-                val middle = (low + high) ushr 1
-                if (array[middle] < value) low = middle + 1 else high = middle
-            }
-            return low
-        }
-        val start = firstAfter(right, origin - radius)
-        val end = firstAfter(left, origin + radius)
-        return start until end.coerceAtMost(left.size)
-    }
-    companion object {
-        fun from(rects: List<ShellRect>) = ShellRowIndex(rects.map { it.left to it.right })
-    }
-}

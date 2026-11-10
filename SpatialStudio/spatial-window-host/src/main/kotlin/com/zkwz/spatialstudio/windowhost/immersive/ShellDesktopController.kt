@@ -107,7 +107,8 @@ internal class ShellDesktopController(
                     ShellDesktopMode.TILED -> {
                         target = tiledTarget(ids, source, actual, selected, anchor)
                             ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
-                        navigation = ShellNavigation(reveal = target.selected)
+                        navigation = if(source.mode==ShellDesktopMode.FREEFORM)ShellNavigation(center=target.selected)
+                            else ShellNavigation(reveal=target.selected)
                     }
                     ShellDesktopMode.FOCUS -> {
                         // Only a tiled band keeps its remembered focus geometry/size; leaving freeform
@@ -321,7 +322,6 @@ internal class ShellDesktopController(
             is ShellDesktopCommand.Relocate -> {
                 if (source.mode == ShellDesktopMode.FREEFORM) return ShellCommandResult.Unchanged
                 target = source
-                navigation = ShellNavigation(reveal = source.selected ?: source.activeMembers().firstOrNull())
                 needsPreview = false
             }
             is ShellDesktopCommand.Minimize -> {
@@ -383,12 +383,12 @@ internal class ShellDesktopController(
             target=target.withTopology(tasks=target.tasks.map {if(it.id==task.id)fitted.first else it})
             if(fitted.second.isNotEmpty())workingFacts=FactOverrides(workingFacts,fitted.second)
         }
-        return layout(command, source, target, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
+        return layout(command, source, target, anchor, workingFacts, needsPreview, navigation, freeVisible, freeMinimized,
             freeReflow, extra, forced, focusEdit, actual)
     }
 
     private fun layout(
-        command: ShellDesktopCommand, source: ShellDesktopSnapshot, target: ShellDesktopSnapshot,
+        command: ShellDesktopCommand, source: ShellDesktopSnapshot, target: ShellDesktopSnapshot, anchor: ShellPose,
         workingFacts: Map<WindowId, ShellWindowFacts>, previewRequested: Boolean,
         navigation: ShellNavigation? = null, freeVisible: List<WindowId> = emptyList(),
         freeMinimized: Set<WindowId> = LinkedHashSet(), freeReflow: Boolean = true,
@@ -396,11 +396,6 @@ internal class ShellDesktopController(
         focusEdit: WindowId? = null,
         sourceFacts: Map<WindowId,ShellWindowFacts> = workingFacts,
     ): ShellCommandResult {
-        val anchor = when (command) {
-            is ShellDesktopCommand.Relocate -> command.reference
-            is ShellDesktopCommand.Configure -> command.reference ?: reference()
-            else -> reference()
-        } ?: return rejected(ShellPlanRejection.PRESENTATION_UNAVAILABLE)
         val prefs = preferences()
         val base: ShellDesktopPlan? = if (target.mode == ShellDesktopMode.FREEFORM) null else {
             val applied=transitions.applied

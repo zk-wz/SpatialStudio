@@ -17,7 +17,6 @@ class ShellCurvedViewportTest {
         assertEquals(0f, projection.pose.position.y, 1e-6f)
         assertEquals(0f, projection.pose.position.z, 1e-6f)
         assertTrue(projection.comfortable)
-        assertTrue(projection.preview)
     }
 
     @Test fun largeLogicalOffsetIsRebasedBeforeFloatConversion() {
@@ -43,10 +42,10 @@ class ShellCurvedViewportTest {
         assertEquals(.4, flat.center(rect, reference)!!, 1e-9)
     }
 
-    @Test fun completeEnvelopeOutsideComfortIsPreviewOnly() {
+    @Test fun oversizedEnvelopeRemainsProjectableAndCanBeCentered() {
         val projection = flat.project(ShellRect(0.0, 0.0, 3.0, .3), 0.0, 0.0, reference)!!
         assertFalse(projection.comfortable)
-        assertTrue(projection.preview)
+        assertEquals(0.0,flat.navigate(ShellRect(0.0,0.0,3.0,.3),2.0,reference)!!,1e-9)
     }
 
     @Test fun thickEnvelopesOnlyIntersectWhenTheyActuallyOverlap() {
@@ -57,11 +56,15 @@ class ShellCurvedViewportTest {
         assertFalse(flat.intersects(first, ShellRect(0.0, 0.0, .5, .3), far, ShellRect(3.0, 0.0, .5, .3)))
     }
 
-    @Test fun rowIndexBinarySearchesOnlyTheVisibleNeighborhood() {
-        val rects = (0 until 1000).map { index -> ShellRect(index * .5, 0.0, .4, .3) }
-        val index = ShellRowIndex.from(rects)
-        val range = index.neighborhood(400.0 * .5, 2.0)
-        assertTrue(range.first in 390..400)
-        assertTrue(range.last in 400..415)
+    @Test fun distantColumnsKeepTheirOrderWithoutWrappingOrLosingBodies() {
+        val curved=ShellCurvedViewport(DesktopPreferences())
+        for(x in listOf(-1000.0,-10.0,10.0,1000.0)) {
+            val projected=curved.project(ShellRect(x,0.0,.8,.5),0.0,0.0,reference)!!
+            assertEquals(x,projected.local.position.x.toDouble(),1e-4)
+            assertTrue(projected.local.position.z in 0f..DesktopPreferences().distanceM)
+            val normal=projected.local.rotation.rotateVector(Vector3(0f,0f,1f))
+            val toward=Vector3(0f,0f,DesktopPreferences().distanceM)-projected.local.position
+            assertTrue(normal.x*toward.x+normal.y*toward.y+normal.z*toward.z>0f)
+        }
     }
 }

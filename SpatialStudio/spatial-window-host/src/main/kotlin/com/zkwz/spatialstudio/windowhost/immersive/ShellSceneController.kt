@@ -6,6 +6,10 @@ import androidx.compose.runtime.setValue
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.Events
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlin.math.*
 
 /** One Stage adapter: pure desktop state survives it; its endpoints, clocks and leases do not. */
@@ -14,7 +18,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private val metadata = scene.host.workspace.metadata
     private val provider get() = scene.activity.applicationContext as SpatialWindowHostProvider
     val transitions = ShellTransitionCoordinator(desktop, metadata, this)
-    val controller = ShellDesktopController(desktop, metadata, ::allFacts, { anchor }, { provider.desktopPreferences }, transitions,{!geometryDirty})
+    val controller = ShellDesktopController(desktop, metadata, ::allFacts,
+        {if(desktop.state.value.mode==ShellDesktopMode.FREEFORM)freshReference()else anchor},
+        { provider.desktopPreferences }, transitions,{!geometryDirty})
     val residency = ShellResidency(this)
     private val accessoryMotion = ShellAccessoryMotion(scene)
     private var anchor: ShellPose? = null
@@ -138,8 +144,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val unit = forward * (1f/length)
         val distance = provider.desktopPreferences.distanceM
         val position = eye + unit * distance
-        val rotation = EulerAngles((atan2(unit.y, hypot(unit.x,unit.z))*180f/PI.toFloat()),
-            (atan2(-unit.x,-unit.z)*180f/PI.toFloat()),0f).toQuat()
+        val rotation = scene.spatialFacing(position,eye)?:return null
         return ShellPose(position,rotation)
     }
     override fun facts(id: WindowId): ShellWindowFacts? = facts(id,null)
@@ -223,7 +228,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val frameReady=window.committedContentSize!=null && !window.resizeMotion.busy &&
             !waiting && window.id !in outgoing && window.desktopAlpha>.15f
         // Pixels and hit readiness are independent: a failed body replacement must not erase its handle.
-        val handleReady=(if(window.managed)ready else frameReady) && window.dragHandlePrepared
+        // The compact title handle is certified by its own committed frame and outer geometry, not by
+        // the body pixels that may still be preparing a resize.
+        val handleReady=frameReady && window.dragHandlePrepared
         val visible = window.placed && !window.minimized && window.root.enabled
         val selected = state.selected == window.id
         val modal = scene.panels.modal(window.id)
@@ -235,7 +242,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         return ShellComponentContext(role,ready,visible,selected,state.arranging,modal,capture,blocked,handleReady,frameReady).also { contexts[window.id]=it }
     }
     fun chromeExposure(window: ModelWindow,part: ModelChromePart): ShellComponentExposure =
-        scene.componentExposure(scene.chromeKey(window.id,part),window.id)
+        if(window.persistent && part!=ModelChromePart.TITLE) ShellComponentExposure.NONE
+        else scene.componentExposure(scene.chromeKey(window.id,part),window.id)
     fun beforeFrame(time: Long) {
         if (closed) return
         val retired=occupyingPanels.iterator()
@@ -355,7 +363,17 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         }
         return true
     }
-    override fun requestSize(id: WindowId,size: ShellContentSize): Boolean = scene.windows[id]?.prepareDesktopSize(size) == true
+    override fun requestSize(id: WindowId,size: ShellContentSize): Boolean {
+        val window=scene.windows[id]?:return false
+        val accepted=window.prepareDesktopSize(size)
+        StructuredLog.event(LogLevel.INFO,Component.WINDOW_HOST,Events.DESKTOP_CONTENT_PREPARATION,windowId=id.raw,
+            fields=buildMap {
+                put("transition_id",transitions.transitionId.toString());put("accepted",accepted.toString())
+                put("target_width",size.width.toString());put("target_height",size.height.toString())
+                putAll(window.preparationDiagnostics())
+            })
+        return accepted
+    }
     override fun contentPrepared(id: WindowId,size: ShellContentSize): Boolean = scene.windows[id]?.contentPrepared(size) == true
     override fun presentationFailed(id: WindowId): Boolean = scene.windows[id]?.resizePhase == ModelResizeMotion.Phase.FAILED
     override fun committedContentSize(id: WindowId): ShellContentSize? = scene.windows[id]?.committedContentSize
@@ -474,6 +492,19 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         if(targets.isNotEmpty())scene.scheduler.submit(ShellTransitionBatch(targets,provider.desktopPreferences.reducedMotion))
     }
     override fun repair(source: ShellDesktopPlan,resized: Set<WindowId>,reason: ShellPlanRejection) {
+        val failed=transitions.failureWindow
+        StructuredLog.event(LogLevel.WARN,Component.WINDOW_HOST,Events.DESKTOP_TRANSITION_REPAIR,windowId=failed?.raw,
+            fields=buildMap {
+                put("transition_id",transitions.transitionId.toString());put("reason",reason.name)
+                put("detail",transitions.failureDetail.orEmpty());put("target_mode",source.topology.mode.name)
+                put("affected_count",source.affected.size.toString())
+                failed?.let {id ->
+                    source.windows[id]?.size?.let {size ->
+                        put("target_width",size.width.toString());put("target_height",size.height.toString())
+                    }
+                    scene.windows[id]?.let {putAll(it.preparationDiagnostics())}
+                }
+            })
         scene.frozenFrames.cancelPrepared()
         // This handoff's own alpha fade is the only source fact for restoring what it hid. Keep it
         // as a transient set: no second visibility state and no per-window pose copy survives.
@@ -492,6 +523,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             return
         }
         val original=desktop.state.value
+        // The real committed frame is the only boundary the repaired topology may use. Update the
+        // presentation's logical geometry before solving so readiness and future plans agree.
+        for(id in resized)scene.windows[id]?.adoptCommittedGeometry()
         val actual=allFacts().mapValues { (id,fact) ->
             scene.windows[id]?.committedContentSize?.let {size ->fact.copy(sizing=fact.sizing.copy(width=size.width,height=size.height))}?:fact
         }

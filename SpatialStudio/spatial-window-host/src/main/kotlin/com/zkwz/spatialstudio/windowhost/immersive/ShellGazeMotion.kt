@@ -62,12 +62,18 @@ internal class ShellGazeMotion {
         stable=sqrt(spread/count)/metresPerRadian<=SPREAD_RADIANS &&
             sqrt(driftX*driftX+driftY*driftY)/metresPerRadian<=DRIFT_RADIANS
         if(!stable)return
-        val dx=meanX-goalX;val dy=meanY-goalY
+        // The window mean certifies fixation, but chasing it makes the dot trail the actual gaze.
+        // Follow the newest stable sample; the critically damped motion still removes jitter.
+        val latest=(first+count-1)%times.size
+        val targetX=xs[latest];val targetY=ys[latest]
         if(!visible) {
-            x=meanX;y=meanY;goalX=meanX;goalY=meanY
+            x=targetX;y=targetY;goalX=targetX;goalY=targetY
             velocityX=0f;velocityY=0f;visible=true
-        } else if(sqrt(dx*dx+dy*dy)/metresPerRadian>DEADBAND_RADIANS) {
-            goalX=meanX;goalY=meanY
+        } else {
+            val targetDx=targetX-goalX;val targetDy=targetY-goalY
+            if(sqrt(targetDx*targetDx+targetDy*targetDy)/metresPerRadian>DEADBAND_RADIANS) {
+                goalX=targetX;goalY=targetY
+            }
         }
     }
 

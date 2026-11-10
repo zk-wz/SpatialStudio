@@ -197,9 +197,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                         content=contents.body(item.window))
                 }
                 chromeWindows.forEach {window ->
+                    val metrics=ModelWindowChrome.metrics(window.managed,window.persistent)
                     ModelChromePart.entries.forEach partLoop@ {part ->
                         if(scene.shell.chromeExposure(window,part)==ShellComponentExposure.NONE)return@partLoop
-                        val partSize=IntSize(chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
+                        val partMetrics=metrics.part(part)
+                        if(partMetrics.widthDp<=0)return@partLoop
+                        val partSize=IntSize(chromeSize.width*partMetrics.widthDp/ModelWindowChrome.WIDTH_DP,chromeSize.height)
                         AttachmentPanel(scene.chromeKey(window.id,part),size=partSize,
                             alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.chrome(window,part))
                     }

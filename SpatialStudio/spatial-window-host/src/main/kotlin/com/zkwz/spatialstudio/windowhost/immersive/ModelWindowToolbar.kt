@@ -1,6 +1,7 @@
 package com.zkwz.spatialstudio.windowhost
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -37,6 +38,30 @@ internal object ModelWindowChrome {
     const val HEIGHT_M=WIDTH_M*HEIGHT_DP/WIDTH_DP
     const val TITLE_WIDTH_M=WIDTH_M*224/WIDTH_DP
     const val GAP_M=.125f // Clears the 6cm band and outer resize grips, including on narrow windows.
+    const val HANDLE_ALPHA=.62f
+    val HANDLE_COLOR=android.graphics.Color.rgb(216,224,236)
+    private val freeMetrics=ModelChromeMetrics(WIDTH_DP,ModelChromePart.entries.associateWith {
+        ModelChromePartMetrics(it.widthDp,it.offsetDp)
+    })
+    // The persistent workbench has no window actions: one full-width title/drag bar.
+    private val persistentMetrics=ModelChromeMetrics(WIDTH_DP,mapOf(
+        ModelChromePart.LEFT to ModelChromePartMetrics(0,0),
+        ModelChromePart.TITLE to ModelChromePartMetrics(WIDTH_DP,0),
+        ModelChromePart.RIGHT to ModelChromePartMetrics(0,0)))
+    // Managed members reuse the free part widths. The SDK attachment size is created once; changing
+    // 224dp to 360dp left the title raster at the old size and stretched it, producing the uneven
+    // side strips. The managed role now only changes background/actions, never the part geometry.
+    fun metrics(managed: Boolean,persistent: Boolean): ModelChromeMetrics = when {
+        persistent -> persistentMetrics
+        else -> freeMetrics
+    }
+}
+
+internal data class ModelChromePartMetrics(val widthDp: Int,val offsetDp: Int)
+
+internal data class ModelChromeMetrics(val widthDp: Int,val parts: Map<ModelChromePart,ModelChromePartMetrics>) {
+    fun part(part: ModelChromePart)=parts.getValue(part)
+    val widthM get()=ModelWindowChrome.WIDTH_M*widthDp/ModelWindowChrome.WIDTH_DP
 }
 
 internal enum class ModelChromePart(val widthDp: Int,val offsetDp: Int) {
@@ -55,22 +80,45 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val managed=window.id in desktop.membership
     // The Stage-owned workbench has no business window actions: its title stays the drag area.
     val persistent=window.persistent
+    val metrics=ModelWindowChrome.metrics(managed,persistent)
     val organiseLabel=stringResource(R.string.desktop_organize)
     var menuOpen by remember(window.id) {mutableStateOf(false)}
     CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
         if(menuOpen&&!persistent) ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,onDismiss={menuOpen=false},
-            dismissOnOutside=true,semanticKey="desktop-window-menu") {
+            dismissOnOutside=false,semanticKey="desktop-window-menu") {
             ShellDesktopWindowMenu(scene,window){menuOpen=false}
         }
     }
     ModelRasterScope(raster) {
+        val colors=workspaceComponentColors()
         val shape=when(part) {
-            ModelChromePart.LEFT -> RoundedCornerShape(topStart=24.dp,bottomStart=24.dp)
-            ModelChromePart.RIGHT -> RoundedCornerShape(topEnd=24.dp,bottomEnd=24.dp)
-            ModelChromePart.TITLE -> RoundedCornerShape(0.dp)
+            ModelChromePart.LEFT -> if(managed) null else RoundedCornerShape(topStart=24.dp,bottomStart=24.dp)
+            ModelChromePart.RIGHT -> if(managed) null else RoundedCornerShape(topEnd=24.dp,bottomEnd=24.dp)
+            ModelChromePart.TITLE -> when {
+                persistent -> RoundedCornerShape(24.dp)
+                managed -> RoundedCornerShape(24.dp)
+                else -> RoundedCornerShape(0.dp)
+            }
+        }
+        val titlePadding=if(part==ModelChromePart.TITLE) 8.dp else 0.dp
+        // One capsule owns both the resting fill and the hover/grab highlight: only its brightness
+        // moves, so no second stretched pill, rim or scale can appear over the title.
+        val persistentTitle=persistent && part==ModelChromePart.TITLE
+        val handleHighlight=if(persistentTitle) window.frame.persistentHandleHighlight else 0f
+        if(persistentTitle)ModelPresentationFrame(handleHighlight)
+        val background=when {
+            shape==null -> Modifier
+            part==ModelChromePart.TITLE && persistent ->
+                Modifier.background(Color(ModelWindowChrome.HANDLE_COLOR).copy(
+                    alpha=ModelWindowChrome.HANDLE_ALPHA+(1f-ModelWindowChrome.HANDLE_ALPHA)*handleHighlight),shape)
+            // A single full-width title pane cannot show app content through three separate glass
+            // rasters. The solid base keeps the managed bar one uniform surface over any app.
+            part==ModelChromePart.TITLE && managed -> Modifier.background(colors.fillLight,shape)
+                .workspacePanelBackground(shape)
+            else -> Modifier.workspacePanelBackground(shape)
         }
         Row(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
-            .workspacePanelBackground(shape).padding(horizontal=if(part==ModelChromePart.TITLE)8.dp else 0.dp),
+            .then(background).padding(horizontal=titlePadding),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
                 // Managed members keep one Organize/menu leaf; free windows retain real back/minimize.
@@ -79,7 +127,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
                         ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
                         ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
                     }
-                    Button(colors=shellDockQuietButtonColors(),onClick={menuOpen=true},enabled=enabled,
+                    Button(colors=shellDockQuietButtonColors(),onClick={menuOpen=!menuOpen},enabled=enabled,
                         modifier=Modifier.width(70.dp).semantics {contentDescription=organiseLabel},
                         size=ButtonDefaults.Small,contentPadding=PaddingValues(horizontal=4.dp)) {
                         Text(stringResource(R.string.desktop_organize),style=PicoTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)

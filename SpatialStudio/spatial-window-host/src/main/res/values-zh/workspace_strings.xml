@@ -28,6 +28,7 @@
     <string name="desktop_mode_boundless">无界桌面</string>
     <string name="desktop_mode_focus">聚焦桌面</string>
     <string name="desktop_organize">整理</string>
+    <string name="desktop_gaze_cursor">注视光标</string>
     <string name="desktop_menu_title">空间桌面 · %1$s</string>
     <string name="desktop_scope_local">只把所选窗口或当前窗口加入管理桌面。</string>
     <string name="desktop_scope_global">将切换整个桌面（%1$d 个管理窗口）。</string>
@@ -83,7 +84,6 @@
     <string name="desktop_join_new_task">新建任务</string>
     <string name="desktop_minimize">最小化</string>
     <string name="desktop_close_window">关闭窗口</string>
-    <string name="desktop_bring_back">带回</string>
     <string name="desktop_free_window">自由</string>
     <string name="desktop_parked">已停放</string>
     <string name="desktop_minimized">已最小化</string>

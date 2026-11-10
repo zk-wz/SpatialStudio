@@ -28,6 +28,7 @@
     <string name="desktop_mode_boundless">Boundless Desktop</string>
     <string name="desktop_mode_focus">Focus Desktop</string>
     <string name="desktop_organize">Organize</string>
+    <string name="desktop_gaze_cursor">Gaze cursor</string>
     <string name="desktop_menu_title">Spatial Desktop · %1$s</string>
     <string name="desktop_scope_local">Only the selected or this window joins the managed desktop.</string>
     <string name="desktop_scope_global">Switches the whole desktop (%1$d managed windows).</string>
@@ -83,7 +84,6 @@
     <string name="desktop_join_new_task">New task</string>
     <string name="desktop_minimize">Minimize</string>
     <string name="desktop_close_window">Close window</string>
-    <string name="desktop_bring_back">Bring back</string>
     <string name="desktop_free_window">Free</string>
     <string name="desktop_parked">Parked</string>
     <string name="desktop_minimized">Minimized</string>

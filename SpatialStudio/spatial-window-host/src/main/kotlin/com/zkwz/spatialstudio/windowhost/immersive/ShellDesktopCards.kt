@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -25,11 +24,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Candidate and edge cards are their own bounded presentations, never WindowRecords: they own one
- * small anchor Entity, one scheduler target and at most one shared-protocol host raster. The
- * business window, its registry record, session and metadata are untouched.
+ * Candidate and task cards are bounded presentations, never WindowRecords: they own a small anchor
+ * Entity, a scheduler target and at most one shared-protocol host raster. Current tiled members
+ * retain their real bodies; only background focus tasks use interactive rack cards.
  */
-internal enum class ShellDesktopCardKind { GRID, GHOST, EDGE, RACK }
+internal enum class ShellDesktopCardKind { GRID, GHOST, RACK }
 
 /** Pure visibility model: which planned members need a spatial candidate at this boundary. */
 internal data class ShellDesktopCardSpec(
@@ -52,8 +51,6 @@ internal fun isShellDesktopCardKey(key: Any): Boolean =
     key is String && key.startsWith(SHELL_DESKTOP_CARD_KEY_PREFIX)
 
 
-internal const val SHELL_EDGE_CARD_WIDTH_M = .42f
-internal const val SHELL_EDGE_CARD_HEIGHT_M = .13f
 internal const val SHELL_GHOST_CARD_MAX_PX = 1536
 private const val SHELL_GRID_MAX_PX = 1024
 private const val SHELL_THUMBNAIL_MAX_PX = 512
@@ -87,11 +84,10 @@ private fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlanned
 }
 
 /**
- * A preview transaction shows semi-transparent target slots for its affected windows only. Without
- * a preview, the bounded outer members of the current plan become named, clickable bring-back cards.
- * Minimized members carry no pose; the region index remains their restore entry.
+ * A preview transaction shows semi-transparent target slots for its affected windows only.
+ * Current desktop members never become bring-back cards. Background focus tasks use their rack.
  */
-internal fun shellDesktopCardSpecs(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?): List<ShellDesktopCardSpec> {
+internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?): List<ShellDesktopCardSpec> {
     val result = ArrayList<ShellDesktopCardSpec>()
     if (preview != null) {
         for (id in preview.affected) {
@@ -119,23 +115,6 @@ internal fun shellDesktopCardSpecs(plan: ShellDesktopPlan?, preview: ShellDeskto
         }
         return result
     }
-    val source = plan ?: return result
-    if(source.topology.mode==ShellDesktopMode.TILED) {
-        for((id,pose) in source.edgePreviews) {
-            val window=source.windows[id]?:continue
-            result+=ShellDesktopCardSpec(id,ShellDesktopCardKind.EDGE,pose,SHELL_EDGE_CARD_WIDTH_M,
-                SHELL_EDGE_CARD_HEIGHT_M,window.size)
-        }
-        return result
-    }
-    val projected=(source.windows as? ShellProjectedWindows)?.projected?.values?:source.windows.values
-    for (window in projected) {
-        if (!window.preview) continue
-        if(window.pose==null)continue
-        val width = min(window.rect.width, SHELL_EDGE_CARD_WIDTH_M.toDouble()).toFloat()
-        result += ShellDesktopCardSpec(window.id, ShellDesktopCardKind.EDGE, shellDesktopEnvelopePose(source,window),
-            width, SHELL_EDGE_CARD_HEIGHT_M, window.size)
-    }
     return result
 }
 
@@ -159,8 +138,8 @@ internal class ShellDesktopCard internal constructor(
 ) {
     val key: String = shellDesktopCardKey(windowId, kind, taskId)
     val target: ShellTargetId.Region = ShellTargetId.Region(id)
-    /** A ghost is a visual-only slot; a real edge card owns the one small clickable bring-back face. */
-    val interactive: Boolean = kind == ShellDesktopCardKind.EDGE || kind == ShellDesktopCardKind.RACK
+    /** Candidates are visual-only; only a background task rack owns card input. */
+    val interactive: Boolean = kind == ShellDesktopCardKind.RACK
     val occlusion = ModelOcclusionVisual()
 
     var size by mutableStateOf(initialSize)
@@ -275,7 +254,6 @@ internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCa
             when (card.kind) {
                 ShellDesktopCardKind.GRID -> ShellDesktopGridContent(card, raster)
                 ShellDesktopCardKind.GHOST -> ShellDesktopGhostContent(scene, card, raster)
-                ShellDesktopCardKind.EDGE -> EdgeCardBody(scene, card, raster)
                 ShellDesktopCardKind.RACK -> RackCardBody(scene, card, raster)
             }
         }
@@ -283,30 +261,6 @@ internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCa
 }
 
 
-/** One named, real bring-back face. The body Surface stays retired; only this small card is clickable. */
-@Composable
-private fun EdgeCardBody(scene: ImmersiveScene, card: ShellDesktopCard, raster: ModelHostRaster) {
-    val colors = workspaceComponentColors()
-    val title = shellWindowTitle(scene, card.windowId, stringResource(R.string.model_application_window))
-    Row(
-        Modifier.fillMaxSize().modelOcclusionLayer(card.occlusion, raster) { 1f }
-            .workspacePanelBackground(RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(title, Modifier.weight(1f), style = PicoTheme.typography.bodySmall,
-            color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        WorkspaceButton(
-            onClick = { scene.restore(card.windowId) },
-            colors = shellDockPrimaryButtonColors(),
-            size = ButtonDefaults.Small,
-            contentPadding = PaddingValues(horizontal = 6.dp),
-        ) {
-            Text(stringResource(R.string.desktop_bring_back), style = PicoTheme.typography.labelMedium,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
 
 /** Real input face; immutable GPU children own the image area, not a live Compose thumbnail. */
 @Composable

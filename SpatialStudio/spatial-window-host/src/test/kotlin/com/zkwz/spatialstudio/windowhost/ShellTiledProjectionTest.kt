@@ -22,7 +22,7 @@ class ShellTiledProjectionTest {
     private fun facts(): Map<WindowId, ShellWindowFacts> =
         listOf(a, b, c, d).associateWith { desktopFact(it) }
 
-    /** Four real 1.2 m columns; only the first one is inside the initial forward neighborhood. */
+    /** Four real columns remain expanded, including those outside the current forward field. */
     private fun snapshot(): ShellDesktopSnapshot {
         val workspace = ShellWorkspaceId(1)
         return ShellDesktopSnapshot(mode = ShellDesktopMode.TILED, activeRow = workspace)
@@ -51,22 +51,21 @@ class ShellTiledProjectionTest {
         return (result as ShellPlanResult.Success).plan
     }
 
-    @Test fun revealingTheLastMemberDropsTheOldNeighborhoodAndKeepsRealBodies() {
+    @Test fun revealingTheLastMemberKeepsAllCurrentWorkspaceBodiesExpanded() {
         val first = firstPlan()
         val geometry = checkNotNull(first.tiledGeometry)
-        // Every managed member is listed even when it has no projected body yet.
+        // Membership, body presence and input remain independent of the comfortable field.
         assertEquals(setOf(a, b, c, d), first.windows.keys.toSet())
         val oldFirstBody = first.windows.getValue(a)
-        assertNotNull("the first column starts inside the visible neighborhood", oldFirstBody.pose)
-        assertNull("the far target starts without a body", first.windows.getValue(d).pose)
+        assertNotNull(oldFirstBody.pose)
+        assertNotNull(first.windows.getValue(d).pose)
         assertEquals(0.0, first.topology.rows.single().viewportX, 0.0)
 
         val revealed = first.projected(ShellNavigation(reveal = d))
-        assertTrue("the revealed target must be inside the comfortable domain",
-            revealed.windows.getValue(d).interactive)
+        assertTrue(revealed.windows.getValue(d).interactive)
         assertFalse(revealed.windows.getValue(d).preview)
-        assertNull("the old neighborhood really leaves the projection", revealed.windows.getValue(a).pose)
-        assertFalse(revealed.windows.getValue(a).interactive)
+        assertNotNull(revealed.windows.getValue(a).pose)
+        assertTrue(revealed.windows.getValue(a).interactive)
         assertTrue("the viewport moved towards the target", revealed.topology.rows.single().viewportX > 0.0)
 
         // Viewport-only movement keeps every real content size, slot and membership.
@@ -77,10 +76,8 @@ class ShellTiledProjectionTest {
 
         // The earlier plan and the cold base keep their own presentation; only the new plan moves.
         assertEquals(oldFirstBody.pose, first.windows.getValue(a).pose)
-        assertNull(first.windows.getValue(d).pose)
+        assertNotNull(first.windows.getValue(d).pose)
         assertEquals(0.0, first.topology.rows.single().viewportX, 0.0)
-        assertNull(geometry.windows.getValue(a).pose)
-        assertNull(geometry.windows.getValue(d).pose)
     }
 
     @Test fun centeringTheLastMemberPlacesItInFrontOfTheReference() {

@@ -114,7 +114,13 @@ internal class ModelWindow(
     val resizeMotion = ModelResizeMotion()
     internal var firstContentFrame=false; private set
     var placed by androidx.compose.runtime.mutableStateOf(savedPlacement!=null); private set
-    private val bodyPixelsReady get() = if(hostContent!=null) scene.bodyRaster(id)?.visible==true else firstContentFrame
+    /**
+     * Host content readiness is a Compose observation, not a plain map probe. The attachment's
+     * pointerInput and the central exposure policy must recompose when the real raster becomes
+     * visible; otherwise a first-frame race leaves the whole Host body consuming input forever.
+     */
+    internal var hostBodyVisible by androidx.compose.runtime.mutableStateOf(false); private set
+    private val bodyPixelsReady get() = if(hostContent!=null) hostBodyVisible else firstContentFrame
     val contentInteractive get() = placed && !minimized && !resizeMotion.busy && pendingTarget==null && bodyPixelsReady
     val canResize get() = placed && !sizing.isFullyFixed && resizeMotion.canBegin &&
         (pendingTarget==null || resizeMotion.phase==ModelResizeMotion.Phase.FAILED) && (hostContent!=null || firstContentFrame)
@@ -498,6 +504,7 @@ internal class ModelWindow(
             ticket!=pendingTicket || revision!=contentGeometry.revision || width!=contentGeometry.widthPx || height!=contentGeometry.heightPx)return
         hostConfirmedRevision=revision
         hostFrames++
+        refreshBodyVisible()
         // The committed logical request, never the downscaled raster pixels or the bare accepted request.
         contentTarget?.let {target ->
             committedContent=target
@@ -518,6 +525,25 @@ internal class ModelWindow(
         committedContent=ShellContentSize(target.geometry.widthPx,target.geometry.heightPx)
         committedGeometry=target.geometry
         committedContentGeometry=target.geometry
+    }
+    /**
+     * A failed or partial size transaction must keep the real committed boundary. The repair plan
+     * already uses [committedContentSize]; without this the window's logical geometry can stay at the
+     * rejected target while its content is larger, so every readiness check remains false forever.
+     */
+    internal fun adoptCommittedGeometry() {
+        if(closed)return
+        val committed=committedGeometry?:return
+        // The repair owns the real boundary now; stop waiting for the rejected target and retire its
+        // uncommitted endpoint so readiness does not stay false until the original 8s timeout.
+        if(resizeMotion.busy)resizeMotion.abandon()
+        if(pendingTarget!=null)retireFailedTarget()
+        if(geometry.widthPx==committed.widthPx && geometry.heightPx==committed.heightPx)return
+        geometry=committed
+        sizing=sizing.copy(width=committed.widthPx,height=committed.heightPx)
+        committedContent?.let {contentTarget=it}
+        committedContentGeometry?.let {contentGeometry=it}
+        layout();scene.invalidateMasks()
     }
     /**
      * The saved free preference follows the user's own resize only once that exact gesture really
@@ -624,6 +650,7 @@ internal class ModelWindow(
             ModelRenderTrace.counter("ss.drag.inertia.boundary_contacts",0L)
             ModelRenderTrace.counter("ss.drag.inertia.boundary_side",0L)
         }
+        if(control.isMove && viewer!=null)spatialDrag?.let {presentSpatialDrag(it,viewer)}
         updateCursor()
         if(control.isResize) {
             resizeMotion.begin(java.lang.System.nanoTime())
@@ -704,7 +731,13 @@ internal class ModelWindow(
         layout();scene.invalidateMasks()
     }
     /** Runs on each presentation frame, independently of the slower overlap policy. */
+    private fun refreshBodyVisible() {
+        if(hostContent==null)return
+        val visible=scene.bodyRaster(id)?.visible==true
+        if(visible!=hostBodyVisible)hostBodyVisible=visible
+    }
     fun tick(time: Long) {
+        refreshBodyVisible()
         if(closed || minimized)return
         presentationDelta=presentationTime?.let {((time-it).coerceAtLeast(0)/1_000_000_000f)}?:0f
         presentationTime=time
@@ -848,7 +881,7 @@ internal class ModelWindow(
     fun pauseMotion() {releasePoseLease();chromeMotion.reset();spatialDrag=null;mouseSample=null;mouseSamplePending=false;mouseVelocity=null;mouseReleaseMillis=null;presentationTime=null;presentationDelta=0f;chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L;chromeProgress=0f}
     private fun depthSample(hand: Vector3?): ModelSpatialDepth.Sample? {
         if(hand==null)return null
-        val pose=scene.head.latestData?.hmdPose?:return null
+        val pose=scene.placementPose()?:return null
         // Firmware math::ForwardVector is +Z (SDK visual forward is -Z).
         val pivot=scene.owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(Vector3(0f,-.02f,.08f)),null)
         if(!pivot.x.isFinite() || !pivot.y.isFinite() || !pivot.z.isFinite())return null
@@ -902,8 +935,21 @@ internal class ModelWindow(
                 hostConfirmedRevision==geometry.revision
         // Native Surface identity is checked before frameReady; preview-only revisions do not replace its pixels.
         return firstContentFrame && pendingTarget==null && attachedTarget===activeTarget &&
-            contentGeometry.widthPx==width && contentGeometry.heightPx==height
+            abs(contentGeometry.widthPx-width)<=CONTENT_SIZE_TOLERANCE_PX &&
+            abs(contentGeometry.heightPx-height)<=CONTENT_SIZE_TOLERANCE_PX
     }
+    /** Failure-only metadata: no frame-loop allocation, pixel readback, contents or raw handles. */
+    internal fun preparationDiagnostics(): Map<String,String> = mapOf(
+        "content_source" to if(hostContent==null)"linux" else "host",
+        "logical_width" to geometry.widthPx.toString(),"logical_height" to geometry.heightPx.toString(),
+        "content_width" to contentGeometry.widthPx.toString(),"content_height" to contentGeometry.heightPx.toString(),
+        "first_content_frame" to firstContentFrame.toString(),"pending_surface" to (pendingTarget!=null).toString(),
+        "surface_attached" to (attachedTarget!=null).toString(),
+        "active_surface_attached" to (attachedTarget!=null && attachedTarget===activeTarget).toString(),
+        "resize_phase" to resizePhase.name,"placed" to placed.toString(),"minimized" to minimized.toString(),
+        "host_confirmed_revision" to hostConfirmedRevision.toString(),"geometry_revision" to geometry.revision.toString(),
+    )
+
 
     /** Starts one real size transaction through the existing ModelResizeMotion ticket protocol. */
     internal fun prepareDesktopSize(size: ShellContentSize): Boolean {
@@ -916,7 +962,7 @@ internal class ModelWindow(
         // Only the logical request advances here. [contentGeometry] and its host raster stay at the
         // really committed frame until the resize transaction commits a new one.
         geometry=ModelGeometry(target.width,target.height,geometry.revision+1,target.width/pixelsPerMeter)
-        resizeMotion.begin(java.lang.System.nanoTime())
+        resizeMotion.beginDesktop(java.lang.System.nanoTime())
         resizePhase=resizeMotion.phase
         resizeMotion.release()
         return true
@@ -984,16 +1030,11 @@ internal class ModelWindow(
         return EulerAngles(-atan2(d.y,horizontal)*180f/PI.toFloat(),atan2(d.x,d.z)*180f/PI.toFloat(),0f).toQuat()
     }
 
-    private fun viewerPosition()=scene.head.latestData?.hmdPose?.position?.let {scene.owner.convertPositionFrom(it,null)}
+    private fun viewerPosition()=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}
     private fun presentSpatialDrag(motion: ModelSpatialDrag,viewer: Vector3) {
         val position=motion.position
-        val rotation=spatialFacing(position,viewer)?:shellPose().rotation
+        val rotation=scene.spatialFacing(position,viewer)?:shellPose().rotation
         presentOwned(position,rotation,scaleAt(position,viewer))
-    }
-    private fun spatialFacing(position: Vector3,viewer: Vector3): Quat? {
-        val pose=scene.head.latestData?.hmdPose?:return null
-        fun direction(local: Vector3)=scene.owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(local),null)-viewer
-        return ModelSpatialDrag.facing(position,viewer,direction(Vector3(0f,0f,-1f)),direction(Vector3(0f,1f,0f)))
     }
     private fun updateCursor() {
         val pointer=if(mouseDragging)spatialDrag?.inputPoint else gesturePlane?.pointer

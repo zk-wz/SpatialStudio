@@ -219,12 +219,13 @@ private fun DesktopModeChooser(
 
 /** Preview counts, queued acceptance and the real rejection reason stay visible above the list. */
 @Composable
-private fun DesktopStatus(
+internal fun DesktopStatus(
     scene: ImmersiveScene,
     phase: ShellTransitionPhase,
     result: ShellCommandResult,
     preview: Pair<Long, ShellDesktopPlan>?,
     focusWindow: WindowId? = null,
+    onApplied: (() -> Unit)? = null,
 ) {
     val colors = workspaceComponentColors()
     if (preview != null) {
@@ -241,7 +242,10 @@ private fun DesktopStatus(
                 style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
-            DesktopButton(R.string.desktop_apply, { scene.shell.applyPreview() }, Modifier.weight(1f), primary = true)
+            DesktopButton(R.string.desktop_apply, {
+                val applied = scene.shell.applyPreview()
+                if (applied is ShellCommandResult.Accepted) onApplied?.invoke()
+            }, Modifier.weight(1f), primary = true)
             DesktopButton(R.string.desktop_cancel, { scene.shell.cancelPreview() }, Modifier.weight(1f))
         }
     }
@@ -703,6 +707,9 @@ internal fun ShellDesktopControls(
     val preview = scene.shell.preview
     val result = scene.shell.result
     val phase by scene.shell.transitions.phases.collectAsStateWithLifecycle()
+    // The pending plan, rejection and transition phase all change this page's pixels; the dock
+    // raster only redraws when its own frame is requested.
+    ModelPresentationFrame(state.revision, preview?.first, result, phase, selected)
     var editTarget by remember { mutableStateOf<WindowId?>(null) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.ListGap)) {
         DesktopModeChooser(scene, state, selected)
@@ -732,6 +739,12 @@ internal fun ShellDesktopWindowMenu(scene: ImmersiveScene, window: ModelWindow, 
     val phase by scene.shell.transitions.phases.collectAsStateWithLifecycle()
     val colors = workspaceComponentColors()
     val managed = window.id in state.membership
+    val initiallyManaged = remember { managed }
+    // Applying a layout changes this window's role; the old free-window menu must not float on.
+    LaunchedEffect(managed) { if (managed && !initiallyManaged) onDismiss() }
+    // This menu is the single local confirmation surface: a preview keeps it open and adds the
+    // pending plan plus Apply/Cancel here, instead of closing and moving the decision elsewhere.
+    ModelPresentationFrame(preview?.first, result, phase)
     val membership = state.membership[window.id]
     // Only the active Focus task may edit position/size; a background task member keeps its own card.
     val focusMember = if (state.mode == ShellDesktopMode.FOCUS)
@@ -745,10 +758,6 @@ internal fun ShellDesktopWindowMenu(scene: ImmersiveScene, window: ModelWindow, 
         Text(if (managed) stringResource(R.string.desktop_scope_global, state.membership.size)
             else stringResource(R.string.desktop_scope_local),
             style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 2)
-        if (preview != null) {
-            DesktopStatus(scene, phase, result, preview, window.id)
-            return@Column
-        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
             ShellDesktopMode.entries.filter { it != state.mode }.forEach { mode ->
                 Button(colors = shellDockQuietButtonColors(), onClick = {
@@ -761,6 +770,9 @@ internal fun ShellDesktopWindowMenu(scene: ImmersiveScene, window: ModelWindow, 
                 }
             }
         }
+        // The pending plan and its single Apply/Cancel stay in this menu, right under the mode row,
+        // so choosing a mode never removes the only visible way to confirm it.
+        DesktopStatus(scene, phase, result, preview, focusMember?.id) { onDismiss() }
         if (managed) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
                 DesktopButton(R.string.desktop_remove_free, {
@@ -827,13 +839,12 @@ internal fun ShellDesktopWindowMenu(scene: ImmersiveScene, window: ModelWindow, 
             }
         }
         if (focusMember != null) FocusMemberEditor(scene, focusMember)
-        DesktopStatus(scene, phase, result, null)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
             DesktopButton(R.string.desktop_close_window, {
                 scene.closeWindow(window.id)
                 onDismiss()
-            }, Modifier.weight(1f), primary = true)
-            DesktopButton(R.string.desktop_cancel, onDismiss, Modifier.weight(1f))
+            }, Modifier.weight(1f))
+            DesktopButton(R.string.desktop_cancel, onDismiss, Modifier.weight(1f), primary = true)
         }
     }
 }

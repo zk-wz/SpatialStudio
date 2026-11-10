@@ -100,16 +100,21 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     val comparisons = provider.renderComparisonControls
     val records by scene.host.registry.windows.collectAsStateWithLifecycle()
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsStateWithLifecycle(initialValue = true)
     var mode by remember { mutableStateOf(DockMode.WINDOWS) }
     var debugExpanded by remember { mutableStateOf(false) }
-    LaunchedEffect(scene.shell.preview) {
-        if (scene.shell.preview != null) mode = DockMode.DESKTOP
+    val preview = scene.shell.preview
+    LaunchedEffect(preview) {
+        if (preview != null) mode = DockMode.DESKTOP
     }
     val windowIds = records.keys.filter { records[it]?.parentId == PARENT_ID_MAIN }
     // One workbench owner for every page: the region face reads the same selection.
     val selection = scene.workbenchSelection.selected
     val toggle: (WindowId, Boolean) -> Unit = { id, checked -> scene.workbenchSelection.toggle(id, checked) }
     val activeMode = if (mode == DockMode.ENVIRONMENTS && environments == null) DockMode.WINDOWS else mode
+    // A changed child display list does not submit this workbench's own HardwareRenderer. External
+    // preview/state changes and page switches must request that real frame explicitly.
+    ModelPresentationFrame(activeMode, desktop.revision, preview?.first)
     val applicationFallback = stringResource(R.string.model_application_window)
     val contextCount = when (desktop.mode) {
         ShellDesktopMode.FREEFORM -> 0
@@ -154,11 +159,13 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
         DockFooter(
             showDebug = comparisons != null,
             debugExpanded = debugExpanded,
+            gazeCursor = gazeCursor,
             onOpenManagement = { scene.restore(ImmersiveScene.MANAGEMENT_ID) },
             onOpenApplications = {
                 scene.restore(ImmersiveScene.MANAGEMENT_ID)
                 onOpenApplications()
             },
+            onToggleGazeCursor = { provider.setImmersiveGazeCursorEnabled(!gazeCursor) },
             onToggleDebug = { debugExpanded = !debugExpanded },
         )
     }
@@ -294,8 +301,10 @@ private fun ShellWindowRow(
 private fun DockFooter(
     showDebug: Boolean,
     debugExpanded: Boolean,
+    gazeCursor: Boolean,
     onOpenManagement: () -> Unit,
     onOpenApplications: () -> Unit,
+    onToggleGazeCursor: () -> Unit,
     onToggleDebug: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
@@ -310,6 +319,12 @@ private fun DockFooter(
             modifier = Modifier.weight(1f), size = ButtonDefaults.Small,
             contentPadding = ShellDockAppearance.RowActionPadding) {
             Text(stringResource(R.string.model_applications), style = PicoTheme.typography.labelMedium,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Button(colors = shellDockSelectedColors(gazeCursor), onClick = onToggleGazeCursor,
+            modifier = Modifier.weight(1f), size = ButtonDefaults.Small,
+            contentPadding = ShellDockAppearance.RowActionPadding) {
+            Text(stringResource(R.string.desktop_gaze_cursor), style = PicoTheme.typography.labelMedium,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (showDebug) Button(colors = shellDockSelectedColors(debugExpanded), onClick = onToggleDebug,

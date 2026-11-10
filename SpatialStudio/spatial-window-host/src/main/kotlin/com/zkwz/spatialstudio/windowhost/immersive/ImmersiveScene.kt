@@ -384,6 +384,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val hitPlanes=ModelHitPlanes(this)
     var placementReady by mutableStateOf(false);private set
     var presentationReady by mutableStateOf(false);private set
+    /** The management Host texture is real and visible; content input may start before the switch ends. */
+    var managementBodyVisible by mutableStateOf(false);private set
     // Environment placement needs the scene and the first real tracking sample, not a UI texture.
     var environmentEyeHeight by mutableStateOf<Float?>(null);private set
     private fun captureEnvironmentOrigin() {
@@ -423,7 +425,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return true
     }
     val acceptsInput get()=!closed && active && !host.workspace.state.value.switching
-    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key.toString().startsWith("chrome-"))1 else 0
+    /** Content may accept input once its real home texture is visible, even while the host switch finishes. */
+    val acceptsContentInput get()=!closed && active && (!host.workspace.state.value.switching || managementBodyVisible)
+    fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key.toString().startsWith("chrome-")) {
+        // The full-width title pane is the managed bar background; action rasters stay above it.
+        if(key.toString().startsWith("chrome-title-"))1L else 2L
+    } else 0L
     fun hostInputEnabled(key: Any,id: WindowId): Boolean {
         if(key==region.controlsKey)return components.exposure(key)==ShellComponentExposure.INTERACTIVE
         if (!shell.isInteractive(id) || components.exposure(key)!=ShellComponentExposure.INTERACTIVE) return false
@@ -479,6 +486,13 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return manager
     }
     fun revision(id: WindowId)=host.registry.windows.value[id]?.presentationRevision?:0
+    /** Current owner-space native facing, shared by free-window and whole-region direct manipulation. */
+    fun spatialFacing(position: Vector3,viewer: Vector3): com.pico.spatial.core.math.Quat? {
+        val pose=placementPose()?:return null
+        fun direction(local: Vector3)=owner.convertPositionFrom(pose.position+pose.rotation.rotateVector(local),null)-viewer
+        return ModelSpatialDrag.facing(position,viewer,direction(Vector3(0f,0f,-1f)),direction(Vector3(0f,1f,0f)))
+    }
+
     override fun placeDiagnostic(id: WindowId,lateral: Float): Boolean {
         if(!BuildConfig.DEBUG || !lateral.isFinite() || kotlin.math.abs(lateral)>1.5f)return false
         val window=windows[id]?:return false
@@ -765,7 +779,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
     }
     fun pointer(infos: List<SpatialPointerInfo>): Boolean {
-        if(closed || !active || host.workspace.state.value.switching)return false
+        if(!acceptsContentInput)return false
         var hostHandled=false
         for(info in infos) {
             if(uiInput.dispatchSpatial(info))hostHandled=true
@@ -1040,7 +1054,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(visible)inputModeObserver.start()else inputModeObserver.stop()
         if(visible)handProximity.start()else handProximity.stop()
         if(visible)hostRasters.values.toList().forEach {it.requestFrame()}
-        if(!visible) {drawLayers.pause();presentationReady=false;host.workspace.markNotReady(this)}
+        if(!visible) {drawLayers.pause();presentationReady=false;managementBodyVisible=false;host.workspace.markNotReady(this)}
         if(visible)startHeadTracking()else {approachMouse=null;controlHover.clear();controlHoverActive=false;releaseButtons();cancelDrag();windows.values.forEach {it.hoverControl(null,false);it.pauseMotion()};stopHeadTracking()}
         syncEyeTracking()
         for(window in windows.values.filter {it.hostContent==null}) {
@@ -1106,6 +1120,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 shell.chromeExposure(window,part)!=ShellComponentExposure.NONE
         }}
         hostRasters.values.forEach {it.bind(mounted[it.key]);it.syncPose()}
+        val homeVisible=bodyRaster(MANAGEMENT_ID)?.visible==true
+        if(homeVisible!=managementBodyVisible)managementBodyVisible=homeVisible
         hitPlanes.tick(head.latestData?.hmdPose?.position)
         updateShellOverlays(eye?.position?.let {owner.convertPositionFrom(it,null)},gaze,time,eyeSamples?.receivedAt?:0L)
         syncDrawLeaves()
@@ -1222,18 +1238,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 }
             }
             if(layout.minimized || !window.placed)continue
+            val chromeMetrics=ModelWindowChrome.metrics(window.managed,window.persistent)
+            val title=ShellFrameLayout.titleRect(layout.geometry.heightM,window.managed,window.persistent)
             for(part in ModelChromePart.entries) {
                 val key=chromeKey(window.id,part)
                 if(shell.chromeExposure(window,part)==ShellComponentExposure.NONE)continue
-                val title=ShellFrameLayout.titleRect(layout.geometry.heightM,window.managed)
-                val partWidth=chromeSize.width*part.widthDp/ModelWindowChrome.WIDTH_DP
+                val partMetrics=chromeMetrics.part(part)
+                if(partMetrics.widthDp<=0)continue
+                val partWidth=chromeSize.width*partMetrics.widthDp/ModelWindowChrome.WIDTH_DP
                 attachments.entity(key)?.let {panel ->
                     if(mountPanel(key,panel,window.root,window.id))changed+=key
-                    if(setPanelVisibility(key,window.chromeVisible && shell.chromeExposure(window,part)!=ShellComponentExposure.NONE))changed+=key
-                    val offsetDp=if(window.managed)part.offsetDp-ModelChromePart.TITLE.offsetDp else part.offsetDp
-                    val position=Vector3(ModelWindowChrome.WIDTH_M*offsetDp/ModelWindowChrome.WIDTH_DP,title.centerY,.008f)
+                    if(setPanelVisibility(key,window.chromeVisible))changed+=key
+                    val position=Vector3(ModelWindowChrome.WIDTH_M*partMetrics.offsetDp/ModelWindowChrome.WIDTH_DP,title.centerY,.008f)
                     if(setPanelTransform(panel,position,fittedScale(panel,partWidth,chromeSize.height,
-                        ModelWindowChrome.WIDTH_M*part.widthDp/ModelWindowChrome.WIDTH_DP))) {
+                        ModelWindowChrome.WIDTH_M*partMetrics.widthDp/ModelWindowChrome.WIDTH_DP))) {
                         changed+=key;invalidateMasks()
                     }
                     val local=content.convertSize(Vector3(partWidth.toFloat(),chromeSize.height.toFloat(),0f),ViewCoordinateSpace.Local,owner)
@@ -1358,7 +1376,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 registration?.lease?.close()
                 val lease=occlusion.register(entry.key,entry.owner?:entry.key,entry.parentKey?:entry.owner,panel,
                     {checkNotNull(entry.occlusionGeometry)},
-                    {panelVisible(entry.key) && !entry.retiring && entry.alpha>.15f && entry.owner?.let {windows[it]?.let {w -> !w.minimized && w.root.enabled && w.contentInteractive}}!=false},entry.occlusion)
+                    {panelVisible(entry.key) && !entry.retiring && entry.alpha>.15f && entry.owner?.let {windows[it]?.let {w -> !w.minimized && w.root.enabled && w.contentInteractive}}!=false},entry.occlusion,
+                    caster=componentKind(entry.key,entry.owner)!=ShellComponentKind.WINDOW_ACTIONS)
                 panelOcclusion[entry.key]=PanelOcclusion(panel,entry.occlusion,lease)
             }
         }

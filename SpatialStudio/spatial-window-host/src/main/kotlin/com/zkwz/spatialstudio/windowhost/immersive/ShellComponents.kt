@@ -84,9 +84,14 @@ internal class ShellComponents : AutoCloseable {
             if(state.managementBlocked && (kind==ShellComponentKind.FREE_FRAME || kind==ShellComponentKind.WINDOW_HANDLE ||
                     kind==ShellComponentKind.WINDOW_ACTIONS || kind==ShellComponentKind.FREE_TOOLBAR))
                 return ShellComponentExposure.VISUAL_ONLY
-            val ready = if (role == ShellComponentRole.FREE_WINDOW &&
-                (kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.WINDOW_HANDLE ||
-                    kind == ShellComponentKind.WINDOW_ACTIONS)) state.frameReady else state.ready
+            val ready = when {
+                // The handle owns its own real frame and committed outer geometry; a body that is
+                // still resizing must not turn the title drag into a visual-only highlight.
+                kind == ShellComponentKind.WINDOW_HANDLE -> state.handleReady
+                role == ShellComponentRole.FREE_WINDOW &&
+                    (kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.WINDOW_ACTIONS) -> state.frameReady
+                else -> state.ready
+            }
             if (!ready) {
                 // A confirmed capture keeps the real hit lease it already owns: a free-edge resize
                 // previews outer geometry while the old buffer stays frozen, so readiness is briefly
@@ -96,9 +101,6 @@ internal class ShellComponents : AutoCloseable {
                     else ShellComponentExposure.INTERACTIVE
                 return ShellComponentExposure.VISUAL_ONLY
             }
-            // The body's own readiness never waits on the title; a handle without a real frame owns
-            // no new hit lease, even when its body is already interactive.
-            if (kind == ShellComponentKind.WINDOW_HANDLE && !state.handleReady && !state.captured) return ShellComponentExposure.VISUAL_ONLY
             return if (kind == ShellComponentKind.FREE_FRAME) ShellComponentExposure.DISCOVERY else ShellComponentExposure.INTERACTIVE
         }
     }

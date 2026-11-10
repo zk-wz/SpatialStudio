@@ -57,8 +57,6 @@ internal data class ShellDesktopPlan(
     val limited: Map<WindowId, ShellPlanRejection> = emptyMap(),
     val tiledGeometry: ShellTiledGeometry? = null,
     val focusGeometry: ShellFocusGeometry? = null,
-    /** At most the nearest hidden member on each side; these cards never own body endpoints. */
-    val edgePreviews: Map<WindowId, ShellPose> = emptyMap(),
 )
 
 /** Transient request hint; it never becomes a second viewport source. */

@@ -7,8 +7,8 @@ import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.Entity
 
 /**
- * Bounded spatial candidates for exactly two documented states: a preview transaction shows ghosts
- * of its target slots, and the normal plan shows named bring-back cards for its outer members.
+ * Bounded spatial candidates: preview transactions show their target slots; background focus tasks
+ * use named frozen rack cards. Current tiled members keep their own real bodies, never edge cards.
  * Nothing here is a business window: each card is one anchor Entity, one scheduler target and one
  * small host raster at the card's own resolution. Cold membership is never walked.
  */
@@ -37,7 +37,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
-        val specs = shellDesktopCardSpecs(plan, preview).toMutableList()
+        val specs = shellDesktopCandidateSpecs(preview).toMutableList()
         if (plan?.topology?.mode == ShellDesktopMode.FOCUS && preview == null) {
             val tasks = ShellFocusRack.background(plan)
             rackOffset = ShellFocusRack.offset(tasks.size, rackOffset)

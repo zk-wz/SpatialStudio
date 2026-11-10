@@ -57,6 +57,8 @@ interface SpatialWindowHostProvider {
     /** Immersive gaze indicator toggle; never affects pointer targets. */
     val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
         get() = kotlinx.coroutines.flow.flowOf(true)
+    /** Persists the visual gaze indicator; the workbench and Settings share this value. */
+    fun setImmersiveGazeCursorEnabled(value: Boolean) {}
 
     /** Feature availability; each content window still owns its active scroll mode. */
     val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>

@@ -65,22 +65,19 @@ internal class ShellRegionScrollAccumulator {
     }
 }
 
-/** Dragging the region translates the fixed work reference by the same world delta. */
-internal fun shellRegionMovedReference(reference: ShellPose, regionStart: ShellPose, regionEnd: ShellPose): ShellPose =
-    ShellPose(reference.position + (regionEnd.position - regionStart.position), reference.rotation, reference.scale)
+/** One rigid world transform carries both the work reference and every member's relative pose. */
+internal fun shellRegionCarriedPose(start: ShellPose, regionStart: ShellPose, regionEnd: ShellPose): ShellPose =
+    regionEnd.compose(regionStart.relative(start))
 
 /** The stage distance bound is applied once, so the region and every carried member stay together. */
-internal fun clampShellRegionDistance(position: Vector3): Vector3 {
+internal fun clampShellRegionDistance(position: Vector3,viewer: Vector3): Vector3 {
     val limit = ModelWindowLimits.MAX_DISTANCE_M
-    val squared = position.x * position.x + position.y * position.y + position.z * position.z
+    val delta=position-viewer
+    val squared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z
     if (!squared.isFinite() || squared <= limit * limit) return position
-    val scale = limit / sqrt(squared)
-    return Vector3(position.x * scale, position.y * scale, position.z * scale)
+    return viewer+delta*(limit/sqrt(squared))
 }
 
-/** A carried instance keeps its own rotation and scale; only the shared world translation changes. */
-internal fun shellRegionCarriedPose(start: ShellPose, translation: Vector3): ShellPose =
-    ShellPose(start.position + translation, start.rotation, start.scale)
 
 /** A grab is refused while any visible managed member owns a transient operation or an unsettled frame. */
 internal fun shellRegionDragBlocked(modal: Boolean, ime: Boolean, guestDrag: Boolean, resizing: Boolean, contentReady: Boolean): Boolean =
@@ -121,10 +118,12 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val handleHeightM = .06f
     var handleCenter = Vector3(0f, -.8f, .004f); private set
     val handleGeometry = ModelGeometry(300, 60, 1, handleWidthM, handleHeightM)
-    private val handleVisualGeometry=ModelGeometry(300,300,1,handleWidthM,handleWidthM)
+    private val handleVisualWidthM=.18f
+    private val handleVisualHeightM=ShellFrameLayout.HANDLE_VISUAL_HEIGHT
+    private val handleVisualGeometry=ModelGeometry(256,64,1,handleVisualWidthM,handleVisualWidthM)
     val occlusion = ModelOcclusionVisual()
     private val handleOcclusion = ModelOcclusionVisual()
-    private val handleContours = ModelContours.pill(handleHeightM / (2f * handleWidthM))
+    private val handleContours = ModelContours.pill(handleVisualHeightM / (2f * handleVisualWidthM))
     val pose get() = posedPose
     var active by mutableStateOf(false)
         private set
@@ -191,7 +190,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         handleVisual.components.set(TransformComponent())
         handleVisual.components.get<TransformComponent>()!!.apply {
             position = handleCenter
-            scaleVector = Vector3(1f, handleHeightM / handleWidthM, 1f)
+            scaleVector = Vector3(1f, handleVisualHeightM / handleVisualWidthM, 1f)
         }
         root.addChild(handleVisual)
         bindLease = scene.scheduler.bind(target, posedPose) { position, rotation, scale, _ ->
@@ -315,10 +314,9 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
 
     /**
      * Region drag changes only its stable placement; topology, metadata and slot sizes stay untouched.
-     * Every visible managed member of this Stage is carried by the same world delta, so the whole
-     * managed body follows the handle instead of jumping on release.
+     * Every active managed member is carried by the same rigid transform, including its orientation,
+     * so the body and shared work reference follow together instead of jumping on release.
      */
-    @Suppress("UNUSED_PARAMETER")
     fun beginDrag(entity: Entity, point: Vector3, mouse: Boolean): Boolean {
         if (closed || !active || scene.shell.transitions.preparing) return false
         val members = visibleManagedMembers() ?: return false
@@ -340,6 +338,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         dragReference = pendingReference ?: scene.shell.currentPlan?.reference ?: scene.shell.reference
         pendingReference = null
         lastReference = null
+        drag(Vector3.ZERO)
         return true
     }
 
@@ -347,20 +346,20 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         if(dividers.drag(delta))return
         val lease = dragLease ?: return
         val start = dragStart ?: return
-        val next = clampShellRegionDistance(posedPose.position + delta)
-        if (next == posedPose.position) return
-        val translation = next - start.position
-        val region = shellRegionCarriedPose(start, translation)
+        val viewer=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return
+        val next = clampShellRegionDistance(posedPose.position + delta,viewer)
+        val rotation=scene.spatialFacing(next,viewer)?:return
+        val region=ShellPose(next,rotation,start.scale)
         scene.scheduler.presentDirect(lease, region.position, region.rotation, region.scale)
         memberDrags?.forEach { carried ->
-            val carriedPose = shellRegionCarriedPose(carried.start, translation)
+            val carriedPose = shellRegionCarriedPose(carried.start,start,region)
             scene.scheduler.presentDirect(carried.lease, carriedPose.position, carriedPose.rotation, carriedPose.scale)
         }
     }
 
     /**
-     * A committed drag re-places the fixed desktop reference by the same world delta; the region's own
-     * offset below the work area stays constant. A cancelled or rejected drag returns only the targets
+     * A committed drag carries the fixed work reference by the same rigid transform; the region's
+     * offset in the work area stays constant. A cancelled or rejected drag returns only the targets
      * whose direct epoch is still ours, before those leases are closed.
      */
     fun endDrag(cancelled: Boolean) {
@@ -373,7 +372,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         dragStart = null
         memberDrags = null
         dragReference = null
-        val moved = reference?.takeIf { !cancelled }?.let { shellRegionMovedReference(it, start, posedPose) }
+        val moved = reference?.takeIf { !cancelled }?.let { shellRegionCarriedPose(it, start, posedPose) }
         // The transaction validates modal/capture/busy facts synchronously while our epoch still owns
         // every carried target, so a rejection can restore the real start pose instead of faking one.
         val result = moved?.let { scene.shell.request(ShellDesktopCommand.Relocate(it)) }
@@ -464,7 +463,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
 
     private fun presentHandle() {
         val gpu = handleGpu ?: ModelControlVisual(scene.occlusion.controlExecutor, handleVisual,
-            scene.resources.controlSquareMesh(handleWidthM), scene.resources.takeControlTarget(ModelControlAppearance.HANDLE),
+            scene.resources.controlSquareMesh(handleVisualWidthM), scene.resources.takeControlTarget(ModelControlAppearance.HANDLE),
             handleContours, HANDLE_COLOR,ModelControlAppearance.HANDLE).also {
             handleGpu = it
             scene.drawLayers.refresh(handleVisual)

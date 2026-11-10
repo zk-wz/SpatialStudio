@@ -88,6 +88,23 @@ class ShellTransitionCoordinatorTest {
         assertNull(port.repaired)
     }
 
+    @Test fun aCommittedSizeDifferentFromTheTargetFailsEarlyAndRepairsWithTheRealBoundary() {
+        val fact=desktopFact(a)
+        val port=FakePort(mapOf(a to fact),prepared={false})
+        val coordinator=coordinator(port)
+        val targetSize=ShellContentSize(fact.sizing.width+40,fact.sizing.height+40)
+        assertTrue(coordinator.submit(1,plan(topology(a),
+            plannedWindow(a,ShellPose(Vector3.ZERO),size=targetSize))) is ShellCommandResult.Accepted)
+        coordinator.tick(0)
+        assertEquals(ShellTransitionPhase.PREPARING_CONTENT,coordinator.phase)
+        // The app commits its own larger minimum instead of the requested target.
+        port.commit(a,ShellContentSize(targetSize.width+40,targetSize.height+40))
+        coordinator.tick(1)
+        assertEquals(ShellTransitionPhase.FAILED,coordinator.phase)
+        assertEquals(setOf(a) to ShellPlanRejection.INVALID_CONSTRAINTS,port.repaired)
+        assertNull(port.published)
+    }
+
     @Test fun explicitlyPreparingAFailedSameSizeEndpointStillWaitsForItsNewRealFrame() {
         val fact=desktopFact(a)
         val port=FakePort(mapOf(a to fact),prepared={false}).apply {failed=setOf(a)}

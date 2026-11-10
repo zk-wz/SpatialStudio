@@ -29,19 +29,34 @@ class ShellDesktopControllerTest {
         override fun repair(source: ShellDesktopPlan, resized: Set<WindowId>, reason: ShellPlanRejection) = Unit
     }
 
-    private class Rig(vararg facts: ShellWindowFacts) {
+    private class Rig(vararg facts: ShellWindowFacts,reference: ()->ShellPose? = {ShellPose(Vector3.ZERO)}) {
         val factsById = facts.associateBy { it.id }
         var factReads = 0
         val desktop = ShellDesktop { true }
         val metadata = WindowMetadataStore { true }.also { ShellMetadata.register(it) }
         val port = ControllerPort(factsById)
         val transitions = ShellTransitionCoordinator(desktop, metadata, port)
-        val controller = ShellDesktopController(desktop, metadata, { factReads++; factsById }, { ShellPose(Vector3.ZERO) },
+        val controller = ShellDesktopController(desktop, metadata, { factReads++; factsById }, reference,
             { DesktopPreferences() }, transitions)
     }
 
     private fun tiled(vararg rows: ShellDesktopRow, active: Long, selected: WindowId): ShellDesktopSnapshot =
         tiledTopology(*rows, active = ShellWorkspaceId(active), selected = selected)
+
+    @Test fun enteringTiledCentersTheFirstBodyAndConfirmationKeepsThePreviewReference() {
+        val initial=ShellPose(Vector3(.6f,.2f,-1.8f),com.pico.spatial.core.math.EulerAngles(0f,35f,0f).toQuat())
+        var viewerReference=initial
+        val rig=Rig(desktopFact(a),reference={viewerReference})
+        val preview=rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED,listOf(a)))
+            as ShellCommandResult.Preview
+        assertEquals(initial,preview.plan.reference)
+        val body=preview.plan.windows.getValue(a).pose!!
+        assertEquals(0f,initial.relative(body).position.x,1e-5f)
+        viewerReference=ShellPose(Vector3(-.5f,0f,-2.2f))
+        rig.controller.request(ShellDesktopCommand.Apply(preview.id))
+        rig.transitions.tick(0)
+        assertEquals(initial,rig.transitions.applied!!.reference)
+    }
 
     @Test fun creatingOneTaskWhileAlreadyFocusedDoesNotBecomeAModeNoOp() {
         val rig=Rig(desktopFact(a,width=320),desktopFact(b,width=320))

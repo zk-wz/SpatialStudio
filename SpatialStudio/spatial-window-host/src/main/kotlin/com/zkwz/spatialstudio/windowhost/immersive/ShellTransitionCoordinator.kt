@@ -4,6 +4,10 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.abs
+
+/** Legal Wayland configure rounding that must not turn a committed frame into a failed transition. */
+internal const val CONTENT_SIZE_TOLERANCE_PX = 2
 
 internal enum class ShellTransitionPhase { IDLE, PRECHECK, PREPARING_CONTENT, COMMITTING, MOVING, FAILED }
 internal interface ShellTransitionPort {
@@ -47,6 +51,8 @@ internal class ShellTransitionCoordinator(
     private fun setPhase(value: ShellTransitionPhase) { if (mutablePhase.value != value) mutablePhase.value = value }
     var transitionId = 0L; private set
     var failure: ShellPlanRejection? = null; private set
+    var failureDetail: String? = null; private set
+    var failureWindow: WindowId? = null; private set
     val preparing get() = phase == ShellTransitionPhase.PRECHECK || phase == ShellTransitionPhase.PREPARING_CONTENT || phase == ShellTransitionPhase.COMMITTING
     /** Bounded body-content set of the current transaction; residency consults this, never a global phase. */
     fun preparing(id: WindowId): Boolean = id in preparingIds
@@ -101,6 +107,7 @@ internal class ShellTransitionCoordinator(
                 listOfNotNull(closedWindow))
         }
         transitionId = id; pending = plan; failure = null; baselines.clear()
+        failureDetail=null;failureWindow=null
         lateSource=null;lateBaselines=emptyMap()
         preparingWindows = plan.affected.mapNotNull(plan.windows::get)
             .filter { it.pose != null && it.interactive }.sortedBy { it.id.raw }
@@ -127,13 +134,23 @@ internal class ShellTransitionCoordinator(
                     // Capture the real committed boundary first: an accepted request is not a commit.
                     baselines[window.id] = port.committedContentSize(window.id)
                         ?: ShellContentSize(fact.sizing.width, fact.sizing.height)
-                    if (!port.requestSize(window.id, window.size)) { fail(ShellPlanRejection.INVALID_CONSTRAINTS); return }
+                    if (!port.requestSize(window.id, window.size)) { fail(ShellPlanRejection.INVALID_CONSTRAINTS,"size_request_rejected"); return }
                 }
                 deadline = nowNanos + CONTENT_TIMEOUT_NANOS
                 requested = true
             }
-            if (port.presentationFailed(window.id)) { fail(ShellPlanRejection.CONTENT_NOT_READY); return }
-            if (nowNanos > deadline) { fail(ShellPlanRejection.CONTENT_NOT_READY); return }
+            if (port.presentationFailed(window.id)) { fail(ShellPlanRejection.CONTENT_NOT_READY,"producer_failed"); return }
+            if (nowNanos > deadline) { fail(ShellPlanRejection.CONTENT_NOT_READY,"frame_timeout"); return }
+            // The app may legally choose a different size (minimum constraints or configure rounding).
+            // Once it really committed a different boundary, reconcile immediately instead of fading
+            // the window for the whole timeout and leaving a stale logical geometry behind.
+            val committed=port.committedContentSize(window.id)
+            val baseline=baselines[window.id]
+            if(committed!=null && baseline!=null && committed!=baseline &&
+                (abs(committed.width-window.size.width)>CONTENT_SIZE_TOLERANCE_PX ||
+                    abs(committed.height-window.size.height)>CONTENT_SIZE_TOLERANCE_PX)) {
+                fail(ShellPlanRejection.INVALID_CONSTRAINTS,"content_size_mismatch",window.id); return
+            }
             if (!port.contentPrepared(window.id, window.size)) return
             index++; requested = false
             if (index < preparingWindows.size) return
@@ -146,7 +163,7 @@ internal class ShellTransitionCoordinator(
                 window.size.height !in fact.sizing.minHeight..fact.sizing.maxHeight) {
                 fail(ShellPlanRejection.INVALID_CONSTRAINTS); return
             }
-            if (!port.contentPrepared(window.id, window.size)) { fail(ShellPlanRejection.CONTENT_NOT_READY); return }
+            if (!port.contentPrepared(window.id, window.size)) { fail(ShellPlanRejection.CONTENT_NOT_READY,"committed_frame_changed",window.id); return }
         }
         // Async close, modal or capture can appear while content prepares; validate once at the handoff.
         for (window in plan.affected) {
@@ -161,7 +178,7 @@ internal class ShellTransitionCoordinator(
         // Waiting is not success. A failed frozen-frame allocation/copy must preserve the source.
         when(port.prepareHandoff(plan)) {
             null -> return
-            false -> { fail(ShellPlanRejection.PRESENTATION_UNAVAILABLE); return }
+            false -> { fail(ShellPlanRejection.PRESENTATION_UNAVAILABLE,"handoff_failed"); return }
             true -> Unit
         }
         if (!metadata.commit(plan.metadataRevision, plan.metadata)) { fail(ShellPlanRejection.STALE_REVISION); return }
@@ -188,8 +205,9 @@ internal class ShellTransitionCoordinator(
         pausedAt = 0
     }
 
-    private fun fail(reason: ShellPlanRejection) {
+    private fun fail(reason: ShellPlanRejection,detail: String=reason.name,window: WindowId?=preparingWindows.getOrNull(index)?.id) {
         val source = pending
+        failureDetail=detail;failureWindow=window
         val changed = committedChanges()
         // Keep the pre-transaction free size of still-live windows before the target metadata dies.
         source?.let(::retainSourceFreeLayout)

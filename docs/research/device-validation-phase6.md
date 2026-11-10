@@ -8010,3 +8010,111 @@ python3 scripts/check_todos.py
 原故障仍标待验证，不把上述修订写成现场触发已证实或端到端通过。最小手动复验：自由终端缩放后再移动，标题中段、细柄、边框及动作仍可用；Firefox与终端先后加入同一无界工作区，旧成员有实际正文或明确带回卡且可恢复；单成员共享条与正文平行；候选灰面/点阵/标签及边线/固定点阵清晰、两端弱中间强、确认pinch后进一步增亮扩域。聚焦共享路径也需按实际使用确认，不附整套新窗口矩阵。
 
 原自由外壳失控的瞬时触发、旧终端加入无反馈的准确拒绝原因、多段明暗最终光学来源、真实手势成功率、动画、驻留内存和帧成本尚未证明；再次失败按准确提示和发生时状态继续定位，不以宽松就绪、自动补偿或新增PRoot会话掩盖。
+
+## 无界初始朝向抓拖与全窗展开修复
+
+### 用户事实与只读调查
+
+2026-11-09，用户明确要求直接解决：Firefox首次从自由窗进入无界后不面对当前人位，共享拖动条样式/朝向不对；人换位后再次抓拖不随原生规则转向；foot自身菜单加入报首帧类失败，而改从桌面选择可加入；加入后只剩一个正文、另一个被改成带回入口。用户明确否定当前工作区主动隐藏正文的设计，要求所有成员展开。网络已由用户解决，本轮不追加网络排查、初始化、清数据或环境改造。
+
+本轮主代理亲自审计架构、几何、输入、Wayland反馈和资源所有权，未开审计/实现子代理。只读取现存JSONL和一次`model_workspace_state`，不重放用户操作；快照是SHARED/FREEFORM、revision0、无窗口/成员、转换IDLE，不能用它否定此前故障。Android日志没有桌面准备事务的失败细节，但native日志保留了下述真实尺寸反馈链。
+
+2026-11-08T13:57:00.540Z，终端`win-12b56468-3bcc-49bc-91bc-18340885a1e0`收到configure serial11，逻辑目标1253×761；00.588Z提交同serial的合法取整geometry1248×759，前一geometry1270×781。该提交被记成`client_geometry_resize_requested`，Android随后记录`client_geometry_resize_dispatched`的物理目标1560×949；00.926Z又发serial12，把宿主目标改成1248×759。原目标对应FBO1566×951，反向请求后改成1560×949。13:57:13.757Z另一次configure serial13重新请求1253×761。原生每次Surface接入后都有GPU提交，终端相关首次提交约10ms；这些是GPU呈现事件，不能直接认证Kotlin目标Surface的新内容已就绪。
+
+这确认了尺寸反馈覆盖链：客户端响应宿主configure时取整，被误判成自主改变窗口大小，反向重建宿主目标，桌面仍等原目标的真实帧。源码`client_geometry_resize`在前后geometry相同时不再回报，也解释了重复操作可能不再触发这条反馈；“两个入口本身使用不同准备规则”未被证明。旧事务具体失败阶段和提示未保留，不能补造当时的Kotlin状态，但不再把原生已有帧说成完全没有出帧。
+
+协议依据：[Wayland官方stable xdg-shell](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/raw/main/stable/xdg-shell/xdg-shell.xml)的`xdg_toplevel.configure`尺寸为建议值，客户端以`ack_configure`关联响应，不保证字节级等于提示尺寸。保留真实geometry与宿主目标的不同责任，不能按应用名特判、强迫客户端假报尺寸或放宽Surface认证。PICO侧复用[官方空间手势](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_交互_空间手势.md)的坐标/输入合同与既有[原生运动研究](full-stage-mouse-native-motion.md)；BOM仍为6.1.9，官方中文索引覆盖OS6.1，不升级SDK或宣称新固件能力。
+
+### 修订范围与真实边界
+
+- 初次管理转换读取当前有效追踪采样，单次规划只采一个参考；无界主要成员明确居中，候选与确认共用原参考。新增现有工作区成员不重置参考。自由窗和区域抓取都复用原生朝向算法及当前追踪缓存，确认抓取即更新朝向，位置跟随、惯性和距离补偿参数不重写。
+- 区域抓取通过现有DIRECT租约把成员和工作参考作同一刚体变换；不是仅平移，也不让每个成员各自追头。距离边界相对当前观察位置，取消/拒绝恢复原批次；释放重定位不再附带另一次画布导航。普通头动不搬桌面。
+- 共享胶囊视觉为18cm×2.2cm，复用正常清晰抓手画法与256×64目标，原30cm×6cm命中容错保留；不改边缘发现态、固定格点或抓握增强基准。
+- 当前无界工作区全部非用户最小化成员投影为正常正文和输入，不因32°/55°视域改成预览或停放。曲面保持逻辑x/y间隔、前向深度渐近有界，不绕回或丢掉远列；精确完整包络碰撞前增加保守范围扫描。移除无界EDGE卡、旧行邻域索引及专属资源/调用；后台工作区和聚焦任务架、用户最小化、真实约束仍保留。
+- Wayland `ResizeFeedback`记录待应用的configure响应：旧serial不消费待响应状态，首个应用当前serial的root提交照常更新真实geometry，但不反向改变宿主目标；后续同serial的真实自主尺寸变化仍允许。渲染就绪的旧serial隔离不变，未延长超时、伪造frameReady、自动回滚或更改Guest渲染路径。
+- `desktop_content_preparation`与`desktop_transition_repair`记录事务ID、目标/实际尺寸、生产源、待附着/活动端点状态、revision及明确失败分支；只在请求/失败/晚帧修复边界写入，不逐帧刷日志，不记录正文、位姿或原始Surface句柄。Debug只读状态增加同类诊断字段，accepted仍不等于完成。
+
+当前工作区完整展开意味着其实际正文资源随活动成员增加；后台冷状态仍复用索引并按原保护规则回收。没有本轮设备帧成本、内存或热样本，不把去掉隐藏或增加采样说成性能改善。
+
+### 静态检查与安装
+
+```bash
+source scripts/lib/linux-common.sh && cargo check --manifest-path native/Cargo.toml -p window-model --tests --offline
+rustfmt --check native/crates/window-model/src/resize_feedback.rs
+source scripts/lib/linux-common.sh && configure_java_proxy && bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug :spatial-window-host:compileDebugUnitTestKotlin :app:compileDebugUnitTestKotlin checkModuleBoundaries --console=plain
+```
+
+上述检查通过：Rust协议回归源码编译、Debug/arm64原生与Kotlin、窗口/app回归源码编译、模块边界及42项JNI导出通过，测试没有执行。首次构建发现后台工作区的文案还引用旧带回资源，已迁到现有“显示”文案，后续完整Debug构建成功；未通过恢复废弃EDGE路径消除编译错误。
+
+Debug APK91432481字节，SHA-256 `9890cb61acf335f52a48b9e75ba72e13add8d0e71c44af409f70e1e9c592b40d`；通过既有Windows ADB桥及项目安装助手，以`allow_data_reset=false/start=false`保留数据安装，设备base摘要一致。安装后未启动应用界面、切模式、开关窗口、输入、截图或运行Guest/测试；没有Release、模拟器或新G0～G6验收。保留用户无关子模块和其它既有修改，不push。
+
+### 待用户手动复验
+
+1. 从当前人位把Firefox转为无界，正文和细抓手面对自己且平行；换位置再次确认抓拖，整组连续转向，松手无回跳，普通转头不搬桌面。
+2. 从foot自身菜单加入当前工作区，再从桌面内选择其它窗口加入；均完成真实帧交接，Firefox和终端同时保留正文，不再用带回卡替代其中一窗。失败时保留准确提示和本轮事务诊断，不清数据重试。
+3. 明确最小化、恢复及切换工作区保持原意图；按实际使用检查自由窗和聚焦共享抓取路径，不附整套开窗矩阵。
+
+原故障在最终成品上的操作结果、共享条光学清晰度、真实手势成功率及性能仍待用户确认。代码修订、原生日志与构建/安装不是端到端故障已解决的证据。
+
+## 整理菜单遮挡、手柄拖动与光标入口修复（静态交付）
+
+2026-11-09，用户报告 Full Stage 三项体验问题：进入后能看到注视光标但找不到关闭入口；初次进入首页应用点不动，打开一个应用后才恢复；从 Firefox 底部“整理”→“无界桌面”→“应用”后，整理菜单继续浮在工作台上，管理条被半黑渐变遮罩压暗、左右各多出一块半透明空白玻璃，pinch 有高亮但不能拖动；取消菜单后遮挡消失但拖动条问题仍在。
+
+### 只读证据
+
+读取设备最新 `files/logs/events-0.jsonl`（上一安装版本，非本轮新 APK）。Firefox 的 `desktop_content_preparation` 记录：`target_width=2125`、`target_height=1119`、`content_width=2151`、`content_height=1210`、`first_content_frame=true`、`surface_attached=true`、`resize_phase=FADING_OUT`。目标与实际内容不一致，`ModelWindow.contentPrepared` 的精确相等门控不会就绪；8 秒超时后 repair 只重解计划，未把 `ModelWindow.geometry` 改成真实 committed 尺寸，导致 handle 永久停在 `VISUAL_ONLY`。这解释了“pinch 有高亮但拖不动”和过渡期正文淡出造成的发暗观感。
+
+整理菜单停留在工作台之上，是因为“应用”只调用 `applyPreview()`，没有关闭菜单；菜单作为 `WINDOW_ACTIONS` 面板仍以默认 `caster=true` 注册到 occlusion，后面的工作台 family 被压到 0.5 alpha 并生成羽化遮罩。管理条左右两块空白来自固定 476dp 三段 chrome：LEFT 164dp、RIGHT 88dp，管理成员/常驻工作台没有对应按钮但空白玻璃仍绘制。`WINDOW_HANDLE` 对管理成员使用正文 `ready` 作为门控，正文 resize 未完成时视觉高亮但 hit lease 已关闭。
+
+### 修订
+
+- 整理菜单在“应用”被接受后关闭；窗口从自由变为管理成员时也关闭。菜单底部“取消”改为主操作，“关闭窗口”降为次要操作。
+- `WINDOW_ACTIONS` 面板注册 occlusion 时 `caster=false`，保留 receiver，不再压暗工作台。
+- 新增角色度量：自由窗口保持 164/224/88dp；管理成员收缩为 68/224/68dp；常驻工作台隐藏左右空段，只保留全宽标题/拖动条。`ShellFrameLayout.titleRect`、chrome 附件尺寸/位置与拖动命中共用同一度量。
+- `WINDOW_HANDLE` 就绪改为 `frameReady && dragHandlePrepared`；`ShellComponents` 对 handle 直接使用 `handleReady`，正文仍按自己的像素就绪。
+- 尺寸事务允许 2px 合法 configure 取整；真实 committed 尺寸与目标差异更大时立即以 `INVALID_CONSTRAINTS/content_size_mismatch` 失败并 repair。repair 在重解前调用 `adoptCommittedGeometry`，把逻辑几何、sizing 与真实内容对齐。
+- 初次 Stage 切换在首页纹理真实可见后允许内容输入，不再仅因 `switching` 丢弃首页点击。
+- 工作台底部新增“注视光标”开关，与设置→功能→空间交互共享同一持久化值。
+
+### 静态检查与安装
+
+```bash
+bash SpatialStudio/gradlew -p SpatialStudio :spatial-window-host:testDebugUnitTest --console=plain
+bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBoundaries --console=plain
+./scripts/install-linux.sh --configuration Debug --no-launch
+```
+
+窗口 host 全量 JVM 测试、Debug assemble、模块边界通过；APK 96069038 字节，SHA-256 `6032d6bdc2e19247e83353e18e346ff9db0aeacc6934942a6932a217545a407f`，通过既有 Windows ADB 桥保留数据不启动安装。未启动应用、切模式、开窗、输入、截图或运行 Guest/测试；没有 Release、模拟器或新 G0～G6 验收。
+
+### 待用户手动复验
+
+1. 工作台底部“注视光标”关闭/打开，确认黑点即时消失/恢复，重启后保持；设置页同一开关仍可用。
+2. 初次进入后立即点击首页应用，确认不再需要先打开一个应用；若仍失败，读取首次按下的 target/raster/exposure/`switching` 诊断。
+3. 打开 Firefox 与文件管理器，从窗口“整理”→“无界桌面”→“应用”，确认菜单自动关闭、工作台不再被半黑遮罩压暗、管理条紧凑且可见条可拖动；取消后不再出现左右两块空白玻璃。
+4. 回归无界初次朝向、换位抓拖、当前工作区全展开及最小化/恢复；失败时读取 `desktop_content_preparation`/`desktop_transition_repair`，不清数据重试。
+
+原故障在最终成品上的操作结果、菜单遮挡是否消失、管理条光学与实体 pinch 成功率仍待用户确认。本轮代码修订、单测、构建和安装不是端到端故障已解决的证据。
+
+## 工作台输入、外壳几何与桌面尺寸准备修复
+
+2026-11-10，目标 Swan 真机、Debug APK、PICO OS 6.2.0。用户报告 Full Stage 工作台页签/底栏和首页最近应用无响应、常驻工作台拖动条变方且左右有半透明凸起、管理成员标题不均匀、整理菜单与工作台形成两套管理面、注视点与高亮偏移、终端加入无界准备超时。本轮先按共享路径定位，再同时覆盖无界与聚焦。
+
+根因与修订：
+
+1. `ModelHostedSurface.blocked` 从普通 getter 读取 `contentInteractive`；Host 正文栅格首帧可见性不是 Compose 状态，首次组合时 `blocked=true` 后不会失效，`pointerInput` 永久消费全部触点。现以 `ModelWindow.hostBodyVisible` 和 `ImmersiveScene.managementBodyVisible` 作为可观察状态，在窗口 tick/首帧提交后刷新；`acceptsContentInput` 在首页纹理真实可见后即允许内容输入。
+2. SDK 附件尺寸只在创建时生效。自由→管理把 chrome 从 164/224/88dp 改成 68/224/68dp 后，标题附件仍保持旧 224dp 栅格并被拉伸，左右按钮按新宽度布局，形成不均匀竖条和错位。现自由/管理统一 164/224/88dp 稳定几何；管理角色只换透明动作层和单一实底标题胶囊；常驻工作台标题 Host 绘制全宽胶囊，`WINDOW_HANDLE` 只在 hover/grab 高亮，不再随 `chromeProgress` 淡出。
+3. 窗口整理菜单原含 `DesktopStatus`、预览计数和另一组应用/取消，与工作台重复；`dismissOnOutside` 与只开不关的按钮使再次点击收不回。现菜单只保留局部动作，产生预览即关闭，由工作台唯一预览/提交；按钮改为开关，菜单不再被同一次外部按下 dismiss 后重开。
+4. `prepareDesktopSize` 原用 `resizeMotion.begin` 淡出到 alpha 0 并关闭正文平面，终端在 prepare 阶段失去 frame callback，8 秒超时后才由 repair 恢复。现 `beginDesktop` 在 `PREVIEW/WAITING_FRAME` 保持 alpha 1，真实目标帧到达后直接 IDLE；超时仍保留最后真实呈现并进入 FAILED。
+5. 注视光标原追窗口均值，固定注视时落后于真实 gaze 高亮；现稳定后以最新样本为目标，保留临界阻尼平滑，不改变真实点击目标。
+
+设备操作与结果：
+
+- 通过 Debug `model_workspace_state` 确认工作台/管理窗口 `hostBodyVisible=true`、`contentInteractive=true`、`blocked=false`、`bodyInputEnabled=true`、`bodyInputAttached=true`。
+- `model_workspace_spatial_input` 在工作台 `(560,202)` 注入一次 Debug 空间接触，页签从“窗口”切到“空间桌面”；截图确认选中态变化。该结果证明生产空间命中与 Host 输入路径，不是实体 pinch。
+- `model_workspace_host_input` 在首页最近应用 `(180,300)` 打开文件管理器，`(620,300)` 打开 Firefox；证明首页 Host 正文输入恢复。未使用实体 pinch。
+- `chrome-left-foot` 注入“整理”，菜单面板出现且只含局部动作；再次注入同一按钮后面板消失，证明开关生效。菜单截图无重复 `DesktopStatus`/应用/取消。
+- `chrome-title-foot` 捕获为 448×96 的均匀 224dp 胶囊（当前密度约 2），无左右色段；`chrome-title-workspace-recovery` 捕获为 952×96 的全宽胶囊，无方形面板或左右凸起；两者都是 Host 栅格 PixelCopy，不是头显最终合成。
+- foot Linux 窗口 `win-5012662a-e55c-4dda-b134-576ce84ef5f1` 经 Debug 命令加入无界：预览目标 1566×951，应用后真实内容 1566×951，转换 IDLE、无 repair；应用日志 `desktop_content_preparation` 的 `resize_phase=PREVIEW`，不再 FADING_OUT。随后切到聚焦同样完成 1566×951 提交，转换 IDLE。
+- 未使用实体 pinch、已取得工作台全宽胶囊的 Host 栅格但未取得头显最终光学合成、未验证注视光标实际观感、未走完自由窗菜单的完整预览/应用路径；这些仍待用户手测。
+
+构建与安装：窗口 host 全量 JVM 测试、Debug assemble、模块边界通过；APK 96071826 字节，SHA-256 `67672d364e14d2416910904421f60fc0af95379a3fab7b5d1a14e72d678500c9`，通过既有 Windows ADB 桥保留数据不启动安装。设备证据只保留在忽略的 `tmp/device/`；未清除用户数据、rootfs 或其它应用窗口。Release、模拟器和完整 G0～G6 不在本轮。

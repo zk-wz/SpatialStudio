@@ -30,6 +30,8 @@ enum class Component(val id: String) {
 object Events {
     const val SPATIAL_ENVIRONMENT = "spatial_environment"
     const val WORKSPACE_PRESENTATION = "workspace_presentation"
+    const val DESKTOP_TRANSITION_REPAIR = "desktop_transition_repair"
+    const val DESKTOP_CONTENT_PREPARATION = "desktop_content_preparation"
     const val SETTINGS_STATE = "settings_state"
     const val APP_COLD_START = "app_cold_start"
     const val APP_RESTART = "app_restart"
@@ -57,6 +59,7 @@ object Events {
     const val ENVIRONMENT_PATCH_STEP = "environment_patch_step"
     const val ENVIRONMENT_SHARED_CACHE = "environment_shared_cache"
     const val RESOURCE_CACHE = "resource_cache"
+    const val ARTIFACT_TRANSFER = "artifact_transfer"
     const val ROOTFS_VERIFY_FAILED = "rootfs_verify_failed"
     const val SESSION_STATE = "session_state"
     const val SESSION_START = "session_start"

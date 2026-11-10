@@ -9,6 +9,12 @@ internal class ModelResizeMotion {
     var ticket = 0L; private set
     private var since = 0L
     private var from = 1f
+    /**
+     * Desktop layout changes must keep the last committed content visible while the app prepares
+     * the replacement frame. Fading the plane to zero starves guest frame callbacks and turns a
+     * normal resize into a timeout; only direct user resize previews fade.
+     */
+    private var desktopHold = false
     val busy get() = phase != Phase.IDLE && phase != Phase.FAILED
     val canBegin get() = phase != Phase.WAITING_FRAME
     val needsCommit get() = released && phase == Phase.PREVIEW
@@ -16,10 +22,27 @@ internal class ModelResizeMotion {
     fun begin(now: Long): Boolean {
         if (!canBegin) return false
         advance(now)
+        desktopHold = false
         ticket += 1; released = false; from = alpha; since = now; phase = Phase.FADING_OUT
         return true
     }
+    /** Starts a desktop size transaction without blanking the currently committed content. */
+    fun beginDesktop(now: Long): Boolean {
+        if (!canBegin) return false
+        advance(now)
+        desktopHold = true
+        ticket += 1; released = false; from = alpha; since = now; phase = Phase.PREVIEW; alpha = 1f
+        return true
+    }
     fun release() { if (busy) released = true }
+    /** A failed/partial transaction may be reconciled by the repair path before its own timeout. */
+    fun abandon() {
+        if (phase == Phase.IDLE) return
+        phase = Phase.FAILED
+        alpha = 1f
+        released = false
+        desktopHold = false
+    }
     fun commit(now: Long): Long {
         check(needsCommit)
         phase = Phase.WAITING_FRAME; since = now
@@ -27,6 +50,12 @@ internal class ModelResizeMotion {
     }
     fun frame(ticket: Long, now: Long): Boolean {
         if (this.ticket != ticket || (phase != Phase.WAITING_FRAME && phase != Phase.FAILED)) return false
+        if (desktopHold) {
+            desktopHold = false
+            phase = Phase.IDLE
+            alpha = 1f
+            return true
+        }
         phase = Phase.FADING_IN; since = now; alpha = 0f
         return true
     }
@@ -47,6 +76,7 @@ internal class ModelResizeMotion {
             Phase.WAITING_FRAME -> if (elapsed >= 8_000_000_000L) {
                 // Restore the last committed presentation, not readiness of the missing replacement.
                 alpha = 1f
+                desktopHold = false
                 phase = Phase.FAILED
             }
             else -> Unit

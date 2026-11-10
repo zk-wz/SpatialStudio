@@ -40,6 +40,8 @@ internal fun ShellRegionControls(scene: ImmersiveScene, region: ShellRegionPrese
     val fallback = stringResource(R.string.model_application_window)
     val rejection = result as? ShellCommandResult.Rejected
     ModelRasterScope(raster) {
+        // Same explicit submission as the workbench: preview/phase changes must redraw this face.
+        ModelPresentationFrame(state.revision, preview?.first, result, phase, selection)
         Column(Modifier.fillMaxSize().modelOcclusionLayer(region.occlusion, raster) { 1f }
                 .workspacePanelBackground(RoundedCornerShape(16.dp)).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -202,7 +204,7 @@ private fun LazyListScope.tiledRegionItems(
                 style = PicoTheme.typography.bodySmall, color = colors.labelSecondary,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (first != null) DesktopButton(R.string.desktop_bring_back, {
+                if (first != null) DesktopButton(R.string.model_show, {
                     scene.shell.request(ShellDesktopCommand.Select(first))
                 }, Modifier.weight(1f))
                 if (state.arranging && selected.isNotEmpty()) DesktopButton(R.string.desktop_move_here, {

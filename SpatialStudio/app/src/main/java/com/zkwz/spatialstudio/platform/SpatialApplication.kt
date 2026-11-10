@@ -230,6 +230,10 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
     override val immersiveGazeCursorEnabled: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.immersiveGazeCursorEnabled }.distinctUntilChanged()
 
+    override fun setImmersiveGazeCursorEnabled(value: Boolean) {
+        graph.settings.saveImmersiveGazeCursorEnabled(value)
+    }
+
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>
         get() = graph.settings.snapshot.filter { it.ready }.map { it.values.windowDragScroll }.distinctUntilChanged()
 

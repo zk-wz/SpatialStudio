@@ -61,4 +61,24 @@ class ModelResizeMotionTest {
         m.begin(210_000_000);assertEquals(alpha,m.alpha,0f)
         m.advance(270_000_000);assertTrue(m.alpha<alpha)
     }
+    @Test fun desktopSizeKeepsCommittedContentVisibleUntilTheRealFrame() {
+        val m=ModelResizeMotion();assertTrue(m.beginDesktop(0))
+        assertEquals(1f,m.alpha,0f)
+        m.release();m.advance(120_000_000)
+        assertTrue(m.needsCommit)
+        val ticket=m.commit(120_000_000)
+        m.advance(7_000_000_000)
+        assertEquals(ModelResizeMotion.Phase.WAITING_FRAME,m.phase)
+        assertEquals(1f,m.alpha,0f)
+        assertTrue(m.frame(ticket,7_100_000_000))
+        assertEquals(ModelResizeMotion.Phase.IDLE,m.phase)
+        assertEquals(1f,m.alpha,0f)
+    }
+    @Test fun desktopSizeTimeoutStillRestoresTheCommittedContent() {
+        val m=ModelResizeMotion();m.beginDesktop(0);m.release();m.advance(120_000_000)
+        m.commit(120_000_000);m.advance(8_120_000_000)
+        assertEquals(ModelResizeMotion.Phase.FAILED,m.phase)
+        assertEquals(1f,m.alpha,0f)
+        assertFalse(m.busy)
+    }
 }

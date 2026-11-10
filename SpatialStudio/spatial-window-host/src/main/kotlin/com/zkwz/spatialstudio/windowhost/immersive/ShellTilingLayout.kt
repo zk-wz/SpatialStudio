@@ -7,6 +7,13 @@ import kotlin.math.*
 /** Integer slots obey real per-window pixel constraints; fixed content may leave empty slot space. */
 internal class ShellTilingLayout : ShellLayoutStrategy {
     private data class Axis(val minimum: Int, val maximum: Int, val preferred: Int)
+    /** Conservative sweep bounds reject distant columns before the exact thick-envelope SAT. */
+    private class Projected(val id: WindowId,val rect: ShellRect,val projection: ShellCurvedViewport.Projection) {
+        val radius=(rect.width+rect.height)/2+.01
+        val left=projection.local.position.x-radius
+        val right=projection.local.position.x+radius
+    }
+
 
     private fun axis(fact: ShellWindowFacts, width: Boolean, allowResize: Boolean = true): Axis? {
         if (!fact.pixelsPerMeter.isFinite() || fact.pixelsPerMeter <= 0f) return null
@@ -217,7 +224,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         return reproject(input.copy(target=target.withTopology(rows=solvedRows)),ShellTiledGeometry(plans,geometryRows),memories)
     }
 
-    /** A viewport-only command reuses validated integer slots and their binary indices. */
+    /** Reuses validated integer slots; every active-row body remains projected, independently of gaze. */
     fun reproject(input: ShellLayoutInput,geometry: ShellTiledGeometry,
         memories: List<WindowMetadataMutation> = emptyList()): ShellPlanResult {
         if(!input.preferences.valid())return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
@@ -237,41 +244,31 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 else viewport.navigate(rect,origin,input.reference))
                 ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(wanted))
         }
-        val radius=input.preferences.distanceM*tan(ShellDesktopDefaults.SAFE_YAW_DEGREES*Math.PI/180)+data.maximumExtent
-        val projected=ArrayList<Triple<WindowId,ShellRect,ShellCurvedViewport.Projection>>()
+        val projected=ArrayList<Projected>(data.ids.size)
         val windows=LinkedHashMap<WindowId,ShellPlannedWindow>()
-        var leftEdge: Pair<WindowId,ShellRect>?=null
-        var rightEdge: Pair<WindowId,ShellRect>?=null
-        for(position in data.index.neighborhood(origin,radius)) {
+        for(position in data.ids.indices) {
             val id=data.ids[position]
             val fact=input.facts[id]?:return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(id))
             if(fact.minimized)continue
             val rect=data.rects[position]
             val projection=viewport.project(rect,origin,0.0,input.reference)
-            if(projection?.comfortable!=true) {
-                if(rect.x<origin) {
-                    if(leftEdge==null || rect.x>leftEdge.second.x)leftEdge=id to rect
-                } else if(rightEdge==null || rect.x<rightEdge.second.x)rightEdge=id to rect
-            }
-            if(projection?.preview!=true)continue
+                ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(id))
             val body=projection.pose.compose(ShellPose(Vector3(-fact.envelopeOffsetX.toFloat(),-fact.envelopeOffsetY.toFloat(),0f)))
-            windows[id]=geometry.windows.getValue(id).copy(pose=body,interactive=projection.comfortable,preview=!projection.comfortable)
-            projected+=Triple(id,rect,projection)
+            windows[id]=geometry.windows.getValue(id).copy(pose=body,interactive=true,preview=false)
+            projected+=Projected(id,rect,projection)
         }
+        projected.sortBy {it.left}
         for(first in projected.indices)for(second in first+1 until projected.size) {
             val a=projected[first];val b=projected[second]
-            if(viewport.intersects(a.third,a.second,b.third,b.second))
-                return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(a.first,b.first))
-        }
-        val edgePreviews=LinkedHashMap<WindowId,ShellPose>(2)
-        for(edge in listOfNotNull(leftEdge,rightEdge)) {
-            viewport.edgePreview(edge.second,origin,input.reference,SHELL_EDGE_CARD_WIDTH_M.toDouble(),
-                SHELL_EDGE_CARD_HEIGHT_M.toDouble())?.let {edgePreviews[edge.first]=it}
+            if(b.left>a.right)break
+            if(abs(a.projection.local.position.y-b.projection.local.position.y)>a.radius+b.radius)continue
+            if(viewport.intersects(a.projection,a.rect,b.projection,b.rect))
+                return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(a.id,b.id))
         }
         val state=if(origin==row.viewportX)target else target.withViewports(
             target.rows.map {if(it.id==row.id)it.copy(viewportX=origin)else it})
         return ShellPlanResult.Success(ShellDesktopPlan(input.source.revision,input.metadataRevision,state,
             ShellProjectedWindows(geometry.windows,windows),input.affected,memories,input.reference,input.preferences,
-            tiledGeometry=geometry,edgePreviews=edgePreviews))
+            tiledGeometry=geometry))
     }
 }
