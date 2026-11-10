@@ -34,7 +34,7 @@ Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作
 |ShellInteraction|正文、滚动、Window Frame 与 Region Frame 的单一输入捕获及配对释放；真实空间接触、鼠标与触控板保持各自协议|
 |ModelWindow / ModelResizeMotion|既有 GPU target/ticket/revision、真实首帧、预览与最终尺寸事务；唯一最终位姿出口为 `applyPresentedPose`，成熟提交与栅栏协议不重做|
 |ModelHitPlanes / ModelOcclusionRegistry / ModelWindowStack / ModelWindowLayers|真实碰撞精确裁剪、GPU 羽化、置顶与近距离例外；所有实际显示叶共享层序|
-|ModelHostRaster / ModelWindowToolbar|Host 主线程硬件录制与真实 commit；自由窗口保留三段底部操作条与永久拖动 owner，管理成员只有紧凑标题与整理入口；按钮叶与拖动叶分离|
+|ModelHostRaster / ModelWindowToolbar|Host 主线程硬件录制与真实 commit；自由窗口保留三段底部操作条与永久拖动 owner，管理成员只有紧凑标题、不显示局部整理/关闭动作（成员操作由工作台与区域控制面承担）；按钮叶与拖动叶分离|
 |ModelWindowList / ShellDesktopControls|常驻窗口索引、桌面入口、模式选择与预览、工作区/列/成员或任务/成员索引、窗口整理菜单；列表来自注册表并复用原业务入口，不另造应用中心|
 
 窗口整理菜单以 340dp 明确测量内容宽度，使用所属窗口实际 contentGeometry 的每像素米制和原 LocalDensity，不把默认宽画布强制压成固定米宽；背景复用 workspacePanelBackground，保留 PicoTheme 文字角色及原按钮。关闭/外部取消仍沿同一 ModelPanelEntry 生命周期。
@@ -186,7 +186,9 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 整组抓取不再以成员像素就绪为前提：`shellRegionDragBlocked` 只保留模态、IME、Guest 拖放与进行中的尺寸事务；移动区域是位姿操作，成员内容帧未落定不应让共享抓手静默失效。成员像素认证本身不变。
 
-验证：`:spatial-window-host:compileDebugKotlin`、`:spatial-window-host:compileDebugUnitTestKotlin`、Debug assemble 与 `checkModuleBoundaries` 通过；APK 96076046 字节，SHA-256 `79795b94072dbca1bfe8cfaab649419bee84b60d792162d61e9c42b34185537f`，已保留数据不启动安装。未运行 JVM 测试、未启动应用或 Guest、未注入输入、未截图；hover 光学、实体 pinch、菜单内确认闭环、抓手外观与整组抓拖均待用户手测。
+成员加入无界后顶部仍出现第二层胶囊：自由窗时期已提交的 DRAG GPU 叶在角色切换后没有退役，`layout()` 又把它重新放到成员标题的宽矩形上，旧细柄因此被拉伸成半透明叠层。现 `ShellWindowFrame` 在角色不再拥有该视觉时立即退役其 draw/occlusion 租约与 GPU 叶；同时管理成员不再暴露左右动作段，标题栏只保留 224dp Host 胶囊，不再显示局部“整理”“关闭”，成员操作统一由工作台与区域控制面承担。
+
+验证：`:spatial-window-host:compileDebugKotlin`、`:spatial-window-host:compileDebugUnitTestKotlin`、Debug assemble 与 `checkModuleBoundaries` 通过；APK 96076274 字节，SHA-256 `1d124f97ab822c5d62fbee0cbff4eb7a1e5cd4388c91390be0b1b096f2957229`，已保留数据不启动安装。未运行 JVM 测试、未启动应用或 Guest、未注入输入、未截图；hover 光学、实体 pinch、菜单内确认闭环、成员标题、抓手外观与整组抓拖均待用户手测。
 
 ## 验收映射与当前证据分级
 

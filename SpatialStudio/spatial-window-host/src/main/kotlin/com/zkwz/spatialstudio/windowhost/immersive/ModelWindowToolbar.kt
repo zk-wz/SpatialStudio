@@ -122,12 +122,10 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
             .then(background).padding(horizontal=titlePadding),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                // Managed members keep one Organize/menu leaf; free windows retain real back/minimize.
-                if(!persistent) {
-                    if(!managed) {
-                        ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
-                        ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
-                    }
+                // Managed members carry no local actions: the workbench and region own them.
+                if(!persistent && !managed) {
+                    ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
+                    ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
                     Button(colors=shellDockQuietButtonColors(),onClick={menuOpen=!menuOpen},enabled=enabled,
                         modifier=Modifier.width(70.dp).semantics {contentDescription=organiseLabel},
                         size=ButtonDefaults.Small,contentPadding=PaddingValues(horizontal=4.dp)) {
@@ -137,9 +135,9 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
             }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
             if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                // A managed member keeps the real close action; pinning is a free-window intent only.
-                if(!persistent) {
-                    if(!managed)ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
+                // Managed members carry no local actions: the workbench and region own them.
+                if(!persistent && !managed) {
+                    ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
                         enabled,window.pinned) {scene.togglePinned(window.id)}
                     ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {scene.closeWindow(window.id)}
                 }

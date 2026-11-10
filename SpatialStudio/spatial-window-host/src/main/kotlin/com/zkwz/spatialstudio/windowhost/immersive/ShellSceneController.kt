@@ -242,7 +242,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         return ShellComponentContext(role,ready,visible,selected,state.arranging,modal,capture,blocked,handleReady,frameReady).also { contexts[window.id]=it }
     }
     fun chromeExposure(window: ModelWindow,part: ModelChromePart): ShellComponentExposure =
-        if(window.persistent && part!=ModelChromePart.TITLE) ShellComponentExposure.NONE
+        if(part!=ModelChromePart.TITLE && (window.persistent || window.managed)) ShellComponentExposure.NONE
         else scene.componentExposure(scene.chromeKey(window.id,part),window.id)
     fun beforeFrame(time: Long) {
         if (closed) return

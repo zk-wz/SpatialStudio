@@ -511,6 +511,10 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
             p.focus=approach(p.focus,if(focused) p.focusGain else 1f,dt,tau,.002f)
             val on=p.alpha>.0001f
             val own=ownVisual(p)
+            // A window can become managed after its free GPU leaf already committed (or the other
+            // way round). Retire that leaf, otherwise the old stretched pill stays as a second
+            // capsule over the Host title bar.
+            if(!own && retireOwnVisual(p))masksDirty=true
             if(on!=p.occlusionOn) {
                 p.occlusionOn=on
                 // Only the pure visual leaf stops; the hit leaf stays registered for discovery.
@@ -528,6 +532,18 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
 
     /** The managed member title handle is a persistent compact affordance; free frames stay discovery-only. */
     private fun baseAlpha(p: Part)=if(p.control==ModelControl.DRAG && (window.persistent || window.managed)) 0f else p.baseAlpha
+
+    /** Drops a GPU leaf this role no longer owns; true when it was still contributing pixels. */
+    private fun retireOwnVisual(p: Part): Boolean {
+        val wasOn=p.visual.enabled || p.gpu!=null || p.drawLease!=null || p.occlusionLease!=null
+        p.occlusionLease?.close();p.occlusionLease=null
+        p.drawLease?.close();p.drawLease=null
+        p.gpu?.close();p.gpu=null
+        p.visual.enabled=false
+        p.occlusionOn=false
+        p.appliedOpacity=-1f;p.appliedFocusX=-1f;p.appliedFocusY=-1f
+        return wasOn
+    }
     private fun baseline(p: Part)=if(baseAlpha(p)>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
     private fun approach(value: Float,target: Float,dt: Float,tau: Float,snap: Float): Float {
         val next=value+(target-value)*(1f-exp(-dt/tau))
