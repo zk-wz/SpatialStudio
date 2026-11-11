@@ -68,7 +68,7 @@ internal class ModelResizeMotion {
             alpha = 1f
             return true
         }
-        phase = Phase.FADING_IN; since = now; alpha = 0f
+        phase = Phase.FADING_IN; since = now; alpha = 0f; from = 0f
         return true
     }
     fun shiftTime(delta: Long) { since += delta.coerceAtLeast(0) }

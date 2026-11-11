@@ -59,7 +59,7 @@ class ModelResizeMotionTest {
         val ticket=m.commit(120_000_000);m.frame(ticket,120_000_000);m.advance(210_000_000)
         val alpha=m.alpha;assertTrue(alpha>0f && alpha<1f)
         m.begin(210_000_000);assertEquals(alpha,m.alpha,0f)
-        m.advance(270_000_000);assertTrue(m.alpha<alpha)
+        m.advance(270_000_000);assertTrue("alpha=$alpha now=${m.alpha} phase=${m.phase}",m.alpha<alpha)
     }
     @Test fun desktopSizeKeepsCommittedContentVisibleUntilTheRealFrame() {
         val m=ModelResizeMotion();assertTrue(m.beginDesktop(0))

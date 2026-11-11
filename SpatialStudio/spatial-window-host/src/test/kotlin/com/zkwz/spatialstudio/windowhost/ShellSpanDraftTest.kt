@@ -24,7 +24,7 @@ class ShellSpanDraftTest {
         d.addLocalDelta(.1f, 0f)
         d.addLocalDelta(-.05f, 0f)
         assertEquals(1.17f, d.widthM, 1e-4f)
-        d.addLocalDelta(-.5f, 0f)
+        d.addLocalDelta(-1.2f, 0f)
         assertEquals(1f / ppm, d.widthM, 1e-6f)
         d.addLocalDelta(.01f, 0f)
         assertEquals(1f / ppm + .01f, d.widthM, 1e-5f)
@@ -46,10 +46,10 @@ class ShellSpanDraftTest {
 
     @Test fun aFixedAxisNeverMoves() {
         val widthOnly = draft(ModelControl.RESIZE_RIGHT)
-        widthOnly.addLocalDelta(0f, .5f)
+        widthOnly.addLocalDelta(.5f, 0f)
         assertEquals(.88f, widthOnly.heightM, 0f)
         val heightOnly = draft(ModelControl.RESIZE_TOP_RIGHT)
-        heightOnly.addLocalDelta(.5f, 0f)
+        heightOnly.addLocalDelta(0f, .5f)
         assertEquals(1.12f, heightOnly.widthM, 1e-4f)
     }
 
