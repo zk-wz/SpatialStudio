@@ -731,3 +731,120 @@ internal fun ShellDesktopControls(
 }
 
 /** Window-local entry: the same commands, with an explicit global-scope sentence for managed members. */
+@Composable
+internal fun ShellDesktopWindowMenu(scene: ImmersiveScene, window: ModelWindow, onDismiss: () -> Unit) {
+    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    val preview = scene.shell.preview
+    val result = scene.shell.result
+    val phase by scene.shell.transitions.phases.collectAsStateWithLifecycle()
+    val colors = workspaceComponentColors()
+    val managed = window.id in state.membership
+    val initiallyManaged = remember { managed }
+    // Applying a layout changes this window's role; the old free-window menu must not float on.
+    LaunchedEffect(managed) { if (managed && !initiallyManaged) onDismiss() }
+    // This menu is the single local confirmation surface: a preview keeps it open and adds the
+    // pending plan plus Apply/Cancel here, instead of closing and moving the decision elsewhere.
+    ModelPresentationFrame(preview?.first, result, phase)
+    val membership = state.membership[window.id]
+    // Only the active Focus task may edit position/size; a background task member keeps its own card.
+    val focusMember = if (state.mode == ShellDesktopMode.FOCUS)
+        state.tasks.firstOrNull { it.id == state.activeTask }?.members?.firstOrNull { it.id == window.id } else null
+    // design-style: opaque-root — bounded Full attachment, using the existing panel surface.
+    Column(Modifier.width(340.dp).workspacePanelBackground(RoundedCornerShape(ShellDockAppearance.RootCorner))
+        .padding(ShellDockAppearance.RootPadding),
+        verticalArrangement = Arrangement.spacedBy(ShellDockAppearance.ListGap)) {
+        Text(stringResource(R.string.desktop_menu_title, stringResource(state.mode.productNameRes())),
+            style = PicoTheme.typography.titleSmall, color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(if (managed) stringResource(R.string.desktop_scope_global, state.membership.size)
+            else stringResource(R.string.desktop_scope_local),
+            style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 2)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+            ShellDesktopMode.entries.filter { it != state.mode }.forEach { mode ->
+                Button(colors = shellDockQuietButtonColors(), onClick = {
+                    scene.shell.request(ShellDesktopCommand.SwitchMode(
+                        mode, if (state.mode == ShellDesktopMode.FREEFORM) listOf(window.id) else emptyList()))
+                }, modifier = Modifier.weight(1f),
+                    size = ButtonDefaults.Small, contentPadding = PaddingValues(horizontal = 4.dp)) {
+                    Text(stringResource(mode.productNameRes()), style = PicoTheme.typography.labelMedium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        // The pending plan and its single Apply/Cancel stay in this menu, right under the mode row,
+        // so choosing a mode never removes the only visible way to confirm it.
+        DesktopStatus(scene, phase, result, preview, focusMember?.id) { onDismiss() }
+        if (managed) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+                DesktopButton(R.string.desktop_remove_free, {
+                    scene.shell.request(ShellDesktopCommand.Remove(listOf(window.id)))
+                }, Modifier.weight(1f))
+                DesktopButton(R.string.desktop_minimize, {
+                    scene.shell.request(ShellDesktopCommand.Minimize(window.id))
+                }, Modifier.weight(1f))
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+                when (membership) {
+                    is ShellMembership.Tiled -> {
+                        DesktopButton(R.string.desktop_new_column, {
+                            scene.shell.request(ShellDesktopCommand.Move(listOf(window.id),
+                                ShellDestination.Workspace(membership.workspace, null)))
+                        }, Modifier.weight(1f))
+                        DesktopButton(R.string.desktop_move_new_workspace, {
+                            scene.shell.request(ShellDesktopCommand.Move(listOf(window.id), ShellDestination.Workspace(null)))
+                        }, Modifier.weight(1f))
+                    }
+                    is ShellMembership.Focus -> {
+                        DesktopButton(R.string.desktop_new_task, {
+                            scene.shell.organizeSelection(ShellDesktopMode.FOCUS, listOf(window.id))
+                        }, Modifier.weight(1f))
+                        DesktopButton(R.string.desktop_move_task, {
+                            scene.shell.request(ShellDesktopCommand.Move(listOf(window.id), ShellDestination.Task(null)))
+                        }, Modifier.weight(1f))
+                    }
+                    null -> Unit
+                }
+            }
+        } else {
+            when (state.mode) {
+                ShellDesktopMode.TILED -> {
+                    val row = state.activeRow
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+                        DesktopButton(R.string.desktop_join_workspace, {
+                            scene.shell.request(ShellDesktopCommand.Join(listOf(window.id), ShellDestination.Workspace(row)))
+                        }, Modifier.weight(1f))
+                        DesktopButton(R.string.desktop_join_new_workspace, {
+                            scene.shell.request(ShellDesktopCommand.Join(listOf(window.id), ShellDestination.Workspace(null)))
+                        }, Modifier.weight(1f))
+                    }
+                }
+                ShellDesktopMode.FOCUS -> {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+                        DesktopButton(R.string.desktop_add_current_task, {
+                            scene.shell.addToCurrentTask(listOf(window.id))
+                        }, Modifier.weight(1f))
+                        DesktopButton(R.string.desktop_join_new_task, {
+                            scene.shell.organizeSelection(ShellDesktopMode.FOCUS, listOf(window.id))
+                        }, Modifier.weight(1f))
+                    }
+                }
+                ShellDesktopMode.FREEFORM -> Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+                    DesktopButton(R.string.desktop_join_workspace, {
+                        scene.shell.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED, listOf(window.id)))
+                    }, Modifier.weight(1f))
+                    DesktopButton(R.string.desktop_join_task, {
+                        scene.shell.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.FOCUS, listOf(window.id)))
+                    }, Modifier.weight(1f))
+                }
+            }
+        }
+        if (focusMember != null) FocusMemberEditor(scene, focusMember)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
+            DesktopButton(R.string.desktop_close_window, {
+                scene.closeWindow(window.id)
+                onDismiss()
+            }, Modifier.weight(1f))
+            DesktopButton(R.string.desktop_cancel, onDismiss, Modifier.weight(1f), primary = true)
+        }
+    }
+}

@@ -266,7 +266,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 回归：`ShellCurvedViewportTest`覆盖曲面/等距/刚体；`ShellTilingLayoutTest`覆盖等宽/不同宽/resize/混合高度的真实边缘间隙与五列可见范围；`ShellTiledProjectionTest`覆盖焦点弧坐标与远端隐藏；`ShellDesktopControllerTest`覆盖Workspace隔离与锚点；`ShellFrameSchedulerTest`覆盖行运动中间帧刚体；`ShellRowReuseTest`覆盖arcs复用。
 
-验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；`:spatial-window-host:testDebugUnitTest`全模块通过（含`ShellCurvedViewportTest`、`ShellTilingLayoutTest`、`ShellTiledProjectionTest`、`ShellDesktopControllerTest`、`ShellFrameSchedulerTest`、`ShellRowReuseTest`、`ShellDesktopCardsTest`、`ShellSpanDraftTest`、`ModelResizeMotionTest`）。APK 96236073字节，SHA-256 `5307c310…`，已保留数据不启动安装。未启动应用、未注入输入或截图；三窗等距、中间平面擦边、焦点刚体、五列可见/边缘渐隐、顶栏按钮移除与调参手感待用户手测。
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；`:spatial-window-host:testDebugUnitTest`全模块通过（含`ShellCurvedViewportTest`、`ShellTilingLayoutTest`、`ShellTiledProjectionTest`、`ShellDesktopControllerTest`、`ShellFrameSchedulerTest`、`ShellRowReuseTest`、`ShellDesktopCardsTest`、`ShellSpanDraftTest`、`ModelResizeMotionTest`）。APK 96289757字节，SHA-256 `3d98ff07…`，已保留数据不启动安装。未启动应用、未注入输入或截图；三窗等距、中间平面擦边、焦点刚体、五列可见/边缘渐隐、顶栏按钮移除与调参手感待用户手测。
 
 ## 验收映射与当前证据分级
 
