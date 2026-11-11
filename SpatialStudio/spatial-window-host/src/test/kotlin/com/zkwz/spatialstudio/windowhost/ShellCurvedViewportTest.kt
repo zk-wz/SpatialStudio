@@ -114,19 +114,6 @@ class ShellCurvedViewportTest {
         assertEquals(0f, middle.local.position.z, 1e-6f)
         val inner = side.local.position + side.local.rotation.rotateVector(Vector3(-width.toFloat() / 2, 0f, 0f))
         assertTrue("the middle plane must pass behind the side inner edge", inner.z > middle.local.position.z + 1e-3f)
-        assertTrue(side.visibility in .01f..0.99f)
-        assertEquals(1f, middle.visibility, 1e-4f)
-    }
-
-    @Test fun visibilityFadesAtTheEdgeAndHidesBehindTheEye() {
-        val viewport = ShellCurvedViewport(DesktopPreferences())
-        val center = viewport.project(ShellRect(0.0, 0.0, 1.12, .88), 0.0, 0.0, reference)!!
-        val edge = viewport.project(ShellRect(0.0, 0.0, 1.12, .88), 1.16, 0.0, reference)!!
-        val behind = viewport.project(ShellRect(0.0, 0.0, 1.12, .88), 3.5, 0.0, reference)!!
-        assertEquals(1f, center.visibility, 1e-4f)
-        assertTrue(edge.visibility in .01f..0.99f)
-        assertEquals(0f, behind.visibility, 1e-6f)
-        assertFalse(behind.comfortable)
     }
 
     @Test fun comfortableTargetDoesNotNavigateAndOffscreenTargetMovesMinimally() {

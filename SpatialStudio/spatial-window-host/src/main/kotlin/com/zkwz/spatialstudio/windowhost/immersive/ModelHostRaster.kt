@@ -22,7 +22,10 @@ import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
-internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,val alpha: Float)
+/** Outer-edge fade for a row member: [left] picks the edge, [fraction] is the faded share of width. */
+internal data class ModelEdgeFade(val left: Boolean, val fraction: Float)
+internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,val alpha: Float,
+    val edge: ModelEdgeFade? = null)
 
 /** GPU-only presentation of the actual recorded UI. AttachmentPanel retains all layout/input ownership. */
 internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner: WindowId?) : AutoCloseable {
@@ -337,7 +340,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         applyOpacity(effect.alpha)
         val captured=source?:return
         val previous=appliedEffect
-        if(previous!=null && previous.mask===effect.mask && previous.previous===effect.previous && previous.blend==effect.blend)return
+        if(previous!=null && previous.mask===effect.mask && previous.previous===effect.previous && previous.blend==effect.blend && previous.edge==effect.edge)return
         present(captured,effect)
     }
     /** Uses the real live source and existing visible target, entirely on Main. No content-ready event. */
@@ -352,9 +355,9 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(maskShader.prepareStep())return true
         val stage=output.preparationStage++
         val neutral=when(stage) {
-            0 -> ModelHostEffect(mask,null,1f,effect.alpha)
-            1 -> ModelHostEffect(null,mask,0f,effect.alpha)
-            else -> ModelHostEffect(mask,mask,.5f,effect.alpha)
+            0 -> ModelHostEffect(mask,null,1f,effect.alpha,effect.edge)
+            1 -> ModelHostEffect(null,mask,0f,effect.alpha,effect.edge)
+            else -> ModelHostEffect(mask,mask,.5f,effect.alpha,effect.edge)
         }
         val node=record(captured,neutral)
         output.preparationPending=true
@@ -388,15 +391,16 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private fun recordFrame(source: Source,effect: ModelHostEffect): RenderNode {
         val output=source.target
         val width=output.width;val height=output.height
-        val mask=effect.mask;val previousMask=effect.previous;val maskBlend=effect.blend
+        val mask=effect.mask;val previousMask=effect.previous;val maskBlend=effect.blend;val edge=effect.edge
         val node=RenderNode("host-ui-recording").apply {setPosition(0,0,width,height)}
         val canvas=node.beginRecording(width,height)
         canvas.drawColor(Color.TRANSPARENT,BlendMode.CLEAR)
-        val checkpoint=if(mask!=null || previousMask!=null)canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)else canvas.save()
+        val masked=mask!=null || previousMask!=null || edge!=null
+        val checkpoint=if(masked)canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)else canvas.save()
         // Recording a hardware layer into another hardware canvas does not read pixels back.
         CanvasDrawScope().draw(source.density,source.direction,Canvas(canvas),Size(width.toFloat(),height.toFloat())) {drawLayer(source.layer)}
-        if(mask!=null || previousMask!=null)canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply {
-            shader=maskShader.shader(mask,width.toFloat(),height.toFloat(),previous=previousMask,blend=maskBlend);blendMode=BlendMode.DST_OUT
+        if(masked)canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),Paint().apply {
+            shader=maskShader.shader(mask,width.toFloat(),height.toFloat(),previous=previousMask,blend=maskBlend,edge=edge);blendMode=BlendMode.DST_OUT
         })
         canvas.restoreToCount(checkpoint)
         node.endRecording()

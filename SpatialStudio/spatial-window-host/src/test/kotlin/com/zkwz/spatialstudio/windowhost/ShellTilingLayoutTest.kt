@@ -294,4 +294,37 @@ class ShellTilingLayoutTest {
         assertNotNull(plan.windows.getValue(a).pose)
         assertNotNull(plan.windows.getValue(c).pose)
     }
+
+    @Test fun fiveColumnsKeepThreeSolidAndFadeTheSecondNeighbors() {
+        val ids = (0 until 6).map { WindowId("fade-$it") }
+        val facts = ids.associateWith { desktopFact(it) }
+        val columns = ids.mapIndexed { index, id -> desktopColumn(index + 1L, desktopSlot(id)) }.toTypedArray()
+        val first = (plan(tiled(desktopRow(1, *columns)), facts) as ShellPlanResult.Success).plan
+        val centered = layout.reproject(ShellLayoutInput(first.topology, first.topology, first.metadataRevision,
+            facts, reference, DesktopPreferences(), navigation = ShellNavigation(center = ids[2])),
+            checkNotNull(first.tiledGeometry))
+        assertTrue(centered is ShellPlanResult.Success)
+        val plan = (centered as ShellPlanResult.Success).plan
+        for (index in ids.indices) {
+            val window = plan.windows.getValue(ids[index])
+            when (index) {
+                0, 4 -> {
+                    assertTrue("second neighbor stays presented", window.interactive)
+                    assertEquals(1f, window.visibility, 0f)
+                    assertEquals(index == 0, window.edgeFade?.left)
+                    assertEquals(.5f, window.edgeFade?.fraction)
+                }
+                1, 2, 3 -> {
+                    assertTrue("the focus and its first neighbors stay solid", window.interactive)
+                    assertNull(window.edgeFade)
+                    assertEquals(1f, window.visibility, 0f)
+                }
+                else -> {
+                    assertFalse("the third neighbor is hidden", window.interactive)
+                    assertNull(window.pose)
+                    assertEquals(0f, window.visibility, 0f)
+                }
+            }
+        }
+    }
 }

@@ -69,6 +69,12 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val managed=window.id in desktop.membership
     val persistent=window.persistent
+    val edgeFade=window.desktopEdgeFade
+    val partEdge=when(part) {
+        ModelChromePart.LEFT -> edgeFade?.takeIf { it.left }
+        ModelChromePart.RIGHT -> edgeFade?.takeIf { !it.left }
+        ModelChromePart.TITLE -> null
+    }
     ModelRasterScope(raster) {
         val colors=workspaceComponentColors()
         val shape=when(part) {
@@ -102,7 +108,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
         // The lambda reads the animated progress in the draw phase, so no recomposition per frame.
         Row(Modifier.fillMaxSize().graphicsLayer {
                 alpha=if(persistent||managed) 1f else window.chromeProgress
-            }.modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
+            }.modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster,edge={partEdge}) {window.chromeProgress}
             .then(background).padding(horizontal=titlePadding),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)

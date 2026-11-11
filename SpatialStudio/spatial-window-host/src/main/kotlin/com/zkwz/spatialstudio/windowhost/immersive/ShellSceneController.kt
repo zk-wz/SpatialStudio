@@ -607,9 +607,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             if(id in rowIds) {
                 outgoing.remove(id)
                 window.minimize(false)
+                window.applyDesktopFade(target.edgeFade)
                 continue
             }
             if(scene.frozenFrames.blocked(id)) {
+                window.applyDesktopFade(target.edgeFade)
                 target.pose?.let {pose ->
                     val lease=checkNotNull(scene.scheduler.acquire(window.poseTarget,ShellPoseDriver.DESKTOP))
                     scene.scheduler.presentDirect(lease,pose.position,pose.rotation,pose.scale,0f);lease.close()
@@ -617,6 +619,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 continue
             }
             if (!target.interactive || target.pose==null) {
+                window.applyDesktopFade(null)
                 scene.releaseInput(window)
                 if(scene.focused==id)scene.activate(null)
                 if(!window.minimized && window.desktopAlpha>0f && !reduced) {
@@ -628,6 +631,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             } else {
                 outgoing.remove(id)
                 window.minimize(false)
+                window.applyDesktopFade(target.edgeFade)
                 val final=ShellTransitionTarget(window.poseTarget,target.pose,target.visibility)
                 if(id in stagedIds) {targets+=final.copy(alpha=0f);reveal+=final}
                 else targets+=final
@@ -659,7 +663,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val targets=ArrayList<ShellTransitionTarget>()
         for((id,window) in scene.windows) {
             val target=current.windows[id]?:continue
-            if(target.interactive && target.pose!=null)targets+=ShellTransitionTarget(window.poseTarget,target.pose,target.visibility)
+            if(target.interactive && target.pose!=null) {
+                window.applyDesktopFade(target.edgeFade)
+                targets+=ShellTransitionTarget(window.poseTarget,target.pose,target.visibility)
+            }
             else if(id in outgoing)targets+=ShellTransitionTarget(window.poseTarget,window.shellPose(),0f)
         }
         scene.scheduler.submit(ShellTransitionBatch(targets,provider.desktopPreferences.reducedMotion))
@@ -686,6 +693,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 if(!target.interactive || target.pose==null)continue
                 target.pose
             } else window.shellPose()
+            window.applyDesktopFade(target?.edgeFade)
             targets+=ShellTransitionTarget(window.poseTarget,pose,target?.visibility?:1f)
         }
         if(targets.isNotEmpty())scene.scheduler.submit(ShellTransitionBatch(targets,provider.desktopPreferences.reducedMotion))

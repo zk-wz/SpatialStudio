@@ -12,7 +12,7 @@ import kotlin.math.*
  * The visible arc is finite: members fade near its edge and are hidden once they pass the eye plane.
  */
 internal class ShellCurvedViewport(preferences: DesktopPreferences) {
-    data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean, val visibility: Float)
+    data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean)
     private val distance = preferences.distanceM.toDouble()
     private val horizontal = preferences.horizontalCurvature.toDouble()
     private val vertical = preferences.verticalCurvature.toDouble()
@@ -62,30 +62,16 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
         val local = rowTransform(focusU).compose(surface(u, rect.y))
         val pose = reference.compose(local)
         var comfortable = true
-        var behind = false
-        var minYaw = Double.POSITIVE_INFINITY
-        var maxYaw = Double.NEGATIVE_INFINITY
-        var minPitch = Double.POSITIVE_INFINITY
-        var maxPitch = Double.NEGATIVE_INFINITY
         for (sx in 0..1) for (sy in 0..1) {
             val p = local.position + local.rotation.rotateVector(Vector3(
                 ((sx * 2 - 1) * rect.width / 2).toFloat(), ((sy * 2 - 1) * rect.height / 2).toFloat(), 0f))
             val d = distance - p.z
-            if (d <= .1) { behind = true; continue }
+            if (d <= .1) { comfortable = false; continue }
             val yaw = atan2(p.x.toDouble(), d)
             val pitch = atan2(p.y.toDouble(), hypot(p.x.toDouble(), d))
             if (abs(yaw) > COMFORT_YAW || abs(pitch) > COMFORT_PITCH) comfortable = false
-            minYaw = min(minYaw, yaw); maxYaw = max(maxYaw, yaw)
-            minPitch = min(minPitch, pitch); maxPitch = max(maxPitch, pitch)
         }
-        if (behind) return Projection(pose, local, false, 0f)
-        val yawCenter = (minYaw + maxYaw) / 2
-        val yawHalf = (maxYaw - minYaw) / 2
-        val pitchCenter = (minPitch + maxPitch) / 2
-        val pitchHalf = (maxPitch - minPitch) / 2
-        val horizontalFade = smoothstep((HIDE_YAW - abs(yawCenter) + yawHalf) / (HIDE_YAW - FADE_YAW + 2 * yawHalf))
-        val verticalFade = smoothstep((HIDE_PITCH - abs(pitchCenter) + pitchHalf) / (HIDE_PITCH - FADE_PITCH + 2 * pitchHalf))
-        return Projection(pose, local, comfortable, (horizontalFade * verticalFade).toFloat())
+        return Projection(pose, local, comfortable)
     }
 
     /** A complete comfortable target never scrolls. Otherwise find the nearest legal focus. */
@@ -142,17 +128,8 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
         return if (x * x + y * y + z * z < 1e-12f) null else Vector3(x, y, z)
     }
 
-    private fun smoothstep(value: Double): Double {
-        val t = value.coerceIn(0.0, 1.0)
-        return t * t * (3 - 2 * t)
-    }
-
     private companion object {
         private val COMFORT_YAW = 32.0 * PI / 180
         private val COMFORT_PITCH = 22.0 * PI / 180
-        private val FADE_YAW = 32.0 * PI / 180
-        private val HIDE_YAW = 60.0 * PI / 180
-        private val FADE_PITCH = 22.0 * PI / 180
-        private val HIDE_PITCH = 45.0 * PI / 180
     }
 }

@@ -350,21 +350,32 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             focus=if(navigation?.center!=null) u else (viewport.navigate(rect,u,focus,input.reference)
                 ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(wanted)))
         }
+        val columns=IntArray(data.ids.size)
+        var cursor=0
+        for ((columnIndex,column) in row.columns.withIndex()) repeat(column.members.size) { columns[cursor++]=columnIndex }
+        val columnU=DoubleArray(row.columns.size)
+        cursor=0
+        for ((columnIndex,column) in row.columns.withIndex()) { columnU[columnIndex]=data.arcs[cursor]; cursor+=column.members.size }
+        val focusColumn=wanted?.let { data.positions[it] }?.let { columns[it] }
+            ?: row.columns.indices.minByOrNull { abs(columnU[it]-row.focusU) } ?: 0
         val projected=ArrayList<Projected>(data.ids.size)
         val windows=LinkedHashMap<WindowId,ShellPlannedWindow>()
         for(position in data.ids.indices) {
             val id=data.ids[position]
             val fact=input.facts[id]?:return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(id))
             if(fact.minimized)continue
+            val column=columns[position]
+            val distance=abs(column-focusColumn)
+            if(distance>2) {
+                windows[id]=activeGeometry.windows.getValue(id).copy(pose=null,interactive=false,visibility=0f,edgeFade=null)
+                continue
+            }
             val rect=data.rects[position]
             val projection=viewport.project(rect,data.arcs[position],focus,input.reference)
                 ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(id))
-            if(projection.visibility<=0f) {
-                windows[id]=activeGeometry.windows.getValue(id).copy(pose=null,interactive=false,visibility=0f)
-                continue
-            }
             val body=projection.pose.compose(ShellPose(Vector3(-fact.envelopeOffsetX.toFloat(),-fact.envelopeOffsetY.toFloat(),0f)))
-            windows[id]=activeGeometry.windows.getValue(id).copy(pose=body,interactive=true,preview=false,visibility=projection.visibility)
+            val edge=if(distance==2) ModelEdgeFade(left=column<focusColumn,fraction=.5f) else null
+            windows[id]=activeGeometry.windows.getValue(id).copy(pose=body,interactive=true,preview=false,visibility=1f,edgeFade=edge)
             projected+=Projected(id,rect,projection)
         }
         projected.sortBy {it.left}

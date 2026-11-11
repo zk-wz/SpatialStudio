@@ -271,17 +271,20 @@ internal class ModelMaskShader {
             val count=current+old
             val declarations=(0 until count).joinToString("\n") {"uniform shader tex$it;uniform float3 a$it;uniform float3 b$it;uniform float3 c$it;"}
             fun samples(range: IntRange,t: String)=range.joinToString("\n") {"{float z=dot(c$it,p);if(z>0.00001){float2 uv=float2(dot(a$it,p),dot(b$it,p))/z;if(all(greaterThanEqual(uv,float2(0)))&&all(lessThanEqual(uv,float2(1))))$t*=1-tex$it.eval(uv*float2(256,224)).r;}}"}
-            RuntimeShader("$declarations uniform float2 size;uniform float erase;uniform float blend;half4 main(float2 pixel){float3 p=float3(pixel/size,1);float t=1;float old=1;${samples(0 until current,"t")}${samples(current until count,"old")}float m=clamp(mix(1-old,1-t,blend),0,1);return erase>.5?half4(0,0,0,m):half4(m,m,m,1);}")
+            RuntimeShader("$declarations uniform float2 size;uniform float erase;uniform float blend;uniform float edgeLeft;uniform float edgeRight;uniform float edgeFade;half4 main(float2 pixel){float3 p=float3(pixel/size,1);float t=1;float old=1;${samples(0 until current,"t")}${samples(current until count,"old")}float m=clamp(mix(1-old,1-t,blend),0,1);float w=max(edgeFade*size.x,1.0);float g=1.0;if(edgeLeft>.5)g*=smoothstep(0.0,w,pixel.x);if(edgeRight>.5)g*=smoothstep(0.0,w,size.x-pixel.x);m=max(m,1.0-g);return erase>.5?half4(0,0,0,m):half4(m,m,m,1);}")
         }
         if(programs.size>8)programs.remove(programs.keys.first())
         return program
     }
     fun shader(mask: ModelFeatherMask?,width: Float,height: Float,erase: Boolean=true,
-        previous: ModelFeatherMask?=null,blend: Float=1f): RuntimeShader {
+        previous: ModelFeatherMask?=null,blend: Float=1f,edge: ModelEdgeFade?=null): RuntimeShader {
         val current=mask?.samples.orEmpty();val old=previous?.samples.orEmpty()
         val program=program(current.size,old.size)
         return program.apply {
             setFloatUniform("size",width,height);setFloatUniform("erase",if(erase)1f else 0f);setFloatUniform("blend",blend)
+            setFloatUniform("edgeLeft",if(edge?.left==true)1f else 0f)
+            setFloatUniform("edgeRight",if(edge!=null&&!edge.left)1f else 0f)
+            setFloatUniform("edgeFade",edge?.fraction?:0f)
             (current+old).forEachIndexed {i,s ->
                 setInputBuffer("tex$i",BitmapShader(s.image.bitmap,Shader.TileMode.CLAMP,Shader.TileMode.CLAMP).apply {setFilterMode(BitmapShader.FILTER_MODE_LINEAR)})
                 setFloatUniform("a$i",s.matrix.subList(0,3).toFloatArray());setFloatUniform("b$i",s.matrix.subList(3,6).toFloatArray());setFloatUniform("c$i",s.matrix.subList(6,9).toFloatArray())

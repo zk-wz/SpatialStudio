@@ -74,6 +74,7 @@ internal class ModelWindow(
     private var poseBinding: AutoCloseable? = null
     private var poseLease: ShellPoseLease? = null
     internal var desktopAlpha = 1f; private set
+    internal var desktopEdgeFade by androidx.compose.runtime.mutableStateOf<ModelEdgeFade?>(null); private set
     internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
     val plane = Entity()
     private val bodyVisual=Entity()
@@ -1124,6 +1125,10 @@ internal class ModelWindow(
     internal fun applyDesktopAlpha(value: Float) {
         if(desktopAlpha==value)return
         desktopAlpha=value;familyOpacity.opacity=value
+    }
+    internal fun applyDesktopFade(value: ModelEdgeFade?) {
+        if(desktopEdgeFade==value)return
+        desktopEdgeFade=value
     }
     internal fun adoptDistanceBaseline() {
         viewerPosition()?.let {distanceScale.adopt(distance(shellPose().position,it),visualScale)}

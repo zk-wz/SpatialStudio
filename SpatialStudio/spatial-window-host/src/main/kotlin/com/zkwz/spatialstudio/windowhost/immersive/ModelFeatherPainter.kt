@@ -21,10 +21,10 @@ internal class ModelFeatherPainter {
 }
 
 @Composable
-internal fun Modifier.modelOcclusionLayer(visual: ModelOcclusionVisual,raster: ModelHostRaster,familyAlpha: ()->Float = {1f},alpha: ()->Float): Modifier {
+internal fun Modifier.modelOcclusionLayer(visual: ModelOcclusionVisual,raster: ModelHostRaster,familyAlpha: ()->Float = {1f},edge: ()->ModelEdgeFade? = {null},alpha: ()->Float): Modifier {
     val layer=rememberGraphicsLayer()
     androidx.compose.runtime.SideEffect {
-        raster.effects={ModelHostEffect(visual.mask,visual.previousMask,visual.maskBlend,alpha()*minOf(visual.alpha,familyAlpha()))}
+        raster.effects={ModelHostEffect(visual.mask,visual.previousMask,visual.maskBlend,alpha()*minOf(visual.alpha,familyAlpha()),edge())}
     }
     androidx.compose.runtime.DisposableEffect(raster,layer) {onDispose {raster.releaseSource(layer)}}
     return onGloballyPositioned {raster.inputOrigin=it.positionInRoot()}.drawWithContent {
