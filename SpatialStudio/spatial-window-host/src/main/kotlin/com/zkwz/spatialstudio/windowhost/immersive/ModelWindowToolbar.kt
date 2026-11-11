@@ -1,6 +1,5 @@
 package com.zkwz.spatialstudio.windowhost
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,7 +8,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextAlign
@@ -19,8 +17,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
-import com.pico.spatial.ui.design.Icon
-import com.pico.spatial.ui.design.IconButtonDefaults
 import com.pico.spatial.ui.design.Text
 
 /**
@@ -70,24 +66,9 @@ internal enum class ModelChromePart(val widthDp: Int,val offsetDp: Int) {
 @Composable
 internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: ModelChromePart) {
     val raster=rememberModelHostRaster(scene,scene.chromeKey(window.id,part),window.id)
-    val switchingFlow=remember(scene) {scene.host.workspace.state.map {it.switching}.distinctUntilChanged()}
-    val switching by switchingFlow.collectAsStateWithLifecycle(initialValue=scene.host.workspace.state.value.switching)
-    val modal by remember(scene,window) {derivedStateOf(structuralEqualityPolicy()) {scene.panels.modal(window.id)}}
-    val enabled=!modal && !switching
     val desktop by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val managed=window.id in desktop.membership
-    // The Stage-owned workbench has no business window actions: its title stays the drag area.
     val persistent=window.persistent
-    val metrics=ModelWindowChrome.metrics(managed,persistent)
-    var menuOpen by remember(window.id) {mutableStateOf(false)}
-    CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
-        // The action menu hangs below the bottom bar, never beside the body where neighbours cover it.
-        if(menuOpen&&!persistent) ModelPanel(ModelPanelAnchor.BOTTOM,widthM=null,onDismiss={menuOpen=false},
-            dismissOnOutside=false,semanticKey="desktop-window-menu",
-            bottomGapM=ModelWindowChrome.GAP_M+ModelWindowChrome.HEIGHT_M+.06f) {
-            ShellDesktopWindowMenu(scene,window){menuOpen=false}
-        }
-    }
     ModelRasterScope(raster) {
         val colors=workspaceComponentColors()
         val shape=when(part) {
@@ -124,29 +105,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
             }.modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
             .then(background).padding(horizontal=titlePadding),
             verticalAlignment=Alignment.CenterVertically) {
-            if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                if(!persistent) {
-                    if(!managed) {
-                        ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
-                        ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
-                    }
-                    ChromeButton(R.drawable.ic_workspace_menu,stringResource(R.string.desktop_menu),enabled) {menuOpen=!menuOpen}
-                    if(managed) ChromeButton(R.drawable.ic_workspace_arrange,stringResource(R.string.desktop_organize),
-                        enabled,selected=desktop.arranging) {
-                        scene.shell.request(ShellDesktopCommand.Select(window.id))
-                        // Arranging is a sustained region edit; a member click only selects its target.
-                        if(!desktop.arranging)scene.shell.request(ShellDesktopCommand.Arrange(true))
-                    }
-                }
-            }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
-            if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                if(!persistent) {
-                    if(!managed) ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
-                        enabled,window.pinned) {scene.togglePinned(window.id)}
-                    ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {scene.closeWindow(window.id)}
-                }
-            }
         }
     }
 }
@@ -172,13 +131,3 @@ private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow) {
 
 private fun WindowRecord?.toolbarTitle(): String?=
     this?.title?.takeIf {it.isNotBlank()}?:this?.applicationName?.takeIf {it.isNotBlank()}
-
-@Composable
-private fun ChromeButton(@DrawableRes icon: Int,description: String,enabled: Boolean,selected: Boolean=false,onClick: ()->Unit) {
-    WorkspaceIconButton(onClick=onClick,enabled=enabled,modifier=Modifier.size(36.dp).semantics {this.selected=selected},
-        size=IconButtonDefaults.Small,shape=RoundedCornerShape(18.dp),
-        colors=IconButtonDefaults.iconButtonColors(containerColor=if(selected)FileManagerColors.Selected else Color.Transparent,
-            contentColor=FileManagerColors.Ink)) {
-        Icon(painterResource(icon),contentDescription=description,modifier=Modifier.size(20.dp))
-    }
-}
