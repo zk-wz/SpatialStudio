@@ -569,6 +569,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
     override fun publish(plan: ShellDesktopPlan) {
         scene.frozenFrames.publish(plan)
+        val previous = this.plan
         this.plan = plan; anchor = plan.reference
         val stagedIds=faded
         faded=emptySet()
@@ -576,6 +577,25 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val reduced=provider.desktopPreferences.reducedMotion
         val targets = ArrayList<ShellTransitionTarget>()
         val reveal = ArrayList<ShellTransitionTarget>()
+        val rowId=plan.topology.activeRow
+        val oldRow=previous?.topology?.rows?.firstOrNull { it.id==rowId }
+        val newRow=plan.topology.rows.firstOrNull { it.id==rowId }
+        val focusOnly = !reduced && previous!=null && rowId!=null && oldRow!=null && newRow!=null &&
+            previous.topology.mode==ShellDesktopMode.TILED && plan.topology.mode==ShellDesktopMode.TILED &&
+            previous.topology.activeRow==rowId && previous.topology.membership===plan.topology.membership &&
+            previous.preferences==plan.preferences && previous.reference==plan.reference &&
+            previous.topology.rows.size==plan.topology.rows.size &&
+            previous.topology.rows.zip(plan.topology.rows).all { (a,b) -> a.id==b.id && a.columns===b.columns }
+        val fromFocus=if(focusOnly) scene.scheduler.rowFocus(rowId!!) ?: oldRow!!.focusU else 0.0
+        val toFocus=if(focusOnly) newRow!!.focusU else 0.0
+        val rowTargets = if(focusOnly && fromFocus!=toFocus) plan.affected.mapNotNull { id ->
+            val target=plan.windows[id] ?: return@mapNotNull null
+            if(!target.interactive || target.pose==null || id in stagedIds || scene.frozenFrames.blocked(id)) return@mapNotNull null
+            val owner=plan.topology.membership[id] as? ShellMembership.Tiled ?: return@mapNotNull null
+            if(owner.workspace!=rowId) return@mapNotNull null
+            ShellRowTarget(ShellTargetId.Window(id), plan.reference.relative(target.pose), target.visibility)
+        } else emptyList()
+        val rowIds = rowTargets.mapTo(HashSet()) { (it.id as ShellTargetId.Window).id }
         for (id in plan.affected) {
             val target=plan.windows[id]?:continue
             val window = scene.windows[id] ?: continue
@@ -583,6 +603,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             if (id in plan.topology.membership && scene.host.workspace.accessories.binding(id)?.policy?.let { it==ShellAccessoryPolicy.FLEX || it==ShellAccessoryPolicy.ANCHORED } == true) {
                 check(scene.host.workspace.accessories.setPolicy(id,ShellAccessoryPolicy.DETACHED,null,window.shellPose()))
                 setDerivedHidden(id,false)
+            }
+            if(id in rowIds) {
+                outgoing.remove(id)
+                window.minimize(false)
+                continue
             }
             if(scene.frozenFrames.blocked(id)) {
                 target.pose?.let {pose ->
@@ -603,7 +628,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             } else {
                 outgoing.remove(id)
                 window.minimize(false)
-                val final=ShellTransitionTarget(window.poseTarget,target.pose,1f)
+                val final=ShellTransitionTarget(window.poseTarget,target.pose,target.visibility)
                 if(id in stagedIds) {targets+=final.copy(alpha=0f);reveal+=final}
                 else targets+=final
             }
@@ -621,6 +646,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 scene.scheduler.presentDirect(it,target.pose.position,target.pose.rotation,target.pose.scale,target.alpha)
             }
         }
+        if(rowTargets.isNotEmpty()) scene.scheduler.submitRow(rowId!!, ShellCurvedViewport(plan.preferences),
+            fromFocus, toFocus, plan.reference, rowTargets, reduced)
         residency.target(plan)
         for(id in preparedHidden)if(plan.windows[id]?.interactive!=true)scene.windows[id]?.minimize(true)
         preparedHidden.clear()
@@ -632,7 +659,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val targets=ArrayList<ShellTransitionTarget>()
         for((id,window) in scene.windows) {
             val target=current.windows[id]?:continue
-            if(target.interactive && target.pose!=null)targets+=ShellTransitionTarget(window.poseTarget,target.pose,1f)
+            if(target.interactive && target.pose!=null)targets+=ShellTransitionTarget(window.poseTarget,target.pose,target.visibility)
             else if(id in outgoing)targets+=ShellTransitionTarget(window.poseTarget,window.shellPose(),0f)
         }
         scene.scheduler.submit(ShellTransitionBatch(targets,provider.desktopPreferences.reducedMotion))
@@ -654,12 +681,12 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val record=scene.host.registry.windows.value[id]?:continue
             if(record.state==WindowState.CLOSING || record.state==WindowState.CLOSED)continue
             if(window.minimized || !window.placed || !window.root.enabled)continue
-            val pose=if(id in state.membership) {
-                val target=committed?.windows?.get(id) ?:continue
+            val target=if(id in state.membership) committed?.windows?.get(id) ?:continue else null
+            val pose=if(target!=null) {
                 if(!target.interactive || target.pose==null)continue
                 target.pose
             } else window.shellPose()
-            targets+=ShellTransitionTarget(window.poseTarget,pose,1f)
+            targets+=ShellTransitionTarget(window.poseTarget,pose,target?.visibility?:1f)
         }
         if(targets.isNotEmpty())scene.scheduler.submit(ShellTransitionBatch(targets,provider.desktopPreferences.reducedMotion))
     }
@@ -1111,7 +1138,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             scene.focused==id && window.hostUiView?.findFocus()?.onCheckIsTextEditor()==true)protect(ShellResidencyProtection.MODAL_IME)
         if(scene.sink.hasActiveGuestDrag(id))protect(ShellResidencyProtection.GUEST_DRAG)
         if(window.resizeMotion.busy || transitions.preparing(id))protect(ShellResidencyProtection.CONTENT_PREPARATION)
-        if(scene.scheduler.moving(window.poseTarget) || window.hasPresentationMotion)protect(ShellResidencyProtection.MOTION)
+        if(scene.scheduler.moving(window.poseTarget) || scene.scheduler.rowMoving || window.hasPresentationMotion)protect(ShellResidencyProtection.MOTION)
         if(scene.captureHeld(id))protect(ShellResidencyProtection.SCREENSHOT)
         if(scene.host.contentSessions.playing(id))protect(ShellResidencyProtection.MEDIA_PLAYBACK)
         return bits

@@ -256,13 +256,17 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 三个成员同排时最左成员明显偏远：`ShellCurvedViewport`的sag随`|x|`增长而`depth=distance-sag`趋近0，成员到观察者的距离趋近`|x|`，因此行越宽、视口越偏向一侧，远端成员越远；这是曲线公式与行宽共同作用，不是预览或焦点状态错误。为便于实测取值，区域菜单的可滚动区顶部新增“曲面参数”：工作距离`distanceM`（0.90–3.50m）、水平曲率`horizontalCurvature`、垂直曲率`verticalCurvature`（0–1），各以0.05步进加减并可“恢复默认”。参数经`SpatialWindowHostProvider.setDesktopPreferences`持久化到既有`DesktopPreferences`；`ShellSceneController.immediatePreferenceApply`让调试面板的改动直接`Configure`并`applyPreview`，设置页仍保留预览/应用合同。菜单的`ModelPresentationFrame`纳入偏好值，保证Host纹理在参数变化时请求真实帧。默认值暂不改动，待用户实测后确定。
 
 验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96265285字节，SHA-256 `0cee621f…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；参数面板可读性、即时重排与最终默认值待用户手测。
-### 曲面剖面改为等距正圆弧
+### 统一曲面、真实间距与行内刚体焦点
 
-用户实测三窗同排时，中间窗平面延伸会从两侧窗靠内位置穿过，且侧窗明显偏远；仅调距离/曲率无法消除。根因是旧剖面`z=d·s/(d+s)`（`s=(h·x²+v·y²)/(2d)`）的矢高小于同半径圆弧，`|x|`越大成员到观察点的距离越趋近`|x|`，而窗口仍按“朝向观察点”旋转，导致侧窗内边落在中间窗平面之后。
+用户实测三窗同排时，中间窗平面延伸会从两侧窗靠内位置穿过，侧窗明显偏远；点击某窗居中后整排相对关系又变化。根因有三：旧剖面是有界抛物线，矢高小于同半径圆弧，`|x|` 越大成员到观察点越远；平面网格的`GAP_M`直接映射到圆弧后真实边缘间隙被放大；焦点通过改`viewportX`重新投影每个窗，不是刚体变换。
 
-现`ShellCurvedViewport`的水平剖面改为半径等于`distanceM`的正圆弧`z=d-√(d²-x²)`，可见排内各成员中心到阅读点距离恒为`d`；`horizontalCurvature`线性缩放矢高（1为正圆弧，0为平面）。超过60°可读弧后改用C1双曲尾段`z=z_e+(d-z_e)(|x|-x_e)/(L+|x|-x_e)`，保持有序、始终在头前平面之前，远处列不绕到身后。垂直剖面保留有界形式并改为读取成员自身`y`：叠放成员只改变深度，`uprightRow`仍强制零俯仰；删除`ROW_CENTER_M`，构造参数改为`uprightRow`。新增回归`aTiledRowKeepsOneDistanceAndTheMiddlePlaneGrazesTheSideInnerEdges`（等距与内边不穿入）并调整`aTiledRowStaysUprightForEveryMemberHeight`（垂直只改深度、不倾斜）。
+现`ShellCurvedViewport`只保留一个统一旋转曲面：`a=d/h`，`f_v(y)=d·s/(d+s)`（`s=v·y²/(2d)`），`ρ(y)=a-f_v(y)`，`θ=u/a`，`S(u,y)=(ρ sinθ, y, f_v+ρ(1-cosθ))`；`h=0`取平面极限。窗口竖直，水平朝向取切向；`h=1`时切向即指向阅读点。`ShellTilingLayout`在现有rect生成后按列计算连续弧坐标`u`：相邻列以`GAP_M`为目标二分最小弧步长，矩形距离分解为XZ线段距离与Y区间间隙；`rect.x`只保留逻辑槽位顺序，`u`写入`ShellTiledRowGeometry.arcs`，`ShellTiledGeometry`记录所用`DesktopPreferences`，偏好变化时`reproject`重算arcs。`ShellDesktopRow.viewportX`改名`focusU`；`Center`令`focusU=u_target`，`Reveal`二分最近的舒适焦点。
 
-验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96265845字节，SHA-256 `1598afc8…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；三窗等距观感、中间平面擦边与调参手感待用户手测。
+行内焦点改为刚体：`ShellFrameScheduler.submitRow`用一条`ShellScalarMotion`驱动整行焦点角，每帧由`W(focusU)∘W(newFocus)⁻¹`变换各成员的静态局部位姿；目标列到正前方且yaw=0，其他成员保持相对距离/朝向。`ShellSceneController.publish`仅在“同一活动行、同一槽位/偏好/参考、仅`focusU`变化”时走该路径，其余计划仍用原逐目标批次；`moving`/`MOTION`保护覆盖行运动。`ShellPlannedWindow.visibility`由四角视角计算：水平32°→60°、垂直22°→45°平滑渐隐，任一角越过眼平面即为0；隐藏窗口`pose=null`、`interactive=false`，`ShellSceneController.publish`用`target.visibility`作为alpha，`ShellResidency`的VISIBLE/WARM/PARKED负责回收，不新增状态枚举。
+
+回归：`ShellCurvedViewportTest`覆盖曲面/等距/刚体/可见性；`ShellTilingLayoutTest`覆盖等宽/不同宽/resize/混合高度的真实边缘间隙；`ShellTiledProjectionTest`覆盖焦点弧坐标与远端隐藏；`ShellDesktopControllerTest`覆盖Workspace隔离与锚点；`ShellFrameSchedulerTest`覆盖行运动中间帧刚体；`ShellRowReuseTest`覆盖arcs复用。
+
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；`ShellCurvedViewportTest`、`ShellTilingLayoutTest`、`ShellTiledProjectionTest`、`ShellDesktopControllerTest`、`ShellFrameSchedulerTest`、`ShellRowReuseTest`、`ShellDesktopCardsTest`通过。全模块单测仍有3个与本次无关的既有失败（`ShellSpanDraftTest`2、`ModelResizeMotionTest`1），不属于本次曲面改动。APK 96283161字节，SHA-256 `6c335136…`，已保留数据不启动安装。未启动应用、未注入输入或截图；三窗等距、中间平面擦边、焦点刚体、远端渐隐与调参手感待用户手测。
 
 ## 验收映射与当前证据分级
 

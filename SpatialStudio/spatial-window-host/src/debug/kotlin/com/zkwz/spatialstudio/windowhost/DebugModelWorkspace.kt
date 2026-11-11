@@ -221,7 +221,7 @@ object DebugModelWorkspace {
         val windows=scene?.windows?.values?.toList().orEmpty()
         val scheduler=scene?.scheduler
         val rows=JSONArray().apply {snapshot.rows.forEach {row ->
-            put(JSONObject().put("workspace",row.id.raw).put("viewportX",row.viewportX).put("columns",JSONArray().apply {row.columns.forEach {column ->
+            put(JSONObject().put("workspace",row.id.raw).put("focusU",row.focusU).put("columns",JSONArray().apply {row.columns.forEach {column ->
                 put(JSONObject().put("column",column.id.raw).put("widthCells",column.widthCells).put("members",JSONArray().apply {
                     column.members.forEach {slot ->put(JSONObject().put("windowId",slot.id.raw).put("heightCells",slot.heightCells))}
                 }))

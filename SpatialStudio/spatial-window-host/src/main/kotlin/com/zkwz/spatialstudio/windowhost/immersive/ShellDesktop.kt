@@ -14,7 +14,7 @@ internal enum class ShellDesktopMode { FREEFORM, TILED, FOCUS }
 internal data class ShellSlot(val id: WindowId, val heightCells: Int, val heightLocked: Boolean = false)
 internal data class ShellColumn(val id: ShellColumnId, val widthCells: Int, val members: List<ShellSlot>,
     val widthLocked: Boolean = false)
-internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<ShellColumn>, val viewportX: Double = 0.0)
+internal data class ShellDesktopRow(val id: ShellWorkspaceId, val columns: List<ShellColumn>, val focusU: Double = 0.0)
 internal data class ShellTaskMember(val id: WindowId, val xM: Double, val yM: Double)
 internal data class ShellTask(val id: ShellTaskId, val members: List<ShellTaskMember>)
 internal sealed interface ShellMembership {

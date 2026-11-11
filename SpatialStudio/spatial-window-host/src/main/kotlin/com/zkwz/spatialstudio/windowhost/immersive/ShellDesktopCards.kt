@@ -76,8 +76,10 @@ private fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlanned
     val owner=plan.topology.membership[window.id]
     if(owner is ShellMembership.Tiled) {
         val row=plan.topology.rows.first {it.id==owner.workspace}
-        return checkNotNull(ShellCurvedViewport(plan.preferences, uprightRow = true)
-            .project(window.rect,row.viewportX,0.0,plan.reference)).pose
+        val geometry=checkNotNull(plan.tiledGeometry).rows.getValue(row.id)
+        val u=geometry.arcs[geometry.positions.getValue(window.id)]
+        return checkNotNull(ShellCurvedViewport(plan.preferences)
+            .project(window.rect,u,row.focusU,plan.reference)).pose
     }
     val z=plan.reference.relative(body).position.z
     val position=plan.reference.compose(ShellPose(Vector3(window.rect.x.toFloat(),window.rect.y.toFloat(),z))).position

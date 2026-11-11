@@ -3,13 +3,14 @@ package com.zkwz.spatialstudio.windowhost
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
 /** Pure slot data survives viewport changes; no rendered endpoint or business state lives here. */
-internal class ShellTiledRowGeometry(val ids: List<WindowId>,val rects: List<ShellRect>) {
-    /** Window -> position in [ids]/[rects], built once so window navigation stays O(1). */
+internal data class ShellTiledRowGeometry(val ids: List<WindowId>, val rects: List<ShellRect>, val arcs: List<Double>) {
+    /** Window -> position in [ids]/[rects]/[arcs], built once so window navigation stays O(1). */
     val positions: Map<WindowId,Int> = buildMap { ids.forEachIndexed { index, id -> put(id,index) } }
 }
-internal class ShellTiledGeometry(
+internal data class ShellTiledGeometry(
     val windows: Map<WindowId,ShellPlannedWindow>,
     val rows: Map<ShellWorkspaceId,ShellTiledRowGeometry>,
+    val preferences: DesktopPreferences,
 )
 
 /** Current-row projection over immutable slots; navigation never copies background workspace slots. */

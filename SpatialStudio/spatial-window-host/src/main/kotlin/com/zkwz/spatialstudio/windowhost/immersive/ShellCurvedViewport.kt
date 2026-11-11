@@ -6,97 +6,100 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
 /**
- * Double logical coordinates are rebased before conversion to Stage floats. The horizontal profile
- * is the circle of the working distance around the reading point, so a visible row keeps one
- * distance; past the readable arc a bounded tail keeps distant columns ordered and in front of the
- * head. Comfort guides explicit navigation, not body visibility. Complete envelopes still certify
- * layout.
+ * One surface of revolution for the unbounded desktop. [u] is the unwrapped arc coordinate of a
+ * column, [focusU] the row's current focus on that same arc. Every member keeps a static surface
+ * pose; a focus change only applies one shared rotation, so relative positions and headings survive.
+ * The visible arc is finite: members fade near its edge and are hidden once they pass the eye plane.
  */
-internal class ShellCurvedViewport(
-    preferences: DesktopPreferences,
-    /**
-     * A tiled row stays upright: zero pitch for every member. Its own y still feeds the flatter
-     * vertical profile, so stacking changes depth without tilting the panel.
-     */
-    private val uprightRow: Boolean = false,
-) {
-    data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean)
+internal class ShellCurvedViewport(preferences: DesktopPreferences) {
+    data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean, val visibility: Float)
     private val distance = preferences.distanceM.toDouble()
     private val horizontal = preferences.horizontalCurvature.toDouble()
     private val vertical = preferences.verticalCurvature.toDouble()
-    /** Past this angle a member is edge-on; the tail only has to keep it ordered and in front. */
-    private val arcLimit = PI / 3
-    private val arcEdge = distance * sin(arcLimit)
+    private val flat = horizontal == 0.0
+    /** Horizontal arc radius; the flat limit is handled before any use. */
+    private val radius = if (flat) Double.POSITIVE_INFINITY else distance / horizontal
 
-    /**
-     * The exact circle of radius [distance] keeps every visible member at one distance. [horizontal]
-     * scales its sag (1 is the true circle, 0 a flat row). Beyond [arcLimit] a C1 hyperbolic tail
-     * approaches the head plane without crossing it, so wide rows never wrap behind the viewer.
-     */
-    private fun horizontalDepth(x: Double): Double {
-        if (horizontal == 0.0) return 0.0
-        val ax = abs(x)
-        if (ax <= arcEdge) return horizontal * (distance - sqrt(distance * distance - ax * ax))
-        val edgeZ = horizontal * (distance - distance * cos(arcLimit))
-        val slope = horizontal * tan(arcLimit)
-        val length = (distance - edgeZ) / slope
-        return edgeZ + (distance - edgeZ) * (ax - arcEdge) / (length + ax - arcEdge)
-    }
-
-    /** Vertical stays flatter and bounded; a row never pitches, it only gains depth with height. */
-    private fun verticalDepth(y: Double): Double {
+    /** Bounded, flatter vertical profile; it only feeds the horizontal radius, never a pitch. */
+    private fun verticalSag(y: Double): Double {
         val sag = vertical * y * y / (2 * distance)
         return distance * sag / (distance + sag)
     }
 
-    private fun depth(x: Double, y: Double) = horizontalDepth(x) + verticalDepth(y)
+    /**
+     * Static surface pose before the row transform. The horizontal section is a circle of
+     * [radius]; its radius at height y is `radius - verticalSag(y)`, so the surface stays one
+     * continuous revolution instead of two added depths. The heading follows the horizontal
+     * tangent; at the default curvature that tangent points at the reading point.
+     */
+    internal fun surface(u: Double, y: Double): ShellPose {
+        val sag = verticalSag(y)
+        if (flat) return ShellPose(Vector3(u.toFloat(), y.toFloat(), sag.toFloat()))
+        val theta = u / radius
+        val rho = radius - sag
+        val x = rho * sin(theta)
+        val z = sag + rho * 2 * sin(theta / 2).pow(2)
+        return ShellPose(Vector3(x.toFloat(), y.toFloat(), z.toFloat()),
+            EulerAngles(0f, (-theta * 180 / PI).toFloat(), 0f).toQuat())
+    }
 
-    fun project(rect: ShellRect, originX: Double, originY: Double, reference: ShellPose): Projection? {
+    /**
+     * Row transform around the surface axis. It maps `surface(u, y)` to `surface(u - focusU, y)`,
+     * so the focused column lands on the forward axis with zero yaw and every other member keeps
+     * its distance and relative heading. The flat limit is a pure horizontal translation.
+     */
+    internal fun rowTransform(focusU: Double): ShellPose {
+        if (flat) return ShellPose(Vector3(-focusU.toFloat(), 0f, 0f))
+        val phi = focusU / radius
+        return ShellPose(Vector3((-radius * sin(phi)).toFloat(), 0f, (radius - radius * cos(phi)).toFloat()),
+            EulerAngles(0f, (phi * 180 / PI).toFloat(), 0f).toQuat())
+    }
+
+    fun project(rect: ShellRect, u: Double, focusU: Double, reference: ShellPose): Projection? {
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.width.isFinite() || !rect.height.isFinite() || rect.width <= 0 || rect.height <= 0)
             return null
-        val x = rect.x - originX
-        val y = rect.y - originY
-        if (!x.isFinite() || !y.isFinite()) return null
-        val px = x
-        val py = y
-        val z = depth(px, py)
-        if (!z.isFinite()) return null
-        val depth = distance - z
-        val yaw = atan2(-px, depth)
-        // A tiled row keeps the panel normal horizontal; vertical curvature only moves its depth.
-        val pitch = if (uprightRow) 0.0 else atan2(py, hypot(px, depth))
-        val local = ShellPose(Vector3(px.toFloat(), py.toFloat(), z.toFloat()),
-            EulerAngles((pitch * 180 / PI).toFloat(), (yaw * 180 / PI).toFloat(), 0f).toQuat())
+        if (!u.isFinite() || !focusU.isFinite()) return null
+        val local = rowTransform(focusU).compose(surface(u, rect.y))
         val pose = reference.compose(local)
+        var comfortable = true
+        var behind = false
+        var minYaw = Double.POSITIVE_INFINITY
+        var maxYaw = Double.NEGATIVE_INFINITY
+        var minPitch = Double.POSITIVE_INFINITY
+        var maxPitch = Double.NEGATIVE_INFINITY
         for (sx in 0..1) for (sy in 0..1) {
             val p = local.position + local.rotation.rotateVector(Vector3(
                 ((sx * 2 - 1) * rect.width / 2).toFloat(), ((sy * 2 - 1) * rect.height / 2).toFloat(), 0f))
             val d = distance - p.z
-            if (d <= .1) return Projection(pose,local,false)
-            val cyaw = abs(atan2(p.x.toDouble(), d)) * 180 / PI
-            val cpitch = abs(atan2(p.y.toDouble(), hypot(p.x.toDouble(), d))) * 180 / PI
-            if(cyaw>32 || cpitch>22)return Projection(pose,local,false)
+            if (d <= .1) { behind = true; continue }
+            val yaw = atan2(p.x.toDouble(), d)
+            val pitch = atan2(p.y.toDouble(), hypot(p.x.toDouble(), d))
+            if (abs(yaw) > COMFORT_YAW || abs(pitch) > COMFORT_PITCH) comfortable = false
+            minYaw = min(minYaw, yaw); maxYaw = max(maxYaw, yaw)
+            minPitch = min(minPitch, pitch); maxPitch = max(maxPitch, pitch)
         }
-        return Projection(pose,local,true)
+        if (behind) return Projection(pose, local, false, 0f)
+        val yawCenter = (minYaw + maxYaw) / 2
+        val yawHalf = (maxYaw - minYaw) / 2
+        val pitchCenter = (minPitch + maxPitch) / 2
+        val pitchHalf = (maxPitch - minPitch) / 2
+        val horizontalFade = smoothstep((HIDE_YAW - abs(yawCenter) + yawHalf) / (HIDE_YAW - FADE_YAW + 2 * yawHalf))
+        val verticalFade = smoothstep((HIDE_PITCH - abs(pitchCenter) + pitchHalf) / (HIDE_PITCH - FADE_PITCH + 2 * pitchHalf))
+        return Projection(pose, local, comfortable, (horizontalFade * verticalFade).toFloat())
     }
 
-    /** Explicit center: the target becomes the viewport origin; no NaN marker exists. */
-    fun center(rect: ShellRect, reference: ShellPose): Double? =
-        rect.x.takeIf { project(rect, rect.x, 0.0, reference) != null }
-
-    /** A complete comfortable target never scrolls. Otherwise find the nearest legal offset. */
-    fun navigate(rect: ShellRect, currentX: Double, reference: ShellPose): Double? {
-        if (project(rect, currentX, 0.0, reference)?.comfortable == true) return currentX
-        if (project(rect, rect.x, 0.0, reference)?.comfortable != true) return center(rect,reference)
-        var outside = currentX
-        var inside = rect.x
+    /** A complete comfortable target never scrolls. Otherwise find the nearest legal focus. */
+    fun navigate(rect: ShellRect, u: Double, currentFocus: Double, reference: ShellPose): Double? {
+        if (project(rect, u, currentFocus, reference)?.comfortable == true) return currentFocus
+        if (project(rect, u, u, reference)?.comfortable != true) return u
+        var outside = currentFocus
+        var inside = u
         repeat(48) {
             val middle = outside + (inside - outside) / 2
-            if (project(rect, middle, 0.0, reference)?.comfortable == true) inside = middle else outside = middle
+            if (project(rect, u, middle, reference)?.comfortable == true) inside = middle else outside = middle
         }
         return inside
     }
-
 
     /** True when the two thick oriented envelopes actually intersect. */
     fun intersects(a: Projection, aRect: ShellRect, b: Projection, bRect: ShellRect): Boolean {
@@ -138,5 +141,18 @@ internal class ShellCurvedViewport(
         val z = a.x * b.y - a.y * b.x
         return if (x * x + y * y + z * z < 1e-12f) null else Vector3(x, y, z)
     }
-}
 
+    private fun smoothstep(value: Double): Double {
+        val t = value.coerceIn(0.0, 1.0)
+        return t * t * (3 - 2 * t)
+    }
+
+    private companion object {
+        private val COMFORT_YAW = 32.0 * PI / 180
+        private val COMFORT_PITCH = 22.0 * PI / 180
+        private val FADE_YAW = 32.0 * PI / 180
+        private val HIDE_YAW = 60.0 * PI / 180
+        private val FADE_PITCH = 22.0 * PI / 180
+        private val HIDE_PITCH = 45.0 * PI / 180
+    }
+}

@@ -12,6 +12,7 @@ import org.junit.Test
 class ShellDesktopControllerTest {
     private val a = WindowId("win-a")
     private val b = WindowId("win-b")
+    private val c = WindowId("win-c")
 
     private class ControllerPort(var factsById: Map<WindowId, ShellWindowFacts>) : ShellTransitionPort {
         var prepared = true
@@ -210,15 +211,50 @@ class ShellDesktopControllerTest {
         assertNull(rig.transitions.applied!!.windows.getValue(a).pose)
     }
 
-    @Test fun centerWritesAFiniteExplicitViewport() {
+    @Test fun centerWritesAFiniteExplicitFocus() {
         val rig = Rig(desktopFact(a))
         val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
         assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
         assertTrue(rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.CENTER)) is ShellCommandResult.Accepted)
         rig.transitions.tick(0)
-        val viewport = rig.transitions.applied!!.topology.rows.single().viewportX
-        assertTrue(viewport.isFinite())
-        assertEquals(.6, viewport, 1e-6)
+        val focus = rig.transitions.applied!!.topology.rows.single().focusU
+        assertTrue(focus.isFinite())
+        assertEquals(0.0, focus, 1e-6)
+    }
+
+    @Test fun centeringOneWorkspaceDoesNotMoveAnother() {
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
+            desktopRow(2, desktopColumn(1, desktopSlot(c), width = 28)),
+            active = 1, selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Center(b)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        rig.transitions.tick(0)
+        val plan = rig.transitions.applied!!
+        val first = plan.topology.rows.first { it.id.raw == 1L }
+        val second = plan.topology.rows.first { it.id.raw == 2L }
+        assertTrue("the active row focus moved", first.focusU > 0.0)
+        assertEquals("the other workspace keeps its focus", 0.0, second.focusU, 0.0)
+        assertNull("the other workspace stays cold", plan.windows.getValue(c).pose)
+    }
+
+    @Test fun centeringKeepsTheReferenceAndRelocateReplacesIt() {
+        val initial = ShellPose(Vector3(.6f, .2f, -1.8f))
+        var viewer = initial
+        val rig = Rig(desktopFact(a), desktopFact(b), reference = { viewer })
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
+            active = 1, selected = a)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Center(a)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        rig.transitions.tick(0)
+        assertEquals(initial, rig.transitions.applied!!.reference)
+        viewer = ShellPose(Vector3(-.5f, 0f, -2.2f))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Relocate(viewer)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        rig.transitions.tick(0)
+        assertEquals(viewer, rig.transitions.applied!!.reference)
     }
 
     @Test fun configureProducesAPreviewWithoutPublishing() {

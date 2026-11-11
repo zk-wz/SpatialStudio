@@ -113,6 +113,91 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         return ShellContentSize(width, height)
     }
 
+    /** Unwrapped arc centers for every slot, derived from the real 3D edge gap. */
+    private fun arcs(row: ShellDesktopRow, rects: List<ShellRect>, preferences: DesktopPreferences): List<Double> {
+        val result = ArrayList<Double>(rects.size)
+        var index = 0
+        var u = 0.0
+        var previous = emptyList<ShellRect>()
+        for (column in row.columns) {
+            val current = rects.subList(index, index + column.members.size)
+            if (previous.isNotEmpty()) u += arcStep(previous, current, preferences)
+            repeat(current.size) { result += u }
+            previous = current
+            index += current.size
+        }
+        return result
+    }
+
+    /** Smallest arc step whose closest member pair still keeps the real edge gap. */
+    private fun arcStep(previous: List<ShellRect>, current: List<ShellRect>, preferences: DesktopPreferences): Double {
+        val viewport = ShellCurvedViewport(preferences)
+        val high = if (preferences.horizontalCurvature == 0f)
+            previous.maxOf { it.width } + current.maxOf { it.width } + ShellDesktopDefaults.GAP_M
+        else PI * (preferences.distanceM / preferences.horizontalCurvature).toDouble()
+        var low = 0.0
+        var upper = high
+        repeat(40) {
+            val middle = (low + upper) / 2
+            if (minEdgeDistance(previous, current, middle, viewport) >= ShellDesktopDefaults.GAP_M) upper = middle
+            else low = middle
+        }
+        return upper
+    }
+
+    /** Closest 3D distance between two columns' slot rectangles at one arc step. */
+    private fun minEdgeDistance(previous: List<ShellRect>, current: List<ShellRect>, step: Double,
+        viewport: ShellCurvedViewport): Double {
+        var minimum = Double.POSITIVE_INFINITY
+        for (a in previous) for (b in current) {
+            val pa = viewport.surface(0.0, a.y)
+            val pb = viewport.surface(step, b.y)
+            val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
+            val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
+            val ah = (a.width / 2).toFloat()
+            val bh = (b.width / 2).toFloat()
+            val gxz = segmentDistance(
+                pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
+                pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
+                pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
+                pb.position.x + bh * tb.x, pb.position.z + bh * tb.z)
+            val gy = max(0.0, max(a.y - a.height / 2, b.y - b.height / 2) -
+                min(a.y + a.height / 2, b.y + b.height / 2))
+            minimum = min(minimum, hypot(gxz.toDouble(), gy))
+        }
+        return minimum
+    }
+
+    /** Exact 2D segment distance (Ericson), used on the XZ projection of two upright windows. */
+    private fun segmentDistance(ax0: Float, az0: Float, ax1: Float, az1: Float,
+        bx0: Float, bz0: Float, bx1: Float, bz1: Float): Float {
+        val d1x = ax1 - ax0; val d1z = az1 - az0
+        val d2x = bx1 - bx0; val d2z = bz1 - bz0
+        val rx = ax0 - bx0; val rz = az0 - bz0
+        val a = d1x * d1x + d1z * d1z
+        val e = d2x * d2x + d2z * d2z
+        val f = d2x * rx + d2z * rz
+        var s: Float
+        var t: Float
+        if (a <= 1e-9f && e <= 1e-9f) return hypot(rx, rz)
+        if (a <= 1e-9f) {
+            s = 0f; t = (f / e).coerceIn(0f, 1f)
+        } else {
+            val c = d1x * rx + d1z * rz
+            if (e <= 1e-9f) {
+                t = 0f; s = (-c / a).coerceIn(0f, 1f)
+            } else {
+                val b = d1x * d2x + d1z * d2z
+                val denom = a * e - b * b
+                s = if (denom != 0f) ((b * f - c * e) / denom).coerceIn(0f, 1f) else 0f
+                t = (b * s + f) / e
+                if (t < 0f) { t = 0f; s = (-c / a).coerceIn(0f, 1f) }
+                else if (t > 1f) { t = 1f; s = ((b - c) / a).coerceIn(0f, 1f) }
+            }
+        }
+        return hypot(ax0 + d1x * s - (bx0 + d2x * t), az0 + d1z * s - (bz0 + d2z * t))
+    }
+
     override fun plan(input: ShellLayoutInput): ShellPlanResult {
         val target = input.target
         val rows = target.topology.rows
@@ -140,8 +225,10 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             }
             if (reused != null) {
                 val (rowGeometry, geometry) = reused
-                for (id in rowGeometry.ids) plans[id] = geometry.windows.getValue(id)
-                geometryRows[row.id] = rowGeometry
+                val current = if (geometry.preferences == input.preferences) rowGeometry
+                    else rowGeometry.copy(arcs = arcs(row, rowGeometry.rects, input.preferences))
+                for (id in current.ids) plans[id] = geometry.windows.getValue(id)
+                geometryRows[row.id] = current
                 solvedRows += row
                 continue
             }
@@ -231,31 +318,37 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     members = column.members.mapIndexed { index, slot -> slot.copy(heightCells = heights[index]) })
                 left += columnWidth + ShellDesktopDefaults.GAP_M
             }
-            geometryRows[row.id]=ShellTiledRowGeometry(rowIds,rowRects)
+            geometryRows[row.id]=ShellTiledRowGeometry(rowIds,rowRects,arcs(row,rowRects,input.preferences))
             solvedRows += row.copy(columns=solvedColumns)
         }
-        return reproject(input.copy(target=target.withTopology(rows=solvedRows)),ShellTiledGeometry(plans,geometryRows),memories)
+        return reproject(input.copy(target=target.withTopology(rows=solvedRows)),ShellTiledGeometry(plans,geometryRows,input.preferences),memories)
     }
 
     /** Reuses validated integer slots; every active-row body remains projected, independently of gaze. */
-    fun reproject(input: ShellLayoutInput,geometry: ShellTiledGeometry,
+    fun reproject(input: ShellLayoutInput, geometry: ShellTiledGeometry,
         memories: List<WindowMetadataMutation> = emptyList()): ShellPlanResult {
         if(!input.preferences.valid())return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         val target=input.target
         val row=target.activeRow?.let { target.topology.rowPositions[it] }?.let { target.rows[it] }
             ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
-        val data=geometry.rows.getValue(row.id)
-        val viewport=ShellCurvedViewport(input.preferences, uprightRow = true)
-        var origin=row.viewportX
+        var data=geometry.rows.getValue(row.id)
+        var activeGeometry=geometry
+        if(geometry.preferences != input.preferences) {
+            data=ShellTiledRowGeometry(data.ids,data.rects,arcs(row,data.rects,input.preferences))
+            activeGeometry=ShellTiledGeometry(geometry.windows,geometry.rows+(row.id to data),input.preferences)
+        }
+        val viewport=ShellCurvedViewport(input.preferences)
+        var focus=row.focusU
         val navigation=input.navigation
         val wanted=navigation?.center?:navigation?.reveal
         if(wanted!=null) {
             if((target.membership[wanted] as? ShellMembership.Tiled)?.workspace!=row.id)
                 return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(wanted))
-            val rect=geometry.windows.getValue(wanted).rect
-            origin=(if(navigation?.center!=null)viewport.center(rect,input.reference)
-                else viewport.navigate(rect,origin,input.reference))
-                ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(wanted))
+            val position=data.positions.getValue(wanted)
+            val rect=data.rects[position]
+            val u=data.arcs[position]
+            focus=if(navigation?.center!=null) u else (viewport.navigate(rect,u,focus,input.reference)
+                ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(wanted)))
         }
         val projected=ArrayList<Projected>(data.ids.size)
         val windows=LinkedHashMap<WindowId,ShellPlannedWindow>()
@@ -264,10 +357,14 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             val fact=input.facts[id]?:return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(id))
             if(fact.minimized)continue
             val rect=data.rects[position]
-            val projection=viewport.project(rect,origin,0.0,input.reference)
+            val projection=viewport.project(rect,data.arcs[position],focus,input.reference)
                 ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(id))
+            if(projection.visibility<=0f) {
+                windows[id]=activeGeometry.windows.getValue(id).copy(pose=null,interactive=false,visibility=0f)
+                continue
+            }
             val body=projection.pose.compose(ShellPose(Vector3(-fact.envelopeOffsetX.toFloat(),-fact.envelopeOffsetY.toFloat(),0f)))
-            windows[id]=geometry.windows.getValue(id).copy(pose=body,interactive=true,preview=false)
+            windows[id]=activeGeometry.windows.getValue(id).copy(pose=body,interactive=true,preview=false,visibility=projection.visibility)
             projected+=Projected(id,rect,projection)
         }
         projected.sortBy {it.left}
@@ -278,10 +375,10 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             if(viewport.intersects(a.projection,a.rect,b.projection,b.rect))
                 return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(a.id,b.id))
         }
-        val state=if(origin==row.viewportX)target else target.withViewports(
-            target.rows.map {if(it.id==row.id)it.copy(viewportX=origin)else it})
+        val state=if(focus==row.focusU)target else target.withViewports(
+            target.rows.map {if(it.id==row.id)it.copy(focusU=focus)else it})
         return ShellPlanResult.Success(ShellDesktopPlan(input.source.revision,input.metadataRevision,state,
-            ShellProjectedWindows(geometry.windows,windows),input.affected,memories,input.reference,input.preferences,
-            tiledGeometry=geometry))
+            ShellProjectedWindows(activeGeometry.windows,windows),input.affected,memories,input.reference,input.preferences,
+            tiledGeometry=activeGeometry))
     }
 }

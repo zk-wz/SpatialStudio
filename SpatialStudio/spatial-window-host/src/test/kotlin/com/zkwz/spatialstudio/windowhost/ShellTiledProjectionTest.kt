@@ -22,7 +22,7 @@ class ShellTiledProjectionTest {
     private fun facts(): Map<WindowId, ShellWindowFacts> =
         listOf(a, b, c, d).associateWith { desktopFact(it) }
 
-    /** Four real columns remain expanded, including those outside the current forward field. */
+    /** Four real columns stay in the logical row; only the visible arc is presented. */
     private fun snapshot(): ShellDesktopSnapshot {
         val workspace = ShellWorkspaceId(1)
         return ShellDesktopSnapshot(mode = ShellDesktopMode.TILED, activeRow = workspace)
@@ -51,41 +51,38 @@ class ShellTiledProjectionTest {
         return (result as ShellPlanResult.Success).plan
     }
 
-    @Test fun revealingTheLastMemberKeepsAllCurrentWorkspaceBodiesExpanded() {
+    @Test fun revealingTheLastMemberBringsItIntoTheVisibleArc() {
         val first = firstPlan()
         val geometry = checkNotNull(first.tiledGeometry)
-        // Membership, body presence and input remain independent of the comfortable field.
+        // Membership and logical slots stay complete even when a column is outside the visible arc.
         assertEquals(setOf(a, b, c, d), first.windows.keys.toSet())
-        val oldFirstBody = first.windows.getValue(a)
-        assertNotNull(oldFirstBody.pose)
-        assertNotNull(first.windows.getValue(d).pose)
-        assertEquals(0.0, first.topology.rows.single().viewportX, 0.0)
+        assertNotNull(first.windows.getValue(a).pose)
+        assertNull(first.windows.getValue(d).pose)
+        assertFalse(first.windows.getValue(d).interactive)
+        assertEquals(0.0, first.topology.rows.single().focusU, 0.0)
 
         val revealed = first.projected(ShellNavigation(reveal = d))
         assertTrue(revealed.windows.getValue(d).interactive)
+        assertNotNull(revealed.windows.getValue(d).pose)
         assertFalse(revealed.windows.getValue(d).preview)
-        assertNotNull(revealed.windows.getValue(a).pose)
-        assertTrue(revealed.windows.getValue(a).interactive)
-        assertTrue("the viewport moved towards the target", revealed.topology.rows.single().viewportX > 0.0)
+        assertNull(revealed.windows.getValue(a).pose)
+        assertTrue("the row focus moved towards the target", revealed.topology.rows.single().focusU > 0.0)
 
         // Viewport-only movement keeps every real content size, slot and membership.
         for (id in listOf(a, b, c, d)) assertEquals(geometry.windows.getValue(id).size, revealed.windows.getValue(id).size)
         for (id in listOf(a, b, c, d)) assertEquals(geometry.windows.getValue(id).rect, revealed.windows.getValue(id).rect)
         assertEquals(first.topology.membership, revealed.topology.membership)
         assertEquals(first.topology.rows.single().columns, revealed.topology.rows.single().columns)
-
-        // The earlier plan and the cold base keep their own presentation; only the new plan moves.
-        assertEquals(oldFirstBody.pose, first.windows.getValue(a).pose)
-        assertNotNull(first.windows.getValue(d).pose)
-        assertEquals(0.0, first.topology.rows.single().viewportX, 0.0)
     }
 
     @Test fun centeringTheLastMemberPlacesItInFrontOfTheReference() {
         val first = firstPlan()
         val geometry = checkNotNull(first.tiledGeometry)
-        val targetRect = geometry.windows.getValue(d).rect
+        val row = first.topology.rows.single()
+        val rowGeometry = geometry.rows.getValue(row.id)
+        val targetU = rowGeometry.arcs[rowGeometry.positions.getValue(d)]
         val centered = first.projected(ShellNavigation(center = d))
-        assertEquals(targetRect.x, centered.topology.rows.single().viewportX, 1e-9)
+        assertEquals(targetU, centered.topology.rows.single().focusU, 1e-9)
         assertTrue(centered.windows.getValue(d).interactive)
         val local = reference.relative(centered.windows.getValue(d).pose!!)
         // Centering puts the body on the viewport's forward axis.

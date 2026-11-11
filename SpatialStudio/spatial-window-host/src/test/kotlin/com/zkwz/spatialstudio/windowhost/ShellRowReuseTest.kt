@@ -58,6 +58,7 @@ class ShellRowReuseTest {
         assertEquals(2, next.topology.rows[0].columns.single().members.size)
         assertEquals(seedGeometry.rows.getValue(row2).ids, geometry.rows.getValue(row2).ids)
         assertEquals(seedGeometry.rows.getValue(row2).rects, geometry.rows.getValue(row2).rects)
+        assertEquals(seedGeometry.rows.getValue(row2).arcs, geometry.rows.getValue(row2).arcs)
         assertEquals(seed.windows.getValue(b).size, next.windows.getValue(b).size)
         assertEquals(seed.windows.getValue(b).rect, next.windows.getValue(b).rect)
         assertEquals(seed.windows.getValue(c).size, next.windows.getValue(c).size)
@@ -105,6 +106,7 @@ class ShellRowReuseTest {
         assertEquals(ShellDesktopDefaults.TITLE_M, next.windows.getValue(b).rect.height, 1e-6)
         // The untouched row was not solved again: its facts were absent from the request.
         assertEquals(seedGeometry.rows.getValue(row1).rects, checkNotNull(next.tiledGeometry).rows.getValue(row1).rects)
+        assertEquals(seedGeometry.rows.getValue(row1).arcs, checkNotNull(next.tiledGeometry).rows.getValue(row1).arcs)
         assertEquals(seed.windows.getValue(a).size, next.windows.getValue(a).size)
     }
 

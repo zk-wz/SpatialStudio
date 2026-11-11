@@ -25,6 +25,60 @@ class ShellTilingLayoutTest {
         preferences: DesktopPreferences = DesktopPreferences()): ShellPlanResult =
         layout.plan(ShellLayoutInput(snapshot, snapshot, 0, facts, reference, preferences))
 
+    private fun edgeGap(plan: ShellDesktopPlan, left: WindowId, right: WindowId,
+        preferences: DesktopPreferences = DesktopPreferences()): Double {
+        val row = plan.topology.rows.single()
+        val geometry = checkNotNull(plan.tiledGeometry).rows.getValue(row.id)
+        val viewport = ShellCurvedViewport(preferences)
+        val i = geometry.positions.getValue(left)
+        val j = geometry.positions.getValue(right)
+        val a = geometry.rects[i]
+        val b = geometry.rects[j]
+        val pa = viewport.surface(geometry.arcs[i], a.y)
+        val pb = viewport.surface(geometry.arcs[j], b.y)
+        val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
+        val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
+        val ah = (a.width / 2).toFloat()
+        val bh = (b.width / 2).toFloat()
+        val gxz = segmentDistance(
+            pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
+            pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
+            pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
+            pb.position.x + bh * tb.x, pb.position.z + bh * tb.z)
+        val gy = maxOf(0.0, maxOf(a.y - a.height / 2, b.y - b.height / 2) -
+            minOf(a.y + a.height / 2, b.y + b.height / 2))
+        return kotlin.math.hypot(gxz.toDouble(), gy)
+    }
+
+    private fun segmentDistance(ax0: Float, az0: Float, ax1: Float, az1: Float,
+        bx0: Float, bz0: Float, bx1: Float, bz1: Float): Float {
+        val d1x = ax1 - ax0; val d1z = az1 - az0
+        val d2x = bx1 - bx0; val d2z = bz1 - bz0
+        val rx = ax0 - bx0; val rz = az0 - bz0
+        val a = d1x * d1x + d1z * d1z
+        val e = d2x * d2x + d2z * d2z
+        val f = d2x * rx + d2z * rz
+        var s: Float
+        var t: Float
+        if (a <= 1e-9f && e <= 1e-9f) return kotlin.math.hypot(rx, rz)
+        if (a <= 1e-9f) {
+            s = 0f; t = (f / e).coerceIn(0f, 1f)
+        } else {
+            val c = d1x * rx + d1z * rz
+            if (e <= 1e-9f) {
+                t = 0f; s = (-c / a).coerceIn(0f, 1f)
+            } else {
+                val b = d1x * d2x + d1z * d2z
+                val denom = a * e - b * b
+                s = if (denom != 0f) ((b * f - c * e) / denom).coerceIn(0f, 1f) else 0f
+                t = (b * s + f) / e
+                if (t < 0f) { t = 0f; s = (-c / a).coerceIn(0f, 1f) }
+                else if (t > 1f) { t = 1f; s = ((b - c) / a).coerceIn(0f, 1f) }
+            }
+        }
+        return kotlin.math.hypot(ax0 + d1x * s - (bx0 + d2x * t), az0 + d1z * s - (bz0 + d2z * t))
+    }
+
     @Test fun sharedColumnWidthAndIntegerHeightsComeFromRealConstraints() {
         val facts = mapOf(a to desktopFact(a, width = 480), b to desktopFact(b, width = 320))
         val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b))))
@@ -145,7 +199,7 @@ class ShellTilingLayoutTest {
         assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M, window.rect.width, 1e-6)
         assertEquals(ShellDesktopDefaults.TITLE_M + 10 * ShellDesktopDefaults.CELL_M, window.rect.height, 1e-6)
         // The presented pose is the body, shifted left of the slot centre by the panel offset.
-        assertEquals(.05, window.rect.x - window.pose!!.position.x.toDouble(), .01)
+        assertEquals(-.05, window.pose!!.position.x.toDouble(), .01)
     }
 
     @Test fun aClosedMemberLeavesNoGhostInTheNextAffectedSet() {
@@ -182,5 +236,62 @@ class ShellTilingLayoutTest {
         val result = plan(snapshot, facts)
         assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, (result as ShellPlanResult.Rejected).reason)
         assertEquals(setOf(a, b, c), result.windows.toSet())
+    }
+
+    @Test fun threeEqualColumnsKeepTheRealEdgeGap() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
+        val snapshot = tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b)), desktopColumn(3, desktopSlot(c))))
+        val first = (plan(snapshot, facts) as ShellPlanResult.Success).plan
+        val geometry = checkNotNull(first.tiledGeometry)
+        val centered = layout.reproject(ShellLayoutInput(first.topology, first.topology, first.metadataRevision,
+            facts, reference, DesktopPreferences(), navigation = ShellNavigation(center = b)), geometry)
+        assertTrue(centered is ShellPlanResult.Success)
+        val plan = (centered as ShellPlanResult.Success).plan
+        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, a, b), 1e-3)
+        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, b, c), 1e-3)
+        for (id in listOf(a, b, c)) assertNotNull(plan.windows.getValue(id).pose)
+    }
+
+    @Test fun differentWidthsKeepTheRealEdgeGap() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
+        val snapshot = tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a), width = 20),
+            desktopColumn(2, desktopSlot(b), width = 28),
+            desktopColumn(3, desktopSlot(c), width = 36)))
+        val first = (plan(snapshot, facts) as ShellPlanResult.Success).plan
+        val geometry = checkNotNull(first.tiledGeometry)
+        val centered = layout.reproject(ShellLayoutInput(first.topology, first.topology, first.metadataRevision,
+            facts, reference, DesktopPreferences(), navigation = ShellNavigation(center = b)), geometry)
+        val plan = (centered as ShellPlanResult.Success).plan
+        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, a, b), 3e-3)
+        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, b, c), 3e-3)
+    }
+
+    @Test fun resizingAColumnRecomputesTheArcGap() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
+        val base = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))), selected = a)
+        val first = (plan(base, facts) as ShellPlanResult.Success).plan
+        val wider = base.withTopology(rows = listOf(base.topology.rows.single().copy(columns = listOf(
+            base.topology.rows.single().columns.first().copy(widthCells = 31),
+            base.topology.rows.single().columns.last()))))
+        val second = (plan(wider, facts) as ShellPlanResult.Success).plan
+        assertTrue(second.windows.getValue(b).rect.x > first.windows.getValue(b).rect.x)
+        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(second, a, b), 3e-3)
+    }
+
+    @Test fun mixedHeightsKeepColumnsSeparated() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
+        val snapshot = tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 8)),
+            desktopColumn(2, desktopSlot(c, height = 12))))
+        val result = plan(snapshot, facts)
+        assertTrue(result is ShellPlanResult.Success)
+        val plan = (result as ShellPlanResult.Success).plan
+        val row = plan.topology.rows.single()
+        val geometry = checkNotNull(plan.tiledGeometry).rows.getValue(row.id)
+        assertTrue(geometry.arcs[geometry.positions.getValue(c)] > geometry.arcs[geometry.positions.getValue(a)])
+        assertNotNull(plan.windows.getValue(a).pose)
+        assertNotNull(plan.windows.getValue(c).pose)
     }
 }

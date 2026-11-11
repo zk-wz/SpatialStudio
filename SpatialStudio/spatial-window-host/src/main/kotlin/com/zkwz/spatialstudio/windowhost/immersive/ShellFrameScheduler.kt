@@ -16,6 +16,8 @@ internal class ShellPoseLease internal constructor(val target: ShellTargetId, va
 }
 internal data class ShellTransitionTarget(val id: ShellTargetId, val pose: ShellPose, val alpha: Float = 1f)
 internal data class ShellTransitionBatch(val targets: List<ShellTransitionTarget>, val reducedMotion: Boolean = false)
+/** One member of a rigid row focus move: its new local body pose and target opacity. */
+internal data class ShellRowTarget(val id: ShellTargetId, val local: ShellPose, val visibility: Float)
 
 /** The Stage's only final pose writer. Existing SpatialView frames remain its only clock. */
 internal class ShellFrameScheduler : AutoCloseable {
@@ -28,6 +30,9 @@ internal class ShellFrameScheduler : AutoCloseable {
         var dirty = false
     }
     private val entries = LinkedHashMap<ShellTargetId, Entry>()
+    private class RowMotion(val viewport: ShellCurvedViewport, val newFocus: Double,
+        val motion: ShellScalarMotion, val reference: ShellPose, val targets: List<ShellRowTarget>)
+    private val rowMotions = LinkedHashMap<ShellWorkspaceId, RowMotion>()
     private val observers = ArrayList<(Long) -> Unit>(0)
     /** Stable for the whole tick; rebuilt only when registration changes, so a tick never copies it. */
     private var observerSnapshot: Array<(Long) -> Unit> = emptyArray()
@@ -40,7 +45,8 @@ internal class ShellFrameScheduler : AutoCloseable {
     private var closed = false
     val targetCount get() = entries.size
     val leaseCount get() = entries.values.count { it.lease != null }
-    val motionCount get() = entries.values.count { it.motion.running || it.alpha.running }
+    val motionCount get() = entries.values.count { it.motion.running || it.alpha.running } + rowMotions.size
+    val rowMoving get() = rowMotions.isNotEmpty()
     val observerCount get() = observerSnapshot.size
     fun leases(driver: ShellPoseDriver) = entries.values.count { it.lease?.driver == driver }
     fun currentLease(target: ShellTargetId): ShellPoseLease? = entries[target]?.lease
@@ -146,6 +152,32 @@ internal class ShellFrameScheduler : AutoCloseable {
         }
     }
 
+    /**
+     * One shared focus angle drives every member of a row. The row motion owns the entries' leases
+     * while it runs, so a mid-flight press still freezes the pose actually on screen. Reduced motion
+     * leaves the caller's ordinary batch in charge.
+     */
+    fun submitRow(row: ShellWorkspaceId, viewport: ShellCurvedViewport, fromFocus: Double, toFocus: Double,
+        reference: ShellPose, targets: List<ShellRowTarget>, reduced: Boolean) {
+        if (closed) return
+        rowMotions.remove(row)?.let { old -> for (target in old.targets) entries[target.id]?.lease = null }
+        if (reduced || fromFocus == toFocus || targets.isEmpty()) return
+        val accepted = ArrayList<ShellRowTarget>(targets.size)
+        for (target in targets) {
+            val entry = entries[target.id] ?: continue
+            entry.lease = ShellPoseLease(target.id, ShellPoseDriver.DESKTOP, nextEpoch++, this)
+            entry.pending = null
+            entry.dirty = true
+            accepted += target
+        }
+        if (accepted.isEmpty()) return
+        val motion = ShellScalarMotion(fromFocus.toFloat())
+        motion.target(toFocus.toFloat(), now)
+        rowMotions[row] = RowMotion(viewport, toFocus, motion, reference, accepted)
+    }
+
+    fun rowFocus(row: ShellWorkspaceId): Double? = rowMotions[row]?.motion?.value?.toDouble()
+
     fun moving(target: ShellTargetId): Boolean = entries[target]?.let { it.motion.running || it.alpha.running } == true
     /** The pose this target actually presents now; a new press freezes exactly this value. */
     fun presented(target: ShellTargetId): ShellPose? = entries[target]?.motion?.presented
@@ -160,6 +192,28 @@ internal class ShellFrameScheduler : AutoCloseable {
                 entry.pending = null
                 entry.motion.target(target.pose, nowNanos, entry.pendingReduced)
                 entry.alpha.target(target.alpha, nowNanos, entry.pendingReduced)
+            }
+        }
+        if (rowMotions.isNotEmpty()) {
+            val iterator = rowMotions.entries.iterator()
+            while (iterator.hasNext()) {
+                val row = iterator.next().value
+                row.motion.tick(nowNanos)
+                val focus = row.motion.value.toDouble()
+                val inverse = row.viewport.rowTransform(row.newFocus).relative(ShellPose(Vector3.ZERO))
+                val delta = row.viewport.rowTransform(focus).compose(inverse)
+                for (target in row.targets) {
+                    val entry = entries[target.id] ?: continue
+                    val pose = row.reference.compose(delta.compose(target.local))
+                    entry.motion.snap(pose)
+                    entry.alpha.target(target.visibility, nowNanos, reduced = true)
+                    entry.present(pose.position, pose.rotation, pose.scale, entry.alpha.value)
+                    entry.dirty = false
+                }
+                if (!row.motion.running) {
+                    for (target in row.targets) entries[target.id]?.lease = null
+                    iterator.remove()
+                }
             }
         }
         for (entry in entries.values) {
@@ -217,5 +271,6 @@ internal class ShellFrameScheduler : AutoCloseable {
         observers.clear()
         observerSnapshot = emptyArray()
         entries.clear()
+        rowMotions.clear()
     }
 }

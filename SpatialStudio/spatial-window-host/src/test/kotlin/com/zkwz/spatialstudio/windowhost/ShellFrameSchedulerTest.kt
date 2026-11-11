@@ -201,4 +201,33 @@ class ShellFrameSchedulerTest {
         assertEquals(0f, sink.pose.position.x, .0001f)
         scheduler.close()
     }
+
+    @Test fun aRigidRowBatchKeepsPairwiseGeometryMidFlight() {
+        val scheduler = ShellFrameScheduler()
+        val viewport = ShellCurvedViewport(DesktopPreferences())
+        val us = listOf(-.8, 0.0, 1.1)
+        val ys = listOf(.1, 0.0, -.2)
+        val ids = us.indices.map { ShellTargetId.Window(WindowId("rigid-$it")) }
+        val sinks = us.indices.map { Sink() }
+        val initial = us.mapIndexed { index, u -> viewport.rowTransform(0.0).compose(viewport.surface(u, ys[index])) }
+        val target = us.mapIndexed { index, u -> viewport.rowTransform(.7).compose(viewport.surface(u, ys[index])) }
+        for (index in ids.indices) scheduler.bind(ids[index], initial[index], sinks[index].present)
+        scheduler.tick(1)
+        scheduler.submitRow(ShellWorkspaceId(1), viewport, 0.0, .7, ShellPose(Vector3.ZERO),
+            ids.indices.map { ShellRowTarget(ids[it], target[it], 1f) }, reduced = false)
+        scheduler.tick(100_000_000)
+        for (i in ids.indices) for (j in i + 1 until ids.size) {
+            val expected = initial[i].relative(initial[j])
+            val actual = sinks[i].pose.relative(sinks[j].pose)
+            assertEquals(expected.position.x, actual.position.x, 1e-3f)
+            assertEquals(expected.position.y, actual.position.y, 1e-3f)
+            assertEquals(expected.position.z, actual.position.z, 1e-3f)
+            val dot = kotlin.math.abs(expected.rotation.x * actual.rotation.x +
+                expected.rotation.y * actual.rotation.y +
+                expected.rotation.z * actual.rotation.z +
+                expected.rotation.w * actual.rotation.w)
+            assertEquals(1f, dot, 1e-3f)
+        }
+        scheduler.close()
+    }
 }

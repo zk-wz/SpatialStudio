@@ -43,7 +43,7 @@ internal data class ShellRect(val x: Double, val y: Double, val width: Double, v
 }
 internal data class ShellContentSize(val width: Int, val height: Int)
 internal data class ShellPlannedWindow(val id: WindowId, val rect: ShellRect, val size: ShellContentSize,
-    val pose: ShellPose?, val interactive: Boolean, val preview: Boolean = false)
+    val pose: ShellPose?, val interactive: Boolean, val preview: Boolean = false, val visibility: Float = 1f)
 
 /**
  * One transaction result. [limited] names windows that kept a legal current placement because the

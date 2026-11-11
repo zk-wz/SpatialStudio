@@ -26,8 +26,8 @@ internal fun desktopColumn(id: Long, vararg members: ShellSlot, width: Int = 0, 
 internal fun desktopColumnOf(id: Long, members: List<ShellSlot>, width: Int = 0) =
     ShellColumn(ShellColumnId(id), width, members)
 
-internal fun desktopRow(id: Long, vararg columns: ShellColumn, viewportX: Double = 0.0) =
-    ShellDesktopRow(ShellWorkspaceId(id), columns.toList(), viewportX)
+internal fun desktopRow(id: Long, vararg columns: ShellColumn, focusU: Double = 0.0) =
+    ShellDesktopRow(ShellWorkspaceId(id), columns.toList(), focusU)
 
 internal fun desktopTaskMember(id: WindowId, xM: Double = 0.0, yM: Double = 0.0) = ShellTaskMember(id, xM, yM)
 
