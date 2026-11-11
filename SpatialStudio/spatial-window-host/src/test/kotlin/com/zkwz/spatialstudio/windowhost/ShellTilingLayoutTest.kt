@@ -327,4 +327,20 @@ class ShellTilingLayoutTest {
             }
         }
     }
+
+    @Test fun focusingTheRightEdgeFadesTheSecondColumnOnTheLeft() {
+        val ids = (0 until 3).map { WindowId("edge3-$it") }
+        val facts = ids.associateWith { desktopFact(it) }
+        val columns = ids.mapIndexed { index, id -> desktopColumn(index + 1L, desktopSlot(id)) }.toTypedArray()
+        val first = (plan(tiled(desktopRow(1, *columns)), facts) as ShellPlanResult.Success).plan
+        val centered = layout.reproject(ShellLayoutInput(first.topology, first.topology, first.metadataRevision,
+            facts, reference, DesktopPreferences(), navigation = ShellNavigation(center = ids[2])),
+            checkNotNull(first.tiledGeometry))
+        assertTrue(centered is ShellPlanResult.Success)
+        val plan = (centered as ShellPlanResult.Success).plan
+        assertEquals(true, plan.windows.getValue(ids[0]).edgeFade?.left)
+        assertEquals(.5f, plan.windows.getValue(ids[0]).edgeFade?.fraction)
+        assertNull(plan.windows.getValue(ids[1]).edgeFade)
+        assertNull(plan.windows.getValue(ids[2]).edgeFade)
+    }
 }
