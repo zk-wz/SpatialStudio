@@ -10,6 +10,7 @@ import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicLong
 
 class ArtifactUnavailable : IOException("artifact unavailable")
 class ArtifactMissing : IOException("artifact missing")
@@ -20,6 +21,7 @@ data class TransferProgress(val stage: String, val bytes: Long, val total: Long,
 /** One instance serializes its queue. Callers run blocking work on their IO dispatcher. */
 class ArtifactDownloader(private val cache: File, private val allowNetwork: Boolean = true,
     private val sharedCache: WritableArtifactCache? = null,
+    private val diagnostics: ((ArtifactTransferDiagnostic) -> Unit)? = null,
     private val localSource: (Artifact) -> InputStream? = { null }) {
     @Synchronized fun obtain(artifact: Artifact, deadline: Long = Long.MAX_VALUE,
         cancelled: () -> Boolean = { false }, urlPolicy: (String) -> Unit = {}, progress: (TransferProgress) -> Unit = {}): File {
@@ -58,6 +60,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         if (!allowNetwork) throw ArtifactLocalUnavailable()
         val need = Math.multiplyExact(artifact.size, 2L) + 64L * 1024 * 1024
         check(cache.usableSpace >= need) { "insufficient download space" }
+        val downloadId = nextDownloadId.incrementAndGet()
         val files = artifact.parts.map { part ->
             active()
             val file = safe(part.sha256 + ".volume")
@@ -65,30 +68,59 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                 var complete = false
                 var missingMirrors = 0
                 var integrityFailure = false
-                for (url in part.urls) {
+                var failures: MutableList<ArtifactTransferFailure>? = null
+                for (sourceIndex in part.urls.indices) {
+                    val url = part.urls[sourceIndex]
                     active()
                     val temporary = safe(part.sha256 + ".partial")
+                    val trace = ArtifactTransferTrace(downloadId, artifact, part, sourceIndex + 1,
+                        Artifact.secureUrl(url), diagnostics)
+                    trace.report("begin")
                     try {
-                        transfer(url, temporary, part, ::active, urlPolicy) { bytes ->
+                        transfer(url, temporary, part, ::active, urlPolicy, trace) { bytes ->
                             progress(TransferProgress("Downloading", part.offset + bytes, artifact.size, part.index, artifact.parts.size))
                         }
+                        trace.phase = "verify"
                         progress(TransferProgress("Verifying", part.offset + part.size, artifact.size, part.index, artifact.parts.size))
                         if (!valid(temporary, part.size, part.sha256)) {
                             Files.deleteIfExists(temporary.toPath())
                             Files.deleteIfExists(safe(part.sha256 + ".etag").toPath())
                             throw ArtifactIntegrityFailure()
                         }
+                        trace.phase = "cache_publish"
                         Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                        trace.phase = "complete"
+                        trace.report("ok")
                         complete = true; break
-                    } catch (cancel: CancellationException) { throw cancel
-                    } catch (_: ArtifactMissing) { missingMirrors++
-                    } catch (_: ArtifactIntegrityFailure) { integrityFailure = true
-                    } catch (_: IOException) { /* Try the next mirror with the same content identity. */ }
+                    } catch (cancel: CancellationException) {
+                        trace.ended("cancelled", cancel); throw cancel
+                    } catch (failure: IOException) {
+                        when (failure) {
+                            is ArtifactMissing -> missingMirrors++
+                            is ArtifactIntegrityFailure -> integrityFailure = true
+                        }
+                        val captured = trace.failed(failure)
+                        val previous = failures
+                        if (previous == null) failures = mutableListOf(captured) else previous.add(captured)
+                    } catch (failure: Exception) {
+                        trace.ended("error", failure); throw failure
+                    }
                 }
                 if (!complete) {
-                    if (integrityFailure) throw ArtifactIntegrityFailure()
-                    if (missingMirrors == part.urls.size) throw ArtifactMissing()
-                    throw ArtifactUnavailable()
+                    val failure = when {
+                        integrityFailure -> ArtifactIntegrityFailure()
+                        missingMirrors == part.urls.size -> ArtifactMissing()
+                        else -> ArtifactUnavailable()
+                    }
+                    val attempts = checkNotNull(failures)
+                    val representative = when {
+                        integrityFailure -> attempts.last { it.cause is ArtifactIntegrityFailure }
+                        missingMirrors == part.urls.size -> attempts.last()
+                        else -> attempts.last { it.cause !is ArtifactMissing }
+                    }
+                    failure.initCause(representative)
+                    for (attempt in attempts) if (attempt !== representative) failure.addSuppressed(attempt)
+                    throw failure
                 }
             }
             progress(TransferProgress("Downloaded", part.offset + part.size, artifact.size, part.index, artifact.parts.size))
@@ -159,26 +191,40 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         Artifact.safeName(name)
         require(!Files.isSymbolicLink(it.toPath()) && it.canonicalFile.parentFile == cache.canonicalFile)
     }
-    private fun transfer(url: String, temporary: File, part: ArtifactPart, active: () -> Unit, urlPolicy: (String) -> Unit, progress: (Long) -> Unit) {
+    private fun transfer(url: String, temporary: File, part: ArtifactPart, active: () -> Unit, urlPolicy: (String) -> Unit,
+        trace: ArtifactTransferTrace, progress: (Long) -> Unit) {
+        trace.phase = "resume"
         val etagFile = safe(part.sha256 + ".etag")
         if (temporary.length() >= part.size) { Files.deleteIfExists(temporary.toPath()); Files.deleteIfExists(etagFile.toPath()) }
         var offset = temporary.length()
         val tag = if (etagFile.isFile && etagFile.length() <= 2048) etagFile.readText() else ""
         // Cross-mirror resumption is safe only with the same strong entity tag.
         if (offset > 0 && (tag.isEmpty() || tag.startsWith("W/"))) offset = 0
+        trace.requestedOffset = offset
+        trace.phase = "url_policy"
         urlPolicy(url)
-        var uri = Artifact.secureUrl(url)
+        var uri = trace.initialUri
         var connection: HttpURLConnection? = null
         try {
             for (redirect in 0..5) {
                 active()
+                trace.host = uri.host
+                trace.phase = "connect"
+                trace.httpStatus = null
+                trace.contentLength = null
+                trace.report("begin")
                 val c = uri.toURL().openConnection() as HttpURLConnection
                 connection = c
                 c.instanceFollowRedirects = false; c.connectTimeout = 15000; c.readTimeout = 30000; c.useCaches = false
                 c.setRequestProperty("Accept-Encoding", "identity")
                 if (offset > 0) { c.setRequestProperty("Range", "bytes=$offset-"); c.setRequestProperty("If-Range", tag) }
                 val code = c.responseCode
+                trace.httpStatus = code
+                trace.contentLength = c.getHeaderFieldLong("Content-Length", -1)
+                trace.phase = "headers"
+                trace.report("ok")
                 if (code !in setOf(301, 302, 303, 307, 308)) break
+                trace.phase = "redirect"
                 val location = c.getHeaderField("Location") ?: throw IOException("redirect without location")
                 c.disconnect()
                 if (redirect >= 5) throw IOException("artifact redirect limit")
@@ -186,34 +232,49 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                     val next = uri.resolve(location).toString()
                     urlPolicy(next)
                     Artifact.secureUrl(next)
-                } catch (_: Exception) { throw ArtifactIntegrityFailure() }
+                } catch (cancel: CancellationException) { throw cancel
+                } catch (failure: Exception) { throw ArtifactIntegrityFailure().also { it.initCause(failure) } }
+                trace.report("ok")
             }
             val c = checkNotNull(connection)
-            if (c.responseCode in setOf(404, 410)) throw ArtifactMissing()
-            if (c.responseCode !in setOf(200, 206)) throw IOException("download HTTP failure")
-            val append = c.responseCode == 206 && offset > 0
-            if (c.responseCode == 206) {
+            val code = checkNotNull(trace.httpStatus)
+            trace.phase = "response_validation"
+            if (code in setOf(404, 410)) throw ArtifactMissing()
+            if (code !in setOf(200, 206)) throw IOException("download HTTP $code")
+            val append = code == 206 && offset > 0
+            if (code == 206) {
                 if (c.getHeaderField("Content-Range") != "bytes $offset-${part.size - 1}/${part.size}") throw ArtifactIntegrityFailure()
                 if (offset > 0 && c.getHeaderField("ETag") != tag) throw ArtifactIntegrityFailure()
             }
             var count = if (append) offset else 0L
-            val length = c.getHeaderFieldLong("Content-Length", -1)
+            val length = checkNotNull(trace.contentLength)
             if (length >= 0 && length != part.size - count) throw ArtifactIntegrityFailure()
             val etag = c.getHeaderField("ETag").orEmpty()
+            trace.phase = "cache_metadata"
             if (etag.length <= 2048 && !etag.contains('\n') && !etag.contains('\r')) etagFile.writeText(etag)
-            c.inputStream.use { input -> FileOutputStream(temporary, append).use { output ->
-                val buffer = ByteArray(256 * 1024)
-                while (true) {
-                    active(); val n = input.read(buffer); if (n < 0) break
-                    if (n > part.size - count) throw ArtifactIntegrityFailure()
-                    output.write(buffer, 0, n); count += n; progress(count)
+            trace.phase = "read"
+            c.inputStream.use { input ->
+                trace.phase = "cache_open"
+                FileOutputStream(temporary, append).use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        trace.phase = "read"
+                        active(); val n = input.read(buffer); if (n < 0) break
+                        trace.receivedBytes += n
+                        if (n > part.size - count) throw ArtifactIntegrityFailure()
+                        trace.phase = "cache_write"
+                        output.write(buffer, 0, n); count += n; progress(count)
+                    }
+                    trace.phase = "cache_sync"
+                    output.fd.sync()
                 }
-                output.fd.sync()
-            } }
+            }
+            trace.phase = "read"
             if (count != part.size) throw IOException("truncated download")
         } finally { connection?.disconnect() }
     }
     companion object {
+        private val nextDownloadId = AtomicLong()
         fun sha(file: File, active: () -> Unit = {}): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->

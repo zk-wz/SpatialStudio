@@ -44,6 +44,16 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
     internal fun heightRange(fact: ShellWindowFacts): IntRange? =
         axis(fact, false)?.let { it.minimum..it.maximum }
 
+    /** Integer body cells a column can share after every real title/accessory band and gap. */
+    internal fun heightCapacity(facts: List<ShellWindowFacts>): Int? {
+        if (facts.isEmpty()) return null
+        val overhead = facts.sumOf { it.topExtentM + if (it.minimized) 0.0 else it.accessoryBottomM } +
+            ShellDesktopDefaults.GAP_M * (facts.size - 1)
+        val capacity = floor((ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M - overhead) /
+            ShellDesktopDefaults.CELL_M + 1e-7).toInt()
+        return capacity.takeIf { it >= 0 }
+    }
+
     /**
      * Constrained proportional allocation. Locked heights are explicit user edits and stay exact
      * whenever every minimum still fits; residual cells go in original member order.
@@ -151,7 +161,10 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 if (minimumWidth > maximumWidth) return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
                 val preferredWidth = floor(widths.map { it.preferred }.average() + .5).toInt().coerceIn(minimumWidth, maximumWidth)
                 val width = when {
-                    column.widthCells <= 0 -> preferredWidth
+                    // A fresh column takes one shared product width; only an existing/remembered span wins.
+                    column.widthCells <= 0 -> if (input.allowResize)
+                        ShellDesktopDefaults.DEFAULT_COLUMN_CELLS.coerceIn(minimumWidth, maximumWidth)
+                    else preferredWidth
                     column.widthCells in minimumWidth..maximumWidth -> column.widthCells
                     column.widthLocked -> return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
                     // A remembered width that current constraints no longer allow is re-derived, not guessed.
@@ -162,11 +175,8 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     if (fact.sizing.minWidth == fact.sizing.maxWidth && fact.widthM > slotWidthM + 1e-6)
                         return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(fact.id))
                 }
-                val overhead = facts.sumOf { it.topExtentM + if (it.minimized) 0.0 else it.accessoryBottomM } +
-                    ShellDesktopDefaults.GAP_M * (facts.size - 1)
-                val capacity = floor((ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M - overhead) /
-                    ShellDesktopDefaults.CELL_M + 1e-7).toInt()
-                if (capacity < 0) return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+                val capacity = heightCapacity(facts)
+                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
                 val allocation = IntArray(facts.size)
                 val active = facts.indices.filter { !facts[it].minimized }
                 if (active.isNotEmpty()) {
@@ -175,7 +185,10 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     val maximum = IntArray(active.size) { heightAxes[active[it]].maximum }
                     val preferred = IntArray(active.size) { slotIndex ->
                         val member = column.members[active[slotIndex]]
-                        member.heightCells.takeIf { it > 0 } ?: heightAxes[active[slotIndex]].preferred
+                        val axis = heightAxes[active[slotIndex]]
+                        // A fresh slot asks for the whole remaining row body; the allocator shares it.
+                        member.heightCells.takeIf { it > 0 }
+                            ?: if (input.allowResize) minOf(axis.maximum, capacity) else axis.preferred
                     }
                     val locked = BooleanArray(active.size) { column.members[active[it]].heightLocked }
                     val solved = allocateHeights(minimum, maximum, preferred, capacity, locked)
@@ -232,7 +245,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         val row=target.activeRow?.let { target.topology.rowPositions[it] }?.let { target.rows[it] }
             ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         val data=geometry.rows.getValue(row.id)
-        val viewport=ShellCurvedViewport(input.preferences)
+        val viewport=ShellCurvedViewport(input.preferences, uprightRow = true)
         var origin=row.viewportX
         val navigation=input.navigation
         val wanted=navigation?.center?:navigation?.reveal

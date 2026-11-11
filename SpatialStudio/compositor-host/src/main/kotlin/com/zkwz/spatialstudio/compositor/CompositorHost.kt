@@ -145,10 +145,12 @@ class CompositorHost(
             }
         }
 
-        override fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int) {
+        override fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int,
+            contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int) {
             mainHandler.post {
                 if (surfaceHandles[windowId] != surfaceHandle) return@post
-                windowHost.onLinuxFrameSubmitted(WindowId(windowId), presentationRevision)
+                windowHost.onLinuxFrameSubmitted(WindowId(windowId), presentationRevision,
+                    contentLeft, contentTop, contentWidth, contentHeight)
             }
         }
 

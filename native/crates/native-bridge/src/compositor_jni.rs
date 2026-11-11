@@ -128,13 +128,23 @@ impl CompositorCallbacks for JniCompositorCallbacks {
         });
     }
 
-    fn on_window_frame_submitted(&self, window_id: String, handle: u64, revision: u32) {
+    fn on_window_frame_submitted(
+        &self,
+        window_id: String,
+        handle: u64,
+        revision: u32,
+        content_rect: [i32; 4],
+    ) {
         let _ = with_env(|env| {
             let wid: JObject = env.new_string(window_id)?.into();
             let args = [
                 JValue::Object(&wid).as_jni(),
                 JValue::Long(handle as i64).as_jni(),
                 JValue::Int(revision as i32).as_jni(),
+                JValue::Int(content_rect[0]).as_jni(),
+                JValue::Int(content_rect[1]).as_jni(),
+                JValue::Int(content_rect[2]).as_jni(),
+                JValue::Int(content_rect[3]).as_jni(),
             ];
             unsafe {
                 env.call_method_unchecked(
@@ -644,7 +654,7 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         on_window_frame_submitted: match env.get_method_id(
             &class,
             "onWindowFrameSubmitted",
-            "(Ljava/lang/String;JI)V",
+            "(Ljava/lang/String;JIIIII)V",
         ) {
             Ok(method) => method,
             Err(_) => return to_jstring(&mut env, &err_json(5001, "frame listener missing")),

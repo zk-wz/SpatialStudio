@@ -28,7 +28,14 @@
     <string name="desktop_mode_boundless">Boundless Desktop</string>
     <string name="desktop_mode_focus">Focus Desktop</string>
     <string name="desktop_organize">Organize</string>
+    <string name="desktop_menu">Menu</string>
     <string name="desktop_gaze_cursor">Gaze cursor</string>
+    <string name="desktop_free_chrome_always">Always show bar</string>
+    <string name="desktop_surface_title">Surface</string>
+    <string name="desktop_surface_distance">Distance</string>
+    <string name="desktop_surface_horizontal">Horizontal curvature</string>
+    <string name="desktop_surface_vertical">Vertical curvature</string>
+    <string name="desktop_surface_reset">Reset</string>
     <string name="desktop_menu_title">Spatial Desktop · %1$s</string>
     <string name="desktop_scope_local">Only the selected or this window joins the managed desktop.</string>
     <string name="desktop_scope_global">Switches the whole desktop (%1$d managed windows).</string>

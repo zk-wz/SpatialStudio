@@ -26,21 +26,26 @@ class ShellTransitionCoordinatorTest {
         var repaired: Pair<Set<WindowId>, ShellPlanRejection>? = null
         val requests = ArrayList<Pair<WindowId, ShellContentSize>>()
         val committed = LinkedHashMap<WindowId, ShellContentSize>()
+        /** Requests accepted but not yet committed, exactly like a live target awaiting its frame. */
+        val pendingTargets = LinkedHashMap<WindowId, ShellContentSize>()
         var failed: Set<WindowId> = emptySet()
         /** Real exit-state of the pure model: true until a test simulates a still-fading source. */
         var handoffReady = true
         var handoffFailed=false
         override fun facts(id: WindowId) = factsById[id]
-        override fun committedContentSize(id: WindowId) = committed[id]
+        override fun committedPresentationSize(id: WindowId) = committed[id]
+        override fun contentPreparationPending(id: WindowId, size: ShellContentSize) = pendingTargets[id] == size
         override fun ensurePresentation(id: WindowId) = true
         override fun requestSize(id: WindowId, size: ShellContentSize): Boolean {
             requests += id to size
+            pendingTargets[id] = size
             onRequest(id)
             return true
         }
         /** Simulates the presentation really committing a frame at [size]. */
         fun commit(id: WindowId, size: ShellContentSize) {
             committed[id] = size
+            pendingTargets.remove(id)
             factsById[id]?.let { factsById = factsById + (id to it.copy(sizing = it.sizing.copy(width = size.width, height = size.height))) }
         }
         override fun contentPrepared(id: WindowId, size: ShellContentSize) = prepared(id)
@@ -86,6 +91,19 @@ class ShellTransitionCoordinatorTest {
         assertFalse(coordinator.preparing(a))
         // Nothing really resized, so no member may be reported as already changed.
         assertNull(port.repaired)
+    }
+
+    @Test fun aMatchingFactStillRequestsTheRealTargetWhenNoFrameIsCommitted() {
+        val fact=desktopFact(a)
+        val port=FakePort(mapOf(a to fact),prepared={false})
+        val coordinator=coordinator(port)
+        val size=ShellContentSize(fact.sizing.width,fact.sizing.height)
+        assertTrue(coordinator.submit(1,plan(topology(a),plannedWindow(a,ShellPose(Vector3.ZERO),size=size))) is ShellCommandResult.Accepted)
+        coordinator.tick(0)
+        // The fact already carries the target; only a real committed frame may skip preparation.
+        assertEquals(1,port.requests.size)
+        assertEquals(a to size,port.requests.single())
+        assertEquals(ShellTransitionPhase.PREPARING_CONTENT,coordinator.phase)
     }
 
     @Test fun aCommittedSizeDifferentFromTheTargetFailsEarlyAndRepairsWithTheRealBoundary() {

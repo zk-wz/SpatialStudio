@@ -226,6 +226,37 @@ internal class ShellDesktopController(
                 focusEdit = command.id
                 forced = setOf(command.id)
             }
+            is ShellDesktopCommand.ResizeMemberSpan -> {
+                val owner = source.membership[command.id] as? ShellMembership.Tiled
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val row = source.rows.firstOrNull { it.id == owner.workspace }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val column = row.columns.firstOrNull { it.id == owner.column }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val columnFacts = column.members.map { actual[it.id] ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(it.id)) }
+                val widths = tiled.widthRange(columnFacts) ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+                val slot = column.members.firstOrNull { it.id == command.id }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val widthCells = command.widthCells ?: column.widthCells
+                val heightCells = command.heightCells ?: slot.heightCells
+                if (widthCells <= 0 || heightCells <= 0) return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                if (widthCells !in widths) return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                val heights = tiled.heightRange(actual.getValue(command.id))
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                if (heightCells !in heights) return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                val capacity = tiled.heightCapacity(columnFacts)
+                    ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                val others = column.members.filter { it.id != command.id }.sumOf { it.heightCells.coerceAtLeast(0) }
+                if (heightCells + others > capacity) return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                target = source.withTopology(rows = source.rows.map { candidate ->
+                    if (candidate.id != row.id) candidate else candidate.copy(columns = candidate.columns.map { existing ->
+                        if (existing.id != column.id) existing else existing.copy(widthCells = widthCells, widthLocked = true,
+                            members = existing.members.map { member ->
+                                if (member.id == command.id) member.copy(heightCells = heightCells, heightLocked = true) else member
+                            })
+                    })
+                })
+            }
             is ShellDesktopCommand.ResizeFocusMember -> {
                 val (_, fact) = focusEditTarget(source, actual, command.id)
                     ?: return rejected(focusEditRejection(source, actual, command.id), listOf(command.id))
@@ -248,7 +279,7 @@ internal class ShellDesktopController(
             is ShellDesktopCommand.Select -> {
                 // Only a cross-workspace/task click reaches here; same-context selection published already.
                 target = select(source, command.id, changeContext = true)
-                navigation = ShellNavigation(reveal = command.id)
+                navigation = ShellNavigation(center = command.id)
             }
             is ShellDesktopCommand.Navigate -> {
                 when (command.action) {
@@ -272,7 +303,7 @@ internal class ShellDesktopController(
                             else (current + delta).coerceIn(0, members.lastIndex)
                         if (members[index] == source.selected) return ShellCommandResult.Unchanged
                         target = select(source, members[index], changeContext = false)
-                        navigation = ShellNavigation(reveal = members[index])
+                        navigation = ShellNavigation(center = members[index])
                         needsPreview = false
                     }
                     DesktopAction.PREVIOUS_CONTEXT, DesktopAction.NEXT_CONTEXT -> {
@@ -602,9 +633,9 @@ internal class ShellDesktopController(
                 ShellDesktopMode.FOCUS -> for (task in source.tasks) {
                     val members = task.members.filter { it.id in fresh }
                     if (members.isEmpty()) continue
-                    rows += rowFrom(seedGroups(members.map { Triple(it.id, it.xM, it.yM) }, facts))
+                    rows += rowFrom(freshColumns(members.map { Triple(it.id, it.xM, it.yM) }))
                 }
-                else -> rows += rowFrom(seedGroups(entries(fresh, facts, anchor), facts))
+                else -> rows += rowFrom(freshColumns(entries(fresh, facts, anchor)))
             }
         }
         if (rows.isEmpty()) return null
@@ -696,7 +727,7 @@ internal class ShellDesktopController(
             is ShellDestination.Workspace -> {
                 if (source.mode == ShellDesktopMode.FOCUS) return null
                 if (destination.id == null) {
-                    val columns = seedGroups(entries(ids, facts, anchor), facts).map { group ->
+                    val columns = freshColumns(entries(ids, facts, anchor)).map { group ->
                         ShellColumn(desktop.columnId(), 0, group.map { id -> slot(id).copy(heightLocked = false) })
                     }
                     val row = ShellDesktopRow(desktop.workspaceId(), columns)
@@ -706,7 +737,7 @@ internal class ShellDesktopController(
                     val row = source.rows.firstOrNull { it.id == destination.id } ?: return null
                     val columns = row.columns.toMutableList()
                     if (destination.column == null) {
-                        val additions = seedGroups(entries(ids, facts, anchor), facts).map { group ->
+                        val additions = freshColumns(entries(ids, facts, anchor)).map { group ->
                             ShellColumn(desktop.columnId(), 0, group.map { id -> slot(id).copy(heightLocked = false) })
                         }
                         columns.addAll(destination.index.coerceIn(0, columns.size), additions)
@@ -778,23 +809,12 @@ internal class ShellDesktopController(
             .thenBy { it.second }.thenBy { it.first.raw }).map { it.first }
     }
 
-    /** Relative seeding: overlapping x stacks one column, distinct x becomes left/right columns. */
-    private fun seedGroups(entries: List<Triple<WindowId, Double, Double>>, facts: Map<WindowId, ShellWindowFacts>): List<List<WindowId>> {
-        val sorted = entries.sortedWith(compareBy({ it.second }, { it.first.raw }))
-        val groups = ArrayList<MutableList<Triple<WindowId, Double, Double>>>()
-        for (entry in sorted) {
-            val last = groups.lastOrNull()
-            val threshold = if (last == null) 0.0 else max(.15, minOf(
-                facts[last.first().first]?.envelopeWidthM ?: .15,
-                facts[entry.first]?.envelopeWidthM ?: .15) * .5)
-            if (last != null && abs(entry.second - last.first().second) <= threshold) last += entry
-            else groups += mutableListOf(entry)
-        }
-        return groups.map { group ->
-            group.sortedWith(compareByDescending<Triple<WindowId, Double, Double>> { it.third }
-                .thenBy { it.first.raw }).map { it.first }
-        }
-    }
+    /**
+     * A fresh join takes one shared-width column per member, left to right. Only an explicit target
+     * column stacks members, so the unified default size is never halved by an accidental stack.
+     */
+    private fun freshColumns(entries: List<Triple<WindowId, Double, Double>>): List<List<WindowId>> =
+        entries.sortedWith(compareBy({ it.second }, { it.first.raw })).map { listOf(it.first) }
 
     /**
      * In-place editing is limited to the visible member of the active focus task; a background or

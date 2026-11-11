@@ -1,5 +1,7 @@
 # 沉浸工作区
 
+二轮交互的目标合同与新会话实施顺序见[可用性Plan](../../../../../../../../../../docs/progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)及其引用的正式设计；当前仍待实施，不把下述目标约束当作运行通过。管理成员底栏/边角、真实让位预览、直立姿态和确认点击居中按新设计执行，不恢复已被替代的“管理成员隐藏全部动作”规则。
+
 - 控制叶Mesh由Scene的ModelResources共享并统一close，每叶只借用Mesh，私有材质/Surface独立退役。画笔使用64虚拟单位，横边512×128、纵边128×512、胶囊256×64、角标128×128，注视点保留64×64；遮罩按实际纹理大小采样，不能把扩大光晕直接塞回64px纹理。ModelControlVisual私有RenderNode不含Compose/View子树，创建/录制/关闭沿原串行队列，真实commit后才prepared，失效Surface不假报成功或自建重试时钟；不得据此把Host共享Compose节点迁出Main。
 
 - SpatialView根声明只观察附件成员/显隐结构，尺寸、resizePhase、Popup及面板动画依赖在SDK update的Scene.mount读取；不得为了复用闭包冻结这些实时布局输入。附件按当前ModelWindow/ModelPanelEntry对象复用内容函数并随成员退役清理，同ID新实例必须替换旧闭包；标题文本只投影所属记录并去重，modal/焦点/owner geometry按所属窗口派生。挂载只写实际改变的变换/显隐与父绑定，尺寸和SDK实体更替仍完整计算；Stage逐帧姿态、Main捕获/提交及真实commit保持。首开卡顿收益尚待用户手测，不据静态收窄认定性能通过，见[实施依据](../../../../../../../../../../docs/research/full-stage-frame-pipeline.md#单窗更新范围收窄的静态实施)。
@@ -17,15 +19,15 @@
 - 环境页继续复用不可关闭/最小化的常驻恢复面板及WorkspaceControls；首项内置透视经clearSelection取消候选/清除保存，渐隐环境但不重建Stage或设系统沉浸度0。当前Full保持Progressive100、原生0～100可调；锁定尝试已按用户要求停止，现要求虚拟回透视把系统当前比例设100%，但公开SDK缺少写入口，I09受限且未实现，当前仍保留此前系统比例。窗口层只消费固定描述和已核验文件，不联网/写偏好，不调用系统内部环境接口；只用环境父节点OpacityController渐变，Portal和应用UI不随应用过渡隐藏，原生0%仍影响全部Stage实体。加载或取消失败恢复保留旧景，保存失败沿来源语义明确提示未记忆；新景渐显完成且ticket匹配后才applied。Portal继续使用已确认的背景排序策略，Stage退出释放Portal、Mesh/Material及所有环境根；原Back/Shared退出事务保持，实验透视与最终层序/IBL待用户手测。
 
 - 管理Stage中的窗口几何、GPU呈现、输入捕获、四边移动/四角缩放、附属面板及局部遮挡策略；窗口身份和Guest协议仍由既有窗口模型与LinuxSurfaceSink承担。
-- ShellDesktop与类型化WindowMetadataStore属于host级纯数据；ShellSceneController拥有Stage编排，ShellFrameScheduler是Window/Region最终位姿的唯一写者。FREEFORM/TILED/FOCUS只有一个活动拓扑，一窗唯一归属；普通激活不导航或重排，三态互转不调用会销毁业务窗口的Shared/Full切换。ShellAccessories保留真实工具关系，ACCESSORY与DESKTOP不同时驱动一窗。当前契约见[实施映射](../../../../../../../../../../docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)。
+- ShellDesktop与类型化WindowMetadataStore属于host级纯数据；ShellSceneController拥有Stage编排，ShellFrameScheduler是Window/Region最终位姿唯一写者。FREEFORM/TILED/FOCUS只有一个活动拓扑，一窗唯一归属；普通activate/hover不导航或重排，无界真实确认点击在输入终态后通过明确导航居中，聚焦成员点击不重排任务。三态互转不调用销毁式Shared/Full切换；ACCESSORY与DESKTOP不同时驱动一窗。当前实现与目标差异见[实施映射](../../../../../../../../../../docs/design/SPATIAL-SHELL-IMPLEMENTATION.md)。
 - 不启动第二个PRoot或Smithay，不创建PICO源窗口，不转发输入到LinuxContainerActivity；View位置保留原点后转换到identity owner，再执行完整平面逆变换。
 - ModelHitPlanes统一管理实际Stage命中几何：按主体持久优先级及同组附属层序，从低优先级平面扣除投影覆盖区域；系统鼠标悬停平面与点击主体必须一致，不得点击后从B改派A或拦截B聚焦冒充原生命中。Host原Attachment代理enabled=false，业务/测量/记录保留且panelVisibility独立；实际命中实体只向自己的ComposeView运输事件，Linux走原sink，不调用performClick或创建全场输入盒。
 - 部分命中区域沿原精确投影/凸差集裁剪，扇形三角化后以最长边高拆为两个直角三角形，复用Scene唯一凸三棱柱和成员私有碰撞叶池；拖动期间只更新正缩放/旋转/平移，不逐帧上传MeshResource或替换StaticMesh。实际射线先命中自己的碰撞叶，输入层只将该叶归一到同一注册主体，不能跨窗口改派；主体失活/注销/Scene关闭精确释放叶及共享资源。标题条已固定挂载，其显隐随Stage tick更新ECS可见性/opacity和真实命中，不进入ModelWindowLayout触发整组Attachment重组/布局。
 - 可见交互叶节点及其局部薄平面热区具有碰撞；窗口放定后不持续朝向头显。遮挡目标分为面积阈值触发整窗渐变透明与低优先级前方对象遮住高优先级主体时的整组局部羽化，窗口/附属组件复用稳定family关系并排除组内遮挡；原生依据及未闭合输入见[固件静态分析](../../../../../../../../../../docs/research/full-stage-native-occlusion.md)。遮挡更新不得重建凸体、重复合成未变内容或通过清零计时绕过预算，未实现/未验不能标作原生1:1。
-- 缩放逐显示帧只更新预览几何，正文渐隐后松手提交一次最终尺寸，真实内容帧确认后渐显；不得用时间经过、旧buffer拷贝或普通ACK代替最终内容commit。附属层统一保留退出生命周期、源面板坐标及稳定key，隐藏时不留透明大盒。
+- 缩放逐显示帧只更新连续呈现草稿，正文渐隐为灰色半透明替身，松手提交一次最终尺寸，真实内容帧后恢复；无界释放才选最近合法整数跨度，聚焦不量化。管理尺寸由布局策略联合求宽高，角标/分隔条/按钮共用路径，不绕自由begin/end保存偏好或重复resize；不以时间、旧buffer或ACK代替commit。附属层保留退出生命周期、源坐标及稳定key，隐藏不留透明大盒。
 - ShellInteraction只允许正文、滚动、窗口Frame或区域Frame的单一捕获，固定owner/window/pointer；refresh必须显式传入并严格匹配三者，时钟单独采样，禁止将pointerId传作nowNanos。触控板换指保留租期pointer。显式新源选择先取消旧操作，Hover不抢占。终态、失焦、暂停、移除、模式切换及30秒无所属输入租期统一清理；租期不是手部跟踪丢失检测时延。桌面临界阻尼从当前显示值与速度重定向，直接租期使旧epoch失效；暂停冻结时钟，减少动效不绕过真实内容首帧。
 - HostContentSessions拥有业务状态，ModelWindow只拥有本次呈现；park释放实际Entity、Surface、组合、命中、遮挡与绘制租约，不关闭Guest、不清元数据或会话。恢复创建同WindowId的新实例，真实关窗才删除业务。驻留帧循环只遍历实际端点，普通隐藏warm至多两个；捕获、模态/IME、Guest拖放、内容准备、运动、截图与播放媒体按真实保护原因保留。
-- 组件kind/role统一解析实际绘制、输入与资源曝光；管理成员的自由四边/四角/底条必须真正退役，边缘卡片不创建正文Surface。区域与卡片使用独立Region语义目标，不借Dock或成员身份。标题保留224dp物理比例，必要面板以最终局部目标包络占位，不用入场动画中间尺寸反复求解。
+- 组件kind/role统一解析绘制、输入和资源曝光；管理成员复用公共底栏/点阵/边角，但退出旧自由操控驱动及重复热点，编辑态尺寸交管理布局。菜单与整理分开，菜单在所属底栏下方，右侧仅紧凑导航；菜单/导航/区域抓手独立认证自身像素，不借当前应用焦点或普通Linux文本输入enable门控纯位姿移动。永久DRAG身份、按钮非重叠命中和单层胶囊保留，创建时固定附件几何不因角色切换拉伸；必要面板按真实最终包络占位。
 - 常驻工作台复用普通ModelWindow/Host栅格/Frame/toolbar与真实尺寸提交，只保留UI多选，不伪造业务记录；persistent角色不允许关闭/最小化。全局切模式、显式建任务和合并到任务保持不同命令，同模式SwitchMode仍不改变拓扑。
 - ShellFrozenFrames拥有冻结事务与独立GPU图像租约；Host共享记录仍属Main，Guest复制只在既有渲染线程从认证FBO之后进行，不改原L1导入。GPU完成与frame-commit/消费栅栏分开；不以CPU读回或实时材质冒充冻结。低清缓存与全尺寸过渡分别有界，预约值不当作实际vendor内存；缓存不订阅源更新，迟到代际、关闭/取消/Stage退出精确退役，失败不发布新拓扑。运动复用统一调度器，缩略图不是正文就绪或业务输入端点。
 - 窗口控制仅接受真实DirectPinch/GazePinch/RayBasedPinch及鼠标Pointer；Poke/Unknown不抓取，正文触碰保持。近手确认即通过原捕获启动，所属position3D增量推进，Final pass配对Up/Cancel；SDK远距拖动回调不重复驱动/终止近手操作，不用HandProximity/gaze/关节距离猜确认，不新增时钟或第二捕获。Frame/区域/分隔仅有局部厚度容错，命中不跨主体改派。边线/点阵按实际显示范围两端渐隐，保留原发现态亮度/Bloom，抓握在其上增亮、扩halo和邻域；固定格距/相位不变，Shader/画笔缓存，实体效果待真机，不据源码或编译标通过。
@@ -90,7 +92,7 @@
 - 首次羽化准备复用既有Stage tick，Scene共享最多16个禁用碰撞备用叶，空闲帧每帧补1个；共享遮罩每次只做1个GPU pass，与真实评估共用在途Job，不能仅凭串行executor允许协程交错scratch。Host每原目标最多3次中性实际合成及3种常用程序，不创建新Surface、不发业务首帧回调、不覆盖真实效果，GraphicsLayer仍属Main。暂停/捕获/拖动/惯性/缩放及羽化或标题条动画期间不追加准备，超容量继续真实按需处理，准备失败不得阻止显示/输入；未手测不能标首用性能通过。
 
 - 标题条三个分区按实际ModelWindow及稳定key直接声明，创建时固定owner；只复用所属窗口内容函数，不借用未分配标题宿主或等待其它分区提交后才建立UI。不得清空已有Source/framed后依赖隐藏UI自行补绘；实际首帧未就绪仍保留细柄，但不能以预热帧伪造就绪。Scene仅准备最多三套未分配控制目标，借出后独占，正文/控制Mesh仍共享。
-- 无界带回卡与正文投影分开，只取当前行局部索引的左右最近隐藏成员；正文退呈现不删除卡片入口，不为卡片保活正文。区域共享条沿中央可见成员阅读方向计算包络，单成员须平行。候选GRID固定参考、纯点阵且无输入，缓存AGSL一次绘制并正确预乘alpha，无逐点Entity/循环及静默空白兜底；GHOST灰色目标面与清晰标签独立于低清冻结预算，取消/替换/退出沿原卡片与光栅协议退役。
+- 当前无界工作区全部非用户最小化成员保持真实正文，后台工作区和聚焦任务架另按驻留规则管理，不恢复无界带回卡。区域共享条与成员采用直立阅读参考，候选GRID固定参考、纯点阵、无输入，缓存AGSL并正确预乘alpha；已有展开成员直接真实动画让位，不再画重复GHOST，新加入/未展开目标才用灰色候选。取消/替换从当前呈现返回已提交计划，应用从当前预览接续，不提前修改归属/真实尺寸；灰面标签预算独立于低清冻结。
 
 - 正文/Host共享单位显示Mesh，只在独立无输入显示子叶施加目标宽高；命中、遮挡、resize偏移保持原米制父坐标。显示排序/交叠在该子叶使用单位几何，不能再乘原宽高；Target不得关闭Scene借用Mesh。资源复用必须保留真实像素及两代Surface验证，不能只凭绑定与编译认定通过。
 - Full翻译从工作台每窗入口及原TranslationWindow快捷键委托打开，复用同一会话和按压所有权；原生编辑器获得焦点后仍须向原Guest交付已按键的Up。附属面板声明实际高度和宽度、按真实测量分离，四策略不复制正文；源关闭不误杀分离工具。Stage退役只forgetEndpoint，不release仍存活窗口的ViewModelStore，窗口真正关闭才释放会话；重新附着不得覆盖另一会话。完整截图/OCR路径不因翻译入口可用而自动算通过。

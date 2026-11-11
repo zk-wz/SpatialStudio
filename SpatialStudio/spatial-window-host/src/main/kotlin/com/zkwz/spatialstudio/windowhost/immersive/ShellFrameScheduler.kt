@@ -147,6 +147,8 @@ internal class ShellFrameScheduler : AutoCloseable {
     }
 
     fun moving(target: ShellTargetId): Boolean = entries[target]?.let { it.motion.running || it.alpha.running } == true
+    /** The pose this target actually presents now; a new press freezes exactly this value. */
+    fun presented(target: ShellTargetId): ShellPose? = entries[target]?.motion?.presented
 
     fun tick(nowNanos: Long) {
         // A paused Stage never advances its presented clock; resume translates the frozen epoch.

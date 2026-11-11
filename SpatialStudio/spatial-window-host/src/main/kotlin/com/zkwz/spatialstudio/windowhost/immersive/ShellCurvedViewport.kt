@@ -6,20 +6,50 @@ import com.pico.spatial.core.math.Vector3
 import kotlin.math.*
 
 /**
- * Double logical coordinates are rebased before conversion to Stage floats. The open surface keeps
- * logical x/y spacing and bounds its forward sag, so distant columns never wrap around or disappear.
- * Comfort guides explicit navigation, not body visibility. Complete envelopes still certify layout.
+ * Double logical coordinates are rebased before conversion to Stage floats. The horizontal profile
+ * is the circle of the working distance around the reading point, so a visible row keeps one
+ * distance; past the readable arc a bounded tail keeps distant columns ordered and in front of the
+ * head. Comfort guides explicit navigation, not body visibility. Complete envelopes still certify
+ * layout.
  */
-internal class ShellCurvedViewport(preferences: DesktopPreferences) {
+internal class ShellCurvedViewport(
+    preferences: DesktopPreferences,
+    /**
+     * A tiled row stays upright: zero pitch for every member. Its own y still feeds the flatter
+     * vertical profile, so stacking changes depth without tilting the panel.
+     */
+    private val uprightRow: Boolean = false,
+) {
     data class Projection(val pose: ShellPose, val local: ShellPose, val comfortable: Boolean)
     private val distance = preferences.distanceM.toDouble()
     private val horizontal = preferences.horizontalCurvature.toDouble()
     private val vertical = preferences.verticalCurvature.toDouble()
+    /** Past this angle a member is edge-on; the tail only has to keep it ordered and in front. */
+    private val arcLimit = PI / 3
+    private val arcEdge = distance * sin(arcLimit)
 
-    private fun depth(x: Double, y: Double): Double {
-        val sag = (horizontal * x * x + vertical * y * y) / (2 * distance)
-        return distance * (sag / (distance + sag))
+    /**
+     * The exact circle of radius [distance] keeps every visible member at one distance. [horizontal]
+     * scales its sag (1 is the true circle, 0 a flat row). Beyond [arcLimit] a C1 hyperbolic tail
+     * approaches the head plane without crossing it, so wide rows never wrap behind the viewer.
+     */
+    private fun horizontalDepth(x: Double): Double {
+        if (horizontal == 0.0) return 0.0
+        val ax = abs(x)
+        if (ax <= arcEdge) return horizontal * (distance - sqrt(distance * distance - ax * ax))
+        val edgeZ = horizontal * (distance - distance * cos(arcLimit))
+        val slope = horizontal * tan(arcLimit)
+        val length = (distance - edgeZ) / slope
+        return edgeZ + (distance - edgeZ) * (ax - arcEdge) / (length + ax - arcEdge)
     }
+
+    /** Vertical stays flatter and bounded; a row never pitches, it only gains depth with height. */
+    private fun verticalDepth(y: Double): Double {
+        val sag = vertical * y * y / (2 * distance)
+        return distance * sag / (distance + sag)
+    }
+
+    private fun depth(x: Double, y: Double) = horizontalDepth(x) + verticalDepth(y)
 
     fun project(rect: ShellRect, originX: Double, originY: Double, reference: ShellPose): Projection? {
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.width.isFinite() || !rect.height.isFinite() || rect.width <= 0 || rect.height <= 0)
@@ -29,11 +59,12 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
         if (!x.isFinite() || !y.isFinite()) return null
         val px = x
         val py = y
-        val z = depth(x, y)
+        val z = depth(px, py)
         if (!z.isFinite()) return null
         val depth = distance - z
         val yaw = atan2(-px, depth)
-        val pitch = atan2(py, hypot(px, depth))
+        // A tiled row keeps the panel normal horizontal; vertical curvature only moves its depth.
+        val pitch = if (uprightRow) 0.0 else atan2(py, hypot(px, depth))
         val local = ShellPose(Vector3(px.toFloat(), py.toFloat(), z.toFloat()),
             EulerAngles((pitch * 180 / PI).toFloat(), (yaw * 180 / PI).toFloat(), 0f).toQuat())
         val pose = reference.compose(local)

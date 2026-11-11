@@ -233,17 +233,17 @@ impl CompositorHandler for CoreState {
                 self.committed_resize_serials.insert(window_id.clone(), serial);
             }
             let previous_geometry = self.window_geometries.insert(window_id.clone(), geometry);
-            let stale_resize_response = self
+            let resize_response = self
                 .resize_feedback
                 .entry(window_id.clone())
                 .or_default()
-                .is_stale_response(committed_serial);
-            if stale_resize_response
+                .committed_response(committed_serial);
+            if resize_response
                 && previous_geometry.is_some_and(|previous| previous.size != geometry.size)
                 && !self.resize_settle_deadlines.contains_key(&window_id)
             {
                 info!(
-                    name: "stale_resize_geometry_ignored",
+                    name: "resize_response_geometry_retained",
                     window_id = window_id.0,
                     committed_serial,
                     width = geometry.size.w,
@@ -337,7 +337,7 @@ impl CompositorHandler for CoreState {
                 self.window_sizes
                     .get(&window_id)
                     .map(|value| (value.w, value.h)),
-                stale_resize_response || self.resize_settle_deadlines.contains_key(&window_id),
+                resize_response || self.resize_settle_deadlines.contains_key(&window_id),
             ) {
                 self.callbacks.on_window_resize_request(
                     window_id.0.clone(),

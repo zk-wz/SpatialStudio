@@ -179,6 +179,9 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
         get() = graph.settings.snapshot.value.let { if (it.ready) it.values.screenshot else com.zkwz.spatialstudio.windowhost.ScreenshotPreferences(enabled = false) }
     override val desktopPreferences get() = graph.settings.snapshot.value.values.desktop
     override val desktopSettings get() = graph.settings.snapshot.filter { it.ready }.map { it.values.desktop }.distinctUntilChanged()
+    override fun setDesktopPreferences(value: com.zkwz.spatialstudio.windowhost.DesktopPreferences) {
+        graph.settings.saveDesktopPreferences(value)
+    }
 
     override fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? {
         if (bytes.size !in 8..(16 * 1024 * 1024) || !bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119,80,78,71,13,10,26,10))) return null
@@ -232,6 +235,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
 
     override fun setImmersiveGazeCursorEnabled(value: Boolean) {
         graph.settings.saveImmersiveGazeCursorEnabled(value)
+    }
+
+    override val immersiveFreeChromeAlwaysVisible: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = graph.settings.snapshot.filter { it.ready }.map { it.values.immersiveFreeChromeAlwaysVisible }.distinctUntilChanged()
+
+    override fun setImmersiveFreeChromeAlwaysVisible(value: Boolean) {
+        graph.settings.saveImmersiveFreeChromeAlwaysVisible(value)
     }
 
     override val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>

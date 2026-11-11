@@ -242,7 +242,7 @@ pub struct CoreState {
     pub(crate) effect_flush_scheduled: bool,
     pub(crate) host_presentation_revisions: HashMap<WindowId, u32>,
     pub(crate) active_surface_handles: HashMap<WindowId, host_renderer::SurfaceHandle>,
-    pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32)>,
+    pub(crate) submitted_surface_handles: HashMap<WindowId, (host_renderer::SurfaceHandle, u32, [i32; 4])>,
     pub(crate) retired_target_drains: HashSet<WindowId>,
     pub(crate) presentation_attempts: HashMap<WindowId, Instant>,
     pub(crate) failed_presentation_revisions: HashMap<WindowId, u32>,
@@ -1174,11 +1174,37 @@ impl CoreState {
                 self.active_surface_handles.get(&root_id).copied(),
                 self.host_presentation_revisions.get(&root_id).copied(),
             ) {
-                if self.submitted_surface_handles.get(&root_id) != Some(&(handle, revision)) {
+                // The visible body rect inside the target Surface, never its allocation size.
+                // A root that hosts embedded children keeps the full target as its interactive area.
+                let content_rect = if self.embedded_children_top_first(&root_id).is_empty() {
+                    let (_, rect) = self.window_content_layout(&root_id);
+                    let rect = rect.to_physical_precise_round(self.ui_scale(&root_id).factor());
+                    [rect.loc.x, rect.loc.y, rect.size.w, rect.size.h]
+                } else {
+                    let scale = self.ui_scale(&root_id);
+                    let (width, height) = self
+                        .physical_surface_sizes
+                        .get(&root_id)
+                        .copied()
+                        .unwrap_or_else(|| {
+                            let logical = self.window_sizes.get(&root_id).copied().unwrap_or(Size::from((
+                                self.config.window_width,
+                                self.config.window_height,
+                            )));
+                            (scale.pixels(logical.w), scale.pixels(logical.h))
+                        });
+                    [0, 0, width, height]
+                };
+                let submitted = (handle, revision, content_rect);
+                if self.submitted_surface_handles.get(&root_id) != Some(&submitted) {
                     self.submitted_surface_handles
-                        .insert(root_id.clone(), (handle, revision));
-                    self.callbacks
-                        .on_window_frame_submitted(root_id.0.clone(), handle.0, revision);
+                        .insert(root_id.clone(), submitted);
+                    self.callbacks.on_window_frame_submitted(
+                        root_id.0.clone(),
+                        handle.0,
+                        revision,
+                        content_rect,
+                    );
                 }
             }
         }

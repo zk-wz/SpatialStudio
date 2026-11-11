@@ -48,6 +48,8 @@ internal data class ModelPanelPresentation(
     val anchor: ModelPanelAnchor, val modal: Boolean, val widthM: Float?, val onDismiss: (() -> Unit)?,
     val placement: ModelPanelPlacement?, val motion: WorkspacePanelMotion, val popup: ModelPopupPlacement?,
     val dismissOnBack: Boolean, val dismissOnOutside: Boolean,
+    /** Distance below the owner body for a BOTTOM anchor; the bottom bar owns its own clearance. */
+    val bottomGapM: Float = .12f,
 )
 /**
  * Final parent-local bounds of one attached panel, derived only from its target transform and real
@@ -93,8 +95,9 @@ internal class ModelPanelEntry(
     dismissOnBack: Boolean = true,
     dismissOnOutside: Boolean = false,
     val semanticKey: String? = null,
+    bottomGapM: Float = .12f,
 ) {
-    var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside))
+    var presentation by mutableStateOf(ModelPanelPresentation(anchor,modal,widthM,onDismiss,placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM))
         internal set
     val anchor get()=presentation.anchor
     val modal get()=presentation.modal
@@ -105,6 +108,7 @@ internal class ModelPanelEntry(
     val popup get()=presentation.popup
     val dismissOnBack get()=presentation.dismissOnBack
     val dismissOnOutside get()=presentation.dismissOnOutside
+    val bottomGapM get()=presentation.bottomGapM
     val occlusion=ModelOcclusionVisual()
     internal var occlusionGeometry: ModelGeometry?=null
     val envelope=ModelPanelEnvelope()
@@ -197,7 +201,7 @@ internal val LocalModelPanelContext = staticCompositionLocalOf<ModelPanelContext
 internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM: Float? = .46f, onDismiss: (() -> Unit)? = null,
     placement: ModelPanelPlacement? = null, motion: WorkspacePanelMotion = WorkspacePanelMotion(),
     popup: ModelPopupPlacement? = null,dismissOnBack: Boolean = true,dismissOnOutside: Boolean = false,
-    semanticKey: String? = null, content: @Composable () -> Unit) {
+    semanticKey: String? = null, bottomGapM: Float = .12f, content: @Composable () -> Unit) {
     val context = checkNotNull(LocalModelPanelContext.current)
     val callSite=currentCompositeKeyHash
     val key = remember(context.owner,context.panelKey,semanticKey,callSite) {"model-panel-${context.owner?.raw}-${semanticKey ?: context.panelKey}-$callSite"}
@@ -205,10 +209,10 @@ internal fun ModelPanel(anchor: ModelPanelAnchor, modal: Boolean = false, widthM
     val dismiss by rememberUpdatedState(onDismiss)
     val dismissAction=remember(key) {{dismiss?.invoke();Unit}}
     val presentation=ModelPanelPresentation(anchor,modal,widthM,if(onDismiss==null)null else dismissAction,
-        placement,motion,popup,dismissOnBack,dismissOnOutside)
+        placement,motion,popup,dismissOnBack,dismissOnOutside,bottomGapM)
     // Placement, sizing and policy updates keep content, animation and descendants mounted.
     val entry = remember(context.registry, key) {
-        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey)
+        ModelPanelEntry(key, context.owner, anchor, modal, widthM, presentation.onDismiss, { latest() },placement,motion,popup,context.panelKey,dismissOnBack,dismissOnOutside,semanticKey,bottomGapM)
     }
     val density=LocalDensity.current
     SideEffect {entry.pixelsPerDp=density.density;entry.density=density;context.registry.configure(entry,presentation)}

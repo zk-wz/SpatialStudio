@@ -20,7 +20,9 @@ import org.json.JSONObject
 /** Owns a single initialization transport queue, independent of the Guest writer. */
 class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController) {
     private val base = File(context.filesDir, "environment-downloads")
-    private val downloader = ArtifactDownloader(File(base, "cache"), allowNetwork = SharedEnvironmentArtifacts.allowNetwork, sharedCache = resourceCache) {
+    private val downloader = ArtifactDownloader(File(base, "cache"), allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
+        sharedCache = resourceCache, diagnostics = { logArtifactTransfer(it,
+            com.zkwz.spatialstudio.diagnostics.Component.ROOTFS_MANAGER, "environment") }) {
         SharedEnvironmentArtifacts.open(context, it)
     }
     val payload = EnvironmentPayload(File(context.filesDir, "environment-payloads"))

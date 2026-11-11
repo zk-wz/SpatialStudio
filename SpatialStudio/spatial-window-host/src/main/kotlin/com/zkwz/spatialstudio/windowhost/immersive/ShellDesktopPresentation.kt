@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.Entity
+import com.zkwz.spatialstudio.runtime.api.WindowId
 
 /**
  * Bounded spatial candidates: preview transactions show their target slots; background focus tasks
@@ -37,7 +38,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
-        val specs = shellDesktopCandidateSpecs(preview).toMutableList()
+        val specs = shellDesktopCandidateSpecs(preview, expandedMembers()).toMutableList()
         if (plan?.topology?.mode == ShellDesktopMode.FOCUS && preview == null) {
             val tasks = ShellFocusRack.background(plan)
             rackOffset = ShellFocusRack.offset(tasks.size, rackOffset)
@@ -52,6 +53,18 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     }
 
     fun card(key: Any): ShellDesktopCard? = active[key]
+
+    /** Members that are already expanded here: they move as real windows, never as ghost copies. */
+    private fun expandedMembers(): Set<WindowId> {
+        val membership = scene.shell.desktop.state.value.membership
+        if (membership.isEmpty()) return emptySet()
+        val result = LinkedHashSet<WindowId>(membership.size)
+        for (id in membership.keys) {
+            val window = scene.windows[id] ?: continue
+            if (window.placed && !window.minimized && window.root.enabled) result += id
+        }
+        return result
+    }
 
     /** O(1) resolution from the shared draw stack's target id; never scans the card list per frame. */
     fun card(id: ShellRegionId): ShellDesktopCard? = byTarget[id]

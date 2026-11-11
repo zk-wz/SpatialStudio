@@ -174,11 +174,12 @@ class SpatialWindowHost(
      */
     internal fun immersiveWindowSizing(id: WindowId): LinuxWindowSizing? {
         val record=registry.windows.value[id]?:return null
-        val base=linuxSizing[id]?.effective ?: windowBundles[id]?.let {bundle ->
+        val state=linuxSizing[id]
+        val base=state?.effective ?: windowBundles[id]?.let {bundle ->
             if(!bundle.containsKey(BUNDLE_KEY_WINDOW_WIDTH) || !bundle.containsKey(BUNDLE_KEY_WINDOW_HEIGHT))null
             else LinuxWindowSizing(bundle.getInt(BUNDLE_KEY_WINDOW_WIDTH),bundle.getInt(BUNDLE_KEY_WINDOW_HEIGHT))
         } ?: return null
-        return if(record.contentSource==WindowContentSource.LINUX)base.normalized() else hostAttachmentSizing(base)
+        return if(record.contentSource==WindowContentSource.LINUX)(state?.restorable ?: base).normalized() else hostAttachmentSizing(base)
     }
     private fun hostAttachmentSizing(value: LinuxWindowSizing): LinuxWindowSizing? {
         val normalized=value.normalized()
@@ -362,11 +363,20 @@ class SpatialWindowHost(
         PicoWindowSizing.updateSizing(id)
     }
 
-    fun onLinuxFrameSubmitted(id: WindowId, revision: Int) {
+    fun onLinuxFrameSubmitted(id: WindowId, revision: Int,
+        contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int) {
         val record = registry.windows.value[id] ?: return
         if (record.presentationRevision != revision) return
+        // Only a frame the presentation really accepted certifies the body; a rejected or
+        // out-of-target rect leaves the previous committed display in place.
+        val presenter = workspace.presenter
+        if (presenter == null) {
+            registry.setContentReady(id, record.generation, revision, true)
+            return
+        }
+        val committed = presenter.frameReady(id, contentLeft, contentTop, contentWidth, contentHeight) ?: return
+        linuxSizing[id]?.onPresentationCommitted(committed.width, committed.height)
         registry.setContentReady(id, record.generation, revision, true)
-        workspace.presenter?.frameReady(id)
     }
 
     internal fun onLinuxSurfacePreparing(id: WindowId, generation: Int, revision: Int) {

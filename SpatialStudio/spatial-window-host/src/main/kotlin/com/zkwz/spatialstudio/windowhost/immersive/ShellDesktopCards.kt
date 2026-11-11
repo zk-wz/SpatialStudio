@@ -76,7 +76,8 @@ private fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlanned
     val owner=plan.topology.membership[window.id]
     if(owner is ShellMembership.Tiled) {
         val row=plan.topology.rows.first {it.id==owner.workspace}
-        return checkNotNull(ShellCurvedViewport(plan.preferences).project(window.rect,row.viewportX,0.0,plan.reference)).pose
+        return checkNotNull(ShellCurvedViewport(plan.preferences, uprightRow = true)
+            .project(window.rect,row.viewportX,0.0,plan.reference)).pose
     }
     val z=plan.reference.relative(body).position.z
     val position=plan.reference.compose(ShellPose(Vector3(window.rect.x.toFloat(),window.rect.y.toFloat(),z))).position
@@ -84,21 +85,26 @@ private fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlanned
 }
 
 /**
- * A preview transaction shows semi-transparent target slots for its affected windows only.
- * Current desktop members never become bring-back cards. Background focus tasks use their rack.
+ * A preview transaction shows semi-transparent target slots only for windows that are not already
+ * expanded on the current desktop. An existing member moves as its real window instead, so it must
+ * never get a duplicate grey copy at the same target. The dot grid still spans every target.
  */
-internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?): List<ShellDesktopCardSpec> {
+internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?,
+    existing: Set<WindowId> = emptySet()): List<ShellDesktopCardSpec> {
     val result = ArrayList<ShellDesktopCardSpec>()
     if (preview != null) {
+        val targets = ArrayList<ShellDesktopCardSpec>()
         for (id in preview.affected) {
             val window=preview.windows[id]?:continue
             if(window.pose==null)continue
-            result += ShellDesktopCardSpec(window.id, ShellDesktopCardKind.GHOST, shellDesktopEnvelopePose(preview,window),
+            val spec=ShellDesktopCardSpec(window.id,ShellDesktopCardKind.GHOST,shellDesktopEnvelopePose(preview,window),
                 window.rect.width.toFloat(), window.rect.height.toFloat(), window.size)
+            targets += spec
+            if (id !in existing) result += spec
         }
-        if(result.isNotEmpty()) {
+        if(targets.isNotEmpty()) {
             var halfWidth=.4f;var halfHeight=.4f
-            for(spec in result) {
+            for(spec in targets) {
                 val local=preview.reference.relative(spec.pose)
                 for(x in -1..1 step 2)for(y in -1..1 step 2) {
                     val corner=local.compose(ShellPose(Vector3(x*spec.widthM/2,y*spec.heightM/2,0f))).position
@@ -109,7 +115,7 @@ internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?): List<ShellD
             val distance=preview.preferences.distanceM
             halfWidth=minOf(halfWidth,distance*kotlin.math.tan(Math.toRadians(ShellDesktopDefaults.SAFE_YAW_DEGREES)).toFloat())
             halfHeight=minOf(halfHeight,distance*kotlin.math.tan(Math.toRadians(ShellDesktopDefaults.SAFE_PITCH_DEGREES)).toFloat())
-            val grid=ShellDesktopCardSpec(result.first().windowId,ShellDesktopCardKind.GRID,
+            val grid=ShellDesktopCardSpec(targets.first().windowId,ShellDesktopCardKind.GRID,
                 preview.reference.compose(ShellPose(Vector3(0f,0f,-.04f))),halfWidth*2,halfHeight*2,ShellContentSize(0,0))
             result.add(0,grid)
         }

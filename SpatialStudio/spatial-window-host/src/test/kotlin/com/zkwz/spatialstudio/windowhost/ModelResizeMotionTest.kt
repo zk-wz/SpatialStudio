@@ -81,4 +81,35 @@ class ModelResizeMotionTest {
         assertEquals(1f,m.alpha,0f)
         assertFalse(m.busy)
     }
+    @Test fun aVisualDraftReleaseNeverArmsARealRequest() {
+        val m=ModelResizeMotion();assertTrue(m.begin(0,commitOnRelease=false))
+        m.release()
+        assertFalse("a draft preview is not a commit",m.needsCommit)
+        m.advance(200_000_000)
+        assertEquals(ModelResizeMotion.Phase.PREVIEW,m.phase)
+        m.endPreview(200_000_000)
+        m.advance(400_000_000)
+        assertEquals(ModelResizeMotion.Phase.IDLE,m.phase)
+        assertEquals(1f,m.alpha,0f)
+        assertFalse(m.needsCommit)
+    }
+
+    @Test fun theRealTransactionAfterADraftCommitsExactlyOnce() {
+        val m=ModelResizeMotion();m.begin(0,commitOnRelease=false);m.release();m.endPreview(200_000_000)
+        assertTrue(m.beginDesktop(10_000_000))
+        m.release();m.advance(130_000_000)
+        assertTrue(m.needsCommit)
+        val ticket=m.commit(130_000_000)
+        assertTrue(m.frame(ticket,140_000_000))
+        assertEquals(ModelResizeMotion.Phase.IDLE,m.phase)
+        assertFalse(m.needsCommit)
+    }
+
+    @Test fun cancellingADraftReportsNoFailureAndNoFrame() {
+        val m=ModelResizeMotion();m.begin(0,commitOnRelease=false)
+        m.endPreview(200_000_000)
+        assertEquals(ModelResizeMotion.Phase.IDLE,m.phase)
+        assertFalse(m.busy)
+        assertTrue(m.canBegin)
+    }
 }

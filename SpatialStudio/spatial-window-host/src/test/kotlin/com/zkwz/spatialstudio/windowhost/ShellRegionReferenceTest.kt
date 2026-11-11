@@ -2,6 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,21 +50,46 @@ class ShellRegionReferenceTest {
         assertVector(local.position,end.relative(member).position)
     }
 
-    @Test fun grabRefusesTransientOperations() {
-        assertFalse(shellRegionDragBlocked(modal=false,ime=false,guestDrag=false,resizing=false))
-        assertTrue(shellRegionDragBlocked(modal=true,ime=false,guestDrag=false,resizing=false))
-        assertTrue(shellRegionDragBlocked(modal=false,ime=true,guestDrag=false,resizing=false))
-        assertTrue(shellRegionDragBlocked(modal=false,ime=false,guestDrag=true,resizing=false))
-        assertTrue(shellRegionDragBlocked(modal=false,ime=false,guestDrag=false,resizing=true))
+    @Test fun grabRefusesOnlyOperationsThatWouldBreak() {
+        // A live text input connection is deliberately absent from this gate: moving the group keeps
+        // the same focus, endpoint and composition, so it must not disable the shared handle.
+        assertFalse(shellRegionDragBlocked(modal=false,guestDrag=false,resizing=false))
+        assertTrue(shellRegionDragBlocked(modal=true,guestDrag=false,resizing=false))
+        assertTrue(shellRegionDragBlocked(modal=false,guestDrag=true,resizing=false))
+        assertTrue(shellRegionDragBlocked(modal=false,guestDrag=false,resizing=true))
     }
 
-    @Test fun singleVisibleMemberAndSharedHandleHaveParallelNormalsWithoutMovingTheWorkReference() {
+    @Test fun theContainerRootDoesNotFollowViewportOrSelection() {
         val reference=ShellPose(Vector3(.2f,.1f,-1.75f),EulerAngles(4f,12f,0f).toQuat())
-        val body=reference.compose(ShellPose(Vector3(.4f,.08f,.05f),EulerAngles(2f,-15f,0f).toQuat()))
-        val window=ShellPlannedWindow(com.zkwz.spatialstudio.runtime.api.WindowId("reading-member"),
-            ShellRect(0.0,0.0,.8,.6),ShellContentSize(800,600),body,true)
-        val controls=shellRegionReadingReference(reference,listOf(window))
-        assertVector(body.rotation.rotateVector(Vector3(0f,0f,1f)),controls.rotation.rotateVector(Vector3(0f,0f,1f)))
-        assertVector(reference.position,controls.position)
+        val ids=listOf("left","middle","right").map(::WindowId)
+        val rects=listOf(ShellRect(-.9,0.0,.8,.6),ShellRect(0.0,0.0,.8,.6),ShellRect(.9,0.0,.8,.6))
+        fun members(poses: List<ShellPose>) = ids.mapIndexed { index, id ->
+            ShellPlannedWindow(id,rects[index],ShellContentSize(800,600),poses[index],true)
+        }
+        val before=members(listOf(
+            reference.compose(ShellPose(Vector3(-.9f,0f,0f))),
+            reference.compose(ShellPose(Vector3(0f,0f,0f))),
+            reference.compose(ShellPose(Vector3(.9f,0f,0f)))))
+        // Centering another window changes only the projected poses, never the slot envelopes.
+        val after=members(listOf(
+            reference.compose(ShellPose(Vector3(-.35f,-.02f,.05f),EulerAngles(0f,8f,0f).toQuat())),
+            reference.compose(ShellPose(Vector3(.55f,.01f,.04f),EulerAngles(0f,-9f,0f).toQuat())),
+            reference.compose(ShellPose(Vector3(1.45f,0f,.06f),EulerAngles(0f,-14f,0f).toQuat()))))
+        val first=shellRegionPlacement(reference,before,.075f,.58f)
+        val second=shellRegionPlacement(reference,after,.075f,.58f)
+        assertEquals(first,second)
+        assertEquals(reference.rotation,first.pose.rotation)
+    }
+
+    @Test fun theContainerRootSitsUnderTheFacingWindowEvenWhenTheRowStartsOffCentre() {
+        val reference=ShellPose(Vector3.ZERO)
+        // A fresh row starts at x=0 and grows right, so a single centred window keeps rect.x=.56.
+        val member=ShellPlannedWindow(WindowId("only"),ShellRect(.56,0.0,1.12,.96),
+            ShellContentSize(448,384),null,true)
+        val placement=shellRegionPlacement(reference,listOf(member),.075f,.58f)
+        assertEquals("the root must stay under the window the user faces",0f,placement.handle.x,1e-5f)
+        assertEquals(-.48f-.16f,placement.handle.y,1e-5f)
+        assertTrue(placement.bar.y<placement.handle.y)
+        assertTrue(placement.menu.y<placement.bar.y)
     }
 }

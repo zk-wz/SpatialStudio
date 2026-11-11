@@ -29,6 +29,9 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     val blocked by remember(scene,window) {androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) {
         scene.panels.modal(window.id) || window.resizePhase!=ModelResizeMotion.Phase.IDLE || !window.contentInteractive
     }}
+    // A readiness flip must not restart the pointer stream: that cancels the press that caused it and
+    // swallows the first click. The latest gate value is read per event instead.
+    val blockedNow by rememberUpdatedState(blocked)
     val view=LocalView.current
     DisposableEffect(window,view) {
         window.hostUiView=view
@@ -48,13 +51,32 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     val source=remember(window) {ModelPanelSourceSpace(scene.contentKey(window.id))}
     ModelRasterScope(raster) {
         CompositionLocalProvider(LocalDensity provides renderDensity,LocalModelHostFrameRequest provides requestFrame,LocalModelPanelContext provides ModelPanelContext(scene.panels, window.id,window.contentGeometry,source=source)) {
-            Box(Modifier.size(with(renderDensity){window.contentGeometry.widthPx.toDp()},with(renderDensity){window.contentGeometry.heightPx.toDp()}).onGloballyPositioned {source.update(it);raster.inputOrigin=it.positionInRoot()}.pointerInput(scene, window.id, blocked) {
+            Box(Modifier.size(with(renderDensity){window.contentGeometry.widthPx.toDp()},with(renderDensity){window.contentGeometry.heightPx.toDp()}).onGloballyPositioned {source.update(it);raster.inputOrigin=it.positionInRoot()}.pointerInput(scene, window.id) {
                 awaitPointerEventScope {
+                    // The press this surface already accepted owns its own Move/Up: a readiness or
+                    // exposure flip must never consume the terminal event of a live click.
+                    var ownedPointer: Long?=null
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         if(event.changes.any {it.isConsumed})continue
-                        if (blocked) event.changes.forEach { it.consume() }
-                        else if (event.changes.any { it.pressed && !it.previousPressed })scene.activate(window.id)
+                        val owned=ownedPointer
+                        val ownedChange=owned?.let {id ->event.changes.firstOrNull {it.id.value==id}}
+                        if(ownedChange!=null) {
+                            if(!ownedChange.pressed)ownedPointer=null
+                            if(event.changes.any {it.pressed && !it.previousPressed})scene.panels.dismissOutside(window.id,null)
+                            continue
+                        }
+                        if (blockedNow) {
+                            if(event.changes.any {it.pressed && !it.previousPressed})
+                                scene.inputRejected("host_body_blocked",window.id,
+                                    "modal=${scene.panels.modal(window.id)},phase=${window.resizePhase}," +
+                                        "ready=${window.contentInteractive},visible=${window.hostBodyVisible}")
+                            event.changes.forEach { it.consume() }
+                        }
+                        else if (event.changes.any { it.pressed && !it.previousPressed }) {
+                            ownedPointer=event.changes.first {it.pressed && !it.previousPressed}.id.value
+                            scene.activate(window.id)
+                        }
                         if(event.changes.any {it.pressed && !it.previousPressed})scene.panels.dismissOutside(window.id,null)
                     }
                 }

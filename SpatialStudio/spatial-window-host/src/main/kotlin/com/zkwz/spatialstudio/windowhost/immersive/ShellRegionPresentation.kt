@@ -13,6 +13,7 @@ import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.VideoComponent
 import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
+import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -80,25 +81,47 @@ internal fun clampShellRegionDistance(position: Vector3,viewer: Vector3): Vector
 
 
 /**
- * A grab is refused only while a visible managed member owns a transient operation. Pixel
- * readiness is deliberately not part of this gate: moving the region is a pose operation, so an
- * unsettled content frame must not make the shared handle silently undraggable.
+ * A pose grab is refused only while a visible managed member owns a transient operation that would
+ * be broken by moving it: a modal, a real Guest drag or an in-flight size transaction. A live text
+ * input connection is not such an operation: moving the group keeps the same focus, endpoint and
+ * composition, so it must not silently disable the shared handle.
  */
-internal fun shellRegionDragBlocked(modal: Boolean, ime: Boolean, guestDrag: Boolean, resizing: Boolean): Boolean =
-    modal || ime || guestDrag || resizing
+internal fun shellRegionDragBlocked(modal: Boolean, guestDrag: Boolean, resizing: Boolean): Boolean =
+    modal || guestDrag || resizing
 
-/** The shared control plane follows the central visible member's reading direction, never live gaze. */
-internal fun shellRegionReadingReference(reference: ShellPose, windows: Iterable<ShellPlannedWindow>): ShellPose {
-    var distance=Float.POSITIVE_INFINITY
-    var rotation=reference.rotation
-    for(window in windows) {
-        if(!window.interactive)continue
-        val pose=window.pose?:continue
-        val local=reference.relative(pose).position
-        val next=local.x*local.x+local.y*local.y
-        if(next<distance) {distance=next;rotation=pose.rotation}
+/**
+ * Stable placement of the shared container root. It is derived from the active row/task envelope
+ * in the fixed work reference, never from the currently projected or selected members: navigating
+ * or centering a window must not move the bar, and only a layout change or an explicit drag may.
+ */
+internal data class ShellRegionPlacement(
+    val pose: ShellPose,
+    val handle: Vector3,
+    val bar: Vector3,
+    val menu: Vector3,
+)
+
+internal fun shellRegionPlacement(
+    reference: ShellPose,
+    members: Iterable<ShellPlannedWindow>,
+    barHeightM: Float,
+    menuHeightM: Float,
+): ShellRegionPlacement {
+    var bottom = Float.POSITIVE_INFINITY
+    for (window in members) {
+        if (!window.interactive) continue
+        // [ShellPlannedWindow.rect] is the complete slot envelope in reference-local space, so its
+        // bottom stays identical while the viewport scrolls or another member becomes selected.
+        bottom = minOf(bottom, window.rect.bottom.toFloat())
     }
-    return reference.copy(rotation=rotation)
+    if (!bottom.isFinite()) bottom = -.6f
+    // Horizontal centre is the reading reference itself, not the row's absolute envelope centre:
+    // row coordinates start at zero and grow right, so an envelope centre would sit to the right of
+    // the window the user actually faces. The root then always stays under the centred member.
+    val handle = Vector3(0f, bottom - .16f, .004f)
+    val bar = Vector3(handle.x, handle.y - barHeightM / 2f - .045f, .02f)
+    val menu = Vector3(bar.x, bar.y - barHeightM / 2f - menuHeightM / 2f - .05f, .02f)
+    return ShellRegionPlacement(reference, handle, bar, menu)
 }
 
 /**
@@ -109,15 +132,21 @@ internal fun shellRegionReadingReference(reference: ShellPose, windows: Iterable
 internal class ShellRegionPresentation(private val scene: ImmersiveScene) : AutoCloseable {
     val id = ShellRegionId(1)
     val target: ShellTargetId = ShellTargetId.Region(id)
-    val controlsKey = "region-controls-${id.raw}"
+    val barKey = "region-bar-${id.raw}"
+    val menuKey = "region-menu-${id.raw}"
     val root = Entity()
-    val controlsAnchor = Entity()
+    val barAnchor = Entity()
+    val menuAnchor = Entity()
 
     /** Real collider leaf; the GPU pill lives on an input-free sibling leaf. */
     val handle = Entity()
     private val handleVisual = Entity()
-    val controlWidthM = .46f
-    val controlHeightM = .34f
+    val barWidthM = .30f
+    val barHeightM = .075f
+    val menuWidthM = .46f
+    val menuHeightM = .72f
+    var menuOpen by mutableStateOf(false)
+        private set
     val handleWidthM = .30f
     val handleHeightM = .06f
     var handleCenter = Vector3(0f, -.8f, .004f); private set
@@ -125,13 +154,16 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private val handleVisualWidthM=.18f
     private val handleVisualHeightM=ShellFrameLayout.HANDLE_VISUAL_HEIGHT
     private val handleVisualGeometry = ModelGeometry(512, 64, 1, handleVisualWidthM, handleVisualWidthM)
-    val occlusion = ModelOcclusionVisual()
+    val barOcclusion = ModelOcclusionVisual()
+    val menuOcclusion = ModelOcclusionVisual()
     private val handleOcclusion = ModelOcclusionVisual()
     private val handleContours = ModelContours.pill(handleVisualHeightM / (2f * handleVisualWidthM))
     val pose get() = posedPose
     var active by mutableStateOf(false)
         private set
-    var navigationExposure by mutableStateOf(ShellComponentExposure.NONE)
+    var barExposure by mutableStateOf(ShellComponentExposure.NONE)
+        private set
+    var menuExposure by mutableStateOf(ShellComponentExposure.NONE)
         private set
     var handleExposure by mutableStateOf(ShellComponentExposure.NONE)
         private set
@@ -146,11 +178,26 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     val activeDrawLeases get() = if (handleDrawLease != null) 1 else 0
     val activeGpuLeaves get() = if (handleGpu != null) 1 else 0
 
-    private val controlSizeValue by lazy {
+    private val barSizeValue by lazy {
         val ppm = scene.defaultPixelsPerMeter()
-        IntSize(max(1, (controlWidthM * ppm).roundToInt()), max(1, (controlHeightM * ppm).roundToInt()))
+        IntSize(max(1, (barWidthM * ppm).roundToInt()), max(1, (barHeightM * ppm).roundToInt()))
     }
-    val controlSize: IntSize get() = controlSizeValue
+    val barSize: IntSize get() = barSizeValue
+    private val menuSizeValue by lazy {
+        val ppm = scene.defaultPixelsPerMeter()
+        IntSize(max(1, (menuWidthM * ppm).roundToInt()), max(1, (menuHeightM * ppm).roundToInt()))
+    }
+    val menuSize: IntSize get() = menuSizeValue
+    /** Every Host face owns its own raster, anchor and geometry; none gates another. */
+    internal data class Surface(val key: String, val anchor: Entity, val size: IntSize, val widthM: Float)
+    private val surfaceList by lazy {
+        listOf(
+            Surface(barKey, barAnchor, barSize, barWidthM),
+            Surface(menuKey, menuAnchor, menuSize, menuWidthM),
+        )
+    }
+    fun surfaces(): List<Surface> = surfaceList
+    val handlePrepared get() = handleGpu?.prepared == true
     private val componentLeases = mutableListOf<ShellComponentLease>()
     private val bindLease: AutoCloseable
     private var handleHitLease: AutoCloseable? = null
@@ -161,7 +208,10 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private var posedPose = ShellPose(Vector3(0f, 0f, -1.75f))
     private var lastReference: ShellPose? = null
     private var lastMode: ShellDesktopMode? = null
-    private var lastLayout: ShellDesktopPlan? = null
+    /** Structural identity: a viewport/selection change keeps the same topology object. */
+    private var lastTopology: ShellDesktopTopology? = null
+    private var lastRow: ShellWorkspaceId? = null
+    private var lastTask: ShellTaskId? = null
     private var dragLease: ShellPoseLease? = null
     private var dragStart: ShellPose? = null
     private var dragReference: ShellPose? = null
@@ -174,15 +224,18 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     /** Bounded to the resident managed presentations taken at grab time; empty outside a drag. */
     private var memberDrags: List<Carried>? = null
 
-    /** Stable attachment identity: one bounded face, never a new composable lambda per frame. */
-    val content: @Composable () -> Unit = { ShellRegionControls(scene, this) }
+    /** Stable attachment identity: one bounded face per role, never a new composable lambda per frame. */
+    val barContent: @Composable () -> Unit = { ShellRegionBar(scene, this) }
+    val menuContent: @Composable () -> Unit = { ShellRegionMenu(scene, this) }
 
     init {
         root.enabled = false
         root.components.set(TransformComponent())
         scene.owner.addChild(root)
-        controlsAnchor.components.set(TransformComponent())
-        root.addChild(controlsAnchor)
+        barAnchor.components.set(TransformComponent())
+        root.addChild(barAnchor)
+        menuAnchor.components.set(TransformComponent())
+        root.addChild(menuAnchor)
         // The collider is inert until the central REGION_HANDLE policy allows real input.
         handle.enabled = false
         handle.components.set(TransformComponent())
@@ -201,18 +254,24 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             applyPresentedPose(position, rotation, scale)
         }
         componentLeases += scene.components.register(ShellComponentSpec(
-            "region-navigation-${id.raw}", target, ShellComponentKind.REGION_NAVIGATION,
-            { context() },
+            "region-bar-component-${id.raw}", target, ShellComponentKind.REGION_NAVIGATION,
+            { context(barKey) },
         ) { exposure ->
-            if (navigationExposure != exposure) navigationExposure = exposure
+            if (barExposure != exposure) barExposure = exposure
+        })
+        componentLeases += scene.components.register(ShellComponentSpec(
+            "region-menu-component-${id.raw}", target, ShellComponentKind.REGION_MENU,
+            { context(menuKey) },
+        ) { exposure ->
+            if (menuExposure != exposure) menuExposure = exposure
         })
         componentLeases += scene.components.register(ShellComponentSpec(
             "region-handle-${id.raw}", target, ShellComponentKind.REGION_HANDLE,
-            { context() },
+            { context(barKey) },
         ) { exposure -> applyHandleExposure(exposure) })
     }
 
-    fun ownsKey(key: Any): Boolean = key == controlsKey
+    fun ownsKey(key: Any): Boolean = key == barKey || key == menuKey
 
     /** The nav band is recorded in this raster's own pixels; no whole-region interception. */
     fun setNavigationBand(rect: androidx.compose.ui.geometry.Rect) { navigationBand = rect }
@@ -223,7 +282,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
      * Body and index scrolling stay with Compose/Guest.
      */
     fun routeScroll(key: Any, point: androidx.compose.ui.geometry.Offset, delta: PointerAxisDelta): Boolean {
-        if (key != controlsKey) return false
+        if (key != menuKey || !menuOpen) return false
         if (!shellRegionScrollAccepted(active, navigationBand.contains(point), delta)) return false
         when (delta.source) {
             PointerAxisSource.WHEEL -> {
@@ -231,7 +290,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
                 scene.shell.enqueue(shellRegionScrollAction(delta))
             }
             PointerAxisSource.FINGER -> {
-                val step = scrollAccumulator.add(delta, controlSize.width * FINGER_SCROLL_STEP_FRACTION)
+                val step = scrollAccumulator.add(delta, menuSize.width * FINGER_SCROLL_STEP_FRACTION)
                 if (step != 0) scene.shell.enqueue(shellRegionScrollStepAction(
                     scrollAccumulator.axisHorizontal == true, step > 0))
             }
@@ -242,10 +301,15 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     /** The real scroll terminal, cancel/retire and input-source switch drop the finger remainder. */
     fun endScroll() = scrollAccumulator.reset()
 
-    fun navigateScrollAt(point: androidx.compose.ui.geometry.Offset, delta: PointerAxisDelta): Boolean =
-        routeScroll(controlsKey, point, delta)
+    /** The bar owns the menu switch; the menu never becomes a second management state. */
+    fun toggleMenu() { if(menuOpen)closeMenu() else menuOpen=true }
+    fun closeMenu() {
+        menuOpen = false
+        navigationBand = androidx.compose.ui.geometry.Rect.Zero
+        endScroll()
+    }
 
-    private fun context() = scene.regionComponentContext(this)
+    private fun context(key: Any) = scene.regionComponentContext(this, key)
 
     /** Reference changes are real placement commands; unchanged plans do not restart region motion. */
     fun sync(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?) {
@@ -263,6 +327,9 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             endScroll()
             lastReference = null
             lastMode = null
+            lastTopology = null
+            lastRow = null
+            lastTask = null
             return
         }
         if (dragLease != null) return
@@ -277,34 +344,44 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             } else if (scene.shell.transitions.preparing) return
             else pendingReference = null
         }
-        if (lastReference == reference && lastMode == mode && lastLayout === planNow) return
+        // The container root is the active row/task envelope in the fixed work reference. Viewport
+        // scrolling, centering and selection only change member poses, so they cannot move it; the
+        // structural identity below is what a real layout change (or workspace switch) changes.
+        val snapshot = planNow.topology
+        val structure = snapshot.topology
+        val activeRow = snapshot.activeRow
+        val activeTask = snapshot.activeTask
+        if (lastReference == reference && lastMode == mode && lastTopology === structure &&
+            lastRow == activeRow && lastTask == activeTask) return
         lastReference = reference
         lastMode = mode
-        lastLayout = planNow
-        val projected=(planNow.windows as? ShellProjectedWindows)?.projected?.values?:planNow.windows.values
-        val readingReference=shellRegionReadingReference(reference,projected)
-        var bottom=Float.POSITIVE_INFINITY;var left=Float.POSITIVE_INFINITY;var right=Float.NEGATIVE_INFINITY
-        for(window in projected) {
-            if(!window.interactive)continue
-            val pose=window.pose?:continue
-            val fact=scene.shell.facts(window.id)?:continue
-            val local=readingReference.relative(pose)
-            for(x in 0..1)for(y in 0..1) {
-                val corner=local.compose(ShellPose(Vector3(
-                    (fact.envelopeOffsetX+(x*2-1)*window.rect.width/2).toFloat(),
-                    (fact.envelopeOffsetY+(y*2-1)*window.rect.height/2).toFloat(),0f))).position
-                bottom=minOf(bottom,corner.y);left=minOf(left,corner.x);right=maxOf(right,corner.x)
-            }
-        }
-        if(!bottom.isFinite()) {bottom=-.6f;left=-.5f;right=.5f}
-        handleCenter=Vector3((left+right)/2,bottom-.16f,.004f)
-        handle.components.get<TransformComponent>()!!.position=handleCenter
-        handleVisual.components.get<TransformComponent>()!!.position=handleCenter
-        controlsAnchor.components.get<TransformComponent>()!!.position=
-            Vector3(right+controlWidthM/2+.12f,bottom+controlHeightM/2,.02f)
-        val desired = readingReference
+        lastTopology = structure
+        lastRow = activeRow
+        lastTask = activeTask
+        val placement = shellRegionPlacement(reference, activeMembers(planNow), barHeightM, menuHeightM)
+        handleCenter = placement.handle
+        handle.components.get<TransformComponent>()!!.position = placement.handle
+        handleVisual.components.get<TransformComponent>()!!.position = placement.handle
+        // The shared bar sits under the capsule; the menu opens below that bar, never beside the body.
+        barAnchor.components.get<TransformComponent>()!!.position = placement.bar
+        menuAnchor.components.get<TransformComponent>()!!.position = placement.menu
         scene.scheduler.submit(ShellTransitionBatch(
-            listOf(ShellTransitionTarget(target, desired, 1f)), reducedMotion()))
+            listOf(ShellTransitionTarget(target, placement.pose, 1f)), reducedMotion()))
+    }
+
+    /** Active row/task members only; evaluated when the structural identity changes. */
+    private fun activeMembers(plan: ShellDesktopPlan): List<ShellPlannedWindow> {
+        val snapshot = plan.topology
+        val ids: List<WindowId> = when (snapshot.mode) {
+            ShellDesktopMode.TILED -> snapshot.activeRow?.let { row ->
+                snapshot.rows.firstOrNull { it.id == row }
+            }?.columns?.flatMap { column -> column.members.map { it.id } }.orEmpty()
+            ShellDesktopMode.FOCUS -> snapshot.activeTask?.let { task ->
+                snapshot.tasks.firstOrNull { it.id == task }
+            }?.members?.map { it.id }.orEmpty()
+            ShellDesktopMode.FREEFORM -> emptyList()
+        }
+        return ids.mapNotNull(plan.windows::get)
     }
 
     fun applyPresentedPose(position: Vector3, rotation: Quat, scale: Float) {
@@ -323,8 +400,9 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
      */
     fun beginDrag(entity: Entity, point: Vector3, mouse: Boolean): Boolean {
         if (closed || !active || scene.shell.transitions.preparing) return false
-        val members = visibleManagedMembers() ?: return false
+        // Separators are structural edits and keep their own text-composition protection.
         if(entity!==handle)return dividers.begin(entity)
+        val members = visibleManagedMembers() ?: return false
         val lease = scene.scheduler.acquire(target, ShellPoseDriver.DIRECT) ?: return false
         val carried = ArrayList<Carried>(members.size)
         for (window in members) {
@@ -342,6 +420,9 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         dragReference = pendingReference ?: scene.shell.currentPlan?.reference ?: scene.shell.reference
         pendingReference = null
         lastReference = null
+        lastTopology = null
+        lastRow = null
+        lastTask = null
         drag(Vector3.ZERO)
         return true
     }
@@ -352,7 +433,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         val start = dragStart ?: return
         val viewer=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return
         val next = clampShellRegionDistance(posedPose.position + delta,viewer)
-        val rotation=scene.spatialFacing(next,viewer)?:return
+        val rotation=scene.spatialUprightFacing(next,viewer)?:return
         val region=ShellPose(next,rotation,start.scale)
         scene.scheduler.presentDirect(lease, region.position, region.rotation, region.scale)
         memberDrags?.forEach { carried ->
@@ -384,6 +465,9 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         lease.close()
         carried?.forEach { it.lease.close() }
         lastReference = null
+        lastTopology = null
+        lastRow = null
+        lastTask = null
         if (result is ShellCommandResult.Accepted) pendingReference = moved
     }
 
@@ -407,7 +491,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         for (window in scene.windows.values) {
             if (window.id !in membership) continue
             if (!window.placed || window.minimized || !window.root.enabled) continue
-            if (shellRegionDragBlocked(scene.panels.modal(window.id), scene.imeActive(window.id),
+            if (shellRegionDragBlocked(scene.panels.modal(window.id),
                     scene.sink.hasActiveGuestDrag(window.id), window.resizeMotion.busy)) return null
             members += window
         }
@@ -503,11 +587,15 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         handleGpu?.close()
         handleGpu = null
         handleOcclusion.dispose()
-        occlusion.dispose()
+        barOcclusion.dispose()
+        menuOcclusion.dispose()
         handleVisual.components.remove(OpacityControllerComponent::class.java)
         handle.components.remove(InteractableComponent::class.java)
         active = false
-        navigationExposure = ShellComponentExposure.NONE
+        menuOpen = false
+        navigationBand = androidx.compose.ui.geometry.Rect.Zero
+        barExposure = ShellComponentExposure.NONE
+        menuExposure = ShellComponentExposure.NONE
         handleExposure = ShellComponentExposure.NONE
         root.destroy()
     }

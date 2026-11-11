@@ -195,6 +195,6 @@ internal interface ImmersiveWindowPresenter : AutoCloseable {
     fun remove(id: WindowId)
     fun minimize(id: WindowId): Boolean
     fun restore(id: WindowId): Boolean
-    fun frameReady(id: WindowId)
+    fun frameReady(id: WindowId, contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int): ShellContentSize?
     fun key(event: android.view.KeyEvent): Boolean
 }

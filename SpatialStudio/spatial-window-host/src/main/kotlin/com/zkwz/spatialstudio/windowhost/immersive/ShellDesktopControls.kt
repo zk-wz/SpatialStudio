@@ -180,7 +180,7 @@ private fun FocusMemberEditor(scene: ImmersiveScene, member: ShellTaskMember) {
 
 /** Mode entry plus an explicit scope sentence: local selection or the whole managed desktop. */
 @Composable
-private fun DesktopModeChooser(
+internal fun DesktopModeChooser(
     scene: ImmersiveScene,
     state: ShellDesktopSnapshot,
     selection: Set<WindowId>,

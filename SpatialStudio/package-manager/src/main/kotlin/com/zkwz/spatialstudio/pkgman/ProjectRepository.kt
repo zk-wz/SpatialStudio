@@ -368,11 +368,24 @@ class ProjectRepository(
             val artifact = com.zkwz.spatialstudio.download.Artifact.parse(row)
             artifact.parts.forEach { part -> part.urls.forEach(::downloadUrl) }
             val file = try {
-                com.zkwz.spatialstudio.download.ArtifactDownloader(File(target.parentFile, ".volumes")).obtain(
+                com.zkwz.spatialstudio.download.ArtifactDownloader(File(target.parentFile, ".volumes"),
+                    diagnostics = { diagnostic ->
+                        val fields = diagnostic.fields().also { it["consumer"] = "application" }
+                        com.zkwz.spatialstudio.diagnostics.StructuredLog.event(
+                            if (diagnostic.result == "error") com.zkwz.spatialstudio.diagnostics.LogLevel.WARN
+                            else com.zkwz.spatialstudio.diagnostics.LogLevel.INFO,
+                            com.zkwz.spatialstudio.diagnostics.Component.RUNTIME_SUPERVISOR,
+                            com.zkwz.spatialstudio.diagnostics.Events.ARTIFACT_TRANSFER,
+                            durationMs = diagnostic.durationMs, result = diagnostic.result, fields = fields)
+                    }).obtain(
                 artifact, deadline, cancelled, urlPolicy = { downloadUrl(it) }) { value -> progress(value.bytes, value.total) }
-            } catch (_: com.zkwz.spatialstudio.download.ArtifactMissing) { throw ProjectRepositoryApplicationMissingException()
-            } catch (_: com.zkwz.spatialstudio.download.ArtifactIntegrityFailure) { throw IllegalArgumentException("artifact integrity failure")
-            } catch (_: java.io.IOException) { throw ProjectRepositoryConnectionException() }
+            } catch (failure: com.zkwz.spatialstudio.download.ArtifactMissing) {
+                throw ProjectRepositoryApplicationMissingException().also { it.initCause(failure) }
+            } catch (failure: com.zkwz.spatialstudio.download.ArtifactIntegrityFailure) {
+                throw IllegalArgumentException("artifact integrity failure", failure)
+            } catch (failure: java.io.IOException) {
+                throw ProjectRepositoryConnectionException().also { it.initCause(failure) }
+            }
             java.nio.file.Files.copy(file.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             return
         }

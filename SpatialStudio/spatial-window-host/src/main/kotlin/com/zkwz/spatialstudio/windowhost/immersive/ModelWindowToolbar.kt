@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
@@ -18,12 +19,9 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
-import com.pico.spatial.ui.design.ButtonDefaults
 import com.pico.spatial.ui.design.Icon
 import com.pico.spatial.ui.design.IconButtonDefaults
-import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
-import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
 
 /**
  * Shared dimensions keep the visual title and the native drag collider aligned.
@@ -81,11 +79,12 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     // The Stage-owned workbench has no business window actions: its title stays the drag area.
     val persistent=window.persistent
     val metrics=ModelWindowChrome.metrics(managed,persistent)
-    val organiseLabel=stringResource(R.string.desktop_organize)
     var menuOpen by remember(window.id) {mutableStateOf(false)}
     CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
-        if(menuOpen&&!persistent&&!managed) ModelPanel(ModelPanelAnchor.RIGHT,widthM=null,onDismiss={menuOpen=false},
-            dismissOnOutside=false,semanticKey="desktop-window-menu") {
+        // The action menu hangs below the bottom bar, never beside the body where neighbours cover it.
+        if(menuOpen&&!persistent) ModelPanel(ModelPanelAnchor.BOTTOM,widthM=null,onDismiss={menuOpen=false},
+            dismissOnOutside=false,semanticKey="desktop-window-menu",
+            bottomGapM=ModelWindowChrome.GAP_M+ModelWindowChrome.HEIGHT_M+.06f) {
             ShellDesktopWindowMenu(scene,window){menuOpen=false}
         }
     }
@@ -118,26 +117,32 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
                 .then(if(handleHighlight>0f)Modifier.background(Color.White.copy(alpha=.18f*handleHighlight),shape)else Modifier)
             else -> Modifier.workspacePanelBackground(shape)
         }
-        Row(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
+        // Free windows reveal this bar on approach; managed and persistent roles stay fully opaque.
+        // The lambda reads the animated progress in the draw phase, so no recomposition per frame.
+        Row(Modifier.fillMaxSize().graphicsLayer {
+                alpha=if(persistent||managed) 1f else window.chromeProgress
+            }.modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster) {window.chromeProgress}
             .then(background).padding(horizontal=titlePadding),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-                // Managed members carry no local actions: the workbench and region own them.
-                if(!persistent && !managed) {
-                    ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
-                    ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
-                    Button(colors=shellDockQuietButtonColors(),onClick={menuOpen=!menuOpen},enabled=enabled,
-                        modifier=Modifier.width(70.dp).semantics {contentDescription=organiseLabel},
-                        size=ButtonDefaults.Small,contentPadding=PaddingValues(horizontal=4.dp)) {
-                        Text(stringResource(R.string.desktop_organize),style=PicoTheme.typography.labelMedium,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(!persistent) {
+                    if(!managed) {
+                        ChromeButton(R.drawable.ic_workspace_back,stringResource(R.string.model_back),enabled) {scene.backWindow(window.id)}
+                        ChromeButton(R.drawable.ic_workspace_minimize,stringResource(R.string.model_minimize),enabled) {scene.minimize(window.id)}
+                    }
+                    ChromeButton(R.drawable.ic_workspace_menu,stringResource(R.string.desktop_menu),enabled) {menuOpen=!menuOpen}
+                    if(managed) ChromeButton(R.drawable.ic_workspace_arrange,stringResource(R.string.desktop_organize),
+                        enabled,selected=desktop.arranging) {
+                        scene.shell.request(ShellDesktopCommand.Select(window.id))
+                        // Arranging is a sustained region edit; a member click only selects its target.
+                        if(!desktop.arranging)scene.shell.request(ShellDesktopCommand.Arrange(true))
                     }
                 }
             }
             if(part==ModelChromePart.TITLE)ModelWindowTitle(scene,window)
             if(part==ModelChromePart.RIGHT)Row(Modifier.fillMaxWidth().padding(end=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp,Alignment.End)) {
-                // Managed members carry no local actions: the workbench and region own them.
-                if(!persistent && !managed) {
-                    ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
+                if(!persistent) {
+                    if(!managed) ChromeButton(R.drawable.ic_workspace_pin,stringResource(if(window.pinned)R.string.model_unpin else R.string.model_pin),
                         enabled,window.pinned) {scene.togglePinned(window.id)}
                     ChromeButton(R.drawable.ic_workspace_close,stringResource(R.string.model_close),enabled) {scene.closeWindow(window.id)}
                 }

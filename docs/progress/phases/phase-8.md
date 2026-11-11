@@ -1,6 +1,6 @@
 # Phase 8：可发布包、升级恢复与供应链
 
-> 更新：2026-11-05；TODO 格式版本：1
+> 更新：2026-11-08；TODO 格式版本：1
 > 阶段状态：进行中
 
 ## 目标与边界
@@ -30,8 +30,8 @@ Guest的/etc/spatialdesktop/.environment-version保存固定双语声明和日�
   - 优先级：P0
   - 依赖：P8-001
   - 验收：双语声明和日期版本严格识别；缺失/修改/未知版本或Host不一致拒绝全部更新；已有环境重新打开时只读检测版本，发现更新先显示来源及目标并询问，同意后才下载和执行，稍后不写版本；单PRoot顺序安装、逐包原子记版，失败停止且无自动回滚；覆盖跨版、重复、中断、低空间、用户数据保留及全部支持起点。
-  - 进展：2026-11-05｜261105完整包将初始目标逐个安装、校验并立即添加/验证IgnorePkg，共24段；已有完整来源仅补保护，不重铺环境或恢复卸载应用。唯一补丁Debug已构建并仅安装，覆盖证据pending、Release保持门控；未启动/运行测试或提交，原操作待用户复验。
-  - 证据：[执行与覆盖规范](../../guides/PATCH-AND-APK-BUILD.md)；[单包构造与范围](../../research/device-validation-phase8.md#单包261105构造与逐目标保护)
+  - 进展：2026-11-08｜原升级失败与新装base-image获取失败分别待定位，261105覆盖仍pending。已补共享下载逐源阶段/状态/错误链及工作流run_id/download_id关联，保持补丁、版本和校验合同；Debug编译与保数据不启动安装完成，待用户手动触发取证，不把日志增强当原故障通过。
+  - 证据：[下载诊断交付](../../research/device-validation-phase8.md#下载逐源诊断与错误链静态交付)；[原失败现场](../../research/device-validation-phase8.md#旧环境升级与清数据后初始化重复失败)；[执行规范](../../guides/PATCH-AND-APK-BUILD.md)
 
 - [ ] `P8-003` 信任与执行边界审核
   - 状态：待办
@@ -78,8 +78,8 @@ Guest的/etc/spatialdesktop/.environment-version保存固定双语声明和日�
   - 优先级：P0
   - 依赖：P8-001
   - 验收：取得多条长期保留20260815原始字节的国内固定直链并完整核对829367415字节及固定SHA-256；大陆无VPN可达；未安装时依次换源，损坏不解包；Debug与Release可完整核验并复用授权共享缓存，Debug另可读取可选公开预置材料；有效/异常/中断环境正确区分，APK和补丁升级均不重制或覆盖rootfs。
-  - 进展：2026-11-04｜无代码静态预置材料保留为可选迁移来源；新增统一共享目录、本机文件访问联动及统一下载后写回，Debug与Release代码共用。Debug/模块/规格编译通过，尚未启动或运行测试，实际跨包复用及初始化待用户手测；详见P8-011。
-  - 证据：[固定镜像规范](../../guides/PATCH-AND-APK-BUILD.md#固定基础rootfs)
+  - 进展：2026-11-08｜旧版40.055秒在IMAGE/base-image报ArtifactUnavailable、0/24段。已按来源记录host/HTTP/阶段/字节/偏移/耗时和安全异常类别，保留cause/suppressed及实际errno；诊断Debug已仅安装，固定镜像/SHA未变，无新增重试或TLS绕过，原传输原因及日志实际输出待用户手测。
+  - 证据：[逐源日志交付](../../research/device-validation-phase8.md#下载逐源诊断与错误链静态交付)；[首次获取失败现场](../../research/device-validation-phase8.md#旧环境升级与清数据后初始化重复失败)；[固定镜像规范](../../guides/PATCH-AND-APK-BUILD.md#固定基础rootfs)
 
 - [ ] `P8-009` 初始化预取调度与真实进度
   - 状态：进行中

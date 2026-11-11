@@ -1,5 +1,25 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## 空间桌面二轮交互反馈与只读取证
+
+2026-11-10 21点，用户继续手动测试Full Stage：拖动空间工作台后首次点击首页最近应用无响应，成功一次后后续可用；文件管理器先进入无界、终端再预览加入时，已有文件管理器未让位且出现重复灰色候选；选中终端后区域底条难以拖动，切回Host文件管理器后可拖；单排不同尺寸成员出现不同俯仰；管理菜单在右侧受邻窗遮挡、成员缺少直观边角尺寸入口。用户要求这轮只深入调研、修订设计并形成完整实施Plan，另授权经USB和Windows ADB读取现有日志；Agent没有重放操作、启动/停止应用、注入输入、截图、构建或安装。
+
+只读Windows ADB确认当前应用进程存在，并读取已有私有结构化JSONL。当前进程记录在本地21:00:47.339首页ready、21:00:47.340沉浸切换completed，21:00:57.586开始Guest会话；不能据此证明首次失败的点击曾送达。21:03:04～21:10:10共13组Linux主键按下/抬起全部配对，排除了“这些已记录Linux点击普遍缺Up”的说法，但日志没有Host首次点击、区域抓取拒绝原因或捕获释放轨迹，仍不能证明原两种输入故障同因。21:02:51 Host准备1175×783、21:04:34 Linux准备1566×951、21:10:23 Host准备1790×783均记录accepted与PREVIEW；accepted不代表首帧或转换成功。
+
+采集时logcat的约21:17:39短窗口持续出现SDK `Entity ConvertPositionTo`及`TriangleHitInfo: The object is invalid`，记录与用户原失败时刻不重合，不能直接认定是首次点击/底条故障根因，也不以压制日志修复输入。未重新读取安装包摘要、系统build或完整性能数据；SDK以工程BOM6.1.9为准，目标系统沿既有6.3.0记录，不补造当前固件或APK身份核验。
+
+正式交互合同与逐文件静态调查、根因证据等级、实施顺序及用户手测矩阵见[二轮可用性Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)。本轮只完成文档设计，不标输入、光学、动画、尺寸或性能通过；Release、G0～G6和已有阶段退出边界不变。临时导出仅存项目忽略的tmp，不记录输入正文、眼手位姿或业务文件内容。
+
+同一既有JSONL的IME生命周期还记录该Linux窗在21:01:01～21:10:10多次`connection purpose=13`、`cursor-target`及`cursor-anchor windowFocus=true`；这证明该窗有文本输入链路活动，但没有与区域拒绝逐操作关联，不证明当时正在组合或软键盘可见。`editor-ready accepted=false`不能解读为正文GPU未就绪；本轮未为此追加现场操作或重采。
+
+静态终审另确认`controlPointer`的非拖动窗口控制Up只清controlPress，而同分支区域Up会finish捕获，窗口捕获依赖受handled分支约束的Final兜底；这是需补齐的原路终态缺口，尚不能据此断言用户首击现场就是租期残留。纯导航计划当前还把未变尺寸的正文一并置为preparing，新点击居中需在保留真实帧认证的前提下拆开纯位姿与内容准备，避免新增连续点击路径吞输入；本轮均未改代码或重放。
+
+同日按[二轮Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)完成代码实施：上述两处缺口已修（控制Up按原指针/窗口结束捕获；同尺寸纯视口变化不再生成正文准备集合），另实施区域位姿门拆分、抓手自身就绪、确认点击居中、真实成员让位、底栏与下方菜单、区域三面拆分、直立投影、统一首次尺寸、连续边角草稿与眼动阻尼。`:app:assembleDebug`、`checkModuleBoundaries`、窗口host主源码与单测源码编译通过；APK 96125069字节，SHA-256 `cae669c5…`，经既有Windows ADB桥保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；实体pinch、光学直立、菜单可读性、拖角手感、眼动缓动及首次点击仍待用户手测，不因构建/安装提升Gate。
+
+用户随后复测：文件管理器在前时点击后面的首页无反应，拖动首页后可点；打开Firefox、无界预览后点应用即闪退。只读crash缓冲确认`FATAL EXCEPTION: main`（PID10302，22:21:00.965）为`java.lang.IllegalStateException: duplicate component instance: region-bar-1`，栈顶`ShellComponents.register`←`ModelHostRaster.<init>`←`ShellRegionBar`；崩溃前750ms刚记录Firefox加入的`desktop_content_preparation`（1566×1231），与模式提交后区域底栏首次组合一致。原因是新区域底栏/菜单组件键与Host raster自注册键同名，已改`region-bar-component-*`/`region-menu-component-*`。
+
+首页点击在现有JSONL中没有`input_rejected`，未走到raster/捕获拒绝；`ModelHostedSurface`的手势以`blocked`为key，正文就绪/模态/resize阶段变化会重启手势并取消刚按下的点击。现手势key只保留`(scene, window.id)`，`blocked`逐事件读取；被该门消费时记录`host_body_blocked`（modal/phase/ready/visible），并补`content_capture_busy`、`content_surface_unattached`。首页原故障仍待用户复现一次由日志确认，不标已解决。修复后Debug/模块边界/单测源码编译通过，APK 96126701字节、SHA-256 `0b8990dc…`，保留数据不启动安装；未运行测试或设备操作。
+
 ## Full场景渐变放慢与沉浸度锁定静态评估
 
 2026-11-05，P6-040-I07/I08。用户要求透视稳定后锁定、虚拟环境前解锁，并判断是否因切锁卡顿；同时认为前版360ms渐变过快。本轮仅修改环境渐隐/渐显时长，由每段360ms改为650ms，曲线、显示帧时钟、候选准备/挂载、取消及旧景恢复不变；摘要新增fade_duration_ms。静态逐字归一比对确认该源码除时长及诊断字段外无行为变化，未实现或假装实现系统动态锁定。

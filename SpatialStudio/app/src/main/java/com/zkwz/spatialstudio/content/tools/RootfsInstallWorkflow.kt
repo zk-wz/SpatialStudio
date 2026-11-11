@@ -220,9 +220,15 @@ class RootfsInstallWorkflow(
     }
 
     private fun markInterrupted(request: Long, failure: Exception? = null) = change(request) {
-        if (failure != null) StructuredLog.event(LogLevel.ERROR, Component.ROOTFS_MANAGER,
-            Events.ENVIRONMENT_VERSION_CHECK, result = "error", fields = mapOf(
-                "step" to it.phase.name, "reason" to failure.javaClass.simpleName))
+        if (failure != null) {
+            val transfer = failure.cause as? com.zkwz.spatialstudio.download.ArtifactTransferFailure
+            val fields = mutableMapOf("run_id" to request.toString(), "step" to it.phase.name,
+                "reason" to failure.javaClass.simpleName,
+                "cause_chain" to com.zkwz.spatialstudio.download.artifactFailureClasses(failure))
+            transfer?.let { context -> fields["download_id"] = context.diagnostic.downloadId.toString() }
+            StructuredLog.event(LogLevel.ERROR, Component.ROOTFS_MANAGER,
+                Events.ENVIRONMENT_VERSION_CHECK, result = "error", fields = fields)
+        }
         if (failure is com.zkwz.spatialstudio.download.ArtifactLocalUnavailable) {
             return@change it.copy(phase = RootfsInstallPhase.FAILED, cacheUnavailable = true,
                 message = "调试共享缓存无法读取或校验失败，已停止，未联网下载。请重新准备调试缓存。")

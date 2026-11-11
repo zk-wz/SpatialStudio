@@ -6,12 +6,32 @@ import androidx.compose.ui.unit.IntSize
 internal class LinuxWindowSizingState(sizing: LinuxWindowSizing) {
     private var natural = sizing.normalized()
     private var transientTarget: IntSize? = null
+    /** Last logical size that really swapped a frame; null until the first real frame. */
+    private var committed: IntSize? = null
 
     val effective: LinuxWindowSizing
         get() = transientTarget?.let { natural.withTransientOverflow(it.width, it.height) } ?: natural
 
+    /**
+     * Cold restore uses the last really committed presentation, never a requested target or the
+     * host-created Surface size. Constraints stay those currently reported by the app.
+     */
+    val restorable: LinuxWindowSizing
+        get() = committed?.let { size ->
+            natural.copy(
+                width = size.width.coerceIn(natural.minWidth, natural.maxWidth),
+                height = size.height.coerceIn(natural.minHeight, natural.maxHeight),
+            )
+        } ?: natural
+
     fun updateNatural(sizing: LinuxWindowSizing) {
         natural = sizing.normalized()
+    }
+
+    /** A real swap certified this logical target; only this updates the recovery baseline. */
+    fun onPresentationCommitted(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        committed = IntSize(width, height)
     }
 
     fun requestResize(width: Int, height: Int, transientOverflow: Boolean) {

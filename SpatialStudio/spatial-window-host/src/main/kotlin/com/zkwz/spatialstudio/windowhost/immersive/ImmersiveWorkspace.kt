@@ -102,6 +102,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     LaunchedEffect(scene,touchpadSpeed) {scene.touchpadScrollPercent=touchpadSpeed}
     val gazeCursor by provider.immersiveGazeCursorEnabled.collectAsState(false)
     LaunchedEffect(scene,gazeCursor) {scene.gazeCursorEnabled=gazeCursor}
+    val freeChromeAlways by provider.immersiveFreeChromeAlwaysVisible.collectAsState(false)
+    LaunchedEffect(scene,freeChromeAlways) {scene.freeChromeAlwaysVisible=freeChromeAlways}
     environments?.let { ImmersiveEnvironment(scene, it) }
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
@@ -164,7 +166,8 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     SideEffect {contents.retain()}
     val latestOpenApplications=rememberUpdatedState(onOpenApplications)
     SideEffect {scene.workbenchContent={ModelWindowList(scene) {latestOpenApplications.value()}}}
-    val regionContent: @Composable ()->Unit=remember(scene) {{ShellRegionControls(scene,scene.region)}}
+    val regionBarContent: @Composable ()->Unit=remember(scene) {{ShellRegionBar(scene,scene.region)}}
+    val regionMenuContent: @Composable ()->Unit=remember(scene) {{ShellRegionMenu(scene,scene.region)}}
     val mount: (com.pico.spatial.core.container.SpatialViewContent,com.pico.spatial.ui.foundation.content.SpatialViewAttachments)->Unit=
         remember(scene,chromeSize) {{_,attachments ->scene.mount(attachments,chromeSize)}}
     PicoTheme {
@@ -180,7 +183,9 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                             if(!scene.uiInput.ignoresSourceSample)scene.raw(event,contentEvents=!handled)
                             if(handled)event.changes.forEach {it.consume()}
                             awaitPointerEvent(PointerEventPass.Final)
-                            if(!handled) {scene.finishRaw(event);scene.uiInput.finishSpatial(event)}
+                            // A terminal event always reaches the owner that accepted its Down; the
+                            // Initial pass only decides whether a new capture may start.
+                            scene.finishRaw(event);scene.uiInput.finishSpatial(event)
                         }
                     }
                 }
@@ -207,8 +212,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                             alignment=AttachmentPanelComponent.Alignment.CENTER,content=contents.chrome(window,part))
                     }
                 }
-                if(scene.placementReady && scene.region.active)AttachmentPanel(scene.region.controlsKey,size=scene.region.controlSize,
-                    alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionContent)
+                if(scene.placementReady && scene.region.active) {
+                    AttachmentPanel(scene.region.barKey,size=scene.region.barSize,
+                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionBarContent)
+                    if(scene.region.menuOpen)AttachmentPanel(scene.region.menuKey,size=scene.region.menuSize,
+                        alignment=AttachmentPanelComponent.Alignment.CENTER,content=regionMenuContent)
+                }
                 if(scene.placementReady)scene.desktopPresentation.cards.forEach {card ->
                     AttachmentPanel(card.key,alignment=AttachmentPanelComponent.Alignment.CENTER,content=card.content)
                 }

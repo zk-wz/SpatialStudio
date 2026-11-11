@@ -20,6 +20,64 @@ internal enum class ShellInputOwner { CONTENT_LINUX, CONTENT_HOST, CONTENT_SCROL
  * explicitly verified transport event for that owner) refreshes the lease; unrelated hover or a
  * competing pointer never does.
  */
+/**
+ * Classifies one primary contact as a confirmed click. Only the same pointer, still pressed, with no
+ * drag, scroll or cancel becomes a click; hover, keyboard focus and programmatic activation never do.
+ * The tracker carries no layout or focus state, so it can be shared by the host and guest transports.
+ */
+internal class MemberClickTracker(private val slopM: Float = .012f) {
+    private var owner: ShellInputOwner? = null
+    private var window: WindowId? = null
+    private var pointer = -1L
+    private var startX = 0f
+    private var startY = 0f
+    private var moved = false
+
+    /** Coordinates are window-local metres; one physical slop applies at every raster scale. */
+    fun down(owner: ShellInputOwner, id: WindowId, pointer: Long, xM: Float, yM: Float) {
+        this.owner = owner; this.window = id; this.pointer = pointer
+        startX = xM; startY = yM; moved = false
+    }
+
+    fun move(owner: ShellInputOwner, pointer: Long, xM: Float, yM: Float) {
+        if (this.owner != owner || this.pointer != pointer || window == null) return
+        val dx = xM - startX; val dy = yM - startY
+        if (dx * dx + dy * dy > slopM * slopM) moved = true
+    }
+
+    /** Only the contact that produced this press can be ended by it. */
+    fun cancel(owner: ShellInputOwner, pointer: Long) {
+        if (this.owner != owner || this.pointer != pointer) return
+        clear()
+    }
+
+    /** Global terminals (source switch, pause, scene close) are the only owner-less cancel. */
+    fun cancelAll() = clear()
+
+    /** Returns the confirmed window once, then clears the contact. */
+    fun up(owner: ShellInputOwner, pointer: Long): WindowId? {
+        if (this.owner != owner || this.pointer != pointer) return null
+        val id = window.takeIf { !moved }
+        clear()
+        return id
+    }
+
+    private fun clear() {
+        owner = null; window = null; pointer = -1L; moved = false
+    }
+}
+
+/**
+ * One physical operation has one owner, independently of which transport delivers later packets.
+ *
+ * A capture is leased. SDK transports can silently stop producing samples without ever sending
+ * Up/Cancel; a lease keeps such a capture from owning the workspace forever. The lease is a
+ * deliberately conservative safety bound on how long an operation may run **without any sample
+ * belonging to it**, not a measurement of tracking loss: a user can hold still with no MOVE and
+ * is still present. Only a packet that matches the captured owner/pointer/window (or an
+ * explicitly verified transport event for that owner) refreshes the lease; unrelated hover or a
+ * competing pointer never does.
+ */
 internal class ShellInteraction(
     private val idleTimeoutNanos: Long = DEFAULT_IDLE_TIMEOUT_NANOS,
 ) {
@@ -72,6 +130,14 @@ internal class ShellInteraction(
     fun finish(owner: ShellInputOwner, window: WindowId?): Boolean {
         val held = capture ?: return false
         if (held.owner != owner || held.window != window) return false
+        clear()
+        return true
+    }
+
+    /** Pointer-precise terminal: a late packet of an older contact cannot end a newer capture. */
+    fun finish(owner: ShellInputOwner, window: WindowId?, pointer: Long): Boolean {
+        val held = capture ?: return false
+        if (held.owner != owner || held.window != window || held.pointer != pointer) return false
         clear()
         return true
     }

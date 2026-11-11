@@ -1,5 +1,72 @@
 # Phase 8：环境安装、补丁与升级恢复
 
+## 下载逐源诊断与错误链静态交付
+
+2026-11-08，P8-002/P8-008。用户指出下载失败缺少原始日志违背既有约定，要求直接补齐。现已在共享ArtifactDownloader补全阶段诊断与原始错误传播，接入环境镜像/补丁、空间环境及应用合集的共享分卷下载入口；离线缓存迁移不新增网络行为，不改动旧版单文件目录传输实现。
+
+统一事件artifact_transfer按进程内download_id、成品SHA、卷号、来源序号、原候选host及当前请求host关联连接、响应、重定向与终态；记录阶段、HTTP状态、声明长度、请求偏移、实收字节和单调耗时。阶段/响应为INFO，失败为WARN并沿既有统一日志及时落盘，不按读取块刷日志。headers的ok仅表示收到响应；complete的ok表示该来源文件已通过卷SHA并发布，不代表整个环境已安装。
+
+每次失败保留原始IOException及不可变上下文；候选耗尽后保持完整性优先、全部缺失及普通不可用的原分类，以匹配分类的代表失败作为cause，其余失败放suppressed。初始化失败事件增加run_id、download_id及错误类别链，可回到对应来源；包下载公共包装同样保留cause。取消直接传播，不增加安装重放、换源次数、兼容特判或校验降级。
+
+诊断仅记录host、状态、长度、偏移、字节数、异常类链、独立根因类、最多4帧代码位置及标准证书原因；Android桥补实际errno与名称。异常链有界且根因另存，避免统一字段长度截断把深层类别一并丢掉；不输出完整URL、签名query、Location、请求头、响应/文件正文、异常message或私有路径。使用原StructuredLog/JSONL，无新日志线程、磁盘链路或第三方依赖。
+
+```bash
+source scripts/lib/linux-common.sh && configure_java_proxy && bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug :artifact-download:compileTestKotlin :app:compileDebugUnitTestKotlin :package-manager:compileDebugUnitTestKotlin checkModuleBoundaries --console=plain
+```
+
+Debug构建、共享下载/app/package-manager回归源码编译、模块边界及42项JNI检查通过，未执行测试。新回归源码覆盖多源耗尽后的完整原因保留、分类代表原因/优先级和签名输入不进入诊断字段；不以模拟异常用例代替设备DNS/TLS/HTTP结果。静态检查确认新诊断类型、平台桥及事件已进入APK，固定rootfs身份/候选与261105选择未变。
+
+最终APK96036186字节，SHA-256 `2752bf1b6d0aa970696e388b2b2ad54115633d7a30874c8b76a5fdd14af9e8fb`，经既有Windows ADB桥调用项目安装助手，allow_data_reset=false/start=false；设备base摘要与成品一致。保留数据，不启动应用、初始化、Guest或模拟器，不运行设备测试或清理用户失败现场；未做Release或提交。
+
+下一步由用户手动打开并点击一次开始/重试，失败后保留页面，不再清数据；Agent只读取得本轮artifact_transfer与带download_id的工作流事件，按实际异常确定设备传输责任。日志增强与原环境故障解决分别验收：新日志运行可用性、原下载故障、已有环境升级是否同因及完整初始化均尚未证明。
+
+## 环境准备失败定位为设备 DNS 不可用
+
+2026-11-08，P8-002/P8-008。用户在诊断Debug内手动触发初始化并明确要求验证“卸载重装”，Agent只做只读日志、设备网络探测、一次同包卸载重装及该轮最小复现。安装包为Debug，SHA-256 `2752bf1b6d0aa970696e388b2b2ad54115633d7a30874c8b76a5fdd14af9e8fb`，设备PICO OS 6.3.0。以下结论限于基础镜像获取前的域名解析，不覆盖补丁执行与Guest。
+
+| 运行 | 候选 | 阶段 | 耗时 | 偏移/实收 | 异常链 |
+|---|---|---|---|---|---|
+| 12:57:36 UTC | mirrors.nju.edu.cn | connect | 10017ms | 0/0 | UnknownHostException > GaiException |
+| 12:57:46 UTC | mirrors.bfsu.edu.cn | connect | 10011ms | 0/0 | 同上 |
+| 12:57:56 UTC | mirrors.hit.edu.cn | connect | 10010ms | 0/0 | 同上 |
+| 12:58:06 UTC | gitcode.com | connect | 10011ms | 0/0 | 同上 |
+| 13:15:12 UTC（卸载重装后） | 同上四个候选 | connect | 各约10010ms | 0/0 | 同上 |
+
+失败点为`Inet6AddressImpl.lookupHostByName:156`，未产生HTTP状态、TLS或字节传输；两次运行均以`initialization_progress`的IMAGE/base-image/FAILED、0/24及`environment_version_check`的ArtifactUnavailable结束。卸载重装前后失败位置、耗时和候选顺序完全一致，下载私有缓存为空、rootfs为ABSENT，不存在可续传的`.partial`或etag。
+
+设备侧只读核对：wlan0已连接且VALIDATED，DHCP DNS仅`192.168.1.1`，private_dns为off、无VPN、无http代理；`ping 223.5.5.5`正常（34ms），但`ping www.baidu.com`及四个候选域名均unknown host；向`192.168.1.1:53`的UDP查询超时无响应、TCP 53拒绝，同网关TCP 80可连；向`223.5.5.5:53`的同一查询返回正常响应，四个候选域名均可解析。系统logcat同时段其它进程报`EAI_NODATA`，故不是本应用UID、权限或数据问题。
+
+卸载重装仅删除当时61K应用私有文件（rootfs ABSENT、Linux home为空），未涉及用户数据；重装后应用已启动并再次失败，未进入解包、补丁或Guest。
+
+按用户授权改为设备静态DNS：在系统WLAN设置把已连接的602-5G由DHCP改为静态，IP 192.168.1.6、网关192.168.1.1、前缀24、DNS1 223.5.5.5、DNS2 119.29.29.29，其余不变；专用DNS保持关闭。adbd无root，`ndc resolver setnetdns`被拒，`cmd wifi`无DNS参数，专用DNS指向数字IP时netd收到空tlsServers，均不能替代该设置。保存后`DnsAddresses`为223.5.5.5/119.29.29.29，`ping gitcode.com`及三个镜像域名全部解析成功。
+
+修复后在原进程重试（download_id=2）：nju的connect耗时459ms，headers收到HTTP 200及829367415字节；base-image下载完成后SHA校验通过，13:47:26 rootfs进入READY并由admission接受260815。随后261105成品下载1422919680字节、解包校验后24个进度段全部DONE（overlay、configuration、session、repository、keyring、trust、四个默认入口的install/protect、GPU、tools、credentials、upgrade-exclusions及catalog），13:52:45 completed_steps为24/24，environment-version.json记录261105，rootfs/usr/bin中存在firefox、imv、mousepad与foot。本轮未启动Guest应用或检查窗口，默认入口的实际运行仍待用户手动验证。网关DNS恢复后可把该网络改回DHCP；当前静态地址与原有DHCP地址相同（192.168.1.6）。
+
+## 旧环境升级与清数据后初始化重复失败
+
+2026-11-08，P8-002/P8-008。用户报告此前多次暂缓更新，本次同意后出现“环境安装或升级失败”，数次自行清数据重装仍失败，并说明问题早已存在，不归因于窗口修订。初读时数据已空、没有对应日志；随后用户选择手动触发、Agent只读日志，并完成一次触发。以下新证据只覆盖这次全新初始化，原先已有环境升级的失败步骤不能反推。
+
+安装包仍为Debug，SHA-256 `abb161d1abd9f8e1631598dc7029da3d03c108fef7ba9022f9b6ddc5af5caded`。本次JSONL共14条；UTC12:07:34记录rootfs_state=ABSENT，UTC12:08:16.577992记录initialization_progress的stage=IMAGE、segment=base-image、state=FAILED、completed_steps=0/total_steps=24、elapsed_ms=40055；随后environment_version_check记录step=INSTALLING、reason=ArtifactUnavailable。下载私有缓存为空，未进入rootfs提取、任何补丁步骤、Guest会话或版本提交，不能归为261105脚本失败或已安装Linux树损坏。可选Debug缓存包不存在是正常网络回退条件，不是本次错误。
+
+源码定位到ArtifactDownloader.obtainVerified：网络获取依次尝试四个候选；任一完整成功即可继续，完整性失败及全部404/410有独立分类，其余IO失败耗尽候选后归为ArtifactUnavailable。各镜像IOException被丢弃，汇总异常无cause；RootfsInstallWorkflow又只记录异常类名，因此本次现存日志无法区分DNS、TLS、连接超时、HTTP拒绝或传输读写失败。EnvironmentFailureRecovery对多个失败阶段共用恢复标题，不表示清数据可修复，也不应据该标题判断rootfs损坏。
+
+静态比对最终APK内assets/environment-patches/downloads.json，rootfs artifact与versions/rootfs-download.json完整一致，大小829367415及固定SHA-256未变，候选仍为南大、北外、哈工大及GitCode保底。应用INTERNET权限已授予，设备有活动默认网络；Debug信任配置只对127.0.0.1指定开发CA，未把该CA全局套到公共HTTPS。应用日志未保留相关网络异常或镜像逐项原因；系统DNS转储没有提供对应查询记录，以上不能证明设备当时连接成功。
+
+主机匿名有界GET（Android风格User-Agent、Accept-Encoding: identity，每源最多读取512字节后关闭）结果如下，**不是目标设备下载或完整SHA-256证据**：
+
+| 候选主机 | HTTP | Content-Length |
+|---|---|---|
+| mirrors.nju.edu.cn | 200 | 829367415 |
+| mirrors.bfsu.edu.cn | 403 | 未取得归档长度 |
+| mirrors.hit.edu.cn | 200 | 829367415 |
+| gitcode.com | 200，经重定向 | 829367415 |
+
+261105补丁公开直链的主机匿名GET也返回200及1422919680字节长度，但当前失败尚未到补丁下载/执行，不能拿该结果替代rootfs获取证据。HEAD返回401而GET成功，不能把HEAD当成制品不可下载的结论。三个补丁起点的覆盖仍pending；历史261103重复启动PRoot缺陷及修订不用于本次归因。
+
+当前结论：这次重装明确卡在基础镜像获取层，重复清数据只会再走同一路径；不能说已定位设备侧具体网络原因，也不能说所有镜像下架、包已损坏或放宽校验即可修复。旧版丢失的逐源异常无法从该现场恢复；现已交付[保留原因的诊断Debug](#下载逐源诊断与错误链静态交付)，待用户手动触发再读取，不自动重试、清数据、修改版本、关闭TLS/摘要校验或重制rootfs。
+
+初轮Agent仅静态读取、Windows ADB只读状态/日志及主机有界HTTP读取，没有实施运行修复；后续日志增强的代码、构建和仅安装证据见上节。用户原手动初始化失败保持归档；原升级失败、最终设备传输原因、完整初始化与Release/G0～G6仍未证明。
+
 ## 旧补丁远端附件下架与唯一新包核对
 
 2026-11-05，P8-001。用户在已知旧两包尚未下架及新包已发布的前提下，明确要求删除另外两个补丁及对应GitCode链接、当前APK只使用新包。本轮范围固定为CookedMelon/SpatialStudioApp的patches-261102-1和patches-261103两个上传附件；删除前完整列出文件、版本、字节数、公开直链、已发布SHA-256、无当前消费引用及无登记正式APK保留配置的依据，并按本轮明确授权执行。未盘点或删除其他类别、附件、Release或Tag。

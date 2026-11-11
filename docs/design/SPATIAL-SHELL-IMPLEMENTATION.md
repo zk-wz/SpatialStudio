@@ -1,8 +1,12 @@
 # Spatial Shell 实施映射
 
-> 更新：2026-11-08。本文记录当前代码职责、真实边界与已知未闭合项，不是功能完成或设备通过声明。目标分别见[空间桌面产品与交互](SPATIAL-DESKTOP.md)和[Spatial Shell架构](SPATIAL-SHELL.md)；历史任务追溯见[Shell专项](../progress/phases/phase-6-shell.md)，运行事实见[真机分册](../research/device-validation-phase6.md)。当前版本 SDK BOM 为 6.1.9、Android API 36。
+> 更新：2026-11-10。本文记录当前代码职责、真实边界与已知未闭合项，不是功能完成或设备通过声明。目标分别见[空间桌面产品与交互](SPATIAL-DESKTOP.md)和[Spatial Shell架构](SPATIAL-SHELL.md)；历史任务追溯见[Shell专项](../progress/phases/phase-6-shell.md)，运行事实见[真机分册](../research/device-validation-phase6.md)。当前版本 SDK BOM 为 6.1.9、Android API 36。
 
 ## 当前实施状态
+
+2026-11-10 21点反馈已形成[二轮可用性Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)，本轮只读调研与文档修订，未实施运行代码。下文“普通输入焦点不导航、管理成员只保留紧凑标题、所有候选灰色、右侧管理面”等是当前源码事实，不是继续实施的目标；目标现改为确认点击终态后的无界居中、成员菜单/整理/关闭底栏、下方菜单、已有成员真实让位、新成员灰候选、直立姿态和连续缩放释放吸附。不要将下面历史交付段落作为新语义验收依据。
+
+新调查确认`ShellRegionPresentation.visibleManagedMembers`仍把`ModelImeEndpoint.active→LinuxImeView.inputActive`当作整组位姿移动阻塞，后者实际是Guest文本输入enable；该静态语义错配与用户Host/Linux焦点差异吻合，但缺现场拒绝状态，唯一运行根因未证明。首页首击仍待定位；本轮Windows ADB只读证据与未证明项见[分册](../research/device-validation-phase6.md#空间桌面二轮交互反馈与只读取证)。新实现必须同步本映射、调用者及指南，不能只改UI文案或删像素/捕获认证。
 
 三状态桌面及配套的元数据、策略、转换、调度、组件、驻留、Host 会话、区域界面、设置与 Debug 桌面入口已按新职责写入代码；同一 `WindowId` 在自由、无界、聚焦与停放之间保持业务身份，桌面只拥有拓扑，不复制注册表事实。
 
@@ -192,11 +196,79 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 同时清理本轮产生的死重量：删除无引用的 `ModelControlDimensions.HANDLE_WIDTH_M/HANDLE_HEIGHT_M` 与 `ModelContours.handle`；自由窗折叠把手复用已有并有测试覆盖的 `ShellFrameLayout.metrics().handleVisual`，不再手工重算同一矩形；整组抓手的栅格元数据与 512×64 贴图对齐；整理菜单挂载条件补上非管理成员判断，避免角色切换后残留旧菜单。
 
+## 2026-11-10 二轮交互实施：输入域、直立布局、真实让位与连续尺寸
+
+按[二轮可用性Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)实施，运行代码已修改并完成Debug构建与保留数据不启动安装；未启动应用、未注入输入、未运行JVM测试，运行与光学仍待用户手测。
+
+输入与焦点：`shellRegionDragBlocked`只保留modal、Guest拖放和进行中尺寸事务，普通Linux文本输入enable不再阻止整组位姿移动；分隔条仍走自己的结构编辑门。区域抓手就绪改由胶囊自身`handlePrepared`认证，导航、底栏和菜单各自认证自己的Host raster；`ShellComponents`新增`MEMBER_RESIZE`、`REGION_MENU`，`REGION_HANDLE`改读`handleReady`。非拖动窗口控制Up现在按原指针/窗口结束`WINDOW_FRAME`捕获，Final pass只作幂等兜底。新增`MemberClickTracker`区分确认点击与拖动/滚动/取消，Host、Guest与标题共用；`memberConfirmed`只排latest-wins居中意图，`memberPressed`在按下时冻结该成员正在进行的导航，`ShellTransitionCoordinator`对同尺寸纯视口变化不再生成正文准备集合。
+
+布局与尺寸：平铺成员pitch恒为0；`freshReference`与区域抓取改用水平朝向，成员与整组保持垂直地面。`ShellDesktopDefaults`新增`DEFAULT_COLUMN_CELLS=28`，正文最大高由20格调至22格；新列取统一宽，新槽优先取该行剩余容量，`ShellDesktopController`的fresh join改为一窗一新列，已提交跨度/有效记忆优先，`allowResize=false`仍保持真实像素。
+
+预览与提交：`shellDesktopCandidateSpecs`接收当前已展开成员集合，已有成员不再生成GHOST而由`presentPreview`通过统一调度器移动真实窗口，新加入/未展开目标仍画灰候选，GRID包络覆盖全部目标。`prepareHandoff`只淡出真正离开可见集的成员，`publish`只对本次淡出的成员做分阶段揭示；取消/替换从当前呈现回到已提交计划，应用从预览位置续接，不提前改归属或真实尺寸。
+
+底栏与区域：自由窗底栏为返回/最小化/菜单/置顶/关闭，管理成员为菜单/整理/关闭；`WINDOW_ACTIONS`对管理成员恢复曝光，`chromeExposure`不再整体隐藏管理左右段。窗口菜单改为`ModelPanelAnchor.BOTTOM`并按底栏下沿`bottomGapM`定位。区域面拆为右侧紧凑导航（上一/下一窗口、上一/下一区域）、底部共享条（菜单/整理）和其下管理菜单（总览/居中/回到面前、成员索引、应用/取消）；三者各有raster、anchor与occlusion。
+
+眼动与缩放：`ShellWindowFrame`的可见高亮改为独立阻尼点（4cm容差、90ms停留、ω=9），原始命中与近手确认不延迟，固定点阵不随滤波位置平移。管理成员四角在无界模式进入连续尺寸草稿：只改外几何与灰色替身，正文alpha置0且不写sizing/revision/偏好；松手吸附最近合法格并提交一次`ResizeMemberSpan`（宽高联合），随后走原真实首帧事务。聚焦成员复用成熟自由缩放（连续、一次提交，且`commitFreeLayoutIfResized`对managed直接返回）。分隔条保留逐格预览、松手一次应用，未改为连续草稿。
+
+诊断：新增去重的`input_rejected`事件（reason/focus/capture owner），用于首次Host拒绝与区域抓取拒绝；不记录坐标、正文或眼手位姿。
+
+验证：`:app:assembleDebug`、`checkModuleBoundaries`、窗口host主源码与单测源码编译通过；APK 96126701字节，SHA-256 `0b8990dc…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入、未截图；首次点击唯一根因仍未证明，实体pinch、光学直立、菜单可读性、拖角手感与眼动缓动均待用户手测。
+
+同日用户复测报告两处故障，已按crash缓冲与既有事件修复：
+
+- 加入无界并应用时闪退。crash缓冲为`java.lang.IllegalStateException: duplicate component instance: region-bar-1`，栈顶`ShellComponents.register`←`ModelHostRaster.<init>`←`ShellRegionBar`。新区域底栏/菜单的组件键与`ModelHostRaster`以raster key自注册的组件键同名；现改为`region-bar-component-*`/`region-menu-component-*`，raster key仍只归Host raster。
+- 文件管理器在前时点击后面的首页无反应，拖动首页后可点。现有JSONL没有`input_rejected`，说明未走到raster/捕获拒绝；`ModelHostedSurface`的`pointerInput`以`blocked`为key，正文就绪/模态/resize阶段抖动会重启手势并取消刚按下的点击。现key只保留`(scene, window.id)`，`blocked`以`rememberUpdatedState`逐事件读取；被该门消费时记录`host_body_blocked`及modal/phase/ready/visible，另补`content_capture_busy`与`content_surface_unattached`。根因尚需用户复现一次后由该日志确认，不宣称已解决。
+
+## 2026-11-10 三轮修复：点击终态、真实绘制边界、整理角标与连续尺寸
+
+按本轮用户反馈实施，运行代码已修改并完成Debug构建与保留数据不启动安装；未启动应用、未注入输入、未运行JVM测试，运行与手感仍待用户手测。
+
+输入终态：`MemberClickTracker`改为带`ShellInputOwner`与pointer的接触，只有产生该按下的传输可以更新或终结；Host在`ModelHostRaster.inputPointMeters`把raster像素按各轴像素/米比换成窗口局部米制，Guest按正文局部米制分类，`.012m`物理门槛不再被像素值放大。Guest正常抬手不再先`releaseButtons`取消分类，统一走`finishGuestContact`；Host空间、鼠标与Final fallback共用`finishHostContact`，先投递View的Up/Cancel再结算一次确认，Cancel与按住滚动不产生点击。`ShellInteraction`新增pointer精确`finish`；`ModelHostedSurface`用已接受Down的pointer保护后续Move/Up，blocked只拒绝新按下；`ModelHostRaster`降为VISUAL_ONLY只撤新命中，`ShellWindowFrame`失曝光只结束该控件自己的操作，不再按窗口取消正文输入。新增`input_contact`与`desktop_center`两条DEBUG因果事件，用contact_id贯通Down/终态，记录target/门控/投递/取消原因与Center结果，不记坐标、正文或位姿；首页唯一现场根因仍未证明。
+
+呈现尺寸：native `on_window_frame_submitted`新增真实绘制矩形`[left,top,width,height]`（Surface物理像素），取自`window_content_layout`与render_tree实际提交值；有嵌入子窗的root仍按完整target发送。JNI描述符改为`(Ljava/lang/String;JIIIII)V`，Kotlin listener、`CompositorHost`、`SpatialWindowHost`、presenter与`ModelWindow.frameReady`逐层透传；同handle相同矩形去重，矩形变化通知一次，旧handle/revision不认证。`ModelWindow`把目标请求、已交换target、实际可见正文三者分开：`resize`/`prepareDesktopSize`只写请求与`requestedGeometry`，`geometry`改为已提交可见正文，新增`committedViewport`；真实帧到达后同一主线程更新target、viewport、geometry/contentGeometry与命中遮挡，纹理平面按viewport偏移居中，不拉伸旧帧。Guest坐标映射统一走`surfacePixels`/`visiblePixels`，光标与悬停不再用完整纹理冒充正文。`committedContentSize`全量更名为`committedPresentationSize`（布局事实），`LinuxWindowSizingState`新增`onPresentationCommitted`与`restorable`，冷恢复只取真实提交尺寸，宿主Surface尺寸不再写恢复基线。`ShellTransitionCoordinator`对每个preparing项先记baseline，目标未认证时即使fact已等于目标也请求一次真实帧，除非同目标已在途；repair先恢复所有受影响现存窗的已提交边界再重发/重解旧计划。
+
+整理与角标：`MEMBER_RESIZE`在管理成员只于`arranging`或该角自身captured时曝光，ready改为自身已提交外框（不再依赖标题raster与正文busy），按part缓存context；`ShellWindowFrame`整理态四角常驻alpha `.62`，不再用onlyCorner压掉其它角，鼠标来源不再被手部样本覆盖。成员“整理”在已整理时只选中目标，区域底栏在整理时显示“完成”。
+
+连续尺寸：新增纯模型`ShellSpanDraft`，按窗口局部米制累计增量，单帧与多帧同总位移结果一致，越过最小尺寸后反向立即响应；`SpanEdit`只组合该模型。删除`spanPointer`与`raw()`中的绝对点分支，鼠标与手都只走SDK `dragAmount`，不再双倍。`draftManagedSpan`只写`spanGeometry`（`presentedGeometry`供外框/灰替身/角hit读取），不再覆写正式geometry；`ModelResizeMotion`新增`commitOnRelease`与`endPreview(now)`，草稿只做视觉预览、不产生Guest请求，取消时从当前alpha渐显。释放从已提交facts重算合法跨度，按米制距离取最近格，等距优先原跨度，完整布局拒绝时在同一次有限候选内继续（上限32），一次`ResizeMemberSpan`联合提交并检查Preview/Apply真实结果；无变化不写locked，Rejected撤本次草稿并平滑返回。span持有期间拒绝外来结构命令，pause/移除/退役/关闭统一结算并释放RESIZE租约；分隔条按同一合法范围clamp并检查Apply结果。
+
+居中：`memberConfirmed`记录ignored/enqueued原因，`beforeFrame`记录blocked原因与Center结果；按下时冻结整个受影响导航批次（区域与活动成员），终态后从实际呈现续到原目标或最新确认目标，不瞬移、不全局暂停时钟。
+
+底部菜单：删除`ShellRegionNavigation`、右侧AttachmentPanel、`navKey`/`controlsAnchor`/导航专属raster与occlusion；底部菜单改为“空间桌面标题 + 复用`DesktopModeChooser`的模式选择 + 动态工作区/任务序号 + 窗口左右 + 区域左右 + 总览/居中/回到面前 + 成员索引 + 应用/取消”，高度`.58m`，导航带与滚动阈值迁到菜单与两组切换按钮，关闭菜单清带并结束滚动。区域抓手继续认证自身GPU。
+
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过，`cargo check -p wayland-core -p native-bridge --target aarch64-linux-android`通过；APK 96240033字节，SHA-256 `8b574952…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；首页首击、拖角手感、菜单可读性、居中动画与尺寸一致性均待用户手测，不提升Release/G0～G6。
+
+### 区域根位姿稳定：底栏不再跟随视口或选择
+
+用户手测三个成员同排时，点击不同成员会连带移动底部条。根因是`ShellRegionPresentation.sync`每次从**投影后**的成员姿态求包络，并用`shellRegionReadingReference`取最近成员的朝向作为区域根：`Center(id)`改变`viewportX`后，可见跨度和最近成员都变，底栏因此平移并转向。
+
+现改为稳定容器根：新增`shellRegionPlacement`，只用活动行/任务的槽位包络`ShellPlannedWindow.rect`（参考系局部、与视口无关）求底栏/抓手/菜单的局部位置，区域根姿态直接取计划的工作参考`reference`；`sync`仅在参考、模式、拓扑结构对象、活动行/任务变化时重算，成员选择、确认点击居中与视口滚动不再触发布局重算。删除`shellRegionReadingReference`及其旧测试，新增“同一包络不同投影姿态得到同一放置”和“根位于行包络下方”两条回归。区域拖动/重定位仍改变参考并带动整组，工作区切换与真实布局变化仍会移动底栏。
+
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96240033字节，SHA-256 `8b574952…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；点击不同成员时底栏位置稳定性待用户手测，不提升Release/G0～G6。
+### 自由窗底栏显隐与区域根水平位置
+
+自由窗底栏原本已有“靠近才展开”的`chromeProgress`时间线，但Host底栏纹理始终绘制，视觉上等于常显。现`ModelWindowToolbar`在自由窗角色用`graphicsLayer`按`chromeProgress`在绘制阶段设置alpha（不逐帧重组），管理成员与常驻工作台保持不透明；输入仍由`hostInputEnabled`的`chromeVisible`门控，隐藏时不接受按钮点击。新增偏好`immersiveFreeChromeAlwaysVisible`（默认false），持久化为`shell.freeChromeAlwaysVisible`，经`SpatialWindowHostProvider`暴露；工作台底栏在“注视光标”和“Debug”之间新增“底栏常显”开关，开启时`ModelWindow.animateControls`直接展开。
+
+区域根改为固定阅读参考的水平中心：行坐标从0向右增长，之前用槽位包络中心会让单窗居中时底栏偏右、加窗后继续右移；现`shellRegionPlacement`只从活动行包络取纵向下沿，水平中心恒为参考原点，因此单窗正对时底栏在其正下方，切换成员/居中/滚动都不移动。新增“行起点偏移时根仍在面对窗口下方”的回归。
+
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96245325字节，SHA-256 `b6a0c12d…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；底栏靠近展开/常显开关与区域根位置待用户手测，不提升Release/G0～G6。
+### 曲面参数调试面板
+
+三个成员同排时最左成员明显偏远：`ShellCurvedViewport`的sag随`|x|`增长而`depth=distance-sag`趋近0，成员到观察者的距离趋近`|x|`，因此行越宽、视口越偏向一侧，远端成员越远；这是曲线公式与行宽共同作用，不是预览或焦点状态错误。为便于实测取值，区域菜单的可滚动区顶部新增“曲面参数”：工作距离`distanceM`（0.90–3.50m）、水平曲率`horizontalCurvature`、垂直曲率`verticalCurvature`（0–1），各以0.05步进加减并可“恢复默认”。参数经`SpatialWindowHostProvider.setDesktopPreferences`持久化到既有`DesktopPreferences`；`ShellSceneController.immediatePreferenceApply`让调试面板的改动直接`Configure`并`applyPreview`，设置页仍保留预览/应用合同。菜单的`ModelPresentationFrame`纳入偏好值，保证Host纹理在参数变化时请求真实帧。默认值暂不改动，待用户实测后确定。
+
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96265285字节，SHA-256 `0cee621f…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；参数面板可读性、即时重排与最终默认值待用户手测。
+### 曲面剖面改为等距正圆弧
+
+用户实测三窗同排时，中间窗平面延伸会从两侧窗靠内位置穿过，且侧窗明显偏远；仅调距离/曲率无法消除。根因是旧剖面`z=d·s/(d+s)`（`s=(h·x²+v·y²)/(2d)`）的矢高小于同半径圆弧，`|x|`越大成员到观察点的距离越趋近`|x|`，而窗口仍按“朝向观察点”旋转，导致侧窗内边落在中间窗平面之后。
+
+现`ShellCurvedViewport`的水平剖面改为半径等于`distanceM`的正圆弧`z=d-√(d²-x²)`，可见排内各成员中心到阅读点距离恒为`d`；`horizontalCurvature`线性缩放矢高（1为正圆弧，0为平面）。超过60°可读弧后改用C1双曲尾段`z=z_e+(d-z_e)(|x|-x_e)/(L+|x|-x_e)`，保持有序、始终在头前平面之前，远处列不绕到身后。垂直剖面保留有界形式并改为读取成员自身`y`：叠放成员只改变深度，`uprightRow`仍强制零俯仰；删除`ROW_CENTER_M`，构造参数改为`uprightRow`。新增回归`aTiledRowKeepsOneDistanceAndTheMiddlePlaneGrazesTheSideInnerEdges`（等距与内边不穿入）并调整`aTiledRowStaysUprightForEveryMemberHeight`（垂直只改深度、不倾斜）。
+
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96265845字节，SHA-256 `1598afc8…`，已保留数据不启动安装。未运行JVM测试、未启动应用、未注入输入或截图；三窗等距观感、中间平面擦边与调参手感待用户手测。
+
 ## 验收映射与当前证据分级
 
 下表对照当前实现；“主机/运行”栏的既有证据只属于所链接的历史成品，不是本轮测试通过数。当前[朝向、抓拖、尺寸反馈与全展开修订](../research/device-validation-phase6.md#无界初始朝向抓拖与全窗展开修复)仅完成Rust/Kotlin回归源码编译、Debug/模块边界及保留数据不启动安装，运行和光学未验证；历史局部投影不能证明新全展开合同。尤其不把命令accepted、几何就绪或合成输入当作物理验收。
 
-窗口管理器其它整体设计继续暂停，等待完整调整方案；当前按用户明确要求修复初次面向、换位抓拖、当前无界工作区全部正文展开及加入准备交接，并保留首帧诊断缺证边界。新增`desktop_transition_repair`在失败/真实晚帧修复边界记录事务、目标、失败分支、真实尺寸和端点就绪元数据，不记录输入/窗口正文或位姿，不逐帧写日志；网络问题由用户报告DNS已解决，不再排查。新代码的画面、手势、动画及性能均待本轮Debug构建安装后的用户手测，不沿用历史设备验收结果。
+二轮完整交互方向已由用户给出，目标和新会话实施顺序见[可用性Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)，本轮尚未改运行代码。已有初次面向、整组抓拖、当前工作区全部展开及内容准备修订继续保留，但不能代替新方向的实施与验收。既有`desktop_transition_repair`仍只在失败/真实晚帧修复边界记录事务、目标、失败分支、真实尺寸和端点就绪元数据，不记录正文或位姿、不逐帧刷日志；网络问题按用户DNS已解决结论保持，不扩大排查。画面、手势、动画与性能仍按对应成品和实际范围验收。
 
 |编号|实现路径|当前证据与缺口|
 |---|---|---|

@@ -48,4 +48,25 @@ class LinuxWindowSizingStateTest {
         assertEquals(800, state.effective.width)
         assertEquals(1000, state.effective.maxWidth)
     }
+
+    @Test fun coldRestoreUsesTheCommittedPresentationNotTheHostSurface() {
+        val state=LinuxWindowSizingState(LinuxWindowSizing(800,600,640,360,1600,1200))
+        state.requestResize(1200,700,false)
+        state.onSurfaceSize(1200,700)
+        assertEquals(1200,state.restorable.width)
+        state.onPresentationCommitted(900,500)
+        assertEquals(900,state.restorable.width)
+        assertEquals(500,state.restorable.height)
+        // A later host Surface observation must not rewrite the recovery baseline.
+        state.onSurfaceSize(1200,700)
+        assertEquals(900,state.restorable.width)
+        assertEquals(500,state.restorable.height)
+    }
+
+    @Test fun aCommittedSizeOutsideCurrentBoundsIsClampedForRestore() {
+        val state=LinuxWindowSizingState(LinuxWindowSizing(800,600,640,360,1600,1200))
+        state.onPresentationCommitted(2000,200)
+        assertEquals(1600,state.restorable.width)
+        assertEquals(360,state.restorable.height)
+    }
 }

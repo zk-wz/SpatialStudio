@@ -124,7 +124,8 @@ object CompositorNative {
             presentationRevision: Int,
             preparing: Boolean,
         )
-        fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int)
+        fun onWindowFrameSubmitted(windowId: String, surfaceHandle: Long, presentationRevision: Int,
+            contentLeft: Int, contentTop: Int, contentWidth: Int, contentHeight: Int)
         fun onWindowResizeRequest(
             windowId: String,
             width: Int,

@@ -458,7 +458,7 @@ pub fn run(
             ),
             ControlMsg::FreezeFrame { window_id, handle, revision, width, height,
                 full, thumbnail, thumbnail_width, thumbnail_height, reply } => {
-                let certified = state.submitted_surface_handles.get(&window_id) == Some(&(handle, revision)) &&
+                let certified = state.submitted_surface_handles.get(&window_id).is_some_and(|(h, r, _)| *h == handle && *r == revision) &&
                     state.active_surface_handles.get(&window_id) == Some(&handle) &&
                     state.physical_surface_sizes.get(&window_id) == Some(&(width, height));
                 let result = if certified {

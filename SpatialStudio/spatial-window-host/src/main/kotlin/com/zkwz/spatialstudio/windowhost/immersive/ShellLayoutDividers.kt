@@ -29,7 +29,7 @@ internal class ShellLayoutDividers(private val scene: ImmersiveScene, private va
             visual.components.get<TransformComponent>()!!.scaleVector=Vector3(geometry.widthM/.16f,geometry.heightM/.16f,1f)
             visual.components.set(OpacityControllerComponent(.65f))
             component=scene.components.register(ShellComponentSpec("divider-${spec.key}",region.target,ShellComponentKind.SHARED_SEPARATOR,
-                {scene.regionComponentContext(region)}) { exposure ->
+                {scene.regionDividerContext(region)}) { exposure ->
                 entity.enabled=exposure!=ShellComponentExposure.NONE
                 if(exposure==ShellComponentExposure.INTERACTIVE) {
                     if(hit==null)hit=scene.hitPlanes.register("divider-hit-${spec.key}",region.id,entity,{geometry},{entity.enabled && gpu?.prepared==true},
@@ -100,8 +100,14 @@ internal class ShellLayoutDividers(private val scene: ImmersiveScene, private va
         delta+=divider.spec.pose.rotation.conjugate().rotateVector(region.pose.rotation.conjugate().rotateVector(amount))
         val edit=divider.spec.edit
         val cells=when(edit) {
-            is Edit.Width->edit.cells+(delta.x/ShellDesktopDefaults.CELL_M).roundToInt()
-            is Edit.Height->edit.cells-(delta.y/ShellDesktopDefaults.CELL_M).roundToInt()
+            is Edit.Width->{
+                val range=scene.shell.legalWidthCells(edit.row,edit.column) ?: edit.cells..edit.cells
+                (edit.cells+(delta.x/ShellDesktopDefaults.CELL_M).roundToInt()).coerceIn(range.first,range.last)
+            }
+            is Edit.Height->{
+                val range=scene.shell.legalHeightCells(edit.id) ?: edit.cells..edit.cells
+                (edit.cells-(delta.y/ShellDesktopDefaults.CELL_M).roundToInt()).coerceIn(range.first,range.last)
+            }
         }
         if(cells!=lastCells) {
             lastCells=cells
@@ -116,7 +122,8 @@ internal class ShellLayoutDividers(private val scene: ImmersiveScene, private va
     fun end(cancelled: Boolean): Boolean {
         if(held==null)return false
         held=null;lastPlan=null
-        if(cancelled)scene.shell.cancelPreview()else scene.shell.applyPreview()
+        if(cancelled)scene.shell.cancelPreview()
+        else if(scene.shell.applyPreview() is ShellCommandResult.Rejected)scene.shell.cancelPreview()
         return true
     }
     fun tick() {entries.values.forEach {it.tick()}}

@@ -28,7 +28,14 @@
     <string name="desktop_mode_boundless">无界桌面</string>
     <string name="desktop_mode_focus">聚焦桌面</string>
     <string name="desktop_organize">整理</string>
+    <string name="desktop_menu">菜单</string>
     <string name="desktop_gaze_cursor">注视光标</string>
+    <string name="desktop_free_chrome_always">底栏常显</string>
+    <string name="desktop_surface_title">曲面参数</string>
+    <string name="desktop_surface_distance">距离</string>
+    <string name="desktop_surface_horizontal">水平曲率</string>
+    <string name="desktop_surface_vertical">垂直曲率</string>
+    <string name="desktop_surface_reset">恢复默认</string>
     <string name="desktop_menu_title">空间桌面 · %1$s</string>
     <string name="desktop_scope_local">只把所选窗口或当前窗口加入管理桌面。</string>
     <string name="desktop_scope_global">将切换整个桌面（%1$d 个管理窗口）。</string>

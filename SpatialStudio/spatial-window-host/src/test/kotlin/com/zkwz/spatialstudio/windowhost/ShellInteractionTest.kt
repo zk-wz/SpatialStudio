@@ -24,6 +24,45 @@ class ShellInteractionTest {
         assertTrue(isFrameGrabInput(InteractionKind.Pointer))
     }
 
+    @Test fun onlyAnUnmovedPrimaryContactBecomesAConfirmedClick() {
+        val tracker = MemberClickTracker()
+        tracker.down(ShellInputOwner.CONTENT_LINUX, a, 4, 0f, 0f)
+        tracker.move(ShellInputOwner.CONTENT_LINUX, 4, .002f, .001f)
+        assertEquals(a, tracker.up(ShellInputOwner.CONTENT_LINUX, 4))
+        assertNull("one contact confirms at most one click", tracker.up(ShellInputOwner.CONTENT_LINUX, 4))
+        tracker.down(ShellInputOwner.CONTENT_LINUX, a, 5, 0f, 0f)
+        tracker.move(ShellInputOwner.CONTENT_LINUX, 5, .05f, 0f)
+        assertNull("a drag is not a click", tracker.up(ShellInputOwner.CONTENT_LINUX, 5))
+        tracker.down(ShellInputOwner.CONTENT_LINUX, b, 6, 0f, 0f)
+        tracker.cancel(ShellInputOwner.CONTENT_LINUX, 6)
+        assertNull("a cancel is not a click", tracker.up(ShellInputOwner.CONTENT_LINUX, 6))
+        tracker.down(ShellInputOwner.CONTENT_LINUX, b, 7, 0f, 0f)
+        assertNull("another pointer cannot complete this contact", tracker.up(ShellInputOwner.CONTENT_LINUX, 8))
+    }
+
+    @Test fun anotherTransportCannotCompleteOrCancelThisContact() {
+        val tracker = MemberClickTracker()
+        tracker.down(ShellInputOwner.CONTENT_HOST, a, 3, 0f, 0f)
+        assertNull(tracker.up(ShellInputOwner.WINDOW_FRAME, 3))
+        tracker.cancel(ShellInputOwner.WINDOW_FRAME, 3)
+        assertEquals("only the owning transport may confirm", a, tracker.up(ShellInputOwner.CONTENT_HOST, 3))
+        tracker.down(ShellInputOwner.CONTENT_LINUX, b, 9, 0f, 0f)
+        assertNull("a late pointer of the previous contact cannot end this one", tracker.up(ShellInputOwner.CONTENT_LINUX, 4))
+        tracker.cancelAll()
+        assertNull(tracker.up(ShellInputOwner.CONTENT_LINUX, 9))
+    }
+
+    @Test fun theSamePhysicalSlopAppliesAtEveryRasterScale() {
+        // 12 mm is the contract; a downsampled raster must not turn a 2 mm wobble into a drag.
+        val tracker = MemberClickTracker()
+        tracker.down(ShellInputOwner.CONTENT_HOST, a, 1, 0f, 0f)
+        tracker.move(ShellInputOwner.CONTENT_HOST, 1, .002f, .001f)
+        assertEquals(a, tracker.up(ShellInputOwner.CONTENT_HOST, 1))
+        tracker.down(ShellInputOwner.CONTENT_HOST, a, 2, 0f, 0f)
+        tracker.move(ShellInputOwner.CONTENT_HOST, 2, .013f, 0f)
+        assertNull(tracker.up(ShellInputOwner.CONTENT_HOST, 2))
+    }
+
     @Test fun heldFrameCannotAlsoDeliverDownToHostOrGuest() {
         val input = ShellInteraction()
         assertTrue(input.begin(ShellInputOwner.WINDOW_FRAME,a,7))

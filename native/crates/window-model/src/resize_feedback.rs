@@ -5,16 +5,17 @@
 #[derive(Debug, Default)]
 pub struct ResizeFeedback {
     latest: Option<u32>,
+    awaiting_reply: bool,
 }
 
 impl ResizeFeedback {
     pub fn configured(&mut self, serial: u32) {
         self.latest = Some(serial);
+        self.awaiting_reply = true;
     }
 
-    /// Old committed configurations cannot change a newer host resize target.
-    /// A current response may choose another valid size; the ordinary geometry
-    /// policy still accepts that, preserving autonomous client resize.
+    /// Renderer readiness still needs to distinguish a late old commit from the latest configure.
+    /// This query does not consume the pending response or classify later autonomous resizes.
     pub fn is_stale_response(&self, committed: Option<u32>) -> bool {
         let Some(latest) = self.latest else {
             return false;
@@ -25,6 +26,16 @@ impl ResizeFeedback {
         // Wayland serials wrap; comparisons assume less than half a serial
         // space of outstanding events, as does Smithay's Serial ordering.
         committed.wrapping_sub(latest) >= (1 << 31)
+    }
+
+    /// The first applied reply belongs to the host resize, even if the client rounds its geometry.
+    /// Record that real geometry, but do not turn it into another host resize. Later commits can
+    /// still request an autonomous size using the same acknowledged configure serial.
+    pub fn committed_response(&mut self, committed: Option<u32>) -> bool {
+        if self.is_stale_response(committed) {
+            return true;
+        }
+        std::mem::take(&mut self.awaiting_reply)
     }
 }
 
@@ -66,35 +77,29 @@ mod tests {
     }
 
     #[test]
-    fn acknowledged_resize_still_allows_a_genuine_client_geometry_change() {
+    fn rounded_configure_response_does_not_resize_the_host_but_later_client_changes_do() {
         let mut state = ResizeFeedback::default();
-        state.configured(20);
+        state.configured(11);
+        // A stale root commit cannot consume the outstanding configure response.
+        assert!(state.committed_response(Some(10)));
         assert_eq!(
             super::super::client_geometry_resize(
-                Some((671, 709)),
-                (512, 912),
-                Some((671, 709)),
-                state.is_stale_response(Some(19)),
+                Some((1270, 781)),
+                (1248, 759),
+                Some((1253, 761)),
+                state.committed_response(Some(11)),
             ),
             None
         );
+        assert!(!state.is_stale_response(Some(11)));
         assert_eq!(
             super::super::client_geometry_resize(
-                Some((512, 912)),
-                (671, 709),
-                Some((671, 709)),
-                state.is_stale_response(Some(20)),
+                Some((1248, 759)),
+                (1200, 700),
+                Some((1253, 761)),
+                state.committed_response(Some(11)),
             ),
-            None
-        );
-        assert_eq!(
-            super::super::client_geometry_resize(
-                Some((671, 709)),
-                (800, 600),
-                Some((671, 709)),
-                state.is_stale_response(Some(20)),
-            ),
-            Some(((671, 709), (800, 600)))
+            Some(((1248, 759), (1200, 700)))
         );
     }
 

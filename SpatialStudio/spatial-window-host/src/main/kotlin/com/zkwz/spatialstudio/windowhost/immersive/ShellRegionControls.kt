@@ -1,5 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -9,8 +10,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -19,17 +22,37 @@ import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import com.zkwz.spatialstudio.windowhost.WorkspaceButton as Button
+import java.util.Locale
 
 /**
- * The region's single bounded control face. The real navigation band stays fixed so its reported
- * geometry never scrolls away; every member, destination and size editing row is one item of the
- * same [LazyColumn], so a long index is never squeezed by fixed action rows. The selection is the
- * shared workbench owner, not a third multi-select. Edge entries are icon/title/count rows with one
- * explicit bring-back action; no body Surface is retained or forwarded here.
+ * The region's shared bottom bar: one menu switch and one arrange switch, no mode menu inline.
  */
 @Composable
-internal fun ShellRegionControls(scene: ImmersiveScene, region: ShellRegionPresentation) {
-    val raster = rememberModelHostRaster(scene, region.controlsKey, null)
+internal fun ShellRegionBar(scene: ImmersiveScene, region: ShellRegionPresentation) {
+    val raster = rememberModelHostRaster(scene, region.barKey, null)
+    val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
+    ModelRasterScope(raster) {
+        ModelPresentationFrame(state.revision, region.menuOpen, state.arranging)
+        Row(Modifier.fillMaxSize().modelOcclusionLayer(region.barOcclusion, raster) { 1f }
+                .workspacePanelBackground(RoundedCornerShape(16.dp)).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            DesktopButton(R.string.desktop_menu, { region.toggleMenu() },
+                Modifier.weight(1f), primary = region.menuOpen)
+            DesktopButton(if (state.arranging) R.string.desktop_finish_arrange else R.string.desktop_organize, {
+                scene.shell.request(ShellDesktopCommand.Arrange(!state.arranging))
+            }, Modifier.weight(1f), primary = state.arranging)
+        }
+    }
+}
+
+/**
+ * The region's single management menu, opened below the bar. It owns mode selection, the dynamic
+ * workspace index, both navigation groups, the member index, preview apply/cancel and explicit
+ * viewport commands; it never becomes a second state. The old right-hand face is gone.
+ */
+@Composable
+internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentation) {
+    val raster = rememberModelHostRaster(scene, region.menuKey, null)
     val state by scene.shell.desktop.state.collectAsStateWithLifecycle()
     val preview = scene.shell.preview
     val result = scene.shell.result
@@ -39,21 +62,26 @@ internal fun ShellRegionControls(scene: ImmersiveScene, region: ShellRegionPrese
     val toggle: (WindowId, Boolean) -> Unit = { id, checked -> scene.workbenchSelection.toggle(id, checked) }
     val fallback = stringResource(R.string.model_application_window)
     val rejection = result as? ShellCommandResult.Rejected
+    val provider = LocalContext.current.applicationContext as SpatialWindowHostProvider
+    val preferences by provider.desktopSettings.collectAsStateWithLifecycle(initialValue = provider.desktopPreferences)
+    val updatePreferences: (DesktopPreferences) -> Unit = { value ->
+        provider.setDesktopPreferences(value)
+        // The debug panel is a live tuning surface; the settings page keeps its Apply preview.
+        scene.shell.immediatePreferenceApply = true
+    }
     ModelRasterScope(raster) {
-        // Same explicit submission as the workbench: preview/phase changes must redraw this face.
-        ModelPresentationFrame(state.revision, preview?.first, result, phase, selection)
-        Column(Modifier.fillMaxSize().modelOcclusionLayer(region.occlusion, raster) { 1f }
+        // A live surface change must request its own Host frame; state revisions do not move.
+        ModelPresentationFrame(state.revision, preview?.first, result, phase, selection, region.menuOpen, preferences)
+        Column(Modifier.fillMaxSize().modelOcclusionLayer(region.menuOcclusion, raster) { 1f }
                 .workspacePanelBackground(RoundedCornerShape(16.dp)).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(stringResource(R.string.desktop_menu_title, stringResource(state.mode.productNameRes())),
-                    Modifier.weight(1f), style = PicoTheme.typography.titleSmall, color = colors.labelPrimary,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(regionCaption(state), style = PicoTheme.typography.bodySmall,
-                    color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            // The band's real bounds are the region's pointer geometry; it stays out of the scroll.
+            Text(stringResource(R.string.desktop_menu_title, stringResource(state.mode.productNameRes())),
+                style = PicoTheme.typography.titleSmall, color = colors.labelPrimary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            DesktopModeChooser(scene, state, selection)
+            Text(regionCaption(state), style = PicoTheme.typography.bodySmall,
+                color = colors.labelSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            // The band's real bounds are the region's pointer geometry; the index stays out of it.
             Box(Modifier.fillMaxWidth().onGloballyPositioned { region.setNavigationBand(it.boundsInRoot()) }) {
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -63,6 +91,8 @@ internal fun ShellRegionControls(scene: ImmersiveScene, region: ShellRegionPrese
                         DesktopButton(R.string.desktop_next_window, {
                             scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_WINDOW))
                         }, Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         DesktopButton(R.string.desktop_prev_context, {
                             scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT))
                         }, Modifier.weight(1f))
@@ -70,24 +100,22 @@ internal fun ShellRegionControls(scene: ImmersiveScene, region: ShellRegionPrese
                             scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
                         }, Modifier.weight(1f))
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DesktopButton(R.string.desktop_overview, {
-                            scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.OVERVIEW))
-                        }, Modifier.weight(1f))
-                        DesktopButton(R.string.desktop_center, {
-                            scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.CENTER))
-                        }, Modifier.weight(1f))
-                        DesktopButton(R.string.desktop_relocate, {
-                            scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.RELOCATE))
-                        }, Modifier.weight(1f))
-                        DesktopButton(if (state.arranging) R.string.desktop_finish_arrange else R.string.desktop_start_arrange,
-                            { scene.shell.request(ShellDesktopCommand.Arrange(!state.arranging)) }, Modifier.weight(1f),
-                            primary = state.arranging)
-                    }
                 }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                DesktopButton(R.string.desktop_overview, {
+                    scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.OVERVIEW))
+                }, Modifier.weight(1f))
+                DesktopButton(R.string.desktop_center, {
+                    scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.CENTER))
+                }, Modifier.weight(1f))
+                DesktopButton(R.string.desktop_relocate, {
+                    scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.RELOCATE))
+                }, Modifier.weight(1f))
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                item("region-surface") { SurfacePreferences(preferences, updatePreferences) }
                 if (selection.isNotEmpty()) item("region-selection") {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -132,6 +160,54 @@ internal fun ShellRegionControls(scene: ImmersiveScene, region: ShellRegionPrese
                 DesktopButton(R.string.desktop_cancel, { scene.shell.cancelPreview() }, Modifier.weight(1f))
             }
         }
+    }
+}
+
+/**
+ * Live surface tuning for the debug pass: distance and curvature are the real viewport inputs, so a
+ * change re-plans the current desktop immediately and is persisted with the other desktop settings.
+ */
+@Composable
+private fun SurfacePreferences(preferences: DesktopPreferences, onChange: (DesktopPreferences) -> Unit) {
+    val colors = workspaceComponentColors()
+    // A local copy makes repeated taps accumulate before the asynchronous settings save lands.
+    var shown by remember { mutableStateOf(preferences) }
+    LaunchedEffect(preferences) { shown = preferences }
+    fun apply(value: DesktopPreferences) { shown = value; onChange(value) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.desktop_surface_title), style = PicoTheme.typography.bodySmall,
+            color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SurfaceParameter(R.string.desktop_surface_distance,
+            String.format(Locale.US, "%.2f m", shown.distanceM),
+            onMinus = { apply(shown.copy(distanceM = step(shown.distanceM, -.05f, .9f, 3.5f))) },
+            onPlus = { apply(shown.copy(distanceM = step(shown.distanceM, .05f, .9f, 3.5f))) })
+        SurfaceParameter(R.string.desktop_surface_horizontal,
+            String.format(Locale.US, "%.2f", shown.horizontalCurvature),
+            onMinus = { apply(shown.copy(horizontalCurvature = step(shown.horizontalCurvature, -.05f, 0f, 1f))) },
+            onPlus = { apply(shown.copy(horizontalCurvature = step(shown.horizontalCurvature, .05f, 0f, 1f))) })
+        SurfaceParameter(R.string.desktop_surface_vertical,
+            String.format(Locale.US, "%.2f", shown.verticalCurvature),
+            onMinus = { apply(shown.copy(verticalCurvature = step(shown.verticalCurvature, -.05f, 0f, 1f))) },
+            onPlus = { apply(shown.copy(verticalCurvature = step(shown.verticalCurvature, .05f, 0f, 1f))) })
+        DesktopButton(R.string.desktop_surface_reset, { apply(DesktopPreferences()) }, Modifier.fillMaxWidth())
+    }
+}
+
+/** Rounded step so repeated taps never accumulate float noise into the persisted value. */
+private fun step(value: Float, delta: Float, minimum: Float, maximum: Float): Float =
+    (kotlin.math.round((value + delta).coerceIn(minimum, maximum) * 100f) / 100f)
+
+@Composable
+private fun SurfaceParameter(@StringRes label: Int, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
+    val colors = workspaceComponentColors()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(label), Modifier.weight(1f), style = PicoTheme.typography.bodySmall,
+            color = colors.labelPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        DesktopLabelButton("−", onMinus)
+        Text(value, Modifier.width(62.dp), style = PicoTheme.typography.bodySmall,
+            color = colors.labelSecondary, maxLines = 1, textAlign = TextAlign.End)
+        DesktopLabelButton("+", onPlus)
     }
 }
 

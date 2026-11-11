@@ -39,19 +39,48 @@ class ShellComponentsTest {
         assertEquals(ShellComponentExposure.NONE, ShellComponents.resolve(ShellComponentKind.REGION_NAVIGATION, state))
     }
 
-    @Test fun windowActionsExistForFreeWindowsAndOnlySurfaceForSelectedOrArrangingMembers() {
+    @Test fun windowActionsExistForFreeAndManagedWindowsButNotRegionsOrCards() {
         assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.FREE_WINDOW)))
-        assertEquals(ShellComponentExposure.NONE,
+        // A managed member keeps its own menu, arrange and close actions on the shared bottom bar.
+        assertEquals(ShellComponentExposure.INTERACTIVE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_MEMBER)))
-        assertEquals(ShellComponentExposure.INTERACTIVE,
-            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_MEMBER, selected = true)))
-        assertEquals(ShellComponentExposure.INTERACTIVE,
-            ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_MEMBER, arranging = true)))
         assertEquals(ShellComponentExposure.NONE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.MANAGED_REGION)))
         assertEquals(ShellComponentExposure.NONE,
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.RACK_PREVIEW)))
+    }
+
+    @Test fun managedMembersExposeTheirOwnResizeCorners() {
+        // A managed corner is an arranging affordance, not a permanent free-window edge.
+        assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, context(ShellComponentRole.MANAGED_MEMBER)))
+        assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, context(ShellComponentRole.MANAGED_REGION)))
+        val arranging = context(ShellComponentRole.MANAGED_MEMBER, arranging = true)
+        assertEquals(ShellComponentExposure.DISCOVERY,
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, arranging))
+        // The corner certifies its own committed outer frame, not the title raster or the body.
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
+                arranging.copy(frameReady = false, handleReady = false)))
+        assertEquals(ShellComponentExposure.DISCOVERY,
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
+                arranging.copy(frameReady = true, handleReady = false)))
+        // A held corner keeps its lease while the body prepares a replacement frame.
+        assertEquals(ShellComponentExposure.DISCOVERY,
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
+                context(ShellComponentRole.MANAGED_MEMBER, arranging = true, ready = false,
+                    frameReady = false, captured = true)))
+    }
+
+    @Test fun regionHandleCertifiesItsOwnFrameNotTheNavigationRaster() {
+        assertEquals(ShellComponentExposure.INTERACTIVE,
+            ShellComponents.resolve(ShellComponentKind.REGION_HANDLE,
+                context(ShellComponentRole.MANAGED_REGION, ready = false, handleReady = true)))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.REGION_HANDLE,
+                context(ShellComponentRole.MANAGED_REGION, ready = true, handleReady = false)))
     }
 
     @Test fun notReadyAndModalBlockWindowControlsButKeepRequiredBusinessPanelsUsable() {

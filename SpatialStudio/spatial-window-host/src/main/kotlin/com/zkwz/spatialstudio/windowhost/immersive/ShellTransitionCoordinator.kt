@@ -13,7 +13,9 @@ internal enum class ShellTransitionPhase { IDLE, PRECHECK, PREPARING_CONTENT, CO
 internal interface ShellTransitionPort {
     fun facts(id: WindowId): ShellWindowFacts?
     /** Logical pixels the current presentation really committed; null before its first real frame. */
-    fun committedContentSize(id: WindowId): ShellContentSize?
+    fun committedPresentationSize(id: WindowId): ShellContentSize?
+    /** True while a real size transaction for exactly this target is already in flight. */
+    fun contentPreparationPending(id: WindowId, size: ShellContentSize): Boolean
     fun ensurePresentation(id: WindowId): Boolean
     /** Starts exactly one real size transaction. Accepted is not content readiness. */
     fun requestSize(id: WindowId, size: ShellContentSize): Boolean
@@ -70,11 +72,25 @@ internal class ShellTransitionCoordinator(
     private var lateSource: ShellDesktopPlan?=null
     private var lateBaselines=emptyMap<WindowId,ShellContentSize>()
     fun affects(id: WindowId)=pending?.affected?.contains(id)==true
+    /**
+     * A viewport/pose-only move keeps the already certified body interactive: the same real size and
+     * a committed frame need no new content transaction. Real resize, cold recovery, a failed
+     * presentation and a not-yet-ready body still prepare and wait for their own first frame.
+     */
+    private fun needsContentPreparation(window: ShellPlannedWindow): Boolean {
+        if (port.presentationFailed(window.id)) return true
+        port.facts(window.id) ?: return true
+        // A draft or an accepted request can move the logical geometry ahead of the real frame; only
+        // the committed content size proves that this target is already on screen.
+        val committed = port.committedPresentationSize(window.id) ?: return true
+        if (committed.width != window.size.width || committed.height != window.size.height) return true
+        return !port.contentPrepared(window.id, window.size)
+    }
     fun interrupt(id: WindowId,reason: ShellPlanRejection) {if(affects(id))fail(reason)}
     /** A failed size request may still frame later; repair its real fact, never revive its topology. */
     fun contentCommitted(id: WindowId) {
         val baseline=lateBaselines[id]?:return
-        val current=port.committedContentSize(id)?:return
+        val current=port.committedPresentationSize(id)?:return
         // The old Surface can still report a frame at its original size. Keep the marker: only the
         // real target frame may consume it, or that later repair would never be observed.
         if(current==baseline)return
@@ -110,7 +126,8 @@ internal class ShellTransitionCoordinator(
         failureDetail=null;failureWindow=null
         lateSource=null;lateBaselines=emptyMap()
         preparingWindows = plan.affected.mapNotNull(plan.windows::get)
-            .filter { it.pose != null && it.interactive }.sortedBy { it.id.raw }
+            .filter { it.pose != null && it.interactive && needsContentPreparation(it) }
+            .sortedBy { it.id.raw }
         preparingIds = preparingWindows.mapTo(LinkedHashSet()) { it.id }
         index = 0; requested = false; deadline = 0
         setPhase(ShellTransitionPhase.PRECHECK)
@@ -130,12 +147,13 @@ internal class ShellTransitionCoordinator(
             if (!requested) {
                 if (!port.ensurePresentation(window.id)) { fail(ShellPlanRejection.PRESENTATION_UNAVAILABLE); return }
                 val fact = port.facts(window.id) ?: run { fail(ShellPlanRejection.UNKNOWN_WINDOW); return }
-                if (fact.sizing.width != window.size.width || fact.sizing.height != window.size.height || port.presentationFailed(window.id)) {
-                    // Capture the real committed boundary first: an accepted request is not a commit.
-                    baselines[window.id] = port.committedContentSize(window.id)
-                        ?: ShellContentSize(fact.sizing.width, fact.sizing.height)
-                    if (!port.requestSize(window.id, window.size)) { fail(ShellPlanRejection.INVALID_CONSTRAINTS,"size_request_rejected"); return }
-                }
+                // Capture the real committed boundary first: an accepted request is not a commit.
+                baselines[window.id] = port.committedPresentationSize(window.id)
+                    ?: ShellContentSize(fact.sizing.width, fact.sizing.height)
+                // The fact may already carry the target while its real frame does not. Only a request
+                // that is already in flight for this exact target may be awaited without a new one.
+                if (!port.contentPreparationPending(window.id, window.size) &&
+                    !port.requestSize(window.id, window.size)) { fail(ShellPlanRejection.INVALID_CONSTRAINTS,"size_request_rejected"); return }
                 deadline = nowNanos + CONTENT_TIMEOUT_NANOS
                 requested = true
             }
@@ -144,7 +162,7 @@ internal class ShellTransitionCoordinator(
             // The app may legally choose a different size (minimum constraints or configure rounding).
             // Once it really committed a different boundary, reconcile immediately instead of fading
             // the window for the whole timeout and leaving a stale logical geometry behind.
-            val committed=port.committedContentSize(window.id)
+            val committed=port.committedPresentationSize(window.id)
             val baseline=baselines[window.id]
             if(committed!=null && baseline!=null && committed!=baseline &&
                 (abs(committed.width-window.size.width)>CONTENT_SIZE_TOLERANCE_PX ||
@@ -244,7 +262,7 @@ internal class ShellTransitionCoordinator(
         if (baselines.isEmpty()) return emptySet()
         val changed = LinkedHashSet<WindowId>()
         for ((id, baseline) in baselines) {
-            val committed = port.committedContentSize(id) ?: continue
+            val committed = port.committedPresentationSize(id) ?: continue
             if (committed != baseline) changed += id
         }
         return changed

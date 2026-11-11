@@ -84,9 +84,11 @@ internal object ShellDesktopDefaults {
     const val MIN_WIDTH = 12
     const val MAX_WIDTH = 40
     const val MIN_HEIGHT = 8
-    const val MAX_HEIGHT = 20
+    const val MAX_HEIGHT = 22
     const val ROW_HEIGHT = 24
     const val GAP_M = .04
+    /** First unbounded column width; a fresh member takes it instead of its own free size. */
+    const val DEFAULT_COLUMN_CELLS = 28
     val TITLE_M = ModelWindowChrome.HEIGHT_M.toDouble()
     const val FOCUS_WIDTH_M = 2.0
     const val FOCUS_HEIGHT_M = 1.05

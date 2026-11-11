@@ -97,14 +97,26 @@ internal class ModelWindow(
     var contentGeometry by androidx.compose.runtime.mutableStateOf(geometry)
         private set
     /** Logical pixels this presentation really committed; null until its own first real frame. */
-    internal val committedContentSize: ShellContentSize? get() = committedContent
+    internal val committedPresentationSize: ShellContentSize? get() = committedContent
     private var committedContent: ShellContentSize? = null
+    /**
+     * Visible body rect inside the committed Surface, in that Surface's physical pixels. The outer
+     * frame, hit and occlusion follow this rect; the full texture stays the target's own size.
+     */
+    internal var committedViewport: androidx.compose.ui.unit.IntRect? = null
+        private set
+    private var committedViewportValue: androidx.compose.ui.unit.IntRect? = null
     /** Logical geometry of that committed frame; restoring a failed request returns to this boundary. */
     private var committedGeometry: ModelGeometry? = null
     /** Host raster geometry the committed logical size was rendered at; never the uncommitted request. */
     private var committedContentGeometry: ModelGeometry? = null
     /** Logical pixels requested for the current host raster; promoted only by its real GPU frame. */
     private var contentTarget: ShellContentSize? = null
+    /** Target being prepared; the outer geometry does not follow it until a real frame commits. */
+    private var requestedGeometry: ModelGeometry? = null
+    /** Temporary managed-size draft; it never writes the committed geometry. */
+    private var spanGeometry: ModelGeometry? = null
+    internal val presentedGeometry: ModelGeometry get() = spanGeometry ?: geometry
     var contentAlpha by androidx.compose.runtime.mutableFloatStateOf(1f)
         private set
     var hostDensityScale by androidx.compose.runtime.mutableFloatStateOf(1f)
@@ -112,6 +124,9 @@ internal class ModelWindow(
     var resizePhase by androidx.compose.runtime.mutableStateOf(ModelResizeMotion.Phase.IDLE)
         private set
     val resizeMotion = ModelResizeMotion()
+    /** A managed size draft owns only the presented geometry and the grey stand-in. */
+    private var draftSpan=false
+    internal val managedSpanDrafting get()=draftSpan
     internal var firstContentFrame=false; private set
     var placed by androidx.compose.runtime.mutableStateOf(savedPlacement!=null); private set
     /**
@@ -121,7 +136,8 @@ internal class ModelWindow(
      */
     internal var hostBodyVisible by androidx.compose.runtime.mutableStateOf(false); private set
     private val bodyPixelsReady get() = if(hostContent!=null) hostBodyVisible else firstContentFrame
-    val contentInteractive get() = placed && !minimized && !resizeMotion.busy && pendingTarget==null && bodyPixelsReady
+    val contentInteractive get() = placed && !minimized && !resizeMotion.busy && !draftSpan &&
+        pendingTarget==null && bodyPixelsReady
     val canResize get() = placed && !sizing.isFullyFixed && resizeMotion.canBegin &&
         (pendingTarget==null || resizeMotion.phase==ModelResizeMotion.Phase.FAILED) && (hostContent!=null || firstContentFrame)
     private class Target(val texture: SurfaceRenderTexture, val surface: Surface, val material: VideoMaterial,
@@ -243,9 +259,21 @@ internal class ModelWindow(
         private set
     /** True while a pointer or hand gesture owns this window's pose or resize transaction. */
     val manipulating get() = dragging
-    val contentOffset get() = if (!resizeMotion.busy) Vector3.ZERO else
+    /** Full texture plane offset that centres the committed visible body on the frame root. */
+    internal val viewportOffset: Vector3 get() {
+        val viewport=committedViewport
+        val target=activeTarget
+        if(hostContent!=null || viewport==null || target==null)return Vector3.ZERO
+        val tw=target.geometry.widthPx.toFloat();val th=target.geometry.heightPx.toFloat()
+        if(tw<=0f || th<=0f || pixelsPerMeter<=0f)return Vector3.ZERO
+        return Vector3(
+            (tw/2f-(viewport.left+viewport.width/2f))/pixelsPerMeter,
+            ((viewport.top+viewport.height/2f)-th/2f)/pixelsPerMeter,
+            0f)
+    }
+    val contentOffset get() = viewportOffset + (if (!resizeMotion.busy) Vector3.ZERO else
         ShellFrameLayout.contentOffset(resizeControl?:ModelControl.RESIZE_RIGHT,
-            contentGeometry.widthM, contentGeometry.heightM, geometry.widthM, geometry.heightM)
+            contentGeometry.widthM, contentGeometry.heightM, geometry.widthM, geometry.heightM))
 
     init {
         scene.owner.addChild(root)
@@ -376,8 +404,10 @@ internal class ModelWindow(
             chromeLastNear=now
             chromeHeldByGaze=chromeNear && chromeGazeNear && !holdingChrome
         }
+        // Free windows reveal their bar on approach; the workbench switch can pin it open.
         val expanded=!minimized && !draggingCollapsedHandle &&
-            (persistent || chromeNear || holdingChrome || chromeLastNear!=0L && now-chromeLastNear<550_000_000L)
+            (persistent || scene.freeChromeAlwaysVisible || chromeNear || holdingChrome ||
+                chromeLastNear!=0L && now-chromeLastNear<550_000_000L)
         chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
         if(wasVisible!=chromeVisible)layout()
         frame.tick(now,dragging,activeControl)
@@ -394,20 +424,23 @@ internal class ModelWindow(
         }
         if(finalRequested)queuedSizing=null
         sizing=normalized
-        val next=if(geometry.widthPx==sizing.width && geometry.heightPx==sizing.height)geometry
-            else ModelGeometry(sizing.width,sizing.height,geometry.revision+1,sizing.width/pixelsPerMeter)
-        geometry=next
+        val active=activeTarget
+        val next=if(active!=null && active.geometry.widthPx==normalized.width && active.geometry.heightPx==normalized.height)
+            active.geometry
+            else ModelGeometry(normalized.width,normalized.height,geometry.revision+1,normalized.width/pixelsPerMeter)
+        requestedGeometry=next
         if(hostContent!=null) {
+            // The Host attachment must produce its new raster now; the outer geometry still waits
+            // for hostFrameReady to certify the real frame.
             contentGeometry=hostGeometry(next)
             contentTarget=ShellContentSize(next.widthPx,next.heightPx)
+            scene.invalidateMasks()
         }
-        else if(attachedTarget!==activeTarget || activeTarget?.geometry?.let {it.widthPx!=next.widthPx || it.heightPx!=next.heightPx}!=false) {
-            if(pendingTarget!=null)return false
+        else if(active==null || active.geometry.widthPx!=next.widthPx || active.geometry.heightPx!=next.heightPx) {
             val target=createTarget(next)
             pendingTarget=target
             attachTarget(target)
         }
-        layout();scene.invalidateMasks()
         return true
     }
     internal fun constraintsChanged(value: LinuxWindowSizing) {
@@ -458,36 +491,77 @@ internal class ModelWindow(
         scene.host.onLinuxSurfaceReady(id,scene.host.registry.windows.value[id]?.generation?:0,scene.revision(id),target.geometry.widthPx,target.geometry.heightPx)
         sink.onSurfaceSizeChanged(id,target.geometry.widthPx,target.geometry.heightPx)
     }
-    fun frameReady() {
-        if(closed || scene.windows[id]!==this)return
+    fun frameReady(contentLeft: Int,contentTop: Int,contentWidth: Int,contentHeight: Int): ShellContentSize? {
+        if(closed || scene.windows[id]!==this)return null
         firstContentFrame=true
         val target=pendingTarget
         if(target==null) {
             // This frame really belongs to the surface already on screen; it is the committed boundary.
             if(hostContent==null) {
-                activeTarget?.let(::promoteCommitted)
+                val active=activeTarget
+                val viewport=androidx.compose.ui.unit.IntRect(contentLeft,contentTop,contentWidth,contentHeight)
+                val valid=contentWidth>0 && contentHeight>0 && contentLeft>=0 && contentTop>=0
+                if(active!=null && valid && (viewport!=committedViewport || committedContent==null)) {
+                    committedViewport=viewport
+                    applyCommittedGeometry(active)
+                    promoteCommitted(active)
+                    layout();scene.invalidateMasks()
+                }
                 // A request that resolved to the visible surface still completes only through a real frame.
                 commitFreeLayoutIfResized()
             }
             plane.enabled=bodyVisible && contentAlpha>0f
             updatePreview();layout()
-            return
+            return committedContent
         }
+        // The swap belongs to the target Surface, but its drawn body must still fit inside it.
+        if(contentWidth<=0 || contentHeight<=0 || contentLeft<0 || contentTop<0 ||
+            contentLeft+contentWidth>target.geometry.widthPx+CONTENT_SIZE_TOLERANCE_PX ||
+            contentTop+contentHeight>target.geometry.heightPx+CONTENT_SIZE_TOLERANCE_PX)return null
         pendingTarget=null
         activeTarget?.let {retired += it to (frameNumber+2)}
-        activeTarget=target;contentGeometry=target.geometry
+        activeTarget=target
+        committedViewport=androidx.compose.ui.unit.IntRect(contentLeft,contentTop,contentWidth,contentHeight)
         // A frame that commits after a failed request is the real size; it can never certify the request earlier.
-        if(target.geometry.revision>geometry.revision) {
-            geometry=target.geometry
+        if(target.geometry.revision>geometry.revision)
             sizing=sizing.copy(width=target.geometry.widthPx,height=target.geometry.heightPx)
-        }
+        applyCommittedGeometry(target)
         promoteCommitted(target)
+        // The real target frame replaces the grey draft; content can reappear.
+        draftSpan=false
+        spanGeometry=null
         commitFreeLayoutIfResized()
         bindVisual(target)
         plane.components.get<TransformComponent>()!!.position=contentOffset
         sentMask=null;maskSent=false;scene.invalidateMasks()
         revealFrame()
         updatePreview();layout()
+        return committedContent
+    }
+    /** Publishes the visible body and the full texture target as one boundary. */
+    private fun applyCommittedGeometry(target: Target) {
+        val viewport=committedViewport
+        if(hostContent!=null || viewport==null || viewport.width<=0 || viewport.height<=0) {
+            geometry=target.geometry
+            contentGeometry=if(hostContent==null)target.geometry else hostGeometry(target.geometry)
+            return
+        }
+        geometry=ModelGeometry(viewport.width,viewport.height,target.geometry.revision,
+            viewport.width/pixelsPerMeter,viewport.height/pixelsPerMeter)
+        contentGeometry=target.geometry
+    }
+    /** Surface pixels for a point in the full texture plane's local space. */
+    internal fun surfacePixels(point: Vector3): androidx.compose.ui.geometry.Offset? {
+        val target=activeTarget?:return null
+        val (x,y)=target.geometry.pixels(point)
+        if(!x.isFinite() || !y.isFinite())return null
+        return androidx.compose.ui.geometry.Offset(x,y)
+    }
+    /** True when a Surface pixel lies inside the committed visible body. */
+    internal fun visiblePixels(pixels: androidx.compose.ui.geometry.Offset): Boolean {
+        val viewport=committedViewport ?: return true
+        return pixels.x>=viewport.left && pixels.y>=viewport.top &&
+            pixels.x<=viewport.left+viewport.width && pixels.y<=viewport.top+viewport.height
     }
     /** Superseding a failed request is explicit; no automatic resize back to old dimensions. */
     private fun retireFailedTarget() {
@@ -508,8 +582,14 @@ internal class ModelWindow(
         // The committed logical request, never the downscaled raster pixels or the bare accepted request.
         contentTarget?.let {target ->
             committedContent=target
-            committedGeometry=ModelGeometry(target.width,target.height,revision,contentGeometry.widthM,contentGeometry.heightM)
+            committedViewport=null
+            committedViewportValue=null
+            geometry=ModelGeometry(target.width,target.height,revision,contentGeometry.widthM,contentGeometry.heightM)
+            committedGeometry=geometry
             committedContentGeometry=contentGeometry
+            requestedGeometry=null
+            draftSpan=false
+            spanGeometry=null
         }
         commitFreeLayoutIfResized()
         // Cold restore reopens the attachment at the last really committed logical geometry.
@@ -523,13 +603,14 @@ internal class ModelWindow(
     /** Linux targets carry logical pixels directly; only a framed target defines the committed boundary. */
     private fun promoteCommitted(target: Target) {
         committedContent=ShellContentSize(target.geometry.widthPx,target.geometry.heightPx)
-        committedGeometry=target.geometry
-        committedContentGeometry=target.geometry
+        committedViewportValue=committedViewport
+        committedGeometry=geometry
+        committedContentGeometry=contentGeometry
     }
     /**
      * A failed or partial size transaction must keep the real committed boundary. The repair plan
-     * already uses [committedContentSize]; without this the window's logical geometry can stay at the
-     * rejected target while its content is larger, so every readiness check remains false forever.
+     * already uses [committedPresentationSize]; without this the window's logical geometry can stay at
+     * the rejected target while its content is larger, so every readiness check remains false forever.
      */
     internal fun adoptCommittedGeometry() {
         if(closed)return
@@ -538,11 +619,15 @@ internal class ModelWindow(
         // uncommitted endpoint so readiness does not stay false until the original 8s timeout.
         if(resizeMotion.busy)resizeMotion.abandon()
         if(pendingTarget!=null)retireFailedTarget()
-        if(geometry.widthPx==committed.widthPx && geometry.heightPx==committed.heightPx)return
+        // A failed or rejected draft must not leave the body transparent behind its grey stand-in.
+        draftSpan=false
+        spanGeometry=null
+        committedViewport=committedViewportValue
         geometry=committed
-        sizing=sizing.copy(width=committed.widthPx,height=committed.heightPx)
+        committedContent?.let {sizing=sizing.copy(width=it.width,height=it.height)}
         committedContent?.let {contentTarget=it}
         committedContentGeometry?.let {contentGeometry=it}
+        requestedGeometry=null
         layout();scene.invalidateMasks()
     }
     /**
@@ -569,11 +654,11 @@ internal class ModelWindow(
     }
     private fun updatePreview() {
         val loading=hostContent==null && !firstContentFrame
-        preview.enabled=bodyVisible && (resizeMotion.busy || loading)
-        previewOpacity.opacity=if(loading)1f else 1f-contentAlpha
+        preview.enabled=bodyVisible && (resizeMotion.busy || loading || draftSpan)
+        previewOpacity.opacity=if(loading)1f else if(draftSpan)1f else 1f-contentAlpha
         // Keep the replacement above the faded producer, including producers with opaque depth/prepass state.
         preview.components.get<TransformComponent>()!!.apply {
-            position=Vector3(0f,0f,.003f);scaleVector=Vector3(geometry.widthM,geometry.heightM,1f)
+            position=Vector3(0f,0f,.003f);scaleVector=Vector3(presentedGeometry.widthM,presentedGeometry.heightM,1f)
         }
     }
     fun presentOcclusion() {
@@ -719,6 +804,37 @@ internal class ModelWindow(
         proposed=width.coerceIn(sizing.minWidth,sizing.maxWidth) to height.coerceIn(sizing.minHeight,sizing.maxHeight)
         return true
     }
+    /**
+     * Continuous managed-size draft. Only the presented outer geometry and the grey stand-in move:
+     * no sizing, resize ticket, content buffer, committed geometry or persisted span changes.
+     */
+    internal fun draftManagedSpan(widthM: Float,heightM: Float) {
+        if(closed || minimized || !widthM.isFinite() || !heightM.isFinite() || widthM<=0f || heightM<=0f)return
+        draftSpan=true
+        spanGeometry=ModelGeometry(
+            (widthM*pixelsPerMeter).roundToInt().coerceAtLeast(1),
+            (heightM*pixelsPerMeter).roundToInt().coerceAtLeast(1),
+            geometry.revision,widthM,heightM)
+        layout();scene.invalidateMasks()
+    }
+    /** Drops the draft; the committed geometry was never touched. */
+    internal fun clearManagedSpan() {
+        if(!draftSpan && spanGeometry==null)return
+        draftSpan=false
+        spanGeometry=null
+        layout();scene.invalidateMasks()
+    }
+    /** Starts the visual draft rhythm without arming a real size request. */
+    internal fun beginManagedSpanPreview(): Boolean {
+        if(closed || !placed)return false
+        val started=resizeMotion.begin(java.lang.System.nanoTime(),commitOnRelease=false)
+        if(started)resizePhase=resizeMotion.phase
+        return started
+    }
+    internal fun endManagedSpanPreview() {
+        resizeMotion.endPreview(java.lang.System.nanoTime())
+        resizePhase=resizeMotion.phase
+    }
     private fun previewLatest() {
         val size=proposed?:return
         proposed=null
@@ -783,7 +899,7 @@ internal class ModelWindow(
             if(!dragging && motion.settled) {spatialDrag=null;releasePoseLease()}
         }
         if(gesturePlane!=null || mouseDragging)updateCursor()
-        if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null)return
+        if(!resizeMotion.busy && retired.isEmpty() && proposed==null && queuedSizing==null && !draftSpan)return
         frameNumber++
         retired.filter {it.second<=frameNumber}.toList().forEach {it.first.close();retired.remove(it)}
         previewLatest()
@@ -797,25 +913,26 @@ internal class ModelWindow(
             // accepted request or an uncommitted raster size is never promoted into reported facts.
             val committed=committedGeometry
             if(committed!=null) {
+                committedViewport=committedViewportValue
                 geometry=committed
-                sizing=sizing.copy(width=committed.widthPx,height=committed.heightPx)
-                if(hostContent!=null) {
-                    contentTarget=committedContent
-                    committedContentGeometry?.let {contentGeometry=it}
-                }
+                committedContent?.let {sizing=sizing.copy(width=it.width,height=it.height)}
+                contentTarget=committedContent
+                committedContentGeometry?.let {contentGeometry=it}
+                requestedGeometry=null
             }
             scene.invalidateMasks()
         }
         if(resizeMotion.needsCommit) {
             pendingTicket=resizeMotion.commit(time)
             finalRequested=true
+            val requested=requestedGeometry?:geometry
             if(hostContent!=null) {
-                if(sizing.width==geometry.widthPx && sizing.height==geometry.heightPx && hostConfirmedRevision==geometry.revision)resizeMotion.frame(pendingTicket,time)
-                else resize(sizing.copy(width=geometry.widthPx,height=geometry.heightPx))
+                if(sizing.width==requested.widthPx && sizing.height==requested.heightPx && hostConfirmedRevision==requested.revision)resizeMotion.frame(pendingTicket,time)
+                else resize(sizing.copy(width=requested.widthPx,height=requested.heightPx))
             }
             else if(attachedTarget===activeTarget && pendingTarget==null &&
-                activeTarget?.geometry?.let {it.widthPx==geometry.widthPx && it.heightPx==geometry.heightPx}==true)resizeMotion.frame(pendingTicket,time)
-            else scene.host.resizeWindow(id,geometry.widthPx,geometry.heightPx)
+                activeTarget?.geometry?.let {it.widthPx==requested.widthPx && it.heightPx==requested.heightPx}==true)resizeMotion.frame(pendingTicket,time)
+            else scene.host.resizeWindow(id,requested.widthPx,requested.heightPx)
             finalRequested=false
         }
         resizePhase=resizeMotion.phase
@@ -924,25 +1041,27 @@ internal class ModelWindow(
      */
     internal fun contentPrepared(size: ShellContentSize): Boolean = contentPrepared(size.width, size.height)
 
-    /** Per-frame central policy asks for the current geometry; this must not allocate a DTO. */
+    /** Per-frame central policy asks for the committed target; this must not allocate a DTO. */
     internal val currentContentPrepared: Boolean
-        get() = contentPrepared(geometry.widthPx, geometry.heightPx)
+        get() = committedContent?.let {contentPrepared(it.width,it.height)} ?: false
 
     private fun contentPrepared(width: Int, height: Int): Boolean {
         if(closed || scene.windows[id]!==this || !placed)return false
         if(hostContent!=null)
-            return geometry.widthPx==width && geometry.heightPx==height &&
+            return contentGeometry.widthPx==width && contentGeometry.heightPx==height &&
                 hostConfirmedRevision==geometry.revision
         // Native Surface identity is checked before frameReady; preview-only revisions do not replace its pixels.
         return firstContentFrame && pendingTarget==null && attachedTarget===activeTarget &&
-            abs(contentGeometry.widthPx-width)<=CONTENT_SIZE_TOLERANCE_PX &&
-            abs(contentGeometry.heightPx-height)<=CONTENT_SIZE_TOLERANCE_PX
+            committedContent?.let {it.width==width && it.height==height}==true
     }
     /** Failure-only metadata: no frame-loop allocation, pixel readback, contents or raw handles. */
     internal fun preparationDiagnostics(): Map<String,String> = mapOf(
         "content_source" to if(hostContent==null)"linux" else "host",
         "logical_width" to geometry.widthPx.toString(),"logical_height" to geometry.heightPx.toString(),
         "content_width" to contentGeometry.widthPx.toString(),"content_height" to contentGeometry.heightPx.toString(),
+        "committed_width" to (committedContent?.width ?: 0).toString(),
+        "committed_height" to (committedContent?.height ?: 0).toString(),
+        "viewport" to (committedViewport?.let {"${it.left},${it.top},${it.width},${it.height}"} ?: "none"),
         "first_content_frame" to firstContentFrame.toString(),"pending_surface" to (pendingTarget!=null).toString(),
         "surface_attached" to (attachedTarget!=null).toString(),
         "active_surface_attached" to (attachedTarget!=null && attachedTarget===activeTarget).toString(),
@@ -954,18 +1073,29 @@ internal class ModelWindow(
     /** Starts one real size transaction through the existing ModelResizeMotion ticket protocol. */
     internal fun prepareDesktopSize(size: ShellContentSize): Boolean {
         if(closed || !placed || size.width<=0 || size.height<=0)return false
-        if(resizeMotion.busy || pendingTarget!=null && resizeMotion.phase!=ModelResizeMotion.Phase.FAILED)return false
+        // A managed draft's own visual preview may hand over to the real transaction it releases.
+        if((resizeMotion.busy && !draftSpan) || pendingTarget!=null && resizeMotion.phase!=ModelResizeMotion.Phase.FAILED)return false
         val target=normalizedSizing(sizing.copy(width=size.width,height=size.height))
         if(target.width!=size.width || target.height!=size.height)return false
         if(resizeMotion.phase==ModelResizeMotion.Phase.FAILED)retireFailedTarget()
+        // The grey draft stays visible until the real target frame replaces it.
+
         sizing=target
-        // Only the logical request advances here. [contentGeometry] and its host raster stay at the
-        // really committed frame until the resize transaction commits a new one.
-        geometry=ModelGeometry(target.width,target.height,geometry.revision+1,target.width/pixelsPerMeter)
-        resizeMotion.beginDesktop(java.lang.System.nanoTime())
+        // Only the logical request advances here. The outer geometry and its host raster stay at
+        // the really committed frame until the resize transaction commits a new one.
+        requestedGeometry=ModelGeometry(target.width,target.height,geometry.revision+1,target.width/pixelsPerMeter)
+        if(!resizeMotion.beginDesktop(java.lang.System.nanoTime())) {requestedGeometry=null;return false}
         resizePhase=resizeMotion.phase
         resizeMotion.release()
         return true
+    }
+
+    /** True while a same-target real size request is already in flight. */
+    internal fun contentPreparationPending(size: ShellContentSize): Boolean {
+        if(closed)return false
+        val requested=requestedGeometry?:return false
+        if(requested.widthPx!=size.width || requested.heightPx!=size.height)return false
+        return requestedGeometry!=null && (resizeMotion.busy || pendingTarget!=null)
     }
 
     /** Stores a resource-free Stage-local snapshot plus the owner frame that makes it reproducible. */

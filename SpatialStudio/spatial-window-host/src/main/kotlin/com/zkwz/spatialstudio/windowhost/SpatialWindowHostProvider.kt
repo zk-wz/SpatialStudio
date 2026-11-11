@@ -16,6 +16,8 @@ interface SpatialWindowHostProvider {
     val desktopPreferences: DesktopPreferences get() = DesktopPreferences()
     val desktopSettings: kotlinx.coroutines.flow.Flow<DesktopPreferences>
         get() = kotlinx.coroutines.flow.flowOf(desktopPreferences)
+    /** Debug surface panel: persist a tuned distance/curvature and apply it on the next frame. */
+    fun setDesktopPreferences(value: DesktopPreferences) {}
 
     /** Explicit image paste only; the app supplies its shared isolated decoder. */
     fun decodeScreenshotClipboardImage(bytes: ByteArray): android.graphics.Bitmap? = null
@@ -59,6 +61,14 @@ interface SpatialWindowHostProvider {
         get() = kotlinx.coroutines.flow.flowOf(true)
     /** Persists the visual gaze indicator; the workbench and Settings share this value. */
     fun setImmersiveGazeCursorEnabled(value: Boolean) {}
+
+    /**
+     * Free-window bottom bar: false reveals it only on approach, true keeps it expanded.
+     * The workbench footer owns this switch so debugging never has to hunt for the bar.
+     */
+    val immersiveFreeChromeAlwaysVisible: kotlinx.coroutines.flow.Flow<Boolean>
+        get() = kotlinx.coroutines.flow.flowOf(false)
+    fun setImmersiveFreeChromeAlwaysVisible(value: Boolean) {}
 
     /** Feature availability; each content window still owns its active scroll mode. */
     val windowDragScroll: kotlinx.coroutines.flow.Flow<Boolean>

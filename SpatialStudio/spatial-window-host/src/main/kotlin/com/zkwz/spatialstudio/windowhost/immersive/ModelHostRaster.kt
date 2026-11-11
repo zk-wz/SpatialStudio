@@ -252,6 +252,19 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(!x.isFinite() || !y.isFinite() || inside && (x<0f || y<0f || x>output.width || y>output.height))return null
         return androidx.compose.ui.geometry.Offset(x,y)+inputOrigin
     }
+    /**
+     * Window-local metres for a point already resolved to this raster. The click slop is physical,
+     * so a downsampled raster must not shrink the movement that still counts as a press.
+     */
+    fun inputPointMeters(point: androidx.compose.ui.geometry.Offset): androidx.compose.ui.geometry.Offset? {
+        val output=active?:return null
+        if(closed || output.width<=0 || output.height<=0 || output.widthM<=0f || output.heightM<=0f)return null
+        val local=point-inputOrigin
+        val x=(local.x/output.width-.5f)*output.widthM
+        val y=(.5f-local.y/output.height)*output.heightM
+        if(!x.isFinite() || !y.isFinite())return null
+        return androidx.compose.ui.geometry.Offset(x,y)
+    }
     fun draw(layer: GraphicsLayer,width: Int,height: Int,density: Density,direction: LayoutDirection,onCommit: ()->Unit = {}) {
         if(closed || width<=0 || height<=0)return
         redraw.longValue

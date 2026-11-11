@@ -43,7 +43,9 @@ class SpatialEnvironmentController(private val context: Context, private val sco
     private val initialized = CompletableDeferred<Unit>()
     private val artifacts = mutableMapOf<String, Artifact>()
     private val cache = File(context.filesDir, "spatial-environments")
-    private val downloader = ArtifactDownloader(cache, allowNetwork = SharedEnvironmentArtifacts.allowNetwork, sharedCache = resourceCache) {
+    private val downloader = ArtifactDownloader(cache, allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
+        sharedCache = resourceCache, diagnostics = {
+            com.zkwz.spatialstudio.platform.logArtifactTransfer(it, Component.APP_SHELL, "spatial_environment") }) {
         SharedEnvironmentArtifacts.open(context, it)
     }
     private val generation = AtomicLong()

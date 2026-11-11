@@ -35,7 +35,7 @@ internal class ShellGazeOverlay(private val scene: ImmersiveScene) : AutoCloseab
             hide();return
         }
         val plane=raster?.presentationPlane?:window?.plane
-        val geometry=raster?.presentationGeometry?:window?.geometry
+        val geometry=raster?.presentationGeometry?:window?.contentGeometry
         val key=raster?.key?:window?.id
         if(plane==null || geometry==null || key==null) {hide();return}
         val a=plane.convertPositionFrom(origin,scene.owner)
@@ -45,6 +45,11 @@ internal class ShellGazeOverlay(private val scene: ImmersiveScene) : AutoCloseab
         val t=-a.z/dz
         val local=a+(b-a)*t
         if(t<=0f || !geometry.contains(local)) {hide();return}
+        // The plane is the full texture; only the committed visible body may show the cursor.
+        if(window!=null) {
+            val (px,py)=geometry.pixels(local)
+            if(!window.visiblePixels(androidx.compose.ui.geometry.Offset(px,py))) {hide();return}
+        }
         if(targetKey!=key || targetPlane!==plane) {
             motion.reset();targetKey=key;targetPlane=plane;opacity.opacity=0f
         }

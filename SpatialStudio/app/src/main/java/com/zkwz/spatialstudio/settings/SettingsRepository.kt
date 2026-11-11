@@ -52,6 +52,8 @@ data class AppPreferences(
     val fileBrowser: com.zkwz.spatialstudio.windowhost.FileBrowserPreferences = com.zkwz.spatialstudio.windowhost.FileBrowserPreferences(),
     val resourceCacheEnabled: Boolean = true,
     val immersiveGazeCursorEnabled: Boolean = true,
+    /** Free-window bottom bar: false reveals on approach, true keeps it expanded. */
+    val immersiveFreeChromeAlwaysVisible: Boolean = false,
 ) {
     val linuxSoftKeyboardOnClick: Boolean get() = linuxKeyboardMode.showsShortcut
     val dragScroll: DragScrollPreferences get() = DragScrollPreferences(windowDragScroll,
@@ -153,7 +155,8 @@ internal object SettingsCodec {
                                 com.zkwz.spatialstudio.windowhost.FileBrowserPreferences.paths((0 until rows.length().coerceAtMost(64)).mapNotNull { rows.opt(it) as? String })
                             }),
                         resourceCacheEnabled = doc.opt("cache.sharedEnabled") as? Boolean ?: true,
-                        immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: true), doc,
+                        immersiveGazeCursorEnabled = doc.opt("shell.gazeCursorEnabled") as? Boolean ?: true,
+                        immersiveFreeChromeAlwaysVisible = doc.opt("shell.freeChromeAlwaysVisible") as? Boolean ?: false), doc,
                     if (doc.has("linux.fontSize") && font == null) "field_fallback" else desktop.issue,
                 )
             }
@@ -190,6 +193,7 @@ internal object SettingsCodec {
     fun encode(values: AppPreferences, previous: JSONObject): String = JSONObject(previous.toString())
         .put("cache.sharedEnabled", values.resourceCacheEnabled)
         .put("shell.gazeCursorEnabled", values.immersiveGazeCursorEnabled)
+        .put("shell.freeChromeAlwaysVisible", values.immersiveFreeChromeAlwaysVisible)
         .put("shell.desktop", DesktopPreferencesCodec.encode(values.desktop, previous))
         .apply { remove("home.startPage"); remove("store.defaultCategory") }
         .put("schemaVersion", 1)
@@ -259,6 +263,7 @@ class SettingsRepository(
     private val resourceCacheSavingState = MutableStateFlow(false)
     val resourceCacheSaving = resourceCacheSavingState.asStateFlow()
     private val immersiveGazeCursorSavingState = MutableStateFlow(false)
+    private val immersiveFreeChromeSavingState = MutableStateFlow(false)
     val immersiveGazeCursorSaving = immersiveGazeCursorSavingState.asStateFlow()
     private val desktopSavingState = MutableStateFlow(false)
     val desktopSaving = desktopSavingState.asStateFlow()
@@ -296,6 +301,12 @@ class SettingsRepository(
         if (!immersiveGazeCursorSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
         return scope.async(io) { update { it.copy(immersiveGazeCursorEnabled = value) } }
             .also { task -> task.invokeOnCompletion { immersiveGazeCursorSavingState.value = false } }
+    }
+
+    fun saveImmersiveFreeChromeAlwaysVisible(value: Boolean): Deferred<Boolean> {
+        if (!immersiveFreeChromeSavingState.compareAndSet(false, true)) return CompletableDeferred(false)
+        return scope.async(io) { update { it.copy(immersiveFreeChromeAlwaysVisible = value) } }
+            .also { task -> task.invokeOnCompletion { immersiveFreeChromeSavingState.value = false } }
     }
 
     fun saveFileBrowserHidden(value: Boolean): Deferred<Boolean> = scope.async(io) {

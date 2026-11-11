@@ -215,6 +215,11 @@ internal sealed interface ShellDesktopCommand {
     data class ReorderColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val index: Int) : ShellDesktopCommand
     data class ResizeColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val cells: Int) : ShellDesktopCommand
     data class ResizeMember(val id: WindowId, val heightCells: Int) : ShellDesktopCommand
+    /**
+     * One joint width/height edit for a tiled member. Width belongs to its whole column and height to
+     * its own slot, so both axes commit in a single transaction instead of two racing previews.
+     */
+    data class ResizeMemberSpan(val id: WindowId, val widthCells: Int? = null, val heightCells: Int? = null) : ShellDesktopCommand
     /** Active focus member body centre inside the fixed reference; other members give way. */
     data class MoveFocusMember(val id: WindowId, val xM: Double, val yM: Double) : ShellDesktopCommand
     /** Continuous real content pixels; native min/max and a fixed axis still decide the target. */

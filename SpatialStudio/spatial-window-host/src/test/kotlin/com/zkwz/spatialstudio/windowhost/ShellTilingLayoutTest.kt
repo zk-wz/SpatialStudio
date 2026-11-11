@@ -30,10 +30,11 @@ class ShellTilingLayoutTest {
         val snapshot = tiled(desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(b))))
         val solved = (plan(snapshot, facts) as ShellPlanResult.Success).plan
         val column = solved.topology.rows.single().columns.single()
-        assertEquals(25, column.widthCells)
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, column.widthCells)
         assertEquals(listOf(10, 10), column.members.map { it.heightCells })
-        assertEquals(400, solved.windows.getValue(a).size.width)
-        assertEquals(400, solved.windows.getValue(b).size.width)
+        val sharedWidth = (ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M * 400).toInt()
+        assertEquals(sharedWidth, solved.windows.getValue(a).size.width)
+        assertEquals(sharedWidth, solved.windows.getValue(b).size.width)
     }
 
     @Test fun editedHeightLockStaysExactWhileOtherMemberAbsorbs() {
@@ -62,7 +63,7 @@ class ShellTilingLayoutTest {
         val window = solved.windows.getValue(a)
         assertEquals(ShellContentSize(160, 100), window.size)
         assertTrue(window.rect.width > window.size.width / fixed.pixelsPerMeter)
-        assertEquals(12, solved.topology.rows.single().columns.single().widthCells)
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, solved.topology.rows.single().columns.single().widthCells)
     }
 
     @Test fun fixedWidthStillResizesItsFlexibleHeight() {
@@ -72,7 +73,7 @@ class ShellTilingLayoutTest {
         assertEquals(160, window.size.width)
         assertEquals(10, solved.topology.rows.single().columns.single().members.single().heightCells)
         assertEquals(160, window.size.height)
-        assertEquals(12, solved.topology.rows.single().columns.single().widthCells)
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, solved.topology.rows.single().columns.single().widthCells)
     }
 
     @Test fun fixedHeightStillResizesItsFlexibleWidth() {
@@ -80,8 +81,8 @@ class ShellTilingLayoutTest {
         val solved = (plan(tiled(desktopRow(1, desktopColumn(1, desktopSlot(a,height=0)))), facts) as ShellPlanResult.Success).plan
         val window = solved.windows.getValue(a)
         assertEquals(100, window.size.height)
-        assertEquals(8, solved.topology.rows.single().columns.single().members.single().heightCells)
-        assertEquals(480, window.size.width)
+        assertEquals(ShellDesktopDefaults.MAX_HEIGHT, solved.topology.rows.single().columns.single().members.single().heightCells)
+        assertEquals((ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M * 400).toInt(), window.size.width)
     }
 
     @Test fun frozenTransactionNeverChangesFlexiblePixels() {
@@ -91,11 +92,16 @@ class ShellTilingLayoutTest {
             allowResize = false)) as ShellPlanResult.Success).plan
         val column = frozen.topology.rows.single().columns.single()
         assertEquals(ShellContentSize(470, 150), frozen.windows.getValue(a).size)
-        assertEquals(30, column.widthCells)
         assertEquals(10, column.members.single().heightCells)
-        // The ordinary plan still quantises to its integer slot, so the freeze is the only difference.
+        // The ordinary plan takes the unified defaults; the freeze is the only difference.
         val resized = (plan(snapshot, facts, flat) as ShellPlanResult.Success).plan
-        assertEquals(ShellContentSize(464, 144), resized.windows.getValue(a).size)
+        val resizedColumn = resized.topology.rows.single().columns.single()
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS, resizedColumn.widthCells)
+        assertEquals(ShellDesktopDefaults.MAX_HEIGHT, resizedColumn.members.single().heightCells)
+        assertEquals((ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M * 400).toInt(),
+            resized.windows.getValue(a).size.width)
+        assertEquals((ShellDesktopDefaults.MAX_HEIGHT * ShellDesktopDefaults.CELL_M * 400).toInt(),
+            resized.windows.getValue(a).size.height)
     }
 
     @Test fun revealingTheSecondWideWindowKeepsBothRealBodiesExpanded() {
@@ -135,8 +141,8 @@ class ShellTilingLayoutTest {
             accessoryRightM = .1))
         val solved = (plan(tiled(desktopRow(1, desktopColumn(1, desktopSlot(a)))), facts, flat) as ShellPlanResult.Success).plan
         val window = solved.windows.getValue(a)
-        // The shared slot must cover the body plus the real right panel on both sides of the offset.
-        assertEquals(.4 + 2 * .1, window.rect.width, 1e-6)
+        // The shared slot covers the unified default width even when the body plus panels is narrower.
+        assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M, window.rect.width, 1e-6)
         assertEquals(ShellDesktopDefaults.TITLE_M + 10 * ShellDesktopDefaults.CELL_M, window.rect.height, 1e-6)
         // The presented pose is the body, shifted left of the slot centre by the panel offset.
         assertEquals(.05, window.rect.x - window.pose!!.position.x.toDouble(), .01)

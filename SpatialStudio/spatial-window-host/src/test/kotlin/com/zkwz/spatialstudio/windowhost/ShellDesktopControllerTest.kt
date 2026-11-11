@@ -21,7 +21,8 @@ class ShellDesktopControllerTest {
         override fun ensurePresentation(id: WindowId) = true
         override fun requestSize(id: WindowId, size: ShellContentSize): Boolean { requested += id to size; return true }
         override fun contentPrepared(id: WindowId, size: ShellContentSize) = prepared
-        override fun committedContentSize(id: WindowId): ShellContentSize? = null
+        override fun committedPresentationSize(id: WindowId): ShellContentSize? = null
+        override fun contentPreparationPending(id: WindowId, size: ShellContentSize) = false
         override fun presentationFailed(id: WindowId) = false
         override fun publish(plan: ShellDesktopPlan) { published = plan }
         override fun moving() = false
@@ -56,6 +57,31 @@ class ShellDesktopControllerTest {
         rig.controller.request(ShellDesktopCommand.Apply(preview.id))
         rig.transitions.tick(0)
         assertEquals(initial,rig.transitions.applied!!.reference)
+    }
+
+    @Test fun jointSpanResizeCommitsWidthAndHeightInOneTransaction() {
+        val rig = Rig(desktopFact(a, width = 480, height = 160), desktopFact(b, width = 480, height = 160))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 8), width = 28)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.ResizeMemberSpan(a, widthCells = 30, heightCells = 12))
+            as ShellCommandResult.Preview
+        val column = preview.plan.topology.rows.single().columns.single()
+        assertEquals(30, column.widthCells)
+        assertEquals(12, column.members.first { it.id == a }.heightCells)
+        assertTrue(rig.controller.request(ShellDesktopCommand.Apply(preview.id)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        assertEquals("each changed member gets exactly one real request", 1, rig.port.requested.count { it.first == a })
+    }
+
+    @Test fun jointSpanResizeRejectsASpanThatBreaksTheRowCapacity() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)),
+            active = 1, selected = a)))
+        val result = rig.controller.request(ShellDesktopCommand.ResizeMemberSpan(a, widthCells = 30, heightCells = 20))
+        assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, (result as ShellCommandResult.Rejected).reason)
+        assertEquals(10, rig.desktop.state.value.rows.single().columns.single().members.first().heightCells)
     }
 
     @Test fun creatingOneTaskWhileAlreadyFocusedDoesNotBecomeAModeNoOp() {

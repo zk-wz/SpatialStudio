@@ -15,14 +15,17 @@ internal class ModelResizeMotion {
      * normal resize into a timeout; only direct user resize previews fade.
      */
     private var desktopHold = false
+    /** A managed size draft previews only; its release must never commit a Guest request. */
+    private var commitOnRelease = true
     val busy get() = phase != Phase.IDLE && phase != Phase.FAILED
     val canBegin get() = phase != Phase.WAITING_FRAME
     val needsCommit get() = released && phase == Phase.PREVIEW
 
-    fun begin(now: Long): Boolean {
+    fun begin(now: Long, commitOnRelease: Boolean = true): Boolean {
         if (!canBegin) return false
         advance(now)
         desktopHold = false
+        this.commitOnRelease = commitOnRelease
         ticket += 1; released = false; from = alpha; since = now; phase = Phase.FADING_OUT
         return true
     }
@@ -31,10 +34,19 @@ internal class ModelResizeMotion {
         if (!canBegin) return false
         advance(now)
         desktopHold = true
+        commitOnRelease = true
         ticket += 1; released = false; from = alpha; since = now; phase = Phase.PREVIEW; alpha = 1f
         return true
     }
-    fun release() { if (busy) released = true }
+    fun release() { if (busy && commitOnRelease) released = true }
+    /** Ends a visual-only draft: no frame is certified and no failure is reported. */
+    fun endPreview(now: Long) {
+        if (phase == Phase.IDLE) return
+        released = false
+        desktopHold = false
+        commitOnRelease = true
+        if (alpha < 1f) { phase = Phase.FADING_IN; since = now; from = alpha } else phase = Phase.IDLE
+    }
     /** A failed/partial transaction may be reconciled by the repair path before its own timeout. */
     fun abandon() {
         if (phase == Phase.IDLE) return
@@ -70,7 +82,7 @@ internal class ModelResizeMotion {
             }
             Phase.FADING_IN -> {
                 val t = (elapsed / 180_000_000f).coerceIn(0f, 1f)
-                alpha = ease(t)
+                alpha = from + (1f - from) * ease(t)
                 if (t == 1f) { alpha = 1f; phase = Phase.IDLE }
             }
             Phase.WAITING_FRAME -> if (elapsed >= 8_000_000_000L) {

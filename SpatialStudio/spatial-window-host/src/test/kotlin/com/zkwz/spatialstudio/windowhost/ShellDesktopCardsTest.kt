@@ -41,4 +41,13 @@ class ShellDesktopCardsTest {
         assertTrue(ghosts.all { it.pose.scale == 1f })
     }
 
+    @Test fun anExpandedMemberMovesAsItsRealWindowInsteadOfADuplicateGhost() {
+        val preview = plan(listOf(planned(a, pose = pose(2f)), planned(b, pose = pose(3f))),
+            affected = linkedSetOf(a, b))
+        val specs = shellDesktopCandidateSpecs(preview, existing = setOf(a))
+        assertEquals(listOf(b), specs.filter { it.kind == ShellDesktopCardKind.GHOST }.map { it.windowId })
+        // The dot grid still spans every target, including the real member that gives way.
+        assertEquals(1, specs.count { it.kind == ShellDesktopCardKind.GRID })
+    }
+
 }
