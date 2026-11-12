@@ -285,12 +285,23 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `ShellLayoutDividers` 删除，`SHARED_SEPARATOR` 与 `legalWidthCells/legalHeightCells` 一并移除；列宽/高度只由焦点成员四角联合编辑与菜单按钮完成。
 - `ShellComponents` 的 `FREE_FRAME`/`MEMBER_RESIZE` 仅对 `selected` 管理成员在整理/捕获中曝光；`ShellWindowFrame` 只改基线 alpha，保留 `26818c8` 的角/DRAG 原始命中当帧切换和边线点阵阻尼。`Arrange` 进入整理时选中当前活动成员或第一个活动成员，整理态确认点击成员切焦点，不再触发居中。
 - `Move` 携带来源列宽；新列沿用来源列宽，既有列沿用共同宽度，成员高度保持来源槽位。
-- `ShellDesktopCardKind.SNAP_GRID` 按可见列生成贴合曲面的点阵卡；`ShellSnapGridContent` 用缓存 AGSL 画 `.04m` 格点与目标高亮。网格卡只在 TILED 拖动/缩放手势期间存在，静置整理不创建；最多 focus±2 五张，不创建逐点 Entity。
+- `ShellDesktopCardKind.SNAP_GRID` 按可见列生成贴合曲面的点阵卡；`ShellSnapGridContent` 用缓存点批一次 `drawPoints` 画 `.04m` 格点与目标高亮，不再依赖 AGSL 运行时编译。网格卡只在 TILED 拖动/缩放手势期间存在，静置整理不创建；最多 focus±2 五张，不创建逐点 Entity。
 - 新增纯 `ShellTiledDragTarget`：按被拖槽位中心与目标列 rect 解析插入点，带 `.025m` 边界滞回；TILED 拖动时真实窗跟手，候选计划只移动其它真实成员，目标槽位显示 `desktop-card-drag-ghost-*` 灰色候选。
 - `ShellTilingLayout.previewSpan` 用 committed geometry 生成连续宽高 rect，夹到释放合法范围并复用 `reproject`；`SpanEdit` 捕获 facts，`ShellScalarMotion` 阻尼邻位让位，`previewSpan` 仅在平滑值变化超过 `3mm` 时重算；`gridHighlight` 使用 `snapSpanCells` 的整数目标，松手一次提交。
 - PICO Spatial SDK 6.1 性能语料核对：90Hz/11ms 帧预算、2D UI 过多 View Attachments/透明效果、Compose 高频状态写入与帧工作争用；因此网格卡仅手势期存在、卡位姿只走 `ShellFrameScheduler`、不新增第二个 drag recognizer。6.1 语料不是目标 6.3 真机通过证据。
 
 验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries` 通过；Debug APK 96356613 字节，SHA-256 `5ba0e6a3a8686b2f577fa9d209450b1c672347690df7694c2c12921a2dff2530`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未运行 JVM 测试、未启动应用、未注入输入或截图；焦点切换、跟手换位、GHOST 落点、缩放让位、网格高亮与手感均待用户手测，不提升 Release/G0～G6。
+
+## 2026-11-12 用户实测修复：焦点切换与拖动闪退
+
+用户在两端合并后的无界桌面实测发现：整理态点击另一成员只改选中、不触发行焦点刚体旋转；拖动另一成员时应用闪退，且吸附网格未出现。本轮静态原因与修复：
+
+- `ShellDesktopController.Select` 对 TILED 成员不再走 `stateOnly`。同行选择也提交 `ShellNavigation(center=id)` 的 viewport-only 计划，由 `ShellTilingLayout.reproject` 更新 `focusU` 并经 `submitRow` 动画；列宽/高度不重解。跨工作区选择同时切换 `activeRow`，仍立即提交而非留预览。聚焦任务内选择保持 state-only，不因成员点击重排。
+- 拖动预览路径补齐可空投影：`shellDesktopEnvelopePose` 在槽位、geometry、position/arc 或曲面投影不可得时返回 null，候选/目标 GHOST 跳过而不是 `checkNotNull` 崩溃；无有效目标卡几何的 spec 不再创建或更新卡片。拖动解析缺失行索引时取消预览而非 `getValue` 抛错。
+- `SNAP_GRID` 改为 `drawWithCache` 内缓存 `FloatArray` 点批，一次 `drawPoints` 画基准点、一次画高亮带；仍按真实 `.04m` 格距和曲面投影，不建逐点 Entity，也避开运行期 AGSL 编译依赖。
+- 目标测试新增：同行 TILED `Select` 提交焦点旋转且列宽不变；Move 预览必须能投影目标 GHOST。既有无界测试夹具中无效的零列宽/超容量高度已修正。
+
+验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 73 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96355741 字节，SHA-256 `3bd4647e5c94208397ce0ee79dd664e515a1594e2d40bf4aae721362619558bd`。当前设备未连接，本轮未抓取崩溃 logcat、未安装新 APK、未启动应用或截图；闪退根因仍需用户复测或提供 `logcat -b crash` 确认，不能仅凭静态修复宣称已解决。
 
 ## 验收映射与当前证据分级
 

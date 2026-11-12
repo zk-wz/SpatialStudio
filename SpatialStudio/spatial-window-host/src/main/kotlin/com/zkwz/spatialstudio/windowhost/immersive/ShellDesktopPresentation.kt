@@ -128,6 +128,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val retargets = ArrayList<ShellTransitionTarget>()
         var membershipChanged = false
         for (spec in specs) {
+            if (!spec.widthM.isFinite() || spec.widthM <= 0f ||
+                !spec.heightM.isFinite() || spec.heightM <= 0f) continue
             val key = spec.key ?: shellDesktopCardKey(spec.windowId, spec.kind, spec.taskId)
             if (!wanted.add(key)) continue
             val existing = active[key]

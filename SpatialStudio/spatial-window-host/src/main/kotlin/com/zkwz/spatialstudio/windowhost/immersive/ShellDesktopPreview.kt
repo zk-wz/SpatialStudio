@@ -1,7 +1,6 @@
 package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.Paint
-import android.graphics.RuntimeShader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,29 +38,6 @@ private const val SHELL_SNAP_GRID_MAX_RADIUS_PX = 1.3f
 private const val SHELL_SNAP_GRID_RADIUS_RATIO = .04f
 private const val SHELL_SNAP_GRID_ALPHA = .28f
 private const val SHELL_SNAP_GRID_HIGHLIGHT_ALPHA = .85f
-
-private const val SHELL_SNAP_GRID_SHADER = """
-uniform float2 spacing;
-uniform float2 phase;
-uniform float radius;
-uniform float2 highlightMin;
-uniform float2 highlightMax;
-uniform half4 dotColor;
-uniform half4 highlightColor;
-uniform float highlightRadius;
-half4 main(float2 p) {
-    float2 cell = mod(p - phase + spacing * .5, spacing) - spacing * .5;
-    float d = length(cell);
-    float base = dotColor.a * (1.0 - smoothstep(radius - .5, radius + .5, d));
-    float2 center = p - cell;
-    float inRect = step(highlightMin.x, center.x) * step(center.x, highlightMax.x) *
-                   step(highlightMin.y, center.y) * step(center.y, highlightMax.y);
-    float hl = inRect * highlightColor.a * (1.0 - smoothstep(highlightRadius - .5, highlightRadius + .5, d));
-    float alpha = max(base, hl);
-    half3 rgb = mix(dotColor.rgb, highlightColor.rgb, step(base, hl));
-    return half4(rgb * alpha, alpha);
-}
-"""
 
 /**
  * A planned target slot: the full grey face is a fixed app tint, and the label keeps design-size
@@ -132,34 +108,56 @@ internal fun ShellSnapGridContent(card: ShellDesktopCard, raster: ModelHostRaste
                 val radius = (minOf(spacingX, spacingY) * SHELL_SNAP_GRID_RADIUS_RATIO)
                     .coerceIn(SHELL_SNAP_GRID_MIN_RADIUS_PX, SHELL_SNAP_GRID_MAX_RADIUS_PX)
                 val highlightRadius = (radius * 1.8f).coerceIn(1.2f, 2.4f)
-                val highlightMin: Offset
-                val highlightMax: Offset
-                if (highlight == null) {
-                    highlightMin = Offset.Zero
-                    highlightMax = Offset(-1f, -1f)
-                } else {
+                var highlightTop = 0f
+                var highlightBottom = 0f
+                val hasHighlight = highlight != null
+                if (highlight != null) {
                     val topPx = ((heightM / 2f - highlight.topM) / heightM * size.height)
                         .coerceIn(0f, size.height)
                     val bottomM = highlight.topM - highlight.heightCells * ShellDesktopDefaults.CELL_M.toFloat()
                     val bottomPx = ((heightM / 2f - bottomM) / heightM * size.height)
                         .coerceIn(0f, size.height)
-                    highlightMin = Offset(0f, minOf(topPx, bottomPx))
-                    highlightMax = Offset(size.width, maxOf(topPx, bottomPx))
+                    highlightTop = minOf(topPx, bottomPx)
+                    highlightBottom = maxOf(topPx, bottomPx)
                 }
-                // One cached GPU dot field: no per-dot allocations, CPU loop or empty-budget fallback.
-                val shader = RuntimeShader(SHELL_SNAP_GRID_SHADER).apply {
-                    setFloatUniform("spacing", spacingX, spacingY)
-                    setFloatUniform("phase", spacingX / 2f, spacingY / 2f)
-                    setFloatUniform("radius", radius)
-                    setFloatUniform("highlightMin", highlightMin.x, highlightMin.y)
-                    setFloatUniform("highlightMax", highlightMax.x, highlightMax.y)
-                    setFloatUniform("highlightRadius", highlightRadius)
-                    setColorUniform("dotColor", dotColor.toArgb())
-                    setColorUniform("highlightColor", highlightColor.toArgb())
+                // One cached command list: dots are submitted as two drawPoints calls per card,
+                // never as entities or per-frame allocations. A null highlight keeps one batch.
+                val base = ArrayList<Float>()
+                val highlighted = ArrayList<Float>()
+                var y = spacingY / 2f
+                while (y <= size.height) {
+                    var x = spacingX / 2f
+                    while (x <= size.width) {
+                        if (hasHighlight && y >= highlightTop && y <= highlightBottom) {
+                            highlighted += x
+                            highlighted += y
+                        } else {
+                            base += x
+                            base += y
+                        }
+                        x += spacingX
+                    }
+                    y += spacingY
                 }
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader }
+                val basePoints = base.toFloatArray()
+                val highlightedPoints = highlighted.toFloatArray()
+                val basePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = dotColor.toArgb()
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeWidth = radius * 2f
+                }
+                val highlightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = highlightColor.toArgb()
+                    style = Paint.Style.STROKE
+                    strokeCap = Paint.Cap.ROUND
+                    strokeWidth = highlightRadius * 2f
+                }
                 onDrawBehind {
-                    drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, paint) }
+                    drawIntoCanvas { canvas ->
+                        if (basePoints.isNotEmpty()) canvas.nativeCanvas.drawPoints(basePoints, basePaint)
+                        if (highlightedPoints.isNotEmpty()) canvas.nativeCanvas.drawPoints(highlightedPoints, highlightPaint)
+                    }
                 }
             },
     )

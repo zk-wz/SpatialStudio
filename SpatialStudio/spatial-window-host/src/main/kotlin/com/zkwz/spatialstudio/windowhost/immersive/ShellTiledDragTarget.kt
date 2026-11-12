@@ -72,7 +72,7 @@ internal object ShellTiledDragTarget {
             if (abs(centerY - boundary) <= HYSTERESIS_M) index = previousIndex
         }
         if (original?.column == target.column.id) {
-            val full = row.columns.first { it.id == target.column.id }.members.map { it.id }
+            val full = row.columns.firstOrNull { it.id == target.column.id }?.members?.map { it.id } ?: return null
             val reordered = target.members.mapTo(ArrayList(target.members.size + 1)) { it.first }
             reordered.add(index.coerceIn(0, reordered.size), dragged)
             if (reordered == full) return null

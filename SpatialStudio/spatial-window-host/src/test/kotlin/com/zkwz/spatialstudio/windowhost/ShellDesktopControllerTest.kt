@@ -193,14 +193,15 @@ class ShellDesktopControllerTest {
         val rig = Rig(desktopFact(a), desktopFact(b))
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1,
-                desktopColumn(1, desktopSlot(a, height = 12), width = 30),
+                desktopColumn(1, desktopSlot(a, height = 8), width = 30),
                 desktopColumn(2, desktopSlot(b, height = 10), width = 24)),
             active = 1, selected = a)))
         val plan = (rig.controller.request(ShellDesktopCommand.Move(listOf(a),
             ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(2), 0))) as ShellCommandResult.Preview).plan
         val column = plan.topology.rows.single().columns.single()
         assertEquals(24, column.widthCells)
-        assertEquals(listOf(12, 10), column.members.map { it.heightCells })
+        assertEquals(listOf(8, 10), column.members.map { it.heightCells })
+        assertNotNull("the dragged member must have a projectable landing ghost", shellDesktopDragGhostSpec(plan, a))
     }
 
     @Test fun stalePreviewIsRejectedWithoutPublishingItsTopology() {
@@ -265,6 +266,23 @@ class ShellDesktopControllerTest {
         assertNull("the other workspace stays cold", plan.windows.getValue(c).pose)
     }
 
+    @Test fun selectingAnotherTiledMemberRotatesTheRowAndKeepsColumnWidths() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 30)),
+            active = 1, selected = a)))
+        val widths = rig.desktop.state.value.rows.single().columns.map { it.widthCells }
+        assertTrue(rig.controller.request(ShellDesktopCommand.Select(b)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        rig.transitions.tick(0)
+        assertEquals(b, rig.desktop.state.value.selected)
+        val plan = rig.transitions.applied!!
+        assertTrue("the selected column moves to the reading position", plan.topology.rows.single().focusU > 0.0)
+        assertEquals("focus selection never re-solves the integer layout", widths,
+            plan.topology.rows.single().columns.map { it.widthCells })
+    }
+
+
     @Test fun centeringKeepsTheReferenceAndRelocateReplacesIt() {
         val initial = ShellPose(Vector3(.6f, .2f, -1.8f))
         var viewer = initial
@@ -318,7 +336,7 @@ class ShellDesktopControllerTest {
     @Test fun arrangingSelectsTheFirstActiveMemberWhenNothingWasSelected() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         assertTrue(rig.desktop.commit(0, tiledTopology(
-            desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))),
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
             active = ShellWorkspaceId(1), selected = null)))
         assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
         assertEquals(a, rig.desktop.state.value.selected)
@@ -328,7 +346,7 @@ class ShellDesktopControllerTest {
     @Test fun arrangingKeepsAnExistingActiveSelection() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         assertTrue(rig.desktop.commit(0, tiledTopology(
-            desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))),
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
             active = ShellWorkspaceId(1), selected = b)))
         assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
         assertEquals(b, rig.desktop.state.value.selected)

@@ -57,7 +57,11 @@ internal class ShellDesktopController(
                     val owner = source.membership.getValue(command.id)
                     val contextChanged = (owner is ShellMembership.Tiled && owner.workspace != source.activeRow) ||
                         (owner is ShellMembership.Focus && owner.task != source.activeTask)
-                    if (!contextChanged) return stateOnly(source.copy(selected = command.id))
+                    // A tiled selection is the row-focus rotation, even inside the active row: it must
+                    // submit a navigation plan so the two columns actually trade the reading position.
+                    // Focus-task selection stays a state-only input handoff unless it crosses tasks.
+                    if (owner !is ShellMembership.Tiled && !contextChanged)
+                        return stateOnly(source.copy(selected = command.id))
                 } else {
                     // A free window has no topology entry; only its own fact decides existence/eligibility.
                     val fact = facts()[command.id] ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
@@ -285,9 +289,12 @@ internal class ShellDesktopController(
                 forced = setOf(command.id)
             }
             is ShellDesktopCommand.Select -> {
-                // Only a cross-workspace/task click reaches here; same-context selection published already.
+                // A same-row selection still rotates the row; only a cross-context click also
+                // changes the active workspace/task. Selection is committed, never left as a
+                // preview the user would have to apply.
                 target = select(source, command.id, changeContext = true)
                 navigation = ShellNavigation(center = command.id)
+                needsPreview = false
             }
             is ShellDesktopCommand.Navigate -> {
                 when (command.action) {
@@ -446,6 +453,7 @@ internal class ShellDesktopController(
                 target.membership.keys,navigation,focusEdit=focusEdit,
                 geometrySource=applied.takeIf {reuse},invalidated=invalidated)
             val viewportOnly=command is ShellDesktopCommand.Navigate || command is ShellDesktopCommand.Center ||
+                command is ShellDesktopCommand.Select ||
                 command is ShellDesktopCommand.Relocate || command is ShellDesktopCommand.Configure ||
                 command is ShellDesktopCommand.Restore && invalidated.isEmpty()
             val geometry=applied?.tiledGeometry

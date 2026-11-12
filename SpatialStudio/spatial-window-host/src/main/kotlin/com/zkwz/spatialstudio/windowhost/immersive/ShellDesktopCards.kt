@@ -81,15 +81,16 @@ internal fun shellDesktopCardPixels(kind: ShellDesktopCardKind, widthM: Float, h
     val fit = min(1f, min(maximum / rawWidth, maximum / rawHeight))
     return ShellContentSize((rawWidth * fit).roundToInt().coerceAtLeast(1), (rawHeight * fit).roundToInt().coerceAtLeast(1))
 }
-internal fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlannedWindow): ShellPose {
-    val body=checkNotNull(window.pose)
+internal fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlannedWindow): ShellPose? {
+    val body=window.pose?:return null
     val owner=plan.topology.membership[window.id]
     if(owner is ShellMembership.Tiled) {
-        val row=plan.topology.rows.first {it.id==owner.workspace}
-        val geometry=checkNotNull(plan.tiledGeometry).rows.getValue(row.id)
-        val u=geometry.arcs[geometry.positions.getValue(window.id)]
-        return checkNotNull(ShellCurvedViewport(plan.preferences)
-            .project(window.rect,u,row.focusU,plan.reference)).pose
+        val row=plan.topology.rows.firstOrNull {it.id==owner.workspace}?:return null
+        val geometry=plan.tiledGeometry?.rows?.get(row.id)?:return null
+        val position=geometry.positions[window.id]?:return null
+        val u=geometry.arcs.getOrNull(position)?:return null
+        return ShellCurvedViewport(plan.preferences)
+            .project(window.rect,u,row.focusU,plan.reference)?.pose
     }
     val z=plan.reference.relative(body).position.z
     val position=plan.reference.compose(ShellPose(Vector3(window.rect.x.toFloat(),window.rect.y.toFloat(),z))).position
@@ -108,7 +109,8 @@ internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?,
     for (id in preview.affected) {
         val window=preview.windows[id]?:continue
         if(window.pose==null || id in existing)continue
-        result += ShellDesktopCardSpec(window.id,ShellDesktopCardKind.GHOST,shellDesktopEnvelopePose(preview,window),
+        val pose = shellDesktopEnvelopePose(preview,window) ?: continue
+        result += ShellDesktopCardSpec(window.id,ShellDesktopCardKind.GHOST,pose,
             window.rect.width.toFloat(), window.rect.height.toFloat(), window.size)
     }
     return result
@@ -124,10 +126,11 @@ internal fun shellDesktopDragGhostKey(window: WindowId) =
 internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId): ShellDesktopCardSpec? {
     val window = preview.windows[id] ?: return null
     if (window.pose == null) return null
+    val pose = shellDesktopEnvelopePose(preview, window) ?: return null
     return ShellDesktopCardSpec(
         windowId = id,
         kind = ShellDesktopCardKind.GHOST,
-        pose = shellDesktopEnvelopePose(preview, window),
+        pose = pose,
         widthM = window.rect.width.toFloat(),
         heightM = window.rect.height.toFloat(),
         contentSize = window.size,
@@ -233,6 +236,8 @@ internal class ShellDesktopCard internal constructor(
     /** Returns true when the planned pose moved and the shared scheduler must retarget this card. */
     internal fun update(spec: ShellDesktopCardSpec, pixelsPerMeter: Float): Boolean {
         if (closed) return false
+        if (!spec.widthM.isFinite() || spec.widthM <= 0f ||
+            !spec.heightM.isFinite() || spec.heightM <= 0f) return false
         val nextPixels = shellDesktopCardPixels(kind,spec.widthM, spec.heightM, pixelsPerMeter)
         if (nextPixels.width != size.width || nextPixels.height != size.height ||
             spec.widthM != widthM || spec.heightM != heightM) {

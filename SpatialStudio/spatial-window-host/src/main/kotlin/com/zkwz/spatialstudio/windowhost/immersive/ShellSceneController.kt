@@ -958,7 +958,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val start=dragStartLocal?:return
         val fact=facts(hit.window.id)?:return
         val owner=state.membership[hit.window.id] as? ShellMembership.Tiled?:return
-        val row=state.rows[state.topology.rowPositions.getValue(owner.workspace)]
+        val row=state.rows.getOrNull(state.topology.rowPositions[owner.workspace]?:-1)
+            ?: run { cancelPreview();candidate=null;dragGhost=null;gridHighlight=null;return }
         val center=start+dragLocal+Vector3(fact.envelopeOffsetX.toFloat(),fact.envelopeOffsetY.toFloat(),0f)
         val destination=ShellTiledDragTarget.destination(row,current,hit.window.id,
             center.x.toDouble(),center.y.toDouble(),candidate as? ShellDestination.Workspace)

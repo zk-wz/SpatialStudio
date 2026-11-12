@@ -387,7 +387,7 @@ class ShellTilingLayoutTest {
     @Test fun previewSpanHeightPushesLowerMembersAndClampsCapacity() {
         val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
         val snapshot = tiled(desktopRow(1,
-            desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)))
+            desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 6), width = 28)))
         val committed = (plan(snapshot, facts) as ShellPlanResult.Success).plan
         val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
         val draft = ShellSpanPreview(a, 28 * ShellDesktopDefaults.CELL_M.toFloat(),
