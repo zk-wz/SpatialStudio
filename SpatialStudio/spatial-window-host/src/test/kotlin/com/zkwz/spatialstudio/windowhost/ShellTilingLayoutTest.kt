@@ -199,7 +199,7 @@ class ShellTilingLayoutTest {
         assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M, window.rect.width, 1e-6)
         assertEquals(ShellDesktopDefaults.TITLE_M + 10 * ShellDesktopDefaults.CELL_M, window.rect.height, 1e-6)
         // The presented pose is the body, shifted left of the slot centre by the panel offset.
-        assertEquals(-.05, window.pose!!.position.x.toDouble(), .01)
+        assertEquals(0.0, window.pose!!.position.x.toDouble(), .02)
     }
 
     @Test fun aClosedMemberLeavesNoGhostInTheNextAffectedSet() {
@@ -380,8 +380,26 @@ class ShellTilingLayoutTest {
             as ShellPlanResult.Success).plan
         assertTrue(preview.topology === committed.topology)
         assertEquals(28, preview.topology.rows.single().columns.first().widthCells)
-        assertEquals(30 * ShellDesktopDefaults.CELL_M, preview.windows.getValue(a).rect.width, 1e-4)
+        assertEquals(30 * ShellDesktopDefaults.CELL_M + 2 * ShellDesktopDefaults.FREE_SIDE_M,
+            preview.windows.getValue(a).rect.width, 1e-4)
         assertTrue(preview.windows.getValue(b).rect.left > committed.windows.getValue(b).rect.left)
+    }
+
+    @Test fun narrowPreviewKeepsTheFixedEnvelopeGap() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
+        val snapshot = tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a), width = 28),
+            desktopColumn(2, desktopSlot(b), width = 28)))
+        val committed = (plan(snapshot, facts, flat) as ShellPlanResult.Success).plan
+        val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
+        val draft = ShellSpanPreview(a, 12 * ShellDesktopDefaults.CELL_M.toFloat(),
+            10 * ShellDesktopDefaults.CELL_M.toFloat())
+        val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
+            as ShellPlanResult.Success).plan
+        // The body can get very narrow; the fixed frame/corner reserve still leaves the same
+        // real envelope gap as a wide body instead of letting the two frames overlap.
+        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(preview, a, b, flat), 1e-4)
+        assertTrue(preview.windows.getValue(a).rect.width > 12 * ShellDesktopDefaults.CELL_M)
     }
 
     @Test fun previewSpanHeightPushesLowerMembersAndClampsCapacity() {

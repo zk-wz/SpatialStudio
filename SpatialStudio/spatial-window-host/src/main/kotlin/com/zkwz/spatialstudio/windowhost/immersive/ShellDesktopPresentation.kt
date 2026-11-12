@@ -64,9 +64,10 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val tiledArrange = arranging && plan?.topology?.mode == ShellDesktopMode.TILED
         var gridCount = 0
         if (tiledArrange) {
-            val gridSource = if (gridVisible) preview ?: plan else plan
-            val gridSpecs = gridSource?.let {
-                shellDesktopSnapGridSpecs(it, if (gridVisible) gridHighlight else null)
+            // The lattice is solved once from the committed plan. A gesture preview may change
+            // column widths/order, but it must not resize or move the background grid.
+            val gridSpecs = plan?.let {
+                shellDesktopSnapGridSpecs(it, if (gridVisible) gridHighlight else null, preview)
             }.orEmpty()
             gridCount = gridSpecs.size
             specs += gridSpecs.map { it.copy(active = gridVisible) }

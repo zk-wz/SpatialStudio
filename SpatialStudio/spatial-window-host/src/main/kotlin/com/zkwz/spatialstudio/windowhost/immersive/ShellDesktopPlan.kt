@@ -26,14 +26,24 @@ internal data class ShellWindowFacts(
         sizing.height in sizing.minHeight..sizing.maxHeight
     val widthM get() = sizing.width.toDouble() / pixelsPerMeter
     val heightM get() = sizing.height.toDouble() / pixelsPerMeter
+    /**
+     * Real outside frame/edge and corner-hit reserve. A narrow body must keep the same physical
+     * clearance as a wide one; using the body width alone let adjacent focused frames overlap.
+     */
+    val envelopeSideM get() = when {
+        minimized -> 0.0
+        sizing.isFullyFixed -> ShellDesktopDefaults.FREE_FIXED_SIDE_M
+        else -> ShellDesktopDefaults.FREE_SIDE_M
+    }
     val topExtentM get() = max(ShellDesktopDefaults.TITLE_M, accessoryTopM)
+    val bottomExtentM get() = accessoryBottomM
     /** Complete body envelope; the layout rect is this, while the presented pose stays the body. */
-    private val leftExtent get()=max(widthM/2+accessoryLeftM,ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
-    private val rightExtent get()=max(widthM/2+accessoryRightM,ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
+    private val leftExtent get()=max(widthM/2+max(accessoryLeftM,envelopeSideM),ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
+    private val rightExtent get()=max(widthM/2+max(accessoryRightM,envelopeSideM),ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
     val envelopeWidthM get() = leftExtent+rightExtent
-    val envelopeHeightM get() = heightM + accessoryBottomM + topExtentM
+    val envelopeHeightM get() = heightM + bottomExtentM + topExtentM
     val envelopeOffsetX get() = (rightExtent-leftExtent) / 2
-    val envelopeOffsetY get() = (topExtentM - accessoryBottomM) / 2
+    val envelopeOffsetY get() = (topExtentM - bottomExtentM) / 2
 }
 internal data class ShellRect(val x: Double, val y: Double, val width: Double, val height: Double) {
     val left get() = x - width / 2

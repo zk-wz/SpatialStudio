@@ -1013,7 +1013,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val targetSlot=targetColumn?.members?.firstOrNull {it.id==hit.window.id}
             val rect=value.plan.windows[hit.window.id]?.rect
             gridHighlight=if(targetOwner!=null && targetColumn!=null && targetSlot!=null && rect!=null)
-                ShellGridHighlight(targetOwner.column,targetColumn.widthCells,targetSlot.heightCells,rect.top.toFloat())
+                ShellGridHighlight(targetOwner.column,targetColumn.widthCells,targetSlot.heightCells,rect.top.toFloat(),
+                    windowId = hit.window.id)
             else null
         } else if(value is ShellCommandResult.Rejected || value==ShellCommandResult.Unchanged) {
             cancelPreview(skip=hit.window.id);candidate=null;dragGhost=null;gridHighlight=null
@@ -1101,7 +1102,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             owner.column, startTop, HashMap(allFacts()),
             ShellScalarMotion(start.widthM), ShellScalarMotion(start.heightM), start.widthM, start.heightM)
         spanPreview = null
-        gridHighlight = ShellGridHighlight(owner.column, column.widthCells, slot.heightCells, startTop)
+        gridHighlight = ShellGridHighlight(owner.column, column.widthCells, slot.heightCells, startTop, windowId = id)
         logGesture("begin", id, "span", hit.control.name)
         return true
     }
@@ -1122,7 +1123,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         edit.previewWidth.target(edit.draft.widthM, now, reduced)
         edit.previewHeight.target(edit.draft.heightM, now, reduced)
         val (widthCells, heightCells) = snapSpanCells(edit)
-        gridHighlight = ShellGridHighlight(edit.column, widthCells, heightCells, edit.startSlotTopM)
+        gridHighlight = ShellGridHighlight(edit.column, widthCells, heightCells, edit.startSlotTopM, windowId = edit.id)
     }
 
     private fun snapSpanCells(edit: SpanEdit): Pair<Int, Int> {

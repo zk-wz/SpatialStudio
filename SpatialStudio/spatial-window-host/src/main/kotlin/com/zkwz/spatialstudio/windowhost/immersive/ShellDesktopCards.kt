@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -39,6 +38,8 @@ internal data class ShellGridHighlight(
     val topM: Float,
     /** Target left edge relative to the grid card centre, so a wider backdrop keeps a cell-exact highlight. */
     val leftM: Float = 0f,
+    /** Target member; the row card resolves its real slot in the preview plan. */
+    val windowId: WindowId? = null,
 )
 
 /** Pure visibility model: which planned members need a spatial candidate at this boundary. */
@@ -123,8 +124,8 @@ internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?,
     return result
 }
 
-internal fun shellDesktopSnapGridKey(column: ShellColumnId) =
-    "${SHELL_DESKTOP_CARD_KEY_PREFIX}snap-grid-${column.raw}"
+internal fun shellDesktopSnapGridKey(row: ShellWorkspaceId) =
+    "${SHELL_DESKTOP_CARD_KEY_PREFIX}snap-grid-row-${row.raw}"
 
 internal fun shellDesktopDragGhostKey(window: WindowId) =
     "${SHELL_DESKTOP_CARD_KEY_PREFIX}drag-ghost-${window.raw}"
@@ -146,51 +147,49 @@ internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId):
 }
 
 /**
- * One dot-lattice card per visible column, tangent to the same curved row pose as its windows.
- * The card is a pure visual; the target column snaps its width to the highlighted cell span so the
- * dots and the release target cannot disagree.
+ * One static dot lattice for the complete visible row. The card is solved from the committed plan
+ * once per arrange/plan change; gesture previews only move its highlight, never its physical
+ * width, pose or dot size. This keeps one continuous snap surface instead of a separate grid
+ * behind every window, and avoids resizing an AttachmentPanel during a pinch.
  */
-internal fun shellDesktopSnapGridSpecs(plan: ShellDesktopPlan, highlight: ShellGridHighlight?): List<ShellDesktopCardSpec> {
+internal fun shellDesktopSnapGridSpecs(plan: ShellDesktopPlan, highlight: ShellGridHighlight?,
+    targetPlan: ShellDesktopPlan? = null): List<ShellDesktopCardSpec> {
     val state = plan.topology
     val rowId = state.activeRow ?: return emptyList()
     val rowIndex = state.topology.rowPositions[rowId] ?: return emptyList()
     val row = state.rows.getOrNull(rowIndex) ?: return emptyList()
     val geometry = plan.tiledGeometry?.rows?.get(rowId) ?: return emptyList()
-    val viewport = ShellCurvedViewport(plan.preferences)
-    val result = ArrayList<ShellDesktopCardSpec>(row.columns.size)
-    for (column in row.columns) {
-        val first = column.members.firstOrNull { plan.windows[it.id]?.interactive == true } ?: continue
-        val position = geometry.positions[first.id] ?: continue
-        val rect = geometry.rects[position]
-        val cells = if (highlight?.column == column.id) highlight.widthCells
-            else (rect.width / ShellDesktopDefaults.CELL_M).roundToInt().coerceAtLeast(1)
-        // The visible dots need a whole-cell apron: the opaque window covers its slot, so a card
-        // exactly equal to the column would be invisible. The apron keeps the same phase as the
-        // snap lattice and lets neighbouring cards meet without a visual seam.
-        val widthM = ((cells + 2 * SHELL_SNAP_GRID_PADDING_CELLS) * ShellDesktopDefaults.CELL_M).toFloat()
-        val heightM = ((ShellDesktopDefaults.ROW_HEIGHT + 2 * SHELL_SNAP_GRID_PADDING_CELLS) *
-            ShellDesktopDefaults.CELL_M).toFloat()
-        val centerY = -SHELL_SNAP_GRID_PADDING_CELLS * ShellDesktopDefaults.CELL_M
-        val gridRect = ShellRect(rect.x, centerY, widthM.toDouble(), heightM.toDouble())
-        val projection = viewport.project(gridRect, geometry.arcs[position], row.focusU, plan.reference) ?: continue
-        val target = highlight?.takeIf { it.column == column.id }?.let { source ->
-            source.copy(
-                topM = source.topM - centerY.toFloat(),
-                leftM = -(source.widthCells * ShellDesktopDefaults.CELL_M / 2f).toFloat(),
-            )
-        }
-        result += ShellDesktopCardSpec(
-            windowId = first.id,
-            kind = ShellDesktopCardKind.SNAP_GRID,
-            pose = projection.pose.compose(ShellPose(Vector3(0f, 0f, -.04f))),
-            widthM = widthM,
-            heightM = heightM,
-            contentSize = ShellContentSize(0, 0),
-            key = shellDesktopSnapGridKey(column.id),
-            gridHighlight = target,
-        )
+    val visible = row.columns.mapNotNull { column ->
+        val first = column.members.firstOrNull { plan.windows[it.id]?.interactive == true } ?: return@mapNotNull null
+        val position = geometry.positions[first.id] ?: return@mapNotNull null
+        Triple(geometry.rects[position], geometry.arcs[position], first.id)
     }
-    return result
+    if (visible.isEmpty()) return emptyList()
+    val left = visible.minOf { it.first.left }
+    val right = visible.maxOf { it.first.right }
+    val centerX = (left + right) / 2
+    val centerArc = (visible.first().second + visible.last().second) / 2
+    val widthM = ((right - left) + 2 * SHELL_SNAP_GRID_PADDING_CELLS * ShellDesktopDefaults.CELL_M).toFloat()
+    val heightM = ((ShellDesktopDefaults.ROW_HEIGHT + 2 * SHELL_SNAP_GRID_PADDING_CELLS) *
+        ShellDesktopDefaults.CELL_M).toFloat()
+    val gridRect = ShellRect(centerX, 0.0, widthM.toDouble(), heightM.toDouble())
+    val projection = ShellCurvedViewport(plan.preferences)
+        .project(gridRect, centerArc, row.focusU, plan.reference) ?: return emptyList()
+    val target = highlight?.windowId?.let { id ->
+        targetPlan?.windows?.get(id)?.rect ?: plan.windows[id]?.rect
+    }?.let { rect ->
+        highlight.copy(windowId = highlight.windowId, leftM = (rect.left - centerX).toFloat(), topM = rect.top.toFloat())
+    }
+    return listOf(ShellDesktopCardSpec(
+        windowId = visible.first().third,
+        kind = ShellDesktopCardKind.SNAP_GRID,
+        pose = projection.pose.compose(ShellPose(Vector3(0f, 0f, -.04f))),
+        widthM = widthM,
+        heightM = heightM,
+        contentSize = ShellContentSize(0, 0),
+        key = shellDesktopSnapGridKey(row.id),
+        gridHighlight = target,
+    ))
 }
 
 /**
@@ -331,12 +330,15 @@ internal class ShellDesktopCard internal constructor(
 
 @Composable
 internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCard) {
+    // The AttachmentPanel stays mounted for the whole arrange session, so no native window is
+    // created inside a pinch. Only its content is composed while the card is active; an inactive
+    // card contributes neither a raster nor a preview behind a resting window.
+    if (!card.active) return
     val raster = rememberModelHostRaster(scene, card.key, null)
     val density=androidx.compose.ui.platform.LocalDensity.current
     ModelRasterScope(raster) {
-        ModelPresentationFrame(card.active)
-        Box(Modifier.size(with(density){card.size.width.toDp()},with(density){card.size.height.toDp()})
-            .graphicsLayer { alpha = if (card.active) 1f else 0f }) {
+        ModelPresentationFrame()
+        Box(Modifier.size(with(density){card.size.width.toDp()},with(density){card.size.height.toDp()})) {
             when (card.kind) {
                 ShellDesktopCardKind.SNAP_GRID -> ShellSnapGridContent(card, raster)
                 ShellDesktopCardKind.GHOST -> ShellDesktopGhostContent(scene, card, raster)

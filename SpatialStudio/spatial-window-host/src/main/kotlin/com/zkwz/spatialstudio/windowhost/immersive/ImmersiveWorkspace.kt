@@ -121,7 +121,11 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 return previous.dispatchGenericMotionEvent(event)
             }
             override fun onWindowFocusChanged(hasFocus: Boolean) {
-                if(!hasFocus)scene.cancelInput()
+                // A spatial AttachmentPanel can move focus while the same physical pinch still
+                // owns the frame. Focus is not a pointer terminal; the lifecycle and ACTION_CANCEL
+                // paths below end the real operation. Cancelling here made every drag stop after
+                // the first preview card was created.
+                if(!hasFocus && !scene.modelDragActive && !scene.shell.spanEditActive)scene.cancelInput()
                 previous.onWindowFocusChanged(hasFocus)
             }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {

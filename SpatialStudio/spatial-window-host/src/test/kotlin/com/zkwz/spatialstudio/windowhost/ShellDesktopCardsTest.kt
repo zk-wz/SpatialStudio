@@ -47,7 +47,7 @@ class ShellDesktopCardsTest {
         assertEquals(listOf(b), specs.filter { it.kind == ShellDesktopCardKind.GHOST }.map { it.windowId })
     }
 
-    @Test fun snapGridSpecsFollowVisibleColumnsAndHighlightTheTarget() {
+    @Test fun snapGridIsOneStaticRowSurfaceAndHighlightsTheTarget() {
         val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
         val snapshot = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED)
             .withTopology(rows = listOf(desktopRow(1,
@@ -60,15 +60,18 @@ class ShellDesktopCardsTest {
         val plan = (solved as ShellPlanResult.Success).plan
         val targetColumn = plan.topology.rows.single().columns[1]
         val top = plan.windows.getValue(b).rect.top.toFloat()
-        val specs = shellDesktopSnapGridSpecs(plan, ShellGridHighlight(targetColumn.id, 30, 12, top))
-        assertEquals(3, specs.count { it.kind == ShellDesktopCardKind.SNAP_GRID })
-        val target = specs.single { it.gridHighlight != null }
-        assertEquals(targetColumn.id, target.gridHighlight!!.column)
-        assertEquals((30 + 2 * SHELL_SNAP_GRID_PADDING_CELLS) * ShellDesktopDefaults.CELL_M.toFloat(),
+        val specs = shellDesktopSnapGridSpecs(plan,
+            ShellGridHighlight(targetColumn.id, 30, 12, top, windowId = b))
+        assertEquals(1, specs.count { it.kind == ShellDesktopCardKind.SNAP_GRID })
+        val target = specs.single()
+        assertEquals(b, target.gridHighlight!!.windowId)
+        val left = plan.windows.values.minOf { it.rect.left }
+        val right = plan.windows.values.maxOf { it.rect.right }
+        assertEquals(((right - left) + 2 * SHELL_SNAP_GRID_PADDING_CELLS * ShellDesktopDefaults.CELL_M).toFloat(),
             target.widthM, 1e-3f)
         assertEquals((ShellDesktopDefaults.ROW_HEIGHT + 2 * SHELL_SNAP_GRID_PADDING_CELLS) *
             ShellDesktopDefaults.CELL_M.toFloat(), target.heightM, 1e-3f)
-        assertTrue(specs.all { it.key != null })
+        assertTrue(target.key != null)
     }
 
     @Test fun dragGhostSpecUsesTheCandidateSlot() {

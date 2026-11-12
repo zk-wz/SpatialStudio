@@ -295,12 +295,14 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 val sizes = facts.mapIndexed { index, fact ->
                     contentSize(fact, slotWidthM, heights[index] * ShellDesktopDefaults.CELL_M, input.allowResize)
                 }
-                // A shared column must also cover the outboard frame and panels on its widest side.
+                // A shared column must also cover the fixed outboard frame/corner reserve and
+                // panels. This reserve is width-independent, so a narrow body never lets two
+                // adjacent focus frames eat the nominal gap.
                 var columnWidth = slotWidthM
                 for ((index, fact) in facts.withIndex()) {
                     if (fact.minimized) continue
                     val body = sizes[index].width / fact.pixelsPerMeter.toDouble()
-                    columnWidth = max(columnWidth, body + 2 * max(fact.accessoryLeftM, fact.accessoryRightM))
+                    columnWidth = max(columnWidth, body + 2 * maxOf(fact.accessoryLeftM, fact.accessoryRightM, fact.envelopeSideM))
                 }
                 val columnCenterX = left + columnWidth / 2
                 var top = ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M / 2
@@ -308,7 +310,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     val size = sizes[index]
                     val band = if (fact.minimized) 0.0 else allocation[index] * ShellDesktopDefaults.CELL_M
                     // One complete slot rect covers padding, title band, panels and corner/frame bounds.
-                    val slotHeight = fact.topExtentM + band + (if (fact.minimized) 0.0 else fact.accessoryBottomM)
+                    val slotHeight = fact.topExtentM + band + (if (fact.minimized) 0.0 else fact.bottomExtentM)
                     val rect = ShellRect(columnCenterX, top - slotHeight / 2, columnWidth, slotHeight)
                     rowIds += fact.id
                     rowRects += rect
@@ -316,7 +318,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     memories += WindowMetadataMutation.Put(fact.id, ShellMetadata.tiledLayout,
                         ShellTiledLayoutMemory(row.id.raw, column.id.raw, columnOrder, index, width, heights[index]))
                     top -= fact.topExtentM + band +
-                        (if (fact.minimized) 0.0 else fact.accessoryBottomM) + ShellDesktopDefaults.GAP_M
+                        (if (fact.minimized) 0.0 else fact.bottomExtentM) + ShellDesktopDefaults.GAP_M
                 }
                 solvedColumns += column.copy(widthCells = width,
                     members = column.members.mapIndexed { index, slot -> slot.copy(heightCells = heights[index]) })
@@ -385,7 +387,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(member.id))
                 val body = if (member.id == draft.id) targetSize.width.toDouble() / fact.pixelsPerMeter
                     else (geometry.windows[member.id]?.size?.width ?: fact.sizing.width).toDouble() / fact.pixelsPerMeter
-                colWidth = max(colWidth, body + 2 * max(fact.accessoryLeftM, fact.accessoryRightM))
+                colWidth = max(colWidth, body + 2 * maxOf(fact.accessoryLeftM, fact.accessoryRightM, fact.envelopeSideM))
             }
             var top = ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M / 2
             for (member in col.members) {
@@ -394,7 +396,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 val old = rowGeometry.rects[position]
                 val isTargetMember = member.id == draft.id
                 val height = if (isTargetMember)
-                    targetFact.topExtentM + heightM + targetFact.accessoryBottomM else old.height
+                    targetFact.topExtentM + heightM + targetFact.bottomExtentM else old.height
                 val size = if (isTargetMember) targetSize
                     else (geometry.windows[member.id]?.size
                         ?: ShellContentSize(targetFact.sizing.width, targetFact.sizing.height))

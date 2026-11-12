@@ -107,7 +107,9 @@ internal fun ShellSnapGridContent(card: ShellDesktopCard, raster: ModelHostRaste
                 val spacingY = ShellDesktopDefaults.CELL_M.toFloat() * size.height / heightM
                 val radius = (minOf(spacingX, spacingY) * SHELL_SNAP_GRID_RADIUS_RATIO)
                     .coerceIn(SHELL_SNAP_GRID_MIN_RADIUS_PX, SHELL_SNAP_GRID_MAX_RADIUS_PX)
-                val highlightRadius = (radius * 1.7f).coerceIn(3.4f, 6.0f)
+                // Highlight is a colour/alpha change only. A resize must not enlarge the lattice
+                // dots, even while the target span itself changes.
+                val highlightRadius = radius
                 var highlightTop = 0f
                 var highlightBottom = 0f
                 var highlightLeft = 0f
