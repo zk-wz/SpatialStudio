@@ -1140,6 +1140,28 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
+/// nativeEdgeFade(windowId: String, left: Boolean, fraction: Float)
+#[no_mangle]
+pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeEdgeFade(
+    mut env: JNIEnv,
+    _this: JObject,
+    window_id: JString,
+    left: jboolean,
+    fraction: jfloat,
+) {
+    let Some(window_id) = parse_window_id(&mut env, &window_id) else {
+        return;
+    };
+    let lock = compositor_lock().lock().unwrap();
+    if let Some(compositor) = lock.as_ref() {
+        compositor.send(ControlMsg::EdgeFade {
+            window_id,
+            left: left != 0,
+            fraction,
+        });
+    }
+}
+
 /// nativeSurfaceGone(windowId: String, handle: Long)
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeSurfaceGone(

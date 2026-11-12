@@ -20,13 +20,22 @@ class ModelFamilyFeatherTest {
         assertFalse(order.isPinned("B"))
         assertEquals(listOf("D","C","A"),order.snapshot())
     }
-    @Test fun featherRequestsFollowFramesAndRetainThirtyFrameTail() {
-        val cadence=ModelFeatherCadence()
-        repeat(30) {assertTrue(cadence.frame(1))}
-        assertFalse(cadence.frame(1))
-        assertTrue(cadence.frame(2))
-        repeat(29) {assertTrue(cadence.frame(2))}
-        assertFalse(cadence.frame(2))
+    @Test fun featherEvaluationFollowsRealChangesAtMostOncePerInterval() {
+        val schedule=ModelFeatherSchedule()
+        assertTrue(schedule.due(1_000_000_000L))
+        assertFalse(schedule.due(1_010_000_000L))
+        assertFalse(schedule.due(1_065_000_000L))
+        assertTrue(schedule.due(1_066_000_000L))
+        assertFalse(schedule.due(1_100_000_000L))
+    }
+
+    @Test fun viewerDriftIgnoresSubCentimetreHeadMotion() {
+        val origin=Vector3(0f,1.6f,0f)
+        assertFalse(viewerDrifted(origin,Vector3(.005f,1.6f,0f)))
+        assertFalse(viewerDrifted(origin,Vector3(0f,1.6f,.005f)))
+        assertTrue(viewerDrifted(origin,Vector3(.007f,1.6f,0f)))
+        assertTrue(viewerDrifted(null,origin))
+        assertTrue(viewerDrifted(origin,null))
     }
     @Test fun priorityRemainsUntilAnotherExplicitPromotion() {
         val order=ModelFamilyPriority()

@@ -74,7 +74,8 @@ internal class ModelWindow(
     private var poseBinding: AutoCloseable? = null
     private var poseLease: ShellPoseLease? = null
     internal var desktopAlpha = 1f; private set
-    internal var desktopEdgeFade by androidx.compose.runtime.mutableStateOf<ModelEdgeFade?>(null); private set
+    /** Host-side only: read by the raster effect each frame, never captured by composition. */
+    internal var desktopEdgeFade: ModelEdgeFade? = null; private set
     internal val managed get() = id in scene.host.workspace.desktop.state.value.membership
     val plane = Entity()
     private val bodyVisual=Entity()
@@ -491,6 +492,7 @@ internal class ModelWindow(
         sink.onSurfaceReady(id,target.surface,target.geometry.widthPx,target.geometry.heightPx,8)
         scene.host.onLinuxSurfaceReady(id,scene.host.registry.windows.value[id]?.generation?:0,scene.revision(id),target.geometry.widthPx,target.geometry.heightPx)
         sink.onSurfaceSizeChanged(id,target.geometry.widthPx,target.geometry.heightPx)
+        pushEdgeFade()
     }
     fun frameReady(contentLeft: Int,contentTop: Int,contentWidth: Int,contentHeight: Int): ShellContentSize? {
         if(closed || scene.windows[id]!==this)return null
@@ -688,12 +690,12 @@ internal class ModelWindow(
         if(value) {
             scene.releaseInput(this);pauseMotion()
             pausedAt=java.lang.System.nanoTime();root.enabled=false
-            if(hostContent==null)sink.onVisibility(id,0)
         } else {
             pausedAt?.let {resizeMotion.shiftTime(java.lang.System.nanoTime()-it)};pausedAt=null;root.enabled=true
             if(frameWhilePaused) {frameWhilePaused=false;revealFrame()}
-            if(hostContent==null)sink.onVisibility(id,1)
         }
+        // A revealed window resumes at its real tier, not always 30 Hz.
+        scene.syncGuestTier(this)
         scene.invalidateMasks()
     }
     fun updatePinned(value: Boolean) {
@@ -1129,6 +1131,19 @@ internal class ModelWindow(
     internal fun applyDesktopFade(value: ModelEdgeFade?) {
         if(desktopEdgeFade==value)return
         desktopEdgeFade=value
+        pushEdgeFade()
+    }
+    /** The body fades its outer edge; a chrome part only fades when the edge touches its side. */
+    internal fun edgeFadeFor(part: ModelChromePart?): ModelEdgeFade? = when(part) {
+        null -> desktopEdgeFade
+        ModelChromePart.LEFT -> desktopEdgeFade?.takeIf { it.left }
+        ModelChromePart.RIGHT -> desktopEdgeFade?.takeIf { !it.left }
+        ModelChromePart.TITLE -> null
+    }
+    /** Compose bodies read the fade through their raster effect; Linux bodies render natively. */
+    private fun pushEdgeFade() {
+        if(hostContent!=null)return
+        sink.onEdgeFade(id,desktopEdgeFade?.left==true,desktopEdgeFade?.fraction?:0f)
     }
     internal fun adoptDistanceBaseline() {
         viewerPosition()?.let {distanceScale.adopt(distance(shellPose().position,it),visualScale)}

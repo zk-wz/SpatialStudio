@@ -45,6 +45,9 @@ interface LinuxSurfaceSink {
     /** v5 shared immutable caster images and row-major projective matrices, at most three per side. */
     fun onFeatherContours(windowId: WindowId,width: Int,height: Int,current: List<LinuxFeatherSample>,previous: List<LinuxFeatherSample>,blend: Float) {}
 
+    /** Host focus fade on one content edge; fraction 0 clears it. */
+    fun onEdgeFade(windowId: WindowId, left: Boolean, fraction: Float) {}
+
     /** User close intent, keeping the guest model and any save dialog alive. */
     fun requestApplicationClose(windowId: WindowId) {}
 

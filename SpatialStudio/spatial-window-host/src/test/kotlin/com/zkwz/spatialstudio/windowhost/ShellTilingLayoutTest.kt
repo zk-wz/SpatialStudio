@@ -343,4 +343,26 @@ class ShellTilingLayoutTest {
         assertNull(plan.windows.getValue(ids[1]).edgeFade)
         assertNull(plan.windows.getValue(ids[2]).edgeFade)
     }
+
+    @Test fun fourColumnsFadeTheSecondNeighborForEveryFocus() {
+        val ids = (0 until 4).map { WindowId("edge4-$it") }
+        val facts = ids.associateWith { desktopFact(it) }
+        val columns = ids.mapIndexed { index, id -> desktopColumn(index + 1L, desktopSlot(id)) }.toTypedArray()
+        val first = (plan(tiled(desktopRow(1, *columns)), facts) as ShellPlanResult.Success).plan
+        val geometry = checkNotNull(first.tiledGeometry)
+        fun centeredAt(index: Int): ShellDesktopPlan {
+            val result = layout.reproject(ShellLayoutInput(first.topology, first.topology, first.metadataRevision,
+                facts, reference, DesktopPreferences(), navigation = ShellNavigation(center = ids[index])), geometry)
+            assertTrue(result is ShellPlanResult.Success)
+            return (result as ShellPlanResult.Success).plan
+        }
+        val atA = centeredAt(0)
+        assertEquals(false, atA.windows.getValue(ids[2]).edgeFade?.left)
+        val atB = centeredAt(1)
+        assertEquals(false, atB.windows.getValue(ids[3]).edgeFade?.left)
+        val atC = centeredAt(2)
+        assertEquals(true, atC.windows.getValue(ids[0]).edgeFade?.left)
+        val atD = centeredAt(3)
+        assertEquals(true, atD.windows.getValue(ids[1]).edgeFade?.left)
+    }
 }

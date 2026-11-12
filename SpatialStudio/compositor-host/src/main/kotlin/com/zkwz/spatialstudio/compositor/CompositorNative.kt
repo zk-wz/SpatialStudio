@@ -46,6 +46,9 @@ object CompositorNative {
     external fun nativeFeatherContours(version: Int,windowId: String,handle: Long,width: Int,height: Int,currentCount: Int,buffers: Array<android.hardware.HardwareBuffer>,generations: LongArray,matrices: FloatArray,blend: Float)
     external fun nativeFeatherBlend(version: Int, windowId: String, handle: Long, width: Int, height: Int, blend: Float)
 
+    /** Host focus fade on one content edge; fraction 0 clears it. Effects-only repaint. */
+    external fun nativeEdgeFade(windowId: String, left: Boolean, fraction: Float)
+
     /** Resizes the live native target and sends an xdg configure. */
     external fun nativeResizeWindow(windowId: String, width: Int, height: Int)
 

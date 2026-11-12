@@ -187,6 +187,13 @@ internal object ShellFrameLayout {
 }
 
 /**
+ * Only the edge dot border follows the damped point; every element highlight (corner, drag handle)
+ * uses the real hit, so the previously highlighted element never stays lit behind the gaze.
+ */
+internal fun frameHighlightPoint(control: ModelControl,corner: Boolean,raw: Vector3?,damped: Vector3?): Vector3? =
+    if(corner || control==ModelControl.DRAG) raw else damped ?: raw
+
+/**
  * Owns every frame affordance of one window: hit entities, GPU glyphs, occlusion participants,
  * hover targeting, sorters and the transparent Surface-free presentation. Content surfaces and
  * resize tickets stay in [ModelWindow].
@@ -442,9 +449,9 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     }
 
     /**
-     * The visible glow follows a stable, damped point instead of the raw sample: a fast saccade does
-     * not jump it, while a slow move along one edge still tracks. Raw proximity keeps owning input
-     * and hit testing; only the drawn highlight is delayed.
+     * The edge dot border follows a stable, damped point instead of the raw sample: a fast saccade
+     * does not jump it, while a slow move along one edge still tracks. Raw proximity owns input,
+     * hit testing and every element highlight; only the edge dot border is delayed.
      */
     private fun sampleVisualPoint(now: Long) {
         val raw=proximity
@@ -492,7 +499,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     }
 
     private fun reveal(p: Part,grabbed: Boolean): Float {
-        val point=(if(grabbed) heldPoint else (visualPoint?:proximity))?:return if(grabbed)1f else 0f
+        val point=(if(grabbed) heldPoint else frameHighlightPoint(p.control,p.corner,proximity,visualPoint)) ?: return if(grabbed)1f else 0f
         val m=metrics?:return 0f
         val rect=if(p.control==ModelControl.DRAG)dragRect?:m.handle else m.edges[p.control]?:m.corners[p.control]?:return 0f
         val dx=max(0f,max(rect.left-point.x,point.x-rect.right))
@@ -527,14 +534,14 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         if(closed)return
         sampleVisualPoint(now)
         val confirmed=scene.confirmedControl(window.id)?:active?.takeIf {dragging}
-        if(heldControl!=confirmed) {heldControl=confirmed;heldPoint=(visualPoint?:proximity).takeIf {confirmed!=null}}
+        if(heldControl!=confirmed) {heldControl=confirmed;heldPoint=proximity.takeIf {confirmed!=null}}
         val dt=if(controlTime==0L)0f else ((now-controlTime).coerceAtLeast(0)/1_000_000_000f).coerceAtMost(.05f)
         controlTime=now
         val movable=movable()
         val resizable=movable && (window.canResize || dragging && active?.isResize==true)
         val arranging=window.managed && scene.shell.desktop.state.value.arranging
         // Arranging shows every valid corner; only free discovery suppresses the siblings of the hovered one.
-        val onlyCorner=if(arranging)null else hoveredControl?.takeIf {it.isResize}?:(visualPoint?:proximity)?.let {point ->
+        val onlyCorner=if(arranging)null else hoveredControl?.takeIf {it.isResize}?:proximity?.let {point ->
             metrics?.let {ShellFrameLayout.cornerAt(it,point.x,point.y)}
         }
         var masksDirty=false
@@ -572,7 +579,10 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
             }
             val focused=state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED
             val tau=if(focused).055f else if(state==ShellOverlayState.RELEASING).11f else .09f
-            p.alpha=if(suppressed)0f else approach(p.alpha,targetAlpha,dt,tau,.002f)
+            // Corners and the drag handle are discrete elements: their highlight must change on the
+            // frame the real hit changes. Only the edge dot border keeps the damped fade.
+            p.alpha=if(suppressed)0f else if(p.corner || p.control==ModelControl.DRAG) targetAlpha
+                else approach(p.alpha,targetAlpha,dt,tau,.002f)
             p.focus=approach(p.focus,if(focused) p.focusGain else 1f,dt,tau,.002f)
             val on=p.alpha>.0001f
             val own=ownVisual(p)

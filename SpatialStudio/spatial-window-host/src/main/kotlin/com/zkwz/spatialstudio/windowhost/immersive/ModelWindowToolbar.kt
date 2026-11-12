@@ -78,12 +78,6 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
     val managed=window.id in desktop.membership
     // The Stage-owned workbench has no business window actions: its title stays the drag area.
     val persistent=window.persistent
-    val edgeFade=window.desktopEdgeFade
-    val partEdge=when(part) {
-        ModelChromePart.LEFT -> edgeFade?.takeIf { it.left }
-        ModelChromePart.RIGHT -> edgeFade?.takeIf { !it.left }
-        ModelChromePart.TITLE -> null
-    }
     var menuOpen by remember(window.id) {mutableStateOf(false)}
     CompositionLocalProvider(LocalModelPanelContext provides ModelPanelContext(scene.panels,window.id)) {
         // The action menu hangs below the bottom bar, never beside the body where neighbours cover it.
@@ -126,7 +120,7 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
         // The lambda reads the animated progress in the draw phase, so no recomposition per frame.
         Row(Modifier.fillMaxSize().graphicsLayer {
                 alpha=if(persistent||managed) 1f else window.chromeProgress
-            }.modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster,edge={partEdge}) {window.chromeProgress}
+            }.modelMeasureTrace("ss.ui.chrome.measure").modelOcclusionLayer(window.chromeOcclusions.getValue(part),raster,edge={window.edgeFadeFor(part)}) {window.chromeProgress}
             .then(background).padding(horizontal=titlePadding),
             verticalAlignment=Alignment.CenterVertically) {
             if(part==ModelChromePart.LEFT)Row(Modifier.fillMaxWidth().padding(start=8.dp),horizontalArrangement=Arrangement.spacedBy(4.dp)) {

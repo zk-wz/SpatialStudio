@@ -313,6 +313,7 @@ pub fn run(
         physical_surface_sizes: HashMap::new(),
         ui_buffer_scale: 1,
         window_corner_radii: HashMap::new(),
+        window_edge_fades: HashMap::new(),
         window_geometries: HashMap::new(),
         embedded_positions: HashMap::new(),
         embedded_order: Vec::new(),
@@ -531,6 +532,20 @@ pub fn run(
                     }
                     state.pending_effect_renders.insert(window_id);
                 }
+            }
+            ControlMsg::EdgeFade {
+                window_id,
+                left,
+                fraction,
+            } => {
+                state.window_edge_fades.insert(
+                    window_id.clone(),
+                    host_renderer::WindowEdgeFade {
+                        left,
+                        fraction: fraction.clamp(0.0, 1.0),
+                    },
+                );
+                state.pending_effect_renders.insert(window_id);
             }
             ControlMsg::SurfaceGone { window_id, handle } => {
                 state.handle_surface_gone(window_id, handle)

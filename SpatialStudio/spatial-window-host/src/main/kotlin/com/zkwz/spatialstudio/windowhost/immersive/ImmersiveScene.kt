@@ -740,6 +740,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 put("capture",interactions.capture?.owner?.name ?: "none")
             })
     }
+    /** Guest pacing tier: 0 hidden (callbacks held), 1 visible (paced), 2 focused. One sender rule. */
+    internal fun guestTier(window: ModelWindow): Int =
+        if(!active || window.minimized) 0 else if(focused==window.id) 2 else 1
+    internal fun syncGuestTier(window: ModelWindow) {
+        if(window.hostContent==null)sink.onVisibility(window.id,guestTier(window))
+    }
     fun activate(id: WindowId?) {
         if(id!=null && drag?.window?.id?.let {it!=id}==true)return
         if(id!=null)shell.inputFocused(id)
@@ -748,14 +754,18 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         updateDrawOrder()
         if(focused==id)return
         clearNativeFocus()
-        focused?.let { old ->
+        val previous=focused
+        previous?.let { old ->
             keys.toList().forEach { sink.onKey(old,it,false,android.os.SystemClock.uptimeMillis()) };keys.clear()
-            windows[old]?.let {window ->
-                if(window.hostContent==null) {sink.onFocus(old,false);sink.onVisibility(old,if(window.minimized)0 else 1)}
-            }
         }
         focused=id;ime.focus(id?.takeIf { windows[it]?.hostContent==null })
-        id?.let { if(windows[it]?.hostContent==null) {sink.onFocus(it,true);sink.onVisibility(it,2)} }
+        // Tiers are derived after the focus change, so the old window drops to 1 and the new one gets 2.
+        previous?.let { old -> windows[old]?.takeIf {it.hostContent==null}?.let {window ->
+            sink.onFocus(old,false);syncGuestTier(window)
+        } }
+        id?.let { focusedWindow -> windows[focusedWindow]?.takeIf {it.hostContent==null}?.let {window ->
+            sink.onFocus(focusedWindow,true);syncGuestTier(window)
+        } }
         invalidateMasks()
     }
     private fun overlaps(first: WindowId,second: WindowId): Boolean {
@@ -1240,7 +1250,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         syncEyeTracking()
         for(window in windows.values.filter {it.hostContent==null}) {
             sink.onFocus(window.id,visible && focused==window.id && !window.minimized)
-            sink.onVisibility(window.id,if(!visible || window.minimized)0 else if(focused==window.id)2 else 1)
+            syncGuestTier(window)
         }
         if(!visible) {
             focused?.let {id ->keys.toList().forEach {sink.onKey(id,it,false,android.os.SystemClock.uptimeMillis())}}

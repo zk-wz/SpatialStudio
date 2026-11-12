@@ -16,6 +16,9 @@ uniform float corner_radius;
 uniform float target_height;
 uniform float target_width;
 uniform float mask_blend;
+uniform float edge_left;
+uniform float edge_right;
+uniform float edge_fade;
 uniform sampler2D mask0;
 uniform float enabled0;
 uniform vec3 a0;
@@ -80,6 +83,12 @@ void main() {
             color *= clamp(0.5 - distance, 0.0, 1.0);
         }
     }
+    // Host outer-edge fade: same half-width ramp as the Compose body path.
+    float edge_width = max(edge_fade * size.x, 1.0);
+    float edge_alpha = 1.0;
+    if (edge_left > 0.5) edge_alpha *= smoothstep(0.0, edge_width, p.x);
+    if (edge_right > 0.5) edge_alpha *= smoothstep(0.0, edge_width, size.x - p.x);
+    color *= edge_alpha;
     // Sample shared caster fields directly; no receiver-mask raster or extra projection pass.
     vec3 receiver=vec3(gl_FragCoord.x/target_width,(target_height-gl_FragCoord.y)/target_height,1.0);
     float current=1.0;

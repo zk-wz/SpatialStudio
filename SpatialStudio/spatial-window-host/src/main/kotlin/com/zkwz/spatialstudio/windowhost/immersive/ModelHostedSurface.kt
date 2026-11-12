@@ -42,10 +42,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
     val requested by rememberUpdatedState(window.contentGeometry)
     val raster=rememberModelHostRaster(scene,scene.contentKey(window.id),window.id)
     val layer=rememberGraphicsLayer()
-    val edgeFade=window.desktopEdgeFade
-    androidx.compose.runtime.SideEffect {
-        raster.effects={ModelHostEffect(window.occlusion.mask,window.occlusion.previousMask,window.occlusion.maskBlend,window.contentAlpha*window.occlusion.alpha,edgeFade)}
-    }
+    ModelRasterEffects(raster,window.occlusion,alpha={window.contentAlpha},edge={window.desktopEdgeFade})
     DisposableEffect(raster,layer) {onDispose {raster.releaseSource(layer)}}
     val sourceRevision=remember(window) {androidx.compose.runtime.mutableLongStateOf(0L)}
     val requestFrame: ()->Unit=remember(window) {{sourceRevision.longValue++;Unit}}

@@ -105,7 +105,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
         val state=buildList {
             add(order.hashCode());add(scene.occlusion.priority.revision.hashCode())
             // Ignore sub-pixel tracking noise; no rebuild when geometry, membership and eye are unchanged.
-            listOf(viewer.x,viewer.y,viewer.z).forEach {add((it*2000f).roundToInt())}
+            listOf(viewer.x,viewer.y,viewer.z).forEach {add((it/HIT_VIEWER_QUANTUM_M).roundToInt())}
             planes.forEach {p ->
                 add(java.lang.System.identityHashCode(p.member));add(p.member.order().hashCode())
                 add(p.geometry.widthM.toBits());add(p.geometry.heightM.toBits())

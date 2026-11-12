@@ -18,6 +18,8 @@
 
 此前二轮交互交付（96126701字节、`0b8990dc…`）只属当时成品；更早的常驻胶囊、三状态集成与有限GPU证据同样只归对应版本，不提升本轮结论。
 
+用户随后要求彻底隐藏的窗口真正冻结、渐隐窗口保持活跃、四自由窗卡顿修复，并明确“只有视线圆点和窗口边线点阵允许缓动，元素高亮与实际点击不允许延迟”。核对确认冻结链路已存在：`ModelWindow.minimize(true)`经`onVisibility(0)`落到native `VisibilityLevel::Hidden`（停止渲染、扣住frame callback、`Suspended`），恢复时`render_current`重放最后缓冲；渐隐列只受`edgeFade`影响且保持30 Hz。真正的卡顿来自遮挡羽化掩码每帧重算（4窗×4个GPU pass+fence单线程串行）与命中平面按0.5 mm眼位重建：现改为`viewerDrifted` 6 mm眼位门限 + `ModelFeatherSchedule` 66 ms最少间隔、仅在版本/优先级真变化时评估，删除原30帧尾巴；命中平面眼位量化改为4 mm（命中带8 cm）。高亮侧新增`frameHighlightPoint`：角与拖拽抓手永远用原始命中并当帧切换，只有边线点阵读缓动点；`p.alpha`对角/抓手直接赋值。访客档位收敛为`ImmersiveScene.guestTier/syncGuestTier`，焦点切换、整Stage可见性与`minimize`共用，恢复的聚焦窗口不再停在30 Hz。`:spatial-window-host:testDebugUnitTest`（`ModelFamilyFeatherTest`、`ShellFrameHighlightTest`）、`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96348057字节，SHA-256 `00a281ad…`，已保留数据不启动安装，四窗流畅度、冻结档位与高亮手感待用户手测。
+
 ## 设计与实施依据
 
 - [空间桌面产品与交互](../design/SPATIAL-DESKTOP.md)：目标体验、双入口、无界列带、曲面导航、聚焦任务、三状态转换与 15 项可演示合同。
@@ -51,7 +53,8 @@
 
 ## 下一步
 
-1. 用户手动启动已安装Debug，按原故障顺序验证：首页同位置首击、Firefox缩小后重开正文/外框一致、底部菜单完整项与右侧消失、整理态四角常驻、四角跨格拖动与松手吸附、确认点击居中。
-2. 首页若仍失败，只读该次`input_contact`关联日志（target/门控/投递/取消原因）与`desktop_center`结果，区分SDK目标、View投递、Compose消费和业务启动，不重放整套窗口矩阵。
-3. 拖角若仍回跳，先读该次`desktop_transition_repair`的committed/viewport字段与`resize_phase`，区分草稿、合法跨度求解与真实首帧失败；不清数据、不自动重试。
-4. 未获当前会话明确测试授权时，Agent不启动应用、不注入、不截图、不运行单测；不做Release、不自动提交或push。
+1. 用户手动启动已安装Debug，验证四窗依次聚焦时每个第二邻列窗口的正文与标题栏同步边缘淡出、切走后立即恢复，不再依赖客户端出新帧。
+2. 用户手动启动已安装Debug，按原故障顺序验证：首页同位置首击、Firefox缩小后重开正文/外框一致、底部菜单完整项与右侧消失、整理态四角常驻、四角跨格拖动与松手吸附、确认点击居中。
+3. 首页若仍失败，只读该次`input_contact`关联日志（target/门控/投递/取消原因）与`desktop_center`结果，区分SDK目标、View投递、Compose消费和业务启动，不重放整套窗口矩阵。
+4. 拖角若仍回跳，先读该次`desktop_transition_repair`的committed/viewport字段与`resize_phase`，区分草稿、合法跨度求解与真实首帧失败；不清数据、不自动重试。
+5. 未获当前会话明确测试授权时，Agent不启动应用、不注入、不截图、不运行单测；不做Release、不自动提交或push。

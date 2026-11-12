@@ -22,8 +22,6 @@ import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
-/** Outer-edge fade for a row member: [left] picks the edge, [fraction] is the faded share of width. */
-internal data class ModelEdgeFade(val left: Boolean, val fraction: Float)
 internal data class ModelHostEffect(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,val alpha: Float,
     val edge: ModelEdgeFade? = null)
 
@@ -378,7 +376,6 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     }
     private fun present(source: Source,effect: ModelHostEffect) {
         if(closed || !isLive(source.target) || source.layer.isReleased)return
-        appliedEffect=effect
         // Merge before recording the final node; a content draw and an effect tick may share one frame.
         synchronized(lock) {
             latest=Frame(source,effect)
@@ -409,6 +406,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private fun drain() {
         val frame=synchronized(lock){val next=latest;latest=null;next}
         if(frame!=null && !closed && isLive(frame.source.target) && !frame.source.layer.isReleased) {
+            // A skipped frame must not count as applied, or the effect is lost until it changes again.
+            appliedEffect=frame.effect
             var node: RenderNode?=null
             try {
                 val output=frame.source.target

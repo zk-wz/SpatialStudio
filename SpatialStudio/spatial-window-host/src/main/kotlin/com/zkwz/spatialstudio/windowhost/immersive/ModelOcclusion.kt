@@ -114,7 +114,7 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
     private val renderer=ModelContourRenderer()
     val controlExecutor get()=renderer.executor
     var relations: List<ModelOcclusionRelation> = emptyList(); private set
-    private val cadence=ModelFeatherCadence()
+    private val schedule=ModelFeatherSchedule()
     private var lastViewer: Vector3?=null
     private var version=0L
     private var evaluatedVersion=-1L
@@ -181,12 +181,11 @@ internal class ModelOcclusionRegistry(private val canPrepare: ()->Boolean = {fal
         members.values.filterNot {priority.isPinned(it.family)}.forEach {it.visual.tick(now)}
         if(viewer==null)return
         val previousViewer=lastViewer
-        if(previousViewer==null || dot(viewer-previousViewer,viewer-previousViewer)>.000001f) {
+        if(viewerDrifted(previousViewer,viewer)) {
             lastViewer=viewer;invalidate()
         }
-        val requested=cadence.frame(version)
-        if(now<retryAfter || evaluation?.isActive==true || !requested &&
-            evaluatedVersion==version && evaluatedPriority==priority.revision)return
+        val dirty=version!=evaluatedVersion || priority.revision!=evaluatedPriority
+        if(now<retryAfter || evaluation?.isActive==true || !dirty || !schedule.due(now))return
         val active=ModelRenderTrace.section("ss.occlusion.snapshot") {members.values.filter {!priority.isPinned(it.family) && it.visible()}.map {Snapshot.capture(it)}}
         val order=priority.snapshot();val priorityVersion=priority.revision;val capturedVersion=version
         val traceCookie=ModelRenderTrace.beginAsync("ss.occlusion.evaluate")

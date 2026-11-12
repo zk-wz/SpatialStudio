@@ -246,6 +246,9 @@ impl EglBackend {
                 Uniform::new("corner_radius", radius as f32*sx.min(sy)),
                 Uniform::new("target_width", w as f32), Uniform::new("target_height", h as f32),
                 Uniform::new("mask_blend", 1f32),
+                // Snapshots carry content only; the live scene owns the focus fade.
+                Uniform::new("edge_left", 0f32), Uniform::new("edge_right", 0f32),
+                Uniform::new("edge_fade", 0f32),
             ];
             // Live spatial occlusion does not belong to the task's content image.
             for index in 0..6 {
@@ -285,6 +288,9 @@ impl EglBackend {
             UniformName::new("target_height", UniformType::_1f),
             UniformName::new("target_width", UniformType::_1f),
             UniformName::new("mask_blend", UniformType::_1f),
+            UniformName::new("edge_left", UniformType::_1f),
+            UniformName::new("edge_right", UniformType::_1f),
+            UniformName::new("edge_fade", UniformType::_1f),
         ];
         for index in 0..6 {
             mask_uniforms.push(UniformName::new(format!("mask{index}"), UniformType::_1i));
@@ -777,8 +783,9 @@ impl RenderBackend for EglBackend {
             frame
                 .clear(Color32F::TRANSPARENT, &damage_phys)
                 .map_err(RenderError::Render)?;
-            if request.content_corner_radius > 0 || occlusion.is_some() {
+            if request.content_corner_radius > 0 || occlusion.is_some() || request.edge.is_some() {
                 let rect = request.content_rect;
+                let edge = request.edge;
                 let mut uniforms = vec![
                     Uniform::new(
                         "content_rect",
@@ -793,6 +800,9 @@ impl RenderBackend for EglBackend {
                     Uniform::new("target_height", request.height as f32),
                     Uniform::new("target_width", request.width as f32),
                     Uniform::new("mask_blend", occlusion.as_ref().map_or(1f32, |m| m.blend)),
+                    Uniform::new("edge_left", if edge.is_some_and(|e| e.left) { 1f32 } else { 0f32 }),
+                    Uniform::new("edge_right", if edge.is_some_and(|e| !e.left) { 1f32 } else { 0f32 }),
+                    Uniform::new("edge_fade", edge.map_or(0f32, |e| e.fraction.clamp(0f32, 1f32))),
                 ];
                 for index in 0..6 {
                     let sample = occlusion.as_ref().and_then(|m| {

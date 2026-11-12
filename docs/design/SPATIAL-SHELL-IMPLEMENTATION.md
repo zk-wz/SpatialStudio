@@ -208,7 +208,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 底栏与区域：自由窗底栏为返回/最小化/菜单/置顶/关闭，管理成员为菜单/整理/关闭；`WINDOW_ACTIONS`对管理成员恢复曝光，`chromeExposure`不再整体隐藏管理左右段。窗口菜单改为`ModelPanelAnchor.BOTTOM`并按底栏下沿`bottomGapM`定位。区域面拆为右侧紧凑导航（上一/下一窗口、上一/下一区域）、底部共享条（菜单/整理）和其下管理菜单（总览/居中/回到面前、成员索引、应用/取消）；三者各有raster、anchor与occlusion。
 
-眼动与缩放：`ShellWindowFrame`的可见高亮改为独立阻尼点（4cm容差、90ms停留、ω=9），原始命中与近手确认不延迟，固定点阵不随滤波位置平移。管理成员四角在无界模式进入连续尺寸草稿：只改外几何与灰色替身，正文alpha置0且不写sizing/revision/偏好；松手吸附最近合法格并提交一次`ResizeMemberSpan`（宽高联合），随后走原真实首帧事务。聚焦成员复用成熟自由缩放（连续、一次提交，且`commitFreeLayoutIfResized`对managed直接返回）。分隔条保留逐格预览、松手一次应用，未改为连续草稿。
+眼动与缩放：`ShellWindowFrame`的阻尼点（4cm容差、90ms停留、ω=9）只驱动边线点阵；角与拖拽抓手的选中和高亮一律取原始命中并当帧切换（`frameHighlightPoint`、`p.alpha` 直接赋值），原始命中与近手确认不延迟，固定点阵不随滤波位置平移。管理成员四角在无界模式进入连续尺寸草稿：只改外几何与灰色替身，正文alpha置0且不写sizing/revision/偏好；松手吸附最近合法格并提交一次`ResizeMemberSpan`（宽高联合），随后走原真实首帧事务。聚焦成员复用成熟自由缩放（连续、一次提交，且`commitFreeLayoutIfResized`对managed直接返回）。分隔条保留逐格预览、松手一次应用，未改为连续草稿。
 
 诊断：新增去重的`input_rejected`事件（reason/focus/capture owner），用于首次Host拒绝与区域抓取拒绝；不记录坐标、正文或眼手位姿。
 
@@ -267,6 +267,16 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 回归：`ShellCurvedViewportTest`覆盖曲面/等距/刚体；`ShellTilingLayoutTest`覆盖等宽/不同宽/resize/混合高度的真实边缘间隙与五列可见范围；`ShellTiledProjectionTest`覆盖焦点弧坐标与远端隐藏；`ShellDesktopControllerTest`覆盖Workspace隔离与锚点；`ShellFrameSchedulerTest`覆盖行运动中间帧刚体；`ShellRowReuseTest`覆盖arcs复用。
 
 验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；`:spatial-window-host:testDebugUnitTest`全模块通过（含`ShellCurvedViewportTest`、`ShellTilingLayoutTest`、`ShellTiledProjectionTest`、`ShellDesktopControllerTest`、`ShellFrameSchedulerTest`、`ShellRowReuseTest`、`ShellDesktopCardsTest`、`ShellSpanDraftTest`、`ModelResizeMotionTest`）。APK 96289757字节，SHA-256 `3d98ff07…`，已保留数据不启动安装。未启动应用、未注入输入或截图；三窗等距、中间平面擦边、焦点刚体、五列可见/边缘渐隐、顶栏按钮移除与调参手感待用户手测。
+
+### 彻底隐藏冻结、掩码评估节流与高亮延迟边界
+
+彻底隐藏的窗口沿用既有单一路径：计划把成员置为`pose=null, interactive=false`后先渐隐到alpha 0，`ShellSceneController.afterFrame`在运动结束调用`ModelWindow.minimize(true)`，经`onVisibility(0)`落到native `VisibilityLevel::Hidden`——停止渲染、扣住frame callback并向客户端发`Suspended`；恢复时`minimize(false)`发回可见档位，native `render_current`重放最后缓冲，正文在渐隐/完整呈现前即可见。渐隐列只受`edgeFade`影响，保持30 Hz活跃；`ShellResidency`继续负责WARM/PARKED回收。本轮把档位发送收敛为`ImmersiveScene.guestTier/syncGuestTier`：焦点切换、整Stage可见性与`minimize`共用同一规则（0隐藏/1可见/2聚焦），恢复的聚焦窗口不再停在30 Hz。
+
+卡顿主因是遮挡羽化掩码每帧重算：旧门限为眼位移动1 mm即`invalidate`，`ModelFeatherCadence`在任何版本变化后再强制评估30帧，4个窗口家族各跑4个256×224 GPU pass并串行等待fence，还驱动每个raster与每个控制叶重录。现改为`viewerDrifted`6 mm眼位门限（羽化本身模糊并有720 ms交叉渐变）与`ModelFeatherSchedule`66 ms最少间隔，只有版本或优先级真变化才评估，失败仍由`retryAfter`限制；静止时不再评估。命中平面重建的眼位量化由0.5 mm改为4 mm（`HIT_VIEWER_QUANTUM_M`），命中带厚度8 cm，不改变命中对象。
+
+高亮延迟只保留给视线圆点与窗口边线点阵：`frameHighlightPoint`规定角与拖拽抓手一律取原始`proximity`，边线才读阻尼点；角/抓手的`p.alpha`直接取目标值，当帧切换，边线保留原缓动。点击、hover、命中与鼠标光标仍全部来自原始gaze或平台`SpatialPointerInfo`，`ShellGazeMotion`只有圆点一个消费者。
+
+验证：`:spatial-window-host:testDebugUnitTest`（`ModelFamilyFeatherTest`、`ShellFrameHighlightTest`）、`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96348057字节，SHA-256 `00a281ad…`，已保留数据不启动安装。未启动应用、未注入输入或截图；四窗流畅度、冻结档位与高亮手感待用户手测。
 
 ## 验收映射与当前证据分级
 

@@ -24,7 +24,7 @@ mod tree;
 mod window;
 pub use backend_impl::{DrainState, EglBackend, FrameStats, RenderBackend, RenderError};
 pub use egl::{AndroidEgl, EglInfo, EglInitError};
-pub use tree::{popup_surface_offset, TreeRenderRequest, TreeSurface};
+pub use tree::{popup_surface_offset, TreeRenderRequest, TreeSurface, WindowEdgeFade};
 
 /// Debug-only single-pixel readback (smoke pixel evidence).
 ///

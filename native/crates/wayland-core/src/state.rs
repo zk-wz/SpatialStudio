@@ -203,6 +203,8 @@ pub struct CoreState {
     pub(crate) ui_buffer_scale: i32,
     /// Radius applied to all four corners of the rendered Linux content.
     pub window_corner_radii: HashMap<WindowId, i32>,
+    /// Host focus fade applied by the final content blit, never by the content pass.
+    pub(crate) window_edge_fades: HashMap<WindowId, host_renderer::WindowEdgeFade>,
     /// Current xdg window geometry inside the client buffer. GTK includes
     /// transparent client-side shadow pixels outside this rectangle; the
     /// PICO container represents the geometry itself, not that shadow atlas.
@@ -1260,6 +1262,11 @@ impl CoreState {
             .get(&root_id)
             .copied()
             .unwrap_or_default();
+        let edge = self
+            .window_edge_fades
+            .get(&root_id)
+            .copied()
+            .filter(|fade| fade.fraction > 0.0);
         let mut ids = self.embedded_children_top_first(&root_id);
         ids.push(root_id.clone());
         let trees = ids
@@ -1286,6 +1293,7 @@ impl CoreState {
             height,
             content_rect,
             content_corner_radius,
+            edge,
             scale: scale.factor(),
         };
         let result = backend.render_tree(&request);
@@ -1772,6 +1780,7 @@ impl CoreState {
         self.window_ui_scales.remove(window_id);
         self.physical_surface_sizes.remove(window_id);
         self.window_corner_radii.remove(window_id);
+        self.window_edge_fades.remove(window_id);
         self.window_geometries.remove(window_id);
         self.embedded_positions.remove(window_id);
         self.embedded_recenter_pending.remove(window_id);

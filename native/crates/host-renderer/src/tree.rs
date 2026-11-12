@@ -534,6 +534,15 @@ pub struct TreeSurface {
     pub content_origin: Point<i32, Physical>,
 }
 
+/// Host-side fade on a window's outer edge, in content-rect pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowEdgeFade {
+    /// Fade the left edge inward; otherwise the right edge.
+    pub left: bool,
+    /// Ramp length as a fraction of the content width (0 disables the fade).
+    pub fraction: f32,
+}
+
 /// A render request for one host window. `trees` can contain an explicitly
 /// parented toplevel hierarchy; only `window_id` owns the PICO target.
 pub struct TreeRenderRequest<'a> {
@@ -550,6 +559,8 @@ pub struct TreeRenderRequest<'a> {
     pub content_rect: Rectangle<i32, Physical>,
     /// Rounded radius of the visible Linux content, in target pixels.
     pub content_corner_radius: i32,
+    /// Outer-edge alpha ramp; `None` keeps every edge opaque.
+    pub edge: Option<WindowEdgeFade>,
 }
 
 /// Publish path of the toplevel's current buffer (L0/L1/L2), for the

@@ -20,12 +20,23 @@ internal class ModelFeatherPainter {
     }
 }
 
+/**
+ * The one live effect source for a Compose-produced window surface: occlusion mask, family
+ * opacity and the shell's outer-edge fade. Every producer applies these at its final recording,
+ * so application content never carries presentation effects.
+ */
 @Composable
-internal fun Modifier.modelOcclusionLayer(visual: ModelOcclusionVisual,raster: ModelHostRaster,familyAlpha: ()->Float = {1f},edge: ()->ModelEdgeFade? = {null},alpha: ()->Float): Modifier {
-    val layer=rememberGraphicsLayer()
+internal fun ModelRasterEffects(raster: ModelHostRaster,visual: ModelOcclusionVisual,
+    familyAlpha: ()->Float = {1f},edge: ()->ModelEdgeFade? = {null},alpha: ()->Float) {
     androidx.compose.runtime.SideEffect {
         raster.effects={ModelHostEffect(visual.mask,visual.previousMask,visual.maskBlend,alpha()*minOf(visual.alpha,familyAlpha()),edge())}
     }
+}
+
+@Composable
+internal fun Modifier.modelOcclusionLayer(visual: ModelOcclusionVisual,raster: ModelHostRaster,familyAlpha: ()->Float = {1f},edge: ()->ModelEdgeFade? = {null},alpha: ()->Float): Modifier {
+    val layer=rememberGraphicsLayer()
+    ModelRasterEffects(raster,visual,familyAlpha,edge,alpha)
     androidx.compose.runtime.DisposableEffect(raster,layer) {onDispose {raster.releaseSource(layer)}}
     return onGloballyPositioned {raster.inputOrigin=it.positionInRoot()}.drawWithContent {
         layer.record {this@drawWithContent.drawContent()}
