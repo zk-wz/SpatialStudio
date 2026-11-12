@@ -231,7 +231,7 @@ internal sealed interface ShellDesktopCommand {
     /** Re-layout at new distance/curvature; always a preview so Apply/Cancel stays with the user. */
     data class Configure(val reference: ShellPose? = null) : ShellDesktopCommand
     data class Relocate(val reference: ShellPose) : ShellDesktopCommand
-    data class Arrange(val enabled: Boolean) : ShellDesktopCommand
+    data class Arrange(val enabled: Boolean, val selected: WindowId? = null) : ShellDesktopCommand
     data class Overview(val enabled: Boolean) : ShellDesktopCommand
     data class Minimize(val id: WindowId) : ShellDesktopCommand
     data class Restore(val id: WindowId) : ShellDesktopCommand

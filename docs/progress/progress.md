@@ -4,7 +4,7 @@
 
 ## 当前工作
 
-2026-11-12，用户实测两端合并后的无界桌面：整理态点击另一成员只改选中、不出现行焦点切换；拖动另一成员时闪退且吸附网格未出现。已修复 TILED `Select` 走 `ShellNavigation(center)` 的 viewport-only 计划，由 `submitRow` 动画旋转整行；跨工作区选择立即提交。拖动画布路径补齐不可投影槽位/geometry 的空值处理，候选/目标 GHOST 跳过而无有效几何的卡不再创建；`SNAP_GRID` 改为缓存点批 `drawPoints`，避开运行期 AGSL 编译。定向 `ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest` 共 73 项通过，`:app:assembleDebug` 与模块边界通过。当前设备未连接，未抓取崩溃 logcat、未安装新 APK、未启动应用或截图；闪退根因需复测或 crash 日志确认，不能仅凭静态修复宣称已解决。详见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md#2026-11-12-用户实测修复焦点切换与拖动闪退)。
+2026-11-12，用户实测两端合并后的无界桌面：进入整理时边框落在另一个窗口而非输入焦点，点击切换焦点无效，拖动成员闪退且吸附网格未出现。已修复 TILED `Select` 走 `ShellNavigation(center)` 的 viewport-only 计划，由 `submitRow` 动画旋转整行；`Arrange` 改为携带真实 `scene.focused`，仅当属于活动行时采用，避免沿用过期 desktop `selected`。拖动画布路径补齐不可投影槽位/geometry 的空值处理，候选/目标 GHOST 跳过而无有效几何的卡不再创建；`SNAP_GRID` 改为缓存点批 `drawPoints`，避开运行期 AGSL 编译。定向四类测试 74 项通过，`:app:assembleDebug` 与模块边界通过。Debug APK 96357261 字节，SHA-256 `a1389325…`；当前设备未连接，**未安装新 APK**，上一版本只构建未安装，复测前必须确认安装的是本版本。未抓取崩溃 logcat、未启动应用或截图；闪退根因需复测或 crash 日志确认，不能仅凭静态修复宣称已解决。详见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md#2026-11-12-用户实测修复焦点切换与拖动闪退)。
 
 2026-11-11，用户要求重构无界桌面整理交互：移除窗口/成员底部与右侧的矩形分隔条；整理态只让焦点成员显示点阵边线与四角，点击成员切焦点；拖动成员跟手并与邻窗平滑换位，目标槽位显示灰色点阵 GHOST；拖动/缩放时按真实 `.04m` 网格显示贴合曲面的吸附点阵并高亮目标格；缩放时邻位按短延迟稳定预览让位；换位/预览使用成员当前实际宽高。已完成代码、设计/指南/进展同步、Debug 构建与保留数据 `--no-launch` 安装；未运行 JVM 测试、未启动应用、未注入输入或截图。实现与未验边界见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md#2026-11-11-整理交互重构焦点边框拖拽换位与吸附网格)。
 

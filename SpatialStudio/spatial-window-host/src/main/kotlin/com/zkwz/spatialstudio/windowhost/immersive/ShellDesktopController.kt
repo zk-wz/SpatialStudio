@@ -42,7 +42,8 @@ internal class ShellDesktopController(
             is ShellDesktopCommand.Arrange -> {
                 if (source.mode == ShellDesktopMode.FREEFORM) return ShellCommandResult.Unchanged
                 val active = source.activeMembers()
-                val selected = if (command.enabled) source.selected?.takeIf { it in active } ?: active.firstOrNull()
+                val requested = command.selected?.takeIf { it in active }
+                val selected = if (command.enabled) requested ?: source.selected?.takeIf { it in active } ?: active.firstOrNull()
                     else source.selected
                 if (source.arranging == command.enabled && source.selected == selected) return ShellCommandResult.Unchanged
                 return stateOnly(source.copy(arranging = command.enabled, selected = selected))

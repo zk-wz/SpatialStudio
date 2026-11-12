@@ -159,9 +159,14 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             return ShellCommandResult.Rejected(ShellPlanRejection.BUSY).also {result=it}
         if(grabbed!=null && !fromDrag && command!=ShellDesktopCommand.Cancel)
             return ShellCommandResult.Rejected(ShellPlanRejection.BUSY).also {result=it}
-        val resolved = if (command is ShellDesktopCommand.Navigate && command.action == DesktopAction.RELOCATE)
-            freshReference()?.let(ShellDesktopCommand::Relocate) ?: return ShellCommandResult.Rejected(ShellPlanRejection.PRESENTATION_UNAVAILABLE).also { result = it }
-        else command
+        val resolved = when {
+            command is ShellDesktopCommand.Navigate && command.action == DesktopAction.RELOCATE ->
+                freshReference()?.let(ShellDesktopCommand::Relocate)
+                    ?: return ShellCommandResult.Rejected(ShellPlanRejection.PRESENTATION_UNAVAILABLE).also { result = it }
+            command is ShellDesktopCommand.Arrange && command.enabled && command.selected == null ->
+                command.copy(selected = scene.focused)
+            else -> command
+        }
         val requestedFocus=when(resolved) {
             is ShellDesktopCommand.Restore ->resolved.id
             is ShellDesktopCommand.Select ->resolved.id

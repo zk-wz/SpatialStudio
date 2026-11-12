@@ -353,6 +353,17 @@ class ShellDesktopControllerTest {
         assertEquals(0, rig.factReads)
     }
 
+    @Test fun arrangingUsesTheInputFocusedMemberOverAStaleDesktopSelection() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiledTopology(
+            desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28), desktopColumn(2, desktopSlot(b), width = 28)),
+            active = ShellWorkspaceId(1), selected = a)))
+        assertEquals(ShellCommandResult.Accepted(1),
+            rig.controller.request(ShellDesktopCommand.Arrange(true, selected = b)))
+        assertEquals(b, rig.desktop.state.value.selected)
+        assertEquals(0, rig.factReads)
+    }
+
     @Test fun focusWindowKeysPublishSelectionWithoutFactsOrALayout() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         assertTrue(rig.desktop.commit(0, focusTopology(desktopTask(1, desktopTaskMember(a), desktopTaskMember(b)),
