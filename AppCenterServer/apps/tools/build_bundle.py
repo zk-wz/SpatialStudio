@@ -126,6 +126,10 @@ def build_recipe(directory, app, lock, snapshot, catalog, config):
         if derived.exists(): shutil.rmtree(derived)
         repo = derived / 'repo'; repo.mkdir(parents=True)
         body = copy.deepcopy(catalog)
+        if lock['mode'] == 'windows':
+            from lib.environment_identity import environment_identity
+            body.update(environment_identity(ROOT))
+            body['releaseId'] = 'windows-' + app['id'][:32] + '-' + receipt['sha256'][:16]
         old_names = {'spatial.db', 'spatial.db.sig'}
         if package: old_names.update([package['filename'], package['filename'] + '.sig'])
         body['files'] = [f for f in body['files'] if f['filename'] not in old_names]

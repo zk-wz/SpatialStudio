@@ -24,3 +24,5 @@
 厂商Gecko包可通过版本锁的geckoPolicies固定DisableAppUpdate=true及配置内容，输出只限安装目录的distribution/policies.json；应用中心承担程序更新，不写用户profile，不扩展到账号、扩展或其它保护策略，拒绝覆盖既有策略及链接路径。
 
 geckoWindowContext为可复用的运行时集成，厂商与源码包共用：固定公共启动入口、模块和唯一公共入口结构，不比较本地整归档输出hash，仅补可信界面分派上下文或既有显式父对象。不得引入应用名、菜单、URI、标题、PID或焦点规则；dialog=no独立主窗、原生异常/cancel及网页权限边界须保留，拒绝漂移、重复注入和越界，运行验证不能由构建代替。
+
+Windows载荷使用windows模式，声明用户原始ZIP、PE架构及资源布局，生成明确依赖Wine前置能力的ARM64宿主包，不执行PE或厂商安装器。原PE图标通过pe_icon.py直接读取资源；与原生编译模式分开，复用符合固定rootfs/runtime/宿主架构的包输入，不验签，完整依赖求解使用当前通用补丁实际ALPM基线。包/DB及合集不验证签名或内容hash，不要求私钥。

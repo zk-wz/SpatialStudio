@@ -155,7 +155,7 @@ progress.json声明稳定操作id和中英文说明，begin/done/skip必须对�
 
 每项操作声明稳定组件身份、固定目标版本、受管范围、配置保留规则及后置检查。沿同一PRoot会话串行执行，保留用户HOME、已装应用数据、配置、非受管文件及主动卸载的可选应用选择。不创建旧版本备份，不自动回滚、降级、补偿或恢复旧环境。
 
-版本文件固定为Guest的/etc/spatialdesktop/.environment-version，必须是预期路径下最多512字节的普通文件，不跟随符号链接。使用UTF-8、LF、无BOM，严格三行并保留末尾换行：
+版本文件固定为Guest的/etc/spatialdesktop/.environment-version，必须是预期路径下最多512字节的普通文件，不跟随符号链接。使用UTF-8、LF、无BOM并保留末尾换行；旧三行格式直接兼容，第三行是通用版本，明确安装Wine后追加独立的wine=日期版本行。查询只解释目标版本位置，修改只替换目标行，其它行逐字节保持，文件以原子替换方式发布：
 
 ```text
 请不要删除或修改本文件，否则将影响系统升级
@@ -163,7 +163,7 @@ Please do not delete or modify this file, otherwise system upgrades will be affe
 261103
 ```
 
-Host在Guest外保存最后成功版本与规范文件内容。已有文件缺失、被修改、格式错误、版本未知或与Host记录不一致时，跳过全部更新和相应补丁预取，不补写、不重置；字体、GPU、IME等启动供给也不能绕过该选择。全新环境在基础rootfs安装事务成功后建立基线版本，所选补丁完成前不宣称整体准备就绪。基线记录写入后必须立即复读；目录刷新后、整体成功前必须重新检查规范版本文件、Host记录及APK目标版本。进度步骤被跳过不代表目标已满足；版本准入拒绝或目标未达到应明确报告准备未完成，不以跳过数量伪造成功，也不自动补写版本或覆盖现有环境。
+Host在Guest外分别保存通用和Wine最后成功版本与pending事务。文件缺失、公共声明/编码或路径异常时拒绝更新；某条能力版本值缺失、修改、未知或与自己的Host记录不一致时，只停止对应链及其预取，不补写或重置，其它版本行保持。字体、通用GPU和IME等基础供给受通用版本准入，不借另一能力改写目标版本。全新环境在基础rootfs安装事务成功后建立基线版本，所选补丁完成前不宣称整体准备就绪。基线记录写入后必须立即复读；目录刷新后、整体成功前必须重新检查规范版本文件、Host记录及APK目标版本。进度步骤被跳过不代表目标已满足；版本准入拒绝或目标未达到应明确报告准备未完成，不以跳过数量伪造成功，也不自动补写版本或覆盖现有环境。
 
 每包执行及后置检查成功后才原子提交对应版本，版本文件与Host记录通过事务日志协调。执行中检测到版本文件被改动时不覆盖用户选择。失败或中断保留最后成功版本和可诊断状态，不自动续跑安装；后续处理由用户决定。
 
@@ -172,3 +172,23 @@ Host在Guest外保存最后成功版本与规范文件内容。已有文件缺�
 完整覆盖补丁的运行验收必须证明从正式APK配置代表的每个支持起点、全新基线、用户变体及中断状态执行后达到目标语义并保留用户数据，不凭声明推断任意脚本等价。构造中的覆盖记录绑定完整成品摘要并标pending；用户明确要求的单包Debug构造可先切换选择清单，静态编译不依赖伪造运行证据。Android Release装配以--require-verified-coverage核对全部支持起点的passed证据，缺项拒绝；本轮不安排Release。替代关系不改变基础rootfs，发布新版本后才移除旧配方的当前引用，远端旧附件仍按独立清理审核执行。
 
 发布验收覆盖镜像切换及SHA拒绝、分卷缺失/错序/损坏/续传、断网及低空间、预取与本地安装重叠、下载等待进度、逐包记版、失败停止及用户数据保留。静态检查、编译、安装、运行和管理员验收分别记录；未实现或未执行的范围保持待办或待验证。
+
+## Wine独立能力补丁
+
+Wine使用versions/wine-patches.json独立选择版本路径，补丁目录及ID为wine-YYMMDD[-N]，版本字段仍是YYMMDD[-N]。同一APK可列出多包，首次按未安装基线依次执行，已安装时跳过不高于当前版本的包；只在用户确认额外能力安装或升级时下载和执行。系统初始安装和通用更新不加入Wine队列。
+
+两条链共用固定GitCode成品、完整分卷/整体校验、共享资源缓存、单Host传输队列和既有PRoot本地执行入口。Wine首次确认后才向版本文件追加wine=260815未安装基线并建立自己的Host记录，不能据此视为Wine已安装；每包后置检查成功才提交自己的目标日期。公共声明和其它版本行原样保留，已有Wine记录缺失或异常时不重新初始化。
+
+制作新Wine补丁仍从共享local-script-v1模板生成，例如：
+
+```bash
+python3 scripts/new-environment-patch.py --capability wine --version 261112 --source 261111 --step wine-runtime --title-zh 更新Wine运行能力 --title-en 'Update Wine runtime' --installation-bytes 2147483648
+```
+
+完成真实apply/verify和成品制作后，按固定wine前缀发布最终包；普通APK编译不运行这些制作步骤：
+
+```bash
+python3 AppCenterServer/scripts/publish-artifact.py --file environment-patches/wine-261111/workspace/final/wine-environment-patch-261111.tar --tag patches-wine-261111 --descriptor environment-patches/wine-261111/artifact.json --patch-version wine-261111
+```
+
+Wine成品不包含游戏、用户prefix、存档、凭据或诊断观察器。应用通过APK本地prerequisites声明前置能力，成功安装能力后关闭对话框，原应用安装必须由下一次用户点击发起。能力及游戏安装的全新环境、升级、中断和实际运行结果独立验收。

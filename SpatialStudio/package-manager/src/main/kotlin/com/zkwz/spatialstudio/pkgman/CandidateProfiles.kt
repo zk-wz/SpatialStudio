@@ -2,11 +2,14 @@ package com.zkwz.spatialstudio.pkgman
 
 import org.json.JSONObject
 
+data class CapabilityRequirement(val capability: String, val minVersion: String)
+
 /** APK-owned identity and presentation; the signed server catalogue supplies no launch policy. */
 data class CandidateProfile(
     val appId: String, val desktopId: String, val packageName: String, val version: String,
     val launchProfileId: String, val name: String, val categories: List<String>,
     val homepage: String, val license: String, val extraPackages: List<String> = emptyList(),
+    val prerequisites: List<CapabilityRequirement> = emptyList(),
 )
 
 object CandidateProfiles {
@@ -31,7 +34,17 @@ object CandidateProfiles {
             CandidateProfile(app.getString("appId"), app.getString("desktopId"), app.getString("packageName"),
                 app.getString("version"), app.getString("launchProfileId"), app.getString("name"),
                 (0 until categories.length()).map(categories::getString), app.getString("homepage"),
-                app.getString("license"), (0 until extras.length()).map(extras::getString))
+                app.getString("license"), (0 until extras.length()).map(extras::getString),
+                app.optJSONArray("prerequisites")?.let { requirements ->
+                    require(requirements.length() <= 4)
+                    (0 until requirements.length()).map { i ->
+                        val row = requirements.getJSONObject(i)
+                        require(row.getString("capability") == "wine")
+                        val version = row.getString("minVersion")
+                        require(version.matches(Regex("[0-9]{6}(?:-[1-9][0-9]*)?")))
+                        CapabilityRequirement("wine", version)
+                    }.also { require(it.map(CapabilityRequirement::capability).distinct().size == it.size) }
+                }.orEmpty())
         }.also { profiles ->
             check(profiles.isNotEmpty() && profiles.size <= 32)
             check(profiles.map { it.appId }.toSet().size == profiles.size)

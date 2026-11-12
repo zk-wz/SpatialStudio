@@ -2,8 +2,12 @@
 
 > 更新：2026-11-12；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
 
+本轮制品策略：仅保留补丁下载后对照APK固定摘要，其余应用制作、上传、目录、缓存、解包及安装的签名/哈希准入已移除；55组路径审计见[P8-013](phases/phase-8.md)和[清理记录](../research/artifact-validation-removal.md)。Wine261112-3独立补丁及融合版4.1-1无签名完整合集已发布；新增osu!后当前目录为28个应用入口，已有来源未重传。Debug和规格源码编译通过，普通版Wine/融合版已获用户完整验证确认，存档已恢复；融合版加载卡顿仍独立开放，Release不在本轮范围。
 
-制品检查已按新规则完成公共清理：仅补丁下载比较APK固定摘要，其他应用及资源不验签、不比较文件哈希，旧GitCode应用保持。Debug构建及仅安装通过，运行仍待用户手测；见[P8-013](phases/phase-8.md)和[审计](../research/artifact-validation-removal.md)。
+
+“SpatialStudio 初始化修复验证”已在授权清空后实测通过通用261105初始化、Wine261112-2按需安装及融合版4.1-1应用中心安装；修复package-service部署顺序、补丁版本入口、PRoot硬链接归档及进度收尾。Wine配置窗久留又定位到QEMU的INT80 TLS ABI错误；261112-3已发布、同包保留数据升级实测通过，全新prefix中配置窗/进程自然结束，最终实际画面已进入关卡。原SpatialStudio保留，游戏窗口保留；启动/新场景性能与完整升级矩阵未提升状态，见[Wine实机记录](../research/wine-capability-delivery.md#首次wine配置窗不结束与int80-abi候选)。
+
+用户存档已分别提取到Git忽略的user-backups/pvz-fusion/持久目录，保留普通版与独立验证版两份来源。普通SpatialStudio Debug已编入Wine261112-3清单，构建/模块检查通过并保留数据--no-launch安装；用户现确认普通版完整验证通过，融合版4.1-1在该Wine组合标verified；原普通版备份已恢复到当前default prefix，覆盖前进度另存持久副本，恢复后未启动游戏。恢复方法随本机备份保存，见[交付](../research/wine-capability-delivery.md#普通debug交用户完整测试)。
 
 ## 当前阶段
 
@@ -14,6 +18,9 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 ## 当前结果
 
 - osu!原生ARM64：用户确认流畅且有声；完整安装包已提供到GitCode和应用中心，展示版本缩为2026.1005，包版本2026.1005-2，652289047字节、89包；Debug已保留数据仅安装，正式包安装启动待用户验收，见[P6.3-044](phases/phase-6.3.md)及[供给记录](../../AppCenterServer/docs/osu-release.md)。
+
+
+- Wine公共运行时：当前采用QEMU/Wine/DXVK/Turnip及GPU同步、原缓冲音频调度、TLS ABI修订，Wine261112-3与融合版4.1-1经用户确认通过；启动/场景加载及内存问题仍开放，未采用的编译、纹理与诊断候选已移出维护树，见[当前能力](../research/wine-windows-compatibility.md)。
 
 - 环境合并包：仅选择261105，初始应用逐项安装校验后立即写入并验证更新排除；已有完整来源只补保护。新成品已发布并完整核验，旧配方及两个远端旧附件已移除，旧下载链接均404；设备APK也只引用新包。此前Debug/模块、规格源码及仅安装保持，未主动启动或运行测试，覆盖及暂缓交互待用户手测，见[P8-001/002](phases/phase-8.md)与[下架核对](../research/device-validation-phase8.md#旧补丁远端附件下架与唯一新包核对)。
 
@@ -113,6 +120,3 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 - `P6.3-010/011/024`：Chromium 启动准备与密钥环、Firefox 原认证入口及 VS Code 扩展/媒体等问题按现有责任层处理；用户已要求停止的 Chromium 优化不继续扩张。原有硬解收益不等于窗口 GPU 呈现或跨应用能力已完成。
 - `P6.3-022`：Blender 继续从应用中心下架，普通 rev17 路径保持；GPU_NO_RETIRE 重放只用于诊断，故障未修复，不恢复早停或看门狗方案。Termius 没有匹配的公开 ARM64 Linux 制品，取得厂商制品前不接入。
 - 其它应用审核与剩余供给按[Phase 6.3](phases/phase-6.3.md)和[服务 TODO](../../AppCenterServer/docs/TODO.md)维护；本地双服务、开发证书和设备连接按[本地操作](../../AppCenterServer/docs/local-testing.md)维护，正式来源与 Android Release 仍独立安排。
-
-
-按用户要求另行交付并存的初始化验证Debug，安装后无Linux/Wine私有状态，未启动；由用户手动测试当前工作区的Wine和游戏供给，见[独立干净交付](../research/device-validation-phase8.md#wine干净环境独立debug交付)。

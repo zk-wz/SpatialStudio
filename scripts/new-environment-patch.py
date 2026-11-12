@@ -15,23 +15,24 @@ from contract import load_recipe, initial_steps
 from environment_version import version_key
 
 
-def create(version, source, step, title_zh, title_en, installation_bytes):
+def create(version, source, step, title_zh, title_en, installation_bytes, capability='general'):
     if version_key(source) >= version_key(version):
         raise ValueError('Source must precede target')
     if not re.fullmatch('[a-z][a-z0-9-]{0,47}', step) or step == 'catalog':
         raise ValueError('Invalid patch step')
     base = ROOT / 'environment-patches'
-    target = base / version
+    identity = ('wine-' if capability == 'wine' else '') + version
+    target = base / identity
     if target.exists() or target.is_symlink():
         raise ValueError('Patch directory already exists; published versions must not be overwritten')
     values = {key: json.dumps(value, ensure_ascii=False) for key, value in {
         'version': version, 'source': source, 'step': step, 'title_zh': title_zh,
         'title_en': title_en, 'installation_bytes': installation_bytes}.items()}
-    values['identity'] = version
+    values['identity'] = identity
     templates = base / 'templates/local-script-v1'
     # Keep partial recipes isolated until the whole contract has passed static admission.
     with tempfile.TemporaryDirectory(prefix='.new-patch-', dir=ROOT / 'tmp') as staging:
-        recipe = Path(staging) / version
+        recipe = Path(staging) / identity
         recipe.mkdir()
         for name in ('patch.json', 'install-plan.json', 'progress.json', 'build.sh'):
             (recipe / name).write_text(Template((templates / (name + '.in')).read_text()).substitute(values), encoding='utf-8')
@@ -102,6 +103,7 @@ def create_initial(version, sources, manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--version', required=True)
+    parser.add_argument('--capability', choices=['general', 'wine'], default='general')
     parser.add_argument('--source', required=True, action='append')
     parser.add_argument('--executor', choices=['local-script-v1', 'offline-initialization'], default='local-script-v1')
     parser.add_argument('--initial-manifest', type=Path)
@@ -112,13 +114,14 @@ def main():
     args = parser.parse_args()
     (ROOT / 'tmp').mkdir(exist_ok=True)
     if args.executor == 'offline-initialization':
+        if args.capability != 'general': parser.error('optional capabilities use local-script-v1')
         if args.initial_manifest is None: parser.error('--initial-manifest is required')
         output = create_initial(args.version, args.source, args.initial_manifest)
     else:
         if len(args.source) != 1 or any(value is None for value in
                 (args.step, args.title_zh, args.title_en, args.installation_bytes)):
             parser.error('local-script-v1 requires one source, step, bilingual titles and installation budget')
-        output = create(args.version, args.source[0], args.step, args.title_zh, args.title_en, args.installation_bytes)
+        output = create(args.version, args.source[0], args.step, args.title_zh, args.title_en, args.installation_bytes, args.capability)
     print(output.relative_to(ROOT))
 
 

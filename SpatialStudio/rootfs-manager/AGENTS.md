@@ -1,4 +1,6 @@
 # :rootfs-manager 模块约定
+
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
 ## 责任
 rootfs 校验（manifest）、顺序安装/重装/取消、post-extract 供给（locale/hosts/resolv.conf/版本文件/guest-init/passwd+group 持久 HOME 条目）+ **已校验环境补丁负载**（foot/yay/fonts/git/base-devel/pulse等由最终补丁提供，宿主解包或交固定本地安装计划处理；通过注入接口取得已校验文件，不直接实现Android网络访问；按补丁精确清单处理受管包数据库）、中断失败报告、单 `RootfsSnapshot` StateFlow。布局唯一来源：`RootfsPaths`（<version>/rootfs + staging + runtime + home）。`ensureIdentityDefaults(rootfsDir)`：/etc/shadow 默认 root 密码（仅替换出厂 `$y$`/锁定行，用户 `$6$`/`$5$`/`$1$` 不动）、/etc/pam.d/system-auth 密码行加 `sha512`、`/usr/local/bin/su` → `/sbin/guest-init` 符号链接；写入Chromium Wayland/ANGLE Vulkan显示配置（直接使用Turnip/KGSL，避免无DRM环境的GBM空显示初始化失败），不关闭沙箱、不忽略GPU黑名单、`foot.ini`（1280×800初始尺寸、scrollback；新安装及会话启动同步APK默认值，保留用户自有配置及HOME覆盖）、mpv `gpu-next` + Turnip Vulkan 配置（`hwdec=no` 记录 guest 无 VAAPI/v4l2/MediaCodec）；会话启动删除仍带 SpatialStudio-managed 标记的 `/usr/local/bin/mpv` 软件 WSI 包装器，用户自有文件不动；linux-dmabuf LINEAR 客户共用 host L1；把 spatialdesktop 加入 video/render 组（有 SpatialStudio-managed 标记才覆盖项目托管文件，用户自有文件不动）。Chromium flags 只以 rootfs `/etc` 为权威；启动时删除旧的 managed HOME 副本但保留用户自有配置，避免 launcher 重复读取同一 GL selector。与 provision 共用同一哈希常量 `DEFAULT_ROOT_PASSWD_HASH`。
 ## 顺序安装
@@ -13,12 +15,10 @@ rootfs 校验（manifest）、顺序安装/重装/取消、post-extract 供给�
 错误码段 4001-4005/4012；`rootfs-state.json` tmp + ATOMIC_MOVE；真实提取器在 :app（NativeBridge JNI）。
 产品guest-base overlay不携带同步数据库，安装提取后清理旧同步数据库。启动不重放overlay或修改包数据库；InitialApplications从APK校验并复制本地仓库和签名同步数据库，不配置远程包镜像。
 
-制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
-
 ## 测试
 JVM 单测（FakeExtractor）：install 各失败路径、4012 单飞、失败不回滚、中断不自动恢复、snapshot 更新、manifest 正反例。
 
-共享字体包含Noto Color Emoji、Noto Sans CJK SC及Noto Sans Symbols 2，通过APK固定资源供给，由SharedFontProvisioner在新rootfs安装及每次会话启动前校验并原子写入`usr/local/share/fonts/spatialstudio/`，已有环境不重装也可补齐；各字体随包保留独立许可，拒绝链接重定向和摘要不匹配，不改包管理器拥有的字体、用户字体及标准回退规则。下载发生在构建阶段，设备初始化离线完成；供给失败不得报告安装或会话成功。
+共享字体包含Noto Color Emoji、Noto Sans CJK SC及Noto Sans Symbols 2，通过APK固定资源供给，由SharedFontProvisioner在新rootfs安装及每次会话启动前校验并原子写入`usr/local/share/fonts/spatialstudio/`，已有环境不重装也可补齐；各字体随包保留独立许可，拒绝链接重定向，不比较摘要，不改包管理器拥有的字体、用户字体及标准回退规则。下载发生在构建阶段，设备初始化离线完成；供给失败不得报告安装或会话成功。
 
 `ensureFontEnvironment`在新安装READY前及已有环境会话启动前供给共享字体，并由`FontconfigDefaults`一次性补齐离线底座漏跑的标准规则hook结果：从已安装的`usr/share/fontconfig/conf.default`读取上游清单，只创建缺少的guest绝对链接，保留所有已有配置；源及目录重定向、缺失规则拒绝成功。完成后原子记录`etc/fonts/.spatialstudio-defaults-v1`，以后不重新启用用户主动删除的规则；后续字体包更新由正常包hook处理。兼容旧冻结底座，不改写其内容或hash，不增加应用字体特例；修改调用方须持有本树使用权或安装独占权。
 
@@ -35,7 +35,7 @@ GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上�
 
 `HostApplications`在安装READY前及已有会话启动前供给APK拥有的Host应用desktop、同源MIME缓存及真实`spatial-host-open`→guest-init入口；元数据位于独立XDG数据目录，不写用户mimeapps.list或pacman管理的应用目录。创建路径拒绝重定向和未知同名程序，已有同内容不重写；具体启动协议和文件授权由runtime-supervisor/app/media-bridge承担，不在此执行Guest shell。
 
-`InitialApplications`只校验和暂存APK固定的初始应用仓库，核对大小/SHA并拒绝重定向；不解包应用载荷、只发布真实签名同步数据库，不修改ALPM已安装包记录。完成标记由真实事务和desktop检查成功后写入，以初始选择修订为单位，用户后续卸载不触发自动重装；Guest执行归runtime-supervisor。
+`InitialApplications`只暂存APK固定的初始应用仓库，处理实际长度并拒绝重定向；不解包应用载荷、发布普通同步数据库，不修改ALPM已安装包记录。完成标记由真实事务和desktop检查成功后写入，以初始选择修订为单位，用户后续卸载不触发自动重装；Guest执行归runtime-supervisor。
 
 逐目标verifyTarget在受控安装成功后检查该目标对应的真实desktop，允许runtime-supervisor在安装与升级排除两个进度段之间确认结果；不自行写排除规则或提前完成整组标记。完整环境合并包在Guest成功写入并验证当前目标的保护后才能继续下一目标。
 
@@ -52,3 +52,5 @@ GIMP3.2.6系统gimprc的原厂摘要匹配时，客户端RootfsManager采用上�
 rootfs完整传输及校验后，本地解包复制与补丁预取可并行；初始rootfs传输期间不下载补丁。只有文件齐备及整体校验通过的补丁才能进入安装，已到阶段仍在下载时发布真实下载状态；初始化完整就绪须包含所选补丁链完成。版本文件异常跳过全部更新，下载续传不等于安装重放。完整规范见[补丁制作与APK构建](../../docs/guides/PATCH-AND-APK-BUILD.md)。
 
 环境版本读取以可信应用根的canonical路径为锚，逐级拒绝Guest内重定向，并以NOFOLLOW_LINKS有界读取规范文件及Host记录。系统管理的应用目录祖先别名不等同于Guest版本文件重定向。准入结果包含固定拒绝原因；缺失、格式错误、未知版本、记录不一致及中断均不得补写或更新。基线初始化后立即复读，补丁提交必须由本实例持有对应source/target事务；版本未达到APK目标不能判初始化完成。
+
+EnvironmentLedger按EnvironmentCapability独立读取通用第三行或wine=版本行，原子发布时只变更目标行，保留其它行原始内容；Host记录及pending分别持有，内部跨链提交共享文件锁，读另一能力时不解释无关版本值。Wine可在首次确认后向旧三行文件追加自己的未安装基线，不把基线当已完成能力；已有记录异常保持拒绝，不重建或重放。

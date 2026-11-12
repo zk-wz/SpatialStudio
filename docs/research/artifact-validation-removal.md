@@ -2,8 +2,6 @@
 
 2026-11-12。用户要求只有通用/Wine补丁下载后与APK固定摘要比较；普通应用制作、上传、目录加载、下载、缓存及安装均不签名、不验签、不比较文件哈希，旧GitCode应用不重传。
 
-本提交收录公共校验清理；独立Wine能力链、Windows应用供给与其诊断材料仍保留工作区，不随本提交收录。表中34～36、41及53中的独立Wine诊断材料记录当前工作区状态，其余公共入口随本提交维护。
-
 初筛在Android及制作工具中找到827行相关命中，涉及143个文件；这包含字段、注释和历史标识，不能当作检查次数。再按真实调用链归并为55组执行路径，其中54组包含不符合新规则的检查或签名要求，已按下表移除；保留1组APK固定补丁下载摘要比较。本统计按功能路径分组，不声称每个if或共享函数调用各算一次。扫描另覆盖原生包服务、Rust、JS/MJS和辅助脚本。
 
 | 编号 | 执行路径 | 原机制 | 当前处理 |
@@ -72,6 +70,6 @@
 
 Wine261112的205363200字节成品已发布并按固定摘要完整下载比较；当前安装脚本及启动器不再比较文件/DLL摘要。融合版4.1-1完整合集920870075字节，包含87个软件包及普通数据库、0个签名文件，已上传GitCode并完成HTTP可访问性检查，不进行应用包匿名整文件哈希比较。原有26个应用条目复用原来源，没有重传旧应用；新目录为普通JSON，不生成catalog.sig/install.sig。
 
-客户端参见[制品检查规则](../guides/ARTIFACT-VALIDATION.md)、[下载器](../../SpatialStudio/artifact-download/src/main/kotlin/com/zkwz/spatialstudio/download/ArtifactDownloader.kt)、[目录客户端](../../SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/ProjectRepository.kt)与[包服务](../../native/package-service/package-service.c)。服务端规则见[分发规则](../../AppCenterServer/docs/distribution-policy.md)。
+客户端参见[制品检查规则](../guides/ARTIFACT-VALIDATION.md)、[Wine交付](wine-capability-delivery.md)、[下载器](../../SpatialStudio/artifact-download/src/main/kotlin/com/zkwz/spatialstudio/download/ArtifactDownloader.kt)、[目录客户端](../../SpatialStudio/package-manager/src/main/kotlin/com/zkwz/spatialstudio/pkgman/ProjectRepository.kt)与[包服务](../../native/package-service/package-service.c)。服务端规则见[分发规则](../../AppCenterServer/docs/distribution-policy.md)，游戏成品见[公开回执](../../AppCenterServer/apps/pvz-fusion/published/4.1-1.json)。
 
 最终Debug的新Wine安装、再次点击安装游戏、从应用中心打开和旧应用安装兼容仍由用户手动验收；本轮不启动游戏、不清数据、不修改已上传旧应用、不开启namespace，不构建Android Release。

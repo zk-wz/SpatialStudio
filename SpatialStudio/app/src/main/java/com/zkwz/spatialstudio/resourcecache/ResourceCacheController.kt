@@ -62,7 +62,7 @@ class ResourceCacheController(private val context: Context, private val scope: C
     private var pending: Pair<Long, Observed>? = null
     var installedResourcesBusy: () -> Boolean = { false }
     var retainedSceneDigests: () -> Set<String> = { emptySet() }
-    private val roots get() = listOf(File(context.filesDir, "environment-downloads/cache"),
+    private val roots get() = listOf(File(context.filesDir, "environment-downloads/cache"), File(context.filesDir, "wine-downloads/cache"),
         File(context.filesDir, "spatial-environments"), File(context.filesDir, "resource-cache-transfer"))
     private val privateName = Regex("([a-f0-9]{64})\\.(artifact|bundle|volume|partial|etag|assembling|importing)")
 
@@ -150,6 +150,8 @@ class ResourceCacheController(private val context: Context, private val scope: C
         add(environment.getJSONObject("rootfs").getJSONObject("artifact"), ResourceCategory.ROOTFS)
         val patches = environment.getJSONArray("patches")
         for (index in 0 until patches.length()) add(patches.getJSONObject(index).getJSONObject("artifact"), ResourceCategory.PATCH)
+        val wine = context.assets.open("wine-patches/downloads.json").bufferedReader().use { JSONObject(it.readText()) }.getJSONArray("patches")
+        for (index in 0 until wine.length()) add(wine.getJSONObject(index).getJSONObject("artifact"), ResourceCategory.PATCH)
         val scenes = context.assets.open("spatial-environments.json").bufferedReader().use { JSONObject(it.readText()) }.getJSONArray("scenes")
         for (index in 0 until scenes.length()) add(scenes.getJSONObject(index).getJSONObject("artifact"), ResourceCategory.SCENE)
         descriptions.putAll(loaded)

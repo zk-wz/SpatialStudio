@@ -136,6 +136,7 @@ fun StoreSearchField(
 /** Exact APK-owned desktop identities; never resolve a remote icon path to a resource. */
 internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
     "osu-arm64-trial.desktop" -> R.drawable.store_osu
+    "spatialstudio-pvz-fusion.desktop" -> R.drawable.store_pvz_fusion
     "spatialdesktop-terminal.desktop" -> R.drawable.store_foot
     "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
     "spatialstudio-files.desktop" -> R.drawable.store_spatialstudio_files

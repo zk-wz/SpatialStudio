@@ -54,7 +54,7 @@ def selected_package_available(rows, profile, lock):
 
 def prebuilt_baseline_compatible(receipt, current):
     """Unmodified upstream payloads are not compiled against the input snapshot."""
-    if receipt['mode'] not in ('binary', 'repository'):
+    if receipt['mode'] not in ('binary', 'repository', 'windows'):
         return False
     return receipt.get('environment') == {field: current.get(field) for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')}
 
@@ -82,6 +82,7 @@ def validate_snapshot_profiles(selected, original, locks, updates=()):
             pending.remove(row['appId'])
         elif locks[row['packageName']]['mode'] != 'binary':
             if previous is None and (locks[row['packageName']].get('build', {}).get('newPackage')
+                                     or locks[row['packageName']]['mode'] == 'windows'
                                      or locks[row['packageName']]['mode'] == 'repository'):
                 continue
             if (previous is None or any(row[k] != previous[k] for k in identity)
@@ -98,7 +99,7 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
     files = {f['filename']: f for f in (original or {}).get('files', [])}
     pending_updates = set(updates)
     for directory, app, lock, _ in picks:
-        if lock['mode'] != 'binary' and not (lock['mode'] == 'source' and lock.get('build', {}).get('newPackage')):
+        if lock['mode'] not in ('binary', 'windows') and not (lock['mode'] == 'source' and lock.get('build', {}).get('newPackage')):
             continue
         name = app['packageName']
         receipt, _ = artifacts[name]
@@ -293,7 +294,7 @@ def main():
     if preserve_binary:
         if args.update_binary:
             raise ValueError('冻结输入不升级厂商包；请在最终发布显式升级')
-        additions = [pick for pick in picks if pick[2].get('build', {}).get('newPackage')
+        additions = [pick for pick in picks if pick[2].get('build', {}).get('newPackage') or pick[2]['mode'] == 'windows'
                      or (pick[2]['mode'] == 'binary' and pick[1]['packageName'] not in preserved_binary_names)]
         rows, pinned = binary_additions(rows, additions, artifacts, original)
     else:
@@ -373,7 +374,7 @@ def main():
     print(f'完整桌面入口审查通过：{len(entry_audit)}项', flush=True)
     packages.append(dict(name=policy['packageName'], version=policy['version'], filename=policy_package.name,
                          architecture='any', source='project:' + str(selection_path.relative_to(ROOT)), license=['MIT']))
-    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), *[name for name in locks if locks[name]['mode'] in ('source', 'binary')]], check=True)
+    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), *[name for name in locks if locks[name]['mode'] in ('source', 'binary', 'windows')]], check=True)
     # 比对 repo-add 的实际元信息，不只信任手写的外层目录。
     expected = {pkg['name']: pkg for pkg in packages}
     found = set()

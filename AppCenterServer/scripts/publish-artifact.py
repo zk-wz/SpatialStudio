@@ -57,7 +57,7 @@ def main():
     validate(body)
     import subprocess,urllib.parse
     kind='scenes' if args.scene_id else 'patches' if args.patch_version else 'rootfs' if args.tag.startswith('rootfs-') else 'apps'
-    title=('环境补丁｜环境 '+args.patch_version+'｜'+args.tag) if args.patch_version else '最终成品｜'+args.tag
+    title=(('Wine能力补丁｜Wine '+args.patch_version.removeprefix('wine-') if args.patch_version.startswith('wine-') else '环境补丁｜环境 '+args.patch_version)+'｜'+args.tag) if args.patch_version else '最终成品｜'+args.tag
     revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
     lines=[f'类别：{kind}',f'批次：{args.tag}',f'源码基准commit：{revision}',f'使用者：{args.descriptor.relative_to(ROOT)}',
         f'完整成品：{body["fileName"]} | {body["size"]} bytes | SHA-256 {body["sha256"]}','保留状态：使用中',
@@ -69,7 +69,7 @@ def main():
     if args.scene_id: body.update(id=args.scene_id,version=args.scene_version)
     if args.patch_version:
         local=json.loads((args.file.parent/'artifact-local.json').read_text())
-        body.update(id=args.patch_version,version=args.patch_version,entryCount=local['entryCount'],totalBytes=local['totalBytes'],
+        body.update(id=args.patch_version,version=args.patch_version.removeprefix('wine-'),entryCount=local['entryCount'],totalBytes=local['totalBytes'],
             installationBytes=local['installationBytes'])
         if 'overlayExpandedBytes' in local: body['overlayExpandedBytes']=local['overlayExpandedBytes']
     args.descriptor.parent.mkdir(parents=True,exist_ok=True)

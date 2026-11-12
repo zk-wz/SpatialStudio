@@ -305,7 +305,8 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             )
 
             remoteEnvironment = RemoteEnvironment(this, resourceCache)
-            resourceCache.installedResourcesBusy = { ::graph.isInitialized && graph.tools.rootfsInstall.snapshot.value.running }
+            resourceCache.installedResourcesBusy = { ::graph.isInitialized && (graph.tools.rootfsInstall.snapshot.value.running ||
+                graph.storeController.additionalCapabilities?.snapshot?.value?.running == true) }
             resourceCache.retainedSceneDigests = {
                 val state = immersiveEnvironments.state.value
                 state.choices.filter { it.id == state.activeId || it.id == state.pendingId || it.id == state.candidate?.choice?.id }
@@ -504,6 +505,16 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             val onboarding = com.zkwz.spatialstudio.content.onboarding.OnboardingStore(
                 File(filesDir, "onboarding-completed"),
             )
+            val wineRemote = RemoteEnvironment(this, resourceCache, "wine-patches/downloads.json", "wine", remoteEnvironment.transferQueue)
+            val wineInstaller = WineCapabilityInstaller(filesDir, rootfsManager, wineRemote, provisioner,
+                refreshCatalog = { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { catalog.refresh() } },
+                english = { resources.configuration.locales[0].language != "zh" })
+            val capabilities = com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow(appScope,
+                ready = wineInstaller::ready, install = wineInstaller::install,
+                report = { result, reason -> StructuredLog.event(
+                    if (result == "error") LogLevel.ERROR else LogLevel.INFO,
+                    Component.ROOTFS_MANAGER, Events.ENVIRONMENT_PATCH_STEP, result = result,
+                    fields = mapOf("capability" to "wine", "phase" to "capability", "reason" to reason)) })
             val storeController = StoreController(
                 catalog = catalog,
                 packages = packageClient,
@@ -520,6 +531,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 homeDirectory = File(filesDir, "linux/home"),
                 recentApps = recentApps,
                 defaultFileAssociation = { path -> fileAssociations.resolve(path)?.desktopId },
+                additionalCapabilities = capabilities,
             )
             val benchmarkKitDeployer = BenchmarkKitDeployer(
                 homeDirectory = File(filesDir, "linux/home"),
@@ -711,6 +723,11 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             resourceCache.bind(graph.fileAccess, settings)
             appScope.launch {
                 graph.tools.rootfsInstall.snapshot.map { it.running }.distinctUntilChanged().collect { running ->
+                    if (!running) resourceCache.requestAutomaticMaintenance()
+                }
+            }
+            appScope.launch {
+                capabilities.snapshot.map { it.running }.distinctUntilChanged().collect { running ->
                     if (!running) resourceCache.requestAutomaticMaintenance()
                 }
             }

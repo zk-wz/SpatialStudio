@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
 from lib.artifact import validate, sha
-from environment_version import version_key
+from environment_version import version_key, patch_version
 from canonical_archive import pack
 from budget import installation_budget
 from contract import load_recipe
@@ -114,7 +114,7 @@ def compile_manifest(require_verified_coverage=False):
         if p.name not in ('downloads.json','progress-plan.json'): p.unlink()
 
 def produce(identity,payload,output):
-    version_key(identity)
+    version=patch_version(identity)
     recipe=ROOT/'environment-patches'/identity
     meta,plan,_=load_recipe(recipe)
     if not payload.is_dir(): raise ValueError('Provide the locally prepared complete payload with --payload')
@@ -143,9 +143,9 @@ def produce(identity,payload,output):
     output.mkdir(parents=True,exist_ok=True)
     write(output/'members.json',dict(schemaVersion=1,files=members))
     files['members.json']=output/'members.json'
-    target=output/f'environment-patch-{identity}.tar'
+    target=output/(f'wine-environment-patch-{version}.tar' if identity.startswith('wine-') else f'environment-patch-{identity}.tar')
     pack(files,target)
-    write(output/'artifact-local.json',dict(id=identity,version=identity,size=target.stat().st_size,sha256=sha(target),
+    write(output/'artifact-local.json',dict(id=identity,version=version,size=target.stat().st_size,sha256=sha(target),
         entryCount=len(files),totalBytes=sum(p.stat().st_size for p in files.values()),format='tar',
         **(installation_budget(payload) if plan['executor']=='offline-initialization' else dict(installationBytes=meta['installationBytes']))))
     print('Final patch produced:',target.relative_to(ROOT))
@@ -168,6 +168,9 @@ def main():
         identity=args.version or read(ROOT/'versions/environment-patches.json')['selectedPatches'][0]
         recipe=ROOT/'environment-patches'/identity
         produce(identity,args.payload or recipe/'workspace/output/payload',args.output or recipe/'workspace/final')
-    else: compile_manifest(args.require_verified_coverage)
+    else:
+        compile_manifest(args.require_verified_coverage)
+        from wine_manifest import compile_wine_manifest
+        compile_wine_manifest(ROOT)
 
 if __name__=='__main__': main()

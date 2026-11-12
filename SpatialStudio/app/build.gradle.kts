@@ -41,6 +41,7 @@ val initializationGateId = providers.gradleProperty("initializationGateId").orEl
     require(it.matches(Regex("initialization(?:\\.[a-z][a-z0-9]{0,19})?"))) { "invalid initializationGateId" }
     require(initializationGate || it == "initialization") { "initializationGateId requires initializationGate=true" }
 }
+val initializationGateLabel = providers.gradleProperty("initializationGateLabel").orElse("SpatialStudio 初始化验证").get()
 if (initializationGate) tasks.matching { it.name == "assembleDebug" }.configureEach {
     outputs.upToDateWhen { false }
     doLast {
@@ -88,7 +89,7 @@ val prepareInitialSoftware = tasks.register<Exec>("prepareInitialSoftware") {
     commandLine("python3", "scripts/initial-software/prepare.py")
     if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) })
         args("--require-verified-coverage")
-    inputs.files(rootProject.file("../versions/environment-patches.json"), rootProject.file("../versions/manifest.json"), rootProject.file("../versions/rootfs-download.json"))
+    inputs.files(rootProject.file("../versions/environment-patches.json"), rootProject.file("../versions/wine-patches.json"), rootProject.file("../versions/manifest.json"), rootProject.file("../versions/rootfs-download.json"))
     inputs.dir(rootProject.file("../scripts/initial-software"))
     inputs.files(fileTree(rootProject.file("../environment-patches")) {
         include("*/artifact.json", "*/patch.json", "*/install-plan.json", "*/progress.json")
@@ -452,7 +453,7 @@ android {
             if (initializationGate) {
                 applicationIdSuffix = ".$initializationGateId"
                 versionNameSuffix = "-initialization-gate"
-                resValue("string", "initialization_gate_label", "SpatialStudio 初始化验证")
+                resValue("string", "initialization_gate_label", initializationGateLabel)
                 manifestPlaceholders["applicationLabel"] = "@string/initialization_gate_label"
             }
         }

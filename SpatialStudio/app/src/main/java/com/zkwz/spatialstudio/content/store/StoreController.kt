@@ -91,6 +91,7 @@ class StoreController(
     private val homeDirectory: File? = null,
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
     private val defaultFileAssociation: suspend (String) -> String? = { null },
+    val additionalCapabilities: com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow? = null,
 ) {
     private val transactions = StoreTransactions(
         scope = scope,
@@ -240,6 +241,14 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.INSTALL,item,"应用不在当前项目分发目录中")
             return
         }
+        val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
+        scope.launch {
+            if (profile.prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(profile.prerequisites) != true) return@launch
+            installWithPrerequisitesReady(item)
+        }
+    }
+
+    private fun installWithPrerequisitesReady(item: StoreItemSnapshot) {
         startPlan(StoreTxState.Kind.INSTALL, item) {
             val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
             val names = com.zkwz.spatialstudio.pkgman.CandidateProfiles.installationPackages(profile)
@@ -334,6 +343,11 @@ class StoreController(
     private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
+        val prerequisites = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
+            it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
+        }?.prerequisites.orEmpty()
+        if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites) != true)
+            return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY)
         if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_FILES) {
             val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openFileManager(title = entry.name)) }
             recentApps?.record(item.desktopId)

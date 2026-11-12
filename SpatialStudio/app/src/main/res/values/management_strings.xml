@@ -172,4 +172,9 @@
     <string name="management_protection">Protection</string>
     <string name="management_hand_protection">Accidental touch protection</string>
     <string name="management_hand_default_locked">Locked by default</string>
+    <string name="management_capability_question">This app requires an additional capability. Install it?</string>
+    <string name="management_capability_installing">Installing additional capability</string>
+    <string name="management_capability_failed">Additional capability installation did not complete</string>
+    <string name="management_capability_keep_open">Do not close the app during installation.</string>
+    <string name="management_capability_retry">Retry</string>
 </resources>

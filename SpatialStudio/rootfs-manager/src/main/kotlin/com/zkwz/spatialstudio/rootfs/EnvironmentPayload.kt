@@ -12,7 +12,7 @@ import org.json.JSONObject
 class EnvironmentPayload(private val directory: File) {
     private val index = File(directory, "active.json")
     fun activate(id: String, sha256: String) {
-        EnvironmentVersion.parse(id); require(sha256.matches(Regex("[a-f0-9]{64}")))
+        patchVersion(id); require(sha256.matches(Regex("[a-f0-9]{64}")))
         val name = "$id-$sha256"
         val list = if (index.isFile && index.length() <= 32768) JSONObject(index.readText()).getJSONArray("paths") else JSONArray()
         val paths = (0 until list.length()).map(list::getString).filter { it != name } + name
@@ -22,7 +22,7 @@ class EnvironmentPayload(private val directory: File) {
         Files.move(temporary.toPath(), index.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
     }
     fun directory(id: String, sha256: String): File {
-        EnvironmentVersion.parse(id); require(sha256.matches(Regex("[a-f0-9]{64}")))
+        patchVersion(id); require(sha256.matches(Regex("[a-f0-9]{64}")))
         return File(directory, "$id-$sha256")
     }
     fun open(name: String): InputStream = file(name).inputStream()
@@ -33,7 +33,7 @@ class EnvironmentPayload(private val directory: File) {
         require(paths.length() in 1..128)
         for (i in paths.length() - 1 downTo 0) {
             val path = paths.getString(i)
-            require(path.matches(Regex("[0-9]{6}(?:-[1-9][0-9]*)?-[a-f0-9]{64}")))
+            require(path.matches(Regex("(?:wine-)?[0-9]{6}(?:-[1-9][0-9]*)?-[a-f0-9]{64}")))
             val base = File(directory, "$path/payload")
             val file = File(base, name)
             require(file.canonicalFile.toPath().startsWith(base.canonicalFile.toPath()))

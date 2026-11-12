@@ -14,3 +14,9 @@ def version_key(value):
 def compare_versions(left, right):
     a, b = version_key(left), version_key(right)
     return (a > b) - (a < b)
+
+
+def patch_version(identity):
+    version = identity.removeprefix('wine-')
+    version_key(version)
+    return version

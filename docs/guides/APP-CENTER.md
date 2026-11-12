@@ -15,7 +15,18 @@ flowchart LR
     Client -->|下载完整安装包| Files
 ```
 
-客户端清单决定安装目标、启动方式和审核状态，目录服务提供匹配版本的签名下载信息。本地开发 CA 仅用于 Debug；正式分发规划见[服务设计](../../AppCenterServer/docs/plan.md)。
+客户端清单决定安装目标、启动方式和审核状态，目录服务提供匹配版本的下载信息。本地开发 CA 仅用于 Debug；正式分发规划见[服务设计](../../AppCenterServer/docs/plan.md)。
+
+## Windows游戏与前置能力
+
+植物大战僵尸融合版4.1采用正常应用下载条目，位于“全部”和“游戏”，使用游戏自带图标。应用配方的prerequisites声明Wine最低版本；客户端检查当前Wine是否满足应用要求及APK所选Wine目标。没有满足时，首次点击安装只弹出额外能力确认，确认后顺序安装Wine并提示请勿关闭，完成后关闭弹窗；再次点击安装才进行游戏包事务。系统首次初始化只安装通用补丁，不安装Wine。
+
+Wine独立补丁由versions/wine-patches.json选择，制品命名wine-environment-patch-日期版本.tar；普通APK只编入固定下载和进度清单，不打包Wine或游戏负载。Wine与通用版本保存在同一版本文件的不同位置，各自读取、检查和更新自己的行，使用独立Host连续性记录；升级不覆盖另一条能力的版本。
+
+游戏包不携带Wine、prefix或存档；普通卸载不清除用户数据。已有用户测试prefix保留，通用spatial-wine入口在普通用户范围使用或首次创建prefix。无性能采样入口及当前加载卡顿状态互不等同，不因为包制作完成标记性能已解决。维护与构造见[能力交付](../research/wine-capability-delivery.md)和[补丁制作](PATCH-AND-APK-BUILD.md)。
+
+需要跨安装保留融合版进度时，保存实际Wine prefix中drive_c/users/spatialdesktop/AppData/LocalLow/LanPiaoPiao/PlantsVsZombiesRH下的playerData.json及GardenUnifiedData.json。项目本机持久备份放user-backups/pvz-fusion/，已由Git忽略，不参与临时文件、下载或构建缓存清理；每份记录来源应用包及prefix，普通版与独立验证版进度分别保留。恢复前确认目标实际使用的prefix并退出游戏，仅恢复选定存档文件，不清空Linux或Wine环境；本机路径细节以备份目录的backup.json和RESTORE.txt为准。
+
 
 ## 应用更新归属
 

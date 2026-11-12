@@ -653,3 +653,5 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 - 2026-11-12：[osu! ALSA到PulseAudio音频恢复](device-validation-phase6.md#osu-alsa到pulseaudio音频恢复)：补齐标准ALSA/Pulse路由，游戏非静音数据及Host AudioTrack通过，用户确认流畅且有声，Debug范围。
 
 - 2026-11-12：[osu! 正式供给与Debug仅安装](device-validation-phase6.md#osu-正式供给与debug仅安装)：652289047字节完整合集已发布GitCode及应用中心，短版本2026.1005；目录/元数据/HTTPS Range通过，Debug已仅安装，正式包安装启动待用户验收。
+
+- 2026-11-12：[Wine当前能力](wine-windows-compatibility.md)及[Phase8复验](device-validation-phase8.md#wine独立实例干净安装及配置窗abi修订复验)：独立实例完整安装和TLS配置窗修订通过，用户确认普通Debug的Wine261112-3/融合版4.1-1组合可用；性能与完整矩阵未外推通过。

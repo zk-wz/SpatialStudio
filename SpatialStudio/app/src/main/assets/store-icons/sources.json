@@ -316,6 +316,23 @@
       "pngSha256": "6e382b3c45d2abcfd2fa0d4c85f834b18dd2b821bb5f0550ca002df48ed5b942"
     },
     {
+      "name": "pvz-fusion",
+      "source": "user-provided Plants vs. Zombies Fusion 4.1 archive",
+      "package": "pvz-fusion-4.1.zip",
+      "packageSha256": "0bf81ad9c5a1c80be259a8d4a74abe4f04d073e40ef6b05441577330cba671af",
+      "member": "╓▓╬∩┤≤╒╜╜⌐╩¼╚┌║╧░µ4.1/PlantsVsZombiesRH.exe:RT_GROUP_ICON",
+      "sourceSha256": "34cd5aa27337a5fa83ad436c0c88e71074ce88cbaea4ab9108bff1abc12d76b7",
+      "executableSha256": "d38afabdc98f8d910dba495fc8eb0868965aa0251a96db190ffba3773704f5b1",
+      "license": "LicenseRef-PvZ-Fusion",
+      "author": "Original game authors and asset rights holders",
+      "transformation": "Original PE icon extracted; largest embedded 256×256 image decoded to PNG without scaling",
+      "pngSha256": "76f5aa31e740346cfdaffae0aa6bef46036ebe1dbfd4340a490e8e30f82d0604",
+      "dimensions": [
+        256,
+        256
+      ]
+    },
+    {
       "name": "osu!",
       "source": "https://raw.githubusercontent.com/ppy/osu/2026.1005.0-lazer/assets/lazer.png",
       "package": "osu-2026.1005.0-lazer-source.tar.gz",

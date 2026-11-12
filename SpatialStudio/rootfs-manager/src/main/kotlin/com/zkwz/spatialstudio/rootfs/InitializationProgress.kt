@@ -79,6 +79,12 @@ class InitializationProgress(
     }
 
     @Synchronized fun snapshot(): InitializationSnapshot = value
+    /** Optional capabilities have no base-image phase and must not display a fictitious rootfs download. */
+    @Synchronized fun environment() {
+        if (closed) return
+        value = value.copy(stage = InitializationStage.ENVIRONMENT, elapsedMs = elapsed(imageStarted))
+        publish(value)
+    }
     @Synchronized fun close() { closed = true }
 
     @Synchronized private fun imageProgress(bytes: Long, total: Long, complete: Boolean) {
@@ -140,7 +146,7 @@ class InitializationProgress(
             require(patches.length() in 1..128)
             val result = (0 until patches.length()).flatMap { i ->
                 val patch = patches.getJSONObject(i)
-                val id = patch.getString("id").also { EnvironmentVersion.parse(it) }
+                val id = patch.getString("id").also { patchVersion(it) }
                 val steps = patch.getJSONArray("steps")
                 require(steps.length() in 1..128)
                 (0 until steps.length()).map { j ->

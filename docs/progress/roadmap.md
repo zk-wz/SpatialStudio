@@ -1,8 +1,10 @@
 # SpatialDesktop 功能路线图
 
-> 规划版本：2026-10-04 功能规划；目标：PICO Swan / Android 16 API 36 / arm64-only。
+> 规划版本：2026-11-09 功能规划；目标：PICO Swan / Android 16 API 36 / arm64-only。
 > 当前已知目标固件：PICO OS 6.2.0；工程冻结 SDK 版本由项目版本清单管理。
 > 唯一 Android 工程：`SpatialStudio/`；独立分发项目：`AppCenterServer/`。
+
+当前制品策略：仅补丁下载后对照APK固定摘要；应用制作、发布、目录读取、缓存、解包和Guest安装不签名、不验签、不比较文件哈希，旧GitCode应用不重传。Android APK签名保持，实际依赖、版本与事务语义保持，实施见[P8-013](phases/phase-8.md)及[审计](../research/artifact-validation-removal.md)。
 
 ## 1. 本轮决策与任务入口
 
@@ -15,6 +17,7 @@
 - 当前工作与下一项：[progress.md](progress.md)；维护格式：[todo-format.md](todo-format.md)。
 
 ## 2. 产品与首个功能闭环
+
 
 Full Stage环境由P6-040接入：黑独山独立Demo已获用户确认，八套固件完整Bundle使用固定GitCode目录，主APK只携带元数据。用户已停止锁定尝试，改要求虚拟回透视把系统当前比例设100%；SDK6.1.9无公开当前值setter，I09受限且未实现；产品保持Progressive100、原生0～100调节且透视暂可调；场景选择保持同一个Stage，以实验性透视Portal承接加载，旧景渐隐到透视、完整加载后渐显新景，避免主动重建所经过的Shared背景。窗口及控制柄仍为纯Stage自建模型，不迁入WindowContainer或PortalWorld；此前[分离容器Demo](../research/full-space-container-immersion-demo.md)不满足要求且相关实验已停止，系统0%影响全部实体的限制保持。环境眼高补偿及背景排序沿既有实现，实际全视野透视、层序、IBL、渐变与黑屏/高度仍待手测，见[环境过渡](../research/full-stage-environment-mode.md)及[系统资源](../research/full-stage-system-environments.md)。
 
@@ -54,6 +57,8 @@ SpatialStudio主窗口包含首页、应用中心、窗口管理、下载更新�
 内置Host播放器保持独立GPU视频路径，通过SpatialActivityDelegate承载Spatial UI；文件浏览和画面/字幕/声音设置共用一个固定360×400dp官方SpatialPopup，锚定底栏上方12dp并始终向物理右侧外凸24dp；初始与播放使用同一几何，缩放只重算位置。默认隐藏点文件，绝对定位进度条支持空白起拖和越界保持，深色半透明底栏自身仅定义上方圆角，整体按共享内容边界和小圆角裁切，无源时常驻、播放时渐隐；浮窗使用同一色系，内容可滚动。控制协议v3携带解码、字幕开关与音频偏移，解码切换由同一owner线程停旧建新并恢复会话；实际解码指标、Android纹理帧和头显合成分别验收，见P6-020。
 
 应用中心仅为管理页的子模块：左侧搜索与全部/办公/图像/影音/工具/社交/开发/其他应用，右侧应用卡片。“全部”汇总应用中心所有官方可下载入口及显式注册的内置应用（含SpatialStudio播放器）；具体分类依据精确desktopId和真实包身份。平台内置终端归开发，在首页可打开，并列于“全部”末尾。未被供给收录的本地应用只出现在“其他应用”，不参与全部或官方分类；来源不由名称、安装方式或是否预装推断，目录离线时保持APK收录身份。
+
+APK可通过localLaunchers显式注册仅打开的本地入口，包含精确desktopId、本地化名称/简介、版本和分类，不包含argv、安装源或包事务。只有实际有效且无包所有权的本地desktop才授予OPEN，仍按标准Guest入口启动；文件缺失时保留不可用卡片，不提供安装或卸载，也不转授verified。注册项进入全部及指定分类，未注册本地入口仍归其他应用。游戏使用标准Game类别，界面显示“游戏”。
 
 全部列表优先内置文件管理器、Firefox浏览器，QQ、Moonlight、VNC等低频/进阶应用后置；imv与普通GUI应用一致，允许中心直接打开并保留文件关联与窗口身份。Vim、GCC、SSH、Make等终端命令由rootfs/guest-base提供，用户在终端自行管理，不作为应用中心的下载或仅包管理条目；不为其编写专门展示、分类、图标或禁用打开规则。未被官方供给收录的有效本地desktop入口统一归“其他应用”，由实际desktop解析启动，不借用同包其它入口的分类或审核。
 
@@ -257,6 +262,10 @@ AppImage/Flatpak 不作为首版主线；具体高价值应用需要时另做兼
 |8|发布/升级/供应链|正式签名、版本、许可证/源码、恢复、用户 Release 反馈|[Phase 8](phases/phase-8.md)|
 |9|性能/长稳/持续应用|真实共存/热/输入/下载与发布验收，延期布局能力保留未证|[Phase 9](phases/phase-9.md)|
 
+Wine公共运行时由P6.3-043推进：禁止namespace，复用固定ARM64 Guest、单PRoot/Smithay和受管GPU，使用QEMU用户态执行Windows x86-64应用；不包含容器运行时、废弃执行候选、未采用编译优化或诊断插桩。当前采用的组件及边界见[能力说明](../research/wine-windows-compatibility.md)。
+
+Wine261112-3与融合版4.1-1已通过用户普通Debug完整验证，GPU同步、音频主循环和TLS修订均有真机及用户确认；启动与新场景等待、内存压力及完整矩阵继续开放，不能把当前案例通过外推为全部Windows应用兼容。
+
 执行默认顺序依然是 1→9，明确的并行切片如下：服务器 A0～A2 与客户端 P6.1-001～008
 主机工作可以先行；A2 必须包含 SRV-A2-004 的当前 WSL 持续部署和 SRV-A2-005 的真机
 目录/候选包访问，不能把开发机 localhost 或测试服务器当作设备可达证明。客户端
@@ -328,5 +337,4 @@ P6-040在既有Full常驻恢复面板提供场景选择，APK只固定versions/s
 
 Full Stage渲染优化P6-041～P6-050及P6-052/053集中在[专项TODO](phases/phase-6-rendering.md)。用户复验链路改造仍卡后，本轮获权Debug动态诊断，确认同步命中Mesh上传等待及标题条显隐引发整组Attachment布局；已改为精确碰撞实例池与Stage帧显隐。有限30秒回放未再出现原显隐周期70～90ms帧，用户确认“不再卡顿”；仍有少量SDK帧尾等待及后台遮罩迟滞；实体体验、附件和长稳不据此完成。保持GPU主路径、优先级和真实命中，不以降频、近似碰撞或Debug编译/安装冒充性能Gate，见[运行证据](../research/device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
 
-
-制品检查策略按[制品检查规则](../guides/ARTIFACT-VALIDATION.md)执行：仅补丁下载比较APK固定摘要；普通应用、rootfs及共享资源不验签、不比较文件哈希，旧GitCode应用不重传。公共清理与用户验收维护于[P8-013](phases/phase-8.md)，不以编译或仅安装替代运行验证。
+Wine作为按需安装的独立能力链，不进入系统首次通用补丁安装；APK可携带多份Wine版本下载清单但不带运行负载。通用与Wine分别校验、替换自己的版本行和Host连续性记录，另一能力保持；应用前置能力通过确认后安装，完成后由用户再次点击才开始应用事务。融合版改为正常下载应用并使用原PE图标，能力、游戏供给与性能验收分别推进，见P8-012、P6.1-036及P6.3-045。

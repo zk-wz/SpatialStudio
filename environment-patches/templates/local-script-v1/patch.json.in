@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": $version,
+  "id": "$identity",
   "version": $version,
   "artifactFormat": "verified-ustar-download",
   "effects": [$step],

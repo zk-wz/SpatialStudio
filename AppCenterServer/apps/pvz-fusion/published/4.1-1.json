@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "packageName": "pvz-fusion",
+  "version": "4.1-1",
+  "fileName": "pvz-fusion-4.1-1-3dbd22ed0dbc368d-aarch64.tar.gz",
+  "size": 920870075,
+  "parts": [
+    {
+      "fileName": "pvz-fusion-4.1-1-3dbd22ed0dbc368d-aarch64.tar.gz",
+      "index": 1,
+      "offset": 0,
+      "size": 920870075,
+      "urls": [
+        "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-12-pvz-fusion/pvz-fusion-4.1-1-3dbd22ed0dbc368d-aarch64.tar.gz"
+      ]
+    }
+  ],
+  "format": "tar.gz"
+}

@@ -38,29 +38,34 @@ class GuestProvisioner(
         return lease.use { action() }
     }
 
-    suspend fun applyEnvironmentPatch(source: File, from: String, target: String, step: String, beforeWrite: () -> Unit = {}): Boolean {
+    suspend fun applyEnvironmentPatch(source: File, from: String, target: String, step: String,
+        beforeWrite: () -> Unit = {}): Boolean = applyCapabilityPatch(source, from, target, step, target, beforeWrite)
+
+    suspend fun applyCapabilityPatch(source: File, from: String, target: String, step: String,
+        patchId: String, beforeWrite: () -> Unit = {}): Boolean {
         val lease = supervisor.tryAcquireProvisionUse(writesPackages = true)
         if (lease == null) {
             StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ENVIRONMENT_PATCH_STEP,
-                result = "error", fields = mapOf("patch_id" to target, "step_id" to step,
+                result = "error", fields = mapOf("patch_id" to patchId, "step_id" to step,
                     "phase" to "admission", "reason" to "maintenance_busy"))
             return false
         }
-        return lease.use { applyEnvironmentPatchWithLease(source, from, target, step, beforeWrite) }
+        return lease.use { applyEnvironmentPatchWithLease(source, from, target, step, beforeWrite, patchId) }
     }
 
     private suspend fun applyEnvironmentPatchWithLease(source: File, from: String, target: String, step: String,
-        beforeWrite: () -> Unit = {}): Boolean {
+        beforeWrite: () -> Unit = {}, patchId: String = target): Boolean {
         var phase = "admission"
         fun report(result: String, reason: String = "") = StructuredLog.event(
             if (result == "error") LogLevel.ERROR else LogLevel.INFO, Component.RUNTIME_SUPERVISOR,
             Events.ENVIRONMENT_PATCH_STEP, result = result,
-            fields = mapOf("patch_id" to target, "step_id" to step, "phase" to phase, "reason" to reason))
+            fields = mapOf("patch_id" to patchId, "step_id" to step, "phase" to phase, "reason" to reason))
         return run {
             try {
                 report("ok")
                 com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(from)
                 com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(target)
+                require(com.zkwz.spatialstudio.rootfs.patchVersion(patchId).value == target)
                 require(step.matches(Regex("[a-z][a-z0-9-]{0,47}")))
                 phase = "session"
                 report("begin")
@@ -73,7 +78,7 @@ class GuestProvisioner(
                 phase = "stage"
                 report("begin")
                 val runtime = File(rootfsBase.parentFile.parentFile, "runtime")
-                val destination = File(runtime, "environment-patches/$target")
+                val destination = File(runtime, "environment-patches/$patchId")
                 if (!destination.exists()) check(source.copyRecursively(destination, overwrite = false))
                 report("ok")
                 for (script in listOf("apply.sh", "verify.sh")) {
@@ -81,8 +86,17 @@ class GuestProvisioner(
                     report("begin")
                     check(File(destination, script).isFile)
                     val result = supervisor.launchProvisionCommand(listOf("/usr/bin/bash",
-                        "/run/spatialdesktop/environment-patches/$target/$script", from, target, step), 300_000)
-                    if (!exitedOk(result)) { report("error", "command_not_completed_successfully"); return@run false }
+                        "/run/spatialdesktop/environment-patches/$patchId/$script", from, target, step), 300_000)
+                    if (!exitedOk(result)) {
+                        val exit = (result as? LaunchOutcome.Completed)?.exit
+                        val reason = when {
+                            exit?.signal != null -> "command_signal_${exit.signal}"
+                            exit?.exitCode != null -> "command_exit_${exit.exitCode}"
+                            else -> "command_not_completed_successfully"
+                        }
+                        report("error", reason)
+                        return@run false
+                    }
                     report("ok")
                 }
                 true
@@ -298,6 +312,10 @@ class GuestProvisioner(
     /** Execute the fixed offline package command without signing agents. */
     private suspend fun runManagedPackageCommand(argv: List<String>, timeoutMs: Long): LaunchOutcome {
         if (argv.firstOrNull() == "/usr/bin/pacman") {
+            // Fresh environments reach package installation before the final GUI/tool stage.
+            // The repository preparer must already exist before its first invocation.
+            val service = checkNotNull(readTestClient("package-service")) { "Package service asset missing" }
+            stageGuestExecutable(File(rootfsBase, "usr/local/bin/package-service"), service)
             val config = File(rootfsBase, "etc/spatialdesktop/appcenter-pacman.conf")
             val source = File(rootfsBase, "etc/spatialdesktop/appcenter-source").readText().trim()
             require(source.matches(Regex("file:///usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))

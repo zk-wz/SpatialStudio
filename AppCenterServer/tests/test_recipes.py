@@ -17,6 +17,19 @@ spec.loader.exec_module(source_check)
 
 
 class RecipeTest(unittest.TestCase):
+    def test_windows_game_download_requires_explicit_wine_capability(self):
+        registry, catalog = client_documents(APPS / 'client-versions/1.0.56.json')
+        row = next(r for r in registry['apps'] if r['desktopId'] == 'spatialstudio-pvz-fusion.desktop')
+        self.assertEqual([dict(capability='wine', minVersion='261111')], row['prerequisites'])
+        self.assertEqual('pvz-fusion', row['packageName'])
+        self.assertEqual(['Game'], row['categories'])
+        self.assertNotIn(row['desktopId'], {r['desktopId'] for r in catalog['localLaunchers']})
+        self.assertNotIn(row['desktopId'], {r['desktopId'] for r in catalog['builtinApps']})
+        self.assertNotIn('pvz-fusion', json.loads((APPS / 'client-versions/1.0.56.json').read_text())['initialApps'])
+        _, _, lock = recipe('pvz-fusion', '4.1')
+        self.assertEqual('windows', lock['mode'])
+        self.assertEqual('user-provided', lock['source']['provenance'])
+
     def test_default_build_selection_provides_initial_apps_and_all_file_roles(self):
         defaults = json.loads((APPS / 'defaults.json').read_text())
         self.assertEqual(1, defaults['schemaVersion'])

@@ -150,7 +150,7 @@ def recipe(name, version, apps_root=APPS):
     if ('packageCompressionPreset' in lock and
             (type(lock['packageCompressionPreset']) is not int or not 0 <= lock['packageCompressionPreset'] <= 9)):
         raise ValueError('安装包压缩级别必须为0至9整数')
-    if lock['mode'] not in ('repository', 'source', 'binary', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
+    if lock['mode'] not in ('repository', 'source', 'binary', 'windows', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
         raise ValueError('供给模式不一致')
     displays = app['display']
     desktop_ids = set()
@@ -191,6 +191,16 @@ def recipe(name, version, apps_root=APPS):
             raise ValueError('启动策略需要有效的结构化argv')
         if row['backend'] != 'native-wayland' or row['validation'] != 'unverified':
             raise ValueError('当前配方只支持未验证的原生Wayland候选')
+    for row in app['client']:
+        requirements = row.get('prerequisites', [])
+        if not isinstance(requirements, list) or len(requirements) > 4 or len({r.get('capability') for r in requirements if isinstance(r, dict)}) != len(requirements):
+            raise ValueError('应用前置能力必须有界且无重复')
+        for requirement in requirements:
+            if not isinstance(requirement, dict) or set(requirement) != {'capability', 'minVersion'} or requirement['capability'] != 'wine':
+                raise ValueError('未知应用前置能力')
+            sys.path.insert(0, str(ROOT / 'scripts/initial-software'))
+            from environment_version import version_key
+            version_key(requirement['minVersion'])
     if lock['mode'] != 'builtin':
         pkg = lock['package']
         if pkg['name'] != app['packageName'] or pkg['architecture'] not in ('aarch64', 'any'):
@@ -242,6 +252,9 @@ def recipe(name, version, apps_root=APPS):
     if lock['mode'] == 'binary':
         from build_vendor import validate_lock
         validate_lock(lock)
+    if lock['mode'] == 'windows':
+        from build_windows import validate_lock
+        validate_lock(app, lock)
     if 'installExtraPackages' in lock:
         extras = lock['installExtraPackages']
         if (not isinstance(extras, list) or len(extras) > 16 or any(not isinstance(p, str) for p in extras)
@@ -512,7 +525,7 @@ def build_config():
     return config
 
 
-def input_snapshot(config):
+def input_snapshot(config, *, require_target=True):
     from importlib.util import spec_from_file_location, module_from_spec
     spec = spec_from_file_location('recipe_publish', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = module_from_spec(spec)
@@ -528,7 +541,11 @@ def input_snapshot(config):
         p = source / 'repo' / f['filename']
         if p.is_symlink() or not p.is_file():
             raise ValueError('已签快照内容改变')
-    require_environment(body, environment_identity(ROOT))
+    target = environment_identity(ROOT)
+    if require_target:
+        require_environment(body, target)
+    elif (body.get('rootfsVersion') != target['rootfsVersion'] or body.get('runtimeId') != 'arch-arm-20260815-overlay-v1' or body.get('architecture') != 'aarch64'):
+        raise ValueError('独立Windows载荷的包输入仍须匹配固定rootfs、runtime及宿主架构')
     return source, body
 
 

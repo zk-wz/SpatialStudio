@@ -16,7 +16,7 @@ sealed interface StoreLaunchResult {
     data class Rejected(val reason: Reason) : StoreLaunchResult
     data class HostWindow(val windowId: com.zkwz.spatialstudio.runtime.api.WindowId) : StoreLaunchResult
     data class Command(val outcome: LaunchOutcome) : StoreLaunchResult
-    enum class Reason { ENTRY, SESSION, PROVISION, GPU, MAINTENANCE, BUSY, UNAVAILABLE }
+    enum class Reason { ENTRY, SESSION, PROVISION, GPU, MAINTENANCE, BUSY, UNAVAILABLE, CAPABILITY }
 }
 
 data class StoreLaunchFeedback(val request: Long, val message: String, val running: Boolean = false)
@@ -86,6 +86,7 @@ internal fun StoreLaunchResult.message(): String = when (this) {
         StoreLaunchResult.Reason.MAINTENANCE -> "运行时正在维护，请稍后重试启动"
         StoreLaunchResult.Reason.BUSY -> "该应用正在启动，请稍候"
         StoreLaunchResult.Reason.ENTRY -> "应用入口已变更或不可用，请刷新后重试"
+        StoreLaunchResult.Reason.CAPABILITY -> "请先安装所需的额外能力"
         StoreLaunchResult.Reason.SESSION -> "无法启动 Linux 会话，请重试"
         StoreLaunchResult.Reason.PROVISION -> "无法准备应用运行环境，请重试"
         StoreLaunchResult.Reason.GPU -> "无法准备图形环境，请重试"

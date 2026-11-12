@@ -109,6 +109,7 @@ class RootfsManagerTest {
 
     private fun provisionDirs(dest: File) {
         File(dest, "etc/pacman.d").mkdirs()
+        File(dest, "etc/pacman.d/mirrorlist").writeText("# original rootfs mirrorlist fixture\n")
         File(dest, "sbin").mkdirs()
         File(dest, "etc/fonts/conf.d").mkdirs()
         File(dest, "usr/share/fontconfig/conf.avail").mkdirs()

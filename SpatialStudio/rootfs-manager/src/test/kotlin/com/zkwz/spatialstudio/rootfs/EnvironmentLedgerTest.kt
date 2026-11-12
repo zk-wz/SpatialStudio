@@ -8,6 +8,23 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class EnvironmentLedgerTest {
+    @org.junit.Test fun independentTransactionsPreserveOtherCapabilityAndContinuity() {
+        val root = temporary.newFolder()
+        val general = EnvironmentLedger(File(root, "general.json"), File(root, "guest"))
+        val wine = EnvironmentLedger(File(root, "wine.json"), File(root, "guest"), EnvironmentCapability.WINE)
+        general.initialize("260815")
+        wine.initialize("260815")
+        general.begin("260815", "261105")
+        wine.begin("260815", "261111")
+        general.commit("260815", "261105")
+        wine.commit("260815", "261111")
+        assertEquals("261105", general.requireVersion(setOf("261105")))
+        assertEquals("261111", wine.requireVersion(setOf("261111")))
+        wine.begin("261111", "261112")
+        assertEquals("261105", general.requireVersion(setOf("261105")))
+        val interrupted = EnvironmentLedger(File(root, "wine.json"), File(root, "guest"), EnvironmentCapability.WINE)
+        assertEquals(EnvironmentVersionRejection.INTERRUPTED, interrupted.inspect(setOf("261111")).rejection)
+    }
     @get:Rule val temporary = TemporaryFolder()
     private val known = setOf("260815", "261102-1")
 

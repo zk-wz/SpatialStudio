@@ -14,6 +14,7 @@ import tarfile
 import time
 import urllib.request
 from recipes import ROOT, recipe, digest, write, build_config, input_snapshot, artifact_matches_recipe, build_inputs, recipe_state, artifact_snapshot_compatible, inside, identifier, standalone_source
+from lib.environment_identity import environment_identity
 
 
 def fields(text):
@@ -276,7 +277,9 @@ def main():
     except BlockingIOError:
         raise ValueError('同一配方版本已有构建，拒绝并发改写源码与产物')
     config = build_config()
-    snapshot, catalog = input_snapshot(config)
+    # A Windows PE is not compiled against a native sysroot. Bundle dependency solving
+    # still uses the selected final environment's actual ALPM baseline.
+    snapshot, catalog = input_snapshot(config, require_target=lock['mode'] != 'windows')
     if lock['mode'] == 'builtin':
         from environment_baseline import final_archives
         _, overlay = final_archives()
@@ -307,7 +310,7 @@ def main():
             print(json.dumps(bundle, ensure_ascii=False))
             return
     basis = None
-    if lock['mode'] != 'binary' and not lock.get('repackFrom') and not standalone_source(lock):
+    if lock['mode'] not in ('binary', 'windows') and not lock.get('repackFrom') and not standalone_source(lock):
         basis = snapshot / 'repo' / row['filename']
 
         pass
@@ -321,6 +324,9 @@ def main():
         shutil.copyfile(basis, package)
     elif lock['mode'] == 'binary':
         from build_vendor import build
+        package = build(app, lock, work, config, directory=directory)
+    elif lock['mode'] == 'windows':
+        from build_windows import build
         package = build(app, lock, work, config, directory=directory)
     elif lock.get('repackFrom'):
         origin = lock['repackFrom']
@@ -364,9 +370,10 @@ def main():
         packageName=app['packageName'], packageVersion=lock['packageVersion'], architecture=row['architecture'],
         filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package),
         signatureSha256='', license=row['license'],
-        source=row['source'] if lock['mode'] == 'repository' else lock['source']['url'],
+        source=row['source'] if lock['mode'] == 'repository' else lock['source'].get('url', lock['source'].get('provenance')),
         buildInputs=build_inputs(app), localInputs=recipe_state(directory, lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'],
-        environment={field: catalog[field] for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')},
+        environment={**{field: catalog[field] for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')},
+                     **(environment_identity(ROOT) if lock['mode'] == 'windows' else {})},
         sourcePackages=[{field: row[field] for field in ('name', 'version', 'architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
     write(work / 'artifact.json', artifact)
     if not app['client']:

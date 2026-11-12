@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "version": "4.1",
+  "mode": "windows",
+  "packageVersion": "4.1-1",
+  "package": {
+    "name": "pvz-fusion",
+    "architecture": "aarch64",
+    "filename": "pvz-fusion-4.1-1-aarch64.pkg.tar.xz",
+    "version": "4.1-1",
+    "license": [
+      "LicenseRef-PvZ-Fusion"
+    ]
+  },
+  "source": {
+    "format": "user-zip",
+    "filename": "pvz-fusion-4.1.zip",
+    "sha256": "0bf81ad9c5a1c80be259a8d4a74abe4f04d073e40ef6b05441577330cba671af",
+    "size": 478935505,
+    "provenance": "user-provided"
+  },
+  "build": {
+    "archiveRoot": "╓▓╬∩┤≤╒╜╜⌐╩¼╚┌║╧░µ4.1",
+    "windowsArchitecture": "x86_64",
+    "executable": "PlantsVsZombiesRH.exe",
+    "executableSha256": "d38afabdc98f8d910dba495fc8eb0868965aa0251a96db190ffba3773704f5b1",
+    "assetArchive": "PlantsVsZombiesRH_Data/data.unity3d",
+    "assetInputSha256": "5d938793a3ba4e3a0f409edd54cc68da8fa275b35bac0a3d635e243a0060b919",
+    "assetOutputSha256": "2261074d3890f7030d8c9d3e9e1ebaafb597c5cfd97e6e5cfda82addafdba43a",
+    "arguments": [
+      "-screen-fullscreen",
+      "0",
+      "-screen-width",
+      "960",
+      "-screen-height",
+      "540"
+    ],
+    "buildDate": 1794326400,
+    "legacyDesktopSha256": "a2489e7b0b81a8340f9b3d58e9cda99227e123794f90c206079e7ade490ee951"
+  },
+  "patches": []
+}
