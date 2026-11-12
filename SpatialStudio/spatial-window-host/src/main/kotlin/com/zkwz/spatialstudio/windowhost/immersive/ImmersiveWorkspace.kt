@@ -117,11 +117,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 return previous.dispatchTouchEvent(event)
             }
             override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+                if(scene.modelApplications.inputOwnerId!=null && event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK))return true
                 if(scene.uiInput.dispatchWindowPointer(event))return true
                 return previous.dispatchGenericMotionEvent(event)
             }
             override fun onWindowFocusChanged(hasFocus: Boolean) {
-                if(!hasFocus){scene.uiInput.cancel();scene.releaseControlPress()}
+                if(!hasFocus){scene.modelApplications.pauseAll();scene.uiInput.cancel();scene.releaseControlPress()}
                 previous.onWindowFocusChanged(hasFocus)
             }
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -176,6 +177,18 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                             if(!handled)scene.finishRaw(event)
                         }
                     }
+                }
+                .pointerInput(scene) {
+                    detectSpatialTapGesture(activity,TargetEntity.any(scene.modelApplications::ownsEntity)) {tap ->
+                        scene.modelApplications.captureHit(tap.targetEntity)
+                    }
+                }
+                .pointerInput(scene) {
+                    detectSpatialDragGesture(activity,TargetEntity.any(scene.modelApplications::isDragTarget),
+                        onDragStart={_,value ->scene.modelApplications.beginDrag(value)},
+                        onDragEnd={scene.modelApplications.endDrag()},
+                        onDragCancel={scene.modelApplications.endDrag(cancelled=true)},
+                        onDrag=scene.modelApplications::drag)
                 }
                 .pointerInput(scene) {
                     detectSpatialPointerEvent(activity,TargetEntity.any(scene::isLinuxContent),scene::pointer)

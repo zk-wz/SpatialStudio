@@ -1,5 +1,7 @@
 # 沉浸工作区
 
+- 模型应用按WorkspaceModelApplication V2注册稳定applicationId/instanceId及独立Entity根，由WorkspaceModelApplications统一焦点、单手柄会话、原生命中/点击、整根拖动、显隐与释放；HUD为模型原生卡通平面，不创建沙盘ModelWindow或普通窗口底条。完整模型实际包围盒中心放当前HMD视线正前方，内部尺寸/接触先校验再整体定位；圆柱显式radius/height命名实参。射线从模型实体开始锁定根拖动，按钮独立点击，跨模型/普通窗不改派；不得将手柄游戏按键绑定暂停/关闭，B/Back留给技能。回调只复制快照，Main修改Entity；失焦/后台/断连释放，重新接管须摇杆回中。A/B仅手动打开，不以原型出图或基本可用确认替代完整隔离矩阵。
+
 - 控制叶的拖动条/角标平面由Scene的ModelResources共享并统一close，尺寸共用ModelControlDimensions；每叶只借用Mesh、私有材质/Surface独立退役。ModelControlVisual私有RenderNode不含Compose/View子树，绘制器与节点在原串行控制队列创建、绘制和销毁，关闭前未绘制不初始化绘制器；不得据此把Host共享Compose节点迁出Main。
 
 - SpatialView根声明只观察附件成员/显隐结构，尺寸、resizePhase、Popup及面板动画依赖在SDK update的Scene.mount读取；不得为了复用闭包冻结这些实时布局输入。附件按当前ModelWindow/ModelPanelEntry对象复用内容函数并随成员退役清理，同ID新实例必须替换旧闭包；标题文本只投影所属记录并去重，modal/焦点/owner geometry按所属窗口派生。挂载只写实际改变的变换/显隐与父绑定，尺寸和SDK实体更替仍完整计算；Stage逐帧姿态、Main捕获/提交及真实commit保持。首开卡顿收益尚待用户手测，不据静态收窄认定性能通过，见[实施依据](../../../../../../../../../../docs/research/full-stage-frame-pipeline.md#单窗更新范围收窄的静态实施)。

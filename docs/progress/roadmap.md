@@ -18,6 +18,7 @@
 
 ## 2. 产品与首个功能闭环
 
+P6-054建立主应用Full工作区内的模型应用承载及控制测试能力：V2契约注册独立模型根、稳定定义与实例，统一焦点、单手柄会话、显隐、实际命中整根拖动及释放。模型完整视觉中心在当前视线正前方，竖直HUD采用原生卡通平面及点击按钮，不使用普通窗口样式或拖动条；手柄游戏按键保留给技能，B/Back不暂停或关闭。“模型测试”页手动打开A/B，覆盖模型之间及与普通平面窗口之间的输入隔离；水平圆盘、双长方体、玩家略快与平滑对峙为测试载荷。欢迎页Debug入口不初始化Linux进入同一Full Stage，仅交付主APK，不创建独立APK、Stage或Guest，不含完整战斗/CG或应用审核。用户已确认位置/卡通面板/整根拖动效果，完整双实例及中断矩阵仍待手测，见[模型契约与手动验收](../research/sandbox-duel-demo.md)。
 
 Full Stage环境由P6-040接入：黑独山独立Demo已获用户确认，八套固件完整Bundle使用固定GitCode目录，主APK只携带元数据。用户已停止锁定尝试，改要求虚拟回透视把系统当前比例设100%；SDK6.1.9无公开当前值setter，I09受限且未实现；产品保持Progressive100、原生0～100调节且透视暂可调；场景选择保持同一个Stage，以实验性透视Portal承接加载，旧景渐隐到透视、完整加载后渐显新景，避免主动重建所经过的Shared背景。窗口及控制柄仍为纯Stage自建模型，不迁入WindowContainer或PortalWorld；此前[分离容器Demo](../research/full-space-container-immersion-demo.md)不满足要求且相关实验已停止，系统0%影响全部实体的限制保持。环境眼高补偿及背景排序沿既有实现，实际全视野透视、层序、IBL、渐变与黑屏/高度仍待手测，见[环境过渡](../research/full-stage-environment-mode.md)及[系统资源](../research/full-stage-system-environments.md)。
 

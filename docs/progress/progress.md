@@ -19,6 +19,7 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 
 - osu!原生ARM64：用户确认流畅且有声；完整安装包已提供到GitCode和应用中心，展示版本缩为2026.1005，包版本2026.1005-2，652289047字节、89包；Debug已保留数据仅安装，正式包安装启动待用户验收，见[P6.3-044](phases/phase-6.3.md)及[供给记录](../../AppCenterServer/docs/osu-release.md)。
 
+- Full模型应用：用户确认V2位置、原生卡通面板及实体整根拖动效果，完整隔离/中断矩阵仍待逐项确认；本次Debug/模块检查通过，仅整理提交，未运行新动态测试，见[P6-054](phases/phase-6.md)及[模型契约](../research/sandbox-duel-demo.md)。
 
 - Wine公共运行时：当前采用QEMU/Wine/DXVK/Turnip及GPU同步、原缓冲音频调度、TLS ABI修订，Wine261112-3与融合版4.1-1经用户确认通过；启动/场景加载及内存问题仍开放，未采用的编译、纹理与诊断候选已移出维护树，见[当前能力](../research/wine-windows-compatibility.md)。
 

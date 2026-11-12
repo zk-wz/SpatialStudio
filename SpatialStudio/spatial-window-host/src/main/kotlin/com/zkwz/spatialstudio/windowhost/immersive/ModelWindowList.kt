@@ -29,21 +29,25 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     val environments=provider.immersiveEnvironments
     val workspace by scene.host.workspace.state.collectAsStateWithLifecycle()
     val comparisons=provider.renderComparisonControls
-    var showEnvironments by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(WorkspaceDockPage.WINDOWS) }
     val raster=rememberModelHostRaster(scene,ImmersiveScene.DOCK_KEY,ImmersiveScene.DOCK_ID)
     val visual=scene.windows[ImmersiveScene.DOCK_ID]?.occlusion?:return
-    val windows by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.windows.values.filter {it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent}}}
+    val windows by remember(scene) {derivedStateOf(structuralEqualityPolicy()) {scene.windows.values.filter {
+        it.id!=ImmersiveScene.MANAGEMENT_ID && !it.persistent && !scene.modelApplications.contains(it.id)
+    }}}
     ModelRasterScope(raster) {
         val colors=workspaceComponentColors()
         Column(Modifier.fillMaxSize().modelMeasureTrace("ss.ui.dock.measure").modelOcclusionLayer(visual,raster){1f}.workspacePanelBackground(RoundedCornerShape(16.dp)).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(colors=workspaceButtonColors(),onClick={showEnvironments=false},enabled=showEnvironments,
+                Button(colors=workspaceButtonColors(),onClick={page=WorkspaceDockPage.WINDOWS},enabled=page!=WorkspaceDockPage.WINDOWS,
                     modifier=Modifier.weight(1f),size=ButtonDefaults.Small) { Text(stringResource(R.string.model_window_list)) }
-                if(environments!=null) Button(colors=workspaceButtonColors(),onClick={showEnvironments=true},enabled=!showEnvironments,
+                if(environments!=null) Button(colors=workspaceButtonColors(),onClick={page=WorkspaceDockPage.ENVIRONMENTS},enabled=page!=WorkspaceDockPage.ENVIRONMENTS,
                     modifier=Modifier.weight(1f),size=ButtonDefaults.Small) { Text(stringResource(R.string.model_environments)) }
+                if(BuildConfig.DEBUG)Button(colors=workspaceButtonColors(),onClick={page=WorkspaceDockPage.MODELS},
+                    enabled=page!=WorkspaceDockPage.MODELS,modifier=Modifier.weight(1f),size=ButtonDefaults.Small) { Text("模型测试") }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if(page!=WorkspaceDockPage.MODELS)Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(colors=workspaceButtonColors(),onClick = { scene.restore(ImmersiveScene.MANAGEMENT_ID) }, modifier = Modifier.weight(1f), size = ButtonDefaults.Small) {
                     Text(stringResource(R.string.model_management))
                 }
@@ -51,8 +55,9 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
                     Text(stringResource(R.string.model_applications))
                 }
             }
-            comparisons?.let {RenderComparisonPanelButtons(it)}
-            if(showEnvironments && environments!=null) ModelEnvironmentPicker(environments,transitioning=workspace.switching)
+            if(page==WorkspaceDockPage.WINDOWS)comparisons?.let {RenderComparisonPanelButtons(it)}
+            if(page==WorkspaceDockPage.MODELS && BuildConfig.DEBUG)ModelApplicationTestPanel(scene)
+            else if(page==WorkspaceDockPage.ENVIRONMENTS && environments!=null) ModelEnvironmentPicker(environments,transitioning=workspace.switching)
             else {
               Text(stringResource(R.string.model_window_list_hint), color = colors.labelPrimary)
               val scroll = rememberLazyListState()
@@ -84,6 +89,7 @@ private fun ModelWindowListRow(scene: ImmersiveScene,window: ModelWindow) {
         Text(stringResource(status),modifier=Modifier.modelMeasureTrace("ss.ui.dock.status_measure"))
     }
 }
+private enum class WorkspaceDockPage { WINDOWS, ENVIRONMENTS, MODELS }
 private fun WindowRecord?.listTitle(): String?=
     this?.applicationName?.takeIf {it.isNotBlank()}?:this?.title?.takeIf {it.isNotBlank()}
 

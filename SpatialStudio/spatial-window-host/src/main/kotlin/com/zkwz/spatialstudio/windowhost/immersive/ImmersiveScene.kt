@@ -177,7 +177,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private var drag: ModelHit?=null
     private var controlPress: Pair<Long,ModelHit>?=null
     internal fun releaseControlPress() {controlPress?.second?.window?.chromePressed=false;controlPress=null}
-    val modelDragActive get()=drag!=null
+    val modelDragActive get()=drag!=null || modelApplications.isDragging
     val guestPointerCaptured get()=capture!=null
     private var hoveredWindow: WindowId?=null
     private var mouseExited=false
@@ -220,6 +220,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val hostPanelOwners=mutableMapOf<Entity,WindowId>()
     private val ime=ModelImeEndpoint(activity,this)
     val uiInput=ModelUiInput(this)
+    val modelApplications=WorkspaceModelApplications(this).apply {
+        register(WorkspaceModelApplicationDefinition("sandbox-duel", "沙盘", ::SandboxDuelDemo))
+    }
     var touchpadScrollPercent=TouchpadScrollSpeed.DEFAULT
     fun scrollGuest(window: ModelWindow,point: androidx.compose.ui.geometry.Offset,delta: PointerAxisDelta,time: Long): Boolean {
         val id=window.id
@@ -312,10 +315,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override fun remove(id: WindowId) {
         val value=windows[id]?:return
         if(value.persistent)return
+        val modelApplication=modelApplications.onRemoved(id)
         val wasFocused=focused==id
         if(wasFocused)activate(null)
         windows.remove(id)
         value.close()
+        if(modelApplication)host.workspace.forget(id)
         if(wasFocused)activate(windows.values.firstOrNull { !it.minimized }?.id)
         invalidateMasks()
     }
@@ -324,6 +329,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(closed || host.workspace.state.value.switching)return false
         val window=windows[id]?:return false
         if(window.persistent)return false
+        modelApplications.onMinimize(id)
         releaseInput(window);window.minimize(true)
         if(focused==id)activate(windows.values.firstOrNull { !it.minimized }?.id)
         return true
@@ -331,6 +337,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override fun restore(id: WindowId): Boolean {
         if(closed || host.workspace.state.value.switching)return false
         val window=windows[id] ?: if(id==MANAGEMENT_ID)createManagement()else return false
+        modelApplications.onRestore(id)
         window.minimize(false);activate(id);return true
     }
     fun closeWindow(id: WindowId) {
@@ -338,6 +345,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         val window=windows[id]?:return
         if(window.persistent)return
         when {
+            modelApplications.contains(id) -> modelApplications.close(id)
             id==MANAGEMENT_ID -> remove(id)
             window.hostContent==null -> sink.requestApplicationClose(id)
             else -> host.closeWindow(id)
@@ -403,8 +411,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun activate(id: WindowId?) {
         if(id!=null && drag?.window?.id?.let {it!=id}==true)return
+        modelApplications.onFocus(id)
         hoveredWindow=null
-        id?.let {occlusion.promote(it)}
+        id?.takeIf {windows.containsKey(it)}?.let {occlusion.promote(it)}
         updateDrawOrder()
         if(focused==id)return
         clearNativeFocus()
@@ -414,8 +423,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 if(window.hostContent==null) {sink.onFocus(old,false);sink.onVisibility(old,if(window.minimized)0 else 1)}
             }
         }
-        focused=id;ime.focus(id?.takeIf { windows[it]?.hostContent==null })
-        id?.let { if(windows[it]?.hostContent==null) {sink.onFocus(it,true);sink.onVisibility(it,2)} }
+        focused=id;ime.focus(id?.takeIf { windows[it]?.hostContent==null && !modelApplications.contains(it) })
+        id?.let { value ->windows[value]?.takeIf {it.hostContent==null}?.let {sink.onFocus(value,true);sink.onVisibility(value,2)} }
         invalidateMasks()
     }
     private fun overlaps(first: WindowId,second: WindowId): Boolean {
@@ -493,7 +502,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     fun pointer(infos: List<SpatialPointerInfo>): Boolean {
         if(closed || !active || host.workspace.state.value.switching)return false
         // A held control gesture must not synthesize a fresh guest press when hover crosses another plane.
-        if(drag!=null)return false
+        if(modelDragActive)return false
         for(info in infos) {
             if(capture!=null && capture?.first!=info.pointerId.value)continue
             val role=info.targetedEntity?.let(hitPlanes::canonical)?.let(targets::get)
@@ -548,7 +557,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }
         return false
     }
-    fun isControl(entity: Entity)=!uiInput.handlesPointerFrame && capture==null && targets[hitPlanes.canonical(entity)]?.let { it.control!=ModelControl.CONTENT && it.window.placed && it.window.root.enabled && !it.window.minimized &&
+    fun isControl(entity: Entity)=!modelApplications.isDragging && !uiInput.handlesPointerFrame && capture==null && targets[hitPlanes.canonical(entity)]?.let { it.control!=ModelControl.CONTENT && it.window.placed && it.window.root.enabled && !it.window.minimized &&
         (it.control==ModelControl.DRAG || it.window.canResize && (!controlHoverActive || it.window.isControlHovered(it.control))) && !panels.modal(it.window.id) }==true
     fun isLinuxContent(entity: Entity)=!uiInput.handlesPointerFrame && (capture!=null || targets[hitPlanes.canonical(entity)]?.let {it.control==ModelControl.CONTENT && it.window.hostContent==null && it.window.contentInteractive}==true)
     fun controlPointer(infos: List<SpatialPointerInfo>): Boolean {
@@ -566,7 +575,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         return false
     }
     fun beginDrag(start: com.pico.spatial.ui.geometry.Offset3D,value: SpatialDragValue) {
-        if(drag!=null)return
+        if(drag!=null || modelApplications.isDragging)return
         val role=value.targetEntity?.let(hitPlanes::canonical)?.let(targets::get)?:return
         if(!isControl(checkNotNull(value.targetEntity)))return
         releaseButtons();activate(role.window.id)
@@ -590,12 +599,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         completed?.end();drag=null;mouseControl=false
         if(completed!=null && windows[completed.id]===completed && !completed.minimized)activate(completed.id)
     }
-    fun cancelDrag() {releaseControlPress();drag?.window?.cancel();drag=null;mouseControl=false}
+    fun cancelDrag() {releaseControlPress();drag?.window?.cancel();drag=null;mouseControl=false;modelApplications.endDrag(cancelled=true)}
     fun backFromPlatform() {
         if(closed || host.workspace.state.value.switching)return
         if(host.backInputCoordinator.claimPlatformDelivery(android.os.SystemClock.uptimeMillis()))routeBack()
     }
     private fun routeBack() {
+        // Physical controller buttons belong to the selected model's gameplay, including Swan's B/Back alias.
+        if(modelApplications.contains(focused))return
         if(panels.dismiss(focused))return
         val window=windows[focused]
         if(window==null || window.id==MANAGEMENT_ID || window.persistent) {host.workspace.requestExit();return}
@@ -626,6 +637,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             return true
         }
         val id=focused?:return false
+        if(modelApplications.contains(id))return false
         if(closed || !active || windows[id]?.hostContent!=null)return false
         if(host.workspace.state.value.switching || panels.modal(id) || LinuxKeycodes.isSystemKey(event.keyCode))return false
         if(event.action!=KeyEvent.ACTION_DOWN && event.action!=KeyEvent.ACTION_UP)return false
@@ -635,6 +647,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         sink.onKey(id,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime);return true
     }
     fun visibility(visible: Boolean) {
+        if(!visible)modelApplications.pauseAll()
         if(!visible)uiInput.cancel()
         if(closed)return
         active=visible
@@ -678,6 +691,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
             if(pointerSource)head.latestData?.hmdPose?.position else eye?.position,
             if(pointerSource)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
         windows.values.toList().forEach {it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
+        modelApplications.tick(time)
         ModelRenderTrace.counter("ss.chrome.animating",windows.values.count {it.chromeProgress>0f && it.chromeProgress<1f}.toLong())
         panels.tick(time)
         updateDrawOrder(time)
@@ -935,6 +949,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     override fun close() {
         if(closed)return
         closed=true
+        modelApplications.dispose()
         controlHover.clear();controlHoverActive=false
         inputModeObserver.close()
         uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()

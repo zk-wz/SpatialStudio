@@ -655,3 +655,5 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 - 2026-11-12：[osu! 正式供给与Debug仅安装](device-validation-phase6.md#osu-正式供给与debug仅安装)：652289047字节完整合集已发布GitCode及应用中心，短版本2026.1005；目录/元数据/HTTPS Range通过，Debug已仅安装，正式包安装启动待用户验收。
 
 - 2026-11-12：[Wine当前能力](wine-windows-compatibility.md)及[Phase8复验](device-validation-phase8.md#wine独立实例干净安装及配置窗abi修订复验)：独立实例完整安装和TLS配置窗修订通过，用户确认普通Debug的Wine261112-3/融合版4.1-1组合可用；性能与完整矩阵未外推通过。
+
+- 2026-11-09：[Full工作区模型应用与沙盘交互](device-validation-phase6.md#full工作区模型应用与沙盘交互)：主APK现有Full Stage内注册V2模型实例，原生HUD、手柄归属及整根拖动；用户确认位置/面板/拖动效果，完整隔离和中断矩阵仍待验证，本次仅整理提交。

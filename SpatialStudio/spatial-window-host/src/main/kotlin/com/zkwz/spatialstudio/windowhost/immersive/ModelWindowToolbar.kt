@@ -69,7 +69,8 @@ internal fun ModelWindowToolbar(scene: ImmersiveScene,window: ModelWindow,part: 
 /** Metadata changes only wake this window's text, not every window and both button groups. */
 @Composable
 private fun ModelWindowTitle(scene: ImmersiveScene,window: ModelWindow) {
-    val title=if(window.id==ImmersiveScene.MANAGEMENT_ID)stringResource(R.string.model_management) else {
+    val modelTitle=scene.modelApplications.title(window.id)
+    val title=if(window.id==ImmersiveScene.MANAGEMENT_ID)stringResource(R.string.model_management) else if(modelTitle!=null)modelTitle else {
         val registry=scene.host.registry
         val titles=remember(registry,window) {
             registry.windows.map {it[window.id].toolbarTitle()}.distinctUntilChanged()

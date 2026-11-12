@@ -7561,6 +7561,7 @@ WindowSideControls在resizing期间直接退出，整个工具栏Augment、Nativ
 
 两个Debug与模块边界构建通过，样式0错误、19条既有生命周期提示，APK环境/负载检查通过，保留数据以--no-launch仅安装并核对完整摘要，成品见[最终交付](writable-resource-cache.md#静态交付)。未主动启动、截图或运行测试；标题、说明及无缓存过程展示待用户手动确认，Release与G0～G6状态不变。
 
+
 ## osu! Linux ARM64首次安装与启动尝试
 
 2026-11-11，PICO Swan固件20261022073002、Android16/PICO OS6.2.0，复用现有Debug APK、targetSdk36、客户端1.0.56及固定rootfs20260815。用户选择ARM64原生源码路线并授权运行尝试；未换装APK、未清数据或升级系统包，Android Release不在本轮范围。固定官方2026.1005.0-lazer的.NET10自包含构建、27个AArch64 ELF及九项动态依赖检查通过，独立home目录部署并经标准desktop/StoreController.OPEN启动。Wayland、Zink→Turnip/OpenGL4.6、BASS及Realm初始化成功，但BASS为No sound；一个原生toplevel和已接受的PICO容器请求不等于实际显示，宿主Surface尚未出现。设备前台为串流，SpatialStudio主Activity不可见，等待用户确认前台及佩戴状态；未取得游戏画面，不标可用或Gate通过。来源、命令、问题边界与清理范围见[详细记录](osu-linux-arm64.md)。
@@ -7590,3 +7591,11 @@ WindowSideControls在resizing期间直接退出，整个工具栏Augment、Nativ
 ## Wine当前能力验证
 
 2026-11-12，当前维护链路为QEMU/Wine/DXVK/Turnip，普通Debug的Wine261112-3及融合版4.1-1经用户完整验证通过；GPU同步、原缓冲下的音频主循环和TLS配置修订均为当前采用内容。未采用的执行/纹理/编译候选及历史采样工具不进入维护树；启动与场景加载性能、LOW_MEMORY及完整矩阵仍开放。事实与复现范围见[当前能力](wine-windows-compatibility.md)和[干净安装及配置修订](device-validation-phase8.md#wine独立实例干净安装及配置窗abi修订复验)。
+
+## Full工作区模型应用与沙盘交互
+
+2026-11-09，P6-054，当前实现位于普通SpatialStudio主APK现有Full Stage内，以V2契约注册独立Entity根、稳定应用/实例ID及单手柄输入会话。Debug欢迎页可不初始化Linux进入同一Full；常驻面板的“模型测试”手动打开A/B，普通窗口与模型分别管理。沙盘、长方体双方和竖直卡通HUD同属一根，实际命中实体拖整根，HUD按钮处理暂停/继续/重置/关闭，B/Back保留给游戏按键。没有独立APK、额外Stage、Guest或PRoot会话。
+
+圆柱radius/height使用命名实参，保留场地边界与底面接触断言；失焦/隐藏/断连停止控制，再接管先摇杆回中，跨目标拖动保持原实例。用户确认当前V2位置、原生卡通面板及整根拖动执行效果；双实例/普通窗口隔离、后台/断连与退出矩阵仍未逐项确认，不能据此标全量Gate通过。
+
+此前主Debug、模块边界及定向静态检查通过，实际安装与用户反馈范围见[模型契约](sandbox-duel-demo.md)。本次仅整理现有源码和记录，不启动应用、操作头显或执行新动态测试；原游戏资源及完整战斗尚未移植。
