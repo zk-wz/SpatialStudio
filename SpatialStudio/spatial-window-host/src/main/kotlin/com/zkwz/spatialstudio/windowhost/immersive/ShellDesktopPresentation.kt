@@ -19,6 +19,7 @@ import com.zkwz.spatialstudio.runtime.api.WindowId
 internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : AutoCloseable {
     var cards by mutableStateOf<List<ShellDesktopCard>>(emptyList())
         private set
+    val snapSurface = ShellSnapSurface(scene)
     val count get() = active.size
 
     private val active = LinkedHashMap<String, ShellDesktopCard>()
@@ -59,18 +60,11 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val specs = shellDesktopCandidateSpecs(preview, expandedMembers()).toMutableList()
         // A new AttachmentPanel created inside a pinch causes a transient system window/focus
         // change and cancels the very gesture it is meant to preview. Keep the bounded set of
-        // grid/landing cards attached for the whole arrange session, and animate only their
-        // visibility; no card is attached on the drag path.
+        // landing cards attached for the whole arrange session, and animate only their visibility;
+        // the curved lattice is a scene mesh with no AttachmentPanel at all.
         val tiledArrange = arranging && plan?.topology?.mode == ShellDesktopMode.TILED
-        var gridCount = 0
+        val gridCount = if (tiledArrange && gridVisible) 1 else 0
         if (tiledArrange) {
-            // The lattice is solved once from the committed plan. A gesture preview may change
-            // column widths/order, but it must not resize or move the background grid.
-            val gridSpecs = plan?.let {
-                shellDesktopSnapGridSpecs(it, if (gridVisible) gridHighlight else null, preview)
-            }.orEmpty()
-            gridCount = gridSpecs.size
-            specs += gridSpecs.map { it.copy(active = gridVisible) }
             // Only visible columns are pre-warmed; a background row must not create cards.
             val visibleMembers = plan.topology.activeRow
                 ?.let { plan.topology.topology.rowPositions[it] }
@@ -85,6 +79,11 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                     specs += spec.copy(active = id == dragGhost)
                 }
             }
+        } else if (!tiledArrange) {
+            snapSurface.update(null, false, null, null)
+        }
+        if (tiledArrange) {
+            snapSurface.update(plan, gridVisible, gridHighlight, preview)
         }
         if (gridCount != lastGridCardCount) {
             StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "desktop_grid",
@@ -210,6 +209,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         active.clear()
         byTarget.clear()
         cards = emptyList()
+        snapSurface.close()
         for (card in stale) card.close()
     }
 }

@@ -47,33 +47,6 @@ class ShellDesktopCardsTest {
         assertEquals(listOf(b), specs.filter { it.kind == ShellDesktopCardKind.GHOST }.map { it.windowId })
     }
 
-    @Test fun snapGridIsOneStaticRowSurfaceAndHighlightsTheTarget() {
-        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
-        val snapshot = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED)
-            .withTopology(rows = listOf(desktopRow(1,
-                desktopColumn(1, desktopSlot(a)),
-                desktopColumn(2, desktopSlot(b)),
-                desktopColumn(3, desktopSlot(c)))))
-            .copy(activeRow = ShellWorkspaceId(1))
-        val solved = ShellTilingLayout().plan(ShellLayoutInput(snapshot, snapshot, 0, facts,
-            ShellPose(Vector3.ZERO), DesktopPreferences(horizontalCurvature = 0f, verticalCurvature = 0f)))
-        val plan = (solved as ShellPlanResult.Success).plan
-        val targetColumn = plan.topology.rows.single().columns[1]
-        val top = plan.windows.getValue(b).rect.top.toFloat()
-        val specs = shellDesktopSnapGridSpecs(plan,
-            ShellGridHighlight(targetColumn.id, 30, 12, top, windowId = b))
-        assertEquals(1, specs.count { it.kind == ShellDesktopCardKind.SNAP_GRID })
-        val target = specs.single()
-        assertEquals(b, target.gridHighlight!!.windowId)
-        val left = plan.windows.values.minOf { it.rect.left }
-        val right = plan.windows.values.maxOf { it.rect.right }
-        assertEquals(((right - left) + 2 * SHELL_SNAP_GRID_PADDING_CELLS * ShellDesktopDefaults.CELL_M).toFloat(),
-            target.widthM, 1e-3f)
-        assertEquals((ShellDesktopDefaults.ROW_HEIGHT + 2 * SHELL_SNAP_GRID_PADDING_CELLS) *
-            ShellDesktopDefaults.CELL_M.toFloat(), target.heightM, 1e-3f)
-        assertTrue(target.key != null)
-    }
-
     @Test fun dragGhostSpecUsesTheCandidateSlot() {
         val preview = plan(listOf(planned(a, widthM = 1.2, heightM = .5, pose = pose(2f))),
             affected = linkedSetOf(a))

@@ -212,6 +212,8 @@ internal sealed interface ShellDesktopCommand {
     data class MergeTask(val ids: List<WindowId>, val task: ShellTaskId) : ShellDesktopCommand
     data class DissolveTask(val id: ShellTaskId) : ShellDesktopCommand
     data class Move(val ids: List<WindowId>, val destination: ShellDestination) : ShellDesktopCommand
+    /** Horizontal TILED exchange of two single-member columns; no vertical insertion is implied. */
+    data class SwapTiledMember(val id: WindowId, val column: ShellColumnId) : ShellDesktopCommand
     data class ReorderColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val index: Int) : ShellDesktopCommand
     data class ResizeColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val cells: Int) : ShellDesktopCommand
     data class ResizeMember(val id: WindowId, val heightCells: Int) : ShellDesktopCommand

@@ -38,8 +38,8 @@ internal data class ShellWindowFacts(
     val topExtentM get() = max(ShellDesktopDefaults.TITLE_M, accessoryTopM)
     val bottomExtentM get() = accessoryBottomM
     /** Complete body envelope; the layout rect is this, while the presented pose stays the body. */
-    private val leftExtent get()=max(widthM/2+max(accessoryLeftM,envelopeSideM),ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
-    private val rightExtent get()=max(widthM/2+max(accessoryRightM,envelopeSideM),ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
+    private val leftExtent get()=max(widthM/2+accessoryLeftM,ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
+    private val rightExtent get()=max(widthM/2+accessoryRightM,ModelWindowChrome.TITLE_WIDTH_M.toDouble()/2)
     val envelopeWidthM get() = leftExtent+rightExtent
     val envelopeHeightM get() = heightM + bottomExtentM + topExtentM
     val envelopeOffsetX get() = (rightExtent-leftExtent) / 2

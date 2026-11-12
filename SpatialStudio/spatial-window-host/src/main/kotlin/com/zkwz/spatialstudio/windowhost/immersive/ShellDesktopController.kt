@@ -156,6 +156,35 @@ internal class ShellDesktopController(
                 // focusU also makes the drag preview stable while the target slot changes.
                 navigation = null
             }
+            is ShellDesktopCommand.SwapTiledMember -> {
+                if (command.id !in source.membership) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val owner = source.membership[command.id] as? ShellMembership.Tiled
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val rowIndex = source.topology.rowPositions[owner.workspace]
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val row = source.rows.getOrNull(rowIndex)
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val sourceIndex = row.columns.indexOfFirst { it.id == owner.column }
+                val targetIndex = row.columns.indexOfFirst { it.id == command.column }
+                if (sourceIndex < 0 || targetIndex < 0 || sourceIndex == targetIndex)
+                    return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val sourceColumn = row.columns[sourceIndex]
+                val targetColumn = row.columns[targetIndex]
+                // A horizontal exchange only owns two single-member columns. Multi-member stacks
+                // require an explicit vertical insertion and must not be silently split by a sweep.
+                if (sourceColumn.members.size != 1 || targetColumn.members.size != 1)
+                    return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                target = source.withTopology(rows = source.rows.map { candidate ->
+                    if (candidate.id != row.id) candidate else {
+                        val columns = candidate.columns.toMutableList()
+                        columns[sourceIndex] = targetColumn
+                        columns[targetIndex] = sourceColumn
+                        candidate.copy(columns = columns)
+                    }
+                })
+                // Exchange is a pure position operation; the row reference stays fixed.
+                navigation = null
+            }
             is ShellDesktopCommand.Remove -> {
                 val ids = command.ids.distinct()
                 manageable(ids)?.let { return it }

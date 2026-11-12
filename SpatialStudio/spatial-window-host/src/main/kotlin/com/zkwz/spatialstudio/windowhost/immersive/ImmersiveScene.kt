@@ -154,12 +154,12 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
             }
         }
-        desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.SNAP_GRID}.forEach {append(it.id)}
         families.forEach(::append)
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)
         val stack=drawLayers.stack
-        stack.update(stack.desired(visible),visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now) {a,b ->
+        val background = if(desktopPresentation.snapSurface.visible) setOf(desktopPresentation.snapSurface.stackId) else emptySet()
+        stack.update(stack.desired(visible, background),visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now) {a,b ->
             (a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer)
         }
     }

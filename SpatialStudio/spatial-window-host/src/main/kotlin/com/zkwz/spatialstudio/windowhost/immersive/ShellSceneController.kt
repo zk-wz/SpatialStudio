@@ -113,7 +113,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private val contexts = mutableMapOf<Any, ShellComponentContext>()
     private fun contextKey(id: WindowId,control: ModelControl?): Any = if(control==null) id else id to control
     private var grabbed: ModelHit? = null
-    private var candidate: ShellDestination? = null
+    private var candidate: ShellTiledDrop? = null
+    private var dragAxis: ShellTiledDragAxis? = null
     private var dragPoint: Vector3? = null
     private var managedPointer: Vector3? = null
     private var editLease: ShellPoseLease? = null
@@ -913,7 +914,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val tiled = hit.window.managed && desktop.state.value.mode == ShellDesktopMode.TILED
         val current = plan
         if (tiled && current == null) return false
-        grabbed=hit;candidate=null;dragPoint=hit.window.shellPose().position
+        grabbed=hit;candidate=null;dragAxis=null;dragPoint=hit.window.shellPose().position
         dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO
         dragStartLocal=null;dragStartRotation=null;dragStartScale=1f
         focusCandidate=false;dragQueued=false
@@ -991,9 +992,25 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val owner=state.membership[hit.window.id] as? ShellMembership.Tiled?:return
         val row=state.rows.getOrNull(state.topology.rowPositions[owner.workspace]?:-1)
             ?: run { cancelPreview();candidate=null;dragGhost=null;gridHighlight=null;return }
+        if (dragAxis == null) {
+            val ax = abs(dragLocal.x)
+            val ay = abs(dragLocal.y)
+            if (maxOf(ax, ay) >= ShellTiledDragTarget.AXIS_LOCK_M) {
+                // Keep a diagonal wobble from selecting a hidden stack; a clear dominant axis
+                // owns the rest of the gesture.
+                if (ax > ay * 1.25f) dragAxis = ShellTiledDragAxis.HORIZONTAL
+                else if (ay > ax * 1.25f) dragAxis = ShellTiledDragAxis.VERTICAL
+            }
+        }
+        val axis = dragAxis
+        if (axis == null) {
+            cancelPreview(skip = hit.window.id)
+            candidate = null; dragGhost = null; gridHighlight = null
+            return
+        }
         val center=start+dragLocal+Vector3(fact.envelopeOffsetX.toFloat(),fact.envelopeOffsetY.toFloat(),0f)
         val destination=ShellTiledDragTarget.destination(row,current,hit.window.id,
-            center.x.toDouble(),center.y.toDouble(),candidate as? ShellDestination.Workspace)
+            center.x.toDouble(),center.y.toDouble(),candidate,axis)
         if(destination==null) {
             // No topology target yet: keep the dragged body on its direct lease and restore only
             // the neighbours that a previous candidate moved.
@@ -1002,7 +1019,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         }
         if(destination==candidate && preview!=null)return
         candidate=destination
-        val value=execute(ShellDesktopCommand.Move(listOf(hit.window.id),destination),true)
+        val value=when(destination) {
+            is ShellTiledDrop.Move -> execute(ShellDesktopCommand.Move(listOf(hit.window.id),destination.destination),true)
+            is ShellTiledDrop.Swap -> execute(ShellDesktopCommand.SwapTiledMember(hit.window.id,destination.column),true)
+        }
         if(value is ShellCommandResult.Preview) {
             presentDragPreview(hit.window.id,value.plan)
             dragGhost=hit.window.id
@@ -1013,7 +1033,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val targetSlot=targetColumn?.members?.firstOrNull {it.id==hit.window.id}
             val rect=value.plan.windows[hit.window.id]?.rect
             gridHighlight=if(targetOwner!=null && targetColumn!=null && targetSlot!=null && rect!=null)
-                ShellGridHighlight(targetOwner.column,targetColumn.widthCells,targetSlot.heightCells,rect.top.toFloat(),
+                ShellGridHighlight(targetColumn.widthCells,targetSlot.heightCells,rect.top.toFloat(),
                     windowId = hit.window.id)
             else null
         } else if(value is ShellCommandResult.Rejected || value==ShellCommandResult.Unchanged) {
@@ -1054,7 +1074,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     fun endManipulation(cancelled: Boolean=false) {
         val hit=grabbed?:return
         if(!cancelled)processManagedDrag()
-        grabbed=null;dragPoint=null;managedPointer=null;dragQueued=false;focusCandidate=false
+        grabbed=null;dragPoint=null;managedPointer=null;dragQueued=false;focusCandidate=false;dragAxis=null
         dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO
         dragStartLocal=null;dragStartRotation=null;dragStartScale=1f
         logGesture("end", hit.window.id, if (hit.control.isResize) "resize" else "move",
@@ -1102,7 +1122,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             owner.column, startTop, HashMap(allFacts()),
             ShellScalarMotion(start.widthM), ShellScalarMotion(start.heightM), start.widthM, start.heightM)
         spanPreview = null
-        gridHighlight = ShellGridHighlight(owner.column, column.widthCells, slot.heightCells, startTop, windowId = id)
+        gridHighlight = ShellGridHighlight(column.widthCells, slot.heightCells, startTop, windowId = id)
         logGesture("begin", id, "span", hit.control.name)
         return true
     }
@@ -1123,7 +1143,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         edit.previewWidth.target(edit.draft.widthM, now, reduced)
         edit.previewHeight.target(edit.draft.heightM, now, reduced)
         val (widthCells, heightCells) = snapSpanCells(edit)
-        gridHighlight = ShellGridHighlight(edit.column, widthCells, heightCells, edit.startSlotTopM, windowId = edit.id)
+        gridHighlight = ShellGridHighlight(widthCells, heightCells, edit.startSlotTopM, windowId = edit.id)
     }
 
     private fun snapSpanCells(edit: SpanEdit): Pair<Int, Int> {

@@ -199,7 +199,7 @@ class ShellTilingLayoutTest {
         assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M, window.rect.width, 1e-6)
         assertEquals(ShellDesktopDefaults.TITLE_M + 10 * ShellDesktopDefaults.CELL_M, window.rect.height, 1e-6)
         // The presented pose is the body, shifted left of the slot centre by the panel offset.
-        assertEquals(0.0, window.pose!!.position.x.toDouble(), .02)
+        assertEquals(-.05, window.pose!!.position.x.toDouble(), .01)
     }
 
     @Test fun aClosedMemberLeavesNoGhostInTheNextAffectedSet() {

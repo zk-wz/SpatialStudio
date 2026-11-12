@@ -177,6 +177,22 @@ class ShellDesktopControllerTest {
         assertEquals(setOf(a), plan.topology.membership.keys)
     }
 
+    @Test fun horizontalSwapExchangesTwoSingleMemberColumns() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1,
+                desktopColumn(1, desktopSlot(a), width = 30),
+                desktopColumn(2, desktopSlot(b), width = 24)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SwapTiledMember(a, ShellColumnId(2)))
+            as ShellCommandResult.Preview
+        val row = preview.plan.topology.rows.single()
+        assertEquals(listOf(ShellColumnId(2), ShellColumnId(1)), row.columns.map { it.id })
+        assertEquals(b, row.columns[0].members.single().id)
+        assertEquals(a, row.columns[1].members.single().id)
+        assertTrue(preview.plan.windows.getValue(a).rect.left > preview.plan.windows.getValue(b).rect.left)
+    }
+
     @Test fun movingAMemberToANewColumnKeepsItsEditedWidthAndHeight() {
         val rig = Rig(desktopFact(a))
         assertTrue(rig.desktop.commit(0, tiled(

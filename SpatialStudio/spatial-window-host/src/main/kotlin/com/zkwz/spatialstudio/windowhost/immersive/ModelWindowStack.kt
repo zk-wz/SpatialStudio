@@ -17,7 +17,7 @@ internal class ModelWindowStack {
     private var presentationPins=emptySet<Any>()
     val inputOrder get()=if(incoming!=null && blend>=.5f)next else base
 
-    fun desired(windows: List<Window>): List<Any> {
+    fun desired(windows: List<Window>, background: Set<Any> = emptySet()): List<Any> {
         val live=windows.associateBy {it.id}
         near.removeAll {(normal,pin) ->live[normal]?.pinned!=false || live[pin]?.pinned!=true}
         val pins=windows.filter {it.pinned}
@@ -40,6 +40,7 @@ internal class ModelWindowStack {
             buckets[passed]+=window.id
         }
         return buildList {
+            addAll(background)
             addAll(buckets[0])
             pins.forEachIndexed {index,pin ->add(pin.id);addAll(buckets[index+1])}
         }

@@ -285,9 +285,9 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `ShellLayoutDividers` 删除，`SHARED_SEPARATOR` 与 `legalWidthCells/legalHeightCells` 一并移除；列宽/高度只由焦点成员四角联合编辑与菜单按钮完成。
 - `ShellComponents` 的 `FREE_FRAME`/`MEMBER_RESIZE` 仅对 `selected` 管理成员在整理/捕获中曝光；`ShellWindowFrame` 只改基线 alpha，保留 `26818c8` 的角/DRAG 原始命中当帧切换和边线点阵阻尼。`Arrange` 进入整理时选中当前活动成员或第一个活动成员，整理态确认点击成员切焦点，不再触发居中。
 - `Move` 携带来源列宽；新列沿用来源列宽，既有列沿用共同宽度，成员高度保持来源槽位。
-- `ShellDesktopCardKind.SNAP_GRID` 现为**整条可见行只有一张**静态点阵卡，按 committed plan 的行包络和 `ShellCurvedViewport` 弧位求解；`ShellSnapGridContent` 用缓存点批一次 `drawPoints` 画 `.04m` 格点，目标高亮只改颜色/alpha，不放大点半径。卡片在整理期间预建，宽高和 pose 不随手势 preview 改变；缩放时背后的网格因此保持静止，不再出现每窗一份、随列宽改变点距的网格。
+- 网格改由场景网格 `ShellSnapSurface` 承担：整条可见行按 `ShellCurvedViewport.rowTransform/surface` 在真实曲面上生成一个由小切向四点面片组成的 `.04m` 网格；基础网格和当前目标高亮各一个 GPU `MeshResource`/`ModelComponent`，不创建 AttachmentPanel、不参与输入，也不使用一张切线平面。基础网格只在 committed plan 变化时重建；手势期只重建目标格高亮，点径不变。它通过 `ModelWindowLayers` 的专用 background family 排在真实窗口之前。
 - `ShellDesktopCardContent` 只在 `active` 时组合内容和创建 raster；未活动的 AttachmentPanel 保留挂载但无 preview 内容。设备日志显示手势启动约 80ms 时系统新增/移除一个 1024×896 的 `SpaceWindowInfo`，焦点变化取消 `RAY_BASED_PINCH`；`onWindowFocusChanged` 不再把焦点变化当作 pointer terminal，正在进行的拖动/缩放由 ACTION_CANCEL、生命周期和租约结束，避免预览卡改变焦点时把拖动截断。
-- 新增纯 `ShellTiledDragTarget`：按被拖槽位中心与目标列 rect 解析插入点，带 `.025m` 边界滞回；TILED 拖动时真实窗跟手，候选计划只移动其它真实成员，目标槽位显示 `desktop-card-drag-ghost-*` 灰色候选。
+- 新增纯 `ShellTiledDragTarget`：手势首次明确移动锁定水平/垂直轴。水平命中另一单成员列时返回 `Swap`，由 `SwapTiledMember` 交换两列位置；只有垂直轴才解析列内插入索引。拖出行外返回无目标，release 取消回原槽，不再隐式追加列。`Move` 仍保留给菜单/显式插入命令；TILED 拖动时真实窗跟手，其它真实成员平滑让位。
 - `ShellTilingLayout.previewSpan` 用 committed geometry 生成连续宽高 rect，夹到释放合法范围并复用 `reproject`；`SpanEdit` 捕获 facts，`ShellScalarMotion` 阻尼邻位让位，`previewSpan` 仅在平滑值变化超过 `3mm` 时重算；`gridHighlight` 使用 `snapSpanCells` 的整数目标，松手一次提交。
 - PICO Spatial SDK 6.1 性能语料核对：90Hz/11ms 帧预算、2D UI 过多 View Attachments/透明效果、Compose 高频状态写入与帧工作争用；因此网格卡仅手势期存在、卡位姿只走 `ShellFrameScheduler`、不新增第二个 drag recognizer。6.1 语料不是目标 6.3 真机通过证据。
 
@@ -306,7 +306,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - 目标测试新增：同行 TILED `Select` 提交焦点旋转且列宽不变；Move 预览必须能投影目标 GHOST。既有无界测试夹具中无效的零列宽/超容量高度已修正。
 
 - 管理成员矩形现在始终包含固定 `FREE_SIDE_M` 的 frame/corner 预留，不再只按正文宽度决定列宽；窄窗和宽窗的相邻列真实边缘间距保持 `.04m`，避免焦点框在窄窗前互相叠压。该预留只加在水平方向，行高/高度分配合同不变。
-- 验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 75 项通过（新增窄窗固定包络间距用例）。Debug APK 96368569 字节，SHA-256 `c09ca637769f9a0049b424e806170cc9673e2e46f14dcf07769d3c0c006d52a8`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 23:44:08）。安装后未启动应用、未注入输入或截图；整行静态网格、焦点切换、移动吸附、换位动画与窄窗间距均待用户手测，不提升 Release/G0～G6。
+- 验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 全量 **588** 项通过；新增水平交换与窄窗包络间距用例。Debug APK 96370385 字节，SHA-256 `5578041ef875c18656e6770872b38ebc60bf277a94daa056e04a5f19820d3ca1`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-13 00:01:54）。安装后未启动应用、未注入输入或截图；真实曲面网格、水平交换手感、垂直叠放、拖出行外回弹与焦点切换均待用户手测，不提升 Release/G0～G6。
 
 ## 验收映射与当前证据分级
 
