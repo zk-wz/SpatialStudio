@@ -299,10 +299,10 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `ShellDesktopController.Select` 对 TILED 成员不再走 `stateOnly`。同行选择也提交 `ShellNavigation(center=id)` 的 viewport-only 计划，由 `ShellTilingLayout.reproject` 更新 `focusU` 并经 `submitRow` 动画；列宽/高度不重解。跨工作区选择同时切换 `activeRow`，仍立即提交而非留预览。聚焦任务内选择保持 state-only，不因成员点击重排。
 - `Arrange` 命令携带 `selected`；`ShellSceneController` 在进入整理时把真实输入焦点 `scene.focused` 传给控制器，控制器仅在其属于活动行时采用，否则回退到既有选中/首个活动成员。边框与当前输入焦点不再依赖可能过期的 desktop `selected`。
 - 拖动预览路径补齐可空投影：`shellDesktopEnvelopePose` 在槽位、geometry、position/arc 或曲面投影不可得时返回 null，候选/目标 GHOST 跳过而不是 `checkNotNull` 崩溃；无有效目标卡几何的 spec 不再创建或更新卡片。拖动解析缺失行索引时取消预览而非 `getValue` 抛错。
-- `SNAP_GRID` 改为 `drawWithCache` 内缓存 `FloatArray` 点批，一次 `drawPoints` 画基准点、一次画高亮带；仍按真实 `.04m` 格距和曲面投影，不建逐点 Entity，也避开运行期 AGSL 编译依赖。
+- 设备崩溃栈已确认：旧包在首张网格卡调用 `RuntimeShader.setColorUniform("dotColor")` 时抛 `IllegalArgumentException: attempting to set a color uniform using the non-color specific APIs: dotColor 10`（`ShellDesktopPreview.kt:157`），所以先看不到网格即闪退。`SNAP_GRID` 已改为 `drawWithCache` 内缓存 `FloatArray` 点批，一次 `drawPoints` 画基准点、一次画高亮带；仍按真实 `.04m` 格距和曲面投影，不建逐点 Entity，也不依赖运行期 AGSL。
 - 目标测试新增：同行 TILED `Select` 提交焦点旋转且列宽不变；Move 预览必须能投影目标 GHOST。既有无界测试夹具中无效的零列宽/超容量高度已修正。
 
-验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96357261 字节，SHA-256 `a1389325de5533de12d726b3cdbd3c83371fad8c6544db60b79da23bc93566e1`。当前设备未连接，本轮未抓取崩溃 logcat、未安装新 APK、未启动应用或截图；上一条验证中的旧 APK 只构建未安装，复测前必须确认安装的是本版本。闪退根因仍需用户复测或提供 `logcat -b crash` 确认，不能仅凭静态修复宣称已解决。
+验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96357261 字节，SHA-256 `a1389325de5533de12d726b3cdbd3c83371fad8c6544db60b79da23bc93566e1`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 22:45:19）。安装后未启动应用、未注入输入或截图；焦点边框、焦点切换、拖动换位、GHOST 落点、网格高亮与手感仍待用户手测。旧栈已证明拖动闪退根因，但不能替代新包验收。
 
 ## 验收映射与当前证据分级
 

@@ -8138,3 +8138,17 @@ bash SpatialStudio/gradlew -p SpatialStudio :app:assembleDebug checkModuleBounda
 - 未使用实体 pinch、已取得工作台全宽胶囊的 Host 栅格但未取得头显最终光学合成、未验证注视光标实际观感、未走完自由窗菜单的完整预览/应用路径；这些仍待用户手测。
 
 构建与安装：窗口 host 全量 JVM 测试、Debug assemble、模块边界通过；APK 96071826 字节，SHA-256 `67672d364e14d2416910904421f60fc0af95379a3fab7b5d1a14e72d678500c9`，通过既有 Windows ADB 桥保留数据不启动安装。设备证据只保留在忽略的 `tmp/device/`；未清除用户数据、rootfs 或其它应用窗口。Release、模拟器和完整 G0～G6 不在本轮。
+
+## 整理态拖动 AGSL 色值 uniform 崩溃与修复
+
+2026-11-12，目标 Swan（PB331XPGL6150029G）、Debug APK、PICO OS 6.3.0。用户报告两端合并后的无界桌面进入整理时拖动成员闪退，且吸附网格未出现。当时设备未连接，无法取栈；设备重新连接后读取 `logcat -b crash -d`，确认崩溃发生在旧包的吸附网格 AGSL：
+
+```text
+java.lang.IllegalArgumentException: attempting to set a color uniform using the non-color specific APIs: dotColor 10
+  at android.graphics.RuntimeShader.setColorUniform(RuntimeShader.java:332)
+  at com.zkwz.spatialstudio.windowhost.ShellDesktopPreviewKt.ShellSnapGridContent$... (ShellDesktopPreview.kt:157)
+```
+
+这是旧包 `RuntimeShader` 的 `dotColor` uniform 类型与 `setColorUniform` 不匹配，发生在第一张 `SNAP_GRID` 卡绘制时，因此用户先看不到网格即闪退；不是 PRoot、Guest 或窗口内容故障。随后代码已移除该 `RuntimeShader`，改为 `drawWithCache` 内缓存 `FloatArray` 点批，一次 `drawPoints` 画基准点、一次画高亮带；同时补齐拖动 GHOST 的不可投影槽位/geometry 空值保护。当前 APK 96357261 字节、SHA-256 `a1389325de5533de12d726b3cdbd3c83371fad8c6544db60b79da23bc93566e1`，已保留数据不启动安装，安装时间 2026-11-12 22:45:19。
+
+未启动应用、未注入输入、未截图，当前修复后的焦点边框、焦点切换、拖动换位与网格光学仍待用户手测；旧栈只证明旧包崩溃根因，不证明新包已验收。Device 的相机服务同期 tombstone 与本应用无关，不纳入本结论。

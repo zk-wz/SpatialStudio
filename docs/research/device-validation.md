@@ -671,3 +671,5 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 - 2026-11-03：[环境版本兼容与Debug仅安装](device-validation-phase6.md#环境版本兼容与debug仅安装)：Debug构建、静态资产与保留数据仅安装通过，原下载/安装运行待用户手测；无新增运行Gate。
 
 2026-11-04：[初始化共享缓存被PICO关联启动策略拒绝](device-validation-phase6.md#初始化共享缓存被pico关联启动策略拒绝)记录用户打开即失败及系统明确拒绝跨包Provider启动；改为无代码静态资源包，Debug与资源包仅安装，三份公开归档按验证包UID完整读回摘要匹配；产品资源API导入和初始化待用户手测，未启动或运行Guest。
+
+- 2026-11-12：[整理态拖动 AGSL 色值 uniform 崩溃与修复](device-validation-phase6.md#整理态拖动-agsl-色值-uniform-崩溃与修复)：旧包 `RuntimeShader.setColorUniform(dotColor)` 在首张 SNAP_GRID 绘制时抛 `IllegalArgumentException`，与 PRoot/Guest 无关；当前改为缓存点批 `drawPoints`，已保留数据不启动安装，焦点/拖动与网格待用户手测。
