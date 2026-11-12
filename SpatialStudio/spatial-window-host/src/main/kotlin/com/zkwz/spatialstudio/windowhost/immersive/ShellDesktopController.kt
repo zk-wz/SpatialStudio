@@ -151,7 +151,10 @@ internal class ShellDesktopController(
                 }
                 target = insert(moveBase(source, ids, command.destination), ids, command.destination, actual, anchor, slots, columns)
                     ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids)
-                navigation = ShellNavigation(reveal = ids.first())
+                // A structural move must not rotate or recenter the row. The user is moving a body;
+                // only an explicit Center/Navigate command owns viewport focus. Keeping the current
+                // focusU also makes the drag preview stable while the target slot changes.
+                navigation = null
             }
             is ShellDesktopCommand.Remove -> {
                 val ids = command.ids.distinct()

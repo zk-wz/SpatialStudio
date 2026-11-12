@@ -64,8 +64,10 @@ class ShellDesktopCardsTest {
         assertEquals(3, specs.count { it.kind == ShellDesktopCardKind.SNAP_GRID })
         val target = specs.single { it.gridHighlight != null }
         assertEquals(targetColumn.id, target.gridHighlight!!.column)
-        assertEquals(30 * ShellDesktopDefaults.CELL_M.toFloat(), target.widthM, 1e-4f)
-        assertEquals(ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M.toFloat(), target.heightM, 1e-4f)
+        assertEquals((30 + 2 * SHELL_SNAP_GRID_PADDING_CELLS) * ShellDesktopDefaults.CELL_M.toFloat(),
+            target.widthM, 1e-3f)
+        assertEquals((ShellDesktopDefaults.ROW_HEIGHT + 2 * SHELL_SNAP_GRID_PADDING_CELLS) *
+            ShellDesktopDefaults.CELL_M.toFloat(), target.heightM, 1e-3f)
         assertTrue(specs.all { it.key != null })
     }
 

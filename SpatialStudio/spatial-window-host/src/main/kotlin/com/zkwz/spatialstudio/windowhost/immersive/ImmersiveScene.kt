@@ -814,6 +814,9 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
      * another control, the body or a Guest contact keeps its capture.
      */
     internal fun releaseFramePart(window: ModelWindow,control: ModelControl) {
+        // A transient exposure change (frameReady can drop while a managed span draft is active)
+        // must not revoke the physical gesture that already owns this exact control.
+        if (shell.ownsFrameGesture(window.id, control)) return
         val press=controlPress
         if(press!=null && press.second.window===window && press.second.control==control) {
             releaseControlPress()

@@ -197,7 +197,21 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         return value
     }
     fun applyPreview(): ShellCommandResult = preview?.let { request(ShellDesktopCommand.Apply(it.first)) } ?: ShellCommandResult.Unchanged
-    fun cancelPreview() { request(ShellDesktopCommand.Cancel); candidate = null; previewMembers = emptySet(); restoreTargets() }
+    /**
+     * Cancels a preview without reclaiming the body that owns an active direct gesture. The dragged
+     * member is following the hand through editLease; restoring its committed pose here would
+     * overwrite that lease and make a resize/move stop after the first few centimetres.
+     */
+    fun cancelPreview(skip: WindowId? = null) {
+        request(ShellDesktopCommand.Cancel)
+        candidate = null
+        previewMembers = emptySet()
+        restoreTargets(skip)
+    }
+    /** True while this exact frame control owns the current physical gesture. */
+    fun ownsFrameGesture(id: WindowId, control: ModelControl): Boolean =
+        spanEdit?.let { it.id == id && it.control == control } == true ||
+            grabbed?.let { it.window.id == id && it.control == control } == true
     fun target(id: WindowId): ShellPose? = plan?.windows?.get(id)?.pose ?: scene.windows[id]?.takeIf { it.placed }?.shellPose()
         ?: metadata.get(id,ShellMetadata.presentation)?.let(::resolvePresentation)
     private fun resolvePresentation(memory: ShellPresentationMemory): ShellPose =
@@ -686,10 +700,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         preview = null
         previewMembers = emptySet()
     }
-    private fun restoreTargets() {
+    private fun restoreTargets(skip: WindowId? = null) {
         val current = plan ?: return
         val targets=ArrayList<ShellTransitionTarget>()
         for((id,window) in scene.windows) {
+            if (id == skip) continue
             val target=current.windows[id]?:continue
             if(target.interactive && target.pose!=null) {
                 window.applyDesktopFade(target.edgeFade)
@@ -969,7 +984,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val destination=ShellTiledDragTarget.destination(row,current,hit.window.id,
             center.x.toDouble(),center.y.toDouble(),candidate as? ShellDestination.Workspace)
         if(destination==null) {
-            cancelPreview();candidate=null;dragGhost=null;gridHighlight=null
+            // No topology target yet: keep the dragged body on its direct lease and restore only
+            // the neighbours that a previous candidate moved.
+            cancelPreview(skip=hit.window.id);candidate=null;dragGhost=null;gridHighlight=null
             return
         }
         if(destination==candidate && preview!=null)return
@@ -988,7 +1005,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 ShellGridHighlight(targetOwner.column,targetColumn.widthCells,targetSlot.heightCells,rect.top.toFloat())
             else null
         } else if(value is ShellCommandResult.Rejected || value==ShellCommandResult.Unchanged) {
-            cancelPreview();candidate=null;dragGhost=null;gridHighlight=null
+            cancelPreview(skip=hit.window.id);candidate=null;dragGhost=null;gridHighlight=null
         }
     }
     /**

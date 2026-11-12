@@ -110,6 +110,8 @@ internal fun ShellSnapGridContent(card: ShellDesktopCard, raster: ModelHostRaste
                 val highlightRadius = (radius * 1.8f).coerceIn(1.2f, 2.4f)
                 var highlightTop = 0f
                 var highlightBottom = 0f
+                var highlightLeft = 0f
+                var highlightRight = 0f
                 val hasHighlight = highlight != null
                 if (highlight != null) {
                     val topPx = ((heightM / 2f - highlight.topM) / heightM * size.height)
@@ -117,8 +119,12 @@ internal fun ShellSnapGridContent(card: ShellDesktopCard, raster: ModelHostRaste
                     val bottomM = highlight.topM - highlight.heightCells * ShellDesktopDefaults.CELL_M.toFloat()
                     val bottomPx = ((heightM / 2f - bottomM) / heightM * size.height)
                         .coerceIn(0f, size.height)
+                    val leftPx = size.width / 2f + highlight.leftM / widthM * size.width
+                    val rightPx = leftPx + highlight.widthCells * ShellDesktopDefaults.CELL_M.toFloat() / widthM * size.width
                     highlightTop = minOf(topPx, bottomPx)
                     highlightBottom = maxOf(topPx, bottomPx)
+                    highlightLeft = leftPx.coerceIn(0f, size.width)
+                    highlightRight = rightPx.coerceIn(0f, size.width)
                 }
                 // One cached command list: dots are submitted as two drawPoints calls per card,
                 // never as entities or per-frame allocations. A null highlight keeps one batch.
@@ -128,7 +134,8 @@ internal fun ShellSnapGridContent(card: ShellDesktopCard, raster: ModelHostRaste
                 while (y <= size.height) {
                     var x = spacingX / 2f
                     while (x <= size.width) {
-                        if (hasHighlight && y >= highlightTop && y <= highlightBottom) {
+                        if (hasHighlight && y >= highlightTop && y <= highlightBottom &&
+                            x >= highlightLeft && x <= highlightRight) {
                             highlighted += x
                             highlighted += y
                         } else {

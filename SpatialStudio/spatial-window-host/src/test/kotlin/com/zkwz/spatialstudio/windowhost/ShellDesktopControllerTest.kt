@@ -201,6 +201,8 @@ class ShellDesktopControllerTest {
         val column = plan.topology.rows.single().columns.single()
         assertEquals(24, column.widthCells)
         assertEquals(listOf(8, 10), column.members.map { it.heightCells })
+        assertEquals("a structural move must not rotate the row", 0.0,
+            plan.topology.rows.single().focusU, 0.0)
         assertNotNull("the dragged member must have a projectable landing ghost", shellDesktopDragGhostSpec(plan, a))
     }
 

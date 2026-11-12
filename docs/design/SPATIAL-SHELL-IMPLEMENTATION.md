@@ -285,7 +285,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `ShellLayoutDividers` 删除，`SHARED_SEPARATOR` 与 `legalWidthCells/legalHeightCells` 一并移除；列宽/高度只由焦点成员四角联合编辑与菜单按钮完成。
 - `ShellComponents` 的 `FREE_FRAME`/`MEMBER_RESIZE` 仅对 `selected` 管理成员在整理/捕获中曝光；`ShellWindowFrame` 只改基线 alpha，保留 `26818c8` 的角/DRAG 原始命中当帧切换和边线点阵阻尼。`Arrange` 进入整理时选中当前活动成员或第一个活动成员，整理态确认点击成员切焦点，不再触发居中。
 - `Move` 携带来源列宽；新列沿用来源列宽，既有列沿用共同宽度，成员高度保持来源槽位。
-- `ShellDesktopCardKind.SNAP_GRID` 按可见列生成贴合曲面的点阵卡；`ShellSnapGridContent` 用缓存点批一次 `drawPoints` 画 `.04m` 格点与目标高亮，不再依赖 AGSL 运行时编译。网格卡只在 TILED 拖动/缩放手势期间存在，静置整理不创建；最多 focus±2 五张，不创建逐点 Entity。
+- `ShellDesktopCardKind.SNAP_GRID` 按可见列生成贴合曲面的点阵卡；`ShellSnapGridContent` 用缓存点批一次 `drawPoints` 画 `.04m` 格点与目标高亮，不再依赖 AGSL 运行时编译。网格卡在列四周扩展两个整格（`.08m`）作为可见围边，否则不透明窗口会完全遮住与列等宽的卡片；目标高亮仍按真实目标列 span 和曲面弧位计算。网格卡只在 TILED 拖动/缩放手势期间存在，静置整理不创建；最多 focus±2 五张，不创建逐点 Entity。
 - 新增纯 `ShellTiledDragTarget`：按被拖槽位中心与目标列 rect 解析插入点，带 `.025m` 边界滞回；TILED 拖动时真实窗跟手，候选计划只移动其它真实成员，目标槽位显示 `desktop-card-drag-ghost-*` 灰色候选。
 - `ShellTilingLayout.previewSpan` 用 committed geometry 生成连续宽高 rect，夹到释放合法范围并复用 `reproject`；`SpanEdit` 捕获 facts，`ShellScalarMotion` 阻尼邻位让位，`previewSpan` 仅在平滑值变化超过 `3mm` 时重算；`gridHighlight` 使用 `snapSpanCells` 的整数目标，松手一次提交。
 - PICO Spatial SDK 6.1 性能语料核对：90Hz/11ms 帧预算、2D UI 过多 View Attachments/透明效果、Compose 高频状态写入与帧工作争用；因此网格卡仅手势期存在、卡位姿只走 `ShellFrameScheduler`、不新增第二个 drag recognizer。6.1 语料不是目标 6.3 真机通过证据。
@@ -300,9 +300,10 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `Arrange` 命令携带 `selected`；`ShellSceneController` 在进入整理时把真实输入焦点 `scene.focused` 传给控制器，控制器仅在其属于活动行时采用，否则回退到既有选中/首个活动成员。边框与当前输入焦点不再依赖可能过期的 desktop `selected`。
 - 拖动预览路径补齐可空投影：`shellDesktopEnvelopePose` 在槽位、geometry、position/arc 或曲面投影不可得时返回 null，候选/目标 GHOST 跳过而不是 `checkNotNull` 崩溃；无有效目标卡几何的 spec 不再创建或更新卡片。拖动解析缺失行索引时取消预览而非 `getValue` 抛错。
 - 设备崩溃栈已确认：旧包在首张网格卡调用 `RuntimeShader.setColorUniform("dotColor")` 时抛 `IllegalArgumentException: attempting to set a color uniform using the non-color specific APIs: dotColor 10`（`ShellDesktopPreview.kt:157`），所以先看不到网格即闪退。`SNAP_GRID` 已改为 `drawWithCache` 内缓存 `FloatArray` 点批，一次 `drawPoints` 画基准点、一次画高亮带；仍按真实 `.04m` 格距和曲面投影，不建逐点 Entity，也不依赖运行期 AGSL。
+- 输入租期与组件曝光分离：`ShellSceneController.ownsFrameGesture` 标记当前物理手势控制的成员/边角；`ImmersiveScene.releaseFramePart` 对该租期直接返回，不因 `frameReady` 在 span 草稿期间下降而取消捏合。预览取消 `restoreTargets(skip=dragged)` 跳过仍在直接租约上的被拖成员，避免其被提交布局回拉；`Move` 不再设置 `navigation`，结构移动不触发整行旋转或重新居中。
 - 目标测试新增：同行 TILED `Select` 提交焦点旋转且列宽不变；Move 预览必须能投影目标 GHOST。既有无界测试夹具中无效的零列宽/超容量高度已修正。
 
-验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96357261 字节，SHA-256 `a1389325de5533de12d726b3cdbd3c83371fad8c6544db60b79da23bc93566e1`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 22:45:19）。安装后未启动应用、未注入输入或截图；焦点边框、焦点切换、拖动换位、GHOST 落点、网格高亮与手感仍待用户手测。旧栈已证明拖动闪退根因，但不能替代新包验收。
+验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96359577 字节，SHA-256 `afbb737b00532e472782d1388016577f5b297ad3fdc8e6b2b356d30d534a5921`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 22:59:22）。安装后未启动应用、未注入输入或截图；焦点边框、持续捏合拖动、换位/缩放让位、GHOST 落点、网格可见性与手感仍待用户手测。旧栈已证明拖动闪退根因，但不能替代新包验收。
 
 ## 验收映射与当前证据分级
 
