@@ -4,7 +4,7 @@ internal enum class ShellComponentRole { FREE_WINDOW, MANAGED_MEMBER, MANAGED_RE
 internal enum class ShellComponentExposure { NONE, DISCOVERY, VISUAL_ONLY, INTERACTIVE }
 internal enum class ShellComponentKind {
     BODY, FREE_FRAME, FREE_TOOLBAR, WINDOW_HANDLE, WINDOW_ACTIONS, MEMBER_ACTIONS, MEMBER_RESIZE,
-    REGION_NAVIGATION, REGION_MENU, REGION_HANDLE, SHARED_SEPARATOR, OPTIONAL_TOOL, REQUIRED_PANEL, PREVIEW,
+    REGION_NAVIGATION, REGION_MENU, REGION_HANDLE, OPTIONAL_TOOL, REQUIRED_PANEL, PREVIEW,
 }
 internal data class ShellComponentContext(
     val role: ShellComponentRole, val ready: Boolean, val visible: Boolean, val selected: Boolean = false,
@@ -64,11 +64,16 @@ internal class ShellComponents : AutoCloseable {
             } else ShellComponentExposure.NONE
             val exposed = when (kind) {
                 ShellComponentKind.BODY -> role != ShellComponentRole.MANAGED_REGION
-                ShellComponentKind.FREE_FRAME, ShellComponentKind.FREE_TOOLBAR -> role == ShellComponentRole.FREE_WINDOW
+                ShellComponentKind.FREE_TOOLBAR -> role == ShellComponentRole.FREE_WINDOW
+                ShellComponentKind.FREE_FRAME ->
+                    role == ShellComponentRole.FREE_WINDOW ||
+                        role == ShellComponentRole.MANAGED_MEMBER &&
+                        (state.arranging || state.captured) && (state.selected || state.captured)
                 ShellComponentKind.WINDOW_HANDLE -> role == ShellComponentRole.FREE_WINDOW || role == ShellComponentRole.MANAGED_MEMBER
                 ShellComponentKind.MEMBER_RESIZE ->
                     role == ShellComponentRole.FREE_WINDOW ||
-                        role == ShellComponentRole.MANAGED_MEMBER && (state.arranging || state.captured)
+                        role == ShellComponentRole.MANAGED_MEMBER &&
+                        (state.arranging || state.captured) && (state.selected || state.captured)
                 ShellComponentKind.WINDOW_ACTIONS -> when (role) {
                     ShellComponentRole.FREE_WINDOW -> true
                     ShellComponentRole.MANAGED_MEMBER -> true
@@ -77,7 +82,6 @@ internal class ShellComponents : AutoCloseable {
                 ShellComponentKind.MEMBER_ACTIONS -> role == ShellComponentRole.MANAGED_MEMBER && (state.selected || state.arranging)
                 ShellComponentKind.REGION_NAVIGATION, ShellComponentKind.REGION_MENU,
                 ShellComponentKind.REGION_HANDLE -> role == ShellComponentRole.MANAGED_REGION
-                ShellComponentKind.SHARED_SEPARATOR -> role == ShellComponentRole.MANAGED_REGION && state.arranging
                 ShellComponentKind.OPTIONAL_TOOL -> role == ShellComponentRole.FREE_WINDOW || state.selected || state.captured
                 ShellComponentKind.REQUIRED_PANEL -> role != ShellComponentRole.MANAGED_REGION
                 ShellComponentKind.PREVIEW -> false
@@ -95,10 +99,9 @@ internal class ShellComponents : AutoCloseable {
                 kind == ShellComponentKind.WINDOW_HANDLE -> state.handleReady
                 // The region pill certifies its own GPU commit; navigation/menu rasters never gate it.
                 kind == ShellComponentKind.REGION_HANDLE -> state.handleReady
-                kind == ShellComponentKind.MEMBER_RESIZE -> state.frameReady || state.captured
+                kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.MEMBER_RESIZE ->
+                    state.frameReady || state.captured
                 kind == ShellComponentKind.WINDOW_ACTIONS -> state.frameReady
-                role == ShellComponentRole.FREE_WINDOW &&
-                    (kind == ShellComponentKind.FREE_FRAME || kind == ShellComponentKind.WINDOW_ACTIONS) -> state.frameReady
                 else -> state.ready
             }
             if (!ready) {

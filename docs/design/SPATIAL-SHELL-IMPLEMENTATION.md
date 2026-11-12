@@ -278,6 +278,20 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 验证：`:spatial-window-host:testDebugUnitTest`（`ModelFamilyFeatherTest`、`ShellFrameHighlightTest`）、`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries`通过；APK 96348057字节，SHA-256 `00a281ad…`，已保留数据不启动安装。未启动应用、未注入输入或截图；四窗流畅度、冻结档位与高亮手感待用户手测。
 
+## 2026-11-11 整理交互重构：焦点边框、拖拽换位与吸附网格
+
+按用户要求移除整理态矩形分隔条，改为焦点成员独占点阵边线与四角，并加入跟手换位、目标 GHOST、连续缩放让位和手势期吸附网格。实现与边界：
+
+- `ShellLayoutDividers` 删除，`SHARED_SEPARATOR` 与 `legalWidthCells/legalHeightCells` 一并移除；列宽/高度只由焦点成员四角联合编辑与菜单按钮完成。
+- `ShellComponents` 的 `FREE_FRAME`/`MEMBER_RESIZE` 仅对 `selected` 管理成员在整理/捕获中曝光；`ShellWindowFrame` 只改基线 alpha，保留 `26818c8` 的角/DRAG 原始命中当帧切换和边线点阵阻尼。`Arrange` 进入整理时选中当前活动成员或第一个活动成员，整理态确认点击成员切焦点，不再触发居中。
+- `Move` 携带来源列宽；新列沿用来源列宽，既有列沿用共同宽度，成员高度保持来源槽位。
+- `ShellDesktopCardKind.SNAP_GRID` 按可见列生成贴合曲面的点阵卡；`ShellSnapGridContent` 用缓存 AGSL 画 `.04m` 格点与目标高亮。网格卡只在 TILED 拖动/缩放手势期间存在，静置整理不创建；最多 focus±2 五张，不创建逐点 Entity。
+- 新增纯 `ShellTiledDragTarget`：按被拖槽位中心与目标列 rect 解析插入点，带 `.025m` 边界滞回；TILED 拖动时真实窗跟手，候选计划只移动其它真实成员，目标槽位显示 `desktop-card-drag-ghost-*` 灰色候选。
+- `ShellTilingLayout.previewSpan` 用 committed geometry 生成连续宽高 rect，夹到释放合法范围并复用 `reproject`；`SpanEdit` 捕获 facts，`ShellScalarMotion` 阻尼邻位让位，`previewSpan` 仅在平滑值变化超过 `3mm` 时重算；`gridHighlight` 使用 `snapSpanCells` 的整数目标，松手一次提交。
+- PICO Spatial SDK 6.1 性能语料核对：90Hz/11ms 帧预算、2D UI 过多 View Attachments/透明效果、Compose 高频状态写入与帧工作争用；因此网格卡仅手势期存在、卡位姿只走 `ShellFrameScheduler`、不新增第二个 drag recognizer。6.1 语料不是目标 6.3 真机通过证据。
+
+验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries` 通过；Debug APK 96356613 字节，SHA-256 `5ba0e6a3a8686b2f577fa9d209450b1c672347690df7694c2c12921a2dff2530`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未运行 JVM 测试、未启动应用、未注入输入或截图；焦点切换、跟手换位、GHOST 落点、缩放让位、网格高亮与手感均待用户手测，不提升 Release/G0～G6。
+
 ## 验收映射与当前证据分级
 
 下表对照当前实现；“主机/运行”栏的既有证据只属于所链接的历史成品，不是本轮测试通过数。当前[朝向、抓拖、尺寸反馈与全展开修订](../research/device-validation-phase6.md#无界初始朝向抓拖与全窗展开修复)仅完成Rust/Kotlin回归源码编译、Debug/模块边界及保留数据不启动安装，运行和光学未验证；历史局部投影不能证明新全展开合同。尤其不把命令accepted、几何就绪或合成输入当作物理验收。

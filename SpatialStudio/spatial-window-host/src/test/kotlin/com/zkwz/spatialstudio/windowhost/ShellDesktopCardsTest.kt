@@ -37,7 +37,6 @@ class ShellDesktopCardsTest {
         val specs = shellDesktopCandidateSpecs(preview)
         val ghosts=specs.filter {it.kind==ShellDesktopCardKind.GHOST}
         assertEquals(listOf(a, b), ghosts.map { it.windowId })
-        assertEquals(1,specs.count {it.kind==ShellDesktopCardKind.GRID})
         assertTrue(ghosts.all { it.pose.scale == 1f })
     }
 
@@ -46,8 +45,38 @@ class ShellDesktopCardsTest {
             affected = linkedSetOf(a, b))
         val specs = shellDesktopCandidateSpecs(preview, existing = setOf(a))
         assertEquals(listOf(b), specs.filter { it.kind == ShellDesktopCardKind.GHOST }.map { it.windowId })
-        // The dot grid still spans every target, including the real member that gives way.
-        assertEquals(1, specs.count { it.kind == ShellDesktopCardKind.GRID })
+    }
+
+    @Test fun snapGridSpecsFollowVisibleColumnsAndHighlightTheTarget() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
+        val snapshot = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED)
+            .withTopology(rows = listOf(desktopRow(1,
+                desktopColumn(1, desktopSlot(a)),
+                desktopColumn(2, desktopSlot(b)),
+                desktopColumn(3, desktopSlot(c)))))
+            .copy(activeRow = ShellWorkspaceId(1))
+        val solved = ShellTilingLayout().plan(ShellLayoutInput(snapshot, snapshot, 0, facts,
+            ShellPose(Vector3.ZERO), DesktopPreferences(horizontalCurvature = 0f, verticalCurvature = 0f)))
+        val plan = (solved as ShellPlanResult.Success).plan
+        val targetColumn = plan.topology.rows.single().columns[1]
+        val top = plan.windows.getValue(b).rect.top.toFloat()
+        val specs = shellDesktopSnapGridSpecs(plan, ShellGridHighlight(targetColumn.id, 30, 12, top))
+        assertEquals(3, specs.count { it.kind == ShellDesktopCardKind.SNAP_GRID })
+        val target = specs.single { it.gridHighlight != null }
+        assertEquals(targetColumn.id, target.gridHighlight!!.column)
+        assertEquals(30 * ShellDesktopDefaults.CELL_M.toFloat(), target.widthM, 1e-4f)
+        assertEquals(ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M.toFloat(), target.heightM, 1e-4f)
+        assertTrue(specs.all { it.key != null })
+    }
+
+    @Test fun dragGhostSpecUsesTheCandidateSlot() {
+        val preview = plan(listOf(planned(a, widthM = 1.2, heightM = .5, pose = pose(2f))),
+            affected = linkedSetOf(a))
+        val spec = shellDesktopDragGhostSpec(preview, a)!!
+        assertEquals(shellDesktopDragGhostKey(a), spec.key)
+        assertEquals(ShellDesktopCardKind.GHOST, spec.kind)
+        assertEquals(1.2f, spec.widthM, 1e-4f)
+        assertEquals(.5f, spec.heightM, 1e-4f)
     }
 
 }

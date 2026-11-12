@@ -216,8 +216,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private var dragStart: ShellPose? = null
     private var dragReference: ShellPose? = null
     private var pendingReference: ShellPose? = null
-    private val dividers by lazy {ShellLayoutDividers(scene,this)}
-    fun ownsControl(entity: Entity)=entity===handle || dividers.owns(entity)
+    fun ownsControl(entity: Entity)=entity===handle
     private var closed = false
 
     private class Carried(val lease: ShellPoseLease, val start: ShellPose)
@@ -315,7 +314,6 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     fun sync(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?) {
         if (closed) return
         val state = scene.shell.desktop.state.value
-        dividers.sync(plan)
         val base = preview ?: plan
         val nextActive = state.mode != ShellDesktopMode.FREEFORM && base != null
         if (active != nextActive) {
@@ -398,10 +396,8 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
      * Every active managed member is carried by the same rigid transform, including its orientation,
      * so the body and shared work reference follow together instead of jumping on release.
      */
-    fun beginDrag(entity: Entity, point: Vector3, mouse: Boolean): Boolean {
+    fun beginDrag(point: Vector3, mouse: Boolean): Boolean {
         if (closed || !active || scene.shell.transitions.preparing) return false
-        // Separators are structural edits and keep their own text-composition protection.
-        if(entity!==handle)return dividers.begin(entity)
         val members = visibleManagedMembers() ?: return false
         val lease = scene.scheduler.acquire(target, ShellPoseDriver.DIRECT) ?: return false
         val carried = ArrayList<Carried>(members.size)
@@ -428,7 +424,6 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     }
 
     fun drag(delta: Vector3) {
-        if(dividers.drag(delta))return
         val lease = dragLease ?: return
         val start = dragStart ?: return
         val viewer=scene.placementPose()?.position?.let {scene.owner.convertPositionFrom(it,null)}?:return
@@ -448,7 +443,6 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
      * whose direct epoch is still ours, before those leases are closed.
      */
     fun endDrag(cancelled: Boolean) {
-        if(dividers.end(cancelled))return
         val lease = dragLease ?: return
         val start = dragStart ?: posedPose
         val carried = memberDrags
@@ -504,7 +498,6 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
      */
     @Suppress("UNUSED_PARAMETER")
     fun tick(time: Long) {
-        dividers.tick()
         if (closed || handleExposure == ShellComponentExposure.NONE || !handleVisual.enabled) return
         presentHandle()
     }
@@ -570,7 +563,6 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     override fun close() {
         if (closed) return
         closed = true
-        dividers.close()
         dragLease?.close()
         dragLease = null
         memberDrags?.forEach { it.lease.close() }

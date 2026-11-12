@@ -306,6 +306,9 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
 
     /** Static baseline of a corner while the region is arranging; tunable visual default. */
     private val ARRANGE_CORNER_ALPHA=.62f
+    /** Sustained dot-border baseline for the one focused managed member. */
+    private val ARRANGE_EDGE_ALPHA=.42f
+    private var arrangeFocus=false
 
     private fun part(control: ModelControl)=parts.firstOrNull {it.control==control}
 
@@ -540,6 +543,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         val movable=movable()
         val resizable=movable && (window.canResize || dragging && active?.isResize==true)
         val arranging=window.managed && scene.shell.desktop.state.value.arranging
+        arrangeFocus=arranging && scene.shell.desktop.state.value.selected==window.id
         // Arranging shows every valid corner; only free discovery suppresses the siblings of the hovered one.
         val onlyCorner=if(arranging)null else hoveredControl?.takeIf {it.isResize}?:proximity?.let {point ->
             metrics?.let {ShellFrameLayout.cornerAt(it,point.x,point.y)}
@@ -608,8 +612,9 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     /** The managed member title handle is a persistent compact affordance; free frames stay discovery-only. */
     private fun baseAlpha(p: Part): Float = when {
         p.control==ModelControl.DRAG && (window.persistent || window.managed) -> 0f
-        // Arranging is a sustained edit mode: every valid corner stays visible without hover.
-        p.corner && window.managed && scene.shell.desktop.state.value.arranging -> ARRANGE_CORNER_ALPHA
+        // Only the focused managed member owns the sustained dot border and four corners.
+        arrangeFocus && p.control!=ModelControl.DRAG && p.control.isMove -> ARRANGE_EDGE_ALPHA
+        arrangeFocus && p.corner -> ARRANGE_CORNER_ALPHA
         else -> p.baseAlpha
     }
 

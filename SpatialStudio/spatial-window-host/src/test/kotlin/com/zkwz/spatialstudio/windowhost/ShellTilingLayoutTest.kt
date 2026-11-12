@@ -365,4 +365,54 @@ class ShellTilingLayoutTest {
         val atD = centeredAt(3)
         assertEquals(true, atD.windows.getValue(ids[1]).edgeFade?.left)
     }
+
+    @Test fun previewSpanPushesFollowingColumnsAndKeepsTopology() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b), c to desktopFact(c))
+        val snapshot = tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a), width = 28),
+            desktopColumn(2, desktopSlot(b), width = 28),
+            desktopColumn(3, desktopSlot(c), width = 28)))
+        val committed = (plan(snapshot, facts) as ShellPlanResult.Success).plan
+        val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
+        val draft = ShellSpanPreview(a, 30 * ShellDesktopDefaults.CELL_M.toFloat(),
+            10 * ShellDesktopDefaults.CELL_M.toFloat())
+        val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
+            as ShellPlanResult.Success).plan
+        assertTrue(preview.topology === committed.topology)
+        assertEquals(28, preview.topology.rows.single().columns.first().widthCells)
+        assertEquals(30 * ShellDesktopDefaults.CELL_M, preview.windows.getValue(a).rect.width, 1e-4)
+        assertTrue(preview.windows.getValue(b).rect.left > committed.windows.getValue(b).rect.left)
+    }
+
+    @Test fun previewSpanHeightPushesLowerMembersAndClampsCapacity() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
+        val snapshot = tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)))
+        val committed = (plan(snapshot, facts) as ShellPlanResult.Success).plan
+        val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
+        val draft = ShellSpanPreview(a, 28 * ShellDesktopDefaults.CELL_M.toFloat(),
+            12 * ShellDesktopDefaults.CELL_M.toFloat())
+        val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
+            as ShellPlanResult.Success).plan
+        val fact = facts.getValue(a)
+        val bodyHeight = preview.windows.getValue(a).rect.height - fact.topExtentM - fact.accessoryBottomM
+        assertEquals(12 * ShellDesktopDefaults.CELL_M, bodyHeight, 1e-4)
+        assertTrue(preview.windows.getValue(b).rect.bottom < committed.windows.getValue(b).rect.bottom)
+    }
+
+    @Test fun previewSpanContentSizeFollowsDraft() {
+        val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
+        val snapshot = tiled(desktopRow(1,
+            desktopColumn(1, desktopSlot(a), width = 28),
+            desktopColumn(2, desktopSlot(b), width = 28)))
+        val committed = (plan(snapshot, facts) as ShellPlanResult.Success).plan
+        val input = ShellLayoutInput(committed.topology, committed.topology, 0, facts, reference, flat)
+        val draft = ShellSpanPreview(a, 30 * ShellDesktopDefaults.CELL_M.toFloat(),
+            12 * ShellDesktopDefaults.CELL_M.toFloat())
+        val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
+            as ShellPlanResult.Success).plan
+        val size = preview.windows.getValue(a).size
+        assertEquals((30 * ShellDesktopDefaults.CELL_M * 400).toInt(), size.width)
+        assertEquals((12 * ShellDesktopDefaults.CELL_M * 400).toInt(), size.height)
+    }
 }

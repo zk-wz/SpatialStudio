@@ -40,8 +40,12 @@ internal class ShellDesktopController(
         // State/keys below never read the full fact map, plan a layout or rebuild the topology index.
         when (command) {
             is ShellDesktopCommand.Arrange -> {
-                if (source.mode == ShellDesktopMode.FREEFORM || source.arranging == command.enabled) return ShellCommandResult.Unchanged
-                return stateOnly(source.copy(arranging = command.enabled))
+                if (source.mode == ShellDesktopMode.FREEFORM) return ShellCommandResult.Unchanged
+                val active = source.activeMembers()
+                val selected = if (command.enabled) source.selected?.takeIf { it in active } ?: active.firstOrNull()
+                    else source.selected
+                if (source.arranging == command.enabled && source.selected == selected) return ShellCommandResult.Unchanged
+                return stateOnly(source.copy(arranging = command.enabled, selected = selected))
             }
             is ShellDesktopCommand.Overview -> {
                 if (source.mode == ShellDesktopMode.FREEFORM || source.overview == command.enabled) return ShellCommandResult.Unchanged
@@ -135,8 +139,12 @@ internal class ShellDesktopController(
                 manageable(ids)?.let { return it }
                 if (ids.any { it !in source.membership }) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids)
                 val slots = HashMap<WindowId, ShellSlot>()
-                for (row in source.rows) for (column in row.columns) for (slot in column.members) slots[slot.id] = slot
-                target = insert(moveBase(source, ids, command.destination), ids, command.destination, actual, anchor, slots)
+                val columns = HashMap<WindowId, ShellColumn>()
+                for (row in source.rows) for (column in row.columns) for (slot in column.members) {
+                    slots[slot.id] = slot
+                    columns[slot.id] = column
+                }
+                target = insert(moveBase(source, ids, command.destination), ids, command.destination, actual, anchor, slots, columns)
                     ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, ids)
                 navigation = ShellNavigation(reveal = ids.first())
             }
@@ -721,14 +729,16 @@ internal class ShellDesktopController(
 
     private fun insert(source: ShellDesktopSnapshot, ids: List<WindowId>, destination: ShellDestination,
         facts: Map<WindowId, ShellWindowFacts>, anchor: ShellPose,
-        sourceSlot: Map<WindowId, ShellSlot>?): ShellDesktopSnapshot? {
+        sourceSlot: Map<WindowId, ShellSlot>?, sourceColumns: Map<WindowId, ShellColumn>? = null): ShellDesktopSnapshot? {
         fun slot(id: WindowId) = sourceSlot?.get(id) ?: ShellSlot(id, 0)
+        fun columnWidth(group: List<WindowId>) =
+            group.mapNotNull { sourceColumns?.get(it)?.widthCells }.maxOrNull() ?: 0
         return when (destination) {
             is ShellDestination.Workspace -> {
                 if (source.mode == ShellDesktopMode.FOCUS) return null
                 if (destination.id == null) {
                     val columns = freshColumns(entries(ids, facts, anchor)).map { group ->
-                        ShellColumn(desktop.columnId(), 0, group.map { id -> slot(id).copy(heightLocked = false) })
+                        ShellColumn(desktop.columnId(), columnWidth(group), group.map { id -> slot(id).copy(heightLocked = false) })
                     }
                     val row = ShellDesktopRow(desktop.workspaceId(), columns)
                     source.withTopology(source.rows + row, emptyList()).copy(mode = ShellDesktopMode.TILED,
@@ -738,7 +748,7 @@ internal class ShellDesktopController(
                     val columns = row.columns.toMutableList()
                     if (destination.column == null) {
                         val additions = freshColumns(entries(ids, facts, anchor)).map { group ->
-                            ShellColumn(desktop.columnId(), 0, group.map { id -> slot(id).copy(heightLocked = false) })
+                            ShellColumn(desktop.columnId(), columnWidth(group), group.map { id -> slot(id).copy(heightLocked = false) })
                         }
                         columns.addAll(destination.index.coerceIn(0, columns.size), additions)
                     } else {

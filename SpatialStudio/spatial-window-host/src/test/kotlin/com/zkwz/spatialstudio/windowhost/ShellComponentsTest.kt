@@ -51,18 +51,30 @@ class ShellComponentsTest {
             ShellComponents.resolve(ShellComponentKind.WINDOW_ACTIONS, context(ShellComponentRole.RACK_PREVIEW)))
     }
 
-    @Test fun managedMembersExposeTheirOwnResizeCorners() {
-        // A managed corner is an arranging affordance, not a permanent free-window edge.
+    @Test fun onlyTheFocusedManagedMemberExposesItsEdgeAndCorners() {
+        // A managed corner/edge is an arranging affordance, not a permanent free-window frame.
         assertEquals(ShellComponentExposure.NONE,
             ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, context(ShellComponentRole.MANAGED_MEMBER)))
         assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, context(ShellComponentRole.MANAGED_MEMBER)))
+        assertEquals(ShellComponentExposure.NONE,
             ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, context(ShellComponentRole.MANAGED_REGION)))
-        val arranging = context(ShellComponentRole.MANAGED_MEMBER, arranging = true)
+        val arranging = context(ShellComponentRole.MANAGED_MEMBER, selected = true, arranging = true)
         assertEquals(ShellComponentExposure.DISCOVERY,
             ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, arranging))
-        // The corner certifies its own committed outer frame, not the title raster or the body.
+        assertEquals(ShellComponentExposure.DISCOVERY,
+            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, arranging))
+        // Unfocused members stay quiet even while the region is arranging.
+        assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE, arranging.copy(selected = false)))
+        assertEquals(ShellComponentExposure.NONE,
+            ShellComponents.resolve(ShellComponentKind.FREE_FRAME, arranging.copy(selected = false)))
+        // The frame certifies its own committed outer bounds, not the title raster or the body.
         assertEquals(ShellComponentExposure.VISUAL_ONLY,
             ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
+                arranging.copy(frameReady = false, handleReady = false)))
+        assertEquals(ShellComponentExposure.VISUAL_ONLY,
+            ShellComponents.resolve(ShellComponentKind.FREE_FRAME,
                 arranging.copy(frameReady = false, handleReady = false)))
         assertEquals(ShellComponentExposure.DISCOVERY,
             ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
@@ -70,6 +82,10 @@ class ShellComponentsTest {
         // A held corner keeps its lease while the body prepares a replacement frame.
         assertEquals(ShellComponentExposure.DISCOVERY,
             ShellComponents.resolve(ShellComponentKind.MEMBER_RESIZE,
+                context(ShellComponentRole.MANAGED_MEMBER, arranging = true, ready = false,
+                    frameReady = false, captured = true)))
+        assertEquals(ShellComponentExposure.DISCOVERY,
+            ShellComponents.resolve(ShellComponentKind.FREE_FRAME,
                 context(ShellComponentRole.MANAGED_MEMBER, arranging = true, ready = false,
                     frameReady = false, captured = true)))
     }

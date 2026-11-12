@@ -28,7 +28,15 @@ import kotlin.math.roundToInt
  * Entity, a scheduler target and at most one shared-protocol host raster. Current tiled members
  * retain their real bodies; only background focus tasks use interactive rack cards.
  */
-internal enum class ShellDesktopCardKind { GRID, GHOST, RACK }
+internal enum class ShellDesktopCardKind { SNAP_GRID, GHOST, RACK }
+
+/** One snapped target span on a column's dot lattice; [topM] is row-local. */
+internal data class ShellGridHighlight(
+    val column: ShellColumnId,
+    val widthCells: Int,
+    val heightCells: Int,
+    val topM: Float,
+)
 
 /** Pure visibility model: which planned members need a spatial candidate at this boundary. */
 internal data class ShellDesktopCardSpec(
@@ -39,6 +47,8 @@ internal data class ShellDesktopCardSpec(
     val heightM: Float,
     val contentSize: ShellContentSize,
     val taskId: ShellTaskId? = null,
+    val key: String? = null,
+    val gridHighlight: ShellGridHighlight? = null,
 )
 
 internal const val SHELL_DESKTOP_CARD_KEY_PREFIX = "desktop-card-"
@@ -65,13 +75,13 @@ internal fun shellDesktopCardPixels(kind: ShellDesktopCardKind, widthM: Float, h
     val rawHeight = heightM * pixelsPerMeter
     val maximum=when(kind) {
         ShellDesktopCardKind.GHOST ->SHELL_GHOST_CARD_MAX_PX
-        ShellDesktopCardKind.GRID ->SHELL_GRID_MAX_PX
+        ShellDesktopCardKind.SNAP_GRID ->SHELL_GRID_MAX_PX
         else ->SHELL_THUMBNAIL_MAX_PX
     }
     val fit = min(1f, min(maximum / rawWidth, maximum / rawHeight))
     return ShellContentSize((rawWidth * fit).roundToInt().coerceAtLeast(1), (rawHeight * fit).roundToInt().coerceAtLeast(1))
 }
-private fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlannedWindow): ShellPose {
+internal fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlannedWindow): ShellPose {
     val body=checkNotNull(window.pose)
     val owner=plan.topology.membership[window.id]
     if(owner is ShellMembership.Tiled) {
@@ -89,39 +99,75 @@ private fun shellDesktopEnvelopePose(plan: ShellDesktopPlan,window: ShellPlanned
 /**
  * A preview transaction shows semi-transparent target slots only for windows that are not already
  * expanded on the current desktop. An existing member moves as its real window instead, so it must
- * never get a duplicate grey copy at the same target. The dot grid still spans every target.
+ * never get a duplicate grey copy at the same target.
  */
 internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?,
     existing: Set<WindowId> = emptySet()): List<ShellDesktopCardSpec> {
+    if (preview == null) return emptyList()
     val result = ArrayList<ShellDesktopCardSpec>()
-    if (preview != null) {
-        val targets = ArrayList<ShellDesktopCardSpec>()
-        for (id in preview.affected) {
-            val window=preview.windows[id]?:continue
-            if(window.pose==null)continue
-            val spec=ShellDesktopCardSpec(window.id,ShellDesktopCardKind.GHOST,shellDesktopEnvelopePose(preview,window),
-                window.rect.width.toFloat(), window.rect.height.toFloat(), window.size)
-            targets += spec
-            if (id !in existing) result += spec
-        }
-        if(targets.isNotEmpty()) {
-            var halfWidth=.4f;var halfHeight=.4f
-            for(spec in targets) {
-                val local=preview.reference.relative(spec.pose)
-                for(x in -1..1 step 2)for(y in -1..1 step 2) {
-                    val corner=local.compose(ShellPose(Vector3(x*spec.widthM/2,y*spec.heightM/2,0f))).position
-                    halfWidth=maxOf(halfWidth,kotlin.math.abs(corner.x)+.08f)
-                    halfHeight=maxOf(halfHeight,kotlin.math.abs(corner.y)+.08f)
-                }
-            }
-            val distance=preview.preferences.distanceM
-            halfWidth=minOf(halfWidth,distance*kotlin.math.tan(Math.toRadians(ShellDesktopDefaults.SAFE_YAW_DEGREES)).toFloat())
-            halfHeight=minOf(halfHeight,distance*kotlin.math.tan(Math.toRadians(ShellDesktopDefaults.SAFE_PITCH_DEGREES)).toFloat())
-            val grid=ShellDesktopCardSpec(targets.first().windowId,ShellDesktopCardKind.GRID,
-                preview.reference.compose(ShellPose(Vector3(0f,0f,-.04f))),halfWidth*2,halfHeight*2,ShellContentSize(0,0))
-            result.add(0,grid)
-        }
-        return result
+    for (id in preview.affected) {
+        val window=preview.windows[id]?:continue
+        if(window.pose==null || id in existing)continue
+        result += ShellDesktopCardSpec(window.id,ShellDesktopCardKind.GHOST,shellDesktopEnvelopePose(preview,window),
+            window.rect.width.toFloat(), window.rect.height.toFloat(), window.size)
+    }
+    return result
+}
+
+internal fun shellDesktopSnapGridKey(column: ShellColumnId) =
+    "${SHELL_DESKTOP_CARD_KEY_PREFIX}snap-grid-${column.raw}"
+
+internal fun shellDesktopDragGhostKey(window: WindowId) =
+    "${SHELL_DESKTOP_CARD_KEY_PREFIX}drag-ghost-${window.raw}"
+
+/** The dragged member's landing slot stays a grey candidate while its real body follows the hand. */
+internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId): ShellDesktopCardSpec? {
+    val window = preview.windows[id] ?: return null
+    if (window.pose == null) return null
+    return ShellDesktopCardSpec(
+        windowId = id,
+        kind = ShellDesktopCardKind.GHOST,
+        pose = shellDesktopEnvelopePose(preview, window),
+        widthM = window.rect.width.toFloat(),
+        heightM = window.rect.height.toFloat(),
+        contentSize = window.size,
+        key = shellDesktopDragGhostKey(id),
+    )
+}
+
+/**
+ * One dot-lattice card per visible column, tangent to the same curved row pose as its windows.
+ * The card is a pure visual; the target column snaps its width to the highlighted cell span so the
+ * dots and the release target cannot disagree.
+ */
+internal fun shellDesktopSnapGridSpecs(plan: ShellDesktopPlan, highlight: ShellGridHighlight?): List<ShellDesktopCardSpec> {
+    val state = plan.topology
+    val rowId = state.activeRow ?: return emptyList()
+    val rowIndex = state.topology.rowPositions[rowId] ?: return emptyList()
+    val row = state.rows.getOrNull(rowIndex) ?: return emptyList()
+    val geometry = plan.tiledGeometry?.rows?.get(rowId) ?: return emptyList()
+    val viewport = ShellCurvedViewport(plan.preferences)
+    val heightM = (ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M).toFloat()
+    val result = ArrayList<ShellDesktopCardSpec>(row.columns.size)
+    for (column in row.columns) {
+        val first = column.members.firstOrNull { plan.windows[it.id]?.interactive == true } ?: continue
+        val position = geometry.positions[first.id] ?: continue
+        val rect = geometry.rects[position]
+        val cells = if (highlight?.column == column.id) highlight.widthCells
+            else (rect.width / ShellDesktopDefaults.CELL_M).roundToInt().coerceAtLeast(1)
+        val widthM = (cells * ShellDesktopDefaults.CELL_M).toFloat()
+        val gridRect = ShellRect(rect.left + widthM / 2.0, 0.0, widthM.toDouble(), heightM.toDouble())
+        val projection = viewport.project(gridRect, geometry.arcs[position], row.focusU, plan.reference) ?: continue
+        result += ShellDesktopCardSpec(
+            windowId = first.id,
+            kind = ShellDesktopCardKind.SNAP_GRID,
+            pose = projection.pose.compose(ShellPose(Vector3(0f, 0f, -.04f))),
+            widthM = widthM,
+            heightM = heightM,
+            contentSize = ShellContentSize(0, 0),
+            key = shellDesktopSnapGridKey(column.id),
+            gridHighlight = highlight?.takeIf { it.column == column.id },
+        )
     }
     return result
 }
@@ -133,6 +179,7 @@ internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?,
  */
 internal class ShellDesktopCard internal constructor(
     private val scene: ImmersiveScene,
+    val key: String,
     val kind: ShellDesktopCardKind,
     val windowId: WindowId,
     val id: ShellRegionId,
@@ -144,7 +191,6 @@ internal class ShellDesktopCard internal constructor(
     initialPose: ShellPose,
     val taskId: ShellTaskId? = null,
 ) {
-    val key: String = shellDesktopCardKey(windowId, kind, taskId)
     val target: ShellTargetId.Region = ShellTargetId.Region(id)
     /** Candidates are visual-only; only a background task rack owns card input. */
     val interactive: Boolean = kind == ShellDesktopCardKind.RACK
@@ -157,6 +203,8 @@ internal class ShellDesktopCard internal constructor(
     var heightM by mutableFloatStateOf(initialHeightM)
         private set
     var contentSize by mutableStateOf(initialContentSize)
+        private set
+    var gridHighlight by mutableStateOf<ShellGridHighlight?>(null)
         private set
     var pose: ShellPose = initialPose
         private set
@@ -195,6 +243,7 @@ internal class ShellDesktopCard internal constructor(
             geometry = ModelGeometry(size.width, size.height, geometryRevision, widthM, heightM)
         }
         if (spec.contentSize != contentSize) contentSize = spec.contentSize
+        if (spec.gridHighlight != gridHighlight) gridHighlight = spec.gridHighlight
         if (spec.pose == targetPose) return false
         targetPose = spec.pose
         return true
@@ -260,7 +309,7 @@ internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCa
     ModelRasterScope(raster) {
         Box(Modifier.size(with(density){card.size.width.toDp()},with(density){card.size.height.toDp()})) {
             when (card.kind) {
-                ShellDesktopCardKind.GRID -> ShellDesktopGridContent(card, raster)
+                ShellDesktopCardKind.SNAP_GRID -> ShellSnapGridContent(card, raster)
                 ShellDesktopCardKind.GHOST -> ShellDesktopGhostContent(scene, card, raster)
                 ShellDesktopCardKind.RACK -> RackCardBody(scene, card, raster)
             }

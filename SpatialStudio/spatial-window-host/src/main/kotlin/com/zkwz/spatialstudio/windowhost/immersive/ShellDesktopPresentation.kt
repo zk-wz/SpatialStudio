@@ -22,6 +22,9 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     private val byTarget = LinkedHashMap<ShellRegionId, ShellDesktopCard>()
     private var lastPlan: ShellDesktopPlan? = null
     private var lastPreview: ShellDesktopPlan? = null
+    private var lastGridVisible = false
+    private var lastGridHighlight: ShellGridHighlight? = null
+    private var lastDragGhost: WindowId? = null
     private var closed = false
     private var rackOffset = 0
     val rackPageOffset get()=rackOffset
@@ -34,11 +37,20 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     fun sync(plan: ShellDesktopPlan?, preview: ShellDesktopPlan?) {
         if (closed) return
         val frozenVersion = scene.frozenFrames.version
-        if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion) return
+        val gridVisible = scene.shell.gridVisible
+        val gridHighlight = scene.shell.gridHighlight
+        val dragGhost = scene.shell.dragGhost
+        if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
+            lastGridVisible == gridVisible && lastGridHighlight == gridHighlight && lastDragGhost == dragGhost) return
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
+        lastGridVisible = gridVisible
+        lastGridHighlight = gridHighlight
+        lastDragGhost = dragGhost
         val specs = shellDesktopCandidateSpecs(preview, expandedMembers()).toMutableList()
+        dragGhost?.let { id -> preview?.let { p -> shellDesktopDragGhostSpec(p, id)?.let(specs::add) } }
+        if (gridVisible) (preview ?: plan)?.let { specs += shellDesktopSnapGridSpecs(it, gridHighlight) }
         if (plan?.topology?.mode == ShellDesktopMode.FOCUS && preview == null) {
             val tasks = ShellFocusRack.background(plan)
             rackOffset = ShellFocusRack.offset(tasks.size, rackOffset)
@@ -116,12 +128,12 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val retargets = ArrayList<ShellTransitionTarget>()
         var membershipChanged = false
         for (spec in specs) {
-            val key = shellDesktopCardKey(spec.windowId, spec.kind, spec.taskId)
+            val key = spec.key ?: shellDesktopCardKey(spec.windowId, spec.kind, spec.taskId)
             if (!wanted.add(key)) continue
             val existing = active[key]
             if (existing == null) {
                 val pixels = shellDesktopCardPixels(spec.kind,spec.widthM, spec.heightM, ppm)
-                val card = ShellDesktopCard(scene, spec.kind, spec.windowId, scene.nextRegionId(), Entity(),
+                val card = ShellDesktopCard(scene, key, spec.kind, spec.windowId, scene.nextRegionId(), Entity(),
                     IntSize(pixels.width, pixels.height), spec.widthM, spec.heightM, spec.contentSize, spec.pose, spec.taskId)
                 active[key] = card
                 byTarget[card.id] = card

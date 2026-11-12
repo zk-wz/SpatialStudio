@@ -151,7 +151,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                     d.x*sortForward.x+d.y*sortForward.y+d.z*sortForward.z)
             }
         }
-        desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GRID}.forEach {append(it.id)}
+        desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.SNAP_GRID}.forEach {append(it.id)}
         families.forEach(::append)
         desktopPresentation.cards.filter {it.kind==ShellDesktopCardKind.GHOST}.forEach {append(it.id)}
         frozenFrames.appendStack(visible,viewer,sortForward)
@@ -1078,7 +1078,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         uiInput.selectInputSource(if(mouse)WorkspaceInputSource.POINTER else WorkspaceInputSource.SPATIAL)
         if(region.ownsControl(target)) {
             if(!interactions.begin(ShellInputOwner.REGION_FRAME,null,pointer))return
-            if(region.beginDrag(target,point,mouse)) {regionDragging=true;regionPoint=point;mouseControl=mouse}
+            if(region.beginDrag(point,mouse)) {regionDragging=true;regionPoint=point;mouseControl=mouse}
             else {
                 interactions.finish(ShellInputOwner.REGION_FRAME)
                 inputRejected("region_grab_rejected",null)
@@ -1297,7 +1297,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         windows.values.toList().forEach {it.tick(time);if(panels.ownerGeometries[it.id]!=it.contentGeometry)panels.ownerGeometries[it.id]=it.contentGeometry}
         shell.afterFrame(time)
         finishTranslation()
-        desktopPresentation.sync(shell.currentPlan,shell.preview?.second)
+        desktopPresentation.sync(shell.currentPlan,shell.presentationPreview)
         region.sync(shell.currentPlan,shell.preview?.second)
         region.tick(time)
         panelVisibility[region.barKey]=region.active

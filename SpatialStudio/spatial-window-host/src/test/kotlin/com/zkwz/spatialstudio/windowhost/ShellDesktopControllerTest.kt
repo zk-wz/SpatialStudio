@@ -177,6 +177,32 @@ class ShellDesktopControllerTest {
         assertEquals(setOf(a), plan.topology.membership.keys)
     }
 
+    @Test fun movingAMemberToANewColumnKeepsItsEditedWidthAndHeight() {
+        val rig = Rig(desktopFact(a))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 12), width = 30)),
+            active = 1, selected = a)))
+        val plan = (rig.controller.request(ShellDesktopCommand.Move(listOf(a),
+            ShellDestination.Workspace(ShellWorkspaceId(1), null, 1))) as ShellCommandResult.Preview).plan
+        val column = plan.topology.rows.single().columns.single()
+        assertEquals(30, column.widthCells)
+        assertEquals(12, column.members.single().heightCells)
+    }
+
+    @Test fun movingAMemberIntoAnExistingColumnUsesTheSharedWidthAndKeepsItsHeight() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1,
+                desktopColumn(1, desktopSlot(a, height = 12), width = 30),
+                desktopColumn(2, desktopSlot(b, height = 10), width = 24)),
+            active = 1, selected = a)))
+        val plan = (rig.controller.request(ShellDesktopCommand.Move(listOf(a),
+            ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(2), 0))) as ShellCommandResult.Preview).plan
+        val column = plan.topology.rows.single().columns.single()
+        assertEquals(24, column.widthCells)
+        assertEquals(listOf(12, 10), column.members.map { it.heightCells })
+    }
+
     @Test fun stalePreviewIsRejectedWithoutPublishingItsTopology() {
         val rig = Rig(desktopFact(a), desktopFact(b))
         val source = tiled(
@@ -280,12 +306,33 @@ class ShellDesktopControllerTest {
         val topology = rig.desktop.state.value.topology
         assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
         assertTrue(rig.desktop.state.value.arranging)
+        assertEquals(a, rig.desktop.state.value.selected)
         assertEquals(ShellCommandResult.Unchanged, rig.controller.request(ShellDesktopCommand.Arrange(true)))
         assertEquals(ShellCommandResult.Accepted(2), rig.controller.request(ShellDesktopCommand.Overview(true)))
         assertTrue(rig.desktop.state.value.overview)
         assertEquals(0, rig.factReads)
         assertSame(topology, rig.desktop.state.value.topology)
         assertNull(rig.transitions.applied)
+    }
+
+    @Test fun arrangingSelectsTheFirstActiveMemberWhenNothingWasSelected() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiledTopology(
+            desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))),
+            active = ShellWorkspaceId(1), selected = null)))
+        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
+        assertEquals(a, rig.desktop.state.value.selected)
+        assertEquals(0, rig.factReads)
+    }
+
+    @Test fun arrangingKeepsAnExistingActiveSelection() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiledTopology(
+            desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b))),
+            active = ShellWorkspaceId(1), selected = b)))
+        assertEquals(ShellCommandResult.Accepted(1), rig.controller.request(ShellDesktopCommand.Arrange(true)))
+        assertEquals(b, rig.desktop.state.value.selected)
+        assertEquals(0, rig.factReads)
     }
 
     @Test fun focusWindowKeysPublishSelectionWithoutFactsOrALayout() {
