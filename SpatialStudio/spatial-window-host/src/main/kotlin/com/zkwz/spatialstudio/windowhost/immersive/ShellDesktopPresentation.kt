@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntSize
 import com.pico.spatial.core.ecs.Entity
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
 /**
@@ -25,6 +28,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     private var lastGridVisible = false
     private var lastGridHighlight: ShellGridHighlight? = null
     private var lastDragGhost: WindowId? = null
+    private var lastArranging = false
+    private var lastGridCardCount = -1
     private var closed = false
     private var rackOffset = 0
     val rackPageOffset get()=rackOffset
@@ -40,17 +45,52 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val gridVisible = scene.shell.gridVisible
         val gridHighlight = scene.shell.gridHighlight
         val dragGhost = scene.shell.dragGhost
+        val arranging = scene.shell.desktop.state.value.arranging
         if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
-            lastGridVisible == gridVisible && lastGridHighlight == gridHighlight && lastDragGhost == dragGhost) return
+            lastGridVisible == gridVisible && lastGridHighlight == gridHighlight && lastDragGhost == dragGhost &&
+            lastArranging == arranging) return
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
         lastGridVisible = gridVisible
         lastGridHighlight = gridHighlight
         lastDragGhost = dragGhost
+        lastArranging = arranging
         val specs = shellDesktopCandidateSpecs(preview, expandedMembers()).toMutableList()
-        dragGhost?.let { id -> preview?.let { p -> shellDesktopDragGhostSpec(p, id)?.let(specs::add) } }
-        if (gridVisible) (preview ?: plan)?.let { specs += shellDesktopSnapGridSpecs(it, gridHighlight) }
+        // A new AttachmentPanel created inside a pinch causes a transient system window/focus
+        // change and cancels the very gesture it is meant to preview. Keep the bounded set of
+        // grid/landing cards attached for the whole arrange session, and animate only their
+        // visibility; no card is attached on the drag path.
+        val tiledArrange = arranging && plan?.topology?.mode == ShellDesktopMode.TILED
+        var gridCount = 0
+        if (tiledArrange) {
+            val gridSource = if (gridVisible) preview ?: plan else plan
+            val gridSpecs = gridSource?.let {
+                shellDesktopSnapGridSpecs(it, if (gridVisible) gridHighlight else null)
+            }.orEmpty()
+            gridCount = gridSpecs.size
+            specs += gridSpecs.map { it.copy(active = gridVisible) }
+            // Only visible columns are pre-warmed; a background row must not create cards.
+            val visibleMembers = plan.topology.activeRow
+                ?.let { plan.topology.topology.rowPositions[it] }
+                ?.let { plan.topology.rows.getOrNull(it) }
+                ?.columns
+                ?.filter { column -> column.members.any { plan.windows[it.id]?.interactive == true } }
+                ?.flatMap { column -> column.members.map { it.id } }
+                .orEmpty()
+            for (id in visibleMembers) {
+                val ghostSource = if (id == dragGhost && preview != null) preview else plan
+                ghostSource?.let { source -> shellDesktopDragGhostSpec(source, id) }?.let { spec ->
+                    specs += spec.copy(active = id == dragGhost)
+                }
+            }
+        }
+        if (gridCount != lastGridCardCount) {
+            StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "desktop_grid",
+                fields = mapOf("count" to gridCount.toString(), "visible" to gridVisible.toString(),
+                    "highlight" to (gridHighlight != null).toString()))
+            lastGridCardCount = gridCount
+        }
         if (plan?.topology?.mode == ShellDesktopMode.FOCUS && preview == null) {
             val tasks = ShellFocusRack.background(plan)
             rackOffset = ShellFocusRack.offset(tasks.size, rackOffset)
@@ -136,7 +176,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
             if (existing == null) {
                 val pixels = shellDesktopCardPixels(spec.kind,spec.widthM, spec.heightM, ppm)
                 val card = ShellDesktopCard(scene, key, spec.kind, spec.windowId, scene.nextRegionId(), Entity(),
-                    IntSize(pixels.width, pixels.height), spec.widthM, spec.heightM, spec.contentSize, spec.pose, spec.taskId)
+                    IntSize(pixels.width, pixels.height), spec.widthM, spec.heightM, spec.contentSize, spec.pose,
+                    spec.taskId, spec.active)
                 active[key] = card
                 byTarget[card.id] = card
                 membershipChanged = true

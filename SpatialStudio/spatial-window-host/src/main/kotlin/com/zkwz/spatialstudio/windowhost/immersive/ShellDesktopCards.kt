@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -51,6 +52,8 @@ internal data class ShellDesktopCardSpec(
     val taskId: ShellTaskId? = null,
     val key: String? = null,
     val gridHighlight: ShellGridHighlight? = null,
+    /** Pre-attached during arrange; only the gesture phase makes the card visible. */
+    val active: Boolean = true,
 )
 
 internal const val SHELL_DESKTOP_CARD_KEY_PREFIX = "desktop-card-"
@@ -208,6 +211,7 @@ internal class ShellDesktopCard internal constructor(
     initialContentSize: ShellContentSize,
     initialPose: ShellPose,
     val taskId: ShellTaskId? = null,
+    initialActive: Boolean = true,
 ) {
     val target: ShellTargetId.Region = ShellTargetId.Region(id)
     /** Candidates are visual-only; only a background task rack owns card input. */
@@ -223,6 +227,8 @@ internal class ShellDesktopCard internal constructor(
     var contentSize by mutableStateOf(initialContentSize)
         private set
     var gridHighlight by mutableStateOf<ShellGridHighlight?>(null)
+        private set
+    var active by mutableStateOf(initialActive)
         private set
     var pose: ShellPose = initialPose
         private set
@@ -253,6 +259,7 @@ internal class ShellDesktopCard internal constructor(
         if (closed) return false
         if (!spec.widthM.isFinite() || spec.widthM <= 0f ||
             !spec.heightM.isFinite() || spec.heightM <= 0f) return false
+        if (spec.active != active) active = spec.active
         val nextPixels = shellDesktopCardPixels(kind,spec.widthM, spec.heightM, pixelsPerMeter)
         if (nextPixels.width != size.width || nextPixels.height != size.height ||
             spec.widthM != widthM || spec.heightM != heightM) {
@@ -327,7 +334,9 @@ internal fun ShellDesktopCardContent(scene: ImmersiveScene, card: ShellDesktopCa
     val raster = rememberModelHostRaster(scene, card.key, null)
     val density=androidx.compose.ui.platform.LocalDensity.current
     ModelRasterScope(raster) {
-        Box(Modifier.size(with(density){card.size.width.toDp()},with(density){card.size.height.toDp()})) {
+        ModelPresentationFrame(card.active)
+        Box(Modifier.size(with(density){card.size.width.toDp()},with(density){card.size.height.toDp()})
+            .graphicsLayer { alpha = if (card.active) 1f else 0f }) {
             when (card.kind) {
                 ShellDesktopCardKind.SNAP_GRID -> ShellSnapGridContent(card, raster)
                 ShellDesktopCardKind.GHOST -> ShellDesktopGhostContent(scene, card, raster)

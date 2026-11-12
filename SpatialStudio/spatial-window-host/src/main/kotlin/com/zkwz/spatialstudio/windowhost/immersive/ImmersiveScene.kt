@@ -18,6 +18,9 @@ import com.pico.spatial.ui.foundation.gesture.SpatialPointerInfo
 import com.pico.spatial.ui.foundation.gesture.data.InteractionKind
 import com.pico.spatial.ui.geometry.Offset3D
 import com.pico.spatial.ui.input.pointer.position3d
+import com.zkwz.spatialstudio.diagnostics.Component
+import com.zkwz.spatialstudio.diagnostics.LogLevel
+import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -1158,7 +1161,17 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         if(directPinchPointer==null && value.interactionKind!=InteractionKind.DirectPinch && isFrameGrabInput(value.interactionKind))cancelDrag()
     }
     fun endDrag()=finishDrag(false)
-    fun cancelDrag()=finishDrag(true)
+    fun cancelDrag() {
+        // Diagnostic-only, bounded: exactly one event per cancelled gesture. The caller stack
+        // separates SDK final/cancel, pointer loss, exposure retirement and lifecycle pauses.
+        StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "desktop_gesture_cancel",
+            windowId=drag?.window?.id?.raw,
+            fields=mapOf(
+                "direct" to (directPinchPointer?.toString() ?: "none"),
+                "stack" to Throwable().stackTrace.take(8).joinToString("|") { "${it.className}.${it.methodName}:${it.lineNumber}" },
+            ))
+        finishDrag(true)
+    }
     private fun finishDrag(cancelled: Boolean) {
         directPinchPointer=null;directPinchPoint=Offset3D.Zero
         val framePointer=controlPress?.first
