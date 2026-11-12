@@ -314,6 +314,22 @@
         512
       ],
       "pngSha256": "6e382b3c45d2abcfd2fa0d4c85f834b18dd2b821bb5f0550ca002df48ed5b942"
+    },
+    {
+      "name": "osu!",
+      "source": "https://raw.githubusercontent.com/ppy/osu/2026.1005.0-lazer/assets/lazer.png",
+      "package": "osu-2026.1005.0-lazer-source.tar.gz",
+      "packageSha256": "cd72172d683cbd3afd45f82f4f62e5201f580c237ca99700cfde2eaff43d0a10",
+      "member": "assets/lazer.png",
+      "sourceSha256": "30cf4df3fd76006b08a0bcb6a325fb2fdcf6a4371f77001da3c38cbce871bd51",
+      "pngSha256": "30cf4df3fd76006b08a0bcb6a325fb2fdcf6a4371f77001da3c38cbce871bd51",
+      "license": "LicenseRef-osu-Trademark",
+      "author": "ppy Pty Ltd",
+      "transformation": "Official 1024×1024 PNG preserved without modification; used to identify osu!",
+      "dimensions": [
+        1024,
+        1024
+      ]
     }
   ],
   "localVectors": [

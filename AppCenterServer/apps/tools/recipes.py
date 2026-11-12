@@ -402,12 +402,32 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         presentations.append(dict(desktopId=desktop, name=display.get('name', ''),
             communityClient=display.get('communityClient', False), summary=display['summary'], description=display['description'], notice=display.get('notice', ''),
             usageInstructions=display['usageInstructions'], packageName=app['packageName'], version=lock['packageVersion']))
+    local_launchers = body.get('localLaunchers', [])
+    if not isinstance(local_launchers, list) or len(local_launchers) > 16:
+        raise ValueError('本地打开入口必须为有界列表')
+    seen_local = set(seen_builtins)
+    for row in local_launchers:
+        if not isinstance(row, dict) or set(row) != {'desktopId', 'names', 'summaries', 'categories', 'version'}:
+            raise ValueError('本地打开入口只允许身份与展示字段，不接受执行或安装配置')
+        desktop = identifier(row['desktopId'], r'[A-Za-z0-9._-]+\.desktop')
+        if desktop in seen_local:
+            raise ValueError('本地打开入口身份冲突')
+        seen_local.add(desktop)
+        identifier(row['version'], r'[A-Za-z0-9][A-Za-z0-9._+-]{0,99}')
+        for key in ('names', 'summaries'):
+            values = row[key]
+            if (not isinstance(values, dict) or not 1 <= len(values) <= 16 or '' not in values or
+                    any(not isinstance(k, str) or not isinstance(v, str) or not 1 <= len(v) <= 500 or
+                        any(ord(c) < 32 for c in v) for k, v in values.items())):
+                raise ValueError('本地打开入口的本地化文字不合法')
+        if not isinstance(row['categories'], list) or not 1 <= len(row['categories']) <= 16 or any(not isinstance(c, str) for c in row['categories']):
+            raise ValueError('本地打开入口分类不合法')
     order = body.get('recommendationOrder', [])
     if not isinstance(order, list) or len(order) > 64 or any(not isinstance(d, str) for d in order) or len(order) != len(set(order)):
         raise ValueError('推荐顺序必须是无重复的desktopId列表')
     for desktop in order:
         identifier(desktop, r'[A-Za-z0-9._-]+\.desktop')
-    supported = {row['desktopId'] for row in clients} | {row['desktopId'] for row in body['entryPolicy']['visibleEntries'] + builtins}
+    supported = {row['desktopId'] for row in clients} | {row['desktopId'] for row in body['entryPolicy']['visibleEntries'] + builtins + local_launchers}
     identities = {row['desktopId']: row['packageName'] for row in clients + body['entryPolicy']['visibleEntries']}
     open_policies = body.get('storeOpenPolicies', [])
     if not isinstance(open_policies, list) or len(open_policies) > 64:
@@ -450,7 +470,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     integration = dict(schemaVersion=1, environments=environments, handlers=handlers)
     return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body), desktopIntegration=integration), dict(
         schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, builtinApps=copy.deepcopy(builtins), presentations=presentations,
-        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies))
+        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies), localLaunchers=copy.deepcopy(local_launchers))
 
 
 

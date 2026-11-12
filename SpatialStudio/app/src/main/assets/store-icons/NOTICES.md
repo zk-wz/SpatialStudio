@@ -35,3 +35,5 @@ GPL、MPL 与 Chromium 的完整许可/版权声明随本目录分发。imv 当�
 - Evince、Papers：图标来自锁定的GNOME官方签名包，原SVG及512×512转换摘要见sources.json，按相应GPL-2.0-or-later分发。
 - Okular：图标来自锁定的KDE Breeze Icons官方签名包，原SVG及512×512转换摘要见sources.json，按包内LGPL-3.0-or-later与LGPL-2.1-only许可分发，许可全文随APK保留。
 - Zotero：512×512图标来自官方品牌页并原样保留，依据https://www.zotero.org/support/brand用于识别该应用；Zotero商标归Corporation for Digital Scholarship，不表示上游背书。
+
+- osu!：固定官方源码标签2026.1005.0-lazer中的assets/lazer.png，1024×1024原始PNG字节保留，仅用于识别osu!；标志及商标归ppy Pty Ltd，不将代码MIT许可扩展到品牌素材，来源和摘要见sources.json。

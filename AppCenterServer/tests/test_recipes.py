@@ -391,7 +391,7 @@ class RecipeTest(unittest.TestCase):
                              {row['desktopId'] for row in registry['entryPolicy']['visibleEntries']})
             managed = {row['desktopId'] for row in registry['apps']} | {'spatialdesktop-terminal.desktop'} | {row['desktopId'] for row in catalog.get('builtinApps', [])}
             self.assertEqual(managed, {row['desktopId'] for row in catalog['presentations']})
-            self.assertEqual(managed, set(catalog['recommendationOrder']))
+            self.assertEqual(managed | {r['desktopId'] for r in catalog.get('localLaunchers', [])}, set(catalog['recommendationOrder']))
             self.assertNotIn('vim.desktop', managed)
         manifest = json.loads(self.path.read_text())
         manifest['entryPolicy']['visibleEntries'].append(dict(

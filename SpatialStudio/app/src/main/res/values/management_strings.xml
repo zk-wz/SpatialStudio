@@ -80,6 +80,7 @@
     <string name="management_development">Development</string>
     <string name="management_graphics">Graphics</string>
     <string name="management_media">Media</string>
+    <string name="management_games">Games</string>
     <string name="management_tools">Tools</string>
     <string name="management_social">Social</string>
     <string name="management_other_apps">Other</string>

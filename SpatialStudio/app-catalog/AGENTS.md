@@ -74,3 +74,5 @@ APK内置Host播放器与文件管理器通过客户端builtinApps显式注册�
 文件处理器与启动菜单可见性分离：NoDisplay但声明有效MIME的处理器保留，Hidden、OnlyShowIn/NotShowIn及TryExec拒绝仍有效。已安装处理器的结构化文件启动计划复用APK现有execOverride，文件或目录作为独立argv追加；未有覆盖的本地desktop交由标准GIO处理占位符。UI只接收稳定desktopId，默认关联排序不改变安装或启动授权。
 
 应用中心只提供固定包服务的普通卸载，不实现清除应用数据、重置或卸载后额外删除HOME目录；已取消的数据清理策略不得重新进入配方、生成配置、产品UI或Debug操作入口。
+
+APK可通过localLaunchers显式注册仅打开的本地入口，包含精确desktopId、本地化名称/简介、版本和分类，不包含argv、安装源或包事务。只有实际有效且无包所有权的本地desktop才授予OPEN，仍按标准Guest入口启动；文件缺失时保留不可用卡片，不提供安装或卸载，也不转授verified。注册项进入全部及指定分类，未注册本地入口仍归其他应用。游戏使用标准Game类别，界面显示“游戏”。

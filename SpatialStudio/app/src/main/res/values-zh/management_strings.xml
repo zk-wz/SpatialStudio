@@ -80,6 +80,7 @@
     <string name="management_development">开发</string>
     <string name="management_graphics">图像</string>
     <string name="management_media">影音</string>
+    <string name="management_games">游戏</string>
     <string name="management_tools">工具</string>
     <string name="management_social">社交</string>
     <string name="management_other_apps">其他</string>

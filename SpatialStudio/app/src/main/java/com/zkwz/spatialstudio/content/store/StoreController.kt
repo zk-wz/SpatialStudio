@@ -259,7 +259,7 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.REMOVE,item,"请先关闭该应用的所有窗口")
             return
         }
-        if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN || item.packageNames.any { it in PROTECTED_PACKAGES }) {
+        if (item.source in setOf(com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN, com.zkwz.spatialstudio.catalog.StoreSource.REGISTERED_LOCAL) || item.packageNames.any { it in PROTECTED_PACKAGES }) {
             transactions.reject(StoreTxState.Kind.REMOVE, item, "系统组件不能卸载")
             return
         }

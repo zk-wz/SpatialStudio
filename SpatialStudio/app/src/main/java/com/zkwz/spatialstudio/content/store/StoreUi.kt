@@ -92,6 +92,7 @@ fun categoryLabel(category: StoreCategory): String = when (category) {
     StoreCategory.DEVELOPMENT -> stringResource(R.string.management_development)
     StoreCategory.GRAPHICS -> stringResource(R.string.management_graphics)
     StoreCategory.MEDIA -> stringResource(R.string.management_media)
+    StoreCategory.GAMES -> stringResource(R.string.management_games)
     StoreCategory.TOOLS -> stringResource(R.string.management_tools)
     StoreCategory.SOCIAL -> stringResource(R.string.management_social)
     StoreCategory.OTHER -> stringResource(R.string.management_other_apps)
@@ -134,6 +135,7 @@ fun StoreSearchField(
 
 /** Exact APK-owned desktop identities; never resolve a remote icon path to a resource. */
 internal fun bundledStoreIcon(desktopId: String?): Int? = when (desktopId) {
+    "osu-arm64-trial.desktop" -> R.drawable.store_osu
     "spatialdesktop-terminal.desktop" -> R.drawable.store_foot
     "org.xfce.mousepad.desktop" -> R.drawable.store_mousepad
     "spatialstudio-files.desktop" -> R.drawable.store_spatialstudio_files
@@ -174,7 +176,8 @@ fun StoreAppIcon(
     sizeDp: Int = 64,
     modifier: Modifier = Modifier,
 ) {
-    val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null else bundledStoreIcon(item.desktopId)
+    val bundled = if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.LOCAL) null
+        else bundledStoreIcon(item.desktopId)
     val bitmap by produceState<Bitmap?>(initialValue = null, item.id, item.generation) {
         value = if (bundled != null) null else withContext(Dispatchers.IO) {
             val file = controller.resolveIconFile(item) ?: return@withContext null
