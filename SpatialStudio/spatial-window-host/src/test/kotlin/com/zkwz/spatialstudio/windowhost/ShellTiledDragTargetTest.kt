@@ -22,70 +22,58 @@ class ShellTiledDragTargetTest {
         return (result as ShellPlanResult.Success).plan
     }
 
-    private fun drop(plan: ShellDesktopPlan, dragged: WindowId, x: Double, y: Double,
-        axis: ShellTiledDragAxis = ShellTiledDragAxis.HORIZONTAL,
-        previous: ShellTiledDrop? = null) =
-        ShellTiledDragTarget.destination(plan.topology.rows.single(), plan, dragged, x, y, previous, axis)
+    private fun arcOf(plan: ShellDesktopPlan, id: WindowId): Double {
+        val row = plan.topology.rows.single()
+        val geometry = plan.tiledGeometry!!.rows.getValue(row.id)
+        return geometry.arcs[geometry.positions.getValue(id)]
+    }
 
-    @Test fun droppingOnTheRightHalfOfANeighbourSwapsSingleColumns() {
+    private fun drop(plan: ShellDesktopPlan, dragged: WindowId, arc: Double,
+        previous: ShellTiledDrop? = null, canStack: Boolean = true) =
+        ShellTiledDragTarget.destination(plan.topology.rows.single(), plan, dragged, arc,
+            previous) { canStack }
+
+    @Test fun closeApproachOffersAStackPreviewWhenTheHeightsFit() {
         val plan = planFor(
             desktopColumn(1, desktopSlot(a)),
             desktopColumn(2, desktopSlot(b)),
-            desktopColumn(3, desktopSlot(c)),
         )
-        val target = plan.windows.getValue(b).rect
-        val destination = drop(plan, a, target.x, target.y - .1)
+        val leftArc = arcOf(plan, a)
+        val rightArc = arcOf(plan, b)
+        // The dragged left window is close to the right window but has not crossed its centre.
+        val destination = drop(plan, a, rightArc - .05)
+        assertEquals(ShellTiledDrop.Move(ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(2), 1)), destination)
+        assertNull(drop(plan, a, rightArc - .05, canStack = false))
+    }
+
+    @Test fun crossingTheTargetCentreExchangesSingleColumns() {
+        val plan = planFor(
+            desktopColumn(1, desktopSlot(a)),
+            desktopColumn(2, desktopSlot(b)),
+        )
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(2)), drop(plan, a, arcOf(plan, b)))
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(1)), drop(plan, b, arcOf(plan, a)))
+    }
+
+    @Test fun outwardDragHasNoTargetAndNeverChangesTheFlatY() {
+        val plan = planFor(
+            desktopColumn(1, desktopSlot(a)),
+            desktopColumn(2, desktopSlot(b)),
+        )
+        assertNull(drop(plan, a, arcOf(plan, a) - .8))
+        assertNull(drop(plan, b, arcOf(plan, b) + .8))
+        // A horizontal approach remains an exchange regardless of the unrelated Y value.
+        val destination = ShellTiledDragTarget.destination(plan.topology.rows.single(), plan, a,
+            arcOf(plan, b), null) { true }
         assertEquals(ShellTiledDrop.Swap(ShellColumnId(2)), destination)
     }
 
-    @Test fun draggingOutOfTheRowHasNoInsertionTarget() {
+    @Test fun previousStackPreviewKeepsTheBoundaryStable() {
         val plan = planFor(
             desktopColumn(1, desktopSlot(a)),
             desktopColumn(2, desktopSlot(b)),
         )
-        val right = plan.windows.getValue(b).rect.right
-        assertNull(drop(plan, a, right + 1.0, 0.0))
-        assertNull(drop(plan, b, plan.windows.getValue(a).rect.left - 1.0, 0.0, ShellTiledDragAxis.HORIZONTAL))
-    }
-
-    @Test fun horizontalDropDoesNotStackAtAVerticalBoundary() {
-        val plan = planFor(
-            desktopColumn(1, desktopSlot(a)),
-            desktopColumn(2, desktopSlot(b)),
-        )
-        val target = plan.windows.getValue(b).rect
-        // Even at the extreme vertical edge, a horizontal drag remains a column exchange.
-        val destination = drop(plan, a, target.x, target.bottom + .2)
-        assertEquals(ShellTiledDrop.Swap(ShellColumnId(2)), destination)
-    }
-
-    @Test fun verticalDropInsideAColumnReordersMembers() {
-        val plan = planFor(
-            desktopColumn(1, desktopSlot(a), desktopSlot(b)),
-            desktopColumn(2, desktopSlot(c)),
-        )
-        val first = plan.windows.getValue(a).rect
-        val second = plan.windows.getValue(b).rect
-        val destination = drop(plan, a, first.x, second.bottom - .02, ShellTiledDragAxis.VERTICAL)
-        assertEquals(ShellTiledDrop.Move(ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(1), 1)), destination)
-    }
-
-    @Test fun previousSwapTargetKeepsBoundaryStable() {
-        val plan = planFor(
-            desktopColumn(1, desktopSlot(a)),
-            desktopColumn(2, desktopSlot(b)),
-        )
-        val target = plan.windows.getValue(b).rect
-        val previous = ShellTiledDrop.Swap(ShellColumnId(2))
-        assertEquals(previous, drop(plan, a, target.right - .01, 0.0, previous = previous))
-    }
-
-    @Test fun stayingInTheOriginalSingleMemberColumnIsANoOp() {
-        val plan = planFor(
-            desktopColumn(1, desktopSlot(a)),
-            desktopColumn(2, desktopSlot(b)),
-        )
-        val original = plan.windows.getValue(a).rect
-        assertNull(drop(plan, a, original.x, original.y))
+        val stack = ShellTiledDrop.Move(ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(2), 1))
+        assertEquals(stack, drop(plan, a, arcOf(plan, b) - .01, stack))
     }
 }

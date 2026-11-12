@@ -3,94 +3,80 @@ package com.zkwz.spatialstudio.windowhost
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
 
-/** A drag has one intent for its whole lifetime; the first clear movement locks the axis. */
-internal enum class ShellTiledDragAxis { HORIZONTAL, VERTICAL }
-
-/** A horizontal drop exchanges columns; a vertical drop only reorders inside a column. */
+/** A horizontal drop either offers a height-feasible stack preview or exchanges two columns. */
 internal sealed interface ShellTiledDrop {
     data class Move(val destination: ShellDestination.Workspace) : ShellTiledDrop
     data class Swap(val column: ShellColumnId) : ShellTiledDrop
 }
 
 /**
- * Pure insertion resolver for a TILED member drag. A horizontal sweep is a column exchange,
- * never a hidden vertical insert; a vertical sweep is the only way to stack. Out-of-row drops
- * have no destination, so release restores the committed body instead of silently adding a
- * column or leaving a direct pose behind.
+ * Pure drop resolver in row-surface arc coordinates. It never uses a flat screen X or a vertical
+ * axis shortcut: a close approach first offers a stack (when the real heights fit), and crossing
+ * the target column's centre turns that approach into a column exchange.
  */
 internal object ShellTiledDragTarget {
-    const val HYSTERESIS_M = .025
-    const val AXIS_LOCK_M = .04f
+    const val EDGE_MARGIN_M = .10
+    const val CENTER_HYSTERESIS_M = .02
 
-    private class TargetColumn(
-        val column: ShellColumn,
-        val left: Double,
-        val right: Double,
-        val members: List<Pair<WindowId, ShellRect>>,
-    ) {
-        val center get() = (left + right) / 2
-        fun contains(x: Double) = x in left..right
+    private class TargetColumn(val column: ShellColumn, val center: Double, val halfWidth: Double,
+        val members: List<Pair<WindowId, ShellRect>>) {
+        val left get() = center - halfWidth
+        val right get() = center + halfWidth
+        fun near(arc: Double) = arc >= left - EDGE_MARGIN_M && arc <= right + EDGE_MARGIN_M
     }
 
     fun destination(
         row: ShellDesktopRow,
         plan: ShellDesktopPlan,
         dragged: WindowId,
-        centerX: Double,
-        centerY: Double,
+        arc: Double,
         previous: ShellTiledDrop?,
-        axis: ShellTiledDragAxis,
+        canStack: (ShellColumn) -> Boolean,
     ): ShellTiledDrop? {
-        if (!centerX.isFinite() || !centerY.isFinite()) return null
+        if (!arc.isFinite()) return null
         val original = plan.topology.membership[dragged] as? ShellMembership.Tiled ?: return null
+        val sourceColumn = row.columns.firstOrNull { it.id == original.column } ?: return null
+        val geometry = plan.tiledGeometry?.rows?.get(row.id) ?: return null
+        val sourcePosition = geometry.positions[dragged] ?: return null
+        val sourceArc = geometry.arcs[sourcePosition]
         val columns = ArrayList<TargetColumn>(row.columns.size)
         for (column in row.columns) {
+            if (column.id == sourceColumn.id) continue
+            val first = column.members.firstOrNull { plan.windows[it.id]?.interactive == true } ?: continue
+            val position = geometry.positions[first.id] ?: continue
+            val rect = geometry.rects[position]
             val members = column.members.mapNotNull { slot ->
-                if (slot.id == dragged) null else plan.windows[slot.id]?.rect?.let { slot.id to it }
+                plan.windows[slot.id]?.rect?.let { slot.id to it }
             }
-            // A source column that contained only the dragged member has no target when empty.
             if (members.isEmpty()) continue
-            val rect = members.first().second
-            columns += TargetColumn(column, rect.left, rect.right, members)
+            columns += TargetColumn(column, geometry.arcs[position], rect.width / 2, members)
         }
         if (columns.isEmpty()) return null
 
-        if (axis == ShellTiledDragAxis.HORIZONTAL) {
-            val sourceColumn = row.columns.firstOrNull { it.id == original.column } ?: return null
-            if (sourceColumn.members.size != 1) return null
-            val previousColumn = (previous as? ShellTiledDrop.Swap)?.column
-            var target = previousColumn?.let { id -> columns.firstOrNull { it.column.id == id } }
-            if (target == null || !target.contains(centerX)) {
-                target = columns.firstOrNull { it.contains(centerX) }
-            }
-            if (target == null || target.column.id == original.column || target.column.members.size != 1) return null
-            return ShellTiledDrop.Swap(target.column.id)
-        }
-
-        // Vertical: only an explicit vertical sweep may stack/reorder. Do not create a new column
-        // beyond either edge; release there is a cancellation back to the committed slot.
-        var target = (previous as? ShellTiledDrop.Move)?.destination?.column?.let { id ->
-            columns.firstOrNull { it.column.id == id }
-        }
-        if (target == null || !target.contains(centerX)) {
-            target = columns.filter { it.contains(centerX) }.minByOrNull { abs(centerX - it.center) }
+        val previousColumn = (previous as? ShellTiledDrop.Move)?.destination?.column
+            ?: (previous as? ShellTiledDrop.Swap)?.column
+        var target = previousColumn?.let { id -> columns.firstOrNull { it.column.id == id } }
+        if (target == null || !target.near(arc)) {
+            target = columns.filter { it.near(arc) }.minByOrNull { abs(arc - it.center) }
         }
         if (target == null) return null
 
-        var index = target.members.indexOfFirst { it.second.y < centerY }
-        if (index < 0) index = target.members.size
-        val previousIndex = (previous as? ShellTiledDrop.Move)?.destination?.takeIf { it.column == target.column.id }?.index
-        if (previousIndex != null && previousIndex in 0..target.members.size && abs(index - previousIndex) <= 1) {
-            val boundary = if (previousIndex < target.members.size) target.members[previousIndex].second.y
-                else target.members.last().second.bottom
-            if (abs(centerY - boundary) <= HYSTERESIS_M) index = previousIndex
+        val sourceSingle = sourceColumn.members.size == 1
+        val targetSingle = target.column.members.size == 1
+        // The source's body centre must pass the target's centre before an exchange wins over the
+        // stack preview. A small hysteresis keeps a hand near the boundary from flickering.
+        var passed = if (sourceArc < target.center) arc >= target.center else arc <= target.center
+        if (previous is ShellTiledDrop.Move && abs(arc - target.center) <= CENTER_HYSTERESIS_M) passed = false
+        if (previous is ShellTiledDrop.Swap && abs(arc - target.center) <= CENTER_HYSTERESIS_M) passed = true
+
+        if (!passed) {
+            if (!canStack(target.column)) return null
+            // Append below the target's current members; the visible ghost is the dragged member's
+            // landing slot, so a height-feasible pair gets a grey combined preview before a swap.
+            return ShellTiledDrop.Move(ShellDestination.Workspace(row.id, target.column.id, target.members.size))
         }
-        if (original.column == target.column.id) {
-            val full = row.columns.firstOrNull { it.id == target.column.id }?.members?.map { it.id } ?: return null
-            val reordered = target.members.mapTo(ArrayList(target.members.size + 1)) { it.first }
-            reordered.add(index.coerceIn(0, reordered.size), dragged)
-            if (reordered == full) return null
-        }
-        return ShellTiledDrop.Move(ShellDestination.Workspace(row.id, target.column.id, index))
+        if (targetSingle && sourceSingle) return ShellTiledDrop.Swap(target.column.id)
+        // A multi-member source/target is not silently split by a horizontal sweep.
+        return null
     }
 }

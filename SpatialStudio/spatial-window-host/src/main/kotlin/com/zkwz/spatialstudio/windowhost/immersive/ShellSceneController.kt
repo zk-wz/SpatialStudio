@@ -114,16 +114,14 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private fun contextKey(id: WindowId,control: ModelControl?): Any = if(control==null) id else id to control
     private var grabbed: ModelHit? = null
     private var candidate: ShellTiledDrop? = null
-    private var dragAxis: ShellTiledDragAxis? = null
+    private var dragArc = 0.0
+    private var dragY = 0f
     private var dragPoint: Vector3? = null
     private var managedPointer: Vector3? = null
     private var editLease: ShellPoseLease? = null
     private var dragQueued=false
     var dragGhost: WindowId? = null; private set
     private var dragLocal = Vector3.ZERO
-    private var dragStartLocal: Vector3? = null
-    private var dragStartRotation: Quat? = null
-    private var dragStartScale = 1f
     private var focusCandidate=false
     private var focusX=0.0
     private var focusY=0.0
@@ -914,18 +912,22 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val tiled = hit.window.managed && desktop.state.value.mode == ShellDesktopMode.TILED
         val current = plan
         if (tiled && current == null) return false
-        grabbed=hit;candidate=null;dragAxis=null;dragPoint=hit.window.shellPose().position
-        dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO
-        dragStartLocal=null;dragStartRotation=null;dragStartScale=1f
+        grabbed=hit;candidate=null;dragPoint=hit.window.shellPose().position
+        dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO;dragArc=0.0;dragY=0f
         focusCandidate=false;dragQueued=false
         if (tiled) {
             // The direct pose is composed with the row reference every frame. Keep the start
             // rotation/scale in reference-local space; storing the world rotation here would
             // multiply the reference rotation again on every drag and accumulate full turns.
             val local=checkNotNull(current).reference.relative(hit.window.shellPose())
-            dragStartLocal=local.position
-            dragStartRotation=local.rotation
-            dragStartScale=local.scale
+            val owner=desktop.state.value.membership[hit.window.id] as? ShellMembership.Tiled
+            val geometry=owner?.let {current.tiledGeometry?.rows?.get(it.workspace) }
+            val position=geometry?.positions?.get(hit.window.id)
+            val arc=position?.let {geometry.arcs.getOrNull(it)}
+            if (arc != null) {
+                dragArc=arc
+                dragY=local.position.y
+            }
         }
         hit.window.interruptMotion()
         if(hit.window.managed) {
@@ -947,11 +949,15 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         if(hit.window.id !in desktop.state.value.membership)return
         if(desktop.state.value.mode==ShellDesktopMode.TILED) {
             val reference=plan?.reference?:return
-            val start=dragStartLocal?:return
-            val rotation=dragStartRotation?:return
+            val state=desktop.state.value
+            val owner=state.membership[hit.window.id] as? ShellMembership.Tiled?:return
+            val row=state.rows.getOrNull(state.topology.rowPositions[owner.workspace]?:-1)?:return
             val local=reference.rotation.conjugate().rotateVector(delta)
-            dragLocal+=Vector3(local.x,local.y,0f)
-            val pose=reference.compose(ShellPose(start+dragLocal,rotation,dragStartScale))
+            dragArc += local.x
+            dragY += local.y
+            val viewport=ShellCurvedViewport(plan?.preferences?:return)
+            val surface=viewport.rowTransform(row.focusU).compose(viewport.surface(dragArc,dragY.toDouble()))
+            val pose=reference.compose(surface)
             editLease?.let {scene.scheduler.presentDirect(it,pose.position,pose.rotation,pose.scale)}
             dragQueued=true
             return
@@ -987,30 +993,25 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             return
         }
         val current=plan?:return
-        val start=dragStartLocal?:return
         val fact=facts(hit.window.id)?:return
         val owner=state.membership[hit.window.id] as? ShellMembership.Tiled?:return
         val row=state.rows.getOrNull(state.topology.rowPositions[owner.workspace]?:-1)
             ?: run { cancelPreview();candidate=null;dragGhost=null;gridHighlight=null;return }
-        if (dragAxis == null) {
-            val ax = abs(dragLocal.x)
-            val ay = abs(dragLocal.y)
-            if (maxOf(ax, ay) >= ShellTiledDragTarget.AXIS_LOCK_M) {
-                // Keep a diagonal wobble from selecting a hidden stack; a clear dominant axis
-                // owns the rest of the gesture.
-                if (ax > ay * 1.25f) dragAxis = ShellTiledDragAxis.HORIZONTAL
-                else if (ay > ax * 1.25f) dragAxis = ShellTiledDragAxis.VERTICAL
+        val sourceColumn=row.columns.firstOrNull {it.id==owner.column}?:return
+        val sourceSlot=sourceColumn.members.firstOrNull {it.id==hit.window.id}?:return
+        val canStack: (ShellColumn)->Boolean = { target ->
+            if(target.id==sourceColumn.id)false else {
+                val targetFacts=target.members.mapNotNull {facts(it.id)}
+                val combined=targetFacts+fact
+                targetFacts.size==target.members.size &&
+                    tiling.widthRange(combined)?.contains(target.widthCells)==true &&
+                    tiling.heightCapacity(combined)?.let { capacity ->
+                        target.members.sumOf {it.heightCells}+sourceSlot.heightCells<=capacity
+                    }==true
             }
         }
-        val axis = dragAxis
-        if (axis == null) {
-            cancelPreview(skip = hit.window.id)
-            candidate = null; dragGhost = null; gridHighlight = null
-            return
-        }
-        val center=start+dragLocal+Vector3(fact.envelopeOffsetX.toFloat(),fact.envelopeOffsetY.toFloat(),0f)
         val destination=ShellTiledDragTarget.destination(row,current,hit.window.id,
-            center.x.toDouble(),center.y.toDouble(),candidate,axis)
+            dragArc,candidate,canStack)
         if(destination==null) {
             // No topology target yet: keep the dragged body on its direct lease and restore only
             // the neighbours that a previous candidate moved.
@@ -1074,9 +1075,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     fun endManipulation(cancelled: Boolean=false) {
         val hit=grabbed?:return
         if(!cancelled)processManagedDrag()
-        grabbed=null;dragPoint=null;managedPointer=null;dragQueued=false;focusCandidate=false;dragAxis=null
-        dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO
-        dragStartLocal=null;dragStartRotation=null;dragStartScale=1f
+        grabbed=null;dragPoint=null;managedPointer=null;dragQueued=false;focusCandidate=false
+        dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO;dragArc=0.0;dragY=0f
         logGesture("end", hit.window.id, if (hit.control.isResize) "resize" else "move",
             if (cancelled) "cancelled" else if (preview == null) "no_preview" else "commit")
         editLease?.close();editLease=null
