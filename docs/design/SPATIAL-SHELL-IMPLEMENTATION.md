@@ -301,9 +301,10 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - 拖动预览路径补齐可空投影：`shellDesktopEnvelopePose` 在槽位、geometry、position/arc 或曲面投影不可得时返回 null，候选/目标 GHOST 跳过而不是 `checkNotNull` 崩溃；无有效目标卡几何的 spec 不再创建或更新卡片。拖动解析缺失行索引时取消预览而非 `getValue` 抛错。
 - 设备崩溃栈已确认：旧包在首张网格卡调用 `RuntimeShader.setColorUniform("dotColor")` 时抛 `IllegalArgumentException: attempting to set a color uniform using the non-color specific APIs: dotColor 10`（`ShellDesktopPreview.kt:157`），所以先看不到网格即闪退。`SNAP_GRID` 已改为 `drawWithCache` 内缓存 `FloatArray` 点批，一次 `drawPoints` 画基准点、一次画高亮带；仍按真实 `.04m` 格距和曲面投影，不建逐点 Entity，也不依赖运行期 AGSL。
 - 输入租期与组件曝光分离：`ShellSceneController.ownsFrameGesture` 标记当前物理手势控制的成员/边角；`ImmersiveScene.releaseFramePart` 对该租期直接返回，不因 `frameReady` 在 span 草稿期间下降而取消捏合。预览取消 `restoreTargets(skip=dragged)` 跳过仍在直接租约上的被拖成员，避免其被提交布局回拉；`Move` 不再设置 `navigation`，结构移动不触发整行旋转或重新居中。
+- `beginManipulation` 的 TILED 起点改为 `reference.relative(pose)` 的局部 rotation/scale，而不是世界旋转/尺度。直接呈现在每帧都执行 `reference.compose(local)`；旧实现把世界旋转再次作为 local 传入，焦点切换后每次拖动都会叠加一次参考旋转，连续拖动可累计 360°/720°。现在拖动只改变参考系内的平移，不改变窗口自身朝向。新增 `desktop_gesture` DEBUG 生命周期事件（begin/end、span/move、原因），仅手势起止各一条。
 - 目标测试新增：同行 TILED `Select` 提交焦点旋转且列宽不变；Move 预览必须能投影目标 GHOST。既有无界测试夹具中无效的零列宽/超容量高度已修正。
 
-验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96359577 字节，SHA-256 `afbb737b00532e472782d1388016577f5b297ad3fdc8e6b2b356d30d534a5921`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 22:59:22）。安装后未启动应用、未注入输入或截图；焦点边框、持续捏合拖动、换位/缩放让位、GHOST 落点、网格可见性与手感仍待用户手测。旧栈已证明拖动闪退根因，但不能替代新包验收。
+验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96360249 字节，SHA-256 `69e8521e1e9f953160e72540d506d40370561087e98df7bfa702ab899875d300`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 23:06:08）。安装后未启动应用、未注入输入或截图；焦点边框、持续捏合拖动、换位/缩放让位、GHOST 落点、网格可见性与手感仍待用户手测。旧栈已证明拖动闪退根因，但不能替代新包验收。
 
 ## 验收映射与当前证据分级
 

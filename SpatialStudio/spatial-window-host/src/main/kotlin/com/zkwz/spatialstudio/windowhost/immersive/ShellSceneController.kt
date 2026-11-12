@@ -271,6 +271,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             fields=mapOf("stage" to stage,"reason" to reason,"result" to result,
                 "transition_id" to transitions.transitionId.toString()))
     }
+    /** Bounded gesture lifecycle trace: start/end only, never per-frame deltas. */
+    private fun logGesture(stage: String, id: WindowId, kind: String, reason: String = "") {
+        StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "desktop_gesture", windowId = id.raw,
+            fields = mapOf("stage" to stage, "kind" to kind, "reason" to reason))
+    }
     private fun centerResult(value: ShellCommandResult): String = when(value) {
         is ShellCommandResult.Accepted -> "accepted"
         is ShellCommandResult.Unchanged -> "unchanged"
@@ -913,13 +918,19 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         dragStartLocal=null;dragStartRotation=null;dragStartScale=1f
         focusCandidate=false;dragQueued=false
         if (tiled) {
-            val pose=hit.window.shellPose()
-            dragStartLocal=checkNotNull(current).reference.relative(pose).position
-            dragStartRotation=pose.rotation
-            dragStartScale=pose.scale
+            // The direct pose is composed with the row reference every frame. Keep the start
+            // rotation/scale in reference-local space; storing the world rotation here would
+            // multiply the reference rotation again on every drag and accumulate full turns.
+            val local=checkNotNull(current).reference.relative(hit.window.shellPose())
+            dragStartLocal=local.position
+            dragStartRotation=local.rotation
+            dragStartScale=local.scale
         }
         hit.window.interruptMotion()
-        if(hit.window.managed)editLease=scene.scheduler.acquire(hit.window.poseTarget,ShellPoseDriver.DIRECT)
+        if(hit.window.managed) {
+            logGesture("begin", hit.window.id, if (hit.control.isResize) "resize" else "move")
+            editLease=scene.scheduler.acquire(hit.window.poseTarget,ShellPoseDriver.DIRECT)
+        }
         return true
     }
     fun beginManagedPointer(point: Vector3) {
@@ -1045,6 +1056,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         grabbed=null;dragPoint=null;managedPointer=null;dragQueued=false;focusCandidate=false
         dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO
         dragStartLocal=null;dragStartRotation=null;dragStartScale=1f
+        logGesture("end", hit.window.id, if (hit.control.isResize) "resize" else "move",
+            if (cancelled) "cancelled" else if (preview == null) "no_preview" else "commit")
         editLease?.close();editLease=null
         if(hit.window.managed) {
             if(cancelled || preview==null)cancelPreview()else applyPreview()
@@ -1089,6 +1102,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             ShellScalarMotion(start.widthM), ShellScalarMotion(start.heightM), start.widthM, start.heightM)
         spanPreview = null
         gridHighlight = ShellGridHighlight(owner.column, column.widthCells, slot.heightCells, startTop)
+        logGesture("begin", id, "span", hit.control.name)
         return true
     }
 
@@ -1154,6 +1168,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     /** Release snaps to the nearest legal span and submits one joint width/height transaction. */
     fun endSpanEdit(cancelled: Boolean): Boolean {
         val edit = spanEdit ?: return false
+        logGesture("end", edit.id, "span", if (cancelled) "cancelled" else "release")
         spanEdit = null
         spanPreview = null
         gridHighlight = null
