@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "kind": "gitcode-assets",
+  "sourceReleaseUrl": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-12",
+  "selection": "AppCenterServer/apps/client-versions/1.0.56.json",
+  "bundles": [
+    {
+      "packageName": "osu-lazer",
+      "version": "2026.1005-2",
+      "filename": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+      "size": 652289047,
+      "parts": [
+        {
+          "fileName": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "size": 652289047,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-12/osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz"
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -134,8 +134,11 @@ class DeviceHttp:
             expected = local/('catalog.json' if stem == 'catalog' else stem)
             if self.get(base+'/'+stem) != expected.read_bytes(): raise RuntimeError('头显收到的应用目录与本机发布不匹配')
         if not catalog['apps']: return
-        available = [row for row in catalog['files'] if 'appcenter_files' in self.selected and
-                     (self.cfg.path_value('appcenter_files.data_dir')/release/row['filename']).is_file()]
+        def parts(row):
+            return row.get('parts') or [dict(fileName=row['filename'], size=row['size'], urls=[row['url']])]
+        available = [row for row in catalog['files'] if 'appcenter_files' in self.selected and all(
+                     (self.cfg.path_value('appcenter_files.data_dir')/release/part['fileName']).is_file()
+                     for part in parts(row))]
         package = min(available, key=lambda row: row['size']) if available else catalog['files'][0]
         app = next(row for row in catalog['apps'] if row['packageName'] == package['packageName'])
         suffix = '/applications/'+quote(app['appId'], safe='')+'/'+quote(app['version'], safe='')+'/install'
@@ -144,17 +147,19 @@ class DeviceHttp:
             if self.get(base+suffix+ending, limit=16384) != (folder/name).read_bytes():
                 raise RuntimeError('头显收到的版本直链响应与目录发布不匹配')
         if not available: return
-        origin = urlsplit(package['url'])
+        part = parts(package)[0]
+        url = part['urls'][0]
+        origin = urlsplit(url)
         configured = urlsplit(self.cfg.get('appcenter_files.device_base_url'))
         if (origin.scheme, origin.netloc) != (configured.scheme, configured.netloc):
             raise RuntimeError('下载直链的文件origin与本机配置不匹配')
-        result = self.get(package['url'], limit=16384, byte_range='0-0', headers=True)
+        result = self.get(url, limit=16384, byte_range='0-0', headers=True)
         head, separator, body = result.partition(b'\r\n\r\n')
         fields = {key.strip().lower(): value.strip() for line in head.split(b'\r\n')[1:]
                   if b':' in line for key, value in [line.split(b':', 1)]}
         if not separator or b' 206 ' not in head.split(b'\r\n')[0] or len(body) != 1:
             raise RuntimeError('HTTPS合集Range检查未返回206及1字节')
-        if fields.get(b'content-range') != ('bytes 0-0/'+str(package['size'])).encode():
+        if fields.get(b'content-range') != ('bytes 0-0/'+str(part['size'])).encode():
             raise RuntimeError('HTTPS合集Range大小与应用目录不匹配')
         print('设备应用目录、版本直链及HTTPS合集Range检查通过（1字节）', flush=True)
 

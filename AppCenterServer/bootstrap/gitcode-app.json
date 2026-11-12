@@ -214,17 +214,25 @@
         "packageName": "zotero",
         "validationStatus": "candidate",
         "version": "10.0.7-3"
+      },
+      {
+        "appId": "osu",
+        "desktopId": "osu-arm64-trial.desktop",
+        "packageName": "osu-lazer",
+        "version": "2026.1005-2",
+        "launchProfileId": "osu-arm64-v1",
+        "validationStatus": "candidate"
       }
     ],
     "architecture": "aarch64",
     "channel": "testing",
     "minimumApkVersion": 1,
-    "environmentVersion": "261102-1",
+    "environmentVersion": "261105",
     "repositorySha256": "d77c98fb820bd07525f4b623f98474fe0d77bc834314ccf74216ba865baa6ecf",
     "repositorySignatureSha256": "acedd93e3f172e3a1de68de84e686a305f116431acbe534e80eb7fe77326488f",
     "rootfsVersion": "20260815",
     "runtimeId": "arch-arm-20260815-overlay-v1",
-    "schemaVersion": 5
+    "schemaVersion": 6
   },
   "bundles": [
     {
@@ -418,6 +426,27 @@
       "size": 639024045,
       "sha256": "5f1d68790b8ec10023e030c9570da938b4d72f297eb4b33af1219e2abc16d48e",
       "url": "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-03/zotero-10.0.7-3-1f6c56d86f670be9-aarch64.tar.gz"
+    },
+    {
+      "packageName": "osu-lazer",
+      "version": "2026.1005-2",
+      "filename": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+      "size": 652289047,
+      "parts": [
+        {
+          "fileName": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+          "index": 1,
+          "offset": 0,
+          "size": 652289047,
+          "urls": [
+            "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-12/osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz"
+          ]
+        }
+      ]
     }
+  ],
+  "sourceReleaseUrls": [
+    "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-03",
+    "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/apps-2026-11-12"
   ]
 }

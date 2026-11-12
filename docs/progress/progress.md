@@ -1,6 +1,6 @@
 # SpatialDesktop 当前进展
 
-> 更新：2026-11-05；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
+> 更新：2026-11-12；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
 
 
 制品检查已按新规则完成公共清理：仅补丁下载比较APK固定摘要，其他应用及资源不验签、不比较文件哈希，旧GitCode应用保持。Debug构建及仅安装通过，运行仍待用户手测；见[P8-013](phases/phase-8.md)和[审计](../research/artifact-validation-removal.md)。
@@ -12,6 +12,8 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 客户端清单由[defaults.json](../../AppCenterServer/apps/defaults.json)选择1.0.56。基础rootfs固定为20260815及原始SHA-256；APK目标构建契约仅编入国内镜像及所选最终补丁成品清单。补丁成品直链与各卷/整体摘要随配方进入Git，制作方法可审阅、不要求复建。规范已明确，清单与工具实施范围见[Phase 8](phases/phase-8.md)，不据此更新运行验证或应用审核状态。
 
 ## 当前结果
+
+- osu!原生ARM64：用户确认流畅且有声；完整安装包已提供到GitCode和应用中心，展示版本缩为2026.1005，包版本2026.1005-2，652289047字节、89包；Debug已保留数据仅安装，正式包安装启动待用户验收，见[P6.3-044](phases/phase-6.3.md)及[供给记录](../../AppCenterServer/docs/osu-release.md)。
 
 - 环境合并包：仅选择261105，初始应用逐项安装校验后立即写入并验证更新排除；已有完整来源只补保护。新成品已发布并完整核验，旧配方及两个远端旧附件已移除，旧下载链接均404；设备APK也只引用新包。此前Debug/模块、规格源码及仅安装保持，未主动启动或运行测试，覆盖及暂缓交互待用户手测，见[P8-001/002](phases/phase-8.md)与[下架核对](../research/device-validation-phase8.md#旧补丁远端附件下架与唯一新包核对)。
 

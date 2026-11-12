@@ -168,6 +168,9 @@ def build_recipe(directory, app, lock, snapshot, catalog, config):
         row.update(version=lock['packageVersion'], filename=main.name, source=receipt['source'])
         for entry in body['apps']:
             if entry['packageName'] == app['packageName']: entry['version'] = lock['packageVersion']
+        for client in app['client']:
+            if not any(entry['appId'] == client['appId'] for entry in body['apps']):
+                body['apps'].append(dict(client, version=lock['packageVersion'], extraPackages=app.get('installExtraPackages', [])))
         write(derived / 'catalog.json', body)
         for path in list(repo.iterdir()):
             if path.name not in {f['filename'] for f in body['files']}: path.unlink()

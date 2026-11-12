@@ -643,3 +643,13 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 
 
 - 2026-11-12：[制品检查公共清理交付](device-validation-phase8.md#制品检查公共清理交付)，Debug构建及仅安装完成，运行待用户手测；[清理审计](artifact-validation-removal.md)记录公共入口与工作区独立Wine供给的边界。
+
+- 2026-11-12：[osu! 游戏分类图标与前台实际画面复验](device-validation-phase6.md#osu-游戏分类图标与前台实际画面复验)：游戏/全部及官方图标通过，前台正常入口取得中文首次设置实际画面；声音、完整游玩及旧会话无窗根因未定，Debug范围。
+
+- 2026-11-12：[osu! 低帧率测量与L1延期候选](device-validation-phase6.md#osu-低帧率测量与l1延期候选)：新内容14.5fps、窗口提交29.8fps，公共延期/背压候选已装；显示Surface消失，修复后FPS待验，Debug范围。
+
+- 2026-11-12：[osu! 窗口模式失焦、帧率及坐标对照](device-validation-phase6.md#osu-窗口模式失焦帧率及坐标对照)：同实例失焦保持可见通过，菜单新内容92.7fps，窗口内坐标及菜单命中通过；原教程同场景及实体鼠标仍待确认。
+
+- 2026-11-12：[osu! ALSA到PulseAudio音频恢复](device-validation-phase6.md#osu-alsa到pulseaudio音频恢复)：补齐标准ALSA/Pulse路由，游戏非静音数据及Host AudioTrack通过，用户确认流畅且有声，Debug范围。
+
+- 2026-11-12：[osu! 正式供给与Debug仅安装](device-validation-phase6.md#osu-正式供给与debug仅安装)：652289047字节完整合集已发布GitCode及应用中心，短版本2026.1005；目录/元数据/HTTPS Range通过，Debug已仅安装，正式包安装启动待用户验收。
