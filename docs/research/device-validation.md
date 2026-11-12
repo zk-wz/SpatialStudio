@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-11-11的[干净入口用户复测](device-validation-phase6.md#干净游戏入口性能仍未改善的用户复测)：启动无明显改善，新场景仍等数秒；去插桩未消除主要瓶颈，I15开放。本轮只静态核对旧证据，无新设备操作。
+
 2026-11-05的[Full场景渐变放慢与沉浸度锁定静态评估](device-validation-phase6.md#full场景渐变放慢与沉浸度锁定静态评估)：渐隐/渐显由360ms放慢到650ms，Debug/模块及静态检查通过，固定成品保留数据仅安装且摘要一致。用户要求的稳定透视后锁/虚拟前解锁因SDK6.1.9无公开原地入口未实现；REA两函数说明通用参数更新不必然重建，但不是锁路径或性能证据。未启动、动态测试或测量卡顿，I08受限，其余原故障及Release/G0～G6保持。
 
 2026-11-05的[Full底部拖动栏悬停展开回归静态修订](device-validation-phase6.md#full底部拖动栏悬停展开回归静态修订)：用户报告所有窗口细柄不展开，本会话标题备用/分帧绑定存在Title首帧未就绪和后续分区等待的回归路径；现撤回标题池化，恢复每窗直接绑定及不可变owner，共享网格和单窗订阅保留。Debug/模块/规格源码与样式通过，保留数据仅安装；未启动或动态测试，运行待确认，不再请求Agent复验。
@@ -641,14 +643,15 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 
 2026-11-04：[初始化共享缓存被PICO关联启动策略拒绝](device-validation-phase6.md#初始化共享缓存被pico关联启动策略拒绝)记录用户打开即失败及系统明确拒绝跨包Provider启动；改为无代码静态资源包，Debug与资源包仅安装，三份公开归档按验证包UID完整读回摘要匹配；产品资源API导入和初始化待用户手测，未启动或运行Guest。
 
-
-- 2026-11-12：[制品检查公共清理交付](device-validation-phase8.md#制品检查公共清理交付)，Debug构建及仅安装完成，运行待用户手测；[清理审计](artifact-validation-removal.md)记录公共入口与工作区独立Wine供给的边界。
+- 2026-11-11：[osu! Linux ARM64首次安装与启动尝试](device-validation-phase6.md#osu-linux-arm64首次安装与启动尝试)：原生构建及独立部署通过，GPU/Realm初始化；实际Surface未证明、音频No sound，前台显示待验，Debug范围。
 
 - 2026-11-12：[osu! 游戏分类图标与前台实际画面复验](device-validation-phase6.md#osu-游戏分类图标与前台实际画面复验)：游戏/全部及官方图标通过，前台正常入口取得中文首次设置实际画面；声音、完整游玩及旧会话无窗根因未定，Debug范围。
 
 - 2026-11-12：[osu! 低帧率测量与L1延期候选](device-validation-phase6.md#osu-低帧率测量与l1延期候选)：新内容14.5fps、窗口提交29.8fps，公共延期/背压候选已装；显示Surface消失，修复后FPS待验，Debug范围。
 
 - 2026-11-12：[osu! 窗口模式失焦、帧率及坐标对照](device-validation-phase6.md#osu-窗口模式失焦帧率及坐标对照)：同实例失焦保持可见通过，菜单新内容92.7fps，窗口内坐标及菜单命中通过；原教程同场景及实体鼠标仍待确认。
+
+- 2026-11-12：[制品检查策略清理与Debug仅安装](device-validation-phase8.md#制品检查策略清理与debug仅安装)，完成静态构建和保留数据仅安装；无设备运行测试，新安装路径待用户验收。
 
 - 2026-11-12：[osu! ALSA到PulseAudio音频恢复](device-validation-phase6.md#osu-alsa到pulseaudio音频恢复)：补齐标准ALSA/Pulse路由，游戏非静音数据及Host AudioTrack通过，用户确认流畅且有声，Debug范围。
 
@@ -657,3 +660,5 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 - 2026-11-12：[Wine当前能力](wine-windows-compatibility.md)及[Phase8复验](device-validation-phase8.md#wine独立实例干净安装及配置窗abi修订复验)：独立实例完整安装和TLS配置窗修订通过，用户确认普通Debug的Wine261112-3/融合版4.1-1组合可用；性能与完整矩阵未外推通过。
 
 - 2026-11-09：[Full工作区模型应用与沙盘交互](device-validation-phase6.md#full工作区模型应用与沙盘交互)：主APK现有Full Stage内注册V2模型实例，原生HUD、手柄归属及整根拖动；用户确认位置/面板/拖动效果，完整隔离和中断矩阵仍待验证，本次仅整理提交。
+
+- 2026-11-09：[原网页资源静态盘点](shinjuku-frontend-resources.md)：3个人物GLB共46段动画，场景/战斗/AI/特效脚本、2段CG及音乐可取得；仅保存公开链接和独立结论，原始资源不入Git，未实施原生移植或头显运行。
