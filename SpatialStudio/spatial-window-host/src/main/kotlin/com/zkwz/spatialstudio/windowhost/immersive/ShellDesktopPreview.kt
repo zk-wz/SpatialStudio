@@ -33,11 +33,11 @@ import com.pico.spatial.ui.design.Text
 /** Fixed resize-placeholder tint (RGB .48/.50/.53) owned by the app, not sampled from the scene. */
 private val ShellDesktopGhostFace = Color(.48f, .50f, .53f, .58f)
 
-private const val SHELL_SNAP_GRID_MIN_RADIUS_PX = .8f
-private const val SHELL_SNAP_GRID_MAX_RADIUS_PX = 1.3f
-private const val SHELL_SNAP_GRID_RADIUS_RATIO = .04f
-private const val SHELL_SNAP_GRID_ALPHA = .28f
-private const val SHELL_SNAP_GRID_HIGHLIGHT_ALPHA = .85f
+private const val SHELL_SNAP_GRID_MIN_RADIUS_PX = 2.2f
+private const val SHELL_SNAP_GRID_MAX_RADIUS_PX = 4.0f
+private const val SHELL_SNAP_GRID_RADIUS_RATIO = .09f
+private const val SHELL_SNAP_GRID_ALPHA = .34f
+private const val SHELL_SNAP_GRID_HIGHLIGHT_ALPHA = .92f
 
 /**
  * A planned target slot: the full grey face is a fixed app tint, and the label keeps design-size
@@ -107,7 +107,7 @@ internal fun ShellSnapGridContent(card: ShellDesktopCard, raster: ModelHostRaste
                 val spacingY = ShellDesktopDefaults.CELL_M.toFloat() * size.height / heightM
                 val radius = (minOf(spacingX, spacingY) * SHELL_SNAP_GRID_RADIUS_RATIO)
                     .coerceIn(SHELL_SNAP_GRID_MIN_RADIUS_PX, SHELL_SNAP_GRID_MAX_RADIUS_PX)
-                val highlightRadius = (radius * 1.8f).coerceIn(1.2f, 2.4f)
+                val highlightRadius = (radius * 1.7f).coerceIn(3.4f, 6.0f)
                 var highlightTop = 0f
                 var highlightBottom = 0f
                 var highlightLeft = 0f

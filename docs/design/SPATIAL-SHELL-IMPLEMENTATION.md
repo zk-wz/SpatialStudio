@@ -304,7 +304,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `beginManipulation` 的 TILED 起点改为 `reference.relative(pose)` 的局部 rotation/scale，而不是世界旋转/尺度。直接呈现在每帧都执行 `reference.compose(local)`；旧实现把世界旋转再次作为 local 传入，焦点切换后每次拖动都会叠加一次参考旋转，连续拖动可累计 360°/720°。现在拖动只改变参考系内的平移，不改变窗口自身朝向。新增 `desktop_gesture` DEBUG 生命周期事件（begin/end、span/move、原因），仅手势起止各一条。
 - 目标测试新增：同行 TILED `Select` 提交焦点旋转且列宽不变；Move 预览必须能投影目标 GHOST。既有无界测试夹具中无效的零列宽/超容量高度已修正。
 
-验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96360249 字节，SHA-256 `69e8521e1e9f953160e72540d506d40370561087e98df7bfa702ab899875d300`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 23:06:08）。安装后未启动应用、未注入输入或截图；焦点边框、持续捏合拖动、换位/缩放让位、GHOST 落点、网格可见性与手感仍待用户手测。旧栈已证明拖动闪退根因，但不能替代新包验收。
+验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 定向四类 74 项通过（`ShellDesktopControllerTest`、`ShellDesktopCardsTest`、`ShellTiledDragTargetTest`、`ShellTilingLayoutTest`）。Debug APK 96360569 字节，SHA-256 `7c16f60137c5fec10796965516d7fdc6da411c277c4eb3ca2608ac5cb61386dc`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-12 23:09:05）。安装后未启动应用、未注入输入或截图；焦点边框、持续捏合拖动、换位/缩放让位、GHOST 落点、网格可见性与手感仍待用户手测。旧栈已证明拖动闪退根因，但不能替代新包验收。
 
 ## 验收映射与当前证据分级
 
