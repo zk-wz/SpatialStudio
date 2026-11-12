@@ -8152,3 +8152,5 @@ java.lang.IllegalArgumentException: attempting to set a color uniform using the 
 这是旧包 `RuntimeShader` 的 `dotColor` uniform 类型与 `setColorUniform` 不匹配，发生在第一张 `SNAP_GRID` 卡绘制时，因此用户先看不到网格即闪退；不是 PRoot、Guest 或窗口内容故障。随后代码已移除该 `RuntimeShader`，改为 `drawWithCache` 内缓存 `FloatArray` 点批，一次 `drawPoints` 画基准点、一次画高亮带；同时补齐拖动 GHOST 的不可投影槽位/geometry 空值保护。当前 APK 96357261 字节、SHA-256 `a1389325de5533de12d726b3cdbd3c83371fad8c6544db60b79da23bc93566e1`，已保留数据不启动安装，安装时间 2026-11-12 22:45:19。
 
 未启动应用、未注入输入、未截图，当前修复后的焦点边框、焦点切换、拖动换位与网格光学仍待用户手测；旧栈只证明旧包崩溃根因，不证明新包已验收。Device 的相机服务同期 tombstone 与本应用无关，不纳入本结论。
+
+2026-11-12 23:18，继续用同一 Debug/设备复测整理拖动。应用侧 `desktop_gesture` 记录 `span`/`move` 在约 80–125ms 后以 `cancelled` 结束；同一时间窗系统日志出现 `notifyWindowInfoChanged: state: added/removed` 的 `1024×896` 空间窗口和窗口焦点切换，而手指的 `ViewRootImpl` 指针仍按下到之后约 0.5s。该窗口尺寸对应拖动时首次创建的 `SNAP_GRID`/GHOST `AttachmentPanel`：卡片创建本身改变了系统焦点，输入被取消，因此表现为“捏合仍未松开但拖动断开”，网格也来不及稳定呈现。该轮尚未安装带取消栈的版本，窗口新增/移除与卡片创建的因果由尺寸、时序和代码路径共同确认，不是 PRoot/Guest 或手势未捏住。现已改为进入整理时预建可见列的受限网格/落点卡，手势期只切换 alpha/active 可见性，不在拖动路径创建 AttachmentPanel；新包待用户复测。
