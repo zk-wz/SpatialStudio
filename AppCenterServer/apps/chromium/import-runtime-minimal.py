@@ -11,7 +11,7 @@ import tarfile
 
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP.parent / 'tools'))
-from recipes import ROOT, recipe, digest, write, build_config, verified_snapshot, verify_package, build_inputs, recipe_state
+from recipes import ROOT, recipe, digest, write, build_config, input_snapshot, build_inputs, recipe_state
 from build_app import pack, package_identity
 
 MEMBERS = ['chrome', 'chrome_crashpad_handler', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'libEGL.so', 'libGLESv2.so', 'libvulkan.so.1', 'libvk_swiftshader.so', 'vk_swiftshader_icd.json', 'locales', 'MEIPreload', 'PrivacySandboxAttestationsPreloaded', 'IwaKeyDistribution']
@@ -66,19 +66,18 @@ def main():
     if args.stage_only:
         return
     config = build_config()
-    snapshot, catalog = verified_snapshot(config)
+    snapshot, catalog = input_snapshot(config)
     row = lock['package']
     basis = snapshot / 'repo' / row['filename']
-    signature = Path(str(basis) + '.sig')
-    if digest(basis) != row['sha256'] or digest(signature) != row['signatureSha256']:
-        raise ValueError('官方基包漂移')
-    verify_package(basis, signature, config)
+
+
+    pass
     package_identity(basis, app['packageName'], row['version'])
     package = pack(directory, lock, work, basis)
-    subprocess.run(['gpg', '--homedir', str(config.path_value('appcenter_build.gnupg_home')), '--batch', '--yes', '--local-user', config.get('appcenter.repository_fingerprint'), '--detach-sign', '--output', str(package) + '.sig', str(package)], check=True)
-    verify_package(package, Path(str(package) + '.sig'), config, project=True)
+    pass  # Application artifacts are unsigned.
+    pass
     package_identity(package, app['packageName'], lock['packageVersion'])
-    receipt = dict(schemaVersion=1, recipe='chromium', version=args.version, mode='source', packageName='chromium', packageVersion=lock['packageVersion'], architecture='aarch64', filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package), signatureSha256=digest(Path(str(package) + '.sig')), license=row['license'], source=lock['source']['url'], buildInputs=build_inputs(app), localInputs=recipe_state(APP,lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'], environment={field:catalog[field] for field in ('rootfsVersion','environmentVersion','runtimeId','architecture')}, sourcePackages=[{field:row[field] for field in ('name','version','architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
+    receipt = dict(schemaVersion=1, recipe='chromium', version=args.version, mode='source', packageName='chromium', packageVersion=lock['packageVersion'], architecture='aarch64', filename=package.name, path=str(package.relative_to(ROOT)), size=package.stat().st_size, sha256=digest(package), signatureSha256='', license=row['license'], source=lock['source']['url'], buildInputs=build_inputs(app), localInputs=recipe_state(APP,lock), versionInputs=lock, sourceReleaseId=catalog['releaseId'], environment={field:catalog[field] for field in ('rootfsVersion','environmentVersion','runtimeId','architecture')}, sourcePackages=[{field:row[field] for field in ('name','version','architecture')} for row in catalog['packages'] if row['name'] != 'spatialdesktop-app-entries'], validationStatus='candidate')
     write(work / 'artifact.json', receipt)
     print(json.dumps(receipt, ensure_ascii=False))
 

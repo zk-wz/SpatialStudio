@@ -67,16 +67,17 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.request(path,headers={'Range':'bytes=2-','If-Range':'"old"'})[0],200)
         for value in ['bytes=999999-','bytes=20-10','bytes=-0','bytes=-','bytes=0-1,3-4']:
             self.assertEqual(self.request(path,headers={'Range':value})[0],416)
-    def test_bad_signature(self):
+    def test_legacy_signature_is_ignored(self):
         (self.release/'catalog.sig').write_bytes(b'wrong')
-        with self.assertRaises(ValueError): service.load_release(self.release,self.public)
+        catalog, _ = service.load_release(self.release, None)
+        self.assertEqual(self.catalog, catalog)
     def test_invalid_link(self):
         for value in ['file:///x','http://host/x','https://user:pass@host/x','https://host/x#fragment']:
             self.catalog['files'][0]['url'] = value; self.sign()
             with self.assertRaises(ValueError): service.load_release(self.release,self.public)
-    def test_bad_metadata_hash(self):
+    def test_legacy_hash_field_is_ignored(self):
         self.catalog['files'][0]['sha256'] = 'wrong'; self.sign()
-        with self.assertRaises(ValueError): service.load_release(self.release,self.public)
+        service.load_release(self.release, None)
     def test_symlink_metadata_rejected(self):
         (self.release/'catalog.json').unlink(); (self.release/'catalog.json').symlink_to(self.key)
         with self.assertRaises(ValueError): service.load_release(self.release,self.public)
@@ -143,11 +144,11 @@ class CatalogTest(unittest.TestCase):
                 self.assertEqual(self.request(route + '/repo/spatial.db')[0], 404)
             self.assertEqual(self.request('/v1/releases/unpublished/catalog')[0], 404)
 
-    def test_retained_release_still_requires_valid_signature(self):
+    def test_retained_release_does_not_require_a_valid_signature(self):
         second = self.add_release('testing-next')
-        (second / 'catalog.sig').write_bytes(b'wrong')
-        with self.assertRaises(ValueError):
-            service.load_releases(self.work, self.release.name, self.public)
+        (second/'catalog.sig').write_bytes(b'wrong')
+        routes = service.load_releases(self.work, self.release.name, None)
+        self.assertIn('/v1/releases/testing-next/catalog', routes)
 
     def test_retained_symlink_and_unpublished_selection_rejected(self):
         (self.work / 'testing-link').symlink_to(self.release, target_is_directory=True)

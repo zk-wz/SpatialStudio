@@ -2,6 +2,9 @@
 
 > 更新：2026-11-05；任务状态以[阶段 TODO](roadmap.md)为准，设备事实以[验证索引](../research/device-validation.md)为准。
 
+
+制品检查已按新规则完成公共清理：仅补丁下载比较APK固定摘要，其他应用及资源不验签、不比较文件哈希，旧GitCode应用保持。Debug构建及仅安装通过，运行仍待用户手测；见[P8-013](phases/phase-8.md)和[审计](../research/artifact-validation-removal.md)。
+
 ## 当前阶段
 
 Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负责固定rootfs网络安装、最终补丁成品发布、APK元数据装配及分卷下载。保持单PRoot、单Smithay和GPU主路径，G3-A/G3-B的L1证据保持，G4=L2在目标固件不可用。输入/恢复、ARM中断矩阵、性能及头显验收仍开放；开发使用Debug和本地testing，Android Release不在本轮范围。
@@ -108,3 +111,6 @@ Phase 1～5底座已完成，Phase 6、6.1、6.2、6.3及8进行中；Phase 8负
 - `P6.3-010/011/024`：Chromium 启动准备与密钥环、Firefox 原认证入口及 VS Code 扩展/媒体等问题按现有责任层处理；用户已要求停止的 Chromium 优化不继续扩张。原有硬解收益不等于窗口 GPU 呈现或跨应用能力已完成。
 - `P6.3-022`：Blender 继续从应用中心下架，普通 rev17 路径保持；GPU_NO_RETIRE 重放只用于诊断，故障未修复，不恢复早停或看门狗方案。Termius 没有匹配的公开 ARM64 Linux 制品，取得厂商制品前不接入。
 - 其它应用审核与剩余供给按[Phase 6.3](phases/phase-6.3.md)和[服务 TODO](../../AppCenterServer/docs/TODO.md)维护；本地双服务、开发证书和设备连接按[本地操作](../../AppCenterServer/docs/local-testing.md)维护，正式来源与 Android Release 仍独立安排。
+
+
+按用户要求另行交付并存的初始化验证Debug，安装后无Linux/Wine私有状态，未启动；由用户手动测试当前工作区的Wine和游戏供给，见[独立干净交付](../research/device-validation-phase8.md#wine干净环境独立debug交付)。

@@ -92,7 +92,7 @@ python3 scripts/appcenter_device_gate.py --app chromium --mode install
 
 ### Blender命令行候选
 
-Blender已从应用中心正式下架，手动安装后也不会出现在应用中心或“其他应用”。已证实Blender5.2.2-1加载牛油果工程后可能触发平台级GPU恢复并结束SpatialStudio、OpenXR及其它GPU进程；SpatialStudio无法将影响限制在Blender，以下命令只保留给明确接受该风险的开发者，不能作为兼容或隔离验证。先启动一次当前应用中心以准备签名信任，再构建固定候选并上传完整合集：
+Blender已从应用中心正式下架，手动安装后也不会出现在应用中心或“其他应用”。已证实Blender5.2.2-1加载牛油果工程后可能触发平台级GPU恢复并结束SpatialStudio、OpenXR及其它GPU进程；SpatialStudio无法将影响限制在Blender，以下命令只保留给明确接受该风险的开发者，不能作为兼容或隔离验证。构建固定候选并上传完整合集；不准备应用签名信任：
 
 ```bash
 AppCenterServer/apps/blender/build.sh 5.2.2-1

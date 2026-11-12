@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """独立本地 HTTPS 文件宿主；目录服务不会导入或读取这些包。"""
-import hashlib
 import logging
 from pathlib import Path
 import re
@@ -42,8 +41,7 @@ class FileRoutes(dict):
             stat = path.stat()
             stamp = (stat.st_ino, stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size)
             if self.stamps.get(route) != stamp:
-                with path.open('rb') as stream: sha = hashlib.file_digest(stream, 'sha256').hexdigest()
-                self[route] = (path, sha)
+                self[route] = (path, f'{stat.st_ino:x}-{stat.st_size:x}-{stat.st_mtime_ns:x}')
                 self.stamps[route] = stamp
             return super().get(route, default)
 

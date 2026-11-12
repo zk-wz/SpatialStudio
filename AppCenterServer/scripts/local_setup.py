@@ -27,10 +27,6 @@ def prepare(config, roles):
     secrets.chmod(0o700)
     if 'catalog' in roles:
         (config.path_value('appcenter.data_dir') / 'releases').mkdir(parents=True, exist_ok=True)
-        if 'appcenter_build' in config.data:
-            public = config.path_value('appcenter.catalog_public_key')
-            if not public.exists():
-                signing_key(config.path_value('appcenter_build.catalog_signing_key'), public)
     if 'files' in roles:
         subprocess.run([sys.executable, str(ROOT / 'AppCenterServer/scripts/init-local-files.py')], check=True)
 
@@ -64,36 +60,3 @@ def warn_missing(config, manifest='AppCenterServer/bootstrap/gitcode-app.json'):
                 logging.warning('缺少安装包：%s；当前GitCode清单未提供此版本，请指定匹配的 --manifest', package)
     except (OSError, ValueError, KeyError, TypeError):
         logging.warning('无法读取缺包检查清单；服务继续启动')
-
-
-def signing_key(key, public):
-    if key.is_symlink() or public.is_symlink():
-        raise ValueError('签名密钥路径不得为符号链接')
-    if subprocess.run(['git', 'check-ignore', '-q', str(key.relative_to(ROOT))], cwd=ROOT).returncode:
-        raise ValueError('目录签名私钥必须位于项目内Git忽略目录')
-    if not key.exists():
-        # New developers generate local trust; never overwrite checked-in publisher trust.
-        tracked = subprocess.run(['git', 'ls-files', '--error-unmatch', str(public.relative_to(ROOT))],
-                                 cwd=ROOT, capture_output=True).returncode == 0
-        if tracked or public.exists():
-            raise ValueError('缺少本机签名私钥；catalog_public_key须配置为忽略目录中的新本机公钥路径')
-        if subprocess.run(['git', 'check-ignore', '-q', str(public.relative_to(ROOT))], cwd=ROOT).returncode:
-            raise ValueError('新生成的本机目录公钥必须位于Git忽略路径')
-        key.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        old = os.umask(0o077)
-        try:
-            subprocess.run(['openssl', 'genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:3072', '-out', str(key)],
-                           check=True, capture_output=True)
-        finally:
-            os.umask(old)
-    if key.stat().st_mode & 0o077:
-        raise ValueError('本机签名私钥权限须为0600')
-    derived = subprocess.check_output(['openssl', 'pkey', '-in', str(key), '-pubout', '-outform', 'DER'])
-    details = subprocess.check_output(['openssl', 'pkey', '-pubin', '-inform', 'DER', '-text', '-noout'], input=derived)
-    if b'Public-Key: (3072 bit)' not in details:
-        raise ValueError('目录签名密钥必须为RSA-3072，匹配客户端384字节签名契约')
-    if public.exists():
-        if public.read_bytes() != derived: raise ValueError('本机私钥与配置公钥不匹配')
-    else:
-        public.parent.mkdir(parents=True, exist_ok=True)
-        public.write_bytes(derived)

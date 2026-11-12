@@ -7,7 +7,6 @@ import com.zkwz.spatialstudio.runtime.api.LaunchId
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
-import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -119,7 +118,7 @@ class GuestImeSession(
                     require(size in 1..64_000_000)
                     val target = File(prefix, name)
                     check(target.parentFile!!.mkdirs() || target.parentFile!!.isDirectory)
-                    val sha = MessageDigest.getInstance("SHA-256")
+
                     target.outputStream().use { output ->
                         val buffer = ByteArray(65536)
                         var total = 0L
@@ -128,12 +127,11 @@ class GuestImeSession(
                             if (count < 0) break
                             total += count
                             require(total <= size)
-                            sha.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }
                         require(total == size)
                     }
-                    require(sha.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == expected.getString("sha256"))
+
                     if (expected.getBoolean("executable")) check(target.setExecutable(true, true))
                 }
                 require(seen.size == files.length())

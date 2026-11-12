@@ -38,6 +38,7 @@
 #define CONTROL_READ_BUDGET_MS 200
 #define SYNC_DIR "/var/lib/pacman/sync"
 #include "upgrade-exclusions.h"
+#include "unsigned-database.h"
 
 enum {
     PHASE_IDLE = 0,
@@ -60,7 +61,8 @@ static int recovery;
 static char recovery_detail[256];
 static char plan_tx[64];
 static char service_epoch[64];
-static char plan_hash[96];
+static char plan_hash[96]; /* Legacy wire name; holds an opaque transaction token. */
+static alpm_list_t *plan_ignored_packages, *plan_ignored_groups;
 static int plan_generation;
 static int plan_kind; /* 1 install 2 remove 3 sysupgrade */
 static char plan_pkgs[16][MAX_NAME];
@@ -321,6 +323,8 @@ static void clear_tx(int next_phase) {
     int keep_tx = next_phase == PHASE_COMPLETED || next_phase == PHASE_FAILED ||
         next_phase == PHASE_RECOVERY || next_phase == PHASE_CANCELLED;
     if (keep_tx) snprintf(terminal_tx, sizeof(terminal_tx), "%s", plan_tx);
+    alpm_list_free_inner(plan_ignored_packages, free); alpm_list_free(plan_ignored_packages); plan_ignored_packages = NULL;
+    alpm_list_free_inner(plan_ignored_groups, free); alpm_list_free(plan_ignored_groups); plan_ignored_groups = NULL;
     free(plan_items);
     plan_items = NULL;
     plan_item_count = 0;
@@ -571,7 +575,7 @@ static void question_cb(void *ctx, alpm_question_t *q) {
             q->any.answer = 0;
             break;
         case ALPM_QUESTION_IMPORT_KEY:
-            q->any.answer = 1;
+            q->any.answer = 0; /* No package key import in the unsigned distribution path. */
             break;
         case ALPM_QUESTION_REMOVE_PKGS:
             /* 0 = do not drop unresolvable targets (that would be a partial upgrade) */
@@ -636,7 +640,7 @@ static int fetch_cb(void *ctx, const char *url, const char *localpath, int force
         if (S_ISLNK(st.st_mode)) {
             unlink(dest);
         } else if (!force && S_ISREG(st.st_mode) && st.st_size > 0) {
-            return 1;
+            return unsigned_repository_database(dest) ? -1 : 1;
         }
     }
     pkglog("fetch %s -> %s", real_url, dest);
@@ -649,7 +653,7 @@ static int fetch_cb(void *ctx, const char *url, const char *localpath, int force
     }
     int wst = 0;
     if (waitpid(pid, &wst, 0) != pid) return -1;
-    if (WIFEXITED(wst) && WEXITSTATUS(wst) == 0) return 0;
+    if (WIFEXITED(wst) && WEXITSTATUS(wst) == 0) return unsigned_repository_database(dest);
     if (strstr(real_url, ".sig")) {
         pkglog("fetch optional sig skipped url=%s", real_url);
         unlink(dest);
@@ -686,8 +690,8 @@ static int load_handle(void) {
     alpm_option_set_gpgdir(handle, "/etc/pacman.d/gnupg/");
     alpm_option_set_logfile(handle, "/run/spatialdesktop/package-service.log");
     alpm_option_set_logcb(handle, log_cb, NULL);
-    /* Both official packages and the project database require trusted signatures. */
-    alpm_option_set_default_siglevel(handle, ALPM_SIG_PACKAGE | ALPM_SIG_DATABASE);
+    /* App Center accepts unsigned packages and databases. */
+    alpm_option_set_default_siglevel(handle, 0);
     alpm_option_set_eventcb(handle, event_cb, NULL);
     alpm_option_set_progresscb(handle, progress_cb, NULL);
     alpm_option_set_dlcb(handle, dl_cb, NULL);
@@ -838,22 +842,12 @@ static int database_changed_under_lock(void) {
     return changed ? 7003 : 0;
 }
 
-static void hash_plan(char *out, size_t n) {
-    unsigned long h = 5381;
-    h = h * 33 + (unsigned)generation;
-    h = h * 33 + (unsigned)plan_kind;
-    for (int i = 0; i < plan_npkgs; i++) {
-        for (const char *p = plan_pkgs[i]; *p; p++) h = h * 33 + (unsigned char)*p;
+static int equal_policy(const alpm_list_t *left, const alpm_list_t *right) {
+    while (left && right) {
+        if (strcmp(left->data, right->data)) return 0;
+        left = left->next; right = right->next;
     }
-    alpm_list_t *policies[] = {alpm_option_get_ignorepkgs(handle), alpm_option_get_ignoregroups(handle)};
-    for (size_t group = 0; group < 2; group++) {
-        h = h * 33 + (unsigned)group;
-        for (alpm_list_t *i = policies[group]; i; i = alpm_list_next(i)) {
-            for (const unsigned char *p = i->data; *p; p++) h = h * 33 + *p;
-            h = h * 33; /* Keep token boundaries in the policy identity. */
-        }
-    }
-    snprintf(out, n, "%08lx-%d-%d", h, generation, plan_npkgs);
+    return !left && !right;
 }
 
 static alpm_pkg_t *find_sync(const char *name) {
@@ -1253,7 +1247,16 @@ static int prepare_plan(int fd, const char *id, int kind) {
     }
     plan_generation = generation;
     plan_kind = kind;
-    hash_plan(plan_hash, sizeof(plan_hash));
+    snprintf(plan_hash, sizeof(plan_hash), "%s", plan_tx);
+    plan_ignored_packages = alpm_list_strdup(alpm_option_get_ignorepkgs(handle));
+    plan_ignored_groups = alpm_list_strdup(alpm_option_get_ignoregroups(handle));
+    if ((alpm_option_get_ignorepkgs(handle) && !plan_ignored_packages) ||
+        (alpm_option_get_ignoregroups(handle) && !plan_ignored_groups)) {
+        alpm_trans_release(handle);
+        clear_tx(PHASE_FAILED);
+        err_reply(fd, id, 7007, "plan policy snapshot unavailable");
+        return -1;
+    }
     alpm_trans_release(handle);
     busy = 0;
     phase = PHASE_AWAITING;
@@ -1279,9 +1282,8 @@ static void op_commit(int fd, const char *id, const char *tx, int gen, const cha
         err_reply(fd, id, 7007, "upgrade exclusions unavailable");
         return;
     }
-    char current_hash[sizeof(plan_hash)];
-    hash_plan(current_hash, sizeof(current_hash));
-    if (strcmp(current_hash, plan_hash)) {
+    if (!equal_policy(plan_ignored_packages, alpm_option_get_ignorepkgs(handle)) ||
+        !equal_policy(plan_ignored_groups, alpm_option_get_ignoregroups(handle))) {
         clear_tx(PHASE_FAILED);
         err_reply(fd, id, 7003, "upgrade exclusions changed after planning");
         return;
@@ -1685,6 +1687,8 @@ static void serve_client(int cfd) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 3 && !strcmp(argv[1], "--prepare-repository"))
+        return unsigned_repository_database(argv[2]) ? 1 : 0;
     const char *path = argc > 1 ? argv[1] : "/run/spatialdesktop/package.sock";
     if (package_transaction_id(service_epoch, getrandom) != 0) return 5;
     signal(SIGPIPE, SIG_IGN);

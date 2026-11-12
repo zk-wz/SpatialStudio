@@ -29,7 +29,6 @@ from lib.artifact import download
 download(json.loads((root/'versions/rootfs-download.json').read_text())['artifact'],Path(sys.argv[2]))
 PYCODE
 fi
-printf '%s  %s\n' "$source_sha_expected" "$source_tar" | sha256sum --check --status || die "fixed rootfs source differs from versions/manifest.json; restore the matching original archive"
 if [[ ! -s "$stats" || ! -s "$asset" || "$source_tar" -nt "$asset" ]]; then
     rm -f "$asset_partial" "$stats_partial"
     cargo +"$rust_version" run --release --quiet \

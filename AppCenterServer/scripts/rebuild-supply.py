@@ -21,7 +21,7 @@ from build_app import package_identity
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True, help='项目内已签包快照目录，必须含repo和完整包元数据')
-    parser.add_argument('--source-public-key', required=True, help='验证来源快照的原始目录公钥')
+    parser.add_argument('--source-public-key', help=argparse.SUPPRESS)
     parser.add_argument('--selection', required=True)
     parser.add_argument('--release-id', required=True)
     args = parser.parse_args()
@@ -37,7 +37,7 @@ def main():
     spec = importlib.util.spec_from_file_location('supply_publish', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(publisher)
-    catalog = publisher.verify_signed_source(source, inside(args.source_public_key))
+    catalog = publisher.read_source(source, None)
     if catalog['architecture'] != 'aarch64' or catalog['runtimeId'] != 'arch-arm-20260815-overlay-v1':
         raise ValueError('包快照的架构或runtime不受支持')
     registry = client_documents(inside(args.selection))[0]
@@ -52,27 +52,8 @@ def main():
         path = source / 'repo' / name
         if path.is_symlink() or not path.is_file():
             raise ValueError('包快照成员缺失或为链接')
-    keydir = config.path_value('appcenter_build.gnupg_home')
-    for index, row in enumerate(catalog['packages'], 1):
-        path = source / 'repo' / row['filename']
-        package_identity(path, row['name'], row['version'])
-        verified = False
-        for ring in (keydir, ROOT / 'tools/arch-host/etc/pacman.d/gnupg'):
-            if not ring.is_dir():
-                continue
-            result = subprocess.run(['gpg', '--homedir', str(ring), '--batch', '--verify', str(path) + '.sig', str(path)],
-                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-            if result.returncode == 0:
-                verified = True
-                break
-        if not verified:
-            raise ValueError('软件包签名未通过项目或官方信任验证：' + path.name)
-        if index % 50 == 0:
-            print(f'已核对包身份与签名 {index}/{len(packages)}', flush=True)
-    subprocess.run(['gpg', '--homedir', str(keydir), '--batch', '--verify',
-                    str(source / 'repo/spatial.db.sig'), str(source / 'repo/spatial.db')],
-                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-    catalog = {k: v for k, v in catalog.items() if k not in ('rootfsAssetSha256', 'overlayAssetSha256')}
+    for row in catalog['packages']:
+        package_identity(source / 'repo' / row['filename'], row['name'], row['version'])
     catalog.update(environment_identity(ROOT))
     catalog['apps'] = [dict({field: row[field] for field in
                             ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')},
@@ -86,7 +67,7 @@ def main():
         receipts.append(build(directory, app, lock, source, catalog, config, baseline))
     metadata = config.path_value('appcenter.data_dir') / 'releases' / args.release_id
     storage = config.path_value('appcenter_files.data_dir') / args.release_id
-    result = publisher.publish(catalog, source / 'repo', config.path_value('appcenter_build.catalog_signing_key'),
+    result = publisher.publish(catalog, source / 'repo', None,
                                metadata, storage, config.get('appcenter_files.device_base_url') + '/files/' + args.release_id,
                                bundles=receipts)
     snapshot = ROOT / 'downloads/appcenter/snapshots/releases' / catalog['releaseId']
@@ -97,9 +78,6 @@ def main():
     for row in catalog['files']:
         os.link(source / 'repo' / row['filename'], snapshot / 'repo' / row['filename'])
     write(snapshot / 'catalog.json', catalog)
-    subprocess.run(['openssl', 'dgst', '-sha256', '-sign',
-                    str(config.path_value('appcenter_build.catalog_signing_key')),
-                    '-out', str(snapshot / 'catalog.sig'), str(snapshot / 'catalog.json')], check=True)
     print(json.dumps(dict(result='ok', releaseId=args.release_id, bundles=len(result['files']),
                           **environment_identity(ROOT)), ensure_ascii=False), flush=True)
 

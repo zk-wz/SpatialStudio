@@ -103,6 +103,6 @@ class InitialApplicationsTest {
         val target = manifest().put("targets", JSONArray(listOf("other")))
         assertThrows(IllegalStateException::class.java) { apps(target) }
         val wrongKey = manifest().put("repositoryKeySha256", "0".repeat(64))
-        assertThrows(IllegalArgumentException::class.java) { apps(wrongKey).key() }
+        apps(wrongKey) // Legacy key/hash fields are ignored.
     }
 }

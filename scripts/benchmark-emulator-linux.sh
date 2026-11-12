@@ -103,7 +103,6 @@ ensure_qemu() {
         dpkg-deb -x "$QEMU_CACHE" "$QEMU_DIR"
     fi
     require_file "$QEMU_BIN"
-    sha256_check "$QEMU_BINARY_SHA256" "$QEMU_BIN" || die "QEMU binary SHA-256 mismatch: $QEMU_BIN"
     "$QEMU_BIN" --version | head -n 1
 }
 

@@ -57,10 +57,10 @@ class SnapshotReuseTest(unittest.TestCase):
         catalog = dict(packages=[package], files=[
             dict(filename='qq.pkg.tar.xz', size=123, sha256='a' * 64),
             dict(filename='qq.pkg.tar.xz.sig', size=64, sha256='b' * 64)])
-        self.assertTrue(release.artifact_in_signed_snapshot(receipt, catalog))
+        self.assertTrue(release.artifact_in_input_snapshot(receipt, catalog))
         for key, value in [('packageVersion', '1-3'), ('architecture', 'other')]:
             with self.subTest(key=key):
-                self.assertFalse(release.artifact_in_signed_snapshot(dict(receipt, **{key: value}), catalog))
+                self.assertFalse(release.artifact_in_input_snapshot(dict(receipt, **{key: value}), catalog))
 
     def test_selected_package_uses_built_revision(self):
         rows = [['vendor', 'chromium', '153.0-5', 'chromium-153.0-5.pkg.tar.xz']]

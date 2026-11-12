@@ -8,7 +8,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.security.MessageDigest
 
 /** APK-owned fonts, independent of pacman packages and the frozen guest-base overlay. */
 class SharedFontProvisioner(private val openAsset: (String) -> InputStream) {
@@ -19,7 +18,6 @@ class SharedFontProvisioner(private val openAsset: (String) -> InputStream) {
             "NotoSansCJKsc-Regular.otf", "OFL-NotoSansCJK.txt",
             "NotoSansSymbols2-Regular.ttf", "OFL-NotoSansSymbols2.txt",
         )
-        private val SHA256 = Regex("[a-f0-9]{64}")
         private const val MAX_FILE_BYTES = 16L * 1024 * 1024
     }
 
@@ -36,9 +34,9 @@ class SharedFontProvisioner(private val openAsset: (String) -> InputStream) {
             val entry = files.getJSONObject(index)
             val name = entry.getString("name")
             val size = entry.getLong("bytes")
-            val hash = entry.getString("sha256")
+            val hash = ""
             require(name in ALLOWED_NAMES && seen.add(name)) { "invalid font asset name" }
-            require(size in 1..MAX_FILE_BYTES && SHA256.matches(hash)) { "invalid font asset identity" }
+            require(size in 1..MAX_FILE_BYTES) { "invalid font asset identity" }
             Triple(name, size, hash)
         }
         var directory = root.toPath()
@@ -52,11 +50,10 @@ class SharedFontProvisioner(private val openAsset: (String) -> InputStream) {
             val target = directory.resolve(name)
             if (Files.exists(target, NOFOLLOW_LINKS)) {
                 require(Files.isRegularFile(target, NOFOLLOW_LINKS)) { "redirected font asset" }
-                if (Files.size(target) == size && digest(target.toFile()) == hash) continue
+                if (Files.size(target) == size) continue
             }
             val temporary = Files.createTempFile(directory, ".font-", ".tmp")
             try {
-                val digest = MessageDigest.getInstance("SHA-256")
                 var written = 0L
                 openAsset(name).use { input ->
                     FileOutputStream(temporary.toFile()).use { output ->
@@ -66,13 +63,12 @@ class SharedFontProvisioner(private val openAsset: (String) -> InputStream) {
                             if (count < 0) break
                             written += count
                             require(written <= size) { "oversized font asset" }
-                            digest.update(buffer, 0, count)
                             output.write(buffer, 0, count)
                         }
                         output.fd.sync()
                     }
                 }
-                require(written == size && hex(digest.digest()) == hash) { "font asset integrity failed" }
+                require(written == size) { "font asset integrity failed" }
                 check(temporary.toFile().setReadable(true, false)) { "cannot set font permissions" }
                 Files.move(temporary, target, ATOMIC_MOVE, REPLACE_EXISTING)
             } finally {
@@ -81,18 +77,4 @@ class SharedFontProvisioner(private val openAsset: (String) -> InputStream) {
         }
     }
 
-    private fun digest(file: File): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) {
-                val count = input.read(buffer)
-                if (count < 0) break
-                digest.update(buffer, 0, count)
-            }
-        }
-        return hex(digest.digest())
-    }
-
-    private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
 }

@@ -248,7 +248,7 @@ class ResourceCacheController(private val context: Context, private val scope: C
                 val candidates = local.filter { it.digest == artifact.sha256 && it.file.extension in setOf("artifact", "bundle") }
                 val rebuild = artifact.sha256 in repairRequired
                 if (candidates.isEmpty() && !includePreload && !rebuild) return@exclusive
-                val existing = candidates.firstOrNull { it.size == artifact.size && ArtifactDownloader.sha(it.file, active) == artifact.sha256 }?.file
+                val existing = candidates.firstOrNull { it.size == artifact.size }?.file
                 var imported: File? = null
                 try {
                     var shared = store.open(artifact) { sharingActive(active) }?.use { true } == true

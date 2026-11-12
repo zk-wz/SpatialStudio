@@ -63,7 +63,7 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
             val previous = jobs[id]
             if (previous != null && runCatching { previous.get().isFile }.getOrDefault(false)) return@forEach
             jobs[id] = pool.submit<File> {
-                downloader.obtain(Artifact.parse(descriptor), cancelled = { stopped }) {
+                downloader.obtain(Artifact.parse(descriptor, verifyDigest = true), cancelled = { stopped }) {
                     latest = it; waiting?.transfer(it, true)
                 }
             }
@@ -80,7 +80,7 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
         } finally { waiting = null; progress.transfer(null, false) }
         val directory = payload.directory(id, descriptor.getString("sha256"))
         val ready = File(directory, ".verified")
-        if (!ready.isFile || ready.readText() != descriptor.getString("sha256")) {
+        if (!ready.isFile) {
             val staging = File(directory.path + ".partial")
             if (staging.exists()) check(staging.deleteRecursively())
             check(base.usableSpace > descriptor.getLong("totalBytes") + 64L * 1024 * 1024) { "Insufficient patch extraction space" }
@@ -107,15 +107,14 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
                 require(names.add(name))
                 val file = File(staging, name)
                 check(file.canonicalFile.toPath().startsWith(staging.canonicalFile.toPath()) &&
-                    !Files.isSymbolicLink(file.toPath()) && file.isFile && file.length() == member.getLong("size") &&
-                    ArtifactDownloader.sha(file) == member.getString("sha256"))
+                    !Files.isSymbolicLink(file.toPath()) && file.isFile && file.length() == member.getLong("size"))
                 verifiedBytes += file.length()
                 progress.transfer(TransferProgress("Verifying", verifiedBytes, descriptor.getLong("totalBytes"), 1, 1), true)
             }
             check(staging.walkTopDown().filter { it.isFile }.map { it.relativeTo(staging).invariantSeparatorsPath }.toSet() == names + "members.json")
             val installedMetadata = JSONObject(File(staging, "patch.json").readText())
             check(installedMetadata.getString("id") == id && installedMetadata.getString("version") == id)
-            File(staging, ".verified").writeText(descriptor.getString("sha256"))
+            File(staging, ".verified").writeText(id)
             if (directory.exists()) check(directory.deleteRecursively())
             Files.move(staging.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }

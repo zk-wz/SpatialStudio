@@ -5,10 +5,6 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
-import java.security.KeyFactory
-import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.nio.charset.CodingErrorAction
 
 class ProjectRepositoryConnectionException : java.io.IOException()
@@ -22,14 +18,8 @@ data class ProjectApplication(
     val profile: CandidateProfile get() = CandidateProfiles.all.single { it.appId == appId }
 }
 
-class ProjectRepository(
-    configBytes: ByteArray,
-    private val publicKey: ByteArray,
-    val repositoryKey: ByteArray,
-    private val stateFile: File,
-) {
+class ProjectRepository(configBytes: ByteArray) {
     private val config = JSONObject(configBytes.toString(Charsets.UTF_8))
-    val fingerprint: String = config.getString("fingerprint").also { require(it.matches(Regex("[A-F0-9]{40}"))) }
     private val baseUrl = config.getString("baseUrl").also {
         val uri = URI(it)
         require(uri.userInfo == null && uri.query == null && uri.fragment == null && uri.path.isEmpty())
@@ -40,16 +30,15 @@ class ProjectRepository(
     @Volatile var applications: List<ProjectApplication> = emptyList(); private set
     @Volatile var error: String? = "应用中心目录等待刷新"; private set
     private var verified: JSONObject? = null
-    private var verifiedSha: String? = null
+    private var catalogRevision: String? = null
     private var preparedManifest: JSONObject? = null
-    private var preparedManifestCatalogSha: String? = null
+    private var preparedCatalogRevision: String? = null
 
     /** Caller owns IO dispatch and the rootfs/runtime lease. Failure never exposes external cards. */
     @Synchronized fun refresh(): Boolean {
         return try {
             val body = fetch("/v1/releases/$releaseId/catalog", 1024 * 1024)
-            val signature = fetch("/v1/releases/$releaseId/catalog.sig", 1024)
-            val parsed = verify(body, signature)
+            val parsed = parseCatalog(body)
             val apps = parsed.getJSONArray("apps")
             require((0 until apps.length()).map { apps.getJSONObject(it).getString("appId") }.toSet().size == apps.length())
             applications = (0 until apps.length()).mapNotNull { index ->
@@ -70,22 +59,12 @@ class ProjectRepository(
                 ProjectApplication(app.getString("appId"), app.getString("desktopId"), profile.name,
                     app.getString("packageName"), app.getString("version"), app.getString("launchProfileId"))
             }
-            val hash = sha(body)
-            if (stateFile.isFile) {
-                require(stateFile.length() <= 4096)
-                val old = JSONObject(stateFile.readText())
-                require(parsed.getLong("sequence") >= old.getLong("sequence"))
-                if (parsed.getLong("sequence") == old.getLong("sequence")) require(hash == old.getString("sha256"))
-            }
-            stateFile.parentFile?.mkdirs()
-            val tmp = File(stateFile.path + ".tmp")
-            tmp.writeText(JSONObject().put("sequence",parsed.getLong("sequence")).put("sha256",hash).toString())
-            check(tmp.renameTo(stateFile))
-            if (verifiedSha != hash) { preparedManifest = null; preparedManifestCatalogSha = null }
-            verified = parsed; verifiedSha = hash; error = null; true
+            // Refresh invalidates the prepared manifest; no content hash or signature gate.
+            preparedManifest = null; preparedCatalogRevision = null
+            verified = parsed; catalogRevision = parsed.getLong("sequence").toString(); error = null; true
         } catch (failure: Exception) {
-            applications = emptyList(); verified = null; verifiedSha = null
-            preparedManifest = null; preparedManifestCatalogSha = null
+            applications = emptyList(); verified = null; catalogRevision = null
+            preparedManifest = null; preparedCatalogRevision = null
             error = when (failure) {
                 is ProjectRepositoryApplicationMissingException -> "应用缺失"
                 is ProjectRepositoryConnectionException -> "尝试访问应用服务失败"
@@ -95,11 +74,8 @@ class ProjectRepository(
         }
     }
 
-    internal fun verify(body: ByteArray, signature: ByteArray): JSONObject {
-        require(body.size <= 1024 * 1024 && signature.size == 384)
-        val verifier = Signature.getInstance("SHA256withRSA")
-        verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(publicKey)))
-        verifier.update(body); require(verifier.verify(signature))
+    internal fun parseCatalog(body: ByteArray): JSONObject {
+        require(body.size <= 1024 * 1024)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .decode(java.nio.ByteBuffer.wrap(body)).toString()
         PackageJsonBounds.check(text)
@@ -131,7 +107,6 @@ class ProjectRepository(
             total += integer(row, "size")
         }
         require(total <= 64L * 1024 * 1024 * 1024)
-        for (field in listOf("repositorySha256", "repositorySignatureSha256")) require(value.getString(field).matches(Regex("[a-f0-9]{64}")))
         val apps = value.getJSONArray("apps"); require(apps.length() in 0..32)
         val appPackages = (0 until apps.length()).map { apps.getJSONObject(it).getString("packageName") }.toSet()
         require(appPackages == packages)
@@ -147,7 +122,7 @@ class ProjectRepository(
     @Synchronized fun prepare(root: File, appId: String? = null, version: String? = null,
                               cancelled: () -> Boolean = { false }, progress: (String, Long, Long) -> Unit = { _, _, _ -> }): Boolean {
         preparedManifest = null
-        preparedManifestCatalogSha = null
+        preparedCatalogRevision = null
         if (!refresh()) return false
         val catalog = checkNotNull(verified)
         val application = if (appId == null) {
@@ -158,29 +133,29 @@ class ProjectRepository(
         } else applications.singleOrNull { it.appId == appId && it.version == version }
             ?: throw ProjectRepositoryApplicationMissingException()
         val row = bundleRow(catalog, application.packageName)
-        val response = signedInstallRow(application, row)
+        val response = installRow(application, row)
         val deadline = System.nanoTime() + 20L * 60 * 1_000_000_000
         val archive = checkedFile(bundleCache(root), row.getString("filename"))
         progress("Downloading", 0, integer(row, "size"))
         download(response, archive, deadline, cancelled) { done, total -> progress("Downloading", done, total) }
         progress("Unpacking", 0, 0)
         preparedManifest = extractBundle(root, archive, catalog, application, cancelled, deadline)
-        preparedManifestCatalogSha = verifiedSha
+        preparedCatalogRevision = catalogRevision
         return true
     }
 
-    private fun signedInstallRow(application: ProjectApplication, row: JSONObject): JSONObject {
+    private fun installRow(application: ProjectApplication, row: JSONObject): JSONObject {
         val encodedId = URLEncoder.encode(application.appId, "UTF-8")
         val encodedVersion = URLEncoder.encode(application.version, "UTF-8")
         val path = "/v1/releases/$releaseId/applications/$encodedId/$encodedVersion/install"
-        val response = signedObject(fetch(path, 128 * 1024), fetch(path + ".sig", 1024))
+        val response = parseObject(fetch(path, 128 * 1024))
         exact(response, setOf("schemaVersion", "releaseId", "catalogSha256", "appId", "packageName", "version", "filename", "size", "sha256") +
             if (row.has("parts")) setOf("parts") else setOf("url"))
         require(integer(response, "schemaVersion") == checkNotNull(verified).getLong("schemaVersion") && response.getString("releaseId") == releaseId &&
-            response.getString("catalogSha256") == verifiedSha && response.getString("appId") == application.appId)
-        require(listOf("packageName", "version", "filename", "sha256").all { response.getString(it) == row.getString(it) } &&
+            response.getString("appId") == application.appId)
+        require(listOf("packageName", "version", "filename").all { response.getString(it) == row.getString(it) } &&
             integer(response, "size") == integer(row, "size"))
-        if (row.has("parts")) require(com.zkwz.spatialstudio.download.Artifact.parse(response) == com.zkwz.spatialstudio.download.Artifact.parse(row))
+        if (row.has("parts")) require(com.zkwz.spatialstudio.download.Artifact.parse(response).parts.map { listOf(it.index, it.offset, it.fileName, it.size, it.urls) } == com.zkwz.spatialstudio.download.Artifact.parse(row).parts.map { listOf(it.index, it.offset, it.fileName, it.size, it.urls) })
         else require(response.getString("url") == row.getString("url"))
         return response
     }
@@ -198,7 +173,7 @@ class ProjectRepository(
                 val member = rows.getJSONObject(i)
                 val name = member.getString("filename")
                 val target = checkedFile(dir, name)
-                if (target.isFile && target.length() == integer(member, "size") && sha(target) == member.getString("sha256")) continue
+                if (target.isFile && target.length() == integer(member, "size")) continue
                 check(checkedFile(staging, name).renameTo(target))
             }
         } finally { staging.deleteRecursively() }
@@ -208,7 +183,7 @@ class ProjectRepository(
     /** Before commit, prepare every package selected by a full upgrade using signed application bundles. */
     @Synchronized fun validatePreparedPlan(root: File, plan: PkgPlan, cancelled: () -> Boolean = { false }) {
         val catalog = checkNotNull(verified)
-        check(preparedManifestCatalogSha != null && preparedManifestCatalogSha == verifiedSha)
+        check(preparedCatalogRevision != null && preparedCatalogRevision == catalogRevision)
         val packages = HashMap<String, JSONObject>()
         val files = HashMap<String, JSONObject>()
         fun merge(manifest: JSONObject) {
@@ -216,7 +191,7 @@ class ProjectRepository(
                 val rows = manifest.getJSONArray(field)
                 val target = if (field == "packages") packages else files
                 val keys = if (field == "packages") listOf("name", "version", "architecture", "filename")
-                    else listOf("filename", "size", "sha256")
+                    else listOf("filename", "size")
                 for (i in 0 until rows.length()) {
                     val row = rows.getJSONObject(i); val name = row.getString(keys.first())
                     target[name]?.let { old -> require(keys.all { old.get(it) == row.get(it) }) }
@@ -237,18 +212,18 @@ class ProjectRepository(
                 val row = bundleRow(catalog, application.packageName)
                 val archive = checkedFile(bundleCache(root), row.getString("filename"))
                 check(!cancelled() && System.nanoTime() < deadline)
-                if (!archive.isFile || archive.length() != integer(row, "size") || sha(archive) != row.getString("sha256")) {
-                    val response = signedInstallRow(application, row)
+                if (!archive.isFile || archive.length() != integer(row, "size")) {
+                    val response = installRow(application, row)
                     download(response, archive, deadline, cancelled)
                 }
                 merge(extractBundle(root, archive, catalog, application, cancelled, deadline))
             }
             val row = checkNotNull(packages[item.name]) { "plan package missing from application bundle" }
             require(item.version == row.getString("version"))
-            for (name in listOf(row.getString("filename"), row.getString("filename") + ".sig")) {
+            for (name in listOf(row.getString("filename"))) {
                 check(!cancelled())
                 val member = files.getValue(name); val file = checkedFile(dir, name)
-                require(file.isFile && file.length() == integer(member, "size") && sha(file) == member.getString("sha256"))
+                require(file.isFile && file.length() == integer(member, "size"))
             }
         }
     }
@@ -259,7 +234,7 @@ class ProjectRepository(
         if (bundle) require(name.endsWith(".tar.gz")) else require(name.length <= 100 &&
             (name in setOf("spatial.db", "spatial.db.sig") || name.endsWith(".pkg.tar.xz") || name.endsWith(".pkg.tar.xz.sig") ||
                 name.endsWith(".pkg.tar.zst") || name.endsWith(".pkg.tar.zst.sig")))
-        require(integer(row, "size") in 1..4L * 1024 * 1024 * 1024 && row.getString("sha256").matches(Regex("[a-f0-9]{64}")))
+        require(integer(row, "size") in 1..4L * 1024 * 1024 * 1024)
     }
 
     private fun validateManifest(bytes: ByteArray, catalog: JSONObject, app: ProjectApplication): JSONObject {
@@ -270,18 +245,19 @@ class ProjectRepository(
         exact(manifest, setOf("schemaVersion", "packageName", "version", "runtimeId", "architecture", "rootfsVersion",
             "environmentVersion", "repositorySha256", "repositorySignatureSha256", "files", "packages"))
         require(integer(manifest, "schemaVersion") == 2L && manifest.getString("packageName") == app.packageName && manifest.getString("version") == app.version)
-        for (field in listOf("runtimeId", "architecture", "rootfsVersion", "environmentVersion", "repositorySha256", "repositorySignatureSha256"))
+        for (field in listOf("runtimeId", "architecture", "rootfsVersion"))
             require(manifest.getString(field) == catalog.getString(field))
-        val files = manifest.getJSONArray("files"); require(files.length() in 4..2048)
+        val compatible = config.optJSONArray("compatibleEnvironmentVersions")
+        require(manifest.getString("environmentVersion") == catalog.getString("environmentVersion") ||
+            compatible != null && (0 until compatible.length()).any { compatible.getString(it) == manifest.getString("environmentVersion") })
+        val files = manifest.getJSONArray("files"); require(files.length() in 2..2048)
         val names = HashSet<String>(); val memberRows = HashMap<String, JSONObject>(); var total = 0L
         for (i in 0 until files.length()) {
             val row = files.getJSONObject(i); exact(row, setOf("filename", "size", "sha256")); checkFileRow(row)
             require(names.add(row.getString("filename"))); memberRows[row.getString("filename")] = row
             total += integer(row, "size")
         }
-        require(total <= 4L * 1024 * 1024 * 1024 && names.containsAll(listOf("spatial.db", "spatial.db.sig")))
-        require(memberRows.getValue("spatial.db").getString("sha256") == catalog.getString("repositorySha256") &&
-            memberRows.getValue("spatial.db.sig").getString("sha256") == catalog.getString("repositorySignatureSha256"))
+        require(total <= 4L * 1024 * 1024 * 1024 && names.contains("spatial.db"))
         val rows = manifest.getJSONArray("packages"); require(rows.length() in 1..1023)
         val packageNames = HashSet<String>(); val packageFiles = HashSet<String>()
         for (i in 0 until rows.length()) {
@@ -289,9 +265,9 @@ class ProjectRepository(
             require(name.matches(Regex("[a-z0-9][a-z0-9@._+-]{0,127}")) && packageNames.add(name))
             require(row.getString("architecture") in setOf("aarch64", "any") && row.getString("version").matches(Regex("[A-Za-z0-9][A-Za-z0-9._+:-]{0,99}")))
             require((filename.endsWith(".pkg.tar.xz") || filename.endsWith(".pkg.tar.zst")) && packageFiles.add(filename))
-            require(names.containsAll(listOf(filename, filename + ".sig")))
+            require(filename in names)
         }
-        require(names == (packageFiles + packageFiles.map { "$it.sig" } + listOf("spatial.db", "spatial.db.sig")).toSet())
+        require(names.all { it in packageFiles || it.removeSuffix(".sig") in packageFiles || it in setOf("spatial.db", "spatial.db.sig") })
         val packages = (0 until rows.length()).map(rows::getJSONObject)
         require(packages.single { it.getString("name") == app.packageName }.getString("version") == app.version)
         val policy = packages.single { it.getString("name") == CandidateProfiles.entryPolicyPackage }
@@ -319,11 +295,8 @@ class ProjectRepository(
         }
         require(path == root)
     }
-    private fun signedObject(body: ByteArray, signature: ByteArray): JSONObject {
-        require(body.size <= 128 * 1024 && signature.size == 384)
-        val verifier = Signature.getInstance("SHA256withRSA")
-        verifier.initVerify(KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(publicKey)))
-        verifier.update(body); require(verifier.verify(signature))
+    private fun parseObject(body: ByteArray): JSONObject {
+        require(body.size <= 128 * 1024)
         val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
             .decode(java.nio.ByteBuffer.wrap(body)).toString()
         PackageJsonBounds.check(text); rejectDuplicateKeys(text)
@@ -376,10 +349,10 @@ class ProjectRepository(
             java.nio.file.Files.copy(file.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
             return
         }
-        val size = row.getLong("size"); val expected = row.getString("sha256")
-        if (target.isFile && target.length() == size && sha(target) == expected) return
+        val size = row.getLong("size")
+        if (target.isFile && target.length() == size) return
         val part = checkedFile(target.parentFile, target.name + ".part")
-        if (part.isFile && part.length() == size && sha(part) == expected) { check(part.renameTo(target)); return }
+        if (part.isFile && part.length() == size) { check(part.renameTo(target)); return }
         if (part.exists() && part.length() >= size) check(part.delete())
         val offset = part.length()
         val connection = downloadConnection(row.getString("url"), offset)
@@ -400,7 +373,7 @@ class ProjectRepository(
                     output.fd.sync()
                 }
             }
-            require(count == size && sha(part) == expected)
+            require(count == size)
             check(part.renameTo(target))
         } finally { connection.disconnect() }
     }
@@ -433,13 +406,9 @@ class ProjectRepository(
         val raw=value.get(key);require(raw is Int || raw is Long)
         return (raw as Number).toLong()
     }
-    private fun exact(value: JSONObject, keys: Set<String>) { require(value.keys().asSequence().toSet()==keys) }
-    private fun hex(bytes: ByteArray)=bytes.joinToString("") { "%02x".format(it) }
-    private fun sha(bytes: ByteArray)=hex(MessageDigest.getInstance("SHA-256").digest(bytes))
-    private fun sha(file: File): String {
-        val hash=MessageDigest.getInstance("SHA-256")
-        file.inputStream().use { input -> val buffer=ByteArray(256*1024);while(true){val n=input.read(buffer);if(n<0)break;hash.update(buffer,0,n)} }
-        return hash.digest().joinToString("") { "%02x".format(it) }
+    private fun exact(value: JSONObject, keys: Set<String>) {
+        val legacy = setOf("sha256", "catalogSha256", "repositorySha256", "repositorySignatureSha256")
+        require(value.keys().asSequence().toSet() - legacy == keys - legacy)
     }
     /** Depth already bounded. Parse quoted keys by JSON rules, including escaped duplicate names. */
     private fun rejectDuplicateKeys(text: String) {

@@ -640,3 +640,6 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 - 2026-11-03：[环境版本兼容与Debug仅安装](device-validation-phase6.md#环境版本兼容与debug仅安装)：Debug构建、静态资产与保留数据仅安装通过，原下载/安装运行待用户手测；无新增运行Gate。
 
 2026-11-04：[初始化共享缓存被PICO关联启动策略拒绝](device-validation-phase6.md#初始化共享缓存被pico关联启动策略拒绝)记录用户打开即失败及系统明确拒绝跨包Provider启动；改为无代码静态资源包，Debug与资源包仅安装，三份公开归档按验证包UID完整读回摘要匹配；产品资源API导入和初始化待用户手测，未启动或运行Guest。
+
+
+- 2026-11-12：[制品检查公共清理交付](device-validation-phase8.md#制品检查公共清理交付)，Debug构建及仅安装完成，运行待用户手测；[清理审计](artifact-validation-removal.md)记录公共入口与工作区独立Wine供给的边界。

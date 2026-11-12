@@ -1,5 +1,7 @@
 # 下载资源缓存
 
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
 本目录负责rootfs、最终补丁和虚拟环境的公开下载材料、统一共享目录读写、自动迁移及占用/释放；不管理Linux树、HOME、凭据、补丁展开负载或场景实体。通过AppGraph注入，所有文件操作使用Application scope的IO调度。
 
 共享存储复用本机文件访问的MANAGE_EXTERNAL_STORAGE，以系统实时查询为准；固定使用Environment提供的Documents下SpatialStudio/Resources-v1，不追加SAF授权或ADB授权。设置cache.sharedEnabled默认true；权限与开关满足且设置可写时自动迁移，未知/不可写设置不启动自动操作。关闭停止迁移/写回/自动删除，已有文件保留；具有文件权限时仍可只读复用共享成品。

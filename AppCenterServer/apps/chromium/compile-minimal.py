@@ -13,7 +13,7 @@ tools=work/'depot_tools';archive=work/'depot_tools.zip';depot=lock['build']['dep
 if not tools.exists():
  if not archive.exists():
   with urllib.request.urlopen(depot['url'],timeout=60)as r,archive.open('wb')as f:shutil.copyfileobj(r,f)
- if sha(archive)!=depot['sha256']:raise SystemExit('depot_tools hash不符')
+
  tools.mkdir()
  with zipfile.ZipFile(archive)as t:
   for item in t.infolist():

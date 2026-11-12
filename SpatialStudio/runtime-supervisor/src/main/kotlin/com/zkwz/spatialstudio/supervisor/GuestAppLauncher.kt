@@ -34,7 +34,6 @@ data class GuestApplicationName(val appId: String, val name: String, val termina
 
 /** Fixed managed sidecar identity; provision commands may reuse only this agent. */
 internal fun packageServiceCommand(): List<String> = listOf(
-    "/usr/bin/gpg-agent", "--homedir", "/etc/pacman.d/gnupg", "--daemon",
     "/usr/local/bin/package-service", "/run/spatialdesktop/package.sock",
 )
 

@@ -6,15 +6,14 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.security.MessageDigest
 import org.json.JSONObject
 
 /** APK-owned offline package repository. Stages the signed sync database, never guest code or the installed package database. */
 class InitialApplications(manifest: ByteArray, private val openAsset: (String) -> InputStream) {
     private val body = JSONObject(manifest.toString(Charsets.UTF_8))
-    val snapshot = hash(manifest)
+    val snapshot: String get() = "$revision-$releaseId"
     val revision = body.getString("revision")
-    val fingerprint = body.getString("fingerprint")
+    val fingerprint = body.optString("fingerprint", "")
     private val releaseId = body.getString("releaseId").also { require(it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,79}"))) }
     val guestRepository = "/usr/local/share/spatialdesktop/appcenter/repos/$releaseId/repo"
     val targets: List<String>
@@ -26,7 +25,6 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
     init {
         require(manifest.size <= 1024 * 1024 && body.getInt("schemaVersion") == 1)
         require(revision.matches(Regex("initial-apps-v[1-9][0-9]*")))
-        require(fingerprint.matches(Regex("[A-F0-9]{40}")))
         val packages = body.getJSONArray("packages")
         val versions = (0 until packages.length()).associate {
             packages.getJSONObject(it).let { p -> p.getString("name") to p.getString("version") }
@@ -49,15 +47,14 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
         packageDesktops = (0 until apps.length()).map { apps.getJSONObject(it) }
             .groupBy({ it.getString("packageName") }, { it.getString("desktopId") }).mapValues { it.value.toSet() }
         val files = body.getJSONArray("files")
-        require(files.length() in 3..2048)
+        require(files.length() in 2..2048)
         rows = (0 until files.length()).map(files::getJSONObject)
         require(rows.map { it.getString("filename") }.distinct().size == rows.size)
         require(rows.sumOf { it.getLong("size").also { size -> require(size in 1..1024L * 1024 * 1024) } } <= 4L * 1024 * 1024 * 1024)
         for (row in rows) {
             require(row.getString("filename").matches(Regex("[A-Za-z0-9][A-Za-z0-9._+:-]{0,239}")))
-            require(row.getString("sha256").matches(Regex("[a-f0-9]{64}")))
         }
-        require(rows.any { it.getString("filename") == "spatial.db" } && rows.any { it.getString("filename") == "spatial.db.sig" })
+        require(rows.any { it.getString("filename") == "spatial.db" })
     }
 
     // Track entries independently of versions and installed status, preserving later user removals
@@ -99,12 +96,6 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
         Files.move(part.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
-    fun key(): ByteArray = openAsset("repository.asc").use { input ->
-        val bytes = input.readNBytes(65537)
-        require(bytes.size <= 65536 && hash(bytes) == body.getString("repositoryKeySha256"))
-        bytes
-    }
-
     fun stage(root: File, progress: (Long, Long) -> Unit = { _, _ -> }) {
         val directory = safe(root, guestRepository.removePrefix("/"))
         directory.mkdirs()
@@ -118,7 +109,6 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
             val target = safe(root, "${guestRepository.removePrefix("/")}/$name")
             val part = safe(root, "${guestRepository.removePrefix("/")}/$name.part")
             try {
-                val digest = MessageDigest.getInstance("SHA-256")
                 var copied = 0L
                 openAsset("repo/$name").use { input -> part.outputStream().use { output ->
                     val buffer = ByteArray(128 * 1024)
@@ -127,12 +117,11 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
                         if (count < 0) break
                         copied += count
                         require(copied <= row.getLong("size"))
-                        digest.update(buffer, 0, count)
                         output.write(buffer, 0, count)
                         progress(completedBytes + copied, total)
                     }
                 } }
-                require(copied == row.getLong("size") && hex(digest.digest()) == row.getString("sha256"))
+                require(copied == row.getLong("size"))
                 Files.move(part.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
                 completedBytes += copied
             } finally { part.delete() }
@@ -140,6 +129,7 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
         // Publish the bundled signed sync database locally; pacman must never refresh it.
         for (name in listOf("spatial.db", "spatial.db.sig")) {
             val source = safe(root, "${guestRepository.removePrefix("/")}/$name")
+            if (!source.isFile && name.endsWith(".sig")) continue
             val target = safe(root, "var/lib/pacman/sync/$name")
             target.parentFile.mkdirs()
             val part = safe(root, "var/lib/pacman/sync/$name.part")
@@ -150,13 +140,7 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
         }
     }
 
-    private fun matches(file: File, row: JSONObject): Boolean = file.isFile && file.length() == row.getLong("size") &&
-        file.inputStream().use { input ->
-            val digest = MessageDigest.getInstance("SHA-256")
-            val buffer = ByteArray(128 * 1024)
-            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
-            hex(digest.digest()) == row.getString("sha256")
-        }
+    private fun matches(file: File, row: JSONObject): Boolean = file.isFile && file.length() == row.getLong("size")
 
     private fun safe(root: File, relative: String): File {
         require(!relative.startsWith('/') && relative.split('/').all { it.isNotEmpty() && it != "." && it != ".." })
@@ -170,8 +154,4 @@ class InitialApplications(manifest: ByteArray, private val openAsset: (String) -
         return path.toFile()
     }
 
-    companion object {
-        private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it) }
-        private fun hash(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-256").digest(bytes))
-    }
 }

@@ -1,5 +1,7 @@
 # 直链分发工具
 
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
 - publish-artifact.py的scenes类别通过--scene-id和--scene-version发布完整原始.bundle，复用分卷、同名不覆盖及匿名完整摘要核验；空间目录由项目scripts/publish-spatial-environments.py在全部场景核验后原子写入versions/spatial-environments.json，不上传固件APK或制作中间材料。
 
 - build-release.py 从 apps/client-versions 的指定客户端版本与应用制品生成完整升级仓库、单应用完整依赖tar.gz与应用版本签名直链；--prepare-inputs 只生成上游冻结输入，--baseline 求解或 --from-release 复用完整验签快照。

@@ -166,19 +166,19 @@ class StoreLaunchesTest {
     }
 
     @Test fun failedPreparationNeverLaunchesAndStopsAtItsStage() = runTest {
-        for (stage in listOf("session", "provision", "keyring", "gpu")) {
+        for (stage in listOf("session", "provision", "gpu")) {
             val calls = mutableListOf<String>()
             suspend fun check(name: String): Boolean { calls += name; return name != stage }
             val result = prepareStoreLaunch(false, { check("session") }, { check("provision") },
-                { check("keyring") }, { check("gpu") }, { fail("must not launch"); LaunchOutcome.NotRunning })
+                { check("gpu") }, { fail("must not launch"); LaunchOutcome.NotRunning })
             assertEquals(StoreLaunchResult.Rejected(StoreLaunchResult.Reason.valueOf(stage.uppercase())), result)
             assertEquals(stage, calls.last())
         }
     }
 
-    @Test fun offlineTerminalIgnoresKeyringFailureAndDoesNotAwaitGpu() = runTest {
+    @Test fun offlineTerminalDoesNotRequestSigningKeysOrAwaitGpu() = runTest {
         val command = LaunchOutcome.TimedOut(LaunchId("launch-terminal"))
-        val result = prepareStoreLaunch(true, { true }, { true }, { false },
+        val result = prepareStoreLaunch(true, { true }, { true },
             { fail("terminal must not await GPU"); false }, { command })
         assertEquals(StoreLaunchResult.Command(command), result)
     }
@@ -191,7 +191,7 @@ class StoreLaunchesTest {
             LaunchOutcome.SessionClosed(LaunchId("launch-closed")),
         )
         for (outcome in outcomes) {
-            val result = prepareStoreLaunch(false, { true }, { true }, { true }, { true }, { outcome })
+            val result = prepareStoreLaunch(false, { true }, { true }, { true }, { outcome })
             assertEquals(StoreLaunchResult.Command(outcome), result)
             assertFalse(result.message().contains("成功"))
         }

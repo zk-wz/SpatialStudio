@@ -1,5 +1,7 @@
 # 环境补丁维护与发布
 
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
 本目录负责补丁制作方法、安装计划、进度声明、最终成品发布清单和覆盖证据。目录名、补丁编号和目标环境版本统一使用YYMMDD或YYMMDD-N；APK选择入口为versions/environment-patches.json。完整契约见[补丁构造与APK构建](../docs/guides/PATCH-AND-APK-BUILD.md)。
 
 新增补丁必须通过scripts/new-environment-patch.py选择templates/local-script-v1或templates/offline-initialization生成，再填写操作及后置检查。两类执行器均通过scripts/initial-software/contract.py核对元数据、离线/保留规则及步骤映射，制作与APK装配不得各写一套宽松校验。完整包明确声明各来源的执行模式，逐个初始目标必须先安装校验、再写排除及独立读回验证，不能等全部应用结束才补名单；已有完整环境仅保护实际已安装包。会话复用、维护准入、阶段日志和逐包记版归APK公共执行器，补丁脚本不启动第二个Linux或自行改版本；实际行为仍须独立验收，模板检查不代表运行通过。

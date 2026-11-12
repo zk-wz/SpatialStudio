@@ -195,9 +195,6 @@ def recipe(name, version, apps_root=APPS):
         pkg = lock['package']
         if pkg['name'] != app['packageName'] or pkg['architecture'] not in ('aarch64', 'any'):
             raise ValueError('包身份或架构不一致')
-        for field in (() if lock['mode'] == 'binary' or standalone_source(lock) else ('sha256', 'signatureSha256')):
-            if not re.fullmatch(r'[a-f0-9]{64}', pkg[field]):
-                raise ValueError('包hash未锁定')
         if lock['mode'] == 'repository' and pkg['version'] != lock['packageVersion']:
             raise ValueError('仓库包版本不一致')
     if lock['mode'] == 'repository':
@@ -214,8 +211,7 @@ def recipe(name, version, apps_root=APPS):
                     or not package['source'].endswith('/' + package['filename'])
                     or type(package['size']) is not int or not 0 < package['size'] <= 1024 * 1024 * 1024
                     or not isinstance(package['license'], list) or not package['license']
-                    or any(not isinstance(value, str) or not value for value in package['license'])
-                    or any(not re.fullmatch(r'[a-f0-9]{64}', package[f]) for f in ('sha256', 'signatureSha256'))):
+                    or any(not isinstance(value, str) or not value for value in package['license'])):
                 raise ValueError('仓库附加依赖身份、来源或hash无效')
             names.add(package['name'])
     for patch in lock['patches']:
@@ -224,7 +220,7 @@ def recipe(name, version, apps_root=APPS):
             raise ValueError('补丁未锁定或内容改变')
     if lock['mode'] == 'source':
         source = lock['source']
-        if not source['url'].startswith('https://') or not re.fullmatch(r'[a-f0-9]{64}', source['sha256']):
+        if not source['url'].startswith('https://'):
             raise ValueError('源码来源未锁定')
         if not inside(lock['build']['script'], directory).is_file():
             raise ValueError('编译脚本缺失')
@@ -492,17 +488,17 @@ def validate_entry_versions(path, packages, apps_root=APPS):
 def build_config():
     config = load_config()
     if 'appcenter_build' not in config.data:
-        raise ValueError('请配置spatialstudio.local.toml的appcenter_build构建输入与签名路径')
+        raise ValueError('请配置spatialstudio.local.toml的appcenter_build构建输入路径')
     return config
 
 
-def verified_snapshot(config):
+def input_snapshot(config):
     from importlib.util import spec_from_file_location, module_from_spec
     spec = spec_from_file_location('recipe_publish', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = module_from_spec(spec)
     spec.loader.exec_module(publisher)
     source = config.path_value('appcenter_build.source_release')
-    body = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
+    body = publisher.read_source(source, None)
     names = set()
     for f in body['files']:
         identifier(f['filename'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
@@ -515,15 +511,6 @@ def verified_snapshot(config):
     require_environment(body, environment_identity(ROOT))
     return source, body
 
-
-def verify_package(package, signature, config, project=False):
-    if project:
-        keydir = config.path_value('appcenter_build.gnupg_home')
-        subprocess.run(['gpg', '--homedir', str(keydir), '--batch', '--verify', str(signature), str(package)], check=True)
-    else:
-        subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
-                        'AppCenterServer/apps/tools/verify-upstream.sh',
-                        str(Path(package).relative_to(ROOT)), str(Path(signature).relative_to(ROOT))], check=True)
 
 
 def snapshot_preserves_inputs(original, current):
@@ -545,7 +532,7 @@ def snapshot_preserves_inputs(original, current):
         if candidate is None or any(package[field] != candidate[field]
                                     for field in ('version', 'architecture', 'filename')):
             return False
-        for filename in (package['filename'], package['filename'] + '.sig'):
+        for filename in (package['filename'],):
             a, b = old_files.get(filename), new_files.get(filename)
             if not a or not b:
                 return False

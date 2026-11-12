@@ -13,6 +13,8 @@ rootfs 校验（manifest）、顺序安装/重装/取消、post-extract 供给�
 错误码段 4001-4005/4012；`rootfs-state.json` tmp + ATOMIC_MOVE；真实提取器在 :app（NativeBridge JNI）。
 产品guest-base overlay不携带同步数据库，安装提取后清理旧同步数据库。启动不重放overlay或修改包数据库；InitialApplications从APK校验并复制本地仓库和签名同步数据库，不配置远程包镜像。
 
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
 ## 测试
 JVM 单测（FakeExtractor）：install 各失败路径、4012 单飞、失败不回滚、中断不自动恢复、snapshot 更新、manifest 正反例。
 

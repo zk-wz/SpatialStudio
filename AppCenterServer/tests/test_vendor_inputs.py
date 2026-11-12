@@ -44,13 +44,15 @@ class VendorInputsTest(unittest.TestCase):
             release.binary_additions(rows, [(self.directory, self.app, self.lock, ['qq'])],
                                      self.artifacts, dict(files=[]))
 
-    def test_unsafe_source_and_signature_hash_are_rejected(self):
-        for mutation in ('source', 'path', 'signature'):
+    def test_unsafe_inputs_rejected_but_legacy_signature_field_ignored(self):
+        for mutation in ('source', 'path'):
             lock = copy.deepcopy(self.lock)
             if mutation == 'source': lock['source']['url'] = 'http://invalid.example/qq.deb'
-            elif mutation == 'path': lock['package']['filename'] = '../escape.pkg.tar.xz'
-            else: lock['dependencies'][0]['signatureSha256'] = 'invalid'
+            else: lock['package']['filename'] = '../escape.pkg.tar.xz'
             with self.assertRaises(ValueError): validate_lock(lock)
+        lock = copy.deepcopy(self.lock)
+        lock['dependencies'][0]['signatureSha256'] = 'ignored'
+        validate_lock(lock)
 
     def test_explicit_vendor_revision_preserves_frozen_dependencies_and_old_rows(self):
         rows = [['vendor', 'linuxqq', 'old-1', 'old.pkg.tar.xz'],

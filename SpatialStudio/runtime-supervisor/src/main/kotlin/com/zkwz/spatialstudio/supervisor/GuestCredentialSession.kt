@@ -18,7 +18,6 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
@@ -134,18 +133,18 @@ class GuestCredentialSession(private val context: Context, private val superviso
                     val size = row.getLong("bytes").also { require(it in 1..16_000_000) }
                     val target = File(staging, name)
                     check(target.parentFile!!.isDirectory || target.parentFile!!.mkdirs())
-                    val digest = MessageDigest.getInstance("SHA-256")
+
                     target.outputStream().use { output ->
                         val buffer = ByteArray(65536); var total = 0L
                         while (true) {
                             val count = zip.read(buffer)
                             if (count < 0) break
                             total += count; require(total <= size)
-                            digest.update(buffer, 0, count); output.write(buffer, 0, count)
+                            output.write(buffer, 0, count)
                         }
                         require(total == size)
                     }
-                    require(digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == row.getString("sha256"))
+
                     if (row.getBoolean("executable")) check(target.setExecutable(true, true))
                 }
                 require(seen.size == records.length())

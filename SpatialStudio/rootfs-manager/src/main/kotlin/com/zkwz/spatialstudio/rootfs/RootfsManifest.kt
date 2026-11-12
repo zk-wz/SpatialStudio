@@ -46,8 +46,8 @@ data class RootfsManifest(
             return RootfsManifest(
                 schemaVersion = o.optInt("schemaVersion", 0),
                 sourceUrl = req("sourceUrl"),
-                sourceSha256 = req("sourceSha256"),
-                assetSha256 = req("assetSha256"),
+                sourceSha256 = o.optString("sourceSha256", ""),
+                assetSha256 = o.optString("assetSha256", ""),
                 fetchedAt = req("fetchedAt"),
                 rootfsVersion = req("rootfsVersion"),
                 entryCount = entryCount,

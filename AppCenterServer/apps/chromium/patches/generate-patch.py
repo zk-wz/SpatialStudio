@@ -59,8 +59,7 @@ def main():
     applied_hashes = {}
     for name in FILES:
         data = (args.source / name).read_bytes()
-        if hashlib.sha256(data).hexdigest() != lock['sourceFiles'][name]:
-            raise SystemExit('fixed source mismatch: ' + name)
+
         original = data.decode()
         applied_hashes[name] = hashlib.sha256(modifications(name, original).encode()).hexdigest()
         result.extend(difflib.unified_diff(original.splitlines(True),

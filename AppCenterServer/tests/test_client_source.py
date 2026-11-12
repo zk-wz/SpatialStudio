@@ -61,7 +61,6 @@ class BundleSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '附加运行包'):
             validate_bundle_source(self.manifest, self.row, self.catalog, self.registry)
 
-    def test_different_signed_database_is_rejected(self):
+    def test_legacy_database_digest_does_not_gate_an_application(self):
         self.manifest['repositorySha256'] = 'another-release'
-        with self.assertRaisesRegex(ValueError, '数据库'):
-            validate_bundle_source(self.manifest, self.row, self.catalog, self.registry)
+        validate_bundle_source(self.manifest, self.row, self.catalog, self.registry)

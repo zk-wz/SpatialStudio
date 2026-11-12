@@ -19,7 +19,6 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -698,9 +697,7 @@ class RootfsManager internal constructor(
         if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) return
         val bytes = file.inputStream().use { it.readNBytes(65537) }
         if (bytes.size > 65536) return
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) }
-        if (hash != GIMP_FACTORY_CONFIG_SHA256) return
+        if (bytes.toString(Charsets.UTF_8).lineSequence().any { it.trimStart().startsWith("(dock-window-hint ") }) return
         val updated = bytes.toString(Charsets.UTF_8) +
             "\n# SpatialStudio dialog parenting default; personal gimprc takes precedence.\n" +
             "(dock-window-hint keep-above)\n"
@@ -713,9 +710,6 @@ class RootfsManager internal constructor(
         if (!Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS)) return
         val bytes = file.inputStream().use { it.readNBytes(32769) }
         if (bytes.size > 32768) return
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) }
-        if (hash != GIMP_FACTORY_SESSION_SHA256) return
         val original = bytes.toString(Charsets.UTF_8)
         val factorySize = """(factory-entry "gimp-single-image-window")
     (position 0 0)

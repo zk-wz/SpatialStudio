@@ -48,20 +48,11 @@ class RepositoryInputsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '冻结输入版本'):
             release.repository_additions([['extra', d['name'], 'wrong', d['filename']]], [self.pick])
 
-    def test_package_and_signature_byte_changes_are_rejected(self):
+    def test_legacy_hash_and_signature_records_do_not_gate_dependency_inputs(self):
         d = self.dependency
         rows = [['extra', d['name'], d['version'], d['filename']]]
-        files = [dict(filename=d['filename'] + suffix, sha256=d[field])
-                 for suffix, field in [('', 'sha256'), ('.sig', 'signatureSha256')]]
-        release.repository_additions(rows, [self.pick], dict(files=files))
-        for index in (0, 1):
-            with self.subTest(index=index):
-                changed = copy.deepcopy(files)
-                changed[index]['sha256'] = '0' * 64
-                with self.assertRaisesRegex(ValueError, '已签字节'):
-                    release.repository_additions(rows, [self.pick], dict(files=changed))
-        with self.assertRaisesRegex(ValueError, '已签字节'):
-            release.repository_additions(rows, [self.pick], dict(files=[]))
+        for records in ([], [dict(filename=d['filename'], sha256='ignored')]):
+            release.repository_additions(rows, [self.pick], dict(files=records))
 
     def test_conflicting_recipe_pins_are_rejected(self):
         changed = copy.deepcopy(self.lock)

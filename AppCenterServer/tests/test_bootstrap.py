@@ -73,10 +73,10 @@ class BootstrapTest(unittest.TestCase):
             bootstrap.download(self.row, self.target, opener=Opener(Response(self.payload[:5])))
         self.assertEqual(self.target.with_name(self.target.name + '.part').read_bytes(), self.payload[:5])
 
-    def test_wrong_hash_never_becomes_public_file(self):
-        with self.assertRaises(ValueError):
-            bootstrap.download(self.row, self.target, opener=Opener(Response(b'x' * len(self.payload))))
-        self.assertFalse(self.target.exists())
+    def test_download_does_not_compare_application_hash(self):
+        replacement = b'x' * len(self.payload)
+        bootstrap.download(self.row, self.target, opener=Opener(Response(replacement)))
+        self.assertEqual(replacement, self.target.read_bytes())
 
     def test_existing_corruption_and_symlinks_are_preserved_and_rejected(self):
         self.target.write_bytes(b'corrupt')
@@ -109,13 +109,13 @@ class BootstrapTest(unittest.TestCase):
         p.write_text(json.dumps(body))
         with self.assertRaises(ValueError): bootstrap.load_manifest(p)
 
-    def test_new_developer_generates_local_trust_and_signed_install_metadata(self):
-        key, public = self.work / 'private/catalog.pem', self.work / 'catalog.der'
-        bootstrap.signing_key(key, public)
+    def test_new_developer_publishes_install_metadata_without_signing_keys(self):
+        key = public = None
         body = bootstrap.load_manifest(ROOT / bootstrap.DEFAULT_MANIFEST)
         catalog = bootstrap.local_catalog(body, 'local-test', 'https://127.0.0.1:14222')
         folder = self.work / 'catalog/releases/local-test'
         self.assertTrue(bootstrap.publish_catalog(catalog, folder, key, public))
+        self.assertFalse((folder/'catalog.sig').exists())
         value, routes = bootstrap.load_release(folder, public)
         self.assertEqual(value['apps'], body['catalog']['apps'])
         for app in body['catalog']['apps']:
@@ -124,17 +124,3 @@ class BootstrapTest(unittest.TestCase):
         changed = bootstrap.local_catalog(body, 'local-test', 'https://127.0.0.1:9999')
         with self.assertRaises(ValueError): bootstrap.publish_catalog(changed, folder, key, public)
         self.assertEqual(bootstrap.load_release(folder, public)[0], value)
-
-    def test_missing_private_key_never_overwrites_publisher_trust(self):
-        public = ROOT / 'AppCenterServer/trust/catalog-public.der'
-        before = public.read_bytes()
-        with self.assertRaises(ValueError): bootstrap.signing_key(self.work / 'private.pem', public)
-        self.assertEqual(public.read_bytes(), before)
-
-    def test_incompatible_existing_key_is_rejected_before_publication(self):
-        key, public = self.work / 'private.pem', self.work / 'public.der'
-        subprocess.run(['openssl', 'genpkey', '-algorithm', 'RSA', '-pkeyopt', 'rsa_keygen_bits:2048', '-out', str(key)],
-                       check=True, capture_output=True)
-        with self.assertRaisesRegex(ValueError, 'RSA-3072'):
-            bootstrap.signing_key(key, public)
-        self.assertFalse(public.exists())

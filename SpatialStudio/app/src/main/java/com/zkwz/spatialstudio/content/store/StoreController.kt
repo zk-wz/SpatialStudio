@@ -368,7 +368,6 @@ class StoreController(
                     supervisor.state.value == SessionState.RUNNING
             },
             provision = provisioner::ensureProvisioned,
-            keyring = provisioner::ensureKeyringReady,
             gpu = { provisioner.isGpuReady() || (prepareProjectRepository() && provisioner.ensureGpuProvisioned()) },
             launch = launch,
         )
@@ -387,7 +386,6 @@ class StoreController(
         if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() &&
             supervisor.state.value != SessionState.RUNNING) return false
         if (!provisioner.ensureProvisioned()) return false
-        if (!provisioner.ensureKeyringReady()) return false
         if (!tx.value.kind.removesPackage && !prepareProjectRepository()) return false
         return launcher.ensurePackageService()
     }
@@ -402,7 +400,7 @@ class StoreController(
             use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, profile?.version, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
         }
         if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
-        return provisioner.ensureProjectRepository(repository.guestRepository,repository.repositoryKey,repository.fingerprint)
+        return provisioner.ensureProjectRepository(repository.guestRepository)
     }
 
     companion object {

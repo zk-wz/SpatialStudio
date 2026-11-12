@@ -129,10 +129,8 @@ class RuntimeProbeService : Service() {
                     graph.supervisor.state.value == SessionState.RUNNING
                 if (sessionReady) readyStage = "guest_provision"
                 val provisionReady = sessionReady && graph.provisioner.ensureProvisioned()
-                if (provisionReady) readyStage = "keyring"
-                val keyringReady = provisionReady && graph.provisioner.ensureKeyringReady()
-                if (keyringReady) readyStage = "package_service"
-                val ready = keyringReady && graph.launcher.ensurePackageService()
+                if (provisionReady) readyStage = "package_service"
+                val ready = provisionReady && graph.launcher.ensurePackageService()
                 if (ready) readyStage = "ready"
                 var staleCode = -1
                 var cancelDeferred = true

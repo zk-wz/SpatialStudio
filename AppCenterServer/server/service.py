@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """只发签名目录/HTTPS直链；不读取、保存或转发安装包。"""
-import hashlib
 import json
 import logging
 from pathlib import Path
@@ -23,19 +22,23 @@ RELEASE_NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
 MAX_RELEASES = 64
 
 
-def digest(path):
-    with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+def file_tag(path):
+    state = path.stat()
+    return f'{state.st_ino:x}-{state.st_size:x}-{state.st_mtime_ns:x}'
+
+
+def metadata_identity(value):
+    if isinstance(value, dict):
+        return {k:metadata_identity(v) for k,v in value.items() if k not in {'sha256','catalogSha256','repositorySha256','repositorySignatureSha256'}}
+    if isinstance(value, list): return [metadata_identity(v) for v in value]
+    return value
 
 
 def load_release(folder, public_key):
     folder = folder.resolve()
     body, signature = folder / 'catalog.json', folder / 'catalog.sig'
-    if body.is_symlink() or signature.is_symlink() or body.stat().st_size > MAX_CATALOG:
+    if body.is_symlink() or body.stat().st_size > MAX_CATALOG:
         raise ValueError('目录无效')
-    pem = subprocess.run(['openssl','pkey','-pubin','-inform','DER','-in',str(public_key),'-outform','PEM'],check=True,capture_output=True).stdout
-    check = subprocess.run(['openssl','dgst','-sha256','-verify','/dev/stdin','-signature',str(signature),str(body)],input=pem,capture_output=True)
-    if check.returncode: raise ValueError('目录验签失败')
     def pairs(items):
         out = {}
         for key, value in items:
@@ -48,11 +51,11 @@ def load_release(folder, public_key):
     expected = {'schemaVersion', 'channel', 'sequence', 'generatedAt', 'expiresAt', 'releaseId', 'runtimeId',
                 'architecture', 'minimumApkVersion', 'rootfsVersion', 'environmentVersion', 'apps', 'files',
                 'repositorySha256', 'repositorySignatureSha256'}
-    if set(catalog) != expected: raise ValueError('目录包含未知字段')
+    if set(catalog) - {'repositorySha256','repositorySignatureSha256'} != expected - {'repositorySha256','repositorySignatureSha256'}: raise ValueError('目录包含未知字段')
     names = set()
     if not 0 <= len(catalog['files']) <= 32: raise ValueError('包文件元信息超限')
     for entry in catalog['files']:
-        if set(entry) != {'packageName', 'version', 'filename', 'size', 'sha256'} | ({'parts'} if catalog['schemaVersion']==6 else {'url'}): raise ValueError('合集字段不匹配')
+        if set(entry) - {'sha256'} != {'packageName', 'version', 'filename', 'size'} | ({'parts'} if catalog['schemaVersion']==6 else {'url'}): raise ValueError('合集字段不匹配')
         name = entry['filename']
         if not NAME.fullmatch(name) or '..' in name or name in names or not name.endswith('.tar.gz'): raise ValueError('文件名不安全/重复')
         names.add(name)
@@ -62,19 +65,17 @@ def load_release(folder, public_key):
             url = urlsplit(entry['url'])
             if url.scheme != 'https' or not url.hostname or url.username or url.password or url.fragment or len(entry['url']) > 4096:
                 raise ValueError('包直链必须为HTTPS')
-        if type(entry['size']) is not int or not 1 <= entry['size'] <= 4 * 1024**3 or not re.fullmatch(r'[a-f0-9]{64}', entry['sha256']):
+        if type(entry['size']) is not int or not 1 <= entry['size'] <= 4 * 1024 ** 3:
             raise ValueError('包文件元信息无效')
-    for field in ('repositorySha256', 'repositorySignatureSha256'):
-        if not re.fullmatch(r'[a-f0-9]{64}', catalog[field]): raise ValueError('合集数据库hash无效')
     # 不访问任何安装包路径，也不通过 HTTP 代理直链。
     files = {}
-    for route, path in [('catalog',body), ('catalog.sig',signature)]:
-        value = (path, digest(path))
+    for route, path in [('catalog', body)] + ([('catalog.sig', signature)] if signature.is_file() else []):
+        value = (path, file_tag(path))
         files[f"/v1/releases/{catalog['releaseId']}/{route}"] = value
         files[f'/v1/testing/{route}'] = value
-    body_hash = digest(body)
+    body_hash = file_tag(body)
     if not 0 <= len(catalog['apps']) <= 32: raise ValueError('应用集合超限')
-    if not catalog['apps']: logging.warning('签名目录没有应用；服务继续运行，缺失目标返回404')
+    if not catalog['apps']: logging.warning('应用目录没有应用；服务继续运行，缺失目标返回404')
     member_rows = {p['packageName']: p for p in catalog['files']}
     if len(member_rows) != len(catalog['files']) or set(member_rows) != {a['packageName'] for a in catalog['apps']}:
         raise ValueError('合集与应用集合不一致')
@@ -86,23 +87,22 @@ def load_release(folder, public_key):
             raise ValueError('应用身份/版本非法或重复')
         identities.add(app_id)
         location = folder / 'applications' / app_id / version
-        response = verify_install(location, pem)
-        if response != dict(schemaVersion=catalog["schemaVersion"], releaseId=folder.name, catalogSha256=body_hash,
-                            appId=app_id, **member_rows[app['packageName']]):
+        response = verify_install(location, None)
+        if metadata_identity(response) != metadata_identity(dict(schemaVersion=catalog["schemaVersion"], releaseId=folder.name,
+                            appId=app_id, **member_rows[app['packageName']])):
             raise ValueError('应用版本直链与目录不一致')
         if member_rows[app['packageName']]['version'] != version: raise ValueError('应用包版本不一致')
         route = '/v1/releases/' + folder.name + '/applications/' + quote(app_id, safe='') + '/' + quote(version, safe='') + '/install'
-        files[route] = (location / 'install.json', digest(location / 'install.json'))
-        files[route + '.sig'] = (location / 'install.sig', digest(location / 'install.sig'))
+        files[route] = (location / 'install.json', file_tag(location / 'install.json'))
+        if (location / 'install.sig').is_file():
+            files[route + '.sig'] = (location / 'install.sig', file_tag(location / 'install.sig'))
     return catalog, files
 
 
 def verify_install(folder, pem):
     body, signature = folder / 'install.json', folder / 'install.sig'
-    if any(path.is_symlink() for path in (folder, folder.parent, folder.parent.parent)) or body.is_symlink() or signature.is_symlink() or body.stat().st_size > 128 * 1024:
+    if any(path.is_symlink() for path in (folder, folder.parent, folder.parent.parent)) or body.is_symlink() or body.stat().st_size > 128 * 1024:
         raise ValueError('安装链接无效')
-    subprocess.run(['openssl', 'dgst', '-sha256', '-verify', '/dev/stdin', '-signature', str(signature), str(body)],
-                   input=pem, check=True, capture_output=True)
     return json.loads(body.read_bytes())
 
 
@@ -171,7 +171,7 @@ class CatalogRoutes(dict):
 def main():
     config = load_config()
     cfg = config.data['appcenter']
-    files = CatalogRoutes(config.path_value('appcenter.data_dir') / 'releases', cfg['release_id'], config.path_value('appcenter.catalog_public_key'))
+    files = CatalogRoutes(config.path_value('appcenter.data_dir') / 'releases', cfg['release_id'], None)
     Server((cfg['listen_host'], cfg['port']), files, 'catalog').serve_forever()
 
 

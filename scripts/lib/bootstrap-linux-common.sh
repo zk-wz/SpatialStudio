@@ -144,7 +144,6 @@ EOF
 
         arm_key="$REPO_ROOT/$(build_input tools.linux.archArmKeyring.file)"
         require_file "$arm_key"
-        printf '%s  %s\n' "$ARCH_ARM_KEY_SHA256" "$arm_key" | sha256sum --check --status || die "tracked Arch ARM public key differs from versions/manifest.json"
         gpg --homedir "$key_dir" --batch --import "$arm_key" >/dev/null 2>&1
         gpg --homedir "$key_dir" --batch --yes --pinentry-mode loopback \
             --passphrase '' --quick-lsign-key \

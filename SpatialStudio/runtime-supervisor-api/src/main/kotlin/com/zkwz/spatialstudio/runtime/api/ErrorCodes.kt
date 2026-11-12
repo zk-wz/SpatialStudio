@@ -65,7 +65,7 @@ value class ErrorCode(val code: Int) {
         val PKG_PROTOCOL_ERROR = ErrorCode(7001)
         val PKG_LOCK_BUSY = ErrorCode(7002)
         val PKG_PLAN_STALE = ErrorCode(7003)
-        val PKG_SIGNATURE_FAILED = ErrorCode(7004)
+        val PKG_ARCHIVE_INVALID = ErrorCode(7004)
         val PKG_SPACE_INSUFFICIENT = ErrorCode(7005)
         val PKG_RECOVERY_REQUIRED = ErrorCode(7006)
         val PKG_COMMIT_FAILED = ErrorCode(7007)

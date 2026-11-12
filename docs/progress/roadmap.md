@@ -327,3 +327,6 @@ P6-040在既有Full常驻恢复面板提供场景选择，APK只固定versions/s
 官方环境作为工作区背景，全部Linux/Host正文、附属面板和控件都关闭场景深度测试，环境绘制组使用远于窗口的不可见排序参考，创建及Surface重建遵守相同规则；环境原材质及内部遮挡保持，窗口之间仍使用既有层序和羽化，具体实现及未验范围见[环境层序](../research/full-stage-environment-layering.md)。该显示顺序不等于实体级系统沉浸度豁免。
 
 Full Stage渲染优化P6-041～P6-050及P6-052/053集中在[专项TODO](phases/phase-6-rendering.md)。用户复验链路改造仍卡后，本轮获权Debug动态诊断，确认同步命中Mesh上传等待及标题条显隐引发整组Attachment布局；已改为精确碰撞实例池与Stage帧显隐。有限30秒回放未再出现原显隐周期70～90ms帧，用户确认“不再卡顿”；仍有少量SDK帧尾等待及后台遮罩迟滞；实体体验、附件和长稳不据此完成。保持GPU主路径、优先级和真实命中，不以降频、近似碰撞或Debug编译/安装冒充性能Gate，见[运行证据](../research/device-validation-phase6.md#full-stage羽化动态定位与命中池修复)。
+
+
+制品检查策略按[制品检查规则](../guides/ARTIFACT-VALIDATION.md)执行：仅补丁下载比较APK固定摘要；普通应用、rootfs及共享资源不验签、不比较文件哈希，旧GitCode应用不重传。公共清理与用户验收维护于[P8-013](phases/phase-8.md)，不以编译或仅安装替代运行验证。

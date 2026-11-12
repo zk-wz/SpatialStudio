@@ -28,9 +28,9 @@ if 'appcenter' not in cfg.data:
         if path.is_file(): path.unlink()
 else:
     row=cfg.data['appcenter']
-    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'],fingerprint=row['repository_fingerprint'],**environment_identity(ROOT))).encode())
-    write_changed(output/'catalog-public.der',cfg.path_value('appcenter.catalog_public_key').read_bytes())
-    write_changed(output/'repository.asc',cfg.path_value('appcenter.repository_public_key').read_bytes())
+    write_changed(output/'config.json', json.dumps(dict(baseUrl=row['device_base_url'],releaseId=row['release_id'],compatibleEnvironmentVersions=json.loads((ROOT/'versions/environment-patches.json').read_text())['knownVersions'],**environment_identity(ROOT))).encode())
+    for legacy in ('catalog-public.der','repository.asc'):
+        (output/legacy).unlink(missing_ok=True)
 
 # TLS 公钥只进入 Debug 指定下载域；没有 files 配置时维持系统 HTTPS 信任。
 res=ROOT/'SpatialStudio/app/build/generated/appcenter-res'

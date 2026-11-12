@@ -49,9 +49,11 @@ def main():
         existing=[row for row in release.get('assets',[]) if row.get('name')==part['fileName']]
         if not existing: api.upload(args.tag,output/part['fileName'])
         url=module.public_asset(api.release(args.tag),part['fileName'],api.owner,api.repo,args.tag)
-        if module.remote_digest(url,part['size'])!=(part['size'],part['sha256']): raise ValueError('Published volume differs')
+        if args.patch_version:
+            if module.remote_digest(url,part['size']) != (part['size'],part['sha256']): raise ValueError('Published patch volume differs')
+        else: module.anonymous_range(url, part['size'])
         part['urls']=[url]
-        print('Verified final volume:',part['index'],part['size'],flush=True)
+        print('Published final volume:',part['index'],part['size'],flush=True)
     validate(body)
     import subprocess,urllib.parse
     kind='scenes' if args.scene_id else 'patches' if args.patch_version else 'rootfs' if args.tag.startswith('rootfs-') else 'apps'

@@ -374,9 +374,6 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
             val projectRepository = if (BuildConfig.DEBUG && assets.list("appcenter")?.contains("config.json") == true) {
                 com.zkwz.spatialstudio.pkgman.ProjectRepository(
                     assets.open("appcenter/config.json").use { it.readBytes() },
-                    assets.open("appcenter/catalog-public.der").use { it.readBytes() },
-                    assets.open("appcenter/repository.asc").use { it.readBytes() },
-                    File(filesDir,"appcenter/high-water.json"),
                 )
             } else null
             val settings = com.zkwz.spatialstudio.settings.SettingsRepository(
