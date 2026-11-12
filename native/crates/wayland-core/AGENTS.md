@@ -32,6 +32,8 @@
   不 render；提交过快不产生协议错误或断开客户端。
 - 每客户端一秒600次提交仅触发呈现合并：完整处理协议状态与缓冲生命周期，超额重绘按root目标去重并由pacing timer呈现最新状态，隐藏时保留最新状态、Surface恢复后重呈现；不得丢帧回调、丢最后一次提交、堆积逐提交缓冲或按应用名称放行。原有协议校验与显式强制退出保持独立。
 
+- root存在pending_renders时，同组frame callback保留排队，先由既有维护timer重试未就绪内容，成功消费或既有重试期限结束后再恢复正常节奏；不因重复呈现旧画面催客户端不断替换仍在等待的缓冲。独立窗口及关闭收敛不受其它root的pending状态影响。
+
 - **dmabuf 全局**：v3 legacy 全局（`create_global`，format/modifier 事件），
   格式集 = import_formats（L2）∪ cpu_mappable_formats（L1）。当前使用已验证的
   v3 format/modifier 路径；default-feedback 必须有匹配 Mesa 版本的真机验证后才能采用。

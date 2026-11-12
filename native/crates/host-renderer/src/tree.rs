@@ -387,6 +387,10 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
         let fence = linear::wait_fence(dmabuf, context);
         self.stats.l1_timings.fence_wait_us += t_fence.elapsed().as_micros() as u64;
         if !fence.ready() {
+            // Retaining an older texture is not a completed content frame.
+            // Defer before the FBO is cleared so wayland-core retries this
+            // commit and keeps backpressure until the guest fence is ready.
+            self.stats.deferred = Some(fence.result);
             // Do not read a buffer the guest is still rendering into. Hold the
             // last successful upload for this surface (not this wl_buffer slot:
             // WSI recycles 3–4 allocations, so the slot cache rewinds). A
@@ -401,7 +405,6 @@ impl ImportDmaWl for L1ImportRenderer<'_> {
                 );
                 return Ok(last_good.expect("HoldLastGood requires last_good"));
             }
-            self.stats.deferred = Some(fence.result);
             tracing::debug!(name: "dmabuf_l1_frame_dropped", window_id = context.window_id,
                 buffer_id = context.buffer_id, reason = fence.result, hold = "target_previous_frame");
             return Err(GlesError::MappingError);
