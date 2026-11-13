@@ -36,8 +36,8 @@ class ShellTilingLayoutTest {
         val b = geometry.rects[j]
         val fold = plan.tiledGeometry?.folds?.get(row.id)
             ?: ShellFoldLayout.layout(1, 0, preferences.distanceM.toDouble())[0]
-        val pa = viewport.foldPoint(geometry.arcs[i], a.y, 0.0, fold)
-        val pb = viewport.foldPoint(geometry.arcs[j], b.y, 0.0, fold)
+        val pa = viewport.foldPoint(geometry.arcs[i], a.y, row.focusU, fold)
+        val pb = viewport.foldPoint(geometry.arcs[j], b.y, row.focusU, fold)
         val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
         val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
         val ah = (a.width / 2).toFloat()

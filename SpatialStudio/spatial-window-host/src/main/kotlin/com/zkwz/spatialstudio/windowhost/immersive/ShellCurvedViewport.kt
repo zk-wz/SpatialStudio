@@ -67,12 +67,13 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
         val v = localY + fold.height / 2
         val y = fold.lowerY + v * cos(fold.pitch)
         val z = fold.lowerZ + v * sin(fold.pitch)
-        val theta = if (flat) 0.0 else (u - focusU) / radius
-        // The horizontal cylinder is shared by every row; fold z only shifts the whole row in
-        // depth. Using a constant radius (not radius - z) keeps the same-u x invariant when the
-        // row focus translates, so edge gaps do not change with focus.
-        val x = if (flat) u - focusU else radius * sin(theta)
-        val worldZ = if (flat) z else z + radius * (1 - cos(theta))
+        val theta = if (flat) 0.0 else u / radius
+        val focusTheta = if (flat) 0.0 else focusU / radius
+        // The horizontal cylinder is shared by every row. Focus is a rigid translation along the
+        // curve, not a rotation: subtracting the focused point's x/z keeps the target column at
+        // x=0 while preserving every relative edge gap and every panel's upright orientation.
+        val x = if (flat) u - focusU else radius * (sin(theta) - sin(focusTheta))
+        val worldZ = if (flat) z else z + radius * ((1 - cos(theta)) - (1 - cos(focusTheta)))
         return ShellPose(Vector3(x.toFloat(), y.toFloat(), worldZ.toFloat()))
     }
 
