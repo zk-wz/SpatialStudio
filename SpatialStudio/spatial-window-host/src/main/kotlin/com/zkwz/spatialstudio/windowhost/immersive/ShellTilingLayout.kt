@@ -125,7 +125,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         var previous = emptyList<ShellRect>()
         for (column in row.columns) {
             val current = rects.subList(index, index + column.members.size)
-            if (previous.isNotEmpty()) u += arcStep(previous, current, u, preferences, fold)
+            if (previous.isNotEmpty()) u += arcStep(previous, current, preferences, fold)
             repeat(current.size) { result += u }
             previous = current
             index += current.size
@@ -134,7 +134,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
     }
 
     /** Smallest arc step whose closest member pair still keeps the real edge gap. */
-    private fun arcStep(previous: List<ShellRect>, current: List<ShellRect>, startU: Double,
+    private fun arcStep(previous: List<ShellRect>, current: List<ShellRect>,
         preferences: DesktopPreferences, fold: ShellRowFold?): Double {
         val viewport = ShellCurvedViewport(preferences)
         val high = if (preferences.horizontalCurvature == 0f)
@@ -144,39 +144,33 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         var upper = high
         repeat(40) {
             val middle = (low + upper) / 2
-            if (minEdgeDistance(previous, current, startU, middle, viewport, fold) >= ShellDesktopDefaults.GAP_M) upper = middle
+            if (minEdgeDistance(previous, current, middle, viewport, fold) >= ShellDesktopDefaults.GAP_M) upper = middle
             else low = middle
         }
         return upper
     }
 
     /** Closest 3D distance between two columns' slot rectangles at one arc step. */
-    private fun minEdgeDistance(previous: List<ShellRect>, current: List<ShellRect>, startU: Double, step: Double,
+    private fun minEdgeDistance(previous: List<ShellRect>, current: List<ShellRect>, step: Double,
         viewport: ShellCurvedViewport, fold: ShellRowFold?): Double {
         var minimum = Double.POSITIVE_INFINITY
         for (a in previous) for (b in current) {
-            val pa = if (fold == null) viewport.surface(startU, a.y)
-                else viewport.foldPoint(startU, a.y, 0.0, fold)
-            val pb = if (fold == null) viewport.surface(startU + step, b.y)
-                else viewport.foldPoint(startU + step, b.y, 0.0, fold)
+            val pa = if (fold == null) viewport.surface(0.0, a.y)
+                else viewport.foldPoint(0.0, a.y, 0.0, fold)
+            val pb = if (fold == null) viewport.surface(step, b.y)
+                else viewport.foldPoint(step, b.y, 0.0, fold)
+            val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
+            val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
             val ah = (a.width / 2).toFloat()
             val bh = (b.width / 2).toFloat()
-            // Upright panels overlap when their x intervals overlap, even if the shared cylinder
-            // puts them at different z. Use the x edge gap, not a 3D segment distance that would
-            // treat a small depth difference as separation.
-            val gx = if (fold != null) max(0.0, abs(pa.position.x - pb.position.x) -
-                (a.width + b.width) / 2) else {
-                val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
-                val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
-                segmentDistance(
-                    pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
-                    pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
-                    pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
-                    pb.position.x + bh * tb.x, pb.position.z + bh * tb.z).toDouble()
-            }
+            val gxz = segmentDistance(
+                pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
+                pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
+                pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
+                pb.position.x + bh * tb.x, pb.position.z + bh * tb.z)
             val gy = max(0.0, max(a.y - a.height / 2, b.y - b.height / 2) -
                 min(a.y + a.height / 2, b.y + b.height / 2))
-            minimum = min(minimum, hypot(gx, gy))
+            minimum = min(minimum, hypot(gxz.toDouble(), gy))
         }
         return minimum
     }

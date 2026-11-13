@@ -36,13 +36,49 @@ class ShellTilingLayoutTest {
         val b = geometry.rects[j]
         val fold = plan.tiledGeometry?.folds?.get(row.id)
             ?: ShellFoldLayout.layout(1, 0, preferences.distanceM.toDouble())[0]
-        val pa = viewport.foldPoint(geometry.arcs[i], a.y, row.focusU, fold)
-        val pb = viewport.foldPoint(geometry.arcs[j], b.y, row.focusU, fold)
-        val gx = maxOf(0.0, kotlin.math.abs(pa.position.x - pb.position.x) -
-            (a.width + b.width) / 2)
+        val pa = viewport.foldPoint(geometry.arcs[i], a.y, 0.0, fold)
+        val pb = viewport.foldPoint(geometry.arcs[j], b.y, 0.0, fold)
+        val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
+        val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
+        val ah = (a.width / 2).toFloat()
+        val bh = (b.width / 2).toFloat()
+        val gxz = segmentDistance(
+            pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
+            pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
+            pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
+            pb.position.x + bh * tb.x, pb.position.z + bh * tb.z)
         val gy = maxOf(0.0, maxOf(a.y - a.height / 2, b.y - b.height / 2) -
             minOf(a.y + a.height / 2, b.y + b.height / 2))
-        return kotlin.math.hypot(gx, gy)
+        return kotlin.math.hypot(gxz.toDouble(), gy)
+    }
+
+    private fun segmentDistance(ax0: Float, az0: Float, ax1: Float, az1: Float,
+        bx0: Float, bz0: Float, bx1: Float, bz1: Float): Float {
+        val d1x = ax1 - ax0; val d1z = az1 - az0
+        val d2x = bx1 - bx0; val d2z = bz1 - bz0
+        val rx = ax0 - bx0; val rz = az0 - bz0
+        val a = d1x * d1x + d1z * d1z
+        val e = d2x * d2x + d2z * d2z
+        val f = d2x * rx + d2z * rz
+        var s: Float
+        var t: Float
+        if (a <= 1e-9f && e <= 1e-9f) return kotlin.math.hypot(rx, rz)
+        if (a <= 1e-9f) {
+            s = 0f; t = (f / e).coerceIn(0f, 1f)
+        } else {
+            val c = d1x * rx + d1z * rz
+            if (e <= 1e-9f) {
+                t = 0f; s = (-c / a).coerceIn(0f, 1f)
+            } else {
+                val b = d1x * d2x + d1z * d2z
+                val denom = a * e - b * b
+                s = if (denom != 0f) ((b * f - c * e) / denom).coerceIn(0f, 1f) else 0f
+                t = (b * s + f) / e
+                if (t < 0f) { t = 0f; s = (-c / a).coerceIn(0f, 1f) }
+                else if (t > 1f) { t = 1f; s = ((b - c) / a).coerceIn(0f, 1f) }
+            }
+        }
+        return kotlin.math.hypot(ax0 + d1x * s - (bx0 + d2x * t), az0 + d1z * s - (bz0 + d2z * t))
     }
 
     @Test fun sharedColumnWidthAndIntegerHeightsComeFromRealConstraints() {

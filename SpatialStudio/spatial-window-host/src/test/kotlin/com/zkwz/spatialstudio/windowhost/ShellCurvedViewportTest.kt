@@ -80,15 +80,15 @@ class ShellCurvedViewportTest {
         assertEquals(d, horizontal, 1e-4)
     }
 
-    @Test fun foldPointMapsLocalHeightOnAPitchedSegmentWithoutTiltingThePanel() {
+    @Test fun foldPointMapsLocalHeightOnAPitchedSegment() {
         val viewport = ShellCurvedViewport(DesktopPreferences())
         val upper = ShellFoldLayout.layout(2, 1, DesktopPreferences().distanceM.toDouble())[0]
         val local = viewport.foldPoint(0.0, .2, 0.0, upper)
         val v = .2 + upper.height / 2
         assertEquals(upper.lowerY + v * kotlin.math.cos(upper.pitch), local.position.y.toDouble(), 1e-5)
         val normal = local.rotation.rotateVector(Vector3(0f, 0f, 1f))
-        assertEquals("panels stay upright and face forward", 0f, normal.y, 1e-6f)
-        assertEquals(1f, local.rotation.rotateVector(Vector3(0f, 1f, 0f)).y, 1e-6f)
+        assertTrue("upper row front faces down", normal.y < 0f)
+        assertEquals(0f, local.rotation.rotateVector(Vector3(0f, 1f, 0f)).x, 1e-5f)
     }
 
     @Test fun foldProjectionKeepsTheActiveRowAtTheReference() {

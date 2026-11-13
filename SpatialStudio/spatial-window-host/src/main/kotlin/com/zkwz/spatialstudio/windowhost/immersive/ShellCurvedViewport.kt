@@ -58,23 +58,19 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
     /**
      * One point on a folded row. The row's local [localY] is measured in the same centred
      * coordinates as [ShellRect.y]; the maximum row height maps it to the segment from the lower
-     * boundary. Fold pitch positions the row but never tilts the window, and horizontal focus
-     * translates the row along one shared cylinder without yaw. Every panel therefore keeps world
-     * up and faces forward: equal-width columns at the same u share x/z across rows, and all
-     * horizontal/vertical edges stay parallel.
+     * boundary. Horizontal focus is applied as the same yaw rotation as the flat surface.
      */
     internal fun foldPoint(u: Double, localY: Double, focusU: Double, fold: ShellRowFold): ShellPose {
         val v = localY + fold.height / 2
         val y = fold.lowerY + v * cos(fold.pitch)
         val z = fold.lowerZ + v * sin(fold.pitch)
-        val theta = if (flat) 0.0 else u / radius
-        val focusTheta = if (flat) 0.0 else focusU / radius
-        // The horizontal cylinder is shared by every row. Focus is a rigid translation along the
-        // curve, not a rotation: subtracting the focused point's x/z keeps the target column at
-        // x=0 while preserving every relative edge gap and every panel's upright orientation.
-        val x = if (flat) u - focusU else radius * (sin(theta) - sin(focusTheta))
-        val worldZ = if (flat) z else z + radius * ((1 - cos(theta)) - (1 - cos(focusTheta)))
-        return ShellPose(Vector3(x.toFloat(), y.toFloat(), worldZ.toFloat()))
+        val theta = if (flat) 0.0 else (u - focusU) / radius
+        val x = if (flat) u - focusU else (radius - z) * sin(theta)
+        val worldZ = if (flat) z else radius - (radius - z) * cos(theta)
+        val yaw = if (flat) 0.0 else -theta
+        val rotation = Quat(Vector3(0f, 1f, 0f), yaw.toFloat())
+            .times(Quat(Vector3(1f, 0f, 0f), fold.pitch.toFloat())).normalize()
+        return ShellPose(Vector3(x.toFloat(), y.toFloat(), worldZ.toFloat()), rotation)
     }
 
     fun project(rect: ShellRect, u: Double, focusU: Double, reference: ShellPose,
