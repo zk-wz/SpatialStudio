@@ -596,8 +596,10 @@ class CompositorHost(
         if(blend.isFinite())CompositorNative.nativeFeatherBlend(4,windowId.raw,handle,width,height,blend.coerceIn(0f,1f))
     }
 
-    override fun onEdgeFade(windowId: WindowId, left: Boolean, fraction: Float) {
-        if(fraction.isFinite())CompositorNative.nativeEdgeFade(windowId.raw,left,fraction.coerceIn(0f,1f))
+    override fun onEdgeFade(windowId: WindowId, left: Boolean, right: Boolean, top: Boolean, bottom: Boolean,
+        fraction: Float) {
+        if (fraction.isFinite()) CompositorNative.nativeEdgeFade(windowId.raw, left, right, top, bottom,
+            fraction.coerceIn(0f, 1f))
     }
 
     override fun onSurfaceSizeChanged(windowId: WindowId, width: Int, height: Int) {

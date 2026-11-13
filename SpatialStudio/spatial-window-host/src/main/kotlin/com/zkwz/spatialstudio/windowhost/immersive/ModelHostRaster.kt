@@ -190,7 +190,8 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             if(input && hitLease==null && !body && !nativeDrag)
                 hitLease=scene.hitPlanes.register(key,family,drawable,
                     {active?.let {ModelGeometry(it.width,it.height,1,it.widthM,it.heightM)}},
-                    {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY)},{scene.inputChildOrder(key)})
+                    {visible && (componentExposure==ShellComponentExposure.INTERACTIVE || componentExposure==ShellComponentExposure.DISCOVERY)},{scene.inputChildOrder(key)},
+                    hitMask={owner?.let {scene.windows[it]?.hitMask(null)} ?: ModelHitMask.FULL})
             requestFrame()
         }
     }

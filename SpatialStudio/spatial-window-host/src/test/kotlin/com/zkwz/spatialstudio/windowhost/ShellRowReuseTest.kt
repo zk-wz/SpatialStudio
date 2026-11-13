@@ -52,7 +52,9 @@ class ShellRowReuseTest {
         val editedRow = desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(d)))
         val edited = seed.topology.withTopology(rows = listOf(editedRow, seed.topology.rows[1]))
 
-        val next = success(plan(edited, facts = mapOf(a to desktopFact(a), d to desktopFact(d)), seed = seed))
+        // The reused row is now visible below the active row, so its live facts are still needed
+        // for projection; only its solved slots/rects are reused from the seed.
+        val next = success(plan(edited, facts = baseFacts() + mapOf(d to desktopFact(d)), seed = seed))
         val geometry = checkNotNull(next.tiledGeometry)
 
         assertEquals(2, next.topology.rows[0].columns.single().members.size)
@@ -68,12 +70,12 @@ class ShellRowReuseTest {
         val seed = success(plan(tiled(baseRows()), facts = baseFacts()))
         val editedRow = desktopRow(1, desktopColumn(1, desktopSlot(a), desktopSlot(d)))
         val edited = seed.topology.withTopology(rows = listOf(editedRow, seed.topology.rows[1]))
-        val next = success(plan(edited, facts = mapOf(a to desktopFact(a), d to desktopFact(d)), seed = seed))
+        val next = success(plan(edited, facts = baseFacts() + mapOf(d to desktopFact(d)), seed = seed))
         val geometry = checkNotNull(next.tiledGeometry)
 
         val target = edited.copy(activeRow = row2)
         val navigation = success(layout.reproject(ShellLayoutInput(target, target, 0,
-            mapOf(b to desktopFact(b), c to desktopFact(c)), reference, preferences,
+            baseFacts() + mapOf(d to desktopFact(d)), reference, preferences,
             navigation = ShellNavigation(reveal = c)), geometry))
 
         val revealed = navigation.windows.getValue(c)
@@ -82,8 +84,9 @@ class ShellRowReuseTest {
         assertNotNull(revealed.pose)
         assertEquals(seed.windows.getValue(c).size, revealed.size)
         assertEquals(seed.windows.getValue(c).rect, revealed.rect)
-        // The reused row is projected only while it is the active row; the other row stays cold.
-        assertNull(navigation.windows.getValue(a).pose)
+        // The row above the active row is visible and keeps its solved size.
+        assertNotNull(navigation.windows.getValue(a).pose)
+        assertEquals(1f, navigation.windows.getValue(a).visibility, 0f)
         assertEquals(next.windows.getValue(a).size, navigation.windows.getValue(a).size)
     }
 
@@ -93,9 +96,10 @@ class ShellRowReuseTest {
         val cachedWidth = seed.topology.rows[1].columns.first().widthCells
 
         val changed = mapOf(
+            a to desktopFact(a),
             b to desktopFact(b, maxWidth = 420, minimized = true),
             c to desktopFact(c))
-        // Only the invalidated, active row needs facts; the untouched row is reused from the seed.
+        // The invalidated row is re-solved; the visible row above is reused but still projected.
         val next = success(plan(seed.topology, seed.topology.copy(activeRow = row2), facts = changed,
             seed = seed, invalidated = setOf(b)))
         val solved = next.topology.rows[1].columns.first()

@@ -110,8 +110,8 @@ internal data class ShellPresentationMemory(
 
 internal data class ShellFreeLayoutMemory(val widthPx: Int, val heightPx: Int, val pixelsPerMeter: Float,
     val referenceDistance: Float?, val baseScale: Float)
-internal data class ShellTiledLayoutMemory(val workspace: Long, val column: Long, val columnOrder: Int,
-    val memberOrder: Int, val widthCells: Int, val heightCells: Int)
+internal data class ShellTiledLayoutMemory(val workspace: Long, val rowOrder: Int, val column: Long,
+    val columnOrder: Int, val memberOrder: Int, val widthCells: Int, val heightCells: Int)
 internal data class ShellFocusLayoutMemory(val task: Long, val order: Int, val xM: Double, val yM: Double,
     val widthPx: Int, val heightPx: Int)
 internal data class ShellWindowOptions(val minimized: Boolean = false, val pinned: Boolean = false)

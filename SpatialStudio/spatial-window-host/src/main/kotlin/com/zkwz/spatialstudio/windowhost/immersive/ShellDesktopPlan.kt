@@ -131,7 +131,9 @@ internal fun affectedPlanWindows(previous: ShellDesktopPlan?, windows: Map<Windo
         if (old == null) { if (window.pose != null || window.preview) result += window.id; continue }
         // Two cold entries only vote on future layouts; they own no resources in this transaction.
         if (old.pose == null && window.pose == null) continue
-        if (old.pose != window.pose || old.preview != window.preview || old.size != window.size || old.interactive != window.interactive) result += window.id
+        if (old.pose != window.pose || old.preview != window.preview || old.size != window.size ||
+            old.interactive != window.interactive || old.visibility != window.visibility ||
+            old.edgeFade != window.edgeFade) result += window.id
     }
     // A closed business id is absent from the new plan on purpose: it owns no resource any more.
     return result

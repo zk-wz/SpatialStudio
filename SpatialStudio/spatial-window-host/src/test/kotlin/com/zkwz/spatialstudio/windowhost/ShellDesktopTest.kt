@@ -85,6 +85,29 @@ class ShellDesktopTest {
         assertEquals(setOf(a, c), affected)
     }
 
+    @Test fun exactlyOneEmptyWorkspaceIsAllowedOnlyWhileActive() {
+        val desktop = ShellDesktop { true }
+        val empty = desktopRow(2)
+        val active = tiledTopology(empty, active = empty.id, selected = null)
+        assertTrue(desktop.commit(0, active))
+        val revision = desktop.state.value.revision
+        val twoEmpty = active.withTopology(rows = listOf(empty, desktopRow(3)))
+        assertFalse(desktop.commit(revision, twoEmpty.copy(activeRow = empty.id)))
+        val emptyBehind = active.withTopology(rows = listOf(empty, row))
+            .copy(activeRow = row.id, selected = a)
+        assertFalse(desktop.commit(revision, emptyBehind))
+        assertEquals(revision, desktop.state.value.revision)
+    }
+
+    @Test fun visibilityAndEdgeFadeChangesAreAffected() {
+        val previous = desktopPlan(0, topology = topology, windows = mapOf(
+            a to plannedWindow(a, ShellPose(Vector3.ZERO), interactive = true)))
+        val faded = mapOf(a to plannedWindow(a, ShellPose(Vector3.ZERO), interactive = true)
+            .copy(visibility = .5f,
+                edgeFade = ModelEdgeFade(horizontal = ModelHorizontalEdge.LEFT, fraction = .5f)))
+        assertEquals(setOf(a), affectedPlanWindows(previous, faded))
+    }
+
     @Test fun contentSizeChangeIsAffectedEvenWhenPoseIsStable() {
         val previous = desktopPlan(0, topology = topology, windows = mapOf(a to plannedWindow(a, ShellPose(Vector3.ZERO))))
         val resized = mapOf(a to plannedWindow(a, ShellPose(Vector3.ZERO), size = ShellContentSize(400, 140)))

@@ -536,12 +536,18 @@ pub fn run(
             ControlMsg::EdgeFade {
                 window_id,
                 left,
+                right,
+                top,
+                bottom,
                 fraction,
             } => {
                 state.window_edge_fades.insert(
                     window_id.clone(),
                     host_renderer::WindowEdgeFade {
                         left,
+                        right,
+                        top,
+                        bottom,
                         fraction: fraction.clamp(0.0, 1.0),
                     },
                 );

@@ -34,8 +34,10 @@ class ShellTilingLayoutTest {
         val j = geometry.positions.getValue(right)
         val a = geometry.rects[i]
         val b = geometry.rects[j]
-        val pa = viewport.surface(geometry.arcs[i], a.y)
-        val pb = viewport.surface(geometry.arcs[j], b.y)
+        val fold = plan.tiledGeometry?.folds?.get(row.id)
+            ?: ShellFoldLayout.layout(1, 0, preferences.distanceM.toDouble())[0]
+        val pa = viewport.foldPoint(geometry.arcs[i], a.y, 0.0, fold)
+        val pb = viewport.foldPoint(geometry.arcs[j], b.y, 0.0, fold)
         val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
         val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
         val ah = (a.width / 2).toFloat()
@@ -311,7 +313,8 @@ class ShellTilingLayoutTest {
                 0, 4 -> {
                     assertTrue("second neighbor stays presented", window.interactive)
                     assertEquals(1f, window.visibility, 0f)
-                    assertEquals(index == 0, window.edgeFade?.left)
+                    assertEquals(if (index == 0) ModelHorizontalEdge.LEFT else ModelHorizontalEdge.RIGHT,
+                        window.edgeFade?.horizontal)
                     assertEquals(.5f, window.edgeFade?.fraction)
                 }
                 1, 2, 3 -> {
@@ -338,7 +341,7 @@ class ShellTilingLayoutTest {
             checkNotNull(first.tiledGeometry))
         assertTrue(centered is ShellPlanResult.Success)
         val plan = (centered as ShellPlanResult.Success).plan
-        assertEquals(true, plan.windows.getValue(ids[0]).edgeFade?.left)
+        assertEquals(ModelHorizontalEdge.LEFT, plan.windows.getValue(ids[0]).edgeFade?.horizontal)
         assertEquals(.5f, plan.windows.getValue(ids[0]).edgeFade?.fraction)
         assertNull(plan.windows.getValue(ids[1]).edgeFade)
         assertNull(plan.windows.getValue(ids[2]).edgeFade)
@@ -357,13 +360,13 @@ class ShellTilingLayoutTest {
             return (result as ShellPlanResult.Success).plan
         }
         val atA = centeredAt(0)
-        assertEquals(false, atA.windows.getValue(ids[2]).edgeFade?.left)
+        assertEquals(ModelHorizontalEdge.RIGHT, atA.windows.getValue(ids[2]).edgeFade?.horizontal)
         val atB = centeredAt(1)
-        assertEquals(false, atB.windows.getValue(ids[3]).edgeFade?.left)
+        assertEquals(ModelHorizontalEdge.RIGHT, atB.windows.getValue(ids[3]).edgeFade?.horizontal)
         val atC = centeredAt(2)
-        assertEquals(true, atC.windows.getValue(ids[0]).edgeFade?.left)
+        assertEquals(ModelHorizontalEdge.LEFT, atC.windows.getValue(ids[0]).edgeFade?.horizontal)
         val atD = centeredAt(3)
-        assertEquals(true, atD.windows.getValue(ids[1]).edgeFade?.left)
+        assertEquals(ModelHorizontalEdge.LEFT, atD.windows.getValue(ids[1]).edgeFade?.horizontal)
     }
 
     @Test fun previewSpanPushesFollowingColumnsAndKeepsTopology() {
@@ -416,6 +419,72 @@ class ShellTilingLayoutTest {
         val bodyHeight = preview.windows.getValue(a).rect.height - fact.topExtentM - fact.accessoryBottomM
         assertEquals(12 * ShellDesktopDefaults.CELL_M, bodyHeight, 1e-4)
         assertTrue(preview.windows.getValue(b).rect.bottom < committed.windows.getValue(b).rect.bottom)
+    }
+
+    @Test fun anEmptyActiveRowStillProjectsItsNeighbour() {
+        val empty = desktopRow(1)
+        val occupied = desktopRow(2, desktopColumn(2, desktopSlot(a)))
+        val snapshot = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = empty.id, selected = null).withTopology(rows = listOf(empty, occupied))
+        val plan = (plan(snapshot, mapOf(a to desktopFact(a))) as ShellPlanResult.Success).plan
+        assertEquals(2, plan.topology.rows.size)
+        val window = plan.windows.getValue(a)
+        assertNotNull(window.pose)
+        assertEquals(1f, window.visibility, 0f)
+        assertEquals(ModelVerticalEdge.BOTTOM, window.edgeFade?.vertical)
+        val envelope = checkNotNull(shellDesktopEnvelopePose(plan, window))
+        val fold = ShellFoldLayout.layout(2, 0, DesktopPreferences().distanceM.toDouble())[1]
+        val expected = fold.lowerY + (window.rect.y + fold.height / 2) * kotlin.math.cos(fold.pitch)
+        assertEquals(expected, plan.reference.relative(envelope).position.y.toDouble(), 1e-3)
+    }
+
+    @Test fun foldBoundaryUsesMaximumHeightNotTheShortWindowHeight() {
+        val rows = listOf(
+            desktopRow(1, desktopColumn(1, desktopSlot(a))),
+            desktopRow(2, desktopColumn(2, desktopSlot(b))),
+            desktopRow(3, desktopColumn(3, desktopSlot(c))))
+        val snapshot = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = rows[1].id, selected = b).withTopology(rows = rows)
+        val plan = (plan(snapshot, mapOf(a to desktopFact(a), b to desktopFact(b, height = 80),
+            c to desktopFact(c))) as ShellPlanResult.Success).plan
+        val fold = checkNotNull(plan.tiledGeometry).folds.getValue(rows[1].id)
+        assertEquals(ShellFoldLayout.HEIGHT_M, fold.height, 0.0)
+        assertEquals(-ShellFoldLayout.HEIGHT_M / 2, fold.lowerY, 1e-9)
+        assertEquals(ShellFoldLayout.HEIGHT_M / 2, fold.upperY, 1e-9)
+    }
+
+    @Test fun fiveRowsProjectOnlyTheAsymmetricNeighbourhood() {
+        val ids = (0 until 5).map { WindowId("row-lane-$it") }
+        val facts = ids.associateWith { desktopFact(it) }
+        val rows = ids.mapIndexed { index, id ->
+            desktopRow(index + 1L, desktopColumn(index + 1L, desktopSlot(id)))
+        }
+        val snapshot = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = rows[2].id, selected = ids[2]).withTopology(rows = rows)
+        val plan = (plan(snapshot, facts) as ShellPlanResult.Success).plan
+        val reference = plan.reference
+        val folds = ShellFoldLayout.layout(5, 2, DesktopPreferences().distanceM.toDouble())
+        fun localY(index: Int) = reference.relative(
+            checkNotNull(shellDesktopEnvelopePose(plan, plan.windows.getValue(ids[index])))).position.y
+        fun centerY(index: Int) = folds[index].lowerY +
+            (plan.windows.getValue(ids[index]).rect.y + folds[index].height / 2) * kotlin.math.cos(folds[index].pitch)
+        assertEquals(centerY(0) - centerY(2), (localY(0) - localY(2)).toDouble(), 1e-3)
+        assertTrue(folds[0].pitch > 0)
+        assertEquals(1f, plan.windows.getValue(ids[0]).visibility, 0f)
+        assertEquals(ModelVerticalEdge.TOP, plan.windows.getValue(ids[0]).edgeFade?.vertical)
+        assertEquals(centerY(1) - centerY(2), (localY(1) - localY(2)).toDouble(), 1e-3)
+        assertTrue(folds[1].pitch > 0)
+        assertEquals(1f, plan.windows.getValue(ids[1]).visibility, 0f)
+        assertNull(plan.windows.getValue(ids[1]).edgeFade)
+        assertEquals(0.0, folds[2].pitch, 0.0)
+        assertEquals(1f, plan.windows.getValue(ids[2]).visibility, 0f)
+        assertNull(plan.windows.getValue(ids[2]).edgeFade)
+        assertEquals(centerY(3) - centerY(2), (localY(3) - localY(2)).toDouble(), 1e-3)
+        assertTrue(folds[3].pitch < 0)
+        assertEquals(1f, plan.windows.getValue(ids[3]).visibility, 0f)
+        assertEquals(ModelVerticalEdge.BOTTOM, plan.windows.getValue(ids[3]).edgeFade?.vertical)
+        assertNull(plan.windows.getValue(ids[4]).pose)
+        assertEquals(0f, plan.windows.getValue(ids[4]).visibility, 0f)
     }
 
     @Test fun previewSpanContentSizeFollowsDraft() {

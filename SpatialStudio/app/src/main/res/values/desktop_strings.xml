@@ -12,8 +12,8 @@
     <string name="desktop_settings_shortcuts_description">A shortcut that collides with another binding stays visible but is not active.</string>
     <string name="desktop_settings_action_previous_window">Previous window</string>
     <string name="desktop_settings_action_next_window">Next window</string>
-    <string name="desktop_settings_action_previous_context">Previous workspace or task</string>
-    <string name="desktop_settings_action_next_context">Next workspace or task</string>
+    <string name="desktop_settings_action_previous_context">Previous workspace/task</string>
+    <string name="desktop_settings_action_next_context">Next workspace/task</string>
     <string name="desktop_settings_action_overview">Overview</string>
     <string name="desktop_settings_action_center">Center</string>
     <string name="desktop_settings_action_relocate">Move in front of me</string>

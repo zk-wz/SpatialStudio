@@ -22,7 +22,7 @@
     <string name="desktop_dock_windows">Windows</string>
     <string name="desktop_dock_environments">Environment</string>
     <string name="desktop_page_title">Spatial Desktop</string>
-    <string name="desktop_header_count">%1$d windows · %2$d areas</string>
+    <string name="desktop_header_count">%1$d windows · %2$d workspaces/tasks</string>
     <string name="desktop_entry">Spatial Desktop · %1$s</string>
     <string name="desktop_mode_freeform">Freeform</string>
     <string name="desktop_mode_boundless">Boundless Desktop</string>
@@ -55,8 +55,10 @@
     <string name="desktop_phase_failed">Failed</string>
     <string name="desktop_prev_window">‹ Window</string>
     <string name="desktop_next_window">Window ›</string>
-    <string name="desktop_prev_context">‹ Area</string>
-    <string name="desktop_next_context">Area ›</string>
+    <string name="desktop_prev_workspace">‹ Workspace</string>
+    <string name="desktop_next_workspace">Workspace ›</string>
+    <string name="desktop_prev_task">‹ Task</string>
+    <string name="desktop_next_task">Task ›</string>
     <string name="desktop_overview">Overview</string>
     <string name="desktop_center">Center</string>
     <string name="desktop_relocate">Bring here</string>
@@ -138,6 +140,6 @@
     <string name="desktop_rack_next">Next page</string>
     <string name="desktop_rack_range">Tasks %1$d–%2$d</string>
     <string name="desktop_rack_members">%1$d windows</string>
-    <string name="desktop_nav_scope_tiled">Window: member · Area: workspace</string>
-    <string name="desktop_nav_scope_focus">Window: member · Area: task</string>
+    <string name="desktop_nav_scope_tiled">Window: member · Vertical: workspace</string>
+    <string name="desktop_nav_scope_focus">Window: member · Vertical: task</string>
 </resources>

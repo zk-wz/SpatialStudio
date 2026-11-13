@@ -65,10 +65,13 @@ pub enum ControlMsg {
         height: i32,
         blend: f32,
     },
-    /// Host focus fade on one content edge; fraction 0 clears it. Repaints effects only.
+    /// Host focus fade on content edges; fraction 0 clears all axes. Repaints effects only.
     EdgeFade {
         window_id: WindowId,
         left: bool,
+        right: bool,
+        top: bool,
+        bottom: bool,
         fraction: f32,
     },
     /// Android Surface destroyed (stale handles are ignored).

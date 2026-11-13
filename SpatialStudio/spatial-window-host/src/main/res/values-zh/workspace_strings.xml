@@ -22,7 +22,7 @@
     <string name="desktop_dock_windows">窗口</string>
     <string name="desktop_dock_environments">环境</string>
     <string name="desktop_page_title">空间桌面</string>
-    <string name="desktop_header_count">%1$d 个窗口 · %2$d 个区域</string>
+    <string name="desktop_header_count">%1$d 个窗口 · %2$d 个工作区/任务</string>
     <string name="desktop_entry">空间桌面 · %1$s</string>
     <string name="desktop_mode_freeform">自由多窗</string>
     <string name="desktop_mode_boundless">无界桌面</string>
@@ -55,8 +55,10 @@
     <string name="desktop_phase_failed">失败</string>
     <string name="desktop_prev_window">‹ 窗口</string>
     <string name="desktop_next_window">窗口 ›</string>
-    <string name="desktop_prev_context">‹ 区域</string>
-    <string name="desktop_next_context">区域 ›</string>
+    <string name="desktop_prev_workspace">‹ 工作区</string>
+    <string name="desktop_next_workspace">工作区 ›</string>
+    <string name="desktop_prev_task">‹ 任务</string>
+    <string name="desktop_next_task">任务 ›</string>
     <string name="desktop_overview">总览</string>
     <string name="desktop_center">居中</string>
     <string name="desktop_relocate">回到面前</string>
@@ -138,6 +140,6 @@
     <string name="desktop_rack_next">下一页</string>
     <string name="desktop_rack_range">任务 %1$d–%2$d</string>
     <string name="desktop_rack_members">%1$d 个窗口</string>
-    <string name="desktop_nav_scope_tiled">窗口：成员 · 区域：工作区</string>
-    <string name="desktop_nav_scope_focus">窗口：成员 · 区域：任务</string>
+    <string name="desktop_nav_scope_tiled">窗口：成员 · 上下：工作区</string>
+    <string name="desktop_nav_scope_focus">窗口：成员 · 上下：任务</string>
 </resources>

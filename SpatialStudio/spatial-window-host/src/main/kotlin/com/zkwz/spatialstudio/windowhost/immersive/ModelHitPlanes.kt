@@ -6,6 +6,36 @@ import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.core.math.Quat
 import kotlin.math.*
 
+/**
+ * Opaque part of a window in normalized plane coordinates (0..1, y up). Faded edge bands and
+ * fully dimmed windows are excluded before the platform raycast; no per-pixel mask is needed.
+ */
+internal data class ModelHitMask(val left: Float = 0f, val bottom: Float = 0f,
+    val right: Float = 1f, val top: Float = 1f) {
+    val full get() = left <= 0f && bottom <= 0f && right >= 1f && top >= 1f
+    val empty get() = right <= left || top <= bottom
+    companion object {
+        val FULL = ModelHitMask()
+        val EMPTY = ModelHitMask(1f, 0f, 0f, 1f)
+        fun from(fade: ModelEdgeFade?): ModelHitMask {
+            if (fade == null) return FULL
+            val f = fade.fraction.coerceIn(0f, 1f)
+            var left = 0f; var bottom = 0f; var right = 1f; var top = 1f
+            when (fade.horizontal) {
+                ModelHorizontalEdge.LEFT -> left = f
+                ModelHorizontalEdge.RIGHT -> right = 1f - f
+                null -> Unit
+            }
+            when (fade.vertical) {
+                ModelVerticalEdge.TOP -> top = 1f - f
+                ModelVerticalEdge.BOTTOM -> bottom = f
+                null -> Unit
+            }
+            return ModelHitMask(left, bottom, right, top)
+        }
+    }
+}
+
 /** Real Stage colliders, with higher-priority apertures removed before the platform raycast. */
 internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable {
     private data class Point(val x: Float,val y: Float)
@@ -15,12 +45,13 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     }
     private class Member(val key: Any,val family: Any,val entity: Entity,val geometry: ()->ModelGeometry?,
         val visible: ()->Boolean,val order: ()->Long,val center: Vector3,val fullShape: ((ModelGeometry)->List<ShapeResource>)?,
-        val depthM: Float) {
+        val depthM: Float,val hitMask: (() -> ModelHitMask?)?) {
         var signature: List<Int>?=null
         var resource: Resource?=null
         val leaves=mutableListOf<Entity>()
     }
-    private class Plane(val member: Member,val geometry: ModelGeometry,val origin: Vector3,val u: Vector3,val v: Vector3) {
+    private class Plane(val member: Member,val geometry: ModelGeometry,val origin: Vector3,val u: Vector3,val v: Vector3,
+        val mask: ModelHitMask) {
         private fun dot(a: Vector3,b: Vector3)=a.x*b.x+a.y*b.y+a.z*b.z
         private val cross=Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
         private val denominator=dot(u,u)*dot(v,v)-dot(u,v)*dot(u,v)
@@ -66,8 +97,9 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     var replacements=0L;private set
 
     fun register(key: Any,family: Any,entity: Entity,geometry: ()->ModelGeometry?,visible: ()->Boolean,order: ()->Long = {0},
-        center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f): AutoCloseable {
-        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM)
+        center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f,
+        hitMask: (() -> ModelHitMask?)? = null): AutoCloseable {
+        val value=Member(key,family,entity,geometry,visible,order,center,fullShape,depthM,hitMask)
         members.put(key,value)?.let(::remove)
         previous=null
         entity.components.set(InteractableComponent())
@@ -93,7 +125,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 val a=member.entity.convertPositionTo(member.center+Vector3(-g.widthM/2,-g.heightM/2,0f),null)
                 val b=member.entity.convertPositionTo(member.center+Vector3(g.widthM/2,-g.heightM/2,0f),null)
                 val c=member.entity.convertPositionTo(member.center+Vector3(-g.widthM/2,g.heightM/2,0f),null)
-                Plane(member,g,a,b-a,c-a).takeIf {it.valid}.also {if(it==null && member.signature!=null)remove(member)}
+                val mask=member.hitMask?.invoke() ?: ModelHitMask.FULL
+                Plane(member,g,a,b-a,c-a,mask).takeIf {it.valid}.also {if(it==null && member.signature!=null)remove(member)}
             }
         }
         ModelRenderTrace.counter("ss.hit.active_planes",planes.size.toLong())
@@ -109,6 +142,7 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             planes.forEach {p ->
                 add(java.lang.System.identityHashCode(p.member));add(p.member.order().hashCode())
                 add(p.geometry.widthM.toBits());add(p.geometry.heightM.toBits())
+                add(p.mask.left.toBits());add(p.mask.bottom.toBits());add(p.mask.right.toBits());add(p.mask.top.toBits())
                 listOf(p.origin,p.u,p.v).forEach {v ->listOf(v.x,v.y,v.z).forEach {add((it*100000f).roundToInt())}}
             }
         }
@@ -118,6 +152,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
             var pieces=listOf(listOf(Point(0f,0f),Point(1f,0f),Point(1f,1f),Point(0f,1f)))
             for(source in planes) {
                 if(source===receiver)continue
+                // A faded source is click-through, so it must not cut the receiver's collider.
+                if(!source.mask.full)continue
                 val sourceFamily=source.member.family;val receiverFamily=receiver.member.family
                 val pinCrossing=scene.occlusion.priority.isPinned(sourceFamily) || scene.occlusion.priority.isPinned(receiverFamily) || bands[sourceFamily]!=bands[receiverFamily]
                 val high=if(sourceFamily==receiverFamily)source.member.order()>receiver.member.order()
@@ -134,7 +170,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
                 pieces=pieces.flatMap {subtract(it,cut)}
                 if(pieces.isEmpty())break
             }
-            apply(receiver,pieces)
+            val clipped = if(receiver.mask.full)pieces else pieces.mapNotNull {clipRect(it,receiver.mask)}
+            apply(receiver,clipped)
         }
         previous=state
         } catch(error: Exception) {
@@ -173,10 +210,42 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     private fun area(p: List<Point>): Float=abs(p.indices.sumOf {i ->
         val a=p[i];val b=p[(i+1)%p.size];(a.x*b.y-a.y*b.x).toDouble()
     }.toFloat())/2
+    /** Fast axis-aligned clip of one normalized polygon; no per-pixel mask or collision query. */
+    private fun clipRect(polygon: List<Point>,mask: ModelHitMask): List<Point>? {
+        if(mask.empty || polygon.size<3)return null
+        var p=polygon
+        p=clipAxis(p,mask.left,true,true)
+        p=clipAxis(p,mask.right,true,false)
+        p=clipAxis(p,mask.bottom,false,true)
+        p=clipAxis(p,mask.top,false,false)
+        return p.takeIf {it.size>=3 && area(it)>.0000001f}
+    }
+    private fun clipAxis(input: List<Point>,value: Float,xAxis: Boolean,keepGreater: Boolean): List<Point> {
+        if(input.isEmpty())return emptyList()
+        fun inside(p: Point)=if(xAxis) if(keepGreater)p.x>=value else p.x<=value
+            else if(keepGreater)p.y>=value else p.y<=value
+        fun cross(a: Point,b: Point): Point {
+            val da=if(xAxis)a.x-value else a.y-value
+            val db=if(xAxis)b.x-value else b.y-value
+            val t=if(da==db)0f else da/(da-db)
+            return Point(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t)
+        }
+        val output=mutableListOf<Point>()
+        var previous=input.last();var previousInside=inside(previous)
+        for(current in input) {
+            val currentInside=inside(current)
+            if(previousInside!=currentInside)output+=cross(previous,current)
+            if(currentInside)output+=current
+            previous=current;previousInside=currentInside
+        }
+        return output
+    }
     private fun apply(plane: Plane,pieces: List<List<Point>>) {
         val member=plane.member;val g=plane.geometry
         val signature=buildList {
             add(g.widthM.toBits());add(g.heightM.toBits())
+            add(plane.mask.left.toBits());add(plane.mask.bottom.toBits())
+            add(plane.mask.right.toBits());add(plane.mask.top.toBits())
             pieces.forEach {polygon ->add(polygon.size);polygon.forEach {add((it.x*g.widthPx*4).roundToInt());add((it.y*g.heightPx*4).roundToInt())}}
         }
         if(member.signature==signature)return

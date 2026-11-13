@@ -115,8 +115,14 @@ internal class ShellSnapSurface(private val scene: ImmersiveScene) : AutoCloseab
     private fun buildMesh(plan: ShellDesktopPlan, target: ShellDesktopPlan?, highlight: ShellGridHighlight?,
         highlightOnly: Boolean): MeshResource? {
         val rowId = plan.topology.activeRow ?: return null
-        val row = plan.topology.rows.getOrNull(plan.topology.topology.rowPositions[rowId] ?: -1) ?: return null
+        val rowIndex = plan.topology.topology.rowPositions[rowId] ?: return null
+        val row = plan.topology.rows.getOrNull(rowIndex) ?: return null
         val geometry = plan.tiledGeometry?.rows?.get(rowId) ?: return null
+        val fold = plan.tiledGeometry?.folds?.get(rowId)
+            ?: ShellFoldLayout.layout(plan.topology.rows.size, rowIndex,
+                plan.preferences.distanceM.toDouble()).getOrNull(rowIndex)
+            ?: return null
+        if (!fold.comfortable) return null
         val columns = row.columns.mapNotNull { column ->
             val first = column.members.firstOrNull { plan.windows[it.id]?.interactive == true } ?: return@mapNotNull null
             val position = geometry.positions[first.id] ?: return@mapNotNull null
@@ -126,7 +132,7 @@ internal class ShellSnapSurface(private val scene: ImmersiveScene) : AutoCloseab
         val viewport = ShellCurvedViewport(plan.preferences)
         var u0 = columns.minOf { it.second - it.first.width / 2 }
         var u1 = columns.maxOf { it.second + it.first.width / 2 }
-        var y0 = -ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M / 2
+        var y0 = -fold.height / 2
         var y1 = -y0
         if (highlightOnly) {
             val id = highlight?.windowId ?: return null
@@ -149,7 +155,7 @@ internal class ShellSnapSurface(private val scene: ImmersiveScene) : AutoCloseab
         while (u <= u1) {
             var y = floor(y0 / cell) * cell + cell / 2
             while (y <= y1) {
-                val local = viewport.rowTransform(row.focusU).compose(viewport.surface(u, y))
+                val local = viewport.foldPoint(u, y, row.focusU, fold)
                 val tx = local.rotation.rotateVector(Vector3(radius, 0f, 0f))
                 val ty = local.rotation.rotateVector(Vector3(0f, radius, 0f))
                 val center = local.position

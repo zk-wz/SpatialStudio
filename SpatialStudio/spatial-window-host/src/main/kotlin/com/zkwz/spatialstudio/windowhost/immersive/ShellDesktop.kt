@@ -156,7 +156,14 @@ internal class ShellDesktop(private val isLive: (WindowId) -> Boolean) {
         if (!stateShapeValid(target)) return false
         if (target.rows.map { it.id }.distinct().size != target.rows.size) return false
         if (target.tasks.map { it.id }.distinct().size != target.tasks.size) return false
+        val emptyRows = target.rows.count { it.columns.isEmpty() }
+        if (emptyRows > 1 || emptyRows == 1 && target.rows.first { it.columns.isEmpty() }.id != target.activeRow)
+            return false
         for (row in target.rows) {
+            if (row.columns.isEmpty()) {
+                if (row.id != target.activeRow) return false
+                continue
+            }
             if (row.columns.map { it.id }.distinct().size != row.columns.size) return false
             for (column in row.columns) {
                 if (column.widthCells <= 0 || column.members.isEmpty()) return false
@@ -174,7 +181,9 @@ internal class ShellDesktop(private val isLive: (WindowId) -> Boolean) {
     private fun stateShapeValid(target: ShellDesktopSnapshot): Boolean = when (target.mode) {
         ShellDesktopMode.FREEFORM -> target.rows.isEmpty() && target.tasks.isEmpty()
         ShellDesktopMode.TILED -> target.rows.isNotEmpty() && target.tasks.isEmpty() &&
-            target.activeRow?.let { it in target.topology.rowPositions } == true
+            target.activeRow?.let { it in target.topology.rowPositions } == true &&
+            target.rows.count { it.columns.isEmpty() } <= 1 &&
+            target.rows.none { it.columns.isEmpty() && it.id != target.activeRow }
         ShellDesktopMode.FOCUS -> target.tasks.isNotEmpty() && target.rows.isEmpty() &&
             target.activeTask?.let { it in target.topology.taskPositions } == true
     }
@@ -226,7 +235,8 @@ internal sealed interface ShellDesktopCommand {
     data class MoveFocusMember(val id: WindowId, val xM: Double, val yM: Double) : ShellDesktopCommand
     /** Continuous real content pixels; native min/max and a fixed axis still decide the target. */
     data class ResizeFocusMember(val id: WindowId, val widthPx: Int, val heightPx: Int) : ShellDesktopCommand
-    data class Select(val id: WindowId) : ShellDesktopCommand
+    /** [keepActiveRow] selects a visible member without changing the vertical workspace. */
+    data class Select(val id: WindowId, val keepActiveRow: Boolean = false) : ShellDesktopCommand
     data class Navigate(val action: DesktopAction) : ShellDesktopCommand
     /** Explicit camera move; the target window is a field, never a NaN snapshot sentinel. */
     data class Center(val id: WindowId? = null) : ShellDesktopCommand

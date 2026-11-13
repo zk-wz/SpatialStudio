@@ -248,6 +248,7 @@ impl EglBackend {
                 Uniform::new("mask_blend", 1f32),
                 // Snapshots carry content only; the live scene owns the focus fade.
                 Uniform::new("edge_left", 0f32), Uniform::new("edge_right", 0f32),
+                Uniform::new("edge_top", 0f32), Uniform::new("edge_bottom", 0f32),
                 Uniform::new("edge_fade", 0f32),
             ];
             // Live spatial occlusion does not belong to the task's content image.
@@ -290,6 +291,8 @@ impl EglBackend {
             UniformName::new("mask_blend", UniformType::_1f),
             UniformName::new("edge_left", UniformType::_1f),
             UniformName::new("edge_right", UniformType::_1f),
+            UniformName::new("edge_top", UniformType::_1f),
+            UniformName::new("edge_bottom", UniformType::_1f),
             UniformName::new("edge_fade", UniformType::_1f),
         ];
         for index in 0..6 {
@@ -801,7 +804,9 @@ impl RenderBackend for EglBackend {
                     Uniform::new("target_width", request.width as f32),
                     Uniform::new("mask_blend", occlusion.as_ref().map_or(1f32, |m| m.blend)),
                     Uniform::new("edge_left", if edge.is_some_and(|e| e.left) { 1f32 } else { 0f32 }),
-                    Uniform::new("edge_right", if edge.is_some_and(|e| !e.left) { 1f32 } else { 0f32 }),
+                    Uniform::new("edge_right", if edge.is_some_and(|e| e.right) { 1f32 } else { 0f32 }),
+                    Uniform::new("edge_top", if edge.is_some_and(|e| e.top) { 1f32 } else { 0f32 }),
+                    Uniform::new("edge_bottom", if edge.is_some_and(|e| e.bottom) { 1f32 } else { 0f32 }),
                     Uniform::new("edge_fade", edge.map_or(0f32, |e| e.fraction.clamp(0f32, 1f32))),
                 ];
                 for index in 0..6 {

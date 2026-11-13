@@ -534,12 +534,15 @@ pub struct TreeSurface {
     pub content_origin: Point<i32, Physical>,
 }
 
-/// Host-side fade on a window's outer edge, in content-rect pixels.
+/// Host-side fade on a window's outer edges, in content-rect pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowEdgeFade {
-    /// Fade the left edge inward; otherwise the right edge.
+    /// Horizontal edges fade inward; both may be active with a vertical edge.
     pub left: bool,
-    /// Ramp length as a fraction of the content width (0 disables the fade).
+    pub right: bool,
+    pub top: bool,
+    pub bottom: bool,
+    /// Ramp length as a fraction of the relevant content axis (0 disables the fade).
     pub fraction: f32,
 }
 

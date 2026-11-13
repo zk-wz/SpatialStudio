@@ -12,6 +12,8 @@ import kotlin.math.sqrt
 class ShellCurvedViewportTest {
     private val reference = ShellPose(Vector3.ZERO)
     private val flat = ShellCurvedViewport(DesktopPreferences(horizontalCurvature = 0f, verticalCurvature = 0f))
+    private fun fold(activeIndex: Int = 0, rowCount: Int = 1): ShellRowFold =
+        ShellFoldLayout.layout(rowCount, activeIndex, DesktopPreferences().distanceM.toDouble())[activeIndex]
 
     private fun distanceToEye(pose: ShellPose, eye: Double = DesktopPreferences().distanceM.toDouble()): Double {
         val dx = pose.position.x.toDouble()
@@ -78,6 +80,25 @@ class ShellCurvedViewportTest {
         assertEquals(d, horizontal, 1e-4)
     }
 
+    @Test fun foldPointMapsLocalHeightOnAPitchedSegment() {
+        val viewport = ShellCurvedViewport(DesktopPreferences())
+        val upper = ShellFoldLayout.layout(2, 1, DesktopPreferences().distanceM.toDouble())[0]
+        val local = viewport.foldPoint(0.0, .2, 0.0, upper)
+        val v = .2 + upper.height / 2
+        assertEquals(upper.lowerY + v * kotlin.math.cos(upper.pitch), local.position.y.toDouble(), 1e-5)
+        val normal = local.rotation.rotateVector(Vector3(0f, 0f, 1f))
+        assertTrue("upper row front faces down", normal.y < 0f)
+        assertEquals(0f, local.rotation.rotateVector(Vector3(0f, 1f, 0f)).x, 1e-5f)
+    }
+
+    @Test fun foldProjectionKeepsTheActiveRowAtTheReference() {
+        val viewport = ShellCurvedViewport(DesktopPreferences())
+        val rect = ShellRect(0.0, .1, 1.12, .6)
+        val active = viewport.project(rect, 0.0, 0.0, reference, fold())!!
+        assertEquals(0f, active.local.position.z, 1e-5f)
+        assertEquals(0f, active.local.rotation.rotateVector(Vector3(0f, 0f, 1f)).y, 1e-5f)
+    }
+
     @Test fun rowTransformBringsTheFocusedMemberToTheForwardAxis() {
         val viewport = ShellCurvedViewport(DesktopPreferences())
         val u = .9
@@ -108,8 +129,8 @@ class ShellCurvedViewportTest {
         val preferences = DesktopPreferences()
         val viewport = ShellCurvedViewport(preferences)
         val width = 1.12
-        val middle = viewport.project(ShellRect(0.0, 0.0, width, .88), 0.0, 0.0, reference)!!
-        val side = viewport.project(ShellRect(0.0, 0.0, width, .88), 1.16, 0.0, reference)!!
+        val middle = viewport.project(ShellRect(0.0, 0.0, width, .88), 0.0, 0.0, reference, fold())!!
+        val side = viewport.project(ShellRect(0.0, 0.0, width, .88), 1.16, 0.0, reference, fold())!!
         assertEquals(preferences.distanceM.toDouble(), distanceToEye(side.local), 1e-4)
         assertEquals(0f, middle.local.position.z, 1e-6f)
         val inner = side.local.position + side.local.rotation.rotateVector(Vector3(-width.toFloat() / 2, 0f, 0f))
@@ -118,32 +139,32 @@ class ShellCurvedViewportTest {
 
     @Test fun comfortableTargetDoesNotNavigateAndOffscreenTargetMovesMinimally() {
         val rect = ShellRect(0.0, 0.0, .5, .3)
-        assertEquals(0.0, flat.navigate(rect, 0.0, 0.0, reference)!!, 1e-9)
-        val focus = flat.navigate(rect, 0.0, 2.0, reference)
+        assertEquals(0.0, flat.navigate(rect, 0.0, 0.0, reference, fold())!!, 1e-9)
+        val focus = flat.navigate(rect, 0.0, 2.0, reference, fold())
         assertNotNull(focus)
         assertTrue(focus!! in .1..1.0)
-        assertTrue(flat.project(rect, 0.0, focus, reference)!!.comfortable)
+        assertTrue(flat.project(rect, 0.0, focus, reference, fold())!!.comfortable)
     }
 
     @Test fun oversizedEnvelopeRemainsProjectableAndCanBeCentered() {
         val rect = ShellRect(0.0, 0.0, 3.0, .3)
-        val projection = flat.project(rect, 0.0, 0.0, reference)!!
+        val projection = flat.project(rect, 0.0, 0.0, reference, fold())!!
         assertFalse(projection.comfortable)
-        assertEquals(0.0, flat.navigate(rect, 0.0, 2.0, reference)!!, 1e-9)
+        assertEquals(0.0, flat.navigate(rect, 0.0, 2.0, reference, fold())!!, 1e-9)
     }
 
     @Test fun thickEnvelopesOnlyIntersectWhenTheyActuallyOverlap() {
-        val first = flat.project(ShellRect(0.0, 0.0, .5, .3), 0.0, 0.0, reference)!!
-        val same = flat.project(ShellRect(0.0, 0.0, .5, .3), 0.0, 0.0, reference)!!
-        val far = flat.project(ShellRect(3.0, 0.0, .5, .3), 3.0, 0.0, reference)!!
+        val first = flat.project(ShellRect(0.0, 0.0, .5, .3), 0.0, 0.0, reference, fold())!!
+        val same = flat.project(ShellRect(0.0, 0.0, .5, .3), 0.0, 0.0, reference, fold())!!
+        val far = flat.project(ShellRect(3.0, 0.0, .5, .3), 3.0, 0.0, reference, fold())!!
         assertTrue(flat.intersects(first, ShellRect(0.0, 0.0, .5, .3), same, ShellRect(0.0, 0.0, .5, .3)))
         assertFalse(flat.intersects(first, ShellRect(0.0, 0.0, .5, .3), far, ShellRect(3.0, 0.0, .5, .3)))
     }
 
     @Test fun aTiledRowStaysUprightForEveryMemberHeight() {
         val viewport = ShellCurvedViewport(DesktopPreferences())
-        val low = viewport.project(ShellRect(0.0, -.40, 1.12, .88), 0.0, 0.0, reference)!!
-        val high = viewport.project(ShellRect(0.0, .30, 1.12, .30), 0.0, 0.0, reference)!!
+        val low = viewport.project(ShellRect(0.0, -.40, 1.12, .88), 0.0, 0.0, reference, fold())!!
+        val high = viewport.project(ShellRect(0.0, .30, 1.12, .30), 0.0, 0.0, reference, fold())!!
         for (projection in listOf(low, high)) {
             val normal = projection.pose.rotation.rotateVector(Vector3(0f, 0f, 1f))
             val up = projection.pose.rotation.rotateVector(Vector3(0f, 1f, 0f))
@@ -151,14 +172,15 @@ class ShellCurvedViewportTest {
             assertEquals("the panel up stays the Stage up", 1f, up.y, 1e-5f)
             assertEquals(0f, up.x, 1e-5f)
         }
-        // Vertical curvature changes depth only: the taller member sits slightly closer, never tilted.
-        assertTrue(low.local.position.z > high.local.position.z)
+        // The active row is a straight, front-facing segment; only local y changes.
+        assertEquals(0f, low.local.position.z, 1e-6f)
+        assertEquals(0f, high.local.position.z, 1e-6f)
         assertTrue(low.local.position.y != high.local.position.y)
     }
 
     @Test fun largeLogicalOffsetIsRebasedBeforeFloatConversion() {
         val viewport = ShellCurvedViewport(DesktopPreferences(horizontalCurvature = .5f, verticalCurvature = .2f))
-        val projection = viewport.project(ShellRect(1_000_000.0, 0.0, .8, .5), .2, 0.0, reference)
+        val projection = viewport.project(ShellRect(1_000_000.0, 0.0, .8, .5), .2, 0.0, reference, fold())
         assertNotNull(projection)
         assertTrue(projection!!.local.position.x.isFinite())
         assertEquals(.2, projection.local.position.x.toDouble(), .21)

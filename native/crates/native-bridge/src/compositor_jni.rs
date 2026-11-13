@@ -1140,13 +1140,16 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
     }
 }
 
-/// nativeEdgeFade(windowId: String, left: Boolean, fraction: Float)
+/// nativeEdgeFade(windowId: String, left: Boolean, right: Boolean, top: Boolean, bottom: Boolean, fraction: Float)
 #[no_mangle]
 pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_nativeEdgeFade(
     mut env: JNIEnv,
     _this: JObject,
     window_id: JString,
     left: jboolean,
+    right: jboolean,
+    top: jboolean,
+    bottom: jboolean,
     fraction: jfloat,
 ) {
     let Some(window_id) = parse_window_id(&mut env, &window_id) else {
@@ -1157,6 +1160,9 @@ pub extern "system" fn Java_com_zkwz_spatialstudio_compositor_CompositorNative_n
         compositor.send(ControlMsg::EdgeFade {
             window_id,
             left: left != 0,
+            right: right != 0,
+            top: top != 0,
+            bottom: bottom != 0,
             fraction,
         });
     }

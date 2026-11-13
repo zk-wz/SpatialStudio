@@ -344,7 +344,8 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         } else if(p.hitLease==null) {
             scene.targets[p.hit]=ModelHit(window,p.control)
             p.hitLease=scene.hitPlanes.register("frame-hit-${p.control.name}-${window.id.raw}",window.id,p.hit,
-                {p.hitGeometry},{!closed && p.hit.enabled && movable()},{p.order},depthM=ShellFrameLayout.GRAB_DEPTH_M)
+                {p.hitGeometry},{!closed && p.hit.enabled && movable()},{p.order},depthM=ShellFrameLayout.GRAB_DEPTH_M,
+                hitMask={window.hitMaskFor(p.control)})
         }
         if(exposure==ShellComponentExposure.NONE) {
             scene.targets.remove(p.hit)

@@ -202,6 +202,71 @@ class ShellFrameSchedulerTest {
         scheduler.close()
     }
 
+    @Test fun cancelRowMotionReleasesOnlyItsOwnLeasesAndKeepsThePresentedPose() {
+        val scheduler = ShellFrameScheduler()
+        val viewport = ShellCurvedViewport(DesktopPreferences())
+        val first = ShellTargetId.Window(WindowId("cancel-first"))
+        val second = ShellTargetId.Window(WindowId("cancel-second"))
+        val firstSink = Sink()
+        val secondSink = Sink()
+        scheduler.bind(first, pose(0f), firstSink.present)
+        scheduler.bind(second, pose(0f), secondSink.present)
+        scheduler.tick(1)
+        val row = ShellWorkspaceId(1)
+        val targets = listOf(
+            ShellRowTarget(first, viewport.rowTransform(.6).compose(viewport.surface(0.0, 0.0)), 1f),
+            ShellRowTarget(second, viewport.rowTransform(.6).compose(viewport.surface(1.2, 0.0)), 1f),
+        )
+        scheduler.submitRow(row, viewport, 0.0, .6, ShellPose(Vector3.ZERO), targets, reduced = false)
+        scheduler.tick(100_000_000)
+        val presented = firstSink.pose
+        assertTrue(scheduler.rowMoving)
+        scheduler.cancelRowMotion(setOf(row))
+        assertFalse(scheduler.rowMoving)
+        assertEquals(0, scheduler.motionCount)
+        assertEquals(presented, firstSink.pose)
+        assertNull(scheduler.rowFocus(row))
+        // Direct gestures own their targets and are never cleared by a later row attempt.
+        val direct = checkNotNull(scheduler.acquire(first, ShellPoseDriver.DIRECT))
+        val directSecond = checkNotNull(scheduler.acquire(second, ShellPoseDriver.DIRECT))
+        scheduler.submitRow(row, viewport, 0.0, .6, ShellPose(Vector3.ZERO), targets, reduced = false)
+        assertTrue(direct.valid)
+        assertTrue(directSecond.valid)
+        assertFalse(scheduler.rowMoving)
+        direct.close()
+        directSecond.close()
+        scheduler.close()
+    }
+
+    @Test fun foldMotionMovesTheWholeBandAndSettlesOnTheTargetFold() {
+        val scheduler = ShellFrameScheduler()
+        val viewport = ShellCurvedViewport(DesktopPreferences())
+        val heights = List(2) { ShellFoldLayout.HEIGHT_M }
+        val start = ShellFoldBandState.from(ShellFoldLayout.layout(heights, 0,
+            DesktopPreferences().distanceM.toDouble()))!!
+        val target = ShellFoldBandState.from(ShellFoldLayout.layout(heights, 1,
+            DesktopPreferences().distanceM.toDouble()))!!
+        val ids = listOf(ShellTargetId.Window(WindowId("fold-0")),
+            ShellTargetId.Window(WindowId("fold-1")))
+        val sinks = ids.map { Sink() }
+        ids.forEachIndexed { index, id -> scheduler.bind(id, pose(0f), sinks[index].present) }
+        scheduler.tick(1)
+        val members = ids.mapIndexed { index, id ->
+            ShellFoldMember((id as ShellTargetId.Window).id, index, ShellRect(0.0, 0.0, 1.0, .5),
+                0.0, 0.0, 0f, 0f, 1f)
+        }
+        scheduler.submitFold(viewport, ShellPose(Vector3.ZERO), heights, start, target, members, reduced = false)
+        scheduler.tick(100_000_000)
+        assertTrue(scheduler.motionCount > 0)
+        scheduler.tick(3_000_000_000)
+        assertEquals(0, scheduler.motionCount)
+        val expected = viewport.foldPoint(0.0, 0.0, 0.0, target.folds(heights)[0])
+        assertEquals(expected.position.x, sinks[0].pose.position.x, 1e-4f)
+        assertEquals(expected.position.y, sinks[0].pose.position.y, 1e-4f)
+        assertEquals(expected.position.z, sinks[0].pose.position.z, 1e-4f)
+        scheduler.close()
+    }
+
     @Test fun aRigidRowBatchKeepsPairwiseGeometryMidFlight() {
         val scheduler = ShellFrameScheduler()
         val viewport = ShellCurvedViewport(DesktopPreferences())

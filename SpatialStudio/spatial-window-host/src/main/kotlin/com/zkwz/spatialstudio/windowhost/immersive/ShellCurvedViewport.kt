@@ -55,11 +55,31 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
             EulerAngles(0f, (phi * 180 / PI).toFloat(), 0f).toQuat())
     }
 
-    fun project(rect: ShellRect, u: Double, focusU: Double, reference: ShellPose): Projection? {
+    /**
+     * One point on a folded row. The row's local [localY] is measured in the same centred
+     * coordinates as [ShellRect.y]; the maximum row height maps it to the segment from the lower
+     * boundary. Horizontal focus is applied as the same yaw rotation as the flat surface.
+     */
+    internal fun foldPoint(u: Double, localY: Double, focusU: Double, fold: ShellRowFold): ShellPose {
+        val v = localY + fold.height / 2
+        val y = fold.lowerY + v * cos(fold.pitch)
+        val z = fold.lowerZ + v * sin(fold.pitch)
+        val theta = if (flat) 0.0 else (u - focusU) / radius
+        val x = if (flat) u - focusU else (radius - z) * sin(theta)
+        val worldZ = if (flat) z else radius - (radius - z) * cos(theta)
+        val yaw = if (flat) 0.0 else -theta
+        val rotation = Quat(Vector3(0f, 1f, 0f), yaw.toFloat())
+            .times(Quat(Vector3(1f, 0f, 0f), fold.pitch.toFloat())).normalize()
+        return ShellPose(Vector3(x.toFloat(), y.toFloat(), worldZ.toFloat()), rotation)
+    }
+
+    fun project(rect: ShellRect, u: Double, focusU: Double, reference: ShellPose,
+        fold: ShellRowFold): Projection? {
         if (!rect.left.isFinite() || !rect.top.isFinite() || !rect.width.isFinite() || !rect.height.isFinite() || rect.width <= 0 || rect.height <= 0)
             return null
-        if (!u.isFinite() || !focusU.isFinite()) return null
-        val local = rowTransform(focusU).compose(surface(u, rect.y))
+        if (!u.isFinite() || !focusU.isFinite() || !fold.lowerY.isFinite() ||
+            !fold.lowerZ.isFinite() || !fold.pitch.isFinite() || !fold.height.isFinite()) return null
+        val local = foldPoint(u, rect.y, focusU, fold)
         val pose = reference.compose(local)
         var comfortable = true
         for (sx in 0..1) for (sy in 0..1) {
@@ -75,14 +95,15 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
     }
 
     /** A complete comfortable target never scrolls. Otherwise find the nearest legal focus. */
-    fun navigate(rect: ShellRect, u: Double, currentFocus: Double, reference: ShellPose): Double? {
-        if (project(rect, u, currentFocus, reference)?.comfortable == true) return currentFocus
-        if (project(rect, u, u, reference)?.comfortable != true) return u
+    fun navigate(rect: ShellRect, u: Double, currentFocus: Double, reference: ShellPose,
+        fold: ShellRowFold): Double? {
+        if (project(rect, u, currentFocus, reference, fold)?.comfortable == true) return currentFocus
+        if (project(rect, u, u, reference, fold)?.comfortable != true) return u
         var outside = currentFocus
         var inside = u
         repeat(48) {
             val middle = outside + (inside - outside) / 2
-            if (project(rect, u, middle, reference)?.comfortable == true) inside = middle else outside = middle
+            if (project(rect, u, middle, reference, fold)?.comfortable == true) inside = middle else outside = middle
         }
         return inside
     }

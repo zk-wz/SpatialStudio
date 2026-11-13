@@ -15,6 +15,7 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -101,27 +102,71 @@ internal data class ShellRegionPlacement(
     val menu: Vector3,
 )
 
+internal data class ShellRegionPlacementInput(
+    val members: List<ShellPlannedWindow>,
+    val fold: ShellRowFold?,
+)
+
+/** The bar follows the lowest visible row, so a faded row below never covers it. */
+internal fun shellRegionPlacementInput(plan: ShellDesktopPlan): ShellRegionPlacementInput {
+    val snapshot = plan.topology
+    fun rowMembers(row: ShellDesktopRow): List<ShellPlannedWindow> =
+        row.columns.flatMap { column -> column.members.mapNotNull { plan.windows[it.id] } }
+    return when (snapshot.mode) {
+        ShellDesktopMode.FOCUS -> {
+            val members = snapshot.activeTask?.let { task ->
+                snapshot.tasks.firstOrNull { it.id == task }
+            }?.members?.mapNotNull { plan.windows[it.id] }.orEmpty()
+            ShellRegionPlacementInput(members, null)
+        }
+        ShellDesktopMode.TILED -> {
+            val activeIndex = snapshot.activeRow?.let { snapshot.topology.rowPositions[it] }
+                ?: return ShellRegionPlacementInput(emptyList(), null)
+            val folds = plan.tiledGeometry?.folds ?: ShellFoldLayout.layout(snapshot.rows.size,
+                activeIndex, plan.preferences.distanceM.toDouble()).let { rows ->
+                snapshot.rows.mapIndexed { index, row -> row.id to rows[index] }.toMap()
+            }
+            val belowIndex = activeIndex + 1
+            val below = snapshot.rows.getOrNull(belowIndex)
+            val belowMembers = below?.let(::rowMembers).orEmpty()
+            val belowFold = below?.let { folds[it.id] }
+            if (belowFold?.comfortable == true && belowMembers.any { it.interactive })
+                ShellRegionPlacementInput(belowMembers, belowFold)
+            else {
+                val active = snapshot.rows.getOrNull(activeIndex)?.let(::rowMembers).orEmpty()
+                ShellRegionPlacementInput(active, snapshot.rows.getOrNull(activeIndex)?.let { folds[it.id] })
+            }
+        }
+        ShellDesktopMode.FREEFORM -> ShellRegionPlacementInput(emptyList(), null)
+    }
+}
+
 internal fun shellRegionPlacement(
     reference: ShellPose,
     members: Iterable<ShellPlannedWindow>,
     barHeightM: Float,
     menuHeightM: Float,
+    fold: ShellRowFold? = null,
 ): ShellRegionPlacement {
     var bottom = Float.POSITIVE_INFINITY
     for (window in members) {
         if (!window.interactive) continue
-        // [ShellPlannedWindow.rect] is the complete slot envelope in reference-local space, so its
-        // bottom stays identical while the viewport scrolls or another member becomes selected.
-        bottom = minOf(bottom, window.rect.bottom.toFloat())
+        // [ShellPlannedWindow.rect] is the complete slot envelope in the row's local space. Fold
+        // its bottom into the reference plane; the row maximum height, not the window height,
+        // anchors the segment.
+        val localBottom = window.rect.bottom + (fold?.height ?: 0.0) / 2
+        val y = if (fold == null) window.rect.bottom
+            else fold.lowerY + localBottom * cos(fold.pitch)
+        bottom = minOf(bottom, y.toFloat())
     }
     if (!bottom.isFinite()) bottom = -.6f
     // Horizontal centre is the reading reference itself, not the row's absolute envelope centre:
     // row coordinates start at zero and grow right, so an envelope centre would sit to the right of
     // the window the user actually faces. The root then always stays under the centred member.
-    val handle = Vector3(0f, bottom - .16f, .004f)
+    val handle = Vector3(0f, -.16f, .004f)
     val bar = Vector3(handle.x, handle.y - barHeightM / 2f - .045f, .02f)
     val menu = Vector3(bar.x, bar.y - barHeightM / 2f - menuHeightM / 2f - .05f, .02f)
-    return ShellRegionPlacement(reference, handle, bar, menu)
+    return ShellRegionPlacement(reference.compose(ShellPose(Vector3(0f, bottom, 0f))), handle, bar, menu)
 }
 
 /**
@@ -206,12 +251,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     private var handleGpu: ModelControlVisual? = null
     private var handleAppliedOpacity = -1f
     private var posedPose = ShellPose(Vector3(0f, 0f, -1.75f))
-    private var lastReference: ShellPose? = null
-    private var lastMode: ShellDesktopMode? = null
-    /** Structural identity: a viewport/selection change keeps the same topology object. */
-    private var lastTopology: ShellDesktopTopology? = null
-    private var lastRow: ShellWorkspaceId? = null
-    private var lastTask: ShellTaskId? = null
+    private var lastPlacement: ShellRegionPlacement? = null
     private var dragLease: ShellPoseLease? = null
     private var dragStart: ShellPose? = null
     private var dragReference: ShellPose? = null
@@ -323,40 +363,24 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         if (!nextActive) {
             endDrag(true)
             endScroll()
-            lastReference = null
-            lastMode = null
-            lastTopology = null
-            lastRow = null
-            lastTask = null
+            lastPlacement = null
             return
         }
         if (dragLease != null) return
         val planNow = base ?: return
         val reference = planNow.reference
-        val mode = planNow.topology.mode
         val pending = pendingReference
         if (pending != null) {
-            if (reference == pending) {
-                pendingReference = null
-                lastReference = pending
-            } else if (scene.shell.transitions.preparing) return
+            if (reference == pending) pendingReference = null
+            else if (scene.shell.transitions.preparing) return
             else pendingReference = null
         }
-        // The container root is the active row/task envelope in the fixed work reference. Viewport
-        // scrolling, centering and selection only change member poses, so they cannot move it; the
-        // structural identity below is what a real layout change (or workspace switch) changes.
-        val snapshot = planNow.topology
-        val structure = snapshot.topology
-        val activeRow = snapshot.activeRow
-        val activeTask = snapshot.activeTask
-        if (lastReference == reference && lastMode == mode && lastTopology === structure &&
-            lastRow == activeRow && lastTask == activeTask) return
-        lastReference = reference
-        lastMode = mode
-        lastTopology = structure
-        lastRow = activeRow
-        lastTask = activeTask
-        val placement = shellRegionPlacement(reference, activeMembers(planNow), barHeightM, menuHeightM)
+        // The root follows the lowest visible row's envelope. Comparing the complete placement
+        // catches a restored/parked member that becomes interactive without a new topology object.
+        val input = shellRegionPlacementInput(planNow)
+        val placement = shellRegionPlacement(reference, input.members, barHeightM, menuHeightM, input.fold)
+        if (lastPlacement == placement) return
+        lastPlacement = placement
         handleCenter = placement.handle
         handle.components.get<TransformComponent>()!!.position = placement.handle
         handleVisual.components.get<TransformComponent>()!!.position = placement.handle
@@ -365,21 +389,6 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         menuAnchor.components.get<TransformComponent>()!!.position = placement.menu
         scene.scheduler.submit(ShellTransitionBatch(
             listOf(ShellTransitionTarget(target, placement.pose, 1f)), reducedMotion()))
-    }
-
-    /** Active row/task members only; evaluated when the structural identity changes. */
-    private fun activeMembers(plan: ShellDesktopPlan): List<ShellPlannedWindow> {
-        val snapshot = plan.topology
-        val ids: List<WindowId> = when (snapshot.mode) {
-            ShellDesktopMode.TILED -> snapshot.activeRow?.let { row ->
-                snapshot.rows.firstOrNull { it.id == row }
-            }?.columns?.flatMap { column -> column.members.map { it.id } }.orEmpty()
-            ShellDesktopMode.FOCUS -> snapshot.activeTask?.let { task ->
-                snapshot.tasks.firstOrNull { it.id == task }
-            }?.members?.map { it.id }.orEmpty()
-            ShellDesktopMode.FREEFORM -> emptyList()
-        }
-        return ids.mapNotNull(plan.windows::get)
     }
 
     fun applyPresentedPose(position: Vector3, rotation: Quat, scale: Float) {
@@ -415,10 +424,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         memberDrags = carried
         dragReference = pendingReference ?: scene.shell.currentPlan?.reference ?: scene.shell.reference
         pendingReference = null
-        lastReference = null
-        lastTopology = null
-        lastRow = null
-        lastTask = null
+        lastPlacement = null
         drag(Vector3.ZERO)
         return true
     }
@@ -458,10 +464,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         if (result !is ShellCommandResult.Accepted) restore(lease, start, carried)
         lease.close()
         carried?.forEach { it.lease.close() }
-        lastReference = null
-        lastTopology = null
-        lastRow = null
-        lastTask = null
+        lastPlacement = null
         if (result is ShellCommandResult.Accepted) pendingReference = moved
     }
 

@@ -276,12 +276,126 @@ class ShellDesktopControllerTest {
         assertTrue(rig.controller.request(ShellDesktopCommand.Center(b)) is ShellCommandResult.Accepted)
         rig.transitions.tick(0)
         rig.transitions.tick(0)
+        rig.transitions.tick(0)
         val plan = rig.transitions.applied!!
         val first = plan.topology.rows.first { it.id.raw == 1L }
         val second = plan.topology.rows.first { it.id.raw == 2L }
         assertTrue("the active row focus moved", first.focusU > 0.0)
         assertEquals("the other workspace keeps its focus", 0.0, second.focusU, 0.0)
-        assertNull("the other workspace stays cold", plan.windows.getValue(c).pose)
+        val cWindow = plan.windows.getValue(c)
+        assertNotNull("the row below stays visible", cWindow.pose)
+        assertEquals(1f, cWindow.visibility, 0f)
+        assertEquals(ModelVerticalEdge.BOTTOM, cWindow.edgeFade?.vertical)
+        assertTrue("the row below stays below the active row",
+            plan.reference.relative(cWindow.pose!!).position.y <
+                plan.reference.relative(plan.windows.getValue(a).pose!!).position.y)
+    }
+
+    @Test fun anEdgeSwitchCreatesOneEmptyWorkspaceAndReturningRemovesIt() {
+        val rig = Rig(desktopFact(a))
+        val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
+        val out = rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT))
+            as ShellCommandResult.Accepted
+        val outPlan = checkNotNull(out.plan)
+        assertEquals(2, outPlan.topology.rows.size)
+        val empty = outPlan.topology.rows.first()
+        assertEquals(empty.id, outPlan.topology.activeRow)
+        assertTrue(empty.columns.isEmpty())
+        assertEquals(1f, outPlan.windows.getValue(a).visibility, 0f)
+        assertEquals(ModelVerticalEdge.BOTTOM, outPlan.windows.getValue(a).edgeFade?.vertical)
+        assertNotNull(outPlan.windows.getValue(a).pose)
+        rig.transitions.tick(0)
+        assertEquals(empty.id, rig.desktop.state.value.activeRow)
+
+        val back = rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+            as ShellCommandResult.Accepted
+        val backPlan = checkNotNull(back.plan)
+        assertEquals(1, backPlan.topology.rows.size)
+        assertEquals(row.id, backPlan.topology.activeRow)
+        assertEquals(a, backPlan.topology.selected)
+        rig.transitions.tick(0)
+        assertEquals(row.id, rig.desktop.state.value.activeRow)
+    }
+
+    @Test fun switchingBetweenTwoVisibleRowsKeepsCommittedSizes() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        val first = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
+        val second = desktopRow(2, desktopColumn(2, desktopSlot(b), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(first, second, active = 1, selected = a)))
+        val before = rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
+            as ShellCommandResult.Accepted
+        val plan = checkNotNull(before.plan)
+        assertEquals(second.id, plan.topology.activeRow)
+        assertEquals(plan.windows.getValue(a).size, plan.windows.getValue(b).size)
+        assertNotNull(plan.windows.getValue(a).pose)
+        assertNotNull(plan.windows.getValue(b).pose)
+    }
+
+    @Test fun rememberedRowOrderSurvivesTheFocusToTiledSwitch() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.metadata.commit(0, listOf(
+            WindowMetadataMutation.Put(a, ShellMetadata.tiledLayout,
+                ShellTiledLayoutMemory(10, 2, 1, 0, 0, 28, 10)),
+            WindowMetadataMutation.Put(b, ShellMetadata.tiledLayout,
+                ShellTiledLayoutMemory(20, 0, 2, 0, 0, 28, 10)))))
+        assertTrue(rig.desktop.commit(0, focusTopology(
+            desktopTask(1, desktopTaskMember(a), desktopTaskMember(b)),
+            active = ShellTaskId(1), selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SwitchMode(ShellDesktopMode.TILED))
+            as ShellCommandResult.Preview
+        assertEquals(listOf(ShellWorkspaceId(20), ShellWorkspaceId(10)),
+            preview.plan.topology.rows.map { it.id })
+        assertEquals(ShellWorkspaceId(10), preview.plan.topology.activeRow)
+    }
+
+    @Test fun joiningANewWorkspaceInsertsBelowTheActiveRow() {
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+        val first = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
+        val second = desktopRow(2, desktopColumn(2, desktopSlot(b), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(first, second, active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.Join(listOf(c),
+            ShellDestination.Workspace(null))) as ShellCommandResult.Preview
+        val rows = preview.plan.topology.rows
+        assertEquals(listOf(first.id, rows[1].id, second.id), rows.map { it.id })
+        assertEquals(rows[1].id, preview.plan.topology.activeRow)
+        assertEquals(c, rows[1].columns.single().members.single().id)
+    }
+
+    @Test fun joiningAFreeWindowIntoAnEmptyWorkspaceAddsItsFirstColumn() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        val row = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 30))
+        assertTrue(rig.desktop.commit(0, tiled(row, active = 1, selected = a)))
+        rig.controller.request(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT))
+        rig.transitions.tick(0)
+        val empty = rig.desktop.state.value.activeRow!!
+        val joined = rig.controller.request(ShellDesktopCommand.Join(listOf(b),
+            ShellDestination.Workspace(empty))) as ShellCommandResult.Preview
+        val plan = joined.plan
+        val target = plan.topology.rows.first { it.id == empty }
+        assertEquals(listOf(b), target.columns.flatMap { column -> column.members.map { it.id } })
+        assertEquals(2, plan.topology.rows.size)
+        assertEquals(empty, plan.topology.activeRow)
+    }
+
+    @Test fun arrangeSelectionOfAVisibleUpperRowKeepsTheActiveRow() {
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+        val upper = desktopRow(1, desktopColumn(1, desktopSlot(a), width = 28),
+            desktopColumn(2, desktopSlot(b), width = 28))
+        val active = desktopRow(2, desktopColumn(3, desktopSlot(c), width = 28))
+        assertTrue(rig.desktop.commit(0, tiled(upper, active, active = 2, selected = c)))
+        assertTrue(rig.controller.request(ShellDesktopCommand.Arrange(true)) is ShellCommandResult.Accepted)
+        assertTrue(rig.controller.request(ShellDesktopCommand.Select(b, keepActiveRow = true))
+            is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        rig.transitions.tick(0)
+        rig.transitions.tick(0)
+        val plan = rig.transitions.applied!!
+        assertEquals(active.id, plan.topology.activeRow)
+        assertEquals(active.id, rig.desktop.state.value.activeRow)
+        assertEquals(b, rig.desktop.state.value.selected)
+        assertTrue(plan.topology.rows.first { it.id == upper.id }.focusU > 0.0)
+        assertEquals(0.0, plan.topology.rows.first { it.id == active.id }.focusU, 0.0)
     }
 
     @Test fun selectingAnotherTiledMemberRotatesTheRowAndKeepsColumnWidths() {
@@ -464,6 +578,8 @@ class ShellDesktopControllerTest {
             desktopRow(2, desktopColumn(2, desktopSlot(b), width = 30)),
             active = 1, selected = a)))
         assertTrue(rig.controller.request(ShellDesktopCommand.Restore(b)) is ShellCommandResult.Accepted)
+        rig.transitions.tick(0)
+        rig.transitions.tick(0)
         rig.transitions.tick(0)
         val applied = rig.transitions.applied!!
         assertEquals(ShellWorkspaceId(2), rig.desktop.state.value.activeRow)

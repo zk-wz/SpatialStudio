@@ -30,9 +30,15 @@ internal class ShellFrameScheduler : AutoCloseable {
         var dirty = false
     }
     private val entries = LinkedHashMap<ShellTargetId, Entry>()
-    private class RowMotion(val viewport: ShellCurvedViewport, val newFocus: Double,
-        val motion: ShellScalarMotion, val reference: ShellPose, val targets: List<ShellRowTarget>)
-    private val rowMotions = LinkedHashMap<ShellWorkspaceId, RowMotion>()
+    private class RowMotion(val row: ShellWorkspaceId, val viewport: ShellCurvedViewport, val newFocus: Double,
+        val motion: ShellScalarMotion, val reference: ShellPose, val targets: List<ShellRowTarget>,
+        val leases: Map<ShellTargetId, ShellPoseLease>)
+    private var rowMotion: RowMotion? = null
+    private class FoldMotion(val viewport: ShellCurvedViewport, val reference: ShellPose,
+        val heights: List<Double>, val start: ShellFoldBandState, val target: ShellFoldBandState,
+        val members: List<ShellFoldMember>, val progress: ShellScalarMotion,
+        val leases: Map<ShellTargetId, ShellPoseLease>)
+    private var foldMotion: FoldMotion? = null
     private val observers = ArrayList<(Long) -> Unit>(0)
     /** Stable for the whole tick; rebuilt only when registration changes, so a tick never copies it. */
     private var observerSnapshot: Array<(Long) -> Unit> = emptyArray()
@@ -45,8 +51,9 @@ internal class ShellFrameScheduler : AutoCloseable {
     private var closed = false
     val targetCount get() = entries.size
     val leaseCount get() = entries.values.count { it.lease != null }
-    val motionCount get() = entries.values.count { it.motion.running || it.alpha.running } + rowMotions.size
-    val rowMoving get() = rowMotions.isNotEmpty()
+    val motionCount get() = entries.values.count { it.motion.running || it.alpha.running } +
+        (if (rowMotion != null) 1 else 0) + (if (foldMotion != null) 1 else 0)
+    val rowMoving get() = rowMotion != null
     val observerCount get() = observerSnapshot.size
     fun leases(driver: ShellPoseDriver) = entries.values.count { it.lease?.driver == driver }
     fun currentLease(target: ShellTargetId): ShellPoseLease? = entries[target]?.lease
@@ -160,25 +167,95 @@ internal class ShellFrameScheduler : AutoCloseable {
     fun submitRow(row: ShellWorkspaceId, viewport: ShellCurvedViewport, fromFocus: Double, toFocus: Double,
         reference: ShellPose, targets: List<ShellRowTarget>, reduced: Boolean) {
         if (closed) return
-        rowMotions.remove(row)?.let { old -> for (target in old.targets) entries[target.id]?.lease = null }
+        rowMotion?.let(::releaseRowLeases)
+        rowMotion = null
         if (reduced || fromFocus == toFocus || targets.isEmpty()) return
         val accepted = ArrayList<ShellRowTarget>(targets.size)
+        val leases = LinkedHashMap<ShellTargetId, ShellPoseLease>(targets.size)
         for (target in targets) {
             val entry = entries[target.id] ?: continue
-            entry.lease = ShellPoseLease(target.id, ShellPoseDriver.DESKTOP, nextEpoch++, this)
+            val current = entry.lease
+            // A direct/resize/accessory gesture owns its target; a row animation must not steal it.
+            if (current != null && current.driver != ShellPoseDriver.DESKTOP) continue
+            val lease = ShellPoseLease(target.id, ShellPoseDriver.DESKTOP, nextEpoch++, this)
+            entry.lease = lease
             entry.pending = null
             entry.dirty = true
+            leases[target.id] = lease
             accepted += target
         }
         if (accepted.isEmpty()) return
         val motion = ShellScalarMotion(fromFocus.toFloat())
         motion.target(toFocus.toFloat(), now)
-        rowMotions[row] = RowMotion(viewport, toFocus, motion, reference, accepted)
+        rowMotion = RowMotion(row, viewport, toFocus, motion, reference, accepted, leases)
     }
 
-    fun rowFocus(row: ShellWorkspaceId): Double? = rowMotions[row]?.motion?.value?.toDouble()
+    fun rowFocus(row: ShellWorkspaceId): Double? =
+        rowMotion?.takeIf { it.row == row }?.motion?.value?.toDouble()
 
-    fun moving(target: ShellTargetId): Boolean = entries[target]?.let { it.motion.running || it.alpha.running } == true
+    /** Stops the rigid focus motion when its row is named; presented values stay intact. */
+    fun cancelRowMotion(rows: Set<ShellWorkspaceId> = rowMotion?.let { setOf(it.row) } ?: emptySet()) {
+        val motion = rowMotion ?: return
+        if (closed || motion.row !in rows) return
+        releaseRowLeases(motion)
+        rowMotion = null
+    }
+
+    private fun releaseRowLeases(motion: RowMotion) {
+        for ((id, lease) in motion.leases) {
+            val entry = entries[id] ?: continue
+            if (entry.lease === lease) entry.lease = null
+        }
+    }
+
+    /** Current interpolated band state, used to retarget a rapid second focus switch. */
+    fun foldState(): ShellFoldBandState? = foldMotion?.let {
+        it.start.lerp(it.target, it.progress.value)
+    }
+
+    /**
+     * Animates a whole folded band with one shared progress. Every tick derives all row boundaries
+     * from the same interpolated anchor/pitches, so shared edges stay continuous throughout.
+     */
+    fun submitFold(viewport: ShellCurvedViewport, reference: ShellPose, heights: List<Double>,
+        start: ShellFoldBandState, target: ShellFoldBandState, members: List<ShellFoldMember>,
+        reduced: Boolean) {
+        if (closed) return
+        cancelFoldMotion()
+        if (reduced || start == target || members.isEmpty()) return
+        val accepted = ArrayList<ShellFoldMember>(members.size)
+        val leases = LinkedHashMap<ShellTargetId, ShellPoseLease>(members.size)
+        for (member in members) {
+            val id = ShellTargetId.Window(member.id)
+            val entry = entries[id] ?: continue
+            val current = entry.lease
+            if (current != null && current.driver != ShellPoseDriver.DESKTOP) continue
+            val lease = ShellPoseLease(id, ShellPoseDriver.DESKTOP, nextEpoch++, this)
+            entry.lease = lease
+            entry.pending = null
+            entry.dirty = true
+            leases[id] = lease
+            accepted += member
+        }
+        if (accepted.isEmpty()) return
+        val progress = ShellScalarMotion(0f)
+        progress.target(1f, now)
+        foldMotion = FoldMotion(viewport, reference, heights, start, target, accepted, progress, leases)
+    }
+
+    /** Stops the band fold without changing the presented poses; a press can then freeze them. */
+    fun cancelFoldMotion() {
+        val motion = foldMotion ?: return
+        foldMotion = null
+        for ((id, lease) in motion.leases) {
+            val entry = entries[id] ?: continue
+            if (entry.lease === lease) entry.lease = null
+        }
+    }
+
+    fun moving(target: ShellTargetId): Boolean =
+        entries[target]?.let { it.motion.running || it.alpha.running } == true ||
+            foldMotion?.leases?.containsKey(target) == true
     /** The pose this target actually presents now; a new press freezes exactly this value. */
     fun presented(target: ShellTargetId): ShellPose? = entries[target]?.motion?.presented
 
@@ -194,26 +271,49 @@ internal class ShellFrameScheduler : AutoCloseable {
                 entry.alpha.target(target.alpha, nowNanos, entry.pendingReduced)
             }
         }
-        if (rowMotions.isNotEmpty()) {
-            val iterator = rowMotions.entries.iterator()
-            while (iterator.hasNext()) {
-                val row = iterator.next().value
-                row.motion.tick(nowNanos)
-                val focus = row.motion.value.toDouble()
-                val inverse = row.viewport.rowTransform(row.newFocus).relative(ShellPose(Vector3.ZERO))
-                val delta = row.viewport.rowTransform(focus).compose(inverse)
-                for (target in row.targets) {
-                    val entry = entries[target.id] ?: continue
-                    val pose = row.reference.compose(delta.compose(target.local))
-                    entry.motion.snap(pose)
-                    entry.alpha.target(target.visibility, nowNanos, reduced = true)
-                    entry.present(pose.position, pose.rotation, pose.scale, entry.alpha.value)
-                    entry.dirty = false
+        foldMotion?.let { motion ->
+            motion.progress.tick(nowNanos)
+            val folds = motion.start.lerp(motion.target, motion.progress.value).folds(motion.heights)
+            for (member in motion.members) {
+                val id = ShellTargetId.Window(member.id)
+                val lease = motion.leases[id] ?: continue
+                val entry = entries[id] ?: continue
+                if (entry.lease !== lease) continue
+                val fold = folds.getOrNull(member.rowIndex) ?: continue
+                val local = motion.viewport.foldPoint(member.arc, member.rect.y, member.focusU, fold)
+                val body = local.compose(ShellPose(Vector3(-member.offsetX, -member.offsetY, 0f)))
+                val pose = motion.reference.compose(body)
+                entry.motion.snap(pose)
+                entry.alpha.target(member.visibility, nowNanos, reduced = true)
+                entry.present(pose.position, pose.rotation, pose.scale, entry.alpha.value)
+                entry.dirty = false
+            }
+            if (!motion.progress.running) {
+                for ((id, lease) in motion.leases) {
+                    val entry = entries[id] ?: continue
+                    if (entry.lease === lease) entry.lease = null
                 }
-                if (!row.motion.running) {
-                    for (target in row.targets) entries[target.id]?.lease = null
-                    iterator.remove()
-                }
+                foldMotion = null
+            }
+        }
+        rowMotion?.let { row ->
+            row.motion.tick(nowNanos)
+            val focus = row.motion.value.toDouble()
+            val inverse = row.viewport.rowTransform(row.newFocus).relative(ShellPose(Vector3.ZERO))
+            val delta = row.viewport.rowTransform(focus).compose(inverse)
+            for (target in row.targets) {
+                val lease = row.leases[target.id] ?: continue
+                val entry = entries[target.id] ?: continue
+                if (entry.lease !== lease) continue
+                val pose = row.reference.compose(delta.compose(target.local))
+                entry.motion.snap(pose)
+                entry.alpha.target(target.visibility, nowNanos, reduced = true)
+                entry.present(pose.position, pose.rotation, pose.scale, entry.alpha.value)
+                entry.dirty = false
+            }
+            if (!row.motion.running) {
+                releaseRowLeases(row)
+                rowMotion = null
             }
         }
         for (entry in entries.values) {
@@ -271,6 +371,7 @@ internal class ShellFrameScheduler : AutoCloseable {
         observers.clear()
         observerSnapshot = emptyArray()
         entries.clear()
-        rowMotions.clear()
+        rowMotion = null
+        foldMotion = null
     }
 }

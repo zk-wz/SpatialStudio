@@ -323,9 +323,9 @@ internal class ShellDesktopController(
             }
             is ShellDesktopCommand.Select -> {
                 // A same-row selection still rotates the row; only a cross-context click also
-                // changes the active workspace/task. Selection is committed, never left as a
-                // preview the user would have to apply.
-                target = select(source, command.id, changeContext = true)
+                // changes the active workspace/task. Arrange mode keeps the active row so a
+                // neighbouring member never causes vertical movement.
+                target = select(source, command.id, changeContext = !command.keepActiveRow)
                 navigation = ShellNavigation(center = command.id)
                 needsPreview = false
             }
@@ -359,12 +359,8 @@ internal class ShellDesktopController(
                         val delta = if (command.action == DesktopAction.PREVIOUS_CONTEXT) -1 else 1
                         if (source.mode == ShellDesktopMode.TILED) {
                             if (source.rows.isEmpty()) return rejected(ShellPlanRejection.EMPTY_SELECTION)
-                            val index=((source.activeRow?.let {source.topology.rowPositions[it]}?:-1)+delta).coerceIn(0,source.rows.lastIndex)
-                            val row = source.rows[index]
-                            val first = row.columns.firstOrNull()?.members?.firstOrNull()?.id
-                                ?: return rejected(ShellPlanRejection.EMPTY_SELECTION)
-                            target = source.copy(activeRow = row.id, selected = first)
-                            navigation = ShellNavigation(reveal = first)
+                            target = rowSwitch(source, delta) ?: return ShellCommandResult.Unchanged
+                            navigation = null
                         } else {
                             // The active task decides what the focus field presents, so this needs a plan.
                             val tasks = source.tasks
@@ -490,7 +486,13 @@ internal class ShellDesktopController(
                 command is ShellDesktopCommand.Relocate || command is ShellDesktopCommand.Configure ||
                 command is ShellDesktopCommand.Restore && invalidated.isEmpty()
             val geometry=applied?.tiledGeometry
-            val canReuse=viewportOnly && reuse && target.topology===source.topology &&
+            // A row switch changes only activeRow. Reusing the committed row geometry keeps it a
+            // pose-only transaction instead of re-solving sizes and waiting on content preparation.
+            val rowSwitchOnly = target.mode == ShellDesktopMode.TILED && source.mode == ShellDesktopMode.TILED &&
+                target.activeRow != source.activeRow && target.membership === source.membership &&
+                target.rows.map { it.id } == source.rows.map { it.id } &&
+                target.rows.indices.all { target.rows[it].columns === source.rows[it].columns }
+            val canReuse=viewportOnly && reuse && (target.topology===source.topology || rowSwitchOnly) &&
                 applied?.topology?.topology===source.topology
             val planned=when {
                 canReuse && target.mode==ShellDesktopMode.TILED && geometry!=null ->tiled.reproject(input,geometry)
@@ -514,6 +516,20 @@ internal class ShellDesktopController(
             .also {it.putAll(freeResult.windows)}
         val mutations = ArrayList<WindowMetadataMutation>(base?.metadata ?: emptyList())
         mutations += extra
+        // Row insertion/removal changes display order without re-solving every surviving row. Only
+        // reused rows get a new rowOrder; solved rows already wrote their own memory in the layout.
+        if (source.rows.map { it.id } != target.rows.map { it.id } && base != null) {
+            val sourceRows = source.rows.associateBy { it.id }
+            for ((index, row) in base.topology.rows.withIndex()) {
+                val sourceRow = sourceRows[row.id] ?: continue
+                if (sourceRow.columns !== row.columns) continue
+                for (member in row.columns.flatMap { it.members }) {
+                    val memory = metadata.get(member.id, ShellMetadata.tiledLayout) ?: continue
+                    if (memory.rowOrder != index) mutations += WindowMetadataMutation.Put(
+                        member.id, ShellMetadata.tiledLayout, memory.copy(rowOrder = index))
+                }
+            }
+        }
         // Entering management stores the untouched free size once; quantization never overwrites it later.
         if(target.membership !== source.membership)for (id in target.membership.keys) {
             if(id in source.membership)continue
@@ -630,12 +646,67 @@ internal class ShellDesktopController(
         return if(restored.isEmpty())facts else FactOverrides(facts,restored)
     }
 
-    /** Center only acts inside the active workspace; a free or background selection falls back to its first member. */
+    /** Stable IDs are allocated by the desktop; skip any id already present in a hand-built test/seed. */
+    private fun freshWorkspaceId(source: ShellDesktopSnapshot): ShellWorkspaceId {
+        var id = desktop.workspaceId()
+        while (source.rows.any { it.id == id }) id = desktop.workspaceId()
+        return id
+    }
+
+    /**
+     * Moves one row up/down. An edge creates at most one empty workspace, and only while the
+     * current row has real columns; leaving it removes the buffer so the band never accumulates
+     * empty rows. Each row keeps its own horizontal focus; switching only changes activeRow.
+     */
+    private fun rowSwitch(source: ShellDesktopSnapshot, delta: Int): ShellDesktopSnapshot? {
+        val activeIndex = source.activeRow?.let { source.topology.rowPositions[it] } ?: return null
+        val targetIndex = activeIndex + delta
+        val existing = source.rows.getOrNull(targetIndex)
+        val rows: List<ShellDesktopRow>
+        val targetRow: ShellDesktopRow
+        if (existing != null) {
+            rows = source.rows
+            targetRow = existing
+        } else {
+            if (source.rows[activeIndex].columns.isEmpty()) return null
+            val empty = ShellDesktopRow(freshWorkspaceId(source), emptyList())
+            rows = if (delta < 0) listOf(empty) + source.rows else source.rows + empty
+            targetRow = empty
+        }
+        val kept = rows.filter { it.id == targetRow.id || it.columns.isNotEmpty() }
+        val topologyRows = if (kept.size == source.rows.size &&
+            kept.indices.all { kept[it] === source.rows[it] }) source.rows else kept
+        val selected = selectedForRow(source, targetRow)
+        return source.withTopology(rows = topologyRows).copy(activeRow = targetRow.id, selected = selected)
+    }
+
+    /** Preserve a selection already in the target row; otherwise take the column nearest its focus. */
+    private fun selectedForRow(source: ShellDesktopSnapshot, row: ShellDesktopRow): WindowId? {
+        val current = source.selected
+        if (current != null && source.membership[current]?.let {
+                it is ShellMembership.Tiled && it.workspace == row.id
+            } == true) return current
+        if (row.columns.isEmpty()) return null
+        val applied = transitions.applied
+        val geometry = applied?.tiledGeometry?.rows?.get(row.id)
+        val column = if (geometry == null) row.columns.first() else {
+            row.columns.indices.minByOrNull { index ->
+                val first = row.columns[index].members.firstOrNull()?.id?.let { geometry.positions[it] }
+                if (first == null) Double.POSITIVE_INFINITY else abs(geometry.arcs[first] - row.focusU)
+            }?.let(row.columns::get) ?: row.columns.first()
+        }
+        return column.members.firstOrNull { applied?.windows?.get(it.id)?.interactive == true }?.id
+            ?: column.members.first().id
+    }
+
+    /** Center acts inside any visible row and rotates only that row; hidden/free falls back. */
     private fun centerTarget(source: ShellDesktopSnapshot, requested: WindowId?): WindowId? {
         val candidate = requested ?: source.selected
         val owner = candidate?.let(source.membership::get)
+        val activeIndex = source.activeRow?.let { source.topology.rowPositions[it] } ?: return null
         return when {
-            owner is ShellMembership.Tiled && owner.workspace == source.activeRow -> candidate
+            owner is ShellMembership.Tiled && source.topology.rowPositions[owner.workspace]
+                ?.let { ShellRowLanes.visible(it, activeIndex) } == true -> candidate
             else -> source.activeMembers().firstOrNull()
         }
     }
@@ -664,7 +735,10 @@ internal class ShellDesktopController(
                 ?: Pair(memory.column, ArrayList<Pair<ShellTiledLayoutMemory, WindowId>>()).also { columns += it }
             column.second += memory to id
         }
-        for ((workspace, columns) in byWorkspace.entries.sortedBy { it.key }) {
+        val orderedWorkspaces = byWorkspace.entries.sortedWith(compareBy(
+            { entry -> entry.value.minOf { column -> column.second.minOf { it.first.rowOrder } } },
+            { it.key }))
+        for ((workspace, columns) in orderedWorkspaces) {
             val solved = columns.sortedBy { column -> column.second.minOf { it.first.columnOrder } }.map { (raw, entries) ->
                 val ordered = entries.sortedWith(compareBy({ it.first.memberOrder }, { it.second.raw }))
                 val columnFacts = ordered.map { facts.getValue(it.second) }
@@ -781,8 +855,12 @@ internal class ShellDesktopController(
                     val columns = freshColumns(entries(ids, facts, anchor)).map { group ->
                         ShellColumn(desktop.columnId(), columnWidth(group), group.map { id -> slot(id).copy(heightLocked = false) })
                     }
-                    val row = ShellDesktopRow(desktop.workspaceId(), columns)
-                    source.withTopology(source.rows + row, emptyList()).copy(mode = ShellDesktopMode.TILED,
+                    val row = ShellDesktopRow(freshWorkspaceId(source), columns)
+                    val activeIndex = source.activeRow?.let { source.topology.rowPositions[it] }
+                    val at = ((activeIndex ?: (source.rows.size - 1)) + 1).coerceIn(0, source.rows.size)
+                    val rows = source.rows.toMutableList().apply { add(at, row) }
+                        .filter { it.id == row.id || it.columns.isNotEmpty() }
+                    source.withTopology(rows, emptyList()).copy(mode = ShellDesktopMode.TILED,
                         activeRow = row.id, activeTask = null, selected = ids.first())
                 } else {
                     val row = source.rows.firstOrNull { it.id == destination.id } ?: return null
@@ -897,7 +975,8 @@ internal class ShellDesktopController(
     }
 
     private fun validTiledMemory(memory: ShellTiledLayoutMemory): Boolean =
-        memory.workspace >= 0 && memory.column >= 0 && memory.columnOrder >= 0 && memory.memberOrder >= 0 &&
+        memory.workspace >= 0 && memory.rowOrder >= 0 && memory.column >= 0 &&
+            memory.columnOrder >= 0 && memory.memberOrder >= 0 &&
             memory.widthCells in 1..ShellDesktopDefaults.MAX_WIDTH &&
             memory.heightCells in 1..ShellDesktopDefaults.MAX_HEIGHT
 

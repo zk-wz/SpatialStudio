@@ -369,6 +369,13 @@ internal fun desktopWindowState(scene: ImmersiveScene, id: WindowId, records: Ma
     return stringResource(R.string.desktop_visible)
 }
 
+/** One group of context buttons: workspaces in TILED, tasks in FOCUS; FREEFORM never shows it. */
+internal fun desktopContextLabel(mode: ShellDesktopMode, previous: Boolean): Int = when (mode) {
+    ShellDesktopMode.TILED -> if (previous) R.string.desktop_prev_workspace else R.string.desktop_next_workspace
+    ShellDesktopMode.FOCUS -> if (previous) R.string.desktop_prev_task else R.string.desktop_next_task
+    ShellDesktopMode.FREEFORM -> if (previous) R.string.desktop_prev_task else R.string.desktop_next_task
+}
+
 /**
  * Shared navigation as list rows: two readable buttons per row, plus the sentence that names what
  * the context buttons switch in the active strategy.
@@ -393,9 +400,9 @@ internal fun LazyListScope.desktopNavigationItems(scene: ImmersiveScene, state: 
     }
     item("nav-context") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
-            DesktopButton(R.string.desktop_prev_context,
+            DesktopButton(desktopContextLabel(state.mode, true),
                 { scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT)) }, Modifier.weight(1f))
-            DesktopButton(R.string.desktop_next_context,
+            DesktopButton(desktopContextLabel(state.mode, false),
                 { scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT)) }, Modifier.weight(1f))
         }
     }

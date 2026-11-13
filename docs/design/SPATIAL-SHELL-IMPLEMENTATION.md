@@ -55,7 +55,7 @@ Shared Planar WindowContainer 仍是默认，Full Stage 是非默认沉浸工作
 
 ### 冷几何与当前工作区完整投影
 
-无界结构求解一次就落地为`ShellTiledGeometry`：每行保存成员顺序、槽位矩形和窗口→位置表；聚焦的`ShellFocusGeometry`保存真实尺寸与包络冷条目。计划通过`ShellProjectedWindows`覆盖层叠加当前工作区全部非用户最小化正文，后台工作区继续保持不持有呈现资源的冷条目；总览、驻留和受影响集合读取同一覆盖层，不复制全量后台窗口表。
+无界结构求解一次就落地为`ShellTiledGeometry`：每行保存成员顺序、槽位矩形和窗口→位置表；聚焦的`ShellFocusGeometry`保存真实尺寸与包络冷条目。计划通过`ShellProjectedWindows`覆盖层叠加活动行及纵向邻域的全部非用户最小化正文，远处工作区继续保持不持有呈现资源的冷条目；总览、驻留和受影响集合读取同一覆盖层，不复制全量后台窗口表。
 
 导航、居中、重定位、设置重投影与无尺寸失效的恢复在源拓扑、已应用拓扑和几何有效时复用`reproject`。槽位减去所在行的Double原点后再转换Stage浮点；不再按32°/55°域过滤正文，也不创建无界EDGE或带回卡。参考重定位只变换现有布局，不附带最小导航偏移，避免抓拖释放后窗口重新滚动。
 
@@ -202,7 +202,7 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 输入与焦点：`shellRegionDragBlocked`只保留modal、Guest拖放和进行中尺寸事务，普通Linux文本输入enable不再阻止整组位姿移动；分隔条仍走自己的结构编辑门。区域抓手就绪改由胶囊自身`handlePrepared`认证，导航、底栏和菜单各自认证自己的Host raster；`ShellComponents`新增`MEMBER_RESIZE`、`REGION_MENU`，`REGION_HANDLE`改读`handleReady`。非拖动窗口控制Up现在按原指针/窗口结束`WINDOW_FRAME`捕获，Final pass只作幂等兜底。新增`MemberClickTracker`区分确认点击与拖动/滚动/取消，Host、Guest与标题共用；`memberConfirmed`只排latest-wins居中意图，`memberPressed`在按下时冻结该成员正在进行的导航，`ShellTransitionCoordinator`对同尺寸纯视口变化不再生成正文准备集合。
 
-布局与尺寸：平铺成员pitch恒为0；`freshReference`与区域抓取改用水平朝向，成员与整组保持垂直地面。`ShellDesktopDefaults`新增`DEFAULT_COLUMN_CELLS=28`，正文最大高由20格调至22格；新列取统一宽，新槽优先取该行剩余容量，`ShellDesktopController`的fresh join改为一窗一新列，已提交跨度/有效记忆优先，`allowResize=false`仍保持真实像素。
+布局与尺寸：平铺行现在按工作区最大高度和行级 pitch 折叠，同一行内窗口共享 pitch，窗口高度/缩放/行内上下位置不重算 pitch；`freshReference`与区域抓取仍只取水平阅读方向，整组携带各行已有 pitch。`ShellDesktopDefaults`新增`DEFAULT_COLUMN_CELLS=28`，正文最大高由20格调至22格；新列取统一宽，新槽优先取该行剩余容量，`ShellDesktopController`的fresh join改为一窗一新列，已提交跨度/有效记忆优先，`allowResize=false`仍保持真实像素。
 
 预览与提交：`shellDesktopCandidateSpecs`接收当前已展开成员集合，已有成员不再生成GHOST而由`presentPreview`通过统一调度器移动真实窗口，新加入/未展开目标仍画灰候选，GRID包络覆盖全部目标。`prepareHandoff`只淡出真正离开可见集的成员，`publish`只对本次淡出的成员做分阶段揭示；取消/替换从当前呈现回到已提交计划，应用从预览位置续接，不提前改归属或真实尺寸。
 
@@ -308,6 +308,17 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 - 管理成员矩形现在始终包含固定 `FREE_SIDE_M` 的 frame/corner 预留，不再只按正文宽度决定列宽；窄窗和宽窗的相邻列真实边缘间距保持 `.04m`，避免焦点框在窄窗前互相叠压。该预留只加在水平方向，行高/高度分配合同不变。
 - 验证：`:app:assembleDebug`、`checkModuleBoundaries`、`:spatial-window-host:testDebugUnitTest` 全量 **586** 项通过；新增水平交换与窄窗包络间距用例。Debug APK 96371065 字节，SHA-256 `833e21b5fb912f0b09ece19ca8f503e542df9dd5f4578120984ff7e1e5c81145`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G（lastUpdateTime 2026-11-13 00:13:24）。安装后未启动应用、未注入输入或截图；真实曲面网格、曲面跟手、上下组合预览、越过中心后的水平交换与拖出行外回弹均待用户手测，不提升 Release/G0～G6。
+
+## 2026-11-14 多工作区行带
+
+- `ShellRowLanes` 只负责纵向可见行（活动行、上面两行、下面一行）和半影标记；`ShellFoldLayout` 用工作区最大高度 `H_j` 生成分段折叠：当前行下边界 `-H/2`、pitch 0，上方行从下边界向上递推，下方行从上边界向下递推，行 pitch 按固定眼点求解。相邻行共享整条水平边界；超出合理 pitch 的行标记不舒适并继续由既有隐藏策略处理。`ShellCurvedViewport.foldPoint` 用 `S(θ,t)=(ρ sinθ, y, a-ρ cosθ)` 生成窗口位姿，姿态为 `R_y(-θ)R_x(p)`；同一行内窗口共享 pitch，窗口高度不参与 pitch。
+- `ShellTilingLayout.reproject` 投影活动行邻域，按行 fold 计算窗口位姿和横向弧长；每行保留自己的 focusU，点击只旋转目标行。fold 变化时重算所有缓存行 arcs，避免冷行保留旧间距。相邻行共享边界，OBB 只检查非相邻行，避免把有意接缝误判为穿插。`plan` 跳过空行、冷条目写 `visibility=0`，并写 `ShellTiledLayoutMemory.rowOrder`。
+- `ShellDesktopController` 的上一/下一工作区走 `rowSwitch`：边缘按需创建一个空工作区，空行至多一个且必须活动；离开时收敛。新工作区插入活动行下方。行切换复用已提交的行几何，只改变 `activeRow`，不重新求解尺寸或等待内容准备。`Center` 允许任意可见行，只旋转该行，不改 `activeRow`。整理模式点击相邻行成员使用 `Select(keepActiveRow=true)`，同样只旋转该行，不改变纵向活动行；复用行在插入/删除后补写 `rowOrder`，FOCUS→TILED 按记忆行序恢复。
+- `ShellSceneController.publish` 用 `shellRowFocusChange` 识别唯一行焦点变化，并只对该行调用 `submitRow`；其它行保持自己的焦点。`ShellFrameScheduler.cancelRowMotion(rows)` 按行身份释放 lease。跨工作区切换构造 `ShellFoldBandState`，由 `ShellFrameScheduler.submitFold` 用同一 `ShellScalarMotion` 进度驱动所有行；每帧从同一 anchor/pitches 重算边界，快速切换从当前 `foldState()` 接续。按压冻结集合扩大到所有可见交互成员，并取消行/折叠运动。
+- 区域底栏的纵向基准改为最低可见行的 fold 下边界；下面第一行有交互成员时使用该行 fold，否则回退活动行。`ShellRegionPresentation.sync` 只提交区域根目标，`handle/bar/menu` 保持固定局部偏移；以完整 `ShellRegionPlacement` 去重，后台恢复/停放改变下面行交互性时也会更新。
+- `ModelHitPlanes` 在平台 raycast 前应用 `ModelHitMask`：`ModelEdgeFade` 的渐隐带被矩形裁掉，`desktopAlpha * occlusion.alpha` 低于阈值时整窗不建碰撞；渐隐窗口也不再作为高优先级遮挡源裁切后方窗口。裁剪只在归一化平面坐标做四次半平面切割，不逐像素查询，也不新增第二套命中状态。
+- 菜单复用原有 `PREVIOUS_CONTEXT/NEXT_CONTEXT` 按钮：TILED 显示“工作区”，FOCUS 显示“任务”，删除无实际作用的“区域”文案。
+- 回归：`ShellFoldLayoutTest` 三行接缝/pitch/眼点/插值、`ShellRowLanesTest`、`ShellTilingLayoutTest` 五行/空活动行/最大高度、`ShellTiledProjectionTest` 非活动行 Center、`ShellDesktopControllerTest` 空行/插入/行序/整理选择/两行切换、`ShellDesktopTest` 空行 commit、`ShellRowReuseTest` 多行可见、`ShellFrameSchedulerTest` 行取消/折叠动画、`ShellRegionReferenceTest` 最低可见行、`ShellCurvedViewportTest` foldPoint、`ModelHitMaskTest` 渐隐带矩形掩码。`:spatial-window-host:testDebugUnitTest` 全量通过；`:app:assembleDebug checkModuleBoundaries` 通过。Debug APK 96490001 字节，SHA-256 `c66ca29bf76e69dcaa2c8d3706124a60ac128d025beffa727adf234db664cf8a`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未启动应用、未注入输入或截图；真实折叠观感、接缝、快速切换、渐隐亮度、底栏遮挡与实体点击待用户手测。
 
 ## 验收映射与当前证据分级
 

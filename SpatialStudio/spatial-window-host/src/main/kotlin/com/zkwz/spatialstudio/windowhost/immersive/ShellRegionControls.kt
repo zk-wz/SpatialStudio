@@ -93,10 +93,10 @@ internal fun ShellRegionMenu(scene: ImmersiveScene, region: ShellRegionPresentat
                         }, Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DesktopButton(R.string.desktop_prev_context, {
+                        DesktopButton(desktopContextLabel(state.mode, true), {
                             scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.PREVIOUS_CONTEXT))
                         }, Modifier.weight(1f))
-                        DesktopButton(R.string.desktop_next_context, {
+                        DesktopButton(desktopContextLabel(state.mode, false), {
                             scene.shell.request(ShellDesktopCommand.Navigate(DesktopAction.NEXT_CONTEXT))
                         }, Modifier.weight(1f))
                     }

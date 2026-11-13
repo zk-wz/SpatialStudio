@@ -362,7 +362,8 @@ internal class ModelWindow(
             {!closed && !minimized && !resizeMotion.busy && root.enabled && bodyOccluding && (hostContent!=null || firstContentFrame)},
             occlusion,nativeMask=hostContent==null)
         if(contentHitLease==null)contentHitLease=scene.hitPlanes.register(id,id,root,{geometry},
-            {!closed && placed && !minimized && !resizeMotion.busy && root.enabled && bodyInput && (hostContent==null || scene.bodyRaster(id)?.visible==true)})
+            {!closed && placed && !minimized && !resizeMotion.busy && root.enabled && bodyInput && (hostContent==null || scene.bodyRaster(id)?.visible==true)},
+            hitMask={hitMask(null)})
     }
     private fun stageReference(): ShellStageReference {
         val owner=scene.owner
@@ -1136,14 +1137,38 @@ internal class ModelWindow(
     /** The body fades its outer edge; a chrome part only fades when the edge touches its side. */
     internal fun edgeFadeFor(part: ModelChromePart?): ModelEdgeFade? = when(part) {
         null -> desktopEdgeFade
-        ModelChromePart.LEFT -> desktopEdgeFade?.takeIf { it.left }
-        ModelChromePart.RIGHT -> desktopEdgeFade?.takeIf { !it.left }
-        ModelChromePart.TITLE -> null
+        ModelChromePart.LEFT -> desktopEdgeFade?.takeIf {
+            it.horizontal == ModelHorizontalEdge.LEFT || it.vertical != null
+        }
+        ModelChromePart.RIGHT -> desktopEdgeFade?.takeIf {
+            it.horizontal == ModelHorizontalEdge.RIGHT || it.vertical != null
+        }
+        // The title band is at the top: a top fade hides it, a bottom fade leaves it untouched.
+        // Its own raster is not at the window's side edge, so never apply the horizontal ramp here.
+        ModelChromePart.TITLE -> desktopEdgeFade?.takeIf { it.vertical == ModelVerticalEdge.TOP }
+            ?.copy(horizontal = null)
     }
+    /**
+     * Fast click-through mask: a fully dimmed window has no collider, and an edge-faded window
+     * exposes only its opaque band. This is a rectangle clip, not a per-pixel collision query.
+     */
+    internal fun hitMask(part: ModelChromePart?): ModelHitMask {
+        if (desktopAlpha * occlusion.alpha < HIT_OPAQUE_ALPHA) return ModelHitMask.EMPTY
+        return ModelHitMask.from(edgeFadeFor(part))
+    }
+    internal fun hitMaskFor(control: ModelControl): ModelHitMask = hitMask(when (control) {
+        ModelControl.DRAG -> ModelChromePart.TITLE
+        ModelControl.MOVE_LEFT, ModelControl.RESIZE_TOP_LEFT, ModelControl.RESIZE_LEFT -> ModelChromePart.LEFT
+        ModelControl.MOVE_RIGHT, ModelControl.RESIZE_TOP_RIGHT, ModelControl.RESIZE_RIGHT -> ModelChromePart.RIGHT
+        else -> null
+    })
     /** Compose bodies read the fade through their raster effect; Linux bodies render natively. */
     private fun pushEdgeFade() {
         if(hostContent!=null)return
-        sink.onEdgeFade(id,desktopEdgeFade?.left==true,desktopEdgeFade?.fraction?:0f)
+        val fade = desktopEdgeFade
+        sink.onEdgeFade(id, fade?.horizontal == ModelHorizontalEdge.LEFT,
+            fade?.horizontal == ModelHorizontalEdge.RIGHT, fade?.vertical == ModelVerticalEdge.TOP,
+            fade?.vertical == ModelVerticalEdge.BOTTOM, fade?.fraction ?: 0f)
     }
     internal fun adoptDistanceBaseline() {
         viewerPosition()?.let {distanceScale.adopt(distance(shellPose().position,it),visualScale)}
@@ -1220,5 +1245,6 @@ internal class ModelWindow(
     }
     private companion object {
         const val MAX_DRAG_DISTANCE_M=ModelWindowLimits.MAX_DISTANCE_M
+        const val HIT_OPAQUE_ALPHA=.75f
     }
 }

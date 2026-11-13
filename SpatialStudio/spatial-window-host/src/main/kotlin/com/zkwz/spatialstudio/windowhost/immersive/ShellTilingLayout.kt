@@ -11,7 +11,8 @@ internal data class ShellSpanPreview(val id: WindowId, val widthM: Float, val he
 internal class ShellTilingLayout : ShellLayoutStrategy {
     private data class Axis(val minimum: Int, val maximum: Int, val preferred: Int)
     /** Conservative sweep bounds reject distant columns before the exact thick-envelope SAT. */
-    private class Projected(val id: WindowId,val rect: ShellRect,val projection: ShellCurvedViewport.Projection) {
+    private class Projected(val id: WindowId,val rect: ShellRect,val projection: ShellCurvedViewport.Projection,
+        val rowIndex: Int) {
         val radius=(rect.width+rect.height)/2+.01
         val left=projection.local.position.x-radius
         val right=projection.local.position.x+radius
@@ -116,14 +117,15 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
     }
 
     /** Unwrapped arc centers for every slot, derived from the real 3D edge gap. */
-    private fun arcs(row: ShellDesktopRow, rects: List<ShellRect>, preferences: DesktopPreferences): List<Double> {
+    private fun arcs(row: ShellDesktopRow, rects: List<ShellRect>, preferences: DesktopPreferences,
+        fold: ShellRowFold? = null): List<Double> {
         val result = ArrayList<Double>(rects.size)
         var index = 0
         var u = 0.0
         var previous = emptyList<ShellRect>()
         for (column in row.columns) {
             val current = rects.subList(index, index + column.members.size)
-            if (previous.isNotEmpty()) u += arcStep(previous, current, preferences)
+            if (previous.isNotEmpty()) u += arcStep(previous, current, preferences, fold)
             repeat(current.size) { result += u }
             previous = current
             index += current.size
@@ -132,7 +134,8 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
     }
 
     /** Smallest arc step whose closest member pair still keeps the real edge gap. */
-    private fun arcStep(previous: List<ShellRect>, current: List<ShellRect>, preferences: DesktopPreferences): Double {
+    private fun arcStep(previous: List<ShellRect>, current: List<ShellRect>, preferences: DesktopPreferences,
+        fold: ShellRowFold?): Double {
         val viewport = ShellCurvedViewport(preferences)
         val high = if (preferences.horizontalCurvature == 0f)
             previous.maxOf { it.width } + current.maxOf { it.width } + ShellDesktopDefaults.GAP_M
@@ -141,7 +144,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         var upper = high
         repeat(40) {
             val middle = (low + upper) / 2
-            if (minEdgeDistance(previous, current, middle, viewport) >= ShellDesktopDefaults.GAP_M) upper = middle
+            if (minEdgeDistance(previous, current, middle, viewport, fold) >= ShellDesktopDefaults.GAP_M) upper = middle
             else low = middle
         }
         return upper
@@ -149,11 +152,13 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
 
     /** Closest 3D distance between two columns' slot rectangles at one arc step. */
     private fun minEdgeDistance(previous: List<ShellRect>, current: List<ShellRect>, step: Double,
-        viewport: ShellCurvedViewport): Double {
+        viewport: ShellCurvedViewport, fold: ShellRowFold?): Double {
         var minimum = Double.POSITIVE_INFINITY
         for (a in previous) for (b in current) {
-            val pa = viewport.surface(0.0, a.y)
-            val pb = viewport.surface(step, b.y)
+            val pa = if (fold == null) viewport.surface(0.0, a.y)
+                else viewport.foldPoint(0.0, a.y, 0.0, fold)
+            val pb = if (fold == null) viewport.surface(step, b.y)
+                else viewport.foldPoint(step, b.y, 0.0, fold)
             val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
             val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
             val ah = (a.width / 2).toFloat()
@@ -205,6 +210,10 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         val rows = target.topology.rows
         if (!input.preferences.valid() || target.mode != ShellDesktopMode.TILED || rows.isEmpty())
             return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+        val activeIndex = target.activeRow?.let { target.topology.rowPositions[it] }
+            ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+        val foldRows = ShellFoldLayout.layout(rows.size, activeIndex, input.preferences.distanceM.toDouble())
+        if (foldRows.size != rows.size) return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
         // A frozen repair transacts real pixels, so it never reuses integer slots from the seed.
         val seed = input.geometrySource?.tiledGeometry?.takeIf { input.allowResize }
         val priorRows = input.geometrySource?.topology?.topology
@@ -217,7 +226,11 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         val memories = ArrayList<WindowMetadataMutation>()
         val solvedRows = ArrayList<ShellDesktopRow>(rows.size)
         val geometryRows=LinkedHashMap<ShellWorkspaceId,ShellTiledRowGeometry>()
-        for (row in rows) {
+        for ((rowIndex, row) in rows.withIndex()) {
+            if (row.columns.isEmpty()) {
+                solvedRows += row
+                continue
+            }
             // The prior plan already solved this exact column list: reuse its slots and cold entries.
             val reused = seed?.let { geometry ->
                 val priorRow = priorRows?.let { prior -> prior.rowPositions[row.id]?.let { prior.rows[it] } }
@@ -227,14 +240,15 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             }
             if (reused != null) {
                 val (rowGeometry, geometry) = reused
-                val current = if (geometry.preferences == input.preferences) rowGeometry
-                    else rowGeometry.copy(arcs = arcs(row, rowGeometry.rects, input.preferences))
+                val fold = foldRows[rowIndex]
+                val current = if (geometry.preferences == input.preferences &&
+                    geometry.folds[row.id] == fold) rowGeometry
+                    else rowGeometry.copy(arcs = arcs(row, rowGeometry.rects, input.preferences, fold))
                 for (id in current.ids) plans[id] = geometry.windows.getValue(id)
                 geometryRows[row.id] = current
                 solvedRows += row
                 continue
             }
-            if (row.columns.isEmpty()) return ShellPlanResult.Rejected(ShellPlanRejection.EMPTY_SELECTION)
             val solvedColumns = ArrayList<ShellColumn>(row.columns.size)
             val rowIds = ArrayList<WindowId>()
             val rowRects = ArrayList<ShellRect>()
@@ -314,9 +328,10 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     val rect = ShellRect(columnCenterX, top - slotHeight / 2, columnWidth, slotHeight)
                     rowIds += fact.id
                     rowRects += rect
-                    plans[fact.id] = ShellPlannedWindow(fact.id, rect, size, null, false)
+                    plans[fact.id] = ShellPlannedWindow(fact.id, rect, size, null, false, visibility = 0f)
                     memories += WindowMetadataMutation.Put(fact.id, ShellMetadata.tiledLayout,
-                        ShellTiledLayoutMemory(row.id.raw, column.id.raw, columnOrder, index, width, heights[index]))
+                        ShellTiledLayoutMemory(row.id.raw, rowIndex, column.id.raw, columnOrder, index,
+                            width, heights[index]))
                     top -= fact.topExtentM + band +
                         (if (fact.minimized) 0.0 else fact.bottomExtentM) + ShellDesktopDefaults.GAP_M
                 }
@@ -324,7 +339,8 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     members = column.members.mapIndexed { index, slot -> slot.copy(heightCells = heights[index]) })
                 left += columnWidth + ShellDesktopDefaults.GAP_M
             }
-            geometryRows[row.id]=ShellTiledRowGeometry(rowIds,rowRects,arcs(row,rowRects,input.preferences))
+            val rowArcs = arcs(row,rowRects,input.preferences,foldRows[rowIndex])
+            geometryRows[row.id]=ShellTiledRowGeometry(rowIds,rowRects,rowArcs)
             solvedRows += row.copy(columns=solvedColumns)
         }
         return reproject(input.copy(target=target.withTopology(rows=solvedRows)),ShellTiledGeometry(plans,geometryRows,input.preferences),memories)
@@ -407,82 +423,153 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             }
             cursor += colWidth + ShellDesktopDefaults.GAP_M
         }
-        val newRow = ShellTiledRowGeometry(ids, rects, arcs(row, rects, input.preferences))
+        val newRow = ShellTiledRowGeometry(ids, rects,
+            arcs(row, rects, input.preferences, geometry.folds[row.id]))
         val windows = LinkedHashMap(geometry.windows)
         for (index in ids.indices) {
             val id = ids[index]
             val old = windows[id] ?: continue
             windows[id] = old.copy(rect = rects[index], size = sizes[id] ?: old.size)
         }
-        return reproject(input, ShellTiledGeometry(windows, geometry.rows + (row.id to newRow), input.preferences))
+        return reproject(input, ShellTiledGeometry(windows, geometry.rows + (row.id to newRow),
+            input.preferences, geometry.folds))
     }
 
-    /** Reuses validated integer slots; every active-row body remains projected, independently of gaze. */
+    /**
+     * Reuses validated integer slots and projects every visible row. Rows outside the lane band
+     * stay cold; only the active row and its nearest neighbours own presentation resources.
+     */
     fun reproject(input: ShellLayoutInput, geometry: ShellTiledGeometry,
         memories: List<WindowMetadataMutation> = emptyList()): ShellPlanResult {
-        if(!input.preferences.valid())return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
-        val target=input.target
-        val row=target.activeRow?.let { target.topology.rowPositions[it] }?.let { target.rows[it] }
+        if (!input.preferences.valid()) return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+        val target = input.target
+        val activeIndex = target.activeRow?.let { target.topology.rowPositions[it] }
             ?: return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
-        var data=geometry.rows.getValue(row.id)
-        var activeGeometry=geometry
-        if(geometry.preferences != input.preferences) {
-            data=ShellTiledRowGeometry(data.ids,data.rects,arcs(row,data.rects,input.preferences))
-            activeGeometry=ShellTiledGeometry(geometry.windows,geometry.rows+(row.id to data),input.preferences)
+        val viewport = ShellCurvedViewport(input.preferences)
+        val heights = List(target.rows.size) { ShellFoldLayout.HEIGHT_M }
+        val foldRows = ShellFoldLayout.layout(heights, activeIndex, input.preferences.distanceM.toDouble())
+        if (foldRows.size != target.rows.size)
+            return ShellPlanResult.Rejected(ShellPlanRejection.INVALID_CONSTRAINTS)
+        val folds = target.rows.mapIndexed { index, row -> row.id to foldRows[index] }.toMap()
+        val navigation = input.navigation
+        val wanted = navigation?.center ?: navigation?.reveal
+        var rows = target.rows
+        if (wanted != null) {
+            val owner = target.membership[wanted] as? ShellMembership.Tiled
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(wanted))
+            val rowIndex = target.topology.rowPositions[owner.workspace]
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+            val fold = folds[owner.workspace]
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(wanted))
+            if (!fold.comfortable)
+                return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(wanted))
+            val row = target.rows[rowIndex]
+            val data = geometry.rows[row.id]
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(wanted))
+            val position = data.positions[wanted]
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(wanted))
+            val rect = data.rects[position]
+            val u = data.arcs[position]
+            val focus = if (navigation?.center != null) u else viewport.navigate(
+                rect, u, row.focusU, input.reference, fold)
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(wanted))
+            // Only the clicked row rotates. Other rows keep their own focus, so a window click
+            // never changes two workspaces at once.
+            rows = target.rows.map { if (it.id == owner.workspace) it.copy(focusU = focus) else it }
         }
-        val viewport=ShellCurvedViewport(input.preferences)
-        var focus=row.focusU
-        val navigation=input.navigation
-        val wanted=navigation?.center?:navigation?.reveal
-        if(wanted!=null) {
-            if((target.membership[wanted] as? ShellMembership.Tiled)?.workspace!=row.id)
-                return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(wanted))
-            val position=data.positions.getValue(wanted)
-            val rect=data.rects[position]
-            val u=data.arcs[position]
-            focus=if(navigation?.center!=null) u else (viewport.navigate(rect,u,focus,input.reference)
-                ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(wanted)))
-        }
-        val columns=IntArray(data.ids.size)
-        var cursor=0
-        for ((columnIndex,column) in row.columns.withIndex()) repeat(column.members.size) { columns[cursor++]=columnIndex }
-        val columnU=DoubleArray(row.columns.size)
-        cursor=0
-        for ((columnIndex,column) in row.columns.withIndex()) { columnU[columnIndex]=data.arcs[cursor]; cursor+=column.members.size }
-        val focusColumn=wanted?.let { data.positions[it] }?.let { columns[it] }
-            ?: row.columns.indices.minByOrNull { abs(columnU[it]-row.focusU) } ?: 0
-        val projected=ArrayList<Projected>(data.ids.size)
-        val windows=LinkedHashMap<WindowId,ShellPlannedWindow>()
-        for(position in data.ids.indices) {
-            val id=data.ids[position]
-            val fact=input.facts[id]?:return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW,listOf(id))
-            if(fact.minimized)continue
-            val column=columns[position]
-            val distance=abs(column-focusColumn)
-            if(distance>2) {
-                windows[id]=activeGeometry.windows.getValue(id).copy(pose=null,interactive=false,visibility=0f,edgeFade=null)
-                continue
+        val state = if (rows == target.rows) target else target.withViewports(rows)
+        val visible = ShellRowLanes.visibleRows(rows.size, activeIndex)
+        val preferenceChanged = geometry.preferences != input.preferences
+        val foldChanged = geometry.folds != folds
+        val effectiveRows = HashMap<ShellWorkspaceId, ShellTiledRowGeometry>(
+            if (preferenceChanged || foldChanged) geometry.rows.size else visible.size)
+        // A preference or fold change invalidates every row's arcs, including cold rows that become
+        // visible later. Recompute all cached rows once instead of leaving stale spacing.
+        if (preferenceChanged || foldChanged) {
+            val rowsById = rows.associateBy { it.id }
+            for ((id, cached) in geometry.rows) {
+                val row = rowsById[id] ?: continue
+                effectiveRows[id] = cached.copy(arcs = arcs(row, cached.rects, input.preferences, folds[id]))
             }
-            val rect=data.rects[position]
-            val projection=viewport.project(rect,data.arcs[position],focus,input.reference)
-                ?:return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(id))
-            val body=projection.pose.compose(ShellPose(Vector3(-fact.envelopeOffsetX.toFloat(),-fact.envelopeOffsetY.toFloat(),0f)))
-            val edge=if(distance==2) ModelEdgeFade(left=column<focusColumn,fraction=.5f) else null
-            windows[id]=activeGeometry.windows.getValue(id).copy(pose=body,interactive=true,preview=false,visibility=1f,edgeFade=edge)
-            projected+=Projected(id,rect,projection)
         }
-        projected.sortBy {it.left}
-        for(first in projected.indices)for(second in first+1 until projected.size) {
-            val a=projected[first];val b=projected[second]
-            if(b.left>a.right)break
-            if(abs(a.projection.local.position.y-b.projection.local.position.y)>a.radius+b.radius)continue
-            if(viewport.intersects(a.projection,a.rect,b.projection,b.rect))
-                return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT,listOf(a.id,b.id))
+        val projected = ArrayList<Projected>()
+        val windows = LinkedHashMap<WindowId, ShellPlannedWindow>(geometry.windows)
+        for (lane in visible) {
+            val row = rows[lane.index]
+            if (row.columns.isEmpty()) continue
+            val fold = folds[row.id] ?: continue
+            if (!fold.comfortable) continue
+            val cached = geometry.rows[row.id]
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT)
+            val data = effectiveRows[row.id] ?: cached
+            val columns = IntArray(data.ids.size)
+            var cursor = 0
+            for ((columnIndex, column) in row.columns.withIndex())
+                repeat(column.members.size) { columns[cursor++] = columnIndex }
+            val columnU = DoubleArray(row.columns.size)
+            cursor = 0
+            for ((columnIndex, column) in row.columns.withIndex()) {
+                columnU[columnIndex] = data.arcs[cursor]
+                cursor += column.members.size
+            }
+            val focusColumn = row.columns.indices.minByOrNull { abs(columnU[it] - row.focusU) } ?: 0
+            for (position in data.ids.indices) {
+                val id = data.ids[position]
+                val fact = input.facts[id]
+                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(id))
+                if (fact.minimized) continue
+                val column = columns[position]
+                val distance = abs(column - focusColumn)
+                if (distance > 2) {
+                    windows[id] = geometry.windows.getValue(id)
+                        .copy(pose = null, interactive = false, visibility = 0f, edgeFade = null)
+                    continue
+                }
+                val rect = data.rects[position]
+                val projection = viewport.project(rect, data.arcs[position], row.focusU,
+                    input.reference, fold)
+                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(id))
+                val body = projection.pose.compose(ShellPose(
+                    Vector3(-fact.envelopeOffsetX.toFloat(), -fact.envelopeOffsetY.toFloat(), 0f)))
+                val horizontal = if (distance == 2) ModelEdgeFade(
+                    horizontal = if (column < focusColumn) ModelHorizontalEdge.LEFT else ModelHorizontalEdge.RIGHT,
+                    fraction = .5f) else null
+                val vertical = when {
+                    !lane.faded -> null
+                    fold.pitch > 0 -> ModelVerticalEdge.TOP
+                    else -> ModelVerticalEdge.BOTTOM
+                }
+                val edge = when {
+                    horizontal != null && vertical != null ->
+                        ModelEdgeFade(horizontal = horizontal.horizontal, vertical = vertical, fraction = .5f)
+                    horizontal != null -> horizontal
+                    vertical != null -> ModelEdgeFade(vertical = vertical, fraction = .5f)
+                    else -> null
+                }
+                windows[id] = geometry.windows.getValue(id).copy(pose = body, interactive = true,
+                    preview = false, visibility = 1f, edgeFade = edge)
+                projected += Projected(id, rect, projection, lane.index)
+            }
         }
-        val state=if(focus==row.focusU)target else target.withViewports(
-            target.rows.map {if(it.id==row.id)it.copy(focusU=focus)else it})
-        return ShellPlanResult.Success(ShellDesktopPlan(input.source.revision,input.metadataRevision,state,
-            ShellProjectedWindows(activeGeometry.windows,windows),input.affected,memories,input.reference,input.preferences,
-            tiledGeometry=activeGeometry))
+        projected.sortBy { it.left }
+        for (first in projected.indices) for (second in first + 1 until projected.size) {
+            val a = projected[first]
+            val b = projected[second]
+            if (b.left > a.right) break
+            // Same-row spacing is already solved by arcs(); adjacent rows intentionally share a
+            // boundary, so only non-adjacent folded rows need the thick-envelope check.
+            if (abs(a.rowIndex - b.rowIndex) <= 1) continue
+            if (abs(a.projection.local.position.y - b.projection.local.position.y) > a.radius + b.radius) continue
+            if (viewport.intersects(a.projection, a.rect, b.projection, b.rect))
+                return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(a.id, b.id))
+        }
+        val effectiveGeometry = if (effectiveRows.isEmpty()) {
+            if (geometry.preferences == input.preferences && geometry.folds == folds) geometry
+            else geometry.copy(preferences = input.preferences, folds = folds)
+        } else ShellTiledGeometry(geometry.windows, geometry.rows + effectiveRows,
+            input.preferences, folds)
+        return ShellPlanResult.Success(ShellDesktopPlan(input.source.revision, input.metadataRevision, state,
+            ShellProjectedWindows(effectiveGeometry.windows, windows), input.affected, memories,
+            input.reference, input.preferences, tiledGeometry = effectiveGeometry))
     }
 }

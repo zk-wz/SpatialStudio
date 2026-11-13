@@ -75,6 +75,46 @@ class ShellTiledProjectionTest {
         assertEquals(first.topology.rows.single().columns, revealed.topology.rows.single().columns)
     }
 
+    @Test fun switchingActiveRowReusesGeometryWithoutResizing() {
+        val upper = desktopRow(1, desktopColumn(1, desktopSlot(a)))
+        val lower = desktopRow(2, desktopColumn(2, desktopSlot(b)))
+        val source = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = upper.id, selected = a).withTopology(rows = listOf(upper, lower))
+        val first = (layout.plan(ShellLayoutInput(source, source, 0, facts(), reference, preferences))
+            as ShellPlanResult.Success).plan
+        val target = first.topology.withTopology(rows = first.topology.rows)
+            .copy(activeRow = lower.id, selected = b)
+        val switched = (layout.reproject(ShellLayoutInput(first.topology, target,
+            first.metadataRevision, facts(), reference, preferences),
+            checkNotNull(first.tiledGeometry)) as ShellPlanResult.Success).plan
+        assertEquals(lower.id, switched.topology.activeRow)
+        assertEquals(first.windows.getValue(a).size, switched.windows.getValue(a).size)
+        assertEquals(first.windows.getValue(b).size, switched.windows.getValue(b).size)
+        assertTrue(first.tiledGeometry!!.folds != switched.tiledGeometry!!.folds)
+        assertNotNull(switched.windows.getValue(a).pose)
+        assertNotNull(switched.windows.getValue(b).pose)
+    }
+
+    @Test fun centeringAVisibleUpperRowOnlyRotatesThatRow() {
+        val upper = desktopRow(1, desktopColumn(1, desktopSlot(a)), desktopColumn(2, desktopSlot(b)))
+        val active = desktopRow(2, desktopColumn(3, desktopSlot(c)))
+        val source = ShellDesktopSnapshot(mode = ShellDesktopMode.TILED,
+            activeRow = active.id, selected = c).withTopology(rows = listOf(upper, active))
+        val first = (layout.plan(ShellLayoutInput(source, source, 0, facts(), reference, preferences))
+            as ShellPlanResult.Success).plan
+        val centered = (layout.reproject(ShellLayoutInput(first.topology, first.topology,
+            first.metadataRevision, facts(), reference, preferences,
+            navigation = ShellNavigation(center = b)), checkNotNull(first.tiledGeometry))
+            as ShellPlanResult.Success).plan
+        assertEquals("the active row does not change", active.id, centered.topology.activeRow)
+        assertTrue("the clicked upper row rotates",
+            centered.topology.rows.first { it.id == upper.id }.focusU > 0.0)
+        assertEquals("the active row keeps its own focus", 0.0,
+            centered.topology.rows.first { it.id == active.id }.focusU, 0.0)
+        assertNotNull(centered.windows.getValue(b).pose)
+        assertNotNull(centered.windows.getValue(c).pose)
+    }
+
     @Test fun centeringTheLastMemberPlacesItInFrontOfTheReference() {
         val first = firstPlan()
         val geometry = checkNotNull(first.tiledGeometry)

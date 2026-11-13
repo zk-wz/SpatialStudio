@@ -81,6 +81,30 @@ class ShellRegionReferenceTest {
         assertEquals(reference.rotation,first.pose.rotation)
     }
 
+    @Test fun theBarInputChoosesTheVisibleRowBelowTheActiveRow() {
+        val active = desktopRow(1, desktopColumn(1, desktopSlot(WindowId("active"))))
+        val below = desktopRow(2, desktopColumn(2, desktopSlot(WindowId("below"))))
+        val topology = tiledTopology(active, below, active = active.id, selected = WindowId("active"))
+        val plan = desktopPlan(0, topology = topology, windows = mapOf(
+            WindowId("active") to plannedWindow(WindowId("active"), ShellPose(Vector3.ZERO)),
+            WindowId("below") to plannedWindow(WindowId("below"), ShellPose(Vector3(0f, -1f, 0f)))))
+        val input = shellRegionPlacementInput(plan)
+        assertTrue(input.fold!!.pitch < 0.0)
+        assertEquals(listOf(WindowId("below")), input.members.map { it.id })
+    }
+
+    @Test fun aVisibleRowBelowMovesTheRootDownOnePitch() {
+        val reference = ShellPose(Vector3.ZERO)
+        val member = ShellPlannedWindow(WindowId("below"), ShellRect(.56, 0.0, 1.12, .96),
+            ShellContentSize(448, 384), null, true)
+        val fold = ShellFoldLayout.layout(2, 0, DesktopPreferences().distanceM.toDouble())[1]
+        val placement = shellRegionPlacement(reference, listOf(member), .075f, .58f, fold)
+        val expected = fold.lowerY + (member.rect.bottom + fold.height / 2) * kotlin.math.cos(fold.pitch)
+        assertEquals(expected.toFloat(), placement.pose.position.y, 1e-5f)
+        assertEquals(-.16f, placement.handle.y, 1e-5f)
+        assertTrue(placement.bar.y < placement.handle.y)
+    }
+
     @Test fun theContainerRootSitsUnderTheFacingWindowEvenWhenTheRowStartsOffCentre() {
         val reference=ShellPose(Vector3.ZERO)
         // A fresh row starts at x=0 and grows right, so a single centred window keeps rect.x=.56.
@@ -88,7 +112,8 @@ class ShellRegionReferenceTest {
             ShellContentSize(448,384),null,true)
         val placement=shellRegionPlacement(reference,listOf(member),.075f,.58f)
         assertEquals("the root must stay under the window the user faces",0f,placement.handle.x,1e-5f)
-        assertEquals(-.48f-.16f,placement.handle.y,1e-5f)
+        assertEquals("the root is the row bottom",-.48f,placement.pose.position.y,1e-5f)
+        assertEquals("the handle keeps a fixed local offset",-.16f,placement.handle.y,1e-5f)
         assertTrue(placement.bar.y<placement.handle.y)
         assertTrue(placement.menu.y<placement.bar.y)
     }
