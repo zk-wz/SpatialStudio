@@ -159,18 +159,24 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 else viewport.foldPoint(startU, a.y, 0.0, fold)
             val pb = if (fold == null) viewport.surface(startU + step, b.y)
                 else viewport.foldPoint(startU + step, b.y, 0.0, fold)
-            val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
-            val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
             val ah = (a.width / 2).toFloat()
             val bh = (b.width / 2).toFloat()
-            val gxz = segmentDistance(
-                pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
-                pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
-                pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
-                pb.position.x + bh * tb.x, pb.position.z + bh * tb.z)
+            // Upright panels overlap when their x intervals overlap, even if the shared cylinder
+            // puts them at different z. Use the x edge gap, not a 3D segment distance that would
+            // treat a small depth difference as separation.
+            val gx = if (fold != null) max(0.0, abs(pa.position.x - pb.position.x) -
+                (a.width + b.width) / 2) else {
+                val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
+                val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
+                segmentDistance(
+                    pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
+                    pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
+                    pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
+                    pb.position.x + bh * tb.x, pb.position.z + bh * tb.z).toDouble()
+            }
             val gy = max(0.0, max(a.y - a.height / 2, b.y - b.height / 2) -
                 min(a.y + a.height / 2, b.y + b.height / 2))
-            minimum = min(minimum, hypot(gxz.toDouble(), gy))
+            minimum = min(minimum, hypot(gx, gy))
         }
         return minimum
     }
