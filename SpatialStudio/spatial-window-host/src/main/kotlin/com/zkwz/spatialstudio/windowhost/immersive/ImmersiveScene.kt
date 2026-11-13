@@ -159,7 +159,14 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         frozenFrames.appendStack(visible,viewer,sortForward)
         val stack=drawLayers.stack
         val background = if(desktopPresentation.snapSurface.visible) setOf(desktopPresentation.snapSurface.stackId) else emptySet()
-        stack.update(stack.desired(visible, background),visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now) {a,b ->
+        val desired = stack.desired(visible, background).toMutableList()
+        // The shared region bar/menu is a foreground control face. A window behind it must never
+        // win the depth sort and cover the controls the user is reaching for.
+        if (region.active) {
+            desired.remove(region.id)
+            desired += region.id
+        }
+        stack.update(desired,visible.filter {it.pinned}.mapTo(hashSetOf()) {it.id},now) {a,b ->
             (a is WindowId && b is WindowId && overlaps(a,b)) || drawLayers.overlaps(a,b,owner,viewer)
         }
     }

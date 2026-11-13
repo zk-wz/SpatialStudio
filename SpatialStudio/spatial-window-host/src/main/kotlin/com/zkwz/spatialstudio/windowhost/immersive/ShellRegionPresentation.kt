@@ -360,6 +360,9 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
             active = nextActive
             root.enabled = nextActive
         }
+        // The bar/menu family owns the foreground control face; keep its occlusion rank ahead of
+        // every business window so a window behind it cannot dim or cover the controls.
+        if (nextActive) scene.occlusion.promote(id)
         if (!nextActive) {
             endDrag(true)
             endScroll()

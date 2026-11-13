@@ -65,7 +65,10 @@ class ShellTiledProjectionTest {
         assertTrue(revealed.windows.getValue(d).interactive)
         assertNotNull(revealed.windows.getValue(d).pose)
         assertFalse(revealed.windows.getValue(d).preview)
-        assertNull(revealed.windows.getValue(a).pose)
+        // The upright shared cylinder reaches the target with a smaller focus shift, so the
+        // opposite edge column can remain in the visible neighbour band instead of disappearing.
+        assertNotNull(revealed.windows.getValue(a).pose)
+        assertTrue(revealed.windows.getValue(a).interactive)
         assertTrue("the row focus moved towards the target", revealed.topology.rows.single().focusU > 0.0)
 
         // Viewport-only movement keeps every real content size, slot and membership.

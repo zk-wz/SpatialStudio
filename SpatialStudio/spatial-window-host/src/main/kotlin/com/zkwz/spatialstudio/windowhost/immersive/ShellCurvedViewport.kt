@@ -58,19 +58,22 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
     /**
      * One point on a folded row. The row's local [localY] is measured in the same centred
      * coordinates as [ShellRect.y]; the maximum row height maps it to the segment from the lower
-     * boundary. Horizontal focus is applied as the same yaw rotation as the flat surface.
+     * boundary. Fold pitch positions the row but never tilts the window, and horizontal focus
+     * translates the row along one shared cylinder without yaw. Every panel therefore keeps world
+     * up and faces forward: equal-width columns at the same u share x/z across rows, and all
+     * horizontal/vertical edges stay parallel.
      */
     internal fun foldPoint(u: Double, localY: Double, focusU: Double, fold: ShellRowFold): ShellPose {
         val v = localY + fold.height / 2
         val y = fold.lowerY + v * cos(fold.pitch)
         val z = fold.lowerZ + v * sin(fold.pitch)
         val theta = if (flat) 0.0 else (u - focusU) / radius
-        val x = if (flat) u - focusU else (radius - z) * sin(theta)
-        val worldZ = if (flat) z else radius - (radius - z) * cos(theta)
-        val yaw = if (flat) 0.0 else -theta
-        val rotation = Quat(Vector3(0f, 1f, 0f), yaw.toFloat())
-            .times(Quat(Vector3(1f, 0f, 0f), fold.pitch.toFloat())).normalize()
-        return ShellPose(Vector3(x.toFloat(), y.toFloat(), worldZ.toFloat()), rotation)
+        // The horizontal cylinder is shared by every row; fold z only shifts the whole row in
+        // depth. Using a constant radius (not radius - z) keeps the same-u x invariant when the
+        // row focus translates, so edge gaps do not change with focus.
+        val x = if (flat) u - focusU else radius * sin(theta)
+        val worldZ = if (flat) z else z + radius * (1 - cos(theta))
+        return ShellPose(Vector3(x.toFloat(), y.toFloat(), worldZ.toFloat()))
     }
 
     fun project(rect: ShellRect, u: Double, focusU: Double, reference: ShellPose,
