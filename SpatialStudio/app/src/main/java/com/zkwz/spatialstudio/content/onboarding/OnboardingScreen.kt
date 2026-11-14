@@ -153,7 +153,13 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
     PicoTheme {
         Box(Modifier.fillMaxSize()) {
             when {
-                !started -> WelcomeScreen(onStart = ::begin, cache = graph.resourceCache)
+                !started -> WelcomeScreen(onStart = ::begin, cache = graph.resourceCache, modelTests = {
+                    if (com.zkwz.spatialstudio.BuildConfig.DEBUG) {
+                        Spacer(Modifier.height(16.dp))
+                        Text("模型应用测试 · 无需初始化 Linux", color = PicoTheme.colorScheme.labelPrimaryLight, fontSize = 18.sp)
+                        com.zkwz.spatialstudio.content.WorkspaceModeButton(graph)
+                    }
+                })
                 step in 1..PAGE_COUNT -> {
                     AnimatedContent(
                         targetState = step,
@@ -211,7 +217,8 @@ fun OnboardingPage(graph: AppGraph, store: OnboardingStore) {
 }
 
 @Composable
-private fun WelcomeScreen(onStart: () -> Unit, cache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController) {
+private fun WelcomeScreen(onStart: () -> Unit, cache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController,
+    modelTests: @Composable () -> Unit = {}) {
     val cacheState by cache.state.collectAsStateWithLifecycle()
     LaunchedEffect(cache) { cache.refresh() }
     val ink = PicoTheme.colorScheme.labelPrimaryLight
@@ -260,6 +267,7 @@ private fun WelcomeScreen(onStart: () -> Unit, cache: com.zkwz.spatialstudio.res
         ) {
             Text(stringResource(R.string.onboarding_start), fontSize = 24.sp)
         }
+        modelTests()
     }
 }
 

@@ -16,7 +16,7 @@ sealed interface StoreLaunchResult {
     data class Rejected(val reason: Reason) : StoreLaunchResult
     data class HostWindow(val windowId: com.zkwz.spatialstudio.runtime.api.WindowId) : StoreLaunchResult
     data class Command(val outcome: LaunchOutcome) : StoreLaunchResult
-    enum class Reason { ENTRY, SESSION, PROVISION, KEYRING, GPU, MAINTENANCE, BUSY, UNAVAILABLE }
+    enum class Reason { ENTRY, SESSION, PROVISION, GPU, MAINTENANCE, BUSY, UNAVAILABLE, CAPABILITY }
 }
 
 data class StoreLaunchFeedback(val request: Long, val message: String, val running: Boolean = false)
@@ -72,15 +72,11 @@ internal suspend fun prepareStoreLaunch(
     builtin: Boolean,
     session: suspend () -> Boolean,
     provision: suspend () -> Boolean,
-    keyring: suspend () -> Boolean,
     gpu: suspend () -> Boolean,
     launch: suspend () -> LaunchOutcome,
 ): StoreLaunchResult {
     if (!session()) return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.SESSION)
     if (!provision()) return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.PROVISION)
-    // A failed keyring must not prevent an offline L0 terminal.
-    val keysReady = keyring()
-    if (!builtin && !keysReady) return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.KEYRING)
     if (!builtin && !gpu()) return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.GPU)
     return StoreLaunchResult.Command(launch())
 }
@@ -90,9 +86,9 @@ internal fun StoreLaunchResult.message(): String = when (this) {
         StoreLaunchResult.Reason.MAINTENANCE -> "运行时正在维护，请稍后重试启动"
         StoreLaunchResult.Reason.BUSY -> "该应用正在启动，请稍候"
         StoreLaunchResult.Reason.ENTRY -> "应用入口已变更或不可用，请刷新后重试"
+        StoreLaunchResult.Reason.CAPABILITY -> "请先安装所需的额外能力"
         StoreLaunchResult.Reason.SESSION -> "无法启动 Linux 会话，请重试"
         StoreLaunchResult.Reason.PROVISION -> "无法准备应用运行环境，请重试"
-        StoreLaunchResult.Reason.KEYRING -> "无法准备软件签名密钥，请重试"
         StoreLaunchResult.Reason.GPU -> "无法准备图形环境，请重试"
         StoreLaunchResult.Reason.UNAVAILABLE -> "无法完成启动请求，请检查运行时状态后重试"
     }

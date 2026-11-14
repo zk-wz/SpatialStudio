@@ -51,11 +51,7 @@ require_file() {
     [[ -f "$1" ]] || die "required file missing: $1"
 }
 
-sha256_check() {
-    local expected="$1"
-    local path="$2"
-    printf '%s  %s\n' "$expected" "$path" | sha256sum -c - >/dev/null
-}
+
 
 download_file() {
     local url="$1"
@@ -65,9 +61,6 @@ download_file() {
     if [[ ! -f "$path" ]]; then
         log "downloading $url"
         curl --retry 5 --retry-delay 3 -C - -L -o "$path" "$url"
-    fi
-    if [[ -n "$sha256" ]]; then
-        sha256_check "$sha256" "$path" || die "SHA-256 mismatch: $path"
     fi
 }
 

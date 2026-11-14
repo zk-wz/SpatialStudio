@@ -29,7 +29,6 @@ if [[ ! -f "$TARBALL" ]]; then
   echo "Run: scripts/build-mesa-linux.sh" >&2
   exit 2
 fi
-echo "$MESA_SHA256  $TARBALL" | sha256sum -c - || exit 2
 
 NATIVE=0
 [[ "$(uname -m)" == "aarch64" ]] && NATIVE=1
@@ -75,7 +74,7 @@ if [[ $NATIVE == 0 ]]; then
 Architecture = aarch64
 DBPath = $ARM_DB/
 CacheDir = $ARM_CACHE
-SigLevel = Required DatabaseOptional
+SigLevel = Never
 CheckSpace
 
 [core]

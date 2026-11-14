@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "version": "2026.1005",
+  "mode": "source",
+  "packageVersion": "2026.1005-2",
+  "packageCompressionPreset": 1,
+  "package": {
+    "name": "osu-lazer",
+    "version": "2026.1005-2",
+    "architecture": "aarch64",
+    "filename": "osu-lazer-2026.1005-2-aarch64.pkg.tar.xz",
+    "license": [
+      "MIT",
+      "LicenseRef-osu-Trademark",
+      "LicenseRef-BASS"
+    ]
+  },
+  "source": {
+    "version": "2026.1005.0-lazer",
+    "filename": "osu-source.tar.gz",
+    "url": "https://api.github.com/repos/ppy/osu/tarball/2026.1005.0-lazer",
+    "sha256": "cd72172d683cbd3afd45f82f4f62e5201f580c237ca99700cfde2eaff43d0a10"
+  },
+  "patches": [],
+  "build": {
+    "script": "compile.sh",
+    "executor": "linux-host",
+    "sdkVersion": "10.0.100",
+    "newPackage": {
+      "description": "osu! lazer rhythm game for Linux ARM64",
+      "url": "https://osu.ppy.sh/",
+      "depends": [
+        "python",
+        "glibc",
+        "gcc-libs",
+        "icu",
+        "openssl",
+        "zlib",
+        "fontconfig",
+        "freetype2",
+        "glib2",
+        "wayland",
+        "libxkbcommon",
+        "libglvnd",
+        "alsa-lib",
+        "alsa-plugins",
+        "pulseaudio-alsa",
+        "libpulse"
+      ]
+    },
+    "replace": {},
+    "replaceTree": {
+      "usr/lib/osu-lazer": "build/app",
+      "usr/share/applications": "build/applications",
+      "usr/share/icons/hicolor/1024x1024/apps": "build/icons",
+      "usr/share/licenses/osu-lazer": "build/licenses"
+    },
+    "lockedFiles": [
+      {
+        "file": "compile.py"
+      },
+      {
+        "file": "compile.sh"
+      },
+      {
+        "file": "launch.py"
+      },
+      {
+        "file": "THIRD-PARTY-NOTICES.txt"
+      }
+    ]
+  },
+  "dependencies": [
+    {
+      "name": "alsa-plugins",
+      "version": "1:1.2.12-6",
+      "architecture": "aarch64",
+      "filename": "alsa-plugins-1:1.2.12-6-aarch64.pkg.tar.xz",
+      "source": "https://mirror.iscas.ac.cn/archlinuxarm/aarch64/extra/alsa-plugins-1:1.2.12-6-aarch64.pkg.tar.xz"
+    },
+    {
+      "name": "pulseaudio-alsa",
+      "version": "1:1.2.12-6",
+      "architecture": "aarch64",
+      "filename": "pulseaudio-alsa-1:1.2.12-6-aarch64.pkg.tar.xz",
+      "source": "https://mirror.iscas.ac.cn/archlinuxarm/aarch64/extra/pulseaudio-alsa-1:1.2.12-6-aarch64.pkg.tar.xz"
+    }
+  ]
+}

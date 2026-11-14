@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "id": "osu",
+  "packageName": "osu-lazer",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "osu",
+      "desktopId": "osu-arm64-trial.desktop",
+      "packageName": "osu-lazer",
+      "launchProfileId": "osu-arm64-v1",
+      "name": "osu! lazer",
+      "categories": [
+        "Game"
+      ],
+      "homepage": "https://osu.ppy.sh/",
+      "license": "MIT, LicenseRef-osu-Trademark, LicenseRef-BASS",
+      "iconResource": "store_osu"
+    }
+  ],
+  "launch": [
+    {
+      "appId": "osu",
+      "desktopId": "osu-arm64-trial.desktop",
+      "packageName": "osu-lazer",
+      "name": "osu! lazer",
+      "comment": "跟随音乐节奏点击、滑动与演奏的节奏游戏",
+      "icon": "osu-lazer",
+      "categories": [
+        "Game"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/bin/python3",
+        "/usr/lib/osu-lazer/launch.py"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "osu-lazer",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "osu-lazer"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "osu-lazer",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "osu-lazer"
+    ]
+  },
+  "extraPackages": [
+    "alsa-plugins",
+    "pulseaudio-alsa"
+  ],
+  "display": [
+    {
+      "desktopId": "osu-arm64-trial.desktop",
+      "summary": "跟随音乐节奏点击、滑动与演奏的节奏游戏",
+      "description": "osu! lazer 是开放源码的节奏游戏，提供 osu!、taiko、catch 和 mania 四种玩法，可导入谱面并调节游玩设置。此安装包从上游源码构建 Linux ARM64 原生程序。",
+      "descriptionSources": [
+        "https://osu.ppy.sh/",
+        "https://github.com/ppy/osu"
+      ],
+      "usageInstructions": "",
+      "softwareVersions": {
+        "2026.1005-2": "2026.1005"
+      }
+    }
+  ]
+}

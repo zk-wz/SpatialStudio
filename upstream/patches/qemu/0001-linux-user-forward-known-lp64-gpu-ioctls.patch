@@ -1,0 +1,70 @@
+--- a/linux-user/syscall.c
++++ b/linux-user/syscall.c
+@@ -5698,6 +5698,48 @@
+ };
+ 
+ /* ??? Implement proper locking for ioctls.  */
++/* KGSL UAPI uses the same LP64 little-endian layout on x86-64/AArch64.
++ * Nested user pointers are valid without relocation only with guest_base=0.
++ * Forward the explicitly supported requests to the real kernel, preserving
++ * its access checks, output fields and errno. Other ABIs retain normal QEMU
++ * handling; no generic unknown-ioctl pass-through is provided.
++ */
++static bool lp64_gpu_ioctl(unsigned int cmd)
++{
++#if defined(TARGET_X86_64) && defined(__aarch64__) && !HOST_BIG_ENDIAN
++    if (guest_base != 0) {
++        return false;
++    }
++    switch (cmd) {
++    case 0xc00c0916U: /* IOCTL_KGSL_CMDSTREAM_READTIMESTAMP_CTXTID */
++    case 0xc0180902U: /* IOCTL_KGSL_DEVICE_GETPROPERTY */
++    case 0x400c0907U: /* IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID */
++    case 0xc0080913U: /* IOCTL_KGSL_DRAWCTXT_CREATE */
++    case 0x40040914U: /* IOCTL_KGSL_DRAWCTXT_DESTROY */
++    case 0xc0300934U: /* IOCTL_KGSL_GPUMEM_ALLOC_ID */
++    case 0xc0200956U: /* IOCTL_KGSL_GPUMEM_BIND_RANGES */
++    case 0xc0080935U: /* IOCTL_KGSL_GPUMEM_FREE_ID */
++    case 0xc0480936U: /* IOCTL_KGSL_GPUMEM_GET_INFO */
++    case 0xc0300945U: /* IOCTL_KGSL_GPUOBJ_ALLOC */
++    case 0x40200946U: /* IOCTL_KGSL_GPUOBJ_FREE */
++    case 0xc0200948U: /* IOCTL_KGSL_GPUOBJ_IMPORT */
++    case 0xc0300947U: /* IOCTL_KGSL_GPUOBJ_INFO */
++    case 0xc0300957U: /* IOCTL_KGSL_GPU_AUX_COMMAND */
++    case 0xc040094aU: /* IOCTL_KGSL_GPU_COMMAND */
++    case 0xc018093bU: /* IOCTL_KGSL_PERFCOUNTER_READ */
++    case 0xc0200933U: /* IOCTL_KGSL_TIMESTAMP_EVENT */
++    case 0xc0184800U: /* DMA_HEAP_IOCTL_ALLOC */
++    case 0x40086200U: /* DMA_BUF_IOCTL_SYNC */
++    case 0xc0086202U: /* DMA_BUF_IOCTL_EXPORT_SYNC_FILE */
++    case 0x40086203U: /* DMA_BUF_IOCTL_IMPORT_SYNC_FILE */
++        return true;
++    default:
++        break;
++    }
++#endif
++    return false;
++}
++
+ /* do_ioctl() Must return target values and target errnos. */
+ static abi_long do_ioctl(int fd, int cmd, abi_long arg)
+ {
+@@ -5708,6 +5750,18 @@
+     int target_size;
+     void *argptr;
+ 
++    if (lp64_gpu_ioctl((unsigned int)cmd)) {
++        size_t size = ((unsigned int)cmd >> 16) & 0x3fff;
++        bool writes_guest = ((unsigned int)cmd >> 30) & 2;
++        void *ptr = lock_user(writes_guest ? VERIFY_WRITE : VERIFY_READ,
++                              arg, size, 1);
++        if (!ptr) {
++            return -TARGET_EFAULT;
++        }
++        ret = get_errno(safe_ioctl(fd, (unsigned int)cmd, ptr));
++        unlock_user(ptr, arg, writes_guest && ret >= 0 ? size : 0);
++        return ret;
++    }
+     ie = ioctl_entries;
+     for(;;) {
+         if (ie->target_cmd == 0) {

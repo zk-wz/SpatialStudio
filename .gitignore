@@ -61,3 +61,6 @@ SpatialStudio/app/guest-ime-asset/
 # Offline patch build outputs and expanded initial patch metadata
 environment-patches/*/workspace/
 SpatialStudio/app/environment-patch-asset/
+
+# 用户要求长期保留的本机存档备份；不参与构建或临时清理
+/user-backups/

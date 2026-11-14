@@ -15,19 +15,22 @@ import java.nio.file.StandardCopyOption
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.ExecutorService
 import org.json.JSONObject
 
 /** Owns a single initialization transport queue, independent of the Guest writer. */
-class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController) {
-    private val base = File(context.filesDir, "environment-downloads")
+class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.spatialstudio.resourcecache.ResourceCacheController,
+    assetPath: String = "environment-patches/downloads.json", storageKey: String = "environment",
+    val transferQueue: ExecutorService = Executors.newSingleThreadExecutor { task -> Thread(task, "environment-transfer").apply { isDaemon = true } },
+) {
+    private val base = File(context.filesDir, "$storageKey-downloads")
     private val downloader = ArtifactDownloader(File(base, "cache"), allowNetwork = SharedEnvironmentArtifacts.allowNetwork,
         sharedCache = resourceCache, diagnostics = { logArtifactTransfer(it,
-            com.zkwz.spatialstudio.diagnostics.Component.ROOTFS_MANAGER, "environment") }) {
+            com.zkwz.spatialstudio.diagnostics.Component.ROOTFS_MANAGER, storageKey) }) {
         SharedEnvironmentArtifacts.open(context, it)
     }
-    val payload = EnvironmentPayload(File(context.filesDir, "environment-payloads"))
-    private val pool = Executors.newSingleThreadExecutor { task -> Thread(task, "environment-transfer").apply { isDaemon = true } }
-    val manifest = context.assets.open("environment-patches/downloads.json").bufferedReader().use { JSONObject(it.readText()) }
+    val payload = EnvironmentPayload(File(context.filesDir, "$storageKey-payloads"))
+    val manifest = context.assets.open(assetPath).bufferedReader().use { JSONObject(it.readText()) }
     val selection: JSONObject = manifest.getJSONObject("selection")
     val patches: List<JSONObject> = manifest.getJSONArray("patches").let { rows -> (0 until rows.length()).map(rows::getJSONObject) }
     private val jobs = LinkedHashMap<String, Future<File>>()
@@ -64,8 +67,8 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
             if (jobs[id]?.let { !it.isCancelled && !it.isDone } == true) return@forEach
             val previous = jobs[id]
             if (previous != null && runCatching { previous.get().isFile }.getOrDefault(false)) return@forEach
-            jobs[id] = pool.submit<File> {
-                downloader.obtain(Artifact.parse(descriptor), cancelled = { stopped }) {
+            jobs[id] = transferQueue.submit<File> {
+                downloader.obtain(Artifact.parse(descriptor, verifyDigest = true), cancelled = { stopped }) {
                     latest = it; waiting?.transfer(it, true)
                 }
             }
@@ -82,7 +85,7 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
         } finally { waiting = null; progress.transfer(null, false) }
         val directory = payload.directory(id, descriptor.getString("sha256"))
         val ready = File(directory, ".verified")
-        if (!ready.isFile || ready.readText() != descriptor.getString("sha256")) {
+        if (!ready.isFile) {
             val staging = File(directory.path + ".partial")
             if (staging.exists()) check(staging.deleteRecursively())
             check(base.usableSpace > descriptor.getLong("totalBytes") + 64L * 1024 * 1024) { "Insufficient patch extraction space" }
@@ -109,15 +112,14 @@ class RemoteEnvironment(context: Context, private val resourceCache: com.zkwz.sp
                 require(names.add(name))
                 val file = File(staging, name)
                 check(file.canonicalFile.toPath().startsWith(staging.canonicalFile.toPath()) &&
-                    !Files.isSymbolicLink(file.toPath()) && file.isFile && file.length() == member.getLong("size") &&
-                    ArtifactDownloader.sha(file) == member.getString("sha256"))
+                    !Files.isSymbolicLink(file.toPath()) && file.isFile && file.length() == member.getLong("size"))
                 verifiedBytes += file.length()
                 progress.transfer(TransferProgress("Verifying", verifiedBytes, descriptor.getLong("totalBytes"), 1, 1), true)
             }
             check(staging.walkTopDown().filter { it.isFile }.map { it.relativeTo(staging).invariantSeparatorsPath }.toSet() == names + "members.json")
             val installedMetadata = JSONObject(File(staging, "patch.json").readText())
-            check(installedMetadata.getString("id") == id && installedMetadata.getString("version") == id)
-            File(staging, ".verified").writeText(descriptor.getString("sha256"))
+            check(installedMetadata.getString("id") == id && installedMetadata.getString("version") == com.zkwz.spatialstudio.rootfs.patchVersion(id).value)
+            File(staging, ".verified").writeText(id)
             if (directory.exists()) check(directory.deleteRecursively())
             Files.move(staging.toPath(), directory.toPath(), StandardCopyOption.ATOMIC_MOVE)
         }

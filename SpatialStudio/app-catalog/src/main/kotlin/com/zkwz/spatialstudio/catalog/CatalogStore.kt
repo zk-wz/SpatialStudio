@@ -260,8 +260,9 @@ class CatalogStore(
             usageInstructions = CatalogTranslations.text(item.desktopId, "usageInstructions", localeTag, item.usageInstructions),
             notice = CatalogTranslations.text(item.desktopId, "notice", localeTag, item.notice),
         )
-        return storeSnap.copy(
-            discover = storeSnap.discover.map(::localize), installed = storeSnap.installed.map(::localize))
+        return RegisteredLocalApps.apply(storeSnap.copy(
+            discover = storeSnap.discover.map(::localize), installed = storeSnap.installed.map(::localize)),
+            RegisteredLocalApps.parse(clientDocument), localeTag)
 
     }
 

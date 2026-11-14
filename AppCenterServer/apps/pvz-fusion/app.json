@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "pvz-fusion",
+  "packageName": "pvz-fusion",
+  "builtin": false,
+  "client": [
+    {
+      "appId": "pvz-fusion",
+      "desktopId": "spatialstudio-pvz-fusion.desktop",
+      "packageName": "pvz-fusion",
+      "launchProfileId": "pvz-fusion-wine-v1",
+      "name": "植物大战僵尸融合版",
+      "categories": [
+        "Game"
+      ],
+      "homepage": "",
+      "license": "LicenseRef-PvZ-Fusion",
+      "iconResource": "store_pvz_fusion",
+      "prerequisites": [
+        {
+          "capability": "wine",
+          "minVersion": "261111"
+        }
+      ]
+    }
+  ],
+  "launch": [
+    {
+      "appId": "pvz-fusion",
+      "desktopId": "spatialstudio-pvz-fusion.desktop",
+      "packageName": "pvz-fusion",
+      "name": "植物大战僵尸融合版",
+      "comment": "融合植物搭配与僵尸防守的策略塔防游戏。",
+      "icon": "pvz-fusion",
+      "categories": [
+        "Game"
+      ],
+      "backend": "native-wayland",
+      "validation": "unverified",
+      "execOverride": [
+        "/usr/local/bin/spatial-wine",
+        "/opt/spatial-apps/pvz-fusion/PlantsVsZombiesRH.exe",
+        "-screen-fullscreen",
+        "0",
+        "-screen-width",
+        "960",
+        "-screen-height",
+        "540"
+      ]
+    }
+  ],
+  "management": {
+    "installPackages": [
+      "pvz-fusion",
+      "spatialdesktop-app-entries"
+    ],
+    "removePackages": [
+      "pvz-fusion"
+    ],
+    "installArgv": [
+      "pacman",
+      "-Syu",
+      "--",
+      "pvz-fusion",
+      "spatialdesktop-app-entries"
+    ],
+    "removeArgv": [
+      "pacman",
+      "-Rns",
+      "--",
+      "pvz-fusion"
+    ]
+  },
+  "extraPackages": [],
+  "display": [
+    {
+      "desktopId": "spatialstudio-pvz-fusion.desktop",
+      "summary": "融合植物搭配与僵尸防守的策略塔防游戏。",
+      "description": "在植物大战僵尸玩法基础上加入植物融合与组合策略，包含冒险关卡、图鉴和多种植物搭配。通过布局与资源管理抵御僵尸进攻。",
+      "usageInstructions": "",
+      "softwareVersions": {
+        "4.1-1": "4.1"
+      }
+    }
+  ]
+}

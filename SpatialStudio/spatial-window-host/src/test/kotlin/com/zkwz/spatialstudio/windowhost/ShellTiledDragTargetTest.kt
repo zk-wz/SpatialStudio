@@ -153,7 +153,6 @@ class ShellTiledDragTargetTest {
         )
         // The candidate really shrinks b, so its old picture cannot represent the result.
         val candidate = planFor(
-            desktopColumn(1, desktopSlot(a, height = 22)),
             desktopColumn(2, desktopSlot(b, height = 10), desktopSlot(a, height = 10), width = 28),
             desktopColumn(3, desktopSlot(c, height = 22)),
         )

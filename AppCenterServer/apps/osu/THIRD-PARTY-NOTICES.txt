@@ -1,0 +1,10 @@
+osu! lazer: Copyright (c) 2025 ppy Pty Ltd. MIT; see LICENCE and https://github.com/ppy/osu/tree/2026.1005.0-lazer .
+The osu! name and original lazer logo remain the trademarks of ppy Pty Ltd. This ARM64 source build is distributed by SpatialStudio and is not an upstream ARM64 binary release.
+.NET 10 runtime: Microsoft and contributors; MIT. https://github.com/dotnet/runtime/tree/v10.0.0
+osu!framework and native library packaging: ppy Pty Ltd and contributors; MIT. https://github.com/ppy/osu-framework and https://github.com/ppy/osu-framework-native
+BASS, BASSmix and BASS_FX: Copyright Un4seen Developments and respective authors; proprietary freeware/non-commercial terms and commercial licensing. https://www.un4seen.com/bass.html and https://www.un4seen.com/bassfx.html
+SDL3: SDL authors; zlib. https://github.com/libsdl-org/SDL/blob/main/LICENSE.txt
+FFmpeg native libraries: FFmpeg contributors; LGPL/GPL according to the upstream native build. https://github.com/ppy/osu-framework-native and https://ffmpeg.org/legal.html
+Realm Core: MongoDB and contributors; Apache-2.0. https://github.com/realm/realm-core
+Other managed dependencies retain their upstream licenses. Exact resolved versions are recorded in the included osu!.deps.json and upstream project files; see the pinned source for dependency license references.
+The archive also includes standard Arch Linux ARM dependencies; their own package metadata and installed license files retain the corresponding authors and terms.

@@ -54,9 +54,10 @@ class WritableArtifactCacheTest {
         assertEquals(0, shared.users)
     }
 
-    @Test fun corruptSharedCopyFallsBackToLegacySourceAndIsReplacedByVerifiedBytes() = privateDirectory { cache ->
+    @Test fun pinnedPatchWithCorruptSharedCopyFallsBackToLegacySourceAndReplacesIt() = privateDirectory { cache ->
         val shared = Shared(ByteArray(bytes.size))
-        val result = ArtifactDownloader(cache, allowNetwork = false, sharedCache = shared) { ByteArrayInputStream(bytes) }.obtain(artifact)
+        val result = ArtifactDownloader(cache, allowNetwork = false, sharedCache = shared) { ByteArrayInputStream(bytes) }
+            .obtain(artifact.copy(verifyDigest = true))
         assertArrayEquals(bytes, result.readBytes())
         assertArrayEquals(bytes, shared.bytes)
         assertFalse(cache.resolve("$hash.importing").exists())

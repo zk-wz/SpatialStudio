@@ -1,5 +1,15 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## Shell整理用户反馈与主线整合交付
+
+2026-11-14，Shell单工作区整理与第二轮换位/拆列、固定对角缩放、标题线框及局部网格的两次提交已push，用户本轮总体反馈基本符合预期；未逐项确认的手势、光学及Gate不据此补记通过。此前各节的构建、测试、安装和取证仅属于其原版本。
+
+2026-11-14，按授权将`origin/master` 6297701合入`refactor/spatial-shell`。模型保持独立Entity根及实例身份，不创建平面窗口或Shell成员；实际Down/Up复用统一指针入口与点击分类，模型捕获按实例/指针进入`ShellInteraction`，窗口/区域/内容互斥，SDK拖动只推进已捕获模型。工作台保留当前桌面结构并增加Debug模型页；焦点变化不取消持有的整理手势，模型焦点不发Guest/IME事件。下载/Wine保留主线参数化、共享队列与补丁摘要合同，同时保留Shell诊断。
+
+主机验证：`:app:assembleDebug`及`checkModuleBoundaries`通过，原生arm64 JNI导出43项通过。窗口模块652项首轮650项通过，两项失败分别暴露真实拆列边界优先级与重复成员夹具；修订后仅定向复跑两项通过。下载29项、目录88项、额外能力2项通过；包管理78项首轮两项旧摘要合同失败，环境97项首轮两项旧摘要合同失败，迁移合同并增加一项字体缓存边界后，分别定向复跑2项和3项通过，环境覆盖总计98项。不把此前634项结果冒充本版。245项TODO与本轮UI样式检查通过；实验接口通用扫描器不识别Gradle插件alias而误指向library manifest，已复用其校验函数核对实际消费app的实验开关为1，无新增实验接口。
+
+Debug APK 96883069字节，经项目安装器保留数据`--no-launch`覆盖安装成功。本轮没有启动应用或Guest、注入输入、截图、创建沙盘或运行设备测试；仅证明构建、本地主机回归与安装，不证明模型/窗口跨目标隔离、物理手势、光学或长期性能通过。Release及G0～G6保持原边界，本次合并仅本地提交、未再次push。步骤入口与手动项见[当前进展](../progress/progress.md)。
+
 ## 空间桌面二轮交互反馈与只读取证
 
 2026-11-10 21点，用户继续手动测试Full Stage：拖动空间工作台后首次点击首页最近应用无响应，成功一次后后续可用；文件管理器先进入无界、终端再预览加入时，已有文件管理器未让位且出现重复灰色候选；选中终端后区域底条难以拖动，切回Host文件管理器后可拖；单排不同尺寸成员出现不同俯仰；管理菜单在右侧受邻窗遮挡、成员缺少直观边角尺寸入口。用户要求这轮只深入调研、修订设计并形成完整实施Plan，另授权经USB和Windows ADB读取现有日志；Agent没有重放操作、启动/停止应用、注入输入、截图、构建或安装。
@@ -8154,3 +8164,41 @@ java.lang.IllegalArgumentException: attempting to set a color uniform using the 
 未启动应用、未注入输入、未截图，当前修复后的焦点边框、焦点切换、拖动换位与网格光学仍待用户手测；旧栈只证明旧包崩溃根因，不证明新包已验收。Device 的相机服务同期 tombstone 与本应用无关，不纳入本结论。
 
 2026-11-12 23:18，继续用同一 Debug/设备复测整理拖动。应用侧 `desktop_gesture` 记录 `span`/`move` 在约 80–125ms 后以 `cancelled` 结束；同一时间窗系统日志出现 `notifyWindowInfoChanged: state: added/removed` 的 `1024×896` 空间窗口和窗口焦点切换，而手指的 `ViewRootImpl` 指针仍按下到之后约 0.5s。该窗口尺寸对应拖动时首次创建的 `SNAP_GRID`/GHOST `AttachmentPanel`：卡片创建本身改变了系统焦点，输入被取消，因此表现为“捏合仍未松开但拖动断开”，网格也来不及稳定呈现。该轮尚未安装带取消栈的版本，窗口新增/移除与卡片创建的因果由尺寸、时序和代码路径共同确认，不是 PRoot/Guest 或手势未捏住。现已改为进入整理时预建可见列的受限网格/落点卡，手势期只切换 alpha/active 可见性，不在拖动路径创建 AttachmentPanel；新包待用户复测。
+
+## osu! Linux ARM64首次安装与启动尝试
+
+2026-11-11，PICO Swan固件20261022073002、Android16/PICO OS6.2.0，复用现有Debug APK、targetSdk36、客户端1.0.56及固定rootfs20260815。用户选择ARM64原生源码路线并授权运行尝试；未换装APK、未清数据或升级系统包，Android Release不在本轮范围。固定官方2026.1005.0-lazer的.NET10自包含构建、27个AArch64 ELF及九项动态依赖检查通过，独立home目录部署并经标准desktop/StoreController.OPEN启动。Wayland、Zink→Turnip/OpenGL4.6、BASS及Realm初始化成功，但BASS为No sound；一个原生toplevel和已接受的PICO容器请求不等于实际显示，宿主Surface尚未出现。设备前台为串流，SpatialStudio主Activity不可见，等待用户确认前台及佩戴状态；未取得游戏画面，不标可用或Gate通过。来源、命令、问题边界与清理范围见[详细记录](osu-linux-arm64.md)。
+
+## osu! 游戏分类图标与前台实际画面复验
+
+2026-11-12，已保留数据安装本轮Debug APK（SHA-256 63bf61714fea05fa3d9509bdab1c850c19d63c8b0a0aa6a7f1cdecae6c16c507），未换装Android Release。osu-arm64-trial.desktop经localLaunchers显式Game注册，设备实际确认GAMES/全部、无其他应用条目，官方1024×1024原图通过APK图标渲染审计。恢复SpatialStudio前台并从应用中心标准入口启动一次，实际Surface1706×960、OPEN、contentReady=true；PixelCopy直接显示中文首次启动设置，游戏日志进入MainMenu。此前无Surface旧会话的唯一根因、后台恢复、音频No sound及完整游玩仍未证明，不把本次出窗写成完整可用或阶段Gate通过。现有窗口交用户继续，无额外开窗；详细版本、图像摘要、方法与限制见[复验记录](osu-linux-arm64.md#游戏分类官方图标与正常出窗复验)。
+
+## osu! 低帧率测量与L1延期候选
+
+2026-11-12，用户报告严重卡顿。复用Debug教程窗口测得29.995秒内新内容约14.50fps、窗口提交29.80fps及459次fence超时，明确区分新图与重复旧图。修正公共L1超时旧纹理误按成功收敛的路径，改为FBO清空前延期并在pending时保留同root回调背压；同步校验、5ms等待及GPU主路径保持。定向rustfmt、Debug构建和模块边界通过，冻结候选b65e7306a0fb9e1eab5c86790b6ffb6cc0151f172ed1022a80ce33d30cc37839已保留数据安装；正常入口只开一个osu!窗，初始有真实Surface，但后续Surface消失，后测尚未完成。未把候选修改或窗口初始可用写成FPS改善，等待用户保持显示后复验；音频和Android Release不在本项通过范围。有效trace约24.319秒、自动Spatial表缺失及CPU/PRoot候选等限制见[详细证据](osu-linux-arm64.md#低帧率测量与共享同步延期候选)。
+
+## osu! 窗口模式失焦、帧率及坐标对照
+
+2026-11-12，同一Debug候选及同一osu!实例；用户澄清是失焦自动最小化，Host仍存活，日志确认Guest最小化请求。通过标准Alt+Enter切到Windowed后，切到既有管理页仍保持游戏Surface有效，恢复仍为同window/peer/generation/tag；单次失焦最小化问题在窗口模式下通过。菜单最后29.996秒新内容92.71fps、提交105.88fps，游戏绘制计数截图116～121fps；此前14.5fps来自教程且为Fullscreen，不能单独归因于同步修订或外推完整游玩/头显光学刷新。物理点(427,240)光标位置及中心(854,480)菜单点击实际响应通过，实体鼠标前段及游玩输入待用户确认；不改Sensitivity、相对输入、GPU同步保护或权限。详细样本边界及来源见[对照记录](osu-linux-arm64.md#失焦自动最小化窗口模式与输入对照)。
+
+用户随后明确确认当前流畅程度已验证，当前配置的卡顿问题按用户实测验收关闭，代码单独收益的归因限制仍保持，本轮不追加帧率测试。
+
+## osu! ALSA到PulseAudio音频恢复
+
+2026-11-12，PICO OS 6.2.0、Android 16/API 36、Debug宿主。无窗口诊断确认共享Pulse正常而BASS默认设备初始化失败、错误3；独立ALSA Pulse插件及配置对照使初始化成功。一次离线事务仅新增alsa-plugins和pulseaudio-alsa 1:1.2.12-6/aarch64，78/4个文件后置检查0缺失；不更新其它包、固定rootfs或环境版本，不改用户配置。清除独立诊断覆盖后正常环境初始化仍成功，再经正常入口只打开一个osu!窗口，runtime确认Device=Default。单个游戏播放流未静音、未暂停，5.028秒monitor聚合480000样本中475496非零，峰值9028、RMS1771.24；不保存PCM正文。Android宿主AudioTrack为started、48000Hz双声道、mutedState=none，输出设备2。临时诊断及安装材料精确清理，用户随后确认头显声音有效，音频问题关闭；专项断续或节奏延迟未测，Android Release不在范围。音频修复本身没有Android代码修改或APK换装；详情及固定输入见[音频复验](osu-linux-arm64.md#alsa接入共享pulseaudio与游戏音频复验)。
+
+## osu! 正式供给与Debug仅安装
+
+2026-11-12，用户确认当前流畅且有声并授权正式打包发布。新增2026.1005-2 ARM64原生完整合集，展示版本2026.1005，GitCode已发布，应用中心提供正常Game下载条目。89个包的依赖求解、安全归档结构及固定来源通过；当前testing目录实际HTTP/HTTPS健康、osu安装元数据及新合集1字节Range/总长度通过，未下载完整包到头显或执行Guest安装。Debug构建、模块边界和APK内包版本/分类/短版本映射检查通过，已保留数据--no-launch安装；仅将内容精确匹配的受管试用快捷方式移到备份目录，旧程序和游戏数据保留。正式安装入口仍待用户手动验收，Release不在本轮范围。配方、成品及边界见[正式供给记录](osu-linux-arm64.md#20261005正式安装包与应用中心供给)。
+
+## Wine当前能力验证
+
+2026-11-12，当前维护链路为QEMU/Wine/DXVK/Turnip，普通Debug的Wine261112-3及融合版4.1-1经用户完整验证通过；GPU同步、原缓冲下的音频主循环和TLS配置修订均为当前采用内容。未采用的执行/纹理/编译候选及历史采样工具不进入维护树；启动与场景加载性能、LOW_MEMORY及完整矩阵仍开放。事实与复现范围见[当前能力](wine-windows-compatibility.md)和[干净安装及配置修订](device-validation-phase8.md#wine独立实例干净安装及配置窗abi修订复验)。
+
+## Full工作区模型应用与沙盘交互
+
+2026-11-09，P6-054，当前实现位于普通SpatialStudio主APK现有Full Stage内，以V2契约注册独立Entity根、稳定应用/实例ID及单手柄输入会话。Debug欢迎页可不初始化Linux进入同一Full；常驻面板的“模型测试”手动打开A/B，普通窗口与模型分别管理。沙盘、长方体双方和竖直卡通HUD同属一根，实际命中实体拖整根，HUD按钮处理暂停/继续/重置/关闭，B/Back保留给游戏按键。没有独立APK、额外Stage、Guest或PRoot会话。
+
+圆柱radius/height使用命名实参，保留场地边界与底面接触断言；失焦/隐藏/断连停止控制，再接管先摇杆回中，跨目标拖动保持原实例。用户确认当前V2位置、原生卡通面板及整根拖动执行效果；双实例/普通窗口隔离、后台/断连与退出矩阵仍未逐项确认，不能据此标全量Gate通过。
+
+此前主Debug、模块边界及定向静态检查通过，实际安装与用户反馈范围见[模型契约](sandbox-duel-demo.md)。本次仅整理现有源码和记录，不启动应用、操作头显或执行新动态测试；原游戏资源及完整战斗尚未移植。

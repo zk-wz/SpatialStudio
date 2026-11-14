@@ -607,6 +607,15 @@ impl CoreState {
     }
 
     fn send_due_frame_callbacks(&mut self, window: &WindowId, tick: Instant) -> bool {
+        // A pending import has not consumed the current content yet. Keep its
+        // callbacks queued while the maintenance timer retries the fence;
+        // otherwise the producer can continually replace the pending image.
+        if self
+            .pending_renders
+            .contains_key(&self.root_window_id(window))
+        {
+            return false;
+        }
         let Some(pace) = self.callback_pace(window) else {
             return false;
         };

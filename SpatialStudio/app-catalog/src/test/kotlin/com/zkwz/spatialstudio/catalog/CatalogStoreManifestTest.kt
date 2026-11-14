@@ -24,8 +24,8 @@ class CatalogStoreManifestTest {
         val declared = doc.getJSONArray("apps").let { rows ->
             (0 until rows.length()).map { rows.getJSONObject(it).getString("desktopId") }.toSet()
         }
-        assertEquals(declared, store.store.value.discover.map { it.desktopId }.toSet())
-        assertTrue(store.store.value.discover.all { it.action == StoreAction.INSTALL && !it.installed })
+        assertEquals(declared, store.store.value.discover.filter { it.source == StoreSource.DOWNLOAD }.map { it.desktopId }.toSet())
+        assertTrue(store.store.value.discover.all { !it.installed && it.action == if (it.source == StoreSource.REGISTERED_LOCAL) StoreAction.NONE else StoreAction.INSTALL })
         assertTrue(StoreLibrary.filter(store.store.value, "", StoreCategory.ALL).map { it.desktopId }.containsAll(declared))
         val postman = store.store.value.discover.single { it.desktopId == "postman.desktop" }
         assertEquals("https://www.postman.com/", postman.homepage)
@@ -73,7 +73,7 @@ class CatalogStoreManifestTest {
         access = false
         assertThrows(IllegalStateException::class.java) { store.refreshAfterRootfsChange() }
         assertEquals(declared, store.store.value.discover.map { it.desktopId })
-        assertTrue(store.store.value.discover.all { !it.installed && it.action == StoreAction.INSTALL })
+        assertTrue(store.store.value.discover.all { !it.installed && it.action == if (it.source == StoreSource.REGISTERED_LOCAL) StoreAction.NONE else StoreAction.INSTALL })
         assertTrue(store.store.value.installed.none { it.source != StoreSource.BUILTIN })
     }
 

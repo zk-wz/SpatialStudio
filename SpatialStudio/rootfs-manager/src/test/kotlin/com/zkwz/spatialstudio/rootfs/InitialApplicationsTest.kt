@@ -36,13 +36,16 @@ class InitialApplicationsTest {
         assertThrows(IllegalArgumentException::class.java) { apps.verifyTarget(root, "other>=1.0-1") }
     }
 
-    @Test fun `staging repairs corrupt cache and keeps real package management separate`() {
+    @Test fun `staging reuses size matched cache repairs truncation and keeps package management separate`() {
         val root = temporary.newFolder(); val apps = apps()
         apps.stage(root)
         assertEquals("db", File(root, "var/lib/pacman/sync/spatial.db").readText())
         assertEquals("sig", File(root, "var/lib/pacman/sync/spatial.db.sig").readText())
         val payload = File(root, apps.guestRepository.removePrefix("/") + "/example.pkg.tar.xz")
         payload.writeText("corrupt")
+        apps.stage(root)
+        assertEquals("corrupt", payload.readText())
+        payload.writeText("short")
         apps.stage(root)
         assertEquals("package", payload.readText())
         assertFalse(File(root, "var/lib/pacman/local").exists())
@@ -103,6 +106,6 @@ class InitialApplicationsTest {
         val target = manifest().put("targets", JSONArray(listOf("other")))
         assertThrows(IllegalStateException::class.java) { apps(target) }
         val wrongKey = manifest().put("repositoryKeySha256", "0".repeat(64))
-        assertThrows(IllegalArgumentException::class.java) { apps(wrongKey).key() }
+        apps(wrongKey) // Legacy key/hash fields are ignored.
     }
 }

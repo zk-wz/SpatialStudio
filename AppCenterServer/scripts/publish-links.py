@@ -22,12 +22,11 @@ def digest(path):
     with path.open('rb') as stream: return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def verify_signed_source(folder, public):
-    pem = subprocess.run(['openssl', 'pkey', '-pubin', '-inform', 'DER', '-in', str(public), '-outform', 'PEM'],
-                         check=True, capture_output=True).stdout
-    subprocess.run(['openssl', 'dgst', '-sha256', '-verify', '/dev/stdin', '-signature', str(folder / 'catalog.sig'),
-                    str(folder / 'catalog.json')], input=pem, check=True, capture_output=True)
-    return json.loads((folder / 'catalog.json').read_bytes())
+def read_source(folder, public=None):
+    body = json.loads((folder / 'catalog.json').read_bytes())
+    if 'files' in body:
+        body['files'] = [row for row in body['files'] if not row['filename'].endswith('.sig')]
+    return body
 
 
 def safe_url(value):
@@ -37,11 +36,10 @@ def safe_url(value):
     return value
 
 
-def sign(body, folder, key, stem):
+def write_metadata(body, folder, key, stem):
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / (stem + '.json')
     target.write_bytes(json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
-    subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(folder / (stem + '.sig')), str(target)], check=True)
     return target
 
 
@@ -50,7 +48,6 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
     from lib.environment_identity import environment_identity, require_environment
     require_environment(catalog, environment_identity(ROOT))
     safe_url(base_url)
-    if key.stat().st_mode & 0o077: raise ValueError('签名私钥必须为0600')
     if release.exists() or storage.exists(): raise ValueError('不可变目录或制品已存在，必须使用新release ID')
     if not bundles: raise ValueError('必须提供各应用完整依赖合集')
     draft = {k: copy.deepcopy(v) for k, v in catalog.items() if k not in ('files', 'packages', 'artifact')}
@@ -59,7 +56,7 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
     by_package = {}
     db = {f['filename']: f for f in catalog['files']}
     draft['repositorySha256'] = db['spatial.db']['sha256']
-    draft['repositorySignatureSha256'] = db['spatial.db.sig']['sha256']
+    draft['repositorySignatureSha256'] = ''
     for receipt in bundles:
         require_environment(receipt, environment_identity(ROOT))
         name = receipt['filename']
@@ -104,7 +101,7 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
     try:
         storage_part.mkdir(parents=True)
         for name, source in sources.items(): shutil.copyfile(source, storage_part / name)
-        catalog_path = sign(draft, metadata_part, key, 'catalog')
+        catalog_path = write_metadata(draft, metadata_part, key, 'catalog')
         catalog_hash = digest(catalog_path)
         identities = set()
         for app in draft['apps']:
@@ -116,7 +113,7 @@ def publish(catalog, repo, key, release, storage, base_url, links=None, bundles=
             row = next(f for f in draft['files'] if f['packageName'] == app['packageName'])
             response = dict(schemaVersion=6, releaseId=release.name, catalogSha256=catalog_hash,
                             appId=app_id, **row)
-            sign(response, metadata_part / 'applications' / app_id / version, key, 'install')
+            write_metadata(response, metadata_part / 'applications' / app_id / version, key, 'install')
         storage_part.rename(storage)
         metadata_part.rename(release)
         return draft
@@ -130,18 +127,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--selection', required=True, help='匹配客户端版本清单')
     p.add_argument('--from-release', required=True, help='仓库内的已验签冻结快照')
-    p.add_argument('--signing-key', required=True)
+    p.add_argument('--signing-key', help=argparse.SUPPRESS)
     p.add_argument('--links', help='仓库内逐合集GitCode HTTPS直链JSON；不自动上传')
     args = p.parse_args()
     cfg = load_config()
-    source, key = [(ROOT / path).resolve() for path in (args.from_release, args.signing_key)]
-    if not source.is_relative_to(ROOT) or not key.is_relative_to(ROOT): raise ValueError('输入必须位于仓库内')
+    source, key = (ROOT / args.from_release).resolve(), None
+    if not source.is_relative_to(ROOT): raise ValueError('输入必须位于仓库内')
     links = None
     if args.links:
         path = (ROOT / args.links).resolve()
         if not path.is_relative_to(ROOT): raise ValueError('直链映射必须在仓库内')
         links = json.loads(path.read_text())
-    catalog = verify_signed_source(source, cfg.path_value('appcenter.catalog_public_key'))
+    catalog = read_source(source, None)
     release = cfg.path_value('appcenter.data_dir') / 'releases' / cfg.get('appcenter.release_id')
     storage = cfg.path_value('appcenter_files.data_dir') / release.name
     sys.path.insert(0, str(ROOT / 'AppCenterServer/apps/tools'))

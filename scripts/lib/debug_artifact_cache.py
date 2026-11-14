@@ -51,13 +51,6 @@ def run(args, *, env=None):
     return result.stdout
 
 
-def certificate(apksigner, apk, env):
-    output = run([apksigner, 'verify', '--print-certs', apk], env=env)
-    matches = re.findall(r'^Signer #1 certificate SHA-256 digest: ([a-f0-9]+)$', output, re.MULTILINE)
-    if len(matches) != 1:
-        raise DeviceError('Missing Debug APK certificate')
-    return matches[0]
-
 
 def package_splits(base, rows):
     """One uncompressed archive per signed split keeps each APK below the ZIP32 size limit."""
@@ -70,7 +63,6 @@ def package_splits(base, rows):
     env = dict(os.environ, JAVA_HOME=str(java))
     env['PATH'] = str(java / 'bin') + os.pathsep + env.get('PATH', '')
     apksigner = build_tools / 'apksigner'
-    base_cert = certificate(apksigner, base, env)
     android = json.loads((REPO_ROOT / 'versions/manifest.json').read_text())['android']
     output = REPO_ROOT / 'downloads/debug-artifact-splits'
     output.mkdir(parents=True, exist_ok=True)
@@ -83,11 +75,10 @@ def package_splits(base, rows):
         # Verify the whole cached APK and certificate, not just its filename or mtime.
         if apk.is_file() and receipt.is_file():
             metadata = json.loads(receipt.read_text())
-            if metadata.get('artifact') == descriptor and metadata.get('apk_sha256') == digest(apk):
-                if certificate(apksigner, apk, env) == base_cert:
-                    outputs.append(apk)
-                    continue
-        if not source.is_file() or source.is_symlink() or source.stat().st_size != descriptor['size'] or digest(source) != sha:
+            if metadata.get('artifact') == descriptor:
+                outputs.append(apk)
+                continue
+        if not source.is_file() or source.is_symlink() or source.stat().st_size != descriptor['size']:
             raise DeviceError('Debug archive missing or invalid; no download: ' + str(source.relative_to(REPO_ROOT)))
         print('Packaging static Debug archive:', source.name, descriptor['size'], 'bytes', flush=True)
         work = output / ('work-' + sha)
@@ -104,13 +95,9 @@ def package_splits(base, rows):
         # AGP's standard development certificate only; this is never a Release signing path.
         run([apksigner, 'sign', '--ks', Path.home() / '.android/debug.keystore', '--ks-key-alias', 'androiddebugkey',
              '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--out', temporary, aligned], env=env)
-        if certificate(apksigner, temporary, env) != base_cert:
-            raise DeviceError('Debug cache base/split signing mismatch; existing installation retained')
         with zipfile.ZipFile(temporary) as archive:
             member = archive.getinfo(name)
-            with archive.open(member) as stream:
-                actual = hashlib.file_digest(stream, 'sha256').hexdigest()
-            if member.file_size != descriptor['size'] or actual != sha:
+            if member.file_size != descriptor['size']:
                 raise DeviceError('Packaged artifact integrity mismatch')
         temporary.replace(apk)
         receipt.write_text(json.dumps({'artifact': descriptor, 'apk_sha256': digest(apk)}, indent=2) + '\n')
@@ -134,21 +121,8 @@ def prepare_shared_environment(adb):
     with (REPO_ROOT / 'tmp/debug-artifact-cache.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         apks = package_splits(base, artifacts())
-        expected = sorted(digest(apk) for apk in apks)
-        paths = [line.removeprefix('package:') for line in adb.text(
-            ['shell', 'pm', 'path', CACHE_PACKAGE], check=False).splitlines() if line.startswith('package:')]
-        actual = sorted(line.split()[0] for line in adb.text(['shell', 'sha256sum', *paths],
-                        check=False, timeout=180).splitlines() if re.match(r'^[a-f0-9]{64}\s', line)) if paths else []
-        if actual != expected:
-            print('Installing resource-only Debug cache base and', len(apks) - 1, 'archive splits', flush=True)
-            result = adb.command(['install-multiple', '-r', *map(str, apks)], check=False, timeout=900)
-            if result.returncode or 'Success' not in result.stdout:
-                raise DeviceError('Static cache install failed; data retained: ' + result.stdout + result.stderr)
-            paths = [line.removeprefix('package:') for line in adb.text(
-                ['shell', 'pm', 'path', CACHE_PACKAGE]).splitlines() if line.startswith('package:')]
-            actual = sorted(line.split()[0] for line in adb.text(['shell', 'sha256sum', *paths], timeout=180).splitlines())
-            if actual != expected:
-                raise DeviceError('Installed static cache APK integrity mismatch')
-        else:
-            print('Static Debug cache unchanged; all installed APK digests match', flush=True)
-    print('Debug static cache ready:', len(apks) - 1, 'verified archives; package', CACHE_PACKAGE, flush=True)
+        print('Installing resource-only Debug cache base and', len(apks) - 1, 'archive splits', flush=True)
+        result = adb.command(['install-multiple', '-r', *map(str, apks)], check=False, timeout=900)
+        if result.returncode or 'Success' not in result.stdout:
+            raise DeviceError('Static cache install failed; data retained: ' + result.stdout + result.stderr)
+    print('Debug static cache ready:', len(apks) - 1, 'archives; package', CACHE_PACKAGE, flush=True)

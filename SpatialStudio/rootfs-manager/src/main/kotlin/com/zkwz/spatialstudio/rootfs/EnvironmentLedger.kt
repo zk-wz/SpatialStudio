@@ -17,7 +17,9 @@ data class EnvironmentAdmission(val version: String? = null, val rejection: Envi
 class EnvironmentVersionRejected(val reason: EnvironmentVersionRejection) : IllegalStateException(reason.name)
 
 /** A pending transaction is deliberately not replayed or repaired after interruption. */
-class EnvironmentLedger(private val host: File, private val root: File) {
+class EnvironmentLedger(private val host: File, private val root: File,
+    private val capability: EnvironmentCapability = EnvironmentCapability.GENERAL) {
+    companion object { private val versionFileLock = Any() }
     private var owned: Pair<String, String>? = null
     val interrupted: Boolean get() = pending.exists() && owned == null
     private val guest get() = File(root, "etc/spatialdesktop/.environment-version")
@@ -34,7 +36,7 @@ class EnvironmentLedger(private val host: File, private val root: File) {
                 return reject(EnvironmentVersionRejection.HOST_RECORD_MISSING)
             if (!Files.isRegularFile(guest.toPath(), LinkOption.NOFOLLOW_LINKS))
                 return reject(EnvironmentVersionRejection.GUEST_VERSION_MISSING)
-            val version = EnvironmentVersion.parseVersionFile(boundedRead(guest, 512))?.value
+            val version = EnvironmentVersion.parseVersionFile(boundedRead(guest, 512), capability)?.value
                 ?: return reject(EnvironmentVersionRejection.GUEST_VERSION_INVALID)
             if (version !in known) return reject(EnvironmentVersionRejection.VERSION_UNKNOWN)
             val hostBytes = boundedRead(host, 4096)
@@ -90,21 +92,33 @@ class EnvironmentLedger(private val host: File, private val root: File) {
         owned = expected to target
     }
     fun initialize(baseline: String) {
-        check(!host.exists() && !guest.exists() && !pending.exists())
-        commit(null, baseline)
-        check(requireVersion(setOf(baseline)) == baseline)
+        synchronized(versionFileLock) {
+            check(!host.exists() && !pending.exists() && safeGuestPath())
+            if (capability == EnvironmentCapability.GENERAL) check(!guest.exists())
+            else {
+                check(Files.isRegularFile(guest.toPath(), LinkOption.NOFOLLOW_LINKS))
+                val text = boundedRead(guest, 512).toString(Charsets.UTF_8)
+                check(text.lineSequence().none { it.startsWith(capability.linePrefix) }) { "Existing capability record must not be reset" }
+            }
+            commit(null, baseline)
+            check(requireVersion(setOf(baseline)) == baseline)
+        }
     }
-    fun commit(expected: String?, target: String) {
+    fun commit(expected: String?, target: String): Unit = synchronized(versionFileLock) {
         val value = EnvironmentVersion.parse(target)
         if (expected != null) check(owned == (expected to target)) { "Patch transaction was not admitted" }
         if (expected != null) check(read(setOf(expected)) == expected) { "Environment opted out or interrupted" }
         require(guest.parentFile.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
         guest.parentFile.mkdirs(); host.parentFile.mkdirs()
-        val source = if (guest.exists()) guest.readBytes() else null
+        val source = if (guest.exists()) boundedRead(guest, 512) else null
+        val bytes = if (source == null) {
+            check(capability == EnvironmentCapability.GENERAL)
+            value.versionFileBytes()
+        } else EnvironmentVersion.updateVersionLine(source, capability, value, append = expected == null)
         pending.writeText(JSONObject().put("source", expected).put("target", target).toString())
-        val temporary = File(guest.parentFile, ".environment-version.partial")
+        val temporary = File(guest.parentFile, ".environment-version.${capability.name.lowercase()}.partial")
         Files.newOutputStream(temporary.toPath(), java.nio.file.StandardOpenOption.CREATE_NEW,
-            java.nio.file.StandardOpenOption.WRITE).use { it.write(value.versionFileBytes()) }
+            java.nio.file.StandardOpenOption.WRITE).use { it.write(bytes) }
         if (source != null) check(guest.readBytes().contentEquals(source))
         Files.move(temporary.toPath(), guest.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         val next = File(host.path + ".partial")

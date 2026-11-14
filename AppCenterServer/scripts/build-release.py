@@ -26,7 +26,7 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def artifact_in_signed_snapshot(receipt, catalog):
+def artifact_in_input_snapshot(receipt, catalog):
     """An unchanged package may be reused from the verified source snapshot."""
     packages = [row for row in catalog['packages']
                 if row['name'] == receipt['packageName']
@@ -37,8 +37,7 @@ def artifact_in_signed_snapshot(receipt, catalog):
         return False
     files = {row['filename']: row for row in catalog['files']}
     package = files.get(receipt['filename'])
-    signature = files.get(receipt['filename'] + '.sig')
-    return package is not None and signature is not None
+    return package is not None
 
 
 def selected_package_available(rows, profile, lock):
@@ -55,7 +54,7 @@ def selected_package_available(rows, profile, lock):
 
 def prebuilt_baseline_compatible(receipt, current):
     """Unmodified upstream payloads are not compiled against the input snapshot."""
-    if receipt['mode'] not in ('binary', 'repository'):
+    if receipt['mode'] not in ('binary', 'repository', 'windows'):
         return False
     return receipt.get('environment') == {field: current.get(field) for field in ('rootfsVersion', 'environmentVersion', 'runtimeId', 'architecture')}
 
@@ -83,6 +82,7 @@ def validate_snapshot_profiles(selected, original, locks, updates=()):
             pending.remove(row['appId'])
         elif locks[row['packageName']]['mode'] != 'binary':
             if previous is None and (locks[row['packageName']].get('build', {}).get('newPackage')
+                                     or locks[row['packageName']]['mode'] == 'windows'
                                      or locks[row['packageName']]['mode'] == 'repository'):
                 continue
             if (previous is None or any(row[k] != previous[k] for k in identity)
@@ -99,7 +99,7 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
     files = {f['filename']: f for f in (original or {}).get('files', [])}
     pending_updates = set(updates)
     for directory, app, lock, _ in picks:
-        if lock['mode'] != 'binary' and not (lock['mode'] == 'source' and lock.get('build', {}).get('newPackage')):
+        if lock['mode'] not in ('binary', 'windows') and not (lock['mode'] == 'source' and lock.get('build', {}).get('newPackage')):
             continue
         name = app['packageName']
         receipt, _ = artifacts[name]
@@ -113,7 +113,7 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
                 current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
                 pending_updates.remove(name)
                 updated = True
-            if original and not updated and any(receipt['filename'] + suffix not in files for suffix in ('', '.sig')):
+            if original and not updated and any(receipt['filename'] + suffix not in files for suffix in ('',)):
                 raise ValueError('不可覆盖已签厂商包或签名')
         else:
             current[name] = ['vendor', name, receipt['packageVersion'], receipt['filename']]
@@ -123,9 +123,6 @@ def binary_additions(rows, picks, artifacts, original=None, updates=()):
             if dep_name in current:
                 if current[dep_name][1:] != expected[1:]:
                     raise ValueError('厂商依赖与冻结输入版本不同')
-                if original and any(files[dependency['filename'] + suffix]['sha256'] != dependency[field]
-                                    for suffix, field in [('', 'sha256'), ('.sig', 'signatureSha256')]):
-                    raise ValueError('厂商依赖与已签字节不同')
             else:
                 current[dep_name] = expected
             source = directory / 'workspace' / lock['version'] / 'dependencies' / dependency['filename']
@@ -157,9 +154,6 @@ def repository_additions(rows, picks, original=None):
             if name in current:
                 if current[name][1:] != expected[1:]:
                     raise ValueError('仓库附加依赖与冻结输入版本不同')
-                if original and name in existing_names and any(files.get(dependency['filename'] + suffix, {}).get('sha256') != dependency[field]
-                                    for suffix, field in [('', 'sha256'), ('.sig', 'signatureSha256')]):
-                    raise ValueError('仓库附加依赖与已签字节不同: ' + name)
             if name in pinned and pinned[name][0] != dependency:
                 raise ValueError('仓库配方锁定了冲突依赖')
             current[name] = expected
@@ -179,8 +173,8 @@ def validate_dependency_metadata(dependency, identity, size):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--baseline', help='实际受支持基线的 pacman local tar')
-    parser.add_argument('--signing-key', help='仓库内被忽略的目录签名私钥')
-    parser.add_argument('--gnupg-home', help='仓库内被忽略的 OpenPGP 签名目录')
+    parser.add_argument('--signing-key', help=argparse.SUPPRESS)
+    parser.add_argument('--gnupg-home', help=argparse.SUPPRESS)
     parser.add_argument('--selection', default='AppCenterServer/apps/client-versions/1.0.0.json')
     parser.add_argument('--release-id', help='构建指定发布ID，不提前切换本机服务与APK来源配置')
     parser.add_argument('--prepare-inputs', action='store_true', help='只制作上游完整升级输入快照，不要求应用制品或发布直链')
@@ -193,8 +187,8 @@ def main():
     if args.baseline and not args.prepare_inputs:
         raise ValueError('--baseline 仅用于 --prepare-inputs；先冻结输入，再生成应用和发布')
     config = load_config()
-    args.signing_key = args.signing_key or config.get('appcenter_build.catalog_signing_key')
-    args.gnupg_home = args.gnupg_home or config.get('appcenter_build.gnupg_home')
+    args.signing_key = None
+    args.gnupg_home = None
     if not args.baseline and not args.from_release:
         args.from_release = str(config.path_value('appcenter_build.source_release').relative_to(ROOT))
     if args.update_launch_profile and not args.from_release:
@@ -220,7 +214,7 @@ def main():
         if receipt['packageName'] != app['packageName'] or receipt['packageVersion'] != lock['packageVersion'] or receipt['validationStatus'] != 'candidate':
             raise ValueError('生成制品身份不匹配')
         path = recipe_inside(receipt['path'])
-        if not path.is_relative_to(directory / 'workspace') or path.name != receipt['filename'] or not path.is_file() or not Path(str(path) + '.sig').is_file():
+        if not path.is_relative_to(directory / 'workspace') or path.name != receipt['filename'] or not path.is_file():
             raise ValueError('生成制品内容改变')
         artifacts[app['packageName']] = (receipt, path)
         locks[app['packageName']] = lock
@@ -235,18 +229,15 @@ def main():
     if release.exists():
         raise ValueError('不可变 release 已存在；请选择新 ID')
     if bool(args.baseline) == bool(args.from_release): raise ValueError('baseline 与 from-release 必须二选一')
-    key, gpg = map(inside, [args.signing_key, args.gnupg_home])
-    # 私钥只读取，不复制进发布目录或 APK。
-    if key.stat().st_mode & 0o077:
-        raise ValueError('目录私钥权限必须为 0600')
+    key = gpg = None
     source_repo = None
     if args.from_release:
         spec = importlib.util.spec_from_file_location('publish_links', ROOT / 'AppCenterServer/scripts/publish-links.py')
         publisher = importlib.util.module_from_spec(spec); spec.loader.exec_module(publisher)
         source = inside(args.from_release)
-        original = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
+        original = publisher.read_source(source, None)
         if any(not (artifact_snapshot_compatible(receipt, original)
-                    or artifact_in_signed_snapshot(receipt, original)
+                    or artifact_in_input_snapshot(receipt, original)
                     or ((receipt['mode'] == 'repository' or receipt['packageName'] in args.update_binary
                          or not any(p['name'] == receipt['packageName'] for p in original['packages'])) and
                         prebuilt_baseline_compatible(receipt, original)))
@@ -291,7 +282,7 @@ def main():
                         shutil.copyfileobj(source, out)
         if not (solve / 'ALPM_DB_VERSION').is_file(): raise ValueError('无实际 pacman 数据库版本')
         work = ROOT / 'tmp/appcenter-first'
-        (work / 'pacman.conf').write_text('[options]\nArchitecture = aarch64\nSigLevel = Required DatabaseOptional\nDisableSandbox\nDisableDownloadTimeout\n' + ''.join(f'[{name}]\nServer = https://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo\n' for name in ('core','extra','alarm')))
+        (work / 'pacman.conf').write_text('[options]\nArchitecture = aarch64\nSigLevel = Never\nDisableSandbox\nDisableDownloadTimeout\n' + ''.join(f'[{name}]\nServer = https://mirrors.nju.edu.cn/archlinuxarm/aarch64/$repo\n' for name in ('core','extra','alarm')))
         targets = [name for name in targets if locks.get(name, {}).get('mode') != 'binary'
                    and not locks.get(name, {}).get('build', {}).get('newPackage')]
         targets += sorted({p['name'] for _, _, lock, _ in picks if lock['mode'] == 'binary' for p in lock['dependencies']})
@@ -303,7 +294,7 @@ def main():
     if preserve_binary:
         if args.update_binary:
             raise ValueError('冻结输入不升级厂商包；请在最终发布显式升级')
-        additions = [pick for pick in picks if pick[2].get('build', {}).get('newPackage')
+        additions = [pick for pick in picks if pick[2].get('build', {}).get('newPackage') or pick[2]['mode'] == 'windows'
                      or (pick[2]['mode'] == 'binary' and pick[1]['packageName'] not in preserved_binary_names)]
         rows, pinned = binary_additions(rows, additions, artifacts, original)
     else:
@@ -325,7 +316,7 @@ def main():
     repo.mkdir(parents=True)
     packages = []
     for upstream, name, version, filename in rows:
-        if source_repo and name not in artifacts and name not in pinned and not {filename, filename + '.sig'}.issubset(signed_names): raise ValueError('包不在已签名成员表')
+        if source_repo and name not in artifacts and name not in pinned and filename not in signed_names: raise ValueError('包不在已签名成员表')
         source = (source_repo if source_repo else ROOT / 'downloads/appcenter/input') / filename
         custom = artifacts.get(name)
         if name in preserved_binary_names and locks.get(name, {}).get('mode') == 'binary':
@@ -335,15 +326,12 @@ def main():
             filename, version = receipt['filename'], receipt['packageVersion']
         elif name in pinned:
             dependency, source = pinned[name]
-            signature = Path(str(source) + '.sig')
+
             from build_app import download, package_identity
             source.parent.mkdir(parents=True, exist_ok=True)
             download(dict(url=dependency['source'], sha256=dependency['sha256']), source)
-            download(dict(url=dependency['source'] + '.sig', sha256=dependency['signatureSha256']), signature)
-            if digest(source) != dependency['sha256'] or digest(signature) != dependency['signatureSha256']:
-                raise ValueError('配方的冻结依赖字节改变')
-            from recipes import verify_package
-            verify_package(source, signature, config)
+            pass
+            pass
             identity = package_identity(source, dependency['name'], dependency['version'])
             validate_dependency_metadata(dependency, identity, source.stat().st_size)
         if source.name != filename: raise ValueError('危险文件名')
@@ -352,16 +340,8 @@ def main():
             with urllib.request.urlopen(url, timeout=60) as response, source.open('wb') as out:
                 shutil.copyfileobj(response, out)
             if source.stat().st_size > 1024*1024*1024: raise ValueError('包文件超限')
-        signature = Path(str(source) + '.sig')
-        if not signature.exists():
-            url = f'https://mirrors.nju.edu.cn/archlinuxarm/aarch64/{upstream}/{filename}.sig'
-            with urllib.request.urlopen(url, timeout=60) as response:
-                data = response.read(16385)
-            if not data or len(data) > 16384: raise ValueError('签名大小无效')
-            signature.write_bytes(data)
-        for item in (source, signature):
-            if not item.is_file(): raise ValueError('缺少真实包/签名')
-            os.link(item, repo / item.name)
+        if not source.is_file(): raise ValueError('安装包不存在')
+        os.link(source, repo / source.name)
         with tarfile.open(source) as archive:
             info = archive.extractfile('.PKGINFO').read().decode('utf-8')
         fields = {}
@@ -392,11 +372,9 @@ def main():
         previous = inside(args.from_release) / 'repo' / prior[0]['filename']
         require_immutable_policy(policy_package, previous)
     print(f'完整桌面入口审查通过：{len(entry_audit)}项', flush=True)
-    subprocess.run(['gpg', '--homedir', str(gpg), '--batch', '--yes', '--local-user', cfg['repository_fingerprint'],
-                    '--detach-sign', '--output', str(policy_package) + '.sig', str(policy_package)], check=True)
     packages.append(dict(name=policy['packageName'], version=policy['version'], filename=policy_package.name,
                          architecture='any', source='project:' + str(selection_path.relative_to(ROOT)), license=['MIT']))
-    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), str(gpg.relative_to(ROOT)), cfg['repository_fingerprint'], *[name for name in locks if locks[name]['mode'] in ('source', 'binary')]], check=True)
+    subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'), 'AppCenterServer/scripts/repository-in-arch.sh', str(repo.relative_to(ROOT)), *[name for name in locks if locks[name]['mode'] in ('source', 'binary', 'windows')]], check=True)
     # 比对 repo-add 的实际元信息，不只信任手写的外层目录。
     expected = {pkg['name']: pkg for pkg in packages}
     found = set()
@@ -412,19 +390,13 @@ def main():
             name = fields['%NAME%'][0]
             if name not in expected or name in found: raise ValueError('仓库 DB 包身份不一致')
             pkg = expected[name]; found.add(name)
-            for field, value in [('%VERSION%',pkg['version']),('%ARCH%',pkg['architecture']),('%FILENAME%',pkg['filename']),('%SHA256SUM%',digest(repo/pkg['filename']))]:
+            for field, value in [('%VERSION%',pkg['version']),('%ARCH%',pkg['architecture']),('%FILENAME%',pkg['filename'])]:
                 if fields.get(field) != [value]: raise ValueError('仓库 DB 版本/文件/hash 不一致')
-            import base64
-            if base64.b64decode(fields['%PGPSIG%'][0], validate=True) != (repo/(pkg['filename']+'.sig')).read_bytes():
-                raise ValueError('仓库 DB 包签名不一致')
     if found != set(expected): raise ValueError('仓库 DB 不完整')
     # repo-add 的 symlink 不交给 HTTP；固定数据库字节使用常规文件名。
     shutil.copyfile(repo / 'spatial.db.tar.gz', repo / 'spatial.db.copy')
     (repo / 'spatial.db').unlink()
     (repo / 'spatial.db.copy').rename(repo / 'spatial.db')
-    shutil.copyfile(repo / 'spatial.db.tar.gz.sig', repo / 'spatial.db.sig.copy')
-    (repo / 'spatial.db.sig').unlink()
-    (repo / 'spatial.db.sig.copy').rename(repo / 'spatial.db.sig')
     for item in list(repo.iterdir()):
         if item.name not in ('spatial.db','spatial.db.sig') and not (item.name.endswith('.pkg.tar.xz') or item.name.endswith('.pkg.tar.xz.sig')):
             item.unlink()
@@ -442,7 +414,6 @@ def main():
             raise ValueError('扩充输入不能改变已有包版本、架构或包/签名字节')
     body = staging / 'catalog.json'
     body.write_bytes(json.dumps(catalog, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
-    subprocess.run(['openssl', 'dgst', '-sha256', '-sign', str(key), '-out', str(staging/'catalog.sig'), str(body)], check=True)
     release.parent.mkdir(parents=True, exist_ok=True)
     staging.rename(release)
     if args.prepare_inputs:

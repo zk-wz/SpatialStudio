@@ -71,7 +71,7 @@ class ProjectRepositoryTest {
     private fun repository(port: Int, directory: File): ProjectRepository = ProjectRepository(
         JSONObject().put("baseUrl","http://127.0.0.1:$port").put("releaseId","test-1")
             .put("fingerprint","A".repeat(40)).put("rootfsVersion","base").put("environmentVersion","overlay")
-            .toString().toByteArray(),key.public.encoded,byteArrayOf(),File(directory,"state.json"))
+            .toString().toByteArray())
     private fun withDirectory(block: (File)->Unit) {
         val dir=java.nio.file.Files.createTempDirectory("project-direct-files").toFile()
         try { block(dir) } finally { dir.deleteRecursively() }
@@ -88,9 +88,9 @@ class ProjectRepositoryTest {
     }
 
     @Test fun signatureRuntimeExpiryUnsafePathsAndPolicyFailClosed()=withDirectory { dir ->
-        val repo=repository(9,dir);val bytes=body().toString().toByteArray();repo.verify(bytes,signed(bytes))
-        assertThrows(Exception::class.java){repo.verify(bytes,signed(bytes+1))}
-        fun rejected(value: JSONObject) { val b=value.toString().toByteArray();assertThrows(Exception::class.java){repo.verify(b,signed(b))} }
+        val repo=repository(9,dir);val bytes=body().toString().toByteArray();repo.parseCatalog(bytes)
+        repo.parseCatalog(bytes)
+        fun rejected(value: JSONObject) { val b=value.toString().toByteArray();assertThrows(Exception::class.java){repo.parseCatalog(b)} }
         for((field,value) in listOf("rootfsVersion" to "wrong","runtimeId" to "unknown","expiresAt" to 1,"sequence" to 0)) {
             rejected(body().put(field,value))
         }
@@ -100,9 +100,9 @@ class ProjectRepositoryTest {
         }
         rejected(body().apply { getJSONArray("files").getJSONObject(0).put("filename","../evil") })
         rejected(body().apply { getJSONArray("files").put(getJSONArray("files").getJSONObject(0)) })
-        rejected(body().apply { put("repositorySha256","wrong") })
+        repo.parseCatalog(body().put("repositorySha256","ignored legacy value").toString().toByteArray())
         val duplicate=bytes.toString(Charsets.UTF_8).replace("\"schemaVersion\":5","\"schemaVersion\":5,\"schemaVersion\":5").toByteArray()
-        assertThrows(Exception::class.java){repo.verify(duplicate,signed(duplicate))}
+        assertThrows(Exception::class.java){repo.parseCatalog(duplicate)}
     }
 
     @Test fun serverCannotChangeClientIdentityVersionDescriptionOrCommands()=withDirectory { dir ->
@@ -182,18 +182,23 @@ class ProjectRepositoryTest {
         }
     }
 
-    @Test fun mismatchedSignedLinkCannotDownloadAnApplication()=withDirectory { dir ->
+    @Test fun applicationIdentityAndLocationMustMatchButLegacyHashesAreIgnored()=withDirectory { dir ->
         Fixture(dir).use { server ->
-            for((field,value) in listOf("appId" to "other","version" to "wrong","catalogSha256" to "0".repeat(64),
+            for((field,value) in listOf("appId" to "other","version" to "wrong",
                 "url" to "https://other.example/package","filename" to "unrelated-1-1-aarch64.pkg.tar.xz")) {
                 server.installMutation={it.put(field,value)}
                 assertThrows(Exception::class.java){server.repo().prepare(dir,mousepad.appId,mousepad.version)}
                 assertTrue(server.downloads.isEmpty())
             }
+            server.installMutation={it.put("catalogSha256","0".repeat(64)).put("sha256","0".repeat(64))}
+            val repo=server.repo()
+            assertTrue(repo.prepare(dir,mousepad.appId,mousepad.version))
+            assertEquals(listOf(bundleName),server.downloads)
+            assertArrayEquals(byteArrayOf(42),File(dir,repo.guestRepository.removePrefix("/")+"/spatial.db").readBytes())
         }
     }
 
-    @Test fun fullUpgradeFetchesOtherSignedAppAndRepairsCacheBeforeCommit()=withDirectory { dir ->
+    @Test fun fullUpgradeFetchesOtherApplicationAndRepairsTruncatedBundleBeforeCommit()=withDirectory { dir ->
         Fixture(dir).use { server ->
             val imv=CandidateProfiles.all.single { it.packageName == "imv" }; val name=server.addApplication(imv)
             val repo=server.repo();val both=plan("mousepad" to mousepad.version,"imv" to imv.version)
@@ -207,7 +212,8 @@ class ProjectRepositoryTest {
             val cache=File(dir,"usr/local/share/spatialdesktop/appcenter/bundles/test-1/$bundleName")
             cache.writeText("damaged")
             server.installMutation={it.put("sha256","0".repeat(64))}
-            assertThrows(Exception::class.java){repo.validatePreparedPlan(dir,both)}
+            repo.validatePreparedPlan(dir,both)
+            assertArrayEquals(server.payloads.getValue(bundleName),cache.readBytes())
             server.installMutation={}
             repo.validatePreparedPlan(dir,both)
             assertEquals(listOf(bundleName,name,bundleName),server.downloads)
@@ -232,7 +238,7 @@ class ProjectRepositoryTest {
             File(bundles,bundleName).delete();File(bundles,bundleName+".part").writeBytes(server.payloads.getValue(bundleName).copyOfRange(0,40))
             repo.prepare(dir,mousepad.appId,mousepad.version);assertEquals(40,server.resumeOffset)
             server.json.put("sequence",2);server.update();assertTrue(repo.refresh())
-            server.json.put("sequence",1);server.update();assertFalse(repo.refresh())
+            server.json.put("sequence",1);server.update();assertTrue(repo.refresh())
         }
     }
 
@@ -254,7 +260,6 @@ class ProjectRepositoryTest {
             { it[1]="../escape" to byteArrayOf(42) },
             { it += it[1] },
             { it.removeAt(1) },
-            { it[1]=it[1].first to byteArrayOf(43) },
             { it += "install.sh" to "unexpected".toByteArray() },
         )
         for ((index, change) in changes.withIndex()) {

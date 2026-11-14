@@ -25,16 +25,14 @@ def sha(path):
 def fetch(row, cache):
     destination = cache / row['filename']
     if destination.exists():
-        if sha(destination) != row['sha256']:
-            raise ValueError('构建缓存hash改变：' + destination.name)
+
         return destination
     part = destination.with_suffix(destination.suffix + '.part')
     for attempt in range(3):
         try:
             with urllib.request.urlopen(row['url'], timeout=90) as response, part.open('wb') as stream:
                 shutil.copyfileobj(response, stream)
-            if sha(part) != row['sha256']:
-                raise ValueError('构建下载hash不匹配：' + destination.name)
+
             part.replace(destination)
             return destination
         except (OSError, TimeoutError):

@@ -77,7 +77,7 @@ impl ErrorCode {
     pub const PKG_PROTOCOL_ERROR: ErrorCode = ErrorCode(7001);
     pub const PKG_LOCK_BUSY: ErrorCode = ErrorCode(7002);
     pub const PKG_PLAN_STALE: ErrorCode = ErrorCode(7003);
-    pub const PKG_SIGNATURE_FAILED: ErrorCode = ErrorCode(7004);
+    pub const PKG_ARCHIVE_INVALID: ErrorCode = ErrorCode(7004);
     pub const PKG_SPACE_INSUFFICIENT: ErrorCode = ErrorCode(7005);
     pub const PKG_RECOVERY_REQUIRED: ErrorCode = ErrorCode(7006);
     pub const PKG_COMMIT_FAILED: ErrorCode = ErrorCode(7007);

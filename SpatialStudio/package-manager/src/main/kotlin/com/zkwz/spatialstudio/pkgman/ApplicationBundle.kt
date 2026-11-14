@@ -2,7 +2,6 @@ package com.zkwz.spatialstudio.pkgman
 
 import java.io.File
 import java.io.InputStream
-import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import org.json.JSONObject
 
@@ -59,17 +58,15 @@ internal object ApplicationBundle {
                     total += size; require(total <= 4L * 1024 * 1024 * 1024)
                     val target = File(staging, name)
                     require(target.canonicalFile.parentFile == staging.canonicalFile && !target.exists())
-                    val digest = MessageDigest.getInstance("SHA-256")
                     target.outputStream().use { out ->
                         val buffer = ByteArray(256 * 1024); var remaining = size
                         while (remaining > 0) {
                             active()
                             val n = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-                            require(n > 0); remaining -= n; digest.update(buffer, 0, n); out.write(buffer, 0, n)
+                            require(n > 0); remaining -= n; out.write(buffer, 0, n)
                         }
                         out.fd.sync()
                     }
-                    require(digest.digest().joinToString("") { "%02x".format(it) } == row.getString("sha256"))
                     padding(input, size)
                 }
                 require(seen == expected.keys)

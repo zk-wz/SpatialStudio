@@ -1,5 +1,7 @@
 # 真机验证索引
 
+2026-11-14的[Shell整理反馈与主线整合交付](device-validation-phase6.md#shell整理用户反馈与主线整合交付)：`origin/master` 6297701已合入Shell分支，保留新Shell底座并接入独立模型Entity与统一实例/指针捕获。Debug、43项JNI、模块边界、TODO及本地回归完成，失败合同/夹具及拆列边界修订后定向复跑通过；96883069字节APK保留数据仅安装。用户对合并前整理总体反馈基本符合预期，不外推为合并版逐项Gate；本轮未启动、注入、截图或运行设备测试，模型隔离/光学及Release边界不提升。
+
 2026-11-10 的[空间桌面二轮交互反馈与只读取证](device-validation-phase6.md#空间桌面二轮交互反馈与只读取证)：用户报告首次首页点击失败、Linux焦点后区域底条不可拖、重复候选、不同俯仰和管理尺寸入口问题；先只读取证，随后按[Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)完成代码实施。Windows USB ADB读取既有JSONL确认首页ready及13组LinuxDown/Up配对，但缺Host首击和区域拒绝轨迹，不能宣布唯一根因；采集时SDK无效命中/坐标日志与原失败时刻未关联。已修区域位姿门、控制Up终态、纯视口导航准备、真实成员让位、底栏/下方菜单、区域三面、直立投影、统一首次尺寸、连续边角与眼动阻尼；Debug/模块边界/单测源码编译通过，APK 96125069字节、`cae669c5…`保留数据不启动安装。用户复测报告首页点击仍偶发失败、加入无界应用时闪退；crash缓冲确认`duplicate component instance: region-bar-1`（区域底栏组件键与Host raster同名），已修键名；首页点击未留`input_rejected`，已改为手势不随`blocked`重启并补该门诊断，原故障待复现确认。修复后APK 96126701字节、`0b8990dc…`保留数据不启动安装。未启动、注入、截图或运行测试，新交互待用户手测，不提升Gate。
 
 2026-11-09 的[无界初始朝向抓拖与全窗展开修复](device-validation-phase6.md#无界初始朝向抓拖与全窗展开修复)：只读原生日志确认终端1253×761的configure响应取整成1248×759后被反向当作自主resize覆盖宿主目标；公共反馈模型已区分首响应与后续自主变化，真实Surface/serial认证不放宽。首次转换采当前参考并居中，抓拖作整组刚体转向，共享胶囊视觉变细；当前工作区全部非用户最小化正文展开，移除无界带回卡，后台驻留与聚焦架保留。Rust/Kotlin回归源码编译、Debug/模块边界、42项JNI及保留数据不启动安装通过，91432481字节、`9890cb61…`设备摘要一致；测试、实际操作/画面/手势和性能未运行，不标原故障或Gate通过。
@@ -27,6 +29,8 @@
 2026-11-06的[Spatial Shell光标节奏与外壳点阵静态交付](device-validation-phase6.md#spatial-shell光标节奏与外壳点阵静态交付)：光标放大并放慢稳定/跟随，外移边线与更圆角标对齐，增加局部稀疏点阵并联动近手/底条范围。380项窗口测试、60组/1380次真实编译几何烟测及Debug/模块检查通过，Windows adb保留数据仅安装且摘要一致；设备保持Asleep、应用未运行，新视觉/物理手势未验。新管理器只有讨论稿与计划，不构成运行功能或Gate通过。
 
 2026-11-06的[Spatial Shell主线整合与输入租期根因复验](device-validation-phase6.md#spatial-shell主线整合与输入租期根因复验)：master整合至5bcb0fe；真机定位pointerId误作捕获时钟导致Down后立即Cancel，修复后真实UI运输/应用启动、设置开关与Stage重建通过。517项单测、Debug/模块边界与保留数据安装通过，最终Host/Linux实际GPU像素及提交后663次射线零差错有证据；40秒动态尾帧仍受Stage/命中工作及部分GC挂起影响，实体手眼、近手观感、长稳和复杂共存未验，Release/G0～G6不变。
+
+2026-11-11的[干净入口用户复测](device-validation-phase6.md#干净游戏入口性能仍未改善的用户复测)：启动无明显改善，新场景仍等数秒；去插桩未消除主要瓶颈，I15开放。本轮只静态核对旧证据，无新设备操作。
 
 2026-11-05的[Full场景渐变放慢与沉浸度锁定静态评估](device-validation-phase6.md#full场景渐变放慢与沉浸度锁定静态评估)：渐隐/渐显由360ms放慢到650ms，Debug/模块及静态检查通过，固定成品保留数据仅安装且摘要一致。用户要求的稳定透视后锁/虚拟前解锁因SDK6.1.9无公开原地入口未实现；REA两函数说明通用参数更新不必然重建，但不是锁路径或性能证据。未启动、动态测试或测量卡顿，I08受限，其余原故障及Release/G0～G6保持。
 
@@ -673,3 +677,23 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 2026-11-04：[初始化共享缓存被PICO关联启动策略拒绝](device-validation-phase6.md#初始化共享缓存被pico关联启动策略拒绝)记录用户打开即失败及系统明确拒绝跨包Provider启动；改为无代码静态资源包，Debug与资源包仅安装，三份公开归档按验证包UID完整读回摘要匹配；产品资源API导入和初始化待用户手测，未启动或运行Guest。
 
 - 2026-11-12：[整理态拖动 AGSL 色值 uniform 崩溃与修复](device-validation-phase6.md#整理态拖动-agsl-色值-uniform-崩溃与修复)：旧包 `RuntimeShader.setColorUniform(dotColor)` 在首张 SNAP_GRID 绘制时抛 `IllegalArgumentException`，与 PRoot/Guest 无关；当前改为缓存点批 `drawPoints`，已保留数据不启动安装，焦点/拖动与网格待用户手测。
+
+- 2026-11-11：[osu! Linux ARM64首次安装与启动尝试](device-validation-phase6.md#osu-linux-arm64首次安装与启动尝试)：原生构建及独立部署通过，GPU/Realm初始化；实际Surface未证明、音频No sound，前台显示待验，Debug范围。
+
+- 2026-11-12：[osu! 游戏分类图标与前台实际画面复验](device-validation-phase6.md#osu-游戏分类图标与前台实际画面复验)：游戏/全部及官方图标通过，前台正常入口取得中文首次设置实际画面；声音、完整游玩及旧会话无窗根因未定，Debug范围。
+
+- 2026-11-12：[osu! 低帧率测量与L1延期候选](device-validation-phase6.md#osu-低帧率测量与l1延期候选)：新内容14.5fps、窗口提交29.8fps，公共延期/背压候选已装；显示Surface消失，修复后FPS待验，Debug范围。
+
+- 2026-11-12：[osu! 窗口模式失焦、帧率及坐标对照](device-validation-phase6.md#osu-窗口模式失焦帧率及坐标对照)：同实例失焦保持可见通过，菜单新内容92.7fps，窗口内坐标及菜单命中通过；原教程同场景及实体鼠标仍待确认。
+
+- 2026-11-12：[制品检查策略清理与Debug仅安装](device-validation-phase8.md#制品检查策略清理与debug仅安装)，完成静态构建和保留数据仅安装；无设备运行测试，新安装路径待用户验收。
+
+- 2026-11-12：[osu! ALSA到PulseAudio音频恢复](device-validation-phase6.md#osu-alsa到pulseaudio音频恢复)：补齐标准ALSA/Pulse路由，游戏非静音数据及Host AudioTrack通过，用户确认流畅且有声，Debug范围。
+
+- 2026-11-12：[osu! 正式供给与Debug仅安装](device-validation-phase6.md#osu-正式供给与debug仅安装)：652289047字节完整合集已发布GitCode及应用中心，短版本2026.1005；目录/元数据/HTTPS Range通过，Debug已仅安装，正式包安装启动待用户验收。
+
+- 2026-11-12：[Wine当前能力](wine-windows-compatibility.md)及[Phase8复验](device-validation-phase8.md#wine独立实例干净安装及配置窗abi修订复验)：独立实例完整安装和TLS配置窗修订通过，用户确认普通Debug的Wine261112-3/融合版4.1-1组合可用；性能与完整矩阵未外推通过。
+
+- 2026-11-09：[Full工作区模型应用与沙盘交互](device-validation-phase6.md#full工作区模型应用与沙盘交互)：主APK现有Full Stage内注册V2模型实例，原生HUD、手柄归属及整根拖动；用户确认位置/面板/拖动效果，完整隔离和中断矩阵仍待验证，本次仅整理提交。
+
+- 2026-11-09：[原网页资源静态盘点](shinjuku-frontend-resources.md)：3个人物GLB共46段动画，场景/战斗/AI/特效脚本、2段CG及音乐可取得；仅保存公开链接和独立结论，原始资源不入Git，未实施原生移植或头显运行。

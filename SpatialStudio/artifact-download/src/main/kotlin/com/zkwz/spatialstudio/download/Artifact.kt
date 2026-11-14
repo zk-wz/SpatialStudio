@@ -3,23 +3,23 @@ package com.zkwz.spatialstudio.download
 import org.json.JSONObject
 import java.net.URI
 
-/** A trusted descriptor is pinned by APK metadata or a verified distribution signature. */
+/** Download layout. Only APK-pinned environment patches request a digest comparison. */
 data class ArtifactPart(val index: Int, val offset: Long, val fileName: String, val size: Long,
                         val sha256: String, val urls: List<String>)
-data class Artifact(val fileName: String, val size: Long, val sha256: String, val parts: List<ArtifactPart>) {
+data class Artifact(val fileName: String, val size: Long, val sha256: String, val parts: List<ArtifactPart>, val verifyDigest: Boolean = false) {
     init {
-        safeName(fileName); digest(sha256)
+        safeName(fileName); if (verifyDigest) digest(sha256)
         require(size in 1..MAX_BYTES && parts.size in 1..128)
         var offset = 0L
         parts.forEachIndexed { i, part ->
-            safeName(part.fileName); digest(part.sha256)
+            safeName(part.fileName); if (verifyDigest) digest(part.sha256)
             require(part.index == i + 1 && part.offset == offset && part.size in 1..size - offset)
             require(part.urls.size in 1..16 && part.urls.distinct().size == part.urls.size)
             part.urls.forEach(::secureUrl)
             offset = Math.addExact(offset, part.size)
         }
         require(offset == size)
-        if (parts.size == 1) require(parts.single().sha256 == sha256)
+        if (verifyDigest && parts.size == 1) require(parts.single().sha256 == sha256)
     }
     companion object {
         const val MAX_BYTES = 64L * 1024 * 1024 * 1024
@@ -35,20 +35,21 @@ data class Artifact(val fileName: String, val size: Long, val sha256: String, va
             val n = value.get(key); require(n is Int || n is Long)
             return (n as Number).toLong()
         }
-        fun parse(value: JSONObject): Artifact {
+        fun parse(value: JSONObject, verifyDigest: Boolean = false): Artifact {
             val name = value.getString(if (value.has("fileName")) "fileName" else "filename")
-            val size = integer(value, "size"); val hash = value.getString("sha256")
+            val size = integer(value, "size"); val hash = value.optString("sha256", "")
             val rows = value.getJSONArray("parts")
             require(rows.length() in 1..128)
             val parts = (0 until rows.length()).map { i ->
                 val row = rows.getJSONObject(i)
-                require(row.keys().asSequence().toSet() == setOf("index", "offset", "fileName", "size", "sha256", "urls"))
+                require(row.keys().asSequence().toSet() - "sha256" == setOf("index", "offset", "fileName", "size", "urls"))
                 val urls = row.getJSONArray("urls"); require(urls.length() in 1..16)
                 val index = integer(row, "index"); require(index in 1..128)
                 ArtifactPart(index.toInt(), integer(row, "offset"), row.getString("fileName"), integer(row, "size"),
-                    row.getString("sha256"), (0 until urls.length()).map(urls::getString))
+                    row.optString("sha256", ""), (0 until urls.length()).map(urls::getString))
             }
-            return Artifact(name, size, hash, parts)
+            if (verifyDigest) require(hash.isNotEmpty() && parts.all { it.sha256.isNotEmpty() })
+            return Artifact(name, size, hash.ifEmpty { java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString().replace("-", "").padEnd(64, '0') }, parts.map { it.copy(sha256 = it.sha256.ifEmpty { java.util.UUID.nameUUIDFromBytes(it.fileName.toByteArray()).toString().replace("-", "").padEnd(64, '0') }) }, verifyDigest)
         }
     }
 }

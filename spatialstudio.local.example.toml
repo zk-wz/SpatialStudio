@@ -40,9 +40,6 @@ port = 14221
 device_base_url = "http://127.0.0.1:14221"
 data_dir = "downloads/appcenter/catalog"
 release_id = "gitcode-app-dev"
-catalog_public_key = ".secrets/appcenter/catalog-public.der"
-repository_public_key = "AppCenterServer/trust/repository.asc"
-repository_fingerprint = "612E723B4DC500D51F6C7F16DB52B5634A4758A7"
 
 # 仅本地测试使用；生产目录服务不部署这个文件进程或安装包。
 [appcenter_files]
@@ -56,8 +53,6 @@ tls_private_key = ".secrets/appcenter-files/server.key"
 # 目录签名密钥由bootstrap-local.py在本机生成；source_release/gnupg_home仅用于重新构建制品。
 [appcenter_build]
 source_release = "downloads/appcenter/snapshots/releases/gitcode-app-dev-inputs"
-catalog_signing_key = ".secrets/appcenter/catalog-private.pem"
-gnupg_home = ".secrets/appcenter/gnupg"
 
 # GitCode上传与授权检查；PAT内容只保存在被Git忽略的0600文件中，不在本配置内填写。
 # 无真实令牌的模板见AppCenterServer/bootstrap/gitcode-token.example；维护流程见docs/guides/GITCODE.md。

@@ -91,6 +91,7 @@ class StoreController(
     private val homeDirectory: File? = null,
     private val recentApps: com.zkwz.spatialstudio.content.onboarding.RecentAppsStore? = null,
     private val defaultFileAssociation: suspend (String) -> String? = { null },
+    val additionalCapabilities: com.zkwz.spatialstudio.content.tools.AdditionalCapabilityWorkflow? = null,
 ) {
     private val transactions = StoreTransactions(
         scope = scope,
@@ -240,6 +241,14 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.INSTALL,item,"应用不在当前项目分发目录中")
             return
         }
+        val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
+        scope.launch {
+            if (profile.prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(profile.prerequisites) != true) return@launch
+            installWithPrerequisitesReady(item)
+        }
+    }
+
+    private fun installWithPrerequisitesReady(item: StoreItemSnapshot) {
         startPlan(StoreTxState.Kind.INSTALL, item) {
             val profile = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.single { it.desktopId == item.desktopId }
             val names = com.zkwz.spatialstudio.pkgman.CandidateProfiles.installationPackages(profile)
@@ -259,7 +268,7 @@ class StoreController(
             transactions.reject(StoreTxState.Kind.REMOVE,item,"请先关闭该应用的所有窗口")
             return
         }
-        if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN || item.packageNames.any { it in PROTECTED_PACKAGES }) {
+        if (item.source in setOf(com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN, com.zkwz.spatialstudio.catalog.StoreSource.REGISTERED_LOCAL) || item.packageNames.any { it in PROTECTED_PACKAGES }) {
             transactions.reject(StoreTxState.Kind.REMOVE, item, "系统组件不能卸载")
             return
         }
@@ -334,6 +343,11 @@ class StoreController(
     private suspend fun openSuspend(item: StoreItemSnapshot): StoreLaunchResult {
         val entry = withContext(Dispatchers.IO) { catalog.resolveInstalledLauncher(item) }
             ?: return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.ENTRY)
+        val prerequisites = com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.singleOrNull {
+            it.desktopId == item.desktopId && item.packageNames == setOf(it.packageName)
+        }?.prerequisites.orEmpty()
+        if (prerequisites.isNotEmpty() && additionalCapabilities?.checkAndRequest(prerequisites) != true)
+            return StoreLaunchResult.Rejected(StoreLaunchResult.Reason.CAPABILITY)
         if (entry.source == AppSource.BUILTIN && entry.backend == com.zkwz.spatialstudio.catalog.BackendPolicy.HOST_FILES) {
             val result = withContext(Dispatchers.Main) { StoreLaunchResult.HostWindow(windowHost.openFileManager(title = entry.name)) }
             recentApps?.record(item.desktopId)
@@ -368,7 +382,6 @@ class StoreController(
                     supervisor.state.value == SessionState.RUNNING
             },
             provision = provisioner::ensureProvisioned,
-            keyring = provisioner::ensureKeyringReady,
             gpu = { provisioner.isGpuReady() || (prepareProjectRepository() && provisioner.ensureGpuProvisioned()) },
             launch = launch,
         )
@@ -387,7 +400,6 @@ class StoreController(
         if (supervisor.state.value != SessionState.RUNNING && !supervisor.startSession() &&
             supervisor.state.value != SessionState.RUNNING) return false
         if (!provisioner.ensureProvisioned()) return false
-        if (!provisioner.ensureKeyringReady()) return false
         if (!tx.value.kind.removesPackage && !prepareProjectRepository()) return false
         return launcher.ensurePackageService()
     }
@@ -402,7 +414,7 @@ class StoreController(
             use.use { rootfs.liveRootfsDir()?.let { repository.prepare(it, profile?.appId, profile?.version, cancelled = { tx.value.cancelRequested }, progress = transactions::preparationProgress) } ?: false }
         }
         if (!prepared) throw StorePreparationException(repository.error ?: "安装包下载或校验失败")
-        return provisioner.ensureProjectRepository(repository.guestRepository,repository.repositoryKey,repository.fingerprint)
+        return provisioner.ensureProjectRepository(repository.guestRepository)
     }
 
     companion object {

@@ -38,29 +38,34 @@ class GuestProvisioner(
         return lease.use { action() }
     }
 
-    suspend fun applyEnvironmentPatch(source: File, from: String, target: String, step: String, beforeWrite: () -> Unit = {}): Boolean {
+    suspend fun applyEnvironmentPatch(source: File, from: String, target: String, step: String,
+        beforeWrite: () -> Unit = {}): Boolean = applyCapabilityPatch(source, from, target, step, target, beforeWrite)
+
+    suspend fun applyCapabilityPatch(source: File, from: String, target: String, step: String,
+        patchId: String, beforeWrite: () -> Unit = {}): Boolean {
         val lease = supervisor.tryAcquireProvisionUse(writesPackages = true)
         if (lease == null) {
             StructuredLog.event(LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ENVIRONMENT_PATCH_STEP,
-                result = "error", fields = mapOf("patch_id" to target, "step_id" to step,
+                result = "error", fields = mapOf("patch_id" to patchId, "step_id" to step,
                     "phase" to "admission", "reason" to "maintenance_busy"))
             return false
         }
-        return lease.use { applyEnvironmentPatchWithLease(source, from, target, step, beforeWrite) }
+        return lease.use { applyEnvironmentPatchWithLease(source, from, target, step, beforeWrite, patchId) }
     }
 
     private suspend fun applyEnvironmentPatchWithLease(source: File, from: String, target: String, step: String,
-        beforeWrite: () -> Unit = {}): Boolean {
+        beforeWrite: () -> Unit = {}, patchId: String = target): Boolean {
         var phase = "admission"
         fun report(result: String, reason: String = "") = StructuredLog.event(
             if (result == "error") LogLevel.ERROR else LogLevel.INFO, Component.RUNTIME_SUPERVISOR,
             Events.ENVIRONMENT_PATCH_STEP, result = result,
-            fields = mapOf("patch_id" to target, "step_id" to step, "phase" to phase, "reason" to reason))
+            fields = mapOf("patch_id" to patchId, "step_id" to step, "phase" to phase, "reason" to reason))
         return run {
             try {
                 report("ok")
                 com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(from)
                 com.zkwz.spatialstudio.rootfs.EnvironmentVersion.parse(target)
+                require(com.zkwz.spatialstudio.rootfs.patchVersion(patchId).value == target)
                 require(step.matches(Regex("[a-z][a-z0-9-]{0,47}")))
                 phase = "session"
                 report("begin")
@@ -73,7 +78,7 @@ class GuestProvisioner(
                 phase = "stage"
                 report("begin")
                 val runtime = File(rootfsBase.parentFile.parentFile, "runtime")
-                val destination = File(runtime, "environment-patches/$target")
+                val destination = File(runtime, "environment-patches/$patchId")
                 if (!destination.exists()) check(source.copyRecursively(destination, overwrite = false))
                 report("ok")
                 for (script in listOf("apply.sh", "verify.sh")) {
@@ -81,8 +86,17 @@ class GuestProvisioner(
                     report("begin")
                     check(File(destination, script).isFile)
                     val result = supervisor.launchProvisionCommand(listOf("/usr/bin/bash",
-                        "/run/spatialdesktop/environment-patches/$target/$script", from, target, step), 300_000)
-                    if (!exitedOk(result)) { report("error", "command_not_completed_successfully"); return@run false }
+                        "/run/spatialdesktop/environment-patches/$patchId/$script", from, target, step), 300_000)
+                    if (!exitedOk(result)) {
+                        val exit = (result as? LaunchOutcome.Completed)?.exit
+                        val reason = when {
+                            exit?.signal != null -> "command_signal_${exit.signal}"
+                            exit?.exitCode != null -> "command_exit_${exit.exitCode}"
+                            else -> "command_not_completed_successfully"
+                        }
+                        report("error", reason)
+                        return@run false
+                    }
                     report("ok")
                 }
                 true
@@ -240,15 +254,6 @@ class GuestProvisioner(
                 )
                 return false
             }
-            if (!ensureKeyring()) {
-                StructuredLog.event(
-                    LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
-                    result = "error", errorCode = ErrorCode.GPU_PROBE_FAILED,
-                    fields = mapOf("target" to "gpu-provision", "detail" to "pacman-key init failed"),
-                )
-                return false
-            }
-            // Install only missing runtime dependencies from the staged offline database.
             if (runtimeTargets.isNotEmpty() && !exitedOk(runManagedPackageCommand(
                     argv = listOf("/usr/bin/pacman", "-S", "--needed", "--noconfirm", "--noprogressbar") + runtimeTargets,
                     timeoutMs = 900_000,
@@ -304,44 +309,29 @@ class GuestProvisioner(
         }
     }
 
-    /**
-     * Official Arch Linux ARM tarball ships `archlinuxarm-keyring` files but
-     * no `/etc/pacman.d/gnupg`. A mere gnupg directory is not enough — uid 1000
-     * `pacman` can leave an empty dir that would skip init.
-     */
-    private fun keyringPopulated(): Boolean {
-        val dir = File(rootfsBase, "etc/pacman.d/gnupg")
-        return File(dir, "pubring.kbx").isFile || File(dir, "pubring.gpg").isFile
-    }
-
-    /** Reuse only our tracked package-service agent, after an actual no-autostart health check.
-     * Unknown agents fail closed through gpg-agent's command mode. All commands remain
-     * inside the caller's package-write lease and the supervisor's protected guest tree.
-     */
+    /** Execute the fixed offline package command without signing agents. */
     private suspend fun runManagedPackageCommand(argv: List<String>, timeoutMs: Long): LaunchOutcome {
-        prepareOfflineKeyring()
         if (argv.firstOrNull() == "/usr/bin/pacman") {
+            // Fresh environments reach package installation before the final GUI/tool stage.
+            // The repository preparer must already exist before its first invocation.
+            val service = checkNotNull(readTestClient("package-service")) { "Package service asset missing" }
+            stageGuestExecutable(File(rootfsBase, "usr/local/bin/package-service"), service)
             val config = File(rootfsBase, "etc/spatialdesktop/appcenter-pacman.conf")
             val source = File(rootfsBase, "etc/spatialdesktop/appcenter-source").readText().trim()
             require(source.matches(Regex("file:///usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))
             require(config.readText() == offlineRepositoryConfig(source)) { "Offline package configuration changed" }
             require(File(rootfsBase, "var/lib/pacman/sync/spatial.db").isFile) { "Offline package database missing" }
+            for (path in listOf("/var/lib/pacman/sync/spatial.db", source.removePrefix("file://") + "/spatial.db")) {
+                val prepared = supervisor.launchProvisionCommand(
+                    listOf("/usr/local/bin/package-service", "--prepare-repository", path), timeoutMs,
+                )
+                if (!exitedOk(prepared)) return prepared
+            }
         }
         val fixed = if (argv.firstOrNull() == "/usr/bin/pacman")
             listOf(argv.first(), "--config", "/etc/spatialdesktop/appcenter-pacman.conf") + argv.drop(1)
         else argv
-        if (supervisor.guests.value.any { it.argv == packageServiceCommand() }) {
-            val ready = supervisor.launchProvisionCommand(
-                listOf("/usr/bin/gpg-connect-agent", "--no-autostart", "--homedir",
-                    "/etc/pacman.d/gnupg", "NOP", "/bye"), timeoutMs = 15_000,
-            )
-            if (!exitedOk(ready)) return ready
-            return supervisor.launchProvisionCommand(fixed, timeoutMs)
-        }
-        return supervisor.launchProvisionCommand(
-            listOf("/usr/bin/gpg-agent", "--homedir", "/etc/pacman.d/gnupg", "--daemon") + fixed,
-            timeoutMs,
-        )
+        return supervisor.launchProvisionCommand(fixed, timeoutMs)
     }
 
     /** Initial preparation is a real offline ALPM transaction, once per rootfs selection. */
@@ -386,9 +376,10 @@ class GuestProvisioner(
                 progress.begin("repository")
                 apps.stage(rootfsBase, progress::bytes)
                 progress.done("repository")
-                if (!ensureKeyring(progress)) return@withRootfsUse false
+                progress.skip("keyring-init")
+                progress.skip("keyring-populate")
                 progress.begin("trust")
-                if (!ensureProjectRepositoryLocked(apps.guestRepository, apps.key(), apps.fingerprint)) return@withRootfsUse false
+                if (!ensureProjectRepositoryLocked(apps.guestRepository)) return@withRootfsUse false
                 progress.done("trust")
             } else {
                 for (step in listOf("repository", "keyring-init", "keyring-populate", "trust")) progress.skip(step)
@@ -446,12 +437,11 @@ class GuestProvisioner(
         }
 
     /** Only APK-pinned public trust is imported. Download/staging is outside this write lease. */
-    suspend fun ensureProjectRepository(guestPath: String, publicKey: ByteArray, fingerprint: String): Boolean =
-        withRootfsUse(writesPackages = true) { ensureProjectRepositoryLocked(guestPath, publicKey, fingerprint) }
+    suspend fun ensureProjectRepository(guestPath: String): Boolean =
+        withRootfsUse(writesPackages = true) { ensureProjectRepositoryLocked(guestPath) }
 
-    private suspend fun ensureProjectRepositoryLocked(guestPath: String, publicKey: ByteArray, fingerprint: String): Boolean {
+    private suspend fun ensureProjectRepositoryLocked(guestPath: String): Boolean {
         require(guestPath.matches(Regex("/usr/local/share/spatialdesktop/appcenter/repos/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/repo")))
-        require(fingerprint.matches(Regex("[A-F0-9]{40}")))
         val dir = File(rootfsBase, "etc/spatialdesktop"); dir.mkdirs()
         val source = File(dir, "appcenter-source")
         val previousSource = if (source.isFile) source.readText().trim() else null
@@ -461,17 +451,6 @@ class GuestProvisioner(
         if (source.isFile && source.readText() != url &&
             supervisor.guests.value.any { it.argv == packageServiceCommand() }) return false
         ProjectDownloadCaches.retire(rootfsBase, guestPath.substringAfter("/repos/").substringBefore('/'))
-        val marker = File(dir, "appcenter-trust")
-        if (!marker.isFile || marker.readText() != fingerprint) {
-            File(dir, "appcenter-publisher.asc").writeBytes(publicKey)
-            val added = runManagedPackageCommand(listOf(
-                "/usr/bin/pacman-key", "--add", "/etc/spatialdesktop/appcenter-publisher.asc"), timeoutMs=180_000)
-            if (!exitedOk(added)) return false
-            val signed = runManagedPackageCommand(listOf(
-                "/usr/bin/pacman-key", "--lsign-key", fingerprint), timeoutMs=180_000)
-            if (!exitedOk(signed)) return false
-            marker.writeText(fingerprint)
-        }
         prepareUpgradeExclusions()
         val config = offlineRepositoryConfig(url.trim())
         File(dir, "appcenter-pacman.conf").writeText(config)
@@ -488,60 +467,22 @@ class GuestProvisioner(
             }
             if (updated != previous) terminalConfig.writeText(updated)
         }
+        if (terminalConfig.isFile) {
+            val previous = terminalConfig.readText()
+            val updated = previous.lineSequence().joinToString("\n") { line ->
+                if (line.substringBefore('#').trim().matches(Regex("(?:LocalFile|RemoteFile)?SigLevel\\s*=.*")))
+                    line.substringBefore('=') + "= Never" else line
+            }
+            if (updated != previous) terminalConfig.writeText(updated)
+        }
         val tmp = File(dir,"appcenter-source.tmp");tmp.writeText(url)
         check(tmp.renameTo(source))
         return true
     }
 
 
-    /** Initializes a missing keyring locally, without upgrading or changing foot state. */
-    private suspend fun ensureKeyring(progress: InitializationReporter = InitializationReporter.None): Boolean {
-        prepareOfflineKeyring()
-        if (keyringPopulated()) {
-            progress.skip("keyring-init")
-            progress.skip("keyring-populate")
-            return true
-        }
-        progress.begin("keyring-init")
-        val keyringDir = File(rootfsBase, "etc/pacman.d/gnupg")
-        if (!keyringDir.isDirectory && !keyringDir.mkdirs()) return false
-        val init = runManagedPackageCommand(
-            argv = listOf("/usr/bin/pacman-key", "--init"),
-            timeoutMs = 180_000,
-        )
-        if (!exitedOk(init)) {
-            StructuredLog.event(
-                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
-                result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
-                fields = mapOf("target" to "pacman-key", "detail" to "init failed: $init"),
-            )
-            return false
-        }
-        progress.done("keyring-init")
-        progress.begin("keyring-populate")
-        val populate = runManagedPackageCommand(
-            argv = listOf("/usr/bin/pacman-key", "--populate", "archlinuxarm"),
-            timeoutMs = 180_000,
-        )
-        if (!exitedOk(populate)) {
-            StructuredLog.event(
-                LogLevel.ERROR, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
-                result = "error", errorCode = ErrorCode.GUEST_CMD_LAUNCH_FAILED,
-                fields = mapOf("target" to "pacman-key", "detail" to "populate failed: $populate"),
-            )
-            return false
-        }
-        progress.done("keyring-populate")
-        StructuredLog.event(
-            LogLevel.INFO, Component.RUNTIME_SUPERVISOR, Events.ROOTFS_STATE,
-            result = "ok",
-            fields = mapOf("target" to "pacman-key"),
-        )
-        return true
-    }
-
     private fun offlineRepositoryConfig(source: String): String =
-        "[options]\nInclude = /etc/pacman.d/spatialstudio-ignore.conf\nArchitecture = aarch64\nSigLevel = Required\n[spatial]\nServer = $source\n"
+        "[options]\nInclude = /etc/pacman.d/spatialstudio-ignore.conf\nArchitecture = aarch64\nSigLevel = Never\nLocalFileSigLevel = Never\nRemoteFileSigLevel = Never\n[spatial]\nServer = $source\n"
 
     private fun prepareUpgradeExclusions() {
         val directory = File(rootfsBase, "etc/pacman.d")
@@ -553,33 +494,36 @@ class GuestProvisioner(
         check(file.isFile) { "Package exclusions unavailable" }
     }
 
-    /** Package signing keys must be bundled; missing keys fail without contacting a keyserver. */
-    private fun prepareOfflineKeyring() {
-        val directory = File(rootfsBase, "etc/pacman.d/gnupg")
-        directory.mkdirs()
-        val config = File(directory, "gpg.conf")
-        check(!java.nio.file.Files.isSymbolicLink(directory.toPath()) &&
-            !java.nio.file.Files.isSymbolicLink(config.toPath())) { "Invalid package keyring path" }
-        val policy = "\n# SpatialStudio offline package verification\nno-auto-key-retrieve\nauto-key-locate clear\ndisable-dirmngr\n"
-        val current = if (config.isFile) config.readText() else ""
-        if (!current.endsWith(policy)) config.appendText(policy)
-    }
-
-    /**
-     * Initializes the pacman keyring (local, seconds). Used by PackageService
-     * before the first signed transaction; never upgrades packages and never
-     * blocks opening a terminal.
-     */
-    suspend fun ensureKeyringReady(): Boolean = withRootfsUse(writesPackages = true) { ensureKeyringReadyWithLease() }
-
-    private suspend fun ensureKeyringReadyWithLease(): Boolean {
-        val sessionUp = supervisor.state.value == SessionState.RUNNING || supervisor.startSession()
-        if (!sessionUp) return false
-        return ensureKeyring()
+    /** Apply the distribution policy on every session, including existing environments. */
+    private fun configureUnsignedPacman() {
+        val file = File(rootfsBase, "etc/pacman.conf")
+        if (!file.isFile) return
+        check(!java.nio.file.Files.isSymbolicLink(file.toPath()))
+        val original = file.readText()
+        val directives = listOf("SigLevel", "LocalFileSigLevel", "RemoteFileSigLevel")
+        val lines = original.lines().map { line ->
+            val key = line.substringBefore('#').substringBefore('=').trim()
+            if ('=' in line && key in directives) "$key = Never" else line
+        }.toMutableList()
+        val options = lines.indexOfFirst { it.substringBefore('#').trim() == "[options]" }
+        if (options < 0) lines.addAll(0, listOf("[options]") + directives.map { "$it = Never" })
+        else {
+            val end = (options + 1 until lines.size).firstOrNull { lines[it].substringBefore('#').trim().startsWith('[') } ?: lines.size
+            val declared = lines.subList(options + 1, end).map { it.substringBefore('#').substringBefore('=').trim() }.toSet()
+            lines.addAll(options + 1, directives.filter { it !in declared }.map { "$it = Never" })
+        }
+        val updated = lines.joinToString("\n")
+        if (updated != original) {
+            val temporary = File(file.path + ".spatialstudio-new")
+            check(!java.nio.file.Files.isSymbolicLink(temporary.toPath()))
+            temporary.writeText(updated)
+            java.nio.file.Files.move(temporary.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        }
     }
 
     /** Host-side writes only. App configs are owned by RootfsManager. */
     private fun stageHostFiles() {
+        configureUnsignedPacman()
         prepareApplicationDefaults(rootfsBase)
         val binDir = File(rootfsBase, "usr/local/bin")
         binDir.mkdirs()

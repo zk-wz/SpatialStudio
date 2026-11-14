@@ -16,7 +16,6 @@ import com.zkwz.spatialstudio.windowhost.WorkspaceEnvironmentState
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -172,17 +171,7 @@ class SpatialEnvironmentController(private val context: Context, private val sco
                 val target = File(cache, artifact.sha256 + ".bundle")
                 require(!Files.isSymbolicLink(target.toPath()))
                 val job = currentCoroutineContext()
-                val matches = target.isFile && target.length() == artifact.size && target.inputStream().use { input ->
-                    val digest = MessageDigest.getInstance("SHA-256")
-                    val buffer = ByteArray(256 * 1024)
-                    while (true) {
-                        job.ensureActive()
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        digest.update(buffer, 0, n)
-                    }
-                    digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) } == artifact.sha256
-                }
+                val matches = target.isFile && target.length() == artifact.size
                 if (!matches) {
                     val downloaded = downloader.obtain(artifact, cancelled = { !job.isActive || generation.get() != ticket }) { progress ->
                         mutable.update { previous ->

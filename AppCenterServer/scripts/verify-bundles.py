@@ -24,7 +24,7 @@ def main():
     release = args.release_id or config.get('appcenter.release_id')
     identifier(release, r'[A-Za-z0-9][A-Za-z0-9._-]{0,79}')
     catalog, _ = load_release(config.path_value('appcenter.data_dir') / 'releases' / release,
-                              config.path_value('appcenter.catalog_public_key'))
+                              None)
     directory = config.path_value('appcenter_files.data_dir') / release
     if {p.name for p in directory.iterdir()} != {f['filename'] for f in catalog['files']}:
         raise ValueError('公开目录存在缺失或多余制品')
@@ -39,7 +39,7 @@ def main():
                 raise ValueError('合集清单缺失')
             manifest = json.loads(archive.extractfile(first).read())
         if any(manifest[field] != catalog[field] for field in ('runtimeId', 'architecture', 'rootfsVersion',
-                'environmentVersion', 'repositorySha256', 'repositorySignatureSha256')):
+                'environmentVersion')):
             raise ValueError('合集基线或统一数据库不一致')
         if any(manifest[field] != entry[field] for field in ('packageName', 'version')):
             raise ValueError('合集应用身份不匹配')

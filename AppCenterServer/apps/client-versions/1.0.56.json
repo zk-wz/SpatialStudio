@@ -163,6 +163,20 @@
       "recipe": "zotero",
       "version": "10.0.7-3",
       "validation": "unverified"
+    },
+    {
+      "appId": "pvz-fusion",
+      "recipe": "pvz-fusion",
+      "version": "4.1-1",
+      "validation": "verified",
+      "recipeVersion": "4.1"
+    },
+    {
+      "recipe": "osu",
+      "version": "2026.1005-2",
+      "validation": "verified",
+      "appId": "osu",
+      "recipeVersion": "2026.1005"
     }
   ],
   "entryPolicy": {
@@ -347,6 +361,8 @@
     "com.moonlight_stream.Moonlight.desktop",
     "tabby.desktop",
     "org.remmina.Remmina.desktop",
+    "spatialstudio-pvz-fusion.desktop",
+    "osu-arm64-trial.desktop",
     "spatialdesktop-terminal.desktop"
   ],
   "storeOpenPolicies": [],
@@ -429,5 +445,6 @@
         "x-scheme-handler/https"
       ]
     }
-  ]
+  ],
+  "localLaunchers": []
 }

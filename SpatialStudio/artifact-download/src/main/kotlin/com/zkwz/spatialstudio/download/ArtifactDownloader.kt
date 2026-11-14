@@ -52,7 +52,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
         }
         fun valid(file: File, size: Long, digest: String): Boolean {
             active()
-            return file.isFile && file.length() == size && sha(file, ::active) == digest
+            return file.isFile && file.length() == size && (!artifact.verifyDigest || sha(file, ::active) == digest)
         }
         if (valid(target, artifact.size, artifact.sha256)) return target
         if (sharedCache != null && importLocal(artifact, target, { sharedCache.open(artifact, ::active) }, ::active, progress)) return target
@@ -81,7 +81,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                             progress(TransferProgress("Downloading", part.offset + bytes, artifact.size, part.index, artifact.parts.size))
                         }
                         trace.phase = "verify"
-                        progress(TransferProgress("Verifying", part.offset + part.size, artifact.size, part.index, artifact.parts.size))
+                        if (artifact.verifyDigest) progress(TransferProgress("Verifying", part.offset + part.size, artifact.size, part.index, artifact.parts.size))
                         if (!valid(temporary, part.size, part.sha256)) {
                             Files.deleteIfExists(temporary.toPath())
                             Files.deleteIfExists(safe(part.sha256 + ".etag").toPath())
@@ -132,7 +132,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
             return target
         }
         val assembled = safe(artifact.sha256 + ".assembling")
-        val digest = MessageDigest.getInstance("SHA-256")
+        val digest = if (artifact.verifyDigest) MessageDigest.getInstance("SHA-256") else null
         var count = 0L
         FileOutputStream(assembled).use { output ->
             files.forEach { file -> file.inputStream().use { input ->
@@ -140,19 +140,19 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                 while (true) {
                     active(); val n = input.read(buffer); if (n < 0) break
                     count = Math.addExact(count, n.toLong()); require(count <= artifact.size)
-                    output.write(buffer, 0, n); digest.update(buffer, 0, n)
+                    output.write(buffer, 0, n); digest?.update(buffer, 0, n)
                     progress(TransferProgress("Assembling", count, artifact.size, artifact.parts.size, artifact.parts.size))
                 }
             } }
             output.fd.sync()
         }
-        require(count == artifact.size && hex(digest.digest()) == artifact.sha256) { "assembled artifact mismatch" }
+        require(count == artifact.size && (!artifact.verifyDigest || hex(checkNotNull(digest).digest()) == artifact.sha256)) { "assembled artifact mismatch" }
         active()
         Files.move(assembled.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         return target
     }
 
-    /** Copy untrusted shared bytes into our private cache; only a full digest match publishes them. */
+    /** Copy untrusted shared bytes into our private cache; enforce size and the requested digest policy before publishing. */
     private fun importLocal(artifact: Artifact, target: File, source: () -> InputStream?, active: () -> Unit, progress: (TransferProgress) -> Unit): Boolean {
         active()
         val temporary = safe(artifact.sha256 + ".importing")
@@ -160,7 +160,7 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
             val stream = source() ?: return false
             stream.use { input ->
                 if (cache.usableSpace < artifact.size + 64L * 1024 * 1024) throw IOException("insufficient import space")
-                val digest = MessageDigest.getInstance("SHA-256")
+                val digest = if (artifact.verifyDigest) MessageDigest.getInstance("SHA-256") else null
                 var count = 0L
                 FileOutputStream(temporary).use { output ->
                     val buffer = ByteArray(256 * 1024)
@@ -170,13 +170,13 @@ class ArtifactDownloader(private val cache: File, private val allowNetwork: Bool
                         if (n < 0) break
                         if (n > artifact.size - count) throw IOException("shared artifact oversized")
                         output.write(buffer, 0, n)
-                        digest.update(buffer, 0, n)
+                        digest?.update(buffer, 0, n)
                         count += n
                         progress(TransferProgress("Importing", count, artifact.size, 1, artifact.parts.size))
                     }
                     output.fd.sync()
                 }
-                if (count != artifact.size || hex(digest.digest()) != artifact.sha256) return false
+                if (count != artifact.size || (artifact.verifyDigest && hex(checkNotNull(digest).digest()) != artifact.sha256)) return false
             }
             active()
             Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)

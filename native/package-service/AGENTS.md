@@ -1,5 +1,7 @@
 # native/package-service 模块约定
 
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
 ## 责任
 guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.md`）。
 动态链接 rootfs `libalpm`（与 pacman 同一 ABI），不解析 pacman stdout。
@@ -18,7 +20,7 @@ guest 内 libalpm 守护进程：Unix socket JSON（`protocol/package-schema/v5.
 - 写事务单飞；ALPM lock 被外部 pacman 占用 → 7002，不删锁
 - `plan_install` 与 `plan_sysupgrade` 刷新 sync db 后必须带完整 `alpm_sync_sysupgrade(0)` 进 plan（禁止只 -Sy 再装包）
 - 刷新前删除 `/var/lib/pacman/sync/*.db`、`*.db.sig`、`*.db.part`、`*.db.sig.part`，规避 mtime 导致的假“已是最新”；不删 local、不删 pkg cache
-- 签名 Required；禁止 partial upgrade
+- 签名与仓库包摘要验证关闭；禁止 partial upgrade
 - NEEDED 白名单：libalpm + 其传递依赖（libarchive/libcurl/openssl/glibc）
 - tx 使用内核随机源的 128-bit 不透明身份；不得用秒级时间/PID 回退。随机源失败时释放
   ALPM 事务并拒绝 plan，不能发出旧 tx。主机身份边界测试经 `test-package-identity-linux.sh`。

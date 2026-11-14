@@ -113,6 +113,7 @@ private val visibleStoreCategories = listOf(
     StoreCategory.OFFICE,
     StoreCategory.GRAPHICS,
     StoreCategory.MEDIA,
+    StoreCategory.GAMES,
     StoreCategory.TOOLS,
     StoreCategory.SOCIAL,
     StoreCategory.DEVELOPMENT,
@@ -124,6 +125,7 @@ private fun categoryIcon(category: StoreCategory): Int = when (category) {
     StoreCategory.OFFICE -> R.drawable.store_category_office
     StoreCategory.GRAPHICS -> R.drawable.store_category_graphics
     StoreCategory.MEDIA -> R.drawable.store_category_media
+    StoreCategory.GAMES -> R.drawable.store_category_games
     StoreCategory.TOOLS -> R.drawable.store_category_tools
     StoreCategory.SOCIAL -> R.drawable.store_category_social
     StoreCategory.DEVELOPMENT -> R.drawable.store_category_development
@@ -138,7 +140,7 @@ fun StoreDetailPage(
 ) {
     val startingApps by controller.startingApps.collectAsState()
     val starting = item.action == com.zkwz.spatialstudio.catalog.StoreAction.OPEN && item.desktopId in startingApps
-    val protectedPkg = item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN || item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
+    val protectedPkg = item.source in setOf(com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN, com.zkwz.spatialstudio.catalog.StoreSource.REGISTERED_LOCAL) || item.packageNames.any { it in StoreController.PROTECTED_PACKAGES }
     val detailScroll = rememberScrollState()
     Column(Modifier.fillMaxSize().workspaceScrollMotion(detailScroll).managementScrollbar(detailScroll).verticalScroll(detailScroll).padding(end = 12.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -194,7 +196,7 @@ fun StoreDetailPage(
                         tone = ManagementButtonTone.DANGER) { Text(stringResource(R.string.management_uninstall)) }
 
                 }
-            } else if (protectedPkg) {
+            } else if (item.source == com.zkwz.spatialstudio.catalog.StoreSource.BUILTIN) {
                 ManagementBody(stringResource(R.string.management_builtin_app))
             }
             Spacer(Modifier.height(8.dp))

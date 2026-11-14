@@ -12,7 +12,6 @@
     <string name="status_entry_changed">The app entry has changed or is unavailable. Refresh and try again.</string>
     <string name="status_session_failed">Could not start the Linux session. Try again.</string>
     <string name="status_provision_failed">Could not prepare the app environment. Try again.</string>
-    <string name="status_keyring_failed">Could not prepare signing keys. Try again.</string>
     <string name="status_gpu_failed">Could not prepare graphics. Try again.</string>
     <string name="status_launch_failed">Could not launch. Check runtime status and try again.</string>
     <string name="status_launch_sent">Launch requested. Check the Windows page.</string>

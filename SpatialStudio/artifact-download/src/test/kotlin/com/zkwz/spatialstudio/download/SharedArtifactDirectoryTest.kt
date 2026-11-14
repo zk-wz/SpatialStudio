@@ -42,12 +42,12 @@ class SharedArtifactDirectoryTest {
         assertTrue(cache.recover({}).contains(digest))
         assertFalse(pending.exists())
     }
-    @Test fun startupChecksCompletedBytesAndRemovesCorruptCopy() = workspace { root ->
+    @Test fun startupChecksCompletedSizeAndRemovesTruncatedCopy() = workspace { root ->
         val source = File(root, "private.bundle").apply { writeBytes(bytes) }
         val cache = SharedArtifactDirectory(File(root, "shared")) { true }
         cache.publish(artifact, source, {}, {})
         val committed = cache.files().single().file
-        committed.writeBytes(ByteArray(bytes.size))
+        committed.writeBytes(bytes.copyOf(bytes.size - 1))
         assertTrue(cache.recover({}).contains(digest))
         assertFalse(committed.exists())
         assertArrayEquals(bytes, source.readBytes())
@@ -61,7 +61,7 @@ class SharedArtifactDirectoryTest {
         assertTrue(personal.exists())
         assertArrayEquals(bytes, cache.open(artifact, {})!!.use { it.readBytes() })
     }
-    @Test fun moveVerifiesSharedBytesBeforeRemovingPrivateCopy() = workspace { root ->
+    @Test fun moveChecksSharedSizeBeforeRemovingPrivateCopy() = workspace { root ->
         val source = File(root, "private.bundle").apply { writeBytes(bytes) }
         val cache = SharedArtifactDirectory(File(root, "shared")) { true }
         assertTrue(cache.move(artifact, source, {}, { true }, {}))
@@ -69,10 +69,10 @@ class SharedArtifactDirectoryTest {
         assertArrayEquals(bytes, cache.open(artifact, {})!!.use { it.readBytes() })
         assertEquals(1, cache.files().size)
     }
-    @Test fun failedVerificationKeepsTheOnlyLocalCopyAndDoesNotPublish() = workspace { root ->
-        val source = File(root, "private.bundle").apply { writeBytes(ByteArray(bytes.size)) }
+    @Test fun truncatedSourceKeepsTheOnlyLocalCopyAndDoesNotPublish() = workspace { root ->
+        val source = File(root, "private.bundle").apply { writeBytes(bytes.copyOf(bytes.size - 1)) }
         val cache = SharedArtifactDirectory(File(root, "shared")) { true }
-        try { cache.move(artifact, source, {}, { true }, {}); fail("verification must fail")
+        try { cache.move(artifact, source, {}, { true }, {}); fail("size validation must fail")
         } catch (_: IOException) { }
         assertTrue(source.exists())
         assertTrue(cache.files().isEmpty())

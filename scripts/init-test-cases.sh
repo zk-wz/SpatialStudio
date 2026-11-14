@@ -56,10 +56,6 @@ while IFS= read -r -d '' manifest; do
       printf '远程文件大小错误：期望 %s，实际 %s\n' "$expected_size" "$actual_size" >&2
       exit 1
     }
-    [[ "$actual_sha" == "$expected_sha" ]] || {
-      printf '远程文件 SHA-256 错误：期望 %s，实际 %s\n' "$expected_sha" "$actual_sha" >&2
-      exit 1
-    }
     mv -- "$download_temporary" "$target"
     download_temporary=''
     printf '已写入：%s\n' "${target#"$REPO_DIR/"}"

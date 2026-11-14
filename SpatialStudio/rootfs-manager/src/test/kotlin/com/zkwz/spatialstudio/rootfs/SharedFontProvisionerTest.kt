@@ -48,17 +48,31 @@ class SharedFontProvisionerTest {
         assertEquals(before, Files.getLastModifiedTime(target().toPath()))
     }
 
-    @Test fun badDownloadedBytesPreservePreviousFontAndAllowRetry() {
+    @Test fun fontLengthFailuresPreservePreviousFontAndAllowRetry() {
         target().parentFile!!.mkdirs()
         target().writeText("previous version")
         val correct = files.getValue("NotoColorEmoji.ttf")
-        files["NotoColorEmoji.ttf"] = ByteArray(correct.size) { 1 }
-        assertThrows(IllegalArgumentException::class.java) { installer.ensureInstalled(root) }
-        assertEquals("previous version", target().readText())
-        assertFalse(target().parentFile!!.list()!!.any { it.startsWith(".font-") })
+        for (badSize in listOf(correct.size - 1, correct.size + 1)) {
+            files["NotoColorEmoji.ttf"] = ByteArray(badSize) { 1 }
+            assertThrows(IllegalArgumentException::class.java) { installer.ensureInstalled(root) }
+            assertEquals("previous version", target().readText())
+            assertFalse(target().parentFile!!.list()!!.any { it.startsWith(".font-") })
+        }
         files["NotoColorEmoji.ttf"] = correct
         installer.ensureInstalled(root)
         assertArrayEquals(correct, target().readBytes())
+    }
+
+    @Test fun legacyDigestDoesNotRejectFontBytesOrInvalidateSizeMatchedCache() {
+        val replacement = ByteArray(files.getValue("NotoColorEmoji.ttf").size) { 1 }
+        files["NotoColorEmoji.ttf"] = replacement
+        installer.ensureInstalled(root)
+        assertArrayEquals(replacement, target().readBytes())
+        files["NotoColorEmoji.ttf"] = ByteArray(replacement.size) { 2 }
+        opened.clear()
+        installer.ensureInstalled(root)
+        assertEquals(listOf("manifest.json"), opened)
+        assertArrayEquals(replacement, target().readBytes())
     }
 
     @Test fun emojiOnlyEnvironmentReceivesAdditionalFontsAndLicenses() {

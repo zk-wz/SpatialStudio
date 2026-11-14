@@ -1,0 +1,19 @@
+{
+  "fileName": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+  "format": "tar.gz",
+  "parts": [
+    {
+      "fileName": "osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz",
+      "index": 1,
+      "offset": 0,
+      "sha256": "a45e24e27d23ad49bec73c8e05555314ebd9216816db84c117f1ec7ba92c8305",
+      "size": 652289047,
+      "urls": [
+        "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/apps-2026-11-12/osu-2026.1005-2-e0eea8fc4211c1d5-aarch64.tar.gz"
+      ]
+    }
+  ],
+  "schemaVersion": 1,
+  "sha256": "a45e24e27d23ad49bec73c8e05555314ebd9216816db84c117f1ec7ba92c8305",
+  "size": 652289047
+}

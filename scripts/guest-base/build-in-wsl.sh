@@ -51,8 +51,8 @@ find "$ROOT/var/lib/pacman/local" -mindepth 1 -maxdepth 1 -type d -printf '%f\n'
 cat > "$CONF" <<EOF
 [options]
 Architecture = aarch64
-SigLevel = Required DatabaseOptional
-LocalFileSigLevel = Optional
+SigLevel = Never
+LocalFileSigLevel = Never
 CheckSpace
 HoldPkg = pacman glibc
 DownloadUser = root

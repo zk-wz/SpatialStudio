@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "id": $version,
+  "id": "$identity",
   "version": $version,
   "executor": "local-script-v1",
   "operations": [{"component": $step, "action": "apply-and-verify-local-change"}],

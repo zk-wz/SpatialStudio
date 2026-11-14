@@ -1,12 +1,31 @@
 # SpatialStudio 当前进展
 
-> 更新：2026-11-13；当前工作按设计主题组织，历史任务与证据分别以[路线图](roadmap.md)、[已有任务](phases/)和[验证索引](../research/device-validation.md)为准。设计确认、代码完成、构建/安装、设备运行和发布验收分别记录。
+> 更新：2026-11-14；当前工作按设计主题组织，历史任务与证据分别以[路线图](roadmap.md)、[已有任务](phases/)和[验证索引](../research/device-validation.md)为准。设计确认、代码完成、构建/安装、设备运行和发布验收分别记录。
+
+## 供给与模型应用
+
+本轮制品策略：仅保留补丁下载后对照APK固定摘要，其余应用制作、上传、目录、缓存、解包及安装的签名/哈希准入已移除；55组路径审计见[P8-013](phases/phase-8.md)和[清理记录](../research/artifact-validation-removal.md)。Wine261112-3独立补丁及融合版4.1-1无签名完整合集已发布；新增osu!后当前目录为28个应用入口，已有来源未重传。Debug和规格源码编译通过，普通版Wine/融合版已获用户完整验证确认，存档已恢复；融合版加载卡顿仍独立开放，Release不在本轮范围。
+
+
+“SpatialStudio 初始化修复验证”已在授权清空后实测通过通用261105初始化、Wine261112-2按需安装及融合版4.1-1应用中心安装；修复package-service部署顺序、补丁版本入口、PRoot硬链接归档及进度收尾。Wine配置窗久留又定位到QEMU的INT80 TLS ABI错误；261112-3已发布、同包保留数据升级实测通过，全新prefix中配置窗/进程自然结束，最终实际画面已进入关卡。原SpatialStudio保留，游戏窗口保留；启动/新场景性能与完整升级矩阵未提升状态，见[Wine实机记录](../research/wine-capability-delivery.md#首次wine配置窗不结束与int80-abi候选)。
+
+用户存档已分别提取到Git忽略的user-backups/pvz-fusion/持久目录，保留普通版与独立验证版两份来源。普通SpatialStudio Debug已编入Wine261112-3清单，构建/模块检查通过并保留数据--no-launch安装；用户现确认普通版完整验证通过，融合版4.1-1在该Wine组合标verified；原普通版备份已恢复到当前default prefix，覆盖前进度另存持久副本，恢复后未启动游戏。恢复方法随本机备份保存，见[交付](../research/wine-capability-delivery.md#普通debug交用户完整测试)。
+
+- osu!原生ARM64：用户确认流畅且有声；完整安装包已提供到GitCode和应用中心，展示版本缩为2026.1005，包版本2026.1005-2，652289047字节、89包；Debug已保留数据仅安装，正式包安装启动待用户验收，见[P6.3-044](phases/phase-6.3.md)及[供给记录](../../AppCenterServer/docs/osu-release.md)。
+
+- Full模型应用：用户确认V2位置、原生卡通面板及实体整根拖动的执行效果，完整隔离/中断矩阵仍待逐项确认；此前完成原游戏前端静态盘点，3个GLB共46段动画、程序化街景/战斗/AI/技能特效代码、2段CG及音乐可取得，11个核心文件共12.42MB；本次仅整理代码与调研记录，Debug/模块检查通过，无新增头显操作或原生移植，见[P6-054](phases/phase-6.md)、[模型测试](../research/sandbox-duel-demo.md)与[资源盘点](../research/shinjuku-frontend-resources.md)。
+
+- Wine公共运行时：当前采用QEMU/Wine/DXVK/Turnip及GPU同步、原缓冲音频调度、TLS ABI修订，Wine261112-3与融合版4.1-1经用户确认通过；启动/场景加载及内存问题仍开放，未采用的编译、纹理与诊断候选已移出维护树，见[当前能力](../research/wine-windows-compatibility.md)。
+
+- 环境合并包：仅选择261105，初始应用逐项安装校验后立即写入并验证更新排除；已有完整来源只补保护。新成品已发布并完整核验，旧配方及两个远端旧附件已移除，旧下载链接均404；设备APK也只引用新包。此前Debug/模块、规格源码及仅安装保持，未主动启动或运行测试，覆盖及暂缓交互待用户手测，见[P8-001/002](phases/phase-8.md)与[下架核对](../research/device-validation-phase8.md#旧补丁远端附件下架与唯一新包核对)。
 
 ## 当前工作
 
-2026-11-14，无界桌面整理交互第二轮修复（已本地提交，未 push、未合并主分支）：新增 `ReorderTiledMember`/`SplitTiledMember` 两个拓扑命令；同列重排只移动 `ShellSlot`，保留各成员高度、锁、共同宽与行焦点；拆列保留原列稳定 ID 与宽度，把被拆成员放进新列并让两侧重新填满各自容量（`stackHeights` 增加 `capacityLimit`，容量取剩余成员的实际标题/附件占用），单成员列拒绝拆列。拖放目标增加 `Reorder`/`Split`：来源列可见包络内按其它成员正文中心上下重排，包络外先判左右外沿与列间插缝，再判其它列的组合/交换；交换阈值从目标宽度四分之一改为越过中心一成宽（最多 10cm），纵向可操作范围改为整条行带。`shellDropFeedback` 改为按“候选是否真的改变内容尺寸”决定暂隐，交换/重排/拆列只给被拖落点线框。缩放改为固定对角：`ShellSpanAnchor` 同时提供草稿位姿与手势局部网格原点，`ShellSpanDraft` 改用真实合法物理范围，只拖一个轴就只动一条边；`ShellSpanSnap` 增加 `keepOriginal`，未编辑轴保持原跨度，编辑后只落偶数格；目标在拖动期间按量化步长选定并缓存，松手只提交已显示的那个 preview。整理落点改为圆角线框加真实标题与目标像素（`outlineOnly`），标题走 `registry.windows` 订阅；缩放期间背景换成以固定对角为原点、范围冻结的平面 8cm 网格。验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries` 通过；APK 96572265 字节，SHA-256 `29a94562…`，已保留数据不启动安装到 PB331XPGL6150029G。未运行 JVM 测试、未启动应用、未注入输入、未截图；新增回归用例与全部手感项待用户手测。
+2026-11-14，已将`origin/master`（6297701）合入`refactor/spatial-shell`，保留Shell焦点/取消/首帧/尺寸交互，并采用主线供给、Wine和制品策略。模型作为同Stage独立Entity，按真实实例/指针接入`MODEL_APPLICATION`输入仲裁，不进入窗口registry或平铺拓扑；Debug工作台增加模型测试页。回归发现并修复列间拆分接收带被同列重排抢先拦截，另修组合用例重复成员夹具；四项旧摘要准入测试迁移到主线的身份/地址/长度合同。Debug打包、43项JNI导出、模块边界、245项TODO及定向UI样式检查通过；下载29项、包管理78项、环境98项、目录88项、窗口652项及额外能力2项在本轮完成覆盖，失败项修订后只定向复跑通过。APK 96883069字节，已保留数据`--no-launch`安装。没有启动应用、Guest、注入或截图；模型/窗口隔离与最终头显光学仍待手测，Release/G0～G6不提升。前两次Shell提交已push，本次合并仅本地提交、未再次push。
 
-2026-11-14，无界桌面单工作区整理修复（已本地提交，未 push）：`ShellFrameLayout.visibleHorizontalBounds` 从实际绘制的边线/角标轮廓求可见水平范围（含 `.002m` 光晕余量，约 ±`.0533m`），TILED 列宽改为“可见包络与声明跨度取大”，`ShellRect` 不再包含 `.08m` 四角命中预留；普通窗可见间隙由约 `.14m`（框）/`.22m`（正文）回到名义 `.04m`。列间距求解改为“沿中间切向的有序不互穿 + 固定阅读眼点的观察间距（左右居中与中点三种参考，角差×最近眼距 ≥ `.04m`）”，用 `.02m` 前向扫描找首个可行区间再二分到 `.0001m`，无解返回 `NO_FEASIBLE_LAYOUT`；删除假设单调的旧二分与 `segmentDistance`。`ShellTiledRowGeometry.bodyOffsets` 缓存包络中心相对正文中心的偏移，投影与折叠动画共用同一事实。拖动目标改为 `Stack(column,index)`/`Swap(column)`：整行按最近列中心选目标，外侧四分之一交换、中央/近侧组合，纵向 `.04m` 死区加 `.02m` 迟滞，首帧候选直接由已提交计划求解。新增 `StackTiledMember` 与 `stackHeights`（两格步长上的等高 water-fill，尽量用满容量），显式组合会重新分配此前锁定的高度，22+22 格得到 10+10，容量不足明确拒绝。`ShellDragFeedback`（previewId/被拖成员/灰占位/暂隐）取代 `dragGhost` 与无消费者的 `previewMembers`：交换只给被拖落点灰面、其余真实窗让位；组合暂隐目标列正文与外壳（复用既有 `RACK_PREVIEW` 角色退役绘制/命中/遮挡租约，不最小化、不停放、不退役 Surface），双方目标槽显示灰面，应用后灰面保留到事务 IDLE 才退役。用户可见吸附改为两格 `.08m`：新增 `ShellSpanSnap` 由拖角释放与八个菜单按钮共用，`CELL_M`、产品界限、默认列宽与行带高度不变。背景点阵改为 `ShellSnapGrid` 的曲面横竖连续线（相位锚定工作参考、线宽 `.0015m`、采样 ≤`.04m`、16384 quad 预算），`ShellSnapSurface` 按几何键缓存，`ShellGridHighlight.topM` 改为正文顶边。验证：`:spatial-window-host:testDebugUnitTest` 634 项通过，`:app:assembleDebug` 与 `checkModuleBoundaries` 通过；APK 96537985 字节，SHA-256 `2a2734c3…`，已保留数据不启动安装到 PB331XPGL6150029G。未启动应用、未注入输入、未截图；首次拖动让位、极窄/极宽间隙、首尾直接互换、满高组合、8cm 吸附与线网格光学仍待用户手测。
+2026-11-14，无界桌面整理交互第二轮修复（已提交并push）：新增 `ReorderTiledMember`/`SplitTiledMember` 两个拓扑命令；同列重排只移动 `ShellSlot`，保留各成员高度、锁、共同宽与行焦点；拆列保留原列稳定 ID 与宽度，把被拆成员放进新列并让两侧重新填满各自容量（`stackHeights` 增加 `capacityLimit`，容量取剩余成员的实际标题/附件占用），单成员列拒绝拆列。拖放目标增加 `Reorder`/`Split`：来源列可见包络内按其它成员正文中心上下重排，包络外先判左右外沿与列间插缝，再判其它列的组合/交换；交换阈值从目标宽度四分之一改为越过中心一成宽（最多 10cm），纵向可操作范围改为整条行带。`shellDropFeedback` 改为按“候选是否真的改变内容尺寸”决定暂隐，交换/重排/拆列只给被拖落点线框。缩放改为固定对角：`ShellSpanAnchor` 同时提供草稿位姿与手势局部网格原点，`ShellSpanDraft` 改用真实合法物理范围，只拖一个轴就只动一条边；`ShellSpanSnap` 增加 `keepOriginal`，未编辑轴保持原跨度，编辑后只落偶数格；目标在拖动期间按量化步长选定并缓存，松手只提交已显示的那个 preview。整理落点改为圆角线框加真实标题与目标像素（`outlineOnly`），标题走 `registry.windows` 订阅；缩放期间背景换成以固定对角为原点、范围冻结的平面 8cm 网格。该提交交付时验证：`:app:assembleDebug`、`:spatial-window-host:compileDebugUnitTestKotlin`、`checkModuleBoundaries` 通过；APK 96572265 字节，SHA-256 `29a94562…`，已保留数据不启动安装到 PB331XPGL6150029G。Agent未运行 JVM 测试、未启动应用、未注入输入、未截图；用户随后总体反馈基本符合预期，新增回归用例及逐项手测不据此补记通过。
+
+2026-11-14，无界桌面单工作区整理修复（已提交并push）：`ShellFrameLayout.visibleHorizontalBounds` 从实际绘制的边线/角标轮廓求可见水平范围（含 `.002m` 光晕余量，约 ±`.0533m`），TILED 列宽改为“可见包络与声明跨度取大”，`ShellRect` 不再包含 `.08m` 四角命中预留；普通窗可见间隙由约 `.14m`（框）/`.22m`（正文）回到名义 `.04m`。列间距求解改为“沿中间切向的有序不互穿 + 固定阅读眼点的观察间距（左右居中与中点三种参考，角差×最近眼距 ≥ `.04m`）”，用 `.02m` 前向扫描找首个可行区间再二分到 `.0001m`，无解返回 `NO_FEASIBLE_LAYOUT`；删除假设单调的旧二分与 `segmentDistance`。`ShellTiledRowGeometry.bodyOffsets` 缓存包络中心相对正文中心的偏移，投影与折叠动画共用同一事实。拖动目标改为 `Stack(column,index)`/`Swap(column)`：整行按最近列中心选目标，外侧四分之一交换、中央/近侧组合，纵向 `.04m` 死区加 `.02m` 迟滞，首帧候选直接由已提交计划求解。新增 `StackTiledMember` 与 `stackHeights`（两格步长上的等高 water-fill，尽量用满容量），显式组合会重新分配此前锁定的高度，22+22 格得到 10+10，容量不足明确拒绝。`ShellDragFeedback`（previewId/被拖成员/灰占位/暂隐）取代 `dragGhost` 与无消费者的 `previewMembers`：交换只给被拖落点灰面、其余真实窗让位；组合暂隐目标列正文与外壳（复用既有 `RACK_PREVIEW` 角色退役绘制/命中/遮挡租约，不最小化、不停放、不退役 Surface），双方目标槽显示灰面，应用后灰面保留到事务 IDLE 才退役。用户可见吸附改为两格 `.08m`：新增 `ShellSpanSnap` 由拖角释放与八个菜单按钮共用，`CELL_M`、产品界限、默认列宽与行带高度不变。背景点阵改为 `ShellSnapGrid` 的曲面横竖连续线（相位锚定工作参考、线宽 `.0015m`、采样 ≤`.04m`、16384 quad 预算），`ShellSnapSurface` 按几何键缓存，`ShellGridHighlight.topM` 改为正文顶边。该提交交付时验证：`:spatial-window-host:testDebugUnitTest` 634 项通过，`:app:assembleDebug` 与 `checkModuleBoundaries` 通过；APK 96537985 字节，SHA-256 `2a2734c3…`，已保留数据不启动安装到 PB331XPGL6150029G。未启动应用、未注入输入、未截图；本段只记当时交付，交换阈值、目标线框与尺寸目标已由上面的第二轮修订替代，当前用户总体反馈不追认每项旧待验项通过。
 
 2026-11-14，无界桌面从单行扩展为多工作区折叠行带：新增 `ShellFoldLayout`，以每个工作区最大高度 `H_j` 生成连续分段曲面，焦点行正面，上方行绕下边界向用户倾斜、下方行绕上边界反向倾斜，行 pitch 按固定阅读眼点求解；同一行内窗口共享 pitch，窗口高度/缩放不参与 pitch。`ShellCurvedViewport.foldPoint` 按 `S(θ,t)` 生成位置和 `R_y(-θ)R_x(p)` 姿态；`ShellTilingLayout.reproject` 投影活动行邻域，fold 变化时重算 arcs，相邻行共享整条水平边界，OBB 只检查非相邻行。`ShellRowLanes` 负责可见行与半影标记；纵向渐隐复用横向第二邻列的窗口级 `ModelEdgeFade`（TOP/BOTTOM），行 alpha 保持 1。`ShellSceneController` 用 `ShellFoldBandState` 和 `ShellFrameScheduler.submitFold` 以同一 `ShellScalarMotion` 进度驱动整条行带，快速切换从当前 `foldState()` 接续；`cancelRowMotion`/`cancelFoldMotion` 按身份释放 lease。每行保留独立 focusU，点击相邻行只旋转该行，不换 `activeRow`，也不联动其它行；整理模式使用 `Select(keepActiveRow=true)`，同样禁止纵向移动。行切换复用已提交几何，只改 `activeRow`，避免重新求解尺寸和等待内容准备。区域底栏跟随最低可见行的 fold 下边界，并在绘制栈和遮挡优先级中固定排到业务窗口之前，后方应用不能覆盖或压暗底栏。`ModelHitPlanes` 增加矩形命中掩码：渐隐带只保留仍可见的正文带，整体低于不透明阈值的窗口不建碰撞，渐隐窗口也不再裁切后方窗口；自由窗重叠和底栏遮挡共用同一快速裁剪。window-host 全量单测通过；`:app:assembleDebug checkModuleBoundaries` 通过，Debug APK 96490141 字节、SHA-256 `4eb8eb06…`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未启动应用、未注入输入或截图，真实折叠观感、接缝、快速切换、渐隐亮度、底栏遮挡与实体点击待用户手测。
 
@@ -65,11 +84,11 @@
 
 ## 下一步
 
-1. 用户手测已安装的新 Debug（单工作区整理第二轮）：越过目标列中心少量距离即左右换位；上下组合后把上窗拖过下窗中心完成同列换位；把组合中的一窗拖到左右外沿或列间缝拆成独立列，并确认两侧恢复尽量满高；分别拖四角、单独只做横向或纵向移动，确认对角不动、目标边整格跳、线框上显示正确标题与目标像素；松手确认只在此后平滑回曲面，取消一次确认恢复。异常时保持设备连接，只读该次 `desktop_*`/`input_contact` 时间窗，不重放整套窗口矩阵。
+1. 用户手动启动本轮合并后的Debug，复用已有窗口检查整理/拆列/固定对角缩放没有回退；Debug工作台“模型测试”按需打开一个沙盘，检查选择普通窗释放模型操控、模型拖过窗口不投递正文输入、取消/最小化/退出不残留捕获。不要自动重放完整窗口或供给矩阵。
 2. 用户手测上一轮项：极窄与极宽相邻窗不再互相遮挡且普通宽度间隙一致；三列首尾可直接互换；满高双窗无需先缩小即可上下组合。
 3. 用户手测整理入口边框应落在真实输入焦点；点击另一成员应由 `submitRow` 平滑旋转焦点，拖动成员应跟手并出现吸附线网格，不再触发旧 `RuntimeShader` 闪退。
 4. 用户手动启动已安装Debug，验证四窗依次聚焦时每个第二邻列窗口的正文与标题栏同步边缘淡出、切走后立即恢复，不再依赖客户端出新帧。
 5. 用户手动启动已安装Debug，按原故障顺序验证：首页同位置首击、Firefox缩小后重开正文/外框一致、底部菜单完整项与右侧消失、确认点击居中。
 6. 首页若仍失败，只读该次`input_contact`关联日志（target/门控/投递/取消原因）与`desktop_center`结果，区分SDK目标、View投递、Compose消费和业务启动，不重放整套窗口矩阵。
 7. 拖角若仍回跳，先读该次`desktop_transition_repair`的committed/viewport字段与`resize_phase`，区分草稿、合法跨度求解与真实首帧失败；不清数据、不自动重试。
-8. 本轮改动已按行为分两次本地提交，未 push；合并主分支由用户确认后再进行。
+8. 本轮主线整合已完成Debug编译、受影响模块JVM回归及保留数据仅安装；合并提交留在当前分支本地，尚未再次push，也未将当前分支合回master。

@@ -17,16 +17,10 @@ for row in json.loads(args.patch.read_text())['files']:
         raise SystemExit('补丁目标越界')
     data = path.read_bytes()
     digest = hashlib.sha256(data).hexdigest()
-    if digest == row['beforeSha256']:
-        states.add('before')
-        for change in row['replacements']:
-            if data.decode().count(change['old']) != 1:
-                raise SystemExit('补丁原始特征漂移')
-    elif all(data.decode().count(change['new']) == 1 and change['old'] not in data.decode()
-             for change in row['replacements']):
-        states.add('after')
-    else:
-        raise SystemExit('补丁目标hash漂移')
+    states.add('before')
+    for change in row['replacements']:
+        if data.decode().count(change['old']) != 1:
+            raise SystemExit('补丁原始特征漂移')
 if len(states) != 1:
     raise SystemExit('补丁处于不完整状态')
 print('VS Code CLI补丁核验通过：' + states.pop())

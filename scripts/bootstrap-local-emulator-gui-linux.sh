@@ -39,8 +39,6 @@ PY
 )
 [[ "$version" == "${expected[0]}" ]] || \
     die "Weston version mismatch: expected=${expected[0]} actual=$version"
-[[ "$binary_sha" == "${expected[1]}" ]] || \
-    die "Weston binary SHA-256 mismatch: expected=${expected[1]} actual=$binary_sha"
 bwrap_version=$(bwrap --version | awk '{print $2}')
 python3 - "$GUI_STATE" "$version" "$binary_sha" "$bwrap_version" <<'PY'
 import json

@@ -558,6 +558,40 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("granted", state.granted).put("feedback", state.message ?: ""))
                 }
             }
+            "app_center_request_install", "app_center_capability_state", "app_center_capability_confirm" -> {
+                val graph = (requireContext().applicationContext as SpatialApplication).graph
+                graph.appScope.launch(Dispatchers.IO) {
+                    val body = JSONObject().put("schemaVersion", SCHEMA_VERSION)
+                        .put("operation", method).put("requestId", requestId)
+                    try {
+                        val controller = graph.storeController
+                        val workflow = checkNotNull(controller.additionalCapabilities)
+                        if (method == "app_center_request_install") {
+                            val appId = requireNotNull(extras?.getString("app_id"))
+                            require(com.zkwz.spatialstudio.pkgman.CandidateProfiles.all.any { it.appId == appId })
+                            val item = graph.catalog.store.value.discover.single { it.appId == appId }
+                            require(item.action == com.zkwz.spatialstudio.catalog.StoreAction.INSTALL)
+                            controller.requestInstall(item)
+                        }
+                        if (method == "app_center_capability_confirm") {
+                            val request = requireNotNull(extras?.getString("capability_request")).toLong()
+                            val state = workflow.snapshot.value
+                            check(state.request == request && state.phase == com.zkwz.spatialstudio.content.tools.CapabilityInstallPhase.CONFIRMATION)
+                            workflow.confirm(request)
+                        }
+                        val state = workflow.snapshot.value
+                        body.put("result", "ok").put("capabilityRequest", state.request)
+                            .put("capabilityPhase", state.phase.name).put("running", state.running)
+                            .put("requirements", JSONArray(state.requirements.map { row ->
+                                JSONObject().put("capability", row.capability).put("minVersion", row.minVersion)
+                            })).put("progressStage", state.progress.stage.name)
+                            .put("txPhase", controller.tx.value.phase)
+                    } catch (failure: Exception) {
+                        body.put("result", "failed").put("reason", failure.javaClass.simpleName)
+                    }
+                    writeResultAsync(result, body)
+                }
+            }
             "app_center_refresh", "app_center_icon_audit", "app_center_install", "app_center_update", "app_center_remove", "app_center_state", "app_center_open", "app_center_open_twice" -> {
                 val appId = extras?.getString("app_id") ?: "org.xfce.mousepad"
                 val graph = (requireContext().applicationContext as SpatialApplication).graph

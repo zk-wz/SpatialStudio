@@ -5,6 +5,10 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.time.LocalDate
 
+enum class EnvironmentCapability(val linePrefix: String) { GENERAL(""), WINE("wine=") }
+
+fun patchVersion(id: String): EnvironmentVersion = EnvironmentVersion.parse(id.removePrefix("wine-"))
+
 /** Canonical YYMMDD[-N] version, shared by patch identity and environment state. */
 class EnvironmentVersion private constructor(
     val value: String,
@@ -33,15 +37,43 @@ class EnvironmentVersion private constructor(
         }
 
         /** Format validation only; callers additionally verify file type, supported version and Host state. */
-        fun parseVersionFile(bytes: ByteArray): EnvironmentVersion? {
+        fun parseVersionFile(bytes: ByteArray, capability: EnvironmentCapability = EnvironmentCapability.GENERAL): EnvironmentVersion? {
             if (bytes.size > 512) return null
             return try {
                 val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
                 val lines = text.split('\n')
-                if (lines.size != 4 || lines[0] != CHINESE_NOTICE || lines[1] != ENGLISH_NOTICE || lines[3].isNotEmpty()) null
-                else parse(lines[2])
+                if (lines.size < 4 || lines[0] != CHINESE_NOTICE || lines[1] != ENGLISH_NOTICE ||
+                    lines.last().isNotEmpty()) null
+                else if (capability == EnvironmentCapability.GENERAL) parse(lines[2])
+                else lines.drop(2).filter { it.startsWith(capability.linePrefix) }.singleOrNull()
+                    ?.removePrefix(capability.linePrefix)?.let(::parse)
             } catch (_: Exception) { null }
+        }
+
+        /** Preserve every unrelated line byte-for-byte; publication is still atomic at file level. */
+        fun updateVersionLine(bytes: ByteArray, capability: EnvironmentCapability, target: EnvironmentVersion,
+            append: Boolean = false): ByteArray {
+            require(bytes.size <= 512)
+            val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
+            val lines = text.split('\n').toMutableList()
+            require(lines.size >= 4 && lines[0] == CHINESE_NOTICE && lines[1] == ENGLISH_NOTICE && lines.last().isEmpty())
+            if (capability == EnvironmentCapability.GENERAL) {
+                require(parseVersionFile(bytes, capability) != null)
+                lines[2] = target.value
+            } else {
+                val indices = lines.indices.filter { it >= 2 && lines[it].startsWith(capability.linePrefix) }
+                require(indices.size <= 1)
+                if (indices.isEmpty()) {
+                    require(append)
+                    lines.add(lines.lastIndex, capability.linePrefix + target.value)
+                } else {
+                    require(!append && parseVersionFile(bytes, capability) != null)
+                    lines[indices.single()] = capability.linePrefix + target.value
+                }
+            }
+            return lines.joinToString("\n").toByteArray(Charsets.UTF_8).also { require(it.size <= 512) }
         }
     }
 }

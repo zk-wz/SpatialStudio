@@ -1,19 +1,32 @@
 # 应用中心开发环境搭建
 
+制品策略遵循[制品检查规则](ARTIFACT-VALIDATION.md)：只有补丁下载后比较APK固定摘要；普通应用制作、上传和安装不签名、不验签、不做哈希比较。旧GitCode应用包无需重传。
+
 本指南用于从 GitCode 恢复应用安装包，并搭建 Debug 客户端使用的本地服务。GitCode 发布与维护按[制品管理指南](GITCODE.md)执行。所有命令从项目根目录的 WSL2/Linux Bash 执行，本机参数写入不提交的 `spatialstudio.local.toml`。
 
 ## 分发方式
 
-开发机从 GitCode 下载固定版本的完整安装包；头显使用编译内置的应用清单；点击安装后向本地目录服务请求签名下载信息，再从独立 HTTPS 文件服务下载。每个应用或套件提供一个包含完整依赖的 `tar.gz`，LibreOffice 三个入口共用一个套件包。
+开发机从 GitCode 下载固定版本的完整安装包；头显使用编译内置的应用清单；点击安装后向本地目录服务请求下载信息，再从独立 HTTPS 文件服务下载。每个应用或套件提供一个包含完整依赖的 `tar.gz`，LibreOffice 三个入口共用一个套件包。
 
 ```mermaid
 flowchart LR
     GitCode[GitCode 安装包] -->|开发机下载| Files[本地 HTTPS 文件服务]
-    Client[Debug 客户端] -->|点击安装后请求签名链接| Catalog[本地签名目录服务]
+    Client[Debug 客户端] -->|点击安装后请求下载链接| Catalog[本地目录服务]
     Client -->|下载完整安装包| Files
 ```
 
-客户端清单决定安装目标、启动方式和审核状态，目录服务提供匹配版本的签名下载信息。本地开发 CA 仅用于 Debug；正式分发规划见[服务设计](../../AppCenterServer/docs/plan.md)。
+客户端清单决定安装目标、启动方式和审核状态，目录服务提供匹配版本的下载信息。本地开发 CA 仅用于 Debug；正式分发规划见[服务设计](../../AppCenterServer/docs/plan.md)。
+
+## Windows游戏与前置能力
+
+植物大战僵尸融合版4.1采用正常应用下载条目，位于“全部”和“游戏”，使用游戏自带图标。应用配方的prerequisites声明Wine最低版本；客户端检查当前Wine是否满足应用要求及APK所选Wine目标。没有满足时，首次点击安装只弹出额外能力确认，确认后顺序安装Wine并提示请勿关闭，完成后关闭弹窗；再次点击安装才进行游戏包事务。系统首次初始化只安装通用补丁，不安装Wine。
+
+Wine独立补丁由versions/wine-patches.json选择，制品命名wine-environment-patch-日期版本.tar；普通APK只编入固定下载和进度清单，不打包Wine或游戏负载。Wine与通用版本保存在同一版本文件的不同位置，各自读取、检查和更新自己的行，使用独立Host连续性记录；升级不覆盖另一条能力的版本。
+
+游戏包不携带Wine、prefix或存档；普通卸载不清除用户数据。已有用户测试prefix保留，通用spatial-wine入口在普通用户范围使用或首次创建prefix。无性能采样入口及当前加载卡顿状态互不等同，不因为包制作完成标记性能已解决。维护与构造见[能力交付](../research/wine-capability-delivery.md)和[补丁制作](PATCH-AND-APK-BUILD.md)。
+
+需要跨安装保留融合版进度时，保存实际Wine prefix中drive_c/users/spatialdesktop/AppData/LocalLow/LanPiaoPiao/PlantsVsZombiesRH下的playerData.json及GardenUnifiedData.json。项目本机持久备份放user-backups/pvz-fusion/，已由Git忽略，不参与临时文件、下载或构建缓存清理；每份记录来源应用包及prefix，普通版与独立验证版进度分别保留。恢复前确认目标实际使用的prefix并退出游戏，仅恢复选定存档文件，不清空Linux或Wine环境；本机路径细节以备份目录的backup.json和RESTORE.txt为准。
+
 
 ## 应用更新归属
 
@@ -38,7 +51,7 @@ python3 AppCenterServer/scripts/service.py start
 python3 AppCenterServer/scripts/service.py status
 ```
 
-首次启动自动从示例创建不提交的 `spatialstudio.local.toml`，生成本机目录信任与开发 TLS 证书。目录和文件服务即使没有应用元数据或安装包也可就绪；启动检查逐行列出缺包应用的包名及补下载命令，缺包只记警告。回环地址用于USB调试时，启动还会自动恢复Windows回环转发和头显反向端口，从头显实际请求HTTP/HTTPS健康、已有签名目录及版本直链，并对可用安装包做1字节Range检查；全部通过才报告 `device_ready=true`。设备不在线或访问失败时命令非零退出，已运行的主机服务保留，USB守护继续等待连接恢复。
+首次启动自动从示例创建不提交的 `spatialstudio.local.toml`，生成开发 TLS 证书。目录和文件服务即使没有应用元数据或安装包也可就绪；启动检查逐行列出缺包应用的包名及补下载命令，缺包只记警告。回环地址用于USB调试时，启动还会自动恢复Windows回环转发和头显反向端口，从头显实际请求HTTP/HTTPS健康、已有应用目录及版本直链，并对可用安装包做1字节Range检查；全部通过才报告 `device_ready=true`。设备不在线或访问失败时命令非零退出，已运行的主机服务保留，USB守护继续等待连接恢复。
 
 默认目录地址为 `http://127.0.0.1:14221`，文件地址为 `https://127.0.0.1:14222`。本机参数按[配置指南](CONFIGURATION.md)修改；修改监听地址、端口或证书后重启服务。头显通过 USB 反向端口连接；需要大包走局域网时，调整文件服务监听地址及 `appcenter_files.device_base_url`，使用匹配主机的证书并开放端口。
 
@@ -60,14 +73,14 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package firefox --package m
 python3 AppCenterServer/scripts/bootstrap-local.py --all
 ```
 
-指定其它公开批次时加 `--manifest AppCenterServer/bootstrap/<清单>.json`；启动缺包检查也可加同一 `--manifest`。工具支持 Range 续传，逐个校验所选合集的整体及成员，成功后原子公开文件，并生成该批次的本机签名元数据。未选择的应用可以继续缺包，每款各输出一行警告。新开发机不需要原发布者私钥，下载命令不会上传任何制品。
+指定其它公开批次时加 `--manifest AppCenterServer/bootstrap/<清单>.json`；启动缺包检查也可加同一 `--manifest`。工具支持 Range 续传，逐个下载并处理所选合集及归档成员，成功后原子公开文件，并生成该批次的本机元数据。未选择的应用可以继续缺包，每款各输出一行警告。新开发机不需要原发布者私钥，下载命令不会上传任何制品。
 
 | 路径 | 内容 |
 |---|---|
 | `downloads/appcenter/bootstrap-cache/` | 所选包的下载缓存与续传文件 |
 | `downloads/appcenter/packages/<releaseId>/` | 已校验的 HTTPS 安装包 |
-| `downloads/appcenter/catalog/releases/<releaseId>/` | 本机签名目录及逐应用安装响应 |
-| `.secrets/` | 持久凭据、签名密钥与开发证书；服务状态仍在 `tmp/` |
+| `downloads/appcenter/catalog/releases/<releaseId>/` | 本机目录及逐应用安装响应 |
+| `.secrets/` | 持久凭据、Android签名材料与开发证书；服务状态仍在 `tmp/` |
 
 所选包的下载缓存和 HTTPS 文件各占一份空间，上述生成目录均不进入 Git。仅复用已有缓存或其它项目内批次时，仍明确指定下载目标：
 
@@ -78,13 +91,13 @@ python3 AppCenterServer/scripts/bootstrap-local.py --package imv --reuse-dir "do
 
 ### 3. 运行期间补包
 
-服务保持运行时，直接重复 `--package <包名>` 命令。新增签名发布与完整安装包会被后续请求自动识别，无需重启服务或重建同一来源的客户端。客户端下次点击安装即可重新请求；只有版本、底座和签名匹配的安装包才会真正安装。切换来源 ID、地址或证书仍需更新配置并重新构建客户端。
+服务保持运行时，直接重复 `--package <包名>` 命令。新增目录发布与完整安装包会被后续请求自动识别，无需重启服务或重建同一来源的客户端。客户端下次点击安装即可重新请求；只有版本与底座匹配的安装包才会真正安装。切换来源 ID、地址或证书仍需更新配置并重新构建客户端。
 
-应用未提供、所需版本不存在或下载返回 404/410 时显示“应用缺失”；无法访问目录/文件服务或服务返回错误时显示“尝试访问应用服务失败”；签名和完整性错误保持独立校验失败，不隐藏应用条目。
+应用未提供、所需版本不存在或下载返回 404/410 时显示“应用缺失”；无法访问目录/文件服务或服务返回错误时显示“尝试访问应用服务失败”；传输或归档格式错误单独报告，不隐藏应用条目。
 
 ### 4. 构建并连接 Debug 客户端
 
-APK编译不读取本机发布目录及其签名或应用包，不要求启动应用服务、下载应用合集或同步发布目录的环境版本。Debug仅生成公开信任、来源配置和指定下载域CA；网络下载与实际安装时继续验证完整性、签名、精确版本和兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)编入已发布的环境补丁下载清单，不制作或下载补丁成品。构建规则见[补丁制作与APK构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
+APK编译不读取本机发布目录及其签名或应用包，不要求启动应用服务、下载应用合集或同步发布目录的环境版本。Debug仅生成来源配置和指定下载域CA；网络下载与实际安装不验签或比较内容摘要，继续处理精确版本和兼容性。默认构建读取[当前构建输入](../../AppCenterServer/apps/defaults.json)选择客户端清单，按[补丁配置](../../versions/environment-patches.json)编入已发布的环境补丁下载清单，不制作或下载补丁成品。构建规则见[补丁制作与APK构建](PATCH-AND-APK-BUILD.md)。连接头显后执行：
 
 ```bash
 source scripts/lib/linux-common.sh
@@ -125,7 +138,7 @@ python3 AppCenterServer/scripts/service.py status
 
 启动失败时区分 `host catalog/files` 与 `device_ready=false`：前者表示主机服务情况，后者表示头显访问未通过。设备离线或未授权时恢复USB调试连接，守护会自动重试；不需要卸载APK或重新初始化Linux。只需手动修复链路时可运行 `python3 AppCenterServer/scripts/device.py`，仅检查时加 `--check-only`。
 
-显示“应用缺失”时，按启动警告及 `--list` 补下载对应包，并核对公开批次与 APK 要求的版本。补包不需要重启服务。TLS 或签名密钥不完整、配置无效和端口冲突仍需修正，不能用缺包警告代替有效的传输与信任配置。
+显示“应用缺失”时，按启动警告及 `--list` 补下载对应包，并核对公开批次与 APK 要求的版本。补包不需要重启服务。TLS 配置不完整、配置无效和端口冲突仍需修正，不能用缺包警告代替有效的传输配置。
 
 修改服务代码或制品后，按需执行：
 

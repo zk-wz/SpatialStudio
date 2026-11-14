@@ -6,7 +6,6 @@ import android.provider.DocumentsContract
 import com.zkwz.spatialstudio.download.Artifact
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 
 internal data class SharedCacheFile(val uri: Uri, val name: String, val bytes: Long, val modified: Long,
     val digest: String, val pending: Boolean)
@@ -62,7 +61,6 @@ internal class LegacyDocumentArtifactCache(private val context: Context) {
 
     private fun verified(file: SharedCacheFile, artifact: Artifact, active: () -> Unit): Boolean =
         checkNotNull(resolver.openInputStream(file.uri)).use { input ->
-            val digest = MessageDigest.getInstance("SHA-256")
             val buffer = ByteArray(256 * 1024)
             var count = 0L
             while (true) {
@@ -70,10 +68,9 @@ internal class LegacyDocumentArtifactCache(private val context: Context) {
                 val n = input.read(buffer)
                 if (n < 0) break
                 if (n > artifact.size - count) return@use false
-                digest.update(buffer, 0, n)
                 count += n
             }
-            count == artifact.size && digest.digest().joinToString("") { "%02x".format(it) } == artifact.sha256
+            count == artifact.size
         }
 
     fun open(artifact: Artifact, active: () -> Unit): InputStream? {

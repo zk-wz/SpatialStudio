@@ -25,7 +25,6 @@ private val statusResources = mapOf(
     "应用入口已变更或不可用，请刷新后重试" to R.string.status_entry_changed,
     "无法启动 Linux 会话，请重试" to R.string.status_session_failed,
     "无法准备应用运行环境，请重试" to R.string.status_provision_failed,
-    "无法准备软件签名密钥，请重试" to R.string.status_keyring_failed,
     "无法准备图形环境，请重试" to R.string.status_gpu_failed,
     "无法完成启动请求，请检查运行时状态后重试" to R.string.status_launch_failed,
     "启动请求已发送，请在运行中查看窗口" to R.string.status_launch_sent,

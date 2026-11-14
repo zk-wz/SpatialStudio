@@ -48,7 +48,7 @@ else
   fi
   CC="gcc"
   CFLAGS=(-O2 -std=c11 -Wall -Wextra)
-  LIBS=(-lalpm)
+  LIBS=(-lalpm -larchive)
 fi
 
 "$CC" "${CFLAGS[@]}" -o "$BUILD_DIR/package-service" "$SRC" "${LIBS[@]}"

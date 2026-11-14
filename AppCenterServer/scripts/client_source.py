@@ -1,8 +1,7 @@
 """应用合集下载恢复时核对发布来源；不参与 APK 编译。"""
 
 IDENTITY_FIELDS = ('appId', 'desktopId', 'packageName', 'version', 'launchProfileId')
-BUNDLE_FIELDS = ('runtimeId', 'architecture', 'rootfsVersion', 'environmentVersion',
-                 'repositorySha256', 'repositorySignatureSha256')
+BUNDLE_FIELDS = ('runtimeId', 'architecture', 'rootfsVersion')
 
 
 def validate_client_source(catalog, registry, baseline):
@@ -21,6 +20,10 @@ def validate_bundle_source(manifest, row, catalog, registry):
     if (any(manifest[k] != catalog[k] for k in BUNDLE_FIELDS)
             or any(manifest[k] != row[k] for k in ('packageName', 'version'))):
         raise ValueError('合集应用或APK基线/数据库不匹配')
+    from pathlib import Path
+    import json
+    known = json.loads((Path(__file__).resolve().parents[2] / 'versions/environment-patches.json').read_text())['knownVersions']
+    if manifest['environmentVersion'] not in known: raise ValueError('应用合集环境版本不在支持范围')
     packages = {p['name']: p for p in manifest['packages']}
     policy = packages.get(registry['entryPolicy']['packageName'])
     if policy is None or policy['version'] != registry['entryPolicy']['version']:

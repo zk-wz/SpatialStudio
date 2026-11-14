@@ -27,7 +27,7 @@ Arch 与 Ubuntu 使用同一个初始化入口，复用全局 Android SDK/NDK、
 
 ### 构建 Debug APK
 
-APK仅编入固定rootfs的国内镜像及所选最终环境补丁清单。rootfs依次尝试南大、北外、哈工大及GitCode保底，全部使用固定大小和SHA-256；补丁直接下载已发布成品。制作与发布见[补丁指南](docs/guides/PATCH-AND-APK-BUILD.md)，分卷见[GitCode规范](docs/guides/GITCODE.md)，运行验收见[Phase 8](docs/progress/phases/phase-8.md)。首次缺少ARM编译依赖时显式执行`bash scripts/prepare-arm-sysroot-linux.sh`；已有成品清单及工具链直接复用，不制作补丁。Debug编译打包与模块边界检查使用：
+APK仅编入固定rootfs的国内镜像及所选最终环境补丁清单。rootfs依次尝试南大、北外、哈工大及GitCode保底，使用固定来源记录；只有补丁下载后比较APK固定摘要，其他资源不验签或比较哈希；补丁直接下载已发布成品。制作与发布见[补丁指南](docs/guides/PATCH-AND-APK-BUILD.md)，分卷见[GitCode规范](docs/guides/GITCODE.md)，运行验收见[Phase 8](docs/progress/phases/phase-8.md)。首次缺少ARM编译依赖时显式执行`bash scripts/prepare-arm-sysroot-linux.sh`；已有成品清单及工具链直接复用，不制作补丁。Debug编译打包与模块边界检查使用：
 
 ```bash
 source scripts/lib/linux-common.sh

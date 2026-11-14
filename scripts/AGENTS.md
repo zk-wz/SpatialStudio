@@ -1,5 +1,7 @@
 # scripts/ 命令行管线约定
 
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
 ## 执行授权
 
 - 遵循[根目录第 4.1 节](../AGENTS.md#41-默认静态修改构建和安装测试由用户进行)：默认完成静态分析、修改、Debug 构建和安装，再交用户手动启动和测试；安装使用 `./scripts/install-linux.sh --configuration Debug --no-launch`，不自动启动应用。只有当前会话明确授权 Agent 测试，才运行主机或设备测试、smoke、探针、benchmark、应用启动和取证；下文流程与预算仅在已授权范围内适用。
@@ -76,6 +78,7 @@ PRoot netlink回归在外层安装真实seccomp ERRNO策略，分别拒绝AF_NET
 ## 当前设备入口
 
 GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 制品管理](../docs/guides/GITCODE.md)执行。
+
 
 - Debug management_resize只选择已绑定管理主面板，经:spatial-window-host的PICO适配器请求物理像素尺寸；回执只证明调用完成，必须读取management_windows并查看management_capture核对实际边界、列数及布局，不操作Linux或媒体窗口。
 
@@ -160,7 +163,9 @@ GitCode 固定输入的发布命名、上传、引用和清理统一按[GitCode 
 
 `test-renderer-sync-linux.sh`链接生产同步实现，检查真实FD的超时、就绪、挂断及无效描述符，以及缓存同步瞬态重试和永久错误；Debug构建入口执行，不能替代GPU真机同步检查。
 
+
 ### 真机验证次数与窗口预算
+
 
 - 本节仅约束当前会话已明确授权的 Agent 测试；未获授权时不复现、不启动应用、不运行测试，完成静态检查、构建及仅安装后交用户手动测试。应用降级、最终交付版本和 Gate 的证据要求不构成自动测试授权。
 - 应用故障先按根规范确定目标设备与运行架构的支持范围；只采集能区分具体底层错误和宿主能力限制的证据。已有证据明确缺少能力时标受限并结束该范围的实验，不把启动成功作为继续修改或开窗的强制目标；用户接受降级并改变配置后，仍须实际验证该配置的运行行为。
@@ -255,3 +260,6 @@ PRoot生命周期回归使用 `bash scripts/test-proot-seccomp-linux.sh --suite 
 rootfs及补丁下载由Host下载器负责，首次rootfs下载独占初始化传输队列，本地解包复制时开始预取补丁，前一包安装与后续下载可并行；Guest安装保持单PRoot及串行写入。完整下载、分卷组装和摘要校验后才使用本地签名file仓库，不执行-Sy/-Su/-Syu、远程镜像回退或自动取钥。缺包/依赖/公钥或后置检查失败即停，不自动回滚或恢复旧环境。
 
 - build-gpuclients-linux.sh同时编译guest-render-demo，源文件、common.h或构建助手变化时更新；校验AArch64及动态依赖，只将该fixture复制到app/build/generated/render-demo-assets，Gradle仅Debug打包。编译不启动Guest或执行GPU验证，不能把产物生成标为已运行。
+
+
+独立初始化Debug可用-PinitializationGate=true、-PinitializationGateId=initialization.<用途>及可选-PinitializationGateLabel指定并存身份与名称；仍使用--apk和--no-launch仅安装。已有失败实例保留，不为再次手测删除pending、改写版本或清数据；新增实例在安装前确认包名不存在。

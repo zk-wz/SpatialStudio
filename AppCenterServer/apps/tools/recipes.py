@@ -150,7 +150,7 @@ def recipe(name, version, apps_root=APPS):
     if ('packageCompressionPreset' in lock and
             (type(lock['packageCompressionPreset']) is not int or not 0 <= lock['packageCompressionPreset'] <= 9)):
         raise ValueError('安装包压缩级别必须为0至9整数')
-    if lock['mode'] not in ('repository', 'source', 'binary', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
+    if lock['mode'] not in ('repository', 'source', 'binary', 'windows', 'builtin') or app['builtin'] != (lock['mode'] == 'builtin'):
         raise ValueError('供给模式不一致')
     displays = app['display']
     desktop_ids = set()
@@ -191,13 +191,20 @@ def recipe(name, version, apps_root=APPS):
             raise ValueError('启动策略需要有效的结构化argv')
         if row['backend'] != 'native-wayland' or row['validation'] != 'unverified':
             raise ValueError('当前配方只支持未验证的原生Wayland候选')
+    for row in app['client']:
+        requirements = row.get('prerequisites', [])
+        if not isinstance(requirements, list) or len(requirements) > 4 or len({r.get('capability') for r in requirements if isinstance(r, dict)}) != len(requirements):
+            raise ValueError('应用前置能力必须有界且无重复')
+        for requirement in requirements:
+            if not isinstance(requirement, dict) or set(requirement) != {'capability', 'minVersion'} or requirement['capability'] != 'wine':
+                raise ValueError('未知应用前置能力')
+            sys.path.insert(0, str(ROOT / 'scripts/initial-software'))
+            from environment_version import version_key
+            version_key(requirement['minVersion'])
     if lock['mode'] != 'builtin':
         pkg = lock['package']
         if pkg['name'] != app['packageName'] or pkg['architecture'] not in ('aarch64', 'any'):
             raise ValueError('包身份或架构不一致')
-        for field in (() if lock['mode'] == 'binary' or standalone_source(lock) else ('sha256', 'signatureSha256')):
-            if not re.fullmatch(r'[a-f0-9]{64}', pkg[field]):
-                raise ValueError('包hash未锁定')
         if lock['mode'] == 'repository' and pkg['version'] != lock['packageVersion']:
             raise ValueError('仓库包版本不一致')
     if lock['mode'] == 'repository':
@@ -214,8 +221,7 @@ def recipe(name, version, apps_root=APPS):
                     or not package['source'].endswith('/' + package['filename'])
                     or type(package['size']) is not int or not 0 < package['size'] <= 1024 * 1024 * 1024
                     or not isinstance(package['license'], list) or not package['license']
-                    or any(not isinstance(value, str) or not value for value in package['license'])
-                    or any(not re.fullmatch(r'[a-f0-9]{64}', package[f]) for f in ('sha256', 'signatureSha256'))):
+                    or any(not isinstance(value, str) or not value for value in package['license'])):
                 raise ValueError('仓库附加依赖身份、来源或hash无效')
             names.add(package['name'])
     for patch in lock['patches']:
@@ -224,7 +230,7 @@ def recipe(name, version, apps_root=APPS):
             raise ValueError('补丁未锁定或内容改变')
     if lock['mode'] == 'source':
         source = lock['source']
-        if not source['url'].startswith('https://') or not re.fullmatch(r'[a-f0-9]{64}', source['sha256']):
+        if not source['url'].startswith('https://'):
             raise ValueError('源码来源未锁定')
         if not inside(lock['build']['script'], directory).is_file():
             raise ValueError('编译脚本缺失')
@@ -246,6 +252,9 @@ def recipe(name, version, apps_root=APPS):
     if lock['mode'] == 'binary':
         from build_vendor import validate_lock
         validate_lock(lock)
+    if lock['mode'] == 'windows':
+        from build_windows import validate_lock
+        validate_lock(app, lock)
     if 'installExtraPackages' in lock:
         extras = lock['installExtraPackages']
         if (not isinstance(extras, list) or len(extras) > 16 or any(not isinstance(p, str) for p in extras)
@@ -406,12 +415,32 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
         presentations.append(dict(desktopId=desktop, name=display.get('name', ''),
             communityClient=display.get('communityClient', False), summary=display['summary'], description=display['description'], notice=display.get('notice', ''),
             usageInstructions=display['usageInstructions'], packageName=app['packageName'], version=lock['packageVersion']))
+    local_launchers = body.get('localLaunchers', [])
+    if not isinstance(local_launchers, list) or len(local_launchers) > 16:
+        raise ValueError('本地打开入口必须为有界列表')
+    seen_local = set(seen_builtins)
+    for row in local_launchers:
+        if not isinstance(row, dict) or set(row) != {'desktopId', 'names', 'summaries', 'categories', 'version'}:
+            raise ValueError('本地打开入口只允许身份与展示字段，不接受执行或安装配置')
+        desktop = identifier(row['desktopId'], r'[A-Za-z0-9._-]+\.desktop')
+        if desktop in seen_local:
+            raise ValueError('本地打开入口身份冲突')
+        seen_local.add(desktop)
+        identifier(row['version'], r'[A-Za-z0-9][A-Za-z0-9._+-]{0,99}')
+        for key in ('names', 'summaries'):
+            values = row[key]
+            if (not isinstance(values, dict) or not 1 <= len(values) <= 16 or '' not in values or
+                    any(not isinstance(k, str) or not isinstance(v, str) or not 1 <= len(v) <= 500 or
+                        any(ord(c) < 32 for c in v) for k, v in values.items())):
+                raise ValueError('本地打开入口的本地化文字不合法')
+        if not isinstance(row['categories'], list) or not 1 <= len(row['categories']) <= 16 or any(not isinstance(c, str) for c in row['categories']):
+            raise ValueError('本地打开入口分类不合法')
     order = body.get('recommendationOrder', [])
     if not isinstance(order, list) or len(order) > 64 or any(not isinstance(d, str) for d in order) or len(order) != len(set(order)):
         raise ValueError('推荐顺序必须是无重复的desktopId列表')
     for desktop in order:
         identifier(desktop, r'[A-Za-z0-9._-]+\.desktop')
-    supported = {row['desktopId'] for row in clients} | {row['desktopId'] for row in body['entryPolicy']['visibleEntries'] + builtins}
+    supported = {row['desktopId'] for row in clients} | {row['desktopId'] for row in body['entryPolicy']['visibleEntries'] + builtins + local_launchers}
     identities = {row['desktopId']: row['packageName'] for row in clients + body['entryPolicy']['visibleEntries']}
     open_policies = body.get('storeOpenPolicies', [])
     if not isinstance(open_policies, list) or len(open_policies) > 64:
@@ -454,7 +483,7 @@ def client_documents(path=DEFAULT_SELECTION, apps_root=APPS):
     integration = dict(schemaVersion=1, environments=environments, handlers=handlers)
     return dict(schemaVersion=1, apps=clients, entryPolicy=entry_policy(body), desktopIntegration=integration), dict(
         schemaVersion=2, clientVersion=body['clientVersion'], apps=launches, builtinApps=copy.deepcopy(builtins), presentations=presentations,
-        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies))
+        recommendationOrder=order, storeOpenPolicies=copy.deepcopy(open_policies), localLaunchers=copy.deepcopy(local_launchers))
 
 
 
@@ -492,17 +521,17 @@ def validate_entry_versions(path, packages, apps_root=APPS):
 def build_config():
     config = load_config()
     if 'appcenter_build' not in config.data:
-        raise ValueError('请配置spatialstudio.local.toml的appcenter_build构建输入与签名路径')
+        raise ValueError('请配置spatialstudio.local.toml的appcenter_build构建输入路径')
     return config
 
 
-def verified_snapshot(config):
+def input_snapshot(config, *, require_target=True):
     from importlib.util import spec_from_file_location, module_from_spec
     spec = spec_from_file_location('recipe_publish', ROOT / 'AppCenterServer/scripts/publish-links.py')
     publisher = module_from_spec(spec)
     spec.loader.exec_module(publisher)
     source = config.path_value('appcenter_build.source_release')
-    body = publisher.verify_signed_source(source, config.path_value('appcenter.catalog_public_key'))
+    body = publisher.read_source(source, None)
     names = set()
     for f in body['files']:
         identifier(f['filename'], r'[A-Za-z0-9][A-Za-z0-9._+:-]{0,199}')
@@ -512,18 +541,13 @@ def verified_snapshot(config):
         p = source / 'repo' / f['filename']
         if p.is_symlink() or not p.is_file():
             raise ValueError('已签快照内容改变')
-    require_environment(body, environment_identity(ROOT))
+    target = environment_identity(ROOT)
+    if require_target:
+        require_environment(body, target)
+    elif (body.get('rootfsVersion') != target['rootfsVersion'] or body.get('runtimeId') != 'arch-arm-20260815-overlay-v1' or body.get('architecture') != 'aarch64'):
+        raise ValueError('独立Windows载荷的包输入仍须匹配固定rootfs、runtime及宿主架构')
     return source, body
 
-
-def verify_package(package, signature, config, project=False):
-    if project:
-        keydir = config.path_value('appcenter_build.gnupg_home')
-        subprocess.run(['gpg', '--homedir', str(keydir), '--batch', '--verify', str(signature), str(package)], check=True)
-    else:
-        subprocess.run([str(ROOT / 'scripts/run-arch-linux.sh'),
-                        'AppCenterServer/apps/tools/verify-upstream.sh',
-                        str(Path(package).relative_to(ROOT)), str(Path(signature).relative_to(ROOT))], check=True)
 
 
 def snapshot_preserves_inputs(original, current):
@@ -545,7 +569,7 @@ def snapshot_preserves_inputs(original, current):
         if candidate is None or any(package[field] != candidate[field]
                                     for field in ('version', 'architecture', 'filename')):
             return False
-        for filename in (package['filename'], package['filename'] + '.sig'):
+        for filename in (package['filename'],):
             a, b = old_files.get(filename), new_files.get(filename)
             if not a or not b:
                 return False

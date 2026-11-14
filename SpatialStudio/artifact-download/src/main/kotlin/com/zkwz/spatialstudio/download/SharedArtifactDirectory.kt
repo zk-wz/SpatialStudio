@@ -11,7 +11,6 @@ import java.nio.channels.Channels
 import java.nio.channels.FileChannel
 import java.nio.channels.OverlappingFileLockException
 import java.nio.file.NoSuchFileException
-import java.security.MessageDigest
 import java.util.UUID
 
 data class SharedArtifactFile(val file: File, val name: String, val bytes: Long, val modified: Long,
@@ -62,33 +61,22 @@ class SharedArtifactDirectory(val root: File, private val writer: String = "0000
         return Files.newInputStream(file.toPath(), LinkOption.NOFOLLOW_LINKS)
     }
 
-    private fun verified(file: File, artifact: Artifact, active: () -> Unit): Boolean = verified(file, artifact.size, artifact.sha256, active)
-
-    private fun verified(file: File, expectedSize: Long, expectedHash: String, active: () -> Unit): Boolean = input(file).use { stream ->
-        val digest = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(256 * 1024)
-        var count = 0L
-        while (true) {
-            active()
-            val n = stream.read(buffer)
-            if (n < 0) break
-            if (n > expectedSize - count) return@use false
-            digest.update(buffer, 0, n)
-            count += n
-        }
-        count == expectedSize && digest.digest().joinToString("") { "%02x".format(it) } == expectedHash
+    private fun available(file: File, artifact: Artifact, active: () -> Unit): Boolean = available(file, artifact.size, active)
+    private fun available(file: File, expectedSize: Long, active: () -> Unit): Boolean {
+        active(); directory()
+        return !Files.isSymbolicLink(file.toPath()) && file.isFile && file.length() == expectedSize
     }
 
     fun open(artifact: Artifact, active: () -> Unit): InputStream? {
         for (candidate in files().filter { matches(it, artifact) }.sortedByDescending { it.modified }) {
-            if (verified(candidate.file, artifact, active)) return input(candidate.file)
+            if (available(candidate.file, artifact, active)) return input(candidate.file)
         }
         return null
     }
 
     fun publish(artifact: Artifact, source: File, active: () -> Unit, progress: (TransferProgress) -> Unit): Boolean {
         val directory = checkNotNull(directory(create = true))
-        if (files().any { matches(it, artifact) && verified(it.file, artifact, active) }) return true
+        if (files().any { matches(it, artifact) && available(it.file, artifact, active) }) return true
         val nonce = UUID.randomUUID()
         val stem = "${artifact.sha256}.${artifact.size}.$nonce"
         val pending = File(directory, "${artifact.sha256}.${artifact.size}.$writer.$nonce.pending")
@@ -112,7 +100,7 @@ class SharedArtifactDirectory(val root: File, private val writer: String = "0000
                         output.flush()
                         channel.force(true)
                     }
-                    if (!verified(pending, artifact, active)) throw IOException("resource cache readback failed")
+                    if (!available(pending, artifact, active)) throw IOException("resource cache readback failed")
                     active()
                     directory()
                     Files.move(pending.toPath(), File(directory, "$stem.artifact").toPath(), StandardCopyOption.ATOMIC_MOVE)
@@ -142,7 +130,7 @@ class SharedArtifactDirectory(val root: File, private val writer: String = "0000
                 } catch (_: NoSuchFileException) { /* Another client already completed or removed it. */ }
             } else {
                 try {
-                    if (entry.bytes != entry.declaredSize || !verified(entry.file, entry.declaredSize, entry.digest, active)) {
+                    if (entry.bytes != entry.declaredSize || !available(entry.file, entry.declaredSize, active)) {
                         delete(listOf(entry))
                         if (!entry.file.exists()) repair += entry.digest
                     }

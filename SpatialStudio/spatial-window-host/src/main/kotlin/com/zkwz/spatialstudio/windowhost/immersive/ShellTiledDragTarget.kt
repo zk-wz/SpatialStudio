@@ -129,8 +129,12 @@ internal object ShellTiledDragTarget {
         if (columns.isEmpty()) return null
 
         if (stacked) {
-            // Inside its own visible envelope a stacked member only reorders itself.
-            if (abs(arc - sourceArc) <= sourceHalfWidth) {
+            // The seam's receive band includes the outer edge of the source envelope. Test it
+            // before reorder, or a narrow gap leaves that part of the visible split band inert.
+            if (abs(arc - sourceArc) >= maxOf(0.0, sourceHalfWidth - SPLIT_BAND_M))
+                splitGap(columns, arc, previous)?.let { return ShellTiledDrop.Split(it.before) }
+            if (abs(arc - sourceArc) <= sourceHalfWidth &&
+                nearest(columns, arc, previous)?.column?.id == sourceColumn.id) {
                 val centers = columns.firstOrNull { it.column.id == sourceColumn.id }?.bodyCenters
                     ?: return null
                 val seam = insertionIndex(centers, y, (previous as? ShellTiledDrop.Reorder)?.index)
@@ -138,8 +142,6 @@ internal object ShellTiledDragTarget {
                 val from = sourceColumn.members.indexOfFirst { it.id == dragged }
                 return if (seam == from) null else ShellTiledDrop.Reorder(seam)
             }
-            // Outside that envelope the explicit split seams win over the neighbour's own zones.
-            splitGap(columns, arc, previous)?.let { return ShellTiledDrop.Split(it.before) }
         }
 
         val target = nearest(columns, arc, previous) ?: return null

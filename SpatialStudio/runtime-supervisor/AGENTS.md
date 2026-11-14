@@ -1,5 +1,7 @@
 # :runtime-supervisor 模块约定
 
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
 凭据服务在初始化、会话RUNNING和普通GUI启动前通过同一共享总线入口准备，Keystore封存本机独立随机密钥，只经同UID的SKR1有界连接与libsecret加密会话交付；禁止把密钥写进argv、环境、日志或Guest明文文件。私有离线GNOME组件不改变系统库/包数据库，已有服务不替换。旧默认锁定返回LEGACY_LOCKED并保留原数据，正常解锁后复制核验再切换默认，源保险箱不删；UNAVAILABLE拒绝GUI启动，终端不被此项阻断。源接口版本与证据见[凭据设计](../../docs/research/credential-keyring.md)。
 
 - 普通GUI与终端在每次启动时读取Android系统Locale，与管理页app.language隔离；glibc localedef在受保护供给命令中按需生成UTF-8目录，成功后原子发布并复用，运行中进程保留启动快照。诊断/包服务保持C.UTF-8。无法生成时记录guest_locale_unavailable并使用UTF-8与LANGUAGE回退，不宣称应用缺失的翻译已补齐。
@@ -199,3 +201,8 @@ GuestFileAssociations在已有UID1000会话复用单一GIO/GAppInfo原生元数�
 项目file仓库配置在options中Include标准/etc/pacman.d/spatialstudio-ignore.conf，创建空文件时不覆盖已有内容。供给源切换只更新默认pacman.conf中项目spatial仓库的旧Server行，不整体覆盖用户配置；用户IgnorePkg/IgnoreGroup/Include保留。应用中心成功事务追加名单与libalpm忽略规则由PackageService负责，常规升级不越过受管应用，终端显式强制更新归用户管理。
 
 - 可选guest-render-demo仅从Debug APK的guest-bin资产随正常离线stageHostFiles核验/写入，不改变rootfs版本或包数据库、不下载运行负载、不在安装APK时启动。启动继续走普通GUI GPU/凭据准备和受监督用户进程，复用单PRoot/Smithay。
+
+applyCapabilityPatch复用既有维护准入、单PRoot和真实apply/verify入口，补丁身份与日期目标版本分别传递；wine-前缀用于日志及暂存目录隔离，版本提交归调用方的独立ledger。该入口不自行写版本、初始化用户prefix、选择应用或联网安装。
+
+
+离线pacman事务调用--prepare-repository前，必须从APK先原子部署package-service，不得依赖初始化末尾的GUI/tools供给；全新环境此时尚未具备共享工具。缺少APK程序明确失败，不跳过仓库处理或依赖旧环境文件。

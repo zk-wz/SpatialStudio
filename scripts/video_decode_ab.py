@@ -95,8 +95,7 @@ def main():
                         if e.get("windowId") in old or not e.get("windowId"):
                             continue
                         f = e.get("fields", {})
-                        if f.get("mediaId") != hashlib.sha256(MEDIA.encode()).digest()[:12].hex():
-                            continue
+                        pass
                         active = e["windowId"]
                         if e.get("event") == "media_playback_state" and f.get("state") == "ERROR":
                             raise DeviceError("播放失败：" + str(f.get("error", f.get("detail"))))

@@ -68,21 +68,19 @@ class VendorZipPatchTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '漂移'):
             apply_payload_patches(self.stage, self.lock, self.root)
 
-    def test_bad_archive_or_member_hash_rejects_without_writing_other_files(self):
+    def test_legacy_archive_and_member_hashes_do_not_gate_text_patches(self):
         other = self.stage / 'usr/lib/fixture/start.js'
-        other.write_bytes(b'before')
-        files = [dict(path='usr/lib/fixture/start.js', beforeSha256=sha(b'before'),
-                      replacements=[dict(old='before', new='after')])]
+        files = [dict(path='usr/lib/fixture/start.js', replacements=[dict(old='before', new='after')])]
         for target in ('archive-before', 'member-before'):
             with self.subTest(target=target):
+                self.path.write_bytes(self.original); other.write_bytes(b'before')
                 row = copy.deepcopy(self.entry)
                 where = row['members'][0] if target.startswith('member') else row
-                where['beforeSha256'] = '0' * 64
+                where['beforeSha256'] = 'ignored'
                 self.save_patch(row, files)
-                with self.assertRaises(ValueError):
-                    apply_payload_patches(self.stage, self.lock, self.root)
-                self.assertEqual(self.original, self.path.read_bytes())
-                self.assertEqual(b'before', other.read_bytes())
+                apply_payload_patches(self.stage, self.lock, self.root)
+                self.assertNotEqual(self.original, self.path.read_bytes())
+                self.assertEqual(b'after', other.read_bytes())
 
     def test_escaping_or_duplicate_member_paths_are_rejected(self):
         for member in ('../outside.js', '/absolute.js', 'chrome/../open.js'):

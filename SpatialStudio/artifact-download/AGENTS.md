@@ -1,10 +1,12 @@
 # artifact-download
 
-负责固定成品描述、有序分卷、HTTPS换源及续传、逐卷和整体SHA-256、私有缓存原子发布与真实字节进度。纯Kotlin/JVM，不依赖Android/PICO或其他产品模块；app、rootfs-manager、package-manager可消费。
+制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
+
+负责固定成品描述、有序分卷、HTTPS换源及续传、仅补丁下载的逐卷和整体SHA-256、私有缓存原子发布与真实字节进度。纯Kotlin/JVM，不依赖Android/PICO或其他产品模块；app、rootfs-manager、package-manager可消费。
 
 parts是缺一不可的字节段，urls是同一段的备用镜像；所有字段来自APK固定清单或已验签目录。完整校验前不公开成品，不解包或执行；拒绝不连续offset、非法大小、危险路径和HTTPS降级。取消及期限贯穿读取/校验/组装，失败保留可验证缓存，不删除用户文件。协议见[分卷规范](../../docs/guides/GITCODE.md#分卷与下载清单)。
 
-可注入WritableArtifactCache与只读本地成品流，顺序为私有完整缓存、可写共享缓存、只读预置流、原HTTPS流程；本地流按完整大小/SHA-256边复制边核对，只在匹配后原子发布私有成品。缺失、超长、截断、摘要错误或读取失败回退原下载，取消不得回退，未验证临时文件清理；不信任路径名或提供者身份，不在本模块引用Android、ContentProvider或调试包名。本地导入进度使用Importing，不能伪报网络下载。
+可注入WritableArtifactCache与只读本地成品流，顺序为私有完整缓存、可写共享缓存、只读预置流、原HTTPS流程；本地流按实际长度边复制边记录，只在匹配后原子发布私有成品。缺失、超长、截断、摘要错误或读取失败回退原下载，取消不得回退，未验证临时文件清理；不信任路径名或提供者身份，不在本模块引用Android、ContentProvider或调试包名。本地导入进度使用Importing，不能伪报网络下载。
 
 allowNetwork=false时只允许私有完整缓存和完整本地流，未命中抛ArtifactLocalUnavailable，在建立连接或调用URL策略前停止；默认true保持其他消费者原行为。Debug与Release环境资源均在本地未命中后使用正常HTTPS来源；显式预置迁移使用false，缺少材料时跳过，不联网。
 

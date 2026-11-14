@@ -8,9 +8,9 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalArtifactSourceTest {
-    @Test fun localOnlyRejectsMissingAndCorruptSourcesBeforeAnyNetworkOperation() {
+    @Test fun pinnedPatchRejectsMissingAndCorruptSourcesBeforeAnyNetworkOperation() {
         val bytes = "fixed official bytes".toByteArray()
-        val artifact = descriptor(bytes)
+        val artifact = descriptor(bytes).copy(verifyDigest = true)
         for (source in listOf<ByteArray?>(null, ByteArray(bytes.size))) {
             val cache = Files.createTempDirectory("artifact-offline").toFile()
             try {
@@ -44,9 +44,9 @@ class LocalArtifactSourceTest {
         } finally { cache.deleteRecursively() }
     }
 
-    @Test fun wrongSharedDigestDoesNotPublishAnArtifactAndFallsBackToNormalTransport() {
+    @Test fun pinnedPatchWithWrongSharedDigestDoesNotPublishAndFallsBackToNormalTransport() {
         val bytes = "fixed official bytes".toByteArray()
-        val artifact = descriptor(bytes)
+        val artifact = descriptor(bytes).copy(verifyDigest = true)
         val cache = Files.createTempDirectory("artifact-invalid").toFile()
         try {
             var networkAttempted = false
@@ -59,6 +59,48 @@ class LocalArtifactSourceTest {
             assertFalse(cache.resolve(artifact.sha256 + ".artifact").exists())
             assertFalse(cache.resolve(artifact.sha256 + ".importing").exists())
         } finally { cache.deleteRecursively() }
+    }
+
+    @Test fun ordinaryArtifactUsesSizeOnlyForImportAndPrivateCacheReuse() {
+        val artifact = descriptor("fixed official bytes".toByteArray())
+        val source = ByteArray(artifact.size.toInt())
+        val cache = Files.createTempDirectory("artifact-size-only").toFile()
+        try {
+            assertFalse(artifact.verifyDigest)
+            var opens = 0
+            val stages = mutableListOf<String>()
+            val downloader = ArtifactDownloader(cache, allowNetwork = false) {
+                opens++
+                ByteArrayInputStream(source)
+            }
+            repeat(2) {
+                val file = downloader.obtain(artifact,
+                    urlPolicy = { error("No network for a size-valid ordinary artifact") },
+                    progress = { stages.add(it.stage) })
+                assertArrayEquals(source, file.readBytes())
+            }
+            assertEquals(1, opens)
+            assertTrue(stages.contains("Importing"))
+            assertFalse(stages.contains("Verifying"))
+        } finally { cache.deleteRecursively() }
+    }
+
+    @Test fun ordinaryArtifactStillRejectsTruncatedAndOversizedLocalSources() {
+        val artifact = descriptor("fixed official bytes".toByteArray())
+        for (size in listOf(artifact.size.toInt() - 1, artifact.size.toInt() + 1)) {
+            val cache = Files.createTempDirectory("artifact-invalid-size").toFile()
+            try {
+                val downloader = ArtifactDownloader(cache, allowNetwork = false) {
+                    ByteArrayInputStream(ByteArray(size))
+                }
+                try {
+                    downloader.obtain(artifact, urlPolicy = { error("Offline transport must not use network") })
+                    fail("Expected local size failure")
+                } catch (_: ArtifactLocalUnavailable) { }
+                assertFalse(cache.resolve(artifact.sha256 + ".artifact").exists())
+                assertFalse(cache.resolve(artifact.sha256 + ".importing").exists())
+            } finally { cache.deleteRecursively() }
+        }
     }
 
     @Test fun cancellationDuringImportClosesItsSourceAndRemovesUnverifiedBytes() {

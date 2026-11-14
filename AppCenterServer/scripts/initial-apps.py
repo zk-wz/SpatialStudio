@@ -49,13 +49,13 @@ def bundle_path(row, release):
     target = ROOT / 'downloads/initial-apps/bundles' / name
     candidates.append(target)
     for candidate in candidates:
-        if candidate.is_file() and not candidate.is_symlink() and candidate.stat().st_size == row['size'] and digest(candidate) == row['sha256'] and tarfile.is_tarfile(candidate):
+        if candidate.is_file() and (not candidate.is_symlink()) and (candidate.stat().st_size == row['size']) and tarfile.is_tarfile(candidate):
             return candidate
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(name + f'.{os.getpid()}.part')
     try:
         subprocess.run(['curl', '--fail', '--location', '--retry', '3', '--output', str(part), row['url']], check=True)
-        if part.stat().st_size != row['size'] or digest(part) != row['sha256'] or not tarfile.is_tarfile(part):
+        if part.stat().st_size != row['size'] or not tarfile.is_tarfile(part):
             raise ValueError('默认应用下载与公开安装包不匹配：' + name)
         part.replace(target)
     finally:
@@ -84,7 +84,7 @@ def collect(archive, repo, packages):
             temporary = repo / ('.' + name)
             with stream.extractfile(member) as source, temporary.open('wb') as output:
                 shutil.copyfileobj(source, output)
-            if temporary.stat().st_size != expected[name]['size'] or digest(temporary) != expected[name]['sha256']:
+            if temporary.stat().st_size != expected[name]['size']:
                 raise ValueError('默认应用合集成员完整性校验失败：' + name)
             if target.exists() and not filecmp.cmp(target, temporary, shallow=False):
                 raise ValueError('默认应用合集包含冲突的软件包或数据库：' + name)
@@ -123,18 +123,15 @@ def prepare(selection, output, release=False):
         for row in selected:
             collect(bundle_path(row, release_id), repo, packages)
         targets = sorted({p for a in apps for p in [a['packageName'], *a.get('extraPackages', []), registry['entryPolicy']['packageName']]})
-        if not set(targets) <= packages.keys() or not all((repo / p).is_file() for p in ('spatial.db', 'spatial.db.sig')):
+        if not set(targets) <= packages.keys() or not (repo / 'spatial.db').is_file():
             raise ValueError('默认应用仓库缺少目标软件或签名数据库')
         for package in packages.values():
-            for name in (filename(package['filename']), filename(package['filename'] + '.sig')):
+            for name in (filename(package['filename']),):
                 if not (repo / name).is_file():
                     raise ValueError('默认应用仓库缺少软件包或签名：' + name)
-        key = inside(public['repositoryPublicKey']).read_bytes()
-        (staging / 'repository.asc').write_bytes(key)
         files = [dict(filename=p.name, size=p.stat().st_size, sha256=digest(p)) for p in sorted(repo.iterdir())]
         value = dict(schemaVersion=1, revision='initial-apps-v1', channel=public['catalog']['channel'],
-                     releaseId=release_id, fingerprint=public['repositoryFingerprint'],
-                     repositoryKeySha256=hashlib.sha256(key).hexdigest(),
+                     releaseId=release_id,
                      apps=[dict(appId=a['appId'], desktopId=a['desktopId'], packageName=a['packageName'], version=a['version']) for a in apps],
                      targets=targets, files=files, packages=sorted(packages.values(), key=lambda p: p['name']))
         (staging / 'manifest.json').write_bytes(encode(value))

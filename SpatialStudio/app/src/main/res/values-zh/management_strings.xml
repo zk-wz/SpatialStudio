@@ -80,6 +80,7 @@
     <string name="management_development">开发</string>
     <string name="management_graphics">图像</string>
     <string name="management_media">影音</string>
+    <string name="management_games">游戏</string>
     <string name="management_tools">工具</string>
     <string name="management_social">社交</string>
     <string name="management_other_apps">其他</string>
@@ -171,4 +172,9 @@
     <string name="management_protection">防误触</string>
     <string name="management_hand_protection">防误触模式</string>
     <string name="management_hand_default_locked">默认上锁</string>
+    <string name="management_capability_question">运行该应用需要额外能力，是否安装</string>
+    <string name="management_capability_installing">正在安装额外能力</string>
+    <string name="management_capability_failed">额外能力安装未完成</string>
+    <string name="management_capability_keep_open">安装期间，请勿关闭应用。</string>
+    <string name="management_capability_retry">重试</string>
 </resources>
