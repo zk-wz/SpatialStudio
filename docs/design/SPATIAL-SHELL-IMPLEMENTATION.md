@@ -1,6 +1,6 @@
 # Spatial Shell 实施映射
 
-> 更新：2026-11-10。本文记录当前代码职责、真实边界与已知未闭合项，不是功能完成或设备通过声明。目标分别见[空间桌面产品与交互](SPATIAL-DESKTOP.md)和[Spatial Shell架构](SPATIAL-SHELL.md)；历史任务追溯见[Shell专项](../progress/phases/phase-6-shell.md)，运行事实见[真机分册](../research/device-validation-phase6.md)。当前版本 SDK BOM 为 6.1.9、Android API 36。
+> 更新：2026-11-14。本文记录当前代码职责、真实边界与已知未闭合项，不是功能完成或设备通过声明。目标分别见[空间桌面产品与交互](SPATIAL-DESKTOP.md)和[Spatial Shell架构](SPATIAL-SHELL.md)；历史任务追溯见[Shell专项](../progress/phases/phase-6-shell.md)，运行事实见[真机分册](../research/device-validation-phase6.md)。当前版本 SDK BOM 为 6.1.9、Android API 36。
 
 ## 当前实施状态
 
@@ -319,6 +319,22 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 - `ModelHitPlanes` 在平台 raycast 前应用 `ModelHitMask`：`ModelEdgeFade` 的渐隐带被矩形裁掉，`desktopAlpha * occlusion.alpha` 低于阈值时整窗不建碰撞；渐隐窗口也不再作为高优先级遮挡源裁切后方窗口。裁剪只在归一化平面坐标做四次半平面切割，不逐像素查询，也不新增第二套命中状态。
 - 菜单复用原有 `PREVIOUS_CONTEXT/NEXT_CONTEXT` 按钮：TILED 显示“工作区”，FOCUS 显示“任务”，删除无实际作用的“区域”文案。
 - 回归：`ShellFoldLayoutTest` 三行接缝/pitch/眼点/插值、`ShellRowLanesTest`、`ShellTilingLayoutTest` 五行/空活动行/最大高度、`ShellTiledProjectionTest` 非活动行 Center、`ShellDesktopControllerTest` 空行/插入/行序/整理选择/两行切换、`ShellDesktopTest` 空行 commit、`ShellRowReuseTest` 多行可见、`ShellFrameSchedulerTest` 行取消/折叠动画、`ShellRegionReferenceTest` 最低可见行、`ShellCurvedViewportTest` foldPoint、`ModelHitMaskTest` 渐隐带矩形掩码。`:spatial-window-host:testDebugUnitTest` 全量通过；`:app:assembleDebug checkModuleBoundaries` 通过。Debug APK 96490141 字节，SHA-256 `4eb8eb06560e8ac59de4e23528b507db6a129e95075cb76233de98829599944e`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未启动应用、未注入输入或截图；真实折叠观感、接缝、快速切换、渐隐亮度、底栏遮挡与实体点击待用户手测。
+
+## 2026-11-14 单工作区整理修复
+
+> 更新：2026-11-14。本节记录当前代码职责与真实边界，不是设备通过声明。
+
+可见间距与布局包络：`ShellFrameLayout.visibleHorizontalBounds` 由实际绘制的边线/角标轮廓求可见水平范围，两端加 `.002m` 光晕余量；`ShellTilingLayout.visibleEnvelope` 再并入正文、管理标题与该侧附件，列宽取“可见包络与声明跨度（`widthCells * CELL_M`）的较大者”。TILED 的 `ShellRect` 因此是可见布局包络，四角 `.08m` 命中预留不再计入可见留白；自由窗命中、近手容错与绘制不变，FOCUS 仍用 `ShellWindowFacts.envelopeOffsetX/Y`。`ShellTiledRowGeometry.bodyOffsets` 保存“包络中心减正文中心”，`reproject` 与 `foldMembers` 只读该缓存。
+
+列间距求解：`ShellTilingLayout.arcs` 对每对相邻列求最小正向弧步长，判据为“沿中间切向的有序不互穿”加“固定阅读眼点下的观察间距（左右列居中与中点三种参考，水平角差×最近眼距 ≥ `GAP_M`）”；`.02m` 前向扫描取首个可行区间后二分到 `.0001m`，无解返回 `NO_FEASIBLE_LAYOUT` 与参与成员。折叠行不再假设距离单调，旧 `minEdgeDistance`/`segmentDistance` 路径已删除。名义 `4cm` 是可见外缘目标；不同曲率、附件与眼位的像素间隙只承诺尽量一致。
+
+拖动目标：`ShellTiledDrop.Stack(column,index)` 与 `ShellTiledDrop.Swap(column)` 取代旧 `Move`。`ShellTiledDragTarget.destination` 接收 `arc/y`，按整行最近列中心选目标（不限制相邻列），外侧四分之一交换、中央与近侧组合，纵向 `.04m` 死区与 `.02m` 双向迟滞；判定基线是已提交计划，预览让位不反过来改变目标。`shellDropFeedback` 是灰占位与暂隐的唯一纯函数来源。
+
+组合与呈现：`ShellDesktopCommand.StackTiledMember` 由 `ShellTilingLayout.stackHeights` 在两格步长上等高 water-fill，尽量用满容量；显式组合重新分配此前锁定的高度，容量不足明确拒绝，普通 `Move` 仍保留跨度。`ShellSceneController` 的 `DragFeedback`（previewId/被拖成员/灰占位/暂隐）取代 `dragGhost` 与 `previewMembers`；交换只给被拖落点灰面、其余真实窗让位；组合用既有 `RACK_PREVIEW` 角色暂隐目标列正文与外壳（退役绘制/命中/遮挡租约，不最小化、不停放、不退役 Surface），双方目标槽显示灰面，应用后灰面保留到事务 IDLE 才退役。`ShellTransitionCoordinator.pendingPlan` 让 Apply 后到发布前仍有唯一预览计划。
+
+吸附与背景：`ShellDesktopDefaults.SNAP_CELLS=2`、`SNAP_STEP_M=.08` 只作用于用户编辑；`ShellSpanSnap` 是拖角释放与八个菜单按钮共用的合法候选集合，`CELL_M`、产品界限、默认列宽与行带高度不变。`ShellSnapGrid` 生成曲面横竖连续线（相位锚定工作参考、线宽 `.0015m`、采样 ≤`.04m`、16384 quad 预算），`ShellSnapSurface` 按几何键缓存基础/高亮两份 Mesh，`ShellGridHighlight.topM` 为正文顶边。
+
+未验边界：本轮只做静态检查、Debug 构建与保留数据不启动安装；首次拖动让位、极窄/极宽间隙、首尾直接互换、满高组合、8cm 吸附与线网格光学均待用户手测，不以主机回归或安装提升 Gate。
 
 ## 验收映射与当前证据分级
 

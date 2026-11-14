@@ -4,6 +4,10 @@ import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.*
 
+/** Forward scan resolution for the visible-gap search; the bisect refines inside the first hit. */
+private const val COARSE_STEP_M = .02
+private const val BISECT_STEPS = 24
+
 /** Continuous size draft for one tiled member; topology and committed spans stay untouched. */
 internal data class ShellSpanPreview(val id: WindowId, val widthM: Float, val heightM: Float)
 
@@ -116,93 +120,216 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         return ShellContentSize(width, height)
     }
 
-    /** Unwrapped arc centers for every slot, derived from the real 3D edge gap. */
+    /**
+     * Unwrapped arc centres for every slot. Null means no forward step satisfies the separation
+     * rules, so the caller rejects instead of publishing an overlapping row.
+     */
     private fun arcs(row: ShellDesktopRow, rects: List<ShellRect>, preferences: DesktopPreferences,
-        fold: ShellRowFold? = null): List<Double> {
+        fold: ShellRowFold? = null): List<Double>? {
         val result = ArrayList<Double>(rects.size)
         var index = 0
         var u = 0.0
         var previous = emptyList<ShellRect>()
         for (column in row.columns) {
             val current = rects.subList(index, index + column.members.size)
-            if (previous.isNotEmpty()) u += arcStep(previous, current, preferences, fold)
+            if (previous.isNotEmpty()) {
+                val step = arcStep(previous, current, preferences, fold) ?: return null
+                u += step
+            }
             repeat(current.size) { result += u }
             previous = current
-            index += current.size
+            index += column.members.size
         }
         return result
     }
 
-    /** Smallest arc step whose closest member pair still keeps the real edge gap. */
+    /**
+     * Smallest forward arc step that keeps the ordered visible separation and, for a folded row, the
+     * observation gap of the fixed reading eye. Folding makes the raw distance non-monotonic, so the
+     * search scans forward for the first feasible interval and only bisects inside it.
+     */
     private fun arcStep(previous: List<ShellRect>, current: List<ShellRect>,
-        preferences: DesktopPreferences, fold: ShellRowFold?): Double {
+        preferences: DesktopPreferences, fold: ShellRowFold?): Double? {
         val viewport = ShellCurvedViewport(preferences)
-        val high = if (preferences.horizontalCurvature == 0f)
-            previous.maxOf { it.width } + current.maxOf { it.width } + ShellDesktopDefaults.GAP_M
-        else PI * (preferences.distanceM / preferences.horizontalCurvature).toDouble()
-        var low = 0.0
-        var upper = high
-        repeat(40) {
+        val widthSum = previous.maxOf { it.width } + current.maxOf { it.width }
+        val flatHigh = 2 * (widthSum + ShellDesktopDefaults.GAP_M)
+        val arcHigh = if (preferences.horizontalCurvature == 0f) Double.POSITIVE_INFINITY
+            else PI * (preferences.distanceM / preferences.horizontalCurvature).toDouble()
+        val high = min(flatHigh, arcHigh)
+        if (!high.isFinite() || high <= 0.0) return null
+        val corners = FloatArray(24)
+        fun feasible(step: Double): Boolean =
+            orderedGap(previous, current, step, viewport, fold, corners) &&
+                observationGap(previous, current, step, viewport, fold, corners)
+        var sampled = 0.0
+        var found = -1.0
+        var cursor = 0.0
+        while (cursor < high) {
+            cursor = min(high, cursor + COARSE_STEP_M)
+            if (!feasible(cursor)) {
+                sampled = cursor
+                continue
+            }
+            found = cursor
+            break
+        }
+        if (found < 0.0) return null
+        var low = sampled
+        var upper = found
+        repeat(BISECT_STEPS) {
             val middle = (low + upper) / 2
-            if (minEdgeDistance(previous, current, middle, viewport, fold) >= ShellDesktopDefaults.GAP_M) upper = middle
-            else low = middle
+            if (feasible(middle)) upper = middle else low = middle
         }
         return upper
     }
 
-    /** Closest 3D distance between two columns' slot rectangles at one arc step. */
-    private fun minEdgeDistance(previous: List<ShellRect>, current: List<ShellRect>, step: Double,
-        viewport: ShellCurvedViewport, fold: ShellRowFold?): Double {
-        var minimum = Double.POSITIVE_INFINITY
+    /**
+     * The right column must stay right of the left one along the mid tangent. A plain distance test
+     * accepts two planes that are apart in depth while already interleaving in view.
+     */
+    private fun orderedGap(previous: List<ShellRect>, current: List<ShellRect>, step: Double,
+        viewport: ShellCurvedViewport, fold: ShellRowFold?, corners: FloatArray): Boolean {
+        val mid = step / 2
+        val pose = if (fold == null) viewport.surface(mid, 0.0) else viewport.foldPoint(mid, 0.0, 0.0, fold)
+        val axis = pose.rotation.rotateVector(Vector3(1f, 0f, 0f))
+        val length = hypot(axis.x.toDouble(), axis.z.toDouble())
+        if (!length.isFinite() || length < 1e-6) return false
+        val tx = axis.x / length
+        val tz = axis.z / length
         for (a in previous) for (b in current) {
-            val pa = if (fold == null) viewport.surface(0.0, a.y)
-                else viewport.foldPoint(0.0, a.y, 0.0, fold)
-            val pb = if (fold == null) viewport.surface(step, b.y)
-                else viewport.foldPoint(step, b.y, 0.0, fold)
-            val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
-            val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
-            val ah = (a.width / 2).toFloat()
-            val bh = (b.width / 2).toFloat()
-            val gxz = segmentDistance(
-                pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
-                pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
-                pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
-                pb.position.x + bh * tb.x, pb.position.z + bh * tb.z)
-            val gy = max(0.0, max(a.y - a.height / 2, b.y - b.height / 2) -
-                min(a.y + a.height / 2, b.y + b.height / 2))
-            minimum = min(minimum, hypot(gxz.toDouble(), gy))
+            cornersOf(a, 0.0, 0.0, fold, viewport, corners, 0)
+            cornersOf(b, step, 0.0, fold, viewport, corners, 12)
+            var rightmostLeft = Double.NEGATIVE_INFINITY
+            var leftmostRight = Double.POSITIVE_INFINITY
+            for (index in 0 until 4) {
+                rightmostLeft = max(rightmostLeft, corners[index * 3] * tx + corners[index * 3 + 2] * tz)
+                leftmostRight = min(leftmostRight, corners[12 + index * 3] * tx + corners[12 + index * 3 + 2] * tz)
+            }
+            // Non-interleaving is the hard requirement; the observation guard below owns the
+            // nominal spacing so the gap the user sees stays uniform for any width pair.
+            if (leftmostRight - rightmostLeft < 0.0) return false
         }
-        return minimum
+        return true
     }
 
-    /** Exact 2D segment distance (Ericson), used on the XZ projection of two upright windows. */
-    private fun segmentDistance(ax0: Float, az0: Float, ax1: Float, az1: Float,
-        bx0: Float, bz0: Float, bx1: Float, bz1: Float): Float {
-        val d1x = ax1 - ax0; val d1z = az1 - az0
-        val d2x = bx1 - bx0; val d2z = bz1 - bz0
-        val rx = ax0 - bx0; val rz = az0 - bz0
-        val a = d1x * d1x + d1z * d1z
-        val e = d2x * d2x + d2z * d2z
-        val f = d2x * rx + d2z * rz
-        var s: Float
-        var t: Float
-        if (a <= 1e-9f && e <= 1e-9f) return hypot(rx, rz)
-        if (a <= 1e-9f) {
-            s = 0f; t = (f / e).coerceIn(0f, 1f)
-        } else {
-            val c = d1x * rx + d1z * rz
-            if (e <= 1e-9f) {
-                t = 0f; s = (-c / a).coerceIn(0f, 1f)
-            } else {
-                val b = d1x * d2x + d1z * d2z
-                val denom = a * e - b * b
-                s = if (denom != 0f) ((b * f - c * e) / denom).coerceIn(0f, 1f) else 0f
-                t = (b * s + f) / e
-                if (t < 0f) { t = 0f; s = (-c / a).coerceIn(0f, 1f) }
-                else if (t > 1f) { t = 1f; s = ((b - c) / a).coerceIn(0f, 1f) }
+    /**
+     * Angular clearance from the fixed reading eye for vertically overlapping pairs, checked with
+     * the left column, the right column and the midpoint in front. Corners already behind the eye
+     * are skipped: they are not visible from this reference at all.
+     */
+    private fun observationGap(previous: List<ShellRect>, current: List<ShellRect>, step: Double,
+        viewport: ShellCurvedViewport, fold: ShellRowFold?, corners: FloatArray): Boolean {
+        if (fold == null || !fold.comfortable) return true
+        for (viewIndex in 0..2) {
+            val focus = when (viewIndex) {
+                0 -> 0.0
+                1 -> step
+                else -> step / 2
+            }
+            for (a in previous) for (b in current) {
+                if (!overlapsVertically(a, b)) continue
+                val left = angularSpan(a, 0.0, focus, fold, viewport, corners, 0) ?: continue
+                val right = angularSpan(b, step, focus, fold, viewport, corners, 12) ?: continue
+                if ((right.first - left.second) * min(left.third, right.third) < ShellDesktopDefaults.GAP_M)
+                    return false
             }
         }
-        return hypot(ax0 + d1x * s - (bx0 + d2x * t), az0 + d1z * s - (bz0 + d2z * t))
+        return true
+    }
+
+    private fun overlapsVertically(a: ShellRect, b: ShellRect): Boolean =
+        max(a.y - a.height / 2, b.y - b.height / 2) < min(a.y + a.height / 2, b.y + b.height / 2)
+
+    /** Writes the four visible corners of [rect] as xyz triples at [offset]. */
+    private fun cornersOf(rect: ShellRect, u: Double, focusU: Double, fold: ShellRowFold?,
+        viewport: ShellCurvedViewport, out: FloatArray, offset: Int) {
+        val pose = if (fold == null) viewport.surface(u, rect.y) else viewport.foldPoint(u, rect.y, focusU, fold)
+        val hw = (rect.width / 2).toFloat()
+        val hh = (rect.height / 2).toFloat()
+        var index = offset
+        for (sy in 0..1) for (sx in 0..1) {
+            val p = pose.position + pose.rotation.rotateVector(
+                Vector3(if (sx == 0) -hw else hw, if (sy == 0) -hh else hh, 0f))
+            out[index++] = p.x
+            out[index++] = p.y
+            out[index++] = p.z
+        }
+    }
+
+    /** Horizontal viewing interval of one rect: (left yaw, right yaw, nearest depth). */
+    private fun angularSpan(rect: ShellRect, u: Double, focusU: Double, fold: ShellRowFold,
+        viewport: ShellCurvedViewport, out: FloatArray, offset: Int): Triple<Double, Double, Double>? {
+        cornersOf(rect, u, focusU, fold, viewport, out, offset)
+        var left = Double.POSITIVE_INFINITY
+        var right = Double.NEGATIVE_INFINITY
+        var near = Double.POSITIVE_INFINITY
+        for (index in 0 until 4) {
+            val x = out[offset + index * 3].toDouble()
+            val depth = viewport.eyeDistanceM - out[offset + index * 3 + 2].toDouble()
+            if (depth <= .1) return null
+            val yaw = atan2(x, depth)
+            left = min(left, yaw)
+            right = max(right, yaw)
+            near = min(near, depth)
+        }
+        return Triple(left, right, near)
+    }
+
+    /** One member's visible horizontal envelope relative to its own body centre. */
+    private class VisibleEnvelope(val left: Double, val right: Double) {
+        val offsetX get() = (right - left) / 2
+    }
+
+    /**
+     * The visible outline of one member: body, painted frame/corner, managed title capsule and the
+     * real side panels. The corner hit rect is deliberately excluded; input tolerance must not
+     * become visible whitespace between neighbours.
+     */
+    private fun visibleEnvelope(fact: ShellWindowFacts, bodyWidthM: Double): VisibleEnvelope {
+        val bounds = ShellFrameLayout.visibleHorizontalBounds(bodyWidthM.toFloat(), fact.sizing.isFullyFixed)
+        val bodyHalf = bodyWidthM / 2
+        val title = ModelWindowChrome.TITLE_WIDTH_M.toDouble() / 2
+        return VisibleEnvelope(
+            left = max(-bounds.start.toDouble(), max(title, bodyHalf + fact.accessoryLeftM)),
+            right = max(bounds.endInclusive.toDouble(), max(title, bodyHalf + fact.accessoryRightM)),
+        )
+    }
+
+    /**
+     * Uniform heights for an explicit combination. The column keeps its width; heights share the
+     * available capacity as evenly as the real minimum/maximum allow on the user-visible snap step,
+     * and the remainder goes to the upper members in final order.
+     */
+    internal fun stackHeights(facts: List<ShellWindowFacts>): IntArray? {
+        if (facts.isEmpty()) return null
+        val capacity = heightCapacity(facts) ?: return null
+        val step = ShellDesktopDefaults.SNAP_CELLS
+        val coarseCapacity = capacity / step
+        if (coarseCapacity <= 0) return null
+        val minimum = IntArray(facts.size)
+        val maximum = IntArray(facts.size)
+        for (index in facts.indices) {
+            val range = heightRange(facts[index]) ?: return null
+            val low = (range.first + step - 1) / step
+            val high = range.last / step
+            if (low > high) return null
+            minimum[index] = low
+            maximum[index] = high
+        }
+        if (minimum.sum() > coarseCapacity) return null
+        val values = minimum.copyOf()
+        var used = minimum.sum()
+        while (used < coarseCapacity) {
+            var pick = -1
+            for (index in values.indices) {
+                if (values[index] >= maximum[index]) continue
+                if (pick < 0 || values[index] < values[pick]) pick = index
+            }
+            if (pick < 0) break
+            values[pick]++
+            used++
+        }
+        return IntArray(values.size) { values[it] * step }
     }
 
     override fun plan(input: ShellLayoutInput): ShellPlanResult {
@@ -243,7 +370,11 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 val fold = foldRows[rowIndex]
                 val current = if (geometry.preferences == input.preferences &&
                     geometry.folds[row.id] == fold) rowGeometry
-                    else rowGeometry.copy(arcs = arcs(row, rowGeometry.rects, input.preferences, fold))
+                    else {
+                        val recomputed = arcs(row, rowGeometry.rects, input.preferences, fold)
+                            ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, rowGeometry.ids)
+                        rowGeometry.copy(arcs = recomputed)
+                    }
                 for (id in current.ids) plans[id] = geometry.windows.getValue(id)
                 geometryRows[row.id] = current
                 solvedRows += row
@@ -252,6 +383,7 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             val solvedColumns = ArrayList<ShellColumn>(row.columns.size)
             val rowIds = ArrayList<WindowId>()
             val rowRects = ArrayList<ShellRect>()
+            val rowOffsets = ArrayList<Vector3>()
             var left = 0.0
             for ((columnOrder, column) in row.columns.withIndex()) {
                 if (column.members.isEmpty()) return ShellPlanResult.Rejected(ShellPlanRejection.EMPTY_SELECTION)
@@ -309,25 +441,38 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 val sizes = facts.mapIndexed { index, fact ->
                     contentSize(fact, slotWidthM, heights[index] * ShellDesktopDefaults.CELL_M, input.allowResize)
                 }
-                // A shared column must also cover the fixed outboard frame/corner reserve and
-                // panels. This reserve is width-independent, so a narrow body never lets two
-                // adjacent focus frames eat the nominal gap.
-                var columnWidth = slotWidthM
+                // The column envelope is the visible outline of every member, not the corner hit
+                // reserve: the nominal gap must be what the user actually sees between frames.
+                var columnLeft = 0.0
+                var columnRight = 0.0
                 for ((index, fact) in facts.withIndex()) {
                     if (fact.minimized) continue
                     val body = sizes[index].width / fact.pixelsPerMeter.toDouble()
-                    columnWidth = max(columnWidth, body + 2 * maxOf(fact.accessoryLeftM, fact.accessoryRightM, fact.envelopeSideM))
+                    val envelope = visibleEnvelope(fact, body)
+                    columnLeft = max(columnLeft, envelope.left)
+                    columnRight = max(columnRight, envelope.right)
                 }
+                if (columnLeft <= 0.0 || columnRight <= 0.0) {
+                    // Every member is minimized: keep the plain slot so the column still has geometry.
+                    columnLeft = slotWidthM / 2
+                    columnRight = slotWidthM / 2
+                }
+                // The declared span is the floor: a fixed or padded body keeps its natural size inside
+                // the slot, and the visible envelope stays centred so both gaps match.
+                val columnWidth = max(columnLeft + columnRight, slotWidthM)
+                val columnOffsetX = (columnRight - columnLeft) / 2
                 val columnCenterX = left + columnWidth / 2
                 var top = ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M / 2
                 for ((index, fact) in facts.withIndex()) {
                     val size = sizes[index]
                     val band = if (fact.minimized) 0.0 else allocation[index] * ShellDesktopDefaults.CELL_M
-                    // One complete slot rect covers padding, title band, panels and corner/frame bounds.
+                    // One complete slot rect covers padding, title band, panels and painted frame.
                     val slotHeight = fact.topExtentM + band + (if (fact.minimized) 0.0 else fact.bottomExtentM)
                     val rect = ShellRect(columnCenterX, top - slotHeight / 2, columnWidth, slotHeight)
                     rowIds += fact.id
                     rowRects += rect
+                    rowOffsets += Vector3(columnOffsetX.toFloat(),
+                        ((fact.topExtentM - fact.bottomExtentM) / 2).toFloat(), 0f)
                     plans[fact.id] = ShellPlannedWindow(fact.id, rect, size, null, false, visibility = 0f)
                     memories += WindowMetadataMutation.Put(fact.id, ShellMetadata.tiledLayout,
                         ShellTiledLayoutMemory(row.id.raw, rowIndex, column.id.raw, columnOrder, index,
@@ -339,8 +484,9 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                     members = column.members.mapIndexed { index, slot -> slot.copy(heightCells = heights[index]) })
                 left += columnWidth + ShellDesktopDefaults.GAP_M
             }
-            val rowArcs = arcs(row,rowRects,input.preferences,foldRows[rowIndex])
-            geometryRows[row.id]=ShellTiledRowGeometry(rowIds,rowRects,rowArcs)
+            val rowArcs = arcs(row, rowRects, input.preferences, foldRows[rowIndex])
+                ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, rowIds)
+            geometryRows[row.id]=ShellTiledRowGeometry(rowIds,rowRects,rowArcs,rowOffsets)
             solvedRows += row.copy(columns=solvedColumns)
         }
         return reproject(input.copy(target=target.withTopology(rows=solvedRows)),ShellTiledGeometry(plans,geometryRows,input.preferences),memories)
@@ -389,24 +535,40 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
         val targetSize = contentSize(targetFact, widthM, heightM, true)
         val ids = ArrayList<WindowId>(rowGeometry.ids.size)
         val rects = ArrayList<ShellRect>(rowGeometry.ids.size)
+        val offsets = ArrayList<Vector3>(rowGeometry.ids.size)
         val sizes = HashMap<WindowId, ShellContentSize>(rowGeometry.ids.size)
         var cursor = 0.0
         for (col in row.columns) {
-            val isTargetColumn = col.id == column.id
-            var colWidth = if (isTargetColumn) widthM else {
-                val first = col.members.firstOrNull()?.let { rowGeometry.positions[it.id] }
-                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW)
-                rowGeometry.rects[first].width
-            }
-            if (isTargetColumn) for (member in col.members) {
+            var columnLeft = 0.0
+            var columnRight = 0.0
+            for (member in col.members) {
                 val fact = input.facts[member.id]
                     ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(member.id))
                 val body = if (member.id == draft.id) targetSize.width.toDouble() / fact.pixelsPerMeter
                     else (geometry.windows[member.id]?.size?.width ?: fact.sizing.width).toDouble() / fact.pixelsPerMeter
-                colWidth = max(colWidth, body + 2 * maxOf(fact.accessoryLeftM, fact.accessoryRightM, fact.envelopeSideM))
+                val envelope = visibleEnvelope(fact, body)
+                columnLeft = max(columnLeft, envelope.left)
+                columnRight = max(columnRight, envelope.right)
             }
+            if (columnLeft <= 0.0 || columnRight <= 0.0) {
+                val first = col.members.firstOrNull()?.let { rowGeometry.positions[it.id] }
+                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                columnLeft = rowGeometry.rects[first].width / 2
+                columnRight = columnLeft
+            }
+            // The draft body width is the declared span for the edited column; other columns keep
+            // their committed envelope as the floor.
+            val slotWidth = if (col.id == column.id) widthM else {
+                val first = col.members.firstOrNull()?.let { rowGeometry.positions[it.id] }
+                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                rowGeometry.rects[first].width
+            }
+            val colWidth = max(columnLeft + columnRight, slotWidth)
+            val columnOffsetX = (columnRight - columnLeft) / 2
             var top = ShellDesktopDefaults.ROW_HEIGHT * ShellDesktopDefaults.CELL_M / 2
             for (member in col.members) {
+                val fact = input.facts[member.id]
+                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(member.id))
                 val position = rowGeometry.positions[member.id]
                     ?: return ShellPlanResult.Rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(member.id))
                 val old = rowGeometry.rects[position]
@@ -418,13 +580,16 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                         ?: ShellContentSize(targetFact.sizing.width, targetFact.sizing.height))
                 ids += member.id
                 rects += ShellRect(cursor + colWidth / 2, top - height / 2, colWidth, height)
+                offsets += Vector3(columnOffsetX.toFloat(),
+                    ((fact.topExtentM - fact.bottomExtentM) / 2).toFloat(), 0f)
                 sizes[member.id] = size
                 top -= height + ShellDesktopDefaults.GAP_M
             }
             cursor += colWidth + ShellDesktopDefaults.GAP_M
         }
-        val newRow = ShellTiledRowGeometry(ids, rects,
-            arcs(row, rects, input.preferences, geometry.folds[row.id]))
+        val newArcs = arcs(row, rects, input.preferences, geometry.folds[row.id])
+            ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, ids)
+        val newRow = ShellTiledRowGeometry(ids, rects, newArcs, offsets)
         val windows = LinkedHashMap(geometry.windows)
         for (index in ids.indices) {
             val id = ids[index]
@@ -489,7 +654,9 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
             val rowsById = rows.associateBy { it.id }
             for ((id, cached) in geometry.rows) {
                 val row = rowsById[id] ?: continue
-                effectiveRows[id] = cached.copy(arcs = arcs(row, cached.rects, input.preferences, folds[id]))
+                val recomputed = arcs(row, cached.rects, input.preferences, folds[id])
+                    ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, cached.ids)
+                effectiveRows[id] = cached.copy(arcs = recomputed)
             }
         }
         val projected = ArrayList<Projected>()
@@ -529,8 +696,8 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
                 val projection = viewport.project(rect, data.arcs[position], row.focusU,
                     input.reference, fold)
                     ?: return ShellPlanResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(id))
-                val body = projection.pose.compose(ShellPose(
-                    Vector3(-fact.envelopeOffsetX.toFloat(), -fact.envelopeOffsetY.toFloat(), 0f)))
+                val offset = data.bodyOffsets.getOrNull(position) ?: Vector3.ZERO
+                val body = projection.pose.compose(ShellPose(Vector3(-offset.x, -offset.y, 0f)))
                 val horizontal = if (distance == 2) ModelEdgeFade(
                     horizontal = if (column < focusColumn) ModelHorizontalEdge.LEFT else ModelHorizontalEdge.RIGHT,
                     fraction = .5f) else null

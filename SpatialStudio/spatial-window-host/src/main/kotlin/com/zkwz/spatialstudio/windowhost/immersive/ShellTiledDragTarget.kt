@@ -3,23 +3,63 @@ package com.zkwz.spatialstudio.windowhost
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
 
-/** A horizontal drop either offers a height-feasible stack preview or exchanges two columns. */
+/**
+ * A drag target either combines two columns vertically or exchanges their positions. The two zones
+ * are independent: the outer quarter away from the source exchanges, the centre and near side
+ * combine, and the vertical offset inside the combine zone decides the insertion seam.
+ */
 internal sealed interface ShellTiledDrop {
-    data class Move(val destination: ShellDestination.Workspace) : ShellTiledDrop
+    /** Insert the dragged member into [column] at [index]; zero is the top seam. */
+    data class Stack(val column: ShellColumnId, val index: Int) : ShellTiledDrop
     data class Swap(val column: ShellColumnId) : ShellTiledDrop
 }
 
 /**
- * Pure drop resolver in row-surface arc coordinates. It never uses a flat screen X or a vertical
- * axis shortcut: a close approach first offers a stack (when the real heights fit), and crossing
- * the target column's centre turns that approach into a column exchange.
+ * Ghost and temporary-hiding sets implied by one candidate. The UI never decides this itself: an
+ * exchange keeps both bodies readable and only ghosts the dragged landing slot, while a combination
+ * replaces the target column bodies with ghosts because their old picture cannot show the new size.
+ */
+internal data class ShellDropFeedback(val ghosts: Set<WindowId>, val hidden: Set<WindowId>)
+
+internal fun shellDropFeedback(plan: ShellDesktopPlan, dragged: WindowId, drop: ShellTiledDrop): ShellDropFeedback {
+    val ghosts = LinkedHashSet<WindowId>()
+    val hidden = LinkedHashSet<WindowId>()
+    ghosts += dragged
+    if (drop is ShellTiledDrop.Stack) {
+        val row = plan.topology.activeRow?.let { plan.topology.topology.rowPositions[it] }
+            ?.let { plan.topology.rows.getOrNull(it) }
+        row?.columns?.firstOrNull { it.id == drop.column }?.members?.forEach {
+            ghosts += it.id
+            // The dragged body follows the hand: it is never hidden, only its landing slot is grey.
+            if (it.id != dragged) hidden += it.id
+        }
+    }
+    return ShellDropFeedback(ghosts, hidden)
+}
+
+/**
+ * Pure drop resolver in row-surface arc coordinates. Targets are chosen by the nearest column
+ * centre over the whole row, so a distant column can be reached in one gesture instead of being
+ * locked out by a wide neighbour the hand merely passes over.
  */
 internal object ShellTiledDragTarget {
     const val EDGE_MARGIN_M = .10
-    const val CENTER_HYSTERESIS_M = .02
+    /** Outer share of the target's visible width that exchanges instead of combining. */
+    const val SWAP_FRACTION = .25
+    /** Vertical distance from a member's body centre before above/below is decided. */
+    const val VERTICAL_DEAD_ZONE_M = .04
+    /** Vertical hysteresis that keeps an existing insertion seam from flipping. */
+    const val VERTICAL_HYSTERESIS_M = .02
+    /** Lateral hysteresis between the combine and exchange zones. */
+    const val LATERAL_HYSTERESIS_M = .02
 
-    private class TargetColumn(val column: ShellColumn, val center: Double, val halfWidth: Double,
-        val members: List<Pair<WindowId, ShellRect>>) {
+    private class TargetColumn(
+        val column: ShellColumn,
+        val center: Double,
+        val halfWidth: Double,
+        /** Body centres top to bottom, used only for the insertion seam. */
+        val bodyCenters: List<Double>,
+    ) {
         val left get() = center - halfWidth
         val right get() = center + halfWidth
         fun near(arc: Double) = arc >= left - EDGE_MARGIN_M && arc <= right + EDGE_MARGIN_M
@@ -30,53 +70,91 @@ internal object ShellTiledDragTarget {
         plan: ShellDesktopPlan,
         dragged: WindowId,
         arc: Double,
+        y: Double,
         previous: ShellTiledDrop?,
         canStack: (ShellColumn) -> Boolean,
     ): ShellTiledDrop? {
-        if (!arc.isFinite()) return null
+        if (!arc.isFinite() || !y.isFinite()) return null
         val original = plan.topology.membership[dragged] as? ShellMembership.Tiled ?: return null
         val sourceColumn = row.columns.firstOrNull { it.id == original.column } ?: return null
         val geometry = plan.tiledGeometry?.rows?.get(row.id) ?: return null
         val sourcePosition = geometry.positions[dragged] ?: return null
         val sourceArc = geometry.arcs[sourcePosition]
+        val halfHeight = geometry.rects[sourcePosition].height / 2
+        if (abs(y) > halfHeight + EDGE_MARGIN_M) return null
         val columns = ArrayList<TargetColumn>(row.columns.size)
         for (column in row.columns) {
             if (column.id == sourceColumn.id) continue
             val first = column.members.firstOrNull { plan.windows[it.id]?.interactive == true } ?: continue
             val position = geometry.positions[first.id] ?: continue
             val rect = geometry.rects[position]
-            val members = column.members.mapNotNull { slot ->
-                plan.windows[slot.id]?.rect?.let { slot.id to it }
+            val bodyCenters = column.members.mapNotNull { slot ->
+                val index = geometry.positions[slot.id] ?: return@mapNotNull null
+                val slotRect = geometry.rects[index]
+                slotRect.y - (geometry.bodyOffsets.getOrNull(index)?.y ?: 0f)
             }
-            if (members.isEmpty()) continue
-            columns += TargetColumn(column, geometry.arcs[position], rect.width / 2, members)
+            if (bodyCenters.isEmpty()) continue
+            columns += TargetColumn(column, geometry.arcs[position], rect.width / 2, bodyCenters)
         }
         if (columns.isEmpty()) return null
 
-        val previousColumn = (previous as? ShellTiledDrop.Move)?.destination?.column
+        val target = nearest(columns, arc, previous) ?: return null
+        val direction = if (target.center >= sourceArc) 1.0 else -1.0
+        val offset = direction * (arc - target.center)
+        val swapAt = target.halfWidth * 2 * SWAP_FRACTION
+        val previousSwap = (previous as? ShellTiledDrop.Swap)?.column == target.column.id
+        val previousStack = (previous as? ShellTiledDrop.Stack)?.takeIf { it.column == target.column.id }
+        val swap = when {
+            previousSwap -> offset >= swapAt - LATERAL_HYSTERESIS_M
+            previousStack != null -> offset >= swapAt + LATERAL_HYSTERESIS_M
+            else -> offset >= swapAt
+        }
+        if (swap) {
+            val sourceSingle = sourceColumn.members.size == 1
+            if (sourceSingle && target.column.members.size == 1) return ShellTiledDrop.Swap(target.column.id)
+            return null
+        }
+        if (!canStack(target.column)) return null
+        val index = insertionIndex(target.bodyCenters, y, previousStack?.index)
+            ?: return null
+        return ShellTiledDrop.Stack(target.column.id, index)
+    }
+
+    /**
+     * Nearest column whose receive band contains the hand. Overlapping bands go to the closer
+     * centre; an exact tie keeps a still-valid previous target, then falls back to column order.
+     */
+    private fun nearest(columns: List<TargetColumn>, arc: Double, previous: ShellTiledDrop?): TargetColumn? {
+        val previousColumn = (previous as? ShellTiledDrop.Stack)?.column
             ?: (previous as? ShellTiledDrop.Swap)?.column
-        var target = previousColumn?.let { id -> columns.firstOrNull { it.column.id == id } }
-        if (target == null || !target.near(arc)) {
-            target = columns.filter { it.near(arc) }.minByOrNull { abs(arc - it.center) }
+        var best: TargetColumn? = null
+        var bestDistance = Double.POSITIVE_INFINITY
+        for (column in columns) {
+            if (!column.near(arc)) continue
+            val distance = abs(arc - column.center)
+            if (distance < bestDistance - 1e-9) {
+                best = column
+                bestDistance = distance
+                continue
+            }
+            if (abs(distance - bestDistance) > 1e-9) continue
+            if (column.column.id == previousColumn) best = column
         }
-        if (target == null) return null
+        return best
+    }
 
-        val sourceSingle = sourceColumn.members.size == 1
-        val targetSingle = target.column.members.size == 1
-        // The source's body centre must pass the target's centre before an exchange wins over the
-        // stack preview. A small hysteresis keeps a hand near the boundary from flickering.
-        var passed = if (sourceArc < target.center) arc >= target.center else arc <= target.center
-        if (previous is ShellTiledDrop.Move && abs(arc - target.center) <= CENTER_HYSTERESIS_M) passed = false
-        if (previous is ShellTiledDrop.Swap && abs(arc - target.center) <= CENTER_HYSTERESIS_M) passed = true
-
-        if (!passed) {
-            if (!canStack(target.column)) return null
-            // Append below the target's current members; the visible ghost is the dragged member's
-            // landing slot, so a height-feasible pair gets a grey combined preview before a swap.
-            return ShellTiledDrop.Move(ShellDestination.Workspace(row.id, target.column.id, target.members.size))
-        }
-        if (targetSingle && sourceSingle) return ShellTiledDrop.Swap(target.column.id)
-        // A multi-member source/target is not silently split by a horizontal sweep.
+    /**
+     * Seam for the dragged body between the target's body centres. A hand inside the dead zone
+     * around a centre has not chosen above/below yet; an existing seam is held instead of flipping.
+     */
+    private fun insertionIndex(centers: List<Double>, y: Double, previous: Int?): Int? {
+        var natural = 0
+        for (center in centers) if (center > y) natural++
+        val nearBoundary =
+            (natural > 0 && abs(y - centers[natural - 1]) <= VERTICAL_DEAD_ZONE_M) ||
+                (natural < centers.size && abs(y - centers[natural]) <= VERTICAL_DEAD_ZONE_M)
+        if (!nearBoundary) return natural
+        if (previous != null && previous in 0..centers.size) return previous
         return null
     }
 }

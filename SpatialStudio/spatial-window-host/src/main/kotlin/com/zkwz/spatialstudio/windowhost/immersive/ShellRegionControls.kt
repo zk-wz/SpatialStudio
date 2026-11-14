@@ -238,12 +238,14 @@ private fun LazyListScope.tiledRegionItems(
                 Text(stringResource(R.string.desktop_column_width, column.widthCells),
                     style = PicoTheme.typography.bodySmall, color = colors.labelSecondary, maxLines = 1)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    val narrower = scene.shell.nextColumnWidth(active.id, column.id, -1)
+                    val wider = scene.shell.nextColumnWidth(active.id, column.id, 1)
                     DesktopButton(R.string.desktop_narrower, {
-                        scene.shell.request(ShellDesktopCommand.ResizeColumn(active.id, column.id, column.widthCells - 1))
-                    }, Modifier.weight(1f))
+                        narrower?.let { scene.shell.request(ShellDesktopCommand.ResizeColumn(active.id, column.id, it)) }
+                    }, Modifier.weight(1f), enabled = narrower != null)
                     DesktopButton(R.string.desktop_wider, {
-                        scene.shell.request(ShellDesktopCommand.ResizeColumn(active.id, column.id, column.widthCells + 1))
-                    }, Modifier.weight(1f))
+                        wider?.let { scene.shell.request(ShellDesktopCommand.ResizeColumn(active.id, column.id, it)) }
+                    }, Modifier.weight(1f), enabled = wider != null)
                 }
             }
         }
@@ -259,12 +261,14 @@ private fun LazyListScope.tiledRegionItems(
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        val shorter = scene.shell.nextMemberHeight(slot.id, -1)
+                        val taller = scene.shell.nextMemberHeight(slot.id, 1)
                         DesktopButton(R.string.desktop_shorter, {
-                            scene.shell.request(ShellDesktopCommand.ResizeMember(slot.id, slot.heightCells - 1))
-                        }, Modifier.weight(1f))
+                            shorter?.let { scene.shell.request(ShellDesktopCommand.ResizeMember(slot.id, it)) }
+                        }, Modifier.weight(1f), enabled = shorter != null)
                         DesktopButton(R.string.desktop_taller, {
-                            scene.shell.request(ShellDesktopCommand.ResizeMember(slot.id, slot.heightCells + 1))
-                        }, Modifier.weight(1f))
+                            taller?.let { scene.shell.request(ShellDesktopCommand.ResizeMember(slot.id, it)) }
+                        }, Modifier.weight(1f), enabled = taller != null)
                     }
                 }
             }

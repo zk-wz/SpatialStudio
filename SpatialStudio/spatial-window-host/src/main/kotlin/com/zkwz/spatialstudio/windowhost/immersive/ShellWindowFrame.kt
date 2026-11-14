@@ -79,9 +79,40 @@ internal object ShellFrameLayout {
     const val GRAB_DEPTH_M=.08f
     const val CORNER_VERTEX_OFFSET=.010f
     const val CORNER_RESERVE=.012f
+    /** Extra clearance so a soft glow never touches the nominal gap. */
+    const val VISIBLE_GLOW_MARGIN=.002f
 
     val cornerControls=listOf(ModelControl.RESIZE_TOP_LEFT,ModelControl.RESIZE_TOP_RIGHT,
         ModelControl.RESIZE_LEFT,ModelControl.RESIZE_RIGHT)
+
+    /** Outermost drawn point of a vertical edge contour, in its own normalised band coordinates. */
+    private val edgeOuterNormalised: Float by lazy {
+        var result = 0f
+        for (shape in ModelContours.edgeVertical) for (point in shape) result = max(result, point.first)
+        result
+    }
+    /** Outermost drawn point of a corner contour, in metres from the corner glyph centre. */
+    private val cornerOuterM: Float by lazy {
+        var result = 0f
+        for (shape in ModelContours.corner(1)) for (point in shape)
+            result = max(result, (point.first - .5f) * ModelControlDimensions.CORNER_SIZE_M)
+        result
+    }
+
+    /**
+     * Horizontal extent of the drawn frame decoration in window-local metres. The corner and edge
+     * hit rects are deliberately larger than what is painted; only the visible outline defines the
+     * layout envelope, so a narrow body does not buy an invisible margin between neighbours. The
+     * extent depends only on the body width, so a resize moves it with the body half width.
+     */
+    fun visibleHorizontalBounds(widthM: Float, fixed: Boolean): ClosedFloatingPointRange<Float> {
+        require(widthM > 0f)
+        val hw = widthM / 2f
+        var outer = hw + EDGE_DEPTH / 2f + (edgeOuterNormalised - .5f) * EDGE_DEPTH
+        if (!fixed) outer = max(outer, hw + FRAME_OUTSET - CORNER_VERTEX_OFFSET + cornerOuterM)
+        val bound = outer + VISIBLE_GLOW_MARGIN
+        return -bound..bound
+    }
 
     fun metrics(widthM: Float,heightM: Float,fixed: Boolean): ShellFrameMetrics {
         require(widthM>0f && heightM>0f)

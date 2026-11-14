@@ -721,4 +721,71 @@ class ShellDesktopControllerTest {
         assertEquals(0, rig.factReads)
         assertNull(rig.transitions.applied)
     }
+
+    @Test fun twoFullHeightMembersCombineBySharingTheColumnHeight() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1,
+                desktopColumn(1, desktopSlot(a, height = 22), width = 28),
+                desktopColumn(2, desktopSlot(b, height = 22), width = 28)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.StackTiledMember(a, ShellColumnId(2), 1))
+            as ShellCommandResult.Preview
+        val row = preview.plan.topology.rows.single()
+        assertEquals(1, row.columns.size)
+        val column = row.columns.single()
+        assertEquals(ShellColumnId(2), column.id)
+        assertEquals(28, column.widthCells)
+        assertEquals(listOf(b, a), column.members.map { it.id })
+        assertEquals(listOf(10, 10), column.members.map { it.heightCells })
+        assertTrue("the combination is a preview, never a real resize", rig.port.requested.isEmpty())
+    }
+
+    @Test fun anExplicitCombinationReSharesPreviouslyLockedSpans() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1,
+                desktopColumn(1, desktopSlot(a, height = 22, locked = true), width = 28),
+                desktopColumn(2, desktopSlot(b, height = 22, locked = true), width = 28)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.StackTiledMember(a, ShellColumnId(2), 1))
+            as ShellCommandResult.Preview
+        assertEquals(listOf(10, 10),
+            preview.plan.topology.rows.single().columns.single().members.map { it.heightCells })
+    }
+
+    @Test fun aCombinationWithoutRoomForBothMinimumsIsRejected() {
+        // Two 20-cell fixed bodies cannot share the 20-cell column capacity.
+        val tall = desktopFact(a, height = 320, minHeight = 320, maxHeight = 320)
+        val other = desktopFact(b, height = 320, minHeight = 320, maxHeight = 320)
+        val rig = Rig(tall, other)
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1,
+                desktopColumn(1, desktopSlot(a, height = 20), width = 28),
+                desktopColumn(2, desktopSlot(b, height = 20), width = 28)),
+            active = 1, selected = a)))
+        val result = rig.controller.request(ShellDesktopCommand.StackTiledMember(a, ShellColumnId(2), 1))
+        assertEquals(ShellPlanRejection.NO_FEASIBLE_LAYOUT, (result as ShellCommandResult.Rejected).reason)
+        assertEquals(setOf(a, b), result.windows.toSet())
+    }
+
+    @Test fun aCombinationFeedbackHidesOnlyTheTargetColumn() {
+        val rig = Rig(desktopFact(a), desktopFact(b), desktopFact(c))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1,
+                desktopColumn(1, desktopSlot(a), width = 28),
+                desktopColumn(2, desktopSlot(b), width = 28),
+                desktopColumn(3, desktopSlot(c), width = 28)),
+            active = 1, selected = a)))
+        val stack = (rig.controller.request(ShellDesktopCommand.StackTiledMember(a, ShellColumnId(2), 1))
+            as ShellCommandResult.Preview).plan
+        val feedback = shellDropFeedback(stack, a, ShellTiledDrop.Stack(ShellColumnId(2), 1))
+        assertEquals(setOf(a, b), feedback.ghosts)
+        assertEquals(setOf(b), feedback.hidden)
+        val swap = (rig.controller.request(ShellDesktopCommand.SwapTiledMember(a, ShellColumnId(2)))
+            as ShellCommandResult.Preview).plan
+        val exchange = shellDropFeedback(swap, a, ShellTiledDrop.Swap(ShellColumnId(2)))
+        assertEquals(setOf(a), exchange.ghosts)
+        assertTrue(exchange.hidden.isEmpty())
+    }
 }

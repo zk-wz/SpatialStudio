@@ -185,6 +185,47 @@ internal class ShellDesktopController(
                 // Exchange is a pure position operation; the row reference stays fixed.
                 navigation = null
             }
+            is ShellDesktopCommand.StackTiledMember -> {
+                manageable(listOf(command.id))?.let { return it }
+                val owner = source.membership[command.id] as? ShellMembership.Tiled
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val rowIndex = source.topology.rowPositions[owner.workspace]
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val row = source.rows.getOrNull(rowIndex)
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val sourceIndex = row.columns.indexOfFirst { it.id == owner.column }
+                val targetIndex = row.columns.indexOfFirst { it.id == command.column }
+                if (sourceIndex < 0 || targetIndex < 0 || sourceIndex == targetIndex)
+                    return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val sourceColumn = row.columns[sourceIndex]
+                val targetColumn = row.columns[targetIndex]
+                if (targetColumn.members.isEmpty()) return rejected(ShellPlanRejection.UNKNOWN_WINDOW)
+                val members = targetColumn.members.map { it.id }.toMutableList()
+                members.add(command.index.coerceIn(0, members.size), command.id)
+                val orderedFacts = members.map {
+                    actual[it] ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(it))
+                }
+                val widths = tiled.widthRange(orderedFacts)
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, members)
+                if (targetColumn.widthCells !in widths)
+                    return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, members)
+                // One height source: the same solver gates the drag candidate and this plan.
+                val heights = tiled.stackHeights(orderedFacts)
+                    ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, members)
+                val stacked = targetColumn.copy(members = members.mapIndexed { index, id ->
+                    ShellSlot(id, heights[index], true)
+                })
+                val columns = row.columns.toMutableList()
+                columns[targetIndex] = stacked
+                if (sourceColumn.members.size == 1) columns.removeAt(sourceIndex)
+                else columns[sourceIndex] = sourceColumn.copy(
+                    members = sourceColumn.members.filterNot { it.id == command.id })
+                target = source.withTopology(rows = source.rows.map {
+                    if (it.id == row.id) it.copy(columns = columns) else it
+                })
+                // A combination is a structural edit; it never rotates or recenters the row.
+                navigation = null
+            }
             is ShellDesktopCommand.Remove -> {
                 val ids = command.ids.distinct()
                 manageable(ids)?.let { return it }

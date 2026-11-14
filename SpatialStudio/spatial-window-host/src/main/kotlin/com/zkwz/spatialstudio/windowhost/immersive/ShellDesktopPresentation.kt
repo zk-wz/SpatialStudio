@@ -28,7 +28,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     private var lastPreview: ShellDesktopPlan? = null
     private var lastGridVisible = false
     private var lastGridHighlight: ShellGridHighlight? = null
-    private var lastDragGhost: WindowId? = null
+    private var lastGhosts: Set<WindowId> = emptySet()
+    private var lastHidden: Set<WindowId> = emptySet()
     private var lastArranging = false
     private var lastGridCardCount = -1
     private var closed = false
@@ -45,19 +46,23 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val frozenVersion = scene.frozenFrames.version
         val gridVisible = scene.shell.gridVisible
         val gridHighlight = scene.shell.gridHighlight
-        val dragGhost = scene.shell.dragGhost
+        val ghosts = scene.shell.previewGhosts
+        val hidden = scene.shell.previewHidden
         val arranging = scene.shell.desktop.state.value.arranging
         if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
-            lastGridVisible == gridVisible && lastGridHighlight == gridHighlight && lastDragGhost == dragGhost &&
-            lastArranging == arranging) return
+            lastGridVisible == gridVisible && lastGridHighlight == gridHighlight && lastGhosts == ghosts &&
+            lastHidden == hidden && lastArranging == arranging) return
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
         lastGridVisible = gridVisible
         lastGridHighlight = gridHighlight
-        lastDragGhost = dragGhost
+        lastGhosts = ghosts
+        lastHidden = hidden
         lastArranging = arranging
-        val specs = shellDesktopCandidateSpecs(preview, expandedMembers()).toMutableList()
+        // Hidden members are already covered by their landing ghost, so they must not also receive a
+        // generic candidate face; the drag ghost below is the single representation for them.
+        val specs = shellDesktopCandidateSpecs(preview, expandedMembers() - hidden + ghosts).toMutableList()
         // A new AttachmentPanel created inside a pinch causes a transient system window/focus
         // change and cancels the very gesture it is meant to preview. Keep the bounded set of
         // landing cards attached for the whole arrange session, and animate only their visibility;
@@ -74,9 +79,9 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                 ?.flatMap { column -> column.members.map { it.id } }
                 .orEmpty()
             for (id in visibleMembers) {
-                val ghostSource = if (id == dragGhost && preview != null) preview else plan
+                val ghostSource = if (id in ghosts && preview != null) preview else plan
                 ghostSource?.let { source -> shellDesktopDragGhostSpec(source, id) }?.let { spec ->
-                    specs += spec.copy(active = id == dragGhost)
+                    specs += spec.copy(active = id in ghosts)
                 }
             }
         } else if (!tiledArrange) {

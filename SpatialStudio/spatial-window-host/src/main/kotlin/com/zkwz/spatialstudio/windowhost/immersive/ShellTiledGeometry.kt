@@ -3,7 +3,13 @@ package com.zkwz.spatialstudio.windowhost
 import com.zkwz.spatialstudio.runtime.api.WindowId
 
 /** Pure slot data survives viewport changes; no rendered endpoint or business state lives here. */
-internal data class ShellTiledRowGeometry(val ids: List<WindowId>, val rects: List<ShellRect>, val arcs: List<Double>) {
+internal data class ShellTiledRowGeometry(
+    val ids: List<WindowId>,
+    val rects: List<ShellRect>,
+    val arcs: List<Double>,
+    /** Envelope centre minus body centre per position; the presented pose is the body. */
+    val bodyOffsets: List<com.pico.spatial.core.math.Vector3>,
+) {
     /** Window -> position in [ids]/[rects]/[arcs], built once so window navigation stays O(1). */
     val positions: Map<WindowId,Int> = buildMap { ids.forEachIndexed { index, id -> put(id,index) } }
 }

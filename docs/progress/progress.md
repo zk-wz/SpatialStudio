@@ -4,6 +4,8 @@
 
 ## 当前工作
 
+2026-11-14，无界桌面单工作区整理修复（未提交、未合并主分支）：`ShellFrameLayout.visibleHorizontalBounds` 从实际绘制的边线/角标轮廓求可见水平范围（含 `.002m` 光晕余量，约 ±`.0533m`），TILED 列宽改为“可见包络与声明跨度取大”，`ShellRect` 不再包含 `.08m` 四角命中预留；普通窗可见间隙由约 `.14m`（框）/`.22m`（正文）回到名义 `.04m`。列间距求解改为“沿中间切向的有序不互穿 + 固定阅读眼点的观察间距（左右居中与中点三种参考，角差×最近眼距 ≥ `.04m`）”，用 `.02m` 前向扫描找首个可行区间再二分到 `.0001m`，无解返回 `NO_FEASIBLE_LAYOUT`；删除假设单调的旧二分与 `segmentDistance`。`ShellTiledRowGeometry.bodyOffsets` 缓存包络中心相对正文中心的偏移，投影与折叠动画共用同一事实。拖动目标改为 `Stack(column,index)`/`Swap(column)`：整行按最近列中心选目标，外侧四分之一交换、中央/近侧组合，纵向 `.04m` 死区加 `.02m` 迟滞，首帧候选直接由已提交计划求解。新增 `StackTiledMember` 与 `stackHeights`（两格步长上的等高 water-fill，尽量用满容量），显式组合会重新分配此前锁定的高度，22+22 格得到 10+10，容量不足明确拒绝。`ShellDragFeedback`（previewId/被拖成员/灰占位/暂隐）取代 `dragGhost` 与无消费者的 `previewMembers`：交换只给被拖落点灰面、其余真实窗让位；组合暂隐目标列正文与外壳（复用既有 `RACK_PREVIEW` 角色退役绘制/命中/遮挡租约，不最小化、不停放、不退役 Surface），双方目标槽显示灰面，应用后灰面保留到事务 IDLE 才退役。用户可见吸附改为两格 `.08m`：新增 `ShellSpanSnap` 由拖角释放与八个菜单按钮共用，`CELL_M`、产品界限、默认列宽与行带高度不变。背景点阵改为 `ShellSnapGrid` 的曲面横竖连续线（相位锚定工作参考、线宽 `.0015m`、采样 ≤`.04m`、16384 quad 预算），`ShellSnapSurface` 按几何键缓存，`ShellGridHighlight.topM` 改为正文顶边。验证：`:spatial-window-host:testDebugUnitTest` 634 项通过，`:app:assembleDebug` 与 `checkModuleBoundaries` 通过；APK 96537985 字节，SHA-256 `2a2734c3…`，已保留数据不启动安装到 PB331XPGL6150029G。未启动应用、未注入输入、未截图；首次拖动让位、极窄/极宽间隙、首尾直接互换、满高组合、8cm 吸附与线网格光学仍待用户手测。
+
 2026-11-14，无界桌面从单行扩展为多工作区折叠行带：新增 `ShellFoldLayout`，以每个工作区最大高度 `H_j` 生成连续分段曲面，焦点行正面，上方行绕下边界向用户倾斜、下方行绕上边界反向倾斜，行 pitch 按固定阅读眼点求解；同一行内窗口共享 pitch，窗口高度/缩放不参与 pitch。`ShellCurvedViewport.foldPoint` 按 `S(θ,t)` 生成位置和 `R_y(-θ)R_x(p)` 姿态；`ShellTilingLayout.reproject` 投影活动行邻域，fold 变化时重算 arcs，相邻行共享整条水平边界，OBB 只检查非相邻行。`ShellRowLanes` 负责可见行与半影标记；纵向渐隐复用横向第二邻列的窗口级 `ModelEdgeFade`（TOP/BOTTOM），行 alpha 保持 1。`ShellSceneController` 用 `ShellFoldBandState` 和 `ShellFrameScheduler.submitFold` 以同一 `ShellScalarMotion` 进度驱动整条行带，快速切换从当前 `foldState()` 接续；`cancelRowMotion`/`cancelFoldMotion` 按身份释放 lease。每行保留独立 focusU，点击相邻行只旋转该行，不换 `activeRow`，也不联动其它行；整理模式使用 `Select(keepActiveRow=true)`，同样禁止纵向移动。行切换复用已提交几何，只改 `activeRow`，避免重新求解尺寸和等待内容准备。区域底栏跟随最低可见行的 fold 下边界，并在绘制栈和遮挡优先级中固定排到业务窗口之前，后方应用不能覆盖或压暗底栏。`ModelHitPlanes` 增加矩形命中掩码：渐隐带只保留仍可见的正文带，整体低于不透明阈值的窗口不建碰撞，渐隐窗口也不再裁切后方窗口；自由窗重叠和底栏遮挡共用同一快速裁剪。window-host 全量单测通过；`:app:assembleDebug checkModuleBoundaries` 通过，Debug APK 96490141 字节、SHA-256 `4eb8eb06…`，已保留数据 `--no-launch` 安装到 PB331XPGL6150029G。未启动应用、未注入输入或截图，真实折叠观感、接缝、快速切换、渐隐亮度、底栏遮挡与实体点击待用户手测。
 
 2026-11-12，用户实测两端合并后的无界桌面：进入整理时边框落在另一个窗口而非输入焦点，点击切换焦点无效，拖动成员闪退且吸附网格未出现。已修复 TILED `Select` 走 `ShellNavigation(center)` 的 viewport-only 计划，由 `submitRow` 动画旋转整行；`Arrange` 改为携带真实 `scene.focused`，仅当属于活动行时采用，避免沿用过期 desktop `selected`。拖动画布路径补齐不可投影槽位/geometry 的空值处理，候选/目标 GHOST 跳过而无有效几何的卡不再创建；`SNAP_GRID` 改为缓存点批 `drawPoints`，避开运行期 AGSL 编译。定向四类测试 74 项通过，`:app:assembleDebug` 与模块边界通过。设备重新连接后已读取 `logcat -b crash -d`：旧包在首张 `SNAP_GRID` 绘制时因 `RuntimeShader.setColorUniform("dotColor")` 抛 `IllegalArgumentException: attempting to set a color uniform using the non-color specific APIs: dotColor 10`，与 PRoot/Guest 无关；当前网格已无 `RuntimeShader`。随后修复 active gesture 被 `frameReady` 曝光变化退役、预览取消回拉直接租约、结构 `Move` 触发 row navigation，以及列宽网格被不透明窗口完全遮挡；网格卡增加四周整格围边。用户继续实测后确认：拖动仍会因方向/目标解析出现直拖、上下组合和交换随机；背景仍是单张切线平面。现已把拖动改为首次明确位移锁定水平/垂直轴：水平命中另一单成员列时执行整列位置交换，只有垂直拖动才插入/叠排列内；拖出行外返回无目标并取消回原槽，不再隐式新建列。`ShellSnapSurface` 用真实 `ShellCurvedViewport` 曲面生成一个四点小面片网格，基础网格 static、高亮单独更新，排在真实窗口之后（background family），不再用 AttachmentPanel 或单一切线平面。列包络固定 frame/corner 预留。全量 window-host 测试 586 项通过；Debug APK 96371225 字节，SHA-256 `25f83e00…`，已保留数据不启动安装（lastUpdateTime 2026-11-13 00:01:12）。未启动应用、未注入或截图；真实曲面显示、水平交换、垂直叠放、行外回弹和窄窗间距均待用户手测。详见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md#2026-11-12-用户实测修复焦点切换与拖动闪退)和[真机日志](../research/device-validation-phase6.md#整理态拖动-agsl-色值-uniform-崩溃与修复)。
@@ -61,10 +63,11 @@
 
 ## 下一步
 
-1. 用户手测已安装的新 Debug：整理入口边框应落在真实输入焦点；点击另一成员应由 `submitRow` 平滑旋转焦点，拖动成员应跟手并出现吸附网格，不再触发旧 `RuntimeShader` 闪退。若仍异常，保持设备连接，先读 `logcat -b crash -d` 与本轮 `desktop_*`/`input_contact` 时间窗。
-2. 用户手动启动已安装Debug，验证四窗依次聚焦时每个第二邻列窗口的正文与标题栏同步边缘淡出、切走后立即恢复，不再依赖客户端出新帧。
-3. 用户手动启动已安装Debug，按原故障顺序验证：首页同位置首击、Firefox缩小后重开正文/外框一致、底部菜单完整项与右侧消失、确认点击居中。
-4. 用户手动验证本轮整理交互：整理态仅焦点成员显示点阵边线与四角、点击切换焦点；拖动跟手、邻位平滑换位、目标 GHOST 落点；缩放邻位延迟让位；网格仅在拖动/缩放手势期间出现且高亮目标格；松手吸附与取消恢复；成员已改宽高在换位后保持。
-5. 首页若仍失败，只读该次`input_contact`关联日志（target/门控/投递/取消原因）与`desktop_center`结果，区分SDK目标、View投递、Compose消费和业务启动，不重放整套窗口矩阵。
-6. 拖角若仍回跳，先读该次`desktop_transition_repair`的committed/viewport字段与`resize_phase`，区分草稿、合法跨度求解与真实首帧失败；不清数据、不自动重试。
-7. 用户本轮明确要求 Commit：提交仅限本会话改动，不 push；本轮已运行定向单测，未启动应用、未注入、未截图，不做 Release。
+1. 用户手测已安装的新 Debug（单工作区整理）：极窄与极宽相邻窗不再互相遮挡且普通宽度间隙一致；首次拖动一次即让位；三列首尾可直接互换；满高双窗无需先缩小即可上下组合且组合双方为灰占位、交换保留未拖窗正文；拖角与菜单按 8cm 步进，背景为横竖线网格。异常时保持设备连接，只读该次 `desktop_*`/`input_contact` 时间窗，不重放整套窗口矩阵。
+2. 用户手测整理入口边框应落在真实输入焦点；点击另一成员应由 `submitRow` 平滑旋转焦点，拖动成员应跟手并出现吸附线网格，不再触发旧 `RuntimeShader` 闪退。
+3. 用户手动启动已安装Debug，验证四窗依次聚焦时每个第二邻列窗口的正文与标题栏同步边缘淡出、切走后立即恢复，不再依赖客户端出新帧。
+4. 用户手动启动已安装Debug，按原故障顺序验证：首页同位置首击、Firefox缩小后重开正文/外框一致、底部菜单完整项与右侧消失、确认点击居中。
+5. 用户手动验证整理交互剩余项：整理态仅焦点成员显示点阵边线与四角、点击切换焦点；缩放邻位延迟让位；松手吸附与取消恢复；成员已改宽高在换位后保持。
+6. 首页若仍失败，只读该次`input_contact`关联日志（target/门控/投递/取消原因）与`desktop_center`结果，区分SDK目标、View投递、Compose消费和业务启动，不重放整套窗口矩阵。
+7. 拖角若仍回跳，先读该次`desktop_transition_repair`的committed/viewport字段与`resize_phase`，区分草稿、合法跨度求解与真实首帧失败；不清数据、不自动重试。
+8. 本轮改动保持未提交；用户明确要求整理工作时再按第 8.1 节提交，不 push。

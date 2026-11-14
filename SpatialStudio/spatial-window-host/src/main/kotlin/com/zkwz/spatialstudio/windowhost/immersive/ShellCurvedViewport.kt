@@ -19,6 +19,8 @@ internal class ShellCurvedViewport(preferences: DesktopPreferences) {
     private val flat = horizontal == 0.0
     /** Horizontal arc radius; the flat limit is handled before any use. */
     private val radius = if (flat) Double.POSITIVE_INFINITY else distance / horizontal
+    /** Fixed reading eye distance used by the layout's observation-gap guard. */
+    internal val eyeDistanceM get() = distance
 
     /** Bounded, flatter vertical profile; it only feeds the horizontal radius, never a pitch. */
     private fun verticalSag(y: Double): Double {

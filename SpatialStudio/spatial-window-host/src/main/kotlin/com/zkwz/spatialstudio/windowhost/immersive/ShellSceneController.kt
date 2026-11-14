@@ -70,8 +70,22 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private var pendingFocus: WindowId?=null
     private var pendingFocusTransition: Long?=null
     private var previewFocus: WindowId?=null
-    /** Members whose real window is presenting a preview target, not a ghost. */
-    private var previewMembers: Set<WindowId> = emptySet()
+    /**
+     * One presentation contract for a drag candidate. The dragged body follows the hand; every other
+     * member that stays visible moves to its candidate target, and members the previous candidate
+     * moved but this one does not are restored to the committed plan. A combination additionally
+     * hides the target column bodies, because their old picture cannot represent the new size.
+     */
+    private data class DragFeedback(
+        val previewId: Long,
+        val dragged: WindowId,
+        val ghosts: Set<WindowId>,
+        val hidden: Set<WindowId>,
+        val applied: Boolean = false,
+    )
+    private var dragFeedback: DragFeedback? = null
+    /** Members this drag feedback has already submitted a candidate target for. */
+    private var previewMoved: Set<WindowId> = emptySet()
     /** Members this handoff actually faded to zero; only they need a staged reveal. */
     private var faded: Set<WindowId> = emptySet()
     /** Latest confirmed member click; a newer click replaces it, hover never sets it. */
@@ -109,7 +123,18 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     internal val gridVisible: Boolean
         get() = desktop.state.value.mode == ShellDesktopMode.TILED &&
             ((grabbed?.window?.managed == true) || spanEdit != null)
-    internal val presentationPreview: ShellDesktopPlan? get() = spanPreview ?: preview?.second
+    /**
+     * The plan a preview is currently presenting. After Apply the controller preview is gone, so the
+     * transition's own pending plan keeps the same ghosts and hiding until it publishes.
+     */
+    internal val presentationPreview: ShellDesktopPlan? get() =
+        spanPreview ?: preview?.second
+            ?: dragFeedback?.takeIf { it.previewId == transitions.transitionId }
+                ?.let { transitions.pendingPlan ?: transitions.applied }
+    /** Members that must show a grey landing face for the current drag candidate. */
+    internal val previewGhosts: Set<WindowId> get() = dragFeedback?.ghosts.orEmpty()
+    /** Members whose real body is temporarily replaced by a ghost. */
+    internal val previewHidden: Set<WindowId> get() = dragFeedback?.hidden.orEmpty()
     private val contexts = mutableMapOf<Any, ShellComponentContext>()
     private fun contextKey(id: WindowId,control: ModelControl?): Any = if(control==null) id else id to control
     private var grabbed: ModelHit? = null
@@ -121,7 +146,6 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private var managedPointer: Vector3? = null
     private var editLease: ShellPoseLease? = null
     private var dragQueued=false
-    var dragGhost: WindowId? = null; private set
     private var dragLocal = Vector3.ZERO
     private var focusCandidate=false
     private var focusX=0.0
@@ -172,6 +196,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             is ShellDesktopCommand.Select ->resolved.id
             is ShellDesktopCommand.Join ->resolved.ids.firstOrNull()
             is ShellDesktopCommand.Move ->resolved.ids.firstOrNull()
+            is ShellDesktopCommand.StackTiledMember ->resolved.id
             is ShellDesktopCommand.Remove ->resolved.ids.firstOrNull()
             is ShellDesktopCommand.CreateTask ->resolved.ids.firstOrNull()
             is ShellDesktopCommand.MergeTask ->resolved.ids.firstOrNull()
@@ -198,7 +223,20 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         if(resolved==ShellDesktopCommand.Cancel)previewFocus=null
         return value
     }
-    fun applyPreview(): ShellCommandResult = preview?.let { request(ShellDesktopCommand.Apply(it.first)) } ?: ShellCommandResult.Unchanged
+    fun applyPreview(): ShellCommandResult {
+        val id = preview?.first ?: return ShellCommandResult.Unchanged
+        val result = request(ShellDesktopCommand.Apply(id))
+        val feedback = dragFeedback
+        if (result is ShellCommandResult.Accepted && feedback != null && feedback.previewId == id) {
+            // Keep the landing ghosts and the hidden bodies until the real first frame is presented.
+            dragFeedback = feedback.copy(applied = true)
+            previewMoved = emptySet()
+        } else {
+            dragFeedback = null
+            previewMoved = emptySet()
+        }
+        return result
+    }
     /**
      * Cancels a preview without reclaiming the body that owns an active direct gesture. The dragged
      * member is following the hand through editLease; restoring its committed pose here would
@@ -207,7 +245,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     fun cancelPreview(skip: WindowId? = null) {
         request(ShellDesktopCommand.Cancel)
         candidate = null
-        previewMembers = emptySet()
+        dragFeedback = null
+        previewMoved = emptySet()
         restoreTargets(skip)
     }
     /** True while this exact frame control owns the current physical gesture. */
@@ -383,6 +422,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     fun presentationShown(id: WindowId)=presented[id]==true
     fun presentationBlocked(id: WindowId)=handoff?.affected?.contains(id)==true || id in revealing
     fun isInteractive(id: WindowId): Boolean {
+        // A combination hides the target bodies: they must not keep a hit plane or occlusion caster.
+        if (id in previewHidden) return false
         if(scene.frozenFrames.blocked(id) || presentationBlocked(id) || transitions.preparing(id))return false
         val owner=scene.host.workspace.accessories.binding(id)?.takeIf {it.policy==ShellAccessoryPolicy.FLEX}?.owner
         if(owner?.let {transitions.preparing(it) || presentationBlocked(it)}==true)return false
@@ -391,9 +432,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
     fun componentContext(window: ModelWindow,control: ModelControl? = null): ShellComponentContext {
         val state = desktop.state.value
-        val planned = plan?.windows?.get(window.id)
+        val planned = (presentationPreview ?: plan)?.windows?.get(window.id)
         val role = when {
             window.id !in state.membership -> ShellComponentRole.FREE_WINDOW
+            window.id in previewHidden -> ShellComponentRole.RACK_PREVIEW
             planned?.preview == true && window.id !in outgoing -> ShellComponentRole.RACK_PREVIEW
             else -> ShellComponentRole.MANAGED_MEMBER
         }
@@ -541,6 +583,13 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         changes?.forEach {(id,shown) ->accessoryMotion.presentationChanged(id,shown)}
         accessoryMotion.afterFrame()
         scene.components.tick()
+        dragFeedback?.let { feedback ->
+            // An applied drag keeps its landing ghosts until the transaction is idle again: the real
+            // content is on screen by then, so the grey stand-ins can retire without a timeout.
+            if (feedback.applied &&
+                (transitions.phase == ShellTransitionPhase.IDLE || transitions.phase == ShellTransitionPhase.FAILED))
+                dragFeedback = null
+        }
         residency.tick()
     }
     private fun replan() {
@@ -738,7 +787,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         for(id in preparedHidden)if(plan.windows[id]?.interactive!=true)scene.windows[id]?.minimize(true)
         preparedHidden.clear()
         preview = null
-        previewMembers = emptySet()
+        previewMoved = emptySet()
+        // The committed plan owns these members again, so the temporary body hiding ends here. An
+        // applied drag keeps its landing ghosts until the real content is really on screen.
+        dragFeedback = dragFeedback?.takeIf { it.applied }?.copy(hidden = emptySet())
     }
     private fun foldState(plan: ShellDesktopPlan): ShellFoldBandState? {
         val folds = plan.tiledGeometry?.folds ?: return null
@@ -758,10 +810,9 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
                 val target = plan.windows[id] ?: continue
                 if (!target.interactive || target.pose == null || id in staged ||
                     scene.frozenFrames.blocked(id)) continue
-                val fact = facts(id) ?: continue
+                val offset = rowGeometry.bodyOffsets.getOrNull(position) ?: Vector3.ZERO
                 result += ShellFoldMember(id, rowIndex, rowGeometry.rects[position],
-                    rowGeometry.arcs[position], row.focusU,
-                    fact.envelopeOffsetX.toFloat(), fact.envelopeOffsetY.toFloat(), target.visibility)
+                    rowGeometry.arcs[position], row.focusU, offset.x, offset.y, target.visibility)
             }
         }
         return result
@@ -962,11 +1013,18 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};residency.closed(id);accessoryMotion.retired(id);outgoing.remove(id);preparedHidden.remove(id);presented.remove(id)
         desktop.remove(id)
         if(grabbed?.window?.id==id)cancelManipulation()
+        if(dragFeedback?.let {id in it.ghosts || id in it.hidden}==true) {
+            dragFeedback=null;previewMoved=emptySet()
+        }
         if(desktop.state.value.mode==ShellDesktopMode.FREEFORM) {
             plan=null;transitions.adopt(null);controller.request(ShellDesktopCommand.Cancel);preview=null
         } else geometryDirty=true
     }
-    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};accessoryMotion.retired(id);presented.remove(id) }
+    fun retired(id: WindowId) { if(spanEdit?.id==id)endSpanEdit(true);contexts.keys.removeAll {it==id || (it as? Pair<*,*>)?.first==id};accessoryMotion.retired(id);presented.remove(id)
+        if(dragFeedback?.let {id in it.ghosts || id in it.hidden}==true) {
+            dragFeedback=null;previewMoved=emptySet()
+        }
+    }
     fun minimized(id: WindowId) { request(ShellDesktopCommand.Minimize(id)) }
     fun restored(id: WindowId) { if(id in desktop.state.value.membership)request(ShellDesktopCommand.Restore(id)) }
     fun adoptPose(id: WindowId) { scene.windows[id]?.let {it.adoptDistanceBaseline();it.rememberPresentation()} }
@@ -976,7 +1034,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val current = plan
         if (tiled && current == null) return false
         grabbed=hit;candidate=null;dragPoint=hit.window.shellPose().position
-        dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO;dragArc=0.0;dragY=0f;dragFold=null
+        gridHighlight=null;dragLocal=Vector3.ZERO;dragArc=0.0;dragY=0f;dragFold=null
         focusCandidate=false;dragQueued=false
         if (tiled) {
             // The direct pose is composed with the row reference every frame. Keep the start
@@ -1067,57 +1125,70 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             focusX=x;focusY=y;focusCandidate=true
             val value=execute(ShellDesktopCommand.MoveFocusMember(hit.window.id,x,y),true)
             if(value is ShellCommandResult.Rejected || value==ShellCommandResult.Unchanged)cancelPreview()
-            if(value is ShellCommandResult.Preview)presentDragPreview(hit.window.id,value.plan)
+            if(value is ShellCommandResult.Preview) {
+                val feedback=DragFeedback(value.id,hit.window.id,setOf(hit.window.id),emptySet())
+                dragFeedback=feedback
+                presentDragPreview(hit.window.id,value.plan,feedback)
+            }
             return
         }
         val current=plan?:return
         val fact=facts(hit.window.id)?:return
         val owner=state.membership[hit.window.id] as? ShellMembership.Tiled?:return
         val row=state.rows.getOrNull(state.topology.rowPositions[owner.workspace]?:-1)
-            ?: run { cancelPreview();candidate=null;dragGhost=null;gridHighlight=null;return }
+        if(row==null) {dropDragCandidate(hit.window.id);return}
         val sourceColumn=row.columns.firstOrNull {it.id==owner.column}?:return
-        val sourceSlot=sourceColumn.members.firstOrNull {it.id==hit.window.id}?:return
+        // One feasibility source: the drag gate and the command both call the height solver.
         val canStack: (ShellColumn)->Boolean = { target ->
             if(target.id==sourceColumn.id)false else {
                 val targetFacts=target.members.mapNotNull {facts(it.id)}
-                val combined=targetFacts+fact
-                targetFacts.size==target.members.size &&
-                    tiling.widthRange(combined)?.contains(target.widthCells)==true &&
-                    tiling.heightCapacity(combined)?.let { capacity ->
-                        target.members.sumOf {it.heightCells}+sourceSlot.heightCells<=capacity
-                    }==true
+                targetFacts.size==target.members.size && targetFacts.isNotEmpty() &&
+                    tiling.widthRange(targetFacts+fact)?.contains(target.widthCells)==true &&
+                    tiling.stackHeights(targetFacts+fact)!=null
             }
         }
         val destination=ShellTiledDragTarget.destination(row,current,hit.window.id,
-            dragArc,candidate,canStack)
-        if(destination==null) {
-            // No topology target yet: keep the dragged body on its direct lease and restore only
-            // the neighbours that a previous candidate moved.
-            cancelPreview(skip=hit.window.id);candidate=null;dragGhost=null;gridHighlight=null
-            return
-        }
-        if(destination==candidate && preview!=null)return
+            dragArc,dragY.toDouble(),candidate,canStack)
+        if(destination==null) {dropDragCandidate(hit.window.id);return}
+        if(destination==candidate && dragFeedback!=null)return
         candidate=destination
         val value=when(destination) {
-            is ShellTiledDrop.Move -> execute(ShellDesktopCommand.Move(listOf(hit.window.id),destination.destination),true)
+            is ShellTiledDrop.Stack -> execute(ShellDesktopCommand.StackTiledMember(
+                hit.window.id,destination.column,destination.index),true)
             is ShellTiledDrop.Swap -> execute(ShellDesktopCommand.SwapTiledMember(hit.window.id,destination.column),true)
         }
-        if(value is ShellCommandResult.Preview) {
-            presentDragPreview(hit.window.id,value.plan)
-            dragGhost=hit.window.id
-            val targetOwner=value.plan.topology.membership[hit.window.id] as? ShellMembership.Tiled
-            val targetRow=targetOwner?.let {owner -> value.plan.topology.rows.getOrNull(
-                value.plan.topology.topology.rowPositions[owner.workspace]?:-1)}
-            val targetColumn=targetOwner?.let {owner -> targetRow?.columns?.firstOrNull {it.id==owner.column}}
-            val targetSlot=targetColumn?.members?.firstOrNull {it.id==hit.window.id}
-            val rect=value.plan.windows[hit.window.id]?.rect
-            gridHighlight=if(targetOwner!=null && targetColumn!=null && targetSlot!=null && rect!=null)
-                ShellGridHighlight(targetColumn.widthCells,targetSlot.heightCells,rect.top.toFloat(),
-                    windowId = hit.window.id)
-            else null
-        } else if(value is ShellCommandResult.Rejected || value==ShellCommandResult.Unchanged) {
-            cancelPreview(skip=hit.window.id);candidate=null;dragGhost=null;gridHighlight=null
-        }
+        if(value !is ShellCommandResult.Preview) {dropDragCandidate(hit.window.id);return}
+        val feedback=dragFeedbackFor(hit.window.id,value.id,value.plan,destination)
+        dragFeedback=feedback
+        presentDragPreview(hit.window.id,value.plan,feedback)
+        gridHighlight=gridHighlightFor(hit.window.id,value.plan)
+    }
+
+    /** Ghosts and temporary body hiding implied by one candidate; the UI never decides this itself. */
+    private fun dragFeedbackFor(dragged: WindowId,previewId: Long,plan: ShellDesktopPlan,
+        drop: ShellTiledDrop): DragFeedback {
+        val sets=shellDropFeedback(plan,dragged,drop)
+        return DragFeedback(previewId,dragged,sets.ghosts,sets.hidden)
+    }
+
+    /** Target span highlight in row-local body coordinates, never the envelope's title band. */
+    private fun gridHighlightFor(id: WindowId,plan: ShellDesktopPlan): ShellGridHighlight? {
+        val owner=plan.topology.membership[id] as? ShellMembership.Tiled?:return null
+        val row=plan.topology.rows.getOrNull(plan.topology.topology.rowPositions[owner.workspace]?:-1)
+            ?:return null
+        val column=row.columns.firstOrNull {it.id==owner.column}?:return null
+        val slot=column.members.firstOrNull {it.id==id}?:return null
+        val rect=plan.windows[id]?.rect?:return null
+        val geometry=plan.tiledGeometry?.rows?.get(row.id)?:return null
+        val offsetY=geometry.positions[id]?.let {geometry.bodyOffsets.getOrNull(it)?.y}?:0f
+        val bodyTop=(rect.y-offsetY)+slot.heightCells*ShellDesktopDefaults.CELL_M/2
+        return ShellGridHighlight(column.widthCells,slot.heightCells,bodyTop.toFloat(),windowId=id)
+    }
+
+    private fun dropDragCandidate(skip: WindowId) {
+        candidate=null
+        gridHighlight=null
+        cancelPreview(skip)
     }
     /**
      * A preview moves the real window of every member that is already expanded on this desktop, so
@@ -1126,9 +1197,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
      */
     private fun presentPreview(candidate: ShellDesktopPlan, skip: WindowId? = null) {
         val membership = desktop.state.value.membership
-        if (membership.isEmpty()) { previewMembers = emptySet(); return }
+        if (membership.isEmpty()) return
         val targets = ArrayList<ShellTransitionTarget>()
-        val moved = LinkedHashSet<WindowId>()
         for (id in candidate.affected) {
             if (id == skip || id !in membership) continue
             val planned = candidate.windows[id] ?: continue
@@ -1137,24 +1207,50 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             val window = scene.windows[id] ?: continue
             if (window.minimized || !window.placed || !window.root.enabled) continue
             targets += ShellTransitionTarget(window.poseTarget, pose)
-            moved += id
         }
-        previewMembers = moved
         if (targets.isNotEmpty()) scene.scheduler.submit(
             ShellTransitionBatch(targets, provider.desktopPreferences.reducedMotion))
     }
 
-    private fun presentDragPreview(id: WindowId, candidate: ShellDesktopPlan) {
-        if(desktop.state.value.mode!=ShellDesktopMode.TILED) candidate.windows[id]?.pose?.let { pose ->
-            editLease?.let { scene.scheduler.presentDirect(it,pose.position,pose.rotation,pose.scale) }
+    /**
+     * Drag-specific give-way. It walks the union of the previous and the new candidate, so a member
+     * that stops being affected returns to its committed target instead of staying where the last
+     * preview left it. Hidden members keep their committed pose under a ghost.
+     */
+    private fun presentDragPreview(dragged: WindowId, candidate: ShellDesktopPlan, feedback: DragFeedback) {
+        if (desktop.state.value.mode != ShellDesktopMode.TILED) candidate.windows[dragged]?.pose?.let { pose ->
+            editLease?.let { scene.scheduler.presentDirect(it, pose.position, pose.rotation, pose.scale) }
         }
-        presentPreview(candidate, skip = id)
+        val committed = plan ?: return
+        val targets = ArrayList<ShellTransitionTarget>()
+        val moved = LinkedHashSet<WindowId>()
+        val touched = LinkedHashSet<WindowId>(previewMoved)
+        touched += candidate.affected
+        for (id in touched) {
+            if (id == dragged || id in feedback.hidden) continue
+            val window = scene.windows[id] ?: continue
+            if (window.minimized || !window.placed || !window.root.enabled) continue
+            val planned = candidate.windows[id]
+            if (planned != null && planned.interactive && planned.pose != null &&
+                id in candidate.topology.membership) {
+                targets += ShellTransitionTarget(window.poseTarget, planned.pose)
+                moved += id
+                continue
+            }
+            val base = committed.windows[id]
+            if (base != null && base.interactive && base.pose != null) {
+                targets += ShellTransitionTarget(window.poseTarget, base.pose)
+            }
+        }
+        previewMoved = moved
+        if (targets.isNotEmpty()) scene.scheduler.submit(
+            ShellTransitionBatch(targets, provider.desktopPreferences.reducedMotion))
     }
     fun endManipulation(cancelled: Boolean=false) {
         val hit=grabbed?:return
         if(!cancelled)processManagedDrag()
         grabbed=null;dragPoint=null;managedPointer=null;dragQueued=false;focusCandidate=false
-        dragGhost=null;gridHighlight=null;dragLocal=Vector3.ZERO;dragArc=0.0;dragY=0f;dragFold=null
+        gridHighlight=null;dragLocal=Vector3.ZERO;dragArc=0.0;dragY=0f;dragFold=null
         logGesture("end", hit.window.id, if (hit.control.isResize) "resize" else "move",
             if (cancelled) "cancelled" else if (preview == null) "no_preview" else "commit")
         editLease?.close();editLease=null
@@ -1193,7 +1289,11 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         if (!window.beginManagedSpanPreview()) { lease.close(); return false }
         window.interruptMotion()
         val start = window.geometry
-        val startTop = slotRect.top.toFloat()
+        val startOffsetY = currentPlan.tiledGeometry?.rows?.get(row.id)?.let { geometry ->
+            geometry.positions[id]?.let { geometry.bodyOffsets.getOrNull(it)?.y }
+        } ?: 0f
+        val startTop = (slotRect.y - startOffsetY).toFloat() +
+            slot.heightCells * ShellDesktopDefaults.CELL_M.toFloat() / 2
         spanEdit = SpanEdit(id, hit.control, window.shellPose(),
             ShellSpanDraft(hit.control, start.widthM, start.heightM, window.pixelsPerMeter),
             lease, widthCells, heightRange, column.widthCells, slot.heightCells, capacity, others,
@@ -1225,10 +1325,12 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     }
 
     private fun snapSpanCells(edit: SpanEdit): Pair<Int, Int> {
-        val width = snapCells(edit.draft.widthM, edit.widthCells)
+        val width = ShellSpanSnap.nearest(edit.draft.widthM.toDouble(), edit.widthCells, edit.originalWidthCells)
+            ?: edit.originalWidthCells
         val maxHeight = (edit.capacity - edit.othersCells).coerceAtLeast(edit.heightCells.first)
-        val height = snapCells(edit.draft.heightM,
-            edit.heightCells.first..minOf(edit.heightCells.last, maxHeight))
+        val height = ShellSpanSnap.nearest(edit.draft.heightM.toDouble(),
+            edit.heightCells.first..minOf(edit.heightCells.last, maxHeight), edit.originalHeightCells)
+            ?: edit.originalHeightCells
         return width to height
     }
 
@@ -1305,8 +1407,10 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private fun releaseSpanTarget(edit: SpanEdit): ShellCommandResult {
         val cell = ShellDesktopDefaults.CELL_M.toFloat()
         val (snapWidth, snapHeight) = snapSpanCells(edit)
-        val candidates = ArrayList<Pair<Int,Int>>()
-        for (w in edit.widthCells) for (h in edit.heightCells)
+        val widths = ShellSpanSnap.candidates(edit.widthCells, edit.originalWidthCells)
+        val heights = ShellSpanSnap.candidates(edit.heightCells, edit.originalHeightCells)
+        val candidates = ArrayList<Pair<Int,Int>>(widths.size * heights.size)
+        for (w in widths) for (h in heights)
             if (h + edit.othersCells <= edit.capacity) candidates += w to h
         if (candidates.isEmpty())
             return ShellCommandResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(edit.id))
@@ -1329,11 +1433,38 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
     private fun localDelta(rotation: com.pico.spatial.core.math.Quat, delta: Vector3): Vector3 {
         val x = rotation.rotateVector(Vector3(1f,0f,0f))
         val y = rotation.rotateVector(Vector3(0f,1f,0f))
-        return Vector3(delta.x*x.x+delta.y*x.y+delta.z*x.z, delta.x*y.x+delta.y*y.y+delta.z*y.z, 0f)
+        return Vector3(delta.x*x.x+delta.y*x.y+delta.z*x.z, delta.x*y.x+delta.y*y.y+delta.y*y.z, 0f)
     }
 
-    private fun snapCells(valueM: Float, range: IntRange): Int =
-        (valueM / ShellDesktopDefaults.CELL_M).roundToInt().coerceIn(range.first, range.last)
+    /**
+     * Next legal column width for the arrange menu. Returns null at the real bound so the control
+     * disables instead of sending a span the layout would reject.
+     */
+    fun nextColumnWidth(row: ShellWorkspaceId, column: ShellColumnId, direction: Int): Int? {
+        val state = desktop.state.value
+        val rowState = state.rows.firstOrNull { it.id == row } ?: return null
+        val target = rowState.columns.firstOrNull { it.id == column } ?: return null
+        val columnFacts = target.members.map { facts(it.id) ?: return null }
+        if (columnFacts.isEmpty()) return null
+        val range = tiling.widthRange(columnFacts) ?: return null
+        return ShellSpanSnap.next(target.widthCells, direction, range)
+    }
+
+    /** Next legal member height for the arrange menu, bounded by the shared column capacity. */
+    fun nextMemberHeight(id: WindowId, direction: Int): Int? {
+        val state = desktop.state.value
+        val owner = state.membership[id] as? ShellMembership.Tiled ?: return null
+        val rowIndex = state.topology.rowPositions[owner.workspace] ?: return null
+        val row = state.rows.getOrNull(rowIndex) ?: return null
+        val column = row.columns.firstOrNull { it.id == owner.column } ?: return null
+        val slot = column.members.firstOrNull { it.id == id } ?: return null
+        val columnFacts = column.members.map { facts(it.id) ?: return null }
+        val capacity = tiling.heightCapacity(columnFacts) ?: return null
+        val others = column.members.filter { it.id != id }.sumOf { it.heightCells.coerceAtLeast(0) }
+        val range = tiling.heightRange(columnFacts.first { it.id == id }) ?: return null
+        val maxHeight = (capacity - others).coerceAtLeast(range.first)
+        return ShellSpanSnap.next(slot.heightCells, direction, range.first..minOf(range.last, maxHeight))
+    }
     fun pause(nowNanos: Long) {cancelManipulation();if(spanEdit!=null)endSpanEdit(true);pendingKey=null;transitions.pause(nowNanos)}
     fun resume(nowNanos: Long) {transitions.resume(nowNanos)}
     fun enqueue(action: DesktopAction) {pendingKey=action}

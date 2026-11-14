@@ -60,6 +60,8 @@ internal class ShellTransitionCoordinator(
     fun preparing(id: WindowId): Boolean = id in preparingIds
     /** Last committed plan; commands compare against it to keep affected strictly presentation-sized. */
     var applied: ShellDesktopPlan? = null; private set
+    /** Plan being prepared or committed; a drag preview keeps its ghosts until this publishes. */
+    internal val pendingPlan: ShellDesktopPlan? get() = pending
     private var pending: ShellDesktopPlan? = null
     /** Affected windows that really own body content: readonly previews never prepare or keep a body. */
     private var preparingWindows: List<ShellPlannedWindow> = emptyList()

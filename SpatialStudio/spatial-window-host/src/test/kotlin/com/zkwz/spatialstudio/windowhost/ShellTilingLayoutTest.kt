@@ -25,60 +25,89 @@ class ShellTilingLayoutTest {
         preferences: DesktopPreferences = DesktopPreferences()): ShellPlanResult =
         layout.plan(ShellLayoutInput(snapshot, snapshot, 0, facts, reference, preferences))
 
-    private fun edgeGap(plan: ShellDesktopPlan, left: WindowId, right: WindowId,
+    /** Ordered separation along the mid tangent: the right column must stay right of the left one. */
+    private fun orderedGap(plan: ShellDesktopPlan, left: WindowId, right: WindowId,
         preferences: DesktopPreferences = DesktopPreferences()): Double {
         val row = plan.topology.rows.single()
         val geometry = checkNotNull(plan.tiledGeometry).rows.getValue(row.id)
         val viewport = ShellCurvedViewport(preferences)
-        val i = geometry.positions.getValue(left)
-        val j = geometry.positions.getValue(right)
-        val a = geometry.rects[i]
-        val b = geometry.rects[j]
         val fold = plan.tiledGeometry?.folds?.get(row.id)
             ?: ShellFoldLayout.layout(1, 0, preferences.distanceM.toDouble())[0]
-        val pa = viewport.foldPoint(geometry.arcs[i], a.y, 0.0, fold)
-        val pb = viewport.foldPoint(geometry.arcs[j], b.y, 0.0, fold)
-        val ta = pa.rotation.rotateVector(Vector3(1f, 0f, 0f))
-        val tb = pb.rotation.rotateVector(Vector3(1f, 0f, 0f))
-        val ah = (a.width / 2).toFloat()
-        val bh = (b.width / 2).toFloat()
-        val gxz = segmentDistance(
-            pa.position.x - ah * ta.x, pa.position.z - ah * ta.z,
-            pa.position.x + ah * ta.x, pa.position.z + ah * ta.z,
-            pb.position.x - bh * tb.x, pb.position.z - bh * tb.z,
-            pb.position.x + bh * tb.x, pb.position.z + bh * tb.z)
-        val gy = maxOf(0.0, maxOf(a.y - a.height / 2, b.y - b.height / 2) -
-            minOf(a.y + a.height / 2, b.y + b.height / 2))
-        return kotlin.math.hypot(gxz.toDouble(), gy)
+        val i = geometry.positions.getValue(left)
+        val j = geometry.positions.getValue(right)
+        // The layout solves each pair in its own local frame: left at 0, right at the step.
+        val step = geometry.arcs[j] - geometry.arcs[i]
+        val axis = viewport.foldPoint(step / 2, 0.0, 0.0, fold)
+            .rotation.rotateVector(Vector3(1f, 0f, 0f))
+        val length = kotlin.math.hypot(axis.x.toDouble(), axis.z.toDouble())
+        val tx = axis.x / length
+        val tz = axis.z / length
+        var rightmostLeft = Double.NEGATIVE_INFINITY
+        var leftmostRight = Double.POSITIVE_INFINITY
+        for (corner in corners(viewport, fold, 0.0, 0.0, geometry.rects[i]))
+            rightmostLeft = maxOf(rightmostLeft, corner.first * tx + corner.second * tz)
+        for (corner in corners(viewport, fold, 0.0, step, geometry.rects[j]))
+            leftmostRight = minOf(leftmostRight, corner.first * tx + corner.second * tz)
+        return leftmostRight - rightmostLeft
     }
 
-    private fun segmentDistance(ax0: Float, az0: Float, ax1: Float, az1: Float,
-        bx0: Float, bz0: Float, bx1: Float, bz1: Float): Float {
-        val d1x = ax1 - ax0; val d1z = az1 - az0
-        val d2x = bx1 - bx0; val d2z = bz1 - bz0
-        val rx = ax0 - bx0; val rz = az0 - bz0
-        val a = d1x * d1x + d1z * d1z
-        val e = d2x * d2x + d2z * d2z
-        val f = d2x * rx + d2z * rz
-        var s: Float
-        var t: Float
-        if (a <= 1e-9f && e <= 1e-9f) return kotlin.math.hypot(rx, rz)
-        if (a <= 1e-9f) {
-            s = 0f; t = (f / e).coerceIn(0f, 1f)
-        } else {
-            val c = d1x * rx + d1z * rz
-            if (e <= 1e-9f) {
-                t = 0f; s = (-c / a).coerceIn(0f, 1f)
-            } else {
-                val b = d1x * d2x + d1z * d2z
-                val denom = a * e - b * b
-                s = if (denom != 0f) ((b * f - c * e) / denom).coerceIn(0f, 1f) else 0f
-                t = (b * s + f) / e
-                if (t < 0f) { t = 0f; s = (-c / a).coerceIn(0f, 1f) }
-                else if (t > 1f) { t = 1f; s = ((b - c) / a).coerceIn(0f, 1f) }
-            }
+    /**
+     * Smallest angular clearance from the fixed reading eye over the three reference focuses the
+     * layout guards: left column centred, right column centred and the midpoint.
+     */
+    private fun observationGap(plan: ShellDesktopPlan, left: WindowId, right: WindowId,
+        preferences: DesktopPreferences = DesktopPreferences()): Double {
+        val row = plan.topology.rows.single()
+        val geometry = checkNotNull(plan.tiledGeometry).rows.getValue(row.id)
+        val viewport = ShellCurvedViewport(preferences)
+        val fold = plan.tiledGeometry?.folds?.get(row.id)
+            ?: ShellFoldLayout.layout(1, 0, preferences.distanceM.toDouble())[0]
+        val i = geometry.positions.getValue(left)
+        val j = geometry.positions.getValue(right)
+        val step = geometry.arcs[j] - geometry.arcs[i]
+        var minimum = Double.POSITIVE_INFINITY
+        for (focus in doubleArrayOf(0.0, step, step / 2)) {
+            val a = span(viewport, fold, focus, 0.0, geometry.rects[i]) ?: continue
+            val b = span(viewport, fold, focus, step, geometry.rects[j]) ?: continue
+            minimum = minOf(minimum, (b.first - a.second) * minOf(a.third, b.third))
         }
-        return kotlin.math.hypot(ax0 + d1x * s - (bx0 + d2x * t), az0 + d1z * s - (bz0 + d2z * t))
+        return minimum
+    }
+
+    private fun corners(viewport: ShellCurvedViewport, fold: ShellRowFold, focus: Double,
+        u: Double, rect: ShellRect): List<Pair<Double, Double>> {
+        val pose = viewport.foldPoint(u, rect.y, focus, fold)
+        val hw = (rect.width / 2).toFloat()
+        val hh = (rect.height / 2).toFloat()
+        val result = ArrayList<Pair<Double, Double>>(4)
+        for (sy in 0..1) for (sx in 0..1) {
+            val p = pose.position + pose.rotation.rotateVector(
+                Vector3(if (sx == 0) -hw else hw, if (sy == 0) -hh else hh, 0f))
+            result += p.x.toDouble() to p.z.toDouble()
+        }
+        return result
+    }
+
+    /** (left yaw, right yaw, nearest depth) of one rect as seen from the fixed reading eye. */
+    private fun span(viewport: ShellCurvedViewport, fold: ShellRowFold, focus: Double,
+        u: Double, rect: ShellRect): Triple<Double, Double, Double>? {
+        val pose = viewport.foldPoint(u, rect.y, focus, fold)
+        val hw = (rect.width / 2).toFloat()
+        val hh = (rect.height / 2).toFloat()
+        var left = Double.POSITIVE_INFINITY
+        var right = Double.NEGATIVE_INFINITY
+        var near = Double.POSITIVE_INFINITY
+        for (sy in 0..1) for (sx in 0..1) {
+            val p = pose.position + pose.rotation.rotateVector(
+                Vector3(if (sx == 0) -hw else hw, if (sy == 0) -hh else hh, 0f))
+            val depth = viewport.eyeDistanceM - p.z.toDouble()
+            if (depth <= .1) return null
+            val yaw = kotlin.math.atan2(p.x.toDouble(), depth)
+            left = minOf(left, yaw)
+            right = maxOf(right, yaw)
+            near = minOf(near, depth)
+        }
+        return Triple(left, right, near)
     }
 
     @Test fun sharedColumnWidthAndIntegerHeightsComeFromRealConstraints() {
@@ -201,7 +230,10 @@ class ShellTilingLayoutTest {
         assertEquals(ShellDesktopDefaults.DEFAULT_COLUMN_CELLS * ShellDesktopDefaults.CELL_M, window.rect.width, 1e-6)
         assertEquals(ShellDesktopDefaults.TITLE_M + 10 * ShellDesktopDefaults.CELL_M, window.rect.height, 1e-6)
         // The presented pose is the body, shifted left of the slot centre by the panel offset.
-        assertEquals(-.05, window.pose!!.position.x.toDouble(), .01)
+        val bounds = ShellFrameLayout.visibleHorizontalBounds(.4f, true)
+        val right = maxOf(bounds.endInclusive.toDouble(), .2 + .1)
+        val left = maxOf(-bounds.start.toDouble(), .2)
+        assertEquals(-(right - left) / 2, window.pose!!.position.x.toDouble(), 1e-3)
     }
 
     @Test fun aClosedMemberLeavesNoGhostInTheNextAffectedSet() {
@@ -250,8 +282,12 @@ class ShellTilingLayoutTest {
             facts, reference, DesktopPreferences(), navigation = ShellNavigation(center = b)), geometry)
         assertTrue(centered is ShellPlanResult.Success)
         val plan = (centered as ShellPlanResult.Success).plan
-        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, a, b), 1e-3)
-        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, b, c), 1e-3)
+        assertEquals(ShellDesktopDefaults.GAP_M, observationGap(plan, a, b), 1e-3)
+        assertEquals(ShellDesktopDefaults.GAP_M, observationGap(plan, b, c), 1e-3)
+        assertTrue("the right column never crosses the left one",
+            orderedGap(plan, a, b) >= ShellDesktopDefaults.GAP_M - 1e-3)
+        assertTrue("the right column never crosses the left one",
+            orderedGap(plan, b, c) >= ShellDesktopDefaults.GAP_M - 1e-3)
         for (id in listOf(a, b, c)) assertNotNull(plan.windows.getValue(id).pose)
     }
 
@@ -266,8 +302,10 @@ class ShellTilingLayoutTest {
         val centered = layout.reproject(ShellLayoutInput(first.topology, first.topology, first.metadataRevision,
             facts, reference, DesktopPreferences(), navigation = ShellNavigation(center = b)), geometry)
         val plan = (centered as ShellPlanResult.Success).plan
-        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, a, b), 3e-3)
-        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(plan, b, c), 3e-3)
+        assertEquals(ShellDesktopDefaults.GAP_M, observationGap(plan, a, b), 3e-3)
+        assertEquals(ShellDesktopDefaults.GAP_M, observationGap(plan, b, c), 3e-3)
+        assertTrue(orderedGap(plan, a, b) >= ShellDesktopDefaults.GAP_M - 1e-3)
+        assertTrue(orderedGap(plan, b, c) >= ShellDesktopDefaults.GAP_M - 1e-3)
     }
 
     @Test fun resizingAColumnRecomputesTheArcGap() {
@@ -279,7 +317,8 @@ class ShellTilingLayoutTest {
             base.topology.rows.single().columns.last()))))
         val second = (plan(wider, facts) as ShellPlanResult.Success).plan
         assertTrue(second.windows.getValue(b).rect.x > first.windows.getValue(b).rect.x)
-        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(second, a, b), 3e-3)
+        assertEquals(ShellDesktopDefaults.GAP_M, observationGap(second, a, b), 3e-3)
+        assertTrue(orderedGap(second, a, b) >= ShellDesktopDefaults.GAP_M - 1e-3)
     }
 
     @Test fun mixedHeightsKeepColumnsSeparated() {
@@ -383,13 +422,16 @@ class ShellTilingLayoutTest {
             as ShellPlanResult.Success).plan
         assertTrue(preview.topology === committed.topology)
         assertEquals(28, preview.topology.rows.single().columns.first().widthCells)
-        assertEquals(30 * ShellDesktopDefaults.CELL_M + 2 * ShellDesktopDefaults.FREE_SIDE_M,
-            preview.windows.getValue(a).rect.width, 1e-4)
+        // The slot is the visible envelope now: wider than the body but narrower than the old
+        // corner-hit reserve, so the nominal gap is what the user actually sees.
+        assertTrue(preview.windows.getValue(a).rect.width > 30 * ShellDesktopDefaults.CELL_M)
+        assertTrue(preview.windows.getValue(a).rect.width <
+            30 * ShellDesktopDefaults.CELL_M + 2 * ShellDesktopDefaults.FREE_SIDE_M)
         assertTrue(preview.windows.getValue(b).rect.left > committed.windows.getValue(b).rect.left)
     }
 
     @Test fun narrowPreviewKeepsTheFixedEnvelopeGap() {
-        val facts = mapOf(a to desktopFact(a), b to desktopFact(b))
+        val facts = mapOf(a to desktopFact(a, minWidth = 160), b to desktopFact(b))
         val snapshot = tiled(desktopRow(1,
             desktopColumn(1, desktopSlot(a), width = 28),
             desktopColumn(2, desktopSlot(b), width = 28)))
@@ -399,9 +441,10 @@ class ShellTilingLayoutTest {
             10 * ShellDesktopDefaults.CELL_M.toFloat())
         val preview = (layout.previewSpan(input, checkNotNull(committed.tiledGeometry), draft)
             as ShellPlanResult.Success).plan
-        // The body can get very narrow; the fixed frame/corner reserve still leaves the same
-        // real envelope gap as a wide body instead of letting the two frames overlap.
-        assertEquals(ShellDesktopDefaults.GAP_M, edgeGap(preview, a, b, flat), 1e-4)
+        // The body can get very narrow; the painted frame still leaves the same visible gap as a
+        // wide body instead of letting the two frames overlap.
+        assertEquals(ShellDesktopDefaults.GAP_M, observationGap(preview, a, b, flat), 1e-3)
+        assertTrue(orderedGap(preview, a, b, flat) >= ShellDesktopDefaults.GAP_M - 1e-3)
         assertTrue(preview.windows.getValue(a).rect.width > 12 * ShellDesktopDefaults.CELL_M)
     }
 

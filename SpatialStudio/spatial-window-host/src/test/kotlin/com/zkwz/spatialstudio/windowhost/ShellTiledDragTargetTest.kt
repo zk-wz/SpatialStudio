@@ -4,12 +4,14 @@ import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShellTiledDragTargetTest {
     private val a = WindowId("drag-a")
     private val b = WindowId("drag-b")
     private val c = WindowId("drag-c")
+    private val tiling = ShellTilingLayout()
 
     private fun planFor(vararg columns: ShellColumn): ShellDesktopPlan {
         val ids = columns.flatMap { column -> column.members.map { it.id } }
@@ -22,37 +24,105 @@ class ShellTiledDragTargetTest {
         return (result as ShellPlanResult.Success).plan
     }
 
-    private fun arcOf(plan: ShellDesktopPlan, id: WindowId): Double {
+    private fun rowGeometry(plan: ShellDesktopPlan): ShellTiledRowGeometry {
         val row = plan.topology.rows.single()
-        val geometry = plan.tiledGeometry!!.rows.getValue(row.id)
+        return checkNotNull(plan.tiledGeometry).rows.getValue(row.id)
+    }
+
+    private fun arcOf(plan: ShellDesktopPlan, id: WindowId): Double {
+        val geometry = rowGeometry(plan)
         return geometry.arcs[geometry.positions.getValue(id)]
     }
 
-    private fun drop(plan: ShellDesktopPlan, dragged: WindowId, arc: Double,
-        previous: ShellTiledDrop? = null, canStack: Boolean = true) =
-        ShellTiledDragTarget.destination(plan.topology.rows.single(), plan, dragged, arc,
-            previous) { canStack }
-
-    @Test fun closeApproachOffersAStackPreviewWhenTheHeightsFit() {
-        val plan = planFor(
-            desktopColumn(1, desktopSlot(a)),
-            desktopColumn(2, desktopSlot(b)),
-        )
-        val leftArc = arcOf(plan, a)
-        val rightArc = arcOf(plan, b)
-        // The dragged left window is close to the right window but has not crossed its centre.
-        val destination = drop(plan, a, rightArc - .05)
-        assertEquals(ShellTiledDrop.Move(ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(2), 1)), destination)
-        assertNull(drop(plan, a, rightArc - .05, canStack = false))
+    /** Body centre in row-local coordinates: the seam reference, not the envelope centre. */
+    private fun bodyCenter(plan: ShellDesktopPlan, id: WindowId): Double {
+        val geometry = rowGeometry(plan)
+        val position = geometry.positions.getValue(id)
+        return geometry.rects[position].y - geometry.bodyOffsets[position].y
     }
 
-    @Test fun crossingTheTargetCentreExchangesSingleColumns() {
+    private fun halfWidth(plan: ShellDesktopPlan, id: WindowId): Double {
+        val geometry = rowGeometry(plan)
+        return geometry.rects[geometry.positions.getValue(id)].width / 2
+    }
+
+    private fun drop(plan: ShellDesktopPlan, dragged: WindowId, arc: Double, y: Double,
+        previous: ShellTiledDrop? = null, canStack: Boolean = true) =
+        ShellTiledDragTarget.destination(plan.topology.rows.single(), plan, dragged, arc, y,
+            previous) { canStack }
+
+    @Test fun aFullHeightPairStillOffersACombinationOnApproach() {
+        val plan = planFor(
+            desktopColumn(1, desktopSlot(a, height = 22)),
+            desktopColumn(2, desktopSlot(b, height = 22)),
+        )
+        val facts = listOf(desktopFact(a), desktopFact(b))
+        val canStack = tiling.stackHeights(facts) != null
+        assertTrue("a full-height pair still fits after re-sharing", canStack)
+        val target = arcOf(plan, b)
+        val above = bodyCenter(plan, b) + .06
+        assertEquals(ShellTiledDrop.Stack(ShellColumnId(2), 0),
+            drop(plan, a, target - .05, above, canStack = canStack))
+        assertEquals(ShellTiledDrop.Stack(ShellColumnId(2), 1),
+            drop(plan, a, target - .05, bodyCenter(plan, b) - .06, canStack = canStack))
+        assertNull(drop(plan, a, target - .05, above, canStack = false))
+    }
+
+    @Test fun theOuterQuarterExchangesSingleColumns() {
         val plan = planFor(
             desktopColumn(1, desktopSlot(a)),
             desktopColumn(2, desktopSlot(b)),
         )
-        assertEquals(ShellTiledDrop.Swap(ShellColumnId(2)), drop(plan, a, arcOf(plan, b)))
-        assertEquals(ShellTiledDrop.Swap(ShellColumnId(1)), drop(plan, b, arcOf(plan, a)))
+        val target = arcOf(plan, b)
+        val outside = target + halfWidth(plan, b) * 2 * .3
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(2)), drop(plan, a, outside, bodyCenter(plan, b)))
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(1)),
+            drop(plan, b, arcOf(plan, a) - halfWidth(plan, a) * 2 * .3, bodyCenter(plan, a)))
+    }
+
+    @Test fun theCombineZoneNeverSilentlyBecomesAnExchange() {
+        val plan = planFor(
+            desktopColumn(1, desktopSlot(a)),
+            desktopColumn(2, desktopSlot(b)),
+        )
+        val target = arcOf(plan, b)
+        // Inside the combine zone with a target that cannot stack: no target at all, not a swap.
+        assertNull(drop(plan, a, target - .05, bodyCenter(plan, b) + .06, canStack = false))
+        // The exchange zone still works for the same pair.
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(2)),
+            drop(plan, a, target + halfWidth(plan, b) * 2 * .3, bodyCenter(plan, b), canStack = false))
+    }
+
+    @Test fun threeColumnsExchangeFirstAndLastDirectly() {
+        val plan = planFor(
+            desktopColumn(1, desktopSlot(a)),
+            desktopColumn(2, desktopSlot(b)),
+            desktopColumn(3, desktopSlot(c)),
+        )
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(3)),
+            drop(plan, a, arcOf(plan, c) + halfWidth(plan, c) * 2 * .3, bodyCenter(plan, c)))
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(1)),
+            drop(plan, c, arcOf(plan, a) - halfWidth(plan, a) * 2 * .3, bodyCenter(plan, a)))
+        // A wide middle column does not lock the candidate while the hand passes over it.
+        assertEquals(ShellTiledDrop.Swap(ShellColumnId(3)),
+            drop(plan, a, arcOf(plan, c) + halfWidth(plan, c) * 2 * .3, bodyCenter(plan, c),
+                previous = ShellTiledDrop.Stack(ShellColumnId(2), 0)))
+    }
+
+    @Test fun theVerticalDeadZoneHoldsThePreviousSeam() {
+        val plan = planFor(
+            desktopColumn(1, desktopSlot(a)),
+            desktopColumn(2, desktopSlot(b)),
+        )
+        val target = arcOf(plan, b)
+        val center = bodyCenter(plan, b)
+        // First contact exactly on the centre has not chosen above or below yet.
+        assertNull(drop(plan, a, target - .05, center))
+        // An existing seam is held instead of flipping.
+        assertEquals(ShellTiledDrop.Stack(ShellColumnId(2), 0),
+            drop(plan, a, target - .05, center, ShellTiledDrop.Stack(ShellColumnId(2), 0)))
+        assertEquals(ShellTiledDrop.Stack(ShellColumnId(2), 1),
+            drop(plan, a, target - .05, center, ShellTiledDrop.Stack(ShellColumnId(2), 1)))
     }
 
     @Test fun outwardDragHasNoTargetAndNeverChangesTheFlatY() {
@@ -60,20 +130,23 @@ class ShellTiledDragTargetTest {
             desktopColumn(1, desktopSlot(a)),
             desktopColumn(2, desktopSlot(b)),
         )
-        assertNull(drop(plan, a, arcOf(plan, a) - .8))
-        assertNull(drop(plan, b, arcOf(plan, b) + .8))
-        // A horizontal approach remains an exchange regardless of the unrelated Y value.
-        val destination = ShellTiledDragTarget.destination(plan.topology.rows.single(), plan, a,
-            arcOf(plan, b), null) { true }
-        assertEquals(ShellTiledDrop.Swap(ShellColumnId(2)), destination)
+        assertNull(drop(plan, a, arcOf(plan, a) - .8, bodyCenter(plan, a)))
+        assertNull(drop(plan, b, arcOf(plan, b) + .8, bodyCenter(plan, b)))
+        // Outside the row band there is no target even above a column.
+        assertNull(drop(plan, a, arcOf(plan, b), bodyCenter(plan, b) + 2.0))
     }
 
-    @Test fun previousStackPreviewKeepsTheBoundaryStable() {
+    @Test fun aCombinationHidesOnlyTheTargetColumnAndGhostsBothSides() {
         val plan = planFor(
             desktopColumn(1, desktopSlot(a)),
-            desktopColumn(2, desktopSlot(b)),
+            desktopColumn(2, desktopSlot(b), width = 28),
+            desktopColumn(3, desktopSlot(c)),
         )
-        val stack = ShellTiledDrop.Move(ShellDestination.Workspace(ShellWorkspaceId(1), ShellColumnId(2), 1))
-        assertEquals(stack, drop(plan, a, arcOf(plan, b) - .01, stack))
+        val stack = shellDropFeedback(plan, a, ShellTiledDrop.Stack(ShellColumnId(2), 1))
+        assertEquals(setOf(a, b), stack.ghosts)
+        assertEquals(setOf(b), stack.hidden)
+        val swap = shellDropFeedback(plan, a, ShellTiledDrop.Swap(ShellColumnId(2)))
+        assertEquals(setOf(a), swap.ghosts)
+        assertTrue(swap.hidden.isEmpty())
     }
 }

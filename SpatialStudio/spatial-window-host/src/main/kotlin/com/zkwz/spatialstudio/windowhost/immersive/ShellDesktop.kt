@@ -223,6 +223,11 @@ internal sealed interface ShellDesktopCommand {
     data class Move(val ids: List<WindowId>, val destination: ShellDestination) : ShellDesktopCommand
     /** Horizontal TILED exchange of two single-member columns; no vertical insertion is implied. */
     data class SwapTiledMember(val id: WindowId, val column: ShellColumnId) : ShellDesktopCommand
+    /**
+     * Vertical combination into an existing column. Unlike [Move] this re-shares the column heights
+     * instead of preserving the dragged span, because a full-height pair has to shrink to fit.
+     */
+    data class StackTiledMember(val id: WindowId, val column: ShellColumnId, val index: Int) : ShellDesktopCommand
     data class ReorderColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val index: Int) : ShellDesktopCommand
     data class ResizeColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val cells: Int) : ShellDesktopCommand
     data class ResizeMember(val id: WindowId, val heightCells: Int) : ShellDesktopCommand
