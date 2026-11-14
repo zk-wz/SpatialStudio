@@ -226,6 +226,78 @@ internal class ShellDesktopController(
                 // A combination is a structural edit; it never rotates or recenters the row.
                 navigation = null
             }
+            is ShellDesktopCommand.ReorderTiledMember -> {
+                manageable(listOf(command.id))?.let { return it }
+                val owner = source.membership[command.id] as? ShellMembership.Tiled
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val row = source.rows.firstOrNull { it.id == owner.workspace }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val column = row.columns.firstOrNull { it.id == owner.column }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val from = column.members.indexOfFirst { it.id == command.id }
+                if (from < 0) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val remaining = column.members.filterNot { it.id == command.id }
+                if (command.index !in 0..remaining.size)
+                    return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                if (command.index == from) return ShellCommandResult.Unchanged
+                val members = remaining.toMutableList()
+                members.add(command.index, column.members[from])
+                target = source.withTopology(rows = source.rows.map { candidate ->
+                    if (candidate.id != row.id) candidate else candidate.copy(columns = candidate.columns.map { existing ->
+                        if (existing.id != column.id) existing else existing.copy(members = members)
+                    })
+                })
+                // A vertical reorder keeps every slot's height and never rotates or recenters the row.
+                navigation = null
+            }
+            is ShellDesktopCommand.SplitTiledMember -> {
+                manageable(listOf(command.id))?.let { return it }
+                val owner = source.membership[command.id] as? ShellMembership.Tiled
+                    ?: return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val row = source.rows.firstOrNull { it.id == owner.workspace }
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val columnIndex = row.columns.indexOfFirst { it.id == owner.column }
+                if (columnIndex < 0) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val column = row.columns[columnIndex]
+                if (column.members.size < 2)
+                    return rejected(ShellPlanRejection.INVALID_CONSTRAINTS, listOf(command.id))
+                val splitFact = actual[command.id]
+                    ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                val beforeIndex = if (command.before == null) row.columns.size else {
+                    val found = row.columns.indexOfFirst { it.id == command.before }
+                    if (found < 0) return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(command.id))
+                    found
+                }
+                val remaining = column.members.filterNot { it.id == command.id }
+                val remainingFacts = remaining.map {
+                    actual[it.id] ?: return rejected(ShellPlanRejection.UNKNOWN_WINDOW, listOf(it.id))
+                }
+                // Both columns fill the row again: the split member becomes its own column, and the
+                // remaining members share the capacity their own titles and gaps still occupy.
+                val splitHeight = tiled.stackHeights(listOf(splitFact))?.single()
+                    ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                val fullCapacity = tiled.heightCapacity(remainingFacts)
+                    ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(command.id))
+                val expanded = remaining.filter { actual[it.id]?.minimized != true }
+                val expandedHeights = if (expanded.isEmpty()) null else
+                    tiled.stackHeights(expanded.map { actual.getValue(it.id) }, fullCapacity)
+                        ?: return rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, remainingFacts.map { it.id })
+                var cursor = 0
+                val members = remaining.map { member ->
+                    if (actual[member.id]?.minimized == true) member
+                    else member.copy(heightCells = expandedHeights!![cursor++], heightLocked = true)
+                }
+                val split = ShellColumn(desktop.columnId(), column.widthCells,
+                    listOf(ShellSlot(command.id, splitHeight, true)), column.widthLocked)
+                val columns = row.columns.toMutableList()
+                columns[columnIndex] = column.copy(members = members)
+                columns.add(beforeIndex.coerceIn(0, columns.size), split)
+                target = source.withTopology(rows = source.rows.map {
+                    if (it.id != row.id) it else it.copy(columns = columns)
+                })
+                // A split is a structural edit; it never rotates or recenters the row.
+                navigation = null
+            }
             is ShellDesktopCommand.Remove -> {
                 val ids = command.ids.distinct()
                 manageable(ids)?.let { return it }

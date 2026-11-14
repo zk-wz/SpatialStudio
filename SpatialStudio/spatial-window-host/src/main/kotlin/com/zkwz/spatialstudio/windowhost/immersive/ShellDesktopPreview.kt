@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,13 +33,18 @@ private val ShellDesktopGhostFace = Color(.48f, .50f, .53f, .58f)
 
 /**
  * A planned target slot: the full grey face is a fixed app tint, and the label keeps design-size
- * typography/padding when the raster budget is below the design pixel density.
+ * typography/padding when the raster budget is below the design pixel density. Arrange targets use
+ * [ShellDesktopCard.outlineOnly]: the same rounded outline and label without covering the body
+ * behind it, so the user still reads which window the slot belongs to.
  */
 @Composable
 internal fun ShellDesktopGhostContent(scene: ImmersiveScene, card: ShellDesktopCard, raster: ModelHostRaster) {
     val colors = workspaceComponentColors()
-    val title = shellWindowTitle(scene, card.windowId, stringResource(R.string.model_application_window))
+    // A live title source: renaming the business window updates the label without a new plan.
+    val records by scene.host.registry.windows.collectAsState()
+    val title = modelWindowTitle(records, card.windowId, stringResource(R.string.model_application_window))
     val target = card.contentSize
+    val outline = card.outlineOnly
     val baseDensity = LocalDensity.current
     val scale = card.size.width / (card.widthM * scene.defaultPixelsPerMeter())
     val density = remember(baseDensity, scale) { Density(baseDensity.density * scale, baseDensity.fontScale) }
@@ -50,7 +57,7 @@ internal fun ShellDesktopGhostContent(scene: ImmersiveScene, card: ShellDesktopC
         Modifier.fillMaxSize().modelOcclusionLayer(card.occlusion, raster) { 1f }
             .drawBehind {
                 val outer = minOf(radius, minOf(size.width, size.height) / 2f)
-                drawRoundRect(ShellDesktopGhostFace, cornerRadius = CornerRadius(outer))
+                if (!outline) drawRoundRect(ShellDesktopGhostFace, cornerRadius = CornerRadius(outer))
                 // Same centre and inset as the face, so the rim never leaves the rounded outline.
                 inset(border * .5f) {
                     drawRoundRect(boundary, topLeft = Offset.Zero, size = size,

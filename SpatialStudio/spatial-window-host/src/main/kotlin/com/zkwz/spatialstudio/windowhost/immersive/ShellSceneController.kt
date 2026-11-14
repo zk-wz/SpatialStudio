@@ -14,6 +14,34 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 import kotlin.math.*
 
 /**
+ * One resize gesture's fixed corner. The dragged corner follows the hand while the corner opposite
+ * to it stays exactly where the gesture started, so a single-axis drag only moves one edge.
+ */
+internal class ShellSpanAnchor(
+    private val control: ModelControl,
+    private val startPose: ShellPose,
+    private val startWidthM: Float,
+    private val startHeightM: Float,
+) {
+    val valid get() = startPose.scale.isFinite() && startPose.scale > 0f &&
+        startWidthM.isFinite() && startWidthM > 0f && startHeightM.isFinite() && startHeightM > 0f
+
+    /** Owner-space pose of the body centre for one size; rotation and scale stay the gesture's. */
+    fun pose(widthM: Float, heightM: Float): ShellPose {
+        val shift = ShellFrameLayout.anchorShift(control, startWidthM, startHeightM, widthM, heightM)
+        return ShellPose(startPose.position + startPose.rotation.rotateVector(shift * startPose.scale),
+            startPose.rotation, startPose.scale)
+    }
+
+    /** Owner-space pose of the fixed corner: the local origin of the resize lattice. */
+    fun gridPose(): ShellPose {
+        val local = Vector3(-control.resizeX * startWidthM / 2f, -control.resizeY * startHeightM / 2f, 0f)
+        return ShellPose(startPose.position + startPose.rotation.rotateVector(local * startPose.scale),
+            startPose.rotation, startPose.scale)
+    }
+}
+
+/**
  * Continuous managed-size draft in window-local metres. The gesture reports incremental travel;
  * keeping the accumulated absolute size makes one frame and a hundred frames agree, and clamping
  * happens on the accumulated value so reversing direction responds immediately.
@@ -22,22 +50,17 @@ internal class ShellSpanDraft(
     private val control: ModelControl,
     private val startWidthM: Float,
     private val startHeightM: Float,
-    pixelsPerMeter: Float,
+    private val widthRangeM: ClosedFloatingPointRange<Float>,
+    private val heightRangeM: ClosedFloatingPointRange<Float>,
 ) {
-    private val minWidthM = 1f / pixelsPerMeter.coerceAtLeast(1f)
-    private val minHeightM = 1f / pixelsPerMeter.coerceAtLeast(1f)
     var widthM = startWidthM; private set
     var heightM = startHeightM; private set
 
     fun addLocalDelta(dxM: Float, dyM: Float) {
         if (!dxM.isFinite() || !dyM.isFinite()) return
-        if (control.resizeX != 0) widthM = (widthM + dxM * control.resizeX).coerceAtLeast(minWidthM)
-        if (control.resizeY != 0) heightM = (heightM + dyM * control.resizeY).coerceAtLeast(minHeightM)
+        if (control.resizeX != 0) widthM = (widthM + dxM * control.resizeX).coerceIn(widthRangeM)
+        if (control.resizeY != 0) heightM = (heightM + dyM * control.resizeY).coerceIn(heightRangeM)
     }
-
-    /** Root-local shift that keeps the corner opposite the grabbed one fixed. */
-    val anchorShift: Vector3
-        get() = ShellFrameLayout.anchorShift(control, startWidthM, startHeightM, widthM, heightM)
 }
 
 /** One Stage adapter: pure desktop state survives it; its endpoints, clocks and leases do not. */
@@ -100,6 +123,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val id: WindowId,
         val control: ModelControl,
         val startPose: ShellPose,
+        val anchor: ShellSpanAnchor,
         val draft: ShellSpanDraft,
         val lease: ShellPoseLease,
         val widthCells: IntRange,
@@ -109,12 +133,35 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val capacity: Int,
         val othersCells: Int,
         val column: ShellColumnId,
-        val startSlotTopM: Float,
         val facts: Map<WindowId, ShellWindowFacts>,
         val previewWidth: ShellScalarMotion,
         val previewHeight: ShellScalarMotion,
         var lastPreviewWidth: Float,
         var lastPreviewHeight: Float,
+        val revision: Long,
+        val pixelsPerMeter: Float,
+        val sizing: LinuxWindowSizing,
+        val startWidthM: Float,
+        val startHeightM: Float,
+        val grid: ShellResizeGrid,
+        var editedX: Boolean = false,
+        var editedY: Boolean = false,
+        var targetKey: SpanTargetKey? = null,
+        var target: SpanTarget? = null,
+    )
+    /** The discrete size the gesture is showing; the outline, label and release all read it. */
+    private data class SpanTarget(
+        val widthCells: Int,
+        val heightCells: Int,
+        val widthM: Float,
+        val heightM: Float,
+        val size: ShellContentSize,
+        val previewId: Long,
+    )
+    private data class SpanTargetKey(
+        val widthCells: Int, val heightCells: Int,
+        val editedX: Boolean, val editedY: Boolean,
+        val revision: Long,
     )
     private var geometryDirty=false
     var result by mutableStateOf<ShellCommandResult>(ShellCommandResult.Unchanged); private set
@@ -197,6 +244,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             is ShellDesktopCommand.Join ->resolved.ids.firstOrNull()
             is ShellDesktopCommand.Move ->resolved.ids.firstOrNull()
             is ShellDesktopCommand.StackTiledMember ->resolved.id
+            is ShellDesktopCommand.ReorderTiledMember ->resolved.id
+            is ShellDesktopCommand.SplitTiledMember ->resolved.id
             is ShellDesktopCommand.Remove ->resolved.ids.firstOrNull()
             is ShellDesktopCommand.CreateTask ->resolved.ids.firstOrNull()
             is ShellDesktopCommand.MergeTask ->resolved.ids.firstOrNull()
@@ -1137,7 +1186,8 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val owner=state.membership[hit.window.id] as? ShellMembership.Tiled?:return
         val row=state.rows.getOrNull(state.topology.rowPositions[owner.workspace]?:-1)
         if(row==null) {dropDragCandidate(hit.window.id);return}
-        val sourceColumn=row.columns.firstOrNull {it.id==owner.column}?:return
+        val sourceColumn=row.columns.firstOrNull {it.id==owner.column}
+        if(sourceColumn==null) {dropDragCandidate(hit.window.id);return}
         // One feasibility source: the drag gate and the command both call the height solver.
         val canStack: (ShellColumn)->Boolean = { target ->
             if(target.id==sourceColumn.id)false else {
@@ -1156,18 +1206,22 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             is ShellTiledDrop.Stack -> execute(ShellDesktopCommand.StackTiledMember(
                 hit.window.id,destination.column,destination.index),true)
             is ShellTiledDrop.Swap -> execute(ShellDesktopCommand.SwapTiledMember(hit.window.id,destination.column),true)
+            is ShellTiledDrop.Reorder -> execute(ShellDesktopCommand.ReorderTiledMember(
+                hit.window.id,destination.index),true)
+            is ShellTiledDrop.Split -> execute(ShellDesktopCommand.SplitTiledMember(
+                hit.window.id,destination.before),true)
         }
         if(value !is ShellCommandResult.Preview) {dropDragCandidate(hit.window.id);return}
-        val feedback=dragFeedbackFor(hit.window.id,value.id,value.plan,destination)
+        val feedback=dragFeedbackFor(current,hit.window.id,value.id,value.plan,destination)
         dragFeedback=feedback
         presentDragPreview(hit.window.id,value.plan,feedback)
         gridHighlight=gridHighlightFor(hit.window.id,value.plan)
     }
 
     /** Ghosts and temporary body hiding implied by one candidate; the UI never decides this itself. */
-    private fun dragFeedbackFor(dragged: WindowId,previewId: Long,plan: ShellDesktopPlan,
-        drop: ShellTiledDrop): DragFeedback {
-        val sets=shellDropFeedback(plan,dragged,drop)
+    private fun dragFeedbackFor(source: ShellDesktopPlan,dragged: WindowId,previewId: Long,
+        plan: ShellDesktopPlan,drop: ShellTiledDrop): DragFeedback {
+        val sets=shellDropFeedback(source,plan,dragged,drop)
         return DragFeedback(previewId,dragged,sets.ghosts,sets.hidden)
     }
 
@@ -1270,6 +1324,7 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
             scene.hasDependentWindow(hit.window.id)) return false
         // One size gesture owns the draft; a second corner cannot overwrite its lease.
         if (spanEdit != null) return false
+        if (!hit.control.isResize) return false
         val id = hit.window.id
         val state = desktop.state.value
         val owner = state.membership[id] as? ShellMembership.Tiled ?: return false
@@ -1278,60 +1333,119 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         val column = row.columns.firstOrNull { it.id == owner.column } ?: return false
         val columnFacts = column.members.map { facts(it.id) ?: return false }
         val widthCells = tiling.widthRange(columnFacts) ?: return false
-        val heightRange = tiling.heightRange(columnFacts.first { it.id == id }) ?: return false
+        val fact = columnFacts.first { it.id == id }
+        val heightRange = tiling.heightRange(fact) ?: return false
         val capacity = tiling.heightCapacity(columnFacts) ?: return false
         val others = column.members.filter { it.id != id }.sumOf { it.heightCells.coerceAtLeast(0) }
         val slot = column.members.first { it.id == id }
         val window = scene.windows[id] ?: return false
-        val currentPlan = plan ?: return false
-        val slotRect = currentPlan.windows[id]?.rect ?: return false
         val lease = scene.scheduler.acquire(window.poseTarget, ShellPoseDriver.RESIZE) ?: return false
         if (!window.beginManagedSpanPreview()) { lease.close(); return false }
-        window.interruptMotion()
         val start = window.geometry
-        val startOffsetY = currentPlan.tiledGeometry?.rows?.get(row.id)?.let { geometry ->
-            geometry.positions[id]?.let { geometry.bodyOffsets.getOrNull(it)?.y }
-        } ?: 0f
-        val startTop = (slotRect.y - startOffsetY).toFloat() +
-            slot.heightCells * ShellDesktopDefaults.CELL_M.toFloat() / 2
-        spanEdit = SpanEdit(id, hit.control, window.shellPose(),
-            ShellSpanDraft(hit.control, start.widthM, start.heightM, window.pixelsPerMeter),
+        val startPose = window.shellPose()
+        val anchor = ShellSpanAnchor(hit.control, startPose, start.widthM, start.heightM)
+        if (!anchor.valid) {
+            lease.close(); window.endManagedSpanPreview(); return false
+        }
+        window.interruptMotion()
+        val cell = ShellDesktopDefaults.CELL_M.toFloat()
+        val maxHeightCells = (capacity - others).coerceAtLeast(heightRange.first)
+        // A fixed axis keeps its real body size; the integer slot may still pad around it.
+        val lowWidth = if (fact.sizing.minWidth == fact.sizing.maxWidth) start.widthM
+            else minOf(start.widthM, widthCells.first * cell)
+        val highWidth = if (fact.sizing.minWidth == fact.sizing.maxWidth) start.widthM
+            else maxOf(start.widthM, widthCells.last * cell)
+        val lowHeight = if (fact.sizing.minHeight == fact.sizing.maxHeight) start.heightM
+            else minOf(start.heightM, heightRange.first * cell)
+        val highHeight = if (fact.sizing.minHeight == fact.sizing.maxHeight) start.heightM
+            else maxOf(start.heightM, minOf(heightRange.last, maxHeightCells) * cell)
+        spanEdit = SpanEdit(id, hit.control, startPose, anchor,
+            ShellSpanDraft(hit.control, start.widthM, start.heightM, lowWidth..highWidth, lowHeight..highHeight),
             lease, widthCells, heightRange, column.widthCells, slot.heightCells, capacity, others,
-            owner.column, startTop, HashMap(allFacts()),
-            ShellScalarMotion(start.widthM), ShellScalarMotion(start.heightM), start.widthM, start.heightM)
+            owner.column, HashMap(allFacts()),
+            ShellScalarMotion(start.widthM), ShellScalarMotion(start.heightM), start.widthM, start.heightM,
+            state.revision, window.pixelsPerMeter, fact.sizing, start.widthM, start.heightM,
+            resizeGrid(anchor, hit.control, highWidth, highHeight))
         spanPreview = null
-        gridHighlight = ShellGridHighlight(column.widthCells, slot.heightCells, startTop, windowId = id)
+        gridHighlight = null
         logGesture("begin", id, "span", hit.control.name)
         return true
+    }
+
+    /**
+     * The gesture's own flat lattice: origin at the fixed corner, one legal maximum in every
+     * direction the grabbed corner can move, plus one step of margin. Frozen for the whole gesture.
+     */
+    private fun resizeGrid(anchor: ShellSpanAnchor, control: ModelControl,
+        highWidth: Float, highHeight: Float): ShellResizeGrid {
+        val step = ShellDesktopDefaults.SNAP_STEP_M
+        val x0 = if (control.resizeX >= 0) 0.0 else -highWidth.toDouble()
+        val x1 = if (control.resizeX >= 0) highWidth.toDouble() else 0.0
+        val y0 = if (control.resizeY >= 0) 0.0 else -highHeight.toDouble()
+        val y1 = if (control.resizeY >= 0) highHeight.toDouble() else 0.0
+        val pose = anchor.gridPose()
+        // Just behind the body plane so the lattice never fights the window it belongs to.
+        val behind = pose.position - pose.rotation.rotateVector(Vector3(0f, 0f, .003f))
+        return ShellResizeGrid(ShellPose(behind, pose.rotation, pose.scale),
+            x0 - step, x1 + step, y0 - step, y1 + step)
     }
 
     fun spanDrag(delta: Vector3) {
         val edit = spanEdit ?: return
         val window = scene.windows[edit.id] ?: return
+        if (!spanEditValid(edit)) { endSpanEdit(true); return }
         val local = localDelta(edit.startPose.rotation, delta)
-        val scale = edit.startPose.scale.takeIf { it.isFinite() && it > 0f } ?: 1f
         // The gesture supplies incremental Stage metres; the draft accumulates them once.
-        edit.draft.addLocalDelta(local.x / scale, local.y / scale)
-        val shift = edit.startPose.rotation.rotateVector(edit.draft.anchorShift)
-        scene.scheduler.presentDirect(edit.lease, edit.startPose.position + shift,
-            edit.startPose.rotation, edit.startPose.scale)
+        edit.draft.addLocalDelta(local.x / edit.startPose.scale, local.y / edit.startPose.scale)
+        if (abs(edit.draft.widthM - edit.startWidthM) > .001f) edit.editedX = true
+        if (abs(edit.draft.heightM - edit.startHeightM) > .001f) edit.editedY = true
+        val pose = edit.anchor.pose(edit.draft.widthM, edit.draft.heightM)
+        scene.scheduler.presentDirect(edit.lease, pose.position, pose.rotation, pose.scale)
         window.draftManagedSpan(edit.draft.widthM, edit.draft.heightM)
         val now = System.nanoTime()
         val reduced = provider.desktopPreferences.reducedMotion
         edit.previewWidth.target(edit.draft.widthM, now, reduced)
         edit.previewHeight.target(edit.draft.heightM, now, reduced)
-        val (widthCells, heightCells) = snapSpanCells(edit)
-        gridHighlight = ShellGridHighlight(widthCells, heightCells, edit.startSlotTopM, windowId = edit.id)
+        updateSpanTarget(edit)
+    }
+
+    /** A constraint change under the hand ends the gesture instead of committing a stale target. */
+    private fun spanEditValid(edit: SpanEdit): Boolean {
+        if (desktop.state.value.revision != edit.revision) return false
+        val fact = facts(edit.id) ?: return false
+        return fact.pixelsPerMeter == edit.pixelsPerMeter && fact.sizing == edit.sizing
     }
 
     private fun snapSpanCells(edit: SpanEdit): Pair<Int, Int> {
-        val width = ShellSpanSnap.nearest(edit.draft.widthM.toDouble(), edit.widthCells, edit.originalWidthCells)
-            ?: edit.originalWidthCells
+        val width = ShellSpanSnap.nearest(edit.draft.widthM.toDouble(), edit.widthCells,
+            edit.originalWidthCells, keepOriginal = !edit.editedX) ?: edit.originalWidthCells
         val maxHeight = (edit.capacity - edit.othersCells).coerceAtLeast(edit.heightCells.first)
         val height = ShellSpanSnap.nearest(edit.draft.heightM.toDouble(),
-            edit.heightCells.first..minOf(edit.heightCells.last, maxHeight), edit.originalHeightCells)
-            ?: edit.originalHeightCells
+            edit.heightCells.first..minOf(edit.heightCells.last, maxHeight),
+            edit.originalHeightCells, keepOriginal = !edit.editedY) ?: edit.originalHeightCells
         return width to height
+    }
+
+    /**
+     * Chooses the discrete size the gesture currently shows. The same preview is what release
+     * applies, so the outline, the label and the committed pixels can never disagree.
+     */
+    private fun updateSpanTarget(edit: SpanEdit) {
+        val (snapWidth, snapHeight) = snapSpanCells(edit)
+        val key = SpanTargetKey(snapWidth, snapHeight, edit.editedX, edit.editedY, edit.revision)
+        val cached = edit.target
+        if (key == edit.targetKey && cached != null && controller.pendingPreview?.first == cached.previewId) return
+        val result = searchSpanTarget(edit)
+        val size = (result as? ShellCommandResult.Preview)?.plan?.windows?.get(edit.id)?.size
+        if (result !is ShellCommandResult.Preview || size == null) {
+            edit.target = null
+            edit.targetKey = null
+            return
+        }
+        edit.target = SpanTarget(snapWidth, snapHeight,
+            snapWidth * ShellDesktopDefaults.CELL_M.toFloat(),
+            snapHeight * ShellDesktopDefaults.CELL_M.toFloat(), size, result.id)
+        edit.targetKey = key
     }
 
     /** Stable neighbour give-way: the dragged body follows the hand, the row follows damped values. */
@@ -1366,57 +1480,70 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         }
     }
 
-    /** Release snaps to the nearest legal span and submits one joint width/height transaction. */
+    /** Release commits the span the gesture is already showing, never a freshly re-chosen one. */
     fun endSpanEdit(cancelled: Boolean): Boolean {
         val edit = spanEdit ?: return false
         logGesture("end", edit.id, "span", if (cancelled) "cancelled" else "release")
+        val window = scene.windows[edit.id]
+        if (!cancelled && window != null) updateSpanTarget(edit)
+        val target = if (cancelled) null else edit.target
+        val unchanged = target == null ||
+            (target.widthCells == edit.originalWidthCells && target.heightCells == edit.originalHeightCells)
+        if (window == null || target == null || unchanged) {
+            // No real change: never lock a span the user did not edit.
+            spanEdit = null
+            spanPreview = null
+            gridHighlight = null
+            edit.lease.close()
+            window?.endManagedSpanPreview()
+            window?.clearManagedSpan()
+            cancelPreview()
+            return true
+        }
+        // Keep the released draft visible until the real target geometry replaces it. The visual
+        // preview hands over to prepareDesktopSize instead of being ended first.
+        val pose = edit.anchor.pose(target.widthM, target.heightM)
+        scene.scheduler.presentDirect(edit.lease, pose.position, pose.rotation, pose.scale)
+        window.draftManagedSpan(target.widthM, target.heightM)
         spanEdit = null
         spanPreview = null
         gridHighlight = null
         edit.lease.close()
-        val window = scene.windows[edit.id]
-        if (window == null) { restoreTargets(); return true }
-        if (cancelled) {
-            window.endManagedSpanPreview()
-            window.clearManagedSpan(); restoreTargets(); return true
-        }
-        val (widthCells, heightCells) = snapSpanCells(edit)
-        if (widthCells == edit.originalWidthCells && heightCells == edit.originalHeightCells) {
-            // No real change: never lock a span the user did not edit.
-            window.endManagedSpanPreview()
-            window.clearManagedSpan(); restoreTargets(); return true
-        }
-        // Keep the released draft visible until the real target geometry replaces it. The visual
-        // preview hands over to prepareDesktopSize instead of being ended first.
-        window.draftManagedSpan(widthCells * ShellDesktopDefaults.CELL_M.toFloat(),
-            heightCells * ShellDesktopDefaults.CELL_M.toFloat())
-        val value = releaseSpanTarget(edit)
-        val applied = if (value is ShellCommandResult.Preview) applyPreview() else value
+        val applied = applyPreview()
         if (applied !is ShellCommandResult.Accepted && applied !is ShellCommandResult.Unchanged) {
             // A busy or rejected apply must not leave a permanent grey stand-in.
             window.endManagedSpanPreview()
-            window.clearManagedSpan(); restoreTargets()
+            window.clearManagedSpan()
+            restoreTargets()
         }
         return true
     }
 
     /**
      * Nearest legal integer span first, then the next nearest only if the complete layout refuses
-     * it. The search is bounded and runs once on release; Move never enumerates the desktop.
+     * it. The search is bounded and runs once per quantized step; Move never enumerates the desktop.
      */
-    private fun releaseSpanTarget(edit: SpanEdit): ShellCommandResult {
+    private fun searchSpanTarget(edit: SpanEdit): ShellCommandResult {
         val cell = ShellDesktopDefaults.CELL_M.toFloat()
-        val (snapWidth, snapHeight) = snapSpanCells(edit)
-        val widths = ShellSpanSnap.candidates(edit.widthCells, edit.originalWidthCells)
-        val heights = ShellSpanSnap.candidates(edit.heightCells, edit.originalHeightCells)
+        val maxHeight = (edit.capacity - edit.othersCells).coerceAtLeast(edit.heightCells.first)
+        val heightRange = edit.heightCells.first..minOf(edit.heightCells.last, maxHeight)
+        // An axis the user did not move keeps its committed span; only edited axes are re-chosen.
+        val widths = if (edit.editedX)
+            ShellSpanSnap.candidates(edit.widthCells, edit.originalWidthCells, keepOriginal = false)
+        else intArrayOf(edit.originalWidthCells)
+        val heights = if (edit.editedY)
+            ShellSpanSnap.candidates(heightRange, edit.originalHeightCells, keepOriginal = false)
+        else intArrayOf(edit.originalHeightCells)
         val candidates = ArrayList<Pair<Int,Int>>(widths.size * heights.size)
         for (w in widths) for (h in heights)
             if (h + edit.othersCells <= edit.capacity) candidates += w to h
         if (candidates.isEmpty())
             return ShellCommandResult.Rejected(ShellPlanRejection.NO_FEASIBLE_LAYOUT, listOf(edit.id))
+        val draftWidth = edit.draft.widthM
+        val draftHeight = edit.draft.heightM
         candidates.sortWith(compareBy<Pair<Int,Int>> {
-            val dw = (it.first - snapWidth) * cell
-            val dh = (it.second - snapHeight) * cell
+            val dw = it.first * cell - draftWidth
+            val dh = it.second * cell - draftHeight
             dw * dw + dh * dh
         }.thenBy { if (it.first == edit.originalWidthCells && it.second == edit.originalHeightCells) 0 else 1 }
             .thenBy { it.first }.thenBy { it.second })
@@ -1429,6 +1556,25 @@ internal class ShellSceneController(private val scene: ImmersiveScene) : AutoClo
         }
         return last
     }
+
+    /** The discrete landing slot of the current size gesture: outline plus readable label. */
+    internal val spanTargetSpec: ShellDesktopCardSpec? get() {
+        val edit = spanEdit ?: return null
+        val target = edit.target ?: return null
+        return ShellDesktopCardSpec(
+            windowId = edit.id,
+            kind = ShellDesktopCardKind.GHOST,
+            pose = edit.anchor.pose(target.widthM, target.heightM),
+            widthM = target.widthM,
+            heightM = target.heightM,
+            contentSize = target.size,
+            key = shellDesktopDragGhostKey(edit.id),
+            outlineOnly = true,
+        )
+    }
+
+    /** The size gesture's own flat lattice; null while a move gesture owns the curved row grid. */
+    internal val resizeGrid: ShellResizeGrid? get() = spanEdit?.grid
 
     private fun localDelta(rotation: com.pico.spatial.core.math.Quat, delta: Vector3): Vector3 {
         val x = rotation.rotateVector(Vector3(1f,0f,0f))

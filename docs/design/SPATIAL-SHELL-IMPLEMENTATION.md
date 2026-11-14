@@ -336,6 +336,20 @@ SDK 附件尺寸只在创建时生效。此前自由→管理把 chrome 从 164/
 
 未验边界：本轮只做静态检查、Debug 构建与保留数据不启动安装；首次拖动让位、极窄/极宽间隙、首尾直接互换、满高组合、8cm 吸附与线网格光学均待用户手测，不以主机回归或安装提升 Gate。
 
+## 2026-11-14 整理换位、拆列与单角吸附
+
+> 更新：2026-11-14。本节记录当前代码职责与真实边界，不是设备通过声明。
+
+拓扑命令：`ShellDesktopCommand.ReorderTiledMember(id, index)` 的 `index` 是移除本人后成员数组的插入缝，只移动 `ShellSlot`，不改高度、锁、共同宽或行焦点，原位置返回 `Unchanged`；`SplitTiledMember(id, before)` 保留原列稳定 ID 与宽度，把被拆成员放进新列（`before` 为右侧稳定列 ID，null 表示行末），并用 `ShellTilingLayout.stackHeights(facts, capacityLimit)` 让两侧重新填满容量，结果写 `heightLocked=true`。`heightCapacity` 仍按完整成员列表计算（含最小化成员的标题占用），分配只覆盖非最小化成员。整理菜单的“上移/下移/新列”改走这两个命令，通用 `Move` 的保尺寸语义不变。
+
+拖放解析：`ShellTiledDrop` 增加 `Reorder(index)` 与 `Split(before)`。来源列可见包络内按“移除被拖成员后的正文中心”决定上下缝（`.02m` 死区 + 旧缝保持）；包络外先判左右外沿与相邻列之间的插缝（带宽 `.08m`，已选缝保持到 `.10m`），再按整行最近列中心判其它列。交换阈值为 `min(.10m, 目标可见宽×.10)`，`Swap` 保持到阈值−`.02m`、`Stack` 切 `Swap` 要阈值+`.02m`。纵向可操作范围取所属行 `fold.height/2+.10`。`shellDropFeedback(source, candidate, dragged, drop)` 按候选是否真的改变 `content size` 生成暂隐集合，尺寸未变的成员仍以真实正文让位。
+
+尺寸手势：`ShellSpanAnchor` 是草稿位姿与局部网格原点的唯一来源（`anchorShift × startPose.scale`，旋转与缩放取手势起点），`ShellSpanDraft` 接收真实合法物理范围并夹在范围内。`ShellSpanSnap.candidates/nearest` 增加必填 `keepOriginal`：未编辑轴保留原跨度，编辑后只取偶数格，范围无偶数时保留唯一合法值。`SpanEdit` 记录 anchor、修订、edited 轴、搜索键与目标 preview；`updateSpanTarget` 在量化步长变化时选型并缓存，`endSpanEdit` 只提交已显示的那个 preview，取消/无变化/约束变化都清 preview 与草稿。
+
+呈现：`ShellDesktopCardSpec.outlineOnly` 让整理落点只画圆角轮廓与左上角标签（标题订阅 `registry.windows`，第二行为真实目标像素），`shellDesktopDragGhostSpec(preview, id, pixelsPerMeter)` 用正文尺寸而非包络。`ShellSnapSurface.update(..., resizeGrid)` 在缩放手势中把 root 换成固定对角的平面网格（`ShellSnapGrid.lines` + 平面 `ShellRowFold`），范围在开始时冻结，缩放卡以 `reducedMotion` 立即到离散位置。
+
+未验边界：本轮只做静态编译、Debug 构建与保留数据不启动安装；新增的换位/拆列/单角吸附/线框标题回归未执行，全部手感项待用户手测。
+
 ## 验收映射与当前证据分级
 
 下表对照当前实现；“主机/运行”栏的既有证据只属于所链接的历史成品，不是本轮测试通过数。当前[朝向、抓拖、尺寸反馈与全展开修订](../research/device-validation-phase6.md#无界初始朝向抓拖与全窗展开修复)仅完成Rust/Kotlin回归源码编译、Debug/模块边界及保留数据不启动安装，运行和光学未验证；历史局部投影不能证明新全展开合同。尤其不把命令accepted、几何就绪或合成输入当作物理验收。

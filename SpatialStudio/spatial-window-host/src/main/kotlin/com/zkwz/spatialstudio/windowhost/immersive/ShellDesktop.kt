@@ -228,6 +228,16 @@ internal sealed interface ShellDesktopCommand {
      * instead of preserving the dragged span, because a full-height pair has to shrink to fit.
      */
     data class StackTiledMember(val id: WindowId, val column: ShellColumnId, val index: Int) : ShellDesktopCommand
+    /**
+     * Vertical reorder inside one column. [index] is the seam in the member list after the dragged
+     * slot is removed, so every slot keeps its own height and lock.
+     */
+    data class ReorderTiledMember(val id: WindowId, val index: Int) : ShellDesktopCommand
+    /**
+     * Pulls one member out of a stacked column into its own column before [before] (null is the row
+     * end) and re-shares both columns' heights so the row fills again.
+     */
+    data class SplitTiledMember(val id: WindowId, val before: ShellColumnId?) : ShellDesktopCommand
     data class ReorderColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val index: Int) : ShellDesktopCommand
     data class ResizeColumn(val workspace: ShellWorkspaceId, val column: ShellColumnId, val cells: Int) : ShellDesktopCommand
     data class ResizeMember(val id: WindowId, val heightCells: Int) : ShellDesktopCommand

@@ -30,6 +30,8 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     private var lastGridHighlight: ShellGridHighlight? = null
     private var lastGhosts: Set<WindowId> = emptySet()
     private var lastHidden: Set<WindowId> = emptySet()
+    private var lastSpanSpec: ShellDesktopCardSpec? = null
+    private var lastResizeGrid: ShellResizeGrid? = null
     private var lastArranging = false
     private var lastGridCardCount = -1
     private var closed = false
@@ -48,10 +50,13 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         val gridHighlight = scene.shell.gridHighlight
         val ghosts = scene.shell.previewGhosts
         val hidden = scene.shell.previewHidden
+        val spanSpec = scene.shell.spanTargetSpec
+        val resizeGrid = scene.shell.resizeGrid
         val arranging = scene.shell.desktop.state.value.arranging
         if (plan === lastPlan && preview === lastPreview && lastFrozenVersion == frozenVersion &&
             lastGridVisible == gridVisible && lastGridHighlight == gridHighlight && lastGhosts == ghosts &&
-            lastHidden == hidden && lastArranging == arranging) return
+            lastHidden == hidden && lastArranging == arranging && lastSpanSpec == spanSpec &&
+            lastResizeGrid == resizeGrid) return
         lastPlan = plan
         lastPreview = preview
         lastFrozenVersion = frozenVersion
@@ -60,9 +65,13 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         lastGhosts = ghosts
         lastHidden = hidden
         lastArranging = arranging
+        lastSpanSpec = spanSpec
+        lastResizeGrid = resizeGrid
         // Hidden members are already covered by their landing ghost, so they must not also receive a
         // generic candidate face; the drag ghost below is the single representation for them.
         val specs = shellDesktopCandidateSpecs(preview, expandedMembers() - hidden + ghosts).toMutableList()
+        // One size gesture owns its landing card: it replaces the pre-warmed ghost of the same key.
+        spanSpec?.let { specs += it }
         // A new AttachmentPanel created inside a pinch causes a transient system window/focus
         // change and cancels the very gesture it is meant to preview. Keep the bounded set of
         // landing cards attached for the whole arrange session, and animate only their visibility;
@@ -79,16 +88,18 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                 ?.flatMap { column -> column.members.map { it.id } }
                 .orEmpty()
             for (id in visibleMembers) {
+                if (spanSpec?.windowId == id) continue
                 val ghostSource = if (id in ghosts && preview != null) preview else plan
-                ghostSource?.let { source -> shellDesktopDragGhostSpec(source, id) }?.let { spec ->
+                val ppm = scene.windows[id]?.pixelsPerMeter ?: continue
+                ghostSource?.let { source -> shellDesktopDragGhostSpec(source, id, ppm) }?.let { spec ->
                     specs += spec.copy(active = id in ghosts)
                 }
             }
         } else if (!tiledArrange) {
-            snapSurface.update(null, false, null, null)
+            snapSurface.update(null, false, null, null, null)
         }
         if (tiledArrange) {
-            snapSurface.update(plan, gridVisible, gridHighlight, preview)
+            snapSurface.update(plan, gridVisible, gridHighlight, preview, resizeGrid)
         }
         if (gridCount != lastGridCardCount) {
             StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, "desktop_grid",
@@ -105,7 +116,7 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                     ShellFocusRack.WIDTH_M, ShellFocusRack.HEIGHT_M, plan.windows.getValue(member.id).size, task.id)
             }
         }
-        reconcile(specs)
+        reconcile(specs, spanSpec?.key)
         active.values.forEach { it.syncThumbnails(plan) }
     }
 
@@ -167,10 +178,11 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
     fun componentContext(card: ShellDesktopCard): ShellComponentContext =
         if(card.interactive && scene.hostRasters[card.key]?.visible==true)interactiveContext else visualContext
 
-    private fun reconcile(specs: List<ShellDesktopCardSpec>) {
+    private fun reconcile(specs: List<ShellDesktopCardSpec>, immediateKey: String? = null) {
         val wanted = LinkedHashSet<String>(specs.size)
         val ppm = shellDesktopCardPixelsPerMeter(scene)
         val retargets = ArrayList<ShellTransitionTarget>()
+        val immediate = ArrayList<ShellTransitionTarget>()
         var membershipChanged = false
         for (spec in specs) {
             if (!spec.widthM.isFinite() || spec.widthM <= 0f ||
@@ -182,12 +194,14 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
                 val pixels = shellDesktopCardPixels(spec.kind,spec.widthM, spec.heightM, ppm)
                 val card = ShellDesktopCard(scene, key, spec.kind, spec.windowId, scene.nextRegionId(), Entity(),
                     IntSize(pixels.width, pixels.height), spec.widthM, spec.heightM, spec.contentSize, spec.pose,
-                    spec.taskId, spec.active)
+                    spec.taskId, spec.active, spec.outlineOnly)
                 active[key] = card
                 byTarget[card.id] = card
                 membershipChanged = true
             } else if (existing.update(spec, ppm)) {
-                retargets += ShellTransitionTarget(existing.target, spec.pose)
+                // The size gesture's own target is a discrete step: it must not trail the hand.
+                if (key == immediateKey) immediate += ShellTransitionTarget(existing.target, spec.pose)
+                else retargets += ShellTransitionTarget(existing.target, spec.pose)
             }
         }
         for (key in active.keys.filterNot { it in wanted }) {
@@ -199,6 +213,9 @@ internal class ShellDesktopPresentation(private val scene: ImmersiveScene) : Aut
         if (membershipChanged) cards = active.values.toList()
         if (retargets.isNotEmpty()) {
             scene.scheduler.submit(ShellTransitionBatch(retargets, reducedMotion()))
+        }
+        if (immediate.isNotEmpty()) {
+            scene.scheduler.submit(ShellTransitionBatch(immediate, reducedMotion = true))
         }
     }
 

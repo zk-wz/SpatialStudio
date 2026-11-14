@@ -517,29 +517,26 @@ private fun TiledIndex(
         }
         if (state.arranging && targetMember != null) {
             item("tiled-target-actions") {
+                val columnIndex = targetMember.row.columns.indexOfFirst { it.id == targetMember.column.id }
+                val previousColumn = targetMember.row.columns.getOrNull(columnIndex - 1)
+                val nextColumn = targetMember.row.columns.getOrNull(columnIndex + 1)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
                         DesktopButton(R.string.desktop_move_up, {
-                            scene.shell.request(ShellDesktopCommand.Move(listOf(targetMember.id),
-                                ShellDestination.Workspace(targetMember.row.id, targetMember.column.id, targetMember.order - 1)))
+                            scene.shell.request(ShellDesktopCommand.ReorderTiledMember(targetMember.id, targetMember.order - 1))
                         }, Modifier.weight(1f), enabled = targetMember.order > 0)
                         DesktopButton(R.string.desktop_move_down, {
-                            scene.shell.request(ShellDesktopCommand.Move(listOf(targetMember.id),
-                                ShellDestination.Workspace(targetMember.row.id, targetMember.column.id, targetMember.order + 1)))
+                            scene.shell.request(ShellDesktopCommand.ReorderTiledMember(targetMember.id, targetMember.order + 1))
                         }, Modifier.weight(1f), enabled = targetMember.order < targetMember.column.members.lastIndex)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
                         DesktopButton(R.string.desktop_new_column, {
-                            scene.shell.request(ShellDesktopCommand.Move(listOf(targetMember.id),
-                                ShellDestination.Workspace(targetMember.row.id, null, targetMember.row.columns.indexOfFirst { it.id == targetMember.column.id } + 1)))
-                        }, Modifier.weight(1f))
+                            scene.shell.request(ShellDesktopCommand.SplitTiledMember(targetMember.id, nextColumn?.id))
+                        }, Modifier.weight(1f), enabled = targetMember.column.members.size > 1)
                         DesktopButton(R.string.desktop_remove_free, {
                             scene.shell.request(ShellDesktopCommand.Remove(listOf(targetMember.id)))
                         }, Modifier.weight(1f), primary = true)
                     }
-                    val columnIndex = targetMember.row.columns.indexOfFirst { it.id == targetMember.column.id }
-                    val previousColumn = targetMember.row.columns.getOrNull(columnIndex - 1)
-                    val nextColumn = targetMember.row.columns.getOrNull(columnIndex + 1)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
                         DesktopButton(R.string.desktop_insert_prev_column, {
                             previousColumn?.let {

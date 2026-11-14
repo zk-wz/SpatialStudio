@@ -42,6 +42,8 @@ internal data class ShellDesktopCardSpec(
     val key: String? = null,
     /** Pre-attached during arrange; only the gesture phase makes the card visible. */
     val active: Boolean = true,
+    /** Arrange targets are an outline plus a label; only mode transitions keep the grey face. */
+    val outlineOnly: Boolean = false,
 )
 
 internal const val SHELL_DESKTOP_CARD_KEY_PREFIX = "desktop-card-"
@@ -118,19 +120,27 @@ internal fun shellDesktopCandidateSpecs(preview: ShellDesktopPlan?,
 internal fun shellDesktopDragGhostKey(window: WindowId) =
     "${SHELL_DESKTOP_CARD_KEY_PREFIX}drag-ghost-${window.raw}"
 
-/** The dragged member's landing slot stays a grey candidate while its real body follows the hand. */
-internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId): ShellDesktopCardSpec? {
+/**
+ * A landing slot for one member: the body pose and the real body size of the target, so the outline
+ * matches the window the user will actually get. The envelope is a layout fact, not a body size.
+ */
+internal fun shellDesktopDragGhostSpec(preview: ShellDesktopPlan, id: WindowId,
+    pixelsPerMeter: Float): ShellDesktopCardSpec? {
     val window = preview.windows[id] ?: return null
-    if (window.pose == null) return null
-    val pose = shellDesktopEnvelopePose(preview, window) ?: return null
+    val pose = window.pose ?: return null
+    if (!pixelsPerMeter.isFinite() || pixelsPerMeter <= 0f) return null
+    val widthM = window.size.width / pixelsPerMeter
+    val heightM = window.size.height / pixelsPerMeter
+    if (!widthM.isFinite() || widthM <= 0f || !heightM.isFinite() || heightM <= 0f) return null
     return ShellDesktopCardSpec(
         windowId = id,
         kind = ShellDesktopCardKind.GHOST,
         pose = pose,
-        widthM = window.rect.width.toFloat(),
-        heightM = window.rect.height.toFloat(),
+        widthM = widthM,
+        heightM = heightM,
         contentSize = window.size,
         key = shellDesktopDragGhostKey(id),
+        outlineOnly = true,
     )
 }
 
@@ -153,6 +163,7 @@ internal class ShellDesktopCard internal constructor(
     initialPose: ShellPose,
     val taskId: ShellTaskId? = null,
     initialActive: Boolean = true,
+    initialOutlineOnly: Boolean = false,
 ) {
     val target: ShellTargetId.Region = ShellTargetId.Region(id)
     /** Candidates are visual-only; only a background task rack owns card input. */
@@ -168,6 +179,8 @@ internal class ShellDesktopCard internal constructor(
     var contentSize by mutableStateOf(initialContentSize)
         private set
     var active by mutableStateOf(initialActive)
+        private set
+    var outlineOnly by mutableStateOf(initialOutlineOnly)
         private set
     var pose: ShellPose = initialPose
         private set
@@ -199,6 +212,7 @@ internal class ShellDesktopCard internal constructor(
         if (!spec.widthM.isFinite() || spec.widthM <= 0f ||
             !spec.heightM.isFinite() || spec.heightM <= 0f) return false
         if (spec.active != active) active = spec.active
+        if (spec.outlineOnly != outlineOnly) outlineOnly = spec.outlineOnly
         val nextPixels = shellDesktopCardPixels(kind,spec.widthM, spec.heightM, pixelsPerMeter)
         if (nextPixels.width != size.width || nextPixels.height != size.height ||
             spec.widthM != widthM || spec.heightM != heightM) {

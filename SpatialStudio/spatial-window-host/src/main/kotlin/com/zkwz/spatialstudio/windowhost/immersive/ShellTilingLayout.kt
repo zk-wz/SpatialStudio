@@ -296,40 +296,40 @@ internal class ShellTilingLayout : ShellLayoutStrategy {
     }
 
     /**
-     * Uniform heights for an explicit combination. The column keeps its width; heights share the
-     * available capacity as evenly as the real minimum/maximum allow on the user-visible snap step,
-     * and the remainder goes to the upper members in final order.
+     * Uniform heights for an explicit combination or split. The column keeps its width; heights
+     * share the available capacity as evenly as the real minimum/maximum allow on the user-visible
+     * snap step, and the remainder goes to the upper members in final order. [capacityLimit] lets a
+     * caller keep the full column capacity while allocating only its expanded members.
      */
-    internal fun stackHeights(facts: List<ShellWindowFacts>): IntArray? {
+    internal fun stackHeights(facts: List<ShellWindowFacts>, capacityLimit: Int? = null): IntArray? {
         if (facts.isEmpty()) return null
         val capacity = heightCapacity(facts) ?: return null
-        val step = ShellDesktopDefaults.SNAP_CELLS
-        val coarseCapacity = capacity / step
-        if (coarseCapacity <= 0) return null
-        val minimum = IntArray(facts.size)
-        val maximum = IntArray(facts.size)
-        for (index in facts.indices) {
+        val limit = capacityLimit?.let { min(capacity, it) } ?: capacity
+        if (limit <= 0) return null
+        val lists = Array(facts.size) { index ->
             val range = heightRange(facts[index]) ?: return null
-            val low = (range.first + step - 1) / step
-            val high = range.last / step
-            if (low > high) return null
-            minimum[index] = low
-            maximum[index] = high
+            ShellSpanSnap.candidates(range, range.first, keepOriginal = false)
         }
-        if (minimum.sum() > coarseCapacity) return null
-        val values = minimum.copyOf()
-        var used = minimum.sum()
-        while (used < coarseCapacity) {
-            var pick = -1
-            for (index in values.indices) {
-                if (values[index] >= maximum[index]) continue
-                if (pick < 0 || values[index] < values[pick]) pick = index
+        val pick = IntArray(facts.size)
+        var used = 0
+        for (index in lists.indices) {
+            if (lists[index].isEmpty()) return null
+            used += lists[index][0]
+        }
+        if (used > limit) return null
+        while (true) {
+            var chosen = -1
+            for (index in lists.indices) {
+                val next = pick[index] + 1
+                if (next >= lists[index].size) continue
+                if (used - lists[index][pick[index]] + lists[index][next] > limit) continue
+                if (chosen < 0 || lists[index][pick[index]] < lists[chosen][pick[chosen]]) chosen = index
             }
-            if (pick < 0) break
-            values[pick]++
-            used++
+            if (chosen < 0) break
+            used += lists[chosen][pick[chosen] + 1] - lists[chosen][pick[chosen]]
+            pick[chosen]++
         }
-        return IntArray(values.size) { values[it] * step }
+        return IntArray(facts.size) { lists[it][pick[it]] }
     }
 
     override fun plan(input: ShellLayoutInput): ShellPlanResult {

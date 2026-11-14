@@ -4,6 +4,7 @@ import com.pico.spatial.core.math.Quat
 import com.pico.spatial.core.math.Vector3
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,13 +49,22 @@ class ShellDesktopCardsTest {
     }
 
     @Test fun dragGhostSpecUsesTheCandidateSlot() {
-        val preview = plan(listOf(planned(a, widthM = 1.2, heightM = .5, pose = pose(2f))),
-            affected = linkedSetOf(a))
-        val spec = shellDesktopDragGhostSpec(preview, a)!!
+        val preview = plan(listOf(planned(a, widthM = 1.2, heightM = .5, pose = pose(2f),
+            widthPx = 480, heightPx = 200)), affected = linkedSetOf(a))
+        val spec = shellDesktopDragGhostSpec(preview, a, 400f)!!
         assertEquals(shellDesktopDragGhostKey(a), spec.key)
         assertEquals(ShellDesktopCardKind.GHOST, spec.kind)
         assertEquals(1.2f, spec.widthM, 1e-4f)
         assertEquals(.5f, spec.heightM, 1e-4f)
+        // Arrange targets keep the body readable behind the outline.
+        assertTrue(spec.outlineOnly)
+        assertEquals(pose(2f), spec.pose)
+    }
+
+    @Test fun aLandingSlotWithoutARealBodySizeIsNotDrawn() {
+        val preview = plan(listOf(planned(a, pose = pose(2f))), affected = linkedSetOf(a))
+        assertNull(shellDesktopDragGhostSpec(preview, a, 0f))
+        assertNull(shellDesktopDragGhostSpec(preview, WindowId("win-missing"), 400f))
     }
 
 }

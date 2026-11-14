@@ -2,39 +2,58 @@ package com.zkwz.spatialstudio.windowhost
 
 import com.zkwz.spatialstudio.runtime.api.WindowId
 import kotlin.math.abs
+import kotlin.math.min
 
 /**
- * A drag target either combines two columns vertically or exchanges their positions. The two zones
- * are independent: the outer quarter away from the source exchanges, the centre and near side
- * combine, and the vertical offset inside the combine zone decides the insertion seam.
+ * A drag target either reorders inside one column, splits a stacked member into a new column,
+ * combines two columns vertically, or exchanges their positions. The zones are independent: the
+ * outer share away from the source exchanges, the centre and near side combine, and the vertical
+ * offset inside the combine zone decides the insertion seam.
  */
 internal sealed interface ShellTiledDrop {
     /** Insert the dragged member into [column] at [index]; zero is the top seam. */
     data class Stack(val column: ShellColumnId, val index: Int) : ShellTiledDrop
     data class Swap(val column: ShellColumnId) : ShellTiledDrop
+    /** Reorder inside the source column; [index] is the seam after removing the dragged slot. */
+    data class Reorder(val index: Int) : ShellTiledDrop
+    /** Pull the dragged member out into its own column before [before]; null is the row end. */
+    data class Split(val before: ShellColumnId?) : ShellTiledDrop
 }
 
 /**
  * Ghost and temporary-hiding sets implied by one candidate. The UI never decides this itself: an
  * exchange keeps both bodies readable and only ghosts the dragged landing slot, while a combination
- * replaces the target column bodies with ghosts because their old picture cannot show the new size.
+ * or a split replaces the target column bodies with ghosts because their old picture cannot show
+ * the new size.
  */
 internal data class ShellDropFeedback(val ghosts: Set<WindowId>, val hidden: Set<WindowId>)
 
-internal fun shellDropFeedback(plan: ShellDesktopPlan, dragged: WindowId, drop: ShellTiledDrop): ShellDropFeedback {
+internal fun shellDropFeedback(source: ShellDesktopPlan, candidate: ShellDesktopPlan,
+    dragged: WindowId, drop: ShellTiledDrop): ShellDropFeedback {
     val ghosts = LinkedHashSet<WindowId>()
     val hidden = LinkedHashSet<WindowId>()
     ghosts += dragged
-    if (drop is ShellTiledDrop.Stack) {
-        val row = plan.topology.activeRow?.let { plan.topology.topology.rowPositions[it] }
-            ?.let { plan.topology.rows.getOrNull(it) }
-        row?.columns?.firstOrNull { it.id == drop.column }?.members?.forEach {
-            ghosts += it.id
-            // The dragged body follows the hand: it is never hidden, only its landing slot is grey.
-            if (it.id != dragged) hidden += it.id
-        }
+    val group = when (drop) {
+        is ShellTiledDrop.Stack -> columnOf(candidate, drop.column)?.members?.map { it.id }
+        is ShellTiledDrop.Split -> (source.topology.membership[dragged] as? ShellMembership.Tiled)
+            ?.let { columnOf(source, it.column) }?.members?.map { it.id }
+        is ShellTiledDrop.Swap, is ShellTiledDrop.Reorder -> null
+    }.orEmpty()
+    for (id in group) {
+        ghosts += id
+        // The dragged body follows the hand: it is never hidden, only its landing slot is grey.
+        if (id == dragged) continue
+        val before = source.windows[id]?.size ?: continue
+        val after = candidate.windows[id]?.size ?: continue
+        if (before != after) hidden += id
     }
     return ShellDropFeedback(ghosts, hidden)
+}
+
+/** Column lookup by stable id; ids are unique across the desktop, so the row is not assumed. */
+private fun columnOf(plan: ShellDesktopPlan, id: ShellColumnId): ShellColumn? {
+    for (row in plan.topology.rows) row.columns.firstOrNull { it.id == id }?.let { return it }
+    return null
 }
 
 /**
@@ -44,14 +63,18 @@ internal fun shellDropFeedback(plan: ShellDesktopPlan, dragged: WindowId, drop: 
  */
 internal object ShellTiledDragTarget {
     const val EDGE_MARGIN_M = .10
-    /** Outer share of the target's visible width that exchanges instead of combining. */
-    const val SWAP_FRACTION = .25
+    /** Share of the target's visible width past its centre that exchanges instead of combining. */
+    const val SWAP_FRACTION = .10
+    /** Exchange never needs more than this much travel past the target centre. */
+    const val SWAP_MAX_M = .10
     /** Vertical distance from a member's body centre before above/below is decided. */
-    const val VERTICAL_DEAD_ZONE_M = .04
-    /** Vertical hysteresis that keeps an existing insertion seam from flipping. */
-    const val VERTICAL_HYSTERESIS_M = .02
+    const val VERTICAL_DEAD_ZONE_M = .02
     /** Lateral hysteresis between the combine and exchange zones. */
     const val LATERAL_HYSTERESIS_M = .02
+    /** Half-width of the seam band that splits a stacked member into its own column. */
+    const val SPLIT_BAND_M = .08
+    /** Wider band that keeps an already chosen split seam from flickering. */
+    const val SPLIT_HOLD_M = .10
 
     private class TargetColumn(
         val column: ShellColumn,
@@ -64,6 +87,8 @@ internal object ShellTiledDragTarget {
         val right get() = center + halfWidth
         fun near(arc: Double) = arc >= left - EDGE_MARGIN_M && arc <= right + EDGE_MARGIN_M
     }
+
+    private class Gap(val center: Double, val before: ShellColumnId?)
 
     fun destination(
         row: ShellDesktopRow,
@@ -80,28 +105,48 @@ internal object ShellTiledDragTarget {
         val geometry = plan.tiledGeometry?.rows?.get(row.id) ?: return null
         val sourcePosition = geometry.positions[dragged] ?: return null
         val sourceArc = geometry.arcs[sourcePosition]
-        val halfHeight = geometry.rects[sourcePosition].height / 2
-        if (abs(y) > halfHeight + EDGE_MARGIN_M) return null
+        val sourceHalfWidth = geometry.rects[sourcePosition].width / 2
+        // The whole row band is reachable; a stacked member is short, so its own half height must
+        // not shrink the gesture into a narrow strip.
+        val foldHeight = plan.tiledGeometry?.folds?.get(row.id)?.height ?: ShellFoldLayout.HEIGHT_M
+        if (abs(y) > foldHeight / 2 + EDGE_MARGIN_M) return null
+        val stacked = sourceColumn.members.size > 1
         val columns = ArrayList<TargetColumn>(row.columns.size)
         for (column in row.columns) {
-            if (column.id == sourceColumn.id) continue
+            // A single-member source is not its own target; a stacked one is, for vertical reorder.
+            if (column.id == sourceColumn.id && !stacked) continue
             val first = column.members.firstOrNull { plan.windows[it.id]?.interactive == true } ?: continue
             val position = geometry.positions[first.id] ?: continue
             val rect = geometry.rects[position]
             val bodyCenters = column.members.mapNotNull { slot ->
+                if (slot.id == dragged) return@mapNotNull null
                 val index = geometry.positions[slot.id] ?: return@mapNotNull null
-                val slotRect = geometry.rects[index]
-                slotRect.y - (geometry.bodyOffsets.getOrNull(index)?.y ?: 0f)
+                geometry.rects[index].y - (geometry.bodyOffsets.getOrNull(index)?.y ?: 0f)
             }
             if (bodyCenters.isEmpty()) continue
             columns += TargetColumn(column, geometry.arcs[position], rect.width / 2, bodyCenters)
         }
         if (columns.isEmpty()) return null
 
+        if (stacked) {
+            // Inside its own visible envelope a stacked member only reorders itself.
+            if (abs(arc - sourceArc) <= sourceHalfWidth) {
+                val centers = columns.firstOrNull { it.column.id == sourceColumn.id }?.bodyCenters
+                    ?: return null
+                val seam = insertionIndex(centers, y, (previous as? ShellTiledDrop.Reorder)?.index)
+                    ?: return null
+                val from = sourceColumn.members.indexOfFirst { it.id == dragged }
+                return if (seam == from) null else ShellTiledDrop.Reorder(seam)
+            }
+            // Outside that envelope the explicit split seams win over the neighbour's own zones.
+            splitGap(columns, arc, previous)?.let { return ShellTiledDrop.Split(it.before) }
+        }
+
         val target = nearest(columns, arc, previous) ?: return null
+        if (target.column.id == sourceColumn.id) return null
         val direction = if (target.center >= sourceArc) 1.0 else -1.0
         val offset = direction * (arc - target.center)
-        val swapAt = target.halfWidth * 2 * SWAP_FRACTION
+        val swapAt = min(SWAP_MAX_M, target.halfWidth * 2 * SWAP_FRACTION)
         val previousSwap = (previous as? ShellTiledDrop.Swap)?.column == target.column.id
         val previousStack = (previous as? ShellTiledDrop.Stack)?.takeIf { it.column == target.column.id }
         val swap = when {
@@ -140,6 +185,35 @@ internal object ShellTiledDragTarget {
             if (abs(distance - bestDistance) > 1e-9) continue
             if (column.column.id == previousColumn) best = column
         }
+        return best
+    }
+
+    /**
+     * Seams between visible columns plus the two outer edges of the row. A stacked member can be
+     * pulled out there even when no neighbour exists yet.
+     */
+    private fun splitGap(columns: List<TargetColumn>, arc: Double, previous: ShellTiledDrop?): Gap? {
+        if (columns.isEmpty()) return null
+        val outer = ShellDesktopDefaults.SNAP_STEP_M
+        val previousBefore = (previous as? ShellTiledDrop.Split)?.before
+        var best: Gap? = null
+        var bestDistance = Double.POSITIVE_INFINITY
+        fun consider(gap: Gap) {
+            val band = if (previous is ShellTiledDrop.Split && gap.before == previousBefore) SPLIT_HOLD_M else SPLIT_BAND_M
+            val distance = abs(arc - gap.center)
+            if (distance > band) return
+            if (distance < bestDistance - 1e-9) {
+                best = gap
+                bestDistance = distance
+                return
+            }
+            if (abs(distance - bestDistance) > 1e-9) return
+            if (gap.before == previousBefore) best = gap
+        }
+        consider(Gap(columns.first().left - outer, columns.first().column.id))
+        for (index in 0 until columns.size - 1)
+            consider(Gap((columns[index].right + columns[index + 1].left) / 2, columns[index + 1].column.id))
+        consider(Gap(columns.last().right + outer, null))
         return best
     }
 

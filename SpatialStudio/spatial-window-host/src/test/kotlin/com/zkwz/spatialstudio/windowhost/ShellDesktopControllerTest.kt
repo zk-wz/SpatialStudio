@@ -45,6 +45,14 @@ class ShellDesktopControllerTest {
     private fun tiled(vararg rows: ShellDesktopRow, active: Long, selected: WindowId): ShellDesktopSnapshot =
         tiledTopology(*rows, active = ShellWorkspaceId(active), selected = selected)
 
+    /** The committed plan the drag feedback compares sizes against. */
+    private fun committed(rig: Rig): ShellDesktopPlan {
+        val state = rig.desktop.state.value
+        val result = ShellTilingLayout().plan(ShellLayoutInput(state, state, 0, rig.factsById,
+            ShellPose(Vector3.ZERO), DesktopPreferences()))
+        return (result as ShellPlanResult.Success).plan
+    }
+
     @Test fun enteringTiledCentersTheFirstBodyAndConfirmationKeepsThePreviewReference() {
         val initial=ShellPose(Vector3(.6f,.2f,-1.8f),com.pico.spatial.core.math.EulerAngles(0f,35f,0f).toQuat())
         var viewerReference=initial
@@ -219,7 +227,8 @@ class ShellDesktopControllerTest {
         assertEquals(listOf(8, 10), column.members.map { it.heightCells })
         assertEquals("a structural move must not rotate the row", 0.0,
             plan.topology.rows.single().focusU, 0.0)
-        assertNotNull("the dragged member must have a projectable landing ghost", shellDesktopDragGhostSpec(plan, a))
+        assertNotNull("the dragged member must have a projectable landing ghost",
+            shellDesktopDragGhostSpec(plan, a, 400f))
     }
 
     @Test fun stalePreviewIsRejectedWithoutPublishingItsTopology() {
@@ -774,18 +783,104 @@ class ShellDesktopControllerTest {
         assertTrue(rig.desktop.commit(0, tiled(
             desktopRow(1,
                 desktopColumn(1, desktopSlot(a), width = 28),
-                desktopColumn(2, desktopSlot(b), width = 28),
+                desktopColumn(2, desktopSlot(b, height = 22), width = 28),
                 desktopColumn(3, desktopSlot(c), width = 28)),
             active = 1, selected = a)))
+        val source = committed(rig)
         val stack = (rig.controller.request(ShellDesktopCommand.StackTiledMember(a, ShellColumnId(2), 1))
             as ShellCommandResult.Preview).plan
-        val feedback = shellDropFeedback(stack, a, ShellTiledDrop.Stack(ShellColumnId(2), 1))
+        val feedback = shellDropFeedback(source, stack, a, ShellTiledDrop.Stack(ShellColumnId(2), 1))
         assertEquals(setOf(a, b), feedback.ghosts)
         assertEquals(setOf(b), feedback.hidden)
         val swap = (rig.controller.request(ShellDesktopCommand.SwapTiledMember(a, ShellColumnId(2)))
             as ShellCommandResult.Preview).plan
-        val exchange = shellDropFeedback(swap, a, ShellTiledDrop.Swap(ShellColumnId(2)))
+        val exchange = shellDropFeedback(source, swap, a, ShellTiledDrop.Swap(ShellColumnId(2)))
         assertEquals(setOf(a), exchange.ghosts)
         assertTrue(exchange.hidden.isEmpty())
+    }
+
+    @Test fun reorderingInsideAColumnKeepsEverySlotHeightAndLock() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1,
+                desktopSlot(a, height = 8, locked = true), desktopSlot(b, height = 12, locked = true),
+                width = 28)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.ReorderTiledMember(a, 1))
+            as ShellCommandResult.Preview
+        val column = preview.plan.topology.rows.single().columns.single()
+        assertEquals(ShellColumnId(1), column.id)
+        assertEquals(28, column.widthCells)
+        assertEquals(listOf(b, a), column.members.map { it.id })
+        assertEquals(listOf(12, 8), column.members.map { it.heightCells })
+        assertTrue(column.members.all { it.heightLocked })
+        assertEquals("a vertical reorder must not rotate the row", 0.0,
+            preview.plan.topology.rows.single().focusU, 0.0)
+        assertTrue("a pure reorder never resizes", rig.port.requested.isEmpty())
+    }
+
+    @Test fun reorderingToTheSameSeamChangesNothing() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 8), desktopSlot(b, height = 12), width = 28)),
+            active = 1, selected = a)))
+        assertEquals(ShellCommandResult.Unchanged,
+            rig.controller.request(ShellDesktopCommand.ReorderTiledMember(a, 0)))
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS,
+            (rig.controller.request(ShellDesktopCommand.ReorderTiledMember(a, 5))
+                as ShellCommandResult.Rejected).reason)
+    }
+
+    @Test fun splittingAStackedMemberRestoresBothColumnsToFullHeight() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SplitTiledMember(a, null))
+            as ShellCommandResult.Preview
+        val row = preview.plan.topology.rows.single()
+        assertEquals(2, row.columns.size)
+        // The original column keeps its stable id and the remaining member.
+        assertEquals(ShellColumnId(1), row.columns[0].id)
+        assertEquals(listOf(b), row.columns[0].members.map { it.id })
+        assertEquals(22, row.columns[0].members.single().heightCells)
+        assertTrue(row.columns[0].members.single().heightLocked)
+        assertEquals(listOf(a), row.columns[1].members.map { it.id })
+        assertEquals(22, row.columns[1].members.single().heightCells)
+        assertEquals(28, row.columns[1].widthCells)
+        assertTrue("a split is a preview, never a real resize", rig.port.requested.isEmpty())
+    }
+
+    @Test fun aSplitHonoursTheRealMaximumHeight() {
+        val rig = Rig(desktopFact(a, maxHeight = 256), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)),
+            active = 1, selected = a)))
+        val preview = rig.controller.request(ShellDesktopCommand.SplitTiledMember(a, null))
+            as ShellCommandResult.Preview
+        val row = preview.plan.topology.rows.single()
+        assertEquals(16, row.columns[1].members.single().heightCells)
+        assertEquals(22, row.columns[0].members.single().heightCells)
+    }
+
+    @Test fun aSingleMemberColumnCannotBeSplit() {
+        val rig = Rig(desktopFact(a))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 22), width = 28)),
+            active = 1, selected = a)))
+        assertEquals(ShellPlanRejection.INVALID_CONSTRAINTS,
+            (rig.controller.request(ShellDesktopCommand.SplitTiledMember(a, null))
+                as ShellCommandResult.Rejected).reason)
+    }
+
+    @Test fun aSplitIntoAnUnknownColumnIsRejected() {
+        val rig = Rig(desktopFact(a), desktopFact(b))
+        assertTrue(rig.desktop.commit(0, tiled(
+            desktopRow(1, desktopColumn(1, desktopSlot(a, height = 10), desktopSlot(b, height = 10), width = 28)),
+            active = 1, selected = a)))
+        assertEquals(ShellPlanRejection.UNKNOWN_WINDOW,
+            (rig.controller.request(ShellDesktopCommand.SplitTiledMember(a, ShellColumnId(9)))
+                as ShellCommandResult.Rejected).reason)
+        assertEquals(1, rig.desktop.state.value.rows.single().columns.size)
     }
 }
