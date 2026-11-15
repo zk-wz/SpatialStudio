@@ -8,10 +8,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.pico.spatial.ui.design.windows.*
+import com.pico.spatial.ui.foundation.geometry.NormalizedPoint3D
+import com.pico.spatial.ui.foundation.window.AugmentContentAlignment
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -71,7 +75,10 @@ fun WorkspaceSnackbarHost(content: @Composable () -> Unit) {
             content()
             state.current?.let {item ->
                 key(item) {
-                    ModelPanel(ModelPanelAnchor.BOTTOM,widthM=null) {
+                    // Match the window-local Snackbar: its bottom stays inside the owner's bottom.
+                    val placement=ModelPanelPlacement(NormalizedPoint3D.Bottom,AugmentContentAlignment.BottomCenter,
+                        Vector3(0f,with(LocalDensity.current) {(-16).dp.toPx()},0f),null)
+                    ModelPanel(ModelPanelAnchor.CENTER,widthM=null,placement=placement) {
                         val actions=remember(item) {object: SnackbarAction {
                             override fun dismiss() {item.result.complete(SnackbarResult.Dismissed)}
                             override fun performAction() {item.result.complete(SnackbarResult.ActionPerformed)}

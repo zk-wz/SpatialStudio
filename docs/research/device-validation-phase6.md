@@ -1,5 +1,15 @@
 # Phase 6：离线终端、窗口集成、输入与媒体验证
 
+## 应用中心安装进度提示原位更新
+
+2026-11-15，用户手动安装应用时观察到主窗口应用中心的底部消息栏随每次进度文案更新反复弹出/收起，期望首次弹出后保持同一消息。静态确认StoreSnackbar把phase/message/error及检查/刷新状态列为LaunchedEffect键，每次变化取消现有show协程并再次dismiss/show；Full的ModelSnackbar随取消清空当前消息，ModelPanel因此重新挂载并重播进入动画。
+
+按[Compose副作用合同](https://developer.android.com/develop/ui/compose/side-effects#rememberupdatedstate)修订：提示归属只由包事务/启动反馈及其request编号决定，内容通过rememberUpdatedState读取最新状态。同次事务的进度、阶段、检查状态和终态原位更新，包事务终态4.5秒/启动结果3.5秒的既有独立收起逻辑保留；检查/取消/刷新按钮直接执行原业务操作，不先结束消息自身。Shared和Full共用调用方修复，不改变包事务生命周期，也没有新增或调整操作准入校验。
+
+用户继续指出Shared提示位于窗口内，Full却显示在窗口外。静态确认Full的WorkspaceSnackbarHost使用BOTTOM外接锚点，中心Y为-parentHeight/2-height/2-bottomGapM，整个消息位于窗口底边外。现仅为Full消息设置既有ModelPanelPlacement：父窗Bottom与消息BottomCenter对齐，按当前密度向内偏移16dp；Scene继续按实时父窗与消息测量尺寸计算，阶段换行及窗口尺寸变化无需重开消息。保留面板动画、输入及退役路径，其余外接工具栏仍使用原BOTTOM契约。实现复用锁定BOM 6.1.9中的公开类型；2026-11-15读取的[官方中文索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)属于6.2语料，[Augment合同](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-ui_空间窗口类_augment.md)仅用于核对锚点/自身对齐/偏移语义，不作为固件动态结果。
+
+Debug打包、模块边界及app/spatial-window-host回归源码编译通过，未执行测试；定向样式检查零错误、一项原有collectAsState警告，244项TODO及差异检查通过。94310556字节Debug经项目安装器保留数据`--no-launch`安装成功。Agent未启动应用、发起安装事务或注入输入；待用户手动检查Shared/Full连续下载与安装进度不重播弹出动画，Full消息留在主窗口内部底部、换行和调整窗口尺寸后仍向内留边，阶段及按钮变化原位显示，取消结果与完成/失败提示按既有计时收起。运行未验证，Release及完整安装/索引Gate不提升。
+
 ## Full原生界面提交与无遮罩根复用静态交付
 
 2026-11-15，用户报告Full主窗口/控制窗口响应明显慢于Linux界面，要求按Host刷新与提交方向优化，并允许必要日志采集、交互由用户手动执行。移除FRAME_DROPPED额外Compose刷新，无遮罩/旧遮罩/边缘渐隐且目标、源图层、密度与方向保持时复用最终根；每次仍真实同步子树，羽化与代际恢复继续完整重录。增加输入、源录制、队列、根复用、同步标志和提交回调Trace，指标不包含正文或位姿，机制及官方合同见[渲染分析](full-stage-frame-pipeline.md#2026-11-15-原生界面提交与无遮罩根复用)。

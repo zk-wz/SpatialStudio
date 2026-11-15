@@ -37,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -346,55 +347,47 @@ fun StoreSnackbar(state: StoreTxState, feedback: StoreLaunchFeedback?, controlle
             if (controller.tx.value.requestToken == state.requestToken && controller.tx.value.phase == state.phase) controller.dismiss()
         }
     }
-    LaunchedEffect(
-        state.requestToken, state.phase, state.message, state.error,
-        state.checkingRecovery, state.reindexFailed,
-        feedback?.request, feedback?.running, feedback?.message,
-    ) {
+    val currentState by rememberUpdatedState(state)
+    val currentFeedback by rememberUpdatedState(feedback)
+    val transactionNotice = state.inFlight || feedback == null &&
+        state.kind != StoreTxState.Kind.NONE && state.phase in StoreTxState.TERMINAL_PHASES
+    val request = if (transactionNotice) state.requestToken else feedback?.request
+    // One visible message belongs to one request. Progress and completion update its slots;
+    // only changing the owner/request (or clearing it) cancels the host's show coroutine.
+    LaunchedEffect(host, controller, transactionNotice, request) {
+        if (transactionNotice || feedback != null) host.dismiss()
         when {
-            state.inFlight -> {
-                host.dismiss()
-                host.show(
-                    message = { Text(transactionTitle(state), fontSize = 15.sp) },
-                    description = { Text(statusText(state.error ?: state.message), fontSize = 13.sp) },
-                    leadingIcon = { CircularProgressIndicator() },
-                    trailingActions = {
-                        if (state.phase == "RecoveryRequired") {
-                            Button(onClick = { this.performAction(); controller.checkTransaction() },
-                                enabled = !state.checkingRecovery, size = ButtonDefaults.Small) {
-                                Text(if (state.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status))
+            transactionNotice -> host.show(
+                message = { Text(transactionTitle(currentState), fontSize = 15.sp) },
+                description = { Text(statusText(currentState.error ?: currentState.message), fontSize = 13.sp) },
+                leadingIcon = { if (currentState.inFlight) CircularProgressIndicator() },
+                trailingActions = {
+                    val current = currentState
+                    if (current.inFlight) {
+                        if (current.phase == "RecoveryRequired") {
+                            Button(onClick = { controller.checkTransaction() },
+                                enabled = !current.checkingRecovery, size = ButtonDefaults.Small) {
+                                Text(if (current.checkingRecovery) stringResource(R.string.management_checking) else stringResource(R.string.management_check_status))
                             }
                         }
-                        if (state.canCancel) {
-                            Button(onClick = { this.performAction(); controller.cancelOrDismiss() },
+                        if (current.canCancel) {
+                            Button(onClick = { controller.cancelOrDismiss() },
                                 size = ButtonDefaults.Small) { Text(stringResource(R.string.management_cancel)) }
                         }
-                        if (state.reindexFailed) {
-                            Button(onClick = { this.performAction(); controller.retryReindex() },
+                        if (current.reindexFailed) {
+                            Button(onClick = { controller.retryReindex() },
                                 size = ButtonDefaults.Small) { Text(stringResource(R.string.management_retry_refresh)) }
                         }
-                    },
-                    duration = SnackbarDuration.custom(10 * 60 * 1000L),
-                )
-            }
-            feedback != null -> {
-                host.dismiss()
-                host.show(
-                    message = { Text(statusText(feedback.message), fontSize = 15.sp) },
-                    leadingIcon = if (feedback.running) {
-                        { CircularProgressIndicator() }
-                    } else null,
-                    duration = if (feedback.running) SnackbarDuration.custom(10 * 60 * 1000L) else SnackbarDuration.Default,
-                )
-            }
-            state.kind != StoreTxState.Kind.NONE && state.phase in StoreTxState.TERMINAL_PHASES -> {
-                host.dismiss()
-                host.show(
-                    message = { Text(transactionTitle(state), fontSize = 15.sp) },
-                    description = { Text(statusText(state.error ?: state.message), fontSize = 13.sp) },
-                    duration = SnackbarDuration.Default,
-                )
-            }
+                    }
+                },
+                // The existing request-scoped timers above dismiss terminal/launch feedback.
+                duration = SnackbarDuration.custom(Long.MAX_VALUE),
+            )
+            feedback != null -> host.show(
+                message = { Text(statusText(currentFeedback?.message.orEmpty()), fontSize = 15.sp) },
+                leadingIcon = { if (currentFeedback?.running == true) CircularProgressIndicator() },
+                duration = SnackbarDuration.custom(Long.MAX_VALUE),
+            )
         }
     }
 }

@@ -17,6 +17,8 @@
 
 文件管理、媒体、翻译、图片和应用中心复用原内容及业务控制器。Full 不创建 PICO 源窗口再转发点击，不改变目录、安装或 Linux 会话。截图与候选入口已有适配不等于完整截图/IME 业务验收。
 
+应用中心底部消息以事务或启动请求为展示身份，进度、阶段、检查状态和终态只更新当前消息内容，不通过dismiss/show重新入队；后台任务与展示计时独立，包事务终态和启动结果继续按各自计时收起。Full消息使用父窗Bottom与自身BottomCenter对齐、向内16dp的既有placement，按实时窗口及消息尺寸留在窗口内底部；不能复用位于窗外的BOTTOM工具栏锚点。定位及交付见[进度提示原位更新](device-validation-phase6.md#应用中心安装进度提示原位更新)，实际Shared/Full动态结果不由静态修订代替。
+
 ## 附属面板契约
 
 窗口持有内容几何，源面板持有 LayoutCoordinates 和实际像素尺寸。popup 锚点用 localBoundingBoxOf 转到真正源面板，不以 Stage 根代替；未测量先停用。Augment 先在父物理矩形按 anchor/alignment 求位置，再把 dp 偏移按对应密度转像素和米；旋转使用公开 toQuaternion，保留 pivot。嵌套面板不能假设原点就是主窗原点。
