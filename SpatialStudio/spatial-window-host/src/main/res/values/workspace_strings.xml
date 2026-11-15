@@ -13,7 +13,6 @@
     <string name="model_applications">App Center</string>
     <string name="model_window_list_hint">Restore minimized windows here. Relaunch closed apps from App Center.</string>
     <string name="model_application_window">Application window</string>
-    <string name="model_application_test_label">Model tests</string>
     <string name="model_restore">Restore</string>
     <string name="model_show">Show</string>
     <string name="model_waiting_frame">Waiting for frame</string>

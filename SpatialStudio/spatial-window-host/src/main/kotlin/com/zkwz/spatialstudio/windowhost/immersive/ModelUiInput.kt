@@ -441,9 +441,11 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val previouslyDispatching=dispatching
         dispatching=true
         return try {
-            val accepted=if(mapped.actionMasked in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP,MotionEvent.ACTION_MOVE,
-                    MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_POINTER_UP,MotionEvent.ACTION_CANCEL))view.dispatchTouchEvent(mapped)
-                else view.dispatchGenericMotionEvent(mapped)
+            val accepted=ModelRenderTrace.section("ss.host.input") {
+                if(mapped.actionMasked in listOf(MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP,MotionEvent.ACTION_MOVE,
+                        MotionEvent.ACTION_POINTER_DOWN,MotionEvent.ACTION_POINTER_UP,MotionEvent.ACTION_CANCEL))view.dispatchTouchEvent(mapped)
+                    else view.dispatchGenericMotionEvent(mapped)
+            }
             if(mapped.actionMasked in listOf(MotionEvent.ACTION_SCROLL,MotionEvent.ACTION_UP))target.requestFrame()
             accepted
         }finally {dispatching=previouslyDispatching}

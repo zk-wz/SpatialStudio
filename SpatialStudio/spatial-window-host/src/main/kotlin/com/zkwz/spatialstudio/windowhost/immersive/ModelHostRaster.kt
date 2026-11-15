@@ -128,6 +128,7 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         }}
         private var renderer: HardwareRenderer?=null
         private var currentRoot: RenderNode?=null
+        private var unmaskedSource: Source?=null
         @Volatile var closed=false
         var framed=false
         var preparationStage=0
@@ -135,19 +136,33 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         private var captures=0
         fun retainCapture() {captures++}
         fun releaseCapture() {if(--captures==0 && closed)releaseResources()}
-        fun render(node: RenderNode,commit: ()->Unit) {
+        fun reusableRoot(source: Source): RenderNode? {
+            val recorded=unmaskedSource?:return null
+            return currentRoot?.takeIf {recorded.layer===source.layer && recorded.density==source.density &&
+                recorded.direction==source.direction}
+        }
+        fun render(node: RenderNode,source: Source?,commit: ()->Unit) {
             if(closed){node.discardDisplayList();return}
             val renderer=renderer?:HardwareRenderer().apply {setOpaque(false);setSurface(surface)}.also {renderer=it}
-            val previous=currentRoot
-            renderer.setContentRoot(node)
+            val previous=currentRoot?.takeUnless {it===node}
+            if(currentRoot!==node)renderer.setContentRoot(node)
             currentRoot=node
+            unmaskedSource=source
+            val submittedAt=if(android.os.Trace.isEnabled())java.lang.System.nanoTime()else 0L
             val flags=ModelRenderTrace.section("ss.host.sync") {renderer.createRenderRequest().setVsyncTime(java.lang.System.nanoTime()).setFrameCommitCallback(commitExecutor) {
                 // The current root remains the renderer's source for autonomous redraws (e.g. video).
                 // Release only the root superseded by this committed frame.
-                previous?.discardDisplayList();if(!closed)commit()
+                previous?.discardDisplayList()
+                if(!closed) {
+                    if(submittedAt!=0L)ModelRenderTrace.counter("ss.host.commit_callback_us",(java.lang.System.nanoTime()-submittedAt)/1_000)
+                    commit()
+                }
             }.syncAndDraw()}
+            ModelRenderTrace.counter("ss.host.sync_flags",flags.toLong())
             check(flags and (HardwareRenderer.SYNC_CONTEXT_IS_STOPPED or HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND)==0) {"Host GPU surface unavailable"}
-            if(flags and (HardwareRenderer.SYNC_REDRAW_REQUESTED or HardwareRenderer.SYNC_FRAME_DROPPED)!=0)
+            // FRAME_DROPPED already schedules an internal retry. Only an explicit redraw request
+            // needs another source frame; feeding dropped frames back into Compose adds work.
+            if(flags and HardwareRenderer.SYNC_REDRAW_REQUESTED!=0)
                 handler.post {if(!closed)requestDraw()}
         }
         fun discardIfUnused(node: RenderNode) {if(currentRoot!==node)node.discardDisplayList()}
@@ -158,12 +173,12 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         }
         private fun releaseResources() {
             handler.post {
-                renderer?.destroy();renderer=null;currentRoot?.discardDisplayList();currentRoot=null;surface.release()
+                renderer?.destroy();renderer=null;currentRoot?.discardDisplayList();currentRoot=null;unmaskedSource=null;surface.release()
                 texture.close();material.close()
             }
         }
     }
-    private data class Frame(val source: Source,val effect: ModelHostEffect)
+    private data class Frame(val source: Source,val effect: ModelHostEffect,val queuedAt: Long)
     private val lock=Any()
     private var latest: Frame?=null
     private var queued=false
@@ -358,10 +373,9 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
             1 -> ModelHostEffect(null,mask,0f,effect.alpha,effect.edge)
             else -> ModelHostEffect(mask,mask,.5f,effect.alpha,effect.edge)
         }
-        val node=record(captured,neutral)
         output.preparationPending=true
-        try {output.render(node) {output.preparationPending=false}}
-        catch(error: Exception){output.preparationPending=false;output.discardIfUnused(node);throw error}
+        try {render(captured,neutral) {output.preparationPending=false}}
+        catch(error: Exception){output.preparationPending=false;throw error}
         return true
     }
     private fun applyOpacity(alpha: Float) {
@@ -379,13 +393,27 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
         if(closed || !isLive(source.target) || source.layer.isReleased)return
         // Merge before recording the final node; a content draw and an effect tick may share one frame.
         synchronized(lock) {
-            latest=Frame(source,effect)
+            val queuedAt=latest?.queuedAt?:if(android.os.Trace.isEnabled())java.lang.System.nanoTime()else 0L
+            latest=Frame(source,effect,queuedAt)
             if(queued)return
             queued=true
         }
         handler.post(::drain)
     }
     private fun record(source: Source,effect: ModelHostEffect): RenderNode = ModelRenderTrace.section("ss.host.record") {recordFrame(source,effect)}
+    private fun render(source: Source,effect: ModelHostEffect,commit: ()->Unit) {
+        val output=source.target
+        // The wrapper only references the persistent GraphicsLayer. Its child display-list is
+        // synchronized by HardwareRenderer on every draw; content changes need no new wrapper.
+        // Masked roots still record/rebind all uniforms, including after candidate-size changes
+        // and neutral preparation, because the mask shader is shared by this raster's targets.
+        val unmasked=effect.mask==null && effect.previous==null && effect.edge==null
+        val reused=if(unmasked)output.reusableRoot(source)else null
+        ModelRenderTrace.counter("ss.host.root_reused",if(reused!=null)1L else 0L)
+        val node=reused?:record(source,effect)
+        try {output.render(node,source.takeIf {unmasked},commit)}
+        catch(error: Exception) {output.discardIfUnused(node);throw error}
+    }
     private fun recordFrame(source: Source,effect: ModelHostEffect): RenderNode {
         val output=source.target
         val width=output.width;val height=output.height
@@ -407,22 +435,22 @@ internal class ModelHostRaster(val scene: ImmersiveScene,val key: Any,val owner:
     private fun drain() {
         val frame=synchronized(lock){val next=latest;latest=null;next}
         if(frame!=null && !closed && isLive(frame.source.target) && !frame.source.layer.isReleased) {
+            if(frame.queuedAt!=0L)ModelRenderTrace.counter("ss.host.queue_us",(java.lang.System.nanoTime()-frame.queuedAt)/1_000)
             // A skipped frame must not count as applied, or the effect is lost until it changes again.
-            appliedEffect=frame.effect
-            var node: RenderNode?=null
             try {
                 val output=frame.source.target
-                node=record(frame.source,frame.effect)
-                output.render(node) {
+                render(frame.source,frame.effect) {
                     if(closed || output.closed)return@render
                     // A superseded or retired target's late callback can never promote or release a newer one.
                     if(!isLive(output))return@render
                     promote(output)
                     frame.source.onCommit()
                 }
+                appliedEffect=frame.effect
             }
             catch(error: Exception) {
-                node?.let {frame.source.target.discardIfUnused(it)}
+                // Failed output must remain dirty for the next actual effect/content request.
+                appliedEffect=null
                 val now=java.lang.System.nanoTime()
                 if(now-lastFailure>2_000_000_000L) {
                     lastFailure=now

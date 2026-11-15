@@ -83,7 +83,7 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
                     // ViewLink forwards the proxy's pose, not ECS opacity. Fade the actual recorded UI.
                     // Record even at zero opacity; the matching content display-list must exist before reveal.
                     sourceRevision.longValue // A GPU-producing child can invalidate presentation without recomposing business UI.
-                    layer.record {this@drawWithContent.drawContent()}
+                    ModelRenderTrace.section("ss.host.source") {layer.record {this@drawWithContent.drawContent()}}
                     val target=requested
                     val width=size.width.toInt();val height=size.height.toInt()
                     window.hostDrawWidth=width;window.hostDrawHeight=height

@@ -16,8 +16,6 @@
 
 ## 2. 产品与首个功能闭环
 
-P6-054建立主应用Full工作区内的模型应用承载及控制测试能力：V2契约注册独立Entity根、稳定定义与实例，与普通窗口同Stage但不进入Shell窗口registry或平铺拓扑；统一模型焦点、单手柄会话、显隐、实际命中整根拖动及释放。模型完整视觉中心在当前视线正前方，竖直HUD采用原生卡通平面及点击按钮，不使用普通窗口样式或拖动条；手柄游戏按键保留给技能，B/Back不暂停或关闭。“模型测试”页手动打开A/B，覆盖模型之间及与普通平面窗口之间的输入隔离；水平圆盘、双长方体、玩家略快与平滑对峙为测试载荷。欢迎页Debug入口不初始化Linux进入同一Full Stage，仅交付主APK，不创建独立APK、Stage或Guest，不含完整战斗/CG或应用审核。用户已确认位置/卡通面板/整根拖动效果，完整双实例及中断矩阵仍待手测；原前端3个GLB共46段动画、场景/战斗/AI/特效代码及媒体仅完成静态盘点，尚未原生移植，见[模型契约与手动验收](../research/sandbox-duel-demo.md)和[资源盘点](../research/shinjuku-frontend-resources.md)。
-
 Full Stage环境由P6-040接入：黑独山独立Demo已获用户确认，九套固件完整Bundle使用固定GitCode目录（20261113新增海滩剧院、更新夏塔古道，其余七景保留原始字节与链接），主APK只携带元数据。用户已停止锁定尝试，改要求虚拟回透视把系统当前比例设100%；SDK6.1.9无公开当前值setter，I09受限且未实现；产品保持Progressive100、原生0～100调节且透视暂可调；场景选择保持同一个Stage，以实验性透视Portal承接加载，旧景渐隐到透视、完整加载后渐显新景，避免主动重建所经过的Shared背景。窗口及控制柄仍为纯Stage自建模型，不迁入WindowContainer或PortalWorld；此前[分离容器Demo](../research/full-space-container-immersion-demo.md)不满足要求且相关实验已停止，系统0%影响全部实体的限制保持。环境眼高补偿及背景排序沿既有实现，实际全视野透视、层序、IBL、渐变与黑屏/高度仍待手测，见[环境过渡](../research/full-stage-environment-mode.md)及[系统资源](../research/full-stage-system-environments.md)。
 
 工作区默认Shared Space的PICO窗口；确认切换Full时销毁旧应用窗口，接受其它Android应用进入后台，旧无损切换设想不继续。Full使用单Stage中的可复用ModelWindow直接持有Linux GPU目标及Host呈现，不创建源PICO窗口或Activity转接，不以大Volumetric替代。稳定WindowId、逻辑/呈现分离、四边移动/四角缩放及永久拖动owner由[Shell实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)定义；自由窗保持既有原生跟随、惯性、15m距离硬界与距离尺寸基准，当前外壳尺寸和组件关系见[工作区组件](../research/immersive-workspace.md)。

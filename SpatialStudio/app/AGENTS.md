@@ -2,8 +2,6 @@
 
 制品策略：应用制作、上传、下载、缓存、解包和安装不签名、不验签、不比较文件哈希；旧应用包与签名文件兼容读取但不验证，不重传既有GitCode应用。只有通用/Wine补丁下载完成后与APK固定摘要比较；其余资源不设摘要门槛。Android APK签名保持，格式、路径、大小、依赖和版本检查保持。
 
-- Debug欢迎页的模型测试入口复用WorkspaceModeButton进入原Full工作区，不标记OnboardingStore完成、不初始化Linux；模型实例和输入归属由窗口模块维护。普通SpatialStudio主APK交付，不为规避模型控制或签名问题建立独立沙盘Application/Activity/Stage。模型测试页只提供用户手动操作，未获当前会话测试授权不自动开实例或验证。
-
 ## 责任
 
 - WorkspaceStageStyle在目录就绪后统一打开Progressive100、范围0～100；入口只预检并预约透视Portal，保存场景在Full内透视下异步准备。用户已停止锁定尝试，返回透视自动100%为当前目标；SDK6.1.9无当前比例写入口，default=100仅打开时生效，I09受限且未实现；无选择不再采用Mixed，不用Progressive0隐藏工作区。两个入口共用同一路径，原返回/关闭确认与窗口销毁事务保持。
@@ -170,7 +168,6 @@ SpatialApplication创建。运行环境与GUI启动继续经过既有compositor�
 - isolatedProcess图像服务在Application初始化入口提前返回，只加载原生库，不访问私有日志或初始化AppGraph、PRoot和PICO。app只注入解析与封印验证；传输及生命周期归image-decoder。DebugImageDecodeService及无窗口Gate只在debug源集；共享供给和实际保护通过前保持原Glycin启动。
 
 - app组合根延迟持有HostCodecBroker，GuestAppLauncher注入实际codec环境；STOPPING/STOPPED/FAILED时关闭所有codec连接，隔离图像进程不初始化服务。协议、硬件codec、YUV plane和线程预算归codec-bridge，app不以日志回执冒充解码或视频出图。
-
 
 应用中心浏览与刷新只读取APK固定官方列表及本地安装入口，不预先探测目录服务。点击安装后才准备签名下载来源，网络或服务不可达显示“尝试访问应用服务失败”，应用、所需版本或下载包不存在显示“应用缺失”，签名/完整性错误显示下载信息校验失败；两者均不移除卡片，也不能进入包提交。
 

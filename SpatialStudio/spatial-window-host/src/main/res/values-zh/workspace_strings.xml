@@ -13,7 +13,6 @@
     <string name="model_applications">应用中心</string>
     <string name="model_window_list_hint">最小化窗口可在此恢复；已关闭应用请从应用中心重新启动。</string>
     <string name="model_application_window">应用窗口</string>
-    <string name="model_application_test_label">模型测试</string>
     <string name="model_restore">恢复</string>
     <string name="model_show">显示</string>
     <string name="model_waiting_frame">等待新画面</string>

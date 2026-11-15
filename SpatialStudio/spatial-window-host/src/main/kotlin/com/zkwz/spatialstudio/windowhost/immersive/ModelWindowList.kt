@@ -29,7 +29,7 @@ internal fun modelWindowTitle(records: Map<WindowId, WindowRecord>, id: WindowId
         ?: fallback
 }
 
-private enum class DockMode { WINDOWS, DESKTOP, ENVIRONMENTS, MODELS }
+private enum class DockMode { WINDOWS, DESKTOP, ENVIRONMENTS }
 
 /** Header is a quiet title plus counts; the mode entry states the real current product state. */
 @Composable
@@ -68,7 +68,6 @@ private fun DockModeRow(activeMode: DockMode, showEnvironments: Boolean, onSelec
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShellDockAppearance.RowGap)) {
         DockMode.entries.forEach { mode ->
             if (mode == DockMode.ENVIRONMENTS && !showEnvironments) return@forEach
-            if (mode == DockMode.MODELS && !BuildConfig.DEBUG) return@forEach
             Button(
                 colors = shellDockSelectedColors(activeMode == mode),
                 onClick = { onSelect(mode) },
@@ -87,7 +86,6 @@ private fun DockMode.labelRes(): Int = when (this) {
     DockMode.WINDOWS -> R.string.desktop_dock_windows
     DockMode.DESKTOP -> R.string.desktop_page_title
     DockMode.ENVIRONMENTS -> R.string.desktop_dock_environments
-    DockMode.MODELS -> R.string.model_application_test_label
 }
 
 /**
@@ -116,7 +114,6 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
     val toggle: (WindowId, Boolean) -> Unit = { id, checked -> scene.workbenchSelection.toggle(id, checked) }
     val activeMode = when {
         mode == DockMode.ENVIRONMENTS && environments == null -> DockMode.WINDOWS
-        mode == DockMode.MODELS && !BuildConfig.DEBUG -> DockMode.WINDOWS
         else -> mode
     }
     // A changed child display list does not submit this workbench's own HardwareRenderer. External
@@ -146,7 +143,6 @@ internal fun ModelWindowList(scene: ImmersiveScene, onOpenApplications: () -> Un
         )
         when (activeMode) {
             DockMode.ENVIRONMENTS -> if (environments != null) ModelEnvironmentPicker(environments)
-            DockMode.MODELS -> if (BuildConfig.DEBUG) ModelApplicationTestPanel(scene)
             DockMode.DESKTOP -> ShellDesktopControls(
                 scene = scene,
                 selected = selection,

@@ -346,15 +346,7 @@
   - 证据：[系统环境来源与接入边界](../../research/full-stage-system-environments.md)；[用户操作与供给](../../guides/SPATIAL-ENVIRONMENTS.md)；[全黑与首帧修订](../../research/device-validation-phase6.md#full-stage全黑与面板首帧修订)；[未选场景默认透视](../../research/device-validation-phase6.md#full未选择场景时默认透视修订)；[Mixed入口静态修订](../../research/device-validation-phase6.md#full未选场景恢复mixed入口静态修订)；[环境与窗口分离Demo](../../research/full-space-container-immersion-demo.md)；[环境观察点高度](../../research/full-stage-environment-placement.md)；[环境与窗口层序](../../research/full-stage-environment-layering.md)；[加载与画面保留](../../research/full-stage-environment-loading.md)；[常驻Stage与渐变](../../research/full-stage-environment-mode.md)
 
 
-- [ ] `P6-054` Full 工作区模型应用承载与控制测试能力
-  - 状态：进行中
-  - 优先级：P1
-  - 依赖：P6-039
-  - 验收：SpatialStudio主应用现有Full工作区按V2契约注册独立模型Entity根及实例，与普通窗口同Stage但不进入Shell窗口registry或平铺拓扑，不另开APK或Stage；新建/重新定位的视觉中心位于当前视线正前方，竖直卡通HUD为模型平面，暂停等操作通过点击按钮；手柄B/Back不暂停或关闭，其他游戏按键留给技能；射线按住模型实体拖整根，不使用窗口底条。专用页手动开A/B，焦点与手柄只属于命中实例，切换普通窗口释放；双实例拖动与输入隔离、显隐/关闭/后台/Full退出不残留，圆盘水平、AI巡游、玩家略快且平滑对峙，最终Debug交用户头显手测。
-  - 进展：2026-11-12｜模型代码及Debug/模块检查已整理，用户确认V2位置/面板/拖动效果；此前资源静态盘点取得3个GLB、46段动画及场景/战斗/AI/特效代码和媒体，原生移植未实施，完整隔离及中断矩阵仍待手测。
-  - 证据：[模型契约与手动矩阵](../../research/sandbox-duel-demo.md)；[原游戏前端资源盘点](../../research/shinjuku-frontend-resources.md)
-
-Full Stage渲染专项P6-041～P6-050及P6-052/053集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。Spatial Shell应用级窗口管理由[P6-100～P6-105](phase-6-shell.md)维护，渲染专项不重复窗口、分组、任务架与附件任务；P6-054为主应用内独立模型应用能力及手动测试入口，不替代原性能或平面窗口Gate。
+Full Stage渲染专项P6-041～P6-050及P6-052/053集中在[优化专项TODO](phase-6-rendering.md)，按用户确认基线及两类对照应用逐项实施。Spatial Shell应用级窗口管理由[P6-100～P6-105](phase-6-shell.md)维护，渲染专项不重复窗口、分组、任务架与附件任务。
 
 ## 退出条件
 

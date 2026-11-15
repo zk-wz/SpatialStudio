@@ -1,5 +1,19 @@
 # Full Stage动画流畅度与Host呈现边界
 
+## 2026-11-15 原生界面提交与无遮罩根复用
+
+用户报告Full模式主窗口、控制窗口的原生界面明显慢于Linux应用，要求沿Host刷新与提交方向优化，允许必要日志采集且交互由用户手动完成。本轮属于P6-042/047/049维护，不新建并行任务；目标是减少源码可确认的重复输出工作并补齐可量测分段，没有当前版本Trace证明唯一根因或收益。
+
+当前主链仍为原Compose宿主内drawWithContent记录持久GraphicsLayer，经Main所属HardwareRenderer输出SurfaceRenderTexture，再由同Stage的VideoMaterial呈现。Android[HardwareRenderer合同](https://developer.android.com/reference/android/graphics/HardwareRenderer#SYNC_FRAME_DROPPED)明确FRAME_DROPPED已内部重调，故删除该标志触发的额外Compose刷新，仅保留REDRAW_REQUESTED。相同目标、相同GraphicsLayer及相同密度/布局方向、没有mask/旧mask/边缘渐隐时复用最终RenderNode，子节点变化仍按每次真实syncAndDraw同步；不重复setContentRoot，也不会在复用提交回调中discard仍在使用的同一个根。
+
+遮罩shader在同一raster的活动/候选目标及中性准备中共享，不能仅按mask身份复用旧绑定；本轮所有带mask/旧mask/边缘渐隐的输出继续完整录制与重绑。源变化、密度/方向变化和Surface代际更替均重录，真实commit的目标实例、revision、resize ticket及旧目标两帧退役保持；提交异常不记已应用效果。GraphicsLayer记录、RenderNode提交/退役及renderer销毁遵守[Android线程约束](https://developer.android.com/reference/android/graphics/RenderNode#threading)，没有后台共享节点或CPU像素读回。
+
+Trace只在系统采集开启时产生ss.host.input、ss.host.source、ss.host.queue_us、ss.host.root_reused、ss.host.sync_flags及ss.host.commit_callback_us，配合已有ss.host.record/sync区分同步输入派发、源录制、Main队列等待、包装根复用和提交回调等待。queue_us从最早未提交请求起算，合并请求不重置；commit_callback_us含Main回调排队，不代表GPU执行或头显显示时延。无逐帧磁盘日志，不记录正文、按键、标题或位姿。
+
+本轮Debug打包、模块边界及规格源码编译通过，244项TODO及差异检查通过。初次样式扫描只含叶组件而缺少实际PicoTheme入口，补入ImmersiveWorkspace同范围核查后零错误零警告，没有增加嵌套主题或修改业务UI；94310556字节Debug已保留数据--no-launch覆盖安装成功。仅用户手动进行滚动、悬停、切页及必要尺寸/羽化恢复；如采集，先协调约30秒范围并复用已有界面，不自动启动、开关窗口或注入输入。未运行主机/设备测试，滚轮手感、分辨率、Shared、Linux正文生产及运行Gate不变。
+
+用户随后手动反馈相比之前流畅很多，记录为该版本的主观改善确认；只读当前Debug进程gfxinfo累计10918帧、Janky为0、P95/P99为5ms直方图档位，高输入延迟计数3，结构化日志973条中无host_ui_raster失败。该统计为进程累计View绘制，含其它界面阶段，不能代替Full自建Surface/Stage的端到端时延或优化前后同场景比较；零帧窗口的4950ms占位值不参与结论。新增ss.host细分计数只在系统Trace启用时记录，本次没有对应Trace，不能追溯根复用率、提交排队或提升百分比。Agent只读取日志与现存统计，没有启动、重放交互、重置统计或执行测试。
+
 ## 底部拖动栏展开回归与直接绑定恢复
 
 2026-11-05，P6-049。用户报告所有Full窗口底部细柄在鼠标接近时不再放大/展开。本会话提交aa7707f新增的标题备用组及逐帧绑定属于回归范围；此前只确认上传与绑定标记，没有取得底栏展开验收，不能用这些标记证明交互正常。

@@ -1,13 +1,15 @@
 # Phase 6 Full Stage渲染优化专项 TODO
 
-> 更新：2026-11-05
+> 更新：2026-11-15
 > 阶段状态：进行中
 
 用户后续提到“优化full stage的渲染策略”“Full Stage渲染优化”时，从本文继续；所属主任务为[P6-039](phase-6.md)，技术分析见[渲染链路](../../research/full-stage-frame-pipeline.md)及[羽化全链路审查](../../research/full-stage-feather-pipeline-review.md)。本清单是Phase 6专项任务的唯一位置，不在其它文档复制勾选状态。
 
 ## 当前验收基线
 
-当前优先问题：用户报告全部Full窗口的底部细柄在鼠标接近时不再展开，本会话aa7707f标题备用/分帧绑定有未提交等待的回归路径。现撤回标题池化、恢复每窗直接绑定与固定owner，保留共享网格和单窗状态隔离；Debug及静态检查通过、保留数据仅安装，展开和原轻顿均保持待验证，不追加Agent实测，见[回归修订](../../research/device-validation-phase6.md#full底部拖动栏悬停展开回归静态修订)。
+2026-11-15，用户报告沉浸模式原生主窗口/控制窗口响应明显慢于Linux窗口，授权按Host刷新与提交方向优化，必要时采集日志且交互由用户执行。本轮移除FRAME_DROPPED额外重绘反馈，仅在无mask/旧mask/边缘渐隐时复用同目标、同GraphicsLayer及密度/方向的最终RenderNode；羽化路径继续完整重录与绑定。增加仅Trace开启时有效的输入/源录制/队列/根复用/同步标志/提交回调标记。Debug打包、模块边界、回归源码编译、244项TODO及定向样式检查通过，已保留数据仅安装；用户随后手动确认相比之前流畅很多，记录为主观改善；只读进程View统计10918帧、Janky为0、P95为5ms档位，暂无本版Trace或同场景旧版量化对照，不改变滚轮缓动或Shared/Linux路径，不自动操作窗口。
+
+此前待验问题：用户报告全部Full窗口的底部细柄在鼠标接近时不再展开，本会话aa7707f标题备用/分帧绑定有未提交等待的回归路径。现撤回标题池化、恢复每窗直接绑定与固定owner，保留共享网格和单窗状态隔离；Debug及静态检查通过、保留数据仅安装，展开和原轻顿均保持待验证，不追加Agent实测，见[回归修订](../../research/device-validation-phase6.md#full底部拖动栏悬停展开回归静态修订)。
 
 首用准备仍待验：此前少数新应用窗口首次羽化轻顿，随后顺滑；已沿P6-045/048/049静态加入Scene有界备用叶、共享遮罩分步准备及Host原目标中性合成，Linux避免多余Surface切换。首次GPU执行、Host离屏层或Linux导入各自占比仍未测，不据旧稳态结果认定本次开窗通过，见[初始化分析](../../research/full-stage-feather-pipeline-review.md#新窗口首次羽化的初始化成本)。
 
@@ -43,7 +45,7 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 优先级：P2
   - 依赖：P6-041
   - 验收：主线程完成通知只投递一次，复用Handler/Executor，保留目标实例和真实首帧检查。
-  - 进展：2026-11-05｜随最终录制前合并移除commit回调的第二次Main投递；Target真实提交回调直接执行，线程归属不变。每请求Executor对象复用仍待独立处理，实际收益未测。
+  - 进展：2026-11-15｜按Android公开合同移除FRAME_DROPPED的额外Compose刷新请求，保留REDRAW_REQUESTED；原Target的Handler/Executor复用保持。增加同步标志与提交回调耗时Trace计数，Debug构建、模块边界及仅安装通过，用户手动反馈明显更流畅；进程View统计为积极信号，缺Trace与同场景旧版对照，实际幅度未量化。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)
 - [ ] `P6-043` 羽化shader输入与矩阵绑定缓存
   - 状态：进行中
@@ -58,8 +60,8 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 优先级：P2
   - 依赖：P6-041
   - 验收：固定Path/Paint复用；无遮罩省去不必要saveLayer，视觉和命中保持。
-  - 进展：2026-11-04｜随组合优化回归撤回固定Path/Paint复用及无mask省略saveLayer，恢复原控制叶绘制；待用户确认羽化恢复后独立实施。
-  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[遮挡更新优化](../../research/full-stage-feather-update-optimization.md)
+  - 进展：2026-11-15｜鼠标连续高亮沿用现有Path/Paint与小纹理，新增每叶渐变/矩阵缓存，以最新显示帧请求连续更新亮度中心，静止后复用提交；Debug、回归源码编译和模块边界通过。未优化无遮罩saveLayer，未运行性能测试，实际成本与手感待用户确认。
+  - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[遮挡更新优化](../../research/full-stage-feather-update-optimization.md)；[连续高亮与资源复用](../../research/full-stage-control-input-coverage.md#2026-11-15-鼠标边框低延迟连续高亮)
 - [ ] `P6-045` 主体成员顺序与几何不变量缓存
   - 状态：进行中
   - 优先级：P1
@@ -79,7 +81,7 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 优先级：P1
   - 依赖：P6-041、P6-049
   - 验收：保持原宿主与真实内容捕获，静止正文不因mask/blend/alpha变化再次录制；内容失效、输入和生命周期完整，明确整窗输出仍有成本。
-  - 进展：2026-11-05｜正文/效果分离、录制前合并及可见叶opacity已构建仅安装；用户复验羽化卡顿仍未解决。局部mask仍整窗离屏回放/提交，不能据正文复用认定主瓶颈消除；其它画面/动画未补验。
+  - 进展：2026-11-15｜在已有源/效果分离之上，无mask、无旧mask且无边缘渐隐时复用最终绘制根，GraphicsLayer子树仍真实更新并提交；密度/方向、目标或源变化时重录，羽化和中性准备继续原完整路径。Debug构建、模块边界及仅安装通过，用户手动确认流畅度改善；完整更新/缩放/羽化矩阵未验，缺Trace与同场景旧版对照，不量化收益。
   - 证据：[全链路审查](../../research/full-stage-feather-pipeline-review.md)；[静态交付](../../research/device-validation-phase6.md#full-stage羽化链路分离与共享轮廓静态交付)
 
 - [ ] `P6-048` GPU遮罩采样与pass依赖优化
@@ -95,7 +97,7 @@ Surface/材质/网格尺寸不变复用、最新待帧合并、按family共享�
   - 优先级：P1
   - 依赖：P6-041
   - 验收：源节点更新/同步所有权明确，frame时间有证据，保留无阻塞关闭及真实commit，不改变UI宿主。
-  - 进展：2026-11-05｜用户报告全部底栏接近不展开；标题池化存在未提交等待的回归路径，现撤回备用组/分帧绑定、恢复每窗固定owner，保留共享网格。Debug/模块/规格源码/样式通过、保留数据仅安装；未启动或实测，展开和原轻顿均待验证，不再请求Agent复验。
+  - 进展：2026-11-15｜用户报告原生UI响应慢，新增ss.host.input/source及queue_us/root_reused/sync_flags/commit_callback_us标记；共享节点录制、提交、回调及销毁全部保持Main，保留真实首帧、尺寸代际和两帧退役。Debug打包、模块边界、回归源码编译及仅安装通过，用户手动确认明显更流畅；只读当前gfxinfo及结构化日志，没有新Trace，帧根复用率与端到端时延仍待量化。
   - 证据：[渲染分析](../../research/full-stage-frame-pipeline.md)；[控件初始化](../../research/device-validation-phase6.md#full新窗瞬时轻顿控件初始化静态交付)；[单窗静态交付](../../research/device-validation-phase6.md#full单窗更新范围收窄静态交付)；[新窗全局卡顿](../../research/device-validation-phase6.md#full新窗全局卡顿动态定位)；[原生绘制崩溃](../../research/device-validation-phase6.md#full-stage持续使用后原生绘制崩溃静态修订)
 - [ ] `P6-050` 最终纹理承载的等价替代评估
   - 状态：进行中

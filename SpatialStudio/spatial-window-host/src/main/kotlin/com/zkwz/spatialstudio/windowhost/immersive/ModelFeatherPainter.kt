@@ -39,7 +39,7 @@ internal fun Modifier.modelOcclusionLayer(visual: ModelOcclusionVisual,raster: M
     ModelRasterEffects(raster,visual,familyAlpha,edge,alpha)
     androidx.compose.runtime.DisposableEffect(raster,layer) {onDispose {raster.releaseSource(layer)}}
     return onGloballyPositioned {raster.inputOrigin=it.positionInRoot()}.drawWithContent {
-        layer.record {this@drawWithContent.drawContent()}
+        ModelRenderTrace.section("ss.host.source") {layer.record {this@drawWithContent.drawContent()}}
         raster.draw(layer,size.width.toInt(),size.height.toInt(),this,layoutDirection)
     }
 }

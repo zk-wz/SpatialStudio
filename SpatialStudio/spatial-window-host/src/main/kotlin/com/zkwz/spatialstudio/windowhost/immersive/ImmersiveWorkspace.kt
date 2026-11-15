@@ -117,14 +117,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 return previous.dispatchTouchEvent(event)
             }
             override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
-                if(scene.modelApplications.inputOwnerId!=null && event.isFromSource(android.view.InputDevice.SOURCE_JOYSTICK))return true
                 if(scene.uiInput.dispatchWindowPointer(event))return true
                 return previous.dispatchGenericMotionEvent(event)
             }
             override fun onWindowFocusChanged(hasFocus: Boolean) {
                 // Attachment focus changes are not a terminal for a held spatial gesture.
                 if(!hasFocus && !scene.modelDragActive && !scene.shell.spanEditActive) {
-                    scene.modelApplications.pauseAll()
                     scene.cancelInput()
                 }
                 previous.onWindowFocusChanged(hasFocus)
@@ -196,13 +194,6 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 }
                 .pointerInput(scene) {
                     detectSpatialPointerEvent(activity,targetedToEntity=null,onEvent=scene::pointer)
-                }
-                .pointerInput(scene) {
-                    detectSpatialDragGesture(activity,TargetEntity.any(scene.modelApplications::isDragTarget),
-                        onDragStart={_,value ->scene.modelApplications.beginDrag(value)},
-                        onDragEnd={scene.modelApplications.endDrag()},
-                        onDragCancel={scene.modelApplications.endDrag(cancelled=true)},
-                        onDrag=scene.modelApplications::drag)
                 }
                 .pointerInput(scene) {
                     detectSpatialDragGesture(activity,TargetEntity.any(scene::isControl),

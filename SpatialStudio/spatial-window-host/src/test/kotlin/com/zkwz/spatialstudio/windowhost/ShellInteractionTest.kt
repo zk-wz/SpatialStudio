@@ -184,21 +184,4 @@ class ShellInteractionTest {
         assertTrue(input.finish(ShellInputOwner.CONTENT_SCROLL,a))
         assertNull(input.capture)
     }
-    @Test fun modelContactExcludesCrossedContentAndLateModelReleaseCannotEndTheNextWindow() {
-        val capture = leased()
-        assertTrue(capture.begin(ShellInputOwner.MODEL_APPLICATION, a, 7, 0L))
-        for (owner in listOf(ShellInputOwner.CONTENT_HOST, ShellInputOwner.CONTENT_LINUX,
-                ShellInputOwner.WINDOW_FRAME, ShellInputOwner.REGION_FRAME)) {
-            assertFalse("crossing a window cannot transfer a held model contact",
-                capture.begin(owner, b, 7, 100L))
-        }
-        assertFalse(capture.finish(ShellInputOwner.MODEL_APPLICATION, a, 8))
-        assertTrue(capture.refresh(ShellInputOwner.MODEL_APPLICATION, a, 7, 900L))
-        assertFalse(capture.expired(1_000L))
-        assertTrue(capture.finish(ShellInputOwner.MODEL_APPLICATION, a, 7))
-        assertTrue(capture.begin(ShellInputOwner.WINDOW_FRAME, b, 8, 1_001L))
-        assertFalse("a late model terminal cannot release the new window gesture",
-            capture.finish(ShellInputOwner.MODEL_APPLICATION, a, 7))
-        assertEquals(ShellInputOwner.WINDOW_FRAME, capture.capture?.owner)
-    }
 }
