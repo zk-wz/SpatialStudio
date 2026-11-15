@@ -707,3 +707,23 @@ r9 Chromium修订与自编译Host播放器的4K60软硬解对照（不直接套�
 - 2026-11-09：[原网页资源静态盘点](shinjuku-frontend-resources.md)：3个人物GLB共46段动画，场景/战斗/AI/特效脚本、2段CG及音乐可取得；仅保存公开链接和独立结论，原始资源不入Git，未实施原生移植或头显运行。
 
 2026-11-15的[固件九景目录静态交付](device-validation-phase6.md#2026-11-15-固件九景目录静态交付)：从指定6.3.0固件提取九景，七景字节不变，仅新增海滩剧院及更新夏塔古道；Debug构建、模块检查及保留数据仅安装通过，未启动或动态测试，两景加载/画面/恢复待用户手测，Release不在范围。
+
+2026-11-15：[沉浸模式文件编辑与中文候选缺失](device-validation-phase6.md#沉浸模式文件编辑与中文候选缺失)记录用户故障、Full临时内置输入法及Host/Guest编辑/候选修复；Debug构建和保留数据仅安装，未运行测试，真实光标/选词/空间定位待手测。
+
+2026-11-15：[Shared内置输入法仍出现PICO候选](device-validation-phase6.md#shared内置输入法仍出现pico候选)限定Linux应用hidden/builtin的系统连接修订；只读设置、Debug构建和仅安装已完成，原故障未运行复验，Full及Host原生编辑器不在本轮范围。
+
+2026-11-15：[Shared中文候选浮起距离缩至三分之一](device-validation-phase6.md#shared中文候选浮起距离缩至三分之一)记录用户指定层距、固定SDK与平台属性修订；并发冲突等待后Debug/模块、样式及仅安装完成，未运行测试，高处遮挡及点击待用户手测。
+
+2026-11-15：[Shared英文选项直通与候选层距改为二分之一](device-validation-phase6.md#shared英文选项直通与候选层距改为二分之一)记录hidden/english停止PICO文字连接及候选原始1/2层距；Debug/模块、样式及保留数据仅安装通过，未运行测试，直输/切换及遮挡待用户手测。
+
+2026-11-15：[Shared光标旁全功能键盘入口实施](device-validation-phase6.md#shared光标旁全功能键盘入口实施)记录光标按钮与候选共用浮层、实际连接/可见状态及无光标侧栏备用；Debug/模块、定向样式及保留数据仅安装通过，未启动或运行测试，位置、开关与编辑状态保持待用户手测。
+
+2026-11-15：[Shared键盘展开后隐藏光标图标](device-validation-phase6.md#shared键盘展开后隐藏光标图标)记录用户确认图标出现及随后交互修订；展开时移除入口/热区、候选独立保留，收起后恢复，不再有光标图标选中状态。交付与待手测范围见分册。
+
+2026-11-15：[Shared工具栏键盘按钮保留与激活修正](device-validation-phase6.md#shared工具栏键盘按钮保留与激活修正)：展开后仅隐藏主窗口光标旁图标，工具栏键盘按钮始终保留、实际展开后激活且可点击收起；修正此前光标存在导致工具栏入口被抑制的范围错误，交付和手测范围见分册。
+
+2026-11-15：[Shared原生编辑器统一输入静态交付](device-validation-phase6.md#shared原生编辑器统一输入静态交付)：用户确认Linux键盘正常、原生界面仍无Fcitx/英文；公共Host编辑端点、真实子窗候选、按需单Linux会话准备已实施，Debug/模块及规格源码编译通过，未启动或运行测试，实际输入与切换待用户手测。
+
+2026-11-15：[Shared Linux物理输入隐藏光标键盘入口](device-validation-phase6.md#shared-linux物理输入隐藏光标键盘入口)：按用户要求，真实物理按下后在当前编辑代际隐藏主窗口入口、候选独立保留，重新放置光标/进入编辑后恢复；工具栏保留及激活保持。Debug/模块、定向样式通过，未启动或运行测试，实际硬键盘与恢复待用户手测。
+
+2026-11-15：[Shared Space键盘适配用户确认通过](device-validation-phase6.md#shared-space键盘适配用户确认通过)：用户确认最终Shared Space各项键盘操作通过，本轮Linux/原生输入、候选、两处入口及物理键盘协作汇总见[适配总结](../guides/SHARED-SPACE-KEYBOARD.md)；不扩展Full/Release或未逐项报告的异常边界。

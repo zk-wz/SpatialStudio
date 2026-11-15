@@ -303,7 +303,11 @@ internal fun ModelPanelSurface(scene: ImmersiveScene,entry: ModelPanelEntry, reg
                         }
                         if(blocked || entry.retiring)event.changes.forEach {it.consume()}
                     }}
-                }) { entry.content() }
+                }) {
+                    val ownerId=entry.owner
+                    if(ownerId==null)entry.content()
+                    else ModelEditorContent(scene,ownerId,source,raster::requestFrame) {entry.content()}
+                }
             }
         }
     }

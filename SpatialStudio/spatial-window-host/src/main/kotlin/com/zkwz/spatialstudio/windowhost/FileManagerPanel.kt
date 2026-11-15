@@ -343,13 +343,21 @@ internal fun FileButton(onClick: () -> Unit, modifier: Modifier = Modifier, enab
 
 @Composable
 internal fun FilePathField(directory: String, english: Boolean, modifier: Modifier, fieldTag: String, enabled: Boolean, navigate: (String) -> Unit, focusChanged: (Boolean) -> Unit = {}) {
-    var value by remember(directory) { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(directory, androidx.compose.ui.text.TextRange(directory.length))) }
+    SharedHostEditorContent {
+    val value=remember(directory) {androidx.compose.foundation.text.input.TextFieldState(directory,androidx.compose.ui.text.TextRange(directory.length))}
+    val textScroll=rememberScrollState()
     var invalid by remember { mutableStateOf(false) }
     val pathNotice = remember { ScreenshotNotice() }
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val currentNavigate by rememberUpdatedState(navigate)
-    fun submit() { runCatching { currentNavigate(value.text) }.onSuccess { focus.clearFocus(); keyboard?.hide(); invalid = false }.onFailure { invalid = true } }
+    LaunchedEffect(value) {snapshotFlow {value.text.toString() to value.selection}.collect {invalid=false}}
+    val hostEditor=LocalHostEditor.current
+    var pathFocused by remember {mutableStateOf(false)}
+    var textCoordinates by remember {mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null)}
+    var textLayout by remember {mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null)}
+    SideEffect {if(pathFocused)hostEditor?.cursor(textCoordinates,textLayout?.let {it.getCursorRect(value.selection.end.coerceIn(0,it.layoutInput.text.length)).translate(Offset(-textScroll.value.toFloat(),0f))})}
+    fun submit() { runCatching { currentNavigate(value.text.toString()) }.onSuccess { focus.clearFocus(); keyboard?.hide(); invalid = false }.onFailure { invalid = true } }
     val hover = remember { SpatialHoverEffectGroup.obtain() }
     val context = LocalContext.current
     FileTextMenus(english) { openMenu ->
@@ -365,9 +373,9 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
                 val selected = value.selection.let { range -> value.text.substring(range.min, range.max) }
                 fun replace(text: String) {
                     val range = value.selection
-                    val next = value.text.replaceRange(range.min, range.max, text)
+                    val next = value.text.toString().replaceRange(range.min, range.max, text)
                     if (next.length <= 4096 && next.none { it == '\u0000' || it == '\n' || it == '\r' }) {
-                        value = androidx.compose.ui.text.input.TextFieldValue(next, androidx.compose.ui.text.TextRange(range.min + text.length))
+                        value.edit { replace(0,length,next);selection=androidx.compose.ui.text.TextRange(range.min + text.length) }
                         invalid = false
                     }
                 }
@@ -379,7 +387,7 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
                         clipboard.primaryClip?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.text?.let { replace(it.toString()) }
                     })
                     add(FileContextAction(if (english) "Select all" else "全选", value.text.isNotEmpty()) {
-                        value = value.copy(selection = androidx.compose.ui.text.TextRange(0, value.text.length))
+                        value.edit {selection=androidx.compose.ui.text.TextRange(0,length)}
                     })
                 }))
             }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -388,15 +396,19 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
             // design-style: custom-component — SDK 6.1.9 TextField's focused surface conflicts with this light toolbar; use the standard Foundation editor, not custom pointer/selection handling.
             CompositionLocalProvider(androidx.compose.foundation.text.selection.LocalTextSelectionColors provides
                 androidx.compose.foundation.text.selection.TextSelectionColors(FileManagerColors.Ink, FileManagerColors.Selected)) {
-                androidx.compose.foundation.text.BasicTextField(value = value, onValueChange = { next ->
-                    if (next.text.length <= 4096 && next.text.none { it == '\u0000' || it == '\n' || it == '\r' }) { value = next; invalid = false }
-                }, modifier = Modifier.weight(1f).height(40.dp).padding(horizontal = 8.dp).testTag(fieldTag).onFocusChanged { focusChanged(it.isFocused) }
-                    .spatialHoverEffectGroup(hover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, enabled = enabled, singleLine = true,
+                androidx.compose.foundation.text.BasicTextField(state=value, scrollState=textScroll, inputTransformation={
+                    if(length>4096 || asCharSequence().any {it=='\u0000' || it=='\n' || it=='\r'})revertAllChanges()
+                }, onTextLayout={getResult ->textLayout=getResult()}, modifier = Modifier.weight(1f).height(40.dp).padding(horizontal = 8.dp).testTag(fieldTag)
+                    .onFocusChanged {pathFocused=it.isFocused;focusChanged(it.isFocused)}
+                    .onPreviewKeyEvent {hostEditor?.input?.previewKey(it.nativeKeyEvent)==true}
+                    .spatialHoverEffectGroup(hover.behavior(SpatialHoverEffectGroup.Behavior.Trigger)).spatialHoverEffect { alpha(1f) }, enabled = enabled, lineLimits=androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                     textStyle = PicoTheme.typography.bodySmall.copy(color = FileManagerColors.Ink, textDirection = androidx.compose.ui.text.style.TextDirection.Ltr),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(FileManagerColors.Ink),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Go),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { submit() }),
-                    decorationBox = { editor -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) { editor() } })
+                    onKeyboardAction={submit()},
+                    decorator = { editor -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                        Box(Modifier.onGloballyPositioned {textCoordinates=it}) {editor()}
+                    } })
             }
             }
             FileIcon(PlayerSymbol.GO, if (english) "Go" else "前往", enabled = enabled,
@@ -405,6 +417,7 @@ internal fun FilePathField(directory: String, english: Boolean, modifier: Modifi
         }
         LaunchedEffect(invalid) { if (invalid) pathNotice.show(if (english) "Invalid path" else "路径无效") }
         pathNotice.Content()
+    }
     }
     }
 }
@@ -484,8 +497,10 @@ private fun Modifier.secondaryClick(enabled: Boolean, action: (Offset) -> Unit):
 @Composable
 internal fun FileTextField(value: String, changed: (String) -> Unit, modifier: Modifier = Modifier,
     fieldTag: String, path: Boolean = false, onSubmit: () -> Unit = {}, onFocus: (Boolean) -> Unit = {}, onEditor: (HostPcEditText?) -> Unit = {}, hint: String = "", enabled: Boolean = true, highlight: Boolean = true) {
+    SharedHostEditorContent {
     val host = LocalHostKeyboardController.current
     val full = LocalHostFullKeyboard.current
+    val hostEditor=LocalHostEditor.current
     val currentChanged by rememberUpdatedState(changed)
     val currentSubmit by rememberUpdatedState(onSubmit)
     val currentFocus by rememberUpdatedState(onFocus)
@@ -525,12 +540,13 @@ internal fun FileTextField(value: String, changed: (String) -> Unit, modifier: M
         setOnEditorActionListener { _, _, _ -> currentSubmit(); true }; onEditor(this)
     } }, modifier = modifier.height(40.dp).clip(RoundedCornerShape(10.dp)).then(
         if (highlight) Modifier.spatialHoverEffect(style = SpatialHoverStyle.Highlight).workspaceControlFeedback() else Modifier.disableSpatialHoverEffect(disabled = true)), onRelease = { onEditor(null) }, update = { view ->
-        view.keyboard = host; view.showSoftInputOnFocus = !full; view.isEnabled = enabled
+        view.hostEditor=hostEditor; view.keyboard = host; view.showSoftInputOnFocus = !full && hostEditor==null; view.isEnabled = enabled
         if (!view.hasFocus() && view.text.toString() != value) {
             view.setText(value)
             if (path) view.setSelection(view.length())
         }
     })
+    }
     }
 }
 

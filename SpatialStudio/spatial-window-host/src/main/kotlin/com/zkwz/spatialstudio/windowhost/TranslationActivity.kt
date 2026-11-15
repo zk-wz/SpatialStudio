@@ -86,11 +86,11 @@ class TranslationActivity : ComponentActivity() {
             val height = maxHeight
             TranslationPanelBody(model, state, height, ::translationKey, Modifier.fillMaxSize().onSizeChanged {
                 model.resize(it.width / density.density, it.height / density.density)
-            }, reserveResizeSpace = false, inputController = translationInput)
+            }, reserveResizeSpace = false, inputController = translationInput, editorWindow=windowId)
         }
         screenshot?.ControlsPanel(includeTranslationPanel = false)
         screenshotSave.notice.Content()
-        ScreenshotSavePanel(screenshotSave)
+        ScreenshotSavePanel(screenshotSave, owner=id)
     }
     override fun onDestroy() {
         screenshot?.destroy(); screenshot = null

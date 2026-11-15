@@ -33,6 +33,7 @@ internal class ModelImeEndpoint(private val activity: ComponentActivity, private
             }
         },target.raw)
         editor=view
+        view.appManaged=true
         activity.findViewById<FrameLayout>(android.R.id.content).addView(view,ViewGroup.LayoutParams(1,1))
         configure(mode,method,softOnClick)
         scene.sink.attachIme(target,view)
@@ -41,6 +42,7 @@ internal class ModelImeEndpoint(private val activity: ComponentActivity, private
     fun openKeyboard() {editor?.openFullKeyboard()}
     fun owns(view: View?)=view!=null && view===editor
     fun active(window: WindowId)=id==window && editor?.inputActive==true
+    fun cursor(window: WindowId,geometry: ModelGeometry)=if(id==window)editor?.candidateCursorIn(geometry.widthPx,geometry.heightPx)else null
     override fun close() {
         val current=editor
         if(current!=null) {id?.let {scene.sink.detachIme(it,current)};current.disposeEditor();(current.parent as? ViewGroup)?.removeView(current)}

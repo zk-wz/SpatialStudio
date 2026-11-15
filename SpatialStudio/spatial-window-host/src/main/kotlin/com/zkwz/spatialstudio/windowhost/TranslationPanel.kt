@@ -71,7 +71,7 @@ internal object TranslationColors {
 
 /** The attached panel uses 80% of the source height; all content metrics use the same compact scale. */
 @Composable
-internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiState, shown: TranslationPanelMotion, shortcut: (KeyEvent) -> Boolean, inputController: TranslationInputController, presentation: TranslationPanelLifecycle, detach: (Float) -> Unit) {
+internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiState, shown: TranslationPanelMotion, shortcut: (KeyEvent) -> Boolean, inputController: TranslationInputController, presentation: TranslationPanelLifecycle, detach: (Float) -> Unit, editorWindow: com.zkwz.spatialstudio.runtime.api.WindowId) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = state.heightDp?.dp ?: maxHeight * .8f
         val desiredSizes = remember(model) { TranslationResizeQueue() }
@@ -238,7 +238,7 @@ internal fun TranslationPanel(model: TranslationViewModel, state: TranslationUiS
                         TranslationPanelBody(model, state, panelSize.height.dp, shortcut,
                             Modifier.fillMaxSize().semantics { testTag = "translation-panel-surface" },
                             detach = detach, inputController = inputController, scroll = bodyScroll,
-                            editorSelection = editorSelection)
+                            editorSelection = editorSelection, editorWindow=editorWindow)
                     }
                 }
             }
@@ -288,7 +288,7 @@ private fun TranslationPanelActions(detach: (Float) -> Unit, height: Dp, close: 
 @Composable
 internal fun TranslationPanelBody(model: TranslationViewModel, state: TranslationUiState, height: Dp, shortcut: (KeyEvent) -> Boolean,
     modifier: Modifier, reserveResizeSpace: Boolean = true, detach: ((Float) -> Unit)? = null, inputController: TranslationInputController,
-    scroll: ScrollState = rememberScrollState(), editorSelection: TranslationEditorSelection = remember { TranslationEditorSelection() }) {
+    scroll: ScrollState = rememberScrollState(), editorSelection: TranslationEditorSelection = remember { TranslationEditorSelection() }, editorWindow: com.zkwz.spatialstudio.runtime.api.WindowId? = null) {
     val context = LocalContext.current
     val inputKey by rememberUpdatedState(shortcut)
     val provider = context.applicationContext as SpatialWindowHostProvider
@@ -307,7 +307,8 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
         onDispose { lifecycle.removeObserver(observer); speech.close(); ownKeyboard.close(); ownKeyboard.setMode(false) }
     }
     PicoTheme { CompositionLocalProvider(LocalContentColor provides FileManagerColors.Ink,
-        LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (keyboardMode == LinuxKeyboardMode.FULL)) {
+        LocalHostKeyboardController provides keyboard, LocalHostFullKeyboard provides (keyboardMode == LinuxKeyboardMode.FULL),
+        LocalHostEditorWindow provides (editorWindow?:LocalHostEditorWindow.current)) {
         // design-style: opaque-root — user-specified white canvas; system material is disabled on the container.
         Box(modifier.clip(RoundedCornerShape(10.dp)).background(TranslationColors.Canvas).onPreviewKeyEvent {
             inputKey(it.nativeKeyEvent)
@@ -464,6 +465,7 @@ internal fun TranslationPanelBody(model: TranslationViewModel, state: Translatio
 internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1)
 
 @Composable private fun TranslationInput(value: String, focusRequest: Long, changed: (String) -> Unit, key: (KeyEvent) -> Boolean, submit: () -> Unit, speech: TranslationSpeech, controller: TranslationInputController, paste: () -> Unit, modifier: Modifier, selection: TranslationEditorSelection) {
+    SharedHostEditorContent {
     val update by rememberUpdatedState(changed)
     val keyHandler by rememberUpdatedState(key)
     val submitHandler by rememberUpdatedState(submit)
@@ -471,6 +473,7 @@ internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1
     val keyboard = LocalHostKeyboardController.current
     val full = LocalHostFullKeyboard.current
     val hint = stringResource(R.string.translation_input_hint)
+    val hostEditor=LocalHostEditor.current
     var synchronizing by remember { mutableStateOf(false) }
     var initialized by remember { mutableStateOf(false) }
     AndroidView(factory = { context -> TranslationEditText(context).apply {
@@ -512,7 +515,7 @@ internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1
         (it.getTag(R.id.translation_input_focus) as TranslationInputFocus).let { focus -> controller.unbind(focus); focus.dispose() }
     }, update = {
         it.setTag(R.id.translation_speech_controller, speech)
-        it.keyboard = keyboard; it.showSoftInputOnFocus = !full; it.hint = hint
+        it.hostEditor=hostEditor; it.keyboard = keyboard; it.showSoftInputOnFocus = !full && hostEditor==null; it.hint = hint
         if (!initialized || it.text.toString() != value) {
             synchronizing = true
             it.setText(value)
@@ -523,6 +526,7 @@ internal class TranslationEditorSelection(var start: Int = -1, var end: Int = -1
         }
         controller.request(it.getTag(R.id.translation_input_focus) as TranslationInputFocus, focusRequest)
     })
+    }
 }
 
 internal fun translationFailureLabel(reason: TranslationFailure): Int = when (reason) {

@@ -128,7 +128,7 @@ internal class TranslationWindow(
                 runCatching { provider.windowHost.detachTranslation(sourceWindowId, height) }
                     .onSuccess { modelRef = null }
                     .onFailure { android.widget.Toast.makeText(activity, R.string.translation_detach_failed, android.widget.Toast.LENGTH_SHORT).show() }
-            })
+            }, editorWindow=sourceWindowId)
         }
     }
     fun cancelInput() {dismissedKey=null;inputController.blur()}

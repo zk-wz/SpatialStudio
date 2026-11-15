@@ -91,7 +91,9 @@ internal fun ModelHostedSurface(scene: ImmersiveScene, window: ModelWindow) {
                     if(width==target.widthPx && height==target.heightPx)raster.draw(layer,width,height,this,layoutDirection) {
                         window.hostFrameReady(target.revision,ticket,width,height)
                     }
-                }) {window.hostContent?.invoke()}
+                }) {
+                    ModelEditorContent(scene,window.id,source,requestFrame) {window.hostContent?.invoke()}
+                }
             }
         }
     }

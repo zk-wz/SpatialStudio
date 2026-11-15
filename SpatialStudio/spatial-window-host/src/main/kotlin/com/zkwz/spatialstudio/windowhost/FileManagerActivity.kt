@@ -144,7 +144,7 @@ class FileManagerActivity : ComponentActivity() {
             scrollEnabled = dragScroll.enabled.takeIf { dragScroll.available }, onScrollChanged = dragScroll.change,
             translationState = screenshot?.translationState,
             onOpenTranslation = { screenshotController()?.openTranslation() })
-        HostPcKeyboardContent(controller, mode == LinuxKeyboardMode.FULL) {
+        HostPcKeyboardContent(controller, mode == LinuxKeyboardMode.FULL, owner=id) {
         CompositionLocalProvider(LocalWindowHandLocked provides handLocked, LocalHostDragScrollEnabled provides dragScroll.enabled) {
             val density = LocalDensity.current
             val edge = with(density) { (intent.getBundleExtra(EXTRA_DATA_BUNDLE_KEY)?.getInt(BUNDLE_KEY_TRANSPARENT_EDGE_PX) ?: 0).toDp() }

@@ -14,7 +14,8 @@ import com.pico.spatial.ui.design.PicoTheme
 
 /** Only PNG naming/replacement belongs to screenshots; browsing and spatial presentation are shared. */
 @Composable
-internal fun ScreenshotSavePanel(save: ScreenshotSave) {
+internal fun ScreenshotSavePanel(save: ScreenshotSave, owner: com.zkwz.spatialstudio.runtime.api.WindowId? = null) {
+    CompositionLocalProvider(LocalHostEditorWindow provides (owner?:LocalHostEditorWindow.current)) {
     val english = LocalConfiguration.current.locales[0].language != "zh"
     fun label(zh: String, en: String) = if (english) en else zh
     var writable by remember { mutableStateOf(false) }
@@ -38,6 +39,7 @@ internal fun ScreenshotSavePanel(save: ScreenshotSave) {
                 FileButton({ save.confirm() }, saveButton(save, "confirm"), enabled = writable && save.filename.isNotBlank()) { Text(label("保存", "Save")) }
             }
         }
+    }
     }
 }
 

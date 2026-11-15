@@ -33,15 +33,19 @@ object DebugLinuxWindowCapture {
         val surface = host.linuxSurfaceForDebug(id) ?: return false
         val activity = surface.context as? LinuxContainerActivity ?: return false
         val shortcut = activity.fullKeyboardShortcut ?: return false
-        if (!shortcut.isShown || !shortcut.isEnabled || shortcut.width <= 0 || shortcut.height <= 0) return false
-        // Hit the Augment's own DecorView, including the real Dialog/Compose/View dispatch path.
+        if (!shortcut.isShown || !shortcut.isEnabled) return false
+        val bounds=shortcut.touchBounds ?: android.graphics.Rect().also {rect ->
+            val location=IntArray(2).also(shortcut::getLocationInWindow)
+            rect.set(location[0],location[1],location[0]+shortcut.width,location[1]+shortcut.height)
+        }
+        if(bounds.width()<=0 || bounds.height()<=0)return false
+        // Hit the current cursor popup or fallback Augment through its real SDK button bounds.
         // The parent Activity consumes Linux pointer events; calling performClick would miss that regression.
-        val location = IntArray(2).also(shortcut::getLocationInWindow)
         val now = android.os.SystemClock.uptimeMillis()
         var accepted = true
         for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
             val event = android.view.MotionEvent.obtain(now, now + if (action == android.view.MotionEvent.ACTION_UP) 30 else 0,
-                action, location[0] + shortcut.width / 2f, location[1] + shortcut.height / 2f, 0).apply {
+                action, bounds.exactCenterX(), bounds.exactCenterY(), 0).apply {
                 source = android.view.InputDevice.SOURCE_TOUCHSCREEN
             }
             try { accepted = shortcut.rootView.dispatchTouchEvent(event) && accepted } finally { event.recycle() }
@@ -313,13 +317,14 @@ object DebugLinuxWindowCapture {
             put(org.json.JSONObject().put("windowId", id.raw)
                 .put("keyboardMode", mode.wireValue)
                 .put("shortcutVisible", shortcut?.isShown == true)
-                .put("keyboardExpanded", shortcut?.expanded == true)
+                .put("keyboardExpanded", activity.keyboardExpanded)
                 .put("imeVisible", editor.rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true)
                 .put("inputConnection", LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor) != null)
                 .put("pcKeyPairVerified", (LinuxImeView::class.java.getDeclaredField("connection").apply { isAccessible = true }.get(editor) as? LinuxInputConnection)?.pcKeyPairVerified == true)
                 .put("shortcutAttached", shortcut?.isAttachedToWindow == true)
-                .put("shortcutX", shortcut?.x ?: 0f).put("shortcutY", shortcut?.y ?: 0f)
-                .put("shortcutWidth", shortcut?.width ?: 0).put("shortcutHeight", shortcut?.height ?: 0)
+                .put("shortcutLocation",shortcut?.presentation?:"none")
+                .put("shortcutX", shortcut?.touchBounds?.left?:shortcut?.x ?: 0f).put("shortcutY", shortcut?.touchBounds?.top?:shortcut?.y ?: 0f)
+                .put("shortcutWidth", shortcut?.touchBounds?.width()?:shortcut?.width ?: 0).put("shortcutHeight", shortcut?.touchBounds?.height()?:shortcut?.height ?: 0)
                 .put("softInputMode", activity.window.attributes.softInputMode)
                 .put("editorActive", editor.onCheckIsTextEditor()).put("guestTextActive", textActive)
                 .put("editorFocused", editor.hasFocus()).put("windowFocused", surface.hasWindowFocus()))

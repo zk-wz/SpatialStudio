@@ -266,7 +266,7 @@ class ScreenshotPinActivity : ComponentActivity() {
         translationCapture?.ControlsPanel()
         contentRoot?.let { root -> AndroidView(factory = { root }, modifier = Modifier.fillMaxSize()) }
         screenshotSave.notice.Content()
-            ScreenshotSavePanel(screenshotSave)
+            ScreenshotSavePanel(screenshotSave, owner=id)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

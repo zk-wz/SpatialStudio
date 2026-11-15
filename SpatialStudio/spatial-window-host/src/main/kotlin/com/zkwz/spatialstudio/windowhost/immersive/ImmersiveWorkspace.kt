@@ -108,7 +108,12 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
     val keyboard by provider.linuxKeyboardMode.collectAsState(LinuxKeyboardMode.HIDDEN)
     val method by provider.linuxInputMethod.collectAsState(LinuxInputMethod.SYSTEM)
     val soft by provider.linuxSoftKeyboardOnClick.collectAsState(false)
-    LaunchedEffect(scene,keyboard,method,soft) {scene.configureIme(keyboard,method,soft)}
+    DisposableEffect(scene,provider.chineseInput) {
+        provider.chineseInput?.setImmersive(true)
+        onDispose {provider.chineseInput?.setImmersive(false)}
+    }
+    LaunchedEffect(scene,keyboard,method,soft) {scene.configureIme(LinuxKeyboardMode.HIDDEN,
+        if(method==LinuxInputMethod.SYSTEM)LinuxInputMethod.BUILTIN else method,false)}
     DisposableEffect(scene) {
         val previous=activity.window.callback
         val callback=object: Window.Callback by previous {
@@ -133,6 +138,7 @@ fun ImmersiveWorkspace(host: SpatialWindowHost, onOpenApplications: () -> Unit =
                 val desktopAction=scene.desktopShortcutCandidate(event)
                 if(desktopAction!=null && previous.dispatchKeyEvent(event))return true
                 if(scene.desktopKey(event,desktopAction))return true
+                if(scene.textInput.key(event))return true
                 val editor=activity.currentFocus
                 if((editor?.onCheckIsTextEditor()!=true || scene.ownsImeFocus(editor) || scene.ownsGuestKeyRelease(event)) && scene.key(event))return true
                 return if(desktopAction==null)previous.dispatchKeyEvent(event)else false
@@ -248,6 +254,7 @@ private fun ModelWindowActionPanels(scene: ImmersiveScene) {
 @Composable
 private fun WindowModelActions(scene: ImmersiveScene,window: ModelWindow) {
     if(scene.focused!=window.id)return
+    if(window.hostContent==null)ModelGuestCandidates(scene,window)
     if(scene.host.registry.windows.value[window.id]?.contentSource==WindowContentSource.HOST_TRANSLATION)return
     val tool=scene.translationTool(window.id)?:return
     val context=androidx.compose.ui.platform.LocalContext.current

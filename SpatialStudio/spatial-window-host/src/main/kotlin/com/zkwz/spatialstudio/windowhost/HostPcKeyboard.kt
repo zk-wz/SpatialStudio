@@ -20,6 +20,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 
+internal val LocalHostEditorWindow = staticCompositionLocalOf<com.zkwz.spatialstudio.runtime.api.WindowId?> { null }
+
 internal val LocalHostFullKeyboard = staticCompositionLocalOf { false }
 
 /** Window-owned PC connection for native Compose apps, including non-editing controls. */
@@ -183,10 +185,10 @@ internal class HostPcInputConnection(
 }
 
 @Composable
-internal fun HostPcKeyboardContent(controller: HostPcKeyboardController, full: Boolean, content: @Composable () -> Unit) {
+internal fun HostPcKeyboardContent(controller: HostPcKeyboardController, full: Boolean, owner: com.zkwz.spatialstudio.runtime.api.WindowId? = null, content: @Composable () -> Unit) {
     SideEffect { controller.setMode(full) }
     DisposableEffect(controller) { onDispose { controller.dispose() } }
-    CompositionLocalProvider(LocalHostFullKeyboard provides full, LocalHostKeyboardController provides controller) {
+    CompositionLocalProvider(LocalHostFullKeyboard provides full, LocalHostKeyboardController provides controller, LocalHostEditorWindow provides owner) {
         Box(Modifier.fillMaxSize()) { content(); HostPcKeyboardAnchor() }
     }
 }
@@ -227,15 +229,59 @@ private class HostPcInputView(context: android.content.Context, private val cont
 /** Native editing keeps normal selection, Ctrl shortcuts and editor actions in the focused path field. */
 internal open class HostPcEditText(context: android.content.Context) : android.widget.EditText(context) {
     var keyboard: HostPcKeyboardController? = null
+    private var creatingLocalConnection=false
+    private var hostSession: HostTextInput.Session?=null
+    internal var hostEditor: HostEditorContext?=null
+        set(value) {
+            if(field===value)return
+            hostSession?.let {field?.input?.end(it)};hostSession=null
+            field=value
+            if(hasFocus()) {
+                bindHostEditor()
+                val ime=context.getSystemService(InputMethodManager::class.java)
+                if(value!=null && !value.systemKeyboard)ime?.hideSoftInputFromWindow(windowToken,0)
+                ime?.restartInput(this)
+            }
+        }
+    private fun bindHostEditor(existing: InputConnection? = null, attributes: EditorInfo? = null) {
+        val editor=hostEditor ?: return
+        val info=attributes?:EditorInfo()
+        val original=existing?:localConnection(info) ?: return
+        hostSession=editor.input.begin(editor,original,info,{clearFocus()}) {super.dispatchKeyEvent(it)}
+        editor.cursor(this)
+    }
+    private fun localConnection(info: EditorInfo): InputConnection? {
+        // TextView checks its virtual onCheckIsTextEditor while creating the real Editable connection.
+        // Only this synchronous local call declares it; Android/PICO still sees no hidden-mode editor.
+        creatingLocalConnection=true
+        return try {super.onCreateInputConnection(info)} finally {creatingLocalConnection=false}
+    }
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val editor=hostEditor
+        return if(editor!=null && hostSession!=null && hasWindowFocus())editor.input.key(event)else super.dispatchKeyEvent(event)
+    }
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if(!hasWindowFocus) {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null}
+        else if(hasFocus() && hostSession==null)bindHostEditor()
+    }
+    override fun onSelectionChanged(selStart: Int,selEnd: Int) {super.onSelectionChanged(selStart,selEnd);hostEditor?.cursor(this)}
+    override fun onDraw(canvas: android.graphics.Canvas) {super.onDraw(canvas);if(hasFocus())hostEditor?.cursor(this)}
+    override fun onCheckIsTextEditor(): Boolean = if(!creatingLocalConnection && hostEditor!=null && hostEditor?.systemKeyboard==false)false else super.onCheckIsTextEditor()
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        if(hostEditor!=null && hostEditor?.systemKeyboard==false)return null
         val original = super.onCreateInputConnection(outAttrs) ?: return null
+        hostEditor?.let {bindHostEditor(original,outAttrs)}
         val host = keyboard?.takeIf { it.fullMode } ?: return original
         val token = host.begin(this)
         return host.wrap(token, original, outAttrs)
     }
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-        if (gainFocus) keyboard?.focusEditor(this) else keyboard?.releaseEditor(this)
+        if (gainFocus) {keyboard?.focusEditor(this);bindHostEditor()} else {
+            hostSession?.let {hostEditor?.input?.end(it)};hostSession=null
+            keyboard?.releaseEditor(this)
+        }
     }
-    override fun onDetachedFromWindow() { keyboard?.releaseEditor(this); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() {hostSession?.let {hostEditor?.input?.end(it)};hostSession=null;keyboard?.releaseEditor(this); super.onDetachedFromWindow() }
 }

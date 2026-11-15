@@ -4,6 +4,8 @@ import android.content.Context
 
 /** Keyboard state comes from the actual IME connection/visibility, never a show request. */
 internal class FullKeyboardShortcut(context: Context) : SideControlShortcut(context, "full-keyboard-shortcut") {
+    var touchBounds: android.graphics.Rect? = null
+    var presentation: String = "sidebar"
     var expanded: Boolean = false
         private set
     init { setExpanded(false) }

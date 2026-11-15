@@ -193,4 +193,49 @@ class ChineseInputControllerTest {
             assertEquals(listOf("key"), operations)
         } finally { Dispatchers.resetMain() }
     }
+    private class Host(override val window: WindowId) : ChineseHostEditor {
+        override val password=false
+        var commits=0
+        override fun key(scan: Int, pressed: Boolean, time: Long) = Unit
+        override fun processed(scan: Int, pressed: Boolean, time: Long) = Unit
+        override fun reset() = Unit
+        override fun preedit(text: String, cursor: Int) = Unit
+        override fun commit(text: String) {commits++}
+    }
+    @Test fun hostPreparationCannotReplayIntoAnotherEditor() = runTest {
+        val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
+        try {
+            val ready=CompletableDeferred<Unit>();var preparations=0;var keys=0
+            val input=ChineseInputController(backgroundScope,{request ->
+                if(request.getString("op")=="key") {keys++;reply().put("commits",JSONArray().put("中"))}else reply()
+            },{_,_,_,_->fail("guest key")},{_,_,_->fail("guest preedit")},{fail("guest commit")},
+                {fail("unexpected failure")},dispatcher,{0},prepareHostInput={preparations++;ready.await()})
+            input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100)
+            val old=Host(a);val next=Host(WindowId("win-ime-b"))
+            input.bindHost(old);input.filterKey(a,49,true,1);runCurrent()
+            assertEquals(1,preparations)
+            input.bindHost(next);ready.complete(Unit);runCurrent()
+            assertEquals(0,keys);assertEquals(0,old.commits);assertEquals(0,next.commits)
+            input.filterKey(next.window,49,true,2);runCurrent()
+            assertEquals(2,preparations);assertEquals(1,keys);assertEquals(1,next.commits)
+        } finally {Dispatchers.resetMain()}
+    }
+    @Test fun stoppingRuntimeRetiresPendingHostInputUntilANewKey() = runTest {
+        val dispatcher=StandardTestDispatcher(testScheduler);Dispatchers.setMain(dispatcher)
+        try {
+            val ready=CompletableDeferred<Unit>();var preparations=0;var keys=0
+            val input=ChineseInputController(backgroundScope,{request ->
+                if(request.getString("op")=="key")keys++
+                reply()
+            },{_,_,_,_->},{_,_,_->},{},{fail("unexpected failure")},dispatcher,{0},
+                prepareHostInput={preparations++;ready.await()})
+            input.configure(LinuxInputMethod.BUILTIN,InputMethodSettings.DEFAULT_BUILTIN,100)
+            input.bindHost(Host(a));input.filterKey(a,49,true,1);runCurrent()
+            input.runtimeStopped();ready.complete(Unit);runCurrent()
+            assertEquals(1,preparations);assertEquals(0,keys)
+            input.filterKey(a,49,true,2);runCurrent()
+            assertEquals(2,preparations);assertEquals(1,keys)
+        } finally {Dispatchers.resetMain()}
+    }
+
 }

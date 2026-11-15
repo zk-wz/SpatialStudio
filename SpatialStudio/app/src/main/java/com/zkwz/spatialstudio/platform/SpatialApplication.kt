@@ -520,7 +520,13 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 preedit = compositorHost::imePreedit, commit = { com.zkwz.spatialstudio.compositor.CompositorNative.nativeImeCommit(it) },
                 reportFailure = { StructuredLog.event(LogLevel.WARN, Component.APP_SHELL, Events.SETTINGS_STATE,
                     result = "degraded", fields = mapOf("reason" to "chinese_input_unavailable")) },
-                canDiscover = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING })
+                canDiscover = { supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING },
+                prepareHostInput = {
+                    check(supervisor.withRuntimeUse {
+                        supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING ||
+                            supervisor.startSession() || supervisor.state.value == com.zkwz.spatialstudio.supervisor.SessionState.RUNNING
+                    } == true) { "input method session unavailable" }
+                })
             compositorHost.chineseInput = chineseInput
             appScope.launch(Dispatchers.Main.immediate) {
                 settings.snapshot.filter { it.ready }.map { it.values }.distinctUntilChanged().collect { preferences ->
@@ -805,6 +811,7 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                     }
                     if (state != com.zkwz.spatialstudio.supervisor.SessionState.RUNNING &&
                         state != com.zkwz.spatialstudio.supervisor.SessionState.STARTING) {
+                        kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {chineseInput?.runtimeStopped()}
                         guestIme.disconnect()
                         credentialSession.disconnect()
                         if (codecBrokerDelegate.isInitialized()) codecBroker.close()

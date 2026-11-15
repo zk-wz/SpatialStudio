@@ -270,7 +270,8 @@ internal fun NativeWindowSidePanel(
         if (keyboard) {
             AndroidView(factory = { context -> FullKeyboardShortcut(context).also { attach(it) } },
                 modifier = Modifier.size(0.dp), update = {
-                    it.setExpanded(keyboardExpanded); it.alpha = 0f; it.isClickable = false
+                    it.setExpanded(keyboardExpanded); it.touchBounds=controls.first {control ->control.tag=="full-keyboard-shortcut"}.bounds
+                    it.isEnabled=ready;it.alpha = 0f; it.isClickable = false
                     it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 }, onRelease = { detach(it) })
         }

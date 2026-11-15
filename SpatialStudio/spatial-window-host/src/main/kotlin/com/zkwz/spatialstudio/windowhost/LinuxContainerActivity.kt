@@ -61,10 +61,15 @@ class LinuxContainerActivity : ComponentActivity() {
     private val spatialDelegate by spatialActivityDelegate()
     internal val screenshotSave = ScreenshotSave(this)
     private lateinit var contentRoot: android.widget.FrameLayout
-    internal var fullKeyboardShortcut: FullKeyboardShortcut? = null
-        private set
+    private var cursorKeyboardShortcut: FullKeyboardShortcut? = null
+    private var sidebarKeyboardShortcut: FullKeyboardShortcut? = null
+    internal val fullKeyboardShortcut: FullKeyboardShortcut?
+        get() = cursorKeyboardShortcut ?: sidebarKeyboardShortcut
     private var keyboardMode by mutableStateOf(LinuxKeyboardMode.HIDDEN)
-    private var keyboardExpanded by mutableStateOf(false)
+    internal var keyboardExpanded by mutableStateOf(false)
+        private set
+    private var windowInputFocused by mutableStateOf(false)
+    private var physicalTypingEpoch by mutableStateOf<Long?>(null)
     internal var chineseCandidateRoot: android.view.View? = null
         private set
     internal var firstChineseCandidateBounds: android.graphics.RectF? = null
@@ -351,6 +356,7 @@ class LinuxContainerActivity : ComponentActivity() {
         ime.onKeyboardVisibilityChanged = { visible ->
             keyboardExpanded = visible && keyboardMode == LinuxKeyboardMode.FULL
         }
+        ime.onKeyBeforeIme = ::observePhysicalKeyboardInput
         imeSettingsScope.launch {
             windowHost(this@LinuxContainerActivity).registry.windows.collect { windows ->
                 val record = windows[id] ?: return@collect
@@ -389,13 +395,18 @@ class LinuxContainerActivity : ComponentActivity() {
             AndroidView(factory = { contentRoot }, modifier = Modifier.fillMaxSize().handProtectedContent())
             screenshot?.ControlsPanel()
             screenshotSave.notice.Content()
-            ScreenshotSavePanel(screenshotSave)
+            ScreenshotSavePanel(screenshotSave, owner=windowId)
             val protection by (applicationContext as SpatialWindowHostProvider).windowHandProtection.collectAsState<Boolean, Boolean?>(null)
             val defaultLocked by (applicationContext as SpatialWindowHostProvider).windowHandProtectionDefaultLocked.collectAsState<Boolean, Boolean?>(null)
+            val editor=imeView
+            val cursor=editor?.candidateCursor
+            val editorEpoch=editor?.editorEpoch
+            val cursorKeyboard=keyboardMode==LinuxKeyboardMode.FULL && windowInputFocused && cursor!=null &&
+                !keyboardExpanded && physicalTypingEpoch!=editorEpoch
             WindowSideControls(protection, keyboardMode == LinuxKeyboardMode.FULL, keyboardExpanded, ::openFullKeyboard,
                 onCloseKeyboard = ::closeFullKeyboard,
-                onKeyboardAttach = { fullKeyboardShortcut = it as FullKeyboardShortcut },
-                onKeyboardDetach = { if (fullKeyboardShortcut === it) fullKeyboardShortcut = null },
+                onKeyboardAttach = {sidebarKeyboardShortcut=it as FullKeyboardShortcut},
+                onKeyboardDetach = {if(sidebarKeyboardShortcut===it)sidebarKeyboardShortcut=null},
                 windowKey = windowId?.raw.orEmpty(), defaultLocked = defaultLocked, onLockedChanged = { handLocked = it },
                 scrollEnabled = if (dragScrollAvailable) dragScrollEnabled else null,
                 translationState = screenshot?.translationState,
@@ -408,16 +419,19 @@ class LinuxContainerActivity : ComponentActivity() {
                     }
                 })
             val input = (applicationContext as SpatialWindowHostProvider).chineseInput
-            if (input != null) {
-                val panel by input.panel.collectAsState()
-                val scale by input.scalePercent.collectAsState()
-                val cursor = imeView?.candidateCursor
-                if (panel.windowId == windowId?.raw && cursor != null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty())) {
-                    ChineseCandidatePopup(panel, cursor, input, scale,
-                        attach = { chineseCandidateRoot = it },
-                        detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
-                        firstCandidateBounds = { firstChineseCandidateBounds = it })
-                }
+            val panel=input?.panel?.collectAsState()?.value?:ChineseCandidatePanel()
+            val scale=input?.scalePercent?.collectAsState()?.value?:InputMethodSettings.DEFAULT_SCALE
+            val ownPanel=panel.takeIf {it.windowId==windowId?.raw}?:ChineseCandidatePanel()
+            if (windowInputFocused && cursor != null && (cursorKeyboard || ownPanel.preedit.isNotEmpty() || ownPanel.candidates.isNotEmpty())) {
+                ChineseCandidatePopup(ownPanel, cursor, input, scale,
+                    attach = { chineseCandidateRoot = it },
+                    detach = { if (chineseCandidateRoot === it) { chineseCandidateRoot = null; firstChineseCandidateBounds = null } },
+                    firstCandidateBounds = { firstChineseCandidateBounds = it },
+                    keyboard = if(cursorKeyboard)CursorKeyboardControl(
+                        {if(imeView===editor && editor?.editorEpoch==editorEpoch && windowInputFocused && keyboardMode==LinuxKeyboardMode.FULL) {
+                            openFullKeyboard()
+                        }},{cursorKeyboardShortcut=it as FullKeyboardShortcut},
+                        {if(cursorKeyboardShortcut===it)cursorKeyboardShortcut=null},editorEpoch?:0L)else null)
             }
         }
         }
@@ -527,6 +541,7 @@ class LinuxContainerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        windowInputFocused=hasFocus
         if (!hasFocus) screenshot?.focusLost()
         val id = windowId ?: return
         StructuredLog.event(
@@ -923,6 +938,7 @@ class LinuxContainerActivity : ComponentActivity() {
         t: Long,
     ): Boolean {
         if (pressed) {
+            if(button==LinuxEvdev.BTN_LEFT)physicalTypingEpoch=null
             pressedPointerButtons.add(button)
         } else {
             pressedPointerButtons.remove(button)
@@ -972,6 +988,7 @@ class LinuxContainerActivity : ComponentActivity() {
             return true
         }
         val pressed = ev.action == KeyEvent.ACTION_DOWN
+        observePhysicalKeyboardInput(ev)
         val t = ev.eventTime
         if (pressed && ev.isCtrlPressed && ev.keyCode == LinuxKeycodes.KEYCODE_V) {
             // Make the current Android clipboard the Wayland selection before
@@ -1004,6 +1021,16 @@ class LinuxContainerActivity : ComponentActivity() {
         }
         // Consume so the IME view does not also insert the same hardware key.
         return true
+    }
+
+    private fun observePhysicalKeyboardInput(ev: KeyEvent) {
+        if(ev.action==KeyEvent.ACTION_DOWN && keyboardMode==LinuxKeyboardMode.FULL &&
+            imeView?.inputActive==true && screenshot?.active!=true &&
+            ev.keyCode!=LinuxKeycodes.KEYCODE_BACK && !LinuxKeycodes.isSystemKey(ev.keyCode) &&
+            ev.isFromSource(android.view.InputDevice.SOURCE_KEYBOARD) && ev.device?.isVirtual==false &&
+            ev.flags and KeyEvent.FLAG_SOFT_KEYBOARD==0) {
+            physicalTypingEpoch=imeView?.editorEpoch
+        }
     }
 
     private fun dispatchPlatformBack() {

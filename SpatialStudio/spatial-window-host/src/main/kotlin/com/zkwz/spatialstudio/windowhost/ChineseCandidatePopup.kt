@@ -4,6 +4,8 @@ package com.zkwz.spatialstudio.windowhost
 
 import android.graphics.RectF
 import android.view.View
+import android.view.Window
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,7 +15,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -24,10 +28,61 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import com.pico.spatial.ui.design.ButtonDefaults
+import com.pico.spatial.ui.design.Icon
+import com.pico.spatial.ui.design.IconButtonDefaults
+import com.pico.spatial.ui.design.PicoTheme
 import com.pico.spatial.ui.design.Text
 import com.zkwz.spatialstudio.windowhost.WorkspaceSpatialPopup as SpatialPopup
+import kotlin.math.roundToInt
 
-/** Cursor coordinates and popup offsets use the same parent-window pixels; z elevation belongs to PICO. */
+/** Same PICO layer-depth contract used by SDK 6.1.9, in native integer units, not dp/meters. */
+private class ChineseCandidateDepth {
+    private val attributesType=Class.forName("android.view.ISpaceWindowAttributes")
+    private val attributes=Class.forName("android.view.SpaceWindowManager")
+        .getMethod("getSpaceWindowAttributes",WindowManager.LayoutParams::class.java)
+    private val setDepth=attributesType.getMethod("setSpaceLayerDepth",Int::class.javaPrimitiveType)
+    private val depth=((attributesType.getMethod("getLayerDepthBaseX2").invoke(null) as Int)/2f).roundToInt()
+    fun apply(params: WindowManager.LayoutParams) {setDepth.invoke(attributes.invoke(null,params),depth)}
+}
+
+/** Retain the SDK popup and only adjust its final native depth, including later SDK updates. */
+@Composable
+private fun ChineseCandidateSharedDepth() {
+    val view=LocalView.current
+    val window=remember(view) {
+        generateSequence(view) {it.parent as? View}.filterIsInstance<DialogWindowProvider>().first().window
+    }
+    DisposableEffect(window) {
+        val depth=ChineseCandidateDepth()
+        val previous=window.callback
+        val callback=object: Window.Callback by previous {
+            override fun onWindowAttributesChanged(attrs: WindowManager.LayoutParams) {
+                depth.apply(attrs)
+                previous.onWindowAttributesChanged(attrs)
+            }
+        }
+        window.callback=callback
+        window.attributes=window.attributes
+        onDispose {if(window.callback===callback)window.callback=previous}
+    }
+}
+
+/** Existing Shared candidate palette, also used by Stage attachments. */
+private object ChineseCandidateColors {
+    val Surface=Color(0xF0202228) // design-style: fixed-figma-color existing Shared candidate surface
+    val Preedit=Color(0xFF9DC8FF) // design-style: fixed-figma-color existing Shared preedit
+    val Selected=Color(0xFF3E6092) // design-style: fixed-figma-color existing Shared selection
+    val Label=Color(0xFFADB4C2) // design-style: fixed-figma-color existing Shared candidate label
+}
+
+/** Cursor coordinates and popup offsets use the same parent-window pixels; depth is separate. */
 internal class ChineseCandidatePosition(private val left: Int, private val top: Int, private val bottom: Int, private val gap: Int) : PopupPositionProvider {
     override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
         popupContentSize: IntSize): IntOffset {
@@ -37,10 +92,66 @@ internal class ChineseCandidatePosition(private val left: Int, private val top: 
     }
 }
 
+/** Presentation of the owning window's existing keyboard action, not another input session. */
+internal class CursorKeyboardControl(val open: () -> Unit,
+    val attach: (View) -> Unit, val detach: (View) -> Unit, val editorEpoch: Long)
+
+@Composable
+private fun CursorKeyboardButton(control: CursorKeyboardControl) {
+    val bounds=remember {android.graphics.Rect()}
+    Box(Modifier.size(36.dp)) {
+        WorkspaceIconButton(onClick=control.open,
+            modifier=Modifier.fillMaxSize().focusProperties {canFocus=false}
+                .semantics {testTag="cursor-keyboard-shortcut"}.onGloballyPositioned {coordinates ->
+                    val rect=coordinates.boundsInWindow()
+                    bounds.set(rect.left.roundToInt(),rect.top.roundToInt(),rect.right.roundToInt(),rect.bottom.roundToInt())
+                },
+            size=IconButtonDefaults.Small,
+            colors=ButtonDefaults.buttonColors(containerColor=ChineseCandidateColors.Surface,
+                contentColor=Color(windowControlInactive))) {
+            Icon(painterResource(R.drawable.ic_full_keyboard),
+                stringResource(R.string.side_control_keyboard_hint),
+                modifier=Modifier.size(20.dp))
+        }
+        // The inspection endpoint stays noninteractive; its bounds refer to the real SDK button.
+        AndroidView(factory={context ->FullKeyboardShortcut(context).also(control.attach)},
+            modifier=Modifier.size(0.dp),update={
+                it.touchBounds=bounds;it.presentation="cursor"
+                it.alpha=0f;it.isClickable=false;it.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            },onRelease=control.detach)
+    }
+}
+
 /** Compact input panel attached to the focused application's cursor, with no editor-focus transfer. */
 @Composable
-internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController, scalePercent: Int,
-    attach: (View) -> Unit, detach: (View) -> Unit, firstCandidateBounds: (RectF) -> Unit) {
+internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController?, scalePercent: Int,
+    attach: (View) -> Unit, detach: (View) -> Unit, firstCandidateBounds: (RectF) -> Unit,
+    keyboard: CursorKeyboardControl? = null) {
+    val density = LocalDensity.current
+    val shared=LocalModelPanelContext.current==null
+    val gap = with(density) { 8.dp.roundToPx() }
+    val position = remember(cursor.left, cursor.top, cursor.bottom, gap) {
+        ChineseCandidatePosition(cursor.left.toInt(), cursor.top.toInt(), cursor.bottom.toInt(), gap)
+    }
+    SpatialPopup(
+        onDismissRequest = {}, popupPositionProvider = position,
+        cornerRadius = 8.dp, defaultMinWidth = Dp.Unspecified, defaultMinHeight = Dp.Unspecified,
+        disableMaterialBackground = true,
+        properties = PopupProperties(focusable = false, dismissOnBackPress = false,
+            dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false),
+    ) {
+        if(shared)ChineseCandidateSharedDepth()
+        PicoTheme {Row(verticalAlignment=androidx.compose.ui.Alignment.Top) {
+            if(keyboard!=null)key(keyboard.editorEpoch) {CursorKeyboardButton(keyboard)}
+            if(input!=null && (panel.preedit.isNotEmpty() || panel.candidates.isNotEmpty()))
+                ChineseCandidateContent(panel,cursor,input,scalePercent,attach,detach,firstCandidateBounds)
+        }}
+    }
+}
+
+@Composable
+internal fun ChineseCandidateContent(panel: ChineseCandidatePanel, cursor: RectF, input: ChineseInputController, scalePercent: Int,
+    attach: (View) -> Unit = {}, detach: (View) -> Unit = {}, firstCandidateBounds: (RectF) -> Unit = {}) {
     val density = LocalDensity.current
     // Guest cursor height is already in physical parent-window pixels, unlike Spatial UI dp/sp.
     val scale = scalePercent / 100f
@@ -51,42 +162,32 @@ internal fun ChineseCandidatePopup(panel: ChineseCandidatePanel, cursor: RectF, 
     val horizontalPadding = with(density) { (8f * scale).toDp() }
     val verticalPadding = with(density) { (6f * scale).toDp() }
     val spacing = with(density) { (4f * scale).toDp() }
-    val gap = with(density) { 8.dp.roundToPx() }
-    val position = remember(cursor.left, cursor.top, cursor.bottom, gap) {
-        ChineseCandidatePosition(cursor.left.toInt(), cursor.top.toInt(), cursor.bottom.toInt(), gap)
-    }
-    SpatialPopup(
-        onDismissRequest = {}, popupPositionProvider = position,
-        cornerRadius = 8.dp, defaultMinWidth = Dp.Unspecified, defaultMinHeight = Dp.Unspecified,
-        properties = PopupProperties(focusable = false, dismissOnBackPress = false,
-            dismissOnClickOutside = false, clippingEnabled = false, usePlatformDefaultWidth = false),
-    ) {
-        val view = LocalView.current
-        DisposableEffect(view) { attach(view.rootView); onDispose { detach(view.rootView) } }
-        Column(Modifier.handProtectedContent().background(Color(0xF0202228), RoundedCornerShape(8.dp)).padding(horizontalPadding),
-            verticalArrangement = Arrangement.spacedBy(spacing)) {
-            if (panel.preedit.isNotEmpty()) Text(panel.preedit, color = Color(0xFF9DC8FF), fontSize = captionFont,
-                lineHeight = captionFont * 1.25f, maxLines = 1, softWrap = false)
-            val scroll = rememberScrollState()
-            Row(Modifier.workspaceScrollMotion(scroll, horizontal = true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                panel.candidates.forEachIndexed { index, candidate ->
-                    Row(Modifier.background(if (index == panel.selected) Color(0xFF3E6092) else Color.Transparent, RoundedCornerShape(5.dp))
-                        .onGloballyPositioned { coordinates ->
-                            if (index == 0) coordinates.boundsInWindow().let { firstCandidateBounds(RectF(it.left, it.top, it.right, it.bottom)) }
-                        }.clickable { input.select(panel, index) }.padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                        Text(candidate.label.ifEmpty { (index + 1).toString() }, color = Color(0xFFADB4C2), fontSize = labelFont,
-                            lineHeight = labelFont * 1.25f, maxLines = 1, softWrap = false)
-                        Text(candidate.text, color = Color.White, fontSize = candidateFont, fontWeight = FontWeight.Medium,
-                            lineHeight = candidateFont * 1.25f, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    }
+    // design-style: opaque-root — the shared candidate body owns its dark surface; system glass is disabled.
+    val view = LocalView.current
+    DisposableEffect(view) { attach(view.rootView); onDispose { detach(view.rootView) } }
+    Column(Modifier.handProtectedContent().background(ChineseCandidateColors.Surface, RoundedCornerShape(8.dp)).padding(horizontalPadding),
+        verticalArrangement = Arrangement.spacedBy(spacing)) {
+        if (panel.preedit.isNotEmpty()) Text(panel.preedit, color = ChineseCandidateColors.Preedit, fontSize = captionFont,
+            lineHeight = captionFont * 1.25f, maxLines = 1, softWrap = false)
+        val scroll = rememberScrollState()
+        Row(Modifier.workspaceScrollMotion(scroll, horizontal = true).horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            panel.candidates.forEachIndexed { index, candidate ->
+                Row(Modifier.background(if (index == panel.selected) ChineseCandidateColors.Selected else Color.Transparent, RoundedCornerShape(5.dp))
+                    .onGloballyPositioned { coordinates ->
+                        if (index == 0) coordinates.boundsInWindow().let { firstCandidateBounds(RectF(it.left, it.top, it.right, it.bottom)) }
+                    }.focusProperties {canFocus=false}.clickable { input.select(panel, index) }.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    Text(candidate.label.ifEmpty { (index + 1).toString() }, color = ChineseCandidateColors.Label, fontSize = labelFont,
+                        lineHeight = labelFont * 1.25f, maxLines = 1, softWrap = false)
+                    Text(candidate.text, color = Color.White, fontSize = candidateFont, fontWeight = FontWeight.Medium,
+                        lineHeight = candidateFont * 1.25f, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
-                if (panel.previous) Text("‹", Modifier.clickable { input.page(panel, false) }.padding(horizontalPadding), color = Color.White,
-                    fontSize = candidateFont, lineHeight = candidateFont * 1.25f)
-                if (panel.next) Text("›", Modifier.clickable { input.page(panel, true) }.padding(horizontalPadding), color = Color.White,
-                    fontSize = candidateFont, lineHeight = candidateFont * 1.25f)
             }
+            if (panel.previous) Text("‹", Modifier.focusProperties {canFocus=false}.clickable { input.page(panel, false) }.padding(horizontalPadding), color = Color.White,
+                fontSize = candidateFont, lineHeight = candidateFont * 1.25f)
+            if (panel.next) Text("›", Modifier.focusProperties {canFocus=false}.clickable { input.page(panel, true) }.padding(horizontalPadding), color = Color.White,
+                fontSize = candidateFont, lineHeight = candidateFont * 1.25f)
         }
     }
 }

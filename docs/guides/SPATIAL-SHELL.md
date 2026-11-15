@@ -85,3 +85,7 @@ Debug 进入 Full 后可使用[Host/Linux 渲染对照窗口](FULL-STAGE-RENDER-
 桌面 Debug 入口为 `model_workspace_desktop`：只接受类型化/白名单桌面命令，只读状态中的 `desktopSchemaVersion` 为 1，命令返回的 accepted 只表示排队，必须等待真实内容、首帧与转换阶段结束。`model_workspace_host_capture`、`model_workspace_spatial_input`、`model_workspace_frame_hits` 仍是实际 GPU 与射线取证路径。
 
 当前实现进展与未覆盖的物理交互见[Shell 专项](../progress/phases/phase-6-shell.md)，实测见[真机分册](../research/device-validation-phase6.md)。设计职责见[实施映射](../design/SPATIAL-SHELL-IMPLEMENTATION.md)；应用兼容、Release 与整体设备 Gate 独立验收。
+
+沉浸模式输入使用应用内编辑连接。设置选“系统输入法”时在Full临时使用内置拼音，退出后恢复原选择；选“内置”时使用所选引擎，选“英文”时直接输入且没有中文候选。点击文件管理器路径或新建/重命名名称框后，用实体键盘输入，候选应在光标下方8dp且随所属窗口移动，数字键或点击可选词，Ctrl+空格沿用中英文切换。最新Full修复仅构建/安装交付，真实焦点、候选位置和选词待用户手测，见[记录](../research/device-validation-phase6.md#沉浸模式文件编辑与中文候选缺失)。
+
+Shared Space键盘适配已获用户确认通过：Linux及自有原生界面使用统一Fcitx5/英文选择，候选位于真实光标下方8dp、原Shared默认1/2层距；Linux光标按钮展开后或物理输入后隐藏，工具栏按钮保留并按实际展开激活，再次放置光标可恢复入口。输入范围、操作与验证边界见[Shared Space键盘适配总结](SHARED-SPACE-KEYBOARD.md)，Full/Release及未逐项报告的异常边界保持原证据范围。

@@ -256,7 +256,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         eyeSamples=null;eyes.removeListener(samples.listener);eyes.stop()
     }
     var clearNativeFocus: () -> Unit = {activity.currentFocus?.clearFocus()}
-    val panels=ModelPanelRegistry(::activate,{if(focused==it)clearNativeFocus()})
+    internal val textInput=HostTextInput((activity.applicationContext as SpatialWindowHostProvider).chineseInput) {focused}
+    val panels=ModelPanelRegistry(::activate,{if(focused==it){textInput.blur();clearNativeFocus()}})
     val windows=mutableStateMapOf<WindowId,ModelWindow>()
     private var relationRevision=-1L
     private var dependentOwners: Set<String> = emptySet()
@@ -331,7 +332,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private fun desktopInputAllowed(): Boolean =
         acceptsInput && !modelDragActive && interactions.capture==null && host.workspace.desktop.state.value.mode!=ShellDesktopMode.FREEFORM &&
             !host.recordingShortcut && !shell.transitions.preparing && !panels.modal(focused) &&
-            activity.currentFocus?.onCheckIsTextEditor()!=true && focused?.let(::imeActive)!=true
+            activity.currentFocus?.onCheckIsTextEditor()!=true && textInput.session==null && focused?.let(::imeActive)!=true
     fun desktopShortcutCandidate(event: KeyEvent): DesktopAction? {
         if(event.action!=KeyEvent.ACTION_DOWN || event.repeatCount!=0 || !desktopInputAllowed())return null
         val preferences=(activity.applicationContext as SpatialWindowHostProvider).desktopPreferences
@@ -763,6 +764,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         id?.takeIf {windows.containsKey(it)}?.let {occlusion.promote(it)}
         updateDrawOrder()
         if(focused==id)return
+        textInput.blur()
         clearNativeFocus()
         val previous=focused
         previous?.let { old ->
@@ -1270,6 +1272,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         sink.onKey(id,scan,event.action==KeyEvent.ACTION_DOWN,event.eventTime);return true
     }
     fun visibility(visible: Boolean) {
+        if(!visible)textInput.blur()
         if(!visible) {cancelInput();gazeOverlay?.hide()}
         if(closed)return
         active=visible
@@ -1292,7 +1295,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     }
     fun configureIme(mode: LinuxKeyboardMode, method: LinuxInputMethod, soft: Boolean) = ime.configure(mode,method,soft)
     fun ownsImeFocus(view: android.view.View?) = ime.owns(view)
-    internal fun imeActive(id: WindowId)=ime.active(id)
+    internal fun imeActive(id: WindowId)=ime.active(id) || textInput.session?.window==id
+    internal fun imeCursor(window: ModelWindow)=ime.cursor(window.id,window.contentGeometry)
     fun openKeyboard() = ime.openKeyboard()
     /** Native hit planes track complete geometry/eye snapshots; this invalidates only GPU masks. */
     fun invalidateMasks()=occlusion.invalidate()
@@ -1565,11 +1569,20 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 val viewport=layout.popupViewport
                 if(viewport.width<=0 || viewport.height<=0) {visible=false;return@let}
                 val source=mounted[popup.sourceKey?:"content-${entry.owner?.raw}"]
-                if(source==null) {visible=false;return@let}
+                val guestSource=window?.takeIf {it.hostContent==null && popup.sourceKey==contentKey(it.id)}
+                if(source==null && guestSource==null) {visible=false;return@let}
                 var top=popup.provider.calculatePosition(layout.popupAnchor,viewport,popup.direction,layout.size)
                 if(popup.clipping)top=androidx.compose.ui.unit.IntOffset(
                     top.x.coerceIn(0,(viewport.width-layout.size.width).coerceAtLeast(0)),
                     top.y.coerceIn(0,(viewport.height-layout.size.height).coerceAtLeast(0)))
+                if(source==null && guestSource!=null) {
+                    val g=guestSource.contentGeometry
+                    p=guestSource.contentOffset+Vector3((top.x+layout.size.width/2f-viewport.width/2f)*g.widthM/viewport.width,
+                        (viewport.height/2f-top.y-layout.size.height/2f)*g.heightM/viewport.height,.015f)
+                    baseScale=fittedScale(panel,layout.size.width,layout.size.height,layout.size.width*g.widthM/viewport.width)
+                    return@let
+                }
+                if(source==null) {visible=false;return@let}
                 val unit=abs(content.convertSize(Vector3(1f,1f,0f),ViewCoordinateSpace.Local,owner).x)
                 val local=Vector3((top.x+layout.size.width/2f-viewport.width/2f)*unit,
                     (viewport.height/2f-top.y-layout.size.height/2f)*unit,.015f)
@@ -1690,7 +1703,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         controlHover.clear();controlHoverActive=false
         inputModeObserver.close()
         handProximity.close()
-        uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
+        textInput.close();uiInput.close();releaseButtons();cancelDrag();activate(null);ime.close()
         gazeOverlay?.close();gazeOverlay=null
         shell.close()
         if(desktopPresentationState.isInitialized())desktopPresentation.close()

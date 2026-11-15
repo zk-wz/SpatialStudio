@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import android.content.Context
 import android.graphics.Matrix
 import android.graphics.RectF
@@ -31,11 +32,16 @@ import com.zkwz.spatialstudio.diagnostics.StructuredLog
 class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val windowId: String? = null) : View(context), LinuxImeTarget {
     private var active = false
     internal val inputActive get()=active
+    internal var editorEpoch by mutableLongStateOf(0L)
+        private set
     private var purpose = 0
     private var hint = 0
     private var connection: LinuxInputConnection? = null
     private var needsRestart = false
-    private var cursor: ImeCursorGeometry? = null
+    private var cursor by mutableStateOf<ImeCursorGeometry?>(null)
+    internal var appManaged = false
+    internal fun candidateCursorIn(width: Int,height: Int): RectF? =
+        if(active)cursor?.inView(width,height)?.let {RectF(it[0],it[1],it[2],it[3])} else null
     internal var candidateCursor by mutableStateOf<RectF?>(null)
         private set
     private fun updateCandidateCursor() {
@@ -58,18 +64,36 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
     fun setInputMethodMode(method: LinuxInputMethod) {
         if (inputMethod == method) return
         finishSettingsComposition()
-        connection?.invalidate(); connection = null
+        retireConnection()
         inputMethod = method; needsRestart = true
         offerImeIfActive()
     }
     internal var onKeyboardVisibilityChanged: ((Boolean) -> Unit)? = null
+    internal var onKeyBeforeIme: ((KeyEvent) -> Unit)? = null
     private var keyboardVisible = false
     private var imeRequestEpoch = 0L
     private var fullKeyboardShowPending = false
     private val editorEnabled: Boolean get() = active || fullKeyboard
+    // Hidden builtin/English receive hardware keys through the Activity, not the Android IME.
+    // Builtin forwards to Fcitx; English stays raw. Neither permits system-side Chinese composition.
+    private val directHardwareInput: Boolean get() = !appManaged &&
+        keyboardMode == LinuxKeyboardMode.HIDDEN && inputMethod != LinuxInputMethod.SYSTEM
     internal val fullKeyboard: Boolean get() = keyboardMode == LinuxKeyboardMode.FULL
     val pcKeyPairVerified: Boolean get() = fullKeyboard && connection?.pcKeyPairVerified == true
     private val imm get() = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+
+    private fun publishKeyboardVisibility() {
+        onKeyboardVisibilityChanged?.invoke(fullKeyboard && keyboardVisible && connection!=null && !needsRestart && hasWindowFocus())
+    }
+    private fun retireConnection() {
+        connection?.invalidate();connection=null
+        publishKeyboardVisibility()
+    }
+    internal fun connectionClosed(candidate: LinuxInputConnection) {
+        if(connection!==candidate)return
+        connection=null
+        publishKeyboardVisibility()
+    }
 
     init {
         isFocusable = false
@@ -81,11 +105,16 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
         addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> connection?.publishCursor(); updateCandidateCursor() }
     }
 
-    override fun onCheckIsTextEditor(): Boolean = editorEnabled
+    override fun onCheckIsTextEditor(): Boolean = editorEnabled && !directHardwareInput
+
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
+        onKeyBeforeIme?.invoke(event)
+        return super.onKeyPreIme(keyCode, event)
+    }
 
     override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
-        if (!editorEnabled) return null
-        connection?.invalidate()
+        if (!editorEnabled || directHardwareInput) return null
+        retireConnection()
         outAttrs.inputType = if (fullKeyboard) PcKeyboard.INPUT_TYPE else when (purpose) {
             8, 9 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             2, 3 -> InputType.TYPE_CLASS_NUMBER
@@ -105,6 +134,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
             fields = mapOf("ime" to "connection", "purpose" to purpose.toString()))
         return LinuxInputConnection(this, sink).also { next ->
             connection = next
+            publishKeyboardVisibility()
             // restartInput can establish its connection after the original explicit show request.
             // Follow the ready connection once; closing or changing focus retires this request.
             if (fullKeyboard && fullKeyboardShowPending) {
@@ -120,23 +150,26 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
     }
 
     override fun onImeEnable(purpose: Int, hint: Int) {
+        editorEpoch++
         if (!fullKeyboard) needsRestart = needsRestart || !active || this.purpose != purpose || this.hint != hint
         this.purpose = purpose
         this.hint = hint
         active = true
+        cursor = null
+        updateCandidateCursor()
         isFocusable = true
         isFocusableInTouchMode = true
         offerIme()
     }
 
     override fun onImeDisable() {
+        editorEpoch++
         active = false
         cursor = null
         updateCandidateCursor()
         if (fullKeyboard) return
         needsRestart = false
-        connection?.invalidate()
-        connection = null
+        retireConnection()
         cursor = null
         hideIme()
         clearFocus()
@@ -162,16 +195,17 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
 
     fun setKeyboardMode(mode: LinuxKeyboardMode) {
         if (keyboardMode == mode) return
+        editorEpoch++
         val changesProtocol = fullKeyboard != (mode == LinuxKeyboardMode.FULL)
         if (changesProtocol) {
             // Commit the current composition once before replacing its input contract.
             finishSettingsComposition()
-            connection?.invalidate()
-            connection = null
+            retireConnection()
             hideIme()
             needsRestart = true
         }
         keyboardMode = mode
+        publishKeyboardVisibility()
         isFocusable = editorEnabled
         isFocusableInTouchMode = editorEnabled
         if (!editorEnabled) clearFocus()
@@ -186,12 +220,13 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
     fun releasePcKeys() { connection?.releasePcKeys() }
 
     fun disposeEditor() {
-        connection?.invalidate()
-        connection = null
+        editorEpoch++
+        retireConnection()
         active = false
         keyboardMode = LinuxKeyboardMode.HIDDEN
         needsRestart = true
         onKeyboardVisibilityChanged = null
+        onKeyBeforeIme = null
         hideIme()
         clearFocus()
         isFocusable = false
@@ -211,12 +246,13 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
             keyboardVisible = visible
             fullKeyboardShowPending = false
             if (!visible) releasePcKeys()
-            onKeyboardVisibilityChanged?.invoke(visible)
         }
+        publishKeyboardVisibility()
         return super.onApplyWindowInsets(insets)
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        if(!hasWindowFocus)editorEpoch++
         if (!hasWindowFocus && fullKeyboard) {
             fullKeyboardShowPending = false
             imeRequestEpoch++
@@ -225,6 +261,7 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
             needsRestart = true
         }
         super.onWindowFocusChanged(hasWindowFocus)
+        publishKeyboardVisibility()
     }
 
     internal fun acceptsPcInput(candidate: LinuxInputConnection): Boolean = owns(candidate) && fullKeyboard && !needsRestart
@@ -233,8 +270,10 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
     fun offerIme() = offerIme(explicitFullKeyboard = false)
 
     private fun offerIme(explicitFullKeyboard: Boolean) {
+        if (appManaged) return
         if (!editorEnabled) return
         requestFocus()
+        if (directHardwareInput) hideIme()
         val requestEpoch = imeRequestEpoch
         post {
             if (requestEpoch != imeRequestEpoch || !editorEnabled || !isAttachedToWindow || !hasWindowFocus()) return@post
@@ -250,7 +289,9 @@ class LinuxImeView(context: Context, private val sink: LinuxImeSink, private val
             } else false
             StructuredLog.event(LogLevel.DEBUG, Component.WINDOW_HOST, Events.ACTIVITY_LIFECYCLE, windowId = windowId,
                 fields = mapOf("ime" to if (show) "show-request" else "editor-ready",
-                    "accepted" to requested.toString(), "windowFocus" to hasWindowFocus().toString()))
+                    "accepted" to requested.toString(), "windowFocus" to hasWindowFocus().toString(),
+                    "inputMethod" to inputMethod.wireValue,
+                    "transport" to if (directHardwareInput) "${inputMethod.wireValue}-hardware" else "android-ime"))
         }
     }
 
@@ -436,6 +477,7 @@ internal class LinuxInputConnection(private val editor: LinuxImeView, private va
         // A late close from an old connection must not clear a new window's preedit.
         if (live()) finishComposingText()
         invalidate()
+        editor.connectionClosed(this)
         super.closeConnection()
     }
 

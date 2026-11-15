@@ -17,6 +17,17 @@ internal data class ChineseCandidatePanel(
     val selected: Int = -1, val previous: Boolean = false, val next: Boolean = false,
 )
 
+/** The current Host editor uses the same serialized engine and epoch as Guest input. */
+internal interface ChineseHostEditor {
+    val window: WindowId
+    val password: Boolean
+    fun key(scan: Int, pressed: Boolean, time: Long)
+    fun processed(scan: Int, pressed: Boolean, time: Long)
+    fun reset()
+    fun preedit(text: String, cursor: Int)
+    fun commit(text: String)
+}
+
 /** Main-thread input ownership, with serialized engine IO. Text and candidate data are never logged. */
 class ChineseInputController(
     scope: CoroutineScope,
@@ -28,6 +39,7 @@ class ChineseInputController(
     private val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
     private val now: () -> Long = android.os.SystemClock::uptimeMillis,
     private val canDiscover: () -> Boolean = { true },
+    private val prepareHostInput: suspend () -> Unit = {},
 ) {
     private val state = MutableStateFlow(ChineseCandidatePanel())
     internal val panel = state.asStateFlow()
@@ -47,6 +59,9 @@ class ChineseInputController(
     private var epoch = 0L
     private var sessionUsed = false
     private var configured = false
+    private var hostEditor: ChineseHostEditor? = null
+    private var preferredMethod = LinuxInputMethod.SYSTEM
+    private var immersive = false
     private val held = mutableSetOf<Int>()
     private val forwarded = mutableSetOf<Int>()
     private data class Work(val window: String, val epoch: Long, val request: JSONObject,
@@ -68,6 +83,11 @@ class ChineseInputController(
                     }
                     if (!relevant) continue
                     try {
+                        val hostInput=withContext(Dispatchers.Main.immediate) {hostEditor!=null && active(work.window)}
+                        if(hostInput) {
+                            prepareHostInput()
+                            if(!withContext(Dispatchers.Main.immediate) {work.epoch==epoch && active(work.window)})continue
+                        }
                         val reply = exchange(work.request)
                         withContext(Dispatchers.Main.immediate) {
                             if (operation == "methods") applyMethods(reply) else apply(work, reply)
@@ -82,7 +102,7 @@ class ChineseInputController(
                     withContext(Dispatchers.Main.immediate) {
                         if (work.epoch == epoch && work.request.optString("op") != "methods") {
                             state.value = ChineseCandidatePanel()
-                            if (work.scan > 0) raw(work)
+                            if (work.scan > 0) {raw(work);hostEditor?.processed(work.scan,work.pressed,work.time)}
                             reportFailure()
                         }
                     }
@@ -95,6 +115,14 @@ class ChineseInputController(
         if (full != enabled) { reset(); full = enabled }
     }
     fun configure(method: LinuxInputMethod, id: String, scale: Int) {
+        preferredMethod = method
+        configureEffective(if (immersive && method == LinuxInputMethod.SYSTEM) LinuxInputMethod.BUILTIN else method, id, scale)
+    }
+    internal fun setImmersive(enabled: Boolean) {
+        immersive = enabled
+        configureEffective(if (enabled && preferredMethod == LinuxInputMethod.SYSTEM) LinuxInputMethod.BUILTIN else preferredMethod, builtin, scaleState.value)
+    }
+    private fun configureEffective(method: LinuxInputMethod, id: String, scale: Int) {
         val changed = !configured || inputMethod != method || builtin != id
         if (changed) {
             reset(); inputMethod = method; builtin = id; chinese = method == LinuxInputMethod.BUILTIN; languageState.value = chinese
@@ -105,6 +133,7 @@ class ChineseInputController(
         }
         if (InputMethodSettings.validScale(scale)) scaleState.value = scale
     }
+    fun runtimeStopped() {reset()}
     fun refreshMethods() {
         if (!canDiscover()) return
         queue.trySend(Work("", epoch, JSONObject().put("v", 1).put("op", "methods")))
@@ -121,16 +150,37 @@ class ChineseInputController(
         methodsState.value = (listOf(InputMethodSettings.pinyin) + discovered).distinctBy { it.id }
     }
     fun onFocus(windowId: String, enabled: Boolean) {
-        if (enabled && focused != windowId) { reset(); focused = windowId }
+        if (enabled && focused != windowId) { reset(); hostEditor = null; focused = windowId }
         else if (!enabled && focused == windowId) { reset(); focused = null }
     }
     fun onEditor(windowId: String, enabled: Boolean, purpose: Int = 0) {
+        if (hostEditor != null) return
         if (enabled) {
             reset()
             editor = windowId; password = purpose == 8 || purpose == 9
         } else if (editor == windowId) { reset(); editor = null }
     }
     private fun active(window: String) = inputMethod == LinuxInputMethod.BUILTIN && focused == window && editor == window && !password
+
+    internal fun bindHost(target: ChineseHostEditor) {
+        reset(); hostEditor = target; focused = target.window.raw; editor = focused; password = target.password
+    }
+    internal fun releaseHost(target: ChineseHostEditor) {
+        if (hostEditor !== target) return
+        reset(); hostEditor = null; focused = null; editor = null
+    }
+    private fun deliverKey(window: WindowId, scan: Int, pressed: Boolean, time: Long) {
+        val host = hostEditor
+        if (host != null) host.key(scan, pressed, time) else forward(window, scan, pressed, time)
+    }
+    private fun deliverPreedit(text: String, begin: Int, end: Int) {
+        val host = hostEditor
+        if (host != null) host.preedit(text, begin) else preedit(text, begin, end)
+    }
+    private fun deliverCommit(text: String) {
+        val host = hostEditor
+        if (host != null) host.commit(text) else commit(text)
+    }
 
     /** True takes responsibility for both delivery and paired releases, never blocks the UI thread. */
     fun filterKey(window: WindowId, scan: Int, pressed: Boolean, time: Long): Boolean {
@@ -173,8 +223,8 @@ class ChineseInputController(
         .put("chinese", chinese).put("engine", builtin.removePrefix("fcitx5:"))
     private fun raw(work: Work) {
         if (work.pressed) {
-            if (forwarded.add(work.scan)) forward(WindowId(work.window), work.scan, true, work.time)
-        } else if (forwarded.remove(work.scan)) forward(WindowId(work.window), work.scan, false, work.time)
+            if (forwarded.add(work.scan)) deliverKey(WindowId(work.window), work.scan, true, work.time)
+        } else if (forwarded.remove(work.scan)) deliverKey(WindowId(work.window), work.scan, false, work.time)
     }
     private fun apply(work: Work, reply: JSONObject) {
         if (work.epoch != epoch || !active(work.window)) return
@@ -192,20 +242,22 @@ class ChineseInputController(
         val commits = reply.getJSONArray("commits")
         require(commits.length() <= 16)
         val texts = (0 until commits.length()).map { commits.getString(it).also { text -> require(text.length <= 8192) } }
-        if (texts.isNotEmpty()) preedit("", 0, 0)
-        texts.forEach(commit)
+        if (texts.isNotEmpty()) deliverPreedit("", 0, 0)
+        texts.forEach(::deliverCommit)
         val cursor = reply.getInt("cursor").coerceIn(0, appPreedit.toByteArray(Charsets.UTF_8).size)
-        preedit(appPreedit, cursor, cursor)
+        deliverPreedit(appPreedit, cursor, cursor)
         state.value = ChineseCandidatePanel(work.window, epoch, display, candidates, reply.getInt("index"),
             reply.getBoolean("previous"), reply.getBoolean("next"))
         if (work.scan > 0 && (!work.pressed || !reply.getBoolean("handled"))) raw(work)
-        if (work.text != null && !reply.getBoolean("handled")) commit(work.text)
+        if (work.scan > 0) hostEditor?.processed(work.scan,work.pressed,work.time)
+        if (work.text != null && !reply.getBoolean("handled")) deliverCommit(work.text)
     }
     private fun reset() {
         val old = focused
-        if (state.value.preedit.isNotEmpty()) preedit("", 0, 0)
+        if (state.value.preedit.isNotEmpty()) deliverPreedit("", 0, 0)
         // Release raw keys before the compositor changes focus. Late replies cannot refocus the old window.
-        if (old != null) forwarded.toList().asReversed().forEach { forward(WindowId(old), it, false, now()) }
+        if (old != null) forwarded.toList().asReversed().forEach { deliverKey(WindowId(old), it, false, now()) }
+        hostEditor?.reset()
         forwarded.clear(); held.clear(); epoch++
         state.value = ChineseCandidatePanel()
         if (sessionUsed) queue.trySend(Work("", epoch, JSONObject().put("v", 1).put("op", "reset")))

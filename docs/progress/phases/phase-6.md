@@ -232,25 +232,25 @@
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-004、P6-016
-  - 验收：设置静默核对选中且启用的IME，允许请求全功能键盘，真实能力由当前输入连接成功投递的按下/释放配对核验；Linux及Host播放器通过统一右侧收纳子窗口打开；真实IME展开后显示蓝色图标，蓝色按钮再次点击关闭，外部关闭同样恢复白色图标；关闭取消待执行打开请求并释放修饰键，按钮背景始终透明，旧连接与修饰键释放、焦点、模式切换及重建正确。
-  - 进展：2026-11-03｜独立普通UID Debug已证明新版IME原协议可用；产品已移除指纹白名单，选中/启用检查只允许尝试，真实连接按下/释放成功配对才置验证状态。静态整理未新增构建或运行验证；最终Debug、头显及模式/重建仍待验。
-  - 证据：[系统全功能键盘实施与验证](../../research/device-validation-phase6.md#系统全功能键盘接入与静默检查)；[透明侧栏与键盘开关](../../research/device-validation-phase6.md#侧栏透明底移出防反弹与键盘开关)；[系统更新后定位](../../research/device-validation-phase6.md#系统更新后全功能键盘不可用定位)
+  - 验收：设置静默核对选中且启用的IME，允许请求全功能键盘，真实能力由当前输入连接成功投递的按下/释放配对核验；Shared Linux按统一输入设计§1.1同时保留光标直接入口与工具栏键盘按钮，Host播放器保持侧栏入口；Shared光标按钮只负责打开，真实连接且IME展开后移除按钮及点击区、收起后按本轮输入方式恢复，无选中状态；实际物理输入后隐藏到再次主键放置光标/新编辑代际，候选刷新不恢复；工具栏及Host原入口保留蓝色开关语义，工具栏键盘按钮不受光标存在或显隐影响；关闭取消待执行打开请求并释放修饰键，侧栏背景透明，光标按钮沿组件暗色容器；旧连接与修饰键释放、焦点、模式切换及重建正确。
+  - 进展：2026-11-15｜用户确认最终Shared Space各项键盘操作通过，Linux光标入口打开/展开后隐藏、工具栏激活收起及物理输入隐藏/重新放置光标恢复纳入本轮整体验收；既有Debug/模块/样式及仅安装通过。Full/Release及未逐项报告的异常边界不扩展，任务保持进行中。
+  - 证据：[Shared用户确认](../../research/device-validation-phase6.md#shared-space键盘适配用户确认通过)；[物理输入隐藏入口](../../research/device-validation-phase6.md#shared-linux物理输入隐藏光标键盘入口)；[工具栏保留与激活修正](../../research/device-validation-phase6.md#shared工具栏键盘按钮保留与激活修正)；[展开后隐藏修订](../../research/device-validation-phase6.md#shared键盘展开后隐藏光标图标)；[光标入口实施](../../research/device-validation-phase6.md#shared光标旁全功能键盘入口实施)；[光标键盘入口设计](../../design/UNIFIED-INPUT-METHOD.md#11-全功能键盘的光标悬浮入口)及[Plan](../UNIFIED-INPUT-METHOD-PLAN.md#2-优先切片shared光标键盘入口)；[入口只读排查](../../research/device-validation-phase6.md#全功能键盘入口未见的只读排查)；[系统全功能键盘实施与验证](../../research/device-validation-phase6.md#系统全功能键盘接入与静默检查)；[透明侧栏与键盘开关](../../research/device-validation-phase6.md#侧栏透明底移出防反弹与键盘开关)；[系统更新后定位](../../research/device-validation-phase6.md#系统更新后全功能键盘不可用定位)
 
 - [ ] `P6-029` 全功能键盘中文输入与光标候选浮层
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-004、P6-028
   - 验收：全功能键盘接入真实拼音引擎，候选以不抢编辑焦点的空间弹层附属于当前应用、在空间中浮于应用前面并贴近真实光标，支持按键与点击选词；切窗、编辑区切换、关闭与旧回调隔离，用户可在头显观察候选效果。
-  - 进展：2026-10-28｜真实7候选及点击上屏通过，紧凑版相对位置和内容已获用户确认；按最新反馈将光标下沿间距改为8dp且不向上翻转，拼音提示已补齐。299项相关JVM与32项Android连接通过，实际选词通过；用户反馈32px偏低后改为16px，最新间距和头显遮挡体验待验。
-  - 证据：[中文候选浮层实施](../../research/device-validation-phase6.md#全功能键盘中文候选浮层)
+  - 进展：2026-11-15｜Shared候选光标下方8dp、默认1/2层距及Linux/原生编辑器选词已随最终Shared操作获用户整体确认；此前Debug/模块/样式与仅安装通过。Full候选的独立复验保持待验，不据Shared反馈完成整个任务。
+  - 证据：[Shared用户确认](../../research/device-validation-phase6.md#shared-space键盘适配用户确认通过)；[Shared英文与1/2层距](../../research/device-validation-phase6.md#shared英文选项直通与候选层距改为二分之一)；[Shared候选层距](../../research/device-validation-phase6.md#shared中文候选浮起距离缩至三分之一)；[Full编辑与候选修复](../../research/device-validation-phase6.md#沉浸模式文件编辑与中文候选缺失)；[中文候选浮层实施](../../research/device-validation-phase6.md#全功能键盘中文候选浮层)
 
 - [ ] `P6-030` 输入法选择、中英文切换与候选大小
   - 状态：进行中
   - 优先级：P1
   - 依赖：P6-028、P6-029
-  - 验收：设置提供默认系统、含实际名称的内置和英文输入法，支持发现已安装Fcitx引擎；显示普通入口仅系统可选并自动切系统，隐藏入口三者可选，全功能键盘禁选系统并默认内置；联动在UI/保存/读取一致，候选大小以缩小/放大/恢复默认调节，大小与Tips只在内置输入法出现，中英文切换实际有效。
-  - 进展：2026-11-02｜系统/英文选择关闭Fcitx侧车，旧输入队列及迟到响应隔离，432项相关JVM与Debug构建通过；Debug已保留数据安装；设备基线被并发键盘验证改变，最终进程退出、候选切换及头显体验待验。
-  - 证据：[PICO互斥修复](../../research/device-validation-phase6.md#pico输入法与fcitx侧车互斥)；[键盘输入法联动](../../research/device-validation-phase6.md#设置紧凑侧栏与键盘联动)；[输入法设置与候选验证](../../research/device-validation-phase6.md#全功能键盘中文候选浮层)
+  - 验收：设置提供默认系统、含实际名称的内置和英文输入法，支持发现已安装Fcitx引擎；显示普通入口仅系统可选并自动切系统，隐藏入口三者可选，全功能键盘禁选系统并默认内置；联动在UI/保存/读取一致，候选大小以缩小/放大/恢复默认调节，大小与Tips只在内置输入法出现，中英文切换实际有效；Full中SYSTEM临时生效为内置，退出保留原偏好。
+  - 进展：2026-11-15｜用户确认Shared Linux及原生界面的Fcitx5/英文等键盘操作通过；公共Host编辑端点、真实子窗候选及按需单会话准备已交付，HIDDEN绕过PICO、FULL保留PC协议。Debug/模块、规格源码、样式及仅安装通过；异常准备/停止竞态与Full专项保持原证据范围。
+  - 证据：[Shared用户确认](../../research/device-validation-phase6.md#shared-space键盘适配用户确认通过)；[Shared原生编辑器统一输入](../../research/device-validation-phase6.md#shared原生编辑器统一输入静态交付)；[Shared英文直通](../../research/device-validation-phase6.md#shared英文选项直通与候选层距改为二分之一)；[Shared系统候选残留](../../research/device-validation-phase6.md#shared内置输入法仍出现pico候选)；[Full输入法生效规则](../../research/device-validation-phase6.md#沉浸模式文件编辑与中文候选缺失)；[PICO互斥修复](../../research/device-validation-phase6.md#pico输入法与fcitx侧车互斥)；[键盘输入法联动](../../research/device-validation-phase6.md#设置紧凑侧栏与键盘联动)；[输入法设置与候选验证](../../research/device-validation-phase6.md#全功能键盘中文候选浮层)
 
 - [ ] `P6-031` 窗口防误触与侧边按钮分组
   - 状态：进行中

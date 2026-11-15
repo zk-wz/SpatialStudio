@@ -96,3 +96,5 @@
 
 - 正文/Host共享单位显示Mesh，只在独立无输入显示子叶施加目标宽高；命中、遮挡、resize偏移保持原米制父坐标。显示排序/交叠在该子叶使用单位几何，不能再乘原宽高；Target不得关闭Scene借用Mesh。资源复用必须保留真实像素及两代Surface验证，不能只凭绑定与编译认定通过。
 - Full翻译从工作台每窗入口及原TranslationWindow快捷键委托打开，复用同一会话和按压所有权；原生编辑器获得焦点后仍须向原Guest交付已按键的Up。附属面板声明实际高度和宽度、按真实测量分离，四策略不复制正文；源关闭不误杀分离工具。Stage退役只forgetEndpoint，不release仍存活窗口的ViewModelStore，窗口真正关闭才释放会话；重新附着不得覆盖另一会话。完整截图/OCR路径不因翻译入口可用而自动算通过。
+
+- Host编辑会话已提升至窗口模块公共HostTextInput/HostEditorContext，Full通过ModelEditorContent传入真实来源附件坐标与请求帧回调；Shared使用同一端点，不再维护Stage专属输入实现。Stage保持自己的实际焦点与平台会话拦截所有权，Shared不得接管其拦截；原GPU/附件命中、单会话及键盘模式语义保持，公共提取不构成Full设备验收通过。
