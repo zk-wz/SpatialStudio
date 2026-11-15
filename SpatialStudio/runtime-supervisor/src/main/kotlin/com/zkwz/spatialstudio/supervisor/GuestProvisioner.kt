@@ -31,6 +31,7 @@ class GuestProvisioner(
     private val readMesaAsset: () -> ByteArray?,
     private val prepareApplicationDefaults: (File) -> Unit = {},
     private val environmentUpdatesAllowed: () -> Boolean = { true },
+    private val mesaProvision: () -> MesaProvision = { MESA_CURRENT },
 ) {
 
     private suspend fun withRootfsUse(writesPackages: Boolean = false, action: suspend () -> Boolean): Boolean {
@@ -222,11 +223,11 @@ class GuestProvisioner(
     private val gpuMarker: File
         get() = File(rootfsBase, "usr/local/share/spatialdesktop/gpu-provision-v1")
 
-    fun isGpuReady(): Boolean = gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)
+    fun isGpuReady(): Boolean = gpuMarker.isFile && mesaProvision().matches(gpuMarker.readText())
 
     /**
      * Phase 4 GPU provision: vulkan loader/glvnd runtime packages + the
-     * private Mesa 26.2.2 prefix at /opt/spatial-gpu (glvnd vendor JSON +
+     * private Mesa prefix at /opt/spatial-gpu (glvnd vendor JSON +
      * Vulkan ICD JSON dispatch; no LD_LIBRARY_PATH, no system mesa replace).
      * Idempotent via the gpu-provision-v1 marker (content includes the Mesa
      * artifact revision: a new driver build re-provisions automatically).
@@ -237,7 +238,8 @@ class GuestProvisioner(
 
     private suspend fun ensureGpuProvisionedLocked(runtimeTargets: List<String> = GPU_RUNTIME_PACKAGES,
         progress: InitializationReporter = InitializationReporter.None): Boolean {
-        if (gpuMarker.isFile && gpuMarker.readText().contains(GPU_PROVISION_REV)) {
+        val mesa = mesaProvision()
+        if (gpuMarker.isFile && mesa.matches(gpuMarker.readText())) {
             progress.skip("gpu-runtime")
             progress.skip("gpu-files")
             return true
@@ -281,7 +283,7 @@ class GuestProvisioner(
             staging.parentFile?.mkdirs()
             staging.writeBytes(tar)
             val failedStep = installMesaArchive(supervisor::launchProvisionCommand) {
-                gpuMarker.writeText("v1\nmesa-26.2.2\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n$GPU_PROVISION_REV\n")
+                gpuMarker.writeText("v1\nmesa-${mesa.version}\nvulkan-icd-loader\nvulkan-tools\nlibdrm\nlibglvnd\nlibxml2\nzstd\nsystemd-libs\n${mesa.revision}\n")
             }
             if (failedStep != null) {
                 StructuredLog.event(
@@ -651,7 +653,9 @@ class GuestProvisioner(
             "vulkan-icd-loader", "vulkan-tools", "libdrm", "libglvnd",
             "libxml2", "zstd", "systemd-libs",
         )
-        private const val GPU_PROVISION_REV = "gpu-rev-18-mesa-26.2.2-offline-install"
+        private const val GPU_PROVISION_REV = "gpu-rev-19-mesa-26.3.0-incremental"
+        val MESA_CURRENT = MesaProvision("26.3.0", GPU_PROVISION_REV)
+        val MESA_BASELINE = MesaProvision("26.2.2", "gpu-rev-18-mesa-26.2.2-offline-install")
 
         private val LEGACY_GLYCIN_BWRAP_SHIM = """
             |#!/usr/bin/env bash

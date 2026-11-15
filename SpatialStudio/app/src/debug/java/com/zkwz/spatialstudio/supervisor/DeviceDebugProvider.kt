@@ -106,10 +106,15 @@ class DeviceDebugProvider : ContentProvider() {
                         .put("guestsBefore", guests).put("guestsAfter", supervisor.guests.value.size))
                 }
             }
-            "environment_preparation_state", "environment_preparation_retry", "environment_initialization_start" -> {
+            "environment_preparation_state", "environment_preparation_retry", "environment_update_confirm", "environment_initialization_start" -> {
                 val graph = (requireContext().applicationContext as SpatialApplication).graph
                 graph.appScope.launch(Dispatchers.IO) {
                     if (method == "environment_preparation_retry") graph.tools.rootfsInstall.prepareExisting()
+                    if (method == "environment_update_confirm") {
+                        val request = extras?.getLong("update_request", 0) ?: 0
+                        require(request > 0) { "invalid update request" }
+                        graph.tools.rootfsInstall.confirmUpdate(request)
+                    }
                     if (method == "environment_initialization_start") {
                         // A cold-install gate must never authorize replacing an existing environment.
                         val workflow = graph.tools.rootfsInstall
@@ -127,6 +132,8 @@ class DeviceDebugProvider : ContentProvider() {
                     writeResultAsync(result, JSONObject().put("schemaVersion", SCHEMA_VERSION)
                         .put("operation", method).put("requestId", requestId).put("result", "ok")
                         .put("phase", state.phase.name).put("running", state.running)
+                        .put("updateRequest", state.request)
+                        .put("updateSource", state.update?.source).put("updateTarget", state.update?.target)
                         .put("rootfsState", graph.rootfsManager.currentState().name)
                         .put("sessionState", graph.supervisor.state.value.name))
                 }

@@ -1,6 +1,6 @@
 --- a/src/freedreno/common/freedreno_devices.py
 +++ b/src/freedreno/common/freedreno_devices.py
-@@ -1428,7 +1428,10 @@
+@@ -1555,7 +1555,10 @@
      ], A6xxGPUInfo(
          CHIP.A8XX,
          [a7xx_base, a7xx_gen3, a8xx_base, a8xx_gen2,

@@ -1,34 +1,41 @@
-diff --git a/src/egl/drivers/dri2/platform_wayland.c b/src/egl/drivers/dri2/platform_wayland.c
 --- a/src/egl/drivers/dri2/platform_wayland.c
 +++ b/src/egl/drivers/dri2/platform_wayland.c
-@@ -3241,13 +3241,19 @@
+@@ -2799,6 +2799,10 @@
+ 
+    dri2_detect_swrast_kopper(disp);
+ 
++   /* Without a DRM render node, EGLDevice bookkeeping must use the
++    * software-device path. The Vulkan ICD still selects the actual GPU. */
++   const bool fdless_kopper = dri2_dpy->kopper && dri2_dpy->fd_render_gpu < 0;
++
+    dri2_dpy->loader_funcs = dri2_dpy->kopper ? &kopper_loader_funcs
+                                              : &dri2_loader_funcs;
+ 
+@@ -3297,13 +3301,17 @@
     dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
     dri2_detect_swrast_kopper(disp);
  
-+   /* fd-less Kopper has no DRM render node: the EGLDevice bookkeeping must
-+    * take the software path (fd_render_gpu stays -1 from display create).
-+    * Zink's actual Vulkan device is still selected by the ICD. */
++   /* Without a DRM render node, EGLDevice bookkeeping must use the
++    * software-device path. The Vulkan ICD still selects the actual GPU. */
 +   const bool fdless_kopper = dri2_dpy->kopper && dri2_dpy->fd_render_gpu < 0;
 +
-    dri2_dpy->loader_extensions = dri2_dpy->kopper ? kopper_loader_extensions
-                                                   : swrast_loader_extensions;
+    dri2_dpy->loader_funcs = dri2_dpy->kopper ? &kopper_loader_funcs
+                                              : &swrast_loader_funcs;
  
     if (!dri2_create_screen(disp))
        goto cleanup;
  
 -   if (!dri2_setup_device(disp, disp->Options.ForceSoftware)) {
-+   if (!dri2_setup_device(disp,
-+                          disp->Options.ForceSoftware || fdless_kopper)) {
++   if (!dri2_setup_device(disp, disp->Options.ForceSoftware || fdless_kopper)) {
        _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
        goto cleanup;
     }
-@@ -3282,7 +3288,9 @@
+@@ -3338,7 +3346,8 @@
  EGLBoolean
  dri2_initialize_wayland(_EGLDisplay *disp)
  {
 -   if (disp->Options.ForceSoftware)
-+   /* Zink has no DRM render-node fd on KGSL-only stacks. Enter the
-+    * Kopper/swrast init; the Vulkan device is still chosen by the ICD. */
++   /* KGSL-only Zink enters Kopper without a DRM render-node fd. */
 +   if (disp->Options.Zink || disp->Options.ForceSoftware)
        return dri2_initialize_wayland_swrast(disp);
     else

@@ -3,12 +3,12 @@
 set -euo pipefail
 source "$(cd "$(dirname "$0")" && pwd)/lib/linux-common.sh"
 
-version="26.2.2"
+version="26.3.0"
 tarball="$DOWNLOADS_DIR/mesa/mesa-$version.tar.xz"
 artifact="$DOWNLOADS_DIR/mesa-artifacts/gpu-mesa.tar.zst"
 asset="$REPO_ROOT/SpatialStudio/app/mesa-asset/gpu-mesa.tar.zst"
 download_file "https://archive.mesa3d.org/mesa-$version.tar.xz" "$tarball" \
-    "eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216"
+    "91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a"
 
 require_command patch
 require_command tar

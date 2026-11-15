@@ -28,6 +28,7 @@ class EnvironmentPayload(private val directory: File) {
     fun open(name: String): InputStream = file(name).inputStream()
     fun file(name: String): File {
         require(name.isNotEmpty() && !name.startsWith('/') && name.split('/').none { it in setOf("", ".", "..") })
+        if (!index.exists()) throw java.io.FileNotFoundException("Environment payload is not activated")
         require(index.isFile && index.length() <= 32768)
         val paths = JSONObject(index.readText()).getJSONArray("paths")
         require(paths.length() in 1..128)

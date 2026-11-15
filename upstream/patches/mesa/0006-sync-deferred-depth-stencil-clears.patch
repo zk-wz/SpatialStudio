@@ -1,6 +1,6 @@
 --- a/src/gallium/drivers/zink/zink_context.c
 +++ b/src/gallium/drivers/zink/zink_context.c
-@@ -3099,6 +3099,17 @@
+@@ -3191,6 +3191,17 @@
              !res->bind_count[0])
           layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
     }
@@ -18,7 +18,7 @@
     struct zink_screen *screen = zink_screen(ctx->base.screen);
     if (screen->driver_workarounds.general_layout)
        layout = VK_IMAGE_LAYOUT_GENERAL;
-@@ -3116,8 +3127,12 @@
+@@ -3208,8 +3219,12 @@
     else if (layout != VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT &&
              i >= ctx->fb_state.nr_cbufs && screen->driver_workarounds.general_depth_layout)
        layout = VK_IMAGE_LAYOUT_GENERAL;

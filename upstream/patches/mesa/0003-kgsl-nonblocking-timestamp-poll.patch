@@ -1,59 +1,12 @@
 --- a/src/freedreno/vulkan/tu_knl_kgsl.cc
 +++ b/src/freedreno/vulkan/tu_knl_kgsl.cc
-@@ -5,6 +5,7 @@
+@@ -838,7 +838,8 @@
  
- #include <errno.h>
- #include <fcntl.h>
-+#include <limits.h>
- #include <linux/dma-heap.h>
- #include <poll.h>
- #include <stdint.h>
-@@ -770,12 +770,13 @@
-        */
-       return -1;
- 
--   uint64_t cur_time_ms = os_time_get_nano() / 1000000;
--   uint64_t abs_timeout_ms = abs_timeout_ns / 1000000;
--   if (abs_timeout_ms <= cur_time_ms)
-+   uint64_t now_ns = os_time_get_nano();
-+   if (abs_timeout_ns <= now_ns)
-       return 0;
- 
--   return abs_timeout_ms - cur_time_ms;
-+   /* Do not turn a positive sub-millisecond wait into a zero timeout. */
-+   uint64_t timeout_ms = DIV_ROUND_UP(abs_timeout_ns - now_ns, 1000000);
-+   return MIN2(timeout_ms, (uint64_t) INT_MAX);
+    uint64_t relative_ns = abs_timeout_ns - cur_time_ns;
+    uint64_t relative_ms = relative_ns / 1000000 + (relative_ns % 1000000 != 0);
+-   return relative_ms > INT_MAX ? -1 : relative_ms;
++   /* A finite deadline must not become an infinite KGSL wait. */
++   return relative_ms > INT_MAX ? INT_MAX : relative_ms;
  }
  
- /* safe_ioctl is not enough as restarted waits would not adjust the timeout
-@@ -793,6 +794,21 @@
-       .timeout = get_relative_ms(abs_timeout_ns),
-    };
- 
-+   if (wait.timeout == 0) {
-+      /* KGSL interprets WAITTIMESTAMP timeout=0 as an infinite wait, not
-+       * a poll. Read the retired timestamp instead, otherwise nonblocking
-+       * Vulkan fence/timeline queries serialize CPU and GPU execution.
-+       */
-+      struct kgsl_cmdstream_readtimestamp_ctxtid read = {
-+         .context_id = context_id,
-+         .type = KGSL_TIMESTAMP_RETIRED,
-+      };
-+      if (safe_ioctl(fd, IOCTL_KGSL_CMDSTREAM_READTIMESTAMP_CTXTID, &read))
-+         return VK_ERROR_DEVICE_LOST;
-+
-+      return timestamp_cmp(read.timestamp, timestamp) ? VK_SUCCESS : VK_TIMEOUT;
-+   }
-+
-    while (true) {
-       int ret = ioctl(fd, IOCTL_KGSL_DEVICE_WAITTIMESTAMP_CTXTID, &wait);
- 
-@@ -817,7 +833,7 @@
- kgsl_queue_wait_fence(struct tu_queue *queue, uint32_t fence,
-                       uint64_t timeout_ns)
- {
--   uint64_t abs_timeout_ns = os_time_get_nano() + timeout_ns;
-+   uint64_t abs_timeout_ns = os_time_get_absolute_timeout(timeout_ns);
- 
-    return wait_timestamp_safe(queue->device->fd, queue->msm_queue_id,
-                               fence, abs_timeout_ns);
+ static VkResult

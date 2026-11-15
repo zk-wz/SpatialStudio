@@ -1,7 +1,6 @@
-diff --git a/meson.build b/meson.build
 --- a/meson.build
 +++ b/meson.build
-@@ -328,7 +328,10 @@
+@@ -334,7 +334,10 @@
    else
      # If DRM support isn't needed, we can get rid of it since linking
      # to libdrm can be a potential compatibility hazard.

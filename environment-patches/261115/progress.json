@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "steps": [
+    {"id": "gpu-mesa", "zh": "升级图形驱动", "en": "Upgrade graphics driver"},
+    {"id": "catalog", "zh": "刷新应用列表", "en": "Refresh application list"}
+  ]
+}

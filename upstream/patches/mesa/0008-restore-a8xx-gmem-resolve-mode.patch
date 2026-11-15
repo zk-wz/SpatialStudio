@@ -1,6 +1,6 @@
 --- a/src/freedreno/vulkan/tu_cmd_buffer.cc
 +++ b/src/freedreno/vulkan/tu_cmd_buffer.cc
-@@ -2113,6 +2113,14 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
+@@ -2173,6 +2173,14 @@
  {
     const struct tu_physical_device *phys_dev = dev->physical_device;
  

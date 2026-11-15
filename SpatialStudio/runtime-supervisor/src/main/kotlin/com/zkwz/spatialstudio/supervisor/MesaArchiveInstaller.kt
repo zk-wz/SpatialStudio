@@ -1,5 +1,12 @@
 package com.zkwz.spatialstudio.supervisor
 
+/** Identity follows the activated environment payload, including the historical initializer. */
+data class MesaProvision(val version: String, val revision: String) {
+    fun matches(marker: String): Boolean = marker.lineSequence().toSet().let {
+        "mesa-$version" in it && revision in it
+    }
+}
+
 internal enum class MesaArchiveStep { MKDIR, EXTRACT, CLEANUP }
 
 /** Each confirmed success permits the next step; unknown outcomes cannot submit later work. */

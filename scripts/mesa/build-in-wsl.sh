@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mesa 26.2.2 cross build for the SpatialDesktop guest GPU stack.
+# Mesa 26.3.0 cross build for the SpatialDesktop guest GPU stack.
 # Runs INSIDE a Linux host, never on the device (root AGENTS.md):
 #   - x86_64 host (WSL2 archlinux): cross-compile with aarch64-linux-gnu-gcc
 #     against an Arch Linux ARM aarch64 package sysroot.
@@ -13,8 +13,8 @@ REPO="${REPO_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
 source "$REPO/scripts/lib/arch-build-common.sh"
 # shellcheck source=../lib/apply-patch.sh
 source "$REPO/scripts/lib/apply-patch.sh"
-MESA_VERSION="26.2.2"
-MESA_SHA256="eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216"
+MESA_VERSION="26.3.0"
+MESA_SHA256="91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a"
 
 TARBALL="$REPO/downloads/mesa/mesa-$MESA_VERSION.tar.xz"
 OUT_DIR="$REPO/downloads/mesa-artifacts"
@@ -64,61 +64,11 @@ else
   fi
 fi
 
-# --- Arch Linux ARM sysroot (cross mode only) --------------------------------
+# Target libraries remain pinned to the already layered environment artifacts.
+# Driver maintenance must not roll the ARM sysroot forward through pacman -Sy.
 if [[ $NATIVE == 0 ]]; then
-  mkdir -p "$SYSROOT" "$ARM_DB" "$ARM_CACHE" "$(dirname "$ARM_CONF")"
-  # Arch Linux ARM mirrors: CN mirrors mirror archlinuxarm.org; official last.
-  # pacman.conf needs a literal $repo for pacman to expand -> \$repo below.
-  cat > "$ARM_CONF" <<EOF
-[options]
-Architecture = aarch64
-DBPath = $ARM_DB/
-CacheDir = $ARM_CACHE
-SigLevel = Never
-CheckSpace
-
-[core]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://mirror.archlinuxarm.org/aarch64/\$repo
-
-[extra]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://mirror.archlinuxarm.org/aarch64/\$repo
-
-[alarm]
-Server = http://mirrors.nju.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.bfsu.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://mirrors.hit.edu.cn/archlinuxarm/aarch64/\$repo
-Server = http://tw.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://tw2.mirror.archlinuxarm.org/aarch64/\$repo
-Server = http://mirror.archlinuxarm.org/aarch64/\$repo
-EOF
-  # Bootstrap has already imported and locally trusted ARM signing keys into
-  # the project keyring. Do not invoke a GnuPG agent inside PRoot or touch the
-  # global host keyring. Even database sync explicitly targets this sysroot.
-  arch_pacman --config "$ARM_CONF" --root "$SYSROOT" -Sy
-  # ARM install scriptlets cannot run on x86_64. Skip them explicitly instead
-  # of hiding transaction failures (including failed signature verification).
-  arch_pacman --config "$ARM_CONF" --root "$SYSROOT" -S --needed --noconfirm --noscriptlet \
-    archlinuxarm-keyring wayland wayland-protocols libdrm expat zstd libffi zlib \
-    vulkan-headers glslang libxml2 libglvnd
-  # Verify that the target headers and libraries were extracted.
-  for probe in \
-    "$SYSROOT/usr/include/wayland-client.h" \
-    "$SYSROOT/usr/lib/libwayland-client.so" \
-    "$SYSROOT/usr/include/vulkan/vulkan.h" \
-    "$SYSROOT/usr/include/libdrm/drm.h" \
-    "$SYSROOT/usr/include/zstd.h" \
-    "$SYSROOT/usr/include/EGL/egl.h"; do
-    [[ -f "$probe" ]] || { echo "FATAL: sysroot probe missing: $probe" >&2; exit 3; }
+  for probe in usr/include/wayland-client.h usr/lib/libwayland-client.so usr/include/vulkan/vulkan.h usr/include/libdrm/drm.h usr/include/zstd.h usr/include/EGL/egl.h; do
+    [[ -f "$SYSROOT/$probe" ]] || { echo "FATAL: prepare the fixed ARM sysroot: $probe" >&2; exit 3; }
   done
 fi
 

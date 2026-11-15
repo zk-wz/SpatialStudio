@@ -119,7 +119,7 @@ JVM 单测：SessionStateMachine；需要验证 runtime/compositor/GPU 改动时
 - MesaArchiveInstaller 按 mkdir → extract → cleanup 顺序，仅明确零退出且无 signal 才
   进入下一步；mkdir/extract 未确认成功就不发清理请求，任一步失败都不写 GPU marker，
   不推断失败命令无副作用。异常和取消不得转为成功。
-  marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。此配方当前GPU_PROVISION_REV为rev-18，改用本地缺失依赖安装，设备运行待用户手测；rev-17的A8xx存回模式已有旧版证据，不能代表本轮初始化验证通过。
+  marker 只在三步都成功后发布，GPU 外层保留 CancellationException 传播。通用261105仍使用26.2.2/rev18；后续261115独立增量升级到26.3.0/rev19。GPU身份由已激活的负载声明选择，旧初始化阶段不能写新标记，暂缓更新不能提前升级。增量脚本替换实际驱动及独立后置检查后才写新供给标记，通用版本仍由公共ledger提交；运行范围见environment-patches/261115/validation/upgrade.md，旧版证据不转授。
 
 - maintenanceState 是准入状态的类型化实时快照，只含计数和标志，不暴露命令正文/ID。
   inspectMaintenance 只观察 Process.isAlive；确认退出或没有进程才释放远端命令和

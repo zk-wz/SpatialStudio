@@ -182,3 +182,15 @@ GuestProvisioner.runManagedPackageCommand已在调用预处理程序前，使用
 
 
 2026-11-12用户随后确认普通SpatialStudio Debug的当前Wine/融合版完整验证通过，确认范围为Wine261112-3与融合版4.1-1，客户端据此标verified；加载性能、Release和其他Windows应用不据此提升。按用户要求已将此前普通版主进度/花园备份恢复到当前default prefix，覆盖前文件另存持久本机目录，恢复时游戏未运行且未重新启动；个人存档与恢复记录均被Git忽略，见[确认及恢复范围](wine-capability-delivery.md#用户完整验证确认与存档恢复)。
+
+## Mesa通用增量补丁与累积起点验收
+
+2026-11-15，独立通用261115已制作、GitCode发布及匿名完整下载核对，8878080字节；唯一支持起点为过去所有通用补丁完成后的261105，不是干净260815。正式选择保留旧261105成品并后接261115，首次链为260815→261105→261115、已有261105只取得新包。旧初始化仍按其负载使用26.2.2/rev18，新包替换实际驱动及检查后才写26.3.0/rev19，APK仅在成功提交后激活新负载身份；不以新APK全局标记把旧驱动提前记新，也不修改Wine链。
+
+用户授权的现有环境中，操作体apply/verify成功且版本文件所有字节未变；最终Debug的正式入口显示UPDATE_CONFIRMATION、来源261105/目标261115，匹配request确认后真实下载、解包和公共单PRoot执行成功，流程SUCCEEDED/READY/RUNNING；Guest/Host通用版本261115一致、wine=261112-3保持、无pending。最终两个串行GPU窗口及Zink一次同窗缩放通过，范围见[驱动验证](device-validation-phase4.md#mesa-2630-通用增量升级)与[完整记录](../../environment-patches/261115/validation/upgrade.md)。
+
+Debug94310556字节已安装；用户明确要求清空普通SpatialStudio应用数据，pm clear成功且只读确认rootfs/账本/HOME均移除、APK保留、进程未运行，共享资源缓存（含新补丁）和项目持久备份保留。之后未启动或初始化，完整新装由用户亲自尝试；覆盖包的全部来源、用户变体、中断、低空间与Release仍不外推。
+
+## 261115全新初始化后的运行结果
+
+2026-11-15，用户自行完成新rootfs初始化后授权驱动复验。读取到rootfs20260815/READY、初始化SUCCEEDED、Guest/Host通用261115且无pending，激活链包含261105和261115，新环境没有Wine行。没有重新安装、执行补丁或清数据；实际Vulkan/Turnip26.3.0、Zink/GLES26.3.0、两种1920×1080实际像素和Zink同窗1600×900缩放通过，测试窗口/进程已清理，用户环境保持RUNNING。正常新装的最终目标及基础图形输出已核对；全部历史来源、用户变体、中断/低空间/下载来源切换和Release不据此补验。详见[新装后驱动记录](../../environment-patches/261115/validation/upgrade.md#用户重新初始化后的驱动复验)。

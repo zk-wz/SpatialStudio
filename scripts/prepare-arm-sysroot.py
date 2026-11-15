@@ -50,7 +50,11 @@ def main():
         for descriptor in patches:
             artifact=download(descriptor,cache/descriptor['fileName'])
             with open_tar(artifact) as archive:
-                member=archive.getmember('payload/guest-base.tar.zst')
+                try: member=archive.getmember('payload/guest-base.tar.zst')
+                except KeyError:
+                    meta=json.loads((ROOT/'environment-patches'/descriptor['id']/'patch.json').read_text())
+                    if set(meta['effects'])=={'gpu-mesa'}: continue  # The private driver has no system headers/libraries.
+                    raise ValueError('Selected patch does not provide a supported build sysroot payload')
                 overlay=cache/'guest-base.tar.zst'
                 with archive.extractfile(member) as source,overlay.open('wb') as sink: shutil.copyfileobj(source,sink,1024*1024)
                 zstd_extract(overlay,staging)

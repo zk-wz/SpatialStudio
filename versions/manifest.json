@@ -233,9 +233,9 @@
     },
     "mesa": {
       "status": "built-cross-wsl",
-      "source": "https://archive.mesa3d.org/mesa-26.2.2.tar.xz",
-      "version": "26.2.2",
-      "sha256": "eeb29ca7e56cfaa8e8a79538dcf834e3b18e501c31bef5145e959ea437cc4216",
+      "source": "https://archive.mesa3d.org/mesa-26.3.0.tar.xz",
+      "version": "26.3.0",
+      "sha256": "91d729aa68bb89e4ec857841300bbe922bcb3e52b1f97566ca83930d3b28343a",
       "license": "MIT",
       "mesonOptions": [
         "platforms=wayland",
@@ -260,47 +260,43 @@
       "patches": [
         {
           "file": "upstream/patches/mesa/0001-keep-kms-drm-for-kgsl-wayland-wsi.patch",
-          "sha256": "10559266f41bbbd9f247dc5a6610117bd9fd7c858a3a8859ec03f77da59e2aa7",
-          "note": "Keep system_has_kms_drm for KGSL-only Turnip + Wayland WSI so wsi_common's DRM image path stays compiled in. meson.build only."
+          "sha256": "112243b741f714bb2da148b055c0fac8dacff04f65c824fde87ad19c9b11ffba",
+          "note": "Keep system_has_kms_drm for KGSL-only Turnip + Wayland WSI so wsi_common's DRM image path stays compiled in. meson.build only. Rebased on Mesa 26.3.0; previous 26.2.2 device evidence does not establish validation of this build."
         },
         {
           "file": "upstream/patches/mesa/0002-wayland-fdless-zink-kopper.patch",
-          "sha256": "e749e1652453aa7e6846dbb2c562f0ad26112c8c41bb2ccb6159ee52dbec3340",
-          "note": "fd-less Zink Kopper entry: Options.Zink enters the swrast/Kopper init; EGLDevice takes the software path when kopper runs without a DRM fd. Two hunks in src/egl/drivers/dri2/platform_wayland.c."
+          "sha256": "b85cccda2192d8729b6dea74251dc8d1c48b2e00a23242c8dcfc9da860eb92e1",
+          "note": "Enter fd-less Wayland Kopper for explicitly selected Zink, using Mesa 26.3 loader_funcs and software-device bookkeeping without selecting software rendering."
         },
         {
           "file": "upstream/patches/mesa/0003-kgsl-nonblocking-timestamp-poll.patch",
-          "sha256": "5c971e645097b677577dc26e4910feb3b1a95bd5ffd71771def6e7e87ca6168b",
-          "note": "候选：KGSL 零超时读取 retired timestamp，避免进入无限等待；正超时向上取整，并保留无限等待的饱和转换。尚待真机 A/B 与完整 Debug smoke。"
+          "sha256": "64fcb3936093088ec2abbb24270fae41697231e6fb63687bb2e206b65fb06715",
+          "note": "Mesa 26.3 incorporates retired-timestamp polling, timeout rounding and saturated absolute deadlines. Retain finite millisecond clamping only; device validation belongs to environment patch 261115."
         },
         {
           "file": "upstream/patches/mesa/0004-surfaceless-fdless-zink-kopper.patch",
           "sha256": "5ab8f53cff73fac7afb8373f21947abd8cc8655af680c4413b065fcc222d6fcf",
-          "note": "Allow explicitly selected Zink to initialize fd-less surfaceless Kopper; the Vulkan ICD still selects the actual GPU."
-        },
-        {
-          "file": "upstream/patches/mesa/0005-kopper-present-semaphore-per-image.patch",
-          "sha256": "45ed16c8cb4155a1b53cc6d8e77dd002519a3613ad17ee1a5d6d574c8d4a27e2",
-          "note": "Kopper keeps one present semaphore per swapchain image; reacquire waits establish safe reuse instead of render timeline completion. Async callbacks and queue idle precede retirement. Revision 16 target Debug with mapped validation no longer reports the present VUID; normal shutdown and one full quick GPU/window regression pass."
+          "note": "Allow explicitly selected Zink to initialize fd-less surfaceless Kopper; the Vulkan ICD still selects the actual GPU. Rebased on Mesa 26.3.0; previous 26.2.2 device evidence does not establish validation of this build."
         },
         {
           "file": "upstream/patches/mesa/0006-sync-deferred-depth-stencil-clears.patch",
-          "sha256": "c2740d661273498ccd54fabe2f9e8efe31e129c1bfbabb9e9ef579a78be80319",
-          "note": "Assembled and deferred depth/stencil clears require writable attachment access in both TC and non-TC paths. Attachment barriers carry the combined READ/WRITE mask; splitting accesses lets the GENERAL path elide clear synchronization. Revision 16 target Debug with mapped validation reports no synchronization errors across 94 sampled frames before/after resize; one full quick GPU/window regression passes."
+          "sha256": "116ec4158021d6d1418f0da8dcea2342b5697acbc8ac1091d5bc1a3ea585048a",
+          "note": "Preserve combined READ/WRITE attachment access for deferred and final depth/stencil clears. Rebased on 26.3.0; target validation is recorded separately."
         },
         {
           "file": "upstream/patches/mesa/0007-a840-use-gpu-blit-clears.patch",
-          "sha256": "004c18a7b6c66674ae95937d02c75ce6646b746498ed83607d4c1807e947d519",
-          "note": "Select existing GMEM/sysmem GPU blit clears for the identified Adreno 840 chip. Generic clears retain stale attachment contents in the target environment: default control has 32/94 corrupt samples, independent blit control and revision 16 product default both pass 94/94 samples including resize. Full quick GPU/window regression and original Moonlight modal headset retest pass. Graphics APIs and the real GPU path remain; internal GPU failure mechanism and performance impact are not established."
+          "sha256": "d24ba73bb253096ad9e8cab0c799f60249d707e206e6b43d5463a62a3631f81a",
+          "note": "Keep the existing GPU blit clear path for identified Adreno 840; preserves the 26.2.2 original-fault fix, with 26.3.0 validation recorded separately."
         },
         {
           "file": "upstream/patches/mesa/0008-restore-a8xx-gmem-resolve-mode.patch",
-          "sha256": "163d60cc94597e2f4912c14d0a246ef74a4f2f2fc5d517753a9dc2f5dce4cb4b",
-          "note": "Restore disabled full-frame GMEM resolve mode during A8xx static initialization and bin restore. The driver does not configure full-frame resolve dimensions. Target causal controls identify this omission. Revision 17 product passes full quick GPU/window regression and 72 full-image independent frames; the user confirms the original WeChat corruption is resolved. No application-specific path or software rendering fallback."
+          "sha256": "69a94e8d959cef0a0bfac57984fb37e772a3aaca9255f59d2a480f19dd938f2b",
+          "note": "Restore disabled full-frame GMEM resolve mode on A8xx static and bin restore paths; 26.3.0 device validation is recorded separately."
         }
       ],
       "guestPrefix": "/opt/spatial-gpu",
-      "note": "glvnd build ships libEGL_mesa only (no libGLESv2_mesa in Mesa 26); guest GLESv2 routes through the glvnd libGLESv2.so.2 dispatcher to the EGL vendor; libEGL_mesa carries an $ORIGIN RUNPATH (patchelf post-install) so glvnd's dlopen resolves the co-located libgallium without LD_LIBRARY_PATH; 50_spatial.json sets BOTH the top-level and the nested ICD.library_path to the prefix-relative path (glvnd reads the nested key only)"
+      "note": "glvnd build ships libEGL_mesa only (no libGLESv2_mesa in Mesa 26); guest GLESv2 routes through the glvnd libGLESv2.so.2 dispatcher to the EGL vendor; libEGL_mesa carries an $ORIGIN RUNPATH (patchelf post-install) so glvnd's dlopen resolves the co-located libgallium without LD_LIBRARY_PATH; 50_spatial.json sets BOTH the top-level and the nested ICD.library_path to the prefix-relative path (glvnd reads the nested key only)",
+      "artifactSha256": "52a25b8d9ef2a7b01b6ebeb107676f9691c8478d6757ce996f1cd727815e3e62"
     },
     "smithay": {
       "status": "vendored",

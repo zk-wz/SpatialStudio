@@ -34,13 +34,17 @@ prefix = r'''
 #include <cstdint>
 #include <climits>
 #include <cstdio>
+#include <cstring>
 #include <vector>
 #define DIV_ROUND_UP(n,d) (((n)+(d)-1)/(d))
 #define MIN2(a,b) ((a)<(b)?(a):(b))
-enum VkResult { VK_SUCCESS, VK_TIMEOUT, VK_ERROR_DEVICE_LOST };
+enum VkResult { VK_SUCCESS, VK_TIMEOUT, VK_ERROR_DEVICE_LOST, VK_ERROR_UNKNOWN };
 struct kgsl_device_waittimestamp_ctxtid { unsigned context_id, timestamp, timeout; };
 struct kgsl_cmdstream_readtimestamp_ctxtid { unsigned context_id, type, timestamp; };
-struct tu_device { int fd; };
+struct tu_device { int fd; int vk; };
+static tu_device device{7, 0};
+static VkResult vk_errorf(tu_device *, VkResult result, const char *, ...) { return result; }
+static VkResult vk_device_set_lost(int *, const char *, ...) { return VK_ERROR_DEVICE_LOST; }
 struct tu_queue { tu_device *device; unsigned msm_queue_id; };
 constexpr int KGSL_TIMESTAMP_RETIRED=2;
 constexpr int IOCTL_KGSL_CMDSTREAM_READTIMESTAMP_CTXTID=1;
@@ -78,43 +82,49 @@ static void reset() {
 int main() {
   int passed=0;
   reset(); retired=41;
-  assert(wait_timestamp_safe(7,9,42,0)==VK_TIMEOUT);
+  assert(wait_timestamp_safe(&device,9,42,0)==VK_TIMEOUT);
   assert(calls==std::vector<int>{1}); ++passed;
   reset(); retired=42;
-  assert(wait_timestamp_safe(7,9,42,0)==VK_SUCCESS); ++passed;
+  assert(wait_timestamp_safe(&device,9,42,0)==VK_SUCCESS); ++passed;
   reset(); retired=43;
-  assert(wait_timestamp_safe(7,9,42,now_ns)==VK_SUCCESS); ++passed;
+  assert(wait_timestamp_safe(&device,9,42,now_ns)==VK_SUCCESS); ++passed;
   reset(); retired=1;
-  assert(wait_timestamp_safe(7,9,UINT32_MAX,0)==VK_SUCCESS); ++passed;
+  assert(wait_timestamp_safe(&device,9,UINT32_MAX,0)==VK_SUCCESS); ++passed;
   reset(); retired=UINT32_MAX;
-  assert(wait_timestamp_safe(7,9,1,0)==VK_TIMEOUT); ++passed;
+  assert(wait_timestamp_safe(&device,9,1,0)==VK_TIMEOUT); ++passed;
   reset(); read_error=EIO;
-  assert(wait_timestamp_safe(7,9,42,0)==VK_ERROR_DEVICE_LOST); ++passed;
+  assert(wait_timestamp_safe(&device,9,42,0)==VK_ERROR_UNKNOWN); ++passed;
   reset(); assert(get_relative_ms(now_ns+1)==1); ++passed;
   reset(); assert(get_relative_ms(now_ns+1000001)==2); ++passed;
   reset(); assert(get_relative_ms(now_ns-1)==0); ++passed;
   reset(); assert(get_relative_ms(uint64_t(INT64_MAX)-1)==INT_MAX); ++passed;
   reset(); assert(get_relative_ms(UINT64_MAX)==-1); ++passed;
-  reset(); assert(wait_timestamp_safe(7,9,42,now_ns+1)==VK_SUCCESS);
+  reset(); assert(wait_timestamp_safe(&device,9,42,now_ns+1)==VK_SUCCESS);
   assert(timeouts==std::vector<unsigned>{1}); ++passed;
-  reset(); assert(wait_timestamp_safe(7,9,42,UINT64_MAX)==VK_SUCCESS);
+  reset(); assert(wait_timestamp_safe(&device,9,42,UINT64_MAX)==VK_SUCCESS);
   assert(timeouts==std::vector<unsigned>{UINT_MAX}); ++passed;
-  reset(); tu_device device{7}; tu_queue queue{&device,9};
+  reset(); tu_queue queue{&device,9};
   assert(kgsl_queue_wait_fence(&queue,42,UINT64_MAX)==VK_SUCCESS);
   assert(timeouts==std::vector<unsigned>{UINT_MAX}); ++passed;
   for (int err : {EINTR,EAGAIN}) {
     reset(); first_wait_error=err; advance_ns=2000000;
-    assert(wait_timestamp_safe(7,9,42,now_ns+1000000)==VK_TIMEOUT);
+    assert(wait_timestamp_safe(&device,9,42,now_ns+1000000)==VK_TIMEOUT);
     assert(timeouts==std::vector<unsigned>{1}); ++passed;
   }
   reset(); first_wait_error=EINTR; advance_ns=1000000;
-  assert(wait_timestamp_safe(7,9,42,now_ns+3000000)==VK_SUCCESS);
+  assert(wait_timestamp_safe(&device,9,42,now_ns+3000000)==VK_SUCCESS);
   assert((timeouts==std::vector<unsigned>{3,2})); ++passed;
   reset(); first_wait_error=ETIMEDOUT;
-  assert(wait_timestamp_safe(7,9,42,now_ns+1000000)==VK_TIMEOUT); ++passed;
+  assert(wait_timestamp_safe(&device,9,42,now_ns+1000000)==VK_TIMEOUT); ++passed;
   reset(); first_wait_error=EINTR; advance_ns=1000000;
-  assert(wait_timestamp_safe(7,9,42,UINT64_MAX)==VK_SUCCESS);
+  assert(wait_timestamp_safe(&device,9,42,UINT64_MAX)==VK_SUCCESS);
   assert((timeouts==std::vector<unsigned>{UINT_MAX,UINT_MAX})); ++passed;
+  for (int err : {EDEADLK,EPROTO,ENOENT}) {
+    reset(); first_wait_error=err;
+    assert(wait_timestamp_safe(&device,9,42,now_ns+1000000)==VK_ERROR_DEVICE_LOST); ++passed;
+  }
+  reset(); first_wait_error=EINVAL;
+  assert(wait_timestamp_safe(&device,9,42,now_ns+1000000)==VK_ERROR_UNKNOWN); ++passed;
   printf("PASS: %d actual-source wait boundary checks\n", passed);
 }
 '''

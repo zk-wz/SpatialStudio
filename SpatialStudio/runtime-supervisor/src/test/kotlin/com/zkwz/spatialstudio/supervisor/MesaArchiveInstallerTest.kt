@@ -12,6 +12,16 @@ class MesaArchiveInstallerTest {
     private fun completed(code: Int? = 0, signal: Int? = null) =
         LaunchOutcome.Completed(SessionCtlMessage.Exit(6, "fixture", 1, code, signal))
 
+    @Test fun historicalPayloadKeepsItsOwnIdentityUntilIncrementActivation() {
+        val old = "v1\nmesa-26.2.2\ngpu-rev-18-mesa-26.2.2-offline-install\n"
+        val current = "v1\nmesa-26.3.0\ngpu-rev-19-mesa-26.3.0-incremental\n"
+        assertTrue(GuestProvisioner.MESA_BASELINE.matches(old))
+        assertFalse(GuestProvisioner.MESA_CURRENT.matches(old))
+        assertTrue(GuestProvisioner.MESA_CURRENT.matches(current))
+        assertFalse(GuestProvisioner.MESA_BASELINE.matches(current))
+        assertFalse(GuestProvisioner.MESA_CURRENT.matches(current.replace("26.3.0", "26.3.00")))
+    }
+
     @Test fun successDeletesArchiveThenPublishesMarkerOnce() = runBlocking {
         val calls = mutableListOf<String>()
         val budgets = mutableListOf<Long>()

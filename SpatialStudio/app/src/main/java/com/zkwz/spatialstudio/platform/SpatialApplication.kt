@@ -466,6 +466,21 @@ class SpatialApplication : Application(), SpatialWindowHostProvider {
                 },
                 readTestClient = { name -> readGuestBinAsset(name) },
                 readGpuProbe = { name -> readGpuProbeAsset(name) },
+                // Historical 261105 installs its own driver; only a committed incremental
+                // payload changes the expected identity for subsequent preparation.
+                mesaProvision = {
+                    val metadata = try { remoteEnvironment.payload.file("gpu-provision.json") }
+                        catch (_: java.io.FileNotFoundException) { null }
+                    if (metadata == null) com.zkwz.spatialstudio.supervisor.GuestProvisioner.MESA_BASELINE
+                    else {
+                        check(metadata.length() in 1..4096)
+                        val body = org.json.JSONObject(metadata.readText())
+                        val spec = com.zkwz.spatialstudio.supervisor.GuestProvisioner.MESA_CURRENT
+                        check(body.getInt("schemaVersion") == 1 && body.getString("version") == spec.version &&
+                            body.getString("revision") == spec.revision)
+                        spec
+                    }
+                },
                 readMesaAsset = {
                     val root = rootfsManager.liveRootfsDir()
                     val known = remoteEnvironment.selection.getJSONArray("knownVersions")

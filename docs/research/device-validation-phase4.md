@@ -3,6 +3,12 @@
 > 基线：PICO Swan B3110，PICO OS 6.1.0；Mesa 26.2.2 路径另有 OS 6.2.0 Debug 基线回归。
 > 最新应用中心 APK 的基础 smoke 不等于重新执行完整 GPU 矩阵。
 
+## Mesa 26.3.0 通用增量升级
+
+2026-11-15，用户授权在现有261105累积环境测试通用驱动升级。B3110/Android16/API36、系统显示6.3.0/incremental20261113034845；26.3.0七项本地补丁完成干净重放、交叉编译与ELF检查。操作体在旧26.2.2/rev18环境apply/verify通过，随后独立Vulkan查询确认实际Adreno840/Turnip26.3.0；APK正式更新入口完成261105→261115，Guest/Host一致、Wine261112-3保持、无pending。最终Debug串行一个Vulkan和一个Zink窗口，1920×1080中心RGBA(16,32,48,255)及透明角正确；Zink同窗缩放至1600×900后再读回正确，两个窗口正常关闭。仅证明本次实际覆盖，不继承下表旧版完整Gate、原应用故障或性能结论；详见[逐项证据与清空交付](../../environment-patches/261115/validation/upgrade.md)。
+
+2026-11-15，用户完成清空后的新rootfs初始化后，Agent再次仅检查和测试：rootfs20260815/READY、初始化SUCCEEDED、Guest/Host261115一致、261105/261115负载均激活、Mesa26.3.0/rev19，未安装Wine。沉浸模式下一个Vulkan和一个Zink窗口串行通过实际设备/驱动、1920×1080像素及Zink同窗1600×900缩放检查；两窗口及其进程均已退出，环境保持RUNNING。首次探针早于异步Wayland socket就绪退出，确认socket后补一次；旧平面枚举不含Full窗口的问题以读取沉浸内容状态解决，复用原窗口。详见[新装后复验](../../environment-patches/261115/validation/upgrade.md#用户重新初始化后的驱动复验)，不外推性能、长稳和原应用场景。
+
 ## Gate 结果
 
 |Gate|结果|范围|

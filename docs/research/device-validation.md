@@ -1,5 +1,9 @@
 # 真机验证索引
 
+2026-11-15的[新装261115后驱动复验](../../environment-patches/261115/validation/upgrade.md#用户重新初始化后的驱动复验)：用户完成新rootfs安装后，读取到READY/SUCCEEDED、Guest/Host261115一致及26.3.0/rev19。沉浸模式下Vulkan/Turnip与Zink两个串行窗口实际驱动、像素和Zink同窗缩放通过，窗口/进程已清理，环境保持RUNNING；未重装、更新或清数据，不外推原应用、性能、长稳及Release。
+
+2026-11-15的[Mesa26.3.0通用增量升级](device-validation-phase4.md#mesa-2630-通用增量升级)：独立261115严格从已完成历史补丁的261105运行，操作体与最终Debug正式更新/逐包记版均通过，Wine保持；Vulkan/Zink真实26.3.0出图及Zink同窗缩放像素通过，两窗正常关闭。新包已发布并编入APK；按用户明确要求清空普通应用数据，缓存/项目备份保留，清空后未再启动，完整首次初始化交用户手测，详见[补丁机制与交付](device-validation-phase8.md#mesa通用增量补丁与累积起点验收)。不提升完整GPU/应用/性能或Release验收。
+
 2026-11-14的[Shell整理反馈与主线整合交付](device-validation-phase6.md#shell整理用户反馈与主线整合交付)：`origin/master` 6297701已合入Shell分支，保留新Shell底座并接入独立模型Entity与统一实例/指针捕获。Debug、43项JNI、模块边界、TODO及本地回归完成，失败合同/夹具及拆列边界修订后定向复跑通过；96883069字节APK保留数据仅安装。用户对合并前整理总体反馈基本符合预期，不外推为合并版逐项Gate；本轮未启动、注入、截图或运行设备测试，模型隔离/光学及Release边界不提升。
 
 2026-11-10 的[空间桌面二轮交互反馈与只读取证](device-validation-phase6.md#空间桌面二轮交互反馈与只读取证)：用户报告首次首页点击失败、Linux焦点后区域底条不可拖、重复候选、不同俯仰和管理尺寸入口问题；先只读取证，随后按[Plan](../progress/SPATIAL-DESKTOP-USABILITY-PLAN.md)完成代码实施。Windows USB ADB读取既有JSONL确认首页ready及13组LinuxDown/Up配对，但缺Host首击和区域拒绝轨迹，不能宣布唯一根因；采集时SDK无效命中/坐标日志与原失败时刻未关联。已修区域位姿门、控制Up终态、纯视口导航准备、真实成员让位、底栏/下方菜单、区域三面、直立投影、统一首次尺寸、连续边角与眼动阻尼；Debug/模块边界/单测源码编译通过，APK 96125069字节、`cae669c5…`保留数据不启动安装。用户复测报告首页点击仍偶发失败、加入无界应用时闪退；crash缓冲确认`duplicate component instance: region-bar-1`（区域底栏组件键与Host raster同名），已修键名；首页点击未留`input_rejected`，已改为手势不随`blocked`重启并补该门诊断，原故障待复现确认。修复后APK 96126701字节、`0b8990dc…`保留数据不启动安装。未启动、注入、截图或运行测试，新交互待用户手测，不提升Gate。
