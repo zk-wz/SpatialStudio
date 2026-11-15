@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "sourceFirmware": "20261001",
-  "sourceApkSha256": "24ab81b7ea0affa7157f74cd19c5c38892d3febc47686eef7cbfb5634dcb11fd",
+  "sourceFirmware": "6.3.0-202611131156-RELEASE-user-swan-b18279-b4caf40c9e",
+  "sourceApkSha256": "1cdd0d9e5143544b0b4d7983cb028e735457786d9b1306dbd2b321a86f3e738a",
   "scenes": [
     {
       "id": "ArtGallery",
@@ -32,6 +32,37 @@
         "sha256": "d2e20d331cc93ecf92e5bfc07204327e9f44e9e2248ca295315ed852878a4a6f",
         "size": 276172461,
         "version": "261001-1"
+      }
+    },
+    {
+      "id": "BeachfrontCinema",
+      "version": "261113-1",
+      "nameZh": "海滩剧院",
+      "nameEn": "Beachfront Cinema",
+      "modelName": "guanying_new1020_effectLTCBF",
+      "modelCount": 33,
+      "environmentLightCount": 1,
+      "sourceMember": "assets/scene/BeachfrontCinema/BeachfrontCinema.bundle",
+      "artifact": {
+        "fileName": "spatial-scene-BeachfrontCinema-261113-1.bundle",
+        "format": "spatial-bundle",
+        "id": "BeachfrontCinema",
+        "parts": [
+          {
+            "fileName": "spatial-scene-BeachfrontCinema-261113-1.bundle",
+            "index": 1,
+            "offset": 0,
+            "sha256": "0cefb3a44a9c7c9589bafc349bc94655db91a89b4917f537f1c5260af2bd0d9d",
+            "size": 168393176,
+            "urls": [
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-15/spatial-scene-BeachfrontCinema-261113-1.bundle"
+            ]
+          }
+        ],
+        "schemaVersion": 1,
+        "sha256": "0cefb3a44a9c7c9589bafc349bc94655db91a89b4917f537f1c5260af2bd0d9d",
+        "size": 168393176,
+        "version": "261113-1"
       }
     },
     {
@@ -191,33 +222,33 @@
     },
     {
       "id": "XiataAncientPath",
-      "version": "261001-1",
+      "version": "261113-1",
       "nameZh": "夏塔古道",
       "nameEn": "Xiata Ancient Path",
-      "modelName": "xiata_0728",
+      "modelName": "xiata_0728_yuguangchuli",
       "modelCount": 170,
       "environmentLightCount": 1,
       "sourceMember": "assets/scene/XiataAncientPath/XiaTaBundle.bundle",
       "artifact": {
-        "fileName": "spatial-scene-XiataAncientPath-261001-1.bundle",
+        "fileName": "spatial-scene-XiataAncientPath-261113-1.bundle",
         "format": "spatial-bundle",
         "id": "XiataAncientPath",
         "parts": [
           {
-            "fileName": "spatial-scene-XiataAncientPath-261001-1.bundle",
+            "fileName": "spatial-scene-XiataAncientPath-261113-1.bundle",
             "index": 1,
             "offset": 0,
-            "sha256": "cfb6481d0585220667bacf1938bdd5bfde7fb3950a31bb0e53cf3dba82c74c3f",
-            "size": 359068496,
+            "sha256": "331048b84be10d24ed1ca985ce3e7e62daf27b15cfb1871dd014060c90f75d81",
+            "size": 358877538,
             "urls": [
-              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-04/spatial-scene-XiataAncientPath-261001-1.bundle"
+              "https://gitcode.com/CookedMelon/SpatialStudioApp/releases/download/scenes-2026-11-15/spatial-scene-XiataAncientPath-261113-1.bundle"
             ]
           }
         ],
         "schemaVersion": 1,
-        "sha256": "cfb6481d0585220667bacf1938bdd5bfde7fb3950a31bb0e53cf3dba82c74c3f",
-        "size": 359068496,
-        "version": "261001-1"
+        "sha256": "331048b84be10d24ed1ca985ce3e7e62daf27b15cfb1871dd014060c90f75d81",
+        "size": 358877538,
+        "version": "261113-1"
       }
     },
     {

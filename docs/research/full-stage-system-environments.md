@@ -1,6 +1,36 @@
 # Full Stage 复用固件系统环境
 
-更新：2026-11-04；归属[P6-040](../progress/phases/phase-6.md)。用户已确认固件黑独山独立Demo可用，随后要求接入SpatialStudio。已提取八套完整环境并发布GitCode固定目录，产品场景选择、缓存和恢复接入中；用户确认仅覆盖Demo，不替代产品切换、其它场景及性能验收，Android Release不在范围。
+## 2026-11-15 更新6.3.0固件场景
+
+本次用户指定6.3.0-202611131156-RELEASE-user-swan-b18279-b4caf40c9e固件，按此前记录复用ZIP→CrAU v2 payload→EROFS system分区→SpatialSystemEnv.apk→完整Bundle流程；未修改原固件、未运行固件程序。仅还原system分区10082988032字节、4808个REPLACE/REPLACE_BZ/REPLACE_XZ操作，检查操作边界、输出长度及目标范围完整覆盖，不以分区或制品摘要作为提取准入。操作字段核对[AOSP update_metadata.proto](https://android.googlesource.com/platform/system/update_engine/+/refs/heads/main/update_metadata.proto)，EROFS复用此前固定e625150a387e8a5eb2faae649d6454fbe597d404工具。镜像、新APK、九套原始Bundle、缩略图和inventory保存在Git忽略的downloads/pico-firmware-environments/261113/，旧提取目录保留。
+
+新APK仍位于/system/priv-app/SpatialSystemEnv/SpatialSystemEnv.apk，1855910423字节，versionName 1.0.0、versionCode 1037140146，实际SHA-256为1cdd0d9e5143544b0b4d7983cb028e735457786d9b1306dbd2b321a86f3e738a。REA完整容器清单包含564个成员、无摘要矛盾，Evidence为ev_f88c57dc5442f8c17f3624605536cdc1c36dcb9bd724e4528de1271f5e8620eb，摘要视图为ev_6750e1bb4b70e7ec85ca8195671fad1e8991f27500a2ef2b9766d45bd816dc7f；ZIP清单不证明运行行为，大小写逻辑路径冲突也不代表Linux提取目标实际发生覆盖。本次只按受控成员路径读取，不整体展开APK到大小写不敏感的文件系统。
+
+按用户本轮明确要求，对完整Bundle计算SHA-256并与旧APK目录记录比较；比较只回答版本是否变化，不恢复下载、缓存、解包或安装的摘要门槛。七景原始字节完全相同，目录项（版本、模型名、直链及元数据）原样保留，不重传。没有旧场景被移除。
+
+| 场景 | 对比结果 | 字节数 | 完整Bundle SHA-256 |
+|---|---|---:|---|
+| 艺术馆 ArtGallery | 未变化，保留261001-1 | 276172461 | d2e20d331cc93ecf92e5bfc07204327e9f44e9e2248ca295315ed852878a4a6f |
+| 海滩剧院 BeachfrontCinema | 新增，261113-1 | 168393176 | 0cefb3a44a9c7c9589bafc349bc94655db91a89b4917f537f1c5260af2bd0d9d |
+| 海滨别院 CoastalRetreat | 未变化，保留261001-1 | 182111959 | a78e923c4c67c05c71c3abb61d1ff5a7a0f5dbfd0ad9cc9c2a94f7fde06e898a |
+| 黑独山 HeiduMountain | 未变化，保留261001-1 | 87247084 | 53574e2cb6709be24787cabf48be7da21f58e44fdfef63c2ff6eefe8eda3d95e |
+| 马达加斯加岛 MadagascarIsland | 未变化，保留261001-1 | 169475315 | b4b5e504f7c60726cbda7b2bb4ca4d325012e167994aa332eb56398307b54773 |
+| 极简黑 MinimalistBlack | 未变化，保留261001-1 | 37493796 | ece99b46b1410a42a2dbe4d54a9bd198ec78a07d62b35b4b3cef99f507a409a1 |
+| 塞舌尔 Seychelles | 未变化，保留261001-1 | 334147496 | 2000b1b44b6d2957257709d683c986c8c009adb4fb1f5a2e1f6a0514c76bdd88 |
+| 夏塔古道 XiataAncientPath | 变化，更新261113-1 | 358877538 | 331048b84be10d24ed1ca985ce3e7e62daf27b15cfb1871dd014060c90f75d81 |
+| 阳朔 YangShuo | 未变化，保留261001-1 | 118508080 | 1e0a97243b22a6b7a91e77e1176ac20e2bb4aa11128f7071a82264e653a79246 |
+
+夏塔古道旧Bundle为359068496字节，新版减少190958字节；真实模型名由xiata_0728变为xiata_0728_yuguangchuli，新场景503个实体、170个ModelComponent、1个StageEnvironmentLightingComponent。新旧ZIP按同名成员比较为274个相同、279个变化、各27个新增/移除，包含AssetInfo及场景描述变化；编号成员变化不能直接等同于视觉资源数量变化，也不能仅凭模型名推断最终观感。稳定场景ID保持XiataAncientPath，因此已有选择仍引用同一场景，新成品使用独立版本和缓存身份。
+
+海滩剧院中文名取自新APK的zh字符串SceneName_BeachfrontCinema，英文为Beachfront Cinema。完整Bundle内模型名为guanying_new1020_effectLTCBF，257个实体、33个ModelComponent、1个StageEnvironmentLightingComponent，另含原有动画、音频及材质保留组件。其AssetInfo.json及scene.data为二进制，扩展提取器只读解析带类型标识的AssetInfo映射、SceneSummaryInfo及实体/组件记录；核对二进制头分段、257条完整实体记录和最终字节边界，九景逐成员CRC及声明依赖闭包均通过，不转换、删改或重封装Bundle。
+
+当前项目BOM仍为SpatialStudio/gradle/libs.versions.toml中的6.1.9，本轮不升级SDK或改Entity加载代码。官方[中文llms索引](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/llms.txt)本轮已可读取，当前分组为6.2，所链接[AssetBundle指南](https://developer-cn.picoxr.com/llmstxt/document/spatial/zh/spatial-sdk_资源管理_assetbundle.md)说明公开Bundle加载流程；不能将其当作6.1.9与新二进制场景已运行兼容的证据。项目根未发现.pico-env.json，本轮未调用知识图谱或设备实验；新场景能否在实际系统资源加载器中完整渲染仍待用户手测。
+
+仅两份新增/变化Bundle发布至scenes-2026-11-15、版本261113-1，全部上传结果及匿名公开URL可访问性通过后原子更新versions/spatial-environments.json；目录现在有九景，主APK仍只带目录。源APK及制作材料未上传，旧附件未删除。提取/发布脚本语法及差异静态检查、Debug assemble和模块边界通过；静态核对最终APK内目录等于当前九景清单且无.bundle负载，94310556字节APK已保留数据--no-launch安装。本次未启动应用、未执行动态测试，Android Release不在范围。
+
+待用户手动测试：进入Full→沉浸场景，确认九景列表含海滩剧院；分别加载海滩剧院及新版夏塔古道，确认几何/材质/环境光、观看高度、与窗口共存及切换失败恢复；已有夏塔古道选择应在重新进入Full后使用新版模型，退出再进保持选择。新增二进制场景的实际兼容性、画面和性能均未据此标记通过，原P6-040未验项和沉浸度限制保留。
+
+以下为2026-11-04初始提取与后续交互修订的历史记录；归属[P6-040](../progress/phases/phase-6.md)。用户已确认固件黑独山独立Demo可用，随后要求接入SpatialStudio。当时已提取八套完整环境并发布GitCode固定目录，产品场景选择、缓存和恢复接入中；用户确认仅覆盖Demo，不替代产品切换、其它场景及性能验收，Android Release不在范围。
 
 ## SDK公开能力
 

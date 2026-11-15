@@ -106,6 +106,13 @@ python3 scripts/demo/extract-firmware-environments.py --all
 python3 scripts/publish-spatial-environments.py --tag scenes-2026-11-04 --version 261001-1
 ```
 
+更新固件时使用独立提取目录，显式提供来源标识；`--only-changed`按用户指定的版本对比比较完整Bundle摘要，未变化场景保留原目录项，仅发布变化或新增项。新增ID先在发布脚本登记固件实际中英文名；当前支持JSON及已核对的二进制场景元数据，未知编码或不闭合依赖明确停止，不转换或重制Bundle：
+
+```bash
+python3 scripts/demo/extract-firmware-environments.py --all --no-demo --apk downloads/pico-firmware-environments/261113/SpatialSystemEnv.apk --firmware 6.3.0-202611131156-RELEASE-user-swan-b18279-b4caf40c9e --output downloads/pico-firmware-environments/261113
+python3 scripts/publish-spatial-environments.py --input downloads/pico-firmware-environments/261113 --only-changed --version 261113-1 --tag scenes-2026-11-15
+```
+
 单场景也可用publish-artifact.py的`--scene-id`及`--scene-version`配合scenes类别上传；完整目录必须在所有选定场景匿名核验后才原子生成。Debug沿用rootfs/补丁的无代码资源包：部署时封装场景asset splits，客户端读取公开资产并完整校验后导入私有缓存；不在运行时向已安装APK追加资源，不新增Provider或存储授权。Release按固定目录使用HTTPS下载及本地缓存，代码发布与实际运行仍独立验收。
 
 ## 引用与保留范围
