@@ -197,7 +197,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
     var handleCenter = Vector3(0f, -.8f, .004f); private set
     val handleGeometry = ModelGeometry(300, 60, 1, handleWidthM, handleHeightM)
     private val handleVisualWidthM=.18f
-    private val handleVisualHeightM=ShellFrameLayout.HANDLE_VISUAL_HEIGHT
+    private val handleVisualHeightM=.022f // The region capsule keeps its own established footprint.
     private val handleVisualGeometry = ModelGeometry(512, 64, 1, handleVisualWidthM, handleVisualWidthM)
     val barOcclusion = ModelOcclusionVisual()
     val menuOcclusion = ModelOcclusionVisual()
@@ -542,7 +542,7 @@ internal class ShellRegionPresentation(private val scene: ImmersiveScene) : Auto
         if (input && handleHitLease == null) {
             handle.enabled = true
             handleHitLease = scene.hitPlanes.register("region-handle-hit-${id.raw}", id, handle,
-                { handleGeometry }, { !closed && handle.enabled && active },order={1L},depthM=ShellFrameLayout.GRAB_DEPTH_M)
+                { handleGeometry }, { !closed && handle.enabled && active },order={1L})
         }
         presentHandle()
     }

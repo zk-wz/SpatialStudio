@@ -206,6 +206,12 @@ internal class ModelWindow(
     // Composition needs membership changes, not every intermediate opacity sample.
     private val chromeVisibility=androidx.compose.runtime.derivedStateOf {chromeProgress>0f}
     val chromeVisible get()=chromeVisibility.value
+    /** Read only on explicit debug state requests; never records input coordinates or text. */
+    internal fun chromeState()=mapOf(
+        "progress" to chromeProgress,"near" to chromeNear,"gazeNear" to chromeGazeNear,
+        "pressed" to chromePressed,"dragging" to dragging,"collapsedHandleGrab" to draggingCollapsedHandle,
+        "hostHover" to scene.uiInput.hoversChrome(id),"hostCapture" to scene.uiInput.capturesChrome(id),
+        "alwaysVisible" to scene.freeChromeAlwaysVisible,"persistent" to persistent,"managed" to managed)
     internal val titleDragReady get()=scene.hostRasters[scene.chromeKey(id,ModelChromePart.TITLE)]?.framePrepared==true
     internal val dragHandlePrepared get()=titleDragReady || frame.dragHandlePrepared
     private var managedChrome=false
@@ -382,10 +388,11 @@ internal class ModelWindow(
         val local=origin+ray*t
         val distance=(local-origin).let {sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}
         if(!distance.isFinite() || distance<.00001f)return null
-        return frame.sample(local,distance)
+        val chromePoint=if(chromeVisible)origin+ray*((ModelWindowChrome.PLANE_Z_M-origin.z)/ray.z)else local
+        return frame.sample(local,distance,chromePoint)
     }
-    fun hoverControl(control: ModelControl?,gaze: Boolean) {
-        chromeNear=control==ModelControl.DRAG
+    fun hoverControl(control: ModelControl?,gaze: Boolean,chrome: Boolean=false) {
+        chromeNear=chrome || control==ModelControl.DRAG
         chromeGazeNear=chromeNear && gaze
     }
     fun targeted(control: ModelControl?,point: Vector3?) {frame.targeted(control,point)}
@@ -393,7 +400,7 @@ internal class ModelWindow(
     private fun animateControls(now: Long) {
         val wasVisible=chromeVisible
         if(managed) {
-            // Managed members always expose the compact title handle; no free 320/200ms reveal.
+            // Managed members always expose the compact title handle; no free reveal timeline.
             chromeNear=false;chromeGazeNear=false;chromeHeldByGaze=false;chromeLastNear=0L
             managedChrome=true
             chromeProgress=1f
@@ -403,14 +410,18 @@ internal class ModelWindow(
         }
         if(managedChrome) {managedChrome=false;chromeMotion.reset();chromeProgress=0f}
         val holdingChrome=chromePressed || dragging && resizeStart==null || scene.uiInput.capturesChrome(id)
-        if(chromeNear || holdingChrome) {
+        // The drag discovery band covers only the title, whereas the opened bar also has real
+        // action rasters. Their retained mouse hover keeps it open, but never freezes its timeline
+        // as a press would or turns the buttons into drag targets.
+        val pointerOnChrome=scene.host.workspace.inputSource==WorkspaceInputSource.POINTER && scene.uiInput.hoversChrome(id)
+        if(chromeNear || pointerOnChrome || holdingChrome) {
             chromeLastNear=now
-            chromeHeldByGaze=chromeNear && chromeGazeNear && !holdingChrome
+            chromeHeldByGaze=chromeNear && chromeGazeNear && !pointerOnChrome && !holdingChrome
         }
         // Free windows reveal their bar on approach; the workbench switch can pin it open.
         val expanded=!minimized && !draggingCollapsedHandle &&
-            (persistent || scene.freeChromeAlwaysVisible || chromeNear || holdingChrome ||
-                chromeLastNear!=0L && now-chromeLastNear<550_000_000L)
+            (persistent || scene.freeChromeAlwaysVisible || chromeNear || pointerOnChrome || holdingChrome ||
+                chromeLastNear!=0L && now-chromeLastNear<ModelChromeMotion.LEAVE_NS)
         chromeProgress=chromeMotion.update(expanded,now,holdingChrome)
         if(wasVisible!=chromeVisible)layout()
         frame.tick(now,dragging,activeControl)

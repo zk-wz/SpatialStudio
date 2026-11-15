@@ -96,6 +96,8 @@ internal class ModelHitPlanes(private val scene: ImmersiveScene) : AutoCloseable
     private var retryAfter=0L
     var replacements=0L;private set
 
+    // Planar controls share the body's thin hit surface. Hand discovery tolerances belong to
+    // proximity sampling; thickening a collider also lifts the native mouse/ray hit off the plane.
     fun register(key: Any,family: Any,entity: Entity,geometry: ()->ModelGeometry?,visible: ()->Boolean,order: ()->Long = {0},
         center: Vector3=Vector3.ZERO,fullShape: ((ModelGeometry)->List<ShapeResource>)?=null,depthM: Float=.001f,
         hitMask: (() -> ModelHitMask?)? = null): AutoCloseable {

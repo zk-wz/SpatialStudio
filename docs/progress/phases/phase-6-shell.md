@@ -1,6 +1,6 @@
 # Spatial Shell 既有阶段任务与实施追溯
 
-> 更新：2026-11-10
+> 更新：2026-11-15
 > 阶段状态：进行中
 
 本文件保留P6-100～P6-111既有任务ID及实际证据，不再作为后续所有桌面工作的总入口或持续增加Phase 6范围。其中的“当前实现”“五种布局”等表述只指对应日期的历史版本；该五预设基线已由三状态空间桌面替换，现行操作见[使用指南](../../guides/SPATIAL-SHELL.md)，当前代码职责见[实施映射](../../design/SPATIAL-SHELL-IMPLEMENTATION.md)，目标见[空间桌面产品与交互](../../design/SPATIAL-DESKTOP.md)与[Spatial Shell架构](../../design/SPATIAL-SHELL.md)。渲染性能仍由[原专项](phase-6-rendering.md)维护，不复制清单或改写既有Gate。
@@ -22,8 +22,8 @@ P6-106～P6-111保留既有ID，状态按当前实现与剩余合同维护，不
   - 优先级：P1
   - 依赖：P6-039
   - 验收：四边移动、四角缩放、固定窗策略、正文点击、遮挡命中与捕获取消一致；Host/Linux 使用原输入桥，纯视觉不命中。
-  - 进展：2026-11-08｜用户原故障保持待验证；修订尺寸超时保留FAILED、显式新请求退役旧失败目标、实际附着端点认证，以及自由外壳几何与正文就绪分离。永久拖动父节点在VISUAL_ONLY保留标题画面，输入仍由命中租约控制；控制叶只认真实commit，按物理足迹取样，单峰线芯/固定点阵与抓握增亮分层。未取得原黑缺瞬间的因果或最终光学证据，不因编译完成勾选。
-  - 证据：[外壳合同](../../design/SPATIAL-DESKTOP.md#chrome)；[用户失败与主审](../../research/device-validation-phase6.md#自由窗外壳与无界多窗可用性审计)；[本轮静态交付及待验项](../../research/device-validation-phase6.md#自由外壳与无界可用性修复交付)
+  - 进展：2026-11-15｜用户报相邻横/竖边双亮及交接生硬；已统一单边目标、8mm距离迟滞及边/角共享渐变，真实命中/捕获仍独立。标题栏同步上移贴边，收起线细化且保留大热区；原问题、窄窗角标/按钮和DirectPinch待用户手测，实际性能与完整光学未证明。
+  - 证据：[外壳合同](../../design/SPATIAL-DESKTOP.md#chrome)；[用户失败与主审](../../research/device-validation-phase6.md#自由窗外壳与无界多窗可用性审计)；[既有静态交付](../../research/device-validation-phase6.md#自由外壳与无界可用性修复交付)；[边缘碰撞分析](../../research/full-stage-native-hit-plane.md#2026-11-15-边缘鼠标浮离平面)；[细柄闪烁修订](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏悬停收起与细柄闪烁)；[角标边缘互斥](../../research/full-stage-control-input-coverage.md#2026-11-15-角标接近与边缘高亮互斥)；[连续高亮](../../research/full-stage-control-input-coverage.md#2026-11-15-鼠标边框低延迟连续高亮)；[渐隐交接](../../research/full-stage-control-input-coverage.md#2026-11-15-边缘到角标的渐隐交接)；[单边与标题栏细化](../../research/full-stage-control-input-coverage.md#2026-11-15-单边发现与标题栏贴边细化)
 - [ ] `P6-101` 逻辑窗口组与 Stage 呈现分离
   - 状态：进行中
   - 优先级：P1

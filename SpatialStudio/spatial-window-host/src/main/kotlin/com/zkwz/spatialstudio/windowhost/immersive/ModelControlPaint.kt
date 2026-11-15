@@ -3,6 +3,7 @@ package com.zkwz.spatialstudio.windowhost
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RadialGradient
@@ -51,11 +52,6 @@ internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: 
     private val edgeHaloAlphasNormal=intArrayOf(32,62,110)
     private val edgeHaloWidthsGrabbed=floatArrayOf(18f,11f,4f)
     private val edgeHaloAlphasGrabbed=intArrayOf(64,108,172)
-    // A handle is a filled capsule with restrained rims, never the corner's wide wrapped stroke.
-    private val handleHaloWidthsNormal=floatArrayOf(4f,1.5f)
-    private val handleHaloAlphasNormal=intArrayOf(62,110)
-    private val handleHaloWidthsGrabbed=floatArrayOf(6f,2.5f)
-    private val handleHaloAlphasGrabbed=intArrayOf(108,172)
     private val edgeStops=FloatArray(9).also {for(i in it.indices)it[i]=i/8f}
     private val baseAlpha=Color.alpha(color)
     private val baseRed=Color.red(color)
@@ -65,10 +61,15 @@ internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: 
         val t=edgeStops[i]*2f-1f
         Color.argb((baseAlpha*(1f-t*t)).toInt(),baseRed,baseGreen,baseBlue)
     }
+    private val edgeGradient=if(edge)LinearGradient(0f,0f,
+        if(appearance==ModelControlAppearance.GLOW_HORIZONTAL)1f else 0f,
+        if(appearance==ModelControlAppearance.GLOW_HORIZONTAL)0f else 1f,
+        edgeProfile,edgeStops,Shader.TileMode.CLAMP)else null
+    private val edgeMatrix=Matrix()
     private var fadeStart=Float.NaN
     private var fadeEnd=Float.NaN
 
-    fun draw(canvas: Canvas,grabbed: Boolean=false,clipStart: Float=0f,clipEnd: Float=1f) {
+    fun draw(canvas: Canvas,grabbed: Boolean=false,clipStart: Float=0f,clipEnd: Float=1f,glowCenter: Float=.5f) {
         if(appearance==ModelControlAppearance.GAZE_DOT) {
             canvas.drawCircle(32f,32f,25f,checkNotNull(halo))
             canvas.drawCircle(32f,32f,11f,white)
@@ -87,17 +88,16 @@ internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: 
         }
         if(edge) {
             val half=if(grabbed).5f else ShellFrameLayout.EDGE_SEGMENT_LENGTH/ShellFrameLayout.EDGE_GLOW_LENGTH/2f
-            val start=(maxOf(clipStart,.5f-half)*64f).coerceIn(0f,64f)
-            val end=(minOf(clipEnd,.5f+half)*64f).coerceIn(0f,64f)
+            val start=(maxOf(clipStart,glowCenter-half)*64f).coerceIn(0f,64f)
+            val end=(minOf(clipEnd,glowCenter+half)*64f).coerceIn(0f,64f)
             if(end>start) {
                 if(start!=fadeStart || end!=fadeEnd) {
                     // Multi-stop sampling of the single-peak 1-t^2 envelope; ends are transparent.
-                    paint.shader=LinearGradient(
-                        if(appearance==ModelControlAppearance.GLOW_HORIZONTAL)start else 32f,
-                        if(appearance==ModelControlAppearance.GLOW_HORIZONTAL)32f else start,
-                        if(appearance==ModelControlAppearance.GLOW_HORIZONTAL)end else 32f,
-                        if(appearance==ModelControlAppearance.GLOW_HORIZONTAL)32f else end,
-                        edgeProfile,edgeStops,Shader.TileMode.CLAMP)
+                    val horizontal=appearance==ModelControlAppearance.GLOW_HORIZONTAL
+                    edgeMatrix.setScale(if(horizontal)end-start else 1f,if(horizontal)1f else end-start)
+                    edgeMatrix.postTranslate(if(horizontal)start else 0f,if(horizontal)0f else start)
+                    checkNotNull(edgeGradient).setLocalMatrix(edgeMatrix)
+                    paint.shader=edgeGradient
                     fadeStart=start;fadeEnd=end
                 }
                 val horizontal=appearance==ModelControlAppearance.GLOW_HORIZONTAL
@@ -120,20 +120,10 @@ internal class ModelControlPaint(contours: List<List<Pair<Float,Float>>>,color: 
             return
         }
         if(handle) {
-            paint.style=Paint.Style.STROKE
-            val widths=if(grabbed)handleHaloWidthsGrabbed else handleHaloWidthsNormal
-            val alphas=if(grabbed)handleHaloAlphasGrabbed else handleHaloAlphasNormal
-            for(i in widths.indices) {
-                paint.strokeWidth=widths[i];paint.alpha=alphas[i]
-                for(path in paths)canvas.drawPath(path,paint)
-            }
-            // A full-bleed pill clips any centred outer stroke, so the restrained halo stays just
-            // inside the silhouette; the core is inset by the same small ratio to expose that rim.
+            // Analytic round caps avoid polygon corners; no halo can inflate this thin handle.
             paint.style=Paint.Style.FILL;paint.alpha=255
-            val core=canvas.save()
-            canvas.scale(.96f,.96f,32f,32f)
-            for(path in paths)canvas.drawPath(path,paint)
-            canvas.restoreToCount(core)
+            val radius=32f*ShellFrameLayout.HANDLE_VISUAL_HEIGHT/ShellFrameLayout.HANDLE_VISUAL_WIDTH
+            canvas.drawRoundRect(0f,0f,64f,64f,radius,32f,paint)
             canvas.restoreToCount(checkpoint)
             return
         }

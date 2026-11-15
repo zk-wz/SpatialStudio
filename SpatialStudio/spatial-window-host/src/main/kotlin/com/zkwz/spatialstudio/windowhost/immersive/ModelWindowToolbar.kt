@@ -35,7 +35,11 @@ internal object ModelWindowChrome {
     const val WIDTH_M=.5474f
     const val HEIGHT_M=WIDTH_M*HEIGHT_DP/WIDTH_DP
     const val TITLE_WIDTH_M=WIDTH_M*224/WIDTH_DP
-    const val GAP_M=.125f // Clears the 6cm band and outer resize grips, including on narrow windows.
+    const val GAP_M=ShellFrameLayout.FRAME_OUTSET // Collapsed pill shares the grid's outer edge line.
+    const val TOP_INSET_M=GAP_M-HEIGHT_M/2f
+    const val PLANE_Z_M=.008f
+    const val TITLE_ORDER=4L
+    const val ACTION_ORDER=5L
     const val HANDLE_ALPHA=.62f
     val HANDLE_COLOR=android.graphics.Color.rgb(216,224,236)
     private val freeMetrics=ModelChromeMetrics(WIDTH_DP,ModelChromePart.entries.associateWith {

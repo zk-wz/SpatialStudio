@@ -1,0 +1,50 @@
+package com.zkwz.spatialstudio.windowhost
+
+import com.zkwz.spatialstudio.runtime.api.WindowId
+import org.junit.Assert.*
+import org.junit.Test
+
+/** Window/local ordering regression specifications; compiled without running tests. */
+class ModelWindowPointerSampleTest {
+    @Test fun openingOverTheGridAndCrossingTitlePartsDoesNotMeanLeavingTheWindow() {
+        val id=WindowId("hover-cycle")
+        val grid=ModelPointerHoverTarget(10,id,chrome=false,control=true)
+        val title=ModelPointerHoverTarget(20,id,chrome=true,control=true)
+        val button=ModelPointerHoverTarget(30,id,chrome=true,control=false)
+        assertTrue("opening can replace the hovered grid",title.continues(grid))
+        assertTrue("moving to a button keeps the same chrome",button.continues(title))
+        assertTrue("moving back keeps the same chrome",title.continues(button))
+        assertTrue("same native control survives proxy Exit",grid.continues(grid))
+        assertFalse("leaving chrome for the grid must end hover",grid.continues(title))
+        assertFalse("another window is a departure",button.copy(window=WindowId("other")).continues(title))
+        assertFalse("an Exit cannot create an initial approach",title.continues(null))
+    }
+
+    @Test fun localPathExitsCannotCloseChromeAfterTheWindowAlreadyObservedTheSamePacket() {
+        val motion=ModelChromeMotion()
+        var expanded=true
+        motion.update(expanded,0,false)
+        // Every physical Window move can be followed by a local path Exit with the same
+        // device, pointer, source and timestamp. Exercise longer than leave + close.
+        for(time in 16L..960L step 16L) {
+            expanded=true
+            val window=ModelWindowPointerSample(7,2,8194,time)
+            if(!window.supersedes(7,2,8194,time))expanded=false
+            val progress=motion.update(expanded,time*1_000_000,false)
+            if(time>=320L)assertEquals("a path Exit must not reverse reveal",1f,progress,0f)
+        }
+        // A genuinely newer packet is still processed, so departure can close the bar.
+        val window=ModelWindowPointerSample(7,2,8194,960)
+        assertFalse(window.supersedes(7,2,8194,976))
+        motion.update(false,976_000_000,false)
+        assertEquals(0f,motion.update(false,976_000_000+ModelChromeMotion.CLOSE_NS,false),0f)
+    }
+
+    @Test fun orderingDoesNotDiscardAnotherDevicePointerOrSourceAndRejectsOlderDuplicates() {
+        val window=ModelWindowPointerSample(7,2,8194,500)
+        assertTrue(window.supersedes(7,2,8194,499))
+        assertFalse(window.supersedes(8,2,8194,500))
+        assertFalse(window.supersedes(7,3,8194,500))
+        assertFalse(window.supersedes(7,2,4098,500))
+    }
+}

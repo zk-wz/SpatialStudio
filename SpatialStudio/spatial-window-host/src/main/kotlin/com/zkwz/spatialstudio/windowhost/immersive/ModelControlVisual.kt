@@ -9,6 +9,7 @@ import kotlin.math.*
 
 internal object ModelControlDimensions {
     const val CORNER_SIZE_M=.064f
+    const val EDGE_SAMPLES=512
 }
 
 /** Normalised visible contours, used by both the control presentation and the group caster. */
@@ -81,7 +82,7 @@ internal object ModelContours {
 /** Unbound GPU resources have no input identity and transfer to exactly one control visual. */
 internal class ModelControlTarget(val appearance: ModelControlAppearance) : AutoCloseable {
     val width=when(appearance) {
-        ModelControlAppearance.GLOW_HORIZONTAL ->512
+        ModelControlAppearance.GLOW_HORIZONTAL ->ModelControlDimensions.EDGE_SAMPLES
         ModelControlAppearance.HANDLE ->256
         // 8:1 matches the 18 x 2.2 cm shared handle, so its end caps stay circular.
         ModelControlAppearance.CAPSULE ->512
@@ -89,7 +90,7 @@ internal class ModelControlTarget(val appearance: ModelControlAppearance) : Auto
         else ->128
     }
     val height=when(appearance) {
-        ModelControlAppearance.GLOW_VERTICAL ->512
+        ModelControlAppearance.GLOW_VERTICAL ->ModelControlDimensions.EDGE_SAMPLES
         ModelControlAppearance.HANDLE,ModelControlAppearance.GAZE_DOT,ModelControlAppearance.CAPSULE ->64
         else ->128
     }
@@ -115,7 +116,7 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
     private val maskPaint=Paint().apply {blendMode=BlendMode.DST_OUT}
     private val controlPaint=ModelControlPaint(contours,color,appearance)
     private data class Frame(val mask: ModelFeatherMask?,val previous: ModelFeatherMask?,val blend: Float,
-        val grabbed: Boolean=false,val clipStart: Float=0f,val clipEnd: Float=1f)
+        val grabbed: Boolean=false,val clipStart: Float=0f,val clipEnd: Float=1f,val glowCenter: Float=.5f)
     @Volatile private var applied: Frame?=null
     @Volatile private var drawn=false
     val prepared get()=drawn
@@ -125,12 +126,12 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
     private val queued=java.util.concurrent.atomic.AtomicBoolean(false)
     init {entity.components.set(VideoComponent(mesh,material));draw(null)}
     fun draw(mask: ModelFeatherMask?,previous: ModelFeatherMask?=null,blend: Float=1f,
-        grabbed: Boolean=false,clipStart: Float=0f,clipEnd: Float=1f) {
+        grabbed: Boolean=false,clipStart: Float=0f,clipEnd: Float=1f,glowCenter: Float=.5f) {
         if(closed)return
         val current=requested
         if(current.mask===mask && current.previous===previous && current.blend==blend &&
-            current.grabbed==grabbed && current.clipStart==clipStart && current.clipEnd==clipEnd) {enqueue();return}
-        requested=Frame(mask,previous,blend,grabbed,clipStart,clipEnd)
+            current.grabbed==grabbed && current.clipStart==clipStart && current.clipEnd==clipEnd && current.glowCenter==glowCenter) {enqueue();return}
+        requested=Frame(mask,previous,blend,grabbed,clipStart,clipEnd,glowCenter)
         enqueue()
     }
     private fun enqueue() {
@@ -153,7 +154,7 @@ internal class ModelControlVisual(private val executor: java.util.concurrent.Exe
         val layer=canvas.saveLayer(0f,0f,width.toFloat(),height.toFloat(),null)
         val normalized=canvas.save()
         canvas.scale(width/64f,height/64f)
-        controlPaint.draw(canvas,frame.grabbed,frame.clipStart,frame.clipEnd)
+        controlPaint.draw(canvas,frame.grabbed,frame.clipStart,frame.clipEnd,frame.glowCenter)
         canvas.restoreToCount(normalized)
         if(mask!=null || frame.previous!=null) {
             maskPaint.shader=maskShader.shader(mask,width.toFloat(),height.toFloat(),previous=frame.previous,blend=frame.blend)

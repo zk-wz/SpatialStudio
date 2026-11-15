@@ -481,7 +481,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     val acceptsContentInput get()=!closed && active && (!host.workspace.state.value.switching || managementBodyVisible)
     fun inputChildOrder(key: Any): Long=panels.entries[key]?.let {1_000_000L+it.order}?:if(key.toString().startsWith("chrome-")) {
         // The full-width title pane is the managed bar background; action rasters stay above it.
-        if(key.toString().startsWith("chrome-title-"))1L else 2L
+        if(key.toString().startsWith("chrome-title-"))ModelWindowChrome.TITLE_ORDER else ModelWindowChrome.ACTION_ORDER
     } else 0L
     fun hostInputEnabled(key: Any,id: WindowId): Boolean {
         if(region.ownsKey(key))return components.exposure(key)==ShellComponentExposure.INTERACTIVE
@@ -839,6 +839,15 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
     private val controlHover=ModelControlHover()
     internal var controlHoverActive=false;private set
     private var mouseEventTimeMillis=0L
+    internal fun clearMouseApproach() {
+        approachMouse=null
+        updateControlHover(null,null,WorkspaceInputSource.POINTER)
+    }
+    internal fun observeMouseApproach(point: Vector3) {
+        approachMouse=point
+        if(host.workspace.inputSource==WorkspaceInputSource.POINTER)
+            updateControlHover(point,head.latestData?.hmdPose?.position,WorkspaceInputSource.POINTER)
+    }
     private fun updateControlHover(point: Vector3?,origin: Vector3?,source: WorkspaceInputSource) {
         val captured=drag?:controlPress?.second
         controlHoverActive=point!=null && origin!=null || captured!=null || controlPress!=null || uiInput.hasCapture || guestPointerCaptured
@@ -849,7 +858,8 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
         }else {controlHover.clear();null}
         windows.values.forEach {window ->
             val control=if(captured?.window===window)captured.control else selected?.takeIf {it.window==window.id}?.control
-            window.hoverControl(control,source==WorkspaceInputSource.SPATIAL)
+            window.hoverControl(control,source==WorkspaceInputSource.SPATIAL,
+                selected?.let {it.window==window.id && it.control==null}==true)
         }
     }
     fun raw(event: PointerEvent,contentEvents: Boolean=true,coordinates: ViewCoordinateSpace=ViewCoordinateSpace.Local) {
@@ -1466,7 +1476,7 @@ internal class ImmersiveScene(val host: SpatialWindowHost, val activity: Compone
                 attachments.entity(key)?.let {panel ->
                     if(mountPanel(key,panel,window.root,window.id))changed+=key
                     if(setPanelVisibility(key,window.chromeVisible))changed+=key
-                    val position=Vector3(ModelWindowChrome.WIDTH_M*partMetrics.offsetDp/ModelWindowChrome.WIDTH_DP,title.centerY,.008f)
+                    val position=Vector3(ModelWindowChrome.WIDTH_M*partMetrics.offsetDp/ModelWindowChrome.WIDTH_DP,title.centerY,ModelWindowChrome.PLANE_Z_M)
                     if(setPanelTransform(panel,position,fittedScale(panel,partWidth,chromeSize.height,
                         ModelWindowChrome.WIDTH_M*partMetrics.widthDp/ModelWindowChrome.WIDTH_DP))) {
                         changed+=key;invalidateMasks()

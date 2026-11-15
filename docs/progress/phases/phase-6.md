@@ -335,8 +335,8 @@
   - 优先级：P1
   - 依赖：P6-039
   - 验收：默认细柄按系统模式互斥：鼠标仅响应鼠标、眼手获权后注视无需点击展开，两种输入共用较慢展开动画，细柄/过渡/展开标题均能连续抓取，首页切页不误展开；置顶及附件隔离羽化，通常稳定位于普通窗之上；仅普通窗明显更近时按双阈值滞回跨层，多个置顶仍按最近聚焦且双向交换平滑，命中一致，取消后恢复普通效果。
-  - 进展：2026-11-05｜用户报告重叠角标同时亮且覆盖拖动条；现统一单目标反馈、拖动条优先及进入窗口归属，失选角标清除残影并退出命中，按下保持原控件。Debug/模块及静态检查通过，保留数据仅安装；未启动或测试，重叠操作及既有置顶层序、距离阈值与过渡待用户复验。
-  - 证据：[角标进入归属](../../research/full-stage-control-input-coverage.md#拖动条优先与重叠角标的进入归属)；[角标交付](../../research/device-validation-phase6.md#full-stage重叠角标与拖动条优先静态修订)；[统一层序与距离例外](../../research/full-stage-window-stacking.md)；[组件设计](../../research/immersive-workspace.md#底部标题条与置顶)；[层序交付](../../research/device-validation-phase6.md#full-stage置顶统一层序与近距离例外静态修订)；[底条交付](../../research/device-validation-phase6.md#full-stage底条统一动画与连续抓取静态修订)
+  - 进展：2026-11-15｜按用户要求标题栏共同中心下移约14.4mm，与距正文50mm的网格外缘线对齐，细柄/展开条、热区、附件及占用共用基准。保留标题优先与实际命中退出/重复包修订，Debug/规格源码编译和模块检查通过；对齐、静止悬停不循环及真正离开收起仍待用户手测，未据本次样式调整补记原故障通过。
+  - 证据：[收起细柄对齐](../../research/full-stage-control-input-coverage.md#2026-11-15-收起细柄与网格外缘对齐)；[静止悬停循环](../../research/full-stage-control-input-coverage.md#2026-11-15-静止标题悬停展开收起循环)；[标题覆盖区优先](../../research/full-stage-control-input-coverage.md#2026-11-15-展开标题覆盖区优先于网格)；[离开后悬停残留](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏离开后悬停残留)；[覆盖网格与捕获端点](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏覆盖网格与捕获端点锁定)；[底栏悬停与细柄修订](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏悬停收起与细柄闪烁)；[角标进入归属](../../research/full-stage-control-input-coverage.md#拖动条优先与重叠角标的进入归属)；[角标交付](../../research/device-validation-phase6.md#full-stage重叠角标与拖动条优先静态修订)；[统一层序与距离例外](../../research/full-stage-window-stacking.md)；[组件设计](../../research/immersive-workspace.md#底部标题条与置顶)；[层序交付](../../research/device-validation-phase6.md#full-stage置顶统一层序与近距离例外静态修订)；[底条交付](../../research/device-validation-phase6.md#full-stage底条统一动画与连续抓取静态修订)
 - [ ] `P6-040` Full常驻面板的官方沉浸场景选择与缓存恢复
   - 状态：进行中
   - 优先级：P1

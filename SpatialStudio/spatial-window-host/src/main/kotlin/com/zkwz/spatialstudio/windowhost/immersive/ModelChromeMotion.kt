@@ -2,7 +2,7 @@ package com.zkwz.spatialstudio.windowhost
 
 import kotlin.math.abs
 
-/** One reveal timeline for both input modes. A captured control keeps its current presentation. */
+/** One reveal timeline. Capture locks a complete form, never a frozen handle/title crossfade. */
 internal class ModelChromeMotion {
     var progress=0f;private set
     private var target=0f
@@ -13,6 +13,9 @@ internal class ModelChromeMotion {
     fun update(expanded: Boolean,now: Long,captured: Boolean): Float {
         val next=if(expanded)1f else 0f
         if(captured) {
+            // Visibility already chose the permanent owner's hit rectangle. Settling a nonzero
+            // reveal to 1 keeps that rectangle, while a resting-handle capture stays exactly 0.
+            progress=if(progress>0f)1f else 0f
             from=progress;target=next;started=now;duration=duration(next)
             return progress
         }
@@ -26,6 +29,7 @@ internal class ModelChromeMotion {
     fun reset() {progress=0f;target=0f;from=0f;started=0L;duration=OPEN_NS}
     companion object {
         const val OPEN_NS=320_000_000L
-        const val CLOSE_NS=200_000_000L
+        const val LEAVE_NS=100_000_000L
+        const val CLOSE_NS=140_000_000L
     }
 }

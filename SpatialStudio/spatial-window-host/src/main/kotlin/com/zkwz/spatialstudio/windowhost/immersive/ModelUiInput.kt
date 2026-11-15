@@ -23,19 +23,34 @@ internal fun modelHostSpatialAction(pressed: Boolean,up: Boolean,held: Boolean):
     pressed && !up -> if(held)MotionEvent.ACTION_MOVE else MotionEvent.ACTION_DOWN
     else -> null
 }
+
+/** A Window packet may reappear as a different local hover action at the SAME event time. */
+internal data class ModelWindowPointerSample(val device: Int,val pointer: Int,val source: Int,val time: Long) {
+    fun supersedes(device: Int,pointer: Int,source: Int,time: Long)=
+        this.device==device && this.pointer==pointer && this.source==source && time<=this.time
+}
+
+/** Actual hit identity, independent of the SDK proxy path that produced a hover Exit. */
+internal data class ModelPointerHoverTarget(val entity: Long,val window: WindowId?,val chrome: Boolean,val control: Boolean) {
+    fun continues(previous: ModelPointerHoverTarget?)=previous!=null &&
+        (entity==previous.entity && control || chrome && window!=null && window==previous.window)
+}
 /** Transport from the ACTUAL Stage hit entity to its own UI; no priority picking or B-to-A retargeting. */
 internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
     private data class PointerOwner(val device: Int,val pointer: Int)
     private class Capture(val device: Int,val source: Int,val target: ModelHostRaster,val spatial: Boolean,
         val pointer: Long,val downTime: Long,val contact: Long,var point: Offset=Offset.Zero)
-    private data class WindowSample(val owner: PointerOwner,val source: Int,val time: Long,val action: Int)
-    private data class PointerSample(val owner: PointerOwner,val point: Vector3)
+    private data class PointerSample(val owner: PointerOwner,val point: Vector3,val target: ModelPointerHoverTarget?)
     private var capture: Capture?=null
     val hasCapture get()=capture!=null || touchpadCapture!=null
     fun capturesChrome(id: WindowId)=capture?.target?.let {it.inputOwner==id && scene.isChromeKey(it.key,id)}==true
+    /** A stationary pointer keeps its actual action leaf open without taking a press capture. */
+    fun hoversChrome(id: WindowId)=hovering?.let {
+        it.inputOwner==id && scene.isChromeKey(it.key,id) && it.visible && scene.rasterInputEnabled(it)
+    }==true
     private var hovering: ModelHostRaster?=null
     private var hoverOwner: PointerOwner?=null
-    private var windowSample: WindowSample?=null
+    private var windowSample: ModelWindowPointerSample?=null
     private data class TouchpadCapture(val owner: PointerOwner,val downTime: Long,val raster: ModelHostRaster?,val guest: ModelWindow?,
         val point: Offset,val window: WindowId?,val owns: Boolean=true,val leasePointer: Long=owner.pointer.toLong())
     private var touchpadCapture: TouchpadCapture?=null
@@ -63,13 +78,14 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // A window-owned packet may also produce a local Compose path Exit. It is not
         // a second physical move/exit and must not erase the accepted window sample.
         val accepted=windowSample
-        if(pointer && native!=null && native.pointerCount>0 && accepted!=null && owner(native)==accepted.owner && native.source==accepted.source &&
+        if(pointer && native!=null && native.pointerCount>0 && accepted!=null &&
             native.actionMasked in listOf(MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE,
                 MotionEvent.ACTION_HOVER_EXIT,MotionEvent.ACTION_MOVE) &&
-            (native.eventTime<accepted.time || native.eventTime==accepted.time && native.actionMasked==accepted.action)) {
+            accepted.supersedes(native.deviceId,native.getPointerId(0),native.source,native.eventTime)) {
             ignoresSourceSample=true;return true
         }
-        if(isPassive && native!!.actionMasked==MotionEvent.ACTION_HOVER_EXIT && hoverOwner!=null && owner(native)!=hoverOwner) {
+        val currentOwner=pointerSample?.owner?:hoverOwner
+        if(isPassive && native!!.actionMasked==MotionEvent.ACTION_HOVER_EXIT && currentOwner!=null && owner(native)!=currentOwner) {
             ignoresSourceSample=true;return true
         }
         val selection=event.changes.any {it.pressed && !it.previousPressed}
@@ -115,6 +131,8 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         val touchpad=native.hasTouchpadScroll() || touchpadCapture?.let {it.owner==owner(native) && it.downTime==native.downTime}==true
         if(dispatching || native.pointerCount==0 || native.buttonState!=0 || capture!=null || !touchpad &&
             native.actionMasked !in listOf(MotionEvent.ACTION_HOVER_ENTER,MotionEvent.ACTION_HOVER_MOVE,MotionEvent.ACTION_HOVER_EXIT,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_SCROLL))return false
+        val currentOwner=pointerSample?.owner?:hoverOwner
+        if(native.actionMasked==MotionEvent.ACTION_HOVER_EXIT && currentOwner!=null && currentOwner!=owner(native))return false
         val windowOffset=Offset(native.rawX-native.x,native.rawY-native.y)
         val calculator=object: PositionCalculator {
             override fun screenToLocal(positionOnScreen: Offset)=positionOnScreen-windowOffset
@@ -140,7 +158,9 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // copy attaches the original MotionEvent using the SDK's public JVM entry point.
         val handled=dispatch(event,ViewCoordinateSpace.Global,passive=true)
         if(!preservedHover)scene.raw(event,contentEvents=false,coordinates=ViewCoordinateSpace.Global)
-        if(handled)windowSample=WindowSample(owner(native),native.source,native.eventTime,native.actionMasked)
+        // Observation owns ordering even when a native frame, rather than a 2D UI, owns the hit.
+        // A later local path Exit cannot undo this already processed physical packet.
+        windowSample=ModelWindowPointerSample(native.deviceId,native.getPointerId(0),native.source,native.eventTime)
         return handled
     }
     /** One authoritative SDK target, retained until this pointer releases even if the hit disappears. */
@@ -299,14 +319,18 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         if(passive && (!lengthSquared.isFinite() || lengthSquared<1e-10f)) {
             preservedHover=true;return hovering!=null
         }
-        if(!scrolling && native.actionMasked!=MotionEvent.ACTION_HOVER_EXIT)
-            pointerSample=PointerSample(pointerOwner,samplePoint)
         val exiting=passive && held==null && native.actionMasked==MotionEvent.ACTION_HOVER_EXIT
         val rayHit=if(held==null || scrolling)scene.entityOnRay(eye,samplePoint)else null
         val nativeTarget=rayHit?.let {scene.rasterByNativeHit(it.getUUID())}
+        val targetWindow=nativeTarget?.inputOwner?:scene.targets[rayHit]?.window?.id
+        val chrome=nativeTarget?.inputOwner?.takeIf {scene.isChromeKey(nativeTarget.key,it)}
+            ?:scene.targets[rayHit]?.takeIf {it.control==ModelControl.DRAG}?.window?.id
+        val hoverTarget=rayHit?.let {ModelPointerHoverTarget(it.getUUID(),targetWindow,chrome!=null,scene.isControl(it))}
+        if(!scrolling && native.actionMasked!=MotionEvent.ACTION_HOVER_EXIT)
+            pointerSample=PointerSample(pointerOwner,samplePoint,hoverTarget)
         if(touchpad && dispatchTouchpad(native,eye,samplePoint,nativeTarget))return true
         if(exiting) {
-            // The disabled SDK proxy/local hit path can exit while the actual Stage leaf
+            // A Window or local SDK proxy path can exit while the actual Stage leaf
             // is still under the pointer. Only geometry can confirm that departure;
             // never enter a new target in response to an Exit, or invent an idle Move.
             val current=hovering
@@ -314,11 +338,23 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
                 scene.rasterInputEnabled(current) &&
                 rayHit?.let {scene.rasterByNativeHit(it.getUUID())}===current) {
                 current.hit(eye,samplePoint)?.let {
-                    current.hoverPosition=it;preservedHover=true;return true
+                    current.hoverPosition=it;scene.observeMouseApproach(samplePoint);preservedHover=true;return true
                 }
+            }
+            // Native controls have no UI raster. Preserve only an existing pointer's
+            // actual control/chrome continuity; an Exit cannot invent a new UI hover.
+            val previous=pointerSample
+            if(previous!=null && previous.owner==pointerOwner && hoverTarget?.continues(previous.target)==true) {
+                // Open chrome can cover the previous grid hit, replace a carved collider,
+                // or hand over between title and buttons within the same semantic window.
+                // Keep real geometric approach; Exit still cannot enter a different 2D UI.
+                if(hovering!==nativeTarget)leave()
+                scene.observeMouseApproach(samplePoint)
+                preservedHover=true;return hovering!=null
             }
             val leaving=hovering!=null
             pointerSample=null
+            scene.clearMouseApproach()
             leave()
             return leaving
         }
@@ -339,11 +375,14 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
             return true
         }
         if(!picked.visible || picked.inputView?.isAttachedToWindow!=true) {cancel();return true}
+        // A valid hit on a different leaf already ends the previous hover, even if the
+        // new leaf cannot yet map its pixels. UI transport cannot veto pointer movement.
+        if(held==null && hovering!==picked)leave()
         fun pixel(p: com.pico.spatial.ui.geometry.Offset3D): Offset? {
             return picked.hit(eye,if(scrolling)samplePoint else point(p),false)
         }
         val current=event.changes.map {pixel(it.position3d())?:run {
-            if(passive) {preservedHover=true;return hovering!=null}
+            if(passive)return hovering!=null
             cancel();return true
         }}
         if(down && capture==null) {
@@ -566,6 +605,7 @@ internal class ModelUiInput(private val scene: ImmersiveScene): AutoCloseable {
         // Retire all owned state BEFORE calling a View. Its focus/disposal callbacks
         // may re-enter cancel/retire; they must not redispatch or recycle this event.
         capture=null;hovering=null;hoverOwner=null;windowSample=null;pointerSample=null;touchpadCapture=null
+        scene.clearMouseApproach()
         scene.memberClick.cancelAll()
         if(held!=null)scene.inputContact(if(held.spatial)"host_spatial" else "host_mouse","terminal",
             held.contact,held.pointer,held.target.inputOwner,mapOf("cancelled" to "true","reason" to "global_cancel"))
