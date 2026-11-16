@@ -535,14 +535,13 @@ object DebugModelWorkspace {
     }
 
     fun capture(host: SpatialWindowHost,id: String,panel: String?,file: java.io.File,complete: (JSONObject)->Unit) {
-        if(id=="shell-gaze-appearance" || id=="shell-edge-appearance") {
+        if(id=="shell-gaze-appearance") {
             val scene=host.workspace.presenter as? ImmersiveScene
             if(scene==null) {complete(JSONObject().put("result","no_scene"));return}
             val entity=com.pico.spatial.core.ecs.Entity().also {scene.owner.addChild(it);it.enabled=false}
-            val gaze=id=="shell-gaze-appearance"
-            val appearance=if(gaze)ModelControlAppearance.GAZE_DOT else ModelControlAppearance.GLOW_HORIZONTAL
+            val appearance=ModelControlAppearance.GAZE_DOT
             val visual=ModelControlVisual(scene.occlusion.controlExecutor,entity,scene.resources.controlSquareMesh(.016f),scene.resources.takeControlTarget(appearance),
-                if(gaze)emptyList()else ModelContours.edgeHorizontal,android.graphics.Color.WHITE,appearance)
+                emptyList(),android.graphics.Color.WHITE,appearance)
             visual.captureFrame {bitmap,code ->
                 try {
                     check(code==android.view.PixelCopy.SUCCESS && bitmap!=null)

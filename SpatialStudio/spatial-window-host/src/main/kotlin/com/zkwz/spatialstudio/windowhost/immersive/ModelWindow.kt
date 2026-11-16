@@ -39,8 +39,7 @@ internal class ModelResources : AutoCloseable {
         setBaseColorTexture(cursorTexture);setCullingMode(MaterialCullingMode.NONE);setDepthTest(false);setDepthWrite(false);toGlobal()
     }
     private val spareControls=ArrayDeque<ModelControlTarget>()
-    private val warmControlTypes=arrayOf(ModelControlAppearance.GLOW_CORNER,
-        ModelControlAppearance.GLOW_HORIZONTAL,ModelControlAppearance.GLOW_VERTICAL)
+    private val warmControlTypes=arrayOf(ModelControlAppearance.GLOW_CORNER)
     val spareControlCount get()=spareControls.size
     fun prepareControlStep(): Boolean {
         val type=warmControlTypes.firstOrNull {appearance ->spareControls.none {it.appearance==appearance}}?:return false
@@ -514,7 +513,7 @@ internal class ModelWindow(
             // This frame really belongs to the surface already on screen; it is the committed boundary.
             if(hostContent==null) {
                 val active=activeTarget
-                val viewport=androidx.compose.ui.unit.IntRect(contentLeft,contentTop,contentWidth,contentHeight)
+                val viewport=modelContentViewport(contentLeft,contentTop,contentWidth,contentHeight)
                 val valid=contentWidth>0 && contentHeight>0 && contentLeft>=0 && contentTop>=0
                 if(active!=null && valid && (viewport!=committedViewport || committedContent==null)) {
                     committedViewport=viewport
@@ -536,7 +535,7 @@ internal class ModelWindow(
         pendingTarget=null
         activeTarget?.let {retired += it to (frameNumber+2)}
         activeTarget=target
-        committedViewport=androidx.compose.ui.unit.IntRect(contentLeft,contentTop,contentWidth,contentHeight)
+        committedViewport=modelContentViewport(contentLeft,contentTop,contentWidth,contentHeight)
         // A frame that commits after a failed request is the real size; it can never certify the request earlier.
         if(target.geometry.revision>geometry.revision)
             sizing=sizing.copy(width=target.geometry.widthPx,height=target.geometry.heightPx)
@@ -621,6 +620,9 @@ internal class ModelWindow(
         committedViewportValue=committedViewport
         committedGeometry=geometry
         committedContentGeometry=contentGeometry
+        // A completed client/desktop resize must not become the next manual gesture's target.
+        // A newer request can coexist with a frame from the currently visible Surface.
+        if(requestedGeometry===target.geometry)requestedGeometry=null
     }
     /**
      * A failed or partial size transaction must keep the real committed boundary. The repair plan
@@ -731,6 +733,7 @@ internal class ModelWindow(
         draggingCollapsedHandle=control==ModelControl.DRAG && collapsedHandle
         resizeStart=if(control.isMove)null else geometry to root.components.get<TransformComponent>()!!.position
         resizeControl=control.takeIf {it.isResize}
+        if(control.isResize)requestedGeometry=null
         resizeDelta=Vector3.ZERO;proposed=null;finalRequested=false
         val transform=checkNotNull(root.components.get<TransformComponent>())
         gesturePlane=if(mouse && control.isResize && pointerStart!=null && viewer!=null)
@@ -946,7 +949,17 @@ internal class ModelWindow(
                 else resize(sizing.copy(width=requested.widthPx,height=requested.heightPx))
             }
             else if(attachedTarget===activeTarget && pendingTarget==null &&
-                activeTarget?.geometry?.let {it.widthPx==requested.widthPx && it.heightPx==requested.heightPx}==true)resizeMotion.frame(pendingTicket,time)
+                activeTarget?.geometry?.let {it.widthPx==requested.widthPx && it.heightPx==requested.heightPx}==true) {
+                // Reusing real committed pixels also reuses their visible body boundary. The
+                // pointer draft must never survive as an unrelated frame around this Surface.
+                val active=checkNotNull(activeTarget)
+                applyCommittedGeometry(active)
+                promoteCommitted(active)
+                requestedGeometry=null
+                commitFreeLayoutIfResized()
+                layout();scene.invalidateMasks()
+                resizeMotion.frame(pendingTicket,time)
+            }
             else scene.host.resizeWindow(id,requested.widthPx,requested.heightPx)
             finalRequested=false
         }
@@ -980,6 +993,9 @@ internal class ModelWindow(
             // non-cancelled change becomes the saved free preference; quantization, an accepted
             // request and a cancellation never do.
             previewLatest()
+            // The final pointer draft belongs to this resize, regardless of any earlier automatic
+            // client resize. Desktop transactions set their own requested geometry separately.
+            requestedGeometry=geometry
             val startGeometry=resizeStart?.first
             val userResize=!resizeCancelled && startGeometry!=null &&
                 (geometry.widthPx!=startGeometry.widthPx || geometry.heightPx!=startGeometry.heightPx)

@@ -77,27 +77,17 @@ internal object ShellFrameLayout {
     const val CORNER_HIT_SIZE=.080f
     const val EDGE_DEPTH=.060f
     const val FRAME_OUTSET=.050f
-    const val EDGE_SEGMENT_LENGTH=.18f
-    const val EDGE_DOT_COLUMNS=6
-    const val EDGE_GLOW_COLUMNS=10
-    const val EDGE_GLOW_LENGTH=EDGE_SEGMENT_LENGTH*(EDGE_GLOW_COLUMNS+1)/(EDGE_DOT_COLUMNS+1)
     const val CORNER_VERTEX_OFFSET=.010f
     const val CORNER_RESERVE=.006f
     /** Extra clearance so a soft glow never touches the nominal gap. */
     const val VISIBLE_GLOW_MARGIN=.002f
     const val CONTROL_REVEAL_RADIUS_M=.095f
     const val CORNER_EDGE_HANDOFF_M=.060f
-    const val CORNER_ORDER=3L // Open chrome owns overlaps; exposed corners remain above the grid.
+    const val CORNER_ORDER=3L // Open chrome owns overlaps with exposed corners.
 
     val cornerControls=listOf(ModelControl.RESIZE_TOP_LEFT,ModelControl.RESIZE_TOP_RIGHT,
         ModelControl.RESIZE_LEFT,ModelControl.RESIZE_RIGHT)
 
-    /** Outermost drawn point of a vertical edge contour, in its own normalised band coordinates. */
-    private val edgeOuterNormalised: Float by lazy {
-        var result = 0f
-        for (shape in ModelContours.edgeVertical) for (point in shape) result = max(result, point.first)
-        result
-    }
     /** Outermost drawn point of a corner contour, in metres from the corner glyph centre. */
     private val cornerOuterM: Float by lazy {
         var result = 0f
@@ -115,7 +105,7 @@ internal object ShellFrameLayout {
     fun visibleHorizontalBounds(widthM: Float, fixed: Boolean): ClosedFloatingPointRange<Float> {
         require(widthM > 0f)
         val hw = widthM / 2f
-        var outer = hw + EDGE_DEPTH / 2f + (edgeOuterNormalised - .5f) * EDGE_DEPTH
+        var outer = hw
         if (!fixed) outer = max(outer, hw + FRAME_OUTSET - CORNER_VERTEX_OFFSET + cornerOuterM)
         val bound = outer + VISIBLE_GLOW_MARGIN
         return -bound..bound
@@ -150,51 +140,11 @@ internal object ShellFrameLayout {
             handle.centerX+HANDLE_VISUAL_WIDTH/2f,handle.centerY+HANDLE_VISUAL_HEIGHT/2f)
         return ShellFrameMetrics(widthM,heightM,handle,handleVisual,edges,corners,visuals)
     }
-    /**
-     * A bounded visible patch of a window-fixed lattice. Switching patches reveals other cells;
-     * it must not translate the dots with the pointer, including when clamped near either corner.
-     */
-    fun edgeSegmentCenter(lengthM: Float,alongM: Float): Float {
-        val segment=min(lengthM,EDGE_SEGMENT_LENGTH)
-        val pitch=EDGE_SEGMENT_LENGTH/(EDGE_DOT_COLUMNS+1)
-        val reach=floor((lengthM-segment)/(2f*pitch))
-        return round(alongM/pitch).coerceIn(-reach,reach)*pitch
-    }
-
-    /** Continuous envelope over a tile whose dot phase stays fixed in window coordinates. */
-    fun edgeGlowCenter(lengthM: Float,alongM: Float,tileCenterM: Float): Float {
-        val reach=(lengthM-min(lengthM,EDGE_SEGMENT_LENGTH))/2f
-        return .5f+(alongM.coerceIn(-reach,reach)-tileCenterM)/EDGE_GLOW_LENGTH
-    }
-
-    /** Spatial handoff starts gently at discovery and finishes closer to the corner hit. */
+    /** Corner discovery starts gently and reaches full strength closer to its hit. */
     fun cornerHandoff(distanceM: Float): Float {
         val t=((CONTROL_REVEAL_RADIUS_M-distanceM)/(CONTROL_REVEAL_RADIUS_M-CORNER_EDGE_HANDOFF_M)).coerceIn(0f,1f)
         return t*t*(3f-2f*t)
     }
-
-    /** One discovered edge; retain the last side within 8mm of the nearest-distance boundary. */
-    fun edgeAt(metrics: ShellFrameMetrics,x: Float,y: Float,z: Float,previous: ModelControl?,actual: ModelControl?): ModelControl? {
-        val limit=CONTROL_REVEAL_RADIUS_M*CONTROL_REVEAL_RADIUS_M
-        actual?.let {control ->if(metrics.edges[control]?.distanceSquared(x,y,z)?.let {it<limit}==true)return control}
-        var next: ModelControl?=null
-        var nearest=limit
-        for((control,rect)in metrics.edges) {
-            val d=rect.distanceSquared(x,y,z)
-            if(d<nearest) {nearest=d;next=control}
-        }
-        if(next==null)return null
-        previous?.let {control ->metrics.edges[control]?.let {rect ->
-            val d=rect.distanceSquared(x,y,z)
-            if(d<limit && sqrt(d)<=sqrt(nearest)+.008f)return control
-        }}
-        return next
-    }
-
-    /** Canvas Y points down; the bottom and left visuals are rotated by 180 degrees. */
-    fun edgeTextureCoordinate(control: ModelControl,value: Float): Float =
-        if(control==ModelControl.MOVE_BOTTOM || control==ModelControl.MOVE_RIGHT)1f-value else value
-
 
     /** Nearest corner in the same discovery volume used to light its glyph, not just its hit rect. */
     fun cornerAt(metrics: ShellFrameMetrics,x: Float,y: Float,z: Float=0f,radiusM: Float=0f): ModelControl? {
@@ -271,13 +221,6 @@ internal object ShellFrameLayout {
 }
 
 /**
- * Only the edge dot border follows the damped point; every element highlight (corner, drag handle)
- * uses the real hit, so the previously highlighted element never stays lit behind the gaze.
- */
-internal fun frameHighlightPoint(control: ModelControl,corner: Boolean,raw: Vector3?,damped: Vector3?): Vector3? =
-    if(corner || control==ModelControl.DRAG) raw else damped ?: raw
-
-/**
  * Owns every frame affordance of one window: hit entities, GPU glyphs, occlusion participants,
  * hover targeting, sorters and the transparent Surface-free presentation. Content surfaces and
  * resize tickets stay in [ModelWindow].
@@ -286,7 +229,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     private val scene get()=window.scene
     private val executor get()=scene.occlusion.controlExecutor
 
-    private class Part(val control: ModelControl,val hit: Entity,val visual: Entity,
+    private class Part(val control: ModelControl,val hit: Entity,val visual: Entity?,
         val occlusion: ModelOcclusionVisual,val contours: List<List<Pair<Float,Float>>>,val order: Long,
         val baseAlpha: Float,val corner: Boolean,val visualWidth: Float,val visualHeight: Float,val focusGain: Float,
         val color: Int,val appearance: ModelControlAppearance) {
@@ -294,7 +237,6 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         val visualGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
         var hitGeometry=ModelGeometry(64,64,1,visualWidth,visualHeight)
         var alpha=baseAlpha
-        var edgeAlpha=baseAlpha
         var focus=1f
         var state=if(baseAlpha>0f) ShellOverlayState.AVAILABLE else ShellOverlayState.HIDDEN
         var baseScaleX=1f
@@ -304,9 +246,6 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         var appliedFocusY=-1f
         var occlusionOn=baseAlpha>0f
         var exposure=ShellComponentExposure.NONE
-        var clipStart=0f
-        var clipEnd=1f
-        var glowCenter=.5f
         var hitLease: AutoCloseable?=null
         var occlusionLease: AutoCloseable?=null
         var drawLease: AutoCloseable?=null
@@ -320,20 +259,12 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     private var dragRect: ShellFrameRect?=null
     private var metrics: ShellFrameMetrics?=null
     private var hoveredControl: ModelControl?=null
-    private var edgeOwner: ModelControl?=null
+    private var inputSource: WorkspaceInputSource?=null
     private var cornerOwner: ModelControl?=null
     private var cornerMix=0f
     private var proximity: Vector3?=null
-    private var visualPoint: Vector3?=null
-    private var visualGoal: Vector3?=null
-    private var visualVelocity=Vector3.ZERO
-    private var candidatePoint: Vector3?=null
-    private var candidateSince=0L
-    private var visualTime=0L
-    private var visualSource: WorkspaceInputSource?=null
     private var heldPoint: Vector3?=null
     private var heldControl: ModelControl?=null
-    private var visualMoved=false
     private var controlTime=0L
     private var started=false
     private var closed=false
@@ -356,7 +287,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     private val highlightState=mutableFloatStateOf(0f)
     val persistentHandleHighlight: Float get()=highlightState.floatValue
     /** Every role but the persistent workbench and managed members still submits its own GPU leaf. */
-    private fun ownVisual(p: Part)=!(p.control==ModelControl.DRAG && (window.persistent || window.managed))
+    private fun ownVisual(p: Part)=p.visual!=null && !(p.control==ModelControl.DRAG && (window.persistent || window.managed))
 
     init {
         // The persistent capsule is already painted by the title raster; only its brightness moves.
@@ -364,10 +295,10 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
             if(window.persistent) 0f else .62f,false,1,
             ModelContours.pill(ShellFrameLayout.HANDLE_VISUAL_HEIGHT/(2f*ShellFrameLayout.HANDLE_VISUAL_WIDTH)),
             ModelWindowChrome.HANDLE_COLOR,1.08f)
-        add(ModelControl.MOVE_TOP,1f,1f,0f,false,-1,ModelContours.edgeHorizontal,EDGE_COLOR,1f)
-        add(ModelControl.MOVE_BOTTOM,1f,1f,0f,false,-1,ModelContours.edgeHorizontal,EDGE_COLOR,1f)
-        add(ModelControl.MOVE_LEFT,1f,1f,0f,false,-1,ModelContours.edgeVertical,EDGE_COLOR,1f)
-        add(ModelControl.MOVE_RIGHT,1f,1f,0f,false,-1,ModelContours.edgeVertical,EDGE_COLOR,1f)
+        add(ModelControl.MOVE_TOP,1f,1f,0f,false,-1,emptyList(),Color.TRANSPARENT,1f)
+        add(ModelControl.MOVE_BOTTOM,1f,1f,0f,false,-1,emptyList(),Color.TRANSPARENT,1f)
+        add(ModelControl.MOVE_LEFT,1f,1f,0f,false,-1,emptyList(),Color.TRANSPARENT,1f)
+        add(ModelControl.MOVE_RIGHT,1f,1f,0f,false,-1,emptyList(),Color.TRANSPARENT,1f)
         for(control in ShellFrameLayout.cornerControls) {
             val side=if(control.resizeX<0) -1 else 1
             val top=control.resizeY>0
@@ -379,26 +310,23 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     private fun add(control: ModelControl,visualWidth: Float,visualHeight: Float,baseAlpha: Float,corner: Boolean,
         order: Long,contours: List<List<Pair<Float,Float>>>,color: Int,focusGain: Float) {
         val hit=Entity();window.root.addChild(hit)
-        val visual=Entity();window.root.addChild(visual)
+        // Edges retain their existing move hit regions without a visual Entity or GPU target.
+        val visual=if(contours.isEmpty())null else Entity().also {window.root.addChild(it)}
         hit.components.set(InteractableComponent())
         scene.targets[hit]=ModelHit(window,control)
-        visual.components.set(OpacityControllerComponent(baseAlpha))
+        visual?.components?.set(OpacityControllerComponent(baseAlpha))
         val appearance=when(control) {
             ModelControl.DRAG ->ModelControlAppearance.HANDLE
-            ModelControl.MOVE_TOP,ModelControl.MOVE_BOTTOM ->ModelControlAppearance.GLOW_HORIZONTAL
-            ModelControl.MOVE_LEFT,ModelControl.MOVE_RIGHT ->ModelControlAppearance.GLOW_VERTICAL
             else ->ModelControlAppearance.GLOW_CORNER
         }
         // A hidden affordance keeps its real hit leaf but must not submit an invisible GPU leaf.
-        visual.enabled=baseAlpha>0f
+        visual?.enabled=baseAlpha>0f
         parts+=Part(control,hit,visual,ModelOcclusionVisual(),contours,order,baseAlpha,corner,
             visualWidth,visualHeight,focusGain,color,appearance)
     }
 
-    /** Static baseline of a corner while the region is arranging; tunable visual default. */
+    /** Static baseline of a corner while the region is arranging. */
     private val ARRANGE_CORNER_ALPHA=.62f
-    /** Sustained dot-border baseline for the one focused managed member. */
-    private val ARRANGE_EDGE_ALPHA=.42f
     private var arrangeFocus=false
 
     private fun part(control: ModelControl)=parts.firstOrNull {it.control==control}
@@ -441,17 +369,18 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         }
         if(exposure==ShellComponentExposure.NONE) {
             scene.targets.remove(p.hit)
-            p.visual.enabled=false;p.occlusionOn=false;p.alpha=0f;p.edgeAlpha=0f
+            p.visual?.enabled=false;p.occlusionOn=false;p.alpha=0f
             p.appliedOpacity=-1f;p.appliedFocusX=-1f;p.appliedFocusY=-1f
             p.occlusionLease?.close();p.occlusionLease=null
             p.drawLease?.close();p.drawLease=null
             // The GPU leaf is retired here; close() later only sees the released null reference.
             p.gpu?.close();p.gpu=null
-            if(!ownVisual(p))highlightState.floatValue=0f
+            if(p.control==ModelControl.DRAG && !ownVisual(p))highlightState.floatValue=0f
         } else if(ownVisual(p)) {
+            val visual=checkNotNull(p.visual)
             if(p.occlusionLease==null)p.occlusionLease=scene.occlusion.register("frame-occ-${p.control.name}-${window.id.raw}",window.id,window.id,
-                p.visual,{p.visualGeometry},{!closed && p.occlusionOn && movable()},p.occlusion,caster=false,receiver=true,contours=p.contours)
-            if(p.drawLease==null)p.drawLease=scene.drawLayers.register(p.visual,window.id,{if(p.visual.enabled)p.visualGeometry else null}) {order(p)}
+                visual,{p.visualGeometry},{!closed && p.occlusionOn && movable()},p.occlusion,caster=false,receiver=true,contours=p.contours)
+            if(p.drawLease==null)p.drawLease=scene.drawLayers.register(visual,window.id,{if(visual.enabled)p.visualGeometry else null}) {order(p)}
         }
         layout()
     }
@@ -506,16 +435,13 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         val target=part?:return
         val drawn=visualRect?:rect
         target.hitGeometry=ModelGeometry(64,64,1,rect.width,rect.height)
-        val horizontal=target.control==ModelControl.MOVE_TOP || target.control==ModelControl.MOVE_BOTTOM
-        val vertical=target.control==ModelControl.MOVE_LEFT || target.control==ModelControl.MOVE_RIGHT
-        target.baseScaleX=(if(horizontal)ShellFrameLayout.EDGE_GLOW_LENGTH else drawn.width)/target.visualWidth
-        target.baseScaleY=(if(vertical)ShellFrameLayout.EDGE_GLOW_LENGTH else drawn.height)/target.visualHeight
+        target.baseScaleX=drawn.width/target.visualWidth
+        target.baseScaleY=drawn.height/target.visualHeight
         val depth=if(target.control==ModelControl.DRAG && chromeExpanded)ModelWindowChrome.PLANE_Z_M else 0f
         target.hit.components.get<TransformComponent>()!!.position=Vector3(rect.centerX,rect.centerY,depth)
-        val visual=target.visual.components.get<TransformComponent>()!!
+        val visual=target.visual?.components?.get<TransformComponent>()?:return
         visual.position=Vector3(corner?.centerX?:drawn.centerX,corner?.centerY?:drawn.centerY,.004f)
-        visual.eulerAngles=EulerAngles(0f,0f,corner?.rotationDeg?:
-            if(target.control==ModelControl.MOVE_BOTTOM || target.control==ModelControl.MOVE_LEFT)180f else 0f)
+        visual.eulerAngles=EulerAngles(0f,0f,corner?.rotationDeg?:0f)
         visual.scaleVector=Vector3(target.baseScaleX,target.baseScaleY,1f)
         target.appliedFocusX=target.baseScaleX
         target.appliedFocusY=target.baseScaleY
@@ -553,106 +479,12 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         proximity=point
     }
 
-    /**
-     * Mouse border feedback follows quickly; spatial samples retain their saccade rejection and
-     * damped follow. Raw proximity still owns input, hit testing and discrete element highlights.
-     */
-    private fun sampleVisualPoint(now: Long) {
-        val raw=proximity
-        val source=scene.host.workspace.inputSource
-        if(visualSource!=null && visualSource!=source) {edgeOwner=null;cornerOwner=null;cornerMix=0f}
-        if(raw==null) {
-            visualPoint=null;visualGoal=null;candidatePoint=null;visualVelocity=Vector3.ZERO;visualTime=0L
-            visualSource=source
-            return
-        }
-        if(visualSource!=source || visualTime==0L) {
-            visualSource=source;visualPoint=raw;visualGoal=null;candidatePoint=raw;candidateSince=now
-            visualVelocity=Vector3.ZERO;visualTime=now
-            return
-        }
-        if(source==WorkspaceInputSource.POINTER) {
-            // Mouse packets have no saccades to reject. Consume only the latest real point on
-            // the existing display frame and settle quickly without extrapolating input.
-            val dt=((now-visualTime).coerceAtLeast(0)/1_000_000_000f).coerceAtMost(.05f)
-            visualTime=now
-            val current=visualPoint?:raw
-            val decay=exp(-dt/POINTER_FOLLOW_SECONDS)
-            val dx=(current.x-raw.x)*decay;val dy=(current.y-raw.y)*decay;val dz=(current.z-raw.z)*decay
-            visualPoint=if(abs(dx)+abs(dy)+abs(dz)<.00025f)raw else Vector3(raw.x+dx,raw.y+dy,raw.z+dz)
-            return
-        }
-        val candidate=candidatePoint
-        if(candidate==null || distance(raw,candidate)>.04f) {
-            candidatePoint=raw;candidateSince=now
-        } else if(now-candidateSince>=VISUAL_DWELL_NS) {
-            visualGoal=raw
-        }
-        val goal=visualGoal
-        if(goal==null) {
-            // First sighting: show the point where it is, then smooth later corrections.
-            visualPoint=raw;visualTime=now
-            return
-        }
-        val dt=if(visualTime==0L)0f else ((now-visualTime).coerceAtLeast(0)/1_000_000_000f).coerceAtMost(.05f)
-        visualTime=now
-        val current=visualPoint
-        if(current==null || dt==0f) {
-            visualPoint=goal;visualVelocity=Vector3.ZERO
-            return
-        }
-        val dx=current.x-goal.x;val dy=current.y-goal.y;val dz=current.z-goal.z
-        val decay=exp(-VISUAL_OMEGA*dt)
-        val stepX=(visualVelocity.x+VISUAL_OMEGA*dx)*dt
-        val stepY=(visualVelocity.y+VISUAL_OMEGA*dy)*dt
-        val stepZ=(visualVelocity.z+VISUAL_OMEGA*dz)*dt
-        val nx=goal.x+(dx+stepX)*decay
-        val ny=goal.y+(dy+stepY)*decay
-        val nz=goal.z+(dz+stepZ)*decay
-        visualVelocity=Vector3(
-            (visualVelocity.x-VISUAL_OMEGA*stepX)*decay,
-            (visualVelocity.y-VISUAL_OMEGA*stepY)*decay,
-            (visualVelocity.z-VISUAL_OMEGA*stepZ)*decay)
-        visualPoint=if(abs(nx-goal.x)+abs(ny-goal.y)+abs(nz-goal.z)<.0005f) goal else Vector3(nx,ny,nz)
-    }
-
-    private fun distance(a: Vector3,b: Vector3): Float {
-        val dx=a.x-b.x;val dy=a.y-b.y;val dz=a.z-b.z
-        return sqrt(dx*dx+dy*dy+dz*dz)
-    }
-
     private fun reveal(p: Part,grabbed: Boolean): Float {
-        val point=(if(grabbed) heldPoint else frameHighlightPoint(p.control,p.corner,proximity,visualPoint)) ?: return if(grabbed)1f else 0f
+        val point=(if(grabbed) heldPoint else proximity) ?: return if(grabbed)1f else 0f
         val m=metrics?:return 0f
-        val rect=if(p.control==ModelControl.DRAG)dragRect?:m.handle else m.edges[p.control]?:m.corners[p.control]?:return 0f
+        val rect=if(p.control==ModelControl.DRAG)dragRect?:m.handle else m.corners[p.control]?:return 0f
         val distance=sqrt(rect.distanceSquared(point.x,point.y,point.z))
         val amount=(1f-distance/ShellFrameLayout.CONTROL_REVEAL_RADIUS_M).coerceIn(0f,1f)
-        if(amount>0f && p.control in m.edges) {
-            val transform=checkNotNull(p.visual.components.get<TransformComponent>())
-            val horizontal=p.control==ModelControl.MOVE_TOP || p.control==ModelControl.MOVE_BOTTOM
-            val length=if(horizontal)rect.width else rect.height
-            val x=if(horizontal)ShellFrameLayout.edgeSegmentCenter(length,point.x)else rect.centerX
-            val y=if(horizontal)rect.centerY else ShellFrameLayout.edgeSegmentCenter(length,point.y)
-            val old=transform.position
-            val centre=if(horizontal)x else y
-            val along=if(horizontal)point.x else point.y
-            val focus=ShellFrameLayout.edgeGlowCenter(length,along,centre)
-            // One texel is enough to represent the glow's position; identical requests reuse
-            // the committed texture once the pointer settles.
-            val samples=ModelControlDimensions.EDGE_SAMPLES.toFloat()
-            p.glowCenter=round(ShellFrameLayout.edgeTextureCoordinate(p.control,focus)*samples)/samples
-            val middle=if(horizontal)rect.centerX else rect.centerY
-            val low=middle-length/2f
-            val high=middle+length/2f
-            val start=((low-centre)/ShellFrameLayout.EDGE_GLOW_LENGTH+.5f).coerceIn(0f,1f)
-            val end=((high-centre)/ShellFrameLayout.EDGE_GLOW_LENGTH+.5f).coerceIn(0f,1f)
-            val first=ShellFrameLayout.edgeTextureCoordinate(p.control,start)
-            val last=ShellFrameLayout.edgeTextureCoordinate(p.control,end)
-            p.clipStart=min(first,last);p.clipEnd=max(first,last)
-            if(abs(old.x-x)>.0005f || abs(old.y-y)>.0005f) {
-                transform.position=Vector3(x,y,old.z);visualMoved=true
-            }
-        }
         return if(grabbed)1f else amount*amount*(3f-2f*amount)
     }
 
@@ -661,7 +493,8 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     /** Runs on the presentation frame, before any content or ticket early-out in the caller. */
     fun tick(now: Long,dragging: Boolean,active: ModelControl?) {
         if(closed)return
-        sampleVisualPoint(now)
+        val source=scene.host.workspace.inputSource
+        if(inputSource!=source) {inputSource=source;cornerOwner=null;cornerMix=0f}
         val confirmed=scene.confirmedControl(window.id)?:active?.takeIf {dragging}
         val chromeOwnsPoint=window.chromeVisible && (hoveredControl==ModelControl.DRAG || scene.uiInput.hoversChrome(window.id) ||
             proximity?.let {point ->chromeBounds?.contains(point.x,point.y)}==true)
@@ -672,7 +505,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         val resizable=movable && (window.canResize || dragging && active?.isResize==true)
         val arranging=window.managed && scene.shell.desktop.state.value.arranging
         arrangeFocus=arranging && scene.shell.desktop.state.value.selected==window.id
-        // Raw proximity owns the corner immediately; the visual edge yields through a short fade.
+        // Corner discovery continues to use the current real proximity sample.
         val onlyCorner=if(!resizable || chromeOwnsPoint && confirmed==null)null else hoveredControl?.takeIf {it.isResize}?:proximity?.let {point ->
             metrics?.let {ShellFrameLayout.cornerAt(it,point.x,point.y,point.z,ShellFrameLayout.CONTROL_REVEAL_RADIUS_M)}
         }
@@ -684,29 +517,23 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         if(onlyCorner!=null && cornerOwner!=onlyCorner) {cornerOwner=onlyCorner;cornerMix=0f}
         cornerMix=approach(cornerMix,cornerGoal,dt,.055f,.001f)
         if(onlyCorner==null && cornerMix==0f)cornerOwner=null
-        val point=proximity
-        if(point!=null && !chromeOwnsPoint)metrics?.let {ShellFrameLayout.edgeAt(it,point.x,point.y,point.z,edgeOwner,hoveredControl)}?.let {edgeOwner=it}
         var masksDirty=false
-        visualMoved=false
         for(p in parts) {
+            if(p.visual==null)continue
             val grabbed=(dragging && active==p.control) || confirmed==p.control
-            val edge=!p.corner && p.control!=ModelControl.DRAG
-            val inactiveEdge=edge && p.control!=edgeOwner && !grabbed
             val discoverySuppressed=confirmed==null && p.control!=ModelControl.DRAG &&
                 cornerOwner!=null && p.control!=cornerOwner && !grabbed
-            // A corner owns the border highlight, not the resting bottom handle's visibility.
+            // A discovered corner does not suppress the resting bottom handle.
             val suppressed=if(confirmed!=null)p.control!=confirmed else
-                chromeOwnsPoint && p.control!=ModelControl.DRAG || !arranging && (discoverySuppressed && !edge || inactiveEdge)
+                chromeOwnsPoint && p.control!=ModelControl.DRAG || !arranging && discoverySuppressed
             val enabled=p.exposure!=ShellComponentExposure.NONE && overlayEnabled && !suppressed && if(p.corner) resizable else movable
-            val edgeGain=if(edge && discoverySuppressed)1f-cornerMix else 1f
-            // A fully yielded edge keeps its last texture/position while only opacity retires.
-            val strength=if(suppressed || inactiveEdge || discoverySuppressed && !edge || edgeGain<=0f)0f
+            val strength=if(suppressed || discoverySuppressed)0f
                 else if(p.corner && p.control==cornerOwner && !grabbed)cornerMix else reveal(p,grabbed)
             val hovered=hoveredControl==p.control || strength>0f
             val state=when {
                 !enabled -> ShellOverlayState.HIDDEN
                 grabbed -> ShellOverlayState.GRABBED
-                inactiveEdge || discoverySuppressed && !edge -> baseline(p)
+                discoverySuppressed -> baseline(p)
                 hovered -> ShellOverlayState.TARGETED
                 p.state==ShellOverlayState.GRABBED || p.state==ShellOverlayState.TARGETED -> ShellOverlayState.RELEASING
                 p.state==ShellOverlayState.RELEASING ->
@@ -717,8 +544,7 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
             val targetAlpha=(when(state) {
                 ShellOverlayState.HIDDEN -> 0f
                 ShellOverlayState.AVAILABLE -> baseAlpha(p)
-                // Grid proximity can be weaker than the pill's resting fill. It may brighten the
-                // handle, but must not dim it towards zero whenever the border becomes the target.
+                // Proximity may brighten the handle without dimming its resting fill.
                 ShellOverlayState.TARGETED ->max(baseAlpha(p),strength)
                 ShellOverlayState.GRABBED ->1f
                 ShellOverlayState.RELEASING -> baseAlpha(p)
@@ -732,22 +558,12 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
                 else -> 1f
             }
             val focused=state==ShellOverlayState.TARGETED || state==ShellOverlayState.GRABBED
-            val pointerEdge=edge && scene.host.workspace.inputSource==WorkspaceInputSource.POINTER
-            val tau=if(pointerEdge) {if(focused)POINTER_FOLLOW_SECONDS else .07f}
-                else if(focused).055f else if(state==ShellOverlayState.RELEASING).11f else .09f
-            // Corner/edge handoff uses one shared mix; only the chosen edge owns a follow envelope.
-            // The real hit and press capture remain independent of these visual values.
-            if(edge) {
-                val base=baseAlpha(p)
-                p.edgeAlpha=if(!enabled)0f else if(inactiveEdge)base else approach(p.edgeAlpha,targetAlpha,dt,tau,.002f)
-                p.alpha=if(!enabled)0f else base+max(0f,p.edgeAlpha-base)*edgeGain
-            } else p.alpha=if(suppressed)0f else targetAlpha
+            val tau=if(focused).055f else if(state==ShellOverlayState.RELEASING).11f else .09f
+            p.alpha=if(suppressed)0f else targetAlpha
             p.focus=approach(p.focus,if(focused) p.focusGain else 1f,dt,tau,.002f)
             val on=p.alpha>.0001f
             val own=ownVisual(p)
-            // A window can become managed after its free GPU leaf already committed (or the other
-            // way round). Retire that leaf, otherwise the old stretched pill stays as a second
-            // capsule over the Host title bar.
+            // The persistent workbench and managed members delegate the fill to the Host title raster.
             if(!own && retireOwnVisual(p))masksDirty=true
             if(on!=p.occlusionOn) {
                 p.occlusionOn=on
@@ -761,25 +577,23 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
                 if(abs(highlight-highlightState.floatValue)>.002f)highlightState.floatValue=highlight
             }
         }
-        if(masksDirty || visualMoved)scene.occlusion.invalidate()
+        if(masksDirty)scene.occlusion.invalidate()
     }
 
-    /** The managed member title handle is a persistent compact affordance; free frames stay discovery-only. */
+    /** The managed title keeps its original compact affordance; free corners stay discovery-only. */
     private fun baseAlpha(p: Part): Float = when {
         p.control==ModelControl.DRAG && (window.persistent || window.managed) -> 0f
-        // Only the focused managed member owns the sustained dot border and four corners.
-        arrangeFocus && p.control!=ModelControl.DRAG && p.control.isMove -> ARRANGE_EDGE_ALPHA
         arrangeFocus && p.corner -> ARRANGE_CORNER_ALPHA
         else -> p.baseAlpha
     }
 
     /** Drops a GPU leaf this role no longer owns; true when it was still contributing pixels. */
     private fun retireOwnVisual(p: Part): Boolean {
-        val wasOn=p.visual.enabled || p.gpu!=null || p.drawLease!=null || p.occlusionLease!=null
+        val wasOn=p.visual?.enabled==true || p.gpu!=null || p.drawLease!=null || p.occlusionLease!=null
         p.occlusionLease?.close();p.occlusionLease=null
         p.drawLease?.close();p.drawLease=null
         p.gpu?.close();p.gpu=null
-        p.visual.enabled=false
+        p.visual?.enabled=false
         p.occlusionOn=false
         p.appliedOpacity=-1f;p.appliedFocusX=-1f;p.appliedFocusY=-1f
         return wasOn
@@ -791,21 +605,22 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
     }
 
     private fun present(p: Part) {
-        val gpu=p.gpu?:ModelControlVisual(executor,p.visual,scene.resources.controlSquareMesh(p.visualWidth),
+        val visual=p.visual?:return
+        val gpu=p.gpu?:ModelControlVisual(executor,visual,scene.resources.controlSquareMesh(p.visualWidth),
             scene.resources.takeControlTarget(p.appearance),p.contours,p.color,p.appearance).also {
-            p.gpu=it;scene.drawLayers.refresh(p.visual)
+            p.gpu=it;scene.drawLayers.refresh(visual)
         }
         gpu.draw(p.occlusion.mask,p.occlusion.previousMask,p.occlusion.maskBlend,
-            p.state==ShellOverlayState.GRABBED,p.clipStart,p.clipEnd,p.glowCenter)
+            p.state==ShellOverlayState.GRABBED)
         val opacity=p.occlusion.alpha*p.alpha
         if(abs(opacity-p.appliedOpacity)>.0005f) {
             p.appliedOpacity=opacity
-            p.visual.components.get<OpacityControllerComponent>()?.let {it.opacity=opacity}
+            visual.components.get<OpacityControllerComponent>()?.let {it.opacity=opacity}
         }
         val x=p.baseScaleX*p.focus;val y=p.baseScaleY*p.focus
         if(abs(x-p.appliedFocusX)>.0005f || abs(y-p.appliedFocusY)>.0005f) {
             p.appliedFocusX=x;p.appliedFocusY=y
-            p.visual.components.get<TransformComponent>()!!.scaleVector=Vector3(x,y,1f)
+            visual.components.get<TransformComponent>()!!.scaleVector=Vector3(x,y,1f)
         }
     }
 
@@ -822,19 +637,14 @@ internal class ShellWindowFrame(private val window: ModelWindow) : AutoCloseable
         parts.forEach {p ->
             p.gpu?.close()
             p.occlusion.dispose()
-            p.visual.components.remove(OpacityControllerComponent::class.java)
+            p.visual?.components?.remove(OpacityControllerComponent::class.java)
             p.hit.components.remove(InteractableComponent::class.java)
         }
     }
 
     private companion object {
         // Quiet neutral affordances; intensity comes from the real hover/grab state, not the base.
-        val EDGE_COLOR=Color.rgb(188,199,216)
         val CORNER_COLOR=Color.rgb(206,216,230)
-        /** A new visual target needs this long inside 4cm before the glow starts moving. */
-        const val VISUAL_DWELL_NS=90_000_000L
-        /** Critically damped follow; the same model as the gaze cursor, never a frame-count gain. */
-        const val VISUAL_OMEGA=9f
-        const val POINTER_FOLLOW_SECONDS=.020f
+
     }
 }

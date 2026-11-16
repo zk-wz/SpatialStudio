@@ -22,8 +22,8 @@ P6-106～P6-111保留既有ID，状态按当前实现与剩余合同维护，不
   - 优先级：P1
   - 依赖：P6-039
   - 验收：四边移动、四角缩放、固定窗策略、正文点击、遮挡命中与捕获取消一致；Host/Linux 使用原输入桥，纯视觉不命中。
-  - 进展：2026-11-15｜用户报相邻横/竖边双亮及交接生硬；已统一单边目标、8mm距离迟滞及边/角共享渐变，真实命中/捕获仍独立。标题栏同步上移贴边，收起线细化且保留大热区；原问题、窄窗角标/按钮和DirectPinch待用户手测，实际性能与完整光学未证明。
-  - 证据：[外壳合同](../../design/SPATIAL-DESKTOP.md#chrome)；[用户失败与主审](../../research/device-validation-phase6.md#自由窗外壳与无界多窗可用性审计)；[既有静态交付](../../research/device-validation-phase6.md#自由外壳与无界可用性修复交付)；[边缘碰撞分析](../../research/full-stage-native-hit-plane.md#2026-11-15-边缘鼠标浮离平面)；[细柄闪烁修订](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏悬停收起与细柄闪烁)；[角标边缘互斥](../../research/full-stage-control-input-coverage.md#2026-11-15-角标接近与边缘高亮互斥)；[连续高亮](../../research/full-stage-control-input-coverage.md#2026-11-15-鼠标边框低延迟连续高亮)；[渐隐交接](../../research/full-stage-control-input-coverage.md#2026-11-15-边缘到角标的渐隐交接)；[单边与标题栏细化](../../research/full-stage-control-input-coverage.md#2026-11-15-单边发现与标题栏贴边细化)
+  - 进展：2026-11-16｜仅Linux第一次手动拖角超框；现场外壳第40代/正文第3代且已IDLE，已修复自动目标残留、同Surface边界及矩形原点。Debug/规格源码/模块通过，固定APK保留数据仅安装；未启动或运行测试，原故障待用户复验，不据旧提交日期推断回归起点。
+  - 证据：[本轮只读排查](../../research/device-validation-phase6.md#full自由缩放异常只读排查)；[外壳合同](../../design/SPATIAL-DESKTOP.md#chrome)；[用户失败与主审](../../research/device-validation-phase6.md#自由窗外壳与无界多窗可用性审计)；[既有静态交付](../../research/device-validation-phase6.md#自由外壳与无界可用性修复交付)；[边缘碰撞分析](../../research/full-stage-native-hit-plane.md#2026-11-15-边缘鼠标浮离平面)；[细柄闪烁修订](../../research/full-stage-control-input-coverage.md#2026-11-15-标题栏悬停收起与细柄闪烁)；[角标边缘互斥](../../research/full-stage-control-input-coverage.md#2026-11-15-角标接近与边缘高亮互斥)；[连续高亮](../../research/full-stage-control-input-coverage.md#2026-11-15-鼠标边框低延迟连续高亮)；[渐隐交接](../../research/full-stage-control-input-coverage.md#2026-11-15-边缘到角标的渐隐交接)；[单边与标题栏细化](../../research/full-stage-control-input-coverage.md#2026-11-15-单边发现与标题栏贴边细化)
 - [ ] `P6-101` 逻辑窗口组与 Stage 呈现分离
   - 状态：进行中
   - 优先级：P1

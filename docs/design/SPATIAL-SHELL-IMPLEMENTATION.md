@@ -1,5 +1,9 @@
 # Spatial Shell 实施映射
 
+2026-11-16Linux自由缩放修复：只读现场确认外壳/正文几何代际已脱节却结束事务。ModelWindow将本次手动最终草稿明确交给请求，成功Linux目标消费所属请求，同Surface复用同步真实边界；modelContentViewport统一回执原点+宽高到右下角的转换。维持[架构§7真实尺寸交接](SPATIAL-SHELL.md#motion)及现有首帧/尺寸约束，四角/底栏保持。构建、规格源码编译及固定APK仅安装完成，未启动/运行测试，事实与未验项见[排查与交付](../research/device-validation-phase6.md#full自由缩放异常只读排查)。
+
+2026-11-16外框特效删除：按[产品§9](SPATIAL-DESKTOP.md#chrome)删除Full窗口网格圈、点阵、最外层边线和高亮跟随。ShellWindowFrame的四边只保留原命中实体，不创建视觉Entity或GPU/绘制/遮挡资源；ModelContours/ModelControlPaint/ModelControlVisual删除横纵边轮廓、渐变、点阵halo与裁切/跟随参数，ModelResources删除两类边缘预备目标，Debug外观入口与专属规格同步退役。四角几何/反馈与底部标题/细柄保持，无界拖角吸附网格和落点框保持；静态交付与运行边界见[外框删除Plan](../progress/FULL-SPACE-WINDOW-FRAME-PLAN.md)。下文早期边线/点阵实施描述仅为原版本记录，不代表当前呈现。
+
 > 更新：2026-11-15。本文记录当前代码职责、真实边界与已知未闭合项，不是功能完成或设备通过声明。目标分别见[空间桌面产品与交互](SPATIAL-DESKTOP.md)和[Spatial Shell架构](SPATIAL-SHELL.md)；历史任务追溯见[Shell专项](../progress/phases/phase-6-shell.md)，运行事实见[真机分册](../research/device-validation-phase6.md)。当前版本 SDK BOM 为 6.1.9、Android API 36。
 
 ## 当前实施状态

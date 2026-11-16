@@ -113,18 +113,6 @@ class ShellFrameGeometryTest {
         }
     }
 
-    @Test fun lowerRightApproachSelectsExactlyOneEdgeWithStableOwnership() {
-        val m=ShellFrameLayout.metrics(1.2f,.8f,fixed=false)
-        val bottom=ModelControl.MOVE_BOTTOM
-        val right=ModelControl.MOVE_RIGHT
-        assertEquals(bottom,ShellFrameLayout.edgeAt(m,.59f,-.43f,0f,null,null))
-        assertEquals(right,ShellFrameLayout.edgeAt(m,.63f,-.39f,0f,bottom,null))
-        assertEquals(bottom,ShellFrameLayout.edgeAt(m,.62f,-.42f,0f,bottom,null))
-        assertEquals(right,ShellFrameLayout.edgeAt(m,.62f,-.42f,0f,bottom,right))
-        assertEquals(bottom,ShellFrameLayout.edgeAt(m,.62f,-.42f,0f,right,bottom))
-        assertEquals(null,ShellFrameLayout.edgeAt(m,0f,0f,0f,bottom,null))
-    }
-
     @Test fun edgesLeaveTheCornerQuadrantFree() {
         val width=1.2f;val height=.8f
         val m=ShellFrameLayout.metrics(width,height,fixed=false)
@@ -210,88 +198,6 @@ class ShellFrameGeometryTest {
             }
         }
     }
-
-    @Test fun dotHalosAreSparseAndConfinedBetweenTheBodyAndOuterLine() {
-        for(contours in listOf(ModelContours.edgeHorizontal,ModelContours.edgeVertical)) {
-            val bounds=contours.map {points ->ShellFrameRect(points.minOf {it.first},points.minOf {it.second},
-                points.maxOf {it.first},points.maxOf {it.second})}
-            val line=bounds.first()
-            for(i in 1 until bounds.size) {
-                val dot=bounds[i]
-                assertTrue("halo stays within the edge plane",dot.left>0f && dot.right<1f && dot.bottom>0f && dot.top<1f)
-                assertFalse("dot halo cannot merge into the outer stroke",dot.overlaps(line))
-                for(j in 1 until i) assertFalse("dot halos cannot form a dense fill",dot.overlaps(bounds[j]))
-            }
-        }
-    }
-    @Test fun lookingWithinOneLatticeCellDoesNotTranslateTheVisibleDots() {
-        for(length in listOf(.04f,.12f,.19f,1.2f)) {
-            val contours=ModelContours.edgeHorizontal.drop(1)
-            val centres=contours.map {dot ->(dot.minOf {it.first}+dot.maxOf {it.first})/2f}.distinct().sorted()
-            val pitch=(centres[1]-centres[0])*ShellFrameLayout.EDGE_GLOW_LENGTH
-            val initial=ShellFrameLayout.edgeSegmentCenter(length,0f)
-            for(fraction in listOf(-.45f,-.1f,.1f,.45f)) {
-                assertEquals("only activation changes inside a fixed cell",
-                    initial,ShellFrameLayout.edgeSegmentCenter(length,pitch*fraction),eps)
-            }
-        }
-    }
-
-    @Test fun theGlowCentreMovesContinuouslyAcrossFixedLatticeTiles() {
-        assertEquals(.75f,ShellFrameLayout.edgeTextureCoordinate(ModelControl.MOVE_TOP,.75f),eps)
-        assertEquals(.25f,ShellFrameLayout.edgeTextureCoordinate(ModelControl.MOVE_BOTTOM,.75f),eps)
-        assertEquals(.75f,ShellFrameLayout.edgeTextureCoordinate(ModelControl.MOVE_LEFT,.75f),eps)
-        assertEquals(.25f,ShellFrameLayout.edgeTextureCoordinate(ModelControl.MOVE_RIGHT,.75f),eps)
-        for(length in listOf(.04f,.12f,.19f,.37f,1.2f,8f)) {
-            val reach=(length-minOf(length,ShellFrameLayout.EDGE_SEGMENT_LENGTH))/2f
-            for(i in -200..200) {
-                val point=i*length/200f
-                val tile=ShellFrameLayout.edgeSegmentCenter(length,point)
-                val focus=ShellFrameLayout.edgeGlowCenter(length,point,tile)
-                // The tile may jump by a lattice cell, but the reconstructed world-space
-                // brightness centre follows the pointer continuously and stays within the edge.
-                assertEquals(point.coerceIn(-reach,reach),
-                    tile+(focus-.5f)*ShellFrameLayout.EDGE_GLOW_LENGTH,eps)
-                assertTrue(focus in 0f..1f)
-            }
-        }
-    }
-
-    @Test fun changingTheActivatedPatchRevealsTheSameWindowLocalDotPositions() {
-        for(horizontal in listOf(true,false)) for(length in listOf(.2f,.37f,1.2f,8f)) {
-            val segment=ShellFrameLayout.EDGE_GLOW_LENGTH
-            val contours=if(horizontal)ModelContours.edgeHorizontal else ModelContours.edgeVertical
-            val offsets=contours.drop(1).map {dot ->
-                val along=dot.map {if(horizontal)it.first else it.second}
-                ((along.minOrNull()!!+along.maxOrNull()!!)/2f-.5f)*segment
-            }.distinct().sorted()
-            val pitch=offsets[1]-offsets[0]
-            val initial=offsets.map {it+ShellFrameLayout.edgeSegmentCenter(length,0f)}
-            for(gaze in listOf(-1.4f,-.6f,.6f,1.4f).map {it*pitch}) {
-                val centre=ShellFrameLayout.edgeSegmentCenter(length,gaze)
-                for(dot in offsets.map {it+centre}.filter {it>=initial.first()-eps && it<=initial.last()+eps}) {
-                    assertTrue("overlapping patches must reveal an existing dot, not a translated copy",
-                        initial.any {kotlin.math.abs(it-dot)<eps})
-                }
-            }
-        }
-    }
-
-    @Test fun activationAtEitherEndKeepsTheLatticePhaseAndClearsBothCorners() {
-        for(length in listOf(.004f,.04f,.12f,.19f,.37f,1.2f,8f)) {
-            val segment=minOf(length,ShellFrameLayout.EDGE_SEGMENT_LENGTH)
-            val contours=ModelContours.edgeHorizontal.drop(1)
-            val centres=contours.map {dot ->(dot.minOf {it.first}+dot.maxOf {it.first})/2f}.distinct().sorted()
-            val pitch=(centres[1]-centres[0])*ShellFrameLayout.EDGE_GLOW_LENGTH
-            for(gaze in listOf(-2f*length,-length/2f,0f,length/2f,2f*length)) {
-                val centre=ShellFrameLayout.edgeSegmentCenter(length,gaze)
-                assertTrue("the visible patch cannot enter a corner",kotlin.math.abs(centre)+segment/2f<=length/2f+eps)
-                val cells=centre/pitch
-                assertEquals("clamping must not introduce an off-grid position",kotlin.math.round(cells),cells,eps)
-            }
-        }
-    }
-
 
     @Test fun handProximityFollowsOutboardCornersAndLowerToolbarRatherThanTheOldBodyPerimeter() {
         val m=ShellFrameLayout.metrics(1.2f,.8f,fixed=false)

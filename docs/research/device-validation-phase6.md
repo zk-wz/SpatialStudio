@@ -8348,3 +8348,29 @@ Debug assemble及checkModuleBoundaries通过，定向样式0错误/2条原有col
 公共Host桥接复用单Fcitx队列和单PRoot；实际内置输入可准备已初始化的既有Linux会话，英文不启动引擎，不自动初始化或另开Linux窗口。用户本条未逐项列出未初始化/维护失败、准备中切目标、停止会话及重建竞态等异常场景，因此这些合同保留实现/规格源码状态，不单独宣称已有故障注入通过；不外推Full Space、Android Release、性能或完整阶段Gate。Host光标旁键盘图标尚未交付，现有Host工具栏入口保持，不以整体Shared反馈补造该能力。
 
 本次本地提交仅包含本会话键盘实现、公共输入桥接及必要Full调用者适配、设计/Plan/指南和用户确认记录；并行应用中心、沉浸桌面、手势调试等改动保留在工作区，不提交或推送。简明操作总结见[Shared Space键盘适配](../guides/SHARED-SPACE-KEYBOARD.md)。
+
+## Full自由缩放异常只读排查
+
+2026-11-16用户报告自由排布拖角后四角停在新位置、正文却超出框栏，并明确是最近出现。用户先答内置也受影响，随后再次确认只有Linux窗口、内置正常，以最后确认作为范围；新窗第一次手动拖角也会触发。首轮分析只凭11月11日Git历史便把旧缺陷当现场解释，证据不足；引入时间不等于首次触发或用户可见回归时间，不能把本次故障日期定为11月11日，也不能按Git作者归责具体Agent会话。
+
+本会话外框删除只涉及四边视觉Entity、轮廓、画笔、跟随状态和GPU目标；metrics、titleRect、anchorShift/contentOffset、四角轮廓与保留画笔逐段不变，ModelWindow仅删横/纵边预备资源，未直接修改尺寸提交。此前设备20:51:36另有安装，晚于本会话外框包20:47安装记录；工作区和安装来自共享输出，不能据此保证现场只包含本会话改动或反过来归责其它会话。最近哪个具体改动使问题开始高频触发尚不能证明。
+
+### 现场状态与尺寸事务
+
+本轮在已有进程中仅调用一次Debug的model_workspace_state读取状态，不启动、拖动、缩放、截图或注入。工作区快照为TILED，不能把整个快照说成正在自由模式；其中一个Linux窗口外壳2528×810、geometryRevision40，正文1588×976、contentRevision3，阶段IDLE且prepared=true、targetsCreated2。其余两个Linux窗口只有允许的1px内容取整，工作台/首页Host几何与正文一致。异常窗口的外壳已经结束草稿、正文仍留在旧代，直接支持用户所述尺寸脱节；该状态不是Agent自动复现。
+
+同一窗口的既有native记录只有初始container_size_requested（逻辑1270×781，buffer1270×755，geometry原点0/-26）及初始内容布局，随后没有对应手动新尺寸的window_resize_configure。Host的1.25物理比例将1270×781转为1588×976，正是仍在显示的旧正文目标；targetsCreated2表明打开时已经经历一次自动尺寸/Surface交接。因此“第一次手动拖角”不等于内部第一次尺寸事务，可以在第一次手动操作时撞上此前自动请求的残留，而不是必须手动连续缩放多次。
+
+实际代码链：resize把自动目标留在requestedGeometry，Linux frameReady/promoteCommitted完成新Surface后不消费它；previewLatest独立把geometry更新成指针草稿，tick松手提交又优先取残留目标。该目标与activeTarget相等时直接使用同尺寸分支进入FADING_IN/IDLE，不发新resize、不把外壳收敛回已提交边界，于是第40代框栏包着第3代正文。只有Linux的成功帧路径遗漏清理，Host的hostFrameReady已有消费逻辑，与用户最终确认的Linux专属范围一致。该路径的具体代码缺陷和观察到的状态相互支持；仍未主动操作复现或在修复版上进行运行验证。
+
+另核实native回执为left/top/width/height，但旧代码将其直接作为IntRect(left,top,right,bottom)，非零原点会少算宽高；此语义已对照[Android官方IntRect](https://developer.android.com/reference/kotlin/androidx/compose/ui/unit/IntRect)。现场旧目标原点为0，故它是顺带修复的独立历史错误，不冒充本次主要原因。
+
+### 修复与静态交付
+
+用户明确要求分析实际问题并一并修复旧错误后，ModelWindow在手动resize开始时退役旧目标，松手在最终previewLatest后把本次geometry明确作为请求；Linux成功Surface提交仅消费属于该target的请求，不误清尚未完成的新请求。同尺寸复用分支同步采纳真实activeTarget的正文/可见矩形/已提交几何，再沿原真实帧完成语义收尾，不能只让动画结束而保留无关指针草稿。两处回执矩形共用modelContentViewport，正确以left+width、top+height定义右下角，并新增两项非零原点/位置独立规格。原尺寸约束、capture、revision/ticket、内容合法性和真实首帧检查保持，没有新增准入校验、依赖或SDK接口；四角、底栏与外框特效删除结果保持。
+
+Debug assemble、window-host规格源码编译和模块边界通过（317任务），新增规格只编译未运行。最终固定本轮APK再以--configuration Debug --apk及--no-launch保留数据安装成功，99544829字节，SHA-256 a5c51df5f70ecf2e3c351939d90cc3840ac446bd4b118a4e8e5a40b1ba01eab4；使用当前本地testing与既有环境清单，未构建Release。未启动/重启应用或Guest、操作窗口、注入、截图、运行单测或动态复验，未清数据、提交或push。
+
+提交整理时另将仅含本会话修改的窗口模块源码和资源投影到独立目录，以原HEAD接口编译该提交快照；compileDebugKotlin、compileDebugUnitTestKotlin及模块边界通过（54任务），没有运行规格或设备测试。未将其它会话的窗口管理、输入法及手势改动纳入提交。
+
+当前状态为已修复代码、运行待用户复验：新开Linux窗口第一次缩小/放大、随后反复拖角、松手后正文与四角/底栏一致；四角保持固定对角语义，内置窗口保持原行为。如仍超框，按实际新窗口状态继续定位，不能只凭编译或安装标原故障已解决。
